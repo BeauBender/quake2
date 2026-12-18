@@ -67,6 +67,7 @@ typedef enum
 #define OPT_PRES_RTPRIMARY 3
 
 #define OPT_MAXROUNDS 64      /* optimize_rounds is held to 1 .. this */
+#define OPT_MAXTRIALS (OPT_MAXROUNDS + 1)   /* TASK205: a start entry's trial is one more, counted by no cap */
 #define OPT_MAXSTEPS 12       /* positions on one ladder */
 #define OPT_MAXLINES 128
 #define OPT_LINELEN 320
@@ -127,8 +128,8 @@ typedef struct
 	int stepset[OPT_NPRI][OPT_NCV];
 	char stepname[OPT_NPRI][OPT_MAXSTEPS][48];
 	char why[OPT_NPRI][96];   /* why a priority is not tried, or has no step */
-	optcand_t trial[OPT_MAXROUNDS];
-	optmeasure_t meas[OPT_MAXROUNDS];
+	optcand_t trial[OPT_MAXTRIALS];
+	optmeasure_t meas[OPT_MAXTRIALS];
 	int ntrials;
 	/* the last replay */
 	int done;
@@ -177,6 +178,8 @@ const optstart_t *OptSearch_StartFor(const char *device_class, const optstart_t 
  * starts as before.
  */
 void OptSearch_SetStart(optinput_t *in, const optstart_t *table, int n);
+/* after Init: 1 when trial 1 is a start entry's, which counts toward neither cap (rounds, seconds) */
+int OptSearch_HasEntry(const optsearch_t *s);
 
 void OptSearch_Init(optsearch_t *s, const optinput_t *in);
 /* 1: *c is the next candidate to time; 0: the search has ended */

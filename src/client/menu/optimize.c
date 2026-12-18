@@ -94,6 +94,7 @@ static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run pu
 static char opt_timedemo[16];
 static float opt_warmup;
 static long long opt_run_start;
+static long long opt_entry_from;   /* TASK205: the last frame before a start entry's trial */
 static long long opt_frames[OPT_FRAMES];
 static int opt_nframes;
 static int opt_probe_frames;
@@ -711,10 +712,18 @@ Optimize_DemoEnd(void)
 		Com_Printf("optimize: %s\n", Opt_YoursLine());
 		opt_in.probe_seconds += m.seconds;
 		OptSearch_Init(&opt_s, &opt_in);
+		opt_entry_from = t_end;
 	}
 	else
 	{
+		const int first = !opt_s.ntrials;
+
 		OptSearch_Record(&opt_s, &m);
+		if (first && opt_s.ntrials == 1 && OptSearch_HasEntry(&opt_s))
+		{
+			/* TASK205: a start entry's trial counts toward no cap: the time cap leaves its play out */
+			opt_run_start += t_end - opt_entry_from;
+		}
 	}
 	if (!OptSearch_Next(&opt_s, &next))
 	{
@@ -1007,7 +1016,7 @@ Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const ch
 	in->kept = opt_kept;
 	in->yours = Optimize_Running() && opt_yours;
 	in->trial = (opt_state == OPT_STATE_TRIAL && !opt_yours) ? opt_s.ntrials + 1 : 0;
-	in->rounds = opt_in.rounds;
+	in->rounds = opt_in.rounds + OptSearch_HasEntry(&opt_s);   /* TASK205: an entry's trial is one more */
 	in->why = opt_why[0] ? opt_why : NULL;
 	in->saved = opt_failsave[0] ? opt_failsave : NULL;   /* set only by a failure, cleared at each run */
 	RTPreset_GetState(&st);

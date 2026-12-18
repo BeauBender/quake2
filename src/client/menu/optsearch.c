@@ -745,7 +745,7 @@ Consider(optsearch_t *s, int i)
 typedef struct
 {
 	optcand_t next;
-	int seen[OPT_MAXROUNDS];
+	int seen[OPT_MAXTRIALS];
 	const char *cap;
 } optreplay_t;
 
@@ -759,6 +759,7 @@ Measure(optsearch_t *s, optreplay_t *r, const int pos[OPT_NPRI])
 	char desc[OPT_LINELEN];
 	optcand_t c;
 	float elapsed = s->in.probe_seconds;
+	const int entry = OptSearch_HasEntry(s);   /* TASK205: trial 1 is the entry's, which counts toward no cap */
 	int forced;
 
 	Build(s, pos, &c, &forced);
@@ -784,7 +785,7 @@ Measure(optsearch_t *s, optreplay_t *r, const int pos[OPT_NPRI])
 		return i;
 	}
 
-	for (int i = 0; i < s->ntrials; i++)
+	for (int i = entry; i < s->ntrials; i++)
 	{
 		elapsed += s->meas[i].seconds;
 	}
@@ -792,7 +793,7 @@ Measure(optsearch_t *s, optreplay_t *r, const int pos[OPT_NPRI])
 	{
 		return OPT_CAPPED;   /* the run stopped: the next trial is never timed */
 	}
-	if (s->ntrials >= s->in.rounds)
+	if (s->ntrials - entry >= s->in.rounds)
 	{
 		r->cap = "round cap";
 		return OPT_CAPPED;
@@ -999,8 +1000,9 @@ Search(optsearch_t *s, optreplay_t *r)
 		if ((T) == OPT_CAPPED) { End(s, r); return 0; } } while (0)
 
 	/* TASK205: a device class's entry is timed first, then the search runs from the top of every ladder as it does
-	   with none; the result is the best trial, so the entry changes the order of the trials, never what the search
-	   reaches (review I1) */
+	   with none. The entry's trial counts toward neither optimize_rounds nor optimize_seconds, so the search after it
+	   makes every trial it makes with none, and the result, the best trial, is never worse at any cap. An entry adds
+	   one trial and never saves one (review round 2, I1) */
 	for (int p = 0; p < OPT_NPRI; p++)
 	{
 		if (pos[p])
@@ -1099,12 +1101,26 @@ OptSearch_Next(optsearch_t *s, optcand_t *c)
 	return 0;
 }
 
+/* TASK205: whether the search times a start entry first, as trial 1; held to the ladders by OptSearch_Init */
+int
+OptSearch_HasEntry(const optsearch_t *s)
+{
+	for (int p = 0; p < OPT_NPRI; p++)
+	{
+		if (s->in.start[p])
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
 void
 OptSearch_Record(optsearch_t *s, const optmeasure_t *m)
 {
 	optreplay_t r;
 
-	if (s->ntrials >= OPT_MAXROUNDS)
+	if (s->ntrials >= OPT_MAXTRIALS)
 	{
 		return;
 	}
