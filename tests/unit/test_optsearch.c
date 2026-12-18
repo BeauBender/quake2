@@ -552,6 +552,67 @@ TEST(optsearch_start_deterministic)
 	}
 }
 
+/* a whole run on a deterministic cost: dn_ms once denoise has given up a step, else ms; its result in *res */
+static int
+CostRun(optsearch_t *s, const optinput_t *in, float ms, float dn_ms, optcand_t *res)
+{
+	optcand_t c;
+	int n = 0, met = 0;
+
+	OptSearch_Init(s, in);
+	while (n < OPT_MAXROUNDS && OptSearch_Next(s, &c))
+	{
+		const optmeasure_t m = Meas(c.pos[OPT_DENOISE] ? dn_ms : ms);
+
+		OptSearch_Record(s, &m);
+		n++;
+	}
+	*res = *OptSearch_Result(s, &met);
+	return met;
+}
+
+/* review I1: a start entry never gives a worse result than no entry, and the report says what the result gives up */
+static void
+StartNoWorse(float ms, float dn_ms)
+{
+	static optsearch_t a, b;
+	optinput_t in;
+	optcand_t ra, rb;
+	int meta, metb;
+
+	DefaultInput(&in);
+	meta = CostRun(&a, &in, ms, dn_ms, &ra);
+	memcpy(in.start, test_table[0].pos, sizeof(in.start));
+	in.have_start = 1;
+	metb = CostRun(&b, &in, ms, dn_ms, &rb);
+	T_EQ_INT(metb, meta);
+	T_EQ_INT(rb.pos[OPT_RT], 0);
+	T_EQ_INT(rb.pos[OPT_RESOLUTION], 0);
+	T_EQ_MEM(rb.pos, ra.pos, sizeof(ra.pos));
+	for (int p = 0; p < OPT_NPRI && Has(&b, "nothing is given up"); p++)
+	{
+		T_EQ_INT(rb.pos[p], 0);
+	}
+	if (rb.pos[OPT_RT] == 0)
+	{
+		T_CHECK(!Has(&b, "rt gave up"));
+	}
+	if (rb.pos[OPT_RESOLUTION] == 0)
+	{
+		T_CHECK(!Has(&b, "resolution gave up"));
+	}
+}
+
+TEST(optsearch_start_when_everything_meets)
+{
+	StartNoWorse(5.0f, 5.0f);
+}
+
+TEST(optsearch_start_bought_back_above_settled)
+{
+	StartNoWorse(20.0f, 10.0f);
+}
+
 /* nothing is greyed by device class: a start changes no ladder and no reason */
 TEST(optsearch_start_greys_nothing)
 {
