@@ -141,7 +141,7 @@ REAL=$(pwd -P)/scripts/bench
 # scripts/bench, or under scripts/lib as ../lib/<file>. The mutant helper
 # records each file it is given, and the end of the run fails when the
 # recorded set is not this one, so the list cannot drift from the mutants.
-MUTANT_EDITS="bench.sh core/common.sh core/freq.c core/host.sh core/lock.sh core/measure.sh core/snap.sh core/stats.sh core/store.sh ../lib/supervise.sh"
+MUTANT_EDITS="../lib/grant.c bench.sh core/common.sh core/freq.c core/host.sh core/lock.sh core/measure.sh core/snap.sh core/stats.sh core/store.sh ../lib/supervise.sh"
 if [ "${1:-}" = --mutant-inputs ]; then
 	[ "$#" -eq 1 ] || { echo "$me: --mutant-inputs takes no other argument" >&2; exit 2; }
 	{

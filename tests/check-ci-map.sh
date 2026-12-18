@@ -359,7 +359,7 @@ mutfiles_reached() {
 			missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; rf=1; continue ;;
 		esac
 		mut_reached "$r/$MAP" "$n" "$f" ||
-			{ echo "the mutants of $n change $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; rf=1; }
+			{ echo "the mutants of $n change or read $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; rf=1; }
 	done <<< "$f"
 	return $rf
 }

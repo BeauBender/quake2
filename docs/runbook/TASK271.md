@@ -36,13 +36,16 @@ and `tests/check-{autorelease-pool,bench,cvar-docs-selftest,evidence,ios,
 metal-shim,ref-metal,require-guards,static-modules}.sh`.
 
 `check-bench`: every file of `scripts/bench/` (the adapters, `bench.sh`,
-`core/`, 63 cases) and `scripts/lib/supervise.c` and `supervise.sh`.
+`core/`, 63 cases), `scripts/lib/supervise.c` and `supervise.sh`, and
+`scripts/lib/grant.c` (a mutant edits it since the merge of main).
+
 
 ## Globs
 
 No glob was added: every file of both lists was already covered
-(`scripts/lib/supervise*` by a `full` line, `.github/workflows/macos.yml` by
-the selector's fixed `.github/` path).
+(`scripts/lib/supervise*` by a `full` line, `scripts/lib/grant*` by a
+`mutants check-bench.sh` line, `.github/workflows/macos.yml` by the
+selector's fixed `.github/` path).
 
 ## Not listed
 
@@ -50,3 +53,19 @@ The accounting mutants of `check-require-guards` scan every `tests/check-*.sh`
 for its `_REQUIRE` variables; that read is of the whole directory, and any
 change under `tests/` already runs the check (a `harness` glob), so only the
 files its mutants edit or rewrite are listed.
+
+## Merge of main
+
+Main was merged into the branch (not rebased). What changed because of it:
+
+- `tests/check-bench.sh`: a mutant added on main edits `scripts/lib/grant.c`,
+  so `MUTANT_EDITS` gained `../lib/grant.c`; the check's end-of-run
+  self-comparison failed until it did. `scripts/lib/grant*` was already a
+  `mutants check-bench.sh` glob.
+- `tests/check-ci-map.sh`: main moved the file-by-file comparison into
+  `mutfiles_reached` and added `mutfiles` cases for `check-gate-parallel`,
+  `check-bench-entry`, `check-grant` and `check-ios`. The merge keeps those
+  and drops main's awk case for `check-require-guards`, which this slice
+  replaces with `--mutant-inputs`. The refusal message of `mutfiles_reached`
+  reads "change or read", the wording the three mutants expect.
+- `tests/ci-map.txt`: no change.
