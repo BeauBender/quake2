@@ -47,7 +47,9 @@ FAIL net_compare_ipv6_zone (tests/unit/test_cl_network.c:189): check failed: !NE
 yq2test: 651 tests, 2 failed
 ```
 
-Green with the change: `yq2test: 651 tests, 0 failed`. `net_compare_unchanged` passes on both sides.
+Green with the change: `yq2test: 651 tests, 0 failed`. Rechecked at the head merged with main (2026-12-18):
+`yq2test: 865 tests, 0 failed`; with only `src/backends/unix/network.c` reverted, `net_compare_ipv6_zone` fails at
+lines 189-191 (`NET_CompareAdr` both ways and `NET_CompareBaseAdr`), `865 tests, 1 failed`. `net_compare_unchanged` passes on both sides.
 Windows' `network.c` is not built here (Apple platforms only, record 0008); it carries the identical edit.
 
 ## Residual
