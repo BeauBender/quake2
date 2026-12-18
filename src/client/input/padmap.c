@@ -25,8 +25,9 @@
 #include "header/padmap.h"
 
 /*
- * The default mapping. The keys the iOS touch overlay presses
- * (Touch_DefaultBind) have the same commands here, which a test checks.
+ * The default mapping, the only table of the controller's default
+ * bindings (TASK342): the autobind writes all of it, the iOS first start
+ * the keys of pad_touch_keys.
  */
 static const struct
 {
@@ -51,6 +52,22 @@ static const struct
 };
 
 #define PAD_NUM_DEFAULTS ((int)(sizeof(pad_defaults) / sizeof(pad_defaults[0])))
+
+/*
+ * The keys the iOS touch overlay presses, a filter over pad_defaults in
+ * the order the iOS first start binds them (TASK150, TASK342).
+ */
+static const int pad_touch_keys[] = {
+	K_TRIG_RIGHT,
+	K_BTN_SOUTH,
+	K_BTN_EAST,
+	K_BTN_NORTH,
+	K_BTN_WEST,
+	K_SHOULDER_LEFT,
+	K_SHOULDER_RIGHT,
+	K_BTN_BACK,
+	K_BTN_MISC1
+};
 
 /* SOUTH to SHOULDER_RIGHT, in each style but SDL */
 static const char *gpbtns_face[] =
@@ -159,6 +176,13 @@ PadMap_DefaultFor(int key)
 }
 
 int
+PadMap_TouchKeys(const int **keys)
+{
+	*keys = pad_touch_keys;
+	return (int)(sizeof(pad_touch_keys) / sizeof(pad_touch_keys[0]));
+}
+
+int
 PadMap_Untouched(char *const *bindings)
 {
 	int k;
@@ -181,12 +205,6 @@ PadMap_Untouched(char *const *bindings)
 	}
 
 	return 1;
-}
-
-int
-PadMap_AutoWanted(int autobind, int physical, char *const *bindings)
-{
-	return autobind && physical && PadMap_Untouched(bindings);
 }
 
 const char *
