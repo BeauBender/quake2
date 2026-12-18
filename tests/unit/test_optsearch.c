@@ -613,6 +613,79 @@ TEST(optsearch_start_bought_back_above_settled)
 	StartNoWorse(20.0f, 10.0f);
 }
 
+/* review round 2, I1: under a round or time cap a start entry never ends worse than no entry. The cost is 8 ms plus
+   w[p] for each step a priority keeps above its cheapest, over a grid of w; the entry is test_table's apple7. Worse is
+   the entry run missing where the run with none meets, or both meeting and the run with none keeping more of a
+   higher-ranked priority */
+static float capw[OPT_NPRI];
+
+static int
+CapRun(optsearch_t *s, const optinput_t *in, optcand_t *res)
+{
+	optcand_t c;
+	int n = 0, met = 0;
+
+	OptSearch_Init(s, in);
+	while (n <= OPT_MAXROUNDS && OptSearch_Next(s, &c))
+	{
+		float ms = 8.0f;
+		optmeasure_t m;
+
+		for (int p = 0; p < OPT_NPRI; p++)
+		{
+			if (s->nsteps[p] > 1)
+			{
+				ms += capw[p] * (float)(s->nsteps[p] - 1 - c.pos[p]) / (float)(s->nsteps[p] - 1);
+			}
+		}
+		m = Meas(ms);
+		OptSearch_Record(s, &m);
+		n++;
+	}
+	*res = *OptSearch_Result(s, &met);
+	return met;
+}
+
+TEST(optsearch_start_no_worse_under_a_cap)
+{
+	static optsearch_t a, b;
+	static const float ws[] = { 0.0f, 5.0f, 14.0f };
+	static const int caps[][2] = { { 1, 300 }, { 2, 300 }, { 10, 300 }, { 64, 40 } };   /* rounds, seconds */
+	int worse = 0;
+
+	for (int k = 0; k < (int)(sizeof(caps) / sizeof(caps[0])); k++)
+	{
+		for (int g = 0; g < 3 * 3 * 3 * 3 * 3; g++)
+		{
+			optinput_t in;
+			optcand_t ra, rb;
+			int ma, mb, d = 0;
+
+			capw[OPT_RT] = ws[g % 3];
+			capw[OPT_RESOLUTION] = ws[g / 3 % 3];
+			capw[OPT_HDR] = ws[g / 9 % 3];
+			capw[OPT_UPSCALE] = ws[g / 27 % 3];
+			capw[OPT_DENOISE] = ws[g / 81 % 3];
+			DefaultInput(&in);
+			in.rounds = caps[k][0];
+			in.seconds = (float)caps[k][1];
+			ma = CapRun(&a, &in, &ra);
+			memcpy(in.start, test_table[0].pos, sizeof(in.start));
+			in.have_start = 1;
+			mb = CapRun(&b, &in, &rb);
+			for (int i = 0; i < in.nrank && !d; i++)
+			{
+				d = ra.pos[in.rank[i]] - rb.pos[in.rank[i]];
+			}
+			if (mb < ma || (ma && mb && d < 0))
+			{
+				worse++;
+			}
+		}
+	}
+	T_EQ_INT(worse, 0);
+}
+
 /* nothing is greyed by device class: a start changes no ladder and no reason */
 TEST(optsearch_start_greys_nothing)
 {
