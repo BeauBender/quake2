@@ -23,7 +23,8 @@
  * macOS 26 and later; VideoToolbox is weak-linked and every call is
  * behind @available, so a build with a lower deployment target reads
  * the backend as unsupported on an older macOS and still runs (the
- * Makefile sets none: a default build's minimum is the build host's).
+ * Makefile sets none for a plain build, whose minimum is the build
+ * host's, and MACOS_MIN for make macos-app).
  *
  * The scaler needs a model the operating system downloads once. Nothing
  * here asks for that download except the fetch further down, which only the menu
@@ -35,8 +36,10 @@
  *
  * Objects are made only between CL_UpscaleVTBegin and CL_UpscaleVTEnd;
  * CL_UpscaleVTFacts makes one configuration to read the model's status
- * and keeps nothing, and CL_UpscaleVTAvailable and
- * CL_UpscaleVTFetchState, which the menu asks each frame, make none. The padding, the crop and the alpha are cl_upscale.c's
+ * and keeps nothing, and CL_UpscaleVTAvailable, CL_UpscaleVTFetchState
+ * and CL_UpscaleVTFetchPercent (the progress of a fetch the menu started,
+ * read from that fetch's configuration), which the menu asks each frame,
+ * make none. The padding, the crop and the alpha are cl_upscale.c's
  * (CL_UpscaleRGBA), shared with metalfx.
  *
  * =======================================================================
@@ -363,6 +366,34 @@ CL_UpscaleVTFetchState(char *reason, size_t size)
 	}
 
 	return state;
+}
+
+int
+CL_UpscaleVTFetchPercent(void)
+{
+	__block id config = nil;
+	int percent = -1;
+
+	if (@available(macOS 26.0, *))
+	{
+		/* only the configuration of a fetch the menu started, while it runs */
+		dispatch_sync(CL_UpscaleVTFetchQueue(), ^{
+			if (vt_fetch_state == UPSCALE_VT_FETCH_RUNNING)
+			{
+				config = vt_fetch_config;
+			}
+		});
+
+		if (config)
+		{
+			/* a fraction, 0 to 1, as the number shown (CL_UpscaleVTPercentOf) */
+			const float f = ((VTSuperResolutionScalerConfiguration *)config).configurationModelPercentageAvailable;
+
+			percent = CL_UpscaleVTPercentOf(f);
+		}
+	}
+
+	return percent;
 }
 
 void
