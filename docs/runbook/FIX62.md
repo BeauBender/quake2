@@ -114,3 +114,16 @@ scenario file); its path at 480x640 is covered by the `water` run above.
 `make ref_soft server game` (no warning), `make test` (648 tests, 0 failed),
 `tests/check-runbook-index.sh`, `tests/check-doc-links.sh`. The full gate (`scripts/test.sh`) is
 run before the pull request.
+
+## Re-run at the merged head (`a54b1fc1b`, branch merged with main `3a6d03bf6`, 2026-12-18)
+
+The merge had no conflict. Same recipes as above, `-datadir` the owner's game data:
+
+- `ASAN=1`, `symbolize=0`, 480x640, `base1`: main (`3a6d03bf6`) `land` and `water` both status 134,
+  `heap-buffer-overflow`, `WRITE of size 5120` (`R_BeginEdgeFrame`); merged head `land` and `water`
+  both status 0, no sanitizer line, screenshot written.
+- Pins, main's `quake2` and `ref_soft` against the merged head's, `--threshold 0 --bad-threshold 0`:
+  every scenario in the table above except `retro` and `retro-filter` is `failed=0 worst=0
+  worst_bad=0` (23 frames, `cinematic` 12). `retro` and `retro-filter` now refuse to record on
+  `soft`: their scenarios require a `ref_metal` log line, so they are not soft pins any more.
+- `make test`: 862 tests, 0 failed.
