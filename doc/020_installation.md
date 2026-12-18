@@ -231,10 +231,14 @@ A controller works as soon as it is connected, on macOS and on the Apple
 devices. The left stick moves and the right stick looks (`joy_layout`),
 and Start (Menu, Options) opens the game menu. The first time a
 physical controller is opened while none of its buttons is bound by the
-person, the buttons below that are unbound get these commands, and
-`joy_autobind` turns to `0` (*040_cvarlist.md*), so a button unbound on
-purpose later stays unbound. A binding is never replaced; a button that
-already holds its own default does not count as the person's. The
+person, the buttons below that are unbound get these commands. This
+reads the person's own bindings, the ones `config.cfg` saves, not the
+ones in effect: a server's `unbindall` does not make a button unbound. A
+button a server bound keeps the server's binding. Either way, whether
+the commands were written or not, `joy_autobind` turns to `0`
+(*040_cvarlist.md*) when that controller is opened, so a button unbound
+on purpose later stays unbound. A binding is never replaced; a button
+that already holds its own default does not count as the person's. The
 bindings are saved in `config.cfg` like any other. The table is in
 *src/client/input/padmap.c* and unit-tested (*tests/unit/test_padmap.c*).
 
