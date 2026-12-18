@@ -91,10 +91,10 @@ original clients (Vanilla Quake II) commands are still in place.
   not change the game. Only these entries are copied, under the same
   names: files in a directory named `md5` below `models/`
   (`models/<...>/md5/<file>`) that end in `.md5mesh`, `.md5anim`,
-  `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a name. A
-  name that is not a plain relative path (`..`, a leading `/` or `.`,
-  `:`, a backslash, a character other than letters, digits, `_`, `-`,
-  `+`, `.` and `/`, or a name that fills its 56-byte field with no
+  `.md5scale`, `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a
+  name. A name that is not a plain relative path (`..`, a leading `/` or
+  `.`, `:`, a backslash, a character other than letters, digits, `_`,
+  `-`, `+`, `.` and `/`, or a name that fills its 56-byte field with no
   terminating NUL), and any name ending in `.cfg`, `.pak`, `.tmp` or a
   library extension, is refused. The pak's header and every directory
   entry are checked against the file's size first, and no two entries
@@ -151,6 +151,12 @@ original clients (Vanilla Quake II) commands are still in place.
   number of files and every directory, in the order they are searched,
   then the raw search paths, then the files that are open.
 
+* **perfdisplay_next**: Steps the performance display, the video menu's
+  item, to its next value: off, FPS, FPS with details, Metal HUD, then
+  off again. It writes `cl_showfps` and `metal_hud`; the Metal HUD is
+  skipped unless `vid_renderer` is `metal`. Bind a key or a controller
+  button to it, e.g. `bind F11 perfdisplay_next`.
+
 * **playermodels**: Lists available multiplayer models.
 
 * **prefweap <weapons>**: Similar to the cycleweap command, this will
@@ -165,27 +171,37 @@ original clients (Vanilla Quake II) commands are still in place.
 * **optimize run [name] | cancel | report | undo**: The settings
   optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
   plays the benchmark, `timedemo 1` on `optimize_demo`, which ends the
-  current game: once untimed (the probe), then once per trial, each
-  with its candidate as the B side of `rt_ab`. Over at most
+  current game: once untimed (the probe), once with the player's own
+  settings as they are (timed as a trial is, but no trial: one more play,
+  as long as one trial, that counts in `optimize_seconds` and not in
+  `optimize_rounds`), then once per trial, each with its candidate as the
+  B side of `rt_ab`. Over at most
   `optimize_rounds` trials and `optimize_seconds` seconds it gives up the
   lowest-ranked of `optimize_rank` first and keeps the configuration
   that best meets `optimize_target`, or the closest one. It saves the
   player's values as the preset `before-optimize` first, saves the
   result as the preset `name` (default `optimized`, the name checked as
   `rt_preset`'s is; the report says when it replaced one), makes it B,
-  and prints a report: each trial, each change and why, and when nothing
-  met the target, what limits it. It never writes a setting: accepting
+  and prints a report: the player's settings' line (`your settings: stat
+  ...: meets` or `misses`, printed too when they are timed), each trial,
+  each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
   the result is the player's own `rt_preset load <name>`, and
-  `rt_preset load before-optimize` undoes that. `cancel`, or a trial that
+  `rt_preset load before-optimize` undoes that. `cancel`, or a play that
   fails (the renderer changed or restarted, a disconnect before the
   demo's end, a demo that ends with no frame drawn or is gone, `timedemo`
   reset, the time cap), stops the run and puts back the B side and A/B
   state from before it; after a trial, the report then ends with the best
   result so far, its limit and what it gave up. `report` prints the last
-  report again; `undo` puts back the B side and A/B state from before the
+  report again, the player's settings' line first; `undo` puts back the B side and A/B state from before the
   last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
-  not a finite number.
+  not a finite number. Run it with no local multiplayer
+  game on: the cheat check resets `timedemo` while the old game's
+  `maxclients` is above 1, so the run fails at once ("timedemo is not 1")
+  and puts everything back. A demo that did not reach its end marker, or
+  an error while the demo starts, fails the run the same way, with its
+  own reason. A run started from the menu ends on its result screen
+  (`030_configuration.md`); the console lines are the same either way.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at
@@ -231,7 +247,14 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **teleport <x y z>**: Teleports the player to the given coordinates.
 
-* **upscale_textures <2|4> [scale2x|metalfx|vt] [force]**: Writes PNG
+* **upscale_cancel**: Ends the `upscale_textures` run under way after
+  the texture it is on. The files it finished stay, none is left half
+  written, and the command without `force` goes on from there. After a
+  run with `force`, the files it did not reach keep their earlier
+  copies; `upscale_textures <factor> [backend] force` writes them all
+  again.
+
+* **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG
   versions, twice or four times the size, of the world textures, the
   faces of the skies and the model and player skin images of the game
   data into the write directory, where `r_retexturing 1` loads them.
@@ -242,7 +265,9 @@ original clients (Vanilla Quake II) commands are still in place.
   the menu item fetches it (Options, "upscale textures", "VideoToolbox
   ML"; a key press, which a server's stuffed commands cannot make): a
   first press says so in one line and starts the fetch, which runs
-  while the game stays responsive, the item greyed until it is done.
+  while the game stays responsive, the item greyed until it is done;
+  meanwhile the page says that macOS is downloading the model, with how
+  much of it is there when macOS reports that.
   The command with the model missing refuses in one line, says to fetch
   it from the menu, and writes nothing (decision 0013). Where `metalfx` or `vt` is unsupported (on
   iOS, an older macOS, or a Mac VideoToolbox does not support) the
@@ -255,8 +280,20 @@ original clients (Vanilla Quake II) commands are still in place.
   nothing is written inside a git work tree, and the command is refused
   while a demo plays or while connected to a remote server (a server
   that first ends the connection itself can still start it). The
-  Options menu's "upscale textures" page runs it. See "Textures
-  upscaled on your own machine" in `030_configuration.md`.
+  Options menu's "upscale textures" page runs it. The run goes on
+  across frames, about 12 ms of each (one file at least), so the game
+  keeps drawing and reading keys; it shows how many files are done, of
+  how many, and about how long is left (once: on the menu's progress
+  page, the page alone shows it). `upscale_cancel` ends it, and so
+  do a map change, a connection to a server, a demo, a change of the
+  game directory, `vid_restart`, quitting and an error during a file
+  (which is not tried again), each with a line that says
+  why and how far it got. A second `upscale_textures` while one runs is
+  refused. With `quit`, last, the engine quits when the run ends, or at
+  once when the command refuses to start one; so a second start with
+  `quit` while a run is under way ends that run as stopped by quit. A
+  line the command cannot read prints the usage line and does not quit. See
+  "Textures upscaled on your own machine" in `030_configuration.md`.
 
 * **vid_restart**: Restarts the renderer. The restart runs at the
   client's next check for video changes, not at once: it stops all

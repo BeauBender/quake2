@@ -5,8 +5,8 @@
 #       [--factor 2|4] [--runs 3] [--backends scale2x,metalfx,vt] [--names a,b]
 #   scripts/upscale-report.sh check-out DIR
 #
-# Runs each backend's `upscale_textures <factor> <backend> force` in a copy
-# of the engine under DIR, times each over --runs runs, and writes one
+# Runs each backend's `upscale_textures <factor> <backend> force quit` in a
+# copy of the engine under DIR, times each over --runs runs, and writes one
 # self-contained HTML report into DIR: the time per backend as a range, the
 # lines each run said (a fallback to scale2x among them) and matched crops of
 # a fixed list of textures. DIR must be outside every git work tree (refused

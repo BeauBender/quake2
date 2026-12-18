@@ -232,7 +232,7 @@ typedef struct
 	 * the spans overlap.
 	 */
 	int ws;
-	double compact_ms, trace_ms, span_ms;
+	double compact_ms, trace_ms, span_ms;   /* TASK25: below 0 on the render stage, whose one pass ms times */
 
 	/*
 	 * TASK126 slice 5: the view's divisor (r_rt_water_scale); above 1 the
@@ -297,6 +297,14 @@ void rmb_rtw_set_view(const rm_rtw_view_t *v);
  * the blur's pipeline and output.
  */
 void rmb_rtw_set_blur(int on);
+
+/*
+ * TASK25: as rmb_rts_set_stage (rm_rtshadow.h), with rm_rtg_stage_water's
+ * answer, after rmb_rtw_prepare and rmb_rtw_set_view: the view's queries in
+ * the render stage's fragment pass, at every divisor.
+ */
+int rmb_rtw_set_stage(int render);
+int rmb_rtw_ran(void);   /* as rmb_rts_ran */
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtw_stats(rm_rtw_stats_t *s, int cap);
