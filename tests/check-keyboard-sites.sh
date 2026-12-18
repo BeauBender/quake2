@@ -97,6 +97,33 @@ body() {
 	flat "${tmpd:?}/body"
 }
 
+# blank: stdin with every string and character literal emptied to "" or '',
+# except the string "config.cfg", which is kept
+blank() {
+	awk '
+	{
+		s = $0
+		n = length(s)
+		out = ""
+		i = 1
+		while (i <= n) {
+			c = substr(s, i, 1)
+			if (c == "\"" || c == "\047") {
+				lit = ""
+				j = i + 1
+				while (j <= n && substr(s, j, 1) != c) {
+					if (substr(s, j, 1) == "\\") { lit = lit substr(s, j, 2); j += 2 } else { lit = lit substr(s, j, 1); j++ }
+				}
+				if (c == "\"" && lit == "config.cfg") { out = out c lit c } else { out = out c c }
+				i = j + 1
+			} else {
+				out = out c; i++
+			}
+		}
+		print out
+	}'
+}
+
 check() { # file: prints a line per broken rule, returns 1 if any
 	f=$1
 	bad=0
@@ -175,43 +202,76 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
-	b=$(body "$f" Key_DefaultPadBinds)
+	# rule 7: every test below reads the whole body, with each string and
+	# character literal emptied ("config.cfg" alone is kept), so text in a
+	# literal is never taken for code
+	t=$(body "$f" Key_DefaultPadBinds | blank)
 	id='[A-Za-z_][A-Za-z0-9_]*'
-	# the names are read from the body, not fixed: the list pointer and
-	# its count are whatever PadMap_TouchKeys's statement names
-	names=$(printf '%s' "$b" | sed -nE "s/.*[;{}] ?($id) ?= ?PadMap_TouchKeys ?\\( ?& ?($id) ?\\) ?;.*/\\1 \\2/p")
-	nk=${names%% *}
-	kp=${names##* }
-	# what the first start runs once the leading "if (done) { return; }"
-	# guard is gone: straight-line statements, nothing that branches
-	t=$(printf '%s' "$b" | sed -E 's/.*if ?\( ?done ?\) ?\{ ?return ?; ?\}/;/')
-	# nassign NAME: the assignments to NAME (=, +=, <<= and so on, not ==)
-	nassign() {
-		printf '%s' "$t" | grep -oE "(^|[^A-Za-z0-9_.>])$1 ?([-+*/%&|^]|<<|>>)?= ?([^=]|\$)" | wc -l | tr -d ' '
-	}
-	ncalls=$(printf '%s' "$t" | grep -oE 'Key_PadDefaultsWrite ?\(' | wc -l | tr -d ' ')
-	if [ -z "$names" ] || [ "$ncalls" != 1 ] || [ "$(nassign "$nk")" != 1 ] ||
-		! printf '%s' "$t" | grep -qE "[;{}] ?Key_PadDefaultsWrite ?\\( ?$kp ?, ?$nk ?, ?PADDEF_FIRST_START ?, ?have_config ?\\) ?;"; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds does not take PadMap_TouchKeys's list into its count once and write it with exactly one Key_PadDefaultsWrite and PADDEF_FIRST_START"
+	# the head: the #if, declarations alone (no =, call or operator), then
+	# the one guard; the tail: the #endif; no other # anywhere in the body
+	if ! printf '%s' "$t" | grep -qE '^Key_DefaultPadBinds ?\( ?void ?\) ?\{ ?#if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IPHONE ( ?[A-Za-z_][A-Za-z0-9_ ,*]*;)* ?if ?\( ?done ?\) ?\{ ?return ?; ?\}' ||
+		! printf '%s' "$t" | grep -qE '#endif ?\} ?$' ||
+		[ "$(printf '%s' "$t" | grep -oE '#' | wc -l | tr -d ' ')" != 2 ]; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds is not #if TARGET_OS_IPHONE, declarations, if (done) { return; }, then the rest and #endif, with no other preprocessor directive"
 		bad=1
 	fi
-	if [ "$(nassign have_config)" != 1 ] ||
-		! printf '%s' "$t" | grep -qE '[;{}] ?have_config ?= ?FS_LoadFile ?\( ?"config.cfg" ?, ?NULL ?\) ?>= ?0 ?;'; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds does not assign have_config once, as FS_LoadFile(\"config.cfg\", NULL) >= 0;"
-		bad=1
-	fi
-	if [ "$(nassign done)" != 1 ] ||
-		! printf '%s' "$t" | grep -qE '[;{}] ?done ?= ?true ?;'; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds does not set done = true; exactly once"
-		bad=1
-	fi
-	if [ "$t" = "$b" ] ||
-		printf '%s' "$t" | grep -qE '(^|[^A-Za-z0-9_])(if|else|switch|case|goto|return)([^A-Za-z0-9_]|$)|\?'; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds does not begin with if (done) { return; } and then run straight on (an if, else, switch, case, ?, goto or return after it)"
+	# the guard's if and return are the only ones (#if and #endif are not if)
+	if [ "$(printf '%s' "$t" | grep -oE '(^|[^A-Za-z0-9_#])if([^A-Za-z0-9_]|$)' | wc -l | tr -d ' ')" != 1 ] ||
+		[ "$(printf '%s' "$t" | grep -oE '(^|[^A-Za-z0-9_])return([^A-Za-z0-9_]|$)' | wc -l | tr -d ' ')" != 1 ] ||
+		printf '%s' "$t" | grep -qE '(^|[^A-Za-z0-9_])(else|switch|case|goto)([^A-Za-z0-9_]|$)|\?'; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds has an if, else, switch, case, ?, goto or return besides its leading if (done) { return; }"
 		bad=1
 	fi
 	if printf '%s' "$t" | grep -qE '(^|[^A-Za-z0-9_])(for|while|do)([^A-Za-z0-9_]|$)|PadMap_Default ?\('; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds has a loop of its own"
+		echo "check-keyboard-sites: Key_DefaultPadBinds has a loop of its own or a PadMap_Default call"
+		bad=1
+	fi
+	# the names are read from the body, not fixed: the list pointer and
+	# its count are whatever PadMap_TouchKeys's statement names
+	names=$(printf '%s' "$t" | sed -nE "s/.*[;{}] ?($id) ?= ?PadMap_TouchKeys ?\\( ?& ?($id) ?\\) ?;.*/\\1 \\2/p")
+	nk=${names%% *}
+	kp=${names##* }
+	cfgre='([;{}]) ?have_config ?= ?FS_LoadFile ?\( ?"config.cfg" ?, ?NULL ?\) ?>= ?0 ?;'
+	cntre="([;{}]) ?$nk ?= ?PadMap_TouchKeys ?\\( ?& ?$kp ?\\) ?;"
+	callre="([;{}]) ?Key_PadDefaultsWrite ?\\( ?$kp ?, ?$nk ?, ?PADDEF_FIRST_START ?, ?have_config ?\\) ?;"
+	donere='([;{}]) ?done ?= ?true ?;'
+	# nstmt RE: how many times the statement RE is in the body
+	nstmt() {
+		printf '%s' "$t" | grep -oE "$1" | wc -l | tr -d ' '
+	}
+	# soff RE: the offset of the statement RE in the body
+	soff() {
+		printf '%s' "$t" | grep -boE "$1" | head -n 1 | cut -d: -f1
+	}
+	# the body less the four statements; nothing in it may write a name
+	# they hold (=, +=, <<= and so on, not ==; ++ or --, either side; or
+	# its address taken with &)
+	r=$(printf '%s' "$t" | sed -E -e "s/$cfgre/\\1/" -e "s/$cntre/\\1/" -e "s/$callre/\\1/" -e "s/$donere/\\1/")
+	nwrite() {
+		printf '%s' "$r" | grep -oE "(^|[^A-Za-z0-9_.>])$1 ?([-+*/%&|^]|<<|>>)?= ?([^=]|\$)|(\\+\\+|--) ?$1([^A-Za-z0-9_]|\$)|(^|[^A-Za-z0-9_.>])$1 ?(\\+\\+|--)|(^|[^&])& ?$1([^A-Za-z0-9_]|\$)" | wc -l | tr -d ' '
+	}
+	if [ -z "$names" ] || [ "$nk" = "$kp" ] ||
+		[ "$nk" = have_config ] || [ "$nk" = done ] || [ "$kp" = have_config ] || [ "$kp" = done ] ||
+		[ "$(nstmt "$cntre")" != 1 ] || [ "$(nstmt "$callre")" != 1 ] ||
+		[ "$(printf '%s' "$t" | grep -oE 'Key_PadDefaultsWrite ?\(' | wc -l | tr -d ' ')" != 1 ] ||
+		[ "$(nwrite "$nk")" != 0 ] || [ "$(nwrite "$kp")" != 0 ]; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds does not take PadMap_TouchKeys's list into its count once, write neither again (no =, ++, -- or &), and hand both to its one Key_PadDefaultsWrite call with PADDEF_FIRST_START"
+		bad=1
+	fi
+	if [ "$(nstmt "$cfgre")" != 1 ] || [ "$(nwrite have_config)" != 0 ]; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds does not assign have_config once, as FS_LoadFile(\"config.cfg\", NULL) >= 0;, and write it nowhere else (no =, ++, -- or &)"
+		bad=1
+	fi
+	if [ "$(nstmt "$donere")" != 1 ] || [ "$(nwrite done)" != 0 ]; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds does not set done = true; once and write it nowhere else (no =, ++, -- or &)"
+		bad=1
+	fi
+	ocfg=$(soff "$cfgre")
+	ocnt=$(soff "$cntre")
+	ocall=$(soff "$callre")
+	if [ -z "$ocfg" ] || [ -z "$ocnt" ] || [ -z "$ocall" ] ||
+		[ "$ocfg" -ge "$ocnt" ] || [ "$ocnt" -ge "$ocall" ]; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds does not assign have_config, then the count, then make the call, in that order"
 		bad=1
 	fi
 
@@ -301,6 +361,30 @@ mutant first-start-done-return-done '/^Key_DefaultPadBinds(/,/^}/s/done = true;/
 mutant first-start-count-zeroed '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& nkeys = 0;/'
 mutant first-start-early-return-before-done '/^Key_DefaultPadBinds(/,/^}/s/done = true;/if (FS_LoadFile("config.cfg", NULL) == -1) return; done = true;/'
 mutant first-start-own-loop '/^Key_DefaultPadBinds(/,/^}/s/PADDEF_FIRST_START, have_config);/PADDEF_FIRST_START, have_config); for (i = 0; PadMap_Default(i, \&k, \&cmd); i++) { Key_SetBinding(k, cmd); }/'
+mutant first-start-second-guard-hides-return '/^Key_DefaultPadBinds(/,/^}/s/if (done)/if (!done) { return; } if (done)/'
+mutant first-start-have-config-increment '/^Key_DefaultPadBinds(/,/^}/s/NULL) >= 0;/& have_config++;/'
+mutant first-start-have-config-decrement '/^Key_DefaultPadBinds(/,/^}/s/NULL) >= 0;/& have_config--;/'
+mutant first-start-have-config-through-address '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys/*(\&have_config) = 0; &/'
+mutant first-start-nkeys-decrement '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& nkeys--;/'
+mutant first-start-nkeys-through-address '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& (\&nkeys)[0] = 0;/'
+mutant first-start-nkeys-increment-in-comma '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& (void)(nkeys++, 0);/'
+mutant first-start-keys-null-after-count '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& keys = NULL;/'
+mutant first-start-ifdef-dead-call '/^Key_DefaultPadBinds(/,/^}/s/^\tKey_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);$/#ifdef NEVER_DEFINED_X\
+;&\
+#endif/'
+mutant first-start-call-in-string '/^Key_DefaultPadBinds(/,/^}/s/^\tKey_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);$/\tCom_DPrintf("; Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);");/'
+mutant first-start-call-before-count '/^Key_DefaultPadBinds(/,/^}/{
+s/^\tnkeys = PadMap_TouchKeys(&keys);$/@CALL@/
+s/^\tKey_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);$/\tnkeys = PadMap_TouchKeys(\&keys);/
+s/^@CALL@$/\tKey_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);/
+}'
+mutant first-start-done-guard-not-leading '/^Key_DefaultPadBinds(/,/^}/s/^\tif (done)$/\tKey_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);\
+&/'
+mutant first-start-loop-before-guard '/^Key_DefaultPadBinds(/,/^}/s/^\tif (done)$/\tfor (int i = 0; PadMap_Default(i, \&k, \&cmd); i++) { Key_SetBinding(k, cmd); }\
+&/'
+mutant first-start-autobind-write-before-2nd-guard '/^Key_DefaultPadBinds(/,/^}/s/^\tdone = true;$/\tKey_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);\
+\tif (done) { return; }\
+&/'
 
 # equivalent forms must pass
 accept bounds-unparenthesised "s/$bounds/if (b < 0 || b >= K_LAST)/"
