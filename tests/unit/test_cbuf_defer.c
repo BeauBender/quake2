@@ -298,9 +298,11 @@ TEST(cbuf_local_text_kept_by_killserver)
  */
 static int gated_runs;
 
-/* Stands in for upscale_textures: it counts the runs the real gate lets
-   through on the local server over loopback, with the demo's
-   attractloop byte 0, the case where cl.attractloop does not refuse. */
+/* Stands in for upscale_textures, registered player-only as it is
+   (Cmd_AddPlayerCommand, TASK284): it counts the runs the registry and
+   the real gate let through on the local server over loopback, with
+   the demo's attractloop byte 0, the case where cl.attractloop does not
+   refuse. */
 static void
 T_DtGated_f(void)
 {
@@ -358,7 +360,11 @@ route_child(void *arg)
 	T_CHECK(sv.attractloop || (Com_ServerState() == ss_demo));
 
 	Cmd_AddCommand("t_dt_server", T_DtServer_f);
-	Cmd_AddCommand("t_gated", T_DtGated_f);
+	if (!Cmd_Exists("t_dt_gated"))
+	{
+		Cmd_AddPlayerCommand("t_dt_gated", T_DtGated_f,
+			"t_dt_gated: refused from a server's text\n");
+	}
 	SZ_Clear(&cmd_text);
 	defer_text_buf[0] = 0;
 	server_runs = 0;
@@ -366,7 +372,7 @@ route_child(void *arg)
 
 	if (c->route == ROUTE_DEMOMAP)
 	{
-		Cbuf_AddServerText("demomap t_route.pcx\nt_gated\n");
+		Cbuf_AddServerText("demomap t_route.pcx\nt_dt_gated\n");
 		Cbuf_Execute();
 	}
 	else if (c->route == ROUTE_LEVEL)
@@ -374,14 +380,14 @@ route_child(void *arg)
 		Cbuf_AddServerText("t_dt_server\n");
 		SV_Map(false, "t_route.pcx", false, false);
 		Cbuf_Execute();
-		Cbuf_AddServerText("t_gated\n");
+		Cbuf_AddServerText("t_dt_gated\n");
 		Cbuf_Execute();
 	}
 	else
 	{
 		Cbuf_AddServerText("killserver\nt_dt_server\n");
 		Cbuf_Execute();
-		Cbuf_AddServerText("t_gated\n");
+		Cbuf_AddServerText("t_dt_gated\n");
 		Cbuf_Execute();
 	}
 
@@ -390,7 +396,7 @@ route_child(void *arg)
 	T_EQ_INT(gated_runs, 0);   /* the server's line was refused */
 
 	/* The player's, in the same state, runs. */
-	Cbuf_AddText("t_gated\n");
+	Cbuf_AddText("t_dt_gated\n");
 	Cbuf_Execute();
 	T_EQ_INT(gated_runs, 1);
 }
