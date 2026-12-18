@@ -1447,6 +1447,25 @@ t_fz_skin_finite(const md5_model_t *m, const md5_pose_t *joints, int nj)
 }
 
 static int t_fz_accepted_meshes, t_fz_accepted_anims, t_fz_paired;
+/* Acceptances of the mutants alone: the counters above also count the
+ * unmutated partner of each pair. */
+static int t_fz_mutant_meshes, t_fz_mutant_anims;
+
+/* The MD5_Parse* functions md5_mutations calls, each with its number of
+ * calls. The check functions below bump the entry of the parser they
+ * call, so a name listed here and never called fails the case, and
+ * md5_mutation_covers_header compares the names with md5.h. */
+enum { T_FZ_MESH, T_FZ_ANIM, T_FZ_SCALE };
+static struct
+{
+	const char *name;
+	int calls;
+} t_fz_parsers[] =
+{
+	{ "MD5_ParseMesh", 0 },
+	{ "MD5_ParseAnim", 0 },
+	{ "MD5_ParseScale", 0 }
+};
 
 /* Parses one buffer and checks the refusal or the accepted model. */
 static int
@@ -1459,6 +1478,7 @@ t_fz_check_mesh(const char *buf, size_t len, md5_model_t *m)
 
 	memset(m, 0x5a, sizeof(*m));
 	memset(&err, 0x5a, sizeof(err));
+	t_fz_parsers[T_FZ_MESH].calls++;
 	st = MD5_ParseMesh(buf, len, m, &err);
 	if (st != MD5_OK)
 	{
@@ -1485,6 +1505,7 @@ t_fz_check_anim(const char *buf, size_t len, md5_anim_t *a)
 
 	memset(a, 0x5a, sizeof(*a));
 	memset(&err, 0x5a, sizeof(err));
+	t_fz_parsers[T_FZ_ANIM].calls++;
 	st = MD5_ParseAnim(buf, len, a, &err);
 	if (st != MD5_OK)
 	{
@@ -1552,6 +1573,9 @@ TEST(md5_mutations)
 			int mok = t_fz_check_mesh(mb, ml, &m);
 			int aok = t_fz_check_anim(ab, al, &a);
 
+			t_fz_mutant_meshes += mok;
+			t_fz_mutant_anims += aok;
+
 			if (mok && aok)
 			{
 				t_fz_check_pair(&m, &a);
@@ -1579,31 +1603,32 @@ TEST(md5_mutations)
 		}
 	}
 	/* The run must reach the accepting paths, or it checks nothing. */
-	T_CHECK(t_fz_accepted_meshes > 0);
-	T_CHECK(t_fz_accepted_anims > 0);
+	T_CHECK(t_fz_mutant_meshes > 0);
+	T_CHECK(t_fz_mutant_anims > 0);
 	T_CHECK(t_fz_paired > 0);
 	/* The md5scale, from the same stream, after the others. */
 	t_fz_scale_family();
 	T_CHECK(t_fz_accepted_scales > 0);
-	printf("md5_mutations: %d meshes, %d anims and %d scales parsed, %d pairs checked\n",
-			t_fz_accepted_meshes, t_fz_accepted_anims, t_fz_accepted_scales,
-			t_fz_paired);
+	for (it = 0; it < (int)(sizeof(t_fz_parsers) / sizeof(t_fz_parsers[0])); it++)
+	{
+		if (t_fz_parsers[it].calls <= 0)
+		{
+			t_fail(__FILE__, __LINE__, "%s is listed in t_fz_parsers and never called",
+					t_fz_parsers[it].name);
+		}
+	}
+	printf("md5_mutations: %d mutant meshes, %d mutant anims and %d mutant scales parsed "
+			"(%d meshes and %d anims with their partners), %d pairs checked\n",
+			t_fz_mutant_meshes, t_fz_mutant_anims, t_fz_accepted_scales,
+			t_fz_accepted_meshes, t_fz_accepted_anims, t_fz_paired);
 }
 
-/* The parsers md5_mutations feeds mutants to. md5_mutation_covers_header
- * compares this table with the MD5_Parse* declarations of md5.h, so a
- * parser added to the header fails until the case above calls it and
- * lists it here. */
-static const char *t_fz_parsers[] =
-{
-	"MD5_ParseMesh",
-	"MD5_ParseAnim",
-	"MD5_ParseScale"
-};
-
-/* The names of the MD5_Parse* functions md5.h declares, found in the file
- * at path (run from the source root, as the pins are): a name at the start of
- * a line or after the return type, followed by an opening parenthesis. */
+/* The names of the MD5_Parse* identifiers md5.h holds, each once, found in
+ * the file at path (run from the source root, as the pins are). Every
+ * identifier counts wherever it stands (after a tab, before a line end,
+ * in a comment), so a declaration in any spelling is seen; the cost is
+ * that a comment naming a new MD5_Parse* identifier asks for a case too.
+ * -1 when the file cannot be read. */
 static int
 t_fz_header_parsers(const char *path, char names[][64], int max)
 {
@@ -1622,20 +1647,29 @@ t_fz_header_parsers(const char *path, char names[][64], int max)
 		while ((p = strstr(p, "MD5_Parse")) != NULL)
 		{
 			size_t k = 0;
+			int seen = 0, i;
 
 			while ((p[k] >= 'A' && p[k] <= 'Z') || (p[k] >= 'a' && p[k] <= 'z')
 					|| (p[k] >= '0' && p[k] <= '9') || p[k] == '_')
 			{
 				k++;
 			}
-			if (p[k] == '(' && (p == line || p[-1] == ' ' || p[-1] == '*')
-					&& k < 64 && n < max)
+			if (p == line || !((p[-1] >= 'A' && p[-1] <= 'Z')
+					|| (p[-1] >= 'a' && p[-1] <= 'z')
+					|| (p[-1] >= '0' && p[-1] <= '9') || p[-1] == '_'))
 			{
-				memcpy(names[n], p, k);
-				names[n][k] = '\0';
-				n++;
+				for (i = 0; i < n; i++)
+				{
+					seen |= strlen(names[i]) == k && memcmp(names[i], p, k) == 0;
+				}
+				if (!seen && k < 64 && n < max)
+				{
+					memcpy(names[n], p, k);
+					names[n][k] = '\0';
+					n++;
+				}
 			}
-			p += k ? k : 1;
+			p += k;
 		}
 	}
 	fclose(f);
@@ -1661,7 +1695,7 @@ t_fz_uncovered(const char *path, char *name, size_t namelen)
 
 		for (j = 0; j < (int)(sizeof(t_fz_parsers) / sizeof(t_fz_parsers[0])); j++)
 		{
-			found |= strcmp(names[i], t_fz_parsers[j]) == 0;
+			found |= strcmp(names[i], t_fz_parsers[j].name) == 0;
 		}
 		if (!found)
 		{
@@ -1680,7 +1714,12 @@ TEST(md5_mutation_covers_header)
 	char name[64] = "";
 	int r = t_fz_uncovered("src/client/refresh/files/md5.h", name, sizeof(name));
 
-	if (r != 0)
+	if (r < 0)
+	{
+		t_fail(__FILE__, __LINE__,
+				"cannot read src/client/refresh/files/md5.h; run from the source root");
+	}
+	else if (r != 0)
 	{
 		t_fail(__FILE__, __LINE__,
 				"md5.h declares %d MD5_Parse* function(s) that md5_mutations does not exercise (first: %s); add it to t_fz_parsers and to the case",
@@ -1739,6 +1778,7 @@ t_fz_scale_family(void)
 
 		memset(&s, 0x5a, sizeof(s));
 		memset(&err, 0x5a, sizeof(err));
+		t_fz_parsers[T_FZ_SCALE].calls++;
 		st = MD5_ParseScale(mb, ml, &a, &s, &err);
 		if (st != MD5_OK)
 		{
@@ -2053,5 +2093,4 @@ TEST(md5_scale_full)
 	MD5_FreeAnim(&a);
 	t_text_free(&at);
 	t_text_free(&st);
-
 }
