@@ -984,18 +984,19 @@ base_cases() {
 	}
 	ci() { g "$d" commit -q -a --allow-empty -m lane; }
 	mall=$(minus "$MALL" check-ci-map.sh)
-	# a fast check added, its file beside the lists
+	# a fast check added, its file beside the lists (check-require-guards'
+	# accounting reads every tests/check-*.sh, so its mutants run, TASK271)
 	again "fast $new" && ci
 	# shellcheck disable=SC2086 # the two paths of $l
-	base_run "$s" "$rg" "$mall" base-add-fast $l "tests/$new" || cf=1
+	base_run "$s" "$rg" "$(minus "$mall" "$rg")" base-add-fast $l "tests/$new" || cf=1
 	again "fast2 $new" && ci
 	# shellcheck disable=SC2086
-	base_run "$s" "$rg" "$mall" base-add-fast2 $l "tests/$new" || cf=1
+	base_run "$s" "$rg" "$(minus "$mall" "$rg")" base-add-fast2 $l "tests/$new" || cf=1
 	# a harness check with mutants added, in the middle of the lists too, and
 	# a new line for a check the map has: both run, with their mutants
 	again "harness $new zz-new/*" "mutants $new tests/$new" '# a comment' '' 'mutants check-bench.sh scripts/bench/zz*'
 	awk '{ print } NR == 40 { print "# in the middle" }' "$d/tests/ci-map.txt" > "$d/m" && mv "$d/m" "$d/tests/ci-map.txt" && ci
-	base_run "$s" "check-bench.sh $rg $new" "$(minus "$mall" check-bench.sh)" base-add-harness $l "tests/$new" || cf=1
+	base_run "$s" "check-bench.sh $rg $new" "$(minus "$mall" "check-bench.sh $rg")" base-add-harness $l "tests/$new" || cf=1
 	# a doubt: every harness check (the new one is in the lane's group) and
 	# every mutant
 	hall="$HALL $new"
@@ -1897,7 +1898,7 @@ mut "" "" ""
 echo 'sh tests/check-bench.sh t_freq' >> "$tmp/mut/tests/check-bounded-run.sh"
 refused self-test-new-reader static "tests/check-bounded-run.sh names check-bench.sh, but no line"
 mut "$MAP" 'harness check-require-guards.sh tests/*' ''
-refused self-test-reader-dropped selmap "case self:check-bounded-run.sh:"
+refused self-test-reader-dropped static 'the line "mutants check-require-guards.sh tests/check-*.sh" of tests/ci-map.txt is under no'
 mut "$MAP" 'mutants check-bench.sh tests/check-bench.sh' ''
 refused own-file-dropped static "no \"mutants check-bench.sh tests/check-bench.sh\" line"
 mut "$MAP" 'mutants check-bench.sh scripts/bench/core/*' ''
@@ -1916,7 +1917,7 @@ mut "$MAP" 'mutants check-bench.sh scripts/lib/grant*' 'mutants check-bench.sh s
 refused grant-sh-read static "the mutants of check-bench.sh change or read scripts/lib/grant.sh"
 # a file added to the list is refused: a file the mutants read that no glob
 # names (every tests/check-*.sh is under one, so the file is the Makefile)
-mut tests/check-require-guards.sh "		printf '%s\\n' .github/workflows/macos.yml scripts/test.sh tests/check-require-guards.sh" "		printf '%s\\n' .github/workflows/macos.yml scripts/test.sh tests/check-require-guards.sh Makefile"
+mut tests/check-require-guards.sh '		for _p in tests/check-*.sh; do' '		for _p in tests/check-*.sh Makefile; do'
 refused list-grew static "the mutants of check-require-guards.sh change or read Makefile"
 # a "mutants" glob wider than every glob that runs its check, or under
 # another check's "harness" glob only (review round 1, N2)
