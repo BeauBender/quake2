@@ -1910,6 +1910,10 @@ mut "$MAP" 'mutants check-bench.sh scripts/bench/cases/*' ''
 refused read-file-dropped static "the mutants of check-bench.sh change or read scripts/bench/cases/"
 mut "$MAP" 'mutants check-require-guards.sh scripts/test.sh' ''
 refused read-test-sh-dropped static "the mutants of check-require-guards.sh change or read scripts/test.sh"
+# review round (I2): the grant's shell, which core/lock.sh's bench_grant
+# sources in the lock mutants, read and not edited
+mut "$MAP" 'mutants check-bench.sh scripts/lib/grant*' 'mutants check-bench.sh scripts/lib/grant.c'
+refused grant-sh-read static "the mutants of check-bench.sh change or read scripts/lib/grant.sh"
 # a file added to the list is refused: a mutant that edits a check no glob names
 mut tests/check-require-guards.sh 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh"' 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-doc-links.sh"'
 refused list-grew static "the mutants of check-require-guards.sh change or read tests/check-doc-links.sh"
