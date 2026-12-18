@@ -96,7 +96,7 @@ before.
 ## Checks
 
 `make test` (658 tests, 0 failed), `make test ASAN=1 UBSAN=1` with the new and
-touched tests (`com_parse`, `cl_sound_entity_number_bounded`, `cl_model_index`,
+touched tests (`com_parse`, `cl_sound_large_entity_keeps_stream`, `cl_model_index`,
 `cl_entities`, `sv_download`, `sv_begin`: 20 tests, 0 failed), `make server
 game`, `make client`, `tests/check-runbook-index.sh`,
 `tests/check-doc-links.sh`. Stock play, demo playback and savegame load
