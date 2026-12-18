@@ -118,6 +118,33 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 	b = floor_pt > 0.11f * u ? floor_pt : 0.11f * u;	/* a button */
 	top *= scale;
 	b *= scale;
+
+	/*
+	 * The floor and the scale must leave the layout inside the rectangle:
+	 * the strip's two buttons span 2.5 top and are a quarter of the height
+	 * at most; below the strip the right column and the d-pad span 3.1 b
+	 * (2 p + b) and the menu's row spans 4.1 b (the d-pad and OK).
+	 */
+	if (top > 0.25f * safe.h)
+	{
+		top = 0.25f * safe.h;
+	}
+
+	if (top > safe.w / 2.5f)
+	{
+		top = safe.w / 2.5f;
+	}
+
+	if (b > (safe.h - top) / 3.1f)
+	{
+		b = (safe.h - top) / 3.1f;
+	}
+
+	if (b > safe.w / 4.1f)
+	{
+		b = safe.w / 4.1f;
+	}
+
 	p = 1.05f * b;				/* the pitch of the grid */
 	right = safe.x + safe.w;
 	bottom = safe.y + safe.h;

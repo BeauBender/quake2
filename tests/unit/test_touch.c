@@ -2006,6 +2006,76 @@ TEST(touch_portrait_is_laid_out_without_the_44_point_floor)
 	}
 }
 
+/*
+ * Small landscape rectangles (TASK277): the floor and the scale never push a
+ * button out of the safe rectangle or onto another one, in the game's set
+ * and in the menu's, apart.
+ */
+TEST(touch_small_landscape_rectangles_keep_every_button_inside_and_apart)
+{
+	static const touch_rect_t small[] = {
+		{ 0, 0, 667, 250 }, { 0, 0, 380, 354 }, { 0, 0, 360, 320 }, { 0, 0, 712, 354 }
+	};
+	static const float sc[] = { 1.0f, 1.5f, 2.0f };
+	int r, k, swap, mode, i, j;
+
+	for (r = 0; r < 4; r++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			for (swap = 0; swap < 2; swap++)
+			{
+				touch_layout_t l;
+
+				Touch_MakeLayout(&l, small[r], sc[k], swap);
+
+				for (mode = 0; mode < 2; mode++)
+				{
+					const int *set = mode ? pad_zones : game_zones;
+
+					for (i = 0; i < NGAMEZ; i++)
+					{
+						const touch_rect_t a = l.zone[set[i]];
+
+						if (!(a.w > 0 && a.h > 0 && t_inside(a, small[r])))
+						{
+							t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d, mode %d: zone %d is not in the safe rectangle",
+								small[r].w, small[r].h, sc[k], swap, mode, set[i]);
+						}
+
+						for (j = i + 1; j < NGAMEZ; j++)
+						{
+							if (t_overlap(a, l.zone[set[j]]))
+							{
+								t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d, mode %d: zones %d and %d overlap",
+									small[r].w, small[r].h, sc[k], swap, mode, set[i], set[j]);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/* The cap never bites on a real device at the default size: the sizes are the floored formula's. */
+TEST(touch_the_cap_does_not_bite_on_a_real_device_at_the_default_size)
+{
+	int f;
+
+	for (f = 0; f < NFORMS; f++)
+	{
+		const touch_rect_t safe = f_safe(&forms[f]);
+		const float u = safe.w < safe.h ? safe.w : safe.h;
+		const float b = 44.0f > 0.11f * u ? 44.0f : 0.11f * u;
+		const float top = 44.0f > 0.1f * u ? 44.0f : 0.1f * u;
+
+		t_setup(safe, 1.0f, 0);
+		T_CHECK(T.layout.zone[TZ_FIRE].w == b);
+		T_CHECK(T.layout.zone[TZ_MENU].w == top);
+	}
+}
+
 TEST(touch_a_stick_without_a_finger_keeps_no_value)
 {
 	int axes[TOUCH_NUM_AXES];
