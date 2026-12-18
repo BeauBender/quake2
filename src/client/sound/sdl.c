@@ -36,7 +36,6 @@
 /* SDL includes */
 #include <SDL3/SDL.h>
 
-#include <errno.h>
 
 /* Local includes */
 #include "../../client/header/client.h"
@@ -1344,12 +1343,16 @@ SDL_BackendInit(void)
 	/* A hint, not the environment: SDL copies its environment once, at
 	   its first init, and this engine never calls SDL_Quit, so a later
 	   setenv would be ignored by snd_restart. SDL_SetHint copies the
-	   value, so the cvar string need not outlive this call. */
+	   value, so the cvar string need not outlive this call. The
+	   override priority keeps the cvar above the user's own
+	   SDL_AUDIODRIVER, as it has always been; "auto" drops the hint
+	   and leaves SDL's (or the environment's) choice. */
 	if (strcmp(s_sdldriver->string, "auto") != 0)
 	{
-		if (!SDL_SetHint(SDL_HINT_AUDIO_DRIVER, s_sdldriver->string))
+		if (!SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER,
+				s_sdldriver->string, SDL_HINT_OVERRIDE))
 		{
-			Com_Printf("%s: SDL_SetHint is failed: %s\n",
+			Com_Printf("%s: SDL_SetHintWithPriority is failed: %s\n",
 				__func__, SDL_GetError());
 		}
 	}
