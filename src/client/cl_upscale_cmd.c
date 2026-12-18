@@ -59,6 +59,10 @@
 #include <TargetConditionals.h>
 #endif
 
+#ifndef _WIN32
+#include <sys/statvfs.h>
+#endif
+
 #if !(defined(__APPLE__) && TARGET_OS_OSX)
 /* cl_upscale_metalfx.m is built for macOS only (decision 0012) */
 #define UPSCALE_NO_METALFX "not built for this platform"
@@ -125,6 +129,12 @@ CL_UpscaleVTFetchState(char *reason, size_t size)
 {
 	Q_strlcpy(reason, "", size);
 	return UPSCALE_VT_FETCH_IDLE;
+}
+
+int
+CL_UpscaleVTFetchPercent(void)
+{
+	return -1;
 }
 
 int
@@ -280,6 +290,8 @@ typedef struct
 	upscale_backend_t backend;
 	const unsigned *table;
 	upscale_gitcache_t *git;
+	int made; /* the directory step succeeded, with there its answer */
+	size_t there;
 } upscale_job_t;
 
 static upscale_entry_t
@@ -293,12 +305,19 @@ CL_UpscaleStepEntry(void *ctx, const char *path)
 static int
 CL_UpscaleStepMakeDirs(void *ctx, const char *path)
 {
-	(void)ctx;
+	upscale_job_t *job = ctx;
 
-	/* the output name has no "..", so FS_CreatePath makes its directories */
-	FS_CreatePath(path);
+	/* FS_CreatePathChecked refuses a ".." below the write directory; one
+	   in the write directory itself is refused here, "a..b" too, which
+	   FS_CreatePathTry takes */
+	if (strstr(path, ".."))
+	{
+		return 0;
+	}
 
-	return CL_UpscaleDirExists(path);
+	job->made = FS_CreatePathChecked(path, strlen(FS_Gamedir()), &job->there);
+
+	return job->made;
 }
 
 static int
@@ -376,6 +395,11 @@ CL_UpscaleStepWrite(void *ctx, const char *path, const unsigned char *data,
 	return CL_UpscaleWriteFile(path, data, len);
 }
 
+/* the run's lines the menu's page shows after its end text (CL_UpscaleLast):
+   the first file's reason the console got, and the backend's fallback */
+static char upscale_first[MAX_OSPATH + 128];
+static char upscale_fallback[MAX_OSPATH + 512];
+
 static void
 CL_UpscaleStepSay(void *ctx, int developer, const char *path,
 		const char *text)
@@ -389,6 +413,13 @@ CL_UpscaleStepSay(void *ctx, int developer, const char *path,
 	else
 	{
 		Com_Printf("upscale_textures: %s: %s\n", path, text);
+
+		/* the later ones are counted in the summary */
+		if (!upscale_first[0])
+		{
+			snprintf(upscale_first, sizeof(upscale_first),
+				"upscale_textures: %s: %s\n", path, text);
+		}
 	}
 }
 
@@ -409,6 +440,7 @@ CL_UpscaleOne(const char *name, const upscale_kind_t *kind, int factor,
 {
 	char outname[MAX_QPATH], path[MAX_OSPATH];
 	upscale_job_t job;
+	upscale_outcome_t outcome;
 
 	*bytes = 0;
 
@@ -425,8 +457,18 @@ CL_UpscaleOne(const char *name, const upscale_kind_t *kind, int factor,
 	job.backend = backend;
 	job.table = table;
 	job.git = git;
+	job.made = 0;
+	job.there = 0;
 
-	return CL_UpscaleWriteOut(path, force, &upscale_steps, &job, bytes);
+	outcome = CL_UpscaleWriteOut(path, force, &upscale_steps, &job, bytes);
+
+	/* a file that was not written leaves no directory made for it */
+	if (job.made && (outcome != UPSCALE_WRITTEN))
+	{
+		FS_RemoveCreatedPath(path, job.there);
+	}
+
+	return outcome;
 }
 
 /*
@@ -454,51 +496,201 @@ CL_UpscaleVTRun(int factor, char *reason, size_t size)
 	return (state == UPSCALE_VT_READY) && CL_UpscaleVTBegin(factor, reason, size);
 }
 
-void
-CL_UpscaleTextures_f(void)
+/* the run under way (TASK331): its sources and what scales them */
+typedef struct
+{
+	strlist_t sources;	/* sorted */
+	unsigned table[256];
+	upscale_gitcache_t git;
+	int quit, supported;
+} upscale_cmd_run_t;
+
+static upscale_run_t upscale_run;
+static upscale_cmd_run_t upscale_cur;
+static int upscale_lines;	/* upscale_textures lines run (CL_UpscaleLast) */
+static char upscale_last[MAX_OSPATH + 1024];	/* what the last one came to */
+static int upscale_step_ms = UPSCALE_STEP_MS;	/* the tests set 0: one file a step */
+
+static int
+CL_UpscaleSortCmp(const void *a, const void *b)
+{
+	return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+/* the source at position i, as the kind its directory makes it */
+static upscale_outcome_t
+CL_UpscaleRunOne(void *ctx, int i, size_t *bytes)
+{
+	upscale_cmd_run_t *cur = ctx;
+	const char *name = cur->sources.data[i];
+	int k;
+
+	*bytes = 0;
+
+	/* the kinds' directories differ: one kind at most */
+	for (k = 0; k < UPSCALE_KINDS; k++)
+	{
+		if (CL_UpscaleIsSource(CL_UpscaleKind(k), name))
+		{
+			return CL_UpscaleOne(name, CL_UpscaleKind(k), upscale_run.factor,
+				upscale_run.backend, upscale_run.force, cur->table, &cur->git,
+				bytes);
+		}
+	}
+
+	return UPSCALE_REFUSED;
+}
+
+/* the run ended: its backend's objects go, the end text, then quit */
+static void
+CL_UpscaleRunEnded(void *ctx)
+{
+	upscale_cmd_run_t *cur = ctx;
+	char text[MAX_OSPATH + 1024];
+
+	if (cur->supported && (upscale_run.backend == UPSCALE_METALFX))
+	{
+		CL_UpscaleMetalFXEnd();
+	}
+	else if (cur->supported && (upscale_run.backend == UPSCALE_VT))
+	{
+		CL_UpscaleVTEnd();
+	}
+
+	StrList_Free(&cur->sources);
+	CL_UpscaleRunEndText(&upscale_run, text, sizeof(text));
+	Com_Printf("%s", text);
+	Q_strlcpy(upscale_last, text, sizeof(upscale_last));
+
+	/* the menu's page also says what makes them show */
+	if (upscale_run.n.written > 0)
+	{
+		Q_strlcat(upscale_last, UPSCALE_SAY_SHOW, sizeof(upscale_last));
+	}
+
+	/* after the end text, which stays whole: a cut falls in these */
+	Q_strlcat(upscale_last, upscale_fallback, sizeof(upscale_last));
+	Q_strlcat(upscale_last, upscale_first, sizeof(upscale_last));
+
+	/* quitting already: nothing to queue */
+	if (cur->quit && (upscale_run.how != UPSCALE_END_QUIT))
+	{
+		Cbuf_AddText("quit\n");
+	}
+}
+
+static int
+CL_UpscaleRunClock(void *ctx)
+{
+	(void)ctx;
+
+	return Sys_Milliseconds();
+}
+
+/* the values the world check compares */
+static void
+CL_UpscaleWorldNow(upscale_world_t *w)
+{
+	memset(w, 0, sizeof(*w));
+	w->state = cls.state;
+	w->local = NET_IsLocalAddress(cls.netchan.remote_address);
+	w->demo = cl.attractloop;
+	w->server = Com_ServerState();
+	w->serverdata = cl_serverdata_count;
+	Q_strlcpy(w->gamedir, FS_Gamedir(), sizeof(w->gamedir));
+}
+
+/* a refusal: printed as before, and kept for the menu's page */
+static void
+CL_UpscaleRefuse(const char *text)
+{
+	Com_Printf("%s", text);
+	Q_strlcpy(upscale_last, text, sizeof(upscale_last));
+}
+
+/* every source of every kind, sorted, into sources; the listing's counts in n */
+static void
+CL_UpscaleSources(strlist_t *sources, upscale_count_t *n)
+{
+	int k;
+
+	StrList_Init(sources, 0);
+
+	for (k = 0; k < UPSCALE_KINDS; k++)
+	{
+		const upscale_kind_t *kind = CL_UpscaleKind(k);
+		strlist_t files;
+		int i;
+
+		StrList_Init(&files, 0);
+		CL_UpscaleList(kind->dir, kind->ext, &files, n);
+
+		for (i = 0; i < files.num; i++)
+		{
+			if (CL_UpscaleIsSource(kind, files.data[i]))
+			{
+				StrList_Append(sources, files.data[i]);
+			}
+		}
+
+		StrList_Free(&files);
+	}
+
+	/* a run stopped early goes on in the same order */
+	if (sources->num > 1)
+	{
+		qsort(sources->data, sources->num, sizeof(sources->data[0]),
+			CL_UpscaleSortCmp);
+	}
+}
+
+/*
+ * The refusals, then the run started: 1 when it was. Each refusal says
+ * why in one line; the files are scaled by the frames' steps
+ * (CL_UpscaleTick).
+ */
+static int
+CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 {
 	const char *colormap = "pics/colormap.pcx";
 	const unsigned char *palette;
 	unsigned char *raw = NULL;
-	char line[MAX_OSPATH + 512], reason[192];
-	const char *argv[4];
+	char reason[192];
+	upscale_run_calls_t calls = { CL_UpscaleRunOne, CL_UpscaleRunEnded,
+		CL_UpscaleRunClock, &upscale_cur };
+	upscale_world_t world;
 	upscale_count_t n;
-	upscale_gitcache_t git;
-	upscale_backend_t backend;
-	unsigned table[256];
-	int argc, factor, force, len, k, supported;
-
-	argc = Cmd_Argc();
-
-	for (k = 0; (k < argc) && (k < 4); k++)
-	{
-		argv[k] = Cmd_Argv(k);
-	}
-
-	if ((argc > 4) ||
-		!CL_UpscaleParseArgs(argc, argv, &factor, &backend, &force))
-	{
-		Com_Printf("%s", UPSCALE_USAGE);
-		return;
-	}
+	int len, supported;
 
 	if (!CL_UpscaleAllowed(cls.state >= ca_connected,
 		NET_IsLocalAddress(cls.netchan.remote_address), cl.attractloop))
 	{
-		Com_Printf("upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n");
-		return;
+		CL_UpscaleRefuse(UPSCALE_SERVER_REFUSAL);
+		return 0;
+	}
+
+	/* before a backend is begun: the run's own is in use */
+	if (upscale_run.state == UPSCALE_RUN_RUNNING)
+	{
+		CL_UpscaleRefuse(va("upscale_textures: a run is under way (%d of %d); upscale_cancel ends it\n",
+			upscale_run.pos, upscale_run.total));
+		return 0;
 	}
 
 #ifndef __APPLE__
-	Com_Printf("upscale_textures: no PNG encoder on this platform\n");
-	return;
+	CL_UpscaleRefuse("upscale_textures: no PNG encoder on this platform\n");
+	return 0;
 #endif
 
 	if (CL_UpscaleDirInGitTree(FS_Gamedir()))
 	{
-		Com_Printf("upscale_textures: refusing to write: %s is inside a git work tree, or its real path is unknown\n",
+		/* not va: its 1024 bytes would cut a long write directory's line */
+		char msg[sizeof(upscale_last)];
+
+		Com_sprintf(msg, sizeof(msg), "upscale_textures: refusing to write: %s is inside a git work tree, or its real path is unknown\n",
 			FS_Gamedir());
-		return;
+		CL_UpscaleRefuse(msg);
+		return 0;
 	}
 
 	len = FS_LoadFile(colormap, (void **)&raw);
@@ -506,17 +698,17 @@ CL_UpscaleTextures_f(void)
 
 	if (!palette)
 	{
-		Com_Printf("upscale_textures: no 8-bit palette in %s\n", colormap);
+		CL_UpscaleRefuse(va("upscale_textures: no 8-bit palette in %s\n", colormap));
 
 		if (raw)
 		{
 			FS_FreeFile(raw);
 		}
 
-		return;
+		return 0;
 	}
 
-	CL_UpscaleTable(palette, table);
+	CL_UpscaleTable(palette, upscale_cur.table);
 	FS_FreeFile(raw);
 
 	/* a backend's objects live for this run only; unsupported: scale2x, one line */
@@ -533,54 +725,158 @@ CL_UpscaleTextures_f(void)
 
 		if (supported < 0)
 		{
-			Com_Printf("upscale_textures: vt: %s; nothing written\n", reason);
-			return;
+			CL_UpscaleRefuse(va("upscale_textures: vt: %s; nothing written\n", reason));
+			return 0;
 		}
 	}
 
-	backend = CL_UpscaleChooseBackend(backend, supported, reason, line,
-		sizeof(line));
+	/* this run's own lines: the chooser empties the fallback first */
+	upscale_first[0] = '\0';
+	backend = CL_UpscaleChooseBackend(backend, supported, reason,
+		upscale_fallback, sizeof(upscale_fallback));
 
-	if (line[0])
+	if (upscale_fallback[0])
 	{
-		Com_Printf("%s", line);
+		Com_Printf("%s", upscale_fallback);
 	}
 
 	memset(&n, 0, sizeof(n));
-	memset(&git, 0, sizeof(git));
+	memset(&upscale_cur.git, 0, sizeof(upscale_cur.git));
+	upscale_cur.quit = quit;
+	upscale_cur.supported = supported;
+	CL_UpscaleSources(&upscale_cur.sources, &n);
+	CL_UpscaleWorldNow(&world);
 
-	for (k = 0; k < UPSCALE_KINDS; k++)
+	return CL_UpscaleRunStart(&upscale_run, &calls, upscale_cur.sources.num,
+		&n, factor, backend, force, &world);
+}
+
+void
+CL_UpscaleTextures_f(void)
+{
+	const char *argv[5];
+	upscale_backend_t backend;
+	int argc, factor, force, quit, k;
+
+	argc = Cmd_Argc();
+	upscale_lines++;
+	upscale_last[0] = '\0';
+
+	for (k = 0; (k < argc) && (k < 5); k++)
 	{
-		const upscale_kind_t *kind = CL_UpscaleKind(k);
-		strlist_t files;
-		int i;
+		argv[k] = Cmd_Argv(k);
+	}
 
-		StrList_Init(&files, 0);
-		CL_UpscaleList(kind->dir, kind->ext, &files, &n);
+	if ((argc > 5) ||
+		!CL_UpscaleParseArgs(argc, argv, &factor, &backend, &force, &quit))
+	{
+		CL_UpscaleRefuse(UPSCALE_USAGE);
+		return;
+	}
 
-		for (i = 0; i < files.num; i++)
+	/* a run that does not start ends at once: quit is not left waiting */
+	if (!CL_UpscaleStart(factor, backend, force, quit) && quit)
+	{
+		Cbuf_AddText("quit\n");
+	}
+}
+
+void
+CL_UpscaleCancel_f(void)
+{
+	if (upscale_run.state != UPSCALE_RUN_RUNNING)
+	{
+		Com_Printf("upscale_cancel: no upscale_textures run is under way\n");
+		return;
+	}
+
+	CL_UpscaleRunEnd(&upscale_run, UPSCALE_END_CANCELLED);
+}
+
+void
+CL_UpscaleTick(void)
+{
+	upscale_world_t now;
+
+	if (upscale_run.state != UPSCALE_RUN_RUNNING)
+	{
+		return;
+	}
+
+	CL_UpscaleWorldNow(&now);
+	CL_UpscaleRunStep(&upscale_run, &now, upscale_step_ms);
+}
+
+void
+CL_UpscaleShutdown(upscale_end_t how)
+{
+	CL_UpscaleRunEnd(&upscale_run, how);
+}
+
+int
+CL_UpscaleProgress(char *out, size_t size)
+{
+	if (upscale_run.state != UPSCALE_RUN_RUNNING)
+	{
+		return 0;
+	}
+
+	CL_UpscaleRunProgress(&upscale_run, Sys_Milliseconds(), out, size);
+
+	return 1;
+}
+
+void
+CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
+{
+	strlist_t sources;
+	upscale_count_t n;
+	int i;
+#ifndef _WIN32
+	struct statvfs fs;
+#endif
+
+	memset(plan, 0, sizeof(*plan));
+	memset(&n, 0, sizeof(n));
+	CL_UpscaleSources(&sources, &n);
+
+	for (i = 0; i < sources.num; i++)
+	{
+		char outname[MAX_QPATH], path[MAX_OSPATH];
+		int len;
+
+		/* as CL_UpscaleOne names it, and as CL_UpscaleWriteOut decides first */
+		if (!CL_UpscaleOutName(sources.data[i], outname, sizeof(outname)) ||
+			!CL_UpscaleOutPath(FS_Gamedir(), outname, path, sizeof(path)) ||
+			(CL_UpscaleAction(CL_UpscaleEntryKind(path), force) != UPSCALE_WRITE))
 		{
-			size_t bytes = 0;
-
-			if (CL_UpscaleIsSource(kind, files.data[i]))
-			{
-				CL_UpscaleCount(&n, CL_UpscaleOne(files.data[i], kind, factor,
-					backend, force, table, &git, &bytes), bytes);
-			}
+			continue;
 		}
 
-		StrList_Free(&files);
+		/* a NULL buffer: the size only, nothing read */
+		len = FS_LoadFile(sources.data[i], NULL);
+		plan->files++;
+		plan->bytes += (len > 0) ? (unsigned long long)len * factor * factor : 0;
 	}
 
-	if (supported && (backend == UPSCALE_METALFX))
+	StrList_Free(&sources);
+
+#ifndef _WIN32
+	if (statvfs(FS_Gamedir(), &fs) == 0)
 	{
-		CL_UpscaleMetalFXEnd();
+		plan->freebytes = (unsigned long long)fs.f_bavail * fs.f_frsize;
+		plan->freeknown = 1;
 	}
-	else if (supported && (backend == UPSCALE_VT))
+#endif
+}
+
+int
+CL_UpscaleLast(char *out, size_t size)
+{
+	if (out)
 	{
-		CL_UpscaleVTEnd();
+		Q_strlcpy(out, upscale_last, size);
 	}
 
-	CL_UpscaleSummary(&n, factor, backend, FS_Gamedir(), line, sizeof(line));
-	Com_Printf("%s", line);
+	return upscale_lines;
 }

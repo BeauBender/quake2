@@ -460,6 +460,24 @@ void Cmd_AddCommand(const char *cmd_name, xcommand_t function);
 /* The cmd_name is referenced later, so it should not be in temp memory */
 /* if function is NULL, the command will be forwarded to the server */
 /* as a clc_stringcmd instead of executed locally */
+void Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
+		const char *refusal);
+void Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
+		const char *refusal);
+
+/* the player-only registry (TASK284): Cmd_AddPlayerCommand registers */
+/* a command that a line holding a server's bytes */
+/* (Cbuf_ExecutingServerText) may not run, Cmd_AddPlayerSubcommand */
+/* the same for one first argument of a command (compared exactly). */
+/* Cmd_ExecuteString prints the refusal and does not run the command. */
+/* Every command that refuses server text is registered so; */
+/* tests/check-player-only-commands.sh holds the list. */
+
+const char *Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1);
+
+/* the refusal text if a server line may not run cmd_name with arg1 */
+/* (arg1 may be NULL or empty), else NULL. */
+
 void Cmd_RemoveCommand(const char *cmd_name);
 
 qboolean Cmd_Exists(const char *cmd_name);
@@ -800,6 +818,9 @@ strlist_t FS_ListMods(void);
 
 void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
+qboolean FS_CreatePathTry(const char *path);
+qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
+void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);
 
 /* MISC */
@@ -910,6 +931,7 @@ void SV_Frame(int usec);
 #define DEMOEND_MARKER 1
 #define DEMOEND_CUT 2
 int SV_DemoEnd(void);
+void SV_DemoEndReset(void);
 
 /* ======================================================================= */
 
