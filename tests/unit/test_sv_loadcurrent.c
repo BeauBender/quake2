@@ -54,9 +54,11 @@ lc_exists(const char *rel)
 	return stat(path, &st) == 0;
 }
 
-/* `load current` and `load Current`. Where the volume ignores case (the
-   macOS default) the second names the same directory; where it does not,
-   `Current` is no slot and there is nothing to copy. Either way
+/* `load current` and `load Current`. SV_Loadgame_f copies a slot only when
+   save/<slot>/server.ssv exists, so the `Current` leg runs only where it
+   does: a volume that ignores case (the macOS default), where it names the
+   same directory. On a case-sensitive volume `Current` is no slot, the real
+   command never reaches the copy, and the leg is skipped. Either way
    save/current/server.ssv stays. Mutant: the same-slot check removed from
    SV_CopySaveGame (SV_WipeSavegame(dst) deletes the source first). */
 TEST(sv_load_current_keeps_the_save)
@@ -66,11 +68,14 @@ TEST(sv_load_current_keeps_the_save)
 	lc_write("save/current/server.ssv", "server\n");
 	lc_write("save/current/game.ssv", "game\n");
 
-	SV_CopySaveGame(a, dst);
+	T_CHECK(SV_CopySaveGame(a, dst));
 	T_CHECK(lc_exists("save/current/server.ssv"));
 	T_CHECK(lc_exists("save/current/game.ssv"));
 
-	SV_CopySaveGame(b, dst);
-	T_CHECK(lc_exists("save/current/server.ssv"));
-	T_CHECK(lc_exists("save/current/game.ssv"));
+	if (lc_exists("save/Current/server.ssv"))
+	{
+		T_CHECK(SV_CopySaveGame(b, dst));
+		T_CHECK(lc_exists("save/current/server.ssv"));
+		T_CHECK(lc_exists("save/current/game.ssv"));
+	}
 }
