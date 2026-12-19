@@ -39,11 +39,19 @@
 #     several. A handler writes when its body, or the body of a function of
 #     its own file that it calls, transitively, calls setenv, putenv or
 #     unsetenv, or calls fopen or Q_fopen with anything but a literal
-#     "r"/"rb" mode (Com_Printf and Com_Error are not followed: they write
-#     the logfile). What it cannot see: a write behind a function of another
-#     file or a function pointer (screenshot, through ri.Vid_WriteScreenshot).
+#     "r"/"rb" mode, or open with O_WRONLY, O_RDWR or O_CREAT in its flags
+#     (Com_Printf and Com_Error are not followed: they write the logfile).
+#     A mode counts as a read only when the mode argument itself is a literal
+#     "r" or "rb" that closes the call, so a conditional or an "a" before a
+#     later "r" is a write. A function-like macro of the file is a
+#     function of it. What it cannot see, the limits: a write behind a
+#     function of another file (cross-file), behind a function pointer
+#     (screenshot, through ri.Vid_WriteScreenshot; disconnect and quit write
+#     the configuration through cl_network.c and cl_main.c), a command
+#     registered through a wrapper macro (the registration line must name
+#     the command and its handler), and a handler or helper in another file.
 #     A new writer is a decision: Cmd_AddPlayerCommand, or an "open" line of
-#     the baseline with the reason.
+#     the baseline with the reason; an "open" line with no reason fails.
 #
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
