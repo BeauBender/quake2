@@ -529,6 +529,12 @@ bench_lock_old_kept() {
 						_ok_g=1
 					elif [ -z "$(bench_kv "$_ok_h" hand)" ]; then
 						_ok_p=$(bench_kv "$_ok_h" pid)
+						# one valid id, a blank in it none: a pid= of any
+						# other shape names nothing proven gone (FIX336
+						# review round 2, security I1)
+						case $_ok_p in
+						'' | 0* | 1 | *[!0-9]*) _ok_p= ;;
+						esac
 					fi
 					;;
 				esac
