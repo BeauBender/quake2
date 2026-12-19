@@ -166,6 +166,7 @@ fi
 printf '%s\n' 'int zz_unread;' > "$mroot/src/zz_unread.c"
 chmod 000 "$mroot/src/zz_unread.c"
 if [ -r "$mroot/src/zz_unread.c" ]; then
+	[ "${CHECK_NO_PUTENV_REQUIRE:-0}" != 1 ] || { echo "check-no-putenv: CHECK_NO_PUTENV_REQUIRE=1 and the file is readable at mode 000, as root"; exit 1; }
 	echo "check-no-putenv: case unreadable-file skipped (the file is readable at mode 000, as root)"
 else
 	m=$((m + 1))
