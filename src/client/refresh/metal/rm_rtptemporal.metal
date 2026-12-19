@@ -90,6 +90,7 @@ rm_rtp_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		constant mtl_rtt_view_t &t [[buffer(1)]],
 		device atomic_uint *counts [[buffer(2)]],
 		constant uint &count [[buffer(3)]],
+		constant float &lim [[buffer(4)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = light_out.get_width(), hh = light_out.get_height();
@@ -119,11 +120,11 @@ rm_rtp_temporal(depth2d<float, access::read> depth [[texture(0)]],
 
 		hv = { hl.r, hl.g, hl.b, hl.a };
 		dist = distance(rm_rtp_position(v, px, d), v.eye.xyz);
-		rej = mtl_rtp_reject(t.reset, r.ok, dist, hd, t.move, m, hm, hv);
+		rej = mtl_rtp_reject(t.reset, r.ok, dist, hd, t.move, m, hm, hv, lim);
 	}
 
 	{
-		const mtl_rtp_px_t p = mtl_rtp_pixel(world, rej, cur, hv, t.alpha);
+		const mtl_rtp_px_t p = mtl_rtp_pixel(world, rej, cur, hv, t.alpha, lim);
 
 		light_out.write(float4(p.out.r, p.out.g, p.out.b, p.out.a), px);
 		hist_out.write(float4(p.hist.r, p.hist.g, p.hist.b, p.hist.a), px);
