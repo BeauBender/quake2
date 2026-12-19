@@ -39,7 +39,10 @@
 #     several. A handler writes when its body, or the body of a function of
 #     its own file that it calls, transitively, calls setenv, putenv or
 #     unsetenv, or calls fopen or Q_fopen with anything but a literal
-#     "r"/"rb" mode, or open with O_WRONLY, O_RDWR or O_CREAT in its flags
+#     "r"/"rb" mode (freopen likewise), or calls creat, or calls open (openat,
+#     on its third argument) with anything but a literal O_RDONLY, optionally
+#     OR'd with O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC or O_DIRECTORY, on the
+#     call's own line (a flags variable or a split call is a write)
 #     (Com_Printf and Com_Error are not followed: they write the logfile).
 #     A mode counts as a read only when the mode argument itself is a literal
 #     "r" or "rb" that closes the call, so a conditional or an "a" before a
@@ -50,6 +53,8 @@
 #     the configuration through cl_network.c and cl_main.c), a command
 #     registered through a wrapper macro (the registration line must name
 #     the command and its handler), and a handler or helper in another file.
+#     Also not seen: rename, remove and unlink, which change files without
+#     opening one, and an object-like macro that stands for a writer.
 #     A new writer is a decision: Cmd_AddPlayerCommand, or an "open" line of
 #     the baseline with the reason; an "open" line with no reason fails.
 #
@@ -132,6 +137,22 @@ function readmode(after,    n, i, c, d, q, depth) {
 	}
 	return 0
 }
+# is the flags argument of open (the second) or openat (the third) a literal
+# O_RDONLY set on the call own line: no write flag, no variable, no split
+function openread(after, skip,    n, i, c, depth, fl, k) {
+	n = length(after); depth = 0; k = 0
+	for (i = 1; i <= n; i++) {
+		c = substr(after, i, 1)
+		if (c == "(") { depth++ }
+		else if (c == ")") { if (depth == 0) { return 0 }; depth-- }
+		else if (c == "," && depth == 0) {
+			if (++k < skip) { continue }
+			fl = substr(after, i + 1); sub(/[,)].*$/, "", fl)
+			return (fl ~ /^[ \t]*O_RDONLY([ \t]*[|][ \t]*O_(NOFOLLOW|NONBLOCK|CLOEXEC|DIRECTORY))*[ \t]*$/)
+		}
+	}
+	return 0
+}
 function flush(    f, n, a, i, out) {
 	for (f in isdef) {
 		print "def " file " " f
@@ -170,11 +191,13 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 			after = substr(rest, RSTART + RLENGTH)
 			if (t ~ /^(setenv|putenv|unsetenv)$/) {
 				wr[owner] = t
-			} else if (t ~ /^(fopen|Q_fopen|_wfopen)$/) {
+			} else if (t == "creat") {
+				wr[owner] = t
+			} else if (t ~ /^(fopen|Q_fopen|_wfopen|freopen)$/) {
 				# only a mode that is itself a literal "r" or "rb" is a read
 				if (!readmode(after)) { wr[owner] = t }
-			} else if (t == "open") {
-				if (after ~ /^[^;]*O_(WRONLY|RDWR|CREAT)/) { wr[owner] = t }
+			} else if (t == "open" || t == "openat") {
+				if (!openread(after, (t == "open") ? 1 : 2)) { wr[owner] = t }
 			}
 			calls[owner] = calls[owner] " " t
 			rest = after
@@ -657,6 +680,42 @@ mutant macro-reader pass src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_mread\", T_MRead_f);" }
 END { print "#define T_READ(p) Q_fopen((p), \"rb\")"; print "static void"; print "T_MRead_f(void)"; print "{"; print "\tT_READ(\"x\");"; print "}" }'
+
+# open with a flags variable is a write, the check fails closed (FIX414, round 2)
+mutant open-flags-var fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_ofv\", T_Ofv_f);" }
+END { print "static void"; print "T_Ofv_f(void)"; print "{"; print "\tint fl = O_WRONLY | O_CREAT;"; print "\topen(\"x\", fl, 0644);"; print "}" }'
+
+# creat, freopen and openat are writers
+mutant creat-plain fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_creat\", T_Creat_f);" }
+END { print "static void"; print "T_Creat_f(void)"; print "{"; print "\tcreat(\"x\", 0644);"; print "}" }'
+
+mutant freopen-plain fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_freo\", T_Freo_f);" }
+END { print "static void"; print "T_Freo_f(void)"; print "{"; print "\tfreopen(\"x\", \"w\", stdout);"; print "}" }'
+
+mutant openat-plain fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_opat\", T_Opat_f);" }
+END { print "static void"; print "T_Opat_f(void)"; print "{"; print "\topenat(AT_FDCWD, \"x\", O_WRONLY | O_CREAT, 0644);"; print "}" }'
+
+# a literal read-only open stays a read
+mutant open-readonly pass src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_ord\", T_Ord_f);" }
+END { print "static void"; print "T_Ord_f(void)"; print "{"; print "\topen(\"x\", O_RDONLY | O_NOFOLLOW);"; print "}" }'
+
+# an open line for a command that is no plain-registered writer is stale (FIX414, round 2)
+mutants=$((mutants + 1))
+{ cat "$baseline"; echo "open t_stale a command that no longer writes"; } > "${tmpd:?}/stale"
+if check . "${tmpd:?}/stale" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base" > "${tmpd:?}/out" 2>&1; then
+	echo "check-player-only-commands: selftest: a stale open line passed"
+	failed=1
+fi
 
 # an open line with no reason is no decision (FIX414, review round 1)
 mutants=$((mutants + 1))
