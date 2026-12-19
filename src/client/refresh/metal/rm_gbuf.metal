@@ -125,7 +125,7 @@ struct rm_uniforms_resolve
 	int env;
 	float scale;
 	float lim;      /* HD6: the light's limit, 1 but for a traced light under r_hdr 1 */
-	uint pad1;
+	float top;      /* HD6: the path's limit; unread here */
 };
 
 static_assert(sizeof(rm_uniforms_resolve) == 16, "rm_gb_resolve_t's 16 bytes");

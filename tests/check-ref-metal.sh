@@ -5113,8 +5113,25 @@ common/mtl_rtpd_math.h~mtl_rtpd_result~h.r, h.a), lim)~h.r, h.a), 1.0f)
 common/mtl_rtpd_math.h~mtl_rtpd_result~h.g, h.a), lim)~h.g, h.a), 1.0f)
 common/mtl_rtpd_math.h~mtl_rtpd_result~h.b, h.a), lim)~h.b, h.a), 1.0f)
 common/mtl_rtmt_math.h~mtl_rtmt_pixel~alpha, lim)~alpha, lim / lim)
-common/mtl_rts_math.h~mtl_rts_light~if (m > lim)~if (m > 1.0f)
-common/mtl_rts_math.h~mtl_rts_light~(m > 1.0f) ? 1.0f : m~(m > lim) ? lim : m
+common/mtl_rts_math.h~mtl_rts_light~if (m > 1.0f)~if (m > 16.0f)
+common/mtl_rts_math.h~mtl_rts_light~(m > 1.0f) ? 1.0f : m~m
+common/mtl_rts_math.h~mtl_rts_resolve~mtl_light_clamp(tr, MTL_RTS_TERM_MAX)~tr
+common/mtl_rts_math.h~mtl_rts_resolve~mtl_light_clamp(tg, MTL_RTS_TERM_MAX)~tg
+common/mtl_rts_math.h~mtl_rts_resolve~mtl_light_clamp(tb, MTL_RTS_TERM_MAX)~tb
+common/mtl_rts_math.h~mtl_rts_resolve~if (!(top > 1.0f))~if (top < 1.0f)
+common/mtl_rts_math.h~mtl_rts_resolve~if (!(top > 1.0f))~if (top > 0.0f)
+common/mtl_rts_math.h~mtl_rts_resolve~t.b), material, env, scale, lim)~t.b), material, env, scale, 16.0f)
+common/mtl_rts_math.h~mtl_rts_resolve~(d, l, material, env, scale, lim)~(d, l, material, env, scale, top)
+common/mtl_rts_math.h~mtl_rts_resolve~(d, l, material, env, scale, lim)~(d, l, material, env, scale, (t.r > 0.0f) ? top : lim)
+common/mtl_rts_math.h~mtl_rts_resolve~(d, l, material, env, scale, lim)~(d, l, material, env, scale, 1.0f)
+common/mtl_rts_math.h~mtl_rts_resolve~if (material != MTL_GB_MAT_WORLD)~if (material > MTL_GB_MAT_TRANS)
+common/mtl_rts_math.h~mtl_rts_resolve~t.r /= 255.0f~t.r /= 254.0f
+common/mtl_rts_math.h~mtl_rts_resolve~t.g /= 255.0f~t.g /= 254.0f
+common/mtl_rts_math.h~mtl_rts_resolve~t.b /= 255.0f~t.b /= 254.0f
+common/mtl_rts_math.h~mtl_rts_resolve~(d, t, material, env, scale, top)~(d, t, material, env, scale, lim)
+common/mtl_rts_math.h~mtl_rts_resolve~(c.r + t.r, top)~(c.r + t.r, lim)
+common/mtl_rts_math.h~mtl_rts_resolve~(c.g + t.g, top)~(c.g + t.g, lim)
+common/mtl_rts_math.h~mtl_rts_resolve~(c.b + t.b, top)~(c.b + t.b, lim)
 EOF
 if [ "$mskip" != 1 ]; then
 while IFS='~' read -r h_f h_fn h_from h_to; do
@@ -5153,17 +5170,24 @@ rm_rtptemporal.metal~rm_rtp_temporal~const mtl_rtp_px_t p = mtl_rtp_pixel(world,
 rm_rtpdenoise.metal~rm_rtp_denoise~constant float &lim [[buffer(4)]],~buffer(4)~buffer(5)
 rm_rtpdenoise.metal~rm_rtp_denoise~const mtl_rtp_rgba_t r = mtl_rtpd_result(acc, mtl_rtpd_rgba(hc), light_in.read(px).a, lim);~.a, lim~.a, 1.0f
 rm_gbuf.metal~rm_fragment_resolve~return rm_gb_f4(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim));~r.lim~1.0f
-rm_rtshadow.metal~rm_fragment_resolve_rts~l = mtl_rts_light(l, tt.r, tt.g, tt.b, r.lim);~r.lim~1.0f
-rm_rtshadow.metal~rm_fragment_resolve_rts~const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);~r.lim~1.0f
-rm_rtshadow_rs.metal~rm_fragment_resolve_rts_rs~l = mtl_rts_light(l, t.r, t.g, t.b, r.lim);~r.lim~1.0f
-rm_rtshadow_rs.metal~rm_fragment_resolve_rts_rs~const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);~r.lim~1.0f
-rm_rtao_rs.metal~rm_fragment_resolve_ao_rs~const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);~r.lim~1.0f
-rm_rtao_rs.metal~rm_fragment_resolve_rts_ao_rs~const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);~r.lim~1.0f
-rm_rtao_rs.metal~rm_fragment_resolve_rts_ao_rs~l = mtl_rts_light(l, t.r, t.g, t.b, r.lim);~r.lim~1.0f
+rm_rtshadow.metal~rm_fragment_resolve_rts~const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), rm_rts_rgba(light.read(px)), t.r, t.g, t.b,~mtl_rts_resolve~mtl_rts_resolve2
+rm_rtshadow.metal~rm_fragment_resolve_rts~m, r.env, r.scale, r.lim, r.top);~r.lim~r.top
+rm_rtshadow_rs.metal~rm_fragment_resolve_rts_rs~const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), rm_rts_rgba(light.read(px)), t.r, t.g, t.b,~mtl_rts_resolve~mtl_rts_resolve2
+rm_rtshadow_rs.metal~rm_fragment_resolve_rts_rs~m, r.env, r.scale, r.lim, r.top);~r.lim~r.top
+rm_rtao_rs.metal~rm_rtao_rs_light~l.r = rm_rtao_rs_texel(l.r, lim);~lim~1.0f
+rm_rtao_rs.metal~rm_rtao_rs_light~l.g = rm_rtao_rs_texel(l.g, lim);~lim~1.0f
+rm_rtao_rs.metal~rm_rtao_rs_light~l.b = rm_rtao_rs_texel(l.b, lim);~lim~1.0f
+rm_rtao_rs.metal~rm_rtao_rs_light~l.a = rm_rtao_rs_texel(l.a, lim);~lim~1.0f
+rm_rtao_rs.metal~rm_fragment_resolve_ao_rs~l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn, r.top);~r.top~1.0f
+rm_rtao_rs.metal~rm_fragment_resolve_ao_rs~const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.top);~r.top~r.lim
+rm_rtao_rs.metal~rm_fragment_resolve_rts_ao_rs~l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn, r.top);~r.top~1.0f
+rm_rtao_rs.metal~rm_fragment_resolve_rts_ao_rs~const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), l, t.r, t.g, t.b, m, r.env, r.scale, r.top,~r.top~r.lim
+rm_rtao_rs.metal~rm_fragment_resolve_rts_ao_rs~r.top);~r.top~r.lim
+rm_rtwater.metal~rm_rtw_shade_face~lr = mtl_rts_light(rm_rtw_rgba(l), t.r, t.g, t.b);~mtl_rts_light(rm_rtw_rgba(l), t.r, t.g, t.b)~mtl_rts_resolve(rm_rtw_rgba(float4(1)), rm_rtw_rgba(l), t.r, t.g, t.b, 1u, 0, 1.0f, 16.0f, 16.0f)
 rmb_rtao.m~rmb_rtao_prepare~rm_rtt_hist_reset(&thist);~rm_rtt_hist_reset(&thist);~(void)0;
 rmb_rtsun.m~rmb_rtsun_set_view~view.sun[3] = rm_hdr_light_max(rmb_hdr_on()); /* HD6: the light's limit, t_light's format's */~rm_hdr_light_max(rmb_hdr_on())~1.0f
 rmb_rtdir.m~rmb_rtdir_set_view~view.sun[3] = rm_hdr_light_max(rmb_hdr_on()); /* HD6: the light's limit, t_light's format's */~rm_hdr_light_max(rmb_hdr_on())~1.0f
-rmb_gbuf.m~rmb_gbuf_resolve~rv.lim = rm_hdr_light_max(rmb_hdr_on());~rm_hdr_light_max(rmb_hdr_on())~1.0f
+rmb_gbuf.m~rmb_gbuf_resolve~rv.top = rm_hdr_light_max(rmb_hdr_on());~rm_hdr_light_max(rmb_hdr_on())~1.0f
 rmb_gbuf.m~rmb_gbuf_resolve~rv.lim = rm_hdr_light_max(rmb_hdr_on() && (lt != t_light));~ && (lt != t_light)~
 EOF
 hl_rows=0
@@ -5194,7 +5218,7 @@ done < "${tmp:?}/hl/pins"
 
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
-	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m; do
+	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m; do
 		if [ -n "$1" ] && [ -f "$1/$hl_f" ]; then hl_src="$hl_src $1/$hl_f"; else hl_src="$hl_src $rm_dir/$hl_f"; fi
 	done
 	# shellcheck disable=SC2086 # flags is a word list
@@ -5252,7 +5276,7 @@ else
 		hl_rows=0 hl_gmut=0
 		if [ "$mskip" != 1 ]; then
 		while IFS='~' read -r h_f h_fn h_from h_to; do
-			case $hl_rs$h_fn$h_to in 0rmb_rtsun_set_stage*|0rmb_rt_stage_format*|"0rmb_gbuf_resolve1.0f;") continue ;; esac
+			case $hl_rs$h_fn in 0rmb_rtsun_set_stage|0rmb_rt_stage_format) continue ;; esac
 			hl_rows=$((hl_rows + 1))
 			rm -rf "${tmp:?}/hlm"
 			mkdir "${tmp:?}/hlm"

@@ -131,10 +131,10 @@ rm_fragment_resolve_ao_rs(rm_fs_varying in [[stage_in]],
 		discard_fragment();
 	}
 
-	l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn, r.lim);
+	l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn, r.top);
 
 	{
-		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);
+		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.top);
 
 		return float4(c.r, c.g, c.b, c.a);
 	}
@@ -175,6 +175,7 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
 	const uint2 px = rm_rts_stage_px(in.position);
 	const uint m = mat.read(px).r;
 	mtl_rgba_t l;
+	float3 t = float3(0.0f);
 
 	if (m == MTL_GB_MAT_NONE)
 	{
@@ -182,22 +183,21 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
 	}
 
 	/* the AO's light first: the shadows' compute resolve adds its term to the AO's light texture */
-	l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn, r.lim);
+	l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn, r.top);
 
 	if (m == MTL_GB_MAT_WORLD)
 	{
 		const rm_rts_px s = rm_rts_shade(true, px, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf,
 				vecs, mapn, gsurf, vert_surf, ents);
 		/* the term (rm_rts_px_term, rm_rts_finish's); the compute path's passes through an RGBA16Float texture: its rounding */
-		const float3 t = float3(half3(rm_rts_px_term(s, rm_rts_px_words(s), lights)));
-
-		l = mtl_rts_light(l, t.r, t.g, t.b, r.lim);
+		t = float3(half3(rm_rts_px_term(s, rm_rts_px_words(s), lights)));
 		/* slice 4: the shadows' counts of the pixel, at buffer 16 as the shadows' own resolve takes them */
 		rm_rts_rs_count(s, counts);
 	}
 
 	{
-		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);
+		const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), l, t.r, t.g, t.b, m, r.env, r.scale, r.top,
+				r.top);
 
 		return float4(c.r, c.g, c.b, c.a);
 	}

@@ -515,13 +515,13 @@ test_light(void)
 	l.g = 0.4f;
 	l.b = 0.6f;
 	l.a = 0.6f;
-	o = mtl_rts_light(l, 0, 0, 0, 1.0f);
+	o = mtl_rts_light(l, 0, 0, 0);
 	CHECK(memcmp(&o, &l, sizeof(o)) == 0);   /* bit for bit without a term */
-	o = mtl_rts_light(l, -5, 0, -1, 1.0f);         /* nothing to add */
+	o = mtl_rts_light(l, -5, 0, -1);         /* nothing to add */
 	CHECK(memcmp(&o, &l, sizeof(o)) == 0);
-	o = mtl_rts_light(l, 51, 0, 0, 1.0f);
+	o = mtl_rts_light(l, 51, 0, 0);
 	CHECK(near(o.r, 0.4, 1e-6) && o.g == l.g && o.b == l.b && near(o.a, 0.6, 1e-6));
-	o = mtl_rts_light(l, 255, 0, 0, 1.0f);         /* 1.2 0.4 0.6: scaled by the red */
+	o = mtl_rts_light(l, 255, 0, 0);         /* 1.2 0.4 0.6: scaled by the red */
 	CHECK(near(o.r, 1, 1e-6) && near(o.g, 0.4 / 1.2, 1e-6) && near(o.b, 0.5, 1e-6) && o.a == 1);
 
 	for (c = 0; c < 20000; c++)
@@ -555,7 +555,7 @@ test_light(void)
 		l.g = s[1] / 255.0f;
 		l.b = s[2] / 255.0f;
 		l.a = 1;
-		o = mtl_rts_light(l, tr, tg, tb, 1.0f);
+		o = mtl_rts_light(l, tr, tg, tb);
 
 		/*
 		 * the store truncates where the resolve keeps the fraction: under one

@@ -20,14 +20,20 @@
  *
  * Offscreen GPU probe of the ray-traced light's path (TASK196, HD6): the
  * real back ends (rmb_gbuf.m, included here for its attachments, with
- * rmb_rt.m, rmb_rtsun.m, rmb_rtao.m and rmb_rtdir.m linked) over the
- * renderer's shader library, on an 8 x 8 view of a floor under a sky
- * triangle, with no window and no layer. Each case traces, resolves through
+ * rmb_rt.m, rmb_rtsun.m, rmb_rtao.m, rmb_rtdir.m and rmb_rtshadow.m
+ * linked) over the renderer's shader library, on an 8 x 8 view of a floor
+ * under a sky triangle, with no window and no layer. Each case traces, resolves through
  * rmb_gbuf_resolve into a target of the path's format and reads one sunlit
  * pixel back: above 1 under r_hdr 1 (the value the arithmetic gives), at
  * most 1 at r_hdr 0. Each runs the sequence 0, 1, 0, 1 of a live switch, and
  * the light every trace hands on and the pipeline of the sun's render-stage
  * pass must be of the format in force at every step.
+ *
+ * Then the shadows' dynamic light (dlights): over a lightmap bright enough
+ * to pass white, a view with a light that does not reach the pixel gives
+ * the value of the view without one, a faint one a value just above it,
+ * and a strong one a value above white under r_hdr 1 alone, for each
+ * resolve that adds the term and with the AO or the sun in view.
  *
  * Usage: rmb_light_probe <ref_metal.metallib>. Run by
  * tests/check-ref-metal.sh, with mutants of the back ends it must fail. It
@@ -42,6 +48,7 @@
 #include "header/rm_rtao.h"
 #include "header/rm_rtdir.h"
 #include "header/rm_rtgate.h"
+#include "header/rm_rtshadow.h"
 #include "header/rm_rtsun.h"
 #include "common/mtl_shader_math.h"
 
@@ -251,12 +258,15 @@ int rmb_fx_ready(void) { return 0; }
 void rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo) { (void)normal; (void)albedo; }
 int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame)
 { (void)color; (void)depth; (void)motion; (void)frame; return 0; }
-int rmb_rts_ran(void) { return RM_RTG_STAGE_NONE; }   /* no shadows */
 
 /* ---- the effects' table, as the case wants it ------------------------------------------ */
 
 static int fx_ao, fx_sun, fx_dir;   /* fx_dir 2: a dynamic light in the sun's place */
-static int own_resolve;   /* the AO resolves the view itself, on the render stage: it hands no light on */
+static int fx_rts;         /* the shadows are on */
+static float dlight;       /* the intensity of the view's dynamic light, 50 units above the floor; 0: none in the view */
+static float dcolor;       /* its colour, each channel */
+static int ao_resolve;    /* the AO makes its light in the resolve, on the render stage: it hands none on */
+static int own_resolve;   /* an effect resolves the view itself: the AO there, or the shadows where they traced */
 static MTLPixelFormat light_fmt;   /* the last light a trace handed on */
 
 int rm_rtfx_pipe(int pass, int pipe, int surf, int (*forward)(rmb_rtfx_io_t *io), rmb_rtfx_io_t *io)
@@ -282,7 +292,7 @@ light_check(rmb_rtfx_io_t *io)
 int
 rm_rtfx_resolve(rmb_rtfx_io_t *io)
 {
-	const int drew = fx_ao && rmb_rtao_fx_resolve(io);
+	const int drew = (fx_rts && rmb_rts_fx_resolve(io)) || (fx_ao && rmb_rtao_fx_resolve(io));
 
 	CHECK(drew == own_resolve);
 	return drew;
@@ -297,11 +307,16 @@ rm_rtfx_trace(rmb_rtfx_io_t *io)
 		light_check(io);
 	}
 
+	if (fx_rts)
+	{
+		rmb_rts_fx_trace(io);
+	}
+
 	if (fx_ao)
 	{
 		rmb_rtao_fx_trace(io);
 
-		if (!own_resolve)
+		if (!ao_resolve)
 		{
 			light_check(io);
 		}
@@ -316,9 +331,9 @@ rm_rtfx_trace(rmb_rtfx_io_t *io)
 
 /* ---- the view -------------------------------------------------------------------------- */
 
-/* the G-buffer of a world floor facing +z: depth 0.5, light and albedo v, no motion */
+/* the G-buffer of a world floor facing +z: depth 0.5, light v, albedo a, no motion */
 static void
-gbuffer(double v)
+gbuffer(double v, double al)
 {
 	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
 	const struct
@@ -329,7 +344,7 @@ gbuffer(double v)
 		{ t_normal, MTLClearColorMake(0.5, 0.5, 1, 1) },
 		{ t_material, MTLClearColorMake(MTL_GB_MAT_WORLD, 0, 0, 0) },
 		{ t_light, MTLClearColorMake(v, v, v, 1) },
-		{ t_albedo, MTLClearColorMake(v, v, v, 1) },
+		{ t_albedo, MTLClearColorMake(al, al, al, 1) },
 		{ t_motion, MTLClearColorMake(0, 0, 0, 0) }
 	};
 	int i;
@@ -352,7 +367,8 @@ gbuffer(double v)
 /*
  * One view: the scene, the effects of the case, the resolve (GL_COMBINE at
  * scale 2, so light 3 on albedo 0.5 is 3; without an effect, and
- * where the AO resolves the view itself, 1 on 1, which is 2), the pixel read back. lit: the sun's ray meets the sky triangle, else
+ * where the AO resolves the view itself, 1 on 1, which is 2; with the
+ * shadows 0.8 on 0.9, 1.44), the pixel read back. lit: the sun's ray meets the sky triangle, else
  * it passes it; stage: the sun, or
  * the AO, on the render stage; div: its divisor; acc:
  * the accumulation, 1 with the denoisers, 2 without.
@@ -388,8 +404,20 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 	passes = 0;
 	cmdbuf = [rmb_queue commandBuffer];
 	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
-	own_resolve = fx_ao && stage;
-	gbuffer((fx_dir || fx_sun || (fx_ao && !stage)) ? 0.5 : 1);
+	ao_resolve = fx_ao && stage;
+	own_resolve = ao_resolve || (fx_rts && (dlight > 0));
+
+	if (fx_rts)
+	{
+		gbuffer(0.8, 0.9);
+	}
+	else
+	{
+		const double v = (fx_dir || fx_sun || (fx_ao && !stage)) ? 0.5 : 1;
+
+		gbuffer(v, v);
+	}
+
 	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
 
 	if (fx_dir)
@@ -409,6 +437,28 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 		CHECK(rmb_rtdir_temporal(acc ? &tv : NULL, SIDE, SIDE) == !!acc);
 	}
 
+	if (fx_rts)
+	{
+		const rm_rts_light_t l = { { 0, 0, 50, dlight }, { dcolor, dcolor, dcolor, 0 } };
+		rm_rts_view_t v;
+
+		/* as RM_RTS_View: without a light nothing is prepared and nothing traced */
+		memset(&v, 0, sizeof(v));
+		memcpy(v.inv, inv, sizeof(inv));
+		v.vp[2] = v.vp[3] = SIDE;
+
+		if (dlight > 0)
+		{
+			CHECK(rmb_rts_prepare(SIDE, SIDE, 1));
+			rmb_rts_set_view(&v, &l, 1);
+			CHECK(rmb_rts_set_stage(stage) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
+		}
+		else
+		{
+			rmb_rts_set_view(&v, NULL, 0);
+		}
+	}
+
 	if (fx_ao)
 	{
 		rm_rtao_view_t v;
@@ -420,7 +470,7 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 		v.div = v.rays = 1;
 		CHECK(rmb_rtao_prepare(SIDE, SIDE, 1));
 		rmb_rtao_set_view(&v);
-		CHECK(rmb_rtao_set_stage(stage, 0) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
+		CHECK(rmb_rtao_set_stage(stage, stage && fx_rts && (dlight > 0)) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
 		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, SIDE, SIDE) == !!acc);
 	}
 
@@ -519,6 +569,61 @@ sequence(const char *name, int dir, int ao, int sun, int stage, unsigned div, in
 	step = 0;
 }
 
+/*
+ * The shadows' dynamic light (I1 of the slice's review): the limit of a
+ * pixel does not depend on a light being in the view, and its value is
+ * continuous in the light's term. still is the value under r_hdr 1 with
+ * no light: 1 where the raster's light is the resolve's, its raw product
+ * where an effect wrote it.
+ */
+static void
+dlights(const char *name, int ao, int sun, int stage, float still)
+{
+	float none[4], far[4], dim[4], lit[4];
+	int i;
+
+	what = name;
+	fx_dir = 0;
+	fx_ao = ao;
+	fx_sun = sun;
+	fx_rts = 1;
+
+	for (step = 0; step < 4; step++)
+	{
+		hdr = step & 1;
+
+		@autoreleasepool
+		{
+			dlight = 0;
+			dcolor = 1;
+			view_draw(1, stage, 1, 0, none);
+			dlight = 40;    /* 10 units short of the floor */
+			view_draw(1, stage, 1, 0, far);
+			dlight = 305;   /* near 1 on it, which is 1.8 of the pixel */
+			view_draw(1, stage, 1, 0, lit);
+			dcolor = 1 / 255.0f;   /* and near 1/255, 0.007 of the pixel */
+			view_draw(1, stage, 1, 0, dim);
+		}
+
+		CHECK(fabsf(none[0] - (hdr ? still : 1.0f)) < 0.02f);
+
+		for (i = 0; i < 4; i++)
+		{
+			CHECK(far[i] == none[i]);
+			/* the stock store's alpha is the brightest channel with the term, not the lightmap's */
+			CHECK(((i == 3) && !hdr) || ((dim[i] >= none[i]) && (dim[i] < none[i] + 0.01f)));
+		}
+
+		CHECK(hdr ? (dim[0] > none[0]) : (lit[0] <= 1.0f));
+		CHECK(!hdr || ((lit[0] > none[0] + 1.6f) && (lit[0] < none[0] + 1.9f)));
+		printf("rmb_light_probe: %s, r_hdr %d: no light %.4f, out of reach %.4f, faint %.4f, near %.4f\n", what, hdr,
+				none[0], far[0], dim[0], lit[0]);
+	}
+
+	step = fx_rts = 0;
+	dlight = 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -559,7 +664,7 @@ main(int argc, char **argv)
 		resolve_pipe = lib ? rmb_gbuf_new_simple(@"rm_vertex_fullscreen", @"rm_fragment_resolve", NULL) : nil;
 		ok = resolve_pipe && rmb_rt_open(err, sizeof(err)) &&
 			rmb_rt_build_map(1, 2, &range, 1, mat, 1, &ms) && rmb_rtsun_open(err, sizeof(err)) &&
-			rmb_rtao_open(err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&none, 1);
+			rmb_rtao_open(err, sizeof(err)) && rmb_rts_open(err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&none, 1);
 		CHECK(ok);
 
 		if (ok)
@@ -576,8 +681,14 @@ main(int argc, char **argv)
 			sequence("RT-primary accumulated", 1, 0, 0, 0, 1, 2, 3.0f);
 			sequence("RT-primary accumulated and filtered", 1, 0, 0, 0, 1, 1, 3.0f);
 
+			dlights("the shadows", 0, 0, 0, 1.0f);
+			dlights("the shadows and the AO", 1, 0, 0, 1.44f);
+			dlights("the shadows and the sun", 0, 1, 0, 5.92f);
+
 			if (rmb_device.supportsRaytracingFromRender)
 			{
+				dlights("the shadows on the render stage", 0, 0, 1, 1.0f);
+				dlights("the shadows and the AO on the render stage", 1, 0, 1, 1.44f);
 				sequence("the sun on the render stage", 0, 0, 1, 1, 1, 0, 3.0f);
 				sequence("the AO's own resolve", 0, 1, 0, 1, 1, 0, 2.0f);
 				sequence("the sun on the render stage at half size", 0, 0, 1, 1, 2, 0, 3.0f);

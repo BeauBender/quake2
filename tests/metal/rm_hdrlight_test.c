@@ -219,18 +219,169 @@ test_filter(void)
 	CHECK(same(r.r, 1.0f) && same(r.g, 1.0f) && same(r.b, 1.0f));
 }
 
-/* a dynamic light over a light above 1 keeps it, where the stock store scales it down to 1; the alpha at most 1 at both */
+/* a dynamic light's store, on the stock path and on a face seen in the water: scaled down to 1, whatever the light was */
 static void
-test_dlight(void)
+test_dlight_store(void)
 {
 	mtl_rgba_t c;
 
-	c = mtl_rts_light(rgba(3, 1.5f, 0.5f, 1), 255, 0, 0, hdr);
-	CHECK(same(c.r, 4.0f) && same(c.g, 1.5f) && same(c.b, 0.5f) && same(c.a, 1.0f));
-	c = mtl_rts_light(rgba(3, 1.5f, 0.5f, 1), 255, 0, 0, sdr);
+	c = mtl_rts_light(rgba(0.5f, 0.25f, 0, 0.5f), 51, 0, 0);
+	CHECK((fabsf(c.r - 0.7f) < 1e-6f) && same(c.g, 0.25f) && same(c.b, 0.0f) && same(c.a, c.r));
+	c = mtl_rts_light(rgba(1, 0.5f, 0.25f, 1), 255, 0, 0);
+	CHECK(same(c.r, 1.0f) && same(c.g, 0.25f) && same(c.b, 0.125f) && same(c.a, 1.0f));
+	c = mtl_rts_light(rgba(3, 1.5f, 0.5f, 1), 255, 0, 0);
 	CHECK(same(c.r, 1.0f) && same(c.g, 0.375f) && same(c.b, 0.125f) && same(c.a, 1.0f));
-	c = mtl_rts_light(rgba(hdr, hdr / 2, 0, 1), 255 * hdr, 0, 0, hdr);
-	CHECK(same(c.r, hdr) && same(c.g, hdr / 4));
+}
+
+/* the environments of the resolve, and their scales */
+static const struct
+{
+	int env;
+	float scale;
+} envs[4] = { { MTL_LM_MODULATE, 1 }, { MTL_LM_REPLACE, 1 }, { MTL_LM_COMBINE, 2 }, { MTL_LM_COMBINE, 4 } };
+
+/* what a term of 1 in the light adds to a resolved channel of albedo d */
+static float
+gain(int e, float d)
+{
+	return (envs[e].env == MTL_LM_REPLACE) ? 1.0f : d * envs[e].scale;
+}
+
+/* a channel's rise over the value without the term: what the term adds to the light, resolved; to float's rounding */
+static int
+rise(float with, float without, float t, float g)
+{
+	return (with >= without) && (fabsf(with - without - t * g / 255.0f) <= 4e-7f * (1.0f + with));
+}
+
+/*
+ * The shadows' resolves under r_hdr 1 (mtl_rts_resolve), at each limit the
+ * light can have without a dynamic light: a pixel without a term is the
+ * one of a view without a dynamic light, bit for bit; as the term falls to
+ * 0 the pixel falls to it, with no step; and a light above the term's
+ * reach to white is added, up to the path's limit.
+ */
+static void
+test_dlight_resolve(void)
+{
+	static const float terms[8] = { 1e-6f, 1e-4f, 0.01f, 0.1f, 1, 10, 100, 1000 };
+	const mtl_rgba_t d = rgba(0.9f, 0.5f, 0.25f, 0.75f);
+	int e, k, i, j, zero = 1, cont = 1, alpha = 1, held_top = 1, odd = 1, other = 1;
+
+	for (e = 0; e < 4; e++)
+	{
+		const int env = envs[e].env;
+		const float sc = envs[e].scale;
+
+		for (k = 0; k < 2; k++)
+		{
+			const float lim = k ? hdr : sdr;
+
+			for (i = 0; i <= 200; i++)
+			{
+				/* across the point where the product passes 1, and, at the path's limit, far above it */
+				const float x = (float)i / 200.0f * (k ? hdr : 1.0f);
+				const mtl_rgba_t l = rgba(x, x * 0.5f, x * 0.75f, 0.5f);
+				const mtl_rgba_t b = mtl_gb_resolve(d, l, MTL_GB_MAT_WORLD, env, sc, lim);
+				mtl_rgba_t c = mtl_rts_resolve(d, l, 0, 0, 0, MTL_GB_MAT_WORLD, env, sc, lim, hdr);
+
+				zero &= !memcmp(&c, &b, sizeof(c));
+				c = mtl_rts_resolve(d, l, -5, NAN, -INFINITY, MTL_GB_MAT_WORLD, env, sc, lim, hdr);
+				odd &= !memcmp(&c, &b, sizeof(c));
+				c = mtl_rts_resolve(d, l, INFINITY, INFINITY, INFINITY, MTL_GB_MAT_WORLD, env, sc, lim, hdr);
+				held_top &= same(c.r, hdr) && same(c.g, hdr) && same(c.b, hdr);
+				c = mtl_rts_resolve(rgba(0, 0, 0, 1), l, INFINITY, INFINITY, INFINITY, MTL_GB_MAT_WORLD, env, sc, lim,
+						hdr);
+				odd &= (env == MTL_LM_REPLACE) ? same(c.r, hdr) : (same(c.r, 0.0f) && same(c.g, 0.0f) && same(c.b, 0.0f));
+
+				for (j = 0; j < 8; j++)
+				{
+					const float t = terms[j];
+
+					c = mtl_rts_resolve(d, l, t, t * 0.5f, t * 0.25f, MTL_GB_MAT_WORLD, env, sc, lim, hdr);
+					cont &= same(c.r, hdr) || rise(c.r, b.r, t, gain(e, d.r));
+					cont &= same(c.g, hdr) || rise(c.g, b.g, t * 0.5f, gain(e, d.g));
+					cont &= same(c.b, hdr) || rise(c.b, b.b, t * 0.25f, gain(e, d.b));
+					held_top &= (c.r <= hdr) && (c.g <= hdr) && (c.b <= hdr);
+					alpha &= same(c.a, b.a);
+				}
+			}
+
+			/* only a world pixel takes the term */
+			{
+				const mtl_rgba_t l = rgba(0.5f, 0.5f, 0.5f, 1);
+				unsigned m;
+
+				for (m = MTL_GB_MAT_NONE; m <= MTL_GB_MAT_TRANS; m++)
+				{
+					const mtl_rgba_t b = mtl_gb_resolve(d, l, m, env, sc, lim);
+					const mtl_rgba_t c = mtl_rts_resolve(d, l, 99, 99, 99, m, env, sc, lim, hdr);
+
+					other &= (m == MTL_GB_MAT_WORLD) || !memcmp(&c, &b, sizeof(c));
+				}
+			}
+		}
+	}
+
+	CHECK(zero);
+	CHECK(cont);
+	CHECK(alpha);
+	CHECK(held_top);
+	CHECK(odd);
+	CHECK(other);
+
+	/* the review's pixel: white in a still view, and white too with a dynamic light elsewhere, not 1.44 */
+	{
+		const mtl_rgba_t a = rgba(0.9f, 0.9f, 0.9f, 1), l = rgba(0.8f, 0.8f, 0.8f, 1);
+		mtl_rgba_t c = mtl_rts_resolve(a, l, 0, 0, 0, MTL_GB_MAT_WORLD, MTL_LM_COMBINE, 2, sdr, hdr);
+
+		CHECK(same(c.r, 1.0f));
+		c = mtl_rts_resolve(a, l, 255, 0, 0, MTL_GB_MAT_WORLD, MTL_LM_COMBINE, 2, sdr, hdr);
+		CHECK((fabsf(c.r - 2.8f) < 1e-6f) && same(c.g, 1.0f) && same(c.b, 1.0f));
+	}
+}
+
+/* the shadows' resolves at r_hdr 0: the term stored in the light, then the stock resolve, bit for bit; finite whatever the term */
+static void
+test_dlight_stock(void)
+{
+	const mtl_rgba_t d = rgba(0.9f, 0.5f, 1, 1);
+	int e, i, j, stock = 1, finite = 1;
+
+	for (e = 0; e < 4; e++)
+	{
+		const int env = envs[e].env;
+		const float sc = envs[e].scale;
+
+		for (i = 0; i <= 255; i++)
+		{
+			const mtl_rgba_t l = rgba((float)i / 255.0f, 0.25f, 1.0f - (float)i / 255.0f, 1);
+			mtl_rgba_t c, s;
+
+			for (j = -8; j <= 256; j++)
+			{
+				const float t = (float)j * 1.7f;
+
+				c = mtl_rts_resolve(d, l, t, 300.0f - t, t * t, MTL_GB_MAT_WORLD, env, sc, sdr, sdr);
+				s = mtl_gb_resolve(d, mtl_rts_light(l, t, 300.0f - t, t * t), MTL_GB_MAT_WORLD, env, sc, 1.0f);
+				stock &= !memcmp(&c, &s, sizeof(c));
+				stock &= (c.r <= 1.0f) && (c.g <= 1.0f) && (c.b <= 1.0f);
+			}
+
+			c = mtl_rts_resolve(d, l, NAN, NAN, NAN, MTL_GB_MAT_WORLD, env, sc, sdr, sdr);
+			s = mtl_gb_resolve(d, l, MTL_GB_MAT_WORLD, env, sc, 1.0f);
+			stock &= !memcmp(&c, &s, sizeof(c));
+			c = mtl_rts_resolve(d, l, INFINITY, 0, 0, MTL_GB_MAT_WORLD, env, sc, sdr, sdr);
+			finite &= (c.r > 0.0f) && (c.r <= 1.0f) && (c.g >= 0.0f) && (c.g <= 1.0f) && (c.b >= 0.0f) && (c.b <= 1.0f);
+			c = mtl_rts_resolve(d, l, 0, INFINITY, 0, MTL_GB_MAT_WORLD, env, sc, sdr, sdr);
+			finite &= (c.r >= 0.0f) && (c.r <= 1.0f) && (c.g > 0.0f) && (c.g <= 1.0f) && (c.b >= 0.0f) && (c.b <= 1.0f);
+			c = mtl_rts_resolve(d, l, 0, 0, INFINITY, MTL_GB_MAT_WORLD, env, sc, sdr, sdr);
+			finite &= (c.r >= 0.0f) && (c.r <= 1.0f) && (c.g >= 0.0f) && (c.g <= 1.0f) && (c.b > 0.0f) && (c.b <= 1.0f);
+		}
+	}
+
+	CHECK(stock);
+	CHECK(finite);
 }
 
 /* the resolve: every environment, every lightmapped material; the stock function where the light is the raster's */
@@ -261,7 +412,7 @@ test_sweep(void)
 {
 	const mtl_rtao_v3_t up = { 0.0f, 0.0f, 1.0f };
 	const float w = mtl_rtpd_weight(0, 0, 100, 100, up, up, MTL_GB_MAT_WORLD, MTL_GB_MAT_WORLD, 1.0f, 1.0f);
-	int i, j, sun = 1, dir = 1, sky = 1, clamp = 1, ok = 1, filter = 1, dl = 1, res = 1;
+	int i, j, sun = 1, dir = 1, sky = 1, clamp = 1, ok = 1, filter = 1, res = 1;
 
 	for (i = 0; i <= 512; i++)
 	{
@@ -289,8 +440,6 @@ test_sweep(void)
 			u = mtl_rtpd_result(s, h, 1, sdr);
 			v = mtl_rtpd_result(s, h, 1, hdr);
 			filter &= same(u.r, held(v.r)) && same(u.g, held(v.g)) && same(u.b, held(v.b));
-			p = mtl_rts_light(b, y * 100, 0, x * 100, sdr);
-			dl &= (p.r <= 1.0f) && (p.g <= 1.0f) && (p.b <= 1.0f) && (p.a <= 1.0f);
 			p = mtl_gb_resolve(b, b, MTL_GB_MAT_WORLD, MTL_LM_COMBINE, 4, sdr);
 			q = mtl_gb_resolve(b, b, MTL_GB_MAT_WORLD, MTL_LM_COMBINE, 4, hdr);
 			res &= same(p.r, held(q.r)) && same(p.g, held(q.g)) && same(p.b, held(q.b)) && same(p.a, q.a);
@@ -305,7 +454,6 @@ test_sweep(void)
 	CHECK(clamp);
 	CHECK(ok);
 	CHECK(filter);
-	CHECK(dl);
 	CHECK(res);
 }
 
@@ -337,7 +485,9 @@ main(void)
 	test_dir();
 	test_temporal();
 	test_filter();
-	test_dlight();
+	test_dlight_store();
+	test_dlight_resolve();
+	test_dlight_stock();
 	test_resolve();
 	test_sweep();
 	test_tag();
