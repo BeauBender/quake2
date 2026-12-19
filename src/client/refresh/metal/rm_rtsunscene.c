@@ -83,7 +83,10 @@ static const rm_world_t *sun_world; /* the map measured */
 static char sun_map[MAX_QPATH];     /* its model name (a new map's buffers may take the old one's address) */
 static int sun_sky_ok;              /* its sky is at least 2 % of its face area */
 static const rm_rtsun_entry_t *sun_entry;   /* its line of the table, NULL when none */
-static char sun_line[RM_STATS_LINE];   /* the map's measure line, until it is printed (once, when the sun is asked) */
+static char sun_line[RM_STATS_LINE];   /* the map's cannot-measure line, until it is printed (once, when the sun is asked) */
+static char sun_key[RM_RTSUN_MAPNAME + 1];   /* the map's key for its line */
+static double sun_sky_area, sun_total_area;   /* the measure; its line is made when the sun is asked */
+static int sun_pending;                        /* the map's line is not yet printed */
 static int sun_angles_bad;          /* r_rt_sun_angles' value did not parse (printed once a value) */
 
 void
@@ -104,6 +107,7 @@ RM_RTSun_Init(const rmb_caps_t *caps)
 	sun_stage_said = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);   /* the default says nothing */
 	sun_opened = sun_refused = sun_active = sun_viewed = sun_sky_ok = sun_angles_bad = 0;
 	sun_line[0] = '\0';
+	sun_pending = 0;
 	sun_world = NULL;
 	sun_entry = NULL;
 
@@ -169,12 +173,12 @@ RM_RTSun_Measure(void)
 {
 	const model_t *wm = r_worldmodel;
 	const rm_world_t *w = wm->world;
-	char key[RM_RTSUN_MAPNAME + 1], line[RM_STATS_LINE];
+	char key[RM_RTSUN_MAPNAME + 1];
 	double sky = 0, total = 0;
-	float pitch, yaw;
 
 	sun_world = w;
 	sun_line[0] = '\0';
+	sun_pending = 0;
 	Q_strlcpy(sun_map, wm->name, sizeof(sun_map));
 	sun_sky_ok = 0;
 	sun_entry = NULL;
@@ -194,16 +198,17 @@ RM_RTSun_Measure(void)
 			&sky, &total))
 	{
 		snprintf(sun_line, sizeof(sun_line), "ref_metal: rt sun: %s: the world's faces cannot be measured; no sun", key);
+		sun_pending = 1;
 		return;
 	}
 
 	sun_sky_ok = rm_rtsun_sky_enough(sky, total);
-	RM_RTSun_Angles(&pitch, &yaw);
 
-	if (rm_rtsun_map_format(key, sky, total, sun_entry != NULL, pitch, yaw, line, sizeof(line)))
-	{
-		Q_strlcpy(sun_line, line, sizeof(sun_line));
-	}
+	/* the angles and the line are made when the sun is asked: a sun-off player's log has neither */
+	Q_strlcpy(sun_key, key, sizeof(sun_key));
+	sun_sky_area = sky;
+	sun_total_area = total;
+	sun_pending = 1;
 }
 
 /* FIX416: the answer for the menu, which cannot see the map: r_rt_sun_sky is the renderer's, a written value is put back */
@@ -233,11 +238,29 @@ RM_RTSun_SkyOk(void)
 	}
 
 	/* the map's line is said once, when the sun is first asked on it (the log is the sun-off player's own) */
-	if (sun_line[0] && r_rt_sun && (rm_rt_wanted(RM_Effect(r_rt_sun), sun_device) ||
+	if (sun_pending && r_rt_sun && (rm_rt_wanted(RM_Effect(r_rt_sun), sun_device) ||
 			rm_rtsun_on(RM_Effect(r_rt_sun), sun_device, r_fullbright->value)))
 	{
-		R_Printf(PRINT_ALL, "%s\n", sun_line);
-		sun_line[0] = '\0';
+		char line[RM_STATS_LINE];
+		float pitch, yaw;
+
+		sun_pending = 0;
+
+		if (sun_line[0])
+		{
+			R_Printf(PRINT_ALL, "%s\n", sun_line);
+			sun_line[0] = '\0';
+		}
+		else
+		{
+			RM_RTSun_Angles(&pitch, &yaw);
+
+			if (rm_rtsun_map_format(sun_key, sun_sky_area, sun_total_area, sun_entry != NULL, pitch, yaw, line,
+					sizeof(line)))
+			{
+				R_Printf(PRINT_ALL, "%s\n", line);
+			}
+		}
 	}
 
 	RM_RTSun_PublishSky(sun_sky_ok);

@@ -1939,7 +1939,8 @@ is.
   faces, the test that leaves the sun off on a map under it), `0` when it
   has not. The renderer measures each map once, at its first world frame,
   whatever `r_rt_sun` and the presentation in force say, and writes the
-  answer then. `1` while no map is loaded. The video menu reads it to know
+  answer then. `1` before any map has been measured; after a disconnect it keeps the last
+  map's value until the next world frame. The video menu reads it to know
   whether a switched-on sun runs an effect (for the scaler's and the
   accumulation's greying). A value written to it is put back at the next
   world frame. Not set under other renderers.
