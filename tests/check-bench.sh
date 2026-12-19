@@ -4590,8 +4590,9 @@ mutant dead-records-last-spawned core/lock.sh '		for _rl_p in $(bench_lock_old_s
 mutant dead-records-reclaim-unnamed core/lock.sh '			BENCH_LOCK_OLDKEEP="a reclaim that cannot finish' '			_ot_x="a reclaim that cannot finish' t_lock_bridge_dead_records || mfail=1
 # Review round 2: an untold.* record's pid= judged by the blank-tolerant
 # test of an events file's id list, so a live id followed by a blank, or
-# named twice, is taken as gone (security I1).
-mutant dead-records-untold-blank core/lock.sh "						'' | 0* | 1 | *[!0-9]*) _ok_p= ;;" "						'' | 0* | 1 | *[!0-9\\ ]*) _ok_p= ;;" t_lock_bridge_dead_records || mfail=1
+# named twice, is taken as gone (security I1). lit passes the text through
+# awk -v, which reads a backslash escape, so the blank's \ is written twice.
+mutant dead-records-untold-blank core/lock.sh "						'' | 0* | 1 | *[!0-9]*) _ok_p= ;;" "						'' | 0* | 1 | *[!0-9\\\\ ]*) _ok_p= ;;" t_lock_bridge_dead_records || mfail=1
 # The bridge to the older tree's mkdir lock (security I1): lock run asking
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere
