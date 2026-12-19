@@ -372,8 +372,8 @@ The menu:
   from stock only where additive effects or RT terms exceeded white (where
   the stock path clipped the sum, the fallback clips after the tone map at
   1.0; a surface under a ray-traced light above 1 is brighter there below
-  white too, section 1), and by up to one 8-bit step where translucent blends stack (float16
-  blends round once, section 1). So the `hdr` scenario is its own pin, not
+  white too, section 1), and by up to one 8-bit step where translucent
+  blends stack (float16 blends round once, section 1). So the `hdr` scenario is its own pin, not
   a stock-equals-except-highlights comparison. An `hdr` scenario under
   `scripts/pins/scenarios/` records it. Runs
   on the VM (no headroom needed: section 3) and with a locked screen.

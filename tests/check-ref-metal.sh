@@ -618,7 +618,7 @@ rtt_tree() { # <dir>: a copy of the test and the two files, laid out as the test
 	mkdir -p "$1/src/client/refresh/metal/header" "$1/src/client/refresh/metal/common" "$1/tests/metal"
 	cp "$rm_dir/header/rm_rttemporal.h" "$1/src/client/refresh/metal/header/"
 	cp "$rm_dir/common/mtl_rtt_math.h" "$rm_dir/common/mtl_rts_math.h" "$rm_dir/common/mtl_shader_math.h" \
-		"$1/src/client/refresh/metal/common/"
+		"$rm_dir/common/mtl_gbuf_math.h" "$1/src/client/refresh/metal/common/"
 	cp "$rm_dir/rm_rttemporal.c" "$1/src/client/refresh/metal/"
 	cp tests/metal/rm_rttemporal_test.c "$1/tests/metal/"
 }
@@ -3438,7 +3438,6 @@ rm_rtao.metal:rm_rtao_position = rm_rtptemporal.metal:rm_rtp_position | a render
 rm_rtao.metal:rm_rtao_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtao.metal:rm_rtao_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtao.metal:rm_rtao_store = rm_rtao.metal:rm_rtao_trace | the AO and light a pixel's AO gives: the stock kernel rm_rtao_trace keeps its own text, the later kernels call rm_rtao_store (as rm_rtao_count)
-rm_rtao_rs.metal:rm_fragment_resolve_rts_ao_rs = rm_rtshadow_rs.metal:rm_fragment_resolve_rts_rs | the render stage's joint resolve repeats the shadows' resolve's world-pixel block (rm_rts_shade, the term, the counts) before the AO's; each is a fragment of its own unit, and both call the shared helpers of common/rm_rts_stages.h
 rm_rtdenoise.metal:rm_rtd_filter = rm_rtsun.metal:rm_rtsun_denoise_lo | RT7's 5 x 5 neighbour loop (mtl_rtd_weight's) at the drawn size and the sun's at the traced size; the weights are one header's, the loops are each kernel's
 rm_rtdir.metal:rm_rtdir_position = rm_rtptemporal.metal:rm_rtp_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtdir.metal:rm_rtdir_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
@@ -3468,7 +3467,7 @@ rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_ws_px | the screen posit
 rm_rtwater.metal:rm_rtw_ss_px = rm_rtwater.metal:rm_rtw_ws_px | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws
 EOF
 }
-dup_cap=41 # dup_known's length: lowered with each line struck off, never raised
+dup_cap=40 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 2 | the generic slider's value text, any cvar a slider names

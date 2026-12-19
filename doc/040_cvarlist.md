@@ -967,9 +967,9 @@ skips it too.
   this shows on a display without extended range too. Everything else at
   or below white looks as it does at `0`. What is above white is rolled
   off to the peak in force (`r_hdr_peak`, held to the display's headroom)
-  by a tone map at the end of the 3D view, before the HUD and the console, which stay at SDR
-  white; the hue of a bright pixel is kept. On a display without
-  extended range, or while the renderer has no headroom reading, the
+  by a tone map at the end of the 3D view, before the HUD and the
+  console, which stay at SDR white; the hue of a bright pixel is kept. On
+  a display without extended range, or while the renderer has no headroom reading, the
   peak is `1.0` and the frame is shown clamped at SDR white. The
   MetalFX scalers (`r_metalfx`) run on the 16-bit colour as well, before
   the tone map; a scaler the GPU will not make in 16-bit colour is off
