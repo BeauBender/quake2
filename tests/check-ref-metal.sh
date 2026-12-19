@@ -5240,6 +5240,7 @@ rmb_rtsun.m~rmb_rtsun_prepare~rm_rtt_hist_reset(&thist);~(void)0;
 rmb_rtsun.m~rmb_rtsun_set_stage~rm_hdr_light_format(rmb_hdr_on())~rm_hdr_light_format(0)
 rmb_rt.m~rmb_rt_stage_format~RMB_RT_SET(s->pipe[i], nil);~(void)i;
 rmb_rtsun.m~rmb_rtsun_set_view~rm_hdr_light_max(rmb_hdr_on())~1.0f
+rmb_rtsun.m~rmb_rtsun_trace~memcpy(dv.sun, view.sun, sizeof(dv.sun));~memcpy(dv.sun, view.sun, 3 * sizeof(float)); dv.sun[3] = 1.0f;
 rmb_rtao.m~rmb_rtao_prepare~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
 rmb_rtao.m~rmb_rtao_prepare~(t_light.pixelFormat != lf)~(lf == MTLPixelFormatInvalid)
 rmb_rtdir.m~rmb_rtdir_prepare~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
