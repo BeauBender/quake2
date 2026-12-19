@@ -73,3 +73,35 @@ TEST(cl_setenv_one_argument_prints)
 
 	unsetenv(VAR);
 }
+
+/* A server's line may not set the environment (FIX414): the lazy readers
+   (MGL_READBACK_DUMP and the like) take the value at their own time. */
+TEST(cl_setenv_refused_from_server_text)
+{
+	stub_client_setenv();
+	setenv(VAR, "before", 1);
+
+	t_console_reset();
+	Cbuf_AddServerText("setenv " VAR " server\n");
+	Cbuf_Execute();
+
+	T_CONSOLE_HAS("setenv: refused from a server's or a demo's text\n");
+	T_CHECK(getenv(VAR) != NULL);
+
+	if (getenv(VAR))
+	{
+		T_EQ_STR(getenv(VAR), "before");
+	}
+
+	/* the player's own line still sets it */
+	Cbuf_AddText("setenv " VAR " player\n");
+	Cbuf_Execute();
+	T_CHECK(getenv(VAR) != NULL);
+
+	if (getenv(VAR))
+	{
+		T_EQ_STR(getenv(VAR), "player ");
+	}
+
+	unsetenv(VAR);
+}

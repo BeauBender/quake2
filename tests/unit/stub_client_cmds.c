@@ -60,7 +60,7 @@ stub_client_setenv(void)
 {
 	if (!Cmd_Exists("setenv"))
 	{
-		Cmd_AddCommand("setenv", CL_Setenv_f);
+		Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
 	}
 }
 
