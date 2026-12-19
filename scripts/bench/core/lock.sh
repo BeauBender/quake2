@@ -473,7 +473,7 @@ bench_lock_old_parse() {
 		n != "" && /^pid=[0-9]+$/ { if (!c["pid"]++) p = substr($0, 5); next }
 		n != "" && /^group=[0-9]*$/ { if (!c["group"]++) g = substr($0, 7); next }
 		n != "" && /^hand=[0-9]+$/ { if (!c["hand"]++) h = substr($0, 6); next }
-		n != "" && /^start=[A-Za-z0-9: -]*$/ { c["start"]++; next }
+		n != "" && /^start=[A-Za-z0-9: ?-]*$/ { c["start"]++; next }
 		n != "" && /^written=[A-Za-z0-9: -]*$/ { if (!c["written"]++) w = substr($0, 9); next }
 		n != "" && /^token=[A-Za-z0-9._-]*$/ { c["token"]++; next }
 		n == "" && /^spawned pid=[0-9]+ pgid=[0-9]+$/ { if (substr($2, 5) != substr($3, 6)) bad = 1; s = s " " substr($3, 6); next }

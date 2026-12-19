@@ -2944,6 +2944,10 @@ t_lock_bridge_log() {
 #     record is there, so the run gives up after BENCH_LOCK_WAIT);
 #   - so does an empty untold.<digits> beside them, which names no command
 #     (review round 1, spec I1; dead-records-empty-kept: it keeps the lock);
+#   - so does a dead plain pid record with start=?, as d93444d38 writes it
+#     when ps gave no start (review round 4, correctness I1;
+#     dead-records-start-unknown: the grammar refuses ?, and it keeps the
+#     lock);
 #   - beside the dead records, one whose command may still run (a group
 #     record of this test's own process group; another user's process,
 #     which kill -0 refuses as not permitted; an events file whose first
@@ -3001,6 +3005,16 @@ t_lock_bridge_dead_records() {
 	finish "bridge-dead (empty)" "$BG" 0 15
 	[ -e "${E:?}/ran" ] && ! grep -q 'waiting for the lock' "${E:?}/dr.out" && [ ! -e "${E:?}/state/lock" ] ||
 		bad "bridge-dead (empty): an empty record kept the lock: $(tr '\n' '|' < "${E:?}/dr.out") $(ls -A "${E:?}/state/lock" 2> /dev/null | tr '\n' ' ')"
+	# so is a plain pid record as d93444d38 writes it when ps gave no
+	# start (start=?), with a real written= and token= (review round 4,
+	# correctness I1)
+	dead_records_lock "$_dp"
+	printf 'pid=999995\nstart=?\nwritten=Sat Dec 19 02:44:39 2026\ntoken=t-999995-1797734679-3fa9c2\n' > "${E:?}/state/lock/untold.999995"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run dr -- touch "${E:?}/ran" > "${E:?}/dr.out" 2>&1
+	finish "bridge-dead (start=?)" "$BG" 0 15
+	[ -e "${E:?}/ran" ] && ! grep -q 'waiting for the lock' "${E:?}/dr.out" && [ ! -e "${E:?}/state/lock" ] ||
+		bad "bridge-dead (start=?): a dead pid record with start=? kept the lock: $(tr '\n' '|' < "${E:?}/dr.out") $(ls -A "${E:?}/state/lock" 2> /dev/null | tr '\n' ' ')"
 	# another user's live process (not root, which may signal any)
 	_de=
 	if [ "$(id -u)" -ne 0 ]; then _de=$(ps -A -o pid= -o uid= | awk '$2 == 0 && $1 > 1 { print $1; exit }'); fi
@@ -4655,6 +4669,9 @@ mutant dead-records-reread core/lock.sh "tr '\\\\000' '!'" "tr -d '\\\\000'" t_l
 mutant dead-records-untold-pidcount core/lock.sh 'if (c["pid"] != 1 || p "" != n "") exit 1' 'if (p "" != n "") exit 1' t_lock_bridge_dead_records || mfail=1
 mutant dead-records-untold-group core/lock.sh 'if (g != "" && g != p) exit 1' 'if (0) exit 1' t_lock_bridge_dead_records || mfail=1
 mutant dead-records-unknown-line core/lock.sh '		{ bad = 1 }' '		{ next }' t_lock_bridge_dead_records || mfail=1
+# Review round 4 (correctness I1): start=? refused, so a plain pid record
+# that d93444d38 wrote when ps gave no start keeps the lock (start=?).
+mutant dead-records-start-unknown core/lock.sh 'n != "" && /^start=[A-Za-z0-9: ?-]*$/' 'n != "" && /^start=[A-Za-z0-9: -]*$/' t_lock_bridge_dead_records || mfail=1
 # The bridge to the older tree's mkdir lock (security I1): lock run asking
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere
