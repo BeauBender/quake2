@@ -346,7 +346,8 @@ CL_AddMuzzleFlash2(void)
 
 	flash_number = MSG_ReadByte(&net_message);
 
-	if (flash_number > 210)
+	/* the last entry of the table only ends it: 0..210 are flashes */
+	if (flash_number >= (unsigned)(monster_flash_count - 1))
 	{
 		Com_DPrintf("%s: bad offset\n", __func__);
 		return;
