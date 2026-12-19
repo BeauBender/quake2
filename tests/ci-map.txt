@@ -371,6 +371,7 @@ fast check-player-only-commands.sh
 fast check-pre-commit-hook.sh
 fast check-pre-push-hook.sh
 fast check-prune-branches.sh
+fast check-qfopen-sites.sh
 fast check-ref-metal.sh
 fast check-refrecord.sh
 fast check-removed-deps.sh
@@ -383,6 +384,7 @@ fast check-sanitizer-options.sh
 fast check-savegame-tables.sh
 fast2 check-scenario-parsers.sh
 fast check-script-imports.sh
+fast check-sdl-dynapi.sh
 fast check-static-modules.sh
 fast check-stop-invariants.sh
 fast check-supervise.sh
