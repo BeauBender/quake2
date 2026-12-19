@@ -18,7 +18,7 @@ tests/check-bench-quake2.sh date+%s 5
 tests/check-bench-quake2.sh retry 3
 tests/check-bench-quake2.sh sleep 2
 tests/check-bench.sh date+%s 26
-tests/check-bench.sh ps 23 # 3 are the clean-up of FIX354 (case_end and cleanup): it ends what a broken lock or supervisor left, the exception of record 0016
+tests/check-bench.sh ps 24 # 1 is the root-owned process that t_lock_bridge_dead_records (FIX336) reads to test a live holder of another user (a pid, not timing); 3 are the clean-up of FIX354 (case_end and cleanup): it ends what a broken lock or supervisor left, the exception of record 0016
 tests/check-bench.sh sleep 56 # 2 are the waits of that clean-up (FIX354), the exception of record 0016; 3 more are commands its tests plant
 tests/check-bounded-run.sh date+%s 6
 tests/check-bounded-run.sh sleep 51

@@ -2509,7 +2509,7 @@ t_lock_bridge() {
 	# rm -rf shown beside this test's live recorded group).
 	if bridge_pre "${E:?}/pre" 2> "${E:?}/pre.err"; then
 		_p=${E:?}/pre/scripts/bench/bench.sh
-		_pg=$(ps -o pgid= -p $$ | tr -d ' ')
+		_pg=$(own_pgid)
 		printf '%s\n' 'BENCH_ROOT=$1' '. "$1/core/common.sh"' '. "$1/core/lock.sh"' 'bench_lock_record "$2" group' 'echo $$ > "$3"' 'exec sleep 30' > "${E:?}/prerec.sh"
 		rm -f "${E:?}/preh.pid"
 		start sh "$_p" lock run preh -- sh "${E:?}/prerec.sh" "${E:?}/pre/scripts/bench" "$_pg" "${E:?}/preh.pid"
@@ -2976,6 +2976,10 @@ t_lock_bridge_log() {
 #     cannot finish: the lock shell gives up, and its line calls the holder
 #     dead and names the reclaim (review round 1, correctness I2;
 #     dead-records-reclaim-unnamed).
+# own_pgid: this shell's process group (the one ps read both lock tests use).
+own_pgid() {
+	ps -o pgid= -p $$ | tr -d ' '
+}
 dead_records_lock() {
 	rm -rf "${E:?}/state/lock"
 	mkdir -p "${E:?}/state/lock"
@@ -2988,7 +2992,7 @@ t_lock_bridge_dead_records() {
 	sh -c 'exit 0' &
 	_dp=$!
 	wait "$_dp" || :
-	_pg=$(ps -o pgid= -p $$ | tr -d ' ')
+	_pg=$(own_pgid)
 	dead_records_lock "$_dp"
 	rm -f "${E:?}/ran"
 	start env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run dr -- touch "${E:?}/ran" > "${E:?}/dr.out" 2>&1
