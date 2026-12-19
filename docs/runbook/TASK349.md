@@ -1,74 +1,50 @@
-# TASK349: the iPhone Duo's inner display in landscape has no measurement yet
+# TASK349: the iPhone Duo's inner display in landscape, measured
 
-The card asks for a row in `forms[]` (`tests/unit/test_touch.c`, [TASK277](TASK277.md)) for the inner
-display in landscape, from a recorded log. No row was added: with the tools installed here and no window
-opened, the app never reaches the inner display, so no log has its window or insets. The numbers are not
-derived from the portrait size or from the outer display's insets.
+The inner display's window is 951x669 points at density 3, with insets 0 / 0 / 0 / 34 (left, top, right,
+bottom), and `forms[]` in `tests/unit/test_touch.c` ([TASK277](TASK277.md)) now has a row for it. The touch
+form-factor tests loop over the table, so they run it: no button is below 44 points and no zone lies
+outside the safe rectangle.
 
-Measured 2026-12-18, Xcode 27.3 (27C47), device type iPhone Duo (`iPhone19,4`), runtime iOS 27.2
-(24B91016s, `iOS-27-2-iPhone19-4`), booted with `simctl boot`, Simulator.app not running. The app is this
-repository's at d93b31f2e, `make ios` with the synthetic data of `scripts/ios/smokepak.py`.
+Measured 2026-12-19 with Xcode 27.3 (27C47), device type iPhone Duo (`iPhone19,4`), runtime iOS 27.2
+(24B91016s). The app is the one built at d93b31f2e, this time with real game data, started with `+map
+base1`, in Device Hub (Xcode 27.3 has no Simulator.app; Device Hub is its window).
 
-## What was tried
+## The log
+
+While the game ran, the owner pressed the "fully open" button, the rightmost of the three fold buttons in
+Device Hub's bar. The game moved to the inner display live:
+
+```
+Display 5: "5", 669x951 points at 678,0
+ref_metal: safe area: window 2853x2007 pixels, insets left 0 top 0 right 0 bottom 102
+Screen: window 951x669 points, 2853x2007 pixels, density 3.00, insets left 0 top 0 right 0 bottom 34 points, orientation 2, display 1
+Screen: UIKit view insets left 0 top 0 right 0 bottom 34, window insets left 0 top 0 right 0 bottom 34, scene interfaceOrientation 4
+Drawable size: 2853x1905 (live)
+```
+
+So the window is landscape on the inner display. Only the one landscape turn (`interfaceOrientation 4`) was
+seen: `devicectl device orientation set` reported the new value and `get` still said portrait, so the other
+turn's insets are not measured.
+
+## Two things seen there, each with its own card, not changed here
+
+- The black strip under the picture is the home indicator's inset (TASK352, #1412).
+- Notify lines at the top left are cut by the rounded corner, since UIKit gives no inset at the top or the
+  sides (FIX421, #1413).
+
+## What could not fold the device (2026-12-18)
+
+On 2026-12-18, with no window opened, none of these moved the app off the outer display:
 
 | control | result |
 | --- | --- |
-| `simctl` (`help`, `help io`, `help ui`) | no fold, posture or rotate command; `io screenConfig` has `power` and `geometry` only |
-| `devicectl device simulate` | biometrics, location, shake and statusBar; no hinge |
-| `devicectl device orientation set` | turns the device; the app stays on the outer display (below) |
-| `screenConfig --display=primary power off`, then a fresh start | the outer display stays the active one and the app opens on it (below) |
+| `simctl` | no fold, posture or rotate command |
+| `devicectl device simulate` | no hinge |
+| `devicectl device orientation set` | turns the device; the app stays on the outer display |
+| `screenConfig --display=primary power off`, then a fresh start | the outer display stays the active one |
 | `screenConfig --display=primary-1 geometry 2853x2007@3` | `No mode found with scale factor 3.0 that supports size 2853x2007` |
-| `XCUIDevice.shared.hinge` (XCUIAutomation, new since TASK172) | present, but reading and setting its angle are refused (below) |
-| Xcode's device interaction tool, which has a hinge command | refuses to start on this device: `None of the available devices are supported for Device Interaction` |
+| `XCUIDevice.shared.hinge` | reading and setting the angle are refused: `Getting hinge angle is unsupported on this device` |
+| Xcode's stand-alone device interaction session | refuses the device: `None of the available devices are supported for Device Interaction` |
+| Xcode's device interaction session tied to a project | starts on the device; its `hinge 180` command answers `Device does not have a hinge.` |
 
-`devicectl device appResize` was not used: it resizes an app on the separate "Resizable" display, so its
-window would be a size someone typed in, not the inner display's.
-
-### The hinge
-
-A UI test (a scratch project, `xcodebuild test-without-building -parallel-testing-enabled NO`) launched
-the app, then set `XCUIDevice.shared.hinge?.angle = .pi`. The read (a first run) and the set (a second):
-
-```
-Failed to get hinge angle: Getting hinge angle is unsupported on this device, ignoring.
-Failed to set hinge angle: Setting hinge angle is unsupported on this device, ignoring.
-```
-
-What fits that: `testmanagerd` in this runtime holds no string with "hinge" (`strings | grep -ic hinge`
-gives 0; the host's XCUIAutomation has 14 lines with "hingeangle"), and `devicectl device info details`
-lists no hinge feature for the device. That the runtime is older than the API is an inference; no newer
-Duo runtime is installed to compare with. Of the installed iOS runtimes only this one lists the device type.
-
-### The outer display off, the device turned
-
-In each state the app was ended and started again (`simctl launch <udid> org.yquake2.quake2 +set
-vid_renderer metal +set logfile 2 +set s_initsound 0`) and its `qconsole.log` read. Its lines were the
-same three times: both displays on and `devicectl device orientation set landscapeLeft`; then `simctl io
-<udid> screenConfig --display=primary power off`; then `orientation set landscapeRight`.
-
-```
-Screen: window 678x466 points, 2034x1398 pixels, density 3.00, insets left 84 top 0 right 0 bottom 34 points, orientation 1, display 1
-Displays (window made): 1, the window on display 1
-Display 1: "1", 678x466 points at 0,0
-Display scene (the window's): role UIWindowSceneSessionRoleApplication, state 1, screen 678x466 points, 1 window(s)
-```
-
-`devicectl device info displays` named `LCD (primary) (active)` and left `LCD-1` inactive in all three.
-With the outer display off it gave `Main display orientation: unknown`.
-
-These lines are the outer display's, and equal the row the table already has from TASK172.
-
-## What is needed
-
-Any one of these gives the log line:
-
-- The device window's hinge slider (known here only by a name in Xcode's DeviceKit,
-  `HingeSliderActionBarContent`), or a fold from
-  Simulator's Device menu as in TASK172's hand steps. Both need a window on the Mac's screen, which this
-  card's run was not allowed to open, so neither was tried.
-- A Duo runtime whose test daemon supports the hinge. The UI test above then needs no window.
-- A real iPhone Duo, unfolded and held in landscape.
-
-Then read the last `Screen: window` line of `qconsole.log` with the device open. The row is its points,
-density and four insets. If the window is portrait there (TASK172 says that the inner display does not
-honour the supported orientations), there is no landscape row to add, and the card's premise changes.
+So the fold was one click by hand, in Device Hub.
