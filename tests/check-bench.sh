@@ -2953,7 +2953,11 @@ t_lock_bridge_log() {
 #     name with a blank, an untold.* record whose pid= is not one valid id:
 #     a live process followed by a blank, or named twice; one with two
 #     pid= lines, the dead one first, or a spawned line with two pgid=
-#     fields, the live one first) keeps the lock:
+#     fields, the live one first; review round 4: a NUL in an events
+#     file, inside an id, before a line or splitting a live id from
+#     digits that make it a dead one; an untold.<dead> record with a
+#     second pid= naming a live process, or a group= naming a live group;
+#     a line its writer never writes) keeps the lock:
 #     the lock run waits, exits 75
 #     without running and leaves the record, and its waiting line calls the
 #     holder dead and names what keeps the lock (a name shown with plain
@@ -3002,7 +3006,7 @@ t_lock_bridge_dead_records() {
 	if [ "$(id -u)" -ne 0 ]; then _de=$(ps -A -o pid= -o uid= | awk '$2 == 0 && $1 > 1 { print $1; exit }'); fi
 	# each record that keeps the lock, beside the dead ones: <name> <what
 	# the waiting line names>
-	for _dk in live unreadable link nospawn tmpname oddname eperm twospawn pidblank pidtwo dup2 svdupfield; do
+	for _dk in live unreadable link nospawn tmpname oddname eperm twospawn pidblank pidtwo dup2 svdupfield nulfield nullead nulsplit dup2b grpother svlead; do
 		dead_records_lock "$_dp"
 		case $_dk in
 		live)
@@ -3056,6 +3060,34 @@ t_lock_bridge_dead_records() {
 		svdupfield)
 			_dn=bench-sv.$_dp.dup _dw=$_dn
 			printf 'spawned pid=%s pgid=%s pgid=%s\n' "$_pg" "$_pg" "$_dp" > "${E:?}/state/lock/$_dn"
+			;;
+		nulfield)
+			_dn=bench-sv.$_dp.nul _dw=$_dn
+			printf 'spawned pid=%s pgid=\0%s\n' "$_pg" "$_pg" > "${E:?}/state/lock/$_dn"
+			;;
+		nullead)
+			_dn=bench-sv.$_dp.lead _dw=$_dn
+			printf '\0spawned pid=%s pgid=%s\n' "$_pg" "$_pg" > "${E:?}/state/lock/$_dn"
+			;;
+		nulsplit)
+			# this test's live group, then a NUL and digits no process
+			# has: the NUL dropped, one dead id
+			_dn=bench-sv.$_dp.split _dw=$_dn
+			printf 'spawned pid=%s\000%s pgid=%s\000%s\n' "$_pg" 99999 "$_pg" 99999 > "${E:?}/state/lock/$_dn"
+			;;
+		dup2b)
+			_dn=untold.$_dp _dw=$_dn
+			printf 'pid=%s\npid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$_dp" "$$" > "${E:?}/state/lock/$_dn"
+			;;
+		grpother)
+			_dn=untold.$_dp _dw=$_dn
+			printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\ngroup=%s\n' "$_dp" "$_pg" > "${E:?}/state/lock/$_dn"
+			;;
+		svlead)
+			# a line the writer never writes: a blank before a spawned
+			# line naming this test's live group (awk's fields read it)
+			_dn=bench-sv.$_dp.blank _dw=$_dn
+			printf 'spawned pid=%s pgid=%s\n spawned pid=%s pgid=%s\n' "$_dp" "$_dp" "$_pg" "$_pg" > "${E:?}/state/lock/$_dn"
 			;;
 		esac
 		rm -f "${E:?}/ran"
