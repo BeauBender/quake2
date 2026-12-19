@@ -85,6 +85,13 @@ Rect(float x, float y, float w, float h)
 }
 
 /*
+ * A button is at least this many points at the default size (Apple's
+ * interface guidelines, 44 x 44): a short window, an iPhone SE's 375
+ * points, would give 41. The scale applies on top of it.
+ */
+#define TOUCH_MIN_TARGET 44.0f
+
+/*
  * The layout, for landscape: a strip at the top with the menu and the
  * console buttons; below it the move stick on the left half and the
  * look stick up to the buttons; two columns of buttons at the right
@@ -93,7 +100,7 @@ Rect(float x, float y, float w, float h)
 void
 Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 {
-	float u, top, b, p, right, bottom, cx;
+	float u, top, b, p, right, bottom, cx, floor_pt;
 	int i;
 
 	memset(l, 0, sizeof(*l));
@@ -105,8 +112,41 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 	}
 
 	u = safe.w < safe.h ? safe.w : safe.h;
-	top = 0.1f * u * scale;			/* the strip of the small buttons */
-	b = 0.11f * u * scale;			/* a button */
+	/* the floor is for landscape; a portrait rectangle is laid out as it was (TASK240) */
+	floor_pt = safe.w >= safe.h ? TOUCH_MIN_TARGET : 0.0f;
+	top = floor_pt > 0.1f * u ? floor_pt : 0.1f * u;	/* the strip of the small buttons */
+	b = floor_pt > 0.11f * u ? floor_pt : 0.11f * u;	/* a button */
+	top *= scale;
+	b *= scale;
+
+	/*
+	 * The floor and the scale must leave the layout inside the rectangle:
+	 * the strip's two buttons span 2.5 top and are a quarter of the height
+	 * at most; below the strip the right column and the d-pad span 3.1 b
+	 * (2 p + b); and the look zone, 0.5 w - 2 p = 0.5 w - 2.1 b, stays a
+	 * button wide, so b is at most w / 6.2 (landscape only: portrait is
+	 * laid out as it was).
+	 */
+	if (top > 0.25f * safe.h)
+	{
+		top = 0.25f * safe.h;
+	}
+
+	if (top > safe.w / 2.5f)
+	{
+		top = safe.w / 2.5f;
+	}
+
+	if (b > (safe.h - top) / 3.1f)
+	{
+		b = (safe.h - top) / 3.1f;
+	}
+
+	if (floor_pt > 0.0f && b > safe.w / 6.2f)
+	{
+		b = safe.w / 6.2f;
+	}
+
 	p = 1.05f * b;				/* the pitch of the grid */
 	right = safe.x + safe.w;
 	bottom = safe.y + safe.h;
@@ -390,35 +430,6 @@ Touch_Output(const touch_t *t, int *axes, uint32_t *buttons)
 			}
 		}
 	}
-}
-
-static const struct
-{
-	const char *key;
-	const char *cmd;
-} default_binds[] = {
-	{ "TRIG_RIGHT", "+attack" },
-	{ "BTN_SOUTH", "+moveup" },
-	{ "BTN_EAST", "+movedown" },
-	{ "BTN_NORTH", "weapnext" },
-	{ "BTN_WEST", "invuse" },
-	{ "SHOULDR_LEFT", "weapprev" },
-	{ "SHOULDR_RIGHT", "weapnext" },
-	{ "BTN_BACK", "inven" },
-	{ "BTN_MISC1", "toggleconsole" }
-};
-
-int
-Touch_DefaultBind(int i, const char **key, const char **cmd)
-{
-	if (i < 0 || i >= (int)(sizeof(default_binds) / sizeof(default_binds[0])))
-	{
-		return 0;
-	}
-
-	*key = default_binds[i].key;
-	*cmd = default_binds[i].cmd;
-	return 1;
 }
 
 void

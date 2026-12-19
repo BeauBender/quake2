@@ -246,7 +246,8 @@ mtl_rtm_color(mtl_rtm_v3_t l, float dot, unsigned f, float glow, float overbrigh
  * sends a translucent one forward), so its own colour's alpha is 1 (255)
  * and never a tag; every vertex of a draw carries the same alpha, so the
  * raster's interpolation keeps it. Steps of 1/255 survive an 8-bit unorm
- * store and a 16-bit one (k/255 is k x 257/65535 exactly) and a saturate.
+ * store and a 16-bit one (k/255 is k x 257/65535 exactly) and a saturate,
+ * and a float16 one (TASK196, HD6: within 2^-12, a sixteenth of a step).
  */
 #define MTL_RTM_TAG_BASE 160
 

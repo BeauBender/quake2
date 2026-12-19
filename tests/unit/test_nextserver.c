@@ -49,9 +49,10 @@ fake_frame(void)
 static int gated_runs;
 static int player_runs;
 
-/* Stands in for upscale_textures, as in test_cbuf_defer.c: it counts the
-   runs the real gate lets through on the local server over loopback,
-   demo byte 0. On a cinematic only the line's source can refuse it. */
+/* Stands in for upscale_textures, as in test_cbuf_defer.c, registered
+   player-only as it is (TASK284): it counts the runs the registry and
+   the real gate let through on the local server over loopback, demo
+   byte 0. On a cinematic only the line's source can refuse it. */
 static void
 T_NsGated_f(void)
 {
@@ -93,7 +94,8 @@ ns_setup(void)
 	sv.attractloop = false;
 	SZ_Init(&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
 
-	Cmd_AddCommand("t_ns_gated", T_NsGated_f);
+	Cmd_AddPlayerCommand("t_ns_gated", T_NsGated_f,
+		"t_ns_gated: refused from a server's text\n");
 	Cmd_AddCommand("t_ns_player", T_NsPlayer_f);
 	SZ_Clear(&cmd_text);
 	defer_text_buf[0] = 0;
