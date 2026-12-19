@@ -808,7 +808,8 @@ simulator, platform 8, the iOS simulator's list)`; `tests/check-visionos.sh`: `c
 ## HD1: the display's headroom readings
 
 The code and the screen-locked reading. The reading on the owner's unlocked screen is still to be
-taken and goes below in place of its placeholder.
+taken and goes below in place of its placeholder. A reading with the display known to be asleep is
+still to be taken too: the locked one does not say whether the panel was lit.
 
 The slice was written before FIX259 ([FIX259.md](FIX259.md)) gave `main` its own read of the iOS
 headroom. The merge of `main` into the slice keeps one reader, `rmb_hdr_read`: FIX259's typed UIKit
@@ -936,8 +937,8 @@ reduced to the `shasum` of its frames' hashes taken in name order. That is not t
 earlier tables, so the hashes are not comparable with theirs.
 
 - 61 of 61 recorded 23 frames on both builds and exited 0 (1403 frames each).
-- 60 of 61 are byte-identical. Every `r_hdr 0` scenario is among them, and so are `hdr` and
-  `hdr-metalfx2`, which set `r_hdr_peak 1` and so do not follow the headroom that is now read.
+- 60 of 61 are byte-identical. Every `r_hdr 0` scenario but `iq-b` is among them, and so are `hdr`
+  and `hdr-metalfx2`, which set `r_hdr_peak 1` and so do not follow the headroom that is now read.
 - `iq-b` (`r_metalfx 3`, MetalFX's denoised scaler) differs, and it differs between runs of one
   build too. Two runs of the base build gave `3c788de6b13b` and `44f7757f2413`, and two runs of
   the branch gave `a6d061ea6004` and `a596616f8527`. That scaler is not byte-stable from run to

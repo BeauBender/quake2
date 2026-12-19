@@ -1012,8 +1012,9 @@ skips it too.
   and each frame to the display's current headroom, so the peak in force
   is never above what the display can show; with no headroom (or none
   read) it is `1`, SDR white. A live change while `r_hdr 1` is in force
-  prints `r_hdr`'s line: the peak in force when the display has headroom
-  above SDR white, else that the frame is shown at SDR and why.
+  prints `r_hdr`'s line: the peak in force on a display with a potential
+  headroom above SDR white (the peak may still be `1.00` while the
+  headroom now is `1`), else that the frame is shown at SDR and why.
   The Metal renderer only; no effect while `r_hdr` is `0` or under the
   *Retro* presentation. Saved with the configuration; applies from the
   next frame. `metal_hdr_info` prints the peak in force. The video menu's

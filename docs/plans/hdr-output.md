@@ -14,8 +14,9 @@ TASK59 (the denoiser) and TASK175 (visionOS).
 Status: partly built, under TASK196 (#553). Merged: HD2 (#562), HD3 (#572), HD4 (#595) and
 HD5 (#600). HD1, the headroom readings, is built: `ref_metal` reads the headroom of the screen
 its window is on, on macOS and on iOS and iPadOS 16 (the iOS read came first, with FIX259), and
-`metal_hdr_info` prints it. Still to be taken for HD1: the reading on the owner's unlocked
-screen. Open: HD6, the RT terms in float16; HD7, the readings on devices. This document itself
+`metal_hdr_info` prints it. Still to be taken for HD1: the readings with the display known to be
+awake and known to be asleep (the one locked-screen reading did not record whether the panel was
+lit). Open: HD6, the RT terms in float16; HD7, the readings on devices. This document itself
 changes no engine code, no pin and no default.
 
 Every number below is either a fact read from the tree or Apple's
@@ -309,7 +310,7 @@ lets the pins and the VM exercise the float16 path (section 5).
 |---|---|---|---|---|
 | `r_hdr` | cvar, `CVAR_ARCHIVE` | 0 | 0 off, 1 on; anything else counts as 0 | live: the next frame remakes the target, the pipelines it needs and the layer's three properties (call H4) |
 | `r_hdr_peak` | cvar, `CVAR_ARCHIVE` | 4.0 | 1.0 to 16.0, clamped; the peak as a multiple of SDR white, held to the display's headroom each frame | live, a uniform |
-| `metal_hdr_info` | command | | | prints the layer's state (pixel format, colour space name, the EDR property), the headroom now and its potential, and the peak in force |
+| `metal_hdr_info` | command | | | prints the layer's state (pixel format, colour space name, the EDR property), the headroom now, its potential and its reference (macOS; `none` without a reference mode), and the peak in force |
 | `metal_hdr_probe <x> <y>` | command | | | reads one pixel of the last drawable before its present (the drawable is not `framebufferOnly`) and prints its four float16 values; the acceptance's "measured pixel above 1.0" |
 
 All four are documented in `doc/040_cvarlist.md` and `doc/050_commands.md`
@@ -360,8 +361,9 @@ The menu:
   headroom (the drawable holds what was written; the display clamps), so
   the probe runs with the screen locked. The headroom reading itself needs
   the display on and awake: what `maximumExtendedDynamicRangeColorComponentValue`
-  reads while the display sleeps is *to be measured* by HD1, and recorded in
-  its runbook with the M6's display model.
+  reads with the display awake, and while it sleeps, is *to be measured* by
+  HD1: the one reading in its runbook was taken with the screen locked and
+  does not say whether the panel was lit, so it settles neither.
 - **The owner's frames**: a few HDR on and off pairs. An SDR PNG cannot
   show the difference, so they are either an HDR capture
   (ScreenCaptureKit's HDR capture of the engine's own window, the in-process
