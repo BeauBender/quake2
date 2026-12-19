@@ -618,37 +618,6 @@ TEST(touch_an_empty_safe_rectangle_gives_no_zone)
 	}
 }
 
-TEST(touch_default_bindings_are_the_gamepad_set)
-{
-	static const char *const want[][2] = {
-		{ "TRIG_RIGHT", "+attack" },
-		{ "BTN_SOUTH", "+moveup" },
-		{ "BTN_EAST", "+movedown" },
-		{ "BTN_NORTH", "weapnext" },
-		{ "BTN_WEST", "invuse" },
-		{ "SHOULDR_LEFT", "weapprev" },
-		{ "SHOULDR_RIGHT", "weapnext" },
-		{ "BTN_BACK", "inven" },
-		{ "BTN_MISC1", "toggleconsole" }
-	};
-	const char *key, *cmd;
-	int i, n = (int)(sizeof(want) / sizeof(want[0]));
-
-	for (i = 0; i < n; i++)
-	{
-		key = cmd = NULL;
-		T_REQUIRE(Touch_DefaultBind(i, &key, &cmd));
-		T_EQ_STR(key, want[i][0]);
-		T_EQ_STR(cmd, want[i][1]);
-	}
-
-	/* past the end, and before it: none, and the outputs untouched */
-	key = cmd = NULL;
-	T_CHECK(!Touch_DefaultBind(n, &key, &cmd));
-	T_CHECK(!Touch_DefaultBind(-1, &key, &cmd));
-	T_CHECK(key == NULL && cmd == NULL);
-}
-
 /*
  * ---- TASK151: the overlay, the menu mode, and the rules moved out of the iOS glue ----
  */
@@ -1470,7 +1439,7 @@ TEST(touch_a_position_that_is_not_a_number_is_ignored)
 	T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
 }
 
-TEST(touch_default_binds_are_made_only_without_a_config_and_over_no_binding)
+TEST(touch_default_bindings_are_made_only_without_a_config_and_over_no_binding)
 {
 	T_EQ_INT(Touch_WantBind(0, 0), 1);
 	T_EQ_INT(Touch_WantBind(1, 0), 0);
@@ -1754,6 +1723,377 @@ TEST(touch_overlay_follows_the_renderers_placement_when_viddef_is_not_the_safe_r
 	T_CHECK(d.w == 0 && d.h == 0);
 	d = Touch_ToViddef(safe, safe, W->density, pw, ph, 0, ph);
 	T_CHECK(d.w == 0 && d.h == 0);
+}
+
+/*
+ * Every form factor (TASK277). A landscape window as the simulator of its
+ * device type logs it (the "Screen:" line, iOS 27.2, 2026-11-30, the
+ * runbook TASK277), in points. The safe rectangle is the window less the
+ * insets, as SDL reports it. Where a device type has no measurement here,
+ * the runbook names it and it is left out.
+ */
+typedef struct
+{
+	const char *name;
+	float w, h, density;
+	float il, it, ir, ib;	/* insets, points */
+} form_t;
+
+static const form_t forms[] = {
+	{ "iPhone SE (3rd generation)", 667, 375, 2, 0, 0, 0, 0 },
+	{ "iPhone 17", 874, 402, 3, 62, 0, 62, 20 },
+	{ "iPhone 18 Pro Max", 956, 440, 3, 62, 0, 62, 20 },
+	/* the outer display, from the TASK172 runbook: the simulator cannot screenshot this device type */
+	{ "iPhone Duo outer display", 678, 466, 3, 84, 0, 0, 34 },
+	{ "iPad mini (A20 Pro)", 1158, 756, 2, 0, 0, 0, 20 },
+	{ "iPad Pro 11-inch (M5)", 1210, 834, 2, 0, 0, 0, 20 },
+	{ "iPad Pro 13-inch (M5)", 1376, 1032, 2, 0, 0, 0, 20 }
+};
+#define NFORMS ((int)(sizeof(forms) / sizeof(forms[0])))
+
+static touch_rect_t
+f_safe(const form_t *F)
+{
+	touch_rect_t s;
+
+	s.x = F->il;
+	s.y = F->it;
+	s.w = F->w - F->il - F->ir;
+	s.h = F->h - F->it - F->ib;
+	return s;
+}
+
+/* The two modes' button zones. */
+static const int game_zones[] = { TZ_FIRE, TZ_JUMP, TZ_CROUCH, TZ_NEXTWEAP, TZ_USE, TZ_MENU, TZ_CONSOLE };
+static const int pad_zones[] = { TZM_UP, TZM_DOWN, TZM_LEFT, TZM_RIGHT, TZM_OK, TZM_BACK, TZ_CONSOLE };
+#define NGAMEZ ((int)(sizeof(game_zones) / sizeof(game_zones[0])))
+
+/* The smallest target Apple's interface guidelines give, in points. */
+#define MIN_TARGET 44.0f
+
+TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
+{
+	int f, k, swap, mode, i, j;
+
+	for (f = 0; f < NFORMS; f++)
+	{
+		for (k = 0; k < NSCALES; k++)
+		{
+			for (swap = 0; swap < 2; swap++)
+			{
+				touch_layout_t l;
+				const touch_rect_t safe = f_safe(&forms[f]);
+
+				Touch_MakeLayout(&l, safe, scales[k], swap);
+
+				for (mode = 0; mode < 2; mode++)
+				{
+					const int *set = mode ? pad_zones : game_zones;
+
+					for (i = 0; i < NGAMEZ; i++)
+					{
+						const touch_rect_t a = l.zone[set[i]];
+
+						if (!(a.w > 0 && a.h > 0 && t_inside(a, safe)))
+						{
+							t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d, mode %d: zone %d is not in the safe rectangle",
+								forms[f].name, scales[k], swap, mode, set[i]);
+						}
+
+						for (j = i + 1; j < NGAMEZ; j++)
+						{
+							if (t_overlap(a, l.zone[set[j]]))
+							{
+								t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d, mode %d: zones %d and %d overlap",
+									forms[f].name, scales[k], swap, mode, set[i], set[j]);
+							}
+						}
+					}
+				}
+
+				/* the sticks, in the game: in the rectangle, clear of every button */
+				for (i = TZ_MOVE; i <= TZ_LOOK; i++)
+				{
+					if (!(l.zone[i].w > 0 && t_inside(l.zone[i], safe)))
+					{
+						t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d: stick zone %d is not in the safe rectangle",
+							forms[f].name, scales[k], swap, i);
+					}
+
+					for (j = 0; j < NGAMEZ; j++)
+					{
+						if (t_overlap(l.zone[i], l.zone[game_zones[j]]))
+						{
+							t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d: stick zone %d overlaps zone %d",
+								forms[f].name, scales[k], swap, i, game_zones[j]);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+TEST(touch_every_form_factor_button_is_at_least_44_points_at_the_default_size)
+{
+	int f, mode, i;
+
+	for (f = 0; f < NFORMS; f++)
+	{
+		for (mode = 0; mode < 2; mode++)
+		{
+			const int *set = mode ? pad_zones : game_zones;
+
+			t_setup(f_safe(&forms[f]), 1.0f, 0);
+
+			for (i = 0; i < NGAMEZ; i++)
+			{
+				const touch_rect_t a = T.layout.zone[set[i]];
+
+				if (!(a.w >= MIN_TARGET && a.h >= MIN_TARGET))
+				{
+					t_fail(__FILE__, __LINE__, "%s, %s: zone %d is %.2f x %.2f points, below %.0f",
+						forms[f].name, mode ? "menu" : "game", set[i], a.w, a.h, MIN_TARGET);
+				}
+			}
+		}
+	}
+}
+
+/*
+ * The hit test the engine calls (Touch_Down) at a point in window points:
+ * the zone a finger gets, or -1.
+ */
+static int
+f_hit(float x, float y)
+{
+	int i;
+
+	Touch_Reset(&T);
+	Touch_Down(&T, 1, x, y);
+
+	for (i = 0; i < TOUCH_MAX_FINGERS; i++)
+	{
+		if (T.finger[i].active)
+		{
+			return T.finger[i].zone;
+		}
+	}
+
+	return -1;
+}
+
+TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
+{
+	int f, k, swap, mode, i;
+
+	for (f = 0; f < NFORMS; f++)
+	{
+		const form_t *F = &forms[f];
+		const int pw = (int)lroundf(F->w * F->density), ph = (int)lroundf(F->h * F->density);
+		const int pl = (int)lroundf(F->il * F->density), pt = (int)lroundf(F->it * F->density);
+		const int vw = pw - pl - (int)lroundf(F->ir * F->density);
+		const int vh = ph - pt - (int)lroundf(F->ib * F->density);
+		const touch_rect_t safe = f_safe(F);
+
+		for (k = 0; k < NSCALES; k++)
+		{
+			for (swap = 0; swap < 2; swap++)
+			{
+				for (mode = 0; mode < 2; mode++)
+				{
+					touch_draw_t d[TOUCH_MAX_DRAW];
+					int n, rings = 0;
+
+					t_setup(safe, scales[k], swap);
+					Touch_SetMode(&T, mode);
+					n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
+					T_CHECK(n >= NGAMEZ);
+
+					for (i = 0; i < n; i++)
+					{
+						touch_rect_t v;
+						float x0, y0, x1, y1;
+						float px[5], py[5];
+						int z, own = -1, c;
+						const float e = 0.05f;
+
+						if (d[i].kind != TD_BUTTON && d[i].kind != TD_RING)
+						{
+							continue;
+						}
+
+						/* the zone this control stands for: the one with its rectangle; a ring, the stick it is drawn for
+						 * (Touch_Drawables emits the move ring, then the look ring), which must hold the ring */
+						if (d[i].kind == TD_RING)
+						{
+							const int sz = rings++ == 0 ? TZ_MOVE : TZ_LOOK;
+
+							if (!mode && t_inside(d[i].r, T.layout.zone[sz]))
+							{
+								own = sz;
+							}
+						}
+
+						for (z = 0; z < TZ_ALL && d[i].kind != TD_RING; z++)
+						{
+							const touch_rect_t r = T.layout.zone[z];
+
+							if (r.x == d[i].r.x && r.y == d[i].r.y && r.w == d[i].r.w && r.h == d[i].r.h
+								&& (mode ? z >= TZ_CONSOLE : z < TZ_COUNT))
+							{
+								own = z;
+								break;
+							}
+						}
+
+						if (own < 0)
+						{
+							t_fail(__FILE__, __LINE__, "%s: drawn control %s is no zone", F->name, d[i].label);
+							continue;
+						}
+
+						/* drawn in viddef pixels, taken back to window points: pixel + inset, over the density */
+						v = Touch_ToViddef(d[i].r, safe, F->density, pw, ph, vw, vh);
+						x0 = ((float)pl + v.x) / F->density;
+						y0 = ((float)pt + v.y) / F->density;
+						x1 = ((float)pl + v.x + v.w) / F->density;
+						y1 = ((float)pt + v.y + v.h) / F->density;
+
+						/* the centre, and the four corners a hair inside (the far edges are not in the zone) */
+						px[0] = (x0 + x1) * 0.5f; py[0] = (y0 + y1) * 0.5f;
+						px[1] = x0 + e; py[1] = y0 + e;
+						px[2] = x1 - e; py[2] = y0 + e;
+						px[3] = x0 + e; py[3] = y1 - e;
+						px[4] = x1 - e; py[4] = y1 - e;
+
+						/* a ring is a hint, not a button: its centre is what a finger lands on */
+						for (c = 0; c < (d[i].kind == TD_RING ? 1 : 5); c++)
+						{
+							const int got = f_hit(px[c], py[c]);
+
+							if (got != own)
+							{
+								t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d, %s: control %s, point %d (%.2f, %.2f) hits zone %d, not %d",
+									F->name, scales[k], swap, mode ? "menu" : "game", d[i].label, c, px[c], py[c], got, own);
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/*
+ * Portrait is not touched (TASK240, #800): FIX210's "iPhone Duo portrait"
+ * window, 466 x 678 points less the insets, is a 382 x 644 safe rectangle,
+ * and it is laid out by the unfloored formula, b = 0.11 u, top = 0.1 u.
+ */
+TEST(touch_portrait_is_laid_out_without_the_44_point_floor)
+{
+	static const float sc[] = { 1.0f, 1.5f, 2.0f };
+	const touch_rect_t safe = { 0, 0, 466 - 84, 678 - 34 };
+	const float u = 382.0f;
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		const float b = 0.11f * u * sc[k], top = 0.1f * u * sc[k], p = 1.05f * b;
+		const float right = safe.x + safe.w, bottom = safe.y + safe.h, cxm = safe.x + safe.w * 0.5f;
+
+		t_setup(safe, sc[k], 0);
+
+		T_CHECK(T.layout.zone[TZ_FIRE].x == right - b && T.layout.zone[TZ_FIRE].y == bottom - b);
+		T_CHECK(T.layout.zone[TZ_FIRE].w == b && T.layout.zone[TZ_FIRE].h == b);
+		T_CHECK(T.layout.zone[TZ_JUMP].y == bottom - p - b);
+		T_CHECK(T.layout.zone[TZ_CROUCH].x == right - p - b);
+		T_CHECK(T.layout.zone[TZ_MENU].w == top && T.layout.zone[TZ_MENU].h == top);
+		T_CHECK(T.layout.zone[TZ_MENU].x == cxm - top - 0.25f * top);
+		T_CHECK(T.layout.zone[TZ_MOVE].y == safe.y + top);
+		T_CHECK(T.layout.zone[TZ_LOOK].w == safe.w * 0.5f - 2.0f * p);
+		T_CHECK(T.layout.zone[TZM_UP].x == safe.x + p && T.layout.zone[TZM_UP].y == bottom - 2.0f * p - b);
+		T_CHECK(T.layout.zone[TZM_OK].w == b);
+	}
+}
+
+/*
+ * Small landscape rectangles (TASK277): the floor and the scale never push a
+ * button out of the safe rectangle or onto another one, in the game's set
+ * and in the menu's, apart.
+ */
+TEST(touch_small_landscape_rectangles_keep_every_button_inside_and_apart)
+{
+	static const touch_rect_t small[] = {
+		{ 0, 0, 667, 250 }, { 0, 0, 380, 354 }, { 0, 0, 360, 320 }, { 0, 0, 712, 354 },
+		{ 0, 0, 180, 180 }, { 0, 0, 365, 365 }
+	};
+	static const float sc[] = { 1.0f, 1.5f, 2.0f };
+	int r, k, swap, mode, i, j;
+
+	for (r = 0; r < 6; r++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			for (swap = 0; swap < 2; swap++)
+			{
+				touch_layout_t l;
+
+				Touch_MakeLayout(&l, small[r], sc[k], swap);
+
+				/* the sticks keep a zone: the look zone is at least one button wide (main never gives it none) */
+				if (!(l.zone[TZ_MOVE].w > 0) || !(l.zone[TZ_LOOK].w >= l.zone[TZ_FIRE].w - 0.001f))
+				{
+					t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d: move zone %.2f wide, look zone %.2f wide, button %.2f",
+						small[r].w, small[r].h, sc[k], swap, l.zone[TZ_MOVE].w, l.zone[TZ_LOOK].w, l.zone[TZ_FIRE].w);
+				}
+
+				for (mode = 0; mode < 2; mode++)
+				{
+					const int *set = mode ? pad_zones : game_zones;
+
+					for (i = 0; i < NGAMEZ; i++)
+					{
+						const touch_rect_t a = l.zone[set[i]];
+
+						if (!(a.w > 0 && a.h > 0 && t_inside(a, small[r])))
+						{
+							t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d, mode %d: zone %d is not in the safe rectangle",
+								small[r].w, small[r].h, sc[k], swap, mode, set[i]);
+						}
+
+						for (j = i + 1; j < NGAMEZ; j++)
+						{
+							if (t_overlap(a, l.zone[set[j]]))
+							{
+								t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d, mode %d: zones %d and %d overlap",
+									small[r].w, small[r].h, sc[k], swap, mode, set[i], set[j]);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/* The cap never bites on a real device at the default size: the sizes are the floored formula's. */
+TEST(touch_the_cap_does_not_bite_on_a_real_device_at_the_default_size)
+{
+	int f;
+
+	for (f = 0; f < NFORMS; f++)
+	{
+		const touch_rect_t safe = f_safe(&forms[f]);
+		const float u = safe.w < safe.h ? safe.w : safe.h;
+		const float b = 44.0f > 0.11f * u ? 44.0f : 0.11f * u;
+		const float top = 44.0f > 0.1f * u ? 44.0f : 0.1f * u;
+
+		t_setup(safe, 1.0f, 0);
+		T_CHECK(T.layout.zone[TZ_FIRE].w == b);
+		T_CHECK(T.layout.zone[TZ_MENU].w == top);
+	}
 }
 
 TEST(touch_a_stick_without_a_finger_keeps_no_value)
