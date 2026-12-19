@@ -6,7 +6,8 @@
 # two client files are not in the unit suite, so the commands cannot be
 # driven there; this is a source rule. It runs the rule on scratch mutants
 # (call deleted, moved after Q_fopen, bare call with its result ignored,
-# disabled condition, guard in a comment, return removed, function renamed),
+# disabled condition, guard in a comment, return removed, function renamed,
+# guard falling through to an unrelated later return),
 # each of which must be refused. Needs no compiler, no SDL and no game data.
 set -eu
 cd "$(dirname "$0")/.."
@@ -17,40 +18,16 @@ bad() { echo "check-safe-names: $*"; fail=1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/safenames.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 
-# rule FILE FUNCTION: prints nothing when, in the body of FUNCTION, every
-# Q_fopen is preceded by the line
+# rule FILE FUNCTION: prints nothing when every write open in FUNCTION is
+# preceded by the line
 #   if (!FS_SafeRelativeName(Cmd_Argv(1)))
-# (leading whitespace ignored) and a "return;" within the next 4 lines, else
-# a reason. Comment lines (// or /* at the start, or inside a /* */ block) are
-# not counted, so a bare call whose result is ignored, a disabled condition
-# or a commented-out guard does not satisfy it.
+# and a return within the next lines, else a reason. The rule itself lives in
+# tests/check-qfopen-sites.sh (TASK283), which enumerates every write-mode
+# open in src; comment lines do not count, so a bare call whose result is
+# ignored, a disabled condition or a commented-out guard does not satisfy it.
 rule()
 {
-	awk -v fn="$2" '
-		$0 ~ "^" fn "[ \t]*\\(" { infn = 1; found = 1; next }
-		infn && /^}/ { infn = 0 }
-		!infn { next }
-		{
-			line = $0
-			sub(/^[ \t]+/, "", line)
-			sub(/[ \t]+$/, "", line)
-		}
-		inblock { if (index(line, "*/")) { inblock = 0 } next }
-		line ~ /^\/\// { next }
-		line ~ /^\/\*/ { if (!index(line, "*/")) { inblock = 1 } next }
-		{
-			if (line == "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { guard = NR }
-			if (guard && NR <= guard + 4 && line == "return;") { safe = 1 }
-			if (index(line, "Q_fopen")) {
-				opens = 1
-				if (!safe) { unsafe = 1 }
-			}
-		}
-		END {
-			if (!found) { print fn " not found"; exit }
-			if (!opens) { print fn " has no Q_fopen, the rule is stale"; exit }
-			if (unsafe) { print fn " reaches Q_fopen without if (!FS_SafeRelativeName(Cmd_Argv(1))) and a return;" }
-		}' "$1"
+	sh tests/check-qfopen-sites.sh --rule "$1" "$2" FS_SafeRelativeName
 }
 
 check()
@@ -100,9 +77,14 @@ for pair in "src/client/cl_console.c Con_Dump_f" "src/client/cl_main.c CL_Record
 		'seen && !gone && /^[ \t]*return;/ { gone = 1; next }
 		 index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { seen = 1 }
 		 { print }'
+	mutant "guard falls through to a later unrelated return" "$f" "$fn" \
+		'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { seen = 1 }
+		 seen == 1 && /^[ \t]*return;/ { seen = 2; next }
+		 { print }
+		 seen == 2 && /^\t}$/ { print "\n\tif (Cmd_Argc() > 9)\n\t{\n\t\treturn;\n\t}"; seen = 3 }'
 done
 
 if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
-echo "check-safe-names: ok (Con_Dump_f and CL_Record_f check the name before Q_fopen, 16 mutants refused)"
+echo "check-safe-names: ok (Con_Dump_f and CL_Record_f check the name before Q_fopen, 18 mutants refused)"
