@@ -16,8 +16,11 @@ HD5 (#600). HD1, the headroom readings, is built: `ref_metal` reads the headroom
 its window is on, on macOS and on iOS and iPadOS 16 (the iOS read came first, with FIX259), and
 `metal_hdr_info` prints it. Still to be taken for HD1: the readings with the display known to be
 awake and known to be asleep (the one locked-screen reading did not record whether the panel was
-lit). Open: HD6, the RT terms in float16; HD7, the readings on devices. This document itself
-changes no engine code, no pin and no default.
+lit). HD6, the ray-traced light in float16, is built in its first part: the formats, the limit of
+every clamp on the light's path and the live switch. Its pins (`rt-sun-hdr`, `rtprimary-hdr`) are
+written and not recorded. Open: the rest of HD6 (the recordings, the owner's frames, the MetalFX
+fallback of section 2.6); HD7, the readings on devices. This document itself changes no engine
+code, no pin and no default.
 
 Every number below is either a fact read from the tree or Apple's
 documentation, with its source, or marked *estimate* with its basis. One
@@ -160,7 +163,16 @@ values above white only where they exist:
    light (presentation-modes section 4) are radiance that is clipped in
    `t_light` and `t_rcolor` today. Under `r_hdr 1` those two become
    `RGBA16Float`: `t_rcolor` in HD2, because it is the scaled view's target
-   (section 2.1), and `t_light` in HD6. Until HD4, HD2 turns MetalFX off
+   (section 2.1), and `t_light` in HD6, with the accumulated light of
+   RT-primary. Every clamp on that light's path, from the trace through
+   the histories and the filters to the resolve, takes one limit: 1 at
+   `r_hdr 0`, exactly, and `RM_HDR_LIGHT_MAX` (16, in the encoded values of
+   the light, far above any peak) under `r_hdr 1`. The forward pass keeps
+   its clamp at 1, and so do the parts that are 8-bit by construction: a
+   traced model's colour (gl1's 256-step tables) and the water's
+   reflections. The limit is one a view: in a view an effect lit, a pixel
+   it left alone can pass white too, where its lightmap under
+   `gl1_overbrightbits` does. Until HD4, HD2 turns MetalFX off
    under `r_hdr 1` with the existing `rmb_fx_note`, since its formats are
    `BGRA8Unorm`.
 3. **Emissive surfaces** (`SURF_LIGHT` faces, the sky, lava): a gain above

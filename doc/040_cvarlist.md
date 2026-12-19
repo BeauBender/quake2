@@ -954,9 +954,14 @@ skips it too.
   default) draws as before, in 8 bits, byte for byte. `1` draws the
   frame into a 16-bit floating-point target and shows it on a layer in
   extended linear sRGB with extended dynamic range on, so the parts of
-  the picture the 8-bit target clipped above white (the sums of additive
-  effects) are kept; everything at or below white looks as it does at
-  `0`. What is above white is rolled off to the peak in force
+  the picture the 8-bit target clipped above white are kept: the sums of
+  additive effects and, on surfaces, the light of the ray-traced effects
+  (the sun of `r_rt_sun`, the dynamic lights of `r_rt_shadows`, the AO of
+  `r_rt_ao` over a bright lightmap, and all of the world's light in the
+  *Ray traced* presentation, `r_presentation 3`). Without a ray-traced
+  effect a surface is at most white, as at `0`; so are a traced model's
+  colour and what the water reflects. Everything at or below white looks
+  as it does at `0`. What is above white is rolled off to the peak in force
   (`r_hdr_peak`, held to the display's headroom) by a tone map at the
   end of the 3D view, before the HUD and the console, which stay at SDR
   white; the hue of a bright pixel is kept. On a display without

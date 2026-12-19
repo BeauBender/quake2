@@ -1,7 +1,7 @@
 # HDR output in `ref_metal` (TASK196)
 
 Card: TASK196 (#553). Plan: [docs/plans/hdr-output.md](../plans/hdr-output.md). This file holds one
-section per slice. The sections before HD1's (the last one) were written while the renderer read no
+section per slice. The sections before HD1's (the last but one) were written while the renderer read no
 headroom, so their headroom reads `unavailable`; HD1 reads it, with the screen locked so far and the
 reading on an unlocked screen still to be taken.
 
@@ -955,3 +955,90 @@ These ran on the branch with `BENCH_LOCK=0`, before the merge of `main`.
   `tests/check-doc-links.sh` and `tests/check-runbook-headings.sh`, each `ok`.
 - The iOS simulator compile of `rmb_device.m` (`-Wall -Wextra -Werror`, iOS 16) is clean.
 - `scripts/test.sh` was not run here.
+
+## HD6, part A: the ray-traced light in float16
+
+Built on a Mac whose screen was in use: no window was opened, no game was run and nothing was timed.
+The Metal shader compiler is not installed there, so nothing below was built into a
+`ref_metal.metallib` (see "What waits for the Metal toolchain").
+
+### The limit
+
+- `rm_hdr_light_max` (`rm_pure.c`) is the largest value a light's channel may take: exactly `1.0` on
+  the stock path, `RM_HDR_LIGHT_MAX` (`16.0`) on the float16 path. The light is an encoded value, as
+  the lightmap is, so 16 decodes to some 690 times SDR white, past the largest `r_hdr_peak` (16), and
+  leaves the additive passes room before float16's infinity.
+- `rm_hdr_light_format` is the light textures' format: `RGBA16Unorm`, or `RGBA16Float`.
+- The shared headers' clamps take the limit as an argument with no default, so a shader that does not
+  hand it on does not compile. `mtl_light_clamp`: a value that is not a number and a negative one are
+  0, infinity is the limit.
+- The back ends set it with the view: the fourth word of the sun's and of RT-primary's `sun` vector
+  (spare before), buffer 4 of RT-primary's accumulation and filter, and `rm_gb_resolve_t`'s first spare
+  word. No struct grew.
+
+### Each clamp and store on the light's path
+
+| Where | Under `r_hdr 1` |
+|---|---|
+| `mtl_rtsun_light`: the sun added to the lightmap (the trace, the accumulation, the filter, the upsample, the render stage) | the limit |
+| `mtl_rtdir_light`, `mtl_rtsky_light`: RT-primary's direct light; the sky, the sun and the bounce added to it | the limit |
+| `mtl_rtp_light_ok`: a history above 1 was refused as bad | valid up to the limit |
+| `mtl_rtp_clamp` in `mtl_rtp_pixel`, `mtl_rtmt_pixel` and `mtl_rtpd_result`: RT-primary's accumulation, the models', the filter | the limit |
+| `mtl_rts_light`: a dynamic light over the light scaled all three channels down to 1 | scaled down to the limit; the alpha at most 1 as before |
+| `mtl_gb_resolve` (`mtl_world_lm_max`): the resolve, and the resolves of the AO and the shadows | the limit; 1 where no effect wrote the light |
+| `t_light` of the sun, the AO and RT-primary; RT-primary's `t_acc`; the sun's render-stage pipeline | `RGBA16Float` |
+| `rm_rtao_rs_texel` (was `rm_rtao_rs_u16`): the AO's render stage rounds as the texture it replaces | rounds to float16 |
+| RT-primary's histories, the shadows' term | `RGBA16Float` already |
+| The AO's and the sun's histories | hold the AO and the visibility, not a light |
+| `mtl_world_lm`: the forward passes, a face seen in the water | keep the clamp at 1 |
+| A traced model's colour (`rm_rtm_out`) | at most 1: gl1's 8-bit colour index and its 256-step tables |
+| The water's reflection textures (`RGBA8Unorm`), and the dynamic light on a reflected face | at most 1 |
+| `r_rt_direct_show`, `r_rt_sun_show`, `r_rt_ao_show` | development views: not changed |
+
+The limit is one a view, not one a pixel: in a view where an effect wrote the light, a pixel it did not
+light can pass white too, where its lightmap under `gl1_overbrightbits` does. With `r_rt_ao 1` alone that
+is the only way past white.
+
+For the sun's clamp a sum that is not a number gave 1 before and gives 0 now, and a negative sum was
+kept and is 0 now; neither can be reached (the lightmap, the colour, the visibility and N.L are finite
+and not negative).
+
+### The live switch
+
+`r_hdr` is applied between frames. At the next view each `prepare` finds its light in the other format
+and remakes it; the sun's render-stage pipeline is released and made again when its light's format
+changes (`rmb_rt_stage_format`); RT-primary's `t_acc` takes its histories and keys with it, which the
+models share; the sun's and the AO's histories restart.
+
+### Tests and mutants
+
+- `tests/metal/rm_hdrlight_test.c`: the decision, each clamp at both limits, and a sweep in which the
+  limit 1 gives what the limit 16 gives held to 1, bit for bit. 35 mutants, at least one a channel of
+  each clamp. The existing host tests pass with `1.0f` added to their calls and no expected value
+  changed.
+- 29 lines that hand the limit on are pinned in their functions, each with a mutant.
+- `tests/metal/rmb_light_probe.m`: the real back ends on the GPU, an 8 x 8 view, no window. Fourteen
+  cases (no effect; the sun, accumulated, filtered, at half size, on the render stage at both sizes; the
+  AO, with the sun, with its own resolve; RT-primary, under a dynamic light, accumulated, filtered) each
+  run `r_hdr` 0, 1, 0, 1 and read a resolved pixel: at most 1 at 0, about 3 under 1 where the sun
+  reaches it. Every light and every pipeline drawing one must be of the format in force. 17 mutants of
+  the back ends.
+
+Run by hand, outside the repository, with the run-time compiler below:
+
+- The shared functions of `main` and of the branch at the limit 1 gave the same bits, on the CPU (38.8
+  million results) and on the GPU (1048576 threads of 16 rounds), and different ones at the limit 16.
+- 14 mutants of the shaders' own hand-on lines, one a run, each failed the GPU probe.
+
+### What waits for the Metal toolchain
+
+The shaders were compiled with `-[MTLDevice newLibraryWithSource:options:error:]` from sources whose
+quoted includes had been pasted in: all 22 `.metal` files compile. The options were the defaults (fast
+math, as the Makefile's default) at the language version that call defaults to (Metal 4.0). The Makefile
+passes the deployment target to `xcrun metal`, which can pick an older version. Still to be run where the
+toolchain is:
+
+- `make ref_metal` with its shaders, and section (b) of `tests/check-ref-metal.sh` with the GPU probe
+  over that `.metallib`;
+- the pins at `r_hdr 0`, base against branch, and the recordings of `rt-sun-hdr` and `rtprimary-hdr`;
+- the owner's frames, and the MetalFX fallback of the plan's section 2.6.

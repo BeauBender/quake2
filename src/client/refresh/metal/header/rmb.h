@@ -1873,7 +1873,7 @@ int rm_hdr_format(int active);
  * A ray-traced light's texture and the limit of its channels (TASK196,
  * HD6; mtl_light_clamp): RM_FMT_RGBA16 and exactly 1 on the stock path,
  * RM_FMT_RGBA16F and RM_HDR_LIGHT_MAX on the float16 path. The light is an
- * encoded value, as the lightmap is: 16 decodes to some 800 times SDR
+ * encoded value, as the lightmap is: 16 decodes to some 690 times SDR
  * white, past any peak (r_hdr_peak's 16), and keeps the additive passes
  * over it far from float16's infinity. Exact in float16.
  */
