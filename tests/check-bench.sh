@@ -2951,7 +2951,9 @@ t_lock_bridge_log() {
 #     cannot be proven (a record that cannot be read, a link to a dead
 #     record, an events file with no spawned line, an untold.tmp.* name, a
 #     name with a blank, an untold.* record whose pid= is not one valid id:
-#     a live process followed by a blank, or named twice) keeps the lock:
+#     a live process followed by a blank, or named twice; one with two
+#     pid= lines, the dead one first, or a spawned line with two pgid=
+#     fields, the live one first) keeps the lock:
 #     the lock run waits, exits 75
 #     without running and leaves the record, and its waiting line calls the
 #     holder dead and names what keeps the lock (a name shown with plain
@@ -2960,7 +2962,8 @@ t_lock_bridge_log() {
 #     dead-records-tmpname, dead-records-oddname: the name guards dropped;
 #     dead-records-eperm-gone, dead-records-last-spawned: review round 1,
 #     security N1 and N2; dead-records-untold-blank: review round 2,
-#     security I1);
+#     security I1; dead-records-untold-dup, dead-records-spawned-dupfield:
+#     review round 3, security I1);
 #   - with every record dead but a reclaim guard left behind, the reclaim
 #     cannot finish: the lock shell gives up, and its line calls the holder
 #     dead and names the reclaim (review round 1, correctness I2;
@@ -4600,7 +4603,14 @@ mutant dead-records-reclaim-unnamed core/lock.sh '			BENCH_LOCK_OLDKEEP="a recla
 # test of an events file's id list, so a live id followed by a blank, or
 # named twice, is taken as gone (security I1). lit passes the text through
 # awk -v, which reads a backslash escape, so the blank's \ is written twice.
-mutant dead-records-untold-blank core/lock.sh "						'' | 0* | 1 | *[!0-9]*) _ok_p= ;;" "						'' | 0* | 1 | *[!0-9\\\\ ]*) _ok_p= ;;" t_lock_bridge_dead_records || mfail=1
+# Round 3's test that the pid= is the id in the record's name rejects those
+# values too, so the mutant drops it as well.
+mutant dead-records-untold-blank core/lock.sh "						'' | 0* | 1 | *[!0-9]*) _ok_p= ;;" "						'' | 0* | 1 | *[!0-9\\\\ ]*) _ok_p= ;;" t_lock_bridge_dead_records '						if [ "$_ok_c" != 1 ] || [ "$_ok_p" != "${_ok_b#untold.}" ]; then _ok_p=; fi' '						if [ "$_ok_c" != 1 ]; then _ok_p=; fi' || mfail=1
+# Review round 3 (security I1): an untold.* record that names two ids
+# judged by its first pid= line alone; a spawned line with two pgid=
+# fields judged by its last.
+mutant dead-records-untold-dup core/lock.sh '						if [ "$_ok_c" != 1 ] || [ "$_ok_p" != "${_ok_b#untold.}" ]; then _ok_p=; fi' '' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-spawned-dupfield core/lock.sh 'if (n != 1 || v !~' 'if (v !~' t_lock_bridge_dead_records || mfail=1
 # The bridge to the older tree's mkdir lock (security I1): lock run asking
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere
