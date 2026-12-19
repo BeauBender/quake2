@@ -5254,6 +5254,8 @@ rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
 EOF
 hlprobe="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
+	# the skip's guard in (b), or the build, has reported the cause already: this one fails the check only when nothing has
+	[ "$fail" != 0 ] || [ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the light's GPU probe skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
 	rc=0
@@ -5272,7 +5274,11 @@ else
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
 		# the render stage's cases ran, or the probe said why not: their two mutants need them
 		hl_rs=1
-		! grep -q '^rmb_light_probe: the render stage skipped: ' "${tmp:?}/probe.out" || hl_rs=0
+		if grep -q '^rmb_light_probe: the render stage skipped: ' "${tmp:?}/probe.out"; then
+			hl_rs=0
+			[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe's render stage cannot run: no ray tracing from a render stage"
+			echo "check-ref-metal: the light's GPU probe's render stage skipped: no ray tracing from a render stage"
+		fi
 		hl_rows=0 hl_gmut=0
 		if [ "$mskip" != 1 ]; then
 		while IFS='~' read -r h_f h_fn h_from h_to; do
