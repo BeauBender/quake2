@@ -630,6 +630,18 @@ rm_hdr_format(int active)
 }
 
 int
+rm_hdr_light_format(int active)
+{
+	return active ? RM_FMT_RGBA16F : RM_FMT_RGBA16;
+}
+
+float
+rm_hdr_light_max(int active)
+{
+	return active ? RM_HDR_LIGHT_MAX : 1.0f;
+}
+
+int
 rm_hdr_slot_keep(int fmt, int w, int h, int want_fmt, int want_w, int want_h)
 {
 	return (fmt == want_fmt) && (w == want_w) && (h == want_h);
@@ -672,9 +684,10 @@ rm_hdr_reading(float v, char *buf, size_t len)
 }
 
 int
-rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, char *buf, size_t len)
+rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, float reference,
+		char *buf, size_t len)
 {
-	char tmp[32], a[16], b[16];
+	char tmp[32], a[16], b[16], c[16];
 	int n;
 
 	if (len == 0)
@@ -684,9 +697,19 @@ rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential,
 
 	rm_hdr_reading(now, a, sizeof(a));
 	rm_hdr_reading(potential, b, sizeof(b));
+
+	if ((reference >= 0.0f) && (reference < 1.0f))
+	{
+		snprintf(c, sizeof(c), "none");
+	}
+	else
+	{
+		rm_hdr_reading(reference, c, sizeof(c));
+	}
+
 	n = snprintf(buf, len, "ref_metal: hdr: layer %s, colour space %s, extended dynamic range %s; "
-			"headroom %s now, %s potential", rm_hdr_fmt_name(fmt, tmp, sizeof(tmp)),
-			(cs && cs[0]) ? cs : "none", edr ? "on" : "off", a, b);
+			"headroom %s now, %s potential, reference %s", rm_hdr_fmt_name(fmt, tmp, sizeof(tmp)),
+			(cs && cs[0]) ? cs : "none", edr ? "on" : "off", a, b, c);
 
 	if ((n < 0) || ((size_t)n >= len))
 	{
@@ -695,6 +718,46 @@ rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential,
 	}
 
 	return 1;
+}
+
+/*
+ * one reading (HD1): -1 with no screen, not finite or below 0; below 1.0
+ * it is low (1.0 for a headroom, SDR white; 0 for the reference, none);
+ * past RM_HDR_HEADROOM_MAX it is that, so the float is finite and the
+ * line's "%.2f" fits its field
+ */
+static float
+rm_hdr_take_one(int screen, double v, float low)
+{
+	if (!screen || !isfinite(v) || !(v >= 0.0))
+	{
+		return -1.0f;
+	}
+
+	if (v < 1.0)
+	{
+		return low;
+	}
+
+	return (v < (double)RM_HDR_HEADROOM_MAX) ? (float)v : RM_HDR_HEADROOM_MAX;
+}
+
+void
+rm_hdr_headroom_take(int screen, double now, double potential, double reference,
+		float *out_now, float *out_potential, float *out_reference)
+{
+	float n = rm_hdr_take_one(screen, now, 1.0f);
+	const float p = rm_hdr_take_one(screen, potential, 1.0f);
+
+	/* the headroom now is never above the potential: a potential of 1.0 is no extended range */
+	if ((p >= 0.0f) && (n > p))
+	{
+		n = p;
+	}
+
+	*out_now = n;
+	*out_potential = p;
+	*out_reference = rm_hdr_take_one(screen, reference, 0.0f);
 }
 
 /* snprintf into buf, 1 when it fits; 0 with buf empty when it does not (len 0: nothing written) */
@@ -737,7 +800,8 @@ rm_hdr_report(int active, float cvar, float now, float potential, char *buf, siz
 		return rm_hdr_line(buf, len, "ref_metal: hdr: on, shown at SDR: the display's headroom is unavailable");
 	}
 
-	if (!(now > 1.0f))
+	/* no extended range: the potential is 1.0 (the plan's section 2.4), or, with no potential read, the headroom now */
+	if (!(now > 1.0f) && !((potential > 1.0f) && isfinite(potential)))
 	{
 		return rm_hdr_line(buf, len, "ref_metal: hdr: on, shown at SDR: this display reports no extended range");
 	}
@@ -3189,6 +3253,23 @@ rm_md2_check(const unsigned char *buf, long len, rm_md2_info_t *info)
 	if ((h[14] % 4) || (h[4] % 4) || (h[15] % 4) || (h[12] % 2) || (h[13] % 2))
 	{
 		return 0;
+	}
+
+	/* the loader refuses a triangle whose vertex or st index is out of range (FIX3) */
+	for (i = 0; i < 6 * h[8]; i++)
+	{
+		const unsigned char *s = buf + h[13] + 2 * i;
+		long v = s[0] | (s[1] << 8);
+
+		if (v >= 0x8000)
+		{
+			v -= 0x10000;   /* a short */
+		}
+
+		if ((v < 0) || (v >= ((i % 6) < 3 ? h[6] : h[7])))
+		{
+			return 0;
+		}
 	}
 
 	for (i = 0; i < skins; i++)

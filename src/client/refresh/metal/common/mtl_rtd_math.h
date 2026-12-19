@@ -59,7 +59,7 @@
 typedef struct
 {
 	float dir[4];       /* the sun's direction, toward it (rm_rtsun_view_t's dir) */
-	float sun[4];       /* the sun's term's colour (rm_rtsun_view_t's sun) */
+	float sun[4];       /* the sun's term's colour and the light's limit (rm_rtsun_view_t's sun) */
 	float floor_;       /* the AO's floor, r_rt_ao_min (rm_rtao_view_t's floor_) */
 	float pad[3];
 } mtl_rtd_view_t;
