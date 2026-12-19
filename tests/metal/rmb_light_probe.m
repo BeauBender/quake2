@@ -255,7 +255,7 @@ int rmb_rts_ran(void) { return RM_RTG_STAGE_NONE; }   /* no shadows */
 
 /* ---- the effects' table, as the case wants it ------------------------------------------ */
 
-static int fx_ao, fx_sun, fx_dir;
+static int fx_ao, fx_sun, fx_dir;   /* fx_dir 2: a dynamic light in the sun's place */
 static int own_resolve;   /* the AO resolves the view itself, on the render stage: it hands no light on */
 static MTLPixelFormat light_fmt;   /* the last light a trace handed on */
 
@@ -355,7 +355,7 @@ gbuffer(double v)
  * where the AO resolves the view itself, 1 on 1, which is 2), the pixel read back. lit: the sun's ray meets the sky triangle, else
  * it passes it; stage: the sun, or
  * the AO, on the render stage; div: its divisor; acc:
- * the accumulation and the denoisers.
+ * the accumulation, 1 with the denoisers, 2 without.
  */
 static void
 view_draw(int lit, int stage, unsigned div, int acc, float px[4])
@@ -363,6 +363,8 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 	static const float inv[16] = { 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
 	static float styles[3 * STYLES];
 	static unsigned seq;
+	/* 400 less the 50 units to the floor, in the lightmap's 255ths, is 1.37 */
+	const rm_rtdir_dlight_t above = { { 0, 0, 50, 400 }, { 1, 1, 1, 0 } };
 	const rm_gb_resolve_t r = { .env = MTL_LM_COMBINE, .scale = 2.0f };
 	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
 	rm_rt_frame_stats_t fs;
@@ -377,7 +379,7 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 	memset(&tv, 0, sizeof(tv));
 	tv.seq = ++seq;
 	tv.alpha = 0.25f;
-	rmb_rtt_set_denoise(1);
+	rmb_rtt_set_denoise(acc == 1);
 	td.storageMode = MTLStorageModePrivate;
 	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
 	target = [rmb_device newTextureWithDescriptor:td];
@@ -397,13 +399,14 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 		memset(&v, 0, sizeof(v));
 		memcpy(v.inv, inv, sizeof(inv));
 		v.vp[2] = v.vp[3] = SIDE;
-		v.exposure = 1;
+		v.exposure = 2;   /* of the dynamic light: the sun is added after it */
 		v.sun_dir[0] = lit ? 0 : 0.8f;
 		v.sun_dir[2] = lit ? 1 : 0.6f;
-		v.sun[0] = v.sun[1] = v.sun[2] = 3.0f;
+		v.sun[0] = v.sun[1] = v.sun[2] = (fx_dir == 1) ? 3.0f : 0.0f;
 		CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+		rmb_rtdir_set_dlights(&above, (fx_dir == 2) ? 1 : 0);
 		rmb_rtdir_set_view(&v, styles);
-		CHECK(rmb_rtdir_temporal(acc ? &tv : NULL, SIDE, SIDE) == acc);
+		CHECK(rmb_rtdir_temporal(acc ? &tv : NULL, SIDE, SIDE) == !!acc);
 	}
 
 	if (fx_ao)
@@ -418,7 +421,7 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 		CHECK(rmb_rtao_prepare(SIDE, SIDE, 1));
 		rmb_rtao_set_view(&v);
 		CHECK(rmb_rtao_set_stage(stage, 0) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
-		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, SIDE, SIDE) == acc);
+		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, SIDE, SIDE) == !!acc);
 	}
 
 	if (fx_sun)
@@ -435,7 +438,7 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 		v.div = div;
 		CHECK(rmb_rtsun_prepare(SIDE, SIDE, div));
 		rmb_rtsun_set_view(&v);
-		CHECK(rmb_rtsun_temporal(acc ? &tv : NULL, (SIDE + div - 1) / div, (SIDE + div - 1) / div) == acc);
+		CHECK(rmb_rtsun_temporal(acc ? &tv : NULL, (SIDE + div - 1) / div, (SIDE + div - 1) / div) == !!acc);
 		CHECK(rmb_rtsun_set_stage(stage) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
 	}
 
@@ -564,10 +567,13 @@ main(int argc, char **argv)
 			sequence("no effect", 0, 0, 0, 0, 1, 0, 1.0f);   /* the raster's own light keeps the forward pass's clamp */
 			sequence("the sun", 0, 0, 1, 0, 1, 0, 3.0f);
 			sequence("the sun accumulated and filtered", 0, 0, 1, 0, 1, 1, 3.0f);
+			sequence("the sun accumulated", 0, 0, 1, 0, 1, 2, 3.0f);
 			sequence("the sun at half size", 0, 0, 1, 0, 2, 0, 3.0f);
 			sequence("the AO", 0, 1, 0, 0, 1, 0, 0.5f);
 			sequence("the AO under the sun", 0, 1, 1, 0, 1, 1, 3.0f);
 			sequence("RT-primary", 1, 0, 0, 0, 1, 0, 3.0f);
+			sequence("RT-primary under a dynamic light", 2, 0, 0, 0, 1, 0, 2.756f);
+			sequence("RT-primary accumulated", 1, 0, 0, 0, 1, 2, 3.0f);
 			sequence("RT-primary accumulated and filtered", 1, 0, 0, 0, 1, 1, 3.0f);
 
 			if (rmb_device.supportsRaytracingFromRender)
