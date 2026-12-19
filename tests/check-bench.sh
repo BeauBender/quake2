@@ -4594,7 +4594,9 @@ mutant dead-records-unproven-gone core/lock.sh '		if [ -n "$_ok_g" ]; then' '		i
 # give-up line of a reclaim that cannot finish naming the dead holder as
 # the holder (correctness I2).
 mutant dead-records-empty-kept core/lock.sh '					if [ -z "$_ok_h" ] && [ ! -s "$_ok_f" ]; then' '					if false; then' t_lock_bridge_dead_records || mfail=1
-mutant dead-records-tmpname core/lock.sh "				'' | *[!0-9]*) ;;" '' t_lock_bridge_dead_records || mfail=1
+# Round 3's own-name test rejects an untold.tmp.* record too, so
+# dead-records-tmpname drops it as well.
+mutant dead-records-tmpname core/lock.sh "				'' | *[!0-9]*) ;;" '' t_lock_bridge_dead_records '						if [ "$_ok_c" != 1 ] || [ "$_ok_p" != "${_ok_b#untold.}" ]; then _ok_p=; fi' '						if [ "$_ok_c" != 1 ]; then _ok_p=; fi' || mfail=1
 mutant dead-records-oddname core/lock.sh '			*[!A-Za-z0-9._-]*) ;;' '' t_lock_bridge_dead_records || mfail=1
 mutant dead-records-eperm-gone core/lock.sh "		*'not permitted'*) return 0 ;;" "		*'not permitted'*) ;;" t_lock_bridge_dead_records || mfail=1
 mutant dead-records-last-spawned core/lock.sh '		for _rl_p in $(bench_lock_old_spawned "$_rl_f"); do' '		for _rl_p in $(bench_lock_old_spawned "$_rl_f" | awk '"'"'{ print $NF }'"'"'); do' t_lock_bridge_dead_records || mfail=1
