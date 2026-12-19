@@ -11,13 +11,16 @@
 # putenv is searched for, so a call split over two lines, a macro alias, a
 # parenthesised name and a function pointer are refused, and a word in a
 # comment or a message is not. Only files holding the letters putenv are
-# stripped (the awk pass is the slow part). A file that cannot be read, a failed awk, or a
-# scan of zero files fails the check.
+# stripped (the awk pass is the slow part). A file that cannot be read, a failed awk, a failed find, or a
+# scan of zero files fails the check; the file name is not searched, only the
+# stripped text, and a hit prints the file name and line.
 #
 # The check then runs the same scan on copies of src/ with the old call put
 # back into cl_main.c and sdl.c, a split-line call, a macro alias and a call in
 # a file whose name holds a space, and requires each to be refused; and a copy
-# with putenv only in a comment and a string, which must pass. A mutant that
+# with putenv only in a comment and a string, and files named putenv.c and
+# putenv.h holding only comments, which must pass; an empty src and an
+# unreadable source file (skipped as root) must be refused. A mutant that
 # is not refused, or a pass that is refused, is printed and fails the check;
 # a hit in the real tree is printed with its file and line.
 #
@@ -31,7 +34,7 @@ trap 'rm -rf "${tmpd:?}"' EXIT
 trap 'exit 1' INT TERM
 
 # The awk program: each file with comments and literal contents blanked, one
-# output line per input line, "file:line: text"; the comment state restarts at
+# output line per input line, "file:line<TAB>text"; the comment state restarts at
 # every file
 cat > "${tmpd:?}/strip.awk" <<'AWK'
 FNR == 1 { incom = 0 }
@@ -57,7 +60,7 @@ FNR == 1 { incom = 0 }
 			out = out c; i++
 		}
 	}
-	print FILENAME ":" FNR ": " out
+	print FILENAME ":" FNR "\t" out
 }
 AWK
 
@@ -65,7 +68,8 @@ AWK
 # returns 1 on any hit, read error (awk failed) or an empty list
 scan() {
 	( cd "$1" || exit 2
-	find src -type f \( -name '*.c' -o -name '*.h' -o -name '*.m' -o -name '*.mm' \) | sort > "${tmpd:?}/list" ) || return 1
+	find src -type f \( -name '*.c' -o -name '*.h' -o -name '*.m' -o -name '*.mm' \) > "${tmpd:?}/list.raw" || exit 3
+	sort "${tmpd:?}/list.raw" > "${tmpd:?}/list" ) || { echo "check-no-putenv: could not list the source files under $1/src"; return 1; }
 	count=$(wc -l < "${tmpd:?}/list" | tr -d ' ')
 	if [ "$count" = 0 ]; then
 		echo "check-no-putenv: no source file found under $1/src"
@@ -82,10 +86,14 @@ scan() {
 		echo "check-no-putenv: a source file could not be read whole (awk failed) under $1/src"
 		return 1
 	fi
-	grep -E '(^|[^A-Za-z0-9_])putenv([^A-Za-z0-9_]|$)' "${tmpd:?}/stripped" | while IFS= read -r l; do
-		echo "check-no-putenv: ${l%%: *}: putenv() keeps its pointer; use setenv(name, value, 1)"
-	done
-	if grep -qE '(^|[^A-Za-z0-9_])putenv([^A-Za-z0-9_]|$)' "${tmpd:?}/stripped"; then
+	# search only the stripped text (after the first tab), not the file name
+	tab=$(printf '\t')
+	sed "s/^[^$tab]*$tab//" "${tmpd:?}/stripped" > "${tmpd:?}/text"
+	grep -nE '(^|[^A-Za-z0-9_])putenv([^A-Za-z0-9_]|$)' "${tmpd:?}/text" | cut -d: -f1 > "${tmpd:?}/hits"
+	if [ -s "${tmpd:?}/hits" ]; then
+		while IFS= read -r ln; do
+			echo "check-no-putenv: $(sed -n "${ln}p" "${tmpd:?}/stripped" | cut -f1): putenv() keeps its pointer; use setenv(name, value, 1)"
+		done < "${tmpd:?}/hits"
 		return 1
 	fi
 	return 0
@@ -141,6 +149,32 @@ addfile comment-string-only pass src/zz_ok.c '/* putenv(x)
    putenv(y) */
 // putenv(z)
 const char *s = "putenv(w)"; char c = 0;'
+
+addfile name-only pass src/compat/putenv.c '/* nothing but a comment */
+int putenv_unused_marker;'
+addfile name-with-comment pass src/compat/putenv.h '// putenv is banned'
+
+# empty src: the scan must refuse a list of zero files
+m=$((m + 1))
+mkdir "${tmpd:?}/e" "${tmpd:?}/e/src"
+if scan "${tmpd:?}/e" >/dev/null; then
+	echo "check-no-putenv: case empty-src was pass, wanted refuse"
+	fail=1
+fi
+
+# a source file that cannot be read must be refused, not skipped
+printf '%s\n' 'int zz_unread;' > "$mroot/src/zz_unread.c"
+chmod 000 "$mroot/src/zz_unread.c"
+if [ -r "$mroot/src/zz_unread.c" ]; then
+	echo "check-no-putenv: case unreadable-file skipped (the file is readable at mode 000, as root)"
+else
+	m=$((m + 1))
+	if scan "$mroot" >/dev/null 2>&1; then
+		echo "check-no-putenv: case unreadable-file was pass, wanted refuse"
+		fail=1
+	fi
+fi
+chmod 644 "$mroot/src/zz_unread.c"; rm -f "$mroot/src/zz_unread.c"
 
 if [ "$fail" != 0 ]; then
 	exit 1
