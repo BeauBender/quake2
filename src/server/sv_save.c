@@ -24,6 +24,10 @@
  * =======================================================================
  */
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 #include "header/server.h"
 
 void CM_ReadPortalState(fileHandle_t f);
@@ -111,6 +115,45 @@ CopyFile(char *src, char *dst)
 	fclose(f2);
 }
 
+/*
+ * True when save/<a> and save/<b> are the same slot. Identical names are
+ * (a fast path). Otherwise it is what the filesystem says, not how the
+ * names are spelled: both directories exist and have the same device and
+ * inode, so `Current` is `current` on a volume that folds case and is not
+ * on one that does not, and a link names a slot a third way. A destination
+ * that does not exist yet is not the same slot (FIX271).
+ *
+ * Windows is not a built platform (record 0008): there the case-folding
+ * comparison stays.
+ */
+static qboolean
+SV_SameSaveSlot(const char *a, const char *b)
+{
+#ifndef _WIN32
+	char pa[MAX_OSPATH], pb[MAX_OSPATH];
+	struct stat sa, sb;
+#endif
+
+	if (strcmp(a, b) == 0)
+	{
+		return true;
+	}
+
+#ifdef _WIN32
+	return Q_stricmp(a, b) == 0;
+#else
+	Com_sprintf(pa, sizeof(pa), "%s/save/%s", FS_Gamedir(), a);
+	Com_sprintf(pb, sizeof(pb), "%s/save/%s", FS_Gamedir(), b);
+
+	if (stat(pa, &sa) != 0 || stat(pb, &sb) != 0)
+	{
+		return false;
+	}
+
+	return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+#endif
+}
+
 /* False, with a line, when dst's directory cannot be made (a file is
    where it goes): nothing has been copied then. */
 qboolean
@@ -121,6 +164,13 @@ SV_CopySaveGame(char *src, char *dst)
 	char *found;
 
 	Com_DPrintf("SV_CopySaveGame(%s, %s)\n", src, dst);
+
+	/* the same slot: the wipe below would delete the source before it is
+	   copied, and `load current` would find nothing to read (FIX271) */
+	if (SV_SameSaveSlot(src, dst))
+	{
+		return true;
+	}
 
 	SV_WipeSavegame(dst);
 

@@ -5941,18 +5941,26 @@ test_md2_check(void)
 	put32(m, IDSPRITEHEADER);
 	CHECK(!rm_md2_check(m, MD2_LEN, &in));
 
+	/* what the loader refuses since FIX3 (a stream it cannot walk, a vertex or st index out of range): refused by both */
+#define MD2_BOTH(off, val) \
+	do { memcpy(m, b, MD2_LEN); put32(m + (off), (val)); CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in)); } while (0)
+	MD2_BOTH(260, 2);                   /* a strip of 2: the loader's walk then reads a coordinate as a count */
+	MD2_BOTH(260, -2);
+	MD2_BOTH(260, 1);
+	MD2_BOTH(260, 7);                   /* past the stream */
+	MD2_BOTH(260, 0x7fffffff);
+	MD2_BOTH(260, -0x7fffffff - 1);
+	MD2_BOTH(260 + 12, 4);              /* a vertex index past num_xyz */
+	MD2_BOTH(260 + 12, -1);
+	MD2_BOTH(260 + 4 * 23, 5);          /* no terminating 0 */
+	MD2_BOTH(136, 4);                   /* a triangle's vertex index past num_xyz */
+	MD2_BOTH(136, 0xffff);              /* ... and -1 */
+	MD2_BOTH(140, 0x10000);             /* its st index past num_st */
+#undef MD2_BOTH
+
 	/* what the loader passes and gl1's draw trusts: each refused here */
 #define MD2_CASE(off, val, store) \
 	do { memcpy(m, b, MD2_LEN); store(m + (off), (val)); CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in)); } while (0)
-	MD2_CASE(260, 2, put32);            /* a strip of 2 */
-	MD2_CASE(260, -2, put32);
-	MD2_CASE(260, 1, put32);
-	MD2_CASE(260, 7, put32);            /* past the stream */
-	MD2_CASE(260, 0x7fffffff, put32);
-	MD2_CASE(260, -0x7fffffff - 1, put32);
-	MD2_CASE(260 + 12, 4, put32);       /* a vertex index past num_xyz */
-	MD2_CASE(260 + 12, -1, put32);
-	MD2_CASE(260 + 4 * 23, 5, put32);   /* no terminating 0 */
 	MD2_CASE(260 + 4, NAN, putf);       /* a texture coordinate that is not finite */
 	MD2_CASE(260 + 8, INFINITY, putf);
 	MD2_CASE(148, NAN, putf);           /* a frame's scale or translate */
@@ -6296,26 +6304,26 @@ test_md2_regions(void)
 	put32(f + 4 * 11, 68);
 	CHECK(rm_md2_check(f, MD2_SK40_LEN, &in) && md2_loads(f, MD2_SK40_LEN));
 
-	/* regions over each other that every other check passes and the loader loads: refused */
+	/* regions over each other that every other check passes: both refuse them (the loader since FIX412) */
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 12, 144);             /* st over the tris' last 4 bytes */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 13, 134);             /* tris over the st's last 2 bytes */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 11, 260);             /* the skin name read from the commands */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	memmove(m + 152, b + 148, 112);     /* the frames 4 bytes later, the last vertex over the first command */
 	put32(m + 260, 3);
 	put32(m + 4 * 14, 152);
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 15, 256);             /* ... and the commands 4 bytes earlier: they still parse, over the frames */
 	memmove(m + 256, b + 260, 96);
 	put32(m + 4 * 16, 352);
-	CHECK(md2_loads(m, 352) && !rm_md2_check(m, 352, &in));
+	CHECK(!md2_loads(m, 352) && !rm_md2_check(m, 352, &in));
 	/* touching is not overlapping: the base model's st ends where its tris begin, its frames end where the commands begin */
 	CHECK(rm_md2_check(b, MD2_LEN, &in));
 	/* no skins: an empty region shares no byte, wherever it is past the header; below it, refused */
@@ -8710,17 +8718,21 @@ test_hdr(void)
 	CHECK(rm_hdr_fx_note(RM_FMT_RGBA16F) == 3);   /* RM_FX_NOTE_HDR */
 	CHECK(rm_hdr_fx_note(RM_FMT_BGRA8) == 1);     /* RM_FX_NOTE_UNMADE */
 
-	CHECK(rm_hdr_info_format(RM_FMT_RGBA16F, "kCGColorSpaceExtendedLinearSRGB", 1, 2.5f, 16.0f, line, sizeof(line)));
+	CHECK(rm_hdr_info_format(RM_FMT_RGBA16F, "kCGColorSpaceExtendedLinearSRGB", 1, 2.5f, 16.0f, 4.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: layer RGBA16Float, colour space kCGColorSpaceExtendedLinearSRGB, "
-			"extended dynamic range on; headroom 2.50 now, 16.00 potential"));
-	CHECK(rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, -1.0f, NAN, line, sizeof(line)));
+			"extended dynamic range on; headroom 2.50 now, 16.00 potential, reference 4.00"));
+	CHECK(rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, -1.0f, NAN, -1.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: layer BGRA8Unorm, colour space none, extended dynamic range off; "
-			"headroom unavailable now, unavailable potential"));
-	CHECK(rm_hdr_info_format(552, "", 0, INFINITY, 1.0f, line, sizeof(line)));
+			"headroom unavailable now, unavailable potential, reference unavailable"));
+	CHECK(rm_hdr_info_format(552, "", 0, INFINITY, 1.0f, 0.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: layer pixel format 552, colour space none, extended dynamic range off; "
-			"headroom unavailable now, 1.00 potential"));
-	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, small, sizeof(small)) && small[0] == '\0');
-	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, small, 0));
+			"headroom unavailable now, 1.00 potential, reference none"));
+	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, 0.0f, small, sizeof(small)) && small[0] == '\0');
+	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, 0.0f, small, 0));
+	/* the largest reading the take gives (RM_HDR_HEADROOM_MAX) fits the line, three times */
+	CHECK(rm_hdr_info_format(RM_FMT_RGBA16F, "kCGColorSpaceExtendedLinearSRGB", 1, RM_HDR_HEADROOM_MAX,
+			RM_HDR_HEADROOM_MAX, RM_HDR_HEADROOM_MAX, line, sizeof(line)));
+	CHECK(strstr(line, "; headroom 1024.00 now, 1024.00 potential, reference 1024.00") != NULL);
 
 	/* the decode: 0 and 1 fixed, the linear toe, the 2.4 segment, past 1.0, sign kept, monotonic */
 	CHECK(mtl_hdr_linear(0.0f) == 0.0f);
@@ -8919,6 +8931,15 @@ test_hdr_tonemap(void)
 	CHECK(!strcmp(line, "ref_metal: hdr: on (r_hdr 1), peak 2.00 (r_hdr_peak 2.00, display 3.20 now, unavailable potential)"));
 	CHECK(rm_hdr_report(1, 4.0f, 1.0f, 1.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: this display reports no extended range"));
+	CHECK(rm_hdr_report(1, 4.0f, 1.0f, -1.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: this display reports no extended range"));
+	/*
+	 * HD1: a display with potential headroom whose headroom now is still 1.0
+	 * (macOS raises it once an EDR layer is on screen, a frame or more after
+	 * the switch) has extended range: the line gives the peak in force now
+	 */
+	CHECK(rm_hdr_report(1, 4.0f, 1.0f, 2.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on (r_hdr 1), peak 1.00 (r_hdr_peak 4.00, display 1.00 now, 2.00 potential)"));
 	CHECK(rm_hdr_report(1, 4.0f, -1.0f, -1.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: the display's headroom is unavailable"));
 	CHECK(rm_hdr_report(1, 4.0f, NAN, 16.0f, line, sizeof(line)));
@@ -9081,12 +9102,63 @@ test_hdr_tonemap(void)
 	}
 }
 
+/*
+ * TASK196 (HD1): the screen's readings as rmb_hdr_read takes them
+ * (rm_hdr_headroom_take): no screen, or a value that is not finite or is
+ * below 0, is unavailable (-1); a headroom below 1.0 is 1.0, SDR white,
+ * no extended range; a reference below 1.0 is 0, none; a value above
+ * RM_HDR_HEADROOM_MAX is held to it; the headroom now is never above the
+ * potential. A potential of 1.0 reaches r_hdr_headroom as "1" (the
+ * menu's "no extended range") and leaves the peak in force at 1.0.
+ */
+static void
+test_hdr_headroom(void)
+{
+	char buf[32];
+	float n, p, r;
+
+	CHECK(RM_HDR_HEADROOM_MAX == 1024.0f);
+
+	rm_hdr_headroom_take(0, 2.0, 4.0, 3.0, &n, &p, &r);   /* no screen */
+	CHECK(n == -1.0f && p == -1.0f && r == -1.0f);
+	rm_hdr_headroom_take(1, 1.0, 1.0, 0.0, &n, &p, &r);   /* an SDR display: no EDR, no reference mode */
+	CHECK(n == 1.0f && p == 1.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 1.0, 2.0, 0.0, &n, &p, &r);   /* EDR to spare, none in use now */
+	CHECK(n == 1.0f && p == 2.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 1.6, 2.0, 0.0, &n, &p, &r);
+	CHECK(n == 1.6f && p == 2.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 16.0, 16.0, 16.0, &n, &p, &r);
+	CHECK(n == 16.0f && p == 16.0f && r == 16.0f);
+	rm_hdr_headroom_take(1, 3.0, 1.0, 0.0, &n, &p, &r);   /* now above a potential of 1.0: no EDR */
+	CHECK(n == 1.0f && p == 1.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 5.0, 4.0, 2.0, &n, &p, &r);
+	CHECK(n == 4.0f && p == 4.0f && r == 2.0f);
+	rm_hdr_headroom_take(1, NAN, 2.0, NAN, &n, &p, &r);
+	CHECK(n == -1.0f && p == 2.0f && r == -1.0f);
+	rm_hdr_headroom_take(1, 2.0, NAN, INFINITY, &n, &p, &r);   /* now kept when the potential is unavailable */
+	CHECK(n == 2.0f && p == -1.0f && r == -1.0f);
+	rm_hdr_headroom_take(1, -0.5, -INFINITY, -1.0, &n, &p, &r);
+	CHECK(n == -1.0f && p == -1.0f && r == -1.0f);
+	rm_hdr_headroom_take(1, 0.25, 0.0, 0.5, &n, &p, &r);   /* below white: SDR white; a reference below 1.0: none */
+	CHECK(n == 1.0f && p == 1.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 1e300, 1e300, 1e300, &n, &p, &r);   /* finite as a double, past a float */
+	CHECK(n == RM_HDR_HEADROOM_MAX && p == RM_HDR_HEADROOM_MAX && r == RM_HDR_HEADROOM_MAX);
+
+	/* a potential of 1.0 is "1" in r_hdr_headroom (R_HdrHeadroomReport's %g), and the peak in force is 1.0 */
+	rm_hdr_headroom_take(1, 1.0, 1.0, 0.0, &n, &p, &r);
+	snprintf(buf, sizeof(buf), "%g", (double)p);
+	CHECK(!strcmp(buf, "1") && mtl_hdr_peak(4.0f, n) == 1.0f);
+	rm_hdr_headroom_take(1, 1.6, 2.0, 0.0, &n, &p, &r);
+	CHECK(mtl_hdr_peak(4.0f, n) == 1.6f && mtl_hdr_peak(1.25f, n) == 1.25f);
+}
+
 int
 main(void)
 {
 	test_colorspace_mode();
 	test_hdr();
 	test_hdr_tonemap();
+	test_hdr_headroom();
 	test_frames_drain();
 	test_present_drain();
 	test_readback();

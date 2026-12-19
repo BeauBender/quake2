@@ -365,6 +365,13 @@ DenoiserValue(void)
 	return Cvar_VariableString("r_rt_denoiser")[0] ? Cvar_VariableValue("r_rt_denoiser") : 1.0f;
 }
 
+/* FIX416: the renderer's answer to RM_RTSun_SkyOk for the map in view; 1 where it has not said (no Metal, no map) */
+static int
+SunSky(void)
+{
+	return Cvar_VariableString("r_rt_sun_sky")[0] ? (Cvar_VariableValue("r_rt_sun_sky") != 0.0f) : 1;
+}
+
 /*
  * TASK266: whether one of the four effect switches is wanted as the renderer reads them (rm_rtfx_wanted: RM_Effect's
  * A/B side and presentation, rm_rt_wanted), ab being r_rt_ab; *over as VidRules_EffectsWanted's; *abwhy (when not
@@ -381,9 +388,9 @@ EffectsWanted(int available, float pres, const char *ab, int *over, const char *
 	}
 	if (abwhy)
 	{
-		*abwhy = VidRules_EffectsOffByAB(s_built_renderer, available, pres, ab, sw);
+		*abwhy = VidRules_EffectsOffByAB(s_built_renderer, available, pres, ab, sw, SunSky());
 	}
-	return VidRules_EffectsWanted(s_built_renderer, available, pres, ab, sw, over);
+	return VidRules_EffectsWanted(s_built_renderer, available, pres, ab, sw, over, SunSky());
 }
 
 /* TASK266: whether a development view is asked as the renderer's rm_rtfx_show_asked counts it (its effect wanted) */
@@ -393,7 +400,7 @@ ViewAsked(int available, float pres, const char *ab)
 	for (int v = 0; v < VIDRT_NUM_VIEWS; v++)
 	{
 		if (VidRules_ViewAsked(v, s_built_renderer, available, pres, ab, Cvar_VariableValue(VidRules_ViewSwitch(v)),
-				Cvar_VariableValue(VidRules_ViewCvar(v))))
+				Cvar_VariableValue(VidRules_ViewCvar(v)), SunSky()))
 		{
 			return 1;
 		}
