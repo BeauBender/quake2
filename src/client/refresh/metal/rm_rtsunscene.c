@@ -83,6 +83,7 @@ static const rm_world_t *sun_world; /* the map measured */
 static char sun_map[MAX_QPATH];     /* its model name (a new map's buffers may take the old one's address) */
 static int sun_sky_ok;              /* its sky is at least 2 % of its face area */
 static const rm_rtsun_entry_t *sun_entry;   /* its line of the table, NULL when none */
+static char sun_line[RM_STATS_LINE];   /* the map's measure line, until it is printed (once, when the sun is asked) */
 static int sun_angles_bad;          /* r_rt_sun_angles' value did not parse (printed once a value) */
 
 void
@@ -102,6 +103,7 @@ RM_RTSun_Init(const rmb_caps_t *caps)
 	sun_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
 	sun_stage_said = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);   /* the default says nothing */
 	sun_opened = sun_refused = sun_active = sun_viewed = sun_sky_ok = sun_angles_bad = 0;
+	sun_line[0] = '\0';
 	sun_world = NULL;
 	sun_entry = NULL;
 
@@ -172,6 +174,7 @@ RM_RTSun_Measure(void)
 	float pitch, yaw;
 
 	sun_world = w;
+	sun_line[0] = '\0';
 	Q_strlcpy(sun_map, wm->name, sizeof(sun_map));
 	sun_sky_ok = 0;
 	sun_entry = NULL;
@@ -190,7 +193,7 @@ RM_RTSun_Measure(void)
 			w->size.indices, (unsigned long)wm->submodels[0].firstindex, (unsigned long)wm->submodels[0].numindices,
 			&sky, &total))
 	{
-		R_Printf(PRINT_ALL, "ref_metal: rt sun: %s: the world's faces cannot be measured; no sun\n", key);
+		snprintf(sun_line, sizeof(sun_line), "ref_metal: rt sun: %s: the world's faces cannot be measured; no sun", key);
 		return;
 	}
 
@@ -199,7 +202,7 @@ RM_RTSun_Measure(void)
 
 	if (rm_rtsun_map_format(key, sky, total, sun_entry != NULL, pitch, yaw, line, sizeof(line)))
 	{
-		R_Printf(PRINT_ALL, "%s\n", line);
+		Q_strlcpy(sun_line, line, sizeof(sun_line));
 	}
 }
 
@@ -229,6 +232,14 @@ RM_RTSun_SkyOk(void)
 		RM_RTSun_Measure();
 	}
 
+	/* the map's line is said once, when the sun is first asked on it (the log is the sun-off player's own) */
+	if (sun_line[0] && r_rt_sun && (rm_rt_wanted(RM_Effect(r_rt_sun), sun_device) ||
+			rm_rtsun_on(RM_Effect(r_rt_sun), sun_device, r_fullbright->value)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", sun_line);
+		sun_line[0] = '\0';
+	}
+
 	RM_RTSun_PublishSky(sun_sky_ok);
 	return sun_sky_ok;
 }
@@ -237,7 +248,8 @@ RM_RTSun_SkyOk(void)
  * The sun's ask for the frame's ray-tracing scene (RM_RT_Wanted, the map
  * load's RM_RT_MapLoaded and the scene's keep flag): none on a map under
  * 2 % sky, so nothing is built or kept for it there. The map is measured
- * only while r_rt_sun is on, on a device with ray tracing.
+ * for every world view (FIX416, RM_RTSun_Frame); its line is printed once
+ * the sun is asked.
  */
 int
 RM_RTSun_Wanted(void)
@@ -261,6 +273,12 @@ RM_RTSun_Frame(const refdef_t *fd, int scene_ready)
 	/* no view survives from an earlier frame: only RM_RTSun_View, before this frame's raster, hands one over */
 	sun_active = sun_viewed = 0;
 	rmb_rtsun_set_view(NULL);
+
+	/* FIX416: the menu's answer needs the map's sky whatever the switch and the presentation in force say */
+	if (!fd || !(fd->rdflags & RDF_NOWORLDMODEL))
+	{
+		(void)RM_RTSun_SkyOk();
+	}
 
 	/* under 2 % sky: nothing opens, the view keeps its path, the frame is the effect off's */
 	if (r_rt_sun && rm_rtsun_on(RM_Effect(r_rt_sun), sun_device, r_fullbright->value) && fd &&

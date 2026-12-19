@@ -108,14 +108,14 @@ mode_in_force(int mode, int rt)
 /*
  * TASK266: the switches of the renderer's effect table (rm_rtfx.c) that have a development view, in the menu's
  * VIDRT_VIEW_ order, and each one's <effect>_ShowAsked: <effect>_Wanted (rm_rt_wanted of RM_Effect(switch); the sun's
- * also rm_rtsun_wanted with the map's sky test, taken as passed, which the menu cannot see; the direct light's only
+ * also rm_rtsun_wanted with the map's sky test, taken as passed: the menu's input is r_rt_sun_sky (FIX416), swept here; the direct light's only
  * under Ray traced in force) and the view's reader of its _show cvar. tests/check-ref-metal.sh (segment 10.26, viewpin)
  * holds the scenes' lines this copies.
  */
 static const char *const view_switch[VIDRT_NUM_VIEWS] = { "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water", "r_rt_direct" };
 
 static int
-renderer_view_asked(int view, int mode, int rt, const char *ab, float sw, float show)
+renderer_view_asked(int view, int mode, int rt, const char *ab, float sw, float show, int sky)
 {
 	const int m = mode_in_force(mode, rt);
 	const float e = effect_value(m, ab, view_switch[view], sw);
@@ -125,7 +125,7 @@ renderer_view_asked(int view, int mode, int rt, const char *ab, float sw, float 
 		case VIDRT_VIEW_SHADOWS:
 			return rm_rt_wanted(e, rt) && rm_rts_show(show);
 		case VIDRT_VIEW_SUN:
-			return rm_rt_wanted(e, rt) && rm_rtsun_wanted(e, rt, 1) && rm_rtsun_show(show);
+			return rm_rt_wanted(e, rt) && rm_rtsun_wanted(e, rt, sky) && rm_rtsun_show(show);
 		case VIDRT_VIEW_AO:
 			return rm_rt_wanted(e, rt) && rm_rtao_show(show);
 		case VIDRT_VIEW_WATER:
@@ -139,7 +139,7 @@ renderer_view_asked(int view, int mode, int rt, const char *ab, float sw, float 
 
 /* TASK266: rm_rtfx_wanted over the four effect switches sw (the direct light's: see VidRules_EffectsWanted) */
 static int
-renderer_wanted(int mode, int rt, const char *ab, const float *sw)
+renderer_wanted(int mode, int rt, const char *ab, const float *sw, int sky)
 {
 	const int m = mode_in_force(mode, rt);
 	int on = 0;
@@ -148,7 +148,7 @@ renderer_wanted(int mode, int rt, const char *ab, const float *sw)
 	{
 		const float e = effect_value(m, ab, view_switch[k], sw[k]);
 
-		on = on || (rm_rt_wanted(e, rt) && ((k != VIDRT_VIEW_SUN) || rm_rtsun_wanted(e, rt, 1)));
+		on = on || (rm_rt_wanted(e, rt) && ((k != VIDRT_VIEW_SUN) || rm_rtsun_wanted(e, rt, sky)));
 	}
 	return on;
 }
@@ -283,11 +283,14 @@ main(void)
 								const char *ab = ab_sides[a];
 								const float sw = sws[s], show = shows[h];
 
-								CHECK(renderer_view_asked(view, mode, rt, ab, sw, show) == VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show, 1),
-									"view %s, %s %g, show %g, presentation %d, ray tracing %d, r_rt_ab \"%s\": renderer %d, "
-									"menu %d", VidRules_ViewCvar(view), name, sw, show, mode, rt, ab,
-									renderer_view_asked(view, mode, rt, ab, sw, show),
-									VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show, 1));
+								for (int sky = 0; sky <= 1; sky++)
+								{
+									CHECK(renderer_view_asked(view, mode, rt, ab, sw, show, sky) == VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show, sky),
+										"view %s, %s %g, show %g, presentation %d, ray tracing %d, r_rt_ab \"%s\", sky %d: renderer %d, "
+										"menu %d", VidRules_ViewCvar(view), name, sw, show, mode, rt, ab, sky,
+										renderer_view_asked(view, mode, rt, ab, sw, show, sky),
+										VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show, sky));
+								}
 							}
 						}
 					}
@@ -337,10 +340,13 @@ main(void)
 						{
 							const int m = mode_in_force(mode, rt);
 
-							CHECK(renderer_wanted(mode, rt, abs_[a], sw) == VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL, 1),
-								"switches %g %g %g %g, presentation %d, ray tracing %d, r_rt_ab \"%s\": renderer %d, "
-								"menu %d", sw[0], sw[1], sw[2], sw[3], mode, rt, abs_[a], renderer_wanted(mode, rt,
-								abs_[a], sw), VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL, 1));
+							for (int sky = 0; sky <= 1; sky++)
+							{
+								CHECK(renderer_wanted(mode, rt, abs_[a], sw, sky) == VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL, sky),
+									"switches %g %g %g %g, presentation %d, ray tracing %d, r_rt_ab \"%s\", sky %d: renderer %d, "
+									"menu %d", sw[0], sw[1], sw[2], sw[3], mode, rt, abs_[a], sky, renderer_wanted(mode, rt,
+									abs_[a], sw, sky), VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL, sky));
+							}
 							for (int j = 0; j < VIDTUNE_ACCUM_ROWS; j++)
 							{
 								CHECK(rm_rt_wanted(effect_value(m, abs_[a], view_switch[j], sw[j]), rt) == VidRules_RTWantedAB(j, "metal", rt, (float)mode, abs_[a], sw[j]),
