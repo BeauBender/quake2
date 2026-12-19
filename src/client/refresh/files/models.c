@@ -250,6 +250,48 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	}
 #undef MD2_RANGE_BAD
 
+	/* every region past the header and no two sharing a byte, the rule of
+	   ref_metal's rm_md2_check (rm_regions_apart): a region over the header
+	   puts the file's words back there, so a num_skins past MAX_MD2SKINS
+	   comes back after the clamp above and the skin loop writes past
+	   skins[]; two regions over each other leave a hunk unlike the file
+	   (FIX412). The skins count is the clamped one, as many as are copied. */
+	{
+		long long ofs[5], bytes[5];
+		int a, b;
+
+		ofs[0] = pheader->ofs_skins;
+		bytes[0] = (long long)pheader->num_skins * MAX_SKINNAME;
+		ofs[1] = pheader->ofs_st;
+		bytes[1] = (long long)pheader->num_st * sizeof(dstvert_t);
+		ofs[2] = pheader->ofs_tris;
+		bytes[2] = (long long)pheader->num_tris * sizeof(dtriangle_t);
+		ofs[3] = pheader->ofs_frames;
+		bytes[3] = (long long)pheader->num_frames * pheader->framesize;
+		ofs[4] = pheader->ofs_glcmds;
+		bytes[4] = (long long)pheader->num_glcmds * sizeof(int);
+
+		for (a = 0; a < 5; a++)
+		{
+			int bad = ofs[a] < (long long)sizeof(dmdl_t);
+
+			for (b = 0; !bad && b < a; b++)
+			{
+				bad = bytes[a] > 0 && bytes[b] > 0
+					&& ofs[a] < ofs[b] + bytes[b]
+					&& ofs[b] < ofs[a] + bytes[a];
+			}
+
+			if (bad)
+			{
+				Com_Printf("%s: model %s has a region that overlaps the header or another region\n",
+						__func__, mod_name);
+				Hunk_Free(extradata);
+				return NULL;
+			}
+		}
+	}
+
 	//
 	// load base s and t vertices (not used in gl version)
 	//
