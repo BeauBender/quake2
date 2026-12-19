@@ -465,14 +465,15 @@ bench_lock_old_recs_live() {
 	[ -n "$BENCH_LOCK_OLDLIVE" ]
 }
 
-# bench_lock_old_spawned <events file>: the process group of each
-# "spawned" line of a pre-3b-1 tree's events file bench-sv.*, one blank
-# apart, in order; "-" for a line with no valid one (no pgid=, a leading
-# zero, 1, or not digits). Prints nothing for a file with no such line or
+# bench_lock_old_spawned <events file, or - for its text on standard
+# input>: the process group of each "spawned" line of a pre-3b-1 tree's
+# events file bench-sv.*, one blank apart, in order; "-" for a line with no
+# valid one (no pgid=, more than one, a leading zero, 1, or not digits;
+# FIX336 review round 3, security I1). Prints nothing for a file with no such line or
 # one it cannot read. The words are digits or "-" alone, so an unquoted
 # expansion neither splits one nor globs.
 bench_lock_old_spawned() {
-	awk '$1 == "spawned" { v = ""; for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) v = substr($i, 6); if (v !~ /^[1-9][0-9]*$/ || v == "1") v = "-"; s = s (s == "" ? "" : " ") v } END { print s }' "$1" 2> /dev/null
+	awk '$1 == "spawned" { v = ""; n = 0; for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) { v = substr($i, 6); n++ } if (n != 1 || v !~ /^[1-9][0-9]*$/ || v == "1") v = "-"; s = s (s == "" ? "" : " ") v } END { print s }' "$1" 2> /dev/null
 }
 
 # bench_lock_old_eperm <id> (FIX336 review round 1, security N1): kill -0
@@ -529,6 +530,11 @@ bench_lock_old_kept() {
 						_ok_g=1
 					elif [ -z "$(bench_kv "$_ok_h" hand)" ]; then
 						_ok_p=$(bench_kv "$_ok_h" pid)
+						# one pid= line, naming the id in the record's own
+						# name: a record that names two ids is judged by
+						# neither (FIX336 review round 3, security I1)
+						_ok_c=$(printf '%s\n' "$_ok_h" | awk 'index($0, "pid=") == 1 { n++ } END { print n + 0 }')
+						if [ "$_ok_c" != 1 ] || [ "$_ok_p" != "${_ok_b#untold.}" ]; then _ok_p=; fi
 						# one valid id, a blank in it none: a pid= of any
 						# other shape names nothing proven gone (FIX336
 						# review round 2, security I1)
@@ -541,7 +547,7 @@ bench_lock_old_kept() {
 				;;
 			*)
 				# every spawned group, each a valid id (round 1, security N2)
-				_ok_p=$(bench_lock_old_spawned "$_ok_f")
+				_ok_p=$(printf '%s\n' "$_ok_h" | bench_lock_old_spawned -)
 				case $_ok_p in
 				*-*) _ok_p= ;;
 				esac
