@@ -66,8 +66,14 @@ tmpd=$(mktemp -d "${TMPDIR:-/tmp}/playeronly.XXXXXX")
 trap 'rm -rf "${tmpd:?}"' EXIT
 trap 'exit 1' INT TERM
 
-# the writer derivation of 5, read by writers ROOT
-writers_awk='
+# The writer derivation of 5, in two stages so that a mutant rescans only the
+# file it changes. The extract stage reads one file at a time and prints facts:
+#   def FILE FN                  a function (or a function-like macro) defined
+#   wr FILE FN WHY               its own body writes
+#   calls FILE FN T1 T2 ...      the functions of FILE it calls
+#   reg FILE KIND NAME HANDLER   a Cmd_AddCommand or Cmd_AddPlayerCommand line
+#   ferr FILE LINE MESSAGE       a registration it cannot read
+extract_awk='
 function strip(line,    n, i, c, d, q, code) {
 	n = length(line); code = ""; i = 1
 	while (i <= n) {
@@ -93,31 +99,80 @@ function strip(line,    n, i, c, d, q, code) {
 	}
 	return code
 }
-FNR == 1 { incom = 0; fn = ""; file = FILENAME }
+# is the mode, the call second argument, itself a literal "r" or "rb" that
+# closes the call: no conditional, no other literal, nothing after it
+function readmode(after,    n, i, c, d, q, depth) {
+	n = length(after); depth = 0; i = 1
+	while (i <= n) {
+		c = substr(after, i, 1)
+		if (c == "\"" || c == "\047") {
+			q = c; i++
+			while (i <= n) {
+				d = substr(after, i, 1)
+				if (d == "\\") { i += 2; continue }
+				i++
+				if (d == q) break
+			}
+			continue
+		}
+		if (c == "(") { depth++ }
+		else if (c == ")") { if (depth == 0) { return 0 }; depth-- }
+		else if (c == "," && depth == 0) {
+			return (substr(after, i + 1) ~ /^[ \t]*"[rb]+"[ \t]*\)/)
+		}
+		i++
+	}
+	return 0
+}
+function flush(    f, n, a, i, out) {
+	for (f in isdef) {
+		print "def " file " " f
+		if (f in wr) { print "wr " file " " f " " wr[f] }
+		n = split(calls[f], a, " "); out = ""
+		for (i = 1; i <= n; i++) {
+			if ((a[i] in isdef) && a[i] !~ /^(Com_Printf|Com_VPrintf|Com_DPrintf|Com_Error|Sys_Error)$/) {
+				out = out " " a[i]
+			}
+		}
+		if (out != "") { print "calls " file " " f out }
+	}
+	split("", isdef); split("", calls); split("", wr)
+}
+FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; file = FILENAME }
 {
 	code = strip($0)
-	if (code ~ /^[A-Za-z_]/ && code !~ /;[ \t]*$/ && match(code, /[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/)) {
+	rest = code
+	owner = fn
+	# a function-like macro is the definition of its name, so a write behind it is seen
+	if (code ~ /^[ \t]*#[ \t]*define[ \t]+[A-Za-z_][A-Za-z0-9_]*\(/ && !cont) {
+		match(code, /define[ \t]+[A-Za-z_][A-Za-z0-9_]*\(/)
+		mac = substr(code, RSTART, RLENGTH); sub(/^define[ \t]+/, "", mac); sub(/\($/, "", mac)
+		isdef[mac] = 1
+		rest = substr(code, RSTART + RLENGTH)
+	} else if (code ~ /^[A-Za-z_]/ && !cont && code !~ /;[ \t]*$/ && match(code, /[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/)) {
 		fn = substr(code, RSTART, RLENGTH); sub(/[ \t]*\($/, "", fn)
-		defs[fn] = defs[fn] " " file
-		isdef[file SUBSEP fn] = 1
+		isdef[fn] = 1
+		owner = fn; rest = code
 	}
-	if (fn != "") {
-		k = file SUBSEP fn
-		rest = code
+	if (mac != "" && (cont || code ~ /^[ \t]*#[ \t]*define/)) { owner = mac }
+	if (owner != "") {
 		while (match(rest, /(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/)) {
 			t = substr(rest, RSTART, RLENGTH)
 			sub(/^[^A-Za-z_]/, "", t); sub(/[ \t]*\($/, "", t)
 			after = substr(rest, RSTART + RLENGTH)
 			if (t ~ /^(setenv|putenv|unsetenv)$/) {
-				wr[k] = t
+				wr[owner] = t
 			} else if (t ~ /^(fopen|Q_fopen|_wfopen)$/) {
-				# a literal mode with no w, a or + is a read; anything else is a write
-				if (!(match(after, /^[^;]*"[rb]+"[ \t]*\)/))) { wr[k] = t }
+				# only a mode that is itself a literal "r" or "rb" is a read
+				if (!readmode(after)) { wr[owner] = t }
+			} else if (t == "open") {
+				if (after ~ /^[^;]*O_(WRONLY|RDWR|CREAT)/) { wr[owner] = t }
 			}
-			calls[k] = calls[k] " " t
+			calls[owner] = calls[owner] " " t
 			rest = after
 		}
 	}
+	if (code ~ /\\[ \t]*$/) { cont = 1 } else { cont = 0; mac = "" }
 	if (code ~ /^}/) { fn = "" }
 	# a registration: the name and the handler on the call own line
 	if (code ~ /(^|[^A-Za-z0-9_])Cmd_Add(Player)?Command[ \t]*\(/ && code ~ /^[ \t]/) {
@@ -126,14 +181,26 @@ FNR == 1 { incom = 0; fn = ""; file = FILENAME }
 			s = substr(code, RSTART, RLENGTH)
 			h = s; sub(/^.*,[ \t]*/, "", h)
 			nm = s; sub(/^[^"]*"/, "", nm); sub(/".*$/, "", nm)
-			nreg++; rname[nreg] = nm; rh[nreg] = h; rfile[nreg] = file; rkind[nreg] = kind
+			print "reg " file " " kind " " nm " " h
 		} else {
-			print "error " file ":" FNR ": a command registration without a literal name and a handler name"
+			print "ferr " file " " FNR " a command registration without a literal name and a handler name"
 		}
 	}
 }
+END { if (file != "") { flush() } }
+'
+
+# The combine stage reads the facts of every file: "writer <kind> <command>
+# <file> <handler> <why>" for each command whose handler writes, and "error"
+# lines
+combine_awk='
+$1 == "def" { defs[$3] = defs[$3] " " $2; isdef[$2 SUBSEP $3] = 1 }
+$1 == "wr" { wr[$2 SUBSEP $3] = $4 }
+$1 == "calls" { c = $0; sub(/^calls [^ ]* [^ ]* /, "", c); calls[$2 SUBSEP $3] = c }
+$1 == "reg" { nreg++; rfile[nreg] = $2; rkind[nreg] = $3; rname[nreg] = $4; rh[nreg] = $5 }
+$1 == "ferr" { m = $0; sub(/^ferr [^ ]* [^ ]* /, "", m); print "error " $2 ":" $3 ": " m }
 # the definition of name used from file: its own file, else its directory, else the only one
-function resolve(name, from,    n, a, i, dir, hit, cnt) {
+function resolve(name, from,    n, a, i, dir, hit, cnt, d) {
 	if ((from SUBSEP name) in isdef) { return from }
 	n = split(defs[name], a, " ")
 	if (n == 0) { return "" }
@@ -147,19 +214,15 @@ function resolve(name, from,    n, a, i, dir, hit, cnt) {
 	if (cnt == 0 && n == 1) { return a[1] }
 	return "?"
 }
-# does the function k reach a write through the functions it calls
-function reach(k,    n, a, i, c, f, kk, from) {
+# does the function k reach a write through the functions of its file it calls
+function reach(k,    n, a, i, c, kk, from) {
 	if (k in wr) { return wr[k] }
 	if (k in seen) { return "" }
 	seen[k] = 1
 	split(k, kp, SUBSEP); from = kp[1]
 	n = split(calls[k], a, " ")
 	for (i = 1; i <= n; i++) {
-		if (a[i] ~ /^(Com_Printf|Com_VPrintf|Com_DPrintf|Com_Error|Sys_Error)$/) { continue }
-		# only the functions of the handler file are followed
-		if (!((from SUBSEP a[i]) in isdef)) { continue }
-		f = from
-		kk = f SUBSEP a[i]
+		kk = from SUBSEP a[i]
 		c = reach(kk)
 		if (c != "") { return c " via " a[i] }
 	}
@@ -185,18 +248,32 @@ END {
 }
 '
 
-# writers ROOT: "writer <player|plain> <command> <file> <handler> <why>" for
-# each command whose handler writes, and "error ..." lines
-writers() {
+# facts ROOT OUT: the facts of every source file under ROOT/src outside src/game
+facts() {
 	(cd "$1" && find src -type f \( -name '*.c' -o -name '*.m' \) ! -path 'src/game/*' | sort) > "${tmpd:?}/wfiles"
 
 	if ! grep -qx 'src/client/cl_main.c' "${tmpd:?}/wfiles"; then
-		echo "error $1: no client sources to read the registrations from"
+		echo "ferr $1 0 no client sources to read the registrations from" > "$2"
 		return 0
 	fi
 
-	if ! (cd "$1" && xargs awk "$writers_awk" < "${tmpd:?}/wfiles") > "${tmpd:?}/wout"; then
-		echo "error $1: the writer scan failed"
+	if ! (cd "$1" && xargs awk "$extract_awk" < "${tmpd:?}/wfiles") > "$2"; then
+		echo "ferr $1 0 the writer scan failed" > "$2"
+	fi
+}
+
+# refacts ROOT BASE FILE OUT: the facts BASE with those of FILE read again
+refacts() {
+	awk -v f="$3" '$2 != f' "$2" > "$4"
+	if ! (cd "$1" && awk "$extract_awk" "$3") >> "$4"; then
+		echo "ferr $3 0 the writer scan failed" >> "$4"
+	fi
+}
+
+# writers FACTS: the combined writers and errors
+writers() {
+	if ! awk "$combine_awk" "$1" > "${tmpd:?}/wout"; then
+		echo "error the writer scan failed"
 		return 0
 	fi
 
@@ -204,27 +281,13 @@ writers() {
 
 	# a scan that finds no writer at all, with setenv one of them, read nothing
 	if ! grep -q '^writer [a-z]* setenv ' "${tmpd:?}/wout"; then
-		echo "error $1: the writer scan did not find setenv"
+		echo "error the writer scan did not find setenv"
 	fi
 }
 
-# scan ROOT: the registrations and readers under ROOT/src, one baseline-form
-# line each, and an "error ..." line for each registration it cannot read
-scan() {
-	# only the files that name the call, a registration or the cvar
-	# table are read character by character; the registry's own file
-	# always names them, so an empty list is an error, never a pass
-	(cd "$1" && find src -type f \( -name '*.c' -o -name '*.h' -o -name '*.m' \) | sort |
-		xargs grep -l -E 'Cbuf_ExecutingServerText|Cmd_AddPlayer|cvar_playeronly' |
-		sort) > "${tmpd:?}/files" || true
-
-	if ! grep -qx 'src/common/cmdparser.c' "${tmpd:?}/files"; then
-		echo "error $1: no source files name the registry"
-		return 0
-	fi
-
-	# one awk over every file; a failed awk is an error line, never a pass
-	if ! (cd "$1" && xargs awk '
+# the registrations and readers of one file, one baseline-form line each, and
+# an "error ..." line for each registration it cannot read; read by scandir
+scan_awk='
 		FNR == 1 { incom = 0; fn = "?"; intable = 0; file = FILENAME }
 		{
 			line = $0
@@ -326,23 +389,62 @@ scan() {
 				}
 			}
 		}
-		END { for (k in calls) print "reader " k " " calls[k] }' < "${tmpd:?}/files") > "${tmpd:?}/scan"; then
-		echo "error $1: the scan failed"
+		END { for (k in calls) print "reader " k " " calls[k] }'
+
+# scandir ROOT DIR: the registrations and readers under ROOT/src, one baseline-form
+# line each, in DIR, one file for each source file that names them
+scandir() {
+	rm -rf "${2:?}"
+	mkdir -p "${2:?}"
+	# only the files that name the call, a registration or the cvar
+	# table are read character by character; the registry's own file
+	# always names them, so an empty list is an error, never a pass
+	(cd "$1" && find src -type f \( -name '*.c' -o -name '*.h' -o -name '*.m' \) | sort |
+		xargs grep -l -E 'Cbuf_ExecutingServerText|Cmd_AddPlayer|cvar_playeronly' |
+		sort) > "${tmpd:?}/files" || true
+
+	if ! grep -qx 'src/common/cmdparser.c' "${tmpd:?}/files"; then
+		echo "error $1: no source files name the registry" > "${2:?}/_error"
 		return 0
 	fi
 
-	sort -u "${tmpd:?}/scan"
+	while read -r f; do
+		rescan "$1" "$2" "$f"
+	done < "${tmpd:?}/files"
 }
 
-# check ROOT BASELINE: 0 when ROOT/src matches BASELINE, else prints why
+# rescan ROOT DIR FILE: DIR holds the scan of FILE as it is under ROOT
+rescan() {
+	out="${2:?}/$(echo "$3" | tr / _)"
+	rm -f "${out:?}"
+
+	if ! (cd "$1" && grep -q -E 'Cbuf_ExecutingServerText|Cmd_AddPlayer|cvar_playeronly' "$3"); then
+		return 0
+	fi
+
+	# a failed awk is an error line, never a pass
+	if ! (cd "$1" && awk "$scan_awk" "$3") > "${out:?}"; then
+		echo "error $1: the scan failed" > "${out:?}"
+	fi
+}
+
+# scanread DIR: the scan of every file in DIR
+scanread() {
+	cat "${1:?}"/* | sort -u
+}
+
+# check ROOT BASELINE FACTS SCANDIR: 0 when ROOT/src matches BASELINE, else
+# prints why; FACTS are the writer facts of ROOT, SCANDIR its scan
 check() {
-	scan "$1" > "${tmpd:?}/found"
+	scanread "$4" > "${tmpd:?}/found"
 	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v '^open ' | sort -u > "${tmpd:?}/want"
 	rc=0
 
 	# 5: every writer is player-only or open by design, and nothing open is stale
-	writers "$1" > "${tmpd:?}/wfound"
+	writers "$3" > "${tmpd:?}/wfound"
 	grep '^error ' "${tmpd:?}/wfound" && rc=1
+	# an open line carries its reason
+	if grep '^open ' "$2" | awk 'NF < 3 { print "  open line without a reason: " $2; bad = 1 } END { exit bad }'; then :; else rc=1; fi
 	grep '^open ' "$2" | awk '{ print $2 }' | sort -u > "${tmpd:?}/wopen"
 	grep '^writer plain ' "${tmpd:?}/wfound" | awk '{ print $3 }' | sort -u > "${tmpd:?}/wplain"
 	comm -13 "${tmpd:?}/wopen" "${tmpd:?}/wplain" |
@@ -367,8 +469,11 @@ check() {
 	return $rc
 }
 
-if ! check . "$baseline"; then
-	echo "check-player-only-commands: FAIL: src/ and $baseline differ (see TASK284: a command that refuses server text is registered with Cmd_AddPlayerCommand)"
+facts . "${tmpd:?}/facts-base"
+scandir . "${tmpd:?}/scan-base"
+
+if ! check . "$baseline" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base"; then
+	echo "check-player-only-commands: FAIL: src/ and $baseline differ (see TASK284: a command that refuses server text is registered with Cmd_AddPlayerCommand; FIX414: a command that writes the environment or a file is player-only or an open line)"
 	exit 1
 fi
 
@@ -392,7 +497,12 @@ mutant() {
 		failed=1
 	fi
 
-	if check "$copy" "$baseline" > "${tmpd:?}/out" 2>&1; then
+	refacts "$copy" "${tmpd:?}/facts-base" "$file" "${tmpd:?}/facts-mut"
+	rm -rf "${tmpd:?}/scan-mut"
+	cp -R "${tmpd:?}/scan-base" "${tmpd:?}/scan-mut"
+	rescan "$copy" "${tmpd:?}/scan-mut" "$file"
+
+	if check "$copy" "$baseline" "${tmpd:?}/facts-mut" "${tmpd:?}/scan-mut" > "${tmpd:?}/out" 2>&1; then
 		got=pass
 	else
 		got=fail
@@ -406,7 +516,12 @@ mutant() {
 
 	cp "${tmpd:?}/orig" "${copy:?}/$file"
 
-	if ! check "$copy" "$baseline" > "${tmpd:?}/out" 2>&1; then
+	refacts "$copy" "${tmpd:?}/facts-base" "$file" "${tmpd:?}/facts-mut"
+	rm -rf "${tmpd:?}/scan-mut"
+	cp -R "${tmpd:?}/scan-base" "${tmpd:?}/scan-mut"
+	rescan "$copy" "${tmpd:?}/scan-mut" "$file"
+
+	if ! check "$copy" "$baseline" "${tmpd:?}/facts-mut" "${tmpd:?}/scan-mut" > "${tmpd:?}/out" 2>&1; then
 		echo "check-player-only-commands: selftest: revert of $name does not pass"
 		cat "${tmpd:?}/out"
 		failed=1
@@ -504,6 +619,44 @@ END { print "static void"; print "T_Read_f(void)"; print "{"; print "\tFILE *f =
 mutant comment-only pass src/client/keybind.c '
 { print }
 END { print "/* Cbuf_ExecutingServerText() */"; print "// Cbuf_ExecutingServerText()" }'
+
+# a handler that opens a file for writing with open(2) (FIX414, review round 1)
+mutant open-writer-plain fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_open\", T_Open_f);" }
+END { print "static void"; print "T_Open_f(void)"; print "{"; print "\topen(\"x\", O_WRONLY | O_CREAT | O_TRUNC, 0644);"; print "}" }'
+
+# a write behind a function-like macro of the same file
+mutant macro-writer-plain fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_macro\", T_Macro_f);" }
+END { print "#define T_WRITE(p) Q_fopen((p), \"w\")"; print "static void"; print "T_Macro_f(void)"; print "{"; print "\tT_WRITE(\"x\");"; print "}" }'
+
+# a mode that is a conditional is no read, even with a "rb" literal in it
+mutant mode-ternary fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_tern\", T_Tern_f);" }
+END { print "static void"; print "T_Tern_f(void)"; print "{"; print "\tFILE *f = Q_fopen(\"x\", Cmd_Argc() - 2 ? \"w\" : \"rb\");"; print "\tfclose(f);"; print "}" }'
+
+# an append, with a later "r" literal on the same line
+mutant mode-append-later-r fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_app\", T_App_f);" }
+END { print "static void"; print "T_App_f(void)"; print "{"; print "\tFILE *f;"; print "\tif ((f = fopen(\"x\", \"a\")) && strcmp(Cmd_Argv(1), \"r\"))"; print "\t\tfclose(f);"; print "}" }'
+
+# a read through a function-like macro stays a read
+mutant macro-reader pass src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_mread\", T_MRead_f);" }
+END { print "#define T_READ(p) Q_fopen((p), \"rb\")"; print "static void"; print "T_MRead_f(void)"; print "{"; print "\tT_READ(\"x\");"; print "}" }'
+
+# an open line with no reason is no decision (FIX414, review round 1)
+mutants=$((mutants + 1))
+awk '$1 == "open" && $2 == "condump" { print "open condump"; next } { print }' "$baseline" > "${tmpd:?}/noreason"
+if check . "${tmpd:?}/noreason" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base" > "${tmpd:?}/out" 2>&1; then
+	echo "check-player-only-commands: selftest: an open line without a reason passed"
+	failed=1
+fi
 
 if [ "$failed" -ne 0 ]; then
 	echo "check-player-only-commands: FAIL: selftest"
