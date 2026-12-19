@@ -12,13 +12,16 @@ switch and saves it in a preset), TASK183 (#530, `r_presentation`), TASK184
 TASK59 (the denoiser) and TASK175 (visionOS).
 
 Status: partly built, under TASK196 (#553). Merged: HD2 (#562), HD3 (#572), HD4 (#595) and
-HD5 (#600). Open: HD1, the headroom readings with the display on (`metal_hdr_info` prints
-`unavailable` until then); HD6, the RT terms in float16; HD7, the readings on devices. This
-document itself changes no engine code, no pin and no default.
+HD5 (#600). HD1, the headroom readings, is built: `ref_metal` reads the headroom of the screen
+its window is on, on macOS and on iOS and iPadOS 16 (the iOS read came first, with FIX259), and
+`metal_hdr_info` prints it. Still to be taken for HD1: the reading on the owner's unlocked
+screen. Open: HD6, the RT terms in float16; HD7, the readings on devices. This document itself
+changes no engine code, no pin and no default.
 
 Every number below is either a fact read from the tree or Apple's
-documentation, with its source, or marked *estimate* with its basis. No
-display's headroom has been measured yet; slice HD1 is the first that does.
+documentation, with its source, or marked *estimate* with its basis. One
+display's headroom has been read so far, a Studio Display with the screen
+locked (slice HD1, [the runbook](../runbook/TASK196.md)).
 
 ## 1. Goal
 
@@ -285,7 +288,7 @@ HD4's figures.
 | Class | Examples | `r_hdr` | Reason text when greyed |
 |---|---|---|---|
 | Mac, built-in XDR display | MacBook Pro 14 and 16 (2021 on), and the Pro Display XDR | works | |
-| Mac, a standard display with backlight to spare | Studio Display, iMac, MacBook Air below full brightness | works where the screen reports a potential headroom above 1.0: macOS offers EDR on such panels (to be measured by HD1 on the M6's display) | "this display reports no extended range" when it reads 1.0 |
+| Mac, a standard display with backlight to spare | Studio Display, iMac, MacBook Air below full brightness | works where the screen reports a potential headroom above 1.0: macOS offers EDR on such panels (HD1 read a potential of 2.00 on a Studio Display, screen locked) | "this display reports no extended range" when it reads 1.0 |
 | Mac, an external HDR display | HDR10 monitors and TVs with "High Dynamic Range" on in Displays settings | works | "this display reports no extended range" when HDR is off in Displays settings |
 | Mac, SDR display at full brightness, or the build VM | | greyed | "this display reports no extended range" |
 | iPhone and iPad, XDR or OLED | iPhone 12 and later with OLED, iPad Pro with mini-LED or OLED | works, on a device; the simulator cannot show it | |
