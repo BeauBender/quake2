@@ -320,12 +320,27 @@ FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
  *
  * Nothing is removed again: the directories made so far are empty and the
  * caller's own file is not made. A caller says what failed and carries on
- * (tests/check-create-path-callers.sh).
+ * (tests/check-create-path-callers.sh). FS_CreatePathTryKept is the same
+ * for a caller that removes what it made.
  */
 qboolean
 FS_CreatePathTry(const char *path)
 {
+	return FS_CreatePathTryKept(path, NULL);
+}
+
+/*
+ * FS_CreatePathTry, with there not NULL: on false the directories this call
+ * made are removed again, and on true there gets the length of the part
+ * of path that was there, for FS_RemoveCreatedPath when the caller's own
+ * file cannot be made (the shape of FS_CreatePathChecked). A link to a
+ * directory is a directory here, as in FS_CreatePathTry.
+ */
+qboolean
+FS_CreatePathTryKept(const char *path, size_t *there)
+{
 	char dir_path[MAX_OSPATH];
+	size_t kept = 0;
 
 	if (path == NULL)
 	{
@@ -345,7 +360,21 @@ FS_CreatePathTry(const char *path)
 		return false;
 	}
 
-	return FS_MakeDirs(dir_path, 0, false, NULL);
+	if (!there)
+	{
+		return FS_MakeDirs(dir_path, 0, false, NULL);
+	}
+
+	if (!FS_MakeDirs(dir_path, 0, false, &kept))
+	{
+		/* dir_path ends at the component that failed, which was not
+		   made: it stands where the file's name would */
+		FS_RemoveCreatedPath(dir_path, kept);
+		return false;
+	}
+
+	*there = kept;
+	return true;
 }
 
 /*
@@ -366,7 +395,8 @@ FS_CreatePath(const char *path)
 }
 
 /*
- * The directories FS_CreatePathChecked made for path: those below its
+ * The directories FS_CreatePathChecked or FS_CreatePathTryKept made for
+ * path: those below its
  * first there bytes, deepest first, each only while it is empty.
  */
 void
