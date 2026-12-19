@@ -5211,7 +5211,7 @@ rmb_rtdir.m~rmb_rtdir_prepare~(t_light.pixelFormat == lf)~(lf != MTLPixelFormatI
 rmb_rtdir.m~rmb_rtdir_temporal~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
 rmb_rtdir.m~rmb_rtdir_temporal~(t_acc.pixelFormat != lf)~(lf == MTLPixelFormatInvalid)
 rmb_rtdir.m~rmb_rtdir_set_view~rm_hdr_light_max(rmb_hdr_on())~1.0f
-rmb_rtdir.m~rmb_rtdir_accumulate~[ce setBytes:&view.sun[3] ~[ce setBytes:&(float){ 1.0f } 
+rmb_rtdir.m~rmb_rtdir_accumulate~[ce setBytes:&view.sun[3]~[ce setBytes:&(float){ 1.0f }
 rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on());~1.0f;
 rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on() && (lt != t_light))~1.0f
 rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
