@@ -2185,7 +2185,10 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 		aomask) w_f=rmb_rtao.m; w_fn=rmb_rtao_set_stage
 			w_line='return rmb_rt_stage_set(&stage, render, ao_open, (view.div > 1) ? 4u : with_rts ? 3u : 1u);'
 			w_to='return rmb_rt_stage_set(&stage, render, ao_open, (view.div > 1) ? 4u : 1u);' ;;
-		sunmask) w_f=rmb_rtsun.m; w_fn=rmb_rtsun_set_stage; w_line='return rmb_rt_stage_set(&stage, render, sun_open, 3u);'
+		# after the light's format, which follows r_hdr (TASK196 HD6)
+		sunmask) w_f=rmb_rtsun.m; w_fn=rmb_rtsun_set_stage
+			w_line='rmb_rt_stage_format(&stage, 0, 1, (MTLPixelFormat)rm_hdr_light_format(rmb_hdr_on()));'
+			w_next='return rmb_rt_stage_set(&stage, render, sun_open, 3u);'; w_from=$w_next
 			w_to='return rmb_rt_stage_set(&stage, render, sun_open, 1u);' ;;
 		watmask) w_f=rmb_rtwater.m; w_fn=rmb_rtw_set_stage; w_line='return rmb_rt_stage_set(&stage, render, rtw_open, 3u);'
 			w_to='return rmb_rt_stage_set(&stage, render, rtw_open, 1u);' ;;
