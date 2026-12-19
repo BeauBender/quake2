@@ -32,7 +32,7 @@
  *   models but the view weapon and the viewer's own model. A sky, water
  *   or translucent triangle passes the ray (mtl_rtao_occludes, the map's
  *   per-triangle material ids). Out: the AO, R8Unorm; the light the
- *   resolve reads, RGBA16Unorm (which holds every 8-bit value exactly):
+ *   resolve reads, RGBA16Unorm (which holds every 8-bit value exactly), RGBA16Float under r_hdr 1:
  *   a world pixel's lightmap sample times the factor (the 8-bit AO
  *   clamped to [r_rt_ao_min, 1]), every other pixel's light as the
  *   raster wrote it; and the frame's counts;

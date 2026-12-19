@@ -954,13 +954,22 @@ skips it too.
   default) draws as before, in 8 bits, byte for byte. `1` draws the
   frame into a 16-bit floating-point target and shows it on a layer in
   extended linear sRGB with extended dynamic range on, so the parts of
-  the picture the 8-bit target clipped above white (the sums of additive
-  effects) are kept; everything at or below white looks as it does at
-  `0`. What is above white is rolled off to the peak in force
-  (`r_hdr_peak`, held to the display's headroom) by a tone map at the
-  end of the 3D view, before the HUD and the console, which stay at SDR
-  white; the hue of a bright pixel is kept. On a display without
-  extended range, or while the renderer has no headroom reading, the
+  the picture the 8-bit target clipped above white are kept: the sums of
+  additive effects and, on surfaces, the light of the ray-traced effects
+  (the sun of `r_rt_sun`, the dynamic lights of `r_rt_shadows`, the AO of
+  `r_rt_ao` over a bright lightmap, and all of the world's light in the
+  *Ray traced* presentation, `r_presentation 3`). Without a ray-traced
+  effect a surface is at most white, as at `0`; so are a traced model's
+  colour and what the water reflects. Where a ray-traced light on a
+  surface passes `1`, the brightest a lightmap gets, the surface is
+  brighter than at `0`, also where its colour stays below white: `0` cuts
+  the light to `1` before the texture darkens it, and `1` does not, so
+  this shows on a display without extended range too. Everything else at
+  or below white looks as it does at `0`. What is above white is rolled
+  off to the peak in force (`r_hdr_peak`, held to the display's headroom)
+  by a tone map at the end of the 3D view, before the HUD and the
+  console, which stay at SDR white; the hue of a bright pixel is kept. On
+  a display without extended range, or while the renderer has no headroom reading, the
   peak is `1.0` and the frame is shown clamped at SDR white. The
   MetalFX scalers (`r_metalfx`) run on the 16-bit colour as well, before
   the tone map; a scaler the GPU will not make in 16-bit colour is off
@@ -1012,8 +1021,9 @@ skips it too.
   and each frame to the display's current headroom, so the peak in force
   is never above what the display can show; with no headroom (or none
   read) it is `1`, SDR white. A live change while `r_hdr 1` is in force
-  prints `r_hdr`'s line: the peak in force when the display has headroom
-  above SDR white, else that the frame is shown at SDR and why.
+  prints `r_hdr`'s line: the peak in force on a display with a potential
+  headroom above SDR white (the peak may still be `1.00` while the
+  headroom now is `1`), else that the frame is shown at SDR and why.
   The Metal renderer only; no effect while `r_hdr` is `0` or under the
   *Retro* presentation. Saved with the configuration; applies from the
   next frame. `metal_hdr_info` prints the peak in force. The video menu's
