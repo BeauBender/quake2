@@ -518,13 +518,13 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   and `BENCH_LOCK_OLDNONE`, the case
   `t_lock_bridge_dead_records` with its helper `dead_records_lock` (its sub-cases
   `pidblank`, `pidtwo`, `dup2`, `svdupfield`, `nulfield`, `nullead`, `nulsplit`,
-  `dup2b`, `grpother` and `svlead` included), and its fourteen mutants
+  `dup2b`, `grpother`, `svlead` and `start=?` included), and its fifteen mutants
   (`dead-records-refused`,
   `dead-records-unproven-gone`, `dead-records-empty-kept`, `dead-records-tmpname`,
   `dead-records-oddname`, `dead-records-eperm-gone`, `dead-records-last-spawned`,
   `dead-records-reclaim-unnamed`, `dead-records-untold-dup`, `dead-records-nul`,
   `dead-records-reread`, `dead-records-untold-pidcount`, `dead-records-untold-group`,
-  `dead-records-unknown-line`).
+  `dead-records-unknown-line`, `dead-records-start-unknown`).
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line
