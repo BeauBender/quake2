@@ -726,6 +726,87 @@ TEST(upscale_cmd_last_text)
 	upc_done();
 }
 
+/* FIX390: the menu's page follows the menu's own line: a refused line
+   from the console after its run ended leaves the page's end text */
+TEST(upscale_cmd_menu_token)
+{
+	char text[MAX_OSPATH + 1024], end[MAX_OSPATH + 1024];
+
+	upc_two("upcmenu");
+	CL_UpscaleFromMenu();
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_cmd("upscale_textures 2");
+	T_CHECK(CL_UpscaleRunning());
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_steps();
+	T_CHECK(!CL_UpscaleRunning());
+	T_EQ_INT(CL_UpscaleMenuLast(end, sizeof(end)), 1);
+	T_CHECK(strstr(end, "upscale_textures: 2 written, 0 skipped") == end);
+	CL_UpscaleLast(text, sizeof(text));
+	T_EQ_STR(text, end);
+
+	/* the console's refused line: the console's text changes, the page's not */
+	upc_cmd("upscale_textures 3");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	CL_UpscaleLast(text, sizeof(text));
+	T_EQ_STR(text, UPSCALE_USAGE);
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+	T_EQ_STR(text, end);
+
+	/* the menu's own line refused: the page shows that refusal */
+	CL_UpscaleFromMenu();
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_cmd("upscale_textures 3");
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+	T_EQ_STR(text, UPSCALE_USAGE);
+	upc_done();
+}
+
+/* a server's line queued ahead of the menu's neither takes nor clears the
+   mark. Two ways in: through the player-only registry (TASK284), which
+   refuses it before the command runs, and through a plain registration of
+   the same function, where the command's own server guard holds (the
+   server line there is a usage error, so it ends at once and would show as
+   the menu's end under the old logic) */
+TEST(upscale_cmd_menu_server_line)
+{
+	char text[MAX_OSPATH + 1024];
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		upc_two(i ? "upcsrv2" : "upcsrv");
+
+		if (Cmd_Exists("upscale_textures"))
+		{
+			Cmd_RemoveCommand("upscale_textures");
+		}
+
+		if (i)
+		{
+			Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
+		}
+		else
+		{
+			Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+				UPSCALE_SERVER_REFUSAL);
+		}
+
+		CL_UpscaleFromMenu();
+		/* plain: a line the command itself refuses, so no run starts */
+		Cbuf_AddServerText(i ? "upscale_textures 9\n" : "upscale_textures 2\n");	/* CL_ReadPackets */
+		Cbuf_AddText("upscale_textures 2\n");		/* the menu's Start */
+		Cbuf_Execute();
+		T_CHECK(CL_UpscaleRunning());
+		T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+		upc_steps();
+		T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+		T_CHECK(strstr(text, "upscale_textures: 2 written") == text);
+		Cmd_RemoveCommand("upscale_textures");
+		upc_done();
+	}
+}
+
 /* a write directory over 1000 bytes: the git-tree refusal keeps its end */
 TEST(upscale_cmd_long_gamedir_refusal_whole)
 {
