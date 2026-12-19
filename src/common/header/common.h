@@ -472,6 +472,12 @@ void Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
 /* Cmd_ExecuteString prints the refusal and does not run the command. */
 /* Every command that refuses server text is registered so; */
 /* tests/check-player-only-commands.sh holds the list. */
+/* A command whose handler writes the environment or a file (FIX414) */
+/* is registered so, or is an "open" line of that list with its reason. */
+/* The check reads the handler and the functions of its own file only: */
+/* a write in another file, behind a function pointer, or a command */
+/* registered through a wrapper macro is not seen, so the author of */
+/* such a handler makes the decision by hand. */
 
 const char *Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1);
 
@@ -819,6 +825,7 @@ strlist_t FS_ListMods(void);
 void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
 qboolean FS_CreatePathTry(const char *path);
+qboolean FS_CreatePathTryKept(const char *path, size_t *there);
 qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
 void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);

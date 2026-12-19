@@ -149,16 +149,16 @@ test_at(void)
 static void
 test_light(void)
 {
-	mtl_rgba_t c = mtl_rtdir_light(0.25f, 0.5f, 0.125f, 2);
+	mtl_rgba_t c = mtl_rtdir_light(0.25f, 0.5f, 0.125f, 2, 1.0f);
 
 	CHECK(near(c.r, 0.5, 1e-6) && near(c.g, 1.0, 1e-6) && near(c.b, 0.25, 1e-6) && (c.a == 1.0f));
-	c = mtl_rtdir_light(0.75f, 3, -1, 2);
+	c = mtl_rtdir_light(0.75f, 3, -1, 2, 1.0f);
 	CHECK((c.r == 1.0f) && (c.g == 1.0f) && (c.b == 0.0f));
-	c = mtl_rtdir_light(NAN, 0.5f, 0.5f, 1);
+	c = mtl_rtdir_light(NAN, 0.5f, 0.5f, 1, 1.0f);
 	CHECK((c.r == 0.0f) && near(c.g, 0.5, 1e-6));
-	c = mtl_rtdir_light(0.5f, 0.5f, 0.5f, NAN);
+	c = mtl_rtdir_light(0.5f, 0.5f, 0.5f, NAN, 1.0f);
 	CHECK((c.r == 0.0f) && (c.g == 0.0f) && (c.b == 0.0f) && (c.a == 1.0f));
-	c = mtl_rtdir_light(0, 0, 0, 16);
+	c = mtl_rtdir_light(0, 0, 0, 16, 1.0f);
 	CHECK((c.r == 0.0f) && (c.g == 0.0f) && (c.b == 0.0f));
 }
 
@@ -502,7 +502,7 @@ static const char *const kernel_defines[] = {
 	"\t\t}\n"
 
 /* the world's write (TASK189: with the sky light and the sun, rm_rtdir_out_open; slice 2: and the bounce) */
-#define KERNEL_WRITE "light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure), open + bounce, v.show), px);"
+#define KERNEL_WRITE "light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);"
 
 #define KERNEL_WORLD_BRANCH \
 	"\t\tif (world)\n" \
@@ -525,7 +525,7 @@ static const char *const kernel_defines[] = {
 
 #define KERNEL_OUT \
 	"{\n" \
-	"\tconst mtl_rgba_t c = mtl_rtdir_light(raw.r, raw.g, raw.b, exposure);\n" \
+	"\tconst mtl_rgba_t c = mtl_rtdir_light(raw.r, raw.g, raw.b, exposure, lim);\n" \
 	"\n" \
 	"\treturn float4(c.r, c.g, c.b, c.a);\n" \
 	"}"
@@ -712,7 +712,7 @@ kernel_broken(const char *src)
 		return PIN_WHY(r, "rm_rtdir_fit_sample is not the fit's sample alone");
 	}
 
-	r = pin_and(pin_is(out.params, out.nparams, "(float3 raw, float exposure)"), pin_is(out.body, out.nbody, KERNEL_OUT));
+	r = pin_and(pin_is(out.params, out.nparams, "(float3 raw, float exposure, float lim)"), pin_is(out.body, out.nbody, KERNEL_OUT));
 
 	if (r != PIN_OK)
 	{
@@ -807,9 +807,9 @@ test_no_lightmap_kernel(void)
 		const char *name, *edit[3][2];
 	} mutants[] = {
 		{ "add-lm", { { KERNEL_WRITE,
-			"light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure), open + bounce, v.show) + lm.read(px), px);" } } },
+			"light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w) + lm.read(px), px);" } } },
 		{ "reuse-sample", { { KERNEL_WRITE,
-			"light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw + float3(float(fit.x)) / 64.0f, v.exposure), open + bounce, v.show), px);" } } },
+			"light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw + float3(float(fit.x)) / 64.0f, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);" } } },
 		{ "world-from-base", { { KERNEL_WRITE, "light_out.write(base.read(px), px);" } } },
 		{ "branch-swap", { { KERNEL_WORLD_BRANCH,
 			"\t\tif (world)\n\t\t{\n\t\t\tlight_out.write(base.read(px), px);\n\t\t\tvis_out.write(float4(0.0f), px);\n"
@@ -931,7 +931,7 @@ test_no_lightmap_kernel(void)
 
 	/* the spec review's wrap of the world's write: refused, and the message says the pin is exact */
 	CHECK(mutate(src, KERNEL_WRITE,
-		"light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure), open + bounce, v.show),\n\t\t\t\tpx);", m, sizeof(m)));
+		"light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w),\n\t\t\t\tpx);", m, sizeof(m)));
 	why = kernel_broken(m);
 	CHECK(why && strstr(why, "reformatted? the pin is exact"));
 }
@@ -2730,7 +2730,7 @@ test_self(void)
 	"\tl.g = c.g;\n" \
 	"\tl.b = c.b;\n" \
 	"\tl.a = c.a;\n" \
-	"\tl = mtl_rtsky_light(l, open.r, open.g, open.b, mtl_rtsky_alone(show));\n" \
+	"\tl = mtl_rtsky_light(l, open.r, open.g, open.b, mtl_rtsky_alone(show), lim);\n" \
 	"\treturn float4(l.r, l.g, l.b, l.a);\n" \
 	"}"
 
@@ -2782,7 +2782,7 @@ open_broken(const char *src)
 		return PIN_WHY(r, "rm_rtdir_sky_hit is not RT2's sun rule at each face");
 	}
 
-	r = pin_and(pin_is(out.params, out.nparams, "(float4 c, float3 open, uint show)"), pin_is(out.body, out.nbody, OUT_OPEN_BODY));
+	r = pin_and(pin_is(out.params, out.nparams, "(float4 c, float3 open, uint show, float lim)"), pin_is(out.body, out.nbody, OUT_OPEN_BODY));
 
 	if (r != PIN_OK)
 	{
@@ -2887,7 +2887,7 @@ test_open_kernel(void)
 		{ "sky-no-frame", { { "v.frame, 0u)", "0u, 0u)" } } },
 		{ "sky-ungated", { { "mtl_rtsky_traces(v.show, MTL_RTSKY_TERM_SKY, max(v.sky.r, max(v.sky.g, v.sky.b)))",
 			"(max(v.sky.r, max(v.sky.g, v.sky.b)) > 0.0f)" } } },
-		{ "open-dropped", { { "rm_rtdir_out(raw, v.exposure), open + bounce, v.show)", "rm_rtdir_out(raw, v.exposure), float3(0.0f), v.show)" } } },
+		{ "open-dropped", { { "rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w)", "rm_rtdir_out(raw, v.exposure, v.sun.w), float3(0.0f), v.show, v.sun.w)" } } },
 		{ "sun-no-ndotl", { { "mtl_rtsky_term(v.sun.r, vis * nl)", "mtl_rtsky_term(v.sun.r, vis)" } } },
 		{ "sun-dir", { { "ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE)", "ray(o, n, 0.0f, MTL_RTSUN_RANGE)" } } },
 		{ "sun-backface", { { "\t\tif (nl > 0.0f)\n", "\t\tif (nl > -2.0f)\n" } } },
@@ -2897,7 +2897,7 @@ test_open_kernel(void)
 				"\tconst mtl_rtao_v3_t nv = mtl_rtao_v3(n.x, n.y, n.z);\n\tfloat3 sum = lm.read(px).rgb;\n" },
 			{ "ntris, tile, t) : float3(0.0f);", "ntris, tile, t, lm) : float3(0.0f);" } } },
 		{ "alone-ignored", { { "mtl_rtsky_alone(show)", "0" } } },
-		{ "open-exposed", { { KERNEL_WRITE, "light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw + open, v.exposure), open + bounce, v.show), px);" } } },
+		{ "open-exposed", { { KERNEL_WRITE, "light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw + open, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);" } } },
 		{ "sky-view-dropped", { { "mtl_rtsky_traces(v.show, MTL_RTSKY_TERM_SKY,", "mtl_rtsky_traces(0u, MTL_RTSKY_TERM_SKY," } } },
 		{ "sun-view-dropped", { { "mtl_rtsky_traces(v.show, MTL_RTSKY_TERM_SUN,", "mtl_rtsky_traces(v.show & 4u, MTL_RTSKY_TERM_SUN," } } },
 	};
@@ -3072,10 +3072,10 @@ test_sky_sun(void)
 		for (j = 0; j <= 4; j++)
 		{
 			const float vis = (float)i, nl = (float)j / 4.0f;
-			const mtl_rgba_t rt2 = mtl_rtsun_light(zero, 1u, MTL_RTSUN_C_LIT, vis, nl, sunc[0], sunc[1], sunc[2]);
+			const mtl_rgba_t rt2 = mtl_rtsun_light(zero, 1u, MTL_RTSUN_C_LIT, vis, nl, sunc[0], sunc[1], sunc[2], 1.0f);
 
 			c = mtl_rtsky_light(zero, mtl_rtsky_term(sunc[0], vis * nl), mtl_rtsky_term(sunc[1], vis * nl),
-					mtl_rtsky_term(sunc[2], vis * nl), 0);
+					mtl_rtsky_term(sunc[2], vis * nl), 0, 1.0f);
 			CHECK(fabsf(c.r - rt2.r) < 1e-6f && fabsf(c.g - rt2.g) < 1e-6f && fabsf(c.b - rt2.b) < 1e-6f);
 			CHECK((i == 0) ? (c.r == 0.0f) : (fabsf(c.r - sunc[0] * nl) < 1e-6f));
 		}
@@ -3126,11 +3126,11 @@ test_sky_sun(void)
 	CHECK(fabs(mz / 4096 - 2.0 / 3.0) < 0.01 && fabs(mx / 4096) < 0.01 && fabs(my / 4096) < 0.01);
 
 	/* the light the resolve reads with the terms: after the exposure, clamped, the terms alone under views 5 and 6 */
-	c = mtl_rtsky_light(half, 0.25f, 0.0f, 0.75f, 0);
+	c = mtl_rtsky_light(half, 0.25f, 0.0f, 0.75f, 0, 1.0f);
 	CHECK(c.r == 0.75f && c.g == 0.5f && c.b == 1.0f && c.a == 1.0f);
-	c = mtl_rtsky_light(half, 0.25f, 0.0f, 0.75f, 1);
+	c = mtl_rtsky_light(half, 0.25f, 0.0f, 0.75f, 1, 1.0f);
 	CHECK(c.r == 0.25f && c.g == 0.0f && c.b == 0.75f && c.a == 1.0f);
-	c = mtl_rtsky_light(half, NAN, -2.0f, INFINITY, 0);
+	c = mtl_rtsky_light(half, NAN, -2.0f, INFINITY, 0, 1.0f);
 	CHECK(c.r == 0.0f && c.g == 0.0f && c.b == 1.0f);
 
 	/* the sky's scale, and the view's terms */
@@ -3429,7 +3429,7 @@ bounce_broken(const char *src)
 		return "the vertex bound: rm_rtdir_tri_lm reads a triangle or a vertex past the buffers";
 	}
 
-	if (count_in(k.body, k.nbody, "bounce, v.exposure)") != 0)
+	if (count_in(k.body, k.nbody, "bounce, v.exposure, v.sun.w)") != 0)
 	{
 		return "the exposure: the bounce's term is exposed with the traced light";
 	}
@@ -3888,7 +3888,7 @@ test_bounce_kernel(void)
 			{ "atlas, verts, idx, g, brec, t) : float3(0.0f);", "atlas, verts, idx, g, brec, t, lm) : float3(0.0f);" } },
 			"the own lightmap: the bounce reads a lightmap at the pixel, not at its hit" },
 		{ "bounce-exposed", { { KERNEL_WRITE,
-			"light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw + bounce, v.exposure), open + bounce, v.show), px);" } },
+			"light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw + bounce, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);" } },
 			"the exposure: the bounce's term is exposed with the traced light" },
 		{ "bounce-no-albedo", { { "mtl_rtsky_bounce_term(mtl_rtsky_brec_albedo(rec, 0u), l.r, v.bounce.x)",
 			"mtl_rtsky_bounce_term(1.0f, l.r, v.bounce.x)" } },
@@ -3903,7 +3903,7 @@ test_bounce_kernel(void)
 			"the sky's colour: the bounce adds the sky at a hit, which the sky light already counts" },
 		{ "bounce-unbounded-rec", { { "(tri >= v.nbrec)", "(tri == 0xffffffffu)" } },
 			"the record bound: a bounce record past the table is read" },
-		{ "bounce-dropped", { { KERNEL_WRITE, "light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure), open, v.show), px);" } },
+		{ "bounce-dropped", { { KERNEL_WRITE, "light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open, v.show, v.sun.w), px);" } },
 			"the bounce does not join the exposed light once, in the world's write" },
 		{ "bounce-unbounded-slice", { { "(slice >= atlas.get_array_size()) ||", "(slice == 0xffffffffu) ||" } },
 			"the slice bound: a lightmap slice past the array's layers is read" },

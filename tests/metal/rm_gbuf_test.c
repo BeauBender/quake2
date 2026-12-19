@@ -428,17 +428,17 @@ test_resolve(void)
 
 			for (k = 0; k < 3; k++)
 			{
-				r = mtl_gb_resolve(a, l, MTL_GB_MAT_WORLD, envs[k], scales[k]);
+				r = mtl_gb_resolve(a, l, MTL_GB_MAT_WORLD, envs[k], scales[k], 1.0f);
 				s = mtl_world_lm(a, l, envs[k], scales[k]);
 				same &= (memcmp(&r, &s, sizeof(r)) == 0);
 			}
 
-			r = mtl_gb_resolve(a, l, MTL_GB_MAT_ALIAS, MTL_LM_COMBINE, 2);
+			r = mtl_gb_resolve(a, l, MTL_GB_MAT_ALIAS, MTL_LM_COMBINE, 2, 1.0f);
 			s = mtl_world_color(l, a);
 			mod &= (memcmp(&r, &s, sizeof(r)) == 0);
-			r = mtl_gb_resolve(a, l, MTL_GB_MAT_WATER, MTL_LM_COMBINE, 2);
+			r = mtl_gb_resolve(a, l, MTL_GB_MAT_WATER, MTL_LM_COMBINE, 2, 1.0f);
 			mod &= (memcmp(&r, &s, sizeof(r)) == 0);
-			r = mtl_gb_resolve(a, l, MTL_GB_MAT_SKY, MTL_LM_COMBINE, 2);
+			r = mtl_gb_resolve(a, l, MTL_GB_MAT_SKY, MTL_LM_COMBINE, 2, 1.0f);
 			mod &= (memcmp(&r, &s, sizeof(r)) == 0);
 		}
 	}
@@ -450,13 +450,13 @@ test_resolve(void)
 		mtl_rgba_t a = { 0.25f, 0.5f, 0.75f, 1 }, l = { 0.5f, 0.5f, 0.5f, 1 }, r;
 
 		/* combine at scale 2 doubles the product, clamped */
-		r = mtl_gb_resolve(a, l, MTL_GB_MAT_WORLD, MTL_LM_COMBINE, 2);
+		r = mtl_gb_resolve(a, l, MTL_GB_MAT_WORLD, MTL_LM_COMBINE, 2, 1.0f);
 		CHECK(r.r == 0.25f && r.g == 0.5f && r.b == 0.75f);
-		r = mtl_gb_resolve(a, l, MTL_GB_MAT_ALIAS, MTL_LM_COMBINE, 2);
+		r = mtl_gb_resolve(a, l, MTL_GB_MAT_ALIAS, MTL_LM_COMBINE, 2, 1.0f);
 		CHECK(r.r == 0.125f && r.g == 0.25f && r.b == 0.375f);
-		r = mtl_gb_resolve(a, l, MTL_GB_MAT_NONE, MTL_LM_MODULATE, 1);
+		r = mtl_gb_resolve(a, l, MTL_GB_MAT_NONE, MTL_LM_MODULATE, 1, 1.0f);
 		CHECK(r.r == 0.25f && r.g == 0.5f && r.b == 0.75f);
-		r = mtl_gb_resolve(a, l, MTL_GB_MAT_TRANS, MTL_LM_MODULATE, 1);
+		r = mtl_gb_resolve(a, l, MTL_GB_MAT_TRANS, MTL_LM_MODULATE, 1, 1.0f);
 		CHECK(r.r == 0.25f);
 	}
 

@@ -1498,6 +1498,22 @@ rmb_rt_stage_make(rmb_rtstage_t *s, unsigned mask)
 	return 1;
 }
 
+void
+rmb_rt_stage_format(rmb_rtstage_t *s, int i, int k, MTLPixelFormat f)
+{
+	if (s->fmt[i][k] == f)
+	{
+		return;
+	}
+
+	s->fmt[i][k] = f;
+
+	@autoreleasepool
+	{
+		RMB_RT_SET(s->pipe[i], nil);
+	}
+}
+
 int
 rmb_rt_stage_set(rmb_rtstage_t *s, int render, int open, unsigned mask)
 {
