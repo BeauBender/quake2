@@ -530,6 +530,30 @@ SV_InitGame(void)
 }
 
 /*
+ * True if a level string has a ".." component: separated by '/' or '\\',
+ * or by the '+', '$' and leading '*' that SV_Map cuts off. The level
+ * name is joined onto save/current for the level files (FIX272).
+ */
+static qboolean
+SV_LevelNameEscapes(const char *name)
+{
+	const char *c;
+
+	for (c = name; *c; c++)
+	{
+		/* strchr also matches the terminator, which ends a component */
+		if ((c[0] == '.') && (c[1] == '.') &&
+			((c == name) || strchr("/\\+$*", c[-1])) &&
+			strchr("/\\+$", c[2]))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
  * the full syntax is:
  *
  * map [*]<map>$<startspot>+<nextserver>
@@ -549,6 +573,21 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 	size_t l;
 	char spawnpoint[MAX_QPATH];
 	const char *ext;
+
+	/* every route (map, gamemap, demomap, load) ends here: refuse a name
+	   that does not fit or would leave save/current, before anything
+	   changes, as a map that does not load is refused (FIX272) */
+	if (strlen(levelstring) >= sizeof(level))
+	{
+		Com_Error(ERR_DROP, "SV_Map: refused a level name of %d characters: too long",
+			(int)strlen(levelstring));
+	}
+
+	if (SV_LevelNameEscapes(levelstring))
+	{
+		Com_Error(ERR_DROP, "SV_Map: refused level %s: it has a .. component",
+			levelstring);
+	}
 
 	/* a demo's text (its svc_stufftext) ends with the demo, as a
 	   server's ends with its connection: it must not reach a game

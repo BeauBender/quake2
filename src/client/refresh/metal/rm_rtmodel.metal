@@ -261,7 +261,7 @@ rm_rtm_trace(depth2d<float, access::read> depth [[texture(0)]],
 		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, dl, self, t);
 		const float3 open = rm_rtdir_open(v, px, pt, n, ias, inst, tmat, ntris, tile, t);
 		const float3 bounce = rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t);
-		const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure), open + bounce, v.show);
+		const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);
 
 		light_out.write(rm_rtm_out(l.rgb, f, p, tabs), px);
 		vis_out.write(rm_rtdir_vis(v.show, t), px);

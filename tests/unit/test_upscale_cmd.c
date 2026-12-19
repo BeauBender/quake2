@@ -13,7 +13,9 @@
  * something that is not a directory holds the name of a directory it
  * writes into (FIX257): the file fails, the engine goes on and nothing
  * the run made is left. And a server's download that puts such a file
- * there, with upscale_textures and import_md5 run after it.
+ * there, with upscale_textures and import_md5 run after it. And a
+ * server's line naming the command, refused by the player-only registry
+ * (TASK284) before the command reads it.
  *
  * =======================================================================
  */
@@ -575,6 +577,36 @@ TEST(upscale_cmd_usage_no_quit)
 	upc_done();
 }
 
+/* a server's line (TASK284): the player-only registry refuses it before
+   the command reads it, so the refusal prints, the menu's last result
+   stays as it was and no run starts (quit is queued only when a run ends,
+   so no run is what shows it is never queued) */
+TEST(upscale_cmd_server_line_refused)
+{
+	int last;
+
+	upc_game("upcserver");
+
+	if (Cmd_Exists("upscale_textures"))
+	{
+		Cmd_RemoveCommand("upscale_textures");
+	}
+
+	Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+		UPSCALE_SERVER_REFUSAL);
+	last = CL_UpscaleLast(NULL, 0);
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+	Cbuf_AddServerText("upscale_textures 2 quit\n");
+	Cbuf_Execute();
+	T_CONSOLE_HAS(UPSCALE_SERVER_REFUSAL);
+	T_EQ_INT(CL_UpscaleLast(NULL, 0), last);
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	Cmd_RemoveCommand("upscale_textures");
+	SZ_Clear(&cmd_text);
+	upc_done();
+}
+
 /* ---- the menu's view of a run (TASK331 slice B) ---- */
 
 /* five sources, a to e, one file a frame */
@@ -660,6 +692,87 @@ TEST(upscale_cmd_last_text)
 	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 4);
 	T_EQ_STR(text, "upscale_textures: a run is under way (0 of 2); upscale_cancel ends it\n");
 	upc_done();
+}
+
+/* FIX390: the menu's page follows the menu's own line: a refused line
+   from the console after its run ended leaves the page's end text */
+TEST(upscale_cmd_menu_token)
+{
+	char text[MAX_OSPATH + 1024], end[MAX_OSPATH + 1024];
+
+	upc_two("upcmenu");
+	CL_UpscaleFromMenu();
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_cmd("upscale_textures 2");
+	T_CHECK(CL_UpscaleRunning());
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_steps();
+	T_CHECK(!CL_UpscaleRunning());
+	T_EQ_INT(CL_UpscaleMenuLast(end, sizeof(end)), 1);
+	T_CHECK(strstr(end, "upscale_textures: 2 written, 0 skipped") == end);
+	CL_UpscaleLast(text, sizeof(text));
+	T_EQ_STR(text, end);
+
+	/* the console's refused line: the console's text changes, the page's not */
+	upc_cmd("upscale_textures 3");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	CL_UpscaleLast(text, sizeof(text));
+	T_EQ_STR(text, UPSCALE_USAGE);
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+	T_EQ_STR(text, end);
+
+	/* the menu's own line refused: the page shows that refusal */
+	CL_UpscaleFromMenu();
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_cmd("upscale_textures 3");
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+	T_EQ_STR(text, UPSCALE_USAGE);
+	upc_done();
+}
+
+/* a server's line queued ahead of the menu's neither takes nor clears the
+   mark. Two ways in: through the player-only registry (TASK284), which
+   refuses it before the command runs, and through a plain registration of
+   the same function, where the command's own server guard holds (the
+   server line there is a usage error, so it ends at once and would show as
+   the menu's end under the old logic) */
+TEST(upscale_cmd_menu_server_line)
+{
+	char text[MAX_OSPATH + 1024];
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		upc_two(i ? "upcsrv2" : "upcsrv");
+
+		if (Cmd_Exists("upscale_textures"))
+		{
+			Cmd_RemoveCommand("upscale_textures");
+		}
+
+		if (i)
+		{
+			Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
+		}
+		else
+		{
+			Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+				UPSCALE_SERVER_REFUSAL);
+		}
+
+		CL_UpscaleFromMenu();
+		/* plain: a line the command itself refuses, so no run starts */
+		Cbuf_AddServerText(i ? "upscale_textures 9\n" : "upscale_textures 2\n");	/* CL_ReadPackets */
+		Cbuf_AddText("upscale_textures 2\n");		/* the menu's Start */
+		Cbuf_Execute();
+		T_CHECK(CL_UpscaleRunning());
+		T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+		upc_steps();
+		T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+		T_CHECK(strstr(text, "upscale_textures: 2 written") == text);
+		Cmd_RemoveCommand("upscale_textures");
+		upc_done();
+	}
 }
 
 /* a write directory over 1000 bytes: the git-tree refusal keeps its end */

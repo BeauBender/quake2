@@ -36,6 +36,9 @@
 #ifndef MTL_RTS_MATH_H
 #define MTL_RTS_MATH_H
 
+#include "mtl_shader_math.h"
+#include "mtl_gbuf_math.h"   /* mtl_gb_resolve, for mtl_rts_resolve */
+
 /* the shadow rays of a pixel: the design's budget, the nearest lights by their light at the pixel */
 #define MTL_RTS_CAP 4
 
@@ -794,6 +797,63 @@ mtl_rts_light(mtl_rgba_t l, float tr, float tg, float tb)
 		c.b /= m;
 	}
 
+	return c;
+}
+
+/* a term past this is this: far above any the trace's float16 holds (65504), far below float's infinity */
+#define MTL_RTS_TERM_MAX 1e30f
+
+/*
+ * The resolve of a pixel of albedo d and light l (mtl_gb_resolve) with
+ * the dynamic lights' term t added (mtl_rts_light's scale): the one
+ * function of the three resolves that add it (the shadows' compute and
+ * render-stage ones, and the one joined with the AO). lim is the limit l
+ * has in the same view without a dynamic light, top the path's
+ * (rm_hdr_light_max, HD6).
+ *
+ * With top 1, the stock path, the term goes into the light as in
+ * R_BuildLightMap's store (mtl_rts_light), whose result it is bit for
+ * bit. Above it the pixel is resolved without the term, at lim, and the
+ * term's own resolve (the same environment, at top) is added to that,
+ * each channel's sum at most top. So a pixel the term does not reach is
+ * the view's without a dynamic light, whatever else is in the view, and
+ * the value falls to that one as the term falls to 0: a switch of the
+ * limit, by the view or by the pixel, would step there instead. Its alpha
+ * is the one without the term.
+ *
+ * A term channel that is negative or not a number adds nothing, and an
+ * infinite one is MTL_RTS_TERM_MAX, so every channel is finite.
+ */
+static inline mtl_rgba_t
+mtl_rts_resolve(mtl_rgba_t d, mtl_rgba_t l, float tr, float tg, float tb, unsigned material, int env, float scale,
+		float lim, float top)
+{
+	mtl_rgba_t c, t;
+
+	t.r = mtl_light_clamp(tr, MTL_RTS_TERM_MAX);
+	t.g = mtl_light_clamp(tg, MTL_RTS_TERM_MAX);
+	t.b = mtl_light_clamp(tb, MTL_RTS_TERM_MAX);
+	t.a = 0.0f;
+
+	if (!(top > 1.0f))
+	{
+		return mtl_gb_resolve(d, mtl_rts_light(l, t.r, t.g, t.b), material, env, scale, lim);
+	}
+
+	c = mtl_gb_resolve(d, l, material, env, scale, lim);
+
+	if (material != MTL_GB_MAT_WORLD)
+	{
+		return c;
+	}
+
+	t.r /= 255.0f;
+	t.g /= 255.0f;
+	t.b /= 255.0f;
+	t = mtl_gb_resolve(d, t, material, env, scale, top);
+	c.r = mtl_light_clamp(c.r + t.r, top);
+	c.g = mtl_light_clamp(c.g + t.g, top);
+	c.b = mtl_light_clamp(c.b + t.b, top);
 	return c;
 }
 
