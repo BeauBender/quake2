@@ -120,10 +120,11 @@
 # events files bench-sv.*) in <state>/lock and holds the lock while they
 # live, its holder's pids dead or not. Such an entry keeps <state>/lock
 # held, dead holder or none, until each is proven gone by that tree's rules
-# (bench_lock_old_kept, FIX336): a regular file this process can read that
-# names a command by a valid id, which no longer runs. One that cannot be
-# read, a link, a hand record, or one that names no command keeps it for as
-# long as it is there (FIX324: fail closed). With the holder dead and every
+# (bench_lock_old_kept, FIX336): a regular file this process can read once,
+# every line of it one its writer writes, that names a command by a valid
+# id, which no longer runs (bench_lock_old_parse). One that cannot be read,
+# a link, a hand record, one that names no command, or one with any other
+# byte or line keeps it for as long as it is there (FIX324: fail closed). With the holder dead and every
 # record proven gone, the reclaim removes them with the holder; lock status
 # shows the recorded commands that may still run, and the removal for a
 # person to run once none does (bench_lock_old_recs_live).

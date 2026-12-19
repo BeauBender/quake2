@@ -277,7 +277,9 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   `rm -rf` that frees `<state>/lock` only once none does; a dead older
   holder whose records are all proven gone, each naming a command that has
   ended or an empty `untold.<digits>`, is not shown, and the next `lock run`
-  reclaims it), a grant whose
+  reclaims it, or, when the reclaim cannot finish (a reclaim guard
+  `<state>/reclaim.<token>` left behind), gives up and names it, while
+  `lock status` still prints `lock=free`), a grant whose
   lock shell still waits for `<state>/lock` as `lock=waiting ...` instead
   of `lock=held`, and `bridge-older=<UTC>`, the last time a lock run or
   lock shell met an older tree's holder (from `<state>/bridge.log`, read

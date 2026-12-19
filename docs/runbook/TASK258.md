@@ -513,15 +513,18 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   `bridge-holder-read-any`), and the entry `check-bench.sh|CHECK_BENCH_REQUIRE` of the
   unforced list in `tests/check-require-guards.sh` (the pre-3b-1 guard of
   `t_lock_bridge`). And [FIX336](FIX336.md)'s: `bench_lock_old_kept`,
-  `bench_lock_old_spawned`, `bench_lock_old_eperm` with its `MARKED` line in
-  check-bounded-run, `BENCH_LOCK_OLDKEEP` and `BENCH_LOCK_OLDGONE`, the case
+  `bench_lock_old_parse`, `bench_lock_old_eperm` with its `MARKED` line in
+  check-bounded-run, `BENCH_LOCK_OLDKEEP`, `BENCH_LOCK_OLDGONE`, `BENCH_LOCK_OLDBAD`
+  and `BENCH_LOCK_OLDNONE`, the case
   `t_lock_bridge_dead_records` with its helper `dead_records_lock` (its sub-cases
-  `pidblank`, `pidtwo`, `dup2` and `svdupfield` included), and its eleven mutants
+  `pidblank`, `pidtwo`, `dup2`, `svdupfield`, `nulfield`, `nullead`, `nulsplit`,
+  `dup2b`, `grpother` and `svlead` included), and its fourteen mutants
   (`dead-records-refused`,
   `dead-records-unproven-gone`, `dead-records-empty-kept`, `dead-records-tmpname`,
   `dead-records-oddname`, `dead-records-eperm-gone`, `dead-records-last-spawned`,
-  `dead-records-reclaim-unnamed`, `dead-records-untold-blank`,
-  `dead-records-untold-dup`, `dead-records-spawned-dupfield`).
+  `dead-records-reclaim-unnamed`, `dead-records-untold-dup`, `dead-records-nul`,
+  `dead-records-reread`, `dead-records-untold-pidcount`, `dead-records-untold-group`,
+  `dead-records-unknown-line`).
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line
