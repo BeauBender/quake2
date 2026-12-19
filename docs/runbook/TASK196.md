@@ -2,8 +2,8 @@
 
 Card: TASK196 (#553). Plan: [docs/plans/hdr-output.md](../plans/hdr-output.md). This file holds one
 section per slice. The sections before HD1's (the last one) were written while the renderer read no
-headroom, so their headroom reads `unavailable`; HD1 reads it, with the display asleep so far and the
-awake reading still to be taken.
+headroom, so their headroom reads `unavailable`; HD1 reads it, with the screen locked so far and the
+reading on an unlocked screen still to be taken.
 
 ## HD2: `r_hdr`, the float16 path
 
@@ -807,8 +807,13 @@ simulator, platform 8, the iOS simulator's list)`; `tests/check-visionos.sh`: `c
 
 ## HD1: the display's headroom readings
 
-The code and the screen-locked reading. The awake reading is taken in the owner's unlocked window
-and goes below in place of its placeholder.
+The code and the screen-locked reading. The reading on the owner's unlocked screen is still to be
+taken and goes below in place of its placeholder.
+
+The slice was written before FIX259 ([FIX259.md](FIX259.md)) gave `main` its own read of the iOS
+headroom. The merge of `main` into the slice keeps one reader, `rmb_hdr_read`: FIX259's typed UIKit
+read on iOS and iPadOS, and this slice's keyed read on macOS. The locked reading and the pins below
+were taken before that merge, on the commits they name.
 
 ### What it is
 
@@ -823,10 +828,12 @@ and goes below in place of its placeholder.
   `maximumReferenceExtendedDynamicRangeColorComponentValue` (reference). iOS and iPadOS 16 read
   `UIScreen.currentEDRHeadroom` and `potentialEDRHeadroom`, with no reference. tvOS and visionOS
   read nothing (the plan's section 3).
-- AppKit and UIKit are reached by key (KVC, each key checked with `respondsToSelector:` first), so
-  `ref_metal` links no new framework: the dylib, the static build and the colour-space probe of
-  `tests/check-ref-metal.sh` link Foundation, Metal and QuartzCore as before. A key the OS lacks
-  reads `unavailable` and never throws.
+- On macOS AppKit is reached by key (KVC, each key checked with `respondsToSelector:` first), so
+  `ref_metal` links no new framework: the dylib links what it linked before. A key the OS lacks
+  reads `unavailable` and never throws. On iOS and iPadOS the read is FIX259's, through UIKit's own
+  types under `@available(iOS 16.0, *)`, never `UIScreen.main` (`tests/check-ios-screen.sh`).
+- While the layer has no view, window, scene or screen yet, every value is -1, and the next frame
+  reads again.
 - `rm_hdr_headroom_take` (`rm_pure.c`, host-tested) holds the values. No screen, or a value that is
   not finite or is below 0, is `unavailable` (-1). A headroom below 1.0 is 1.0, which is SDR white
   and no extended range. A reference below 1.0 is `none`. Each value is held to
@@ -910,8 +917,14 @@ What the run shows:
 
 ### The reading, display awake
 
-Placeholder: filled in the owner's unlocked window, with the same cfg, the brightness and the
-auto-brightness setting recorded beside the lines.
+Placeholder: still to be taken on the owner's unlocked screen, with the same cfg, and with the
+brightness, the auto-brightness setting and the state of the screen recorded beside the lines.
+
+A log of one more run of the same cfg, named for an awake reading and dated 2026-11-29, is kept with
+the locked ones. It has the same lines as the block above: 1.00 now and 2.00 potential at `r_hdr 0`,
+2.00 of 2.00 two and six seconds after `r_hdr 1`, 2.00 still one second after `r_hdr 0`, reference
+`none`, and `r_hdr_headroom` at `2`. It does not record the brightness, whether the panel was lit or
+whether the screen was unlocked, so it is not taken as the awake reading.
 
 ### Pins at `r_hdr 0`
 
@@ -932,7 +945,7 @@ earlier tables, so the hashes are not comparable with theirs.
 
 ### Checks
 
-These ran on the branch with `BENCH_LOCK=0`.
+These ran on the branch with `BENCH_LOCK=0`, before the merge of `main`.
 
 - `make test`: `yq2test: 600 tests, 0 failed`.
 - `scripts/gate-checks.sh` over five checks: `gate: checks: all 5 passed in 486 s`. They were
