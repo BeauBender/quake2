@@ -670,7 +670,8 @@ CL_InitLocal(void)
 	Cmd_AddCommand("rcon", CL_Rcon_f);
 	Cmd_AddCommand("packet", CL_Packet_f);
 
-	Cmd_AddCommand("setenv", CL_Setenv_f);
+	/* player-only: a server's or a demo's line is refused (FIX414) */
+	Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
 
 	Cmd_AddCommand("precache", CL_Precache_f);
 
