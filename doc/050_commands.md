@@ -174,6 +174,12 @@ original clients (Vanilla Quake II) commands are still in place.
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is
   optional and, if given, must be `tga`.
 
+* **setenv <name> <value>**: Sets an environment variable of the client
+  process (`setenv <name>` prints it). The value stays for the life of the
+  process, so what reads it later (the `MGL_*` variables of the Metal shim,
+  say) sees it. It is refused from a server's or a demo's text: a server's
+  line that names it prints the refusal and sets nothing.
+
 * **optimize run [name] | cancel | report | undo**: The settings
   optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
   plays the benchmark, `timedemo 1` on `optimize_demo`, which ends the
