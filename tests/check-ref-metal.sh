@@ -2790,7 +2790,7 @@ if [ -n "$rrp" ]; then
 	# TASK266: the test's renderer_view_asked and renderer_wanted copy each effect's _ShowAsked and _Wanted, the
 	# effect table's rows and RM_Effect's denoised scaler (none of which this binary links); these lines hold them.
 	# viewpin <dir> reads the scene files from <dir> and prints one line per pin that fails. Mutants, each refused:
-	# the AO's view asked without its effect wanted (rshowasked), the direct light's wanted under every mode (rdirmode).
+	# the AO's view asked without its effect wanted (rshowasked), the direct light's wanted under every mode (rdirmode), the sky's publication (FIX416) left out of SkyOk (skypub) or not asked at the world frame (skyframe).
 	viewpin() {
 		for p in \
 			'rm_rtshadowscene.c|return RM_RTS_Wanted() && r_rt_shadows_show && rm_rts_show(r_rt_shadows_show->value);' \
@@ -2798,6 +2798,9 @@ if [ -n "$rrp" ]; then
 			'rm_rtsunscene.c|return RM_RTSun_Wanted() && r_rt_sun_show && rm_rtsun_show(r_rt_sun_show->value);' \
 			'rm_rtsunscene.c|return r_rt_sun && rm_rt_wanted(RM_Effect(r_rt_sun), sun_device) &&' \
 			'rm_rtsunscene.c|rm_rtsun_wanted(RM_Effect(r_rt_sun), sun_device, RM_RTSun_SkyOk());' \
+			'rm_rtsunscene.c|	RM_RTSun_PublishSky(sun_sky_ok);' \
+			'rm_rtsunscene.c|		RM_RTSun_PublishSky(1);' \
+			'rm_rtsunscene.c|		(void)RM_RTSun_SkyOk();' \
 			'rm_rtaoscene.c|return RM_RTAO_Wanted() && r_rt_ao_show && rm_rtao_show(r_rt_ao_show->value);' \
 			'rm_rtaoscene.c|return r_rt_ao && rm_rt_wanted(RM_Effect(r_rt_ao), ao_device);' \
 			'rm_rtwaterscene.c|return RM_RTW_Wanted() && r_rt_water_show && rm_rtw_show(r_rt_water_show->value);' \
@@ -2822,7 +2825,7 @@ if [ -n "$rrp" ]; then
 		printf '%s\n' "$vpp"
 		bad "the TASK266 view pins fail: rm_reader_parity_test.c's views no longer copy the renderer's"
 	else
-		for vpm in rshowasked rdirmode; do
+		for vpm in rshowasked rdirmode skypub skyframe; do
 			rm -rf "${tmp:?}/vpm"
 			mkdir "${tmp:?}/vpm"
 			cp "$rm_dir/rm_rtshadowscene.c" "$rm_dir/rm_rtsunscene.c" "$rm_dir/rm_rtaoscene.c" "$rm_dir/rm_rtwaterscene.c" \
@@ -2832,8 +2835,13 @@ if [ -n "$rrp" ]; then
 					"$rm_dir/rm_rtaoscene.c" > "${tmp:?}/vpm/rm_rtaoscene.c" ;;
 				rdirmode) sed 's/return r_rt_direct \&\& (RM_PresentationMode() == RM_PRES_RTPRIMARY) \&\&/return r_rt_direct \&\&/' \
 					"$rm_dir/rm_rtdirscene.c" > "${tmp:?}/vpm/rm_rtdirscene.c" ;;
+				skypub) sed '/^	RM_RTSun_PublishSky(sun_sky_ok);$/d' \
+					"$rm_dir/rm_rtsunscene.c" > "${tmp:?}/vpm/rm_rtsunscene.c" ;;
+				skyframe) sed '/^		(void)RM_RTSun_SkyOk();$/d' \
+					"$rm_dir/rm_rtsunscene.c" > "${tmp:?}/vpm/rm_rtsunscene.c" ;;
 			esac
-			if cmp -s "$rm_dir/rm_rtaoscene.c" "${tmp:?}/vpm/rm_rtaoscene.c" && cmp -s "$rm_dir/rm_rtdirscene.c" "${tmp:?}/vpm/rm_rtdirscene.c"; then
+			if cmp -s "$rm_dir/rm_rtaoscene.c" "${tmp:?}/vpm/rm_rtaoscene.c" && cmp -s "$rm_dir/rm_rtdirscene.c" "${tmp:?}/vpm/rm_rtdirscene.c" &&
+				cmp -s "$rm_dir/rm_rtsunscene.c" "${tmp:?}/vpm/rm_rtsunscene.c"; then
 				bad "the TASK266 view pin mutant ($vpm) changed nothing"
 			elif [ -z "$(viewpin "${tmp:?}/vpm")" ]; then
 				bad "the TASK266 view pins pass the mutant ($vpm)"
@@ -2842,7 +2850,7 @@ if [ -n "$rrp" ]; then
 			fi
 		done
 	fi
-	[ "$mskip" = 1 ] || [ "$rrp_mutants" = 18 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 18 mutants"
+	[ "$mskip" = 1 ] || [ "$rrp_mutants" = 20 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 20 mutants"
 fi
 seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one-sided mutants refused"
 
