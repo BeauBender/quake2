@@ -20,7 +20,7 @@
  * The Metal back end of ref_metal's ray-traced sun and sky shadow (RT4,
  * TASK56; header/rm_rtsun.h): the kernel's pipeline and the development
  * view's, the outputs at the render size (the class, R8Uint, and the
- * light the resolve reads, RGBA16Unorm), the dispatch on the frame's
+ * light the resolve reads, rm_hdr_light_format's), the dispatch on the frame's
  * command buffer after RT5's AO kernel (rmb_gbuf_resolve's hook), the
  * frame's counts and the pass's GPU time, read once the frame completed,
  * in TASK57's shape (rmb_rtao.m). At r_rt_stage 1 a fragment pass over the
@@ -64,7 +64,7 @@ static int sun_open;
 static id<MTLComputePipelineState> trace_pipe;
 static id<MTLRenderPipelineState> show_pipe;
 static id<MTLTexture> t_class;          /* the class, R8Uint at the render size */
-static id<MTLTexture> t_light;          /* the light the resolve reads, RGBA16Unorm at the render size */
+static id<MTLTexture> t_light;          /* the light the resolve reads, rm_hdr_light_format's at the render size */
 static id<MTLBuffer> counts;            /* RMB_FRAMES_IN_FLIGHT slots of RMB_RTSUN_COUNTS */
 static id<MTLCounterSampleBuffer> samples;
 
@@ -120,6 +120,7 @@ static int scale_reset;
 static rmb_rtstage_t stage = {
 	.fx = "sun",
 	.fs = { @"rm_fragment_rtsun_rs", @"rm_fragment_rtsun_lo_rs" },
+	/* the light's: t_light's (rmb_rtsun_set_stage), here the stock path's */
 	.fmt = { { MTLPixelFormatR8Uint, MTLPixelFormatRGBA16Unorm }, { MTLPixelFormatR8Uint, MTLPixelFormatR32Float } }
 };
 
@@ -338,9 +339,18 @@ rmb_rtsun_prepare_lo(unsigned long w, unsigned long h, unsigned div)
 int
 rmb_rtsun_prepare(unsigned long w, unsigned long h, unsigned div)
 {
+	const MTLPixelFormat lf = (MTLPixelFormat)rm_hdr_light_format(rmb_hdr_on());
+
 	if (!sun_open || !trace_pipe || !counts || (w < 1) || (h < 1) || (w > 0xffffffffUL) || (h > 0xffffffffUL))
 	{
 		return 0;
+	}
+
+	/* HD6: a live r_hdr switch remakes the light and restarts the history */
+	if (t_light && (t_light.pixelFormat != lf))
+	{
+		RMB_RTSUN_SET(t_light, nil);
+		rm_rtt_hist_reset(&thist);
 	}
 
 	/* the outputs at the render size, made again when it changes */
@@ -357,7 +367,7 @@ rmb_rtsun_prepare(unsigned long w, unsigned long h, unsigned div)
 		d.storageMode = MTLStorageModePrivate;
 		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
 		RMB_RTSUN_SET(t_class, [rmb_device newTextureWithDescriptor:d]);
-		d.pixelFormat = MTLPixelFormatRGBA16Unorm;
+		d.pixelFormat = lf;
 		RMB_RTSUN_SET(t_light, [rmb_device newTextureWithDescriptor:d]);
 
 		if (!t_class || !t_light)
@@ -483,12 +493,15 @@ rmb_rtsun_set_view(const rm_rtsun_view_t *v)
 	}
 
 	view = *v;
+	view.sun[3] = rm_hdr_light_max(rmb_hdr_on());   /* HD6: the light's limit, t_light's format's */
 	view_set = 1;
 }
 
 int
 rmb_rtsun_set_stage(int render)
 {
+	/* HD6: the pass draws into t_light, whose format follows r_hdr */
+	rmb_rt_stage_format(&stage, 0, 1, (MTLPixelFormat)rm_hdr_light_format(rmb_hdr_on()));
 	return rmb_rt_stage_set(&stage, render, sun_open, 3u);
 }
 

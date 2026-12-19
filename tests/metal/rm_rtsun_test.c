@@ -662,16 +662,16 @@ test_term(void)
 	unsigned m, cls;
 
 	/* sky_color x scale x vis x N.L, added */
-	c = mtl_rtsun_light(lm, 1, MTL_RTSUN_C_LIT, 1.0f, nl, s[0], s[1], s[2]);
+	c = mtl_rtsun_light(lm, 1, MTL_RTSUN_C_LIT, 1.0f, nl, s[0], s[1], s[2], 1.0f);
 	CHECK(near(c.r, 0.2 + 0.175 * 0.8, 1e-6) && near(c.g, 0.25 + 0.35 * 0.8, 1e-6) && near(c.b, 0.1 + 0.0875 * 0.8, 1e-6));
 	CHECK(c.a == lm.a);
 
 	/* the 8-bit visibility scales it */
-	c = mtl_rtsun_light(lm, 1, MTL_RTSUN_C_LIT, 128 / 255.0f, nl, s[0], s[1], s[2]);
+	c = mtl_rtsun_light(lm, 1, MTL_RTSUN_C_LIT, 128 / 255.0f, nl, s[0], s[1], s[2], 1.0f);
 	CHECK(near(c.g, 0.25 + 0.35 * 0.8 * 128 / 255.0, 1e-6));
 
 	/* each channel at most 1 */
-	c = mtl_rtsun_light(rgba(0.9f, 0.95f, 0.99f, 1), 1, MTL_RTSUN_C_LIT, 1, 1, 0.35f, 0.35f, 0.35f);
+	c = mtl_rtsun_light(rgba(0.9f, 0.95f, 0.99f, 1), 1, MTL_RTSUN_C_LIT, 1, 1, 0.35f, 0.35f, 0.35f, 1.0f);
 	CHECK((c.r == 1) && (c.g == 1) && (c.b == 1));
 
 	/* no ray lit, no term: every other class and material bit for bit */
@@ -679,22 +679,22 @@ test_term(void)
 	{
 		for (cls = 0; cls <= MTL_RTSUN_C_LIT; cls++)
 		{
-			c = mtl_rtsun_light(lm, m, cls, 1, nl, s[0], s[1], s[2]);
+			c = mtl_rtsun_light(lm, m, cls, 1, nl, s[0], s[1], s[2], 1.0f);
 			CHECK(((m == 1) && (cls == MTL_RTSUN_C_LIT)) ? !same(c, lm) : same(c, lm));
 		}
 	}
 
 	/* a zero scale or N.L leaves the light as it was */
-	c = mtl_rtsun_light(lm, 1, MTL_RTSUN_C_LIT, 1, nl, 0, 0, 0);
+	c = mtl_rtsun_light(lm, 1, MTL_RTSUN_C_LIT, 1, nl, 0, 0, 0, 1.0f);
 	CHECK(same(c, lm));
-	c = mtl_rtsun_light(lm, 1, MTL_RTSUN_C_LIT, 1, 0, s[0], s[1], s[2]);
+	c = mtl_rtsun_light(lm, 1, MTL_RTSUN_C_LIT, 1, 0, s[0], s[1], s[2], 1.0f);
 	CHECK(same(c, lm));
 
 	/* after RT5: AO scales the lightmap term only, the sun is added to lightmap x AO */
 	{
 		const mtl_rgba_t ao = mtl_rtao_light(lm, 1, mtl_rtao_factor(0.5f, 0.4f));
 
-		c = mtl_rtsun_light(ao, 1, MTL_RTSUN_C_LIT, 1, nl, s[0], s[1], s[2]);
+		c = mtl_rtsun_light(ao, 1, MTL_RTSUN_C_LIT, 1, nl, s[0], s[1], s[2], 1.0f);
 		CHECK(near(c.r, 0.2 * 0.5 + 0.175 * 0.8, 1e-6) && near(c.g, 0.25 * 0.5 + 0.35 * 0.8, 1e-6));
 	}
 }
@@ -807,7 +807,7 @@ test_no_double_count(void)
 		mtl_rgba_t c;
 
 		/* lit, but no visibility: nothing added */
-		c = mtl_rtsun_light(base, 1u, MTL_RTSUN_C_LIT, 0.0f, nl, 0.35f, 0.4f, 0.45f);
+		c = mtl_rtsun_light(base, 1u, MTL_RTSUN_C_LIT, 0.0f, nl, 0.35f, 0.4f, 0.45f, 1.0f);
 		ok &= !memcmp(&c, &base, sizeof(c));
 
 		/* any visibility, any material, every class but lit: nothing added */
@@ -815,13 +815,13 @@ test_no_double_count(void)
 		{
 			for (m = 0; m < 6; m++)
 			{
-				c = mtl_rtsun_light(base, m, cls, vis, nl, 0.35f, 0.4f, 0.45f);
+				c = mtl_rtsun_light(base, m, cls, vis, nl, 0.35f, 0.4f, 0.45f, 1.0f);
 				ok &= !memcmp(&c, &base, sizeof(c));
 			}
 		}
 
 		/* lit with a visibility, of another material than the world: nothing added */
-		c = mtl_rtsun_light(base, 3u, MTL_RTSUN_C_LIT, vis, nl, 0.35f, 0.4f, 0.45f);
+		c = mtl_rtsun_light(base, 3u, MTL_RTSUN_C_LIT, vis, nl, 0.35f, 0.4f, 0.45f, 1.0f);
 		ok &= !memcmp(&c, &base, sizeof(c));
 	}
 
@@ -844,7 +844,7 @@ sun_up_pixel(mtl_rtup_in_t in, unsigned div, const float *tv, mtl_rgba_t base, f
 	const float vis = mtl_rtup_value(o, tv[0], tv[1], tv[2], tv[3], 0.0f);
 
 	*cls = (vis > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW;
-	return mtl_rtsun_light(base, in.m, *cls, vis, nl, 0.35f, 0.4f, 0.45f);
+	return mtl_rtsun_light(base, in.m, *cls, vis, nl, 0.35f, 0.4f, 0.45f, 1.0f);
 }
 
 static float
