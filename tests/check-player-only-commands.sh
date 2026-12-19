@@ -28,6 +28,23 @@
 #     declaration and definition (column 0, "(void)"): a call split over
 #     lines, a macro or a function pointer, which 3 could not count.
 #
+#  5. a command whose handler writes the environment or a file is neither
+#     player-only nor an "open" line of the baseline (FIX414), or an
+#     "open" line names a command that is no longer such a writer. The
+#     derivation is deliberately plain: every Cmd_AddCommand and
+#     Cmd_AddPlayerCommand line in src/ outside src/game (a name literal and
+#     a handler name on one line) names a handler; the handler is the
+#     definition of that name in its own file, else in its own directory,
+#     else the only one in src/, and the check fails when it finds none or
+#     several. A handler writes when its body, or the body of a function of
+#     its own file that it calls, transitively, calls setenv, putenv or
+#     unsetenv, or calls fopen or Q_fopen with anything but a literal
+#     "r"/"rb" mode (Com_Printf and Com_Error are not followed: they write
+#     the logfile). What it cannot see: a write behind a function of another
+#     file or a function pointer (screenshot, through ri.Vid_WriteScreenshot).
+#     A new writer is a decision: Cmd_AddPlayerCommand, or an "open" line of
+#     the baseline with the reason.
+#
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
 # the check to pass again (the revert proof); one mutant, a comment that
@@ -48,6 +65,148 @@ fi
 tmpd=$(mktemp -d "${TMPDIR:-/tmp}/playeronly.XXXXXX")
 trap 'rm -rf "${tmpd:?}"' EXIT
 trap 'exit 1' INT TERM
+
+# the writer derivation of 5, read by writers ROOT
+writers_awk='
+function strip(line,    n, i, c, d, q, code) {
+	n = length(line); code = ""; i = 1
+	while (i <= n) {
+		c = substr(line, i, 1)
+		if (incom) {
+			if (substr(line, i, 2) == "*/") { incom = 0; i += 2 } else { i++ }
+		} else if (c == "\"" || c == "\047") {
+			q = c; code = code c; i++
+			while (i <= n) {
+				d = substr(line, i, 1)
+				code = code d
+				if (d == "\\") { code = code substr(line, i + 1, 1); i += 2; continue }
+				i++
+				if (d == q) break
+			}
+		} else if (substr(line, i, 2) == "/*") {
+			incom = 1; i += 2; code = code " "
+		} else if (substr(line, i, 2) == "//") {
+			break
+		} else {
+			code = code c; i++
+		}
+	}
+	return code
+}
+FNR == 1 { incom = 0; fn = ""; file = FILENAME }
+{
+	code = strip($0)
+	if (code ~ /^[A-Za-z_]/ && code !~ /;[ \t]*$/ && match(code, /[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/)) {
+		fn = substr(code, RSTART, RLENGTH); sub(/[ \t]*\($/, "", fn)
+		defs[fn] = defs[fn] " " file
+		isdef[file SUBSEP fn] = 1
+	}
+	if (fn != "") {
+		k = file SUBSEP fn
+		rest = code
+		while (match(rest, /(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/)) {
+			t = substr(rest, RSTART, RLENGTH)
+			sub(/^[^A-Za-z_]/, "", t); sub(/[ \t]*\($/, "", t)
+			after = substr(rest, RSTART + RLENGTH)
+			if (t ~ /^(setenv|putenv|unsetenv)$/) {
+				wr[k] = t
+			} else if (t ~ /^(fopen|Q_fopen|_wfopen)$/) {
+				# a literal mode with no w, a or + is a read; anything else is a write
+				if (!(match(after, /^[^;]*"[rb]+"[ \t]*\)/))) { wr[k] = t }
+			}
+			calls[k] = calls[k] " " t
+			rest = after
+		}
+	}
+	if (code ~ /^}/) { fn = "" }
+	# a registration: the name and the handler on the call own line
+	if (code ~ /(^|[^A-Za-z0-9_])Cmd_Add(Player)?Command[ \t]*\(/ && code ~ /^[ \t]/) {
+		kind = (code ~ /Cmd_AddPlayerCommand/) ? "player" : "plain"
+		if (match(code, /Cmd_Add(Player)?Command[ \t]*\([ \t]*"[^"]*"[ \t]*,[ \t]*[A-Za-z_0-9]+/)) {
+			s = substr(code, RSTART, RLENGTH)
+			h = s; sub(/^.*,[ \t]*/, "", h)
+			nm = s; sub(/^[^"]*"/, "", nm); sub(/".*$/, "", nm)
+			nreg++; rname[nreg] = nm; rh[nreg] = h; rfile[nreg] = file; rkind[nreg] = kind
+		} else {
+			print "error " file ":" FNR ": a command registration without a literal name and a handler name"
+		}
+	}
+}
+# the definition of name used from file: its own file, else its directory, else the only one
+function resolve(name, from,    n, a, i, dir, hit, cnt) {
+	if ((from SUBSEP name) in isdef) { return from }
+	n = split(defs[name], a, " ")
+	if (n == 0) { return "" }
+	dir = from; sub(/[^\/]*$/, "", dir)
+	cnt = 0
+	for (i = 1; i <= n; i++) {
+		d = a[i]; sub(/[^\/]*$/, "", d)
+		if (d == dir) { cnt++; hit = a[i] }
+	}
+	if (cnt == 1) { return hit }
+	if (cnt == 0 && n == 1) { return a[1] }
+	return "?"
+}
+# does the function k reach a write through the functions it calls
+function reach(k,    n, a, i, c, f, kk, from) {
+	if (k in wr) { return wr[k] }
+	if (k in seen) { return "" }
+	seen[k] = 1
+	split(k, kp, SUBSEP); from = kp[1]
+	n = split(calls[k], a, " ")
+	for (i = 1; i <= n; i++) {
+		if (a[i] ~ /^(Com_Printf|Com_VPrintf|Com_DPrintf|Com_Error|Sys_Error)$/) { continue }
+		# only the functions of the handler file are followed
+		if (!((from SUBSEP a[i]) in isdef)) { continue }
+		f = from
+		kk = f SUBSEP a[i]
+		c = reach(kk)
+		if (c != "") { return c " via " a[i] }
+	}
+	return ""
+}
+END {
+	for (r = 1; r <= nreg; r++) {
+		h = rh[r]
+		if (h == "NULL" || h == "0") { continue }
+		f = resolve(h, rfile[r])
+		if (f == "") {
+			print "error " rfile[r] ": the handler " h " of " rname[r] " is defined nowhere, so the check cannot read it"
+			continue
+		}
+		if (f == "?") {
+			print "error " rfile[r] ": the handler " h " of " rname[r] " is defined more than once, so the check cannot read it"
+			continue
+		}
+		delete seen
+		w = reach(f SUBSEP h)
+		if (w != "") { print "writer " rkind[r] " " rname[r] " " f " " h " " w }
+	}
+}
+'
+
+# writers ROOT: "writer <player|plain> <command> <file> <handler> <why>" for
+# each command whose handler writes, and "error ..." lines
+writers() {
+	(cd "$1" && find src -type f \( -name '*.c' -o -name '*.m' \) ! -path 'src/game/*' | sort) > "${tmpd:?}/wfiles"
+
+	if ! grep -qx 'src/client/cl_main.c' "${tmpd:?}/wfiles"; then
+		echo "error $1: no client sources to read the registrations from"
+		return 0
+	fi
+
+	if ! (cd "$1" && xargs awk "$writers_awk" < "${tmpd:?}/wfiles") > "${tmpd:?}/wout"; then
+		echo "error $1: the writer scan failed"
+		return 0
+	fi
+
+	sort -u "${tmpd:?}/wout"
+
+	# a scan that finds no writer at all, with setenv one of them, read nothing
+	if ! grep -q '^writer [a-z]* setenv ' "${tmpd:?}/wout"; then
+		echo "error $1: the writer scan did not find setenv"
+	fi
+}
 
 # scan ROOT: the registrations and readers under ROOT/src, one baseline-form
 # line each, and an "error ..." line for each registration it cannot read
@@ -178,8 +337,20 @@ scan() {
 # check ROOT BASELINE: 0 when ROOT/src matches BASELINE, else prints why
 check() {
 	scan "$1" > "${tmpd:?}/found"
-	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | sort -u > "${tmpd:?}/want"
+	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v '^open ' | sort -u > "${tmpd:?}/want"
 	rc=0
+
+	# 5: every writer is player-only or open by design, and nothing open is stale
+	writers "$1" > "${tmpd:?}/wfound"
+	grep '^error ' "${tmpd:?}/wfound" && rc=1
+	grep '^open ' "$2" | awk '{ print $2 }' | sort -u > "${tmpd:?}/wopen"
+	grep '^writer plain ' "${tmpd:?}/wfound" | awk '{ print $3 }' | sort -u > "${tmpd:?}/wplain"
+	comm -13 "${tmpd:?}/wopen" "${tmpd:?}/wplain" |
+		sed 's/^/  writes the environment or a file, and is neither player-only nor an open line: /'
+	comm -13 "${tmpd:?}/wopen" "${tmpd:?}/wplain" | grep -q . && rc=1
+	comm -23 "${tmpd:?}/wopen" "${tmpd:?}/wplain" |
+		sed 's/^/  open line for a command that is not a plain-registered writer: /'
+	comm -23 "${tmpd:?}/wopen" "${tmpd:?}/wplain" | grep -q . && rc=1
 
 	if grep '^error ' "${tmpd:?}/found"; then
 		rc=1
@@ -301,6 +472,34 @@ mutant macro-call fail src/client/keybind.c '
 { print }
 END { print "#define T_SRV Cbuf_ExecutingServerText"; print "static int"; print "T_Macro_f(void)"; print "{"; print "\treturn T_SRV();"; print "}" }'
 
+# a new handler that sets the environment, registered with the plain call
+# (FIX414)
+mutant env-writer-plain fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_env\", T_Env_f);" }
+END { print "static void"; print "T_Env_f(void)"; print "{"; print "\tputenv(\"T_A=b\");"; print "}" }'
+
+# setenv itself back on the plain call
+mutant setenv-plain fail src/client/cl_main.c '
+{ sub(/Cmd_AddPlayerCommand\("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL\)/, "Cmd_AddCommand(\"setenv\", CL_Setenv_f)"); print }'
+
+# a handler that opens a file for writing, one helper away in its own file
+mutant file-writer-plain fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_file\", T_File_f);" }
+END { print "static void"; print "T_Open_(void)"; print "{"; print "\tFILE *f = Q_fopen(\"x\", \"w\");"; print "\tfclose(f);"; print "}"; print "static void"; print "T_File_f(void)"; print "{"; print "\tT_Open_();"; print "}" }'
+
+# a handler the check cannot find fails closed
+mutant handler-unknown fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_none\", T_Nowhere_f);" }'
+
+# a handler that only reads a file is no writer
+mutant file-reader pass src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_read\", T_Read_f);" }
+END { print "static void"; print "T_Read_f(void)"; print "{"; print "\tFILE *f = Q_fopen(\"x\", \"rb\");"; print "\tfclose(f);"; print "}" }'
+
 # a comment that names the call is no reader
 mutant comment-only pass src/client/keybind.c '
 { print }
@@ -311,4 +510,4 @@ if [ "$failed" -ne 0 ]; then
 	exit 1
 fi
 
-echo "check-player-only-commands: ok ($(grep -c '^command \|^subcommand \|^cvar ' "$baseline") registrations, $(grep -c '^reader ' "$baseline") readers, $mutants mutants)"
+echo "check-player-only-commands: ok ($(grep -c '^command \|^subcommand \|^cvar ' "$baseline") registrations, $(grep -c '^reader ' "$baseline") readers, $(grep -c '^open ' "$baseline") open writers, $mutants mutants)"
