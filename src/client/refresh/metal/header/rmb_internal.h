@@ -144,6 +144,8 @@ typedef struct
 
 /* a view's request: render, the rule's answer; open, the effect's pass is; mask, the pipelines it needs. An RM_RTG_STAGE_READY_* */
 int rmb_rt_stage_set(rmb_rtstage_t *s, int render, int open, unsigned mask);
+/* HD6: output k of pipeline i is of format f from here on; a pipeline made for another is released, and made again by the next request */
+void rmb_rt_stage_format(rmb_rtstage_t *s, int i, int k, MTLPixelFormat f);
 /* the trace takes the request: 1 when this view is asked of the render stage */
 int rmb_rt_stage_begin(rmb_rtstage_t *s);
 /*
