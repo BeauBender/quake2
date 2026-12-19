@@ -62,12 +62,13 @@ These lines are the outer display's, and equal the row the table already has fro
 
 Any one of these gives the log line:
 
-- The device window's hinge slider (DeviceKit's `HingeSliderActionBarContent`), or a fold from
+- The device window's hinge slider (known here only by a name in Xcode's DeviceKit,
+  `HingeSliderActionBarContent`), or a fold from
   Simulator's Device menu as in TASK172's hand steps. Both need a window on the Mac's screen, which this
   card's run was not allowed to open, so neither was tried.
 - A Duo runtime whose test daemon supports the hinge. The UI test above then needs no window.
 - A real iPhone Duo, unfolded and held in landscape.
 
 Then read the last `Screen: window` line of `qconsole.log` with the device open. The row is its points,
-density and four insets. If the window is portrait there (TASK172 expects that the inner display may not
+density and four insets. If the window is portrait there (TASK172 says that the inner display does not
 honour the supported orientations), there is no landscape row to add, and the card's premise changes.
