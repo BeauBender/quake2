@@ -1869,7 +1869,20 @@ int rm_hdr_active(int mode, int retro);
 /* the colour targets' pixel format: RM_FMT_RGBA16F on the float16 path, RM_FMT_BGRA8 (stock) otherwise */
 #define RM_FMT_BGRA8 80     /* MTLPixelFormatBGRA8Unorm */
 #define RM_FMT_RGBA16F 115  /* MTLPixelFormatRGBA16Float */
+#define RM_FMT_RGBA16 110   /* MTLPixelFormatRGBA16Unorm */
 int rm_hdr_format(int active);
+
+/*
+ * A ray-traced light's texture and the limit of its channels (TASK196,
+ * HD6; mtl_light_clamp): RM_FMT_RGBA16 and exactly 1 on the stock path,
+ * RM_FMT_RGBA16F and RM_HDR_LIGHT_MAX on the float16 path. The light is an
+ * encoded value, as the lightmap is: 16 decodes to some 690 times SDR
+ * white, past any peak (r_hdr_peak's 16), and keeps the additive passes
+ * over it far from float16's infinity. Exact in float16.
+ */
+#define RM_HDR_LIGHT_MAX 16.0f
+int rm_hdr_light_format(int active);
+float rm_hdr_light_max(int active);
 
 /*
  * A present slot's target (FIX51) is kept for the next frame only at the

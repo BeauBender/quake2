@@ -437,29 +437,18 @@ mtl_rtdir_q(float r, float g, float b)
 /*
  * The light the resolve reads at a world pixel: the direct light raw (in
  * the lightmap's units, the sum over the lights the pixel sees) times the
- * exposure, each channel at most 1 (the 16-bit store's) and 0 for a value
- * that is not a number; alpha 1. No lightmap argument: the pixel's light
+ * exposure, each channel at most lim (HD6: 1, the 16-bit store's, on the
+ * stock path) and 0 for a value that is not a number; alpha 1. No lightmap argument: the pixel's light
  * is the traced light alone.
  */
 static inline mtl_rgba_t
-mtl_rtdir_light(float r, float g, float b, float exposure)
+mtl_rtdir_light(float r, float g, float b, float exposure, float lim)
 {
 	mtl_rgba_t c;
-	float v[3];
-	int k;
 
-	v[0] = r * exposure;
-	v[1] = g * exposure;
-	v[2] = b * exposure;
-
-	for (k = 0; k < 3; k++)
-	{
-		v[k] = (v[k] > 0.0f) ? ((v[k] < 1.0f) ? v[k] : 1.0f) : 0.0f;
-	}
-
-	c.r = v[0];
-	c.g = v[1];
-	c.b = v[2];
+	c.r = mtl_light_clamp(r * exposure, lim);
+	c.g = mtl_light_clamp(g * exposure, lim);
+	c.b = mtl_light_clamp(b * exposure, lim);
 	c.a = 1.0f;
 	return c;
 }

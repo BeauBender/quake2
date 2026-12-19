@@ -196,7 +196,7 @@ void rmb_rtao_close(void);
 
 /*
  * Before the G-buffer raster: the kernel's outputs at the render size w x
- * h (the AO, R8Unorm, and the light the resolve reads, RGBA16Unorm), and
+ * h (the AO, R8Unorm, and the light the resolve reads, rm_hdr_light_format), and
  * with div above 1 the traced AO at the reduced size (R8Unorm,
  * mtl_rtao_lo_size). 1 when the view can trace; 0 when the pass is not
  * open or they cannot be made.
