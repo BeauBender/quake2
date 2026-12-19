@@ -414,6 +414,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 	T_CHECK(Cmd_PlayerOnlyRefusal("in_probe", "pad") == NULL);
 
 	Cmd_RemoveCommand("upscale_textures");
+	Cmd_RemoveCommand("setenv");
 	Cmd_RemoveCommand("in_probe");
 	SZ_Clear(&cmd_text);
 }
