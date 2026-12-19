@@ -327,6 +327,12 @@ TEST(cmd_playeronly_baseline_equals_before)
 			continue;
 		}
 
+		if (!strcmp(name, "upscale_cancel"))
+		{
+			/* added after the trace (FIX409); test_upscale_cmd.c runs it */
+			continue;
+		}
+
 		entries++;
 		i = po_find(kind, name, n == 3 ? arg1 : NULL);
 

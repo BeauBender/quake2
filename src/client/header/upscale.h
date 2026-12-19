@@ -367,6 +367,9 @@ int CL_UpscalePathInGitTree(upscale_gitcache_t *cache, const char *path);
    sent (Cmd_AddPlayerCommand, TASK284) */
 #define UPSCALE_SERVER_REFUSAL "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n"
 
+/* upscale_cancel's, from the same registry (FIX409) */
+#define UPSCALE_CANCEL_SERVER_REFUSAL "upscale_cancel: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n"
+
 /*
  * 1 when the command may run: no demo plays (demo, cl.attractloop, nor
  * a local server in ss_demo, which `map x.dm2` starts with attractloop
