@@ -42,13 +42,19 @@ What stays stock:
   pin comparison.
 - With `r_hdr 1`, every value at or below SDR white is shown as it is
   today, within one 8-bit step where blends stack (the tone map is the
-  identity up to 1.0, section 2.3). Translucent surfaces blend
+  identity up to 1.0, section 2.3), but for a surface that a ray-traced
+  light of more than 1 falls on. There the stock path clips the light, not
+  the pixel, before the multiply by the texture; `r_hdr 1` keeps it (HD6),
+  so the surface is brighter, below white too: a light of 1.5 on an albedo
+  of 0.5 is 0.75 where it was 0.5. That is what section 2.3 asks for, and
+  it shows on a display without headroom as well. Translucent surfaces blend
   (`SourceAlpha`/`OneMinusSourceAlpha`, for example `rmb_resource.m` and
   `rmb_rtwater.m`): a `BGRA8Unorm` target rounds each blend to 8 bits,
   float16 keeps about 11 bits and rounds once at readback, so a pixel under
   one translucent layer can differ by one step (a reviewer's model: about 1
   pixel in 50 after one layer, 1 in 8 after two). Only what is clipped
-  today, the part of a pixel above white, becomes visible beyond that.
+  today, the part of a pixel or of a ray-traced light above 1, becomes
+  visible beyond that.
   `r_hdr 0` stays byte-identical; only `r_hdr 1` is affected.
 - No change to the renderer API (`API_VERSION` in
   [`ref.h`](../../src/client/vid/header/ref.h)), the protocol or the
@@ -170,9 +176,13 @@ values above white only where they exist:
    the light, far above any peak) under `r_hdr 1`. The forward pass keeps
    its clamp at 1, and so do the parts that are 8-bit by construction: a
    traced model's colour (gl1's 256-step tables) and the water's
-   reflections. The limit is one a view: in a view an effect lit, a pixel
-   it left alone can pass white too, where its lightmap under
-   `gl1_overbrightbits` does. Until HD4, HD2 turns MetalFX off
+   reflections. The limit of the light is one a view: in a view whose
+   light the sun, the AO or RT-primary wrote, a pixel it left alone can
+   pass white too, where its lightmap under `gl1_overbrightbits` does.
+   Each of them writes it on every frame it is on, so the limit does not
+   move from frame to frame. A dynamic light of `r_rt_shadows` is there on
+   some frames only, so it does not set the limit: its own light is added
+   to the pixel as it is without one. Until HD4, HD2 turns MetalFX off
    under `r_hdr 1` with the existing `rmb_fx_note`, since its formats are
    `BGRA8Unorm`.
 3. **Emissive surfaces** (`SURF_LIGHT` faces, the sky, lava): a gain above
@@ -361,7 +371,8 @@ The menu:
   that. So the recorded HDR scenario is the SDR fallback, and it differs
   from stock only where additive effects or RT terms exceeded white (where
   the stock path clipped the sum, the fallback clips after the tone map at
-  1.0), and by up to one 8-bit step where translucent blends stack (float16
+  1.0; a surface under a ray-traced light above 1 is brighter there below
+  white too, section 1), and by up to one 8-bit step where translucent blends stack (float16
   blends round once, section 1). So the `hdr` scenario is its own pin, not
   a stock-equals-except-highlights comparison. An `hdr` scenario under
   `scripts/pins/scenarios/` records it. Runs

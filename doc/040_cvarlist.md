@@ -960,10 +960,14 @@ skips it too.
   `r_rt_ao` over a bright lightmap, and all of the world's light in the
   *Ray traced* presentation, `r_presentation 3`). Without a ray-traced
   effect a surface is at most white, as at `0`; so are a traced model's
-  colour and what the water reflects. Everything at or below white looks
-  as it does at `0`. What is above white is rolled off to the peak in force
-  (`r_hdr_peak`, held to the display's headroom) by a tone map at the
-  end of the 3D view, before the HUD and the console, which stay at SDR
+  colour and what the water reflects. Where a ray-traced light on a
+  surface passes `1`, the brightest a lightmap gets, the surface is
+  brighter than at `0`, also where its colour stays below white: `0` cuts
+  the light to `1` before the texture darkens it, and `1` does not, so
+  this shows on a display without extended range too. Everything else at
+  or below white looks as it does at `0`. What is above white is rolled
+  off to the peak in force (`r_hdr_peak`, held to the display's headroom)
+  by a tone map at the end of the 3D view, before the HUD and the console, which stay at SDR
   white; the hue of a bright pixel is kept. On a display without
   extended range, or while the renderer has no headroom reading, the
   peak is `1.0` and the frame is shown clamped at SDR white. The

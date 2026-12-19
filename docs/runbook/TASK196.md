@@ -972,8 +972,9 @@ nothing was timed.
   hand it on does not compile. `mtl_light_clamp`: a value that is not a number and a negative one are
   0, infinity is the limit.
 - The back ends set it with the view: the fourth word of the sun's and of RT-primary's `sun` vector
-  (spare before), buffer 4 of RT-primary's accumulation and filter, and `rm_gb_resolve_t`'s first spare
-  word. No struct grew.
+  (spare before), buffer 4 of RT-primary's accumulation and filter, and `rm_gb_resolve_t`'s two spare
+  words: `lim`, the limit of the light the resolve reads (1 where that is the raster's own), and `top`,
+  the path's, for the light a resolve makes (the AO's) or adds (the shadows'). No struct grew.
 
 ### Each clamp and store on the light's path
 
@@ -983,8 +984,9 @@ nothing was timed.
 | `mtl_rtdir_light`, `mtl_rtsky_light`: RT-primary's direct light; the sky, the sun and the bounce added to it | the limit |
 | `mtl_rtp_light_ok`: a history above 1 was refused as bad | valid up to the limit |
 | `mtl_rtp_clamp` in `mtl_rtp_pixel`, `mtl_rtmt_pixel` and `mtl_rtpd_result`: RT-primary's accumulation, the models', the filter | the limit |
-| `mtl_rts_light`: a dynamic light over the light scaled all three channels down to 1 | scaled down to the limit; the alpha at most 1 as before |
-| `mtl_gb_resolve` (`mtl_world_lm_max`): the resolve, and the resolves of the AO and the shadows | the limit; 1 where no effect wrote the light |
+| `mtl_rts_light`: the store of a dynamic light in the light, all three channels scaled down to 1 | no resolve calls it (`mtl_rts_resolve` below does at `r_hdr 0`); a face seen in the water keeps it |
+| `mtl_gb_resolve` (`mtl_world_lm_max`): the resolve, and the AO's own | the limit; 1 where no effect wrote the light |
+| `mtl_rts_resolve`: the shadows' resolves (compute, render stage, joined with the AO) | the pixel at the limit it has without a dynamic light, plus the light's own resolve, the sum at most the path's limit |
 | `t_light` of the sun, the AO and RT-primary; RT-primary's `t_acc`; the sun's render-stage pipeline | `RGBA16Float` |
 | `rm_rtao_rs_texel` (was `rm_rtao_rs_u16`): the AO's render stage rounds as the texture it replaces | rounds to float16 |
 | RT-primary's histories, the shadows' term | `RGBA16Float` already |
@@ -994,9 +996,45 @@ nothing was timed.
 | The water's reflection textures (`RGBA8Unorm`), and the dynamic light on a reflected face | at most 1 |
 | `r_rt_direct_show`, `r_rt_sun_show`, `r_rt_ao_show` | development views: not changed |
 
-The limit is one a view, not one a pixel: in a view where an effect wrote the light, a pixel it did not
-light can pass white too, where its lightmap under `gl1_overbrightbits` does. With `r_rt_ao 1` alone that
-is the only way past white.
+The limit of the light is one a view, not one a pixel: in a view where an effect wrote the light, a
+pixel it did not light can pass white too, where its lightmap under `gl1_overbrightbits` does. With
+`r_rt_ao 1` alone that is the only way past white.
+
+The light is what is kept, not the pixel: a light of 1.5 on an albedo of 0.5 resolves to 0.75 under
+`r_hdr 1` and to 0.5 at `0`, so a surface under a ray-traced light above 1 is brighter below white too,
+with or without headroom. Plan 2.3 asks for it; its section 1 and `r_hdr`'s entry say it.
+
+### A dynamic light does not move the limit
+
+The shadows trace, and their resolve runs, only while a dynamic light is in the view
+(`RM_RTS_View` returns early on none). The first version gave that resolve the limit 16 for every pixel,
+so with `gl1_overbrightbits 2` a surface of lightmap 0.8 and albedo 0.9 went from 1 to 1.44 for as long
+as any light was in the frame, however far away.
+
+`mtl_rts_resolve` resolves the pixel at the limit it has without the light and adds the term's own
+resolve to it, the sum at most 16. A pixel without a term is the still view's bit for bit, whatever else
+is on, and the value falls to that one as the term does, with no ring where the light ends. At `r_hdr 0`
+the term goes through `R_BuildLightMap`'s store as on `main`. A term that is infinite is held to 1e30
+first, so the result is finite (it was not a number before, on `main` too); a negative one, or one that
+is not a number, adds nothing.
+
+Whether the sun, the AO or RT-primary can write the light on one frame and not on the next in an
+unchanged scene, by reading the code:
+
+- Each runs on cvars, the device, the presentation and the map (the sun: 2 % of the map's surfaces sky,
+  not of the view's), and on the frame's scene. None asks what is in the view, how many pixels it lit
+  or how long it took. The scene always holds the world, so it is built on every frame with a world.
+- `rmb_rtsun_trace`, `rmb_rtao_trace` and `rmb_rtdir_trace` return no light where the pass is closed,
+  an output is missing or of another size, or the command buffer, an encoder or the scene is not there:
+  a failed allocation, or no room in the frame's ring, after which the whole effect is missing from
+  that frame, not its limit alone.
+- A history reset is a word of the accumulation's uniforms: the pass runs and writes the light. Without
+  an accumulation RT-primary hands on the trace's light, of the same format and limit.
+- The AO makes its light in the resolve on the render stage, alone or joined with the shadows, and in
+  the compute pass where the shadows or the sun send it there. All of them have the path's limit.
+- Under RT-primary the dynamic lights are terms of its own light, at its limit with or without one.
+
+So only the shadows could, and the property above is theirs.
 
 For the sun's clamp a sum that is not a number gave 1 before and gives 0 now, and a negative sum was
 kept and is 0 now; neither can be reached (the lightmap, the colour, the visibility and N.L are finite
@@ -1012,22 +1050,52 @@ models share; the sun's and the AO's histories restart.
 ### Tests and mutants
 
 - `tests/metal/rm_hdrlight_test.c`: the decision, each clamp at both limits, and a sweep in which the
-  limit 1 gives what the limit 16 gives held to 1, bit for bit. 35 mutants, at least one a channel of
-  each clamp. The existing host tests pass with `1.0f` added to their calls and no expected value
-  changed.
-- 29 lines that hand the limit on are pinned in their functions, each with a mutant.
+  limit 1 gives what the limit 16 gives held to 1, bit for bit; and the property of the shadows'
+  resolve, in every environment and at both limits of the light: no term, terms from 1e-6 to 1000, an
+  infinite one. 52 mutants, at least one a channel of each clamp and one a clause of `mtl_rts_resolve`,
+  the per-view and the per-pixel switch of the limit among them. The existing host tests pass with
+  `1.0f` added to their calls and no expected value changed.
+- 36 lines that hand the limit on are pinned in their functions, each with a mutant, the water's call
+  of the stock store, which takes none, among them. A search for every caller of a function that takes
+  the limit, every reader of the words that carry it and every caller of `rm_hdr_light_max` and
+  `rm_hdr_light_format` found no other line without a pin or a mutant of the GPU probe, but the copy of
+  RT-primary's view that the traced models' pass is handed (`rmb_rtdir_frame`, the whole struct).
+- The traced models' pass and its accumulation (`rm_rtmodel.metal`, `rm_rtmtemporal.metal`) have no GPU
+  case: they need an alias model in the scene. The host test holds their arithmetic, and text pins
+  their calls.
 - `tests/metal/rmb_light_probe.m`: the real back ends on the GPU, an 8 x 8 view, no window. Fourteen
   cases (no effect; the sun, accumulated, filtered, at half size, on the render stage at both sizes; the
   AO, with the sun, with its own resolve; RT-primary, under a dynamic light, accumulated, filtered) each
   run `r_hdr` 0, 1, 0, 1 and read a resolved pixel: at most 1 at 0, about 3 under 1 where the sun
-  reaches it. Every light and every pipeline drawing one must be of the format in force. 17 mutants of
-  the back ends.
+  reaches it. Every light and every pipeline drawing one must be of the format in force. Five more cases
+  are the shadows' (compute, with the AO, with the sun; on the render stage, alone and joined with the
+  AO), over a lightmap of 0.8 and an albedo of 0.9 at scale 2, each with no light, one out of reach, a
+  faint one and a near one. Alone, under `r_hdr 1`, they read 1.0000, 1.0000, 1.0068 and 2.7871; before
+  the fix 1.0000, 1.4365, 1.4434 and 3.2246, which the probe fails. 18 mutants of the back ends.
 
 Run by hand, outside the repository, with the shaders compiled as the Makefile compiles them:
 
 - The shared functions of `main` and of the branch at the limit 1 gave the same bits, on the CPU (38.8
   million results) and on the GPU (1048576 threads of 16 rounds), and different ones at the limit 16.
 - 14 mutants of the shaders' own hand-on lines, one a run, each failed the GPU probe.
+- The shadows' resolve on the GPU, 16.8 million pixels: at `r_hdr 0` the bits of `main`'s functions;
+  under `r_hdr 1` without a term the bits of the resolve without one, at both limits; finite with an
+  infinite term and with one that is not a number.
+- Seven mutants of the shadows' and the AO's hand-on lines in the shaders, each failed the GPU probe.
+
+### What the two scenarios draw
+
+By the shipped headers (`mtl_rtsun_light` and `mtl_rtsun_gated`; `mtl_rtdir_contrib`, `mtl_rtdir_light`
+and `mtl_rtsky_light`), at the limit 16:
+
+- `rt-sun-hdr`: over every lightmap level below `r_rt_sunfloor 0.5`, every visibility and N.L up to 1,
+  the light is at most 0.8480 at `rt-sun`'s `r_rt_sunscale 0.35`, so the recording would have passed with
+  the sun still cut to 1. At the scenario's `2` it is at most 2.4980, and on a floor under the default
+  sun (pitch 55) 1.6383 over a black lightmap. The demo's frames see the sun on `base2`
+  ([TASK189](TASK189.md): 9888 lit pixels at the floor 0.5 on frame 648).
+- `rtprimary-hdr`: no such bound, and its cvars are unchanged. At `base2`'s fitted exposure, 1.4609, one
+  light of intensity 300 facing the surface gives 1.5354 at 32 units and 1.3520 at 64, one of 200 gives
+  1.0541 at 16, and up to 16 lights, the sky (1 at most), the bounce and the sun (0.35) are added.
 
 ### Left
 
