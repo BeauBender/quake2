@@ -339,19 +339,19 @@ CL_Setenv_f(void)
 
 	if (argc > 2)
 	{
-		char buffer[1000];
+		char value[1000];
 		int i;
 
-		Q_strlcpy(buffer, Cmd_Argv(1), sizeof(buffer));
-		Q_strlcat(buffer, "=", sizeof(buffer));
+		value[0] = '\0';
 
 		for (i = 2; i < argc; i++)
 		{
-			Q_strlcat(buffer, Cmd_Argv(i), sizeof(buffer));
-			Q_strlcat(buffer, " ", sizeof(buffer));
+			Q_strlcat(value, Cmd_Argv(i), sizeof(value));
+			Q_strlcat(value, " ", sizeof(value));
 		}
 
-		if (putenv(buffer))
+		/* setenv copies; putenv would keep a pointer to the stack */
+		if (setenv(Cmd_Argv(1), value, 1))
 		{
 			Com_Printf("%s: putenv is failed: %s\n",
 				__func__, strerror(errno));
@@ -670,7 +670,8 @@ CL_InitLocal(void)
 	Cmd_AddCommand("rcon", CL_Rcon_f);
 	Cmd_AddCommand("packet", CL_Packet_f);
 
-	Cmd_AddCommand("setenv", CL_Setenv_f);
+	/* player-only: a server's or a demo's line is refused (FIX414) */
+	Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
 
 	Cmd_AddCommand("precache", CL_Precache_f);
 
