@@ -279,3 +279,13 @@ The check builds the suite in a scratch tree that held only `Makefile`,
 `tests/baselines/player-only-commands.txt` was missing and the test's `fopen`
 returned NULL. The check now copies that file into the tree; a missing file
 still fails (the `cp` fails under `set -e`, and the test keeps its `T_CHECK`).
+
+## Later: `setenv` and the open writers (FIX414)
+
+`setenv` joined the baseline as a `command` line: a server's line set the
+client's environment, and a lazy reader of a variable (`MGL_READBACK_DUMP`)
+took it later. The baseline now also holds `open <name> <reason>` lines, the
+commands whose handler writes the environment or a file that a server may still
+run; `tests/check-player-only-commands.sh` requires every such command to be
+player-only or one of them (`docs/runbook/FIX414.md`). The equality proof
+skips `open` lines as it skips `reader` lines.

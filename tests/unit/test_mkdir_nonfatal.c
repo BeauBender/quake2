@@ -293,7 +293,7 @@ TEST(mkdir_download_directory_held_by_a_file)
 	make_file(path);
 
 	status = t_expect_exit(download_child, NULL, out, sizeof(out));
-	survived(status, out, "Failed to open");
+	survived(status, out, "Could not make the directory for players/t299dl/skin.tmp");
 	Sys_Remove(path);
 }
 

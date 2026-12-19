@@ -30,6 +30,8 @@
 #include "../../src/client/sound/header/local.h"
 #include "stub_client.h"
 
+extern qboolean s_active;
+
 static byte msgbuf[65536];
 
 /* The message a server sends for one frame carrying the entities 1..count,
@@ -708,4 +710,100 @@ TEST(cl_time_clamp_edges)
 	T_EQ_INT(time_after_frame_ten(899), 900);
 	T_EQ_INT(time_after_frame_ten(950), 950);
 	T_EQ_INT(time_after_frame_ten(-5), 900);
+}
+
+/* A start-sound for entity ent with SND_POS, then an svc_print. The server
+   sends entity numbers up to 4095 when maxentities is raised (sv_send.c
+   SND_MAX_ENTNUM, upstream 474b2d8d2), and the sound sinks bound them by
+   cl_numentities, so the parser must read the whole record. Returns what
+   the parser printed. */
+static const char *
+start_sound_then_print(int ent)
+{
+	static int fake_sfx;
+	vec3_t p = {100, 200, 300};
+
+	reset_client();
+	cl.sound_precache[1] = (struct sfx_s *)&fake_sfx;
+
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_sound);
+	MSG_WriteByte(&net_message, SND_ENT | SND_POS);
+	MSG_WriteByte(&net_message, 1);
+	MSG_WriteShort(&net_message, (ent << 3) | 1);
+	MSG_WritePos(&net_message, p);
+	MSG_WriteByte(&net_message, svc_print);
+	MSG_WriteByte(&net_message, PRINT_HIGH);
+	MSG_WriteString(&net_message, "after the sound\n");
+	MSG_BeginReading(&net_message);
+
+	t_console_reset();
+	CL_ParseServerMessage();
+
+	return t_console();
+}
+
+/* FIX28 H3 declined: entity numbers MAX_EDICTS and 4095 are not refused,
+   the message after the sound stays readable and nothing is dropped. */
+TEST(cl_sound_large_entity_keeps_stream)
+{
+	T_CHECK(strstr(start_sound_then_print(MAX_EDICTS - 1), "after the sound") != NULL);
+	T_CHECK(strstr(start_sound_then_print(MAX_EDICTS), "after the sound") != NULL);
+	T_CHECK(strstr(start_sound_then_print(4095), "after the sound") != NULL);
+}
+
+/* A truncated svc_sound (the message ends where the sound number would
+   be) is a dropped connection, not a read of cl.sound_precache[-1]
+   (FIX283). An earlier check already catches it; this pins it. */
+TEST(cl_sound_truncated_packet_dropped)
+{
+	reset_client();
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_sound);
+	MSG_WriteByte(&net_message, 0);
+	MSG_BeginReading(&net_message);
+
+	T_EXPECT_DROP(CL_ParseServerMessage());
+	T_CONSOLE_HAS("unexpected message end");
+}
+
+/* A refused entity still consumes the packet's position (SND_POS): the
+   svc_layout that follows is read as the next command (FIX283). */
+TEST(cl_sound_refused_entity_reads_whole_packet)
+{
+	/* A started sound system and a precached sound, so that without
+	   the refusal S_StartSound reaches S_LoadSound, which says it
+	   could not load the file under developer. */
+	static sfx_t fake_sfx;
+	sndstarted_t saved_started = sound_started;
+	qboolean saved_active = s_active;
+	float saved_developer = developer->value;
+
+	reset_client();
+	memset(&fake_sfx, 0, sizeof(fake_sfx));
+	strcpy(fake_sfx.name, "fix283refused.wav");
+	cl.sound_precache[1] = &fake_sfx;
+	sound_started = SS_SDL;
+	s_active = true;
+	developer->value = 1;
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_sound);
+	MSG_WriteByte(&net_message, SND_ENT | SND_POS);
+	MSG_WriteByte(&net_message, 1);
+	MSG_WriteShort(&net_message, -8);
+	MSG_WriteShort(&net_message, 100);
+	MSG_WriteShort(&net_message, 200);
+	MSG_WriteShort(&net_message, 300);
+	MSG_WriteByte(&net_message, svc_layout);
+	MSG_WriteString(&net_message, "after");
+	MSG_BeginReading(&net_message);
+
+	t_console_reset();
+	CL_ParseServerMessage();
+	sound_started = saved_started;
+	s_active = saved_active;
+	developer->value = saved_developer;
+	T_CONSOLE_HAS("incorrect channel");
+	T_CHECK(strstr(t_console(), "fix283refused") == NULL);
+	T_CHECK(strcmp(cl.layout, "after") == 0);
 }

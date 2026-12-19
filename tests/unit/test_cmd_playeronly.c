@@ -240,6 +240,7 @@ static const struct
 	const char *kind, *name, *arg1, *line;
 } po_before[] = {
 	{ "command", "import_md5", NULL, "import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
+	{ "command", "setenv", NULL, CL_SETENV_SERVER_REFUSAL },
 	{ "command", "upscale_textures", NULL, "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
 	{ "subcommand", "in_probe", "script", "in_probe: a server may not start a script\n" },
 	{ "cvar", "nextdemo", NULL, "nextdemo may not be set by the server.\n" },
@@ -294,6 +295,13 @@ TEST(cmd_playeronly_baseline_equals_before)
 	}
 
 	Cmd_AddPlayerCommand("upscale_textures", T_Stand_f, UPSCALE_SERVER_REFUSAL);
+
+	/* the real setenv, when test_cl_setenv.c ran first */
+	if (!Cmd_Exists("setenv"))
+	{
+		Cmd_AddPlayerCommand("setenv", T_Stand_f, CL_SETENV_SERVER_REFUSAL);
+	}
+
 	Cmd_AddCommand("in_probe", T_Stand_f);
 	Cmd_AddPlayerSubcommand("in_probe", "script",
 		"in_probe: a server may not start a script\n");
@@ -313,7 +321,8 @@ TEST(cmd_playeronly_baseline_equals_before)
 		arg1[0] = 0;
 		n = sscanf(buf, "%63s %63s %63s", kind, name, arg1);
 
-		if (n < 2 || kind[0] == '#' || !strcmp(kind, "reader"))
+		if (n < 2 || kind[0] == '#' || !strcmp(kind, "reader") ||
+			!strcmp(kind, "open"))
 		{
 			continue;
 		}
@@ -366,7 +375,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 			run_server(line);
 			T_EQ_INT(stand_runs, 1);
 		}
-		else if (strcmp(name, "import_md5"))
+		else if (strcmp(name, "import_md5") && strcmp(name, "setenv"))
 		{
 			Com_sprintf(line, sizeof(line), "%s\n", name);
 			run_player(line);
@@ -405,6 +414,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 	T_CHECK(Cmd_PlayerOnlyRefusal("in_probe", "pad") == NULL);
 
 	Cmd_RemoveCommand("upscale_textures");
+	Cmd_RemoveCommand("setenv");
 	Cmd_RemoveCommand("in_probe");
 	SZ_Clear(&cmd_text);
 }

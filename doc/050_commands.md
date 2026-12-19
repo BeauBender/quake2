@@ -61,11 +61,15 @@ original clients (Vanilla Quake II) commands are still in place.
 * **metal_hdr_info**: The Metal renderer only. Prints the state of its
   layer for `r_hdr`: the pixel format (`BGRA8Unorm`, or `RGBA16Float`
   under `r_hdr 1`), the colour space's name (`none` when the layer has
-  none), whether extended dynamic range is on, and the display's headroom
-  now and its potential, which read `unavailable` until the renderer
-  reads them; then, on a second line, the peak in force (`r_hdr_peak`
-  held to the headroom, `1.00` without one). It only reads; it changes
-  nothing.
+  none), whether extended dynamic range is on, and the headroom of the
+  screen the window is on, as multiples of SDR white: now, its potential
+  (`1.00` for a display without extended range) and its reference
+  (`none` for a display without a reference mode; macOS only), each
+  `unavailable` when there is no reading (no screen found; always on
+  Apple TV and visionOS). macOS raises the headroom now above `1.00` only
+  while a layer with extended dynamic range is on screen. Then, on a
+  second line, the peak in force (`r_hdr_peak` held to the headroom now,
+  `1.00` without one). It only reads; it changes nothing.
 
 * **metal_hdr_probe <x> <y>**: The Metal renderer only. Reads the pixel
   at `x`, `y` (whole numbers from the top left, held to the drawable's
@@ -169,6 +173,12 @@ original clients (Vanilla Quake II) commands are still in place.
 * **screenshot <tga>**: Writes the current frame to `scrnshot/q2_NNNN.tga`
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is
   optional and, if given, must be `tga`.
+
+* **setenv <name> <value>**: Sets an environment variable of the client
+  process (`setenv <name>` prints it). The value stays for the life of the
+  process, so what reads it later (the `MGL_*` variables of the Metal shim,
+  say) sees it. It is refused from a server's or a demo's text: a server's
+  line that names it prints the refusal and sets nothing.
 
 * **optimize run [name] | cancel | report | undo**: The settings
   optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
