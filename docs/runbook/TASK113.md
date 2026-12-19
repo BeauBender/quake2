@@ -10,7 +10,9 @@ done here and stay unchecked: a child card holds them.
 
 - `r_rt_denoiser` is archived, `1` by default. It is read as the video menu reads it: below `1`
   off, from `1` bilateral, from `2` MetalFX, a value that is not finite `0`
-  (`rm_dn_of`, `rm_metalfx.c`). It is read through `RM_Effect`, so the A/B harness's B side
+  (`rm_dn_of`, `rm_metalfx.c`). Until TASK260 this was a claim with two copies behind it, and they
+  disagreed on `+inf` (the menu read MetalFX, the renderer off); both now call the one reader,
+  `common/rm_dn_reader.h` (`docs/runbook/TASK260.md`). It is read through `RM_Effect`, so the A/B harness's B side
   carries it, and it is classified a setting in `rm_rtgate.c` (it traces no ray).
 - **Value 2 overlays and writes nothing** (plan call P2). `RM_Effect` (`rm_main.c`) reads
   `r_metalfx` as `3` while an effect is wanted and no development view is on, and

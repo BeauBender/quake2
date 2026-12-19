@@ -22,6 +22,10 @@
  * - Every zone lies inside the safe rectangle (an iPhone's and two
  *   iPads', at the scales 0.5, 1 and 2, mirrored or not), none overlaps
  *   another, and the mirror is exact.
+ * - The overlay is drawn over the hit zones (FIX210): with a safe-area
+ *   inset (four device windows) every zone's corners land in viddef where
+ *   ref_metal's frame puts the points a finger hits; with no inset the
+ *   rectangles are the ones drawn before.
  *
  * Not proven here: the SDL glue (the virtual joystick, the events), see
  * the TASK150 runbook.
@@ -614,37 +618,6 @@ TEST(touch_an_empty_safe_rectangle_gives_no_zone)
 	}
 }
 
-TEST(touch_default_bindings_are_the_gamepad_set)
-{
-	static const char *const want[][2] = {
-		{ "TRIG_RIGHT", "+attack" },
-		{ "BTN_SOUTH", "+moveup" },
-		{ "BTN_EAST", "+movedown" },
-		{ "BTN_NORTH", "weapnext" },
-		{ "BTN_WEST", "invuse" },
-		{ "SHOULDR_LEFT", "weapprev" },
-		{ "SHOULDR_RIGHT", "weapnext" },
-		{ "BTN_BACK", "inven" },
-		{ "BTN_MISC1", "toggleconsole" }
-	};
-	const char *key, *cmd;
-	int i, n = (int)(sizeof(want) / sizeof(want[0]));
-
-	for (i = 0; i < n; i++)
-	{
-		key = cmd = NULL;
-		T_REQUIRE(Touch_DefaultBind(i, &key, &cmd));
-		T_EQ_STR(key, want[i][0]);
-		T_EQ_STR(cmd, want[i][1]);
-	}
-
-	/* past the end, and before it: none, and the outputs untouched */
-	key = cmd = NULL;
-	T_CHECK(!Touch_DefaultBind(n, &key, &cmd));
-	T_CHECK(!Touch_DefaultBind(-1, &key, &cmd));
-	T_CHECK(key == NULL && cmd == NULL);
-}
-
 /*
  * ---- TASK151: the overlay, the menu mode, and the rules moved out of the iOS glue ----
  */
@@ -839,7 +812,7 @@ TEST(touch_drawables_at_rest_lie_in_the_safe_rectangle_and_do_not_overlap)
 
 					t_setup(screens[s], scales[k], swap);
 					Touch_SetMode(&T, mode);
-					n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+					n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 					/* the game: seven buttons and two rings; a menu: the pad and the console button */
 					T_EQ_INT(n, mode ? 7 : 9);
@@ -866,15 +839,15 @@ TEST(touch_drawables_are_bounded_by_the_room_given)
 	touch_draw_t d[TOUCH_MAX_DRAW];
 
 	t_setup(screens[0], 1.0f, 0);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, 3), 3);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, 0), 0);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, -4), 0);
-	T_EQ_INT(Touch_Drawables(&T, 0, NULL, 5), 0);
+	T_EQ_INT(Touch_Drawables(&T, d, 3), 3);
+	T_EQ_INT(Touch_Drawables(&T, d, 0), 0);
+	T_EQ_INT(Touch_Drawables(&T, d, -4), 0);
+	T_EQ_INT(Touch_Drawables(&T, NULL, 5), 0);
 
 	/* two sticks held: still within the largest list */
 	Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
 	Touch_Down(&T, 2, cx(TZ_LOOK), cy(TZ_LOOK));
-	T_CHECK(Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW) <= TOUCH_MAX_DRAW);
+	T_CHECK(Touch_Drawables(&T, d, TOUCH_MAX_DRAW) <= TOUCH_MAX_DRAW);
 }
 
 TEST(touch_a_pressed_button_is_marked_and_released_after_the_finger_lifts)
@@ -894,7 +867,7 @@ TEST(touch_a_pressed_button_is_marked_and_released_after_the_finger_lifts)
 			t_setup(screens[0], 1.0f, 0);
 			Touch_SetMode(&T, mode);
 			Touch_Down(&T, 1, cx(zs[i]), cy(zs[i]));
-			n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 			at = t_find(d, n, T.layout.zone[zs[i]]);
 			T_REQUIRE(at >= 0);
 
@@ -905,7 +878,7 @@ TEST(touch_a_pressed_button_is_marked_and_released_after_the_finger_lifts)
 
 			/* a finger that slid off its button: the button is released */
 			Touch_Motion(&T, 1, T.layout.safe.x - 5.0f, T.layout.safe.y - 5.0f);
-			n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 			for (j = 0; j < n; j++)
 			{
@@ -913,7 +886,7 @@ TEST(touch_a_pressed_button_is_marked_and_released_after_the_finger_lifts)
 			}
 
 			Touch_Up(&T, 1);
-			n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 			for (j = 0; j < n; j++)
 			{
@@ -939,7 +912,7 @@ TEST(touch_a_held_stick_draws_its_ring_where_the_finger_went_down_and_a_knob)
 		Touch_Down(&T, 1, ox, oy);
 		Touch_Motion(&T, 1, ox + r * 0.5f, oy);
 
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 		rings = knobs = held = 0;
 
 		for (i = 0; i < n; i++)
@@ -974,7 +947,7 @@ TEST(touch_a_held_stick_draws_its_ring_where_the_finger_went_down_and_a_knob)
 		T_EQ_INT(knobs, 1);
 
 		Touch_Up(&T, 1);
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 		T_EQ_INT(n, 9);
 
 		for (i = 0; i < n; i++)
@@ -994,7 +967,7 @@ TEST(touch_a_ring_held_at_the_edge_stays_inside_the_safe_rectangle)
 		t_setup(screens[s], 2.0f, 0);
 		Touch_Down(&T, 1, T.layout.zone[TZ_MOVE].x, T.layout.zone[TZ_MOVE].y);
 		Touch_Motion(&T, 1, T.layout.zone[TZ_MOVE].x - 500.0f, T.layout.zone[TZ_MOVE].y - 500.0f);
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 		T_CHECK(n > 0);
 
 		for (i = 0; i < n; i++)
@@ -1004,19 +977,288 @@ TEST(touch_a_ring_held_at_the_edge_stays_inside_the_safe_rectangle)
 	}
 }
 
-TEST(touch_a_physical_gamepad_in_use_empties_the_list_in_both_modes)
+/* TASK330: the controls are shown while touch is the only input. */
+TEST(touch_shown_only_while_touch_is_the_only_input)
+{
+	static const struct
+	{
+		int pad_used, pad_coming, keyboard, in_menu, shown;
+	} rows[16] = {
+		/* a physical controller is in use, or none is: never, as before */
+		{ 0, 0, 0, 0, 0 }, { 0, 0, 0, 1, 0 }, { 0, 0, 1, 0, 0 }, { 0, 0, 1, 1, 0 },
+		{ 0, 1, 0, 0, 0 }, { 0, 1, 0, 1, 0 }, { 0, 1, 1, 0, 0 }, { 0, 1, 1, 1, 0 },
+		/* touch alone: in the game and in a menu */
+		{ 1, 0, 0, 0, 1 }, { 1, 0, 0, 1, 1 },
+		/* a keyboard: in a menu only */
+		{ 1, 0, 1, 0, 0 }, { 1, 0, 1, 1, 1 },
+		/* a controller about to take over: nowhere */
+		{ 1, 1, 0, 0, 0 }, { 1, 1, 0, 1, 0 }, { 1, 1, 1, 0, 0 }, { 1, 1, 1, 1, 0 }
+	};
+	int i;
+
+	for (i = 0; i < 16; i++)
+	{
+		T_EQ_INT(Touch_Shown(rows[i].pad_used, rows[i].pad_coming, rows[i].keyboard, rows[i].in_menu),
+				rows[i].shown);
+	}
+}
+
+/* what sdl3.c does once a frame: the devices connected now, and where the keys go */
+static int
+t_devices(int keyboards, int controllers, int menu)
 {
 	touch_draw_t d[TOUCH_MAX_DRAW];
-	int mode;
 
-	for (mode = 0; mode < 2; mode++)
+	Touch_SetMode(&T, menu);
+	Touch_SetShown(&T, Touch_Shown(controllers == 0, 0, keyboards > 0, menu));
+	return Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
+}
+
+/* a finger goes down on a zone and lifts: whether anything was pressed */
+static int
+t_presses(int zone)
+{
+	int axes[TOUCH_NUM_AXES], i, any;
+	uint32_t buttons;
+
+	Touch_Down(&T, 77, cx(zone), cy(zone));
+	Touch_Motion(&T, 77, cx(zone) + 4.0f, cy(zone));
+	Touch_Output(&T, axes, &buttons);
+	Touch_Up(&T, 77);
+
+	for (i = 0, any = buttons != 0; i < TOUCH_NUM_AXES; i++)
 	{
-		t_setup(screens[0], 1.0f, 0);
-		Touch_SetMode(&T, mode);
-		T_CHECK(Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW) > 0);
-		T_EQ_INT(Touch_Drawables(&T, 1, d, TOUCH_MAX_DRAW), 0);
-		T_EQ_INT(Touch_Drawables(&T, -1, d, TOUCH_MAX_DRAW), 0);
+		any |= axes[i] != 0;
 	}
+
+	return any;
+}
+
+TEST(touch_shown_follows_each_device_that_is_connected_or_removed)
+{
+	static const struct
+	{
+		const char *what;
+		int keyboards, controllers, shown;
+	} steps[] = {
+		{ "start with a keyboard", 1, 0, 0 },
+		{ "the keyboard removed", 0, 0, 1 },
+		{ "a keyboard connected later", 1, 0, 0 },
+		{ "a second keyboard", 2, 0, 0 },
+		{ "one of two keyboards removed", 1, 0, 0 },
+		{ "the other one removed", 0, 0, 1 },
+		{ "a controller connected", 0, 1, 0 },
+		{ "a keyboard beside it", 1, 1, 0 },
+		{ "the controller removed, the keyboard stays", 1, 0, 0 },
+		{ "the controller back", 1, 1, 0 },
+		{ "the keyboard removed, the controller stays", 0, 1, 0 },
+		{ "both gone in the background", 0, 0, 1 },
+		{ "both connected in the background", 1, 1, 0 },
+		{ "touch alone again", 0, 0, 1 }
+	};
+	size_t i;
+
+	t_setup(screens[1], 1.0f, 0);
+
+	for (i = 0; i < sizeof(steps) / sizeof(steps[0]); i++)
+	{
+		/* a menu is touched with or without a keyboard, not beside a controller */
+		const int in_menu = steps[i].controllers == 0;
+		char got[128], want[128];
+		int z, game, menu, pressed = 0, menu_pressed = 0;
+
+		game = t_devices(steps[i].keyboards, steps[i].controllers, 0) > 0;
+
+		for (z = 0; z < TZ_COUNT; z++)
+		{
+			pressed += t_presses(z);
+		}
+
+		menu = t_devices(steps[i].keyboards, steps[i].controllers, 1) > 0;
+
+		for (z = TZ_CONSOLE; z < TZ_ALL; z++)
+		{
+			menu_pressed += t_presses(z);
+		}
+
+		snprintf(got, sizeof(got), "%s: game drawn %d, %d react; menu drawn %d, %d react",
+				steps[i].what, game, pressed, menu, menu_pressed);
+		snprintf(want, sizeof(want), "%s: game drawn %d, %d react; menu drawn %d, %d react",
+				steps[i].what, steps[i].shown, steps[i].shown ? TZ_COUNT : 0,
+				in_menu, in_menu ? TZ_ALL - TZ_CONSOLE : 0);
+		T_EQ_STR(got, want);
+	}
+}
+
+/* nothing pressed, no axis off its rest */
+static int
+t_at_rest(void)
+{
+	int axes[TOUCH_NUM_AXES], i;
+	uint32_t buttons;
+
+	Touch_Output(&T, axes, &buttons);
+
+	for (i = 0; i < TOUCH_NUM_AXES; i++)
+	{
+		if (axes[i])
+		{
+			return 0;
+		}
+	}
+
+	return buttons == 0;
+}
+
+TEST(touch_hidden_a_held_control_is_released_and_its_finger_presses_nothing_on_return)
+{
+	t_setup(screens[1], 1.0f, 0);
+	T_CHECK(t_devices(0, 0, 0) > 0);
+
+	/* run, look, fire and jump */
+	Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+	Touch_Motion(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE) - 50.0f);
+	Touch_Down(&T, 2, cx(TZ_LOOK), cy(TZ_LOOK));
+	Touch_Motion(&T, 2, cx(TZ_LOOK) + 50.0f, cy(TZ_LOOK));
+	Touch_Down(&T, 3, cx(TZ_FIRE), cy(TZ_FIRE));
+	Touch_Down(&T, 4, cx(TZ_JUMP), cy(TZ_JUMP));
+	T_CHECK(!t_at_rest());
+
+	/* shown on every frame: a held control stays held */
+	T_CHECK(t_devices(0, 0, 0) > 0);
+	T_CHECK(!t_at_rest());
+
+	T_EQ_INT(t_devices(1, 0, 0), 0);
+	T_CHECK(t_at_rest());
+
+	/* a finger that goes down while they are hidden */
+	Touch_Down(&T, 5, cx(TZ_CROUCH), cy(TZ_CROUCH));
+	T_CHECK(t_at_rest());
+
+	/* they are back, all five still on the glass, and move */
+	T_CHECK(t_devices(0, 0, 0) > 0);
+	T_CHECK(t_at_rest());
+	Touch_Motion(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE) - 20.0f);
+	Touch_Motion(&T, 3, cx(TZ_FIRE) + 1.0f, cy(TZ_FIRE));
+	Touch_Motion(&T, 5, cx(TZ_CROUCH) + 1.0f, cy(TZ_CROUCH));
+	T_CHECK(t_at_rest());
+
+	/* lifted and put down again: pressed */
+	Touch_Up(&T, 3);
+	Touch_Down(&T, 3, cx(TZ_FIRE), cy(TZ_FIRE));
+	T_CHECK(!t_at_rest());
+}
+
+TEST(touch_hidden_a_menu_control_held_with_a_keyboard_is_released_in_the_game)
+{
+	t_setup(screens[1], 1.0f, 0);
+	T_CHECK(t_devices(1, 0, 1) > 0);
+	Touch_Down(&T, 1, cx(TZM_OK), cy(TZM_OK));
+	T_CHECK(!t_at_rest());
+
+	T_EQ_INT(t_devices(1, 0, 0), 0);
+	T_CHECK(t_at_rest());
+
+	T_CHECK(t_devices(1, 0, 1) > 0);
+	Touch_Motion(&T, 1, cx(TZM_OK) + 1.0f, cy(TZM_OK));
+	T_CHECK(t_at_rest());
+}
+
+static touch_tap_t tap;
+
+/* Command down or up, unbound, from a keyboard, on iOS */
+static int
+t_command(int down, uint64_t ms)
+{
+	return Touch_CommandTap(&tap, 1, 1, 1, down, 0, ms);
+}
+
+/* any other key */
+static int
+t_other(int down, uint64_t ms)
+{
+	return Touch_CommandTap(&tap, 1, 0, 1, down, 0, ms);
+}
+
+TEST(touch_keyboard_a_command_tap_alone_is_escape)
+{
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(t_command(1, 1000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 1000 + TOUCH_TAP_MS), TOUCH_TAP_ESCAPE);
+
+	/* each tap is one, and a release without its press is none */
+	T_EQ_INT(t_command(0, 1510), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(1, 2000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 2000), TOUCH_TAP_ESCAPE);
+
+	/* a key held before it (Shift for the console, W) and its release are no chord */
+	T_EQ_INT(t_other(1, 3000), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(1, 3010), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_other(0, 3020), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(0, 3030), TOUCH_TAP_ESCAPE);
+}
+
+TEST(touch_keyboard_a_command_chord_or_a_long_press_is_not_escape)
+{
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(t_command(1, 1000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 1001 + TOUCH_TAP_MS), TOUCH_TAP_TAKE);
+
+	T_EQ_INT(t_command(1, 2000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_other(1, 2010), TOUCH_TAP_PASS);
+	T_EQ_INT(t_other(0, 2020), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(0, 2030), TOUCH_TAP_TAKE);
+
+	/* the second Command key while the first is down, or a repeat */
+	T_EQ_INT(t_command(1, 3000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(1, 3010), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 3020), TOUCH_TAP_TAKE);
+
+	/* an event time before the press */
+	T_EQ_INT(t_command(1, 4000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 3999), TOUCH_TAP_TAKE);
+}
+
+TEST(touch_keyboard_a_command_press_that_ends_with_the_focus_is_not_escape)
+{
+	/* Cmd+H and Cmd+Tab: SDL_ResetKeyboard's release names no keyboard */
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(t_command(1, 1000), TOUCH_TAP_TAKE);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 0, 0, 0, 1010), TOUCH_TAP_TAKE);
+
+	/* the real release that comes later is none either */
+	T_EQ_INT(t_command(0, 1020), TOUCH_TAP_PASS);
+
+	/* a press without the focus, or from no keyboard, is left alone */
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 0, 1, 0, 2000), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 0, 0, 0, 2010), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 0, 1, 0, 3000), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(0, 3010), TOUCH_TAP_PASS);
+
+	/* the next tap is whole again */
+	T_EQ_INT(t_command(1, 4000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 4010), TOUCH_TAP_ESCAPE);
+}
+
+TEST(touch_keyboard_a_bound_command_key_is_never_taken_and_other_systems_have_no_tap)
+{
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 1, 1, 1, 1000), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 1, 0, 1, 1010), TOUCH_TAP_PASS);
+
+	/* unbound while it is down: the release goes where the press went */
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 1, 1, 1, 2000), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(0, 2010), TOUCH_TAP_PASS);
+
+	/* bound while it is down: no Esc, and the release is taken as the press was */
+	T_EQ_INT(t_command(1, 3000), TOUCH_TAP_TAKE);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 1, 0, 1, 3010), TOUCH_TAP_TAKE);
+
+	/* macOS and the rest */
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(Touch_CommandTap(&tap, 0, 1, 1, 1, 0, 4000), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, 0, 1, 1, 0, 0, 4010), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, Touch_Supported(), 1, 1, 1, 0, 5000), TOUCH_TAP_PASS);
 }
 
 TEST(touch_without_a_layout_nothing_is_drawn)
@@ -1025,9 +1267,9 @@ TEST(touch_without_a_layout_nothing_is_drawn)
 	touch_rect_t none = { 0, 0, 0, 0 };
 
 	t_setup(none, 1.0f, 0);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW), 0);
+	T_EQ_INT(Touch_Drawables(&T, d, TOUCH_MAX_DRAW), 0);
 	Touch_SetMode(&T, 1);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW), 0);
+	T_EQ_INT(Touch_Drawables(&T, d, TOUCH_MAX_DRAW), 0);
 }
 
 TEST(touch_every_label_fits_its_rectangle_at_the_smallest_scale)
@@ -1042,7 +1284,7 @@ TEST(touch_every_label_fits_its_rectangle_at_the_smallest_scale)
 
 			t_setup(screens[s], 0.5f, 0);
 			Touch_SetMode(&T, mode);
-			n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 			for (i = 0; i < n; i++)
 			{
@@ -1197,7 +1439,7 @@ TEST(touch_a_position_that_is_not_a_number_is_ignored)
 	T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
 }
 
-TEST(touch_default_binds_are_made_only_without_a_config_and_over_no_binding)
+TEST(touch_default_bindings_are_made_only_without_a_config_and_over_no_binding)
 {
 	T_EQ_INT(Touch_WantBind(0, 0), 1);
 	T_EQ_INT(Touch_WantBind(1, 0), 0);
@@ -1297,7 +1539,7 @@ TEST(touch_a_ring_at_rest_is_centred_in_its_zone_and_held_to_the_zone)
 	for (s = 0; s < NSCREENS; s++)
 	{
 		t_setup(screens[s], 0.5f, 0);
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 		for (zone = TZ_MOVE; zone <= TZ_LOOK; zone++)
 		{
@@ -1320,9 +1562,560 @@ TEST(touch_a_ring_at_rest_is_centred_in_its_zone_and_held_to_the_zone)
 		/* a zone narrower or lower than two radii holds its ring */
 		T.layout.zone[TZ_MOVE].w = 12.0f;
 		T.layout.zone[TZ_LOOK].h = 9.0f;
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 		T_REQUIRE(n >= 2 && d[0].kind == TD_RING && d[1].kind == TD_RING);
 		T_CHECK(d[0].r.w <= 12.01f && d[0].r.h <= 12.01f);
 		T_CHECK(d[1].r.w <= 9.01f && d[1].r.h <= 9.01f);
 	}
+}
+
+/*
+ * The overlay over the hit zones (FIX210). A window as its device logs it
+ * (the Screen: line and ref_metal's "safe area:" line): its size in points,
+ * the density, the safe rectangle's insets in points and the same insets
+ * in pixels as ref_metal places the frame by. viddef is the window less
+ * those pixels, and the frame lies at the left and top inset in the
+ * window, so a point x is at x * density in the window and at
+ * x * density - left in viddef.
+ */
+typedef struct
+{
+	const char *name;
+	float w, h, density;
+	float il, it, ir, ib;	/* insets, points: left, top, right, bottom */
+	int pl, pt, pr, pb;	/* insets, pixels: left, top, right, bottom */
+} touch_window_t;
+
+static const touch_window_t inset_windows[] = {
+	/* a real device, 2026-11-30 (FIX210's comment) */
+	{ "iPhone 15 Pro Max landscape", 932, 430, 3, 59, 0, 59, 20, 177, 0, 177, 60 },
+	/* the simulator, the TASK172 runbook */
+	{ "iPhone 17 landscape", 874, 402, 3, 62, 0, 62, 20, 186, 0, 186, 60 },
+	/* FIX210's trace: the safe width 1146 pixels, the left inset 0 */
+	{ "iPhone Duo portrait", 466, 678, 3, 0, 0, 84, 34, 0, 0, 252, 102 },
+	/* the TASK172 runbook: the sensor housing on the left only */
+	{ "iPhone Duo landscape", 678, 466, 3, 84, 0, 0, 34, 252, 0, 0, 102 }
+};
+#define NINSET ((int)(sizeof(inset_windows) / sizeof(inset_windows[0])))
+
+static int
+t_near_px(int line, const char *name, int zone, const char *what, float got, float want)
+{
+	if (!(fabsf(got - want) < 0.01f))
+	{
+		t_fail(__FILE__, line, "%s, zone %d, %s: drawn at %.2f viddef pixels, hit at %.2f", name, zone, what, got, want);
+		return 0;
+	}
+
+	return 1;
+}
+
+/*
+ * Every zone's corners (the game's and the menu's) through Touch_ToViddef,
+ * against where a finger hits them in viddef; the first that is off is
+ * reported.
+ */
+static void
+t_check_overlay(int line, const char *name, touch_rect_t safe, float density, int pw, int ph,
+		int vw, int vh, float ox, float oy, float sx, float sy)
+{
+	int z;
+
+	t_setup(safe, 1.0f, 0);
+
+	for (z = 0; z < TZ_ALL; z++)
+	{
+		const touch_rect_t r = T.layout.zone[z];
+		const touch_rect_t d = Touch_ToViddef(r, safe, density, pw, ph, vw, vh);
+
+		if (!t_near_px(line, name, z, "left", d.x, r.x * sx - ox)
+			|| !t_near_px(line, name, z, "top", d.y, r.y * sy - oy)
+			|| !t_near_px(line, name, z, "right", d.x + d.w, (r.x + r.w) * sx - ox)
+			|| !t_near_px(line, name, z, "bottom", d.y + d.h, (r.y + r.h) * sy - oy))
+		{
+			return;
+		}
+	}
+}
+
+TEST(touch_overlay_is_drawn_over_the_hit_zones_with_a_safe_area_inset)
+{
+	int i;
+
+	for (i = 0; i < NINSET; i++)
+	{
+		const touch_window_t *W = &inset_windows[i];
+		const int pw = (int)(W->w * W->density), ph = (int)(W->h * W->density);
+		const int vw = pw - W->pl - W->pr, vh = ph - W->pt - W->pb;
+		touch_rect_t safe;
+
+		safe.x = W->il;
+		safe.y = W->it;
+		safe.w = W->w - W->il - W->ir;
+		safe.h = W->h - W->it - W->ib;
+
+		/* the logged pixels are the points at the density: the case is what ref_metal makes */
+		T_EQ_INT(W->pl, (int)(W->il * W->density));
+		T_EQ_INT(W->pt, (int)(W->it * W->density));
+		T_EQ_INT(W->pr, (int)(W->ir * W->density));
+		T_EQ_INT(W->pb, (int)(W->ib * W->density));
+
+		t_check_overlay(__LINE__, W->name, safe, W->density, pw, ph, vw, vh,
+				(float)W->pl, (float)W->pt, W->density, W->density);
+	}
+}
+
+TEST(touch_overlay_without_an_inset_is_drawn_as_before)
+{
+	/* an iPad landscape with no inset, and a desktop window at density 1 */
+	static const struct
+	{
+		const char *name;
+		float w, h, density;
+	} plain[] = {
+		{ "iPad landscape, no inset", 1194, 834, 2 },
+		{ "window at density 1", 1024, 768, 1 }
+	};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(plain) / sizeof(plain[0])); i++)
+	{
+		const int pw = (int)(plain[i].w * plain[i].density), ph = (int)(plain[i].h * plain[i].density);
+		const float before = (float)pw / plain[i].w;	/* viddef.width / w, the ratio drawn with until FIX210 */
+		touch_rect_t safe;
+
+		safe.x = safe.y = 0;
+		safe.w = plain[i].w;
+		safe.h = plain[i].h;
+
+		/* viddef is the window: the same rectangles as before */
+		t_check_overlay(__LINE__, plain[i].name, safe, plain[i].density, pw, ph, pw, ph,
+				0, 0, before, before);
+	}
+}
+
+TEST(touch_overlay_follows_the_renderers_placement_when_viddef_is_not_the_safe_rectangle)
+{
+	/* the iPhone 17's safe rectangle, but viddef is not it: ref_metal still puts the frame 1:1 on the rectangle's bottom-left corner (FIX293, as rm_present_region_in) */
+	const touch_window_t *W = &inset_windows[1];
+	const int pw = (int)(W->w * W->density), ph = (int)(W->h * W->density);
+	touch_rect_t safe, d;
+
+	safe.x = W->il;
+	safe.y = W->it;
+	safe.w = W->w - W->il - W->ir;
+	safe.h = W->h - W->it - W->ib;
+
+	/* viddef the whole window: cropped to the rectangle, the bottom rows kept, so y is raised by the bottom inset */
+	t_check_overlay(__LINE__, "iPhone 17, viddef the window", safe, W->density, pw, ph, pw, ph,
+			(float)W->pl, (float)-W->pb, W->density, W->density);
+
+	/* a viddef half the window: not scaled to it; its bottom row on the rectangle's bottom row */
+	t_check_overlay(__LINE__, "iPhone 17, viddef half the window", safe, W->density, pw, ph, pw / 2, ph / 2,
+			(float)W->pl, (float)(ph - W->pb - ph / 2), W->density, W->density);
+
+	/* no density, no size: nothing to draw */
+	d = Touch_ToViddef(safe, safe, 0.0f, pw, ph, pw, ph);
+	T_CHECK(d.w == 0 && d.h == 0);
+	d = Touch_ToViddef(safe, safe, NAN, pw, ph, pw, ph);
+	T_CHECK(d.w == 0 && d.h == 0);
+	d = Touch_ToViddef(safe, safe, W->density, 0, ph, pw, ph);
+	T_CHECK(d.w == 0 && d.h == 0);
+	d = Touch_ToViddef(safe, safe, W->density, pw, ph, 0, ph);
+	T_CHECK(d.w == 0 && d.h == 0);
+}
+
+/*
+ * Every form factor (TASK277). A landscape window as the simulator of its
+ * device type logs it (the "Screen:" line, iOS 27.2, 2026-11-30, the
+ * runbook TASK277), in points. The safe rectangle is the window less the
+ * insets, as SDL reports it. Where a device type has no measurement here,
+ * the runbook names it and it is left out.
+ */
+typedef struct
+{
+	const char *name;
+	float w, h, density;
+	float il, it, ir, ib;	/* insets, points */
+} form_t;
+
+static const form_t forms[] = {
+	{ "iPhone SE (3rd generation)", 667, 375, 2, 0, 0, 0, 0 },
+	{ "iPhone 17", 874, 402, 3, 62, 0, 62, 20 },
+	{ "iPhone 18 Pro Max", 956, 440, 3, 62, 0, 62, 20 },
+	/* the outer display, from the TASK172 runbook: the simulator cannot screenshot this device type */
+	{ "iPhone Duo outer display", 678, 466, 3, 84, 0, 0, 34 },
+	{ "iPad mini (A20 Pro)", 1158, 756, 2, 0, 0, 0, 20 },
+	{ "iPad Pro 11-inch (M5)", 1210, 834, 2, 0, 0, 0, 20 },
+	{ "iPad Pro 13-inch (M5)", 1376, 1032, 2, 0, 0, 0, 20 }
+};
+#define NFORMS ((int)(sizeof(forms) / sizeof(forms[0])))
+
+static touch_rect_t
+f_safe(const form_t *F)
+{
+	touch_rect_t s;
+
+	s.x = F->il;
+	s.y = F->it;
+	s.w = F->w - F->il - F->ir;
+	s.h = F->h - F->it - F->ib;
+	return s;
+}
+
+/* The two modes' button zones. */
+static const int game_zones[] = { TZ_FIRE, TZ_JUMP, TZ_CROUCH, TZ_NEXTWEAP, TZ_USE, TZ_MENU, TZ_CONSOLE };
+static const int pad_zones[] = { TZM_UP, TZM_DOWN, TZM_LEFT, TZM_RIGHT, TZM_OK, TZM_BACK, TZ_CONSOLE };
+#define NGAMEZ ((int)(sizeof(game_zones) / sizeof(game_zones[0])))
+
+/* The smallest target Apple's interface guidelines give, in points. */
+#define MIN_TARGET 44.0f
+
+TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
+{
+	int f, k, swap, mode, i, j;
+
+	for (f = 0; f < NFORMS; f++)
+	{
+		for (k = 0; k < NSCALES; k++)
+		{
+			for (swap = 0; swap < 2; swap++)
+			{
+				touch_layout_t l;
+				const touch_rect_t safe = f_safe(&forms[f]);
+
+				Touch_MakeLayout(&l, safe, scales[k], swap);
+
+				for (mode = 0; mode < 2; mode++)
+				{
+					const int *set = mode ? pad_zones : game_zones;
+
+					for (i = 0; i < NGAMEZ; i++)
+					{
+						const touch_rect_t a = l.zone[set[i]];
+
+						if (!(a.w > 0 && a.h > 0 && t_inside(a, safe)))
+						{
+							t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d, mode %d: zone %d is not in the safe rectangle",
+								forms[f].name, scales[k], swap, mode, set[i]);
+						}
+
+						for (j = i + 1; j < NGAMEZ; j++)
+						{
+							if (t_overlap(a, l.zone[set[j]]))
+							{
+								t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d, mode %d: zones %d and %d overlap",
+									forms[f].name, scales[k], swap, mode, set[i], set[j]);
+							}
+						}
+					}
+				}
+
+				/* the sticks, in the game: in the rectangle, clear of every button */
+				for (i = TZ_MOVE; i <= TZ_LOOK; i++)
+				{
+					if (!(l.zone[i].w > 0 && t_inside(l.zone[i], safe)))
+					{
+						t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d: stick zone %d is not in the safe rectangle",
+							forms[f].name, scales[k], swap, i);
+					}
+
+					for (j = 0; j < NGAMEZ; j++)
+					{
+						if (t_overlap(l.zone[i], l.zone[game_zones[j]]))
+						{
+							t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d: stick zone %d overlaps zone %d",
+								forms[f].name, scales[k], swap, i, game_zones[j]);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+TEST(touch_every_form_factor_button_is_at_least_44_points_at_the_default_size)
+{
+	int f, mode, i;
+
+	for (f = 0; f < NFORMS; f++)
+	{
+		for (mode = 0; mode < 2; mode++)
+		{
+			const int *set = mode ? pad_zones : game_zones;
+
+			t_setup(f_safe(&forms[f]), 1.0f, 0);
+
+			for (i = 0; i < NGAMEZ; i++)
+			{
+				const touch_rect_t a = T.layout.zone[set[i]];
+
+				if (!(a.w >= MIN_TARGET && a.h >= MIN_TARGET))
+				{
+					t_fail(__FILE__, __LINE__, "%s, %s: zone %d is %.2f x %.2f points, below %.0f",
+						forms[f].name, mode ? "menu" : "game", set[i], a.w, a.h, MIN_TARGET);
+				}
+			}
+		}
+	}
+}
+
+/*
+ * The hit test the engine calls (Touch_Down) at a point in window points:
+ * the zone a finger gets, or -1.
+ */
+static int
+f_hit(float x, float y)
+{
+	int i;
+
+	Touch_Reset(&T);
+	Touch_Down(&T, 1, x, y);
+
+	for (i = 0; i < TOUCH_MAX_FINGERS; i++)
+	{
+		if (T.finger[i].active)
+		{
+			return T.finger[i].zone;
+		}
+	}
+
+	return -1;
+}
+
+TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
+{
+	int f, k, swap, mode, i;
+
+	for (f = 0; f < NFORMS; f++)
+	{
+		const form_t *F = &forms[f];
+		const int pw = (int)lroundf(F->w * F->density), ph = (int)lroundf(F->h * F->density);
+		const int pl = (int)lroundf(F->il * F->density), pt = (int)lroundf(F->it * F->density);
+		const int vw = pw - pl - (int)lroundf(F->ir * F->density);
+		const int vh = ph - pt - (int)lroundf(F->ib * F->density);
+		const touch_rect_t safe = f_safe(F);
+
+		for (k = 0; k < NSCALES; k++)
+		{
+			for (swap = 0; swap < 2; swap++)
+			{
+				for (mode = 0; mode < 2; mode++)
+				{
+					touch_draw_t d[TOUCH_MAX_DRAW];
+					int n, rings = 0;
+
+					t_setup(safe, scales[k], swap);
+					Touch_SetMode(&T, mode);
+					n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
+					T_CHECK(n >= NGAMEZ);
+
+					for (i = 0; i < n; i++)
+					{
+						touch_rect_t v;
+						float x0, y0, x1, y1;
+						float px[5], py[5];
+						int z, own = -1, c;
+						const float e = 0.05f;
+
+						if (d[i].kind != TD_BUTTON && d[i].kind != TD_RING)
+						{
+							continue;
+						}
+
+						/* the zone this control stands for: the one with its rectangle; a ring, the stick it is drawn for
+						 * (Touch_Drawables emits the move ring, then the look ring), which must hold the ring */
+						if (d[i].kind == TD_RING)
+						{
+							const int sz = rings++ == 0 ? TZ_MOVE : TZ_LOOK;
+
+							if (!mode && t_inside(d[i].r, T.layout.zone[sz]))
+							{
+								own = sz;
+							}
+						}
+
+						for (z = 0; z < TZ_ALL && d[i].kind != TD_RING; z++)
+						{
+							const touch_rect_t r = T.layout.zone[z];
+
+							if (r.x == d[i].r.x && r.y == d[i].r.y && r.w == d[i].r.w && r.h == d[i].r.h
+								&& (mode ? z >= TZ_CONSOLE : z < TZ_COUNT))
+							{
+								own = z;
+								break;
+							}
+						}
+
+						if (own < 0)
+						{
+							t_fail(__FILE__, __LINE__, "%s: drawn control %s is no zone", F->name, d[i].label);
+							continue;
+						}
+
+						/* drawn in viddef pixels, taken back to window points: pixel + inset, over the density */
+						v = Touch_ToViddef(d[i].r, safe, F->density, pw, ph, vw, vh);
+						x0 = ((float)pl + v.x) / F->density;
+						y0 = ((float)pt + v.y) / F->density;
+						x1 = ((float)pl + v.x + v.w) / F->density;
+						y1 = ((float)pt + v.y + v.h) / F->density;
+
+						/* the centre, and the four corners a hair inside (the far edges are not in the zone) */
+						px[0] = (x0 + x1) * 0.5f; py[0] = (y0 + y1) * 0.5f;
+						px[1] = x0 + e; py[1] = y0 + e;
+						px[2] = x1 - e; py[2] = y0 + e;
+						px[3] = x0 + e; py[3] = y1 - e;
+						px[4] = x1 - e; py[4] = y1 - e;
+
+						/* a ring is a hint, not a button: its centre is what a finger lands on */
+						for (c = 0; c < (d[i].kind == TD_RING ? 1 : 5); c++)
+						{
+							const int got = f_hit(px[c], py[c]);
+
+							if (got != own)
+							{
+								t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d, %s: control %s, point %d (%.2f, %.2f) hits zone %d, not %d",
+									F->name, scales[k], swap, mode ? "menu" : "game", d[i].label, c, px[c], py[c], got, own);
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/*
+ * Portrait is not touched (TASK240, #800): FIX210's "iPhone Duo portrait"
+ * window, 466 x 678 points less the insets, is a 382 x 644 safe rectangle,
+ * and it is laid out by the unfloored formula, b = 0.11 u, top = 0.1 u.
+ */
+TEST(touch_portrait_is_laid_out_without_the_44_point_floor)
+{
+	static const float sc[] = { 1.0f, 1.5f, 2.0f };
+	const touch_rect_t safe = { 0, 0, 466 - 84, 678 - 34 };
+	const float u = 382.0f;
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		const float b = 0.11f * u * sc[k], top = 0.1f * u * sc[k], p = 1.05f * b;
+		const float right = safe.x + safe.w, bottom = safe.y + safe.h, cxm = safe.x + safe.w * 0.5f;
+
+		t_setup(safe, sc[k], 0);
+
+		T_CHECK(T.layout.zone[TZ_FIRE].x == right - b && T.layout.zone[TZ_FIRE].y == bottom - b);
+		T_CHECK(T.layout.zone[TZ_FIRE].w == b && T.layout.zone[TZ_FIRE].h == b);
+		T_CHECK(T.layout.zone[TZ_JUMP].y == bottom - p - b);
+		T_CHECK(T.layout.zone[TZ_CROUCH].x == right - p - b);
+		T_CHECK(T.layout.zone[TZ_MENU].w == top && T.layout.zone[TZ_MENU].h == top);
+		T_CHECK(T.layout.zone[TZ_MENU].x == cxm - top - 0.25f * top);
+		T_CHECK(T.layout.zone[TZ_MOVE].y == safe.y + top);
+		T_CHECK(T.layout.zone[TZ_LOOK].w == safe.w * 0.5f - 2.0f * p);
+		T_CHECK(T.layout.zone[TZM_UP].x == safe.x + p && T.layout.zone[TZM_UP].y == bottom - 2.0f * p - b);
+		T_CHECK(T.layout.zone[TZM_OK].w == b);
+	}
+}
+
+/*
+ * Small landscape rectangles (TASK277): the floor and the scale never push a
+ * button out of the safe rectangle or onto another one, in the game's set
+ * and in the menu's, apart.
+ */
+TEST(touch_small_landscape_rectangles_keep_every_button_inside_and_apart)
+{
+	static const touch_rect_t small[] = {
+		{ 0, 0, 667, 250 }, { 0, 0, 380, 354 }, { 0, 0, 360, 320 }, { 0, 0, 712, 354 },
+		{ 0, 0, 180, 180 }, { 0, 0, 365, 365 }
+	};
+	static const float sc[] = { 1.0f, 1.5f, 2.0f };
+	int r, k, swap, mode, i, j;
+
+	for (r = 0; r < 6; r++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			for (swap = 0; swap < 2; swap++)
+			{
+				touch_layout_t l;
+
+				Touch_MakeLayout(&l, small[r], sc[k], swap);
+
+				/* the sticks keep a zone: the look zone is at least one button wide (main never gives it none) */
+				if (!(l.zone[TZ_MOVE].w > 0) || !(l.zone[TZ_LOOK].w >= l.zone[TZ_FIRE].w - 0.001f))
+				{
+					t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d: move zone %.2f wide, look zone %.2f wide, button %.2f",
+						small[r].w, small[r].h, sc[k], swap, l.zone[TZ_MOVE].w, l.zone[TZ_LOOK].w, l.zone[TZ_FIRE].w);
+				}
+
+				for (mode = 0; mode < 2; mode++)
+				{
+					const int *set = mode ? pad_zones : game_zones;
+
+					for (i = 0; i < NGAMEZ; i++)
+					{
+						const touch_rect_t a = l.zone[set[i]];
+
+						if (!(a.w > 0 && a.h > 0 && t_inside(a, small[r])))
+						{
+							t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d, mode %d: zone %d is not in the safe rectangle",
+								small[r].w, small[r].h, sc[k], swap, mode, set[i]);
+						}
+
+						for (j = i + 1; j < NGAMEZ; j++)
+						{
+							if (t_overlap(a, l.zone[set[j]]))
+							{
+								t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d, mode %d: zones %d and %d overlap",
+									small[r].w, small[r].h, sc[k], swap, mode, set[i], set[j]);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/* The cap never bites on a real device at the default size: the sizes are the floored formula's. */
+TEST(touch_the_cap_does_not_bite_on_a_real_device_at_the_default_size)
+{
+	int f;
+
+	for (f = 0; f < NFORMS; f++)
+	{
+		const touch_rect_t safe = f_safe(&forms[f]);
+		const float u = safe.w < safe.h ? safe.w : safe.h;
+		const float b = 44.0f > 0.11f * u ? 44.0f : 0.11f * u;
+		const float top = 44.0f > 0.1f * u ? 44.0f : 0.1f * u;
+
+		t_setup(safe, 1.0f, 0);
+		T_CHECK(T.layout.zone[TZ_FIRE].w == b);
+		T_CHECK(T.layout.zone[TZ_MENU].w == top);
+	}
+}
+
+TEST(touch_a_stick_without_a_finger_keeps_no_value)
+{
+	int axes[TOUCH_NUM_AXES];
+	uint32_t btn;
+	int kept;
+
+	/* the move stick is held, the menu opens: the finger goes, the 0 is dropped by IN_Update, the old value stays kept */
+	t_setup(screens[0], 1.0f, 0);
+	Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+	Touch_Motion(&T, 1, cx(TZ_MOVE) + 40.0f, cy(TZ_MOVE));
+	t_out(axes, &btn);
+	T_CHECK(axes[TOUCH_AXIS_LEFTX] > 0);
+	kept = axes[TOUCH_AXIS_LEFTX];
+	T_EQ_INT(Touch_StickKept(1, axes[TOUCH_AXIS_LEFTX], kept), kept);
+
+	Touch_SetMode(&T, 1);
+	t_out(axes, &btn);
+	T_EQ_INT(axes[TOUCH_AXIS_LEFTX], 0);
+	T_EQ_INT(Touch_StickKept(1, axes[TOUCH_AXIS_LEFTX], kept), 0);
+
+	/* a physical pad in use keeps its value */
+	T_EQ_INT(Touch_StickKept(0, 0, kept), kept);
 }

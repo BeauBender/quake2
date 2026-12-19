@@ -37,6 +37,9 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 # one, goes through it
 sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))
 import bounded  # noqa: E402
+# the output-path refusal and the group-stopped command, one copy for every report tool (TASK289)
+import outpath  # noqa: E402
+from outpath import Refuse, git_env, check_out_path, lock_stop_wait, sh_group  # noqa: E402,F401
 
 RESULT_COLS = [
     "option", "scenario", "status", "cvars", "fps_runs", "load_runs", "gpu_frame_ms_runs",
@@ -51,85 +54,15 @@ VALUE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 PATH_OK_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 LOAD_QUIET = 8.0  # a 1-minute load above this at a run start marks its timings "measured under load"
 GATING_PREFIXES = ("r_rt_", "r_metalfx")  # the cvars whose absence stops a scenario from running
+# The capture cadence (every Nth rendered frame) of a run's records. scripts/pins.sh refuses a record whose captured demo
+# frame draws characters that scripts/pins/text/<demo>-every<N>.txt does not declare, and no such file declares none, so
+# a cadence with no text file for the demo fails a record as soon as a captured frame holds any text: the default is one that has it (demo1.dm2: 1 and 30).
+DEFAULT_EVERY = 30
 MAX_ENGINE_ARGS = 127  # the engine refuses an argc over 128 (argproc.c MAX_NUM_ARGVS), its own name being the first
 MAX_MODE = 30  # r_metalfx_modes is a bit set, one bit per mode
 
 
-class Refuse(Exception):
-    """A guard refused; the message says what it bounds."""
-
-
 # ---------------------------------------------------------------- the output path
-
-def git_env():
-    """The environment for a git run: no GIT_* variable, no user or system config."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["GIT_CONFIG_SYSTEM"] = os.devnull
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
-    return env
-
-
-def _git_says_inside(path):
-    """True when git reports path inside a work tree. Run with no git environment
-    and no user or system config, so the caller's GIT_DIR and the like cannot
-    change the answer. A git that cannot run is an error, never 'outside'."""
-    env = git_env()
-    try:
-        p = subprocess.run(["git", "-C", path, "rev-parse", "--is-inside-work-tree"], env=env,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
-    except OSError as e:
-        raise Refuse("git cannot run (%s): the output path cannot be checked" % e)
-    out = p.stdout.strip()
-    if p.returncode == 0:
-        return out == "true"
-    if "not a git repository" in p.stderr:
-        return False
-    raise Refuse("git failed (%s): the output path cannot be checked" % p.stderr.strip()[:200])
-
-
-def check_out_path(path, file=False):
-    """The physical output path, or Refuse. Refused: a relative path, a symbolic link at any
-    component (so the path is already physical), a component that exists and is not a directory,
-    a place inside a git work tree (a .git entry at it or any ancestor, or git saying so), and
-    a directory that cannot be written."""
-    if not path or "\0" in path or not os.path.isabs(path):
-        raise Refuse("the output path must be absolute: %r" % path)
-    parts = [p for p in path.split("/") if p not in ("", ".")]
-    if ".." in parts:
-        raise Refuse("the output path must not contain '..'")
-    cur = "/"
-    deepest = "/"  # the deepest component that exists
-    for i, part in enumerate(parts):
-        cur = os.path.join(cur, part)
-        try:
-            st = os.lstat(cur)
-        except FileNotFoundError:
-            break
-        except OSError as e:
-            raise Refuse("cannot inspect %s: %s" % (cur, e))
-        if stat.S_ISLNK(st.st_mode):
-            raise Refuse("%s is a symbolic link: the output path must be physical, with no link on the way" % cur)
-        if file and i == len(parts) - 1 and stat.S_ISREG(st.st_mode):
-            break  # an earlier report of the same name, to be replaced
-        if not stat.S_ISDIR(st.st_mode):
-            raise Refuse("%s exists and is not a directory" % cur)
-        deepest = cur
-    # a git work tree: a .git at any level from the deepest existing directory up
-    d = deepest
-    while True:
-        if os.path.lexists(os.path.join(d, ".git")):
-            raise Refuse("%s is inside a git work tree (it holds .git): the report holds frames of the owner's game data and stays out of every repository" % path)
-        up = os.path.dirname(d)
-        if up == d:
-            break
-        d = up
-    if _git_says_inside(deepest):
-        raise Refuse("%s is inside a git work tree: the report stays out of every repository" % path)
-    if not os.access(deepest, os.W_OK | os.X_OK):
-        raise Refuse("%s is not writable" % deepest)
-    return "/" + "/".join(parts)
-
 
 def make_dirs_physical(path):
     """mkdir -p for a path check_out_path accepted, one component at a time, each
@@ -225,6 +158,16 @@ def default_cvars(base_cv, noset, options, scenarios, archived):
         names.update(c for c in s if c.startswith(GATING_PREFIXES))
     return dict((c, base_cv[c]) for c in sorted(names) if c in base_cv and c not in noset and c not in RENDERER_REPORTED
                 and CVAR_RE.match(c) and VALUE_RE.match(base_cv[c]))
+
+
+def highest_family(text):
+    """The highest appleN the probe's `Metal supportsFamily` line names, else "unknown" (FIX251).
+
+    The line is read by the numbers in it, not by its last token: a shuffled line and a line the engine
+    cut short (its last name "apple1" of "apple10") still record the highest family that is whole."""
+    fm = re.search(r"Metal supportsFamily \([^)]*\): (.+)", text)
+    nums = [int(n) for n in re.findall(r"apple(\d+)", fm.group(1))] if fm else []
+    return "apple%d" % max(nums) if nums else "unknown"
 
 
 def parse_noset(text):
@@ -541,7 +484,6 @@ def sh(cmd, cwd=None, env=None):
 
 
 LOCK_LABEL = "metalfx-report"
-LOCK_HELD = False  # set by lock_self when this process runs under its own hold of the host lock
 
 
 def lock_self(argv):
@@ -556,11 +498,10 @@ def lock_self(argv):
     sits in the same tree, is then off as well. The run under the lock comes back here with
     BENCH_LOCK_ENTRY=metalfx-report (cleared at once, so that nothing below inherits it) and with the
     caller's LC_ALL, set or unset, which bench.sh sets to C (so the engine runs as before), and goes on."""
-    global LOCK_HELD
     e = os.environ
     entry = e.pop("BENCH_LOCK_ENTRY", "")
     if entry == LOCK_LABEL and e.get("BENCH_LOCK_TOKEN"):
-        LOCK_HELD = True
+        outpath.LOCK_HELD = True
         return
     bench = os.path.join(ROOT, "scripts", "bench", "bench.sh")
     if e.get("BENCH_LOCK") == "0":
@@ -579,42 +520,6 @@ def lock_self(argv):
         sys.stderr.flush()
         os.execv("/bin/sh", cmd)
     print("metalfx-report: the host lock is off: " + off, file=sys.stderr)
-
-
-def lock_stop_wait(env=None):
-    """The seconds sh_group gives a stopped command between TERM and KILL, from BENCH_STOP_GRACE as the
-    host lock reads it (whole seconds, no leading zero, at most 9 digits, default 10; one that is not counts as the default: bench.sh
-    refuses it and runs nothing). Under this run's own hold (LOCK_HELD) pins.sh passes straight through
-    and is the command itself, and this run is the command of the lock shell, which stops it with TERM
-    and KILLs it after the lock's grace (scripts/bench/core/lock.sh, bench_lock_grace: twice
-    BENCH_STOP_GRACE, and at least BENCH_STOP_GRACE + 5): the wait is BENCH_STOP_GRACE, the grace of a
-    stopper nested in the lock, so that this run's KILL of pins.sh lands first and nothing outlives the
-    lock. Otherwise pins.sh may be the lock shell of a hold of its own: the wait is that lock's grace,
-    plus 5 s for the lock shell to reap its command and free the lock."""
-    g = (os.environ if env is None else env).get("BENCH_STOP_GRACE", "")
-    g = int(g) if re.match(r"(0|[1-9][0-9]{0,8})\Z", g) else 10
-    if LOCK_HELD:
-        return g
-    return max(2 * g, g + 5) + 5
-
-
-def sh_group(cmd, cwd=None, env=None, timeout=None):
-    """Like sh(), with the command in a process group of its own (bounded.run), which is stopped
-    (bounded.stop) on any way out: a SIGTERM/SIGHUP (SystemExit from the handler), Ctrl-C or the
-    timeout, which then raises subprocess.TimeoutExpired once the group is stopped. TERM to the group
-    first, KILL to what is left only after lock_stop_wait; a second SIGINT, SIGTERM or SIGHUP meanwhile
-    is held until the stop is over, so it cannot cut the wait short. Under this run's own hold of the host lock, scripts/pins.sh passes
-    straight through and is the command itself. Without it, pins.sh runs itself under the lock
-    (scripts/bench/bench.sh lock run), so the command's pid is the lock shell, and the run under it,
-    the engine included, is in a process group of the lock's own, which only the lock shell's TERM trap
-    stops before it frees the lock: a KILL first would end the lock shell alone and leave that run
-    going, the lock held. So a command that starts the engine (scripts/pins.sh) leaves nothing
-    running."""
-    r = bounded.run(cmd, timeout=timeout, grace=lock_stop_wait(env), cwd=cwd, env=env, stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT, universal_newlines=True)
-    if r.how == "timeout":
-        raise subprocess.TimeoutExpired(cmd, timeout, output=r.stdout)
-    return r.returncode, r.stdout
 
 
 def load1():
@@ -891,6 +796,11 @@ def load_note(loads):
     return ""
 
 
+def cell(text):
+    """A reason or the device's name as one cell of a TSV file: a tab or a line end in it (the engine's log can hold one) is a space."""
+    return re.sub(r"[\t\r\n]", " ", text)
+
+
 def tsv_write(path, header, rows):
     lines = ["\t".join(header)]
     for r in rows:
@@ -927,13 +837,45 @@ def diff_frames(ctx, a, b):
 
 
 # The words of one `scripts/pins.sh record` engine command line besides the scenario's own: its name, -datadir
-# and -portable with the path (3), the ten driver `+set` pairs (30), pins_record trace.q2r (3), pins_seed (3)
+# and -portable with the path (3), the eleven driver `+set` pairs (33, con_notifytime among them), pins_record trace.q2r (3), pins_seed (3)
 # and +demomap with the demo (2). Each `set` line of the scratch scenario adds three more (build_args).
-PINS_FIXED_WORDS = 1 + 3 + 30 + 3 + 3 + 2
+PINS_FIXED_WORDS = 1 + 3 + 33 + 3 + 3 + 2
+
+
+# what the engine logs when r_metalfx 3 runs as 2, no ray-traced effect being wanted (RM_FX_Read), and the
+# cvars that turn one on, with the presentation that brings its own
+NO_EFFECT_LINE = "ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)"
+EFFECT_CVARS = ("r_rt_ao", "r_rt_shadows", "r_rt_sun", "r_rt_water", "r_presentation")
+
+
+def runs_as_two(body):
+    """Whether body asks for r_metalfx 3 and turns on none of EFFECT_CVARS. This is the script's own model of where the mode
+    runs as 2, read from the cvars, and not what the engine logs: with r_rt_sun as the only effect the engine logs
+    NO_EFFECT_LINE on a map with under 2 % sky (FIX370), with r_rt_sun_show on and on a GPU without ray tracing, and this
+    says False. The report's demo1.dm2 has more sky, and no scenario turns r_rt_sun_show on."""
+    sets = dict(m.groups() for m in map(SET_LINE_RE.fullmatch, body.splitlines()) if m)
+    return same_value("3", sets.get("r_metalfx", "0")) and all(same_value("0", sets.get(c, "0")) for c in EFFECT_CVARS)
+
+
+def own_log_line(body):
+    """The log-line body names, '' for none."""
+    m = re.search(r"^// log-line (.*)$", body, re.M)
+    return m.group(1) if m else ""
+
+
+def declare_no_effect(body):
+    """body, naming NO_EFFECT_LINE as its log-line where runs_as_two holds and nowhere else: scripts/pins.sh record refuses a run
+    that logs a fallback its scenario does not name (FIX365), and one that does not log the line it names, as a scenario
+    whose file names this line does once an option sets another mode (FIX368). A scenario that names another line keeps
+    it: the format takes one, and check_records skips the option where it would take two."""
+    body = body.replace("// log-line " + NO_EFFECT_LINE + "\n", "")
+    if not runs_as_two(body) or own_log_line(body):
+        return body
+    return "// log-line " + NO_EFFECT_LINE + "\n" + body
 
 
 def scenario_body(scen_dir, scen_name, sets):
-    """The scratch scenario of one record: the scenario's file, then the option's cvars."""
+    """The scratch scenario of one record: the scenario's file, then the option's cvars, and the fallback the two ask for."""
     body = "// scratch scenario of scripts/metalfx-report.sh, deleted when it ends\n"
     with open(os.path.join(scen_dir, scen_name + ".cfg")) as f:
         body += f.read()
@@ -941,7 +883,24 @@ def scenario_body(scen_dir, scen_name, sets):
         body += "\n"
     for k, v in sets:
         body += "set %s %s\n" % (k, v)
-    return body
+    return declare_no_effect(drop_overridden_sets(body))
+
+
+SET_LINE_RE = re.compile(r"set\s+(\S+)\s+(\S+)\s*")
+
+
+def drop_overridden_sets(body):
+    """body with each `set <cvar> <value>` line kept only where it is the cvar's last: a later set of the same cvar
+    wins anyway, and scripts/pins.sh puts every set line on the engine command line as three arguments, of which the
+    engine takes 128, so an option that only changes a cvar the scenario already sets must not cost three more."""
+    lines = body.splitlines()
+    last = {}
+    for i, l in enumerate(lines):
+        m = SET_LINE_RE.fullmatch(l)
+        if m:
+            last[m.group(1)] = i
+    keep = [l for i, l in enumerate(lines) if not (SET_LINE_RE.fullmatch(l) and last[SET_LINE_RE.fullmatch(l).group(1)] != i)]
+    return "\n".join(keep) + "\n"
 
 
 def record_argc(body):
@@ -953,16 +912,33 @@ def option_runs_on(o, sc):
     return not ((o["group"] == "rt" and not sc.startswith("rt-")) or (o["group"] == "std" and sc not in STD_SCENARIOS))
 
 
-def check_record_lengths(scen_dir, options, names):
-    """Refuse a run in which a record would put more than the engine's 128 arguments on its command line
-    (pins.sh passes every cvar of the scratch scenario as a +set pair), naming the scenario and option."""
+RECORD_LIMIT = MAX_ENGINE_ARGS + 1  # the most words (the engine's own name included) of a record's command line
+
+
+def check_records(scen_dir, options, names):
+    """The record of a scenario with no option puts every cvar of the scratch scenario on the engine's command line
+    (pins.sh passes each as a +set pair, which this generator cannot change): when even that one is over the engine's 128
+    arguments the scenario cannot be measured and the run is refused, naming the scenario. An option's record that is over
+    it is not: that row alone is skipped, and the (option, scenario, reason) of each is returned. So is a row for
+    which runs_as_two holds while its scenario names another line: the record would have to name both (FIX368)."""
+    over = []
     for sc in names:
-        for oid, sets in [("native", [("r_metalfx", "0")])] + [(o["id"], o["set"]) for o in options if option_runs_on(o, sc)]:
-            n = record_argc(scenario_body(scen_dir, sc, sets))
-            if n > MAX_ENGINE_ARGS + 1:
-                raise Refuse("the record of scenario %s with option %s would put %d arguments on the engine's command line "
-                             "(the limit is %d): scripts/pins.sh passes each cvar as a +set pair; fewer cvars in the scenario or option"
-                             % (sc, oid, n, MAX_ENGINE_ARGS + 1))
+        n = record_argc(scenario_body(scen_dir, sc, [("r_metalfx", "0")]))
+        if n > RECORD_LIMIT:
+            raise Refuse("the record of scenario %s with option native would put %d arguments on the engine's command line "
+                         "(the limit is %d): scripts/pins.sh passes each cvar as a +set pair; fewer cvars in the scenario"
+                         % (sc, n, RECORD_LIMIT))
+        for o in options:
+            if option_runs_on(o, sc):
+                body = scenario_body(scen_dir, sc, o["set"])
+                n = record_argc(body)
+                if n > RECORD_LIMIT:
+                    over.append((o["id"], sc, "the record would put %d arguments on the engine's command line (the limit is %d): "
+                                 "scripts/pins.sh passes each cvar of the scenario and the option as a +set pair" % (n, RECORD_LIMIT)))
+                elif runs_as_two(body) and own_log_line(body) != NO_EFFECT_LINE:
+                    over.append((o["id"], sc, "r_metalfx 3 runs as 2 there, and the record would have to name that line of the engine "
+                                 "beside the scenario's own log-line (%s): scripts/pins.sh takes one" % own_log_line(body)))
+    return over
 
 
 def record(ctx, scen_name, base_sets, sets, tag):
@@ -989,7 +965,8 @@ def record(ctx, scen_name, base_sets, sets, tag):
         if cfg in ctx.scratch_cfgs:
             ctx.scratch_cfgs.remove(cfg)
     if rc != 0:
-        raise RuntimeError("pins.sh record %s failed: %s" % (name, out.strip()[-300:]))
+        out = out.strip()  # the reason leads, a path may follow it: a long message keeps both ends
+        raise RuntimeError("pins.sh record %s failed: %s" % (name, out if len(out) <= 300 else out[:200] + " ... " + out[-95:]))
     dirs = [d for d in sorted(os.listdir(os.path.join(ctx.store, name, "metal")))
             if os.path.isfile(os.path.join(ctx.store, name, "metal", d, "complete"))]
     if len(dirs) != 1:
@@ -1088,18 +1065,26 @@ def clear_scratch_cfgs(scen_dir):
             os.unlink(p)
 
 
+# what the engine logs where the device lacks what a cvar asks for, so that the cvar is read as another value. The cvar
+# itself may keep the value that was asked for (r_rt_denoiser does), so the read-back does not show it
+DEVICE_LACKS_RE = re.compile(r"ref_metal: [^\r\n]* is not supported on this device, it reads [^\r\n]*")
+
+
 def probe_options(ctx, options, rows, work):
-    """(ok_opts, skipped): the options of rows whose values the engine reads back as asked. An
-    option whose probe run fails is skipped with the reason, and the others go on."""
+    """(ok_opts, skipped): the options of rows whose values the engine reads back as asked and does not say that it reads
+    as others. An option whose probe run fails is skipped with the reason, and the others go on."""
     ok_opts, skipped, byid = {}, [], {o["id"]: o for o in options}
     for oid in sorted({r[0] for r in rows}, key=[o["id"] for o in options].index):
         o = byid[oid]
         try:
-            cv, _ = probe(ctx, o["set"], os.path.join(work, "probe-%s.log" % oid))
+            cv, text = probe(ctx, o["set"], os.path.join(work, "probe-%s.log" % oid))
         except RuntimeError as e:
-            skipped.append((oid, "*", ("probe failed: %s" % e).replace("\t", " ").replace("\n", " ")[:300]))
+            skipped.append((oid, "*", ("probe failed: %s" % e)[:300]))
             continue
         good, why = accepted(o["set"], cv)
+        lacks = DEVICE_LACKS_RE.search(text)
+        if good and lacks:
+            good, why = False, lacks.group(0).strip()
         if good:
             ok_opts[oid] = o
         else:
@@ -1237,14 +1222,14 @@ def _run(a, ctx, rdir, work, host, date, errors):
     for o in options:
         for k, v in o["set"]:
             check_console_set(k, v)
-    check_record_lengths(ctx.scen_dir, options, scen)
+    too_long = check_records(ctx.scen_dir, options, scen)
 
     # what the engine reports: its cvars (nothing set, so none is created by asking)
     base_cv, text = probe(ctx, [], os.path.join(work, "probe-base.log"))
     dm = re.search(r"Metal device: (.+)", text)
-    fm = re.search(r"Metal supportsFamily \([^)]*\): (\S+)", text)
-    device = dm.group(1).strip() if dm else "unknown"
-    family = fm.group(1).strip() if fm else "unknown"
+    device = cell(dm.group(1).strip()) if dm else "unknown"
+    # the line lists every family the device supports, lowest first: the report records the highest (FIX237)
+    family = highest_family(text)
     load_start, uptime_start = load1()
 
     ctx.defaults = default_cvars(base_cv, parse_noset(text), load_options(os.path.join(HERE, "options.tsv")), scen, parse_archived(text))
@@ -1253,6 +1238,9 @@ def _run(a, ctx, rdir, work, host, date, errors):
     for o in options:
         run_cfg_text(ctx, [], o["set"])
     rows, skipped = plan(options, base_cv, scen)
+    long_rows = dict(((o, sc), why) for o, sc, why in too_long)  # an option whose record cannot be made: no row, with the reason
+    skipped += [(o, sc, why) for (o, sc), why in sorted(long_rows.items()) if (o, sc) in set((r[0], r[1]) for r in rows)]
+    rows = [r for r in rows if (r[0], r[1]) not in long_rows]
 
     # the read-back: an option runs only when the engine reports each value as asked
     ok_opts, more = probe_options(ctx, options, rows, work)
@@ -1288,9 +1276,17 @@ def _run(a, ctx, rdir, work, host, date, errors):
                         row[oid]["in"] = "%sx%s" % (st[-1][0], st[-1][1])
                         row[oid]["out"] = "%sx%s" % (st[-1][2], st[-1][3])
             # the quality: one seeded record of each, against the native record
+            # (an option whose record fails or is refused loses its own row; without the native one nothing can be compared)
             pins = {}
             for oid, sets in opts:
-                pins[oid] = record(ctx, sc, sc_sets, sets, oid)
+                try:
+                    pins[oid] = record(ctx, sc, sc_sets, sets, oid)
+                except RuntimeError as e:
+                    if oid == "native":
+                        raise
+                    errors.append("%s %s: %s" % (sc, oid, e))
+                    results[(oid, sc)] = {"error": str(e)}
+            opts = [o for o in opts if o[0] in pins]
             nat = frames_by_index(pins["native"])
             if not nat:
                 raise RuntimeError("the native record of %s holds no frames" % sc)
@@ -1336,7 +1332,7 @@ def _run(a, ctx, rdir, work, host, date, errors):
     out_rows = []
     for (oid, sc), r in sorted(results.items(), key=lambda kv: (kv[0][1], kv[0][0] != "native", kv[0][0])):
         if "error" in r:
-            out_rows.append((oid, sc, "error", "", "", "", "", "", "", "", "", "", "", "", "", "", "", r["error"][:300].replace("\t", " ").replace("\n", " ")))
+            out_rows.append((oid, sc, "error", "", "", "", "", "", "", "", "", "", "", "", "", "", "", cell(r["error"][:300])))
             continue
         w, q = r["row"], r["row"].get("q")
         out_rows.append((oid, sc, "ok", " ".join("%s=%s" % kv for kv in r["sets"]), csv_floats(w["fps"], 1),
@@ -1344,7 +1340,7 @@ def _run(a, ctx, rdir, work, host, date, errors):
                          w["in"], w["out"], w["capture"], w["frames"],
                          *(["", "", "", "", ""] if q is None else [fnum(x, 6) for x in q]), load_note(w["load"])))
     tsv_write(os.path.join(rdir, "results.tsv"), RESULT_COLS, out_rows)
-    tsv_write(os.path.join(rdir, "skipped.tsv"), SKIPPED_COLS, skipped)
+    tsv_write(os.path.join(rdir, "skipped.tsv"), SKIPPED_COLS, [(o, sc, cell(why)) for o, sc, why in skipped])
     meta = [("host", host), ("date", date), ("commit", commit), ("tree", dirty), ("build", ctx.build_note), ("device", device), ("family", family),
             ("modes", base_cv.get("r_metalfx_modes", "")), ("size", "%dx%d" % (ctx.width, ctx.height)),
             ("fps_runs", a.runs), ("gpu_runs", a.gpu_runs), ("seed", ctx.seed), ("every", ctx.every),
@@ -1696,7 +1692,7 @@ def main(argv):
     r.add_argument("--size", default="1280x720")
     r.add_argument("--runs", type=int, default=5)
     r.add_argument("--gpu-runs", type=int, default=3)
-    r.add_argument("--every", type=int, default=60)
+    r.add_argument("--every", type=int, default=DEFAULT_EVERY)
     r.add_argument("--timeout", type=int, default=180, help="seconds a timedemo run may take")
     r.add_argument("--seed", type=int, default=1)
     r.add_argument("--scenarios", default="")

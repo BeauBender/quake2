@@ -227,6 +227,7 @@ CL_PredictMovement(void)
 	pmove_t pm;
 	int i;
 	int step;
+	int ran = 0;
 	vec3_t tmp;
 
 	if (cls.state != ca_active)
@@ -287,6 +288,7 @@ CL_PredictMovement(void)
 
 		pm.cmd = *cmd;
 		Pmove(&pm);
+		ran = 1;
 
 		/* save for debug checking */
 		VectorCopy(pm.s.origin, cl.predicted_origins[frame]);
@@ -310,6 +312,22 @@ CL_PredictMovement(void)
 	cl.predicted_origin[1] = pm.s.origin[1] * 0.125f;
 	cl.predicted_origin[2] = pm.s.origin[2] * 0.125f;
 
-	VectorCopy(pm.viewangles, cl.predicted_angles);
+	if (ran)
+	{
+		VectorCopy(pm.viewangles, cl.predicted_angles);
+	}
+	else
+	{
+		/* No command has a time (CL_RefreshCmd leaves it zero when
+		   the clock has not moved a millisecond, as under fixedtime
+		   on a fast host), so Pmove did not run and pm.viewangles is
+		   the zeroed pmove_t's. Use the angles of the commands that
+		   have none, as when prediction is off. */
+		for (i = 0; i < 3; i++)
+		{
+			cl.predicted_angles[i] = cl.viewangles[i] + SHORT2ANGLE(
+					cl.frame.playerstate.pmove.delta_angles[i]);
+		}
+	}
 }
 

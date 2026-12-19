@@ -9,11 +9,16 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <setjmp.h>
 #include <string.h>
 
 #include "test.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/menu/header/optsearch.h"
+#include "../../src/server/header/server.h"
+
+extern int cl_serverdata_count;   /* cl_parse.c: each Play parses the demo's serverdata, so it counts up even when the
+                                     demo's own cl.servercount equals the old game's (the attract loop's demo1.dm2) */
 
 static cvar_t *kept_vars;
 static int plays;
@@ -23,16 +28,37 @@ static int drop_in_play;       /* Play ends the old game first, as SV_InitGame's
 static const char *fast_when = "r_rt_ao=0;";
 static long long now_us = 1000000;
 static char before[32][64];
+static int demo_end;           /* what SV_DemoEnd says of the demo that just ended */
+static int err_in_play;        /* Play raises an error, as SV_Map's ERR_DROP does */
+static int frame_in_play;      /* Play draws one frame of the old game first, as SV_Map's loading plaque does */
+static jmp_buf err_jump;
+
+static int
+DemoEnd(void)
+{
+	return demo_end;
+}
 
 static void
 Play(const char *demo)
 {
 	plays++;
+	if (frame_in_play)
+	{
+		now_us += 30000;
+		Optimize_FrameAt(now_us);
+	}
+	demo_end = DEMOEND_NONE;
 	snprintf(played, sizeof(played), "%s", demo);
+	if (err_in_play)
+	{
+		longjmp(err_jump, 1);
+	}
 	if (drop_in_play)
 	{
 		Optimize_DemoEnd();
 	}
+	cl_serverdata_count++;
 }
 
 static long long
@@ -80,10 +106,14 @@ Fresh(void)
 	RTPreset_SetDir(t_tmpdir());
 	Optimize_SetHooks(Play, Exists);
 	Optimize_SetClock(Clock);
+	Optimize_SetDemoEnd(DemoEnd);
 	Optimize_Init();   /* the cvars at their defaults on the fresh table; the command once */
 	plays = 0;
 	demo_exists = 1;
 	drop_in_play = 0;
+	err_in_play = 0;
+	frame_in_play = 0;
+	demo_end = DEMOEND_NONE;
 	fast_when = "r_rt_ao=0;";
 }
 
@@ -100,6 +130,7 @@ Restore(void)
 	RTPreset_SetState(&a);
 	Optimize_SetHooks(NULL, NULL);
 	Optimize_SetClock(NULL);
+	Optimize_SetDemoEnd(NULL);
 	/* the result a failure saved under the default name: the tests after this one start without it */
 	{
 		char path[MAX_OSPATH];
@@ -147,6 +178,7 @@ static void
 Demo(int n)
 {
 	Frames(n);
+	demo_end = DEMOEND_MARKER;   /* it reached its end marker */
 	Optimize_DemoEnd();
 	Cbuf_Execute();
 }
@@ -193,7 +225,7 @@ TEST(optimize_run_writes_no_tuning_cvar)
 		Demo(100);
 	}
 	T_EQ_INT(Optimize_Running(), 0);
-	T_CHECK(guard <= 8);   /* the probe and at most six trials */
+	T_CHECK(guard <= 9);   /* the probe, your settings and at most six trials */
 	T_EQ_STR(Cvar_VariableString("optimize_state"), "0");
 	T_EQ_STR(Cvar_VariableString("timedemo"), "0");
 	T_CHECK(FileExists("best"));
@@ -236,6 +268,7 @@ TEST(optimize_failed_trial_restores_b_side)
 	Fresh();
 	Cmd_ExecuteString("optimize run");
 	Demo(100);    /* the probe */
+	Demo(100);    /* your settings (TASK338) */
 	Demo(10);     /* a disconnect before the demo's end */
 	T_EQ_INT(Optimize_Running(), 0);
 	T_CONSOLE_HAS("before the demo's end");
@@ -246,6 +279,7 @@ TEST(optimize_failed_trial_restores_b_side)
 	/* the renderer changed */
 	Cmd_ExecuteString("optimize run");
 	Demo(100);
+	Demo(100);   /* your settings (TASK338) */
 	Cvar_Set("vid_renderer", "soft");
 	Demo(100);
 	T_EQ_INT(Optimize_Running(), 0);
@@ -283,6 +317,7 @@ TEST(optimize_demo_without_frames_fails)
 	t_console_reset();
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Demo(100);   /* trial 1 */
 	OPT_REQUIRE(Optimize_Running());
 	Optimize_DemoEnd();
@@ -293,6 +328,301 @@ TEST(optimize_demo_without_frames_fails)
 	Restore();
 }
 
+/* an error inside the play call (SV_Map's ERR_DROP, "failed to load game DLL") jumps out of it: the next tick
+   fails the run with its own reason, B, the A/B state and timedemo back, and not at the time cap (TASK207) */
+TEST(optimize_error_in_play_fails_at_next_tick)
+{
+	Fresh();
+	err_in_play = 1;
+	if (!setjmp(err_jump))
+	{
+		Cmd_ExecuteString("optimize run");
+		T_REQUIRE(0);   /* Play jumps out */
+	}
+	/* Com_Error's CL_Drop: a disconnect inside the unfinished play call, with no frame drawn */
+	Optimize_DemoEnd();
+	OPT_REQUIRE(Optimize_Running());
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("an error inside the play");
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	T_EQ_STR(Cvar_VariableString("timedemo"), "0");
+	CheckNoTuningCvarWritten();
+	Restore();
+}
+
+/* the same error after the loading plaque drew a frame of the old game inside the call: CL_Drop's disconnect does
+   not take that frame as the probe (TASK207) */
+TEST(optimize_error_in_play_after_a_frame)
+{
+	Fresh();
+	err_in_play = frame_in_play = 1;
+	if (!setjmp(err_jump))
+	{
+		Cmd_ExecuteString("optimize run");
+		T_REQUIRE(0);   /* Play jumps out */
+	}
+	demo_end = DEMOEND_MARKER;   /* whatever the demo before it left */
+	Optimize_DemoEnd();
+	OPT_REQUIRE(Optimize_Running());
+	T_EQ_STR(Cvar_VariableString("optimize_state"), "2");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("an error inside the play");
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	T_EQ_STR(Cvar_VariableString("timedemo"), "0");
+	Restore();
+}
+
+/* a frame with the count of the game the run began in */
+static void
+OldFrameAt(long long us)
+{
+	cl_serverdata_count--;
+	Optimize_FrameAt(us);
+	cl_serverdata_count++;
+}
+
+/* a frame of the old game, drawn before the demo's own serverdata, is not in the probe's count (TASK207) */
+TEST(optimize_old_game_frames_not_counted)
+{
+	Fresh();
+	Cmd_ExecuteString("optimize run");
+	OPT_REQUIRE(Optimize_Running());
+	for (int i = 0; i < 20; i++)
+	{
+		now_us += 30000;
+		OldFrameAt(now_us);   /* the game the run began in */
+	}
+	Demo(100);   /* the probe: 100 frames of the demo */
+	Demo(100);   /* your settings (TASK338) */
+	Demo(100);   /* a trial of 100: against a probe of 120 it would look cut short */
+	T_EQ_INT(Optimize_Running(), 1);
+	Restore();
+}
+
+/* only a frame of the old game was drawn, inside the play (the loading plaque's), and none of the demo: the run
+   fails, it does not take that frame as the whole probe (TASK207) */
+TEST(optimize_probe_of_old_frames_only)
+{
+	Fresh();
+	Cmd_ExecuteString("optimize run");
+	now_us += 30000;
+	OldFrameAt(now_us);   /* the old game's, and no frame of the demo */
+	demo_end = DEMOEND_MARKER;
+	Optimize_DemoEnd();
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("no frame drawn");
+	Restore();
+}
+
+/* a run started from the menu while a demo plays: the plaque draws one frame of the old game inside the play, and the
+   probe is the demo's own frames, those after its last serverdata when it has several (TASK207) */
+TEST(optimize_menu_start_counts_the_demos_last_segment)
+{
+	Fresh();
+	frame_in_play = 1;
+	Cmd_ExecuteString("optimize run");
+	frame_in_play = 0;   /* a trial's play starts disconnected: no plaque */
+	Frames(50);
+	cl_serverdata_count++;   /* recorded across a level change */
+	Demo(100);   /* the probe: 100, not 150 */
+	Demo(100);
+	T_EQ_INT(Optimize_Running(), 1);
+	Demo(80);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("before the demo's end");
+	Restore();
+}
+
+/* a demo cut short is no probe and no trial: stopped in the probe, the play of your settings (TASK338), the first
+   trial or a later one, by a disconnect or by the file's end, the run fails with its reason, B, the A/B state and
+   timedemo back (TASK207, TASK255) */
+TEST(optimize_stop_in_probe_or_trial_restores)
+{
+	static const struct
+	{
+		int end;
+		const char *why;
+	} cut[] = {
+		{ DEMOEND_NONE, "stopped: a disconnect came before the demo's end" },
+		{ DEMOEND_CUT, "stopped: the demo file ended before its end marker" },
+	};
+
+	for (int c = 0; c < 2; c++)
+	{
+		for (int done = 0; done < 4; done++)
+		{
+			Fresh();
+			RTPreset_AB();   /* B: stock, before the run */
+			OPT_REQUIRE(!strcmp(RTPreset_Side(), "B: stock"));
+			t_console_reset();
+			Cmd_ExecuteString("optimize run");
+			for (int i = 0; i < done; i++)
+			{
+				Demo(100);
+			}
+			OPT_REQUIRE(Optimize_Running());
+			T_EQ_STR(Cvar_VariableString("optimize_state"), done ? "1" : "2");
+			Frames(100);
+			demo_end = cut[c].end;
+			Optimize_DemoEnd();
+			T_EQ_INT(Optimize_Running(), 0);
+			T_CONSOLE_HAS(cut[c].why);
+			T_EQ_INT(plays, done + 1);
+			T_EQ_STR(RTPreset_Side(), "B: stock");
+			T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: stock|", 9) == 0);
+			T_EQ_STR(Cvar_VariableString("optimize_state"), "0");
+			T_EQ_STR(Cvar_VariableString("timedemo"), "0");
+			CheckNoTuningCvarWritten();
+			RTPreset_AB();
+			Restore();
+		}
+	}
+}
+
+/* the server plays a demo file to its end marker: SV_DemoEnd says DEMOEND_MARKER from here */
+static void
+ServerDemoToMarker(void)
+{
+	static const unsigned char marker[4] = { 0xff, 0xff, 0xff, 0xff };
+	cvar_t *const kept_paused = sv_paused;
+
+	t_write_file("data/baseq2/t_opt_marker.dm2", marker, sizeof(marker));
+	FS_FOpenFile("t_opt_marker.dm2", &sv.demofile, false);
+	T_REQUIRE(sv.demofile != 0);
+	sv_paused = Cvar_Get("paused", "0", 0);
+	sv.state = ss_demo;
+	SV_SendClientMessages();
+	sv.state = ss_dead;
+	sv_paused = kept_paused;
+	T_REQUIRE(SV_DemoEnd() == DEMOEND_MARKER);
+}
+
+/* each play forgets how the demo before it ended, on the server's own SV_DemoEnd: a disconnect in the probe or in a
+   trial is not read as that demo's end marker (TASK207) */
+TEST(optimize_play_resets_the_servers_demo_end)
+{
+	for (int done = 0; done < 2; done++)
+	{
+		Fresh();
+		Optimize_SetDemoEnd(NULL);   /* the engine's */
+		t_console_reset();
+		ServerDemoToMarker();        /* the attract loop's demo, before the run */
+		Cmd_ExecuteString("optimize run");
+		if (done)
+		{
+			Frames(100);
+			ServerDemoToMarker();    /* the probe ends at its marker */
+			Optimize_DemoEnd();
+			Cbuf_Execute();
+			OPT_REQUIRE(plays == 2);
+		}
+		OPT_REQUIRE(Optimize_Running());
+		T_EQ_INT(SV_DemoEnd(), DEMOEND_NONE);
+		Frames(100);
+		Optimize_DemoEnd();          /* a disconnect: the server says nothing */
+		T_EQ_INT(Optimize_Running(), 0);
+		T_CONSOLE_HAS("stopped: a disconnect came before the demo's end");
+		Restore();
+	}
+}
+
+/* a trial shorter than optimize_warmup still reports a present rate: both measurements use the capped warm-up (TASK207) */
+TEST(optimize_short_trial_reports_presented)
+{
+	Fresh();
+	fast_when = "";   /* every frame 10 ms: 100 frames are 1 s, inside the 2 s warm-up */
+	Cvar_Get("metal_presented", "0", 0);
+	Cvar_Set("metal_presented", "0");
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
+	for (int i = 1; i <= 100; i++)
+	{
+		Cvar_Set("metal_presented", va("%d", i));
+		Frames(1);
+	}
+	demo_end = DEMOEND_MARKER;
+	Optimize_DemoEnd();
+	Cbuf_Execute();
+	T_CONSOLE_HAS("trial 1:");
+	{
+		/* the trial's line: your settings' (TASK338) played with no present count */
+		const char *t1 = strstr(t_console(), "trial 1:");
+		const char *eol = t1 ? strchr(t1, '\n') : NULL;
+		const char *zero = t1 ? strstr(t1, "presented 0.0 fps") : NULL;
+
+		T_CHECK(t1 && (!zero || (eol && zero > eol)));
+	}
+	Restore();
+}
+
+/* a trial between 1x and 2x the warm-up: the present rate's window starts at the frame the statistics' does (TASK207) */
+TEST(optimize_present_window_matches_stats)
+{
+	Fresh();
+	fast_when = "";   /* every frame 10 ms: 250 frames are 2.5 s, warm-up 2 s capped to 1.25 s */
+	Cvar_Get("metal_presented", "0", 0);
+	Cvar_Set("metal_presented", "0");
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
+	/* frames 0..249. The capped window starts at frame 124 (the first past 1.25 s is 125) and ends at 249.
+	   metal_presented rises by 3 a frame over frames 125 to 200 and by 1 a frame elsewhere: the capped window
+	   reads (76 * 3 + 49) / 1.25 s = 221.6 fps; one that began at the uncapped 2 s (frame 201) would read 100.0 */
+	for (int i = 0, p = 0; i < 250; i++)
+	{
+		p += (i >= 125 && i <= 200) ? 3 : 1;
+		Cvar_Set("metal_presented", va("%d", p));
+		Frames(1);
+	}
+	demo_end = DEMOEND_MARKER;
+	Optimize_DemoEnd();
+	Cbuf_Execute();
+	T_CONSOLE_HAS("presented 221.6 fps");
+	Restore();
+}
+
+/* a trial's demo that ended before its end marker is no full trial, whatever its frame count (TASK207) */
+TEST(optimize_cut_short_demo_fails)
+{
+	Fresh();
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
+	Frames(100);
+	demo_end = DEMOEND_CUT;   /* the file ended before the marker */
+	Optimize_DemoEnd();
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("end marker");
+
+	t_console_reset();
+	Cmd_ExecuteString("optimize run");
+	Demo(100);
+	Demo(100);   /* your settings (TASK338) */
+	Frames(100);
+	demo_end = DEMOEND_NONE;   /* a player disconnect, or the demo's own text */
+	Optimize_DemoEnd();
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("before the demo's end");
+	Restore();
+}
+
+/* a trial shorter than the warm-up (a fast configuration: found by the real run, TASK207) is measured, not failed */
+TEST(optimize_trial_shorter_than_warmup)
+{
+	Fresh();
+	fast_when = "";   /* every candidate is fast: 100 frames of 10 ms, 1 s, against the default 2 s warm-up */
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
+	Demo(100);   /* trial 1 */
+	T_CONSOLE_HAS("trial 1:");
+	T_EQ_INT(strstr(t_console(), "no frame was left") != NULL, 0);
+	Restore();
+}
+
 /* a failure after a trial reports the best so far: its line, its limit and what it gave up */
 TEST(optimize_failure_reports_best_so_far)
 {
@@ -300,6 +630,7 @@ TEST(optimize_failure_reports_best_so_far)
 	Cvar_Set("optimize_warmup", "0");
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Demo(100);   /* trial 1, slow: misses */
 	Demo(100);   /* trial 2 */
 	Demo(100);   /* trial 3: none has met the target */
@@ -351,6 +682,7 @@ TEST(optimize_timedemo_reset_fails)
 	t_console_reset();
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Demo(100);   /* trial 1 */
 	Frames(40);  /* trial 2, playing */
 	OPT_REQUIRE(Optimize_Running());
@@ -374,6 +706,7 @@ TEST(optimize_vid_restart_fails)
 	Cmd_ExecuteString("optimize run");
 	Cvar_Set("metal_presented", "300");    /* the renderer's real count: not a restart */
 	Demo(100);
+	Demo(100);   /* your settings (TASK338) */
 	OPT_REQUIRE(Optimize_Running());
 	Cvar_Set("metal_presented", "420");
 	Frames(20);  /* trial 1, playing */
@@ -432,10 +765,26 @@ TEST(optimize_reads_cost_hints)
 	}
 	T_EQ_INT(Optimize_Running(), 0);
 	T_CONSOLE_HAS("result:");
+	T_CONSOLE_HAS("the probe's cost hints: shadows=0.100 sun=5.000 ao=0.200 water=0.300");
 	/* sun, the dearest by the hints, is given up first; without them ao goes first */
 	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_sun=0;") != NULL);
 	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_ao=1;") != NULL);
 	CheckNoTuningCvarWritten();
+	Restore();
+}
+
+/* hints out of range are not used, and the console says so */
+TEST(optimize_refuses_cost_hints_out_of_range)
+{
+	Fresh();
+	Cvar_Set("optimize_rank", "rt");
+	Cvar_Set("optimize_warmup", "0");
+	Cmd_ExecuteString("optimize run");
+	Cvar_Get("metal_rt_cost", "", 0);
+	Cvar_Set("metal_rt_cost", "shadows=0.100 sun=-5.000 ao=0.200 water=0.300");
+	Demo(100);
+	T_CONSOLE_HAS("the probe gave no cost hints");
+	Cmd_ExecuteString("optimize cancel");
 	Restore();
 }
 
@@ -513,5 +862,458 @@ TEST(optimize_refuses)
 	Cmd_ExecuteString("set optimize_state 1");
 	T_EQ_STR(Cvar_VariableString("optimize_state"), "0");
 	CheckNoTuningCvarWritten();
+	Restore();
+}
+
+/*
+ * TASK332: the result screen. A run from the menu shows it on the next tick after it ends, never inside the
+ * disconnect; a run from the console does not. Leaving it any way but keep puts back the state before the run.
+ */
+static int shows;
+
+static void
+Show(void)
+{
+	shows++;
+}
+
+/* a whole run of fast trials to its result */
+static void
+RunToEnd(void)
+{
+	int guard = 0;
+
+	Cvar_Set("optimize_rounds", "6");
+	Cvar_Set("optimize_warmup", "0");
+	Cmd_ExecuteString("optimize run best");
+	while (Optimize_Running() && guard++ < 20)
+	{
+		Demo(100);
+	}
+}
+
+TEST(optimize_menu_run_shows_its_result)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	const rtpreset_state_t stock = { 1 };
+	char l[8][VIDOPTRES_LINELEN];
+	int n;
+
+	Fresh();
+	shows = 0;
+	Optimize_SetShow(Show);
+	T_EQ_INT(Optimize_View(&in, b, a), 0);
+	T_EQ_INT(in.outcome, VIDOPTRES_NONE);
+
+	/* a console run: no screen */
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 0);
+
+	/* the menu's run: the screen on the next tick, once; while it runs, the trial and the cap */
+	RTPreset_SetState(&stock);   /* B: stock in use before the run */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run best");
+	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
+	Frames(5);
+	n = Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_RUNNING);
+	T_EQ_INT(in.trial, 1);
+	T_EQ_INT(in.rounds, 6);
+	T_EQ_INT(shows, 0);
+	while (Optimize_Running())
+	{
+		Demo(100);
+	}
+	T_EQ_INT(shows, 0);   /* not inside the disconnect, which closes every menu */
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 1);
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 1);
+
+	/* what it shows: met, the start and the result, the rows it changes, the result in use */
+	n = Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_MET);
+	T_CHECK(in.start_ms > in.result_ms && in.result_ms > 0);
+	T_EQ_INT(in.side, 1);
+	T_EQ_INT(n, VidRules_PresetNum());
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 8), in.nchanges);
+	T_CHECK(in.nchanges >= 1);
+	T_EQ_STR(l[0], "ambient occlusion: on -> off");
+
+	/* flip and back: the state before the run, no tuning cvar written */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_FLIP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.side, 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: stock|", 9) == 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 0);   /* once */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 0);   /* nothing on B to keep */
+	CheckNoTuningCvarWritten();
+
+	/* opened again: the result on B again; keep writes it and puts B back */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: preset best|", 15) == 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: stock|", 9) == 0);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.kept, 1);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 0);   /* kept: not put on B again */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 0);
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+
+	Cvar_Set("r_rt_ao", "1");
+	Optimize_SetShow(NULL);
+	Restore();
+}
+
+TEST(optimize_menu_run_failed_or_cancelled_shows_why)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+
+	Fresh();
+	shows = 0;
+	Optimize_SetShow(Show);
+
+	/* cancelled from the menu */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run");
+	Demo(100);
+	Cmd_ExecuteString("optimize cancel");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 1);
+	T_EQ_INT(Optimize_View(&in, b, a), 0);
+	T_EQ_INT(in.outcome, VIDOPTRES_CANCELLED);
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 0);
+
+	/* failed: the reason in plain words */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run");
+	demo_exists = 0;
+	Demo(100);   /* the probe; the next play finds the demo gone */
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 2);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_FAILED);
+	T_EQ_STR(in.why, "the demo demos/demo1.dm2 is missing");
+
+	/* refused before it started: the same screen, the refusal's reason */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 3);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_FAILED);
+	T_EQ_STR(in.why, "the demo demos/demo1.dm2 is missing");
+	T_CONSOLE_HAS("optimize run: refused: the demo demos/demo1.dm2 is missing");
+
+	/* the mark is for one run: a console run after it shows nothing */
+	demo_exists = 1;
+	Cmd_ExecuteString("optimize run");
+	Cmd_ExecuteString("optimize cancel");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 3);
+	CheckNoTuningCvarWritten();
+	Optimize_SetShow(NULL);
+	Restore();
+}
+
+/* B held a preset of the result's own name before the run: go back once, and then the result is off B */
+TEST(optimize_back_once_with_the_same_name_on_b)
+{
+	rtpreset_state_t same = { 1 };
+
+	Fresh();
+	snprintf(same.bname, sizeof(same.bname), "best");
+	RTPreset_SetState(&same);
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_FLIP), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);   /* and opened again, it is put back on B */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	CheckNoTuningCvarWritten();
+	Restore();
+}
+
+/* whether cvar is one the optimizer turns (OptSearch_CvarName) */
+static int
+Turned(const char *cvar)
+{
+	for (int cv = 0; cv < OPT_NCV; cv++)
+	{
+		if (!strcmp(OptSearch_CvarName(cv), cvar))
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* whether a line of the change list names label */
+static int
+Listed(const char *label)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[RTPRESET_MAXROWS][VIDOPTRES_LINELEN];
+	vidoptres_in_t in;
+	const int n = Optimize_View(&in, b, a);
+	const int c = VidRules_OptimizeChanges(b, a, n, l, RTPRESET_MAXROWS);
+
+	for (int i = 0; i < c && i < RTPRESET_MAXROWS; i++)
+	{
+		if (!strncmp(l[i], label, strlen(label)))
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/*
+ * TASK332 review: keep after a later review applies what flip showed as after and the change list names, the
+ * result's own rows, and leaves a row the player changed since the run as it is now.
+ */
+TEST(optimize_keep_after_review_leaves_a_later_change)
+{
+	Fresh();
+	OPT_REQUIRE(!Turned("r_rt_temporal"));
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+
+	/* after the run: a row the optimizer does not turn, and one it does, set by the player */
+	Cvar_Set("r_rt_temporal", "0.5");
+	Cvar_Set("r_rt_ao", "0");
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_temporal=0.5;") != NULL);
+	/* the list compares with the settings now: AO is off on both sides */
+	T_EQ_INT(Listed("ambient occlusion"), 0);
+	T_EQ_INT(Listed("accumulate"), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_temporal"), "0.5");
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+
+	Cvar_Set("r_rt_temporal", "0.9");
+	Cvar_Set("r_rt_ao", "1");
+	Restore();
+}
+
+/* TASK332 review: a value a preset may not hold is no change: before is the default there, as on B */
+TEST(optimize_rows_before_read_as_b_reads_them)
+{
+	int row = -1;
+
+	Fresh();
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		if (!strcmp(VidRules_PresetCvar(i, NULL), "r_rt_temporal"))
+		{
+			row = i;
+		}
+	}
+	OPT_REQUIRE(row >= 0 && !Turned("r_rt_temporal"));
+	Cvar_Set("r_rt_temporal", "0;5");
+	snprintf(before[row], sizeof(before[row]), "0;5");
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Listed("accumulate"), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_temporal"), "0;5");
+
+	Cvar_Set("r_rt_temporal", "0.9");
+	Cvar_Set("r_rt_ao", "1");
+	Cvar_Set("r_metalfx_scale", "0.75");
+	Restore();
+}
+
+/* TASK332 review: only the menu's run puts its screen over the main menu, whose close at the end goes back */
+TEST(optimize_menu_running_is_the_menus_run)
+{
+	Fresh();
+	T_EQ_INT(Optimize_MenuRunning(), 0);
+	Cmd_ExecuteString("optimize run");
+	OPT_REQUIRE(Optimize_Running());
+	T_EQ_INT(Optimize_MenuRunning(), 0);
+	Cmd_ExecuteString("optimize cancel");
+
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run");
+	OPT_REQUIRE(Optimize_Running());
+	T_EQ_INT(Optimize_MenuRunning(), 1);
+	Cmd_ExecuteString("optimize cancel");
+	T_EQ_INT(Optimize_MenuRunning(), 0);
+	Restore();
+}
+
+/* TASK332 review: a failed run that had trials saved the closest result as a preset; the screen names it */
+TEST(optimize_failed_run_names_the_saved_preset)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+
+	Fresh();
+	fast_when = "no candidate is fast";   /* none meets the target: the run goes on past two trials */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run best");
+	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
+	Demo(100);   /* the first trial, not met */
+	OPT_REQUIRE(Optimize_Running());
+	demo_exists = 0;
+	Demo(100);   /* the second; the next play finds the demo gone */
+	OPT_REQUIRE(!Optimize_Running());
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_FAILED);
+	T_CHECK(in.saved && !strcmp(in.saved, "best"));
+
+	/* cancelled: nothing saved */
+	demo_exists = 1;
+	Cmd_ExecuteString("optimize run best2");
+	Demo(100);
+	Demo(100);
+	Cmd_ExecuteString("optimize cancel");
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_CANCELLED);
+	T_CHECK(in.saved == NULL);
+	Restore();
+}
+
+/*
+ * TASK338: after the probe the run times your settings (side A, put on B with no candidate) with the same demo and
+ * measure as a trial; optimize_state stays 1, and the play is no trial: optimize_rounds 1 still times one. Its
+ * statistic is "before" on the result screen, and the console and the report name it.
+ */
+TEST(optimize_times_your_settings_after_the_probe)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+
+	Fresh();
+	Cvar_Set("optimize_rounds", "1");
+	Cvar_Set("optimize_warmup", "0");
+	t_console_reset();
+	Cmd_ExecuteString("optimize run best");
+	Demo(100);   /* the probe */
+	OPT_REQUIRE(Optimize_Running() && plays == 2);
+	T_EQ_STR(Cvar_VariableString("optimize_state"), "1");
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: preset optimize|", 19) == 0);
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_ao=1;") != NULL);
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_metalfx_scale=0.75;") != NULL);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_RUNNING);
+	T_EQ_INT(in.yours, 1);
+	T_EQ_INT(in.trial, 0);
+
+	Demo(100);   /* your settings */
+	T_CONSOLE_HAS("optimize: your settings: stat 30.0 ms, mean 30.0 ms, p95 30.0 ms");
+	OPT_REQUIRE(Optimize_Running() && plays == 3);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.yours, 0);
+	T_EQ_INT(in.trial, 1);
+
+	Demo(100);   /* the one trial */
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(plays, 3);
+	Optimize_View(&in, b, a);
+	T_CHECK(in.start_ms > 29.9f && in.start_ms < 30.1f);
+	CheckNoTuningCvarWritten();
+
+	t_console_reset();
+	Cmd_ExecuteString("optimize report");
+	T_CONSOLE_HAS("your settings: stat 30.0 ms");
+	T_CONSOLE_HAS(": misses");
+	Restore();
+}
+
+/* TASK338: your settings meet the target (the search's rule): the screen says so, no change recommended, the cursor
+   on "go back", keep live */
+TEST(optimize_your_settings_meet_the_target)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+
+	Fresh();
+	Cvar_Set("optimize_target", "30");   /* 33.3 ms: your settings' 30 ms meet it */
+	t_console_reset();
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_CONSOLE_HAS("your settings: stat 30.0 ms");
+	Optimize_View(&in, b, a);
+	T_CHECK(in.start_ms > 29.9f && in.start_ms <= in.target_ms);
+	memset(l, 0, sizeof(l));
+	T_EQ_INT(VidRules_OptimizeText(&in, l), 4);
+	T_EQ_STR(l[1], "before: 30.0 ms (33 fps), your settings: they meet the target");
+	T_CHECK(!strncmp(l[3], "no change is recommended", 24));
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+	T_CHECK(in.nchanges > 0);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+	Restore();
+}
+
+/* TASK338: a play of your settings that fails is handled as a failed probe: no trial, B and the A/B state back */
+TEST(optimize_your_settings_failure_restores_b)
+{
+	static const int ends[] = { DEMOEND_NONE, DEMOEND_CUT, DEMOEND_MARKER };
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+
+	for (int c = 0; c < 3; c++)
+	{
+		Fresh();
+		RTPreset_AB();   /* B: stock, before the run */
+		t_console_reset();
+		Cmd_ExecuteString("optimize run");
+		Demo(100);   /* the probe */
+		OPT_REQUIRE(Optimize_Running() && plays == 2);
+		Optimize_View(&in, b, a);
+		T_EQ_INT(in.yours, 1);
+		Frames((c == 2) ? 85 : 100);   /* the last: at its end marker, but well under the probe's frames */
+		demo_end = ends[c];
+		Optimize_DemoEnd();
+		T_EQ_INT(Optimize_Running(), 0);
+		T_CONSOLE_HAS((c == 1) ? "end marker" : "before the demo's end");
+		T_EQ_INT(strstr(t_console(), "your settings: stat") != NULL, 0);
+		T_EQ_INT(strstr(t_console(), "closest:") != NULL, 0);
+		T_EQ_INT(plays, 2);
+		T_EQ_STR(RTPreset_Side(), "B: stock");
+		T_EQ_STR(Cvar_VariableString("optimize_state"), "0");
+		T_EQ_STR(Cvar_VariableString("timedemo"), "0");
+		CheckNoTuningCvarWritten();
+		RTPreset_AB();
+		Restore();
+	}
+}
+
+/* TASK338: the search's time cap counts the play of your settings, as it counts the probe's */
+TEST(optimize_time_cap_counts_your_settings)
+{
+	long long start;
+
+	Fresh();
+	Cvar_Set("optimize_seconds", "10");
+	Cvar_Set("optimize_warmup", "0");
+	t_console_reset();
+	start = now_us;
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe: 2.97 s from its first frame to its last */
+	Demo(200);   /* your settings: 5.97 s */
+	OPT_REQUIRE(Optimize_Running() && plays == 3);
+	now_us = start;   /* the clock held back: only the search's own count can end the run */
+	Demo(100);   /* trial 1: 2.97 s, 11.91 s in all */
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(plays, 3);
+	T_CONSOLE_HAS("trial 1:");
+	T_EQ_INT(strstr(t_console(), "trial 2:") != NULL, 0);
+	T_CONSOLE_HAS("the time cap ended the search");
 	Restore();
 }

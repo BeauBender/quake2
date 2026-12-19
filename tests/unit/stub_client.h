@@ -23,6 +23,7 @@ typedef struct
 	float last_light; /* the intensity of the last one */
 	int chars;        /* Draw_CharScaled calls */
 	int pics;         /* Draw_PicScaled calls */
+	int strings;      /* DrawStringScaled calls */
 	int begins;       /* R_BeginFrame calls */
 	int ends;         /* R_EndFrame calls */
 	int ents;         /* V_AddEntity calls */
@@ -30,6 +31,9 @@ typedef struct
 } stub_calls_t;
 
 extern stub_calls_t stub_calls;
+
+/* what M_UpscalePageShown says: the menu's upscale progress page is drawn */
+extern int stub_upscale_page;
 
 /* The calls of Key_Event and Char_Event, in order (test_ingate.c). */
 #define STUB_MAX_KEYS 16
@@ -50,6 +54,13 @@ extern int stub_pins_run;
 
 /* Creates the cvar pointers cl_*.c read without checking for NULL. */
 void stub_client_cvars(void);
+
+/* Adds the real condump, record and stop commands (stub_client_cmds.c).
+   For a forked child: the suite's own commands stay as they are. */
+void stub_client_cmds(void);
+
+/* Adds the real setenv command if it is not there (stub_client_cmds.c). */
+void stub_client_setenv(void);
 
 /* A client connected to a remote server, for a file that cannot include
    client.h (server.h has its own client_state_t): an IP address with no

@@ -11,8 +11,10 @@ switch and saves it in a preset), TASK183 (#530, `r_presentation`), TASK184
 (#531, the Retro pass), TASK121 (`metal_colorspace`), TASK111 (MetalFX),
 TASK59 (the denoiser) and TASK175 (visionOS).
 
-Status: proposed. Nothing here is built, and no slice below is filed. This
-document changes no engine code, no pin and no default.
+Status: partly built, under TASK196 (#553). Merged: HD2 (#562), HD3 (#572), HD4 (#595) and
+HD5 (#600). Open: HD1, the headroom readings with the display on (`metal_hdr_info` prints
+`unavailable` until then); HD6, the RT terms in float16; HD7, the readings on devices. This
+document itself changes no engine code, no pin and no default.
 
 Every number below is either a fact read from the tree or Apple's
 documentation, with its source, or marked *estimate* with its basis. No

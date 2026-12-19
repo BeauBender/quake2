@@ -15,8 +15,13 @@
  * each standard descriptor that is open. Only this process holds its end
  * of the channel (close-on-exec, closed in each child), so the runner
  * reads end of file there once it has exited, and the process exits when
- * the runner closes its end. "exit N" as arguments exits at once after the
- * hello. Commands on the channel, one per line, each answered by a line:
+ * the runner closes its end. The runner answers each hello with one byte on
+ * the channel once it holds the far end, and the fake keeps its own copy of
+ * the far end until that byte comes (FIX240), or exits with 75 when the
+ * runner closes the hello socket first: the runner closes the write end of
+ * the live pipe, whose read end is FAKE_LIVE_FD, with it. "exit N" as arguments exits
+ * at once after the hello is answered. Commands on the channel, one per
+ * line, each answered by a line:
  *
  *   exit N        exits with status N (no answer)
  *   fork ROLE     forks a fake with that role; answers "forked pid=C"
@@ -29,8 +34,8 @@
  * ignored" after ignore-term) and then end the process with that signal;
  * the handlers are set before the hello is sent, so a signal sent once the
  * hello is read is always reported. Built with -DFAKE_HOLD, each fake
- * holds just after its hello until the runner writes to its channel or
- * closes it (tests/check-supervise.sh runs every case so).
+ * holds just after its hello is answered until the runner writes to its
+ * channel again or closes it (tests/check-supervise.sh runs every case so).
  */
 
 #include <sys/types.h>
@@ -39,6 +44,7 @@
 #include <sys/wait.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,6 +53,7 @@
 
 static int chan = -1;
 static int hello_fd = -1;
+static int live_fd = -1;
 static volatile sig_atomic_t ignore_term;
 
 static void
@@ -117,20 +124,86 @@ arm(int fd)
 }
 
 /*
- * tell: sends the hello and the far end sp[1] of the channel. A -DFAKE_HOLD
- * build then holds, until the runner writes on the channel sp[0] or closes
+ * tell: sends the hello and the far end sp[1] of the channel, and closes its
+ * own copy of sp[1] only once the runner has answered the hello with its one
+ * byte on the channel (FIX240), and exits with 75 when the runner closes the
+ * hello socket (and the live pipe) before it answers. A far end held by nothing but the hello in
+ * flight is one that macOS's collector of descriptors in flight (unp_gc)
+ * takes as unreachable: a collection that lists it then, however late it
+ * runs, flushes and shuts its receive buffer, so the lines this fake writes
+ * later are dropped and the runner reads end of file. A -DFAKE_HOLD build
+ * then holds, until the runner writes on the channel sp[0] again or closes
  * it, the step that follows the hello: a signal that comes in the hold
  * finds the fake as it is just after its hello, however fast the host runs.
  */
 static void
 tell(struct msghdr *mh, const int *sp)
 {
+	struct pollfd pf[2];
+	char a;
+	ssize_t n;
+
 	while (sendmsg(hello_fd, mh, 0) < 0)
 	{
 		if (errno != EINTR)
 		{
 			_exit(72);
 		}
+	}
+	/*
+	 * the answer, or the hello socket closed (review round 1, I1): a hello
+	 * in flight then went with the socket, its copy of the far end too, and
+	 * this fake's own copy keeps its channel from end of file, so waiting
+	 * on the channel alone would wait for ever. The runner closes the live
+	 * pipe's write end with the hello socket and never writes on it, so its
+	 * read end is readable only once the runner has closed the hello socket
+	 * or exited. (A poll asleep on the datagram hello socket itself is not
+	 * woken when its peer closes: the error is set without a wakeup.)
+	 */
+	pf[0].fd = sp[0];
+	pf[0].events = POLLIN;
+	pf[1].fd = live_fd;
+	pf[1].events = POLLIN;
+	for (;;)
+	{
+		if (poll(pf, 2, -1) < 0)
+		{
+			if (errno == EINTR)
+			{
+				continue;
+			}
+			_exit(74);
+		}
+		if (pf[0].revents & (POLLIN | POLLHUP | POLLERR))
+		{
+			break;
+		}
+		if (pf[1].revents & POLLNVAL)
+		{
+			/* a live pipe that is not open: fail rather than spin */
+			_exit(74);
+		}
+		if (pf[1].revents & (POLLIN | POLLHUP | POLLERR))
+		{
+			/*
+			 * the runner writes its answer before it closes the live
+			 * pipe, so an answer sent at all is on the channel by now;
+			 * a poll that looked at the channel just before it came
+			 * looks again
+			 */
+			if (poll(pf, 1, 0) == 1)
+			{
+				break;
+			}
+			_exit(75);
+		}
+	}
+	while ((n = read(sp[0], &a, 1)) < 0 && errno == EINTR)
+	{
+	}
+	if (n != 1)
+	{
+		_exit(74);
 	}
 	close(sp[1]);
 #ifdef FAKE_HOLD
@@ -229,6 +302,8 @@ main(int argc, char **argv)
 		return 73;
 	}
 	hello_fd = atoi(env);
+	env = getenv("FAKE_LIVE_FD");
+	live_fd = env != NULL ? atoi(env) : -1;
 	hello("leader");
 	if (argc == 3 && strcmp(argv[1], "exit") == 0)
 	{

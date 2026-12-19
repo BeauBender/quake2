@@ -44,6 +44,7 @@
 #include "header/rm_rtgate.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_rtmodelscene.h"
+#include "header/rm_md5draw.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_rate.h"
@@ -81,6 +82,7 @@ cvar_t *r_2D_unfiltered;
 cvar_t *r_videos_unfiltered;
 cvar_t *r_scale8bittextures;
 cvar_t *metal_colorspace;
+cvar_t *metal_hud;   /* TASK334: Apple's Metal performance HUD, 1 on */
 cvar_t *metal_2d_sharp;
 cvar_t *r_retexturing;
 cvar_t *r_validation;
@@ -327,12 +329,12 @@ RM_HdrProbeCancel(void)
 static void
 R_HdrHeadroomReport(float potential)
 {
-	const float v = (isfinite(potential) && (potential >= 0.0f)) ? potential : -1.0f;
+	const float v = rm_hdr_headroom_value(potential);
 	char buf[32];
 
-	if (r_hdr_headroom && (r_hdr_headroom->value != v || !r_hdr_headroom->string[0]))
+	if (r_hdr_headroom && (r_hdr_headroom->value != v || !r_hdr_headroom->string[0]) &&
+			rm_hdr_headroom_text(potential, buf, sizeof(buf)))
 	{
-		snprintf(buf, sizeof(buf), "%g", (double)v);
 		ri.Cvar_Set("r_hdr_headroom", buf);
 	}
 }
@@ -395,6 +397,14 @@ R_HdrFrame(void)
 
 	rmb_hdr_set(active);
 
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	/* FIX259: one line, on a live change only, when the layer goes into EDR on iOS (the device log shows the format, colour space and headroom) */
+	if (live && active && rmb_hdr_on() && rmb_hdr_info(line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+#endif
+
 	/* on a live change only, and "off" only from on (a Retro hold says its own line above) */
 	if (live && (active || (rm_hdr_applied > 0)) && rm_hdr_report(active, peak, now, potential, line, sizeof(line)))
 	{
@@ -446,6 +456,9 @@ R_Register(void)
 	metal_colorspace = ri.Cvar_Get("metal_colorspace", "0", CVAR_ARCHIVE);
 	rmb_colorspace_set(rm_colorspace_mode(metal_colorspace->value));   /* applied when the layer is attached */
 	metal_colorspace->modified = false;
+	metal_hud = ri.Cvar_Get("metal_hud", "0", CVAR_ARCHIVE);
+	rmb_hud_set(rm_hud_mode(metal_hud->value));   /* applied when the layer is attached */
+	metal_hud->modified = false;
 	r_hdr = ri.Cvar_Get("r_hdr", "0", CVAR_ARCHIVE);
 	r_hdr_peak = ri.Cvar_Get("r_hdr_peak", "4", CVAR_ARCHIVE);
 	r_hdr_headroom = ri.Cvar_Get("r_hdr_headroom", "-1", 0);
@@ -468,6 +481,7 @@ R_Register(void)
 	gl1_minlight = ri.Cvar_Get("gl1_minlight", "0", CVAR_ARCHIVE);
 	r_drawentities = ri.Cvar_Get("r_drawentities", "1", 0);
 	r_lerpmodels = ri.Cvar_Get("r_lerpmodels", "1", 0);
+	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
 	gl_lefthand = ri.Cvar_Get("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	r_gunfov = ri.Cvar_Get("r_gunfov", "80", CVAR_ARCHIVE);
 	gl_shadows = ri.Cvar_Get("r_shadows", "0", CVAR_ARCHIVE);
@@ -581,6 +595,8 @@ RM_Close(void)
 		R_Printf(PRINT_ALL, "%s\n", line);
 	}
 
+	RM_MD5_Stats(metal_stats && metal_stats->value);   /* the skinned MD5 frames (TASK270), when there were any */
+
 	/* the presented rate over a window (TASK161), beside the totals */
 	if (metal_stats && metal_stats->value && rm_rate.seen &&
 		mtl_rate_format("ref_metal: metal_rate:", &rm_rate, rm_rate_start, s.present_held,
@@ -668,6 +684,7 @@ RI_Init(void)
 {
 	rmb_caps_t caps, rtcaps;
 	char err[256], families[64], line[256];
+	int families_whole;
 
 	R_Printf(PRINT_ALL, "Refresh: " REF_VERSION "\n");
 	R_Printf(PRINT_ALL, "Client: " YQ2VERSION "\n\n");
@@ -694,9 +711,14 @@ RI_Init(void)
 	rm_rate_frames = 0;
 
 	/* the capability report, once per context */
-	rm_caps_family_list(caps.families, families, sizeof(families));
+	/* a list the buffer cut short ends in "..." and is said so: never a cut name taken for a whole one (FIX251) */
+	families_whole = rm_caps_family_report(caps.families, families, sizeof(families));
 	R_Printf(PRINT_ALL, "Metal device: %s\n", caps.device);
-	R_Printf(PRINT_ALL, "Metal supportsFamily (apple5 to apple9): %s\n", families);
+	R_Printf(PRINT_ALL, "Metal supportsFamily (apple%d to apple%d): %s\n", RMB_FAMILY_FLOOR, RMB_FAMILY_LAST, families);
+	if (!families_whole)
+	{
+		R_Printf(PRINT_ALL, "ref_metal: the GPU family list was cut short\n");
+	}
 	R_Printf(PRINT_ALL, "Metal supportsRaytracing: %s, supportsRaytracingFromRender: %s\n",
 			caps.raytracing ? "yes" : "no", caps.raytracing_render ? "yes" : "no");
 
@@ -825,6 +847,13 @@ RI_BeginFrame(float camera_separation)
 	{
 		metal_colorspace->modified = false;
 		rmb_colorspace_set(rm_colorspace_mode(metal_colorspace->value));
+	}
+
+	/* metal_hud (TASK334): the layer's developerHUDProperties, between frames */
+	if (metal_hud->modified)
+	{
+		metal_hud->modified = false;
+		rmb_hud_set(rm_hud_mode(metal_hud->value));
 	}
 
 	/* r_hdr (TASK196): the layer and, at this frame, the colour targets and pipelines */
@@ -1381,6 +1410,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	R_DrawWorld(&r_view);
 	R_DrawEntitiesSplit(1);
 	RM_GB_Resolve();
+	rm_rtfx_drawn();        /* the effects' passes are encoded: what drew is known (FIX362) */
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */
 
 	/* an effect's development view (r_rt_shadows_show, r_rt_ao_show, ...) draws its pass alone, the forward pass left out */
@@ -1463,6 +1493,7 @@ RI_RenderFrame(refdef_t *fd)
 	}
 
 	RM_PresBelow(fd);
+	RM_MD5_View(fd);   /* before the scene and the raster ask what each entity is drawn from (TASK270) */
 
 	/* the acceleration structures of the view, before the raster (design section 3, step 1; TASK53) */
 	RM_RT_Frame(fd);
@@ -1508,6 +1539,8 @@ RI_RenderFrame(refdef_t *fd)
 		R_RenderView(fd);
 		R_SetLightLevel(NULL);
 	}
+
+	RM_MD5_ViewEnd();
 
 	if (rm_presentation == RM_PRES_RETRO)
 	{

@@ -1,0 +1,19 @@
+# TASK243 (docs/runbook/TASK243.md): configuration E, shadows at half size, r_rt_stage 0.
+# The GPU time of a frame (metric gpu_frame_ms, from MTL_GPU_TIME's gpu_ms lines, past the first 60 frames and
+# before the timedemo line), pin scenario rt-shadows-half, 2560x1440 full screen (vid_fullscreen 1) with vid_highdpiaware 1 (5120x2880 pixels),
+# seeded, demo1.dm2, display sync on, r_rt_stats 2 and metal_stats 2. One window's measurement: the aid idles the GPU
+# between frames, so the figures compare only within one window.
+adapter=quake2
+description=TASK243: configuration E, shadows at half size, r_rt_stage 0
+targets=client game ref_metal macos-app
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 hidpi=1 vsync=1 seed=1 pace=timedemo seconds=30 skip=60 env.MTL_GPU_TIME=1 cvar.r_rt_stats=2 cvar.metal_stats=2 scenario=rt-shadows-half cvar.r_rt_stage=0
+requires=physical-gpu raytracing
+runs=3
+warmup=0
+prewarm=60
+wall=75
+metric=gpu_frame_ms
+better=lower
+abs_tol=0.05
+rel_tol=0.05
+accept=0

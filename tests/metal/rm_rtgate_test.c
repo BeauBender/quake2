@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../src/client/refresh/metal/header/rmb.h"
 #include "../../src/client/refresh/metal/header/rm_rtgate.h"
 #include "../../src/client/refresh/metal/common/mtl_retro_math.h"
 
@@ -69,8 +70,12 @@ test_decide(void)
 	/* edge: no family at all (the simulators): none, whatever the flags */
 	CHECK(is(rm_rtg_decide(0, 1, 1), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
 	CHECK(is(rm_rtg_decide(0, 0, 0), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
-	/* edge: bits past apple9 are no family */
-	CHECK(is(rm_rtg_decide((1u << 9) | (1u << 31), 1, 1), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
+	/* edge: bits past apple11 are no family */
+	CHECK(is(rm_rtg_decide((1u << RMB_FAMILY_LAST) | (1u << 31), 1, 1), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
+	/* apple10 and apple11 (M5 and M6): the highest family is named, the path is apple9's (FIX237) */
+	CHECK(is(rm_rtg_decide(UPTO(10), 1, 1), RM_RTG_RENDER, RM_RTG_WHY_OK, 10));
+	CHECK(is(rm_rtg_decide(UPTO(11), 1, 1), RM_RTG_RENDER, RM_RTG_WHY_OK, 11));
+	CHECK(is(rm_rtg_decide(UPTO(11), 1, 0), RM_RTG_COMPUTE, RM_RTG_WHY_OK, 11));
 	/* the highest family counts, not the lowest: apple9 alone, apple1 and apple9 */
 	CHECK(is(rm_rtg_decide(1u << 8, 1, 1), RM_RTG_RENDER, RM_RTG_WHY_OK, 9));
 	CHECK(is(rm_rtg_decide(1u | (1u << 8), 1, 0), RM_RTG_COMPUTE, RM_RTG_WHY_OK, 9));
@@ -115,8 +120,9 @@ test_format(void)
 	/* apple9 with both flags: the gate's answer is render-stage, but by default the compute passes run
 	   (TASK61: r_rt_stage 1 moves the shadows' queries), so the line names compute and how to ask */
 	CHECK(fmt_is(UPTO(9), 1, 1,
-		"ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows and the AO)"));
+		"ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows, the AO, the sun and the water)"));
 	CHECK(fmt_is(UPTO(9), 1, 0, "ref_metal: ray tracing: compute path (apple9, supportsRaytracing)"));
+	CHECK(fmt_is(UPTO(11), 1, 0, "ref_metal: ray tracing: compute path (apple11, supportsRaytracing)"));
 
 	CHECK(!strcmp(rm_rtg_why_text(RM_RTG_WHY_OK), ""));
 	CHECK(!strcmp(rm_rtg_why_text(99), ""));
@@ -724,6 +730,58 @@ test_ab_overlay(void)
 		!strcmp(line, "ref_metal: A/B: B: stock (3 settings overlaid, no cvar written)"));
 }
 
+/*
+ * FIX270: rm_ab_value is common/rm_ab_value.h's rm_ab_lookup, which the video menu reads (vidrules.c:
+ * VidRules_AOOn): the same answer and the same bytes in the whole buffer, for an r_rt_ao value of every length from
+ * 0 to RM_AB_MAXVALUE + 1 between two other pairs, each name about it, and out sizes about the value's length and
+ * RM_AB_MAXVALUE. A value of RM_AB_MAXVALUE - 1 characters fits a reader's buffer, one of RM_AB_MAXVALUE does not.
+ */
+static void
+test_ab_header(void)
+{
+	static const char *const names[] = { "r_rt_ao", "r_rt_ao_range", "r_rt_sun", "r_rt_a", "", NULL };
+	char spec[3 * RM_AB_MAXVALUE], val[RM_AB_MAXVALUE + 2];
+
+	for (int vlen = 0; vlen <= RM_AB_MAXVALUE + 1; vlen++)
+	{
+		const size_t lens[] = { 0, 1, (size_t)vlen, (size_t)vlen + 1, RM_AB_MAXVALUE, sizeof(val) };
+
+		memset(val, '7', (size_t)vlen);
+		val[vlen] = '\0';
+		CHECK(snprintf(spec, sizeof(spec), "B: t|r_rt_sun=1;r_rt_ao=%s;r_rt_ao_range=128;", val) < (int)sizeof(spec));
+
+		for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
+		{
+			for (size_t l = 0; l < sizeof(lens) / sizeof(lens[0]); l++)
+			{
+				char o1[RM_AB_MAXVALUE + 2], o2[RM_AB_MAXVALUE + 2];
+				int r1, r2;
+
+				memset(o1, 'z', sizeof(o1));
+				memset(o2, 'z', sizeof(o2));
+				r1 = rm_ab_value(spec, names[n], o1, lens[l]);
+				r2 = rm_ab_lookup(spec, names[n], o2, lens[l]);
+				CHECK(r1 == r2 && !memcmp(o1, o2, sizeof(o1)));
+			}
+		}
+
+		{
+			/* the reader's buffer, RM_AB_MAXVALUE bytes, as RM_Effect and VidRules_AOOn pass it */
+			char o[RM_AB_MAXVALUE];
+
+			CHECK(rm_ab_value(spec, "r_rt_ao", o, sizeof(o)) == (vlen <= RM_AB_MAXVALUE - 1));
+			CHECK(rm_ab_lookup(spec, "r_rt_ao", o, sizeof(o)) == (vlen <= RM_AB_MAXVALUE - 1));
+			CHECK(rm_ab_lookup(spec, "r_rt_ao_range", o, sizeof(o)) && !strcmp(o, "128"));
+		}
+	}
+
+	CHECK(rm_ab_value(NULL, "r_rt_ao", val, sizeof(val)) == rm_ab_lookup(NULL, "r_rt_ao", val, sizeof(val)));
+	CHECK(rm_ab_value("x|r_rt_ao=1;", "r_rt_ao", NULL, 4) == 0 && rm_ab_lookup("x|r_rt_ao=1;", "r_rt_ao", NULL, 4) == 0);
+	CHECK(rm_ab_value("x|r_rt_ao=1", "r_rt_ao", val, sizeof(val)) == 0 &&
+		rm_ab_lookup("x|r_rt_ao=1", "r_rt_ao", val, sizeof(val)) == 0);
+	CHECK(rm_ab_value("x|a;b=1;", "b", val, sizeof(val)) == 0 && rm_ab_lookup("x|a;b=1;", "b", val, sizeof(val)) == 0);
+}
+
 /* TASK195: a value is the user's own unless the presentation decides it or the B side holds it */
 static void
 test_effect_overlaid(void)
@@ -742,7 +800,7 @@ test_effect_overlaid(void)
 
 /*
  * TASK184: the Retro post-process's arithmetic (common/mtl_retro_math.h),
- * the CPU reference of rm_fragment_retro on known pixels.
+ * the CPU reference of the rm_fragment_retro_* shaders on known pixels.
  */
 static void
 test_retro_math(void)
@@ -828,6 +886,85 @@ test_retro_math(void)
 	CHECK(MTL_RETRO_CURVES == 3);
 }
 
+/* TASK201: the one-pass reference, the byte's channel quantized at (x, y) with its own rank */
+static unsigned
+retro_q(const unsigned char *img, int w, unsigned x, unsigned y, unsigned bits)
+{
+	return mtl_retro_quant(img[y * (unsigned)w + x], bits, mtl_retro_bayer(x, y));
+}
+
+/*
+ * TASK201: the filter's two passes (rm_fragment_retro_quant, then
+ * rm_fragment_retro_box) against TASK184's one pass, which quantized the
+ * pixel and its right, lower and diagonal neighbours (clamped to the
+ * rectangle) for every output pixel. The quantize pass stores each level's
+ * byte as a 0 to 1 value in a target of the frame's format and the box
+ * pass reads it back with mtl_retro_byte: every byte survives that round
+ * trip, so the two give the same bytes over a rectangle of a test image.
+ */
+static void
+test_retro_two_pass(void)
+{
+	enum { W = 37, H = 23, X0 = 3, Y0 = 2, RW = 29, RH = 17 };
+	static unsigned char img[W * H], plane[W * H];
+	unsigned x, y, k, bits, seed = 12345u;
+	int bytes = 1, same = 1;
+
+	/* each byte through the scratch target, as the GPU writes (round to nearest) and reads (k / 255) a unorm8 channel */
+	for (k = 0; k < 256; k++)
+	{
+		float stored = (float)(unsigned)((float)k / 255.0f * 255.0f + 0.5f) / 255.0f;
+
+		bytes &= mtl_retro_byte((float)k / 255.0f) == k;
+		bytes &= mtl_retro_byte(stored) == k;
+
+		/* a read of the unorm8 is not promised to be the exact float: a little either side still rounds to k */
+		bytes &= mtl_retro_byte(nextafterf((float)k / 255.0f, 0.0f)) == k;
+		bytes &= mtl_retro_byte(nextafterf((float)k / 255.0f, 2.0f)) == k;
+		bytes &= (k == 0) || (mtl_retro_byte((float)k / 255.0f - 0.4f / 255.0f) == k);
+		bytes &= (k == 255) || (mtl_retro_byte((float)k / 255.0f + 0.4f / 255.0f) == k);
+	}
+
+	CHECK(bytes);
+	CHECK(mtl_retro_byte(-0.5f) == 0 && mtl_retro_byte(1.5f) == 255);
+
+	for (k = 0; k < W * H; k++)
+	{
+		seed = seed * 1103515245u + 12345u;
+		img[k] = (unsigned char)(seed >> 16);
+	}
+
+	for (bits = 5; bits <= 6; bits++)
+	{
+		/* the quantize pass: each pixel of the rectangle once */
+		for (y = Y0; y < Y0 + RH; y++)
+		{
+			for (x = X0; x < X0 + RW; x++)
+			{
+				plane[y * W + x] = (unsigned char)mtl_retro_byte((float)retro_q(img, W, x, y, bits) / 255.0f);
+			}
+		}
+
+		/* the box pass from the plane against the one pass's four quantizes */
+		for (y = Y0; y < Y0 + RH; y++)
+		{
+			for (x = X0; x < X0 + RW; x++)
+			{
+				const unsigned hx = X0 + RW - 1, hy = Y0 + RH - 1;
+				const unsigned nx = (x + 1 > hx) ? hx : x + 1, ny = (y + 1 > hy) ? hy : y + 1;
+				const unsigned one = mtl_retro_box(retro_q(img, W, x, y, bits), retro_q(img, W, nx, y, bits),
+						retro_q(img, W, x, ny, bits), retro_q(img, W, nx, ny, bits));
+				const unsigned two = mtl_retro_box(plane[y * W + x], plane[y * W + nx], plane[ny * W + x],
+						plane[ny * W + nx]);
+
+				same &= one == two;
+			}
+		}
+	}
+
+	CHECK(same);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -843,8 +980,10 @@ main(int argc, char **argv)
 	test_pres_format();
 	test_pres_fx_format();
 	test_ab_overlay();
+	test_ab_header();
 	test_effect_overlaid();
 	test_retro_math();
+	test_retro_two_pass();
 
 	test_decide();
 	test_traces();

@@ -68,6 +68,7 @@ static void M_Menu_AddressBook_f(void);
 static void M_Menu_StartServer_f(void);
 static void M_Menu_DMOptions_f(void);
 void M_Menu_Video_f(void);
+void M_Menu_OptimizeResult_f(void);   /* videomenu.c: the optimizer's result screen (TASK332) */
 static void M_Menu_Options_f(void);
 static void M_Menu_Keys_f(void);
 static void M_Menu_Joy_f(void);
@@ -86,7 +87,7 @@ static int m_menudepth;
 
 static menupopup_s m_popup;
 
-static menuframework_s *
+menuframework_s *
 M_GetActiveMenu(void)
 {
 	return ((m_menudepth > 0) && (m_menudepth < MAX_MENU_DEPTH)) ?
@@ -253,10 +254,17 @@ M_PushMenu(menuframework_s* menu)
 		}
 	}
 
-	/* menu was already opened further down the stack */
-	while (alreadyPresent && i <= m_menudepth)
+	/* menu was already opened further down the stack: close
+	   all above it. Its own layer goes without its close
+	   hook, which would free what the caller has just built */
+	while (alreadyPresent && m_menudepth > i + 1)
 	{
 		M_PopMenu(false);
+	}
+
+	if (alreadyPresent)
+	{
+		m_menudepth = i;
 	}
 
 	if (m_menudepth >= MAX_MENU_DEPTH)
@@ -625,6 +633,8 @@ InitMainMenu(void)
 	s_game.focuspic = "m_main_game_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_game.generic.name);
+	s_game.width = w;
+	s_game.height = h;
 	y += h + 8;
 
 	s_multiplayer.generic.type = MTYPE_BITMAP;
@@ -636,6 +646,8 @@ InitMainMenu(void)
 	s_multiplayer.focuspic = "m_main_multiplayer_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_multiplayer.generic.name);
+	s_multiplayer.width = w;
+	s_multiplayer.height = h;
 	y += h + 8;
 
 	s_options.generic.type = MTYPE_BITMAP;
@@ -647,6 +659,8 @@ InitMainMenu(void)
 	s_options.focuspic = "m_main_options_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_options.generic.name);
+	s_options.width = w;
+	s_options.height = h;
 	y += h + 8;
 
 	s_video.generic.type = MTYPE_BITMAP;
@@ -658,6 +672,8 @@ InitMainMenu(void)
 	s_video.focuspic = "m_main_video_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_video.generic.name);
+	s_video.width = w;
+	s_video.height = h;
 	y += h + 8;
 
 	s_quit.generic.type = MTYPE_BITMAP;
@@ -667,6 +683,10 @@ InitMainMenu(void)
 	s_quit.generic.name = "m_main_quit";
 	s_quit.generic.callback = QuitFunc;
 	s_quit.focuspic = "m_main_quit_sel";
+
+	Draw_GetPicSize(&w, &h, ( char * )s_quit.generic.name);
+	s_quit.width = w;
+	s_quit.height = h;
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	/* iOS has no quit: an app is closed from the app switcher. The entry
@@ -713,6 +733,14 @@ M_Menu_Main_f(void)
 	Menu_AdjustCursor(&s_main, 1);
 
 	M_PushMenu(&s_main);
+
+	/* while the menu's optimizer run is on, its screen over the main menu: the trial, the cap and its cancel
+	   (TASK332). Not over a console run: the disconnect at its end closes every menu, and the screen's close
+	   hook would take that run's result off B. */
+	if (Optimize_MenuRunning() && (M_GetActiveMenu() == &s_main))
+	{
+		M_Menu_OptimizeResult_f();
+	}
 }
 
 /*
@@ -2575,7 +2603,7 @@ ConsoleFunc(void *unused)
 /*
  * UPSCALE TEXTURES MENU (TASK124): upscale_textures from the menu. The
  * factor, whether files already there are written again, and one item
- * per backend, which runs the command in the console. A backend that
+ * per backend, which opens its confirm page (below). A backend that
  * is not available here is shown greyed with its reason, never hidden.
  * Opening the page makes no Metal or MetalFX object (decision 0012): it
  * asks CL_UpscaleMetalFXAvailable, and a run finds the rest out itself.
@@ -2594,19 +2622,257 @@ static char s_upscale_metalfx_reason[160];
 static menuaction_s s_upscale_vt_action;
 static char s_upscale_vt_reason[192];
 
+/*
+ * TASK331 slice B. A backend item opens the confirm page: how many files
+ * the run would write, about how much space they need and how much is
+ * free (CL_UpscalePlan), and that it can take minutes. Start is greyed
+ * with its reason when they need more than is free. Start runs the
+ * command and opens the progress page: the run's progress while it goes,
+ * where Escape or "cancel" ends it after the texture it is on, then what
+ * the menu's own line came to (CL_UpscaleMenuLast, FIX390): the end text,
+ * or the refusal; a later line from the console does not replace it. A run
+ * started from the console opens no page. While a run is under way the
+ * backend items are greyed with that reason.
+ */
+#define UPSCALE_SAY_BUSY "greyed: a run is under way"
+
+static menuframework_s s_upscale_confirm_menu;
+static menuaction_s s_upscale_start_action;
+static menuaction_s s_upscale_back_action;
+static char s_upscale_confirm_text[256];
+static char s_upscale_start_reason[128];
+static upscale_backend_t s_upscale_backend;
+
+static menuframework_s s_upscale_progress_menu;
+static menuaction_s s_upscale_cancel_action;
+
+/* text's lines, centred and wrapped to the screen, from y down, 10 apart: the y after them */
+static int
+UpscaleDrawLines(const char *text, int y)
+{
+	const float scale = SCR_GetMenuScale();
+	int width = (int)(viddef.width / (8 * scale)) - 2;
+	char line[128];
+
+	/* a screen narrower than three letters: one a line, never none */
+	if (width < 1)
+	{
+		width = 1;
+	}
+
+	while (*text)
+	{
+		int n = 0, cut = 0;
+
+		/* up to the newline, or the last space that fits */
+		while (text[n] && (text[n] != '\n') && (n < width) &&
+			(n < (int)sizeof(line) - 1))
+		{
+			if (text[n] == ' ')
+			{
+				cut = n;
+			}
+
+			n++;
+		}
+
+		if (text[n] && (text[n] != '\n') && cut)
+		{
+			n = cut;
+		}
+
+		memcpy(line, text, n);
+		line[n] = '\0';
+		Menu_DrawString((int)((viddef.width - n * 8 * scale) / 2), y, line);
+		y += 10;
+		text += n;
+
+		if ((*text == '\n') || (*text == ' '))
+		{
+			text++;
+		}
+	}
+
+	return y;
+}
+
 static void
-UpscaleRun(upscale_backend_t backend)
+UpscaleProgressFunc(void *unused)
+{
+	if (CL_UpscaleRunning())
+	{
+		CL_UpscaleCancel_f();
+	}
+	else
+	{
+		M_PopMenu(false);
+	}
+}
+
+/* the run's progress, then what its line came to; the item cancels, then goes back */
+static void
+UpscaleProgress_MenuDraw(menuframework_s *m)
+{
+	char text[MAX_OSPATH + 1024];
+	const float scale = SCR_GetMenuScale();
+	int y = (int)(viddef.height / scale / 2);
+
+	if (CL_UpscaleProgress(text, sizeof(text)))
+	{
+		s_upscale_cancel_action.generic.name = "cancel";
+		s_upscale_cancel_action.generic.statusbar = "stops after the texture it is on; the files written stay";
+	}
+	else
+	{
+		if (!CL_UpscaleMenuLast(text, sizeof(text)))
+		{
+			Q_strlcpy(text, "starting...\n", sizeof(text));
+		}
+
+		s_upscale_cancel_action.generic.name = "back";
+		s_upscale_cancel_action.generic.statusbar = NULL;
+	}
+
+	/* the screen's overlay (SCR_DrawUpscale) stands aside for this page */
+	m->y = UpscaleDrawLines(text, y) + 10;
+	Default_MenuDraw(m);
+}
+
+/*
+ * 1 while the progress page is the menu drawn: it shows the run's progress
+ * itself, so the screen's overlay (SCR_DrawUpscale) does not draw it again
+ */
+qboolean
+M_UpscalePageShown(void)
+{
+	return (cls.key_dest == key_menu) &&
+		(M_GetActiveMenu() == &s_upscale_progress_menu);
+}
+
+static const char *
+UpscaleProgress_MenuKey(menuframework_s *m, int key)
+{
+	/* Escape ends a run under way and stays; else it goes back */
+	if ((Key_GetMenuKey(key) == K_ESCAPE) && CL_UpscaleRunning())
+	{
+		CL_UpscaleCancel_f();
+		return NULL;
+	}
+
+	return Default_MenuKey(m, key);
+}
+
+static void
+UpscaleStartFunc(void *unused)
 {
 	char cmd[64];
 
 	Com_sprintf(cmd, sizeof(cmd), "upscale_textures %d %s%s\n",
 		s_upscale_factor_list.curvalue ? 4 : 2,
-		CL_UpscaleBackendName(backend),
+		CL_UpscaleBackendName(s_upscale_backend),
 		s_upscale_force_box.curvalue ? " force" : "");
 
-	/* the console shows the run's lines */
-	ConsoleFunc(NULL);
+	CL_UpscaleFromMenu();
 	Cbuf_AddText(cmd);
+
+	s_upscale_progress_menu.x = viddef.width / 2;
+	s_upscale_progress_menu.nitems = 0;
+	s_upscale_progress_menu.cursor = 0;
+	s_upscale_cancel_action.generic.type = MTYPE_ACTION;
+	s_upscale_cancel_action.generic.x = 0;
+	s_upscale_cancel_action.generic.y = 0;
+	s_upscale_cancel_action.generic.name = "cancel";
+	s_upscale_cancel_action.generic.callback = UpscaleProgressFunc;
+	Menu_AddItem(&s_upscale_progress_menu, (void *)&s_upscale_cancel_action);
+	s_upscale_progress_menu.draw = UpscaleProgress_MenuDraw;
+	s_upscale_progress_menu.key = UpscaleProgress_MenuKey;
+
+	/* the confirm page goes; Back from the progress page is the upscale page */
+	M_PopMenu(true);
+	M_PushMenu(&s_upscale_progress_menu);
+}
+
+static void
+UpscaleBackFunc(void *unused)
+{
+	M_PopMenu(false);
+}
+
+static void
+UpscaleConfirm_MenuDraw(menuframework_s *m)
+{
+	UpscaleDrawLines(s_upscale_confirm_text, m->y - 50);
+	Default_MenuDraw(m);
+}
+
+/* the confirm page of a run with backend, at the factor and force chosen */
+static void
+UpscaleRun(upscale_backend_t backend)
+{
+	const int factor = s_upscale_factor_list.curvalue ? 4 : 2;
+	const unsigned long long mb = 1024 * 1024;
+	upscale_plan_t plan;
+	char freetext[64];
+
+	CL_UpscalePlan(factor, s_upscale_force_box.curvalue, &plan);
+	s_upscale_backend = backend;
+
+	if (plan.freeknown)
+	{
+		Com_sprintf(freetext, sizeof(freetext), "%llu MB free", plan.freebytes / mb);
+	}
+	else
+	{
+		Q_strlcpy(freetext, "free space not known", sizeof(freetext));
+	}
+
+	Com_sprintf(s_upscale_confirm_text, sizeof(s_upscale_confirm_text),
+		"%d files to write, %dx with %s\n"
+		"about %llu MB needed, %s\n"
+		"this can take minutes; Escape cancels it\n",
+		plan.files, factor, CL_UpscaleBackendName(backend),
+		(plan.bytes + mb - 1) / mb, freetext);
+
+	s_upscale_confirm_menu.x = viddef.width / 2;
+	s_upscale_confirm_menu.nitems = 0;
+	s_upscale_confirm_menu.cursor = 0;
+
+	s_upscale_start_action.generic.type = MTYPE_ACTION;
+	s_upscale_start_action.generic.x = 0;
+	s_upscale_start_action.generic.y = 0;
+	s_upscale_start_action.generic.name = "start";
+	s_upscale_start_action.generic.callback = UpscaleStartFunc;
+
+	/* greyed with its reason, never hidden */
+	if (plan.freeknown && (plan.bytes > plan.freebytes))
+	{
+		s_upscale_start_action.generic.flags |= QMF_GRAYED;
+		Com_sprintf(s_upscale_start_reason, sizeof(s_upscale_start_reason),
+			"greyed: about %llu MB are needed and %llu MB are free",
+			(plan.bytes + mb - 1) / mb, plan.freebytes / mb);
+		s_upscale_start_action.generic.statusbar = s_upscale_start_reason;
+	}
+	else
+	{
+		s_upscale_start_action.generic.flags &= ~QMF_GRAYED;
+		s_upscale_start_action.generic.statusbar = "writes the files now";
+	}
+
+	s_upscale_back_action.generic.type = MTYPE_ACTION;
+	s_upscale_back_action.generic.x = 0;
+	s_upscale_back_action.generic.y = 10;
+	s_upscale_back_action.generic.name = "back";
+	s_upscale_back_action.generic.callback = UpscaleBackFunc;
+
+	Menu_AddItem(&s_upscale_confirm_menu, (void *)&s_upscale_start_action);
+	Menu_AddItem(&s_upscale_confirm_menu, (void *)&s_upscale_back_action);
+	Menu_SetStatusBar(&s_upscale_confirm_menu, NULL);
+	Menu_Center(&s_upscale_confirm_menu);
+	Menu_AdjustCursor(&s_upscale_confirm_menu, 1);
+	s_upscale_confirm_menu.draw = UpscaleConfirm_MenuDraw;
+	s_upscale_confirm_menu.key = Default_MenuKey;
+
+	M_PushMenu(&s_upscale_confirm_menu);
 }
 
 static void
@@ -2669,11 +2935,56 @@ UpscaleVTFunc(void *unused)
 	UpscaleRun(UPSCALE_VT);
 }
 
+/* the backend items: as they apply here, and greyed while a run is under way */
+static int s_upscale_metalfx_ok;
+
+static void
+UpscaleItemsUpdate(void)
+{
+	const int busy = CL_UpscaleRunning();
+
+	UpscaleVTUpdate();
+
+	if (busy)
+	{
+		s_upscale_scale2x_action.generic.flags |= QMF_GRAYED;
+		s_upscale_metalfx_action.generic.flags |= QMF_GRAYED;
+		s_upscale_vt_action.generic.flags |= QMF_GRAYED;
+		s_upscale_scale2x_action.generic.statusbar = UPSCALE_SAY_BUSY;
+		s_upscale_metalfx_action.generic.statusbar = UPSCALE_SAY_BUSY;
+		s_upscale_vt_action.generic.statusbar = UPSCALE_SAY_BUSY;
+		return;
+	}
+
+	s_upscale_scale2x_action.generic.flags &= ~QMF_GRAYED;
+	s_upscale_scale2x_action.generic.statusbar = "keeps pixel-art edges, adds no detail";
+
+	if (s_upscale_metalfx_ok)
+	{
+		s_upscale_metalfx_action.generic.flags &= ~QMF_GRAYED;
+		s_upscale_metalfx_action.generic.statusbar = "Apple's spatial scaler; scale2x if unsupported";
+	}
+	else
+	{
+		s_upscale_metalfx_action.generic.flags |= QMF_GRAYED;
+		s_upscale_metalfx_action.generic.statusbar = s_upscale_metalfx_reason;
+	}
+}
+
 static void
 Upscale_MenuDraw(menuframework_s *m)
 {
-	UpscaleVTUpdate();
+	char text[256], why[8];
+
+	UpscaleItemsUpdate();
 	Default_MenuDraw(m);
+
+	/* the model's download, once: its own message, with its progress if macOS reports it */
+	if (CL_UpscaleVTFetchText(CL_UpscaleVTFetchState(why, sizeof(why)),
+		CL_UpscaleVTFetchPercent(), text, sizeof(text)))
+	{
+		UpscaleDrawLines(text, m->y + 70);
+	}
 }
 
 static void
@@ -2681,7 +2992,7 @@ Upscale_MenuInit(void)
 {
 	static const char *factor_names[] = { "2x", "4x", NULL };
 	static const char *again_names[] = { "no", "yes", NULL };
-	char reason[128];
+	char reason[128] = "";
 	int y = 0;
 
 	s_upscale_menu.x = viddef.width / 2;
@@ -2707,7 +3018,6 @@ Upscale_MenuInit(void)
 	s_upscale_scale2x_action.generic.y = (y += 10);
 	s_upscale_scale2x_action.generic.name = "scale2x";
 	s_upscale_scale2x_action.generic.callback = UpscaleScale2xFunc;
-	s_upscale_scale2x_action.generic.statusbar = "keeps pixel-art edges, adds no detail";
 
 	s_upscale_metalfx_action.generic.type = MTYPE_ACTION;
 	s_upscale_metalfx_action.generic.x = 0;
@@ -2715,18 +3025,9 @@ Upscale_MenuInit(void)
 	s_upscale_metalfx_action.generic.name = "MetalFX spatial";
 	s_upscale_metalfx_action.generic.callback = UpscaleMetalFXFunc;
 
-	if (CL_UpscaleMetalFXAvailable(reason, sizeof(reason)))
-	{
-		s_upscale_metalfx_action.generic.flags &= ~QMF_GRAYED;
-		s_upscale_metalfx_action.generic.statusbar = "Apple's spatial scaler; scale2x if unsupported";
-	}
-	else
-	{
-		s_upscale_metalfx_action.generic.flags |= QMF_GRAYED;
-		Com_sprintf(s_upscale_metalfx_reason, sizeof(s_upscale_metalfx_reason),
-			"greyed: %s", reason);
-		s_upscale_metalfx_action.generic.statusbar = s_upscale_metalfx_reason;
-	}
+	s_upscale_metalfx_ok = CL_UpscaleMetalFXAvailable(reason, sizeof(reason));
+	Com_sprintf(s_upscale_metalfx_reason, sizeof(s_upscale_metalfx_reason),
+		"greyed: %s", reason);
 
 	s_upscale_vt_action.generic.type = MTYPE_ACTION;
 	s_upscale_vt_action.generic.x = 0;
@@ -2735,7 +3036,7 @@ Upscale_MenuInit(void)
 	s_upscale_vt_action.generic.callback = UpscaleVTFunc;
 
 	/* greyed with its reason where it does not apply, never hidden */
-	UpscaleVTUpdate();
+	UpscaleItemsUpdate();
 
 	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_factor_list);
 	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_force_box);
@@ -3920,6 +4221,28 @@ static menuaction_s s_savegame_actions[MAX_SAVESLOTS + 1]; // One for quick
 
 static qboolean menukeyitem_delete = false;
 
+/*
+ * The menu that read the list of saves last. Both show one list and one
+ * page, but each has the slots of its own: where the other menu was open
+ * above, this one builds itself again before it takes a key.
+ */
+static const menuframework_s *m_loadsave_owner;
+
+/*
+ * Forgets an open question, with its text: the answer is the next key of
+ * the menu it was asked in, or there is none. Both menus share the flag,
+ * so both are reset; called when either is opened, and as their close hook.
+ */
+static void
+LoadSave_DropQuestion(menuframework_s *m)
+{
+	(void)m;
+
+	menukeyitem_delete = false;
+	Menu_SetStatusBar(&s_loadgame_menu, m_loadsave_statusbar);
+	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
+}
+
 static void
 PromptDeleteSaveFunc(menuframework_s *m)
 {
@@ -4030,6 +4353,7 @@ Create_Savestrings(void)
 		{
 			FS_Read(m_savestrings[i], sizeof(m_savestrings[i]), f);
 			FS_FCloseFile(f);
+			m_savestrings[i][sizeof(m_savestrings[i]) - 1] = 0;
 			m_savevalid[i] = true;
 		}
 	}
@@ -4099,6 +4423,7 @@ LoadGame_MenuInit(void)
 	s_loadgame_menu.banner = "m_banner_load_game";
 	s_loadgame_menu.nitems = 0;
 
+	m_loadsave_owner = &s_loadgame_menu;
 	Create_Savestrings();
 
 	// The quicksave slot...
@@ -4149,6 +4474,11 @@ static const char *
 LoadGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
+
+	if (m_loadsave_owner != &s_loadgame_menu)
+	{
+		LoadGame_MenuInit();
+	}
 
 	if (menukeyitem_delete)
 	{
@@ -4203,10 +4533,12 @@ LoadGame_MenuKey(menuframework_s *m, int key)
 static void
 M_Menu_LoadGame_f(void)
 {
+	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	LoadGame_MenuInit();
 	s_loadgame_menu.draw = Default_MenuDraw;
 	s_loadgame_menu.key  = LoadGame_MenuKey;
+	s_loadgame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_loadgame_menu);
 }
@@ -4257,6 +4589,7 @@ SaveGame_MenuInit(void)
 	s_savegame_menu.banner = "m_banner_save_game";
 	s_savegame_menu.nitems = 0;
 
+	m_loadsave_owner = &s_savegame_menu;
 	Create_Savestrings();
 
 	// The quicksave slot...
@@ -4291,6 +4624,11 @@ static const char *
 SaveGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
+
+	if (m_loadsave_owner != &s_savegame_menu)
+	{
+		SaveGame_MenuInit();
+	}
 
 	if (Menu_PopupActive(&m_popup))
 	{
@@ -4356,10 +4694,12 @@ M_Menu_SaveGame_f(void)
 		return; /* not playing a game */
 	}
 
+	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	SaveGame_MenuInit();
 	s_savegame_menu.draw = Default_MenuDraw;
 	s_savegame_menu.key  = SaveGame_MenuKey;
+	s_savegame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_savegame_menu);
 }
@@ -6987,6 +7327,7 @@ M_Init(void)
 	Cmd_AddCommand("playermodels", ListModels_f);
 	RTPreset_Init();   /* rt_preset and rt_ab (TASK195) */
 	Optimize_Init();   /* the settings optimizer's command and cvars (TASK203) */
+	Optimize_SetShow(M_Menu_OptimizeResult_f);   /* the end of the menu's run opens its result screen (TASK332) */
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
 	Cmd_AddCommand("menu_game", M_Menu_Game_f);
@@ -7077,6 +7418,49 @@ M_Draw(void)
 	}
 }
 
+/*
+ * Where the mouse button M_Keydown gets next was pressed, in viddef pixels.
+ * Set only where the platform gives a press a place to be taken at its word
+ * (visionOS, IN_MenuPointer in sdl3.c); without it a button is Enter.
+ */
+static qboolean m_pointer;
+static float m_pointer_x, m_pointer_y;
+
+void
+M_PointerPos(qboolean known, float x, float y)
+{
+	m_pointer = known;
+	m_pointer_x = x;
+	m_pointer_y = y;
+}
+
+static const char *
+M_PointerKey(menuframework_s *menu, int key)
+{
+	/* a binding screen that waits for a key: the button is the answer */
+	if (menukeyitem_bind && menu->cursordraw == KeyCursorDrawFunc)
+	{
+		return menu->key(menu, key);
+	}
+
+	if (Menu_PopupActive(&m_popup))
+	{
+		Menu_ClosePopup(&m_popup);
+		return NULL;
+	}
+
+	/* "are you sure you want to delete?" is about the current save: a press
+	   on it is yes, anywhere else no, and the cursor never moves off it */
+	if (menukeyitem_delete && (menu == &s_loadgame_menu || menu == &s_savegame_menu))
+	{
+		const int hit = Menu_HitTest(menu, m_pointer_x, m_pointer_y, SCR_GetMenuScale());
+
+		return menu->key(menu, (hit >= 0 && hit == menu->cursor) ? K_ENTER : K_ESCAPE);
+	}
+
+	return Menu_PointerPress(menu, m_pointer_x, m_pointer_y);
+}
+
 void
 M_Keydown(int key)
 {
@@ -7088,7 +7472,14 @@ M_Keydown(int key)
 	{
 		const char *s;
 
-		s = menu->key(menu, key);
+		if (m_pointer && key >= K_MOUSE1 && key <= K_MOUSE5)
+		{
+			s = M_PointerKey(menu, key);
+		}
+		else
+		{
+			s = menu->key(menu, key);
+		}
 
 		if (s)
 		{

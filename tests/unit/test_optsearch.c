@@ -8,6 +8,7 @@
  * capability is never tried, and the same inputs give the same run.
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -501,4 +502,18 @@ TEST(optsearch_parse_inputs)
 	T_EQ_INT(OptSearch_ParseStat("p100", &stat), 0);
 	T_EQ_INT(OptSearch_ParseStat("p49", &stat), 0);
 	T_EQ_INT(OptSearch_ParseStat("p9x", &stat), 0);
+
+	/* FIX254: r_metalfx goes through the shared reader, so +inf, -inf and
+	   NaN are off, as in ref_metal and the video menu */
+	{
+		const float inf = (float)HUGE_VAL;
+
+		T_EQ_FLT(OptSearch_PlayerScaler(inf), 0.0f);
+		T_EQ_FLT(OptSearch_PlayerScaler(-inf), 0.0f);
+		T_EQ_FLT(OptSearch_PlayerScaler(nanf("")), 0.0f);
+		T_EQ_FLT(OptSearch_PlayerScaler(0.0f), 0.0f);
+		T_EQ_FLT(OptSearch_PlayerScaler(1.0f), 1.0f);
+		T_EQ_FLT(OptSearch_PlayerScaler(3.0f), 3.0f);
+		T_EQ_FLT(OptSearch_PlayerScaler(7.0f), 3.0f);
+	}
 }

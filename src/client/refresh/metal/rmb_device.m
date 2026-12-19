@@ -40,6 +40,9 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include <CoreGraphics/CGColorSpace.h>
 #include <TargetConditionals.h>
+#if TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
+#import <UIKit/UIKit.h>
+#endif
 
 #include <math.h>
 #include <os/lock.h>
@@ -72,6 +75,8 @@ rmb_stats_t rmb_counts;
 static int rmb_cs_mode;
 static CGColorSpaceRef rmb_cs;
 static CGColorSpaceRef rmb_cs_own;   /* the layer's own colour space, kept while ours is on it (may be NULL) */
+/* metal_hud (TASK334): the HUD asked for, and whether this layer's properties are ours */
+static int rmb_hud_want, rmb_hud_layer;
 /*
  * r_hdr (TASK196, HD2): the float16 path asked for, whether the layer is
  * set for it (RGBA16Float, extended linear sRGB, EDR), and that colour
@@ -767,7 +772,14 @@ rmb_open(rmb_caps_t *caps, char *err, size_t errlen)
 
 		for (n = RMB_FAMILY_FIRST; n <= RMB_FAMILY_LAST; n++)
 		{
-			/* MTLGPUFamilyApple1 to MTLGPUFamilyApple9 are 1001 to 1009 */
+			/* MTLGPUFamilyApple1 to MTLGPUFamilyApple11 are 1001 to 1011. The
+			   value is computed from Apple1, so an SDK that does not define
+			   Apple10 and Apple11 still builds; a system that does not know
+			   them answers no, and the highest family it knows is the one
+			   reported. The effect gates also compare that number, always as
+			   "at least" (apple6, apple9), so apple10 and apple11 take
+			   apple9's path; the other gates read supportsRaytracing and
+			   the MetalFX checks. */
 			if ([rmb_device supportsFamily:(MTLGPUFamily)(MTLGPUFamilyApple1 + n - 1)])
 			{
 				caps->families |= RMB_FAMILY_BIT(n);
@@ -844,6 +856,26 @@ rmb_cs_apply(void)
 	{
 		rmb_cs_release();
 	}
+}
+
+/* Puts the HUD asked for on the layer: on, or off once it was turned on here (TASK334). */
+static void
+rmb_hud_apply(void)
+{
+	if (!rmb_layer || (!rmb_hud_want && !rmb_hud_layer))
+	{
+		return;
+	}
+
+	rmb_layer.developerHUDProperties = @{ @"mode" : rmb_hud_want ? @"default" : @"disabled" };
+	rmb_hud_layer = rmb_hud_want;
+}
+
+void
+rmb_hud_set(int on)
+{
+	rmb_hud_want = on ? 1 : 0;
+	rmb_hud_apply();
 }
 
 void
@@ -973,6 +1005,7 @@ rmb_hdr_on(void)
 	return rmb_hdr_layer;
 }
 
+#if TARGET_OS_OSX
 /* the value of a key the object has, nil when it has none (so a key the OS lacks reads unavailable, never throws) */
 static id
 rmb_hdr_key(id obj, NSString *key)
@@ -993,26 +1026,28 @@ rmb_hdr_number(id obj, NSString *key)
 
 	return [v isKindOfClass:[NSNumber class]] ? [v doubleValue] : NAN;
 }
+#endif
 
 /*
  * The display's headroom now, its potential and its reference (the plan's
- * section 2.4; TASK196, HD1), read from the screen the game's window is
- * on, on the main thread, where ref_metal runs. The path, from the layer:
- * SDL_Metal_CreateView makes a view (SDL3_cocoametalview, a subview of the
- * window's content view, on macOS; SDL_uikitmetalview on iOS) whose own
- * backing layer is the CAMetalLayer rmb_attach takes (makeBackingLayer
- * with wantsLayer; layerClass), so the layer's delegate is that view, and
- * the view's window gives the screen: NSWindow's screen, or UIWindow's
- * windowScene's screen. AppKit and UIKit are reached by key, so ref_metal
- * links neither (it links Foundation, Metal and QuartzCore; the
- * executable has them loaded). macOS: NSScreen's
+ * section 2.4; TASK196, HD1, and FIX259), the one reader of every
+ * platform: the screen the game's window is on, read on the main thread,
+ * where ref_metal runs. The path, from the layer: SDL_Metal_CreateView
+ * makes a view (SDL3_cocoametalview, a subview of the window's content
+ * view, on macOS; SDL_uikitmetalview on iOS) whose own backing layer is
+ * the CAMetalLayer rmb_attach takes (makeBackingLayer with wantsLayer;
+ * layerClass), so the layer's delegate is that view, and the view's window
+ * gives the screen. macOS: NSWindow's screen, its
  * maximumExtendedDynamicRangeColorComponentValue (now),
  * maximumPotentialExtendedDynamicRangeColorComponentValue (potential) and
- * maximumReferenceExtendedDynamicRangeColorComponentValue (reference);
- * iOS and iPadOS 16: UIScreen's currentEDRHeadroom and
+ * maximumReferenceExtendedDynamicRangeColorComponentValue (reference), by
+ * key, so ref_metal does not link AppKit (the executable has it loaded).
+ * iOS and iPadOS 16: the window scene's UIScreen (never UIScreen.main,
+ * tests/check-ios-screen.sh), its currentEDRHeadroom and
  * potentialEDRHeadroom, no reference. tvOS and visionOS read nothing (the
  * plan's section 3). rm_hdr_headroom_take holds the values: -1,
- * unavailable, with no window, no screen or no such key.
+ * unavailable, while the layer has no view, window, scene or screen yet
+ * (it is read again each frame).
  */
 static void
 rmb_hdr_read(float *now, float *potential, float *reference)
@@ -1020,37 +1055,33 @@ rmb_hdr_read(float *now, float *potential, float *reference)
 	double n = NAN, p = NAN, r = NAN;
 	int screen = 0;
 
-#if TARGET_OS_OSX || (TARGET_OS_IPHONE && !TARGET_OS_TV && !(defined(TARGET_OS_VISION) && TARGET_OS_VISION))
+#if TARGET_OS_OSX
 	@autoreleasepool
 	{
 		id view = rmb_layer ? rmb_layer.delegate : nil;
-#if TARGET_OS_OSX
 		Class cls = NSClassFromString(@"NSView");
-#else
-		Class cls = NSClassFromString(@"UIView");
-#endif
-		id s = nil;
-
-		if (view && cls && [view isKindOfClass:cls])
-		{
-#if TARGET_OS_OSX
-			s = rmb_hdr_key(rmb_hdr_key(view, @"window"), @"screen");
-#else
-			s = rmb_hdr_key(rmb_hdr_key(rmb_hdr_key(view, @"window"), @"windowScene"), @"screen");
-#endif
-		}
+		id s = (cls && [view isKindOfClass:cls]) ? rmb_hdr_key(rmb_hdr_key(view, @"window"), @"screen") : nil;
 
 		if (s)
 		{
 			screen = 1;
-#if TARGET_OS_OSX
 			n = rmb_hdr_number(s, @"maximumExtendedDynamicRangeColorComponentValue");
 			p = rmb_hdr_number(s, @"maximumPotentialExtendedDynamicRangeColorComponentValue");
 			r = rmb_hdr_number(s, @"maximumReferenceExtendedDynamicRangeColorComponentValue");
-#else
-			n = rmb_hdr_number(s, @"currentEDRHeadroom");
-			p = rmb_hdr_number(s, @"potentialEDRHeadroom");
-#endif
+		}
+	}
+#elif TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
+	if (@available(iOS 16.0, *))
+	{
+		id delegate = rmb_layer ? rmb_layer.delegate : nil;
+		UIView *view = [delegate isKindOfClass:[UIView class]] ? (UIView *)delegate : nil;
+		UIScreen *s = view.window.windowScene.screen;
+
+		if (s)
+		{
+			screen = 1;
+			n = s.currentEDRHeadroom;
+			p = s.potentialEDRHeadroom;
 		}
 	}
 #endif
@@ -1150,6 +1181,7 @@ rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen)
 		rmb_layer.opaque = rmb_sync ? YES : NO;
 		rmb_cs_apply();
 		rmb_hdr_apply();   /* r_hdr (TASK196) */
+		rmb_hud_apply();   /* metal_hud (TASK334) */
 	}
 
 	return 1;
@@ -1217,6 +1249,15 @@ rmb_detach(void)
 		if (rmb_cs)
 		{
 			rmb_cs_release();   /* the view's layer is left as found */
+		}
+		if (rmb_hud_layer)
+		{
+			const int want = rmb_hud_want;
+
+			/* the HUD this layer got here is turned off (TASK334); asked for again at the next attach */
+			rmb_hud_want = 0;
+			rmb_hud_apply();
+			rmb_hud_want = want;
 		}
 		rmb_layer = nil;        /* the SDL Metal view owns it */
 	}
