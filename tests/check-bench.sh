@@ -4618,33 +4618,43 @@ mutant bridge-holder-read-any core/lock.sh '	if [ -f "$_oh_f" ] && [ ! -h "$_oh_
 # a record whose liveness cannot be proven (unreadable, a link, an events
 # file with no spawned line) taken as gone.
 mutant dead-records-refused core/lock.sh '! bench_lock_old_live "$_or_h" && ! bench_lock_old_kept; then' '! bench_lock_old_live "$_or_h" && ! bench_lock_old_records; then' t_lock_bridge_dead_records || mfail=1
-mutant dead-records-unproven-gone core/lock.sh '		if [ -n "$_ok_g" ]; then' '		if :; then' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-unproven-gone core/lock.sh '			BENCH_LOCK_OLDBAD="${BENCH_LOCK_OLDBAD:+$BENCH_LOCK_OLDBAD,}$_rl_b"' '			BENCH_LOCK_OLDNONE="${BENCH_LOCK_OLDNONE:+$BENCH_LOCK_OLDNONE }$_rl_b"' t_lock_bridge_dead_records || mfail=1
 # Review round 1: an empty untold.<digits> kept (spec I1); the name guards
 # dropped, an untold.tmp.* record or a name with a blank taken as gone
 # (correctness I1); another user's process taken as gone (security N1);
 # an events file judged by its last spawned group alone (security N2); the
 # give-up line of a reclaim that cannot finish naming the dead holder as
 # the holder (correctness I2).
-mutant dead-records-empty-kept core/lock.sh '					if [ -z "$_ok_h" ] && [ ! -s "$_ok_f" ]; then' '					if false; then' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-empty-kept core/lock.sh '	if [ -z "$_op_h" ] && [ -n "$_op_n" ]; then' '	if false; then' t_lock_bridge_dead_records || mfail=1
 # Round 3's own-name test rejects an untold.tmp.* record too, so
 # dead-records-tmpname drops it as well.
-mutant dead-records-tmpname core/lock.sh "				'' | *[!0-9]*) ;;" '' t_lock_bridge_dead_records '						if [ "$_ok_c" != 1 ] || [ "$_ok_p" != "${_ok_b#untold.}" ]; then _ok_p=; fi' '						if [ "$_ok_c" != 1 ]; then _ok_p=; fi' || mfail=1
-mutant dead-records-oddname core/lock.sh '			*[!A-Za-z0-9._-]*) ;;' '' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-tmpname core/lock.sh "		'' | 0* | 1 | *[!0-9]*) return 1 ;;" '' t_lock_bridge_dead_records 'if (c["pid"] != 1 || p "" != n "") exit 1' 'if (c["pid"] != 1) exit 1' || mfail=1
+mutant dead-records-oddname core/lock.sh '	*[!A-Za-z0-9._-]*) return 1 ;;' '' t_lock_bridge_dead_records || mfail=1
 mutant dead-records-eperm-gone core/lock.sh "		*'not permitted'*) return 0 ;;" "		*'not permitted'*) ;;" t_lock_bridge_dead_records || mfail=1
-mutant dead-records-last-spawned core/lock.sh '		for _rl_p in $(bench_lock_old_spawned "$_rl_f"); do' '		for _rl_p in $(bench_lock_old_spawned "$_rl_f" | awk '"'"'{ print $NF }'"'"'); do' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-last-spawned core/lock.sh '		for _rl_p in $_op_i; do' '		for _rl_p in ${_op_i##* }; do' t_lock_bridge_dead_records || mfail=1
 mutant dead-records-reclaim-unnamed core/lock.sh '			BENCH_LOCK_OLDKEEP="a reclaim that cannot finish' '			_ot_x="a reclaim that cannot finish' t_lock_bridge_dead_records || mfail=1
-# Review round 2: an untold.* record's pid= judged by the blank-tolerant
-# test of an events file's id list, so a live id followed by a blank, or
-# named twice, is taken as gone (security I1). lit passes the text through
-# awk -v, which reads a backslash escape, so the blank's \ is written twice.
-# Round 3's test that the pid= is the id in the record's name rejects those
-# values too, so the mutant drops it as well.
-mutant dead-records-untold-blank core/lock.sh "						'' | 0* | 1 | *[!0-9]*) _ok_p= ;;" "						'' | 0* | 1 | *[!0-9\\\\ ]*) _ok_p= ;;" t_lock_bridge_dead_records '						if [ "$_ok_c" != 1 ] || [ "$_ok_p" != "${_ok_b#untold.}" ]; then _ok_p=; fi' '						if [ "$_ok_c" != 1 ]; then _ok_p=; fi' || mfail=1
+# Review round 2's dead-records-untold-blank (a pid= with a blank judged by
+# a blank-tolerant test, its ids never tested) has no counterpart since
+# round 4: the liveness test tests every word the one parse gives, and the
+# grammar refuses the blank (docs/runbook/FIX336.md, "Review round 4").
 # Review round 3 (security I1): an untold.* record that names two ids
-# judged by its first pid= line alone; a spawned line with two pgid=
-# fields judged by its last.
-mutant dead-records-untold-dup core/lock.sh '						if [ "$_ok_c" != 1 ] || [ "$_ok_p" != "${_ok_b#untold.}" ]; then _ok_p=; fi' '' t_lock_bridge_dead_records || mfail=1
-mutant dead-records-spawned-dupfield core/lock.sh 'if (n != 1 || v !~' 'if (v !~' t_lock_bridge_dead_records || mfail=1
+# judged by its first pid= line alone. Round 3's
+# dead-records-spawned-dupfield (two pgid= fields, each reader taking
+# another) has no counterpart since round 4: a line with two is not one
+# the writer writes (dead-records-unknown-line), and no second reader is
+# left to take the other.
+mutant dead-records-untold-dup core/lock.sh 'if (c["pid"] != 1 || p "" != n "") exit 1' 'if (0) exit 1' t_lock_bridge_dead_records || mfail=1
+# Review round 4: a NUL dropped, not refused (nulsplit: a live id and
+# digits behind a NUL read as one dead id); the liveness test re-reading an
+# events file by path, which can disagree with the parse only on bytes
+# the NUL test refuses, so that test goes too (nulfield: awk stops at the
+# NUL and tests nothing); the one-pid= test alone (dup2b); the group= test
+# (grpother); the unknown-line rejection (svlead).
+mutant dead-records-nul core/lock.sh "tr '\\\\000' '!'" "tr -d '\\\\000'" t_lock_bridge_dead_records || mfail=1
+mutant dead-records-reread core/lock.sh "tr '\\\\000' '!'" "tr -d '\\\\000'" t_lock_bridge_dead_records '		for _rl_p in $_op_i; do' '		for _rl_p in $(if [ "$_op_k" = s ]; then awk '"'"'$1 == "spawned" { print substr($3, 6) }'"'"' "$_rl_f"; else echo "$_op_i"; fi); do' || mfail=1
+mutant dead-records-untold-pidcount core/lock.sh 'if (c["pid"] != 1 || p "" != n "") exit 1' 'if (p "" != n "") exit 1' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-untold-group core/lock.sh 'if (g != "" && g != p) exit 1' 'if (0) exit 1' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-unknown-line core/lock.sh '		{ bad = 1 }' '		{ next }' t_lock_bridge_dead_records || mfail=1
 # The bridge to the older tree's mkdir lock (security I1): lock run asking
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere
