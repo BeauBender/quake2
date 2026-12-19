@@ -630,6 +630,18 @@ rm_hdr_format(int active)
 }
 
 int
+rm_hdr_light_format(int active)
+{
+	return active ? RM_FMT_RGBA16F : RM_FMT_RGBA16;
+}
+
+float
+rm_hdr_light_max(int active)
+{
+	return active ? RM_HDR_LIGHT_MAX : 1.0f;
+}
+
+int
 rm_hdr_slot_keep(int fmt, int w, int h, int want_fmt, int want_w, int want_h)
 {
 	return (fmt == want_fmt) && (w == want_w) && (h == want_h);

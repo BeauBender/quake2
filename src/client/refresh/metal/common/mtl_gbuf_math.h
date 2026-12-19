@@ -120,18 +120,19 @@ mtl_gb_unnormal(float r, float g, float b, float a)
  * 3, step 5: albedo x (lightmap x AO + dlight x vis + sun x vis) with AO 1
  * and no dlight or sun term): the stock product of the albedo and the
  * light attachment. A world pixel takes gl1's lightmap environment of the
- * frame (mtl_world_lm with env and scale, as rm_fragment_world_lm); an
+ * frame (mtl_world_lm with env and scale, as rm_fragment_world_lm, its
+ * clamp at lim, the light's limit, 1 on the stock path: HD6); an
  * alias model, water and the sky take GL_MODULATE of their light (the
  * vertex colour, the warp's colour, white) and the texel, as
  * rm_fragment_world_color. Any other material is the albedo alone (the
  * resolve does not write those pixels).
  */
 static inline mtl_rgba_t
-mtl_gb_resolve(mtl_rgba_t albedo, mtl_rgba_t light, unsigned material, int env, float scale)
+mtl_gb_resolve(mtl_rgba_t albedo, mtl_rgba_t light, unsigned material, int env, float scale, float lim)
 {
 	if (material == MTL_GB_MAT_WORLD)
 	{
-		return mtl_world_lm(albedo, light, env, scale);
+		return mtl_world_lm_max(albedo, light, env, scale, lim);
 	}
 
 	if ((material == MTL_GB_MAT_ALIAS) || (material == MTL_GB_MAT_WATER) || (material == MTL_GB_MAT_SKY))

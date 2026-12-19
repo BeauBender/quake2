@@ -629,7 +629,7 @@ rm_rtw_shade_face(constant rm_rtw_view &v, constant rm_rtw_texs &texs, texture2d
 				t += add * lights[i].color.rgb;
 			}
 
-			lr = mtl_rts_light(rm_rtw_rgba(l), t.r, t.g, t.b);
+			lr = mtl_rts_light(rm_rtw_rgba(l), t.r, t.g, t.b, 1.0f);   /* a reflected face keeps the stock clamp (HD6) */
 			l = float4(lr.r, lr.g, lr.b, lr.a);
 		}
 	}

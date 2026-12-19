@@ -765,12 +765,14 @@ mtl_rts_bias(float dist, float k)
  * static lightmap's sample (0 to 1, as the G-buffer keeps it), t the
  * light the dynamic lights add there (the 0 to 255 scale of gl1's sums,
  * per channel). As R_BuildLightMap's store: where the brightest channel
- * passes 1, all three are scaled down by it, and the alpha is the
- * brightest channel (at most 1). Without a term (all three 0) the light
+ * passes lim, all three are scaled down to it, and the alpha is the
+ * brightest channel (at most 1). lim is 1, the store's, on the stock path;
+ * above it under r_hdr 1 (HD6), so a light above white (the sun's) is not
+ * cut to white where a dynamic light adds to it. Without a term (all three 0) the light
  * is l, bit for bit.
  */
 static inline mtl_rgba_t
-mtl_rts_light(mtl_rgba_t l, float tr, float tg, float tb)
+mtl_rts_light(mtl_rgba_t l, float tr, float tg, float tb, float lim)
 {
 	mtl_rgba_t c = l;
 	float m;
@@ -787,11 +789,11 @@ mtl_rts_light(mtl_rgba_t l, float tr, float tg, float tb)
 	m = (c.b > m) ? c.b : m;
 	c.a = (m > 1.0f) ? 1.0f : m;
 
-	if (m > 1.0f)
+	if (m > lim)
 	{
-		c.r /= m;
-		c.g /= m;
-		c.b /= m;
+		c.r = c.r * lim / m;
+		c.g = c.g * lim / m;
+		c.b = c.b * lim / m;
 	}
 
 	return c;

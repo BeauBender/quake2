@@ -41,7 +41,7 @@
  * rm_rtao_rs_light makes a pixel's light the way the AO's compute pass
  * writes it: the 8-bit AO of its rays (rm_rtao_world_ao, the function
  * rm_rtao_trace and, at r_rt_ao_rays 1, rm_rtao_trace1 call), the
- * lightmap sample times the factor, and the RGBA16Unorm light texture's
+ * lightmap sample times the factor, and the light texture's
  * rounding. Its two callers:
  *
  * - rm_fragment_resolve_ao_rs, the stock resolve (rm_fragment_resolve)
@@ -67,11 +67,11 @@
 #define RM_RTAO_RS_TU 1
 #include "rm_rtao.metal"
 
-/* a value as an RGBA16Unorm texel stores it (rm_rtao_trace's light_out) */
+/* a value as the light's texel stores it (rm_rtao_trace's light_out): RGBA16Unorm, RGBA16Float where lim is above 1 (HD6) */
 static float
-rm_rtao_rs_u16(float x)
+rm_rtao_rs_texel(float x, float lim)
 {
-	return rint(saturate(x) * 65535.0f) / 65535.0f;
+	return (lim > 1.0f) ? float(half(x)) : rint(saturate(x) * 65535.0f) / 65535.0f;
 }
 
 /*
@@ -80,22 +80,22 @@ rm_rtao_rs_u16(float x)
  * lightmap sample times the factor of its 8-bit AO (rm_rtao_world_ao:
  * rm_rtao_trace's two rays, or with r_rt_ao_rays 1 rm_rtao_trace1's one,
  * the back end's choice of kernel), every other pixel's as it was, each
- * rounded as the RGBA16Unorm texture stores it.
+ * rounded as the light texture stores it (lim the light's limit).
  */
 static mtl_rgba_t
 rm_rtao_rs_light(constant rm_rtao_view &v, uint2 px, uint m, mtl_rgba_t l, depth2d<float, access::read> depth,
 		texture2d<float, access::read> normal, device const ushort *tile, instance_acceleration_structure ias,
-		device const uint *inst, device const uchar *tmat, uint ntris)
+		device const uint *inst, device const uchar *tmat, uint ntris, float lim)
 {
 	uint traced = 0, up = 0, rays = 0, hits = 0;
 	const float ao = rm_rtao_world_ao(v, px, m, v.rays >= 2u, depth, normal, tile, ias, inst, tmat, ntris, traced, up,
 			rays, hits);
 
 	l = mtl_rtao_light(l, m, mtl_rtao_factor(ao, v.floor_));
-	l.r = rm_rtao_rs_u16(l.r);
-	l.g = rm_rtao_rs_u16(l.g);
-	l.b = rm_rtao_rs_u16(l.b);
-	l.a = rm_rtao_rs_u16(l.a);
+	l.r = rm_rtao_rs_texel(l.r, lim);
+	l.g = rm_rtao_rs_texel(l.g, lim);
+	l.b = rm_rtao_rs_texel(l.b, lim);
+	l.a = rm_rtao_rs_texel(l.a, lim);
 	return l;
 }
 
@@ -131,10 +131,10 @@ rm_fragment_resolve_ao_rs(rm_fs_varying in [[stage_in]],
 		discard_fragment();
 	}
 
-	l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn);
+	l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn, r.lim);
 
 	{
-		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale);
+		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);
 
 		return float4(c.r, c.g, c.b, c.a);
 	}
@@ -182,7 +182,7 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
 	}
 
 	/* the AO's light first: the shadows' compute resolve adds its term to the AO's light texture */
-	l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn);
+	l = rm_rtao_rs_light(av, px, m, rm_rts_rgba(light.read(px)), depth, normal, tile, ias, inst, tmat, tn, r.lim);
 
 	if (m == MTL_GB_MAT_WORLD)
 	{
@@ -191,13 +191,13 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
 		/* the term (rm_rts_px_term, rm_rts_finish's); the compute path's passes through an RGBA16Float texture: its rounding */
 		const float3 t = float3(half3(rm_rts_px_term(s, rm_rts_px_words(s), lights)));
 
-		l = mtl_rts_light(l, t.r, t.g, t.b);
+		l = mtl_rts_light(l, t.r, t.g, t.b, r.lim);
 		/* slice 4: the shadows' counts of the pixel, at buffer 16 as the shadows' own resolve takes them */
 		rm_rts_rs_count(s, counts);
 	}
 
 	{
-		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale);
+		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);
 
 		return float4(c.r, c.g, c.b, c.a);
 	}

@@ -106,13 +106,13 @@ rm_fragment_resolve_rts_rs(rm_fs_varying in [[stage_in]],
 		/* the term (rm_rts_px_term, rm_rts_finish's); the compute path's passes through an RGBA16Float texture: its rounding */
 		const float3 t = float3(half3(rm_rts_px_term(s, rm_rts_px_words(s), lights)));
 
-		l = mtl_rts_light(l, t.r, t.g, t.b);
+		l = mtl_rts_light(l, t.r, t.g, t.b, r.lim);
 		/* slice 4: the pixel's counts, the kernel's (rm_rts_rs_count) */
 		rm_rts_rs_count(s, counts);
 	}
 
 	{
-		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale);
+		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);
 
 		return float4(c.r, c.g, c.b, c.a);
 	}

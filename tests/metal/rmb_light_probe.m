@@ -1,0 +1,592 @@
+/*
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
+ * 02111-1307, USA.
+ *
+ * =======================================================================
+ * =======================================================================
+ *
+ * Offscreen GPU probe of the ray-traced light's path (TASK196, HD6): the
+ * real back ends (rmb_gbuf.m, included here for its attachments, with
+ * rmb_rt.m, rmb_rtsun.m, rmb_rtao.m and rmb_rtdir.m linked) over the
+ * renderer's shader library, on an 8 x 8 view of a floor under a sky
+ * triangle, with no window and no layer. Each case traces, resolves through
+ * rmb_gbuf_resolve into a target of the path's format and reads one sunlit
+ * pixel back: above 1 under r_hdr 1 (the value the arithmetic gives), at
+ * most 1 at r_hdr 0. Each runs the sequence 0, 1, 0, 1 of a live switch, and
+ * the light every trace hands on and the pipeline of the sun's render-stage
+ * pass must be of the format in force at every step.
+ *
+ * Usage: rmb_light_probe <ref_metal.metallib>. Run by
+ * tests/check-ref-metal.sh, with mutants of the back ends it must fail. It
+ * skips, saying so, without a Metal device or ray tracing.
+ *
+ * =======================================================================
+ */
+
+#include "rmb_gbuf.m"
+
+#include "header/rm_rt.h"
+#include "header/rm_rtao.h"
+#include "header/rm_rtdir.h"
+#include "header/rm_rtgate.h"
+#include "header/rm_rtsun.h"
+#include "common/mtl_shader_math.h"
+
+/* a probe built where the Metal compiler is not installed names another source of the library here */
+#ifndef RMB_PROBE_LIBRARY
+#define RMB_PROBE_LIBRARY(path) \
+	[rmb_device newLibraryWithURL:[NSURL fileURLWithPath:@(path)] error:nil]
+#endif
+
+#define SIDE 8
+#define STYLES 256
+
+static int checks, failures;
+
+#define CHECK(cond) \
+	do { \
+		checks++; \
+		if (!(cond)) \
+		{ \
+			failures++; \
+			printf("FAIL %s:%d: %s (%s, step %d, r_hdr %d)\n", __FILE__, __LINE__, #cond, what, step, hdr); \
+		} \
+	} while (0)
+
+/* the case in force: its name, its step of 0, 1, 0, 1 and r_hdr */
+static const char *what = "open";
+static int step, hdr;
+
+/* ---- what the linked back ends take from the rest of the renderer --------------------- */
+
+id<MTLDevice> rmb_device;
+id<MTLCommandQueue> rmb_queue;
+rm_ledger_t rmb_ledger;
+rmb_stats_t rmb_counts;
+
+static id<MTLLibrary> lib;
+static id<MTLBuffer> verts, tris, ring;
+static size_t ring_at;
+static id<MTLTexture> target;
+static id<MTLCommandBuffer> cmdbuf;
+static id<MTLRenderCommandEncoder> pass_enc;
+static unsigned long frame_no;
+static int passes;
+static NSMapTable *descs;   /* a pipeline's descriptor, for its variant (rmb_fmt_bind) and its light's format */
+
+/* src/common/shared/shared.c, linked for rm_pure.c, prints through the engine */
+void
+Com_Printf(const char *msg, ...)
+{
+	(void)msg;
+}
+
+int
+rmb_hdr_on(void)
+{
+	return hdr;
+}
+
+id<MTLLibrary>
+rmb_library(void)
+{
+	return lib;
+}
+
+id<MTLRenderPipelineState>
+rmb_new_render_pipe(MTLRenderPipelineDescriptor *d, NSError **e)
+{
+	id<MTLRenderPipelineState> ps = [rmb_device newRenderPipelineStateWithDescriptor:d error:e];
+
+	if (ps)
+	{
+		[descs setObject:[d copy] forKey:ps];
+	}
+
+	return ps;
+}
+
+/*
+ * As rmb_resource.m's: a pipeline for a BGRA8Unorm target is bound as its
+ * RGBA16Float variant under r_hdr 1. One that draws a light must be of the
+ * light's format, or it is not bound (a draw with it has no defined result).
+ */
+int
+rmb_fmt_bind(id<MTLRenderCommandEncoder> enc, id<MTLRenderPipelineState> ps)
+{
+	MTLRenderPipelineDescriptor *d = ps ? [[descs objectForKey:ps] copy] : nil;
+	const MTLPixelFormat light = d ? d.colorAttachments[1].pixelFormat : MTLPixelFormatInvalid;
+
+	if (!enc || !d)
+	{
+		return 0;
+	}
+
+	if ((light == MTLPixelFormatRGBA16Unorm) || (light == MTLPixelFormatRGBA16Float))
+	{
+		CHECK(light == (hdr ? MTLPixelFormatRGBA16Float : MTLPixelFormatRGBA16Unorm));
+
+		if (light != (hdr ? MTLPixelFormatRGBA16Float : MTLPixelFormatRGBA16Unorm))
+		{
+			return 0;
+		}
+	}
+
+	if (hdr && (d.colorAttachments[0].pixelFormat == MTLPixelFormatBGRA8Unorm))
+	{
+		d.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA16Float;
+		ps = [rmb_device newRenderPipelineStateWithDescriptor:d error:nil];
+	}
+
+	[enc setRenderPipelineState:ps];
+	return ps != nil;
+}
+
+id<MTLCommandBuffer>
+rmb_frame_cmd(void)
+{
+	return cmdbuf;
+}
+
+unsigned long
+rmb_frame_next(void)
+{
+	return frame_no;
+}
+
+void
+rmb_frame_close_pass(void)
+{
+	[pass_enc endEncoding];
+	pass_enc = nil;
+}
+
+void
+rmb_frame_close_pass_keep(void)
+{
+	rmb_frame_close_pass();
+}
+
+id<MTLCommandBuffer>
+rmb_frame_compute(unsigned long *frame)
+{
+	rmb_frame_close_pass();
+	*frame = frame_no;
+	return cmdbuf;
+}
+
+/* the resolve's pass alone: the forward pass after it draws nothing here */
+id<MTLRenderCommandEncoder>
+rmb_frame_open_pass(MTLRenderPassDescriptor *rp, int with_depth, int stencil, int keep)
+{
+	(void)with_depth;
+	(void)stencil;
+	(void)keep;
+	rmb_frame_close_pass();
+
+	if (passes++)
+	{
+		return nil;
+	}
+
+	pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
+	return pass_enc;
+}
+
+id<MTLTexture>
+rmb_frame_color(void)
+{
+	return target;
+}
+
+void *
+rmb_frame_ring_take(size_t n, __strong id<MTLBuffer> *buf, size_t *ofs)
+{
+	const size_t at = (ring_at + 255) & ~(size_t)255;
+
+	if (at + n > ring.length)
+	{
+		return NULL;
+	}
+
+	ring_at = at + n;
+	*buf = ring;
+	*ofs = at;
+	return (char *)ring.contents + at;
+}
+
+int
+rmb_commit_wait(id<MTLCommandBuffer> cmd)
+{
+	[cmd commit];
+	[cmd waitUntilCompleted];
+	return cmd.status == MTLCommandBufferStatusCompleted;
+}
+
+id<MTLBuffer>
+rmb_static_buffer(int bid)
+{
+	return (bid == 1) ? verts : tris;
+}
+
+void rmb_upload_flush(void) {}
+id<MTLTexture> rmb_texture_for_draw(int tid) { (void)tid; return nil; }
+id<MTLRenderPipelineState> rmb_pipe3d(int i) { (void)i; return nil; }
+int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, int curve)
+{ (void)t; (void)x; (void)y; (void)w; (void)h; (void)filter; (void)curve; return 0; }
+int rmb_fx_ready(void) { return 0; }
+void rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo) { (void)normal; (void)albedo; }
+int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame)
+{ (void)color; (void)depth; (void)motion; (void)frame; return 0; }
+int rmb_rts_ran(void) { return RM_RTG_STAGE_NONE; }   /* no shadows */
+
+/* ---- the effects' table, as the case wants it ------------------------------------------ */
+
+static int fx_ao, fx_sun, fx_dir;
+static int own_resolve;   /* the AO resolves the view itself, on the render stage: it hands no light on */
+static MTLPixelFormat light_fmt;   /* the last light a trace handed on */
+
+int rm_rtfx_pipe(int pass, int pipe, int surf, int (*forward)(rmb_rtfx_io_t *io), rmb_rtfx_io_t *io)
+{ (void)pass; (void)pipe; (void)surf; (void)forward; (void)io; return 0; }
+void rm_rtfx_mark(rmb_rtfx_io_t *io) { (void)io; }
+void rm_rtfx_show(rmb_rtfx_io_t *io) { (void)io; }
+void rm_rtfx_post(rmb_rtfx_io_t *io) { (void)io; }
+int rm_rtfx_forward(rmb_rtfx_io_t *io) { (void)io; return 0; }
+void rm_rtfx_bind(rmb_rtfx_io_t *io) { (void)io; }
+void rm_rtfx_view_end(void) {}
+
+/* the light a trace handed on: there, and of the format in force */
+static void
+light_check(rmb_rtfx_io_t *io)
+{
+	const MTLPixelFormat want = hdr ? MTLPixelFormatRGBA16Float : MTLPixelFormatRGBA16Unorm;
+
+	light_fmt = io->light.pixelFormat;
+	CHECK(io->light != io->lightmap);
+	CHECK(light_fmt == want);
+}
+
+int
+rm_rtfx_resolve(rmb_rtfx_io_t *io)
+{
+	const int drew = fx_ao && rmb_rtao_fx_resolve(io);
+
+	CHECK(drew == own_resolve);
+	return drew;
+}
+
+void
+rm_rtfx_trace(rmb_rtfx_io_t *io)
+{
+	if (fx_dir)
+	{
+		rmb_rtdir_fx_trace(io);
+		light_check(io);
+	}
+
+	if (fx_ao)
+	{
+		rmb_rtao_fx_trace(io);
+
+		if (!own_resolve)
+		{
+			light_check(io);
+		}
+	}
+
+	if (fx_sun)
+	{
+		rmb_rtsun_fx_trace(io);
+		light_check(io);
+	}
+}
+
+/* ---- the view -------------------------------------------------------------------------- */
+
+/* the G-buffer of a world floor facing +z: depth 0.5, light and albedo v, no motion */
+static void
+gbuffer(double v)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	const struct
+	{
+		id<MTLTexture> t;
+		MTLClearColor c;
+	} a[5] = {
+		{ t_normal, MTLClearColorMake(0.5, 0.5, 1, 1) },
+		{ t_material, MTLClearColorMake(MTL_GB_MAT_WORLD, 0, 0, 0) },
+		{ t_light, MTLClearColorMake(v, v, v, 1) },
+		{ t_albedo, MTLClearColorMake(v, v, v, 1) },
+		{ t_motion, MTLClearColorMake(0, 0, 0, 0) }
+	};
+	int i;
+
+	for (i = 0; i < 5; i++)
+	{
+		rp.colorAttachments[i].texture = a[i].t;
+		rp.colorAttachments[i].loadAction = MTLLoadActionClear;
+		rp.colorAttachments[i].clearColor = a[i].c;
+		rp.colorAttachments[i].storeAction = MTLStoreActionStore;
+	}
+
+	rp.depthAttachment.texture = t_depth;
+	rp.depthAttachment.loadAction = MTLLoadActionClear;
+	rp.depthAttachment.clearDepth = 0.5;
+	rp.depthAttachment.storeAction = MTLStoreActionStore;
+	[[cmdbuf renderCommandEncoderWithDescriptor:rp] endEncoding];
+}
+
+/*
+ * One view: the scene, the effects of the case, the resolve (GL_COMBINE at
+ * scale 2, so light 3 on albedo 0.5 is 3; without an effect, and
+ * where the AO resolves the view itself, 1 on 1, which is 2), the pixel read back. lit: the sun's ray meets the sky triangle, else
+ * it passes it; stage: the sun, or
+ * the AO, on the render stage; div: its divisor; acc:
+ * the accumulation and the denoisers.
+ */
+static void
+view_draw(int lit, int stage, unsigned div, int acc, float px[4])
+{
+	static const float inv[16] = { 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static float styles[3 * STYLES];
+	static unsigned seq;
+	const rm_gb_resolve_t r = { .env = MTL_LM_COMBINE, .scale = 2.0f };
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rt_frame_stats_t fs;
+	rm_rtt_view_t tv;
+	id<MTLBuffer> out = [rmb_device newBufferWithLength:SIDE * 256 options:MTLResourceStorageModeShared];
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:
+			(MTLPixelFormat)rm_hdr_format(hdr) width:SIDE height:SIDE mipmapped:NO];
+	id<MTLBlitCommandEncoder> be;
+	int i;
+
+	memset(&fs, 0, sizeof(fs));
+	memset(&tv, 0, sizeof(tv));
+	tv.seq = ++seq;
+	tv.alpha = 0.25f;
+	rmb_rtt_set_denoise(1);
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	target = [rmb_device newTextureWithDescriptor:td];
+	frame_no++;
+	ring_at = 0;
+	passes = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
+	own_resolve = fx_ao && stage;
+	gbuffer((fx_dir || fx_sun || (fx_ao && !stage)) ? 0.5 : 1);
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+
+	if (fx_dir)
+	{
+		rm_rtdir_view_t v;
+
+		memset(&v, 0, sizeof(v));
+		memcpy(v.inv, inv, sizeof(inv));
+		v.vp[2] = v.vp[3] = SIDE;
+		v.exposure = 1;
+		v.sun_dir[0] = lit ? 0 : 0.8f;
+		v.sun_dir[2] = lit ? 1 : 0.6f;
+		v.sun[0] = v.sun[1] = v.sun[2] = 3.0f;
+		CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+		rmb_rtdir_set_view(&v, styles);
+		CHECK(rmb_rtdir_temporal(acc ? &tv : NULL, SIDE, SIDE) == acc);
+	}
+
+	if (fx_ao)
+	{
+		rm_rtao_view_t v;
+
+		memset(&v, 0, sizeof(v));
+		memcpy(v.inv, inv, sizeof(inv));
+		v.vp[2] = v.vp[3] = SIDE;
+		v.range = 1;   /* nothing is this near: the light is the lightmap's */
+		v.div = v.rays = 1;
+		CHECK(rmb_rtao_prepare(SIDE, SIDE, 1));
+		rmb_rtao_set_view(&v);
+		CHECK(rmb_rtao_set_stage(stage, 0) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
+		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, SIDE, SIDE) == acc);
+	}
+
+	if (fx_sun)
+	{
+		rm_rtsun_view_t v;
+
+		memset(&v, 0, sizeof(v));
+		memcpy(v.inv, inv, sizeof(inv));
+		v.vp[2] = v.vp[3] = SIDE;
+		v.dir[0] = lit ? 0 : 0.8f;
+		v.dir[2] = lit ? 1 : 0.6f;
+		v.sun[0] = v.sun[1] = v.sun[2] = 2.5f;   /* over the lightmap's 0.5 */
+		v.floor_ = 1;                            /* no lightmap is too bright for the sun */
+		v.div = div;
+		CHECK(rmb_rtsun_prepare(SIDE, SIDE, div));
+		rmb_rtsun_set_view(&v);
+		CHECK(rmb_rtsun_temporal(acc ? &tv : NULL, (SIDE + div - 1) / div, (SIDE + div - 1) / div) == acc);
+		CHECK(rmb_rtsun_set_stage(stage) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
+	}
+
+	view_scaled = view_surf = 0;
+	pass_kind = RMB_GB_PASS_RASTER;
+	(void)rmb_gbuf_resolve(&r);   /* 0: the forward pass is not opened here */
+	CHECK(passes == 2);
+	rmb_frame_close_pass();
+
+	if (fx_sun)
+	{
+		CHECK(rmb_rtsun_ran() == (stage ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE));
+	}
+
+	be = [cmdbuf blitCommandEncoder];
+	[be copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+			sourceSize:MTLSizeMake(SIDE, SIDE, 1) toBuffer:out destinationOffset:0 destinationBytesPerRow:256
+			destinationBytesPerImage:SIDE * 256];
+	[be endEncoding];
+	CHECK(rmb_commit_wait(cmdbuf));
+
+	for (i = 0; i < 4; i++)
+	{
+		const char *row = (const char *)out.contents + (SIDE / 2) * 256;
+
+		px[i] = hdr ? (float)((const __fp16 *)row)[(SIDE / 2) * 4 + i] :
+			((const unsigned char *)row)[(SIDE / 2) * 4 + i] / 255.0f;
+	}
+}
+
+/*
+ * The live switch 0, 1, 0, 1, two views a step: the pixel is want under
+ * r_hdr 1 and want held to 1 at r_hdr 0. Accumulated, the step's second
+ * view is in shadow: its pixel still holds some of the first's light, so
+ * the history is in use, and the next step's first is want again, so the
+ * switch restarted it.
+ */
+static void
+sequence(const char *name, int dir, int ao, int sun, int stage, unsigned div, int acc, float want)
+{
+	float px[4], lit = 0;
+	int i;
+
+	what = name;
+	fx_dir = dir;
+	fx_ao = ao;
+	fx_sun = sun;
+	light_fmt = 0;
+
+	for (step = 0; step < 4; step++)
+	{
+		hdr = step & 1;
+
+		for (i = 0; i < 2; i++)
+		{
+			const int shadow = acc && i;
+
+			@autoreleasepool
+			{
+				view_draw(!shadow, stage, div, acc, px);
+			}
+
+			if (shadow)
+			{
+				CHECK((px[0] > (dir ? 0.1f : 0.6f)) && (!hdr || (px[0] < want - 0.1f)));   /* in shadow alone: 0, the lightmap's 0.5 */
+				continue;
+			}
+
+			lit = px[0];
+			CHECK(hdr ? ((lit > 1.0f) == (want > 1.0f)) : (lit <= 1.0f));
+			CHECK(fabsf(lit - (hdr ? want : ((want < 1.0f) ? want : 1.0f))) < 0.02f);
+		}
+
+		printf("rmb_light_probe: %s, r_hdr %d: pixel %.4f, light format %lu\n", what, hdr, lit,
+				(unsigned long)light_fmt);
+	}
+
+	step = 0;
+}
+
+int
+main(int argc, char **argv)
+{
+	@autoreleasepool
+	{
+		/* a sky triangle above the view (material 4), wound either way: the instances cull nothing */
+		const float p[3][3] = { { -100, -100, 100 }, { 100, -100, 100 }, { 0, 200, 100 } };
+		const uint32_t idx[3] = { 0, 1, 2 };
+		const unsigned char mat[1] = { MTL_GB_MAT_SKY };
+		const rmb_rt_range_t range = { 0, 1 };
+		const rm_rtdir_light_t none = { 0 };
+		rm_rt_map_stats_t ms;
+		float v[3][RM_WVERT_STRIDE / sizeof(float)];
+		char err[256] = "";
+		int i, ok;
+
+		rmb_device = MTLCreateSystemDefaultDevice();
+
+		if (!rmb_device || !rmb_device.supportsRaytracing)
+		{
+			printf("rmb_light_probe: skipped: no Metal device%s\n", rmb_device ? " with ray tracing" : "");
+			return 0;
+		}
+
+		memset(v, 0, sizeof(v));
+
+		for (i = 0; i < 3; i++)
+		{
+			memcpy(v[i], p[i], sizeof(p[i]));
+		}
+
+		rmb_queue = [rmb_device newCommandQueue];
+		descs = [NSMapTable weakToStrongObjectsMapTable];
+		verts = [rmb_device newBufferWithBytes:v length:sizeof(v) options:MTLResourceStorageModeShared];
+		tris = [rmb_device newBufferWithBytes:idx length:sizeof(idx) options:MTLResourceStorageModeShared];
+		ring = [rmb_device newBufferWithLength:1 << 16 options:MTLResourceStorageModeShared];
+		lib = (argc > 1) ? RMB_PROBE_LIBRARY(argv[1]) : nil;
+		resolve_pipe = lib ? rmb_gbuf_new_simple(@"rm_vertex_fullscreen", @"rm_fragment_resolve", NULL) : nil;
+		ok = resolve_pipe && rmb_rt_open(err, sizeof(err)) &&
+			rmb_rt_build_map(1, 2, &range, 1, mat, 1, &ms) && rmb_rtsun_open(err, sizeof(err)) &&
+			rmb_rtao_open(err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&none, 1);
+		CHECK(ok);
+
+		if (ok)
+		{
+			sequence("no effect", 0, 0, 0, 0, 1, 0, 1.0f);   /* the raster's own light keeps the forward pass's clamp */
+			sequence("the sun", 0, 0, 1, 0, 1, 0, 3.0f);
+			sequence("the sun accumulated and filtered", 0, 0, 1, 0, 1, 1, 3.0f);
+			sequence("the sun at half size", 0, 0, 1, 0, 2, 0, 3.0f);
+			sequence("the AO", 0, 1, 0, 0, 1, 0, 0.5f);
+			sequence("the AO under the sun", 0, 1, 1, 0, 1, 1, 3.0f);
+			sequence("RT-primary", 1, 0, 0, 0, 1, 0, 3.0f);
+			sequence("RT-primary accumulated and filtered", 1, 0, 0, 0, 1, 1, 3.0f);
+
+			if (rmb_device.supportsRaytracingFromRender)
+			{
+				sequence("the sun on the render stage", 0, 0, 1, 1, 1, 0, 3.0f);
+				sequence("the AO's own resolve", 0, 1, 0, 1, 1, 0, 2.0f);
+				sequence("the sun on the render stage at half size", 0, 0, 1, 1, 2, 0, 3.0f);
+			}
+			else
+			{
+				printf("rmb_light_probe: the render stage skipped: no supportsRaytracingFromRender\n");
+			}
+		}
+		else
+		{
+			printf("rmb_light_probe: not opened: %s\n", err);
+		}
+	}
+
+	printf("rmb_light_probe: %d checks, %d failed\n", checks, failures);
+	return failures ? 1 : 0;
+}

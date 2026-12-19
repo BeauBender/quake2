@@ -896,7 +896,10 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		id<MTLRenderCommandEncoder> enc;
 		id<MTLTexture> lt;
 		rmb_rtfx_io_t io = { 0 };
+		rm_gb_resolve_t rv = *r;
 
+		/* HD6: an effect's own resolve makes or adds a traced light, so it takes the path's limit */
+		rv.lim = rm_hdr_light_max(rmb_hdr_on());
 		io.raster = raster_enc;
 		io.surf = view_surf;
 		io.depth = t_depth;
@@ -906,8 +909,8 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		io.surface = t_surface;
 		io.lightmap = t_light;
 		io.light = t_light;
-		io.resolve = r;
-		io.resolve_len = sizeof(*r);
+		io.resolve = &rv;
+		io.resolve_len = sizeof(rv);
 		io.open = rmb_gbuf_fx_open;
 
 		/*
@@ -945,7 +948,9 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		{
 			if (rmb_fmt_bind(enc, resolve_pipe))
 			{
-				[enc setFragmentBytes:r length:sizeof(*r) atIndex:0];
+				/* HD6: above 1 only where an effect wrote the light; the raster's own resolves as the forward pass */
+				rv.lim = rm_hdr_light_max(rmb_hdr_on() && (lt != t_light));
+				[enc setFragmentBytes:&rv length:sizeof(rv) atIndex:0];
 				[enc setFragmentTexture:t_albedo atIndex:0];
 				[enc setFragmentTexture:lt atIndex:1];
 				[enc setFragmentTexture:t_material atIndex:2];

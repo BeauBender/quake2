@@ -105,7 +105,8 @@ struct rm_uniforms_resolve
 {
 	int env;
 	float scale;
-	uint pad[2];
+	float lim;      /* HD6: the light's limit, 1 but for a traced light under r_hdr 1 */
+	uint pad1;
 };
 
 static_assert(sizeof(rm_uniforms_resolve) == 16, "rm_gb_resolve_t's 16 bytes");
@@ -601,11 +602,11 @@ rm_fragment_resolve_rts(rm_fs_varying in [[stage_in]],
 	{
 		const float3 tt = term.read(px).rgb;
 
-		l = mtl_rts_light(l, tt.r, tt.g, tt.b);
+		l = mtl_rts_light(l, tt.r, tt.g, tt.b, r.lim);
 	}
 
 	{
-		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale);
+		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale, r.lim);
 
 		return float4(c.r, c.g, c.b, c.a);
 	}

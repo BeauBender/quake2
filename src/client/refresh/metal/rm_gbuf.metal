@@ -124,7 +124,7 @@ struct rm_uniforms_resolve
 {
 	int env;
 	float scale;
-	uint pad0;
+	float lim;      /* HD6: the light's limit, 1 but for a traced light under r_hdr 1 */
 	uint pad1;
 };
 
@@ -390,7 +390,7 @@ rm_fragment_resolve(rm_fs_varying in [[stage_in]],
 		discard_fragment();
 	}
 
-	return rm_gb_f4(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale));
+	return rm_gb_f4(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim));
 }
 
 /* the copy of a render-size view: dst and src as (x0, y0, x1, y1), dst in clip coordinates, src in texture coordinates */

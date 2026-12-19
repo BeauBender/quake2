@@ -290,7 +290,8 @@ typedef struct
 {
 	int env;
 	float scale;
-	unsigned pad[2];
+	float lim;          /* HD6: the light's limit, the back end's (rmb_gbuf_resolve) */
+	unsigned pad;
 } rm_gb_resolve_t;
 
 /* ---- the back end (rmb_gbuf.m) ------------------------------------------------------ */
