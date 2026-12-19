@@ -283,11 +283,11 @@ main(void)
 								const char *ab = ab_sides[a];
 								const float sw = sws[s], show = shows[h];
 
-								CHECK(renderer_view_asked(view, mode, rt, ab, sw, show) == VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show),
+								CHECK(renderer_view_asked(view, mode, rt, ab, sw, show) == VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show, 1),
 									"view %s, %s %g, show %g, presentation %d, ray tracing %d, r_rt_ab \"%s\": renderer %d, "
 									"menu %d", VidRules_ViewCvar(view), name, sw, show, mode, rt, ab,
 									renderer_view_asked(view, mode, rt, ab, sw, show),
-									VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show));
+									VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show, 1));
 							}
 						}
 					}
@@ -337,10 +337,10 @@ main(void)
 						{
 							const int m = mode_in_force(mode, rt);
 
-							CHECK(renderer_wanted(mode, rt, abs_[a], sw) == VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL),
+							CHECK(renderer_wanted(mode, rt, abs_[a], sw) == VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL, 1),
 								"switches %g %g %g %g, presentation %d, ray tracing %d, r_rt_ab \"%s\": renderer %d, "
 								"menu %d", sw[0], sw[1], sw[2], sw[3], mode, rt, abs_[a], renderer_wanted(mode, rt,
-								abs_[a], sw), VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL));
+								abs_[a], sw), VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL, 1));
 							for (int j = 0; j < VIDTUNE_ACCUM_ROWS; j++)
 							{
 								CHECK(rm_rt_wanted(effect_value(m, abs_[a], view_switch[j], sw[j]), rt) == VidRules_RTWantedAB(j, "metal", rt, (float)mode, abs_[a], sw[j]),
@@ -356,14 +356,14 @@ main(void)
 		}
 
 		/* the card's cases: the AO's view with AO off, the direct light's view under Ray traced, the B side */
-		CHECK(!VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "", 0.0f, 1.0f),
+		CHECK(!VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "", 0.0f, 1.0f, 1),
 			"r_rt_ao 0, r_rt_ao_show 1, Stock: the menu counts the view the renderer does not");
-		CHECK(VidRules_ViewAsked(VIDRT_VIEW_DIRECT, "metal", 1, (float)RM_PRES_RTPRIMARY, "", 0.0f, 1.0f),
+		CHECK(VidRules_ViewAsked(VIDRT_VIEW_DIRECT, "metal", 1, (float)RM_PRES_RTPRIMARY, "", 0.0f, 1.0f, 1),
 			"r_rt_direct_show 1 under Ray traced: the menu does not count the view the renderer does");
-		CHECK(!VidRules_ViewAsked(VIDRT_VIEW_DIRECT, "metal", 1, (float)RM_PRES_STOCK, "", 1.0f, 1.0f),
+		CHECK(!VidRules_ViewAsked(VIDRT_VIEW_DIRECT, "metal", 1, (float)RM_PRES_STOCK, "", 1.0f, 1.0f, 1),
 			"r_rt_direct_show 1 under Stock: the menu counts a view the renderer never draws there");
 		CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=0;", (const float[]){ 1.0f, 0.0f, 0.0f, 0.0f },
-			NULL), "A/B 0 over the user's shadows 1: the menu wants an effect the renderer does not");
+			NULL, 1), "A/B 0 over the user's shadows 1: the menu wants an effect the renderer does not");
 	}
 
 	for (size_t i = 0; i < sizeof(sweep) / sizeof(sweep[0]); i++)
