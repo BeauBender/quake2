@@ -361,6 +361,7 @@ fast check-menu-audit.sh
 fast check-metal-shim.sh
 fast check-metal-struct-copies.sh
 fast check-mode-size.sh
+fast check-no-putenv.sh
 fast check-no-tracked-memory.sh
 fast check-outpath-refusal.sh
 fast check-pin-chars.sh
