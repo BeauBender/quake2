@@ -111,14 +111,14 @@ test_channels(void)
 	a = mtl_rtpd_add(a, 3.0f, rgba(0.3f, 0.7f, 0.5f, 2.0f));
 
 	/* one sample: full strength, the weighted mean itself */
-	r = mtl_rtpd_result(a, rgba(0.0f, 0.0f, 0.0f, 1.0f), 0.25f);
+	r = mtl_rtpd_result(a, rgba(0.0f, 0.0f, 0.0f, 1.0f), 0.25f, 1.0f);
 	CHECK(near(r.r, 0.25f));        /* (0.1 + 0.9) / 4 */
 	CHECK(near(r.g, 0.65f));        /* (0.5 + 2.1) / 4 */
 	CHECK(near(r.b, 0.6f));         /* (0.9 + 1.5) / 4 */
 	CHECK(r.a == 0.25f);
 
 	/* 8.5 samples: half of the way, (16 - 8.5) / 15 */
-	r = mtl_rtpd_result(a, rgba(1.0f, 0.0f, 1.0f, 8.5f), 1.0f);
+	r = mtl_rtpd_result(a, rgba(1.0f, 0.0f, 1.0f, 8.5f), 1.0f, 1.0f);
 	CHECK(near(r.r, 0.625f));
 	CHECK(near(r.g, 0.325f));
 	CHECK(near(r.b, 0.8f));
@@ -134,9 +134,9 @@ test_settled(void)
 	mtl_rtp_rgba_t r;
 
 	a = mtl_rtpd_add(a, 1.0f, rgba(1.0f, 1.0f, 1.0f, 1.0f));
-	r = mtl_rtpd_result(a, h, 0.5f);
+	r = mtl_rtpd_result(a, h, 0.5f, 1.0f);
 	CHECK((r.r == h.r) && (r.g == h.g) && (r.b == h.b) && (r.a == 0.5f));
-	r = mtl_rtpd_result(mtl_rtpd_acc(), rgba(0.123f, 0.456f, 0.789f, 1.0f), 0.5f);
+	r = mtl_rtpd_result(mtl_rtpd_acc(), rgba(0.123f, 0.456f, 0.789f, 1.0f), 0.5f, 1.0f);
 	CHECK((r.r == h.r) && (r.g == h.g) && (r.b == h.b) && (r.a == 0.5f));
 }
 
@@ -151,13 +151,13 @@ test_finite(void)
 	a = mtl_rtpd_add(a, 1.0f, rgba(NAN, 0.1f, INFINITY, 1.0f));
 	a = mtl_rtpd_add(a, 0.0f, rgba(0.9f, 0.9f, 0.9f, 1.0f));
 	a = mtl_rtpd_add(a, NAN, rgba(0.9f, 0.9f, 0.9f, 1.0f));
-	r = mtl_rtpd_result(a, rgba(0.0f, 0.0f, 0.0f, 1.0f), 1.0f);
+	r = mtl_rtpd_result(a, rgba(0.0f, 0.0f, 0.0f, 1.0f), 1.0f, 1.0f);
 	CHECK(near(r.r, 0.5f));
 	CHECK(near(r.g, 0.3f));
 	CHECK(near(r.b, 0.5f));
 
 	/* the pixel's own value out of range with nothing to move it: clamped, NaN to 0 */
-	r = mtl_rtpd_result(mtl_rtpd_acc(), rgba(1.5f, -0.5f, NAN, 1.0f), 1.0f);
+	r = mtl_rtpd_result(mtl_rtpd_acc(), rgba(1.5f, -0.5f, NAN, 1.0f), 1.0f, 1.0f);
 	CHECK((r.r == 1.0f) && (r.g == 0.0f) && (r.b == 0.0f));
 }
 
@@ -246,7 +246,7 @@ img_filter(void)
 				}
 			}
 
-			out[y][x] = mtl_rtpd_result(a, c->h, 1.0f);
+			out[y][x] = mtl_rtpd_result(a, c->h, 1.0f, 1.0f);
 		}
 	}
 }

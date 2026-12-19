@@ -630,6 +630,18 @@ rm_hdr_format(int active)
 }
 
 int
+rm_hdr_light_format(int active)
+{
+	return active ? RM_FMT_RGBA16F : RM_FMT_RGBA16;
+}
+
+float
+rm_hdr_light_max(int active)
+{
+	return active ? RM_HDR_LIGHT_MAX : 1.0f;
+}
+
+int
 rm_hdr_slot_keep(int fmt, int w, int h, int want_fmt, int want_w, int want_h)
 {
 	return (fmt == want_fmt) && (w == want_w) && (h == want_h);
@@ -3241,6 +3253,23 @@ rm_md2_check(const unsigned char *buf, long len, rm_md2_info_t *info)
 	if ((h[14] % 4) || (h[4] % 4) || (h[15] % 4) || (h[12] % 2) || (h[13] % 2))
 	{
 		return 0;
+	}
+
+	/* the loader refuses a triangle whose vertex or st index is out of range (FIX3) */
+	for (i = 0; i < 6 * h[8]; i++)
+	{
+		const unsigned char *s = buf + h[13] + 2 * i;
+		long v = s[0] | (s[1] << 8);
+
+		if (v >= 0x8000)
+		{
+			v -= 0x10000;   /* a short */
+		}
+
+		if ((v < 0) || (v >= ((i % 6) < 3 ? h[6] : h[7])))
+		{
+			return 0;
+		}
 	}
 
 	for (i = 0; i < skins; i++)

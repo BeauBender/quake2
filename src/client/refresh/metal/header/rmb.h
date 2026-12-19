@@ -1158,8 +1158,11 @@ typedef struct
 /*
  * The check of an MD2 file of len bytes before the shared loader
  * (files/models.c, Mod_LoadMD2) is given it: every condition on which
- * the loader fails (which it does after taking a hunk it never frees),
- * and what the loader leaves unchecked and gl1's draw trusts: the
+ * the loader fails (every refusal after Hunk_Begin frees that hunk and
+ * returns NULL, so the caller holds none; since FIX3 that includes a
+ * triangle's vertex or st index out of range and a command stream it
+ * cannot walk, below), and what the loader
+ * leaves unchecked and gl1's draw trusts: the
  * command stream (counts of at least 3, the vertices inside the stream,
  * a terminating 0 inside it, each vertex index below num_xyz, finite
  * texture coordinates, at most RM_ALIAS_MAX_VERTS vertices in all), the
@@ -1866,7 +1869,20 @@ int rm_hdr_active(int mode, int retro);
 /* the colour targets' pixel format: RM_FMT_RGBA16F on the float16 path, RM_FMT_BGRA8 (stock) otherwise */
 #define RM_FMT_BGRA8 80     /* MTLPixelFormatBGRA8Unorm */
 #define RM_FMT_RGBA16F 115  /* MTLPixelFormatRGBA16Float */
+#define RM_FMT_RGBA16 110   /* MTLPixelFormatRGBA16Unorm */
 int rm_hdr_format(int active);
+
+/*
+ * A ray-traced light's texture and the limit of its channels (TASK196,
+ * HD6; mtl_light_clamp): RM_FMT_RGBA16 and exactly 1 on the stock path,
+ * RM_FMT_RGBA16F and RM_HDR_LIGHT_MAX on the float16 path. The light is an
+ * encoded value, as the lightmap is: 16 decodes to some 690 times SDR
+ * white, past any peak (r_hdr_peak's 16), and keeps the additive passes
+ * over it far from float16's infinity. Exact in float16.
+ */
+#define RM_HDR_LIGHT_MAX 16.0f
+int rm_hdr_light_format(int active);
+float rm_hdr_light_max(int active);
 
 /*
  * A present slot's target (FIX51) is kept for the next frame only at the

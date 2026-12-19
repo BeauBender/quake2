@@ -28,6 +28,9 @@
 #define CL_CLIENT_H
 
 #define MAX_CLIENTWEAPONMODELS 20
+
+/* what the player-only setenv prints for a server's line (FIX414) */
+#define CL_SETENV_SERVER_REFUSAL "setenv: refused from a server's or a demo's text\n"
 #define	CMD_BACKUP 256 /* allow a lot of command backups for very fast systems */
 
 /* the cl_parse_entities must be large enough to hold UPDATE_BACKUP frames of
@@ -489,6 +492,7 @@ void CL_Disconnect_f (void);
 void CL_PingServers_f (void);
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
+void CL_StartPrecache (void);
 void CL_ResetPrecacheCheck (void);	// unused
 
 typedef struct

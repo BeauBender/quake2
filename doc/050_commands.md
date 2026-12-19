@@ -174,6 +174,12 @@ original clients (Vanilla Quake II) commands are still in place.
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is
   optional and, if given, must be `tga`.
 
+* **setenv <name> <value>**: Sets an environment variable of the client
+  process (`setenv <name>` prints it). The value stays for the life of the
+  process, so what reads it later (the `MGL_*` variables of the Metal shim,
+  say) sees it. It is refused from a server's or a demo's text: a server's
+  line that names it prints the refusal and sets nothing.
+
 * **optimize run [name] | cancel | report | undo**: The settings
   optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
   plays the benchmark, `timedemo 1` on `optimize_demo`, which ends the
@@ -258,7 +264,8 @@ original clients (Vanilla Quake II) commands are still in place.
   written, and the command without `force` goes on from there. After a
   run with `force`, the files it did not reach keep their earlier
   copies; `upscale_textures <factor> [backend] force` writes them all
-  again.
+  again. A server's or a demo's line that names it is refused before
+  the command reads it: it prints the refusal and the run goes on.
 
 * **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG
   versions, twice or four times the size, of the world textures, the

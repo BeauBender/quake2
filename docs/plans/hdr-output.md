@@ -14,9 +14,13 @@ TASK59 (the denoiser) and TASK175 (visionOS).
 Status: partly built, under TASK196 (#553). Merged: HD2 (#562), HD3 (#572), HD4 (#595) and
 HD5 (#600). HD1, the headroom readings, is built: `ref_metal` reads the headroom of the screen
 its window is on, on macOS and on iOS and iPadOS 16 (the iOS read came first, with FIX259), and
-`metal_hdr_info` prints it. Still to be taken for HD1: the reading on the owner's unlocked
-screen. Open: HD6, the RT terms in float16; HD7, the readings on devices. This document itself
-changes no engine code, no pin and no default.
+`metal_hdr_info` prints it. Still to be taken for HD1: the readings with the display known to be
+awake and known to be asleep (the one locked-screen reading did not record whether the panel was
+lit). HD6, the ray-traced light in float16, is built in its first part: the formats, the limit of
+every clamp on the light's path and the live switch. Its pins (`rt-sun-hdr`, `rtprimary-hdr`) are
+written and not recorded. Open: the rest of HD6 (the recordings, the owner's frames, the MetalFX
+fallback of section 2.6); HD7, the readings on devices. This document itself changes no engine
+code, no pin and no default.
 
 Every number below is either a fact read from the tree or Apple's
 documentation, with its source, or marked *estimate* with its basis. One
@@ -38,13 +42,19 @@ What stays stock:
   pin comparison.
 - With `r_hdr 1`, every value at or below SDR white is shown as it is
   today, within one 8-bit step where blends stack (the tone map is the
-  identity up to 1.0, section 2.3). Translucent surfaces blend
+  identity up to 1.0, section 2.3), but for a surface that a ray-traced
+  light of more than 1 falls on. There the stock path clips the light, not
+  the pixel, before the multiply by the texture; `r_hdr 1` keeps it (HD6),
+  so the surface is brighter, below white too: a light of 1.5 on an albedo
+  of 0.5 is 0.75 where it was 0.5. That is what section 2.3 asks for, and
+  it shows on a display without headroom as well. Translucent surfaces blend
   (`SourceAlpha`/`OneMinusSourceAlpha`, for example `rmb_resource.m` and
   `rmb_rtwater.m`): a `BGRA8Unorm` target rounds each blend to 8 bits,
   float16 keeps about 11 bits and rounds once at readback, so a pixel under
   one translucent layer can differ by one step (a reviewer's model: about 1
   pixel in 50 after one layer, 1 in 8 after two). Only what is clipped
-  today, the part of a pixel above white, becomes visible beyond that.
+  today, the part of a pixel or of a ray-traced light above 1, becomes
+  visible beyond that.
   `r_hdr 0` stays byte-identical; only `r_hdr 1` is affected.
 - No change to the renderer API (`API_VERSION` in
   [`ref.h`](../../src/client/vid/header/ref.h)), the protocol or the
@@ -159,7 +169,20 @@ values above white only where they exist:
    light (presentation-modes section 4) are radiance that is clipped in
    `t_light` and `t_rcolor` today. Under `r_hdr 1` those two become
    `RGBA16Float`: `t_rcolor` in HD2, because it is the scaled view's target
-   (section 2.1), and `t_light` in HD6. Until HD4, HD2 turns MetalFX off
+   (section 2.1), and `t_light` in HD6, with the accumulated light of
+   RT-primary. Every clamp on that light's path, from the trace through
+   the histories and the filters to the resolve, takes one limit: 1 at
+   `r_hdr 0`, exactly, and `RM_HDR_LIGHT_MAX` (16, in the encoded values of
+   the light, far above any peak) under `r_hdr 1`. The forward pass keeps
+   its clamp at 1, and so do the parts that are 8-bit by construction: a
+   traced model's colour (gl1's 256-step tables) and the water's
+   reflections. The limit of the light is one a view: in a view whose
+   light the sun, the AO or RT-primary wrote, a pixel it left alone can
+   pass white too, where its lightmap under `gl1_overbrightbits` does.
+   Each of them writes it on every frame it is on, so the limit does not
+   move from frame to frame. A dynamic light of `r_rt_shadows` is there on
+   some frames only, so it does not set the limit: its own light is added
+   to the pixel as it is without one. Until HD4, HD2 turns MetalFX off
    under `r_hdr 1` with the existing `rmb_fx_note`, since its formats are
    `BGRA8Unorm`.
 3. **Emissive surfaces** (`SURF_LIGHT` faces, the sky, lava): a gain above
@@ -309,7 +332,7 @@ lets the pins and the VM exercise the float16 path (section 5).
 |---|---|---|---|---|
 | `r_hdr` | cvar, `CVAR_ARCHIVE` | 0 | 0 off, 1 on; anything else counts as 0 | live: the next frame remakes the target, the pipelines it needs and the layer's three properties (call H4) |
 | `r_hdr_peak` | cvar, `CVAR_ARCHIVE` | 4.0 | 1.0 to 16.0, clamped; the peak as a multiple of SDR white, held to the display's headroom each frame | live, a uniform |
-| `metal_hdr_info` | command | | | prints the layer's state (pixel format, colour space name, the EDR property), the headroom now and its potential, and the peak in force |
+| `metal_hdr_info` | command | | | prints the layer's state (pixel format, colour space name, the EDR property), the headroom now, its potential and its reference (macOS; `none` without a reference mode), and the peak in force |
 | `metal_hdr_probe <x> <y>` | command | | | reads one pixel of the last drawable before its present (the drawable is not `framebufferOnly`) and prints its four float16 values; the acceptance's "measured pixel above 1.0" |
 
 All four are documented in `doc/040_cvarlist.md` and `doc/050_commands.md`
@@ -348,8 +371,9 @@ The menu:
   that. So the recorded HDR scenario is the SDR fallback, and it differs
   from stock only where additive effects or RT terms exceeded white (where
   the stock path clipped the sum, the fallback clips after the tone map at
-  1.0), and by up to one 8-bit step where translucent blends stack (float16
-  blends round once, section 1). So the `hdr` scenario is its own pin, not
+  1.0; a surface under a ray-traced light above 1 is brighter there below
+  white too, section 1), and by up to one 8-bit step where translucent
+  blends stack (float16 blends round once, section 1). So the `hdr` scenario is its own pin, not
   a stock-equals-except-highlights comparison. An `hdr` scenario under
   `scripts/pins/scenarios/` records it. Runs
   on the VM (no headroom needed: section 3) and with a locked screen.
@@ -360,8 +384,9 @@ The menu:
   headroom (the drawable holds what was written; the display clamps), so
   the probe runs with the screen locked. The headroom reading itself needs
   the display on and awake: what `maximumExtendedDynamicRangeColorComponentValue`
-  reads while the display sleeps is *to be measured* by HD1, and recorded in
-  its runbook with the M6's display model.
+  reads with the display awake, and while it sleeps, is *to be measured* by
+  HD1: the one reading in its runbook was taken with the screen locked and
+  does not say whether the panel was lit, so it settles neither.
 - **The owner's frames**: a few HDR on and off pairs. An SDR PNG cannot
   show the difference, so they are either an HDR capture
   (ScreenCaptureKit's HDR capture of the engine's own window, the in-process

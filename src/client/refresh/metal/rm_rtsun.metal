@@ -32,7 +32,7 @@
  *   water and translucent faces let the ray on (up to MTL_RTSUN_LAYERS),
  *   anything else, or nothing met, shadows it. Out: the pixel's class
  *   (R8Uint, MTL_RTSUN_C_*, which holds the one ray's visibility), the
- *   light the resolve reads (RGBA16Unorm): the light it would have read
+ *   light the resolve reads (RGBA16Unorm, RGBA16Float under r_hdr 1): the light it would have read
  *   plus sky_color x r_rt_sunscale x visibility x N.L where the class is
  *   lit (mtl_rtsun_light), every other pixel's as it was; and the counts;
  * - rm_rtsun_temporal, RT7's accumulation of the sun (TASK59 slice 1b),
@@ -64,7 +64,7 @@ struct rm_rtsun_view
 	float4 vp;
 	float4 eye;
 	float4 dir;
-	float4 sun;
+	float4 sun;         /* w: the light's limit (HD6) */
 	float bias_k;
 	float floor_;
 	uint show;
@@ -240,7 +240,7 @@ rm_rtsun_px_light(thread const rm_rtsun_px &s, float4 b, constant rm_rtsun_view 
 	c.g = b.g;
 	c.b = b.b;
 	c.a = b.a;
-	c = mtl_rtsun_light(c, s.m, s.cls, s.vis, s.nl, v.sun.x, v.sun.y, v.sun.z);
+	c = mtl_rtsun_light(c, s.m, s.cls, s.vis, s.nl, v.sun.x, v.sun.y, v.sun.z, v.sun.w);
 	return float4(c.r, c.g, c.b, c.a);
 }
 
@@ -361,7 +361,7 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 				c.b = b.b;
 				c.a = b.a;
 				c = mtl_rtsun_light(c, m, (acc > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW, acc, nl, v.sun.x, v.sun.y,
-						v.sun.z);
+						v.sun.z, v.sun.w);
 				light_out.write(float4(c.r, c.g, c.b, c.a), px);
 			}
 		}
@@ -706,7 +706,7 @@ rm_rtsun_up(depth2d<float, access::read> depth [[texture(0)]],
 		c.g = b.g;
 		c.b = b.b;
 		c.a = b.a;
-		c = mtl_rtsun_light(c, m, cls, vis, nl, v.sun.x, v.sun.y, v.sun.z);
+		c = mtl_rtsun_light(c, m, cls, vis, nl, v.sun.x, v.sun.y, v.sun.z, v.sun.w);
 		cls_out.write(uint4(cls, 0u, 0u, 0u), px);
 		light_out.write(float4(c.r, c.g, c.b, c.a), px);
 	}

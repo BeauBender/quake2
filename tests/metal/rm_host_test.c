@@ -5941,18 +5941,26 @@ test_md2_check(void)
 	put32(m, IDSPRITEHEADER);
 	CHECK(!rm_md2_check(m, MD2_LEN, &in));
 
+	/* what the loader refuses since FIX3 (a stream it cannot walk, a vertex or st index out of range): refused by both */
+#define MD2_BOTH(off, val) \
+	do { memcpy(m, b, MD2_LEN); put32(m + (off), (val)); CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in)); } while (0)
+	MD2_BOTH(260, 2);                   /* a strip of 2: the loader's walk then reads a coordinate as a count */
+	MD2_BOTH(260, -2);
+	MD2_BOTH(260, 1);
+	MD2_BOTH(260, 7);                   /* past the stream */
+	MD2_BOTH(260, 0x7fffffff);
+	MD2_BOTH(260, -0x7fffffff - 1);
+	MD2_BOTH(260 + 12, 4);              /* a vertex index past num_xyz */
+	MD2_BOTH(260 + 12, -1);
+	MD2_BOTH(260 + 4 * 23, 5);          /* no terminating 0 */
+	MD2_BOTH(136, 4);                   /* a triangle's vertex index past num_xyz */
+	MD2_BOTH(136, 0xffff);              /* ... and -1 */
+	MD2_BOTH(140, 0x10000);             /* its st index past num_st */
+#undef MD2_BOTH
+
 	/* what the loader passes and gl1's draw trusts: each refused here */
 #define MD2_CASE(off, val, store) \
 	do { memcpy(m, b, MD2_LEN); store(m + (off), (val)); CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in)); } while (0)
-	MD2_CASE(260, 2, put32);            /* a strip of 2 */
-	MD2_CASE(260, -2, put32);
-	MD2_CASE(260, 1, put32);
-	MD2_CASE(260, 7, put32);            /* past the stream */
-	MD2_CASE(260, 0x7fffffff, put32);
-	MD2_CASE(260, -0x7fffffff - 1, put32);
-	MD2_CASE(260 + 12, 4, put32);       /* a vertex index past num_xyz */
-	MD2_CASE(260 + 12, -1, put32);
-	MD2_CASE(260 + 4 * 23, 5, put32);   /* no terminating 0 */
 	MD2_CASE(260 + 4, NAN, putf);       /* a texture coordinate that is not finite */
 	MD2_CASE(260 + 8, INFINITY, putf);
 	MD2_CASE(148, NAN, putf);           /* a frame's scale or translate */
@@ -6296,26 +6304,26 @@ test_md2_regions(void)
 	put32(f + 4 * 11, 68);
 	CHECK(rm_md2_check(f, MD2_SK40_LEN, &in) && md2_loads(f, MD2_SK40_LEN));
 
-	/* regions over each other that every other check passes and the loader loads: refused */
+	/* regions over each other that every other check passes: both refuse them (the loader since FIX412) */
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 12, 144);             /* st over the tris' last 4 bytes */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 13, 134);             /* tris over the st's last 2 bytes */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 11, 260);             /* the skin name read from the commands */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	memmove(m + 152, b + 148, 112);     /* the frames 4 bytes later, the last vertex over the first command */
 	put32(m + 260, 3);
 	put32(m + 4 * 14, 152);
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 15, 256);             /* ... and the commands 4 bytes earlier: they still parse, over the frames */
 	memmove(m + 256, b + 260, 96);
 	put32(m + 4 * 16, 352);
-	CHECK(md2_loads(m, 352) && !rm_md2_check(m, 352, &in));
+	CHECK(!md2_loads(m, 352) && !rm_md2_check(m, 352, &in));
 	/* touching is not overlapping: the base model's st ends where its tris begin, its frames end where the commands begin */
 	CHECK(rm_md2_check(b, MD2_LEN, &in));
 	/* no skins: an empty region shares no byte, wherever it is past the header; below it, refused */

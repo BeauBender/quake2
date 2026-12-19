@@ -554,7 +554,7 @@ CL_Precache_f(void)
 		return;
 	}
 
-	precache_check = CS_MODELS;
+	CL_StartPrecache();
 
 	precache_spawncount = (int)strtol(Cmd_Argv(1), (char **)NULL, 10);
 	precache_model = 0;
@@ -654,7 +654,8 @@ CL_InitLocal(void)
 	/* player-only: a server's or a demo's line is refused (TASK284) */
 	Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
 		UPSCALE_SERVER_REFUSAL);
-	Cmd_AddCommand("upscale_cancel", CL_UpscaleCancel_f);
+	Cmd_AddPlayerCommand("upscale_cancel", CL_UpscaleCancel_f,
+		UPSCALE_CANCEL_SERVER_REFUSAL);
 	Cmd_AddPlayerCommand("import_md5", CL_MD5Import_f, MD5IMPORT_SERVER_REFUSAL);
 
 	Cmd_AddCommand("changing", CL_Changing_f);
@@ -670,7 +671,8 @@ CL_InitLocal(void)
 	Cmd_AddCommand("rcon", CL_Rcon_f);
 	Cmd_AddCommand("packet", CL_Packet_f);
 
-	Cmd_AddCommand("setenv", CL_Setenv_f);
+	/* player-only: a server's or a demo's line is refused (FIX414) */
+	Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
 
 	Cmd_AddCommand("precache", CL_Precache_f);
 
