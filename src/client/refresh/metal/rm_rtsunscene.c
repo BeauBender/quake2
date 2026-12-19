@@ -66,6 +66,7 @@ static cvar_t *r_rt_sun_angles;
 static cvar_t *r_rt_sun_show;
 static cvar_t *r_rt_sun_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_stats_ref;
+static cvar_t *r_rt_sun_sky;    /* FIX416: read only, RM_RTSun_SkyOk for the menu; 1 with no map */
 
 static rm_rtsun_entry_t sun_table[RM_RTSUN_TABLE_MAX];
 static int sun_ntable;
@@ -96,6 +97,7 @@ RM_RTSun_Init(const rmb_caps_t *caps)
 	r_rt_sun_show = ri.Cvar_Get("r_rt_sun_show", "0", 0);
 	r_rt_sun_scale = ri.Cvar_Get("r_rt_sun_scale", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	r_rt_sun_sky = ri.Cvar_Get("r_rt_sun_sky", "1", 0);
 	sun_device = caps->raytracing != 0;
 	sun_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
 	sun_stage_said = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);   /* the default says nothing */
@@ -201,12 +203,24 @@ RM_RTSun_Measure(void)
 	}
 }
 
+/* FIX416: the answer for the menu, which cannot see the map: r_rt_sun_sky is the renderer's, a written value is put back */
+static void
+RM_RTSun_PublishSky(int ok)
+{
+	if (r_rt_sun_sky && ((r_rt_sun_sky->value != (float)ok) || r_rt_sun_sky->modified))
+	{
+		ri.Cvar_Set("r_rt_sun_sky", ok ? "1" : "0");
+		r_rt_sun_sky->modified = false;
+	}
+}
+
 /* 1 when the map has at least 2 % sky; measured on the first call a map */
 static int
 RM_RTSun_SkyOk(void)
 {
 	if (!r_worldmodel || !r_worldmodel->world)
 	{
+		RM_RTSun_PublishSky(1);
 		return 0;
 	}
 
@@ -215,6 +229,7 @@ RM_RTSun_SkyOk(void)
 		RM_RTSun_Measure();
 	}
 
+	RM_RTSun_PublishSky(sun_sky_ok);
 	return sun_sky_ok;
 }
 

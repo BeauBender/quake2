@@ -1934,6 +1934,14 @@ is.
   (the renderer says so once). Saved with the configuration; applies from
   the next frame.
 
+* **r_rt_sun_sky**: Read only, set by the Metal renderer: `1` when the map
+  in view has enough sky for `r_rt_sun` (at least 2 % of the world's
+  faces, the test that leaves the sun off on a map under it), `0` when it
+  has not. `1` while no map is loaded and before the renderer has
+  measured one. The video menu reads it to know whether a switched-on sun
+  runs an effect (for the scaler's and the accumulation's greying). A
+  value written to it is put back. Not set under other renderers.
+
 * **r_rt_sun_scale**: The share of the 3D view's width and height that
   `r_rt_sun` traces its rays at; not its strength, which is
   `r_rt_sunscale`. `1` (the default) traces every pixel, `0.5` one pixel
