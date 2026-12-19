@@ -709,3 +709,43 @@ TEST(cl_time_clamp_edges)
 	T_EQ_INT(time_after_frame_ten(950), 950);
 	T_EQ_INT(time_after_frame_ten(-5), 900);
 }
+
+/* A start-sound for entity ent with SND_POS, then an svc_print. The server
+   sends entity numbers up to 4095 when maxentities is raised (sv_send.c
+   SND_MAX_ENTNUM, upstream 474b2d8d2), and the sound sinks bound them by
+   cl_numentities, so the parser must read the whole record. Returns what
+   the parser printed. */
+static const char *
+start_sound_then_print(int ent)
+{
+	static int fake_sfx;
+	vec3_t p = {100, 200, 300};
+
+	reset_client();
+	cl.sound_precache[1] = (struct sfx_s *)&fake_sfx;
+
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_sound);
+	MSG_WriteByte(&net_message, SND_ENT | SND_POS);
+	MSG_WriteByte(&net_message, 1);
+	MSG_WriteShort(&net_message, (ent << 3) | 1);
+	MSG_WritePos(&net_message, p);
+	MSG_WriteByte(&net_message, svc_print);
+	MSG_WriteByte(&net_message, PRINT_HIGH);
+	MSG_WriteString(&net_message, "after the sound\n");
+	MSG_BeginReading(&net_message);
+
+	t_console_reset();
+	CL_ParseServerMessage();
+
+	return t_console();
+}
+
+/* FIX28 H3 declined: entity numbers MAX_EDICTS and 4095 are not refused,
+   the message after the sound stays readable and nothing is dropped. */
+TEST(cl_sound_large_entity_keeps_stream)
+{
+	T_CHECK(strstr(start_sound_then_print(MAX_EDICTS - 1), "after the sound") != NULL);
+	T_CHECK(strstr(start_sound_then_print(MAX_EDICTS), "after the sound") != NULL);
+	T_CHECK(strstr(start_sound_then_print(4095), "after the sound") != NULL);
+}
