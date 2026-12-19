@@ -36,8 +36,6 @@
 /* SDL includes */
 #include <SDL3/SDL.h>
 
-#include <errno.h>
-
 /* Local includes */
 #include "../../client/header/client.h"
 #include "../../client/sound/header/local.h"
@@ -1341,14 +1339,25 @@ SDL_BackendInit(void)
 	int sndchans = (Cvar_Get("sndchannels", "2", CVAR_ARCHIVE))->value;
 	cvar_t *s_sdldriver = (Cvar_Get("s_sdldriver", "auto", CVAR_ARCHIVE));
 
+	/* A hint, not the environment: SDL copies its environment once, at
+	   its first init, and this engine never calls SDL_Quit, so a later
+	   setenv would be ignored by snd_restart. SDL_SetHint copies the
+	   value, so the cvar string need not outlive this call. The
+	   override priority keeps the cvar above the user's own
+	   SDL_AUDIODRIVER, as it has always been; "auto" drops the hint
+	   and leaves SDL's (or the environment's) choice. */
 	if (strcmp(s_sdldriver->string, "auto") != 0)
 	{
-		/* setenv copies; putenv would keep a pointer to the stack */
-		if (setenv("SDL_AUDIODRIVER", s_sdldriver->string, 1))
+		if (!SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER,
+				s_sdldriver->string, SDL_HINT_OVERRIDE))
 		{
-			Com_Printf("%s: setenv is failed: %s\n",
-				__func__, strerror(errno));
+			Com_Printf("%s: SDL_SetHintWithPriority is failed: %s\n",
+				__func__, SDL_GetError());
 		}
+	}
+	else
+	{
+		SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
 	}
 
 	Com_Printf("Starting SDL audio callback.\n");
