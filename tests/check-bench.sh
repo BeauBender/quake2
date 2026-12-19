@@ -2999,7 +2999,7 @@ t_lock_bridge_dead_records() {
 	if [ "$(id -u)" -ne 0 ]; then _de=$(ps -A -o pid= -o uid= | awk '$2 == 0 && $1 > 1 { print $1; exit }'); fi
 	# each record that keeps the lock, beside the dead ones: <name> <what
 	# the waiting line names>
-	for _dk in live unreadable link nospawn tmpname oddname eperm twospawn pidblank pidtwo; do
+	for _dk in live unreadable link nospawn tmpname oddname eperm twospawn pidblank pidtwo dup2 svdupfield; do
 		dead_records_lock "$_dp"
 		case $_dk in
 		live)
@@ -3045,6 +3045,14 @@ t_lock_bridge_dead_records() {
 		pidtwo)
 			_dn=untold.$$ _dw=$_dn
 			printf 'pid=%s %s\nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$$" "$$" > "${E:?}/state/lock/$_dn"
+			;;
+		dup2)
+			_dn=untold.$$ _dw=$_dn
+			printf 'pid=%s\npid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$_dp" "$$" > "${E:?}/state/lock/$_dn"
+			;;
+		svdupfield)
+			_dn=bench-sv.$_dp.dup _dw=$_dn
+			printf 'spawned pid=%s pgid=%s pgid=%s\n' "$_pg" "$_pg" "$_dp" > "${E:?}/state/lock/$_dn"
 			;;
 		esac
 		rm -f "${E:?}/ran"
