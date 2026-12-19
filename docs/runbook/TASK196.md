@@ -958,9 +958,8 @@ These ran on the branch with `BENCH_LOCK=0`, before the merge of `main`.
 
 ## HD6, part A: the ray-traced light in float16
 
-Built on a Mac whose screen was in use: no window was opened, no game was run and nothing was timed.
-The Metal shader compiler is not installed there, so nothing below was built into a
-`ref_metal.metallib` (see "What waits for the Metal toolchain").
+Built on a Mac whose screen was in use: no window was opened, no game was run, no pin was recorded and
+nothing was timed.
 
 ### The limit
 
@@ -1024,21 +1023,13 @@ models share; the sun's and the AO's histories restart.
   reaches it. Every light and every pipeline drawing one must be of the format in force. 17 mutants of
   the back ends.
 
-Run by hand, outside the repository, with the run-time compiler below:
+Run by hand, outside the repository, with the shaders compiled as the Makefile compiles them:
 
 - The shared functions of `main` and of the branch at the limit 1 gave the same bits, on the CPU (38.8
   million results) and on the GPU (1048576 threads of 16 rounds), and different ones at the limit 16.
 - 14 mutants of the shaders' own hand-on lines, one a run, each failed the GPU probe.
 
-### What waits for the Metal toolchain
+### Left
 
-The shaders were compiled with `-[MTLDevice newLibraryWithSource:options:error:]` from sources whose
-quoted includes had been pasted in: all 22 `.metal` files compile. The options were the defaults (fast
-math, as the Makefile's default) at the language version that call defaults to (Metal 4.0). The Makefile
-passes the deployment target to `xcrun metal`, which can pick an older version. Still to be run where the
-toolchain is:
-
-- `make ref_metal` with its shaders, and section (b) of `tests/check-ref-metal.sh` with the GPU probe
-  over that `.metallib`;
-- the pins at `r_hdr 0`, base against branch, and the recordings of `rt-sun-hdr` and `rtprimary-hdr`;
-- the owner's frames, and the MetalFX fallback of the plan's section 2.6.
+- The pins at `r_hdr 0`, base against branch, and the recordings of `rt-sun-hdr` and `rtprimary-hdr`.
+- The owner's frames, and the MetalFX fallback of the plan's section 2.6.
