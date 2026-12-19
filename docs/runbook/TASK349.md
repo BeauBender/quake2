@@ -32,9 +32,9 @@ turn's insets are not measured.
 - Notify lines at the top left are cut by the rounded corner, since UIKit gives no inset at the top or the
   sides (FIX421, #1413).
 
-## What could not fold the device (2026-12-18)
+## What could not fold the device
 
-On 2026-12-18, with no window opened, none of these moved the app off the outer display:
+None of these moved the app off the outer display. Each was tried on 2026-12-18 with no window opened, except the two rows that name their dates:
 
 | control | result |
 | --- | --- |
@@ -44,7 +44,7 @@ On 2026-12-18, with no window opened, none of these moved the app off the outer 
 | `screenConfig --display=primary power off`, then a fresh start | the outer display stays the active one |
 | `screenConfig --display=primary-1 geometry 2853x2007@3` | `No mode found with scale factor 3.0 that supports size 2853x2007` |
 | `XCUIDevice.shared.hinge` | reading and setting the angle are refused: `Getting hinge angle is unsupported on this device` |
-| Xcode's stand-alone device interaction session | refuses the device: `None of the available devices are supported for Device Interaction` |
-| Xcode's device interaction session tied to a project | starts on the device; its `hinge 180` command answers `Device does not have a hinge.` |
+| Xcode's stand-alone device interaction session | refuses the device on 2026-12-18 and on 2026-12-19: `None of the available devices are supported for Device Interaction` |
+| Xcode's device interaction session tied to a project | on 2026-12-19, with Device Hub's window open, starts on the device; its `hinge 180` command answers `Device does not have a hinge.` |
 
 So the fold was one click by hand, in Device Hub.
