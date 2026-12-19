@@ -38,6 +38,8 @@ it opened a controller, with the pure parts in `src/client/input/padmap.c`:
 
 ### The iOS touch defaults
 
+2026-12-18 (FIX386): stale. TASK342 merged the tables: `Touch_DefaultBind` is gone, and `Key_DefaultPadBinds` writes the touch keys through `Key_PadDefaultsWrite` with `PADDEF_FIRST_START`. The paragraph below is as TASK333 wrote it.
+
 They stay separate and unchanged: `Touch_DefaultBind` still binds, on a fresh start of iOS, tvOS and visionOS
 (`Key_DefaultPadBinds`), the nine keys the touch controls press. The controller table holds those nine keys with
 the same commands (a test), so a start that has them is "untouched", and a physical controller opened later

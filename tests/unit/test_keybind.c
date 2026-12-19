@@ -804,6 +804,22 @@ TEST(keybind_pad_autobind_skips_server_key)
 	kb_pad_teardown();
 }
 
+/* The player has a pad key at its default and a server unbound it: the
+   autobind keeps the server's unbinding (a key left unbound in effect is
+   not the same as one the player left unbound), and fills the rest. */
+TEST(keybind_pad_autobind_keeps_server_unbind_of_default)
+{
+	kb_pad_setup();
+	kb_pad_bind(false, K_BTN_SOUTH, "+moveup");
+	kb_pad_bind(true, K_BTN_SOUTH, "");
+	T_EQ_STR(keybindings[K_BTN_SOUTH] ? keybindings[K_BTN_SOUTH] : "", "");
+	Key_PadDefaultsFill(true);
+	T_EQ_STR(keybindings[K_BTN_SOUTH] ? keybindings[K_BTN_SOUTH] : "", "");
+	T_CHECK(Key_BindingIsServer(K_BTN_SOUTH));
+	T_EQ_STR(keybindings[K_TRIG_RIGHT], "+attack");
+	kb_pad_teardown();
+}
+
 /* Called from a server's line, the fill does nothing. */
 TEST(keybind_pad_autobind_not_under_server_text)
 {
