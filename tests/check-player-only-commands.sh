@@ -39,7 +39,7 @@
 #     several. A handler writes when its body, or the body of a function of
 #     its own file that it calls, transitively, calls setenv, putenv or
 #     unsetenv, or calls fopen or Q_fopen with anything but a literal
-#     "r"/"rb" mode (freopen likewise), or calls creat, or calls open (openat,
+#     "r"/"rb" mode (freopen always, its mode never closes the call), or calls creat, or calls open (openat,
 #     on its third argument) with anything but a literal O_RDONLY, optionally
 #     OR'd with O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC or O_DIRECTORY, on the
 #     call's own line (a flags variable or a split call is a write)
@@ -139,17 +139,32 @@ function readmode(after,    n, i, c, d, q, depth) {
 }
 # is the flags argument of open (the second) or openat (the third) a literal
 # O_RDONLY set on the call own line: no write flag, no variable, no split
-function openread(after, skip,    n, i, c, depth, fl, k) {
+function openread(after, skip,    n, i, c, d, q, depth, fl, k) {
 	n = length(after); depth = 0; k = 0
-	for (i = 1; i <= n; i++) {
+	i = 1
+	while (i <= n) {
 		c = substr(after, i, 1)
+		if (c == "\"" || c == "\047") {
+			q = c; i++
+			while (i <= n) {
+				d = substr(after, i, 1)
+				if (d == "\\") { i += 2; continue }
+				i++
+				if (d == q) break
+			}
+			continue
+		}
 		if (c == "(") { depth++ }
 		else if (c == ")") { if (depth == 0) { return 0 }; depth-- }
 		else if (c == "," && depth == 0) {
-			if (++k < skip) { continue }
-			fl = substr(after, i + 1); sub(/[,)].*$/, "", fl)
+			if (++k < skip) { i++; continue }
+			# the flags must end in , or ) on this line: no match is a write
+			fl = substr(after, i + 1)
+			if (fl !~ /[,)]/) { return 0 }
+			sub(/[,)].*$/, "", fl)
 			return (fl ~ /^[ \t]*O_RDONLY([ \t]*[|][ \t]*O_(NOFOLLOW|NONBLOCK|CLOEXEC|DIRECTORY))*[ \t]*$/)
 		}
+		i++
 	}
 	return 0
 }
@@ -708,6 +723,18 @@ mutant open-readonly pass src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_ord\", T_Ord_f);" }
 END { print "static void"; print "T_Ord_f(void)"; print "{"; print "\topen(\"x\", O_RDONLY | O_NOFOLLOW);"; print "}" }'
+
+# a flags argument that continues on the next line is a write (FIX414, round 3)
+mutant split-flags fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_spf\", T_Spf_f);" }
+END { print "static void"; print "T_Spf_f(void)"; print "{"; print "\topen(\"x\", O_RDONLY"; print "\t\t| O_WRONLY | O_CREAT | O_TRUNC, 0644);"; print "}" }'
+
+# a comma inside the path literal does not end the first argument
+mutant open-path-comma fail src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_opc\", T_Opc_f);" }
+END { print "static void"; print "T_Opc_f(void)"; print "{"; print "\topen(\"a, O_RDONLY)\", O_WRONLY | O_CREAT, 0644);"; print "}" }'
 
 # an open line for a command that is no plain-registered writer is stale (FIX414, round 2)
 mutants=$((mutants + 1))
