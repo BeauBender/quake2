@@ -2698,7 +2698,7 @@ if [ -n "$rrp" ]; then
 			mviewwant) sed '/^VidRules_ViewAsked(/,/^}/s/return VidRules_RTEffectWanted(EffectValue(/return 1 || VidRules_RTEffectWanted(EffectValue(/' \
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
 			# TASK266: the direct light's view counted under every mode ("r_rt_direct_show 1 under Stock" fails it)
-			mviewdirect) sed '/^VidRules_ViewAsked(/,/^}/s/if ((view == VIDRT_VIEW_DIRECT) \&\& !RTPrimaryInForce(/if (0 \&\& (view == VIDRT_VIEW_DIRECT) \&\& !RTPrimaryInForce(/' \
+			mviewdirect) sed '/^VidRules_ViewAsked(/,/^}/s/if (((view == VIDRT_VIEW_DIRECT) \&\& !RTPrimaryInForce(/if ((0 \&\& (view == VIDRT_VIEW_DIRECT) \&\& !RTPrimaryInForce(/' \
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
 			# TASK266: the switches without RM_Effect's A/B step ("A/B 0 over the user's shadows 1" fails it)
 			mviewab) sed '/^EffectValue(/,/^}/s/if (ab_spec \&\& ab_spec\[0\] \&\& rm_ab_lookup(/if (0 \&\& ab_spec \&\& ab_spec[0] \&\& rm_ab_lookup(/' \
@@ -3490,6 +3490,7 @@ r_rt_ao_scale videomenu.c 2 | through VidRules_AOScaleIndex, tagged mirror of rm
 r_rt_available optimize.c 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
 r_rt_available videomenu.c 13 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items
 r_rt_denoiser videomenu.c 4 | through VidRules_DenoiserIndex, tagged mirror of rm_dn_of (rm_dn_read), and DenoiserValue's empty-string default
+r_rt_sun_sky videomenu.c 2 | written by the renderer (rm_rtsunscene.c, RM_RTSun_SkyOk for the map in view), read back through SunSky into VidRules_EffectsWanted and VidRules_ViewAsked (FIX416; mirror_exempt)
 r_rt_water videomenu.c 1 | through VidRules_WaterOn, tagged mirror of rm_rtw_on
 r_rt_water_hits videomenu.c 2 | through VidRules_WaterHitsIndex, tagged mirror of rm_rtw_hits
 r_vsync videomenu.c 2 | the vsync item's shown value and Apply's compare with it; no ref_metal rule
