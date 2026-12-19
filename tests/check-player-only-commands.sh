@@ -589,6 +589,10 @@ want && /^\{/ { print "\tif (Cbuf_ExecutingServerText())"; print "\t\treturn;"; 
 mutant upscale-plain fail src/client/cl_main.c '
 { sub(/Cmd_AddPlayerCommand\("upscale_textures"/, "Cmd_AddCommand(\"upscale_textures\""); print }'
 
+# upscale_cancel registered without the registry (FIX409)
+mutant upscale-cancel-plain fail src/client/cl_main.c '
+{ sub(/Cmd_AddPlayerCommand\("upscale_cancel"/, "Cmd_AddCommand(\"upscale_cancel\""); print }'
+
 # the in_probe script refusal dropped
 mutant subcommand-dropped fail src/client/input/sdl3.c '
 { sub(/Cmd_AddPlayerSubcommand\("in_probe", "script",/, "Cmd_AddPlayerSubcommand(\"in_probe\", \"scripts\","); print }'

@@ -21,6 +21,7 @@
 #                            card of its own: move its line to a command line.
 command import_md5
 command setenv
+command upscale_cancel
 command upscale_textures
 subcommand in_probe script
 cvar nextdemo
