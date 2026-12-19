@@ -6304,26 +6304,26 @@ test_md2_regions(void)
 	put32(f + 4 * 11, 68);
 	CHECK(rm_md2_check(f, MD2_SK40_LEN, &in) && md2_loads(f, MD2_SK40_LEN));
 
-	/* regions over each other that every other check passes and the loader loads: refused */
+	/* regions over each other that every other check passes: both refuse them (the loader since FIX412) */
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 12, 144);             /* st over the tris' last 4 bytes */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 13, 134);             /* tris over the st's last 2 bytes */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 11, 260);             /* the skin name read from the commands */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	memmove(m + 152, b + 148, 112);     /* the frames 4 bytes later, the last vertex over the first command */
 	put32(m + 260, 3);
 	put32(m + 4 * 14, 152);
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 15, 256);             /* ... and the commands 4 bytes earlier: they still parse, over the frames */
 	memmove(m + 256, b + 260, 96);
 	put32(m + 4 * 16, 352);
-	CHECK(md2_loads(m, 352) && !rm_md2_check(m, 352, &in));
+	CHECK(!md2_loads(m, 352) && !rm_md2_check(m, 352, &in));
 	/* touching is not overlapping: the base model's st ends where its tris begin, its frames end where the commands begin */
 	CHECK(rm_md2_check(b, MD2_LEN, &in));
 	/* no skins: an empty region shares no byte, wherever it is past the header; below it, refused */
