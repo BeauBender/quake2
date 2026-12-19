@@ -1,7 +1,7 @@
 #!/bin/sh
 # Invariant (FIX413): no source file under src/ calls putenv(3). putenv keeps
 # the pointer it is given, so a call with a stack buffer (cl_main.c's setenv
-# command, FIX405; the sound backend's SDL_AUDIODRIVER, FIX413) leaves environ
+# command, FIX405; the sound backend's SDL_AUDIODRIVER, FIX407) leaves environ
 # pointing into a dead frame; setenv(3) copies. Both are reachable by a
 # server, through svc_stufftext and an archived cvar. Comments and string
 # and character literals are blanked before the search, so a word in a
@@ -85,7 +85,7 @@ mutant() { # name, file, sed script: the copy must be refused
 }
 
 mutant cl-main-putenv src/client/cl_main.c 's/setenv(Cmd_Argv(1), value, 1)/putenv(value)/'
-mutant sdl-putenv src/client/sound/sdl.c 's/setenv("SDL_AUDIODRIVER", s_sdldriver->string, 1)/putenv(reqdriver)/'
+mutant sdl-putenv src/client/sound/sdl.c 's/if (!SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER,/if (putenv(reqdriver) \&\& !SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER,/'
 mutant spaced-putenv src/client/cl_main.c 's/setenv(Cmd_Argv(1), value, 1)/putenv (value)/'
 
 if [ "$fail" != 0 ]; then
