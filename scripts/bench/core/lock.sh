@@ -790,8 +790,8 @@ bench_lock_old_take() {
 				[ "$_ot_miss" -lt 50 ] || bench_die 70 "cannot make the older tree's lock directory, <state>/lock"
 				continue
 			fi
+			if bench_lock_old_reclaim "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then continue; fi
 			_ot_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
-			if bench_lock_old_reclaim "$_ot_t"; then continue; fi
 			# the holder is dead and no record keeps the directory, but the
 			# reclaim cannot finish: the give-up line says so (FIX336 review
 			# round 1, correctness I2)
