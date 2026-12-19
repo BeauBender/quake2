@@ -2950,14 +2950,17 @@ t_lock_bridge_log() {
 #     spawned group is this test's, its last a dead one) or whose liveness
 #     cannot be proven (a record that cannot be read, a link to a dead
 #     record, an events file with no spawned line, an untold.tmp.* name, a
-#     name with a blank) keeps the lock: the lock run waits, exits 75
+#     name with a blank, an untold.* record whose pid= is not one valid id:
+#     a live process followed by a blank, or named twice) keeps the lock:
+#     the lock run waits, exits 75
 #     without running and leaves the record, and its waiting line calls the
 #     holder dead and names what keeps the lock (a name shown with plain
 #     characters), never "held by <the holder's label> (pid"
 #     (dead-records-unproven-gone: such a record taken as gone;
 #     dead-records-tmpname, dead-records-oddname: the name guards dropped;
 #     dead-records-eperm-gone, dead-records-last-spawned: review round 1,
-#     security N1 and N2);
+#     security N1 and N2; dead-records-untold-blank: review round 2,
+#     security I1);
 #   - with every record dead but a reclaim guard left behind, the reclaim
 #     cannot finish: the lock shell gives up, and its line calls the holder
 #     dead and names the reclaim (review round 1, correctness I2;
@@ -2996,7 +2999,7 @@ t_lock_bridge_dead_records() {
 	if [ "$(id -u)" -ne 0 ]; then _de=$(ps -A -o pid= -o uid= | awk '$2 == 0 && $1 > 1 { print $1; exit }'); fi
 	# each record that keeps the lock, beside the dead ones: <name> <what
 	# the waiting line names>
-	for _dk in live unreadable link nospawn tmpname oddname eperm twospawn; do
+	for _dk in live unreadable link nospawn tmpname oddname eperm twospawn pidblank pidtwo; do
 		dead_records_lock "$_dp"
 		case $_dk in
 		live)
@@ -3034,6 +3037,14 @@ t_lock_bridge_dead_records() {
 		twospawn)
 			_dn=bench-sv.$_dp.two _dw="untold=$_pg"
 			printf 'spawned pid=%s pgid=%s\nspawned pid=%s pgid=%s\n' "$_pg" "$_pg" "$_dp" "$_dp" > "${E:?}/state/lock/$_dn"
+			;;
+		pidblank)
+			_dn=untold.$$ _dw=$_dn
+			printf 'pid=%s \nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$$" > "${E:?}/state/lock/$_dn"
+			;;
+		pidtwo)
+			_dn=untold.$$ _dw=$_dn
+			printf 'pid=%s %s\nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$$" "$$" > "${E:?}/state/lock/$_dn"
 			;;
 		esac
 		rm -f "${E:?}/ran"
