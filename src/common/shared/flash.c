@@ -478,3 +478,7 @@ vec3_t monster_flash_offset[] = {
 	/* end of table */
 	{0.0, 0.0, 0.0}
 };
+
+/* Entries of the table above, its end entry included. */
+const int monster_flash_count =
+	sizeof(monster_flash_offset) / sizeof(monster_flash_offset[0]);
