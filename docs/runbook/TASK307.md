@@ -23,6 +23,8 @@ runs `end_apart`, `end_groups` and `end_own`), so the alarm never fires in a nor
 shape's other half already: its `alarm 2 * $secs` backstop ends its group. Nothing else was added: no loop, no
 ps poll, no timing assertion.
 
+The wall-clock baseline line `tests/check-image-decoder-selftest.sh alarm` is raised from 11 to 13 for these two alarms.
+
 ## Proof
 
 In scratch copies of `origin/main` and of this branch, with one line added to each copy to write the leader's
