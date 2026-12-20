@@ -166,6 +166,70 @@ TEST(cl_entities_one_light_per_lit_effect_bit)
 	}
 }
 
+/* ---- model indexes (FIX28 H2) ---- */
+
+/* A model index past the model table draws no model, for each of the
+   four model slots, instead of reading the entry after the table (the
+   first clip model, which the test makes recognisable). An index in the
+   table still draws its model. */
+static int
+watched_models_drawn(int index, int slot)
+{
+	static int draw_model, clip_model;
+	frame_t frame;
+	entity_state_t *s = &cl_parse_entities[0];
+
+	stub_client_cvars();
+	memset(&cl, 0, sizeof(cl));
+	memset(&frame, 0, sizeof(frame));
+	cl.playernum = 62;
+	cl.time = 1000;
+	CL_AllocEntity(ENT_NUM);
+	cl.model_draw[MAX_MODELS - 2] = (struct model_s *)&draw_model;
+	cl.model_clip[0] = (struct cmodel_s *)&clip_model;
+
+	memset(s, 0, sizeof(*s));
+	s->number = ENT_NUM;
+	s->modelindex = 1;
+
+	switch (slot)
+	{
+		case 1: s->modelindex = index; break;
+		case 2: s->modelindex2 = index; break;
+		case 3: s->modelindex3 = index; break;
+		default: s->modelindex4 = index; break;
+	}
+
+	frame.num_entities = 1;
+
+	memset(&stub_calls, 0, sizeof(stub_calls));
+	stub_calls.watch_model = (index < MAX_MODELS) ? (void *)&draw_model :
+		(void *)&clip_model;
+	CL_AddPacketEntities(&frame);
+
+	return stub_calls.watch_hits;
+}
+
+TEST(cl_model_index_inside_table_drawn)
+{
+	int slot;
+
+	for (slot = 1; slot <= 4; slot++)
+	{
+		T_EQ_INT(watched_models_drawn(MAX_MODELS - 2, slot), 1);
+	}
+}
+
+TEST(cl_model_index_past_table_not_drawn)
+{
+	int slot;
+
+	for (slot = 1; slot <= 4; slot++)
+	{
+		T_EQ_INT(watched_models_drawn(MAX_MODELS, slot), 0);
+	}
+}
+
 /* ---- the client time as an index (FIX39) ---- */
 
 /* One entity that animates by the client time; the lowest frame handed

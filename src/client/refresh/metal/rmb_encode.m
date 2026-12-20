@@ -1501,6 +1501,17 @@ rmb_encode_split(void)
 	}
 }
 
+/* where viddef lies in the frame (rmb_2d_place_set), 0 for the whole frame */
+static rm_inset_t rmb_2d_place;
+
+void
+rmb_2d_place_set(const rm_inset_t *place)
+{
+	static const rm_inset_t none;
+
+	rmb_2d_place = place ? *place : none;
+}
+
 void
 rmb_clear(const float *rgba)
 {
@@ -1564,7 +1575,15 @@ rmb_draw_2d_idx(int pipe, int tex, int smp, int sharp, const rmb_vert2d_t *v, in
 			return 0;
 		}
 
-		[frame_enc setViewport:(MTLViewport){ 0, 0, (double)color.width, (double)color.height, 0, 1 }];
+		{
+			rm_viewport_t r;
+
+			/* the scissor cuts what the client draws past viddef's edges (the tiles, the console's background) */
+			rm_2d_rect((int)color.width, (int)color.height, &rmb_2d_place, &r);
+			[frame_enc setViewport:(MTLViewport){ r.x, r.y, r.w, r.h, r.znear, r.zfar }];
+			[frame_enc setScissorRect:(MTLScissorRect){ (NSUInteger)r.x, (NSUInteger)r.y, (NSUInteger)r.w, (NSUInteger)r.h }];
+		}
+
 		[frame_enc setVertexBuffer:frame_ring offset:(NSUInteger)vat atIndex:0];
 		[frame_enc setVertexBytes:mvp length:16 * sizeof(float) atIndex:1];
 

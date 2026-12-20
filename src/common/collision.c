@@ -197,14 +197,20 @@ CM_SetAreaPortalState(int portalnum, qboolean open)
 qboolean
 CM_AreasConnected(int area1, int area2)
 {
+	int nareas;
+
 	if (map_noareas->value)
 	{
 		return true;
 	}
 
-	if ((area1 > numareas) || (area2 > numareas))
+	/* a map with no area lump has numareas 0 and its one area 0 */
+	nareas = (numareas > 0) ? numareas : 1;
+
+	if ((area1 < 0) || (area1 >= nareas) || (area2 < 0) || (area2 >= nareas))
 	{
-		Com_Error(ERR_DROP, "area > numareas");
+		Com_Error(ERR_DROP, "%s: area %d or %d outside 0..%d", __func__,
+			area1, area2, nareas - 1);
 	}
 
 	if (map_areas[area1].floodnum == map_areas[area2].floodnum)
@@ -1845,6 +1851,58 @@ CMod_CheckLeafClusters(const char *name)
 	}
 }
 
+/*
+ * Every index into the areas and area portals is one of their lumps'
+ * (FIX3): FloodArea_r, at load and on every CM_SetAreaPortalState, walks
+ * an area's portal range and indexes portalopen and map_areas by each
+ * portal's number and other area; CM_WriteAreaBits and CM_AreasConnected
+ * index map_areas by a leaf's area. A map without an area lump keeps the
+ * one area 0 it always had.
+ */
+static void
+CMod_CheckAreas(const char *name)
+{
+	int i;
+	int nareas = (numareas > 0) ? numareas : 1;
+
+	for (i = 0; i < numleafs; i++)
+	{
+		int area = map_leafs[i].area;
+
+		if ((area < 0) || (area >= nareas))
+		{
+			Com_Error(ERR_DROP, "%s: Map %s leaf %d has area %d (%d areas)",
+				__func__, name, i, area, numareas);
+		}
+	}
+
+	for (i = 0; i < numareas; i++)
+	{
+		const carea_t *a = &map_areas[i];
+
+		if ((a->firstareaportal < 0) || (a->numareaportals < 0) ||
+			((long long)a->firstareaportal + a->numareaportals > numareaportals))
+		{
+			Com_Error(ERR_DROP, "%s: Map %s area %d has bad area portal range %d+%d (%d area portals)",
+				__func__, name, i, a->firstareaportal, a->numareaportals,
+				numareaportals);
+		}
+	}
+
+	for (i = 0; i < numareaportals; i++)
+	{
+		int portalnum = LittleLong(map_areaportals[i].portalnum);
+		int otherarea = LittleLong(map_areaportals[i].otherarea);
+
+		if ((portalnum < 0) || (portalnum >= numareaportals) ||
+			(otherarea < 0) || (otherarea >= numareas))
+		{
+			Com_Error(ERR_DROP, "%s: Map %s area portal %d has portal %d and area %d (%d area portals, %d areas)",
+				__func__, name, i, portalnum, otherarea, numareaportals, numareas);
+		}
+	}
+}
+
 static void
 CMod_LoadEntityString(const lump_t *l, const char *name)
 {
@@ -2105,6 +2163,7 @@ CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 
 	CMod_LoadAreas(&header.lumps[LUMP_AREAS]);
 	CMod_LoadAreaPortals(&header.lumps[LUMP_AREAPORTALS]);
+	CMod_CheckAreas(name);
 	CMod_LoadVisibility(name, &header.lumps[LUMP_VISIBILITY]);
 	CMod_CheckLeafClusters(name);
 	/* From kmquake2: adding an extra parameter for .ent support. */
