@@ -35,8 +35,9 @@
 # holding "echo", so a one-line "git ls-files | while read f; do echo ..." goes
 # unflagged, and it does not look at "find .", "grep -r ." or "git ls-tree -r".
 # The known readers of an allowed path's content are check-doc-links.sh (every
-# *.md), check-removed-deps.sh (the package-manager scan) and
-# check-no-local-identity.sh (every blob); see docs/runbook/FIX377.md, "Readers
+# *.md), check-removed-deps.sh (the package-manager scan),
+# check-doc-names.sh (a glob read of docs/plans/*.md, plus docs/README.md and
+# doc/085_unittests.md) and check-no-local-identity.sh (every blob); see docs/runbook/FIX377.md, "Readers
 # of an allowed path", which also lists the helpers that read a path the list
 # leaves out.
 # ALLOWED_DRIFT_CONFIG names another config file (used by the mutants).

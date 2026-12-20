@@ -52,3 +52,5 @@ to `.claude/dev-loop.json`. The two files are exempt one file and one path each 
 lane behind a doc-only merge through a second gate, the cost FIX377 removed, to guard a break that needs a lane to remove
 a `scripts/` name that main's doc names, and a push to `main` runs the check (`tests/ci-checks.txt`,
 `tests/ci-map.txt` `fast`) on the merged tree as the backstop.
+
+Review round 3, security I1: `tests/check-doc-names.sh` took its doc list from `ls` split on whitespace and ran the scan on the left of a pipe, so a doc it could not open ended the scan with status 0; the list is now a glob, each doc is checked readable (a missing doc, `docs/README.md` or `doc/085_unittests.md` included, fails by name) and an awk failure fails the check, with two self-cases (a spaced and an unreadable doc before a stale name).

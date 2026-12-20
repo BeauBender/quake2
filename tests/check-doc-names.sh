@@ -68,8 +68,15 @@ grep -rhoE 'BENCH_[A-Z0-9_]+' scripts | sort -u > "$tmp/vars"
 grep -rhoE '^bench_[a-z0-9_]+\(\)' scripts | sed 's/()$//' | sort -u > "$tmp/funcs"
 grep -rhoE '\\?"bench_[a-z0-9_]+\\?":' scripts | tr -d '\\":' | sort -u >> "$tmp/funcs"
 
-docs=$(ls docs/plans/*.md docs/README.md doc/085_unittests.md 2>/dev/null)
-for f in $docs; do
+# The doc list is a glob, never word-split; a doc that cannot be read (a
+# dangling link, a directory, a missing file) fails the check by name, and so
+# does an awk that fails, so no read error ends the check with status 0.
+: > "$tmp/raw"
+for f in docs/plans/*.md docs/README.md doc/085_unittests.md; do
+	if ! [ -f "$f" ] || ! [ -r "$f" ]; then
+		bad "cannot read $f (missing, not a regular file or unreadable)"
+		continue
+	fi
 	awk -v f="$f" '
 		/BENCH_[A-Z0-9_]+|bench_[a-z0-9_]+/ {
 			l = $0
@@ -83,8 +90,9 @@ for f in $docs; do
 					c = substr(c, RSTART + RLENGTH)
 				}
 			}
-		}' "$f"
-done | sort -u > "$tmp/names"
+		}' "$f" >> "$tmp/raw" || bad "cannot scan $f (awk failed)"
+done
+sort -u "$tmp/raw" > "$tmp/names"
 
 while IFS='	' read -r f n w; do
 	case $w in
@@ -184,6 +192,16 @@ BENCH_OLD_THING is removed. BENCH_NOPE_Z remains.
 BENCH_ZZZ_* is used.' BENCH_NOSUCH bench_nofunc BENCH_NOPE_X BENCH_OTHER_Y BENCH_NOPE_Z BENCH_ZZZ_
 	case $out in *BENCH_OLD_THING*) bad "self-case \"rule 1 lines\": a name whose own clause says it is removed was refused" ;; esac
 	case $out in *BENCH_LOCK[!_]*|*BENCH_LOCK) bad "self-case \"rule 1 lines\": BENCH_LOCK was refused" ;; esac
+	# a doc whose name the old word-split list broke ("zz spaced.md" read as
+	# "zz"), sorted before a doc with a stale name, must not end the scan with
+	# status 0: the check fails and names the stale doc (and a doc that cannot
+	# be read, a dangling link, fails by name)
+	printf '%s\n' 'BENCH_NOSUCH_TWO is used.' > "$tmp/copy/docs/plans/zz-plain.md"
+	printf '%s\n' 'nothing here' > "$tmp/copy/docs/plans/zz spaced.md"
+	selfcase fail 'spaced doc before a stale name' docs/README.md - 'text.' BENCH_NOSUCH_TWO
+	ln -s "$tmp/no-such-target" "$tmp/copy/docs/plans/zz unreadable.md"
+	selfcase fail 'unreadable doc before a stale name' docs/README.md - 'text.' 'cannot read docs/plans/zz unreadable.md' BENCH_NOSUCH_TWO
+	rm -f "$tmp/copy/docs/plans/zz-plain.md" "$tmp/copy/docs/plans/zz spaced.md" "$tmp/copy/docs/plans/zz unreadable.md"
 	selfcase fail 'exit code 75 missing' scripts/bench/bench.sh 's/^# 75 the lock wait ran out;/# the lock wait ran out;/' - 'exit code 75'
 	selfcase fail 'exit code 75 changed' scripts/bench/bench.sh 's/^# 75 the lock wait ran out;/# 75 the lock gave out;/' - 'exit code 75 a different meaning'
 	selfcase fail 'extra code' scripts/bench/bench.sh 's/^# 75 the lock wait/# 99 x; 75 the lock wait/' - 'exit code 99'
