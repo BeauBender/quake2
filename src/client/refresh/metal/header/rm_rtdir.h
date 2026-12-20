@@ -326,7 +326,7 @@ typedef struct
 	unsigned frame;     /* TASK189: the sky ray's noise frame (rm_rtao_frame of r_rt_direct_seed), 0 from rm_rtdir_view */
 	unsigned nbrec;     /* slice 2: the bounce records' entries (the back end's, rmb_rtdir_set_bounce), 0 from rm_rtdir_view */
 	float sun_dir[4];   /* TASK189: the unit direction toward the sun, 0; 0 from rm_rtdir_view */
-	float sun[4];       /* TASK189: sky_color x r_rt_sunscale a channel, 0; 0 from rm_rtdir_view (no sun ray) */
+	float sun[4];       /* TASK189: sky_color x r_rt_sunscale a channel; 0 from rm_rtdir_view (no sun ray); the light's limit, the back end's (HD6) */
 	float sky[4];       /* TASK189: the sky's mean colour x r_rt_direct_sky a channel, 0; 0 from rm_rtdir_view (no sky ray) */
 	float bounce[4];    /* slice 2: r_rt_direct_bounce (rm_rtdir_bounce_scale), 0, 0, 0; 0 from rm_rtdir_view (no bounce ray) */
 } rm_rtdir_view_t;
@@ -626,7 +626,7 @@ void rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *styles);
  * (copied), at the render size w x h, through rm_rtp_temporal after the
  * trace; its pipeline and the histories (two of the light with its count,
  * RGBA16Float, two of the key, RG32Uint), and the light the resolve then
- * reads (RGBA16Unorm), are made at the first such view, a failure latched.
+ * reads (rm_hdr_light_format), are made at the first such view, a failure latched.
  * NULL, or t's alpha 0, releases them and accumulates nothing: the trace's
  * light is the resolve's, bit for bit. 1 when the view accumulates.
  */

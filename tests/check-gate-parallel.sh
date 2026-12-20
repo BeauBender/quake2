@@ -33,7 +33,7 @@
 #             selection (GLOBIGNORE), the variable is unset, a caller's
 #             value included (FIX307);
 #   interrupt SIGINT to the scheduler, two checks running (one of which
-#             ignores SIGTERM, the other has a SIGTERM trap of 5 s, which
+#             ignores SIGTERM, the other has a SIGTERM trap of 6 s, which
 #             finishes) and two waiting: it ends within 30 s with status
 #             130, what the running checks started (a sleep, by its
 #             recorded pid) is gone, and no other check starts (SIGTERM in
@@ -182,7 +182,7 @@ skipint() { say "SIGINT is ignored where this check runs, so $1 is skipped"; }
 # kill makes it die from that signal after its lines; mode hold runs, after
 # its lines, "sleep <hold>" in the foreground, holdterm the same ignoring
 # SIGTERM (and so does that sleep), holdtrap the same with a SIGTERM trap
-# that takes 5 s and then logs "cleaned <name>"; mode leave starts that
+# that takes 6 s and then logs "cleaned <name>"; mode leave starts that
 # sleep in the background and exits; mode holdtty sleeps <hold> s, then
 # writes a line to its terminal (with tostop, from a background group, that
 # write stops it). The sleep logs "sleep <name> <its pid>
@@ -242,7 +242,7 @@ stopprobe() {
 case $mode in
 hold | holdterm | holdtrap)
 	[ "$mode" != holdterm ] || trap '' TERM
-	[ "$mode" != holdtrap ] || trap 'sleep 5; printf "cleaned %s\n" "$n" >> "$GP_EVENTS"; exit 1' TERM
+	[ "$mode" != holdtrap ] || trap 'sleep 6; printf "cleaned %s\n" "$n" >> "$GP_EVENTS"; exit 1' TERM
 	sh -c 'printf "sleep %s %s %s %s\n" "$1" "$$" "$2" "$3" >> "$GP_EVENTS"; exec sleep "$4"' sh "$n" "$$" "$PPID" "$hold"
 	;;
 holdtty)
@@ -838,7 +838,7 @@ signalled() {
 # and d waiting. b ignores SIGTERM: only the SIGKILL after the grace ends
 # it, as its sleep (60 s) outlasts the run's 30 s bound, so a grace that
 # never ends (one not passed to the supervisor) fails the case. a's SIGTERM
-# trap takes 5 s: the grace (10 s) lets it finish. SIGTERM in its place
+# trap takes 6 s: the grace (10 s) lets it finish. SIGTERM in its place
 # when SIGINT is ignored here: the rest still holds.
 c_interrupt() {
 	_ii=INT:130
@@ -851,7 +851,7 @@ c_interrupt() {
 	launch "$d" env GATE_JOBS=2 GP_EVENTS="$d/events" GP_SPEC="$d/spec" TMPDIR="$d/td" \
 		sh "$SCHED" "" "" "$d/check-a.sh" "$d/check-b.sh" "$d/check-c.sh" "$d/check-d.sh"
 	signalled "$d" interrupt "${_ii%:*}" "${_ii#*:}" "start a start b " 2 || return 1
-	grep -qx 'cleaned a' "$d/events" || { say "interrupt: a check's SIGTERM trap of 5 s was cut short"; return 1; }
+	grep -qx 'cleaned a' "$d/events" || { say "interrupt: a check's SIGTERM trap of 6 s was cut short"; return 1; }
 }
 
 # interrupt1: SIGTERM, then SIGHUP, to the scheduler at GATE_JOBS=1, a
@@ -1946,7 +1946,13 @@ mutant no-supervisor-leave leave '"$gate_sv" --grace "$gate_grace" --name "${_gs
 mutant no-supervisor-killgrace killgrace '"$gate_sv" --grace "$gate_grace" --name "${_gsc##*/}" -- "$_gsc"' '"$_gsc"'
 mutant no-supervisor-sigs sigs '"$gate_sv" --grace "$gate_grace" --name "${_gsc##*/}" -- "$_gsc"' '"$_gsc"'
 mutant grace-unpassed interrupt '--grace "$gate_grace"' '--grace 3600'
-mutant grace-3s interrupt 'gate_grace=10' 'gate_grace=3'
+# grace-1s (FIX332): the held trap (6 s) must outlast this grace by more than
+# a starved supervisor can delay its KILL. At 3 s a hosted runner let the trap
+# finish (a delay of 2 s); at 1 s the delay needed is 5 s, and the real grace
+# (10 s) is still 4 s past the trap. The real-code margin went from 5 s (10 s
+# grace against a 5 s trap) to 4 s (against the 6 s trap); the mutant margin
+# went from 2 s to 5 s, so the smaller of the two margins doubled.
+mutant grace-1s interrupt 'gate_grace=10' 'gate_grace=1'
 mutant grace-3s-stop stop 'gate_grace=10' 'gate_grace=3'
 mutant no-stop stop '		kill -s TERM "$_gep" 2> /dev/null || :' '		:'
 mutant no-stop-wait interrupt '	for _gep; do wait "$_gep" 2> /dev/null || :; done' '	:'
