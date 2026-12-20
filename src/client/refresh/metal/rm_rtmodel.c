@@ -199,6 +199,7 @@ rm_rtm_weapon_view(const rm_rtm_weapon_t *w, const float *world, const rm_viewpo
 		return 0;
 	}
 
+	rm_proj_extend(p, w->width, w->height, &w->ext);
 	rm_gb_jitter(p, w->jx, w->jy, vp->w, vp->h, pj);
 	return rm_rts_view(pj, world, vp, eye, w->znear, out);
 }

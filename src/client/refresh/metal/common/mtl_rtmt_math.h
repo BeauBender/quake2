@@ -67,12 +67,12 @@ mtl_rtmt_key(unsigned f)
 /*
  * One model pixel: l the traced light (rm_rtdir_out_open's, before gl1's
  * model colour), h the history's (h.a its count), rej mtl_rtp_reject's
- * reasons, alpha the view's. TASK190's blend of each channel; the alpha
+ * reasons, alpha the view's, lim the light's limit. TASK190's blend of each channel; the alpha
  * is an opaque model's, 1. The history holds the blend with its count;
  * the caller takes gl1's model colour of out (mtl_rtm_color).
  */
 static inline mtl_rtp_px_t
-mtl_rtmt_pixel(unsigned rej, mtl_rtm_v3_t l, mtl_rtp_rgba_t h, float alpha)
+mtl_rtmt_pixel(unsigned rej, mtl_rtm_v3_t l, mtl_rtp_rgba_t h, float alpha, float lim)
 {
 	mtl_rtp_rgba_t cur;
 
@@ -80,7 +80,7 @@ mtl_rtmt_pixel(unsigned rej, mtl_rtm_v3_t l, mtl_rtp_rgba_t h, float alpha)
 	cur.g = l.y;
 	cur.b = l.z;
 	cur.a = 1.0f;
-	return mtl_rtp_pixel(1, rej, cur, h, alpha);
+	return mtl_rtp_pixel(1, rej, cur, h, alpha, lim);
 }
 
 #endif /* MTL_RTMT_MATH_H */
