@@ -3521,7 +3521,7 @@ menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allo
 (by-name) optimize.c 1 | TASK332's result screen shows each preset cvar's string (VidRules_PresetCvar) as the player's side; no rule is applied
 (by-name) qmenu.c 3 | the generic slider's value, any cvar a slider names (the menu framework; TASK175's press on a slider)
 (by-name) rtpreset.c 7 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied
-(by-name) videomenu.c 17 | 16 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader
+(by-name) videomenu.c 24 | 16 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 7 are TASK354's graphics presets: 4 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSaveOnce saves, and GfxWrite's compare, two reads, into VidRules_Gfx* functions), 3 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: GfxSaveOnce's once-only test, the restore item's rule and GfxRestore's copy)
 r_anisotropic videomenu.c 4 | gl_anisotropic: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_hdr optimize.c 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
@@ -3546,7 +3546,7 @@ r_rt_ao videomenu.c 1 | into VidRules_AOOn (FIX270), tagged mirror of rm_rtao_on
 r_rt_ao_rays videomenu.c 2 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays
 r_rt_ao_scale videomenu.c 2 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div
 r_rt_available optimize.c 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
-r_rt_available videomenu.c 13 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items
+r_rt_available videomenu.c 14 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items, and by TASK354's GfxAvailable, the presets' stock-lighting fallback without ray tracing
 r_rt_denoiser videomenu.c 4 | through VidRules_DenoiserIndex, tagged mirror of rm_dn_of (rm_dn_read), and DenoiserValue's empty-string default
 r_rt_sun_sky videomenu.c 2 | written by the renderer (rm_rtsunscene.c, RM_RTSun_SkyOk for the map in view), read back through SunSky into VidRules_EffectsWanted and VidRules_ViewAsked (FIX416; mirror_exempt)
 r_rt_water videomenu.c 1 | through VidRules_WaterOn, tagged mirror of rm_rtw_on

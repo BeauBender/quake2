@@ -7372,7 +7372,7 @@ M_Init(void)
 	/* the player's values from before a graphics preset (TASK354): archived
 	 * here, at the client's start, so the value config.cfg set is written
 	 * again at quit whether or not the video menu is opened */
-	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
+	Cvar_Get("vid_preset_saved", "", CVAR_ARCHIVE);   /* VIDGFX_SAVED_CVAR */
 
 	// cache the cursor frames
 	for (int i = 0; i < NUM_CURSOR_FRAMES; i++)

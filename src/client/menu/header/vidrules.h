@@ -22,6 +22,8 @@
 #ifndef CL_MENU_VIDRULES_H
 #define CL_MENU_VIDRULES_H
 
+#include <stddef.h>   /* size_t, so the header stands alone (the parity tests copy it) */
+
 typedef enum
 {
 	VIDREF_UNKNOWN,
