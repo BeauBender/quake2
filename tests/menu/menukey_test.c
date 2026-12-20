@@ -31,7 +31,13 @@ static cvar_t cvar = { .name = "", .string = "" };
 static char command[256], removed[256];
 
 float SCR_GetMenuScale(void) { return SCALE; }
-cvar_t *Cvar_Get(const char *n, const char *v, int f) { (void)n; (void)v; (void)f; return &cvar; }
+static int saved_archived; /* TASK354: vid_preset_saved registered with CVAR_ARCHIVE */
+cvar_t *Cvar_Get(const char *n, const char *v, int f)
+{
+	(void)v;
+	saved_archived |= !strcmp(n, "vid_preset_saved") && (f & CVAR_ARCHIVE);
+	return &cvar;
+}
 float Cvar_VariableValue(const char *n) { (void)n; return 0; }
 const char *Cvar_VariableString(const char *n) { (void)n; return ""; }
 static int unpaused; /* how often the game was let run again */
@@ -666,6 +672,16 @@ test_upscale_fetch_line(void)
 	M_ForceMenuOff();
 }
 
+/* TASK354: the client's start registers the preset's save as archived, so the value config.cfg sets is written
+   again at the next quit, whether or not the player opens the video menu */
+static void
+test_init_keeps_preset_save(void)
+{
+	saved_archived = 0;
+	M_Init();
+	CHECK(saved_archived);
+}
+
 int
 main(void)
 {
@@ -694,6 +710,7 @@ main(void)
 	test_push_again();
 	test_upscale_pages();
 	test_upscale_fetch_line();
+	test_init_keeps_preset_save();
 
 	for (int draw = 0; draw < 2; draw++)
 	{

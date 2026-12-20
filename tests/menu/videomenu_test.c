@@ -1773,7 +1773,7 @@ test_graphics_presets(void)
 	/* 2: opened and applied without a choice: no preset value and no saved value written */
 	restarts = 0;
 	Apply();
-	CHECK(Writes(VIDGFX_SAVED_CVAR) == 0 && FindIndex(VIDGFX_SAVED_CVAR) < 0, "a player who never chose got %s",
+	CHECK(Writes(VIDGFX_SAVED_CVAR) == 0 && !Str(VIDGFX_SAVED_CVAR)[0], "a player who never chose got %s",
 		VIDGFX_SAVED_CVAR);
 	CHECK(Writes("r_md5") == 0 && Writes("r_retexturing") == 0 && Writes("r_hdr") == 0,
 		"apply without a choice wrote a preset's cvar");
