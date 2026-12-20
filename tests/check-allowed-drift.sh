@@ -76,6 +76,8 @@ exempt() { # path check
 	"tests/check-runbook-dedupe.sh docs/runbook/INDEX.md" | \
 		"tests/check-runbook-index.sh docs/plans/metal-port-harness.md" | \
 		"scripts/dedupe-runbook-index.sh docs/runbook/INDEX.md") return 0 ;;
+	# a real read, accepted by TASK313 (docs/runbook/TASK313.md, "Allowed drift"): the names and exit codes the docs state
+	"tests/check-doc-names.sh doc/085_unittests.md" | "tests/check-doc-names.sh docs/README.md") return 0 ;;
 	esac
 	return 1
 }
