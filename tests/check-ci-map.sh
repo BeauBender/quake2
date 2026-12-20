@@ -217,23 +217,21 @@ mvar() {
 }
 
 # mutfiles <root> <check>: the files the mutants of <check> change, as
-# paths from the root, read from the check (one a line; only files that
-# exist)
+# paths from the root (one a line; only files that exist). check-bench.sh
+# and check-require-guards.sh print their own list, every file their mutants
+# edit or read (--mutant-inputs, TASK271). The scrape of the other two,
+# check-bounded-run.sh and check-metalfx-report.sh, stays until TASK271
+# slice 2 gives them the same mode (other lanes change them first)
 mutfiles() {
 	local r=$1 n=$2 f
 	case $n in
-		check-bench.sh)
-			awk '/^mutant(_next)? / {
-				for (i = 2; i <= NF; i++)
-					if ($i ~ /^(core\/|\.\.\/lib\/)[A-Za-z0-9_.\/-]+$/ || $i == "bench.sh") {
-						f = $i
-						sub(/^\.\.\/lib\//, "scripts/lib/", f)
-						if (f !~ /^scripts\//)
-							f = "scripts/bench/" f
-						print f
-						break
-					}
-			}' "$r/tests/$n"
+		check-bench.sh | check-require-guards.sh)
+			# the check's own list (TASK271): every file its mutants edit or read,
+			# printed by the check without building or running anything. A check
+			# without the mode would run whole, so it is not asked.
+			if grep -qF -e '--mutant-inputs' "$r/tests/$n"; then
+				bash "$r/tests/$n" --mutant-inputs
+			fi
 			;;
 		check-bounded-run.sh)
 			awk -v q="'" '
@@ -256,22 +254,24 @@ mutfiles() {
 			}' "$r/tests/$n"
 			;;
 		check-gate-parallel.sh)
+			# (AR-10: a call of a *mut* function that no rule names is
+			# unknown-shape, not a file nobody checks; intmut wraps a mutant)
 			awk '
-				/^mutant / { print "scripts/gate-checks.sh" }
-				/^cmutant / { print "scripts/lib/supervise.c" }
-				/^wmut / { print "scripts/test.sh" }
-				/^smut / { print "tests/check-gate-parallel.sh" }
+				/^mutant / { print "scripts/gate-checks.sh"; next }
+				/^cmutant / { print "scripts/lib/supervise.c"; next }
+				/^wmut / { print "scripts/test.sh"; next }
+				/^smut / { print "tests/check-gate-parallel.sh"; next }
+				/^intmut mutant / { print "scripts/gate-checks.sh"; next }
+				/^[ \t]*[A-Za-z_]*mut[A-Za-z_]*[ \t]/ && !/^[ \t]*#/ { print "unknown-shape-" NR }
 			' "$r/tests/$n"
 			;;
 		check-bench-entry.sh)
 			awk '
-				/^\tmutant "\$_f-/ { print "scripts/test.sh"; print "scripts/coverage.sh"; print "scripts/pins.sh" }
-				/^mutant / && $3 ~ /^[a-z.-]+\.sh$/ { print "scripts/" $3 }
+				/^\tmutant "\$_f-/ { print "scripts/test.sh"; print "scripts/coverage.sh"; print "scripts/pins.sh"; next }
+				/^\tmutant "pins-\$_c-no-lock" pins\.sh / { print "scripts/pins.sh"; next }
+				/^mutant / && $3 ~ /^[a-z.-]+\.sh$/ { print "scripts/" $3; next }
+				/^[ \t]*[A-Za-z_]*mut[A-Za-z_]*[ \t]/ && !/^[ \t]*#/ { print "unknown-shape-" NR }
 			' "$r/tests/$n"
-			;;
-		check-require-guards.sh)
-			awk -F'|' -v q="'" '$0 ~ ("^\t" q "[A-Z0-9_]+_REQUIRE\\|check-[a-z0-9-]+\\.sh\\|") { print "tests/" $2 }' "$r/tests/$n"
-			awk '/^tree "\$_d" check-[a-z0-9-]+\.sh$/ { print "tests/" $3 }' "$r/tests/$n"
 			;;
 		check-grant.sh)
 			# each mutant is a sed of $src, the grant's source (src=$root/...)
@@ -302,6 +302,11 @@ mutfiles() {
 # or a "full" glob matches <path>, as the selector matches
 mut_reached() {
 	local kind c gl x
+	# the paths the selector always runs everything for
+	case $3 in
+		tests/ci-map.txt | tests/ci-checks.txt | tests/ci-local-only.txt | \
+			scripts/ci-checks.sh | scripts/ci-select.sh | .github/*) return 0 ;;
+	esac
 	(
 		shopt -s nocasematch
 		set -f
@@ -354,16 +359,19 @@ mut_under() {
 # (mutfiles, at least one) is matched by a "mutants <check>" or a "full"
 # glob of the map under <root>
 mutfiles_reached() {
-	local r=$1 n=$2 f rf=0
+	local r=$1 n=$2 f rf=0 rw=
+	# the two checks that list their own inputs name the files they read too
+	case $n in check-bench.sh | check-require-guards.sh) rw=' or read' ;; esac
 	f=$(mutfiles "$r" "$n")
 	[ -n "$f" ] || { echo "no file the mutants of $n change was found in tests/$n"; return 1; }
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
 		case $f in
+			missing:unknown-shape-*) echo "tests/$n line ${f#missing:unknown-shape-}: unknown-shape: a *mut* call that no rule of mutfiles matched"; rf=1; continue ;;
 			missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; rf=1; continue ;;
 		esac
 		mut_reached "$r/$MAP" "$n" "$f" ||
-			{ echo "the mutants of $n change $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; rf=1; }
+			{ echo "the mutants of $n change${rw} $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; rf=1; }
 	done <<< "$f"
 	return $rf
 }
@@ -986,18 +994,19 @@ base_cases() {
 	}
 	ci() { g "$d" commit -q -a --allow-empty -m lane; }
 	mall=$(minus "$MALL" check-ci-map.sh)
-	# a fast check added, its file beside the lists
+	# a fast check added, its file beside the lists (check-require-guards'
+	# accounting reads every tests/check-*.sh, so its mutants run, TASK271)
 	again "fast $new" && ci
 	# shellcheck disable=SC2086 # the two paths of $l
-	base_run "$s" "$rg" "$mall" base-add-fast $l "tests/$new" || cf=1
+	base_run "$s" "$rg" "$(minus "$mall" "$rg")" base-add-fast $l "tests/$new" || cf=1
 	again "fast2 $new" && ci
 	# shellcheck disable=SC2086
-	base_run "$s" "$rg" "$mall" base-add-fast2 $l "tests/$new" || cf=1
+	base_run "$s" "$rg" "$(minus "$mall" "$rg")" base-add-fast2 $l "tests/$new" || cf=1
 	# a harness check with mutants added, in the middle of the lists too, and
 	# a new line for a check the map has: both run, with their mutants
 	again "harness $new zz-new/*" "mutants $new tests/$new" '# a comment' '' 'mutants check-bench.sh scripts/bench/zz*'
 	awk '{ print } NR == 40 { print "# in the middle" }' "$d/tests/ci-map.txt" > "$d/m" && mv "$d/m" "$d/tests/ci-map.txt" && ci
-	base_run "$s" "check-bench.sh $rg $new" "$(minus "$mall" check-bench.sh)" base-add-harness $l "tests/$new" || cf=1
+	base_run "$s" "check-bench.sh $rg $new" "$(minus "$mall" "check-bench.sh $rg")" base-add-harness $l "tests/$new" || cf=1
 	# a doubt: every harness check (the new one is in the lane's group) and
 	# every mutant
 	hall="$HALL $new"
@@ -1775,6 +1784,15 @@ refused fix316-grant-src-unmapped static 'the mutants of check-grant.sh change s
 mut "" "" ""
 printf '%s\n' '#!/bin/sh' > "$tmp/mut/scripts/lib/zz-new.sh"
 refused fix316-lib-unclaimed static 'scripts/lib/zz-new.sh is claimed by no named check'
+# TASK309 (AR-10): a *mut* call that no mutfiles rule names is unknown-shape,
+# not a line that prints nothing: a bench-entry mutant on a path with a "/",
+# and a gate-parallel mutant keyword with no rule
+mut "" "" ""
+printf '%s\n' "mutant zz-slash scripts/lib/zz.sh 'old' 'new' t_gate" >> "$tmp/mut/tests/check-bench-entry.sh"
+refused ar10-bench-entry-slash static 'tests/check-bench-entry.sh line '
+mut "" "" ""
+printf '%s\n' "zmut zz-keyword scripts/gate-checks.sh 'old' 'new'" >> "$tmp/mut/tests/check-gate-parallel.sh"
+refused ar10-gate-parallel-keyword static 'tests/check-gate-parallel.sh line '
 mut "" "" ""
 printf '%s\n' 'harness check-gate-parallel.sh scripts/lib/*' >> "$tmp/mut/$MAP"
 printf '%s\n' '#!/bin/sh' > "$tmp/mut/scripts/lib/zz-new.sh"
@@ -1934,13 +1952,27 @@ mut "" "" ""
 echo 'sh tests/check-bench.sh t_freq' >> "$tmp/mut/tests/check-bounded-run.sh"
 refused self-test-new-reader static "tests/check-bounded-run.sh names check-bench.sh, but no line"
 mut "$MAP" 'harness check-require-guards.sh tests/*' ''
-refused self-test-reader-dropped selmap "case self:check-bounded-run.sh:"
+refused self-test-reader-dropped static 'the line "mutants check-require-guards.sh tests/check-*.sh" of tests/ci-map.txt is under no'
 mut "$MAP" 'mutants check-bench.sh tests/check-bench.sh' ''
 refused own-file-dropped static "no \"mutants check-bench.sh tests/check-bench.sh\" line"
 mut "$MAP" 'mutants check-bench.sh scripts/bench/core/*' ''
-refused mutated-file-dropped static "the mutants of check-bench.sh change scripts/bench/core/"
-mut "$MAP" 'mutants check-require-guards.sh tests/check-ref-metal.sh' ''
-refused case-check-dropped static "the mutants of check-require-guards.sh change tests/check-ref-metal.sh"
+refused mutated-file-dropped static "the mutants of check-bench.sh change or read scripts/bench/core/"
+mut "$MAP" 'mutants check-require-guards.sh tests/check-*.sh' ''
+refused case-check-dropped static "the mutants of check-require-guards.sh change or read tests/check-ref-metal.sh"
+# TASK271: a file the check's own --mutant-inputs list names, edited by a
+# mutant or only read by one, that no glob covers is refused
+mut "$MAP" 'mutants check-bench.sh scripts/bench/cases/*' ''
+refused read-file-dropped static "the mutants of check-bench.sh change or read scripts/bench/cases/"
+mut "$MAP" 'mutants check-require-guards.sh scripts/test.sh' ''
+refused read-test-sh-dropped static "the mutants of check-require-guards.sh change or read scripts/test.sh"
+# review round (I2): the grant's shell, which core/lock.sh's bench_grant
+# sources in the lock mutants, read and not edited
+mut "$MAP" 'mutants check-bench.sh scripts/lib/grant*' 'mutants check-bench.sh scripts/lib/grant.c'
+refused grant-sh-read static "the mutants of check-bench.sh change or read scripts/lib/grant.sh"
+# a file added to the list is refused: a file the mutants read that no glob
+# names (every tests/check-*.sh is under one, so the file is the Makefile)
+mut tests/check-require-guards.sh '		for _p in tests/check-*.sh; do' '		for _p in tests/check-*.sh Makefile; do'
+refused list-grew static "the mutants of check-require-guards.sh change or read Makefile"
 # a "mutants" glob wider than every glob that runs its check, or under
 # another check's "harness" glob only (review round 1, N2)
 mut "$MAP" 'mutants check-bench.sh scripts/bench/adapters/*' 'mutants check-bench.sh scripts/*'

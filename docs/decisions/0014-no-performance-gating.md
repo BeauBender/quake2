@@ -107,3 +107,7 @@ changes with this record.
 
 - May default settings still differ by device class, as long as nothing
   is forced or hidden?
+  Answered 2026-11-24 by the owner: yes, the first reading. The shipped
+  cvar defaults may differ by device class, and that also covers the
+  optimizer's starting point. Nothing is forced or hidden, and a
+  capability stays the only reason an item is unavailable.
