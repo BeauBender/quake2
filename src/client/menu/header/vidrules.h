@@ -681,8 +681,8 @@ int Optimize_Choose(int choice);
  * one string (vid_preset_saved), "<cvar>=<value>" per row, space
  * separated. VidRules_GfxSaveText writes it; VidRules_GfxSavedValue reads
  * row i's value back, 0 when the text holds none for it or holds one that
- * is not a number (the cvar is a server's to set, so nothing else is
- * ever written from it).
+ * is not a number (a server cannot set the cvar, but the read-back
+ * takes numbers only, and only for the table's cvars, all the same).
  */
 #define VIDGFX_PERFORMANCE 0
 #define VIDGFX_BALANCED 1

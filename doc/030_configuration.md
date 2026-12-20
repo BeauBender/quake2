@@ -111,7 +111,8 @@ settings", which writes them back (and a `vid_restart` if one is
 needed) and empties the save, so the next preset keeps your values
 again. "fit to this Mac", with a preset in force, runs the settings
 optimizer (above) on the view's size alone: it sets `optimize_rank` to
-`resolution`, says first that it ends the game, and on a second select
+`resolution` for its run (and puts your own rank back once the run has
+read it, unless a server wrote the rank), says first that it ends the game, and on a second select
 runs `optimize run fitted`; its result screen keeps the size it found
 only when you choose "keep" (a kept size other than the preset's reads
 Custom). For Quality, "upscale textures..." opens the upscale

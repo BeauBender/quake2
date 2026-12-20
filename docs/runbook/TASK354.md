@@ -28,7 +28,7 @@ and the Mac quiet; this runbook gets their numbers then.
   (`cvar_playeronly`), and a table value a server wrote is left out of
   the save.
 - "preset actions...": "restore my settings" (the table's cvars only,
-  numbers only: the save is a cvar a server can set), "fit to this Mac"
+  numbers only: a server cannot set the save, but the read-back stays strict all the same), "fit to this Mac"
   (`optimize_rank resolution`, then `optimize run fitted`, then the
   player's own `optimize_rank` set back once the run has read it, armed by
   a first select; the optimizer's result screen keeps the size only on "keep"),
