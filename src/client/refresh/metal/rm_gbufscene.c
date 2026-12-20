@@ -139,8 +139,8 @@ RM_GB_Begin(rm_view_t *view, int stencil, const float *clear_rgba)
 
 	rmb_target_size(&fw, &fh);
 
-	/* Retro (TASK185): 480 lines at the target's aspect, in place of r_rt_gbuffer_scale; the blit of the view's end enlarges it */
-	if (!rm_gb_render_size(fw, fh, (RM_PresentationMode() == RM_PRES_RETRO) ? mtl_retro_view_scale(fh) :
+	/* Retro (TASK185): 480 lines for viddef's height (the target is taller by an iPhone's insets, TASK352), in place of r_rt_gbuffer_scale; the blit of the view's end enlarges it */
+	if (!rm_gb_render_size(fw, fh, (RM_PresentationMode() == RM_PRES_RETRO) ? mtl_retro_view_scale(vid.height) :
 			r_rt_gbuffer_scale->value, &rw, &rh))
 	{
 		path = RM_GB_PATH_FORWARD;

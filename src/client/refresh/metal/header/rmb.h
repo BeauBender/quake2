@@ -1760,12 +1760,19 @@ void rmb_rate_counts(unsigned long *frames, unsigned long *no_drawable);
 int rmb_frame_begin(int w, int h, int dw, int dh, const float *clear_rgba);
 
 /*
- * The insets of the drawable's safe rectangle (iOS, TASK147), read by the
- * present of each frame: the frame is blitted into the rectangle and the
- * rest of the drawable is cleared black. All 0 (the default) is the whole
- * drawable; a negative value is taken as 0.
+ * The insets of the drawable's safe rectangle (tvOS and visionOS, TASK147),
+ * read by the present of each frame: the frame is blitted into the
+ * rectangle and the rest of the drawable is cleared black. All 0 (the
+ * default) is the whole drawable; a negative value is taken as 0.
  */
 void rmb_present_inset_set(const rm_inset_t *in);
+
+/*
+ * Where viddef lies in the frame (rm_layout_t's place, TASK352): each 2D
+ * draw from here on has that rectangle for its viewport and its scissor.
+ * NULL or all 0 (the default) is the whole frame.
+ */
+void rmb_2d_place_set(const rm_inset_t *place);
 
 /*
  * Ends the open pass and opens the 3D pass on the colour target and its

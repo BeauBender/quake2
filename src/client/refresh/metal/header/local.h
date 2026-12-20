@@ -222,8 +222,12 @@ typedef struct
 {
 	float world[16], proj[16], mvp[16];
 	rm_viewport_t vp;
+	rm_inset_t ext;   /* how far the view goes on past viddef, in the frame's pixels (rm_view_ext) */
 	int cull;
 } rm_view_t;
+
+/* rm_main.c: where viddef lies in the frame (rm_frame_layout); all 0 but on iPhone and iPad */
+extern rm_inset_t rm_place;
 
 /* draws the world (sky box included) in view */
 void R_DrawWorld(const rm_view_t *view);
