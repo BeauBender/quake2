@@ -497,9 +497,14 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **iOS, iPadOS and the screen's own size**: On iPhone and iPad the
   window is always the whole screen, in landscape (either way up), at
-  the screen's own pixels, and everything the game draws lies inside
-  the safe area, clear of the rounded corners, the sensor housing and
-  the home indicator. So `r_mode` (always `-2` there), `vid_fullscreen`
+  the screen's own pixels. The 3D view fills the screen: it goes on
+  under the rounded corners, the sensor housing and the home indicator.
+  The HUD, the crosshair, the console, the menus and the touch controls
+  lie inside the safe area, clear of them, and the part of the view in
+  the safe area is what it would be without the rest. At a `viewsize`
+  below `100`, and behind a cinematic, the loading screen and the full
+  console, the screen outside the safe area is black. A screenshot is
+  the whole screen. So `r_mode` (always `-2` there), `vid_fullscreen`
   (always `2`), `vid_displayindex` (one screen), `vid_highdpiaware`
   (always on) and `r_vsync` (a layer is always presented in step with
   the display) have no effect: the engine sets the first two itself

@@ -484,8 +484,9 @@ Makefile. `make ios_objects` builds the objects alone.
 transparent and a console background, made from formulas, no id
 Software data), runs it on a simulator device it creates and deletes
 again, and checks from the engine's own log and frame that `ref_metal`
-reached the console, that the simulator's screenshot of the screen's
-safe area is that frame pixel for pixel (so a stretched, cropped or
+reached the console, that the simulator's screenshot of the screen
+is that frame pixel for pixel (on the Apple TV and the Apple Vision Pro
+the screen's safe area is; so a stretched, cropped or
 shifted picture fails), and that the app quit through its own quit
 path. It writes the build and the logs to
 DIR, which must be outside the checkout; the app's data and write
