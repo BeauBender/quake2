@@ -231,10 +231,14 @@ A controller works as soon as it is connected, on macOS and on the Apple
 devices. The left stick moves and the right stick looks (`joy_layout`),
 and Start (Menu, Options) opens the game menu. The first time a
 physical controller is opened while none of its buttons is bound by the
-person, the buttons below that are unbound get these commands, and
-`joy_autobind` turns to `0` (*040_cvarlist.md*), so a button unbound on
-purpose later stays unbound. A binding is never replaced; a button that
-already holds its own default does not count as the person's. The
+person, the buttons below that are unbound get these commands. This
+reads the person's own bindings, the ones `config.cfg` saves, not the
+ones in effect: a server's `unbindall` does not make a button unbound. A
+button a server bound keeps the server's binding. Either way, whether
+the commands were written or not, `joy_autobind` turns to `0`
+(*040_cvarlist.md*) when that controller is opened, so a button unbound
+on purpose later stays unbound. A binding is never replaced; a button
+that already holds its own default does not count as the person's. The
 bindings are saved in `config.cfg` like any other. The table is in
 *src/client/input/padmap.c* and unit-tested (*tests/unit/test_padmap.c*).
 
@@ -480,8 +484,9 @@ Makefile. `make ios_objects` builds the objects alone.
 transparent and a console background, made from formulas, no id
 Software data), runs it on a simulator device it creates and deletes
 again, and checks from the engine's own log and frame that `ref_metal`
-reached the console, that the simulator's screenshot of the screen's
-safe area is that frame pixel for pixel (so a stretched, cropped or
+reached the console, that the simulator's screenshot of the screen
+is that frame pixel for pixel (on the Apple TV and the Apple Vision Pro
+the screen's safe area is; so a stretched, cropped or
 shifted picture fails), and that the app quit through its own quit
 path. It writes the build and the logs to
 DIR, which must be outside the checkout; the app's data and write
@@ -849,15 +854,16 @@ and below it (*docs/runbook/TASK172.md*). The same path runs on an iPad
 when the home indicator's inset moves after a turn between the two
 landscape orientations.
 
+On 2026-12-19 the iPhone Duo simulator with iOS 27.3 was unfolded and then
+folded with the game running, through Xcode 27.3's device tools. The game
+moved to the other display each time and filled it, with no restart
+(*docs/runbook/TASK352.md*). The simulator with iOS 27.2 cannot be folded
+this way: the same command answers that the device has no hinge.
+
 Not supported yet:
 
-* A fold has not been shown on the simulator or a device. The simulator
-  has no fold command and puts the app on the outer display. What was
-  checked is the path a fold shares with a rotation (TASK172, TASK239).
-* The game sees one display. Moving to the inner display when the outer
-  one powers off, and a crash of the system's home screen when the second
-  display powers on under the game, are card
-  [#581](https://github.com/BeauBender/quake2/issues/581).
+* A fold has not been shown on a real device (card
+  [#1182](https://github.com/BeauBender/quake2/issues/1182)).
 * The app does not turn to portrait. *Info.plist* lists the two landscape
   orientations and the view controller allows only the window's own aspect
   (card [#795](https://github.com/BeauBender/quake2/issues/795)).

@@ -1377,6 +1377,7 @@ CLIENT_OBJS_ := \
 	src/client/cl_inventory.o \
 	src/client/cl_keyboard.o \
 	src/client/keybind.o \
+	src/client/perfdisplay.o \
 	src/client/cl_lights.o \
 	src/client/cl_main.o \
 	src/client/cl_md5import.o \
@@ -1397,6 +1398,7 @@ CLIENT_OBJS_ := \
 	src/client/input/padmap.o \
 	src/client/input/touch.o \
 	src/client/menu/menu.o \
+	src/client/menu/optdisplay.o \
 	src/client/menu/optimize.o \
 	src/client/menu/optsearch.o \
 	src/client/menu/qmenu.o \
@@ -2111,6 +2113,8 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/input/padmap.o \
 	$(TESTDIR)/src/client/input/touch.o \
 	$(TESTDIR)/src/client/keybind.o \
+	$(TESTDIR)/src/client/perfdisplay.o \
+	$(TESTDIR)/src/client/menu/optdisplay.o \
 	$(TESTDIR)/src/client/menu/optimize.o \
 	$(TESTDIR)/src/client/menu/optsearch.o \
 	$(TESTDIR)/src/client/menu/rtpreset.o \

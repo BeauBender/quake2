@@ -58,6 +58,18 @@ CL_ClearConnectAddress(void)
 }
 
 /*
+ * True for an IPv6 link-local address (fe80::/10) given without a zone.
+ * Such an address does not name a link: which interface it is on is
+ * left to the system.
+ */
+static qboolean
+CL_IsZonelessLinkLocal(netadr_t adr)
+{
+	return (adr.type == NA_IP6) && (adr.ip[0] == 0xfe) &&
+		((adr.ip[1] & 0xc0) == 0x80) && (adr.scope_id == 0);
+}
+
+/*
  * True if a connectionless handshake reply (challenge or
  * client_connect) sent from the given address belongs to the
  * connection the client is making.
@@ -244,6 +256,15 @@ CL_CheckForResend(void)
 	if (adr.port == 0)
 	{
 		adr.port = BigShort(PORT_SERVER);
+	}
+
+	/* Warn once per connect, on the first attempt, not at every resend.
+	   The connect is not refused: the system may still pick a link. */
+	if (cls.connect_time == -99999 && CL_IsZonelessLinkLocal(adr))
+	{
+		Com_Printf("WARNING: %s is an IPv6 link-local address without a "
+				"zone; add the interface, as in fe80::1%%en0\n",
+				cls.servername);
 	}
 
 	cls.connect_time = cls.realtime;
