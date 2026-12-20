@@ -142,6 +142,8 @@ int OptSearch_ParseTarget(const char *text, float *ms);
 /* optimize_stat: "mean" or "p50" .. "p99"; 0 when it does not parse */
 int OptSearch_ParseStat(const char *text, int *stat);
 float OptSearch_PlayerScaler(float cvar_value);
+/* FIX389: a measurement of stat_ms meets the target of target_ms; the search, the result screen and the report all ask this */
+int OptSearch_Meets(float stat_ms, float target_ms);
 
 /*
  * A trial's statistics from its frames' times (microseconds, increasing),
