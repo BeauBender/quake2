@@ -124,14 +124,15 @@ mtl_gb_unnormal(float r, float g, float b, float a)
  * alias model, water and the sky take GL_MODULATE of their light (the
  * vertex colour, the warp's colour, white) and the texel, as
  * rm_fragment_world_color. Any other material is the albedo alone (the
- * resolve does not write those pixels).
+ * resolve does not write those pixels). The world pixel's clamp is at lim,
+ * the light's limit: 1 on the stock path (HD6).
  */
 static inline mtl_rgba_t
-mtl_gb_resolve(mtl_rgba_t albedo, mtl_rgba_t light, unsigned material, int env, float scale)
+mtl_gb_resolve(mtl_rgba_t albedo, mtl_rgba_t light, unsigned material, int env, float scale, float lim)
 {
 	if (material == MTL_GB_MAT_WORLD)
 	{
-		return mtl_world_lm(albedo, light, env, scale);
+		return mtl_world_lm_max(albedo, light, env, scale, lim);
 	}
 
 	if ((material == MTL_GB_MAT_ALIAS) || (material == MTL_GB_MAT_WATER) || (material == MTL_GB_MAT_SKY))

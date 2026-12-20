@@ -21,8 +21,14 @@ concurrency:
 jobs:
   acceptance:
     name: Acceptance verdicts
-    # Only a close by the owner, as in card-close-labels.yml.
-    if: github.actor == github.repository_owner
+    # Runs for every actor (TASK286): a skipped job counts as passing, so
+    # an owner-only condition let a close by anyone else keep a card closed
+    # with criteria that have no verdict. card-close-labels.yml keeps its
+    # owner condition, which guards its label edits. Nothing a closer
+    # controls reaches the shell but the issue number and the close reason
+    # (through env), and
+    # scripts/card-acceptance.sh edits only a card, an issue with a state:*
+    # label, which only a collaborator can set (docs/runbook/TASK286.md).
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

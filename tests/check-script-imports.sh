@@ -2,8 +2,14 @@
 # Invariant (TASK289, AR-10): a Python script reaches shared code through
 # scripts/lib only, never by putting another scripts/ directory on its path.
 #
-# In every file under scripts/ and tests/, a line with sys.path.insert( or
-# sys.path.append( is refused when
+# In every file under scripts/ and tests/, a sys.path line is one with
+# sys.path.insert(, sys.path.append(, sys.path.extend( (spaces or tabs may
+# stand before the paren), a subscript assignment to sys.path (a slice such as
+# sys.path[:0] = ... or an index such as sys.path[0] = ...; spaces or tabs before the [, and before and after the
+# ]; a == compare is not one) or sys.path += (spaces or tabs before the +=).
+# The pattern is one variable (spat, built from sp_call, sp_slice and sp_plus)
+# that the prefilter grep and the awk rule both read, so they cannot drift.
+# Such a line is refused when
 # - other: it names a scripts/ directory other than scripts/lib
 #   (scripts/<dir> or "scripts", "<dir>", either quote, any spacing),
 #   whatever the file;
@@ -27,7 +33,17 @@
 # A call whose span holds an assignment (:=, a walrus) is not exempt.
 # A call split over several lines is read by its first line only.
 #
+# A sys.path line is found by text, with no comment or string handling: a
+# "# sys.path.extend(" comment counts as one, as a commented insert( always
+# did, while sys.path_hooks, sys.pathsep and sys.path[0] == x are not matched.
+#
 # Known limits (a text lint cannot see these; review them by eye):
+# - sys . path split by spaces, or sys.path split over two lines;
+# - a nested bracket: sys.path[a[0]] = x (the [^]]* stops at the first ]);
+# - sys.path[0] += x (an augmented assignment to one element);
+# - a plain sys.path = [...] + sys.path (an assignment to the whole list), and
+#   sys.path.insert reached through an alias (P = sys.path; P.append(x));
+# - sys.path.remove( and .pop( (they take a directory off, not put one on);
 # - a base variable: SC = join(ROOT, "scripts") then join(SC, "<dir>");
 # - pathlib: ROOT / "scripts" / "<dir>", or Path("scripts") / "<dir>";
 # - a directory built by string pieces, a join over a list, or a path read
@@ -93,7 +109,12 @@ scan() {
 	fi
 	pct=1  # rule: percent
 	trail=1  # rule: trailing
-	pat="sys\\.path\\.(insert|append)\\(|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *\\)|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *(\\)|\$)"
+	tb=$(printf '\t')  # a tab, which grep -E does not read as \t
+	sp_call='sys\.path\.(insert|append|extend)['"$tb"' ]*\('  # rule: syspath
+	sp_slice='sys\.path['"$tb"' ]*\[[^]]*\]['"$tb"' ]*=([^=]|$)'  # rule: syspath
+	sp_plus='sys\.path['"$tb"' ]*\+='  # rule: syspath
+	spat="$sp_call|$sp_slice|$sp_plus"  # the one source of the sys.path line pattern: grep here, awk through SPAT
+	pat="$spat|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *\\)|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *(\\)|\$)"
 	[ "$pct" = 1 ] && pat="$pat|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *%"
 	[ "$trail" = 1 ] && pat="$pat|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *, *(\"\"|''|\"\\.\"|'\\.')|[\"'/]scripts/[A-Za-z0-9_-]+/\\.[\"'] *(\\)|\$)"
 	hits=$(grep -rInE "$pat" --exclude=check-script-imports.sh scripts tests 2> /dev/null)
@@ -103,9 +124,10 @@ scan() {
 		return 2
 	fi
 	printf '%s\n' "$hits" |
-	ALLOW=$allow awk '
+	ALLOW=$allow SPAT=$spat awk '
 	BEGIN {
 		n = split(ENVIRON["ALLOW"], a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); ok[f[1]] = 1 }
+		spre = ENVIRON["SPAT"]
 		q = "[\047\"]"  # rule: quote
 		anyline = 1  # rule: anyline
 		weak = 0  # rule: lib
@@ -151,7 +173,7 @@ scan() {
 	{
 		file = $0; sub(/:.*/, "", file)
 		line = $0; sub(/^[^:]*:/, "", line); ln = line; sub(/:.*/, "", ln); sub(/^[^:]*:/, "", line)
-		sp = (line ~ /sys\.path\.(insert|append)\(/)
+		sp = (line ~ spre)
 		if (!sp) {
 			# any line of an allow-listed Python file: a directory of another scripts/ tree is refused
 			# (a line that copies or makes files names the tree it works on, not a path to import from)
@@ -206,6 +228,7 @@ revert() {
 }
 
 # the self-cases
+tb=$(printf '\t')
 refused plain scripts/tool/a.py other 'import os, sys' 'sys.path.insert(0, os.path.join(ROOT, "scripts", "metalfx-report"))'
 refused allowed scripts/pins/rtvar.py other 'import os, sys' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "metalfx-report"))'
 revert allowed 's/other = 1  # rule: other/other = 0/'
@@ -245,6 +268,26 @@ revert strparen22 's/qs = 1  # rule: strparen/qs = 0/'
 refused strparen21 scripts/pins/rtvar.py other 'import os, sys' 'shutil.copy2(A, ")"); D = os.path.join(ROOT, "scripts", "metalfx-report")' 'sys.path.insert(1, D)'
 refused strparen4s scripts/pins/rtvar.py other 'import os, sys' "shutil.copy2(A, '(x'); D = os.path.join(ROOT, 'scripts', 'metalfx-report')" 'sys.path.insert(1, D)'
 revert strparen4s 's/qs = 1  # rule: strparen/qs = 0/'
+refused extend scripts/tool/a.py other 'import os, sys' 'sys.path.extend([os.path.join(ROOT, "scripts", "metalfx-report")])'
+revert extend 's/|extend)/)/'
+refused slice scripts/tool/a.py other 'import os, sys' 'sys.path[:0] = [os.path.join(ROOT, "scripts", "metalfx-report")]'
+refused slice2 scripts/tool/a.py other 'import os, sys' 'sys.path[0:0]=[os.path.join(ROOT, "scripts", "metalfx-report")]'
+revert slice 's/^\([[:space:]]*sp_slice=\).*/\1NOMATCH/'
+refused pluseq scripts/tool/a.py other 'import os, sys' 'sys.path += [os.path.join(ROOT, "scripts", "metalfx-report")]'
+refused pluseq2 scripts/tool/a.py other 'import os, sys' 'sys.path+=[os.path.join(ROOT, "scripts", "metalfx-report")]'
+revert pluseq 's/^\([[:space:]]*sp_plus=\).*/\1NOMATCH/'
+# a prefilter alternative alone: the line names no directory, so only the sys.path pattern can refuse it
+refused uextend tests/c.py unnamed 'import sys' 'sys.path.extend(sys.argv[1:])'
+revert uextend 's/|extend)/)/;s/^\([[:space:]]*sp_call=\).*/\1NOMATCH/'
+refused uslice tests/c.py unnamed 'import sys' 'sys.path[:0] = [sys.argv[1]]'
+revert uslice 's/^\([[:space:]]*sp_slice=\).*/\1NOMATCH/'
+refused uplus tests/c.py unnamed 'import sys' 'sys.path += [sys.argv[1]]'
+revert uplus 's/^\([[:space:]]*sp_plus=\).*/\1NOMATCH/'
+refused utabplus tests/c.py unnamed 'import sys' "sys.path$tb+= [sys.argv[1]]"
+refused utabslice tests/c.py unnamed 'import sys' "sys.path$tb[:0] = [sys.argv[1]]"
+refused uspslice tests/c.py unnamed 'import sys' 'sys.path [:0] = [sys.argv[1]]'
+refused uspeq tests/c.py unnamed 'import sys' "sys.path[:0]$tb= [sys.argv[1]]"
+refused uspext tests/c.py unnamed 'import sys' 'sys.path.extend (sys.argv[1:])'
 refused argument tests/c.py unnamed 'import sys' 'sys.path.append(sys.argv[1])'
 # an allow-listed file may name a file under another scripts/ directory (a copy, a path to a script)
 mk filename scripts/pins/rtvar.py 'import os, sys' 'MFX = os.path.join(ROOT, "scripts", "metalfx-report", "mfx.py")' 'for d in ("scripts/metalfx-report", "scripts/bench/core"):' 'shutil.copy2(MFX, os.path.join(tree, "scripts", "metalfx-report"))' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
@@ -255,6 +298,8 @@ out=$(scan "${tmp:?}/mkok") || bad "self-case mkok: a path inside os.makedirs ( 
 # a trailing one-character element other than a dot is not a trailing element (the dot is literal)
 mk dotlit scripts/pins/rtvar.py 'import os, sys' 'MF = os.path.join(ROOT, "scripts", "metalfx-report", "a")' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
 out=$(scan "${tmp:?}/dotlit") || bad "self-case dotlit: a one-character last element was refused: $out"
+mk libext scripts/tool/b.py 'import os, sys, HERE' 'sys.path.extend([os.path.join(ROOT, "scripts", "lib")])' 'sys.path[:0] = [os.path.join(ROOT, "scripts", "lib")]' 'sys.path += [os.path.join(ROOT, "scripts", "lib")]' 'if sys.path[0] == "x": pass' 'if sys.path[0] != "x" and sys.path[0]=="s": pass' 'H = sys.path_hooks, sys.pathsep'
+out=$(scan "${tmp:?}/libext") || bad "self-case libext: scripts/lib or a look-alike was refused: $out"
 mk lib scripts/tool/b.py 'import os, sys' 'sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))' 'sys.path.insert(0, "/x/scripts/lib")' "sys.path.insert(0, os.path.join(ROOT, 'scripts', 'lib'))"
 out=$(scan "${tmp:?}/lib") || bad "self-case: scripts/lib was refused: $out"
 # the fail-closed rule: an empty root and a missing root are not clean

@@ -389,6 +389,7 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 		rm_weapon_projection(wproj, r_newrefdef.fov_y, r_gunfov->value, gl_lefthand->value, r_newrefdef.width,
 				r_newrefdef.height, gl_znear->value, r_farsee->value != 0, (r_newrefdef.rdflags & RDF_UNDERWATER) != 0,
 				r_newrefdef.time, gl1_waterwarp->value);
+		rm_proj_extend(wproj, r_newrefdef.width, r_newrefdef.height, &view->ext);
 		RM_GB_JitterProj(wproj, wproj_u);   /* jittered as the view's on a MOTION or GBUFFER view (TASK54) */
 		proj = wproj;
 	}

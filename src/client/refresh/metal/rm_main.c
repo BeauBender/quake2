@@ -127,6 +127,7 @@ static unsigned long skip_sprite, skip_beam, skip_null, skip_btrans, skip_ent;
 
 /* the view of the current frame (R_SetupGL) */
 static rm_view_t r_view;
+rm_inset_t rm_place;
 
 static qboolean rm_opened;
 static int rm_prev_mode = 4;
@@ -815,7 +816,8 @@ RI_Shutdown(void)
 static void
 RI_BeginFrame(float camera_separation)
 {
-	int w = 0, h = 0, dw = 0, dh = 0;
+	int dw = 0, dh = 0;
+	rm_layout_t l;
 
 	(void)camera_separation;   /* no stereo in ref_metal */
 
@@ -903,7 +905,7 @@ RI_BeginFrame(float camera_separation)
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	/*
 	 * TASK172: the window follows the screen (a rotation, a fold or an
-	 * unfold of an iPhone Duo) with no vid_restart. The frame is the safe
+	 * unfold of an iPhone Duo) with no vid_restart. viddef is the safe
 	 * rectangle of the window now, the size the client's viddef took
 	 * from RI_GetDrawableSize too (GLimp_ScreenEvent), and
 	 * rmb_frame_begin remakes the targets and the drawable for it. A
@@ -923,15 +925,25 @@ RI_BeginFrame(float camera_separation)
 #endif
 
 	/* the mode's size, as gl1 draws and reads it; the window's pixels for the drawable (FIX45) */
-	rm_frame_size(vid.width, vid.height, &w, &h);
 	{
-		/* the layer is the window's pixels, the frame goes into its safe rectangle (iOS; no inset elsewhere) */
+		/*
+		 * On iPhone and iPad the frame is the window's pixels and viddef lies in its safe rectangle (TASK352);
+		 * on tvOS and visionOS the frame is viddef, presented into the rectangle; no inset elsewhere
+		 */
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
+		const int extend = 1;
+#else
+		const int extend = 0;
+#endif
 		rm_inset_t in;
 
 		RI_GetLayer(&dw, &dh, &in);
-		rmb_present_inset_set(&in);
+		rm_frame_layout(vid.width, vid.height, dw, dh, &in, extend, &l);
+		rm_place = l.place;
+		rmb_present_inset_set(&l.present);
+		rmb_2d_place_set(&l.place);
 	}
-	rmb_frame_begin(w, h, dw, dh, r_clear->value ? rm_clear_color : NULL);
+	rmb_frame_begin(l.w, l.h, dw, dh, r_clear->value ? rm_clear_color : NULL);
 }
 
 /* from gl1_main.c */
@@ -1156,7 +1168,9 @@ R_SetupGL(void)
 
 	rmb_target_size(&tw, &th);
 	rm_view_rect(r_newrefdef.x, r_newrefdef.y, r_newrefdef.width, r_newrefdef.height,
-			vid.width, vid.height, th, &r_view.vp);
+			vid.width, vid.height, &rm_place, r_newrefdef.rdflags, th, &r_view.vp);
+	rm_view_ext(r_newrefdef.x, r_newrefdef.y, r_newrefdef.width, r_newrefdef.height,
+			vid.width, vid.height, &rm_place, r_newrefdef.rdflags, &r_view.ext);
 
 	if (!rm_projection(r_view.proj, r_newrefdef.fov_y, r_newrefdef.width, r_newrefdef.height,
 			gl_znear->value, r_farsee->value != 0, (r_newrefdef.rdflags & RDF_UNDERWATER) != 0,
@@ -1165,6 +1179,7 @@ R_SetupGL(void)
 		mtl_mat_identity(r_view.proj);   /* glFrustum refused: the identity glLoadIdentity left */
 	}
 
+	rm_proj_extend(r_view.proj, r_newrefdef.width, r_newrefdef.height, &r_view.ext);
 	rm_view_matrix(r_view.world, r_newrefdef.viewangles, r_newrefdef.vieworg);
 	mtl_mat_mul(r_view.mvp, r_view.proj, r_view.world);
 	r_view.cull = r_cull->value != 0;
@@ -1192,7 +1207,7 @@ RM_PresBelow(const refdef_t *fd)
 	}
 
 	rmb_target_size(&tw, &th);
-	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, th, &vp);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
 	rm_pres_below = rm_fx_scale(RM_Effect(r_metalfx_scale_ref), rm_fx_default_rows(rm_pres_families), (int)vp.h,
 			rmb_fx_max_ratio(RM_FX_TEMPORAL)) < 1.0f;
 }
@@ -1219,6 +1234,26 @@ R_PolyBlend(void)
 	rmb_draw_color(vtx, 4, rgba, mvp, &r_view.vp, r_cull->value != 0);
 }
 
+/* the culling planes of a view that goes on into the insets (TASK352); R_SetFrustum's stay for any other */
+static void
+R_ExtendFrustum(void)
+{
+	float normal[4][3], dist[4];
+	int i;
+
+	if (!rm_extend_planes(r_view.mvp, r_origin, &r_view.ext, normal, dist))
+	{
+		return;
+	}
+
+	for (i = 0; i < 4; i++)
+	{
+		VectorCopy(normal[i], frustum[i].normal);
+		frustum[i].dist = dist[i];
+		frustum[i].signbits = (normal[i][0] < 0) | ((normal[i][1] < 0) << 1) | ((normal[i][2] < 0) << 2);
+	}
+}
+
 /*
  * from gl1_main.c, R_RenderView up to its draws. The dynamic lights are
  * the renderer's checked copy from here on (R_TakeDlights)
@@ -1240,6 +1275,7 @@ R_RenderViewSetup(refdef_t *fd)
 	R_SetupFrame();
 	R_SetFrustum(vup, vpn, vright, r_origin, r_newrefdef.fov_x, r_newrefdef.fov_y, frustum);
 	R_SetupGL();
+	R_ExtendFrustum();
 }
 
 /* from gl1_main.c, R_RenderView's draws */
@@ -1449,7 +1485,7 @@ R_RetroFinish(const refdef_t *fd)
 	}
 
 	rmb_target_size(&tw, &th);
-	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, th, &vp);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
 	rmb_retro_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, r_retro_filter->value != 0,
 			((curve >= 0.0f) && (curve < (float)MTL_RETRO_CURVES)) ? (int)curve : 0);
 }
@@ -1478,7 +1514,7 @@ R_HdrToneMap(const refdef_t *fd)
 	int tw = 0, th = 0;
 
 	rmb_target_size(&tw, &th);
-	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, th, &vp);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
 	rmb_tonemap_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h);
 }
 
