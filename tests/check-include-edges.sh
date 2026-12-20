@@ -25,7 +25,7 @@
 #            declared in header/client.h as the client-side query of TASK331,
 #            and M_OptimizeText is the same for the optimizer's text.
 #
-# It then runs three mutants in a scratch copy, each of which must be refused:
+# It then runs seven mutants in a scratch copy, each of which must be refused:
 # a new include of menu/header/vidrules.h in cl_view.c (and one in
 # vid/vid.c), a new call of a menu-only M_* function in cl_view.c, and an
 # allowlist line with its reason removed; also a new unlisted edge and a stale
@@ -70,6 +70,7 @@ root=${1:-.}
 #allow src/client/input/sdl3.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/input/touch.c | src/client/refresh/metal/common/rm_safe_area.h | the safe-area rule, one copy shared with the Metal renderer
 #allow src/client/keybind.c | src/client/input/header/padmap.h | the input layer's API, called by the client's frame and key code
+#allow src/client/keybind.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/menu.c | src/client/input/header/gyro.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
@@ -106,10 +107,10 @@ edges() {
 		while IFS= read -r f; do
 			grep -E '^[[:space:]]*#[[:space:]]*include[[:space:]]*"' "$f" | sed -E 's/^[^"]*"([^"]*)".*/\1/' |
 			while IFS= read -r inc; do
-				printf '%s %s\n' "$f" "$inc"
+				printf '%s|%s\n' "$f" "$inc"
 			done
 		done
-	) | awk '
+	) | awk -F'|' '
 	function layer(p,   q, n, a) {
 		if (p ~ /^src\/client\/refresh\//) { return "refresh" }
 		if (p ~ /^src\/client\//) {
@@ -168,8 +169,13 @@ check() {
 		case $to in
 		*menu/header/vidrules.h)
 			case $from in
-			src/client/[!/]*.c | src/client/[!/]*.h | src/client/vid/*)
-				echo "$from includes menu/header/vidrules.h: the core and the video layer do not reach the menu's rules header" ;;
+			src/client/vid/*) echo "$from includes menu/header/vidrules.h: the core and the video layer do not reach the menu's rules header" ;;
+			src/client/*)
+				# a file of the core: no further "/" after src/client/
+				case ${from#src/client/} in
+				*/*) ;;
+				*) echo "$from includes menu/header/vidrules.h: the core and the video layer do not reach the menu's rules header" ;;
+				esac ;;
 			esac ;;
 		esac
 		listed allow | awk -F'|' -v k="$from|$to" '$1 "|" $2 == k { found = 1 } END { exit !found }' ||
@@ -252,6 +258,22 @@ fi
 r=$(self="${tmp:?}/stale.sh"; check "$root" 2> /dev/null || true)
 if [ -z "$r" ]; then echo "check-include-edges: the check passes a stale line"; fail=1; else mutants=$((mutants + 1)); fi
 
+# the vidrules rule alone: a line allows the edge, so only the rule can refuse it
+fresh; sed -i.bak '1i\
+#include "menu/header/vidrules.h"' "${tmp:?}/m/src/client/cl_view.c"
+{ cat "$me"; echo '#allow src/client/cl_view.c | src/client/menu/header/vidrules.h | allowed by a line'; } > "${tmp:?}/vidrules.sh"
+r=$(self="${tmp:?}/vidrules.sh"; check "${tmp:?}/m" 2> /dev/null || true)
+case $r in
+*"includes menu/header/vidrules.h"*) mutants=$((mutants + 1)) ;;
+*) echo "check-include-edges: the vidrules rule does not refuse an allowed edge"; fail=1 ;;
+esac
+
+# a header named with a space is seen whole, not cut at the blank
+fresh; sed -i.bak '1i\
+#include "sound/header/a b.h"' "${tmp:?}/m/src/client/cl_view.c"
+edges "${tmp:?}/m" | grep -qxF 'src/client/cl_view.c|src/client/sound/header/a b.h' || {
+	echo "check-include-edges: an include with a space in its name is not seen whole"; fail=1; }
+
 [ "$fail" = 0 ] || exit 1
-[ "$mutants" = 6 ] || { echo "check-include-edges: $mutants of 6 mutants refused"; exit 1; }
-echo "check-include-edges: $mutants of 6 mutants refused"
+[ "$mutants" = 7 ] || { echo "check-include-edges: $mutants of 7 mutants refused"; exit 1; }
+echo "check-include-edges: $mutants of 7 mutants refused"
