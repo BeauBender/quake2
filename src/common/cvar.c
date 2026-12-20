@@ -415,6 +415,7 @@ Cvar_Get(const char *var_name, const char *var_value, int flags)
 static const char *const cvar_playeronly[] = {
 	"nextserver",
 	"nextdemo",
+	"vid_preset_saved",   /* TASK354: the player's values "restore" writes back, archived */
 };
 
 static qboolean

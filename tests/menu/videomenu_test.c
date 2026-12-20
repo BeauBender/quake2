@@ -153,6 +153,8 @@ Writes(const char *n)
 	return i < 0 ? 0 : writes[i];
 }
 
+static char server_wrote[64];	/* TASK354: the cvar whose value a server's line wrote */
+qboolean Cvar_ServerWrote(const char *n) { return server_wrote[0] && !strcmp(n, server_wrote); }
 static int restarts;	/* the vid_restart commands queued */
 static char cbuf_last[128];	/* TASK195: the last command queued */
 void Cbuf_AddText(const char *t) { if (t && strstr(t, "vid_restart")) { restarts++; } if (t) { snprintf(cbuf_last, sizeof(cbuf_last), "%s", t); } }
@@ -1822,6 +1824,18 @@ test_graphics_presets(void)
 	CHECK(!strcmp(Str("r_hdr"), "1") && !strcmp(Str("r_presentation"), "0"), "restore read r_hdr %s r_presentation %s",
 		Str("r_hdr"), Str("r_presentation"));
 	SetCv("r_hdr", "0");
+
+	/* 6b: a table cvar whose value a server wrote is not saved as the player's */
+	SetCv(VIDGFX_SAVED_CVAR, "");
+	SetCv("r_anisotropic", "3");
+	snprintf(server_wrote, sizeof(server_wrote), "%s", "r_anisotropic");
+	Open("metal", "15");
+	GfxChoose(VIDGFX_PERFORMANCE);
+	Apply();
+	CHECK(Str(VIDGFX_SAVED_CVAR)[0] && !strstr(Str(VIDGFX_SAVED_CVAR), "r_anisotropic"),
+		"a server's r_anisotropic saved as the player's: %s", Str(VIDGFX_SAVED_CVAR));
+	server_wrote[0] = 0;
+	SetCv(VIDGFX_SAVED_CVAR, "");
 
 	/* 7: no ray tracing: Balanced and Quality are stock lighting, and say why; never greyed */
 	SetCv("r_rt_available", "0");

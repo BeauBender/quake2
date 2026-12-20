@@ -2294,7 +2294,10 @@ GfxSaveOnce(void)
 	}
 	for (int i = 0; i < n; i++)
 	{
-		vals[i] = Cvar_VariableString(VidRules_GfxRow(i)->cvar);
+		/* a value a server's line wrote is not the player's: left out, never brought back (FIX158) */
+		const char *c = VidRules_GfxRow(i)->cvar;
+
+		vals[i] = Cvar_ServerWrote(c) ? "" : Cvar_VariableString(c);
 	}
 	if (VidRules_GfxSaveText(vals, text, sizeof(text)) && text[0])
 	{
