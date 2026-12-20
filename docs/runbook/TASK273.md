@@ -152,7 +152,7 @@ On the tree the shape rule changes nothing: both `rs.py`s count 22 shader files 
 1770 runs of 8, 41 repeated pairs (measured at the merge of FIX260 into TASK266; 20 and 30, 233 and 1835, 44 when
 FIX260 came in).
 
-### The allowlist: 41 pairs, `dup_cap` 41
+### The allowlist: 40 pairs, `dup_cap` 40
 
 The pairs found when the check came in were 44. Main's TASK25 then folded the sun's lightmap gate into the shared
 `rm_rtsun_px_trace`, which struck its three pairs (for `rm_rtsun_trace` and `rm_rtsun_trace_lo`; `rm_rtsun_up` still
@@ -160,13 +160,14 @@ keeps its own copy of the gate, at about :641-652 of `rm_rtsun.metal`, which mat
 :195-206 except that the latter writes `s.cls = ...` where `up` writes `cls = ...`, which breaks the only matching run
 of 8, so it is not found) (`dup_cap` 44 to 41), and moved the water's two trace loops out
 of `rm_rtw_trace` and `rm_rtw_trace_ws` into `rm_rtw_ss_px` and `rm_rtw_ws_px`, where its three pairs are listed
-now under the new names with the same reasons. In `dup_known` today:
+now under the new names with the same reasons. TASK196 (HD6) put the term and the resolve of the two render-stage
+shadow resolves into one shared call, `mtl_rts_resolve`, which struck their pair (41 to 40). In `dup_known` today:
 
 - 10 are the five render-stage position helpers that AR-16 and AR-21 own. AR-46 counts six: the water's
   position helper takes the pixel coordinates as an argument, so its body differs and it is not detected.
 - 6 are the four float4-to-`mtl_rgba_t` adapters.
 - 3 are the stock shadow trace and its two copies, kept apart on purpose by TASK59 slice 1b.
-- 22 are other copies: kernels at the drawn and the traced size, upsample taps, and helpers whose comment names
+- 21 are other copies: kernels at the drawn and the traced size, upsample taps, and helpers whose comment names
   the function they follow.
 
 Folding any of them into a `common/` header changes what the compiler inlines, and TASK262 found that this can
@@ -187,34 +188,33 @@ change frames. So each one moves only with a pin run, under a card of its own.
 | 11 | `rm_rtao.metal:rm_rtao_position` | `rm_rtshadow.metal:rm_rts_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
 | 12 | `rm_rtao.metal:rm_rtao_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
 | 13 | `rm_rtao.metal:rm_rtao_store` | `rm_rtao.metal:rm_rtao_trace` | the AO and light a pixel's AO gives: the stock kernel rm_rtao_trace keeps its own text, the later kernels call rm_rtao_store (as rm_rtao_count) |
-| 14 | `rm_rtao_rs.metal:rm_fragment_resolve_rts_ao_rs` | `rm_rtshadow_rs.metal:rm_fragment_resolve_rts_rs` | the render stage's joint resolve repeats the shadows' resolve's world-pixel block (rm_rts_shade, the term, the counts) before the AO's; each is a fragment of its own unit, and both call the shared helpers of common/rm_rts_stages.h |
-| 15 | `rm_rtdenoise.metal:rm_rtd_filter` | `rm_rtsun.metal:rm_rtsun_denoise_lo` | RT7's 5 x 5 neighbour loop (mtl_rtd_weight's) at the drawn size and the sun's at the traced size; the weights are one header's, the loops are each kernel's |
-| 16 | `rm_rtdir.metal:rm_rtdir_position` | `rm_rtptemporal.metal:rm_rtp_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
-| 17 | `rm_rtdir.metal:rm_rtdir_position` | `rm_rtshadow.metal:rm_rts_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
-| 18 | `rm_rtdir.metal:rm_rtdir_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
-| 19 | `rm_rtdir.metal:rm_rtdir_sky_hit` | `rm_rtsun.metal:rm_rtsun_hit` | RT-primary's sky test with RT2's layered loop; its comment says RT2's rm_rtsun_hit is left as it is, the stock sun's frames unchanged |
-| 20 | `rm_rtdir.metal:rm_rtdir_trace` | `rm_rtmodel.metal:rm_rtm_trace` | RT-primary's world and model kernels open alike (the pixel's bounds, material and tally); the preamble of two kernels in two units |
-| 21 | `rm_rtdir.metal:rm_rtdir_tri_lm` | `rm_rtwater.metal:rm_rtw_tri_uv` | a map triangle's vertex fetch at a hit; its comment names rm_rtw_tri_uv (TASK189 slice 2), in another unit |
-| 22 | `rm_rtmodel.metal:rm_rtm_trace` | `rm_rtmtemporal.metal:rm_rtm_temporal` | the model pixels' trace and accumulation open alike (bounds, material, tally); the preamble of two kernels in two units |
-| 23 | `rm_rtptemporal.metal:rm_rtp_position` | `rm_rtshadow.metal:rm_rts_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
-| 24 | `rm_rtptemporal.metal:rm_rtp_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
-| 25 | `rm_rtshadow.metal:rm_rts_finish` | `rm_rtshadow.metal:rm_rts_lo_finish` | the shadows' frame counts; rm_rts_lo_finish is rm_rts_finish without the term (its comment), at the traced size |
-| 26 | `rm_rtshadow.metal:rm_rts_lit` | `rm_rtshadow.metal:rm_rts_shade` | rm_rts_lit is the trace's light set without its shadow rays, copied line for line (its comment) so a drawn pixel's lights are the stock trace's |
-| 27 | `rm_rtshadow.metal:rm_rts_lit` | `rm_rtshadow.metal:rm_rts_trace` | rm_rts_lit is the stock trace's light set without its shadow rays (as rm_rts_lit = rm_rts_shade) |
-| 28 | `rm_rtshadow.metal:rm_rts_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
-| 29 | `rm_rtshadow.metal:rm_rts_rgba` | `rm_rtwater.metal:rm_rtw_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
-| 30 | `rm_rtshadow.metal:rm_rts_rgba` | `rm_shaders.metal:rm_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
-| 31 | `rm_rtshadow.metal:rm_rts_shade` | `rm_rtshadow.metal:rm_rts_trace` | the stock trace keeps its own text and unit: shared, the helpers changed the stock frames (TASK59 slice 1b); the stock-trace pin holds the two alike |
-| 32 | `rm_rtshadow.metal:rm_rts_temporal` | `rm_rtshadow.metal:rm_rts_temporal_lo` | RT7's history read and reject at the drawn and the traced size, two kernels |
-| 33 | `rm_rtshadow.metal:rm_rts_up` | `rm_rtsun.metal:rm_rtsun_up` | the joint bilateral upsample's four taps (mtl_rtup_*), set up in each effect's upsample kernel; the rule is common/mtl_rtup_math.h's |
-| 34 | `rm_rtshadow.metal:rm_rts_up` | `rm_rtwater.metal:rm_rtw_up` | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up) |
-| 35 | `rm_rtsun.metal:rm_rtsun_temporal` | `rm_rtsun.metal:rm_rtsun_temporal_lo` | the sun's history read at the drawn and the traced size, two kernels |
-| 36 | `rm_rtsun.metal:rm_rtsun_up` | `rm_rtwater.metal:rm_rtw_up` | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up) |
-| 37 | `rm_rtwater.metal:rm_rtw_denoise_lo` | `rm_rtwdenoise.metal:rm_rtw_denoise` | the water's 3 x 3 blur (mtl_rtd_rweight's) at the traced and the drawn size, two kernels in two units |
-| 38 | `rm_rtwater.metal:rm_rtw_rgba` | `rm_shaders.metal:rm_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
-| 39 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_ss_px` | the screen position of a hit and its viewport test; rm_rtw_ss_at is the first hit's, the pixel helpers keep their loops' own (segment (e) pins the loops' helpers); TASK25 moved it out of rm_rtw_trace |
-| 40 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_ws_px` | the screen position of a hit (as rm_rtw_ss_at = rm_rtw_ss_px); TASK25 moved it out of rm_rtw_trace_ws |
-| 41 | `rm_rtwater.metal:rm_rtw_ss_px` | `rm_rtwater.metal:rm_rtw_ws_px` | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws |
+| 14 | `rm_rtdenoise.metal:rm_rtd_filter` | `rm_rtsun.metal:rm_rtsun_denoise_lo` | RT7's 5 x 5 neighbour loop (mtl_rtd_weight's) at the drawn size and the sun's at the traced size; the weights are one header's, the loops are each kernel's |
+| 15 | `rm_rtdir.metal:rm_rtdir_position` | `rm_rtptemporal.metal:rm_rtp_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 16 | `rm_rtdir.metal:rm_rtdir_position` | `rm_rtshadow.metal:rm_rts_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 17 | `rm_rtdir.metal:rm_rtdir_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 18 | `rm_rtdir.metal:rm_rtdir_sky_hit` | `rm_rtsun.metal:rm_rtsun_hit` | RT-primary's sky test with RT2's layered loop; its comment says RT2's rm_rtsun_hit is left as it is, the stock sun's frames unchanged |
+| 19 | `rm_rtdir.metal:rm_rtdir_trace` | `rm_rtmodel.metal:rm_rtm_trace` | RT-primary's world and model kernels open alike (the pixel's bounds, material and tally); the preamble of two kernels in two units |
+| 20 | `rm_rtdir.metal:rm_rtdir_tri_lm` | `rm_rtwater.metal:rm_rtw_tri_uv` | a map triangle's vertex fetch at a hit; its comment names rm_rtw_tri_uv (TASK189 slice 2), in another unit |
+| 21 | `rm_rtmodel.metal:rm_rtm_trace` | `rm_rtmtemporal.metal:rm_rtm_temporal` | the model pixels' trace and accumulation open alike (bounds, material, tally); the preamble of two kernels in two units |
+| 22 | `rm_rtptemporal.metal:rm_rtp_position` | `rm_rtshadow.metal:rm_rts_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 23 | `rm_rtptemporal.metal:rm_rtp_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 24 | `rm_rtshadow.metal:rm_rts_finish` | `rm_rtshadow.metal:rm_rts_lo_finish` | the shadows' frame counts; rm_rts_lo_finish is rm_rts_finish without the term (its comment), at the traced size |
+| 25 | `rm_rtshadow.metal:rm_rts_lit` | `rm_rtshadow.metal:rm_rts_shade` | rm_rts_lit is the trace's light set without its shadow rays, copied line for line (its comment) so a drawn pixel's lights are the stock trace's |
+| 26 | `rm_rtshadow.metal:rm_rts_lit` | `rm_rtshadow.metal:rm_rts_trace` | rm_rts_lit is the stock trace's light set without its shadow rays (as rm_rts_lit = rm_rts_shade) |
+| 27 | `rm_rtshadow.metal:rm_rts_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 28 | `rm_rtshadow.metal:rm_rts_rgba` | `rm_rtwater.metal:rm_rtw_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
+| 29 | `rm_rtshadow.metal:rm_rts_rgba` | `rm_shaders.metal:rm_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
+| 30 | `rm_rtshadow.metal:rm_rts_shade` | `rm_rtshadow.metal:rm_rts_trace` | the stock trace keeps its own text and unit: shared, the helpers changed the stock frames (TASK59 slice 1b); the stock-trace pin holds the two alike |
+| 31 | `rm_rtshadow.metal:rm_rts_temporal` | `rm_rtshadow.metal:rm_rts_temporal_lo` | RT7's history read and reject at the drawn and the traced size, two kernels |
+| 32 | `rm_rtshadow.metal:rm_rts_up` | `rm_rtsun.metal:rm_rtsun_up` | the joint bilateral upsample's four taps (mtl_rtup_*), set up in each effect's upsample kernel; the rule is common/mtl_rtup_math.h's |
+| 33 | `rm_rtshadow.metal:rm_rts_up` | `rm_rtwater.metal:rm_rtw_up` | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up) |
+| 34 | `rm_rtsun.metal:rm_rtsun_temporal` | `rm_rtsun.metal:rm_rtsun_temporal_lo` | the sun's history read at the drawn and the traced size, two kernels |
+| 35 | `rm_rtsun.metal:rm_rtsun_up` | `rm_rtwater.metal:rm_rtw_up` | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up) |
+| 36 | `rm_rtwater.metal:rm_rtw_denoise_lo` | `rm_rtwdenoise.metal:rm_rtw_denoise` | the water's 3 x 3 blur (mtl_rtd_rweight's) at the traced and the drawn size, two kernels in two units |
+| 37 | `rm_rtwater.metal:rm_rtw_rgba` | `rm_shaders.metal:rm_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
+| 38 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_ss_px` | the screen position of a hit and its viewport test; rm_rtw_ss_at is the first hit's, the pixel helpers keep their loops' own (segment (e) pins the loops' helpers); TASK25 moved it out of rm_rtw_trace |
+| 39 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_ws_px` | the screen position of a hit (as rm_rtw_ss_at = rm_rtw_ss_px); TASK25 moved it out of rm_rtw_trace_ws |
+| 40 | `rm_rtwater.metal:rm_rtw_ss_px` | `rm_rtwater.metal:rm_rtw_ws_px` | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws |
 
 ## Menu reads of renderer cvars (segment 10.29)
 

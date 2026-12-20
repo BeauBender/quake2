@@ -49,6 +49,7 @@
 #include "header/touch.h"
 #include "../header/keyboard.h"
 #include "../header/client.h"
+#include "../refresh/metal/common/rm_safe_window.h"
 
 // ----
 
@@ -620,6 +621,7 @@ static void IN_Controller_Init(qboolean notify_user);
 static void IN_Controller_Shutdown(qboolean notify_user);
 #ifdef YQ2_INPUT_PROBE
 static void IN_Probe_Frame(void);
+static int probe_nokbd;	/* FIX382: in_probe nokbd 1 hides the simulator's keyboard from the touch controls */
 #endif
 
 #if defined(__APPLE__) && (TARGET_OS_TV || (defined(TARGET_OS_VISION) && TARGET_OS_VISION && TARGET_OS_SIMULATOR))
@@ -1073,7 +1075,7 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 		return false;
 	}
 
-	if (!SDL_GetWindowSafeArea(win, &r) || r.w <= 0 || r.h <= 0)
+	if (!rm_safe_window(win, &r) || r.w <= 0 || r.h <= 0)
 	{
 		r.x = r.y = 0;
 		r.w = *w;
@@ -1106,6 +1108,13 @@ IN_TouchShown(void)
 #if defined(__APPLE__) && TARGET_OS_IOS
 	/* SDL lists only a GCKeyboard here, never the on-screen keyboard. A pin run (FIX48) asks for no device. */
 	keyboard = IN_InputOpen() && SDL_HasKeyboard();
+#endif
+
+#ifdef YQ2_INPUT_PROBE
+	if (probe_nokbd)
+	{
+		keyboard = 0;
+	}
 #endif
 
 	Touch_SetShown(&touch, Touch_Shown(touch_in_use, coming, keyboard, cls.key_dest == key_menu));
@@ -1844,6 +1853,12 @@ IN_Update(void)
 		}
 
 		look_restart = look_delta = false;
+	}
+
+	/* the corner-aware insets can move with no event of SDL's (FIX421); not in a pin run, as for the events above */
+	if (IN_InputOpen())
+	{
+		GLimp_ScreenEvent();
 	}
 #endif
 
@@ -3602,6 +3617,7 @@ static SDL_Joystick *probe_joy;
 static char *probe_script, *probe_next;
 static int probe_frames;
 static int probe_mark[7];
+static int probe_log;
 
 static void
 IN_Probe_Values(int *v)
@@ -3621,6 +3637,17 @@ IN_Probe_Frame(void)
 {
 	char line[256];
 	size_t n;
+	static int last_x = 1, last_y = 1, last_dest = -1;
+
+	/* FIX382: the stick value the engine would apply, on every change */
+	if (probe_log && (joystick_left_x != last_x || joystick_left_y != last_y || cls.key_dest != last_dest))
+	{
+		last_x = joystick_left_x;
+		last_y = joystick_left_y;
+		last_dest = cls.key_dest;
+		Com_Printf("in_probe: stick left_x %d left_y %d key_dest %d paused %d touch_in_use %d hidden %d\n",
+				last_x, last_y, last_dest, (int)cl_paused->value, touch_in_use, touch.hidden);
+	}
 
 	if (!probe_next || cmd_text.cursize)
 	{
@@ -3748,6 +3775,37 @@ IN_Probe_f(void)
 		SDL_PushEvent(&ev);
 		Com_Printf("in_probe: key %s %s\n", Cmd_Argv(2), down ? "down" : "up");
 	}
+	else if (!strcmp(what, "nokbd"))
+	{
+		probe_nokbd = (int)strtol(Cmd_Argv(2), NULL, 10);
+		Com_Printf("in_probe: nokbd %d\n", probe_nokbd);
+	}
+	else if (!strcmp(what, "log"))
+	{
+		probe_log = (int)strtol(Cmd_Argv(2), NULL, 10);
+		Com_Printf("in_probe: log %d\n", probe_log);
+	}
+	else if (!strcmp(what, "finger"))
+	{
+		/* in_probe finger <down|move|up> <id> <x> <y>: a finger event, x and y in 0..1 of the window (FIX382) */
+		SDL_Event ev;
+		const char *act = Cmd_Argv(2);
+		SDL_Window *win = SDL_GetKeyboardFocus();
+
+		SDL_zero(ev);
+		ev.type = !strcmp(act, "down") ? SDL_EVENT_FINGER_DOWN :
+				!strcmp(act, "move") ? SDL_EVENT_FINGER_MOTION : SDL_EVENT_FINGER_UP;
+		ev.tfinger.timestamp = SDL_GetTicksNS();
+		ev.tfinger.touchID = 1;
+		ev.tfinger.fingerID = (SDL_FingerID)strtol(Cmd_Argv(3), NULL, 10);
+		ev.tfinger.x = (float)strtod(Cmd_Argv(4), NULL);
+		ev.tfinger.y = (float)strtod(Cmd_Argv(5), NULL);
+		ev.tfinger.pressure = 1.0f;
+		ev.tfinger.windowID = win ? SDL_GetWindowID(win) : 0;
+		SDL_PushEvent(&ev);
+		Com_Printf("in_probe: finger %s %s %s %s window %u\n", act, Cmd_Argv(3), Cmd_Argv(4), Cmd_Argv(5),
+				(unsigned)ev.tfinger.windowID);
+	}
 	else if (!strcmp(what, "text"))
 	{
 		/* typed characters, as the text input of a keyboard (a menu field takes these, not key events); the
@@ -3869,12 +3927,6 @@ IN_Probe_f(void)
 
 		Com_Printf("in_probe: %s bound to \"%s\"\n", Cmd_Argv(2), keybindings[k] ? keybindings[k] : "");
 	}
-	else if (!strcmp(what, "script") && Cbuf_ExecutingServerText())
-	{
-		/* the script's lines are queued as the player's, so a line the
-		   server sent may not start one (FIX153) */
-		Com_Printf("in_probe: a server may not start a script\n");
-	}
 	else if (!strcmp(what, "script"))
 	{
 		char *buf;
@@ -3941,6 +3993,11 @@ IN_Init(void)
 
 #ifdef YQ2_INPUT_PROBE
 	Cmd_AddCommand("in_probe", IN_Probe_f);
+	/* the script's lines are queued as the player's, so a line the
+	   server sent may not start one (FIX153); the player-only registry
+	   refuses it (TASK284) */
+	Cmd_AddPlayerSubcommand("in_probe", "script",
+		"in_probe: a server may not start a script\n");
 #endif
 
 	mouse_x = mouse_y = 0;

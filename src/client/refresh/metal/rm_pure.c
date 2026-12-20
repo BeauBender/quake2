@@ -396,6 +396,39 @@ rm_window_sizes(int pw, int ph, const rm_inset_t *in, rm_sizes_t *out)
 }
 
 int
+rm_frame_layout(int vid_w, int vid_h, int dw, int dh, const rm_inset_t *in, int extend, rm_layout_t *out)
+{
+	memset(out, 0, sizeof(*out));
+
+	/* the sums in long, so they cannot wrap */
+	if (extend && ((long)vid_w + in->left + in->right == dw) && ((long)vid_h + in->top + in->bottom == dh) &&
+		rm_frame_size(dw, dh, &out->w, &out->h))
+	{
+		out->place = *in;
+		return 1;
+	}
+
+	out->present = *in;
+	return rm_frame_size(vid_w, vid_h, &out->w, &out->h);
+}
+
+void
+rm_2d_rect(int tw, int th, const rm_inset_t *place, rm_viewport_t *out)
+{
+	/* the sums in long, so they cannot wrap */
+	const long w = (long)tw - place->left - place->right, h = (long)th - place->top - place->bottom;
+	const int fits = (place->left >= 0) && (place->top >= 0) && (place->right >= 0) && (place->bottom >= 0) &&
+		(w > 0) && (h > 0);
+
+	out->x = fits ? place->left : 0;
+	out->y = fits ? place->top : 0;
+	out->w = fits ? w : tw;
+	out->h = fits ? h : th;
+	out->znear = 0;
+	out->zfar = 1;
+}
+
+int
 rm_display_sync(int always, int wanted)
 {
 	return (always || wanted) ? 1 : 0;
@@ -630,6 +663,18 @@ rm_hdr_format(int active)
 }
 
 int
+rm_hdr_light_format(int active)
+{
+	return active ? RM_FMT_RGBA16F : RM_FMT_RGBA16;
+}
+
+float
+rm_hdr_light_max(int active)
+{
+	return active ? RM_HDR_LIGHT_MAX : 1.0f;
+}
+
+int
 rm_hdr_slot_keep(int fmt, int w, int h, int want_fmt, int want_w, int want_h)
 {
 	return (fmt == want_fmt) && (w == want_w) && (h == want_h);
@@ -672,9 +717,10 @@ rm_hdr_reading(float v, char *buf, size_t len)
 }
 
 int
-rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, char *buf, size_t len)
+rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, float reference,
+		char *buf, size_t len)
 {
-	char tmp[32], a[16], b[16];
+	char tmp[32], a[16], b[16], c[16];
 	int n;
 
 	if (len == 0)
@@ -684,9 +730,19 @@ rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential,
 
 	rm_hdr_reading(now, a, sizeof(a));
 	rm_hdr_reading(potential, b, sizeof(b));
+
+	if ((reference >= 0.0f) && (reference < 1.0f))
+	{
+		snprintf(c, sizeof(c), "none");
+	}
+	else
+	{
+		rm_hdr_reading(reference, c, sizeof(c));
+	}
+
 	n = snprintf(buf, len, "ref_metal: hdr: layer %s, colour space %s, extended dynamic range %s; "
-			"headroom %s now, %s potential", rm_hdr_fmt_name(fmt, tmp, sizeof(tmp)),
-			(cs && cs[0]) ? cs : "none", edr ? "on" : "off", a, b);
+			"headroom %s now, %s potential, reference %s", rm_hdr_fmt_name(fmt, tmp, sizeof(tmp)),
+			(cs && cs[0]) ? cs : "none", edr ? "on" : "off", a, b, c);
 
 	if ((n < 0) || ((size_t)n >= len))
 	{
@@ -695,6 +751,46 @@ rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential,
 	}
 
 	return 1;
+}
+
+/*
+ * one reading (HD1): -1 with no screen, not finite or below 0; below 1.0
+ * it is low (1.0 for a headroom, SDR white; 0 for the reference, none);
+ * past RM_HDR_HEADROOM_MAX it is that, so the float is finite and the
+ * line's "%.2f" fits its field
+ */
+static float
+rm_hdr_take_one(int screen, double v, float low)
+{
+	if (!screen || !isfinite(v) || !(v >= 0.0))
+	{
+		return -1.0f;
+	}
+
+	if (v < 1.0)
+	{
+		return low;
+	}
+
+	return (v < (double)RM_HDR_HEADROOM_MAX) ? (float)v : RM_HDR_HEADROOM_MAX;
+}
+
+void
+rm_hdr_headroom_take(int screen, double now, double potential, double reference,
+		float *out_now, float *out_potential, float *out_reference)
+{
+	float n = rm_hdr_take_one(screen, now, 1.0f);
+	const float p = rm_hdr_take_one(screen, potential, 1.0f);
+
+	/* the headroom now is never above the potential: a potential of 1.0 is no extended range */
+	if ((p >= 0.0f) && (n > p))
+	{
+		n = p;
+	}
+
+	*out_now = n;
+	*out_potential = p;
+	*out_reference = rm_hdr_take_one(screen, reference, 0.0f);
 }
 
 /* snprintf into buf, 1 when it fits; 0 with buf empty when it does not (len 0: nothing written) */
@@ -737,7 +833,8 @@ rm_hdr_report(int active, float cvar, float now, float potential, char *buf, siz
 		return rm_hdr_line(buf, len, "ref_metal: hdr: on, shown at SDR: the display's headroom is unavailable");
 	}
 
-	if (!(now > 1.0f))
+	/* no extended range: the potential is 1.0 (the plan's section 2.4), or, with no potential read, the headroom now */
+	if (!(now > 1.0f) && !((potential > 1.0f) && isfinite(potential)))
 	{
 		return rm_hdr_line(buf, len, "ref_metal: hdr: on, shown at SDR: this display reports no extended range");
 	}
@@ -1396,10 +1493,24 @@ rm_world_format(const char *map, const rm_world_size_t *s, char *buf, size_t len
 	return ok;
 }
 
+void
+rm_view_ext(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm_inset_t *place, int rdflags,
+		rm_inset_t *ext)
+{
+	memset(ext, 0, sizeof(*ext));
+
+	if ((rx == 0) && (ry == 0) && (rw == vid_w) && (rh == vid_h) && !(rdflags & RM_RDF_NOWORLDMODEL))
+	{
+		*ext = *place;
+	}
+}
+
 /* from gl1_main.c, R_SetupGL: the viewport, as mgl_compute_raster turns it into Metal's */
 void
-rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, int th, rm_viewport_t *out)
+rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm_inset_t *place, int rdflags,
+		int th, rm_viewport_t *out)
 {
+	rm_inset_t ext;
 	int x, x2, y2, y, w, h;
 
 	x = floor(rx * vid_w / (float)vid_w);
@@ -1410,11 +1521,13 @@ rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, int th, rm_vi
 	w = x2 - x;
 	h = y - y2;
 
-	/* glViewport(x, y2, w, h); mgl_compute_raster */
-	out->x = x;
-	out->y = (double)th - y2 - h;
-	out->w = w;
-	out->h = h;
+	rm_view_ext(rx, ry, rw, rh, vid_w, vid_h, place, rdflags, &ext);
+
+	/* glViewport(x, y2, w, h); mgl_compute_raster; at viddef's place in the target, and gone on past it */
+	out->x = x + place->left - ext.left;
+	out->y = (double)th - y2 - h - place->bottom - ext.top;
+	out->w = w + ext.left + ext.right;
+	out->h = h + ext.top + ext.bottom;
 	out->znear = 0;
 	out->zfar = 1;
 }
@@ -1512,6 +1625,65 @@ rm_projection(float *m, float fovy, int width, int height, float znear, int fars
 	}
 
 	memcpy(m, t, sizeof(t));
+	return 1;
+}
+
+void
+rm_proj_extend(float *m, int w, int h, const rm_inset_t *ext)
+{
+	const double fw = (double)w + ext->left + ext->right, fh = (double)h + ext->top + ext->bottom;
+	int c;
+
+	if (!(ext->left || ext->right || ext->top || ext->bottom) || (w <= 0) || (h <= 0))
+	{
+		return;
+	}
+
+	/* the view's clip square is this part of the larger one: x' = x w / fw + (left - right) / fw, y up the same */
+	for (c = 0; c < 16; c += 4)
+	{
+		m[c + 0] = (float)((m[c + 0] * (double)w + m[c + 3] * (double)(ext->left - ext->right)) / fw);
+		m[c + 1] = (float)((m[c + 1] * (double)h + m[c + 3] * (double)(ext->bottom - ext->top)) / fh);
+	}
+}
+
+int
+rm_extend_planes(const float *mvp, const float *org, const rm_inset_t *ext, float normal[4][3], float *dist)
+{
+	int f, i;
+
+	if (!(ext->left || ext->right || ext->top || ext->bottom))
+	{
+		return 0;
+	}
+
+	for (f = 0; f < 4; f++)
+	{
+		/* inside: w + x, w - x, w + y and w - y of the clip coordinates are not negative */
+		const double side = (f & 1) ? -1 : 1;
+		double n[3], len;
+
+		for (i = 0; i < 3; i++)
+		{
+			n[i] = mvp[i * 4 + 3] + side * mvp[i * 4 + (f >> 1)];
+		}
+
+		len = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+
+		if (!(len > 0))
+		{
+			return 0;
+		}
+
+		for (i = 0; i < 3; i++)
+		{
+			normal[f][i] = (float)(n[i] / len);
+		}
+
+		/* all four go through the eye */
+		dist[f] = (float)((n[0] * org[0] + n[1] * org[1] + n[2] * org[2]) / len);
+	}
+
 	return 1;
 }
 
@@ -3189,6 +3361,23 @@ rm_md2_check(const unsigned char *buf, long len, rm_md2_info_t *info)
 	if ((h[14] % 4) || (h[4] % 4) || (h[15] % 4) || (h[12] % 2) || (h[13] % 2))
 	{
 		return 0;
+	}
+
+	/* the loader refuses a triangle whose vertex or st index is out of range (FIX3) */
+	for (i = 0; i < 6 * h[8]; i++)
+	{
+		const unsigned char *s = buf + h[13] + 2 * i;
+		long v = s[0] | (s[1] << 8);
+
+		if (v >= 0x8000)
+		{
+			v -= 0x10000;   /* a short */
+		}
+
+		if ((v < 0) || (v >= ((i % 6) < 3 ? h[6] : h[7])))
+		{
+			return 0;
+		}
 	}
 
 	for (i = 0; i < skins; i++)

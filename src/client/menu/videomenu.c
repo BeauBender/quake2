@@ -33,6 +33,7 @@
 #include "../../client/menu/header/qmenu.h"
 #include "header/qmenu.h"
 #include "header/vidrules.h"
+#include "../header/perfdisplay.h"
 #include "header/optsearch.h"
 
 extern void M_ForceMenuOff(void);
@@ -365,6 +366,13 @@ DenoiserValue(void)
 	return Cvar_VariableString("r_rt_denoiser")[0] ? Cvar_VariableValue("r_rt_denoiser") : 1.0f;
 }
 
+/* FIX416: the renderer's answer to RM_RTSun_SkyOk for the map in view; 1 where it has not said (no Metal, no map) */
+static int
+SunSky(void)
+{
+	return Cvar_VariableString("r_rt_sun_sky")[0] ? (Cvar_VariableValue("r_rt_sun_sky") != 0.0f) : 1;
+}
+
 /*
  * TASK266: whether one of the four effect switches is wanted as the renderer reads them (rm_rtfx_wanted: RM_Effect's
  * A/B side and presentation, rm_rt_wanted), ab being r_rt_ab; *over as VidRules_EffectsWanted's; *abwhy (when not
@@ -381,9 +389,9 @@ EffectsWanted(int available, float pres, const char *ab, int *over, const char *
 	}
 	if (abwhy)
 	{
-		*abwhy = VidRules_EffectsOffByAB(s_built_renderer, available, pres, ab, sw);
+		*abwhy = VidRules_EffectsOffByAB(s_built_renderer, available, pres, ab, sw, SunSky());
 	}
-	return VidRules_EffectsWanted(s_built_renderer, available, pres, ab, sw, over);
+	return VidRules_EffectsWanted(s_built_renderer, available, pres, ab, sw, over, SunSky());
 }
 
 /* TASK266: whether a development view is asked as the renderer's rm_rtfx_show_asked counts it (its effect wanted) */
@@ -393,7 +401,7 @@ ViewAsked(int available, float pres, const char *ab)
 	for (int v = 0; v < VIDRT_NUM_VIEWS; v++)
 	{
 		if (VidRules_ViewAsked(v, s_built_renderer, available, pres, ab, Cvar_VariableValue(VidRules_ViewSwitch(v)),
-				Cvar_VariableValue(VidRules_ViewCvar(v))))
+				Cvar_VariableValue(VidRules_ViewCvar(v)), SunSky()))
 		{
 			return 1;
 		}
@@ -2117,13 +2125,13 @@ static const char *s_perf_names[VIDPERF_COUNT + 1];
 static void
 PerfDisplayChanged(void *unused)
 {
-	const vidrule_t r = VidRules_PerfMode(s_perf_list.curvalue, s_built_renderer);
+	const perfmode_t r = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer);
 	float showfps, hud;
 
 	s_perf_list.generic.statusbar = r.text;
 	if (r.enabled)
 	{
-		VidRules_PerfValues(s_perf_list.curvalue, &showfps, &hud);
+		PerfDisplay_Values(s_perf_list.curvalue, &showfps, &hud);
 		Cvar_SetValue("cl_showfps", showfps);
 		Cvar_SetValue("metal_hud", hud);
 	}
@@ -2134,10 +2142,10 @@ PerfDisplayInit(int y)
 {
 	for (int m = 0; m < VIDPERF_COUNT; m++)
 	{
-		const vidrule_t r = VidRules_PerfMode(m, s_built_renderer);
+		const perfmode_t r = PerfDisplay_Mode(m, s_built_renderer);
 
 		snprintf(s_perf_text[m], sizeof(s_perf_text[m]), r.enabled ? "%s" : "%s (%s)",
-			VidRules_PerfName(m), r.text);
+			PerfDisplay_Name(m), r.text);
 		s_perf_names[m] = s_perf_text[m];
 	}
 	s_perf_names[VIDPERF_COUNT] = NULL;
@@ -2149,9 +2157,9 @@ PerfDisplayInit(int y)
 	s_perf_list.generic.y = y;
 	s_perf_list.generic.callback = PerfDisplayChanged;
 	s_perf_list.itemnames = s_perf_names;
-	s_perf_list.curvalue = VidRules_PerfIndex(Cvar_VariableValue("cl_showfps"),
+	s_perf_list.curvalue = PerfDisplay_Index(Cvar_VariableValue("cl_showfps"),
 			Cvar_VariableValue("metal_hud"));
-	s_perf_list.generic.statusbar = VidRules_PerfMode(s_perf_list.curvalue, s_built_renderer).text;
+	s_perf_list.generic.statusbar = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer).text;
 }
 
 /* the presentation at apply: written when it changed to a mode that applies, then a vid_restart */

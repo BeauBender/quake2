@@ -1,8 +1,9 @@
 # HDR output in `ref_metal` (TASK196)
 
 Card: TASK196 (#553). Plan: [docs/plans/hdr-output.md](../plans/hdr-output.md). This file holds one
-section per slice; HD1 (the headroom readings, display on) is not done yet, so the headroom reads
-`unavailable` below.
+section per slice. The sections before HD1's (the last but one) were written while the renderer read no
+headroom, so their headroom reads `unavailable`; HD1 reads it, with the screen locked so far and the
+reading on an unlocked screen still to be taken.
 
 ## HD2: `r_hdr`, the float16 path
 
@@ -803,3 +804,300 @@ simulator, platform 8, the iOS simulator's list)`; `tests/check-visionos.sh`: `c
   the M6 (the host test covers the ungreyed path with a headroom of 3.2 and 4).
 - Apple TV and visionOS stay greyed with their reasons until a device slice (H7); iPhone and iPad
   on devices are HD7.
+
+## HD1: the display's headroom readings
+
+The code and the screen-locked reading. The reading on the owner's unlocked screen is still to be
+taken and goes below in place of its placeholder. A reading with the display known to be asleep is
+still to be taken too: the locked one does not say whether the panel was lit.
+
+The slice was written before FIX259 ([FIX259.md](FIX259.md)) gave `main` its own read of the iOS
+headroom. The merge of `main` into the slice keeps one reader, `rmb_hdr_read`: FIX259's typed UIKit
+read on iOS and iPadOS, and this slice's keyed read on macOS. The locked reading and the pins below
+were taken before that merge, on the commits they name.
+
+### What it is
+
+- `rmb_hdr_read` (`rmb_device.m`) reads the screen the game's window is on. The path was traced
+  from the layer. `SDL_Metal_CreateView` makes a view whose own backing layer is the CAMetalLayer
+  that `rmb_attach` takes: on macOS `SDL3_cocoametalview`, through `makeBackingLayer` with
+  `wantsLayer`, a subview of the window's content view; on iOS `SDL_uikitmetalview`, through
+  `layerClass`. So the layer's delegate is that view. The view's window gives the screen:
+  `NSWindow.screen`, or `UIWindow.windowScene.screen`.
+- macOS reads three `NSScreen` values: `maximumExtendedDynamicRangeColorComponentValue` (now),
+  `maximumPotentialExtendedDynamicRangeColorComponentValue` (potential) and
+  `maximumReferenceExtendedDynamicRangeColorComponentValue` (reference). iOS and iPadOS 16 read
+  `UIScreen.currentEDRHeadroom` and `potentialEDRHeadroom`, with no reference. tvOS and visionOS
+  read nothing (the plan's section 3).
+- On macOS AppKit is reached by key (KVC, each key checked with `respondsToSelector:` first), so
+  `ref_metal` links no new framework: the dylib links what it linked before. A key the OS lacks
+  reads `unavailable` and never throws. On iOS and iPadOS the read is FIX259's, through UIKit's own
+  types under `@available(iOS 16.0, *)`, never `UIScreen.main` (`tests/check-ios-screen.sh`).
+- While the layer has no view, window, scene or screen yet, every value is -1, and the next frame
+  reads again.
+- `rm_hdr_headroom_take` (`rm_pure.c`, host-tested) holds the values. No screen, or a value that is
+  not finite or is below 0, is `unavailable` (-1). A headroom below 1.0 is 1.0, which is SDR white
+  and no extended range. A reference below 1.0 is `none`. Each value is held to
+  `RM_HDR_HEADROOM_MAX` (1024), so the float stays finite and the line's field fits. The headroom
+  now is never above the potential.
+- `rmb_hdr_headroom` (now and potential) feeds the peak in force and `r_hdr_headroom` each frame,
+  as before. `r_hdr_headroom` carries the potential, so a display whose potential is 1.0 still
+  greys the HDR items with "this display reports no extended range" (`VidRules_Hdr`, unchanged).
+- `metal_hdr_info`'s first line now ends with the reference:
+  `headroom N now, M potential, reference R`, where R is `none` below 1.0.
+- `r_hdr`'s report line (`rm_hdr_report`) now decides "this display reports no extended range"
+  from the potential when the potential is read. macOS raises the headroom now from 1.00 only once
+  an EDR layer is on screen, a frame or more after the switch. So the live `r_hdr 1` on this
+  display used to print "no extended range". It now prints the peak in force at that frame
+  (1.00) with both readings.
+
+### Tests
+
+`tests/metal/rm_host_test.c`, `test_hdr_headroom`. It covers no screen; an SDR display (1, 1,
+0); EDR to spare with none in use (1, 2); 1.6 of 2; 16 of 16; now above a potential of 1.0, or
+above 4, held to it; NaN, infinity and negatives unavailable; 0.25 and 0 held to 1.0 and a
+reference of 0.5 to `none`; and 1e300 held to 1024. It also checks that a potential of 1.0 is
+written to `r_hdr_headroom` as `1` and leaves the peak in force at 1.0. `test_hdr` gains the
+reference in `metal_hdr_info`'s line, including the widest line (1024.00 three times). Its
+`rm_hdr_report` cases gain (1.0 now, 2.0 potential), which is the "on" line at peak 1.00, and
+(1.0 now, unavailable potential), which is still "no extended range".
+
+Both tests were written first. The take's test failed to build without `rm_hdr_headroom_take`.
+The report's case failed with `FAIL tests/metal/rm_host_test.c:8865` (`rm_host_test: 13183
+checks, 1 failed`) before the change, and the suite then printed `rm_host_test: 13183 checks, 0
+failed`.
+
+### The display
+
+A Studio Display: Retina LCD, 5120 x 2880, "Automatically Adjust Brightness: Yes" (from
+`system_profiler SPDisplaysDataType`).
+
+### The reading, screen locked
+
+Taken on the branch (`056041ab`) with the screen locked. The display was meant to be asleep, but
+`system_profiler` did not list "Display Asleep" at the time of the reading, and another process
+held a display-sleep assertion. So whether the panel was lit is not known; the screen was locked.
+The run was windowed at 1280 x 720, Metal, with no map (the console's frames). It used `-portable`
+and the game data from a local folder outside every repository, `r_hdr 0` and `r_hdr_peak 4` on
+the command line, then `+exec hd1.cfg`. The cfg was kept in that local folder as well and copied
+into `release/baseq2/` for the run. It takes readings at `r_hdr 0`, two and six seconds after a
+live `r_hdr 1`, and after `r_hdr 0` again. It also prints `r_hdr_headroom`, then quits. The run
+was bounded by `scripts/lib/supervise.sh`'s supervisor at 180 s and exited 0. Two runs gave the
+same lines; the second is below.
+
+```
+hd1: r_hdr 0
+ref_metal: hdr: layer BGRA8Unorm, colour space kCGColorSpaceSRGB, extended dynamic range off; headroom 1.00 now, 2.00 potential, reference none
+ref_metal: hdr: peak 1.00 in force (r_hdr_peak 4.00, headroom 1.00)
+ref_metal: hdr: on (r_hdr 1), peak 1.00 (r_hdr_peak 4.00, display 1.00 now, 2.00 potential)
+hd1: r_hdr 1, two seconds on
+ref_metal: hdr: layer RGBA16Float, colour space kCGColorSpaceExtendedLinearSRGB, extended dynamic range on; headroom 2.00 now, 2.00 potential, reference none
+ref_metal: hdr: peak 2.00 in force (r_hdr_peak 4.00, headroom 2.00)
+hd1: r_hdr 1, six seconds on
+ref_metal: hdr: layer RGBA16Float, colour space kCGColorSpaceExtendedLinearSRGB, extended dynamic range on; headroom 2.00 now, 2.00 potential, reference none
+ref_metal: hdr: peak 2.00 in force (r_hdr_peak 4.00, headroom 2.00)
+hd1: r_hdr_headroom
+"r_hdr_headroom" is "2"
+ref_metal: hdr: off
+hd1: r_hdr 0 again
+ref_metal: hdr: layer BGRA8Unorm, colour space kCGColorSpaceSRGB, extended dynamic range off; headroom 2.00 now, 2.00 potential, reference none
+ref_metal: hdr: peak 2.00 in force (r_hdr_peak 4.00, headroom 2.00)
+```
+
+What the run shows:
+
+- This display offers extended range: the potential is 2.00 (the plan's section 3, "a standard
+  display with backlight to spare").
+- The headroom now is 1.00 until the EDR layer is on screen. It is 2.00 two seconds after the
+  switch, and still 2.00 one second after `r_hdr 0`.
+- The display has no reference mode.
+- `r_hdr_headroom` is `2`, so on this display the HDR menu items are no longer greyed for want of
+  a reading.
+- The first run, before the report line's change, printed `on, shown at SDR: this display reports
+  no extended range` at the switch. That is the reason for the change above.
+
+### The reading, display awake
+
+Placeholder: still to be taken on the owner's unlocked screen, with the same cfg, and with the
+brightness, the auto-brightness setting and the state of the screen recorded beside the lines.
+
+A log of one more run of the same cfg, named for an awake reading and dated 2026-11-29, is kept with
+the locked ones. It has the same lines as the block above: 1.00 now and 2.00 potential at `r_hdr 0`,
+2.00 of 2.00 two and six seconds after `r_hdr 1`, 2.00 still one second after `r_hdr 0`, reference
+`none`, and `r_hdr_headroom` at `2`. It does not record the brightness, whether the panel was lit or
+whether the screen was unlocked, so it is not taken as the awake reading.
+
+### Pins at `r_hdr 0`
+
+The 61 committed scenarios whose header declares `demo1.dm2` frames were each recorded twice on
+Metal (apple9, this Mac, screen locked), at the default demo. One recording used the base build
+(main at `5baa3542`, from `git archive`) and the other the branch build (`056041ab`). Both used
+`PINS_SEED=1` with the trace, 640 x 480, `BENCH_LOCK=0`, into scratch stores. Each recording was
+reduced to the `shasum` of its frames' hashes taken in name order. That is not the form of the
+earlier tables, so the hashes are not comparable with theirs.
+
+- 61 of 61 recorded 23 frames on both builds and exited 0 (1403 frames each).
+- 60 of 61 are byte-identical. Every `r_hdr 0` scenario but `iq-b` is among them, and so are `hdr`
+  and `hdr-metalfx2`, which set `r_hdr_peak 1` and so do not follow the headroom that is now read.
+- `iq-b` (`r_metalfx 3`, MetalFX's denoised scaler) differs, and it differs between runs of one
+  build too. Two runs of the base build gave `3c788de6b13b` and `44f7757f2413`, and two runs of
+  the branch gave `a6d061ea6004` and `a596616f8527`. That scaler is not byte-stable from run to
+  run here, so the difference is not the branch's.
+
+### Checks
+
+These ran on the branch with `BENCH_LOCK=0`, before the merge of `main`.
+
+- `make test`: `yq2test: 600 tests, 0 failed`.
+- `scripts/gate-checks.sh` over five checks: `gate: checks: all 5 passed in 486 s`. They were
+  `tests/check-ref-metal.sh` (`check-ref-metal: ok (13183 checks, 0 failed; ...)`, which builds
+  `ref_metal`), `tests/check-video-menu.sh` (`check-video-menu: ok`), `tests/check-cvar-docs.sh`,
+  `tests/check-doc-links.sh` and `tests/check-runbook-headings.sh`, each `ok`.
+- The iOS simulator compile of `rmb_device.m` (`-Wall -Wextra -Werror`, iOS 16) is clean.
+- `scripts/test.sh` was not run here.
+
+## HD6, part A: the ray-traced light in float16
+
+Built on a Mac whose screen was in use: no window was opened, no game was run, no pin was recorded and
+nothing was timed.
+
+### The limit
+
+- `rm_hdr_light_max` (`rm_pure.c`) is the largest value a light's channel may take: exactly `1.0` on
+  the stock path, `RM_HDR_LIGHT_MAX` (`16.0`) on the float16 path. The light is an encoded value, as
+  the lightmap is, so 16 decodes to some 690 times SDR white, past the largest `r_hdr_peak` (16), and
+  leaves the additive passes room before float16's infinity.
+- `rm_hdr_light_format` is the light textures' format: `RGBA16Unorm`, or `RGBA16Float`.
+- The shared headers' clamps take the limit as an argument with no default, so a shader that does not
+  hand it on does not compile. `mtl_light_clamp`: a value that is not a number and a negative one are
+  0, infinity is the limit.
+- The back ends set it with the view: the fourth word of the sun's and of RT-primary's `sun` vector
+  (spare before), buffer 4 of RT-primary's accumulation and filter, and `rm_gb_resolve_t`'s two spare
+  words: `lim`, the limit of the light the resolve reads (1 where that is the raster's own), and `top`,
+  the path's, for the light a resolve makes (the AO's) or adds (the shadows'). No struct grew.
+
+### Each clamp and store on the light's path
+
+| Where | Under `r_hdr 1` |
+|---|---|
+| `mtl_rtsun_light`: the sun added to the lightmap (the trace, the accumulation, the filter, the upsample, the render stage) | the limit |
+| `mtl_rtdir_light`, `mtl_rtsky_light`: RT-primary's direct light; the sky, the sun and the bounce added to it | the limit |
+| `mtl_rtp_light_ok`: a history above 1 was refused as bad | valid up to the limit |
+| `mtl_rtp_clamp` in `mtl_rtp_pixel`, `mtl_rtmt_pixel` and `mtl_rtpd_result`: RT-primary's accumulation, the models', the filter | the limit |
+| `mtl_rts_light`: the store of a dynamic light in the light, all three channels scaled down to 1 | no resolve calls it (`mtl_rts_resolve` below does at `r_hdr 0`); a face seen in the water keeps it |
+| `mtl_gb_resolve` (`mtl_world_lm_max`): the resolve, and the AO's own | the limit; 1 where no effect wrote the light |
+| `mtl_rts_resolve`: the shadows' resolves (compute, render stage, joined with the AO) | the pixel at the limit it has without a dynamic light, plus the light's own resolve, the sum at most the path's limit |
+| `t_light` of the sun, the AO and RT-primary; RT-primary's `t_acc`; the sun's render-stage pipeline | `RGBA16Float` |
+| `rm_rtao_rs_texel` (was `rm_rtao_rs_u16`): the AO's render stage rounds as the texture it replaces | rounds to float16 |
+| RT-primary's histories, the shadows' term | `RGBA16Float` already |
+| The AO's and the sun's histories | hold the AO and the visibility, not a light |
+| `mtl_world_lm`: the forward passes, a face seen in the water | keep the clamp at 1 |
+| A traced model's colour (`rm_rtm_out`) | at most 1: gl1's 8-bit colour index and its 256-step tables |
+| The water's reflection textures (`RGBA8Unorm`), and the dynamic light on a reflected face | at most 1 |
+| `r_rt_direct_show`, `r_rt_sun_show`, `r_rt_ao_show` | development views: not changed |
+
+The limit of the light is one a view, not one a pixel: in a view where an effect wrote the light, a
+pixel it did not light can pass white too, where its lightmap under `gl1_overbrightbits` does. With
+`r_rt_ao 1` alone that is the only way past white.
+
+The light is what is kept, not the pixel: a light of 1.5 on an albedo of 0.5 resolves to 0.75 under
+`r_hdr 1` and to 0.5 at `0`, so a surface under a ray-traced light above 1 is brighter below white too,
+with or without headroom. Plan 2.3 asks for it; its section 1 and `r_hdr`'s entry say it.
+
+### A dynamic light does not move the limit
+
+The shadows trace, and their resolve runs, only while a dynamic light is in the view
+(`RM_RTS_View` returns early on none). The first version gave that resolve the limit 16 for every pixel,
+so with `gl1_overbrightbits 2` a surface of lightmap 0.8 and albedo 0.9 went from 1 to 1.44 for as long
+as any light was in the frame, however far away.
+
+`mtl_rts_resolve` resolves the pixel at the limit it has without the light and adds the term's own
+resolve to it, the sum at most 16. A pixel without a term is the still view's bit for bit, whatever else
+is on, and the value falls to that one as the term does, with no ring where the light ends. At `r_hdr 0`
+the term goes through `R_BuildLightMap`'s store as on `main`. A term that is infinite is held to 1e30
+first, so the result is finite (it was not a number before, on `main` too); a negative one, or one that
+is not a number, adds nothing.
+
+Whether the sun, the AO or RT-primary can write the light on one frame and not on the next in an
+unchanged scene, by reading the code:
+
+- Each runs on cvars, the device, the presentation and the map (the sun: 2 % of the map's surfaces sky,
+  not of the view's), and on the frame's scene. None asks what is in the view, how many pixels it lit
+  or how long it took. The scene always holds the world, so it is built on every frame with a world.
+- `rmb_rtsun_trace`, `rmb_rtao_trace` and `rmb_rtdir_trace` return no light where the pass is closed,
+  an output is missing or of another size, or the command buffer, an encoder or the scene is not there:
+  a failed allocation, or no room in the frame's ring, after which the whole effect is missing from
+  that frame, not its limit alone.
+- A history reset is a word of the accumulation's uniforms: the pass runs and writes the light. Without
+  an accumulation RT-primary hands on the trace's light, of the same format and limit.
+- The AO makes its light in the resolve on the render stage, alone or joined with the shadows, and in
+  the compute pass where the shadows or the sun send it there. All of them have the path's limit.
+- Under RT-primary the dynamic lights are terms of its own light, at its limit with or without one.
+
+So only the shadows could, and the property above is theirs.
+
+For the sun's clamp a sum that is not a number gave 1 before and gives 0 now, and a negative sum was
+kept and is 0 now; neither can be reached (the lightmap, the colour, the visibility and N.L are finite
+and not negative).
+
+### The live switch
+
+`r_hdr` is applied between frames. At the next view each `prepare` finds its light in the other format
+and remakes it; the sun's render-stage pipeline is released and made again when its light's format
+changes (`rmb_rt_stage_format`); RT-primary's `t_acc` takes its histories and keys with it, which the
+models share; the sun's and the AO's histories restart.
+
+### Tests and mutants
+
+- `tests/metal/rm_hdrlight_test.c`: the decision, each clamp at both limits, and a sweep in which the
+  limit 1 gives what the limit 16 gives held to 1, bit for bit; and the property of the shadows'
+  resolve, in every environment and at both limits of the light: no term, terms from 1e-6 to 1000, an
+  infinite one. 52 mutants, at least one a channel of each clamp and one a clause of `mtl_rts_resolve`,
+  the per-view and the per-pixel switch of the limit among them. The existing host tests pass with
+  `1.0f` added to their calls and no expected value changed.
+- 36 lines that hand the limit on are pinned in their functions, each with a mutant, the water's call
+  of the stock store, which takes none, among them. A search for every caller of a function that takes
+  the limit, every reader of the words that carry it and every caller of `rm_hdr_light_max` and
+  `rm_hdr_light_format` found no other line without a pin or a mutant of the GPU probe, but the copy of
+  RT-primary's view that the traced models' pass is handed (`rmb_rtdir_frame`, the whole struct).
+- The traced models' pass and its accumulation (`rm_rtmodel.metal`, `rm_rtmtemporal.metal`) have no GPU
+  case: they need an alias model in the scene. The host test holds their arithmetic, and text pins
+  their calls.
+- `tests/metal/rmb_light_probe.m`: the real back ends on the GPU, an 8 x 8 view, no window. Fourteen
+  cases (no effect; the sun, accumulated, filtered, at half size, on the render stage at both sizes; the
+  AO, with the sun, with its own resolve; RT-primary, under a dynamic light, accumulated, filtered) each
+  run `r_hdr` 0, 1, 0, 1 and read a resolved pixel: at most 1 at 0, about 3 under 1 where the sun
+  reaches it. Every light and every pipeline drawing one must be of the format in force. Five more cases
+  are the shadows' (compute, with the AO, with the sun; on the render stage, alone and joined with the
+  AO), over a lightmap of 0.8 and an albedo of 0.9 at scale 2, each with no light, one out of reach, a
+  faint one and a near one. Alone, under `r_hdr 1`, they read 1.0000, 1.0000, 1.0068 and 2.7871; before
+  the fix 1.0000, 1.4365, 1.4434 and 3.2246, which the probe fails. 18 mutants of the back ends.
+
+Run by hand, outside the repository, with the shaders compiled as the Makefile compiles them:
+
+- The shared functions of `main` and of the branch at the limit 1 gave the same bits, on the CPU (38.8
+  million results) and on the GPU (1048576 threads of 16 rounds), and different ones at the limit 16.
+- 14 mutants of the shaders' own hand-on lines, one a run, each failed the GPU probe.
+- The shadows' resolve on the GPU, 16.8 million pixels: at `r_hdr 0` the bits of `main`'s functions;
+  under `r_hdr 1` without a term the bits of the resolve without one, at both limits; finite with an
+  infinite term and with one that is not a number.
+- Seven mutants of the shadows' and the AO's hand-on lines in the shaders, each failed the GPU probe.
+
+### What the two scenarios draw
+
+By the shipped headers (`mtl_rtsun_light` and `mtl_rtsun_gated`; `mtl_rtdir_contrib`, `mtl_rtdir_light`
+and `mtl_rtsky_light`), at the limit 16:
+
+- `rt-sun-hdr`: over every lightmap level below `r_rt_sunfloor 0.5`, every visibility and N.L up to 1,
+  the light is at most 0.8480 at `rt-sun`'s `r_rt_sunscale 0.35`, so the recording would have passed with
+  the sun still cut to 1. At the scenario's `2` it is at most 2.4980, and on a floor under the default
+  sun (pitch 55) 1.6383 over a black lightmap. The demo's frames see the sun on `base2`
+  ([TASK189](TASK189.md): 9888 lit pixels at the floor 0.5 on frame 648).
+- `rtprimary-hdr`: no such bound, and its cvars are unchanged. At `base2`'s fitted exposure, 1.4609, one
+  light of intensity 300 facing the surface gives 1.5354 at 32 units and 1.3520 at 64, one of 200 gives
+  1.0541 at 16, and up to 16 lights, the sky (1 at most), the bounce and the sun (0.35) are added.
+
+### Left
+
+- The pins at `r_hdr 0`, base against branch, and the recordings of `rt-sun-hdr` and `rtprimary-hdr`.
+- The owner's frames, and the MetalFX fallback of the plan's section 2.6.

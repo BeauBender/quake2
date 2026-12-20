@@ -48,6 +48,10 @@
 #import <UIKit/UIKit.h>
 #endif
 
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#include "../refresh/metal/common/rm_safe_window.h"
+#endif
+
 /* AppKit is macOS only: iOS, tvOS and visionOS have no NSWindow */
 #if defined(__APPLE__) && defined(__OBJC__) && TARGET_OS_OSX
 #import <AppKit/NSWindow.h>
@@ -155,7 +159,7 @@ DisableCloseAnimation(SDL_Window *w)
 /* The screen the video was made for (GLimp_ScreenChanged). */
 static int made_screen[GLIMP_SCREEN_INTS];
 
-/* The window's pixel size and safe rectangle now; 0 for all of them without a window or when SDL gives none. */
+/* The window's pixel size and safe rectangle (rm_safe_window) now; 0 for all of them without a window or when SDL gives none. */
 static void
 MeasureScreen(int *v)
 {
@@ -163,7 +167,7 @@ MeasureScreen(int *v)
 
 	memset(v, 0, GLIMP_SCREEN_INTS * sizeof(int));
 
-	if (window && SDL_GetWindowSizeInPixels(window, &v[0], &v[1]) && SDL_GetWindowSafeArea(window, &r))
+	if (window && SDL_GetWindowSizeInPixels(window, &v[0], &v[1]) && rm_safe_window(window, &r))
 	{
 		v[2] = r.x;
 		v[3] = r.y;
@@ -175,8 +179,8 @@ MeasureScreen(int *v)
 /*
  * The window as the scene gives it now, for the log (TASK172): its size in
  * points and in pixels, the density, each of the four insets of its safe
- * area in points on its own, and the orientation of the display it is on.
- * Nothing here asks UIScreen or the device's model.
+ * rectangle (rm_safe_window) in points on its own, and the orientation of
+ * the display it is on. Nothing here asks UIScreen or the device's model.
  */
 static void
 LogScreenAs(const char *what)
@@ -186,7 +190,7 @@ LogScreenAs(const char *what)
 	SDL_DisplayID d = SDL_GetDisplayForWindow(window);
 
 	if (!SDL_GetWindowSize(window, &w, &h) || !SDL_GetWindowSizeInPixels(window, &pw, &ph) ||
-		!SDL_GetWindowSafeArea(window, &r))
+		!rm_safe_window(window, &r))
 	{
 		return;
 	}
@@ -209,6 +213,16 @@ LogScreenAs(const char *what)
 			Com_Printf("%s: UIKit view insets left %.0f top %.0f right %.0f bottom %.0f, window insets left %.0f top %.0f "
 					"right %.0f bottom %.0f, scene interfaceOrientation %i\n", what, vi.left, vi.top, vi.right, vi.bottom,
 					wi.left, wi.top, wi.right, wi.bottom, (int)uiw.windowScene.effectiveGeometry.interfaceOrientation);
+		}
+	}
+
+	/* FIX421: UIKit's corner-aware insets, which the first line's are made of (rm_safe_area_corners) */
+	{
+		float c[4];
+
+		if (rm_corner_insets(window, c))
+		{
+			Com_Printf("%s: UIKit corner insets left %.2f top %.2f right %.2f bottom %.2f\n", what, c[0], c[1], c[2], c[3]);
 		}
 	}
 #endif
@@ -325,7 +339,11 @@ static qboolean display_watch_on;
  * reads the safe area at each touch (IN_TouchSync). A window with no
  * pixels (hidden in the middle of a fold) is left alone: nothing is drawn
  * for it, and the change is taken when it has a size again. A renderer that
- * gives no drawable falls back to the vid_restart of TASK147.
+ * gives no drawable falls back to the vid_restart of TASK147. On iPhone and
+ * iPad it is also asked once a frame (IN_Update, FIX421): the corner-aware
+ * insets can move alone, or after the event, and SDL has no event for them.
+ * Each call measures the screen, so this is one of the reads of the insets
+ * in a frame (rm_safe_window.h).
  */
 void
 GLimp_ScreenEvent(void)

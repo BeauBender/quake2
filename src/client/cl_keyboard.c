@@ -961,9 +961,8 @@ void
 Key_DefaultPadBinds(void)
 {
 #if defined(__APPLE__) && TARGET_OS_IPHONE
-	const char *key, *cmd;
-	char buf[64];
-	int i, have_config;
+	const int *keys;
+	int nkeys, have_config;
 	static qboolean done;
 
 	/* once per start: a game directory change runs the configs again, the keys are left as they are */
@@ -975,18 +974,8 @@ Key_DefaultPadBinds(void)
 	done = true;
 	have_config = FS_LoadFile("config.cfg", NULL) >= 0;
 
-	for (i = 0; Touch_DefaultBind(i, &key, &cmd); i++)
-	{
-		int k = Key_StringToKeynum((char *)key);
-
-		if (k < 0 || k >= K_LAST || !Touch_WantBind(have_config, keybindings[k] && keybindings[k][0]))
-		{
-			continue;
-		}
-
-		Q_strlcpy(buf, cmd, sizeof(buf));
-		Key_SetBinding(k, buf);
-	}
+	nkeys = PadMap_TouchKeys(&keys);
+	Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);
 #endif
 }
 
