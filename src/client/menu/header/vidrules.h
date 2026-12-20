@@ -323,9 +323,11 @@ int VidRules_RTWanted(int i, const char *renderer, int available, float presenta
  * a view number). VidRules_ViewAsked:
  * whether view is asked as rm_rtfx_show_asked counts it: its _show value
  * show asks and its effect is wanted (sw read as VidRules_RTWantedAB
- * reads it); the direct light's only under Ray traced in force. The sun
- * also needs a map with sky (RM_RTSun_SkyOk), which the menu cannot see:
- * it counts the sun as on a map with sky.
+ * reads it); the direct light's only under Ray traced in force. FIX416:
+ * the sun also needs a map with sky (RM_RTSun_SkyOk); sun_sky of
+ * VidRules_EffectsWanted, VidRules_EffectsOffByAB and VidRules_ViewAsked
+ * is the renderer's answer for the map in view (the read-only cvar
+ * r_rt_sun_sky), 1 where there is none.
  * VidRules_MetalFXDecidedDn's show_asked is 1 when one of the views is
  * asked; the denoised scaler then reads the player's, and Ray traced's
  * scaler off.
@@ -334,14 +336,14 @@ int VidRules_RTWanted(int i, const char *renderer, int available, float presenta
 enum { VIDRT_VIEW_SHADOWS, VIDRT_VIEW_SUN, VIDRT_VIEW_AO, VIDRT_VIEW_WATER, VIDRT_VIEW_DIRECT };
 int VidRules_RTWantedAB(int i, const char *renderer, int available, float presentation, const char *ab_spec, float user);
 int VidRules_EffectsWanted(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
-	int *over);
+	int *over, int sun_sky);
 const char *VidRules_EffectsOffByAB(const char *renderer, int available, float presentation, const char *ab_spec,
-	const float *sw);
+	const float *sw, int sun_sky);
 const char *VidRules_ViewCvar(int view);
 const char *VidRules_ViewSwitch(int view);
 int VidRules_ShowRead(float v);
 int VidRules_ViewAsked(int view, const char *renderer, int available, float presentation, const char *ab_spec, float sw,
-	float show);
+	float show, int sun_sky);
 vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
 
 /*
