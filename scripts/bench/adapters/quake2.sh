@@ -800,13 +800,14 @@ q2_judge_log() {
 }
 
 # q2_timing_refusals: the GPU lines of the Metal renderer that a timed run
-# must not hold (FIX384), each as the fixed part before its number. scripts/
-# pins.sh lets them through its audit (fallback_may, FIX373), since a pin's
+# must not hold (FIX384), each as the fixed part before its number: the rows of
+# fallback_may that say refuse, from "scripts/pins.sh timing-refusals", the one
+# table of them (FIX388). pins.sh lets them through its audit, since a pin's
 # image is still right; a frame dropped or not presented biases a frame time.
+# Fails with no text, for a pins.sh that is missing, fails or says none.
 q2_timing_refusals() {
-	printf '%s\n' 'ref_metal: a command buffer failed' \
-		'ref_metal: the GPU still holds every frame slot after ' \
-		'ref_metal: a frame is still on the GPU after '
+	_qt=$(/bin/bash "${BENCH_ROOT:?}/../pins.sh" timing-refusals 2> "${BENCH_TMP:?}/quake2-timing") && [ -n "$_qt" ] || return 1
+	printf '%s\n' "$_qt"
 }
 
 # q2_check_log <log> [prewarm | timed <build dir>]: the run used the case's renderer, and the engine
@@ -876,15 +877,20 @@ q2_check_log() {
 			;;
 		esac
 	done
+	# the judge first: one that is missing says so, before the table of GPU lines (also from pins.sh) fails
+	[ "${2:-}" = prewarm ] || q2_judge_log "$1" "${3:-}" || return 1
 	# a pre-warm piece is not measured, so a dropped frame in it does not matter
 	if [ "${2:-}" != prewarm ]; then
-		_ql_gpu=$(q2_timing_refusals | grep -F -f - -m1 -- "$1") || :
+		_ql_tab=$(q2_timing_refusals) || {
+			q2_say "scripts/pins.sh timing-refusals gave no GPU lines to refuse, so the run is refused: $(sed -n '$p' "${BENCH_TMP:?}/quake2-timing")"
+			return 1
+		}
+		_ql_gpu=$(printf '%s\n' "$_ql_tab" | grep -F -f - -m1 -- "$1") || :
 		if [ -n "$_ql_gpu" ]; then
 			q2_say "the engine logged a dropped frame, which biases a frame time, so the run is refused: $_ql_gpu"
 			return 1
 		fi
 	fi
-	[ "${2:-}" = prewarm ] || q2_judge_log "$1" "${3:-}"
 }
 
 # q2_gamepolicyd_log <start> <end>: gamepolicyd's Game Mode lines between
