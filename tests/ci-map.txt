@@ -347,6 +347,7 @@ mutants check-grant.sh scripts/lib/grant.sh
 fast2 check-image-decoder-selftest.sh
 fast check-image-decoder.sh
 fast check-imgq.sh
+fast check-include-edges.sh
 fast check-input-gate.sh
 fast check-ios-screen.sh
 fast check-iqcases.sh
