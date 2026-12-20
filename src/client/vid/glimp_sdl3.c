@@ -179,8 +179,8 @@ MeasureScreen(int *v)
 /*
  * The window as the scene gives it now, for the log (TASK172): its size in
  * points and in pixels, the density, each of the four insets of its safe
- * rectangle (rm_safe_window) in points on its own, and the orientation of the display it is on.
- * Nothing here asks UIScreen or the device's model.
+ * rectangle (rm_safe_window) in points on its own, and the orientation of
+ * the display it is on. Nothing here asks UIScreen or the device's model.
  */
 static void
 LogScreenAs(const char *what)

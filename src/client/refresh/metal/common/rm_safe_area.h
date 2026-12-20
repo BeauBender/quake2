@@ -72,15 +72,16 @@ typedef struct
  * corner clears the corners from the sides only, for content with a margin of
  * its own above and below. This content has none, so where a side was moved in,
  * the top and the bottom go in as far: then the rectangle's corner lies on the
- * diagonal of the curve. Of two moved sides the smaller counts, since iPadOS
- * moves one further for its window controls. A value that is not finite is
- * none. Without corner, or when nothing would be left, safe stays as it is.
+ * diagonal of the curve. Of two moved sides both take the smaller, since iPadOS
+ * moves one further for its window controls, which would put the HUD and the
+ * crosshair out of the middle. A value that is not finite is none. Without
+ * corner, or when nothing would be left, safe stays as it is.
  */
 static inline void
 rm_safe_area_corners(int w, int h, rm_safe_rect_t *safe, const float *corner)
 {
 	const int was[4] = { safe->x, safe->y, w - safe->x - safe->w, h - safe->y - safe->h };
-	float in[4], moved = 0;
+	float in[4], side;
 	int i;
 
 	for (i = 0; i < 4; i++)
@@ -90,16 +91,22 @@ rm_safe_area_corners(int w, int h, rm_safe_rect_t *safe, const float *corner)
 		if (corner && isfinite(corner[i]) && (corner[i] > in[i]))
 		{
 			in[i] = ceilf(corner[i]);
-
-			if (!(i & 1) && (!(moved > 0) || (in[i] < moved)))
-			{
-				moved = in[i];
-			}
 		}
 	}
 
-	in[1] = fmaxf(in[1], moved);
-	in[3] = fmaxf(in[3], moved);
+	if ((in[0] > (float)was[0]) && (in[2] > (float)was[2]))
+	{
+		side = fminf(in[0], in[2]);
+		in[0] = fmaxf(side, (float)was[0]);
+		in[2] = fmaxf(side, (float)was[2]);
+	}
+	else
+	{
+		side = (in[0] > (float)was[0]) ? in[0] : ((in[2] > (float)was[2]) ? in[2] : 0);
+	}
+
+	in[1] = fmaxf(in[1], side);
+	in[3] = fmaxf(in[3], side);
 
 	if (!corner || (in[0] + in[2] >= (float)w) || (in[1] + in[3] >= (float)h))
 	{

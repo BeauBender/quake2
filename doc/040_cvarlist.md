@@ -502,11 +502,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   The HUD, the crosshair, the console, the menus and the touch controls
   lie inside the safe area, clear of them, and the part of the view in
   the safe area is what it would be without the rest. From iOS 26 the
-  safe area here is the system's, moved in at the sides where that is
-  needed to be clear of the rounded corners. Before iOS 26 it is the
-  system's alone. At a `viewsize`
-  below `100`, and behind a cinematic and the full console, the screen
-  outside the safe area is black. Behind the loading plaque it shows
+  safe area here is the system's, moved in where that is needed to be
+  clear of the rounded corners. Before iOS 26 it is the system's alone.
+  At a `viewsize` below `100`, and behind a cinematic and the full
+  console, the screen outside the safe area is black. Behind the loading plaque it shows
   the last view, as on an ordinary level change, and it is black only
   when the plaque follows a cinematic. A screenshot is the whole
   screen. So `r_mode` (always `-2` there), `vid_fullscreen` (always

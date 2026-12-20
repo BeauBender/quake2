@@ -66,7 +66,7 @@ static const win_t wins[] = {
 	/* corner-aware insets (FIX421): viddef is the rectangle they leave */
 	{ "iPhone Duo inner, corners", 2853, 2007, 3.0f, 0, 0, 951, 635, 2757, 1857, { 16, 0, 16, 34 } },
 	{ "iPhone Duo outer, corners", 2034, 1398, 3.0f, 84, 0, 594, 432, 1728, 1242, { 84, 0, 17.33f, 34 } },
-	{ "iPad Pro 11-inch, corners and window controls", 2420, 1668, 2.0f, 0, 10, 1210, 804, 2270, 1608, { 66, 10, 9, 20 } },
+	{ "iPad Pro 11-inch, corners and window controls", 2420, 1668, 2.0f, 0, 10, 1210, 804, 2384, 1608, { 66, 10, 9, 20 } },
 	/* a bad rectangle: the renderer uses no inset */
 	{ "empty safe rectangle", 1024, 768, 1.0f, 0, 0, 0, 0, 1024, 768 }
 };
@@ -109,9 +109,9 @@ test_corners(void)
 	CHECK(corners(678, 466, outer, 84, 0, 17.33f, 34, 84, 18, 576, 414), "the outer display: the right side alone");
 	CHECK(corners(951, 669, duo, 7, 0, 0, 0, 7, 7, 944, 628), "larger on the left alone");
 	CHECK(corners(951, 669, duo, 40, 0, 40, 34, 40, 40, 871, 589), "the bottom too, when its inset is the smaller");
-	/* the iPad's window controls move one side further than the corner asks: the smaller side counts */
-	CHECK(corners(1210, 834, pad, 66, 10, 9, 20, 66, 10, 1135, 804), "the window controls of an iPad");
-	CHECK(corners(1210, 834, pad, 66, 10, 14, 20, 66, 14, 1130, 800), "the window controls and a larger corner");
+	/* the iPad's window controls move one side further than its corner asks: the smaller side counts, for both */
+	CHECK(corners(1210, 834, pad, 66, 10, 9, 20, 9, 10, 1192, 804), "the window controls of an iPad");
+	CHECK(corners(1210, 834, pad, 14, 10, 66, 20, 14, 14, 1182, 800), "the window controls on the right and a larger corner");
 
 	/* smaller, or below 0: never less than the ordinary safe area */
 	CHECK(corners(874, 402, phone, 10, -5, 61.5f, 3, 62, 0, 750, 382), "smaller corner values");
