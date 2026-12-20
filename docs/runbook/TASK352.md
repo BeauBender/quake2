@@ -97,4 +97,17 @@ it expects the safe rectangle as before.
   the touch overlay's rule puts it.
 - `tests/metal/rm_rtmodel_test.c`: the weapon's rays with an extended view.
 
-SIMRUN
+## The simulator run
+
+`scripts/ios-sim.sh smoke` on an iPhone 17 (iOS 27.2) with the synthetic data, on
+2026-12-19, ended with `smoke ok`:
+
+```
+drawable 2250x1146, screen 2622x1206, frame 2622x1206, safe area 2622 1206 186 0 186 60,
+outside 0, against the frame 0 of 3162132 differ
+```
+
+So viddef is the safe rectangle, the frame is the window, and the simulator's screen is
+that frame pixel for pixel. The synthetic data has no map: the run shows the console and
+the touch controls inside the safe rectangle and black strips, and not a world in
+them. No run of this branch has drawn a world on an iPhone yet.
