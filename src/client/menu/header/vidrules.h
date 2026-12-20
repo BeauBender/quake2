@@ -271,11 +271,21 @@ int VidRules_MetalFXDecided(const char *renderer, int available, float presentat
 	int debugview, const char **why);
 int VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user);
 /*
+ * FIX270: whether ambient occlusion runs, as ref_metal reads r_rt_ao
+ * (RM_Effect, then rm_rtao_on): the B side of r_rt_ab (ab_spec) over the
+ * user's value user, the presentation's row over both, read through
+ * common/rm_ao_reader.h. *why (when not NULL): the reason line of the
+ * overlay that reads AO off, else NULL (AO on, or off by the user's value).
+ */
+int VidRules_AOOn(const char *renderer, int available, float presentation, const char *ab_spec, float user,
+	const char **why);
+/*
  * TASK260: VidRules_MetalFXDecided with the denoiser's overlay on top
  * (rm_main.c's RM_Effect): at r_rt_denoiser 2 the scaler reads 3, the
- * denoised scaler, while an effect is wanted (wanted: VidRules_RTWanted of
- * one of the four effects, as rm_rtfx_wanted) and no effect's debug view is
- * drawn, on a GPU with it (VIDMFX_DENOISED in modemask).
+ * denoised scaler, while an effect is wanted (wanted: VidRules_EffectsWanted,
+ * as rm_rtfx_wanted) and no development view is asked (show_asked: one of
+ * VidRules_ViewAsked's, as rm_rtfx_show_asked; TASK266), on a GPU with it
+ * (VIDMFX_DENOISED in modemask).
  * VidRules_DenoiserAccumOverridden: the accumulation (r_rt_temporal) reads
  * 0 where the denoiser that runs is not bilateral, as rm_dn_run and
  * rm_dn_temporal (rm_metalfx.c) have it: at r_rt_denoiser 0, and at 2 on a
@@ -289,10 +299,51 @@ int VidRules_RTEffective(int i, const char *renderer, int available, float prese
  * it, else user; the menu's "an effect is wanted".
  */
 int VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
-	int debugview, float denoiser, int wanted, const char **why);
+	int show_asked, float denoiser, int wanted, const char **why);
 int VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why);
 int VidRules_RTEffectWanted(float v, int available);
 int VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user);
+
+/*
+ * TASK266: the menu's reads of the effect switches and the development
+ * views, as RM_Effect (rm_main.c) and the effect table (rm_rtfx.c) read
+ * them, for the scaler's and the accumulation's greying.
+ * VidRules_RTWantedAB: VidRules_RTWanted with the B side of r_rt_ab
+ * (ab_spec, NULL or "" for none) over the user's value and the
+ * presentation's row over both. VidRules_EffectsWanted: whether one of
+ * the four effect switches (sw[0] to sw[VIDTUNE_ACCUM_ROWS - 1], the
+ * user's values) is wanted, as rm_rtfx_wanted; *over (when not NULL) 1
+ * when none is and the presentation reads one off.
+ * VidRules_EffectsOffByAB: the accumulation row's reason when the B side
+ * alone reads every effect off (one wanted without it), else NULL.
+ * The views: VIDRT_NUM_VIEWS of them, each with its _show cvar
+ * (VidRules_ViewCvar) and the switch of its effect (VidRules_ViewSwitch).
+ * VidRules_ShowRead: whether a _show value asks for its view (a finite
+ * value from 1 up, as rm_rts_show and its siblings, which truncate it to
+ * a view number). VidRules_ViewAsked:
+ * whether view is asked as rm_rtfx_show_asked counts it: its _show value
+ * show asks and its effect is wanted (sw read as VidRules_RTWantedAB
+ * reads it); the direct light's only under Ray traced in force. FIX416:
+ * the sun also needs a map with sky (RM_RTSun_SkyOk); sun_sky of
+ * VidRules_EffectsWanted, VidRules_EffectsOffByAB and VidRules_ViewAsked
+ * is the renderer's answer for the map in view (the read-only cvar
+ * r_rt_sun_sky), 1 where there is none.
+ * VidRules_MetalFXDecidedDn's show_asked is 1 when one of the views is
+ * asked; the denoised scaler then reads the player's, and Ray traced's
+ * scaler off.
+ */
+#define VIDRT_NUM_VIEWS 5
+enum { VIDRT_VIEW_SHADOWS, VIDRT_VIEW_SUN, VIDRT_VIEW_AO, VIDRT_VIEW_WATER, VIDRT_VIEW_DIRECT };
+int VidRules_RTWantedAB(int i, const char *renderer, int available, float presentation, const char *ab_spec, float user);
+int VidRules_EffectsWanted(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
+	int *over, int sun_sky);
+const char *VidRules_EffectsOffByAB(const char *renderer, int available, float presentation, const char *ab_spec,
+	const float *sw, int sun_sky);
+const char *VidRules_ViewCvar(int view);
+const char *VidRules_ViewSwitch(int view);
+int VidRules_ShowRead(float v);
+int VidRules_ViewAsked(int view, const char *renderer, int available, float presentation, const char *ab_spec, float sw,
+	float show, int sun_sky);
 vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
 
 /*
@@ -508,41 +559,6 @@ vidrule_t VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in
  * to VIDOPT_NPRI.
  */
 int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
-
-/*
- * The performance display (TASK334): one item of the video menu and the
- * command perfdisplay_next, over two cvars that keep their own meaning:
- * cl_showfps (0 to 3, the frame counter cl_screen.c draws) and metal_hud
- * (1 shows Apple's Metal performance HUD on ref_metal's layer, any other
- * value is off, as rm_main.c reads it). The item's four values: off
- * (cl_showfps 0, metal_hud 0), FPS (1, 0), FPS with details (3, 0) and
- * Metal HUD (0, 1). Choosing a value that can be chosen writes both
- * cvars, so the item shows what they hold, read as drawn: metal_hud 1
- * reads as Metal HUD whatever cl_showfps is, else cl_showfps 1 as FPS,
- * from 2 up as FPS with details, and any other value, which
- * SCR_Framecounter draws nothing for (1.5, say), as off. The one
- * exception: off ref_metal the item may rest on the greyed Metal HUD,
- * which writes nothing, while the cvars still hold the value before it;
- * it stays there so its status bar shows why, and the next value or the
- * menu's next opening reads the cvars again.
- */
-#define VIDPERF_OFF 0
-#define VIDPERF_FPS 1
-#define VIDPERF_DETAILS 2
-#define VIDPERF_HUD 3
-#define VIDPERF_COUNT 4
-
-int VidRules_PerfIndex(float showfps, float hud);   /* metal_hud as rm_hud_mode reads it */
-/* the name of value index as the menu and perfdisplay_next show it, NULL out of range */
-const char *VidRules_PerfName(int index);
-/* the cvars of value index; an index out of range is off */
-void VidRules_PerfValues(int index, float *showfps, float *hud);
-/* whether value index can be chosen under renderer, and the reason when
-   not: the Metal HUD is ref_metal's only; an index out of range is greyed */
-vidrule_t VidRules_PerfMode(int index, const char *renderer);
-/* the value after index that can be chosen, in the order of the values,
-   back to off after the last; an index out of range steps from off */
-int VidRules_PerfNext(int index, const char *renderer);
 
 int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
 /* TASK332: rt_preset load of preset name, but only the given set's rows (the optimizer's keep: what B showed of

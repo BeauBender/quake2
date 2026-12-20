@@ -22,7 +22,11 @@
  * overlay (src/client/input/touch.c: Touch_ToViddef) both follow: the insets
  * in pixels from SDL's safe rectangle, each edge rounded to the nearest pixel
  * and kept in the window, and the present, which puts the frame 1:1 on the
- * bottom-left corner of the rectangle and copies only the overlap. Header-only:
+ * bottom-left corner of the rectangle and copies only the overlap. On iPhone and
+ * iPad the frame is the window, and viddef lies at that place in it (TASK352,
+ * rm_frame_layout). On iPhone and iPad SDL's rectangle is first moved in to the
+ * insets that keep clear of the rounded corners (rm_safe_area_corners, FIX421;
+ * rm_safe_window.h reads them). Header-only:
  * static inline code compiled into each module on its own, so neither links a
  * symbol of the other and no module API changes. No Metal, no SDL, no engine
  * state. tests/metal/rm_safe_area_parity_test.c links both callers and holds
@@ -34,6 +38,7 @@
 #ifndef RM_SAFE_AREA_H
 #define RM_SAFE_AREA_H
 
+#include <math.h>
 #include <string.h>
 
 /*
@@ -53,6 +58,59 @@ typedef struct
 {
 	int left, top, right, bottom;
 } rm_inset_t;
+
+/* A safe rectangle of a window, in whole points, as SDL_GetWindowSafeArea gives it. */
+typedef struct
+{
+	int x, y, w, h;
+} rm_safe_rect_t;
+
+/*
+ * Moves the sides of safe, in a window of w by h points, in to the
+ * corner-aware insets corner (left, top, right, bottom in points, FIX421): the
+ * larger of the two on each side, a part of a point rounded up as SDL rounds.
+ * corner clears the corners from the sides only, for content with a margin of
+ * its own above and below. This content has none, so when a side was moved in,
+ * the top and the bottom go in as far: then the rectangle's corner lies on the
+ * diagonal of the curve. How far is the smaller of the two sides, whichever was
+ * moved: iPadOS moves one for its window controls, further than its corner asks
+ * and on a display with square corners too, which would put the HUD and the
+ * crosshair out of the middle. A value that is not finite is none. Without
+ * corner, or when nothing would be left, safe stays as it is.
+ */
+static inline void
+rm_safe_area_corners(int w, int h, rm_safe_rect_t *safe, const float *corner)
+{
+	const int was[4] = { safe->x, safe->y, w - safe->x - safe->w, h - safe->y - safe->h };
+	float in[4], side;
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		in[i] = (float)was[i];
+
+		if (corner && isfinite(corner[i]) && (corner[i] > in[i]))
+		{
+			in[i] = ceilf(corner[i]);
+		}
+	}
+
+	side = ((in[0] > (float)was[0]) || (in[2] > (float)was[2])) ? fminf(in[0], in[2]) : 0;
+	in[0] = fmaxf(side, (float)was[0]);
+	in[2] = fmaxf(side, (float)was[2]);
+	in[1] = fmaxf(in[1], side);
+	in[3] = fmaxf(in[3], side);
+
+	if (!corner || (in[0] + in[2] >= (float)w) || (in[1] + in[3] >= (float)h))
+	{
+		return;
+	}
+
+	safe->x = (int)in[0];
+	safe->y = (int)in[1];
+	safe->w = w - (int)in[0] - (int)in[2];
+	safe->h = h - (int)in[1] - (int)in[3];
+}
 
 /* v in points to the nearest pixel; 0 when v is not finite or is not above 0, the side when it is not below it */
 static inline int

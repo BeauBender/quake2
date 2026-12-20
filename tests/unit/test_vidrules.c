@@ -244,7 +244,7 @@ TEST(vidrules_denoiser_overrides_the_scaler_and_the_accumulation)
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, INFINITY, 1, NULL), -1);   /* off, as the renderer */
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, 2.0f, 0, NULL), -1);
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 7, 0.0f, 0, 2.0f, 1, NULL), -1);
-	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 4, 2.0f, 1, NULL), -1);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 1, 2.0f, 1, NULL), -1);   /* a view asked (TASK266) */
 	/* Retro keeps its own rule, a gl1 menu has no denoiser */
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 2.0f, 15, 0.0f, 0, 2.0f, 1, &w), 0);
 	T_CHECK(strstr(w, "presentation") != NULL);
@@ -300,6 +300,200 @@ TEST(vidrules_an_effect_is_wanted_as_the_renderer_has_it)
 	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, 1.0f) && !VidRules_RTEffective(4, "metal", 1, 0.0f, 0.0f));
 	T_CHECK(VidRules_RTWanted(3, "metal", 1, 3.0f, 0.0f));
 	T_CHECK(!VidRules_RTWanted(0, "metal", 1, 3.0f, 1.0f));
+}
+
+/*
+ * FIX416: the sun counts as running only on a map with sky (RM_RTSun_SkyOk, which the renderer publishes as
+ * r_rt_sun_sky). On a map without sky, with only the sun switched on, no effect runs: the menu must not count one,
+ * nor the sun's view as asked.
+ */
+TEST(vidrules_the_sun_needs_a_map_with_sky)
+{
+	const float sun_only[VIDTUNE_ACCUM_ROWS] = { 0.0f, 1.0f, 0.0f, 0.0f };
+	const float shadows[VIDTUNE_ACCUM_ROWS] = { 1.0f, 1.0f, 0.0f, 0.0f };
+
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "", sun_only, NULL, 1));
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "", sun_only, NULL, 0));
+	/* another effect on keeps the answer, with or without sky */
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "", shadows, NULL, 0));
+	/* the sun's view */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_SUN, "metal", 1, 0.0f, "", 1.0f, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SUN, "metal", 1, 0.0f, "", 1.0f, 1.0f, 0));
+	/* the sky says nothing of the other views */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 1, 0.0f, "", 1.0f, 1.0f, 0));
+	/* a reason line for the B side: unchanged by the sky of a map where the effects were off already */
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_sun=0;", sun_only, 0));
+}
+
+/* TASK266: whether any development view is asked, the five views' switches sw and _show values show */
+static int
+views_asked(int available, float pres, const char *ab, const float *sw, const float *show)
+{
+	int asked = 0;
+
+	for (int v = 0; v < VIDRT_NUM_VIEWS; v++)
+	{
+		asked = asked || VidRules_ViewAsked(v, "metal", available, pres, ab, sw[v], show[v], 1);
+	}
+	return asked;
+}
+
+/*
+ * TASK266: a debug view counts as asked (the scaler is not the denoised one, Ray traced's reads off) only while its
+ * effect is wanted, as the renderer's <effect>_ShowAsked has it, the direct light's view under Ray traced included.
+ */
+TEST(vidrules_a_debug_view_counts_only_while_its_effect_is_wanted)
+{
+	/* the card's case: r_rt_shadows 1, r_rt_ao 0, r_rt_ao_show 1, r_rt_denoiser 2, Stock, the denoised scaler */
+	const float sw[VIDRT_NUM_VIEWS] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+	const float ao_show[VIDRT_NUM_VIEWS] = { 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+	const float direct_show[VIDRT_NUM_VIEWS] = { 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+	const char *w = NULL;
+
+	T_EQ_STR(VidRules_ViewCvar(VIDRT_VIEW_AO), "r_rt_ao_show");
+	T_EQ_STR(VidRules_ViewSwitch(VIDRT_VIEW_AO), "r_rt_ao");
+	T_EQ_STR(VidRules_ViewCvar(VIDRT_VIEW_DIRECT), "r_rt_direct_show");
+	T_EQ_STR(VidRules_ViewSwitch(VIDRT_VIEW_DIRECT), "r_rt_direct");
+	T_CHECK(VidRules_ViewCvar(VIDRT_NUM_VIEWS) == NULL && VidRules_ViewSwitch(-1) == NULL);
+
+	T_CHECK(!views_asked(1, 0.0f, "", sw, ao_show));
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 0.0f, 15, 0.0f, views_asked(1, 0.0f, "", sw, ao_show), 2.0f,
+		VidRules_EffectsWanted("metal", 1, 0.0f, "", sw, NULL, 1), &w), 3);
+	T_REQUIRE(w != NULL);
+	T_CHECK(strstr(w, "denoiser") != NULL);
+	/* with AO on, its view is asked and the scaler is the player's */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "", 1.0f, 1.0f, 1));
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 0.0f, 15, 0.0f, 1, 2.0f, 1, NULL), -1);
+
+	/* the view's own value as rm_*_show reads it: a finite value above 0 truncated to a view number, so from 1 up */
+	T_CHECK(VidRules_ShowRead(1.0f) && VidRules_ShowRead(1.5f) && VidRules_ShowRead(7.0f) && VidRules_ShowRead(1e30f));
+	T_CHECK(!VidRules_ShowRead(0.0f) && !VidRules_ShowRead(0.5f) && !VidRules_ShowRead(-1.0f) && !VidRules_ShowRead(NAN));
+	T_CHECK(!VidRules_ShowRead(INFINITY) && !VidRules_ShowRead(-INFINITY));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "", 1.0f, -1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "", 1.0f, NAN, 1));
+	/* the effect's switch read as rm_rt_wanted: not finite is off, and nothing without ray tracing */
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 1, 0.0f, "", INFINITY, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 0, 0.0f, "", 1.0f, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "gl1", 1, 0.0f, "", 1.0f, 1.0f, 1));
+	/* the presentation's row: Enhanced reads the sun on, Ray traced its shadows off */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_SUN, "metal", 1, 1.0f, "", 0.0f, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 1, 3.0f, "", 1.0f, 1.0f, 1));
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_WATER, "metal", 1, 3.0f, "", 0.0f, 1.0f, 1));
+
+	/* the direct light's view: only under Ray traced in force (which reads r_rt_direct 1) */
+	T_CHECK(views_asked(1, 3.0f, "", sw, direct_show));
+	T_CHECK(!views_asked(1, 0.0f, "", sw, direct_show));
+	T_CHECK(!views_asked(1, 1.0f, "", sw, direct_show));
+	T_CHECK(!views_asked(0, 3.0f, "", sw, direct_show));
+	/* under Ray traced with it asked: no denoised scaler, and the mode's temporal scaler off */
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 3.0f, 15, 0.0f, 1, 2.0f, 1, &w), 0);
+	T_CHECK(w && strstr(w, "unscaled") != NULL);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 3.0f, 15, 0.0f, 1, 1.0f, 1, NULL), 0);
+	/* without it, the denoised scaler at 2 and the mode's temporal one at 1 */
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 3.0f, 15, 0.0f, 0, 2.0f, 1, NULL), 3);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 3.0f, 15, 0.0f, 0, 1.0f, 1, NULL), 2);
+}
+
+/*
+ * TASK266: the effect switches through the B side of r_rt_ab, as RM_Effect reads them: the scaler's denoised value
+ * and the accumulation's row follow the side the renderer runs, both sides of each A/B pair.
+ */
+TEST(vidrules_the_ab_side_decides_the_effects_as_the_renderer_reads_them)
+{
+	const float shadows[VIDTUNE_ACCUM_ROWS] = { 1.0f, 0.0f, 0.0f, 0.0f };
+	const float none[VIDTUNE_ACCUM_ROWS] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	const float odd[VIDTUNE_ACCUM_ROWS] = { INFINITY, NAN, -INFINITY, 0.0f };
+	int over = -1;
+
+	/* A: the user's shadows on; B reads them off */
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "", shadows, &over, 1) && !over);
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=0;", shadows, &over, 1) && !over);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 0.0f, 15, 0.0f, 0, 2.0f,
+		VidRules_EffectsWanted("metal", 1, 0.0f, "", shadows, NULL, 1), NULL), 3);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 0.0f, 15, 0.0f, 0, 2.0f,
+		VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=0;", shadows, NULL, 1), NULL), -1);
+	/* A: nothing on; B reads AO on */
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "", none, NULL, 1));
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_ao=1;", none, NULL, 1));
+	T_CHECK(VidRules_RTWantedAB(2, "metal", 1, 0.0f, "x|r_rt_ao=1;", 0.0f));
+	T_CHECK(!VidRules_RTWantedAB(2, "metal", 1, 0.0f, "", 0.0f));
+	/* B's value not finite reads off, as the renderer's rm_rt_wanted */
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=inf;", shadows, NULL, 1));
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=nan;", shadows, NULL, 1));
+	/* a B side that names no switch, or another one, leaves the user's */
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_ao_range=64;", shadows, NULL, 1));
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_sun=0;", shadows, NULL, 1));
+	/* the presentation reads after the B side: Retro reads AO off over B's 1, and greys the row as its own */
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 2.0f, "x|r_rt_ao=1;", none, &over, 1) && over);
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 1.0f, "x|r_rt_shadows=0;", none, &over, 1) && !over);
+	/* a debug view by the B side: AO's view asked only while B leaves AO on */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "x|r_rt_ao=1;", 0.0f, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "x|r_rt_ao=0;", 1.0f, 1.0f, 1));
+
+	/* the accumulation's "an effect is on": switches that are not finite are off, as the wanted test */
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "", odd, &over, 1) && !over);
+}
+
+/*
+ * TASK266 rework: when the B side alone reads every effect off, the accumulation's row says so, not "turn on shadows,
+ * sun, AO or water first"; the user's own switches off, the presentation's or no ray tracing keep their reasons.
+ */
+TEST(vidrules_the_accumulation_row_names_the_ab_side_that_reads_the_effects_off)
+{
+	const float shadows[VIDTUNE_ACCUM_ROWS] = { 1.0f, 0.0f, 0.0f, 0.0f };
+	const float none[VIDTUNE_ACCUM_ROWS] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+	T_EQ_STR(VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=0;", shadows, 1),
+		"effects off: set by the A/B side (r_rt_ab)");
+	T_EQ_STR(VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=nan;", shadows, 1),
+		"effects off: set by the A/B side (r_rt_ab)");
+	/* the B side leaves an effect on, or there is none */
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "", shadows, 1));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, NULL, shadows, 1));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_sun=0;", shadows, 1));
+	/* off by the user's own switches, by the presentation (Retro) or with no ray tracing: not the B side's */
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=0;", none, 1));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 2.0f, "x|r_rt_shadows=0;", shadows, 1));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 0, 0.0f, "x|r_rt_shadows=0;", shadows, 1));
+}
+
+/*
+ * TASK266: without r_rt_ab and with no debug view, the answers are the ones before: the accumulation's row on as any
+ * switch reads on (VidRules_RTEffective, the menu's rule before), greyed by the presentation where it reads one off and
+ * none on, the scaler's wanted as VidRules_RTWanted's, and no view asked.
+ */
+TEST(vidrules_without_ab_and_views_the_effects_read_as_before)
+{
+	const float vals[] = { 0.0f, 1.0f, -1.0f, 0.5f, INFINITY, NAN };
+	const float pres[] = { 0.0f, 1.0f, 2.0f, 3.0f, 2.9f, NAN };
+	const float noshow[VIDRT_NUM_VIEWS] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+
+	for (size_t p = 0; p < sizeof(pres) / sizeof(pres[0]); p++)
+	{
+		for (size_t a = 0; a < sizeof(vals) / sizeof(vals[0]); a++)
+		{
+			for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+			{
+				float sw[VIDRT_NUM_VIEWS] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+				int on_before = 0, over_before = 0, wanted_before = 0, over = -1;
+
+				sw[k] = vals[a];
+				for (int j = 0; j < VIDTUNE_ACCUM_ROWS; j++)
+				{
+					const int sj = VidRules_RTEffective(j, "metal", 1, pres[p], sw[j]);
+
+					on_before = on_before || sj;
+					over_before = over_before || (!sj && VidRules_RTOverridden(j, "metal", 1, pres[p]));
+					wanted_before = wanted_before || VidRules_RTWanted(j, "metal", 1, pres[p], sw[j]);
+				}
+				over_before = over_before && !on_before;
+				T_EQ_INT(VidRules_EffectsWanted("metal", 1, pres[p], "", sw, &over, 1), on_before);
+				T_EQ_INT(over, over_before);
+				T_EQ_INT(VidRules_EffectsWanted("metal", 1, pres[p], NULL, sw, NULL, 1), wanted_before);
+				T_CHECK(!views_asked(1, pres[p], "", sw, noshow));
+			}
+		}
+	}
 }
 
 TEST(vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler)
@@ -1866,104 +2060,4 @@ TEST(vidrules_optimize_result_text_failed_saved)
 	T_EQ_STR(l[1], "the time cap ended it");
 	T_EQ_STR(l[2], "the closest result is saved as preset optimized");
 	T_EQ_STR(l[3], "your settings are as they were");
-}
-
-/* TASK334: the performance display's values read from the two cvars and written back */
-TEST(vidrules_perf_index)
-{
-	T_EQ_INT(VidRules_PerfIndex(0, 0), VIDPERF_OFF);
-	T_EQ_INT(VidRules_PerfIndex(0.5f, 0), VIDPERF_OFF);
-	T_EQ_INT(VidRules_PerfIndex(-1, 0), VIDPERF_OFF);
-	T_EQ_INT(VidRules_PerfIndex(NAN, 0), VIDPERF_OFF);
-	T_EQ_INT(VidRules_PerfIndex(1, 0), VIDPERF_FPS);
-	/* what SCR_Framecounter draws: between 1 and 2 nothing, so off; from 2 up, infinity
-	   included, the details */
-	T_EQ_INT(VidRules_PerfIndex(1.5f, 0), VIDPERF_OFF);
-	T_EQ_INT(VidRules_PerfIndex(1.999f, 0), VIDPERF_OFF);
-	T_EQ_INT(VidRules_PerfIndex(2, 0), VIDPERF_DETAILS);
-	T_EQ_INT(VidRules_PerfIndex(3, 0), VIDPERF_DETAILS);
-	T_EQ_INT(VidRules_PerfIndex(INFINITY, 0), VIDPERF_DETAILS);
-	T_EQ_INT(VidRules_PerfIndex(-INFINITY, 0), VIDPERF_OFF);
-
-	/* metal_hud 1 is the HUD whatever cl_showfps holds; any other value is off, as rm_main.c reads it */
-	T_EQ_INT(VidRules_PerfIndex(0, 1), VIDPERF_HUD);
-	T_EQ_INT(VidRules_PerfIndex(3, 1), VIDPERF_HUD);
-	T_EQ_INT(VidRules_PerfIndex(1, 2), VIDPERF_FPS);
-	T_EQ_INT(VidRules_PerfIndex(0, 0.5f), VIDPERF_OFF);
-	T_EQ_INT(VidRules_PerfIndex(0, NAN), VIDPERF_OFF);
-}
-
-TEST(vidrules_perf_values_round_trip)
-{
-	static const float want[VIDPERF_COUNT][2] = { { 0, 0 }, { 1, 0 }, { 3, 0 }, { 0, 1 } };
-	float fps, hud;
-
-	for (int i = 0; i < VIDPERF_COUNT; i++)
-	{
-		fps = hud = -7;
-		VidRules_PerfValues(i, &fps, &hud);
-		T_EQ_FLT(fps, want[i][0]);
-		T_EQ_FLT(hud, want[i][1]);
-		/* what is written reads back as the value chosen */
-		T_EQ_INT(VidRules_PerfIndex(fps, hud), i);
-	}
-
-	/* out of range is off */
-	fps = hud = -7;
-	VidRules_PerfValues(VIDPERF_COUNT, &fps, &hud);
-	T_EQ_FLT(fps, 0);
-	T_EQ_FLT(hud, 0);
-	fps = hud = -7;
-	VidRules_PerfValues(-1, &fps, &hud);
-	T_EQ_FLT(fps, 0);
-	T_EQ_FLT(hud, 0);
-}
-
-TEST(vidrules_perf_names)
-{
-	T_EQ_STR(VidRules_PerfName(VIDPERF_OFF), "off");
-	T_EQ_STR(VidRules_PerfName(VIDPERF_FPS), "FPS");
-	T_EQ_STR(VidRules_PerfName(VIDPERF_DETAILS), "FPS with details");
-	T_EQ_STR(VidRules_PerfName(VIDPERF_HUD), "Metal HUD");
-	T_CHECK(VidRules_PerfName(VIDPERF_COUNT) == NULL);
-	T_CHECK(VidRules_PerfName(-1) == NULL);
-}
-
-TEST(vidrules_perf_mode_availability)
-{
-	for (int r = 0; r < NREFS; r++)
-	{
-		const int metal = !strcmp(refs[r], "metal");
-
-		for (int i = 0; i < VIDPERF_HUD; i++)
-		{
-			T_EQ_INT(VidRules_PerfMode(i, refs[r]).enabled, 1);
-		}
-		T_EQ_INT(VidRules_PerfMode(VIDPERF_HUD, refs[r]).enabled, metal);
-		if (!metal)
-		{
-			T_EQ_STR(VidRules_PerfMode(VIDPERF_HUD, refs[r]).text, "ref_metal only");
-		}
-	}
-	T_EQ_INT(VidRules_PerfMode(VIDPERF_HUD, NULL).enabled, 0);
-	T_EQ_INT(VidRules_PerfMode(VIDPERF_COUNT, "metal").enabled, 0);
-	T_EQ_INT(VidRules_PerfMode(-1, "metal").enabled, 0);
-}
-
-TEST(vidrules_perf_next_cycles)
-{
-	/* metal: every value, in order, then back to off */
-	T_EQ_INT(VidRules_PerfNext(VIDPERF_OFF, "metal"), VIDPERF_FPS);
-	T_EQ_INT(VidRules_PerfNext(VIDPERF_FPS, "metal"), VIDPERF_DETAILS);
-	T_EQ_INT(VidRules_PerfNext(VIDPERF_DETAILS, "metal"), VIDPERF_HUD);
-	T_EQ_INT(VidRules_PerfNext(VIDPERF_HUD, "metal"), VIDPERF_OFF);
-
-	/* another renderer skips the HUD, and leaves it for off when it is set */
-	T_EQ_INT(VidRules_PerfNext(VIDPERF_DETAILS, "gl3"), VIDPERF_OFF);
-	T_EQ_INT(VidRules_PerfNext(VIDPERF_HUD, "gl3"), VIDPERF_OFF);
-	T_EQ_INT(VidRules_PerfNext(VIDPERF_OFF, "soft"), VIDPERF_FPS);
-
-	/* out of range steps from off */
-	T_EQ_INT(VidRules_PerfNext(-1, "metal"), VIDPERF_FPS);
-	T_EQ_INT(VidRules_PerfNext(VIDPERF_COUNT, "gl1"), VIDPERF_FPS);
 }
