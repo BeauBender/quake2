@@ -95,10 +95,13 @@
 #     GATE_ALL=1, no origin/main, no merge base, a git error, no scratch
 #     directory (no-scratch), a check name the selection does not take
 #     (odd-name), no selector (sel-missing), a selector that fails or
-#     prints a name it was not given or a name twice, a selector that
-#     prints none for every path (-) (sel-none-all; sel-none-harness, whose
-#     mutants mode is the real one, also runs every mutant), and an empty
-#     or missing map run every check, on one line that says why.
+#     prints a name it was not given or a name twice, a map that names no
+#     harness check (map-noharness: the selector fails, FIX337, the one
+#     place of that doubt, which harness-select.sh and ci-checks.sh reach
+#     too), and an empty or missing map run every check, on one line that
+#     says why. FIX337: HEAD at the merge base with an untracked doc alone
+#     (untracked-doc) runs every harness check: an untracked path counts
+#     only beside a committed, staged or unstaged one.
 # (f) The mutants (TASK257). The map: each of check-metalfx-report,
 #     check-bench, check-bounded-run and check-require-guards has a
 #     "mutants" line for its own file, reads its switch CHECK_<NAME>_MUTANTS
@@ -1110,6 +1113,12 @@ cm() {
 	printf '%s' "$o" | tr '\n' ' ' | sed 's/ $//'
 }
 
+# nh_map <map>: the map with every "harness" line a "fast" line of the same
+# check, so that it names no harness check and stays a valid map (FIX337)
+nh_map() {
+	awk '$1 == "harness" { if (!s[$2]++) print "fast " $2; next } { print }' "$1" > "$1.nh" && mv "$1.nh" "$1"
+}
+
 # e2e_cases <ci-checks.sh> <ci-select.sh>: every case of (d)
 e2e_cases() {
 	local d=$tmp/e2e cf=0 all
@@ -1182,6 +1191,15 @@ e2e_cases() {
 	expect pr-add-line:mutants CHECK_REQUIRE_GUARDS_MUTANTS=0 "$(cm "$d" pull_request harness)" || cf=1
 	expect pr-add-line:push "$HALL" "$(cs "$d" push harness)" || cf=1
 	g "$d" checkout -q main
+	# FIX337: a map that names no harness check is a doubt of the selector,
+	# for CI as for the local gate: every check of the list, the harness
+	# job runs
+	cp "$d/tests/ci-map.txt" "$tmp/map.keep"
+	nh_map "$d/tests/ci-map.txt"
+	expect map-noharness "$all" "$(cs "$d" pull_request harness)" || cf=1
+	expect map-noharness:push "$all" "$(cs "$d" push harness)" || cf=1
+	expect map-noharness:hsel true "$(hs "$d" pull_request)" || cf=1
+	cp "$tmp/map.keep" "$d/tests/ci-map.txt"
 	# a run through the scheduler, the long checks named first
 	local o n
 	o=$(cd "$d" && env GITHUB_EVENT_NAME=push CI_CHECKS_GROUP=harness GATE_JOBS=2 CHECK_BENCH_MUTANTS=0 sh scripts/ci-checks.sh 2>&1) ||
@@ -1387,18 +1405,18 @@ gt_cases() {
 	# one untracked name each: a blank, a newline (whose second line, split
 	# off, would be a .github/ path that runs every check), a leading "-"
 	if want name-blank; then
-		mk name-blank && echo y > "$d/src/a b.c" || return 1
+		mk name-blank && echo y > "$d/src/a.c" && g "$d" commit -q -am src && echo y > "$d/src/a b.c" || return 1
 		gt_run "$d"
 		gt_left name-blank "$d" "$(minus "$HALL" $rg)" || cf=1
 	fi
 	if want name-newline; then
-		mk name-newline && echo y > "$d/src/x
+		mk name-newline && echo y > "$d/src/a.c" && g "$d" commit -q -am src && echo y > "$d/src/x
 .github" || return 1
 		gt_run "$d"
 		gt_left name-newline "$d" "$(minus "$HALL" $rg)" || cf=1
 	fi
 	if want name-dash; then
-		mk name-dash && echo y > "$d/src/-n" && echo y > "$d/src/--output=.github" || return 1
+		mk name-dash && echo y > "$d/src/a.c" && g "$d" commit -q -am src && echo y > "$d/src/-n" && echo y > "$d/src/--output=.github" || return 1
 		gt_run "$d"
 		gt_left name-dash "$d" "$(minus "$HALL" $rg)" || cf=1
 	fi
@@ -1559,6 +1577,29 @@ gt_cases() {
 		gt_left src-game "$d" "$(minus "$HALL" $rg)" || cf=1
 		expect src-game:mutants "CHECK_CI_MAP_MUTANTS=0 CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
 	fi
+	# FIX337: HEAD is the merge base and nothing is committed, staged or
+	# unstaged: an untracked doc (a "product" path) is no change, so every
+	# harness check runs, as a push to main runs them
+	if want untracked-doc; then
+		mk untracked-doc && mkdir -p "$d/docs" && echo y > "$d/docs/x.md" || return 1
+		gt_run "$d"
+		expect untracked-doc "$GNAMES" "$GR" || cf=1
+		expect untracked-doc:first "$GFIRST" "$GF" || cf=1
+		expect untracked-doc:mutants "" "$GM" || cf=1
+		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check is left out' ||
+			{ echo "case untracked-doc: no 'no harness check is left out' line"; cf=1; }
+		gt_clean untracked-doc || cf=1
+	fi
+	# FIX337: a map that gives the harness group no check (and a docs-only
+	# change) is a doubt of the selector, the one place that holds it: every
+	# check runs
+	if want map-noharness; then
+		mk map-noharness && nh_map "$d/tests/ci-map.txt" && echo y > "$d/README.md" &&
+			g "$d" add -A && g "$d" commit -q -m map && g "$d" update-ref refs/remotes/origin/main HEAD &&
+			echo z > "$d/README.md" && g "$d" commit -q -am md || return 1
+		gt_run "$d"
+		gt_all map-noharness "$d" "the selector failed on the map" || cf=1
+	fi
 	# a path in no map entry: the selector chooses every harness check and
 	# its mutants mode none, so every check and every mutant runs
 	if want path-unmapped; then
@@ -1594,12 +1635,9 @@ gt_cases() {
 	# fails, prints a name it was not given or a name twice: every check
 	# (each a docs-only change, which the real selector leaves every harness
 	# check out of); one that chooses none on the changed paths is trusted
-	# as CI trusts it (FIX312). none-harness chooses no harness check for
-	# every path and on the change, and its mutants mode is the real one: a
-	# gate that went on past the empty choice for every path would trust
-	# the empty choice on the change and switch the mutants of the checks
-	# that run off (review round 1)
-	for s in missing fails-map none-all none-harness fails stranger twice none; do
+	# as CI trusts it (FIX312). A map with no harness check is the selector's
+	# own doubt (FIX337, map-noharness above)
+	for s in missing fails-map fails stranger twice none; do
 		want "sel-$s" || continue
 		mk "sel-$s" && echo y > "$d/README.md" && g "$d" commit -q -am md || return 1
 		mv "$d/scripts/ci-select.sh" "$d/scripts/ci-select-real.sh"
@@ -1607,15 +1645,14 @@ gt_cases() {
 			{
 				printf '#!/bin/bash\n'
 				case $s in
-					fails-map | none-all) ;;
-					none-harness) printf '[ "$2" != mutants ] || exec bash "${0%%/*}/ci-select-real.sh" "$@"\n' ;;
+					fails-map) ;;
 					*) printf '[ "$3" != - ] || exec bash "${0%%/*}/ci-select-real.sh" "$@"\n' ;;
 				esac
 				case $s in
 					fails*) printf 'exit 2\n' ;;
 					stranger) printf 'echo check-nope.sh\n' ;;
 					twice) printf 'echo check-bench.sh\necho check-bench.sh\n' ;;
-					none*) printf 'exit 0\n' ;;
+					none) printf 'exit 0\n' ;;
 				esac
 			} > "$d/scripts/ci-select.sh"
 		fi
@@ -1699,6 +1736,7 @@ refused() {
 			o=$(base_cases "$tmp/mut/$SEL" "${o%%:*}" 2>&1) || st=1
 			;;
 		e2e) o=$(e2e_cases "$tmp/mut/scripts/ci-checks.sh" "$SEL" 2>&1) || st=1 ;;
+		e2esel) o=$(e2e_cases scripts/ci-checks.sh "$tmp/mut/$SEL" 2>&1) || st=1 ;;
 	esac
 	if [ "$st" -eq 0 ]; then
 		bad "mutant $1 passed"
@@ -1960,6 +1998,27 @@ refused mut-stranger-trusted e2e "case mut-sel-stranger:"
 mut scripts/ci-checks.sh '				case " $muts " in *" $n "*) muts=-; break ;; esac' '				:'
 refused mut-twice-trusted e2e "case mut-sel-twice:"
 
+# FIX337: the selector's one doubt of a map with no harness check, dropped:
+# CI trusts an empty choice and skips the harness job, the local gate runs
+# no harness check
+mut scripts/ci-select.sh '	[ "$nh" -gt 0 ] || die "the map names no harness check among the candidates (fail closed)"' '	:'
+refused noharness-trusted-ci e2esel "case map-noharness:"
+smut() {
+	local o st=0
+	mutants=$((mutants + 1))
+	cp "$SEL" "$tmp/sel-mut.sh"
+	if ! swap "$tmp/sel-mut.sh" "$2" "$3"; then
+		bad "mutant $1: no single line '$2' in $SEL"
+		return
+	fi
+	o=$(SEL=$tmp/sel-mut.sh; gt_cases scripts/test.sh map-noharness 2>&1) || st=1
+	if [ "$st" -eq 0 ]; then
+		bad "mutant $1 passed"
+	else
+		told "$1" "$o" "case map-noharness"
+	fi
+}
+
 # scripts/test.sh (e): tmut <name> <case> <old line> <new line>: the gate
 # with that one line swapped must fail the case
 tmut() {
@@ -1993,16 +2052,18 @@ if command -v git > /dev/null 2>&1; then
 	# chooses none for every path trusted: the branch dropped, so the gate
 	# goes on to the change, takes its empty choice and switches mutants
 	# off (refused by what runs, review round 1), or the reason not said
+	smut noharness-trusted-gate '	[ "$nh" -gt 0 ] || die "the map names no harness check among the candidates (fail closed)"' '	:'
 	tmut none-doubt docs-only '	gate_none=1' '	gate_why="the selector chose no harness check"'
 	tmut fails-dropped sel-fails '	gate_why="the selector failed on the changed paths, or printed a name it was not given"' '	gate_none=1'
-	tmut none-all-trusted sel-none-harness 'elif [ -z "$gate_hall" ]; then' 'elif false; then'
-	tmut none-all-unsaid sel-none-all '	gate_why="the selector chose no harness check for every path"' '	:'
+	# FIX337: an untracked path counted on an empty change, the one doubt
+	# of a map with no harness check taken from the selector
+	tmut untracked-on-empty untracked-doc '	{ [ -s "$gate_tmp/changed" ] && ! gate_untracked >> "$gate_tmp/changed" 2> /dev/null; }; then' '	! gate_untracked >> "$gate_tmp/changed" 2> /dev/null; then'
 	tmut stranger-trusted sel-stranger '	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then' '	! gate_hsel=$(cat "$gate_tmp/sel"); then'
 	tmut no-log stale-base '		git log --format= --name-only -z --no-renames --no-relative --no-ext-diff --no-color --cc "$1..HEAD" -- &&' '		: &&'
-	tmut no-untracked untracked '		git ls-files -z --others --exclude-standard --full-name' '		:'
+	tmut no-untracked untracked '	git ls-files -z --others --exclude-standard --full-name' '	:'
 	tmut no-staged staged '		git diff --cached --no-renames --no-relative --no-ext-diff --no-color --name-only -z -- &&' '		: &&'
-	tmut no-unstaged unstaged '		git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z -- &&' '		: &&'
-	tmut newline-delimited name-newline '		git ls-files -z --others --exclude-standard --full-name' '		git ls-files --others --exclude-standard --full-name | tr "\n" "\0"'
+	tmut no-unstaged unstaged '		git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z --' '		:'
+	tmut newline-delimited name-newline '	git ls-files -z --others --exclude-standard --full-name' '	git ls-files --others --exclude-standard --full-name | tr "\n" "\0"'
 	tmut first-unfiltered src-only 'gate_first=$gate_keep' ':'
 	tmut env-globignore-kept env-globignore 'unset GLOBIGNORE' ':'
 	tmut serial-unfiltered serial-filtered 'gate_serial=$gate_keep' ':'

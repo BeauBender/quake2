@@ -507,6 +507,8 @@ static const char *const rtg_cvars[] = {
 	/* TASK126: the size the sun traces at, a setting (its effect is off without ray tracing) */
 	"r_rt_sun_scale",
 	"r_rt_sun_show",
+	/* FIX416: read-only report of whether the map in view has sky for the sun, for the menu: it traces nothing */
+	"r_rt_sun_sky",
 	"r_rt_sunfloor",
 	"r_rt_sunscale",
 	/* RT7's temporal accumulation (TASK59): it blends what the effects traced and traces no ray itself;

@@ -896,6 +896,7 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		id<MTLRenderCommandEncoder> enc;
 		id<MTLTexture> lt;
 		rmb_rtfx_io_t io = { 0 };
+		rm_gb_resolve_t rv = *r;
 
 		io.raster = raster_enc;
 		io.surf = view_surf;
@@ -906,8 +907,8 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		io.surface = t_surface;
 		io.lightmap = t_light;
 		io.light = t_light;
-		io.resolve = r;
-		io.resolve_len = sizeof(*r);
+		io.resolve = &rv;
+		io.resolve_len = sizeof(rv);
 		io.open = rmb_gbuf_fx_open;
 
 		/*
@@ -938,6 +939,15 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 
 		pass_kind = RMB_GB_PASS_OTHER;
 
+		/*
+		 * HD6: the light's limit, above 1 only where an effect wrote the
+		 * light, so the raster's own resolves as the forward pass whether or
+		 * not a dynamic light is in the view; and the path's, for the light a
+		 * resolve itself makes (the AO's) or adds (the shadows' term)
+		 */
+		rv.lim = rm_hdr_light_max(rmb_hdr_on() && (lt != t_light));
+		rv.top = rm_hdr_light_max(rmb_hdr_on());
+
 		/* an effect's resolve (RT3's adds the shadowed dynamic lights where they were traced), else the stock one */
 		io.enc = enc;
 
@@ -945,7 +955,7 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		{
 			if (rmb_fmt_bind(enc, resolve_pipe))
 			{
-				[enc setFragmentBytes:r length:sizeof(*r) atIndex:0];
+				[enc setFragmentBytes:&rv length:sizeof(rv) atIndex:0];
 				[enc setFragmentTexture:t_albedo atIndex:0];
 				[enc setFragmentTexture:lt atIndex:1];
 				[enc setFragmentTexture:t_material atIndex:2];
