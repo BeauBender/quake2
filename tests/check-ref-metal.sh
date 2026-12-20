@@ -5728,7 +5728,64 @@ for em in frustum weapon fadeset fadeback begin; do
 	fi
 done
 fi
-seg 14.1 ", the view's and the 2D layer's 4 places held, $ext_mutants call mutants refused"
+
+# FIX421: the frame, the touch controls and the record of the screen use one safe rectangle (rm_safe_window), and
+# iPhone and iPad look at it every frame. The host tests call the pure rule, so which rectangle a reader takes is
+# held here by source: safe_order <src> prints one line per reader or call that is gone or out of its place.
+safe_order() { # <src, or a directory with the same four files in it>
+	sof=$(grep -rlF 'SDL_GetWindowSafeArea(' "$1" | sed "s|^$1/||" | sort | tr '\n' ' ')
+	[ "$sof" = "client/refresh/metal/common/rm_safe_window.h " ] ||
+		echo "SDL_GetWindowSafeArea( is not in rm_safe_window.h alone, but in: $sof"
+	for so in client/refresh/metal/rm_sdl.c:RI_GetSafeInsets client/input/sdl3.c:IN_TouchSync client/vid/glimp_sdl3.c:MeasureScreen; do
+		hdr_flat "$1/${so%%:*}" "${so#*:}" | grep -qE '(&&rm_safe_window\(window|if\(!rm_safe_window\(win),&r\)' ||
+			echo "${so#*:} does not take the window's rectangle from rm_safe_window"
+	done
+	# what follows the event loop, whose closing brace is the first one a tab in
+	hdr_body "$1/client/input/sdl3.c" IN_Update |
+		awk '/^\twhile \(SDL_PollEvent\(/ { w = 1 } w == 2 { print } w == 1 && /^\t}$/ { w = 2 }' | tr -d ' \t\n' |
+		grep -qF 'if(IN_InputOpen()){GLimp_ScreenEvent();}' ||
+		echo "IN_Update does not call GLimp_ScreenEvent behind IN_InputOpen after its event loop"
+	return 0
+}
+safe_mutants=0
+sout=$(safe_order src)
+if [ -n "$sout" ]; then
+	printf '%s\n' "$sout"
+	bad "the readers of the safe area no longer agree as docs/runbook/FIX421.md says"
+fi
+if [ "$mskip" != 1 ]; then
+for sm in direct insets touch measure nocall nogate inloop; do
+	for so in client/refresh/metal/common/rm_safe_window.h client/refresh/metal/rm_sdl.c client/input/sdl3.c client/vid/glimp_sdl3.c; do
+		mkdir -p "${tmp:?}/safem/${so%/*}"
+		cp "src/$so" "${tmp:?}/safem/$so"
+	done
+	case $sm in
+		direct) sf=client/vid/glimp_sdl3.c se='/^LogScreenAs(/,/^}/s/rm_safe_window(/SDL_GetWindowSafeArea(/'; want="SDL_GetWindowSafeArea( is not" ;;
+		insets) sf=client/refresh/metal/rm_sdl.c se='/^RI_GetSafeInsets(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="RI_GetSafeInsets does not" ;;
+		touch) sf=client/input/sdl3.c se='/^IN_TouchSync(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="IN_TouchSync does not" ;;
+		measure) sf=client/vid/glimp_sdl3.c se='/^MeasureScreen(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="MeasureScreen does not" ;;
+		nocall) sf=client/input/sdl3.c se='/^		GLimp_ScreenEvent();$/d'; want="IN_Update does not" ;;
+		nogate) sf=client/input/sdl3.c se='/^	if (IN_InputOpen())$/s/IN_InputOpen()/true/'; want="IN_Update does not" ;;
+		inloop) sf=client/input/sdl3.c se=''; want="IN_Update does not" ;;
+	esac
+	if [ "$sm" = inloop ]; then
+		awk '/^\t\tGLimp_ScreenEvent\(\);$/ { next } { print }
+			/^\twhile \(SDL_PollEvent\(/ { getline; print; print "\t\tif (IN_InputOpen())\n\t\t{\n\t\t\tGLimp_ScreenEvent();\n\t\t}" }' \
+			"src/$sf" > "${tmp:?}/safem/$sf"
+	else
+		sed "$se" "src/$sf" > "${tmp:?}/safem/$sf"
+	fi
+	mout=$(safe_order "${tmp:?}/safem")
+	if cmp -s "src/$sf" "${tmp:?}/safem/$sf"; then
+		bad "the safe-area reader mutant ($sm) changed nothing"
+	elif [ "$(printf '%s\n' "$mout" | wc -l | tr -d ' ')" != 1 ] || ! printf '%s\n' "$mout" | grep -qF "$want"; then
+		bad "the safe-area reader check does not refuse the mutant ($sm) by its own line: \"$mout\""
+	else
+		safe_mutants=$((safe_mutants + 1))
+	fi
+done
+fi
+seg 14.1 ", the view's and the 2D layer's 4 places held, $ext_mutants call mutants refused, one reader of the safe area held, $safe_mutants reader mutants refused"
 
 # RT-primary's temporal accumulation (TASK190 slice 1, PM8): tests/metal/rm_rtptemporal_test.c holds
 # common/mtl_rtp_math.h's rule (the blend of each channel with its own history, the reset, off, depth
