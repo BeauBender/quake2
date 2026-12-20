@@ -24,7 +24,7 @@
  * to UIKit's corner-aware insets, so the 2D layer is clear of the rounded
  * corners. Before iOS 26, and on tvOS, visionOS and macOS, it is SDL's.
  * UIKit is asked on every call, on the main thread: nothing is kept that a
- * turn or a fold could leave old. Header-only, as rm_safe_area.h is.
+ * turn or a fold could leave old. Header-only: no module links the other.
  *
  * =======================================================================
  */
@@ -46,16 +46,14 @@
 #endif
 #import <UIKit/UIKit.h>
 
-/* the axis the corners are cleared along: 1 from above and below, 0 from the sides */
-#define RM_CORNER_VERTICAL 0
-
 /*
  * UIKit's corner-aware insets of the window's view in points, left, top,
- * right, bottom, with the corners cleared along one axis: from the sides,
- * or from above and below. 0 when there are none to ask for.
+ * right, bottom, with the corners cleared from the sides, which costs an
+ * iPhone with a sensor housing nothing (docs/runbook/FIX421.md). 0 when there
+ * are none to ask for.
  */
 static inline int
-rm_corner_insets(SDL_Window *win, int vertical, float *out)
+rm_corner_insets(SDL_Window *win, float *out)
 {
 	if (@available(iOS 26.0, *))
 	{
@@ -69,8 +67,7 @@ rm_corner_insets(SDL_Window *win, int vertical, float *out)
 			if (v)
 			{
 				const UIEdgeInsets in = [v edgeInsetsForLayoutRegion:[UIViewLayoutRegion
-						safeAreaLayoutRegionWithCornerAdaptation:vertical ? UIViewLayoutRegionAdaptivityAxisVertical :
-						UIViewLayoutRegionAdaptivityAxisHorizontal]];
+						safeAreaLayoutRegionWithCornerAdaptation:UIViewLayoutRegionAdaptivityAxisHorizontal]];
 
 				out[0] = (float)in.left;
 				out[1] = (float)in.top;
@@ -100,7 +97,7 @@ rm_safe_window(SDL_Window *win, SDL_Rect *r)
 		float corner[4];
 		int w, h;
 
-		if (SDL_GetWindowSize(win, &w, &h) && rm_corner_insets(win, RM_CORNER_VERTICAL, corner))
+		if (SDL_GetWindowSize(win, &w, &h) && rm_corner_insets(win, corner))
 		{
 			rm_safe_area_corners(w, h, &safe, corner);
 			r->x = safe.x;

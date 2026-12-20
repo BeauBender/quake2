@@ -501,7 +501,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   under the rounded corners, the sensor housing and the home indicator.
   The HUD, the crosshair, the console, the menus and the touch controls
   lie inside the safe area, clear of them, and the part of the view in
-  the safe area is what it would be without the rest. At a `viewsize`
+  the safe area is what it would be without the rest. From iOS 26 the
+  safe area here is the system's, moved in at the sides where that is
+  needed to be clear of the rounded corners. Before iOS 26 it is the
+  system's alone. At a `viewsize`
   below `100`, and behind a cinematic and the full console, the screen
   outside the safe area is black. Behind the loading plaque it shows
   the last view, as on an ordinary level change, and it is black only
@@ -2508,7 +2511,8 @@ bindings of the gamepad keys) apply to them as to a physical
 controller. `in_initjoy 0` also turns them off. They are shown and
 pressed only while touch is the only input, see `in_touch`.
 
-The layout is made inside the screen's safe area, in landscape. The left
+The layout is made inside the screen's safe area, clear of the rounded
+corners from iOS 26, in landscape. The left
 half is the move stick and the right half the look stick, both floating:
 the origin is where the finger lands. Buttons are in the lower right
 (fire, jump, use item, crouch, next weapon) and at the top (menu, console).

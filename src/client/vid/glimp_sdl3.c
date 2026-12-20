@@ -216,15 +216,13 @@ LogScreenAs(const char *what)
 		}
 	}
 
-	/* FIX421: UIKit's insets clear of the rounded corners, along each axis; RM_CORNER_VERTICAL is the one used */
-	for (int vertical = 0; vertical < 2; vertical++)
+	/* FIX421: UIKit's corner-aware insets, which the first line's are made of (rm_safe_area_corners) */
 	{
 		float c[4];
 
-		if (rm_corner_insets(window, vertical, c))
+		if (rm_corner_insets(window, c))
 		{
-			Com_Printf("%s: UIKit corner insets, %s, left %.2f top %.2f right %.2f bottom %.2f\n", what,
-					vertical ? "vertical" : "horizontal", c[0], c[1], c[2], c[3]);
+			Com_Printf("%s: UIKit corner insets left %.2f top %.2f right %.2f bottom %.2f\n", what, c[0], c[1], c[2], c[3]);
 		}
 	}
 #endif

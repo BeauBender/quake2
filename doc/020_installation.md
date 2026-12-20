@@ -844,7 +844,8 @@ pointer reaches the edge (*docs/runbook/FIX374.md*).
 
 The iPhone Duo is a foldable with an outer and a larger inner display. The
 window follows a change of its size or of its safe area (the part of the
-screen clear of the sensor housing, the status bar and the home indicator)
+screen clear of the sensor housing, the status bar, the home indicator and,
+from iOS 26, the rounded corners, *docs/runbook/FIX421.md*)
 while the game runs, with no `vid_restart`: the drawable, the 3D view, the
 HUD, the console, the menus and the touch controls are laid out again on
 the next frame, and each inset is taken on its own, since the two sides

@@ -69,14 +69,18 @@ typedef struct
  * Moves the sides of safe, in a window of w by h points, in to the
  * corner-aware insets corner (left, top, right, bottom in points, FIX421): the
  * larger of the two on each side, a part of a point rounded up as SDL rounds.
- * A value that is not finite is none. Without corner, or when nothing would be
- * left, safe stays as it is.
+ * corner clears the corners from the sides only, for content with a margin of
+ * its own above and below. This content has none, so where a side was moved in,
+ * the top and the bottom go in as far: then the rectangle's corner lies on the
+ * diagonal of the curve. Of two moved sides the smaller counts, since iPadOS
+ * moves one further for its window controls. A value that is not finite is
+ * none. Without corner, or when nothing would be left, safe stays as it is.
  */
 static inline void
 rm_safe_area_corners(int w, int h, rm_safe_rect_t *safe, const float *corner)
 {
 	const int was[4] = { safe->x, safe->y, w - safe->x - safe->w, h - safe->y - safe->h };
-	float in[4];
+	float in[4], moved = 0;
 	int i;
 
 	for (i = 0; i < 4; i++)
@@ -86,8 +90,16 @@ rm_safe_area_corners(int w, int h, rm_safe_rect_t *safe, const float *corner)
 		if (corner && isfinite(corner[i]) && (corner[i] > in[i]))
 		{
 			in[i] = ceilf(corner[i]);
+
+			if (!(i & 1) && (!(moved > 0) || (in[i] < moved)))
+			{
+				moved = in[i];
+			}
 		}
 	}
+
+	in[1] = fmaxf(in[1], moved);
+	in[3] = fmaxf(in[3], moved);
 
 	if (!corner || (in[0] + in[2] >= (float)w) || (in[1] + in[3] >= (float)h))
 	{
