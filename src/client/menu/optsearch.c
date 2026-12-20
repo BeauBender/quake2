@@ -388,6 +388,53 @@ BuildRT(optsearch_t *s)
 	}
 }
 
+/*
+ * TASK205: the starting candidates by device class. No measured row exists
+ * yet (#539 and #249 are open), so the table is empty. A row is
+ * { "<class>", { [OPT_RT] = p, ... } }: the position on each ladder the first
+ * candidate would take, with its source in docs/plans/settings-optimizer.md.
+ * The class is OptSearch_StartClass's. Nothing reads the table at run time
+ * until #1361.
+ */
+static const optstart_t opt_start_table[] = {
+	/* the rows go above this */
+	{ NULL, { 0 } }   /* ends the rows and keeps the array non-empty; never matched */
+};
+
+const optstart_t *
+OptSearch_StartTable(int *n)
+{
+	/* the rows up to the NULL one */
+	for (*n = 0; *n < (int)(sizeof(opt_start_table) / sizeof(opt_start_table[0])) &&
+		opt_start_table[*n].device_class; (*n)++)
+	{
+	}
+	return opt_start_table;
+}
+
+const optstart_t *
+OptSearch_StartFor(const char *device_class, const optstart_t *table, int n)
+{
+	if (!device_class || !table)
+	{
+		return NULL;
+	}
+	for (int i = 0; i < n; i++)
+	{
+		if (table[i].device_class && !strcmp(table[i].device_class, device_class))
+		{
+			return &table[i];
+		}
+	}
+	return NULL;
+}
+
+void
+OptSearch_StartClass(const optinput_t *in, char *out, size_t size)
+{
+	snprintf(out, size, "rt%d-fx%d", in->rt_available ? 1 : 0, in->metalfx_modes);
+}
+
 void
 OptSearch_Init(optsearch_t *s, const optinput_t *in)
 {
