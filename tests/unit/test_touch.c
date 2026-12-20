@@ -1745,6 +1745,7 @@ static const form_t forms[] = {
 	{ "iPhone 18 Pro Max", 956, 440, 3, 62, 0, 62, 20 },
 	/* the outer display, from the TASK172 runbook: the simulator cannot screenshot this device type */
 	{ "iPhone Duo outer display", 678, 466, 3, 84, 0, 0, 34 },
+	{ "iPhone Duo inner display", 951, 669, 3, 0, 0, 0, 34 },
 	{ "iPad mini (A20 Pro)", 1158, 756, 2, 0, 0, 0, 20 },
 	{ "iPad Pro 11-inch (M5)", 1210, 834, 2, 0, 0, 0, 20 },
 	{ "iPad Pro 13-inch (M5)", 1376, 1032, 2, 0, 0, 0, 20 }
