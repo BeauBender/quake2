@@ -27,7 +27,7 @@ From the architecture review of the window to 91e8af0aa (AR-03 and AR-08).
   - *vidrules.h.* `src/client/*.c` and `src/client/vid/*.c` may not include `menu/header/vidrules.h`, listed or not.
   - *Calls.* `src/client/cl_*.c` may not call an `M_*` function that a menu header declares and `header/client.h`
     does not, unless the call is on the `#call` list with its reason (empty today).
-  - *Mutants,* run in a scratch copy, seven (see Rework 1), each refused: `vidrules.h` included by `cl_view.c`, and by `vid/vid.c`; a
+  - *Mutants,* run in a scratch copy, ten (see Rework 1 and 2), each refused: `vidrules.h` included by `cl_view.c`, and by `vid/vid.c`; a
     menu-only `M_PushMenu` call in `cl_view.c`; a new unlisted edge; a list line with its reason cut; a stale line.
 - **Left listed.** The vid layer's include of `header/upscale.h` (`VID_CheckChanges` calls `CL_UpscaleShutdown`,
   TASK331) stays on the list with its reason; the client job seam that would remove it (AR-08) is a later card.
@@ -56,3 +56,22 @@ no-putenv and allowed-drift comment kept). Fixes from the correctness review:
   with a space in its name is not seen whole`.
 - **N2.** `_Static_assert` in `src/client/menu/optdisplay.c` ties `M_OPTIMIZE_LINES` and `M_OPTIMIZE_LINELEN` to
   `VIDOPTRES_LINES` and `VIDOPTRES_LINELEN`.
+
+## Rework 2
+
+All fixes are in the `call` rule of `tests/check-include-edges.sh`. Each proof is the first line the check printed on a
+scratch copy of the tree with the mutant appended to `cl_view.c`, then the line the previous script (fix reverted) printed.
+
+- **Correctness I1.** The comment strip deleted any line whose first non-blank character is `*`; now only `/*` lines and
+  a `*` followed by a blank, `/` or the end of the line go. Mutant `*slot = M_GetActiveMenu();`: with the fix
+  `calls M_GetActiveMenu, which only a menu header declares`; reverted, `55 edges, all listed with a reason` (passed).
+- **Security N1.** The `/\*.*\*/` strip was greedy; each comment is now stripped separately
+  (`/\*([^*]|\*+[^*/])*\*+/`). Mutant `/* a */ M_PushMenu(0); /* b */`: with the fix `calls M_PushMenu, ...`;
+  reverted, `55 edges, all listed with a reason` (passed).
+- **Spec I1.** The menu-only set is now the `M_*` names the menu headers declare plus the non-static `M_*` functions
+  defined at the start of a line in `src/client/menu/*.c` (16 today, not the 39 the review counted; it counts the
+  headers' too), minus `header/client.h`. Mutant `extern void M_Menu_Video_f(void);` and a call: with the fix
+  `calls M_Menu_Video_f, ...`; reverted, passed. The real tree stays green (55 edges, no new call hit).
+- **Correctness N2.** A control runs before the copy-based mutants: the unmutated copy must print nothing.
+- **Counts.** Ten mutants (header, this file, `INDEX.md`); the `gate_quick` comment gives 12 s, measured 12 to 17 s
+  (`tests/check-include-edges.sh` alone, 10 of 10 mutants refused).

@@ -25,11 +25,14 @@
 #            declared in header/client.h as the client-side query of TASK331,
 #            and M_OptimizeText is the same for the optimizer's text.
 #
-# It then runs seven mutants in a scratch copy, each of which must be refused:
+# It then runs ten mutants in a scratch copy, each of which must be refused:
 # a new include of menu/header/vidrules.h in cl_view.c (and one in
-# vid/vid.c), a new call of a menu-only M_* function in cl_view.c, and an
+# vid/vid.c), a new call of a menu-only M_* function in cl_view.c (also one
+# whose line starts with "*", one between two comments on a line, and one of a
+# function that only a .c file of the menu declares), and an
 # allowlist line with its reason removed; also a new unlisted edge and a stale
-# line. The number of mutants is printed.
+# line. The number of mutants is printed. A control runs first: the unmutated copy
+# must pass with no output.
 #
 # Usage: tests/check-include-edges.sh [root]   (root: a tree holding src/client)
 set -eu
@@ -146,12 +149,18 @@ listed() {
 	grep -E "^#$1 " "$self" | sed -E "s/^#$1 //; s/[[:space:]]*\\|[[:space:]]*/|/g"
 }
 
-# menuonly ROOT: the M_* names a menu header declares and header/client.h does not
+# menuonly ROOT: the M_* names the menu declares in a header or defines (not static) in
+# menu/*.c, that header/client.h does not declare
 menuonly() {
 	local hdr
-	for hdr in "$1"/src/client/menu/header/*.h; do
-		sed -nE 's/^[A-Za-z][^;(]*[ *](M_[A-Za-z0-9_]+)[[:space:]]*\(.*/\1/p' "$hdr"
-	done | sort -u | while IFS= read -r sym; do
+	{
+		for hdr in "$1"/src/client/menu/header/*.h; do
+			sed -nE 's/^[A-Za-z][^;(]*[ *](M_[A-Za-z0-9_]+)[[:space:]]*\(.*/\1/p' "$hdr"
+		done
+		for hdr in "$1"/src/client/menu/*.c; do
+			awk '/^M_[A-Za-z0-9_]+[ \t]*\(/ { if (prev !~ /^static/) { s = $0; sub(/[ \t]*\(.*/, "", s); print s } } { prev = $0 }' "$hdr"
+		done
+	} | sort -u | while IFS= read -r sym; do
 		grep -Eq "(^|[^A-Za-z0-9_])$sym[[:space:]]*\(" "$1/src/client/header/client.h" || echo "$sym"
 	done
 }
@@ -191,8 +200,8 @@ check() {
 		n=${f#"$1"/}
 		menuonly "$1" | while IFS= read -r sym; do
 			[ -n "$sym" ] || continue
-			# comments out: a line that starts a comment and a /* */ on one line
-			if sed -E 's|/\*.*\*/||g; /^[[:space:]]*(\/\*|\*)/d' "$f" | grep -Eq "(^|[^A-Za-z0-9_])$sym[[:space:]]*\("; then
+			# comments out: each /* */ on a line, then a line that starts a comment or continues one (a "*" and a blank, "/" or the end)
+			if sed -E 's#/\*([^*]|\*+[^*/])*\*+/##g; /^[[:space:]]*\/\*/d; /^[[:space:]]*\*([[:space:]/]|$)/d' "$f" | grep -Eq "(^|[^A-Za-z0-9_])$sym[[:space:]]*\("; then
 				listed call | awk -F'|' -v k="$n|$sym" '$1 "|" $2 == k { found = 1 } END { exit !found }' ||
 					echo "$n calls $sym, which only a menu header declares: list it with its reason, or go through header/client.h"
 			fi
@@ -232,6 +241,11 @@ mutant() { # name: the tree in $tmp/m is refused
 }
 fresh() { rm -rf "${tmp:?}/m"; mkdir "${tmp:?}/m"; cp -R "${tmp:?}/src" "${tmp:?}/m/src"; }
 
+# the control: the unmutated copy passes with nothing printed
+fresh
+r=$(check "${tmp:?}/m" 2>&1 || true)
+if [ -n "$r" ]; then echo "check-include-edges: the unmutated copy is refused: $r"; fail=1; fi
+
 fresh; sed -i.bak '1i\
 #include "menu/header/vidrules.h"' "${tmp:?}/m/src/client/cl_view.c"
 mutant vidrules-in-core
@@ -240,6 +254,12 @@ fresh; sed -i.bak '1i\
 mutant vidrules-in-vid
 fresh; printf '\nstatic void mutant_call(void) { M_PushMenu(0); }\n' >> "${tmp:?}/m/src/client/cl_view.c"
 mutant menu-call-in-core
+fresh; printf '\nstatic void mutant_star(void **slot)\n{\n\t*slot = M_GetActiveMenu();\n}\n' >> "${tmp:?}/m/src/client/cl_view.c"
+mutant call-after-star
+fresh; printf '\nstatic void mutant_one(void) { /* a */ M_PushMenu(0); /* b */ }\n' >> "${tmp:?}/m/src/client/cl_view.c"
+mutant call-between-comments
+fresh; printf '\nextern void M_Menu_Video_f(void);\nstatic void mutant_undeclared(void) { M_Menu_Video_f(); }\n' >> "${tmp:?}/m/src/client/cl_view.c"
+mutant call-of-an-undeclared-menu-function
 fresh; sed -i.bak '1i\
 #include "sound/header/local.h"' "${tmp:?}/m/src/client/cl_view.c"
 mutant new-edge
@@ -275,5 +295,5 @@ edges "${tmp:?}/m" | grep -qxF 'src/client/cl_view.c|src/client/sound/header/a b
 	echo "check-include-edges: an include with a space in its name is not seen whole"; fail=1; }
 
 [ "$fail" = 0 ] || exit 1
-[ "$mutants" = 7 ] || { echo "check-include-edges: $mutants of 7 mutants refused"; exit 1; }
-echo "check-include-edges: $mutants of 7 mutants refused"
+[ "$mutants" = 10 ] || { echo "check-include-edges: $mutants of 10 mutants refused"; exit 1; }
+echo "check-include-edges: $mutants of 10 mutants refused"
