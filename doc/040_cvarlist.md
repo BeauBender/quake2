@@ -495,25 +495,30 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the windows will be *r_customheight* pixels high and *r_customwidth*
   pixels wide. Set *r_mode* to `-1` to use the custom resolution.
 
-* **iOS, iPadOS and the screen's own size**: On iPhone and iPad the window is always the
-  whole screen, in landscape (either way up), at the screen's own pixels. The 3D view fills
-  the screen: it goes on under the rounded corners, the sensor housing and the home
-  indicator. The HUD, the crosshair, the console, the menus and the touch controls lie
-  inside the safe area, clear of them, and the part of the view in the safe area is what it
-  would be without the rest. From iOS 26 the safe area here is the system's, moved in where
-  the system asks for room at the sides for the rounded corners. On an iPhone 17 it asks
-  for none, since the sensor housing has the sides far enough in, and a sliver of 28 pixels
-  at each top corner stays under the curve. Before iOS 26 the safe area is the system's
-  alone. At a `viewsize` below `100`, and behind a cinematic and the full console, the
-  screen outside the safe area is black. Behind the loading plaque it shows the last view,
-  as on an ordinary level change, and it is black only when the plaque follows a cinematic.
-  A screenshot is the whole screen. So `r_mode` (always `-2` there), `vid_fullscreen`
-  (always `2`), `vid_displayindex` (one screen), `vid_highdpiaware` (always on) and
-  `r_vsync` (a layer is always presented in step with the display) have no effect: the
-  engine sets the first two itself when it starts the video, and the video menu shows the
-  mode, fullscreen, display, vertical sync and renderer items greyed with their reasons. A
-  change of the safe area, as in a turn between the two landscape positions, is followed on
-  the next frame, with no restart of the video.
+* **iOS, iPadOS and the screen's own size**: On iPhone and iPad the
+  window is always the whole screen, in landscape (either way up), at
+  the screen's own pixels. The 3D view fills the screen: it goes on
+  under the rounded corners, the sensor housing and the home indicator.
+  The HUD, the crosshair, the console, the menus and the touch controls
+  lie inside the safe area, clear of them, and the part of the view in
+  the safe area is what it would be without the rest. From iOS 26 the
+  safe area here is the system's, moved in where the system asks for
+  room at the sides for the rounded corners. On an iPhone 17 it asks
+  for none, since the sensor housing has the sides far enough in, and a
+  sliver of 28 pixels at each top corner stays under the curve. Before
+  iOS 26 the safe area is the system's alone. At a `viewsize` below
+  `100`, and behind a cinematic and the full console, the screen
+  outside the safe area is black. Behind the loading plaque it shows
+  the last view, as on an ordinary level change, and it is black only
+  when the plaque follows a cinematic. A screenshot is the whole
+  screen. So `r_mode` (always `-2` there), `vid_fullscreen` (always
+  `2`), `vid_displayindex` (one screen), `vid_highdpiaware` (always on)
+  and `r_vsync` (a layer is always presented in step with the display)
+  have no effect: the engine sets the first two itself when it starts
+  the video, and the video menu shows the mode, fullscreen, display,
+  vertical sync and renderer items greyed with their reasons. A change
+  of the safe area, as in a turn between the two landscape positions,
+  is followed on the next frame, with no restart of the video.
 
 * **r_farsee**: Normally Quake II renders only up to 4096 units. If set
   to `1` the limit is increased to 8192 units. This helps with some
