@@ -23,11 +23,15 @@ and the Mac quiet; this runbook gets their numbers then.
   one `vid_restart` is queued for it only when a restart value changed.
   The player's own values go to `vid_preset_saved` once, before the first
   preset is written (`GfxSaveOnce`); a player who never moves the item
-  gets no write.
+  gets no write. `M_Init` registers `vid_preset_saved` archived, so the
+  save is written again at every quit. A server's line may not set it
+  (`cvar_playeronly`), and a table value a server wrote is left out of
+  the save.
 - "preset actions...": "restore my settings" (the table's cvars only,
   numbers only: the save is a cvar a server can set), "fit to this Mac"
-  (`optimize_rank resolution`, then `optimize run fitted`, armed by a first
-  select; the optimizer's result screen keeps the size only on "keep"),
+  (`optimize_rank resolution`, then `optimize run fitted`, then the
+  player's own `optimize_rank` set back once the run has read it, armed by
+  a first select; the optimizer's result screen keeps the size only on "keep"),
   "upscale textures..." (opens the existing upscale page, the only
   place that may fetch VideoToolbox's model, decision 0013), and "import
   re-release models" with its "re-release pak0.pak" field (`import_md5
@@ -36,8 +40,8 @@ and the Mac quiet; this runbook gets their numbers then.
 ## Placement
 
 At the smallest virtual height, 240, the iOS video page now has 19 rows.
-The first row starts at 34 and the gap before "renderer options..." is one
-row, not two, so the first row is below the banner (42) and the last ends
+On every platform, not only iOS, the first row starts at 34 and the gap
+before "renderer options..." is one row, not two, so the first row is below the banner (42) and the last ends
 above the status bar (232); `test_the_banner_is_clear_of_the_items`
 checks the banner and the screen's bottom on both builds.
 
@@ -58,4 +62,3 @@ checks the banner and the screen's bottom on both builds.
   review"; a preset writes `r_presentation 3` regardless, as the card's
   table asks (the owner accepted the Ray traced look on #540). Changing
   that item is not this card's.
-- "fit to this Mac" leaves `optimize_rank` at `resolution`.
