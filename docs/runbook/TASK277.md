@@ -18,6 +18,7 @@ Xcode 27.2, 2026-11-30, from `scripts/ios-sim.sh run` with the synthetic data an
 | iPhone 17 | 874x402 | 3 | 62 / 0 / 62 / 20 | simulator, this card (equal to TASK172's) |
 | iPhone 18 Pro Max | 956x440 | 3 | 62 / 0 / 62 / 20 | simulator, this card |
 | iPhone Duo, outer display | 678x466 | 3 | 84 / 0 / 0 / 34 | the TASK172 runbook; this card's run could not take the simulator's screenshot of this device type, so no new log |
+| iPhone Duo, inner display | 951x669 | 3 | 0 / 0 / 0 / 34 | the TASK349 runbook: the app's own `Screen:` line on the device, folded fully open in Device Hub, 2026-12-19 |
 | iPad mini (A20 Pro) | 1158x756 | 2 | 0 / 0 / 0 / 20 | simulator, this card |
 | iPad Pro 11-inch (M5) | 1210x834 | 2 | 0 / 0 / 0 / 20 | simulator, this card |
 | iPad Pro 13-inch (M5) | 1376x1032 | 2 | 0 / 0 / 0 / 20 | simulator, this card |
@@ -27,9 +28,6 @@ for the Pro Max size; the iPhone 17 Pro Max device type was not run.
 
 Left out, with the reason, never guessed:
 
-- The iPhone Duo's inner display (669x951 points in portrait, per TASK172): no log of its landscape
-  window or insets exists, and the simulator cannot fold the device or screenshot it here (the run
-  failed at `simctl io screenshot`); TASK172 says it does not honour the supported orientations.
 - The 12.9-inch and other iPad sizes: the 11-inch and 13-inch bracket them; none was measured.
 
 ## The tests
