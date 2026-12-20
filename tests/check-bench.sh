@@ -2332,7 +2332,8 @@ bridge_pre() {
 # even one level waits); an older holder whose pid= and child= are gone is
 # reclaimed by the next lock run, with its lock.log row, and <state>/lock
 # is gone (bridge-no-reclaim); with a grant of the test's own holding the
-# set and the older tree holding for 4 s, a lock run with
+# set and the older tree holding for 3 s, from the bound run's own
+# bridge.log row, a lock run with
 # BENCH_LOCK_WAIT=5 gives up (75) within that bound and 2 s, timed from the
 # wait's own start (FIX347)
 # (bridge-wait-twice: the grant gets the whole wait again).
