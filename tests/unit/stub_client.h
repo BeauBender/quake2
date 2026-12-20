@@ -28,6 +28,8 @@ typedef struct
 	int ends;         /* R_EndFrame calls */
 	int ents;         /* V_AddEntity calls */
 	int min_ent_frame; /* the lowest frame of them */
+	const void *watch_model; /* set by a test after clearing the record */
+	int watch_hits;    /* V_AddEntity calls whose model is watch_model */
 } stub_calls_t;
 
 extern stub_calls_t stub_calls;
@@ -58,6 +60,9 @@ void stub_client_cvars(void);
 /* Adds the real condump, record and stop commands (stub_client_cmds.c).
    For a forked child: the suite's own commands stay as they are. */
 void stub_client_cmds(void);
+
+/* Adds the real setenv command if it is not there (stub_client_cmds.c). */
+void stub_client_setenv(void);
 
 /* A client connected to a remote server, for a file that cannot include
    client.h (server.h has its own client_state_t): an IP address with no

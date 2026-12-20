@@ -79,7 +79,7 @@ same_bits(mtl_rtp_rgba_t a, mtl_rtp_rgba_t b)
 static unsigned
 kept(mtl_rtp_rgba_t h)
 {
-	return mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, MTL_GB_MAT_WORLD, MTL_GB_MAT_WORLD, h);
+	return mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, MTL_GB_MAT_WORLD, MTL_GB_MAT_WORLD, h, 1.0f);
 }
 
 static void
@@ -105,7 +105,7 @@ test_blend(void)
 	mtl_rtp_px_t p;
 
 	CHECK(kept(h) == 0u);
-	p = mtl_rtp_pixel(1, kept(h), cur, h, 0.9f);
+	p = mtl_rtp_pixel(1, kept(h), cur, h, 0.9f, 1.0f);
 	CHECK(near(p.out.r, 0.9 * 0.6 + 0.1 * 0.2, 1e-6));
 	CHECK(near(p.out.g, 0.9 * 0.1 + 0.1 * 0.4, 1e-6));
 	CHECK(near(p.out.b, 0.9 * 0.3 + 0.1 * 0.8, 1e-6));
@@ -114,20 +114,20 @@ test_blend(void)
 	CHECK(p.hist.a == 101.0f);
 
 	/* a young history is the plain mean: one sample, weight 1/2 */
-	p = mtl_rtp_pixel(1, 0u, cur, rgba(0.6f, 0.6f, 0.6f, 1.0f), 0.9f);
+	p = mtl_rtp_pixel(1, 0u, cur, rgba(0.6f, 0.6f, 0.6f, 1.0f), 0.9f, 1.0f);
 	CHECK(near(p.out.r, 0.4, 1e-6) && near(p.out.g, 0.5, 1e-6) && near(p.out.b, 0.7, 1e-6));
 	CHECK(p.hist.a == 2.0f);
 
 	/* distinct channels: a channel mixed with another's history shows */
-	p = mtl_rtp_pixel(1, 0u, rgba(0.0f, 0.0f, 0.0f, 1.0f), rgba(1.0f, 0.5f, 0.25f, 3.0f), 0.5f);
+	p = mtl_rtp_pixel(1, 0u, rgba(0.0f, 0.0f, 0.0f, 1.0f), rgba(1.0f, 0.5f, 0.25f, 3.0f), 0.5f, 1.0f);
 	CHECK(near(p.out.r, 0.5, 1e-6) && near(p.out.g, 0.25, 1e-6) && near(p.out.b, 0.125, 1e-6));
 
 	/* alpha 0 accumulates nothing: the trace's light, clamped */
-	p = mtl_rtp_pixel(1, 0u, cur, h, 0.0f);
+	p = mtl_rtp_pixel(1, 0u, cur, h, 0.0f, 1.0f);
 	CHECK((p.out.r == cur.r) && (p.out.g == cur.g) && (p.out.b == cur.b) && (p.out.a == cur.a));
 
 	/* a steady light stays where it is */
-	p = mtl_rtp_pixel(1, 0u, rgba(0.5f, 0.5f, 0.5f, 1.0f), rgba(0.5f, 0.5f, 0.5f, 50.0f), 0.98f);
+	p = mtl_rtp_pixel(1, 0u, rgba(0.5f, 0.5f, 0.5f, 1.0f), rgba(0.5f, 0.5f, 0.5f, 50.0f), 0.98f, 1.0f);
 	CHECK((p.out.r == 0.5f) && (p.out.g == 0.5f) && (p.out.b == 0.5f));
 }
 
@@ -142,41 +142,41 @@ test_reject(void)
 	mtl_rtp_px_t p;
 
 	/* the view's reset */
-	rej = mtl_rtp_reject(MTL_RTT_REJ_RESET, 1, 100.0f, 100.0f, 0.0f, W, W, h);
+	rej = mtl_rtp_reject(MTL_RTT_REJ_RESET, 1, 100.0f, 100.0f, 0.0f, W, W, h, 1.0f);
 	CHECK(rej == MTL_RTT_REJ_RESET);
-	rej = mtl_rtp_reject(5u, 1, 100.0f, 100.0f, 0.0f, W, W, h);
+	rej = mtl_rtp_reject(5u, 1, 100.0f, 100.0f, 0.0f, W, W, h, 1.0f);
 	CHECK(rej & MTL_RTT_REJ_RESET);
-	p = mtl_rtp_pixel(1, rej, cur, h, 0.9f);
+	p = mtl_rtp_pixel(1, rej, cur, h, 0.9f, 1.0f);
 	CHECK((p.out.r == cur.r) && (p.out.g == cur.g) && (p.out.b == cur.b));
 	CHECK(p.hist.a == 1.0f);
 
 	/* off the screen in the history's frame */
-	rej = mtl_rtp_reject(0u, 0, 100.0f, 100.0f, 0.0f, W, W, h);
+	rej = mtl_rtp_reject(0u, 0, 100.0f, 100.0f, 0.0f, W, W, h, 1.0f);
 	CHECK(rej == MTL_RTT_REJ_OFF);
-	p = mtl_rtp_pixel(1, rej, cur, h, 0.9f);
+	p = mtl_rtp_pixel(1, rej, cur, h, 0.9f, 1.0f);
 	CHECK((p.out.r == cur.r) && (p.hist.a == 1.0f));
 
 	/* the depth: within the tolerance kept, beyond it rejected, the eye's move widening it */
-	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 103.0f, 0.0f, W, W, h) == 0u);       /* 2 + 2 % of 100 = 4 */
-	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 105.0f, 0.0f, W, W, h) == MTL_RTT_REJ_DEPTH);
-	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 95.0f, 0.0f, W, W, h) == MTL_RTT_REJ_DEPTH);
-	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 105.0f, 2.0f, W, W, h) == 0u);
-	CHECK(mtl_rtp_reject(0u, 1, 100.0f, NAN, 0.0f, W, W, h) == MTL_RTT_REJ_DEPTH);
-	p = mtl_rtp_pixel(1, MTL_RTT_REJ_DEPTH, cur, h, 0.9f);
+	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 103.0f, 0.0f, W, W, h, 1.0f) == 0u);       /* 2 + 2 % of 100 = 4 */
+	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 105.0f, 0.0f, W, W, h, 1.0f) == MTL_RTT_REJ_DEPTH);
+	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 95.0f, 0.0f, W, W, h, 1.0f) == MTL_RTT_REJ_DEPTH);
+	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 105.0f, 2.0f, W, W, h, 1.0f) == 0u);
+	CHECK(mtl_rtp_reject(0u, 1, 100.0f, NAN, 0.0f, W, W, h, 1.0f) == MTL_RTT_REJ_DEPTH);
+	p = mtl_rtp_pixel(1, MTL_RTT_REJ_DEPTH, cur, h, 0.9f, 1.0f);
 	CHECK((p.out.g == cur.g) && (p.hist.a == 1.0f));
 
 	/* the material: a pixel that was not world in the history */
-	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, W, MTL_GB_MAT_ALIAS, h) == MTL_RTT_REJ_MAT);
-	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, W, MTL_GB_MAT_NONE, h) == MTL_RTT_REJ_MAT);
-	p = mtl_rtp_pixel(1, MTL_RTT_REJ_MAT, cur, h, 0.9f);
+	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, W, MTL_GB_MAT_ALIAS, h, 1.0f) == MTL_RTT_REJ_MAT);
+	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, W, MTL_GB_MAT_NONE, h, 1.0f) == MTL_RTT_REJ_MAT);
+	p = mtl_rtp_pixel(1, MTL_RTT_REJ_MAT, cur, h, 0.9f, 1.0f);
 	CHECK((p.out.b == cur.b) && (p.hist.a == 1.0f));
 
 	/* an empty history (the count a pass-through pixel writes) */
-	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, W, W, rgba(0.5f, 0.5f, 0.5f, 0.0f)) == MTL_RTT_REJ_EMPTY);
+	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, W, W, rgba(0.5f, 0.5f, 0.5f, 0.0f), 1.0f) == MTL_RTT_REJ_EMPTY);
 
 	/* no light-set reject: the rule never says MTL_RTT_REJ_LIGHTS */
-	CHECK(!(mtl_rtp_reject(MTL_RTT_REJ_RESET, 1, 100.0f, 500.0f, 0.0f, W, MTL_GB_MAT_SKY, h) & MTL_RTT_REJ_LIGHTS));
-	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, W, W, h) == 0u);
+	CHECK(!(mtl_rtp_reject(MTL_RTT_REJ_RESET, 1, 100.0f, 500.0f, 0.0f, W, MTL_GB_MAT_SKY, h, 1.0f) & MTL_RTT_REJ_LIGHTS));
+	CHECK(mtl_rtp_reject(0u, 1, 100.0f, 100.0f, 0.0f, W, W, h, 1.0f) == 0u);
 }
 
 /* the count: one more a frame, at most MTL_RTT_COUNT_MAX, 1 after a rejection */
@@ -189,13 +189,13 @@ test_count(void)
 	int i;
 
 	/* from empty: 1, then one more each frame */
-	p = mtl_rtp_pixel(1, kept(h), cur, h, 0.9f);
+	p = mtl_rtp_pixel(1, kept(h), cur, h, 0.9f, 1.0f);
 	CHECK(p.hist.a == 1.0f);
 
 	for (i = 0; i < 400; i++)
 	{
 		h = p.hist;
-		p = mtl_rtp_pixel(1, kept(h), cur, h, 0.9f);
+		p = mtl_rtp_pixel(1, kept(h), cur, h, 0.9f, 1.0f);
 
 		if (i == 0)
 		{
@@ -212,7 +212,7 @@ test_count(void)
 
 	/* saturated: it stays */
 	h = p.hist;
-	p = mtl_rtp_pixel(1, kept(h), cur, h, 0.9f);
+	p = mtl_rtp_pixel(1, kept(h), cur, h, 0.9f, 1.0f);
 	CHECK(p.hist.a == MTL_RTT_COUNT_MAX);
 
 	/* 255 is exact in RGBA16Float: every count up to it is an integer a half holds */
@@ -229,10 +229,10 @@ test_nan(void)
 	mtl_rtp_px_t p;
 
 	/* the trace's light: never a NaN into the output or the history */
-	p = mtl_rtp_pixel(1, kept(h), rgba(NAN, 0.2f, 0.2f, 1.0f), h, 0.5f);
+	p = mtl_rtp_pixel(1, kept(h), rgba(NAN, 0.2f, 0.2f, 1.0f), h, 0.5f, 1.0f);
 	CHECK(near(p.out.r, 0.25, 1e-6));       /* 0.5 * 0.5 + 0.5 * 0 */
 	CHECK(!isnan(p.hist.r));
-	p = mtl_rtp_pixel(1, MTL_RTT_REJ_RESET, rgba(NAN, 2.0f, -1.0f, 1.0f), h, 0.5f);
+	p = mtl_rtp_pixel(1, MTL_RTT_REJ_RESET, rgba(NAN, 2.0f, -1.0f, 1.0f), h, 0.5f, 1.0f);
 	CHECK((p.out.r == 0.0f) && (p.out.g == 1.0f) && (p.out.b == 0.0f));
 
 	/* the history's light: NaN, infinite, negative or above 1 in any channel is rejected */
@@ -240,7 +240,7 @@ test_nan(void)
 	bad.r = NAN;
 	rej = kept(bad);
 	CHECK(rej == MTL_RTP_REJ_BAD);
-	p = mtl_rtp_pixel(1, rej, rgba(0.2f, 0.3f, 0.4f, 1.0f), bad, 0.9f);
+	p = mtl_rtp_pixel(1, rej, rgba(0.2f, 0.3f, 0.4f, 1.0f), bad, 0.9f, 1.0f);
 	CHECK((p.out.r == 0.2f) && (p.out.g == 0.3f) && (p.out.b == 0.4f) && (p.hist.a == 1.0f));
 	bad = h;
 	bad.g = INFINITY;
@@ -256,14 +256,14 @@ test_nan(void)
 	bad = h;
 	bad.a = NAN;
 	CHECK(kept(bad) & MTL_RTT_REJ_EMPTY);
-	p = mtl_rtp_pixel(1, kept(bad), rgba(0.2f, 0.3f, 0.4f, 1.0f), bad, 0.9f);
+	p = mtl_rtp_pixel(1, kept(bad), rgba(0.2f, 0.3f, 0.4f, 1.0f), bad, 0.9f, 1.0f);
 	CHECK((p.out.r == 0.2f) && (p.hist.a == 1.0f));
 
 	/* TASK190 slice 2: an infinite count, or one past MTL_RTT_COUNT_MAX, is a bad history, never a NaN blend */
 	bad = h;
 	bad.a = INFINITY;
 	CHECK(kept(bad) & MTL_RTP_REJ_BAD);
-	p = mtl_rtp_pixel(1, kept(bad), rgba(0.2f, 0.3f, 0.4f, 1.0f), bad, 0.9f);
+	p = mtl_rtp_pixel(1, kept(bad), rgba(0.2f, 0.3f, 0.4f, 1.0f), bad, 0.9f, 1.0f);
 	CHECK((p.out.r == 0.2f) && (p.out.g == 0.3f) && (p.out.b == 0.4f) && (p.hist.a == 1.0f));
 	bad.a = MTL_RTT_COUNT_MAX + 1.0f;
 	CHECK(kept(bad) & MTL_RTP_REJ_BAD);
@@ -279,17 +279,17 @@ test_passthrough(void)
 	mtl_rtp_rgba_t cur = rgba(0.123f, 0.456f, 0.789f, 0.25f);
 	mtl_rtp_px_t p;
 
-	p = mtl_rtp_pixel(0, 0u, cur, h, 0.9f);
+	p = mtl_rtp_pixel(0, 0u, cur, h, 0.9f, 1.0f);
 	CHECK(same_bits(p.out, cur));
 	CHECK((p.hist.r == 0.0f) && (p.hist.g == 0.0f) && (p.hist.b == 0.0f) && (p.hist.a == 0.0f));
 
 	/* even a value the blend would clamp, or a NaN, goes through unchanged */
 	cur = rgba(NAN, 3.0f, -2.0f, NAN);
-	p = mtl_rtp_pixel(0, MTL_RTT_REJ_RESET, cur, h, 0.9f);
+	p = mtl_rtp_pixel(0, MTL_RTT_REJ_RESET, cur, h, 0.9f, 1.0f);
 	CHECK(same_bits(p.out, cur));
 
 	/* and a world pixel that is not rejected is not passed through */
-	p = mtl_rtp_pixel(1, 0u, rgba(0.0f, 0.0f, 0.0f, 0.25f), h, 0.9f);
+	p = mtl_rtp_pixel(1, 0u, rgba(0.0f, 0.0f, 0.0f, 0.25f), h, 0.9f, 1.0f);
 	CHECK(p.out.r > 0.0f);
 }
 
@@ -429,8 +429,8 @@ test_guards_sweep(void)
 		const float v = (i < NEDGE) ? from_bits(edge_bits[i]) : from_bits(u);
 		mtl_rtp_rgba_t h;
 
-		if (mtl_rtp_light_ok(v) != ref_light_ok(v) ||
-				to_bits(mtl_rtp_clamp(v)) != to_bits(ref_clamp(v)))
+		if (mtl_rtp_light_ok(v, 1.0f) != ref_light_ok(v) ||
+				to_bits(mtl_rtp_clamp(v, 1.0f)) != to_bits(ref_clamp(v)))
 		{
 			bad++;
 		}
@@ -447,28 +447,28 @@ test_guards_sweep(void)
 		/* the bad-history rule: the count in a, then the value in a colour channel */
 		h = rgba(0.5f, 0.5f, 0.5f, v);
 
-		if ((mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, h) & MTL_RTP_REJ_BAD) != ref_bad(1, h))
+		if ((mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, h, 1.0f) & MTL_RTP_REJ_BAD) != ref_bad(1, h))
 		{
 			bad++;
 		}
 
 		h = rgba(v, 0.5f, 0.5f, 10.0f);
 
-		if (mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, h) != ref_bad(1, h))
+		if (mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, h, 1.0f) != ref_bad(1, h))
 		{
 			bad++;
 		}
 	}
 
 	CHECK(bad == 0);
-	CHECK(mtl_rtp_light_ok(-0.0f));         /* -0 is a light, as -0 >= 0 */
-	CHECK(to_bits(mtl_rtp_clamp(-0.0f)) == 0x80000000u);
-	CHECK(!mtl_rtp_light_ok(NAN) && !mtl_rtp_light_ok(INFINITY) && !mtl_rtp_light_ok(-INFINITY) && !mtl_rtp_light_ok(-0.25f));
-	CHECK((mtl_rtp_clamp(NAN) == 0.0f) && (mtl_rtp_clamp(-INFINITY) == 0.0f) && (mtl_rtp_clamp(-3.0f) == 0.0f));
-	CHECK((mtl_rtp_clamp(INFINITY) == 1.0f) && (mtl_rtp_clamp(FLT_MAX) == 1.0f));
-	CHECK((mtl_rtp_clamp(1.0f) == 1.0f) && (mtl_rtp_clamp(from_bits(0x3f7fffffu)) == from_bits(0x3f7fffffu)));
-	CHECK(mtl_rtp_clamp(from_bits(0x3f800001u)) == 1.0f);
-	CHECK(mtl_rtp_clamp(from_bits(0x00000001u)) == from_bits(0x00000001u));     /* the smallest denormal stays */
+	CHECK(mtl_rtp_light_ok(-0.0f, 1.0f));         /* -0 is a light, as -0 >= 0 */
+	CHECK(to_bits(mtl_rtp_clamp(-0.0f, 1.0f)) == 0x80000000u);
+	CHECK(!mtl_rtp_light_ok(NAN, 1.0f) && !mtl_rtp_light_ok(INFINITY, 1.0f) && !mtl_rtp_light_ok(-INFINITY, 1.0f) && !mtl_rtp_light_ok(-0.25f, 1.0f));
+	CHECK((mtl_rtp_clamp(NAN, 1.0f) == 0.0f) && (mtl_rtp_clamp(-INFINITY, 1.0f) == 0.0f) && (mtl_rtp_clamp(-3.0f, 1.0f) == 0.0f));
+	CHECK((mtl_rtp_clamp(INFINITY, 1.0f) == 1.0f) && (mtl_rtp_clamp(FLT_MAX, 1.0f) == 1.0f));
+	CHECK((mtl_rtp_clamp(1.0f, 1.0f) == 1.0f) && (mtl_rtp_clamp(from_bits(0x3f7fffffu), 1.0f) == from_bits(0x3f7fffffu)));
+	CHECK(mtl_rtp_clamp(from_bits(0x3f800001u), 1.0f) == 1.0f);
+	CHECK(mtl_rtp_clamp(from_bits(0x00000001u), 1.0f) == from_bits(0x00000001u));     /* the smallest denormal stays */
 }
 
 /* the depth rule over the edge triples, a pattern walk of the three arguments, and the tolerance's own edge */
@@ -615,13 +615,13 @@ test_history_guards(void)
 
 	/* +inf count: it saturates, never a NaN, and the bad-history rule refuses it */
 	CHECK(mtl_rtt_count(0u, INFINITY) == MTL_RTT_COUNT_MAX);
-	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, INFINITY)) & MTL_RTP_REJ_BAD);
-	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, NAN)) & MTL_RTP_REJ_BAD);
-	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, -INFINITY)) == MTL_RTT_REJ_EMPTY);
-	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, -1.0f)) == MTL_RTT_REJ_EMPTY);
-	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, 1.0f)) == 0u);
-	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, -INFINITY, 0.5f, 5.0f)) == MTL_RTP_REJ_BAD);
-	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, from_bits(0x7fc00001u), 5.0f)) == MTL_RTP_REJ_BAD);
+	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, INFINITY), 1.0f) & MTL_RTP_REJ_BAD);
+	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, NAN), 1.0f) & MTL_RTP_REJ_BAD);
+	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, -INFINITY), 1.0f) == MTL_RTT_REJ_EMPTY);
+	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, -1.0f), 1.0f) == MTL_RTT_REJ_EMPTY);
+	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, 0.5f, 1.0f), 1.0f) == 0u);
+	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, -INFINITY, 0.5f, 5.0f), 1.0f) == MTL_RTP_REJ_BAD);
+	CHECK(mtl_rtp_reject(0u, 1, 1.0f, 1.0f, 0.0f, 0u, 0u, rgba(0.5f, 0.5f, from_bits(0x7fc00001u), 5.0f), 1.0f) == MTL_RTP_REJ_BAD);
 }
 
 /*

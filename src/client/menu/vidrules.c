@@ -18,6 +18,7 @@
 
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
+#include "header/optsearch.h"
 #include "../refresh/metal/common/rm_ab_value.h"
 #include "../refresh/metal/common/rm_ao_reader.h"
 #include "../refresh/metal/common/rm_dn_reader.h"
@@ -1041,12 +1042,14 @@ VidRules_RTWantedAB(int i, const char *renderer, int available, float presentati
 /*
  * TASK266: rm_rtfx_wanted (rm_rtfx.c) over the four effect switches, sw[k] the user's value of switch k; *over (when
  * not NULL) is 1 when none is wanted and the presentation reads one of them off. The direct light's row is left out:
- * only Ray traced runs it, and Ray traced reads the water on, which wants the structures already. The sun's sky
- * test (RM_RTSun_SkyOk) is a property of the map the menu cannot see: it counts the sun as on a map with sky.
+ * only Ray traced runs it, and Ray traced reads the water on, which wants the structures already. FIX416: the sun's
+ * sky test (RM_RTSun_SkyOk) is a property of the map: sun_sky is the renderer's answer for the map in view, the
+ * read-only cvar r_rt_sun_sky (1 where no map is loaded or the renderer has not said), and a sun on a map without sky
+ * is no effect running.
  */
 int
 VidRules_EffectsWanted(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
-	int *over)
+	int *over, int sun_sky)
 {
 	int on = 0, off = 0;
 
@@ -1054,7 +1057,7 @@ VidRules_EffectsWanted(const char *renderer, int available, float presentation, 
 	{
 		const int wk = VidRules_RTWantedAB(k, renderer, available, presentation, ab_spec, sw[k]);
 
-		on = on || wk;
+		on = on || (wk && (sun_sky || strcmp(VidRules_RTControl(k)->cvar, "r_rt_sun")));
 		off = off || (!wk && VidRules_RTOverridden(k, renderer, available, presentation));
 	}
 	if (over)
@@ -1069,10 +1072,11 @@ VidRules_EffectsWanted(const char *renderer, int available, float presentation, 
  * wanted without it and none with it (VidRules_EffectsWanted both ways); else NULL, and the row keeps its own reason
  */
 const char *
-VidRules_EffectsOffByAB(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw)
+VidRules_EffectsOffByAB(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
+	int sun_sky)
 {
-	if (ab_spec && ab_spec[0] && !VidRules_EffectsWanted(renderer, available, presentation, ab_spec, sw, NULL) &&
-		VidRules_EffectsWanted(renderer, available, presentation, NULL, sw, NULL))
+	if (ab_spec && ab_spec[0] && !VidRules_EffectsWanted(renderer, available, presentation, ab_spec, sw, NULL, sun_sky) &&
+		VidRules_EffectsWanted(renderer, available, presentation, NULL, sw, NULL, sun_sky))
 	{
 		return "effects off: set by the A/B side (r_rt_ab)";
 	}
@@ -1117,12 +1121,12 @@ VidRules_ShowRead(float v)
 /*
  * TASK266: whether view (VIDRT_VIEW_*) is asked as the renderer's <effect>_ShowAsked has it: its cvar's value show
  * read as asked and its effect wanted, the switch (sw, the user's value) read through the A/B side and the
- * presentation; the direct light's only under Ray traced in force (RM_RTDir_Wanted). The sun's also needs a map with
- * sky (RM_RTSun_SkyOk), which the menu cannot see: it counts the sun as on a map with sky.
+ * presentation; the direct light's only under Ray traced in force (RM_RTDir_Wanted). FIX416: the sun's also needs a
+ * map with sky (RM_RTSun_SkyOk), sun_sky as VidRules_EffectsWanted's.
  */
 int
 VidRules_ViewAsked(int view, const char *renderer, int available, float presentation, const char *ab_spec, float sw,
-	float show)
+	float show, int sun_sky)
 {
 	const char *name = VidRules_ViewSwitch(view);
 
@@ -1130,7 +1134,8 @@ VidRules_ViewAsked(int view, const char *renderer, int available, float presenta
 	{
 		return 0;
 	}
-	if ((view == VIDRT_VIEW_DIRECT) && !RTPrimaryInForce(renderer, available, presentation))
+	if (((view == VIDRT_VIEW_DIRECT) && !RTPrimaryInForce(renderer, available, presentation)) ||
+		((view == VIDRT_VIEW_SUN) && !sun_sky))
 	{
 		return 0;
 	}
@@ -1553,7 +1558,7 @@ static const char *const optres_labels[VIDOPTRES_NCHOICES] = {
 static int
 OptResYoursMeet(const vidoptres_in_t *in)
 {
-	return in->start_ms > 0 && in->start_ms <= in->target_ms;
+	return in->start_ms > 0 && OptSearch_Meets(in->start_ms, in->target_ms);
 }
 
 /* text from line *n on, wrapped at the last space that fits; *n is the next line after */
@@ -1853,81 +1858,4 @@ VidRules_OptimizeCursor(const vidoptres_in_t *in)
 		}
 	}
 	return VIDOPTRES_BACK;
-}
-
-/* TASK334: the performance display, see header/vidrules.h */
-/* mirror: rm_hud_mode */
-int
-VidRules_PerfIndex(float showfps, float hud)
-{
-	if (hud == 1.0f)
-	{
-		return VIDPERF_HUD;
-	}
-	/* as SCR_Framecounter (cl_screen.c) draws it: 1 the counter, from 2 up
-	   the details; any other value draws nothing and reads as off */
-	if (showfps == 1.0f)
-	{
-		return VIDPERF_FPS;
-	}
-	return (showfps >= 2) ? VIDPERF_DETAILS : VIDPERF_OFF;
-}
-
-const char *
-VidRules_PerfName(int index)
-{
-	static const char *const names[VIDPERF_COUNT] = { "off", "FPS", "FPS with details", "Metal HUD" };
-
-	return (index < 0 || index >= VIDPERF_COUNT) ? NULL : names[index];
-}
-
-void
-VidRules_PerfValues(int index, float *showfps, float *hud)
-{
-	static const float values[VIDPERF_COUNT][2] = {
-		{ 0, 0 },	/* off */
-		{ 1, 0 },	/* FPS */
-		{ 3, 0 },	/* FPS with details: the frame rates and the frame times */
-		{ 0, 1 }	/* Metal HUD */
-	};
-
-	if (index < 0 || index >= VIDPERF_COUNT)
-	{
-		index = VIDPERF_OFF;
-	}
-	*showfps = values[index][0];
-	*hud = values[index][1];
-}
-
-vidrule_t
-VidRules_PerfMode(int index, const char *renderer)
-{
-	if (index < 0 || index >= VIDPERF_COUNT)
-	{
-		return (vidrule_t){ 0, "unknown value" };
-	}
-	if (index == VIDPERF_HUD && VidRules_Renderer(renderer) != VIDREF_METAL)
-	{
-		return (vidrule_t){ 0, "ref_metal only" };
-	}
-	return (vidrule_t){ 1, NULL };
-}
-
-int
-VidRules_PerfNext(int index, const char *renderer)
-{
-	if (index < 0 || index >= VIDPERF_COUNT)
-	{
-		index = VIDPERF_OFF;
-	}
-	for (int i = 1; i < VIDPERF_COUNT; i++)
-	{
-		const int next = (index + i) % VIDPERF_COUNT;
-
-		if (VidRules_PerfMode(next, renderer).enabled)
-		{
-			return next;
-		}
-	}
-	return VIDPERF_OFF;
 }
