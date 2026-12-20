@@ -126,11 +126,42 @@
 # set it.
 #
 # Usage: tests/check-bench.sh [<test>...]   (named tests only, no mutants)
+#        tests/check-bench.sh --mutant-inputs   (TASK271: prints and builds
+#        and runs nothing; one repo-relative path a line, sorted: every file
+#        the mutants edit and every file they read. tests/check-ci-map.sh
+#        compares the list with this check's "mutants" and "full" globs in
+#        tests/ci-map.txt)
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 me=check-bench
 REAL=$(pwd -P)/scripts/bench
+
+# The files the mutants edit, as the mutant helper names them: under
+# scripts/bench, or under scripts/lib as ../lib/<file>. The mutant helper
+# records each file it is given, and the end of the run fails when the
+# recorded set is not this one, so the list cannot drift from the mutants.
+MUTANT_EDITS="../lib/grant.c bench.sh core/common.sh core/freq.c core/host.sh core/lock.sh core/measure.sh core/snap.sh core/stats.sh core/store.sh ../lib/supervise.sh"
+if [ "${1:-}" = --mutant-inputs ]; then
+	[ "$#" -eq 1 ] || { echo "$me: --mutant-inputs takes no other argument" >&2; exit 2; }
+	{
+		# edited: each in a copy of scripts/bench (or of scripts/lib)
+		for _f in $MUTANT_EDITS; do
+			case $_f in
+			../lib/*) echo "scripts/lib/${_f#../lib/}" ;;
+			*) echo "scripts/bench/$_f" ;;
+			esac
+		done
+		# read: the copy holds all of scripts/bench, whose adapters and cases
+		# the tests run, the supervisor's source and shell of scripts/lib, and
+		# the grant's (core/lock.sh's bench_grant sources grant.sh). The files
+		# git tracks, so a stray .DS_Store or .orig is not one; find and ls
+		# only where git tracks none of them (a copy outside the repository)
+		git ls-files -- scripts/bench 'scripts/lib/supervise.*' 'scripts/lib/grant.*' 2> /dev/null | grep . ||
+			{ find scripts/bench -type f; ls scripts/lib/supervise.* scripts/lib/grant.*; }
+	} | sort -u
+	exit 0
+fi
 
 # The identity values, read before anything changes HOME.
 id_host=$(hostname -s 2> /dev/null || true)
@@ -4495,6 +4526,7 @@ mutant() {
 	_mn=${_mx:-}
 	_mx=
 	_m=${tmp:?}/mutant.$1
+	echo "$2" >> "${tmp:?}/mutant-edits"
 	rm -rf "${_m:?}" "${_m:?}.lib"
 	cp -R "$REAL" "$_m"
 	_ml=$BENCH_SV_LIB
@@ -4802,6 +4834,32 @@ mutant crc-no-range ../lib/supervise.sh '[ "${#1}" -le 10 ] && [ "$1" -le 429496
 # Last: it writes into the throwaway repository's work tree.
 mutant store-in-repo core/store.sh 'bench_outside_repo "$BENCH_STORE_ROOT" "the store (BENCH_STORE)"' ':' t_store_guard || mfail=1
 [ "$mfail" -eq 0 ] || exit 1
+# --mutant-inputs names exactly the files the mutants edit. edits_listed
+# <list>: <list> is the set of files the mutants above recorded
+edits_listed() {
+	_me=$(sort -u "${tmp:?}/mutant-edits" | tr '\n' ' ')
+	# shellcheck disable=SC2086 # a list of names
+	_md=$(printf '%s\n' $1 | sort -u | tr '\n' ' ')
+	[ "$_me" = "$_md" ] && return 0
+	echo "$me: MUTANT_EDITS (--mutant-inputs) is not the set of files the mutants edit: $_md, not $_me"
+	return 1
+}
+edits_listed "$MUTANT_EDITS" || exit 1
+# the comparison itself (review round, I3): MUTANT_EDITS without core/freq.c,
+# which the frequency mutants still edit, is refused. It runs with
+# CHECK_BENCH_MUTANTS=0 too, since each mutant is still made and recorded
+# shellcheck disable=SC2086 # a list of names
+if _o=$(edits_listed "$(printf '%s\n' $MUTANT_EDITS | grep -vx core/freq.c)"); then
+	echo "$me: mutant edits-dropped: MUTANT_EDITS without core/freq.c is accepted"
+	exit 1
+fi
+case $_o in
+*"is not the set of files the mutants edit"*) echo "$me: mutant edits-dropped: caught by the list's comparison (${_o#"$me: "})" ;;
+*)
+	echo "$me: mutant edits-dropped refused, but not by the list's comparison: $_o"
+	exit 1
+	;;
+esac
 
 _ok=1
 if [ -n "$mskip" ]; then
