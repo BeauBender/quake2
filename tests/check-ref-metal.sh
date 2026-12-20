@@ -186,7 +186,7 @@
 # (j) Always: the HDR tone map's single-map order (TASK199), by source inspection of
 #     rm_main.c: R_ClearNoWorld(); is the first statement of R_RenderViewDraw, it draws
 #     over &r_view.vp, and R_SetupGL and R_HdrToneMap build their rectangle with
-#     rm_view_rect from the same refdef fields (x y width height); four scratch mutants
+#     rm_view_rect from the same refdef fields (x y width height rdflags); four scratch mutants
 #     (the clear removed, another rectangle, each rectangle's fields changed) must fail it.
 # (k) Always: the image-quality program's renderer outputs (TASK110 slice 3a):
 #     tests/metal/rm_iqout_test.c over common/mtl_iq_math.h, rm_gbuf.c and
@@ -5625,7 +5625,7 @@ hdr_order() { # <rm_main.c> <rm_sdl.c>
 		echo "R_ClearNoWorld returns anywhere but in its RDF_NOWORLDMODEL guard, so its draw may not run"
 	for hf in R_SetupGL R_HdrToneMap; do
 		got=$(hdr_fields "$1" "$hf")
-		[ "$got" = "x y width height" ] || echo "$hf builds its rectangle from \"$got\", not \"x y width height\", of one refdef"
+		[ "$got" = "x y width height rdflags" ] || echo "$hf builds its rectangle from \"$got\", not \"x y width height rdflags\", of one refdef"
 	done
 	sga=$(hdr_args "$1" R_SetupGL)
 	hga=$(hdr_args "$1" R_HdrToneMap)
