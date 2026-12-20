@@ -1878,6 +1878,7 @@ test_graphics_presets(void)
 	page = GfxPage();
 	CHECK(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED, "fit live under Custom");
 	GfxSet(VIDGFX_BALANCED, 1);
+	SetCv("optimize_rank", "hdr rt \"resolution\x01");   /* the player's own; a quote and a control byte stripped */
 	Open("metal", "15");
 	page = GfxPage();
 	CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED), "fit greyed under Balanced");
@@ -1889,7 +1890,9 @@ test_graphics_presets(void)
 		((menucommon_s *)page->items[page->cursor])->statusbar &&
 		strstr(((menucommon_s *)page->items[page->cursor])->statusbar, "ENDS"), "fit does not warn first");
 	Menu_SelectItem(page);
-	CHECK(!strcmp(cbuf_last, "optimize run fitted\n"), "fit queued %s", cbuf_last);
+	/* the run reads the rank when it starts; the player's rank is put back by the line after it */
+	CHECK(!strcmp(cbuf_last, "optimize run fitted\nset optimize_rank \"hdr rt resolution\"\n"), "fit queued %s",
+		cbuf_last);
 	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
 	CHECK(!strcmp(Str("optimize_rank"), "resolution"), "fit ranks %s", Str("optimize_rank"));
 	res_from_menu = 0;   /* the optimizer's own test counts from none */

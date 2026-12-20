@@ -2420,6 +2420,8 @@ GfxRestore(void *unused)
 static void
 GfxFit(void *unused)
 {
+	char line[160];
+
 	if (s_gfx_fit.generic.flags & QMF_GRAYED)
 	{
 		return;
@@ -2431,9 +2433,30 @@ GfxFit(void *unused)
 		return;
 	}
 	s_gfx_fit_armed = 0;
+	/* the player's rank, put back by the line after the run, which reads it when it starts; a quote or a
+	   control byte is dropped so the value stays one quoted argument. A rank a server wrote is not
+	   written back as the player's (FIX158). */
+	if (Cvar_ServerWrote("optimize_rank"))
+	{
+		Q_strlcpy(line, "optimize run fitted\n", sizeof(line));
+	}
+	else
+	{
+		const char *old = Cvar_VariableString("optimize_rank");
+		size_t n = (size_t)snprintf(line, sizeof(line), "optimize run fitted\nset optimize_rank \"");
+
+		for (; *old && n < sizeof(line) - 3; old++)
+		{
+			if (*old != '"' && (unsigned char)*old >= ' ')
+			{
+				line[n++] = *old;
+			}
+		}
+		Q_strlcpy(line + n, "\"\n", sizeof(line) - n);
+	}
 	Cvar_Set("optimize_rank", "resolution");
 	Optimize_FromMenu();
-	Cbuf_AddText("optimize run fitted\n");
+	Cbuf_AddText(line);
 	M_ForceMenuOff();
 }
 
