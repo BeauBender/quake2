@@ -275,21 +275,22 @@ gate_serial=""
 # card-close-labels 4, keyboard-sites 3, no-tracked-memory 3, removed-deps
 # 2, doc-links 2, runbook-headings 2, script-imports 1, vendored,
 # safe-names and compat-names under 1. On the M6 host, wallclock-selftests 2
-# (FIX350). tests/check-gate-quick.sh holds the rules for this list.
-gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh check-wallclock-selftests.sh"
+# (FIX350). allowed-drift 13 (FIX377, measured 12 to 13 s). no-putenv 1.3 (FIX413). include-edges 12 (TASK343, measured 12 to 17 s). tests/check-gate-quick.sh holds the rules for this list.
+gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh check-wallclock-selftests.sh check-allowed-drift.sh check-no-putenv.sh check-include-edges.sh"
 gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate-parallel.sh check-ios.sh check-ci-map.sh check-identity-env.sh check-pins.sh check-ci-parity.sh check-image-decoder-selftest.sh"
 
 # The harness checks a change cannot affect are left out (TASK227), as a
 # pull request's CI leaves them out (TASK211, docs/runbook/TASK211.md). The
 # changed paths are the commits since the merge base of HEAD and
-# refs/remotes/origin/main, and the staged, unstaged and untracked files,
-# each read NUL-delimited; scripts/ci-select.sh chooses the harness checks
+# refs/remotes/origin/main, and the staged and unstaged files, and the
+# untracked files beside such a change (FIX337), each read NUL-delimited; scripts/ci-select.sh chooses the harness checks
 # from them with tests/ci-map.txt. Only a harness check is ever left out,
 # and one that is chosen runs whole. Every check runs, with one line that
 # says why, on GATE_ALL=1, with no selector or an empty or unreadable map,
 # no origin/main, no merge base, a git that fails, and a selector that
-# fails, prints a name it was not given or one twice, or chooses no harness
-# check for every path (-). A selector that, with none of these doubts,
+# fails (it does, for a map that names no harness check: one rule, in
+# scripts/ci-select.sh, FIX337), or prints a name it was not given or one
+# twice. A selector that, with none of these doubts,
 # chooses no harness check for the change (each changed path a "product"
 # one) leaves every harness check out, as a pull request's CI does, with
 # one line that says so (FIX312, docs/runbook/FIX312.md). A change that only
@@ -338,13 +339,18 @@ gate_list() {
 # stale origin/main the lane can hold main commits after <base>, and a path
 # one of them changed and the lane set back is in CI's list, not in the
 # tree's difference; --cc adds what a merge changed beyond its parents),
-# the index, the work tree and the untracked files
+# the index and the work tree; gate_untracked adds the untracked files, only
+# where a path is there already (FIX337: with none, the list stays empty and
+# the selector runs every harness check, as a push to main does; an untracked
+# doc must not turn "no change" into "no harness check")
 gate_paths() {
 	git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z "$1" HEAD -- &&
 		git log --format= --name-only -z --no-renames --no-relative --no-ext-diff --no-color --cc "$1..HEAD" -- &&
 		git diff --cached --no-renames --no-relative --no-ext-diff --no-color --name-only -z -- &&
-		git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z -- &&
-		git ls-files -z --others --exclude-standard --full-name
+		git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z --
+}
+gate_untracked() {
+	git ls-files -z --others --exclude-standard --full-name
 }
 # (the names go to the selector unquoted: each holds no blank and no glob
 # character, or every check runs)
@@ -361,13 +367,12 @@ elif ! gate_tmp=$(mktemp -d "${TMPDIR:-/tmp}/gate-select.XXXXXX" 2> /dev/null); 
 elif ! bash scripts/ci-select.sh tests/ci-map.txt harness - $gate_names > "$gate_tmp/all" 2> /dev/null ||
 	! gate_hall=$(gate_list "$gate_tmp/all" "$gate_names"); then
 	gate_why="the selector failed on the map, or printed a name it was not given"
-elif [ -z "$gate_hall" ]; then
-	gate_why="the selector chose no harness check for every path"
 elif ! git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' > /dev/null 2>&1; then
 	gate_why="no origin/main (refs/remotes/origin/main)"
 elif ! gate_base=$(git merge-base HEAD refs/remotes/origin/main 2> /dev/null) || [ -z "$gate_base" ]; then
 	gate_why="no merge base of HEAD and origin/main"
-elif ! gate_paths "$gate_base" > "$gate_tmp/changed" 2> /dev/null; then
+elif ! gate_paths "$gate_base" > "$gate_tmp/changed" 2> /dev/null ||
+	{ [ -s "$gate_tmp/changed" ] && ! gate_untracked >> "$gate_tmp/changed" 2> /dev/null; }; then
 	gate_why="git failed to list the changed paths"
 elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" --base "$gate_base" $gate_names > "$gate_tmp/sel" 2> /dev/null ||
 	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then
@@ -469,7 +474,18 @@ fi
 # it under a hostile git environment, the stricter of its two runs, so the
 # gate leaves its standalone run to that check (it says so and passes); CI,
 # which does not run identity-env, and a run by hand still run it whole.
-export GATE_PRE_PUSH_IN_IDENTITY_ENV=1
+# FIX307: the hand-off holds only when check-identity-env.sh is one of the
+# checks the scheduler is given below, read from the same glob after the
+# harness selection's GLOBIGNORE (gate_skip goes nowhere else) and
+# executable; otherwise the variable is cleared, a caller's value included,
+# and check-pre-push-hook runs whole.
+unset GATE_PRE_PUSH_IN_IDENTITY_ENV
+for gate_t in tests/check-*.sh; do
+	if [ "$gate_t" = tests/check-identity-env.sh ] && [ -f "$gate_t" ] && [ -x "$gate_t" ]; then
+		GATE_PRE_PUSH_IN_IDENTITY_ENV=1
+		export GATE_PRE_PUSH_IN_IDENTITY_ENV
+	fi
+done
 # the quick stage (gate_quick above): the scheduler runs these first, and
 # none of the others when one fails
 GATE_QUICK=$gate_quick

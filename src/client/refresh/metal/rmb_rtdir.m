@@ -20,7 +20,7 @@
  * The Metal back end of RT-primary's direct light (TASK188, PM6 slices 1 to 3;
  * header/rm_rtdir.h): the kernel's pipeline and the development view's,
  * the map's lights in a buffer, the outputs at the render size (the
- * visibility, RGBA8Unorm, and the light the resolve reads, RGBA16Unorm),
+ * visibility, RGBA8Unorm, and the light the resolve reads, rm_hdr_light_format's),
  * the dispatch on the frame's command buffer first among the effects'
  * kernels (rmb_gbuf_resolve's trace walk), the frame's counts and the
  * pass's GPU time, read once the frame completed, in the sun's shape
@@ -82,7 +82,7 @@ static int dir_open;
 static id<MTLComputePipelineState> trace_pipe;
 static id<MTLRenderPipelineState> show_pipe;
 static id<MTLTexture> t_vis;            /* the visibility, RGBA8Unorm at the render size */
-static id<MTLTexture> t_light;          /* the light the resolve reads, RGBA16Unorm at the render size */
+static id<MTLTexture> t_light;          /* the light the resolve reads, rm_hdr_light_format's at the render size */
 static id<MTLBuffer> lights;            /* the map's lights, at least one record long */
 static unsigned long nlights;
 static id<MTLBuffer> counts;            /* RMB_FRAMES_IN_FLIGHT slots of RMB_RTDIR_COUNTS */
@@ -118,7 +118,7 @@ static int view_set, traced;
  * the render size the two histories of the light with its count
  * (RGBA16Float) and of the key (the distance's bits and the material id,
  * RG32Uint), read and written in turn, and the light the resolve reads
- * (RGBA16Unorm, t_light's format).
+ * (t_light's format).
  */
 static id<MTLComputePipelineState> tmp_pipe;
 static id<MTLComputePipelineState> dn_pipe;  /* slice 2: the 5 x 5 filter (rm_rtp_denoise), made with the accumulation */
@@ -434,14 +434,16 @@ rmb_rtdir_set_dlights(const rm_rtdir_dlight_t *d, int n)
 int
 rmb_rtdir_prepare(unsigned long w, unsigned long h)
 {
+	const MTLPixelFormat lf = (MTLPixelFormat)rm_hdr_light_format(rmb_hdr_on());
+
 	if (!dir_open || !trace_pipe || !counts || !lights || (w < 1) || (h < 1) || (w > 0xffffffffUL) ||
 		(h > 0xffffffffUL))
 	{
 		return 0;
 	}
 
-	/* the outputs at the render size, made again when it changes */
-	if (t_vis && t_light && (t_vis.width == w) && (t_vis.height == h))
+	/* the outputs at the render size, made again when it changes, and when r_hdr changes the light's format (HD6) */
+	if (t_vis && t_light && (t_vis.width == w) && (t_vis.height == h) && (t_light.pixelFormat == lf))
 	{
 		return 1;
 	}
@@ -454,7 +456,7 @@ rmb_rtdir_prepare(unsigned long w, unsigned long h)
 		d.storageMode = MTLStorageModePrivate;
 		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
 		RMB_RTDIR_SET(t_vis, [rmb_device newTextureWithDescriptor:d]);
-		d.pixelFormat = MTLPixelFormatRGBA16Unorm;
+		d.pixelFormat = lf;
 		RMB_RTDIR_SET(t_light, [rmb_device newTextureWithDescriptor:d]);
 
 		if (!t_vis || !t_light)
@@ -519,6 +521,8 @@ rmb_rtdir_new_samples(void)
 int
 rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 {
+	const MTLPixelFormat lf = (MTLPixelFormat)rm_hdr_light_format(rmb_hdr_on());
+
 	tview_set = 0;
 
 	/* off: no history is kept, and the trace's light is the resolve's */
@@ -573,8 +577,8 @@ rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			}
 		}
 
-		/* made again when the render size changes, the old ones released first */
-		if (!t_acc || (t_acc.width != w) || (t_acc.height != h))
+		/* made again when the render size or the light's format (r_hdr, HD6) changes, the old ones released first */
+		if (!t_acc || (t_acc.width != w) || (t_acc.height != h) || (t_acc.pixelFormat != lf))
 		{
 			MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
 					width:w height:h mipmapped:NO];
@@ -587,7 +591,7 @@ rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			d.pixelFormat = MTLPixelFormatRG32Uint;
 			RMB_RTDIR_SET(t_key[0], [rmb_device newTextureWithDescriptor:d]);
 			RMB_RTDIR_SET(t_key[1], [rmb_device newTextureWithDescriptor:d]);
-			d.pixelFormat = MTLPixelFormatRGBA16Unorm;
+			d.pixelFormat = lf;
 			RMB_RTDIR_SET(t_acc, [rmb_device newTextureWithDescriptor:d]);
 
 			if (!t_hist[0] || !t_hist[1] || !t_key[0] || !t_key[1] || !t_acc)
@@ -622,6 +626,7 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 	}
 
 	view = *v;
+	view.sun[3] = rm_hdr_light_max(rmb_hdr_on());   /* HD6: the light's limit, t_light's format's */
 
 	/* the kernel reads no light past the buffer */
 	if (view.nlights > nlights)
@@ -1009,6 +1014,8 @@ rmb_rtdir_accumulate(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 
 			[ce setBuffer:counts offset:(NSUInteger)slot * RMB_RTDIR_COUNTS * sizeof(uint32_t) atIndex:2];
 			[ce setBytes:&on length:sizeof(on) atIndex:3];
+			/* HD6: the light's limit, for this kernel and the filter */
+			[ce setBytes:&view.sun[3] length:sizeof(view.sun[3]) atIndex:4];
 			slot_counted[slot] = on ? fno : 0;
 		}
 
