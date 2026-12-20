@@ -125,21 +125,20 @@ mtl_rtsun_ndotl(mtl_rtao_v3_t n, mtl_rtao_v3_t l)
  * 1) of class MTL_RTSUN_C_LIT, base (its light: the lightmap sample, or
  * RT5's lightmap x AO) plus sun (sky_color x r_rt_sunscale, a channel)
  * times vis (the 8-bit visibility, 0 to 1) times ndotl, each channel at
- * most 1 (the 16-bit store's); its alpha kept. Every other pixel's light
- * as it was, bit for bit.
+ * most lim (mtl_light_clamp, HD6: 1, the 16-bit store's, on the stock
+ * path); its alpha kept. Every other pixel's light as it was, bit for bit.
  */
 static inline mtl_rgba_t
 mtl_rtsun_light(mtl_rgba_t base, unsigned material, unsigned cls, float vis, float ndotl, float sr, float sg,
-		float sb)
+		float sb, float lim)
 {
 	if ((material == 1u) && (cls == MTL_RTSUN_C_LIT))
 	{
 		const float k = vis * ndotl;
-		const float r = base.r + sr * k, g = base.g + sg * k, b = base.b + sb * k;
 
-		base.r = (r < 1.0f) ? r : 1.0f;
-		base.g = (g < 1.0f) ? g : 1.0f;
-		base.b = (b < 1.0f) ? b : 1.0f;
+		base.r = mtl_light_clamp(base.r + sr * k, lim);
+		base.g = mtl_light_clamp(base.g + sg * k, lim);
+		base.b = mtl_light_clamp(base.b + sb * k, lim);
 	}
 
 	return base;

@@ -44,15 +44,18 @@ check-metal-shim.sh
 check-metal-struct-copies.sh
 check-metalfx-report.sh
 check-mode-size.sh
+check-no-putenv.sh
 check-no-tracked-memory.sh
 check-outpath-refusal.sh
 check-pin-chars.sh
 check-pins-latch.sh
 check-pins-prune.sh
 check-pins.sh
+check-player-only-commands.sh
 check-pre-commit-hook.sh
 check-pre-push-hook.sh
 check-prune-branches.sh
+check-qfopen-sites.sh
 check-ref-metal.sh
 check-refrecord.sh
 check-removed-deps.sh
@@ -66,6 +69,7 @@ check-sanitizer-options.sh
 check-savegame-tables.sh
 check-scenario-parsers.sh
 check-script-imports.sh
+check-sdl-dynapi.sh
 check-static-modules.sh
 check-stop-invariants.sh
 check-supervise.sh
