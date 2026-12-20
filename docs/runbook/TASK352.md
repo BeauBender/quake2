@@ -99,15 +99,46 @@ it expects the safe rectangle as before.
 
 ## The simulator run
 
-`scripts/ios-sim.sh smoke` on an iPhone 17 (iOS 27.2) with the synthetic data, on
-2026-12-19, ended with `smoke ok`:
+`scripts/ios-sim.sh smoke` on an iPhone 17 (iOS 27.3) with the synthetic data, on
+2026-12-19 at commit c3bb36d98, ended with `smoke ok`:
 
 ```
-drawable 2250x1146, screen 2622x1206, frame 2622x1206, safe area 2622 1206 186 0 186 60,
-outside 0, against the frame 0 of 3162132 differ
+drawable 2250x1146, screen 2622x1206, frame 2622x1206 354509,
+safe area 2622 1206 186 0 186 60, app.png (turn none) outside 0 inside 2567872/2578500,
+against the frame 0 of 3162132 differ (largest 0), vid_restarts 0
 ```
 
 So viddef is the safe rectangle, the frame is the window, and the simulator's screen is
 that frame pixel for pixel. The synthetic data has no map: the run shows the console and
 the touch controls inside the safe rectangle and black strips, and not a world in
-them. No run of this branch has drawn a world on an iPhone yet.
+them.
+
+The world was drawn in the simulator with the retail data, on the same day and at the
+same commit. The pictures are not in the repository.
+
+On the iPhone Duo, two pictures of each display were compared, one from the commit
+before this change and one from after it, with the weapon hidden (`cl_gun 0`):
+
+| display | pixels inside the safe rectangle that differ | pixels outside it that are lit (not pure black) |
+| --- | --- | --- |
+| inner, 2853x2007, iOS 27.2 | 245 of 5434965, by at most 1 of 255 | all 291006; before, none |
+| outer, 2034x1398, iOS 27.3 | 292 of 2309472, by at most 8 of 255; 6 of them, scattered, by more than 1 | 533339 of 534060; before, none |
+
+On the iPhone 17 the world reaches the side and bottom edges, and the HUD and the
+touch controls lie inside the safe rectangle.
+
+The iPhone Duo on iOS 27.3 was also unfolded and then folded with the game running.
+The log has `Drawable size: 2853x1905 (live)` and then
+`Drawable size: 1782x1296 (live)`, and the world filled the display after each. After
+the fold the device was the other way up, so the inset of 252 pixels was on the right.
+
+On the inner display the bottom strip is black at `viewsize 80` and behind a
+cinematic. Behind the main menu it holds the faded world.
+
+On the outer display (iOS 27.3), under water in the pool of `base1`, the tint and the
+warped view reach every edge, the insets included. The loading plaque over the last
+view was shown with the `loading` console command while `base1` ran, and the world
+reaches every edge behind it.
+
+These were not run: a real iPhone, and the ray-traced effects with an inset on a
+device. The comparison of pixels on macOS is still to do.
