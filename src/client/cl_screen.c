@@ -28,8 +28,7 @@
 #include "header/client.h"
 #include "header/upscale.h"
 #include "input/header/input.h"
-#include "menu/header/vidrules.h"
-#include "menu/header/optsearch.h"
+#include "header/perfdisplay.h"
 
 static float scr_con_current; /* aproaches scr_conlines at scr_conspeed */
 static float scr_conlines; /* 0.0 to 1.0 lines of console to display */
@@ -430,20 +429,20 @@ SCR_Sky_f(void)
 
 /*
  * TASK334: steps the performance display, the video menu's item, to its
- * next value (vidrules.h), skipping the Metal HUD off ref_metal, so that
+ * next value (perfdisplay.h), skipping the Metal HUD off ref_metal, so that
  * a key or a button can be bound to it. Writes cl_showfps and metal_hud.
  */
 static void
 SCR_PerfDisplayNext_f(void)
 {
-	const int next = VidRules_PerfNext(VidRules_PerfIndex(cl_showfps->value,
+	const int next = PerfDisplay_Next(PerfDisplay_Index(cl_showfps->value,
 			Cvar_VariableValue("metal_hud")), Cvar_VariableString("vid_renderer"));
 	float showfps, hud;
 
-	VidRules_PerfValues(next, &showfps, &hud);
+	PerfDisplay_Values(next, &showfps, &hud);
 	Cvar_SetValue(cl_showfps->name, showfps);   /* cl_showfps; the unit tests give it another name */
 	Cvar_SetValue("metal_hud", hud);
-	Com_Printf("performance display: %s\n", VidRules_PerfName(next));
+	Com_Printf("performance display: %s\n", PerfDisplay_Name(next));
 }
 
 void
@@ -546,18 +545,15 @@ SCR_DrawUpscale(void)
 static void
 SCR_DrawOptimize(void)
 {
-	const char *before[RTPRESET_MAXROWS], *after[RTPRESET_MAXROWS];
-	char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN];
 	const float scale = SCR_GetConsoleScale();
-	vidoptres_in_t in;
 	int n;
 
-	if (!Optimize_Running() || (cls.key_dest == key_menu))
+	if (cls.key_dest == key_menu)
 	{
 		return;
 	}
-	Optimize_View(&in, before, after);
-	n = VidRules_OptimizeText(&in, lines);
+	n = M_OptimizeText(lines);
 	for (int i = 0; i < n; i++)
 	{
 		/* below the console's notify lines */

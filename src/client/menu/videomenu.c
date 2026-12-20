@@ -33,6 +33,7 @@
 #include "../../client/menu/header/qmenu.h"
 #include "header/qmenu.h"
 #include "header/vidrules.h"
+#include "../header/perfdisplay.h"
 #include "header/optsearch.h"
 
 extern void M_ForceMenuOff(void);
@@ -2124,13 +2125,13 @@ static const char *s_perf_names[VIDPERF_COUNT + 1];
 static void
 PerfDisplayChanged(void *unused)
 {
-	const vidrule_t r = VidRules_PerfMode(s_perf_list.curvalue, s_built_renderer);
+	const perfmode_t r = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer);
 	float showfps, hud;
 
 	s_perf_list.generic.statusbar = r.text;
 	if (r.enabled)
 	{
-		VidRules_PerfValues(s_perf_list.curvalue, &showfps, &hud);
+		PerfDisplay_Values(s_perf_list.curvalue, &showfps, &hud);
 		Cvar_SetValue("cl_showfps", showfps);
 		Cvar_SetValue("metal_hud", hud);
 	}
@@ -2141,10 +2142,10 @@ PerfDisplayInit(int y)
 {
 	for (int m = 0; m < VIDPERF_COUNT; m++)
 	{
-		const vidrule_t r = VidRules_PerfMode(m, s_built_renderer);
+		const perfmode_t r = PerfDisplay_Mode(m, s_built_renderer);
 
 		snprintf(s_perf_text[m], sizeof(s_perf_text[m]), r.enabled ? "%s" : "%s (%s)",
-			VidRules_PerfName(m), r.text);
+			PerfDisplay_Name(m), r.text);
 		s_perf_names[m] = s_perf_text[m];
 	}
 	s_perf_names[VIDPERF_COUNT] = NULL;
@@ -2156,9 +2157,9 @@ PerfDisplayInit(int y)
 	s_perf_list.generic.y = y;
 	s_perf_list.generic.callback = PerfDisplayChanged;
 	s_perf_list.itemnames = s_perf_names;
-	s_perf_list.curvalue = VidRules_PerfIndex(Cvar_VariableValue("cl_showfps"),
+	s_perf_list.curvalue = PerfDisplay_Index(Cvar_VariableValue("cl_showfps"),
 			Cvar_VariableValue("metal_hud"));
-	s_perf_list.generic.statusbar = VidRules_PerfMode(s_perf_list.curvalue, s_built_renderer).text;
+	s_perf_list.generic.statusbar = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer).text;
 }
 
 /* the presentation at apply: written when it changed to a mode that applies, then a vid_restart */
