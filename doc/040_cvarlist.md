@@ -502,18 +502,20 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   The HUD, the crosshair, the console, the menus and the touch controls
   lie inside the safe area, clear of them, and the part of the view in
   the safe area is what it would be without the rest. From iOS 26 the
-  safe area here is the system's, moved in where that is needed to be
-  clear of the rounded corners. Before iOS 26 it is the system's alone.
-  At a `viewsize` below `100`, and behind a cinematic and the full
-  console, the screen outside the safe area is black. Behind the
-  loading plaque it shows the last view, as on an ordinary level
-  change, and it is black only when the plaque follows a cinematic. A
-  screenshot is the whole screen. So `r_mode` (always `-2` there),
-  `vid_fullscreen` (always `2`), `vid_displayindex` (one screen),
-  `vid_highdpiaware` (always on) and `r_vsync` (a layer is always
-  presented in step with the display) have no effect: the engine sets
-  the first two itself when it starts the video, and the video menu
-  shows the mode, fullscreen, display, vertical sync and renderer
+  safe area here is the system's, moved in where the system asks for
+  room at the sides for the rounded corners. On an iPhone with a sensor
+  housing it asks for none, and a sliver at each top corner (28 pixels
+  on an iPhone 17) stays under the curve. Before iOS 26 the safe area
+  is the system's alone. At a `viewsize` below `100`, and behind a
+  cinematic and the full console, the screen outside the safe area is
+  black. Behind the loading plaque it shows the last view, as on an
+  ordinary level change, and it is black only when the plaque follows a
+  cinematic. A screenshot is the whole screen. So `r_mode` (always `-2`
+  there), `vid_fullscreen` (always `2`), `vid_displayindex` (one
+  screen), `vid_highdpiaware` (always on) and `r_vsync` (a layer is
+  always presented in step with the display) have no effect: the engine
+  sets the first two itself when it starts the video, and the video
+  menu shows the mode, fullscreen, display, vertical sync and renderer
   items greyed with their reasons. A change of the safe area, as in a
   turn between the two landscape positions, is followed on the next
   frame, with no restart of the video.
