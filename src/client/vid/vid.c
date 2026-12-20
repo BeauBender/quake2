@@ -255,7 +255,9 @@ void VID_WriteScreenshot(int width, int height, int comp, const void* data)
 		return;
 	}
 
-	// FS_InitFilesystem() made sure the screenshots dir exists.
+	// The screenshots dir was made at start-up, but after a switch to a game
+	// whose directory could not be made it may be missing; the write then
+	// fails with its own message.
 
 	if (argc > 1 && (argc > 2 || Q_stricmp(Cmd_Argv(1), "tga") != 0))
 	{

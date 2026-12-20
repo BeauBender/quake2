@@ -103,6 +103,10 @@ fsLink_t *fs_links = NULL;
 fsSearchPath_t *fs_searchPaths = NULL;
 fsSearchPath_t *fs_baseSearchPaths = NULL;
 
+/* FS_InitFilesystem has returned: from now on a game directory that
+   cannot be made is a message, no longer the end of the engine (FIX266) */
+static qboolean fs_started = false;
+
 /* Pack formats / suffixes. */
 fsPackTypes_t fs_packtypes[] = {
 	{"pak", PAK}
@@ -316,12 +320,27 @@ FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
  *
  * Nothing is removed again: the directories made so far are empty and the
  * caller's own file is not made. A caller says what failed and carries on
- * (tests/check-create-path-callers.sh).
+ * (tests/check-create-path-callers.sh). FS_CreatePathTryKept is the same
+ * for a caller that removes what it made.
  */
 qboolean
 FS_CreatePathTry(const char *path)
 {
+	return FS_CreatePathTryKept(path, NULL);
+}
+
+/*
+ * FS_CreatePathTry, with there not NULL: on false the directories this call
+ * made are removed again, and on true there gets the length of the part
+ * of path that was there, for FS_RemoveCreatedPath when the caller's own
+ * file cannot be made (the shape of FS_CreatePathChecked). A link to a
+ * directory is a directory here, as in FS_CreatePathTry.
+ */
+qboolean
+FS_CreatePathTryKept(const char *path, size_t *there)
+{
 	char dir_path[MAX_OSPATH];
+	size_t kept = 0;
 
 	if (path == NULL)
 	{
@@ -341,14 +360,30 @@ FS_CreatePathTry(const char *path)
 		return false;
 	}
 
-	return FS_MakeDirs(dir_path, 0, false, NULL);
+	if (!there)
+	{
+		return FS_MakeDirs(dir_path, 0, false, NULL);
+	}
+
+	if (!FS_MakeDirs(dir_path, 0, false, &kept))
+	{
+		/* dir_path ends at the component that failed, which was not
+		   made: it stands where the file's name would */
+		FS_RemoveCreatedPath(dir_path, kept);
+		return false;
+	}
+
+	*there = kept;
+	return true;
 }
 
 /*
  * FS_CreatePathTry for the build of the search path, at the start and again
  * when the game cvar changes, which a server can do (FS_GameDirValid checks
- * the name first): a directory that cannot be made ends the engine. A
- * refused ".." component is the warning alone.
+ * the name first). After start-up a game directory that cannot be made takes
+ * the FS_CreatePathTry branch in FS_BuildGameSpecificSearchPath; the fatal
+ * call remains only for a write root that has vanished. A refused ".."
+ * component is the warning alone.
  */
 void
 FS_CreatePath(const char *path)
@@ -360,7 +395,8 @@ FS_CreatePath(const char *path)
 }
 
 /*
- * The directories FS_CreatePathChecked made for path: those below its
+ * The directories FS_CreatePathChecked or FS_CreatePathTryKept made for
+ * path: those below its
  * first there bytes, deepest first, each only while it is empty.
  */
 void
@@ -2151,13 +2187,36 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		}
 	}
 
-	// Create the game directory.
-	Sys_Mkdir(fs_gamedir);
+	// Create the game directory and, since the render dll
+	// doesn't link the filesystem stuff, its screenshot directory.
+	if (!fs_started)
+	{
+		/* start-up (+set game x): a failure ends the engine, as it
+		   always did */
+		Sys_Mkdir(fs_gamedir);
 
-	// We need to create the screenshot directory since the
-	// render dll doesn't link the filesystem stuff.
-	Com_sprintf(path, sizeof(path), "%s/scrnshot", fs_gamedir);
-	Sys_Mkdir(path);
+		Com_sprintf(path, sizeof(path), "%s/scrnshot", fs_gamedir);
+		Sys_Mkdir(path);
+	}
+	else
+	{
+		/* After start-up the name comes from the game cvar, which
+		   server text and the serverdata packet set, and the write
+		   root may hold a file of that name (the executable, a
+		   renderer library, the console history) or not be
+		   writable (FIX266). A failure is reported and the switch
+		   goes on: the game stays in force and fs_gamedir stays
+		   <root>/<game>, where nothing can be written, so each
+		   writer there reports its own failure. What the other
+		   search paths hold for the game is read as usual. */
+		Com_sprintf(path, sizeof(path), "%s/scrnshot/", fs_gamedir);
+
+		if (!FS_CreatePathTry(path))
+		{
+			Com_Printf("Couldn't make the game directory %s: a file of that name is there or it cannot be written.\n",
+				fs_gamedir);
+		}
+	}
 
 	// the gamedir has changed, so read in the corresponding configs
 	Qcommon_ExecConfigs(false);
@@ -2340,6 +2399,8 @@ FS_InitFilesystem(void)
 
 	// Debug output
 	Com_Printf("Using '%s' for writing.\n", fs_gamedir);
+
+	fs_started = true;
 }
 
 
@@ -2350,4 +2411,5 @@ FS_ShutdownFilesystem(void)
 	fs_rawPath = FS_FreeRawPaths(fs_rawPath, NULL);
 
 	fs_baseSearchPaths = NULL;
+	fs_started = false;
 }
