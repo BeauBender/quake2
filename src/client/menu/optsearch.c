@@ -677,10 +677,16 @@ Better(const optsearch_t *s, int a, int b)
 	return (fabsf(d) >= OPT_BAND * s->in.target_ms) && (d < 0);
 }
 
+int
+OptSearch_Meets(float stat_ms, float target_ms)
+{
+	return stat_ms <= target_ms;
+}
+
 static int
 Pass(const optsearch_t *s, int i)
 {
-	return s->meas[i].stat_ms <= s->in.target_ms;
+	return OptSearch_Meets(s->meas[i].stat_ms, s->in.target_ms);
 }
 
 static void
