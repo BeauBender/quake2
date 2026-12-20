@@ -30,13 +30,15 @@ it opened a controller, with the pure parts in `src/client/input/padmap.c`:
   `precache` runs `CL_RegisterSounds`, which calls `IN_Update` (`cl_parse.c`), and the countdown there runs
   `IN_Controller_Init`. Filling then would make the bindings the server's, so `Key_PadAutoBind` only marks the
   fill pending. `Key_PadAutoBindPending`, called at the start of every `IN_Update`, runs it at the first call
-  outside server text, if a controller is still open (the physical test and `PadMap_AutoWanted` are asked
-  again then); with no controller open the pending fill is dropped, and the next open asks again.
+  outside server text, if a controller is still open (the physical test and the judge in `Key_PadDefaultsFill`
+  are asked again then); with no controller open the pending fill is dropped, and the next open asks again.
   (`vid_restart` does not reopen input, so it is not such a path.)
 - **The configs run first**: `Qcommon_ExecConfigs` (`exec default.cfg`, `config.cfg`, `autoexec.cfg`) runs
   before `CL_Init`, and so before the first `IN_Controller_Init`.
 
 ### The iOS touch defaults
+
+2026-12-18 (FIX386): stale. TASK342 merged the tables: `Touch_DefaultBind` is gone, and `Key_DefaultPadBinds` writes the touch keys through `Key_PadDefaultsWrite` with `PADDEF_FIRST_START`. The paragraph below is as TASK333 wrote it.
 
 They stay separate and unchanged: `Touch_DefaultBind` still binds, on a fresh start of iOS, tvOS and visionOS
 (`Key_DefaultPadBinds`), the nine keys the touch controls press. The controller table holds those nine keys with
@@ -65,7 +67,9 @@ With the module: `yq2test: 8 tests, 0 failed`.
 - `PadMap_DefaultFor`: never found; always the first entry.
 - `PadMap_Untouched`: an empty binding counted; the first gamepad key, the `_ALT` keys, the last key skipped; a
   key with no default allowed; a changed default allowed; always true.
-- `PadMap_AutoWanted`: each of `joy_autobind`, physical and untouched ignored.
+- `PadMap_AutoWanted`: each of `joy_autobind`, physical and untouched ignored. 2026-12-15: TASK342 removed
+  `PadMap_AutoWanted` and these three mutants: it had no caller after FIX383 moved the judge into
+  `Key_PadDefaultsFill` (`keybind.c`), whose `keybind_pad_autobind_*` tests hold the three cases.
 - `PadMap_StyleName`: the SDL style not refused; a style past the end not refused; the face range taking the
   d-pad or losing the south button; the trigger range taking an `_ALT` key, or no triggers; the paddle range
   taking the touchpad, or losing MISC1; an empty name (Start) returned.

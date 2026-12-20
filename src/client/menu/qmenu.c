@@ -26,6 +26,9 @@
 
 #include <string.h>
 #include <ctype.h>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 #include "../header/client.h"
 #include "header/qmenu.h"
 
@@ -551,10 +554,13 @@ Menu_DrawStatusBar(const char *string)
 		Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 4);
 		Menu_DrawString(col, VID_HEIGHT / scale - 8, string);
 	}
+#if !defined(__APPLE__) || !TARGET_OS_IOS
+	/* on iPhone and iPad the dimmed world goes on below the menu's rectangle: the empty bar was a black line over it (FIX421) */
 	else
 	{
 		Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0);
 	}
+#endif
 }
 
 /*

@@ -116,7 +116,7 @@ rm_rtm_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, dl, self, t);
 		const float3 open = rm_rtdir_open(v, px, pt, n, ias, inst, tmat, ntris, tile, t);
 		const float3 bounce = rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t);
-		const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure), open + bounce, v.show);
+		const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);
 
 		/* the history where the pixel was, under the model's key and its shading point's distance */
 		const uint k = mtl_rtmt_key(f);
@@ -126,8 +126,8 @@ rm_rtm_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		const uint2 hk = r.ok ? key_in.read(uint2(r.x, r.y)).xy : uint2(0u);
 		const float4 hl = r.ok ? hist_in.read(uint2(r.x, r.y)) : float4(0.0f);
 		const mtl_rtp_rgba_t hv = { hl.r, hl.g, hl.b, hl.a };
-		const uint rej = mtl_rtp_reject(tv.reset, r.ok, dist, as_type<float>(hk.x), tv.move, k, hk.y, hv);
-		const mtl_rtp_px_t q = mtl_rtmt_pixel(rej, mtl_rtm_v3(l.r, l.g, l.b), hv, tv.alpha);
+		const uint rej = mtl_rtp_reject(tv.reset, r.ok, dist, as_type<float>(hk.x), tv.move, k, hk.y, hv, v.sun.w);
+		const mtl_rtp_px_t q = mtl_rtmt_pixel(rej, mtl_rtm_v3(l.r, l.g, l.b), hv, tv.alpha, v.sun.w);
 
 		/* gl1's model colour of the blend; the history keeps the blended light */
 		light_out.write(rm_rtm_out(float3(q.out.r, q.out.g, q.out.b), f, p, tabs), px);

@@ -468,9 +468,9 @@ test_factor(void)
 			for (e = 0; e < 3; e++)
 			{
 				const float sc = (envs[e] == MTL_LM_COMBINE) ? frand(1, 4) : 1;
-				const mtl_rgba_t off = mtl_gb_resolve(d, lm, MTL_GB_MAT_WORLD, envs[e], sc);
+				const mtl_rgba_t off = mtl_gb_resolve(d, lm, MTL_GB_MAT_WORLD, envs[e], sc, 1.0f);
 				const mtl_rgba_t on = mtl_gb_resolve(d, mtl_rtao_light(lm, MTL_GB_MAT_WORLD, f), MTL_GB_MAT_WORLD,
-						envs[e], sc);
+						envs[e], sc, 1.0f);
 
 				ok = ok && (on.r >= fl * off.r - 1e-6f) && (on.g >= fl * off.g - 1e-6f) && (on.b >= fl * off.b - 1e-6f);
 				ok = ok && (on.r <= off.r + 1e-6f) && (on.g <= off.g + 1e-6f) && (on.b <= off.b + 1e-6f);
