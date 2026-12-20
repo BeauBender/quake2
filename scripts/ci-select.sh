@@ -25,7 +25,8 @@
 #   fast     every other candidate, a "fast" line or no line at all, so a
 #            check the map does not name still runs, in the fast job.
 # fast, fast2 and ios do not depend on the change. harness does:
-#   - with <changed> -, every harness check;
+#   - with <changed> -, every harness check; the map must name at least one
+#     harness check among the candidates, or the script exits 2 (fail closed, FIX337);
 #   - otherwise every harness check when the list holds no path, when it is
 #     not ended by a NUL, or when one path is the map or tests/ci-checks.txt
 #     (but see "Added lines" below),
@@ -72,7 +73,8 @@
 # digit, "." or "_", so no glob matches every path.
 #
 # Exits 2 on a usage error, an unreadable map or changes file, or a map that
-# breaks a rule above, and prints nothing on standard output then: the
+# breaks a rule above (this includes group harness when the map names no
+# harness check among the candidates, FIX337), and prints nothing on standard output then: the
 # caller runs every candidate. Exits 2 too when the answer cannot be written
 # (FIX320: a closed standard output, a full disk); part of it may be there
 # then, so a caller takes the status first.
@@ -295,6 +297,16 @@ mutes() {
 	count=$_o
 }
 
+# One doubt, for the local gate and for CI (FIX337): a map that gives the
+# harness group no candidate is a map that chooses no harness check for every
+# path, which is no answer: fail, and the caller runs every check
+if [ "$group" = harness ]; then
+	nh=0
+	for ((j = 0; j < ${#cand[@]}; j++)); do
+		[ "${cgrp[j]}" = harness ] && nh=$((nh + 1))
+	done
+	[ "$nh" -gt 0 ] || die "the map names no harness check among the candidates (fail closed)"
+fi
 every=1
 sel=" "
 msel=" "

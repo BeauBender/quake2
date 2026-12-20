@@ -22,7 +22,9 @@
  * overlay (src/client/input/touch.c: Touch_ToViddef) both follow: the insets
  * in pixels from SDL's safe rectangle, each edge rounded to the nearest pixel
  * and kept in the window, and the present, which puts the frame 1:1 on the
- * bottom-left corner of the rectangle and copies only the overlap. Header-only:
+ * bottom-left corner of the rectangle and copies only the overlap. On iPhone and
+ * iPad the frame is the window, and viddef lies at that place in it (TASK352,
+ * rm_frame_layout). Header-only:
  * static inline code compiled into each module on its own, so neither links a
  * symbol of the other and no module API changes. No Metal, no SDL, no engine
  * state. tests/metal/rm_safe_area_parity_test.c links both callers and holds
