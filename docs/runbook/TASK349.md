@@ -1,9 +1,9 @@
 # TASK349: the iPhone Duo's inner display in landscape, measured
 
-The inner display's window is 951x669 points at density 3, with insets 0 / 0 / 0 / 34 (left, top, right,
+On the iPhone Duo simulator the inner display's window is 951x669 points at density 3, with insets 0 / 0 / 0 / 34 (left, top, right,
 bottom), and `forms[]` in `tests/unit/test_touch.c` ([TASK277](TASK277.md)) now has a row for it. The touch
-form-factor tests loop over the table, so they run it: no button is below 44 points and no zone lies
-outside the safe rectangle.
+form-factor tests loop over the table, so they run it: no button is below 44 points at the
+default size (scale 1) and no zone lies outside the safe rectangle.
 
 Measured 2026-12-19 with Xcode 27.3 (27C47), device type iPhone Duo (`iPhone19,4`), runtime iOS 27.2
 (24B91016s). The app is the one built at d93b31f2e, this time with real game data, started with `+map
@@ -12,7 +12,7 @@ base1`, in Device Hub (Xcode 27.3 has no Simulator.app; Device Hub is its window
 ## The log
 
 While the game ran, the owner pressed the "fully open" button, the rightmost of the three fold buttons in
-Device Hub's bar. The game moved to the inner display live:
+Device Hub's bar. The game moved to the inner display live (a selection of the log's lines):
 
 ```
 Display 5: "5", 669x951 points at 678,0

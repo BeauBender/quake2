@@ -18,7 +18,7 @@ Xcode 27.2, 2026-11-30, from `scripts/ios-sim.sh run` with the synthetic data an
 | iPhone 17 | 874x402 | 3 | 62 / 0 / 62 / 20 | simulator, this card (equal to TASK172's) |
 | iPhone 18 Pro Max | 956x440 | 3 | 62 / 0 / 62 / 20 | simulator, this card |
 | iPhone Duo, outer display | 678x466 | 3 | 84 / 0 / 0 / 34 | the TASK172 runbook; this card's run could not take the simulator's screenshot of this device type, so no new log |
-| iPhone Duo, inner display | 951x669 | 3 | 0 / 0 / 0 / 34 | the TASK349 runbook: the app's own `Screen:` line on the device, folded fully open in Device Hub, 2026-12-19 |
+| iPhone Duo, inner display | 951x669 | 3 | 0 / 0 / 0 / 34 | the TASK349 runbook: the app's own `Screen:` line on the simulator, folded fully open in Device Hub, 2026-12-19 |
 | iPad mini (A20 Pro) | 1158x756 | 2 | 0 / 0 / 0 / 20 | simulator, this card |
 | iPad Pro 11-inch (M5) | 1210x834 | 2 | 0 / 0 / 0 / 20 | simulator, this card |
 | iPad Pro 13-inch (M5) | 1376x1032 | 2 | 0 / 0 / 0 / 20 | simulator, this card |

@@ -91,6 +91,23 @@ main(void)
 		rm_safe_insets(W->sx, W->sy, W->sw, W->sh, W->density, W->pw, W->ph, &in);
 		CHECK(rm_present_region_in(W->tw, W->th, W->pw, W->ph, &in, &p), "%s: no present region", W->name);
 
+		/* iPhone and iPad (TASK352): with viddef the safe rectangle the frame is the window, and viddef is drawn at the same place */
+		{
+			rm_layout_t l;
+			rm_viewport_t v;
+
+			memset(&l, 0, sizeof(l));
+			CHECK(rm_frame_layout(W->tw, W->th, W->pw, W->ph, &in, 1, &l), "%s: no frame", W->name);
+
+			/* the frame is the window with no inset left for the present: viddef is drawn at its place in it */
+			if ((l.w == W->pw) && (l.h == W->ph) && !(l.present.left || l.present.top || l.present.right || l.present.bottom))
+			{
+				rm_2d_rect(l.w, l.h, &l.place, &v);
+				CHECK((v.x == p.dst_x) && (v.y == p.dst_y - p.src_y) && (v.w == W->tw) && (v.h == W->th),
+					"%s: viddef drawn at %g %g, shown at %d %d", W->name, v.x, v.y, p.dst_x, p.dst_y - p.src_y);
+			}
+		}
+
 		for (z = 0; z < sizeof(zones) / sizeof(zones[0]); z++)
 		{
 			touch_rect_t r, d;
