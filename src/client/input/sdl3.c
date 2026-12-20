@@ -49,6 +49,7 @@
 #include "header/touch.h"
 #include "../header/keyboard.h"
 #include "../header/client.h"
+#include "../refresh/metal/common/rm_safe_window.h"
 
 // ----
 
@@ -1074,7 +1075,7 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 		return false;
 	}
 
-	if (!SDL_GetWindowSafeArea(win, &r) || r.w <= 0 || r.h <= 0)
+	if (!rm_safe_window(win, &r) || r.w <= 0 || r.h <= 0)
 	{
 		r.x = r.y = 0;
 		r.w = *w;
@@ -1852,6 +1853,12 @@ IN_Update(void)
 		}
 
 		look_restart = look_delta = false;
+	}
+
+	/* the corner-aware insets can move with no event of SDL's (FIX421); not in a pin run, as for the events above */
+	if (IN_InputOpen())
+	{
+		GLimp_ScreenEvent();
 	}
 #endif
 

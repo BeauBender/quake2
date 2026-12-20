@@ -1240,6 +1240,12 @@ $(BUILDDIR)/ref_metal/%.o: %.c
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) -c $(CFLAGS) $(REFMETAL_DEPFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
 
+# rm_sdl.c asks UIKit for the corner-aware insets on iPhone and iPad (common/rm_safe_window.h), so it is Objective-C in
+# the iOS mode: there, and on tvOS and visionOS too, which do not need it
+ifeq ($(IOS_MODE),1)
+$(BUILDDIR)/ref_metal/src/client/refresh/metal/rm_sdl.o : CFLAGS += -x objective-c
+endif
+
 $(BUILDDIR)/ref_metal/%.o: %.m
 	@if [ -z $(QUIET) ]; then\
 		echo "===> CC $<";\

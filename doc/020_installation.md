@@ -844,14 +844,18 @@ pointer reaches the edge (*docs/runbook/FIX374.md*).
 
 The iPhone Duo is a foldable with an outer and a larger inner display. The
 window follows a change of its size or of its safe area (the part of the
-screen clear of the sensor housing, the status bar and the home indicator)
-while the game runs, with no `vid_restart`: the drawable, the 3D view, the
-HUD, the console, the menus and the touch controls are laid out again on
-the next frame, and each inset is taken on its own, since the two sides
-need not be equal. The view is never narrower than `fov` across, so in a
-tall window the whole 4:3 view stays in the picture and more shows above
-and below it (*docs/runbook/TASK172.md*). The same path runs on an iPad
-when the home indicator's inset moves after a turn between the two
+screen clear of the sensor housing, the status bar, the home indicator and,
+from iOS 26, the rounded corners, *docs/runbook/FIX421.md*) while the game
+runs, with no `vid_restart`: the drawable, the 3D view, the HUD, the
+console, the menus and the touch controls are laid out again on the next
+frame. Each of the system's insets is taken on its own, since the two sides
+need not be equal. Only the move for the rounded corners ties them
+together: both sides go in by the smaller of the two that the system asks
+for, unless the safe area has a side further in already, and the top and
+the bottom go in as far. The view is never narrower than `fov` across, so
+in a tall window the whole 4:3 view stays in the picture and more shows
+above and below it (*docs/runbook/TASK172.md*). The same path runs on an
+iPad when the home indicator's inset moves after a turn between the two
 landscape orientations.
 
 On 2026-12-19 the iPhone Duo simulator with iOS 27.3 was unfolded and then

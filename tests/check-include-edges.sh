@@ -77,6 +77,7 @@ root=${1:-.}
 #allow src/client/input/padmap.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/input/sdl3.c | src/client/header/keyboard.h | the key names and numbers, shared by the input and video layers
 #allow src/client/input/sdl3.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
+#allow src/client/input/sdl3.c | src/client/refresh/metal/common/rm_safe_window.h | the one reader of SDL's safe area with the corner insets, shared with the Metal renderer so that all its readers agree
 #allow src/client/input/touch.c | src/client/refresh/metal/common/rm_safe_area.h | the safe-area rule, one copy shared with the Metal renderer
 #allow src/client/keybind.c | src/client/input/header/padmap.h | the input layer's API, called by the client's frame and key code
 #allow src/client/keybind.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
@@ -102,6 +103,7 @@ root=${1:-.}
 #allow src/client/sound/sdl.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/sound/sound.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/sound/wave.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
+#allow src/client/vid/glimp_sdl3.c | src/client/refresh/metal/common/rm_safe_window.h | the one reader of SDL's safe area with the corner insets, shared with the Metal renderer so that all its readers agree
 #allow src/client/vid/vid.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/vid/vid.c | src/client/header/keyboard.h | the key names and numbers, shared by the input and video layers
 #allow src/client/vid/vid.c | src/client/header/upscale.h | VID_CheckChanges calls CL_UpscaleShutdown (TASK331); the vid layer calls a feature until the client job seam of AR-08 lands

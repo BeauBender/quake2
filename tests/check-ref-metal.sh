@@ -5684,6 +5684,110 @@ done
 fi
 seg 14 ", tone-map order and probe cancel held, $hdr_mutants order mutants refused"
 
+# FIX421: the four places that put the view and the 2D layer of TASK352 where they go. The host tests hold the
+# pure functions, and a dropped call would show only in a picture, so the calls are held here by source, as
+# hdr_order's are: ext_order <dir> prints one line per call that is gone or out of its place.
+ext_order() { # <directory of rm_main.c, rm_mesh.c and rm_draw.c>
+	hdr_flat "$1/rm_main.c" R_RenderViewSetup | grep -qE 'R_SetFrustum\([^;]*\);R_SetupGL\(\);R_ExtendFrustum\(\);$' ||
+		echo "R_RenderViewSetup does not end with R_ExtendFrustum(); after R_SetFrustum and R_SetupGL"
+	hdr_flat "$1/rm_mesh.c" R_DrawAliasModel |
+		grep -qE 'rm_weapon_projection\(wproj,[^;]*\);rm_proj_extend\(wproj,[^;]*,&view->ext\);RM_GB_JitterProj\(wproj,' ||
+		echo "R_DrawAliasModel does not go the weapon's projection on by view->ext before the jitter"
+	hdr_flat "$1/rm_draw.c" RDraw_FadeScreen |
+		grep -qE 'rmb_2d_place_set\(NULL\);rmb_draw_2d\([^;]*\);rmb_2d_place_set\(&rm_place\);$' ||
+		echo "RDraw_FadeScreen does not draw over the whole frame and set viddef's place back"
+	hdr_flat "$1/rm_main.c" RI_BeginFrame |
+		grep -qE 'rm_frame_layout\([^;]*,&l\);rm_place=l\.place;rmb_present_inset_set\(&l\.present\);rmb_2d_place_set\(&l\.place\);\}rmb_frame_begin\(' ||
+		echo "RI_BeginFrame does not set viddef's place from rm_frame_layout before the frame begins"
+	return 0
+}
+ext_mutants=0
+eout=$(ext_order "$rm_dir")
+if [ -n "$eout" ]; then
+	printf '%s\n' "$eout"
+	bad "ref_metal no longer puts the view or the 2D layer where the runbook of TASK352 says"
+fi
+if [ "$mskip" != 1 ]; then
+for em in frustum weapon fadeset fadeback begin; do
+	mkdir -p "${tmp:?}/extm"
+	cp "$rm_dir/rm_main.c" "$rm_dir/rm_mesh.c" "$rm_dir/rm_draw.c" "${tmp:?}/extm/"
+	case $em in
+		frustum) ef=rm_main.c ee='/^	R_ExtendFrustum();$/d'; want="R_RenderViewSetup does not" ;;
+		weapon) ef=rm_mesh.c ee='/^		rm_proj_extend(wproj,/d'; want="R_DrawAliasModel does not" ;;
+		fadeset) ef=rm_draw.c ee='/^	rmb_2d_place_set(NULL);$/d'; want="RDraw_FadeScreen does not" ;;
+		fadeback) ef=rm_draw.c ee='/^	rmb_2d_place_set(&rm_place);$/d'; want="RDraw_FadeScreen does not" ;;
+		begin) ef=rm_main.c ee='/^		rmb_2d_place_set(&l\.place);$/d'; want="RI_BeginFrame does not" ;;
+	esac
+	sed "$ee" "$rm_dir/$ef" > "${tmp:?}/extm/$ef"
+	mout=$(ext_order "${tmp:?}/extm")
+	if cmp -s "$rm_dir/$ef" "${tmp:?}/extm/$ef"; then
+		bad "the view and 2D place mutant ($em) changed nothing"
+	elif [ "$(printf '%s\n' "$mout" | wc -l | tr -d ' ')" != 1 ] || ! printf '%s\n' "$mout" | grep -qF "$want"; then
+		bad "the view and 2D place check does not refuse the mutant ($em) by its own line: \"$mout\""
+	else
+		ext_mutants=$((ext_mutants + 1))
+	fi
+done
+fi
+
+# FIX421: the frame, the touch controls and the record of the screen use one safe rectangle (rm_safe_window), and
+# iPhone and iPad look at it every frame. The host tests call the pure rule, so which rectangle a reader takes is
+# held here by source: safe_order <src> prints one line per reader or call that is gone or out of its place.
+safe_order() { # <src, or a directory with the same four files in it>
+	sof=$(grep -rlF 'SDL_GetWindowSafeArea(' "$1" | sed "s|^$1/||" | sort | tr '\n' ' ')
+	[ "$sof" = "client/refresh/metal/common/rm_safe_window.h " ] ||
+		echo "SDL_GetWindowSafeArea( is not in rm_safe_window.h alone, but in: $sof"
+	for so in client/refresh/metal/rm_sdl.c:RI_GetSafeInsets client/input/sdl3.c:IN_TouchSync client/vid/glimp_sdl3.c:MeasureScreen; do
+		hdr_flat "$1/${so%%:*}" "${so#*:}" | grep -qE '(&&rm_safe_window\(window|if\(!rm_safe_window\(win),&r\)' ||
+			echo "${so#*:} does not take the window's rectangle from rm_safe_window"
+	done
+	# what follows the event loop, whose closing brace is the first one a tab in
+	hdr_body "$1/client/input/sdl3.c" IN_Update |
+		awk '/^\twhile \(SDL_PollEvent\(/ { w = 1 } w == 2 { print } w == 1 && /^\t}$/ { w = 2 }' | tr -d ' \t\n' |
+		grep -qF 'if(IN_InputOpen()){GLimp_ScreenEvent();}' ||
+		echo "IN_Update does not call GLimp_ScreenEvent behind IN_InputOpen after its event loop"
+	return 0
+}
+safe_mutants=0
+sout=$(safe_order src)
+if [ -n "$sout" ]; then
+	printf '%s\n' "$sout"
+	bad "the readers of the safe area no longer agree as the runbook of FIX421 says"
+fi
+if [ "$mskip" != 1 ]; then
+for sm in direct insets touch measure nocall nogate inloop; do
+	for so in client/refresh/metal/common/rm_safe_window.h client/refresh/metal/rm_sdl.c client/input/sdl3.c client/vid/glimp_sdl3.c; do
+		mkdir -p "${tmp:?}/safem/${so%/*}"
+		cp "src/$so" "${tmp:?}/safem/$so"
+	done
+	case $sm in
+		direct) sf=client/vid/glimp_sdl3.c se='/^LogScreenAs(/,/^}/s/rm_safe_window(/SDL_GetWindowSafeArea(/'; want="SDL_GetWindowSafeArea( is not" ;;
+		insets) sf=client/refresh/metal/rm_sdl.c se='/^RI_GetSafeInsets(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="RI_GetSafeInsets does not" ;;
+		touch) sf=client/input/sdl3.c se='/^IN_TouchSync(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="IN_TouchSync does not" ;;
+		measure) sf=client/vid/glimp_sdl3.c se='/^MeasureScreen(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="MeasureScreen does not" ;;
+		nocall) sf=client/input/sdl3.c se='/^		GLimp_ScreenEvent();$/d'; want="IN_Update does not" ;;
+		nogate) sf=client/input/sdl3.c se='/^	if (IN_InputOpen())$/s/IN_InputOpen()/true/'; want="IN_Update does not" ;;
+		inloop) sf=client/input/sdl3.c se=''; want="IN_Update does not" ;;
+	esac
+	if [ "$sm" = inloop ]; then
+		awk '/^\t\tGLimp_ScreenEvent\(\);$/ { next } { print }
+			/^\twhile \(SDL_PollEvent\(/ { getline; print; print "\t\tif (IN_InputOpen())\n\t\t{\n\t\t\tGLimp_ScreenEvent();\n\t\t}" }' \
+			"src/$sf" > "${tmp:?}/safem/$sf"
+	else
+		sed "$se" "src/$sf" > "${tmp:?}/safem/$sf"
+	fi
+	mout=$(safe_order "${tmp:?}/safem")
+	if cmp -s "src/$sf" "${tmp:?}/safem/$sf"; then
+		bad "the safe-area reader mutant ($sm) changed nothing"
+	elif [ "$(printf '%s\n' "$mout" | wc -l | tr -d ' ')" != 1 ] || ! printf '%s\n' "$mout" | grep -qF "$want"; then
+		bad "the safe-area reader check does not refuse the mutant ($sm) by its own line: \"$mout\""
+	else
+		safe_mutants=$((safe_mutants + 1))
+	fi
+done
+fi
+seg 14.1 ", the view's and the 2D layer's 4 places held, $ext_mutants call mutants refused, one reader of the safe area held, $safe_mutants reader mutants refused"
+
 # RT-primary's temporal accumulation (TASK190 slice 1, PM8): tests/metal/rm_rtptemporal_test.c holds
 # common/mtl_rtp_math.h's rule (the blend of each channel with its own history, the reset, off, depth
 # and material rejects, a history that is not a light, the count's saturation, NaN in and in the
