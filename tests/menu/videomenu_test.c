@@ -1885,28 +1885,28 @@ test_graphics_presets(void)
 	fs_md5_there = fs_png_there = 0;
 	Open("metal", "15");
 	page = GfxPage();
-	CHECK(strstr(GfxItem(page, "make upscaled textures...")->statusbar, "missing"), "the textures' status %s",
-		GfxItem(page, "make upscaled textures...")->statusbar);
+	CHECK(strstr(GfxItem(page, "upscale textures...")->statusbar, "missing"), "the textures' status %s",
+		GfxItem(page, "upscale textures...")->statusbar);
 	upscale_opened = 0;
 	Menu_SelectItem(page);
 	CHECK(upscale_opened == 1, "the upscale page opened %d times", upscale_opened);
 	page = GfxPage();
-	CHECK(strstr(GfxItem(page, "import re-release models")->statusbar, "missing"), "the models' status %s",
-		GfxItem(page, "import re-release models")->statusbar);
+	CHECK(strstr(GfxItem(page, "import MD5 models")->statusbar, "missing"), "the models' status %s",
+		GfxItem(page, "import MD5 models")->statusbar);
 	cbuf_last[0] = 0;
 	Menu_SelectItem(page);
 	CHECK(!cbuf_last[0], "import ran with no path: %s", cbuf_last);
 	snprintf(((menufield_s *)GfxItem(page, "re-release pak0.pak"))->buffer, 80, "%s", "/a b/baseq2/pak0.pak");
-	Menu_SelectItem((GfxItem(page, "import re-release models"), page));
+	Menu_SelectItem((GfxItem(page, "import MD5 models"), page));
 	CHECK(!strcmp(cbuf_last, "import_md5 \"/a b/baseq2/pak0.pak\"\n"), "import queued %s", cbuf_last);
 	cbuf_last[0] = 0;
 	snprintf(((menufield_s *)GfxItem(page, "re-release pak0.pak"))->buffer, 80, "%s", "x\";quit;\"");
-	Menu_SelectItem((GfxItem(page, "import re-release models"), page));
+	Menu_SelectItem((GfxItem(page, "import MD5 models"), page));
 	CHECK(!cbuf_last[0], "import ran with a quote in the path: %s", cbuf_last);
 	fs_md5_there = fs_png_there = 1;
 	page = GfxPage();
-	CHECK(strstr(GfxItem(page, "import re-release models")->statusbar, "there"), "the models' status %s",
-		GfxItem(page, "import re-release models")->statusbar);
+	CHECK(strstr(GfxItem(page, "import MD5 models")->statusbar, "there"), "the models' status %s",
+		GfxItem(page, "import MD5 models")->statusbar);
 	fs_md5_there = fs_png_there = 0;
 
 	/* 11: off Metal every item is shown, greyed with its reason */

@@ -114,9 +114,9 @@ optimizer (above) on the view's size alone: it sets `optimize_rank` to
 `resolution`, says first that it ends the game, and on a second select
 runs `optimize run fitted`; its result screen keeps the size it found
 only when you choose "keep" (a kept size other than the preset's reads
-Custom). For Quality, "make upscaled textures..." opens the upscale
+Custom). For Quality, "upscale textures..." opens the upscale
 textures page (the only place that may fetch VideoToolbox's model), and
-"import re-release models" runs `import_md5` on the path typed in the
+"import MD5 models" runs `import_md5` on the path typed in the
 "re-release pak0.pak" field; their status lines say whether the files
 are there.
 

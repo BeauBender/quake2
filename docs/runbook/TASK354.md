@@ -28,7 +28,7 @@ and the Mac quiet; this runbook gets their numbers then.
   numbers only: the save is a cvar a server can set), "fit to this Mac"
   (`optimize_rank resolution`, then `optimize run fitted`, armed by a first
   select; the optimizer's result screen keeps the size only on "keep"),
-  "make upscaled textures..." (opens the existing upscale page, the only
+  "upscale textures..." (opens the existing upscale page, the only
   place that may fetch VideoToolbox's model, decision 0013), and "import
   re-release models" with its "re-release pak0.pak" field (`import_md5
   "<path>"`; a path with a quote or a control character runs nothing).

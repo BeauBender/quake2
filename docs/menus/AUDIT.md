@@ -208,9 +208,9 @@ and writes the others without one. Metal reads gl1's cvars by gl1's names (`Curr
 | Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges`, then `vid_restart` when needed | `client/vid/vid.c:VID_Restart_f` | at once | apply only for a mode or a renderer |
 | Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
 | Preset actions | fit to this Mac | `s_gfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
-| Preset actions | make upscaled textures... | `s_gfx_menu/s_gfx_upscale` | opens Upscale textures | - | at once | no change |
+| Preset actions | upscale textures... | `s_gfx_menu/s_gfx_upscale` | opens Upscale textures | - | at once | no change |
 | Preset actions | re-release pak0.pak | `s_gfx_menu/s_gfx_pak` | (the path for import) | - | at once | no change |
-| Preset actions | import re-release models | `s_gfx_menu/s_gfx_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
+| Preset actions | import MD5 models | `s_gfx_menu/s_gfx_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
 | Renderer options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (gl1, Metal), `gl3_intensity` (gl3) | `client/refresh/metal/rm_image.c:R_InitImages` and gl1's (on `vid_restart`); gl3's `GL3_BeginFrame` (on change) | at once, shows after a restart (gl1, Metal), and no message | restart by itself (gl1, Metal); at once (gl3) |
 | Renderer options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (gl1, Metal), `gl3_overbrightbits` (gl3) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1's and gl3's too) | at once | no change |
 | Renderer options | min. light level | `s_ropts_menu/s_minlight_slider` | `gl1_minlight` (gl1, Metal) | `client/refresh/metal/rm_light.c:R_InitLight`, gl1's `R_InitImages` (on `vid_restart`) | console message only ("apply required") | restart by itself |

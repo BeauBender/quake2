@@ -2487,7 +2487,7 @@ GfxMenu_Init(void)
 
 	GfxAction(&s_gfx_restore, "restore my settings", (y += 10), GfxRestore);
 	GfxAction(&s_gfx_fit, "fit to this Mac", (y += 10), GfxFit);
-	GfxAction(&s_gfx_upscale, "make upscaled textures...", (y += 20), GfxUpscale);
+	GfxAction(&s_gfx_upscale, "upscale textures...", (y += 20), GfxUpscale);
 
 	memset(&s_gfx_pak, 0, sizeof(s_gfx_pak));
 	s_gfx_pak.generic.type = MTYPE_FIELD;
@@ -2495,9 +2495,9 @@ GfxMenu_Init(void)
 	s_gfx_pak.generic.flags = QMF_LEFT_JUSTIFY;
 	s_gfx_pak.generic.x = 0;
 	s_gfx_pak.generic.y = (y += 10);
-	Field_InitState(&s_gfx_pak, "", (int)sizeof(s_gfx_pak.buffer) - 1, 24);
+	Field_InitState(&s_gfx_pak, "", (int)sizeof(s_gfx_pak.buffer) - 1, 12);
 
-	GfxAction(&s_gfx_import, "import re-release models", (y += 10), GfxImport);
+	GfxAction(&s_gfx_import, "import MD5 models", (y += 10), GfxImport);
 
 	Menu_AddItem(&s_gfx_menu, (void *)&s_gfx_restore);
 	Menu_AddItem(&s_gfx_menu, (void *)&s_gfx_fit);
@@ -2507,7 +2507,8 @@ GfxMenu_Init(void)
 
 	GfxMenu_Rules();
 	Menu_Center(&s_gfx_menu);
-	s_gfx_menu.x = (int)(viddef.width * 0.50f);
+	/* at a virtual width of 320 the labels (19 characters at most) and the field end on the screen */
+	s_gfx_menu.x = (int)(viddef.width * 0.55f);
 }
 
 static void
