@@ -18,17 +18,23 @@
 #            the client's own header (header/client.h) and the pure
 #            src/client/header/perfdisplay.h;
 #   call     no src/client/cl_*.c calls an M_* function that only a menu
-#            header declares (one that header/client.h does not): the menu's
-#            own symbols are the menu's. A call may be listed with
+#            header declares (one that header/client.h does not), or that a
+#            menu/*.c defines and does not make static: the menu's own symbols
+#            are the menu's. A call may be listed with
 #            "#call <file> | <symbol> | <reason>". The one M_ call the
 #            screen code makes, M_UpscalePageShown (cl_screen.c), is
 #            declared in header/client.h as the client-side query of TASK331,
 #            and M_OptimizeText is the same for the optimizer's text.
+#            This rule covers calls from src/client/cl_*.c to M_* names and
+#            nothing else: other menu-layer names (OptSearch_*, Optimize_*)
+#            and other core files are out of its reach, and a follow-up card
+#            covers them.
 #
-# It then runs ten mutants in a scratch copy, each of which must be refused:
+# It then runs eleven mutants in a scratch copy, each of which must be refused:
 # a new include of menu/header/vidrules.h in cl_view.c (and one in
 # vid/vid.c), a new call of a menu-only M_* function in cl_view.c (also one
-# whose line starts with "*", one between two comments on a line, and one of a
+# whose line starts with "*", one between two comments on a line, one after a comment-closing "*/" on a
+# "*" line, and one of a
 # function that only a .c file of the menu declares), and an
 # allowlist line with its reason removed; also a new unlisted edge and a stale
 # line. The number of mutants is printed. A control runs first: the unmutated copy
@@ -52,16 +58,16 @@ root=${1:-.}
 #allow src/client/cl_keyboard.c | src/client/input/header/padmap.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_keyboard.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_main.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
-#allow src/client/cl_main.c | src/client/menu/header/optsearch.h | Optimize_Running, the optimizer's run state; a pure header with no menu symbol
+#allow src/client/cl_main.c | src/client/menu/header/optsearch.h | calls Optimize_Tick, the settings optimizer's frame hook (defined in menu/optimize.c)
 #allow src/client/cl_network.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
-#allow src/client/cl_network.c | src/client/menu/header/optsearch.h | Optimize_Running, the optimizer's run state; a pure header with no menu symbol
+#allow src/client/cl_network.c | src/client/menu/header/optsearch.h | calls Optimize_DemoEnd, the settings optimizer's demo-end hook (defined in menu/optimize.c)
 #allow src/client/cl_parse.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_screen.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_tempentities.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
 #allow src/client/cl_upscale.c | src/client/refresh/files/imgscale.h | the shared image loaders (decision 0010), pure code any client file may call
 #allow src/client/cl_upscale_cmd.c | src/client/refresh/files/imgdecode.h | the shared image loaders (decision 0010), pure code any client file may call
 #allow src/client/cl_view.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
-#allow src/client/cl_view.c | src/client/menu/header/optsearch.h | Optimize_Running, the optimizer's run state; a pure header with no menu symbol
+#allow src/client/cl_view.c | src/client/menu/header/optsearch.h | calls Optimize_Frame, the settings optimizer's frame hook (defined in menu/optimize.c)
 #allow src/client/header/client.h | src/client/sound/header/sound.h | the sound layer's public API, which the client's one header re-exports
 #allow src/client/header/client.h | src/client/sound/header/vorbis.h | the sound layer's public API, which the client's one header re-exports
 #allow src/client/header/client.h | src/client/vid/header/ref.h | the renderer API and the video layer's API that the client's one header re-exports
@@ -200,8 +206,8 @@ check() {
 		n=${f#"$1"/}
 		menuonly "$1" | while IFS= read -r sym; do
 			[ -n "$sym" ] || continue
-			# comments out: each /* */ on a line, then a line that starts a comment or continues one (a "*" and a blank, "/" or the end)
-			if sed -E 's#/\*([^*]|\*+[^*/])*\*+/##g; /^[[:space:]]*\/\*/d; /^[[:space:]]*\*([[:space:]/]|$)/d' "$f" | grep -Eq "(^|[^A-Za-z0-9_])$sym[[:space:]]*\("; then
+			# comments out: each /* */ on a line, the end of a comment a "*" line closes (its code stays), then a line that starts a comment or continues one (a "*" and a blank, "/" or the end)
+			if sed -E 's#/\*([^*]|\*+[^*/])*\*+/##g; s#^[[:space:]]*(\*([^*]|\*+[^*/])*)?\*+/##; /^[[:space:]]*\/\*/d; /^[[:space:]]*\*([[:space:]/]|$)/d' "$f" | grep -Eq "(^|[^A-Za-z0-9_])$sym[[:space:]]*\("; then
 				listed call | awk -F'|' -v k="$n|$sym" '$1 "|" $2 == k { found = 1 } END { exit !found }' ||
 					echo "$n calls $sym, which only a menu header declares: list it with its reason, or go through header/client.h"
 			fi
@@ -258,6 +264,8 @@ fresh; printf '\nstatic void mutant_star(void **slot)\n{\n\t*slot = M_GetActiveM
 mutant call-after-star
 fresh; printf '\nstatic void mutant_one(void) { /* a */ M_PushMenu(0); /* b */ }\n' >> "${tmp:?}/m/src/client/cl_view.c"
 mutant call-between-comments
+fresh; printf '\n/*\n * that ends here */ M_PushMenu(0);\n' >> "${tmp:?}/m/src/client/cl_view.c"
+mutant call-after-closing-star-line
 fresh; printf '\nextern void M_Menu_Video_f(void);\nstatic void mutant_undeclared(void) { M_Menu_Video_f(); }\n' >> "${tmp:?}/m/src/client/cl_view.c"
 mutant call-of-an-undeclared-menu-function
 fresh; sed -i.bak '1i\
@@ -295,5 +303,5 @@ edges "${tmp:?}/m" | grep -qxF 'src/client/cl_view.c|src/client/sound/header/a b
 	echo "check-include-edges: an include with a space in its name is not seen whole"; fail=1; }
 
 [ "$fail" = 0 ] || exit 1
-[ "$mutants" = 10 ] || { echo "check-include-edges: $mutants of 10 mutants refused"; exit 1; }
-echo "check-include-edges: $mutants of 10 mutants refused"
+[ "$mutants" = 11 ] || { echo "check-include-edges: $mutants of 11 mutants refused"; exit 1; }
+echo "check-include-edges: $mutants of 11 mutants refused"

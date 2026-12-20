@@ -106,7 +106,7 @@ TEST(perfdisplay_mode_availability)
 	T_EQ_INT(PerfDisplay_Mode(-1, "metal").enabled, 0);
 }
 
-TEST(perfdisplay_next_cycles)
+TEST(perfdisplay_next_cycles_rule)
 {
 	/* metal: every value, in order, then back to off */
 	T_EQ_INT(PerfDisplay_Next(VIDPERF_OFF, "metal"), VIDPERF_FPS);

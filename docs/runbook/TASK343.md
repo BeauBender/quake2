@@ -26,12 +26,17 @@ From the architecture review of the window to 91e8af0aa (AR-03 and AR-08).
     file has, and a line with no reason.
   - *vidrules.h.* `src/client/*.c` and `src/client/vid/*.c` may not include `menu/header/vidrules.h`, listed or not.
   - *Calls.* `src/client/cl_*.c` may not call an `M_*` function that a menu header declares and `header/client.h`
-    does not, unless the call is on the `#call` list with its reason (empty today).
-  - *Mutants,* run in a scratch copy, ten (see Rework 1 and 2), each refused: `vidrules.h` included by `cl_view.c`, and by `vid/vid.c`; a
+    does not, unless the call is on the `#call` list with its reason (empty today). The rule covers calls from
+    `src/client/cl_*.c` to menu-layer functions named `M_*` (declared in a menu header or defined non-static in
+    `menu/*.c`, and not declared in `header/client.h`) and nothing else: other menu-layer names (`OptSearch_*`,
+    `Optimize_*`) and other core files are out of its reach, and a follow-up card covers them.
+  - *Mutants,* run in a scratch copy, eleven (see Rework 1 to 3), each refused: `vidrules.h` included by `cl_view.c`, and by `vid/vid.c`; a
     menu-only `M_PushMenu` call in `cl_view.c`; a new unlisted edge; a list line with its reason cut; a stale line.
 - **Left listed.** The vid layer's include of `header/upscale.h` (`VID_CheckChanges` calls `CL_UpscaleShutdown`,
   TASK331) stays on the list with its reason; the client job seam that would remove it (AR-08) is a later card.
-  `cl_main.c`, `cl_network.c` and `cl_view.c` include `menu/header/optsearch.h` for `Optimize_Running`, listed.
+  `cl_main.c`, `cl_network.c` and `cl_view.c` include `menu/header/optsearch.h`, listed with the real call: `cl_main.c` calls `Optimize_Tick`, `cl_network.c` calls
+  `Optimize_DemoEnd` and `cl_view.c` calls `Optimize_Frame` (the optimizer's frame and demo hooks, defined in
+  `menu/optimize.c`).
 
 ## How to add an edge
 
@@ -74,4 +79,16 @@ scratch copy of the tree with the mutant appended to `cl_view.c`, then the line 
   `calls M_Menu_Video_f, ...`; reverted, passed. The real tree stays green (55 edges, no new call hit).
 - **Correctness N2.** A control runs before the copy-based mutants: the unmutated copy must print nothing.
 - **Counts.** Ten mutants (header, this file, `INDEX.md`); the `gate_quick` comment gives 12 s, measured 12 to 17 s
-  (`tests/check-include-edges.sh` alone, 10 of 10 mutants refused).
+  (`tests/check-include-edges.sh` alone, 11 of 11 mutants refused).
+
+## Rework 3
+
+- **Spec I1.** The three `optsearch.h` allow lines named `Optimize_Running` and a header with no menu symbol, which was
+  false. They now name the real calls (`Optimize_Tick`, `Optimize_DemoEnd`, `Optimize_Frame`); the script header and
+  "Left listed" say what the call rule covers and that the rest is a follow-up card.
+- **Correctness N1.** A `*` continuation line that closes the comment and has code (` * ends here */ M_PushMenu(0);`)
+  was deleted whole. The strip now removes only up to the first `*/` of such a line and keeps the code. Mutant 11
+  (`call-after-closing-star-line`): with the fix refused; reverted, passed (see the hand-back).
+- **Correctness N2.** `perfdisplay_next_cycles` in `tests/unit/test_perfdisplay.c` is now `perfdisplay_next_cycles_rule`,
+  so `yq2test --list | awk '{print $1}' | sort | uniq -d` prints nothing.
+- **Counts.** Eleven mutants (header, this file, `INDEX.md`).
