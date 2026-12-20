@@ -660,4 +660,52 @@ void Optimize_SetShow(void (*show)(void));
 int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]);
 int Optimize_Choose(int choice);
 
+/*
+ * The graphics presets (TASK354): Performance, Balanced and Quality, the
+ * first item of the video menu. One table in vidrules.c, a row per cvar
+ * and a column per preset, is every value a preset sets; a NULL cell is a
+ * cvar that preset leaves alone. restart is 1 for a cvar the renderer
+ * reads only at vid_restart.
+ *
+ * VidRules_GfxValue: the value preset p writes to row i on this device:
+ * where it has no ray tracing (available 0, r_rt_available) the Ray
+ * traced presentation reads as stock (capability is the only limit,
+ * decision 0014). VidRules_GfxMatch: the preset whose every value the
+ * cvars hold (values[i] is row i's cvar as a string; numbers compared
+ * as numbers), VIDGFX_CUSTOM when none. VidRules_GfxPreset: the item's
+ * rule for preset -1, else the note of preset p (greyed only off Metal).
+ *
+ * The player's own values, kept before a preset is first applied, are
+ * one string (vid_preset_saved), "<cvar>=<value>" per row, space
+ * separated. VidRules_GfxSaveText writes it; VidRules_GfxSavedValue reads
+ * row i's value back, 0 when the text holds none for it or holds one that
+ * is not a number (the cvar is a server's to set, so nothing else is
+ * ever written from it).
+ */
+#define VIDGFX_PERFORMANCE 0
+#define VIDGFX_BALANCED 1
+#define VIDGFX_QUALITY 2
+#define VIDGFX_CUSTOM 3
+#define VIDGFX_COUNT 3          /* the presets; VIDGFX_CUSTOM is the menu's fourth entry */
+#define VIDGFX_SAVED_CVAR "vid_preset_saved"
+#define VIDGFX_VALUELEN 16
+
+typedef struct
+{
+	const char *cvar;
+	int restart;
+	const char *value[VIDGFX_COUNT];
+} vidgfx_row_t;
+
+int VidRules_GfxNum(void);
+const vidgfx_row_t *VidRules_GfxRow(int i);
+/* "Performance" to "Custom" for 0 to VIDGFX_CUSTOM, NULL past it */
+const char *VidRules_GfxName(int p);
+const char *VidRules_GfxValue(int p, int i, int available);
+int VidRules_GfxMatch(const char *const *values, int available);
+vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available);
+/* 1 and the text written; 0, nothing written, when it does not fit len */
+int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
+int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
+
 #endif

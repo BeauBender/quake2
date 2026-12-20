@@ -2061,3 +2061,166 @@ TEST(vidrules_optimize_result_text_failed_saved)
 	T_EQ_STR(l[2], "the closest result is saved as preset optimized");
 	T_EQ_STR(l[3], "your settings are as they were");
 }
+
+/* TASK354: the graphics presets. The row of cvar, -1 when the table has none */
+static int
+gfx_row(const char *cvar)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		if (!strcmp(VidRules_GfxRow(i)->cvar, cvar))
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+/* each preset is exactly the card's table: every row it sets, the value, and the rows it leaves alone */
+TEST(vidrules_gfx_presets_are_the_table)
+{
+	static const struct { const char *cvar; int restart; const char *v[VIDGFX_COUNT]; } want[] = {
+		{ "r_presentation", 1, { "0", "3", "3" } },
+		{ "r_metalfx", 0, { "2", "2", "2" } },
+		{ "r_metalfx_scale", 0, { "0.5", "0.5", "0.75" } },
+		{ "r_rt_denoiser", 0, { NULL, "1", "1" } },
+		{ "r_anisotropic", 1, { "16", "16", "16" } },
+		{ "r_md5", 1, { "0", "1", "1" } },
+		{ "r_retexturing", 1, { "0", "1", "1" } },
+		{ "r_hdr", 0, { "0", "0", "0" } },
+	};
+
+	T_EQ_INT(VidRules_GfxNum(), (int)(sizeof(want) / sizeof(want[0])));
+	for (size_t k = 0; k < sizeof(want) / sizeof(want[0]); k++)
+	{
+		const int i = gfx_row(want[k].cvar);
+
+		T_REQUIRE(i >= 0);
+		T_EQ_INT(VidRules_GfxRow(i)->restart, want[k].restart);
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			const char *v = VidRules_GfxValue(p, i, 1);
+
+			T_CHECK((v == NULL) == (want[k].v[p] == NULL));
+			if (v && want[k].v[p])
+			{
+				T_EQ_STR(v, want[k].v[p]);
+			}
+		}
+	}
+	T_CHECK(VidRules_GfxRow(-1) == NULL);
+	T_CHECK(VidRules_GfxRow(VidRules_GfxNum()) == NULL);
+	T_CHECK(VidRules_GfxValue(VIDGFX_CUSTOM, 0, 1) == NULL);
+	T_EQ_STR(VidRules_GfxName(VIDGFX_PERFORMANCE), "Performance");
+	T_EQ_STR(VidRules_GfxName(VIDGFX_BALANCED), "Balanced");
+	T_EQ_STR(VidRules_GfxName(VIDGFX_QUALITY), "Quality");
+	T_EQ_STR(VidRules_GfxName(VIDGFX_CUSTOM), "Custom");
+	T_CHECK(VidRules_GfxName(VIDGFX_CUSTOM + 1) == NULL);
+}
+
+/* without ray tracing Balanced and Quality draw stock lighting, and say so; nothing is greyed for it */
+TEST(vidrules_gfx_no_ray_tracing_is_stock_with_the_reason)
+{
+	const int pres = gfx_row("r_presentation");
+
+	T_REQUIRE(pres >= 0);
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		const vidrule_t r = VidRules_GfxPreset(p, "metal", 0);
+
+		T_EQ_STR(VidRules_GfxValue(p, pres, 0), "0");
+		T_CHECK(r.enabled);
+		if (p != VIDGFX_PERFORMANCE)
+		{
+			T_REQUIRE(r.text != NULL);
+			T_CHECK(strstr(r.text, "stock lighting") != NULL);
+			T_CHECK(strstr(r.text, "no ray tracing") != NULL);
+			T_CHECK(strstr(VidRules_GfxPreset(p, "metal", 1).text, "no ray tracing") == NULL);
+		}
+	}
+	T_CHECK(VidRules_GfxPreset(-1, "metal", 0).enabled);
+	T_CHECK(VidRules_GfxPreset(-1, "metal", 1).enabled);
+	/* capability: another renderer has none of these settings */
+	T_CHECK(!VidRules_GfxPreset(-1, "gl3", 1).enabled);
+	T_CHECK(!VidRules_GfxPreset(VIDGFX_BALANCED, "soft", 1).enabled);
+}
+
+/* the cvars holding a preset's values read as that preset; one changed setting reads Custom */
+TEST(vidrules_gfx_match_and_custom)
+{
+	const char *vals[16];
+	char buf[16][VIDGFX_VALUELEN];
+
+	T_REQUIRE(VidRules_GfxNum() <= 16);
+	for (int avail = 0; avail <= 1; avail++)
+	{
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			for (int i = 0; i < VidRules_GfxNum(); i++)
+			{
+				const char *v = VidRules_GfxValue(p, i, avail);
+
+				/* the engine writes a whole number plainly and a fraction as %f */
+				snprintf(buf[i], sizeof(buf[i]), "%s", v ? v : "7");
+				if (v && strchr(v, '.'))
+				{
+					snprintf(buf[i], sizeof(buf[i]), "%f", atof(v));
+				}
+				vals[i] = buf[i];
+			}
+			T_EQ_INT(VidRules_GfxMatch(vals, avail), p);
+
+			for (int i = 0; i < VidRules_GfxNum(); i++)
+			{
+				if (!VidRules_GfxValue(p, i, avail))
+				{
+					continue;
+				}
+				snprintf(buf[i], sizeof(buf[i]), "%s", "0.25");
+				T_EQ_INT(VidRules_GfxMatch(vals, avail), VIDGFX_CUSTOM);
+				snprintf(buf[i], sizeof(buf[i]), "%s", VidRules_GfxValue(p, i, avail));
+			}
+		}
+	}
+	/* stock lighting on a device with ray tracing is not Balanced */
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 0);
+
+		vals[i] = v ? v : "1";
+	}
+	T_EQ_INT(VidRules_GfxMatch(vals, 1), VIDGFX_CUSTOM);
+}
+
+/* the player's own values round-trip; a row the text lacks, or a value that is no number, reads none */
+TEST(vidrules_gfx_saved_values_round_trip)
+{
+	const char *vals[16];
+	char text[512], out[VIDGFX_VALUELEN];
+
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		vals[i] = (i % 2) ? "1" : "0.5";
+	}
+	vals[gfx_row("r_md5")] = "";   /* not registered: kept as no value */
+	T_REQUIRE(VidRules_GfxSaveText(vals, text, sizeof(text)));
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		if (i == gfx_row("r_md5"))
+		{
+			T_CHECK(!VidRules_GfxSavedValue(text, i, out, sizeof(out)));
+			continue;
+		}
+		T_REQUIRE(VidRules_GfxSavedValue(text, i, out, sizeof(out)));
+		T_EQ_FLT((float)atof(out), (float)atof(vals[i]));
+	}
+	T_CHECK(!VidRules_GfxSaveText(vals, text, 8));
+	T_CHECK(!VidRules_GfxSavedValue("", 0, out, sizeof(out)));
+	T_CHECK(!VidRules_GfxSavedValue(NULL, 0, out, sizeof(out)));
+	T_CHECK(!VidRules_GfxSavedValue("r_presentation=3;rcon_password=x", gfx_row("r_presentation"), out, sizeof(out)));
+	T_CHECK(!VidRules_GfxSavedValue("r_presentation=abc", gfx_row("r_presentation"), out, sizeof(out)));
+	T_CHECK(!VidRules_GfxSavedValue("xr_presentation=3", gfx_row("r_presentation"), out, sizeof(out)));
+	T_REQUIRE(VidRules_GfxSavedValue("r_hdr=1 r_presentation=3", gfx_row("r_presentation"), out, sizeof(out)));
+	T_EQ_STR(out, "3");
+	T_CHECK(!VidRules_GfxSavedValue("r_presentation=3", VidRules_GfxNum(), out, sizeof(out)));
+}
