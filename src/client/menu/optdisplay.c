@@ -20,6 +20,10 @@
 #include "header/vidrules.h"
 #include "header/optsearch.h"
 
+/* the client header repeats the sizes of the rules header: keep them one */
+_Static_assert(M_OPTIMIZE_LINES == VIDOPTRES_LINES && M_OPTIMIZE_LINELEN == VIDOPTRES_LINELEN,
+		"M_OPTIMIZE_LINES and M_OPTIMIZE_LINELEN must equal VIDOPTRES_LINES and VIDOPTRES_LINELEN");
+
 int
 M_OptimizeText(char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN])
 {

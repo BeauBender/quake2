@@ -27,7 +27,7 @@ From the architecture review of the window to 91e8af0aa (AR-03 and AR-08).
   - *vidrules.h.* `src/client/*.c` and `src/client/vid/*.c` may not include `menu/header/vidrules.h`, listed or not.
   - *Calls.* `src/client/cl_*.c` may not call an `M_*` function that a menu header declares and `header/client.h`
     does not, unless the call is on the `#call` list with its reason (empty today).
-  - *Mutants,* run in a scratch copy, six, each refused: `vidrules.h` included by `cl_view.c`, and by `vid/vid.c`; a
+  - *Mutants,* run in a scratch copy, seven (see Rework 1), each refused: `vidrules.h` included by `cl_view.c`, and by `vid/vid.c`; a
     menu-only `M_PushMenu` call in `cl_view.c`; a new unlisted edge; a list line with its reason cut; a stale line.
 - **Left listed.** The vid layer's include of `header/upscale.h` (`VID_CheckChanges` calls `CL_UpscaleShutdown`,
   TASK331) stays on the list with its reason; the client job seam that would remove it (AR-08) is a later card.
@@ -38,3 +38,21 @@ From the architecture review of the window to 91e8af0aa (AR-03 and AR-08).
 Add a `#allow <from> | <to> | <reason>` line to `tests/check-include-edges.sh`. The reason says why the layer
 needs the file; if the answer is "it is convenient", move the function to a client-level header instead, as this card
 did for the perf display.
+
+## Rework 1
+
+Main was merged in (`scripts/test.sh` `gate_quick=` resolved to main's list plus `check-include-edges.sh`, with the
+no-putenv and allowed-drift comment kept). Fixes from the correctness review:
+
+- **I1.** `#allow src/client/keybind.c | src/client/input/header/touch.h` added (TASK342's edge); the check is green on
+  the merged tree (55 edges).
+- **I2.** A seventh mutant: a copy of the script with `#allow src/client/cl_view.c | src/client/menu/header/vidrules.h`
+  appended, run on the vidrules-in-core tree, so only the vidrules rule can refuse it. With the rule's refusal line
+  removed from a scratch copy the check prints `the vidrules rule does not refuse an allowed edge`; with it, `7 of 7
+  mutants refused`.
+- **N1.** The vidrules rule tests `${from#src/client/}` for no `/` (core files only), so `input/touch.c` is not matched.
+- **Security N1.** `edges()` now emits `file|include` and splits on `|`; a case includes `sound/header/a b.h` and
+  requires the edge to be seen whole. With the old blank-separated form in a scratch copy the check prints `an include
+  with a space in its name is not seen whole`.
+- **N2.** `_Static_assert` in `src/client/menu/optdisplay.c` ties `M_OPTIMIZE_LINES` and `M_OPTIMIZE_LINELEN` to
+  `VIDOPTRES_LINES` and `VIDOPTRES_LINELEN`.
