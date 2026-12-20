@@ -187,6 +187,8 @@ and writes the others without one. Metal reads gl1's cvars by gl1's names (`Curr
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
+| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first, once) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | apply (a `vid_restart` only when a restart value changed) | no change |
+| Video | preset actions... | `s_opengl_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
 | Video | renderer | `s_opengl_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | apply, old back unless confirmed |
 | Video | video mode | `s_opengl_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and gl1, gl3, soft's) on `vid_restart` | apply | apply, old back unless confirmed |
 | Video | brightness | `s_opengl_menu/s_brightness_slider` | `vid_gamma` | `client/refresh/gl1/gl1_main.c:RI_BeginFrame` and `client/refresh/metal/rm_main.c:RI_BeginFrame` (on `vid_restart`, through `R_InitImages`); gl3's `GL3_BeginFrame`, soft's `RE_BeginFrame` (on change) | console message only (gl1, Metal); at once (gl3, soft) | at once, or restart by itself |
@@ -204,6 +206,11 @@ and writes the others without one. Metal reads gl1's cvars by gl1's names (`Curr
 | Video | performance display | `s_opengl_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | reset to default | `s_opengl_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
 | Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges`, then `vid_restart` when needed | `client/vid/vid.c:VID_Restart_f` | at once | apply only for a mode or a renderer |
+| Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
+| Preset actions | fit to this Mac | `s_gfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
+| Preset actions | make upscaled textures... | `s_gfx_menu/s_gfx_upscale` | opens Upscale textures | - | at once | no change |
+| Preset actions | re-release pak0.pak | `s_gfx_menu/s_gfx_pak` | (the path for import) | - | at once | no change |
+| Preset actions | import re-release models | `s_gfx_menu/s_gfx_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
 | Renderer options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (gl1, Metal), `gl3_intensity` (gl3) | `client/refresh/metal/rm_image.c:R_InitImages` and gl1's (on `vid_restart`); gl3's `GL3_BeginFrame` (on change) | at once, shows after a restart (gl1, Metal), and no message | restart by itself (gl1, Metal); at once (gl3) |
 | Renderer options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (gl1, Metal), `gl3_overbrightbits` (gl3) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1's and gl3's too) | at once | no change |
 | Renderer options | min. light level | `s_ropts_menu/s_minlight_slider` | `gl1_minlight` (gl1, Metal) | `client/refresh/metal/rm_light.c:R_InitLight`, gl1's `R_InitImages` (on `vid_restart`) | console message only ("apply required") | restart by itself |

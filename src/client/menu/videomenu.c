@@ -2298,7 +2298,7 @@ GfxSaveOnce(void)
 	}
 	if (VidRules_GfxSaveText(vals, text, sizeof(text)) && text[0])
 	{
-		Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);   /* saved with the configuration */
+		Cvar_Get("vid_preset_saved", "", CVAR_ARCHIVE);   /* VIDGFX_SAVED_CVAR, saved with the configuration */
 		Cvar_Set(VIDGFX_SAVED_CVAR, text);
 	}
 }

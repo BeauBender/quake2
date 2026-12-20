@@ -634,6 +634,29 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   in the background. Setting it as `2` is the same as `0`, but the game
   will unpause right when its window gets back to being on focus.
 
+* **vid_preset_saved**: The player's own values of the graphics
+  presets' settings, kept by the video menu just before it first writes
+  a preset (TASK354), as `<cvar>=<value>` words. Empty or unset (the
+  default: it is made only then) when nothing is kept. Video options,
+  "preset actions...", "restore my settings" writes them back, reading
+  only the presets' cvars and only numbers, and empties it. The
+  presets, the first item of Video options (Metal renderer only), set:
+
+  | | Performance | Balanced | Quality |
+  | --- | --- | --- | --- |
+  | `r_presentation` (restart) | `0` (Stock) | `3` (Ray traced) | `3` (Ray traced) |
+  | `r_metalfx` | `2` (temporal) | `2` | `2` |
+  | `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
+  | `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
+  | `r_anisotropic` (restart) | `16` (until timed) | `16` | `16` |
+  | `r_md5` (restart) | `0` | `1` | `1` |
+  | `r_retexturing` (restart) | `0` | `1` | `1` |
+  | `r_hdr` | `0` | `0` | `0` |
+
+  "Not set": Performance leaves the denoiser as it is. Without ray
+  tracing Balanced and Quality write `r_presentation 0`. The two values
+  marked "until timed" are placeholders until the presets are timed.
+
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
   original OpenGL 1.4 renderer and `soft` for the software renderer;
