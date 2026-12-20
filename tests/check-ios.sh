@@ -862,7 +862,11 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	dev_refused deploy-longest-profile "its output does not hold" 'if [[ "$end" > "$profile_end" ]]; then' 'if true; then'
 	dev_refused deploy-no-profile "its output does not hold" '[ -n "$renew" ] || die "no unexpired' 'true || die "no unexpired'
 	dev_refused deploy-same-size "its output does not hold" '"$(stat -L -f %z "$f") $name"' '"0 $name"'
-	dev_refused deploy-ok "its calls are not the expected ones" '"$data/baseq2"/*.pak "$data/baseq2/players"' '"$data/baseq2"/*.pak "$data/baseq2/save" "$data/baseq2/players"'
+	# the folders it copies are the library's (TASK345): one more folder there is refused by the same case
+	sed 's/echo "players video music"/echo "save players video music"/' scripts/lib/ios-data.sh > "${tmp:?}/dev/scripts/lib/ios-data.sh" ||
+		bad "the mutant for deploy-ok cannot be made"
+	refused "device: deploy-ok" "FAIL deploy-ok: its calls are not the expected ones" devcase deploy-ok
+	cp scripts/lib/ios-data.sh "${tmp:?}/dev/scripts/lib/ios-data.sh"
 	dev_refused deploy-skip-all "it exited" 'if skipped "$1"; then' 'if false; then'
 	dev_refused deploy-build-fails "it printed the identity" ' || hide "$IOS_BUNDLE_ID" '"'<bundle identifier>'" ''
 	dev_refused deploy-copy-fails "the data folder is not printed" "do hide \"\$v\" '<data>'; done" 'do :; done'
