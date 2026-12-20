@@ -274,21 +274,39 @@ int rm_safe_insets(float x, float y, float w, float h, float density, int pw, in
 /* The two sizes of a window with a safe rectangle (rm_window_sizes). */
 typedef struct
 {
-	int vw, vh;   /* the view: viddef, the frame and the HUD, the safe rectangle */
+	int vw, vh;   /* viddef and the HUD, the safe rectangle */
 	int lw, lh;   /* the layer's drawable: the window's whole pixels */
 } rm_sizes_t;
 
 /*
  * The sizes of a window of pw by ph pixels with the insets in of its safe
  * rectangle (TASK147): the view is the rectangle, the window less the
- * insets, and the layer's drawable is the whole window, so the present
- * (rm_present_region_in, with the same insets) puts the whole frame,
- * unscaled, at the rectangle's place in it. 1 with *out set when the
+ * insets, and the layer's drawable is the whole window, so viddef lies
+ * unscaled at the rectangle's place in it, put there by rm_frame_layout
+ * or by the present (rm_present_region_in, with the same insets). 1 with *out set when the
  * insets are not negative and leave some width and some height; else 0
  * with both sizes the whole window (no inset), or all 0 when the window
  * has no size.
  */
 int rm_window_sizes(int pw, int ph, const rm_inset_t *in, rm_sizes_t *out);
+
+/* What a frame draws into and how it is presented (rm_frame_layout, TASK352). */
+typedef struct
+{
+	int w, h;             /* the colour and depth targets */
+	rm_inset_t place;     /* where viddef lies in the targets: the pixels around it */
+	rm_inset_t present;   /* where the present puts the targets in the drawable */
+} rm_layout_t;
+
+/*
+ * The layout of a frame of viddef vid_w by vid_h on a drawable of dw by dh
+ * pixels whose safe rectangle's insets are in. With extend (iPhone and
+ * iPad), when viddef is that rectangle, the targets are the whole drawable
+ * and viddef lies at the rectangle's place in them. Else (no extend, no
+ * inset, another viddef) the targets are viddef and the present puts them
+ * into the rectangle. rm_frame_size's answer for the targets.
+ */
+int rm_frame_layout(int vid_w, int vid_h, int dw, int dh, const rm_inset_t *in, int extend, rm_layout_t *out);
 
 /* ---- images, the 2D draws (rm_pure.c) ------------------------------------------- */
 
@@ -620,9 +638,39 @@ typedef struct
 /*
  * gl1's R_SetupGL viewport of the refdef rectangle (rx, ry, rw, rh) on a
  * vid_w by vid_h screen, as the shim's mgl_compute_raster gives it on a
- * target th pixels high: x, th - y2 - h, w, h, depth 0 to 1.
+ * target th pixels high: x, th - y2 - h, w, h, depth 0 to 1. viddef lies
+ * place pixels inside the target, and a view that goes on past it
+ * (rm_view_ext) is the whole target (TASK352).
  */
-void rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, int th, rm_viewport_t *out);
+void rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm_inset_t *place, int rdflags,
+		int th, rm_viewport_t *out);
+
+/*
+ * How far a view goes on past viddef (TASK352): by place, the pixels of the
+ * target around viddef, on each side when the rectangle is the whole of
+ * viddef and the view has a world; 0 on every side for any other view.
+ */
+void rm_view_ext(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm_inset_t *place, int rdflags,
+		rm_inset_t *ext);
+
+/* viddef's rectangle in a target of tw by th: the 2D layer's viewport and scissor (TASK352) */
+void rm_2d_rect(int tw, int th, const rm_inset_t *place, rm_viewport_t *out);
+
+/*
+ * The projection m of a view of w by h pixels, gone on by ext pixels on
+ * each side: what m puts on a pixel of the view stays on that pixel of the
+ * larger viewport. It is glFrustum with each side moved out in proportion,
+ * made on the clip coordinates, so a mirrored weapon projection goes on to
+ * the right side too. m is untouched when ext is 0 on every side.
+ */
+void rm_proj_extend(float *m, int w, int h, const rm_inset_t *ext);
+
+/*
+ * The four culling planes (left, right, bottom, top, the normals inwards)
+ * of a view gone on by ext, from its projection times its world matrix and
+ * its origin. 0 with the planes untouched when ext is 0 on every side.
+ */
+int rm_extend_planes(const float *mvp, const float *org, const rm_inset_t *ext, float normal[4][3], float *dist);
 
 /*
  * gl1's R_SetupGL modelview through common/mtl_matrix.c, as the shim
@@ -1071,6 +1119,7 @@ int rm_alpha_break(long count, int cur_tex, float cur_alpha, int tex, float alph
 /* the shells gl1's R_DrawAliasModel lights, and the three R_DrawAliasFrameLerp draws untextured */
 #define RM_RF_SHELLS (RM_RF_SHELL_RED | RM_RF_SHELL_GREEN | RM_RF_SHELL_BLUE | RM_RF_SHELL_DOUBLE | RM_RF_SHELL_HALF_DAM)
 #define RM_RF_SHELLS_RGB (RM_RF_SHELL_RED | RM_RF_SHELL_GREEN | RM_RF_SHELL_BLUE)
+#define RM_RDF_NOWORLDMODEL 0x2
 #define RM_RDF_IRGOGGLES 0x4
 
 /* files.h's MD2 and SP2 layout and limits (the host test holds them equal to sizeof and the macros) */
@@ -1711,12 +1760,19 @@ void rmb_rate_counts(unsigned long *frames, unsigned long *no_drawable);
 int rmb_frame_begin(int w, int h, int dw, int dh, const float *clear_rgba);
 
 /*
- * The insets of the drawable's safe rectangle (iOS, TASK147), read by the
- * present of each frame: the frame is blitted into the rectangle and the
- * rest of the drawable is cleared black. All 0 (the default) is the whole
- * drawable; a negative value is taken as 0.
+ * The insets of the drawable's safe rectangle (tvOS and visionOS, TASK147),
+ * read by the present of each frame: the frame is blitted into the
+ * rectangle and the rest of the drawable is cleared black. All 0 (the
+ * default) is the whole drawable; a negative value is taken as 0.
  */
 void rmb_present_inset_set(const rm_inset_t *in);
+
+/*
+ * Where viddef lies in the frame (rm_layout_t's place, TASK352): each 2D
+ * draw from here on has that rectangle for its viewport and its scissor.
+ * NULL or all 0 (the default) is the whole frame.
+ */
+void rmb_2d_place_set(const rm_inset_t *place);
 
 /*
  * Ends the open pass and opens the 3D pass on the colour target and its

@@ -142,6 +142,7 @@ typedef struct
 {
 	float fovy, gunfov, hand;
 	int width, height;
+	rm_inset_t ext;             /* how far the view goes on past them (rm_proj_extend) */
 	float znear;
 	int farsee, underwater;
 	float time, waterwarp;

@@ -102,13 +102,13 @@ The screen of the host was locked for both runs. Each ran `Contents/MacOS/quake2
       09:53:09.079  Gaming session is now active with ID ...
       09:53:09.081  UpdateGamingSessionState=true
 
-  and 1.5 s after the exit "Game mode status is now off". So `gamepolicyd` took the bundle for a game because of its Info.plist's `LSSupportsGameMode`, and held Game Mode paused rather than on: with the screen locked the game is not frontmost. The adapter's reading of such a window is `pre.game_mode=unknown` (neither "on" nor "off" in it). Game Mode on, full screen and frontmost, needs the screen unlocked; the November run above showed it then, on the older engine, and the section below shows it on this engine.
+  and 1.5 s after the exit "Game mode status is now off". So `gamepolicyd` took the bundle for a game because of its Info.plist's `LSSupportsGameMode`, and held Game Mode paused rather than on: with the screen locked the game is not frontmost. The adapter's reading of such a window is `pre.game_mode=unknown` (neither "on" nor "off" in it). Game Mode on, full screen and frontmost, needs the screen unlocked; the November run above showed it then, on the older engine, and the section below shows it on the engine of 2026-12-19.
 
 ## Full screen on an unlocked screen (2026-12-19, TASK321)
 
 The engine is `0a02787acefd20b54f53466b6758cb70e2badc47` (main that day), built with `scripts/bench/bench.sh lock run build -- make -j8 macos-app` (exit 0), on macOS 27.3 on the M6, with the screen unlocked.
 
-The run was `Quake2.app/Contents/MacOS/quake2 -datadir "$Q2DATA" -portable +set vid_renderer metal +set s_initsound 0 +set vid_fullscreen 1 +map base1`, sent TERM after 25 s. Its exit status was 0, it printed "Setting mode 9: 1024x640 (vid_fullscreen 1)", and `ref_metal`'s teardown reported 0 unreleased. `log show --predicate 'process == "gamepolicyd"'` over 15:41:43 to 15:42:12 local printed:
+The run was `Quake2.app/Contents/MacOS/quake2 -datadir "$Q2DATA" -portable +set vid_renderer metal +set s_initsound 0 +set vid_fullscreen 1 +map base1`, sent TERM after 25 s. Its exit status was 0, it printed "Setting mode 9: 1024x640 (vid_fullscreen 1)", and `ref_metal`'s teardown reported 0 unreleased. `log show --predicate 'process == "gamepolicyd"'` over 15:41:43 to 15:42:12 local printed, among other lines:
 
       15:41:44.333  Found game GameProcess(Optional("quake2"), pid=..., euid=..., labelReason=LSSupportsGameMode (Info.plist))
       15:41:44.336  Game mode status is now paused.

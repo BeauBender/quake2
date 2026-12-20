@@ -186,7 +186,7 @@
 # (j) Always: the HDR tone map's single-map order (TASK199), by source inspection of
 #     rm_main.c: R_ClearNoWorld(); is the first statement of R_RenderViewDraw, it draws
 #     over &r_view.vp, and R_SetupGL and R_HdrToneMap build their rectangle with
-#     rm_view_rect from the same refdef fields (x y width height); four scratch mutants
+#     rm_view_rect from the same refdef fields (x y width height rdflags); four scratch mutants
 #     (the clear removed, another rectangle, each rectangle's fields changed) must fail it.
 # (k) Always: the image-quality program's renderer outputs (TASK110 slice 3a):
 #     tests/metal/rm_iqout_test.c over common/mtl_iq_math.h, rm_gbuf.c and
@@ -2879,6 +2879,52 @@ else
 fi
 seg 10.265 "; touch overlay and renderer safe area ${rsap:-host test}"
 
+# TASK352: on iPhone and iPad the world goes on into the insets and the 2D layer stays in the safe rectangle:
+# tests/metal/rm_full_view_test.c holds the frame, the rectangles, the projections and the culling planes, and
+# fails against a mutant of rm_pure.c for the sign of each inset in the projection and of two in the rectangles
+fview="" fv_mutants=0
+fvbuild() { # <rm_pure.c> <exe>
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "$2" tests/metal/rm_full_view_test.c "$1" \
+		"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! fvbuild "$rm_dir/rm_pure.c" "${tmp:?}/rm_full_view_test"; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_full_view_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_full_view_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_full_view_test.c failed: the view is not gone on into the insets in place"
+else
+	fview=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_full_view_test: //')
+	case $fview in *", 0 failed") ;; *) bad "tests/metal/rm_full_view_test.c printed no result line"; fview="";; esac
+	if [ "$mskip" != 1 ]; then
+	for fvm in left right top bottom place-x place-y; do
+		case $fvm in
+			left) fve='s/(double)(ext->left - ext->right)/(double)(-ext->left - ext->right)/' ;;
+			right) fve='s/(double)(ext->left - ext->right)/(double)(ext->left + ext->right)/' ;;
+			top) fve='s/(double)(ext->bottom - ext->top)/(double)(ext->bottom + ext->top)/' ;;
+			bottom) fve='s/(double)(ext->bottom - ext->top)/(double)(-ext->bottom - ext->top)/' ;;
+			place-x) fve='s/x + place->left - ext\.left/x - place->left + ext.left/' ;;
+			place-y) fve='s/- h - place->bottom - ext\.top/- h + place->bottom - ext.top/' ;;
+		esac
+		mkdir -p "${tmp:?}/fvm"
+		sed "$fve" "$rm_dir/rm_pure.c" > "${tmp:?}/fvm/rm_pure.c"
+		if cmp -s "$rm_dir/rm_pure.c" "${tmp:?}/fvm/rm_pure.c"; then
+			bad "the full-view mutant ($fvm) changed nothing"
+		elif ! fvbuild "${tmp:?}/fvm/rm_pure.c" "${tmp:?}/fvm/t"; then
+			cat "${tmp:?}/cc.out"
+			bad "the full-view mutant ($fvm) does not compile, so it tests nothing"
+		elif "${tmp:?}/fvm/t" > "${tmp:?}/out" 2>&1 || ! grep -q '^rm_full_view_test: .* failed$' "${tmp:?}/out"; then
+			bad "tests/metal/rm_full_view_test.c does not refuse the full-view mutant ($fvm)"
+		else
+			fv_mutants=$((fv_mutants + 1))
+		fi
+	done
+	fi
+	[ "$mskip" = 1 ] || [ "$fv_mutants" = 6 ] || bad "tests/metal/rm_full_view_test.c refuses $fv_mutants of its 6 mutants"
+fi
+seg 10.266 "; the view gone on into the insets ${fview:-host test}, $fv_mutants mutants refused"
+
 # FIX247: no mirrored reader is left out of the parity test. Every VidRules_* function of vidrules.c that mirrors a
 # renderer reader carries a "/* mirror: <rm_fn> */" line above its return type, and the test must name both; every
 # VidRules_* function that takes a float and has no tag must be on the exempt list below, with its reason.
@@ -4722,6 +4768,7 @@ rttab_tree() { # <dir> <rm_rtaoscene.c> [<rm_main.c>]: rttab_body.c in <dir> fro
 	{
 		rttab_fn "${3:-$rm_dir/rm_main.c}" RM_Effect
 		rttab_fn "${3:-$rm_dir/rm_main.c}" RM_PresBelow
+		rttab_fn "$rm_dir/rm_pure.c" rm_view_ext
 		rttab_fn "$rm_dir/rm_pure.c" rm_view_rect
 		rttab_fn "$2" RM_RTT_On
 		printf '%s\n' '' 'static float' 'rttab_view_alpha(void)' '{' '	float alpha;' '' "$al" '	return alpha;' '}'
@@ -5579,7 +5626,7 @@ hdr_order() { # <rm_main.c> <rm_sdl.c>
 		echo "R_ClearNoWorld returns anywhere but in its RDF_NOWORLDMODEL guard, so its draw may not run"
 	for hf in R_SetupGL R_HdrToneMap; do
 		got=$(hdr_fields "$1" "$hf")
-		[ "$got" = "x y width height" ] || echo "$hf builds its rectangle from \"$got\", not \"x y width height\", of one refdef"
+		[ "$got" = "x y width height rdflags" ] || echo "$hf builds its rectangle from \"$got\", not \"x y width height rdflags\", of one refdef"
 	done
 	sga=$(hdr_args "$1" R_SetupGL)
 	hga=$(hdr_args "$1" R_HdrToneMap)

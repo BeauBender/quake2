@@ -497,16 +497,24 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **iOS, iPadOS and the screen's own size**: On iPhone and iPad the
   window is always the whole screen, in landscape (either way up), at
-  the screen's own pixels, and everything the game draws lies inside
-  the safe area, clear of the rounded corners, the sensor housing and
-  the home indicator. So `r_mode` (always `-2` there), `vid_fullscreen`
-  (always `2`), `vid_displayindex` (one screen), `vid_highdpiaware`
-  (always on) and `r_vsync` (a layer is always presented in step with
-  the display) have no effect: the engine sets the first two itself
-  when it starts the video, and the video menu shows the mode,
-  fullscreen, display, vertical sync and renderer items greyed with
-  their reasons. A change of the safe area, as in a turn between the
-  two landscape positions, restarts the video.
+  the screen's own pixels. The 3D view fills the screen: it goes on
+  under the rounded corners, the sensor housing and the home indicator.
+  The HUD, the crosshair, the console, the menus and the touch controls
+  lie inside the safe area, clear of them, and the part of the view in
+  the safe area is what it would be without the rest. At a `viewsize`
+  below `100`, and behind a cinematic and the full console, the screen
+  outside the safe area is black. Behind the loading plaque it shows
+  the last view, as on an ordinary level change, and it is black only
+  when the plaque follows a cinematic. A screenshot is the whole
+  screen. So `r_mode` (always `-2` there), `vid_fullscreen` (always
+  `2`), `vid_displayindex` (one screen), `vid_highdpiaware` (always
+  on) and `r_vsync` (a layer is always presented in step with the
+  display) have no effect: the engine sets the first two itself when
+  it starts the video, and the video menu shows the mode, fullscreen,
+  display, vertical sync and renderer items greyed with their reasons.
+  A change of the safe area, as in a turn between the two landscape
+  positions, is followed on the next frame, with no restart of the
+  video.
 
 * **r_farsee**: Normally Quake II renders only up to 4096 units. If set
   to `1` the limit is increased to 8192 units. This helps with some
