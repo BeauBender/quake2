@@ -3058,6 +3058,13 @@ UpscaleTexturesFunc(void *unused)
 	M_PushMenu(&s_upscale_menu);
 }
 
+/* the page from the video menu's preset actions too (TASK354, videomenu.c) */
+void
+M_Menu_UpscaleTextures_f(void)
+{
+	UpscaleTexturesFunc(NULL);
+}
+
 static void
 Options_MenuInit(void)
 {

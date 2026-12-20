@@ -1878,6 +1878,7 @@ test_graphics_presets(void)
 	CHECK(!strcmp(cbuf_last, "optimize run fitted\n"), "fit queued %s", cbuf_last);
 	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
 	CHECK(!strcmp(Str("optimize_rank"), "resolution"), "fit ranks %s", Str("optimize_rank"));
+	res_from_menu = 0;   /* the optimizer's own test counts from none */
 
 	/* 10: Quality's offers: a press opens the upscale page (which alone fetches VideoToolbox's model); the import runs
 	   on a press with a path */
