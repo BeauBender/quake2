@@ -278,6 +278,22 @@ RTPreset_SaveSet(const char *name, const char *const *names, const char *const *
 	return 1;
 }
 
+/* TASK354: the upscale textures page (menu.c) and the files the presets' page looks for */
+static int upscale_opened;
+static int fs_md5_there, fs_png_there;
+void M_Menu_UpscaleTextures_f(void) { upscale_opened++; }
+int
+FS_LoadFile2(const char *path, void **buffer, int pad)
+{
+	(void)buffer;
+	(void)pad;
+	if (strstr(path, ".md5mesh"))
+	{
+		return fs_md5_there ? 1 : -1;
+	}
+	return (strstr(path, ".png") && fs_png_there) ? 1 : -1;
+}
+
 /* ---- helpers ---- */
 
 static int failed, checks;
@@ -1651,6 +1667,254 @@ test_presentation_item(void)
 	CHECK(Item("presentation")->statusbar && !strcmp(Item("presentation")->statusbar, "ref_metal only"),
 		"presentation off Metal says %s", Item("presentation")->statusbar);
 	SetCv("r_rt_available", "1");
+}
+
+/* TASK354: the cvars of the presets' table, set by the test, not written by the menu */
+static void
+GfxSet(int p, int avail)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(p, i, avail);
+
+		SetCv(VidRules_GfxRow(i)->cvar, v ? v : "0");
+	}
+}
+
+/* each cvar of the row holds preset p's value (a cell left alone is not looked at) */
+static int
+GfxHolds(int p, int avail)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(p, i, avail);
+
+		if (v && fabs(atof(Str(VidRules_GfxRow(i)->cvar)) - atof(v)) > 1e-4)
+		{
+			printf("  %s is %s, preset %d sets %s\n", VidRules_GfxRow(i)->cvar, Str(VidRules_GfxRow(i)->cvar), p, v);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static void
+GfxChoose(int p)
+{
+	menulist_s *l;
+
+	menu = main_menu;
+	l = List("graphics preset");
+	while (l->curvalue > p && Slide("graphics preset", -1))
+	{
+	}
+	while (l->curvalue < p && Slide("graphics preset", 1))
+	{
+	}
+	CHECK(l->curvalue == p, "the preset item reached %d, not %d", l->curvalue, p);
+}
+
+/* the presets' own page, opened from the video menu */
+static menuframework_s *
+GfxPage(void)
+{
+	menu = main_menu;
+	Cursor("preset actions...");
+	Menu_SelectItem(menu);
+	CHECK(menu != main_menu, "\"preset actions...\" opened no page");
+	return menu;
+}
+
+static menucommon_s *
+GfxItem(menuframework_s *page, const char *name)
+{
+	for (int i = 0; i < page->nitems; i++)
+	{
+		menucommon_s *c = page->items[i];
+
+		if (c->name && !strcmp(c->name, name))
+		{
+			page->cursor = i;
+			return c;
+		}
+	}
+	printf("FAIL: the presets' page has no item \"%s\"\n", name);
+	failed++;
+	exit(1);
+}
+
+static void
+test_graphics_presets(void)
+{
+	char player[16][32];
+	menulist_s *l;
+	menuframework_s *page;
+
+	/* 1: the first item of the video menu, Performance to Custom; the player's own values read Custom */
+	Reset();
+	SetCv("r_rt_available", "1");
+	SetCv("r_presentation", "0");
+	SetCv("r_anisotropic", "4");
+	SetCv("r_md5", "0");
+	SetCv("r_retexturing", "1");
+	SetCv("r_hdr", "0");
+	SetCv("r_rt_denoiser", "2");
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		snprintf(player[i], sizeof(player[i]), "%s", Str(VidRules_GfxRow(i)->cvar));
+	}
+	Open("metal", "15");
+	menu = main_menu;
+	CHECK(main_menu->items[0] == Item("graphics preset"), "the preset is not the video menu's first item");
+	l = List("graphics preset");
+	CHECK(NumChoices(l) == 4, "the preset item has %d choices", NumChoices(l));
+	CHECK(!strcmp(Shown("graphics preset"), "Custom"), "the player's own values read %s", Shown("graphics preset"));
+
+	/* 2: opened and applied without a choice: no preset value and no saved value written */
+	restarts = 0;
+	Apply();
+	CHECK(Writes(VIDGFX_SAVED_CVAR) == 0 && FindIndex(VIDGFX_SAVED_CVAR) < 0, "a player who never chose got %s",
+		VIDGFX_SAVED_CVAR);
+	CHECK(Writes("r_md5") == 0 && Writes("r_retexturing") == 0 && Writes("r_hdr") == 0,
+		"apply without a choice wrote a preset's cvar");
+
+	/* 3: each preset sets exactly its row, then reads as itself; the player's values saved once, first */
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		Open("metal", "15");
+		GfxChoose(p);
+		CHECK(Item("graphics preset")->statusbar != NULL, "preset %d has no status", p);
+		restarts = 0;
+		Apply();
+		CHECK(GfxHolds(p, 1), "preset %d is not its row after apply", p);
+		CHECK(restarts <= 1, "preset %d queued %d vid_restart", p, restarts);
+		CHECK(Writes(VIDGFX_SAVED_CVAR) == 1, "the player's values were written %d times", Writes(VIDGFX_SAVED_CVAR));
+		Open("metal", "15");
+		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d reads %s", p, Shown("graphics preset"));
+	}
+	CHECK(!strcmp(Str("r_rt_denoiser"), "1"), "Quality's denoiser %s", Str("r_rt_denoiser"));
+
+	/* 4: one setting changed reads Custom */
+	SetCv("r_metalfx_scale", "0.66");
+	Open("metal", "15");
+	CHECK(!strcmp(Shown("graphics preset"), "Custom"), "a changed scale reads %s", Shown("graphics preset"));
+
+	/* 5: "restore my settings" brings back the player's own values, once, and the save is spent */
+	page = GfxPage();
+	CHECK(!(GfxItem(page, "restore my settings")->flags & QMF_GRAYED), "restore greyed with a save");
+	Menu_SelectItem(page);
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		CHECK(fabs(atof(Str(VidRules_GfxRow(i)->cvar)) - atof(player[i])) < 1e-4, "restore left %s at %s, not %s",
+			VidRules_GfxRow(i)->cvar, Str(VidRules_GfxRow(i)->cvar), player[i]);
+	}
+	CHECK(!Str(VIDGFX_SAVED_CVAR)[0], "the save stays after restore: %s", Str(VIDGFX_SAVED_CVAR));
+	Open("metal", "15");
+	page = GfxPage();
+	CHECK(GfxItem(page, "restore my settings")->flags & QMF_GRAYED, "restore live with nothing saved");
+
+	/* 6: a saved text a server set writes no other cvar */
+	SetCv(VIDGFX_SAVED_CVAR, "r_hdr=1 rcon_password=x r_presentation=3;quit");
+	Open("metal", "15");
+	page = GfxPage();
+	Menu_SelectItem((GfxItem(page, "restore my settings"), page));
+	CHECK(FindIndex("rcon_password") < 0, "restore wrote rcon_password");
+	CHECK(!strcmp(Str("r_hdr"), "1") && !strcmp(Str("r_presentation"), "0"), "restore read r_hdr %s r_presentation %s",
+		Str("r_hdr"), Str("r_presentation"));
+	SetCv("r_hdr", "0");
+
+	/* 7: no ray tracing: Balanced and Quality are stock lighting, and say why; never greyed */
+	SetCv("r_rt_available", "0");
+	for (int p = VIDGFX_BALANCED; p < VIDGFX_COUNT; p++)
+	{
+		Open("metal", "15");
+		GfxChoose(p);
+		CHECK(!Greyed("graphics preset"), "the preset greyed without ray tracing");
+		CHECK(Item("graphics preset")->statusbar && strstr(Item("graphics preset")->statusbar, "no ray tracing"),
+			"preset %d without ray tracing says %s", p, Item("graphics preset")->statusbar);
+		Apply();
+		CHECK(!strcmp(Str("r_presentation"), "0"), "preset %d without ray tracing wrote r_presentation %s", p,
+			Str("r_presentation"));
+		CHECK(GfxHolds(p, 0), "preset %d without ray tracing is not its row", p);
+		Open("metal", "15");
+		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d without RT reads %s", p,
+			Shown("graphics preset"));
+	}
+	SetCv("r_rt_available", "1");
+
+#ifdef TEST_IOS
+	/* 8: no screen item restarts on iOS, so the restart is the preset's own: only when a restart value changed */
+	GfxSet(VIDGFX_QUALITY, 1);
+	SetCv("r_metalfx_scale", "0.5");
+	Open("metal", "15");
+	GfxChoose(VIDGFX_BALANCED);
+	restarts = 0;
+	Apply();
+	CHECK(restarts == 0, "Quality to Balanced (no restart value) queued %d vid_restart", restarts);
+	Open("metal", "15");
+	GfxChoose(VIDGFX_PERFORMANCE);
+	restarts = 0;
+	Apply();
+	CHECK(restarts == 1, "Balanced to Performance queued %d vid_restart", restarts);
+#endif
+
+	/* 9: fit to this Mac: greyed under Custom; with a preset in force the optimizer's run on the scale alone, told first */
+	SetCv("r_metalfx_scale", "0.66");
+	Open("metal", "15");
+	page = GfxPage();
+	CHECK(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED, "fit live under Custom");
+	GfxSet(VIDGFX_BALANCED, 1);
+	Open("metal", "15");
+	page = GfxPage();
+	CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED), "fit greyed under Balanced");
+	res_from_menu = 0;
+	cbuf_last[0] = 0;
+	Menu_SelectItem(page);
+	CHECK(!cbuf_last[0] && res_from_menu == 0, "fit ran on its first select: %s", cbuf_last);
+	CHECK(page->items[page->cursor] == GfxItem(page, "fit to this Mac") &&
+		((menucommon_s *)page->items[page->cursor])->statusbar &&
+		strstr(((menucommon_s *)page->items[page->cursor])->statusbar, "ENDS"), "fit does not warn first");
+	Menu_SelectItem(page);
+	CHECK(!strcmp(cbuf_last, "optimize run fitted\n"), "fit queued %s", cbuf_last);
+	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
+	CHECK(!strcmp(Str("optimize_rank"), "resolution"), "fit ranks %s", Str("optimize_rank"));
+
+	/* 10: Quality's offers: a press opens the upscale page (which alone fetches VideoToolbox's model); the import runs
+	   on a press with a path */
+	fs_md5_there = fs_png_there = 0;
+	Open("metal", "15");
+	page = GfxPage();
+	CHECK(strstr(GfxItem(page, "make upscaled textures...")->statusbar, "missing"), "the textures' status %s",
+		GfxItem(page, "make upscaled textures...")->statusbar);
+	upscale_opened = 0;
+	Menu_SelectItem(page);
+	CHECK(upscale_opened == 1, "the upscale page opened %d times", upscale_opened);
+	page = GfxPage();
+	CHECK(strstr(GfxItem(page, "import re-release models")->statusbar, "missing"), "the models' status %s",
+		GfxItem(page, "import re-release models")->statusbar);
+	cbuf_last[0] = 0;
+	Menu_SelectItem(page);
+	CHECK(!cbuf_last[0], "import ran with no path: %s", cbuf_last);
+	snprintf(((menufield_s *)GfxItem(page, "re-release pak0.pak"))->buffer, 80, "%s", "/a b/baseq2/pak0.pak");
+	Menu_SelectItem((GfxItem(page, "import re-release models"), page));
+	CHECK(!strcmp(cbuf_last, "import_md5 \"/a b/baseq2/pak0.pak\"\n"), "import queued %s", cbuf_last);
+	cbuf_last[0] = 0;
+	snprintf(((menufield_s *)GfxItem(page, "re-release pak0.pak"))->buffer, 80, "%s", "x\";quit;\"");
+	Menu_SelectItem((GfxItem(page, "import re-release models"), page));
+	CHECK(!cbuf_last[0], "import ran with a quote in the path: %s", cbuf_last);
+	fs_md5_there = fs_png_there = 1;
+	page = GfxPage();
+	CHECK(strstr(GfxItem(page, "import re-release models")->statusbar, "there"), "the models' status %s",
+		GfxItem(page, "import re-release models")->statusbar);
+	fs_md5_there = fs_png_there = 0;
+
+	/* 11: off Metal every item is shown, greyed with its reason */
+	Open("soft", "15");
+	menu = main_menu;
+	CHECK(Greyed("graphics preset"), "the preset live off Metal");
+	CHECK(Item("graphics preset")->statusbar && strstr(Item("graphics preset")->statusbar, "Metal"),
+		"the preset off Metal says %s", Item("graphics preset")->statusbar);
+	Reset();
 }
 
 /* TASK334: the performance display: live, every value shown, the Metal HUD written on Metal only */
@@ -3236,6 +3500,7 @@ main(void)
 	test_ray_tracing_screen();
 	test_presentation_item();
 	test_perf_display_item();
+	test_graphics_presets();
 	test_rt_screen_under_presentation();
 	test_screens_under_retro();
 	test_rt_screen_under_rtprimary();

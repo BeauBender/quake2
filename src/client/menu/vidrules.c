@@ -1966,9 +1966,9 @@ vidrule_t
 VidRules_GfxPreset(int p, const char *renderer, int available)
 {
 	static const char *notes[VIDGFX_COUNT] = {
-		"stock lighting, temporal MetalFX at half size",
-		"ray traced, temporal MetalFX at half size",
-		"ray traced, temporal MetalFX, re-release models",
+		"stock lighting, MetalFX temporal at 1/2",
+		"ray traced, MetalFX temporal at 1/2",
+		"ray traced, MetalFX 3/4, MD5 models",
 	};
 
 	if (p < -1 || p > VIDGFX_CUSTOM)
@@ -1977,19 +1977,19 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	}
 	if (VidRules_Renderer(renderer) != VIDREF_METAL)
 	{
-		return (vidrule_t){ 0, "presets set the Metal renderer's settings" };
+		return (vidrule_t){ 0, "presets are Metal renderer settings" };
 	}
 	if (p == -1)
 	{
-		return (vidrule_t){ 1, "sets the settings together; applies at apply" };
+		return (vidrule_t){ 1, "sets several settings; applies at apply" };
 	}
 	if (p == VIDGFX_CUSTOM)
 	{
-		return (vidrule_t){ 1, "your own settings; choose a preset to set them" };
+		return (vidrule_t){ 1, "your own settings" };
 	}
 	if (p != VIDGFX_PERFORMANCE && !available)
 	{
-		return (vidrule_t){ 1, "stock lighting: no ray tracing on this device" };
+		return (vidrule_t){ 1, "stock lighting: no ray tracing here" };
 	}
 	return (vidrule_t){ 1, notes[p] };
 }
