@@ -95,13 +95,13 @@ mtl_rtt_nonneg(float f)
 	return (u <= MTL_RTT_BITS_INF) || (u == MTL_RTT_SIGN);
 }
 
-/* 1 when f is a number in [0, 1], -0 included */
+/* 1 when f is a number in [0, lim], -0 included (lim finite and above 0) */
 static inline int
-mtl_rtt_unit(float f)
+mtl_rtt_within(float f, float lim)
 {
 	const unsigned u = MTL_RTT_BITS(f);
 
-	return (u <= MTL_RTT_BITS_1) || (u == MTL_RTT_SIGN);
+	return (u <= MTL_RTT_BITS(lim)) || (u == MTL_RTT_SIGN);
 }
 
 /* 1 when f >= 1 (+inf included; not a NaN, not a negative value, not a fraction) */

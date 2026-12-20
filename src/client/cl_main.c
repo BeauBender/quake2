@@ -339,19 +339,19 @@ CL_Setenv_f(void)
 
 	if (argc > 2)
 	{
-		char buffer[1000];
+		char value[1000];
 		int i;
 
-		Q_strlcpy(buffer, Cmd_Argv(1), sizeof(buffer));
-		Q_strlcat(buffer, "=", sizeof(buffer));
+		value[0] = '\0';
 
 		for (i = 2; i < argc; i++)
 		{
-			Q_strlcat(buffer, Cmd_Argv(i), sizeof(buffer));
-			Q_strlcat(buffer, " ", sizeof(buffer));
+			Q_strlcat(value, Cmd_Argv(i), sizeof(value));
+			Q_strlcat(value, " ", sizeof(value));
 		}
 
-		if (putenv(buffer))
+		/* setenv copies; putenv would keep a pointer to the stack */
+		if (setenv(Cmd_Argv(1), value, 1))
 		{
 			Com_Printf("%s: putenv is failed: %s\n",
 				__func__, strerror(errno));
@@ -554,7 +554,7 @@ CL_Precache_f(void)
 		return;
 	}
 
-	precache_check = CS_MODELS;
+	CL_StartPrecache();
 
 	precache_spawncount = (int)strtol(Cmd_Argv(1), (char **)NULL, 10);
 	precache_model = 0;
@@ -651,9 +651,12 @@ CL_InitLocal(void)
 
 	Cmd_AddCommand("userinfo", CL_Userinfo_f);
 	Cmd_AddCommand("snd_restart", CL_Snd_Restart_f);
-	Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
-	Cmd_AddCommand("upscale_cancel", CL_UpscaleCancel_f);
-	Cmd_AddCommand("import_md5", CL_MD5Import_f);
+	/* player-only: a server's or a demo's line is refused (TASK284) */
+	Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+		UPSCALE_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("upscale_cancel", CL_UpscaleCancel_f,
+		UPSCALE_CANCEL_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("import_md5", CL_MD5Import_f, MD5IMPORT_SERVER_REFUSAL);
 
 	Cmd_AddCommand("changing", CL_Changing_f);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);
@@ -668,7 +671,8 @@ CL_InitLocal(void)
 	Cmd_AddCommand("rcon", CL_Rcon_f);
 	Cmd_AddCommand("packet", CL_Packet_f);
 
-	Cmd_AddCommand("setenv", CL_Setenv_f);
+	/* player-only: a server's or a demo's line is refused (FIX414) */
+	Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
 
 	Cmd_AddCommand("precache", CL_Precache_f);
 

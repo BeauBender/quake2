@@ -463,6 +463,77 @@ TEST(optsearch_coupled_lookup)
 	}
 }
 
+/* TASK205: starting candidates by device class; a test-only table, no shipped row, read by no run until #1361 */
+static const optstart_t test_table[] = {
+	{ "apple7", { [OPT_RT] = 2, [OPT_RESOLUTION] = 1 } },
+	{ "apple9", { [OPT_RT] = 1 } },
+};
+
+TEST(optsearch_start_lookup_by_class)
+{
+	const optstart_t *e = OptSearch_StartFor("apple7", test_table, 2);
+
+	T_CHECK(e != NULL);
+	T_EQ_INT(e->pos[OPT_RT], 2);
+	T_EQ_INT(e->pos[OPT_RESOLUTION], 1);
+	e = OptSearch_StartFor("apple9", test_table, 2);
+	T_CHECK(e != NULL);
+	T_EQ_INT(e->pos[OPT_RT], 1);
+	T_EQ_INT(e->pos[OPT_RESOLUTION], 0);
+}
+
+TEST(optsearch_start_no_entry)
+{
+	int n = -1;
+
+	/* an unknown class, an empty table, no class and the shipped table (no rows) give no entry */
+	T_CHECK(OptSearch_StartFor("apple1", test_table, 2) == NULL);
+	T_CHECK(OptSearch_StartFor("apple7", NULL, 0) == NULL);
+	T_CHECK(OptSearch_StartFor(NULL, test_table, 2) == NULL);
+	(void)OptSearch_StartTable(&n);
+	T_EQ_INT(n, 0);
+	T_CHECK(OptSearch_StartFor("apple7", OptSearch_StartTable(&n), n) == NULL);
+}
+
+TEST(optsearch_start_deterministic)
+{
+	T_CHECK(OptSearch_StartFor("apple7", test_table, 2) == OptSearch_StartFor("apple7", test_table, 2));
+	T_CHECK(OptSearch_StartFor("apple7", test_table, 2) == &test_table[0]);
+}
+
+TEST(optsearch_start_class_key)
+{
+	optinput_t in;
+	char cls[32];
+
+	DefaultInput(&in);   /* rt_available 1, metalfx_modes 15 */
+	OptSearch_StartClass(&in, cls, sizeof(cls));
+	T_EQ_STR(cls, "rt1-fx15");
+	in.rt_available = 0;
+	in.metalfx_modes = 1;
+	OptSearch_StartClass(&in, cls, sizeof(cls));
+	T_EQ_STR(cls, "rt0-fx1");
+	in.rt_available = 2;
+	OptSearch_StartClass(&in, cls, sizeof(cls));
+	T_EQ_STR(cls, "rt1-fx1");
+}
+
+/* a run is deterministic and starts at the top with the shipped table */
+TEST(optsearch_no_entry_starts_as_today)
+{
+	static optsearch_t a, b;
+	optinput_t in;
+	optcand_t ca[16], cb[16];
+	int na, nb;
+
+	DefaultInput(&in);
+	na = Play(&a, &in, trace, 10, ca, 16);
+	nb = Play(&b, &in, trace, 10, cb, 16);
+	T_EQ_INT(na, nb);
+	T_EQ_MEM(ca, cb, sizeof(ca[0]) * (size_t)na);
+	T_EQ_INT(ca[0].pos[OPT_RT], 0);
+}
+
 TEST(optsearch_parse_inputs)
 {
 	int rank[OPT_NPRI], n = 0, stat = 0;
@@ -516,4 +587,13 @@ TEST(optsearch_parse_inputs)
 		T_EQ_FLT(OptSearch_PlayerScaler(3.0f), 3.0f);
 		T_EQ_FLT(OptSearch_PlayerScaler(7.0f), 3.0f);
 	}
+}
+
+/* FIX389: the one rule that a measurement meets the target, which the search, the result screen and the report all call */
+TEST(optsearch_meets_boundary)
+{
+	T_CHECK(OptSearch_Meets(16.67f, 16.67f));
+	T_CHECK(OptSearch_Meets(10.0f, 16.67f));
+	T_CHECK(!OptSearch_Meets(16.68f, 16.67f));
+	T_CHECK(!OptSearch_Meets(10.01f, 10.0f));
 }

@@ -217,7 +217,8 @@ static float test_scale = 1;
 float SCR_GetMenuScale(void) { return test_scale; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 232; *h = 32; }
 int Sys_Milliseconds(void) { return 0; }
-qboolean VID_HasRenderer(const char *r) { return strcmp(r, "vk") != 0; }
+/* every library is there: the list holds only what the menu offers (TASK335) */
+qboolean VID_HasRenderer(const char *r) { (void)r; return true; }
 
 static menuframework_s *menu;
 
@@ -447,7 +448,6 @@ Reset(void)
 	SetCv("r_metalfx_scale", "0.5");
 	SetCv("r_metalfx_interp", "0");
 	SetCv("gl3_colorlight", "1");
-	SetCv("gl4_colorlight", "1");
 	SetCv("r_rt_ao", "0");
 }
 
@@ -506,22 +506,97 @@ test_apply_uses_the_built_renderer(void)
 	Reset();
 	Open("gl3", "0");
 
-	if (!PickRenderer("OpenGL 4.6"))
-	{
-		printf("skip: no gl4 in the renderer list\n");
-		return;
-	}
-
 	/* the menu's choice: color light off, the cvar said on */
 	CHECK(!Greyed("color light"), "color light is greyed under gl3");
 	CHECK(Slide("color light", -1), "color light Left");
+
+#ifdef TEST_IOS
+	/* the renderer is greyed on iOS: there is no other to pick */
+	return;
+#endif
+	/* then OpenGL 1.4, which has no color light */
+	CHECK(PickRenderer("OpenGL 1.4"), "no OpenGL 1.4 in the renderer list");
 	Apply();
 
-	CHECK(!strcmp(Str("vid_renderer"), "gl4"), "vid_renderer %s", Str("vid_renderer"));
-	CHECK(!strcmp(Str("gl3_colorlight"), "0"), "gl3_colorlight %s", Str("gl3_colorlight"));
-	CHECK(!strcmp(Str("gl4_colorlight"), "1"), "gl4_colorlight %s, the choice went to the wrong cvar",
-		Str("gl4_colorlight"));
-	CHECK(Writes("gl4_colorlight") == 0, "gl4_colorlight written");
+	CHECK(!strcmp(Str("vid_renderer"), "gl1"), "vid_renderer %s", Str("vid_renderer"));
+	CHECK(!strcmp(Str("gl3_colorlight"), "0"), "gl3_colorlight %s, the choice went to the wrong cvar",
+		Str("gl3_colorlight"));
+}
+
+/* Whether either page has an item of this name (Find fails the run when not). */
+static int
+HasItem(const char *name)
+{
+	menuframework_s *pages[2] = { main_menu, sub_menu };
+
+	for (int p = 0; p < 2; p++)
+	{
+		for (int i = 0; pages[p] && i < pages[p]->nitems; i++)
+		{
+			const menucommon_s *c = pages[p]->items[i];
+
+			if (c->name && !strcmp(c->name, name))
+			{
+				return 1;
+			}
+		}
+	}
+
+	return 0;
+}
+
+/* TASK335: an old configuration names Vulkan, OpenGL 4.6 or a renderer the
+   menu does not know. The menu opens on its last entry, "[Custom    ]"
+   (on iOS the one entry, "metal", greyed),
+   offers neither of the two, greys every renderer item, and apply leaves
+   vid_renderer as it was. */
+static void
+test_old_renderer_names(void)
+{
+	static const char *names[] = { "vk", "gl4", "mylib" };
+	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
+
+	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
+	{
+		menulist_s *l;
+		int count;
+
+		Reset();
+		Open(names[n], "0");
+		l = List("renderer");
+		count = NumChoices(l);
+
+		CHECK(l->curvalue == count - 1, "%s: renderer index %d of %d", names[n], l->curvalue, count);
+#ifdef TEST_IOS
+		/* greyed, with the one renderer linked in */
+		CHECK(Greyed("renderer") && !strcmp(Shown("renderer"), "metal"), "%s: renderer shows %s",
+			names[n], Shown("renderer"));
+#else
+		CHECK(!strcmp(Shown("renderer"), "[Custom    ]"), "%s: renderer shows %s", names[n],
+			Shown("renderer"));
+#endif
+
+		for (int i = 0; i < count; i++)
+		{
+			CHECK(!strstr(l->itemnames[i], "Vulkan") && !strstr(l->itemnames[i], "4.6"),
+				"%s: renderer choice %s", names[n], l->itemnames[i]);
+		}
+
+		for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++)
+		{
+			CHECK(Greyed(items[i]), "%s: %s is not greyed", names[n], items[i]);
+		}
+
+		CHECK(!HasItem("bloom"), "%s: a bloom item", names[n]);
+		CHECK(!HasItem("dynamic light"), "%s: a dynamic light item", names[n]);
+
+		Apply();
+		CHECK(!strcmp(Str("vid_renderer"), names[n]), "%s: apply set vid_renderer %s", names[n],
+			Str("vid_renderer"));
+		CHECK(Writes("vk_intensity") == 0 && Writes("gl4_intensity") == 0 &&
+			Writes("gl4_colorlight") == 0 && Writes("vk_dynamic") == 0 && Writes("r_bloom") == 0,
+			"%s: apply wrote an old renderer's cvar", names[n]);
+	}
 }
 
 /* Frame generation is greyed under Metal whatever bit 16 says (the renderer
@@ -639,7 +714,7 @@ CheckStatus(const char *what, const char *text)
 static void
 test_status_text_fits_the_screen(void)
 {
-	static const char *renderers[] = { "gl1", "gl3", "gl4", "vk", "soft", "metal", "mylib" };
+	static const char *renderers[] = { "gl1", "gl3", "soft", "metal", "mylib" };
 	static const int masks[] = { 1, 3, 15, 31 };
 	static const char *mnames[] = { "1", "3", "15", "31" };
 
@@ -676,8 +751,8 @@ static void
 test_greyed_items_cannot_be_changed(void)
 {
 	static const char *const names[] = {
-		"color intensity", "min. light level", "overbrights", "color light", "bloom",
-		"dynamic light", "MetalFX scaler", "MetalFX scale", "frame generation", "denoiser",
+		"color intensity", "min. light level", "overbrights", "color light",
+		"MetalFX scaler", "MetalFX scale", "frame generation", "denoiser",
 		"water reflections",
 		"AO trace size", "AO rays", "colour space"
 	};
@@ -842,6 +917,42 @@ test_ao_items_apply(void)
 	CHECK(Greyed("AO trace size") && Greyed("AO rays"), "AO items enabled with r_rt_ao 0");
 	Apply();
 	CHECK(Writes("r_rt_ao_scale") == 0 && Writes("r_rt_ao_rays") == 0, "AO cvars written while greyed");
+
+	/* FIX270: the items follow r_rt_ao as ref_metal runs it (RM_Effect): Retro reads the user's 1 as 0, so they are
+	   greyed with that reason and nothing is written */
+	Reset();
+	SetCv("r_rt_ao", "1");
+	SetCv("r_rt_ao_scale", "0.5");
+	SetCv("r_rt_ao_rays", "2");
+	SetCv("r_presentation", "2");
+	Open("metal", "31");
+	CHECK(Greyed("AO trace size") && Greyed("AO rays") && Item("AO rays")->statusbar &&
+		!strcmp(Item("AO rays")->statusbar, "off: set by the presentation"),
+		"AO items under Retro with r_rt_ao 1: greyed %d, %s", Greyed("AO rays"),
+		Item("AO rays")->statusbar ? Item("AO rays")->statusbar : "(none)");
+	CheckStatus("AO under Retro", Item("AO rays")->statusbar);
+	Apply();
+	CHECK(Writes("r_rt_ao_scale") == 0 && Writes("r_rt_ao_rays") == 0 && !strcmp(Str("r_rt_ao"), "1"),
+		"AO cvars written under Retro: scale %d, rays %d, r_rt_ao %s", Writes("r_rt_ao_scale"),
+		Writes("r_rt_ao_rays"), Str("r_rt_ao"));
+	SetCv("r_presentation", "0");
+
+	/* the A/B harness's B side reads it 0 over the user's 1: greyed, with the B side as the reason */
+	SetCv("r_rt_ab", "x|r_rt_ao=0;");
+	Open("metal", "31");
+	CHECK(Greyed("AO trace size") && Item("AO trace size")->statusbar &&
+		!strcmp(Item("AO trace size")->statusbar, "off: set by the A/B side (r_rt_ab)"),
+		"AO items under B r_rt_ao=0 with r_rt_ao 1: greyed %d, %s", Greyed("AO trace size"),
+		Item("AO trace size")->statusbar ? Item("AO trace size")->statusbar : "(none)");
+	CheckStatus("AO under the A/B side", Item("AO trace size")->statusbar);
+
+	/* and 1 over the user's 0: live */
+	SetCv("r_rt_ao", "0");
+	SetCv("r_rt_ab", "x|r_rt_ao=1;");
+	Open("metal", "31");
+	CHECK(!Greyed("AO trace size") && !Greyed("AO rays"), "AO items greyed under B r_rt_ao=1 with r_rt_ao 0");
+	SetCv("r_rt_ab", "");
+	SetCv("r_rt_ao", "0");
 }
 
 /* TASK121: the colour space item: always shown, greyed with its reason off Metal, written when it changed */
@@ -1675,6 +1786,12 @@ test_tuning_screen(void)
 	SetCv("r_rt_water", "1");
 	tm->draw(tm);
 	CHECK(!RTGreyed("accumulate"), "accumulate greyed with the water on");
+	/* the A/B side reads the water off: the row says whose switch did it */
+	SetCv("r_rt_ab", "x|r_rt_water=0;");
+	tm->draw(tm);
+	CHECK(RTGreyed("accumulate") && !strcmp(RTItem("accumulate")->statusbar, "effects off: set by the A/B side (r_rt_ab)"),
+		"accumulate under B says %s", RTItem("accumulate")->statusbar);
+	SetCv("r_rt_ab", "");
 	SetCv("r_rt_water", "0");
 	tm->draw(tm);
 	CHECK(RTGreyed("accumulate"), "accumulate live with every effect off");
@@ -3104,6 +3221,7 @@ main(void)
 	test_screen_items();
 	test_scale_item_follows_the_scaler();
 	test_apply_uses_the_built_renderer();
+	test_old_renderer_names();
 	test_frame_generation_is_greyed_and_not_written();
 	test_water_hits_item();
 	test_apply_reads_r_metalfx_as_an_index();

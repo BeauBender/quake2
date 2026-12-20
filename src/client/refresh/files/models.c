@@ -250,6 +250,48 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	}
 #undef MD2_RANGE_BAD
 
+	/* every region past the header and no two sharing a byte, the rule of
+	   ref_metal's rm_md2_check (rm_regions_apart): a region over the header
+	   puts the file's words back there, so a num_skins past MAX_MD2SKINS
+	   comes back after the clamp above and the skin loop writes past
+	   skins[]; two regions over each other leave a hunk unlike the file
+	   (FIX412). The skins count is the clamped one, as many as are copied. */
+	{
+		long long ofs[5], bytes[5];
+		int a, b;
+
+		ofs[0] = pheader->ofs_skins;
+		bytes[0] = (long long)pheader->num_skins * MAX_SKINNAME;
+		ofs[1] = pheader->ofs_st;
+		bytes[1] = (long long)pheader->num_st * sizeof(dstvert_t);
+		ofs[2] = pheader->ofs_tris;
+		bytes[2] = (long long)pheader->num_tris * sizeof(dtriangle_t);
+		ofs[3] = pheader->ofs_frames;
+		bytes[3] = (long long)pheader->num_frames * pheader->framesize;
+		ofs[4] = pheader->ofs_glcmds;
+		bytes[4] = (long long)pheader->num_glcmds * sizeof(int);
+
+		for (a = 0; a < 5; a++)
+		{
+			int bad = ofs[a] < (long long)sizeof(dmdl_t);
+
+			for (b = 0; !bad && b < a; b++)
+			{
+				bad = bytes[a] > 0 && bytes[b] > 0
+					&& ofs[a] < ofs[b] + bytes[b]
+					&& ofs[b] < ofs[a] + bytes[a];
+			}
+
+			if (bad)
+			{
+				Com_Printf("%s: model %s has a region that overlaps the header or another region\n",
+						__func__, mod_name);
+				Hunk_Free(extradata);
+				return NULL;
+			}
+		}
+	}
+
 	//
 	// load base s and t vertices (not used in gl version)
 	//
@@ -274,6 +316,20 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 		{
 			pouttri[i].index_xyz[j] = LittleShort (pintri[i].index_xyz[j]);
 			pouttri[i].index_st[j] = LittleShort (pintri[i].index_st[j]);
+
+			/* the software renderer indexes the frame's vertices and
+			   the st list by them (FIX3) */
+			if (pouttri[i].index_xyz[j] < 0
+				|| pouttri[i].index_xyz[j] >= pheader->num_xyz
+				|| pouttri[i].index_st[j] < 0
+				|| pouttri[i].index_st[j] >= pheader->num_st)
+			{
+				Com_Printf("%s: model %s triangle %d has vertex %d and st %d (%d vertices, %d st)\n",
+						__func__, mod_name, i, pouttri[i].index_xyz[j],
+						pouttri[i].index_st[j], pheader->num_xyz, pheader->num_st);
+				Hunk_Free(extradata);
+				return NULL;
+			}
 		}
 	}
 
@@ -308,6 +364,54 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	for (i=0; i < pheader->num_glcmds; i++)
 	{
 		poutcmd[i] = LittleLong (pincmd[i]);
+	}
+
+	/* the renderers walk the stream until a count of 0 and index the
+	   interpolated vertices by each vertex's third int (FIX3): every
+	   command lies inside num_glcmds, a 0 ends the stream inside it, and
+	   every vertex index is below num_xyz */
+	for (i = 0, j = 1; ; j++)
+	{
+		long long count;
+
+		if (i >= pheader->num_glcmds)
+		{
+			Com_Printf("%s: model %s command stream has no end in its %d ints\n",
+					__func__, mod_name, pheader->num_glcmds);
+			Hunk_Free(extradata);
+			return NULL;
+		}
+
+		count = poutcmd[i];
+
+		if (!count)
+		{
+			break;
+		}
+
+		if (count < 0)
+		{
+			count = -count;
+		}
+
+		if (count > (pheader->num_glcmds - i - 1) / 3)
+		{
+			Com_Printf("%s: model %s command %d at %d has %lld vertices, past the %d ints of its stream\n",
+					__func__, mod_name, j, i, count, pheader->num_glcmds);
+			Hunk_Free(extradata);
+			return NULL;
+		}
+
+		for (i++; count > 0; count--, i += 3)
+		{
+			if (poutcmd[i + 2] < 0 || poutcmd[i + 2] >= pheader->num_xyz)
+			{
+				Com_Printf("%s: model %s command %d names vertex %d (%d vertices)\n",
+						__func__, mod_name, j, poutcmd[i + 2], pheader->num_xyz);
+				Hunk_Free(extradata);
+				return NULL;
+			}
+		}
 	}
 
 	if (poutcmd[pheader->num_glcmds-1] != 0)
