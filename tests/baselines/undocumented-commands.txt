@@ -125,7 +125,6 @@ serverinfo
 serverrecord
 serverstop
 set
-setenv
 setmaster
 sizedown
 sizeup
