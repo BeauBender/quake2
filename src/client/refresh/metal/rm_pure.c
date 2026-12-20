@@ -396,6 +396,25 @@ rm_window_sizes(int pw, int ph, const rm_inset_t *in, rm_sizes_t *out)
 }
 
 int
+rm_frame_layout(int vid_w, int vid_h, int dw, int dh, const rm_inset_t *in, int extend, rm_layout_t *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->present = *in;
+	(void)dw; (void)dh; (void)extend;
+	return rm_frame_size(vid_w, vid_h, &out->w, &out->h);
+}
+
+void
+rm_2d_rect(int tw, int th, const rm_inset_t *place, rm_viewport_t *out)
+{
+	(void)place;
+	memset(out, 0, sizeof(*out));
+	out->w = tw;
+	out->h = th;
+	out->zfar = 1;
+}
+
+int
 rm_display_sync(int always, int wanted)
 {
 	return (always || wanted) ? 1 : 0;
@@ -1460,10 +1479,20 @@ rm_world_format(const char *map, const rm_world_size_t *s, char *buf, size_t len
 	return ok;
 }
 
+void
+rm_view_ext(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm_inset_t *place, int rdflags,
+		rm_inset_t *ext)
+{
+	(void)rx; (void)ry; (void)rw; (void)rh; (void)vid_w; (void)vid_h; (void)place; (void)rdflags;
+	memset(ext, 0, sizeof(*ext));
+}
+
 /* from gl1_main.c, R_SetupGL: the viewport, as mgl_compute_raster turns it into Metal's */
 void
-rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, int th, rm_viewport_t *out)
+rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm_inset_t *place, int rdflags,
+		int th, rm_viewport_t *out)
 {
+	(void)place; (void)rdflags;
 	int x, x2, y2, y, w, h;
 
 	x = floor(rx * vid_w / (float)vid_w);
@@ -1577,6 +1606,19 @@ rm_projection(float *m, float fovy, int width, int height, float znear, int fars
 
 	memcpy(m, t, sizeof(t));
 	return 1;
+}
+
+void
+rm_proj_extend(float *m, int w, int h, const rm_inset_t *ext)
+{
+	(void)m; (void)w; (void)h; (void)ext;
+}
+
+int
+rm_extend_planes(const float *mvp, const float *org, const rm_inset_t *ext, float normal[4][3], float *dist)
+{
+	(void)mvp; (void)org; (void)ext; (void)normal; (void)dist;
+	return 0;
 }
 
 /* from gl1_main.c, R_SetupFrame (v_blend) and R_PolyBlend (whether it draws) */

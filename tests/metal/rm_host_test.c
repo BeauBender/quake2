@@ -2184,6 +2184,7 @@ static void
 test_view_rect(void)
 {
 	static const int rects[3][4] = { { 0, 0, 640, 480 }, { 64, 48, 512, 384 }, { 33, 7, 101, 55 } };
+	static const rm_inset_t none;
 	rm_viewport_t vp;
 	double shim[6];
 	int i;
@@ -2194,16 +2195,16 @@ test_view_rect(void)
 		int x = floor(r[0] * 640 / (float)640), x2 = ceil((r[0] + r[2]) * 640 / (float)640);
 		int y = floor(480 - r[1] * 480 / (float)480), y2 = ceil(480 - (r[1] + r[3]) * 480 / (float)480);
 
-		rm_view_rect(r[0], r[1], r[2], r[3], 640, 480, 480, &vp);
+		rm_view_rect(r[0], r[1], r[2], r[3], 640, 480, &none, 0, 480, &vp);
 		rm_host_shim_raster(x, y2, x2 - x, y - y2, 640, 480, shim);
 		CHECK(vp.x == shim[0] && vp.y == shim[1] && vp.w == shim[2] && vp.h == shim[3]);
 		CHECK(vp.znear == shim[4] && vp.zfar == shim[5]);
 	}
 
 	/* hand-worked: the 64, 48 view of 512 by 384 starts 48 rows from the top in Metal */
-	rm_view_rect(64, 48, 512, 384, 640, 480, 480, &vp);
+	rm_view_rect(64, 48, 512, 384, 640, 480, &none, 0, 480, &vp);
 	CHECK(vp.x == 64 && vp.y == 48 && vp.w == 512 && vp.h == 384 && vp.znear == 0 && vp.zfar == 1);
-	rm_view_rect(10, 20, 100, 50, 640, 480, 480, &vp);
+	rm_view_rect(10, 20, 100, 50, 640, 480, &none, 0, 480, &vp);
 	CHECK(vp.x == 10 && vp.y == 20 && vp.w == 100 && vp.h == 50);
 }
 
