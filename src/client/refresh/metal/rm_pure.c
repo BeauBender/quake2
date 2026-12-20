@@ -415,10 +415,15 @@ rm_frame_layout(int vid_w, int vid_h, int dw, int dh, const rm_inset_t *in, int 
 void
 rm_2d_rect(int tw, int th, const rm_inset_t *place, rm_viewport_t *out)
 {
-	out->x = place->left;
-	out->y = place->top;
-	out->w = tw - place->left - place->right;
-	out->h = th - place->top - place->bottom;
+	/* the sums in long, so they cannot wrap */
+	const long w = (long)tw - place->left - place->right, h = (long)th - place->top - place->bottom;
+	const int fits = (place->left >= 0) && (place->top >= 0) && (place->right >= 0) && (place->bottom >= 0) &&
+		(w > 0) && (h > 0);
+
+	out->x = fits ? place->left : 0;
+	out->y = fits ? place->top : 0;
+	out->w = fits ? w : tw;
+	out->h = fits ? h : th;
 	out->znear = 0;
 	out->zfar = 1;
 }

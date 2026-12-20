@@ -35,6 +35,8 @@
 #include <TargetConditionals.h>
 #endif
 
+#include "common/rm_safe_window.h"
+
 static SDL_Window *window;
 static SDL_MetalView view;
 qboolean IsHighDPIaware = false;
@@ -114,7 +116,7 @@ RI_GetSafeInsets(rm_inset_t *in)
 	memset(in, 0, sizeof(*in));
 	pw = ph = 0;
 
-	if (window && SDL_GetWindowSizeInPixels(window, &pw, &ph) && SDL_GetWindowSafeArea(window, &r))
+	if (window && SDL_GetWindowSizeInPixels(window, &pw, &ph) && rm_safe_window(window, &r))
 	{
 		rm_safe_insets((float)r.x, (float)r.y, (float)r.w, (float)r.h,
 				SDL_GetWindowPixelDensity(window), pw, ph, in);

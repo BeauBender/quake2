@@ -1747,6 +1747,9 @@ static const form_t forms[] = {
 	{ "iPhone Duo outer display", 678, 466, 3, 84, 0, 0, 34 },
 	/* the inner display, 2026-12-19, the TASK349 runbook */
 	{ "iPhone Duo inner display", 951, 669, 3, 0, 0, 0, 34 },
+	/* both with the corner-aware insets of iOS 27.3, the FIX421 runbook */
+	{ "iPhone Duo outer display, clear of the corners", 678, 466, 3, 84, 18, 18, 34 },
+	{ "iPhone Duo inner display, clear of the corners", 951, 669, 3, 16, 16, 16, 34 },
 	{ "iPad mini (A20 Pro)", 1158, 756, 2, 0, 0, 0, 20 },
 	{ "iPad Pro 11-inch (M5)", 1210, 834, 2, 0, 0, 0, 20 },
 	{ "iPad Pro 13-inch (M5)", 1376, 1032, 2, 0, 0, 0, 20 }
