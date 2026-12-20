@@ -497,16 +497,24 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **iOS, iPadOS and the screen's own size**: On iPhone and iPad the
   window is always the whole screen, in landscape (either way up), at
-  the screen's own pixels, and everything the game draws lies inside
-  the safe area, clear of the rounded corners, the sensor housing and
-  the home indicator. So `r_mode` (always `-2` there), `vid_fullscreen`
-  (always `2`), `vid_displayindex` (one screen), `vid_highdpiaware`
-  (always on) and `r_vsync` (a layer is always presented in step with
-  the display) have no effect: the engine sets the first two itself
-  when it starts the video, and the video menu shows the mode,
-  fullscreen, display, vertical sync and renderer items greyed with
-  their reasons. A change of the safe area, as in a turn between the
-  two landscape positions, restarts the video.
+  the screen's own pixels. The 3D view fills the screen: it goes on
+  under the rounded corners, the sensor housing and the home indicator.
+  The HUD, the crosshair, the console, the menus and the touch controls
+  lie inside the safe area, clear of them, and the part of the view in
+  the safe area is what it would be without the rest. At a `viewsize`
+  below `100`, and behind a cinematic and the full console, the screen
+  outside the safe area is black. Behind the loading plaque it shows
+  the last view, as on an ordinary level change, and it is black only
+  when the plaque follows a cinematic. A screenshot is the whole
+  screen. So `r_mode` (always `-2` there), `vid_fullscreen` (always
+  `2`), `vid_displayindex` (one screen), `vid_highdpiaware` (always
+  on) and `r_vsync` (a layer is always presented in step with the
+  display) have no effect: the engine sets the first two itself when
+  it starts the video, and the video menu shows the mode, fullscreen,
+  display, vertical sync and renderer items greyed with their reasons.
+  A change of the safe area, as in a turn between the two landscape
+  positions, is followed on the next frame, with no restart of the
+  video.
 
 * **r_farsee**: Normally Quake II renders only up to 4096 units. If set
   to `1` the limit is increased to 8192 units. This helps with some
@@ -954,21 +962,33 @@ skips it too.
   default) draws as before, in 8 bits, byte for byte. `1` draws the
   frame into a 16-bit floating-point target and shows it on a layer in
   extended linear sRGB with extended dynamic range on, so the parts of
-  the picture the 8-bit target clipped above white (the sums of additive
-  effects) are kept; everything at or below white looks as it does at
-  `0`. What is above white is rolled off to the peak in force
-  (`r_hdr_peak`, held to the display's headroom) by a tone map at the
-  end of the 3D view, before the HUD and the console, which stay at SDR
-  white; the hue of a bright pixel is kept. On a display without
-  extended range, or while the renderer has no headroom reading, the
+  the picture the 8-bit target clipped above white are kept: the sums of
+  additive effects and, on surfaces, the light of the ray-traced effects
+  (the sun of `r_rt_sun`, the dynamic lights of `r_rt_shadows`, the AO of
+  `r_rt_ao` over a bright lightmap, and all of the world's light in the
+  *Ray traced* presentation, `r_presentation 3`). Without a ray-traced
+  effect a surface is at most white, as at `0`; so are a traced model's
+  colour and what the water reflects. Where a ray-traced light on a
+  surface passes `1`, the brightest a lightmap gets, the surface is
+  brighter than at `0`, also where its colour stays below white: `0` cuts
+  the light to `1` before the texture darkens it, and `1` does not, so
+  this shows on a display without extended range too. Everything else at
+  or below white looks as it does at `0`. What is above white is rolled
+  off to the peak in force (`r_hdr_peak`, held to the display's headroom)
+  by a tone map at the end of the 3D view, before the HUD and the
+  console, which stay at SDR white; the hue of a bright pixel is kept. On
+  a display without extended range, or while the renderer has no headroom reading, the
   peak is `1.0` and the frame is shown clamped at SDR white. The
   MetalFX scalers (`r_metalfx`) run on the 16-bit colour as well, before
   the tone map; a scaler the GPU will not make in 16-bit colour is off
   with one line, and the view is stretched as without one. A live change
-  prints one line: `off`; or, with a headroom above SDR white, `on` with
-  the peak in force, `r_hdr_peak` and the display's headroom; or, without
-  one, `on, shown at SDR` with the reason (no headroom reading, or no
-  extended range) and no peak. Under the *Retro*
+  prints one line: `off`; or, on a display with extended range (a
+  potential headroom above SDR white), `on` with the peak in force,
+  `r_hdr_peak` and the display's headroom now and its potential (macOS
+  raises the headroom now from `1` once the layer is on screen, so the
+  peak in force at the switch may still be `1.00`); or, without, `on,
+  shown at SDR` with the reason (no headroom reading, or no extended
+  range) and no peak. Under the *Retro*
   presentation (`r_presentation 2`) it has no effect (the cvar keeps its
   value, and the console says so once when it is set). The readback of the
   frame (screenshots, the pins) is the picture clamped to white, in 8
@@ -993,8 +1013,12 @@ skips it too.
   The console takes `r_hdr 1` where the item is greyed.
 
 * **r_hdr_headroom**: The display's potential headroom as the Metal
-  renderer reads it, a multiple of SDR white, for the video menu's HDR
-  items; `-1` while the renderer has no reading. Set by the renderer
+  renderer reads it from the screen its window is on (on macOS the
+  screen's potential extended dynamic range, on iOS and iPadOS 16 its
+  potential EDR headroom), a multiple of SDR white, for the video menu's
+  HDR items: `1` is a display without extended range. `-1` while the
+  renderer has no reading (no screen found; always on Apple TV and
+  visionOS). Set by the renderer
   each frame its reading differs (the window may move to another
   display), so a value set here lasts until the next frame; it changes
   no picture, only which items the menu greys. Not saved.
@@ -1005,8 +1029,9 @@ skips it too.
   and each frame to the display's current headroom, so the peak in force
   is never above what the display can show; with no headroom (or none
   read) it is `1`, SDR white. A live change while `r_hdr 1` is in force
-  prints `r_hdr`'s line: the peak in force when the display has headroom
-  above SDR white, else that the frame is shown at SDR and why.
+  prints `r_hdr`'s line: the peak in force on a display with a potential
+  headroom above SDR white (the peak may still be `1.00` while the
+  headroom now is `1`), else that the frame is shown at SDR and why.
   The Metal renderer only; no effect while `r_hdr` is `0` or under the
   *Retro* presentation. Saved with the configuration; applies from the
   next frame. `metal_hdr_info` prints the peak in force. The video menu's
@@ -1933,6 +1958,17 @@ is.
   by default). A value that is not two such numbers counts as `55 45`
   (the renderer says so once). Saved with the configuration; applies from
   the next frame.
+
+* **r_rt_sun_sky**: Read only, set by the Metal renderer: `1` when the map
+  in view has enough sky for `r_rt_sun` (at least 2 % of the world's
+  faces, the test that leaves the sun off on a map under it), `0` when it
+  has not. The renderer measures each map once, at its first world frame,
+  whatever `r_rt_sun` and the presentation in force say, and writes the
+  answer then. `1` before any map has been measured; after a disconnect it keeps the last
+  map's value until the next world frame. The video menu reads it to know
+  whether a switched-on sun runs an effect (for the scaler's and the
+  accumulation's greying). A value written to it is put back at the next
+  world frame. Not set under other renderers.
 
 * **r_rt_sun_scale**: The share of the 3D view's width and height that
   `r_rt_sun` traces its rays at; not its strength, which is

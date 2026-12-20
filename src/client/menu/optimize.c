@@ -290,7 +290,7 @@ Opt_YoursLine(void)
 {
 	return va("your settings: stat %.1f ms, mean %.1f ms, p95 %.1f ms, presented %.1f fps: %s",
 		(double)opt_yours_m.stat_ms, (double)opt_yours_m.mean_ms, (double)opt_yours_m.p95_ms,
-		(double)opt_yours_m.presented_fps, (opt_yours_m.stat_ms <= opt_target_ms) ? "meets" : "misses");
+		(double)opt_yours_m.presented_fps, OptSearch_Meets(opt_yours_m.stat_ms, opt_target_ms) ? "meets" : "misses");
 }
 
 static void

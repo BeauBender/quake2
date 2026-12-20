@@ -408,21 +408,35 @@ Cvar_Get(const char *var_name, const char *var_value, int flags)
  * still the server's: Cbuf_DropServerText leaves the running line's
  * source alone.
  */
+/* The cvars a server line may not write: the cvar side of the
+   player-only registry (TASK284). A table here, by name, since cvar_t
+   crosses the game API and takes no new field;
+   tests/check-player-only-commands.sh holds it against its baseline. */
+static const char *const cvar_playeronly[] = {
+	"nextserver",
+	"nextdemo",
+};
+
 static qboolean
 Cvar_RefusedFromServer(const char *var_name)
 {
+	size_t i;
+
 	if (!Cbuf_ExecutingServerText())
 	{
 		return false;
 	}
 
-	if (strcmp(var_name, "nextserver") && strcmp(var_name, "nextdemo"))
+	for (i = 0; i < sizeof(cvar_playeronly) / sizeof(cvar_playeronly[0]); i++)
 	{
-		return false;
+		if (!strcmp(var_name, cvar_playeronly[i]))
+		{
+			Com_Printf("%s may not be set by the server.\n", var_name);
+			return true;
+		}
 	}
 
-	Com_Printf("%s may not be set by the server.\n", var_name);
-	return true;
+	return false;
 }
 
 /*
