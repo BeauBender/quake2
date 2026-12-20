@@ -5683,6 +5683,53 @@ done
 fi
 seg 14 ", tone-map order and probe cancel held, $hdr_mutants order mutants refused"
 
+# FIX421: the four places that put the view and the 2D layer of TASK352 where they go. The host tests hold the
+# pure functions, and a dropped call would show only in a picture, so the calls are held here by source, as
+# hdr_order's are: ext_order <dir> prints one line per call that is gone or out of its place.
+ext_order() { # <directory of rm_main.c, rm_mesh.c and rm_draw.c>
+	hdr_flat "$1/rm_main.c" R_RenderViewSetup | grep -qE 'R_SetFrustum\([^;]*\);R_SetupGL\(\);R_ExtendFrustum\(\);$' ||
+		echo "R_RenderViewSetup does not end with R_ExtendFrustum(); after R_SetFrustum and R_SetupGL"
+	hdr_flat "$1/rm_mesh.c" R_DrawAliasModel |
+		grep -qE 'rm_weapon_projection\(wproj,[^;]*\);rm_proj_extend\(wproj,[^;]*,&view->ext\);RM_GB_JitterProj\(wproj,' ||
+		echo "R_DrawAliasModel does not go the weapon's projection on by view->ext before the jitter"
+	hdr_flat "$1/rm_draw.c" RDraw_FadeScreen |
+		grep -qE 'rmb_2d_place_set\(NULL\);rmb_draw_2d\([^;]*\);rmb_2d_place_set\(&rm_place\);$' ||
+		echo "RDraw_FadeScreen does not draw over the whole frame and set viddef's place back"
+	hdr_flat "$1/rm_main.c" RI_BeginFrame |
+		grep -qE 'rm_frame_layout\([^;]*,&l\);rm_place=l\.place;rmb_present_inset_set\(&l\.present\);rmb_2d_place_set\(&l\.place\);\}rmb_frame_begin\(' ||
+		echo "RI_BeginFrame does not set viddef's place from rm_frame_layout before the frame begins"
+	return 0
+}
+ext_mutants=0
+eout=$(ext_order "$rm_dir")
+if [ -n "$eout" ]; then
+	printf '%s\n' "$eout"
+	bad "ref_metal no longer puts the view or the 2D layer where docs/runbook/TASK352.md says"
+fi
+if [ "$mskip" != 1 ]; then
+for em in frustum weapon fadeset fadeback begin; do
+	mkdir -p "${tmp:?}/extm"
+	cp "$rm_dir/rm_main.c" "$rm_dir/rm_mesh.c" "$rm_dir/rm_draw.c" "${tmp:?}/extm/"
+	case $em in
+		frustum) ef=rm_main.c ee='/^	R_ExtendFrustum();$/d'; want="R_RenderViewSetup does not" ;;
+		weapon) ef=rm_mesh.c ee='/^		rm_proj_extend(wproj,/d'; want="R_DrawAliasModel does not" ;;
+		fadeset) ef=rm_draw.c ee='/^	rmb_2d_place_set(NULL);$/d'; want="RDraw_FadeScreen does not" ;;
+		fadeback) ef=rm_draw.c ee='/^	rmb_2d_place_set(&rm_place);$/d'; want="RDraw_FadeScreen does not" ;;
+		begin) ef=rm_main.c ee='/^		rmb_2d_place_set(&l\.place);$/d'; want="RI_BeginFrame does not" ;;
+	esac
+	sed "$ee" "$rm_dir/$ef" > "${tmp:?}/extm/$ef"
+	mout=$(ext_order "${tmp:?}/extm")
+	if cmp -s "$rm_dir/$ef" "${tmp:?}/extm/$ef"; then
+		bad "the view and 2D place mutant ($em) changed nothing"
+	elif [ "$(printf '%s\n' "$mout" | wc -l | tr -d ' ')" != 1 ] || ! printf '%s\n' "$mout" | grep -qF "$want"; then
+		bad "the view and 2D place check does not refuse the mutant ($em) by its own line: \"$mout\""
+	else
+		ext_mutants=$((ext_mutants + 1))
+	fi
+done
+fi
+seg 14.1 ", the view's and the 2D layer's 4 places held, $ext_mutants call mutants refused"
+
 # RT-primary's temporal accumulation (TASK190 slice 1, PM8): tests/metal/rm_rtptemporal_test.c holds
 # common/mtl_rtp_math.h's rule (the blend of each channel with its own history, the reset, off, depth
 # and material rejects, a history that is not a light, the count's saturation, NaN in and in the

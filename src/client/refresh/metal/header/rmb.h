@@ -653,7 +653,11 @@ void rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm
 void rm_view_ext(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm_inset_t *place, int rdflags,
 		rm_inset_t *ext);
 
-/* viddef's rectangle in a target of tw by th: the 2D layer's viewport and scissor (TASK352) */
+/*
+ * viddef's rectangle in a target of tw by th: the 2D layer's viewport and
+ * scissor (TASK352). The whole target when the rectangle is empty or does not
+ * fit it, as on a target left from a smaller window (FIX421).
+ */
 void rm_2d_rect(int tw, int th, const rm_inset_t *place, rm_viewport_t *out);
 
 /*
