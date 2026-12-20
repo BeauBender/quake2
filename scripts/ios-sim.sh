@@ -737,7 +737,7 @@ printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
 	> "$r/Quake2.app/Info.plist"
 EOF
 	cat > "${sroot:?}/bin/fakepix.py" <<'EOF'
-import struct, sys, zlib
+import os, struct, sys, zlib
 # fakepix.py tga|png <path> <scenario>: the engine's frame (q2_0000.tga) and the simulator's
 # screenshot of the app (app.png) of "scripts/ios-sim.sh selftest": a 16x8 window whose safe
 # rectangle (insets 2 left, 0 top, 2 right, 1 bottom) is 12x7; the frame is the window on an iPhone
@@ -775,7 +775,7 @@ def screen(x, y):
 
 if mode == "tga":
     # as VID_WriteTGA writes it: uncompressed, 24 bits, rows top down
-    full = sc not in ("tvos", "xros", "safeframe")
+    full = os.environ.get("IOS_SIM_SDK", "iphonesimulator") == "iphonesimulator" and sc != "safeframe"
     tw, th, dx, dy = (sw, sh, L, T) if full else (fw, fh, 0, 0)
     px = bytearray()
     for y in range(th):
