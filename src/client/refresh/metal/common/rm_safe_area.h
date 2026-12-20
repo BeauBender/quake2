@@ -70,10 +70,11 @@ typedef struct
  * corner-aware insets corner (left, top, right, bottom in points, FIX421): the
  * larger of the two on each side, a part of a point rounded up as SDL rounds.
  * corner clears the corners from the sides only, for content with a margin of
- * its own above and below. This content has none, so where a side was moved in,
+ * its own above and below. This content has none, so when a side was moved in,
  * the top and the bottom go in as far: then the rectangle's corner lies on the
- * diagonal of the curve. Of two moved sides both take the smaller, since iPadOS
- * moves one further for its window controls, which would put the HUD and the
+ * diagonal of the curve. How far is the smaller of the two sides, whichever was
+ * moved: iPadOS moves one for its window controls, further than its corner asks
+ * and on a display with square corners too, which would put the HUD and the
  * crosshair out of the middle. A value that is not finite is none. Without
  * corner, or when nothing would be left, safe stays as it is.
  */
@@ -94,17 +95,9 @@ rm_safe_area_corners(int w, int h, rm_safe_rect_t *safe, const float *corner)
 		}
 	}
 
-	if ((in[0] > (float)was[0]) && (in[2] > (float)was[2]))
-	{
-		side = fminf(in[0], in[2]);
-		in[0] = fmaxf(side, (float)was[0]);
-		in[2] = fmaxf(side, (float)was[2]);
-	}
-	else
-	{
-		side = (in[0] > (float)was[0]) ? in[0] : ((in[2] > (float)was[2]) ? in[2] : 0);
-	}
-
+	side = ((in[0] > (float)was[0]) || (in[2] > (float)was[2])) ? fminf(in[0], in[2]) : 0;
+	in[0] = fmaxf(side, (float)was[0]);
+	in[2] = fmaxf(side, (float)was[2]);
 	in[1] = fmaxf(in[1], side);
 	in[3] = fmaxf(in[3], side);
 
