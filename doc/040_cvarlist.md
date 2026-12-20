@@ -513,7 +513,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   it starts the video, and the video menu shows the mode, fullscreen,
   display, vertical sync and renderer items greyed with their reasons.
   A change of the safe area, as in a turn between the two landscape
-  positions, restarts the video.
+  positions, is followed on the next frame, with no restart of the
+  video.
 
 * **r_farsee**: Normally Quake II renders only up to 4096 units. If set
   to `1` the limit is increased to 8192 units. This helps with some

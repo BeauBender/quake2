@@ -854,15 +854,16 @@ and below it (*docs/runbook/TASK172.md*). The same path runs on an iPad
 when the home indicator's inset moves after a turn between the two
 landscape orientations.
 
+On 2026-12-19 the iPhone Duo simulator with iOS 27.3 was unfolded and then
+folded with the game running, through Xcode 27.3's device tools. The game
+moved to the other display each time and filled it, with no restart
+(*docs/runbook/TASK352.md*). The simulator with iOS 27.2 cannot be folded
+this way: the same command answers that the device has no hinge.
+
 Not supported yet:
 
-* A fold has not been shown on the simulator or a device. The simulator
-  has no fold command and puts the app on the outer display. What was
-  checked is the path a fold shares with a rotation (TASK172, TASK239).
-* The game sees one display. Moving to the inner display when the outer
-  one powers off, and a crash of the system's home screen when the second
-  display powers on under the game, are card
-  [#581](https://github.com/BeauBender/quake2/issues/581).
+* A fold has not been shown on a real device (card
+  [#1182](https://github.com/BeauBender/quake2/issues/1182)).
 * The app does not turn to portrait. *Info.plist* lists the two landscape
   orientations and the view controller allows only the window's own aspect
   (card [#795](https://github.com/BeauBender/quake2/issues/795)).
