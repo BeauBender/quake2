@@ -116,8 +116,9 @@ them.
 The world was drawn in the simulator with the retail data, on the same day and at the
 same commit. The pictures are not in the repository.
 
-On the iPhone Duo, two pictures of each display were compared, one from the commit
-before this change and one from after it, with the weapon hidden (`cl_gun 0`):
+On the iPhone Duo, two pictures of each display were compared, one from a build without
+this change (d93b31f2e) and one from a build with it, with the weapon hidden
+(`cl_gun 0`):
 
 | display | pixels inside the safe rectangle that differ | pixels outside it that are lit (not pure black) |
 | --- | --- | --- |
@@ -141,4 +142,4 @@ view was shown with the `loading` console command while `base1` ran, and the wor
 reaches every edge behind it.
 
 These were not run: a real iPhone, and the ray-traced effects with an inset on a
-device. The comparison of pixels on macOS is still to do.
+device. The comparison of pixels on macOS is in the pull request.
