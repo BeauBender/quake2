@@ -342,6 +342,8 @@ static qboolean display_watch_on;
  * gives no drawable falls back to the vid_restart of TASK147. On iPhone and
  * iPad it is also asked once a frame (IN_Update, FIX421): the corner-aware
  * insets can move alone, or after the event, and SDL has no event for them.
+ * Each call measures the screen, so this is one of the reads of the insets
+ * in a frame (rm_safe_window.h).
  */
 void
 GLimp_ScreenEvent(void)
