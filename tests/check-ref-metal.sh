@@ -5704,7 +5704,7 @@ ext_mutants=0
 eout=$(ext_order "$rm_dir")
 if [ -n "$eout" ]; then
 	printf '%s\n' "$eout"
-	bad "ref_metal no longer puts the view or the 2D layer where docs/runbook/TASK352.md says"
+	bad "ref_metal no longer puts the view or the 2D layer where the runbook of TASK352 says"
 fi
 if [ "$mskip" != 1 ]; then
 for em in frustum weapon fadeset fadeback begin; do
@@ -5751,7 +5751,7 @@ safe_mutants=0
 sout=$(safe_order src)
 if [ -n "$sout" ]; then
 	printf '%s\n' "$sout"
-	bad "the readers of the safe area no longer agree as docs/runbook/FIX421.md says"
+	bad "the readers of the safe area no longer agree as the runbook of FIX421 says"
 fi
 if [ "$mskip" != 1 ]; then
 for sm in direct insets touch measure nocall nogate inloop; do
