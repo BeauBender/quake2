@@ -65,6 +65,7 @@ rm_rtp_denoise(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::write> light_out [[texture(7)]],
 		texture2d<float, access::read> hist [[texture(8)]],
 		texture2d<uint, access::read> key [[texture(9)]],
+		constant float &lim [[buffer(4)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = light_out.get_width(), hh = light_out.get_height();
@@ -111,7 +112,7 @@ rm_rtp_denoise(depth2d<float, access::read> depth [[texture(0)]],
 	}
 
 	{
-		const mtl_rtp_rgba_t r = mtl_rtpd_result(acc, mtl_rtpd_rgba(hc), light_in.read(px).a);
+		const mtl_rtp_rgba_t r = mtl_rtpd_result(acc, mtl_rtpd_rgba(hc), light_in.read(px).a, lim);
 
 		light_out.write(float4(r.r, r.g, r.b, r.a), px);
 	}

@@ -39,10 +39,12 @@
 #   - the frame is that size and not one colour;
 #   - the screen's safe area (TASK147): engine.log's "safe area" line
 #     gives the window in pixels, which is the screen's size, and the
-#     insets; "Drawable size:" is the window less the insets, the frame
-#     is that size, and in DIR/app.png every pixel outside the safe
+#     insets; "Drawable size:" is the window less the insets; the frame
+#     is the window's size on an iPhone or iPad (TASK352) and the safe
+#     rectangle's elsewhere; in DIR/app.png every pixel outside the safe
 #     rectangle is black while the rectangle holds the console (not
-#     black); and the rectangle, turned as the framebuffer is, is the
+#     black; the console has no world to show in the insets); and the
+#     frame's part of it, turned as the framebuffer is, is the
 #     frame q2_0000.tga pixel for pixel, each channel within 8 (a colour
 #     conversion), so a stretched, cropped or shifted present fails (the
 #     smoke data's console is its background alone, scripts/ios/smokepak.py);
@@ -736,10 +738,11 @@ printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
 	> "$r/Quake2.app/Info.plist"
 EOF
 	cat > "${sroot:?}/bin/fakepix.py" <<'EOF'
-import struct, sys, zlib
+import os, struct, sys, zlib
 # fakepix.py tga|png <path> <scenario>: the engine's frame (q2_0000.tga) and the simulator's
 # screenshot of the app (app.png) of "scripts/ios-sim.sh selftest": a 16x8 window whose safe
-# rectangle (insets 2 left, 0 top, 2 right, 1 bottom) is 12x7, the frame's size
+# rectangle (insets 2 left, 0 top, 2 right, 1 bottom) is 12x7; the frame is the window on an iPhone
+# (TASK352) and the rectangle on the other platforms and with the scenario safeframe
 mode, path, sc = sys.argv[1:4]
 sw, sh, L, T, R, B = 16, 8, 2, 0, 2, 1
 fw, fh = sw - L - R, sh - T - B
@@ -773,12 +776,14 @@ def screen(x, y):
 
 if mode == "tga":
     # as VID_WriteTGA writes it: uncompressed, 24 bits, rows top down
+    full = os.environ.get("IOS_SIM_SDK", "iphonesimulator") == "iphonesimulator" and sc != "safeframe"
+    tw, th, dx, dy = (sw, sh, L, T) if full else (fw, fh, 0, 0)
     px = bytearray()
-    for y in range(fh):
-        for x in range(fw):
-            r, g, b = frame(x, y)
+    for y in range(th):
+        for x in range(tw):
+            r, g, b = frame(x - dx, y - dy)
             px += bytes((b, g, r))
-    open(path, "wb").write(bytes([0, 0, 2] + [0] * 9) + struct.pack("<HHBB", fw, fh, 24, 0x20) + bytes(px))
+    open(path, "wb").write(bytes([0, 0, 2] + [0] * 9) + struct.pack("<HHBB", tw, th, 24, 0x20) + bytes(px))
 elif mode == "png":
     # portrait and ccwtoprow: the framebuffer stays portrait with the app turned in it (clockwise, counter-clockwise)
     w, h = (sh, sw) if sc in ("portrait", "ccwtoprow") else (sw, sh)
@@ -1428,6 +1433,7 @@ EOF
 	st_case family-refused floorrefused fail "ref_metal refused it (its floor)" 30
 	st_case portrait-framebuffer portrait ok "smoke ok" 30
 	st_case drawable-not-window-less-insets wrongdrawable fail "is not the window less the insets" 30
+	st_case frame-of-the-safe-rectangle safeframe fail "the frame is 12x7, not 16x8" 30
 	st_case no-safe-area-line nosafeline fail "engine.log has no safe area line" 30
 	st_case lit-pixel-outside-safe-area litoutside fail "outside the safe rectangle" 30
 	st_case nothing-inside-safe-area blackapp fail "nothing inside the safe rectangle" 30
@@ -2283,11 +2289,14 @@ w, h = struct.unpack(">II", b[16:24])
 print("%dx%d" % (max(w, h), min(w, h)))
 EOF
 ) || bad "the simulator's screenshot is not a PNG"
+# the frame: the window on an iPhone or iPad (TASK352), viddef (the Drawable size) on the other platforms
+want_frame=$size
 safe=$(sed -n 's/^ref_metal: safe area: window \([0-9]*\)x\([0-9]*\) pixels, insets left \([0-9]*\) top \([0-9]*\) right \([0-9]*\) bottom \([0-9]*\)$/\1 \2 \3 \4 \5 \6/p' "$out/engine.log" | tail -n 1)
 if [ -z "$safe" ]; then
 	bad "engine.log has no safe area line"
 else
 	read -r sw sh sl st sr sb <<< "$safe"
+	[ "${IOS_SIM_SDK:-iphonesimulator}" != iphonesimulator ] || want_frame=${sw}x${sh}
 	[ "${sw}x${sh}" = "${screen:-}" ] || bad "the window ${sw}x${sh} is not the screen's ${screen:-?} pixels (landscape)"
 	[ -n "$size" ] && [ "$size" != "$((sw - sl - sr))x$((sh - st - sb))" ] \
 		&& bad "Drawable size $size is not the window less the insets, $((sw - sl - sr))x$((sh - st - sb))"
@@ -2369,8 +2378,9 @@ for name, turn in turns:
     if best is None or (out_lit == 0 and in_lit > 0 and not (best[0] == 0 and best[1] > 0)):
         best = (out_lit, in_lit, in_n, name, turn)
 out_lit, in_lit, in_n, name, turn = best
-# TASK147: the safe rectangle after that turn against the engine's frame, pixel for pixel, each
-# channel within tol (a colour conversion); -1 when there is no frame of the rectangle's size
+# TASK147: the engine's frame against its part of the screen after that turn, pixel for pixel, each
+# channel within tol (a colour conversion): the whole window for a frame of its size (TASK352), else
+# the safe rectangle; -1 when the frame is of neither size
 tol = int(sys.argv[9])
 ndiff, ncmp, maxd = -1, 0, -1
 try:
@@ -2382,6 +2392,8 @@ if len(g) >= 18 and g[1] == 0 and g[2] == 2 and g[16] in (24, 32):
     n = g[16] // 8
     top = g[17] & 0x20
     base = 18 + g[0]
+    if (fw, fh) == (sw, sh):
+        l = t = r = bt = 0
     if (fw, fh) == (sw - l - r, sh - t - bt) and len(g) >= base + fw * fh * n:
         ndiff = maxd = 0
         for y in range(fh):
@@ -2405,8 +2417,8 @@ EOF
 		[ "${in_lit:-0}" -gt 0 ] || bad "app.png has nothing inside the safe rectangle (the console is not drawn there)"
 		case ${ndiff:--1} in
 		0) ;;
-		-1) bad "app.png cannot be compared with the frame q2_0000.tga (none of the safe rectangle's size)" ;;
-		*) bad "app.png's safe rectangle is not the frame q2_0000.tga pixel for pixel: $ndiff of $ncmp pixels differ by more than 8 (the largest by $maxd): a stretched, cropped or shifted present" ;;
+		-1) bad "app.png cannot be compared with the frame q2_0000.tga (neither the window's size nor the safe rectangle's)" ;;
+		*) bad "app.png is not the frame q2_0000.tga pixel for pixel: $ndiff of $ncmp pixels differ by more than 8 (the largest by $maxd): a stretched, cropped or shifted present" ;;
 		esac
 	else
 		bad "no app.png: the app's screenshot was not taken"
@@ -2430,7 +2442,7 @@ EOF
 ) || bad "q2_0000.tga cannot be read"
 	fsize=${frame%% *}
 	ncol=${frame##* }
-	[ -n "$size" ] && [ "${fsize:-}" != "$size" ] && bad "the frame is ${fsize:-?}, not $size"
+	[ -n "$want_frame" ] && [ "${fsize:-}" != "$want_frame" ] && bad "the frame is ${fsize:-?}, not $want_frame"
 	[ "${ncol:-0}" -ge 2 ] || bad "the frame is one colour"
 else
 	bad "the engine wrote no q2_0000.tga in its data container"

@@ -691,6 +691,36 @@ CL_UpscaleVTItem(int available, const char *why, upscale_vt_fetch_t fetch,
 }
 
 int
+CL_UpscaleVTFetchText(upscale_vt_fetch_t fetch, int percent, char *text,
+		size_t size)
+{
+	char none[1];
+
+	if (!text || (size == 0))
+	{
+		text = none;
+		size = sizeof(none);
+	}
+
+	if (fetch != UPSCALE_VT_FETCH_RUNNING)
+	{
+		text[0] = '\0';
+		return 0;
+	}
+
+	if ((percent >= 0) && (percent <= 100))
+	{
+		snprintf(text, size, "%s: %d%%", UPSCALE_SAY_VT_FETCHING, percent);
+	}
+	else
+	{
+		snprintf(text, size, "%s", UPSCALE_SAY_VT_FETCHING);
+	}
+
+	return 1;
+}
+
+int
 CL_UpscaleParseArgs(int argc, const char *const *argv, int *factor,
 		upscale_backend_t *backend, int *force, int *quit)
 {
@@ -1152,14 +1182,10 @@ CL_UpscalePathInGitTree(upscale_gitcache_t *cache, const char *path)
 int
 CL_UpscaleAllowed(int connected, int local, int demo)
 {
-	/* A line the server sent is refused whatever state it finds: the
-	   legs below read the state, which a server's own text can change
-	   before its next line runs (FIX151). */
-	if (Cbuf_ExecutingServerText())
-	{
-		return 0;
-	}
-
+	/* A line the server sent never gets here: the commands that ask
+	   are registered player-only (Cmd_AddPlayerCommand, TASK284), so
+	   Cmd_ExecuteString refuses it whatever state it finds, which a
+	   server's own text can change before its next line runs (FIX151). */
 	/* demo is cl.attractloop, which a demo's own serverdata sets, and
 	   `map x.dm2` plays a demo without attractloop. The local server's
 	   state is ss_demo for every demo it plays, however it was started

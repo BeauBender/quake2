@@ -50,3 +50,8 @@ the branch also carries), the index check fails with "indexed twice". Run
 `scripts/dedupe-runbook-index.sh`: it keeps the row as `origin/main` has it
 and drops the others. It exits 1 and changes nothing when `origin/main` has
 no row for the duplicated card, which is the author's own mistake to fix.
+After a merge to `main` that left the row twice, the repair is
+`scripts/dedupe-runbook-index.sh MERGE^`, with MERGE the merge commit
+(`origin/main` itself holds both rows, so with no argument it refuses); the
+case, the scan's reach and the list's other readers are in
+[`FIX233.md`](FIX233.md).

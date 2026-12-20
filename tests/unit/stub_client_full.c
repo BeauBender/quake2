@@ -219,6 +219,8 @@ void IN_Update(void) { }
 int IN_TouchOverlay(touch_draw_t *list, int max, float *ppp) { return 0; }
 void M_ForceMenuOff(void) { }
 void M_Draw(void) { }
+int stub_upscale_page;
+qboolean M_UpscalePageShown(void) { return stub_upscale_page; }
 void Con_CheckResize(void) { }
 void Con_ClearNotify(void) { }
 void Con_DrawConsole(float frac) { }
@@ -265,6 +267,11 @@ V_AddEntity(entity_t *ent)
 	{
 		stub_calls.min_ent_frame = ent->frame;
 	}
+
+	if (stub_calls.watch_model && ((const void *)ent->model == stub_calls.watch_model))
+	{
+		stub_calls.watch_hits++;
+	}
 }
 void CL_FixUpGender(void) { }
 void IN_Move(usercmd_t *cmd) { }
@@ -283,7 +290,7 @@ void Draw_Fill(int x, int y, int w, int h, int c) { }
 void Draw_PicScaledCol(int x, int y, const char *p, float f, const float c[3]) { }
 void Draw_TileClear(int x, int y, int w, int h, const char *n) { }
 void DrawAltStringScaled(int x, int y, const char *s, float f) { }
-void DrawStringScaled(int x, int y, const char *s, float f) { }
+void DrawStringScaled(int x, int y, const char *s, float f) { stub_calls.strings++; }
 
 /* ---- sound: the frontend sound.c is linked, the mixer is not ---- */
 

@@ -33,6 +33,7 @@
 #include "../../client/menu/header/qmenu.h"
 #include "header/qmenu.h"
 #include "header/vidrules.h"
+#include "../header/perfdisplay.h"
 #include "header/optsearch.h"
 
 extern void M_ForceMenuOff(void);
@@ -69,8 +70,6 @@ static menuslider_s s_intensity_slider;
 static menuslider_s s_overbrightbits_slider;
 static menuslider_s s_minlight_slider;
 static menulist_s s_colorlight_list;
-static menulist_s s_bloom_list;
-static menulist_s s_dynlight_list;
 static menulist_s s_mfx_scaler_list;
 static menulist_s s_mfx_scale_list;
 static menulist_s s_mfx_interp_list;
@@ -92,16 +91,14 @@ static menuaction_s s_apply_action;
 
 // --------
 
-// gl1, gl3, gl4, vk, soft and, on macOS, metal
-#define MAXRENDERERS 6
+// gl1, gl3, soft and, on macOS, metal
+#define MAXRENDERERS 4
 
 typedef enum
 {
 	ref_custom,
 	ref_gl1,
 	ref_gl3,
-	ref_gl4,
-	ref_vk,
 	ref_soft
 } renderer_type;
 
@@ -120,8 +117,6 @@ Renderer_FillRenderdef(void)
 	static const renderer fulllist[] = {
 		{"[OpenGL 1.4]", "gl1"},
 		{"[OpenGL 3.2]", "gl3"},
-		{"[OpenGL 4.6]", "gl4"},
-		{"[Vulkan    ]", "vk"},
 		{"[Software  ]", "soft"},
 #ifdef __APPLE__
 		// The native Metal renderer, macOS only.
@@ -276,14 +271,6 @@ CurrentRendererByCvar(void)
 	{
 		return ref_soft;
 	}
-	if (Q_stricmp(vid_renderer->string, "gl4") == 0)
-	{
-		return ref_gl4;
-	}
-	if (Q_stricmp(vid_renderer->string, "vk") == 0)
-	{
-		return ref_vk;
-	}
 #ifdef __APPLE__
 	// Metal reads gl1's cvars by gl1's names: gl1's settings apply.
 	if (Q_stricmp(vid_renderer->string, "metal") == 0)
@@ -379,23 +366,60 @@ DenoiserValue(void)
 	return Cvar_VariableString("r_rt_denoiser")[0] ? Cvar_VariableValue("r_rt_denoiser") : 1.0f;
 }
 
+/* FIX416: the renderer's answer to RM_RTSun_SkyOk for the map in view; 1 where it has not said (no Metal, no map) */
+static int
+SunSky(void)
+{
+	return Cvar_VariableString("r_rt_sun_sky")[0] ? (Cvar_VariableValue("r_rt_sun_sky") != 0.0f) : 1;
+}
+
+/*
+ * TASK266: whether one of the four effect switches is wanted as the renderer reads them (rm_rtfx_wanted: RM_Effect's
+ * A/B side and presentation, rm_rt_wanted), ab being r_rt_ab; *over as VidRules_EffectsWanted's; *abwhy (when not
+ * NULL) VidRules_EffectsOffByAB's reason
+ */
+static int
+EffectsWanted(int available, float pres, const char *ab, int *over, const char **abwhy)
+{
+	float sw[VIDTUNE_ACCUM_ROWS];
+
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		sw[k] = Cvar_VariableValue(VidRules_RTControl(k)->cvar);
+	}
+	if (abwhy)
+	{
+		*abwhy = VidRules_EffectsOffByAB(s_built_renderer, available, pres, ab, sw, SunSky());
+	}
+	return VidRules_EffectsWanted(s_built_renderer, available, pres, ab, sw, over, SunSky());
+}
+
+/* TASK266: whether a development view is asked as the renderer's rm_rtfx_show_asked counts it (its effect wanted) */
+static int
+ViewAsked(int available, float pres, const char *ab)
+{
+	for (int v = 0; v < VIDRT_NUM_VIEWS; v++)
+	{
+		if (VidRules_ViewAsked(v, s_built_renderer, available, pres, ab, Cvar_VariableValue(VidRules_ViewSwitch(v)),
+				Cvar_VariableValue(VidRules_ViewCvar(v)), SunSky()))
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static int
 MetalFXDecided(const char **why)
 {
 	const int available = (Cvar_VariableValue("r_rt_available") != 0);
 	const float pres = Cvar_VariableValue("r_presentation");
-	int wanted = 0;
+	const char *ab = Cvar_VariableString("r_rt_ab");
 
-	/* TASK260: an effect is wanted when one of the four asks for the traced structures, as rm_rt_wanted */
-	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
-	{
-		wanted = wanted || VidRules_RTWanted(k, s_built_renderer, available, pres,
-				Cvar_VariableValue(VidRules_RTControl(k)->cvar));
-	}
-
+	/* TASK260, TASK266: the denoised scaler while an effect is wanted and no development view is asked */
 	return VidRules_MetalFXDecidedDn(s_built_renderer, available, pres, MetalModeMask(),
-			Cvar_VariableValue("r_metalfx_scale"), DebugViewChosen(), DenoiserValue(), wanted,
-			why);
+			Cvar_VariableValue("r_metalfx_scale"), ViewAsked(available, pres, ab), DenoiserValue(),
+			EffectsWanted(available, pres, ab, NULL, NULL), why);
 }
 
 /* Greys an item with its reason, or enables it with its note. */
@@ -653,8 +677,6 @@ ApplyChanges(void *unused)
 	}
 
 	ApplyList(&s_colorlight_list, VIDITEM_COLORLIGHT);
-	ApplyList(&s_bloom_list, VIDITEM_BLOOM);
-	ApplyList(&s_dynlight_list, VIDITEM_DYNLIGHT);
 
 	/* The MetalFX options: the renderer reads them at the restart below
 	   and writes back what the GPU kept. */
@@ -1046,6 +1068,7 @@ TuneMenu_Rules(void)
 		int on = e ? VidRules_RTEffective(c->effect, s_built_renderer, available, pres,
 				Cvar_VariableValue(e->cvar)) : 1;
 		int over = e && !on && VidRules_RTOverridden(c->effect, s_built_renderer, available, pres);
+		const char *abwhy = NULL;
 		vidrule_t rule;
 
 		/*
@@ -1055,17 +1078,8 @@ TuneMenu_Rules(void)
 		 */
 		if (c->effect == VIDTUNE_EFFECT_ACCUM)
 		{
-			on = over = 0;
-			for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
-			{
-				const vidrt_control_t *s = VidRules_RTControl(k);
-				const int mode = VidRules_RTOverridden(k, s_built_renderer, available, pres);
-				const int sk = VidRules_RTEffective(k, s_built_renderer, available, pres, Cvar_VariableValue(s->cvar));
-
-				on = on || sk;
-				over = over || (!sk && mode);
-			}
-			over = over && !on;
+			/* TASK266: the effects as the renderer reads them, the A/B side and the finite test included */
+			on = EffectsWanted(available, pres, Cvar_VariableString("r_rt_ab"), &over, &abwhy);
 		}
 
 		if (VidRules_HdrItem(c->cvar) >= 0)
@@ -1089,6 +1103,7 @@ TuneMenu_Rules(void)
 		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
 		rule = (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
 			(vidrule_t){ 0, "set by the presentation" } :
+			abwhy ? (vidrule_t){ 0, abwhy } : /* TASK266: the B side alone reads the effects off, as AO's lists say */
 			VidRules_TuneItem(i, s_built_renderer, available, on);
 		/*
 		 * TASK260: the accumulation is RT7's, which only the bilateral denoiser runs; the denoiser's other
@@ -2110,13 +2125,13 @@ static const char *s_perf_names[VIDPERF_COUNT + 1];
 static void
 PerfDisplayChanged(void *unused)
 {
-	const vidrule_t r = VidRules_PerfMode(s_perf_list.curvalue, s_built_renderer);
+	const perfmode_t r = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer);
 	float showfps, hud;
 
 	s_perf_list.generic.statusbar = r.text;
 	if (r.enabled)
 	{
-		VidRules_PerfValues(s_perf_list.curvalue, &showfps, &hud);
+		PerfDisplay_Values(s_perf_list.curvalue, &showfps, &hud);
 		Cvar_SetValue("cl_showfps", showfps);
 		Cvar_SetValue("metal_hud", hud);
 	}
@@ -2127,10 +2142,10 @@ PerfDisplayInit(int y)
 {
 	for (int m = 0; m < VIDPERF_COUNT; m++)
 	{
-		const vidrule_t r = VidRules_PerfMode(m, s_built_renderer);
+		const perfmode_t r = PerfDisplay_Mode(m, s_built_renderer);
 
 		snprintf(s_perf_text[m], sizeof(s_perf_text[m]), r.enabled ? "%s" : "%s (%s)",
-			VidRules_PerfName(m), r.text);
+			PerfDisplay_Name(m), r.text);
 		s_perf_names[m] = s_perf_text[m];
 	}
 	s_perf_names[VIDPERF_COUNT] = NULL;
@@ -2142,9 +2157,9 @@ PerfDisplayInit(int y)
 	s_perf_list.generic.y = y;
 	s_perf_list.generic.callback = PerfDisplayChanged;
 	s_perf_list.itemnames = s_perf_names;
-	s_perf_list.curvalue = VidRules_PerfIndex(Cvar_VariableValue("cl_showfps"),
+	s_perf_list.curvalue = PerfDisplay_Index(Cvar_VariableValue("cl_showfps"),
 			Cvar_VariableValue("metal_hud"));
-	s_perf_list.generic.statusbar = VidRules_PerfMode(s_perf_list.curvalue, s_built_renderer).text;
+	s_perf_list.generic.statusbar = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer).text;
 }
 
 /* the presentation at apply: written when it changed to a mode that applies, then a vid_restart */
@@ -2417,13 +2432,6 @@ VID_MenuInit(void)
 			s_overbrightbits_slider.slidestep = 1;
 			s_overbrightbits_slider.printformat = "%.0f";
 		}
-		else if (ref == VIDREF_VK)
-		{
-			s_intensity_slider.minvalue = 0;
-			s_intensity_slider.maxvalue = 5;
-			s_intensity_slider.slidestep = 1;
-			s_intensity_slider.printformat = "%.0f";
-		}
 
 		s_minlight_slider.generic.type = MTYPE_SLIDER;
 		s_minlight_slider.generic.name = "min. light level";
@@ -2436,7 +2444,7 @@ VID_MenuInit(void)
 		s_minlight_slider.slidestep = 4;
 		s_minlight_slider.printformat = "%.0f";
 
-		/* color light: gl3 and gl4 */
+		/* color light: gl3 */
 		s_colorlight_list.generic.type = MTYPE_SPINCONTROL;
 		s_colorlight_list.generic.name = "color light";
 		s_colorlight_list.generic.x = 0;
@@ -2445,34 +2453,14 @@ VID_MenuInit(void)
 		cv = VidRules_Cvar(VIDITEM_COLORLIGHT, rname);
 		s_colorlight_list.curvalue = cv ? (Cvar_Get(cv, "1", CVAR_ARCHIVE)->value != 0) : 0;
 
-		/* bloom: gl4 */
-		s_bloom_list.generic.type = MTYPE_SPINCONTROL;
-		s_bloom_list.generic.name = "bloom";
-		s_bloom_list.generic.x = 0;
-		s_bloom_list.generic.y = (sy += 10);
-		s_bloom_list.itemnames = yesno_names;
-		cv = VidRules_Cvar(VIDITEM_BLOOM, rname);
-		s_bloom_list.curvalue = cv ? (Cvar_Get(cv, "1", CVAR_ARCHIVE)->value != 0) : 0;
-
-		/* dynamic light: vk */
-		s_dynlight_list.generic.type = MTYPE_SPINCONTROL;
-		s_dynlight_list.generic.name = "dynamic light";
-		s_dynlight_list.generic.x = 0;
-		s_dynlight_list.generic.y = (sy += 10);
-		s_dynlight_list.itemnames = yesno_names;
-		cv = VidRules_Cvar(VIDITEM_DYNLIGHT, rname);
-		s_dynlight_list.curvalue = cv ? (Cvar_Get(cv, "1", CVAR_ARCHIVE)->value != 0) : 0;
-
 		SetRule(&s_intensity_slider.generic, VIDITEM_INTENSITY, 0);
 		SetRule(&s_overbrightbits_slider.generic, VIDITEM_OVERBRIGHT, 0);
 		SetRule(&s_minlight_slider.generic, VIDITEM_MINLIGHT, 0);
 		SetRule(&s_colorlight_list.generic, VIDITEM_COLORLIGHT, 0);
-		SetRule(&s_bloom_list.generic, VIDITEM_BLOOM, 0);
-		SetRule(&s_dynlight_list.generic, VIDITEM_DYNLIGHT, 0);
 
 		/* A greyed list shows that it has no value here. */
 		static const char *na_names[] = { "n/a", NULL };
-		menulist_s *lists[] = { &s_colorlight_list, &s_bloom_list, &s_dynlight_list };
+		menulist_s *lists[] = { &s_colorlight_list };
 		for (int i = 0; i < ARRLEN(lists); i++)
 		{
 			if (lists[i]->generic.flags & QMF_GRAYED)
@@ -2744,12 +2732,17 @@ VID_MenuInit(void)
 	}
 
 	/* The ray-traced AO's trace size and rays (TASK157): greyed on other
-	   renderers and while r_rt_ao is off, read without creating them. */
+	   renderers and while r_rt_ao is off, read without creating them.
+	   FIX270: off as the renderer runs it (VidRules_AOOn: the A/B side and
+	   the presentation over the user's value), with the overlay's reason. */
 	{
 		static const char *ao_scale_names[] = { "full", "1/2", "1/3", NULL };
 		static const char *ao_rays_names[] = { "1", "2", NULL };
 		static const char *ao_na_names[] = { "n/a", NULL };
-		const int ao_on = (Cvar_VariableValue("r_rt_ao") != 0);
+		const char *ao_why = NULL;
+		const int ao_on = VidRules_AOOn(s_built_renderer, Cvar_VariableValue("r_rt_available") != 0,
+				Cvar_VariableValue("r_presentation"), Cvar_VariableString("r_rt_ab"),
+				Cvar_VariableValue("r_rt_ao"), &ao_why);
 
 		s_ao_scale_list.generic.type = MTYPE_SPINCONTROL;
 		s_ao_scale_list.generic.name = "AO trace size";
@@ -2767,6 +2760,13 @@ VID_MenuInit(void)
 
 		SetRule(&s_ao_scale_list.generic, VIDITEM_AO_SCALE, ao_on);
 		SetRule(&s_ao_rays_list.generic, VIDITEM_AO_RAYS, ao_on);
+
+		/* an overlay that reads AO off says so, on Metal (elsewhere the renderer's own line stands) */
+		if (!ao_on && ao_why && (VidRules_Renderer(s_built_renderer) == VIDREF_METAL))
+		{
+			s_ao_scale_list.generic.statusbar = ao_why;
+			s_ao_rays_list.generic.statusbar = ao_why;
+		}
 
 		if (s_ao_scale_list.generic.flags & QMF_GRAYED)
 		{
@@ -2905,8 +2905,6 @@ VID_MenuInit(void)
 	Menu_AddItem(&s_ropts_menu, (void *)&s_overbrightbits_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_minlight_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_colorlight_list);
-	Menu_AddItem(&s_ropts_menu, (void *)&s_bloom_list);
-	Menu_AddItem(&s_ropts_menu, (void *)&s_dynlight_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scaler_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scale_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_interp_list);

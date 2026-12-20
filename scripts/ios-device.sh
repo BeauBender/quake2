@@ -185,6 +185,20 @@ shown()
 # sign do not come here, since their lines name certificates: codesign's go
 # through forward_codesign, xcodebuild's through renew_failed.
 hide() { [ -z "$1" ] || line=${line//"$1"/"$2"}; } # <value> <placeholder>, in forward's line
+# hide_app_team: the team of every "<team>.<deploy's bundle identifier>" in forward's line, whoever's
+# it is (an app of another team may stand on the device), with "<team>"
+hide_app_team()
+{
+	local pre rest=$line out= n
+	while case $rest in *".$IOS_BUNDLE_ID"*) true ;; *) false ;; esac; do
+		pre=${rest%%".$IOS_BUNDLE_ID"*}
+		rest=${rest#"$pre.$IOS_BUNDLE_ID"}
+		n=${#pre}
+		while [ "$n" -gt 0 ] && case ${pre:n-1:1} in [A-Za-z0-9]) true ;; *) false ;; esac; do n=$((n - 1)); done
+		if [ "$n" = "${#pre}" ]; then out=$out$pre.$IOS_BUNDLE_ID; else out=$out${pre:0:n}"<team>.$IOS_BUNDLE_ID"; fi
+	done
+	line=$out$rest
+}
 forward()
 {
 	local line n=0 ph v
@@ -194,6 +208,7 @@ forward()
 		for v in "$data_p" "${data_p// /%20}" "$data" "${data// /%20}"; do hide "$v" '<data>'; done
 		hide "$repo" '<repository>'
 		if [ -n "${HOME-}" ] && [ "$HOME" != / ]; then ph='<home>'; line=${line//"$HOME"/"$ph"}; fi
+		[ "$mode" != deploy ] || [ -z "$IOS_BUNDLE_ID" ] || hide_app_team
 		hide "$team" '<team>'
 		hide "$device" '<device>'
 		hide "$devname" '<device>'
@@ -342,6 +357,7 @@ for a in "$@"; do
 	prev=$a
 done
 case $FAKE_SCENARIO in
+devsays) [ "$2 $3" != "device install" ] || { printf '%s\n' "$FAKE_SAYS" >&2; exit 1; } ;;
 devhang) echo $$ > "$FAKE_STATE/hang.pid"; exec sleep 30 ;;
 devfail)
 	echo "ERROR: The specified device was not found. (DeviceIdentifier = $dev)" >&2
@@ -374,6 +390,7 @@ EOF
 # the fake xcodebuild: the profile the case prepared appears where Xcode keeps them
 { printf 'xcodebuild|'; prev=; for a in "$@"; do case $prev in -project|-derivedDataPath) printf 'OUT|' ;; *) printf '%s|' "$a" ;; esac; prev=$a; done; echo; } >> "$FAKE_STATE/calls"
 [ -f "$2/project.pbxproj" ] && [ -f "$2/../main.c" ] || { echo "error: no project" >&2; exit 1; }
+: > "$2/../xcode-wrote-here" # Xcode may write into its project folder
 case $FAKE_SCENARIO in
 devrenewfail) printf '%s\n' "$FAKE_SAYS"; exit 65 ;;
 # it waits on the keychain (the fake xcrun's wait)
@@ -920,13 +937,38 @@ Provisioning Profile: \"iOS Team Provisioning Profile: x\"
                       (00000000-0000-0000-0000-000000000000)
     /usr/bin/codesign --force --sign 0123 Placeholder.app" -- $renew
 	dt_after=$noname_after
-	dep_case deploy-renew-other-certificate 1 "To see it, run by hand: xcodebuild -project" devrenewfail expired "$pads" \
+	dep_case deploy-renew-other-certificate 1 "run by hand: cp -R stuff/ios/profile-app DIRECTORY && xcodebuild -project DIRECTORY/Placeholder.xcodeproj" devrenewfail expired "$pads" \
 		FAKE_SAYS="error: Provisioning profile \"iOS Team Provisioning Profile: x\" doesn't include signing certificate \"$cert2\"." -- $renew
 	dt_after=$noname_after
-	dep_case deploy-renew-unknown-text 1 "To see it, run by hand: xcodebuild -project" devrenewfail expired "$pads" FAKE_SAYS="a new text about $cert2" -- $renew
+	dep_case deploy-renew-unknown-text 1 "run by hand: cp -R stuff/ios/profile-app DIRECTORY && xcodebuild -project DIRECTORY/Placeholder.xcodeproj" devrenewfail expired "$pads" FAKE_SAYS="a new text about $cert2" -- $renew
 	dt_after=$noname_after
 	dep_case deploy-renew-no-account 1 "Xcode has no working account for the team" devrenewfail expired "$pads" \
 		FAKE_SAYS="error: No Account for Team \"PLACEHOLDR\". Add a new account in Accounts settings or verify that your accounts have valid credentials." -- $renew
+	dt_after=$noname_after
+	dep_case deploy-renew-unregistered 1 "the device is not registered with the team, and Xcode could not register it. To see Xcode's own text" devrenewfail expired "$pads" \
+		FAKE_SAYS="error: Your device is not registered in your developer account \"$cert2\"." -- $renew
+	dt_after=$noname_after
+	dep_case deploy-renew-no-device 1 "Xcode cannot use the device: connect it, unlock it and turn on Developer Mode. To see Xcode's own text" devrenewfail expired "$pads" \
+		FAKE_SAYS="xcodebuild: error: Unable to find a destination matching the provided destination specifier: $cert2" -- $renew
+	# the command printed by hand works on a copy: the fake Xcode writes into its project folder
+	dt_after='mkdir -p stuff/ios && cp -R "${sroot:?}/repo/stuff/ios/profile-app" stuff/ios/ || echo "cannot copy the template"
+		cmd=$(grep -o "run by hand: .*" out | head -n 1); cmd=${cmd#run by hand: }; cmd=${cmd% (DIRECTORY is a new folder)}
+		[ -n "$cmd" ] || { echo "no command is printed"; exit 0; }
+		cmd=${cmd//DIRECTORY/xc}; cmd=${cmd//DEVICE/dev}; cmd=${cmd//TEAM/tm}; cmd=${cmd//=ID/=x.y}
+		(export PATH="$sroot/bin:$PATH" FAKE_STATE="$PWD/state" FAKE_SCENARIO=devok HOME="$PWD"; eval "$cmd") > by-hand.out 2>&1 || { echo "the printed command fails: $(head -n 3 by-hand.out | tr "\n" " ")"; exit 0; }
+		[ -f xc/xcode-wrote-here ] || echo "the printed command did not build the copy"
+		diff -r stuff/ios/profile-app "$sroot/repo/stuff/ios/profile-app" > /dev/null || echo "the printed command wrote into the template"'
+	dep_case deploy-renew-by-hand 1 "run by hand: cp -R stuff/ios/profile-app DIRECTORY" devrenewfail expired "$pads" FAKE_SAYS="a new text" -- $renew
+	# what a failing devicectl may print: the team, the device's name and identifier, any team's app
+	local bad_install="--bundle-id $id --skip build --skip sign --skip data --team $team"
+	dt_after='grep -F "<team>" out > /dev/null || echo "the team is not replaced"; grep -F "SELFTEAM" out > /dev/null && echo "the team is printed"'
+	dep_app=signed.app dep_case deploy-install-names-team 1 "ERROR: no app of <team>" devsays fits "$pads" FAKE_SAYS="ERROR: no app of $team" -- deploy $bad_install
+	dt_after='grep -F "ERROR: Selftest Pad was" out > /dev/null && echo "the device name is printed"; grep -F "ERROR: <device> was" out > /dev/null || echo "the name is not replaced"'
+	dep_app=signed.app dep_case deploy-install-names-device 1 "ERROR: <device> was" devsays fits "$pads" FAKE_SAYS="ERROR: Selftest Pad was not found" -- deploy $bad_install
+	dt_after='grep -F "CORE-SELFTEST" out > /dev/null && echo "the device identifier is printed"; grep -F "ERROR: <device> was" out > /dev/null || echo "the identifier is not replaced"'
+	dep_app=signed.app dep_case deploy-install-names-device-id 1 "ERROR: <device> was" devsays fits "$pads" FAKE_SAYS="ERROR: CORE-SELFTEST was not found" -- deploy $bad_install
+	dt_after='grep -F "OTHERTEAM" out > /dev/null && echo "another team is printed"'
+	dep_app=signed.app dep_case deploy-install-over-other-team 1 "ERROR: <team>.<bundle identifier> and OTHER-TEAM-ID.org.example.other" devsays fits "$pads" FAKE_SAYS="ERROR: OTHERTEAM.$id and OTHER-TEAM-ID.org.example.other" -- deploy $bad_install
 	# the values, the build, the bundle and the copy
 	dt_after='[ ! -s state/calls ] || echo "it called a tool"'
 	dep_case deploy-no-bundle-id 1 "no bundle identifier" devok fits "$pads" -- deploy --data @D@/data
@@ -1270,6 +1312,8 @@ xcode_profiles()
 renew_failed()
 {
 	local log=$tmp/renew.out why
+	# the command that shows Xcode's text, on a copy of the template: Xcode may write into its project folder
+	local by_hand="To see Xcode's own text, which may name a certificate, run by hand: cp -R stuff/ios/profile-app DIRECTORY && xcodebuild -project DIRECTORY/Placeholder.xcodeproj -scheme Placeholder -destination id=DEVICE -derivedDataPath DIRECTORY/derived -allowProvisioningUpdates -allowProvisioningDeviceRegistration PRODUCT_BUNDLE_IDENTIFIER=ID DEVELOPMENT_TEAM=TEAM build (DIRECTORY is a new folder)"
 	if [ "$1" = 124 ]; then
 		why="the time limit passed (IOS_DEVICE_RENEW_SECONDS): a keychain prompt may have waited on the screen"
 	elif grep -q -F -e 'No Account for Team' -e 'No Accounts' -e 'Add a new account in Accounts settings' "$log"; then
@@ -1279,9 +1323,9 @@ renew_failed()
 	elif grep -q -F "matching the provided destination specifier" "$log"; then
 		why="Xcode cannot use the device: connect it, unlock it and turn on Developer Mode"
 	else
-		why="xcodebuild's text is not shown, because it may name a certificate. To see it, run by hand: xcodebuild -project stuff/ios/profile-app/Placeholder.xcodeproj -scheme Placeholder -destination id=DEVICE -derivedDataPath DIRECTORY -allowProvisioningUpdates -allowProvisioningDeviceRegistration PRODUCT_BUNDLE_IDENTIFIER=ID DEVELOPMENT_TEAM=TEAM build"
+		why="xcodebuild says something that this script does not know"
 	fi
-	die "the profile was not renewed: $why"
+	die "the profile was not renewed: $why. $by_hand"
 }
 
 choose_profile()
