@@ -43,7 +43,7 @@ pull request.
 
 - **The units.** Each unit of a resource is a file in the state directory, held by
   `flock` on a descriptor of the grant process only. Every descriptor is opened
-  close-on-exec and the command is started with `posix_spawn`, so neither the command
+  close-on-exec and the command is started with `fork` and `execvp`, so neither the command
   nor anything that escapes from it holds the grant, and the kernel frees it when the
   grant process ends, KILL included.
 - **The guard.** One file, `guard`, is locked for each whole decision: the read of the
