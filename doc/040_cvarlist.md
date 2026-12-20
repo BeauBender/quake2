@@ -505,18 +505,18 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   safe area here is the system's, moved in where that is needed to be
   clear of the rounded corners. Before iOS 26 it is the system's alone.
   At a `viewsize` below `100`, and behind a cinematic and the full
-  console, the screen outside the safe area is black. Behind the loading plaque it shows
-  the last view, as on an ordinary level change, and it is black only
-  when the plaque follows a cinematic. A screenshot is the whole
-  screen. So `r_mode` (always `-2` there), `vid_fullscreen` (always
-  `2`), `vid_displayindex` (one screen), `vid_highdpiaware` (always
-  on) and `r_vsync` (a layer is always presented in step with the
-  display) have no effect: the engine sets the first two itself when
-  it starts the video, and the video menu shows the mode, fullscreen,
-  display, vertical sync and renderer items greyed with their reasons.
-  A change of the safe area, as in a turn between the two landscape
-  positions, is followed on the next frame, with no restart of the
-  video.
+  console, the screen outside the safe area is black. Behind the
+  loading plaque it shows the last view, as on an ordinary level
+  change, and it is black only when the plaque follows a cinematic. A
+  screenshot is the whole screen. So `r_mode` (always `-2` there),
+  `vid_fullscreen` (always `2`), `vid_displayindex` (one screen),
+  `vid_highdpiaware` (always on) and `r_vsync` (a layer is always
+  presented in step with the display) have no effect: the engine sets
+  the first two itself when it starts the video, and the video menu
+  shows the mode, fullscreen, display, vertical sync and renderer
+  items greyed with their reasons. A change of the safe area, as in a
+  turn between the two landscape positions, is followed on the next
+  frame, with no restart of the video.
 
 * **r_farsee**: Normally Quake II renders only up to 4096 units. If set
   to `1` the limit is increased to 8192 units. This helps with some
@@ -2511,10 +2511,10 @@ controller. `in_initjoy 0` also turns them off. They are shown and
 pressed only while touch is the only input, see `in_touch`.
 
 The layout is made inside the screen's safe area, clear of the rounded
-corners from iOS 26, in landscape. The left
-half is the move stick and the right half the look stick, both floating:
-the origin is where the finger lands. Buttons are in the lower right
-(fire, jump, use item, crouch, next weapon) and at the top (menu, console).
+corners from iOS 26, in landscape. The left half is the move stick and
+the right half the look stick, both floating: the origin is where the
+finger lands. Buttons are in the lower right (fire, jump, use item,
+crouch, next weapon) and at the top (menu, console).
 
 The controls are drawn with outlines inside the safe area, nothing else
 is added to the frame: in the game a ring for each stick (where a finger
