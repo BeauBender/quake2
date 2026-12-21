@@ -2827,7 +2827,7 @@ UpscaleRun(upscale_backend_t backend)
 	}
 
 	Com_sprintf(s_upscale_confirm_text, sizeof(s_upscale_confirm_text),
-		"%d files to write, %dx with %s\n"
+		"%d files to make, %dx with %s\n"
 		"about %llu MB needed, %s\n"
 		"this can take minutes; Escape cancels it\n",
 		plan.files, factor, CL_UpscaleBackendName(backend),
