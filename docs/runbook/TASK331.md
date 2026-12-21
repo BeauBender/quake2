@@ -2,7 +2,7 @@
 
 Reported by the owner: after "ML VideoToolbox" was chosen the game seemed to freeze, with no way out. It was
 not stuck: `upscale_textures` did all of its 2,432 files inside one frame, so nothing was drawn and no key was
-read until the last one was written. The card is done in three slices (#1269); this runbook has slices A and B.
+read until the last one was written. The card is done in three slices (#1269); this runbook has slices A, B and C.
 
 ## Slice A: the run across frames
 
@@ -95,9 +95,12 @@ by the orchestrator.
 - **Confirm page.** The upscale page's backend items (scale2x, MetalFX, and VideoToolbox once its model is
   there; a press that fetches the model is unchanged) open a confirm page. It shows `CL_UpscalePlan`
   (`cl_upscale_cmd.c`): the sources a run would write (the run's own listing, `CL_UpscaleSources`, shared with
-  the start; a source counts when `CL_UpscaleAction` of its output says write, so present files only with
-  force), about how much space they need (each source's size, asked with `FS_LoadFile(name, NULL)`, times the
-  factor squared; it errs high, as PNG compresses), the free space of `FS_Gamedir()`'s file system
+  the start; a source counts unless `CL_UpscaleAction` of its output says skip, so present files only with
+  force), the most space they need (FIX391 made this an upper bound, from each source's header: the size of an
+  uncompressed RGBA8 PNG at the factor, 4 bytes a pixel and one a row, 1/256 more and 1024 bytes a file, in
+  whole disk blocks; before
+  it, each source's file size times the factor squared, which a PNG that does not compress exceeds; see
+  [FIX391](FIX391.md)), the free space of `FS_Gamedir()`'s file system
   (`statvfs`, "not known" when it fails) and that it can take minutes. `start` is greyed with both sizes when
   the estimate is larger than the free space; `back` returns.
 - **Progress page.** `start` queues the same command line the item queued before and opens a progress page in
@@ -165,3 +168,81 @@ by the orchestrator.
   not kept and a refusal not kept (`upscale_cmd_last_text`). Of `menu.c`, by `tests/check-video-menu.sh`:
   Start not greyed when short of space (3 checks fail, Enter on it queues the command), the start items not
   greyed during a run (4 fail), and Escape on the progress page not cancelling (3 fail).
+
+## Slice C: the model's download has its own message
+
+- **The message.** While the VideoToolbox model downloads (the fetch only the menu item starts, decision
+  0013, unchanged), the upscale page draws its own line below the items: "macOS is downloading
+  VideoToolbox's super-resolution model, once", followed by ": N%" when macOS reports how much is there.
+  `CL_UpscaleVTFetchText` (`cl_upscale.c`) makes it from `CL_UpscaleVTFetchState` and
+  `CL_UpscaleVTFetchPercent`; with no fetch running it gives no line, and with no percentage the line has
+  no number.
+- **The percentage.** `CL_UpscaleVTFetchPercent` (`cl_upscale_vt.m`) reads the configuration's
+  percentage once a call, and only from the configuration the running fetch holds (`vt_fetch_config`,
+  taken on the fetch queue while the state is running), so it starts nothing and makes no object; a value
+  under 0.01 (0 before any report, or one that would show 0%) or above 1 reads as none (-1), through
+  `CL_UpscaleVTPercentOf` (`upscale_vt.h`). Elsewhere, iOS included, the stub in
+  `cl_upscale_cmd.c` gives -1. `tests/check-upscale-vt.sh`'s status guard, which before allowed the
+  percentage nowhere under `src`, now allows it exactly once, inside `CL_UpscaleVTFetchPercent` in
+  `cl_upscale_vt.m`, and refuses a read in another function, in `menu.c`, or none.
+- **The progress drawn once.** Slice B's progress page drew the run's progress, and `SCR_DrawUpscale`
+  drew it again over the page. `M_UpscalePageShown` (`menu.c`) is true while the menu is shown and the
+  progress page is its page; `SCR_DrawUpscale` draws nothing then. Over any other page, or with no menu,
+  the overlay is as before.
+- **Not changed.** When and whether the model is fetched; the refusals, the summary line and the file
+  write; no new cvar or command; no module API.
+
+### Slice C tests
+
+- `tests/unit/test_cl_upscale.c`: `upscale_vt_fetch_text` (42, 0 and 100 with the number; -1 and 101
+  without; idle, done and failed give no line; a short buffer and none).
+- `tests/unit/test_upscale_cmd.c`: `upscale_cmd_overlay_once` runs `SCR_UpdateScreen` with no run, with a
+  run under way and the page not shown (more strings drawn), and with the page shown (as many as with no
+  run). The stubs count `DrawStringScaled` and give `M_UpscalePageShown` from `stub_upscale_page`.
+- `tests/menu/menukey_test.c` (`test_upscale_pages`): `M_UpscalePageShown()` is true on the progress page
+  and false after Escape goes back.
+- `tests/metal/upscale_vt_test.m`: with no fetch started, `CL_UpscaleVTFetchPercent()` is -1.
+
+### Slice C proof
+
+Run on macOS (a virtual machine), every `make` under `scripts/bench/bench.sh lock run build`. The gate
+(`scripts/test.sh`) is run by the orchestrator.
+
+- **Red first.** With the tests written and stub bodies (`CL_UpscaleVTFetchText` giving 0 and "",
+  `M_UpscalePageShown` false, `SCR_DrawUpscale` unchanged), `make test TEST_ARGS="upscale_vt_fetch_text
+  upscale_cmd_overlay_once"` ended `yq2test: 2 tests, 2 failed` (`upscale_cmd_overlay_once`:
+  `upc_screen_strings(1) == idle: got 3, want 0`), and `tests/check-video-menu.sh` failed
+  `M_UpscalePageShown()` (`menukey_test: 190 checks, 1 failed`). `tests/check-upscale-vt.sh` refused the
+  new read (`the model status is read`) until its guard was changed.
+- **Green.** `make test`: `yq2test: 841 tests, 0 failed`; `make test TEST_ARGS=upscale`: `98 tests, 0
+  failed`; `check-video-menu.sh`: `menukey_test: 190 checks, 0 failed`; `check-upscale-vt.sh`: `OK (10
+  passed, 0 failed)`, its status guard refusing the new mutants (`client percentage`, `menu percentage`,
+  `no progress read`). `make client` builds with no new warning.
+
+- **The files written are the same.** `scripts/upscale-report.sh run --factor 2 --runs 1 --backends <b>`
+  over the stock data (release `quake2` and `ref_soft`), this branch and `origin/main` (34a24f9c4) built
+  side by side: `scale2x` wrote `2432 written, 0 skipped, 2 refused, 0 failed, 50227150 bytes, 2x` (the
+  first card's figure to the byte) and `metalfx` `2432 written, 0 skipped, 2 refused, 0 failed, 163007343
+  bytes, 2x with metalfx`, on both; the SHA-256 of every PNG, by name, is the same in both trees for
+  both backends. `vt` was not run: this host is a virtual machine, where its session cannot start
+  (`kern.hv_vmm_present` 1), and its status read can make macOS fetch the model (FIX261).
+
+### Slice C review round 1
+
+- **The percentage has a test that can fail.** The mapping from macOS's fraction to the number shown is
+  `CL_UpscaleVTPercentOf`, a `static inline` in `upscale_vt.h` rather than a function in `cl_upscale.c`:
+  `tests/check-upscale-vt.sh` builds `cl_upscale_vt.m` with its host test alone, and a call into
+  `cl_upscale.c` would not link there. `CL_UpscaleVTFetchPercent` calls it on the value it reads; the one
+  read stays where the status guard pins it. `upscale_vt_percent_of` (`test_cl_upscale.c`) wants 0, 0.005,
+  1.5, -0.1 and NaN to give -1, 0.01 to give 1, 0.42 to give 42 and 1.0 to give 100.
+- **Settled: a fraction under 0.01 gives none (-1).** It truncated to 0 and showed ": 0%", while 0 already
+  meant "no number"; now the number shown is 1 to 100 or absent. Red against the old mapping:
+  `CL_UpscaleVTPercentOf(0.005f) == -1: got 0, want -1`. The mutants `f >= 0.0f`, `f > 0.01f`, `(int)f` and
+  no upper bound each fail it.
+- **The page's line has a test that can fail.** `tests/menu/menukey_stubs.c` no longer stubs
+  `CL_UpscaleVTFetchState`, `CL_UpscaleVTFetchPercent` and `CL_UpscaleVTFetchText` to give 0;
+  `menukey_test.c` fakes them, and `test_upscale_fetch_line` draws the upscale page with a fetch running at
+  42% and requires the line, every letter below the last item, above the status bar and on no item, and
+  no line once the fetch is idle. Red: with the draw block removed from `Upscale_MenuDraw`,
+  `menukey_test: 193 checks, 2 failed`; with the line drawn at `m->y + 40` (over the items) or on the
+  status bar, `1 failed`.

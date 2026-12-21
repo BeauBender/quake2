@@ -54,8 +54,8 @@
  *   compiler inlines into rm_rts_trace, and with that its stock frames;
  * - rm_fragment_resolve_rts, the resolve with the term: the stock
  *   product of rm_fragment_resolve (mtl_gb_resolve) with the light of a
- *   world pixel raised by the term (mtl_rts_light, R_BuildLightMap's
- *   store), and r_rt_shadows_show's two views.
+ *   world pixel raised by the term (mtl_rts_resolve: R_BuildLightMap's
+ *   store, or under r_hdr 1 a sum above it), and r_rt_shadows_show's two views.
  *
  * =======================================================================
  */
@@ -105,7 +105,8 @@ struct rm_uniforms_resolve
 {
 	int env;
 	float scale;
-	uint pad[2];
+	float lim;      /* HD6: the light's limit, 1 but for a traced light under r_hdr 1 */
+	float top;      /* HD6: the path's limit, 1 but under r_hdr 1 */
 };
 
 static_assert(sizeof(rm_uniforms_resolve) == 16, "rm_gb_resolve_t's 16 bytes");
@@ -551,7 +552,7 @@ rm_rts_trace(depth2d<float, access::read> depth [[texture(0)]],
  * where a world pixel's light is the static lightmap's sample (the
  * dynamic lights are out of the lightmaps) raised by the kernel's term,
  * each light's visibility x (intensity - dist) x colour (rm_rts_term),
- * through R_BuildLightMap's store (mtl_rts_light). show 1 is the mask of
+ * through R_BuildLightMap's store (mtl_rts_resolve). show 1 is the mask of
  * the double-count check over every pixel of the target (white: no light
  * in range), show 2 the classes of rm_rts_show.
  */
@@ -568,7 +569,7 @@ rm_fragment_resolve_rts(rm_fs_varying in [[stage_in]],
 	const uint2 px = uint2(in.position.xy);
 	const uint m = mat.read(px).r;
 	const uint2 s = (v.nlights > 0) ? sh.read(px).rg : uint2(0);   /* no light: none in range (nothing traced) */
-	mtl_rgba_t l;
+	float3 t = float3(0.0f);
 
 	if (v.show == 1)
 	{
@@ -595,17 +596,14 @@ rm_fragment_resolve_rts(rm_fs_varying in [[stage_in]],
 		discard_fragment();
 	}
 
-	l = rm_rts_rgba(light.read(px));
-
 	if (m == MTL_GB_MAT_WORLD)
 	{
-		const float3 tt = term.read(px).rgb;
-
-		l = mtl_rts_light(l, tt.r, tt.g, tt.b);
+		t = term.read(px).rgb;
 	}
 
 	{
-		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale);
+		const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), rm_rts_rgba(light.read(px)), t.r, t.g, t.b,
+				m, r.env, r.scale, r.lim, r.top);
 
 		return float4(c.r, c.g, c.b, c.a);
 	}

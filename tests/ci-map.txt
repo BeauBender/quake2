@@ -133,6 +133,9 @@ mutants check-metalfx-report.sh scripts/bench/bench.sh
 mutants check-metalfx-report.sh scripts/bench/core/*
 mutants check-metalfx-report.sh scripts/pins.sh
 mutants check-metalfx-report.sh scripts/pins/framediff.c
+# its four ssim mutants build ssim.c through the build helper, so a change
+# of the helper's flags runs them (FIX309 round 1)
+mutants check-metalfx-report.sh scripts/pins/build-tool.sh
 mutants check-metalfx-report.sh scripts/pins/text/*
 mutants check-metalfx-report.sh scripts/pins/scenarios/world.cfg
 mutants check-metalfx-report.sh scripts/pins/scenarios/models.cfg
@@ -169,6 +172,7 @@ mutants check-bounded-run.sh scripts/bench/core/*
 mutants check-bounded-run.sh scripts/bench/adapters/quake2.sh
 mutants check-bounded-run.sh scripts/ios-device.sh
 mutants check-bounded-run.sh scripts/ios-sim.sh
+mutants check-bounded-run.sh scripts/lib/ios-data.sh
 mutants check-bounded-run.sh scripts/metalfx-report/mfx.py
 mutants check-bounded-run.sh scripts/pins.sh
 mutants check-bounded-run.sh scripts/pins/evidence.py
@@ -235,18 +239,11 @@ harness check-require-guards.sh doc/040_cvarlist.md
 harness check-require-guards.sh doc/050_commands.md
 harness check-require-guards.sh docs/plans/metal-shim-design.md
 # its mutants change each check of its case table and run scripts/test.sh's
-# accounting (.github/workflows/macos.yml is a fixed path)
+# accounting, which reads every tests/check-*.sh (.github/workflows/macos.yml
+# is a fixed path)
 mutants check-require-guards.sh tests/check-require-guards.sh
 mutants check-require-guards.sh scripts/test.sh
-mutants check-require-guards.sh tests/check-ios.sh
-mutants check-require-guards.sh tests/check-evidence.sh
-mutants check-require-guards.sh tests/check-autorelease-pool.sh
-mutants check-require-guards.sh tests/check-static-modules.sh
-mutants check-require-guards.sh tests/check-bench.sh
-mutants check-require-guards.sh tests/check-cvar-docs-selftest.sh
-mutants check-require-guards.sh tests/check-ref-metal.sh
-mutants check-require-guards.sh tests/check-metal-shim.sh
-mutants check-require-guards.sh tests/check-image-decoder.sh
+mutants check-require-guards.sh tests/check-*.sh
 
 # TASK310: three checks that run on every change (the fast, fast2 and ios groups)
 # and have a "mutants" line: a line here is no trigger, the check runs
@@ -286,6 +283,7 @@ mutants check-ios.sh stuff/ios/*
 mutants check-ios.sh stuff/macos/*
 mutants check-ios.sh third_party/sdl3.make
 mutants check-ios.sh scripts/ios-device.sh
+mutants check-ios.sh scripts/lib/ios-data.sh
 
 # Read by no harness check (each found by reading the six checks).
 product README.md
@@ -310,10 +308,13 @@ product docs/*
 # time, so it shifts each end by half. The lines of both groups are one list
 # in LC_ALL=C order of the check's name (tests/check-ci-map.sh); the comments
 # of a check and its "mutants" lines go with its line.
+fast check-allowed-drift.sh
 fast check-autorelease-pool.sh
 fast2 check-bench-quake2.sh
 fast check-bsp-loader.sh
 fast check-build-deps.sh
+fast check-capacity-rerun.sh
+fast check-capacity-split.sh
 fast check-card-acceptance.sh
 fast check-card-close-labels.sh
 fast check-checkout-current.sh
@@ -326,6 +327,7 @@ fast check-create-path-callers.sh
 fast check-cvar-docs-selftest.sh
 fast check-cvar-docs.sh
 fast check-doc-links.sh
+fast check-doc-names.sh
 fast check-evidence.sh
 fast check-gate-quick.sh
 fast check-grant.sh
@@ -343,6 +345,7 @@ mutants check-grant.sh scripts/lib/grant.sh
 fast2 check-image-decoder-selftest.sh
 fast check-image-decoder.sh
 fast check-imgq.sh
+fast check-include-edges.sh
 fast check-input-gate.sh
 fast check-input-sites.sh
 fast check-ios-screen.sh
@@ -354,18 +357,23 @@ fast check-license-entries.sh
 # 31 s of wall time alone on the build host, 67 s of CPU time (FIX356)
 fast2 check-macos-app.sh
 fast check-memory-rules.sh
+fast check-menu-audit.sh
 fast check-metal-shim.sh
 fast check-metal-struct-copies.sh
 fast check-mode-size.sh
+fast check-no-putenv.sh
 fast check-no-tracked-memory.sh
 fast check-outpath-refusal.sh
 fast check-pin-chars.sh
 fast check-pins-latch.sh
 fast check-pins-prune.sh
 fast check-pins.sh
+fast check-player-only-commands.sh
 fast check-pre-commit-hook.sh
 fast check-pre-push-hook.sh
 fast check-prune-branches.sh
+fast check-qfopen-sites.sh
+fast check-readers-of.sh
 fast check-ref-metal.sh
 fast check-refrecord.sh
 fast check-removed-deps.sh
@@ -378,10 +386,12 @@ fast check-sanitizer-options.sh
 fast check-savegame-tables.sh
 fast2 check-scenario-parsers.sh
 fast check-script-imports.sh
+fast check-sdl-dynapi.sh
 fast check-static-modules.sh
 fast check-stop-invariants.sh
 fast check-supervise.sh
 fast check-title-fit.sh
+fast check-tool-builds.sh
 fast2 check-tvos.sh
 fast check-unit-sanitizers.sh
 fast check-unittest-doc.sh

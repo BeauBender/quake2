@@ -14,9 +14,13 @@
  */
 
 #include <math.h>
+#include <stdlib.h>
 
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
+#include "header/optsearch.h"
+#include "../refresh/metal/common/rm_ab_value.h"
+#include "../refresh/metal/common/rm_ao_reader.h"
 #include "../refresh/metal/common/rm_dn_reader.h"
 #include "../refresh/metal/common/rm_fx_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
@@ -37,14 +41,6 @@ VidRules_Renderer(const char *name)
 	if (Q_stricmp(name, "gl3") == 0)
 	{
 		return VIDREF_GL3;
-	}
-	if (Q_stricmp(name, "gl4") == 0)
-	{
-		return VIDREF_GL4;
-	}
-	if (Q_stricmp(name, "vk") == 0)
-	{
-		return VIDREF_VK;
 	}
 	if (Q_stricmp(name, "soft") == 0)
 	{
@@ -151,23 +147,14 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 	{
 		case VIDITEM_INTENSITY:
 			return (r == VIDREF_GL1) ? "gl1_intensity" :
-				(r == VIDREF_GL3) ? "gl3_intensity" :
-				(r == VIDREF_GL4) ? "gl4_intensity" :
-				(r == VIDREF_VK) ? "vk_intensity" : NULL;
+				(r == VIDREF_GL3) ? "gl3_intensity" : NULL;
 		case VIDITEM_OVERBRIGHT:
 			return (r == VIDREF_GL1) ? "gl1_overbrightbits" :
-				(r == VIDREF_GL3) ? "gl3_overbrightbits" :
-				(r == VIDREF_GL4) ? "gl4_overbrightbits" :
-				(r == VIDREF_VK) ? "vk_overbrightbits" : NULL;
+				(r == VIDREF_GL3) ? "gl3_overbrightbits" : NULL;
 		case VIDITEM_MINLIGHT:
 			return (r == VIDREF_GL1) ? "gl1_minlight" : NULL;
 		case VIDITEM_COLORLIGHT:
-			return (r == VIDREF_GL3) ? "gl3_colorlight" :
-				(r == VIDREF_GL4) ? "gl4_colorlight" : NULL;
-		case VIDITEM_BLOOM:
-			return (r == VIDREF_GL4) ? "r_bloom" : NULL;
-		case VIDITEM_DYNLIGHT:
-			return (r == VIDREF_VK) ? "vk_dynamic" : NULL;
+			return (r == VIDREF_GL3) ? "gl3_colorlight" : NULL;
 		case VIDITEM_MSAA:
 			return metal ? NULL : "r_msaa_samples";
 		case VIDITEM_FILTER:
@@ -205,7 +192,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 	{
 		case VIDITEM_INTENSITY:
 		case VIDITEM_OVERBRIGHT:
-			if (r == VIDREF_GL1 || r == VIDREF_GL3 || r == VIDREF_GL4 || r == VIDREF_VK)
+			if (r == VIDREF_GL1 || r == VIDREF_GL3)
 			{
 				return ok;
 			}
@@ -219,25 +206,11 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			return (vidrule_t){ 0, "OpenGL 1.4 and Metal only" };
 
 		case VIDITEM_COLORLIGHT:
-			if (r == VIDREF_GL3 || r == VIDREF_GL4)
+			if (r == VIDREF_GL3)
 			{
 				return ok;
 			}
-			return (vidrule_t){ 0, "OpenGL 3.2 and 4.6 only" };
-
-		case VIDITEM_BLOOM:
-			if (r == VIDREF_GL4)
-			{
-				return ok;
-			}
-			return (vidrule_t){ 0, "OpenGL 4.6 only" };
-
-		case VIDITEM_DYNLIGHT:
-			if (r == VIDREF_VK)
-			{
-				return ok;
-			}
-			return (vidrule_t){ 0, "Vulkan only" };
+			return (vidrule_t){ 0, "OpenGL 3.2 only" };
 
 		case VIDITEM_MSAA:
 			if (ref == VIDREF_METAL)
@@ -812,6 +785,39 @@ VidRules_RTEffective(int i, const char *renderer, int available, float presentat
 	return (i < VIDTUNE_ACCUM_ROWS) ? VidRules_RTEffectWanted(user, 1) : (user != 0.0f);
 }
 
+/*
+ * FIX270: whether ambient occlusion runs, as the renderer reads r_rt_ao: RM_Effect (rm_main.c) takes the B side of
+ * the A/B harness (ab_spec, r_rt_ab, through common/rm_ab_value.h) over the user's value, the presentation's row
+ * (common/rm_pres_table.h) over both, and rm_rtao_on (rm_rtao.c) reads the result through rm_ao_read. *why, when not
+ * NULL, gets the reason line of the overlay that reads AO off, else NULL (AO on, or off by the user's own value).
+ */
+/* mirror: rm_rtao_on */
+int
+VidRules_AOOn(const char *renderer, int available, float presentation, const char *ab_spec, float user,
+	const char **why)
+{
+	char b[RM_AB_MAXVALUE];
+	float v = user;
+	const char *by = NULL;
+	int on;
+
+	if (ab_spec && ab_spec[0] && rm_ab_lookup(ab_spec, "r_rt_ao", b, sizeof(b)))
+	{
+		v = (float)strtod(b, NULL);
+		by = "off: set by the A/B side (r_rt_ab)";
+	}
+	if (PresDecides(RT_AO, renderer, available, presentation, &v))
+	{
+		by = "off: set by the presentation";
+	}
+	on = rm_ao_read(v);
+	if (why)
+	{
+		*why = on ? NULL : by;
+	}
+	return on;
+}
+
 /* whether Retro reads the effects off, so a switch's tuning rows are no longer the user's to set (TASK197) */
 static int
 RTRetroInForce(const char *renderer, float presentation)
@@ -876,9 +882,15 @@ VidRules_MetalFXOverridden(const char *renderer, float presentation)
  */
 static int DebugViewEffect(int v);
 
-int
-VidRules_MetalFXDecided(const char *renderer, int available, float presentation, int modemask, float scale,
-	int debugview, const char **why)
+/*
+ * TASK266: the scaler the presentation reads, show_asked being whether a
+ * development view is asked as the renderer's rm_rtfx_show_asked has it
+ * (rm_pres_fx takes the same flag); VidRules_MetalFXDecided and
+ * VidRules_MetalFXDecidedDn each work it out their own way.
+ */
+static int
+MetalFXDecidedAsked(const char *renderer, int available, float presentation, int modemask, float scale,
+	int show_asked, const char **why)
 {
 	const char *w = NULL;
 	int v = -1;
@@ -890,14 +902,12 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
 	}
 	else if (RTPrimaryInForce(renderer, available, presentation))
 	{
-		const int e = DebugViewEffect(debugview);
-
 		if (!(modemask & VIDMFX_TEMPORAL))
 		{
 			v = 0;
 			w = "off: no temporal scaler on this GPU";
 		}
-		else if ((e >= 0) && VidRules_RTEffective(e, renderer, available, presentation, 1.0f))
+		else if (show_asked)
 		{
 			v = 0;
 			w = "off: the debug view is drawn unscaled";
@@ -916,6 +926,17 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
 	return v;
 }
 
+int
+VidRules_MetalFXDecided(const char *renderer, int available, float presentation, int modemask, float scale,
+	int debugview, const char **why)
+{
+	const int e = DebugViewEffect(debugview);
+
+	/* the tuning screen's view debugview, its effect's switch on: asked where the mode runs that effect */
+	return MetalFXDecidedAsked(renderer, available, presentation, modemask, scale,
+		(e >= 0) && VidRules_RTEffective(e, renderer, available, presentation, 1.0f), why);
+}
+
 /*
  * TASK260: what the denoiser overlays, as RM_Effect (rm_main.c) reads it.
  * At r_rt_denoiser 2 (MetalFX) r_metalfx reads as 3, the denoised scaler,
@@ -926,11 +947,10 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
 /* mirror: rm_dn_metalfx */
 int
 VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
-	int debugview, float denoiser, int wanted, const char **why)
+	int show_asked, float denoiser, int wanted, const char **why)
 {
 	if (VidRules_Renderer(renderer) == VIDREF_METAL && !RTRetroInForce(renderer, presentation) &&
-		(VidRules_DenoiserIndex(denoiser) == 2) && (modemask & VIDMFX_DENOISED) && wanted &&
-		(DebugViewEffect(debugview) < 0))
+		(VidRules_DenoiserIndex(denoiser) == 2) && (modemask & VIDMFX_DENOISED) && wanted && !show_asked)
 	{
 		if (why)
 		{
@@ -939,7 +959,7 @@ VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentatio
 		return 3;
 	}
 
-	return VidRules_MetalFXDecided(renderer, available, presentation, modemask, scale, debugview, why);
+	return MetalFXDecidedAsked(renderer, available, presentation, modemask, scale, show_asked, why);
 }
 
 /*
@@ -981,13 +1001,145 @@ VidRules_RTEffectWanted(float v, int available)
 int
 VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user)
 {
-	float v = user;
+	return VidRules_RTWantedAB(i, renderer, available, presentation, NULL, user);
+}
 
-	if (!PresDecides(i, renderer, available, presentation, &v))
+/*
+ * TASK266: the value of the cvar name as RM_Effect (rm_main.c) reads it for a switch: the B side of r_rt_ab
+ * (ab_spec, through common/rm_ab_value.h) over the user's value, then the row of the presentation in force
+ * (common/rm_pres_table.h) over both; VidRules_AOOn's steps.
+ */
+static float
+EffectValue(const char *name, const char *renderer, int available, float presentation, const char *ab_spec,
+	float user)
+{
+	char b[RM_AB_MAXVALUE];
+	const int pres = VidRules_PresentationIndex(presentation);
+	float v = user, row;
+
+	if (ab_spec && ab_spec[0] && rm_ab_lookup(ab_spec, name, b, sizeof(b)))
 	{
-		v = user;
+		v = (float)strtod(b, NULL);
 	}
-	return VidRules_RTEffectWanted(v, available);
+	if (PresInForce(pres, renderer, available) && rm_pres_row(pres, name, &row))
+	{
+		v = row;
+	}
+	return v;
+}
+
+/* TASK266: VidRules_RTWanted with the B side of r_rt_ab (ab_spec) read first, as RM_Effect does */
+/* mirror: rm_rt_wanted */
+int
+VidRules_RTWantedAB(int i, const char *renderer, int available, float presentation, const char *ab_spec, float user)
+{
+	const vidrt_control_t *c = VidRules_RTControl(i);
+
+	return c && VidRules_RTEffectWanted(EffectValue(c->cvar, renderer, available, presentation, ab_spec, user),
+		available);
+}
+
+/*
+ * TASK266: rm_rtfx_wanted (rm_rtfx.c) over the four effect switches, sw[k] the user's value of switch k; *over (when
+ * not NULL) is 1 when none is wanted and the presentation reads one of them off. The direct light's row is left out:
+ * only Ray traced runs it, and Ray traced reads the water on, which wants the structures already. FIX416: the sun's
+ * sky test (RM_RTSun_SkyOk) is a property of the map: sun_sky is the renderer's answer for the map in view, the
+ * read-only cvar r_rt_sun_sky (1 where no map is loaded or the renderer has not said), and a sun on a map without sky
+ * is no effect running.
+ */
+int
+VidRules_EffectsWanted(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
+	int *over, int sun_sky)
+{
+	int on = 0, off = 0;
+
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		const int wk = VidRules_RTWantedAB(k, renderer, available, presentation, ab_spec, sw[k]);
+
+		on = on || (wk && (sun_sky || strcmp(VidRules_RTControl(k)->cvar, "r_rt_sun")));
+		off = off || (!wk && VidRules_RTOverridden(k, renderer, available, presentation));
+	}
+	if (over)
+	{
+		*over = off && !on;
+	}
+	return on;
+}
+
+/*
+ * TASK266: the accumulation row's reason when the B side of r_rt_ab (ab_spec) alone reads every effect off: one is
+ * wanted without it and none with it (VidRules_EffectsWanted both ways); else NULL, and the row keeps its own reason
+ */
+const char *
+VidRules_EffectsOffByAB(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
+	int sun_sky)
+{
+	if (ab_spec && ab_spec[0] && !VidRules_EffectsWanted(renderer, available, presentation, ab_spec, sw, NULL, sun_sky) &&
+		VidRules_EffectsWanted(renderer, available, presentation, NULL, sw, NULL, sun_sky))
+	{
+		return "effects off: set by the A/B side (r_rt_ab)";
+	}
+	return NULL;
+}
+
+/*
+ * TASK266: the development views the renderer counts in rm_rtfx_show_asked (rm_rtfx.c), each the _show cvar of a row
+ * of its effect table, with the switch whose effect it shows: the tuning screen's four effect views and the direct
+ * light's (r_rt_direct_show, Ray traced's). The G-buffer's view is no row of the table.
+ */
+static const char *const view_cvars[VIDRT_NUM_VIEWS] = {
+	"r_rt_shadows_show", "r_rt_sun_show", "r_rt_ao_show", "r_rt_water_show", "r_rt_direct_show"
+};
+static const char *const view_switches[VIDRT_NUM_VIEWS] = {
+	"r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water", "r_rt_direct"
+};
+
+const char *
+VidRules_ViewCvar(int view)
+{
+	return ((view >= 0) && (view < VIDRT_NUM_VIEWS)) ? view_cvars[view] : NULL;
+}
+
+const char *
+VidRules_ViewSwitch(int view)
+{
+	return ((view >= 0) && (view < VIDRT_NUM_VIEWS)) ? view_switches[view] : NULL;
+}
+
+/*
+ * TASK266: whether a _show cvar of value v asks for its view, as rm_rts_show and its siblings read it: a finite
+ * value above 0, truncated to a view number, so one from 1 up (0.5 reads as view 0, the picture)
+ */
+/* mirror: rm_rts_show */
+int
+VidRules_ShowRead(float v)
+{
+	return isfinite(v) && (v >= 1.0f);
+}
+
+/*
+ * TASK266: whether view (VIDRT_VIEW_*) is asked as the renderer's <effect>_ShowAsked has it: its cvar's value show
+ * read as asked and its effect wanted, the switch (sw, the user's value) read through the A/B side and the
+ * presentation; the direct light's only under Ray traced in force (RM_RTDir_Wanted). FIX416: the sun's also needs a
+ * map with sky (RM_RTSun_SkyOk), sun_sky as VidRules_EffectsWanted's.
+ */
+int
+VidRules_ViewAsked(int view, const char *renderer, int available, float presentation, const char *ab_spec, float sw,
+	float show, int sun_sky)
+{
+	const char *name = VidRules_ViewSwitch(view);
+
+	if (!name || (VidRules_Renderer(renderer) != VIDREF_METAL) || !VidRules_ShowRead(show))
+	{
+		return 0;
+	}
+	if (((view == VIDRT_VIEW_DIRECT) && !RTPrimaryInForce(renderer, available, presentation)) ||
+		((view == VIDRT_VIEW_SUN) && !sun_sky))
+	{
+		return 0;
+	}
+	return VidRules_RTEffectWanted(EffectValue(name, renderer, available, presentation, ab_spec, sw), available);
 }
 
 /* TASK183: the names in the order of r_presentation's values, never renumbered */
@@ -1406,7 +1558,7 @@ static const char *const optres_labels[VIDOPTRES_NCHOICES] = {
 static int
 OptResYoursMeet(const vidoptres_in_t *in)
 {
-	return in->start_ms > 0 && in->start_ms <= in->target_ms;
+	return in->start_ms > 0 && OptSearch_Meets(in->start_ms, in->target_ms);
 }
 
 /* text from line *n on, wrapped at the last space that fits; *n is the next line after */
@@ -1708,79 +1860,206 @@ VidRules_OptimizeCursor(const vidoptres_in_t *in)
 	return VIDOPTRES_BACK;
 }
 
-/* TASK334: the performance display, see header/vidrules.h */
-/* mirror: rm_hud_mode */
+/*
+ * The graphics presets (TASK354, vidrules.h): one row per cvar, one column
+ * per preset, the card's "Proposed settings" table. A timing run changes
+ * the numbers here and nothing else. NULL: the preset leaves the cvar as
+ * it is (Performance draws no ray-traced effect, so its denoiser is the
+ * player's). r_retexturing is "upscaled textures": it loads the PNGs
+ * upscale_textures writes, where they are.
+ */
+static const vidgfx_row_t gfx_rows[] = {
+	/* cvar               restart  Performance  Balanced  Quality */
+	{ "r_presentation",   1,     { "0",       "3",      "3" } },
+	{ "r_metalfx",        0,     { "2",       "2",      "2" } },
+	/* Quality's 0.75 is a placeholder: it waits for the timing of TASK354's first acceptance criterion */
+	{ "r_metalfx_scale",  0,     { "0.5",     "0.5",    "0.75" } },
+	{ "r_rt_denoiser",    0,     { NULL,      "1",      "1" } },
+	/* Performance's 16 is a placeholder: it waits for the timing of TASK354's first acceptance criterion */
+	{ "r_anisotropic",    1,     { "16",      "16",     "16" } },
+	{ "r_md5",            1,     { "0",       "1",      "1" } },
+	{ "r_retexturing",    1,     { "0",       "1",      "1" } },
+	{ "r_hdr",            0,     { "0",       "0",      "0" } },
+};
+
 int
-VidRules_PerfIndex(float showfps, float hud)
+VidRules_GfxNum(void)
 {
-	if (hud == 1.0f)
-	{
-		return VIDPERF_HUD;
-	}
-	/* as SCR_Framecounter (cl_screen.c) draws it: 1 the counter, from 2 up
-	   the details; any other value draws nothing and reads as off */
-	if (showfps == 1.0f)
-	{
-		return VIDPERF_FPS;
-	}
-	return (showfps >= 2) ? VIDPERF_DETAILS : VIDPERF_OFF;
+	return ARRSIZE(gfx_rows);
+}
+
+const vidgfx_row_t *
+VidRules_GfxRow(int i)
+{
+	return (i < 0 || i >= ARRSIZE(gfx_rows)) ? NULL : &gfx_rows[i];
 }
 
 const char *
-VidRules_PerfName(int index)
+VidRules_GfxName(int p)
 {
-	static const char *const names[VIDPERF_COUNT] = { "off", "FPS", "FPS with details", "Metal HUD" };
+	static const char *names[] = { "Performance", "Balanced", "Quality", "Custom" };
 
-	return (index < 0 || index >= VIDPERF_COUNT) ? NULL : names[index];
+	return (p < 0 || p > VIDGFX_CUSTOM) ? NULL : names[p];
 }
 
-void
-VidRules_PerfValues(int index, float *showfps, float *hud)
+const char *
+VidRules_GfxValue(int p, int i, int available)
 {
-	static const float values[VIDPERF_COUNT][2] = {
-		{ 0, 0 },	/* off */
-		{ 1, 0 },	/* FPS */
-		{ 3, 0 },	/* FPS with details: the frame rates and the frame times */
-		{ 0, 1 }	/* Metal HUD */
-	};
+	const vidgfx_row_t *r = VidRules_GfxRow(i);
 
-	if (index < 0 || index >= VIDPERF_COUNT)
+	if (!r || p < 0 || p >= VIDGFX_COUNT)
 	{
-		index = VIDPERF_OFF;
+		return NULL;
 	}
-	*showfps = values[index][0];
-	*hud = values[index][1];
+	/* capability is the only limit (decision 0014): no ray tracing, stock lighting */
+	if (!available && !strcmp(r->cvar, "r_presentation") && r->value[p] && atoi(r->value[p]) == VIDPRES_RTPRIMARY)
+	{
+		return "0";
+	}
+	return r->value[p];
 }
 
-vidrule_t
-VidRules_PerfMode(int index, const char *renderer)
+/* a cvar's text as a number: 0 and no number for "" or trailing text */
+static int
+GfxNumber(const char *s, double *v)
 {
-	if (index < 0 || index >= VIDPERF_COUNT)
+	char *end;
+
+	if (!s || !*s)
 	{
-		return (vidrule_t){ 0, "unknown value" };
+		return 0;
 	}
-	if (index == VIDPERF_HUD && VidRules_Renderer(renderer) != VIDREF_METAL)
-	{
-		return (vidrule_t){ 0, "ref_metal only" };
-	}
-	return (vidrule_t){ 1, NULL };
+	*v = strtod(s, &end);
+	return (*end == '\0') && isfinite(*v);
 }
 
 int
-VidRules_PerfNext(int index, const char *renderer)
+VidRules_GfxMatch(const char *const *values, int available)
 {
-	if (index < 0 || index >= VIDPERF_COUNT)
+	for (int p = 0; p < VIDGFX_COUNT; p++)
 	{
-		index = VIDPERF_OFF;
-	}
-	for (int i = 1; i < VIDPERF_COUNT; i++)
-	{
-		const int next = (index + i) % VIDPERF_COUNT;
+		int i;
 
-		if (VidRules_PerfMode(next, renderer).enabled)
+		for (i = 0; i < ARRSIZE(gfx_rows); i++)
 		{
-			return next;
+			const char *want = VidRules_GfxValue(p, i, available);
+			double a, b;
+
+			if (!want)
+			{
+				continue;
+			}
+			if (!GfxNumber(values[i], &a) || !GfxNumber(want, &b) || fabs(a - b) > 1e-4)
+			{
+				break;
+			}
+		}
+		if (i == ARRSIZE(gfx_rows))
+		{
+			return p;
 		}
 	}
-	return VIDPERF_OFF;
+	return VIDGFX_CUSTOM;
+}
+
+vidrule_t
+VidRules_GfxPreset(int p, const char *renderer, int available)
+{
+	static const char *notes[VIDGFX_COUNT] = {
+		"stock lighting, MetalFX temporal at 1/2",
+		"ray traced, MetalFX temporal at 1/2",
+		"ray traced, MetalFX 3/4, MD5 models",
+	};
+
+	if (p < -1 || p > VIDGFX_CUSTOM)
+	{
+		return (vidrule_t){ 0, "unknown preset" };
+	}
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "presets are Metal renderer settings" };
+	}
+	if (p == -1)
+	{
+		return (vidrule_t){ 1, "sets several settings; applies at apply" };
+	}
+	if (p == VIDGFX_CUSTOM)
+	{
+		return (vidrule_t){ 1, "your own settings" };
+	}
+	if (p != VIDGFX_PERFORMANCE && !available)
+	{
+		return (vidrule_t){ 1, "stock lighting: no ray tracing here" };
+	}
+	return (vidrule_t){ 1, notes[p] };
+}
+
+int
+VidRules_GfxSaveText(const char *const *values, char *out, size_t len)
+{
+	size_t used = 0;
+
+	if (!out || !len)
+	{
+		return 0;
+	}
+	out[0] = '\0';
+	for (int i = 0; i < ARRSIZE(gfx_rows); i++)
+	{
+		double v;
+		int n;
+
+		if (!GfxNumber(values[i], &v))
+		{
+			continue;   /* no value (not registered): nothing to bring back */
+		}
+		n = snprintf(out + used, len - used, "%s%s=%s", used ? " " : "", gfx_rows[i].cvar, values[i]);
+		if (n < 0 || (size_t)n >= len - used)
+		{
+			out[0] = '\0';
+			return 0;
+		}
+		used += (size_t)n;
+	}
+	return 1;
+}
+
+int
+VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len)
+{
+	const vidgfx_row_t *r = VidRules_GfxRow(i);
+	const size_t nl = r ? strlen(r->cvar) : 0;
+	const char *s = saved;
+
+	if (!r || !s || !out || !len)
+	{
+		return 0;
+	}
+	while (*s)
+	{
+		const char *end = strchr(s, ' ');
+		const size_t wl = end ? (size_t)(end - s) : strlen(s);
+
+		if (wl > nl + 1 && !strncmp(s, r->cvar, nl) && s[nl] == '=' && wl - nl - 1 < len &&
+			wl - nl - 1 < VIDGFX_VALUELEN)
+		{
+			char v[VIDGFX_VALUELEN];
+			double d;
+
+			memcpy(v, s + nl + 1, wl - nl - 1);
+			v[wl - nl - 1] = '\0';
+			if (!GfxNumber(v, &d))
+			{
+				return 0;
+			}
+			memcpy(out, v, wl - nl);
+			return 1;
+		}
+		s += wl;
+		while (*s == ' ')
+		{
+			s++;
+		}
+	}
+	return 0;
 }

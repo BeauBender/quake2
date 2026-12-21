@@ -16,6 +16,11 @@
 #           check runs once and is printed once, the quick ones first, and
 #           no other check starts before both quick ones have ended; the
 #           same with GATE_JOBS=1;
+#   noleak  under a run that has GATE_QUICK set, no check sees it (a fake
+#           prints ${GATE_QUICK-unset}; FIX304);
+#   nested  scripts/ci-checks.sh, in a copy of the tree with fake checks,
+#           run with GATE_QUICK set to a name of its first list: not refused
+#           (status 0), no quick stage, and no check sees GATE_QUICK (FIX304);
 #   red     scripts/test.sh, on a copy of the gate's layout whose checks are
 #           fakes (one for each name of its quick and first lists and
 #           check-zz.sh), one quick check failing and every other check a
@@ -40,8 +45,10 @@
 #           it): status 143 and one signal line with status null; a make
 #           that SIGTERM kills: status 143 and one signal line with 143;
 #   rwatch  under a faked lock, a gate that passes stops the watcher of its
-#           parent before it exits: no process outlives it seeing another
-#           parent;
+#           parent before it exits: when it writes its record it has no
+#           child left but the writer, whose parent is test.sh itself (an
+#           event, not a sample: FIX333), and no process outlives it seeing
+#           another parent;
 #   rrefuse the record's path a FIFO, a symbolic link, a directory or an
 #           unwritable file: status 0, one warning line that names no path,
 #           nothing written;
@@ -61,11 +68,13 @@
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
-# and the overlap refusal dropped; and for the record: the fail, signal and
+# the scheduler's unset of GATE_QUICK dropped (quick-leak), scripts/ci-checks.sh's
+# unset of GATE_QUICK dropped (nested-leak), and the overlap refusal dropped; and for the record: the fail, signal and
 # pass lines dropped, a second writer in the stop path, a signal with no
 # trap taken for a fail (the step guard dropped, a killed step counted as a
 # fail, the checks step not marked), the watcher left running at the exit,
-# a failed write that changes the status, GATE_TIMES passed to the checks,
+# the record's writer run from a subshell, a failed write that changes the
+# status, GATE_TIMES passed to the checks,
 # not written, or taken when it is a link or a FIFO, a link followed, a
 # FIFO written, a warning or the reader's refusal that prints the record's
 # path, a quote or a control byte left raw, a line with no wall seconds or
@@ -140,7 +149,7 @@ bounded() {
 # fake <file> <kind> <status> [<sleep>]: a fake check that logs its start
 # and end to $GQ_EVENTS, sleeps, and exits with <status>
 fake() {
-	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\necho "gt ${GATE_TIMES-unset}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
+	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\necho "gt ${GATE_TIMES-unset}" >> "$GQ_EVENTS"\necho "gq ${GATE_QUICK-unset}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
 		"$2" "${4:-0}" "$2" "$3" > "$1"
 	chmod +x "$1"
 }
@@ -220,6 +229,16 @@ c_union() {
 	done
 }
 
+# ---- noleak --------------------------------------------------------------
+# GATE_QUICK is the scheduler's own: under a run that has it set, no check
+# sees it (FIX304)
+c_noleak() {
+	union_run 3
+	[ "$rc" -eq 0 ] || { say "noleak: the scheduler gave status $rc"; return 1; }
+	[ "$(grep -c '^gq ' "$d/events")" -eq 5 ] || { say "noleak: not every check recorded GATE_QUICK"; return 1; }
+	if grep '^gq ' "$d/events" | grep -vqx 'gq unset'; then say "noleak: a check saw GATE_QUICK"; return 1; fi
+}
+
 # ---- red -----------------------------------------------------------------
 # the copy of the gate's layout: test.sh, the scheduler, the primitive and
 # the supervisor it needs, and the fakes
@@ -255,6 +274,28 @@ c_red() {
 	if grep -q -e '^start slow ' -e '^make ' "$d/events"; then say "red: a slow check or a build started"; return 1; fi
 	say "red: the gate failed in $_rw s, naming check-runbook-index.sh" > /dev/null
 	RED_WALL=$_rw
+}
+
+# ---- nested (FIX304) ----------------------------------------------------
+# scripts/ci-checks.sh execs the scheduler: a GATE_QUICK that reached it would
+# be read as a quick list (here a name of its first list: refused, status 2)
+c_nested() {
+	d=$(newcase)
+	mkdir -p "$d/tree/scripts/bench/core" "$d/tree/scripts/lib" "$d/tree/tests"
+	cp "${CIS:-$top/scripts/ci-checks.sh}" "$d/tree/scripts/ci-checks.sh"
+	cp "$SCHED" "$d/tree/scripts/gate-checks.sh"
+	cp scripts/bench/core/common.sh "$d/tree/scripts/bench/core/common.sh"
+	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/tree/scripts/lib/"
+	chmod +x "$d/tree/scripts/ci-checks.sh" "$d/tree/scripts/gate-checks.sh"
+	printf 'check-ci-map.sh\ncheck-b.sh\n' > "$d/tree/tests/ci-checks.txt"
+	fake "$d/tree/tests/check-ci-map.sh" slow 0 0
+	fake "$d/tree/tests/check-b.sh" slow 0 0
+	bounded 60 "$d" env GATE_JOBS=2 GATE_QUICK="check-ci-map.sh" GQ_EVENTS="$d/events" TMPDIR="$d/td" \
+		sh "$d/tree/scripts/ci-checks.sh"
+	[ "$rc" -eq 0 ] || { say "nested: ci-checks.sh with GATE_QUICK set gave status $rc"; return 1; }
+	if grep -q 'quick' "$d/out"; then say "nested: a quick stage ran under ci-checks.sh"; return 1; fi
+	[ "$(grep -c '^gq ' "$d/events")" -eq 2 ] || { say "nested: not every check ran"; return 1; }
+	if grep '^gq ' "$d/events" | grep -vqx 'gq unset'; then say "nested: a check saw GATE_QUICK"; return 1; fi
 }
 
 # ---- overlap -------------------------------------------------------------
@@ -488,9 +529,33 @@ c_rsig() {
 # that logs what it printed: the watcher and the scheduler) is gone at
 # once, and none of them ever saw another parent. A watcher left running
 # sees launchd as its parent on its next poll, within 0.5 s, and exits.
+# Those two are samples, and a watcher left running can miss both: if
+# test.sh exits and is reaped while the watcher is between its ps calls and
+# its kill -0, it exits on that kill -0 with no ps that saw launchd (FIX333).
+# So the decision is an event: the record's writer, which gate_exit runs
+# after gate_unwatch and while test.sh is still alive (its watcher cannot
+# exit then), is a probe that lists test.sh's children before it runs the
+# real writer. Any child but the probe is a watcher left running; a probe
+# that did not run, or whose listing does not show the probe itself, fails
+# the case. The probe also writes its own parent, which must be test.sh:
+# a writer run from a subshell (mutant record-in-subshell) would list the
+# subshell's children, never the watcher, and make the event vacuous.
 rwatch_bad='$1 == "-o" && $2 == "ppid=" && $3 == "-p" && $5 == "->" { if ($6 == p) c[$4] = 1; else if ($6 != "") o[$4] = 1 }'
 c_rwatch() {
 	rlay 0 0 2
+	mv "$d/tree/scripts/gate-times.sh" "$d/tree/scripts/gate-times-real.sh"
+	cat > "$d/tree/scripts/gate-times.sh" << 'EOF'
+#!/bin/sh
+{
+	echo "ppid $PPID"
+	/bin/ps -ax -o pid=,ppid=,command= 2> /dev/null | awk -v s="$$" -v p="$PPID" '
+		$1 == s && $2 == p { me = 1; next }
+		$2 == p { print "child " $0 }
+		END { if (me) print "self" }'
+} > "${GQ_DIR:?}/probe.tmp"
+mv "${GQ_DIR:?}/probe.tmp" "${GQ_DIR:?}/probe"
+exec sh "${0%/*}/gate-times-real.sh" "$@"
+EOF
 	cat > "$d/bin/ps" << 'EOF'
 #!/bin/sh
 o=$(/bin/ps "$@")
@@ -504,6 +569,14 @@ EOF
 	[ "$rc" -eq 0 ] || { say "rwatch: the gate under a faked lock gave status $rc"; return 1; }
 	rjs 1 pass 0 "" || { say "rwatch: the pass line under a faked lock is wrong"; return 1; }
 	_rwp=$(cat "$d/pid")
+	[ -f "$d/probe" ] || { say "rwatch: the record step's probe did not run"; return 1; }
+	grep -qx "ppid $_rwp" "$d/probe" ||
+		{ say "rwatch: the record step's probe was not run by test.sh itself: $(sed -n 's/^ppid //p' "$d/probe")"; return 1; }
+	grep -qx self "$d/probe" || { say "rwatch: the record step's probe could not list test.sh's children"; return 1; }
+	if grep -q '^child ' "$d/probe"; then
+		say "rwatch: test.sh still had a child (the watcher) when it wrote its record: $(sed -n 's/^child  *\([0-9]*\).*/\1/p' "$d/probe" | tr '\n' ' ' | sed 's/ $//')"
+		return 1
+	fi
 	_rwc=$(awk -v p="$_rwp" "$rwatch_bad"' END { for (x in c) print x }' "$d/ps.log")
 	[ -n "$_rwc" ] || { say "rwatch: no process asked ps for its parent while the gate ran"; return 1; }
 	_rwi=0
@@ -700,7 +773,7 @@ gate-times: 2 lines skipped: they do not parse'
 }
 
 RED_WALL=
-for c in list whole union red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader; do
+for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -734,6 +807,8 @@ mutant moved-to-slow red RED "$TESTSH" 'gate_quick="check-runbook-index.sh ' 'ga
 mutant quick-unset red RED "$TESTSH" 'GATE_QUICK=$gate_quick' 'GATE_QUICK='
 mutant no-stop red REDSCHED "$SCHED" '		if [ "$_gnf" -ne 0 ]; then' '		if false; then'
 mutant quick-twice union SCHED "$SCHED" '		if gate_in "$_gquick" "${_gc##*/}"; then continue; fi' '		:'
+mutant quick-leak noleak SCHED "$SCHED" '	unset GATE_QUICK' '	export GATE_QUICK'
+mutant nested-leak nested CIS "$top/scripts/ci-checks.sh" 'GATE_PRE_PUSH_IN_IDENTITY_ENV GATE_QUICK GATE_TIMES' 'GATE_PRE_PUSH_IN_IDENTITY_ENV GATE_TIMES'
 mutant overlap-allowed overlap SCHED "$SCHED" '		if gate_in "$_gserial $_gfirst" "$_gw"; then' '		if false; then'
 mutant whole-subset whole WHOLE "$TESTSH" 'GATE_QUICK=$gate_quick' 'GATE_QUICK="$gate_quick check-x.sh"'
 # the gate's record (TASK312)
@@ -744,6 +819,9 @@ mutant step-unguarded rsig RTEST "$TESTSH" 'elif [ -z "$gate_step" ] || [ "$_gx"
 mutant killed-is-fail rsig RTEST "$TESTSH" 'elif [ "$_gx" -gt 128 ]; then' 'elif false; then'
 mutant checks-unmarked rfail RTEST "$TESTSH" 'gate_step=checks' ':'
 mutant unwatch-dropped rwatch RTEST "$TESTSH" '	gate_unwatch # (the lock' '	: # (the lock'
+mutant record-in-subshell rwatch RTEST "$TESTSH" \
+	'sh scripts/gate-times.sh record "$1" "$2" "$gate_t0" "$gate_load0" "$gate_ctimes" "$gate_step" "$gate_sel" < /dev/null || :' \
+	'(sh scripts/gate-times.sh record "$1" "$2" "$gate_t0" "$gate_load0" "$gate_ctimes" "$gate_step" "$gate_sel" < /dev/null; :) || :'
 mutant pass-line-dropped rpass RTEST "$TESTSH" 'gate_passed=1' ':'
 mutant write-fail-status rrefuse RTEST "$TESTSH" '"$gate_sel" < /dev/null || :' '"$gate_sel" < /dev/null'
 mutant times-leak rpass RSCHED "$SCHED" '	unset GATE_TIMES' '	:'
@@ -768,4 +846,4 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader; $mutants mutants caught)"

@@ -189,6 +189,20 @@ NET_Init()
 {
 }
 
+/*
+ * True if two IPv6 addresses name the same zone (interface). A
+ * link-local address is only unique together with its zone. A scope of 0
+ * means "no zone given" (a server typed as fe80::1 without %iface) and
+ * matches any zone, since the replies of that server carry the zone
+ * of the interface they came in on.
+ */
+static qboolean
+NET_SameZone(netadr_t a, netadr_t b)
+{
+	return (a.scope_id == 0) || (b.scope_id == 0) ||
+		(a.scope_id == b.scope_id);
+}
+
 qboolean
 NET_CompareAdr(netadr_t a, netadr_t b)
 {
@@ -213,7 +227,8 @@ NET_CompareAdr(netadr_t a, netadr_t b)
 
 	if (a.type == NA_IP6)
 	{
-		if ((memcmp(a.ip, b.ip, 16) == 0) && (a.port == b.port))
+		if ((memcmp(a.ip, b.ip, 16) == 0) && (a.port == b.port) &&
+			NET_SameZone(a, b))
 		{
 			return true;
 		}
@@ -251,7 +266,7 @@ NET_CompareBaseAdr(netadr_t a, netadr_t b)
 
 	if (a.type == NA_IP6)
 	{
-		if ((memcmp(a.ip, b.ip, 16) == 0))
+		if ((memcmp(a.ip, b.ip, 16) == 0) && NET_SameZone(a, b))
 		{
 			return true;
 		}

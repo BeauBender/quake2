@@ -76,6 +76,51 @@ that had timed trials names the preset its closest result was saved as.
 game quits.
 
 
+### Graphics presets
+
+The first item of Video options, "graphics preset", sets several of the
+Metal renderer's settings together: Performance, Balanced or Quality.
+"apply" writes the chosen preset's values after every other item of the
+page, and starts one `vid_restart` only when a value marked "restart"
+below changed. The item reads Custom while any of the preset's values
+differs, and a preset is never chosen for you: until you choose one,
+nothing is written. Its values (two of them wait for timing on a real
+Mac, and may change):
+
+| | Performance | Balanced | Quality |
+| --- | --- | --- | --- |
+| `r_presentation` (restart) | `0` (Stock) | `3` (Ray traced) | `3` (Ray traced) |
+| `r_metalfx` | `2` (temporal) | `2` | `2` |
+| `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
+| `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
+| `r_anisotropic` (restart) | `16` (until timed) | `16` | `16` |
+| `r_md5` (restart) | `0` | `1` | `1` |
+| `r_retexturing` (restart) | `0` | `1` | `1` |
+| `r_hdr` | `0` | `0` | `0` |
+
+`r_md5` and `r_retexturing` draw the re-release's models and the
+upscaled textures where their files are there, and the stock ones
+where they are not. On a device without ray tracing Balanced and
+Quality use the stock lighting (`r_presentation 0`), and the item says
+so; nothing is greyed for speed. Under another renderer the item is
+greyed with its reason.
+
+Before the first preset is applied, your own values of these settings
+are kept in `vid_preset_saved`. "preset actions..." holds "restore my
+settings", which writes them back (and a `vid_restart` if one is
+needed) and empties the save, so the next preset keeps your values
+again. "fit to this Mac", with a preset in force, runs the settings
+optimizer (above) on the view's size alone: it sets `optimize_rank` to
+`resolution` for its run (and puts your own rank back once the run has
+read it, unless a server wrote the rank), says first that it ends the game, and on a second select
+runs `optimize run fitted`; its result screen keeps the size it found
+only when you choose "keep" (a kept size other than the preset's reads
+Custom). For Quality, "upscale textures..." opens the upscale
+textures page (the only place that may fetch VideoToolbox's model), and
+"import MD5 models" runs `import_md5` on the path typed in the
+"re-release pak0.pak" field; their status lines say whether the files
+are there.
+
 ## Choosing a Sound System
 
 Portmanbeau Quake II plays sound through SDL. The **SDL** sound system
@@ -345,11 +390,17 @@ the item is greyed with that run's reason afterwards.
 
 A backend item opens a confirm page first. It says how many files the
 run would write (those not there yet, or all of them when "write again"
-is yes), about how much disk space they need (the sources' sizes times
-the factor squared, which errs high: PNG compresses), how much is free
-where they are written, and that it can take minutes. `start` runs the
-command; it is greyed, with both sizes, when they need more than is
-free. `back` returns. While the run goes, a progress page shows its
+is yes; a source the run refuses is counted too), the most disk space
+they can need, how much is free where they are written, and that it
+can take minutes. `start` runs the command; it is greyed, with both
+sizes, when they need more than is free. `back` returns. The space
+needed is an upper bound, worked out from each source's width and
+height at the factor: 4 bytes a pixel and one a row, the PNG's image
+data when its pixels do not compress at all, then 1/256 of that for
+its deflate blocks and chunk headers, and 1024 bytes a file for the
+PNG's other chunks, each file rounded up to whole blocks of the disk.
+An image that compresses is written smaller.
+While the run goes, a progress page shows its
 progress; Escape, or `cancel`, stops it after the texture it is on, as
 `upscale_cancel` does. When it ends the page shows the end lines (what
 was written, or why it stopped) and, when a file was written, that with

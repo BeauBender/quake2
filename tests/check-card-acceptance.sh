@@ -34,13 +34,13 @@
 #             with a card that is not; a title that cannot be read, or is
 #             empty, is red with its own message;
 #   workflow  .github/workflows/card-acceptance.yml runs on issues closed
-#             only, shares card-close-labels.yml's concurrency group, runs
-#             only for the owner, and its one run line calls the closed
-#             mode; card-acceptance-pr.yml, comments and the checkout's pin
-#             aside, is exactly the text below (wfpr_want): it runs on
-#             pull_request opened, edited, synchronize and reopened, calls
-#             the pr mode, and has no concurrency group, no if: and no
-#             continue-on-error, so no run of it is cancelled or skipped;
+#             only, shares card-close-labels.yml's concurrency group, and
+#             its one run line calls the closed mode; card-acceptance-pr.yml,
+#             comments and the checkout's pin aside, is exactly the text
+#             below (wfpr_want): it runs on pull_request opened, edited,
+#             synchronize and reopened, calls the pr mode, and has no
+#             concurrency group, no if: and no continue-on-error, so no run
+#             of it is cancelled or skipped;
 #             neither has a ${{ }} in a run line, both have permissions: {}
 #             at the top, and neither job can write contents;
 #   mutants   copies of the script with the reopen removed, the unticked
@@ -49,9 +49,21 @@
 #             the title rule or a part of it removed (FIX351); copies of
 #             card-acceptance-pr.yml with the step or an event type
 #             removed, a concurrency group back, or the job made skippable
-#             must each be refused.
+#             must each be refused;
+#   yaml      card-acceptance.yml as macOS's ruby and its yaml parse it,
+#             the way tests/check-workflow-pins.sh does: no job and no step
+#             has an "if", and no job has "needs", so a close by anyone is
+#             checked (TASK286); the top-level concurrency group is card-
+#             close-labels.yml's name, "-" and the issue number, with
+#             cancel-in-progress: false, written as that literal line, and
+#             no job has its own; copies of the workflow with a job "if"
+#             (the actor condition, the sender condition, false), a step
+#             "if", "needs", a job concurrency, cancel-in-progress true or
+#             no, and the group renamed must each fail with their own
+#             refusal.
 #
-# Needs sh, awk, sed, grep and sort only (no network, no gh, no YAML).
+# Needs sh, awk, sed, grep, sort and ruby with its yaml library (no
+# network, no gh). No ruby, or a yaml that cannot load, fails the check.
 # Usage: tests/check-card-acceptance.sh
 set -eu
 CDPATH='' cd "$(dirname "$0")/.."
@@ -470,7 +482,6 @@ has() { lines "$1" | grep -Fxq -- "$2" || bad "workflow: $1 lacks the line '$2'"
 has "$wf" 'on:'
 has "$wf" '  issues:'
 has "$wf" '    types: [closed]'
-has "$wf" "    if: github.actor == github.repository_owner"
 has "$wf" '        scripts/card-acceptance.sh closed "$N" "$REASON"'
 # The pull-request workflow, whole: what is not in this text is refused.
 cat > "$tmp/wfpr_want" <<'EOF'
@@ -534,6 +545,95 @@ cl_name=$(sed -n 's/^name: //p' "$wfcl")
 lines "$wfcl" | grep -Fxq '  group: ${{ github.workflow }}-${{ github.event.issue.number }}' ||
 	bad "workflow: $wfcl's concurrency group is not the one this check expects"
 has "$wf" "  group: $cl_name-\${{ github.event.issue.number }}"
+
+# ── yaml ────────────────────────────────────────────────────────────────
+# The acceptance workflow as ruby's yaml (Psych) reads it, so a condition
+# is found whatever its quoting or layout. ARGV: the workflow file. It
+# prints a line for each refusal and exits 1 when it printed one, 3 when
+# yaml cannot be loaded.
+yaml_prog='
+ME = "check-card-acceptance"
+begin
+  require "yaml"
+rescue LoadError
+  puts ME + ": ruby cannot load its yaml library; nothing was checked"
+  exit 3
+end
+file = ARGV[0]
+group = ARGV[1]
+$bad = false
+def refuse(file, why)
+  puts "yaml: " + file + ": " + why
+  $bad = true
+end
+doc = YAML.safe_load(File.read(file), aliases: false)
+unless doc.is_a?(Hash) && doc["jobs"].is_a?(Hash)
+  refuse(file, "no jobs map")
+  exit 1
+end
+# The documented policy: the group of card-close-labels.yml for the same
+# issue, and a run that waits rather than cancels.
+cc = doc["concurrency"]
+if !cc.is_a?(Hash)
+  refuse(file, "no top-level concurrency map")
+else
+  refuse(file, "concurrency group is not " + group) unless cc["group"] == group
+  refuse(file, "cancel-in-progress is not false") unless cc["cancel-in-progress"] == false
+end
+# The text too: this yaml is 1.1, which reads "no" or "off" as false, and
+# the one cancel-in-progress line must be the literal the policy names.
+cip = File.readlines(file).map(&:chomp).grep(/^\s*cancel-in-progress\s*:/)
+unless cip == ["  cancel-in-progress: false"]
+  refuse(file, "cancel-in-progress is not written as the one line \"  cancel-in-progress: false\"")
+end
+doc["jobs"].each do |name, job|
+  unless job.is_a?(Hash)
+    refuse(file, "job " + name.to_s + " is not a map")
+    next
+  end
+  refuse(file, "job " + name.to_s + " has its own concurrency") if job.key?("concurrency")
+  # A skipped job or step counts as passing, so no condition of any kind
+  # may stand between a close and the check (TASK286), as for
+  # card-acceptance-pr.yml.
+  skip = "; a skipped job counts as passing, so every close must be checked"
+  refuse(file, "job " + name.to_s + " has an if" + skip) if job.key?("if")
+  refuse(file, "job " + name.to_s + " has needs" + skip) if job.key?("needs")
+  steps = job["steps"].is_a?(Array) ? job["steps"] : []
+  steps.each_with_index do |st, i|
+    if st.is_a?(Hash) && st.key?("if")
+      refuse(file, "job " + name.to_s + " step " + i.to_s + " has an if" + skip)
+    end
+  end
+end
+exit($bad ? 1 : 0)
+'
+# wf_yaml FILE: the refusals for the acceptance workflow FILE on stdout;
+# returns non-zero when there is one or when the parse cannot run.
+wf_yaml()
+{
+	if ! command -v ruby > /dev/null 2>&1; then
+		echo "$me: no ruby on PATH (its yaml parses the workflow); nothing was checked"
+		return 1
+	fi
+	_s=0
+	ruby --disable-gems -e "$yaml_prog" -- "$1" "$cl_name-\${{ github.event.issue.number }}" \
+		> "$tmp/yaml.raw" 2>&1 || _s=$?
+	cat "$tmp/yaml.raw"
+	if [ "$_s" -ne 0 ] && [ ! -s "$tmp/yaml.raw" ]; then
+		echo "$me: ruby failed (status $_s); the workflow was not checked"
+	fi
+	return "$_s"
+}
+# yaml_cases FILE: 0 when FILE passes; reports only for the real workflow.
+yaml_cases()
+{
+	if ! wf_yaml "$1" > "$tmp/yaml.out" 2>&1; then
+		[ "$1" = "$wf" ] && bad "$(tr '\n' '|' < "$tmp/yaml.out")"
+		return 1
+	fi
+	return 0
+}
+yaml_cases "$wf" || true
 
 # ── mutants ─────────────────────────────────────────────────────────────
 # mutant TAG SED-EXPR CASES: a copy of the script edited by SED-EXPR must
@@ -603,6 +703,42 @@ wmutant cancels-in-job "$(addline '^    steps:' '    concurrency: acceptance')"
 wmutant job-skipped "$(addline '^    steps:' "    if: github.event.action != 'edited'")"
 wmutant step-forgiven "$(addline '^      shell: sh' '      continue-on-error: true')"
 wmutant paths-filter "$(addline '^permissions: ' '    paths-ignore: [docs/**]')"
+
+# wf_mutant TAG SED-EXPR TEXT: a copy of the acceptance workflow edited by
+# SED-EXPR must fail yaml_cases with the refusal TEXT, so a mutant that
+# breaks the yaml, or is refused for another reason, is not counted as
+# caught.
+wf_mutant()
+{
+	sed "$2" "$wf" > "$tmp/mutant.yml"
+	if cmp -s "$wf" "$tmp/mutant.yml"; then
+		bad "mutant $1: the edit changed nothing"
+		return
+	fi
+	if yaml_cases "$tmp/mutant.yml"; then
+		bad "mutant $1: not caught"
+	elif ! grep -Fq -- "$3" "$tmp/yaml.out"; then
+		bad "mutant $1: refused, but not with '$3': $(tr '\n' '|' < "$tmp/yaml.out")"
+	fi
+}
+wf_mutant actor-condition 's/^    timeout-minutes: 5$/    if: github.actor == github.repository_owner/' \
+	'job acceptance has an if'
+wf_mutant sender-condition "$(addline '^    timeout-minutes: 5$' '    if: github.event.sender.login == github.repository_owner')" \
+	'job acceptance has an if'
+wf_mutant if-false "$(addline '^    timeout-minutes: 5$' '    if: false')" \
+	'job acceptance has an if'
+wf_mutant step-condition "$(addline '^      shell: sh$' '      if: always()')" \
+	'job acceptance step 1 has an if'
+wf_mutant job-needs "$(addline '^    timeout-minutes: 5$' '    needs: [other]')" \
+	'job acceptance has needs'
+wf_mutant job-concurrency "$(addline '^    steps:$' '    concurrency: x')" \
+	'job acceptance has its own concurrency'
+wf_mutant cancel-in-progress 's/^  cancel-in-progress: false$/  cancel-in-progress: true/' \
+	'cancel-in-progress is not false'
+wf_mutant cancel-in-progress-no 's/^  cancel-in-progress: false$/  cancel-in-progress: no/' \
+	'cancel-in-progress is not written'
+wf_mutant group-renamed 's/^  group: Card close labels-/  group: Card acceptance-/' \
+	'concurrency group is not'
 
 if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails failure(s)" >&2

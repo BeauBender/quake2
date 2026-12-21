@@ -27,8 +27,13 @@
 #   guard     a scheduler that skips a check or leaves one unprinted fails;
 #   wiring    scripts/test.sh runs the scheduler on tests/check-*.sh before
 #             its builds, and stops when it fails;
+#   prepush   scripts/test.sh passes GATE_PRE_PUSH_IN_IDENTITY_ENV=1 to the
+#             scheduler only when check-identity-env.sh is among the checks
+#             it gives it: absent from the tree, or left out by the harness
+#             selection (GLOBIGNORE), the variable is unset, a caller's
+#             value included (FIX307);
 #   interrupt SIGINT to the scheduler, two checks running (one of which
-#             ignores SIGTERM, the other has a SIGTERM trap of 5 s, which
+#             ignores SIGTERM, the other has a SIGTERM trap of 6 s, which
 #             finishes) and two waiting: it ends within 30 s with status
 #             130, what the running checks started (a sleep, by its
 #             recorded pid) is gone, and no other check starts (SIGTERM in
@@ -177,7 +182,7 @@ skipint() { say "SIGINT is ignored where this check runs, so $1 is skipped"; }
 # kill makes it die from that signal after its lines; mode hold runs, after
 # its lines, "sleep <hold>" in the foreground, holdterm the same ignoring
 # SIGTERM (and so does that sleep), holdtrap the same with a SIGTERM trap
-# that takes 5 s and then logs "cleaned <name>"; mode leave starts that
+# that takes 6 s and then logs "cleaned <name>"; mode leave starts that
 # sleep in the background and exits; mode holdtty sleeps <hold> s, then
 # writes a line to its terminal (with tostop, from a background group, that
 # write stops it). The sleep logs "sleep <name> <its pid>
@@ -237,7 +242,7 @@ stopprobe() {
 case $mode in
 hold | holdterm | holdtrap)
 	[ "$mode" != holdterm ] || trap '' TERM
-	[ "$mode" != holdtrap ] || trap 'sleep 5; printf "cleaned %s\n" "$n" >> "$GP_EVENTS"; exit 1' TERM
+	[ "$mode" != holdtrap ] || trap 'sleep 6; printf "cleaned %s\n" "$n" >> "$GP_EVENTS"; exit 1' TERM
 	sh -c 'printf "sleep %s %s %s %s\n" "$1" "$$" "$2" "$3" >> "$GP_EVENTS"; exec sleep "$4"' sh "$n" "$$" "$PPID" "$hold"
 	;;
 holdtty)
@@ -654,6 +659,54 @@ c_guard() {
 # failure (set -e). Job control on for the start: sigs shows it. (The
 # start's own standard error is /dev/null for the fork, the scheduler's is
 # test.sh's on fd 3: ttyfork shows why.)
+# prepush (FIX307): scripts/test.sh (or $WIRING), on a copy of the gate's
+# layout with a stub scheduler that logs what it is given, passes
+# GATE_PRE_PUSH_IN_IDENTITY_ENV=1 only with check-identity-env.sh among the
+# checks: "run", the check scheduled and the caller's variable unset, gets
+# it; "absent", no such check, and "filtered", the check left out by the
+# harness selection's GLOBIGNORE (a stub selector names it the one harness
+# check and chooses none for the change, in a scratch repository with an
+# origin/main), get it unset, though the caller set it
+c_prepush() {
+	_tf=${WIRING:-$top/scripts/test.sh}
+	for _pk in run absent filtered; do
+		d=$(newcase)
+		gtree "$d" "$_tf" 1 0 0
+		printf '%s\n' '#!/bin/sh' 'printf "env %s\n" "${GATE_PRE_PUSH_IN_IDENTITY_ENV-unset}" >> "$GP_EVENTS"' \
+			'for _a; do printf "got %s\n" "$_a" >> "$GP_EVENTS"; done' > "$d/tree/scripts/gate-checks.sh"
+		_pv=1
+		case $_pk in
+		run) _pv= ;;
+		absent) rm -f "${d:?}/tree/tests/check-identity-env.sh" ;;
+		filtered)
+			printf '%s\n' '#!/bin/sh' 'case $2:$3 in harness:-) echo check-identity-env.sh ;; esac' > "$d/tree/scripts/ci-select.sh"
+			printf '%s\n' '# stub' > "$d/tree/tests/ci-map.txt"
+			(
+				for _v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
+				export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+				cd "${d:?}/tree" && git init -q --template= . &&
+					git -c user.name=zzq -c user.email=zzq@zzq.invalid commit -q --allow-empty -m zzq &&
+					git update-ref refs/remotes/origin/main HEAD
+			) > "$d/git.out" 2>&1 || { say "prepush: filtered: the scratch repository cannot be made: $(tr '\n' ' ' < "$d/git.out")"; return 1; }
+			;;
+		esac
+		_pr=0
+		bounded 60 "$d/out" env -u GATE_PRE_PUSH_IN_IDENTITY_ENV -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
+			${_pv:+GATE_PRE_PUSH_IN_IDENTITY_ENV=$_pv} GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+			BENCH_LOCK=0 GP_EVENTS="$d/events" TMPDIR="$d/td" PATH="$tmp/make:$PATH" sh "$d/tree/scripts/test.sh" || _pr=$?
+		[ "$_pr" -eq 0 ] || { say "prepush: $_pk: test.sh gave $_pr: $(tail -n 3 "$d/out" | tr '\n' ' ')"; return 1; }
+		if [ "$_pk" = run ]; then
+			grep -qx 'got tests/check-identity-env.sh' "$d/events" || { say "prepush: run: the scheduler was not given check-identity-env.sh"; return 1; }
+			grep -qx 'env 1' "$d/events" || { say "prepush: run: the scheduler got $(grep '^env ' "$d/events"), not env 1, with check-identity-env.sh among its checks"; return 1; }
+		else
+			! grep -qx 'got tests/check-identity-env.sh' "$d/events" || { say "prepush: $_pk: the scheduler was given check-identity-env.sh"; return 1; }
+			grep -qx 'got tests/check-a.sh' "$d/events" || { say "prepush: $_pk: the scheduler was not given the other checks"; return 1; }
+			grep -qx 'env unset' "$d/events" || { say "prepush: $_pk: the scheduler got $(grep '^env ' "$d/events"), not the variable unset, without check-identity-env.sh"; return 1; }
+		fi
+	done
+	grep -q 'left out: check-identity-env.sh$' "$d/out" || { say "prepush: filtered: test.sh did not leave check-identity-env.sh out by the selection: $(tr '\n' ' ' < "$d/out")"; return 1; }
+}
+
 c_wiring() {
 	_wf=${WIRING:-$top/scripts/test.sh}
 	_wl=$(grep -n '^{ 2>&3 3>&- GATE_PARENT=\$\$ scripts/gate-checks\.sh "\$gate_serial" "\$gate_first" tests/check-\*\.sh & } 3>&2 2> /dev/null$' "$_wf" | cut -d: -f1)
@@ -785,7 +838,7 @@ signalled() {
 # and d waiting. b ignores SIGTERM: only the SIGKILL after the grace ends
 # it, as its sleep (60 s) outlasts the run's 30 s bound, so a grace that
 # never ends (one not passed to the supervisor) fails the case. a's SIGTERM
-# trap takes 5 s: the grace (10 s) lets it finish. SIGTERM in its place
+# trap takes 6 s: the grace (10 s) lets it finish. SIGTERM in its place
 # when SIGINT is ignored here: the rest still holds.
 c_interrupt() {
 	_ii=INT:130
@@ -798,7 +851,7 @@ c_interrupt() {
 	launch "$d" env GATE_JOBS=2 GP_EVENTS="$d/events" GP_SPEC="$d/spec" TMPDIR="$d/td" \
 		sh "$SCHED" "" "" "$d/check-a.sh" "$d/check-b.sh" "$d/check-c.sh" "$d/check-d.sh"
 	signalled "$d" interrupt "${_ii%:*}" "${_ii#*:}" "start a start b " 2 || return 1
-	grep -qx 'cleaned a' "$d/events" || { say "interrupt: a check's SIGTERM trap of 5 s was cut short"; return 1; }
+	grep -qx 'cleaned a' "$d/events" || { say "interrupt: a check's SIGTERM trap of 6 s was cut short"; return 1; }
 }
 
 # interrupt1: SIGTERM, then SIGHUP, to the scheduler at GATE_JOBS=1, a
@@ -1794,7 +1847,7 @@ lit() {
 		END { exit c != 1 }' "$1"
 }
 
-cases="one_fail two_fail sv126 signal log order serial jobs1 first bound default times errors guard wiring interrupt interrupt1 testsh kgrp sigs tdesc scrub tty ttymsg ttylate ttyshow ttyfork nostderr watchfork leave killgrace stop stopnoerr termign drop dropabsent intskip ttyself"
+cases="one_fail two_fail sv126 signal log order serial jobs1 first bound default times errors guard wiring prepush interrupt interrupt1 testsh kgrp sigs tdesc scrub tty ttymsg ttylate ttyshow ttyfork nostderr watchfork leave killgrace stop stopnoerr termign drop dropabsent intskip ttyself"
 [ -z "$only" ] || cases=$only
 for c in $cases; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; [ -z "$only" ] || break; fi
@@ -1893,7 +1946,13 @@ mutant no-supervisor-leave leave '"$gate_sv" --grace "$gate_grace" --name "${_gs
 mutant no-supervisor-killgrace killgrace '"$gate_sv" --grace "$gate_grace" --name "${_gsc##*/}" -- "$_gsc"' '"$_gsc"'
 mutant no-supervisor-sigs sigs '"$gate_sv" --grace "$gate_grace" --name "${_gsc##*/}" -- "$_gsc"' '"$_gsc"'
 mutant grace-unpassed interrupt '--grace "$gate_grace"' '--grace 3600'
-mutant grace-3s interrupt 'gate_grace=10' 'gate_grace=3'
+# grace-1s (FIX332): the held trap (6 s) must outlast this grace by more than
+# a starved supervisor can delay its KILL. At 3 s a hosted runner let the trap
+# finish (a delay of 2 s); at 1 s the delay needed is 5 s, and the real grace
+# (10 s) is still 4 s past the trap. The real-code margin went from 5 s (10 s
+# grace against a 5 s trap) to 4 s (against the 6 s trap); the mutant margin
+# went from 2 s to 5 s, so the smaller of the two margins doubled.
+mutant grace-1s interrupt 'gate_grace=10' 'gate_grace=1'
 mutant grace-3s-stop stop 'gate_grace=10' 'gate_grace=3'
 mutant no-stop stop '		kill -s TERM "$_gep" 2> /dev/null || :' '		:'
 mutant no-stop-wait interrupt '	for _gep; do wait "$_gep" 2> /dev/null || :; done' '	:'
@@ -1945,6 +2004,8 @@ wmut wiring-dropped wiring 'scripts/gate-checks.sh "$gate_serial" "$gate_first" 
 wmut wiring-ignored wiring 'wait "$gate_sched"' 'wait "$gate_sched" || :'
 wmut wiring-subset wiring 'scripts/gate-checks.sh "$gate_serial" "$gate_first" tests/check-*.sh &' 'scripts/gate-checks.sh "$gate_serial" "$gate_first" tests/check-a*.sh &'
 wmut wiring-no-errexit wiring 'set -eu' 'set -u'
+# (FIX307: the hand-off to check-identity-env made unconditional again)
+wmut prepush-unconditional prepush 'unset GATE_PRE_PUSH_IN_IDENTITY_ENV' 'GATE_PRE_PUSH_IN_IDENTITY_ENV=1; export GATE_PRE_PUSH_IN_IDENTITY_ENV'
 wmut stop-not-passed testsh '		kill -s TERM "$gate_sched" 2> /dev/null || :' '		:'
 wmut stop-passes testsh "trap 'gate_stop 143' TERM" "trap 'gate_stop 0' TERM"
 # (the scheduler's one ignore of SIGTTOU, which its supervisors inherit)

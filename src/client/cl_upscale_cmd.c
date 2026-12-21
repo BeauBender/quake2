@@ -132,6 +132,12 @@ CL_UpscaleVTFetchState(char *reason, size_t size)
 }
 
 int
+CL_UpscaleVTFetchPercent(void)
+{
+	return -1;
+}
+
+int
 CL_UpscaleVTBegin(int factor, char *reason, size_t size)
 {
 	(void)factor;
@@ -497,12 +503,16 @@ typedef struct
 	unsigned table[256];
 	upscale_gitcache_t git;
 	int quit, supported;
+	int menu;	/* the menu's run (CL_UpscaleFromMenu) */
 } upscale_cmd_run_t;
 
 static upscale_run_t upscale_run;
 static upscale_cmd_run_t upscale_cur;
 static int upscale_lines;	/* upscale_textures lines run (CL_UpscaleLast) */
 static char upscale_last[MAX_OSPATH + 1024];	/* what the last one came to */
+static int upscale_menu_next;	/* CL_UpscaleFromMenu: the next line is the menu's */
+static int upscale_menu_ended;	/* the menu's line came to upscale_menu_last */
+static char upscale_menu_last[sizeof(upscale_last)];
 static int upscale_step_ms = UPSCALE_STEP_MS;	/* the tests set 0: one file a step */
 
 static int
@@ -535,6 +545,14 @@ CL_UpscaleRunOne(void *ctx, int i, size_t *bytes)
 	return UPSCALE_REFUSED;
 }
 
+/* the menu's line came to what the last line came to */
+static void
+CL_UpscaleMenuEnd(void)
+{
+	Q_strlcpy(upscale_menu_last, upscale_last, sizeof(upscale_menu_last));
+	upscale_menu_ended = 1;
+}
+
 /* the run ended: its backend's objects go, the end text, then quit */
 static void
 CL_UpscaleRunEnded(void *ctx)
@@ -565,6 +583,12 @@ CL_UpscaleRunEnded(void *ctx)
 	/* after the end text, which stays whole: a cut falls in these */
 	Q_strlcat(upscale_last, upscale_fallback, sizeof(upscale_last));
 	Q_strlcat(upscale_last, upscale_first, sizeof(upscale_last));
+
+	if (cur->menu)
+	{
+		cur->menu = 0;
+		CL_UpscaleMenuEnd();
+	}
 
 	/* quitting already: nothing to queue */
 	if (cur->quit && (upscale_run.how != UPSCALE_END_QUIT))
@@ -644,7 +668,8 @@ CL_UpscaleSources(strlist_t *sources, upscale_count_t *n)
  * (CL_UpscaleTick).
  */
 static int
-CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
+CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit,
+		int menu)
 {
 	const char *colormap = "pics/colormap.pcx";
 	const unsigned char *palette;
@@ -659,7 +684,7 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 	if (!CL_UpscaleAllowed(cls.state >= ca_connected,
 		NET_IsLocalAddress(cls.netchan.remote_address), cl.attractloop))
 	{
-		CL_UpscaleRefuse("upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n");
+		CL_UpscaleRefuse(UPSCALE_SERVER_REFUSAL);
 		return 0;
 	}
 
@@ -737,6 +762,7 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 	memset(&n, 0, sizeof(n));
 	memset(&upscale_cur.git, 0, sizeof(upscale_cur.git));
 	upscale_cur.quit = quit;
+	upscale_cur.menu = menu;
 	upscale_cur.supported = supported;
 	CL_UpscaleSources(&upscale_cur.sources, &n);
 	CL_UpscaleWorldNow(&world);
@@ -751,6 +777,14 @@ CL_UpscaleTextures_f(void)
 	const char *argv[5];
 	upscale_backend_t backend;
 	int argc, factor, force, quit, k;
+	/* a server's line never takes or clears the mark: it is not the menu's */
+	const int server = Cbuf_ExecutingServerText();
+	const int menu = upscale_menu_next && !server;
+
+	if (!server)
+	{
+		upscale_menu_next = 0;
+	}
 
 	argc = Cmd_Argc();
 	upscale_lines++;
@@ -765,13 +799,17 @@ CL_UpscaleTextures_f(void)
 		!CL_UpscaleParseArgs(argc, argv, &factor, &backend, &force, &quit))
 	{
 		CL_UpscaleRefuse(UPSCALE_USAGE);
-		return;
 	}
-
 	/* a run that does not start ends at once: quit is not left waiting */
-	if (!CL_UpscaleStart(factor, backend, force, quit) && quit)
+	else if (!CL_UpscaleStart(factor, backend, force, quit, menu) && quit)
 	{
 		Cbuf_AddText("quit\n");
+	}
+
+	/* the menu's line that left no run of its own going has come to its end */
+	if (menu && !(CL_UpscaleRunning() && upscale_cur.menu))
+	{
+		CL_UpscaleMenuEnd();
 	}
 }
 
@@ -820,11 +858,91 @@ CL_UpscaleProgress(char *out, size_t size)
 	return 1;
 }
 
+/*
+ * The size of the source name from its header, checked as the run's load
+ * checks it (CL_UpscaleWalPixels, CL_UpscalePcxSize): 1 with w and h; 0
+ * when the run refuses it or it cannot be opened. Only the header is
+ * read: both checks look at the header alone and at the file's length,
+ * which is passed whole.
+ */
+static int
+CL_UpscaleSourceSize(const char *name, int *w, int *h)
+{
+	unsigned char head[sizeof(miptex_t) + sizeof(pcx_t)];
+	fileHandle_t f;
+	size_t ofs;
+	int len, k, ok = 0;
+
+	for (k = 0; k < UPSCALE_KINDS; k++)
+	{
+		if (CL_UpscaleIsSource(CL_UpscaleKind(k), name))
+		{
+			break;
+		}
+	}
+
+	len = FS_FOpenFile(name, &f, false);
+
+	if ((k == UPSCALE_KINDS) || (len <= 0) || !f)
+	{
+		if (f)
+		{
+			FS_FCloseFile(f);
+		}
+
+		return 0;
+	}
+
+	memset(head, 0, sizeof(head));
+
+	if (FS_Read(head, (len < (int)sizeof(head)) ? len : (int)sizeof(head), f) > 0)
+	{
+		ok = CL_UpscaleKind(k)->wal ?
+			CL_UpscaleWalPixels(head, (size_t)len, w, h, &ofs) :
+			CL_UpscalePcxSize(head, (size_t)len, w, h);
+	}
+
+	FS_FCloseFile(f);
+
+	return ok;
+}
+
+/*
+ * The most bytes a w by h source scaled factor times is written as, for
+ * any backend: the scanlines of its RGBA8 PNG, 4 bytes a texel and a
+ * filter byte a row; 1/256 of them more for deflate's stored blocks (5
+ * bytes each 65535), which an encoder falls back to when the pixels do
+ * not compress, and the IDAT chunks' headers (12 bytes each 8192 or
+ * more), together under 1/600; and 1024 bytes a file for the signature,
+ * IHDR, the zlib wrapper, IEND and what else an encoder adds (ImageIO's
+ * sRGB and eXIf: about 160 bytes in all, docs/runbook/FIX391.md). An
+ * encoder that compresses writes less. The disk keeps a file in whole
+ * blocks, so the bound is rounded up to block bytes.
+ */
+static unsigned long long
+CL_UpscalePlanBytes(int w, int h, int factor, unsigned long long block)
+{
+	unsigned long long ow = (unsigned long long)w * factor;
+	unsigned long long oh = (unsigned long long)h * factor;
+	unsigned long long raw = oh * (4 * ow + 1);
+	unsigned long long most = raw + raw / 256 + 1024;
+
+	return (most + block - 1) / block * block;
+}
+
+int
+CL_UpscaleRunning(void)
+{
+	return upscale_run.state == UPSCALE_RUN_RUNNING;
+}
+
 void
 CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 {
 	strlist_t sources;
 	upscale_count_t n;
+	/* the disk's block, when statvfs does not tell it */
+	unsigned long long block = 4096;
 	int i;
 #ifndef _WIN32
 	struct statvfs fs;
@@ -832,36 +950,55 @@ CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 
 	memset(plan, 0, sizeof(*plan));
 	memset(&n, 0, sizeof(n));
-	CL_UpscaleSources(&sources, &n);
-
-	for (i = 0; i < sources.num; i++)
-	{
-		char outname[MAX_QPATH], path[MAX_OSPATH];
-		int len;
-
-		/* as CL_UpscaleOne names it, and as CL_UpscaleWriteOut decides first */
-		if (!CL_UpscaleOutName(sources.data[i], outname, sizeof(outname)) ||
-			!CL_UpscaleOutPath(FS_Gamedir(), outname, path, sizeof(path)) ||
-			(CL_UpscaleAction(CL_UpscaleEntryKind(path), force) != UPSCALE_WRITE))
-		{
-			continue;
-		}
-
-		/* a NULL buffer: the size only, nothing read */
-		len = FS_LoadFile(sources.data[i], NULL);
-		plan->files++;
-		plan->bytes += (len > 0) ? (unsigned long long)len * factor * factor : 0;
-	}
-
-	StrList_Free(&sources);
 
 #ifndef _WIN32
 	if (statvfs(FS_Gamedir(), &fs) == 0)
 	{
 		plan->freebytes = (unsigned long long)fs.f_bavail * fs.f_frsize;
 		plan->freeknown = 1;
+
+		if (fs.f_frsize > 0)
+		{
+			block = fs.f_frsize;
+		}
 	}
 #endif
+
+	CL_UpscaleSources(&sources, &n);
+
+	for (i = 0; i < sources.num; i++)
+	{
+		char outname[MAX_QPATH], path[MAX_OSPATH];
+		upscale_action_t action;
+		int w, h;
+
+		/* as CL_UpscaleOne names it: a name it refuses is counted, no bytes */
+		if (!CL_UpscaleOutName(sources.data[i], outname, sizeof(outname)) ||
+			!CL_UpscaleOutPath(FS_Gamedir(), outname, path, sizeof(path)))
+		{
+			plan->files++;
+			continue;
+		}
+
+		/* as CL_UpscaleWriteOut decides first: skipped, refused or written */
+		action = CL_UpscaleAction(CL_UpscaleEntryKind(path), force);
+
+		if (action == UPSCALE_SKIP)
+		{
+			continue;
+		}
+
+		plan->files++;
+
+		/* a source the run's load refuses writes nothing */
+		if ((action == UPSCALE_WRITE) &&
+			CL_UpscaleSourceSize(sources.data[i], &w, &h))
+		{
+			plan->bytes += CL_UpscalePlanBytes(w, h, factor, block);
+		}
+	}
+
+	StrList_Free(&sources);
 }
 
 int
@@ -873,4 +1010,24 @@ CL_UpscaleLast(char *out, size_t size)
 	}
 
 	return upscale_lines;
+}
+
+
+void
+CL_UpscaleFromMenu(void)
+{
+	upscale_menu_next = 1;
+	upscale_menu_ended = 0;
+	upscale_menu_last[0] = '\0';
+}
+
+int
+CL_UpscaleMenuLast(char *out, size_t size)
+{
+	if (out)
+	{
+		Q_strlcpy(out, upscale_menu_ended ? upscale_menu_last : "", size);
+	}
+
+	return upscale_menu_ended;
 }

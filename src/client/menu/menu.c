@@ -2629,7 +2629,8 @@ static char s_upscale_vt_reason[192];
  * with its reason when they need more than is free. Start runs the
  * command and opens the progress page: the run's progress while it goes,
  * where Escape or "cancel" ends it after the texture it is on, then what
- * the line came to (CL_UpscaleLast): the end text, or the refusal. A run
+ * the menu's own line came to (CL_UpscaleMenuLast, FIX390): the end text,
+ * or the refusal; a later line from the console does not replace it. A run
  * started from the console opens no page. While a run is under way the
  * backend items are greyed with that reason.
  */
@@ -2644,7 +2645,6 @@ static upscale_backend_t s_upscale_backend;
 
 static menuframework_s s_upscale_progress_menu;
 static menuaction_s s_upscale_cancel_action;
-static int s_upscale_lines;	/* CL_UpscaleLast when Start was pressed */
 
 /* text's lines, centred and wrapped to the screen, from y down, 10 apart: the y after them */
 static int
@@ -2699,9 +2699,7 @@ UpscaleDrawLines(const char *text, int y)
 static void
 UpscaleProgressFunc(void *unused)
 {
-	char text[512];
-
-	if (CL_UpscaleProgress(text, sizeof(text)))
+	if (CL_UpscaleRunning())
 	{
 		CL_UpscaleCancel_f();
 	}
@@ -2726,7 +2724,7 @@ UpscaleProgress_MenuDraw(menuframework_s *m)
 	}
 	else
 	{
-		if (CL_UpscaleLast(text, sizeof(text)) == s_upscale_lines)
+		if (!CL_UpscaleMenuLast(text, sizeof(text)))
 		{
 			Q_strlcpy(text, "starting...\n", sizeof(text));
 		}
@@ -2735,19 +2733,27 @@ UpscaleProgress_MenuDraw(menuframework_s *m)
 		s_upscale_cancel_action.generic.statusbar = NULL;
 	}
 
-	/* below the progress the screen draws over every menu (SCR_DrawUpscale) */
+	/* the screen's overlay (SCR_DrawUpscale) stands aside for this page */
 	m->y = UpscaleDrawLines(text, y) + 10;
 	Default_MenuDraw(m);
+}
+
+/*
+ * 1 while the progress page is the menu drawn: it shows the run's progress
+ * itself, so the screen's overlay (SCR_DrawUpscale) does not draw it again
+ */
+qboolean
+M_UpscalePageShown(void)
+{
+	return (cls.key_dest == key_menu) &&
+		(M_GetActiveMenu() == &s_upscale_progress_menu);
 }
 
 static const char *
 UpscaleProgress_MenuKey(menuframework_s *m, int key)
 {
-	char text[512];
-
 	/* Escape ends a run under way and stays; else it goes back */
-	if ((Key_GetMenuKey(key) == K_ESCAPE) &&
-		CL_UpscaleProgress(text, sizeof(text)))
+	if ((Key_GetMenuKey(key) == K_ESCAPE) && CL_UpscaleRunning())
 	{
 		CL_UpscaleCancel_f();
 		return NULL;
@@ -2766,7 +2772,7 @@ UpscaleStartFunc(void *unused)
 		CL_UpscaleBackendName(s_upscale_backend),
 		s_upscale_force_box.curvalue ? " force" : "");
 
-	s_upscale_lines = CL_UpscaleLast(NULL, 0);
+	CL_UpscaleFromMenu();
 	Cbuf_AddText(cmd);
 
 	s_upscale_progress_menu.x = viddef.width / 2;
@@ -2821,7 +2827,7 @@ UpscaleRun(upscale_backend_t backend)
 	}
 
 	Com_sprintf(s_upscale_confirm_text, sizeof(s_upscale_confirm_text),
-		"%d files to write, %dx with %s\n"
+		"%d files to make, %dx with %s\n"
 		"about %llu MB needed, %s\n"
 		"this can take minutes; Escape cancels it\n",
 		plan.files, factor, CL_UpscaleBackendName(backend),
@@ -2935,8 +2941,7 @@ static int s_upscale_metalfx_ok;
 static void
 UpscaleItemsUpdate(void)
 {
-	char text[512];
-	const int busy = CL_UpscaleProgress(text, sizeof(text));
+	const int busy = CL_UpscaleRunning();
 
 	UpscaleVTUpdate();
 
@@ -2969,8 +2974,17 @@ UpscaleItemsUpdate(void)
 static void
 Upscale_MenuDraw(menuframework_s *m)
 {
+	char text[256], why[8];
+
 	UpscaleItemsUpdate();
 	Default_MenuDraw(m);
+
+	/* the model's download, once: its own message, with its progress if macOS reports it */
+	if (CL_UpscaleVTFetchText(CL_UpscaleVTFetchState(why, sizeof(why)),
+		CL_UpscaleVTFetchPercent(), text, sizeof(text)))
+	{
+		UpscaleDrawLines(text, m->y + 70);
+	}
 }
 
 static void
@@ -3042,6 +3056,13 @@ UpscaleTexturesFunc(void *unused)
 	s_upscale_menu.key = Default_MenuKey;
 
 	M_PushMenu(&s_upscale_menu);
+}
+
+/* the page from the video menu's preset actions too (TASK354, videomenu.c) */
+void
+M_Menu_UpscaleTextures_f(void)
+{
+	UpscaleTexturesFunc(NULL);
 }
 
 static void
@@ -7347,6 +7368,11 @@ M_Init(void)
 		Com_sprintf(buffer, sizeof(buffer), "adr%d", index);
 		Cvar_Get(buffer, "", CVAR_ARCHIVE);
 	}
+
+	/* the player's values from before a graphics preset (TASK354): archived
+	 * here, at the client's start, so the value config.cfg set is written
+	 * again at quit whether or not the video menu is opened */
+	Cvar_Get("vid_preset_saved", "", CVAR_ARCHIVE);   /* VIDGFX_SAVED_CVAR */
 
 	// cache the cursor frames
 	for (int i = 0; i < NUM_CURSOR_FRAMES; i++)
