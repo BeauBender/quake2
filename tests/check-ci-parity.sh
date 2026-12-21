@@ -43,8 +43,9 @@
 #     shown only by a forced-skip run: the check run with the tool it needs
 #     missing and the variable set (docs/runbook/FIX115.md).
 #     A skip line is a command line, not a comment and not in a here-document
-#     (a <<WORD outside quotes and comments; one never closed is refused, as
-#     is a quote never closed), that prints text holding "skip" in any case
+#     (a <<WORD outside quotes and comments, not a <<< here-string; one never
+#     closed is refused, as is a quote, a subshell or a case never closed),
+#     that prints text holding "skip" in any case
 #     through echo, printf or a function of the file that prints its
 #     arguments, whatever redirection comes first (>&2 echo), to the terminal
 #     (not into a file or a pipe; >/dev/stderr, >/dev/tty and >&N are the
@@ -62,7 +63,15 @@
 #     whose body holds one. So a guard that only prints (|| echo required), a
 #     bare exit, an inverted guard (= 1 ] && <skip>, a skip in the then
 #     branch) and a helper that only counts (check-bench's bad, whose test
-#     fails by its status) are refused. An allow-list entry must match
+#     fails by its status) are refused. FIX396: the guard starts its chain
+#     (one after a && or ||, or in a subshell or a { } group after one, may
+#     never run), and its failure is in no ( ) subshell (whose exit ends
+#     only the subshell: ( exit 1 ), or the whole guard inside one); a guard
+#     test in a subshell, ( [ ... ] ) || { exit 1; }, still counts. A ( opens
+#     a subshell and a ) closes it, but for the ( and ) of a case pattern; a
+#     ${ } outside or inside a double-quoted string, and a $( ) inside one,
+#     is read with its own quotes, on its line (${x%"${x#?}"}), and so is
+#     the value of an assignment. An allow-list entry must match
 #     exactly one line of its check: none (stale) or two or more is refused.
 #     FIX307: an exit outside a function with status 0 (exit, exit 0,
 #     exit 00, the status quoted or not) that a [, [[ or test reading a
@@ -73,8 +82,10 @@
 #     skips needs its entry, as check-image-decoder's FIX289 leaks guard
 #     has), and so is a variable in capitals wherever the file assigns it.
 #     The test keys it on any level that holds it, walking outward to the
-#     top level: before it on its && or || chain, a line that ends in && or
-#     || included; before a { } group that holds it after a && or ||; in
+#     top level: before it on its &&, || or | chain, a line that ends in &&
+#     or || included, the chain read over a { } group, a ( ) subshell (and
+#     along the chain inside it), an if, a loop or a case on it (FIX396);
+#     before a { } group that holds it after a && or ||; in
 #     the condition of an if or elif whose then branch holds it, or of one
 #     before the elif or else branch that holds it; in the condition of a
 #     while or until loop whose body holds it.
@@ -157,13 +168,40 @@ skips() {
 	awk -v name="${1##*/}" '
 		# ev <type> <text> <op>: one event of the file: "c" a command, "k" a
 		# keyword (if then else elif fi do done case esac), "{" or "}"; <op>
-		# is the separator before it
+		# is the separator before it. FIX396: ED is the number of ( )
+		# subshells open around it, ES the innermost one (0 for none), and EP
+		# its separator on its chain: for the first command of a subshell or a
+		# { } group, the separator before the subshell or the group
 		function ev(type, txt, op) {
 			ne++
 			ET[ne] = type
 			EX[ne] = txt
 			EO[ne] = op
 			EL[ne] = cl
+			ED[ne] = nsub
+			ES[ne] = ssub
+			EP[ne] = (ssub && SF[ssub] == ne) ? SO[ssub] : (op == "{" && lg) ? EP[lg] : op
+			if (type == "{")
+				lg = ne
+		}
+		# subshell <blank> <op>: a ( opens a subshell; <op> is the separator
+		# before it when nothing comes between them on its line, else "w" (a
+		# $( or a name(), which starts no chain)
+		function subshell(b, o) {
+			ns++
+			SF[ns] = ne + 1
+			SO[ns] = !b ? "w" : (o == "(" && ssub && SF[ssub] == ne + 1) ? SO[ssub] : o
+			SP[ns] = ssub
+			UK[++nu] = "s"
+			nsub++
+			ssub = ns
+		}
+		# within <a> <b>: subshell <a> is <b> or one around it (0 is the top)
+		function within(a, b) {
+			for (; b; b = SP[b])
+				if (b == a)
+					return 1
+			return !a
 		}
 		# a literal failure: exit or return 1 to 9, or fail*= a non-zero number
 		function isfail(t) {
@@ -202,7 +240,7 @@ skips() {
 					t = substr(t, RLENGTH + 1)
 				} else if (match(t, /^[0-9]*[<>]+&?[0-9-]*[ \t]+/))
 					t = substr(t, RLENGTH + 1)
-				else if (match(t, /^[A-Za-z_][A-Za-z0-9_]*=[^ \t\n]*[ \t]+/))
+				else if (match(t, /^[A-Za-z_][A-Za-z0-9_]*=("(\\.|[^"\\])*"|\047[^\047]*\047|[^ \t\n"\047])*[ \t]+/))
 					t = substr(t, RLENGTH + 1)
 				else
 					break
@@ -212,10 +250,17 @@ skips() {
 				F[cl] = 1
 			if (t ~ /^(fi|done|esac)([ \t\n;]|$)/) {
 				ev("k", word(t), op)
+				if (word(t) == "esac" && nu && UK[nu] == "c")
+					nu--
 				return
 			}
-			if (t ~ /^case[ \t]/)
+			# a case: its patterns, each up to the ) that ends it, come
+			# next (the first is in this segment when a ) ends it)
+			if (t ~ /^case[ \t]/) {
 				ev("k", "case", op)
+				UK[++nu] = "c"
+				UC[nu] = term != ")"
+			}
 			if (t == "" && !sf)
 				return
 			ev("c", t == "" ? "fail" : t, op)
@@ -237,7 +282,8 @@ skips() {
 		# fails <event> <with-functions>: the branch that starts at <event>
 		# (up to the else, elif, fi or } that ends it) fails unconditionally:
 		# a literal failure, or with <with-functions> a call to a function of
-		# FF, on its own level and not behind a && or ||
+		# FF, on its own level, not behind a && or || and not in a ( ) subshell
+		# (FIX396: its exit ends only the subshell)
 		function fails(s, usefn, e, d) {
 			d = 0
 			for (e = s; e <= ne; e++) {
@@ -253,7 +299,7 @@ skips() {
 				}
 				if (ET[e] == "k" && !d && (EX[e] == "else" || EX[e] == "elif"))
 					return 0
-				if (ET[e] != "c" || d || ((EO[e] == "&&" || EO[e] == "||") && e != s))
+				if (ET[e] != "c" || d || ED[e] || ((EO[e] == "&&" || EO[e] == "||") && e != s))
 					continue
 				if (EF[e] || (usefn && (word(EX[e]) in FF)))
 					return 1
@@ -269,11 +315,29 @@ skips() {
 			return EX[e] ~ /\$\{?[A-Z][A-Z0-9_]*/
 		}
 		# chainenv <event>: the line of a test that reads the environment
-		# before <event> on its && or || chain, the chain read through a { }
-		# group in it (FIX392); 0 when there is none
-		function chainenv(e, p, d) {
-			while (e > 1 && (EO[e] == "&&" || EO[e] == "||")) {
+		# before <event> on its &&, || or | chain, the chain read through a
+		# { } group (FIX392), a ( ) subshell, an if, a loop or a case in it
+		# (FIX396), and the chain inside a subshell before it as well; 0 when
+		# there is none
+		function chainenv(e, p, d, g, op, id) {
+			op = EP[e]
+			while (op == "&&" || op == "||" || op == "|") {
 				p = e - 1
+				if (p < 1)
+					return 0
+				if (!within(ES[p], ES[e])) {
+					# p ends a subshell closed before e: the chain in it,
+					# then the one before the outermost such subshell
+					if (isenv(p))
+						return EL[p]
+					if (g = chainenv(p))
+						return g
+					for (id = ES[p]; !within(SP[id], ES[e]); id = SP[id])
+						;
+					e = SF[id]
+					op = SO[id]
+					continue
+				}
 				if (ET[p] == "c") {
 					if (isenv(p))
 						return EL[p]
@@ -289,10 +353,34 @@ skips() {
 					if (p < 1)
 						return 0
 					e = p
-				} else
+				} else if (ET[p] == "k" && (e = opener(p)))
+					;
+				else
 					return 0
+				op = EP[e]
 			}
 			return 0
+		}
+		# opener <event>: the if, case, while, until or for that the fi, esac
+		# or done at <event> closes; 0 when there is none
+		function opener(p, c, o, d) {
+			c = EX[p]
+			o = c == "fi" ? "if" : c == "esac" ? "case" : c == "done" ? "do" : ""
+			if (o == "")
+				return 0
+			d = 0
+			for (p--; p >= 1; p--) {
+				if (ET[p] != "k")
+					continue
+				if (EX[p] == c)
+					d++
+				else if (EX[p] == o && !d--)
+					break
+			}
+			if (o == "do")
+				for (p--; p >= 1 && !(ET[p] == "k" && (EX[p] == "while" || EX[p] == "until")) && !(ET[p] == "c" && word(EX[p]) == "for"); p--)
+					;
+			return p >= 1 ? p : 0
 		}
 		# envkey <event>: the line of a test that reads the environment and
 		# keys the exit at <event> (FIX307), on any level that holds it: one
@@ -332,6 +420,59 @@ skips() {
 				for (e--; e >= 1 && !(ET[e] == "k" && (EX[e] == "if" || EX[e] == "elif")); e--)
 					if (isenv(e))
 						return EL[e]
+			}
+			return 0
+		}
+		# nest <line> <at> <lit>: the ) or } that closes the $( or ${ whose (
+		# or { is at <at>, on the same line, read with its own quotes and the
+		# $( ), $(( )) and ${ } in it (FIX396: "$(a "$b" | c)" is one string,
+		# not two strings and a $b between them, and so are ${x%"${x#?}"} and
+		# "${p%%"("*}"); with <lit>, a single quote in a ${ } is a plain
+		# character, as in a double-quoted string; 0 when it does not close on
+		# that line
+		function nest(s, p, lit, o, x, d, c, j) {
+			o = substr(s, p, 1)
+			x = o == "(" ? ")" : "}"
+			lit = lit && o == "{"
+			d = 0
+			for (; p <= length(s); p++) {
+				c = substr(s, p, 1)
+				if (c == "\\")
+					p++
+				else if (c == "\047" && !lit) {
+					if (!(j = index(substr(s, p + 1), "\047")))
+						return 0
+					p += j
+				} else if (c == "\"") {
+					if (!(j = dquote(s, p)))
+						return 0
+					p = j
+				} else if (c == "$" && substr(s, p + 1, 1) ~ /[({]/) {
+					if (!(j = nest(s, p + 1, lit)))
+						return 0
+					p = j
+				} else if (c == o)
+					d++
+				else if (c == x && !--d)
+					return p
+			}
+			return 0
+		}
+		# dquote <line> <at>: the " that closes the double-quoted string whose
+		# " is at <at>, on the same line, its $( ) and ${ } read by nest; 0
+		# when it does not close on that line
+		function dquote(s, p, c, j) {
+			for (p++; p <= length(s); p++) {
+				c = substr(s, p, 1)
+				if (c == "\\")
+					p++
+				else if (c == "\"")
+					return p
+				else if (c == "$" && substr(s, p + 1, 1) ~ /[({]/) {
+					if (!(j = nest(s, p + 1, 1)))
+						return 0
+					p = j
+				}
 			}
 			return 0
 		}
@@ -406,6 +547,9 @@ skips() {
 						if (c == "\\") {
 							k++
 							cur = cur substr(s, k, 1)
+						} else if (c == "$" && substr(s, k + 1, 1) ~ /[({]/ && (j = nest(s, k + 1, 1))) {
+							cur = cur substr(s, k + 1, j - k)
+							k = j
 						} else if (c == "\"")
 							q = ""
 						continue
@@ -426,14 +570,20 @@ skips() {
 					}
 					if (c == "#" && (cur == "" || cur ~ /[ \t\n]$/))
 						break
-					if (c == "$" && substr(s, k + 1, 1) == "{" && (j = index(substr(s, k), "}"))) {
-						cur = cur substr(s, k, j)
-						k += j - 1
+					if (c == "$" && substr(s, k + 1, 1) == "{" && ((j = nest(s, k + 1, 0)) || (j = index(substr(s, k), "}") + k - 1) >= k)) {
+						cur = cur substr(s, k, j - k + 1)
+						k = j
+						continue
+					}
+					# a here-string (<<<) is no here-document (FIX396)
+					if (c == "<" && substr(s, k + 1, 2) == "<<") {
+						cur = cur "<<<"
+						k += 2
 						continue
 					}
 					# a here-document, outside quotes and comments: its body
 					# starts on the next line
-					if (c == "<" && substr(s, k + 1, 1) == "<" && substr(s, k + 2, 1) != "<") {
+					if (c == "<" && substr(s, k + 1, 1) == "<") {
 						r = substr(s, k + 2)
 						if (hp == "" && match(r, /^-?[ \t]*["\047\\]?[A-Za-z_][A-Za-z0-9_]*/)) {
 							hp = substr(r, 1, RLENGTH)
@@ -463,9 +613,26 @@ skips() {
 					}
 					if (index(";|&(){}", c)) {
 						o = pop
+						# FIX396: a ( opens a subshell and a ) closes it, but
+						# for the ( and the ) around a case pattern
+						b = cur
+						sub(/^[ \t\n]+/, "", b)
+						cp = nu && UK[nu] == "c" && UC[nu]
+						if (c == ")")
+							cp = b ~ /^((then|else|elif|do|if|while|until|!)[ \t\n]+)*case[ \t\n]/ || (cp && b !~ /^esac([ \t\n]|$)/)
 						endseg(c)
 						if (c == "{" || c == "}")
 							ev(c, "", o)
+						else if (c == "(" && !(cp && b == ""))
+							subshell(b == "", o)
+						else if (c == ")" && cp)
+							UC[nu] = 0
+						else if (c == ")" && nu && UK[nu] == "s") {
+							nu--
+							nsub--
+							ssub = SP[ssub]
+						} else if (c == ";" && nu && UK[nu] == "c" && index(";&", substr(s, k + 1, 1)))
+							UC[nu] = 1
 						continue
 					}
 					cur = cur c
@@ -481,6 +648,8 @@ skips() {
 				print "0: a quote opened here is never closed, so the skip lines cannot be read"
 			if (hd != "")
 				print "0: a here-document (<<" hd ") is never closed, so the skip lines cannot be read"
+			if (nu)
+				print "0: a " (UK[nu] == "c" ? "case" : "( subshell") " is never closed, so the skip lines cannot be read"
 			# the functions that fail: name() { ... } with a literal failure
 			# on the level of its body
 			for (e = 2; e <= ne; e++)
@@ -488,13 +657,17 @@ skips() {
 					FF[EX[e - 1]] = 1
 			# the guards: a [ or test that reads a <NAME>_REQUIRE variable and
 			# gates a branch that fails (after || or &&, or the then of an if)
+			# and starts its chain (FIX396: after a && or || it may never run;
+			# in a subshell, the chain the subshell starts)
 			for (e = 1; e <= ne; e++) {
 				if (!(e in EG))
+					continue
+				if (EP[e] == "&&" || EP[e] == "||")
 					continue
 				ok = 0
 				if (e < ne && (EO[e + 1] == "||" || EO[e + 1] == "&&")) {
 					if (ET[e + 1] == "c")
-						ok = EF[e + 1] || (word(EX[e + 1]) in FF)
+						ok = !ED[e + 1] && (EF[e + 1] || (word(EX[e + 1]) in FF))
 					else if (ET[e + 1] == "{")
 						ok = fails(e + 2, 1)
 				} else if (e > 1 && ET[e - 1] == "k" && (EX[e - 1] == "if" || EX[e - 1] == "elif")) {
@@ -1112,6 +1285,90 @@ if [ "$fail" = 0 ]; then
 	refused envchaingroup "tests/check-y.sh:2:" "keyed on the environment"
 	check envchaingroupor '[ -z "${CHECK_Y_ELSEWHERE:-}" ] || { echo x; } || exit 0' 'echo "check-y: ok"'
 	refused envchaingroupor "tests/check-y.sh:2:" "keyed on the environment"
+	# FIX396: a chain read through a ( ) subshell (a case in it too), an if,
+	# a loop, a case and a pipeline stage before the exit
+	check envchainsub '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && ( true ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsub "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainsubtwo '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && ( true; true ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsubtwo "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainsubcase '[ -n "$CHECK_Y_ELSEWHERE" ] && ( case x in y) :;; esac ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsubcase "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainif '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && if true; then :; fi && exit 0' 'echo "check-y: ok"'
+	refused envchainif "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainfor '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && for i in 1; do :; done && exit 0' 'echo "check-y: ok"'
+	refused envchainfor "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainwhile '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && while false; do :; done && exit 0' 'echo "check-y: ok"'
+	refused envchainwhile "tests/check-y.sh:2:" "keyed on the environment"
+	check envchaincase '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && case x in y) :;; esac && exit 0' 'echo "check-y: ok"'
+	refused envchaincase "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainpipe '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && true | true && exit 0' 'echo "check-y: ok"'
+	refused envchainpipe "tests/check-y.sh:2:" "keyed on the environment"
+	# and still: a test in a subshell before the exit, alone or chained in it
+	check envsubtest '( [ -n "${CHECK_Y_ELSEWHERE:-}" ] ) && exit 0' 'echo "check-y: ok"'
+	refused envsubtest "tests/check-y.sh:2:" "keyed on the environment"
+	check envsubtestor '( [ -z "${CHECK_Y_ELSEWHERE:-}" ] ) || exit 0' 'echo "check-y: ok"'
+	refused envsubtestor "tests/check-y.sh:2:" "keyed on the environment"
+	check envsubecho '( [ -n "${CHECK_Y_ELSEWHERE:-}" ] && echo hi ) && exit 0' 'echo "check-y: ok"'
+	refused envsubecho "tests/check-y.sh:2:" "keyed on the environment"
+	check envsubechoor '( [ -z "${CHECK_Y_ELSEWHERE:-}" ] || echo hi ) || exit 0' 'echo "check-y: ok"'
+	refused envsubechoor "tests/check-y.sh:2:" "keyed on the environment"
+	# FIX396: a REQUIRE guard counts only when its exit 1 ends the check: not
+	# a test after a && or || (it may never run), on its own, in a subshell
+	# or in a { } group, nor a failure in a ( ) subshell, as the then branch or
+	# around the whole guard; a test in a subshell before the || still counts
+	check reqnotfirst 'if ! command -v zz >/dev/null 2>&1; then' '	true || [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirst "tests/check-y.sh:4:"
+	check reqnotfirstsub 'if ! command -v zz >/dev/null 2>&1; then' '	( true || [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; } )' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstsub "tests/check-y.sh:4:"
+	check reqnotfirstin 'if ! command -v zz >/dev/null 2>&1; then' '	true || ( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstin "tests/check-y.sh:4:"
+	# (round 2) and so it is when the ( ends its line
+	check reqnotfirstinml 'if ! command -v zz >/dev/null 2>&1; then' '	true || (' '		[ "${CHECK_Y_REQUIRE:-0}" != 1 ]' '	) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstinml "tests/check-y.sh:6:"
+	# and a subshell that opens a subshell takes its separator on to it
+	check reqnotfirstinin 'if ! command -v zz >/dev/null 2>&1; then' '	true || ( ( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) ) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstinin "tests/check-y.sh:4:"
+	check reqnotfirstgrp 'if ! command -v zz >/dev/null 2>&1; then' '	true || { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstgrp "tests/check-y.sh:4:"
+	check reqnotfirstgrpand 'if ! command -v zz >/dev/null 2>&1; then' '	false && { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstgrpand "tests/check-y.sh:4:"
+	check reqthensub 'if ! command -v zz >/dev/null 2>&1; then' '	if [ "${CHECK_Y_REQUIRE:-0}" = 1 ]; then ( exit 1 ); fi' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqthensub "tests/check-y.sh:4:"
+	check reqinsub 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqinsub "tests/check-y.sh:6:"
+	check reqsubtest 'if ! command -v zz >/dev/null 2>&1; then' '	( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo required; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes reqsubtest
+	# and its exit 1 is in no subshell when the guard is: ( [ ... ] || exit 1 )
+	check reqsubexit 'if ! command -v zz >/dev/null 2>&1; then' '	( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || exit 1 )' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqsubexit "tests/check-y.sh:4:"
+	# FIX396 round 1: the reader keeps its subshell and case units only while
+	# it reads the quotes right. A ${ } and a $( ) are read with their own
+	# quotes, in a double-quoted string and out of one, so a quote inside
+	# them does not flip the state: a case word ${x%"${x#?}"} left a case
+	# open, and the guard in a subshell below it counted (fail-open) ...
+	check leakcase 'x=ab' 'case ${x%"${x#?}"} in' '	a) echo "a'"'"'s" ;;' 'esac' "# the lock's grace (10 s), so" 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused leakcase "tests/check-y.sh:11:"
+	# ... "${p%%"("*}" left a subshell open, and a right guard did not count
+	check leakparen 'p=a kp=a' '[ "${p%%"("*}" = "$kp" ] || true' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes leakparen
+	# ... and "$(echo "it's")" left a quote open
+	check dqsubquote 'x="$(echo "it'"'"'s")"' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes dqsubquote
+	# (round 2) a single quote in a ${ } in a double-quoted string is a plain
+	# character, as POSIX sh (dash) reads it; read as a quote it would run on
+	# to the 'a}' and leave the string open
+	check dqlitsq 'x="${y:-'"'"'}"; echo '"'"'a}'"'"'' 'echo "check-y: ok"'
+	passes dqlitsq
+	# a quoted assignment is not read as the word after it (x="a case"
+	# opened a case), and a <<< is no here-document
+	check asgcase 'x="a case b"' 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused asgcase "tests/check-y.sh:7:"
+	check herestr 'read -r x <<< "a"' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes herestr
+	# a subshell or a case still open at the end of the file is refused, as a
+	# quote or a here-document is
+	check subopen '(' 'echo "check-y: ok"'
+	refused subopen "tests/check-y.sh:0:" "is never closed"
 	check envfn 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
 	passes envfn
 	check envreq 'if [ "${CHECK_Y_REQUIRE:-0}" != 1 ]; then' '	exit 0' 'fi'
