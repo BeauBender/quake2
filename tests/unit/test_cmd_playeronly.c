@@ -247,6 +247,7 @@ static const struct
 	{ "cvar", "nextdemo", NULL, "nextdemo may not be set by the server.\n" },
 	{ "cvar", "nextserver", NULL, "nextserver may not be set by the server.\n" },
 	{ "cvar", "vid_preset_saved", NULL, "vid_preset_saved may not be set by the server.\n" },
+	{ "cvar", "s_sdldriver", NULL, "s_sdldriver may not be set by the server.\n" },
 };
 
 #define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))

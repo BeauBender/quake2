@@ -71,3 +71,34 @@ TEST(gfx_saved_refused_from_server)
 	T_CONSOLE_HAS(VIDGFX_SAVED_CVAR " may not be set by the server.");
 	SZ_Clear(&cmd_text);
 }
+
+/*
+ * FIX408: s_sdldriver picks SDL's audio driver at every audio init, and
+ * "disk" writes an unbounded sdlaudio.raw in the working directory, so a
+ * server's line may not set it, by set, seta or sets; the player's may.
+ */
+TEST(sdldriver_refused_from_server)
+{
+	SZ_Clear(&cmd_text);
+	Cvar_Get("s_sdldriver", "auto", CVAR_ARCHIVE);
+	Cvar_Set("s_sdldriver", "auto");
+	t_console_reset();
+	Cbuf_AddServerText("set s_sdldriver disk\n");
+	Cbuf_AddServerText("seta s_sdldriver disk\n");
+	Cbuf_AddServerText("sets s_sdldriver disk\n");
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("s_sdldriver"), "auto");
+	T_CONSOLE_HAS("s_sdldriver may not be set by the server.");
+	SZ_Clear(&cmd_text);
+}
+
+TEST(sdldriver_player_can_set)
+{
+	SZ_Clear(&cmd_text);
+	Cvar_Get("s_sdldriver", "auto", CVAR_ARCHIVE);
+	Cbuf_AddText("set s_sdldriver disk\n");
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("s_sdldriver"), "disk");
+	Cvar_Set("s_sdldriver", "auto");
+	SZ_Clear(&cmd_text);
+}

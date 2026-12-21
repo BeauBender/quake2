@@ -387,7 +387,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **s_sdldriver**: Can be set to the name of a SDL audio driver. If set
   to `auto` (the default), SDL chooses the driver. If set to anything
   else the given driver is forced, regardless if supported by SDL or the
-  platform or not.
+  platform or not. A server cannot set it: a line from a server is
+  refused, since SDL's `disk` driver writes an unbounded file into the
+  working directory. The player can set it in the menu or the console.
 
   On iOS the audio session is the ambient category, whatever the
   driver: the game follows the silent switch and mixes with the audio
