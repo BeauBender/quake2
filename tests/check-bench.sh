@@ -2332,8 +2332,10 @@ bridge_pre() {
 # even one level waits); an older holder whose pid= and child= are gone is
 # reclaimed by the next lock run, with its lock.log row, and <state>/lock
 # is gone (bridge-no-reclaim); with a grant of the test's own holding the
-# set and the older tree holding for 3 s, a lock run with
-# BENCH_LOCK_WAIT=4 gives up (75) within that bound and 2 s
+# set and the older tree holding for 3 s, from the bound run's own
+# bridge.log row, a lock run with
+# BENCH_LOCK_WAIT=5 gives up (75) within that bound and 2 s, timed from the
+# wait's own start (FIX347)
 # (bridge-wait-twice: the grant gets the whole wait again).
 # Review round 3: under the older tree's hold, a drift of this tree ends
 # at once with the adapter's status (covers-no-old-hold: need_lock's lock
@@ -2498,25 +2500,45 @@ t_lock_bridge() {
 	grep -q 'reclaimed a stale lock: label=deadmine ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: no reclaimed row in lock.log for the dead older holder of the caller's token"
 	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the dead older holder of the caller's token left <state>/lock"
 	# one bound: a grant of the test's own holds the set, the older tree
-	# holds for 3 s
+	# holds for 3 s. The wait is timed from its own start, the row the
+	# lock run writes to <state>/bridge.log as it meets the older holder,
+	# to the end a wrapper marks with a builtin as the run exits, both by
+	# file times (FIX347): not from this shell's spawn of the run to its
+	# poll of the end, which a loaded host stretches.
 	start bridge_grant
 	_g=$BG
 	# a grant with no lock shell takes no <state>/lock: lock=waiting (FIX324)
 	wait_line 10 '^lock=waiting label=gq ' || bad "bridge: the test's own grant never held the set"
-	rm -f "${E:?}/olds.pid"
-	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; exec sleep 3' x "${E:?}/olds.pid"
+	# The older tree's 3 s run from the bound run's own bridge.log row,
+	# not from its own start (FIX347 rework): the bound run's start-up,
+	# which a loaded host stretches, then shortens no pre-wait, and the
+	# bridge-wait-twice mutant still takes about 8 s. 3 s, not 4 (rework
+	# round 2): the pre-wait's give-up test counts whole seconds from the
+	# run's start, so a 4 s hold let a run started late in a second give
+	# up in the pre-wait, never reach the grant, and pass that mutant.
+	# The poll is capped at 30 s; ended 30 below still bounds the run.
+	rm -f "${E:?}/olds.pid" "${E:?}/ran" "${E:?}/bound.end"
+	_brows=0
+	[ ! -f "${E:?}/state/bridge.log" ] || _brows=$(($(wc -l < "${E:?}/state/bridge.log")))
+	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; n=0; while [ "$(($(wc -l 2> /dev/null < "$2")))" -le "$3" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done; exec sleep 3' x "${E:?}/olds.pid" "${E:?}/state/bridge.log" "$_brows"
 	_h=$BG
 	wait_file 10 "${E:?}/olds.pid" || bad "bridge: the older tree's short hold never ran its command"
-	rm -f "${E:?}/ran"
-	_t0=$(date +%s)
-	start env BENCH_LOCK_WAIT=4 sh "$R/bench.sh" lock run bound -- touch "${E:?}/ran" > "${E:?}/bound.out" 2>&1
+	start sh -c '"$@"; _s=$?; : > "$0"; exit "$_s"' "${E:?}/bound.end" env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run bound -- touch "${E:?}/ran" > "${E:?}/bound.out" 2>&1
 	_w=$BG
 	_st=0
 	if ended 30 "$_w" "bridge: the lock run behind the older tree and the grant did not end"; then collect "$_w" || _st=$?; fi
-	_d=$(($(date +%s) - _t0))
-	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] && [ "$_d" -le 6 ] ||
-		bad "bridge: the lock run behind the older tree and the grant exited $_st after $_d s, not 75 within BENCH_LOCK_WAIT (4 s) and 2 s: $(tr '\n' '|' < "${E:?}/bound.out")"
+	_d=none
+	if [ -f "${E:?}/bound.end" ] && [ "$(($(wc -l < "${E:?}/state/bridge.log")))" -eq $((_brows + 1)) ]; then
+		_d=$(printf '%s %s\n' "$(stat -f %Fm "${E:?}/state/bridge.log")" "$(stat -f %Fm "${E:?}/bound.end")" | awk '{ printf "%.2f", $2 - $1 }')
+	fi
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] && [ "$_d" != none ] && awk -v d="$_d" 'BEGIN { exit !(d <= 7) }' ||
+		bad "bridge: the lock run behind the older tree and the grant exited $_st after $_d s from its wait's start, not 75 within BENCH_LOCK_WAIT (5 s) and 2 s: $(tr '\n' '|' < "${E:?}/bound.out")"
+	[ -n "${MUTANT:-}" ] || echo "$me: bridge: the bounded wait took $_d s from its start (at most 7)"
 	grep -q 'older tree' "${E:?}/bound.out" || bad "bridge: the bound case did not wait for the older holder first: $(tr '\n' '|' < "${E:?}/bound.out")"
+	# the grant's own waiting line: a run that gave up in the pre-wait
+	# never asked the grant, so it cannot have passed for the
+	# bridge-wait-twice mutant (FIX347 rework round 2)
+	grep -q 'waiting for the lock (needs cpu) held by gq ' "${E:?}/bound.out" || bad "bridge: the bound run gave up before the grant: $(tr '\n' '|' < "${E:?}/bound.out")"
 	finish bridge "$_h" 0
 	kill -TERM "$_g" 2> /dev/null || :
 	if ended 10 "$_g" "bridge: the test's own grant did not end"; then collect "$_g" || :; fi
@@ -4634,7 +4656,21 @@ mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, 
 # A records directory with no live grant not listed by lock status.
 # bench.sh's INT trap gone: an INT to the lock shell alone kills it with
 # no release (correctness N1; the group INT may take the TERM trap).
-mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+# Only t_lock_stop's INT tests reach that trap, and they are skipped where
+# this check started with SIGINT ignored (INT_OK empty): a background job
+# of a script without job control, as FIX347's parallel runs were, though
+# not the gate's, whose supervisor gives each check SIGINT at its default.
+# There the lock shell inherits the ignore, and the mutant is made, so a
+# stale pattern still fails, and not run (FIX393, docs/runbook/FIX393.md).
+if [ -n "$INT_OK" ] || [ -n "$mskip" ]; then
+	mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+else
+	_ns=$nskip
+	mskip=1
+	mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+	mskip= nskip=$_ns
+	echo "$me: SIGINT is ignored where this check runs, so the mutant int-trap-gone, which only the INT tests of t_lock_stop can catch, is made and not run"
+fi
 # The bridge's leading-zero guard (review round 1, security I1): an older
 # holder's child= of 00 or 01 taken for a process group, so it is live for
 # ever. It needs no older tree, so it runs everywhere.
