@@ -2863,11 +2863,15 @@ seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one
 # the frame position of the window pixel the renderer shows there, over windows, densities, safe rectangles and
 # frame sizes that include a frame that is not the safe rectangle
 rsap=""
-# shellcheck disable=SC2086 # flags is a word list
-if ! cco $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" \
-	-o "${tmp:?}/rm_safe_area_parity_test" tests/metal/rm_safe_area_parity_test.c src/client/input/touch.c \
-	"$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm \
-	> "${tmp:?}/cc.out" 2>&1; then
+# rsap_build <touch.c> <extra cc flags> <out>: the parity binary over the given touch.c (TASK309: the mutants swap it)
+rsap_build() {
+	# shellcheck disable=SC2086 # flags and $2 are word lists
+	cco $flags -Wno-missing-field-initializers $2 '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" \
+		-o "$3" tests/metal/rm_safe_area_parity_test.c "$1" \
+		"$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm \
+		> "${tmp:?}/cc.out" 2>&1
+}
+if ! rsap_build src/client/input/touch.c "" "${tmp:?}/rm_safe_area_parity_test"; then
 	cat "${tmp:?}/cc.out"
 	bad "tests/metal/rm_safe_area_parity_test.c does not compile"
 elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_safe_area_parity_test" > "${tmp:?}/out" 2>&1; then
@@ -2877,7 +2881,93 @@ else
 	rsap=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_safe_area_parity_test: //')
 	case $rsap in *", 0 failed") ;; *) bad "tests/metal/rm_safe_area_parity_test.c printed no result line"; rsap="";; esac
 fi
-seg 10.265 "; touch overlay and renderer safe area ${rsap:-host test}"
+# TASK309 (AR-11): the parity test must fail two scratch touch.c, never the file in the tree: the rule before FIX293
+# (Touch_ToViddef scales a frame that is not the safe rectangle) pasted in, and the header's rounding off by one in
+# the overlay's copy of rm_safe_area.h alone
+mkdir "${tmp:?}/rsapm"
+if [ "$mskip" != 1 ] && [ -n "$rsap" ]; then
+	rsap_mut=0
+	for rsapk in prefix93 offbyone; do
+		case $rsapk in
+			prefix93)
+				# the current definition renamed away, the one of the commit before FIX293 (fdbe30c66) appended
+				sed 's/^Touch_ToViddef(/Touch_ToViddef_current(/' src/client/input/touch.c > "${tmp:?}/rsapm/touch.c"
+				cat >> "${tmp:?}/rsapm/touch.c" <<'RSAPOLD'
+
+static int
+EdgePx(float v, float density, int side)
+{
+	const float px = v * density;
+
+	if (!(px > 0.0f))
+	{
+		return 0;
+	}
+
+	if (!(px < (float)side))
+	{
+		return side;
+	}
+
+	return (int)(px + 0.5f);
+}
+
+touch_rect_t
+Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh)
+{
+	float sx, sy, ox = 0.0f, oy = 0.0f;
+	int left, top, right, bottom;
+
+	if (!(density > 0.0f) || pw <= 0 || ph <= 0 || vw <= 0 || vh <= 0)
+	{
+		return Rect(0, 0, 0, 0);
+	}
+
+	left = EdgePx(safe.x, density, pw);
+	top = EdgePx(safe.y, density, ph);
+	right = pw - EdgePx(safe.x + safe.w, density, pw);
+	bottom = ph - EdgePx(safe.y + safe.h, density, ph);
+
+	if (vw == pw - left - right && vh == ph - top - bottom)
+	{
+		sx = sy = density;
+		ox = (float)left;
+		oy = (float)top;
+	}
+	else
+	{
+		sx = density * (float)vw / (float)pw;
+		sy = density * (float)vh / (float)ph;
+	}
+
+	return Rect(r.x * sx - ox, r.y * sy - oy, r.w * sx, r.h * sy);
+}
+RSAPOLD
+				;;
+			offbyone)
+				# the overlay's copy of the header rounds a pixel too far; the renderer's is untouched
+				sed 's|"../refresh/metal/common/rm_safe_area.h"|"rm_safe_area_mut.h"|' src/client/input/touch.c > "${tmp:?}/rsapm/touch.c"
+				sed 's/return (int)(px + 0.5f);/return (int)(px + 1.5f);/' "$rm_dir/common/rm_safe_area.h" > "${tmp:?}/rsapm/rm_safe_area_mut.h"
+				if cmp -s "$rm_dir/common/rm_safe_area.h" "${tmp:?}/rsapm/rm_safe_area_mut.h"; then
+					bad "the safe-area parity mutant ($rsapk) changed nothing"
+				fi
+				;;
+		esac
+		if cmp -s src/client/input/touch.c "${tmp:?}/rsapm/touch.c"; then
+			bad "the safe-area parity mutant ($rsapk) changed nothing"
+		elif ! rsap_build "${tmp:?}/rsapm/touch.c" "-I${tmp:?}/rsapm -Isrc/client/input" "${tmp:?}/rsapm/bin"; then
+			cat "${tmp:?}/cc.out"
+			bad "the safe-area parity mutant ($rsapk) does not compile"
+		elif UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rsapm/bin" > "${tmp:?}/rsapm/out" 2>&1; then
+			bad "the safe-area parity test passes the mutant ($rsapk)"
+		else
+			rsap_mut=$((rsap_mut + 1))
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  safe-area parity mutant %s: refused\n' "$rsapk"
+		fi
+	done
+	[ "$rsap_mut" -eq 2 ] || bad "the safe-area parity test refused $rsap_mut of its 2 mutants"
+fi
+seg 10.265 "; touch overlay and renderer safe area ${rsap:-host test}${rsap:+, ${rsap_mut:-0} mutants refused}"
 
 # TASK352: on iPhone and iPad the world goes on into the insets and the 2D layer stays in the safe rectangle:
 # tests/metal/rm_full_view_test.c holds the frame, the rectangles, the projections and the culling planes, and
