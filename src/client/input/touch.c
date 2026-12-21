@@ -189,6 +189,13 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 	}
 }
 
+/* Whether the zone can be pressed in the mode now: switched off, the game has the Menu button alone (Touch_SetOn). */
+static int
+ZoneOn(const touch_t *t, int zone)
+{
+	return t->menu || !t->menus_only || zone == TZ_MENU;
+}
+
 static int
 Inside(touch_rect_t r, float x, float y)
 {
@@ -269,7 +276,7 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 		/* the buttons first, then the sticks */
 		for (i = TZ_FIRE; i < TZ_COUNT && zone < 0; i++)
 		{
-			if (Inside(t->layout.zone[i], x, y))
+			if (ZoneOn(t, i) && Inside(t->layout.zone[i], x, y))
 			{
 				zone = i;
 			}
@@ -277,7 +284,7 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 
 		for (i = TZ_MOVE; i <= TZ_LOOK && zone < 0; i++)
 		{
-			if (Inside(t->layout.zone[i], x, y))
+			if (ZoneOn(t, i) && Inside(t->layout.zone[i], x, y))
 			{
 				zone = i;
 			}
@@ -458,8 +465,13 @@ Touch_SetShown(touch_t *t, int shown)
 void
 Touch_SetOn(touch_t *t, int on)
 {
-	(void)t;
-	(void)on;
+	const int menus_only = !on;
+
+	if (t->menus_only != menus_only)
+	{
+		Touch_Reset(t);
+		t->menus_only = menus_only;
+	}
 }
 
 int
@@ -605,7 +617,7 @@ Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 		return 0;
 	}
 
-	if (!t->menu)
+	if (!t->menu && !t->menus_only)
 	{
 		n = AddStick(t, TZ_MOVE, out, n, max);
 		n = AddStick(t, TZ_LOOK, out, n, max);
@@ -614,6 +626,11 @@ Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 	for (i = 0; i < NUM_BUTTONS_SHOWN; i++)
 	{
 		const touch_finger_t *f = HeldIn(t, set[i].zone);
+
+		if (!ZoneOn(t, set[i].zone))
+		{
+			continue;
+		}
 
 		n = AddDraw(out, n, max, t->layout.zone[set[i].zone], set[i].label, f != NULL && !f->off, TD_BUTTON);
 	}
@@ -728,8 +745,7 @@ Touch_TextInput(int want, int applied, int active, int *asks)
 int
 Touch_Shown(int on, int pad_used, int pad_coming, int keyboard, int in_menu)
 {
-	(void)on;
-	return pad_used && !pad_coming && (!keyboard || in_menu);
+	return pad_used && !pad_coming && (!keyboard || (on && in_menu));
 }
 
 touch_tap_result_t

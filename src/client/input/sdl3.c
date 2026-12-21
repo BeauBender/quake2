@@ -959,8 +959,9 @@ IN_AppEventWatch(void *userdata, SDL_Event *event)
 #endif
 
 /*
- * Attaches the virtual gamepad when in_touch is on. The touches are
- * not mouse clicks as well (SDL_HINT_TOUCH_MOUSE_EVENTS).
+ * Attaches the virtual gamepad where there is a touch screen, whatever
+ * in_touch says: the switch is read on every use (IN_TouchShown). The
+ * touches are not mouse clicks as well (SDL_HINT_TOUCH_MOUSE_EVENTS).
  */
 static void
 IN_TouchAttach(void)
@@ -973,17 +974,12 @@ IN_TouchAttach(void)
 	touch_sent_valid = false;
 	Touch_Reset(&touch);
 
-	if (!in_touch->value)
-	{
-		return;
-	}
-
 	/* off iOS the cvar stays visible and does nothing: the finger events there are a trackpad's */
 	if (!Touch_Supported())
 	{
 		static qboolean said;
 
-		if (!said)
+		if (in_touch->value && !said)
 		{
 			said = true;
 			Com_Printf("in_touch is set, but there is no touch screen here: the touch controls stay off.\n");
@@ -1092,14 +1088,16 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 }
 
 /*
- * Shows or hides the touch controls by the devices connected now (TASK330,
- * Touch_Shown). Asked on every use, never kept from an event, so a device
- * that changed while the app was in the background is seen too.
+ * Shows or hides the touch controls by in_touch (TASK335, Touch_SetOn) and
+ * the devices connected now (TASK330, Touch_Shown). Asked on every use,
+ * never kept from an event, so a device that changed while the app was in
+ * the background is seen too, and in_touch applies at once whoever set it.
  */
 static void
 IN_TouchShown(void)
 {
 	const int was = touch.hidden;
+	const int on = in_touch->value != 0;
 	int keyboard = 0;
 
 	/* a controller was plugged in: the swap comes when the countdown of IN_Update ends */
@@ -1117,7 +1115,8 @@ IN_TouchShown(void)
 	}
 #endif
 
-	Touch_SetShown(&touch, Touch_Shown(1, touch_in_use, coming, keyboard, cls.key_dest == key_menu));
+	Touch_SetOn(&touch, on);
+	Touch_SetShown(&touch, Touch_Shown(on, touch_in_use, coming, keyboard, cls.key_dest == key_menu));
 
 	if (touch.hidden != was)
 	{
@@ -1222,7 +1221,6 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 	int w, h, pw, ph, i, n, count = 0;
 	float density;
 
-	/* in_touch is read at start: the overlay follows what is attached */
 	if (!touch_joy || !viddef.width)
 	{
 		return 0;
