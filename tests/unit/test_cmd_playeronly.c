@@ -234,7 +234,8 @@ TEST(cmd_playeronly_refused_add_still_marks)
  * refused from a server's line in test_upscale_cmd.c).
  */
 
-/* the lines traced before the change, as the commands printed them */
+/* the lines traced before the change, as the commands printed them;
+   vid_preset_saved (TASK354) is later and prints the same cvar line */
 static const struct
 {
 	const char *kind, *name, *arg1, *line;
@@ -245,6 +246,7 @@ static const struct
 	{ "subcommand", "in_probe", "script", "in_probe: a server may not start a script\n" },
 	{ "cvar", "nextdemo", NULL, "nextdemo may not be set by the server.\n" },
 	{ "cvar", "nextserver", NULL, "nextserver may not be set by the server.\n" },
+	{ "cvar", "vid_preset_saved", NULL, "vid_preset_saved may not be set by the server.\n" },
 };
 
 #define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))

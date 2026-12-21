@@ -3058,6 +3058,13 @@ UpscaleTexturesFunc(void *unused)
 	M_PushMenu(&s_upscale_menu);
 }
 
+/* the page from the video menu's preset actions too (TASK354, videomenu.c) */
+void
+M_Menu_UpscaleTextures_f(void)
+{
+	UpscaleTexturesFunc(NULL);
+}
+
 static void
 Options_MenuInit(void)
 {
@@ -7361,6 +7368,11 @@ M_Init(void)
 		Com_sprintf(buffer, sizeof(buffer), "adr%d", index);
 		Cvar_Get(buffer, "", CVAR_ARCHIVE);
 	}
+
+	/* the player's values from before a graphics preset (TASK354): archived
+	 * here, at the client's start, so the value config.cfg set is written
+	 * again at quit whether or not the video menu is opened */
+	Cvar_Get("vid_preset_saved", "", CVAR_ARCHIVE);   /* VIDGFX_SAVED_CVAR */
 
 	// cache the cursor frames
 	for (int i = 0; i < NUM_CURSOR_FRAMES; i++)
