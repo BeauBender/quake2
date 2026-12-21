@@ -27,6 +27,13 @@
 
 #define ARRSIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
+const char *
+VidRules_Running(const char *loaded, const char *wanted)
+{
+	(void)loaded;
+	return wanted;
+}
+
 vidref_t
 VidRules_Renderer(const char *name)
 {

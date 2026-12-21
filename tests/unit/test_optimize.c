@@ -858,6 +858,22 @@ TEST(optimize_refuses)
 	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
 	T_EQ_INT(Optimize_Running(), 0);
 
+	/* TASK335: the renderer that runs decides, not an archived name (a static build keeps it) */
+	Q_strlcpy(vid_loaded_renderer, "gl3", sizeof(vid_loaded_renderer));
+	Cvar_Set("vid_renderer", "metal");
+	Cmd_ExecuteString("optimize run");
+	T_EQ_INT(plays, 0);
+	Q_strlcpy(vid_loaded_renderer, "metal", sizeof(vid_loaded_renderer));
+	Cvar_Set("vid_renderer", "vk");
+	Cmd_ExecuteString("optimize run");
+	T_EQ_INT(plays, 1);
+	T_EQ_INT(Optimize_Running(), 1);
+	Demo(100);
+	T_EQ_INT(Optimize_Running(), 1);
+	Cmd_ExecuteString("optimize cancel");
+	vid_loaded_renderer[0] = '\0';
+	Cvar_Set("vid_renderer", "metal");
+
 	/* optimize_state is the client's: the console may not set it */
 	Cmd_ExecuteString("set optimize_state 1");
 	T_EQ_STR(Cvar_VariableString("optimize_state"), "0");

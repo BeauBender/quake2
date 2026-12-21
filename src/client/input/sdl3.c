@@ -1117,7 +1117,7 @@ IN_TouchShown(void)
 	}
 #endif
 
-	Touch_SetShown(&touch, Touch_Shown(touch_in_use, coming, keyboard, cls.key_dest == key_menu));
+	Touch_SetShown(&touch, Touch_Shown(1, touch_in_use, coming, keyboard, cls.key_dest == key_menu));
 
 	if (touch.hidden != was)
 	{

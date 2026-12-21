@@ -455,6 +455,13 @@ Touch_SetShown(touch_t *t, int shown)
 	t->hidden = !shown;
 }
 
+void
+Touch_SetOn(touch_t *t, int on)
+{
+	(void)t;
+	(void)on;
+}
+
 int
 Touch_StickKept(int in_use, int touch_axis, int kept)
 {
@@ -719,8 +726,9 @@ Touch_TextInput(int want, int applied, int active, int *asks)
 }
 
 int
-Touch_Shown(int pad_used, int pad_coming, int keyboard, int in_menu)
+Touch_Shown(int on, int pad_used, int pad_coming, int keyboard, int in_menu)
 {
+	(void)on;
 	return pad_used && !pad_coming && (!keyboard || in_menu);
 }
 
