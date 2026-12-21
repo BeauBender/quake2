@@ -146,6 +146,11 @@
 #                               KILLs its command's group, so the locks
 #                               the command and a process it started in
 #                               that group hold are free within 5 s
+#               watcher-drops   the watcher holds none of the grant's
+#                               descriptors once the command runs: with
+#                               the command's group stopped (the watcher
+#                               with it), a KILL to the grant frees its
+#                               display unit at once
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
@@ -209,6 +214,7 @@ OLD_GRANT=f4e1638685e2c4c201fb563aedb90134e43ac04d
 # shellcheck disable=SC2034 # pids is read by the cleanup
 pids=()
 escaped=
+stopped=
 JW=
 JP=
 JG=
@@ -285,6 +291,7 @@ cleanup() {
 		wait "$_p" 2> /dev/null
 	done
 	[ -z "$escaped" ] || printf 'stop\n' 1<> "${cd:?}/c1"
+	[ -z "$stopped" ] || kill -s KILL -- "-$stopped" 2> /dev/null
 }
 
 # the command of the nested cases: the grant again, inside the job's own
@@ -1088,7 +1095,40 @@ c_kill_group() {
 	escaped=
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group"
+# the watcher's descriptors (FIX314): the command starts only once the
+# watcher has joined its group and closed every descriptor of the grant,
+# so once the command says its pid, which is its group's id, a STOP to that
+# group stops the watcher with it, and a KILL to the grant then leaves
+# nothing that holds the display unit: "lockhold -n" finds it free at once.
+# A watcher that kept the grant's descriptors would hold the unit there,
+# stopped, until the case KILLs the group. A process of this shell joins
+# the group first (lockhold's join), so the group is not orphaned when the
+# grant ends: the kernel sends HUP and CONT to an orphaned group that has a
+# stopped member, which would end the watcher before the unit is read.
+c_watcher_drops() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the watcher-drops case"
+	exec 7<> "${cd:?}/up"
+	job 1 display /bin/sh -c 'echo $$ > "$0"; read x < "$1"' "${cd:?}/up" "${cd:?}/c1"
+	ev 1 "granted display" "a display job was not granted"
+	IFS= read -r -t "$BOUND" _c <&7 || bad "the display job's command did not say its pid"
+	case $_c in '' | 0 | 1 | *[!0-9]*) bad "the display job's command said '$_c', not its pid" ;; esac
+	stopped=$_c
+	"$LH" join "$_c" /bin/sh -c 'echo in > "$0"; read x < "$1"' "${cd:?}/up" "${cd:?}/c1" &
+	pids[2]=$!
+	line7 in "a process of the case did not join the display job's command group"
+	kill -s STOP -- "-$_c" || bad "cannot stop the display job's command group"
+	kill -s KILL "${pids[1]}"
+	wait "${pids[1]}" 2> /dev/null
+	pids[1]=
+	"$LH" -n "${cd:?}/state/u.display.0" ||
+		bad "the display unit was still held after the holder was ended with KILL and its command's group stopped (the watcher kept the grant's descriptors)"
+	kill -s KILL -- "-$_c" 2> /dev/null
+	wait "${pids[2]}" 2> /dev/null
+	pids[2]=
+	stopped=
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group watcher-drops"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -1125,7 +1165,8 @@ cases() (
 # none for no change); "show NAME" says whether NAME is ignored (ign)
 # or not (dfl); "state" prints its own ignored set and mask, as two words of hex
 # bits (bit n-1 for signal n); "caught PID NAME" says whether the process
-# PID catches NAME (yes or no), as the kernel reports it.
+# PID catches NAME (yes or no), as the kernel reports it; "join PGID
+# cmd..." execs cmd in the process group PGID.
 LH=$tmp/lockhold
 SV=$tmp/supervise
 cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
@@ -1179,6 +1220,11 @@ int main(int argc, char **argv) {
 		if ((n = signo(argv[3])) == 0 || sysctl(mib, 4, &kp, &len, NULL, 0) != 0 || len != sizeof(kp)) return 70;
 		printf("%s\n", (kp.kp_proc.p_sigcatch & (1u << (n - 1))) ? "yes" : "no");
 		return 0;
+	}
+	if (argc >= 4 && strcmp(argv[1], "join") == 0) {
+		if (setpgid(0, atoi(argv[2])) != 0) return 70;
+		execv(argv[3], argv + 3);
+		return 127;
 	}
 	if (argc >= 4 && strcmp(argv[1], "sig") == 0) {
 		sigemptyset(&set);
@@ -1411,7 +1457,9 @@ if [ -z "$mskip" ]; then
 	mutant quit-unhandled quit-group "a QUIT to the caller's group" \
 		's/^	signal_stop(SIGQUIT);$/	(void)0;/'
 	mutant no-watcher kill-group "a KILL to the grant alone left its command's group running 5 s later" \
-		's/^	if (pgid <= 1 || pipe(p) != 0)$/	if (1)/'
+		's/^		kill(-pgid, SIGKILL);$/		(void)0;/'
+	mutant watcher-keeps watcher-drops "the display unit was still held after the holder was ended with KILL and its command's group stopped" \
+		's/^		if (fd != a \&\& fd != b \&\& fd != dirfd(d))$/		if (fd == -1)/'
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi
