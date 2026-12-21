@@ -116,8 +116,11 @@
  * signal (EPERM: cmd, not yet reaped, is all that is left), is stopped. A
  * group id of 0 or 1, or the grant's own group, is never signalled. A
  * process that leaves the group
- * (setsid, setpgid) is not followed, and a grant ended by KILL stops
- * nothing: its units are freed by the kernel at once, as before. Being in
+ * (setsid, setpgid) is not followed. A grant ended by KILL frees its
+ * units at once (the kernel), and its watcher KILLs cmd's group: a
+ * process the grant starts in that group once cmd runs, which holds the
+ * read end of a pipe whose write end only the grant holds and KILLs the
+ * group, itself with it, when it sees that end close (watch_group). Being in
  * a group of its own, cmd is not in the terminal's foreground group: a
  * terminal's INT or QUIT reaches it only as the stop this program sends
  * on, and a read from the terminal stops it (SIGTTIN) and leaves it stopped. A

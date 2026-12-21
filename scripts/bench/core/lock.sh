@@ -65,7 +65,9 @@
 # go), finishes its own stop of the command's group (KILL after
 # bench_lock_grace) first. A KILL of the grant alone (the lock run's pid,
 # or a KILL to the caller's group, which the lock shell has left) frees the
-# grant at once, and the lock shell and its supervisor run the command on. Record 0016 rests the lock's guarantee on
+# grant at once, and the grant's watcher, a member of the lock shell's
+# group, KILLs that group: the lock shell and its supervisor end, and the
+# command, in a group of its own, runs on. Record 0016 rests the lock's guarantee on
 # each run's quiet evidence, so the overlap costs at most a measurement
 # that refuses itself (docs/runbook/TASK258.md).
 #

@@ -298,8 +298,9 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   recorded in `<state>/held/<token>/`, and `lock run` keeps the lock
   until it is gone, or, when no group was named, until the record is
   removed by hand with the `rm -f` line it prints. A `kill -9` of
-  `lock run` itself frees the lock at once, while its command may still
-  run. The lock reaches the process group only, not a process that moves
+  `lock run` itself, or of its process group, frees the lock at once and
+  ends the lock shell and its supervisor (the grant's watcher KILLs their
+  group), while the command, in a group of its own, may still run. The lock reaches the process group only, not a process that moves
   itself into another group or session.
   Being in the background of the terminal, the command gets `/dev/null`
   as standard input when that is a terminal, and a command that uses the
