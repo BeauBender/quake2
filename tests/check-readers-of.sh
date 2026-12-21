@@ -23,6 +23,8 @@
 #   (scrub)   with GIT_DIR and GIT_INDEX_FILE naming a decoy repository (no GIT_WORK_TREE) the range
 #             case stays green and the decoy's HEAD and index are unchanged
 #   (hdr)     a removed line that starts with "-- " is a line, not a diff header
+#   (child)   child mode is only the argument --child; the environment variable CHECK_READERS_OF_CHILD
+#             changes nothing (the check does not read it), and another argument exits 2
 #   (caller)  the check run as a child under a hook's GIT_DIR and GIT_INDEX_FILE naming a caller
 #             repository passes and leaves the caller's HEAD, commit count and index unchanged
 # Mutants, each of which must make its own case fail (its tag among the failure
@@ -37,6 +39,15 @@
 # the top dropped must fail (caller).
 # No network, no build, no lock; needs git.
 set -u
+# child mode is the parent's own call, `bash "$0" --child` (the caller case): never an environment
+# variable, which a stray export would carry into a run and turn the caller case and the mutants off
+child=0
+case ${1:-} in
+	'') :;;
+	--child) child=1;;
+	*) echo "usage: tests/check-readers-of.sh   (no argument; --child is the caller case's own)" >&2; exit 2;;
+esac
+[ "$child" = 0 ] || echo "check-readers-of: child mode: skipping the caller case and the mutants" >&2
 # scrub: clears every git variable a hook exports (the list of check-ci-map.sh), so the
 # scratch repository's init, add and commit never reach the repository the check runs from.
 # It runs once here, before anything else, so no later unset can uncover a caller's value
@@ -146,7 +157,7 @@ out=$(decoycase scrub)
 [ -z "$out" ] || { printf '%s\n' "$out" | sed "s/^/$me: /"; fail=1; }
 
 # callercase <check>: <check> run as a child, from a caller repository's root with a hook's GIT_DIR
-# and GIT_INDEX_FILE naming that caller (CHECK_READERS_OF_CHILD=1: the range and decoy cases only,
+# and GIT_INDEX_FILE naming that caller (--child: the range and decoy cases only,
 # no mutants, no caller case), must pass and leave the caller's HEAD, commit count and index as they were
 callercase() {
 	local c="$tmp/caller" b a r
@@ -159,16 +170,23 @@ callercase() {
 			git -c user.name=c -c user.email=c@c commit -q -m caller
 	) || { echo "(caller) the caller repository could not be made"; return; }
 	b=$(scrub; git -C "$c" rev-parse HEAD && git -C "$c" rev-list --count HEAD && cksum "$c/.git/index")
-	r=$(cd "$c" && env GIT_DIR="$c/.git" GIT_INDEX_FILE="$c/.git/index" CHECK_READERS_OF_CHILD=1 bash "$1" 2>&1)
+	r=$(cd "$c" && env GIT_DIR="$c/.git" GIT_INDEX_FILE="$c/.git/index" bash "$1" --child 2>&1)
 	a=$(scrub; git -C "$c" rev-parse HEAD && git -C "$c" rev-list --count HEAD && cksum "$c/.git/index")
 	case $r in *"check-readers-of: ok") :;; *) echo "(caller) the child run did not pass: $(printf '%s' "$r" | head -3 | tr '\n' ' ')";; esac
 	[ "$a" = "$b" ] || echo "(caller) the child run changed the caller's HEAD, commit count or index"
 	rm -rf "${tmp:?}/caller"
 }
-if [ -z "${CHECK_READERS_OF_CHILD:-}" ]; then
+if [ "$child" = 0 ]; then
 	out=$(callercase "$root/tests/check-readers-of.sh")
 	[ -z "$out" ] || { printf '%s\n' "$out" | sed "s/^/$me: /"; fail=1; }
 fi
+
+# (child) the environment variable no longer selects child mode, and any argument but --child is refused
+if grep -v '^[[:space:]]*#' "$root/tests/check-readers-of.sh" | grep -q 'CHECK_READERS_OF_CH''ILD'; then
+	bad "(child) the check reads the child-mode environment variable"
+fi
+bash "$root/tests/check-readers-of.sh" --bogus >/dev/null 2>&1
+[ $? = 2 ] || bad "(child) an unknown argument is not refused with exit 2"
 
 # mutant <name> <sed script>: the script with one matcher broken must fail a case
 mutant() {
@@ -183,7 +201,7 @@ mutant() {
 	case $r in *"($n)"*) :;; *) bad "mutant $n: not caught by its own case ($n); it failed only: $(printf '%s' "$r" | sed -n 's/^(\([a-z]*\)).*/\1/p' | sort -u | tr '\n' ' ')";; esac
 	[ -z "${CHECK_READERS_OF_VERBOSE:-}" ] || echo "$me: mutant $n fails: $(printf '%s\n' "$r" | sed -n 's/^(\([a-z]*\)).*/\1/p' | sort | uniq -c | tr -s ' \n' ' ')"
 }
-if [ -z "${CHECK_READERS_OF_CHILD:-}" ]; then
+if [ "$child" = 0 ]; then
 	mutant file 's/match file "\$p"/: file "$p"/'
 	mutant dir 's/match file "\$d\/"/: file "$d\/"/'
 	mutant bound 's/(^|\[^A-Za-z0-9_.-\])\$(esc "\$b")/$(esc "$b")/'
