@@ -308,7 +308,7 @@ SDL_Cache(sfx_t *s, wavinfo_t *i, byte *d, short v, int a, int b, int c, int e)
 {
 	stub_sound.tries++;
 
-	if (!stub_sound.bytes || !S_CacheReserve(stub_sound.bytes))
+	if (!stub_sound.bytes || !S_CacheAdmit(s, stub_sound.bytes))
 	{
 		return false;
 	}

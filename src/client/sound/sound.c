@@ -491,7 +491,7 @@ S_LoadSound(sfx_t *s)
 		return sc;
 	}
 
-	/* the cache refused it, not on every play */
+	/* there was no room for it, do not read it at every play */
 	if (s->refused)
 	{
 		return NULL;
@@ -569,7 +569,6 @@ S_LoadSound(sfx_t *s)
 						  attack_length, fade_length))
 			{
 				Com_Printf("Pansen!\n");
-				s->refused = true;
 				FS_FreeFile(data);
 				return NULL;
 			}
@@ -577,7 +576,7 @@ S_LoadSound(sfx_t *s)
 	}
 
 	FS_FreeFile(data);
-	return sc;
+	return s->cache;
 }
 
 /*
@@ -872,12 +871,13 @@ S_HasFreeSpace(void)
 void
 S_EndRegistration(void)
 {
-	int i;
+	int i, j;
 	sfx_t *sfx;
+	const qboolean has_free_space = S_HasFreeSpace();
 
 	/* free the cache of every sound not from this registration
-	   sequence, the map before is not kept in the bound of the sound
-	   cache */
+	   sequence, so that none of them counts against the bound of the
+	   sound cache */
 	for (i = 0, sfx = known_sfx; i < num_sfx; i++, sfx++)
 	{
 		if (!sfx->name[0])
@@ -892,7 +892,17 @@ S_EndRegistration(void)
 			S_CacheFree(sfx);
 			sfx->refused = false;
 
-			if (!S_HasFreeSpace())
+			/* a menu sound may still play, its channel has a
+			   position in the samples just freed */
+			for (j = 0; j < MAX_CHANNELS; j++)
+			{
+				if (channels[j].sfx == sfx)
+				{
+					memset(&channels[j], 0, sizeof(channels[j]));
+				}
+			}
+
+			if (!has_free_space)
 			{
 				if (sfx->truename)
 				{
@@ -904,10 +914,12 @@ S_EndRegistration(void)
 		}
 	}
 
-	/* load everything in */
+	/* load everything of this registration in, a sound of an earlier
+	   one is loaded when it is played */
 	for (i = 0, sfx = known_sfx; i < num_sfx; i++, sfx++)
 	{
-		if (!sfx->name[0])
+		if (!sfx->name[0] ||
+			(sfx->registration_sequence != s_registration_sequence))
 		{
 			continue;
 		}

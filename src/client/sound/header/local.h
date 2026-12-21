@@ -73,8 +73,8 @@ typedef struct sfx_s
 	sfxcache_t *cache;
 	char *truename;
 	qboolean is_silenced_muzzle_flash;
-	/* the cache refused this sound; it is not tried again until the
-	   sound is registered by a later map */
+	/* there was no room in the cache (S_CacheAdmit); it is not tried
+	   again before the next map change */
 	qboolean refused;
 } sfx_t;
 
@@ -218,6 +218,12 @@ wavinfo_t GetWavinfo(char *name, byte *wav, int wavlength);
  * counts nothing, if they do not fit.
  */
 qboolean S_CacheReserve(int bytes);
+
+/*
+ * S_CacheReserve for sfx. If the bytes do not fit it says so and marks
+ * the sound as refused.
+ */
+qboolean S_CacheAdmit(sfx_t *sfx, int bytes);
 
 /*
  * Returns the bytes S_CacheReserve counted for one sound, the total

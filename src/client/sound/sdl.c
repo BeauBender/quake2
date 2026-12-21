@@ -938,9 +938,8 @@ SDL_Cache(sfx_t *sfx, wavinfo_t *info, byte *data, short volume,
 
 	/* the total of all the sounds is bounded too, a sound over it is
 	   silent */
-	if (!S_CacheReserve(len))
+	if (!S_CacheAdmit(sfx, len))
 	{
-		Com_Printf("WARNING: sound cache full, %s is silent\n", sfx->name);
 		return false;
 	}
 

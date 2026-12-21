@@ -467,6 +467,19 @@ S_CacheReserve(int bytes)
 	return true;
 }
 
+qboolean
+S_CacheAdmit(sfx_t *sfx, int bytes)
+{
+	if (!S_CacheReserve(bytes))
+	{
+		Com_Printf("WARNING: sound cache full, %s is silent\n", sfx->name);
+		sfx->refused = true;
+		return false;
+	}
+
+	return true;
+}
+
 void
 S_CacheRelease(int bytes)
 {
