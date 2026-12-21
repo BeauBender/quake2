@@ -451,3 +451,31 @@ S_VorbisDecoded(wavinfo_t *info, int frames)
 	/* the buffer is exactly the samples, 16 bit, from offset zero */
 	return S_WavinfoValid(info, (int)(samples * sizeof(short)));
 }
+
+/* the bytes counted by S_CacheReserve, of the sounds now cached */
+static long long s_cache_total;
+
+qboolean
+S_CacheReserve(int bytes)
+{
+	(void)bytes;
+	return true;
+}
+
+void
+S_CacheRelease(int bytes)
+{
+	(void)bytes;
+}
+
+long long
+S_CacheTotal(void)
+{
+	return s_cache_total;
+}
+
+void
+S_CacheFree(sfx_t *sfx)
+{
+	(void)sfx;
+}

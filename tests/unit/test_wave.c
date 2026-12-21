@@ -938,3 +938,76 @@ TEST(wave_vorbis_decoded_runs_wavinfo_valid)
 	T_CHECK(S_VorbisDecoded(&i, 500));
 	T_EQ_INT(i.samples, 500);
 }
+
+/* ---- the total sound cache (FIX410) ---- */
+
+TEST(wave_cache_total_bounded)
+{
+	int n = 0;
+	int bytes = S_CACHE_MAX_BYTES;
+
+	T_EQ_INT((int)S_CacheTotal(), 0);
+
+	/* sounds of the most one sound may hold, until the bound */
+	while (S_CacheReserve(bytes))
+	{
+		n++;
+		T_CHECK(n <= 8);
+		T_CHECK(S_CacheTotal() <= S_CACHE_TOTAL_MAX_BYTES);
+
+		if (n > 8)
+		{
+			break;
+		}
+	}
+
+	T_EQ_INT(n, S_CACHE_TOTAL_MAX_BYTES / S_CACHE_MAX_BYTES);
+	T_CHECK(S_CacheTotal() == S_CACHE_TOTAL_MAX_BYTES);
+
+	/* a refusal counts nothing, and a smaller sound is refused too */
+	T_CHECK(!S_CacheReserve(1));
+	T_CHECK(!S_CacheReserve(INT_MAX));
+	T_CHECK(!S_CacheReserve(-1));
+	T_CHECK(S_CacheTotal() == S_CACHE_TOTAL_MAX_BYTES);
+
+	/* a release makes room for as much as it gave back */
+	S_CacheRelease(4096);
+	T_CHECK(!S_CacheReserve(4097));
+	T_CHECK(S_CacheReserve(4096));
+
+	while (n-- > 0)
+	{
+		S_CacheRelease(S_CACHE_MAX_BYTES);
+	}
+
+	S_CacheRelease(4096);
+	T_EQ_INT((int)S_CacheTotal(), 0);
+
+	/* more released than counted does not go below 0 */
+	S_CacheRelease(100);
+	T_EQ_INT((int)S_CacheTotal(), 0);
+}
+
+TEST(wave_cache_free_releases_once)
+{
+	sfx_t sfx;
+	sfxcache_t *sc;
+
+	memset(&sfx, 0, sizeof(sfx));
+	sc = Z_Malloc(sizeof(sfxcache_t) + 1000);
+	sc->bytes = 1000;
+	T_CHECK(S_CacheReserve(1000));
+	T_CHECK(S_CacheReserve(500));
+	sfx.cache = sc;
+
+	S_CacheFree(&sfx);
+	T_CHECK(sfx.cache == NULL);
+	T_EQ_INT((int)S_CacheTotal(), 500);
+
+	/* a sound with no cache gives back nothing a second time */
+	S_CacheFree(&sfx);
+	T_EQ_INT((int)S_CacheTotal(), 500);
+
+	S_CacheRelease(500);
+	T_EQ_INT((int)S_CacheTotal(), 0);
+}
