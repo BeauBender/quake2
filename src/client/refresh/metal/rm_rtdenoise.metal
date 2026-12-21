@@ -182,7 +182,7 @@ rm_rtsun_denoise(texture2d<float, access::read> normal [[texture(1)]],
 			c.b = b.b;
 			c.a = b.a;
 			c = mtl_rtsun_light(c, m, (vis > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW, vis, nl, dv.sun[0], dv.sun[1],
-					dv.sun[2]);
+					dv.sun[2], dv.sun[3]);
 			light_out.write(float4(c.r, c.g, c.b, c.a), px);
 		}
 	}

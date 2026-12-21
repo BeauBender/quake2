@@ -46,8 +46,9 @@ me=ci-checks
 
 # MAKEFLAGS=-i or -n from the environment would turn a failing or empty
 # build in a check into success; GATE_PRE_PUSH_IN_IDENTITY_ENV and
-# GATE_TIMES are the local gate's own (scripts/test.sh), never a CI run's
-unset MAKEFLAGS GNUMAKEFLAGS MFLAGS GATE_PRE_PUSH_IN_IDENTITY_ENV GATE_TIMES
+# GATE_QUICK and GATE_TIMES are the local gate's own (scripts/test.sh), never a
+# CI run's (a nested run would take GATE_QUICK for its own quick stage, FIX304)
+unset MAKEFLAGS GNUMAKEFLAGS MFLAGS GATE_PRE_PUSH_IN_IDENTITY_ENV GATE_QUICK GATE_TIMES
 # only the selection below leaves a check's mutants out. The names come
 # from the shell's own set, no command found on PATH; a line that is not
 # one whole name of that shape is skipped. POSIX: dash refuses bash's

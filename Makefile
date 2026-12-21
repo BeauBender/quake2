@@ -1240,6 +1240,12 @@ $(BUILDDIR)/ref_metal/%.o: %.c
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) -c $(CFLAGS) $(REFMETAL_DEPFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
 
+# rm_sdl.c asks UIKit for the corner-aware insets on iPhone and iPad (common/rm_safe_window.h), so it is Objective-C in
+# the iOS mode: there, and on tvOS and visionOS too, which do not need it
+ifeq ($(IOS_MODE),1)
+$(BUILDDIR)/ref_metal/src/client/refresh/metal/rm_sdl.o : CFLAGS += -x objective-c
+endif
+
 $(BUILDDIR)/ref_metal/%.o: %.m
 	@if [ -z $(QUIET) ]; then\
 		echo "===> CC $<";\
@@ -1377,6 +1383,7 @@ CLIENT_OBJS_ := \
 	src/client/cl_inventory.o \
 	src/client/cl_keyboard.o \
 	src/client/keybind.o \
+	src/client/perfdisplay.o \
 	src/client/cl_lights.o \
 	src/client/cl_main.o \
 	src/client/cl_md5import.o \
@@ -1397,6 +1404,7 @@ CLIENT_OBJS_ := \
 	src/client/input/padmap.o \
 	src/client/input/touch.o \
 	src/client/menu/menu.o \
+	src/client/menu/optdisplay.o \
 	src/client/menu/optimize.o \
 	src/client/menu/optsearch.o \
 	src/client/menu/qmenu.o \
@@ -2111,6 +2119,8 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/input/padmap.o \
 	$(TESTDIR)/src/client/input/touch.o \
 	$(TESTDIR)/src/client/keybind.o \
+	$(TESTDIR)/src/client/perfdisplay.o \
+	$(TESTDIR)/src/client/menu/optdisplay.o \
 	$(TESTDIR)/src/client/menu/optimize.o \
 	$(TESTDIR)/src/client/menu/optsearch.o \
 	$(TESTDIR)/src/client/menu/rtpreset.o \
