@@ -32,6 +32,9 @@
 # matcher dropped, the column-0 rule dropped, the stoplist dropped, the reader
 # limit dropped, the header rule dropped. The mutant copy is executable, so it
 # runs. A mutant that passes the cases is a case that does not test its matcher.
+# Two mutants of the check itself: the range case's unset dropped must fail
+# (scrub), and the decoy variables back as prefix assignments with the clear at
+# the top dropped must fail (caller).
 # No network, no build, no lock; needs git.
 set -u
 # scrub: clears every git variable a hook exports (the list of check-ci-map.sh), so the
