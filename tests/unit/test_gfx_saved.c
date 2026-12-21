@@ -13,6 +13,7 @@
  * with no flags; M_Init's registration archives it, so the next quit
  * writes it again. A server line may not set it (cvar_playeronly), or a
  * server's numbers would come back as the player's on "restore".
+ * The file also holds the s_sdldriver tests (FIX408).
  *
  * =======================================================================
  */
@@ -75,21 +76,33 @@ TEST(gfx_saved_refused_from_server)
 /*
  * FIX408: s_sdldriver picks SDL's audio driver at every audio init, and
  * "disk" writes an unbounded sdlaudio.raw in the working directory, so a
- * server's line may not set it, by set, seta or sets; the player's may.
+ * server's line may not set it. The engine has no seta, sets or cycle; the
+ * ways a line writes a cvar are set (three or four arguments, flag a or
+ * s), the bare name with a value and toggle with values. Each line runs
+ * alone, from a reset console, and must leave the value and print the
+ * refusal. The player's may (below).
  */
-TEST(sdldriver_refused_from_server)
+static void
+sdldriver_server_line(const char *line)
 {
 	SZ_Clear(&cmd_text);
 	Cvar_Get("s_sdldriver", "auto", CVAR_ARCHIVE);
 	Cvar_Set("s_sdldriver", "auto");
 	t_console_reset();
-	Cbuf_AddServerText("set s_sdldriver disk\n");
-	Cbuf_AddServerText("seta s_sdldriver disk\n");
-	Cbuf_AddServerText("sets s_sdldriver disk\n");
+	Cbuf_AddServerText(line);
 	Cbuf_Execute();
 	T_EQ_STR(Cvar_VariableString("s_sdldriver"), "auto");
 	T_CONSOLE_HAS("s_sdldriver may not be set by the server.");
 	SZ_Clear(&cmd_text);
+}
+
+TEST(sdldriver_refused_from_server)
+{
+	sdldriver_server_line("set s_sdldriver disk\n");
+	sdldriver_server_line("set s_sdldriver disk a\n");
+	sdldriver_server_line("set s_sdldriver disk s\n");
+	sdldriver_server_line("s_sdldriver disk\n");
+	sdldriver_server_line("toggle s_sdldriver auto disk\n");
 }
 
 TEST(sdldriver_player_can_set)

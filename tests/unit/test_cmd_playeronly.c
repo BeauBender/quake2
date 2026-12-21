@@ -235,7 +235,8 @@ TEST(cmd_playeronly_refused_add_still_marks)
  */
 
 /* the lines traced before the change, as the commands printed them;
-   vid_preset_saved (TASK354) is later and prints the same cvar line */
+   vid_preset_saved (TASK354) and s_sdldriver (FIX408) are later and print
+   the same cvar line */
 static const struct
 {
 	const char *kind, *name, *arg1, *line;
