@@ -151,6 +151,11 @@
 #                               the command's group stopped (the watcher
 #                               with it), a KILL to the grant frees its
 #                               display unit at once
+#               watcher-missing a command never runs without its watcher:
+#                               at the highest open-file limit that leaves
+#                               the command unrun, one descriptor short of
+#                               the watcher's pipe, the grant says it
+#                               cannot watch the group and runs nothing
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
@@ -1128,7 +1133,29 @@ c_watcher_drops() {
 	stopped=
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group watcher-drops"
+# the command waits for the watcher (FIX314): the grant is run under open-file
+# limits from 3 up, each with a state of its own, until its command runs.
+# Under the limit just below that one, the grant had every descriptor but
+# the last for the watcher's pipe: the command must not have run, and the
+# grant must say it cannot watch the command's group. A command that does
+# not wait for the watcher runs there, with none (and the limit below says
+# only that the command cannot run).
+c_watcher_missing() {
+	_n=2 _ran=
+	while [ -z "$_ran" ] && [ "$_n" -lt 64 ]; do
+		_n=$((_n + 1))
+		mkdir -m 700 "${cd:?}/s$_n" || fail "cannot make a state of the watcher-missing case"
+		(ulimit -n "$_n" && exec "$G" --dir "${cd:?}/s$_n" --needs display --wait "$BOUND" -- /bin/sh -c 'echo ran') \
+			> "${cd:?}/o$_n" 2>&1 < /dev/null 4<&- 5<&- 6<&- 7<&- 8<&-
+		! grep -qx ran "${cd:?}/o$_n" || _ran=1
+	done
+	[ -n "$_ran" ] || bad "the command did not run under an open-file limit of 64 (it said '$(tr '\n' ' ' < "${cd:?}/o$_n")')"
+	_l=$((_n - 1))
+	grep -q "^grant: cannot watch the command's group, so it is not run$" "${cd:?}/o$_l" ||
+		bad "a command ran without its watcher: under the open-file limit $_l, one below the lowest that runs it, the grant did not refuse it for want of a watcher (it said '$(tr '\n' ' ' < "${cd:?}/o$_l")')"
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group watcher-drops watcher-missing"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -1460,6 +1487,8 @@ if [ -z "$mskip" ]; then
 		's/^		kill(-pgid, SIGKILL);$/		(void)0;/'
 	mutant watcher-keeps watcher-drops "the display unit was still held after the holder was ended with KILL and its command's group stopped" \
 		's/^		if (fd != a \&\& fd != b \&\& fd != dirfd(d))$/		if (fd == -1)/'
+	mutant no-go-wait watcher-missing "a command ran without its watcher" \
+		's/^		while ((gn = read(go\[0\], \&gc, 1)) < 0 \&\& errno == EINTR)$/		while ((gn = sizeof(gc)) < 0 \&\& errno == EINTR)/'
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi
