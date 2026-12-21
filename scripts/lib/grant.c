@@ -757,26 +757,73 @@ stop_group(pid_t pgid)
 }
 
 /*
+ * closes every descriptor of this process but a and b, from the list in
+ * /dev/fd (its own descriptor for the list kept until the end), so the
+ * cost is the descriptors open, not the size of the table; the whole
+ * table when /dev/fd cannot be listed (FIX314)
+ */
+static void
+keep_only(int a, int b)
+{
+	DIR *d;
+	struct dirent *e;
+	int fd, max;
+
+	if ((d = opendir("/dev/fd")) == NULL)
+	{
+		max = getdtablesize();
+		for (fd = 0; fd < max; fd++)
+		{
+			if (fd != a && fd != b)
+			{
+				close(fd);
+			}
+		}
+		return;
+	}
+	while ((e = readdir(d)) != NULL)
+	{
+		if (e->d_name[0] < '0' || e->d_name[0] > '9')
+		{
+			continue;
+		}
+		fd = atoi(e->d_name);
+		if (fd != a && fd != b && fd != dirfd(d))
+		{
+			close(fd);
+		}
+	}
+	closedir(d);
+}
+
+/*
  * The watcher of cmd's group (FIX314): a process in that group that holds
  * the read end of a pipe whose write end only this program holds
- * (close-on-exec, and made after cmd was started, so cmd never has it).
+ * (close-on-exec, and made after cmd was forked, so cmd never has it).
  * The kernel closes that end when this program ends, however it ends (KILL
  * included); the watcher's read then sees the end at once and it KILLs the
  * group, itself with it. Being a member, it keeps the group's id from
  * going to another group while it waits, and cannot outlive the group it
  * KILLs. It is no child of cmd or of this program (the child that starts
- * it ends at once and is reaped here), so neither waits for it; it holds
- * no other descriptor (none of the units, the holder file or the caller's
- * output), and every signal is at its default with nothing blocked, so the
- * TERM of the group's stop ends it with the rest. Called with every
- * signal blocked; a watcher that cannot join the group ends.
+ * it ends at once and is reaped here), so neither waits for it.
+ * cmd waits, before its exec, for one byte on the pipe go, and only the
+ * watcher sends it: first the watcher closes every descriptor it has but
+ * the read end and go (none of the units, the holder file, the events or
+ * the caller's output stay open in it), then it joins the group, sets
+ * every signal to its default with nothing blocked (so the TERM of the
+ * group's stop ends it with the rest), and only then sends the byte and
+ * closes go. So cmd never runs before the watcher is in its group and
+ * holds nothing of the grant, at any load. A watcher that cannot be
+ * started, or cannot join the group, sends nothing; cmd then reads the
+ * end of go (this program closes its own end once the watcher is forked)
+ * and exits 127 without running. Called with every signal blocked.
  */
 static void
-watch_group(pid_t pgid)
+watch_group(pid_t pgid, int go)
 {
-	int p[2], fd, max;
+	int p[2], s;
 	pid_t w;
-	char c;
+	char c = 'g';
 	sigset_t none;
 
 	if (pgid <= 1 || pipe(p) != 0)
@@ -791,27 +838,24 @@ watch_group(pid_t pgid)
 		{
 			_exit(0);
 		}
+		keep_only(p[0], go);
 		if (setpgid(0, pgid) != 0)
 		{
 			_exit(0);
 		}
-		max = getdtablesize();
-		for (fd = 0; fd < max; fd++)
+		for (s = 1; s < NSIG; s++)
 		{
-			if (fd != p[0])
+			if (s != SIGKILL && s != SIGSTOP)
 			{
-				close(fd);
-			}
-		}
-		for (fd = 1; fd < NSIG; fd++)
-		{
-			if (fd != SIGKILL && fd != SIGSTOP)
-			{
-				signal(fd, SIG_DFL);
+				signal(s, SIG_DFL);
 			}
 		}
 		sigemptyset(&none);
 		sigprocmask(SIG_SETMASK, &none, NULL);
+		while (write(go, &c, 1) < 0 && errno == EINTR)
+		{
+		}
+		close(go);
 		while (read(p[0], &c, 1) != 0 && errno == EINTR)
 		{
 		}
@@ -1303,6 +1347,9 @@ main(int argc, char **argv)
 	unsigned char rnd[8];
 	sigset_t all, unblk, was, stops;
 	pid_t pid = -1, pgid = 0;
+	int go[2] = { -1, -1 };
+	ssize_t gn = 0;
+	char gc;
 	siginfo_t si, si2;
 
 	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
@@ -1514,22 +1561,40 @@ main(int argc, char **argv)
 	 */
 	sigfillset(&all);
 	sigprocmask(SIG_BLOCK, &all, &was);
-	if (!g_stop && (pid = fork()) == 0)
+	if (!g_stop && pipe(go) != 0)
+	{
+		go[0] = go[1] = -1;
+	}
+	(void)fcntl(go[0], F_SETFD, FD_CLOEXEC);
+	(void)fcntl(go[1], F_SETFD, FD_CLOEXEC);
+	if (!g_stop && go[0] >= 0 && (pid = fork()) == 0)
 	{
 		setpgid(0, 0);
+		/* the watcher's byte, with every signal still blocked; its end (no byte): no watcher, cmd does not run */
+		close(go[1]);
+		while ((gn = read(go[0], &gc, 1)) < 0 && errno == EINTR)
+		{
+		}
+		if (gn != 1)
+		{
+			dprintf(2, "grant: cannot watch the command's group, so it is not run\n");
+			_exit(127);
+		}
 		signals_for_cmd(1);
 		execvp(argv[0], argv);
 		dprintf(2, "grant: cannot run the command\n");
 		_exit(127);
 	}
+	close(go[0]);
 	if (pid > 0)
 	{
-		/* here too, so the group is there whichever side runs first (EACCES once cmd has run exec) */
+		/* here too, so the group is there for the watcher to join */
 		(void)setpgid(pid, pid);
 		g_child = pid;
 		pgid = pid;
-		watch_group(pgid);
+		watch_group(pgid, go[1]);
 	}
+	close(go[1]);
 	sigprocmask(SIG_SETMASK, &was, NULL);
 	status = 127;
 	if (pid > 0)
