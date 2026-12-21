@@ -858,6 +858,78 @@ CL_UpscaleProgress(char *out, size_t size)
 	return 1;
 }
 
+/*
+ * The size of the source name from its header, checked as the run's load
+ * checks it (CL_UpscaleWalPixels, CL_UpscalePcxSize): 1 with w and h; 0
+ * when the run refuses it or it cannot be opened. Only the header is
+ * read: both checks look at the header alone and at the file's length,
+ * which is passed whole.
+ */
+static int
+CL_UpscaleSourceSize(const char *name, int *w, int *h)
+{
+	unsigned char head[sizeof(miptex_t) + sizeof(pcx_t)];
+	fileHandle_t f;
+	size_t ofs;
+	int len, k, ok = 0;
+
+	for (k = 0; k < UPSCALE_KINDS; k++)
+	{
+		if (CL_UpscaleIsSource(CL_UpscaleKind(k), name))
+		{
+			break;
+		}
+	}
+
+	len = FS_FOpenFile(name, &f, false);
+
+	if ((k == UPSCALE_KINDS) || (len <= 0) || !f)
+	{
+		if (f)
+		{
+			FS_FCloseFile(f);
+		}
+
+		return 0;
+	}
+
+	memset(head, 0, sizeof(head));
+
+	if (FS_Read(head, (len < (int)sizeof(head)) ? len : (int)sizeof(head), f) > 0)
+	{
+		ok = CL_UpscaleKind(k)->wal ?
+			CL_UpscaleWalPixels(head, (size_t)len, w, h, &ofs) :
+			CL_UpscalePcxSize(head, (size_t)len, w, h);
+	}
+
+	FS_FCloseFile(f);
+
+	return ok;
+}
+
+/*
+ * The most bytes a w by h source scaled factor times is written as, for
+ * any backend: the scanlines of its RGBA8 PNG, 4 bytes a texel and a
+ * filter byte a row; 1/256 of them more for deflate's stored blocks (5
+ * bytes each 65535), which an encoder falls back to when the pixels do
+ * not compress, and the IDAT chunks' headers (12 bytes each 8192 or
+ * more), together under 1/600; and 1024 bytes a file for the signature,
+ * IHDR, the zlib wrapper, IEND and what else an encoder adds (ImageIO's
+ * sRGB and eXIf: about 160 bytes in all, docs/runbook/FIX391.md). An
+ * encoder that compresses writes less. The disk keeps a file in whole
+ * blocks, so the bound is rounded up to block bytes.
+ */
+static unsigned long long
+CL_UpscalePlanBytes(int w, int h, int factor, unsigned long long block)
+{
+	unsigned long long ow = (unsigned long long)w * factor;
+	unsigned long long oh = (unsigned long long)h * factor;
+	unsigned long long raw = oh * (4 * ow + 1);
+	unsigned long long most = raw + raw / 256 + 1024;
+
+	return (most + block - 1) / block * block;
+}
+
 int
 CL_UpscaleRunning(void)
 {
@@ -869,6 +941,8 @@ CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 {
 	strlist_t sources;
 	upscale_count_t n;
+	/* the disk's block, when statvfs does not tell it */
+	unsigned long long block = 4096;
 	int i;
 #ifndef _WIN32
 	struct statvfs fs;
@@ -876,36 +950,55 @@ CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 
 	memset(plan, 0, sizeof(*plan));
 	memset(&n, 0, sizeof(n));
-	CL_UpscaleSources(&sources, &n);
-
-	for (i = 0; i < sources.num; i++)
-	{
-		char outname[MAX_QPATH], path[MAX_OSPATH];
-		int len;
-
-		/* as CL_UpscaleOne names it, and as CL_UpscaleWriteOut decides first */
-		if (!CL_UpscaleOutName(sources.data[i], outname, sizeof(outname)) ||
-			!CL_UpscaleOutPath(FS_Gamedir(), outname, path, sizeof(path)) ||
-			(CL_UpscaleAction(CL_UpscaleEntryKind(path), force) != UPSCALE_WRITE))
-		{
-			continue;
-		}
-
-		/* a NULL buffer: the size only, nothing read */
-		len = FS_LoadFile(sources.data[i], NULL);
-		plan->files++;
-		plan->bytes += (len > 0) ? (unsigned long long)len * factor * factor : 0;
-	}
-
-	StrList_Free(&sources);
 
 #ifndef _WIN32
 	if (statvfs(FS_Gamedir(), &fs) == 0)
 	{
 		plan->freebytes = (unsigned long long)fs.f_bavail * fs.f_frsize;
 		plan->freeknown = 1;
+
+		if (fs.f_frsize > 0)
+		{
+			block = fs.f_frsize;
+		}
 	}
 #endif
+
+	CL_UpscaleSources(&sources, &n);
+
+	for (i = 0; i < sources.num; i++)
+	{
+		char outname[MAX_QPATH], path[MAX_OSPATH];
+		upscale_action_t action;
+		int w, h;
+
+		/* as CL_UpscaleOne names it: a name it refuses is counted, no bytes */
+		if (!CL_UpscaleOutName(sources.data[i], outname, sizeof(outname)) ||
+			!CL_UpscaleOutPath(FS_Gamedir(), outname, path, sizeof(path)))
+		{
+			plan->files++;
+			continue;
+		}
+
+		/* as CL_UpscaleWriteOut decides first: skipped, refused or written */
+		action = CL_UpscaleAction(CL_UpscaleEntryKind(path), force);
+
+		if (action == UPSCALE_SKIP)
+		{
+			continue;
+		}
+
+		plan->files++;
+
+		/* a source the run's load refuses writes nothing */
+		if ((action == UPSCALE_WRITE) &&
+			CL_UpscaleSourceSize(sources.data[i], &w, &h))
+		{
+			plan->bytes += CL_UpscalePlanBytes(w, h, factor, block);
+		}
+	}
+
+	StrList_Free(&sources);
 }
 
 int

@@ -390,11 +390,17 @@ the item is greyed with that run's reason afterwards.
 
 A backend item opens a confirm page first. It says how many files the
 run would write (those not there yet, or all of them when "write again"
-is yes), about how much disk space they need (the sources' sizes times
-the factor squared, which errs high: PNG compresses), how much is free
-where they are written, and that it can take minutes. `start` runs the
-command; it is greyed, with both sizes, when they need more than is
-free. `back` returns. While the run goes, a progress page shows its
+is yes; a source the run refuses is counted too), the most disk space
+they can need, how much is free where they are written, and that it
+can take minutes. `start` runs the command; it is greyed, with both
+sizes, when they need more than is free. `back` returns. The space
+needed is an upper bound, worked out from each source's width and
+height at the factor: 4 bytes a pixel and one a row, the PNG's image
+data when its pixels do not compress at all, then 1/256 of that for
+its deflate blocks and chunk headers, and 1024 bytes a file for the
+PNG's other chunks, each file rounded up to whole blocks of the disk.
+An image that compresses is written smaller.
+While the run goes, a progress page shows its
 progress; Escape, or `cancel`, stops it after the texture it is on, as
 `upscale_cancel` does. When it ends the page shows the end lines (what
 was written, or why it stopped) and, when a file was written, that with
