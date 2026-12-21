@@ -125,10 +125,10 @@ decoycase() {
 		git init -q . && printf '%s\n' decoy > a.txt && git add a.txt &&
 			git -c user.name=t -c user.email=t@t commit -q -m decoy
 	) || { echo "(scrub) the decoy repository could not be made"; return; }
-	b=$(cd "$dc" && git rev-parse HEAD && git ls-files -s)
+	b=$(cd "$dc" && git rev-parse HEAD && cksum "$dc/.git/index")
 	mktree "$tmp/dc-tree" "$root/scripts/readers-of.sh"
 	r=$(scrub=$1 GIT_DIR="$dc/.git" GIT_WORK_TREE="$dc" GIT_INDEX_FILE="$dc/.git/index" cases "$tmp/dc-tree" 2>&1)
-	a=$(cd "$dc" && git rev-parse HEAD && git ls-files -s)
+	a=$(cd "$dc" && git rev-parse HEAD && cksum "$dc/.git/index")
 	[ -z "$r" ] || echo "(scrub) with GIT_DIR naming a decoy the range case failed: $(printf '%s' "$r" | head -3 | tr '\n' ' ')"
 	[ "$a" = "$b" ] || echo "(scrub) with GIT_DIR naming a decoy the decoy's HEAD or index changed"
 	rm -rf "${tmp:?}/dc-tree" "${tmp:?}/decoy"
