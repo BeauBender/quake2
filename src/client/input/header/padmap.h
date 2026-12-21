@@ -15,7 +15,7 @@
  * =======================================================================
  *
  * The controller's default mapping and the names printed on its buttons
- * (TASK333). Pure C, no SDL: sdl3.c says what is connected, cl_keyboard.c
+ * (TASK333). Pure C, no SDL: sdl3.c says what is connected, keybind.c
  * writes the bindings, the unit tests check the tables.
  *
  * =======================================================================
@@ -35,18 +35,18 @@ int PadMap_Default(int i, int *key, const char **cmd);
 const char *PadMap_DefaultFor(int key);
 
 /*
+ * The keys the iOS touch overlay presses, the ones its first start binds:
+ * *keys gets the list, in the order they are bound, and the count is
+ * returned. Each has a row in the default mapping.
+ */
+int PadMap_TouchKeys(const int **keys);
+
+/*
  * Whether no controller button is bound by the person: every gamepad key,
  * the _ALT ones included, is unbound (NULL or empty) or holds exactly its
  * own default command. bindings has K_LAST entries.
  */
 int PadMap_Untouched(char *const *bindings);
-
-/*
- * Whether the default mapping fills the unbound controller keys now:
- * joy_autobind is on (autobind), the controller opened is a physical one,
- * not the iOS touch pad (physical), and PadMap_Untouched holds.
- */
-int PadMap_AutoWanted(int autobind, int physical, char *const *bindings);
 
 /*
  * The name printed on key (a gamepad key, not an _ALT one) in the label

@@ -231,10 +231,14 @@ A controller works as soon as it is connected, on macOS and on the Apple
 devices. The left stick moves and the right stick looks (`joy_layout`),
 and Start (Menu, Options) opens the game menu. The first time a
 physical controller is opened while none of its buttons is bound by the
-person, the buttons below that are unbound get these commands, and
-`joy_autobind` turns to `0` (*040_cvarlist.md*), so a button unbound on
-purpose later stays unbound. A binding is never replaced; a button that
-already holds its own default does not count as the person's. The
+person, the buttons below that are unbound get these commands. This
+reads the person's own bindings, the ones `config.cfg` saves, not the
+ones in effect: a server's `unbindall` does not make a button unbound. A
+button a server bound keeps the server's binding. Either way, whether
+the commands were written or not, `joy_autobind` turns to `0`
+(*040_cvarlist.md*) when that controller is opened, so a button unbound
+on purpose later stays unbound. A binding is never replaced; a button
+that already holds its own default does not count as the person's. The
 bindings are saved in `config.cfg` like any other. The table is in
 *src/client/input/padmap.c* and unit-tested (*tests/unit/test_padmap.c*).
 
@@ -480,8 +484,9 @@ Makefile. `make ios_objects` builds the objects alone.
 transparent and a console background, made from formulas, no id
 Software data), runs it on a simulator device it creates and deletes
 again, and checks from the engine's own log and frame that `ref_metal`
-reached the console, that the simulator's screenshot of the screen's
-safe area is that frame pixel for pixel (so a stretched, cropped or
+reached the console, that the simulator's screenshot of the screen
+is that frame pixel for pixel (on the Apple TV and the Apple Vision Pro
+the screen's safe area is; so a stretched, cropped or
 shifted picture fails), and that the app quit through its own quit
 path. It writes the build and the logs to
 DIR, which must be outside the checkout; the app's data and write
@@ -660,7 +665,7 @@ printed. A line of `codesign` is printed only when it is one of a few known
 messages that name no certificate, with the identity replaced by
 `<identity>`. Of a failing `devicectl` (or `make`, see below) up to five
 lines are printed, with the scratch directory, the home directory, the team
-and the device replaced by `<scratch>`, `<home>`, `<team>` and `<device>`.
+(in `deploy` only) and the device replaced by `<scratch>`, `<home>`, `<team>` and `<device>`.
 The script's messages name paths relative to the repository.
 
 `install` and `launch` take the device's identifier as `xcrun devicectl
@@ -702,8 +707,10 @@ scripts/ios-device.sh deploy --renew-profile
   `IOS_TEAM`, when that is set), lists the device and has not expired. Without one it ends, unless `--renew-profile`
   is given: then Xcode makes one, which **registers the device with your
   developer team**; the script says so before it starts. When that fails, the
-  script names the cause if it knows it; it does not print Xcode's own text,
-  which may name your certificate, but the command that shows it. Xcode needs your
+  script names the cause if it knows it, and after every cause, not only an
+  unknown one, it prints the command that shows Xcode's own text, which may
+  name your certificate and so is not printed; the command works on a copy of
+  `stuff/ios/profile-app`. Xcode needs your
   Apple account in its settings (Accounts) for that. A profile that still
   fits is used as it is, with or without the option. `--profile`
   (`IOS_PROFILE`) names a file to use instead.
@@ -839,25 +846,30 @@ pointer reaches the edge (*docs/runbook/FIX374.md*).
 
 The iPhone Duo is a foldable with an outer and a larger inner display. The
 window follows a change of its size or of its safe area (the part of the
-screen clear of the sensor housing, the status bar and the home indicator)
-while the game runs, with no `vid_restart`: the drawable, the 3D view, the
-HUD, the console, the menus and the touch controls are laid out again on
-the next frame, and each inset is taken on its own, since the two sides
-need not be equal. The view is never narrower than `fov` across, so in a
-tall window the whole 4:3 view stays in the picture and more shows above
-and below it (*docs/runbook/TASK172.md*). The same path runs on an iPad
-when the home indicator's inset moves after a turn between the two
+screen clear of the sensor housing, the status bar, the home indicator and,
+from iOS 26, the rounded corners, *docs/runbook/FIX421.md*) while the game
+runs, with no `vid_restart`: the drawable, the 3D view, the HUD, the
+console, the menus and the touch controls are laid out again on the next
+frame. Each of the system's insets is taken on its own, since the two sides
+need not be equal. Only the move for the rounded corners ties them
+together: both sides go in by the smaller of the two that the system asks
+for, unless the safe area has a side further in already, and the top and
+the bottom go in as far. The view is never narrower than `fov` across, so
+in a tall window the whole 4:3 view stays in the picture and more shows
+above and below it (*docs/runbook/TASK172.md*). The same path runs on an
+iPad when the home indicator's inset moves after a turn between the two
 landscape orientations.
+
+On 2026-12-19 the iPhone Duo simulator with iOS 27.3 was unfolded and then
+folded with the game running, through Xcode 27.3's device tools. The game
+moved to the other display each time and filled it, with no restart
+(*docs/runbook/TASK352.md*). The simulator with iOS 27.2 cannot be folded
+this way: the same command answers that the device has no hinge.
 
 Not supported yet:
 
-* A fold has not been shown on the simulator or a device. The simulator
-  has no fold command and puts the app on the outer display. What was
-  checked is the path a fold shares with a rotation (TASK172, TASK239).
-* The game sees one display. Moving to the inner display when the outer
-  one powers off, and a crash of the system's home screen when the second
-  display powers on under the game, are card
-  [#581](https://github.com/BeauBender/quake2/issues/581).
+* A fold has not been shown on a real device (card
+  [#1182](https://github.com/BeauBender/quake2/issues/1182)).
 * The app does not turn to portrait. *Info.plist* lists the two landscape
   orientations and the view controller allows only the window's own aspect
   (card [#795](https://github.com/BeauBender/quake2/issues/795)).

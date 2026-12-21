@@ -22,6 +22,8 @@
 #ifndef CL_MENU_VIDRULES_H
 #define CL_MENU_VIDRULES_H
 
+#include <stddef.h>   /* size_t, so the header stands alone (the parity tests copy it) */
+
 typedef enum
 {
 	VIDREF_UNKNOWN,
@@ -323,9 +325,11 @@ int VidRules_RTWanted(int i, const char *renderer, int available, float presenta
  * a view number). VidRules_ViewAsked:
  * whether view is asked as rm_rtfx_show_asked counts it: its _show value
  * show asks and its effect is wanted (sw read as VidRules_RTWantedAB
- * reads it); the direct light's only under Ray traced in force. The sun
- * also needs a map with sky (RM_RTSun_SkyOk), which the menu cannot see:
- * it counts the sun as on a map with sky.
+ * reads it); the direct light's only under Ray traced in force. FIX416:
+ * the sun also needs a map with sky (RM_RTSun_SkyOk); sun_sky of
+ * VidRules_EffectsWanted, VidRules_EffectsOffByAB and VidRules_ViewAsked
+ * is the renderer's answer for the map in view (the read-only cvar
+ * r_rt_sun_sky), 1 where there is none.
  * VidRules_MetalFXDecidedDn's show_asked is 1 when one of the views is
  * asked; the denoised scaler then reads the player's, and Ray traced's
  * scaler off.
@@ -334,14 +338,14 @@ int VidRules_RTWanted(int i, const char *renderer, int available, float presenta
 enum { VIDRT_VIEW_SHADOWS, VIDRT_VIEW_SUN, VIDRT_VIEW_AO, VIDRT_VIEW_WATER, VIDRT_VIEW_DIRECT };
 int VidRules_RTWantedAB(int i, const char *renderer, int available, float presentation, const char *ab_spec, float user);
 int VidRules_EffectsWanted(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
-	int *over);
+	int *over, int sun_sky);
 const char *VidRules_EffectsOffByAB(const char *renderer, int available, float presentation, const char *ab_spec,
-	const float *sw);
+	const float *sw, int sun_sky);
 const char *VidRules_ViewCvar(int view);
 const char *VidRules_ViewSwitch(int view);
 int VidRules_ShowRead(float v);
 int VidRules_ViewAsked(int view, const char *renderer, int available, float presentation, const char *ab_spec, float sw,
-	float show);
+	float show, int sun_sky);
 vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
 
 /*
@@ -558,41 +562,6 @@ vidrule_t VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in
  */
 int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
 
-/*
- * The performance display (TASK334): one item of the video menu and the
- * command perfdisplay_next, over two cvars that keep their own meaning:
- * cl_showfps (0 to 3, the frame counter cl_screen.c draws) and metal_hud
- * (1 shows Apple's Metal performance HUD on ref_metal's layer, any other
- * value is off, as rm_main.c reads it). The item's four values: off
- * (cl_showfps 0, metal_hud 0), FPS (1, 0), FPS with details (3, 0) and
- * Metal HUD (0, 1). Choosing a value that can be chosen writes both
- * cvars, so the item shows what they hold, read as drawn: metal_hud 1
- * reads as Metal HUD whatever cl_showfps is, else cl_showfps 1 as FPS,
- * from 2 up as FPS with details, and any other value, which
- * SCR_Framecounter draws nothing for (1.5, say), as off. The one
- * exception: off ref_metal the item may rest on the greyed Metal HUD,
- * which writes nothing, while the cvars still hold the value before it;
- * it stays there so its status bar shows why, and the next value or the
- * menu's next opening reads the cvars again.
- */
-#define VIDPERF_OFF 0
-#define VIDPERF_FPS 1
-#define VIDPERF_DETAILS 2
-#define VIDPERF_HUD 3
-#define VIDPERF_COUNT 4
-
-int VidRules_PerfIndex(float showfps, float hud);   /* metal_hud as rm_hud_mode reads it */
-/* the name of value index as the menu and perfdisplay_next show it, NULL out of range */
-const char *VidRules_PerfName(int index);
-/* the cvars of value index; an index out of range is off */
-void VidRules_PerfValues(int index, float *showfps, float *hud);
-/* whether value index can be chosen under renderer, and the reason when
-   not: the Metal HUD is ref_metal's only; an index out of range is greyed */
-vidrule_t VidRules_PerfMode(int index, const char *renderer);
-/* the value after index that can be chosen, in the order of the values,
-   back to off after the last; an index out of range steps from off */
-int VidRules_PerfNext(int index, const char *renderer);
-
 int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
 /* TASK332: rt_preset load of preset name, but only the given set's rows (the optimizer's keep: what B showed of
    them); the other rows stay as they are. 0, with a line, when the set is refused */
@@ -692,5 +661,53 @@ void Optimize_FromMenu(void);
 void Optimize_SetShow(void (*show)(void));
 int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]);
 int Optimize_Choose(int choice);
+
+/*
+ * The graphics presets (TASK354): Performance, Balanced and Quality, the
+ * first item of the video menu. One table in vidrules.c, a row per cvar
+ * and a column per preset, is every value a preset sets; a NULL cell is a
+ * cvar that preset leaves alone. restart is 1 for a cvar the renderer
+ * reads only at vid_restart.
+ *
+ * VidRules_GfxValue: the value preset p writes to row i on this device:
+ * where it has no ray tracing (available 0, r_rt_available) the Ray
+ * traced presentation reads as stock (capability is the only limit,
+ * decision 0014). VidRules_GfxMatch: the preset whose every value the
+ * cvars hold (values[i] is row i's cvar as a string; numbers compared
+ * as numbers), VIDGFX_CUSTOM when none. VidRules_GfxPreset: the item's
+ * rule for preset -1, else the note of preset p (greyed only off Metal).
+ *
+ * The player's own values, kept before a preset is first applied, are
+ * one string (vid_preset_saved), "<cvar>=<value>" per row, space
+ * separated. VidRules_GfxSaveText writes it; VidRules_GfxSavedValue reads
+ * row i's value back, 0 when the text holds none for it or holds one that
+ * is not a number (a server cannot set the cvar, but the read-back
+ * takes numbers only, and only for the table's cvars, all the same).
+ */
+#define VIDGFX_PERFORMANCE 0
+#define VIDGFX_BALANCED 1
+#define VIDGFX_QUALITY 2
+#define VIDGFX_CUSTOM 3
+#define VIDGFX_COUNT 3          /* the presets; VIDGFX_CUSTOM is the menu's fourth entry */
+#define VIDGFX_SAVED_CVAR "vid_preset_saved"
+#define VIDGFX_VALUELEN 16
+
+typedef struct
+{
+	const char *cvar;
+	int restart;
+	const char *value[VIDGFX_COUNT];
+} vidgfx_row_t;
+
+int VidRules_GfxNum(void);
+const vidgfx_row_t *VidRules_GfxRow(int i);
+/* "Performance" to "Custom" for 0 to VIDGFX_CUSTOM, NULL past it */
+const char *VidRules_GfxName(int p);
+const char *VidRules_GfxValue(int p, int i, int available);
+int VidRules_GfxMatch(const char *const *values, int available);
+vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available);
+/* 1 and the text written; 0, nothing written, when it does not fit len */
+int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
+int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
 
 #endif

@@ -44,6 +44,7 @@
 #import <UIKit/UIKit.h>
 #endif
 
+#include <math.h>
 #include <os/lock.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -1004,42 +1005,108 @@ rmb_hdr_on(void)
 	return rmb_hdr_layer;
 }
 
-/*
- * The display's headroom now and its potential (the plan's section 2.4),
- * below 0 for none. iOS and iPadOS (FIX259): UIScreen's currentEDRHeadroom
- * and potentialEDRHeadroom (iOS 16), of the screen of the window the layer
- * is shown in (the layer's view, its window scene's screen: never
- * UIScreen.main, tests/check-ios-screen.sh), -1 while the layer has no view,
- * window or scene yet. On macOS (NSScreen) and elsewhere there is no reader
- * yet and the headroom is unavailable. With none, the peak in force is 1.0
- * (mtl_hdr_peak) and r_hdr 1 is shown at SDR white.
- */
-void
-rmb_hdr_headroom(float *now, float *potential)
+#if TARGET_OS_OSX
+/* the value of a key the object has, nil when it has none (so a key the OS lacks reads unavailable, never throws) */
+static id
+rmb_hdr_key(id obj, NSString *key)
 {
-	*now = -1.0f;
-	*potential = -1.0f;
-#if TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
+	if (!obj || ![obj respondsToSelector:NSSelectorFromString(key)])
+	{
+		return nil;
+	}
+
+	return [obj valueForKey:key];
+}
+
+/* a number-valued key (CGFloat, boxed by KVC), NAN when it is not there */
+static double
+rmb_hdr_number(id obj, NSString *key)
+{
+	id v = rmb_hdr_key(obj, key);
+
+	return [v isKindOfClass:[NSNumber class]] ? [v doubleValue] : NAN;
+}
+#endif
+
+/*
+ * The display's headroom now, its potential and its reference (the plan's
+ * section 2.4; TASK196, HD1, and FIX259), the one reader of every
+ * platform: the screen the game's window is on, read on the main thread,
+ * where ref_metal runs. The path, from the layer: SDL_Metal_CreateView
+ * makes a view (SDL3_cocoametalview, a subview of the window's content
+ * view, on macOS; SDL_uikitmetalview on iOS) whose own backing layer is
+ * the CAMetalLayer rmb_attach takes (makeBackingLayer with wantsLayer;
+ * layerClass), so the layer's delegate is that view, and the view's window
+ * gives the screen. macOS: NSWindow's screen, its
+ * maximumExtendedDynamicRangeColorComponentValue (now),
+ * maximumPotentialExtendedDynamicRangeColorComponentValue (potential) and
+ * maximumReferenceExtendedDynamicRangeColorComponentValue (reference), by
+ * key, so ref_metal does not link AppKit (the executable has it loaded).
+ * iOS and iPadOS 16: the window scene's UIScreen (never UIScreen.main,
+ * tests/check-ios-screen.sh), its currentEDRHeadroom and
+ * potentialEDRHeadroom, no reference. tvOS and visionOS read nothing (the
+ * plan's section 3). rm_hdr_headroom_take holds the values: -1,
+ * unavailable, while the layer has no view, window, scene or screen yet
+ * (it is read again each frame).
+ */
+static void
+rmb_hdr_read(float *now, float *potential, float *reference)
+{
+	double n = NAN, p = NAN, r = NAN;
+	int screen = 0;
+
+#if TARGET_OS_OSX
+	@autoreleasepool
+	{
+		id view = rmb_layer ? rmb_layer.delegate : nil;
+		Class cls = NSClassFromString(@"NSView");
+		id s = (cls && [view isKindOfClass:cls]) ? rmb_hdr_key(rmb_hdr_key(view, @"window"), @"screen") : nil;
+
+		if (s)
+		{
+			screen = 1;
+			n = rmb_hdr_number(s, @"maximumExtendedDynamicRangeColorComponentValue");
+			p = rmb_hdr_number(s, @"maximumPotentialExtendedDynamicRangeColorComponentValue");
+			r = rmb_hdr_number(s, @"maximumReferenceExtendedDynamicRangeColorComponentValue");
+		}
+	}
+#elif TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
 	if (@available(iOS 16.0, *))
 	{
 		id delegate = rmb_layer ? rmb_layer.delegate : nil;
 		UIView *view = [delegate isKindOfClass:[UIView class]] ? (UIView *)delegate : nil;
-		UIScreen *screen = view.window.windowScene.screen;
+		UIScreen *s = view.window.windowScene.screen;
 
-		if (screen)
+		if (s)
 		{
-			*now = (float)screen.currentEDRHeadroom;
-			*potential = (float)screen.potentialEDRHeadroom;
+			screen = 1;
+			n = s.currentEDRHeadroom;
+			p = s.potentialEDRHeadroom;
 		}
 	}
 #endif
+
+	rm_hdr_headroom_take(screen, n, p, r, now, potential, reference);
 }
 
-/* metal_hdr_info's line: the layer's state as it is now, and the headroom (rmb_hdr_headroom) */
+/*
+ * The display's headroom now and its potential (rmb_hdr_read), below 0
+ * when unavailable. The peak in force is then 1.0 (mtl_hdr_peak), as it
+ * is at a headroom of 1.0, and r_hdr 1 is shown at SDR white.
+ */
+void
+rmb_hdr_headroom(float *now, float *potential)
+{
+	float reference;
+
+	rmb_hdr_read(now, potential, &reference);
+}
+
+/* metal_hdr_info's line: the layer's state as it is now, and the headroom (rmb_hdr_read) */
 int
 rmb_hdr_info(char *buf, size_t len)
 {
-	float now, potential;
+	float now, potential, reference;
 	char name[96] = "";
 	int edr = 0, fmt = 0;
 
@@ -1073,8 +1140,8 @@ rmb_hdr_info(char *buf, size_t len)
 #endif
 	}
 
-	rmb_hdr_headroom(&now, &potential);
-	return rm_hdr_info_format(fmt, name, edr, now, potential, buf, len);
+	rmb_hdr_read(&now, &potential, &reference);
+	return rm_hdr_info_format(fmt, name, edr, now, potential, reference, buf, len);
 }
 
 int

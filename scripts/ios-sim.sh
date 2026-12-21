@@ -39,10 +39,12 @@
 #   - the frame is that size and not one colour;
 #   - the screen's safe area (TASK147): engine.log's "safe area" line
 #     gives the window in pixels, which is the screen's size, and the
-#     insets; "Drawable size:" is the window less the insets, the frame
-#     is that size, and in DIR/app.png every pixel outside the safe
+#     insets; "Drawable size:" is the window less the insets; the frame
+#     is the window's size on an iPhone or iPad (TASK352) and the safe
+#     rectangle's elsewhere; in DIR/app.png every pixel outside the safe
 #     rectangle is black while the rectangle holds the console (not
-#     black); and the rectangle, turned as the framebuffer is, is the
+#     black; the console has no world to show in the insets); and the
+#     frame's part of it, turned as the framebuffer is, is the
 #     frame q2_0000.tga pixel for pixel, each channel within 8 (a colour
 #     conversion), so a stretched, cropped or shifted present fails (the
 #     smoke data's console is its background alone, scripts/ios/smokepak.py);
@@ -209,6 +211,7 @@ export LC_ALL=C
 
 repo=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0") || exit 1
+. "$repo/scripts/lib/ios-data.sh" || exit 1
 die() { echo "ios-sim: $*" >&2; exit 1; }
 usage()
 {
@@ -735,10 +738,11 @@ printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
 	> "$r/Quake2.app/Info.plist"
 EOF
 	cat > "${sroot:?}/bin/fakepix.py" <<'EOF'
-import struct, sys, zlib
+import os, struct, sys, zlib
 # fakepix.py tga|png <path> <scenario>: the engine's frame (q2_0000.tga) and the simulator's
 # screenshot of the app (app.png) of "scripts/ios-sim.sh selftest": a 16x8 window whose safe
-# rectangle (insets 2 left, 0 top, 2 right, 1 bottom) is 12x7, the frame's size
+# rectangle (insets 2 left, 0 top, 2 right, 1 bottom) is 12x7; the frame is the window on an iPhone
+# (TASK352) and the rectangle on the other platforms and with the scenario safeframe
 mode, path, sc = sys.argv[1:4]
 sw, sh, L, T, R, B = 16, 8, 2, 0, 2, 1
 fw, fh = sw - L - R, sh - T - B
@@ -772,12 +776,14 @@ def screen(x, y):
 
 if mode == "tga":
     # as VID_WriteTGA writes it: uncompressed, 24 bits, rows top down
+    full = os.environ.get("IOS_SIM_SDK", "iphonesimulator") == "iphonesimulator" and sc != "safeframe"
+    tw, th, dx, dy = (sw, sh, L, T) if full else (fw, fh, 0, 0)
     px = bytearray()
-    for y in range(fh):
-        for x in range(fw):
-            r, g, b = frame(x, y)
+    for y in range(th):
+        for x in range(tw):
+            r, g, b = frame(x - dx, y - dy)
             px += bytes((b, g, r))
-    open(path, "wb").write(bytes([0, 0, 2] + [0] * 9) + struct.pack("<HHBB", fw, fh, 24, 0x20) + bytes(px))
+    open(path, "wb").write(bytes([0, 0, 2] + [0] * 9) + struct.pack("<HHBB", tw, th, 24, 0x20) + bytes(px))
 elif mode == "png":
     # portrait and ccwtoprow: the framebuffer stays portrait with the app turned in it (clockwise, counter-clockwise)
     w, h = (sh, sw) if sc in ("portrait", "ccwtoprow") else (sw, sh)
@@ -1142,6 +1148,8 @@ EOF
 	st_has run-synthetic nogrep state/launches -cfgdir
 	# run --data: the paks and the three folders land in Documents/baseq2
 	mkdir -p "$sroot/run-data" && mkdata run-data-src
+	# a pak that is a link to a file is copied as that file, not as the link (TASK345)
+	printf 'linked pak' > "$sroot/run-data-src/linked.bin" && ln -s "$sroot/run-data-src/linked.bin" "$sroot/run-data-src/baseq2/pak2.pak" || die "cannot link pak2.pak"
 	ST_CMD="run --out @D@/out --data $sroot/run-data-src" st_case run-data extra ok "run ok, 1 start(s)" 30
 	st_has run-data nogrep out/build/make.args IOS_BUNDLE_DATA=
 	st_has run-data file state/container/Documents/baseq2/pak0.pak
@@ -1155,10 +1163,41 @@ EOF
 	st_has run-data nofile state/container/Documents/stray.pak
 	st_has run-data nofile state/container/Documents/baseq2/baseq2
 	st_has run-data grep out/documents.1.list "pak0.pak"
+	ncase=$((ncase + 1))
+	rule_f=$sroot/run-data/state/container/Documents/baseq2/pak2.pak
+	if [ -L "$rule_f" ] || [ ! -f "$rule_f" ] || ! cmp -s "$rule_f" "$sroot/run-data-src/linked.bin"; then
+		nfail=$((nfail + 1)); echo "ios-sim: selftest: FAIL run-data: pak2.pak, a link to a pak, is not a file with its bytes in Documents/baseq2"
+	fi
 	# the data is in no other place of the case: not in the build, the bundle
 	if [ -n "$(find "$sroot/run-data/out/build" -name '*.pak' 2>/dev/null)" ]; then
 		ncase=$((ncase + 1)); nfail=$((nfail + 1)); echo "ios-sim: selftest: FAIL run-data: a pak in the build tree"
 	fi
+	# the rule of which data is copied, scripts/lib/ios-data.sh (TASK345): the paks and the three folders,
+	# and a config file, a game library, a stray or upper case pak and the other folders refused
+	mkdata rule-src
+	: > "$sroot/rule-src/baseq2/config.cfg"; : > "$sroot/rule-src/baseq2/game.dylib"; : > "$sroot/rule-src/baseq2/PAK2.PAK"
+	rule_got=$(ios_data_list "$sroot/rule-src" 2>&1 | tr '\n' ' ')
+	rule_bad=
+	[ "$rule_got" = "pak0.pak pak1.pak players video music " ] || rule_bad="copies \"$rule_got\""
+	for rule_n in pak0.pak players video music; do
+		ios_data_refusal "$rule_n" > /dev/null 2>&1 && rule_bad="$rule_bad, refuses $rule_n"
+	done
+	for rule_n in config.cfg game.dylib PAK2.PAK maps other stray.pak.txt $'pak0.pak\n..\npak1.pak'; do
+		[ -n "$(ios_data_refusal "$rule_n" 2>&1)" ] || rule_bad="$rule_bad, accepts $rule_n"
+	done
+	ncase=$((ncase + 1))
+	if [ -n "$rule_bad" ]; then
+		nfail=$((nfail + 1)); echo "ios-sim: selftest: FAIL data-rule: $rule_bad"
+	fi
+	# a pak whose name holds line breaks is refused, and nothing outside baseq2/ is copied: read as
+	# lines it would name "..", the data folder (TASK345)
+	mkdata run-data-nl-src
+	printf 'pak' > "$sroot/run-data-nl-src/baseq2/"$'pak0.pak\n..\npak1.pak' || die "cannot make the pak with line breaks"
+	ST_CMD="run --out @D@/out --data $sroot/run-data-nl-src" st_case run-data-newline extra ok "is not copied: a name with a line break in it is not copied" 30
+	st_has run-data-newline file state/container/Documents/baseq2/pak0.pak
+	st_has run-data-newline nofile state/container/Documents/stray.pak
+	st_has run-data-newline nofile state/container/Documents/baseq2/stray.cfg
+	st_has run-data-newline nofile state/container/Documents/baseq2/maps
 	# run --no-data: no data in the bundle, the engine alone
 	ST_CMD="run --out @D@/out --no-data --shot 0" st_case run-no-data extra ok "run ok, 1 start(s)" 30
 	st_has run-no-data nogrep out/build/make.args IOS_BUNDLE_DATA=
@@ -1394,6 +1433,7 @@ EOF
 	st_case family-refused floorrefused fail "ref_metal refused it (its floor)" 30
 	st_case portrait-framebuffer portrait ok "smoke ok" 30
 	st_case drawable-not-window-less-insets wrongdrawable fail "is not the window less the insets" 30
+	st_case frame-of-the-safe-rectangle safeframe fail "the frame is 12x7, not 16x8" 30
 	st_case no-safe-area-line nosafeline fail "engine.log has no safe area line" 30
 	st_case lit-pixel-outside-safe-area litoutside fail "outside the safe rectangle" 30
 	st_case nothing-inside-safe-area blackapp fail "nothing inside the safe rectangle" 30
@@ -1567,11 +1607,7 @@ fi
 if [ -n "$data" ]; then
 	[ -d "$data/baseq2" ] || die "--data $data holds no baseq2/ directory"
 	data=$(cd "$data" && pwd -P) || die "cannot enter --data"
-	npak=0
-	for f in "$data"/baseq2/*.pak; do
-		[ -f "$f" ] && npak=$((npak + 1))
-	done
-	[ "$npak" -gt 0 ] || die "--data $data/baseq2 holds no .pak file"
+	ios_data_has_pak "$data" || die "--data $data/baseq2 holds no .pak file"
 fi
 digits IOS_SIM_SETTLE_SECONDS "${IOS_SIM_SETTLE_SECONDS-3}" 4
 
@@ -2074,14 +2110,13 @@ if [ -n "$data" ]; then
 	data_container
 	docs=$container/Documents/baseq2
 	mkdir -p "$docs" || die "cannot make $docs"
-	for f in "$data"/baseq2/*.pak; do
-		[ -f "$f" ] || continue
-		cp "$f" "$docs/" || die "cannot copy $(basename "$f") into $docs"
-	done
-	for d in players video music; do
-		[ -d "$data/baseq2/$d" ] || continue
-		cp -R "$data/baseq2/$d" "$docs/" || die "cannot copy $d/ into $docs"
-	done
+	# a pak is copied as a file, a link followed; a folder as it is, the links in it kept
+	while IFS= read -r -u 3 f; do
+		case $f in
+		*.pak) cp "$data/baseq2/$f" "$docs/" || die "cannot copy $f into $docs" ;;
+		*) cp -R "$data/baseq2/$f" "$docs/" || die "cannot copy $f/ into $docs" ;;
+		esac
+	done 3< <(ios_data_list "$data")
 fi
 
 if [ "$mode" = run ]; then
@@ -2254,11 +2289,14 @@ w, h = struct.unpack(">II", b[16:24])
 print("%dx%d" % (max(w, h), min(w, h)))
 EOF
 ) || bad "the simulator's screenshot is not a PNG"
+# the frame: the window on an iPhone or iPad (TASK352), viddef (the Drawable size) on the other platforms
+want_frame=$size
 safe=$(sed -n 's/^ref_metal: safe area: window \([0-9]*\)x\([0-9]*\) pixels, insets left \([0-9]*\) top \([0-9]*\) right \([0-9]*\) bottom \([0-9]*\)$/\1 \2 \3 \4 \5 \6/p' "$out/engine.log" | tail -n 1)
 if [ -z "$safe" ]; then
 	bad "engine.log has no safe area line"
 else
 	read -r sw sh sl st sr sb <<< "$safe"
+	[ "${IOS_SIM_SDK:-iphonesimulator}" != iphonesimulator ] || want_frame=${sw}x${sh}
 	[ "${sw}x${sh}" = "${screen:-}" ] || bad "the window ${sw}x${sh} is not the screen's ${screen:-?} pixels (landscape)"
 	[ -n "$size" ] && [ "$size" != "$((sw - sl - sr))x$((sh - st - sb))" ] \
 		&& bad "Drawable size $size is not the window less the insets, $((sw - sl - sr))x$((sh - st - sb))"
@@ -2340,8 +2378,9 @@ for name, turn in turns:
     if best is None or (out_lit == 0 and in_lit > 0 and not (best[0] == 0 and best[1] > 0)):
         best = (out_lit, in_lit, in_n, name, turn)
 out_lit, in_lit, in_n, name, turn = best
-# TASK147: the safe rectangle after that turn against the engine's frame, pixel for pixel, each
-# channel within tol (a colour conversion); -1 when there is no frame of the rectangle's size
+# TASK147: the engine's frame against its part of the screen after that turn, pixel for pixel, each
+# channel within tol (a colour conversion): the whole window for a frame of its size (TASK352), else
+# the safe rectangle; -1 when the frame is of neither size
 tol = int(sys.argv[9])
 ndiff, ncmp, maxd = -1, 0, -1
 try:
@@ -2353,6 +2392,8 @@ if len(g) >= 18 and g[1] == 0 and g[2] == 2 and g[16] in (24, 32):
     n = g[16] // 8
     top = g[17] & 0x20
     base = 18 + g[0]
+    if (fw, fh) == (sw, sh):
+        l = t = r = bt = 0
     if (fw, fh) == (sw - l - r, sh - t - bt) and len(g) >= base + fw * fh * n:
         ndiff = maxd = 0
         for y in range(fh):
@@ -2376,8 +2417,8 @@ EOF
 		[ "${in_lit:-0}" -gt 0 ] || bad "app.png has nothing inside the safe rectangle (the console is not drawn there)"
 		case ${ndiff:--1} in
 		0) ;;
-		-1) bad "app.png cannot be compared with the frame q2_0000.tga (none of the safe rectangle's size)" ;;
-		*) bad "app.png's safe rectangle is not the frame q2_0000.tga pixel for pixel: $ndiff of $ncmp pixels differ by more than 8 (the largest by $maxd): a stretched, cropped or shifted present" ;;
+		-1) bad "app.png cannot be compared with the frame q2_0000.tga (neither the window's size nor the safe rectangle's)" ;;
+		*) bad "app.png is not the frame q2_0000.tga pixel for pixel: $ndiff of $ncmp pixels differ by more than 8 (the largest by $maxd): a stretched, cropped or shifted present" ;;
 		esac
 	else
 		bad "no app.png: the app's screenshot was not taken"
@@ -2401,7 +2442,7 @@ EOF
 ) || bad "q2_0000.tga cannot be read"
 	fsize=${frame%% *}
 	ncol=${frame##* }
-	[ -n "$size" ] && [ "${fsize:-}" != "$size" ] && bad "the frame is ${fsize:-?}, not $size"
+	[ -n "$want_frame" ] && [ "${fsize:-}" != "$want_frame" ] && bad "the frame is ${fsize:-?}, not $want_frame"
 	[ "${ncol:-0}" -ge 2 ] || bad "the frame is one colour"
 else
 	bad "the engine wrote no q2_0000.tga in its data container"

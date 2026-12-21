@@ -35,6 +35,8 @@
 #include <TargetConditionals.h>
 #endif
 
+#include "common/rm_safe_window.h"
+
 static SDL_Window *window;
 static SDL_MetalView view;
 qboolean IsHighDPIaware = false;
@@ -114,7 +116,7 @@ RI_GetSafeInsets(rm_inset_t *in)
 	memset(in, 0, sizeof(*in));
 	pw = ph = 0;
 
-	if (window && SDL_GetWindowSizeInPixels(window, &pw, &ph) && SDL_GetWindowSafeArea(window, &r))
+	if (window && SDL_GetWindowSizeInPixels(window, &pw, &ph) && rm_safe_window(window, &r))
 	{
 		rm_safe_insets((float)r.x, (float)r.y, (float)r.w, (float)r.h,
 				SDL_GetWindowPixelDensity(window), pw, ph, in);
@@ -160,7 +162,7 @@ RI_GetWindowSizes(rm_sizes_t *s, rm_inset_t *in)
 
 /*
  * The layer's drawable, the window's whole pixels, and the insets of its
- * safe rectangle, where the present puts the frame (TASK147): viddef is
+ * safe rectangle, where viddef lies (TASK147, rm_frame_layout): viddef is
  * the rectangle (RI_GetDrawableSize), the drawable is not.
  */
 void
@@ -185,7 +187,7 @@ RI_GetDrawableSize(int *width, int *height)
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	else
 	{
-		/* viddef is the safe rectangle: the HUD, the console, the menus and the 3D view lie inside it */
+		/* viddef is the safe rectangle: the HUD, the console and the menus lie inside it, the 3D view goes on past it (TASK352) */
 		rm_inset_t in;
 		rm_sizes_t s;
 
