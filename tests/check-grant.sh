@@ -135,6 +135,12 @@
 #                               supervisor's KILL ends the process before
 #                               the grant's KILL ends the supervisor, so a
 #                               second timing job finds the lock free
+#               quit-group      a timing job in a process group of its
+#                               own, QUIT at its default (a terminal's
+#                               Ctrl-\ to the caller's group): its command
+#                               holds a lock; a second timing job, asked
+#                               meanwhile, finds the lock free, and the
+#                               grant exits 143 with its command gone
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
@@ -1009,7 +1015,40 @@ c_stopped() {
 	exec 9<&-
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped"
+# a Ctrl-\ at a terminal (FIX314): QUIT to the caller's process group,
+# where the grant is alone, since its command is in a group of its own.
+# The grant (in a group of its own here, QUIT at its default, as a
+# terminal's foreground job has it) holds timing; its command holds the
+# lock of $cd/held until a line comes on its fifo. A second timing job
+# waits; then QUIT goes to the first grant's group. The grant must stop
+# its command before it frees the unit, so the second job's command,
+# "lockhold -n", finds the lock free, and the grant exits with its
+# command's status, 143 (TERM), its command gone.
+c_quit_group() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the QUIT case"
+	exec 7<> "${cd:?}/up"
+	escaped=1
+	JP=pg-QUIT
+	job 1 timing /bin/sh -c 'exec "$0" "$1" 0<> "$2" > "$3"' "$LH" "${cd:?}/held" "${cd:?}/c1" "${cd:?}/up"
+	JP=
+	ev 1 "granted timing" "a timing job was not granted"
+	line7 held "the timing job's command did not take its lock"
+	job 2 timing "$LH" -n "${cd:?}/held"
+	ev 2 "waiting busy" "a second timing job did not wait for the first"
+	kill -s QUIT -- "-${pids[1]}" || bad "cannot send QUIT to the timing job's group"
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 0 ] || bad "a QUIT to the caller's group let a second timing job run while the first command still held its lock (it exited $_st, want 0)"
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	"$LH" -n "${cd:?}/held" || bad "a QUIT to the caller's group let a second timing job run while the first command still held its lock (held after the grant exited)"
+	[ "$_st" -eq 143 ] || bad "a QUIT to the caller's group: the timing job exited $_st, want 143 (its command's TERM)"
+	escaped=
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -1041,7 +1080,9 @@ cases() (
 # its changes) until DIR/seq says SEQ and DIR/q.SEQ is not there; "sig MODE
 # cmd..." execs cmd with one signal ignored, default or blocked (MODE
 # ign-NAME, dfl-NAME or block-NAME, NAME one of the table's in either
-# case; none for no change); "show NAME" says whether NAME is ignored (ign)
+# case; pg-NAME for a process group of its own with NAME at its default,
+# since a background job of this shell starts with INT and QUIT ignored;
+# none for no change); "show NAME" says whether NAME is ignored (ign)
 # or not (dfl); "state" prints its own ignored set and mask, as two words of hex
 # bits (bit n-1 for signal n); "caught PID NAME" says whether the process
 # PID catches NAME (yes or no), as the kernel reports it.
@@ -1104,6 +1145,7 @@ int main(int argc, char **argv) {
 		if (strcmp(argv[2], "none") == 0) {}
 		else if (strncmp(argv[2], "ign-", 4) == 0 && (n = signo(argv[2] + 4)) != 0) signal(n, SIG_IGN);
 		else if (strncmp(argv[2], "dfl-", 4) == 0 && (n = signo(argv[2] + 4)) != 0) signal(n, SIG_DFL);
+		else if (strncmp(argv[2], "pg-", 3) == 0 && (n = signo(argv[2] + 3)) != 0) { if (setpgid(0, 0) != 0) return 70; signal(n, SIG_DFL); }
 		else if (strncmp(argv[2], "block-", 6) == 0 && (n = signo(argv[2] + 6)) != 0) { sigaddset(&set, n); sigprocmask(SIG_BLOCK, &set, NULL); }
 		else return 64;
 		execv(argv[3], argv + 3);
@@ -1323,6 +1365,8 @@ if [ -z "$mskip" ]; then
 		's/^			g_grace_ms = parse_grace(argv\[i + 1\]);$/			(void)parse_grace(argv[i + 1]);/'
 	mutant stop-ends stopped "a job whose command was stopped and continued exited" \
 		's/^			if (si.si_code == CLD_EXITED || si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED)$/			if (1)/'
+	mutant quit-unhandled quit-group "a QUIT to the caller's group let a second timing job run while the first command still held its lock" \
+		's/^	signal_stop(SIGQUIT);$/	(void)0;/'
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi
