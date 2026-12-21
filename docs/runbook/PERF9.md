@@ -74,8 +74,8 @@ failed` and the step fails, so the failure shows in the Actions list.
 `gh` that serves the fixtures in `tests/fixtures/capacity-rerun/` through the
 script's own `--jq` filters and records every call. It covers one and two
 capacity jobs (one re-run call each), a failed step, a mix, a job that ran on
-a runner and carries the marker, a `timed_out` job beside a capacity job, a marker at another path or level, a job
+a runner and carries the marker, a failed job with no steps but a runner, a job with no conclusion, a `timed_out` job beside a capacity job, a marker at another path or level, a job
 without the annotation, no failed job, a run at attempt 2, a newer run, an empty runs listing, a
 refused branch name, an API read failure and run ids that are not digits.
-Its mutants remove the runner and step test, the annotation test, both
+Its mutants remove the runner clause or the conclusion clause of the job test, the runner and step test, the annotation test, both
 (re-run any failure) the own-id test of the listing and the job filter narrowed to failure and cancelled; each must fail a case.
