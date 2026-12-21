@@ -20,7 +20,7 @@
 #   (indent)  an indented function definition is not a name to look for
 #   (stop)    a stoplist name (check) is not a name to look for
 #   (many)    a name that 16 readers match is one summary line, not 16 rows
-#   (scrub)   with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE naming a decoy repository the range
+#   (scrub)   with GIT_DIR and GIT_INDEX_FILE naming a decoy repository (no GIT_WORK_TREE) the range
 #             case stays green and the decoy's HEAD and index are unchanged
 #   (hdr)     a removed line that starts with "-- " is a line, not a diff header
 #   (caller)  the check run as a child under a hook's GIT_DIR and GIT_INDEX_FILE naming a caller
@@ -34,20 +34,22 @@
 # runs. A mutant that passes the cases is a case that does not test its matcher.
 # No network, no build, no lock; needs git.
 set -u
+# scrub: clears every git variable a hook exports (the list of check-ci-map.sh), so the
+# scratch repository's init, add and commit never reach the repository the check runs from.
+# It runs once here, before anything else, so no later unset can uncover a caller's value
+scrub() {
+	unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+		GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX GIT_CONFIG \
+		GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CEILING_DIRECTORIES
+}
+
+scrub
 me=check-readers-of
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/readers-of-check.XXXXXX") || exit 1
 trap 'rm -rf "${tmp:?}"' EXIT
 fail=0
 bad() { echo "$me: $*"; fail=1; }
-
-# scrub: clears every git variable a hook exports (the list of check-ci-map.sh), so the
-# scratch repository's init, add and commit never reach the repository the check runs from
-scrub() {
-	unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
-		GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX GIT_CONFIG \
-		GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CEILING_DIRECTORIES
-}
 
 # mktree <dir> <script>: the scratch tree
 mktree() {
@@ -115,8 +117,10 @@ mktree "$tmp/real" "$root/scripts/readers-of.sh"
 out=$(cases "$tmp/real")
 [ -z "$out" ] || { printf '%s\n' "$out" | sed "s/^/$me: /"; fail=1; }
 
-# decoycase <scrub command>: the range case with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE naming a
-# decoy repository must stay green and leave the decoy's HEAD and index as they were
+# decoycase <scrub command>: the range case with GIT_DIR and GIT_INDEX_FILE naming a decoy repository
+# and no GIT_WORK_TREE (the shape a hook exports) must stay green and leave the decoy's HEAD and index
+# as they were. The decoy variables are exported inside the command substitution, not set as prefix
+# assignments on the call to cases: unsetting a prefix assignment in bash uncovers the caller's value
 decoycase() {
 	local dc="$tmp/decoy" b a r
 	mkdir -p "${dc:?}"
@@ -127,10 +131,10 @@ decoycase() {
 		git init -q . && printf '%s\n' decoy > a.txt && git add a.txt &&
 			git -c user.name=t -c user.email=t@t commit -q -m decoy
 	) || { echo "(scrub) the decoy repository could not be made"; return; }
-	b=$(cd "$dc" && git rev-parse HEAD && cksum "$dc/.git/index")
+	b=$(scrub; git -C "$dc" rev-parse HEAD && cksum "$dc/.git/index")
 	mktree "$tmp/dc-tree" "$root/scripts/readers-of.sh"
-	r=$(scrub=$1 GIT_DIR="$dc/.git" GIT_WORK_TREE="$dc" GIT_INDEX_FILE="$dc/.git/index" cases "$tmp/dc-tree" 2>&1)
-	a=$(cd "$dc" && git rev-parse HEAD && cksum "$dc/.git/index")
+	r=$(export GIT_DIR="$dc/.git" GIT_INDEX_FILE="$dc/.git/index"; scrub=$1 cases "$tmp/dc-tree" 2>&1)
+	a=$(scrub; git -C "$dc" rev-parse HEAD && cksum "$dc/.git/index")
 	[ -z "$r" ] || echo "(scrub) with GIT_DIR naming a decoy the range case failed: $(printf '%s' "$r" | head -3 | tr '\n' ' ')"
 	[ "$a" = "$b" ] || echo "(scrub) with GIT_DIR naming a decoy the decoy's HEAD or index changed"
 	rm -rf "${tmp:?}/dc-tree" "${tmp:?}/decoy"
@@ -192,6 +196,20 @@ if [ -z "${CHECK_READERS_OF_CHILD:-}" ]; then
 	r=$(decoycase :)
 	case $r in *"(scrub)"*) :;; *) bad "mutant scrub: dropping the unset passes the decoy case";; esac
 	[ -z "${CHECK_READERS_OF_VERBOSE:-}" ] || echo "$me: mutant scrub fails: $(printf '%s' "$r" | head -1)"
+	# the export mutant: the decoy variables back as prefix assignments on the call to cases and the
+	# clear at the top dropped (a54d09a's shape; either change alone is harmless while the other
+	# holds), the caller case must fail
+	cm="$tmp/cm"
+	mkdir -p "${cm:?}/tests" "${cm:?}/scripts"
+	cp "$root/scripts/readers-of.sh" "${cm:?}/scripts/readers-of.sh"
+	sed -e 's/^scrub$/:/' -e 's/export \(GIT_DIR=[^;]*\); scrub=\$1 cases/scrub=$1 \1 cases/' "$root/tests/check-readers-of.sh" > "${cm:?}/tests/check-readers-of.sh"
+	if [ "$(grep -c -e '^:$' -e 'scrub=\$1 GIT_DIR=' "${cm:?}/tests/check-readers-of.sh")" != 2 ]; then
+		bad "mutant export: the sed script did not make both changes"
+	else
+		r=$(callercase "${cm:?}/tests/check-readers-of.sh")
+		case $r in *"(caller) the child run changed"*) :;; *) bad "mutant export: the prefix assignments leave the caller unchanged";; esac
+		[ -z "${CHECK_READERS_OF_VERBOSE:-}" ] || echo "$me: mutant export fails: $(printf '%s' "$r" | tail -1)"
+	fi
 fi
 
 [ "$fail" = 0 ] || exit 1
