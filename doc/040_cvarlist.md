@@ -389,7 +389,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   else the given driver is forced, regardless if supported by SDL or the
   platform or not. A server cannot set it: a line from a server is
   refused, since SDL's `disk` driver writes an unbounded file into the
-  working directory. The player can set it in the menu or the console.
+  working directory. The player can set it from the console or the
+  configuration file.
 
   On iOS the audio session is the ambient category, whatever the
   driver: the game follows the silent switch and mixes with the audio
