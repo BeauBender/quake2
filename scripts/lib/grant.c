@@ -119,8 +119,8 @@
  * (setsid, setpgid) is not followed, and a grant ended by KILL stops
  * nothing: its units are freed by the kernel at once, as before. Being in
  * a group of its own, cmd is not in the terminal's foreground group: a
- * terminal's INT reaches it only as the stop this program sends on, and a
- * read from the terminal stops it (SIGTTIN) and leaves it stopped. A
+ * terminal's INT or QUIT reaches it only as the stop this program sends
+ * on, and a read from the terminal stops it (SIGTTIN) and leaves it stopped. A
  * stop is not an end (XNU's waitid reports one even when only WEXITED is
  * asked; it is taken with WSTOPPED and the wait goes on): this program
  * waits on, bounded only by its caller's TERM, and kills nothing.
@@ -129,11 +129,11 @@
  * signal and the mask are recorded. Then SIGALRM (the timer) is unblocked
  * and caught, SIGCHLD is set to its default and SIGPIPE is ignored,
  * whatever was inherited, so neither an inherited mask nor an inherited
- * ignore can stop the timer or the wait for cmd. TERM, HUP and INT are
- * unblocked there too, so an inherited mask cannot keep them from being
- * sent on to cmd. An inherited ignore on INT, TERM or HUP is kept: no
- * handler is put over it (the merge gate runs the gate with INT ignored,
- * and nohup ignores HUP). cmd starts with the signal state its caller gave
+ * ignore can stop the timer or the wait for cmd. TERM, HUP, INT and QUIT
+ * are unblocked there too, so an inherited mask cannot keep them from
+ * being sent on to cmd. An inherited ignore on INT, TERM, HUP or QUIT is
+ * kept: no handler is put over it (the merge gate runs the gate with INT
+ * ignored, and nohup ignores HUP). cmd starts with the signal state its caller gave
  * this program (FIX313): one function, on the path that starts cmd and on
  * the pass-through, gives back the recorded disposition of each signal
  * this program changed, and the recorded mask; on the path that starts
@@ -149,10 +149,12 @@
  * names another count than the holds of cpu units running now, or than
  * an older tree's call that waits for cpu units (it ends when they end);
  * 127 when cmd
- * cannot be run. INT, TERM and HUP (each unless it was ignored) are sent on to cmd as
- * TERM once it runs; before that they end this program. When TERM was
+ * cannot be run. INT, TERM, HUP and QUIT (each unless it was ignored) are
+ * sent on to cmd as TERM once it runs; before that they end this program.
+ * From the reap of cmd to the clear of its pid they are blocked, so none
+ * is sent on to a freed pid. When TERM was
  * ignored on entry, cmd keeps that ignore (no handler is put over it), so
- * a stop (INT or HUP) is sent on to cmd as KILL instead, the one signal it
+ * a stop (INT, HUP or QUIT) is sent on to cmd as KILL instead, the one signal it
  * cannot ignore: a stop always ends cmd, and the status is then 137.
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
@@ -1223,7 +1225,7 @@ main(int argc, char **argv)
 	int need = 0, held, i, k, sfd, tfd, hfd, first = 1, status, cpu_given = 0, cpu_mine = 0, idle = 1, show = 0;
 	size_t dl;
 	unsigned char rnd[8];
-	sigset_t all, unblk, was;
+	sigset_t all, unblk, was, stops;
 	pid_t pid = -1, pgid = 0;
 	siginfo_t si, si2;
 
@@ -1319,6 +1321,7 @@ main(int argc, char **argv)
 	sigaddset(&unblk, SIGTERM);
 	sigaddset(&unblk, SIGHUP);
 	sigaddset(&unblk, SIGINT);
+	sigaddset(&unblk, SIGQUIT);
 	sigprocmask(SIG_UNBLOCK, &unblk, NULL);
 	deadline = now_ms() + wait_s * 1000;
 
@@ -1427,6 +1430,7 @@ main(int argc, char **argv)
 	signal_stop(SIGINT);
 	signal_stop(SIGTERM);
 	signal_stop(SIGHUP);
+	signal_stop(SIGQUIT);
 	/*
 	 * cmd: every signal blocked from before the fork until its pid is
 	 * known here, so a stop that comes meanwhile is sent on to it, and in
@@ -1493,10 +1497,18 @@ main(int argc, char **argv)
 	stop_group(pgid);
 	if (pgid > 0)
 	{
+		/* the stops blocked from the reap to the clear, so none is sent to a freed pid */
+		sigemptyset(&stops);
+		sigaddset(&stops, SIGINT);
+		sigaddset(&stops, SIGTERM);
+		sigaddset(&stops, SIGHUP);
+		sigaddset(&stops, SIGQUIT);
+		sigprocmask(SIG_BLOCK, &stops, &was);
 		while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
 		{
 		}
 		g_child = 0;
+		sigprocmask(SIG_SETMASK, &was, NULL);
 	}
 	unlinkat(g_dfd, hp, 0);
 	close(hfd);

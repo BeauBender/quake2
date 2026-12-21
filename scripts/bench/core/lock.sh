@@ -52,10 +52,10 @@
 # no live one is there) and becomes the command.
 #
 # Signals: the grant runs the lock shell in a process group of its own
-# (FIX314), so a signal to the caller's process group (a terminal's Ctrl-C)
-# reaches only the grant. The grant sends INT (unless ignored), TERM and
-# HUP on to the lock shell as TERM, and exits with the lock shell's status:
-# 143. The lock shell's INT, TERM and HUP traps
+# (FIX314), so a signal to the caller's process group (a terminal's Ctrl-C
+# or Ctrl-\) reaches only the grant. The grant sends INT and QUIT (each
+# unless ignored), TERM and HUP on to the lock shell as TERM, and exits
+# with the lock shell's status: 143. The lock shell's INT, TERM and HUP traps
 # stop the command (bench_stop_group: TERM to the supervisor, which sends
 # the group TERM and CONT, KILL after bench_lock_grace) and wait for the
 # supervisor's "reaped" event before the release. The supervisor is in the
