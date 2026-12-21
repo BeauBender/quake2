@@ -23,8 +23,9 @@
 #               nested-refused  a nested call that needs more is refused
 #                               at once
 #               kill-frees      a holder ended with KILL frees its grant,
-#                               though the command it started still runs,
-#                               and that command's nested call, with the
+#                               though a process its command started in a
+#                               group of its own still runs, and that
+#                               process's nested call, with the
 #                               dead holder's token, is granted as any
 #                               other call, not passed through
 #               order           an earlier waiter keeps its place: one that
@@ -363,9 +364,12 @@ c_nested_refused() {
 c_kill_frees() {
 	mkfifo "${cd:?}/up" "${cd:?}/on" || fail "cannot make the fifos of the kill case"
 	exec 7<> "${cd:?}/up"
-	# the command: its fifo opened read-write, "up", then a line; on "go"
-	# the nested call, with the token of the holder that is gone by then
-	job 1 display /bin/sh -c 'exec 9<> "$0"; echo up > "$1"; read x <&9; [ "$x" = go ] || exit 0
+	# the command starts a process in a group of its own (lockhold's
+	# pg-INT), which the grant's watcher does not KILL with the command's
+	# group (FIX314): its fifo opened read-write, "up", then a line; on
+	# "go" the nested call, with the token of the holder that is gone by then
+	job 1 display /bin/sh -c '"$0" sig pg-INT /bin/sh -c "$1" "$2" "$3" "$4" "$5" "$6" "$7" & wait' "$LH" \
+		'exec 9<> "$0"; echo up > "$1"; read x <&9; [ "$x" = go ] || exit 0
 		exec "$2" --dir "$3" --needs display --wait "$4" --events 8 -- /usr/bin/true 8> "$5"' \
 		"${cd:?}/c1" "${cd:?}/up" "$G" "${cd:?}/state" "$BOUND" "${cd:?}/on"
 	ev 1 "granted display" "a display job was not granted"
@@ -374,7 +378,7 @@ c_kill_frees() {
 	kill -s KILL "${pids[1]}"
 	wait "${pids[1]}" 2> /dev/null
 	pids[1]=
-	# its command still runs, reading its fifo
+	# the process its command started still runs, reading its fifo
 	"$LH" -n "${cd:?}/state/u.display.0" ||
 		bad "the display unit was still held after the holder was ended with KILL"
 	exec 7<> "${cd:?}/on"
@@ -1401,8 +1405,13 @@ if [ -z "$mskip" ]; then
 		's/^			g_grace_ms = parse_grace(argv\[i + 1\]);$/			(void)parse_grace(argv[i + 1]);/'
 	mutant stop-ends stopped "a job whose command was stopped and continued exited" \
 		's/^			if (si.si_code == CLD_EXITED || si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED)$/			if (1)/'
-	mutant quit-unhandled quit-group "a QUIT to the caller's group let a second timing job run while the first command still held its lock" \
+	# a grant that QUIT ends frees the unit at once and its watcher KILLs
+	# the command (FIX314): the second job may then find the lock free, and
+	# the grant's status (131, not 143) is what is left to tell
+	mutant quit-unhandled quit-group "a QUIT to the caller's group" \
 		's/^	signal_stop(SIGQUIT);$/	(void)0;/'
+	mutant no-watcher kill-group "a KILL to the grant alone left its command's group running 5 s later" \
+		's/^	if (pgid <= 1 || pipe(p) != 0)$/	if (1)/'
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi

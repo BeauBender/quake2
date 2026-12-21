@@ -753,6 +753,79 @@ stop_group(pid_t pgid)
 	}
 }
 
+/*
+ * The watcher of cmd's group (FIX314): a process in that group that holds
+ * the read end of a pipe whose write end only this program holds
+ * (close-on-exec, and made after cmd was started, so cmd never has it).
+ * The kernel closes that end when this program ends, however it ends (KILL
+ * included); the watcher's read then sees the end at once and it KILLs the
+ * group, itself with it. Being a member, it keeps the group's id from
+ * going to another group while it waits, and cannot outlive the group it
+ * KILLs. It is no child of cmd or of this program (the child that starts
+ * it ends at once and is reaped here), so neither waits for it; it holds
+ * no other descriptor (none of the units, the holder file or the caller's
+ * output), and every signal is at its default with nothing blocked, so the
+ * TERM of the group's stop ends it with the rest. Called with every
+ * signal blocked; a watcher that cannot join the group ends.
+ */
+static void
+watch_group(pid_t pgid)
+{
+	int p[2], fd, max;
+	pid_t w;
+	char c;
+	sigset_t none;
+
+	if (pgid <= 1 || pipe(p) != 0)
+	{
+		return;
+	}
+	(void)fcntl(p[0], F_SETFD, FD_CLOEXEC);
+	(void)fcntl(p[1], F_SETFD, FD_CLOEXEC);
+	if ((w = fork()) == 0)
+	{
+		if (fork() != 0)
+		{
+			_exit(0);
+		}
+		if (setpgid(0, pgid) != 0)
+		{
+			_exit(0);
+		}
+		max = getdtablesize();
+		for (fd = 0; fd < max; fd++)
+		{
+			if (fd != p[0])
+			{
+				close(fd);
+			}
+		}
+		for (fd = 1; fd < NSIG; fd++)
+		{
+			if (fd != SIGKILL && fd != SIGSTOP)
+			{
+				signal(fd, SIG_DFL);
+			}
+		}
+		sigemptyset(&none);
+		sigprocmask(SIG_SETMASK, &none, NULL);
+		while (read(p[0], &c, 1) != 0 && errno == EINTR)
+		{
+		}
+		kill(-pgid, SIGKILL);
+		_exit(0);
+	}
+	close(p[0]);
+	if (w < 0)
+	{
+		close(p[1]);
+		return;
+	}
+	while (waitpid(w, NULL, 0) < 0 && errno == EINTR)
+	{
+	}
+}
+
 /* the wait bound passed: the ticket (if any) goes, 75 */
 static void
 timed_out(const char *ticket)
@@ -1452,6 +1525,7 @@ main(int argc, char **argv)
 		(void)setpgid(pid, pid);
 		g_child = pid;
 		pgid = pid;
+		watch_group(pgid);
 	}
 	sigprocmask(SIG_SETMASK, &was, NULL);
 	status = 127;
