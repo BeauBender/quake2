@@ -30,8 +30,7 @@
 const char *
 VidRules_Running(const char *loaded, const char *wanted)
 {
-	(void)loaded;
-	return wanted;
+	return loaded[0] ? loaded : wanted;
 }
 
 vidref_t

@@ -17,6 +17,8 @@
 #include "../../src/client/menu/header/optsearch.h"
 #include "../../src/server/header/server.h"
 
+extern char vid_loaded_renderer[32];	/* vid.c's, a stub here: "" is none loaded */
+
 extern int cl_serverdata_count;   /* cl_parse.c: each Play parses the demo's serverdata, so it counts up even when the
                                      demo's own cl.servercount equals the old game's (the attract loop's demo1.dm2) */
 
