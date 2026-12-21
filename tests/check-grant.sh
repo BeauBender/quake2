@@ -141,6 +141,10 @@
 #                               holds a lock; a second timing job, asked
 #                               meanwhile, finds the lock free, and the
 #                               grant exits 143 with its command gone
+#               kill-group      a KILL to the grant alone: its watcher
+#                               KILLs its command's group, so the locks
+#                               the command and a process it started in
+#                               that group hold are free within 5 s
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
@@ -1048,7 +1052,39 @@ c_quit_group() {
 	escaped=
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group"
+# a KILL to the grant alone (FIX314), which runs nothing as it ends: its
+# command (the lock shell's place) and a process that command started in
+# its group (the supervisor's place) each hold a lock, $cd/held and
+# $cd/held2, until a byte comes on their fifo. Once both say "held", the
+# grant is KILLed. Its watcher, a member of the command's group that holds
+# the read end of a pipe whose write end only the grant held, sees the
+# pipe's end at once and KILLs that group, so a process that then waits
+# for both locks takes them within 5 s.
+c_kill_group() {
+	mkfifo "${cd:?}/up" "${cd:?}/w" || fail "cannot make the fifos of the kill-group case"
+	exec 7<> "${cd:?}/up"
+	escaped=1
+	job 1 timing /bin/sh -c '"$0" "$2" 0<> "$3" > "$4" & exec "$0" "$1" 0<> "$3" > "$4"' \
+		"$LH" "${cd:?}/held" "${cd:?}/held2" "${cd:?}/c1" "${cd:?}/up"
+	ev 1 "granted timing" "a timing job was not granted"
+	line7 held "the timing job's command did not take its lock"
+	line7 held "the process the timing job's command started did not take its lock"
+	kill -s KILL "${pids[1]}"
+	wait "${pids[1]}" 2> /dev/null
+	pids[1]=
+	exec 7<> "${cd:?}/w"
+	/bin/sh -c '"$0" "$1" < /dev/null && "$0" "$2" < /dev/null' "$LH" "${cd:?}/held" "${cd:?}/held2" > "${cd:?}/w" &
+	pids[2]=$!
+	_l= _l2=
+	IFS= read -r -t 5 _l <&7 && IFS= read -r -t 5 _l2 <&7
+	[ "$_l" = held ] && [ "$_l2" = held ] ||
+		bad "a KILL to the grant alone left its command's group running 5 s later (it said '$_l' '$_l2', want 'held' 'held')"
+	wait "${pids[2]}" 2> /dev/null
+	pids[2]=
+	escaped=
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
