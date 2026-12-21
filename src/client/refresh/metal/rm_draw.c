@@ -420,7 +420,10 @@ RDraw_FadeScreen(void)
 	RM_Flush2D();   /* draw what needs to be hidden */
 	RM_Quad(v, 0, 0, vid.width, vid.height, NULL, rgba);
 	RM_Mvp2D(mvp);
+	/* the one 2D draw over the whole frame: the world behind the menu is dimmed to the window's edges (TASK352) */
+	rmb_2d_place_set(NULL);
 	rmb_draw_2d(rm_pipe_2d(RM_TEXENV_UNTEXTURED, 1, 1), 0, 0, 0, v, 4, mvp);
+	rmb_2d_place_set(&rm_place);
 }
 
 /*

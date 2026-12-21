@@ -13,7 +13,9 @@
  * something that is not a directory holds the name of a directory it
  * writes into (FIX257): the file fails, the engine goes on and nothing
  * the run made is left. And a server's download that puts such a file
- * there, with upscale_textures and import_md5 run after it.
+ * there, with upscale_textures and import_md5 run after it. And a
+ * server's line naming the command, refused by the player-only registry
+ * (TASK284) before the command reads it.
  *
  * =======================================================================
  */
@@ -39,6 +41,28 @@ extern sizebuf_t cmd_text;
 /* the PNG stub's answer */
 static int upc_encode_fails;
 
+/* 1: the stub's PNG is as long as a real one of pixels that do not
+   compress (upc_png_stored), not 4 bytes */
+static int upc_encode_stored;
+
+/*
+ * The length of a w by h RGBA8 PNG whose deflate stream is stored, not
+ * compressed: what an encoder falls back to when the pixels do not
+ * compress, so the most a real one writes for them. The chunks are the
+ * ones ImageIO writes (signature, IHDR, sRGB, a 68-byte eXIf, IDAT, IEND;
+ * docs/runbook/FIX391.md); the scanlines carry one filter byte each; zlib
+ * adds 2 + 4 bytes and a stored block 5 for each 65535; an IDAT chunk 12
+ * for each 8192 bytes of the stream.
+ */
+static size_t
+upc_png_stored(size_t w, size_t h)
+{
+	size_t raw = h * (4 * w + 1);
+	size_t z = 2 + raw + 5 * ((raw + 65534) / 65535) + 4;
+
+	return 8 + 25 + 13 + (12 + 68) + z + 12 * ((z + 8191) / 8192) + 12;
+}
+
 void
 SCR_LoadImageWithPalette(char *filename, byte **pic, byte **palette,
 		int *width, int *height, int *bits)
@@ -55,11 +79,11 @@ imgdec_result_t
 IMGDEC_EncodePNG(const unsigned char *rgba, size_t width, size_t height,
 		unsigned char **out, size_t *outlen)
 {
-	(void)rgba;
-	(void)width;
-	(void)height;
+	size_t len = upc_encode_stored ? upc_png_stored(width, height) : 4;
 
-	*out = upc_encode_fails ? NULL : malloc(4);
+	(void)rgba;
+
+	*out = upc_encode_fails ? NULL : calloc(1, len);
 
 	if (!*out)
 	{
@@ -67,7 +91,7 @@ IMGDEC_EncodePNG(const unsigned char *rgba, size_t width, size_t height,
 	}
 
 	memcpy(*out, "png!", 4);
-	*outlen = 4;
+	*outlen = len;
 
 	return IMGDEC_OK;
 }
@@ -154,6 +178,7 @@ upc_game(const char *dir)
 	memset(&cls, 0, sizeof(cls));
 	memset(&cl, 0, sizeof(cl));
 	upc_encode_fails = 0;
+	upc_encode_stored = 0;
 	t_write_file(va("%s/.keep", dir), "", 0);
 	snprintf(fs_gamedir, MAX_OSPATH, "%s/%s", t_tmpdir(), dir);
 }
@@ -165,11 +190,13 @@ upc_done(void)
 	CL_UpscaleShutdown(UPSCALE_END_QUIT);
 	upscale_step_ms = UPSCALE_STEP_MS;
 	upc_encode_fails = 0;
+	upc_encode_stored = 0;
 	unlink(va("%s/data/baseq2/textures/fix257/sub/a.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/b.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/c.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/d.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/e.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/x y.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
 	memset(&cls, 0, sizeof(cls));
 	FS_BuildGameSpecificSearchPath("");
@@ -575,6 +602,68 @@ TEST(upscale_cmd_usage_no_quit)
 	upc_done();
 }
 
+/* a server's line (TASK284): the player-only registry refuses it before
+   the command reads it, so the refusal prints, the menu's last result
+   stays as it was and no run starts (quit is queued only when a run ends,
+   so no run is what shows it is never queued) */
+TEST(upscale_cmd_server_line_refused)
+{
+	int last;
+
+	upc_game("upcserver");
+
+	if (Cmd_Exists("upscale_textures"))
+	{
+		Cmd_RemoveCommand("upscale_textures");
+	}
+
+	Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+		UPSCALE_SERVER_REFUSAL);
+	last = CL_UpscaleLast(NULL, 0);
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+	Cbuf_AddServerText("upscale_textures 2 quit\n");
+	Cbuf_Execute();
+	T_CONSOLE_HAS(UPSCALE_SERVER_REFUSAL);
+	T_EQ_INT(CL_UpscaleLast(NULL, 0), last);
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	Cmd_RemoveCommand("upscale_textures");
+	SZ_Clear(&cmd_text);
+	upc_done();
+}
+
+/* upscale_cancel is player-only too (FIX409): a server's or a demo's line
+   leaves a run the player started under way */
+TEST(upscale_cmd_cancel_server_line_refused)
+{
+	upc_two("upccsrv");
+	if (Cmd_Exists("upscale_cancel"))
+	{
+		Cmd_RemoveCommand("upscale_cancel");
+	}
+
+	Cmd_AddPlayerCommand("upscale_cancel", CL_UpscaleCancel_f,
+		UPSCALE_CANCEL_SERVER_REFUSAL);
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+	Cbuf_AddServerText("upscale_cancel\n");
+	Cbuf_Execute();
+	T_CONSOLE_HAS(UPSCALE_CANCEL_SERVER_REFUSAL);
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
+
+	/* the player's own line still cancels */
+	t_console_reset();
+	Cmd_ExecuteString("upscale_cancel");
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_ENDED);
+	T_CONSOLE_HAS("upscale_textures: cancelled after 1 of 2;");
+	Cmd_RemoveCommand("upscale_cancel");
+	SZ_Clear(&cmd_text);
+	upc_done();
+}
+
 /* ---- the menu's view of a run (TASK331 slice B) ---- */
 
 /* five sources, a to e, one file a frame */
@@ -660,6 +749,87 @@ TEST(upscale_cmd_last_text)
 	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 4);
 	T_EQ_STR(text, "upscale_textures: a run is under way (0 of 2); upscale_cancel ends it\n");
 	upc_done();
+}
+
+/* FIX390: the menu's page follows the menu's own line: a refused line
+   from the console after its run ended leaves the page's end text */
+TEST(upscale_cmd_menu_token)
+{
+	char text[MAX_OSPATH + 1024], end[MAX_OSPATH + 1024];
+
+	upc_two("upcmenu");
+	CL_UpscaleFromMenu();
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_cmd("upscale_textures 2");
+	T_CHECK(CL_UpscaleRunning());
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_steps();
+	T_CHECK(!CL_UpscaleRunning());
+	T_EQ_INT(CL_UpscaleMenuLast(end, sizeof(end)), 1);
+	T_CHECK(strstr(end, "upscale_textures: 2 written, 0 skipped") == end);
+	CL_UpscaleLast(text, sizeof(text));
+	T_EQ_STR(text, end);
+
+	/* the console's refused line: the console's text changes, the page's not */
+	upc_cmd("upscale_textures 3");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	CL_UpscaleLast(text, sizeof(text));
+	T_EQ_STR(text, UPSCALE_USAGE);
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+	T_EQ_STR(text, end);
+
+	/* the menu's own line refused: the page shows that refusal */
+	CL_UpscaleFromMenu();
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_cmd("upscale_textures 3");
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+	T_EQ_STR(text, UPSCALE_USAGE);
+	upc_done();
+}
+
+/* a server's line queued ahead of the menu's neither takes nor clears the
+   mark. Two ways in: through the player-only registry (TASK284), which
+   refuses it before the command runs, and through a plain registration of
+   the same function, where the command's own server guard holds (the
+   server line there is a usage error, so it ends at once and would show as
+   the menu's end under the old logic) */
+TEST(upscale_cmd_menu_server_line)
+{
+	char text[MAX_OSPATH + 1024];
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		upc_two(i ? "upcsrv2" : "upcsrv");
+
+		if (Cmd_Exists("upscale_textures"))
+		{
+			Cmd_RemoveCommand("upscale_textures");
+		}
+
+		if (i)
+		{
+			Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
+		}
+		else
+		{
+			Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+				UPSCALE_SERVER_REFUSAL);
+		}
+
+		CL_UpscaleFromMenu();
+		/* plain: a line the command itself refuses, so no run starts */
+		Cbuf_AddServerText(i ? "upscale_textures 9\n" : "upscale_textures 2\n");	/* CL_ReadPackets */
+		Cbuf_AddText("upscale_textures 2\n");		/* the menu's Start */
+		Cbuf_Execute();
+		T_CHECK(CL_UpscaleRunning());
+		T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+		upc_steps();
+		T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+		T_CHECK(strstr(text, "upscale_textures: 2 written") == text);
+		Cmd_RemoveCommand("upscale_textures");
+		upc_done();
+	}
 }
 
 /* a write directory over 1000 bytes: the git-tree refusal keeps its end */
@@ -757,17 +927,35 @@ TEST(upscale_cmd_last_fallback)
 #endif
 #endif
 
-/* the confirm page's facts: the sources a run would write, about what
-   they need (their sizes times factor squared) and the free space */
+/* b rounded up to whole blocks of the game directory's disk, as the plan
+   counts a file (4096 when statvfs cannot tell) */
+static unsigned long long
+upc_blocks(unsigned long long b)
+{
+	unsigned long long block = 4096;
+	struct statvfs fs;
+
+	if ((statvfs(FS_Gamedir(), &fs) == 0) && (fs.f_frsize > 0))
+	{
+		block = fs.f_frsize;
+	}
+
+	return (b + block - 1) / block * block;
+}
+
+/* the confirm page's facts: the sources a run would write, the most they
+   need (from each 2 by 2 header: 4 bytes a texel and one a row at the
+   factor, 1/256 more, 1024 a file, in whole blocks) and the free space */
 TEST(upscale_cmd_plan)
 {
-	const unsigned long long src = sizeof(miptex_t) + 4;
+	const unsigned long long at2 = 4 * (4 * 4 + 1) + 0 + 1024;
+	const unsigned long long at4 = 8 * (4 * 8 + 1) + 1 + 1024;
 	upscale_plan_t plan;
 
 	upc_two("upcplan");
 	CL_UpscalePlan(2, 0, &plan);
 	T_EQ_INT(plan.files, 2);
-	T_EQ_INT(plan.bytes, 2 * src * 4);
+	T_EQ_INT(plan.bytes, 2 * upc_blocks(at2));
 	T_EQ_INT(plan.freeknown, 1);
 	T_CHECK(plan.freebytes > 0);
 
@@ -775,10 +963,10 @@ TEST(upscale_cmd_plan)
 	t_write_file("upcplan/" UPC_OUT, "png!", 4);
 	CL_UpscalePlan(2, 0, &plan);
 	T_EQ_INT(plan.files, 1);
-	T_EQ_INT(plan.bytes, src * 4);
+	T_EQ_INT(plan.bytes, upc_blocks(at2));
 	CL_UpscalePlan(4, 1, &plan);
 	T_EQ_INT(plan.files, 2);
-	T_EQ_INT(plan.bytes, 2 * src * 16);
+	T_EQ_INT(plan.bytes, 2 * upc_blocks(at4));
 
 	/* nothing was written, and no run was started */
 	T_EQ_INT(upc_kind(UPC_OUT2), '-');
@@ -789,8 +977,173 @@ TEST(upscale_cmd_plan)
 	CL_UpscalePlan(2, 0, &plan);
 	T_EQ_INT(plan.freeknown, 0);
 	T_EQ_INT(plan.files, 2);
+	T_EQ_INT(plan.bytes, 2 * ((at2 + 4095) / 4096 * 4096));
 	upc_done();
 }
+
+#ifdef __APPLE__
+/* ---- the plan against a run of the same tree (FIX391) ---- */
+
+/* textures/fix257/sub/<c>.wal, w by h with its three mip levels, of
+   indices that vary from texel to texel (no 255: no flood fill) */
+static void
+upc_wal(int c, int w, int h)
+{
+	size_t size = sizeof(miptex_t), i;
+	miptex_t mt;
+	byte *wal;
+	int m;
+
+	memset(&mt, 0, sizeof(mt));
+	mt.width = LittleLong(w);
+	mt.height = LittleLong(h);
+
+	for (m = 0; m < 4; m++)
+	{
+		mt.offsets[m] = LittleLong((int)size);
+		size += (size_t)(w >> m) * (h >> m);
+	}
+
+	wal = calloc(1, size);
+	T_REQUIRE(wal != NULL);
+	memcpy(wal, &mt, sizeof(mt));
+
+	for (i = sizeof(mt); i < size; i++)
+	{
+		wal[i] = (byte)((i * 151 + (i >> 3) * 37 + c) % 255);
+	}
+
+	t_write_file(va("data/baseq2/textures/fix257/sub/%c.wal", c), wal, size);
+	free(wal);
+}
+
+/* the size of the file name in the game directory, 0 when there is none */
+static unsigned long long
+upc_size(const char *name)
+{
+	struct stat st;
+
+	if (lstat(va("%s/%s", FS_Gamedir(), name), &st) != 0)
+	{
+		return 0;
+	}
+
+	return (unsigned long long)st.st_size;
+}
+
+/*
+ * The plan of a new game directory, then a run with the same factor: a
+ * 16 by 16 and a 32 by 8 source are written, and c.wal, whose header says
+ * 2048 by 2, is refused. The plan counts the files the run wrote or
+ * refused, and needs at least the bytes the run wrote.
+ */
+static void
+upc_plan_then_run(const char *dir, int factor)
+{
+	unsigned long long written;
+	upscale_plan_t plan;
+	byte wal[sizeof(miptex_t) + 4] = {0};
+	miptex_t mt;
+	char line[64];
+
+	upc_game(dir);
+	upc_wal('a', 16, 16);
+	upc_wal('b', 32, 8);
+	memset(&mt, 0, sizeof(mt));
+	mt.width = LittleLong(2048);
+	mt.height = LittleLong(2);
+	mt.offsets[0] = LittleLong((int)sizeof(mt));
+	memcpy(wal, &mt, sizeof(mt));
+	t_write_file("data/baseq2/textures/fix257/sub/c.wal", wal, sizeof(wal));
+	upc_encode_stored = 1;
+
+	CL_UpscalePlan(factor, 0, &plan);
+	snprintf(line, sizeof(line), "upscale_textures %d", factor);
+	upc_cmd(line);
+	upc_steps();
+
+	T_EQ_INT(upscale_run.how, UPSCALE_END_DONE);
+	T_EQ_INT(upscale_run.n.written, 2);
+	T_EQ_INT(upscale_run.n.refused, 1);
+	T_EQ_INT(upscale_run.n.failed, 0);
+	T_EQ_INT(upc_size("textures/fix257/sub/a.png"),
+		upc_png_stored(16 * factor, 16 * factor));
+	T_EQ_INT(upc_kind("textures/fix257/sub/c.png"), '-');
+	written = upc_size("textures/fix257/sub/a.png") +
+		upc_size("textures/fix257/sub/b.png");
+	T_EQ_INT(written, upscale_run.n.bytes);
+
+	T_EQ_INT(plan.files, upscale_run.n.written + upscale_run.n.refused);
+
+	if (plan.bytes < written)
+	{
+		t_fail(__FILE__, __LINE__, "factor %d: the plan needs %llu bytes, the run wrote %llu",
+			factor, plan.bytes, written);
+	}
+
+	upc_done();
+}
+
+TEST(upscale_cmd_plan_bounds_run)
+{
+	upc_plan_then_run("upcbound2", 2);
+	upc_plan_then_run("upcbound4", 4);
+}
+
+/* the plan of the largest source at 4x: at least a stored PNG of 4096 by
+   4096, in whole blocks; its 1/256 term is what covers the stored blocks
+   and IDAT headers there */
+TEST(upscale_cmd_plan_largest)
+{
+	upscale_plan_t plan;
+
+	upc_game("upclarge");
+	upc_wal('a', 1024, 1024);
+	CL_UpscalePlan(4, 0, &plan);
+	T_EQ_INT(plan.files, 1);
+
+	if (plan.bytes < upc_blocks(upc_png_stored(4096, 4096)))
+	{
+		t_fail(__FILE__, __LINE__, "the plan needs %llu bytes, a stored PNG is %llu",
+			plan.bytes, upc_blocks(upc_png_stored(4096, 4096)));
+	}
+
+	upc_done();
+}
+
+/*
+ * The plan counts what a forced run refuses as the run does: x y.wal,
+ * whose name the run refuses, and b.wal, whose output is a directory.
+ * Both are counted as files, and neither adds bytes.
+ */
+TEST(upscale_cmd_plan_counts_refused)
+{
+	upscale_plan_t plan;
+
+	upc_game("upcrefuse");
+	upc_wal('b', 16, 16);
+	t_write_file("data/baseq2/textures/fix257/sub/x y.wal", "", 0);
+	T_EQ_INT(mkdir(va("%s/textures", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(va("%s/textures/fix257", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(va("%s/textures/fix257/sub", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(va("%s/textures/fix257/sub/b.png", FS_Gamedir()), 0755), 0);
+	upc_encode_stored = 1;
+
+	CL_UpscalePlan(2, 1, &plan);
+	upc_cmd("upscale_textures 2 force");
+	upc_steps();
+
+	T_EQ_INT(upscale_run.how, UPSCALE_END_DONE);
+	T_EQ_INT(upscale_run.n.written, 1);
+	T_EQ_INT(upscale_run.n.refused, 2);
+	T_EQ_INT(upscale_run.n.failed, 0);
+	T_EQ_INT(upc_kind("textures/fix257/sub/b.png"), 'd');
+	T_EQ_INT(plan.files, upscale_run.n.written + upscale_run.n.refused);
+	T_CHECK(plan.bytes >= upscale_run.n.bytes);
+
+	upc_done();
+}
+#endif
 
 /* ENAMETOOLONG: no source name is long enough for it (MAX_QPATH), and the
    entry step's lstat would stop it first, so the directory step alone */

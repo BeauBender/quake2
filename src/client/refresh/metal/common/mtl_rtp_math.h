@@ -38,7 +38,7 @@
 #include "mtl_shader_math.h"   /* mtl_gbuf_math.h's types */
 #include "mtl_gbuf_math.h"
 
-/* a reason of mtl_rtp_reject beside RT7's (MTL_RTT_REJ_*): the history's light is not a finite value in [0, 1], or its count is past MTL_RTT_COUNT_MAX */
+/* a reason of mtl_rtp_reject beside RT7's (MTL_RTT_REJ_*): the history's light is not a finite value in [0, lim], or its count is past MTL_RTT_COUNT_MAX */
 #define MTL_RTP_REJ_BAD 64
 
 /* one pixel's light, or a history's light with its count in a */
@@ -90,16 +90,20 @@ mtl_rtp_world(unsigned mat, float depth, float normal_a)
 	return (mat == MTL_GB_MAT_WORLD) && mtl_rtp_below1(depth) && mtl_rtp_above_half(normal_a);
 }
 
-/* 1 when v is a light the history can hold: finite and in [0, 1] (a NaN fails; an integer test of the pattern, see MTL_RTT_BITS) */
+/*
+ * 1 when v is a light the history can hold: finite and in [0, lim] (a NaN
+ * fails; an integer test of the pattern, see MTL_RTT_BITS). lim is the
+ * light's limit (HD6): 1 on the stock path, finite and above it under r_hdr 1.
+ */
 static inline int
-mtl_rtp_light_ok(float v)
+mtl_rtp_light_ok(float v, float lim)
 {
-	return mtl_rtt_unit(v);
+	return mtl_rtt_within(v, lim);
 }
 
-/* a light as the blend takes it: v in [0, 1], 0 for a NaN */
+/* a light as the blend takes it: v in [0, lim], 0 for a NaN */
 static inline float
-mtl_rtp_clamp(float v)
+mtl_rtp_clamp(float v, float lim)
 {
 	const unsigned u = MTL_RTT_BITS(v);
 
@@ -109,7 +113,7 @@ mtl_rtp_clamp(float v)
 		return 0.0f;
 	}
 
-	return ((u > MTL_RTT_BITS_1) && (u != MTL_RTT_SIGN)) ? 1.0f : v;
+	return ((u > MTL_RTT_BITS(lim)) && (u != MTL_RTT_SIGN)) ? lim : v;
 }
 
 /*
@@ -117,17 +121,19 @@ mtl_rtp_clamp(float v)
  * pixel is rejected; 0 when it is kept. reset: the view's; ok:
  * mtl_rtt_reproject's; dist and mat: this frame's distance from the eye
  * and material id; hdist, hmat and h: the history's at the reprojected
- * texel (h.a its count); move: the eye's move since the history's frame.
+ * texel (h.a its count); move: the eye's move since the history's frame;
+ * lim: the light's limit.
  * RT7's rule with the light sets equal (0, 0): no light-set reject.
  */
 static inline unsigned
 mtl_rtp_reject(unsigned reset, int ok, float dist, float hdist, float move, unsigned mat, unsigned hmat,
-		mtl_rtp_rgba_t h)
+		mtl_rtp_rgba_t h, float lim)
 {
 	unsigned r = mtl_rtt_reject(reset, ok, dist, hdist, move, mat, hmat, 0u, 0u, h.a);
 
 	/* TASK190 slice 2: a count past MTL_RTT_COUNT_MAX, infinite included, is a bad history too (no NaN blend) */
-	if (ok && !(mtl_rtp_light_ok(h.r) && mtl_rtp_light_ok(h.g) && mtl_rtp_light_ok(h.b) && mtl_rtt_atmost_max(h.a)))
+	if (ok && !(mtl_rtp_light_ok(h.r, lim) && mtl_rtp_light_ok(h.g, lim) && mtl_rtp_light_ok(h.b, lim) &&
+		mtl_rtt_atmost_max(h.a)))
 	{
 		r |= MTL_RTP_REJ_BAD;
 	}
@@ -137,7 +143,7 @@ mtl_rtp_reject(unsigned reset, int ok, float dist, float hdist, float move, unsi
 
 /*
  * One pixel: cur the trace's light, h the history's (h.a its count), rej
- * mtl_rtp_reject's reasons, alpha the view's (rm_rtt_alpha). A pixel that
+ * mtl_rtp_reject's reasons, alpha the view's (rm_rtt_alpha), lim the light's limit. A pixel that
  * is not a world one (world 0) is passed through bit for bit, and its
  * history holds no sample (count 0). A world pixel's red, green and blue
  * are each blended with the history's own (mtl_rtt_blend), its alpha kept
@@ -145,7 +151,7 @@ mtl_rtp_reject(unsigned reset, int ok, float dist, float hdist, float move, unsi
  * (mtl_rtt_count).
  */
 static inline mtl_rtp_px_t
-mtl_rtp_pixel(int world, unsigned rej, mtl_rtp_rgba_t cur, mtl_rtp_rgba_t h, float alpha)
+mtl_rtp_pixel(int world, unsigned rej, mtl_rtp_rgba_t cur, mtl_rtp_rgba_t h, float alpha, float lim)
 {
 	mtl_rtp_px_t p;
 
@@ -159,9 +165,9 @@ mtl_rtp_pixel(int world, unsigned rej, mtl_rtp_rgba_t cur, mtl_rtp_rgba_t h, flo
 		return p;
 	}
 
-	p.out.r = mtl_rtt_blend(rej, mtl_rtp_clamp(cur.r), h.r, h.a, alpha);
-	p.out.g = mtl_rtt_blend(rej, mtl_rtp_clamp(cur.g), h.g, h.a, alpha);
-	p.out.b = mtl_rtt_blend(rej, mtl_rtp_clamp(cur.b), h.b, h.a, alpha);
+	p.out.r = mtl_rtt_blend(rej, mtl_rtp_clamp(cur.r, lim), h.r, h.a, alpha);
+	p.out.g = mtl_rtt_blend(rej, mtl_rtp_clamp(cur.g, lim), h.g, h.a, alpha);
+	p.out.b = mtl_rtt_blend(rej, mtl_rtp_clamp(cur.b, lim), h.b, h.a, alpha);
 	p.out.a = cur.a;
 	p.hist.r = p.out.r;
 	p.hist.g = p.out.g;

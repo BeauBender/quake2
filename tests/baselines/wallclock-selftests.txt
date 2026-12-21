@@ -17,9 +17,9 @@ tests/check-bench-entry.sh sleep 23
 tests/check-bench-quake2.sh date+%s 5
 tests/check-bench-quake2.sh retry 3
 tests/check-bench-quake2.sh sleep 2
-tests/check-bench.sh date+%s 26
-tests/check-bench.sh ps 23 # 3 are the clean-up of FIX354 (case_end and cleanup): it ends what a broken lock or supervisor left, the exception of record 0016
-tests/check-bench.sh sleep 56 # 2 are the waits of that clean-up (FIX354), the exception of record 0016; 3 more are commands its tests plant
+tests/check-bench.sh date+%s 24
+tests/check-bench.sh ps 24 # 1 is the root-owned process that t_lock_bridge_dead_records (FIX336) reads to test a live holder of another user (a pid, not timing); 3 are the clean-up of FIX354 (case_end and cleanup): it ends what a broken lock or supervisor left, the exception of record 0016
+tests/check-bench.sh sleep 57 # 2 are the waits of that clean-up (FIX354), the exception of record 0016; 4 more are commands its tests plant, the fourth being FIX347: the older holder of t_lock_bridge polls for the bound run's bridge.log row, its `sleep 0.1` being the use the 57 adds (the 300 tries are bounded overall by the case's `ended 30`), then holds 3 s with its `exec sleep 3`, already counted
 tests/check-bounded-run.sh date+%s 6
 tests/check-bounded-run.sh sleep 51
 tests/check-bounded-run.sh timeout 4
@@ -33,7 +33,7 @@ tests/check-gate-quick.sh sleep 7
 tests/check-grant.sh SECONDS 2
 tests/check-grant.sh retry 1
 tests/check-grant.sh timeout 1 # the name of an event (ev 2 timeout), not the command
-tests/check-image-decoder-selftest.sh alarm 11
+tests/check-image-decoder-selftest.sh alarm 13 # the two 120 s alarms on leader.pl and escape.pl (TASK307 slice a) that end a helper a killed self-test leaves behind
 tests/check-image-decoder-selftest.sh date+%s 4
 tests/check-image-decoder-selftest.sh ps 7
 tests/check-image-decoder-selftest.sh sleep 1
@@ -46,6 +46,7 @@ tests/check-pins-prune.sh retry 1
 tests/check-pins-prune.sh sleep 1
 tests/check-require-guards.sh date+%s 2
 tests/check-sanitizer-options.sh alarm 1
+tests/check-sdl-dynapi.sh alarm 1 # bounds the one engine run that should quit at once (+quit), so a hang fails the check instead of stalling the gate
 tests/check-static-modules.sh date+%s 2
 tests/check-stop-invariants.sh date+%s 1
 tests/check-stop-invariants.sh ps 3
