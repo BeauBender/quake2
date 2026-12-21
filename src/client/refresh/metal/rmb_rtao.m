@@ -67,7 +67,7 @@ static id<MTLComputePipelineState> up_pipe;     /* and their upsample to the ren
 static id<MTLRenderPipelineState> show_pipe;
 static id<MTLBuffer> tile;              /* the blue-noise ranks, MTL_RTAO_TILE_N ushorts */
 static id<MTLTexture> t_ao;             /* the AO, R8Unorm at the render size */
-static id<MTLTexture> t_light;          /* the light the resolve reads, RGBA16Unorm at the render size */
+static id<MTLTexture> t_light;          /* the light the resolve reads, rm_hdr_light_format's at the render size */
 static id<MTLTexture> t_ao_lo;          /* the traced AO at the reduced size, R8Unorm (TASK157); nil at div 1 */
 static id<MTLBuffer> counts;            /* RMB_FRAMES_IN_FLIGHT slots of RMB_RTAO_COUNTS */
 static id<MTLCounterSampleBuffer> samples;
@@ -308,6 +308,8 @@ rmb_rtao_prepare_lo(unsigned long w, unsigned long h, unsigned div)
 int
 rmb_rtao_prepare(unsigned long w, unsigned long h, unsigned div)
 {
+	const MTLPixelFormat lf = (MTLPixelFormat)rm_hdr_light_format(rmb_hdr_on());
+
 	if (!ao_open || !trace_pipe || !one_pipe || !lo_pipe || !up_pipe || !counts || (w < 1) || (h < 1) || (w > 0xffffffffUL) ||
 		(h > 0xffffffffUL) || (div < 1) || (div > MTL_RTAO_DIV_MAX))
 	{
@@ -317,6 +319,13 @@ rmb_rtao_prepare(unsigned long w, unsigned long h, unsigned div)
 	if (!rmb_rtao_prepare_lo(w, h, div))
 	{
 		return 0;
+	}
+
+	/* HD6: a live r_hdr switch remakes the light and restarts the history */
+	if (t_light && (t_light.pixelFormat != lf))
+	{
+		RMB_RTAO_SET(t_light, nil);
+		rm_rtt_hist_reset(&thist);
 	}
 
 	/* the outputs at the render size, made again when it changes */
@@ -333,7 +342,7 @@ rmb_rtao_prepare(unsigned long w, unsigned long h, unsigned div)
 		d.storageMode = MTLStorageModePrivate;
 		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
 		RMB_RTAO_SET(t_ao, [rmb_device newTextureWithDescriptor:d]);
-		d.pixelFormat = MTLPixelFormatRGBA16Unorm;
+		d.pixelFormat = lf;
 		RMB_RTAO_SET(t_light, [rmb_device newTextureWithDescriptor:d]);
 
 		if (!t_ao || !t_light)

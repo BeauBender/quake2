@@ -1,11 +1,38 @@
-# TASK309: the safe-area parity test takes each side's inputs in its call site's form, with two required-refused mutants
+# TASK309: architecture-review slices
+
+## TASK309 slice a: the mutant-file extractors of check-ci-map fail on a mutant line no rule names
+
+Slice a of the card (#1078), the AR-10 note of the architecture review: `mutfiles` in
+`tests/check-ci-map.sh` read the files a check's mutants change, and for `check-gate-parallel.sh`
+and `check-bench-entry.sh` a mutant line that no rule matched printed nothing. A bench-entry mutant
+on a path with a `/` (the rule took only `^[a-z.-]+\.sh$`) or a new gate-parallel keyword was
+never mapped to a "mutants" glob, so a change to its file would not have turned the mutants on.
+
+### What changed (slice a)
+
+- Both extractors end with a rule for any call of a function whose name holds `mut` (a line that
+  starts with such a word and a blank, not a comment) that no earlier rule took: it prints
+  `unknown-shape-<line>`, and `mutfiles_reached` reports `tests/<check> line <N>: unknown-shape`
+  and fails the check. The rules take `next`, so a recognised line is never also flagged.
+- Two lines of the current checks had no rule and now have one: `intmut mutant ...` of
+  check-gate-parallel (the gate-checks.sh mutant it wraps) and the indented `mutant "pins-$_c-no-lock"
+  pins.sh` loops of check-bench-entry (scripts/pins.sh).
+- Two mutants, each required to fail: `ar10-bench-entry-slash` (a bench-entry mutant line on
+  `scripts/lib/zz.sh`) and `ar10-gate-parallel-keyword` (a `zmut` call with no rule).
+
+### Observed (slice a)
+
+Against origin/main's `mutfiles`, the two appended lines print nothing; against this change
+`mutfiles` prints `missing:unknown-shape-<line>` for each, and the unchanged tree passes.
+
+## TASK309 slice b: the safe-area parity test takes each side's inputs in its call site's form, with two required-refused mutants
 
 Card: TASK309 (#1078), slice b, item AR-11 of the architecture review of the window `91d99dcc1..2dc37f48f`
 (AR-10 and AR-12 are other slices). The parity test (`tests/metal/rm_safe_area_parity_test.c`, `check-ref-metal` block
 10.265) had no mutant proving it fails, and fed both sides one set of floats while the call sites take theirs
 differently.
 
-## Call sites traced
+### Call sites traced
 
 - Renderer: `RI_GetSafeInsets` (`src/client/refresh/metal/rm_sdl.c`) calls `rm_safe_insets` with SDL's integer
   `SDL_Rect` cast to float, `SDL_GetWindowPixelDensity` and the size in pixels; with no window or no rectangle the
@@ -15,7 +42,7 @@ differently.
   the same density and `SDL_GetWindowSizeInPixels`.
 - `rmb_encode.m` (`rmb_target_size`) only reports the frame size the present is given; it adds no input of its own.
 
-## What changed
+### What changed (slice b)
 
 Chosen: real per-site inputs, not a comment. The table's safe rectangle is now whole points with a `has_safe` flag
 (the old fractional rows, `11.333`, `20.25`, `3.3`, `270.1`, cannot come out of an `SDL_Rect`); the overlay side takes

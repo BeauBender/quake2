@@ -868,8 +868,8 @@ judge_broken() {
 	Q2H_ROOT=$1
 	export Q2H_ROOT
 	for _jb in '' 'echo "pins: boom" >&2; exit 1' ':'; do
-		rm -f "$1/../pins.sh"
-		[ -z "$_jb" ] || echo "$_jb" > "$1/../pins.sh"
+		# only the judge is broken: timing-refusals (FIX388) still gives a table, and a missing judge is one that exits 127
+		printf 'case $1 in timing-refusals) echo "ref_metal: a command buffer failed";; *) %s;; esac\n' "${_jb:-exit 127}" > "$1/../pins.sh"
 		judge_run 'judge-log did not judge the log' "a judge that is '${_jb:-missing}'" cvar.r_rt_sun=1 '' || return 1
 	done
 }
@@ -1526,7 +1526,7 @@ done
 # over, every log without a scenario passed, fallback= not read, read as one line, today's scenario in
 # the place of the commit's, a pre-warm piece judged, or taken for a timed run, and a judge that gives no
 # verdict believed
-for mu in 's/ || q2_judge_log "\$1" "\${3:-}"$/ || :/@the judge not called@a sun that is not drawn: accepted' \
+for mu in 's/ || q2_judge_log "\$1" "\${3:-}" || return 1$/ || :/@the judge not called@a sun that is not drawn: accepted' \
 	"s/^	'3 pins: '?\*) q2_say/	'3 pins: '?*) return 0; q2_say/@a refusal passed over@a sun that is not drawn: accepted" \
 	's/^		_qj_s=.*no-scenario.cfg$/		return 0/@a case without a scenario not judged@the same without a scenario: accepted' \
 	's/set -- \$(bench_case_get fallback)/set --/@fallback= not read@the lines the case names: refused' \
@@ -1562,10 +1562,9 @@ for mu in 's/ || q2_judge_log "\$1" "\${3:-}"$/ || :/@the judge not called@a sun
 done
 # the GPU-line mutants (FIX384), <sed>@<what>@<the fault the tests must say>: the table empty, a
 # pre-warm piece refused too, one text's first word changed, and the match a regex on a text with a .
-for mu in 's/q2_timing_refusals | grep -F -f -/: | grep -F -f -/@the table empty@GPU line 1: accepted' \
+for mu in 's/printf .%s\\n. "\$_ql_tab" | grep -F -f -/: | grep -F -f -/@the table empty@GPU line 1: accepted' \
 	's/^	if \[ "\${2:-}" != prewarm \]; then$/	if :; then/@a pre-warm piece refused too@a pre-warm piece was refused' \
-	"s/'ref_metal: a frame is still/'refmetal: a frame is still/@a first word changed@GPU line 3: accepted" \
-	"s/grep -F -f -/grep -f -/;s/'ref_metal: a command buffer failed'/'ref_metal: a command buffer f.iled'/@a regex on a text with a dot@a decoy: refused"; do
+	"s/grep -F -f - -m1/grep -f - -m1/;s/printf '%s\\\\n' \"\\\$_qt\"\$/&|sed 's|failed|f.iled|'/@a regex on a text with a dot@a decoy: refused"; do
 	_mr=${mu#*@}
 	_mw=${_mr#*@}
 	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
@@ -1581,6 +1580,29 @@ for mu in 's/q2_timing_refusals | grep -F -f -/: | grep -F -f -/@the table empty
 		echo "$me: mutant (${_mr%%@*}): caught by the GPU-line tests ($_mw)"
 	fi
 done
+# the table's own mutants (FIX388), <awk program over pins.sh>@<what>: the table is the refuse rows of
+# fallback_may in pins.sh, so a fourth GPU row that says no verdict, and a table whose rows all say ok, must
+# leave the bench refusing every timed run, not accepting a line pins accepts
+cp "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"
+for mu in '/^fallback_may=/ { print; print "ref_metal: a frame is lost|about the GPU"; next } { print }@a fourth GPU row with no timing verdict@timing-refusals gave no GPU lines' \
+	'{ sub(/\|refuse/, "|ok"); print }@every row ok, none refuse@timing-refusals gave no GPU lines' \
+	'{ sub(/^ref_metal: a frame is still/, "refmetal: a frame is still"); print }@a first word changed@GPU line 3: accepted'; do
+	_mr=${mu#*@}
+	_mw=${_mr#*@}
+	awk "${mu%%@*}" "$ROOT/scripts/pins.sh" > "${T:?}/pins.sh"
+	if cmp -s "$ROOT/scripts/pins.sh" "${T:?}/pins.sh"; then
+		bad "the table mutant (${_mr%%@*}) did not apply"
+		continue
+	fi
+	gpu_test "$M" > "${T:?}/mut.why" 2>&1 && _mc=0 || _mc=1
+	unset Q2H_ROOT
+	if [ "$_mc" -eq 0 ] || ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
+		bad "the table mutant (${_mr%%@*}) was not caught with '$_mw': $(cat "${T:?}/mut.why")"
+	else
+		echo "$me: mutant (${_mr%%@*}): caught by the GPU-line tests ($_mw)"
+	fi
+done
+cp "$ROOT/scripts/pins.sh" "${T:?}/pins.sh"
 # the split mutants (TASK265): every frame counted as lit, and the line read as
 # naming the next or the previous frame, and a shadow line after the timedemo
 # line counted, must each change the split's metrics

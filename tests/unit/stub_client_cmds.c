@@ -54,6 +54,16 @@ stub_client_cmds(void)
 	Cmd_AddCommand("stop", CL_Stop_f);
 }
 
+/* The real setenv command (FIX405), once. */
+void
+stub_client_setenv(void)
+{
+	if (!Cmd_Exists("setenv"))
+	{
+		Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
+	}
+}
+
 /* with a value, so not common: the linker warns about a common one this large */
 char key_lines[NUM_KEY_LINES][MAXCMDLINE] = {{0}};
 int edit_line, key_linepos;

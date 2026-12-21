@@ -183,6 +183,7 @@ RM_RTModel_View(const rm_view_t *view)
 	w.hand = gl_lefthand->value;
 	w.width = r_newrefdef.width;
 	w.height = r_newrefdef.height;
+	w.ext = view->ext;
 	w.znear = gl_znear->value;
 	w.farsee = r_farsee->value != 0;
 	w.underwater = (r_newrefdef.rdflags & RDF_UNDERWATER) != 0;
