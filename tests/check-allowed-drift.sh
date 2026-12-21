@@ -6,30 +6,40 @@
 # path main changed lies in this list (docs/runbook/FIX377.md). It matches a
 # path with a shell "case" pattern, so "*" crosses "/".
 #   (a) the list is read with /usr/bin/python3 -I;
-#   (b) a tracked file a glob matches must not be named by a tests/check-*.sh
-#       other than check-doc-links.sh (a fixed-string search, then a
-#       boundary test: a bare name, "./name" and "$var/name", "${var}/name"
-#       or "$(cmd)/name" count, "docs/README.md" is no use of "README.md");
-#       an exemption names one check and one path;
-#   (c) README.md is listed; CLAUDE.md, LICENSE, doc/040_cvarlist.md and
-#       doc/050_commands.md are not;
-#   (d) the guard's decision, emulated with its case matching on a scratch
-#       repository: a head behind main only on README.md is accepted, one
-#       behind main on src/ is refused;
-#   (e) a search for whole-tree readers (git grep or git ls-files with no
-#       pathspec or "-- ."), each one listed in whole_tree_reason;
+#   (b) a tracked file a glob matches must not be named by any tracked file
+#       under tests/ or scripts/ or by the Makefile (helpers that a check
+#       runs included), except the files in not_searched (a fixed-string
+#       search, then a boundary test: a bare name, "./name" and "$var/name",
+#       "${var}/name" or "$(cmd)/name" count, "docs/README.md" is no use of
+#       "README.md"; a line that starts with "#", "//" or "/*", or with "*"
+#       in a .c, .h or .m file, is a comment and no use); an exemption names
+#       one file and one path;
+#   (c) README.md is listed; CLAUDE.md, LICENSE, doc/040_cvarlist.md,
+#       doc/050_commands.md and a Markdown file under docs/images/ are not;
+#   (d) the guard's decision on a scratch repository, by the plugin's
+#       _devloop_first_non_doc_with when CLAUDE_PLUGIN_ROOT holds its
+#       lib/doc-only.sh, else by this check's copy of its loop and "case"
+#       (the output says which ran): a head behind main only on README.md is
+#       accepted, one behind main on src/ is refused;
+#   (e) a search of the tests/check-*.sh (not the helpers) for whole-tree
+#       readers (git grep or git ls-files with no pathspec or "-- ."), each one
+#       listed in whole_tree_reason;
 #   (f) mutants, each refused; the search planted with scratch checks, each
 #       spelling named and "docs/README.md" not named as "README.md".
-# What this proves: no check names an allowed path in the spellings (b) lists,
-# and no check outside whole_tree_reason runs a whole-tree git grep or
-# git ls-files. What it does not prove: a reader with another pathspec
-# (a glob such as '*.md'), a ".." spelling, a case variant or a path built at
-# run time is reviewed by hand. Part (e) also skips a line holding "echo", so a
-# one-line "git ls-files | while read f; do echo ..." goes unflagged, and it
-# does not look at "find .", "grep -r ." or "git ls-tree -r". The three known readers of an allowed path's
-# content are check-doc-links.sh (every *.md), check-removed-deps.sh (the
-# package-manager scan) and check-no-local-identity.sh (every blob); see
-# docs/runbook/FIX377.md, "Readers of an allowed path".
+# What this proves: no file under tests/ or scripts/, nor the Makefile, names
+# an allowed path in the spellings (b) lists, and no check outside
+# whole_tree_reason runs a whole-tree git grep or git ls-files. What it does
+# not prove: a reader with another pathspec (a glob such as '*.md'), a ".."
+# spelling, a case variant or a path built at run time is reviewed by hand, and
+# a C line that starts with "*" is taken for a comment. Part (e) also skips a line
+# holding "echo", so a one-line "git ls-files | while read f; do echo ..." goes
+# unflagged, and it does not look at "find .", "grep -r ." or "git ls-tree -r".
+# The known readers of an allowed path's content are check-doc-links.sh (every
+# *.md), check-removed-deps.sh (the package-manager scan),
+# check-doc-names.sh (a glob read of docs/plans/*.md, plus docs/README.md and
+# doc/085_unittests.md) and check-no-local-identity.sh (every blob); see docs/runbook/FIX377.md, "Readers
+# of an allowed path", which also lists the helpers that read a path the list
+# leaves out.
 # ALLOWED_DRIFT_CONFIG names another config file (used by the mutants).
 #
 # Usage: tests/check-allowed-drift.sh (from any directory)
@@ -52,14 +62,23 @@ exempt() { # path check
 		"tests/check-ci-map.sh docs/runbook/INDEX.md") return 0 ;;
 	"tests/check-codeql-changes.sh README.md" | "tests/check-identity-env.sh README.md" | \
 		"tests/check-pre-push-hook.sh README.md" | "tests/check-runbook-dedupe.sh docs/runbook/README.md") return 0 ;;
-	# the text of a mutant, or a path in a message
+	"tests/ci-map.txt README.md") return 0 ;;
+	# a README.md of another directory: third_party/SDL3, scripts/pins/scenarios
+	"scripts/check-vendored.sh README.md" | "scripts/pins.sh README.md") return 0 ;;
+	# the text of a mutant, or a path in a message or a docstring
+	"scripts/card-acceptance.sh docs/decisions/0015-acceptance-verdicts.md" | \
+		"scripts/metalfx-report/mfx.py docs/plans/bench-harness.md" | \
+		"scripts/upscale-report/report.py docs/plans/high-resolution.md") return 0 ;;
 	"tests/check-license-entries.sh docs/README.md" | "tests/check-image-decoder-selftest.sh docs/runbook/FIX201.md" | \
 		"tests/check-metal-struct-copies.sh docs/runbook/TASK328.md" | "tests/check-require-guards.sh docs/runbook/FIX115.md" | \
 		"tests/check-ref-metal.sh docs/plans/hdr-output.md" | "tests/check-ref-metal.sh docs/runbook/FIX367.md" | \
 		"tests/check-wallclock-selftests.sh docs/decisions/0016-harness-supervision.md") return 0 ;;
 	# real reads, accepted by FIX233 (docs/runbook/FIX233.md, "Risks")
 	"tests/check-runbook-dedupe.sh docs/runbook/INDEX.md" | \
-		"tests/check-runbook-index.sh docs/plans/metal-port-harness.md") return 0 ;;
+		"tests/check-runbook-index.sh docs/plans/metal-port-harness.md" | \
+		"scripts/dedupe-runbook-index.sh docs/runbook/INDEX.md") return 0 ;;
+	# a real read, accepted by TASK313 (docs/runbook/TASK313.md, "Allowed drift"): the names and exit codes the docs state
+	"tests/check-doc-names.sh doc/085_unittests.md" | "tests/check-doc-names.sh docs/README.md") return 0 ;;
 	esac
 	return 1
 }
@@ -67,8 +86,10 @@ exempt() { # path check
 # (a) one glob a line
 /usr/bin/python3 -I -c '
 import json, sys
-for g in json.load(open(sys.argv[1]))["merge"]["allowedDrift"]:
-    print(g)' "$CFG" > "${T:?}/globs" || { fail "cannot read merge.allowedDrift from $CFG"; exit 1; }
+gs = json.load(open(sys.argv[1]))["merge"]["allowedDrift"]
+open(sys.argv[2], "w").write(json.dumps(gs))
+for g in gs:
+    print(g)' "$CFG" "${T:?}/globs.json" > "${T:?}/globs" || { fail "cannot read merge.allowedDrift from $CFG"; exit 1; }
 [ -s "${T:?}/globs" ] || { fail "merge.allowedDrift is empty"; exit 1; }
 
 # the guard's match: a shell case pattern over the path
@@ -121,7 +142,9 @@ def use(l, i):
     return before in ("}", ")") and run == "/"
 paths = open(sys.argv[1]).read().split("\n")[:-1]
 for c in open(sys.argv[2]).read().split("\n")[:-1]:
-    lines = [l for l in open(c, errors="replace").read().split("\n") if not l.lstrip().startswith("#")]
+    cf = c.endswith((".c", ".h", ".m"))
+    lines = [l for l in open(c, errors="replace").read().split("\n")
+             if not l.lstrip().startswith(("#", "//", "/*")) and not (cf and l.lstrip().startswith("*"))]
     text = "\n".join(lines)
     for p in paths:
         if p not in text:
@@ -134,8 +157,27 @@ for c in open(sys.argv[2]).read().split("\n")[:-1]:
                 print(p + "\t" + c)
                 break' "$1" "$2"
 }
+# The files part (b) leaves out of its search, each with its reason. A gate
+# check also reads files through helpers it runs (tests/metal/shim-coverage.sh
+# for tests/check-metal-shim.sh), so every tracked file under tests/ and
+# scripts/ and the Makefile is searched, not only tests/check-*.sh.
+not_searched() { # file
+	case "$1" in
+	tests/check-doc-links.sh) echo "reads every *.md; a known reader (docs/runbook/FIX377.md)" ;;
+	tests/check-allowed-drift.sh) echo "this check: its globs, mutants and scratch paths" ;;
+	scripts/pins/scenarios/README.md) echo "prose: a path it names is a link, which check-doc-links.sh reads" ;;
+	*) return 1 ;;
+	esac
+}
+git ls-files -- tests scripts > "${T:?}/files" || fail "cannot list tests/ and scripts/"
+echo Makefile >> "${T:?}/files"
+grep -q '^tests/check-' "${T:?}/files" || fail "the listing of tests/ and scripts/ is empty or names no tests/check- file"
+: > "${T:?}/searched"
+while IFS= read -r f; do
+	not_searched "$f" > /dev/null || printf '%s\n' "$f" >> "${T:?}/searched"
+done < "${T:?}/files"
+search "${T:?}/matched" "${T:?}/searched" > "${T:?}/named" || fail "the search of tests/, scripts/ and the Makefile failed"
 ls tests/check-*.sh | grep -vxF -e tests/check-doc-links.sh -e tests/check-allowed-drift.sh > "${T:?}/checks"
-search "${T:?}/matched" "${T:?}/checks" > "${T:?}/named" || fail "the search of the checks failed"
 while IFS=$'\t' read -r p c; do
 	exempt "$p" "$c" || fail "the list matches $p, which $c names"
 done < "${T:?}/named"
@@ -175,7 +217,9 @@ done < "${T:?}/wide"
 
 # (c)
 grep -qxF 'README.md' "${T:?}/globs" || fail "the list lacks README.md"
-for p in CLAUDE.md LICENSE doc/040_cvarlist.md doc/050_commands.md; do
+# docs/images/x.md: a Markdown file in the image folder, which
+# check-doc-links.sh would read; the folder's globs admit images only
+for p in CLAUDE.md LICENSE doc/040_cvarlist.md doc/050_commands.md docs/images/x.md; do
 	while IFS= read -r g; do
 		matches "$p" "$g" && fail "glob \"$g\" matches $p, which a check reads"
 	done < "${T:?}/globs"
@@ -221,7 +265,32 @@ wplant check-w-opt.sh 'git -C "$d" grep -n foo -- . > "$o"' flagged
 wplant check-w-spec.sh 'git grep -n foo -- src tests' not
 wplant check-w-msg.sh 'echo "git grep failed"' not
 
-# (d) a scratch repository: main moves ahead of the merge base
+# (d) the matcher: the plugin's own, when its lib/doc-only.sh is installed
+# (found through CLAUDE_PLUGIN_ROOT only), else this check's copy above. It is
+# sourced here, in the checkout, before the scratch repository exists: the
+# library defines functions and runs no git.
+matcher=own
+plugin_root=${CLAUDE_PLUGIN_ROOT:-}
+case $plugin_root in
+/*) ;;
+"") ;;
+*)
+	echo "ok: CLAUDE_PLUGIN_ROOT is not an absolute path, so it is not read from the checkout: part (d) uses this check's own copy"
+	plugin_root=
+	;;
+esac
+if [ -n "$plugin_root" ] && [ -f "$plugin_root/lib/doc-only.sh" ]; then
+	# shellcheck source=/dev/null
+	if . "$plugin_root/lib/doc-only.sh" && declare -F _devloop_first_non_doc_with > /dev/null; then
+		matcher=plugin
+		echo "ok: part (d) runs the plugin's _devloop_first_non_doc_with ($plugin_root/lib/doc-only.sh)"
+	else
+		fail "$plugin_root/lib/doc-only.sh has no _devloop_first_non_doc_with: the guard's matcher moved, review part (d)"
+	fi
+else
+	echo "ok: part (d) runs this check's copy of the matcher (no lib/doc-only.sh under CLAUDE_PLUGIN_ROOT)"
+fi
+# a scratch repository: main moves ahead of the merge base
 R="${T:?}/repo"
 G() { git -C "$R" -c user.name=t -c user.email=t@example.invalid "$@"; }
 git init -q "$R" && mkdir "$R/src" && : > "$R/README.md" && : > "$R/src/a.c" &&
@@ -229,8 +298,12 @@ git init -q "$R" && mkdir "$R/src" && : > "$R/README.md" && : > "$R/src/a.c" &&
 drift() { # path, file for the paths outside the list; a failed scratch step returns 1
 	printf 'x\n' >> "$R/$1" || return 1
 	G commit -q -m "$1" -- "$1" || return 1
-	git -C "$R" diff --no-renames --name-only base HEAD > "${T:?}/changed" || return 1
-	first_outside "${T:?}/changed" > "$2"
+	if [ "$matcher" = plugin ]; then
+		(cd "$R" && _devloop_first_non_doc_with base HEAD "$(cat "${T:?}/globs.json")") > "$2" || return 1
+	else
+		git -C "$R" diff --no-renames --name-only base HEAD > "${T:?}/changed" || return 1
+		first_outside "${T:?}/changed" > "$2"
+	fi
 	G reset -q --hard base || return 1
 }
 if drift README.md "${T:?}/out1"; then
@@ -248,10 +321,17 @@ fi
 
 if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 	# (e) each mutant of the list is refused, with the line it must print
-	mutant() { # name pattern sed-expression
+	# a fourth argument is a sed expression for this check itself, run as a copy
+	mutant() { # name pattern sed-expression [sed-expression for the check]
+		local run="$SELF"
 		sed -e "$3" "$CFG" > "${T:?}/m.json"
 		cmp -s "$CFG" "${T:?}/m.json" && { fail "mutant $1 changed nothing"; return; }
-		if ALLOWED_DRIFT_CONFIG="${T:?}/m.json" "$SELF" > /dev/null 2> "${T:?}/m.err"; then
+		if [ -n "${4:-}" ]; then
+			run="${T:?}/m.sh"
+			sed -e "$4" "$SELF" > "$run" && chmod +x "$run" || { fail "mutant $1: cannot copy the check"; return; }
+			cmp -s "$SELF" "$run" && { fail "mutant $1 changed nothing in the check"; return; }
+		fi
+		if ALLOWED_DRIFT_CONFIG="${T:?}/m.json" "$run" > /dev/null 2> "${T:?}/m.err"; then
 			fail "mutant $1 passed"
 		elif ! grep -qF -- "$2" "${T:?}/m.err"; then
 			fail "mutant $1 failed without \"$2\": $(head -1 "${T:?}/m.err")"
@@ -269,6 +349,12 @@ if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 	mutant doc-md 'matches doc/040_cvarlist.md' 's|"doc/0\[!45\]\*\.md"|"doc/*.md"|'
 	mutant star-md 'matches CLAUDE.md' 's|"README.md"|"*.md"|'
 	mutant no-readme 'lacks README.md' 's|"README.md", ||'
+	# a reader through a helper: tests/check-metal-shim.sh names the plan only
+	# in comments, tests/metal/shim-coverage.sh reads it
+	mutant plans-md 'which tests/metal/shim-coverage.sh names' 's|"docs/plans/metal-\[!sS\]\*\.md"|"docs/plans/*.md"|' \
+		's|^	"tests/check-ci-map.sh README.md" |	"tests/check-ci-map.sh docs/plans/metal-shim-design.md" \| &|'
+	mutant images-any 'matches docs/images/x.md' 's|"docs/images/\*\.png"|"docs/images/*"|'
+	mutant docs-star 'matches docs/DEPENDENCIES.md' 's|"README.md", |"README.md", "docs/*", |'
 fi
 
 [ "$fails" -eq 0 ] || exit 1

@@ -862,7 +862,11 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	dev_refused deploy-longest-profile "its output does not hold" 'if [[ "$end" > "$profile_end" ]]; then' 'if true; then'
 	dev_refused deploy-no-profile "its output does not hold" '[ -n "$renew" ] || die "no unexpired' 'true || die "no unexpired'
 	dev_refused deploy-same-size "its output does not hold" '"$(stat -L -f %z "$f") $name"' '"0 $name"'
-	dev_refused deploy-ok "its calls are not the expected ones" '"$data/baseq2"/*.pak "$data/baseq2/players"' '"$data/baseq2"/*.pak "$data/baseq2/save" "$data/baseq2/players"'
+	# the folders it copies are the library's (TASK345): one more folder there is refused by the same case
+	sed 's/echo "players video music"/echo "save players video music"/' scripts/lib/ios-data.sh > "${tmp:?}/dev/scripts/lib/ios-data.sh" ||
+		bad "the mutant for deploy-ok cannot be made"
+	refused "device: deploy-ok" "FAIL deploy-ok: its calls are not the expected ones" devcase deploy-ok
+	cp scripts/lib/ios-data.sh "${tmp:?}/dev/scripts/lib/ios-data.sh"
 	dev_refused deploy-skip-all "it exited" 'if skipped "$1"; then' 'if false; then'
 	dev_refused deploy-build-fails "it printed the identity" ' || hide "$IOS_BUNDLE_ID" '"'<bundle identifier>'" ''
 	dev_refused deploy-copy-fails "the data folder is not printed" "do hide \"\$v\" '<data>'; done" 'do :; done'
@@ -876,6 +880,14 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	dev_refused deploy-relative-data "the relative data folder garbles" 'case $data in /*) ;; *) data=$data_p ;; esac' ':'
 	dev_refused deploy-other-team "its output does not hold" 'if [ -n "$team" ] && [ "$(plutil' 'if false && [ "$(plutil'
 	dev_refused deploy-no-profile-of-team "its output does not hold" "other_team=' for the team" "unused=' for the team"
+	dev_refused deploy-renew-unregistered "its output does not hold" 'elif grep -q -F "registered in your developer account" "$log"' 'elif false'
+	dev_refused deploy-renew-no-device "its output does not hold" 'elif grep -q -F "matching the provided destination specifier" "$log"' 'elif false'
+	dev_refused deploy-renew-unregistered "its output does not hold" 'die "the profile was not renewed: $why. $by_hand"' 'die "the profile was not renewed: $why"'
+	dev_refused deploy-renew-by-hand "the printed command did not build the copy" 'xcodebuild -project DIRECTORY/Placeholder.xcodeproj -scheme Placeholder -destination id=DEVICE' 'xcodebuild -project stuff/ios/profile-app/Placeholder.xcodeproj -scheme Placeholder -destination id=DEVICE'
+	dev_refused deploy-install-names-team "its output does not hold" "hide \"\$team\" '<team>'" ':'
+	dev_refused deploy-install-names-device "its output does not hold" "hide \"\$devname\" '<device>'" ':'
+	dev_refused deploy-install-names-device-id "its output does not hold" "hide \"\$devid\" '<device>'" ':'
+	dev_refused deploy-install-over-other-team "its output does not hold" '|| [ -z "$IOS_BUNDLE_ID" ] || hide_app_team' '|| :'
 	dev_refused deploy-unpaired-device "its output does not hold" 'unpaired:*|' ''
 }
 

@@ -153,6 +153,8 @@ Writes(const char *n)
 	return i < 0 ? 0 : writes[i];
 }
 
+static char server_wrote[64];	/* TASK354: the cvar whose value a server's line wrote */
+qboolean Cvar_ServerWrote(const char *n) { return server_wrote[0] && !strcmp(n, server_wrote); }
 static int restarts;	/* the vid_restart commands queued */
 static char cbuf_last[128];	/* TASK195: the last command queued */
 void Cbuf_AddText(const char *t) { if (t && strstr(t, "vid_restart")) { restarts++; } if (t) { snprintf(cbuf_last, sizeof(cbuf_last), "%s", t); } }
@@ -217,7 +219,8 @@ static float test_scale = 1;
 float SCR_GetMenuScale(void) { return test_scale; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 232; *h = 32; }
 int Sys_Milliseconds(void) { return 0; }
-qboolean VID_HasRenderer(const char *r) { return strcmp(r, "vk") != 0; }
+/* every library is there: the list holds only what the menu offers (TASK335) */
+qboolean VID_HasRenderer(const char *r) { (void)r; return true; }
 
 static menuframework_s *menu;
 
@@ -275,6 +278,22 @@ RTPreset_SaveSet(const char *name, const char *const *names, const char *const *
 		snprintf(opt_saved_vals[i], sizeof(opt_saved_vals[i]), "%s", vals[i]);
 	}
 	return 1;
+}
+
+/* TASK354: the upscale textures page (menu.c) and the files the presets' page looks for */
+static int upscale_opened;
+static int fs_md5_there, fs_png_there;
+void M_Menu_UpscaleTextures_f(void) { upscale_opened++; }
+int
+FS_LoadFile2(const char *path, void **buffer, int pad)
+{
+	(void)buffer;
+	(void)pad;
+	if (strstr(path, ".md5mesh"))
+	{
+		return fs_md5_there ? 1 : -1;
+	}
+	return (strstr(path, ".png") && fs_png_there) ? 1 : -1;
 }
 
 /* ---- helpers ---- */
@@ -447,7 +466,6 @@ Reset(void)
 	SetCv("r_metalfx_scale", "0.5");
 	SetCv("r_metalfx_interp", "0");
 	SetCv("gl3_colorlight", "1");
-	SetCv("gl4_colorlight", "1");
 	SetCv("r_rt_ao", "0");
 }
 
@@ -506,22 +524,97 @@ test_apply_uses_the_built_renderer(void)
 	Reset();
 	Open("gl3", "0");
 
-	if (!PickRenderer("OpenGL 4.6"))
-	{
-		printf("skip: no gl4 in the renderer list\n");
-		return;
-	}
-
 	/* the menu's choice: color light off, the cvar said on */
 	CHECK(!Greyed("color light"), "color light is greyed under gl3");
 	CHECK(Slide("color light", -1), "color light Left");
+
+#ifdef TEST_IOS
+	/* the renderer is greyed on iOS: there is no other to pick */
+	return;
+#endif
+	/* then OpenGL 1.4, which has no color light */
+	CHECK(PickRenderer("OpenGL 1.4"), "no OpenGL 1.4 in the renderer list");
 	Apply();
 
-	CHECK(!strcmp(Str("vid_renderer"), "gl4"), "vid_renderer %s", Str("vid_renderer"));
-	CHECK(!strcmp(Str("gl3_colorlight"), "0"), "gl3_colorlight %s", Str("gl3_colorlight"));
-	CHECK(!strcmp(Str("gl4_colorlight"), "1"), "gl4_colorlight %s, the choice went to the wrong cvar",
-		Str("gl4_colorlight"));
-	CHECK(Writes("gl4_colorlight") == 0, "gl4_colorlight written");
+	CHECK(!strcmp(Str("vid_renderer"), "gl1"), "vid_renderer %s", Str("vid_renderer"));
+	CHECK(!strcmp(Str("gl3_colorlight"), "0"), "gl3_colorlight %s, the choice went to the wrong cvar",
+		Str("gl3_colorlight"));
+}
+
+/* Whether either page has an item of this name (Find fails the run when not). */
+static int
+HasItem(const char *name)
+{
+	menuframework_s *pages[2] = { main_menu, sub_menu };
+
+	for (int p = 0; p < 2; p++)
+	{
+		for (int i = 0; pages[p] && i < pages[p]->nitems; i++)
+		{
+			const menucommon_s *c = pages[p]->items[i];
+
+			if (c->name && !strcmp(c->name, name))
+			{
+				return 1;
+			}
+		}
+	}
+
+	return 0;
+}
+
+/* TASK335: an old configuration names Vulkan, OpenGL 4.6 or a renderer the
+   menu does not know. The menu opens on its last entry, "[Custom    ]"
+   (on iOS the one entry, "metal", greyed),
+   offers neither of the two, greys every renderer item, and apply leaves
+   vid_renderer as it was. */
+static void
+test_old_renderer_names(void)
+{
+	static const char *names[] = { "vk", "gl4", "mylib" };
+	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
+
+	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
+	{
+		menulist_s *l;
+		int count;
+
+		Reset();
+		Open(names[n], "0");
+		l = List("renderer");
+		count = NumChoices(l);
+
+		CHECK(l->curvalue == count - 1, "%s: renderer index %d of %d", names[n], l->curvalue, count);
+#ifdef TEST_IOS
+		/* greyed, with the one renderer linked in */
+		CHECK(Greyed("renderer") && !strcmp(Shown("renderer"), "metal"), "%s: renderer shows %s",
+			names[n], Shown("renderer"));
+#else
+		CHECK(!strcmp(Shown("renderer"), "[Custom    ]"), "%s: renderer shows %s", names[n],
+			Shown("renderer"));
+#endif
+
+		for (int i = 0; i < count; i++)
+		{
+			CHECK(!strstr(l->itemnames[i], "Vulkan") && !strstr(l->itemnames[i], "4.6"),
+				"%s: renderer choice %s", names[n], l->itemnames[i]);
+		}
+
+		for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++)
+		{
+			CHECK(Greyed(items[i]), "%s: %s is not greyed", names[n], items[i]);
+		}
+
+		CHECK(!HasItem("bloom"), "%s: a bloom item", names[n]);
+		CHECK(!HasItem("dynamic light"), "%s: a dynamic light item", names[n]);
+
+		Apply();
+		CHECK(!strcmp(Str("vid_renderer"), names[n]), "%s: apply set vid_renderer %s", names[n],
+			Str("vid_renderer"));
+		CHECK(Writes("vk_intensity") == 0 && Writes("gl4_intensity") == 0 &&
+			Writes("gl4_colorlight") == 0 && Writes("vk_dynamic") == 0 && Writes("r_bloom") == 0,
+			"%s: apply wrote an old renderer's cvar", names[n]);
+	}
 }
 
 /* Frame generation is greyed under Metal whatever bit 16 says (the renderer
@@ -639,7 +732,7 @@ CheckStatus(const char *what, const char *text)
 static void
 test_status_text_fits_the_screen(void)
 {
-	static const char *renderers[] = { "gl1", "gl3", "gl4", "vk", "soft", "metal", "mylib" };
+	static const char *renderers[] = { "gl1", "gl3", "soft", "metal", "mylib" };
 	static const int masks[] = { 1, 3, 15, 31 };
 	static const char *mnames[] = { "1", "3", "15", "31" };
 
@@ -676,8 +769,8 @@ static void
 test_greyed_items_cannot_be_changed(void)
 {
 	static const char *const names[] = {
-		"color intensity", "min. light level", "overbrights", "color light", "bloom",
-		"dynamic light", "MetalFX scaler", "MetalFX scale", "frame generation", "denoiser",
+		"color intensity", "min. light level", "overbrights", "color light",
+		"MetalFX scaler", "MetalFX scale", "frame generation", "denoiser",
 		"water reflections",
 		"AO trace size", "AO rays", "colour space"
 	};
@@ -842,6 +935,42 @@ test_ao_items_apply(void)
 	CHECK(Greyed("AO trace size") && Greyed("AO rays"), "AO items enabled with r_rt_ao 0");
 	Apply();
 	CHECK(Writes("r_rt_ao_scale") == 0 && Writes("r_rt_ao_rays") == 0, "AO cvars written while greyed");
+
+	/* FIX270: the items follow r_rt_ao as ref_metal runs it (RM_Effect): Retro reads the user's 1 as 0, so they are
+	   greyed with that reason and nothing is written */
+	Reset();
+	SetCv("r_rt_ao", "1");
+	SetCv("r_rt_ao_scale", "0.5");
+	SetCv("r_rt_ao_rays", "2");
+	SetCv("r_presentation", "2");
+	Open("metal", "31");
+	CHECK(Greyed("AO trace size") && Greyed("AO rays") && Item("AO rays")->statusbar &&
+		!strcmp(Item("AO rays")->statusbar, "off: set by the presentation"),
+		"AO items under Retro with r_rt_ao 1: greyed %d, %s", Greyed("AO rays"),
+		Item("AO rays")->statusbar ? Item("AO rays")->statusbar : "(none)");
+	CheckStatus("AO under Retro", Item("AO rays")->statusbar);
+	Apply();
+	CHECK(Writes("r_rt_ao_scale") == 0 && Writes("r_rt_ao_rays") == 0 && !strcmp(Str("r_rt_ao"), "1"),
+		"AO cvars written under Retro: scale %d, rays %d, r_rt_ao %s", Writes("r_rt_ao_scale"),
+		Writes("r_rt_ao_rays"), Str("r_rt_ao"));
+	SetCv("r_presentation", "0");
+
+	/* the A/B harness's B side reads it 0 over the user's 1: greyed, with the B side as the reason */
+	SetCv("r_rt_ab", "x|r_rt_ao=0;");
+	Open("metal", "31");
+	CHECK(Greyed("AO trace size") && Item("AO trace size")->statusbar &&
+		!strcmp(Item("AO trace size")->statusbar, "off: set by the A/B side (r_rt_ab)"),
+		"AO items under B r_rt_ao=0 with r_rt_ao 1: greyed %d, %s", Greyed("AO trace size"),
+		Item("AO trace size")->statusbar ? Item("AO trace size")->statusbar : "(none)");
+	CheckStatus("AO under the A/B side", Item("AO trace size")->statusbar);
+
+	/* and 1 over the user's 0: live */
+	SetCv("r_rt_ao", "0");
+	SetCv("r_rt_ab", "x|r_rt_ao=1;");
+	Open("metal", "31");
+	CHECK(!Greyed("AO trace size") && !Greyed("AO rays"), "AO items greyed under B r_rt_ao=1 with r_rt_ao 0");
+	SetCv("r_rt_ab", "");
+	SetCv("r_rt_ao", "0");
 }
 
 /* TASK121: the colour space item: always shown, greyed with its reason off Metal, written when it changed */
@@ -1542,6 +1671,270 @@ test_presentation_item(void)
 	SetCv("r_rt_available", "1");
 }
 
+/* TASK354: the cvars of the presets' table, set by the test, not written by the menu */
+static void
+GfxSet(int p, int avail)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(p, i, avail);
+
+		SetCv(VidRules_GfxRow(i)->cvar, v ? v : "0");
+	}
+}
+
+/* each cvar of the row holds preset p's value (a cell left alone is not looked at) */
+static int
+GfxHolds(int p, int avail)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(p, i, avail);
+
+		if (v && fabs(atof(Str(VidRules_GfxRow(i)->cvar)) - atof(v)) > 1e-4)
+		{
+			printf("  %s is %s, preset %d sets %s\n", VidRules_GfxRow(i)->cvar, Str(VidRules_GfxRow(i)->cvar), p, v);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static void
+GfxChoose(int p)
+{
+	menulist_s *l;
+
+	menu = main_menu;
+	l = List("graphics preset");
+	while (l->curvalue > p && Slide("graphics preset", -1))
+	{
+	}
+	while (l->curvalue < p && Slide("graphics preset", 1))
+	{
+	}
+	CHECK(l->curvalue == p, "the preset item reached %d, not %d", l->curvalue, p);
+}
+
+/* the presets' own page, opened from the video menu */
+static menuframework_s *
+GfxPage(void)
+{
+	menu = main_menu;
+	Cursor("preset actions...");
+	Menu_SelectItem(menu);
+	CHECK(menu != main_menu, "\"preset actions...\" opened no page");
+	return menu;
+}
+
+static menucommon_s *
+GfxItem(menuframework_s *page, const char *name)
+{
+	for (int i = 0; i < page->nitems; i++)
+	{
+		menucommon_s *c = page->items[i];
+
+		if (c->name && !strcmp(c->name, name))
+		{
+			page->cursor = i;
+			return c;
+		}
+	}
+	printf("FAIL: the presets' page has no item \"%s\"\n", name);
+	failed++;
+	exit(1);
+}
+
+static void
+test_graphics_presets(void)
+{
+	char player[16][32];
+	menulist_s *l;
+	menuframework_s *page;
+
+	/* 1: the first item of the video menu, Performance to Custom; the player's own values read Custom */
+	Reset();
+	SetCv("r_rt_available", "1");
+	SetCv("r_presentation", "0");
+	SetCv("r_anisotropic", "4");
+	SetCv("r_md5", "0");
+	SetCv("r_retexturing", "1");
+	SetCv("r_hdr", "0");
+	SetCv("r_rt_denoiser", "2");
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		snprintf(player[i], sizeof(player[i]), "%s", Str(VidRules_GfxRow(i)->cvar));
+	}
+	Open("metal", "15");
+	menu = main_menu;
+	CHECK(main_menu->items[0] == Item("graphics preset"), "the preset is not the video menu's first item");
+	l = List("graphics preset");
+	CHECK(NumChoices(l) == 4, "the preset item has %d choices", NumChoices(l));
+	CHECK(!strcmp(Shown("graphics preset"), "Custom"), "the player's own values read %s", Shown("graphics preset"));
+
+	/* 2: opened and applied without a choice: no preset value and no saved value written */
+	restarts = 0;
+	Apply();
+	CHECK(Writes(VIDGFX_SAVED_CVAR) == 0 && !Str(VIDGFX_SAVED_CVAR)[0], "a player who never chose got %s",
+		VIDGFX_SAVED_CVAR);
+	CHECK(Writes("r_md5") == 0 && Writes("r_retexturing") == 0 && Writes("r_hdr") == 0,
+		"apply without a choice wrote a preset's cvar");
+
+	/* 3: each preset sets exactly its row, then reads as itself; the player's values saved once, first */
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		Open("metal", "15");
+		GfxChoose(p);
+		CHECK(Item("graphics preset")->statusbar != NULL, "preset %d has no status", p);
+		restarts = 0;
+		Apply();
+		CHECK(GfxHolds(p, 1), "preset %d is not its row after apply", p);
+		CHECK(restarts <= 1, "preset %d queued %d vid_restart", p, restarts);
+		CHECK(Writes(VIDGFX_SAVED_CVAR) == 1, "the player's values were written %d times", Writes(VIDGFX_SAVED_CVAR));
+		Open("metal", "15");
+		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d reads %s", p, Shown("graphics preset"));
+	}
+	CHECK(!strcmp(Str("r_rt_denoiser"), "1"), "Quality's denoiser %s", Str("r_rt_denoiser"));
+
+	/* 4: one setting changed reads Custom */
+	SetCv("r_metalfx_scale", "0.66");
+	Open("metal", "15");
+	CHECK(!strcmp(Shown("graphics preset"), "Custom"), "a changed scale reads %s", Shown("graphics preset"));
+
+	/* 5: "restore my settings" brings back the player's own values, once, and the save is spent */
+	page = GfxPage();
+	CHECK(!(GfxItem(page, "restore my settings")->flags & QMF_GRAYED), "restore greyed with a save");
+	Menu_SelectItem(page);
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		CHECK(fabs(atof(Str(VidRules_GfxRow(i)->cvar)) - atof(player[i])) < 1e-4, "restore left %s at %s, not %s",
+			VidRules_GfxRow(i)->cvar, Str(VidRules_GfxRow(i)->cvar), player[i]);
+	}
+	CHECK(!Str(VIDGFX_SAVED_CVAR)[0], "the save stays after restore: %s", Str(VIDGFX_SAVED_CVAR));
+	Open("metal", "15");
+	page = GfxPage();
+	CHECK(GfxItem(page, "restore my settings")->flags & QMF_GRAYED, "restore live with nothing saved");
+
+	/* 6: a saved text a server set writes no other cvar */
+	SetCv(VIDGFX_SAVED_CVAR, "r_hdr=1 rcon_password=x r_presentation=3;quit");
+	Open("metal", "15");
+	page = GfxPage();
+	Menu_SelectItem((GfxItem(page, "restore my settings"), page));
+	CHECK(FindIndex("rcon_password") < 0, "restore wrote rcon_password");
+	CHECK(!strcmp(Str("r_hdr"), "1") && !strcmp(Str("r_presentation"), "0"), "restore read r_hdr %s r_presentation %s",
+		Str("r_hdr"), Str("r_presentation"));
+	SetCv("r_hdr", "0");
+
+	/* 6b: a table cvar whose value a server wrote is not saved as the player's */
+	SetCv(VIDGFX_SAVED_CVAR, "");
+	SetCv("r_anisotropic", "3");
+	snprintf(server_wrote, sizeof(server_wrote), "%s", "r_anisotropic");
+	Open("metal", "15");
+	GfxChoose(VIDGFX_PERFORMANCE);
+	Apply();
+	CHECK(Str(VIDGFX_SAVED_CVAR)[0] && !strstr(Str(VIDGFX_SAVED_CVAR), "r_anisotropic"),
+		"a server's r_anisotropic saved as the player's: %s", Str(VIDGFX_SAVED_CVAR));
+	server_wrote[0] = 0;
+	SetCv(VIDGFX_SAVED_CVAR, "");
+
+	/* 7: no ray tracing: Balanced and Quality are stock lighting, and say why; never greyed */
+	SetCv("r_rt_available", "0");
+	for (int p = VIDGFX_BALANCED; p < VIDGFX_COUNT; p++)
+	{
+		Open("metal", "15");
+		GfxChoose(p);
+		CHECK(!Greyed("graphics preset"), "the preset greyed without ray tracing");
+		CHECK(Item("graphics preset")->statusbar && strstr(Item("graphics preset")->statusbar, "no ray tracing"),
+			"preset %d without ray tracing says %s", p, Item("graphics preset")->statusbar);
+		Apply();
+		CHECK(!strcmp(Str("r_presentation"), "0"), "preset %d without ray tracing wrote r_presentation %s", p,
+			Str("r_presentation"));
+		CHECK(GfxHolds(p, 0), "preset %d without ray tracing is not its row", p);
+		Open("metal", "15");
+		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d without RT reads %s", p,
+			Shown("graphics preset"));
+	}
+	SetCv("r_rt_available", "1");
+
+#ifdef TEST_IOS
+	/* 8: no screen item restarts on iOS, so the restart is the preset's own: only when a restart value changed */
+	GfxSet(VIDGFX_QUALITY, 1);
+	SetCv("r_metalfx_scale", "0.5");
+	Open("metal", "15");
+	GfxChoose(VIDGFX_BALANCED);
+	restarts = 0;
+	Apply();
+	CHECK(restarts == 0, "Quality to Balanced (no restart value) queued %d vid_restart", restarts);
+	Open("metal", "15");
+	GfxChoose(VIDGFX_PERFORMANCE);
+	restarts = 0;
+	Apply();
+	CHECK(restarts == 1, "Balanced to Performance queued %d vid_restart", restarts);
+#endif
+
+	/* 9: fit to this Mac: greyed under Custom; with a preset in force the optimizer's run on the scale alone, told first */
+	SetCv("r_metalfx_scale", "0.66");
+	Open("metal", "15");
+	page = GfxPage();
+	CHECK(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED, "fit live under Custom");
+	GfxSet(VIDGFX_BALANCED, 1);
+	SetCv("optimize_rank", "hdr rt \"resolution\x01");   /* the player's own; a quote and a control byte stripped */
+	Open("metal", "15");
+	page = GfxPage();
+	CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED), "fit greyed under Balanced");
+	res_from_menu = 0;
+	cbuf_last[0] = 0;
+	Menu_SelectItem(page);
+	CHECK(!cbuf_last[0] && res_from_menu == 0, "fit ran on its first select: %s", cbuf_last);
+	CHECK(page->items[page->cursor] == GfxItem(page, "fit to this Mac") &&
+		((menucommon_s *)page->items[page->cursor])->statusbar &&
+		strstr(((menucommon_s *)page->items[page->cursor])->statusbar, "ENDS"), "fit does not warn first");
+	Menu_SelectItem(page);
+	/* the run reads the rank when it starts; the player's rank is put back by the line after it */
+	CHECK(!strcmp(cbuf_last, "optimize run fitted\nset optimize_rank \"hdr rt resolution\"\n"), "fit queued %s",
+		cbuf_last);
+	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
+	CHECK(!strcmp(Str("optimize_rank"), "resolution"), "fit ranks %s", Str("optimize_rank"));
+	res_from_menu = 0;   /* the optimizer's own test counts from none */
+
+	/* 10: Quality's offers: a press opens the upscale page (which alone fetches VideoToolbox's model); the import runs
+	   on a press with a path */
+	fs_md5_there = fs_png_there = 0;
+	Open("metal", "15");
+	page = GfxPage();
+	CHECK(strstr(GfxItem(page, "upscale textures...")->statusbar, "missing"), "the textures' status %s",
+		GfxItem(page, "upscale textures...")->statusbar);
+	upscale_opened = 0;
+	Menu_SelectItem(page);
+	CHECK(upscale_opened == 1, "the upscale page opened %d times", upscale_opened);
+	page = GfxPage();
+	CHECK(strstr(GfxItem(page, "import MD5 models")->statusbar, "missing"), "the models' status %s",
+		GfxItem(page, "import MD5 models")->statusbar);
+	cbuf_last[0] = 0;
+	Menu_SelectItem(page);
+	CHECK(!cbuf_last[0], "import ran with no path: %s", cbuf_last);
+	snprintf(((menufield_s *)GfxItem(page, "re-release pak0.pak"))->buffer, 80, "%s", "/a b/baseq2/pak0.pak");
+	Menu_SelectItem((GfxItem(page, "import MD5 models"), page));
+	CHECK(!strcmp(cbuf_last, "import_md5 \"/a b/baseq2/pak0.pak\"\n"), "import queued %s", cbuf_last);
+	cbuf_last[0] = 0;
+	snprintf(((menufield_s *)GfxItem(page, "re-release pak0.pak"))->buffer, 80, "%s", "x\";quit;\"");
+	Menu_SelectItem((GfxItem(page, "import MD5 models"), page));
+	CHECK(!cbuf_last[0], "import ran with a quote in the path: %s", cbuf_last);
+	fs_md5_there = fs_png_there = 1;
+	page = GfxPage();
+	CHECK(strstr(GfxItem(page, "import MD5 models")->statusbar, "there"), "the models' status %s",
+		GfxItem(page, "import MD5 models")->statusbar);
+	fs_md5_there = fs_png_there = 0;
+
+	/* 11: off Metal every item is shown, greyed with its reason */
+	Open("soft", "15");
+	menu = main_menu;
+	CHECK(Greyed("graphics preset"), "the preset live off Metal");
+	CHECK(Item("graphics preset")->statusbar && strstr(Item("graphics preset")->statusbar, "Metal"),
+		"the preset off Metal says %s", Item("graphics preset")->statusbar);
+	Reset();
+}
+
 /* TASK334: the performance display: live, every value shown, the Metal HUD written on Metal only */
 static void
 test_perf_display_item(void)
@@ -1675,6 +2068,12 @@ test_tuning_screen(void)
 	SetCv("r_rt_water", "1");
 	tm->draw(tm);
 	CHECK(!RTGreyed("accumulate"), "accumulate greyed with the water on");
+	/* the A/B side reads the water off: the row says whose switch did it */
+	SetCv("r_rt_ab", "x|r_rt_water=0;");
+	tm->draw(tm);
+	CHECK(RTGreyed("accumulate") && !strcmp(RTItem("accumulate")->statusbar, "effects off: set by the A/B side (r_rt_ab)"),
+		"accumulate under B says %s", RTItem("accumulate")->statusbar);
+	SetCv("r_rt_ab", "");
 	SetCv("r_rt_water", "0");
 	tm->draw(tm);
 	CHECK(RTGreyed("accumulate"), "accumulate live with every effect off");
@@ -3104,6 +3503,7 @@ main(void)
 	test_screen_items();
 	test_scale_item_follows_the_scaler();
 	test_apply_uses_the_built_renderer();
+	test_old_renderer_names();
 	test_frame_generation_is_greyed_and_not_written();
 	test_water_hits_item();
 	test_apply_reads_r_metalfx_as_an_index();
@@ -3118,6 +3518,7 @@ main(void)
 	test_ray_tracing_screen();
 	test_presentation_item();
 	test_perf_display_item();
+	test_graphics_presets();
 	test_rt_screen_under_presentation();
 	test_screens_under_retro();
 	test_rt_screen_under_rtprimary();

@@ -722,7 +722,8 @@ TEST(keybind_pad_autobind_after_server_unbindall_keeps_player)
 }
 
 /* No pad binding: every default, as the player's, and joy_autobind off.
-   The touch pad (not physical) fills nothing and leaves it on. */
+   The touch pad (not physical) fills nothing and leaves it on; with
+   joy_autobind off nothing is filled either. */
 TEST(keybind_pad_autobind_fresh_gets_defaults)
 {
 	int total, n;
@@ -732,6 +733,12 @@ TEST(keybind_pad_autobind_fresh_gets_defaults)
 	Key_PadDefaultsFill(false);
 	T_EQ_INT(kb_pad_defaults(&total), 0);
 	T_EQ_STR(Cvar_VariableString("joy_autobind"), "1");
+
+	Cvar_Set("joy_autobind", "0");
+	Key_PadDefaultsFill(true);
+	T_EQ_INT(kb_pad_defaults(&total), 0);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
+	Cvar_Set("joy_autobind", "1");
 
 	Key_PadDefaultsFill(true);
 	n = kb_pad_defaults(&total);
@@ -797,6 +804,22 @@ TEST(keybind_pad_autobind_skips_server_key)
 	kb_pad_teardown();
 }
 
+/* The player has a pad key at its default and a server unbound it: the
+   autobind keeps the server's unbinding (a key left unbound in effect is
+   not the same as one the player left unbound), and fills the rest. */
+TEST(keybind_pad_autobind_keeps_server_unbind_of_default)
+{
+	kb_pad_setup();
+	kb_pad_bind(false, K_BTN_SOUTH, "+moveup");
+	kb_pad_bind(true, K_BTN_SOUTH, "");
+	T_EQ_STR(keybindings[K_BTN_SOUTH] ? keybindings[K_BTN_SOUTH] : "", "");
+	Key_PadDefaultsFill(true);
+	T_EQ_STR(keybindings[K_BTN_SOUTH] ? keybindings[K_BTN_SOUTH] : "", "");
+	T_CHECK(Key_BindingIsServer(K_BTN_SOUTH));
+	T_EQ_STR(keybindings[K_TRIG_RIGHT], "+attack");
+	kb_pad_teardown();
+}
+
 /* Called from a server's line, the fill does nothing. */
 TEST(keybind_pad_autobind_not_under_server_text)
 {
@@ -814,4 +837,165 @@ TEST(keybind_pad_autobind_not_under_server_text)
 	T_EQ_STR(Cvar_VariableString("joy_autobind"), "1");
 
 	kb_pad_teardown();
+}
+
+/*
+ * TASK342: each trigger of the controller's default bindings writes the
+ * same rows, whatever writes them. On an empty binding table the
+ * autobind writes the whole mapping and the iOS first start the touch
+ * overlay's nine keys, each key its default command as the player's
+ * own; a key bound before is kept. The iOS first start itself
+ * (cl_keyboard.c's Key_DefaultPadBinds) is compiled only under
+ * TARGET_OS_IPHONE, so kb_first_start makes the call it makes:
+ * Key_PadDefaultsWrite over PadMap_TouchKeys with PADDEF_FIRST_START.
+ */
+typedef struct
+{
+	int key;
+	const char *cmd;
+} kb_row_t;
+
+static const kb_row_t kb_autobind_rows[] = {
+	{ K_TRIG_RIGHT, "+attack" },
+	{ K_TRIG_LEFT, "+speed" },
+	{ K_BTN_SOUTH, "+moveup" },
+	{ K_BTN_EAST, "+movedown" },
+	{ K_BTN_WEST, "invuse" },
+	{ K_BTN_NORTH, "weapnext" },
+	{ K_SHOULDER_LEFT, "weapprev" },
+	{ K_SHOULDER_RIGHT, "weapnext" },
+	{ K_BTN_BACK, "inven" },
+	{ K_DPAD_LEFT, "invprev" },
+	{ K_DPAD_RIGHT, "invnext" },
+	{ K_DPAD_UP, "cmd help" },
+	{ K_DPAD_DOWN, "weaplast" },
+	{ K_STICK_RIGHT, "centerview" },
+	{ K_BTN_MISC1, "toggleconsole" }
+};
+
+static const kb_row_t kb_first_start_rows[] = {
+	{ K_TRIG_RIGHT, "+attack" },
+	{ K_BTN_SOUTH, "+moveup" },
+	{ K_BTN_EAST, "+movedown" },
+	{ K_BTN_NORTH, "weapnext" },
+	{ K_BTN_WEST, "invuse" },
+	{ K_SHOULDER_LEFT, "weapprev" },
+	{ K_SHOULDER_RIGHT, "weapnext" },
+	{ K_BTN_BACK, "inven" },
+	{ K_BTN_MISC1, "toggleconsole" }
+};
+
+#define KB_NROWS(r) ((int)(sizeof(r) / sizeof(r[0])))
+
+/*
+ * Every key against rows: a row's key holds its command as the player's
+ * own, the key kept (or -1) holds kept, every other key is unbound.
+ */
+static void
+kb_expect_rows(const kb_row_t *rows, int n, int kept, const char *kept_body)
+{
+	int i, k;
+
+	for (k = 0; k < K_LAST; k++)
+	{
+		const char *want = NULL;
+
+		if (k == kept)
+		{
+			want = kept_body;
+		}
+		else
+		{
+			for (i = 0; i < n; i++)
+			{
+				if (rows[i].key == k)
+				{
+					want = rows[i].cmd;
+				}
+			}
+		}
+
+		if (want)
+		{
+			T_REQUIRE(keybindings[k] != NULL);
+			T_EQ_STR(keybindings[k], want);
+		}
+		else
+		{
+			T_EQ_STR(keybindings[k] ? keybindings[k] : "", "");
+		}
+
+		if (k != kept)
+		{
+			T_CHECK(!Key_BindingIsServer(k));
+		}
+	}
+}
+
+/* The iOS first start's writes: its keys, its consent rule. */
+static void
+kb_first_start(qboolean have_config)
+{
+	const int *keys;
+	int n = PadMap_TouchKeys(&keys);
+
+	Key_PadDefaultsWrite(keys, n, PADDEF_FIRST_START, have_config);
+}
+
+TEST(keybind_pad_defaults_autobind_rows)
+{
+	kb_pad_setup();
+
+	Key_PadDefaultsFill(true);
+	kb_expect_rows(kb_autobind_rows, KB_NROWS(kb_autobind_rows), -1, NULL);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
+
+	kb_pad_teardown();
+}
+
+/* A key the server bound is kept; the rest are the same rows. */
+TEST(keybind_pad_defaults_autobind_keeps_bound_key)
+{
+	kb_pad_setup();
+
+	kb_pad_bind(true, K_BTN_SOUTH, "say hi");
+	Key_PadDefaultsFill(true);
+	kb_expect_rows(kb_autobind_rows, KB_NROWS(kb_autobind_rows), K_BTN_SOUTH, "say hi");
+	T_CHECK(Key_BindingIsServer(K_BTN_SOUTH));
+
+	kb_pad_teardown();
+}
+
+TEST(keybind_pad_defaults_first_start_rows)
+{
+	kb_setup();
+
+	kb_first_start(false);
+	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), -1, NULL);
+
+	kb_teardown();
+}
+
+/* A key bound before is kept, its binding and its owner; a start with a
+   config.cfg binds nothing. */
+TEST(keybind_pad_defaults_first_start_keeps_bound_key)
+{
+	kb_setup();
+
+	kb_pad_bind(false, K_BTN_SOUTH, "t_kb_probe");
+	kb_first_start(false);
+	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), K_BTN_SOUTH, "t_kb_probe");
+	T_CHECK(!Key_BindingIsServer(K_BTN_SOUTH));
+
+	Key_FreeBindings();
+	kb_pad_bind(true, K_BTN_EAST, "say hi");
+	kb_first_start(false);
+	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), K_BTN_EAST, "say hi");
+	T_CHECK(Key_BindingIsServer(K_BTN_EAST));
+
+	Key_FreeBindings();
+	kb_first_start(true);
+	kb_expect_rows(kb_first_start_rows, 0, -1, NULL);
+
+	kb_teardown();
 }
