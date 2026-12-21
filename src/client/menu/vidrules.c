@@ -1859,3 +1859,207 @@ VidRules_OptimizeCursor(const vidoptres_in_t *in)
 	}
 	return VIDOPTRES_BACK;
 }
+
+/*
+ * The graphics presets (TASK354, vidrules.h): one row per cvar, one column
+ * per preset, the card's "Proposed settings" table. A timing run changes
+ * the numbers here and nothing else. NULL: the preset leaves the cvar as
+ * it is (Performance draws no ray-traced effect, so its denoiser is the
+ * player's). r_retexturing is "upscaled textures": it loads the PNGs
+ * upscale_textures writes, where they are.
+ */
+static const vidgfx_row_t gfx_rows[] = {
+	/* cvar               restart  Performance  Balanced  Quality */
+	{ "r_presentation",   1,     { "0",       "3",      "3" } },
+	{ "r_metalfx",        0,     { "2",       "2",      "2" } },
+	/* Quality's 0.75 is a placeholder: it waits for the timing of TASK354's first acceptance criterion */
+	{ "r_metalfx_scale",  0,     { "0.5",     "0.5",    "0.75" } },
+	{ "r_rt_denoiser",    0,     { NULL,      "1",      "1" } },
+	/* Performance's 16 is a placeholder: it waits for the timing of TASK354's first acceptance criterion */
+	{ "r_anisotropic",    1,     { "16",      "16",     "16" } },
+	{ "r_md5",            1,     { "0",       "1",      "1" } },
+	{ "r_retexturing",    1,     { "0",       "1",      "1" } },
+	{ "r_hdr",            0,     { "0",       "0",      "0" } },
+};
+
+int
+VidRules_GfxNum(void)
+{
+	return ARRSIZE(gfx_rows);
+}
+
+const vidgfx_row_t *
+VidRules_GfxRow(int i)
+{
+	return (i < 0 || i >= ARRSIZE(gfx_rows)) ? NULL : &gfx_rows[i];
+}
+
+const char *
+VidRules_GfxName(int p)
+{
+	static const char *names[] = { "Performance", "Balanced", "Quality", "Custom" };
+
+	return (p < 0 || p > VIDGFX_CUSTOM) ? NULL : names[p];
+}
+
+const char *
+VidRules_GfxValue(int p, int i, int available)
+{
+	const vidgfx_row_t *r = VidRules_GfxRow(i);
+
+	if (!r || p < 0 || p >= VIDGFX_COUNT)
+	{
+		return NULL;
+	}
+	/* capability is the only limit (decision 0014): no ray tracing, stock lighting */
+	if (!available && !strcmp(r->cvar, "r_presentation") && r->value[p] && atoi(r->value[p]) == VIDPRES_RTPRIMARY)
+	{
+		return "0";
+	}
+	return r->value[p];
+}
+
+/* a cvar's text as a number: 0 and no number for "" or trailing text */
+static int
+GfxNumber(const char *s, double *v)
+{
+	char *end;
+
+	if (!s || !*s)
+	{
+		return 0;
+	}
+	*v = strtod(s, &end);
+	return (*end == '\0') && isfinite(*v);
+}
+
+int
+VidRules_GfxMatch(const char *const *values, int available)
+{
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		int i;
+
+		for (i = 0; i < ARRSIZE(gfx_rows); i++)
+		{
+			const char *want = VidRules_GfxValue(p, i, available);
+			double a, b;
+
+			if (!want)
+			{
+				continue;
+			}
+			if (!GfxNumber(values[i], &a) || !GfxNumber(want, &b) || fabs(a - b) > 1e-4)
+			{
+				break;
+			}
+		}
+		if (i == ARRSIZE(gfx_rows))
+		{
+			return p;
+		}
+	}
+	return VIDGFX_CUSTOM;
+}
+
+vidrule_t
+VidRules_GfxPreset(int p, const char *renderer, int available)
+{
+	static const char *notes[VIDGFX_COUNT] = {
+		"stock lighting, MetalFX temporal at 1/2",
+		"ray traced, MetalFX temporal at 1/2",
+		"ray traced, MetalFX 3/4, MD5 models",
+	};
+
+	if (p < -1 || p > VIDGFX_CUSTOM)
+	{
+		return (vidrule_t){ 0, "unknown preset" };
+	}
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "presets are Metal renderer settings" };
+	}
+	if (p == -1)
+	{
+		return (vidrule_t){ 1, "sets several settings; applies at apply" };
+	}
+	if (p == VIDGFX_CUSTOM)
+	{
+		return (vidrule_t){ 1, "your own settings" };
+	}
+	if (p != VIDGFX_PERFORMANCE && !available)
+	{
+		return (vidrule_t){ 1, "stock lighting: no ray tracing here" };
+	}
+	return (vidrule_t){ 1, notes[p] };
+}
+
+int
+VidRules_GfxSaveText(const char *const *values, char *out, size_t len)
+{
+	size_t used = 0;
+
+	if (!out || !len)
+	{
+		return 0;
+	}
+	out[0] = '\0';
+	for (int i = 0; i < ARRSIZE(gfx_rows); i++)
+	{
+		double v;
+		int n;
+
+		if (!GfxNumber(values[i], &v))
+		{
+			continue;   /* no value (not registered): nothing to bring back */
+		}
+		n = snprintf(out + used, len - used, "%s%s=%s", used ? " " : "", gfx_rows[i].cvar, values[i]);
+		if (n < 0 || (size_t)n >= len - used)
+		{
+			out[0] = '\0';
+			return 0;
+		}
+		used += (size_t)n;
+	}
+	return 1;
+}
+
+int
+VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len)
+{
+	const vidgfx_row_t *r = VidRules_GfxRow(i);
+	const size_t nl = r ? strlen(r->cvar) : 0;
+	const char *s = saved;
+
+	if (!r || !s || !out || !len)
+	{
+		return 0;
+	}
+	while (*s)
+	{
+		const char *end = strchr(s, ' ');
+		const size_t wl = end ? (size_t)(end - s) : strlen(s);
+
+		if (wl > nl + 1 && !strncmp(s, r->cvar, nl) && s[nl] == '=' && wl - nl - 1 < len &&
+			wl - nl - 1 < VIDGFX_VALUELEN)
+		{
+			char v[VIDGFX_VALUELEN];
+			double d;
+
+			memcpy(v, s + nl + 1, wl - nl - 1);
+			v[wl - nl - 1] = '\0';
+			if (!GfxNumber(v, &d))
+			{
+				return 0;
+			}
+			memcpy(out, v, wl - nl);
+			return 1;
+		}
+		s += wl;
+		while (*s == ' ')
+		{
+			s++;
+		}
+	}
+	return 0;
+}
