@@ -84,6 +84,11 @@ __attribute__((constructor)) static void loaded(void)
 CEOF
 cc -dynamiclib -o "$tmp/lib.dylib" "$tmp/lib.c"
 mkdir "$tmp/data"
+# ref_gl1 reads pics/colormap.pcx before it creates its window and loads the
+# OpenGL library, and no game data is present: a 2x2 8-bit PCX with a
+# 768-byte palette stands in for it.
+mkdir -p "$tmp/data/baseq2/pics"
+perl -e 'print pack("CCCC v4 v2 x48 x C v v x58", 10, 5, 1, 8, 0, 0, 1, 1, 72, 72, 1, 2, 1), "\x00" x 4, "\x0c", "\x00" x 768' >"$tmp/data/baseq2/pics/colormap.pcx"
 
 # The scratch directory is the data directory and the working directory, and
 # the client runs from a copy in it: with -portable the binary's own
@@ -119,11 +124,21 @@ if ! grep -q 'refresher initialization' "$tmp/run.log"; then
 	echo "check-sdl-dynapi: FAIL: the client did not reach SDL initialisation"
 	exit 1
 fi
+# The run above can reach only the OpenGL hint (the client calls neither
+# SDL_Vulkan_LoadLibrary nor an EGL context), so every variable of the list is
+# also required, by name, as an unsetenv in main.c.
+for v in SDL3_DYNAMIC_API SDL_OPENGL_LIBRARY SDL_VULKAN_LIBRARY SDL_EGL_LIBRARY; do
+	if ! grep -q "unsetenv(\"$v\")" src/backends/unix/main.c; then
+		echo "check-sdl-dynapi: FAIL: src/backends/unix/main.c does not clear $v"
+		exit 1
+	fi
+done
+
 if [ -e "$tmp/libmarker" ]; then
 	echo "check-sdl-dynapi: FAIL: SDL loaded the library SDL_OPENGL_LIBRARY, SDL_VULKAN_LIBRARY or SDL_EGL_LIBRARY named"
 	exit 1
 fi
-if ! grep -q 'ref_gl1' "$tmp/run-gl.log" || ! grep -qi 'OpenGL\|GL_' "$tmp/run-gl.log"; then
+if ! grep -q 'Loading library: ref_gl1' "$tmp/run-gl.log" || grep -q 'GetPCXPalette' "$tmp/run-gl.log"; then
 	tail -20 "$tmp/run-gl.log"
 	echo "check-sdl-dynapi: FAIL: the client did not reach the gl1 renderer"
 	exit 1
