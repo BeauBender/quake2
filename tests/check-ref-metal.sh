@@ -5302,8 +5302,8 @@ rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
 EOF
 hlprobe="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
-	# the skip's guard in (b), or the build, has reported the cause already: this one fails the check only when nothing has
-	[ "$fail" != 0 ] || [ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
+	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
+	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the light's GPU probe skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
 	rc=0
