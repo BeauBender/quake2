@@ -936,13 +936,23 @@ SDL_Cache(sfx_t *sfx, wavinfo_t *info, byte *data, short volume,
 		return false;
 	}
 
+	/* the total of all the sounds is bounded too, a sound over it is
+	   silent */
+	if (!S_CacheReserve(len))
+	{
+		Com_Printf("WARNING: sound cache full, %s is silent\n", sfx->name);
+		return false;
+	}
+
 	sc = sfx->cache = Z_Malloc(len + sizeof(sfxcache_t));
 
 	if (!sc)
 	{
+		S_CacheRelease(len);
 		return false;
 	}
 
+	sc->bytes = len;
 	sc->loopstart = info->loopstart;
 	sc->stereo = info->channels - 1;
 	sc->length = frames;

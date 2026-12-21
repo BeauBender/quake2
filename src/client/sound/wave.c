@@ -458,14 +458,24 @@ static long long s_cache_total;
 qboolean
 S_CacheReserve(int bytes)
 {
-	(void)bytes;
+	if (bytes < 0 || s_cache_total + bytes > S_CACHE_TOTAL_MAX_BYTES)
+	{
+		return false;
+	}
+
+	s_cache_total += bytes;
 	return true;
 }
 
 void
 S_CacheRelease(int bytes)
 {
-	(void)bytes;
+	s_cache_total -= bytes;
+
+	if (s_cache_total < 0)
+	{
+		s_cache_total = 0;
+	}
 }
 
 long long
@@ -477,5 +487,12 @@ S_CacheTotal(void)
 void
 S_CacheFree(sfx_t *sfx)
 {
-	(void)sfx;
+	if (!sfx->cache)
+	{
+		return;
+	}
+
+	S_CacheRelease(sfx->cache->bytes);
+	Z_Free(sfx->cache);
+	sfx->cache = NULL;
 }
