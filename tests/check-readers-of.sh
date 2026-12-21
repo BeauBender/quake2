@@ -47,7 +47,7 @@ case ${1:-} in
 	--child) child=1;;
 	*) echo "usage: tests/check-readers-of.sh   (no argument; --child is the caller case's own)" >&2; exit 2;;
 esac
-[ "$child" = 0 ] || echo "check-readers-of: child mode: skipping the caller case and the mutants" >&2
+[ "$child" = 0 ] || echo "check-readers-of: child mode: the caller case and the mutants are not run here" >&2
 # scrub: clears every git variable a hook exports (the list of check-ci-map.sh), so the
 # scratch repository's init, add and commit never reach the repository the check runs from.
 # It runs once here, before anything else, so no later unset can uncover a caller's value
