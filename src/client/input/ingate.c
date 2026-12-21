@@ -64,7 +64,47 @@ IN_KeyEvent(int key, qboolean down, qboolean special)
 void
 IN_TouchMenuKey(qboolean on, qboolean down)
 {
-	IN_KeyEvent(K_ESCAPE, down, true);
+	static qboolean asked;	/* the last press found a layout and left it to Esc */
+	static qboolean any;	/* the press now down counts as any key */
+	qboolean layout;
+
+	if (!IN_InputOpen())
+	{
+		return;
+	}
+
+	if (!down)
+	{
+		/* a map change sets the count to 0 in between */
+		if (any && anykeydown > 0)
+		{
+			anykeydown--;
+		}
+
+		any = false;
+		Key_Event(K_ESCAPE, false, true);
+		return;
+	}
+
+	layout = !on && cls.key_dest == key_game && !cls.disable_screen &&
+		cl.frame.playerstate.stats[STAT_LAYOUTS];
+
+	if (layout && asked)
+	{
+		asked = false;
+		M_Menu_Main_f();
+		return;
+	}
+
+	asked = layout;
+
+	if (layout)
+	{
+		any = true;
+		anykeydown++;
+	}
+
+	Key_Event(K_ESCAPE, true, true);
 }
 
 /* Char_Event, when input is open; dropped otherwise */

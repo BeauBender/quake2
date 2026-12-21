@@ -148,7 +148,8 @@ void Touch_SetShown(touch_t *t, int shown);
 /*
  * The switch, in_touch (TASK335). Off leaves what the menus need, so that
  * a person with no other input can turn it on again: the Menu button in the
- * game, and the whole menu mode. A change lets every finger go.
+ * game, which then opens the menu under any layout too (IN_TouchMenuKey,
+ * input.h), and the whole menu mode. A change lets every finger go.
  */
 void Touch_SetOn(touch_t *t, int on);
 
@@ -242,7 +243,8 @@ int Touch_TextInput(int want, int applied, int active, int *asks);
  * pad_coming: a physical one was connected and takes over in a moment;
  * keyboard: a hardware keyboard is connected; in_menu: a menu is up, where
  * a keyboard leaves them, so that the menus can still be touched, but not
- * when they are switched off: the keyboard works the menu. What counts is what is connected, never what was used last.
+ * when they are switched off: the keyboard works the menu. What counts is
+ * what is connected, never what was used last.
  */
 int Touch_Shown(int on, int pad_used, int pad_coming, int keyboard, int in_menu);
 

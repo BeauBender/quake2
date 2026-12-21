@@ -44,7 +44,9 @@
 #     hold the two iOS sites' "#if" exactly;
 #  8. TASK335: IN_TouchShown reads in_touch and gives it to Touch_SetOn and
 #     Touch_Shown, and IN_TouchAttach has no "!in_touch->", so a switch
-#     needs no restart.
+#     needs no restart; the gamepad button case of IN_Update gives the Start
+#     button of the touch pad, and of no other controller, to
+#     IN_TouchMenuKey (ingate.c, unit-tested) with in_touch, and leaves.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -282,6 +284,11 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		echo "check-input-sites: IN_TouchAttach depends on in_touch being on: a switch would need a restart"
 		bad=1
 	fi
+	b=$(body "$f" IN_Update)
+	if ! has "$b" "case SDL_EVENT_GAMEPAD_BUTTON_DOWN ?: ?\{ ?unsigned char $id ?= ?$id ?\. ?gbutton ?\. ?button ?; ?if ?\( ?$id ?== ?SDL_GAMEPAD_BUTTON_START ?&& ?touch_in_use ?\) ?\{ ?IN_TouchMenuKey ?\( ?in_touch ?-> ?value ?!= ?0 ?, ?$id ?\. ?type ?== ?SDL_EVENT_GAMEPAD_BUTTON_DOWN ?\) ?; ?break ?; ?\}"; then
+		echo "check-input-sites: IN_Update does not first give the touch pad's Start button to IN_TouchMenuKey with in_touch, and break"
+		bad=1
+	fi
 
 	return $bad
 }
@@ -326,6 +333,10 @@ mutant switch-not-read '/^IN_TouchShown(/,/^}/s/in_touch->value != 0/1/'
 mutant switch-not-applied '/^IN_TouchShown(/,/^}/s/Touch_SetOn(&touch, on);/;/'
 mutant switch-not-shown '/^IN_TouchShown(/,/^}/s/Touch_Shown(on,/Touch_Shown(1,/'
 mutant switch-at-start '/^IN_TouchAttach(/,/^}/s/^\t\(SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");\)$/\tif (!in_touch->value) return; \1/'
+mutant menu-button-plain '/^IN_Update(/,/^}/s/IN_TouchMenuKey(in_touch->value != 0, /IN_KeyEvent(K_ESCAPE, /'
+mutant menu-button-switch-not-read '/^IN_Update(/,/^}/s/IN_TouchMenuKey(in_touch->value != 0, /IN_TouchMenuKey(1, /'
+mutant menu-button-any-pad '/^IN_Update(/,/^}/s/if (btn == SDL_GAMEPAD_BUTTON_START && touch_in_use)/if (btn == SDL_GAMEPAD_BUTTON_START)/'
+mutant menu-button-falls-through '/^IN_Update(/,/^}/{/IN_TouchMenuKey(/{n;s/break;/;/;};}'
 mutant mouse-touch-hint-gone '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/;/'
 mutant mouse-touch-hint-on '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");/'
 mutant pointer-no-release '/^IN_PointerEvent(/,/^}/s/IN_KeyEvent(K_MOUSE1 + i, false, true);/;/'

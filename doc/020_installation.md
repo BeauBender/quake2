@@ -825,7 +825,10 @@ be lifted first.
 The "touch controls" item of the controller page turns them off and on at
 once. While they are off and no keyboard or controller is connected, the
 menu button stays in the game and the menus keep their d-pad, OK and Back,
-so they can always be turned on again.
+so they can always be turned on again. While a scoreboard, the help computer
+or the inventory is up, the menu button's first press puts it away, and
+ends a deathmatch intermission once it has lasted five seconds; if it is
+still up, the next press opens the menu.
 
 A hardware keyboard works with nothing to configure: the keys are those of
 the game's own *default.cfg*, and of *config.cfg* once there is one, as on

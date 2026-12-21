@@ -2565,7 +2565,11 @@ gamepad hides the controls (`in_touch`).
   held, and leaves only what the menus need while touch is the only input:
   the menu button in the game, and the d-pad, OK, Back and the console
   button in a menu, the console or a chat message, so that a person with no
-  keyboard or gamepad can turn the controls on again. A connected keyboard
+  keyboard or gamepad can turn the controls on again. While a scoreboard,
+  the help computer or the inventory is up, the menu button's first press
+  puts it away and counts as any key, which ends a deathmatch intermission
+  after its five seconds; if it is still up, the next press opens the menu.
+  A connected keyboard
   or gamepad hides those too. With `1` the controls are shown while touch is
   the only input: a connected hardware keyboard hides them in the game, the console
   and a chat message but not in a menu, a connected physical gamepad, which
