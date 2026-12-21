@@ -1,5 +1,20 @@
 #!/bin/sh
-# Invariant: the client ignores SDL3_DYNAMIC_API (TASK64).
+# Invariant: the client ignores SDL3_DYNAMIC_API (TASK64) and the three SDL
+# hint variables that name a library to load (FIX406).
+#
+# FIX406: SDL_GetHint falls back to the environment, and SDL passes the value
+# of SDL_OPENGL_LIBRARY (video/cocoa/SDL_cocoaopengl.m:232, video/SDL_egl.c:377),
+# SDL_VULKAN_LIBRARY (video/cocoa/SDL_cocoavulkan.m:114,
+# video/offscreen/SDL_offscreenvulkan.c:85) and SDL_EGL_LIBRARY
+# (video/SDL_egl.c:437) to SDL_LoadObject. These are all the hints of the
+# sources third_party/sdl3.make builds that name a library: the other
+# SDL_LoadObject callers there (misc/SDL_libusb.c, SDL_egl.c's d3dcompiler
+# and the Windows-only ones) take a compiled-in name or SDL_HINT_VIDEO_WIN_D3DCOMPILER
+# (Windows, not built); SDL_HINT_OPENVR_LIBRARY is read by
+# video/openvr/SDL_openvrvideo.c, which the build does not compile. main
+# clears the three before the first SDL call. This check runs the client with
+# vid_renderer gl1 and SDL_OPENGL_LIBRARY (and the other two) naming a scratch
+# dylib whose constructor writes a marker file when dlopen loads it.
 #
 # The vendored SDL3 keeps its dynamic API (src/dynapi) enabled, and the
 # statically linked SDL forwards every call to the library the environment
@@ -38,7 +53,7 @@ cp -R Makefile src "${tree:?}/"
 cp third_party/sdl3.make "${tree:?}/third_party/"
 ln -s "$PWD/third_party/SDL3" "${tree:?}/third_party/SDL3"
 
-if ! BENCH_LOCK="${BENCH_LOCK:-0}" make -C "${tree:?}" -j4 QUIET=1 DEBUG= STATIC_MODULES= client >"$tmp/build.log" 2>&1; then
+if ! BENCH_LOCK="${BENCH_LOCK:-0}" make -C "${tree:?}" -j4 QUIET=1 DEBUG= STATIC_MODULES= client ref_gl1 >"$tmp/build.log" 2>&1; then
 	tail -20 "$tmp/build.log"
 	echo "check-sdl-dynapi: FAIL: the client did not build"
 	exit 1
@@ -57,6 +72,17 @@ int SDL_DYNAPI_entry(unsigned version, void *table, unsigned size)
 }
 CEOF
 cc -dynamiclib -o "$tmp/dyn.dylib" "$tmp/dyn.c"
+cat >"$tmp/lib.c" <<'CEOF'
+#include <stdio.h>
+#include <stdlib.h>
+__attribute__((constructor)) static void loaded(void)
+{
+	const char *mark = getenv("LIB_MARK");
+	FILE *f = mark ? fopen(mark, "w") : NULL;
+	if (f) { fputs("loaded\n", f); fclose(f); }
+}
+CEOF
+cc -dynamiclib -o "$tmp/lib.dylib" "$tmp/lib.c"
 mkdir "$tmp/data"
 
 # The scratch directory is the data directory and the working directory, and
@@ -74,6 +100,16 @@ bin=$tmp/bin/quake2
 		</dev/null >"$tmp/run.log" 2>&1
 ) || true
 
+# The renderer is loaded from the binary's own directory.
+cp "${tree:?}/release/ref_gl1.dylib" "$tmp/bin/ref_gl1.dylib"
+(
+	cd "$tmp/data"
+	LIB_MARK="$tmp/libmarker" SDL_OPENGL_LIBRARY="$tmp/lib.dylib" \
+		SDL_VULKAN_LIBRARY="$tmp/lib.dylib" SDL_EGL_LIBRARY="$tmp/lib.dylib" \
+		perl -e 'alarm 60; exec @ARGV' "$bin" -portable -datadir "$tmp/data" \
+		+set vid_renderer gl1 +quit </dev/null >"$tmp/run-gl.log" 2>&1
+) || true
+
 if [ -e "$tmp/marker" ]; then
 	echo "check-sdl-dynapi: FAIL: SDL called SDL_DYNAPI_entry of the library SDL3_DYNAMIC_API named"
 	exit 1
@@ -81,6 +117,15 @@ fi
 if ! grep -q 'refresher initialization' "$tmp/run.log"; then
 	tail -20 "$tmp/run.log"
 	echo "check-sdl-dynapi: FAIL: the client did not reach SDL initialisation"
+	exit 1
+fi
+if [ -e "$tmp/libmarker" ]; then
+	echo "check-sdl-dynapi: FAIL: SDL loaded the library SDL_OPENGL_LIBRARY, SDL_VULKAN_LIBRARY or SDL_EGL_LIBRARY named"
+	exit 1
+fi
+if ! grep -q 'ref_gl1' "$tmp/run-gl.log" || ! grep -qi 'OpenGL\|GL_' "$tmp/run-gl.log"; then
+	tail -20 "$tmp/run-gl.log"
+	echo "check-sdl-dynapi: FAIL: the client did not reach the gl1 renderer"
 	exit 1
 fi
 echo "check-sdl-dynapi: OK"
