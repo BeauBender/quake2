@@ -54,10 +54,13 @@ rtl_end(const char *p, size_t len, size_t i)
 }
 
 /*
- * The next token from *pos, as the game's COM_Parse reads the lump:
- * blanks and // comments skipped, '{' and '}' alone, a quoted string, or a
- * word up to the next blank. The string goes to out (outsz bytes with its
- * NUL); a longer one is TOK_LONG.
+ * The next token from *pos, laid out as the game's COM_Parse lays out the
+ * lump: blanks and // comments skipped, '{' and '}' alone, a quoted string,
+ * or a word up to the next blank. The string goes to out (outsz bytes with
+ * its NUL); a longer one is TOK_LONG. This differs from the game on an
+ * over-long value: since FIX28 the game's COM_Parse truncates a token to
+ * 1023 characters and keeps it, while the renderer reads past the whole
+ * token and its caller skips the entity.
  */
 static int
 rtl_token(const char *p, size_t len, size_t *pos, char *out, size_t outsz)

@@ -43,7 +43,7 @@ pull request.
 
 - **The units.** Each unit of a resource is a file in the state directory, held by
   `flock` on a descriptor of the grant process only. Every descriptor is opened
-  close-on-exec and the command is started with `posix_spawn`, so neither the command
+  close-on-exec and the command is started with `fork` and `execvp`, so neither the command
   nor anything that escapes from it holds the grant, and the kernel frees it when the
   grant process ends, KILL included.
 - **The guard.** One file, `guard`, is locked for each whole decision: the read of the
@@ -512,7 +512,19 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   `t_lock_bridge_log`, FIX324's fourteen mutants (the thirteen of round 1 and
   `bridge-holder-read-any`), and the entry `check-bench.sh|CHECK_BENCH_REQUIRE` of the
   unforced list in `tests/check-require-guards.sh` (the pre-3b-1 guard of
-  `t_lock_bridge`).
+  `t_lock_bridge`). And [FIX336](FIX336.md)'s: `bench_lock_old_kept`,
+  `bench_lock_old_parse`, `bench_lock_old_eperm` with its `MARKED` line in
+  check-bounded-run, `BENCH_LOCK_OLDKEEP`, `BENCH_LOCK_OLDGONE`, `BENCH_LOCK_OLDBAD`
+  and `BENCH_LOCK_OLDNONE`, the case
+  `t_lock_bridge_dead_records` with its helper `dead_records_lock` (its sub-cases
+  `pidblank`, `pidtwo`, `dup2`, `svdupfield`, `nulfield`, `nullead`, `nulsplit`,
+  `dup2b`, `grpother`, `svlead` and `start=?` included), and its fifteen mutants
+  (`dead-records-refused`,
+  `dead-records-unproven-gone`, `dead-records-empty-kept`, `dead-records-tmpname`,
+  `dead-records-oddname`, `dead-records-eperm-gone`, `dead-records-last-spawned`,
+  `dead-records-reclaim-unnamed`, `dead-records-untold-dup`, `dead-records-nul`,
+  `dead-records-reread`, `dead-records-untold-pidcount`, `dead-records-untold-group`,
+  `dead-records-unknown-line`, `dead-records-start-unknown`).
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line

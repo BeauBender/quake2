@@ -96,17 +96,17 @@ mtl_rtpd_add(mtl_rtpd_acc_t a, float w, mtl_rtp_rgba_t h)
 /*
  * The filtered light of a pixel whose history is h (h.a its count): each
  * of red, green and blue moved toward its own weighted mean by the
- * strength of the count (mtl_rtd_result), clamped to [0, 1] with a NaN
- * as 0 (mtl_rtp_clamp, the light's format); a is the trace's alpha.
+ * strength of the count (mtl_rtd_result), clamped to [0, lim] with a
+ * NaN as 0 (mtl_rtp_clamp, the light's limit); a is the trace's alpha.
  */
 static inline mtl_rtp_rgba_t
-mtl_rtpd_result(mtl_rtpd_acc_t s, mtl_rtp_rgba_t h, float a)
+mtl_rtpd_result(mtl_rtpd_acc_t s, mtl_rtp_rgba_t h, float a, float lim)
 {
 	mtl_rtp_rgba_t r;
 
-	r.r = mtl_rtp_clamp(mtl_rtd_result(s.r, h.r, h.a));
-	r.g = mtl_rtp_clamp(mtl_rtd_result(s.g, h.g, h.a));
-	r.b = mtl_rtp_clamp(mtl_rtd_result(s.b, h.b, h.a));
+	r.r = mtl_rtp_clamp(mtl_rtd_result(s.r, h.r, h.a), lim);
+	r.g = mtl_rtp_clamp(mtl_rtd_result(s.g, h.g, h.a), lim);
+	r.b = mtl_rtp_clamp(mtl_rtd_result(s.b, h.b, h.a), lim);
 	r.a = a;
 	return r;
 }
