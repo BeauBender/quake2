@@ -2,8 +2,9 @@
 
 TASK335 (#1273), slice B. One row for each item that the menu code builds (`src/client/menu/menu.c` and
 `src/client/menu/videomenu.c`, with the tables of `src/client/menu/vidrules.c`), as the code stood at the head of
-slice A (79b89be6e); a slice that changes how an item applies updates its row (slice C: "touch controls"). `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails,
-naming the item, on an item without a row or a row without an item; its header says what it can and cannot see.
+slice A (79b89be6e); a slice that changes how an item applies updates its row (slice C: "touch controls").
+`tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
+item without a row or a row without an item; its header says what it can and cannot see.
 Slice B changed no menu behaviour: the "should" column is the card's goal, for the slices that follow.
 
 The columns:

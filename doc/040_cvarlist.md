@@ -2566,8 +2566,8 @@ gamepad hides the controls (`in_touch`).
   the menu button in the game, and the d-pad, OK, Back and the console
   button in a menu, the console or a chat message, so that a person with no
   keyboard or gamepad can turn the controls on again. A connected keyboard
-  or gamepad hides those too. With `1` the controls are shown while touch is the only
-  input: a connected hardware keyboard hides them in the game, the console
+  or gamepad hides those too. With `1` the controls are shown while touch is
+  the only input: a connected hardware keyboard hides them in the game, the console
   and a chat message but not in a menu, a connected physical gamepad, which
   is used instead, hides them everywhere, and they come back when it is
   disconnected. Hidden controls take no touch. On iOS touches are never mouse

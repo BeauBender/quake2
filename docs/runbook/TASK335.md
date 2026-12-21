@@ -115,9 +115,9 @@ took the renderer from the cvar, so it greyed Metal's items while Metal ran.
 
 What changed: `VidRules_Running` (`src/client/menu/vidrules.c`) gives `vid_loaded_renderer`, or `vid_renderer` while none
 is loaded; the video menu's pages and the optimizer's two refusals use it (the optimizer's page is enabled by the same
-name, so the run had to agree with it). In the dynamic build the two names are the same after every load. They differ only after
-`vid_renderer` was changed with no `vid_restart`; the items then follow the renderer on the screen, and the renderer
-list still shows the cvar. `apply` leaves an unknown `vid_renderer` as it was.
+name, so the run had to agree with it). In the dynamic build the two names are the same after every load. They differ
+only after `vid_renderer` was changed with no `vid_restart`; the items then follow the renderer on the screen, and the
+renderer list still shows the cvar. `apply` leaves an unknown `vid_renderer` as it was.
 
 ### Tests and their mutants
 
@@ -148,8 +148,8 @@ own quit; no launcher crash; the device was deleted.
     stick left_y -32767 key_dest 0      console: in_touch 1, with no restart
 
 The engine's frames show both sticks and the buttons with 1, the Menu button alone with 0, and the d-pad, OK, Back and
-console button in the menu with 0. With `vid_renderer vk` at the start, "color intensity", "overbrights" and "min. light level" are not
-greyed, and the cvar is still `vk` at the end.
+console button in the menu with 0. With `vid_renderer vk` at the start, "color intensity", "overbrights" and
+"min. light level" are not greyed, and the cvar is still `vk` at the end.
 
 Not shown: a real finger and a real device; a map (the synthetic data has none, so "in the game" is no menu open and no
 server, where the same touch mode is used); a held fire button ending `+attack` in a running game (the unit test and
