@@ -586,18 +586,19 @@ def engine_args(ctx, scenario_sets, extra_sets, tail, write=False):
     return a
 
 
-ENGINE_GRACE = 5  # the seconds run_engine gives a stopped engine between TERM and KILL
-ENGINE_DRAIN = 2  # the most seconds run_engine reads what the pty still holds before it closes it: once after the
-# engine exits (a writer that left its session and keeps writing cannot hold that read open, FIX191) and once more
-# in the finally, so the two reads together take at most 2 * ENGINE_DRAIN: no select in them waits past its
-# deadline, and a read after a select that found data does not block (FIX193)
+ENGINE_GRACE = 5  # the seconds run_engine's supervisor gives a stopped engine between TERM and KILL
+ENGINE_DRAIN = 2  # the most seconds run_engine reads what the pty still holds once the supervisor has exited (a
+# writer that left the engine's session and keeps writing cannot hold that read open, FIX191); no select in it waits
 
 
 def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=True):
-    """Run the engine in the foreground, its console in log. With until (a regex),
-    the engine, which does not quit after a demo, is ended once the log matches it
-    (its process group, through bounded.stop: TERM first, KILL after 5 s). Returns the
-    exit status, or None when ended by this function."""
+    """Run the engine in the foreground, under the process supervisor (bounded.spawn, TASK225), its
+    console in log. With until (a regex), the engine, which does not quit after a demo, is ended once
+    the log matches it: TERM to the supervisor, which stops its process group (TERM first, KILL after
+    ENGINE_GRACE). The console is read until the supervisor exits, then once more for what the pty
+    still holds. A SIGINT or SIGTERM meanwhile only is noted and passes TERM to the supervisor; once
+    the log is written, the caller's own handler gets it. Returns the exit status, or None when ended
+    by this function."""
     env = dict(os.environ)
     env.pop("MTL_DEBUG_LAYER", None)
     if debug:
@@ -608,91 +609,80 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
     master, slave = pty.openpty()
     buf = bytearray()
     status, why = None, None
-    c = None
+    p = None
+    got = []
 
-    def pump(t):  # the console read while a stop waits, so that the engine never blocks on a full pty
-        try:
-            if select.select([master], [], [], t)[0]:
-                data = os.read(master, 65536)
-                if data:
-                    buf.extend(data)
-                    return
-        except OSError:
-            pass
-        time.sleep(t)
+    def on_signal(sig, frame):  # noted, and TERM to the supervisor: the run ends as a stop does
+        got.append(sig)
+        if p is not None:
+            p.send_signal(signal.SIGTERM)
 
-    def take():  # one read of the console into buf, with the stop signals held (FIX193): one that comes meanwhile
-        # is raised once the bytes are in buf, since they have left the pty and no later read finds them
-        held = signal.pthread_sigmask(signal.SIG_BLOCK, bounded.STOP_SIGNALS)
-        try:
-            data = os.read(master, 65536)
-            if data:
-                buf.extend(data)
-            return data
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, held)
+    def read_console(t):  # one wait of up to t seconds; True once the supervisor has exited
+        r = select.select([master, p.exit_fd], [], [], t)[0]
+        if master in r:
+            try:
+                buf.extend(os.read(master, 65536))
+            except OSError:
+                pass  # the engine closed its side
+        return p.exit_fd in r and not os.read(p.exit_fd, 4096)
+
+    old = {}
     try:
+        # inside the try, one at a time, each handler read before it is replaced: a signal whose old handler
+        # raises between the two installs still leaves through the finally, which puts back every one
+        # (review round 1, N1)
+        for s in (signal.SIGINT, signal.SIGTERM):
+            old[s] = signal.getsignal(s)
+            signal.signal(s, on_signal)
         if ctx.cfg is not None:
             ctx.cfg.clear()  # the run starts from the engine's defaults, not from what the last run saved
-        # a session (and so a process group) of its own; the pty is not made its controlling terminal
-        c = bounded.spawn([ctx.bin] + args, ENGINE_GRACE, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
-                          stdout=slave, stderr=slave, close_fds=True)
-        p = c.popen
+        # a process group of its own, under the supervisor; the pty is not made its controlling terminal
+        p = bounded.spawn([ctx.bin] + args, ENGINE_GRACE, timeout, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+                          stdout=slave, stderr=slave)
+        if got:
+            p.send_signal(signal.SIGTERM)  # a signal that came before p was set
         # the slave stays open here until the end: the last close of a pty's slave drops what the master
-        # has not read yet (FIX186), so an engine that exits before this point would lose its console
-        t0 = time.time()
+        # has not read yet (FIX186), so an engine that exits before its first read would lose its console
         matched_at = None
-        while True:
-            r, _, _ = select.select([master], [], [], 0.2)
-            if r:
-                try:
-                    take()  # the engine's console, read and kept with the stop signals held (FIX193)
-                except OSError:
-                    pass  # the engine closed its side
-            rc = p.poll()
-            if rc is not None:
-                status = rc
-                try:  # what is left in the pipe, for at most ENGINE_DRAIN seconds (FIX191)
-                    left_end = time.monotonic() + ENGINE_DRAIN
-                    while time.monotonic() < left_end and select.select(
-                            [master], [], [], max(0, min(0.2, left_end - time.monotonic())))[0]:
-                        if not take():
-                            break
-                except OSError:
-                    pass
-                break
+        while not read_console(0.2):
             if until and matched_at is None and re.search(until, buf.decode("utf-8", "replace")):
                 matched_at = time.time()
-            if matched_at is not None and time.time() - matched_at > 0.8:
+            if why is None and matched_at is not None and time.time() - matched_at > 0.8:
                 why = "ended"
-                break
-            if time.time() - t0 > timeout:
-                why = "timeout"
-                break
-        if why:
-            bounded.stop(c, ENGINE_GRACE, pump)
+                p.send_signal(signal.SIGTERM)
+        status = p.wait()
     finally:
         try:
-            if c is not None and c.popen.poll() is None:  # an interrupt must not leave the engine running
-                bounded.stop(c, ENGINE_GRACE, pump)
-        finally:  # a signal the stop held is raised as it ends: the pty is closed and the log written still
-            try:  # what the pty still holds (a TERM in spawn's hold window comes before any read), read
-                # before the slave closes, non-blocking and for at most ENGINE_DRAIN seconds
-                end = time.monotonic() + ENGINE_DRAIN
-                while time.monotonic() < end and select.select([master], [], [], 0)[0]:
-                    if not take():
-                        break
-            except OSError:
-                pass
-            finally:
-                if slave >= 0:
-                    os.close(slave)
-                os.close(master)
-                with open(log, "wb") as f:
-                    f.write(bytes(buf).replace(b"\r\n", b"\n"))
-    if why == "timeout":
+            if p is not None and p.returncode is None:  # an error left the read: the engine is stopped still
+                p.send_signal(signal.SIGTERM)
+                while not read_console(0.2):
+                    pass
+                p.wait()
+            # what the pty still holds once the supervisor has exited, non-blocking and for at most
+            # ENGINE_DRAIN seconds (FIX191)
+            end = time.monotonic() + ENGINE_DRAIN
+            while time.monotonic() < end and select.select([master], [], [], 0)[0]:
+                data = os.read(master, 65536)
+                if not data:
+                    break
+                buf.extend(data)
+        except OSError:
+            pass
+        finally:  # the log is written, and a signal noted is raised, on any way out
+            if p is not None and p.exit_fd >= 0:
+                os.close(p.exit_fd)
+                p.exit_fd = -1
+            os.close(slave)
+            os.close(master)
+            with open(log, "wb") as f:
+                f.write(bytes(buf).replace(b"\r\n", b"\n"))
+            for s, h in old.items():
+                signal.signal(s, h)
+            if got:
+                signal.raise_signal(got[0])  # the caller's own handler, once the log is written
+    if status == bounded.TIMEOUT_STATUS and why is None:
         raise RuntimeError("engine run timed out after %ds (%s)" % (timeout, log))
-    return status
+    return None if why else status
 
 
 def read_log(log):

@@ -117,8 +117,9 @@ def sh_group(cmd, cwd=None, env=None, timeout=None):
     """Like sh(), with the command in a process group of its own (bounded.run), which is stopped
     (bounded.stop) on any way out: a SIGTERM/SIGHUP (SystemExit from the handler), Ctrl-C or the
     timeout, which then raises subprocess.TimeoutExpired once the group is stopped. TERM to the group
-    first, KILL to what is left only after lock_stop_wait; a second SIGINT, SIGTERM or SIGHUP meanwhile
-    is held until the stop is over, so it cannot cut the wait short. Under this run's own hold of the host lock, scripts/pins.sh passes
+    first, KILL to what is left only after lock_stop_wait; the process supervisor carries the stop out
+    by itself, so a second SIGINT, SIGTERM or SIGHUP meanwhile can end this process's wait for it but
+    not cut the stop short. Under this run's own hold of the host lock, scripts/pins.sh passes
     straight through and is the command itself. Without it, pins.sh runs itself under the lock
     (scripts/bench/bench.sh lock run), so the command's pid is the lock shell, and the run under it,
     the engine included, is in a process group of the lock's own, which only the lock shell's TERM trap
