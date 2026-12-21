@@ -49,7 +49,9 @@
  * this process ends, however it ends (KILL included), with no pid read and
  * no ps. Every descriptor this program opens is opened close-on-exec, and
  * cmd is started with fork and exec, so only this process holds the grant:
- * cmd, and anything that escapes from it, holds none of it.
+ * cmd, and anything that escapes from it, holds none of it, and nor does
+ * the watcher (below), which closes every descriptor it was forked with
+ * before cmd may run.
  *
  * The guard. One file, "guard", is locked (LOCK_EX) for the whole of each
  * decision and of nothing else: the read of the queue, the try of every unit
@@ -118,9 +120,19 @@
  * process that leaves the group
  * (setsid, setpgid) is not followed. A grant ended by KILL frees its
  * units at once (the kernel), and its watcher KILLs cmd's group: a
- * process the grant starts in that group once cmd runs, which holds the
- * read end of a pipe whose write end only the grant holds and KILLs the
- * group, itself with it, when it sees that end close (watch_group). Being in
+ * process the grant starts in that group, which holds the read end of a
+ * pipe whose write end only the grant holds and KILLs the group, itself
+ * with it, when it sees that end close (watch_group). The watcher holds
+ * nothing else of the grant: it closes every descriptor it was forked
+ * with (the units, the holder file, the events, stdio) but that read end
+ * and the write end of a second pipe, go, then joins the group, then
+ * sends cmd one byte on go and closes it. cmd, forked first, waits for
+ * that byte before its exec, with every signal still blocked, so it runs
+ * only once the watcher is in its group and holds none of the grant, at
+ * any load and any open-file limit; a KILL of the grant at any moment
+ * leaves no unit held past the watcher's own end. A watcher that cannot
+ * be started or cannot join sends nothing: cmd reads go's end and exits
+ * 127 without running, so cmd never runs with no watcher. Being in
  * a group of its own, cmd is not in the terminal's foreground group: a
  * terminal's INT or QUIT reaches it only as the stop this program sends
  * on, and a read from the terminal stops it (SIGTTIN) and leaves it stopped. A
@@ -152,7 +164,7 @@
  * names another count than the holds of cpu units running now, or than
  * an older tree's call that waits for cpu units (it ends when they end);
  * 127 when cmd
- * cannot be run. INT, TERM, HUP and QUIT (each unless it was ignored) are
+ * cannot be run, or its group cannot be watched. INT, TERM, HUP and QUIT (each unless it was ignored) are
  * sent on to cmd as TERM once it runs; before that they end this program.
  * From the reap of cmd to the clear of its pid they are blocked, so none
  * is sent on to a freed pid. When TERM was
