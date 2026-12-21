@@ -46,6 +46,13 @@
 #     write, a call through a function pointer, and a macro defined outside
 #     the body;
 #
+#  8. the whole tree under src (FIX418): PadMap_Default is named only in
+#     padmap.c, keybind.c and header/padmap.h; PadMap_DefaultFor only there
+#     and in keypreset.c inside KeyPreset_Target; Key_SetBinding is called
+#     only in Key_Bind_f, Key_ClearForPlayer, Key_UnbindAll and
+#     Key_PadDefaultsWrite. So a loop of its own in sdl3.c, which no rule
+#     above reads, is refused.
+#
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy; the number of mutants is printed.
 #
@@ -65,9 +72,8 @@ tmpd=$(mktemp -d "${TMPDIR:-/tmp}/kbsites.XXXXXX")
 trap 'rm -rf "${tmpd:?}"' EXIT
 trap 'exit 1' INT TERM
 
-# flat FILE: the file with comments removed and every run of white space a
-# single space, as one line
-flat() {
+# strip FILE: the file with comments removed, line by line
+strip() {
 	awk '
 	{
 		line = $0
@@ -98,7 +104,13 @@ flat() {
 			}
 		}
 		print out
-	}' "$1" | tr '\n\t' '  ' | sed 's/  */ /g'
+	}' "$1"
+}
+
+# flat FILE: the file with comments removed and every run of white space a
+# single space, as one line
+flat() {
+	strip "$1" | tr '\n\t' '  ' | sed 's/  */ /g'
 }
 
 # body FILE NAME: the flattened body of the function NAME, which starts at a
@@ -136,6 +148,63 @@ blank() {
 		}
 		print out
 	}'
+}
+
+# Rule 8 (FIX418): the whole source tree, not three bodies. The controller's
+# default bindings go only through the consent-guarded writers:
+#  - PadMap_Default is named only in padmap.c, keybind.c and its declaration
+#    in header/padmap.h;
+#  - PadMap_DefaultFor only in those, and in keypreset.c inside the reader
+#    KeyPreset_Target;
+#  - Key_SetBinding is called only in Key_Bind_f, Key_ClearForPlayer,
+#    Key_UnbindAll and Key_PadDefaultsWrite (its definition and the prototype
+#    in header/keyboard.h are not calls).
+# Each file is read comment-stripped, a function being the last line that
+# starts in column 0 with NAME( ; a string literal that names a symbol is
+# taken for a use, which fails closed.
+# tree ROOT [NAME FILE]: prints a line per use out of place, returns 1 if any;
+# the file whose path ends in NAME is read as FILE instead
+tree() {
+	troot=$1
+	tbad=0
+	# only the files that name a symbol are read (the most do not); the file
+	# read in place of another is always read
+	{
+		grep -rlE --include='*.c' --include='*.h' --include='*.m' 'PadMap_Default|Key_SetBinding' "$troot" || true
+		[ -z "${2:-}" ] || echo "$troot$2"
+	} | sort -u > "${tmpd:?}/tree.list"
+	while IFS= read -r tf; do
+		rd=$tf
+		if [ -n "${2:-}" ] && [ "${tf%"$2"}" != "$tf" ]; then
+			rd=$3
+		fi
+		strip "$rd" > "${tmpd:?}/tree.src"
+		awk -v path="$tf" '
+		/^[A-Za-z_][A-Za-z0-9_]* ?\(/ { fn = $0; sub(/ ?\(.*/, "", fn); defn = 1 } 
+		/^}/ { fn = "" }
+		{
+			line = $0
+			if (path ~ /(^|\/)(padmap\.c|keybind\.c|header\/padmap\.h)$/) okdef = 1; else okdef = 0
+			okfor = okdef || (path ~ /(^|\/)keypreset\.c$/ && fn == "KeyPreset_Target")
+			if (!okdef && line ~ /(^|[^A-Za-z0-9_])PadMap_Default([^A-Za-z0-9_]|$)/) {
+				print path ":" NR ": PadMap_Default outside padmap.c and keybind.c"
+			}
+			if (!okfor && line ~ /(^|[^A-Za-z0-9_])PadMap_DefaultFor([^A-Za-z0-9_]|$)/) {
+				print path ":" NR ": PadMap_DefaultFor outside padmap.c, keybind.c and KeyPreset_Target"
+			}
+			if (line ~ /(^|[^A-Za-z0-9_])Key_SetBinding ?\(/ && !defn \
+			    && line !~ /^(void|int) +Key_SetBinding ?\(.*\) ?; ?$/ \
+			    && fn !~ /^(Key_Bind_f|Key_ClearForPlayer|Key_UnbindAll|Key_PadDefaultsWrite)$/) {
+				print path ":" NR ": Key_SetBinding called in " (fn == "" ? "no function" : fn)
+			}
+			defn = 0
+		}' "${tmpd:?}/tree.src"
+	done < "${tmpd:?}/tree.list" > "${tmpd:?}/tree.out"
+	if [ -s "${tmpd:?}/tree.out" ]; then
+		sed 's/^/check-keyboard-sites: /' "${tmpd:?}/tree.out"
+		return 1
+	fi
+	return 0
 }
 
 check() { # file: prints a line per broken rule, returns 1 if any
@@ -296,6 +365,9 @@ check() { # file: prints a line per broken rule, returns 1 if any
 
 fail=0
 check "$src" || fail=1
+if [ -z "${1:-}" ]; then
+	tree src || fail=1
+fi
 
 m=0
 mutant() { # name, sed script: the copy must be refused
@@ -402,6 +474,55 @@ mutant first-start-loop-before-guard '/^Key_DefaultPadBinds(/,/^}/s/^\tif (done)
 mutant first-start-autobind-write-before-2nd-guard '/^Key_DefaultPadBinds(/,/^}/s/^\tdone = true;$/\tKey_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);\
 \tif (done) { return; }\
 &/'
+
+# rule 8: a copy of one file of the tree, with its text changed by a sed
+# script, must be refused by the tree rule (and for the name, one file
+# alone changes: the others are read as they are)
+tmutant() { # name, path suffix, sed script
+	m=$((m + 1))
+	cp "src/${2}" "${tmpd:?}/tmut.c"
+	sed -i.bak -e "$3" "${tmpd:?}/tmut.c"
+	if cmp -s "src/${2}" "${tmpd:?}/tmut.c"; then
+		echo "check-keyboard-sites: mutant $1 did not change the file"
+		fail=1
+	elif tree src "/$2" "${tmpd:?}/tmut.c" >/dev/null; then
+		echo "check-keyboard-sites: mutant $1 was NOT refused"
+		fail=1
+	fi
+}
+# a function of its own appended to the controller input file: the card's
+# loop, a lone default lookup, a lone Key_SetBinding, a pointer to the list
+tmutant sdl3-default-loop client/input/sdl3.c '$a\
+void\
+IN_X(void)\
+{\
+	int i, k;\
+	const char *c;\
+	for (i = 0; PadMap_Default(i, \&k, \&c); i++)\
+		Key_SetBinding(k, (char *)c);\
+}'
+tmutant sdl3-default-for client/input/sdl3.c '$a\
+void\
+IN_X(void)\
+{\
+	(void)PadMap_DefaultFor(0);\
+}'
+tmutant sdl3-set-binding client/input/sdl3.c '$a\
+void\
+IN_X(void)\
+{\
+	Key_SetBinding(0, "");\
+}'
+tmutant sdl3-default-pointer client/input/sdl3.c '$a\
+int (*in_x)(int, int *, const char **) = PadMap_Default;'
+tmutant keypreset-default-elsewhere client/input/keypreset.c '$a\
+void\
+KeyPreset_X(int k)\
+{\
+	(void)PadMap_DefaultFor(k);\
+}'
+tmutant keyboard-set-binding-elsewhere client/cl_keyboard.c '/^Key_Unbind_f(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
+tmutant keybind-set-binding-elsewhere client/keybind.c '/^Key_FreeBindings(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
 
 # equivalent forms must pass
 accept bounds-unparenthesised "s/$bounds/if (b < 0 || b >= K_LAST)/"
