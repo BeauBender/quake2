@@ -20,6 +20,8 @@
 #   (indent)  an indented function definition is not a name to look for
 #   (stop)    a stoplist name (check) is not a name to look for
 #   (many)    a name that 16 readers match is one summary line, not 16 rows
+#   (scrub)   with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE naming a decoy repository the range
+#             case stays green and the decoy's HEAD and index are unchanged
 #   (hdr)     a removed line that starts with "-- " is a line, not a diff header
 # Mutants, each of which must make its own case fail (its tag among the failure
 # messages; failing only other cases is "not caught"): the file matcher dropped,
@@ -36,6 +38,14 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/readers-of-check.XXXXXX") || exit 1
 trap 'rm -rf "${tmp:?}"' EXIT
 fail=0
 bad() { echo "$me: $*"; fail=1; }
+
+# scrub: clears every git variable a hook exports (the list of check-ci-map.sh), so the
+# scratch repository's init, add and commit never reach the repository the check runs from
+scrub() {
+	unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+		GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX GIT_CONFIG \
+		GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CEILING_DIRECTORIES
+}
 
 # mktree <dir> <script>: the scratch tree
 mktree() {
@@ -76,6 +86,7 @@ cases() {
 	# a range: a function, a variable and a cvar added by a commit
 	(
 		cd "$d" || exit 1
+		$scrub
 		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 		git init -q . && git add -A && git -c user.name=t -c user.email=t@t commit -q -m base || exit 1
 		printf '%s\n' 'added_fn() { :; }' 'export NEWVAR_FLAG=1' 'check() { :; }' '	indented_helper() { :; }' 'common_fn() { :; }' > scripts/new.sh
@@ -97,8 +108,32 @@ cases() {
 	)
 }
 
+scrub=scrub
 mktree "$tmp/real" "$root/scripts/readers-of.sh"
 out=$(cases "$tmp/real")
+[ -z "$out" ] || { printf '%s\n' "$out" | sed "s/^/$me: /"; fail=1; }
+
+# decoycase <scrub command>: the range case with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE naming a
+# decoy repository must stay green and leave the decoy's HEAD and index as they were
+decoycase() {
+	local dc="$tmp/decoy" b a r
+	mkdir -p "${dc:?}"
+	(
+		cd "${dc:?}" || exit 1
+		scrub
+		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+		git init -q . && printf '%s\n' decoy > a.txt && git add a.txt &&
+			git -c user.name=t -c user.email=t@t commit -q -m decoy
+	) || { echo "(scrub) the decoy repository could not be made"; return; }
+	b=$(cd "$dc" && git rev-parse HEAD && git ls-files -s)
+	mktree "$tmp/dc-tree" "$root/scripts/readers-of.sh"
+	r=$(scrub=$1 GIT_DIR="$dc/.git" GIT_WORK_TREE="$dc" GIT_INDEX_FILE="$dc/.git/index" cases "$tmp/dc-tree" 2>&1)
+	a=$(cd "$dc" && git rev-parse HEAD && git ls-files -s)
+	[ -z "$r" ] || echo "(scrub) with GIT_DIR naming a decoy the range case failed: $(printf '%s' "$r" | head -3 | tr '\n' ' ')"
+	[ "$a" = "$b" ] || echo "(scrub) with GIT_DIR naming a decoy the decoy's HEAD or index changed"
+	rm -rf "${tmp:?}/dc-tree" "${tmp:?}/decoy"
+}
+out=$(decoycase scrub)
 [ -z "$out" ] || { printf '%s\n' "$out" | sed "s/^/$me: /"; fail=1; }
 
 # mutant <name> <sed script>: the script with one matcher broken must fail a case
@@ -126,6 +161,10 @@ if true; then
 	mutant stop 's/ | grep -vxE "\$stoplist"//'
 	mutant many 's/^toocommon=15/toocommon=9999/'
 	mutant hdr 's/hdr \&\& \/^@@\/ { hdr = 0; next }/hdr \&\& \/^@@\/ { next }/'
+	# the scrub mutant: the unset dropped, the decoy case must fail
+	r=$(decoycase :)
+	case $r in *"(scrub)"*) :;; *) bad "mutant scrub: dropping the unset passes the decoy case";; esac
+	[ -z "${CHECK_READERS_OF_VERBOSE:-}" ] || echo "$me: mutant scrub fails: $(printf '%s' "$r" | head -1)"
 fi
 
 [ "$fail" = 0 ] || exit 1
