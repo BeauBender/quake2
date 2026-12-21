@@ -60,6 +60,13 @@ IN_KeyEvent(int key, qboolean down, qboolean special)
 	}
 }
 
+/* the touch pad's Menu button, see input.h */
+void
+IN_TouchMenuKey(qboolean on, qboolean down)
+{
+	IN_KeyEvent(K_ESCAPE, down, true);
+}
+
 /* Char_Event, when input is open; dropped otherwise */
 void
 IN_CharEvent(int key)

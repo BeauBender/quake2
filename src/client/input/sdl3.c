@@ -1654,6 +1654,12 @@ IN_Update(void)
 			{
 				unsigned char btn = event.gbutton.button;
 
+				if (btn == SDL_GAMEPAD_BUTTON_START && touch_in_use)
+				{
+					IN_TouchMenuKey(in_touch->value != 0, event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+					break;
+				}
+
 				IN_KeyEvent( (btn == SDL_GAMEPAD_BUTTON_START)? K_ESCAPE : K_JOY_FIRST_BTN + btn,
 					(event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN), true );
 				break;
