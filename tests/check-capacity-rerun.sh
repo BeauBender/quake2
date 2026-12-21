@@ -28,6 +28,8 @@
 #                         itself): skip
 #               badbranch a branch name outside [A-Za-z0-9._/-]: skip, with
 #                         no runs read
+#               runner    a failed job with no steps but a runner: skip
+#               queued    a job with no conclusion, no steps, no runner: skip
 #               timedout  a capacity job and a timed_out job that has steps
 #                         and a runner (gh run rerun --failed re-runs it): skip
 #               nofailed  no failed or cancelled job: skip
@@ -37,7 +39,8 @@
 #             is not digits only is refused (status 2) with no gh call;
 #   workflow  .github/workflows/ci-capacity-rerun.yml names the workflow of
 #             .github/workflows/macos.yml and runs on attempt 1 only;
-#   mutants   copies of the script with the runner and step test, the
+#   mutants   copies of the script with the runner clause or the conclusion
+#             clause of the job test removed, or with the runner and step test, the
 #             annotation test, both (re-run any failure), or the own-id test of the listing removed,
 #             or the job filter narrowed back to failure and cancelled, must
 #             each fail a case.
@@ -162,6 +165,8 @@ cases()
 	expect "$1" emptyruns skip "the run is not in its workflow's listing"
 	expect "$1" badbranch skip "the run's branch name is refused"
 	grep -q '/workflows/' "$tmp/log" && bad "badbranch: the runs were read: $log"
+	expect "$1" runner skip "job 101 got a runner or has steps"
+	expect "$1" queued skip "job 102 got a runner or has steps"
 	expect "$1" timedout skip "job 92 got a runner or has steps"
 	expect "$1" nofailed skip "no failed or cancelled job"
 	expect "$1" apifail skip "the jobs could not be read"
@@ -230,6 +235,29 @@ else
 	fails=$before
 	echo "$me: mutant narrow-filter caught"
 fi
+# The job test of jobs_jq: each clause removed must fail a case.
+mutant_sed_jq()
+{
+	m=$1
+	cp "$script" "${tmp:?}/m.sh"
+	c=$(grep -cF -- "$2" "$tmp/m.sh" || true)
+	[ "$c" -eq 1 ] || { bad "mutant $m: '$2' found $c times, want 1"; return 0; }
+	sed "s/$3/$4/" "$tmp/m.sh" > "$tmp/m2.sh"
+	mv "$tmp/m2.sh" "$tmp/m.sh"
+	cmp -s "$script" "$tmp/m.sh" && { bad "mutant $m: no change made"; return 0; }
+	before=$fails
+	cases "$tmp/m.sh" 2> /dev/null
+	if [ "$fails" -eq "$before" ]; then
+		bad "mutant $m: not caught"
+	else
+		fails=$before
+		echo "$me: mutant $m caught"
+	fi
+}
+mutant_sed_jq no-runner-clause ' and (.runner_id // 0) == 0 and (.runner_name // "") == ""' \
+	' and (.runner_id \/\/ 0) == 0 and (.runner_name \/\/ "") == ""' ''
+mutant_sed_jq no-conclusion-clause '(.conclusion // "") != "" and ((.steps' \
+	'(.conclusion \/\/ "") != "" and ((.steps' '((.steps'
 mutant_sed rerun-any-failure "$step_plain" "$step_test" "$ann_plain" "$ann_test"
 
 if [ "$fails" -ne 0 ]; then
