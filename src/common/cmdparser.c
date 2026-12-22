@@ -333,6 +333,8 @@ Cbuf_ValueSource(const char *var_name)
 /*
  * Adds command text immediately after the current command
  * Adds a \n to the text
+ * Text that does not fit in front of what waits is refused, as
+ * Cbuf_AddText refuses it: SZ_Write would end the engine (FIX486)
  */
 void
 Cbuf_InsertText(char *text)
@@ -340,6 +342,12 @@ Cbuf_InsertText(char *text)
 	char *temp;
 	int templen;
 	int at;
+
+	if (cmd_text.cursize + strlen(text) > cmd_text.maxsize)
+	{
+		Com_Printf("%s: overflow\n", __func__);
+		return;
+	}
 
 	/* copy off any commands still remaining in the exec buffer */
 	templen = cmd_text.cursize;
@@ -391,7 +399,7 @@ Cbuf_InsertFromDefer(void)
 
 	/* the deferred text keeps where it came from. Cbuf_InsertText put
 	   it at the start only if the buffer grew by exactly its length:
-	   when Cbuf_AddText refuses it as an overflow, the buffer keeps its
+	   when it is refused as an overflow, the buffer keeps its
 	   old size and its own tags are already right. */
 	if (cmd_text.cursize == before + len)
 	{

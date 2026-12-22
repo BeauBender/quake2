@@ -2632,10 +2632,45 @@ TEST(sv_level_comes_up_at_any_moment_of_a_demo)
 
 	t486_write_maps();
 
+
 	for (i = 0; i < (int)(sizeof(t486_lines) / sizeof(t486_lines[0])); i++)
 	{
 		t273_run(t486_level_child, (void *)&t486_lines[i], out, sizeof(out));
 	}
+}
+
+/* The player's lines fill the buffer, so that the line of the next server does
+   not fit in front of them. It is lost, as it was behind them, and the level
+   still comes up. */
+static void
+t486_full_child(void *arg)
+{
+	static char text[32768];
+	const t486_line_t full = { text, "t272ok", ss_game, false };
+	int i, frame;
+
+	memset(text, ' ', sizeof(text) - 1);
+	memcpy(text, "gamemap t272ok\n", 15);
+	t486_setup();
+
+	for (i = 0; i < 3; i++)
+	{
+		for (frame = 0; frame < T486_FRAMES; frame++)
+		{
+			t486_moment(&full, t486_plays[i], frame, T486_WAITING);
+		}
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_level_comes_up_from_a_full_buffer)
+{
+	static char out[1 << 21];
+
+	t486_write_maps();
+	t273_run(t486_full_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "Cbuf_InsertText: overflow") != NULL);
 }
 
 /* What a demo does that nobody interrupts, frame by frame: which one plays,
