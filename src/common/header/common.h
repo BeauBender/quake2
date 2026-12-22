@@ -589,6 +589,17 @@ qboolean Cvar_ServerWrote(const char *var_name);
 /* player's text has not written it since (FIX158): vstr queues it */
 /* as server text, and a line that expands it with $ is the server's. */
 
+void Cvar_Borrow(const char *var_name, const char *value);
+void Cvar_GiveBack(const char *var_name);
+
+/* sets a registered cvar for the engine's use (FIX483). Until GiveBack, */
+/* the configuration has the value from before, and the player's text sets */
+/* that one; a server's text and the engine still set the cvar itself. */
+/* With a value, only for a plain cvar: not one that is CVAR_NOSET or */
+/* CVAR_LATCH, or that a server's line created. */
+/* A NULL value sets nothing and is for good: the cvar holds what the */
+/* engine reports, no setting, and is never saved. */
+
 char *Cvar_CompleteVariable(char *partial);
 
 /* attempts to match a partial variable name for command line completion */
@@ -617,7 +628,8 @@ qboolean Cvar_Command(void);
 void Cvar_WriteVariables(const char *path);
 
 /* appends lines containing "set variable value" for all variables */
-/* with the archive flag set to true. */
+/* with the archive flag set to true, but not what a server wrote, and */
+/* not the value Cvar_Borrow set. */
 
 void Cvar_Init(void);
 

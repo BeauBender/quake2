@@ -227,7 +227,8 @@ void M_Menu_Main_f(void) { stub_keys.menus++; }
 
 void CL_ClearState(void) { }
 void CL_Stop_f(void) { }
-void CL_WriteConfiguration(void) { }
+void cmds_CL_WriteConfiguration(void);  /* the real one (stub_client_cmds.c) */
+void CL_WriteConfiguration(void) { if (stub_whole_client) { cmds_CL_WriteConfiguration(); } }
 void CL_WriteDemoMessage(void) { }
 void CL_ParseStatusMessage(void) { stub_not_reachable("CL_ParseStatusMessage"); }
 void CL_ParseInventory(void) { stub_not_reachable("CL_ParseInventory"); }

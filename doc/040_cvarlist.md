@@ -2379,7 +2379,7 @@ is.
   run, `1` a timed play (a trial, or the play of the player's own
   settings after the probe), `2` the probe (the first, untimed play). The
   console cannot set it. The Metal renderer reads it and changes nothing
-  while it is `0`.
+  while it is `0`. Not saved.
 
 * **optimize_target**: The settings optimizer's target, a frame rate
   (`60`, the default) or a frame time with an `ms` suffix (`12ms`). A

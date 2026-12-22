@@ -1211,8 +1211,7 @@ CL_Shutdown(void)
 
 	isdown = true;
 
-	/* before the renderer and its device go, and before config.cfg is
-	   written: an optimizer run holds a value of the player's */
+	/* before the renderer and its device go */
 	CL_JobsEnd(CL_JOBS_QUIT);
 
 	CL_WriteConfiguration();
