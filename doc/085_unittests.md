@@ -171,6 +171,8 @@ by a signal (its output is printed; a sanitizer report is in it on a bare
 `tests/check-unit-sanitizers.sh`, which prints it). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
+`tests/unit/test_savegame.c` (FIX450) loads the game module that ships, as the
+engine does, so `make test` builds that first.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the
