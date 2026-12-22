@@ -1282,7 +1282,7 @@ What exists:
   without an entity). Its bound is in place for N7: the traced point
   lies on a node's plane, not on the face, and the loader bounds the
   texture vectors only through the face's own vertices, so the texture
-  coordinates can be anything; `rm_lp_coords` refuses a coordinate that
+  coordinates can be anything; `Mod_LightCoords` refuses a coordinate that
   is not finite or whose truncation does not fit an int (where gl1's
   conversion is undefined), then runs gl1's truncation and four checks
   in 64-bit arithmetic, so no difference wraps past them. On every input
@@ -1330,15 +1330,19 @@ Bounds (section 2, "Inputs and bounds"), each a plain function of
   `ref_metal` draws what the reference draws. A lit surface past them
   refuses the map; `rm_lm_build` checks the size again, and the
   placement checks the rectangle against its slice (`rm_lm_region_ok`).
-- **Light samples** (`rm_lm_samples_ok`): gl1 takes any light offset
-  (`lightdata + lightofs`, -1 for none). Here an offset other than -1 must
-  be inside the lighting lump with the surface's whole run of
-  `smax * tmax * 3` bytes per style, for every surface whose samples are
-  read: the lit ones and, because `R_LightPoint` reads them with their own
-  extents, the sky and translucent ones; a warped surface's samples are
-  never read and are dropped. Outside, the map is refused
-  (`ri.Sys_Error(ERR_DROP)`). N4's "an offset outside the lump gives no
-  samples" is replaced by this refusal.
+- **Light samples** (`Mod_LightRun`, `files/surfbounds.h`, the rule of all
+  renderers): an offset other than -1 must be inside the lighting lump
+  with the surface's whole run of `smax * tmax * 3` bytes per style, each
+  extent taken up to 32 units less for a light tool that rounds
+  otherwise (`docs/runbook/FIX477.md`), for the lit
+  surfaces and, because `R_LightPoint` reads them with their own extents,
+  the translucent ones. Outside, the map is refused
+  (`ri.Sys_Error(ERR_DROP)`). Three cases have no samples instead: every
+  surface of a map without light data, which `ref_metal` and gl1 draw
+  full bright whatever the offsets say; a sky surface
+  whose run does not fit, since the light tool never writes one; and a
+  warped surface, whose samples are never read. N4's "an offset outside
+  the lump gives no samples" is replaced by this refusal.
 - **Slices**: a surface that would need slice 127 refuses the map
   (`rm_lm_place`, `rm_lm_slices_ok`) before the array is sized; the back
   end refuses an array outside 1 to 126 slices, a region outside the
@@ -1417,7 +1421,7 @@ draw about 300; the host test and its shim about 510.
 Left for N6 and later: sky, warped, translucent and flowing surfaces (N6;
 the flowing surfaces' lightmaps are built and updated already), the brush
 entities' lightmap chains (`R_GetBrushesLighting`) and `R_LightPoint` with
-an entity (N7; the sampler's bound, `rm_lp_coords`, is in place since N5,
+an entity (N7; the sampler's bound, `Mod_LightCoords`, is in place since N5,
 a precondition N7 inherits already satisfied),
 `R_AddDynamicLights` between the styles and the store, the flash blobs and
 stencil shadows (N8).
@@ -1487,7 +1491,7 @@ data is used, each with a host-test case at its limit and past it):
 
 | Input | Bound | When refused |
 |---|---|---|
-| a warped surface's vertices | 3 to 60 (gl1's `MAX_SUBDIVIDE_VERTS`, which drops the map), each coordinate finite and within +-9999 (gl1's `R_BoundPoly` starts its bounds there: a polygon outside them would be cut forever) | the map is refused (`RM_Refuse`) |
+| a warped surface's vertices | 3 to 60 (gl1's `MAX_SUBDIVIDE_VERTS`, which drops the map), each coordinate finite and within +-2^24, up to which a float holds every whole unit (`RM_WARP_COORD_MAX`; 9999 until FIX477, where gl1's `R_BoundPoly` started its bounds) | the map is refused (`RM_Refuse`) |
 | the pieces of one surface | 20,000 pieces, 262,144 vertices; a piece of more than 60 vertices (a non-convex polygon can make one) | the map is refused |
 | the pieces of one map | 1,048,576 vertices (20 MB of floats), a third as many pieces | the map is refused |
 | the recursion | depth 64 and 100,000 calls (unreachable under the caps above; defence in depth) | the map is refused |
@@ -1618,7 +1622,7 @@ What exists:
   a shell untextured; the same blended), built with the context: 21 in
   all, 0 after start-up.
 - **`R_LightPoint` with an entity**, its first real caller: N5's bound
-  (`rm_lp_coords` before any int conversion of the sampled texture
+  (`Mod_LightCoords` before any int conversion of the sampled texture
   coordinates, `rm_dlight_count` on the dynamic-light loop) is on the
   path unchanged.
 - **Brush entities** (`rm_surf.c`, `R_DrawBrushModel`,

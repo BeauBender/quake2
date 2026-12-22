@@ -248,7 +248,7 @@ CL_Record_f(void)
 
 	Com_Printf("recording to %s.\n", name);
 
-	if (!FS_CreatePathTry(name))
+	if (!FS_CreatePathTryNamed(name, NULL))
 	{
 		Com_Printf("ERROR: couldn't make the directory.\n");
 		return;
@@ -405,6 +405,8 @@ CL_Quit_f(void)
 	Com_Quit();
 }
 
+int precache_check;
+
 void
 CL_ClearState(void)
 {
@@ -415,6 +417,9 @@ CL_ClearState(void)
 	/* wipe the entire cl structure */
 	memset(&cl, 0, sizeof(cl));
 	CL_ClearEntities();
+
+	/* no precache runs until the new level's */
+	precache_check = 0;
 
 	SZ_Clear(&cls.netchan.message);
 }
@@ -523,18 +528,10 @@ CL_Snd_Restart_f(void)
 	OGG_RecoverState();
 }
 
-int precache_check;
 int precache_spawncount;
 int precache_tex;
 int precache_model_skin;
 byte *precache_model;
-
-void CL_ResetPrecacheCheck (void)
-{
-	precache_check = CS_MODELS;
-	precache_model = 0;
-	precache_model_skin = 0;
-}
 
 /*
  * The server will send this command right
@@ -543,10 +540,16 @@ void CL_ResetPrecacheCheck (void)
 static void
 CL_Precache_f(void)
 {
+	cl.precache_due = false;
+
 	/* Yet another hack to let old demos work */
 	if (Cmd_Argc() < 2)
 	{
 		unsigned map_checksum;    /* for detecting cheater maps */
+
+		/* the exchange is over here too: what is asked for from now on
+		   was not sent before the strings (CL_StartPrecache) */
+		cl.strings_asked = false;
 
 		CM_LoadMap(cl.configstrings[CS_MODELS + 1], true, &map_checksum);
 		CL_RegisterSounds();
@@ -1005,6 +1008,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	if (timedelta > 5000000)
 	{
 		cls.netchan.last_received = Sys_Milliseconds();
+		cls.downloadsent = cls.realtime;
 	}
 
 	// Reset power shield / power screen sound counter.

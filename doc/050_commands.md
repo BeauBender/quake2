@@ -15,7 +15,12 @@ original clients (Vanilla Quake II) commands are still in place.
   game's search path (see `path`), and its lines are executed one after
   the other, ahead of whatever is already waiting in the command buffer.
   Prints `execing <file>.`, or `couldn't exec <file>` when no file is
-  found.
+  found. The command buffer holds 32 KiB. If the file and the commands
+  that wait do not fit in it, none of the file runs and the console says
+  `No room in the command buffer, not run: <file> (none of its settings
+  were loaded)`. Any other command, alias or chat message of yours that
+  does not fit is refused as a whole too, with a line that names it. Only
+  a game module that sends one command in several parts can lose a part.
 
 * **in_probe <what> [args]**: Only in a test build (compiled with
   `-DYQ2_INPUT_PROBE`, TASK23); a release has no such command. Drives
@@ -83,6 +88,23 @@ original clients (Vanilla Quake II) commands are still in place.
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
 
+* **condump <name>**: Writes the console's text to `<name>.txt` in the
+  write directory. The directories of the name are made, but a name that
+  needs a directory that is not there yet and has a `.` in its name is
+  refused, and nothing is made.
+
+* **download <filename>**: Asks the server for a file, named from the game
+  directory (`maps/q2dm1.bsp`). One file is downloaded at a time: while
+  another is under way the command is refused with a message, and works
+  again when that one has ended. It is also refused while a new level is
+  on its way from the server. When a new level comes, a download the
+  player started stops, and what came of it stays in `<filename>.tmp`.
+  The same command asks for the file from its start again; a level that
+  needs the file goes on from what is there. If the server never answers a
+  request, the command stays refused until `reconnect`, or until the next
+  level of a server that has the client ask for the level's strings, as
+  this engine's does; after 10 seconds the message names `reconnect`.
+
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.
@@ -123,10 +145,10 @@ original clients (Vanilla Quake II) commands are still in place.
   a test can change the window's size or insets with no hand on the
   device. `name` is `portrait`, `portraitupsidedown`, `landscapeleft`,
   `landscaperight`, `landscape` (either) or `all`. The system grants only
-  an orientation the app supports (the two landscapes), and answers
-  `Orientation: refused (...)` in the console for another; it does
-  nothing a person turning the device cannot do, so a server sending it
-  is harmless. The window then follows as it does for any size change.
+  an orientation the app supports (portrait and the two landscapes), and answers
+  `Orientation: refused (...)` in the console for another. The window
+  then follows as it does for any size change. A server's or a demo's
+  line that names the command is refused before it runs.
   Without a name it only reports the scene's interface orientation and
   the window's size, insets and orientation as `Screen now: ...`.
 
@@ -141,7 +163,12 @@ original clients (Vanilla Quake II) commands are still in place.
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory.
+  the write directory. A save whose `server.ssv` is damaged is refused and
+  the running game goes on. If another of its files is cut short, if
+  `game.ssv` or a level's `.sav` holds a length, an index or a name that is
+  out of its range or unknown to the game, or if a level's `.sv2` is
+  missing, the game ends with a message in the console when that file is
+  read: at the load, or on coming back to that level.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
@@ -174,7 +201,9 @@ original clients (Vanilla Quake II) commands are still in place.
 * **rcon <command>**: Runs a command on a server: the one the client is
   connected to, or without a connection the one `rcon_address` names.
   The server takes it when `rcon_password` is the same on both sides and
-  not empty, and sends the output back. On a dedicated server (`q2ded`,
+  not empty, and sends the output back, with the error's text if the
+  command ends in an error; the server's console shows the error too.
+  On a dedicated server (`q2ded`,
   or the client program with `dedicated 1`) the command runs as if typed
   at its console. In a game that a player hosts from the client it counts
   as a server's text, whoever sent it, the host included. There `rcon`
@@ -236,6 +265,10 @@ original clients (Vanilla Quake II) commands are still in place.
   an error while the demo starts, fails the run the same way, with its
   own reason. A run started from the menu ends on its result screen
   (`030_configuration.md`); the console lines are the same either way.
+
+* **record <name>**: Records the game being played to `demos/<name>.dm2`
+  in the write directory. The directories of the name are made, with the
+  exception that `condump` has.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at

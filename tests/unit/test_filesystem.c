@@ -1234,6 +1234,9 @@ TEST(fs_missing_data_message)
 		{ "pics/colormap.pcx", "c" },
 	};
 
+	/* The iOS text; the macOS one is in test_datadir.c. */
+	sys_sandbox_home = true;
+
 	/* Nothing in the directory, and no directory at all. */
 	snprintf(dir, sizeof(dir), "%s/msg_none", t_tmpdir());
 	t_write_file("msg_none/.keep", "", 0);
@@ -1279,6 +1282,8 @@ TEST(fs_missing_data_message)
 	snprintf(dir, sizeof(dir), "%s/msg_ok", t_tmpdir());
 	T_CHECK(!Sys_PakCaseMismatch(dir, wrong, sizeof(wrong)));
 	T_EQ_STR(wrong, "");
+
+	sys_sandbox_home = false;
 }
 
 /*
