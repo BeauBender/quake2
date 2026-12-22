@@ -74,6 +74,19 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
   Latched, and advertised in the server info.
 
+* **logfile**: Writes the console output to `qconsole.log` in the game
+  directory. `0` writes none, `1` (the default) buffers it, `2` writes
+  each line at once, and `3` does so and appends to the file of the
+  last run instead of starting it again. Archived. A server cannot set
+  it: a line from a server is refused, since the file grows without a
+  bound. The player can set it from the console, the configuration file
+  or the command line.
+
+* **log_stats**: If set to `1`, the number of entities, lights and
+  particles and the time of each frame are written to `stats.log` in the
+  working directory. Default `0`. A server cannot set it, as with
+  `logfile`.
+
 * **maxclients**: The number of player slots of the server. `1` (the
   default of the engine) is a single-player game. Latched, and advertised
   in the server info.
@@ -672,10 +685,12 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   `metal`, `gl1`, `soft`. A configuration from upstream Yamagi Quake II
   may name `gl4` (OpenGL 4.6) or `vk` (Vulkan), which this fork does not
   build: no library is found and the order above is tried from `gl3`;
-  the video menu shows a name it does not know as `[Custom]`. The iOS build
-  has `metal` linked in, uses it whatever this cvar says and leaves the
-  cvar as it is. The menu's renderer settings are those of the renderer
-  that runs, not of the name in this cvar.
+  the video menu shows a name it does not know as `[Custom]`. The library
+  is always one in the directory of the game's binary: a value with a
+  path in it (`/`, `\`, `:` or `..`) names no renderer, whoever writes
+  it. The iOS build has `metal` linked in, uses it whatever this cvar
+  says and leaves the cvar as it is. The menu's renderer settings are
+  those of the renderer that runs, not of the name in this cvar.
 
 
 ## Graphics (GL renderers only)
@@ -795,6 +810,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **gl3_intensity_2D**: The same for 2D rendering (HUD, menu, console,
   videos)
+
+* **gl3_libgl**: The OpenGL library the renderer opens, a path or a name
+  the system finds. When it cannot be opened the cvar is emptied and the
+  system's own library is used, as with the empty string (the default).
+  Archived. A server cannot set it: a line from a server is refused,
+  since opening a library runs its code. The player can set it from the
+  console, the configuration file or the command line.
 
 * **gl3_overbrightbits**: Enables overbright bits, brightness scaling of
   lightmaps and models. Higher values make shadows less dark. Similar

@@ -417,6 +417,9 @@ static const char *const cvar_playeronly[] = {
 	"nextdemo",
 	"vid_preset_saved",   /* TASK354: the player's values "restore" writes back, archived */
 	"s_sdldriver",        /* FIX408: "disk" writes an unbounded sdlaudio.raw */
+	"gl3_libgl",          /* FIX435: the library ref_gl3 opens */
+	"logfile",            /* FIX435: qconsole.log, with no bound on its size */
+	"log_stats",          /* FIX435: stats.log, the same */
 };
 
 static qboolean
