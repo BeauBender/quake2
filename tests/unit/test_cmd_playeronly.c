@@ -2288,6 +2288,7 @@ static const struct
 	{ "", "wait;t_theirs 1\n", SK_SERVER, "\4t_theirs 1 " },
 	{ "", "alias t_sal \"t_theirs 1\"\nt_sal\n", SK_SERVER, "\4t_theirs 1 " },
 	{ "", "set t_svar \"t_theirs 1\"\nvstr t_svar\n$t_svar\n", SK_SERVER, "\4t_theirs 1 \4t_theirs 1 " },
+	{ "", "set t_word 0\nt_word 7\ncmd t_theirs $t_word\n", SK_SERVER, "\4t_theirs 7 " },
 	{ "bind p \"t_theirs 1\"\n", "p", SK_PLAYER, "\4t_theirs 1 " },
 	{ "alias t_sal \"t_theirs 1\"\nbind p t_sal\n", "p", SK_PLAYER, "\4t_theirs 1 " },
 	{ "", "download maps/t_theirs.bsp\n", SK_SERVER, "\4download maps/t_theirs.bsp " },

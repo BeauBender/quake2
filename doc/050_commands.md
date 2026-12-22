@@ -36,6 +36,22 @@ refused, and works when it is pressed again. The list of these commands, and
 of those a server may run with what each of them does, is in
 `tests/baselines/player-only-commands.txt` in the source.
 
+**What a server does not get to read.** A line that the client does not know as
+a command, an alias or a cvar goes to the server, as the commands of a mod need.
+That holds for what you type, bind or write in a file or an alias of yours, and
+for what the server itself sends. But when a server's or a demo's text runs one
+of your files (`exec`), names an alias of yours, or runs a cvar's value with
+`vstr`, and when a server is why your config files run again, no line of these
+is sent to a server: not an unknown command, not `cmd`, `say` or another command
+that only the server knows, and not `download` or `packet`. The rest of the
+file, the alias or the value runs as before. One line in the console names the
+first command that was not sent. A key that such a file binds sends what it is
+bound to when you press it, but for an alias, a cvar or a file of yours that it
+names: run the file yourself, with `exec`, and those are sent too. A server can
+still ask for the value of a setting with `$name` in a line of its own, but for
+`rcon_password`; mods do. `dir`, whoever gives it, lists nothing outside the
+search path: a name with a `..` between slashes is refused.
+
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
   to bind several weapons on one key. The list is provided as a list of

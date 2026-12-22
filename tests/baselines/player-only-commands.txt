@@ -30,8 +30,7 @@
 #                            starts with "writes" (FIX414). A card in brackets
 #                            at the end is an open one that is to end what the
 #                            command, alone or with another, can cost the
-#                            player: FIX456 (#1506) what the console and the
-#                            player's files say.
+#                            player; none is at present.
 # write <file> <function> <calls> <whose>
 #                            (FIX454) a function that writes a cvar <calls>
 #                            times with a value that is no constant, and whose
@@ -115,7 +114,7 @@ write src/server/sv_init.c SV_SpawnServer 1 the name of the level, which holds n
 
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.
-open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName [FIX456]
+open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName
 open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName
 open rt_preset writes (save, which is the player's alone) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab)
 open serverrecord writes a demo of the server that runs here, demos/<name>.dm2; the name may hold no slash
@@ -140,7 +139,9 @@ open precache loads the level the server named, or first asks the server for the
 open quit ends the program, on a dedicated server too; the client writes config.cfg and the console history
 open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a download runs
 
-# What is sent to a server.
+# What is sent to a server. Not from a line of the player's that a server made
+# run, out of a file, an alias, a cvar or the console: cmd, download, packet and
+# the line that nobody knows ask Cmd_SendRefused first (FIX456).
 open cmd sends the rest of the line to the server the client is connected to
 open packet sends one datagram with the text to the address it names
 open pingservers asks the local network and the address book's servers for their info
@@ -191,7 +192,7 @@ open cmdlist prints the names of the commands
 open cvarlist prints the cvars
 open dec lowers the number in a cvar
 open echo prints the rest of the line
-open exec queues the lines of a file of the search path; those that name no command, alias or cvar go to the server the client is connected to [FIX456]
+open exec queues the lines of a file of the search path; run by a server's line, none of them goes to a server (Cmd_SendRefused)
 open inc raises the number in a cvar
 open reset sets a cvar to its default
 open resetall sets every cvar that can be set, but game, to its default
@@ -305,7 +306,7 @@ open stopsound stops every sound
 
 # Prints.
 open currentmap prints the file name of the level
-open dir prints the names of files, outside the search path too [FIX456]
+open dir prints the names of files below the search path; a name with a ".." component is refused
 open gl_strings prints what the OpenGL driver says of itself
 open imagelist prints the loaded images; in every renderer
 open link keeps, replaces or drops a pair of names that only path prints; no file is looked up by it
