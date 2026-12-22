@@ -770,12 +770,14 @@ wmutant()
 	fi
 }
 # addline REGEX LINE...: a sed expression that puts LINEs before REGEX's line.
+# The comment after them keeps the newline of the last LINE, which $(...) drops
+# at the end: the sed of macOS 15 then joins that LINE to REGEX's (PERF15).
 addline()
 {
 	printf '/%s/i\\\n' "$1"
 	shift
 	while [ $# -gt 1 ]; do printf '%s\\\n' "$1"; shift; done
-	printf '%s\n' "$1"
+	printf '%s\n#\n' "$1"
 }
 wmutant step-removed '/- name: Check the title/,$d'
 wmutant run-ignored 's/ pr "$N"$/ pr "$N" || true/'
