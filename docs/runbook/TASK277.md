@@ -103,8 +103,9 @@ Review round 1 (6e8cd98) found two things; both are fixed.
   at scale 1: `touch_the_cap_does_not_bite_on_a_real_device_at_the_default_size` requires the fire and
   menu zones of every table row to equal the floored formula, and the size test still passes.
 
-Portrait: not touched (TASK240, #800). The table is landscape only; the portrait windows of FIX210 and
-TASK240 are where a button may still be below 44 points, and this card does not change them.
+Portrait: not touched by this card. The table is landscape only. [TASK240](TASK240.md) has since given a
+portrait rectangle its own layout, with 44 points at every scale from 341 points of width up, so what this
+section says of portrait, and the portrait test that it names, are of this card's tree.
 
 The ring mutant: `touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners` maps ring
 0 to TZ_MOVE and ring 1 to TZ_LOOK (the order `Touch_Drawables` emits them) and requires each ring

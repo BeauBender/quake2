@@ -240,8 +240,8 @@ restarts) now says that `GLimp_ScreenAction` is what leaves such a window alone.
 
 ### Still the owner's
 
-The hand-fold steps above stand: the inner display, the portrait window and the look decision are not
-reachable from `simctl` or from an orientation request.
+The hand-fold steps above stand: the inner display and the look decision are not reachable from `simctl`
+or from an orientation request. Nor was the portrait window until [FIX207](FIX207.md).
 
 ## Round 3: ios_orientation is iOS only
 

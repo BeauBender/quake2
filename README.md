@@ -185,9 +185,10 @@ decision. None of this is described as working.
 * HDR on an iPhone: the display's headroom is read now; confirming it on an
   EDR iPhone is [#1033](https://github.com/BeauBender/quake2/issues/1033). HDR in the Metal renderer as a whole is card
   [#553](https://github.com/BeauBender/quake2/issues/553).
-* The iPhone Duo in portrait: reference frames ([#484](https://github.com/BeauBender/quake2/issues/484)), a portrait touch
-  layout ([#800](https://github.com/BeauBender/quake2/issues/800)). The iPhone and iPad app opens in portrait and follows a
-  turn on the simulators; it has not been run on a device ([#795](https://github.com/BeauBender/quake2/issues/795)).
+* The iPhone Duo in portrait: reference frames ([#484](https://github.com/BeauBender/quake2/issues/484)). The iPhone and iPad
+  app opens in portrait and follows a turn on the simulators ([#795](https://github.com/BeauBender/quake2/issues/795)), and
+  the touch controls have a portrait layout ([#800](https://github.com/BeauBender/quake2/issues/800)); neither has been run
+  on a device.
 * iPhone and iPad input: touch targets on every form factor ([#962](https://github.com/BeauBender/quake2/issues/962)).
 * RT-primary: reviewing the final look ([#540](https://github.com/BeauBender/quake2/issues/540)); the Retro presentation:
   reference frames ([#533](https://github.com/BeauBender/quake2/issues/533)).
