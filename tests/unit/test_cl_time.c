@@ -903,6 +903,7 @@ TEST(cl_fxtime_explosions_jump)
 			/* of normal play; a grenade's last two frames have an alpha of
 			   0 and less, and so has their light */
 			float max = 0, min = 1000, light = 0, dark = 0;
+			float most = 0; /* light after a jump */
 			int life = 0;
 
 			fresh(bases[i]);
@@ -939,7 +940,6 @@ TEST(cl_fxtime_explosions_jump)
 					long long t = bases[i] + at[k];
 					long long age = age_after(j, t, at[k] + fx[n].age);
 					long long to = jumps[j] ? t - jumps[j] : 0;
-					float most = 0;
 					int wrong = 0;
 
 					fresh(bases[i]);
@@ -962,12 +962,14 @@ TEST(cl_fxtime_explosions_jump)
 						most = (b.light > most) ? b.light : most;
 					}
 
-					if (wrong && (bad++ == 0))
-					{
-						t_fail(__FILE__, __LINE__, "type %d at %lld + %d, back by %lld: %d frames wrong, light %g",
-							fx[n].type, bases[i], at[k], t - to, wrong, most);
-					}
+					bad += wrong > 0;
 				}
+			}
+
+			if (bad)
+			{
+				t_fail(__FILE__, __LINE__, "type %d at %lld: %d of %d jumps wrong, light up to %g",
+					fx[n].type, bases[i], bad, NUM_JUMPS * 6, most);
 			}
 		}
 	}
