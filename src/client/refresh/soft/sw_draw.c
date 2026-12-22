@@ -194,6 +194,22 @@ RE_Draw_GetPicSize (int *w, int *h, const char *name)
 
 /*
 =============
+RE_Draw_SourceRow
+
+The picture's row that row v (0 to h - 1) of a picture drawn h rows high
+shows. The product is taken in 64 bits: with most of a tall picture above
+the buffer it passes INT_MAX, and wrapped it gave a row outside the
+picture (FIX462). The row itself is below pic_height.
+=============
+*/
+static int
+RE_Draw_SourceRow(int v, int pic_height, int h)
+{
+	return (int)((long long)v * pic_height / h);
+}
+
+/*
+=============
 RE_Draw_StretchPicImplementation
 =============
 */
@@ -268,7 +284,7 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
-				int sv = (skip + v) * pic_height / h;
+				int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 				memcpy (dest, pic_pixels + sv*pic_width, w);
 			}
 		}
@@ -282,7 +298,7 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
 				int f, fstep, u;
-				int sv = (skip + v) * pic_height/h;
+				int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 				source = pic_pixels + sv*pic_width;
 				f = 0;
 				fstep = (pic_width << SHIFT16XYZ) / w;
@@ -342,7 +358,7 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
 				int f, fstep, u;
-				int sv = (skip + v) * pic_height/h;
+				int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 				source = pic_pixels + sv*pic_width;
 				f = 0;
 				fstep = (pic_width << SHIFT16XYZ) / w;
@@ -556,7 +572,7 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 
 	for (v = 0; v < height; v++, dest += vid_buffer_width)
 	{
-		int sv = (skip + v) * pic_height / h;
+		int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 		byte *source = pic_pixels + sv * pic_width;
 		int f = 0;
 		int fstep = (pic_width << SHIFT16XYZ) / w;

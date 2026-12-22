@@ -110,7 +110,7 @@ t_name(char *out, size_t len)
 
 TEST(gl3_model_forname_refuses_a_name_the_slot_cannot_hold)
 {
-	char name[MAX_QPATH + 64];
+	char name[2 * MAX_QPATH + 1];
 	int before = mod_numknown;
 	size_t lens[] = {T_LONG, T_LONG + 1, T_LONG + 64};
 	size_t i;

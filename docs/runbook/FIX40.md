@@ -211,11 +211,10 @@ their `quake2` does not), `PINS_BASEDIR=<datadir>`, a scratch `PINS_STORE`, `PIN
 | `gl1` | `hud2d`; `cinematic` | `failed=0 worst=0 worst_bad=0`; 0 of 23 and 0 of 12 files differ |
 | `gl1` | `world`; `models` | frames 1 to 22 identical, frame 0 not (`worst=0`; `worst=0.00026 worst_bad=0.004583`) |
 
-Frame 0 of `world` and `models` in `gl1` is not this change: it differs between two records of one build.
-Each build was recorded twice. In `world` the two records of either build differ from each other on frame 0,
-and `main`'s first record has the same frame 0 as this tree's second. In `models` this tree's two records
-differ from each other, and the score is the one the old branch measured between two records of its base
-(above). Frames 1 to 22 are the same in all four records of each scenario.
+Frame 0 of `world` and `models` in `gl1` is not this change: it differs between two records of one build
+(in `world` for both builds, in `models` for this tree's), and `main`'s first `world` record has the same
+frame 0 as this tree's second. Four more records of each build, in a fresh store with only `gl1_model.c`
+swapped, are byte-identical on every frame, frame 0 included, eight of eight in each of the two scenarios.
 
 `retro` and `retro-filter` are not run: they need `ref_metal` since FIX362. The pinned scenes draw at whole
 scales only; the fractional ones are the unit tests' (FIX281).
