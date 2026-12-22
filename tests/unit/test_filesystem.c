@@ -167,7 +167,9 @@ TEST(fs_pak_directory)
 	/* FS_NextPath walks the directories (not the paks), mod first. */
 	for (path = FS_NextPath(NULL); path; path = FS_NextPath(path))
 	{
-		if (strstr(path, t_tmpdir()) == path)
+		/* not the runner's <tmp>/bin (FIX460), which the pin leaves out */
+		if (strstr(path, t_tmpdir()) == path &&
+			strncmp(path, Sys_GetBinaryDir(), strlen(Sys_GetBinaryDir())))
 		{
 			t_text_printf(&pin, "path %d: <tmp>%s\n", count, path + strlen(t_tmpdir()));
 		}
