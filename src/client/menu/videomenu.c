@@ -1004,7 +1004,8 @@ ApplyChanges(void *unused)
 
 		s_try.chosen[i] = strcmp(want[i], s_ran[i].value) && (moved[i] >= 0 || strcmp(want[i], now.value));
 		any |= s_try.chosen[i];
-		s_try.old[i] = same ? now : s_ran[i];
+		/* what ran; but no server's value goes over one that the player set since */
+		s_try.old[i] = (same || (s_ran[i].servers && !now.servers)) ? now : s_ran[i];
 		Q_strlcpy(s_try.want[i], want[i], sizeof(s_try.want[i]));
 		if (strcmp(want[i], now.value))
 		{
@@ -1083,6 +1084,14 @@ AskAnswer(void *self)
 	}
 	if (self == &s_ask_yes)
 	{
+		for (int i = 0; i < VIDSCREEN_NUM; i++)
+		{
+			/* the player's from now on, also where a server's line wrote the same value meanwhile */
+			if (s_try.chosen[i] && !strcmp(ScreenNow(i).value, s_try.want[i]))
+			{
+				Cvar_SetByPlayer(VidRules_ScreenCvar(i), s_try.want[i]);
+			}
+		}
 		s_try.state = TRY_NONE;
 	}
 	M_PushMenu(&s_ask_menu);   /* it is on top: that closes it */

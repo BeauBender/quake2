@@ -1774,6 +1774,53 @@ TEST(try_a_server_does_not_answer)
 	gs_teardown();
 }
 
+/* a "yes" is to what the player tried: theirs, and saved, also when a server's line wrote the same value meanwhile; a
+   server's own value stays the server's, one that ran before the page and one that it restarted the renderer with */
+TEST(try_yes_is_for_what_was_tried)
+{
+	static const char *const same[] = { "set vid_renderer soft\n", "set r_mode 8\nset r_mode 7\n", "set vid_fullscreen 1\n" };
+
+	for (int i = 0; i < 3; i++)
+	{
+		gs_try(1 << i);
+		gs_line(true, same[i]);
+		T_EQ_STR(gs_screen(true), GS_OLD);
+		gs_item(GS_YES, true);
+		gs_frame();
+		T_EQ_STR(gs_screen(false), gs_moved(1 << i));
+		T_EQ_STR(gs_screen(true), gs_moved(1 << i));
+	}
+	gs_try(2);
+	gs_line(true, "set r_mode 8\n");
+	VID_Restart_f();
+	gs_frame();
+	gs_item(GS_YES, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(false), "metal 8 0 ");
+	T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
+	gs_teardown();
+}
+
+/* a server's mode runs, and the player then set their own: a "no" brings no server's value back over it */
+TEST(try_no_brings_no_servers_value_over_the_players)
+{
+	gs_move(0);
+	gs_set(true, "r_mode", "2");
+	gs_restart();
+	gs_line(false, "set r_mode 6\n");
+	gs_step("fullscreen", 1);
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_CHECK(gs_asks());
+	T_EQ_STR(gs_screen(true), GS_OLD);
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(false), GS_OLD);
+	T_EQ_STR(gs_screen(true), GS_OLD);
+	gs_teardown();
+}
+
 /* a line of the player's own after the page was opened is newer than what the page shows, and than the question */
 TEST(try_the_players_own_line_stands)
 {
