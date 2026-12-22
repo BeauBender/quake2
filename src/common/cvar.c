@@ -565,26 +565,32 @@ static const char *const cvar_playeronly[] = {
 	"rcon_address",       /* FIX454: where rcon sends it without a connection */
 };
 
-static qboolean
-Cvar_RefusedFromServer(const char *var_name)
+qboolean
+Cvar_IsPlayerOnly(const char *var_name)
 {
 	size_t i;
-
-	if (!Cbuf_ExecutingServerText())
-	{
-		return false;
-	}
 
 	for (i = 0; i < sizeof(cvar_playeronly) / sizeof(cvar_playeronly[0]); i++)
 	{
 		if (!strcmp(var_name, cvar_playeronly[i]))
 		{
-			Com_Printf("%s may not be set by the server.\n", var_name);
 			return true;
 		}
 	}
 
 	return false;
+}
+
+static qboolean
+Cvar_RefusedFromServer(const char *var_name)
+{
+	if (!Cbuf_ExecutingServerText() || !Cvar_IsPlayerOnly(var_name))
+	{
+		return false;
+	}
+
+	Com_Printf("%s may not be set by the server.\n", var_name);
+	return true;
 }
 
 /*
@@ -1068,7 +1074,9 @@ Cvar_SetValue(const char *var_name, float value)
  * server had written the same one. The caller passes a value of its own
  * or the player's, never a text a server may have written. A number that
  * the player's key made out of a server's, a slider one step on, is the
- * player's: they saw it and chose it (FIX443).
+ * player's where the item shows it. What the item does not show of it, the
+ * speed behind "invert mouse" say, or what is no number, the caller takes
+ * from the default (FIX443).
  * Inside a line it is only Cvar_Set: no key was pressed, and the line's
  * source, a server's say, owns what it writes. A write that was refused,
  * or that waits latched, leaves the old value in the cvar, and so its

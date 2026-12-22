@@ -1331,14 +1331,16 @@ Cmd_NameIsWord(const char *name)
 
 /* True if text does nothing in a line that holds it, and nothing as a line of
    its own: no '$', no ';', quote or control character, and its first word is
-   the name of no command, alias or cvar. The words end where they end for
-   COM_Parse (FIX443). */
+   the name of no command, alias or cvar, nor one that only the player may use
+   and that comes later: a map registers nextserver. The words end where they
+   end for COM_Parse (FIX443). */
 qboolean
 Cmd_TextIsPlain(const char *text)
 {
 	char word[MAX_TOKEN_CHARS];
 	const cmd_function_t *cmd;
 	const cmdalias_t *a;
+	const cmd_playeronly_t *p;
 	size_t len = 0;
 
 	if (strchr(text, '$') || text[Cmd_NameSpan(text)])
@@ -1380,7 +1382,15 @@ Cmd_TextIsPlain(const char *text)
 		}
 	}
 
-	return !Cvar_Exists(word);
+	for (p = cmd_playeronly; p; p = p->next)
+	{
+		if (!Q_strcasecmp(word, p->name))
+		{
+			return false;
+		}
+	}
+
+	return !Cvar_Exists(word) && !Cvar_IsPlayerOnly(word);
 }
 
 const char *

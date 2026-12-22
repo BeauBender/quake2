@@ -635,6 +635,10 @@ qboolean Cvar_Exists(const char *var_name);
 
 /* is there a cvar of that name, as a line would find it */
 
+qboolean Cvar_IsPlayerOnly(const char *var_name);
+
+/* one that no line of a server's may write, registered yet or not */
+
 float Cvar_VariableValue(const char *var_name);
 
 /* returns 0 if not defined or non numeric */
