@@ -496,6 +496,23 @@ T_PoBind_f(void)
 	Key_SetBinding(Cmd_Argv(1)[0], (char *)Cmd_Argv(2));
 }
 
+static void
+po_press(int key)
+{
+	Key_AddBindingText(key, keybindings[key]);
+	Key_AddBindingText(key, "\n");
+	Cbuf_Execute();
+}
+
+/* a file of the player's that sets the cvar */
+static void
+po_write_cfg(const char *name, const char *value)
+{
+	const char *line = va("set %s \"%s\"\n", name, value);
+
+	t_write_file("data/baseq2/t_po.cfg", line, strlen(line));
+}
+
 TEST(cmd_playeronly_kept_cvar_server_lines)
 {
 	static const char *lines[] = {
@@ -503,7 +520,6 @@ TEST(cmd_playeronly_kept_cvar_server_lines)
 		"reset %s", "toggle %s", "toggle %s 0 1 7", "inc %s", "inc %s 3",
 		"dec %s",
 	};
-	char line[128];
 	cvar_t *var;
 	int i, j;
 
@@ -512,10 +528,9 @@ TEST(cmd_playeronly_kept_cvar_server_lines)
 		for (j = 0; j < (int)(sizeof(lines) / sizeof(lines[0])); j++)
 		{
 			var = po_hold(i);
-			Com_sprintf(line, sizeof(line), lines[j], po_kept[i].name);
-			run_server(line);
+			run_server(va(lines[j], po_kept[i].name));
 			run_server("\n");
-			po_kept_check(var, i, line);
+			po_kept_check(var, i, lines[j]);
 		}
 
 		Cvar_FullSet(po_kept[i].name, po_kept[i].def, po_kept[i].flags);
@@ -527,56 +542,62 @@ TEST(cmd_playeronly_kept_cvar_server_lines)
    player's that the server has the client exec. */
 TEST(cmd_playeronly_kept_cvar_server_indirect)
 {
-	char line[128];
 	cvar_t *var;
+	const char *name;
 	int i;
 
 	Cmd_AddCommand("bind", T_PoBind_f);
 
 	for (i = 0; i < PO_KEPT_N; i++)
 	{
+		name = po_kept[i].name;
 		var = po_hold(i);
-		Com_sprintf(line, sizeof(line), "alias t_poal \"set %s 7\"\n", po_kept[i].name);
-		run_server(line);
+		run_server(va("alias t_poal \"set %s 7\"\n", name));
 		run_player("t_poal\n");
 		po_kept_check(var, i, "alias");
 
 		var = po_hold(i);
-		Com_sprintf(line, sizeof(line), "bind p \"set %s 7\"\n", po_kept[i].name);
-		run_server(line);
-		Key_AddBindingText('p', keybindings['p']);
-		Key_AddBindingText('p', "\n");
-		Cbuf_Execute();
+		run_server(va("bind p \"set %s 7\"\n", name));
+		po_press('p');
 		po_kept_check(var, i, "bind");
 
 		var = po_hold(i);
-		Com_sprintf(line, sizeof(line), "set t_povs \"set %s 7\"\n", po_kept[i].name);
-		run_server(line);
+		run_server(va("set t_povs \"set %s 7\"\n", name));
 		run_player("vstr t_povs\n");
 		po_kept_check(var, i, "vstr");
 
 		var = po_hold(i);
-		Com_sprintf(line, sizeof(line), "set %s \"7\"\n", po_kept[i].name);
-		t_write_file("data/baseq2/t_po.cfg", line, strlen(line));
+		po_write_cfg(name, "7");
 		run_server("exec t_po.cfg\n");
 		T_CONSOLE_HAS("execing t_po.cfg.\n");
 		po_kept_check(var, i, "exec");
 
-		Cvar_FullSet(po_kept[i].name, po_kept[i].def, po_kept[i].flags);
+		Cvar_FullSet(name, po_kept[i].def, po_kept[i].flags);
 	}
 
 	Key_FreeBindings();
 	Cmd_RemoveCommand("bind");
 }
 
-/* resetall, in a child: it would reset the cvars of the other tests */
 static void
-po_resetall_child(void *arg)
+po_child(void (*fn)(void *), void *arg)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(fn, arg, out, sizeof(out)), 0);
+}
+
+/* A test whose body, which follows, runs in a child, for what it changes */
+#define PO_CHILD(NAME) \
+	static void NAME##_child(void *unused); \
+	TEST(NAME) { po_child(NAME##_child, NULL); } \
+	static void NAME##_child(void *unused)
+
+/* resetall, in a child: it would reset the cvars of the other tests */
+PO_CHILD(cmd_playeronly_kept_cvar_server_resetall)
 {
 	cvar_t *var[PO_KEPT_N];
 	int i;
-
-	(void)arg;
 
 	for (i = 0; i < PO_KEPT_N; i++)
 	{
@@ -592,14 +613,11 @@ po_resetall_child(void *arg)
 }
 
 /* +set, as Qcommon_Init runs it, in a child: it replaces the arguments */
-static void
-po_command_line_child(void *arg)
+PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 {
 	static char *argv[] = { "quake2", "+set", "gl3_libgl", "7",
 		"+set", "logfile", "7", "+set", "log_stats", "7" };
 	int i;
-
-	(void)arg;
 
 	for (i = 0; i < PO_KEPT_N; i++)
 	{
@@ -635,14 +653,11 @@ po_file_text(const char *name)
 }
 
 /* The log a refused line leaves: open, the same file, still written. */
-static void
-po_logfile_child(void *arg)
+PO_CHILD(cmd_playeronly_kept_cvar_running_log)
 {
 	extern cvar_t *logfile_active;
 	extern FILE *logfile;
 	FILE *log;
-
-	(void)arg;
 
 	logfile_active = Cvar_Get("logfile", "1", CVAR_ARCHIVE);
 	run_player("set logfile 2\n");
@@ -662,59 +677,28 @@ po_logfile_child(void *arg)
 	T_CHECK(strstr(po_file_text("qconsole.log"), "after the server\n") != NULL);
 	T_CHECK(strstr(po_file_text("qconsole.log"), "off\n") == NULL);
 }
-
-static void
-po_child(void (*fn)(void *))
-{
-	char out[4096];
-
-	T_EQ_INT(t_expect_exit(fn, NULL, out, sizeof(out)), 0);
-}
-
-TEST(cmd_playeronly_kept_cvar_server_resetall)
-{
-	po_child(po_resetall_child);
-}
-
-TEST(cmd_playeronly_kept_cvar_command_line)
-{
-	po_child(po_command_line_child);
-}
-
-TEST(cmd_playeronly_kept_cvar_running_log)
-{
-	po_child(po_logfile_child);
-}
-
 /* The player's console and config, and the engine's own write (ref_gl3
    empties gl3_libgl when the library does not open), still set them. */
 TEST(cmd_playeronly_kept_cvar_player_can_set)
 {
-	char line[128];
 	cvar_t *var;
+	const char *name;
 	int i;
 
 	for (i = 0; i < PO_KEPT_N; i++)
 	{
+		name = po_kept[i].name;
 		var = po_hold(i);
-		Com_sprintf(line, sizeof(line), "set %s 7\n", po_kept[i].name);
-		run_player(line);
+		run_player(va("set %s 7\n", name));
 		T_EQ_STR(var->string, "7");
-
-		Com_sprintf(line, sizeof(line), "%s 8\n", po_kept[i].name);
-		run_player(line);
+		run_player(va("%s 8\n", name));
 		T_EQ_STR(var->string, "8");
-
-		Com_sprintf(line, sizeof(line), "reset %s\n", po_kept[i].name);
-		run_player(line);
+		run_player(va("reset %s\n", name));
 		T_EQ_STR(var->string, po_kept[i].def);
-
-		Com_sprintf(line, sizeof(line), "set %s \"9\"\n", po_kept[i].name);
-		t_write_file("data/baseq2/t_po.cfg", line, strlen(line));
+		po_write_cfg(name, "9");
 		run_player("exec t_po.cfg\n");
 		T_EQ_STR(var->string, "9");
-
-		Cvar_Set(po_kept[i].name, po_kept[i].def);
+		Cvar_Set(name, po_kept[i].def);
 		T_EQ_STR(var->string, po_kept[i].def);
 		T_CHECK(!strstr(t_console(), "may not be set"));
 	}
@@ -881,47 +865,27 @@ po_rcon_key_child(void *arg)
 
 	run("bind p \"rcon set gl3_libgl 7\"\n");
 	run("bind q \"rcon set t_po_arch 7\"\n");
-	Key_AddBindingText('p', keybindings['p']);
-	Key_AddBindingText('p', "\n");
-	Key_AddBindingText('q', keybindings['q']);
-	Key_AddBindingText('q', "\n");
-	Cbuf_Execute();
+	po_press('p');
+	po_press('q');
 	SV_Frame(0);
 	po_rcon_check();
 }
 
-TEST(cmd_playeronly_rcon_server_key)
-{
-	char out[4096];
+TEST(cmd_playeronly_rcon_server_key) { po_child(po_rcon_key_child, ""); }
+TEST(cmd_playeronly_rcon_player_key) { po_child(po_rcon_key_child, NULL); }
 
-	T_EQ_INT(t_expect_exit(po_rcon_key_child, "", out, sizeof(out)), 0);
-}
-
-TEST(cmd_playeronly_rcon_player_key)
+PO_CHILD(cmd_playeronly_rcon_peer)
 {
-	po_child(po_rcon_key_child);
-}
-
-static void
-po_rcon_peer_child(void *arg)
-{
-	(void)arg;
 	po_host(0);
 	po_rcon_from(NA_IP, "set gl3_libgl 7");
 	po_rcon_from(NA_IP, "set t_po_arch 7");
 	po_rcon_check();
 }
 
-TEST(cmd_playeronly_rcon_peer)
-{
-	po_child(po_rcon_peer_child);
-}
-
 /* Every entry of the baseline, which tests/check-player-only-commands.sh
    holds equal to src/: no command or subcommand runs, no cvar changes, and
    the sender is told. The commands are stand-ins, registered by name. */
-static void
-po_rcon_registry_child(void *arg)
+PO_CHILD(cmd_playeronly_rcon_registry)
 {
 	char buf[256], kind[64], name[64], arg1[64];
 	static byte replybuf[MAX_MSGLEN];
@@ -930,7 +894,6 @@ po_rcon_registry_child(void *arg)
 	FILE *f;
 	int n, entries = 0;
 
-	(void)arg;
 	po_host(0);
 	f = fopen("tests/baselines/player-only-commands.txt", "r");
 	T_CHECK(f != NULL);
@@ -983,17 +946,10 @@ po_rcon_registry_child(void *arg)
 	T_CHECK(entries >= PO_BEFORE_N);
 }
 
-TEST(cmd_playeronly_rcon_registry)
-{
-	po_child(po_rcon_registry_child);
-}
-
 /* Text of the player's own that the command queues, in this frame and,
    behind a wait, in a later one. */
-static void
-po_rcon_queued_child(void *arg)
+PO_CHILD(cmd_playeronly_rcon_queued)
 {
-	(void)arg;
 	po_host(0);
 	t_write_file("data/baseq2/t_po.cfg", "t_po\nt_plain\n", 13);
 	run_player("alias t_pol \"t_po;t_plain;wait;t_po;t_plain\"\n");
@@ -1019,21 +975,14 @@ po_rcon_queued_child(void *arg)
 	T_EQ_INT(po_runs, 1);
 }
 
-TEST(cmd_playeronly_rcon_queued)
-{
-	po_child(po_rcon_queued_child);
-}
-
 /* What rcon wrote is not the player's: not saved, and an alias it defined
    does not run a player-only command for the player. */
-static void
-po_rcon_marks_child(void *arg)
+PO_CHILD(cmd_playeronly_rcon_marks)
 {
 	char path[MAX_OSPATH];
 	const char *text;
 	FILE *f;
 
-	(void)arg;
 	po_host(0);
 	Com_sprintf(path, sizeof(path), "%s/t_po_out.cfg", FS_Gamedir());
 	po_rcon("set t_po_arch 7");
@@ -1058,11 +1007,6 @@ po_rcon_marks_child(void *arg)
 	T_CHECK(!Cvar_ServerWrote("t_po_arch"));
 }
 
-TEST(cmd_playeronly_rcon_marks)
-{
-	po_child(po_rcon_marks_child);
-}
-
 static void
 T_PoError_f(void)
 {
@@ -1072,10 +1016,8 @@ T_PoError_f(void)
 
 /* The next line is the player's, after a command that returned and after
    one that ended in an error. */
-static void
-po_rcon_ends_child(void *arg)
+PO_CHILD(cmd_playeronly_rcon_ends_with_the_command)
 {
-	(void)arg;
 	po_host(0);
 	Cmd_AddCommand("t_po_error", T_PoError_f);
 
@@ -1094,16 +1036,9 @@ po_rcon_ends_child(void *arg)
 	T_CHECK(!Cvar_ServerWrote("gl3_libgl"));
 }
 
-TEST(cmd_playeronly_rcon_ends_with_the_command)
-{
-	po_child(po_rcon_ends_child);
-}
-
 /* q2ded, and the client program with `dedicated 1`: rcon as it was */
-static void
-po_rcon_dedicated_child(void *arg)
+PO_CHILD(cmd_playeronly_rcon_dedicated)
 {
-	(void)arg;
 	po_host(1);
 	run_player("alias t_pol \"t_po\"\n");
 	po_rcon("t_po");
@@ -1115,9 +1050,4 @@ po_rcon_dedicated_child(void *arg)
 	T_EQ_INT(pos_runs, 1);
 	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
 	T_CHECK(!Cvar_ServerWrote("gl3_libgl"));
-}
-
-TEST(cmd_playeronly_rcon_dedicated)
-{
-	po_child(po_rcon_dedicated_child);
 }

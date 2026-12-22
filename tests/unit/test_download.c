@@ -164,8 +164,9 @@ TEST(download_filter_extension_table)
 		{"foo.wav", true},
 		{"pak9.pa\xe2\x84\xaa", true},
 		{"x", true},
-		/* a character that ends or splits a command, refused: the
-		   start-server menu puts a map's name into a command (FIX435) */
+		/* a character that could end or split a command, or another
+		   control character, refused: the start-server menu puts a
+		   map's name into a command (FIX435) */
 		{"maps/a;b.bsp", true},
 		{"maps/a\nb.bsp", true},
 		{"maps/a\x7f" "b.bsp", true},
