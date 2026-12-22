@@ -4,8 +4,8 @@ Portmanbeau Quake II has a small unit-test suite for the engine code that
 reads untrusted data and drives the console: network messages, the
 tokenizer and info strings, downloads, the filesystem and `.pak` files,
 the collision BSP loader, cvars and the command buffer. It needs a C
-compiler, make and SDL's headers for two of its test files (vendored on
-macOS, from the system elsewhere): no SDL library, no game data, no
+compiler, make and SDL's headers for two of its test files and the window
+code (vendored on macOS, from the system elsewhere): no SDL library, no game data, no
 network, no window, and no test framework.
 
 ## Running the suite
@@ -18,7 +18,7 @@ This builds `build/release/test/yq2test` (or `build/debug/test/` with
 `DEBUG=1`) and runs it. The test binary links the same objects as the
 dedicated server `q2ded`, built with the same flags, plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`, `cl_prediction.c` (FIX232, tested in `tests/unit/test_cl_prediction.c`), `cl_input.c` (FIX236, tested in `tests/unit/test_cl_input.c`),
-`cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, its run across frames `cl_upscale_run.c` (TASK331, tested in `tests/unit/test_upscale_run.c`), the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the cinematic still's size checks `cl_cinsize.c` (tested in `tests/unit/test_cl_cinsize.c`, which also includes `cl_cin.c` whole for the frame a cinematic draws, FIX432), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
+`cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, its run across frames `cl_upscale_run.c` (TASK331, tested in `tests/unit/test_upscale_run.c`), the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the cinematic still's size checks `cl_cinsize.c` (tested in `tests/unit/test_cl_cinsize.c`), the cinematics `cl_cin.c` (the frame a cinematic draws, FIX432, tested in `tests/unit/test_cl_cinsize.c`, which includes the file whole) and the window code `vid/glimp_sdl3.c` (both in a context rebuild, FIX466, tested in `tests/unit/test_soft_buffer.c`), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
 code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`), the pointer's rules `input/pointer.c` (FIX374, tested in `tests/unit/test_hidpi.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
 the shared renderer files `src/client/refresh/files/surf.c` and
 `src/client/refresh/files/imgscale.c` (`scale2x`, `R_FloodFillSkin` and
@@ -190,7 +190,7 @@ A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
 Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
 the software renderer's `src/client/refresh/soft/*.c` (its tables, its depth
-buffer and its scaled character), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
+buffer, its scaled character and, with the client, a context rebuild), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
 (`maxentities`), and `tests/unit/test_snd_driver.c` the sound backend
 `src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls. They
 read SDL's headers (on macOS the vendored ones) and link no SDL. Such a test needs
@@ -216,6 +216,9 @@ what they were asked to draw (`V_AddLight`, `Draw_CharScaled`,
 `Draw_PicScaled`, `Draw_TileClear`) so a test can see what the HUD, the
 border or a light would have done, `Key_Event` and `Char_Event` record the keys and characters that reach them, and `CL_PinsRun` returns `stub_pins_run` (false unless a test sets it, as `test_ingate.c` does to stand in for a pin run), and `Key_KeynumToString` names a printable key by its character, for `keybind.c`'s config writer (`stub_client_full.c`); they are in `tests/unit/stub_client.h`, with `stub_client_cvars()`,
 which a test calls first to give the cvars a value.
+`R_BeginFrame`, `R_EndFrame`, `R_SetPalette` and `Draw_TileClear` hand the
+call on to `re`, the client's table of the renderer, when a test fills it
+(`test_soft_buffer.c`, in a forked child).
 `tests/unit/stub_client_cmds.c` includes the real `cl_console.c` and
 `cl_main.c`, under other names for the functions that
 `stub_client_full.c` stubs, so the other tests still run against the

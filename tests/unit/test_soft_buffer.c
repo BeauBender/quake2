@@ -9,7 +9,7 @@
  * =======================================================================
  *
  * The software renderer's own functions over its own tables and frame
- * (FIX437, holding FIX62, FIX63 and FIX282; FIX445). The files of src/client/refresh/soft
+ * (FIX437, holding FIX62, FIX63 and FIX282; FIX445; FIX466). The files of src/client/refresh/soft
  * are included whole, so each test calls the function the game runs:
  *
  * - SWimp_CreateRender at 480x640 and 640x480, then the code that indexes
@@ -23,6 +23,10 @@
  *   then RE_RenderFrame over the new depth buffer.
  * - RE_Draw_CharScaled at the edges of a small frame, against a plain
  *   drawing without a clip, with guard rows before and after the frame.
+ *
+ * - SCR_UpdateScreen and SCR_DrawCinematic over this renderer, started by
+ *   RE_Init, with its context made by GLimp_InitGraphics (FIX466): the
+ *   border, the first frame and a cinematic's palette after a rebuild.
  *
  * No window, no SDL library and no game data: what these functions do not
  * call is left out of the test binary by the linker (TEST_LDFLAGS).
@@ -41,6 +45,7 @@
 /* the names other test files define too */
 #define ri soft_ri
 #define R_FindImage Soft_FindImage
+#define GetPCXPalette Soft_GetPCXPalette
 #define r_lerpmodels soft_lerpmodels
 
 #include "../../src/client/refresh/soft/header/local.h"
@@ -531,4 +536,283 @@ TEST(soft_depth_is_written_after_a_rebuild)
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(standing_view, NULL, out, sizeof(out)), 0);
+}
+
+/* ---- a context rebuild with the client in it (FIX466) ---- */
+
+#include "../../src/client/header/client.h"
+#include "stub_client.h"
+
+/* SDL's window and renderer, for GLimp_InitGraphics and RE_InitContext:
+   one 640x480 window without high density pixels, not fullscreen */
+#define W 640
+#define H 480
+#define THING(type) ((type *)(void *)&sdl_thing)
+static int sdl_thing;
+static Uint32 sdl_pixels[W * H];        /* what the texture is written through */
+static int sdl_rows;                    /* the rows given out by SDL_LockTexture */
+
+bool SDL_LockTexture(SDL_Texture *t, const SDL_Rect *r, void **pixels, int *pitch)
+{ *pixels = sdl_pixels; *pitch = W * 4; sdl_rows += r ? r->h : H; return true; }
+void SDL_UnlockTexture(SDL_Texture *t) { }
+SDL_Texture *SDL_CreateTexture(SDL_Renderer *r, SDL_PixelFormat f, SDL_TextureAccess a, int w, int h) { return THING(SDL_Texture); }
+void SDL_DestroyTexture(SDL_Texture *t) { }
+SDL_Renderer *SDL_CreateRenderer(SDL_Window *w, const char *name) { return THING(SDL_Renderer); }
+void SDL_DestroyRenderer(SDL_Renderer *r) { }
+bool SDL_SetRenderVSync(SDL_Renderer *r, int vsync) { return true; }
+void *SDL_GetRenderMetalLayer(SDL_Renderer *r) { return NULL; }
+bool SDL_SetRenderDrawColor(SDL_Renderer *r, Uint8 red, Uint8 g, Uint8 b, Uint8 a) { return true; }
+bool SDL_RenderClear(SDL_Renderer *r) { return true; }
+bool SDL_RenderTexture(SDL_Renderer *r, SDL_Texture *t, const SDL_FRect *s, const SDL_FRect *d) { return true; }
+bool SDL_RenderPresent(SDL_Renderer *r) { return true; }
+bool SDL_GetCurrentRenderOutputSize(SDL_Renderer *r, int *w, int *h) { *w = W; *h = H; return true; }
+SDL_PropertiesID SDL_CreateProperties(void) { return 1; }
+void SDL_DestroyProperties(SDL_PropertiesID p) { }
+bool SDL_SetNumberProperty(SDL_PropertiesID p, const char *name, Sint64 v) { return true; }
+bool SDL_SetStringProperty(SDL_PropertiesID p, const char *name, const char *v) { return true; }
+bool SDL_SetHint(const char *name, const char *v) { return true; }
+SDL_Window *SDL_CreateWindowWithProperties(SDL_PropertiesID p) { return THING(SDL_Window); }
+void SDL_DestroyWindow(SDL_Window *w) { }
+SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *w) { return 0; }
+const SDL_DisplayMode *SDL_GetWindowFullscreenMode(SDL_Window *w) { return NULL; }
+bool SDL_SetWindowFullscreenMode(SDL_Window *w, const SDL_DisplayMode *m) { return true; }
+bool SDL_SetWindowFullscreen(SDL_Window *w, bool on) { return true; }
+bool SDL_SyncWindow(SDL_Window *w) { return true; }
+bool SDL_GetWindowSize(SDL_Window *win, int *w, int *h) { *w = W; *h = H; return true; }
+bool SDL_GetWindowPosition(SDL_Window *w, int *x, int *y) { *x = *y = 100; return true; }
+bool SDL_SetWindowTitle(SDL_Window *w, const char *title) { return true; }
+bool SDL_SetWindowIcon(SDL_Window *w, SDL_Surface *icon) { return true; }
+bool SDL_SetWindowMouseGrab(SDL_Window *w, bool on) { return true; }
+bool SDL_SetWindowRelativeMouseMode(SDL_Window *w, bool on) { return true; }
+bool SDL_HasMouse(void) { return true; }
+bool SDL_ShowCursor(void) { return true; }
+bool SDL_StartTextInput(SDL_Window *w) { return true; }
+SDL_Surface *SDL_CreateSurfaceFrom(int w, int h, SDL_PixelFormat f, void *p, int pitch) { return NULL; }
+void SDL_DestroySurface(SDL_Surface *s) { }
+SDL_PixelFormat SDL_GetPixelFormatForMasks(int bpp, Uint32 r, Uint32 g, Uint32 b, Uint32 a) { return SDL_PIXELFORMAT_UNKNOWN; }
+SDL_DisplayID *SDL_GetDisplays(int *n) { SDL_DisplayID *d = malloc(sizeof(*d)); *d = 1; *n = 1; return d; }
+SDL_DisplayID SDL_GetPrimaryDisplay(void) { return 1; }
+SDL_DisplayID SDL_GetDisplayForWindow(SDL_Window *w) { return 1; }
+SDL_DisplayMode **SDL_GetFullscreenDisplayModes(SDL_DisplayID d, int *n) { return NULL; }
+const SDL_DisplayMode *SDL_GetCurrentDisplayMode(SDL_DisplayID d) { return NULL; }
+bool SDL_GetClosestFullscreenDisplayMode(SDL_DisplayID d, int w, int h, float rate, bool high, SDL_DisplayMode *m) { return false; }
+const char *SDL_GetCurrentVideoDriver(void) { return "none"; }
+int SDL_GetVersion(void) { return SDL_VERSION; }
+bool SDL_GL_SetAttribute(SDL_GLAttr a, int v) { return true; }
+void SDL_GL_ResetAttributes(void) { }
+void SDL_free(void *p) { free(p); }
+
+/* the renderer's files and models: one tile, a grey palette, no model */
+static byte tile_pixels[64 * 64];
+static image_t tile = { .width = 64, .height = 64, .pixels = { tile_pixels } };
+struct image_s *R_FindPic(const char *name, findimage_t find) { return &tile; }
+struct image_s *R_LoadImage(const char *name, const char *namewe, const char *ext, imagetype_t type, qboolean retex, loadimage_t load) { return NULL; }
+int registration_sequence;
+void SmoothColorImage(unsigned *dst, size_t size, size_t rstep) { }
+qboolean ResizeSTB(const byte *in, int w, int h, byte *out, int ow, int oh) { return false; }
+void Mod_Init(void) { }
+void Mod_FreeAll(void) { }
+void Mod_Modellist_f(void) { }
+static int load_file(const char *name, void **buf) { *buf = calloc(1, 65536); return 65536; }
+static void free_file(void *buf) { free(buf); }
+static qboolean mode_info(int *w, int *h, int mode) { *w = W; *h = H; return true; }
+static void menu_init(void) { }
+
+void
+GetPCXPalette(byte **map, unsigned *palette)
+{
+	int i;
+
+	*map = malloc(64 * 256 + 256 * 256);
+
+	for (i = 0; i < 1024; i++)
+	{
+		((byte *)palette)[i] = i / 4;
+	}
+}
+
+/* The border's pixels that are not the tile's, as each frame ends, and the
+   palette the frame is shown with. */
+static int untiled;
+static unsigned char shown[1024];
+
+static void
+end_frame(void)
+{
+	int i;
+
+	for (untiled = i = 0; i < W * H; i++)
+	{
+		const int x = i % W - scr_vrect.x, y = i / W - scr_vrect.y;
+
+		untiled += (x < 0 || x >= scr_vrect.width || y < 0 || y >= scr_vrect.height) &&
+			vid_buffer[i] != tile_pixels[0];
+	}
+
+	memcpy(shown, sw_state.currentpalette, sizeof(shown));
+	VID_WholeDamageBuffer();        /* as with a view drawn: the buffers take turns */
+	RE_EndFrame();
+}
+
+static int tiled;                       /* calls of the tile drawing */
+
+static void
+draw_tile(int x, int y, int w, int h, const char *name)
+{
+	tiled++;
+	RE_Draw_TileClear(x, y, w, h, name);
+}
+
+/* VID_LoadRenderer's sequence with the renderer linked in: the first start,
+   and a vid_restart when it runs again. */
+static void
+start_renderer(void)
+{
+	if (re.Shutdown)
+	{
+		re.Shutdown();
+		GLimp_ShutdownGraphics();
+	}
+
+	ri = (refimport_t){ .Cvar_Get = Cvar_Get, .Cvar_Set = Cvar_Set, .Cvar_SetValue = Cvar_SetValue,
+		.Cmd_AddCommand = Cmd_AddCommand, .Cmd_RemoveCommand = Cmd_RemoveCommand,
+		.FS_LoadFile = load_file, .FS_FreeFile = free_file, .Vid_MenuInit = menu_init,
+		.Vid_GetModeInfo = mode_info, .GLimp_InitGraphics = GLimp_InitGraphics };
+	re = (refexport_t){ .Shutdown = RE_Shutdown, .PrepareForWindow = RE_PrepareForWindow,
+		.InitContext = RE_InitContext, .ShutdownContext = RE_ShutdownContext,
+		.GetDrawableSize = RE_GetDrawableSize, .BeginFrame = RE_BeginFrame, .EndFrame = end_frame,
+		.SetPalette = RE_SetPalette, .DrawTileClear = draw_tile };
+	T_REQUIRE(RE_Init());
+}
+
+/* the client in a game, drawn by the renderer, with a border around the view */
+static void
+start_client(void)
+{
+	memset(tile_pixels, 5, sizeof(tile_pixels));
+	T_REQUIRE(GLimp_Init());
+	stub_client_cvars();
+	Q_strlcpy(vid_loaded_renderer, "soft", sizeof(vid_loaded_renderer));
+	Cvar_Set("viewsize", "90");
+	memset(&cl, 0, sizeof(cl));
+	memset(&cls, 0, sizeof(cls));
+	memset(&viddef, 0, sizeof(viddef));
+	con.initialized = true;
+	cls.state = ca_active;
+	cl.refresh_prepped = true;
+	start_renderer();
+}
+
+/* The border around a small view: r_vsync makes the context again inside
+   SCR_UpdateScreen, a vid_restart outside it. */
+static void
+border_view(void *arg)
+{
+	static const char *const others[] = { "gl1", "gl3", "metal" };
+	int i;
+
+	(void)arg;
+	start_client();
+
+	for (i = 0; i < 24; i++)
+	{
+		if (i == 8)
+		{
+			Cvar_Set("r_vsync", "0");
+		}
+		else if (i == 16)
+		{
+			start_renderer();
+		}
+
+		tiled = 0;
+		SCR_UpdateScreen();
+		T_EQ_INT(untiled, 0);
+		/* the frame of a new context and the two after it, no other */
+		T_EQ_INT(tiled, (i % 8 < 3) ? 4 : 0);
+	}
+
+	/* under another renderer's name every frame has the whole border */
+	for (i = 0; i < 9; i++)
+	{
+		Q_strlcpy(vid_loaded_renderer, others[i / 3], sizeof(vid_loaded_renderer));
+		tiled = 0;
+		SCR_UpdateScreen();
+		T_EQ_INT(untiled, 0);
+		T_EQ_INT(tiled, 4);
+	}
+}
+
+/* A vid_restart keeps the module, and its palette, in a build with
+   STATIC_MODULES=1: the first frame still goes over whole, also its rows
+   that are what the other new buffer holds unwritten, fence_malloc's 0x7f. */
+static void
+first_frame(void *arg)
+{
+	int i;
+
+	(void)arg;
+	Cvar_Set("sw_partialrefresh", "1");
+	T_REQUIRE(GLimp_Init());
+
+	for (i = 0; i < 2; i++)
+	{
+		start_renderer();
+		RE_BeginFrame(0);
+		RE_Draw_Fill(0, 0, W, H, 0x7f);
+		RE_Draw_Fill(0, 40, W, 400, 9);
+		sdl_rows = 0;
+		RE_EndFrame();
+		T_EQ_INT(sdl_rows, H);
+
+		/* and the frame after it only the rows that changed */
+		RE_BeginFrame(0);
+		RE_Draw_Fill(0, 0, W, H, 0x7f);
+		RE_Draw_Fill(0, 40, W, 401, 9);
+		sdl_rows = 0;
+		RE_EndFrame();
+		T_CHECK(sdl_rows > 0 && sdl_rows < 4);
+	}
+}
+
+/* A 256-colour cinematic plays while r_vsync changes. */
+static void
+cinematic_palette(void *arg)
+{
+	unsigned char before[1024];
+
+	(void)arg;
+	start_client();
+	SCR_UpdateScreen();
+	memcpy(before, shown, sizeof(before));
+	cl.cinematictime = 1;
+	memset(cl.cinematicpalette, 77, sizeof(cl.cinematicpalette));
+	SCR_UpdateScreen();
+	T_CHECK(memcmp(shown, before, sizeof(before)) != 0);
+	memcpy(before, shown, sizeof(before));
+	Cvar_Set("r_vsync", "0");
+	SCR_UpdateScreen();
+	T_EQ_INT(r_vsync->modified, false);
+	T_CHECK(memcmp(shown, before, sizeof(before)) == 0);
+}
+
+TEST(soft_border_is_drawn_after_a_rebuild)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(border_view, NULL, out, sizeof(out)), 0);
+}
+
+TEST(soft_first_frame_fills_a_new_texture)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(first_frame, NULL, out, sizeof(out)), 0);
+}
+
+TEST(soft_cinematic_keeps_its_palette_after_a_rebuild)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(cinematic_palette, NULL, out, sizeof(out)), 0);
 }
