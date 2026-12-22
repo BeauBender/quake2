@@ -664,6 +664,8 @@ TEST(dotdir_other_paths)
 	T_EQ_INT(FS_CreatePathTryNamed(FS_Gamedir()), false);
 	T_EQ_INT(FS_CreatePathTryNamed(va("%s2/a/x", FS_Gamedir())), false);
 	T_CHECK(!is_dir(va("%s2", FS_Gamedir())));
+	Sys_Remove(va("%s2/a", FS_Gamedir()));
+	Sys_Remove(va("%s2", FS_Gamedir()));
 
 	len = snprintf(path, sizeof(path), "%s/t264/", FS_Gamedir());
 	memset(path + len, 'n', MAX_OSPATH - len);
