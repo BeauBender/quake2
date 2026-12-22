@@ -559,7 +559,7 @@ TEST(savegame_values_that_do_not_fit)
 
 #define ENT(name, field, value, what) \
 	do { const int to_ = (value); \
-		t450_change("t450.sav", t450_class(name) + lvl + (int)FOFS(field), to_); \
+		t450_change("t450.sav", t450_class(name) + lvl + (int)offsetof(edict_t, field), to_); \
 		t450_load(name " " #field, to_, (what)); } while (0)
 #define NUMBER(name) t450_int(t450_class(name))
 
@@ -697,6 +697,9 @@ t472_find(const char *name)
 {
 	int i;
 
+	/* what a failure ended after */
+	fprintf(stderr, "t472 %s\n", name);
+
 	for (i = 1; i < ge->num_edicts; i++)
 	{
 		edict_t *ent = &ge->edicts[i];
@@ -707,7 +710,6 @@ t472_find(const char *name)
 		}
 	}
 
-	printf("t472: no %s\n", name);
 	exit(4);
 }
 
@@ -752,6 +754,7 @@ t472_links_child(void *arg)
 	{
 		noise->owner = NULL;
 		player->mynoise2->owner = NULL;
+		monster->monsterinfo.stand(monster);
 		monster->enemy = NULL;
 		monster->think(monster);
 		cmd.buttons ^= BUTTON_ATTACK;
@@ -760,6 +763,7 @@ t472_links_child(void *arg)
 	}
 
 	/* a monster that a trigger took away in its step */
+	monster->monsterinfo.stand(monster);
 	monster->enemy = NULL;
 	monster->inuse = false;
 	monster->think(monster);
@@ -784,7 +788,9 @@ t472_links_child(void *arg)
 	ent->think(ent);
 	ent->die(ent, player, player, 10, vec3_origin);
 
-	/* the trigger of a plat */
+	/* the trigger of a plat, for a living player */
+	player->health = 100;
+
 	for (ent = ge->edicts; ent->enemy != t472_find("func_plat"); ent++)
 	{
 	}
@@ -842,7 +848,9 @@ TEST(game_links_to_nothing)
 		"{\n\"classname\" \"misc_teleporter_dest\"\n\"targetname\" \"d\"\n\"origin\" \"-300 300 32\"\n}\n"
 		"{\n\"classname\" \"target_lightramp\"\n\"message\" \"az\"\n\"speed\" \"5\"\n\"target\" \"l\"\n"
 		"\"targetname\" \"q\"\n}\n"
-		"{\n\"classname\" \"func_train\"\n\"model\" \"*1\"\n\"target\" \"p\"\n\"spawnflags\" \"1\"\n}\n"
+		"{\n\"classname\" \"func_train\"\n\"model\" \"*1\"\n\"target\" \"v\"\n}\n"
+		"{\n\"classname\" \"path_corner\"\n\"targetname\" \"v\"\n\"target\" \"w\"\n\"origin\" \"0 0 -500\"\n}\n"
+		"{\n\"classname\" \"path_corner\"\n\"targetname\" \"w\"\n\"target\" \"v\"\n\"origin\" \"0 0 -999\"\n}\n"
 		"{\n\"classname\" \"item_health_mega\"\n\"origin\" \"-60 200 32\"\n}\n"
 		"{\n\"classname\" \"target_changelevel\"\n\"map\" \"t450\"\n\"targetname\" \"e\"\n}\n",
 		t450_ents, t472_ents);
