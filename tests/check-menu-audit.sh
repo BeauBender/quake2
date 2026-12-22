@@ -59,10 +59,13 @@
 #     whose name has "armed" in it or begins with "menukeyitem_";
 #   - any variable given to M_SetArmed(&<identifier>, ...) somewhere.
 # An assignment to one of them, ++ or -- fails; its definition, a comparison,
-# a local variable of that name, a string and a comment do not. What the rule
-# cannot see: a flag with another name that M_SetArmed is never given, a write
-# through a pointer, and an assignment whose operator is on the next line. The
-# finger itself is tested in tests/menu/menukey_test.c.
+# a local variable of that name, a string and a comment do not. A name with
+# "armed" in it is for such flags only: an initialiser of a member,
+# .armed = 0, and a string at file scope named ..._armed_... that is given
+# its text are refused too, and need another name. What the rule cannot see: a
+# flag with another name that M_SetArmed is never given, a write through a
+# pointer, and an assignment whose operator is on the next line. The finger
+# itself is tested in tests/menu/menukey_test.c.
 #
 # Each run ends with self-tests: eight mutated copies of the menu sources (a
 # second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a

@@ -17,7 +17,9 @@ A tap on an item is now a press at that place, the press a pinch already is on v
    next click, gamepad A or Enter does what it did before.
 
 SDL gives a lifted finger the coordinates of its last motion (`S/events/SDL_touch.c`, the up branch of
-`SDL_SendTouch`), so the motion events alone tell the distance. A touch that the system takes away is
+`SDL_SendTouch`), so the motion events alone tell the distance. The last stretch of a very fast flick is therefore
+not counted: UIKit's place of the lift is handed on (`S/video/uikit/SDL_uikitview.m:397-400`), and SDL replaces it by
+the last motion's (`S/events/SDL_touch.c:457-459`). A touch that the system takes away is
 `SDL_EVENT_FINGER_CANCELED` (`S/video/uikit/SDL_uikitview.m`, `touchesCancelled`) and is never asked about.
 
 `developer 1` logs each one: `Menu tap at X Y of WxH (x y points).`
@@ -57,7 +59,9 @@ comes back with keys is warned again too.
 
 **What no frame has shown** takes no tap either. In one long frame a finger can lift, come down and lift again: the
 second tap would confirm a warning that was never drawn, or write a saved game through a message box that is still on
-the screen but whose time is over. `M_Draw` notes what it shows, and `M_PageNumber` compares.
+the screen but whose time is over. `M_Draw` notes what it shows, and `M_PageNumber` compares. "Down before the page was
+shown" is judged when the event is read, so a finger that lands in the rest of the frame that drew the change counts
+as a new one.
 
 **A message box** ends by its time, with no key and no new page. On the save page the row behind it writes a saved
 game with no question, so a finger that went down on the box and lifted after it would have overwritten one.
@@ -135,7 +139,11 @@ Two reviews found more, each shown red on the sources before its fix by `menukey
 | tests | red | with the fix |
 |---|---|---|
 | `test_tap_message_box`, `test_tap_server_found` | 775f3b192: `1251 checks, 42 failed` | `1251 checks, 0 failed` |
-| `test_tap_warning`, with the real `videomenu.c`, for "run" and for "fit to this Mac"; `test_tap_not_shown_yet`, `test_tap_scale_changed`; a server found on another page | 89eba5ab7: `1545 checks, 104 failed` | `1545 checks, 0 failed` |
+| `test_tap_warning`, with the real `videomenu.c`, for "run" and for "fit to this Mac"; `test_tap_not_shown_yet`, `test_tap_scale_changed`; a server found on another page | 89eba5ab7: `1551 checks, 104 failed` | `1551 checks, 0 failed` |
+
+A third review found a fault in the tests: before a frame is drawn nothing is a tap, so a check that a tap does
+nothing cannot fail there. The one for the d-pad, OK, Back and the console button was such a check. Each now draws a
+frame first, but for those whose name or comment says that they are about what no frame has shown.
 
 Mutants, each built in a scratch copy and run with the `touch_tap_*` tests and `menukey_test`: 44, all killed.
 
@@ -151,6 +159,11 @@ Mutants, each built in a scratch copy and run with the `touch_tap_*` tests and `
   `M_SetArmed`, or still armed when another item is the current one; the page, the boxes opened, a box's end or the
   scale not looked at; taps on what no frame has shown, or that began before the frame that shows it; a server found
   not counted, counted under the box, or counted on any page.
+
+Every check that a tap or a press does nothing, in these two and in `videomenu_test`, was then matched with a mutant
+that fails it, 30 more among them. Most need one fault; where several guards hold the same thing it takes all of them
+at once: a stick held as a menu opens (the mode, the page and the control, 3), a control held over a change of page
+(2), a turn of the window (2), a greyed slider (2).
 
 ## What was not run
 

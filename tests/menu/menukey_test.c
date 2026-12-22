@@ -836,6 +836,18 @@ FingerDown(int id, float x, float y)
 	FingerDownNow(id, x, y);
 }
 
+/* In the middle of a control, after such a frame too: before it nothing would be a tap, whatever is under the finger. */
+static void
+FingerDownOn(int id, int zone)
+{
+	touch_rect_t r;
+
+	M_Draw();
+	TouchSync();
+	r = touch.layout.zone[zone];
+	Touch_Down(&touch, id, r.x + r.w / 2, r.y + r.h / 2);
+}
+
 /* It lifts, as IN_TouchEvent hands it on; whether it was a tap. */
 static qboolean
 FingerUp(int id)
@@ -1005,21 +1017,21 @@ test_tap_on_a_control(void)
 		OnGlass(&glasses[g]);
 		M_Menu_Main_f();
 		s_main.cursor = 3;
-		TouchSync();
+
+		/* the whole screen is one item */
+		s_options.generic.x = s_options.generic.y = 0;
+		s_options.width = viddef.width;
+		s_options.height = viddef.height;
 
 		for (int z = TZ_CONSOLE; z < TZ_ALL; z++)
 		{
-			const touch_rect_t r = touch.layout.zone[z];
-
-			/* the whole screen is one item */
-			s_options.generic.x = s_options.generic.y = 0;
-			s_options.width = viddef.width;
-			s_options.height = viddef.height;
-			TouchSync();
-			Touch_Down(&touch, 1, r.x + r.w / 2, r.y + r.h / 2);
+			FingerDownOn(1, z);
 			CHECK(!FingerUp(1) && M_GetActiveMenu() == &s_main && s_main.cursor == 3);
 		}
 
+		/* beside them it is a tap on that item: the control alone kept the others from it */
+		FingerDown(1, viddef.width / 2.0f, 2);
+		CHECK(FingerUp(1) && M_GetActiveMenu() == &s_options_menu);
 		M_ForceMenuOff();
 	}
 }
@@ -1136,6 +1148,7 @@ test_tap_from_before(void)
 	M_ForceMenuOff();
 	FingerDown(1, x, y);
 	M_Menu_Main_f();
+	M_Draw();
 	CHECK(!FingerUp(1) && M_GetActiveMenu() == &s_main);
 
 	/* another page over this one, and this one again */
@@ -1507,15 +1520,17 @@ static void
 test_tap_two_fingers(void)
 {
 	float x, y, x2, y2;
-	touch_rect_t ok;
 
 	OnGlass(&glasses[0]);
 	M_Menu_Main_f();
-	TouchSync();
-	ok = touch.layout.zone[TZM_OK];
-	Touch_Down(&touch, 7, ok.x + 5, ok.y + 5);
+	FingerDownOn(7, TZM_OK);
 	CHECK(TapItem(&s_main, 4) && M_GetActiveMenu() == &s_options_menu);
-	CHECK(!FingerUp(7));
+
+	/* on a page that stays: OK, held meanwhile, is no tap when it lifts */
+	FingerDownOn(7, TZM_OK);
+	set_calls = 0;
+	CHECK(TapItem(&s_options_menu, 9) && set_calls == 1);
+	CHECK(!FingerUp(7) && set_calls == 1);
 
 	/* the first page's second finger does nothing on the next page */
 	M_Keydown(K_ESCAPE);

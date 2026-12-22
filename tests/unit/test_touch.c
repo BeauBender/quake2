@@ -3217,6 +3217,9 @@ TEST(touch_tap_works_with_the_switch_off_and_not_while_hidden)
 	Touch_SetShown(&T, 0);
 	Touch_Down(&T, TAP_ID, x, y);
 	T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
+
+	/* down while they were hidden, lifted once they are shown */
+	Touch_Down(&T, TAP_ID, x, y);
 	Touch_SetShown(&T, 1);
 	T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
 }
@@ -3239,6 +3242,10 @@ TEST(touch_tap_two_fingers_are_two_taps_and_a_held_control_is_none)
 	T_EQ_INT(tap_lift(2, x + 30, y), 0);
 	t_out(axes, &btn);
 	T_EQ_INT((int)btn, (int)ok);
+
+	/* the control is no tap when it lifts, on the page it went down on */
+	T_EQ_INT(tap_lift(7, 0, 0), 0);
+	Touch_Down(&T, 7, cx(TZM_OK), cy(TZM_OK));
 
 	/* another page: the control stays pressed, the tap goes */
 	Touch_Down(&T, 1, x, y);
