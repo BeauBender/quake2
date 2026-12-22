@@ -28,9 +28,13 @@
 #include "test.h"
 #include "../../src/client/cl_upscale_cmd.c"
 #include "../../src/client/header/md5import.h"
+#include "../../src/client/menu/header/vidrules.h"
+#include "../../src/client/menu/header/optsearch.h"
 #include "stub_client.h"
 
 void CL_ParseDownload(void);
+
+extern char vid_loaded_renderer[32];	/* vid.c's, a stub here */
 
 /* filesystem.c's write directory */
 extern char fs_gamedir[MAX_OSPATH];
@@ -1224,6 +1228,92 @@ TEST(upscale_cmd_plan_counts_refused)
 	T_EQ_INT(plan.files, upscale_run.n.written + upscale_run.n.refused);
 	T_CHECK(plan.bytes >= upscale_run.n.bytes);
 
+	upc_done();
+}
+
+/* ---- the job seam (AR-08): this run and the settings optimizer (TASK203)
+   together, in forked children, on the real CL_Frame and CL_Shutdown ---- */
+
+static int jobs_ticks;   /* the optimizer's ticks: each reads its clock once */
+static int jobs_pos;     /* the files the upscale run had done at the last */
+static int jobs_error;   /* the optimizer's next tick raises an error */
+
+static long long
+jobs_clock(void)
+{
+	if (jobs_error)
+	{
+		jobs_error = 0;
+		Com_Error(ERR_DROP, "stub: tick");
+	}
+
+	jobs_ticks++;
+	jobs_pos = upscale_run.pos;
+
+	return 1000000;
+}
+
+static void jobs_play(const char *demo) { (void)demo; }
+static int jobs_exists(const char *demo) { (void)demo; return 1; }
+
+/* at the console, both runs begun; the player keeps timedemo in config.cfg */
+static void
+jobs_start(void)
+{
+	stub_whole_client = 1;
+	stub_client_cvars();
+	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
+	Cvar_FullSet("timedemo", "0", CVAR_ARCHIVE);
+	host_speeds = Cvar_Get("host_speeds", "0", 0);
+	log_stats = Cvar_Get("log_stats", "0", 0);
+	upc_two("upcjobs");
+	cls.state = ca_disconnected;
+	cls.disable_screen = true;
+	Q_strlcpy(vid_loaded_renderer, "metal", sizeof(vid_loaded_renderer));
+	Optimize_SetHooks(jobs_play, jobs_exists);
+	Optimize_SetClock(jobs_clock);
+	Optimize_Init();
+	Cmd_ExecuteString("optimize run");
+	upc_cmd("upscale_textures 2 force");
+	T_CHECK(Optimize_Running() && CL_UpscaleRunning());
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+	jobs_ticks = 0;
+}
+
+/* the game ends in the middle of both runs: each is ended before config.cfg
+   is written, which has the player's own timedemo */
+static void
+jobs_quit_child(void *arg)
+{
+	char cfg[8192];
+	size_t len = 0;
+	FILE *f;
+
+	(void)arg;
+	jobs_start();
+	CL_Shutdown();
+	T_EQ_INT(upscale_run.how, UPSCALE_END_QUIT);
+	T_EQ_INT(Optimize_Running(), 0);
+	f = fopen(va("%s/config.cfg", FS_Gamedir()), "r");
+	T_CHECK(f != NULL);
+
+	if (f)
+	{
+		len = fread(cfg, 1, sizeof(cfg) - 1, f);
+		fclose(f);
+	}
+
+	cfg[len] = '\0';
+	T_CHECK(strstr(cfg, "set timedemo \"0\"\n") != NULL);
+	T_CHECK(strstr(cfg, "set timedemo \"1\"\n") == NULL);
+}
+
+TEST(jobs_quit_before_config)
+{
+	char out[8192];
+
+	T_EQ_INT(t_expect_exit(jobs_quit_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "upscale_textures: stopped by quit after 0 of 2;") != NULL);
 	upc_done();
 }
 #endif
