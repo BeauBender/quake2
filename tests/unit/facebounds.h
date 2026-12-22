@@ -29,7 +29,7 @@
 #include <limits.h>
 #include <math.h>
 
-enum { FB_FACES = 64, FB_SURFEDGES = 128, FB_LIGHT = 512, FB_KINDS = 4 };
+enum { FB_FACES = 64, FB_SURFEDGES = 160, FB_LIGHT = 512, FB_KINDS = 4 };
 
 /* a kind of face */
 typedef struct

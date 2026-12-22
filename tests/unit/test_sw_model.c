@@ -190,33 +190,41 @@ TEST(sw_model_loads_turned_faces_a_light_tool_rounded_otherwise)
 }
 
 /*
- * A translucent face of numedges edges and these corners, in turn, is
- * drawn with the first plane of the view at normal and dist, the others
- * far off: the pixels it covers, or 0 when it is refused with why.
+ * A translucent face with numedges corners is drawn: these four in turn,
+ * or the first three once and then the fourth again and again. The view
+ * keeps all of it (0), or with its first plane what is left (-1) or right
+ * (1) of x = 8. Returns the number of pixels drawn; the face is refused
+ * with why, unless that is NULL.
  */
 static int
-t_draw_translucent(int flags, int numedges, const float corners[4][3], const float *normal, float dist, const char *why)
+t_draw_translucent(int flags, int numedges, const float corners[4][3], qboolean inturn, int keep, const char *why)
 {
 	static const float vecs[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}};
 	const fb_kind_t kind = {flags, numedges, 1, -1, -1};
+	int *surfedges;
 	int i, n = 0;
+
+	fb_build(&kind, 1, 0);
+	fb_shape(corners, vecs);
+	surfedges = (int *)(fb_map + ((const dheader_t *)fb_map)->lumps[LUMP_SURFEDGES].fileofs);
+
+	for (i = 3; i < FB_SURFEDGES && !inturn; i++)
+	{
+		surfedges[i] = 4;
+	}
 
 	for (i = 0; i < 4; i++)
 	{
-		VectorClear(view_clipplanes[i].normal);
-		view_clipplanes[i].dist = -1;
+		VectorSet(view_clipplanes[i].normal, (i == 0) ? keep : 0, 0, 0);
+		view_clipplanes[i].dist = (i == 0 && keep) ? 8 * keep : -1;
 	}
 
-	VectorCopy(normal, view_clipplanes[0].normal);
-	view_clipplanes[0].dist = dist;
 	t_notexture.pixels[0] = t_texels;
 	t_notexture.width = t_notexture.height = 64;
 	memset(t_view, 0, sizeof(t_view));
 	memset(t_alphamap, 1, sizeof(t_alphamap));
 	t_spans[T_VIEW + 1].count = 17;
 
-	fb_build(&kind, 1, 0);
-	fb_shape(corners, vecs);
 	Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len);
 	Hunk_End();
 	r_worldmodel = &mod_known[0];
@@ -250,32 +258,38 @@ TEST(sw_poly_draws_a_translucent_face_inside_its_arrays)
 {
 	static const int flags[] = {SURF_TRANS33, SURF_TRANS33 | SURF_WARP, SURF_TRANS66 | SURF_FLOWING};
 	static const float square[4][3] = {{0, 0, 0}, {0, 16, 0}, {16, 16, 0}, {16, 0, 0}};
-	/* the corners are on both sides of the plane x = 8 in turn */
-	static const float zigzag[4][3] = {{0, 0, 0}, {16, 0, 0}, {0, 16, 0}, {16, 16, 0}};
-	/* and at the bottom and the top in turn, or the top and the bottom */
+	/* on both sides of x = 8 in turn */
+	static const float sides[4][3] = {{0, 0, 0}, {16, 0, 0}, {0, 16, 0}, {16, 16, 0}};
+	/* at the bottom and the top in turn, and at the top and the bottom */
 	static const float up[4][3] = {{0, 0, 0}, {4, 16, 0}, {8, 0, 0}, {12, 16, 0}};
 	static const float down[4][3] = {{0, 16, 0}, {4, 0, 0}, {8, 16, 0}, {12, 0, 0}};
-	static const vec3_t all = {0, 0, 0}, right = {1, 0, 0}, corner = {1, -1, 0};
-	int i;
+	int i, f;
 
 	for (i = 0; i < (int)ARRLEN(flags); i++)
 	{
-		T_EQ_INT(t_draw_translucent(flags[i], 4, square, all, -1, NULL), 16 * 16);
-		/* the most that may be left after a plane, and the most that may be there before */
-		T_EQ_INT(t_draw_translucent(flags[i], 68, square, all, -1, NULL), 16 * 16);
-		t_draw_translucent(flags[i], 69, square, all, -1, "too many points: 69");
-		T_CHECK(t_draw_translucent(flags[i], 70, square, corner, 8, NULL) > 0);
-		t_draw_translucent(flags[i], 71, square, corner, 8, "face with 71 edges, at most 70");
-		t_draw_translucent(flags[i], FB_SURFEDGES, square, all, -1, "face with 128 edges, at most 70");
+		f = flags[i];
+
+		/* 68 is the most that a plane may leave, and 128 the most that may be there before */
+		T_EQ_INT(t_draw_translucent(f, 4, square, false, 0, NULL), 16 * 16);
+		T_EQ_INT(t_draw_translucent(f, 68, square, false, 0, NULL), 16 * 16);
+		t_draw_translucent(f, 69, square, false, 0, "too many points: 69");
+		T_EQ_INT(t_draw_translucent(f, 70, square, false, -1, NULL), 8 * 16);
+		T_EQ_INT(t_draw_translucent(f, 128, square, false, -1, NULL), 8 * 16);
+		t_draw_translucent(f, 128, square, false, 0, "too many points: 128");
+		t_draw_translucent(f, 129, square, false, -1, "face with 129 edges, at most 128");
 
 		/* the plane makes 3 points of every 2 */
-		T_CHECK(t_draw_translucent(flags[i], 44, zigzag, right, 8, NULL) > 0);
-		t_draw_translucent(flags[i], 64, zigzag, right, 8, "too many points: 96");
-		t_draw_translucent(flags[i], 70, zigzag, right, 8, "too many points: 105");
+		t_draw_translucent(f, 44, sides, true, 1, NULL);
+		t_draw_translucent(f, 64, sides, true, 1, "too many points: 96");
+		t_draw_translucent(f, 128, sides, true, 1, "too many points: 192");
 
-		/* one side of the polygon comes down the view 34 times */
-		t_draw_translucent(flags[i], 68, up, all, -1, NULL);
-		t_draw_translucent(flags[i], 68, down, all, -1, NULL);
+		/*
+		 * One edge of the polygon comes down the view 34 times, and the
+		 * other one once, so 16 rows are drawn: row n is n / 2 wide, or
+		 * empty where the left edge is on the right.
+		 */
+		T_EQ_INT(t_draw_translucent(f, 68, up, true, 0, NULL), 60);
+		T_EQ_INT(t_draw_translucent(f, 68, down, true, 0, NULL), 0);
 	}
 }
 

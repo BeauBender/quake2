@@ -1082,7 +1082,7 @@ R_BuildPolygonFromSurface(const entity_t *currententity, const model_t *currentm
 	pedges = currentmodel->edges;
 	lnumverts = fa->numedges;
 
-	/* the copy and the first plane's distances have room for so many */
+	/* more do not fit in the copy, nor in the distances from the first plane */
 	if (lnumverts > MAXPOLYVERTS)
 	{
 		Com_Error(ERR_DROP, "%s: translucent face with %d edges, at most %d",
