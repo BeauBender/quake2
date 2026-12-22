@@ -193,10 +193,7 @@ which a test calls first to give the cvars a value.
 `stub_client_full.c` stubs, so the other tests still run against the
 stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
 commands and is called in a forked child. The file also stubs what the
-two call that nothing else in the suite defines. In the same way
-`tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
-and `qmenu.c` (FIX426), and stubs the few things the two use from the
-rest of the client. A test of the client files sets up
+two call that nothing else in the suite defines. A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1
@@ -212,6 +209,10 @@ running program, which waits for ever on a Mac with Developer mode off.
 line from the file. `ASAN_OPTIONS=symbolize=1` asks for the names again. The gate and CI run that build on
 every run, in a scratch copy of the tree, through
 `tests/check-unit-sanitizers.sh`.
+
+`tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
+and `qmenu.c` (FIX426), and stubs the few things the two use from the
+rest of the client.
 
 ## Coverage
 
