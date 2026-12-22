@@ -3,18 +3,37 @@
 # hint variables that name a library to load (FIX406).
 #
 # FIX406: SDL_GetHint falls back to the environment, and SDL passes the value
-# of SDL_OPENGL_LIBRARY (video/cocoa/SDL_cocoaopengl.m:232, video/SDL_egl.c:377),
-# SDL_VULKAN_LIBRARY (video/cocoa/SDL_cocoavulkan.m:114,
-# video/offscreen/SDL_offscreenvulkan.c:85) and SDL_EGL_LIBRARY
-# (video/SDL_egl.c:437) to SDL_LoadObject. These are all the hints of the
-# sources third_party/sdl3.make builds that name a library: the other
-# SDL_LoadObject callers there (misc/SDL_libusb.c, SDL_egl.c's d3dcompiler
-# and the Windows-only ones) take a compiled-in name or SDL_HINT_VIDEO_WIN_D3DCOMPILER
-# (Windows, not built); SDL_HINT_OPENVR_LIBRARY is read by
-# video/openvr/SDL_openvrvideo.c, which the build does not compile. main
-# clears the three before the first SDL call. This check runs the client with
-# vid_renderer gl1 and SDL_OPENGL_LIBRARY (and the other two) naming a scratch
-# dylib whose constructor writes a marker file when dlopen loads it.
+# of three hints to SDL_LoadObject. The callers of SDL_LoadObject in the
+# sources third_party/sdl3.make builds, all of them, with what each loads
+# (paths under third_party/SDL3/src):
+#   SDL_OPENGL_LIBRARY  video/cocoa/SDL_cocoaopengl.m:232, video/SDL_egl.c:377
+#   SDL_VULKAN_LIBRARY  video/cocoa/SDL_cocoavulkan.m:114,
+#                       video/offscreen/SDL_offscreenvulkan.c:84,
+#                       video/uikit/SDL_uikitvulkan.m:62 (iOS)
+#   SDL_EGL_LIBRARY     video/SDL_egl.c:437
+#   no hint             misc/SDL_libusb.c:45 (a compiled-in name, and
+#                       HAVE_LIBUSB is not defined here),
+#                       io/windows/SDL_asyncio_windows_ioring.c:113 (Windows)
+#   not compiled here   SDL_VIDEO_WIN_D3DCOMPILER, video/SDL_egl.c:345 (Windows)
+# SDL_OPENVR_LIBRARY and SDL_X11_XCB_LIBRARY are read by video/openvr and
+# video/x11, which the build does not compile. main clears the three before
+# the first SDL call.
+#
+# The proof is by behaviour, one marker library for each variable, in two runs
+# with SDL's offscreen video driver, which needs no window, no display and no
+# OpenGL context:
+#   gl1   the window asks SDL for OpenGL, and the driver goes through
+#         video/SDL_egl.c: it reads SDL_OPENGL_LIBRARY and, only when that
+#         named a library that loads, SDL_EGL_LIBRARY. macOS has no default
+#         there, so a run that found no hint ends in SDL's error "Could not
+#         initialize OpenGL / GLES library", which the log must hold.
+#   soft  SDL_CreateRenderer, told by SDL_RENDER_DRIVER to try opengles2 and
+#         then gpu on Vulkan. With no hint SDL loads libGLESv2.dylib,
+#         libEGL.dylib and vulkan.framework/vulkan by their default names, and
+#         stand-ins in the working directory record that: each must be loaded.
+# So a renderer that is missing or does not load, or a client that stops
+# before SDL looks for the library, fails the check, and so does an unsetenv
+# that is gone, commented out or too late (SDL copies the environment once).
 #
 # The vendored SDL3 keeps its dynamic API (src/dynapi) enabled, and the
 # statically linked SDL forwards every call to the library the environment
@@ -53,7 +72,7 @@ cp -R Makefile src "${tree:?}/"
 cp third_party/sdl3.make "${tree:?}/third_party/"
 ln -s "$PWD/third_party/SDL3" "${tree:?}/third_party/SDL3"
 
-if ! BENCH_LOCK="${BENCH_LOCK:-0}" make -C "${tree:?}" -j4 QUIET=1 DEBUG= STATIC_MODULES= client ref_gl1 >"$tmp/build.log" 2>&1; then
+if ! BENCH_LOCK="${BENCH_LOCK:-0}" make -C "${tree:?}" -j4 QUIET=1 DEBUG= STATIC_MODULES= client ref_gl1 ref_soft >"$tmp/build.log" 2>&1; then
 	tail -20 "$tmp/build.log"
 	echo "check-sdl-dynapi: FAIL: the client did not build"
 	exit 1
@@ -72,75 +91,106 @@ int SDL_DYNAPI_entry(unsigned version, void *table, unsigned size)
 }
 CEOF
 cc -dynamiclib -o "$tmp/dyn.dylib" "$tmp/dyn.c"
+# a library that writes MARK when it is loaded
 cat >"$tmp/lib.c" <<'CEOF'
 #include <stdio.h>
-#include <stdlib.h>
 __attribute__((constructor)) static void loaded(void)
 {
-	const char *mark = getenv("LIB_MARK");
-	FILE *f = mark ? fopen(mark, "w") : NULL;
+	FILE *f = fopen(MARK, "w");
 	if (f) { fputs("loaded\n", f); fclose(f); }
 }
 CEOF
-cc -dynamiclib -o "$tmp/lib.dylib" "$tmp/lib.c"
+marker_lib()
+{
+	cc -dynamiclib -DMARK="\"$2\"" -o "$1" "$tmp/lib.c"
+}
+hints="SDL_OPENGL_LIBRARY SDL_VULKAN_LIBRARY SDL_EGL_LIBRARY"
+for v in $hints; do
+	marker_lib "$tmp/$v.dylib" "$tmp/$v.loaded"
+done
 mkdir "$tmp/data"
-# ref_gl1 reads pics/colormap.pcx before it creates its window and loads the
-# OpenGL library, and no game data is present: a 2x2 8-bit PCX with a
-# 768-byte palette stands in for it.
+# The renderers read pics/colormap.pcx before they make a window, and no game
+# data is present: a 2x2 8-bit PCX with a 768-byte palette stands in for it.
 mkdir -p "$tmp/data/baseq2/pics"
 perl -e 'print pack("CCCC v4 v2 x48 x C v v x58", 10, 5, 1, 8, 0, 0, 1, 1, 72, 72, 1, 2, 1), "\x00" x 4, "\x0c", "\x00" x 768' >"$tmp/data/baseq2/pics/colormap.pcx"
+
+# SDL's default names, looked for in the working directory
+defaults="libGLESv2.dylib libEGL.dylib vulkan.framework/vulkan"
+mkdir "$tmp/data/vulkan.framework"
+for l in $defaults; do
+	marker_lib "$tmp/data/$l" "$tmp/data/$l.loaded"
+done
 
 # The scratch directory is the data directory and the working directory, and
 # the client runs from a copy in it: with -portable the binary's own
 # directory is searched and written to (baseq2/, qconsole.log, console_history.txt,
 # renderer libraries), so running release/quake2 would read and write the
-# checkout. The client is bounded at 60 seconds.
-mkdir "$tmp/bin"
-cp "${tree:?}/release/quake2" "$tmp/bin/quake2"
-bin=$tmp/bin/quake2
-(
-	cd "$tmp/data"
-	DYNAPI_MARK="$tmp/marker" SDL3_DYNAMIC_API="$tmp/dyn.dylib" \
-		perl -e 'alarm 60; exec @ARGV' "$bin" -portable -datadir "$tmp/data" +quit \
-		</dev/null >"$tmp/run.log" 2>&1
-) || true
+# checkout. A renderer is loaded from the binary's own directory, so each run
+# has a directory of its own with the one renderer it tests. The client is
+# bounded at 60 seconds.
+#
+# client NAME VARIABLE=VALUE...: runs it, vid_renderer NAME, log run-NAME.log
+client()
+{
+	name=$1
+	shift
+	mkdir "$tmp/$name"
+	cp "${tree:?}/release/quake2" "$tmp/$name/quake2"
+	if [ -e "${tree:?}/release/ref_$name.dylib" ]; then
+		cp "${tree:?}/release/ref_$name.dylib" "$tmp/$name/"
+	fi
+	(
+		cd "$tmp/data"
+		env "$@" perl -e 'alarm 60; exec @ARGV' "$tmp/$name/quake2" -portable \
+			-datadir "$tmp/data" +set vid_renderer "$name" +quit \
+			</dev/null >"$tmp/run-$name.log" 2>&1
+	) || true
+}
 
-# The renderer is loaded from the binary's own directory.
-cp "${tree:?}/release/ref_gl1.dylib" "$tmp/bin/ref_gl1.dylib"
-(
-	cd "$tmp/data"
-	LIB_MARK="$tmp/libmarker" SDL_OPENGL_LIBRARY="$tmp/lib.dylib" \
-		SDL_VULKAN_LIBRARY="$tmp/lib.dylib" SDL_EGL_LIBRARY="$tmp/lib.dylib" \
-		perl -e 'alarm 60; exec @ARGV' "$bin" -portable -datadir "$tmp/data" \
-		+set vid_renderer gl1 +quit </dev/null >"$tmp/run-gl.log" 2>&1
-) || true
+bad=0
+fail()
+{
+	echo "check-sdl-dynapi: FAIL: $1"
+	bad=1
+}
 
+client none DYNAPI_MARK="$tmp/marker" SDL3_DYNAMIC_API="$tmp/dyn.dylib"
 if [ -e "$tmp/marker" ]; then
-	echo "check-sdl-dynapi: FAIL: SDL called SDL_DYNAPI_entry of the library SDL3_DYNAMIC_API named"
-	exit 1
+	fail "SDL called SDL_DYNAPI_entry of the library SDL3_DYNAMIC_API named"
+elif ! grep -q 'refresher initialization' "$tmp/run-none.log"; then
+	tail -20 "$tmp/run-none.log"
+	fail "the client did not reach SDL initialisation"
 fi
-if ! grep -q 'refresher initialization' "$tmp/run.log"; then
-	tail -20 "$tmp/run.log"
-	echo "check-sdl-dynapi: FAIL: the client did not reach SDL initialisation"
-	exit 1
-fi
-# The run above can reach only the OpenGL hint (the client calls neither
-# SDL_Vulkan_LoadLibrary nor an EGL context), so every variable of the list is
-# also required, by name, as an unsetenv in main.c.
-for v in SDL3_DYNAMIC_API SDL_OPENGL_LIBRARY SDL_VULKAN_LIBRARY SDL_EGL_LIBRARY; do
-	if ! grep -q "unsetenv(\"$v\")" src/backends/unix/main.c; then
-		echo "check-sdl-dynapi: FAIL: src/backends/unix/main.c does not clear $v"
-		exit 1
+
+set -- SDL_VIDEO_DRIVER=offscreen
+for v in $hints; do
+	set -- "$@" "$v=$tmp/$v.dylib"
+done
+client gl1 "$@"
+client soft "$@" SDL_RENDER_DRIVER=opengles2,gpu SDL_GPU_DRIVER=vulkan
+
+loaded=0
+for v in $hints; do
+	if [ -e "$tmp/$v.loaded" ]; then
+		fail "SDL loaded the library $v named"
+		loaded=1
 	fi
 done
-
-if [ -e "$tmp/libmarker" ]; then
-	echo "check-sdl-dynapi: FAIL: SDL loaded the library SDL_OPENGL_LIBRARY, SDL_VULKAN_LIBRARY or SDL_EGL_LIBRARY named"
-	exit 1
+# What follows is the proof that the two runs reached the loads; a run that
+# loaded a named library has reached them, and it is red already.
+if [ "$loaded" -eq 0 ]; then
+	if ! grep -q 'Could not initialize OpenGL / GLES library' "$tmp/run-gl1.log"; then
+		tail -20 "$tmp/run-gl1.log"
+		fail "the gl1 run did not reach SDL's load of the OpenGL library"
+	fi
+	for l in $defaults; do
+		if [ ! -e "$tmp/data/$l.loaded" ]; then
+			tail -20 "$tmp/run-soft.log"
+			fail "the soft run did not reach SDL's load of $l"
+		fi
+	done
 fi
-if ! grep -q 'Loading library: ref_gl1' "$tmp/run-gl.log" || grep -q 'GetPCXPalette' "$tmp/run-gl.log"; then
-	tail -20 "$tmp/run-gl.log"
-	echo "check-sdl-dynapi: FAIL: the client did not reach the gl1 renderer"
+if [ "$bad" -ne 0 ]; then
 	exit 1
 fi
 echo "check-sdl-dynapi: OK"
