@@ -175,9 +175,10 @@ test_2d_rect(void)
 }
 
 /*
- * FIX399: no rectangle, or an empty one, at any density: up to the 16384
- * pixels a Metal texture may have, the overlay takes no inset, as the renderer
- * does. The frame is the window, so an inset of one pixel moves the control.
+ * FIX399: no rectangle, or an empty one, at any density: up to the largest
+ * frame the renderer takes (RMB_MAX_TEXTURE_SIDE) the overlay takes no inset,
+ * as the renderer does. The frame is the window, so an inset of one pixel
+ * moves the control.
  */
 static void
 test_no_rectangle(void)
@@ -185,7 +186,7 @@ test_no_rectangle(void)
 	static const touch_rect_t none = { 0, 0, 0, 0 }, zone = { 0, 0, 1, 1 };
 	int n, k, bad = 0;
 
-	for (n = 1; n <= 16384; n++)
+	for (n = 1; n <= RMB_MAX_TEXTURE_SIDE; n++)
 	{
 		for (k = 0; k <= 64; k++)
 		{
