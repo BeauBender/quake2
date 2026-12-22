@@ -1535,3 +1535,21 @@ TEST(wave_sound_silenced_flash_two_map_changes)
 	T_CHECK(heard(sfx[0]) == flash);
 	flash_end();
 }
+
+/* A removed entry has no name, and S_LoadSound asks for "sound/.ogg"
+   for it: samples it got from such a file are given back when the entry
+   is taken. sound_end checks that nothing is left counted. */
+TEST(wave_sound_reused_entry_gives_back_samples)
+{
+	sfx_t *flash = flash_start(), *plain;
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(flash->name[0] == 0);
+	T_CHECK(flash->cache == NULL);
+	flash->cache = Z_Malloc(sizeof(sfxcache_t) + 1000);
+	flash->cache->bytes = 1000;
+	T_REQUIRE(S_CacheReserve(1000));
+	plain = S_RegisterSound("t410/b0.wav");
+	T_REQUIRE(plain == flash);
+	flash_end();
+}
