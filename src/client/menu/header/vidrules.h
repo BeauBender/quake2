@@ -33,6 +33,14 @@ typedef enum
 	VIDREF_METAL
 } vidref_t;
 
+/*
+ * TASK335: the name of the renderer that runs: loaded (vid_loaded_renderer),
+ * or wanted (the cvar vid_renderer) while none is loaded. The two differ
+ * where vid_renderer was changed with no vid_restart since, and in a static
+ * build, which runs its one renderer and keeps the name it finds.
+ */
+const char *VidRules_Running(const char *loaded, const char *wanted);
+
 /* The renderer-specific items of the video menu. */
 typedef enum
 {
