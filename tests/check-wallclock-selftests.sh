@@ -84,7 +84,8 @@ scratch() {
 	function bad() { print me ": refused: " file ":" at ": git maintenance stays on in this scratch repository: set maintenance.auto false (the FIX478 runbook)"; st = 1 }
 	BEGIN {
 		sq = sprintf("%c", 39)
-		re = "(^|[^A-Za-z0-9_./-])(git|g|sg)([ \t]+-[Cc][ \t]+(\"[^\"]*\"|[^ \t]+)|[ \t]+--[a-z-]+=[^ \t]*|[ \t]+\"[^\"]*\"|[ \t]+[$][{]?[A-Za-z0-9_]+[}]?)*[ \t]+(init|clone)([ \t]*($|[;&|<>)])|[ \t]+(-|[\"" sq "]?[$./]))"
+		q = "\"([^\"$]|[$][{A-Za-z0-9_]|[$][(][^)]*[)])*\""
+		re = "(^|[^A-Za-z0-9_.-])(git|g|sg)([ \t]+-[Cc][ \t]+(" q "|[^ \t]+)|[ \t]+--[a-z-]+(=[^ \t]*)?|[ \t]+" q "|[ \t]+[$][{]?[A-Za-z0-9_]+[}]?)*[ \t]+(init|clone)([ \t]*($|[;&|<>)]|[0-9]+[<>])|[ \t]+(-|[\"" sq "]?[$./]))"
 	}
 	FNR == 1 { held = "" }
 	held == "" { from = FNR }
@@ -338,6 +339,11 @@ made scratch-late refused "git $gi -q \"\$r\"" ': > "$r/a"' "$off"
 made scratch-directory refused "	g \"\$d\" $gi -q -b main && g \"\$d\" add -A"
 made scratch-continued refused "git $gi \\" '	"$r"'
 made scratch-continued-set passes "git $gi -q \\" '	"$r" && git -C "$r" config maintenance.auto false'
+made scratch-bare-flag refused "git --bare $gi -q \"\$r\""
+made scratch-full-path refused "/usr/bin/git $gi -q \"\$r\""
+made scratch-nested-quotes refused "git -C \"\$(dirname \"\$x\")\" $gi -q"
+made scratch-redirect refused "git $gi 2>/dev/null"
+made scratch-three-lines passes "git $gi -q \\" '	"$r" &&' "$off"
 made scratch-next-line passes "git $gi -q \"\$r\"" "$off"
 made scratch-same-line passes "git $cl -q -c maintenance.auto=false \"\$a\" \"\$b\""
 made scratch-no-use passes "# git $gi -q x" "echo \"git $gi failed\""
