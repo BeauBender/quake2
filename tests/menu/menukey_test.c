@@ -45,13 +45,13 @@ float Cvar_VariableValue(const char *n) { return !strcmp(n, "sensitivity") ? spe
 static int set_calls; /* how often a value was set, and the last one */
 static char set_name[64];
 static float set_value;
-cvar_t *Cvar_SetValue(const char *n, float v)
+void
+Cvar_SetValue(const char *n, float v)
 {
 	set_calls++;
 	snprintf(set_name, sizeof(set_name), "%s", n);
 	set_value = v;
 	speed = !strcmp(n, "sensitivity") ? v : speed;
-	return &cvar;
 }
 static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
