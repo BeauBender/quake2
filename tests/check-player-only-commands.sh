@@ -252,7 +252,7 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 				if (!readmode(after)) { wr[owner] = t }
 			} else if (t == "open" || t == "openat") {
 				if (!openread(after, (t == "open") ? 1 : 2)) { wr[owner] = t }
-			} else if (t ~ /^(Cvar_(Set|ForceSet|FullSet|SetByPlayer|SetByServer|SetBack)|Cbuf_SetCvarHeld)$/) {
+			} else if (t ~ /^(Cvar_(Set|ForceSet|FullSet|SetByPlayer|SetByServer|SetBack|SetByGame)|Cbuf_SetCvarHeld)$/) {
 				if (code ~ /^[ \t]/ && file != "src/common/cvar.c" && !constant(after)) { sets[owner]++ }
 			}
 			calls[owner] = calls[owner] " " t

@@ -601,6 +601,11 @@ void Cvar_SetBack(const char *var_name, const char *value, qboolean by_server);
 /* writes back: by_server is what Cvar_ServerWrote said of it then, and */
 /* decides alone whose the value is */
 
+cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
+
+/* Cvar_Set or Cvar_ForceSet for the game module: a text that is no */
+/* number counts as a server's, since it may come out of a level */
+
 void Cvar_RestoreGame(void);
 
 /* the game directory of the player again, when a connection ends */

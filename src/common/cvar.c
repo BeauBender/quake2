@@ -717,13 +717,14 @@ Cvar_FindServerDefault(const char *var_name)
 	return NULL;
 }
 
-/* A cvar a server line just created: its default is the server's. */
+/* A cvar just created: where the value is a server's (Cvar_NoteWriter), so
+   is the default. */
 static void
 Cvar_NoteCreated(const cvar_t *var)
 {
 	cvar_serverdefault_t *d;
 
-	if (!var || !Cmd_ExecutingLine() || !Cbuf_ExecutingServerText() ||
+	if (!var || !Cvar_FindServerMark(var->name) ||
 			Cvar_FindServerDefault(var->name))
 	{
 		return;
@@ -1107,6 +1108,28 @@ Cvar_SetBack(const char *var_name, const char *value, qboolean by_server)
 		Cvar_Set(var_name, value);
 		cvar_writer = WRITER_LINE; /* a refused write noted no writer */
 	}
+}
+
+/*
+ * Cvar_Set, or with force Cvar_ForceSet, for the game module. It may take
+ * the text out of a level, a file that a server can send, and does not say
+ * so: one that is no number counts as a server's, whatever line runs
+ * (FIX454). A number carries nothing, and is of the line that runs.
+ */
+cvar_t *
+Cvar_SetByGame(const char *var_name, const char *value, qboolean force)
+{
+	cvar_t *var;
+
+	if (value && *value && !Cvar_IsFloat(value))
+	{
+		cvar_writer = WRITER_SERVER;
+	}
+
+	var = Cvar_Set2(var_name, value, force);
+	cvar_writer = WRITER_LINE; /* a refused write noted no writer */
+
+	return var;
 }
 
 /*

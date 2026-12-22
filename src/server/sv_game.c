@@ -481,6 +481,22 @@ SV_GameAddCommandString(const char *text)
 	Cbuf_AddText(text);
 }
 
+/*
+ * The module's cvar_set and cvar_forceset: what it writes may be the text
+ * of a level (Cvar_SetByGame, FIX454).
+ */
+static cvar_t *
+PF_CvarSet(const char *var_name, const char *value)
+{
+	return Cvar_SetByGame(var_name, value, false);
+}
+
+static cvar_t *
+PF_CvarForceSet(const char *var_name, const char *value)
+{
+	return Cvar_SetByGame(var_name, value, true);
+}
+
 void
 SV_InitGameProgs(void)
 {
@@ -536,8 +552,8 @@ SV_InitGameProgs(void)
 	import.FreeTags = GI_FreeTags;
 
 	import.cvar = Cvar_Get;
-	import.cvar_set = Cvar_Set;
-	import.cvar_forceset = Cvar_ForceSet;
+	import.cvar_set = PF_CvarSet;
+	import.cvar_forceset = PF_CvarForceSet;
 
 	import.argc = Cmd_Argc;
 	import.argv = Cmd_Argv;

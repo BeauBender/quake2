@@ -1051,6 +1051,19 @@ TEST(sv_load_genuine_save_restores_latched)
 static const char *t454_name, *t454_value;
 static qboolean t454_force;
 
+static const cvar_t *
+t454_var(const char *name)
+{
+	const cvar_t *v = cvar_vars;
+
+	while (v && strcmp(v->name, name))
+	{
+		v = v->next;
+	}
+
+	return v;
+}
+
 static void
 T_454Write_f(void)
 {
@@ -1058,7 +1071,7 @@ T_454Write_f(void)
 
 	T_REQUIRE(var != NULL);
 	T_EQ_STR(var->name, t454_name);
-	T_CHECK(var == Cvar_Get(t454_name, "", 0));
+	T_CHECK(var == t454_var(t454_name));
 }
 
 static int t454_lines;
@@ -1151,6 +1164,16 @@ t454_module_child(void *arg)
 		Cvar_GetLatchedVars();
 		T_CHECK(!Cvar_ServerWrote("t454latch"));
 	}
+
+	/* a cvar that the text creates: its default is a server's as well */
+	t454_name = "t454new";
+	t454_line(Cbuf_AddText, "t454\n");
+	T_CHECK(Cvar_ServerWrote("t454new"));
+	t454_line(Cbuf_AddText, "set t454new 1\n");
+	T_CHECK(!Cvar_ServerWrote("t454new"));
+	t454_line(Cbuf_AddText, "reset t454new\n");
+	T_EQ_STR(Cvar_VariableString("t454new"), "t_text");
+	T_CHECK(Cvar_ServerWrote("t454new"));
 
 	/* a refused text is nobody's, and the next write is not a server's */
 	t454_name = "t454noset";
