@@ -459,7 +459,8 @@ app. The choice is saved in *datadir.path* in the home directory (one line,
 the path; delete the file to forget it) and is used by every later start
 that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
 `-portable` or as a dedicated server. Nothing is written to the chosen
-folder. The window opens only for a start through the Finder, the Dock or
+folder. Choose a folder that holds Quake II only: every folder in it can be
+loaded as a mod, and a mod runs code. The window opens only for a start through the Finder, the Dock or
 `open` without arguments; from a terminal or a script, missing data
 is an error message, as before.
 

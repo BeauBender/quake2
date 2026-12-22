@@ -6,19 +6,24 @@ missing, offers a folder chooser, remembers the choice and goes on.
 
 ## What was built
 
-- `FS_InitFilesystem` (`src/common/filesystem.c`, the macOS client only)
-  looks for `pics/colormap.pcx` once the search path is built and before any
-  config runs. A start that finds it is left as it is.
+- `FS_ChooseGameData` (`src/common/filesystem.c`) is the whole decision, and
+  the one call that `FS_InitFilesystem` makes for it, in the macOS client
+  only, once the search path is built and before any config runs. Its caller
+  supplies the Finder question and the window, so the unit tests run it with
+  their own. A start that finds `pics/colormap.pcx` is left as it is.
 - `FS_FindGameData`: without the data, the remembered folder is put on the
   search path as its last directory, when it holds a readable
   `baseq2/pak0.pak` and the data is found with it. Else it is taken off
-  again. A broken pak in it is skipped with a line, where it ends the engine
-  at any other place.
+  again. A broken pak in its `baseq2` is skipped with a line, while the folder
+  is tried. In a mod of that folder a broken pak ends the engine when `game`
+  changes to the mod, as with `-datadir`.
 - `FS_AskGameData`: the text and the chooser, again for every folder that is
   refused. The chosen folder is used at once and written to `datadir.path`.
 - `VID_AskDataDir` (`src/client/vid/vid.c`): the alert (Choose Folder...,
   Quit) and SDL's folder dialog. Declining is `exit(0)`, not `Sys_Quit`,
-  which writes the console history before it was read and so empties it.
+  which writes the console history before it was read and so empties it. An
+  error of SDL is not an answer: the start goes on and ends in the renderer's
+  error, as it does without a window.
 - `Sys_MissingDataMessage` has a macOS text; the iOS, tvOS and visionOS
   texts are as they were.
 - `Sys_GetHomeDir` makes `~/.local` and `~/.local/share` on macOS. A new
@@ -31,6 +36,10 @@ is called at 217 or 224, before the function returns. The alert may be shown
 before `SDL_Init` (`third_party/SDL3/include/SDL3/SDL_messagebox.h:152`), and
 it makes the `NSApplication` the panel needs
 (`third_party/SDL3/src/video/cocoa/SDL_cocoamessagebox.m:76`).
+
+Music is the exception to "last": `OGG_InitTrackList` searches the raw paths
+from the other end, so the chosen folder's music comes before the home
+directory's, as a `-datadir` folder's does.
 
 The remembered folder is not used, and no window opens, with `-datadir` or
 `+set basedir` (whatever is there), `-portable` or `+set dedicated 1`. `q2ded`
@@ -76,8 +85,10 @@ launch date was set and `argc` was 1.
   engine's are the real ones.
 - The library logged the argument of `exit`. The system's own record of the
   end (`runningboardd`, "termination reported by launchd") agrees: its last
-  number is 0 for each run below, and 256 for a control that ended with 1 (a
-  start with arguments and no data, which showed no alert).
+  number is 0 for each run below with status 0, and 256 for the one with
+  status 1.
+- The failed chooser is a real error of SDL: `SDL_FILE_DIALOG_DRIVER` was set,
+  which SDL refuses on macOS (`SDL_cocoadialog.m`).
 
 Each home directory was new, and each run ended by itself, in 8 s or less:
 
@@ -85,14 +96,16 @@ Each home directory was new, and each run ended by itself, in 8 s or less:
 |---|---|
 | Quit | status 0, no `datadir.path` |
 | Choose Folder..., then Cancel in the panel | status 0, no `datadir.path` |
+| Choose Folder..., and SDL reports an error | "The folder chooser failed", then the renderer's "Couldn't load pics/colormap.pcx" and status 1, as without a window; no `datadir.path` |
 | Choose Folder... with a folder that has no data, then Quit | "The game data is not in '<folder>'.", a second alert with the same text, status 0, no `datadir.path` |
 | Choose Folder... with the game data | the same start reached the main menu; `datadir.path` holds the folder |
 | none: the next start in that home directory, without the library | no alert, only the game's window; "the folder chosen before", and the main menu |
 
-After the first three the home directory held what a start that is ended at its
-alert leaves: the empty `baseq2` and `baseq2/scrnshot`. For the last two it
-held an `autoexec.cfg` from the start, for a small window and for the engine's
-own screenshot of the menu; the listing of the data folder did not change.
+After the three that end with Quit or Cancel the home directory held what a
+start that is ended at its alert leaves: the empty `baseq2` and
+`baseq2/scrnshot`. For the last two it held an `autoexec.cfg` from the start,
+for a small window and for the engine's own screenshot of the menu; the
+listing of the data folder did not change.
 
 ## The file, and a server
 
@@ -143,11 +156,13 @@ directory. Without one it is as before: the `-datadir` directory.
 
 ## Tests
 
-`tests/unit/test_datadir.c`, ten cases, each in a child with its own home
-directory and with the player's answers in place of the window.
-23 mutants of the new code in `filesystem.c` (each refusal, each condition of
-`FS_FindGameData`, the roll-back, the write directory) each turn one of them
-red.
+`tests/unit/test_datadir.c`, 13 cases, each in a child with its own home
+directory and with the player's answers in place of the window. Three of them
+go through `FS_ChooseGameData`: a data directory on the command line wins, a
+start that is no double click asks nothing, and Quit ends the start where a
+failed window does not. 27 mutants of the new code in `filesystem.c` (each
+refusal, each condition of `FS_FindGameData` and `FS_ChooseGameData`, the
+roll-back, the write directory) each turn one of them red.
 
 ## Not proved
 
