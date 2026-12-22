@@ -327,6 +327,7 @@ fi
 unrowed() {
 	m=$((m + 1))
 	case $3 in
+	"$me: $2"*accepted) echo "$me: mutant $1 was NOT refused"; fail=1 ;;
 	"$me: $2"*) ;;
 	*)
 		echo "$me: mutant $1: wanted '$2', got: ${3:-accepted}"
@@ -334,8 +335,9 @@ unrowed() {
 		;;
 	esac
 }
-unrowed missing-field "a row is missing a field" "$(text=; row .)"
-unrowed empty-table "the table is empty" "$(rows /dev/null .)"
+sed -n '1s/@FIX105@/@@/p' "${tmpd:?}/table" > "${tmpd:?}/two"
+unrowed missing-field "a row is missing a field" "$(rows "${tmpd:?}/two" . && echo accepted)"
+unrowed empty-table "the table is empty" "$(rows /dev/null . && echo accepted)"
 
 [ "$fail" = 0 ] || exit 1
 echo "$me: ok, $(grep -c . "${tmpd:?}/table") rows, $m mutants refused"
