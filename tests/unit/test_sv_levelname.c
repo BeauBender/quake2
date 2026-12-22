@@ -626,6 +626,8 @@ t273_load_child(void *arg)
 		t_rearm_abortframe();
 	}
 
+	/* a value left of a refused load would be taken here */
+	Cvar_Get("t273known", "old", CVAR_LATCH);
 	t273_print("t273mark");
 	t273_print("t273known");
 	t273_print("t273secret");
@@ -702,7 +704,8 @@ t273_write_ssv(const char *slot, const char *mapcmd,
    set (t273known, a good record, comes first) and save/current is not
    replaced. Red before under ASAN: the map command overruns svs.mapcmd,
    and Cvar_ForceSet reads past the name and the value. Mutants: the
-   memchr removed from SV_ReadServerField; its size compare removed. */
+   memchr removed from SV_ReadServerField; its size compare removed; the
+   values not dropped when SV_Loadgame_f gives up. */
 TEST(sv_load_damaged_server_file_refused)
 {
 	static const char *const recs[] = {"t273known", "new", "t273late", NULL};
@@ -821,6 +824,41 @@ TEST(sv_load_sets_only_latched_cvars)
 	T273_LACKS("skipped t273late");
 }
 
+/* A load that SV_Map refuses, then arg, which brings up a level. */
+static void
+t273_refused_child(void *arg)
+{
+	t273_server();
+	t272_exec("load t273ref");
+	t272_exec(arg);
+	printf("t273 state %d\n", (int)Com_ServerState());
+	t273_print("t273spawn");
+	printf("t273 end\n");
+}
+
+/* A value of a refused load, whose cvar the game registers in the map's
+   spawn, does not wait for the next game, new or loaded. Red before: 5,
+   both times. Mutants: the drop removed from SV_Map (map); from
+   SV_ReadServerFile (load). */
+TEST(sv_load_refused_leaves_no_value)
+{
+	static const char *const recs[] = {"t273spawn", "5"};
+	static const char *const next[] = {"map t273b.pcx", "load t273ok"};
+	char out[16384];
+	int i;
+
+	t273_write_ssv("t273ref", "../t273", recs, 2, 0);
+	t273_write_ssv("t273ok", "t273b.pcx", NULL, 0, 0);
+
+	for (i = 0; i < 2; i++)
+	{
+		t273_run(t273_refused_child, (void *)next[i], out, sizeof(out));
+		T273_HAS("it has a .. component");
+		T273_HAS(va("t273 state %d\n", (int)ss_pic));
+		T273_HAS("t273 t273spawn \"1\"");
+	}
+}
+
 /* Takes a cvar out of the list: a fresh engine has not registered it. */
 static void
 t273_forget(const char *name)
@@ -841,7 +879,8 @@ t273_forget(const char *name)
    that saved; "fresh" a fresh engine, where SV_Init has registered skill
    without CVAR_LATCH and nothing the game registers exists; "config" one
    whose config.cfg set the mod's cvars before the game registers them;
-   "coop" a dedicated server that has run a coop game since. */
+   "coop" and "deathmatch" a dedicated server that has run such a game
+   since. */
 static void
 t273_genuine_child(void *arg)
 {
@@ -884,12 +923,12 @@ t273_genuine_child(void *arg)
 		t272_exec("set t273spawn 9");
 	}
 
-	if (!strcmp(how, "coop"))
+	if (!strcmp(how, "coop") || !strcmp(how, "deathmatch"))
 	{
 		Cvar_FullSet("dedicated", "1", CVAR_NOSET);
-		Cvar_ForceSet("coop", "1");
+		Cvar_ForceSet(how, "1");
 		SV_InitGame();
-		T_EQ_INT(svs.gamemode, GAMEMODE_COOP);
+		T_CHECK(svs.gamemode != GAMEMODE_SP);
 	}
 
 	t272_exec("load t273rt");
@@ -907,15 +946,17 @@ t273_genuine_child(void *arg)
    writer writes included. Mutants: Cvar_Get does not take the value
    ("fresh", "config"); Cvar_SavedApply does not ("same"); the values
    dropped before SV_Map (t273spawn); SV_ChooseGamemode takes
-   CVAR_LATCH off singleplayer ("coop": the load starts a deathmatch).
+   CVAR_LATCH off singleplayer ("coop", "deathmatch": the load starts a
+   deathmatch).
    "same" and "fresh" are green before the change, by design. */
 TEST(sv_load_genuine_save_restores_latched)
 {
-	static const char *const how[] = {"same", "fresh", "config", "coop"};
+	static const char *const how[] = {"same", "fresh", "config", "coop",
+		"deathmatch"};
 	char out[16384];
 	int i;
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 5; i++)
 	{
 		t273_run(t273_genuine_child, (void *)how[i], out, sizeof(out));
 		T273_HAS(va("t273 state %d mode %d\n", (int)ss_pic, (int)GAMEMODE_SP));

@@ -452,7 +452,6 @@ SV_ReadServerFile(FILE *f, char *mapcmd, size_t size)
 	if (!ok)
 	{
 		Com_Printf("Can't load the savegame: its server.ssv is damaged.\n");
-		Cvar_SavedDrop(false);
 	}
 
 	return ok;
@@ -538,12 +537,7 @@ SV_Loadgame_f(void)
 	isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd));
 	fclose(f);
 
-	if (!isread)
-	{
-		return;
-	}
-
-	if (!SV_CopySaveGame(Cmd_Argv(1), "current"))
+	if (!isread || !SV_CopySaveGame(Cmd_Argv(1), "current"))
 	{
 		Cvar_SavedDrop(false);
 		return;
