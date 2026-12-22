@@ -81,12 +81,15 @@
 #     function: a map or a mod whose name would be a second command (FIX435).
 #
 #  8. a function outside src/common/cvar.c writes a cvar (Cvar_Set, _ForceSet,
-#     _FullSet, _SetByPlayer, _SetByServer, _SetBack, Cbuf_SetCvarHeld) with a
-#     value that is no literal, no choice of two and no va() of one number,
-#     and no "write" line of the baseline says whose that value is, or the
-#     line counts fewer or more of them (FIX454). A value that a server wrote
-#     must not count as the player's after it. The check holds the list; that
-#     what a line says is true is the reviewer's and the unit tests'.
+#     _FullSet, _SetByPlayer, _SetByServer, _SetBack, _SetByGame,
+#     Cbuf_SetCvarHeld) with a value that is no literal, no choice of two and
+#     no va() of one number, and no "write" line of the baseline says whose
+#     that value is, or the line counts fewer or more of them (FIX454). A value
+#     that a server wrote must not count as the player's after it. The value is
+#     read on the call's own line, or on the next one where the first ends
+#     after the name; a constant anywhere else counts as none. The check holds
+#     the list; that what a line says is true is the reviewer's and the unit
+#     tests'.
 #
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
@@ -221,7 +224,7 @@ function flush(    f, n, a, i, out) {
 	}
 	split("", isdef); split("", calls); split("", wr); split("", sets)
 }
-FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; file = FILENAME }
+FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; split_write = ""; file = FILENAME }
 {
 	code = strip($0)
 	rest = code
@@ -238,6 +241,11 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 		owner = fn; rest = code
 	}
 	if (mac != "" && (cont || code ~ /^[ \t]*#[ \t]*define/)) { owner = mac }
+	# the value of a cvar write whose name ended the line before
+	if (split_write != "") {
+		if (!constant("," code)) { sets[split_write]++ }
+		split_write = ""
+	}
 	if (owner != "") {
 		while (match(rest, /(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/)) {
 			t = substr(rest, RSTART, RLENGTH)
@@ -253,7 +261,9 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 			} else if (t == "open" || t == "openat") {
 				if (!openread(after, (t == "open") ? 1 : 2)) { wr[owner] = t }
 			} else if (t ~ /^(Cvar_(Set|ForceSet|FullSet|SetByPlayer|SetByServer|SetBack|SetByGame)|Cbuf_SetCvarHeld)$/) {
-				if (code ~ /^[ \t]/ && file != "src/common/cvar.c" && !constant(after)) { sets[owner]++ }
+				if (code !~ /^[ \t]/ || file == "src/common/cvar.c") { }
+				else if (after ~ /^[^,]*,[ \t]*$/) { split_write = owner }
+				else if (!constant(after)) { sets[owner]++ }
 			}
 			calls[owner] = calls[owner] " " t
 			rest = after
@@ -568,7 +578,8 @@ check() {
 		}
 		FILENAME == ARGV[2] && $1 == "set" {
 			k = $2 " " $3; found[k] = 1
-			if (sets[k] != $4) { say("writes a cvar with a value from elsewhere, and no write line says whose it is: " k " " $4) }
+			if (!(k in sets)) { say("writes a cvar with no constant on the call\047s own line, and no write line says whose the value is: " k " " $4) }
+			else if (sets[k] != $4) { say("writes a cvar with no constant on the call\047s own line " $4 " times, and its write line counts " sets[k] ": " k) }
 		}
 		function say(m) { print "  " m; bad = 1 }
 		END {
@@ -624,7 +635,7 @@ facts . "${tmpd:?}/facts-base"
 scandir . "${tmpd:?}/scan-base"
 
 if ! check . "$baseline" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base"; then
-	echo "check-player-only-commands: FAIL: src/ and $baseline differ (see TASK284: a command that refuses server text is registered with Cmd_AddPlayerCommand; FIX436: every other command has an open line with what it does)"
+	echo "check-player-only-commands: FAIL: src/ and $baseline differ (see TASK284: a command that refuses server text is registered with Cmd_AddPlayerCommand; FIX436: every other command has an open line with what it does; FIX454: a function that writes a cvar with a value that is no constant has a write line with their number and whose the value is)"
 	exit 1
 fi
 
@@ -902,14 +913,20 @@ mutant macro-registration 'a command registration without a literal name' src/cl
 { print }
 END { print "#define T_ADD(n) Cmd_AddCommand(n, CL_Skins_f)" }'
 
+# a cvar written with a value from elsewhere, in a new function, once more in
+# one that has a line, and over two lines; then constants, one of them on the
+# next line, which pass (FIX454)
+mutant new-write 'no write line says whose the value is: src/client/cl_main.c T_Copy_f 1' src/client/cl_main.c '
+{ print } END { print "static void\nT_Copy_f(void)\n{\n\tCvar_Set(\"t_a\", Cvar_VariableString(\"t_b\"));\n}" }'
+mutant second-write 'own line 2 times, and its write line counts 1: src/client/cl_parse.c CL_ParseServerData' src/client/cl_parse.c '
+{ print } /^\t*Cvar_SetByServer\("game", str\);$/ { print "\tCvar_Set(\"t_a\", str);" }'
+mutant split-write 'no write line says whose the value is: src/client/cl_main.c T_Copy_f 1' src/client/cl_main.c '
+{ print } END { print "static void\nT_Copy_f(void)\n{\n\tCvar_Set(\"t_a\",\n\t\tCvar_VariableString(\"t_b\"));\n}" }'
+mutant constant-write pass src/client/cl_main.c '
+{ print } END { print "static void\nT_Set_f(void)\n{\n\tCvar_Set(\"t_a\", num ? \"1\" : \"0\");\n\tCvar_Set(\"t_a\",\n\t\tva(\"%d\", num));\n}" }'
+
 # a command linked in by Cmd_AddFunction itself, and a third function that
 # wraps it: only the two registering functions may hand it a variable (FIX436)
-mutant new-write 'no write line says whose it is: src/client/cl_main.c T_Copy_f 1' src/client/cl_main.c '
-{ print } END { print "static void\nT_Copy_f(void)\n{\n\tCvar_Set(\"t_a\", Cvar_VariableString(\"t_b\"));\n}" }'
-mutant second-write 'no write line says whose it is: src/client/cl_parse.c CL_ParseServerData 2' src/client/cl_parse.c '
-{ print } /^\t*Cvar_SetByServer\("game", str\);$/ { print "\tCvar_Set(\"t_a\", str);" }'
-mutant constant-write pass src/client/cl_main.c '
-{ print } END { print "static void\nT_Set_f(void)\n{\n\tCvar_Set(\"t_a\", num ? \"1\" : \"0\");\n\tCvar_Set(\"t_a\", va(\"%d\", num));\n}" }'
 mutant direct-registration 'a command in no list: new (src/common/cmdparser.c)' src/common/cmdparser.c '
 { print }
 /Cmd_AddCommand\("wait"/ { print "\tCmd_AddFunction(\"new\", Cmd_Wait_f);" }'
