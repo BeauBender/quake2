@@ -526,7 +526,9 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   `dead-records-reread`, `dead-records-untold-pidcount`, `dead-records-untold-group`,
   `dead-records-unknown-line`, `dead-records-start-unknown`). And [FIX493](FIX493.md)'s:
   the case `t_lock_hold_ends` with its helpers `hold_ends`, `hold_mine`, `hold_where`,
-  `hold_look` and `old_hold`, and its mutants `hold-one-look` and `hold-same-text`.
+  `hold_look` and `old_hold`, and its mutants `hold-one-look` and `hold-same-text`. And
+  [FIX301](FIX301.md)'s mutant `bridge-any-token`, with the last part of `t_lock_tokens`
+  (the older tree's holder) that catches it.
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line
