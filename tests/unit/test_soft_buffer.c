@@ -729,7 +729,7 @@ start_client(void)
 	memset(tile_pixels, 5, sizeof(tile_pixels));
 	T_REQUIRE(GLimp_Init());
 	stub_client_cvars();
-	Cvar_Set(vid_renderer->name, "soft");
+	Q_strlcpy(vid_loaded_renderer, "soft", sizeof(vid_loaded_renderer));
 	Cvar_Set("viewsize", "90");
 	memset(&cl, 0, sizeof(cl));
 	memset(&cls, 0, sizeof(cls));
@@ -772,7 +772,7 @@ border_view(void *arg)
 	/* under another renderer's name every frame has the whole border */
 	for (i = 0; i < 9; i++)
 	{
-		Cvar_Set(vid_renderer->name, others[i / 3]);
+		Q_strlcpy(vid_loaded_renderer, others[i / 3], sizeof(vid_loaded_renderer));
 		tiled = 0;
 		SCR_UpdateScreen();
 		T_EQ_INT(untiled, 0);

@@ -73,7 +73,8 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * execs) and for the body of an alias a server line defined, whoever
  * runs it (FIX156), CBUF_PLAYER for everything else, the player's
  * config files a server line's game directory change execs among them
- * (Cbuf_AddPlayerText, FIX156).
+ * (Cbuf_AddPlayerText, FIX156). An rcon command in a game the client
+ * program hosts is a server line too (Cmd_ExecuteServerString, FIX435).
  * Cbuf_DropServerText discards the server's bytes when the connection
  * they came from ends, so a command the server queued behind a
  * "disconnect" cannot run while the client is disconnected. The
@@ -243,10 +244,10 @@ Cmd_ExecutingLine(void)
 
 /*
  * True while Cbuf_Execute runs a line that holds any of the server's
- * bytes (FIX151). A command that refuses a server's use reads this, so
- * it refuses such a line whatever state the line finds: a level change,
- * a killserver or a demo ending before the line runs does not let it
- * through.
+ * bytes (FIX151), or Cmd_ExecuteServerString its line (FIX435). A
+ * command that refuses a server's use reads this, so it refuses such a
+ * line whatever state the line finds: a level change, a killserver or a
+ * demo ending before the line runs does not let it through.
  */
 qboolean
 Cbuf_ExecutingServerText(void)
@@ -1169,6 +1170,44 @@ Cmd_Exists(const char *cmd_name)
 	return false;
 }
 
+/*
+ * The one rule for a name in a line of command text (FIX435): the download
+ * filter, Tab and the menus ask it. A volume may give back other characters
+ * than were written, so whoever makes the line asks about the name it read.
+ */
+size_t
+Cmd_NameSpan(const char *name)
+{
+	size_t i;
+
+	for (i = 0; name[i]; i++)
+	{
+		if (((unsigned char)name[i] < ' ') || (name[i] == ';') || (name[i] == '"'))
+		{
+			break;
+		}
+	}
+
+	return i;
+}
+
+/* True if name is one word in a line: a server can define an alias or a
+   cvar, or have a map downloaded, whose name is more than that, and Tab
+   must not put it into the player's line (FIX435). A blank is what it is
+   to Cmd_TokenizeString: with a signed char, from 0x80 up too. A '$' is
+   refused as well: the line would run with a cvar's value there. */
+static qboolean
+Cmd_NameIsWord(const char *name)
+{
+	const char *c;
+
+	for (c = name; *c > ' ' && *c != '$'; c++)
+	{
+	}
+
+	return !*c && !name[Cmd_NameSpan(name)];
+}
+
 const char *
 Cmd_CompleteCommand(const char *partial)
 {
@@ -1249,7 +1288,7 @@ Cmd_CompleteCommand(const char *partial)
 
 	for (a = cmd_alias; a; a = a->next)
 	{
-		if (!strncmp(partial, a->name, len))
+		if (!strncmp(partial, a->name, len) && Cmd_NameIsWord(a->name))
 		{
 			pmatch[i] = a->name;
 			i++;
@@ -1258,7 +1297,7 @@ Cmd_CompleteCommand(const char *partial)
 
 	for (cvar = cvar_vars; cvar; cvar = cvar->next)
 	{
-		if (!strncmp(partial, cvar->name, len))
+		if (!strncmp(partial, cvar->name, len) && Cmd_NameIsWord(cvar->name))
 		{
 			pmatch[i] = cvar->name;
 			i++;
@@ -1368,7 +1407,7 @@ Cmd_CompleteMapCommand(const char *partial)
 			}
 
 			/* check for partial match */
-			else if (!Q_strncasecmp(partial, mapName, len))
+			else if (!Q_strncasecmp(partial, mapName, len) && Cmd_NameIsWord(mapName))
 			{
 				pmatch[nbMatches] = mapName;
 				nbMatches++;
@@ -1583,6 +1622,24 @@ Cmd_ExecuteString(char *text)
 		cmd_line_depth--;
 	}
 
+	cbuf_source = saved;
+}
+
+/*
+ * Runs one line as a server's text, whatever runs around it (FIX435):
+ * what rcon sends to a game the client program hosts. What the line
+ * queues, defines and writes is the server's too, as with a line from
+ * Cbuf_AddServerText. The line that comes next has its own source, also
+ * when this one ends in Com_Error (Cbuf_ResetSource).
+ */
+void
+Cmd_ExecuteServerString(char *text)
+{
+	byte saved;
+
+	saved = cbuf_source;
+	cbuf_source = CBUF_SERVER;
+	Cmd_ExecuteString(text);
 	cbuf_source = saved;
 }
 
