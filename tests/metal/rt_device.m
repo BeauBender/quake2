@@ -7,12 +7,14 @@
  * this program by SIGALRM, which the gate takes for no answer, not for a no.
  */
 #import <Metal/Metal.h>
+#include <signal.h>
 #include <stdio.h>
 #include <unistd.h>
 
 int
 main(void)
 {
+	signal(SIGALRM, SIG_DFL); /* a caller's SIG_IGN is inherited: the limit would not hold */
 	alarm(60);
 
 	@autoreleasepool
