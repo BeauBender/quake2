@@ -531,6 +531,10 @@ gs_frame(void)
 	VID_MenuTick();
 	for (int i = 0; gs_asked && i < 5; i++)
 	{
+		if (i)
+		{
+			VID_MenuTick();
+		}
 		gs_asked = false;
 		gs_restart();
 	}
@@ -920,6 +924,22 @@ TEST(vidapply_restart_keeps_the_choices_for_apply)
 	gs_leave();
 	M_Menu_Video_f();
 	T_EQ_INT(s_fs_box.curvalue, 0);
+
+	/* also over the restart of the old renderer, after the one that is chosen, not applied, ran in between */
+	gs_open("metal");
+	for (int i = 0; i < 3; i++)
+	{
+		gs_step("renderer", -1);
+	}
+	gs_item(GS_ROPTS, true);
+	gs_step("min. light level", 1);
+	gs_fails = "metal";
+	gs_fails_with = "gl1_minlight";
+	gs_fails_at = Cvar_VariableValue("gl1_minlight");
+	gs_leave();
+	T_EQ_INT(gs_restarts, 2);
+	T_EQ_STR(vid_loaded_renderer, "metal");
+	T_EQ_STR(rendererlist[s_renderer_list.curvalue].cvarstr, "gl1");
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	gs_teardown();
 }
@@ -2244,6 +2264,18 @@ TEST(gfxleave_a_page_builds_on_it)
 	gs_frame();
 	T_CHECK(gs_menu == NULL);
 	T_EQ_STR(gs_row(), "0 1 0.75 0 0 1 1 0 ");   /* the server's scale and HDR are nobody's to restore */
+
+	/* a preset that needs no restart: the video page under the one that was opened says that it is in force */
+	gs_custom(0);
+	gs_choose(VIDGFX_BALANCED);
+	gs_leave();
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	gs_item("ray tracing...", true);
+	gs_leave();
+	T_EQ_INT(gs_restarts, 1);
+	gs_in_force(VIDGFX_QUALITY);
+	T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") == NULL);
 
 	/* an item moved in the same frame is no refusal of what the preset writes over it */
 	gs_custom(0);

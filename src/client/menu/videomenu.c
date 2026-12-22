@@ -2727,7 +2727,6 @@ GfxLeave(void)
 		s_gfx_list.curvalue = s_gfx_opened;
 		return false;
 	}
-	s_gfx_opened = p;
 	s_gfx_try.saved = GfxSaveOnce() || (!first && s_gfx_try.saved);
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
