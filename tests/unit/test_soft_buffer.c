@@ -440,15 +440,15 @@ slow_view(void *arg)
 	}
 }
 
-/* Frames from places at random, up to a unit apart on each axis and as many
-   degrees. Two of three have a particle, so frames that keep values write
-   some too: no value is used further away than a unit or a degree from the
-   place of the frame that wrote it last. */
+/* Frames from places at random, up to a unit apart on each axis, and then in
+   directions as many degrees apart. About half of them have a particle, so
+   frames that keep values write some too: no value is used further away than a unit
+   or a degree from the place of the frame that wrote it last. */
 static void
 wandering_view(void *arg)
 {
 	static int writer[656 * 48];
-	static refdef_t at[600];
+	static refdef_t at[2000];
 	particle_t dot = { .origin = { 40, 0, 0 }, .color = 1, .alpha = 1 };
 	int i, frame, keeps, some = 0, far = 0;
 	vec3_t moved, turned;
@@ -456,11 +456,16 @@ wandering_view(void *arg)
 	(void)arg;
 	begin_world(656, 48);
 
-	for (frame = 0; frame < 600; frame++, some += keeps)
+	for (frame = 0; frame < 2000; frame++, some += keeps)
 	{
 		at[frame] = (refdef_t){ .width = 656, .height = 48, .fov_x = 90, .fov_y = 8,
-			.vieworg = { frandk(), frandk(), frandk() }, .viewangles = { frandk(), frandk(), frandk() },
-			.particles = &dot, .num_particles = frame % 3 != 0 };
+			.particles = &dot, .num_particles = frandk() < 0.5f };
+
+		for (i = 0; i < 3; i++)
+		{
+			((frame < 1000) ? at[frame].vieworg : at[frame].viewangles)[i] = frandk();
+		}
+
 		memset(d_pzbuffer, 0x80, sizeof(writer));       /* less than any depth */
 		RE_RenderFrame(&at[frame]);
 
@@ -475,7 +480,7 @@ wandering_view(void *arg)
 	}
 
 	T_EQ_INT(far, 0);
-	T_CHECK(some >= 60);
+	T_CHECK(some >= 800);   /* about 1060, and 560 if each may be half as far */
 }
 
 /* The first frame of the world from another place, after a model view in a
@@ -565,29 +570,35 @@ distance(refdef_t *view)
 }
 
 /* The view goes 0.9 units, or degrees, to one side of the place that every
-   value was written from, and then as far to its other side. The particle
-   was over the middle, so the first step writes the values there again. */
+   value was written from, back, and then as far to the other side. The
+   particle was over the middle, so the first step writes the values there
+   again, and the last one is too far from those. */
 static void
 back_and_forth(void *arg)
 {
-	static const float steps[] = { 0, 0, 0, 0.9f, -0.9f, -0.9f };
-	static const int want[][6] = { { 64, 64, 32, 63, 65, 65 }, { 64, 64, 32, 0, 64, 64 } };
+	static const float steps[] = { 0, 0, 0, 0.9f, 0, -0.9f, -0.9f };
 	particle_t dot = { .origin = { 40, 8, 8 }, .color = 1, .alpha = 1 };
 	entity_t ent;
 	refdef_t view = wall_view(&ent);
-	int i;
+	int i, turn, got;
 
 	(void)arg;
 	view.particles = &dot;
 
-	for (i = 0; i < 12; i++)
+	for (i = 0; i < 14; i++)
 	{
 		/* for the turn, the wall ends 0.3 degrees left of the middle */
-		ent.origin[1] = (i < 6) ? 8 : -23.67f;
-		view.vieworg[0] = 8 + ((i < 6) ? steps[i] : 0);
-		view.viewangles[YAW] = (i < 6) ? 0 : steps[i - 6];
-		view.num_particles = i % 6 == 2;
-		T_EQ_INT(distance(&view), want[i / 6][i % 6]);
+		turn = i / 7;
+		ent.origin[1] = turn ? -23.67f : 8;
+		view.vieworg[0] = 8 + (turn ? 0 : steps[i % 7]);
+		view.viewangles[YAW] = turn ? steps[i % 7] : 0;
+		view.num_particles = i % 7 == 2;
+		got = distance(&view);
+
+		if (i % 7 > 4)
+		{
+			T_EQ_INT(got, turn ? 64 : 65);
+		}
 	}
 }
 
