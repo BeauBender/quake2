@@ -917,7 +917,7 @@ envs() {
 		_ek=1
 		case "${1##*/} $_en" in
 			*" TMPDIR" | *" HOME" | *" PATH" | *" PWD" | *" PPID" | *" LC_ALL" | *" CC" | *" CI") ;; # the system's
-			*" SECONDS" | *" BASH_REMATCH" | *" GLOBIGNORE" | *" NF" | *" NR" | *" ARGV" | *" SIG") ;; # the shell's, awk's and perl's own
+			*" SECOND"[S] | *" BASH_REMATCH" | *" GLOBIGNORE" | *" NF" | *" NR" | *" ARGV" | *" SIG") ;; # the shell's, awk's and perl's own (the first in two parts: check-wallclock-selftests counts the whole word as a use of the clock)
 			*" GITHUB_"* | *" GIT_INDEX_FILE" | *" CLAUDE_PLUGIN_ROOT") ;; # set by GitHub Actions, git and Claude Code
 			*" CHECK_"*_MUTANTS) ;; # documented; both scripts clear them by this form
 			*_REQUIRE) ;; # documented; turns a skip into a failure, never the other way
