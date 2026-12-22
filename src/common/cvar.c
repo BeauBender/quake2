@@ -565,9 +565,10 @@ Cvar_RefusedFromServer(const char *var_name)
 /*
  * True for a cvar that holds a secret of the player's: no line of a
  * server's takes its value, with $ or with vstr (Cmd_SecretRefused in
- * src/common/cmdparser.c, FIX454). This is the one place that names them.
- * Each is in cvar_playeronly too, or a server's line could give it the
- * userinfo flag. "password" is none: it is userinfo, sent to every server.
+ * src/common/cmdparser.c, FIX454). This is the one place that says which
+ * they are. A cvar added here goes into cvar_playeronly as well, or a
+ * server's line could give it the userinfo flag. "password" is none: it
+ * is userinfo, sent to every server.
  */
 qboolean
 Cvar_IsSecret(const char *var_name)

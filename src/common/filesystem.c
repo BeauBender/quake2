@@ -2094,7 +2094,7 @@ void CL_WriteConfiguration(void);
 
 /*
  * Returns true if name can be a game directory: a single file
- * name, without path separators, ':', '..' or control bytes, and
+ * name, without path separators, ':', '..', '$' or control bytes, and
  * shorter than MAX_QPATH, the size of the buffers it is kept in
  * (userGivenGame, cl.gamedir). The empty string is valid and means
  * baseq2.

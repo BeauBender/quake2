@@ -13,10 +13,10 @@ text set the cvars `gl3_libgl`, `logfile`, `log_stats`, `nextdemo`,
 `nextserver`, `rcon_address`, `rcon_password`, `s_sdldriver` and
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a
 server's that would hold it is discarded. The refusal is one line in the
-console, and nothing changes. An alias, a key or a cvar's value that a server wrote counts as the
-server's text when the player uses it; the player's own console, keys,
-aliases, config files and menus are not refused in this way (`import_md5` and
-`upscale_textures` have further limits, given there). One exception: a key
+console, and nothing changes. An alias, a key or a cvar's value that a server
+wrote counts as the server's text when the player uses it; the player's own
+console, keys, aliases, config files and menus are not refused in this way
+(`import_md5` and `upscale_textures` have further limits, given there). One exception: a key
 that the client reads while a server's or a demo's line still runs, as during
 the `precache` that loads a level's sounds, counts as that line's. It is
 refused, and works when it is pressed again. The list of these commands, and
