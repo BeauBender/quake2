@@ -240,8 +240,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   'save' (any case) or holds a byte outside ASCII is refused, since a
   savegame is loaded as the player's own, and so is a name with a ';', a
   quote or a control character, since a map's name goes into a command
-  when it is started from the menu. '..' or ':' inside filenames and '/' or '.'
-  at the beginning of filenames to prevent downloading files into
+  when it is started from the menu. '..' or ':' inside filenames and '/'
+  or '.' at the beginning of filenames to prevent downloading files into
   arbitrary directories.
 
 * **cl_r1q2_lightstyle**: Since the first release Yamagi Quake II used

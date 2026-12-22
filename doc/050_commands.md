@@ -184,8 +184,9 @@ original clients (Vanilla Quake II) commands are still in place.
   refusal. Other cvars, bindings and aliases it sets hold for the
   session and are not saved: a cvar it changed is left out of
   `config.cfg` until the host gives it another value, and a key keeps the
-  host's own binding there. Commands it leaves waiting are dropped when the host's
-  client disconnects. The host's console has none of these limits.
+  host's own binding there. Commands it leaves waiting are dropped when
+  the host's client disconnects. The host's console has none of these
+  limits.
 
 * **screenshot <tga>**: Writes the current frame to `scrnshot/q2_NNNN.tga`
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is
