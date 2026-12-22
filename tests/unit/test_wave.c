@@ -1403,7 +1403,7 @@ TEST(wave_sound_map_change_keeps_pending)
 	S_StartSound(NULL, -1, 0, alias, 1, 1, 0);
 	register_map(b, bs, 1);
 	T_CHECK(alias->cache == NULL);
-	T_EQ_INT(pending(), 1);
+	T_REQUIRE(pending() == 1);
 	S_IssuePlaysound(s_pendingplays.next);
 	T_EQ_INT(pending(), 0);
 	T_CHECK(channels[0].sfx == alias);
