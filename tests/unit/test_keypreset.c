@@ -685,6 +685,39 @@ TEST(keypreset_plan_clears_only_stale_keys)
 	kp_teardown();
 }
 
+/* Classic gives a key to each of the 15 movement and look commands of the
+   Keys page: a further key on any of them is cleared, and a further key
+   on any other command classic binds is not. */
+TEST(keypreset_plan_clears_each_movement_command)
+{
+	static const char *const cmds[] = {
+		"+forward", "+back", "+left", "+right", "+speed", "+moveleft",
+		"+moveright", "+strafe", "+lookup", "+lookdown", "centerview",
+		"+mlook", "+klook", "+moveup", "+movedown",
+		"+attack", "weapnext", "inven", "invuse", "invdrop", "invprev",
+		"invnext", "cmd help"
+	};
+	int i;
+
+	kp_setup();
+
+	for (i = 0; i < KP_N(cmds); i++)
+	{
+		Key_SetBinding(K_SC_A + i, cmds[i]);
+	}
+
+	T_EQ_INT(KeyPreset_Plan(KEYPRESET_CLASSIC, &kp_plan), 26 + 15);
+
+	for (i = 0; i < KP_N(cmds); i++)
+	{
+		const char *to = kp_to(K_SC_A + i);
+
+		T_CHECK(i < 15 ? to && !to[0] : !to);
+	}
+
+	kp_teardown();
+}
+
 /*
  * A key the preset sets and a server owns: the change shows the player's
  * own binding, the key becomes the player's with the preset's command,
@@ -723,7 +756,9 @@ TEST(keypreset_server_key_set)
 }
 
 /* After a server's unbindall no key of the player's works: the preset
-   gives back every key it names, and the others stay the server's. */
+   gives back every key it names, and the others stay the server's. The
+   player's texts are the same before and after, yet a second apply does
+   nothing, so the undo still has the server's binding. */
 TEST(keypreset_server_unbindall)
 {
 	kp_setup();
@@ -737,6 +772,11 @@ TEST(keypreset_server_unbindall)
 	T_EQ_STR(keybindings['w'], "+forward");
 	T_EQ_STR(keybindings['1'], "");
 	T_EQ_STR(Key_PlayerBinding('1'), "use Blaster");
+
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 0);
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 18);
+	T_EQ_STR(keybindings['w'], "");
+	T_CHECK(Key_BindingIsServer('w'));
 	kp_teardown();
 }
 
