@@ -55,6 +55,8 @@ qboolean	fastmoving;
    are not a whole world's. Only R_EdgeDrawing uses them again. */
 static oldrefdef_t	depth_refdef;
 static qboolean	depth_valid;
+/* the farthest from there that a later frame wrote some of them */
+static float	depth_moved, depth_turned;
 /* and the brush models in that world */
 static struct
 {
@@ -1207,8 +1209,11 @@ R_DrawBEntitiesOnList (void)
 R_DepthIsOfThisView
 
 Whether the world's values in d_pzbuffer are those of the view that is
-about to be drawn: the same rectangle and zoom, and at most one unit and
-one degree away from where they were written.
+about to be drawn: the same rectangle and zoom, the same side of a liquid's
+surface, and each at most one unit and one degree away from where it was
+written. A frame that keeps them still writes those that the models of the
+last frame covered, maybe on the other side of depth_refdef, so the two
+distances from there count together.
 ================
 */
 static qboolean
@@ -1219,10 +1224,19 @@ R_DepthIsOfThisView(void)
 	VectorSubtract(r_refdef.vieworg, depth_refdef.vieworg, moved);
 	VectorSubtract(r_refdef.viewangles, depth_refdef.viewangles, turned);
 
-	return depth_valid &&
+	if (depth_valid &&
 		!memcmp(&r_refdef.vrect, &depth_refdef.vrect, sizeof(vrect_t)) &&
 		r_refdef.horizontalFieldOfView == depth_refdef.horizontalFieldOfView &&
-		VectorLength(moved) <= 1 && VectorLength(turned) <= 1;
+		Mod_PointInLeaf(r_refdef.vieworg, r_worldmodel->nodes)->contents ==
+			Mod_PointInLeaf(depth_refdef.vieworg, r_worldmodel->nodes)->contents &&
+		VectorLength(moved) + depth_moved <= 1 && VectorLength(turned) + depth_turned <= 1)
+	{
+		depth_moved = Q_max(depth_moved, VectorLength(moved));
+		depth_turned = Q_max(depth_turned, VectorLength(turned));
+		return true;
+	}
+
+	return false;
 }
 
 /*
@@ -1278,6 +1292,7 @@ R_EdgeDrawing (entity_t *currententity)
 		// all of it, not only what the last frame drew over the world
 		VID_WholeDamageZBuffer();
 		depth_refdef = r_refdef;
+		depth_moved = depth_turned = 0;
 	}
 
 	R_ScanEdges (currententity, surface_p);
