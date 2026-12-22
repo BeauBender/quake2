@@ -736,3 +736,79 @@ TEST(sw_draw_charscaled_refuses_a_scale_that_is_not_finite_or_too_large)
 		T_EQ_INT(t_damaged, 0);
 	}
 }
+
+/*
+ * RE_Draw_CharScaled() on the left and the right edge (FIX40, the check
+ * FIX63 added): the columns outside the buffer are cut, the ones inside
+ * keep their place in the glyph, and a character wholly outside draws
+ * nothing, for any x. The buffer's rows touch, so a column that is not
+ * cut lands at the other end of the row above or below; the guard bytes
+ * hold what leaves the buffer.
+ */
+static void
+t_char_at_edge(int x, float scale)
+{
+	const pixel_t *frame = t_guarded + T_GUARD;
+	int cols = 8 * (int)scale;
+	int rows = (int)(8 * scale);
+	int fstep = (int)((float)(T_ATLAS << 16) / (scale * T_ATLAS));
+	int row, col;
+
+	t_atlas_setup(1);
+	/* 'A': its column c holds 10 + c */
+	for (row = 0; row < 8; row++)
+	{
+		for (col = 0; col < 8; col++)
+		{
+			t_glyphrow('A', row, 1)[col] = (byte)(10 + col);
+		}
+	}
+	memset(t_guarded, T_GUARDB, sizeof(t_guarded));
+	memset(t_guarded + T_GUARD, T_FILL, T_BUF_W * T_BUF_H);
+	vid_buffer = t_guarded + T_GUARD;
+	RE_Draw_CharScaled(x, 4, 'A', scale);
+	vid_buffer = t_buffer;
+
+	T_CHECK(t_guards_intact());
+	for (row = 0; row < T_BUF_H; row++)
+	{
+		for (col = 0; col < T_BUF_W; col++)
+		{
+			long long u = (long long)col - x;
+			int want = T_FILL;
+
+			if (row >= 4 && row < 4 + rows && u >= 0 && u < cols)
+			{
+				want = 10 + (((int)u * fstep) >> 16);
+			}
+			T_EQ_INT(frame[row * T_BUF_W + col], want);
+		}
+	}
+}
+
+TEST(sw_draw_charscaled_is_clipped_at_the_left_and_right_edges)
+{
+	static const float scales[] = {1.0f, 1.5f, 2.5f};
+	size_t i;
+
+	for (i = 0; i < sizeof(scales) / sizeof(scales[0]); i++)
+	{
+		int cols = 8 * (int)scales[i];
+
+		/* across each edge, by all but one column and by half */
+		t_char_at_edge(1 - cols, scales[i]);
+		t_char_at_edge(-4, scales[i]);
+		t_char_at_edge(T_BUF_W - 4, scales[i]);
+		t_char_at_edge(T_BUF_W - 1, scales[i]);
+
+		/* touching each edge from inside, and from outside */
+		t_char_at_edge(0, scales[i]);
+		t_char_at_edge(T_BUF_W - cols, scales[i]);
+		t_char_at_edge(-cols, scales[i]);
+		t_char_at_edge(T_BUF_W, scales[i]);
+
+		/* the integer limits */
+		t_char_at_edge(INT_MIN, scales[i]);
+		t_char_at_edge(INT_MAX, scales[i]);
+	}
+}
