@@ -121,6 +121,12 @@ TEST(msg_far_and_turned)
 	T_EQ_FLT(readpos[0], 1024.0f);
 	T_EQ_FLT(readpos[1], -1024.0f);
 	T_EQ_FLT(readpos[2], 32.0f);
+
+	/* the most that an entity's angle can be; only a sanitizer minds */
+	init_msg(&sb, buf, sizeof(buf));
+	MSG_WriteAngle(&sb, 2 * (float)(1 << 30));
+	MSG_WriteAngle(&sb, -2 * (float)(1 << 30));
+	T_EQ_INT(sb.cursize, 2);
 }
 
 /*

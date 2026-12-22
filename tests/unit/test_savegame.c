@@ -144,7 +144,7 @@ t472_fits(void)
 		for (j = 0; ent->inuse && (j < 3); j++)
 		{
 			T_CHECK(fabs(ent->s.origin[j]) <= (1 << 30));
-			T_CHECK(fabs(ent->s.angles[j]) <= (1 << 30));
+			T_CHECK(fabs(ent->s.angles[j]) <= 2147483648.0);
 			T_CHECK(fabs(ent->move_origin[j]) <= (1 << 30));
 			T_CHECK(fabs(ent->movedir[j]) <= (1 << 30));
 		}
@@ -660,6 +660,9 @@ TEST(savegame_values_that_do_not_fit)
 		ENT("player", maxs[2], v, NULL);
 		ENT("player", velocity[2], v, NULL);
 	}
+
+	/* a little more than an old game can give an item */
+	ENT("light", s.angles[ROLL], t472_bits(3e9f), NULL);
 #undef NUMBER
 
 	/* what the player sees; only a sanitizer minds these */
@@ -913,8 +916,11 @@ t472_day_child(void *arg)
 {
 	/* as fast as something falls, and the fastest blade of a stock map */
 	const float fell = -2080.0f * 86400, turned = 600.0f * 86400, most = 1 << 30;
+	/* randk() * 45, the yaw of an item that a monster dropped before 2020 */
+	const float dropped = -2147483648.0f;
 
 	t450_start();
+	t472_find("item_health")->s.angles[YAW] = dropped;
 	t472_find("light")->s.origin[2] = fell;
 	t472_find("func_rotating")->s.angles[YAW] = turned;
 	t472_turn(10);
@@ -923,6 +929,7 @@ t472_day_child(void *arg)
 	t450_exec("load t450ok");
 	t450_join();
 	T_CHECK(t472_find("light")->s.origin[2] == fell);
+	T_CHECK(t472_find("item_health")->s.angles[YAW] == dropped);
 	T_CHECK(t472_find("func_rotating")->s.angles[YAW] > turned);
 	t472_turn(10);
 
@@ -932,10 +939,12 @@ t472_day_child(void *arg)
 	T_CHECK(t472_find("func_rotating")->s.angles[YAW] == most);
 	t472_find("func_rotating")->s.angles[YAW] = -most;
 	t472_turn(1);
+	T_CHECK(t472_find("item_health")->s.angles[YAW] == dropped);
 	printf("t450 end\n");
 }
 
-/* A level that is open for a day and more (FIX472). */
+/* A level that is open for a day and more, and the largest angle that a save
+   of an older module holds (FIX472). */
 TEST(game_open_for_days)
 {
 	static char out[16384];
@@ -943,6 +952,7 @@ TEST(game_open_for_days)
 	t450_map("{\n\"classname\" \"worldspawn\"\n}\n"
 		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n"
 		"{\n\"classname\" \"light\"\n\"targetname\" \"l\"\n\"style\" \"33\"\n}\n"
+		"{\n\"classname\" \"item_health\"\n\"origin\" \"128 0 32\"\n}\n"
 		"{\n\"classname\" \"func_rotating\"\n\"model\" \"*1\"\n\"origin\" \"0 0 -2000\"\n"
 		"\"speed\" \"600\"\n\"spawnflags\" \"1\"\n}\n");
 	t450_module();

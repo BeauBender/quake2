@@ -402,11 +402,13 @@ G_UseTargets(edict_t *ent, edict_t *activator)
  * No game gets to the first two by playing. What falls out of
  * the world, at 2080 units a second, needs 6 days. What turns
  * at 600 degrees a second, the most in a stock map, needs 20,
- * and goes no further: a float has no room for the step there.
- * Past them, the first that overflows is MSG_WriteAngle, at 2^31.
+ * and goes no further than 2^30: a float has no room for the step
+ * there. But what a monster dropped got any angle up to 2^31 until
+ * February 2020, and is in the saves of that time. Past it, the
+ * first that overflows is MSG_WriteAngle, at 2^31.5.
  */
 #define MAX_POSITION (1 << 30)
-#define MAX_TURNED (1 << 30) /* the angles of an entity */
+#define MAX_TURNED 2147483648.0f /* the angles of an entity */
 #define MAX_ANGLE (1 << 20) /* all others, and what is counted down */
 #define MAX_SPEED (1 << 20) /* across the world in a frame is less */
 
