@@ -4274,9 +4274,13 @@ t_gate_poll() {
 	# wait of 1 s its first reading could cross a second and end it (FIX111).
 	# The naps say whether one was cut, not the put's time, which a loaded
 	# host lengthens (FIX441): the uncut nap is 20 s, the cut one at most 4.
+	# The readings say that the gate ended in time: the cut nap is all of the
+	# whole seconds left, so the reading after it finds gate_wait over and a
+	# correct gate cannot take a third.
 	settle_put 0 '50\n' 'gate_wait=4' 20
 	awk '$1 > 4 { exit 1 }' "${E:?}/naps" || bad "gate poll: a poll of 20 s was not cut to the gate's wait of 4 s (naps: $(tr '\n' ' ' < "${E:?}/naps"))"
 	grep -Eqx '[1-4]' "${E:?}/naps" || bad "gate poll: the poll of 20 s took no nap"
+	[ "$(cat "${STUB:?}/n.gate")" -eq 2 ] || bad "gate poll: $(cat "${STUB:?}/n.gate") readings; one before the nap and one after it end a wait of 4 s"
 	[ "$_st" -eq 1 ] && grep -q 'quiet.reason=gate)' "${E:?}/err" || bad "gate poll: the gate did not end at its wait of 4 s (status $_st): $(cat "${E:?}/err")"
 	[ "$fails" -eq 0 ]
 }
@@ -4820,6 +4824,7 @@ mutant top-argv core/snap.sh 'ps -A -r -o pcpu= -o ucomm=' 'ps -A -r -o pcpu= -o
 mutant freq-reason-lost core/snap.sh 'if [ -n "$_fw_r" ]; then' 'if false; then' t_freq_reason || mfail=1
 mutant gate-poll-unchecked bench.sh 'bench_die 2 "BENCH_GATE_POLL is a number of seconds, at least 0.01"' ':' t_gate_poll || mfail=1
 mutant gate-nap-uncut core/snap.sh 'then _gt_nap=$_gt_left; fi' 'then :; fi' t_gate_poll || mfail=1
+mutant gate-ends-late core/snap.sh 'if [ $((_gt_now - _gt_t0)) -ge "$_gt_wait" ]; then' 'if [ $((_gt_now - _gt_t0)) -ge "$((_gt_wait + 15))" ]; then' t_gate_poll || mfail=1
 mutant ttl-unchecked bench.sh 'bench_is_uint "${BENCH_QUIET_TTL:-3600}" ||' 'true ||' t_leading_zero || mfail=1
 mutant probe-after-gate core/measure.sh '	bench_freq_init' '	:' t_probe_first || mfail=1
 mutant snap-source-lost core/snap.sh 'if [ -n "${BENCH_SNAP_READER:-}" ]; then echo stub; else echo system; fi' 'echo system' t_store || mfail=1
