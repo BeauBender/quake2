@@ -2309,6 +2309,7 @@ TEST(sv_load_keeps_the_game_directory)
 extern int cmd_wait;           /* src/common/cmdparser.c */
 extern char defer_text_buf[];
 extern cvar_t *cl_timeout;
+extern cvar_t *zombietime;
 void CL_ReadPackets(void);     /* src/client/cl_network.c */
 
 #define T486_FRAMES 16  /* two demos of the loop, and the start of the next */
@@ -2328,17 +2329,15 @@ typedef enum
 typedef struct
 {
 	const char *line;
-	const char *level;  /* that comes up */
-	int state;
-	qboolean menu;      /* the menus' "new game" ends the connection first */
+	qboolean menu;  /* the menus' "new game" ends the connection first */
 } t486_line_t;
 
 static const t486_line_t t486_lines[] = {
-	{ "map t272ok\n", "t272ok", ss_game, false },
-	{ "gamemap t272ok\n", "t272ok", ss_game, false },
-	{ "load save1\n", "t272ok", ss_game, false },
-	{ "newgame\n", "t455a.cin", ss_cinematic, false },
-	{ "loading ; killserver ; wait ; newgame\n", "t455a.cin", ss_cinematic, true },
+	{ "map t272ok\n", false },
+	{ "gamemap t272ok\n", false },
+	{ "load save1\n", false },
+	{ "newgame\n", false },
+	{ "loading ; killserver ; wait ; newgame\n", true },
 };
 
 static qboolean
@@ -2469,7 +2468,10 @@ t486_frame(t486_when_t when)
 		}
 
 		SV_Frame(100000);
+		/* the 3 s that a client waits before it asks again for a
+		   connection are over in every frame */
 		cls.realtime = Sys_Milliseconds();
+		cls.connect_time = cls.realtime - 3000;
 
 		CL_ReadPackets();
 
@@ -2484,6 +2486,14 @@ t486_frame(t486_when_t when)
 		   a client with nothing to say waits */
 		if (cls.state >= ca_connected)
 		{
+			if (cl.playernum == -1)
+			{
+				/* a cinematic, over at once: SCR_FinishCinematic */
+				MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+				MSG_WriteString(&cls.netchan.message, va("nextserver %i\n", cl.servercount));
+				cl.playernum = 0;
+			}
+
 			Netchan_Transmit(&cls.netchan, 0, NULL);
 		}
 
@@ -2510,6 +2520,7 @@ t486_start(const char *plays)
 	stub_client_connect();
 	cls.state = ca_disconnected;
 	cl_timeout = Cvar_Get("t486timeout", "120", 0);
+	zombietime = Cvar_Get("t486zombie", "0", 0); /* nor the 2 s of the server */
 	Cvar_Set("allow_download", "0"); /* no file is asked for first */
 	SZ_Init(&msg, buf, sizeof(buf));
 
@@ -2533,6 +2544,7 @@ t486_write_maps(void)
 	int len, i;
 
 	t272_write_map("maps/t272ok.bsp");
+	t272_write_map("maps/t486next.bsp");
 	len = t272_build_map(map);
 
 	for (i = 0; i + (int)strlen(T272_ENTS) <= len; i++)
@@ -2565,16 +2577,22 @@ t486_setup(void)
 	t455_frame();
 }
 
-/* The demo loop, a demo with no next one, whose end stops the server, and a
-   level, whose connect message can be interrupted as well. */
-static const char *const t486_plays[] = { "d1", "demomap t486a.dm2", "map t272ok" };
+/* The demo loop, a demo with no next one, whose end stops the server, a
+   level, whose connect message can be interrupted as well, and a cinematic
+   with a demo or a level behind it. */
+static const char *const t486_plays[] = {
+	"d1", "demomap t486a.dm2", "map t272ok",
+	"demomap t455a.cin ; set nextserver d2", "map *t455a.cin+t486next"
+};
 
-/* The line comes at one moment of what plays. In the end the level is up and
-   the client is in it, and at no time was the demo's map or text its own. */
+#define T486_PLAYS ((int)(sizeof(t486_plays) / sizeof(t486_plays[0])))
+
+/* The line comes at one moment of what plays. In the end the level is up,
+   behind its cinematic for a new game, and the client is in it, and at no time
+   was the demo's map or text its own. */
 static void
 t486_moment(const t486_line_t *l, const char *plays, int frame, t486_when_t when)
 {
-	const int joined = (l->state == ss_game) ? cs_spawned : cs_connected;
 	const char *wrong = "";
 	int i;
 
@@ -2587,7 +2605,7 @@ t486_moment(const t486_line_t *l, const char *plays, int frame, t486_when_t when
 
 	t486_line = l;
 
-	for (i = 0; i < 12; i++)
+	for (i = 0; i < T486_FRAMES; i++)
 	{
 		t455_who = -1;
 		t486_frame(when);
@@ -2603,8 +2621,8 @@ t486_moment(const t486_line_t *l, const char *plays, int frame, t486_when_t when
 		}
 	}
 
-	if ((Com_ServerState() != l->state) || strcmp(sv.name, l->level) || *wrong ||
-		(cl.servercount != svs.spawncount) || (svs.clients[0].state != joined))
+	if ((Com_ServerState() != ss_game) || strcmp(sv.name, "t272ok") || *wrong ||
+		(cl.servercount != svs.spawncount) || (svs.clients[0].state != cs_spawned))
 	{
 		t_fail(__FILE__, __LINE__, "%.7s in \"%s\", frame %d, moment %d: level \"%s\", state %d, client %d%s%s",
 			l->line, plays, frame, when, sv.name, Com_ServerState(),
@@ -2620,7 +2638,7 @@ t486_level_child(void *arg)
 
 	t486_setup();
 
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < T486_PLAYS; i++)
 	{
 		for (when = 0; when < T486_MOMENTS; when++)
 		{
@@ -2655,14 +2673,14 @@ static void
 t486_full_child(void *arg)
 {
 	static char text[32768];
-	const t486_line_t full = { text, "t272ok", ss_game, false };
+	const t486_line_t full = { text, false };
 	int i, frame;
 
 	memset(text, ' ', sizeof(text) - 1);
 	memcpy(text, "gamemap t272ok\n", 15);
 	t486_setup();
 
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < T486_PLAYS; i++)
 	{
 		for (frame = 0; frame < T486_FRAMES; frame++)
 		{
