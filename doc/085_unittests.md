@@ -197,7 +197,9 @@ commands and is called in a forked child. The file also stubs what the
 two call that nothing else in the suite defines; such a stub fails the
 test that calls it, unless it set `stub_whole_client` to run the real
 `CL_Frame` and `CL_Shutdown`, as the `jobs_` tests of
-`tests/unit/test_upscale_cmd.c` do. A test sets up
+`tests/unit/test_upscale_cmd.c` do. With it `CL_Disconnect` writes the
+real `config.cfg` too, for the `optimize_config_` tests of
+`tests/unit/test_optimize.c`. A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1

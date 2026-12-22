@@ -206,7 +206,10 @@ original clients (Vanilla Quake II) commands are still in place.
   demo's end, a demo that ends with no frame drawn or is gone, `timedemo`
   reset, the time cap), stops the run and puts back the B side and A/B
   state from before it; after a trial, the report then ends with the best
-  result so far, its limit and what it gave up. `report` prints the last
+  result so far, its limit and what it gave up. The run's `timedemo` is
+  never saved: `config.cfg` keeps the player's, and one that the player
+  sets during a run is saved at once and takes effect when the run ends.
+  `report` prints the last
   report again, the player's settings' line first; `undo` puts back the B side and A/B state from before the
   last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
