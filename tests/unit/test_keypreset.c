@@ -840,3 +840,86 @@ TEST(keypreset_nothing_under_server_text)
 	kp_snap(false);
 	kp_teardown();
 }
+
+/* A key the player bound after the apply stays; the undo returns how many
+   others it put back, none when every key was bound since. Either way the
+   plan is empty after it and its texts are freed. */
+TEST(keypreset_undo_keeps_a_later_binding)
+{
+	char zone[256], zone2[256];
+	int i;
+
+	kp_setup();
+	kp_zone(zone, sizeof(zone));
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
+	Key_SetBinding('x', "say mine");
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 12);
+	T_EQ_STR(Key_PlayerBinding('x'), "say mine");
+	T_EQ_STR(Key_PlayerBinding('w'), "use power shield");
+
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
+
+	for (i = 0; i < 13; i++)
+	{
+		Key_SetBinding(kp_wasd_over_stock[i].key, "say mine");
+	}
+
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 0);
+	T_EQ_STR(Key_PlayerBinding('w'), "say mine");
+	T_CHECK(!kp_plan.applied && kp_plan.num == 0);
+	Key_FreeBindings();
+	kp_zone(zone2, sizeof(zone2));
+	T_EQ_STR(zone2, zone);
+	kp_teardown();
+}
+
+/* What Qcommon_ExecConfigs does inside a server's `game` line; 119 is w. */
+static void
+T_Kp_Game_f(void)
+{
+	T_CHECK(Cbuf_ExecutingServerText());
+	Cbuf_AddPlayerText("unbindall; t_kp_bind 119 modgun");
+	Cbuf_Execute();
+}
+
+/* The new directory's binding stays, in config.cfg too. The two keys the
+   preset cleared are unbound there as well, so those are put back. */
+TEST(keypreset_undo_keeps_a_new_directorys_binding)
+{
+	char out[8192];
+
+	kp_setup();
+	Cmd_AddCommand("t_kp_game", T_Kp_Game_f);
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
+	kp_server_line("t_kp_game");
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 2);
+	T_EQ_STR(Key_PlayerBinding('w'), "modgun");
+	kp_written(out, sizeof(out));
+	T_CHECK(strstr(out, "bind w \"modgun\"\n") != NULL);
+	Cmd_RemoveCommand("t_kp_game");
+	kp_teardown();
+}
+
+/* A server's own write after the apply stops nothing: a set key, a cleared
+   one and one a server owned before get their three slots back. */
+TEST(keypreset_undo_after_a_server_write)
+{
+	kp_setup();
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+	kp_server_bind('q', "say before");
+	kp_snap(true);
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
+	kp_server_bind('w', "say server");
+	kp_server_bind('f', "say server");
+	kp_server_bind('q', "say server");
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 13);
+	kp_check_snap();
+	kp_snap(false);
+	kp_teardown();
+}
