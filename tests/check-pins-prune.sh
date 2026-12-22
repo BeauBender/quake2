@@ -317,7 +317,7 @@ c_cardlink() {
 c_storegit() {
 	newcase || return 1
 	mkstore "$d/root" TASK8
-	git init -q "$d/root/TASK8" || { say "storegit: git init failed"; return 1; }
+	git init -q "$d/root/TASK8" && git -C "$d/root/TASK8" config maintenance.auto false || { say "storegit: git init failed"; return 1; }
 	prune --apply "$d/root"
 	[ "$rc" -eq 1 ] || { say "storegit: status $rc: $(show)"; return 1; }
 	[ -f "$d/root/TASK8/pins/world/soft/run-1/f0001.tga" ] || { say "storegit: a store in a work tree was deleted"; return 1; }
@@ -325,7 +325,7 @@ c_storegit() {
 }
 c_rootgit() {
 	newcase || return 1
-	git init -q "$d/repo" || { say "rootgit: git init failed"; return 1; }
+	git init -q "$d/repo" && git -C "$d/repo" config maintenance.auto false || { say "rootgit: git init failed"; return 1; }
 	mkstore "$d/repo/cards" TASK9
 	prune --apply "$d/repo/cards"
 	[ "$rc" -eq 2 ] || { say "rootgit: status $rc: $(show)"; return 1; }
@@ -591,8 +591,8 @@ hookcase() {
 	printf '#!/bin/bash\necho "ran $* root=${PINS_CARD_ROOT-unset}" >> "%s/ran"\n%s\n' "$d" \
 		"${1:-exit 0}" > "$d/tree/scripts/pins-prune.sh"
 	{
-		git init -q "$d/tree" && g symbolic-ref HEAD refs/heads/main && g add . && g commit -q -m one &&
-			git clone -q --bare "$d/tree" "$d/origin" && g remote add origin "$d/origin" && g fetch -q origin
+		git init -q "$d/tree" && g config maintenance.auto false && g symbolic-ref HEAD refs/heads/main && g add . && g commit -q -m one &&
+			git clone -q --bare -c maintenance.auto=false "$d/tree" "$d/origin" && g remote add origin "$d/origin" && g fetch -q origin
 	} > "$d/out/git" 2>&1 || { say "hookcase: git failed: $(cat "$d/out/git")"; return 1; }
 }
 # g [args...]: git in that checkout
