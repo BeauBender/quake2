@@ -49,7 +49,7 @@
 #     they call, over the real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a
 #     recording back end, under every presentation and r_metalfx, with three
 #     mutants (a held scaler freed, the prediction skipped, a wrong size),
-#     and four wiring pins, a mutant each (the registration's call, and the
+#     and three wiring pins, a mutant each (the registration's call, and the
 #     lines of RM_FX_Begin and RI_RenderFrame the test's first view models),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
@@ -2036,7 +2036,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
 	rtsget aoget sunget watget rtsmask aomask sunmask watmask aojoinset ringopen ringhold \
-	md5drawn md5map fxmapload fxrun fxsizes fxbelow; do
+	md5drawn md5map fxmapload fxsizes fxbelow; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -2286,16 +2286,15 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			w_next='RM_MD5_Drawn(currentmodel);'; w_from='if (ok && md5)'; w_to='if (md5)' ;;
 		md5map) w_f=rm_model.c; w_fn=RI_BeginRegistration; w_line='r_oldviewcluster = -1; /* force markleafs */'
 			w_next='RM_MD5_Map(); /* the map'\''s own line on a frame ring without room (FIX362) */'; w_from='RM_MD5_Map();'; w_to='' ;;
-		# FIX234, FIX245: a map's registration makes the scaler (fxmapload), and the two lines
-		# tests/metal/rm_fxmap_test.c's model of the first view stands for: RM_FX_Begin's mode run
-		# (fxrun) and sizes (fxsizes), and RI_RenderFrame's "below" state (fxbelow)
+		# FIX234, FIX245: a map's registration makes the scaler (fxmapload), and the lines
+		# tests/metal/rm_fxmap_test.c's model of the first view stands for: RM_FX_Begin's sizes
+		# (fxsizes; its mode run is a needle of dn_wiring_ok) and RI_RenderFrame's "below" state (fxbelow)
 		fxmapload) w_f=rm_model.c; w_fn=RI_EndRegistration
 			w_line='RM_FX_Reset(); /* nor for the MetalFX scaler'\''s history (TASK111) */'
 			w_next='RM_FX_MapLoaded(); /* the scaler made now, behind the loading plaque, not in the first view (FIX234) */'
 			w_from='RM_FX_MapLoaded();'; w_to='' ;;
-		fxrun) w_f=rm_fxscene.c; w_fn=RM_FX_Begin; w_line='run = rm_fx_run(fx_mode, rm_rtfx_active(), fx_has);'
-			w_next='fx_ran = run;'; w_from=$w_line; w_to='run = RM_FX_SPATIAL;' ;;
-		fxsizes) w_f=rm_fxscene.c; w_line='if (!RM_FX_Sizes(out, run, &s))'; w_to='if (!RM_FX_Sizes(out, RM_FX_SPATIAL, &s))' ;;
+		fxsizes) w_f=rm_fxscene.c; w_fn=RM_FX_Begin; w_line='if (!RM_FX_Sizes(out, run, &s))'; w_next='return 0;'
+			w_from=$w_line; w_to='if (!RM_FX_Sizes(out, RM_FX_SPATIAL, &s))' ;;
 		fxbelow) w_f=rm_main.c; w_fn=RI_RenderFrame; w_line='RM_PresBelow(fd);'
 			w_next='RM_MD5_View(fd); /* before the scene and the raster ask what each entity is drawn from (TASK270) */'
 			w_from=$w_line; w_to='' ;;
@@ -2425,7 +2424,7 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 121 ] && [ "$wire_mut" -eq 121 ] || bad "the stage's wiring: $wire_pins of 121 lines pinned, $wire_mut of 121 mutants refused"
+[ "$wire_pins" -eq 124 ] && [ "$wire_mut" -eq 124 ] || bad "the stage's wiring: $wire_pins of 124 lines pinned, $wire_mut of 124 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
