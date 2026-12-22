@@ -65,8 +65,7 @@ AR-12 of the card (#1078), and the two review notes of #1459. Comments and docum
 
 - `touch.h` (`Touch_ToViddef`) and `rm_safe_area.h` state the precondition: iOS and visionOS, the builds that call
   `Touch_ToViddef`, come from the Makefile's iOS block, which sets `override STATIC_RENDERER := metal`.
-- Words, not `#error`: `touch.c` is also compiled by the macOS client and the unit suite, which name no static
-  renderer, the renderer name reaches C only as a string, and the override leaves no iOS build to refuse.
-- `sdl3.c`, the comment of `IN_TouchOverlay`: `viddef` is presented on the safe rectangle's bottom-left corner
-  (FIX293), not at its origin.
+- Words, not `#error` or a `_Static_assert`: the override leaves no iOS build to refuse.
+- `sdl3.c`, the comment of `IN_TouchOverlay`: `viddef` is presented on the safe rectangle's bottom-left corner,
+  not at its origin. That is `ref_metal`'s place, which the overlay follows since FIX293.
 - The parity test's comments name `rm_safe_window`, which both call sites use; the index row separates the slices.

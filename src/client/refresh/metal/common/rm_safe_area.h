@@ -33,9 +33,10 @@
  * them to the same placement.
  *
  * The overlay following it is right only over a picture ref_metal placed
- * (TASK309, AR-12): the builds that call Touch_ToViddef, iOS and visionOS,
+ * (TASK309, AR-12): the builds that reach Touch_ToViddef, iOS and visionOS,
  * come from the Makefile's iOS block, which sets override STATIC_RENDERER :=
- * metal. Nothing checks it: with another renderer there, the rules may differ.
+ * metal. No build error checks it; tests/check-ios.sh expects ref_metal's
+ * object. With another renderer there, the rules may differ.
  *
  * =======================================================================
  */
