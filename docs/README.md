@@ -27,7 +27,8 @@ ships with releases; `docs/` (this directory) is for working on the code.
   request's invariants jobs wait until the merge gate passed its head, or 60
   minutes have passed (`.github/scripts/wait-gated.sh`), and a push to `main`
   runs no macOS job when pull requests passed the suite on every change since the last commit
-  whose push run passed (`.github/scripts/ci-same-tree.sh`; both tested by
+  whose push run passed, nor does a pull request whose tree and base an earlier
+  run passed (`.github/scripts/ci-same-tree.sh`; both scripts tested by
   `tests/check-full-suite.sh`). CodeQL runs on the nightly schedule
   only, Cppcheck on every pull request and push. A newer
   push to a pull request cancels the older run (`docs/runbook/FIX66.md`).
