@@ -51,6 +51,10 @@ static qboolean texture_high_color = false;
 static vec3_t	lastvieworg;
 static vec3_t	lastviewangles;
 qboolean	fastmoving;
+/* What the world's values in d_pzbuffer were written for; not valid: they
+   are not a whole world's. Only R_EdgeDrawing uses them again. */
+static oldrefdef_t	depth_refdef;
+static qboolean	depth_valid;
 static qboolean	palette_changed;
 static byte	raw_palette[256 * 4]; /* the last one set, without the gamma */
 
@@ -535,6 +539,7 @@ void
 R_NewMap (void)
 {
 	r_viewcluster = -1;
+	depth_valid = false;
 }
 
 static surf_t	*lsurfs;
@@ -1173,6 +1178,29 @@ R_DrawBEntitiesOnList (void)
 
 /*
 ================
+R_DepthIsOfThisView
+
+Whether the world's values in d_pzbuffer are those of the view that is
+about to be drawn: the same rectangle and zoom, and at most one unit and
+one degree away from where they were written.
+================
+*/
+static qboolean
+R_DepthIsOfThisView(void)
+{
+	vec3_t	moved, turned;
+
+	VectorSubtract(r_refdef.vieworg, depth_refdef.vieworg, moved);
+	VectorSubtract(r_refdef.viewangles, depth_refdef.viewangles, turned);
+
+	return depth_valid &&
+		!memcmp(&r_refdef.vrect, &depth_refdef.vrect, sizeof(vrect_t)) &&
+		r_refdef.horizontalFieldOfView == depth_refdef.horizontalFieldOfView &&
+		VectorLength(moved) <= 1 && VectorLength(turned) <= 1;
+}
+
+/*
+================
 R_EdgeDrawing
 
 Render the map
@@ -1182,7 +1210,11 @@ static void
 R_EdgeDrawing (entity_t *currententity)
 {
 	if ( r_newrefdef.rdflags & RDF_NOWORLDMODEL )
+	{
+		/* D_ViewChanged cleared the depth buffer */
+		depth_valid = false;
 		return;
+	}
 
 	// Set function pointer pdrawfunc used later in this function
 	R_BeginEdgeFrame ();
@@ -1215,7 +1247,18 @@ R_EdgeDrawing (entity_t *currententity)
 
 	// Use the Global Edge Table to maintin the Active Edge Table: Draw the world as scanlines
 	// Write the Z-Buffer (but no read)
+	if (vid_buffer_width <= 640 || !R_DepthIsOfThisView())
+	{
+		// all of it, not only what the last frame drew over the world
+		VID_WholeDamageZBuffer();
+		depth_refdef = r_refdef;
+	}
+
 	R_ScanEdges (currententity, surface_p);
+
+	/* Faces are missing if a table was full. It is larger in the next frame. */
+	depth_valid = !r_outofsurfaces && !r_outofedges;
+	VID_NoDamageZBuffer();
 }
 
 //=======================================================================
@@ -1360,7 +1403,8 @@ RE_RenderFrame(refdef_t *fd)
 	VectorCopy (fd->vieworg, r_refdef.vieworg);
 	VectorCopy (fd->viewangles, r_refdef.viewangles);
 
-	// compare current position with old
+	// compare current position with old, for the texture filters alone:
+	// the depth buffer has its own rule (R_DepthIsOfThisView)
 	if (vid_buffer_width <= 640 ||
 	    !VectorCompareRound(fd->vieworg, lastvieworg) ||
 	    !VectorCompareRound(fd->viewangles, lastviewangles))
@@ -1406,16 +1450,6 @@ RE_RenderFrame(refdef_t *fd)
 		de_time1 = se_time2;
 	}
 
-	if (fastmoving)
-	{
-		// redraw all
-		VID_WholeDamageZBuffer();
-	}
-	else
-	{
-		// No Z rewrite required
-		VID_NoDamageZBuffer();
-	}
 	// Draw enemies, barrel etc...
 	// Use Z-Buffer mostly in read mode only.
 	anytranslucent = R_DrawEntitiesOnList(false);
@@ -1499,9 +1533,8 @@ R_InitGraphics( int width, int height )
 	}
 
 	d_pzbuffer = malloc(width * height * sizeof(zvalue_t));
-	/* The rectangle the last frame left describes the freed buffer:
-	   the next frame's world writes every depth value of its view. */
-	VID_WholeDamageZBuffer();
+	/* the next frame's world writes every depth value of its view */
+	depth_valid = false;
 
 	R_InitCaches();
 
