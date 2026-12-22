@@ -23,6 +23,8 @@
 #     its pid is stored; a stopped command (a STOP to its group, and stty
 #     on a pty from script when there is one) ended by a TERM to the lock
 #     shell, with the lock freed (TASK221 slice 3: no longer told apart);
+#     a lock shell that writes to a terminal set to tostop starts its
+#     command (t_lock_tostop, FIX314);
 #     work a command leaves running on a normal exit stopped before the
 #     lock is free, with the same grace floor when it catches TERM; no line
 #     but the lock shell's own on its output (the lines found shown; the
