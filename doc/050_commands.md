@@ -83,6 +83,11 @@ original clients (Vanilla Quake II) commands are still in place.
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
 
+* **condump <name>**: Writes the console's text to `<name>.txt` in the
+  write directory. The directories of the name are made, but a name that
+  needs a directory that is not there yet and has a `.` in its name is
+  refused, and nothing is made.
+
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.
@@ -123,10 +128,10 @@ original clients (Vanilla Quake II) commands are still in place.
   a test can change the window's size or insets with no hand on the
   device. `name` is `portrait`, `portraitupsidedown`, `landscapeleft`,
   `landscaperight`, `landscape` (either) or `all`. The system grants only
-  an orientation the app supports (the two landscapes), and answers
-  `Orientation: refused (...)` in the console for another; it does
-  nothing a person turning the device cannot do, so a server sending it
-  is harmless. The window then follows as it does for any size change.
+  an orientation the app supports (portrait and the two landscapes), and answers
+  `Orientation: refused (...)` in the console for another. The window
+  then follows as it does for any size change. A server's or a demo's
+  line that names the command is refused before it runs.
   Without a name it only reports the scene's interface orientation and
   the window's size, insets and orientation as `Screen now: ...`.
 
@@ -142,9 +147,11 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
   the write directory. A save whose `server.ssv` is damaged is refused and
-  the running game goes on. If another of its files is cut short, or a
-  level's `.sv2` is missing, the game ends with a message in the console
-  when that file is read: at the load, or on coming back to that level.
+  the running game goes on. If another of its files is cut short, if
+  `game.ssv` or a level's `.sav` holds a length, an index or a name that is
+  out of its range or unknown to the game, or if a level's `.sv2` is
+  missing, the game ends with a message in the console when that file is
+  read: at the load, or on coming back to that level.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
@@ -163,8 +170,9 @@ original clients (Vanilla Quake II) commands are still in place.
 * **perfdisplay_next**: Steps the performance display, the video menu's
   item, to its next value: off, FPS, FPS with details, Metal HUD, then
   off again. It writes `cl_showfps` and `metal_hud`; the Metal HUD is
-  skipped unless `vid_renderer` is `metal`. Bind a key or a controller
-  button to it, e.g. `bind F11 perfdisplay_next`.
+  skipped unless the renderer that runs is `metal`, whatever
+  `vid_renderer` names until the next `vid_restart`. Bind a key or a
+  controller button to it, e.g. `bind F11 perfdisplay_next`.
 
 * **playermodels**: Lists available multiplayer models.
 
@@ -240,6 +248,10 @@ original clients (Vanilla Quake II) commands are still in place.
   an error while the demo starts, fails the run the same way, with its
   own reason. A run started from the menu ends on its result screen
   (`030_configuration.md`); the console lines are the same either way.
+
+* **record <name>**: Records the game being played to `demos/<name>.dm2`
+  in the write directory. The directories of the name are made, with the
+  exception that `condump` has.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at

@@ -372,11 +372,12 @@ R_RenderDlights(const rm_view_t *view)
 
 /*
  * from gl1_light.c. The samples it reads are inside the lighting lump:
- * the loader checked every surface's run of styles with its extents
- * (rm_lm_samples_ok), and rm_lp_coords gives ds, dt of 0 .. extents:
- * it refuses a coordinate that is not finite or whose truncation does
- * not fit an int (gl1's conversion is undefined there), then runs gl1's
- * truncation and checks in 64-bit arithmetic, so no difference wraps.
+ * the loader checked every surface's run of styles with its extents, or
+ * left it without samples (rm_lm_samples), and rm_lp_coords gives ds, dt
+ * of 0 .. extents: it refuses a coordinate that is not finite or whose
+ * truncation does not fit an int (gl1's conversion is undefined there),
+ * then runs gl1's truncation and checks in 64-bit arithmetic, so no
+ * difference wraps.
  * On every input where gl1's arithmetic is defined it accepts the same
  * points with the same ds, dt (a point within one texture unit outside
  * an edge is truncated onto it, as in gl1); a point outside is a miss on

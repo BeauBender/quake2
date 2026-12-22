@@ -104,6 +104,7 @@ sd_path(char *out, size_t n, const char *rel)
 	snprintf(out, n, "%s/%s", FS_Gamedir(), rel);
 }
 
+/* called in a child too, so no T_REQUIRE */
 static void
 sd_write(const char *rel, const char *text)
 {
@@ -113,7 +114,13 @@ sd_write(const char *rel, const char *text)
 	sd_path(path, sizeof(path), rel);
 	FS_CreatePath(path);
 	f = fopen(path, "wb");
-	T_REQUIRE(f != NULL);
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
 	fputs(text, f);
 	fclose(f);
 }
@@ -152,9 +159,13 @@ sd_run(void (*fn)(void *), void *arg, char *out, size_t n)
 #define T272_ENTS "{\n\"classname\" \"worldspawn\"\n}\n"
 
 /* The smallest loadable map (as in test_cl_demoprep.c), built into buf
-   (4096 bytes); returns its size. */
-static int
-t272_build_map(byte *buf)
+   (4096 bytes, of which the map without ents takes under 1024); returns its
+   size. It is open where the axis is positive and solid elsewhere.
+   test_savegame.c builds its map here too. */
+int t272_build_map(byte *buf, const char *ents, int axis);
+
+int
+t272_build_map(byte *buf, const char *ents, int axis)
 {
 	dheader_t *h = (dheader_t *)buf;
 	dplane_t plane;
@@ -179,8 +190,8 @@ t272_build_map(byte *buf)
 	memset(&side, 0, sizeof(side));
 	memset(&area, 0, sizeof(area));
 
-	plane.normal[0] = 1;
-	plane.type = PLANE_X;
+	plane.normal[axis] = 1;
+	plane.type = axis;
 	node.children[0] = -2;
 	node.children[1] = -1;
 	Q_strlcpy(tex.texture, "e1u1/floor1_1", sizeof(tex.texture));
@@ -209,7 +220,7 @@ t272_build_map(byte *buf)
 		ofs += ((LEN) + 3) & ~3; \
 	} while (0)
 
-	LUMP(LUMP_ENTITIES, T272_ENTS, (int)strlen(T272_ENTS) + 1);
+	LUMP(LUMP_ENTITIES, ents, (int)strlen(ents) + 1);
 	LUMP(LUMP_PLANES, &plane, (int)sizeof(plane));
 	LUMP(LUMP_NODES, &node, (int)sizeof(node));
 	LUMP(LUMP_TEXINFO, &tex, (int)sizeof(tex));
@@ -225,13 +236,26 @@ t272_build_map(byte *buf)
 	return ofs;
 }
 
+/* The first client's message buffer, as a connection sets it up, so that the
+   game can print to its player. For test_savegame.c, which cannot include
+   server.h beside the game's local.h. */
+void t272_client_buffer(void);
+
+void
+t272_client_buffer(void)
+{
+	netadr_t adr = {0};
+
+	Netchan_Setup(NS_SERVER, &svs.clients->netchan, adr, 0);
+}
+
 /* That map at data/baseq2/<rel>. */
 static void
 t272_write_map(const char *rel)
 {
 	static byte buf[4096];
 	char path[MAX_OSPATH];
-	int len = t272_build_map(buf);
+	int len = t272_build_map(buf, T272_ENTS, 0);
 
 	snprintf(path, sizeof(path), "data/baseq2/%s", rel);
 	t_write_file(path, buf, len);
@@ -345,7 +369,7 @@ static void
 t272_write_pak(const char *rel, const char *name)
 {
 	static byte buf[12 + 4096 + 64];
-	int len = t272_build_map(buf + 12);
+	int len = t272_build_map(buf + 12, T272_ENTS, 0);
 	byte *d = buf + 12 + len;
 	char path[MAX_OSPATH];
 	int v[3], i;
@@ -534,8 +558,9 @@ TEST(sv_valid_level_names_kept)
 #define T273_LIB "game.so"
 #endif
 
-/* the path dlopen answers with this binary, in a t273 child only */
-static char t273_lib[MAX_OSPATH];
+/* the path dlopen answers with this binary, in a child only; that and
+   the game are test_gamelib.c's too */
+char t273_lib[MAX_OSPATH];
 
 __attribute__((visibility("default"))) void *
 dlopen(const char *path, int mode)
@@ -550,7 +575,7 @@ dlopen(const char *path, int mode)
 	return real((path && t273_lib[0] && !strcmp(path, t273_lib)) ? NULL : path, mode);
 }
 
-static game_export_t *t273_ge;
+game_export_t *t273_ge;
 
 __attribute__((visibility("default"))) void *GetGameAPI(const void *import);
 
@@ -936,6 +961,54 @@ TEST(sv_load_value_waits_for_its_game_only)
 	}
 }
 
+/* A game over, `game` changed while it ran, then arg: the new game starts
+   with the other mod, whose autoexec.cfg runs then. */
+static void
+t453_child(void *arg)
+{
+	t273_server();
+	t272_exec("set game t453mod");
+	t272_exec("killserver");
+	T_EQ_STR(Cvar_VariableString("game"), "");
+	t272_exec(arg);
+	T_EQ_STR(Cvar_VariableString("game"), "t453mod");
+	T_EQ_STR(Cvar_VariableString("t453ran"), "t453ot.dm2");
+	printf("t453 state %d name %s\n", (int)Com_ServerState(), sv.name);
+	t273_print("nextserver");
+	printf("t273 end\n");
+}
+
+/* The name that starts is the one SV_Map checked, though the mod's configs
+   run commands before the game is up (FIX453). Red before under ASAN=1:
+   demomap's name is the command's own argument, which the first command of
+   the configs frees; map and gamemap pass a copy and are green before, by
+   design. Mutant: the copy made after SV_InitGame, as before. */
+TEST(sv_map_keeps_the_checked_name)
+{
+	static const struct
+	{
+		const char *cmd, *name, *next;
+		int state;
+	} cases[] = {
+		{"demomap t453up.dm2", "t453up.dm2", "", ss_demo},
+		{"demomap t453up.dm2+t273b.pcx", "t453up.dm2", "gamemap \"t273b.pcx\"", ss_demo},
+		{"map t453up.pcx", "t453up.pcx", "", ss_pic},
+		{"gamemap t453up.cin+t273b.pcx", "t453up.cin", "gamemap \"t273b.pcx\"", ss_cinematic},
+	};
+	static const char cfg[] = "set t453ran t453no.dm2\nset t453ran t453ot.dm2\n";
+	char out[16384];
+	size_t i;
+
+	t_write_file("data/t453mod/autoexec.cfg", cfg, strlen(cfg));
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		t273_run(t453_child, (void *)cases[i].cmd, out, sizeof(out));
+		T273_HAS(va("t453 state %d name %s\n", cases[i].state, cases[i].name));
+		T273_HAS(va("t273 nextserver \"%s\"", cases[i].next));
+	}
+}
+
 /* Takes a cvar out of the list: a fresh engine has not registered it. */
 static void
 t273_forget(const char *name)
@@ -1096,7 +1169,12 @@ t434_open_files(void)
 	struct stat st;
 	int n = 0;
 
-	T_REQUIRE(d != NULL);
+	T_CHECK(d != NULL);
+
+	if (!d)
+	{
+		return -1;
+	}
 
 	while ((e = readdir(d)) != NULL)
 	{
@@ -1309,7 +1387,13 @@ t434_write_game(const char *filename, qboolean autosave)
 {
 	FILE *f = fopen(filename, "wb");
 
-	T_REQUIRE(f != NULL);
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
 	fprintf(f, "%.*s", (int)maxclients->value, "cccc");
 	fclose(f);
 }
@@ -1318,8 +1402,15 @@ static void
 t434_read_game(const char *filename)
 {
 	struct stat st;
+	const int none = stat(filename, &st);
 
-	T_REQUIRE(stat(filename, &st) == 0);
+	T_CHECK(!none);
+
+	if (none)
+	{
+		return;
+	}
+
 	printf("t434 read %d of %d\n", (int)maxclients->value, (int)st.st_size);
 }
 

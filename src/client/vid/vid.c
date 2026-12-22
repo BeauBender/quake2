@@ -31,7 +31,7 @@
 #include <TargetConditionals.h>
 #endif
 
-#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+#if defined(__APPLE__)
 #include <SDL3/SDL.h>
 #endif
 
@@ -39,6 +39,10 @@
 #include "../../client/header/keyboard.h"
 #include "../../client/header/upscale.h"
 #include "header/refrecord.h"
+
+#if defined(TARGET_OS_OSX) && TARGET_OS_OSX
+#import <AppKit/NSRunningApplication.h>
+#endif
 
 // --------
 
@@ -232,7 +236,7 @@ VID_WritePinFrame(int width, int height, int comp, const unsigned char *data)
 	}
 
 	VID_PinManifest(dir, "%s-%06d.tga %s %dx%d\n", scenario, idx,
-		vid_renderer ? vid_renderer->string : "?", width, height);
+		VID_RunningRenderer(), width, height);
 	return true;
 }
 
@@ -482,8 +486,9 @@ VID_RequestRestart(ref_restart_t rs)
  * iOS only (TASK172; not tvOS or visionOS, where the scene geometry API is unavailable): asks the window scene for an interface orientation,
  * the way a rotation of the device does, so a test can make the window
  * change size or insets with no hand on the device. The system grants only
- * orientations the app supports, so a server's stufftext of it can do no
- * more than a person turning the device.
+ * orientations the app supports. Portrait is one (FIX207), so a request can
+ * resize the window: registered player-only, a server's stufftext of it is
+ * refused.
  */
 static void
 VID_Orientation_f(void)
@@ -1080,6 +1085,93 @@ VID_CheckGameData(void)
 }
 #endif
 
+#if defined(TARGET_OS_OSX) && TARGET_OS_OSX
+/*
+ * True for an app that Launch Services started: a double click, the Dock or
+ * `open`. A start from a terminal, a script or launchd has no launch date
+ * (AppKit's NSRunningApplication.h, launchDate), not even the binary of
+ * an app bundle or a process whose parent is gone.
+ */
+qboolean
+VID_OpenedByFinder(void)
+{
+	return [[NSRunningApplication currentApplication] launchDate] != nil;
+}
+
+typedef struct
+{
+	char *dir;
+	size_t len;
+	dataDirAnswer_t answer;
+} vidDataDir_t;
+
+static void SDLCALL
+VID_DataDirChosen(void *userdata, const char * const *files, int filter)
+{
+	vidDataDir_t *d = userdata;
+
+	(void)filter;
+
+	if (files == NULL)
+	{
+		Com_Printf("The folder chooser failed: %s\n", SDL_GetError());
+		return;
+	}
+
+	if (files[0] == NULL)
+	{
+		d->answer = DATADIR_DECLINED;
+		return;
+	}
+
+	/* One that does not fit is no path at all: it is refused and the
+	   player is asked again. */
+	Q_strlcpy(d->dir, strlen(files[0]) < d->len ? files[0] : "", d->len);
+	d->answer = DATADIR_CHOSEN;
+}
+
+/*
+ * Shows text and, when the player wants to, the folder chooser. An error of
+ * SDL is no answer of the player: DATADIR_FAILED, and the start goes on to
+ * the error it ends in without a window. It is called before SDL is
+ * initialized: the alert may be shown then (SDL_messagebox.h) and makes the
+ * NSApplication the chooser needs. With no window the chooser is modal, so
+ * it has called back when it returns (SDL_cocoadialog.m, runModal).
+ */
+dataDirAnswer_t
+VID_AskDataDir(const char *text, char *dir, size_t len)
+{
+	static const SDL_MessageBoxButtonData buttons[] = {
+		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose Folder..." },
+		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Quit" },
+	};
+	const SDL_MessageBoxData box = {
+		.flags = SDL_MESSAGEBOX_INFORMATION,
+		.title = "Quake II",
+		.message = text,
+		.numbuttons = ARRLEN(buttons),
+		.buttons = buttons,
+	};
+	vidDataDir_t d = { dir, len, DATADIR_FAILED };
+	int button = 0;
+
+	if (!SDL_ShowMessageBox(&box, &button))
+	{
+		Com_Printf("The alert failed: %s\n", SDL_GetError());
+		return DATADIR_FAILED;
+	}
+
+	if (button != 1)
+	{
+		return DATADIR_DECLINED;
+	}
+
+	SDL_ShowOpenFolderDialog(VID_DataDirChosen, &d, NULL, NULL, false);
+
+	return d.answer;
+}
+#endif
+
 /*
  * Initializes the video stuff.
  */
@@ -1100,7 +1192,8 @@ VID_Init(void)
 	Cmd_AddCommand("vid_listmodes", VID_ListModes_f);
 	Cmd_AddCommand("r_listmodes", VID_ListModes_f); // more consistent with r_mode
 #if defined(TARGET_OS_IOS) && TARGET_OS_IOS
-	Cmd_AddCommand("ios_orientation", VID_Orientation_f);
+	Cmd_AddPlayerCommand("ios_orientation", VID_Orientation_f,
+		"ios_orientation: refused from a server's or a demo's text\n");
 #endif
 
 	// Initializes the video backend. This is NOT the renderer

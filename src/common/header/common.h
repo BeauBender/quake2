@@ -396,10 +396,10 @@ void Cbuf_AddPlayerText(const char *text);
 
 qboolean Cbuf_ExecutingServerText(void);
 
-/* true while Cbuf_Execute runs a line that holds any of the server's */
-/* bytes: a command that refuses a server's use refuses it then. */
-/* A line's source is its own bytes', also in a Cbuf_Execute nested */
-/* inside a server line (FIX156). */
+/* true while Cbuf_Execute runs a line of the server's bytes: a command */
+/* that refuses a server's use refuses it then. No line holds bytes of */
+/* both (FIX461), and a line's source is its own bytes', also in a */
+/* Cbuf_Execute nested inside a server line (FIX156). */
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
@@ -569,6 +569,11 @@ cvar_t *Cvar_FullSet(const char *var_name, const char *value, int flags);
 void Cvar_SetValue(const char *var_name, float value);
 
 /* expands value to a string and calls Cvar_Set */
+
+void Cvar_SetByPlayer(const char *var_name, const char *value);
+
+/* Cvar_Set for a value the player chose in a menu: it is the player's */
+/* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
 float Cvar_VariableValue(const char *var_name);
 
@@ -839,6 +844,30 @@ qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
 
+/* The game data folder a player chose on macOS (TASK361): the macOS client
+   and the unit tests only, see src/common/filesystem.c. */
+#define DATADIR_FILE "datadir.path"
+
+typedef enum
+{
+	DATADIR_CHOSEN,   /* the player chose a folder */
+	DATADIR_DECLINED, /* the player quit or cancelled */
+	DATADIR_FAILED    /* the window could not be shown */
+} dataDirAnswer_t;
+
+/* Asks the player for a folder. dir is set only for DATADIR_CHOSEN. */
+typedef dataDirAnswer_t (*fsAskDataDir_t)(const char *text, char *dir, size_t len);
+
+qboolean FS_ReadDataDir(char *dir, size_t len);
+qboolean FS_WriteDataDir(const char *dir);
+qboolean FS_FindGameData(void);
+dataDirAnswer_t FS_AskGameData(fsAskDataDir_t ask);
+void FS_ChooseGameData(qboolean (*opened)(void), fsAskDataDir_t ask);
+
+/* src/client/vid/vid.c, the macOS client only */
+qboolean VID_OpenedByFinder(void);
+dataDirAnswer_t VID_AskDataDir(const char *text, char *dir, size_t len);
+
 /* a null buffer will just return the file length without loading */
 /* a -1 length is not present */
 
@@ -848,6 +877,7 @@ void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
 qboolean FS_CreatePathTry(const char *path);
 qboolean FS_CreatePathTryKept(const char *path, size_t *there);
+qboolean FS_CreatePathTryNamed(const char *path, size_t *there);
 qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
 void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);

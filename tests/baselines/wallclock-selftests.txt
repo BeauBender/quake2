@@ -9,7 +9,7 @@ scripts/ios-device.sh sleep 5
 scripts/ios-sim.sh SECONDS 5
 scripts/ios-sim.sh date+%s 2
 scripts/ios-sim.sh ps 9
-scripts/ios-sim.sh sleep 27
+scripts/ios-sim.sh sleep 30 # 3 are FIX207's: the smoke's poll of the engine's log for a turn, which ends on the turn's line or the run's deadline, the settle after it (0 s in the self-test), and the fake app's loop, which stands for smoke.cfg's own and ends on the script's quit
 scripts/pins.sh SECONDS 4
 scripts/pins.sh sleep 3
 tests/check-bench-entry.sh ps 25
@@ -50,7 +50,7 @@ tests/check-sdl-dynapi.sh alarm 1 # bounds each engine run, which should quit at
 tests/check-static-modules.sh date+%s 2
 tests/check-stop-invariants.sh date+%s 1
 tests/check-stop-invariants.sh ps 3
-tests/check-stop-invariants.sh sleep 10
+tests/check-stop-invariants.sh sleep 13 # FIX481: a stand-in check and a stand-in wait outside the hook's loop, which the time limits must pass and refuse; waiting is what the cases show
 tests/check-supervise.sh SECONDS 2
 tests/check-unit-sanitizers.sh date+%s 2
 tests/check-upscale-metalfx.sh alarm 1

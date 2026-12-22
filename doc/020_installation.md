@@ -221,6 +221,9 @@ The game data is searched for, in this order, in:
   commandline argument.
 - A systemwide directory, if the build set one (`WITH_SYSTEMWIDE`, see the
   [Packaging Guide](070_packaging.md)).
+- On macOS, the folder chosen in the app's window (see
+  [A macOS app bundle](#a-macos-app-bundle-and-game-mode)), only when none
+  of the above has the game data.
 
 Mods given with the `game` cvar are searched before *baseq2/*.
 
@@ -451,6 +454,18 @@ executable, and never removes the bundle. `make clean`
 removes *build/* and the bundle with it, including anything `-portable`
 wrote there.
 
+Opened with a double click, the app needs no option: when it finds no game
+data it says so and offers to choose the folder that *baseq2/* is in. A
+folder is refused when it has no *baseq2/pak0.pak*, or when that file is not
+a pack file, and Quit or Cancel ends the app. The choice is saved in *datadir.path* in the home directory (one line,
+the path; delete the file to forget it) and is used by every later start
+that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
+`-portable` or as a dedicated server. Nothing is written to the chosen
+folder. Choose a folder that holds Quake II only: every folder in it can be
+loaded as a mod, and a mod runs code. The window opens only for a start
+through the Finder, the Dock or `open` without arguments; from a terminal or
+a script, missing data is an error message, as before.
+
 `MACOS_BUNDLE_ID` sets the bundle identifier. `MACOS_MIN` (default 14.0) is
 the oldest macOS the bundle is built for: the engine, SDL, the game, the
 renderer and its shaders are compiled for it, and the Info.plist names it.
@@ -490,7 +505,9 @@ reached the console, that the simulator's screenshot of the screen
 is that frame pixel for pixel (on the Apple TV and the Apple Vision Pro
 the screen's safe area is; so a stretched, cropped or
 shifted picture fails), and that the app quit through its own quit
-path. It writes the build and the logs to
+path. On an iPhone or iPad the app must also open in portrait, as a new
+simulator is held, and follow a turn to landscape and back with no
+restart of the video. It writes the build and the logs to
 DIR, which must be outside the checkout; the app's data and write
 directory is *Documents/* in its data container (see below). The simulator's
 Metal device reports no Apple GPU family; in the simulator only,
@@ -809,35 +826,51 @@ shows a d-pad at the lower left and OK and Back at the lower right
 instead: they press the d-pad and the confirm and back buttons of the
 virtual gamepad, which the menus read as they read a controller. The
 console button is there too; it raises the on-screen keyboard, which is
-shown only while text is typed. The size and the side of the controls are
-the "touch size" and "left-handed" items of the controller page of the
-controls menu. Elsewhere `in_touch` does nothing, and the three items are
-greyed.
+shown only while text is typed.
 
-A window that is taller than it is wide has a layout of its own. The two
-sticks are side by side at the bottom, each half the width. Above them
-fire, jump and use item stand in a column at the right edge, and crouch
-and next weapon at the left edge, which leaves the middle third of the
-width free of them. Menu and console stay at the top, the d-pad, OK and
-Back at the bottom, and "left-handed" mirrors it all.
+A menu item can also be tapped. That opens it, moves a slider one step
+towards the finger, or puts a list on its next choice (after the last the
+first), and makes a text field the current one. A tap beside the items does
+nothing, and neither does a finger that moves more than 10 points before it
+lifts, or that was down before the page was shown, or before a warning that
+the item ends the game was. While a message box is up a tap closes it and
+does nothing else, and a finger that was down when it opened or went does
+nothing. While a key is waited for in the controls menus a tap
+ends the wait and binds nothing. When a saved game is about to be deleted, a
+tap on it is yes and one anywhere else is no. A tap with a Pencil acts as
+Enter on the current item, not on the one touched. The rows of a menu are
+small on a phone; `r_menuscale` makes them larger.
 
-The controls are shown only while touch is the only input. While a
-hardware keyboard is connected they are not drawn in the game, the console
-or a chat message, and a touch there does nothing; a menu still has its
-d-pad, OK and Back. A physical controller is used instead of them, and
-then they are not drawn anywhere. Both count from the moment they are
-connected, at the start or later, and the controls come back without a
-restart when the last of them is disconnected. A control that is held when
-they go is released, and a finger that is down when they come back has to
-be lifted first.
+The size and the side of the controls are the "touch size" and "left-handed"
+items of the controller page of the controls menu. Elsewhere `in_touch` does
+nothing, and the three items are greyed.
+
+When the safe area (the part of the screen clear of the sensor housing, the
+rounded corners and the home indicator) is taller than it is wide, the
+controls have a layout of their own. The two sticks are side by side at the
+bottom, each half the width. Above them fire, jump and use item stand in a
+column at the right edge, and crouch and next weapon at the left edge, which
+leaves the middle third of the width free of them. Menu and console stay at
+the top, the d-pad, OK and Back at the bottom, and "left-handed" mirrors it
+all.
+
+The controls are shown only while touch is the only input. While a hardware
+keyboard is connected they are not drawn in the game, the console or a chat
+message, and a touch there does nothing; a menu still has its d-pad, OK and
+Back, and its items can be tapped. A physical controller is used instead of
+them, and then they are not drawn anywhere and a tap does nothing. Both
+count from the moment they are connected, at the start or later, and the
+controls come back without a restart when the last of them is disconnected.
+A control that is held when they go is released, and a finger that is down
+when they come back has to be lifted first.
 
 The "touch controls" item of the controller page turns them off and on at
 once. While they are off and no keyboard or controller is connected, the
 menu button stays in the game and the menus keep their d-pad, OK and Back,
-so they can always be turned on again. While a scoreboard, the help computer
-or the inventory is up, the menu button's first press puts it away, and
-ends a deathmatch intermission once it has lasted five seconds; if it is
-still up, the next press opens the menu.
+and take taps, so they can always be turned on again. While a scoreboard,
+the help computer or the inventory is up, the menu button's first press puts
+it away, and ends a deathmatch intermission once it has lasted five seconds;
+if it is still up, the next press opens the menu.
 
 A hardware keyboard works with nothing to configure: the keys are those of
 the game's own *default.cfg*, and of *config.cfg* once there is one, as on
@@ -853,11 +886,12 @@ load from the menu, or bind their commands to other keys.
 A trackpad or a mouse on an iPad turns the view, and a click is a mouse
 button, as on a desktop. The pointer is hidden in the game. In a menu it is
 shown, and a click anywhere is Enter on the current item, as on a Mac; the
-on-screen d-pad, OK and Back take fingers only. With the whole screen, iPadOS
-can lock the pointer, and the view turns without end. Where it does not, as
-in a smaller window, the game follows the mouse's own movement if iPadOS
-passes it on, and else the hidden pointer: the view then turns until the
-pointer reaches the edge (*docs/runbook/FIX374.md*).
+on-screen d-pad, OK and Back, and the items by their place, take fingers
+only. With the whole screen, iPadOS can lock the pointer, and the view turns
+without end. Where it does not, as in a smaller window, the game follows the
+mouse's own movement if iPadOS passes it on, and else the hidden pointer:
+the view then turns until the pointer reaches the edge
+(*docs/runbook/FIX374.md*).
 
 #### The iPhone Duo
 
@@ -875,7 +909,8 @@ the bottom go in as far. The view is never narrower than `fov` across, so
 in a tall window the whole 4:3 view stays in the picture and more shows
 above and below it (*docs/runbook/TASK172.md*). The same path runs on an
 iPad when the home indicator's inset moves after a turn between the two
-landscape orientations.
+landscape orientations, and on an iPhone or iPad turned to portrait and
+back (*docs/runbook/FIX207.md*).
 
 On 2026-12-19 the iPhone Duo simulator with iOS 27.3 was unfolded and then
 folded with the game running, through Xcode 27.3's device tools. The game
@@ -887,6 +922,5 @@ Not supported yet:
 
 * A fold has not been shown on a real device (card
   [#1182](https://github.com/BeauBender/quake2/issues/1182)).
-* The app does not turn to portrait. *Info.plist* lists the two landscape
-  orientations and the view controller allows only the window's own aspect
-  (card [#795](https://github.com/BeauBender/quake2/issues/795)).
+* A turn of a real iPhone or iPad to portrait has not been shown, only the
+  simulator's.
