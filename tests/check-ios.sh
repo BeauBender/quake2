@@ -835,6 +835,7 @@ mkdir -p "${tmp:?}/dev/scripts/bench/core" "${tmp:?}/dev/stuff/ios"
 cp -R scripts/lib "${tmp:?}/dev/scripts/"
 cp scripts/bench/core/common.sh "${tmp:?}/dev/scripts/bench/core/"
 cp -R stuff/ios/profile-app "${tmp:?}/dev/stuff/ios/"
+cp Makefile "${tmp:?}/dev/" # the self-test takes the rules for the app's folder from it
 # the resolved scratch directory: behind a link (/var) a path that a mutant
 # prints is named by another message of the self-test
 devtmp=$(cd "${tmp:?}" && pwd -P)

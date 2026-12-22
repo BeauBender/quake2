@@ -10,6 +10,9 @@
 #
 # The app is the bundle "make ios IOS_SDK=iphoneos" leaves unsigned,
 # build/ios-iphoneos/release/Quake2.app (--app DIR or IOS_APP for another).
+# DEBUG, ASAN, UBSAN and IOS_ROOT, in the environment or in config.mk, make
+# "make" write it elsewhere: a deploy that builds takes the app its build
+# names; every other run, "deploy --skip build" too, takes the path above.
 #
 # sign: NAME is a signing identity the owner's login keychain holds (an
 # "Apple Development" certificate and its key), FILE a development
@@ -54,8 +57,10 @@
 # plain value, no make text): IOS_BUNDLE_ID, IOS_DATA, IOS_TEAM, IOS_DEVICE,
 # IOS_PROFILE, IOS_SIGN_IDENTITY. --app names an app that is built already, so
 # the build is left out. The values, the device and the profile are checked
-# before the build. The values are not printed, and nothing is removed from
-# the device.
+# before the build. The app it signs is the one of the Makefile's line
+# "===> APP <path>" in the build's output, and without that line it ends
+# before it signs (FIX485). The values are not printed, and nothing is
+# removed from the device.
 #
 # sign removes the quake2.cstemp that a killed codesign leaves in the bundle,
 # which would break the next signature (docs/runbook/TASK329.md).
@@ -166,12 +171,14 @@ on_signal()
 }
 
 # shown <path>: the path as messages print it: relative to the repository
-# when it is in it, its last component otherwise
+# when it is in it, its last component otherwise (and when a ".." may lead
+# out of it)
 shown()
 {
 	local p=$1
 	while [ "$p" != "${p%/}" ]; do p=${p%/}; done
 	case $p in
+	*/../*) printf '%s\n' "${p##*/}" ;;
 	"$repo"/*) printf '%s\n' "${p#"$repo"/}" ;;
 	*) printf '%s\n' "${p##*/}" ;;
 	esac
@@ -474,10 +481,10 @@ EOF
 	# its Makefile, for the fake make: the real one's own lines for the folder the app goes to and for the start of
 	# the rule "ios", which names the app, so that a change there which the script does not follow is red here
 	{
-		printf '%s\n' '-include config.mk' 'BUILDROOT := build'
-		sed -n -e '/^# ASAN includes DEBUG$/,/^# -*$/p' -e '/^ifeq (\$(origin IOS_ROOT)/,/^ifeq (\$(call ios_path_ok/{/path_ok/!p;}' \
-			-e '/^IOS_APP := /p' -e '/^ios: /,/mkdir/{s/^ios: .*/ios:/;p;}' "$repo/Makefile"
-		printf '\t%s\n' "cp -R ../person.app/. '\$(IOS_APP)'"
+		printf '%s\n' '-include config.mk' 'BUILDROOT := build' &&
+			sed -n -e '/^# ASAN includes DEBUG$/,/^# -*$/p' -e '/^ifeq (\$(origin IOS_ROOT)/,/^ifeq (\$(call ios_path_ok/{/path_ok/!p;}' \
+				-e '/^IOS_APP := /p' -e '/^ios: /,/mkdir/{s/^ios: .*/ios:/;p;}' "$repo/Makefile" &&
+			printf '\t%s\n' "cp -R ../person.app/. '\$(IOS_APP)'"
 	} > "$sroot/repo/Makefile" || die "cannot make the scratch Makefile"
 	# the scratch root as the script sees it (pwd -P); no message names it
 	sroot_p=$(cd "$sroot" && pwd -P) || die "cannot resolve the scratch root"
@@ -1399,11 +1406,22 @@ choose_profile()
 	echo "ios-device: the profile is valid until $profile_end"
 }
 
+# do_build: app becomes the bundle that make says it wrote, relative to the
+# repository or absolute: only the Makefile knows where DEBUG, ASAN, UBSAN and
+# IOS_ROOT put it. Its rule "ios" names the bundle and makes it anew each time.
 do_build()
 {
+	local built
 	if ! bounded "$build_s" "${tmp:?}/build.out" make -C "$repo" -j"$(sysctl -n hw.ncpu)" ios IOS_SDK=iphoneos "IOS_BUNDLE_ID=$IOS_BUNDLE_ID"; then
 		failed "${tmp:?}/build.out" "make ios IOS_SDK=iphoneos failed"
 	fi
+	built=$(sed -n 's/^===> APP //p' "${tmp:?}/build.out" | tail -n 1)
+	case $built in
+	'') die "make ios IOS_SDK=iphoneos ended well, but did not say which app it wrote: nothing is signed" ;;
+	/*) app=$built ;;
+	*) app=$repo/$built ;;
+	esac
+	appn=$(shown "$app")
 	echo "ios-device: built $appn"
 }
 
