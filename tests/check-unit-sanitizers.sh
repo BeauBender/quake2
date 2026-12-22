@@ -76,6 +76,10 @@ cp -R tests/unit "${tree:?}/tests/"
 cp -R tests/pins/unit "${tree:?}/tests/pins/"
 mkdir -p "${tree:?}/tests/baselines"
 cp tests/baselines/player-only-commands.txt "${tree:?}/tests/baselines/"
+# the two documents that vidapply_the_documents_say_the_rule compares with the menu's rule (TASK335)
+mkdir -p "${tree:?}/doc" "${tree:?}/docs/menus"
+cp doc/040_cvarlist.md "${tree:?}/doc/"
+cp docs/menus/AUDIT.md "${tree:?}/docs/menus/"
 
 jobs=$(sysctl -n hw.ncpu 2> /dev/null || nproc 2> /dev/null || echo 4)
 case $jobs in '' | *[!0-9]*) jobs=4 ;; esac
