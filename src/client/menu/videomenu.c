@@ -587,6 +587,7 @@ ApplyList(menulist_s *list, viditem_t id)
 }
 
 static qboolean s_slider_waits;   /* a slider's value, written at once, that the renderer takes at its next start */
+static float s_mode_runs;         /* r_mode as the renderer started with it (VID_MenuInit) */
 static qboolean PresentationApply(void);
 static int GfxChosen(void);
 static void GfxSave(int p);
@@ -597,7 +598,6 @@ static void
 ApplyChanges(void *unused)
 {
 	qboolean restart = false;
-	const float old_mode = r_mode->value;
 	/* TASK354: a preset the player chose; their own values are kept first, before any item writes */
 	const int gfx = GfxChosen();
 
@@ -670,9 +670,9 @@ ApplyChanges(void *unused)
 		}
 	}
 
-	/* the mode item asks for a restart at every "apply"; with a preset only when it changed the mode, or when a
-	   slider waits for one (FIX444) */
-	if (!(s_mode_list.generic.flags & QMF_GRAYED) && (gfx < 0 || r_mode->value != old_mode || s_slider_waits))
+	/* the mode item asks for a restart at every "apply"; with a preset only when the renderer runs another mode, or
+	   when a slider waits for one (FIX444) */
+	if (!(s_mode_list.generic.flags & QMF_GRAYED) && (gfx < 0 || r_mode->value != s_mode_runs || s_slider_waits))
 	{
 		restart = true;
 	}
@@ -2333,8 +2333,25 @@ GfxSave(int p)
 	Cvar_Set(VIDGFX_SAVED_CVAR, text);   /* archived by M_Init, saved with the configuration */
 }
 
+/* the preset the save names; -1 for none: a player can type any text there */
+static int
+GfxApplied(const char *saved)
+{
+	const size_t n = strlen(GFX_APPLIED);
+
+	return (!strncmp(saved, GFX_APPLIED, n) && saved[n] >= '0' && saved[n] < '0' + VIDGFX_COUNT &&
+		(!saved[n + 1] || saved[n + 1] == ' ')) ? saved[n] - '0' : -1;
+}
+
+static qboolean
+GfxSame(const char *have, const char *v)
+{
+	return have[0] && fabs(atof(have) - atof(v)) < 1e-4;
+}
+
 /* writes value v, the preset's or the player's own, to row i's cvar when it differs, or when a server wrote the
-   one there: it is the player's choice now, and saved (FIX426); with again set, nothing where it differs. True when
+   one there: it is the player's choice now, and saved (FIX426). With again set, v was chosen before: only where the
+   number is there, and was there before the server wrote it, for else the player had left it (FIX444). True when
    the renderer needs a restart for v: v is new, or was written after the renderer started (VID_MenuInit), whoever
    wrote it (FIX444). A value put back to the one it started with counts too: it may have loaded files in between. */
 static qboolean
@@ -2349,13 +2366,13 @@ GfxWrite(int i, const char *v, qboolean again)
 		return false;
 	}
 	var = Cvar_FindVar(r->cvar);
-	same = Cvar_VariableString(r->cvar)[0] && fabs(Cvar_VariableValue(r->cvar) - atof(v)) < 1e-4;
+	same = GfxSame(Cvar_VariableString(r->cvar), v);
 	if (again && !same)
 	{
 		return false;
 	}
 	restart = r->restart && (!same || (var && var->modified));
-	if (!same || Cvar_ServerWrote(r->cvar))
+	if (!same || (Cvar_ServerWrote(r->cvar) && (!again || GfxSame(Cvar_ServerReplaced(r->cvar), v))))
 	{
 		Cvar_SetByPlayer(r->cvar, v);
 	}
@@ -2377,16 +2394,13 @@ GfxApply(int p, qboolean again)
 	return restart;
 }
 
-/* "apply" with no preset chosen: when the one in force is the one the player applied last, not one that a server's
-   values make up, the values of it that a server wrote again, in any spelling, are the player's (FIX444) */
+/* "apply" with no preset chosen: when the one in force is the one the player applied last, the values of it that a
+   server wrote again over the same number, in any spelling, are the player's (FIX444) */
 static qboolean
 GfxReclaim(void)
 {
-	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
-
 	return !(s_gfx_list.generic.flags & QMF_GRAYED) &&
-		!strncmp(saved, GFX_APPLIED, strlen(GFX_APPLIED)) && atoi(saved + strlen(GFX_APPLIED)) == s_gfx_opened &&
-		GfxApply(s_gfx_opened, true);
+		GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR)) == s_gfx_opened && GfxApply(s_gfx_opened, true);
 }
 
 static void
@@ -2420,10 +2434,13 @@ static void
 GfxMenu_Rules(void)
 {
 	const int mask = MetalModeMask();
+	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
 
-	RTSetRule(&s_gfx_restore.generic, Cvar_VariableString(VIDGFX_SAVED_CVAR)[0] ?
-		(vidrule_t){ 1, "brings back your values from before" } :
-		(vidrule_t){ 0, "nothing saved: no preset applied yet" });
+	/* a save of the preset's word alone: not greyed, for the player's values are kept again once it is empty */
+	RTSetRule(&s_gfx_restore.generic, !saved[0] ? (vidrule_t){ 0, "nothing saved: no preset applied yet" } :
+		(!strncmp(saved, GFX_APPLIED, strlen(GFX_APPLIED)) && !strchr(saved, ' ')) ?
+		(vidrule_t){ 1, "none of yours kept: empties the save" } :
+		(vidrule_t){ 1, "brings back your values from before" });
 	if (!(mask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)))
 	{
 		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "no MetalFX scaler on this device" });
@@ -3363,8 +3380,8 @@ VideoMenu_Init(void)
  * VIDEO MENU
  */
 
-/* The renderer calls this as it starts (ri.Vid_MenuInit), once it registered its cvars. A preset's restart setting
-   that is written from here on is not the one it runs (GfxWrite); no renderer reads the flag of one. */
+/* The renderer calls this as it starts (ri.Vid_MenuInit), once it registered its cvars and set its mode. A preset's
+   restart setting that is written from here on is not the one it runs (GfxWrite); no renderer reads the flag of one. */
 void
 VID_MenuInit(void)
 {
@@ -3379,7 +3396,8 @@ VID_MenuInit(void)
 		}
 	}
 	s_slider_waits = false;
-	VideoMenu_Init();
+	VideoMenu_Init();   /* registers r_mode */
+	s_mode_runs = r_mode->value;
 }
 
 void

@@ -513,6 +513,34 @@ TEST(gfx_restart_of_the_mode_item)
 	gs_teardown();
 }
 
+/* r_mode typed after the renderer started: the mode item shows it, and the preset asks for the restart that it still
+   waits for; the mode it runs, put back, asks for none */
+TEST(gfx_restart_for_a_mode_typed_after_the_start)
+{
+	static const char *const typed[] = { "7", "4" };
+
+	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
+	for (size_t k = 0; k < ARRLEN(typed); k++)
+	{
+		Cvar_Set("r_mode", "4");
+		gs_running(VIDGFX_QUALITY);
+		gs_set(false, "r_metalfx_scale", "0.5");
+		gs_line(false, "set r_mode 7\n");
+		gs_line(false, va("set r_mode %s\n", typed[k]));
+		gs_apply(VIDGFX_QUALITY);
+		T_EQ_STR(Cvar_VariableString("r_mode"), typed[k]);
+		T_EQ_INT(gs_restarts(), !k);
+
+		/* the restart is made */
+		gs_start();
+		gs_set(false, "r_metalfx_scale", "0.5");
+		gs_apply(VIDGFX_QUALITY);
+		T_EQ_INT(gs_restarts(), 0);
+	}
+	Cvar_Set("r_mode", "4");
+	gs_teardown();
+}
+
 /* a restart setting that a server, or the player, wrote after the renderer started with another value: the preset
    that holds the same value, or "restore my settings", asks for the restart that was not made */
 TEST(gfx_restart_for_a_value_the_renderer_does_not_run)
@@ -570,6 +598,9 @@ TEST(gfx_kept_settings_are_never_a_presets)
 		T_CHECK(!VidRules_GfxSavedValue(Cvar_VariableString(VIDGFX_SAVED_CVAR), i, v, sizeof(v)));
 	}
 	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "preset=0");
+	M_Menu_Video_f();
+	gs_item("preset actions...", true);
+	T_EQ_STR(gs_item("restore my settings", false)->statusbar, "none of yours kept: empties the save");
 	gs_restore();
 	T_CHECK(GfxInForce() == VIDGFX_PERFORMANCE);
 
@@ -579,7 +610,8 @@ TEST(gfx_kept_settings_are_never_a_presets)
 	gs_apply(VIDGFX_QUALITY);
 	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "preset=2 r_presentation=0 r_metalfx=2 r_metalfx_scale=0.5 "
 		"r_rt_denoiser=1 r_anisotropic=16 r_md5=0 r_retexturing=0 r_hdr=1");
-	gs_restore();
+	gs_restore();   /* its menu stays: the text it showed */
+	T_EQ_STR(gs_item("restore my settings", false)->statusbar, "brings back your values from before");
 	T_EQ_STR(gs_saved("r_hdr"), "1");
 	T_EQ_STR(gs_saved("r_md5"), "0");
 	gs_teardown();
@@ -615,6 +647,129 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 	T_EQ_STR(gs_saved("r_anisotropic"), "8");
 	T_EQ_STR(gs_saved("r_retexturing"), GS_UNSAVED);
 	T_EQ_STR(gs_saved("r_hdr"), "0");
+	gs_teardown();
+}
+
+/* the player applied Balanced, set cv to a value of their own, and a server wrote the preset's number over it: the
+   item reads Balanced again, and "apply" does not make the server's value the player's */
+static void
+gs_left(const char *cv, const char *own)
+{
+	const char *want = VidRules_GfxValue(VIDGFX_BALANCED, gs_row(cv), 1);
+
+	gs_setup();
+	gs_apply(VIDGFX_BALANCED);
+	gs_start();
+	gs_set(false, cv, own);
+	T_CHECK(GfxInForce() == VIDGFX_CUSTOM);
+	gs_set(true, cv, want);
+	gs_apply(VIDGFX_CUSTOM);
+	T_EQ_INT(s_gfx_opened, VIDGFX_BALANCED);
+	T_EQ_STR(gs_saved(cv), GS_UNSAVED);
+}
+
+TEST(gfx_apply_leaves_a_row_set_by_hand)
+{
+	gs_left("r_md5", "0");
+	gs_left("r_presentation", "0");
+	gs_left("r_hdr", "1");
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		gs_left(VidRules_GfxRow(i)->cvar, "0.25");
+	}
+
+	/* by the page's item, not a line */
+	gs_setup();
+	gs_apply(VIDGFX_BALANCED);
+	M_Menu_Video_f();
+	Menu_SlideItem((gs_item("aniso filtering", false), gs_menu), -1);
+	gs_item("apply", true);
+	T_EQ_STR(gs_saved("r_anisotropic"), "8");
+	gs_set(true, "r_anisotropic", "16");
+	gs_apply(VIDGFX_CUSTOM);
+	T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+	gs_teardown();
+}
+
+TEST(gfx_apply_leaves_every_row_set_by_hand)
+{
+	gs_setup();
+	gs_apply(VIDGFX_BALANCED);
+	gs_start();
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		gs_set(false, VidRules_GfxRow(i)->cvar, "0.25");
+	}
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		gs_set(true, VidRules_GfxRow(i)->cvar, VidRules_GfxValue(VIDGFX_BALANCED, i, 1));
+	}
+	gs_apply(VIDGFX_CUSTOM);
+	T_EQ_INT(s_gfx_opened, VIDGFX_BALANCED);
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		T_EQ_STR(gs_saved(VidRules_GfxRow(i)->cvar), GS_UNSAVED);
+	}
+	gs_teardown();
+}
+
+/* the value before the first of a server's lines counts, not the one before its last */
+TEST(gfx_apply_leaves_a_console_write)
+{
+	gs_left("r_metalfx_scale", "0.9");
+
+	for (int own = 0; own < 2; own++)
+	{
+		gs_setup();
+		gs_apply(VIDGFX_BALANCED);
+		gs_set(false, "r_metalfx_scale", own ? "0.9" : "0.50");
+		gs_set(true, "r_metalfx_scale", own ? "0.5" : "0.9");
+		gs_set(true, "r_metalfx_scale", "0.3");
+		gs_set(true, "r_metalfx_scale", "0.500");
+		gs_apply(VIDGFX_CUSTOM);
+		T_EQ_STR(gs_saved("r_metalfx_scale"), own ? GS_UNSAVED : "0.5");
+	}
+
+	/* the page's item between two of them: what the server replaced last is not the preset's number any more */
+	gs_setup();
+	gs_apply(VIDGFX_BALANCED);
+	gs_set(true, "r_anisotropic", "4");
+	M_Menu_Video_f();
+	Menu_SlideItem((gs_item("aniso filtering", false), gs_menu), 1);
+	gs_item("apply", true);
+	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "8");
+	gs_set(true, "r_anisotropic", "16");
+	gs_apply(VIDGFX_CUSTOM);
+	T_EQ_INT(s_gfx_opened, VIDGFX_BALANCED);
+	T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+	gs_teardown();
+}
+
+/* only "preset=" and the one digit of a preset name one; the player can type any text there */
+TEST(gfx_apply_reads_a_strict_preset_word)
+{
+	static const struct { const char *save; int names; } saves[] = {
+		{ "preset=0", 0 }, { "preset=1", 1 }, { "preset=1 ", 1 }, { "preset=2 r_hdr=1", 2 },
+		{ "preset=", -1 }, { "preset= 1", -1 }, { "preset= r_hdr=1", -1 }, { "preset=3", -1 }, { "preset=99", -1 },
+		{ "preset=1x", -1 }, { "preset=01", -1 }, { "preset=-0", -1 }, { "preset=+1", -1 }, { "preset=.", -1 },
+		{ "preset", -1 }, { "preset 1", -1 }, { "r_hdr=1 preset=1", -1 }, { "preset=18446744073709551617", -1 },
+	};
+
+	for (size_t k = 0; k < ARRLEN(saves); k++)
+	{
+		T_EQ_INT(GfxApplied(saves[k].save), saves[k].names);
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			gs_running(p);
+			Cvar_Set(VIDGFX_SAVED_CVAR, saves[k].save);
+			gs_line(true, va("set r_anisotropic %s.0\n", VidRules_GfxValue(p, gs_row("r_anisotropic"), 1)));
+			T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+			gs_apply(VIDGFX_CUSTOM);
+			T_EQ_INT(s_gfx_opened, p);
+			T_EQ_STR(gs_saved("r_anisotropic"),
+				(saves[k].names == p) ? VidRules_GfxValue(p, gs_row("r_anisotropic"), 1) : GS_UNSAVED);
+		}
+	}
 	gs_teardown();
 }
 

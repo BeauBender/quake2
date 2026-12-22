@@ -592,6 +592,11 @@ qboolean Cvar_ServerWrote(const char *var_name);
 /* player's text has not written it since (FIX158): vstr queues it */
 /* as server text, and a line that expands it with $ is the server's. */
 
+const char *Cvar_ServerReplaced(const char *var_name);
+
+/* the value such a server line replaced, the first of them; "" if none */
+/* is known (FIX444): a menu asks it whether the player had the number */
+
 char *Cvar_CompleteVariable(char *partial);
 
 /* attempts to match a partial variable name for command line completion */

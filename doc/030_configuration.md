@@ -89,10 +89,11 @@ The table of their values is in [the cvar list](040_cvarlist.md), at
 other item of the page, and starts one `vid_restart` only when it is
 needed: for a value marked "restart" in the table that changed, or that
 was written (in the console, by a server) since the renderer started, so
-that the renderer may still run another one, or for another item of the
-page that you changed. The other values show in the next frames. The item
-reads Custom while any of the preset's values differs, and a preset is
-never chosen for you: until you choose one, nothing is written.
+that the renderer may still run another one, for a video mode that is
+not the one it runs, or for another item of the page that you changed.
+The other values show in the next frames. The item reads Custom while any
+of the preset's values differs, and a preset is never chosen for you:
+until you choose one, nothing is written.
 
 `r_md5` and `r_retexturing` draw the re-release's models and the
 upscaled textures where their files are there, and the stock ones
@@ -106,10 +107,12 @@ are kept in `vid_preset_saved`. "preset actions..." holds "restore my
 settings", which writes them back (and a `vid_restart` if one is needed)
 and empties the save, so the next preset keeps your values again. A
 value a server had written is not yours and is not kept, so that setting
-stays at the preset's value, also when that is every one of them. While
-the preset you applied last is in force, "apply" also takes back a value
-of it that a server wrote over with the same number, so that it is
-saved. "fit to this Mac", with a preset in force, runs the settings
+stays at the preset's value, also when that is every one of them: "restore
+my settings" then says that none of yours was kept, and only empties the
+save. While the preset you applied last is in force, "apply" also takes
+back a value of it that a server wrote over with the same number, so that
+it is saved; where you had set another number before the server did, it
+does not. "fit to this Mac", with a preset in force, runs the settings
 optimizer (above) on the view's size alone: it sets `optimize_rank` to
 `resolution` for its run (and puts your own rank back once the run has
 read it, unless a server wrote the rank), says first that it ends the
