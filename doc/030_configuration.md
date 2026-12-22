@@ -80,10 +80,11 @@ shadow too unless `r_rt_direct_models` is `0`, and, where the view is
 drawn smaller than the window, the scaler: AI upscaling and denoising are
 then tried at full size only. Under Ray traced a device without the
 temporal scaler gets no upscaling and no denoising tried at any size,
-because the presentation then runs no scaler. With `r_rt_denoiser 2`
-the denoised scaler runs while a ray-traced effect is on, so denoising
-is not tried and AI upscaling only once the search has turned every
-effect off; the report then says "set by the denoiser".
+because the presentation then runs no scaler. With `r_rt_denoiser 2` on a
+device that has the denoised scaler, that scaler runs while a ray-traced
+effect is on, so denoising is not tried and AI upscaling only once the
+search has turned every effect off; the report then says "set by the
+denoiser".
 
 
 ### Graphics presets

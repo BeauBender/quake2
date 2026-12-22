@@ -287,8 +287,9 @@ one rule, a coupled move, and not a second ladder:
    sets no `r_metalfx`, `upscale` and `denoise` have no step, and rules 1
    and 3 do not apply: the presentation's scaler is there whatever
    `r_metalfx` is. The same holds for `r_rt_denoiser 2` while a ray-traced
-   effect is on (FIX474); `denoise` then has no step in the whole run, and
-   `upscale` has its steps once `rt` has turned the last effect off.
+   effect is on, on a device that has the denoised scaler (FIX474);
+   `denoise` then has no step in the whole run, and `upscale` has its steps
+   once `rt` has turned the last effect off.
 
 Why a coupled move, and not one joint ladder over (`r_metalfx_scale`,
 `r_metalfx`): the player ranks priorities, and a joint ladder would merge
@@ -423,7 +424,8 @@ Which cvars that is comes from the renderer's own table
 search turns, so a row added there needs no change in `optsearch.c`
 (FIX449). A presentation that traces rays decides nothing on a device that
 cannot: the renderer draws Stock there, and so the search tries what it
-tries under Stock.
+tries under Stock. The gun shadow, which has no row, is left untried under
+Ray traced too, unless `r_rt_direct_models` is `0` (FIX474).
 
 The scaler under Ray traced depends on the view's size (`rm_pres_fx` in
 `rm_rtgate.c`; the menu's copy, `VidRules_MetalFXDecided`, is what the
