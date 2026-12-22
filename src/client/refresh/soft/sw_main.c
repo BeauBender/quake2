@@ -55,6 +55,13 @@ qboolean	fastmoving;
    are not a whole world's. Only R_EdgeDrawing uses them again. */
 static oldrefdef_t	depth_refdef;
 static qboolean	depth_valid;
+/* and the brush models in that world */
+static struct
+{
+	const model_t	*model;
+	vec3_t	origin, angles;
+} depth_bmodels[MAX_ENTITIES];
+static int	depth_numbmodels;
 static qboolean	palette_changed;
 static byte	raw_palette[256 * 4]; /* the last one set, without the gamma */
 
@@ -1103,7 +1110,7 @@ R_DrawBEntitiesOnList
 static void
 R_DrawBEntitiesOnList (void)
 {
-	int		i, clipflags;
+	int		i, clipflags, n = 0;
 	vec3_t		oldorigin;
 	vec3_t		mins, maxs;
 	float		minmaxs[6];
@@ -1141,6 +1148,19 @@ R_DrawBEntitiesOnList (void)
 		if (!topnode)
 			continue;	// no part in a visible leaf
 
+		/* a door that moved: the depth of its old place is wrong */
+		if (depth_bmodels[n].model != currentmodel ||
+			!VectorCompare(depth_bmodels[n].origin, currententity->origin) ||
+			!VectorCompare(depth_bmodels[n].angles, currententity->angles))
+		{
+			depth_bmodels[n].model = currentmodel;
+			VectorCopy(currententity->origin, depth_bmodels[n].origin);
+			VectorCopy(currententity->angles, depth_bmodels[n].angles);
+			depth_valid = false;
+		}
+
+		n++;
+
 		VectorCopy (currententity->origin, r_entorigin);
 		VectorSubtract (r_origin, r_entorigin, modelorg);
 
@@ -1173,6 +1193,12 @@ R_DrawBEntitiesOnList (void)
 		VectorCopy (base_vright, vright);
 		VectorCopy (oldorigin, modelorg);
 		R_TransformFrustum ();
+	}
+
+	if (n != depth_numbmodels)
+	{
+		depth_numbmodels = n;
+		depth_valid = false;
 	}
 }
 

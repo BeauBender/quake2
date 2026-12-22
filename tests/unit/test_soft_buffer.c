@@ -533,6 +533,41 @@ short_tables(void *arg)
 	T_EQ_INT(distance(&view), 96);
 }
 
+/* A door in front of a view that stands still: each frame has its depth of
+   that frame. The last one is another door, with the same origin. */
+static void
+moving_door(void *arg)
+{
+	static const int places[][4] = { { 72, 8, 0, 64 }, { 104, 8, 0, 96 }, { 104, 48, 0, 0 },
+		{ 104, 8, 0, 96 }, { 104, 8, 90, 0 }, { 104, 8, 0, 96 } };
+	static mvertex_t aside[] = { { { 0, 96, -32 } }, { { 0, 96, 32 } }, { { 0, 32, 32 } }, { { 0, 32, -32 } } };
+	entity_t ent;
+	refdef_t view = wall_view(&ent);
+	model_t other = wall;
+	int i;
+
+	(void)arg;
+
+	for (i = 0; i < 12; i++)
+	{
+		ent.origin[0] = places[i / 2][0];
+		ent.origin[1] = places[i / 2][1];
+		ent.angles[YAW] = places[i / 2][2];
+		T_EQ_INT(distance(&view), places[i / 2][3]);
+	}
+
+	for (i = 0; i < 4; i++)
+	{
+		view.num_entities = i % 2;
+		T_EQ_INT(distance(&view), (i % 2) ? 96 : 0);
+	}
+
+	other.vertexes = aside;
+	other.maxs[1] = 96;
+	ent.model = &other;
+	T_EQ_INT(distance(&view), 0);
+}
+
 /* What a view that stands still writes from the third frame on: the rows
    that a particle covered in the frame before, as before FIX465. The wall
    stands still too. A buffer up to 640 wide keeps nothing, as before. */
@@ -810,6 +845,13 @@ TEST(soft_depth_is_written_after_short_tables)
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(short_tables, NULL, out, sizeof(out)), 0);
+}
+
+TEST(soft_depth_follows_a_door)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(moving_door, NULL, out, sizeof(out)), 0);
 }
 
 TEST(soft_depth_is_kept_when_the_view_stands_still)
