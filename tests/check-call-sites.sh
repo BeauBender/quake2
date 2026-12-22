@@ -339,7 +339,7 @@ unrowed bad-row-first "X: gone.c: f: the file is gone" "$(rows "${tmpd:?}/two" .
 sed -n '1s/^\([^@]*@[^@]*\)@[^@]*@/\1@@/p' "${tmpd:?}/table" > "${tmpd:?}/two"
 unrowed missing-field "a row is missing a field" "$(rows "${tmpd:?}/two" . && echo accepted)"
 unrowed empty-table "the table is empty" "$(rows /dev/null . && echo accepted)"
-for text in 'CL_StartPrecache(); // x();' 'CL_StartPrecache(); /* x */' ' ' '}'; do
+for text in 'CL_StartPrecache(); // x();' 'CL_StartPrecache(); /* x */' ' ' '}' 'CL_PrepRefresh();...return;'; do
 	unrowed "text '$text'" "X: src/client/cl_main.c: CL_Precache_f: the body no longer holds" "$(echo "src/client/cl_main.c@CL_Precache_f@X@-@$text" | rows /dev/stdin . && echo accepted)"
 done
 
