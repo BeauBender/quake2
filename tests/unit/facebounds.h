@@ -15,10 +15,10 @@
  * and FB_FACES faces, all of one kind or of a few kinds in turn. A kind
  * is 16 x 16 units unless it says otherwise, so 2 x 2 light samples of 3
  * bytes, 12 bytes a style. A bad value must be an ERR_DROP refusal, and a
- * map that a compiler writes must load. The light point over a face
- * without samples has its case here too. With that many faces a hunk sized
- * without them is too small, and the load would end the program
- * (Sys_Error) in place of refusing the map.
+ * map that a compiler writes must load. The light point has its cases here
+ * too: over a face without samples, and with a coordinate no face can
+ * have. With that many faces a hunk sized without them is too small, and
+ * the load would end the program (Sys_Error) in place of refusing the map.
  *
  * =======================================================================
  */
