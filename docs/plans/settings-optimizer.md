@@ -265,13 +265,15 @@ so giving up upscaling must never mean "draw at full size". The rule is
 one rule, a coupled move, and not a second ladder:
 
 1. A `resolution` step below `1` raises `r_metalfx` to at least `1`
-   (spatial). The coupling is applied when a candidate is built: the
+   (spatial), or to the first scaler that the device has where it lacks
+   that one (FIX474). The coupling is applied when a candidate is built: the
    candidate's `r_metalfx` is `max(wanted, 1)` whenever its
    `r_metalfx_scale` is below `1`. The `upscale` priority itself is not
    changed: it still stands at its own step (say `0`), and the report says
    "r_metalfx 1: forced on by resolution 0.34".
 2. `r_metalfx 0` is a step of `upscale` only while `resolution` is at `1`,
-   or is not ranked and the player's own `r_metalfx_scale` is `1`. There it
+   or is not ranked and the player's own `r_metalfx_scale` is `1` or more
+   (drawn at full size too). There it
    is the cheapest step, since a scaler at full size is all cost.
 3. If `upscale` is not ranked and the player's `r_metalfx` is `0`, the
    `resolution` ladder is just `1`, and the report says that the view is
@@ -284,7 +286,9 @@ one rule, a coupled move, and not a second ladder:
 5. Where the presentation decides the scaler (section 4.4), a candidate
    sets no `r_metalfx`, `upscale` and `denoise` have no step, and rules 1
    and 3 do not apply: the presentation's scaler is there whatever
-   `r_metalfx` is.
+   `r_metalfx` is. The same holds for `r_rt_denoiser 2` while a ray-traced
+   effect is on (FIX474); `denoise` then has no step in the whole run, and
+   `upscale` has its steps once `rt` has turned the last effect off.
 
 Why a coupled move, and not one joint ladder over (`r_metalfx_scale`,
 `r_metalfx`): the player ranks priorities, and a joint ladder would merge
