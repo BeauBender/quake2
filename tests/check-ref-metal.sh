@@ -49,6 +49,8 @@
 #     they call, over the real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a
 #     recording back end, under every presentation and r_metalfx, with three
 #     mutants (a held scaler freed, the prediction skipped, a wrong size),
+#     and four wiring pins, a mutant each (the registration's call, and the
+#     lines of RM_FX_Begin and RI_RenderFrame the test's first view models),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
@@ -2034,7 +2036,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
 	rtsget aoget sunget watget rtsmask aomask sunmask watmask aojoinset ringopen ringhold \
-	md5drawn md5map; do
+	md5drawn md5map fxmapload fxrun fxsizes fxbelow; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -2284,6 +2286,19 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			w_next='RM_MD5_Drawn(currentmodel);'; w_from='if (ok && md5)'; w_to='if (md5)' ;;
 		md5map) w_f=rm_model.c; w_fn=RI_BeginRegistration; w_line='r_oldviewcluster = -1; /* force markleafs */'
 			w_next='RM_MD5_Map(); /* the map'\''s own line on a frame ring without room (FIX362) */'; w_from='RM_MD5_Map();'; w_to='' ;;
+		# FIX234, FIX245: a map's registration makes the scaler (fxmapload), and the two lines
+		# tests/metal/rm_fxmap_test.c's model of the first view stands for: RM_FX_Begin's mode run
+		# (fxrun) and sizes (fxsizes), and RI_RenderFrame's "below" state (fxbelow)
+		fxmapload) w_f=rm_model.c; w_fn=RI_EndRegistration
+			w_line='RM_FX_Reset(); /* nor for the MetalFX scaler'\''s history (TASK111) */'
+			w_next='RM_FX_MapLoaded(); /* the scaler made now, behind the loading plaque, not in the first view (FIX234) */'
+			w_from='RM_FX_MapLoaded();'; w_to='' ;;
+		fxrun) w_f=rm_fxscene.c; w_fn=RM_FX_Begin; w_line='run = rm_fx_run(fx_mode, rm_rtfx_active(), fx_has);'
+			w_next='fx_ran = run;'; w_from=$w_line; w_to='run = RM_FX_SPATIAL;' ;;
+		fxsizes) w_f=rm_fxscene.c; w_line='if (!RM_FX_Sizes(out, run, &s))'; w_to='if (!RM_FX_Sizes(out, RM_FX_SPATIAL, &s))' ;;
+		fxbelow) w_f=rm_main.c; w_fn=RI_RenderFrame; w_line='RM_PresBelow(fd);'
+			w_next='RM_MD5_View(fd); /* before the scene and the raster ask what each entity is drawn from (TASK270) */'
+			w_from=$w_line; w_to='' ;;
 	esac
 	[ -n "$w_from" ] || w_from=$w_line
 	# a pin of a function has its mutant made in that function alone (FIX364)
