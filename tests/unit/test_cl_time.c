@@ -64,8 +64,28 @@
 cvar_t *hand;
 vec3_t monster_flash_offset[] = {{0}};
 const int monster_flash_count = 1;
-void V_AddParticle(vec3_t org, unsigned int color, float alpha) { }
 void V_AddLightStyle(int style, float r, float g, float b) { }
+
+/* what V_AddParticle got since num_dots was cleared */
+typedef struct
+{
+	vec3_t org;
+	unsigned int color;
+	float alpha;
+} dot_t;
+
+static dot_t dots[MAX_PARTICLES];
+static int num_dots;
+
+void
+V_AddParticle(vec3_t org, unsigned int color, float alpha)
+{
+	T_REQUIRE(num_dots < MAX_PARTICLES);
+	VectorCopy(org, dots[num_dots].org);
+	dots[num_dots].color = color;
+	dots[num_dots].alpha = alpha;
+	num_dots++;
+}
 
 #define P31 2147483648LL
 #define P32 4294967296LL
