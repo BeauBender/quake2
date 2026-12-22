@@ -8,10 +8,14 @@
 #   function  starts exactly one column-0 "NAME(" line of the file; its body
 #             ends at the next column-0 "}"
 #   fix       named in every message
-#   guard     the one preprocessor conditional the body may hold, or "-"
-#   text      what the body must hold. Comments are removed and all white
-#             space dropped from both, so spaces, line breaks and comments do
-#             not matter; "..." stands for any code without a brace
+#   guard     the one preprocessor conditional the body may hold, or "-"; not
+#             "#if 0", which a mutant adds
+#   text      what the body must hold, written without comments: they are
+#             taken out of the body, so a text with a "//" or a "/*" outside a
+#             string is refused. White space does not matter. The first
+#             " ... ", with its spaces, stands for any code without a brace.
+#             The body holds the text once ("i++;" is in "vi++;" too): with a
+#             second copy the row's mutants are not refused.
 # Adding a line to guard is adding a row; its mutants come from the row.
 #
 # Refused: an empty table; a row with a missing field; a row whose file or
@@ -85,7 +89,8 @@ function lineof(p,    i) {
 }
 function mark(p, n,    i, a, b) {
 	a = lineof(p); b = lineof(p + n - 1)
-	for (i = a; i <= b; i++) if (len[i] > 0) held[i] = 1
+	for (i = a; i <= b; i++)
+		if (substr(body, start[i], len[i]) ~ /[^{}]/) held[i] = 1
 }
 { src[NR] = strip($0) }
 END {
@@ -107,10 +112,10 @@ END {
 	}
 	if (match(body, /if\((0|false)\)/))
 		die("the body holds if (" substr(body, RSTART + 3, RLENGTH - 4) ")")
-	text = squeeze(strip(ENVIRON["TEXT"]))
-	gap = index(text, "...")
-	a = gap ? substr(text, 1, gap - 1) : text
-	b = gap ? substr(text, gap + 3) : ""
+	text = ENVIRON["TEXT"]
+	gap = index(text, " ... ")
+	a = squeeze(gap ? substr(text, 1, gap - 1) : text)
+	b = squeeze(gap ? substr(text, gap + 5) : "")
 	from = 1
 	while ((at = index(substr(body, from), a)) > 0) {
 		p = from + at - 1
@@ -144,7 +149,7 @@ row() {
 		return 1
 	fi
 	if ! lines=$(FUNC=$func GUARD=$guard TEXT=$text awk -f "${tmpd:?}/site.awk" "$1/$file"); then
-		echo "$me: $fix: $file: $func: ${lines:-awk failed}$hint"
+		printf '%s\n' "$me: $fix: $file: $func: ${lines:-awk failed}$hint"
 		return 1
 	fi
 }
@@ -171,15 +176,15 @@ fail=0
 # edit MODE: the row's file on stdin, changed at the row's lines, on stdout.
 # "drop" removes line $at; the others act on the lines from $a to $b
 edit() {
-	FUNC=$func awk -v mode="$1" -v at="${at:-0}" -v a="$a" -v b="$b" '
+	FUNC=$func awk -v mode="$1" -v at="${at:-0}" -v a="$a" -v b="$b" -v held=" $held " '
 	mode == "drop" && NR == at { next }
 	mode == "gone" && index($0, ENVIRON["FUNC"] "(") == 1 { sub(/\(/, "_gone(") }
 	NR == a && mode == "if0" { print "\tif (0) {" }
 	NR == a && mode == "hashif0" { print "#if 0" }
 	NR == a && mode ~ /^#/ { print mode }
 	NR >= a && NR <= b && mode == "comment" { $0 = "//" $0 }
-	NR == a && mode == "ignored" { sub(/if \(/, "(void)(") }
-	NR >= a && NR <= b && mode == "reflow" && $0 !~ /^[ \t]*#|\/\*|"/ {
+	NR == a && mode == "ignored" { sub(/if *\(/, "(void)(") }
+	mode == "reflow" && index(held, " " NR " ") && $0 !~ /^[ \t]*#|["\047]|\/[\/*]|\*\// {
 		gsub(/ /, "  ")
 		gsub(/\(/, "( /* a comment */\n\t\t")
 		gsub(/,/, ",\n\t\t")
@@ -245,29 +250,25 @@ while IFS=@ read -r file func fix guard text; do
 		edit "$mode" < "$file" > "$mut/$file"
 		refused "$mode" "$why"
 	done
-	if sed -n "${a}p" "$file" | grep -q 'if ('; then
+	case $text in "if ("* | "if("*)
 		fresh
 		edit ignored < "$file" > "$mut/$file"
 		refused result-ignored "the body no longer holds"
-	fi
+	esac
 	rm -f "${mut:?}/$file"
 	refused file-gone "the file is gone"
 
 	# spaces, line breaks and a comment inside the site do not matter
 	fresh
 	edit reflow < "$file" > "$mut/$file"
-	if cmp -s "$file" "$mut/$file"; then
-		echo "$me: the reflow of $fix $func did not change the file"
-		fail=1
-	elif ! row "$mut"; then
-		echo "$me: a reflowed $fix $func was refused"
-		fail=1
-	fi
+	cmp -s "$file" "$mut/$file" || reflowed=1
+	row "$mut" || { echo "$me: a reflowed $fix $func was refused"; fail=1; }
 	# nor does a CR at every line end
 	fresh
 	awk '{ print $0 "\r" }' "$file" > "$mut/$file"
 	row "$mut" || { echo "$me: a CR copy of $fix $func was refused"; fail=1; }
 done < "${tmpd:?}/table"
+[ "${reflowed:-}" ] || { echo "$me: the reflow changed no file"; fail=1; }
 
 # hand-made mutants, for what a row cannot make by itself
 # hand NAME PATTERN SCRIPT [REASON]: the sed script applied to the file of the
@@ -343,7 +344,7 @@ sed -n '1s/^\([^@]*@[^@]*\)@[^@]*@/\1@@/p' "${tmpd:?}/table" > "${tmpd:?}/two"
 unrowed missing-field "a row is missing a field" "$(rows "${tmpd:?}/two" . && echo accepted)"
 unrowed empty-table "the table is empty" "$(rows /dev/null . && echo accepted)"
 for text in 'CL_StartPrecache(); // x();' 'CL_StartPrecache(); /* x */'; do
-	unrowed "comment-in-row" "X: src/client/cl_main.c: CL_Precache_f: the text holds" "$(echo "src/client/cl_main.c@CL_Precache_f@X@-@$text" | rows /dev/stdin . && echo accepted)"
+	unrowed comment-in-row "X: src/client/cl_main.c: CL_Precache_f: the body no longer holds" "$(echo "src/client/cl_main.c@CL_Precache_f@X@-@$text" | rows /dev/stdin . && echo accepted)"
 done
 
 [ "$fail" = 0 ] || exit 1
