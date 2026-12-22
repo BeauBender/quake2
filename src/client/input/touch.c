@@ -151,18 +151,13 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 		/*
 		 * The floor and the scale must leave the layout inside the rectangle:
 		 * the strip's two buttons span 2.5 top and are a quarter of the height
-		 * at most; below the strip the right column and the d-pad span 3.1 b
+		 * at most, so of the width too; below the strip the right column and the d-pad span 3.1 b
 		 * (2 p + b); and the look zone, 0.5 w - 2 p = 0.5 w - 2.1 b, stays a
 		 * button wide, so b is at most w / 6.2.
 		 */
 		if (top > 0.25f * safe.h)
 		{
 			top = 0.25f * safe.h;
-		}
-
-		if (top > safe.w / 2.5f)
-		{
-			top = safe.w / 2.5f;
 		}
 
 		if (b > (safe.h - top) / 3.1f)

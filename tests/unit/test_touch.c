@@ -2778,6 +2778,12 @@ TEST(touch_portrait_every_size_keeps_the_zones_inside_apart_and_off_the_middle)
 								why = "a zone is not in the safe rectangle";
 							}
 
+							/* 44 points where the width has the room */
+							if (i >= TZ_FIRE && safe.w >= 341.0f && !(z.w >= MIN_TARGET && z.h >= MIN_TARGET))
+							{
+								why = "a button is below 44 points";
+							}
+
 							for (j = i + 1; j < end; j++)
 							{
 								if (t_overlap(z, T.layout.zone[j]))
