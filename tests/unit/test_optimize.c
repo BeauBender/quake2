@@ -1469,7 +1469,8 @@ RemovePreset(const char *name)
 	remove(path);
 }
 
-/* as Key_Bind_f binds (cl_keyboard.c is not in the suite), and as Qcommon_ExecConfigs queues autoexec.cfg */
+/* as Key_Bind_f binds (cl_keyboard.c is in the suite under other names only, in test_cbuf_lines.c), and as
+   Qcommon_ExecConfigs queues autoexec.cfg */
 static void
 Bind_f(void)
 {
@@ -1555,7 +1556,7 @@ TEST(optimize_refused_from_a_servers_alias_key_and_value)
 	Cmd_AddCommand("t_optbind", Bind_f);
 	Cbuf_Execute();
 	Key_AddBindingText('p', keybindings['p']);
-	Player("\n");
+	Cbuf_Execute();
 	T_EQ_INT(plays, 0);
 	T_EQ_INT(FileExists("before-optimize"), 0);
 	T_EQ_INT(FileExists("mine"), 0);
@@ -1588,7 +1589,7 @@ TEST(optimize_runs_from_the_player)
 			case 2:
 				Key_SetBinding('p', "optimize run mine");
 				Key_AddBindingText('p', keybindings['p']);
-				Player("\n");
+				Cbuf_Execute();
 				Key_FreeBindings();
 				break;
 			case 3:

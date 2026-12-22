@@ -7,7 +7,8 @@ original clients (Vanilla Quake II) commands are still in place.
 client console commands, and a demo holds such text too. The client runs
 them, but for a few that only the player may give: [import_md5](#import_md5),
 [optimize](#optimize), [setenv](#setenv), [upscale_cancel](#upscale_cancel),
-[upscale_textures](#upscale_textures) and, in a test build, the `script` of
+[upscale_textures](#upscale_textures), on iOS
+[ios_orientation](#ios_orientation) and, in a test build, the `script` of
 [in_probe](#in_probe). Nor may that text set the cvars `gl3_libgl`,
 `logfile`, `log_stats`, `nextdemo`, `nextserver`, `s_sdldriver` and
 `vid_preset_saved`. The refusal is one line in the console, and nothing
@@ -158,7 +159,7 @@ of those a server may run with what each of them does, is in
   refused before the command reads it: it prints the refusal and copies
   nothing.
 
-* **ios_orientation <name>**: iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
+* **ios_orientation <name>**: <a id="ios_orientation"></a>iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
   scene for an interface orientation, the way turning the device does, so
   a test can change the window's size or insets with no hand on the
   device. `name` is `portrait`, `portraitupsidedown`, `landscapeleft`,

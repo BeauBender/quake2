@@ -73,10 +73,10 @@ open sv hands the line to the game module; the stock game's addip and removeip c
 
 # The connection and the game. A server can end its own connection in any case;
 # some of these go further: they start a level on the player's computer (open to
-# the network with maxclients above 1), replace the autosave or end the program.
+# the network in coop and deathmatch), replace the autosave or end the program.
 # Ending a connection writes config.cfg, closes a recording and a download, stops
 # the music, and sets game back to the player's.
-open changing shows the loading plaque, stops the sounds and the music, and waits for the next level, unless a download runs
+open changing shows the loading plaque, stops the sounds and the music, and waits for the next level; does nothing while a file downloads on the way into a level
 open connect ends the game and the connection, and connects to the address it names
 open demomap ends the game and the connection, and plays the demo or cinematic, shows the picture or starts the level it names
 open disconnect ends the game and the connection
@@ -85,7 +85,7 @@ open killserver ends the game or demo of the server that runs here, with its con
 open map writes a new save/current in place of the old, and the same over the autosave, save0 (a dedicated server only empties save/current); ends the game and a connection to another server, and starts the level, demo, cinematic or picture it names [FIX455]
 open precache loads the level the server named, or first asks the server for the files that are missing, which are written as those of download
 open quit ends the program, on a dedicated server too; the client writes config.cfg and the console history
-open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a download runs
+open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a file downloads on the way into a level
 
 # What is sent to a server.
 open cmd sends the rest of the line to the server the client is connected to
@@ -215,7 +215,7 @@ open gun_prev draws the frame of the weapon before, to test it, and prints its n
 open rt_ab flips the renderer between the player's settings and the B side, or makes the defaults the B side (stock); sets none of them
 open vid_restart starts the renderer again, the one vid_renderer names or else the next that loads, and ends the program if none does; ends an upscale_textures run and stops the sounds
 
-# Menus. Opening one chooses nothing in it; the player's keys do. It pauses the
+# Menus. Opening one chooses nothing in it; the player's input does. It pauses the
 # player's own game and its music. The command of the menu that is on top closes
 # it. Closing the address book or the player setup stores what its fields hold.
 open menu_addressbook opens the address book menu
