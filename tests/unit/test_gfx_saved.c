@@ -378,14 +378,25 @@ static void GsOpen_f(void) { M_Menu_Video_f(); }
 static void GsApply_f(void) { gs_apply(VIDGFX_PERFORMANCE); }
 static void GsBind_f(void) { Key_SetBinding('g', "t_gs_apply"); }
 
-TEST(gfx_preset_from_server_text_is_not_saved)
+static void GsClose_f(void) { gs_force_off(); }
+static void GsDraw_f(void) { gs_menu->draw(gs_menu); }
+
+static void
+gs_commands(void)
 {
 	if (!Cmd_Exists("t_gs_apply"))
 	{
 		Cmd_AddCommand("t_gs_open", GsOpen_f);
 		Cmd_AddCommand("t_gs_apply", GsApply_f);
 		Cmd_AddCommand("t_gs_bind", GsBind_f);
+		Cmd_AddCommand("t_gs_close", GsClose_f);
+		Cmd_AddCommand("t_gs_draw", GsDraw_f);
 	}
+}
+
+TEST(gfx_preset_from_server_text_is_not_saved)
+{
+	gs_commands();
 
 	/* the menu the server opened, then the player's "apply" with no preset chosen: nothing changes hands */
 	gs_setup();
@@ -435,17 +446,20 @@ void VID_Restart_f(void) { gs_asked = true; }
 
 static int gs_restarts;
 static const char *gs_refused, *gs_instead;	/* the cvar the renderer does not take, and the value it puts there */
-static const char *gs_fails;	/* the renderer that does not start while gs_fails_with is not 0 */
+static const char *gs_fails;	/* the renderer that does not start while gs_fails_with has a value other than 0, */
 static const char *gs_fails_with;
+static float gs_fails_at;	/* or this one; vid_renderer's is 0 */
 static menuframework_s gs_main;	/* the page under the video page */
 
 static void
 gs_restart(void)
 {
 	gs_restarts++;
-	if (gs_fails && !strcmp(vid_renderer->string, gs_fails) && Cvar_VariableValue(gs_fails_with))
+	if (gs_fails && !strcmp(vid_renderer->string, gs_fails) &&
+		(gs_fails_at ? Cvar_VariableValue(gs_fails_with) == gs_fails_at : strcmp(Cvar_VariableString(gs_fails_with), "0")))
 	{
-		Cvar_Set("vid_renderer", "soft");
+		/* the next one there is */
+		Cvar_Set("vid_renderer", !strcmp(gs_fails, "soft") ? "gl3" : "soft");
 	}
 	Q_strlcpy(vid_loaded_renderer, vid_renderer->string, sizeof(vid_loaded_renderer));
 	if (gs_refused && Cvar_VariableValue(gs_refused))
@@ -501,6 +515,7 @@ gs_open(const char *renderer)
 	viddef.height = 960;
 	gs_refused = gs_fails = NULL;
 	gs_fails_with = "r_msaa_samples";
+	gs_fails_at = 0;
 	gs_asked = false;
 	s_try.state = TRY_NONE;
 	s_said_due = false;
@@ -1316,4 +1331,473 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 	Optimize_SetHooks(NULL, NULL);
 	RTPreset_SetDir(NULL);
 	gs_teardown();
+}
+
+/*
+ * TASK335 slice E: "apply" with another renderer, video mode or fullscreen
+ * asks, and what ran before is back unless the player says yes.
+ */
+#define GS_YES "yes, keep it"
+#define GS_NO "no, go back"
+
+static const char *const gs_three[] = { "vid_renderer", "r_mode", "vid_fullscreen" };
+static const char *const gs_labels[] = { "renderer", "video mode", "fullscreen" };
+
+static qboolean
+gs_asks(void)
+{
+	for (int i = 0; gs_menu && i < gs_menu->nitems; i++)
+	{
+		const char *name = ((menucommon_s *)gs_menu->items[i])->name;
+
+		if (name && !strcmp(name, GS_YES))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/* the renderer, the mode and fullscreen: as they are, or as the configuration written now has them */
+static const char *
+gs_screen(qboolean saved)
+{
+	static char text[2][128];
+
+	text[saved][0] = '\0';
+	for (int i = 0; i < 3; i++)
+	{
+		Q_strlcat(text[saved], va("%s ", saved ? gs_saved(gs_three[i]) : Cvar_VariableString(gs_three[i])),
+			sizeof(text[0]));
+	}
+	return text[saved];
+}
+
+/* metal, with the player's own mode 6, in a window, runs; then the items of mask are moved: 1 soft, 2 mode 7,
+   4 fullscreen, by one step each */
+static void
+gs_move(int mask)
+{
+	gs_commands();
+	gs_open("metal");
+	gs_leave();
+	for (int i = 0; i < 3; i++)
+	{
+		gs_line(false, va("set %s 9\n", gs_three[i]));   /* the player's, whoever had it */
+		gs_line(false, va("set %s %s\n", gs_three[i], (i == 0) ? "metal" : (i == 1) ? "6" : "0"));
+	}
+	gs_restart();
+	M_Menu_Video_f();
+	cls.key_dest = key_menu;
+	gs_restarts = 0;
+	for (int i = 0; i < 3; i++)
+	{
+		if (mask & (1 << i))
+		{
+			gs_item(gs_labels[i], false);
+			T_CHECK(Menu_SlideItem(gs_menu, (i == 0) ? -1 : 1));
+		}
+	}
+}
+
+static const char *
+gs_moved(int mask)
+{
+	return va("%s %s %s ", (mask & 1) ? "soft" : "metal", (mask & 2) ? "7" : "6", (mask & 4) ? "1" : "0");
+}
+
+#define GS_OLD "metal 6 0 "
+
+/* "apply" with mask, up to the first frame of the question */
+static void
+gs_try(int mask)
+{
+	gs_move(mask);
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_EQ_INT(gs_restarts, 1);
+	T_CHECK(gs_asks());
+	T_EQ_STR(gs_screen(false), gs_moved(mask));
+}
+
+
+/* every one of the three, and together: kept by "yes" alone; "no", Esc, the console, a page that a server's line opens
+   and the end of the time bring back what ran before, in one restart, and until then it is what is saved */
+TEST(try_only_yes_keeps_it)
+{
+	static const char *const ways[] = { "yes", "no", "esc", "time", "off", "video", "server" };
+
+	for (int mask = 1; mask < 8; mask++)
+	{
+		for (int way = 0; way < (int)ARRLEN(ways); way++)
+		{
+			const char *w = ways[way];
+
+			gs_try(mask);
+			T_EQ_STR(gs_screen(true), GS_OLD);
+			T_EQ_STR(gs_screen(false), gs_moved(mask));
+			cls.realtime += 14900;   /* also while the game is paused, and with a server that sends nothing */
+			gs_frame();
+			T_CHECK(gs_asks());
+			if (!strcmp(w, "yes") || !strcmp(w, "no"))
+			{
+				gs_item((way == 0) ? GS_YES : GS_NO, true);
+			}
+			else if (!strcmp(w, "esc"))
+			{
+				gs_pop();
+			}
+			else if (!strcmp(w, "time"))
+			{
+				cls.realtime += 100;
+			}
+			else if (!strcmp(w, "off"))
+			{
+				gs_force_off();
+			}
+			else if (!strcmp(w, "video"))
+			{
+				M_Menu_Video_f();
+			}
+			else
+			{
+				gs_line(true, "t_gs_close\n");
+			}
+			gs_frame();
+			cls.realtime += 60000;
+			gs_frame();
+			T_CHECK(!gs_asks());
+			T_EQ_INT(gs_restarts, way ? 2 : 1);
+			T_EQ_STR(gs_screen(false), way ? GS_OLD : gs_moved(mask));
+			T_EQ_STR(gs_screen(true), way ? GS_OLD : gs_moved(mask));
+			T_EQ_INT(gs_menu == &s_opengl_menu, strcmp(w, "off") && strcmp(w, "server"));
+			T_EQ_STR(gs_said, "");
+			if (gs_menu)
+			{
+				/* the items show it, and "apply" again changes nothing */
+				gs_item("apply", true);
+				gs_frame();
+				T_EQ_INT(gs_restarts, way ? 2 : 1);
+				T_EQ_STR(gs_screen(false), way ? GS_OLD : gs_moved(mask));
+			}
+		}
+	}
+	gs_teardown();
+}
+
+/* the seconds, from the first frame of the question on; a key that waited while the renderer started is no "yes" */
+TEST(try_the_time_starts_with_the_question)
+{
+	gs_move(2);
+	gs_item("apply", true);
+	gs_frame();
+	T_CHECK(gs_asks());
+	gs_item(GS_YES, true);
+	T_CHECK(gs_asks());
+	cls.realtime += 50000;   /* a restart that took this long */
+	gs_frame();
+	T_CHECK(gs_asks());
+	cls.realtime += 14999;
+	gs_frame();
+	T_CHECK(gs_asks());
+	cls.realtime += 1;
+	gs_frame();
+	T_CHECK(!gs_asks());
+	T_EQ_STR(gs_screen(false), GS_OLD);
+	gs_teardown();
+}
+
+/* a renderer that does not start, a mode and a fullscreen that it does not take: what ran before runs, no question,
+   and the box names what was not taken */
+TEST(try_what_fails_is_put_back_and_said)
+{
+	/* what fails, what is chosen, the restarts it takes, and the labels said, as a mask */
+	static const struct { const char *with; float at; const char *refused, *instead; int mask, restarts, said; } cases[] = {
+		{ "vid_renderer", 0, NULL, NULL, 1, 2, 1 },
+		{ "vid_renderer", 0, NULL, NULL, 3, 2, 1 },
+		{ "r_mode", 7, NULL, NULL, 2, 2, 2 },
+		{ "vid_fullscreen", 1, NULL, NULL, 6, 2, 6 },
+		{ NULL, 0, "r_mode", "4", 2, 2, 2 },
+		{ NULL, 0, "r_mode", "4", 7, 2, 2 },
+		{ NULL, 0, "vid_fullscreen", "0", 4, 1, 4 },
+	};
+
+	for (int c = 0; c < (int)ARRLEN(cases); c++)
+	{
+		gs_move(cases[c].mask);
+		gs_step("brightness", 1);   /* it waits too, and is no part of it */
+		gs_fails = cases[c].with ? ((cases[c].mask & 1) ? "soft" : "metal") : NULL;
+		gs_fails_with = cases[c].with;
+		gs_fails_at = cases[c].at;
+		gs_refused = cases[c].refused;
+		gs_instead = cases[c].instead;
+		gs_item("apply", true);
+		gs_frame();
+		T_CHECK(!gs_asks());
+		T_EQ_INT(gs_restarts, cases[c].restarts);
+		T_EQ_STR(gs_screen(false), GS_OLD);
+		T_EQ_STR(gs_screen(true), GS_OLD);
+		T_EQ_STR(vid_loaded_renderer, "metal");
+		T_EQ_STR(Cvar_VariableString("vid_gamma"), "1.100000");
+		for (int i = 0; i < 3; i++)
+		{
+			T_EQ_INT(strstr(gs_said, va("\n%s", gs_labels[i])) != NULL, (cases[c].said >> i) & 1);
+		}
+		T_CHECK(strstr(gs_said, "brightness") == NULL);
+		T_CHECK(gs_menu == &s_opengl_menu);
+		cls.realtime += 60000;
+		gs_frame();
+		T_EQ_INT(gs_restarts, cases[c].restarts);
+		gs_set(false, "vid_gamma", "1");
+	}
+	gs_teardown();
+}
+
+/* what a server's line does while the question waits: it is no answer, gives no more time, and what it wrote is gone
+   with a "no"; a value that was a server's before is a server's again, and is not saved as the player's */
+TEST(try_a_server_does_not_answer)
+{
+	gs_try(3);
+	gs_line(true, "set r_mode 2\nset vid_renderer gl1\nset vid_fullscreen 1\n");
+	VID_Restart_f();
+	cls.realtime += 14000;
+	gs_frame();
+	T_EQ_INT(gs_restarts, 2);
+	T_CHECK(gs_asks());
+	T_EQ_STR(gs_screen(true), GS_OLD);
+	cls.realtime += 1000;
+	gs_frame();
+	T_EQ_STR(gs_screen(false), GS_OLD);
+	T_EQ_STR(gs_screen(true), GS_OLD);
+
+	/* the page closed from inside its line: the player's value is not the server's for that */
+	gs_try(7);
+	gs_line(true, "t_gs_open\n");
+	T_EQ_STR(gs_screen(true), GS_OLD);
+	gs_frame();
+	T_EQ_STR(gs_screen(true), GS_OLD);
+
+	/* and from inside a line of the player's a server's old mode is not the player's */
+	for (int yes = 0; yes < 2; yes++)
+	{
+		gs_move(0);
+		gs_set(true, "r_mode", "8");
+		gs_restart();
+		gs_step("renderer", -1);
+		gs_restarts = 0;
+		gs_item("apply", true);
+		gs_frame();
+		gs_frame();
+		T_CHECK(gs_asks());
+		T_EQ_STR(gs_screen(false), "soft 8 0 ");
+		if (yes)
+		{
+			gs_item(GS_YES, true);
+		}
+		else
+		{
+			gs_line(false, "t_gs_close\n");
+		}
+		gs_frame();
+		T_EQ_STR(gs_screen(false), yes ? "soft 8 0 " : "metal 8 0 ");
+		T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
+		T_EQ_STR(gs_saved("vid_renderer"), yes ? "soft" : "metal");
+		gs_set(false, "r_mode", "4");
+	}
+	gs_teardown();
+}
+
+/* a line of the player's own after the page was opened is newer than what the page shows, and than the question */
+TEST(try_the_players_own_line_stands)
+{
+	gs_move(1);
+	gs_line(false, "set r_mode 9\n");
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_EQ_STR(gs_screen(false), "soft 9 0 ");
+	gs_line(false, "set r_mode 10\n");
+	T_EQ_STR(gs_screen(true), "metal 10 0 ");
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(false), "metal 10 0 ");
+
+	/* the console, a configuration file or a server, with no "apply": no question, and nothing goes back */
+	gs_move(0);
+	gs_line(false, "set r_mode 9\nset vid_renderer soft\n");
+	VID_Restart_f();
+	gs_frame();
+	cls.realtime += 60000;
+	gs_frame();
+	T_CHECK(!gs_asks());
+	T_EQ_STR(gs_screen(false), "soft 9 0 ");
+	T_EQ_INT(gs_restarts, 1);
+
+	/* a mode set there that has not run yet: "apply" of another item runs it, "no" brings back the one that ran */
+	gs_move(4);
+	gs_line(false, "set r_mode 9\n");
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_EQ_STR(gs_screen(false), "metal 9 1 ");
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(false), GS_OLD);
+	gs_teardown();
+}
+
+/* "apply" with nothing changed: no restart, no question, no value written, a server's stays the server's */
+TEST(try_apply_with_nothing_changed)
+{
+	gs_move(0);
+	gs_set(true, "r_mode", "8");
+	gs_restart();
+	M_Menu_Video_f();
+	M_Menu_Video_f();
+	gs_restarts = 0;
+	T_CHECK(Menu_SlideItem(gs_menu, 1) || true);
+	gs_item("apply", true);
+	gs_frame();
+	T_EQ_INT(gs_restarts, 0);
+	T_CHECK(gs_menu == NULL);
+	T_EQ_STR(gs_screen(false), "metal 8 0 ");
+	T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
+
+	/* moved and moved back */
+	gs_move(2);
+	gs_step("video mode", -1);
+	gs_item("apply", true);
+	gs_frame();
+	T_EQ_INT(gs_restarts, 0);
+	T_EQ_STR(gs_screen(false), GS_OLD);
+	gs_teardown();
+}
+
+/* a preset is written as the page is left, in one restart with everything else, and never while it is only shown */
+TEST(try_a_preset_applies_on_leaving)
+{
+	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
+	for (int with = 0; with < 4; with++)
+	{
+		gs_move((with == 2) ? 2 : 0);
+		Cvar_Set(VIDGFX_SAVED_CVAR, "");
+		while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && gs_step("graphics preset", -1))
+		{
+			T_EQ_STR(Cvar_VariableString("r_md5"), "1");
+			T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
+			T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") != NULL);
+		}
+		if (with == 1)
+		{
+			gs_step("brightness", 1);
+		}
+		if (with == 3)
+		{
+			gs_line(true, "t_gs_close\n");   /* it is the server that leaves the page */
+			gs_frame();
+			T_EQ_INT(gs_restarts, 0);
+			T_EQ_STR(Cvar_VariableString("r_md5"), "1");
+			T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
+			break;
+		}
+		if (with == 2)
+		{
+			gs_item("apply", true);
+			gs_frame();
+			gs_frame();
+			T_CHECK(gs_asks());
+			gs_item(GS_YES, true);
+		}
+		gs_leave();
+		T_EQ_INT(gs_restarts, 1);
+		T_EQ_STR(Cvar_VariableString("r_md5"), "0");
+		T_EQ_STR(gs_saved("r_metalfx"), "2");
+		T_CHECK(Cvar_VariableString(VIDGFX_SAVED_CVAR)[0]);
+		T_EQ_STR(Cvar_VariableString("vid_gamma"), (with == 1) ? "1.100000" : "1");
+		T_EQ_STR(gs_screen(false), (with == 2) ? gs_moved(2) : GS_OLD);
+		gs_set(false, "vid_gamma", "1");
+
+		/* what the player had is back, and another preset that was only chosen does not follow it */
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_PERFORMANCE);
+		gs_step("graphics preset", 1);
+		gs_item("preset actions...", true);
+		gs_item("restore my settings", true);
+		gs_force_off();
+		gs_frame();
+		T_EQ_STR(Cvar_VariableString("r_md5"), "1");
+		T_EQ_STR(Cvar_VariableString("r_metalfx"), "1");
+		T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
+		T_EQ_INT(gs_restarts, 2);
+	}
+	gs_teardown();
+}
+
+/* the leftovers of slice D: a renderer that fell back is said when the old one was a server's too, the preset's name
+   follows HDR, and a value refused at once is not put back inside a line, which would make it the player's */
+TEST(try_leftovers_of_slice_d)
+{
+	gs_commands();
+	gs_server_runs("gl3", "vid_renderer", "gl1");
+	cls.key_dest = key_menu;
+	gs_step("multisampling", 1);
+	gs_fails = "gl1";
+	gs_leave();
+	T_CHECK(strstr(gs_said, "multisampling") != NULL);
+	gs_server_runs("gl3", "r_msaa_samples", "2");
+	cls.key_dest = key_menu;
+	gs_step("brightness", 1);
+	gs_step("multisampling", 1);
+	gs_line(false, "set r_msaa_samples 8\n");   /* the player's: the server's old value is not put back */
+	gs_fails = "gl3";
+	gs_leave();
+	T_EQ_STR(vid_loaded_renderer, "soft");
+	T_EQ_STR(gs_said, "The renderer is another one now:\nsoft");
+	gs_set(false, "r_msaa_samples", "0");
+
+	gs_open("metal");
+	Cvar_Set("r_hdr_headroom", "4");
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1);
+
+		Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
+	}
+	gs_leave();
+	gs_restart();
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
+	gs_item(GS_ROPTS, true);
+	gs_step("HDR", 1);
+	T_EQ_STR(Cvar_VariableString("r_hdr"), "1");
+	gs_leave();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+
+	gs_server_runs("gl1", "r_anisotropic", "4");
+	gs_item("aniso filtering", false);
+	T_CHECK(Menu_SlideItem(gs_menu, 1));
+	Cvar_Set("r_anisotropic", "2");	/* the renderer's frame */
+	gs_line(false, "t_gs_draw\n");
+	gs_menu->draw(gs_menu);
+	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+	T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+	gs_set(false, "r_anisotropic", "0");
+	gs_teardown();
+}
+
+/* cl_main.c is not linked here: each frame gives the question its time, and the configuration is written around it */
+TEST(try_the_client_runs_it)
+{
+	const char *text = gs_file("src/client/cl_main.c"), *at;
+
+	T_REQUIRE(text != NULL);
+	at = strstr(text, "\nCL_WriteConfiguration(void)");
+	T_REQUIRE(at != NULL);
+	at = strstr(at, "VID_MenuHoldScreen(true);\n\tCvar_WriteVariables(path);\n\tVID_MenuHoldScreen(false);");
+	T_CHECK(at && at < strstr(strstr(text, "\nCL_WriteConfiguration(void)"), "\n}"));
+	at = strstr(text, "\nCL_Frame(int");
+	T_REQUIRE(at != NULL);
+	T_CHECK(strstr(at, "VID_MenuTick();") && strstr(at, "VID_MenuTick();") < strstr(at, "VID_CheckChanges();"));
 }
