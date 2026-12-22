@@ -64,7 +64,16 @@
 #           that is empty, a word, holds a colon, has a leading zero or is
 #           after the clock) with one warning that names no path, and the
 #           reader takes every line the writer wrote; a record that is a
-#           directory: status 1 and a message that names no path.
+#           directory: status 1 and a message that names no path;
+#   rhdr    the HDR light's GPU probe (FIX438), with a stand-in for the
+#           program that asks the GPU (tests/metal/rt_device.m) and one for
+#           tests/check-ref-metal.sh. Where the GPU traces rays the gate is
+#           red unless the check recorded that the probe ran, with its
+#           render stage where the GPU has that; where it does not, green.
+#           Either way the gate's last lines and its record hold the one
+#           line that says "ran", or "skipped" and why. A question with no
+#           answer is red before any check starts, and the real program
+#           answers in the form the gate reads.
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
@@ -772,8 +781,45 @@ gate-times: 2 lines skipped: they do not parse'
 		{ say "rreader: a record that is a directory gave status $_rc: $_rg"; return 1; }
 }
 
+# rhdr: per row <the stand-in GPU's answer>|<what the stand-in
+# check-ref-metal.sh records>|<the gate's status>|<the gate's line>. "real" is
+# tests/metal/rt_device.m itself, whose answer differs by host: a probe that
+# ran whole passes on each. "dies" prints the best answer and fails
+c_rhdr() {
+	while IFS='|' read -r _ha _hw _hs _hl; do
+		rlay
+		mkdir "$d/tree/tests/metal"
+		: > "$d/tree/tests/metal/rmb_light_probe.m"
+		case $_ha in
+			real) cp tests/metal/rt_device.m "$d/tree/tests/metal/" ;;
+			dies) echo 'int puts(const char *); int main(void) { puts("compute=1 render=1"); return 1; }' > "$d/tree/tests/metal/rt_device.m" ;;
+			*) echo "int puts(const char *); int main(void) { puts(\"$_ha\"); return 0; }" > "$d/tree/tests/metal/rt_device.m" ;;
+		esac
+		printf '#!/bin/sh\nw="%s"\necho "start ref-metal" >> "$GQ_EVENTS"\n[ -z "$w" ] || echo "$w" > "$GATE_HDR_PROBE"\n' "$_hw" \
+			> "$d/tree/tests/check-ref-metal.sh"
+		rrun GATE_HDR_PROBE="$d/inherited"
+		_hc="rhdr: the GPU says '$_ha', the check '$_hw'"
+		[ "$rc" -eq "$_hs" ] || { say "$_hc: the gate gave status $rc, not $_hs"; return 1; }
+		[ "$(tail -n 3 "$d/out" | grep -cxF "test.sh: HDR GPU probe: $_hl")" = 1 ] ||
+			{ say "$_hc: the gate's last lines do not hold 'HDR GPU probe: $_hl' once"; return 1; }
+		grep -qF "\"test.sh: HDR GPU probe: $_hl\"" "$rf" || { say "$_hc: the gate's record does not hold 'HDR GPU probe: $_hl'"; return 1; }
+		case $_ha in dies | maybe) [ ! -f "$d/events" ] || { say "$_hc: a check started"; return 1; } ;; esac
+	done << 'EOF'
+compute=1 render=1|skipped: no metallib|1|skipped: no metallib
+compute=1 render=1|ran: 9 checks, 0 failed|0|ran: 9 checks, 0 failed
+compute=1 render=1|ran without its render stage: 9 checks, 0 failed|1|ran without its render stage: 9 checks, 0 failed
+compute=1 render=1||1|skipped: tests/check-ref-metal.sh recorded nothing
+compute=1 render=0|ran without its render stage: 9 checks, 0 failed|0|ran without its render stage: 9 checks, 0 failed
+compute=1 render=0|skipped: no metallib|1|skipped: no metallib
+compute=0 render=0|skipped: no Metal device with ray tracing|0|skipped: no Metal device with ray tracing
+real|ran: 9 checks, 0 failed|0|ran: 9 checks, 0 failed
+dies||1|skipped: tests/check-ref-metal.sh recorded nothing
+maybe||1|skipped: tests/check-ref-metal.sh recorded nothing
+EOF
+}
+
 RED_WALL=
-for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader; do
+for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader rhdr; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -841,9 +887,14 @@ mutant signal-drops-failed rterm RECW "$RECWRITER" 'if (st == "fail") fl = fl' '
 mutant t0-one-pattern rreader RECW "$RECWRITER" \
 	"case \$3 in '' | *[!0-9]* | 0?*) ;; *) case \$gt_now in '' | *[!0-9]* | 0?*) ;; *) GT_WALL=\$((gt_now - \$3)) ;; esac ;; esac" \
 	'case $3:$gt_now in *[!0-9:]* | :* | *: | 0?*:*) ;; *) GT_WALL=$((gt_now - $3)) ;; esac'
+# the HDR light's GPU probe (FIX438)
+mutant hdr-not-needed rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") ;;'
+mutant hdr-stage-lost rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") gate_need=ran ;;'
+mutant hdr-no-answer rhdr RTEST "$TESTSH" '"$gate_hdrf") || gate_rt=' '"$gate_hdrf") || :'
+mutant hdr-unrecorded rhdr RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' '	echo "test.sh: HDR GPU probe: $gate_hdr"'
 
 if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr; $mutants mutants caught)"
