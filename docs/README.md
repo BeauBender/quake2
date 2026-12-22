@@ -22,22 +22,20 @@ ships with releases; `docs/` (this directory) is for working on the code.
   <time>` summarises it (`doc/085_unittests.md`).
 - Platforms: only Apple platforms are built and tested; other platforms are
   unmaintained (`docs/decisions/0008-apple-platforms-only.md`). CI runs the
-  macOS test build, CodeQL and Cppcheck. The Actions analysis runs on every
-  push to `main`; a pull request skips both analyses only when it is
-  documentation only, every changed file being Markdown under `doc/` or
-  `docs/` or at the top level. The C analysis (a macOS runner) runs on a
-  pull request, and on a push of one commit to `main`, only when a changed
-  path is an input of its Build step (`src/`, `third_party/`, the makefiles,
-  `scripts/rt/`, `.github/`, `.gitattributes`) or one the trace in the
-  script's header cannot place; anything unexpected runs both
-  (`.github/scripts/codeql-changes.sh`, tested by
-  `tests/check-codeql-changes.sh`; PERF4). Cppcheck always runs. A newer
+  macOS test build, CodeQL and Cppcheck. The full macOS suite runs once per
+  landed change ([record 0018](decisions/0018-ci-once-per-change.md)): a pull
+  request's invariants jobs wait until the merge gate passed its head, or 60
+  minutes have passed (`.github/scripts/wait-gated.sh`), and a push to `main`
+  runs no macOS job when pull requests passed the suite on every change since the last commit
+  whose push run passed (`.github/scripts/ci-same-tree.sh`; both tested by
+  `tests/check-full-suite.sh`). CodeQL runs on the nightly schedule
+  only, Cppcheck on every pull request and push. A newer
   push to a pull request cancels the older run (`docs/runbook/FIX66.md`).
   The harness group of the invariants (`invariants_macos (harness)`) is a
   job of its own: a pull request whose change selects no harness check
   skips it, so it takes no macOS runner, decided on an `ubuntu-latest`
-  runner by `.github/scripts/harness-select.sh`; a push to `main` and the
-  nightly run always run it.
+  runner by `.github/scripts/harness-select.sh`; the nightly run always runs
+  it, and so does a push to `main` that runs the suite.
 - Card labels: `.github/workflows/card-close-labels.yml` runs when the owner
   closes an issue, by any route (the ship path, `gh issue close`, the web
   UI), and edits it only if it is still closed when the run starts. A card
@@ -87,7 +85,7 @@ ships with releases; `docs/` (this directory) is for working on the code.
 | `stuff/macos/` | `Info.plist.in`, the template of the bundle `make macos-app` builds |
 | `scripts/pins.sh`, `scripts/pins/` | The renderer pin harness: record frames per scenario, compare renderers, make and publish pull-request evidence (`evidence.py`); user page `doc/100_renderpins.md`, procedure in `docs/plans/metal-port-harness.md` |
 | `scripts/bench/` | The bench harness: `bench.sh`, its one entry point (a host-wide lock for heavy work, granted by `scripts/lib/grant.c` for the resources a job declares ([record 0017](decisions/0017-declared-lock-needs.md)), the host token and build-inputs id, a per-host store of measured baselines outside the repository, drift and compare); `core/` names no game, `adapters/` and `cases/` do (the `null` ones are for the self-test `tests/check-bench.sh`); plan [`docs/plans/bench-harness.md`](plans/bench-harness.md), commands in `doc/085_unittests.md` |
-| `scripts/lib/` | `bounded.py`, the bounded-run primitive of the Python scripts, a wrapper over the process supervisor `supervise.c`, which starts the command in a process group of its own and stops it TERM first, KILL after a grace (`docs/runbook/TASK225.md`); the guard and probe in `tests/check-bounded-run.sh`, see `docs/runbook/FIX186.md`. `outpath.py`, the one output-path refusal of the report tools. `supervise.c` and `supervise.sh`, the process supervisor, built on first use into a tool cache ([record 0016](decisions/0016-harness-supervision.md)). `grant.c` and `grant.sh`, the grant behind the bench lock, built the same way; self-test `tests/check-grant.sh` |
+| `scripts/lib/` | `bounded.py`, the bounded-run primitive of the Python scripts, a wrapper over the process supervisor `supervise.c`, which starts the command in a process group of its own and stops it TERM first, KILL after a grace (`docs/runbook/TASK225.md`); the guard and probe in `tests/check-bounded-run.sh`, see `docs/runbook/FIX186.md`. `outpath.py`, the one output-path refusal of the report tools. `ios-data.sh`, the one rule of which game data goes onto an iOS device or simulator (the `.pak` files and the `players`, `video` and `music` folders of `baseq2/`), sourced by `scripts/ios-sim.sh` and `scripts/ios-device.sh`. `supervise.c` and `supervise.sh`, the process supervisor, built on first use into a tool cache ([record 0016](decisions/0016-harness-supervision.md)). `grant.c` and `grant.sh`, the grant behind the bench lock, built the same way; self-test `tests/check-grant.sh` |
 | `scripts/metalfx-report.sh`, `scripts/metalfx-report/` | A local HTML report comparing the MetalFX scalers, frame generation and the denoiser on the Mac it runs on; never committed or uploaded; procedure in `docs/runbook/TASK114.md`, self-test `tests/check-metalfx-report.sh` |
 | `tests/` | Repo invariants (`check-*.sh`), run by the gate and each runnable on its own; `baselines/` freezes the upstream gaps they tolerate, and the uses of wall time in the self-tests (`wallclock-selftests.txt`); `pins/` holds the C driver `check-pins-latch.sh` builds; `refrecord/` holds the record-format test `check-refrecord.sh` builds; `metal/` holds the Metal shim host test `check-metal-shim.sh` builds and the `ref_metal` host test `check-ref-metal.sh` builds; `image/` holds the image decoder host test `check-image-decoder.sh` builds; `menu/` holds the video menu host test `check-video-menu.sh` builds |
 | `tests/unit/` | The unit-test suite: hand-written runner (`test.h`, `main.c`), one `test_*.c` per area, the client stubs (`stub_client.c`, `stub_client_full.c`; `stub_client_cmds.c` includes `cl_console.c` and `cl_main.c` whole for `condump` and `record`, TASK301) that let `cl_download.c`, the message parser, handshake, entity, HUD and sound-frontend files link without SDL; built and run by `make test` (in the gate); see `doc/085_unittests.md` |

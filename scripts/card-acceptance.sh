@@ -63,6 +63,9 @@
 # compared by awk and grep, never run, and never passed as a gh argument
 # but through a file. A title is printed in printable ASCII only, after other
 # text on its line, with no "::" or "##[", so it is never a workflow command.
+# Every gh call's status is checked: a read or a write that fails (a rate
+# limit, a 5xx) exits 1 with the one line "card-acceptance: <the call>
+# failed", never a pass (FIX203); the title read has its own line.
 set -eu
 export LC_ALL=C
 me=card-acceptance
@@ -225,13 +228,30 @@ need_repo()
 	esac
 }
 
+# fail WHAT: a gh call failed; say which and exit 1.
+fail()
+{
+	echo "$me: $1 failed" >&2
+	exit 1
+}
+
 # card N DIR: read issue N's body and labels into DIR/body and DIR/labels.
-# Fails (1) when N is a pull request or not a card (no state:* label).
+# Fails (1) when N is a pull request or not a card: its labels were read and
+# hold no state:* label. A read that fails exits 1 (fail). It is called from
+# || and if !, where set -e is off, so each status is checked here.
 card()
 {
-	[ "$(gh api "repos/$GH_REPO/issues/$1" --jq 'has("pull_request")' </dev/null)" = false ] || return 1
-	gh api "repos/$GH_REPO/issues/$1" --jq '.body // ""' > "$2/body" </dev/null
-	gh api --paginate "repos/$GH_REPO/issues/$1/labels" --jq '.[].name' > "$2/labels" </dev/null
+	ispr=$(gh api "repos/$GH_REPO/issues/$1" --jq 'has("pull_request")' </dev/null) ||
+		fail "the issue read of #$1"
+	case $ispr in
+	false) ;;
+	true) return 1 ;;
+	*) fail "the issue read of #$1 (neither true nor false)" ;;
+	esac
+	gh api "repos/$GH_REPO/issues/$1" --jq '.body // ""' > "$2/body" </dev/null ||
+		fail "the body read of #$1"
+	gh api --paginate "repos/$GH_REPO/issues/$1/labels" --jq '.[].name' > "$2/labels" </dev/null ||
+		fail "the labels read of #$1"
 	grep -q '^state:' "$2/labels"
 }
 
@@ -274,7 +294,8 @@ closed)
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/cardacc.XXXXXX")
 	trap 'rm -rf "$tmp"' EXIT
 	# The run can start after the issue was reopened: check only a closed one.
-	st=$(gh api "repos/$GH_REPO/issues/$n" --jq .state </dev/null)
+	st=$(gh api "repos/$GH_REPO/issues/$n" --jq .state </dev/null) ||
+		fail "the state read of #$n"
 	[ "$st" = closed ] || { echo "issue $n is $st: not checked"; exit 0; }
 	card "$n" "$tmp" || { echo "issue $n is not a card: not checked"; exit 0; }
 	if grep -Fxq state:promoted "$tmp/labels"; then
@@ -297,12 +318,19 @@ closed)
 		echo
 		echo "(.github/workflows/card-acceptance.yml, docs/decisions/0015-acceptance-verdicts.md)"
 	} > "$tmp/comment"
-	gh issue comment "$n" --body-file "$tmp/comment" </dev/null
-	gh issue reopen "$n" </dev/null
-	gh issue edit "$n" --add-label state:review </dev/null
-	if grep -Fxq state:done "$tmp/labels" ||
-		gh api --paginate "repos/$GH_REPO/issues/$n/labels" --jq '.[].name' </dev/null | grep -Fxq state:done; then
-		gh issue edit "$n" --remove-label state:done </dev/null || true
+	gh issue comment "$n" --body-file "$tmp/comment" </dev/null ||
+		fail "the comment on #$n"
+	gh issue reopen "$n" </dev/null ||
+		fail "the reopen of #$n"
+	gh issue edit "$n" --add-label state:review </dev/null ||
+		fail "the state:review label on #$n"
+	# Read again: state:done may have come, or gone, since the first read. It
+	# is removed only when it is there, so no removal may fail silently.
+	gh api --paginate "repos/$GH_REPO/issues/$n/labels" --jq '.[].name' > "$tmp/labels" </dev/null ||
+		fail "the labels re-read of #$n"
+	if grep -Fxq state:done "$tmp/labels"; then
+		gh issue edit "$n" --remove-label state:done </dev/null ||
+			fail "the removal of state:done from #$n"
 	fi
 	echo "card $n reopened: $(wc -l < "$tmp/missing" | tr -d ' ') criteria with no verdict" >&2
 	cat "$tmp/missing" >&2
@@ -321,7 +349,8 @@ pr)
 	fi
 	badtitle=0
 	title "$tmp/title" || badtitle=1
-	gh api "repos/$GH_REPO/pulls/$1" --jq '.body // ""' > "$tmp/pr" </dev/null
+	gh api "repos/$GH_REPO/pulls/$1" --jq '.body // ""' > "$tmp/pr" </dev/null ||
+		fail "the body read of pull request $1"
 	refs "$tmp/pr" "$GH_REPO" > "$tmp/refs"
 	[ -s "$tmp/refs" ] || { echo "pull request $1 closes no issue"; exit "$badtitle"; }
 	bad=0

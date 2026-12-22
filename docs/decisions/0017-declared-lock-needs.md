@@ -110,6 +110,14 @@ An entry point that runs several declared jobs in one hold (the gate,
    A supervisor that cannot empty its group (its 126) keeps the grant while
    the group has a member, as the lock keeps it today (lock.sh,
    lines 121-125 and 810-813).
+   The grant (`scripts/lib/grant.c`) runs its job in a process group of
+   its own and frees the grant only once that group is gone: when the job
+   has exited, it sends TERM to the group, then KILL after a grace
+   (`--grace`, which `lock run` sets past its supervisor's own grace), and
+   frees the grant after that (FIX314), so a process the job left behind
+   in its group holds the grant until it ends. After a stop the job itself
+   has the same `--grace` to end before a KILL, except under `--self-stop`
+   (`lock run`), where the lock shell bounds the stop.
 5. **Quiet.** A `timing` grant writes the quiet marker as `lock run
    --quiet` does, and the per-run `quiet=` flag and the refusal of a set
    that was not quiet stay as they are. The quiet check's thresholds are
