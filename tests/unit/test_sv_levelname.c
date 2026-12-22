@@ -30,6 +30,7 @@
 #define _GNU_SOURCE     /* RTLD_NEXT */
 #endif
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -550,8 +551,9 @@ TEST(sv_valid_level_names_kept)
 #define T273_LIB "game.so"
 #endif
 
-/* the path dlopen answers with this binary, in a t273 child only */
-static char t273_lib[MAX_OSPATH];
+/* the path dlopen answers with this binary, in a child only; that and
+   the game are test_gamelib.c's too */
+char t273_lib[MAX_OSPATH];
 
 __attribute__((visibility("default"))) void *
 dlopen(const char *path, int mode)
@@ -566,7 +568,7 @@ dlopen(const char *path, int mode)
 	return real((path && t273_lib[0] && !strcmp(path, t273_lib)) ? NULL : path, mode);
 }
 
-static game_export_t *t273_ge;
+game_export_t *t273_ge;
 
 __attribute__((visibility("default"))) void *GetGameAPI(const void *import);
 
@@ -629,6 +631,8 @@ static void
 t273_load_child(void *arg)
 {
 	t273_server();
+	Cvar_Set("nextserver", ""); /* both exist since the first SV_Map */
+	Cvar_Set("nextdemo", "");
 	Cvar_Get("t273known", "old", CVAR_LATCH);
 	Cvar_Get("t273secret", "mine", 0);
 	t272_exec(va("load %s", (const char *)arg));
@@ -853,13 +857,13 @@ TEST(sv_chain_goes_on_to_the_next_map)
 }
 
 /* What a crafted server.ssv names besides latched cvars: a registered
-   cvar without CVAR_LATCH, one the game registers so later, `nextdemo`,
-   which SV_Map would queue as the player's text, and a latched info
-   cvar's value that no info string may hold. None is set, and the
-   console names each; the good records around them are. Red before: all
-   are set, and t273mark is 1 at the end of the cinematic. Mutants:
-   Cvar_SavedApply takes every registered cvar; Cvar_Get takes the value
-   without CVAR_LATCH; Cvar_SavedTake writes past Cvar_SetVar. */
+   cvar without CVAR_LATCH, one the game registers so later, `nextserver`
+   and `nextdemo`, which hold text that runs as the player's, and a
+   latched info cvar's value that no info string may hold. None is set,
+   and the console names each; the good records around them are. Red
+   before: all are set, and t273mark is 1 at the end of the cinematic.
+   Mutants: Cvar_SavedApply takes every registered cvar; Cvar_Get takes
+   the value without CVAR_LATCH; Cvar_SavedTake writes past Cvar_SetVar. */
 TEST(sv_load_sets_only_latched_cvars)
 {
 	static const char *const recs[] = {
@@ -867,13 +871,14 @@ TEST(sv_load_sets_only_latched_cvars)
 		"t273secret", "theirs",
 		"t273plain", "16",
 		"nextdemo", "set t273mark 1",
+		"nextserver", "set t273mark 2",
 		"t273info", "a;b",
 		"t273late", "6",
 		"t273late", "7",
 	};
 	char out[16384], slot[] = "t273set";
 
-	t273_write_ssv(slot, "t273a.cin", recs, 14, 0);
+	t273_write_ssv(slot, "t273a.cin", recs, 16, 0);
 	t273_run(t273_load_child, slot, out, sizeof(out));
 	T273_HAS(va("t273 state %d\n", (int)ss_cinematic));
 	T273_HAS("t273 t273known \"new\"");
@@ -886,6 +891,7 @@ TEST(sv_load_sets_only_latched_cvars)
 	T273_HAS("server.ssv: t273secret is not set: no latched cvar");
 	T273_HAS("server.ssv: t273plain is not set: no latched cvar");
 	T273_HAS("server.ssv: nextdemo is not set: no latched cvar");
+	T273_HAS("server.ssv: nextserver is not set: no latched cvar");
 	T273_LACKS("server.ssv: t273late");
 }
 
@@ -1098,22 +1104,44 @@ t434_save_child(void *arg)
 	printf("t273 end\n");
 }
 
+/* The open descriptors that are not sockets: a load opens each server socket
+   that is not open yet, as when another process had the port. */
+static int
+t434_open_files(void)
+{
+	DIR *d = opendir("/dev/fd");
+	struct dirent *e;
+	struct stat st;
+	int n = 0;
+
+	T_REQUIRE(d != NULL);
+
+	while ((e = readdir(d)) != NULL)
+	{
+		if ((e->d_name[0] != '.') && (fstat(atoi(e->d_name), &st) == 0) &&
+			!S_ISSOCK(st.st_mode))
+		{
+			n++;
+		}
+	}
+
+	closedir(d);
+	return n;
+}
+
 /* `load t434cut`, then a load of the whole save */
 static void
 t434_load_child(void *arg)
 {
-	int before, after;
+	int before;
 
 	t273_server();
 	t273_ge->ReadLevel = t434_read_level;
 	NET_Config(true); /* its sockets stay open */
-	before = dup(STDOUT_FILENO);
-	close(before);
+	before = t434_open_files();
 	t272_exec("load t434cut");
 	printf("t434 state %d\n", (int)Com_ServerState());
-	after = dup(STDOUT_FILENO);
-	close(after);
-	T_EQ_INT(after, before);
+	T_EQ_INT(t434_open_files(), before);
 	t272_exec("load t434ok");
 	printf("t434 then %d\n", (int)Com_ServerState());
 	printf("t273 end\n");

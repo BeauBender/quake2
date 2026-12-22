@@ -1223,3 +1223,190 @@ TEST(wave_sound_map_change_stops_channel)
 	T_CHECK(as[1]->cache != NULL);
 	sound_end();
 }
+
+/* ---- a map change that is short of room in the table (FIX433) ----
+   S_EndRegistration takes the sounds the new map did not register out of
+   the table and frees the file name of an alias, the name a player's own
+   sound falls back to. */
+
+/* the sounds of map A and of map B: with the alias they fill all 512
+   entries (MAX_SFX), since the first two are the same in both */
+#define FULL_A 255
+#define FULL_B 258
+
+static sfx_t *full_a[FULL_A], *full_b[FULL_B];
+
+/* Registers "*pain.wav", t410/a0.wav and then names of this map alone:
+   n sounds in all. */
+static void
+register_full(char map, sfx_t **sfx, int n)
+{
+	char name[MAX_QPATH];
+	int i;
+
+	S_BeginRegistration();
+	sfx[0] = S_RegisterSound("*pain.wav");
+	sfx[1] = S_RegisterSound("t410/a0.wav");
+
+	for (i = 2; i < n; i++)
+	{
+		Com_sprintf(name, sizeof(name), "t433/%c%i.wav", map, i);
+		sfx[i] = S_RegisterSound(name);
+		T_CHECK(sfx[i] != NULL);
+	}
+
+	S_EndRegistration();
+}
+
+/* Map A. Its sounds are small, and three have a file: the one the alias
+   stands for, t410/a0.wav and t433/a2.wav. */
+static void
+full_start(void)
+{
+	sound_start();
+	stub_sound.bytes = 1000;
+	s_numchannels = MAX_CHANNELS;
+	write_sound("player/male/pain.wav");
+	write_sound("t433/a2.wav");
+	register_full('a', full_a, FULL_A);
+}
+
+/* Plays the player's own sound and returns its entry, an alias. */
+static sfx_t *
+play_alias(void)
+{
+	sfx_t *alias = play(full_a[0]);
+
+	T_REQUIRE(alias != NULL);
+	T_CHECK(alias->truename != NULL);
+	return alias;
+}
+
+static int
+pending(void)
+{
+	const playsound_t *ps;
+	int n = 0;
+
+	for (ps = s_pendingplays.next; ps != &s_pendingplays; ps = ps->next)
+	{
+		n++;
+	}
+
+	return n;
+}
+
+/* Queues the n sounds of sfx in turn until no playsound is free, and
+   returns how many are pending. */
+static int
+queue_all(sfx_t **sfx, int n)
+{
+	int i, before;
+
+	for (i = 0; ; i++)
+	{
+		before = pending();
+		S_StartSound(NULL, -1, 0, sfx[i % n], 1, 1, 0);
+
+		if (pending() == before)
+		{
+			return before;
+		}
+	}
+}
+
+/* Every playsound and every channel is in use, by the alias, by a sound
+   the new map leaves out and by one it registers again. */
+TEST(wave_sound_full_table_drops_pending)
+{
+	sfx_t *played[3], *alias;
+	const playsound_t *ps;
+	int i, all, kept = 0;
+
+	full_start();
+	alias = play_alias();
+	played[0] = alias;
+	played[1] = full_a[1];
+	played[2] = full_a[2];
+	all = queue_all(played, 3);
+	T_CHECK(all > MAX_CHANNELS);
+
+	for (ps = s_pendingplays.next; ps != &s_pendingplays; ps = ps->next)
+	{
+		kept += (ps->sfx == full_a[1]);
+	}
+
+	for (i = 0; i < MAX_CHANNELS; i++)
+	{
+		channels[i].sfx = played[i % 3];
+	}
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(full_b[1] == full_a[1]);
+	T_CHECK(alias->name[0] == 0);
+	T_CHECK(full_a[2]->name[0] == 0);
+
+	for (i = 0; i < MAX_CHANNELS; i++)
+	{
+		T_CHECK(channels[i].sfx == ((i % 3 == 1) ? full_a[1] : NULL));
+	}
+
+	/* what stays is the sound that stayed, and it plays */
+	T_EQ_INT(pending(), kept);
+	memset(channels, 0, sizeof(channels));
+	t_console_reset();
+
+	while (s_pendingplays.next != &s_pendingplays)
+	{
+		T_CHECK(s_pendingplays.next->sfx == full_a[1]);
+		S_IssuePlaysound(s_pendingplays.next);
+	}
+
+	T_EQ_STR(t_console(), "");
+	T_CHECK(channels[0].sfx == full_a[1]);
+	T_CHECK(full_a[1]->cache != NULL);
+
+	/* and every playsound is free again */
+	T_EQ_INT(queue_all(&full_a[1], 1), all);
+	sound_end();
+}
+
+/* The client may still hold a removed sound: CL_RegisterSounds stops at
+   the first empty configstring and leaves the later pointers of
+   cl.sound_precache as they were. Such a sound is silent. */
+TEST(wave_sound_removed_alias_is_silent)
+{
+	sfx_t *alias;
+	int tries;
+
+	full_start();
+	alias = play_alias();
+	register_full('b', full_b, FULL_B);
+	T_CHECK(alias->name[0] == 0);
+	T_CHECK(alias->truename == NULL);
+	tries = stub_sound.tries;
+	T_CHECK(play(alias) == NULL);
+	T_CHECK(alias->cache == NULL);
+	T_EQ_INT(stub_sound.tries, tries);
+	sound_end();
+}
+
+/* With room in the table a sound the new map leaves out stays in it, and
+   a pending one is loaded again when its turn comes. */
+TEST(wave_sound_map_change_keeps_pending)
+{
+	const char *b[] = { "t410/b0.wav" };
+	sfx_t *alias, *bs[1];
+
+	full_start();
+	alias = play_alias();
+	S_StartSound(NULL, -1, 0, alias, 1, 1, 0);
+	register_map(b, bs, 1);
+	T_CHECK(alias->cache == NULL);
+	T_REQUIRE(pending() == 1);
+	S_IssuePlaysound(s_pendingplays.next);
+	T_EQ_INT(pending(), 0);
+	T_CHECK(channels[0].sfx == alias);
+	T_CHECK(alias->cache != NULL);
+	sound_end();
+}
