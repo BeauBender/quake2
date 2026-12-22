@@ -2089,7 +2089,7 @@ TEST_COVFLAGS :=
 endif
 
 # YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir), which
-# no shipped binary holds.
+# no shipped binary holds, and the macOS client's data folder code.
 TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFLAGS)
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
@@ -2170,6 +2170,11 @@ $(TESTDIR)/tests/unit/test_cl_cinsize.o: src/client/cl_cin.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 
+# test_savegame.c loads the stock game module, the one that ships
+TEST_GAME = $(BINDIR)/baseq2/game.$(if $(filter Darwin,$(YQ2_OSTYPE)),dylib,so)
+$(TESTDIR)/tests/unit/test_savegame.o: TEST_CFLAGS += -DTEST_GAME='"$(TEST_GAME)"'
+test: $(TEST_GAME)
+
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
@@ -2177,6 +2182,11 @@ $(TEST_BIN) : $(TEST_OBJS)
 
 # test_ipfilter.c includes the game's g_svcmds.c whole
 $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
+
+# test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
+# that the engine has too are the engine's, not a second definition
+$(TESTDIR)/tests/unit/test_gamemap.o : src/game/g_main.c
+$(TESTDIR)/tests/unit/test_gamemap.o : TEST_CFLAGS += -fcommon
 
 endif
 

@@ -39,7 +39,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **datadir**: Directory from which the game data is loaded. Can be used
   in startup scripts, to test binaries, etc. If not set, the directory
-  containing the binaries is used.
+  containing the binaries is used. On a Mac a folder that was chosen
+  earlier in the app's window is used too, when no other place has the
+  game data (see the [Installation Guide](020_installation.md)).
 
 * **portable**: Makes Quake II portable, all runtime data like the the
   config, savegames and so on is stored next to the executable and not
@@ -88,7 +90,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **maxclients**: The number of player slots of the server. `1` (the
   default of the engine) is a single-player game. Latched, and advertised
-  in the server info.
+  in the server info. A game that starts uses a whole number: the fraction
+  is cut off, and a value below `2`, or one that is no number, becomes `8`
+  in a deathmatch and `4` in a coop game. A save that names one client keeps
+  the `1`.
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
 

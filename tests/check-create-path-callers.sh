@@ -64,21 +64,21 @@ if [ -z "$(verdict "${tmp:?}/m")" ]; then
 	fail=1
 fi
 
-# ignored DIR: each call of FS_CreatePathTry or FS_CreatePathTryKept in
-# DIR/src whose result is
+# ignored DIR: each call of FS_CreatePathTry, FS_CreatePathTryKept or
+# FS_CreatePathTryNamed in DIR/src whose result is
 # dropped: at the start of a line, after ; { ) else, do or the colon of a case
 # or default label on the same line, or cast to void (TASK326), which
 # warn_unused_result would let through, as clang takes the cast for an answer.
 # The colon of a ? : is not a label's: its result is read
 ignored()
 {
-	(cd "$1" && grep -rnE '(^[[:space:]]+|\([[:space:]]*void[[:space:]]*\)[[:space:](]*|[;{)][[:space:]]*|(^|[^[:alnum:]_])((else|do)[[:space:]]+|(case[^[:alnum:]_:][^:]*|default[[:space:]]*):[[:space:]]*))FS_CreatePathTry(Kept)?[[:space:]]*\(' src \
+	(cd "$1" && grep -rnE '(^[[:space:]]+|\([[:space:]]*void[[:space:]]*\)[[:space:](]*|[;{)][[:space:]]*|(^|[^[:alnum:]_])((else|do)[[:space:]]+|(case[^[:alnum:]_:][^:]*|default[[:space:]]*):[[:space:]]*))FS_CreatePathTry(Kept|Named)?[[:space:]]*\(' src \
 		--include='*.c' --include='*.m' || true)
 }
 
 bare=$(ignored .)
 if [ -n "$bare" ]; then
-	echo "check-create-path-callers: FS_CreatePathTry(Kept) with its result ignored:"
+	echo "check-create-path-callers: FS_CreatePathTry(Kept, Named) with its result ignored:"
 	echo "$bare"
 	fail=1
 fi
@@ -88,7 +88,8 @@ for call in 'FS_CreatePathTry(x);' '(void)FS_CreatePathTry(x);' '( void ) FS_Cre
 	'(void)(FS_CreatePathTry(x));' 'if (x) FS_CreatePathTry(x);' \
 	'else FS_CreatePathTry(x);' 'do FS_CreatePathTry(x); while (y);' \
 	'case 1: FS_CreatePathTry(x);' 'default: FS_CreatePathTry(x);' \
-	'FS_CreatePathTryKept(x, &t);' '(void)FS_CreatePathTryKept(x, &t);'; do
+	'FS_CreatePathTryKept(x, &t);' '(void)FS_CreatePathTryKept(x, &t);' \
+	'FS_CreatePathTryNamed(x);' '(void)FS_CreatePathTryNamed(x);'; do
 	printf '\t%s\n' "$call" > "${tmp:?}/m/src/client/x.c"
 	if [ -z "$(ignored "${tmp:?}/m")" ]; then
 		echo "check-create-path-callers: an ignored result was not refused: $call"
@@ -98,7 +99,7 @@ done
 printf '\t%s\n' 'if (!FS_CreatePathTry(x))' 'ok = y && FS_CreatePathTry(x);' 'return FS_CreatePathTry(x);' \
 	'ok = y ? FS_CreatePathTry(x) : false;' 'ok = y ? false : FS_CreatePathTry(x);' \
 	'case 1: ok = y ? false : FS_CreatePathTry(x);' 'default: return FS_CreatePathTry(x);' \
-	'made = y && FS_CreatePathTryKept(x, &t);' > "${tmp:?}/m/src/client/x.c"
+	'made = y && FS_CreatePathTryKept(x, &t);' 'if (!FS_CreatePathTryNamed(x))' > "${tmp:?}/m/src/client/x.c"
 if [ -n "$(ignored "${tmp:?}/m")" ]; then
 	echo "check-create-path-callers: a result that is read was refused: $(ignored "${tmp:?}/m")"
 	fail=1

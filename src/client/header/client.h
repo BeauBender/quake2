@@ -478,6 +478,7 @@ struct sfx_s *CL_RandomFootstepSfx (void);
 struct model_s *CL_PowerScreenModel (void);
 
 void CL_PrepRefresh (void);
+qboolean CL_MapName(const char *configstring, char *mapname, size_t size);
 void CL_RegisterSounds (void);
 
 void CL_Quit_f (void);
