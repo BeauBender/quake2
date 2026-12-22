@@ -27,6 +27,10 @@
  *   ref_metal's frame puts the points a finger hits; with no inset the
  *   rectangles are the ones drawn before.
  *
+ * - The switch, in_touch (TASK335): a change from the menu, the console or
+ *   a loaded configuration is there at the next use, lets every finger go,
+ *   and leaves the Menu button and the menu mode.
+ *
  * Not proven here: the SDL glue (the virtual joystick, the events), see
  * the TASK150 runbook.
  *
@@ -982,24 +986,26 @@ TEST(touch_shown_only_while_touch_is_the_only_input)
 {
 	static const struct
 	{
-		int pad_used, pad_coming, keyboard, in_menu, shown;
+		int pad_used, pad_coming, keyboard, in_menu, shown, shown_off;
 	} rows[16] = {
 		/* a physical controller is in use, or none is: never, as before */
-		{ 0, 0, 0, 0, 0 }, { 0, 0, 0, 1, 0 }, { 0, 0, 1, 0, 0 }, { 0, 0, 1, 1, 0 },
-		{ 0, 1, 0, 0, 0 }, { 0, 1, 0, 1, 0 }, { 0, 1, 1, 0, 0 }, { 0, 1, 1, 1, 0 },
-		/* touch alone: in the game and in a menu */
-		{ 1, 0, 0, 0, 1 }, { 1, 0, 0, 1, 1 },
-		/* a keyboard: in a menu only */
-		{ 1, 0, 1, 0, 0 }, { 1, 0, 1, 1, 1 },
+		{ 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 1, 0, 0 }, { 0, 0, 1, 0, 0, 0 }, { 0, 0, 1, 1, 0, 0 },
+		{ 0, 1, 0, 0, 0, 0 }, { 0, 1, 0, 1, 0, 0 }, { 0, 1, 1, 0, 0, 0 }, { 0, 1, 1, 1, 0, 0 },
+		/* touch alone: in the game and in a menu, switched off too (what is left is Touch_SetOn's) */
+		{ 1, 0, 0, 0, 1, 1 }, { 1, 0, 0, 1, 1, 1 },
+		/* a keyboard: in a menu only, and nowhere when they are switched off */
+		{ 1, 0, 1, 0, 0, 0 }, { 1, 0, 1, 1, 1, 0 },
 		/* a controller about to take over: nowhere */
-		{ 1, 1, 0, 0, 0 }, { 1, 1, 0, 1, 0 }, { 1, 1, 1, 0, 0 }, { 1, 1, 1, 1, 0 }
+		{ 1, 1, 0, 0, 0, 0 }, { 1, 1, 0, 1, 0, 0 }, { 1, 1, 1, 0, 0, 0 }, { 1, 1, 1, 1, 0, 0 }
 	};
 	int i;
 
 	for (i = 0; i < 16; i++)
 	{
-		T_EQ_INT(Touch_Shown(rows[i].pad_used, rows[i].pad_coming, rows[i].keyboard, rows[i].in_menu),
+		T_EQ_INT(Touch_Shown(1, rows[i].pad_used, rows[i].pad_coming, rows[i].keyboard, rows[i].in_menu),
 				rows[i].shown);
+		T_EQ_INT(Touch_Shown(0, rows[i].pad_used, rows[i].pad_coming, rows[i].keyboard, rows[i].in_menu),
+				rows[i].shown_off);
 	}
 }
 
@@ -1010,7 +1016,7 @@ t_devices(int keyboards, int controllers, int menu)
 	touch_draw_t d[TOUCH_MAX_DRAW];
 
 	Touch_SetMode(&T, menu);
-	Touch_SetShown(&T, Touch_Shown(controllers == 0, 0, keyboards > 0, menu));
+	Touch_SetShown(&T, Touch_Shown(1, controllers == 0, 0, keyboards > 0, menu));
 	return Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 }
 
@@ -1162,6 +1168,135 @@ TEST(touch_hidden_a_menu_control_held_with_a_keyboard_is_released_in_the_game)
 	T_CHECK(t_devices(1, 0, 1) > 0);
 	Touch_Motion(&T, 1, cx(TZM_OK) + 1.0f, cy(TZM_OK));
 	T_CHECK(t_at_rest());
+}
+
+/* TASK335: what sdl3.c does once a frame with touch as the only input, in_touch read there and then */
+static int
+t_switch(int menu)
+{
+	const int on = Cvar_VariableValue("in_touch") != 0;
+	touch_draw_t d[TOUCH_MAX_DRAW];
+
+	Touch_SetMode(&T, menu);
+	Touch_SetOn(&T, on);
+	Touch_SetShown(&T, Touch_Shown(on, 1, 0, 0, menu));
+	return Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
+}
+
+/* in_touch as the menu's item writes it (TouchControlsFunc), as the console does, and as a loaded configuration does */
+static void
+t_set_touch(int how, int on)
+{
+	char path[MAX_OSPATH];
+	FILE *f;
+
+	if (how == 0)
+	{
+		Cvar_SetValue("in_touch", on);
+		return;
+	}
+
+	if (how == 1)
+	{
+		Cbuf_AddText(on ? "in_touch 1\n" : "in_touch 0\n");
+		Cbuf_Execute();
+		return;
+	}
+
+	Com_sprintf(path, sizeof(path), "%s/t_touch.cfg", FS_Gamedir());
+	f = fopen(path, "w");
+	T_CHECK(f != NULL);
+
+	if (f)
+	{
+		fprintf(f, "set in_touch \"%d\"\n", on);
+		fclose(f);
+	}
+
+	Cbuf_AddText("exec t_touch.cfg\n");
+	Cbuf_Execute();
+	remove(path);
+}
+
+TEST(touch_switch_applies_at_once_from_the_menu_the_console_and_a_configuration)
+{
+	int how, z;
+
+	Cvar_Get("in_touch", "1", CVAR_ARCHIVE);
+
+	for (how = 0; how < 3; how++)
+	{
+		int pressed = 0;
+
+		Cvar_SetValue("in_touch", 1);
+		t_setup(screens[1], 1.0f, 0);
+		T_EQ_INT(t_switch(0), 9);
+
+		/* run, look, fire and jump are held; the next frame after the switch they are not */
+		Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+		Touch_Motion(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE) - 50.0f);
+		Touch_Down(&T, 2, cx(TZ_LOOK), cy(TZ_LOOK));
+		Touch_Motion(&T, 2, cx(TZ_LOOK) + 50.0f, cy(TZ_LOOK));
+		Touch_Down(&T, 3, cx(TZ_FIRE), cy(TZ_FIRE));
+		Touch_Down(&T, 4, cx(TZ_JUMP), cy(TZ_JUMP));
+		T_CHECK(!t_at_rest());
+		t_set_touch(how, 0);
+		T_EQ_INT(t_switch(0), 1);
+		T_CHECK(t_at_rest());
+
+		/* off: the Menu button alone reacts */
+		for (z = 0; z < TZ_COUNT; z++)
+		{
+			T_EQ_INT(t_presses(z), z == TZ_MENU);
+		}
+
+		/* on again with no restart: the fingers still down press nothing, new ones do */
+		t_set_touch(how, 1);
+		T_CHECK(t_switch(0) > 1);
+		Touch_Motion(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE) - 20.0f);
+		T_CHECK(t_at_rest());
+
+		for (z = 0; z < TZ_COUNT; z++)
+		{
+			pressed += t_presses(z);
+		}
+
+		T_EQ_INT(pressed, TZ_COUNT);
+	}
+}
+
+TEST(touch_switched_off_the_menu_can_be_opened_and_worked_by_touch)
+{
+	int axes[TOUCH_NUM_AXES], z;
+	uint32_t buttons;
+
+	Cvar_Get("in_touch", "1", CVAR_ARCHIVE);
+	Cvar_SetValue("in_touch", 1);
+	t_setup(screens[0], 1.0f, 0);
+	T_EQ_INT(t_switch(1), 7);
+
+	/* the item is changed by a finger on the pad: it lets go, and what it holds is not pressed again */
+	Touch_Down(&T, 1, cx(TZM_RIGHT), cy(TZM_RIGHT));
+	T_CHECK(!t_at_rest());
+	t_set_touch(0, 0);
+	T_EQ_INT(t_switch(1), 7);
+	T_CHECK(t_at_rest());
+	Touch_Up(&T, 1);
+
+	for (z = TZ_CONSOLE; z < TZ_ALL; z++)
+	{
+		T_CHECK(t_presses(z));
+	}
+
+	/* the menu is left: the game has its Menu button, the start button of the pad, which is Esc */
+	T_EQ_INT(t_switch(0), 1);
+	Touch_Down(&T, 1, cx(TZ_MENU), cy(TZ_MENU));
+	Touch_Output(&T, axes, &buttons);
+	T_EQ_INT(buttons, 1 << TOUCH_BTN_START);
+
+	/* a frame with no change of the switch lets nothing go */
+	T_EQ_INT(t_switch(0), 1);
+	T_CHECK(!t_at_rest());
 }
 
 static touch_tap_t tap;
