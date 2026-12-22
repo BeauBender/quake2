@@ -196,3 +196,29 @@ TEST(gamedir_refusal_line_sanitized)
 	T_CONSOLE_HAS("game: refused \"a?b?c?d?e%s%n/\", not a single");
 	gd_restore();
 }
+
+/* A refused four-argument set adds no flag (FIX103), or a server's
+   `set game "../x" a` would archive `game` into config.cfg. Mutant: the
+   Cvar_RefusedValue call in Cvar_Set_f removed. */
+TEST(gamedir_refused_set_keeps_flags)
+{
+	cvar_t *g;
+	int before;
+
+	gd_save();
+	g = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	before = g->flags;
+
+	Cbuf_AddServerText("set game \"../x\" a\n");
+	Cbuf_Execute();
+	T_EQ_STR(g->string, gd_saved_game);
+	T_EQ_INT(g->flags, before);
+
+	Cbuf_AddText("set game \"../x\" u\n");
+	Cbuf_Execute();
+	T_EQ_STR(g->string, gd_saved_game);
+	T_EQ_INT(g->flags, before);
+
+	g->flags = before;
+	gd_restore();
+}
