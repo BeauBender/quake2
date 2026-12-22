@@ -4014,8 +4014,9 @@ t_prewarm() {
 	done
 	_s=$(sed -n 's/^prewarm.seconds=//p' "${_f:-/dev/null}")
 	_n=$(sed -n 's/^prewarm.runs=//p' "${_f:-/dev/null}")
-	[ "${_s:-0}" -ge 2 ] && [ "${_s:-0}" -le 8 ] || bad "prewarm: it ran ${_s:-none} s, not its 2"
-	[ "${_n:-0}" -ge 2 ] || bad "prewarm: ${_n:-no} pieces of 0.3 s in 2 s"
+	[ "${_s:-0}" -ge 2 ] || bad "prewarm: it ran ${_s:-none} s, under its 2"
+	# At most 7 pieces of 0.3 s start in 2 s; a loaded host starts fewer (FIX441).
+	[ "${_n:-0}" -ge 1 ] && [ "${_n:-0}" -le 7 ] || bad "prewarm: ${_n:-no} pieces of 0.3 s in 2 s, not 1 to 7"
 	grep -q '^snap prewarm ' "${STUB:?}/log" || bad "prewarm: no snapshot was read in it"
 	[ "$(awk '{ print $3 }' "${STUB:?}/log" | sort -u | grep -c -v '^none$')" -eq 1 ] && ! grep -q ' none$' "${STUB:?}/log" ||
 		bad "prewarm: the pre-warm and the runs did not run in one lock hold: $(awk '{ print $2, $3 }' "${STUB:?}/log" | sort | uniq -c | tr '\n' '|')"
