@@ -1,6 +1,6 @@
 # The docs after TASK225, TASK168 and TASK286 (DOCS2)
 
-Words only (#1357). In `tests/check-bounded-run.sh` only the header comment changed. The runbooks are
+Words only (#1357). In `tests/check-bounded-run.sh` only the header comment changed. The card files are
 history, so each keeps what it recorded and says what changed since.
 
 | Where | Before | After | Proof in the tree |
