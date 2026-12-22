@@ -1009,6 +1009,13 @@ TEST(menu_a_key_mends_a_servers_number)
 		T_CHECK(tm_saved("gyro_accel_lower_thresh", false) == NULL);
 	}
 
+	/* written while the page shows "off": the player chose the one that the item shows now, and it is there already */
+	tm_reset("metal", "0");
+	T_REQUIRE(tm_open(&tm_pages[11]) && tm_goto("scaler"));
+	tm_server("r_metalfx", "1");
+	tm_key(K_RIGHTARROW);
+	tm_leave(&tm_pages[11], false);
+	T_CHECK(tm_saved("r_metalfx", true) != NULL);
 	tm_teardown();
 }
 

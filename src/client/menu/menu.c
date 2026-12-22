@@ -135,7 +135,8 @@ M_NameFitsCommand(const char *name)
  * whoever has written the cvar while the menu was open (FIX454). A text that
  * the player edited is theirs (FIX443), but for one that still holds a part
  * of the server's and would do something in a line: they may not have seen
- * what it does. Emptied and typed anew, it is theirs whatever it holds.
+ * what it does. Emptied and typed anew, any text but the server's own is
+ * theirs: that one typed again changes nothing, and so no owner.
  */
 static void
 M_FieldFromCvar(menufield_s *f, const char *var_name, int len, int vislen)

@@ -87,7 +87,7 @@ write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number
 write src/client/menu/videomenu.c OptRun 2 a number, with or without "ms", the player's if they edited it (FIX443)
 write src/client/menu/videomenu.c OptWriteRank 1 the player's: fixed words
 write src/client/menu/videomenu.c RTResetDefaults 1 the player's: fixed values
-write src/client/menu/videomenu.c TuneChanged 1 the player's: two numbers, the other one as it was
+write src/client/menu/videomenu.c TuneChanged 1 the player's: two numbers, the other one as it was, or the default's where it was none
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 1 a number
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 1 a number
 write src/client/refresh/metal/rm_main.c RI_EndFrame 2 numbers

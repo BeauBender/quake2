@@ -98,7 +98,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   A name, address or host name that a server wrote is saved once you edit it
   in its menu, unless the text would still do something in a line of commands:
   a `$` or a `;` in it, or a command, an alias or a cvar as its first word.
-  Empty the field and type the text yourself to keep such a one.
+  Empty the field and type another text to keep such a one; the server's own
+  text typed again is not saved.
 
 * **paused**: Set to `1` to pause the game in a single-player game,
   `0` to resume.
