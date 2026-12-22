@@ -228,8 +228,8 @@ t272_build_map(byte *buf, const char *ents, int axis)
 	return ofs;
 }
 
-/* The first client's message buffer, as a connection sets it up, so that the
-   game can print to its player. For test_savegame.c, which cannot include
+/* The clients' message buffers, as a connection sets them up, so that the
+   game can print to its players. For test_savegame.c, which cannot include
    server.h beside the game's local.h. */
 void t272_client_buffer(void);
 
@@ -237,8 +237,12 @@ void
 t272_client_buffer(void)
 {
 	netadr_t adr = {0};
+	int i;
 
-	Netchan_Setup(NS_SERVER, &svs.clients->netchan, adr, 0);
+	for (i = 0; i < maxclients->value; i++)
+	{
+		Netchan_Setup(NS_SERVER, &svs.clients[i].netchan, adr, 0);
+	}
 }
 
 /* That map at data/baseq2/<rel>. */

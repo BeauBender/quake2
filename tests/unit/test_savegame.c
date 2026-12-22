@@ -1267,3 +1267,89 @@ TEST(game_after_an_error_in_a_use)
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
+
+static void
+t472_coop_child(void *arg)
+{
+	const int *players = arg;
+	usercmd_t cmd = {0};
+	char starts[64] = "";
+	int i;
+
+	Cvar_FullSet("maxclients", va("%d", *players), CVAR_SERVERINFO | CVAR_LATCH);
+	Cvar_ForceSet("coop", "1");
+	Cvar_ForceSet("deathmatch", "0");
+	Cvar_ForceSet("singleplayer", "0");
+	t450_exec("map t450");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	t272_client_buffer();
+
+	for (i = 1; i <= *players; i++)
+	{
+		char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
+
+		T_CHECK(ge->ClientConnect(&ge->edicts[i], userinfo));
+		ge->ClientBegin(&ge->edicts[i]);
+		Q_strlcat(starts, va("%s%.0f", (i == 1) ? "" : ", ", ge->edicts[i].s.origin[0]), sizeof(starts));
+	}
+
+	printf("t472 starts %s.\n", starts);
+	cmd.msec = 100;
+
+	for (i = 0; i < 10 * *players; i++)
+	{
+		ge->ClientThink(&ge->edicts[1 + i % *players], &cmd);
+
+		if ((i % *players) == 0)
+		{
+			ge->RunFrame();
+		}
+	}
+
+	printf("t450 end\n");
+}
+
+/* Where the players of a coop game start, by x. */
+static void
+t472_coop(const char *name, int players, const char *ents, const char *want)
+{
+	static char text[4096], out[16384];
+	int status;
+
+	snprintf(text, sizeof(text), "{\n\"classname\" \"worldspawn\"\n}\n"
+		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n%s", ents);
+	t450_map(text);
+	status = t_expect_exit(t472_coop_child, &players, out, sizeof(out));
+
+	if ((status != 0) || !strstr(out, "t450 end") || !strstr(out, va("t472 starts %s.\n", want)))
+	{
+		const char *line = strstr(out, "t472 starts");
+
+		t_fail(__FILE__, __LINE__, "%s, %d players: exit status %d, %.60s", name, players,
+			status, line ? line : "no starts");
+	}
+}
+
+#define T472_START(name, x) \
+	"{\n\"classname\" \"info_player_coop\"\n\"targetname\" \"" name "\"\n\"origin\" \"" x " 0 32\"\n}\n"
+
+/* The starts of a coop game whose names do not fit the way into the level: a
+   near one is as good, and one that is too far does not keep the server. */
+TEST(game_coop_starts)
+{
+	t450_module();
+
+	t472_coop("the names fit", 4, T472_START("", "700") T472_START("", "-700") T472_START("", "300")
+		T472_START("", "100"), "0, 700, -700, 300");
+	t472_coop("a near one", 2, T472_START("a", "500") T472_START("a", "400"), "0, 500");
+	t472_coop("a near one", 4, T472_START("a", "500") T472_START("a", "400"), "0, 500, 500, 0");
+	t472_coop("one that is far", 2, T472_START("a", "600"), "0, 0");
+	t472_coop("one that is far", 4, T472_START("a", "600"), "0, 0, 0, 0");
+	t472_coop("a near one after one that is far", 2, T472_START("a", "600") T472_START("a", "500")
+		T472_START("a", "400"), "0, 500");
+	t472_coop("a near one after one that is far", 4, T472_START("a", "600") T472_START("a", "500")
+		T472_START("a", "400"), "0, 500, 500, 0");
+	t472_coop("none", 4, "", "0, 0, 0, 0");
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}

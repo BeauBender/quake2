@@ -1262,33 +1262,21 @@ SelectSpawnPoint(const edict_t *ent, vec3_t origin, vec3_t angles)
 
 		if (Q_stricmp(spot->classname, "info_player_start") == 0 && index != 0)
 		{
-			int counter = 0;
+			edict_t *coopspot = NULL;
 
-			while (counter < 3)
+			/* the second and the third player share the
+			   first one, the others have the player start */
+			while ((index < 3) &&
+				((coopspot = G_Find(coopspot, FOFS(classname), "info_player_coop")) != NULL))
 			{
-				edict_t *coopspot = NULL;
 				vec3_t d;
-
-				coopspot = G_Find(coopspot, FOFS(classname), "info_player_coop");
-
-				if (!coopspot)
-				{
-					break;
-				}
 
 				VectorSubtract(coopspot->s.origin, spot->s.origin, d);
 
-				if ((VectorLength(d) < 550))
+				if (VectorLength(d) < 550)
 				{
-					if (index == counter)
-					{
-						spot = coopspot;
-						break;
-					}
-					else
-					{
-						counter++;
-					}
+					spot = coopspot;
+					break;
 				}
 			}
 		}
