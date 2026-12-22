@@ -324,15 +324,13 @@ closed)
 		fail "the reopen of #$n"
 	gh issue edit "$n" --add-label state:review </dev/null ||
 		fail "the state:review label on #$n"
-	# A state:done added since the first read is removed too. The removal
-	# itself may fail when the label is already gone.
-	cp "$tmp/labels" "$tmp/now"
-	if ! grep -Fxq state:done "$tmp/now"; then
-		gh api --paginate "repos/$GH_REPO/issues/$n/labels" --jq '.[].name' > "$tmp/now" </dev/null ||
-			fail "the labels re-read of #$n"
-	fi
-	if grep -Fxq state:done "$tmp/now"; then
-		gh issue edit "$n" --remove-label state:done </dev/null || true
+	# Read again: state:done may have come, or gone, since the first read. It
+	# is removed only when it is there, so no removal may fail silently.
+	gh api --paginate "repos/$GH_REPO/issues/$n/labels" --jq '.[].name' > "$tmp/labels" </dev/null ||
+		fail "the labels re-read of #$n"
+	if grep -Fxq state:done "$tmp/labels"; then
+		gh issue edit "$n" --remove-label state:done </dev/null ||
+			fail "the removal of state:done from #$n"
 	fi
 	echo "card $n reopened: $(wc -l < "$tmp/missing" | tr -d ' ') criteria with no verdict" >&2
 	cat "$tmp/missing" >&2
