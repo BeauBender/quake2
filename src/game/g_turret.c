@@ -553,6 +553,12 @@ turret_driver_link(edict_t *self)
 	self->think = turret_driver_think;
 	self->nextthink = level.time + FRAMETIME;
 
+	/* a team of one is no team */
+	if ((self->teammaster == self) && !self->teamchain)
+	{
+		self->teammaster = NULL;
+	}
+
 	self->target_ent = G_PickTarget(self->target);
 
 	if (!self->target_ent || !self->target_ent->teammaster)
@@ -580,19 +586,22 @@ turret_driver_link(edict_t *self)
 
 	self->move_origin[2] = self->s.origin[2] - self->target_ent->s.origin[2];
 
+	/* A map may have it on a team already, of this turret or
+	   of another one, and there it stays: a second link to it
+	   could make a ring. */
+	if (self->teammaster)
+	{
+		return;
+	}
+
 	/* add the driver to the end of them team chain */
 	for (ent = self->target_ent->teammaster;
-		 ent->teamchain && (ent != self);
+		 ent->teamchain;
 		 ent = ent->teamchain)
 	{
 	}
 
-	/* a map may have it on the team already */
-	if (ent != self)
-	{
-		ent->teamchain = self;
-	}
-
+	ent->teamchain = self;
 	self->teammaster = self->target_ent->teammaster;
 	self->flags |= FL_TEAMSLAVE;
 }

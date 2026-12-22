@@ -645,11 +645,40 @@ TEST(savegame_values_that_do_not_fit)
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
+/* Each driver of a turret still thinks, and is on one team. */
+static void
+t472_drivers(void)
+{
+	const edict_t *ent, *part;
+	float next;
+	int i;
+
+	for (i = 1; i < ge->num_edicts; i++)
+	{
+		ent = &ge->edicts[i];
+
+		if (!ent->inuse || !ent->classname || strcmp(ent->classname, "turret_driver") || (ent->health <= 0))
+		{
+			continue;
+		}
+
+		for (part = ent->teammaster; part && (part != ent); part = part->teamchain)
+		{
+		}
+
+		T_CHECK(part == ent);
+		next = ent->nextthink;
+		ge->RunFrame();
+		T_CHECK(ent->nextthink > next);
+	}
+}
+
 static void
 t472_map_child(void *arg)
 {
 	t450_start();
 	t450_play();
+	t472_drivers();
 	printf("t450 end\n");
 }
 
@@ -753,6 +782,21 @@ TEST(map_values_that_do_not_fit)
 	t472_map("a driver on the team of the turret", T472_TURRET
 		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b\"\n\"team\" \"t\"\n}\n",
 		NULL);
+	t472_map("a driver in front of the turret on its team",
+		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b\"\n\"team\" \"t\"\n}\n"
+		T472_TURRET, NULL);
+	t472_map("a driver on a team of its own", T472_TURRET
+		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b\"\n\"team\" \"x\"\n}\n",
+		NULL);
+	t472_map("two drivers, each on the team of the other's turret", T472_TURRET
+		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b2\"\n\"team\" \"t\"\n}\n"
+		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"u\"\n\"targetname\" \"b2\"\n\"target\" \"m2\"\n}\n"
+		"{\n\"classname\" \"info_notnull\"\n\"targetname\" \"m2\"\n}\n"
+		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 200 32\"\n\"target\" \"b\"\n\"team\" \"u\"\n}\n",
+		NULL);
+	t472_map("a driver of itself",
+		"{\n\"classname\" \"turret_driver\"\n\"targetname\" \"b\"\n\"target\" \"b\"\n\"team\" \"x\"\n}\n",
+		"needs a turret_breach");
 	t472_map("a driver of nothing", T472_DRIVER, "needs a turret_breach");
 	t472_map("a driver of something else", T472_DRIVER
 		"{\n\"classname\" \"path_corner\"\n\"targetname\" \"b\"\n}\n", "needs a turret_breach");
