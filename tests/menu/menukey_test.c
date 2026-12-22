@@ -1163,6 +1163,66 @@ test_keypreset_room(void)
 	viddef.width = width;
 }
 
+/* Enter on item i of the page on top, handled while a server's line runs */
+static void
+kp_served(int i)
+{
+	((menuframework_s *)M_GetActiveMenu())->cursor = i;
+	as_server = true;
+	M_Keydown(K_ENTER);
+	as_server = false;
+}
+
+/* a press under server text changes nothing on these pages; the same press afterwards works */
+static void
+test_keypreset_server_text(void)
+{
+	const keychange_t *list;
+	size_t bytes;
+	int preset, num;
+
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	kp_open(KEYPRESET_CLASSIC);
+	kp_choose(2, 0);	/* an undo is held throughout */
+
+	for (preset = 0; preset < 3; preset++)
+	{
+		bytes = zone_bytes;
+		kp_served(preset);
+		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == preset);
+		CHECK(zone_bytes == bytes && !s_keypreset_shown.num && s_keypreset_undo.applied);
+		M_Keydown(K_ENTER);
+		CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && s_keypreset_shown.preset == preset);
+		M_Keydown(K_ESCAPE);
+	}
+
+	kp_choose(KEYPRESET_WASD, 0);
+	list = s_keypreset_shown.changes;
+	num = s_keypreset_shown.num;
+	kp_served(2);	/* "apply" */
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && s_keypreset_confirm_menu.cursor == 2);
+	CHECK(s_keypreset_shown.changes == list && s_keypreset_shown.num == num && !s_keypreset_note);
+	CHECK(kp_says("WASD with mouse look: ") && !kp_says("no change to make"));
+	CHECK(s_keypreset_undo.preset == KEYPRESET_CLASSIC && !Key_PlayerBinding('w')[0]);
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+
+	/* "undo", after a server's "game" line: nothing is drawn before the press */
+	gamedir = "another";
+	kp_served(3);
+	CHECK(s_keypreset_undo.applied && s_keypresets_menu.cursor == 3);
+	CHECK(!(s_keypresets_undo_action.generic.flags & QMF_GRAYED));
+	CHECK(!strcmp(Key_PlayerBinding('w'), "+forward"));
+	gamedir = "gd";
+	M_Keydown(K_ENTER);
+	CHECK(!s_keypreset_undo.applied && !Key_PlayerBinding('w')[0]);
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
 int
 main(void)
 {
@@ -1200,6 +1260,7 @@ main(void)
 	test_keypreset_server();
 	test_keypreset_room();
 	test_keypreset_restart();
+	test_keypreset_server_text();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
