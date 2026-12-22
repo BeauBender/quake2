@@ -89,7 +89,8 @@ static const win_t wins[] = {
 	{ "no safe rectangle, small frame", 1024, 768, 1.0f, 0, 0, 0, 0, 0, 640, 480 },
 	/* FIX399: a height that is no whole number of points, none and empty */
 	{ "probe: ph != h*density", 1000, 701, 2.5f, 0, 0, 0, 0, 0, 700, 500 },
-	{ "probe: ph != h*density, empty rectangle", 1000, 701, 2.5f, 1, 0, 0, 0, 0, 700, 500 }
+	{ "probe: ph != h*density, empty rectangle", 1000, 701, 2.5f, 1, 0, 0, 0, 0, 700, 500 },
+	{ "probe: portrait, no rectangle", 701, 1000, 2.5f, 0, 0, 0, 0, 0, 500, 700 }
 };
 
 static const float zones[][4] = {
@@ -191,14 +192,35 @@ test_no_rectangle(void)
 		for (k = 0; k <= 64; k++)
 		{
 			const float dens = 1.0f + (float)k * 0.0471f;
+			const int m = n / 2 + 1; /* another height, so a swapped or a wrong side shows */
+			const touch_rect_t s2 = Touch_SafeRect(none, dens, n, m, (int)((float)n / dens), (int)((float)m / dens));
 			const touch_rect_t safe = Touch_SafeRect(none, dens, n, n, (int)((float)n / dens), (int)((float)n / dens));
 			const touch_rect_t d = Touch_ToViddef(zone, safe, dens, n, n, n, n);
 
 			bad += (d.x != 0) || (d.y != 0) || (d.w != dens) || (d.h != dens);
+			bad += (s2.x != 0) || (s2.y != 0) || (int)(s2.w * dens + 0.5f) != n || (int)(s2.h * dens + 0.5f) != m;
 		}
 	}
 
 	CHECK(!bad, "no safe rectangle: %d sizes and densities take an inset", bad);
+
+	/* no density to divide by: the window in whole points */
+	{
+		const touch_rect_t s0 = Touch_SafeRect(none, 0.0f, 1000, 701, 400, 280);
+
+		CHECK(s0.x == 0 && s0.y == 0 && s0.w == 400 && s0.h == 280,
+			"density 0 gives %g %g %gx%g", s0.x, s0.y, s0.w, s0.h);
+	}
+
+	/* a rectangle with one side empty is empty: the whole window, either way */
+	for (k = 0; k < 2; k++)
+	{
+		const touch_rect_t one = { 10, 20, k ? 100.0f : 0.0f, k ? 0.0f : 100.0f };
+		const touch_rect_t s1 = Touch_SafeRect(one, 2.0f, 1000, 700, 400, 280);
+
+		CHECK(s1.x == 0 && s1.y == 0 && s1.w == 500 && s1.h == 350,
+			"a rectangle with one side empty gives %g %g %gx%g", s1.x, s1.y, s1.w, s1.h);
+	}
 }
 
 int
