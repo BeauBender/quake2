@@ -1065,17 +1065,6 @@ t472_links_child(void *arg)
 		ge->RunFrame();
 	}
 
-	/* the first noise is another's, and the second does not take its place */
-	player->mynoise->owner = ge->edicts;
-
-	for (i = 0; i < 20; i++)
-	{
-		cmd.buttons ^= BUTTON_ATTACK;
-		ge->ClientThink(player, &cmd);
-		ge->RunFrame();
-		T_CHECK(player->mynoise != player->mynoise2);
-	}
-
 	/* a monster that something takes away in its step: it hears and sees
 	   nothing more, and the rest of its frame does not come */
 	monster->monsterinfo.stand(monster);
@@ -1107,6 +1096,22 @@ t472_links_child(void *arg)
 
 	t472_fits();
 	T_CHECK(player->mynoise2 != ent);
+
+	/* the first one becomes another's: the second does not take its place,
+	   not even for the one noise of a jump */
+	player->mynoise->owner = ent;
+	cmd.buttons = 0;
+
+	for (i = 0; (player->mynoise->owner != player) && (i < 100); i++)
+	{
+		cmd.upmove = (i & 1) ? 300 : 0;
+		ge->ClientThink(player, &cmd);
+		T_CHECK(player->mynoise != player->mynoise2);
+		ge->RunFrame();
+	}
+
+	T_CHECK(player->mynoise->owner == player);
+	cmd.upmove = 0;
 
 	/* the driver of no turret */
 	ent = t472_find("turret_driver");
