@@ -43,11 +43,13 @@
 #define INSTANT_PARTICLE -10000.0
 
 /*
- * Client time (cl.time, server times) is milliseconds modulo 2^32 held
- * in an int. A stock server passes 2^31 ms after about 24.8 days on one
- * map, a hostile one at once. Plain signed arithmetic and comparisons
- * are wrong or undefined there, so these take the sum and the distance
- * modulo 2^32. For times below 2^31 ms they equal the plain forms.
+ * The client time (cl.time, and the server times it follows) is
+ * milliseconds modulo 2^32, held in an int. A server passes 2^31 ms
+ * after about 24.8 days on one map, or at once if it sends a large
+ * frame number. These take the sum and the distance modulo 2^32; below
+ * 2^31 ms they equal the plain forms. Two times 2^31 ms or more apart
+ * compare the wrong way round, so a slot that is free must say so
+ * itself, and not by an old end time.
  */
 static inline int
 CL_TimeAdd(int a, int b)
@@ -370,9 +372,10 @@ typedef struct
 	vec3_t	color;
 	vec3_t	origin;
 	float	radius;
-	int		die; /* stop lighting after this time (milliseconds, modulo 2^32) */
+	int		die; /* stop lighting after this time */
 	float	decay; /* drop this each second */
 	float	minlight; /* don't add when contributing less */
+	qboolean	inuse; /* false: never used, or over */
 } cdlight_t;
 
 extern	cdlight_t	cl_dlights[MAX_DLIGHTS];

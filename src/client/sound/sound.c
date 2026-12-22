@@ -1110,6 +1110,48 @@ S_IssuePlaysound(playsound_t *ps)
 }
 
 /*
+ * A sample position modulo 2^32. The server's time in samples leaves
+ * the int range after 13.5 hours at 44.1 kHz, and a conversion out of
+ * range is undefined, so it goes through 64 bits.
+ */
+static int
+S_WrapSamples(double samples)
+{
+	return (int)(unsigned)(int64_t)samples;
+}
+
+/*
+ * Calculates when a sound must be started. beginofs is the distance
+ * from the server's time to the mixer's position, both in samples and
+ * modulo 2^32, so their sum stays near paintedtime however large the
+ * server's time is.
+ */
+int
+S_DriftBeginofs(float timeofs)
+{
+	static int beginofs;
+	double now = (unsigned)cl.frame.servertime * 0.001 * sound.speed;
+	int start = S_WrapSamples(now + beginofs);
+
+	if (start < paintedtime)
+	{
+		start = paintedtime;
+		beginofs = S_WrapSamples(start - now);
+	}
+	else if (start > paintedtime + 0.3f * sound.speed)
+	{
+		start = (int)(paintedtime + 0.1f * sound.speed);
+		beginofs = S_WrapSamples(start - now);
+	}
+	else
+	{
+		beginofs = S_WrapSamples((double)beginofs - 10);
+	}
+
+	return timeofs ? start + timeofs * sound.speed : paintedtime;
+}
+
+/*
  * Validates the parms and queues the sound up.
  * If pos is NULL, the sound will be dynamically
  * sourced from the entity. Entchannel 0 will never
@@ -1285,7 +1327,7 @@ S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx,
 	{
 		if (sound_started == SS_SDL)
 		{
-			ps->begin = SDL_DriftBeginofs(timeofs);
+			ps->begin = S_DriftBeginofs(timeofs);
 			ps->volume = fvol * 255;
 		}
 	}

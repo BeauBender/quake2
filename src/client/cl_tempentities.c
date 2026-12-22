@@ -40,7 +40,7 @@ typedef struct
 	int frames;
 	float light;
 	vec3_t lightcolor;
-	int start; /* server time, milliseconds modulo 2^32 */
+	int start; /* in server time */
 	int baseframe;
 } explosion_t;
 
@@ -67,6 +67,7 @@ typedef struct
 {
 	entity_t ent;
 	int endtime;
+	qboolean inuse; /* false: never used, or over */
 } laser_t;
 
 static laser_t cl_lasers[MAX_LASERS];
@@ -130,7 +131,7 @@ CL_Beams_NextFree(const beam_t *list)
 
 	for (b = list; b < &list[MAX_BEAMS]; b++)
 	{
-		if (!b->model || (CL_TimeBefore(b->endtime, cl.time)))
+		if (!b->model || CL_TimeBefore(b->endtime, cl.time))
 			return (beam_t *)b;
 	}
 
@@ -572,7 +573,7 @@ CL_ParseLaser(int colors)
 
 	for (i = 0, l = cl_lasers; i < MAX_LASERS; i++, l++)
 	{
-		if (CL_TimeBefore(l->endtime, cl.time))
+		if (!l->inuse || CL_TimeBefore(l->endtime, cl.time))
 		{
 			float alpha = cl_laseralpha->value;
 			if (alpha < 0.0f)
@@ -592,6 +593,7 @@ CL_ParseLaser(int colors)
 			l->ent.model = NULL;
 			l->ent.frame = 4;
 			l->endtime = CL_TimeAdd(cl.time, 100);
+			l->inuse = true;
 			return;
 		}
 	}
@@ -1326,7 +1328,7 @@ CalculatePitchYaw(const vec3_t dir, float *pitch, float *yaw)
 static void
 CL_AddBeams(void)
 {
-	const beam_t *b;
+	beam_t *b;
 	vec3_t dist, org;
 	float d;
 	entity_t ent;
@@ -1336,8 +1338,9 @@ CL_AddBeams(void)
 
 	for (b = cl_beams; b < &cl_beams[MAX_BEAMS]; b++)
 	{
-		if (!b->model || (CL_TimeBefore(b->endtime, cl.time)))
+		if (!b->model || CL_TimeBefore(b->endtime, cl.time))
 		{
+			b->model = NULL; /* over for good, see CL_TimeBefore */
 			continue;
 		}
 
@@ -1486,7 +1489,7 @@ AdjustToWeapon(const vec3_t ofs, float hand_mul, vec3_t out)
 static void
 CL_AddHeatBeams(void)
 {
-	const beam_t *b;
+	beam_t *b;
 	vec3_t dist, org;
 	float d;
 	entity_t ent;
@@ -1501,8 +1504,9 @@ CL_AddHeatBeams(void)
 
 	for (b = cl_heatbeams; b < &cl_heatbeams[MAX_BEAMS]; b++)
 	{
-		if (!b->model || (CL_TimeBefore(b->endtime, cl.time)))
+		if (!b->model || CL_TimeBefore(b->endtime, cl.time))
 		{
+			b->model = NULL; /* over for good, see CL_TimeBefore */
 			continue;
 		}
 
@@ -1734,10 +1738,13 @@ CL_AddLasers(void)
 
 	for (i = 0, l = cl_lasers; i < MAX_LASERS; i++, l++)
 	{
-		if (!CL_TimeBefore(l->endtime, cl.time))
+		if (!l->inuse || CL_TimeBefore(l->endtime, cl.time))
 		{
-			V_AddEntity(&l->ent);
+			l->inuse = false;
+			continue;
 		}
+
+		V_AddEntity(&l->ent);
 	}
 }
 

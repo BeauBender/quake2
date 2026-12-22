@@ -1689,42 +1689,34 @@ CL_FlyEffect(centity_t *ent, vec3_t origin)
 {
 	int n;
 	int count;
-	int starttime;
+	int left;
 
-	if (CL_TimeBefore(ent->fly_stoptime, cl.time))
+	/* What is left of the minute the flies stay. More than a minute is
+	   not a time set here: the entity never had flies, or the server's
+	   time jumped. */
+	left = CL_TimeDiff(ent->fly_stoptime, cl.time);
+
+	if ((left < 0) || (left > 60000))
 	{
-		starttime = cl.time;
 		ent->fly_stoptime = CL_TimeAdd(cl.time, 60000);
-	}
-	else
-	{
-		starttime = CL_TimeAdd(ent->fly_stoptime, -60000);
+		left = 60000;
 	}
 
-	/* The distances are taken modulo 2^32. A negative one, the time
-	   pulled back by the clamp, gives no particles; the count is
-	   unsigned, so 162 * n cannot overflow, and below 162 by the
-	   bound of 20000. */
-	n = CL_TimeDiff(cl.time, starttime);
+	n = 60000 - left;
 
 	if (n < 20000)
 	{
-		count = (n < 0) ? 0 : (int)((unsigned)n * 162u / 20000u);
+		count = n * 162 / 20000.0;
+	}
+
+	else if (left < 20000)
+	{
+		count = left * 162 / 20000.0;
 	}
 
 	else
 	{
-		n = CL_TimeDiff(ent->fly_stoptime, cl.time);
-
-		if (n < 20000)
-		{
-			count = (n < 0) ? 0 : (int)((unsigned)n * 162u / 20000u);
-		}
-
-		else
-		{
-			count = 162;
-		}
+		count = 162;
 	}
 
 	CL_FlyParticles(origin, count);
@@ -2620,7 +2612,7 @@ CL_Widowbeamout(cl_sustain_t *self)
 	float ratio;
 	float time;
 
-	ratio = 1.0f - (((float)CL_TimeDiff(self->endtime, cl.time)) / 2100.0f);
+	ratio = 1.0f - (CL_TimeDiff(self->endtime, cl.time) / 2100.0f);
 	time = (float)cl.time;
 
 	for (i = 0; i < 300; i++)
@@ -2660,7 +2652,7 @@ CL_Nukeblast(cl_sustain_t *self)
 	float ratio;
 	float time;
 
-	ratio = 1.0f - (((float)CL_TimeDiff(self->endtime, cl.time)) / 1000.0f);
+	ratio = 1.0f - (CL_TimeDiff(self->endtime, cl.time) / 1000.0f);
 	time = (float)cl.time;
 
 	for (i = 0; i < 700; i++)

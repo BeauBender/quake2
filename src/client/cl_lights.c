@@ -133,6 +133,7 @@ CL_AllocDlight(int key)
 		{
 			if (dl->key == key)
 			{
+				dl->inuse = true;
 				return dl;
 			}
 		}
@@ -143,15 +144,17 @@ CL_AllocDlight(int key)
 
 	for (i = 0; i < MAX_DLIGHTS; i++, dl++)
 	{
-		if (CL_TimeBefore(dl->die, cl.time))
+		if (!dl->inuse || CL_TimeBefore(dl->die, cl.time))
 		{
 			dl->key = key;
+			dl->inuse = true;
 			return dl;
 		}
 	}
 
 	dl = &cl_dlights[0];
 	dl->key = key;
+	dl->inuse = true;
 	return dl;
 }
 
@@ -165,9 +168,7 @@ CL_NewDlight(int key, float x, float y, float z, float radius, float time)
 	dl->origin[1] = y;
 	dl->origin[2] = z;
 	dl->radius = radius;
-	/* The old float die held the fraction, but cl.time is whole, so
-	   die < cl.time held exactly when floor(die) < cl.time. */
-	dl->die = CL_TimeAdd(cl.time, (int)floorf(time));
+	dl->die = CL_TimeAdd(cl.time, (int)time);
 }
 
 void
@@ -180,7 +181,7 @@ CL_RunDLights(void)
 
 	for (i = 0; i < MAX_DLIGHTS; i++, dl++)
 	{
-		if (!dl->radius)
+		if (!dl->inuse)
 		{
 			continue;
 		}
@@ -194,6 +195,7 @@ CL_RunDLights(void)
 		if (CL_TimeBefore(dl->die, CL_TimeAdd(cl.time, -32)))
 		{
 			dl->radius = 0;
+			dl->inuse = false;
 			continue;
 		}
 

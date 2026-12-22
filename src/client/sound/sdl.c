@@ -49,7 +49,6 @@
 static int *snd_p;
 static sound_t *backend;
 static portable_samplepair_t paintbuffer[SDL_PAINTBUFFER_SIZE];
-static int beginofs;
 static int playpos = 0;
 static int samplesize = 0;
 static int snd_inited = 0;
@@ -552,50 +551,6 @@ SDL_PaintChannels(int endtime)
 }
 
 /* ------------------------------------------------------------------ */
-
-/*
- * Calculates when a sound
- * must be started.
- */
-/*
- * A sample position from a double, modulo 2^32. The server time in
- * samples (SDL_DriftBeginofs) outgrows the int range at a server time of
- * about 48.7e6 ms at 44.1 kHz, and a conversion out of range is
- * undefined (C11 6.3.1.4). The position and the drift offset are
- * counted modulo 2^32, so their sum is the sample position near
- * paintedtime whatever the server time is.
- */
-static int
-SDL_WrapSamples(double v)
-{
-	return (int)(unsigned)(uint32_t)(int64_t)v;
-}
-
-int
-SDL_DriftBeginofs(float timeofs)
-{
-	/* The server time is taken as unsigned, so it runs on past 2^31 ms:
-	   at 2^32 ms and 192 kHz the product is 8.2e11, inside an int64. */
-	double now = (double)(unsigned)cl.frame.servertime * 0.001 * sound.speed;
-	int start = SDL_WrapSamples(now + beginofs);
-
-	if (start < paintedtime)
-	{
-		start = paintedtime;
-		beginofs = SDL_WrapSamples(start - now);
-	}
-	else if (start > paintedtime + 0.3f * sound.speed)
-	{
-		start = (int)(paintedtime + 0.1f * sound.speed);
-		beginofs = SDL_WrapSamples(start - now);
-	}
-	else
-	{
-		beginofs = (int)((unsigned)beginofs - 10u);
-	}
-
-	return timeofs ? start + timeofs * sound.speed : paintedtime;
-}
 
 /*
  * Spatialize a sound effect based on it's origin.
