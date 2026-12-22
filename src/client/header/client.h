@@ -31,6 +31,8 @@
 
 /* what the player-only setenv prints for a server's line (FIX414) */
 #define CL_SETENV_SERVER_REFUSAL "setenv: refused from a server's or a demo's text\n"
+/* the same for rcon, which sends rcon_password (FIX454) */
+#define CL_RCON_SERVER_REFUSAL "rcon: refused from a server's or a demo's text\n"
 #define	CMD_BACKUP 256 /* allow a lot of command backups for very fast systems */
 
 /* the cl_parse_entities must be large enough to hold UPDATE_BACKUP frames of

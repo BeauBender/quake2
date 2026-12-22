@@ -66,6 +66,14 @@ stub_client_setenv(void)
 	}
 }
 
+/* The client's own cvars and commands, registered as CL_Init has it done
+   (FIX454): for a test in a child, the stubs' cvar pointers change. */
+void
+stub_client_local(void)
+{
+	CL_InitLocal();
+}
+
 /* with a value, so not common: the linker warns about a common one this large */
 char key_lines[NUM_KEY_LINES][MAXCMDLINE] = {{0}};
 int edit_line, key_linepos;

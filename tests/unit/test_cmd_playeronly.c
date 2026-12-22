@@ -243,7 +243,8 @@ TEST(cmd_playeronly_refused_add_still_marks)
 /* the lines traced before the change, as the commands printed them;
    vid_preset_saved (TASK354), s_sdldriver (FIX408) and gl3_libgl, logfile
    and log_stats (FIX435) are later and print the same cvar line; optimize
-   (FIX436) is later too, and test_optimize.c runs the real one */
+   (FIX436) is later too, and test_optimize.c runs the real one; so are
+   rcon and its two cvars (FIX454), with the real rcon at the end here */
 static const struct
 {
 	const char *kind, *name, *arg1, *line;
@@ -260,6 +261,9 @@ static const struct
 	{ "cvar", "gl3_libgl", NULL, "gl3_libgl may not be set by the server.\n" },
 	{ "cvar", "logfile", NULL, "logfile may not be set by the server.\n" },
 	{ "cvar", "log_stats", NULL, "log_stats may not be set by the server.\n" },
+	{ "command", "rcon", NULL, CL_RCON_SERVER_REFUSAL },
+	{ "cvar", "rcon_password", NULL, "rcon_password may not be set by the server.\n" },
+	{ "cvar", "rcon_address", NULL, "rcon_address may not be set by the server.\n" },
 };
 
 #define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))
@@ -311,6 +315,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 	}
 
 	Cmd_AddPlayerCommand("upscale_textures", T_Stand_f, UPSCALE_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("rcon", T_Stand_f, CL_RCON_SERVER_REFUSAL);
 
 	/* the real setenv, when test_cl_setenv.c ran first */
 	if (!Cmd_Exists("setenv"))
@@ -445,6 +450,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 	T_CHECK(Cmd_PlayerOnlyRefusal("in_probe", "pad") == NULL);
 
 	Cmd_RemoveCommand("upscale_textures");
+	Cmd_RemoveCommand("rcon");
 	Cmd_RemoveCommand("setenv");
 	Cmd_RemoveCommand("in_probe");
 
@@ -463,6 +469,7 @@ TEST(cmd_playeronly_baseline_equals_before)
  * server's line may set none of them. Each cvar holds a value of the
  * player's from which every line below would move it (a number, so that
  * inc, dec and toggle work, and not the default, so that reset does).
+ * FIX454: rcon_password and rcon_address say what rcon sends and where.
  * The engine has no command named cycle: toggle with values is it.
  */
 static const struct
@@ -473,6 +480,8 @@ static const struct
 	{ "gl3_libgl", "", "1", CVAR_ARCHIVE },
 	{ "logfile", "1", "0", CVAR_ARCHIVE },
 	{ "log_stats", "0", "1", 0 },
+	{ "rcon_password", "", "1", 0 },
+	{ "rcon_address", "", "1", 0 },
 };
 
 #define PO_KEPT_N ((int)(sizeof(po_kept) / sizeof(po_kept[0])))
@@ -637,7 +646,8 @@ PO_CHILD(cmd_playeronly_kept_cvar_server_resetall)
 PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 {
 	static char *argv[] = { "quake2", "+set", "gl3_libgl", "7",
-		"+set", "logfile", "7", "+set", "log_stats", "7" };
+		"+set", "logfile", "7", "+set", "log_stats", "7",
+		"+set", "rcon_password", "7", "+set", "rcon_address", "7" };
 	int i;
 
 	for (i = 0; i < PO_KEPT_N; i++)
@@ -645,7 +655,7 @@ PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 		po_hold(i);
 	}
 
-	COM_InitArgv(10, argv);
+	COM_InitArgv((int)(sizeof(argv) / sizeof(argv[0])), argv);
 	Cbuf_AddEarlyCommands(false);
 	Cbuf_Execute();
 
@@ -853,9 +863,7 @@ TEST(cmd_playeronly_completion_runs_as_typed)
  * command is run (SVC_RemoteCommand, src/server/sv_conless.c). Every case
  * is a child: it changes `dedicated`, which the suite runs with.
  */
-extern cvar_t *rcon_client_password; /* src/client/cl_main.c */
 extern int cmd_wait;                 /* src/common/cmdparser.c */
-void CL_Rcon_f(void);                /* src/client/cl_network.c */
 void SV_ConnectionlessPacket(void);  /* src/server/sv_conless.c */
 
 #define PO_RCON "t_word"
@@ -878,6 +886,7 @@ po_host(int is_dedicated)
 		SZ_Clear(&net_message);
 	}
 
+	stub_client_local(); /* the real rcon, and its two cvars */
 	memset(&cls.netchan.remote_address, 0, sizeof(cls.netchan.remote_address));
 	cls.netchan.remote_address.type = NA_LOOPBACK;
 	cls.state = ca_active;
@@ -886,12 +895,10 @@ po_host(int is_dedicated)
 	sv.time = 1000;
 	dedicated->value = is_dedicated;
 
-	rcon_client_password = Cvar_Get("rcon_password", "", 0);
 	Cvar_Set("rcon_password", PO_RCON);
 	Cvar_Get("gl3_libgl", "", CVAR_ARCHIVE);
 	Cvar_Set("gl3_libgl", "");
 	Cvar_FullSet("t_po_arch", "1", CVAR_ARCHIVE);
-	Cmd_AddCommand("rcon", CL_Rcon_f);
 	Cmd_AddCommand("bind", T_PoBind_f);
 }
 
@@ -932,29 +939,18 @@ po_rcon_check(void)
 	T_CHECK(!Cbuf_ExecutingServerText());
 }
 
-/* from a key: arg is who wrote its binding and the password */
-static void
-po_rcon_key_child(void *arg)
+/* from a key of the player's; the rcon of a key a server wrote is not sent
+   (cmd_secret_rcon_from_a_server) */
+PO_CHILD(cmd_playeronly_rcon_player_key)
 {
-	void (*run)(const char *) = arg ? run_server : run_player;
-
 	po_host(0);
-
-	if (arg)
-	{
-		run("set rcon_password t_other\n");
-	}
-
-	run("bind p \"rcon set gl3_libgl 7\"\n");
-	run("bind q \"rcon set t_po_arch 7\"\n");
+	run_player("bind p \"rcon set gl3_libgl 7\"\n");
+	run_player("bind q \"rcon set t_po_arch 7\"\n");
 	po_press('p');
 	po_press('q');
 	SV_Frame(0);
 	po_rcon_check();
 }
-
-TEST(cmd_playeronly_rcon_server_key) { po_child(po_rcon_key_child, ""); }
-TEST(cmd_playeronly_rcon_player_key) { po_child(po_rcon_key_child, NULL); }
 
 PO_CHILD(cmd_playeronly_rcon_peer)
 {
@@ -997,9 +993,12 @@ PO_CHILD(cmd_playeronly_rcon_registry)
 
 		if (!strcmp(kind, "cvar"))
 		{
-			Cvar_Set(name, "t_before");
+			/* the sender has the password */
+			const char *before = strcmp(name, "rcon_password") ? "t_before" : PO_RCON;
+
+			Cvar_Set(name, before);
 			po_rcon(va("set %s 7", name));
-			T_EQ_STR(Cvar_VariableString(name), "t_before");
+			T_EQ_STR(Cvar_VariableString(name), before);
 			Q_strlcpy(buf, "may not be set by the server", sizeof(buf));
 		}
 		else
@@ -1132,4 +1131,192 @@ PO_CHILD(cmd_playeronly_rcon_dedicated)
 	T_EQ_INT(pos_runs, 1);
 	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
 	T_CHECK(!Cvar_ServerWrote("gl3_libgl"));
+}
+
+/*
+ * FIX454: the value of rcon_password leaves the client only with the
+ * player's own rcon. The commands and the cvars are the real ones
+ * (stub_client_local), on a client that is connected over the loopback.
+ */
+
+/* What the client sent since the last call: the number of rcon packets,
+   and *text, what cmd left for the server. */
+static int
+sc_sent(const char **text)
+{
+	static byte buf[MAX_MSGLEN], cmds[1024];
+	netadr_t from;
+	sizebuf_t msg;
+	int i, rcons = 0;
+
+	while (1)
+	{
+		memset(buf, 0, sizeof(buf));
+		SZ_Init(&msg, buf, sizeof(buf) - 1);
+
+		if (!NET_GetPacket(NS_SERVER, &from, &msg))
+		{
+			break;
+		}
+
+		if (!strncmp((char *)buf + 4, "rcon " PO_RCON " ", strlen("rcon " PO_RCON " ")))
+		{
+			rcons++;
+		}
+	}
+
+	memset(cmds, 0, sizeof(cmds));
+
+	for (i = 0; i < cls.netchan.message.cursize && i < (int)sizeof(cmds) - 1; i++)
+	{
+		cmds[i] = cls.netchan.message.data[i] ? cls.netchan.message.data[i] : ' ';
+	}
+
+	SZ_Clear(&cls.netchan.message);
+	*text = (char *)cmds;
+
+	return rcons;
+}
+
+/* A server's text, then the player's (or the player's key p, after "p"):
+   nothing with the password in it was sent, or is in what the client tells
+   a server of itself. */
+static void
+sc_kept(const char *server, const char *player)
+{
+	const char *text;
+	int rcons;
+
+	t_console_rearm();
+	t_console_reset();
+	run_server(server);
+
+	if (!strcmp(player, "p"))
+	{
+		po_press('p');
+	}
+	else
+	{
+		run_player(player);
+	}
+
+	rcons = sc_sent(&text);
+
+	if (rcons || stand_runs || strstr(text, PO_RCON) ||
+		strstr(Cvar_Userinfo(), PO_RCON) || strstr(Cvar_Serverinfo(), PO_RCON))
+	{
+		t_fail(__FILE__, __LINE__, "after \"%s\" and \"%s\": %d rcon, %d runs, sent \"%s\", userinfo \"%s\"",
+			server, player, rcons, stand_runs, text, Cvar_Userinfo());
+	}
+
+	T_EQ_STR(Cvar_VariableString("rcon_password"), PO_RCON);
+	stand_runs = 0;
+}
+
+PO_CHILD(cmd_secret_rcon_from_a_server)
+{
+	po_host(0);
+	t_write_file("data/baseq2/t_po.cfg", "rcon t_a\n", 9);
+	run_player("alias t_mine \"rcon t_a\"\n");
+
+	sc_kept("rcon t_a\n", "");
+	T_CONSOLE_HAS(CL_RCON_SERVER_REFUSAL);
+	sc_kept("RCON t_a\n", "");
+	sc_kept("t_mine\n", "");
+	sc_kept("exec t_po.cfg\n", "");
+	sc_kept("alias t_al \"rcon t_a\"\n", "t_al\n");
+	sc_kept("bind p \"rcon t_a\"\n", "p");
+	sc_kept("set t_sv \"rcon t_a\"\n", "vstr t_sv\n");
+	sc_kept("", "$t_sv\n");
+	sc_kept("set t_sv t_a\n", "rcon $t_sv\n");
+}
+
+/* The player's own, as before: connected, and to rcon_address without a
+   connection. */
+PO_CHILD(cmd_secret_rcon_from_the_player)
+{
+	static char *argv[] = { "quake2", "+rcon", "t_a" };
+	const char *text;
+
+	po_host(0);
+	t_write_file("data/baseq2/t_po.cfg", "rcon t_a\n", 9);
+	run_player("rcon t_a\nalias t_mine \"rcon t_a\"\nbind p t_mine\n");
+	T_EQ_INT(sc_sent(&text), 1);
+	run_player("t_mine\nexec t_po.cfg\n");
+	T_EQ_INT(sc_sent(&text), 2);
+	po_press('p');
+	T_EQ_INT(sc_sent(&text), 1);
+	COM_InitArgv(3, argv);
+	T_CHECK(Cbuf_AddLateCommands());
+	Cbuf_Execute();
+	T_EQ_INT(sc_sent(&text), 1);
+
+	cls.state = ca_disconnected;
+	t_console_rearm();
+	run_player("rcon t_a\n");
+	T_EQ_INT(sc_sent(&text), 0);
+	T_CONSOLE_HAS("You must either be connected");
+	run_player("set rcon_address localhost\n");
+	run_server("set rcon_address 192.0.2.1\nrcon_address 192.0.2.1\n");
+	run_player("rcon t_a\n");
+	T_EQ_INT(sc_sent(&text), 1);
+}
+
+/* A server's line does not make the password part of the userinfo or the
+   serverinfo, for the value it holds now or for a later one. */
+PO_CHILD(cmd_secret_flags_from_a_server)
+{
+	po_host(0);
+	sc_kept("set rcon_password t_b u\n", "set rcon_password " PO_RCON "\n");
+	sc_kept("set rcon_password t_b s\n", "set rcon_password " PO_RCON "\n");
+	sc_kept("set rcon_password t_b a\n", "set rcon_password " PO_RCON "\n");
+	T_EQ_INT(Cvar_Get("rcon_password", "", 0)->flags, 0);
+}
+
+/* $ and vstr in a line that is the server's, by whatever makes it so */
+PO_CHILD(cmd_secret_value_in_a_servers_line)
+{
+	const char *text;
+
+	po_host(0);
+	Cmd_AddCommand(PO_RCON, T_Stand_f); /* what vstr rcon_password runs */
+	t_write_file("data/baseq2/t_po.cfg", "cmd t_a $rcon_password\n", 23);
+	run_player("alias t_mine \"cmd t_a $rcon_password\"\n");
+
+	sc_kept("cmd t_a $rcon_password\n", "");
+	sc_kept("say_team $rcon_password\n", "");
+	sc_kept("set name $rcon_password\n", "");
+	sc_kept("set t_new $rcon_password u\n", "");
+	sc_kept("set t_new $rcon_password\ncmd t_a $t_new\n", "");
+	sc_kept("t_mine\n", "");
+	sc_kept("exec t_po.cfg\n", "");
+	sc_kept("alias t_al \"cmd t_a $rcon_password\"\n", "t_al\n");
+	sc_kept("bind p \"cmd t_a $rcon_password\"\n", "p");
+	sc_kept("set t_sv \"$rcon_password\"\n", "cmd t_a $t_sv\n");
+	sc_kept("set t_sv t_a\n", "cmd $rcon_password $t_sv\n");
+	sc_kept("", "cmd $t_sv $rcon_password\n");
+	sc_kept("vstr rcon_password\n", "");
+	sc_kept("alias t_al \"vstr rcon_password\"\n", "t_al\n");
+	sc_kept("set t_sv \"vstr rcon_password\"\n", "vstr t_sv\n");
+
+	/* another setting's value, and the player's own lines, as before */
+	run_player("set t_pl t_value\n");
+	run_server("cmd t_a $t_pl\n");
+	sc_sent(&text);
+	T_CHECK(strstr(text, "t_a t_value") != NULL);
+	run_player("cmd t_a $rcon_password\nvstr rcon_password\n");
+	sc_sent(&text);
+	T_CHECK(strstr(text, "t_a " PO_RCON) != NULL);
+	T_EQ_INT(stand_runs, 1);
+}
+
+/* A server names the game directory in a message, not in a line, so the
+   name has no mark: vstr runs it as a server's text all the same. */
+PO_CHILD(cmd_secret_game_directory_name)
+{
+	po_setup();
+	Cvar_Set("game", "t_po");
+	T_EQ_STR(Cvar_VariableString("game"), "t_po");
+	run_player("vstr game\nvstr gamedir\n");
+	T_EQ_INT(po_runs, 0);
 }

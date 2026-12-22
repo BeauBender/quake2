@@ -84,6 +84,9 @@ void stub_client_cmds(void);
 /* Adds the real setenv command if it is not there (stub_client_cmds.c). */
 void stub_client_setenv(void);
 
+/* The client's own cvars and commands, for a test in a child (FIX454). */
+void stub_client_local(void);
+
 /* A client connected to a remote server, for a file that cannot include
    client.h (server.h has its own client_state_t): an IP address with no
    open socket, so CL_Disconnect's goodbye sends nothing. */
