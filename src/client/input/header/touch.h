@@ -118,6 +118,7 @@ typedef struct
 	int menu;	/* the menu mode: a menu, the console or a message is up */
 	int hidden;	/* the controls are not shown (Touch_SetShown) */
 	int menus_only;	/* the controls are switched off (Touch_SetOn) */
+	int inven;	/* the game has the inventory open (Touch_SetInven) */
 } touch_t;
 
 /*
@@ -150,6 +151,15 @@ void Touch_Output(const touch_t *t, int *axes, uint32_t *buttons);
  * change lets every finger go.
  */
 void Touch_SetMode(touch_t *t, int menu);
+
+/*
+ * Whether the game has the inventory open (TASK364). While it has, the
+ * previous and the next weapon's button move the selection in its list
+ * instead, up (d-pad left, invprev) and down (d-pad right, invnext); no
+ * zone moves. A change lets go of a finger on one of those two, which must
+ * lift before it acts again, and of no other.
+ */
+void Touch_SetInven(touch_t *t, int open);
 
 /*
  * Shows or hides the controls (Touch_Shown). Hiding lets every finger go,

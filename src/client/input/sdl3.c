@@ -1058,8 +1058,9 @@ IN_TouchDetach(void)
  */
 /*
  * The layout of the window now, from its safe area, and the mode: the
- * game, or a menu, the console or a message. False when the window
- * has no size. The size of the window in points is given back.
+ * game, or a menu, the console or a message; and whether the inventory is
+ * open, as the server's last frame says. False when the window has no
+ * size. The size of the window in points is given back.
  */
 static qboolean
 IN_TouchSync(SDL_Window *win, int *w, int *h)
@@ -1085,6 +1086,7 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 	safe.h = r.h;
 	Touch_SetLayout(&touch, safe, in_touch_scale->value, in_touch_swap->value != 0);
 	Touch_SetMode(&touch, cls.key_dest != key_game);
+	Touch_SetInven(&touch, cl.frame.playerstate.stats[STAT_LAYOUTS] & 2);	/* the bit SCR_UpdateScreen draws it by */
 	return true;
 }
 

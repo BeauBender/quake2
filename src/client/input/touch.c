@@ -50,6 +50,39 @@ static const int zone_button[TZ_ALL] = {
 	[TZM_BACK] = TOUCH_BTN_EAST
 };
 
+/*
+ * The buttons that do something else while the inventory is open
+ * (Touch_SetInven): the list is drawn from the top down, and the button of
+ * the previous weapon is above the next one's in both layouts. The labels
+ * are those of the menus' pad.
+ */
+static const struct
+{
+	int zone;
+	int button;
+	const char *label;
+} inven_zones[] = {
+	{ TZ_PREVWEAP, TOUCH_BTN_DPAD_LEFT, "^" },
+	{ TZ_NEXTWEAP, TOUCH_BTN_DPAD_RIGHT, "v" }
+};
+
+/* The zone's row in inven_zones, or -1. */
+static int
+InvenRow(int zone)
+{
+	int i;
+
+	for (i = 0; i < (int)(sizeof(inven_zones) / sizeof(inven_zones[0])); i++)
+	{
+		if (inven_zones[i].zone == zone)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
 /* A coordinate the layer can use: not a NaN, not infinite. */
 static int
 Usable(float x, float y)
@@ -501,9 +534,15 @@ Touch_Output(const touch_t *t, int *axes, uint32_t *buttons)
 			{
 				axes[TOUCH_AXIS_RTRIG] = TOUCH_AXIS_MAX;
 			}
-			else if (zone_button[f->zone] >= 0 && zone_button[f->zone] < TOUCH_NUM_BUTTONS)
+			else
 			{
-				*buttons |= 1u << zone_button[f->zone];
+				const int row = t->inven ? InvenRow(f->zone) : -1;
+				const int button = row < 0 ? zone_button[f->zone] : inven_zones[row].button;
+
+				if (button >= 0 && button < TOUCH_NUM_BUTTONS)
+				{
+					*buttons |= 1u << button;
+				}
 			}
 		}
 	}
@@ -518,6 +557,29 @@ Touch_SetMode(touch_t *t, int menu)
 	{
 		Touch_Reset(t);
 		t->menu = menu;
+	}
+}
+
+void
+Touch_SetInven(touch_t *t, int open)
+{
+	int i;
+
+	open = open != 0;
+
+	if (t->inven == open)
+	{
+		return;
+	}
+
+	t->inven = open;
+
+	for (i = 0; i < TOUCH_MAX_FINGERS; i++)
+	{
+		if (InvenRow(t->finger[i].zone) >= 0)
+		{
+			memset(&t->finger[i], 0, sizeof(t->finger[i]));
+		}
 	}
 }
 
@@ -697,13 +759,15 @@ Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 	for (i = 0; i < nset; i++)
 	{
 		const touch_finger_t *f = HeldIn(t, set[i].zone);
+		const int row = t->inven ? InvenRow(set[i].zone) : -1;
 
 		if (!ZoneOn(t, set[i].zone))
 		{
 			continue;
 		}
 
-		n = AddDraw(out, n, max, t->layout.zone[set[i].zone], set[i].label, f != NULL && !f->off, TD_BUTTON);
+		n = AddDraw(out, n, max, t->layout.zone[set[i].zone],
+				row < 0 ? set[i].label : inven_zones[row].label, f != NULL && !f->off, TD_BUTTON);
 	}
 
 	return n;

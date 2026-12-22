@@ -39,6 +39,10 @@
  *   in the strip at the top and above the next weapon, in both layouts,
  *   and no other zone gave way to them.
  *
+ * - The open inventory (TASK364): the previous and the next weapon's button
+ *   move the selection in its list, and say so; no zone moves, nothing else
+ *   changes, and only a finger on one of those two is let go.
+ *
  * Not proven here: the SDL glue (the virtual joystick, the events), see
  * the TASK150 runbook.
  *
@@ -84,6 +88,27 @@ static void
 t_out(int *axes, uint32_t *buttons)
 {
 	Touch_Output(&T, axes, buttons);
+}
+
+/*
+ * Whether the layout of a game that has the inventory open is l, the one
+ * Touch_MakeLayout gives, byte for byte: opened before it was made and after
+ * (TASK364). So what a test holds of l's zones holds with it open too.
+ */
+static int
+t_same_open(const touch_layout_t *l, touch_rect_t safe, float scale, int swap)
+{
+	static touch_t o;
+	int same;
+
+	memset(&o, 0, sizeof(o));
+	Touch_SetInven(&o, 1);
+	Touch_SetLayout(&o, safe, scale, swap);
+	same = !memcmp(&o.layout, l, sizeof(*l));
+	Touch_SetInven(&o, 0);
+	same = same && !memcmp(&o.layout, l, sizeof(*l));
+	Touch_SetInven(&o, 1);
+	return same && !memcmp(&o.layout, l, sizeof(*l));
 }
 
 static int
@@ -354,36 +379,45 @@ TEST(touch_buttons_press_on_down_and_release_on_up)
 		int zone;
 		int bit;
 		const char *label;
+		int open_bit;	/* the same with the inventory open */
+		const char *open_label;
 	} map[] = {
-		{ TZ_JUMP, TOUCH_BTN_SOUTH, "Jump" },
-		{ TZ_CROUCH, TOUCH_BTN_EAST, "Duck" },
-		{ TZ_NEXTWEAP, TOUCH_BTN_NORTH, "Next" },
-		{ TZ_PREVWEAP, TOUCH_BTN_LEFT_SHOULDER, "Prev" },
-		{ TZ_USE, TOUCH_BTN_WEST, "Use" },
-		{ TZ_INVEN, TOUCH_BTN_BACK, "Inv" },
-		{ TZ_HELP, TOUCH_BTN_DPAD_UP, "Help" },
-		{ TZ_MENU, TOUCH_BTN_START, "Menu" },
-		{ TZ_CONSOLE, TOUCH_BTN_MISC1, "Con" }
+		{ TZ_JUMP, TOUCH_BTN_SOUTH, "Jump", TOUCH_BTN_SOUTH, "Jump" },
+		{ TZ_CROUCH, TOUCH_BTN_EAST, "Duck", TOUCH_BTN_EAST, "Duck" },
+		{ TZ_NEXTWEAP, TOUCH_BTN_NORTH, "Next", TOUCH_BTN_DPAD_RIGHT, "v" },
+		{ TZ_PREVWEAP, TOUCH_BTN_LEFT_SHOULDER, "Prev", TOUCH_BTN_DPAD_LEFT, "^" },
+		{ TZ_USE, TOUCH_BTN_WEST, "Use", TOUCH_BTN_WEST, "Use" },
+		{ TZ_INVEN, TOUCH_BTN_BACK, "Inv", TOUCH_BTN_BACK, "Inv" },
+		{ TZ_HELP, TOUCH_BTN_DPAD_UP, "Help", TOUCH_BTN_DPAD_UP, "Help" },
+		{ TZ_MENU, TOUCH_BTN_START, "Menu", TOUCH_BTN_START, "Menu" },
+		{ TZ_CONSOLE, TOUCH_BTN_MISC1, "Con", TOUCH_BTN_MISC1, "Con" }
 	};
+	const int nmap = (int)(sizeof(map) / sizeof(map[0]));
 	int axes[TOUCH_NUM_AXES];
 	touch_draw_t d[TOUCH_MAX_DRAW];
 	uint32_t btn;
-	int i, n, at;
+	int i, n, at, r;
 
 	t_setup(screens[1], 1.0f, 0);
 
-	for (i = 0; i < (int)(sizeof(map) / sizeof(map[0])); i++)
+	/* the inventory closed, open (any non-zero) and closed again */
+	for (r = 0; r < 3 * nmap; r++)
 	{
+		const int open = r / nmap == 1;
+
+		i = r % nmap;
+		Touch_SetInven(&T, open ? 2 : 0);
 		Touch_Down(&T, 5, cx(map[i].zone), cy(map[i].zone));
 		t_out(axes, &btn);
-		T_EQ_INT((int)btn, 1 << map[i].bit);
+		T_EQ_INT((int)btn, 1 << (open ? map[i].open_bit : map[i].bit));
 		T_EQ_INT(axes[TOUCH_AXIS_RTRIG], 0);
 
 		/* the label drawn over it is its own */
 		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 		at = t_find(d, n, T.layout.zone[map[i].zone]);
 		T_REQUIRE(at >= 0);
-		T_EQ_STR(d[at].label, map[i].label);
+		T_EQ_STR(d[at].label, open ? map[i].open_label : map[i].label);
+		T_CHECK(d[at].pressed);
 
 		Touch_Up(&T, 5);
 		t_out(axes, &btn);
@@ -391,7 +425,7 @@ TEST(touch_buttons_press_on_down_and_release_on_up)
 	}
 
 	/* every zone of the game but the sticks and fire is in the list */
-	T_EQ_INT(i, TZ_COUNT - TZ_JUMP);
+	T_EQ_INT(nmap, TZ_COUNT - TZ_JUMP);
 
 	/* SDL's numbers, which the glue asserts too */
 	T_EQ_INT(TOUCH_BTN_BACK, 4);
@@ -839,6 +873,81 @@ TEST(touch_a_change_of_mode_lets_every_finger_go)
 	/* any non-zero is the menu mode */
 	Touch_SetMode(&T, 5);
 	T_EQ_INT(T.menu, 1);
+}
+
+/*
+ * TASK364: the inventory opens, or closes, under the fingers. The two
+ * buttons that then press something else are let go, and their fingers
+ * press nothing until they lift; a stick, fire and the other buttons are
+ * held on, so opening it does not stop a player who runs.
+ */
+TEST(touch_the_inventory_lets_go_of_the_two_buttons_it_changes_alone)
+{
+	const int held = (1 << TOUCH_BTN_SOUTH) | (1 << TOUCH_BTN_WEST);
+	int axes[TOUCH_NUM_AXES], open, p;
+	uint32_t btn;
+
+	for (p = 0; p < 2; p++)
+	{
+		const touch_rect_t safe = { 0, 62, p ? 402 : 778, p ? 778 : 402 };
+
+		t_setup(safe, 1.0f, 0);
+
+		for (open = 1; open >= 0; open--)
+		{
+			const int was = open ? (1 << TOUCH_BTN_LEFT_SHOULDER) | (1 << TOUCH_BTN_NORTH)
+				: (1 << TOUCH_BTN_DPAD_LEFT) | (1 << TOUCH_BTN_DPAD_RIGHT);
+
+			Touch_Reset(&T);
+			Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+			Touch_Motion(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE) - T.layout.radius);
+			Touch_Down(&T, 2, cx(TZ_FIRE), cy(TZ_FIRE));
+			Touch_Down(&T, 3, cx(TZ_JUMP), cy(TZ_JUMP));
+			Touch_Down(&T, 4, cx(TZ_USE), cy(TZ_USE));
+			Touch_Down(&T, 5, cx(TZ_PREVWEAP), cy(TZ_PREVWEAP));
+			Touch_Down(&T, 6, cx(TZ_NEXTWEAP), cy(TZ_NEXTWEAP));
+
+			/* as it was: nothing changes */
+			Touch_SetInven(&T, !open);
+			t_out(axes, &btn);
+			T_EQ_INT((int)btn, held | was);
+
+			Touch_SetInven(&T, open);
+			t_out(axes, &btn);
+			T_EQ_INT((int)btn, held);
+			T_EQ_INT(axes[TOUCH_AXIS_LEFTY], -TOUCH_AXIS_MAX);
+			T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
+
+			/* still on the glass, they press nothing */
+			Touch_Motion(&T, 5, cx(TZ_PREVWEAP) + 1.0f, cy(TZ_PREVWEAP));
+			Touch_Motion(&T, 6, cx(TZ_NEXTWEAP) + 1.0f, cy(TZ_NEXTWEAP));
+			t_out(axes, &btn);
+			T_EQ_INT((int)btn, held);
+
+			/* lifted and down again: what the button is for now */
+			Touch_Up(&T, 5);
+			Touch_Down(&T, 5, cx(TZ_PREVWEAP), cy(TZ_PREVWEAP));
+			t_out(axes, &btn);
+			T_EQ_INT((int)btn, held | 1 << (open ? TOUCH_BTN_DPAD_LEFT : TOUCH_BTN_LEFT_SHOULDER));
+		}
+	}
+
+	/* a menu over the open inventory: its own pad, and the game as it was left */
+	t_setup(screens[0], 1.0f, 0);
+	Touch_SetInven(&T, 1);
+	Touch_SetMode(&T, 1);
+	Touch_Down(&T, 1, cx(TZM_LEFT), cy(TZM_LEFT));
+	Touch_SetInven(&T, 1);
+	t_out(axes, &btn);
+	T_EQ_INT((int)btn, 1 << TOUCH_BTN_DPAD_LEFT);
+	Touch_SetInven(&T, 0);
+	t_out(axes, &btn);
+	T_EQ_INT((int)btn, 1 << TOUCH_BTN_DPAD_LEFT);
+	Touch_SetInven(&T, 1);
+	Touch_SetMode(&T, 0);
+	Touch_Down(&T, 2, cx(TZ_PREVWEAP), cy(TZ_PREVWEAP));
+	t_out(axes, &btn);
+	T_EQ_INT((int)btn, 1 << TOUCH_BTN_DPAD_LEFT);
 }
 
 TEST(touch_drawables_at_rest_lie_in_the_safe_rectangle_and_do_not_overlap)
@@ -1453,12 +1562,14 @@ TEST(touch_every_label_fits_its_rectangle_at_the_smallest_scale)
 
 	for (s = 0; s < NSCREENS; s++)
 	{
-		for (mode = 0; mode < 2; mode++)
+		/* the game, a menu, the game with the inventory open */
+		for (mode = 0; mode < 3; mode++)
 		{
 			touch_draw_t d[TOUCH_MAX_DRAW];
 
 			t_setup(screens[s], 0.5f, 0);
-			Touch_SetMode(&T, mode);
+			Touch_SetMode(&T, mode == 1);
+			Touch_SetInven(&T, mode == 2);
 			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 			for (i = 0; i < n; i++)
@@ -2008,6 +2119,12 @@ TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
 
 				Touch_MakeLayout(&l, safe, scales[k], swap);
 
+				if (!t_same_open(&l, safe, scales[k], swap))
+				{
+					t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d: the open inventory moves a zone",
+						f_form(f)->name, scales[k], swap);
+				}
+
 				for (mode = 0; mode < 2; mode++)
 				{
 					const int *set = mode ? pad_zones : game_zones;
@@ -2124,15 +2241,17 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 		{
 			for (swap = 0; swap < 2; swap++)
 			{
-				for (mode = 0; mode < 2; mode++)
+				/* the game with the inventory open, the game, a menu */
+				for (mode = -1; mode < 2; mode++)
 				{
 					touch_draw_t d[TOUCH_MAX_DRAW];
 					int n, rings = 0;
 
 					t_setup(safe, scales[k], swap);
-					Touch_SetMode(&T, mode);
+					Touch_SetInven(&T, mode < 0);
+					Touch_SetMode(&T, mode > 0);
 					n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
-					T_EQ_INT(n, mode ? NPADZ : NGAMEZ + 2);
+					T_EQ_INT(n, mode > 0 ? NPADZ : NGAMEZ + 2);
 
 					for (i = 0; i < n; i++)
 					{
@@ -2153,7 +2272,7 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 						{
 							const int sz = rings++ == 0 ? TZ_MOVE : TZ_LOOK;
 
-							if (!mode && t_inside(d[i].r, T.layout.zone[sz]))
+							if (mode <= 0 && t_inside(d[i].r, T.layout.zone[sz]))
 							{
 								own = sz;
 							}
@@ -2164,7 +2283,7 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 							const touch_rect_t r = T.layout.zone[z];
 
 							if (r.x == d[i].r.x && r.y == d[i].r.y && r.w == d[i].r.w && r.h == d[i].r.h
-								&& (mode ? z >= TZ_CONSOLE : z < TZ_COUNT))
+								&& (mode > 0 ? z >= TZ_CONSOLE : z < TZ_COUNT))
 							{
 								own = z;
 								break;
@@ -2206,7 +2325,7 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 							if (got != own)
 							{
 								t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d, %s: control %s, point %d (%.2f, %.2f) hits zone %d, not %d",
-									F->name, scales[k], swap, mode ? "menu" : "game", d[i].label, c, px[c], py[c], got, own);
+									F->name, scales[k], swap, mode > 0 ? "menu" : "game", d[i].label, c, px[c], py[c], got, own);
 								break;
 							}
 						}
@@ -2260,6 +2379,12 @@ TEST(touch_small_landscape_rectangles_keep_every_button_inside_and_apart)
 				touch_layout_t l;
 
 				Touch_MakeLayout(&l, safe, scales[k], swap);
+
+				if (!t_same_open(&l, safe, scales[k], swap))
+				{
+					t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %g, swap %d: the open inventory moves a zone",
+						safe.w, safe.h, scales[k], swap);
+				}
 
 				/* the sticks keep a zone: the look zone is at least one button wide (main never gives it none) */
 				if (!(l.zone[TZ_MOVE].w > 0) || !(l.zone[TZ_LOOK].w >= l.zone[TZ_FIRE].w - 0.001f))
@@ -3096,6 +3221,11 @@ TEST(touch_portrait_every_size_keeps_the_zones_inside_apart_and_off_the_middle)
 					touch_draw_t d[TOUCH_MAX_DRAW];
 
 					t_setup(safe, p_scales[k], swap);
+
+					if (!t_same_open(&T.layout, safe, p_scales[k], swap))
+					{
+						why = "the open inventory moves a zone";
+					}
 
 					for (mode = 0; mode < 2; mode++)
 					{

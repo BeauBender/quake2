@@ -24,7 +24,8 @@
  * - The iOS touch defaults (PadMap_TouchKeys) are a part of the table,
  *   with the same commands, so an iPad that has them is "untouched".
  * - Every button zone of the touch controls presses one of those keys, so
- *   a first start leaves none of them dead (TASK359).
+ *   a first start leaves none of them dead (TASK359), with the inventory
+ *   open as well (TASK364).
  * - "No controller button bound": every gamepad key, _ALT included, is
  *   unbound or holds its own default. One other binding, anywhere, and
  *   nothing is filled; joy_autobind off or the touch pad, and nothing is.
@@ -179,7 +180,7 @@ TEST(padmap_holds_the_touch_defaults)
 	const int *keys;
 	int i, j, n = PadMap_TouchKeys(&keys);
 
-	T_EQ_INT(n, 10);
+	T_EQ_INT(n, 12);
 
 	for (i = 0; i < n; i++)
 	{
@@ -209,6 +210,8 @@ TEST(padmap_touch_defaults_are_the_gamepad_set)
 		{ K_SHOULDER_LEFT, "weapprev" },
 		{ K_SHOULDER_RIGHT, "weapnext" },
 		{ K_BTN_BACK, "inven" },
+		{ K_DPAD_LEFT, "invprev" },
+		{ K_DPAD_RIGHT, "invnext" },
 		{ K_DPAD_UP, "cmd help" },
 		{ K_BTN_MISC1, "toggleconsole" }
 	};
@@ -229,34 +232,44 @@ TEST(padmap_touch_defaults_are_the_gamepad_set)
  * TASK359: with the keys the first start binds, every button zone of the
  * game does something: the key of the pad button it presses (sdl3.c hands
  * button b to the bindings as K_JOY_FIRST_BTN + b, and Start as Escape) is
- * one of them. The three zones that came last, with their keys by name.
+ * one of them. The three zones that came last, with their keys by name, and
+ * (TASK364) the two weapon buttons while the inventory is open.
  */
 TEST(padmap_every_touch_zone_presses_a_key_the_first_start_binds)
 {
 	static const struct
 	{
+		int open;	/* the inventory */
 		int zone;
 		int key;
 		const char *cmd;
 	} added[] = {
-		{ TZ_INVEN, K_BTN_BACK, "inven" },
-		{ TZ_HELP, K_DPAD_UP, "cmd help" },
-		{ TZ_PREVWEAP, K_SHOULDER_LEFT, "weapprev" }
+		{ 0, TZ_INVEN, K_BTN_BACK, "inven" },
+		{ 0, TZ_HELP, K_DPAD_UP, "cmd help" },
+		{ 0, TZ_PREVWEAP, K_SHOULDER_LEFT, "weapprev" },
+		{ 0, TZ_NEXTWEAP, K_BTN_NORTH, "weapnext" },
+		{ 1, TZ_INVEN, K_BTN_BACK, "inven" },
+		{ 1, TZ_USE, K_BTN_WEST, "invuse" },
+		{ 1, TZ_PREVWEAP, K_DPAD_LEFT, "invprev" },
+		{ 1, TZ_NEXTWEAP, K_DPAD_RIGHT, "invnext" }
 	};
 	const touch_rect_t safe = { 62, 0, 750, 382 };
 	static touch_t t;
 	const int *keys;
-	int z, i, b, n = PadMap_TouchKeys(&keys);
+	int r, z, i, b, n = PadMap_TouchKeys(&keys);
 
-	for (z = TZ_FIRE; z < TZ_COUNT; z++)
+	for (r = 2 * TZ_FIRE; r < 2 * TZ_COUNT; r++)
 	{
+		const int open = r % 2;
 		int axes[TOUCH_NUM_AXES], key = -1, bound = 0;
-		const touch_rect_t *r = &t.layout.zone[z];
+		const touch_rect_t *at = &t.layout.zone[r / 2];
 		uint32_t buttons;
 
+		z = r / 2;
 		memset(&t, 0, sizeof(t));
 		Touch_SetLayout(&t, safe, 1.0f, 0);
-		Touch_Down(&t, 1, r->x + r->w * 0.5f, r->y + r->h * 0.5f);
+		Touch_SetInven(&t, open);
+		Touch_Down(&t, 1, at->x + at->w * 0.5f, at->y + at->h * 0.5f);
 		Touch_Output(&t, axes, &buttons);
 
 		for (b = 0; b < TOUCH_NUM_BUTTONS; b++)
@@ -287,12 +300,13 @@ TEST(padmap_every_touch_zone_presses_a_key_the_first_start_binds)
 
 		if (!bound)
 		{
-			t_fail(__FILE__, __LINE__, "zone %d presses key %d, which the first start leaves unbound", z, key);
+			t_fail(__FILE__, __LINE__, "zone %d, inventory %d: presses key %d, which the first start leaves unbound",
+				z, open, key);
 		}
 
 		for (i = 0; i < (int)(sizeof(added) / sizeof(added[0])); i++)
 		{
-			if (added[i].zone == z)
+			if (added[i].zone == z && added[i].open == open)
 			{
 				T_EQ_INT(key, added[i].key);
 				T_EQ_STR(PadMap_DefaultFor(key), added[i].cmd);

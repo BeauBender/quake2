@@ -55,7 +55,8 @@ static const struct
 
 /*
  * The keys the iOS touch overlay presses, a filter over pad_defaults in
- * the order the iOS first start binds them (TASK150, TASK342).
+ * the order the iOS first start binds them (TASK150, TASK342). The d-pad's
+ * left and right are the open inventory's (TASK364).
  */
 static const int pad_touch_keys[] = {
 	K_TRIG_RIGHT,
@@ -66,6 +67,8 @@ static const int pad_touch_keys[] = {
 	K_SHOULDER_LEFT,
 	K_SHOULDER_RIGHT,
 	K_BTN_BACK,
+	K_DPAD_LEFT,
+	K_DPAD_RIGHT,
 	K_DPAD_UP,
 	K_BTN_MISC1
 };
