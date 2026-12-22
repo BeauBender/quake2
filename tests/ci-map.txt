@@ -46,7 +46,7 @@
 # The rubric (TASK257, docs/runbook/TASK257.md): a check runs where its
 # record says it pays. The nightly run (macos.yml) runs every check with
 # every mutant, the backstop of every tier below; so does a push to main,
-# unless a pull request already passed the suite on its tree (TASK355,
+# unless pull requests already passed the suite on what it brings (TASK355,
 # docs/decisions/0018-ci-once-per-change.md): then it runs none.
 #  1. Every gate: the fast and fast2 groups (the invariants, check-ref-metal, the
 #     savegame, cvar, doc and pin checks), and check-ios (the ios group: its

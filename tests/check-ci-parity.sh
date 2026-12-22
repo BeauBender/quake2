@@ -23,7 +23,7 @@
 #     anything else is refused. No such step has an if or a
 #     continue-on-error key, and no such job has either, but for the two
 #     if: lines of tests/check-ci-map.sh: on invariants_macos (TASK355:
-#     skipped only on a push to main whose tree a pull request passed), and
+#     skipped only on a push to main whose changes pull requests passed), and
 #     on the job invariants_macos_harness whose step sets CI_CHECKS_GROUP
 #     harness (PERF4: skipped then, and on a pull request whose selection
 #     chose no harness check). The matrix of
@@ -820,7 +820,7 @@ elsif hits.map { |h| h[0] }.uniq.length != hits.length
   err("two steps of one job run " + RUN)
 end
 # The job-level if: each of the two jobs has: skipped on a push to main whose
-# tree a pull request passed (TASK355) and, the harness job alone, on a pull
+# changes pull requests passed (TASK355) and, the harness job alone, on a pull
 # request whose selection chose no harness check (PERF4)
 MIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 }}"
 HIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"

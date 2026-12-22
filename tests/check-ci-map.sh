@@ -36,7 +36,8 @@
 #     runs on ubuntu-latest, and its one step select runs
 #     .github/scripts/harness-select.sh, whose cases are in (d). TASK355:
 #     same_tree runs on a push alone and gated on a pull request alone,
-#     each with the script tests/check-full-suite.sh checks, and gated
+#     each with the script tests/check-full-suite.sh checks and only the
+#     read permissions it needs, and gated
 #     waits at most 60 minutes, less than its timeout; the build job
 #     needs same_tree, the invariants jobs gated too, each macOS job with
 #     the if: below; full_suite_passed has the needs: and the if: below;
@@ -601,12 +602,13 @@ MIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 }}"
 end
 macs = jobs.select { |_, j| !map(j)["runs-on"].to_s.start_with?("ubuntu-") }.keys
 err(mac + ": a job runs on macOS with no if: held here: " + macs.join(", ")) unless macs.sort == %w[build_macos_aarch64 invariants_macos invariants_macos_harness]
-{ "same_tree" => ["push", "run", "look", "if bash .github/scripts/ci-same-tree.sh \"$GITHUB_SHA\" --workflow macos.yml --job full_suite_passed --branch main; then\n  echo run=false >> \"$GITHUB_OUTPUT\"\nfi"],
-  "gated" => ["pull_request", "head_tree", "wait", "sh .github/scripts/wait-gated.sh"] }.each do |n, (ev, out, id, run)|
+{ "same_tree" => ["push", "run", "look", "if bash .github/scripts/ci-same-tree.sh \"$GITHUB_SHA\" --workflow macos.yml --job full_suite_passed --branch main; then\n  echo run=false >> \"$GITHUB_OUTPUT\"\nfi", %w[contents actions pull-requests]],
+  "gated" => ["pull_request", "head_tree", "wait", "sh .github/scripts/wait-gated.sh", %w[contents]] }.each do |n, (ev, out, id, run, perm)|
   j = map(jobs[n])
   jp = mac + ": " + n + ": "
   err(jp + "its if: is not the event " + ev) unless j["if"] == "github.event_name == \x27" + ev + "\x27"
   err(jp + "its output " + out + " is not that of the step " + id) unless j["outputs"] == { out => "${{ steps." + id + ".outputs." + out + " }}" }
+  err(jp + "its permissions are not " + perm.join(", ") + ", each read") unless j["permissions"] == perm.to_h { |x| [x, "read"] }
   js = (j["steps"].is_a?(Array) ? j["steps"] : []).select { |x| map(x)["id"] == id }
   err(jp + "not one step " + id + " whose run is: " + run) unless js.length == 1 && js[0]["run"].to_s.strip == run
 end
@@ -1965,6 +1967,10 @@ mut .github/workflows/macos.yml "    if: github.event_name == 'push'" "    if: g
 refused lookup-on-pull static "same_tree: its if: is not the event push"
 mut .github/workflows/macos.yml '        if bash .github/scripts/ci-same-tree.sh "$GITHUB_SHA" --workflow macos.yml --job full_suite_passed --branch main; then' '        if bash .github/scripts/ci-same-tree.sh "$GITHUB_SHA" --workflow macos.yml --job gated --branch main; then'
 refused lookup-job static "same_tree: not one step look"
+mut .github/workflows/macos.yml '      pull-requests: read' '      pull-requests: write'
+refused lookup-token static "same_tree: its permissions are not contents, actions, pull-requests"
+mut .github/workflows/macos.yml '      # actions/checkout; the gated refs are read without a token.' '      actions: read'
+refused wait-token static "gated: its permissions are not contents, each read"
 mut .github/workflows/macos.yml '    timeout-minutes: 70' '    timeout-minutes: 60'
 refused wait-cut static "GATE_WAIT_MINUTES is not under timeout-minutes"
 mut .github/workflows/macos.yml '        GATE_WAIT_MINUTES: 60' '        GATE_WAIT_MINUTES: 61'

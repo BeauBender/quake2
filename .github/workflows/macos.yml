@@ -11,14 +11,15 @@ on:
   schedule:
     # Every night on main: every check of tests/ci-checks.txt, the harness
     # group whole, whatever changed (TASK211). The one run that always does:
-    # a push to main whose tree a pull request passed runs none (TASK355).
+    # a push to main whose changes pull requests tested runs none (TASK355).
     - cron: '17 9 * * *'
 concurrency:
   # A push to main has one group, so a newer push cancels the main run it
-  # supersedes, and no pull request run (TASK211). A pull request has a
-  # group of its own number: only its own newer push cancels its run. Any
-  # other run (the schedule) has a group of its own run id and is never
-  # cancelled. tests/check-ci-map.sh holds this line.
+  # supersedes, and no pull request run (TASK211). The job same_tree of the
+  # newer run sees that the older one did not pass (TASK355). A pull
+  # request has a group of its own number: only its own newer push cancels
+  # its run. Any other run (the schedule) has a group of its own run id and
+  # is never cancelled. tests/check-ci-map.sh holds this line.
   group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 # No token permission unless a job names it.
@@ -31,27 +32,30 @@ permissions: {}
 #                  is over. No macOS job of a pull request is skipped, but
 #                  for the harness job by its own selection.
 #   push to main   every macOS job is skipped when the job same_tree finds
-#                  that a pull request passed the suite on the pushed tree;
-#                  else, an error included, all of them run.
+#                  that pull requests passed the suite on every change since
+#                  the last commit of main whose push run passed; else, an
+#                  error included, all of them run. A newer push cancels
+#                  that run; its own same_tree then finds the change that
+#                  nothing tested, and runs the suite.
 #   nightly        everything runs.
 # tests/check-ci-map.sh holds the needs: and if: lines below.
 jobs:
   same_tree:
-    # Writes run=false only when .github/scripts/ci-same-tree.sh finds a
-    # trusted pull request run that passed full_suite_passed on the pushed
-    # tree. A failed or a missing answer runs the macOS jobs. Skipped on a
-    # pull request, so no pull request can have run=false.
+    # Writes run=false only when .github/scripts/ci-same-tree.sh finds that
+    # trusted pull request runs passed full_suite_passed on every change
+    # since the last commit whose push run passed, each against the commit
+    # before it. A failed or a missing answer runs the macOS jobs. Skipped
+    # on a pull request, so no pull request can have run=false.
     if: github.event_name == 'push'
     runs-on: ubuntu-latest # builds nothing (record 0008)
-    # at most 17 calls, each bounded by CI_SAME_TREE_TIMEOUT
+    # at most 30 calls, each bounded by CI_SAME_TREE_TIMEOUT
     timeout-minutes: 10
     permissions:
-      # actions/checkout; the runs and their jobs; the pull request of a
-      # run's branch, and its events.
+      # actions/checkout and the commits; the runs, their jobs and their
+      # artifacts; the pull request of a run's branch.
       contents: read
       actions: read
       pull-requests: read
-      issues: read
     outputs:
       run: ${{ steps.look.outputs.run }}
     steps:
@@ -59,7 +63,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Look for a pull request run that passed this tree
+    - name: Look for the pull request runs that passed the pushed changes
       id: look
       env:
         GH_TOKEN: ${{ github.token }}
@@ -166,6 +170,7 @@ jobs:
     - name: Upload testbuild package
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
+        # ci-same-tree.sh reads the tested commit from this name.
         name: quake2-macos-${{github.sha}}
         path: publish/
         if-no-files-found: error
@@ -279,8 +284,8 @@ jobs:
     # value, so a skipped run reports under the same name. A job skipped by
     # its if: reports as skipped, which the required check accepts. It is
     # skipped only on a pull request whose selection chose no harness
-    # check, and with every macOS job on a push to main whose tree a pull
-    # request passed (TASK355): the nightly run always runs it, and so does
+    # check, and with every macOS job on a push to main whose changes pull
+    # requests tested (TASK355): the nightly run always runs it, and so does
     # a pull request whose harness_select failed or wrote nothing.
     # tests/check-ci-map.sh and tests/check-ci-parity.sh hold this if: and
     # keep the steps those of invariants_macos.
@@ -337,7 +342,8 @@ jobs:
     # request whose macOS jobs all passed, the harness job skipped by its
     # selection included, on a merge commit that has the head's own tree.
     # When main had moved on, the two trees differ, this job is skipped and
-    # the push to main runs the suite.
+    # the push to main runs the suite. Whether the change was tested against
+    # the commit it landed on is for ci-same-tree.sh to find.
     needs: [gated, harness_select, build_macos_aarch64, invariants_macos, invariants_macos_harness]
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' &&

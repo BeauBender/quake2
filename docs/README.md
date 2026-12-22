@@ -25,9 +25,10 @@ ships with releases; `docs/` (this directory) is for working on the code.
   macOS test build, CodeQL and Cppcheck. The full macOS suite runs once per
   landed change ([record 0018](decisions/0018-ci-once-per-change.md)): a pull
   request's invariants jobs wait until the merge gate passed its head
-  (`.github/scripts/wait-gated.sh`), and a push to `main` whose tree a pull
-  request passed runs no macOS job (`.github/scripts/ci-same-tree.sh`; both
-  tested by `tests/check-full-suite.sh`). CodeQL runs on the nightly schedule
+  (`.github/scripts/wait-gated.sh`), and a push to `main` runs no macOS job
+  when pull requests passed the suite on every change since the last commit
+  whose push run passed (`.github/scripts/ci-same-tree.sh`; both tested by
+  `tests/check-full-suite.sh`). CodeQL runs on the nightly schedule
   only, Cppcheck on every pull request and push. A newer
   push to a pull request cancels the older run (`docs/runbook/FIX66.md`).
   The harness group of the invariants (`invariants_macos (harness)`) is a
