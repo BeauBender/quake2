@@ -1536,20 +1536,135 @@ TEST(wave_sound_silenced_flash_two_map_changes)
 	flash_end();
 }
 
-/* A removed entry has no name, and S_LoadSound asks for "sound/.ogg"
-   for it: samples it got from such a file are given back when the entry
-   is taken. sound_end checks that nothing is left counted. */
-TEST(wave_sound_reused_entry_gives_back_samples)
+/* A pak with the one entry "sound/", which is what a nameless entry
+   would be loaded from, holding a WAV. */
+static void
+write_nameless_pak(const char *relpath)
+{
+	wavspec_t s = stock(8, 1, 11025, 200);
+	int full, len;
+	byte *wav = build(&s, &full, &len);
+	byte *pak = calloc(1, 12 + len + 64);
+
+	memcpy(pak, "PACK", 4);
+	put32(pak + 4, 12 + len);
+	put32(pak + 8, 64);
+	memcpy(pak + 12, wav, len);
+	memcpy(pak + 12 + len, "sound/", 6);
+	put32(pak + 12 + len + 56, 12);
+	put32(pak + 12 + len + 60, len);
+	t_write_file(relpath, pak, 12 + len + 64);
+	free(wav);
+	free(pak);
+}
+
+/* The client may still hold a removed sound. Its entry never gets
+   samples: a channel on it would outlive them when the entry is taken. */
+TEST(wave_sound_removed_entry_is_not_loaded)
 {
 	sfx_t *flash = flash_start(), *plain;
+	int tries;
 
 	register_full('b', full_b, FULL_B);
 	T_CHECK(flash->name[0] == 0);
+	write_nameless_pak("data/t448nameless/pak0.pak");
+	FS_BuildGameSpecificSearchPath("t448nameless");
+	T_REQUIRE(FS_LoadFile("sound/", NULL) > 0);
+	tries = stub_sound.tries;
+	t_console_reset();
+	T_CHECK(play(flash) == NULL);
 	T_CHECK(flash->cache == NULL);
-	flash->cache = Z_Malloc(sizeof(sfxcache_t) + 1000);
-	flash->cache->bytes = 1000;
-	T_REQUIRE(S_CacheReserve(1000));
+	T_EQ_INT(stub_sound.tries, tries);
+	T_EQ_STR(t_console(), "");
 	plain = S_RegisterSound("t410/b0.wav");
 	T_REQUIRE(plain == flash);
+	T_CHECK(heard(plain) == plain);
+	FS_BuildGameSpecificSearchPath("");
 	flash_end();
+}
+
+/* ---- the count and the bound of the table ---- */
+
+/* Registers n names that no other call here uses; returns how many got
+   an entry. */
+static int
+register_new(char map, sfx_t **sfx, int n)
+{
+	char name[MAX_QPATH];
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		Com_sprintf(name, sizeof(name), "t448/%c%i.wav", map, i);
+		sfx[i] = S_RegisterSound(name);
+
+		if (!sfx[i])
+		{
+			break;
+		}
+	}
+
+	return i;
+}
+
+/* One map that registers the n sounds of sfx again. */
+static void
+register_again(sfx_t **sfx, int n)
+{
+	int i;
+
+	S_BeginRegistration();
+
+	for (i = 0; i < n; i++)
+	{
+		T_REQUIRE(S_RegisterSound(sfx[i]->name) == sfx[i]);
+	}
+
+	S_EndRegistration();
+}
+
+/* An entry that is taken again is not counted twice: the table would be
+   short of room too early, and in the end its walks would leave it. */
+TEST(wave_sound_reused_entry_counted_once)
+{
+	static sfx_t *a[400], *c[50];
+
+	sound_start();
+	S_BeginRegistration();
+	T_EQ_INT(register_new('a', a, 400), 400);
+	S_EndRegistration();
+
+	/* 400 entries and 112 sounds are 512: the other 288 are removed */
+	register_again(a, 112);
+	T_CHECK(a[112]->name[0] == 0);
+
+	S_BeginRegistration();
+	T_EQ_INT(register_new('c', c, 50), 50);
+	S_EndRegistration();
+
+	/* 400 and 80 leave room, so the 50 of the last map stay */
+	register_again(a, 80);
+	T_CHECK(c[0]->name[0] != 0);
+	T_CHECK(c[49]->name[0] != 0);
+	sound_end();
+}
+
+/* the entries of the table, MAX_SFX in sound.c */
+#define TABLE_SFX 512
+
+/* A full table gives each removed entry once more, and no more. */
+TEST(wave_sound_full_table_reuses_removed_entries)
+{
+	static sfx_t *a[TABLE_SFX + 1], *b[TABLE_SFX];
+
+	sound_start();
+	S_BeginRegistration();
+	T_EQ_INT(register_new('a', a, TABLE_SFX + 1), TABLE_SFX);
+	S_EndRegistration();
+
+	register_again(a, 100);
+	S_BeginRegistration();
+	T_EQ_INT(register_new('b', b, TABLE_SFX), TABLE_SFX - 100);
+	S_EndRegistration();
+	sound_end();
 }

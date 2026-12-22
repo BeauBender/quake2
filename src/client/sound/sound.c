@@ -478,7 +478,9 @@ S_LoadSound(sfx_t *s)
 	int end_length = 0;
 	char *name;
 
-	if (s->name[0] == '*')
+	/* an entry without a name is free, or was removed and is still held in
+	   cl.sound_precache: it never gets samples */
+	if (!s->name[0] || s->name[0] == '*')
 	{
 		return NULL;
 	}
@@ -627,8 +629,6 @@ S_NextFreeSfx(void)
 	}
 
 	sfx = &known_sfx[i];
-	/* the samples count against the bound of the sound cache */
-	S_CacheFree(sfx);
 	memset(sfx, 0, sizeof(*sfx));
 
 	return sfx;
