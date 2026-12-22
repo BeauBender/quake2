@@ -990,6 +990,36 @@ TEST(optimize_menu_run_shows_its_result)
 	Restore();
 }
 
+/* FIX449: Ray traced runs its own scaler in a smaller view, so a result of a smaller view, kept, leaves the player's r_metalfx */
+TEST(optimize_ray_traced_keeps_your_scaler)
+{
+	int guard = 0;
+
+	Fresh();
+	Cvar_Get("r_presentation", "0", 0);
+	Cvar_Set("r_presentation", "3");
+	Cvar_Set("r_metalfx", "3");
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		snprintf(before[i], sizeof(before[i]), "%s", Cvar_VariableString(VidRules_PresetCvar(i, NULL)));
+	}
+	fast_when = "r_metalfx_scale=0.34;";
+	Cvar_Set("optimize_rank", "upscale resolution");
+	Cvar_Set("optimize_rounds", "10");
+	Cvar_Set("optimize_warmup", "0");
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run best");
+	while (Optimize_Running() && guard++ < 20)
+	{
+		Demo(100);
+	}
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_metalfx"), "3");
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.34");
+	Restore();
+}
+
 TEST(optimize_menu_run_failed_or_cancelled_shows_why)
 {
 	vidoptres_in_t in;

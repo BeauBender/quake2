@@ -73,7 +73,11 @@ keeps nothing either. A run that failed or was cancelled opens the same
 screen with the reason, and your settings as they were; a failed run
 that had timed trials names the preset its closest result was saved as.
 "review" on the optimizer's page opens the last result again until the
-game quits.
+game quits. A setting that the presentation in use decides is not tried,
+and your own value of it stays; the console's report says "set by the
+presentation". Under Ray traced that is every ray-traced effect but the
+gun shadow and, where the view is drawn smaller than the window, the
+scaler: AI upscaling and denoising are then tried at full size only.
 
 
 ### Graphics presets
@@ -114,9 +118,10 @@ that setting stays at the preset's value. "fit to this Mac", with a
 preset in force, runs the settings optimizer (above) on the view's size
 alone: it sets `optimize_rank` to `resolution` for its run (and puts
 your own rank back once the run has read it, unless a server wrote the
-rank), says first that it ends the game, and on a second select runs
-`optimize run fitted`; its result screen keeps the size it found only
-when you choose "keep" (a kept size other than the preset's reads
+rank), says first that it ends the game, and on a second select, without
+moving to another item in between, runs `optimize run fitted`; its
+result screen keeps the size it found only when you choose "keep" (a
+kept size other than the preset's reads
 Custom). For Quality, "upscale textures..." opens the upscale
 textures page (the only place that may fetch VideoToolbox's model), and
 "import MD5 models" runs `import_md5` on the path typed in the

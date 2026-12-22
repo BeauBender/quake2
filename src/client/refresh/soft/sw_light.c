@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sw_light.c
 
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 /*
 =============================================================================
@@ -83,7 +84,7 @@ RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end, vec3_t pointcolor)
 	cplane_t	*plane;
 	vec3_t		mid;
 	msurface_t	*surf;
-	int		s, t, ds, dt;
+	int		ds, dt;
 	int		i;
 	mtexinfo_t	*tex;
 	int		maps;
@@ -126,16 +127,9 @@ RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end, vec3_t pointcolor)
 
 		tex = surf->texinfo;
 
-		s = DotProduct (mid, tex->vecs[0]) + tex->vecs[0][3];
-		t = DotProduct (mid, tex->vecs[1]) + tex->vecs[1][3];
-		if (s < surf->texturemins[0] ||
-		t < surf->texturemins[1])
-			continue;
-
-		ds = s - surf->texturemins[0];
-		dt = t - surf->texturemins[1];
-
-		if ( ds > surf->extents[0] || dt > surf->extents[1] )
+		if (!Mod_LightCoords (DotProduct (mid, tex->vecs[0]) + tex->vecs[0][3],
+				DotProduct (mid, tex->vecs[1]) + tex->vecs[1][3],
+				surf->texturemins, surf->extents, &ds, &dt))
 			continue;
 
 		if (!surf->samples)
@@ -190,7 +184,7 @@ R_LightPoint (const entity_t *currententity, vec3_t p, vec3_t color)
 	int			lnum;
 	dlight_t	*dl;
 	vec3_t		dist;
-	vec3_t		pointcolor;
+	vec3_t		pointcolor = {0, 0, 0};	// a face without samples sets none
 
 	if (!r_worldmodel->lightdata)
 	{

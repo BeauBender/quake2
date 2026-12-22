@@ -1034,7 +1034,7 @@ base_cases() {
 	rm -rf "${d:?}"
 	mkdir -p "$d/tests"
 	cp tests/ci-checks.txt "$MAP" "$d/tests/"
-	g "$d" init -q -b main && g "$d" add -A && g "$d" commit -q -m base || { echo "cannot make the repository"; return 1; }
+	g "$d" init -q -b main && g "$d" config maintenance.auto false && g "$d" add -A && g "$d" commit -q -m base || { echo "cannot make the repository"; return 1; }
 	BB=$(g "$d" rev-parse HEAD)
 	# again <map line>...: the two lists of the base, the new check's name in
 	# one and the lines at the end of the other
@@ -1113,7 +1113,7 @@ repo() {
 	done
 	chmod +x "$d/scripts/ci-checks.sh"
 	echo base > "$d/README.md"
-	g "$d" init -q -b main && g "$d" add -A && g "$d" commit -q -m base &&
+	g "$d" init -q -b main && g "$d" config maintenance.auto false && g "$d" add -A && g "$d" commit -q -m base &&
 		g "$d" checkout -q -b pr && mkdir -p "$d/src/client/refresh/metal" &&
 		echo x > "$d/src/client/refresh/metal/x.m" &&
 		echo y > "$d/src/-x y
@@ -1347,7 +1347,7 @@ gt_repo() {
 	echo base > "$d/src/a.c"
 	echo 'scratch/' > "$d/.gitignore"
 	echo base > "$d/scripts/coverage.sh"
-	g "$d" init -q -b main && g "$d" add -A && g "$d" commit -q -m base &&
+	g "$d" init -q -b main && g "$d" config maintenance.auto false && g "$d" add -A && g "$d" commit -q -m base &&
 		g "$d" update-ref refs/remotes/origin/main HEAD && g "$d" checkout -q -b work
 }
 
