@@ -103,6 +103,7 @@ CL_SendHeldRequest(void)
 		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 		MSG_WriteString(&cls.netchan.message, cl.held_request);
 		cl.held_request[0] = '\0';
+		cl.strings_asked = cl.precache_due;
 	}
 }
 
@@ -116,7 +117,6 @@ CL_DownloadAnswered(void)
 {
 	cls.downloadout = false;
 	cls.downloadqueued = false;
-	cl.download_old = false;
 	CL_SendHeldRequest();
 }
 
@@ -148,6 +148,7 @@ CL_DownloadConnected(void)
 	precache_check = 0;
 	cl.precache_due = false;
 	cl.precache_waits = false;
+	cl.strings_asked = false;
 	cl.held_request[0] = '\0';
 	CL_StopDownload();
 	CL_DownloadAnswered();
@@ -173,8 +174,6 @@ CL_DownloadServerData(void)
 		CL_StopDownload();
 		CL_DownloadAnswered();
 	}
-
-	cl.download_old = cls.downloadout;
 }
 
 static void
@@ -194,23 +193,24 @@ qboolean
 CL_HoldRequest(const char *request)
 {
 	if (strncmp(request, "configstrings ", 14) || !cl.precache_due ||
-		!cls.downloadout || cl.held_request[0])
+		cl.strings_asked || cl.held_request[0])
 	{
 		return false;
 	}
 
-	if (CL_DownloadSilent())
+	if (cls.downloadout && !CL_DownloadSilent())
 	{
-		if (cls.downloadname[0])
-		{
-			CL_GiveUpDownload();
-		}
-
-		return false;
+		Q_strlcpy(cl.held_request, request, sizeof(cl.held_request));
+		return true;
 	}
 
-	Q_strlcpy(cl.held_request, request, sizeof(cl.held_request));
-	return true;
+	if (cls.downloadout)
+	{
+		CL_GiveUpDownload();
+	}
+
+	cl.strings_asked = true;
+	return false;
 }
 
 /*
@@ -253,12 +253,12 @@ CL_StartPrecache(void)
 	CL_RewindPrecache();
 
 	/* The server reads what it is sent in order, and answers in that order.
-	   What it was asked before the serverdata and has not answered at the
-	   end of the exchange that came after, it never will. One without a
-	   name was given up in that exchange. */
-	if (cl.download_old && (CL_DownloadSilent() || !cls.downloadname[0]))
+	   A request that is out when the strings are asked for was given up, and
+	   it was sent before them. The precache ends their exchange, so what has
+	   no answer now never gets one. */
+	if (cl.strings_asked)
 	{
-		CL_StopDownload();
+		cl.strings_asked = false;
 		CL_DownloadAnswered();
 	}
 

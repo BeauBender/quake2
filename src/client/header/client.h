@@ -117,8 +117,8 @@ typedef struct
 
 	qboolean	precache_due; /* from a level's serverdata to its precache */
 	qboolean	precache_waits; /* for the answer that is out, to ask for its next file */
-	qboolean	download_old; /* the request that is out was sent before the serverdata */
-	char		held_request[64]; /* the first "configstrings", until the answer that is out is in */
+	qboolean	strings_asked; /* the first "configstrings" went out, and no precache came yet */
+	char		held_request[64]; /* that one, until the answer that is out is in */
 
 	int			timedemo_frames;
 	int			timedemo_start;
