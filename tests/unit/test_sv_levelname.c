@@ -613,6 +613,8 @@ static void
 t273_load_child(void *arg)
 {
 	t273_server();
+	Cvar_Set("nextserver", ""); /* both exist since the first SV_Map */
+	Cvar_Set("nextdemo", "");
 	Cvar_Get("t273known", "old", CVAR_LATCH);
 	Cvar_Get("t273secret", "mine", 0);
 	t272_exec(va("load %s", (const char *)arg));
@@ -837,13 +839,13 @@ TEST(sv_chain_goes_on_to_the_next_map)
 }
 
 /* What a crafted server.ssv names besides latched cvars: a registered
-   cvar without CVAR_LATCH, one the game registers so later, `nextdemo`,
-   which SV_Map would queue as the player's text, and a latched info
-   cvar's value that no info string may hold. None is set, and the
-   console names each; the good records around them are. Red before: all
-   are set, and t273mark is 1 at the end of the cinematic. Mutants:
-   Cvar_SavedApply takes every registered cvar; Cvar_Get takes the value
-   without CVAR_LATCH; Cvar_SavedTake writes past Cvar_SetVar. */
+   cvar without CVAR_LATCH, one the game registers so later, `nextserver`
+   and `nextdemo`, which hold text that runs as the player's, and a
+   latched info cvar's value that no info string may hold. None is set,
+   and the console names each; the good records around them are. Red
+   before: all are set, and t273mark is 1 at the end of the cinematic.
+   Mutants: Cvar_SavedApply takes every registered cvar; Cvar_Get takes
+   the value without CVAR_LATCH; Cvar_SavedTake writes past Cvar_SetVar. */
 TEST(sv_load_sets_only_latched_cvars)
 {
 	static const char *const recs[] = {
@@ -851,13 +853,14 @@ TEST(sv_load_sets_only_latched_cvars)
 		"t273secret", "theirs",
 		"t273plain", "16",
 		"nextdemo", "set t273mark 1",
+		"nextserver", "set t273mark 2",
 		"t273info", "a;b",
 		"t273late", "6",
 		"t273late", "7",
 	};
 	char out[16384], slot[] = "t273set";
 
-	t273_write_ssv(slot, "t273a.cin", recs, 14, 0);
+	t273_write_ssv(slot, "t273a.cin", recs, 16, 0);
 	t273_run(t273_load_child, slot, out, sizeof(out));
 	T273_HAS(va("t273 state %d\n", (int)ss_cinematic));
 	T273_HAS("t273 t273known \"new\"");
@@ -870,6 +873,7 @@ TEST(sv_load_sets_only_latched_cvars)
 	T273_HAS("server.ssv: t273secret is not set: no latched cvar");
 	T273_HAS("server.ssv: t273plain is not set: no latched cvar");
 	T273_HAS("server.ssv: nextdemo is not set: no latched cvar");
+	T273_HAS("server.ssv: nextserver is not set: no latched cvar");
 	T273_LACKS("server.ssv: t273late");
 }
 
