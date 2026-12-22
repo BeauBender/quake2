@@ -473,6 +473,7 @@ G_BoundMotion(edict_t *ent)
 	changed |= G_BoundPosition(ent->mins);
 	changed |= G_BoundPosition(ent->maxs);
 	changed |= G_BoundPosition(ent->move_origin);
+	changed |= G_BoundPosition(ent->movedir);
 	changed |= G_BoundNumbers(ent->velocity, 3, MAX_SPEED);
 	changed |= G_BoundNumbers(ent->avelocity, 3, MAX_SPEED);
 	changed |= G_BoundNumbers(&ent->gravity, 1, MAX_SPEED);
