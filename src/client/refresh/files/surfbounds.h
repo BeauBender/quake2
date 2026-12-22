@@ -8,10 +8,12 @@
  *
  * =======================================================================
  *
- * The two bounds the software, gl1 and gl3 renderers apply to a face
- * before they use what the map says about it (FIX17, defects D10 and
- * D12 of docs/audits/asset-loaders.md). ref_metal has code of its own for
- * both, in rm_warp.c and rm_pure.c (rm_lm_samples_ok).
+ * The bounds the software, gl1 and gl3 renderers apply to a face before
+ * they use what the map says about it (FIX17, defects D10 and D12 of
+ * docs/audits/asset-loaders.md): the edges of a warped face, its light
+ * samples, and the sample a light point reads. ref_metal has code of its
+ * own for each, in rm_warp.c and rm_pure.c (rm_lm_samples_ok,
+ * rm_lp_coords).
  *
  * =======================================================================
  */
@@ -124,8 +126,10 @@ typedef enum
 /*
  * What a face's light offset ofs is worth, with the extents the renderer
  * keeps. A face has its samples when the smallest run that a light tool
- * can have written for it lies inside the lump; what the renderer reads
- * is then inside the lump and the MOD_LIGHT_ROOM bytes behind it.
+ * can have written for it lies inside the lump; the run that the renderer
+ * has for it is then inside the lump and the MOD_LIGHT_ROOM bytes behind
+ * it. A light map reads that run, and a light point reads one sample a
+ * style of it, which Mod_LightCoords finds.
  *
  * A compiler that does not light a face need not mark it with -1, so
  * these are no fault of the map:
@@ -154,6 +158,39 @@ Mod_LightRun(long ofs, int texflags, long extent0, long extent1,
 	}
 
 	return (texflags & SURF_SKY) ? MOD_LIGHT_NONE : MOD_LIGHT_OUTSIDE;
+}
+
+/*
+ * 1 when the texture coordinate s, t is on a face with these texturemins
+ * and extents; *ds and *dt are then its distance from the texturemins,
+ * 0 to extents[0] and 0 to extents[1]. The coordinate comes from the
+ * map's own numbers, so it need not fit an int (one that does not, a NaN
+ * or an infinity is on no face), and its distance from a texturemins
+ * below 0 need not either.
+ */
+static inline int
+Mod_LightCoords(double s, double t, const short *texturemins, const short *extents, int *ds, int *dt)
+{
+	long long ls, lt;
+
+	/* the truncation to int is defined for -2^31 - 1 < s < 2^31 (C99 6.3.1.4) */
+	if (!(s > -2147483649.0 && s < 2147483648.0) || !(t > -2147483649.0 && t < 2147483648.0))
+	{
+		return 0;
+	}
+
+	ls = (long long)s - texturemins[0];
+	lt = (long long)t - texturemins[1];
+
+	if ((ls < 0) || (lt < 0) || (ls > extents[0]) || (lt > extents[1]))
+	{
+		return 0;
+	}
+
+	*ds = (int)ls;
+	*dt = (int)lt;
+
+	return 1;
 }
 
 #endif

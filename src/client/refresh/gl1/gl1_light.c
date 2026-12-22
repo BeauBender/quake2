@@ -25,6 +25,7 @@
  */
 
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 int r_dlightframecount;
 vec3_t pointcolor;
@@ -174,7 +175,7 @@ R_RecursiveLightPoint(mnode_t *node, vec3_t start, vec3_t end)
 	cplane_t *plane;
 	vec3_t mid;
 	msurface_t *surf;
-	int s, t, ds, dt;
+	int ds, dt;
 	int i;
 	mtexinfo_t *tex;
 	byte *lightmap;
@@ -230,19 +231,9 @@ R_RecursiveLightPoint(mnode_t *node, vec3_t start, vec3_t end)
 
 		tex = surf->texinfo;
 
-		s = DotProduct(mid, tex->vecs[0]) + tex->vecs[0][3];
-		t = DotProduct(mid, tex->vecs[1]) + tex->vecs[1][3];
-
-		if ((s < surf->texturemins[0]) ||
-			(t < surf->texturemins[1]))
-		{
-			continue;
-		}
-
-		ds = s - surf->texturemins[0];
-		dt = t - surf->texturemins[1];
-
-		if ((ds > surf->extents[0]) || (dt > surf->extents[1]))
+		if (!Mod_LightCoords(DotProduct(mid, tex->vecs[0]) + tex->vecs[0][3],
+				DotProduct(mid, tex->vecs[1]) + tex->vecs[1][3],
+				surf->texturemins, surf->extents, &ds, &dt))
 		{
 			continue;
 		}

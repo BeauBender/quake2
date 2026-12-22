@@ -188,6 +188,11 @@ TEST(gl3_light_point_over_a_face_without_samples_is_black)
 	fb_light_point_cases();
 }
 
+TEST(gl3_light_point_reads_no_sample_when_the_coordinate_is_out_of_reach)
+{
+	fb_light_point_far_cases();
+}
+
 TEST(gl3_model_loads_a_narrow_face_at_the_end_of_the_lump)
 {
 	fb_narrow_cases();

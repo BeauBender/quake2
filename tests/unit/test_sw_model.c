@@ -154,6 +154,17 @@ TEST(sw_light_point_over_a_face_without_samples_is_black)
 	fb_light_point_cases();
 }
 
+TEST(sw_light_point_reads_no_sample_when_the_coordinate_is_out_of_reach)
+{
+	/* soft takes a coordinate that is 2^31 - 128 all over the face, texturemins -128 */
+	static const float s[2][4] = {{1, 0, 0, 2147483520.0f}, {0, 1, 0, 0}};
+	static const float t[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 2147483520.0f}};
+
+	fb_light_point_far_cases();
+	fb_light_point_corner(s, 0);
+	fb_light_point_corner(t, 0);
+}
+
 TEST(sw_model_loads_a_narrow_face_at_the_end_of_the_lump)
 {
 	fb_narrow_cases();
@@ -169,8 +180,13 @@ TEST(sw_model_loads_sky_and_narrow_faces_in_one_lit_map)
 	fb_mixed_lit_cases();
 }
 
-/* the rule is one for the three renderers, so this is run once */
+/* the rules are the same for the three renderers, so these are run once */
 TEST(light_run_never_reads_past_the_room_behind_the_lump)
 {
 	fb_room_cases();
+}
+
+TEST(light_coords_are_on_the_face_or_on_none)
+{
+	fb_light_coords_cases();
 }

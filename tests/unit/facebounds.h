@@ -27,6 +27,7 @@
 #define YQ2_TESTS_UNIT_FACEBOUNDS_H
 
 #include <limits.h>
+#include <math.h>
 
 enum { FB_FACES = 64, FB_SURFEDGES = 128, FB_LIGHT = 512, FB_KINDS = 4 };
 
@@ -360,6 +361,38 @@ fb_room_cases(void)
 	T_EQ_INT(Mod_LightRun(0, 0, 16, -16, styles, 4, 48), MOD_LIGHT_OUTSIDE);
 }
 
+/* a coordinate is on the face where its truncation to int is, and one that no int holds is on no face */
+static inline void
+fb_light_coords_cases(void)
+{
+	static const short mins[2] = {-32, -16}, extents[2] = {48, 32};
+	static const double none[] = {2147483647, 2147483648.0, -2147483648.0, -2147483649.0, 1e30, -1e30,
+		INFINITY, -INFINITY, NAN};
+	int i, ds, dt, bad = 0;
+
+	/* in quarters of a unit, from below the face to above it */
+	for (i = -400; i <= 400; i++)
+	{
+		double c = i / 4.0;
+		int n = (int)c;
+
+		ds = dt = -1;
+		bad += Mod_LightCoords(c, 0, mins, extents, &ds, &dt) != (n >= -32 && n <= 16);
+		bad += (n >= -32 && n <= 16) ? (ds != n + 32 || dt != 16) : (ds != -1 || dt != -1);
+		ds = dt = -1;
+		bad += Mod_LightCoords(0, c, mins, extents, &ds, &dt) != (n >= -16 && n <= 16);
+		bad += (n >= -16 && n <= 16) ? (ds != 32 || dt != n + 16) : (ds != -1 || dt != -1);
+	}
+
+	for (i = 0; i < (int)ARRLEN(none); i++)
+	{
+		bad += Mod_LightCoords(none[i], 0, mins, extents, &ds, &dt);
+		bad += Mod_LightCoords(0, none[i], mins, extents, &ds, &dt);
+	}
+
+	T_EQ_INT(bad, 0);
+}
+
 /* a map no light tool has seen: no lighting lump, and qbsp3 leaves offset 0 and four styles 0 */
 static void
 fb_unlit_map_cases(void)
@@ -444,32 +477,44 @@ fb_mixed_lit_cases(void)
 }
 
 /*
- * A light point over the lit faces of a map, and then over the same faces
- * without samples: it is black there and not the colour of the point
- * before it. FB_WORLD and FB_LIGHTPOINT are the renderer's r_worldmodel
- * and R_LightPoint, and its light file is included too.
+ * FB_WORLD and FB_LIGHTPOINT are the renderer's r_worldmodel and
+ * R_LightPoint, and its light file is included too.
  */
 #ifdef FB_LIGHTPOINT
+static entity_t fb_ent;
+
+/* the map just built is loaded and is the world, with every light style at 1 */
 static void
-fb_light_point_cases(void)
+fb_light_world(void)
 {
-	static const fb_kind_t lit = {0, 4, 1, 0, 0};
 	static lightstyle_t white = {{1, 1, 1}, 3};
 	static cvar_t one = {.value = 1};
-	static entity_t ent;
-	vec3_t p = {8, 8, 8}, color;
-	int i;
 
 	r_newrefdef.lightstyles = &white;
 	r_newrefdef.num_dlights = 0;
 	r_modulate = &one;
 
-	fb_build(&lit, 1, 12);
 	Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len);
 	Hunk_End();
 	FB_WORLD = &mod_known[0];
+}
 
-	FB_LIGHTPOINT(&ent, p, color);
+/*
+ * A light point over the lit faces of a map, and then over the same faces
+ * without samples: it is black there and not the colour of the point
+ * before it.
+ */
+static void
+fb_light_point_cases(void)
+{
+	static const fb_kind_t lit = {0, 4, 1, 0, 0};
+	vec3_t p = {8, 8, 8}, color;
+	int i;
+
+	fb_build(&lit, 1, 12);
+	fb_light_world();
+
+	FB_LIGHTPOINT(&fb_ent, p, color);
 	T_CHECK(color[0] > 0.6f && color[1] > 0.6f && color[2] > 0.6f);
 
 	for (i = 0; i < FB_FACES; i++)
@@ -477,11 +522,47 @@ fb_light_point_cases(void)
 		mod_known[0].surfaces[i].samples = NULL;
 	}
 
-	FB_LIGHTPOINT(&ent, p, color);
+	FB_LIGHTPOINT(&fb_ent, p, color);
 	T_CHECK(color[0] == 0 && color[1] == 0 && color[2] == 0);
 
 	FB_WORLD = NULL;
 	fb_free();
+}
+
+/* a light point at the corner 16, 16 of a lit square with these texture axes: it is lit, or black */
+static void
+fb_light_point_corner(const float vecs[2][4], int lit)
+{
+	static const fb_kind_t kind = {0, 4, 1, 0, 0};
+	static const float square[4][3] = {{0, 0, 0}, {16, 0, 0}, {16, 16, 0}, {0, 16, 0}};
+	vec3_t p = {16, 16, 8}, color;
+
+	fb_build(&kind, 1, 12);
+	fb_shape(square, vecs);
+	fb_light_world();
+
+	FB_LIGHTPOINT(&fb_ent, p, color);
+	T_CHECK((color[0] > 0.6f) == lit);
+
+	FB_WORLD = NULL;
+	fb_free();
+}
+
+/*
+ * The texture coordinate of the point is 2^31 - 32768, and the face's
+ * texturemins, a short, came out as -32768: the difference of the two is
+ * no int. The point is not on the face then, and reads no sample.
+ */
+static void
+fb_light_point_far_cases(void)
+{
+	static const float plain[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}};
+	static const float s[2][4] = {{134213632, 0, 0, 32768}, {0, 1, 0, 0}};
+	static const float t[2][4] = {{1, 0, 0, 0}, {0, 134213632, 0, 32768}};
+
+	fb_light_point_corner(plain, 1);
+	fb_light_point_corner(s, 0);
+	fb_light_point_corner(t, 0);
 }
 #endif
 
