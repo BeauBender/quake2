@@ -2555,11 +2555,16 @@ The layout is made inside the screen's safe area, clear of the rounded
 corners from iOS 26. The left half is the move stick and the right half
 the look stick, both floating: the origin is where the finger lands. In a
 landscape or square window buttons are in the lower right (fire, jump,
-use item, crouch, next weapon) and at the top (menu, console). In a window
-taller than it is wide the sticks are at the bottom, in the lower two
-fifths at most; on top of them fire, jump and use item are at the right
-edge and crouch and next weapon at the left; menu and console stay at the
-top.
+use item, crouch, next weapon, previous weapon) and at the top (inventory,
+menu, console, help computer). In a window taller than it is wide the
+sticks are at the bottom, in the lower two fifths at most; on top of them
+fire, jump and use item are at the right edge and crouch, next weapon and
+previous weapon at the left; the four others stay at the top.
+
+Each button is one of the virtual gamepad's, so a key bound to something
+else does that: inventory is `BTN_BACK`, help computer `DP_UP` and
+previous weapon `SHOULDR_LEFT`. A second tap on inventory or help computer
+closes it.
 
 The controls are drawn with outlines inside the safe area, nothing else
 is added to the frame: in the game a ring for each stick (where a finger
@@ -2606,9 +2611,13 @@ are not bound, once per start (a change of the game directory does not
 bind again): `TRIG_RIGHT` to `+attack`, `BTN_SOUTH` to `+moveup`,
 `BTN_EAST` to `+movedown`, `BTN_NORTH` to `weapnext`, `BTN_WEST` to
 `invuse`, `SHOULDR_LEFT` to `weapprev`, `SHOULDR_RIGHT` to `weapnext`,
-`BTN_BACK` to `inven` and `BTN_MISC1` (the console button) to
-`toggleconsole`. A binding that is already there is kept, and `START`
-is the menu key. Other platforms bind none of them. The on-screen
+`BTN_BACK` to `inven`, `DP_UP` to `cmd help` and `BTN_MISC1` (the
+console button) to `toggleconsole`. A binding that is already there is
+kept, and `START` is the menu key. A `config.cfg` written before `DP_UP`
+was in this list leaves it unbound, and the help computer's button then
+does nothing: bind it with `bind DP_UP "cmd help"` in the console, or by
+touch on the controller page's "customize buttons" ("help computer", OK,
+then the d-pad's up). Other platforms bind none of them. The on-screen
 keyboard of iOS shows only while the console, a chat message or a
 menu's text field takes text. It is plain text: no autocorrect, no
 prediction and no capital for the first letter. If the system hides it

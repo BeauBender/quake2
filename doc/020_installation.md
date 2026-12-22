@@ -268,10 +268,10 @@ controls menu is planned (TASK337).
 | Share | Mic | `toggleconsole` | console |
 
 On iOS, tvOS and visionOS a fresh start binds the keys the touch
-controls press (A, B, X, Y, RT, LB, RB, View and Share) with the same
-commands. Those count as defaults, not as the person's, so the rest of
-the table is filled when a physical controller is first opened, as long
-as no controller button has been bound to something else by then.
+controls press (A, B, X, Y, RT, LB, RB, View, d-pad up and Share) with
+the same commands. Those count as defaults, not as the person's, so the
+rest of the table is filled when a physical controller is first opened,
+as long as no controller button has been bound to something else by then.
 
 The binding pages and the menus name the buttons as printed on the
 controller: an Xbox controller A, B, X, Y, LB, RT and so on, a
@@ -803,10 +803,12 @@ With the touch controls on (the default on iOS) the game is played with
 the fingers. In the game the left half of the screen is the move stick
 and the right half the look stick, both floating: the stick is where the
 finger lands, and a ring is drawn there. The buttons are in the lower
-right corner (fire, jump, use item, crouch, next weapon) and at the top
-(menu, console). In a menu, the console or a chat message the screen
-shows a d-pad at the lower left and OK and Back at the lower right
-instead: they press the d-pad and the confirm and back buttons of the
+right corner (fire, jump, use item, crouch, next weapon, previous weapon)
+and at the top (inventory, menu, console, help computer). A tap on
+inventory or help computer opens it and a second tap closes it; in a
+deathmatch the help computer's button shows the scores. In a menu, the
+console or a chat message the screen shows a d-pad at the lower left and
+OK and Back at the lower right instead: they press the d-pad and the confirm and back buttons of the
 virtual gamepad, which the menus read as they read a controller. The
 console button is there too; it raises the on-screen keyboard, which is
 shown only while text is typed. The size and the side of the controls are
@@ -816,10 +818,11 @@ greyed.
 
 A window that is taller than it is wide has a layout of its own. The two
 sticks are side by side at the bottom, each half the width. Above them
-fire, jump and use item stand in a column at the right edge, and crouch
-and next weapon at the left edge, which leaves the middle third of the
-width free of them. Menu and console stay at the top, the d-pad, OK and
-Back at the bottom, and "left-handed" mirrors it all.
+fire, jump and use item stand in a column at the right edge, and crouch,
+next weapon and previous weapon at the left edge, which leaves the middle
+third of the width free of them. Inventory, menu, console and help
+computer stay at the top, the d-pad, OK and Back at the bottom, and
+"left-handed" mirrors it all.
 
 The controls are shown only while touch is the only input. While a
 hardware keyboard is connected they are not drawn in the game, the console
