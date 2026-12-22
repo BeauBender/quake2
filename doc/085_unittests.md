@@ -98,15 +98,20 @@ The fields, in this order:
   that failed: `make server game`, `make test`, `checks` (the scheduler
   failed without naming a check, for example when it refused its
   arguments), `HDR GPU probe` (every check passed, but this Mac's GPU traces
-  rays and the probe did not run) or `tests/metal/rt_device.m` (the GPU gave
-  no answer to that question). Empty on a pass. On a signal, the checks that had failed
-  before it, if any.
+  rays and the probe did not run whole: it did not run, or it ran without its
+  render stage on a GPU that has one) or `tests/metal/rt_device.m` (the GPU
+  gave no answer to that question). Empty on a pass. On a signal, the checks
+  that had failed before it, if any.
 - `selection`: the selection lines the gate printed (`every check runs:
   ...`, `harness checks left out ...`, `mutants not run ...`), and last, on
-  every outcome, whether `tests/metal/rmb_light_probe.m` ran: `test.sh: HDR
-  GPU probe: ran: ...`, `... ran without its render stage: ...` or
-  `... skipped: <why>`. The gate prints that line at its end, too; the
-  record holds it even when standard output is closed.
+  every outcome, what became of `tests/metal/rmb_light_probe.m`: `test.sh:
+  HDR GPU probe: ` and one of `ran: <n> checks, 0 failed`, `ran without its
+  render stage: <n> checks, 0 failed`, `ran and failed (status <n>)`,
+  `skipped: no Metal device with ray tracing`, `skipped: no
+  ref_metal.metallib (<why>)`, `skipped: tests/metal/rmb_light_probe.m does
+  not compile` or `skipped: tests/check-ref-metal.sh recorded nothing`
+  (docs/runbook/FIX438.md says when). The gate prints that line at its end,
+  too; the record holds it even when standard output is closed.
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
   them, or `null` when unset.
 - `load_start`, `load_end`: the 1, 5 and 15-minute load averages

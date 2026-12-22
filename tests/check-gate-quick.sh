@@ -78,9 +78,10 @@
 #           not read, and nothing is left in TMPDIR (CC="cc -g"). A red gate
 #           keeps its status and its record holds the line when standard
 #           output is closed, or is a pipe with no reader;
-#   rfull   SIGTERM to a gate whose standard output is a full pipe that its
-#           reader holds open and does not read: the signal line is written
-#           at once, and the gate ends with status 143 when the reader does.
+#   rfull   SIGTERM, before a check runs, to a gate whose standard output is
+#           a full pipe that its reader holds open and does not read: the
+#           signal line is written at once, and the gate ends with status
+#           143 when the reader does.
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
