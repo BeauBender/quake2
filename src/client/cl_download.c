@@ -553,6 +553,31 @@ CL_DownloadFilter(const char *filename)
 		return true;
 	}
 
+	/* The start-server menu puts a map's name into a command, so no name
+	   holds a character that ends or splits one (FIX435). */
+	for (i = 0; filename[i]; i++)
+	{
+		if (((unsigned char)filename[i] < ' ') || (filename[i] == ';') || (filename[i] == '"'))
+		{
+			Com_Printf("Refusing to download a name with a ';', a quote or a control character: %s\n", filename);
+			return true;
+		}
+	}
+
+	/* save/ is the player's: loading a savegame sets cvars and starts a
+	   level as the player's own (FIX435). A first directory with a byte
+	   outside ASCII is refused too, since a case-folding volume can take
+	   it for that one, as above. A stock server never sends either. */
+	for (i = 0; (filename[i] != '/') && !(filename[i] & 0x80); i++)
+	{
+	}
+
+	if ((filename[i] != '/') || !Q_strncasecmp(filename, "save", 4))
+	{
+		Com_Printf("Refusing to download into the savegames: %s\n", filename);
+		return true;
+	}
+
 	for (i = 0; extensions[i]; i++)
 	{
 		if (CL_DownloadHasExtension(filename, extensions[i]))

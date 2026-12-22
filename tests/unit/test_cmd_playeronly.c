@@ -724,6 +724,26 @@ TEST(cmd_playeronly_kept_cvar_player_can_set)
 	}
 }
 
+/* Tab puts a name into the player's line: not one that is more than a
+   word there, which a server's line can define (FIX435). */
+TEST(cmd_playeronly_completion_is_one_word)
+{
+	po_setup();
+	run_server("alias \"t_cpla;t_po\" x\n");
+	run_server("set \"t_cplb x\" 1\n");
+	run_server("alias t_cplc x\nset t_cpld 1\n");
+	T_CHECK(Cmd_CompleteCommand("t_cpla") == NULL ||
+		!*Cmd_CompleteCommand("t_cpla"));
+	T_CHECK(Cmd_CompleteCommand("t_cplb") == NULL ||
+		!*Cmd_CompleteCommand("t_cplb"));
+	T_EQ_STR(Cmd_CompleteCommand("t_cplc"), "t_cplc");
+	T_EQ_STR(Cmd_CompleteCommand("t_cpl"), "t_cpl");
+	t_console_reset();
+	T_EQ_STR(Cmd_CompleteCommand("t_cp"), "t_cpl");
+	T_CHECK(!strchr(t_console(), ';'));
+	T_CONSOLE_HAS("t_cpld");
+}
+
 /*
  * FIX435: in a game the client program hosts, text run by rcon counts as
  * a server's in every place that asks, whoever sent it and by whatever

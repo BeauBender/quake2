@@ -164,6 +164,20 @@ TEST(download_filter_extension_table)
 		{"foo.wav", true},
 		{"pak9.pa\xe2\x84\xaa", true},
 		{"x", true},
+		/* the savegames, refused: loading one sets cvars and starts a
+		   level as the player's own (FIX435), in any spelling */
+		{"save/quick/server.ssv", true},
+		{"save/save1/base1.sav", true},
+		{"SAVE/current/base1.sv2", true},
+		{"save./quick/server.ssv", true},
+		{"\xc5\xbf" "ave/quick/server.ssv", true},
+		{"maps/save/x.bsp", false},
+		{"maps/\xc3\xa9.bsp", false},
+		/* a character that ends or splits a command, refused: the
+		   start-server menu puts a map's name into a command (FIX435) */
+		{"maps/a;b.bsp", true},
+		{"maps/a\nb.bsp", true},
+		{"maps/a b-c_d+e.bsp", false},
 		/* ordinary assets and cfg text elsewhere, accepted */
 		{"maps/x.bsp", false},
 		{"sound/x.wav", false},
@@ -224,6 +238,11 @@ TEST(download_filter_extension_table)
 				(int)table[i].refused);
 		}
 	}
+
+	/* the command above cannot carry a quote, a configstring can */
+	reset_client();
+	T_CHECK(CL_CheckOrDownloadFile("maps/a\"b.bsp"));
+	T_EQ_INT(cls.netchan.message.cursize, 0);
 }
 
 static byte f159buf[512];

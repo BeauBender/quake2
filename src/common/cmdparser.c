@@ -1170,6 +1170,15 @@ Cmd_Exists(const char *cmd_name)
 	return false;
 }
 
+/* True if name starts with partial and is one word in a line: a server's
+   line can define an alias or a cvar whose name is more than that, which
+   Tab must not put into the player's line (FIX435). */
+static qboolean
+Cmd_NameCompletes(const char *name, const char *partial, size_t len)
+{
+	return !strncmp(partial, name, len) && !strpbrk(name, " \t\r\n;\"");
+}
+
 const char *
 Cmd_CompleteCommand(const char *partial)
 {
@@ -1250,7 +1259,7 @@ Cmd_CompleteCommand(const char *partial)
 
 	for (a = cmd_alias; a; a = a->next)
 	{
-		if (!strncmp(partial, a->name, len))
+		if (Cmd_NameCompletes(a->name, partial, len))
 		{
 			pmatch[i] = a->name;
 			i++;
@@ -1259,7 +1268,7 @@ Cmd_CompleteCommand(const char *partial)
 
 	for (cvar = cvar_vars; cvar; cvar = cvar->next)
 	{
-		if (!strncmp(partial, cvar->name, len))
+		if (Cmd_NameCompletes(cvar->name, partial, len))
 		{
 			pmatch[i] = cvar->name;
 			i++;
