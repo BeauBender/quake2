@@ -27,9 +27,11 @@ decision is not the loop's to take, and waits for the owner.
    later starts its own 72 hours. The loop comments on the card when it applies
    the default.
 2. **Exclusions.** These never auto-apply:
-   - a one-way door, a decision that is not reversible. Publishing is one:
-     [record 0007](0007-pr-evidence-frames.md) says that a published asset
-     cannot be recalled;
+   - a one-way door, a decision that is not reversible. A decision to publish
+     something that no record or working rule allows yet is one, since a
+     published asset cannot be recalled
+     ([record 0007](0007-pr-evidence-frames.md)); what they already allow stays
+     allowed;
    - spending;
    - anything that the security rules reserve for the owner.
 
