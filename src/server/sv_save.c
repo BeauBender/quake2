@@ -529,11 +529,21 @@ SV_StartSavedGame(qboolean oneclient)
 }
 
 /*
- * A save name is one directory under save/. Allowlist: non-empty, only
- * [A-Za-z0-9_-], shorter than MAX_QPATH. This refuses "", "." and any
- * path separator.
+ * What `load` takes: one directory below save/, so not "" and ".", which are
+ * save/ itself. Earlier versions let `save` write any such name, and those
+ * saves still load (FIX1).
  */
-qboolean
+static qboolean
+SV_LoadNameValid(const char *name)
+{
+	return name[0] && strcmp(name, ".") && !strstr(name, "..") &&
+		!strchr(name, '/') && !strchr(name, '\\');
+}
+
+/*
+ * What `save` takes: letters, digits, '_' and '-', fewer than MAX_QPATH.
+ */
+static qboolean
 SV_SaveNameValid(const char *name)
 {
 	size_t i;
@@ -580,7 +590,7 @@ SV_Loadgame_f(void)
 
 	dir = Cmd_Argv(1);
 
-	if (!SV_SaveNameValid(dir))
+	if (!SV_LoadNameValid(dir))
 	{
 		Com_Printf("Bad savedir.\n");
 		return;

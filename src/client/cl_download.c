@@ -1061,15 +1061,15 @@ CL_ParseDownload(void)
 	/* read the data */
 	size = MSG_ReadShort(&net_message);
 	percent = MSG_ReadByte(&net_message);
-	CL_DownloadAnswered();
 
-	/* a header cut short reads as size -1, which must not be
-	   taken for "the server does not have this file" */
+	/* a header cut short reads as -1, and is no answer (FIX1) */
 	if (net_message.readcount > net_message.cursize)
 	{
 		Com_Error(ERR_DROP, "%s: truncated download header", __func__);
 		return;
 	}
+
+	CL_DownloadAnswered();
 
 	if (size == -1)
 	{
