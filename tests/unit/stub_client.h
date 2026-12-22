@@ -47,12 +47,27 @@ typedef struct
 	int down[STUB_MAX_KEYS];  /* and down flags */
 	int chars;                /* Char_Event calls */
 	int last_char;            /* the last character */
+	int menus;                /* M_Menu_Main_f calls */
 } stub_keys_t;
 
 extern stub_keys_t stub_keys;
 
 /* What the CL_PinsRun stub returns: false but in the input gate's test. */
 extern int stub_pins_run;
+
+/* The SDL_BackendInit and SDL_Cache stubs. All zero, the default: no
+   backend, and every sound is refused, as an unusable one is. With `on`
+   S_Init starts, and SDL_Cache counts `bytes` against the bound of the
+   sound cache as the real one does, but allocates no samples
+   (test_wave.c, FIX410). */
+typedef struct
+{
+	int on;
+	int bytes; /* the size of every sound; 0: the sound is unusable */
+	int tries; /* SDL_Cache calls */
+} stub_sound_t;
+
+extern stub_sound_t stub_sound;
 
 /* Creates the cvar pointers cl_*.c read without checking for NULL. */
 void stub_client_cvars(void);
