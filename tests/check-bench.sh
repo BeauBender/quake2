@@ -2153,9 +2153,10 @@ wait_said() {
 		_n=$((_n + 1))
 	done
 }
-# holder <label>: a holder that keeps the lock until $E/release exists.
+# holder <label> [<needs>]: a holder that keeps the lock until $E/release
+# exists.
 holder() {
-	start sh "$R/bench.sh" lock run "$1" -- sh "$E/hold.sh" "$E/release" "$E/log" "$1" > "${E:?}/$1.out" 2>&1
+	start sh "$R/bench.sh" lock run ${2:+--needs "$2"} "$1" -- sh "$E/hold.sh" "$E/release" "$E/log" "$1" > "${E:?}/$1.out" 2>&1
 	HOLDER=$BG
 	wait_held 5 "$1" || bad "queue: the holder $1 never held the lock"
 }
@@ -4260,31 +4261,26 @@ t_drift_quiet() {
 }
 
 # A stranger (no BENCH_LOCK_TOKEN) is not covered by another hold's timing:
-# its drift waits for that hold, then runs (FIX301). The loop's cap and the
-# holder's only end a hang; nothing here asserts a time.
+# its drift waits for that hold, then runs (FIX301). The loop's cap only
+# ends a hang; nothing here asserts a time.
 t_drift_waits() {
 	fresh driftw
 	store_setup
 	env BENCH_NULL_VALUES=10,12,11 sh "$R/bench.sh" baseline put null-sleep "$cA" > /dev/null || bad "driftw: put failed"
-	printf '%s\n' 'echo $$ > "$2"' 'n=0' 'while [ ! -e "$1" ] && [ "$n" -lt 1200 ]; do sleep 0.1; n=$((n + 1)); done' > "${E:?}/h.sh"
-	start sh "$R/bench.sh" lock run --needs timing holderT -- sh "${E:?}/h.sh" "${E:?}/release" "${E:?}/h.pid" > "${E:?}/h.out" 2>&1
-	_h=$BG
-	wait_file 10 "${E:?}/h.pid" || bad "driftw: the timing holder never ran its command"
+	qfix
+	holder holderT timing
 	start env BENCH_LOCK_WAIT=120 BENCH_NULL_VALUES=10,12,11 sh "$R/bench.sh" drift null-sleep "$cA" > "${E:?}/out" 2> "${E:?}/err"
 	_w=$BG
+	# The drift's own end stops the wait: a drift that never waits says nothing.
 	_n=0
+	while ! wait_said 1 "${E:?}/err" && ! wait_gone 0 "$_w" && [ "$_n" -lt 60 ]; do _n=$((_n + 1)); done
 	_wl=no
-	while [ "$_n" -lt 600 ]; do
-		if grep -q '^bench: waiting for the lock (needs timing) held by holderT ' "${E:?}/err"; then _wl=yes; break; fi
-		pid_running "$_w" || break
-		sleep 0.1
-		_n=$((_n + 1))
-	done
+	grep -q '^bench: waiting for the lock (needs timing) held by holderT ' "${E:?}/err" && _wl=yes
 	: > "${E:?}/release"
-	finish driftw "$_h" 0
+	finish driftw "$HOLDER" 0
 	_st=0
 	if ended 60 "$_w" "driftw: the stranger's drift did not end"; then collect "$_w" || _st=$?; fi
-	[ "$_wl" = yes ] || bad "drift: a stranger's drift did not wait while another hold had timing (status $_st): $(tr '\n' '|' < "${E:?}/err" | cut -c1-600)"
+	[ "$_wl" = yes ] || bad "drift: a stranger's drift did not wait while another hold had timing (status $_st): $(cat "${E:?}/out" "${E:?}/err" | tr '\n' '|' | cut -c1-600)"
 	[ "$_st" -eq 0 ] || bad "drift: the stranger's drift exited $_st after the hold ended: $(tr '\n' '|' < "${E:?}/err" | cut -c1-600)"
 	[ "$fails" -eq 0 ]
 }
