@@ -83,6 +83,11 @@ char vid_loaded_renderer[32];
 cvar_t *cin_force43, *host_speeds, *log_stats;
 FILE *log_stats_file;
 
+/* the real one, of cl_keyboard.c (test_cbuf_lines.c), for the real
+   CL_WriteConfiguration of test_config_kept.c */
+void kbd_Key_WriteBindings(FILE *f);
+void Key_WriteBindings(FILE *f) { kbd_Key_WriteBindings(f); }
+
 #define UNREACHED t_fail(__FILE__, __LINE__, "%s is an empty stub and was called", __func__)
 
 void CL_ClearEffects(void) { UNREACHED; }
@@ -102,7 +107,6 @@ Draw_StretchPic(int x, int y, int w, int h, const char *n)
 void IN_Init(void) { UNREACHED; }
 void IN_Shutdown(void) { UNREACHED; }
 void Key_ReadConsoleHistory(void) { UNREACHED; }
-void Key_WriteBindings(FILE *f) { UNREACHED; }
 void Key_WriteConsoleHistory(void) { UNREACHED; }
 void M_AddToServerList(netadr_t adr, char *info) { UNREACHED; }
 void M_Free(void) { UNREACHED; }
