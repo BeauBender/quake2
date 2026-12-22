@@ -821,17 +821,25 @@ strlist_t FS_ListMods(void);
    and the unit tests only, see src/common/filesystem.c. */
 #define DATADIR_FILE "datadir.path"
 
-/* Asks the player for a folder. False: declined, dir is not set. */
-typedef qboolean (*fsAskDataDir_t)(const char *text, char *dir, size_t len);
+typedef enum
+{
+	DATADIR_CHOSEN,   /* the player chose a folder */
+	DATADIR_DECLINED, /* the player quit or cancelled */
+	DATADIR_FAILED    /* the window could not be shown */
+} dataDirAnswer_t;
+
+/* Asks the player for a folder. dir is set only for DATADIR_CHOSEN. */
+typedef dataDirAnswer_t (*fsAskDataDir_t)(const char *text, char *dir, size_t len);
 
 qboolean FS_ReadDataDir(char *dir, size_t len);
 qboolean FS_WriteDataDir(const char *dir);
-qboolean FS_FindGameData(qboolean given);
-qboolean FS_AskGameData(fsAskDataDir_t ask);
+qboolean FS_FindGameData(void);
+dataDirAnswer_t FS_AskGameData(fsAskDataDir_t ask);
+void FS_ChooseGameData(qboolean (*opened)(void), fsAskDataDir_t ask);
 
 /* src/client/vid/vid.c, the macOS client only */
 qboolean VID_OpenedByFinder(void);
-qboolean VID_AskDataDir(const char *text, char *dir, size_t len);
+dataDirAnswer_t VID_AskDataDir(const char *text, char *dir, size_t len);
 
 /* a null buffer will just return the file length without loading */
 /* a -1 length is not present */

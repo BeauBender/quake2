@@ -1181,32 +1181,34 @@ FS_PakNameTerminated(const char *name, size_t fieldSize)
 }
 
 /*
- * Takes an explicit (not game tree related) path to a pak file.
- *
- * Loads the header and directory, adding the files at the beginning of the
- * list so they override previous pack files.
- *
- * A pak whose header is cut short or whose directory is empty is a fatal
- * error. A pak whose directory or entries do not fit the file is
- * reported on the console, its handle closed, and NULL returned so the
- * caller skips it.
- */
-/*
- * A file with the name of a pak that is none ends the engine, except in
- * the folder the player chose: that would end every later start as well.
+ * A file with the name of a pak that is none ends the engine. The one
+ * exception is baseq2 of the folder the player chose, while that folder is
+ * tried: it would end every later start as well. In a mod of that folder
+ * it ends the engine, as at any other place.
  */
 static void
 FS_PakBroken(const char *packPath, const char *what)
 {
 	if (fs_tryingDataDir)
 	{
-		Com_Printf("FS_LoadPAK: '%s' %s, skipped\n", packPath, what);
+		Com_Printf("Skipping '%s': it %s\n", packPath, what);
 		return;
 	}
 
 	Com_Error(ERR_FATAL, "FS_LoadPAK: '%s' %s", packPath, what);
 }
 
+/*
+ * Takes an explicit (not game tree related) path to a pak file.
+ *
+ * Loads the header and directory, adding the files at the beginning of the
+ * list so they override previous pack files.
+ *
+ * A pak whose header is cut short or whose directory is empty is a fatal
+ * error, with the one exception of FS_PakBroken. A pak whose directory or entries do not fit the file is
+ * reported on the console, its handle closed, and NULL returned so the
+ * caller skips it.
+ */
 static fsPack_t *
 FS_LoadPAK(const char *packPath)
 {
@@ -2396,7 +2398,7 @@ FS_BuildRawPath(void)
 
 	// Add data dir. Required, when the user gives us
 	// a data dir he expects it in a working state.
-	FS_AddDirToRawPath(datadir, false, true);
+	FS_AddDirToRawPath(datadir[0] != '\0' ? datadir : ".", false, true);
 
 	// Add SYSTEMDIR. Optional, the user may have a
 	// binary compiled with SYSTEMWIDE (installed from
@@ -2595,17 +2597,17 @@ FS_UseDataDir(const char *dir)
 /*
  * Called once the search path is built. A start that has the game's data is
  * left as it is, and so is one that never uses the remembered folder: with
- * a data directory on the command line (given), -portable, or a dedicated
- * server. Else the remembered folder is tried. Returns true when the data
+ * a data directory on the command line (-datadir or basedir; datadir is
+ * empty without one), -portable, or a dedicated server. Else the remembered folder is tried. Returns true when the data
  * is still missing and the player may be asked for it: not when the start
  * has arguments, which a double click never passes.
  */
 qboolean
-FS_FindGameData(qboolean given)
+FS_FindGameData(void)
 {
 	char dir[MAX_OSPATH];
 
-	if (given || is_portable || Cvar_VariableValue("dedicated") || FS_HasGameData())
+	if (datadir[0] != '\0' || is_portable || Cvar_VariableValue("dedicated") || FS_HasGameData())
 	{
 		return false;
 	}
@@ -2626,18 +2628,20 @@ FS_FindGameData(qboolean given)
 
 /*
  * Asks for the folder until one with the data is chosen, which is then used
- * and remembered. False when the player declines.
+ * and remembered. Else returns why there is none: the player declined, or
+ * the window failed.
  */
-qboolean
+dataDirAnswer_t
 FS_AskGameData(fsAskDataDir_t ask)
 {
 	char dir[MAX_OSPATH];
 	char text[1024];
+	dataDirAnswer_t answer;
 
 	Sys_MissingDataMessage(NULL, text, sizeof(text));
 	Com_Printf("%s\n", text);
 
-	while (ask(text, dir, sizeof(dir)))
+	while ((answer = ask(text, dir, sizeof(dir))) == DATADIR_CHOSEN)
 	{
 		if (FS_UseDataDir(dir))
 		{
@@ -2648,13 +2652,30 @@ FS_AskGameData(fsAskDataDir_t ask)
 				Com_Printf("The folder could not be saved for the next start.\n");
 			}
 
-			return true;
+			return answer;
 		}
 
 		Com_Printf("The game data is not in '%s'.\n", dir);
 	}
 
-	return false;
+	return answer;
+}
+
+/*
+ * All that a start does about missing game data. The caller supplies the
+ * two parts that need the system: opened, whether the player opened the app
+ * with a double click, and ask, the window. No window opens for any other
+ * start.
+ */
+void
+FS_ChooseGameData(qboolean (*opened)(void), fsAskDataDir_t ask)
+{
+	if (FS_FindGameData() && opened() && FS_AskGameData(ask) != DATADIR_CHOSEN)
+	{
+		/* The player declined. Not Sys_Quit: it writes the console
+		   history, which is not read yet, and would empty it. */
+		exit(0);
+	}
 }
 
 #endif // FS_CHOSEN_DATADIR
@@ -2675,20 +2696,11 @@ FS_InitFilesystem(void)
 	fs_gamedirvar = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
 	fs_debug = Cvar_Get("fs_debug", "0", 0);
 
-#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY)
-	/* -datadir or basedir on the command line */
-	const qboolean given = datadir[0] != '\0' || strcmp(fs_basedir->string, ".") != 0;
-#endif
-
 	// Deprecation warning, can be removed at a later time.
 	if (strcmp(fs_basedir->string, ".") != 0)
 	{
 		Com_Printf("+set basedir is deprecated, use -datadir instead\n");
 		Q_strlcpy(datadir, fs_basedir->string, sizeof(datadir));
-	}
-	else if (strlen(datadir) == 0)
-	{
-		strcpy(datadir, ".");
 	}
 
 	// Build search path
@@ -2696,13 +2708,7 @@ FS_InitFilesystem(void)
 	FS_BuildGenericSearchPath();
 
 #if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY)
-	if (FS_FindGameData(given) && VID_OpenedByFinder() &&
-		!FS_AskGameData(VID_AskDataDir))
-	{
-		/* The player declined. Not Sys_Quit: it writes the console
-		   history, which is not read yet, and would empty it. */
-		exit(0);
-	}
+	FS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);
 #endif
 
 	if (fs_gamedirvar->string[0] != '\0')

@@ -24,12 +24,23 @@
 
 #define DD_MAX_ANSWERS 4
 
-/* What the player answers, in order; NULL is Cancel. */
+/* What the player answers, in order; NULL is Cancel, dd_error an error of
+   the window. */
 static const char *dd_answers[DD_MAX_ANSWERS];
+static const char dd_error[] = "<error>";
 static int dd_asked;
 static char dd_text[1024];
 
+/* Whether the player opened the app with a double click. */
+static qboolean dd_finder;
+
 static qboolean
+dd_opened(void)
+{
+	return dd_finder;
+}
+
+static dataDirAnswer_t
 dd_ask(const char *text, char *dir, size_t len)
 {
 	const char *answer = (dd_asked < DD_MAX_ANSWERS) ? dd_answers[dd_asked] : NULL;
@@ -45,11 +56,16 @@ dd_ask(const char *text, char *dir, size_t len)
 
 	if (!answer)
 	{
-		return false;
+		return DATADIR_DECLINED;
+	}
+
+	if (answer == dd_error)
+	{
+		return DATADIR_FAILED;
 	}
 
 	Q_strlcpy(dir, answer, len);
-	return true;
+	return DATADIR_CHOSEN;
 }
 
 /* A pak with one file, pics/colormap.pcx unless name says otherwise. */
@@ -156,18 +172,26 @@ dd_home(const char *name)
 	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
 }
 
-/* A start: the filesystem as FS_InitFilesystem leaves it with dir as the
-   data directory, by default an empty one. */
+/* A start in the working directory cwd: the filesystem as FS_InitFilesystem
+   leaves it, with -datadir given, or without one for NULL. */
 static void
-dd_start(const char *dir)
+dd_start_in(const char *cwd, const char *given)
 {
 	FS_ShutdownFilesystem();
-	t_write_file("dd/empty/.keep", "", 0);
-	Q_strlcpy(datadir, dir ? dir : dd_path("dd/empty"), sizeof(datadir));
+	T_CHECK(chdir(cwd) == 0);
+	Q_strlcpy(datadir, given ? given : "", sizeof(datadir));
 	FS_InitFilesystem();
 	dd_asked = 0;
 	dd_text[0] = '\0';
 	memset(dd_answers, 0, sizeof(dd_answers));
+}
+
+/* The same in a working directory with no data. */
+static void
+dd_start(const char *given)
+{
+	t_write_file("dd/empty/.keep", "", 0);
+	dd_start_in(dd_path("dd/empty"), given);
 }
 
 static const char *
@@ -350,7 +374,7 @@ remembered_child(void *arg)
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
 
 	/* found with no window */
-	T_CHECK(!FS_FindGameData(false));
+	T_CHECK(!FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "chosen");
 
 	/* the home directory still wins, and it is where the engine writes */
@@ -391,13 +415,13 @@ found_child(void *arg)
 	dd_pak("dd/own/baseq2/pak0.pak", "pics/colormap.pcx", "own");
 	T_CHECK(FS_WriteDataDir(dd_path("dd/chosen")));
 
-	dd_start(dd_path("dd/own"));
-	T_CHECK(!FS_FindGameData(false));
+	dd_start_in(dd_path("dd/own"), NULL);
+	T_CHECK(!FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "own");
 	T_EQ_STR(dd_load("only.txt"), "<missing>");
 
 	dd_start(dd_path("dd/own"));
-	T_CHECK(!FS_FindGameData(true));
+	T_CHECK(!FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "own");
 	T_EQ_STR(dd_load("only.txt"), "<missing>");
 }
@@ -420,38 +444,134 @@ left_out_child(void *arg)
 	dd_pak("dd/chosen/baseq2/pak0.pak", "pics/colormap.pcx", "chosen");
 	T_CHECK(FS_WriteDataDir(dd_path("dd/chosen")));
 
-	/* -datadir or basedir on the command line, with no data there */
-	dd_start(NULL);
-	T_CHECK(!FS_FindGameData(true));
-	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
-
 	/* the client as a dedicated server */
+	dd_start(NULL);
 	Cvar_FullSet("dedicated", "1", CVAR_NOSET);
-	T_CHECK(!FS_FindGameData(false));
+	T_CHECK(!FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
 	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
 
 	/* -portable */
 	is_portable = true;
-	T_CHECK(!FS_FindGameData(false));
+	T_CHECK(!FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
 	is_portable = false;
 
 	/* any argument: the remembered folder is used, a window is not */
 	T_CHECK(FS_WriteDataDir(dd_path("dd/gone")));
 	COM_InitArgv(4, more);
-	T_CHECK(!FS_FindGameData(false));
+	T_CHECK(!FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
 
 	/* and the same start with none may ask */
 	COM_InitArgv(1, one);
-	T_CHECK(FS_FindGameData(false));
+	T_CHECK(FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
 }
 
 TEST(datadir_starts_left_out)
 {
 	dd_run(left_out_child);
+}
+
+/*
+ * The whole decision, as FS_InitFilesystem calls it. A data directory on
+ * the command line wins over a good remembered folder, also when it has no
+ * data, and no window opens.
+ */
+static void
+given_child(void *arg)
+{
+	static char *one[] = { "quake2" };
+
+	(void)arg;
+	COM_InitArgv(1, one);
+	dd_home("given");
+	dd_pak("dd/chosen/baseq2/pak0.pak", "pics/colormap.pcx", "chosen");
+	t_write_file("dd/nodata/readme.txt", "x", 1);
+	T_CHECK(FS_WriteDataDir(dd_path("dd/chosen")));
+	dd_finder = true;
+
+	/* -datadir */
+	dd_start(dd_path("dd/nodata"));
+	FS_ChooseGameData(dd_opened, dd_ask);
+	T_EQ_INT(dd_asked, 0);
+	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
+
+	/* neither: the remembered folder is used */
+	dd_start(NULL);
+	FS_ChooseGameData(dd_opened, dd_ask);
+	T_EQ_INT(dd_asked, 0);
+	T_EQ_STR(dd_load("pics/colormap.pcx"), "chosen");
+
+	/* +set basedir */
+	Cvar_FullSet("basedir", dd_path("dd/nodata"), CVAR_NOSET);
+	dd_start(NULL);
+	FS_ChooseGameData(dd_opened, dd_ask);
+	T_EQ_INT(dd_asked, 0);
+	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
+}
+
+TEST(datadir_command_line_wins)
+{
+	dd_run(given_child);
+}
+
+/* A start with no data and no arguments. Only a double click opens the
+   window, and only Quit or Cancel in it ends the engine there: arg is the
+   player's answer. */
+static void
+no_data_child(void *arg)
+{
+	static char *one[] = { "quake2" };
+
+	COM_InitArgv(1, one);
+	dd_home("no_data");
+	t_write_file("dd/nodata/readme.txt", "x", 1);
+
+	/* a terminal or a script */
+	dd_finder = false;
+	dd_start(NULL);
+	FS_ChooseGameData(dd_opened, dd_ask);
+	T_EQ_INT(dd_asked, 0);
+	printf("no data: went on without a window\n");
+
+	/* a folder that is refused, and then the answer */
+	dd_finder = true;
+	dd_start(NULL);
+	dd_answers[0] = dd_path("dd/nodata");
+	dd_answers[1] = arg;
+	printf("no data: asks\n");
+	fflush(stdout);
+	FS_ChooseGameData(dd_opened, dd_ask);
+	T_EQ_INT(dd_asked, 2);
+	T_EQ_STR(dd_remembered(), "<none>");
+	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
+	printf("no data: went on\n");
+}
+
+TEST(datadir_quit_ends_the_start)
+{
+	char out[8192];
+	int status = t_expect_exit(no_data_child, NULL, out, sizeof(out));
+
+	T_EQ_INT(status, 0);
+	T_CHECK(strstr(out, "no data: went on without a window\n") != NULL);
+	T_CHECK(strstr(out, "no data: asks\n") != NULL);
+	T_CHECK(strstr(out, "is not in '") != NULL);
+	T_CHECK(strstr(out, "no data: went on\n") == NULL);
+}
+
+/* An alert or a chooser that fails is no Quit: the start goes on, to the
+   error that it ends in without a window. */
+TEST(datadir_failed_window_is_no_quit)
+{
+	char out[8192];
+	int status = t_expect_exit(no_data_child, (void *)dd_error, out, sizeof(out));
+
+	T_EQ_INT(status, 0);
+	T_CHECK(strstr(out, "no data: asks\n") != NULL);
+	T_CHECK(strstr(out, "no data: went on\n") != NULL);
 }
 
 /* A remembered folder that is not usable: no end of the engine, nothing of
@@ -490,7 +610,7 @@ unusable_child(void *arg)
 		T_CHECK(FS_WriteDataDir(dd_path(dirs[i])));
 		dd_start(NULL);
 
-		if (!FS_FindGameData(false))
+		if (!FS_FindGameData())
 		{
 			t_fail(__FILE__, __LINE__, "%s: the start may not ask", dirs[i]);
 		}
@@ -503,7 +623,7 @@ unusable_child(void *arg)
 		   remembered stays */
 		T_CHECK(FS_WriteDataDir("/before"));
 		dd_answers[0] = dd_path(dirs[i]);
-		T_CHECK(!FS_AskGameData(dd_ask));
+		T_EQ_INT(FS_AskGameData(dd_ask), DATADIR_DECLINED);
 		T_EQ_INT(dd_asked, 2);
 		T_EQ_STR(dd_load("half.txt"), "<missing>");
 		T_EQ_STR(dd_remembered(), "/before\n");
@@ -528,7 +648,7 @@ broken_neighbour_child(void *arg)
 	t_write_file("dd/neighbour_data/baseq2/pak1.pak", "junk", 4);
 	T_CHECK(FS_WriteDataDir(dd_path("dd/neighbour_data")));
 	dd_start(NULL);
-	T_CHECK(!FS_FindGameData(false));
+	T_CHECK(!FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "good");
 	printf("neighbour: went on\n");
 	fflush(stdout);
@@ -544,6 +664,7 @@ TEST(datadir_broken_pak_beside_pak0)
 	int status = t_expect_exit(broken_neighbour_child, NULL, out, sizeof(out));
 
 	T_CHECK(status != 0);
+	T_CHECK(strstr(out, "pak1.pak': it is too short.\n") != NULL);
 	T_CHECK(strstr(out, "neighbour: went on") != NULL);
 	T_CHECK(strstr(out, "neighbour: not fatal") == NULL);
 }
@@ -562,7 +683,7 @@ ask_child(void *arg)
 
 	/* Cancel at once: nothing remembered */
 	dd_start(NULL);
-	T_CHECK(!FS_AskGameData(dd_ask));
+	T_EQ_INT(FS_AskGameData(dd_ask), DATADIR_DECLINED);
 	T_EQ_INT(dd_asked, 1);
 	T_CHECK(strstr(dd_text, "pak0.pak") != NULL);
 	T_CHECK(strstr(dd_text, "baseq2") != NULL);
@@ -575,7 +696,7 @@ ask_child(void *arg)
 	dd_answers[0] = dd_path("dd/nodata");
 	dd_answers[1] = dd_path("dd/chosen/baseq2");
 	dd_answers[2] = "";
-	T_CHECK(!FS_AskGameData(dd_ask));
+	T_EQ_INT(FS_AskGameData(dd_ask), DATADIR_DECLINED);
 	T_EQ_INT(dd_asked, 4);
 	T_EQ_STR(dd_remembered(), "<none>");
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
@@ -584,14 +705,14 @@ ask_child(void *arg)
 	dd_start(NULL);
 	dd_answers[0] = dd_path("dd/nodata");
 	dd_answers[1] = dd_path("dd/chosen");
-	T_CHECK(FS_AskGameData(dd_ask));
+	T_EQ_INT(FS_AskGameData(dd_ask), DATADIR_CHOSEN);
 	T_EQ_INT(dd_asked, 2);
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "chosen");
 	Com_sprintf(want, sizeof(want), "%s\n", dd_path("dd/chosen"));
 	T_EQ_STR(dd_remembered(), want);
 
 	dd_start(NULL);
-	T_CHECK(!FS_FindGameData(false));
+	T_CHECK(!FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "chosen");
 	T_CHECK(!dd_exists(dd_path("dd/chosen/baseq2/scrnshot")));
 }

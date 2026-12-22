@@ -1093,7 +1093,7 @@ typedef struct
 {
 	char *dir;
 	size_t len;
-	qboolean chosen;
+	dataDirAnswer_t answer;
 } vidDataDir_t;
 
 static void SDLCALL
@@ -1111,23 +1111,25 @@ VID_DataDirChosen(void *userdata, const char * const *files, int filter)
 
 	if (files[0] == NULL)
 	{
+		d->answer = DATADIR_DECLINED;
 		return;
 	}
 
 	/* One that does not fit is no path at all: it is refused and the
 	   player is asked again. */
 	Q_strlcpy(d->dir, strlen(files[0]) < d->len ? files[0] : "", d->len);
-	d->chosen = true;
+	d->answer = DATADIR_CHOSEN;
 }
 
 /*
- * Shows text and, when the player wants to, the folder chooser. False when
- * the player quits or cancels. FS_InitFilesystem calls it before SDL is
+ * Shows text and, when the player wants to, the folder chooser. An error of
+ * SDL is no answer of the player: DATADIR_FAILED, and the start goes on to
+ * the error it ends in without a window. It is called before SDL is
  * initialized: the alert may be shown then (SDL_messagebox.h) and makes the
  * NSApplication the chooser needs. With no window the chooser is modal, so
  * it has called back when it returns (SDL_cocoadialog.m, runModal).
  */
-qboolean
+dataDirAnswer_t
 VID_AskDataDir(const char *text, char *dir, size_t len)
 {
 	static const SDL_MessageBoxButtonData buttons[] = {
@@ -1141,21 +1143,23 @@ VID_AskDataDir(const char *text, char *dir, size_t len)
 		.numbuttons = ARRLEN(buttons),
 		.buttons = buttons,
 	};
-	vidDataDir_t d = { dir, len, false };
+	vidDataDir_t d = { dir, len, DATADIR_FAILED };
 	int button = 0;
 
 	if (!SDL_ShowMessageBox(&box, &button))
 	{
 		Com_Printf("The alert failed: %s\n", SDL_GetError());
-		return false;
+		return DATADIR_FAILED;
 	}
 
-	if (button == 1)
+	if (button != 1)
 	{
-		SDL_ShowOpenFolderDialog(VID_DataDirChosen, &d, NULL, NULL, false);
+		return DATADIR_DECLINED;
 	}
 
-	return d.chosen;
+	SDL_ShowOpenFolderDialog(VID_DataDirChosen, &d, NULL, NULL, false);
+
+	return d.answer;
 }
 #endif
 
