@@ -799,6 +799,7 @@ TEST(menu_text_over_a_servers)
 		{"t_tm_ke", "y", "t_tm_key", false},     /* a command by the last key */
 		{"t_tm_alias a", "b", "t_tm_alias ab", false},
 		{"rate 1", "0", "rate 10", false},
+		{"a;b", "c", "a;bc", false},
 		{"a rate", "x", "a ratex", true},
 		{"$rate", "\b\b\b\b\b$x", "$x", true},   /* emptied: the player typed it all */
 		{"rate 1", "\b\b\b\b\b\brate", "rate", true},
@@ -812,6 +813,11 @@ TEST(menu_text_over_a_servers)
 		const char *cvar = (i % 3) ? "adr0" : "name", *saved;
 		const tm_page_t *p = (i % 3) ? &tm_pages[6] : &tm_pages[4];
 		int n = i / 3;
+
+		if (!(i % 3) && strchr(rows[n].server, ';'))
+		{
+			continue;   /* a name with a ';' is refused */
+		}
 
 		tm_reset("gl1", "0");
 		tm_server(cvar, rows[n].server);
