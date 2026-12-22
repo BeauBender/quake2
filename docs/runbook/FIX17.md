@@ -55,6 +55,25 @@ Each change taken back alone fails its case:
 | the `lightlen` assignment (gl1, gl3, soft) | the first lit map is refused |
 | the count of a face of more than 60 edges (gl1, gl3) | `Sys_Error: Hunk_Alloc: overflow` |
 
+## Runs
+
+On `509bde39`, the merge with the lane ahead (FIX40); what follows it changes only `docs/runbook/`.
+
+- `make test`: 1064 tests, 0 failed.
+- `make client game ref_gl1 ref_gl3 ref_soft ref_metal`: no warning in a renderer file.
+- Renderer pins, scenario `world`, the lane ahead's renderer against this one under the same engine, every
+  frame compared at threshold 0:
+
+  | Renderer | `demo1.dm2` | `demo2.dm2` |
+  |---|---|---|
+  | `soft` | 23 frames equal | 21 frames equal |
+  | `gl1` | 23 frames equal in two of four pairs of records; in the other two, 22 | 21 frames equal |
+
+  In the unequal pairs frame 0 differs. The lane ahead's own four records of that frame are not all equal
+  either, and both sides draw the same two pictures of it, so the difference is from run to run.
+- Every stock map loaded in one engine, one after the other: `soft` 47 of 47, `gl1` 47 of 47 (in
+  two runs), no refusal and no other error.
+
 ## What the card still leaves open
 
 - **D7**, open: `Mod_ForName` reads the first 4 bytes of a file that may hold 1 or 2.
