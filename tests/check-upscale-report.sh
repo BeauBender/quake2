@@ -25,6 +25,9 @@ set -u
 
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd -P)
+# no inherited repository variable may point the scratch calls elsewhere
+# shellcheck disable=SC2046 # the names have no blank
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/upscale-report.XXXXXX") || exit 1
 trap 'rm -rf "${tmp:?}"' EXIT
@@ -109,7 +112,7 @@ grep -q 'scale2x: .* to .* s (median' "${tmp:?}/run.log" || bad "the run printed
 ls "$out" | grep -q '\.html$' || bad "no html in the output"
 
 # 2. refusals: nothing is made
-mkdir -p "${tmp:?}/repo" && git -C "${tmp:?}/repo" init -q || exit 1
+mkdir -p "${tmp:?}/repo" && git -C "${tmp:?}/repo" init -q && git -C "${tmp:?}/repo" config maintenance.auto false || exit 1
 for o in "${tmp:?}/repo/sub/out" "$root/upscale-report-out" "${tmp:?}/a/../b"; do
 	if sh "$gen" run --out "$o" --basedir "${tmp:?}/data" --engine-dir "${tmp:?}/eng" \
 		--runs 1 > "${tmp:?}/ref.log" 2>&1; then

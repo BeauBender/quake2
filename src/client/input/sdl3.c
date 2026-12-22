@@ -1052,15 +1052,10 @@ IN_TouchDetach(void)
 }
 
 /*
- * A finger event: down and motion are mapped into the window's safe
- * rectangle, in points. A finger that lifts or is cancelled is let go
- * whatever else is the case.
- */
-/*
- * The layout of the window now, from its safe area, and the mode: the
- * game, or a menu, the console or a message; and whether the inventory is
- * open, as the server's last frame says. False when the window has no
- * size. The size of the window in points is given back.
+ * The layout of the window now, from its safe area; the mode: the game, or
+ * a menu, the console or a message; the menu's page; and whether the
+ * inventory is open, as the server's last frame says. False when the
+ * window has no size. The size of the window in points is given back.
  */
 static qboolean
 IN_TouchSync(SDL_Window *win, int *w, int *h)
@@ -1086,6 +1081,7 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 	safe.h = r.h;
 	Touch_SetLayout(&touch, safe, in_touch_scale->value, in_touch_swap->value != 0);
 	Touch_SetMode(&touch, cls.key_dest != key_game);
+	Touch_SetPage(&touch, M_PageNumber());
 	Touch_SetInven(&touch, cl.frame.playerstate.stats[STAT_LAYOUTS] & 2);	/* the bit SCR_UpdateScreen draws it by */
 	return true;
 }
@@ -1128,6 +1124,45 @@ IN_TouchShown(void)
 	}
 }
 
+/*
+ * Whether the finger that lifts now tapped a menu (TASK358), and where, in
+ * viddef pixels, as the touch overlay is placed. The layout, the mode and
+ * the page are brought up to date first, so a finger that was down before
+ * a change of them tapped nothing. Nor did a Pencil: SDL makes a mouse
+ * button of its press as well, which a menu takes as Enter.
+ */
+static qboolean
+IN_TouchTapped(const SDL_TouchFingerEvent *f, touch_rect_t *at)
+{
+	SDL_Window *win = SDL_GetWindowFromID(f->windowID);
+	touch_rect_t pt = {0, 0, 1, 1};
+	int w, h, pw, ph;
+
+	if (!touch_joy || f->touchID == SDL_PEN_TOUCHID || !IN_InputOpen())
+	{
+		return false;
+	}
+
+	IN_TouchShown();
+
+	if (!IN_TouchSync(win, &w, &h) || !Touch_Tapped(&touch, f->fingerID, &pt.x, &pt.y) ||
+		cls.key_dest != key_menu || !SDL_GetWindowSizeInPixels(win, &pw, &ph))
+	{
+		return false;
+	}
+
+	*at = Touch_ToViddef(pt, touch.layout.safe, SDL_GetWindowPixelDensity(win), pw, ph,
+			viddef.width, viddef.height);
+	Com_DPrintf("Menu tap at %.0f %.0f of %dx%d (%.0f %.0f points).\n",
+			at->x, at->y, viddef.width, viddef.height, pt.x, pt.y);
+	return at->w > 0;
+}
+
+/*
+ * A finger event: down and motion are mapped into the window's safe
+ * rectangle, in points. A finger that lifts or is cancelled is let go
+ * whatever else is the case; one that lifts may have tapped a menu.
+ */
 static void
 IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 {
@@ -1135,7 +1170,16 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 
 	if (type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED)
 	{
+		touch_rect_t at;
+		const qboolean tapped = (type == SDL_EVENT_FINGER_UP) && IN_TouchTapped(f, &at);
+
 		Touch_Up(&touch, f->fingerID);
+
+		if (tapped)
+		{
+			M_Tap(at.x, at.y);
+		}
+
 		return;
 	}
 

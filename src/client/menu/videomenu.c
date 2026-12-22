@@ -260,7 +260,7 @@ ResetDefaults(void *unused)
 static renderer_type
 CurrentRenderer(void)
 {
-	const char *name = VidRules_Running(vid_loaded_renderer, vid_renderer->string);
+	const char *name = VID_RunningRenderer();
 
 	if (Q_stricmp(name, "gl3") == 0)
 	{
@@ -334,7 +334,7 @@ MetalModeMask(void)
 }
 
 /*
- * The renderer the menu was built for, the one that runs (VidRules_Running):
+ * The renderer the menu was built for, the one that runs (VID_RunningRenderer):
  * every item's greying, value and cvar name belong to it. vid_renderer may
  * name another: "apply" writes it first, and a static build never does.
  */
@@ -1510,7 +1510,7 @@ OptMenu_Rules(void)
 	}
 	else
 	{
-		s_opt_armed = 0;
+		M_SetArmed(&s_opt_armed, 0);
 		snprintf(s_opt_run_text, sizeof(s_opt_run_text), "run");
 	}
 
@@ -1546,11 +1546,11 @@ OptRun(void *unused)
 	if (!s_opt_armed)
 	{
 		/* told first: nothing runs on this select */
-		s_opt_armed = 1;
+		M_SetArmed(&s_opt_armed, 1);
 		OptMenu_Rules();
 		return;
 	}
-	s_opt_armed = 0;
+	M_SetArmed(&s_opt_armed, 0);
 	Cvar_Set("optimize_target", s_opt_target.buffer);
 	Com_sprintf(cmd, sizeof(cmd), "optimize run %s\n", s_opt_name.buffer);
 	Optimize_FromMenu();   /* its end opens the result screen (TASK332) */
@@ -1784,7 +1784,7 @@ OptDraw(menuframework_s *m)
 	/* the cursor off run takes the warning back */
 	if (s_opt_armed && Menu_ItemAtCursor(m) != (void *)&s_opt_run)
 	{
-		s_opt_armed = 0;
+		M_SetArmed(&s_opt_armed, 0);
 	}
 	OptMenu_Values();
 	OptMenu_Rules();
@@ -1824,7 +1824,7 @@ OptMenu_Init(void)
 	memset(&s_opt_menu, 0, sizeof(s_opt_menu));
 	s_opt_menu.banner = "m_banner_video";
 	s_opt_menu.keepview = 1;
-	s_opt_armed = 0;
+	M_SetArmed(&s_opt_armed, 0);
 	s_opt_note[0] = '\0';
 
 	/* registered as optimize.c does: saved with the configuration */
@@ -2307,18 +2307,25 @@ GfxSaveOnce(void)
 	}
 }
 
-/* writes value v to row i's cvar when it differs; true when that needs a restart */
+/* writes value v, the preset's or the player's own, to row i's cvar when it differs, or when a server wrote the
+   one there: it is the player's choice now, and saved (FIX426); true when a new value needs a restart */
 static qboolean
 GfxWrite(int i, const char *v)
 {
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
+	qboolean same;
 
-	if (!r || !v || (Cvar_VariableString(r->cvar)[0] && fabs(Cvar_VariableValue(r->cvar) - atof(v)) < 1e-4))
+	if (!r || !v)
 	{
 		return false;
 	}
-	Cvar_Set(r->cvar, v);
-	return r->restart != 0;
+	same = Cvar_VariableString(r->cvar)[0] && fabs(Cvar_VariableValue(r->cvar) - atof(v)) < 1e-4;
+	if (same && !Cvar_ServerWrote(r->cvar))
+	{
+		return false;
+	}
+	Cvar_SetByPlayer(r->cvar, v);
+	return !same && r->restart != 0;
 }
 
 static qboolean
@@ -2401,7 +2408,7 @@ GfxRestore(void *unused)
 	{
 		return;
 	}
-	/* only the table's cvars, only numbers: the text is a cvar a server can set */
+	/* only the table's cvars, only numbers: a server cannot set the text (cvar_playeronly), a player can type any */
 	Q_strlcpy(saved, Cvar_VariableString(VIDGFX_SAVED_CVAR), sizeof(saved));
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
@@ -2430,11 +2437,11 @@ GfxFit(void *unused)
 	}
 	if (!s_gfx_fit_armed)
 	{
-		s_gfx_fit_armed = 1;
+		M_SetArmed(&s_gfx_fit_armed, 1);
 		GfxMenu_Rules();
 		return;
 	}
-	s_gfx_fit_armed = 0;
+	M_SetArmed(&s_gfx_fit_armed, 0);
 	/* the player's rank, put back by the line after the run, which reads it when it starts; a quote or a
 	   control byte is dropped so the value stays one quoted argument. A rank a server wrote is not
 	   written back as the player's (FIX158). */
@@ -2510,7 +2517,7 @@ GfxMenu_Init(void)
 
 	memset(&s_gfx_menu, 0, sizeof(s_gfx_menu));
 	s_gfx_menu.banner = "m_banner_video";
-	s_gfx_fit_armed = 0;
+	M_SetArmed(&s_gfx_fit_armed, 0);
 
 	GfxAction(&s_gfx_restore, "restore my settings", (y += 10), GfxRestore);
 	GfxAction(&s_gfx_fit, "fit to this Mac", (y += 10), GfxFit);
@@ -2539,6 +2546,19 @@ GfxMenu_Init(void)
 }
 
 static void
+GfxDraw(menuframework_s *m)
+{
+	/* the cursor off "fit" takes the warning back, as on the optimizer's page: a tap comes back to it from
+	   anywhere, with no warning on the screen */
+	if (s_gfx_fit_armed && Menu_ItemAtCursor(m) != (void *)&s_gfx_fit)
+	{
+		M_SetArmed(&s_gfx_fit_armed, 0);
+		GfxMenu_Rules();
+	}
+	Default_MenuDraw(m);
+}
+
+static void
 OpenGfxActions(void *unused)
 {
 	if (s_gfx_action.generic.flags & QMF_GRAYED)
@@ -2546,7 +2566,7 @@ OpenGfxActions(void *unused)
 		return;
 	}
 	GfxMenu_Init();
-	s_gfx_menu.draw = Default_MenuDraw;
+	s_gfx_menu.draw = GfxDraw;
 	s_gfx_menu.key = Default_MenuKey;
 
 	M_PushMenu(&s_gfx_menu);
@@ -2565,8 +2585,7 @@ VID_MenuInit(void)
 		vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
 	}
 
-	Q_strlcpy(s_built_renderer, VidRules_Running(vid_loaded_renderer, vid_renderer->string),
-			sizeof(s_built_renderer));
+	Q_strlcpy(s_built_renderer, VID_RunningRenderer(), sizeof(s_built_renderer));
 
 	// Renderer selection box.
 	// MAXRENDERERS + Custom + NULL.

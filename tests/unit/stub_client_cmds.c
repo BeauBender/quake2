@@ -19,12 +19,14 @@
  * the stubs' own.
  *
  * The functions stubbed below are called by parts of the two files that
- * no test runs; each fails the running test when it is called.
+ * no test runs; each fails the running test when it is called. Only
+ * Draw_StretchPic, the console's background, records its rectangle.
  *
  * =======================================================================
  */
 
 #include "test.h"
+#include "stub_client.h"
 
 #define Con_CheckResize cmds_Con_CheckResize
 #define Con_ClearNotify cmds_Con_ClearNotify
@@ -64,6 +66,13 @@ stub_client_setenv(void)
 	}
 }
 
+/* The real precache command (FIX263); the test removes it again. */
+void
+stub_client_precache(void)
+{
+	Cmd_AddCommand("precache", CL_Precache_f);
+}
+
 /* with a value, so not common: the linker warns about a common one this large */
 char key_lines[NUM_KEY_LINES][MAXCMDLINE] = {{0}};
 int edit_line, key_linepos;
@@ -82,7 +91,14 @@ const char *CL_PinsReplayPath(void) { UNREACHED; return ""; }
 qboolean CL_PinsReplayRequested(void) { UNREACHED; return false; }
 void CL_RunDLights(void) { UNREACHED; }
 void CL_RunLightStyles(void) { UNREACHED; }
-void Draw_StretchPic(int x, int y, int w, int h, const char *n) { UNREACHED; }
+void
+Draw_StretchPic(int x, int y, int w, int h, const char *n)
+{
+	const int rect[4] = { x, y, w, h };
+
+	memcpy(stub_calls.stretch, rect, sizeof(rect));
+}
+
 void IN_Init(void) { UNREACHED; }
 void IN_Shutdown(void) { UNREACHED; }
 void Key_ReadConsoleHistory(void) { UNREACHED; }

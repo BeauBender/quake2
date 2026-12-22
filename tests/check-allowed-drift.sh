@@ -45,6 +45,9 @@
 # Usage: tests/check-allowed-drift.sh (from any directory)
 
 SELF=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+# no inherited repository variable may point a git call elsewhere
+# shellcheck disable=SC2046 # the names have no blank
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 cd "$(git rev-parse --show-toplevel)" || exit 1
 CFG=${ALLOWED_DRIFT_CONFIG:-.claude/dev-loop.json}
 T=$(mktemp -d "${TMPDIR:-/tmp}/allowed-drift.XXXXXX") || exit 1
@@ -60,7 +63,7 @@ exempt() { # path check
 	# a path handed to a selector, or a file of a scratch repository
 	"tests/check-ci-map.sh README.md" | "tests/check-ci-map.sh doc/020_installation.md" | \
 		"tests/check-ci-map.sh docs/runbook/INDEX.md") return 0 ;;
-	"tests/check-codeql-changes.sh README.md" | "tests/check-identity-env.sh README.md" | \
+	"tests/check-identity-env.sh README.md" | \
 		"tests/check-pre-push-hook.sh README.md" | "tests/check-runbook-dedupe.sh docs/runbook/README.md") return 0 ;;
 	"tests/ci-map.txt README.md") return 0 ;;
 	# a README.md of another directory: third_party/SDL3, scripts/pins/scenarios
@@ -172,10 +175,18 @@ not_searched() { # file
 git ls-files -- tests scripts > "${T:?}/files" || fail "cannot list tests/ and scripts/"
 echo Makefile >> "${T:?}/files"
 grep -q '^tests/check-' "${T:?}/files" || fail "the listing of tests/ and scripts/ is empty or names no tests/check- file"
-: > "${T:?}/searched"
-while IFS= read -r f; do
-	not_searched "$f" > /dev/null || printf '%s\n' "$f" >> "${T:?}/searched"
-done < "${T:?}/files"
+# searched_files <list>: the files of <list> that part (b) searches. A listed
+# file that is not in the work tree is left out: under the pre-commit hook of
+# "git commit -a" the listing reads the default index, which still holds a
+# file the commit deletes
+searched_files() {
+	local f
+	while IFS= read -r f; do
+		[ -f "$f" ] || continue
+		not_searched "$f" > /dev/null || printf '%s\n' "$f"
+	done < "$1"
+}
+searched_files "${T:?}/files" > "${T:?}/searched"
 search "${T:?}/matched" "${T:?}/searched" > "${T:?}/named" || fail "the search of tests/, scripts/ and the Makefile failed"
 ls tests/check-*.sh | grep -vxF -e tests/check-doc-links.sh -e tests/check-allowed-drift.sh > "${T:?}/checks"
 while IFS=$'\t' read -r p c; do
@@ -229,6 +240,10 @@ done
 # check uses for a path from the top of the repository, and one that names
 # docs/README.md, which is no use of README.md
 mkdir "${T:?}/plant" && printf 'README.md\n' > "${T:?}/plant/paths" || fail "scratch checks"
+printf '%s\n' Makefile scripts/deleted-by-this-commit.sh > "${T:?}/plant/listed"
+[ "$(searched_files "${T:?}/plant/listed")" = Makefile ] ||
+	fail "a listed file that is not in the work tree is searched"
+echo "ok: a listed file that is not in the work tree is left out"
 plant() { # check name, line of its text, expected: named or not
 	printf '%s\n' "$2" > "${T:?}/plant/$1"
 	printf '%s\n' "${T:?}/plant/$1" > "${T:?}/plant/list"
@@ -293,7 +308,7 @@ fi
 # a scratch repository: main moves ahead of the merge base
 R="${T:?}/repo"
 G() { git -C "$R" -c user.name=t -c user.email=t@example.invalid "$@"; }
-git init -q "$R" && mkdir "$R/src" && : > "$R/README.md" && : > "$R/src/a.c" &&
+git init -q "$R" && git -C "$R" config maintenance.auto false && mkdir "$R/src" && : > "$R/README.md" && : > "$R/src/a.c" &&
 	G add . && G commit -q -m base && G tag base || fail "scratch repository"
 drift() { # path, file for the paths outside the list; a failed scratch step returns 1
 	printf 'x\n' >> "$R/$1" || return 1

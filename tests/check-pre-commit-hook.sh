@@ -184,6 +184,7 @@ stand_in() {
 }
 mkrepo() { # $1 = directory, $2 = id or st
 	git init -q --template= "$1"
+	git -C "$1" config maintenance.auto false
 	mkdir "$1/.githooks" "$1/tests"
 	cp "$hook" "$1/.githooks/pre-commit"
 	chmod +x "$1/.githooks/pre-commit"

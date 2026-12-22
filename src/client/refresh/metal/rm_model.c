@@ -602,8 +602,8 @@ static int faces_lm_slices;
  * builds them (the warp subdivision is in RM_BuildWorld). Every bound is checked
  * before the data is used: the extents (Mod_CalcSurfaceExtents), the
  * lightmap size of a lit surface (rm_lm_size, gl1's limits), the run of
- * light samples of every surface whose samples are read (rm_lm_samples_ok:
- * gl1 takes any offset) and the slice count (rm_lm_place).
+ * light samples of every surface that has them (rm_lm_samples: gl1 takes
+ * any offset) and the slice count (rm_lm_place).
  */
 static void
 Mod_LoadFaces(model_t *loadmodel, byte *mod_base, lump_t *l)
@@ -679,24 +679,25 @@ Mod_LoadFaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 		i = LittleLong(in->lightofs);
 
 		/*
-		 * -1 is no light data. gl1 takes any other offset; here the
-		 * surface's whole run of styles must lie inside the lighting lump.
-		 * A warped surface's samples are never read (gl1 neither builds
-		 * its lightmap nor lights a point from it).
+		 * gl1 takes any offset but -1; here the surface's whole run of
+		 * styles must lie inside the lighting lump, or it has no samples
+		 * where none are needed (lightlen is 0 exactly without lightdata)
 		 */
-		if ((i == -1) || (out->texinfo->flags & SURF_WARP))
+		switch (rm_lm_samples(i, out->texinfo->flags, out->extents[0], out->extents[1], rm_lm_nummaps(out->styles),
+				loadmodel->lightlen))
 		{
-			out->samples = NULL;
-		}
-		else if (!rm_lm_samples_ok(i, out->extents[0], out->extents[1], rm_lm_nummaps(out->styles),
-				loadmodel->lightdata ? loadmodel->lightlen : 0))
-		{
-			RM_Refuse(loadmodel, "surface %d has its light samples at %d, outside the %d bytes of light data",
-					surfnum, i, loadmodel->lightdata ? loadmodel->lightlen : 0);
-		}
-		else
-		{
-			out->samples = loadmodel->lightdata ? loadmodel->lightdata + i : NULL;
+			case RM_LM_SAMPLES_READ:
+				out->samples = loadmodel->lightdata + i;
+				break;
+
+			case RM_LM_SAMPLES_NONE:
+				out->samples = NULL;
+				break;
+
+			default:
+				RM_Refuse(loadmodel, "surface %d has its light samples at %d, outside the %d bytes of light data",
+						surfnum, i, loadmodel->lightlen);
+				break;
 		}
 
 		/* set the drawing flags */

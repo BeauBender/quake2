@@ -42,6 +42,9 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/prune-check.XXXXXX")
 chmod 700 "${tmp:?}"
 trap 'rm -rf "${tmp:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
+# no inherited repository variable may point the scratch calls elsewhere
+# shellcheck disable=SC2046 # the names have no blank
+unset $(git rev-parse --local-env-vars)
 mkdir "$tmp/tpl"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR="$tmp/tpl"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
@@ -62,7 +65,9 @@ build()
 {
 	rm -rf "$tmp/origin.git" "$tmp/w"
 	git init -q --bare "$tmp/origin.git"
+	git -C "$tmp/origin.git" config maintenance.auto false
 	git init -q -b main "$tmp/w"
+	git -C "$tmp/w" config maintenance.auto false
 	cd "$tmp/w"
 	git remote add origin "$tmp/origin.git"
 	echo a >a; echo b >b; echo gone >gone
@@ -160,7 +165,7 @@ build
 plan_cases "$script" || :
 
 # No origin/main.
-rm -rf "$tmp/nomain"; git init -q "$tmp/nomain"
+rm -rf "$tmp/nomain"; git init -q "$tmp/nomain" && git -C "$tmp/nomain" config maintenance.auto false
 rc=0; (cd "$tmp/nomain" && sh "$script" plan "$tmp/open" "$tmp/merged") >/dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || bad "plan: no origin/main exits $rc, want 2"
 

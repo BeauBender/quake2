@@ -146,6 +146,13 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 		Com_Error(ERR_DROP, "%s: NULL name", __func__);
 	}
 
+	/* a name the slot cannot hold is refused before it is looked up
+	   or copied, as the image loaders refuse one (FIX40) */
+	if (strlen(name) >= sizeof(mod_known[0].name))
+	{
+		Com_Error(ERR_DROP, "%s: \"%s\" is too long", __func__, name);
+	}
+
 	/* inline models are grabbed only from worldmodel */
 	if (name[0] == '*' && parent_model)
 	{

@@ -43,6 +43,11 @@
  *   move the selection in its list, and say so; no zone moves, nothing else
  *   changes, and only a finger on one of those two is let go.
  *
+ * - A tap in the menu mode (TASK358): a finger that goes down on no control,
+ *   stays within 10 points and lifts, at the place where it went down; none
+ *   when it was let go in between, or when the page or the safe rectangle
+ *   changed. What a menu does with it is in tests/menu/menukey_test.c.
+ *
  * Not proven here: the SDL glue (the virtual joystick, the events), see
  * the TASK150 runbook.
  *
@@ -3267,6 +3272,12 @@ TEST(touch_portrait_every_size_keeps_the_zones_inside_apart_and_off_the_middle)
 						}
 					}
 
+					/* the third row starts below the strip, also where the two are not above one another */
+					if (!(T.layout.zone[TZ_USE].y >= safe.y + T.layout.zone[TZ_MENU].h - 0.01f))
+					{
+						why = "the third row of buttons reaches into the strip";
+					}
+
 					if (Touch_Drawables(&T, d, TOUCH_MAX_DRAW) != 12 || d[0].kind != TD_RING || d[1].kind != TD_RING
 						|| d[0].r.y < safe.y + safe.h * 0.5f || d[1].r.y < safe.y + safe.h * 0.5f)
 					{
@@ -3282,5 +3293,275 @@ TEST(touch_portrait_every_size_keeps_the_zones_inside_apart_and_off_the_middle)
 				}
 			}
 		}
+	}
+}
+
+/* ---- a tap in the menu mode (TASK358) ---- */
+
+#define TAP_ID 41
+
+/* the menu mode in a device's safe rectangle, and a point of it that is on no control: the middle */
+static void
+tap_setup(int f, float *x, float *y)
+{
+	const touch_rect_t safe = f_safe(f_form(f));
+
+	t_setup(safe, 1.0f, 0);
+	Touch_SetMode(&T, 1);
+	Touch_SetPage(&T, 1);
+	*x = safe.x + safe.w * 0.5f;
+	*y = safe.y + safe.h * 0.5f;
+}
+
+/* the finger lifts: whether it was a tap at x, y */
+static int
+tap_lift(uint64_t id, float x, float y)
+{
+	float tx = -1, ty = -1;
+	const int tap = Touch_Tapped(&T, id, &tx, &ty);
+
+	Touch_Up(&T, id);
+
+	if (tap && (tx != x || ty != y))
+	{
+		t_fail(__FILE__, __LINE__, "a tap at %g, %g, not at %g, %g", tx, ty, x, y);
+	}
+
+	return tap;
+}
+
+TEST(touch_tap_is_a_finger_on_no_control_that_lifts_near_where_it_went_down)
+{
+	/* the furthest place it was at, and whether it is a tap: 10 points, in any direction */
+	static const struct
+	{
+		float dx, dy;
+		int tap;
+	} way[] = {
+		{ 0, 0, 1 }, { 9.5f, 0, 1 }, { 0, -9.5f, 1 }, { 10, 0, 1 }, { 6, 8, 1 }, { 10.5f, 0, 0 }, { 0, 10.5f, 0 },
+		{ -10.5f, 0, 0 }, { 0, -10.5f, 0 }, { 8, 8, 0 }, { 300, 0, 0 }
+	};
+	float x, y;
+	int f, i;
+
+	for (f = 0; f < NFORMS + NPORTRAIT; f++)
+	{
+		tap_setup(f, &x, &y);
+
+		for (i = 0; i < (int)(sizeof(way) / sizeof(way[0])); i++)
+		{
+			Touch_Down(&T, TAP_ID, x, y);
+			Touch_Motion(&T, TAP_ID, x + way[i].dx, y + way[i].dy);
+			T_CHECK(p_rests());
+
+			/* back again: how far it was counts, not where it lifts */
+			Touch_Motion(&T, TAP_ID, x, y);
+			T_EQ_INT(tap_lift(TAP_ID, x, y), way[i].tap);
+
+			/* once */
+			T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
+		}
+	}
+
+	/* small steps that add up are a way too */
+	tap_setup(0, &x, &y);
+	Touch_Down(&T, TAP_ID, x, y);
+
+	for (i = 1; i <= 12; i++)
+	{
+		Touch_Motion(&T, TAP_ID, x + (float)i, y);
+	}
+
+	T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
+}
+
+TEST(touch_tap_is_none_on_a_control_nor_in_the_game)
+{
+	float x, y;
+	int f, z, i;
+
+	for (f = 0; f < NFORMS + NPORTRAIT; f++)
+	{
+		tap_setup(f, &x, &y);
+
+		for (z = TZ_CONSOLE; z < TZ_ALL; z++)
+		{
+			const touch_rect_t r = T.layout.zone[z];
+			int axes[TOUCH_NUM_AXES];
+			uint32_t btn;
+
+			Touch_Down(&T, TAP_ID, r.x + r.w * 0.5f, r.y + r.h * 0.5f);
+			t_out(axes, &btn);
+			T_CHECK(btn != 0);
+
+			/* a second finger on the same control, and one that slides off it */
+			Touch_Down(&T, TAP_ID + 1, r.x + r.w * 0.25f, r.y + r.h * 0.25f);
+			T_EQ_INT(tap_lift(TAP_ID + 1, 0, 0), 0);
+			Touch_Motion(&T, TAP_ID, r.x + r.w * 0.5f, r.y - 3.0f);
+			T_EQ_INT(tap_lift(TAP_ID, 0, 0), 0);
+		}
+
+		/* the game: on a stick, on a button, anywhere */
+		Touch_SetMode(&T, 0);
+
+		for (i = 0; i < 100; i++)
+		{
+			const touch_rect_t s = T.layout.safe;
+
+			Touch_Down(&T, TAP_ID, s.x + s.w * (float)(i % 10) / 10.0f, s.y + s.h * (float)(i / 10) / 10.0f);
+			T_EQ_INT(tap_lift(TAP_ID, 0, 0), 0);
+		}
+	}
+}
+
+TEST(touch_tap_is_none_when_the_finger_was_let_go_meanwhile)
+{
+	const touch_rect_t safe = f_safe(&forms[1]), moved = { safe.x + 5, safe.y, safe.w - 5, safe.h };
+	float x, y;
+	int i;
+
+	for (i = 0; i < 12; i++)
+	{
+		tap_setup(1, &x, &y);
+
+		if (i == 0)
+		{
+			/* a stick or any finger of the game, as the menu opens */
+			Touch_SetMode(&T, 0);
+		}
+
+		Touch_Down(&T, TAP_ID, x, y);
+
+		switch (i)
+		{
+			case 0: Touch_SetMode(&T, 1); break;
+			case 1: Touch_SetMode(&T, 0); break;
+			case 2: Touch_SetMode(&T, 0); Touch_SetMode(&T, 1); break;
+			case 3: Touch_SetPage(&T, 2); break;
+			case 4: Touch_SetPage(&T, 2); Touch_SetPage(&T, 1); break;
+			case 5: Touch_SetShown(&T, 0); break;
+			case 6: Touch_SetShown(&T, 0); Touch_SetShown(&T, 1); break;
+			case 7: Touch_SetOn(&T, 0); break;
+			case 8: Touch_Reset(&T); break;
+			case 9: Touch_Up(&T, TAP_ID); break; /* the system took it away */
+			case 10: Touch_SetLayout(&T, moved, 1.0f, 0); break;
+			case 11: Touch_SetLayout(&T, f_safe(&portrait_forms[0]), 1.0f, 0); break;
+		}
+
+		if (tap_lift(TAP_ID, x, y))
+		{
+			t_fail(__FILE__, __LINE__, "case %d is a tap", i);
+		}
+	}
+
+	/* what is asked on every event, and changes nothing, keeps it; so does a control's new size */
+	tap_setup(1, &x, &y);
+	Touch_Down(&T, TAP_ID, x, y);
+	Touch_SetOn(&T, 1);
+	Touch_SetShown(&T, 1);
+	Touch_SetLayout(&T, safe, 1.0f, 0);
+	Touch_SetLayout(&T, safe, 1.5f, 1);
+	Touch_SetMode(&T, 1);
+	Touch_SetPage(&T, 1);
+	T_EQ_INT(tap_lift(TAP_ID, x, y), 1);
+}
+
+TEST(touch_tap_works_with_the_switch_off_and_not_while_hidden)
+{
+	float x, y;
+
+	tap_setup(1, &x, &y);
+	Touch_SetOn(&T, 0);
+	Touch_Down(&T, TAP_ID, x, y);
+	T_EQ_INT(tap_lift(TAP_ID, x, y), 1);
+
+	Touch_SetShown(&T, 0);
+	Touch_Down(&T, TAP_ID, x, y);
+	T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
+
+	/* down while they were hidden, lifted once they are shown */
+	Touch_Down(&T, TAP_ID, x, y);
+	Touch_SetShown(&T, 1);
+	T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
+}
+
+TEST(touch_tap_two_fingers_are_two_taps_and_a_held_control_is_none)
+{
+	const uint32_t ok = 1u << TOUCH_BTN_SOUTH;
+	int axes[TOUCH_NUM_AXES], i;
+	uint32_t btn;
+	float x, y;
+
+	tap_setup(1, &x, &y);
+	Touch_Down(&T, 7, cx(TZM_OK), cy(TZM_OK));
+	Touch_Down(&T, 1, x, y);
+	Touch_Down(&T, 2, x + 30, y);
+
+	/* the way of the one is not the other's */
+	Touch_Motion(&T, 2, x + 60, y);
+	T_EQ_INT(tap_lift(1, x, y), 1);
+	T_EQ_INT(tap_lift(2, x + 30, y), 0);
+	t_out(axes, &btn);
+	T_EQ_INT((int)btn, (int)ok);
+
+	/* the control is no tap when it lifts, on the page it went down on */
+	T_EQ_INT(tap_lift(7, 0, 0), 0);
+	Touch_Down(&T, 7, cx(TZM_OK), cy(TZM_OK));
+
+	/* another page: the control stays pressed, the tap goes */
+	Touch_Down(&T, 1, x, y);
+	Touch_SetPage(&T, 2);
+	t_out(axes, &btn);
+	T_EQ_INT((int)btn, (int)ok);
+	T_EQ_INT(tap_lift(1, x, y), 0);
+	T_EQ_INT(tap_lift(7, 0, 0), 0);
+	T_CHECK(p_rests());
+
+	/* the same id again without a lift is a new finger */
+	Touch_Down(&T, 1, x, y);
+	Touch_Down(&T, 1, x + 40, y);
+	T_EQ_INT(tap_lift(1, x + 40, y), 1);
+	Touch_Down(&T, 1, x, y);
+	Touch_Down(&T, 1, cx(TZM_OK), cy(TZM_OK));
+	T_EQ_INT(tap_lift(1, 0, 0), 0);
+	Touch_Down(&T, 1, cx(TZM_OK), cy(TZM_OK));
+	Touch_Down(&T, 1, x, y);
+	T_CHECK(p_rests());
+	T_EQ_INT(tap_lift(1, x, y), 1);
+
+	/* a hand on the glass takes no control's place */
+	for (i = 0; i < 3 * TOUCH_MAX_FINGERS; i++)
+	{
+		Touch_Down(&T, 100 + (uint64_t)i, x, y);
+	}
+
+	Touch_Down(&T, 7, cx(TZM_OK), cy(TZM_OK));
+	t_out(axes, &btn);
+	T_EQ_INT((int)btn, (int)ok);
+
+	for (i = 0; i < 3 * TOUCH_MAX_FINGERS; i++)
+	{
+		T_EQ_INT(tap_lift(100 + (uint64_t)i, x, y), i < TOUCH_MAX_FINGERS);
+	}
+}
+
+TEST(touch_tap_needs_a_place_that_is_a_number)
+{
+	const float bad[] = { NAN, INFINITY, -INFINITY };
+	float x, y;
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		tap_setup(1, &x, &y);
+		Touch_Down(&T, TAP_ID, bad[i], y);
+		T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
+		Touch_Down(&T, TAP_ID, x, bad[i]);
+		T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
+
+		/* and so must the way be */
+		Touch_Down(&T, TAP_ID, x, y);
+		Touch_Motion(&T, TAP_ID, bad[i], y);
+		T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
 	}
 }
