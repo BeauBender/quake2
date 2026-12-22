@@ -845,9 +845,10 @@ Cvar_SetValue(const char *var_name, float value)
  * player's choice. Here the value becomes the player's, also when the
  * server had written the same one. The caller passes a value of its own
  * or the player's, never one a server may have written.
- * While server text runs it is only Cvar_Set: no key was pressed, and
- * the value is the server's. A write that was refused, or that waits
- * latched, leaves the old value in the cvar, and so its mark too.
+ * Inside a line it is only Cvar_Set: no key was pressed, and the line's
+ * source, a server's say, owns what it writes. A write that was refused,
+ * or that waits latched, leaves the old value in the cvar, and so its
+ * mark too.
  */
 void
 Cvar_SetByPlayer(const char *var_name, const char *value)
@@ -855,7 +856,7 @@ Cvar_SetByPlayer(const char *var_name, const char *value)
 	const cvar_t *var = Cvar_Set(var_name, value);
 	cvar_servermark_t **found, *m;
 
-	if (!var || Cbuf_ExecutingServerText() || strcmp(var->string, value))
+	if (!var || Cmd_ExecutingLine() || strcmp(var->string, value))
 	{
 		return;
 	}
