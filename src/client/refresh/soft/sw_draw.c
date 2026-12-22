@@ -71,7 +71,7 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 	byte	*source, *pic_pixels;
 	int	drawline;
 	int	row, col, v, iscale, sscale, width, height;
-	int	ustart, uend, cellrows;
+	int	ustart, uend;
 
 	/* a scale that is NaN, infinite or too large for the integer
 	   arithmetic below is refused before (int)scale, which is
@@ -139,9 +139,6 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 	VID_DamageBuffer(x, y);
 	VID_DamageBuffer(x + (scale * 8), y + (scale * drawline));
 
-	/* the glyph rows the cell still holds here; the source row of
-	   a drawn row is taken from them (FIX281) */
-	cellrows = drawline * sscale;
 	drawline = drawline * scale;
 
 	/* the test above counts glyph rows at the integer scale, but
@@ -156,14 +153,11 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 	{
 		int f, fstep, u;
 		/* the source row from the scale the glyph is drawn at, not
-		   from its integer part: at a fractional scale the rows
-		   past 8 * iscale read rows of the cell below (FIX281).
-		   At an integer scale this is v * sscale / iscale as
-		   before. Clamped to the cell rows left. */
-		int sv = (int)((double)v * height /
-			((double)scale * draw_chars->asset_height));
-		if (sv > cellrows - 1)
-			sv = cellrows - 1;
+		   from its integer part, which read rows of the cell below
+		   at a fractional scale (FIX281). v is below the glyph rows
+		   left times scale, so the row is below those rows times
+		   sscale: it never leaves the cell */
+		int sv = (int)((double)v * sscale / scale);
 		source = pic_pixels + sv * width;
 		fstep = (width << SHIFT16XYZ) / (scale * draw_chars->asset_width);
 		f = ustart * fstep;

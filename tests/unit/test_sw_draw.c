@@ -8,14 +8,16 @@
  *
  * =======================================================================
  *
- * The software renderer's stretched and scaled pictures against a size
- * with no area (FIX40, src/client/refresh/soft/sw_draw.c): every path
- * that stretches a picture divides by the width or the height it is
- * given, so a width of zero with a positive height divided by zero. A
- * picture, a tinted picture or a raw frame of no area is now refused
- * before any of it: nothing is drawn, no rectangle is damaged and the
- * picture's pixels are never asked for. On arm64 an integer division by
- * zero does not trap, so the refusal is observed by those two calls.
+ * The software renderer's 2D bounds (src/client/refresh/soft/sw_draw.c).
+ * FIX40: every path that stretches a picture divides by the width or the
+ * height it is given, so a width of zero with a positive height divided
+ * by zero. A picture, a tinted picture or a raw frame of no area is now
+ * refused before any of it: nothing is drawn, no rectangle is damaged and
+ * the picture's pixels are never asked for. On arm64 an integer division
+ * by zero does not trap, so the refusal is observed by those two calls.
+ * FIX284: the right and bottom bounds against a size near INT_MAX, and a
+ * tinted picture with no pixels. FIX281: the rows a character reads at a
+ * fractional scale, and a scale that is not finite.
  *
  * The file is included whole; the few renderer symbols it uses are
  * stubbed here (scale2x is the real one, from imgscale.c).
@@ -330,11 +332,18 @@ TEST(sw_draw_picscaledcol_clips_a_negative_y)
 	T_EQ_INT(frame[15 * T_BUF_W + 4], T_FILL);
 	T_EQ_INT(frame[0 * T_BUF_W + 3], T_FILL);
 
-	/* wholly above: nothing drawn, nothing written */
+	/* wholly above: nothing drawn, nothing written, and refused before
+	   -y (which INT_MIN has no positive value for) and the pixels */
 	t_tinted_at(-16);
 	T_CHECK(t_guards_intact());
 	T_EQ_INT(frame[0 * T_BUF_W + 4], T_FILL);
 	T_EQ_INT(frame[15 * T_BUF_W + 4], T_FILL);
+	T_EQ_INT(t_best, 0);
+
+	t_tinted_at(INT_MIN);
+	T_CHECK(t_guards_intact());
+	T_EQ_INT(frame[0 * T_BUF_W + 4], T_FILL);
+	T_EQ_INT(t_best, 0);
 
 	/* in range: all 16 rows, as before */
 	t_tinted_at(2);
@@ -497,13 +506,15 @@ t_transparent_at(int y)
 
 TEST(sw_draw_stretchpic_transparent_unscaled_wholly_above_draws_nothing)
 {
+	/* refused before -y (which INT_MIN has no positive value for) and
+	   before the pixels are asked for */
 	t_transparent_at(-16);
-	T_CHECK(t_guards_intact());
 	T_CHECK(t_frame_untouched());
+	T_EQ_INT(t_best, 0);
 
 	t_transparent_at(INT_MIN);
-	T_CHECK(t_guards_intact());
 	T_CHECK(t_frame_untouched());
+	T_EQ_INT(t_best, 0);
 }
 
 TEST(sw_draw_stretchpic_transparent_unscaled_partly_above_is_clipped)
@@ -540,18 +551,16 @@ TEST(sw_draw_stretchpic_transparent_unscaled_partly_above_is_clipped)
 
 /*
  * RE_Draw_CharScaled() at a fractional scale (FIX281). The atlas is
- * exactly the 128x128 conchars grid, with guard bytes after it. Every
- * glyph cell holds one colour (never 0, never TRANSPARENT_COLOR) and no
- * two cells that touch hold the same, so a row read from the cell below,
- * or from the guard past the atlas, shows in the frame.
+ * exactly the 128x128 conchars grid, or a hi-res one of twice that, with
+ * guard bytes after it. Every glyph cell holds one colour (never 0, never
+ * TRANSPARENT_COLOR) and no two cells that touch hold the same, so a row
+ * read from the cell below, or from the guard past the atlas, shows in
+ * the frame.
  */
 #define T_ATLAS 128
+#define T_ZOOM 2	/* the hi-res atlas: 16 x 16 pixels a glyph */
 
-static struct
-{
-	byte pixels[T_ATLAS * T_ATLAS];
-	byte guard[T_ATLAS * 16];
-} t_atlas;
+static byte t_atlas[T_ATLAS * T_ZOOM * (T_ATLAS + 16) * T_ZOOM];
 
 static byte
 t_cellval(int c)
@@ -559,38 +568,48 @@ t_cellval(int c)
 	return (byte)(1 + (c % 100));
 }
 
+/* the pixels of glyph row r (of 8 * zoom) of character c */
+static byte *
+t_glyphrow(int c, int r, int zoom)
+{
+	return t_atlas + ((c >> 4) * 8 * zoom + r) * T_ATLAS * zoom +
+		(c & 15) * 8 * zoom;
+}
+
 static void
-t_atlas_setup(void)
+t_atlas_setup(int zoom)
 {
 	int c, r;
 
-	memset(t_atlas.guard, 0xee, sizeof(t_atlas.guard));
+	memset(t_atlas, 0xee, sizeof(t_atlas));
 	for (c = 0; c < 256; c++)
 	{
-		for (r = 0; r < 8; r++)
+		for (r = 0; r < 8 * zoom; r++)
 		{
-			memset(t_atlas.pixels + ((c >> 4) * 8 + r) * T_ATLAS +
-				(c & 15) * 8, t_cellval(c), 8);
+			memset(t_glyphrow(c, r, zoom), t_cellval(c), 8 * zoom);
 		}
 	}
 
 	t_setup(T_ATLAS, T_ATLAS);
-	t_pic.pixels[0] = t_atlas.pixels;
+	t_pic.width = t_pic.height = T_ATLAS * zoom;
+	t_pic.pixels[0] = t_atlas;
 	draw_chars = &t_pic;
 }
 
 TEST(sw_draw_charscaled_samples_only_its_cell_at_a_fractional_scale)
 {
-	static const float scales[] = {1.5f, 2.5f, 3.25f};
+	static const float scales[] = {1.5f, 1.9f, 2.5f, 3.25f};
 	size_t i;
 	int c, k;
 
-	for (i = 0; i < sizeof(scales) / sizeof(scales[0]); i++)
+	for (i = 0; i < 2 * sizeof(scales) / sizeof(scales[0]); i++)
 	{
+		float scale = scales[i / 2];
+
 		for (k = 0; k < 18; k++)
 		{
-			int rows = (int)(8 * scales[i]);
-			int cols = 8 * (int)scales[i];
+			int rows = (int)(8 * scale);
+			int cols = 8 * (int)scale;
 			int u, v;
 
 			c = (k == 0) ? 0 : (k == 1) ? 127 : 240 + (k - 2);
@@ -599,8 +618,8 @@ TEST(sw_draw_charscaled_samples_only_its_cell_at_a_fractional_scale)
 				continue;
 			}
 
-			t_atlas_setup();
-			RE_Draw_CharScaled(0, 0, c, scales[i]);
+			t_atlas_setup((i & 1) ? T_ZOOM : 1);
+			RE_Draw_CharScaled(0, 0, c, scale);
 
 			for (v = 0; v < T_BUF_H; v++)
 			{
@@ -622,28 +641,30 @@ TEST(sw_draw_charscaled_fractional_scale_row_is_the_drawn_row_over_the_scale)
 	size_t i;
 	int v, u, r;
 
-	for (i = 0; i < sizeof(scales) / sizeof(scales[0]); i++)
+	for (i = 0; i < 2 * sizeof(scales) / sizeof(scales[0]); i++)
 	{
-		int rows = (int)(8 * scales[i]);
-		int cols = 8 * (int)scales[i];
+		float scale = scales[i / 2];
+		int zoom = (i & 1) ? T_ZOOM : 1;
+		int rows = (int)(8 * scale);
+		int cols = 8 * (int)scale;
 
-		t_atlas_setup();
-		/* 'A' (65: row 4, column 1): glyph row r holds 10 + r */
-		for (r = 0; r < 8; r++)
+		t_atlas_setup(zoom);
+		/* 'A': its row r holds 10 + r */
+		for (r = 0; r < 8 * zoom; r++)
 		{
-			memset(t_atlas.pixels + (4 * 8 + r) * T_ATLAS + 8,
-				10 + r, 8);
+			memset(t_glyphrow('A', r, zoom), 10 + r, 8 * zoom);
 		}
 
-		RE_Draw_CharScaled(0, 0, 65, scales[i]);
+		RE_Draw_CharScaled(0, 0, 'A', scale);
 
-		/* drawn row v shows glyph row (int)(v / scale), not v / iscale */
+		/* drawn row v shows atlas row (int)(v * zoom / scale), not
+		   v * zoom / iscale */
 		for (v = 0; v < rows; v++)
 		{
 			for (u = 0; u < cols; u++)
 			{
 				T_EQ_INT(t_buffer[v * T_BUF_W + u],
-					10 + (int)(v / scales[i]));
+					10 + (int)(v * zoom / scale));
 			}
 		}
 	}
@@ -655,18 +676,17 @@ TEST(sw_draw_charscaled_integer_scales_draw_each_glyph_pixel_scaled)
 
 	for (s = 1; s <= 8; s++)
 	{
-		t_atlas_setup();
-		/* every pixel of the glyph for 'A' (65: row 4, column 1) distinct */
+		t_atlas_setup(1);
+		/* every pixel of the glyph for 'A' distinct */
 		for (v = 0; v < 8; v++)
 		{
 			for (u = 0; u < 8; u++)
 			{
-				t_atlas.pixels[(4 * 8 + v) * T_ATLAS + 8 + u] =
-					(byte)(10 + v * 8 + u);
+				t_glyphrow('A', v, 1)[u] = (byte)(10 + v * 8 + u);
 			}
 		}
 
-		RE_Draw_CharScaled(0, 0, 65, (float)s);
+		RE_Draw_CharScaled(0, 0, 'A', (float)s);
 
 		/* the column is the unchanged 16.16 step, truncated as it
 		   always was (at scale 3 the step is 21845, so the third
@@ -684,10 +704,18 @@ TEST(sw_draw_charscaled_integer_scales_draw_each_glyph_pixel_scaled)
 	}
 }
 
-TEST(sw_draw_charscaled_refuses_a_scale_that_is_not_finite)
+/*
+ * NaN, the infinities and 1e30 are undefined in (int)scale: arm64 gives
+ * them values that draw nothing by luck, so without the check they fail
+ * under UBSAN=1 alone. 268435424 (the float below 2^28) converts, and
+ * without the check it draws: iscale times the atlas size wraps, and the
+ * row it samples is above the atlas.
+ */
+TEST(sw_draw_charscaled_refuses_a_scale_that_is_not_finite_or_too_large)
 {
 	static const float bad[] = {
-		0.0f, 0.5f, -1.0f, -INFINITY, INFINITY, NAN, 1e30f
+		0.0f, 0.5f, -1.0f, -INFINITY, INFINITY, NAN, 1e30f,
+		268435424.0f
 	};
 	size_t i;
 
@@ -695,7 +723,7 @@ TEST(sw_draw_charscaled_refuses_a_scale_that_is_not_finite)
 	{
 		static const pixel_t zero[T_BUF_W * T_BUF_H];
 
-		t_atlas_setup();
+		t_atlas_setup(1);
 		RE_Draw_CharScaled(0, 0, 'A', bad[i]);
 		T_CHECK(memcmp(t_buffer, zero, sizeof(t_buffer)) == 0);
 		T_EQ_INT(t_damaged, 0);
