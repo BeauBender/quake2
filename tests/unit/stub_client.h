@@ -26,6 +26,7 @@ typedef struct
 	int chars;        /* Draw_CharScaled calls */
 	int pics;         /* Draw_PicScaled calls */
 	int strings;      /* DrawStringScaled calls */
+	float col_scale;  /* the scale of the last Draw_PicScaledCol */
 	int begins;       /* R_BeginFrame calls */
 	int ends;         /* R_EndFrame calls */
 	int ents;         /* V_AddEntity calls */
