@@ -2475,9 +2475,9 @@ t486_frame(t486_when_t when, qboolean drawn)
 
 			Cbuf_Execute();
 
-			/* CL_SendCmd, without the moves */
-			if ((cls.state == ca_active) ||
-				((cls.state == ca_connected) && cls.netchan.message.cursize))
+			/* CL_SendCmd, without the moves, and without the second that
+			   a client with nothing to say waits */
+			if (cls.state >= ca_connected)
 			{
 				Netchan_Transmit(&cls.netchan, 0, NULL);
 			}
@@ -2562,7 +2562,7 @@ t486_setup(void)
 }
 
 /* The demo loop, a demo with no next one, whose end stops the server, and a
-   level, whose connect message is as easily interrupted. */
+   level, whose connect message can be interrupted as well. */
 static const char *const t486_plays[] = { "d1", "demomap t486a.dm2", "map t272ok" };
 
 /* The line comes at one moment of what plays. In the end the level is up and
