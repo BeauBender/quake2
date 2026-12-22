@@ -701,39 +701,82 @@ TEST(cvar_saved_value_counts_as_a_servers)
 
 /* FIX454: a value that the engine read out of a cvar and writes back later
    has the owner that it had when it was read, whatever was written between
-   and whichever line runs. */
+   and whichever line runs: the player's, none, or a server's. Only where the
+   cvar holds that very text already does its owner stay. */
 TEST(cvar_set_back_keeps_the_owner)
 {
-	int i;
+	static const struct
+	{
+		qboolean by_server;        /* whose the text was when it was read */
+		const char *server, *player; /* written since, in this order */
+		qboolean server_after;
+	} rows[] = {
+		{ false, NULL, NULL, false },
+		{ false, NULL, "set t_cs_back own\n", false },
+		{ false, "set t_cs_back theirs\n", NULL, false },
+		{ true, NULL, NULL, true },
+		{ true, NULL, "set t_cs_back own\n", true },
+		{ true, "set t_cs_back theirs\n", NULL, true },
+		/* the cvar holds the text already: whoever wrote it last has it */
+		{ false, "set t_cs_back t_cs_probe\n", NULL, true },
+		{ true, NULL, "set t_cs_back own\nset t_cs_back t_cs_probe\n", false },
+	};
+	int i, line;
 
 	cs_setup();
 	Cmd_AddCommand("t_cs_setback", T_CsSetBack_f);
 
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
 	{
-		qboolean by_server;
+		for (line = 0; line < 3; line++)
+		{
+			player_line("set t_cs_back before\n");
 
-		/* the server's, although the player has written the cvar since */
-		player_line("set t_cs_back own\n");
-		server_line("set t_cs_back t_cs_probe\n");
-		by_server = Cvar_ServerWrote("t_cs_back");
-		player_line("set t_cs_back own\n");
-		T_CHECK(by_server && !Cvar_ServerWrote("t_cs_back"));
+			if (rows[i].by_server)
+			{
+				server_line("set t_cs_back read\n");
+			}
 
-		cs_back_server = by_server;
-		i ? Cvar_SetBack("t_cs_back", "t_cs_probe", by_server) : player_line("t_cs_setback\n");
-		T_EQ_STR(Cvar_VariableString("t_cs_back"), "t_cs_probe");
-		T_CHECK(Cvar_ServerWrote("t_cs_back"));
+			T_EQ_INT(Cvar_ServerWrote("t_cs_back"), rows[i].by_server);
+			cs_back_server = rows[i].by_server;
 
-		/* the player's stays the player's */
-		player_line("set t_cs_back other\n");
-		by_server = Cvar_ServerWrote("t_cs_back");
-		T_CHECK(!by_server);
-		player_line("set t_cs_back own\n");
-		cs_back_server = by_server;
-		i ? Cvar_SetBack("t_cs_back", "t_cs_probe", by_server) : player_line("t_cs_setback\n");
-		T_EQ_STR(Cvar_VariableString("t_cs_back"), "t_cs_probe");
-		T_CHECK(!Cvar_ServerWrote("t_cs_back"));
+			if (rows[i].server)
+			{
+				server_line(rows[i].server);
+			}
+
+			if (rows[i].player)
+			{
+				player_line(rows[i].player);
+			}
+
+			switch (line)
+			{
+				case 0:
+					T_CsSetBack_f();
+					break;
+				case 1:
+					player_line("t_cs_setback\n");
+					break;
+				case 2:
+					server_line("t_cs_setback\n");
+					break;
+			}
+
+			T_EQ_STR(Cvar_VariableString("t_cs_back"), "t_cs_probe");
+
+			if (Cvar_ServerWrote("t_cs_back") != rows[i].server_after)
+			{
+				t_fail(__FILE__, __LINE__, "row %d, line %d: the value is %s", i, line,
+					rows[i].server_after ? "the player's" : "a server's");
+			}
+
+			/* the write is over: the next one is its own line's */
+			player_line("set t_cs_next 1\nset t_cs_next 2\n");
+			T_CHECK(!Cvar_ServerWrote("t_cs_next"));
+			server_line("set t_cs_next 3\n");
+			T_CHECK(Cvar_ServerWrote("t_cs_next"));
+		}
 	}
 
 	Cmd_RemoveCommand("t_cs_setback");

@@ -1887,3 +1887,118 @@ PO_CHILD(cmd_secret_config_files_do_the_rest)
 
 	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
 }
+
+/* The player's game directory waits for the next game, and then a message or
+   a line names one while a game or a demo runs here: the next level of the
+   player's own game does. Where it names the directory in force, or the one
+   that waits, nothing of a server's is left: the name is the player's, and
+   their files run with the player's full rights. Another name is a server's,
+   and the files are held. */
+static const struct
+{
+	int state;
+	const char *names[2]; /* of connect messages */
+	const char *line;     /* a server's */
+	qboolean server;
+} sc_waits[] = {
+	{ ss_game, { "" }, NULL, false },
+	{ ss_demo, { "" }, NULL, false },
+	{ ss_game, { "t_mod" }, NULL, false },
+	{ ss_demo, { "t_mod" }, NULL, false },
+	{ ss_game, { NULL }, "set game baseq2\n", false },
+	{ ss_game, { NULL }, "game t_mod\n", false },
+	{ ss_demo, { "t_other" }, NULL, true },
+	{ ss_demo, { "t_other", "" }, NULL, true },
+	{ ss_game, { NULL }, "game t_other\n", true },
+};
+
+#define SC_WAITS_N ((int)(sizeof(sc_waits) / sizeof(sc_waits[0])))
+
+/* arg: the row, and whether the next game or the end of the connection comes */
+static void
+sc_waits_child(void *arg)
+{
+	const int row = *(const int *)arg / 2, next = *(const int *)arg % 2;
+	const char *text;
+	int i;
+
+	po_host(0);
+	Cmd_AddCommand("t_latched", T_ScLatched_f);
+	sc_config("set t_got $rcon_password\n");
+	Com_SetServerState(sc_waits[row].state);
+	run_player("game t_mod\n");
+
+	for (i = 0; i < 2 && sc_waits[row].names[i]; i++)
+	{
+		po_server_names(sc_waits[row].names[i]);
+	}
+
+	if (sc_waits[row].line)
+	{
+		run_server(sc_waits[row].line);
+	}
+
+	T_EQ_STR(Cvar_VariableString("game"), "");
+	T_EQ_INT(Cvar_ServerWrote("game"), sc_waits[row].server);
+	cls.state = ca_active;
+	sc_sent(&text);
+	run_player("rcon t_a $game\n");
+	T_EQ_INT(sc_sent(&text), !sc_waits[row].server);
+
+	if (next)
+	{
+		run_player("t_latched\n"); /* map */
+	}
+	else
+	{
+		Com_SetServerState(0);
+		cls.state = ca_connected;
+		CL_Disconnect();
+		T_EQ_STR(Cvar_VariableString("game"), "t_mod");
+		T_CHECK(!Cvar_ServerWrote("game"));
+	}
+
+	T_EQ_STR(Cvar_VariableString("t_got"), "");
+	sc_run_waiting();
+	T_CONSOLE_HAS("execing autoexec.cfg.\n");
+
+	if (strcmp(Cvar_VariableString("t_got"), sc_waits[row].server ? "" : PO_RCON))
+	{
+		t_fail(__FILE__, __LINE__, "row %d, %s: the files ran %s", row, next ? "the next game" : "the end",
+			sc_waits[row].server ? "with the player's rights" : "held");
+	}
+}
+
+TEST(cmd_secret_players_choice_over_a_level_change)
+{
+	int i;
+
+	for (i = 0; i < SC_WAITS_N * 2; i++)
+	{
+		po_child(sc_waits_child, &i);
+	}
+
+	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+}
+
+/* as M_FieldToCvar and PlayerConfig_MenuClose */
+static void
+T_ScBack_f(void)
+{
+	Cvar_SetBack("name", "typed", false);
+}
+
+/* A server's line that closes a menu does not make the player's text its
+   own: it is saved. */
+PO_CHILD(cmd_secret_text_put_back_in_a_servers_line)
+{
+	po_host(0);
+	Cvar_Get("name", "", CVAR_ARCHIVE);
+	Cmd_AddCommand("t_back", T_ScBack_f);
+	run_player("set name mine\n");
+	run_server("t_back\n");
+	T_EQ_STR(Cvar_VariableString("name"), "typed");
+	T_CHECK(!Cvar_ServerWrote("name"));
+	Cvar_WriteVariables(va("%s/t_po_out.cfg", FS_Gamedir()));
+	T_CHECK(strstr(po_file_text("t_po_out.cfg"), "set name \"typed\"") != NULL);
+}

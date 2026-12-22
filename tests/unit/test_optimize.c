@@ -1577,12 +1577,16 @@ TEST(optimize_run_with_a_demos_text)
 }
 
 /* the run puts timedemo back with its owner: a server's value stays the server's after the player's run, and the
-   player's own stays the player's (FIX454) */
+   player's own stays the player's, whether the run ends in the player's line, in none or in a server's, and also when a
+   server's line has written timedemo during the run (FIX454) */
 TEST(optimize_timedemo_put_back_keeps_its_owner)
 {
-	for (int server = 0; server < 2; server++)
+	for (int way = 0; way < 12; way++)
 	{
+		const int server = way & 1, over = way & 2, end = way / 4;
+
 		Fresh();
+		Cmd_AddCommand("t_optend", Optimize_DemoEnd);
 		if (server)
 		{
 			Server("set timedemo \"a b\"\n");
@@ -1594,9 +1598,29 @@ TEST(optimize_timedemo_put_back_keeps_its_owner)
 		Player("optimize run mine\n");
 		T_EQ_STR(Cvar_VariableString("timedemo"), "1");
 		T_CHECK(!Cvar_ServerWrote("timedemo"));
-		Player("optimize cancel\n");
+		if (over)
+		{
+			Server("set timedemo 5\n");
+		}
+		switch (end)
+		{
+			case 0:
+				Player("optimize cancel\n");
+				break;
+			case 1:
+				Optimize_DemoEnd();
+				break;
+			case 2:
+				Server("t_optend\n");
+				break;
+		}
+		T_EQ_INT(Optimize_Running(), 0);
 		T_EQ_STR(Cvar_VariableString("timedemo"), "a b");
-		T_EQ_INT(Cvar_ServerWrote("timedemo"), server);
+		if (Cvar_ServerWrote("timedemo") != server)
+		{
+			t_fail(__FILE__, __LINE__, "way %d: timedemo is %s", way, server ? "the player's" : "a server's");
+		}
+		Cmd_RemoveCommand("t_optend");
 		Player("set timedemo 0\n");   /* the mark goes with the player's write */
 		Restore();
 	}

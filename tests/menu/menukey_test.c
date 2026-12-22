@@ -112,6 +112,16 @@ Key_KeynumToString(int k)
 
 /* cmdparser.c's rule, which tests/unit/test_cmd_playeronly.c holds */
 size_t Cmd_NameSpan(const char *n) { return strcspn(n, ";\"\n"); }
+/* the engine's rule: a blank is a byte that is no more than one with a signed char */
+qboolean
+Cmd_NameIsWord(const char *n)
+{
+	while ((signed char)*n > ' ' && !strchr("$;\"", *n))
+	{
+		n++;
+	}
+	return !*n;
+}
 
 /* TASK332: the optimizer's run as optimize.c says, and its screen's openings */
 static int opt_running, opt_menu_running, optres_shown;
@@ -776,6 +786,30 @@ test_text_written_back(void)
 		snprintf(want, sizeof(want), "hostname=text %s\n", who);
 		CHECK(!strcmp(written, want));
 		M_ForceMenuOff();
+	}
+
+	/* the names of a model and a skin are those of files, which a server can send: one with a '$' or a blank in it,
+	   or a model whose name is no single word to a line, is a server's */
+	static const struct { char mdl[16], img[16]; const char *who; } skins[] = {
+		{ "male", "gr-unt_1", "player" }, { "male", "$t", "server" }, { "male", "a$t", "server" },
+		{ "male", "a t", "server" }, { "$t", "grunt", "server" }, { "a t", "grunt", "server" },
+		{ "a\tt", "grunt", "server" }, { "a\xc3\xa9t", "grunt", "server" }, { "male", "a\xc3\xa9t", "player" },
+	};
+
+	for (size_t i = 0; i < sizeof(skins) / sizeof(skins[0]); i++)
+	{
+		cvar_server = false;
+		written[0] = '\0';
+		M_Menu_PlayerConfig_f();
+		models[0] = (char *)skins[i].mdl;
+		imgs[0] = (char *)skins[i].img;
+		s_modelname.data = models;
+		s_skinnames[0].data = imgs;
+		s_modelname.num = s_skinnames[0].num = 1;
+		M_ForceMenuOff();
+		s_modelname.num = s_skinnames[0].num = 0;
+		snprintf(want, sizeof(want), "name=text player\nskin=%s/%s %s\n", skins[i].mdl, skins[i].img, skins[i].who);
+		CHECK(!strcmp(written, want));
 	}
 
 	cvar_text = "";
