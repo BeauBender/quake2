@@ -402,7 +402,7 @@ slow_view(void *arg)
 	};
 	refdef_t view = { .width = 656, .height = 48, .fov_x = 90, .fov_y = 8 };
 	vec3_t moved = { 0 }, turned = { 0 };   /* since every value was written */
-	int i, frame, n, whole;
+	int i, frame, n, whole, some;
 
 	(void)arg;
 	begin_world(656, 48);
@@ -410,6 +410,11 @@ slow_view(void *arg)
 	for (i = 0; i < (int)(sizeof(steps) / sizeof(steps[0])); i++)
 	{
 		stand(&view);
+
+		/* So many frames are kept after a whole one: the last is that many
+		   steps from it, and the one before, a step less, may have written
+		   values on its other side for all the rule knows. */
+		some = (1 / Q_max(VectorLength(steps[i][0]), VectorLength(steps[i][1])) + 1) / 2;
 
 		for (frame = whole = 0; frame < 1000 && !t_failures(); frame++)
 		{
@@ -429,25 +434,70 @@ slow_view(void *arg)
 			}
 		}
 
-		T_CHECK(whole <= 500);          /* and not in every frame */
+		T_CHECK(whole <= 1000 / (some + 1) + 1);        /* at most every second */
 		VectorClear(moved);
 		VectorClear(turned);
 	}
 }
 
+/* Frames from places at random, up to a unit apart on each axis and as many
+   degrees. Two of three have a particle, so frames that keep values write
+   some too: no value is used further away than a unit or a degree from the
+   place of the frame that wrote it last. */
+static void
+wandering_view(void *arg)
+{
+	static int writer[656 * 48];
+	static refdef_t at[600];
+	particle_t dot = { .origin = { 40, 0, 0 }, .color = 1, .alpha = 1 };
+	int i, frame, keeps, some = 0, far = 0;
+	vec3_t moved, turned;
+
+	(void)arg;
+	begin_world(656, 48);
+
+	for (frame = 0; frame < 600; frame++, some += keeps)
+	{
+		at[frame] = (refdef_t){ .width = 656, .height = 48, .fov_x = 90, .fov_y = 8,
+			.vieworg = { frandk(), frandk(), frandk() }, .viewangles = { frandk(), frandk(), frandk() },
+			.particles = &dot, .num_particles = frame % 3 != 0 };
+		memset(d_pzbuffer, 0x80, sizeof(writer));       /* less than any depth */
+		RE_RenderFrame(&at[frame]);
+
+		for (i = keeps = 0; i < 656 * 48; i++)
+		{
+			writer[i] = (d_pzbuffer[i] != (int)0x80808080) ? frame : writer[i];
+			keeps |= writer[i] != frame;
+			VectorSubtract(at[frame].vieworg, at[writer[i]].vieworg, moved);
+			VectorSubtract(at[frame].viewangles, at[writer[i]].viewangles, turned);
+			far += VectorLength(moved) > 1 || VectorLength(turned) > 1;
+		}
+	}
+
+	T_EQ_INT(far, 0);
+	T_CHECK(some >= 60);
+}
+
 /* The first frame of the world from another place, after a model view in a
-   menu and in a new map, each after a view that stood still. */
+   menu, in a new map, and through the surface of lava, up and down by half a
+   unit, each after a view that stood still. The lava is a detail brush, so
+   its cluster is that of the air. */
 static void
 jumping_view(void *arg)
 {
+	static cplane_t surface = { .normal = { 0, 0, 1 }, .dist = 8.25f };
+	static mleaf_t lava = { .contents = CONTENTS_LAVA };
+	mnode_t node = { .contents = CONTENTS_NODE, .plane = &surface,
+		.children = { (mnode_t *)&leaf, (mnode_t *)&lava } };
 	refdef_t view = small_view, model = small_view;
 	int i;
 
 	(void)arg;
 	begin_world(1280, 720);
+	r_worldmodel->nodes = &node;
 	stand(&view);
 
-	for (i = 0; i < 5; i++)
+	for (i = 0; i < 7; i++)
 	{
 		switch (i)
 		{
@@ -456,6 +506,8 @@ jumping_view(void *arg)
 			case 2: break;                  /* a model view from its own place */
 			case 3: model = view; break;    /* and from the world's */
 			case 4: R_NewMap(); break;
+			case 5: view.vieworg[2] += 0.5f; break;
+			case 6: view.vieworg[2] -= 0.5f; break;
 		}
 
 		if (i == 2 || i == 3)
@@ -510,6 +562,33 @@ distance(refdef_t *view)
 	RE_RenderFrame(view);
 	z = d_pzbuffer[(view->y + view->height / 2) * vid_buffer_width + view->x + view->width / 2];
 	return (z > 0) ? (int)(32768.0f / z + 0.5f) : 0;
+}
+
+/* The view goes 0.9 units, or degrees, to one side of the place that every
+   value was written from, and then as far to its other side. The particle
+   was over the middle, so the first step writes the values there again. */
+static void
+back_and_forth(void *arg)
+{
+	static const float steps[] = { 0, 0, 0, 0.9f, -0.9f, -0.9f };
+	static const int want[][6] = { { 64, 64, 32, 63, 65, 65 }, { 64, 64, 32, 0, 64, 64 } };
+	particle_t dot = { .origin = { 40, 8, 8 }, .color = 1, .alpha = 1 };
+	entity_t ent;
+	refdef_t view = wall_view(&ent);
+	int i;
+
+	(void)arg;
+	view.particles = &dot;
+
+	for (i = 0; i < 12; i++)
+	{
+		/* for the turn, the wall ends 0.3 degrees left of the middle */
+		ent.origin[1] = (i < 6) ? 8 : -23.67f;
+		view.vieworg[0] = 8 + ((i < 6) ? steps[i] : 0);
+		view.viewangles[YAW] = (i < 6) ? 0 : steps[i - 6];
+		view.num_particles = i % 6 == 2;
+		T_EQ_INT(distance(&view), want[i / 6][i % 6]);
+	}
 }
 
 /* The tables of the edges and of the surfaces are too short for the wall in
@@ -568,7 +647,7 @@ moving_door(void *arg)
 	T_EQ_INT(distance(&view), 0);
 }
 
-/* What a view that stands still writes from the third frame on: the rows
+/* What a view that stands still writes from the second frame on: the rows
    that a particle covered in the frame before, as before FIX465. The wall
    stands still too. A buffer up to 640 wide keeps nothing, as before. */
 static void
@@ -586,7 +665,7 @@ still_view(void *arg)
 	for (i = 0; i < 8; i++)
 	{
 		n = SMALL - kept(&view);
-		T_CHECK(i == 1 || n == ((i == 0) ? SMALL : 6 * 1152));
+		T_EQ_INT(n, (i == 0) ? SMALL : 6 * 1152);
 	}
 
 	view = (refdef_t){ .width = 640, .height = 48, .fov_x = 90, .fov_y = 9 };
@@ -831,6 +910,14 @@ TEST(soft_depth_follows_a_slow_view)
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(slow_view, NULL, out, sizeof(out)), 0);
+}
+
+TEST(soft_depth_follows_a_view_that_goes_back_and_forth)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(back_and_forth, NULL, out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(wandering_view, NULL, out, sizeof(out)), 0);
 }
 
 TEST(soft_depth_is_written_before_a_jump_is_drawn)
