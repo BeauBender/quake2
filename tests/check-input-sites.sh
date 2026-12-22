@@ -1,7 +1,7 @@
 #!/bin/sh
 # Invariant (TASK344): the call sites in src/client/input/sdl3.c that apply
-# the unit-tested rules of TASK330, TASK278, FIX374, TASK333 and FIX376 stay
-# in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
+# the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376 and
+# TASK335 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
 # are held here, as source rules over the real file, in the manner of
 # tests/check-keyboard-sites.sh (which holds cl_keyboard.c). Each rule reads
 # the comment-stripped, whitespace-collapsed body of the function that holds
@@ -41,7 +41,12 @@
 #     "if (1 == 2)", "while (0)", a listed guard (a "#ifdef YQ2_INPUT_PROBE",
 #     say) moved around a site, an "#else" branch of a listed guard, a call
 #     made unreachable by a branch, and so on. The guard rules in 3 and 4
-#     hold the two iOS sites' "#if" exactly.
+#     hold the two iOS sites' "#if" exactly;
+#  8. TASK335: IN_TouchShown reads in_touch and gives it to Touch_SetOn and
+#     Touch_Shown, and IN_TouchAttach has no "!in_touch->", so a switch
+#     needs no restart; the gamepad button case of IN_Update gives the Start
+#     button of the touch pad, and of no other controller, to
+#     IN_TouchMenuKey (ingate.c, unit-tested) with in_touch, and leaves.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -135,7 +140,7 @@ has() {
 
 id='[A-Za-z_][A-Za-z0-9_]*'
 # the functions whose bodies the rules read (rule 0)
-held_fns='IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init'
+held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init'
 # the guard that compiles the iOS sites in: a different condition (#if 0,
 # #ifdef NEVER_DEFINED) compiles them out
 ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
@@ -268,6 +273,23 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	done < "${tmpd:?}/unlisted"
 
+	# 8. TASK335: in_touch is read there on every use, and nothing at the start depends on it
+	b=$(body "$f" IN_TouchShown)
+	if ! has "$b" "const int on ?= ?in_touch ?-> ?value ?!= ?0 ?;.*Touch_SetOn ?\( ?&touch ?, ?on ?\) ?;.*Touch_Shown ?\( ?on ?,"; then
+		echo "check-input-sites: IN_TouchShown does not read in_touch and give it to Touch_SetOn and Touch_Shown"
+		bad=1
+	fi
+	b=$(body "$f" IN_TouchAttach)
+	if has "$b" '! ?in_touch ?->'; then
+		echo "check-input-sites: IN_TouchAttach depends on in_touch being on: a switch would need a restart"
+		bad=1
+	fi
+	b=$(body "$f" IN_Update)
+	if ! has "$b" "case SDL_EVENT_GAMEPAD_BUTTON_DOWN ?: ?\{ ?unsigned char $id ?= ?$id ?\. ?gbutton ?\. ?button ?; ?if ?\( ?$id ?== ?SDL_GAMEPAD_BUTTON_START ?&& ?touch_in_use ?\) ?\{ ?IN_TouchMenuKey ?\( ?in_touch ?-> ?value ?!= ?0 ?, ?$id ?\. ?type ?== ?SDL_EVENT_GAMEPAD_BUTTON_DOWN ?\) ?; ?break ?; ?\}"; then
+		echo "check-input-sites: IN_Update does not first give the touch pad's Start button to IN_TouchMenuKey with in_touch, and break"
+		bad=1
+	fi
+
 	return $bad
 }
 
@@ -307,6 +329,14 @@ mutant shown-event-gone '/^IN_TouchEvent(/,/^}/s/IN_TouchShown();//'
 mutant shown-overlay-gone '/^IN_TouchOverlay(/,/^}/s/IN_TouchShown();//'
 mutant shown-send-gone '/^IN_TouchSend(/,/^}/s/IN_TouchShown();//'
 mutant shown-overlay-late '/^IN_TouchOverlay(/,/^}/{s/^\tIN_TouchShown();$/\t;/;s/^\(\t.*Touch_Drawables(.*\)$/\1 IN_TouchShown();/;}'
+mutant switch-not-read '/^IN_TouchShown(/,/^}/s/in_touch->value != 0/1/'
+mutant switch-not-applied '/^IN_TouchShown(/,/^}/s/Touch_SetOn(&touch, on);/;/'
+mutant switch-not-shown '/^IN_TouchShown(/,/^}/s/Touch_Shown(on,/Touch_Shown(1,/'
+mutant switch-at-start '/^IN_TouchAttach(/,/^}/s/^\t\(SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");\)$/\tif (!in_touch->value) return; \1/'
+mutant menu-button-plain '/^IN_Update(/,/^}/s/IN_TouchMenuKey(in_touch->value != 0, /IN_KeyEvent(K_ESCAPE, /'
+mutant menu-button-switch-not-read '/^IN_Update(/,/^}/s/IN_TouchMenuKey(in_touch->value != 0, /IN_TouchMenuKey(1, /'
+mutant menu-button-any-pad '/^IN_Update(/,/^}/s/if (btn == SDL_GAMEPAD_BUTTON_START && touch_in_use)/if (btn == SDL_GAMEPAD_BUTTON_START)/'
+mutant menu-button-falls-through '/^IN_Update(/,/^}/{/IN_TouchMenuKey(/{n;s/break;/;/;};}'
 mutant mouse-touch-hint-gone '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/;/'
 mutant mouse-touch-hint-on '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");/'
 mutant pointer-no-release '/^IN_PointerEvent(/,/^}/s/IN_KeyEvent(K_MOUSE1 + i, false, true);/;/'

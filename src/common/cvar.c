@@ -416,6 +416,7 @@ static const char *const cvar_playeronly[] = {
 	"nextserver",
 	"nextdemo",
 	"vid_preset_saved",   /* TASK354: the player's values "restore" writes back, archived */
+	"s_sdldriver",        /* FIX408: "disk" writes an unbounded sdlaudio.raw */
 };
 
 static qboolean
