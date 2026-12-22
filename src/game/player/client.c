@@ -1264,19 +1264,25 @@ SelectSpawnPoint(const edict_t *ent, vec3_t origin, vec3_t angles)
 		{
 			edict_t *coopspot = NULL;
 
-			/* the second and the third player share the
-			   first one, the others have the player start */
-			while ((index < 3) &&
+			/* A map from the console: each player takes the next
+			   one. With a way in that no coop start knows, the
+			   second and the third player share the first one and
+			   the fourth has the player start. */
+			if (game.spawnpoint[0])
+			{
+				index = (index < 3) ? 1 : 0;
+			}
+
+			while ((index > 0) &&
 				((coopspot = G_Find(coopspot, FOFS(classname), "info_player_coop")) != NULL))
 			{
 				vec3_t d;
 
 				VectorSubtract(coopspot->s.origin, spot->s.origin, d);
 
-				if (VectorLength(d) < 550)
+				if ((VectorLength(d) < 550) && (--index == 0))
 				{
 					spot = coopspot;
-					break;
 				}
 			}
 		}

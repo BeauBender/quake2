@@ -1656,6 +1656,9 @@ t472_coop(const char *name, int players, const char *ents, const char *want)
 #define T472_START(name, x) \
 	"{\n\"classname\" \"info_player_coop\"\n\"targetname\" \"" name "\"\n\"origin\" \"" x " 0 32\"\n}\n"
 
+#define T494_PLAYER_B \
+	"{\n\"classname\" \"info_player_start\"\n\"targetname\" \"b\"\n\"origin\" \"0 0 32\"\n}\n"
+
 /* Three starts within 550 units, and one that is too far in between. */
 #define T494_NEAR T472_START("a", "500") T472_START("a", "600") T472_START("a", "400") T472_START("a", "300")
 
@@ -1684,9 +1687,9 @@ TEST(game_coop_starts)
 	t472_coop("one of their own", 4, T494_NEAR, "0, 500, 400, 300");
 
 	t472_way = "$b";
-	t472_coop("the names fit the way in", 4, T494_NEAR T472_START("b", "200") T472_START("b", "700")
-		T472_START("b", "-300"), "0, 200, 700, -300");
-	t472_coop("a way in that no start has", 4, T494_NEAR, "0, 500, 500, 0");
+	t472_coop("the names fit the way in", 4, T494_PLAYER_B T494_NEAR T472_START("b", "700")
+		T472_START("b", "200") T472_START("b", "-300"), "0, 700, 200, -300");
+	t472_coop("a way in that no start has", 4, T494_PLAYER_B T494_NEAR, "0, 500, 500, 0");
 	t472_way = "";
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
