@@ -2106,14 +2106,23 @@ endif
 # functions the savegame tables name, the SDL calls of the renderer).
 ifeq ($(YQ2_OSTYPE), Darwin)
 TEST_LDFLAGS := -Wl,-dead_strip
-# only the sanitizers' runtime asks for these, by name (FIX358)
-ifneq ($(ASAN)$(UBSAN),)
-TEST_LDFLAGS += -Wl,-u,___asan_default_options -Wl,-u,___ubsan_default_options
-endif
+TEST_SYM_PREFIX := _
 else
 TEST_CFLAGS += -ffunction-sections -fdata-sections
 TEST_LDFLAGS := -Wl,--gc-sections
+TEST_SYM_PREFIX :=
 endif
+
+# Functions that are looked up in the test binary by name at run time.
+# Nothing calls them, so the linker would drop them; each is a linker root.
+# - GetGameAPI: the dlsym of Sys_GetGameAPI, which test_sv_levelname.c
+#   answers with the test binary (FIX273)
+# - the two default options: the sanitizers' runtime (FIX358)
+TEST_ROOTS := GetGameAPI
+ifneq ($(ASAN)$(UBSAN),)
+TEST_ROOTS += __asan_default_options __ubsan_default_options
+endif
+TEST_LDFLAGS += $(foreach s,$(TEST_ROOTS),-Wl,-u,$(TEST_SYM_PREFIX)$(s))
 
 TEST_SRCS := $(sort $(wildcard tests/unit/*.c))
 TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SERVER_OBJS_))) \
