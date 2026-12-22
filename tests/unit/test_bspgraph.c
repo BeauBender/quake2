@@ -2399,8 +2399,11 @@ TEST(bspcheck_records_have_no_alignment)
 	P_RECORD(dnode_t, 28);
 	P_RECORD(texinfo_t, 76);
 	P_RECORD(dedge_t, 4);
+	P_RECORD(dsurfedge_t, 4);
 	P_RECORD(dface_t, 20);
 	P_RECORD(dleaf_t, 28);
+	P_RECORD(dleafface_t, 2);
+	P_RECORD(dleafbrush_t, 2);
 	P_RECORD(dbrushside_t, 4);
 	P_RECORD(dbrush_t, 12);
 	P_RECORD(dvis_t, 68);
