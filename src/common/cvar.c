@@ -972,6 +972,37 @@ Cvar_SetValue(const char *var_name, float value)
 }
 
 /*
+ * A value the cvar had before, with the one who had written it, a server's
+ * line (servers) or not: unlike Cvar_Set also inside a line, whose source is
+ * not the writer (TASK335). A write that was refused, or that waits latched,
+ * changes no owner.
+ */
+void
+Cvar_PutBack(const char *var_name, const char *value, qboolean servers)
+{
+	const cvar_t *var = Cvar_Set(var_name, value);
+	cvar_servermark_t **found, *m;
+
+	if (!var || strcmp(var->string, value))
+	{
+		return;
+	}
+
+	found = Cvar_FindServerMark(var->name);
+
+	if (found && !servers)
+	{
+		m = *found;
+		*found = m->next;
+		Cvar_FreeServerMark(m);
+	}
+	else if (!found && servers)
+	{
+		Cvar_AddServerMark(var->name);
+	}
+}
+
+/*
  * Cvar_Set for a value the player chose in a menu (FIX426). A key press
  * runs outside any line, where Cvar_Set keeps the mark of a server that
  * wrote the cvar (Cvar_NoteWriter), and config.cfg would not hold the
@@ -986,21 +1017,13 @@ Cvar_SetValue(const char *var_name, float value)
 void
 Cvar_SetByPlayer(const char *var_name, const char *value)
 {
-	const cvar_t *var = Cvar_Set(var_name, value);
-	cvar_servermark_t **found, *m;
-
-	if (!var || Cmd_ExecutingLine() || strcmp(var->string, value))
+	if (Cmd_ExecutingLine())
 	{
-		return;
+		Cvar_Set(var_name, value);
 	}
-
-	found = Cvar_FindServerMark(var->name);
-
-	if (found)
+	else
 	{
-		m = *found;
-		*found = m->next;
-		Cvar_FreeServerMark(m);
+		Cvar_PutBack(var_name, value, false);
 	}
 }
 

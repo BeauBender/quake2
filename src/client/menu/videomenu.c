@@ -40,6 +40,7 @@ extern void M_ForceMenuOff(void);
 extern const char *Default_MenuKey(menuframework_s *m, int key);
 extern void Default_MenuDraw(menuframework_s *m);
 extern void M_Menu_UpscaleTextures_f(void);   /* menu.c: the upscale textures page (TASK124) */
+void M_Menu_Video_f(void);
 
 static cvar_t *r_mode;
 static cvar_t *vid_displayindex;
@@ -522,22 +523,49 @@ static char s_leave_renderer[32];	/* the renderer that the restart starts again;
 static qboolean s_leave_servers;	/* a server chose it */
 static qboolean s_video_open;	/* the video page is open, or under the page that is */
 static struct { const char *cvar, *label; float want; was_t old; } s_now;	/* a change for the renderer's next frame */
-static char s_said[192];	/* what was put back */
+static char s_said[384];	/* what was put back */
 static qboolean s_said_due;	/* and the player has not been told */
 
-/* what the lists that wait for "apply" show, and the cursor: kept while VID_MenuInit builds the pages again */
+/* the lists that wait, for "apply" or for the page to be left, where the player moved them (else -1), and the cursor:
+   kept while VID_MenuInit builds the pages again */
 typedef struct { int gfx, renderer, mode, fullscreen, cursor; } choices_t;
-static choices_t s_kept;
+static choices_t s_kept, s_built;	/* s_built: the lists as VID_MenuInit built them */
 static qboolean s_kept_on;
+
+/*
+ * TASK335 slice E: "apply" with another renderer, video mode or fullscreen
+ * is a try, for the picture may be gone with it. Once the renderer has
+ * restarted, a page asks whether to keep it (AskOpen), and whatever closes
+ * that page is a no, the end of its time too (VID_MenuTick); only its "keep"
+ * is a yes. After a no, and when the renderer did not start or did not take
+ * it (TryRefused), the three cvars are as the renderer ran with them before,
+ * each with its writer. Until the yes config.cfg gets those
+ * (VID_MenuHoldScreen).
+ */
+#define TRY_SECONDS 15
+typedef struct { char value[64]; qboolean servers; } screen_t;	/* one of the three, and whether a server wrote it */
+static screen_t s_ran[VIDSCREEN_NUM];	/* as the running renderer started with them */
+static struct
+{
+	enum { TRY_NONE, TRY_START, TRY_ASK } state;	/* START: the restart is asked for; ASK: the page is open */
+	screen_t old[VIDSCREEN_NUM];
+	char want[VIDSCREEN_NUM][64];
+	qboolean chosen[VIDSCREEN_NUM];	/* the items that the player changed */
+	char renderer[32];	/* the renderer that ran before */
+	int until;	/* cls.realtime at the end of the time; 0 before the page's first frame */
+} s_try;
 
 static int GfxChosen(void);
 static void GfxRule(void);
+static qboolean GfxLeave(void);
+static void PagesRefresh(void);
 
 static choices_t
 ChoicesKeep(void)
 {
-	return (choices_t){ GfxChosen(), s_renderer_list.curvalue, s_mode_list.curvalue, s_fs_box.curvalue,
-		s_ropts_menu.cursor };
+	return (choices_t){ GfxChosen(), (s_renderer_list.curvalue != s_built.renderer) ? s_renderer_list.curvalue : -1,
+		(s_mode_list.curvalue != s_built.mode) ? s_mode_list.curvalue : -1,
+		(s_fs_box.curvalue != s_built.fullscreen) ? s_fs_box.curvalue : -1, s_ropts_menu.cursor };
 }
 
 static qboolean
@@ -650,7 +678,7 @@ LeaveRestart(void)
 static void
 LeavePage(menuframework_s *page)
 {
-	qboolean restart = false;
+	qboolean restart = (page == &s_opengl_menu) && GfxLeave();
 
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
 	{
@@ -671,6 +699,10 @@ LeavePage(menuframework_s *page)
 	{
 		s_video_open = false;
 	}
+	else if (!restart)
+	{
+		PagesRefresh();   /* the video page under it: a cvar of the preset's may be another one now */
+	}
 }
 
 /* tells the player, in the menu; one in the game reads it when the video page is opened next */
@@ -684,11 +716,15 @@ SayDue(void)
 	}
 }
 
+/* labels: the items put back, each on a line; one more box before the last was read goes under its text */
 static void
 Say(const char *what, const char *labels)
 {
-	snprintf(s_said, sizeof(s_said), "%s\nThe old setting is back:%s", what, labels);
-	Com_Printf("%s\n", s_said);
+	const size_t n = s_said_due ? strlen(s_said) : 0;
+
+	snprintf(s_said + n, sizeof(s_said) - n, "%s%s%s%s", n ? "\n" : "", what,
+		labels[0] ? "\nThe old setting is back:" : "", labels);
+	Com_Printf("%s\n", s_said + n);
 	s_said_due = true;
 }
 
@@ -700,9 +736,9 @@ ChoicesBack(const choices_t *c)
 		s_gfx_list.curvalue = c->gfx;
 		GfxRule();
 	}
-	s_renderer_list.curvalue = c->renderer;
-	s_mode_list.curvalue = c->mode;
-	s_fs_box.curvalue = c->fullscreen;
+	s_renderer_list.curvalue = (c->renderer >= 0) ? c->renderer : s_renderer_list.curvalue;
+	s_mode_list.curvalue = (c->mode >= 0) ? c->mode : s_mode_list.curvalue;
+	s_fs_box.curvalue = (c->fullscreen >= 0) ? c->fullscreen : s_fs_box.curvalue;
 	s_ropts_menu.cursor = c->cursor;
 }
 
@@ -723,6 +759,11 @@ NowCheck(void)
 {
 	const char *cvar = s_now.cvar;
 
+	/* a line that draws, the loading plaque's say, would make what is put back its own: the next frame does it */
+	if (Cmd_ExecutingLine())
+	{
+		return;
+	}
 	s_now.cvar = NULL;
 	if (cvar && Differs(Cvar_VariableValue(cvar), s_now.want) && PutBack(cvar, s_now.old))
 	{
@@ -854,84 +895,262 @@ UiScaleChanged(void *unused)
 	PagesRefresh();
 }
 
-static void GfxSaveOnce(void);
-static qboolean GfxApply(int p);
+/* one of the three as it is now; the numbers in one spelling */
+static screen_t
+ScreenNow(int i)
+{
+	const char *cvar = VidRules_ScreenCvar(i);
+	screen_t s = { "", Cvar_ServerWrote(cvar) };
 
-/* "apply": the renderer, the mode, fullscreen and the preset; everything else is written as it changes */
+	Q_strlcpy(s.value, (i == VIDSCREEN_RENDERER) ? Cvar_VariableString(cvar) : va("%g", Cvar_VariableValue(cvar)),
+		sizeof(s.value));
+	return s;
+}
+
+/* whether the try still decides the cvar: a line of the player's since the page was opened is their newer choice */
+static qboolean
+TryHolds(int i)
+{
+	return s_try.state == TRY_START || (s_try.state == TRY_ASK &&
+		(Cvar_ServerWrote(VidRules_ScreenCvar(i)) || !strcmp(ScreenNow(i).value, s_try.want[i])));
+}
+
+/* the end of a try that is not kept; the caller restarts the renderer */
+static void
+ScreenBack(void)
+{
+	for (int i = 0; i < VIDSCREEN_NUM; i++)
+	{
+		if (TryHolds(i))
+		{
+			Cvar_PutBack(VidRules_ScreenCvar(i), s_try.old[i].value, s_try.old[i].servers);
+		}
+	}
+	s_try.state = TRY_NONE;
+}
+
+/* around the writing of config.cfg (CL_WriteConfiguration): a try that is not kept yet is not in it */
+void
+VID_MenuHoldScreen(qboolean hold)
+{
+	static screen_t now[VIDSCREEN_NUM];
+	static qboolean held[VIDSCREEN_NUM];
+
+	for (int i = 0; i < VIDSCREEN_NUM; i++)
+	{
+		if (hold && (held[i] = TryHolds(i)))
+		{
+			now[i] = ScreenNow(i);
+		}
+		if (held[i])
+		{
+			const screen_t *s = hold ? &s_try.old[i] : &now[i];
+
+			Cvar_PutBack(VidRules_ScreenCvar(i), s->value, s->servers);
+		}
+	}
+}
+
+/* "apply": the renderer, the mode and fullscreen, where the player moved the item; everything else is written as it
+   changes or as the page is left */
 static void
 ApplyChanges(void *unused)
 {
-	qboolean restart = false;
-	/* TASK354: a preset the player chose; their own values are kept first, before any item writes */
-	const int gfx = GfxChosen();
+	const choices_t c = ChoicesKeep();
+	const int moved[VIDSCREEN_NUM] = { c.renderer, c.mode, c.fullscreen };
+	char want[VIDSCREEN_NUM][64];
+	qboolean any = false;
 
-	if (gfx >= 0)
+	if (s_try.state != TRY_NONE)
 	{
-		GfxSaveOnce();
+		return;   /* selected twice before the restart */
+	}
+	for (int i = 0; i < VIDSCREEN_NUM; i++)
+	{
+		Q_strlcpy(want[i], ScreenNow(i).value, sizeof(want[i]));
+	}
+	/* the custom renderer, the list's last, has no name that the menu knows */
+	if (c.renderer >= 0 && c.renderer < numrenderer)
+	{
+		Q_strlcpy(want[VIDSCREEN_RENDERER], rendererlist[c.renderer].cvarstr, sizeof(want[0]));
+	}
+	if (c.fullscreen >= 0)
+	{
+		snprintf(want[VIDSCREEN_FULLSCREEN], sizeof(want[0]), "%i", c.fullscreen);
+	}
+	/* after the modes: auto, then custom; the fullscreen window has the size of the desktop */
+	if ((c.mode >= 0 || c.fullscreen >= 0) && !strcmp(want[VIDSCREEN_FULLSCREEN], "2"))
+	{
+		Q_strlcpy(want[VIDSCREEN_MODE], "-2", sizeof(want[0]));
+	}
+	else if (c.mode >= 0)
+	{
+		snprintf(want[VIDSCREEN_MODE], sizeof(want[0]), "%i",
+			(c.mode < NUMMODES) ? modes[c.mode].modenum : (c.mode == NUMMODES) ? -2 : -1);
 	}
 
-	/* Renderer */
-	if (!(s_renderer_list.generic.flags & QMF_GRAYED) &&
-		s_renderer_list.curvalue != Renderer_GetRenderer())
+	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
-		// The custom renderer (the last known renderer) cannot be
-		// set, because the menu doesn't know it's cvar value. TODO:
-		// Hack something that it cannot be selected.
-		if (s_renderer_list.curvalue != numrenderer)
+		const screen_t now = ScreenNow(i);
+		const qboolean same = !strcmp(now.value, s_ran[i].value);
+
+		s_try.chosen[i] = strcmp(want[i], s_ran[i].value) && (moved[i] >= 0 || strcmp(want[i], now.value));
+		any |= s_try.chosen[i];
+		s_try.old[i] = same ? now : s_ran[i];
+		Q_strlcpy(s_try.want[i], want[i], sizeof(s_try.want[i]));
+		if (strcmp(want[i], now.value))
 		{
-			Cvar_Set("vid_renderer", (char *)rendererlist[s_renderer_list.curvalue].cvarstr);
-			restart = true;
+			Cvar_SetByPlayer(VidRules_ScreenCvar(i), want[i]);
 		}
 	}
+	if (!any)
+	{
+		M_ForceMenuOff();
+		return;
+	}
+	s_try.state = TRY_START;
+	Q_strlcpy(s_try.renderer, s_built_renderer, sizeof(s_try.renderer));
+	GfxLeave();
+	VID_MenuInit();   /* the lists wait for nothing any more */
+	LeaveRestart();
+}
 
-	/* auto mode; a greyed mode list (the screen's own size) is not a setting */
-	if (s_mode_list.generic.flags & QMF_GRAYED)
-	{
-		/* nothing to write */
-	}
-	else if (strcmp(s_mode_list.itemnames[s_mode_list.curvalue], AUTO_MODE_NAME) == 0)
-	{
-		Cvar_SetValue("r_mode", -2);
-		restart = true;
-	}
-	else if (strcmp(s_mode_list.itemnames[s_mode_list.curvalue], CUSTOM_MODE_NAME) == 0)
-	{
-		Cvar_SetValue("r_mode", -1);
-		restart = true;
-	}
-	else
-	{
-		Cvar_SetValue("r_mode", modes[s_mode_list.curvalue].modenum);
-		restart = true;
-	}
+/* the restart of "apply": true when the renderer did not start, or did not take what was chosen. The old three are
+   back then, and said, and what else waits for a restart (LeaveRestart) waits for the one that is asked for here. */
+static qboolean
+TryRefused(void)
+{
+	const qboolean other = strcmp(ScreenNow(VIDSCREEN_RENDERER).value, s_try.want[VIDSCREEN_RENDERER]) != 0;
+	const menucommon_s *items[VIDSCREEN_NUM] = { &s_renderer_list.generic, &s_mode_list.generic, &s_fs_box.generic };
+	char labels[128] = "";
 
-	/* Restarts automatically; a greyed item is not a setting */
-	if (!(s_fs_box.generic.flags & QMF_GRAYED))
+	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
-		if (vid_fullscreen->value != s_fs_box.curvalue)
+		if (s_try.chosen[i] && (strcmp(ScreenNow(i).value, s_try.want[i]) ||
+			(other && !s_try.chosen[VIDSCREEN_RENDERER])))
 		{
-			Cvar_SetValue("vid_fullscreen", s_fs_box.curvalue);
-			restart = true;
-		}
-
-		if (s_fs_box.curvalue == 2)
-		{
-			Cvar_SetValue("r_mode", -2.0f);
+			Q_strlcat(labels, va("\n%s", items[i]->name), sizeof(labels));
 		}
 	}
-
-	/* the preset (TASK354) last, so its row is what stands; one restart below covers it */
-	if (gfx >= 0 && GfxApply(gfx))
+	if (!labels[0])
 	{
-		restart = true;
+		return false;
 	}
+	ScreenBack();
+	Q_strlcpy(s_leave_renderer, s_try.renderer, sizeof(s_leave_renderer));
+	s_leave_servers = s_try.old[VIDSCREEN_RENDERER].servers;
+	Say(other ? "The renderer did not start with this." : "The renderer does not take this.", labels);
+	VID_Restart_f();
+	return true;
+}
 
-	if (restart)
+/*
+ * The question. A page of its own, so that every device answers it as any
+ * page, and that a key or a finger from before it is no answer. The cursor
+ * is on "no".
+ */
+static menuframework_s s_ask_menu;
+static menuaction_s s_ask_no;
+static menuaction_s s_ask_yes;
+
+static void
+AskAnswer(void *self)
+{
+	/* keys that the restart kept waiting come before the page's first frame */
+	if (!s_try.until)
 	{
+		return;
+	}
+	if (self == &s_ask_yes)
+	{
+		s_try.state = TRY_NONE;
+	}
+	M_PushMenu(&s_ask_menu);   /* it is on top: that closes it */
+}
+
+static void
+AskClose(menuframework_s *m)
+{
+	if (s_try.state == TRY_ASK)
+	{
+		ScreenBack();
 		LeaveRestart();
 	}
+}
 
-	M_ForceMenuOff();
+static void
+AskDraw(menuframework_s *m)
+{
+	static char text[128];
+	const menupopup_s box = { .string = text };
+	const int left = s_try.until ? (s_try.until - cls.realtime + 999) / 1000 : TRY_SECONDS;
+
+	snprintf(text, sizeof(text), "Is the picture all right?\n\nWithout an answer the old\nsettings are back in %d s.", left);
+	/* below the box, in the size of the window as it is now */
+	m->x = (int)(viddef.width / 2 - 56 * SCR_GetMenuScale());
+	Menu_Center(m);
+	m->y += 25;
+	Menu_DrawPopup(320, 240, &box);
+	Default_MenuDraw(m);
+}
+
+/* over the video page, which is opened again if it was closed before the restart */
+static void
+AskOpen(void)
+{
+	if (!s_video_open)
+	{
+		M_Menu_Video_f();
+	}
+	memset(&s_ask_menu, 0, sizeof(s_ask_menu));
+	s_ask_menu.banner = "m_banner_video";
+	s_ask_menu.draw = AskDraw;
+	s_ask_menu.key = Default_MenuKey;
+	s_ask_menu.close = AskClose;
+
+	s_ask_no.generic.type = MTYPE_ACTION;
+	s_ask_no.generic.flags = QMF_LEFT_JUSTIFY;
+	s_ask_no.generic.name = "no, go back";
+	s_ask_no.generic.callback = AskAnswer;
+
+	s_ask_yes.generic.type = MTYPE_ACTION;
+	s_ask_yes.generic.flags = QMF_LEFT_JUSTIFY;
+	s_ask_yes.generic.name = "yes, keep it";
+	s_ask_yes.generic.y = 10;
+	s_ask_yes.generic.callback = AskAnswer;
+
+	Menu_AddItem(&s_ask_menu, (void *)&s_ask_no);
+	Menu_AddItem(&s_ask_menu, (void *)&s_ask_yes);
+
+	s_try.state = TRY_ASK;
+	s_try.until = 0;
+	for (int i = 0; i < VIDSCREEN_NUM; i++)
+	{
+		Q_strlcpy(s_try.want[i], ScreenNow(i).value, sizeof(s_try.want[i]));
+	}
+	M_PushMenu(&s_ask_menu);
+	if (M_GetActiveMenu() != &s_ask_menu)
+	{
+		AskClose(&s_ask_menu);   /* no room for one more page */
+	}
+}
+
+/* each frame, in a line of nobody's: the question's time starts with its first frame and is real time */
+void
+VID_MenuTick(void)
+{
+	if (s_try.state != TRY_ASK)
+	{
+		return;
+	}
+	if (!s_try.until)
+	{
+		s_try.until = cls.realtime + TRY_SECONDS * 1000;
+	}
+	else if (cls.realtime >= s_try.until)
+	{
+		M_Menu_Video_f();   /* the page the player is on again; it closes the question, and what a line opened over it */
+	}
 }
 
 /*
@@ -2312,9 +2531,9 @@ OpenRTOptions(void *unused)
 /*
  * The graphics presets (TASK354, vidrules.h): the first item of the video
  * menu, Performance, Balanced, Quality or Custom, and the page of their
- * actions. A preset is written at apply, after every other item, so its
- * row stands; one vid_restart covers it, queued only when a value the
- * renderer reads at a restart changed. The player's own values are kept
+ * actions. A preset is written as the page is left (GfxLeave), after every
+ * other item, so its row stands; one vid_restart covers it and them, queued
+ * only when a value the renderer reads at a restart changed. The player's own values are kept
  * (vid_preset_saved) before the first preset is written, and nothing is
  * written for a player who never chooses one.
  */
@@ -2359,7 +2578,11 @@ GfxRule(void)
 	RTSetRule(&s_gfx_action.generic, item);
 	if (item.enabled)
 	{
-		s_gfx_list.generic.statusbar = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable()).text;
+		static char waits[48];
+		const char *note = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable()).text;
+
+		snprintf(waits, sizeof(waits), "%s; on leaving", note);
+		s_gfx_list.generic.statusbar = (GfxChosen() >= 0) ? waits : note;
 		s_gfx_action.generic.statusbar = "restore, fit to this Mac, Quality files";
 	}
 }
@@ -2438,8 +2661,25 @@ GfxApply(int p)
 		{
 			restart = true;
 		}
+		LeaveMark(&s_gfx_list.generic, VidRules_GfxRow(i)->cvar);
 	}
 	return restart;
+}
+
+/* the preset that the player moved the list to is written, the player's own values kept first; true when it needs a
+   restart. Not in a server's line, which would own what it writes: a page that such a line closes drops the choice. */
+static qboolean
+GfxLeave(void)
+{
+	const int p = GfxChosen();
+
+	if (p < 0 || Cbuf_ExecutingServerText())
+	{
+		return false;
+	}
+	s_gfx_opened = p;
+	GfxSaveOnce();
+	return GfxApply(p);
 }
 
 static void
@@ -2483,7 +2723,7 @@ GfxMenu_Rules(void)
 	}
 	else if (GfxInForce() == VIDGFX_CUSTOM)
 	{
-		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "apply a preset first" });
+		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "choose a preset and leave the page first" });
 	}
 	else
 	{
@@ -2517,6 +2757,7 @@ GfxRestore(void *unused)
 		}
 	}
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
+	s_gfx_list.curvalue = s_gfx_opened;   /* a preset only chosen is not to follow it */
 	if (restart)
 	{
 		LeaveRestart();
@@ -3426,13 +3667,16 @@ VID_MenuInit(void)
 	Menu_SetStatusBar(&s_ropts_menu, "Esc: back to the video menu");
 	Menu_Center(&s_ropts_menu);
 	s_ropts_menu.x -= 8;
+
+	s_built = (choices_t){ s_gfx_opened, s_renderer_list.curvalue, s_mode_list.curvalue, s_fs_box.curvalue, 0 };
 }
 
 /*
  * A renderer has started, its Init's VID_MenuInit included. Of the changes
  * that it was restarted for (LeaveRestart), those that it did not take, or
  * all when another renderer had to be loaded, are put back, with one more
- * restart where it now runs with something else.
+ * restart where it now runs with something else. What "apply" tried comes
+ * first, and its question last, when no more restart is asked for.
  */
 void
 VID_MenuRestarted(void)
@@ -3441,6 +3685,14 @@ VID_MenuRestarted(void)
 	qboolean again = false;
 	char labels[128] = "";
 
+	for (int i = 0; i < VIDSCREEN_NUM; i++)
+	{
+		s_ran[i] = ScreenNow(i);
+	}
+	if (s_try.state == TRY_START && TryRefused())
+	{
+		return;
+	}
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
 	{
 		leave_t *l = &s_leave[i];
@@ -3465,6 +3717,10 @@ VID_MenuRestarted(void)
 		}
 		Say(failed ? "The renderer did not start with this." : "The renderer does not take this.", labels);
 	}
+	else if (failed)
+	{
+		Say("The renderer did not start.\nAnother one runs now.", "");
+	}
 	s_leave_renderer[0] = '\0';
 
 	if (s_video_open && s_kept_on)
@@ -3481,6 +3737,10 @@ VID_MenuRestarted(void)
 		return;
 	}
 	s_kept_on = false;
+	if (s_try.state == TRY_START)
+	{
+		AskOpen();
+	}
 	SayDue();
 }
 

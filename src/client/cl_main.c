@@ -735,7 +735,10 @@ CL_WriteConfiguration(void)
 	fflush(f);
 	fclose(f);
 
+	/* a renderer, mode or fullscreen that the player has not said yes to is not saved: the one before it is */
+	VID_MenuHoldScreen(true);
 	Cvar_WriteVariables(path);
+	VID_MenuHoldScreen(false);
 }
 
 typedef struct
@@ -1022,6 +1025,8 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 		/* the settings optimizer: its time cap, timedemo and the renderer, checked in every
 		   connection state, after the cheat check that may reset timedemo (TASK203) */
 		Optimize_Tick();
+		/* the time of the video menu's question, in every connection state too (TASK335) */
+		VID_MenuTick();
 
 		if (cls.state > ca_connecting)
 		{

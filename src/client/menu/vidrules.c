@@ -203,18 +203,29 @@ VidRules_LeaveCvar(int i)
 	return (i >= 0 && i < VIDLEAVE_NUM) ? leave_rows[i].cvar : NULL;
 }
 
+/* what may leave no picture to go on with */
+const char *
+VidRules_ScreenCvar(int i)
+{
+	static const char *const screen[VIDSCREEN_NUM] = { "vid_renderer", "r_mode", "vid_fullscreen" };
+
+	return (i >= 0 && i < VIDSCREEN_NUM) ? screen[i] : NULL;
+}
+
 vidapply_t
 VidRules_Applies(const char *cvar, const char *renderer)
 {
-	/* what may leave no picture to go on with */
-	static const char *const screen[] = { "vid_renderer", "r_mode", "vid_fullscreen" };
-
-	for (int i = 0; cvar && i < (int)ARRSIZE(screen); i++)
+	for (int i = 0; cvar && i < VIDSCREEN_NUM; i++)
 	{
-		if (!strcmp(cvar, screen[i]))
+		if (!strcmp(cvar, VidRules_ScreenCvar(i)))
 		{
 			return VIDAPPLY_APPLY;
 		}
+	}
+	/* none of its rows (gfx_rows) is one of those: the worst is another renderer, which is put back */
+	if (cvar && !strcmp(cvar, VIDAPPLY_PRESET))
+	{
+		return VIDAPPLY_LEAVE;
 	}
 	for (int i = 0; cvar && i < VIDLEAVE_NUM; i++)
 	{
@@ -2015,9 +2026,9 @@ vidrule_t
 VidRules_GfxPreset(int p, const char *renderer, int available)
 {
 	static const char *notes[VIDGFX_COUNT] = {
-		"stock lighting, MetalFX temporal at 1/2",
-		"ray traced, MetalFX temporal at 1/2",
-		"ray traced, MetalFX 3/4, MD5 models",
+		"stock light, MetalFX at 1/2",
+		"ray traced, MetalFX at 1/2",
+		"ray traced, MetalFX 3/4, MD5",
 	};
 
 	if (p < -1 || p > VIDGFX_CUSTOM)
@@ -2030,7 +2041,7 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	}
 	if (p == -1)
 	{
-		return (vidrule_t){ 1, "sets several settings; applies at apply" };
+		return (vidrule_t){ 1, VidRules_AppliesText(VIDAPPLY_PRESET, renderer) };
 	}
 	if (p == VIDGFX_CUSTOM)
 	{
@@ -2038,7 +2049,7 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	}
 	if (p != VIDGFX_PERFORMANCE && !available)
 	{
-		return (vidrule_t){ 1, "stock lighting: no ray tracing here" };
+		return (vidrule_t){ 1, "no ray tracing: stock light" };
 	}
 	return (vidrule_t){ 1, notes[p] };
 }
