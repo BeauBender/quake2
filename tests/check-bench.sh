@@ -4744,8 +4744,10 @@ mutant giveup-says-older core/lock.sh '	if bench_lock_token_held "$(bench_kv "$B
 mutant bridge-not-logged core/lock.sh "	printf \"%s met an older tree's holder" "	: \"%s met an older tree's holder" t_lock_bridge_status || mfail=1
 mutant status-no-trigger core/lock.sh '	if [ -n "$_ls_o" ]; then' '	if false; then' t_lock_bridge_status || mfail=1
 mutant bridge-logs-own core/lock.sh '		elif bench_lock_old_elder; then' '		elif :; then' t_lock_bridge_status || mfail=1
-# FIX493: the second look at the holder, once its token names no hold, gone.
-mutant hold-one-look core/lock.sh '	[ -z "$BENCH_LOCK_OLDH" ] || [ "$(bench_lock_old_holder)" = "$BENCH_LOCK_OLDH" ]' '	:' t_lock_hold_ends || mfail=1
+# FIX493: the second look at the holder, once its token names no hold,
+# gone; or it compares the whole text.
+mutant hold-one-look core/lock.sh '	[ -z "$BENCH_LOCK_OLDH" ] || [ "$(bench_kv "$(bench_lock_old_holder)" token)" = "$(bench_kv "$BENCH_LOCK_OLDH" token)" ]' '	:' t_lock_hold_ends || mfail=1
+mutant hold-same-text core/lock.sh '	[ -z "$BENCH_LOCK_OLDH" ] || [ "$(bench_kv "$(bench_lock_old_holder)" token)" = "$(bench_kv "$BENCH_LOCK_OLDH" token)" ]' '	[ "$(bench_lock_old_holder)" = "$BENCH_LOCK_OLDH" ]' t_lock_hold_ends || mfail=1
 # FIX324 review round 1: a lock run that passes through under an older
 # tree's hold logs no meeting (correctness I1).
 mutant bridge-passthrough-unlogged core/lock.sh '	bench_lock_old_met # under that hold: met it' '	:' t_lock_bridge_log || mfail=1

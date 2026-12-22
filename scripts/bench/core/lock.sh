@@ -696,14 +696,18 @@ bench_lock_old_where() {
 
 # bench_lock_old_elder (FIX493): the holder just read into BENCH_LOCK_OLDH
 # is an older tree's: its token names no live grant hold
-# (bench_lock_token_held) and, read again after that, it is still there. A
-# lock shell's release frees <state>/lock before its grant's hold ends, so
-# a hold of this tree that ended between the read and the test has gone by
-# then, or another holder has its place. Not so for a lock shell ended by
-# KILL: it frees nothing, and its holder is still taken for an older tree's.
+# (bench_lock_token_held) and, read again after that, the holder there has
+# the same token. A lock shell's release frees <state>/lock before its
+# grant's hold ends, so a hold of this tree that ended between the read and
+# the test has gone by then, or another holder has its place. Not so for a
+# lock shell ended by KILL: it frees nothing, and its holder is still taken
+# for an older tree's. The token names the hold and the text does not: an
+# older tree writes its holder file again, with the same token, once its
+# command has a pid. With no holder file read there is no second look: an
+# older tree's may just have come.
 bench_lock_old_elder() {
 	! bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)" || return 1
-	[ -z "$BENCH_LOCK_OLDH" ] || [ "$(bench_lock_old_holder)" = "$BENCH_LOCK_OLDH" ]
+	[ -z "$BENCH_LOCK_OLDH" ] || [ "$(bench_kv "$(bench_lock_old_holder)" token)" = "$(bench_kv "$BENCH_LOCK_OLDH" token)" ]
 }
 
 # bench_lock_old_other: <state>/lock is busy (bench_lock_old_busy) with
