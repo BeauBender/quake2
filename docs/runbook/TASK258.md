@@ -524,7 +524,9 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   `dead-records-oddname`, `dead-records-eperm-gone`, `dead-records-last-spawned`,
   `dead-records-reclaim-unnamed`, `dead-records-untold-dup`, `dead-records-nul`,
   `dead-records-reread`, `dead-records-untold-pidcount`, `dead-records-untold-group`,
-  `dead-records-unknown-line`, `dead-records-start-unknown`).
+  `dead-records-unknown-line`, `dead-records-start-unknown`). And [FIX493](FIX493.md)'s:
+  the case `t_lock_hold_ends` with its helpers `hold_ends`, `hold_mine`, `hold_where`,
+  `hold_look` and `old_hold`, and its mutants `hold-one-look` and `hold-same-text`.
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line

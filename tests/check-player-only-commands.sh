@@ -4,7 +4,9 @@
 #
 # A server's svc_stufftext text enters the command buffer through
 # Cbuf_AddServerText (src/client/cl_parse.c), and Cbuf_ExecutingServerText()
-# is true while a line holding any of it runs. A command that a server may
+# is true while a line holding any of it runs, and while rcon runs a command
+# in a game the client program hosts (Cmd_ExecuteServerString, FIX435).
+# A command that a server may
 # not run is registered with Cmd_AddPlayerCommand (or one first argument of
 # it with Cmd_AddPlayerSubcommand), and Cmd_ExecuteLine refuses it in one
 # place; a cvar a server line may not write is an entry of cvar_playeronly[]
@@ -57,6 +59,16 @@
 #     opening one, and an object-like macro that stands for a writer.
 #     A new writer is a decision: Cmd_AddPlayerCommand, or an "open" line of
 #     the baseline with the reason; an "open" line with no reason fails.
+#
+#  6. VID_HasRenderer (src/client/vid/vid.c), which VID_LoadRenderer asks
+#     before it opens a library, does not return false for a name that is
+#     not a single file name (FS_GameDirValid) before it builds the path
+#     (FIX435): a server may write vid_renderer, and vid.c is not in the
+#     unit-test suite.
+#
+#  7. a function of src/client/menu/menu.c queues Cbuf_AddText(va()) with a
+#     name (%s) in it that M_NameFitsCommand did not pass before, in the same
+#     function: a map or a mod whose name would be a second command (FIX435).
 #
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
@@ -500,6 +512,34 @@ check() {
 		sed 's/^/  open line for a command that is not a plain-registered writer: /'
 	comm -23 "${tmpd:?}/wopen" "${tmpd:?}/wplain" | grep -q . && rc=1
 
+	# 6: the renderer name a server may write is a file name, not a path: the
+	# refusal is the if and, in its braces, a return false and nothing else
+	if ! awk '/^VID_HasRenderer\(/ { fn = 1 }
+		fn && step == 1 && /^\t\{$/ { step = 2; next }
+		fn && step == 2 && /^\t\treturn false;$/ { step = 3; next }
+		fn && step == 3 && /^\t\}$/ { held = 1 }
+		fn { step = 0 }
+		fn && /^\tif \(!FS_GameDirValid\(renderer\)\)$/ { step = 1 }
+		fn && /VID_GetRendererLibPath\(/ { exit }
+		END { exit !held }' "$1/src/client/vid/vid.c"; then
+		echo "  VID_HasRenderer builds a path from a name FS_GameDirValid did not pass"
+		rc=1
+	fi
+
+	# 7: in menu.c a name goes into a command after the if, with a return in its
+	# braces and nothing else, that asked about that very name
+	if ! awk '/^[A-Za-z]/ { held = "" }
+		step == 1 && /^\t\{$/ { step = 2; next }
+		step == 2 && /^\t\treturn;$/ { step = 3; next }
+		step == 3 && /^\t\}$/ { held = name }
+		{ step = 0 }
+		/^\tif \(!M_NameFitsCommand\(.*\)\)$/ { name = $0; gsub(/^.*Command\(|\)\)$/, "", name); step = 1 }
+		/Cbuf_AddText\(va\(.*%s/ && (held == "" || !index($0, held)) { print "  " $0; bad = 1 }
+		END { exit bad }' "$1/src/client/menu/menu.c"; then
+		echo "  menu.c puts a name into a command that M_NameFitsCommand did not pass"
+		rc=1
+	fi
+
 	if grep '^error ' "${tmpd:?}/found"; then
 		rc=1
 	fi
@@ -610,6 +650,27 @@ mutant nonliteral fail src/client/cl_main.c '
 # nextdemo dropped from the cvar table
 mutant cvar-dropped fail src/common/cvar.c '
 !/^\t"nextdemo",$/ { print }'
+
+# gl3_libgl dropped from the cvar table (FIX435)
+mutant libgl-dropped fail src/common/cvar.c '
+!/^\t"gl3_libgl",/ { print }'
+
+# the renderer name no longer held to a file name (FIX435)
+mutant renderer-any-name fail src/client/vid/vid.c '
+{ sub(/if \(!FS_GameDirValid\(renderer\)\)/, "if (!renderer[0])"); print }'
+
+# the renderer name asked, and then let through (FIX435)
+mutant renderer-refusal-true fail src/client/vid/vid.c '
+/if \(!FS_GameDirValid\(renderer\)\)/ { want = 1 }
+want && /return false;/ { sub(/false/, "true"); want = 0 }
+{ print }'
+
+# a menu that no longer asks about the name, the start-server one, then the
+# Mods one (FIX435)
+mutant map-any-name fail src/client/menu/menu.c '
+{ sub(/if \(!M_NameFitsCommand\(startmap\)\)/, "if (!startmap[0])"); print }'
+mutant mod-any-name fail src/client/menu/menu.c '
+{ sub(/if \(!M_NameFitsCommand\(modnames.data\[i\]\)\)/, "if (!modnames.data[i][0])"); print }'
 
 # the registry no longer asks the source in Cmd_ExecuteLine
 mutant registry-gone fail src/common/cmdparser.c '

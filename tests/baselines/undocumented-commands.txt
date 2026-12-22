@@ -114,7 +114,6 @@ precache
 prog
 quit
 r_listmodes
-rcon
 reconnect
 record
 reset

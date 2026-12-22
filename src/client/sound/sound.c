@@ -864,6 +864,28 @@ S_HasFreeSpace(void)
 	return (num_sfx + used) < MAX_SFX;
 }
 
+static void S_FreePlaysound(playsound_t *ps);
+
+/*
+ * Frees the pending playsounds
+ * of a sound
+ */
+static void
+S_DropPlaysounds(const sfx_t *sfx)
+{
+	playsound_t *ps, *next;
+
+	for (ps = s_pendingplays.next; ps != &s_pendingplays; ps = next)
+	{
+		next = ps->next;
+
+		if (ps->sfx == sfx)
+		{
+			S_FreePlaysound(ps);
+		}
+	}
+}
+
 /*
  * Called after registering of
  * sound has ended
@@ -904,9 +926,13 @@ S_EndRegistration(void)
 
 			if (!has_free_space)
 			{
+				/* the entry is free for another sound now */
+				S_DropPlaysounds(sfx);
+
 				if (sfx->truename)
 				{
 					Z_Free(sfx->truename);
+					sfx->truename = NULL;
 				}
 
 				sfx->name[0] = 0;
