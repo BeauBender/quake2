@@ -133,7 +133,7 @@ EOF
 # $lines, or prints the refusal and returns 1
 row() {
 	lines=
-	hint="; if the site still applies the helper, edit its row in tests/check-call-sites.sh"
+	hint=" (if the site still applies the helper, edit its row in tests/check-call-sites.sh)"
 	case "@$file@$func@$fix@$guard@$text@" in
 	*@@*) echo "$me: a row is missing a field (file@function@fix@guard@text): $file@$func@$fix@$guard@$text"; return 1 ;;
 	esac
