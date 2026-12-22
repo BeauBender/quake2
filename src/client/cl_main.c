@@ -716,6 +716,22 @@ CL_ConfigMayBeWritten(void)
 }
 
 /*
+ * Names a config.cfg that was not loaded now, while the player can still
+ * load it, and not only at the next write. What waits in the buffer can
+ * be the rest of the file, behind a wait: then nothing is certain yet.
+ */
+void
+CL_ConfigNotice(void)
+{
+	extern sizebuf_t cmd_text; /* src/common/cmdparser.c */
+
+	if (!cmd_text.cursize)
+	{
+		CL_ConfigMayBeWritten();
+	}
+}
+
+/*
  * Writes key bindings and archived cvars to config.cfg. Returns false
  * when nothing was written.
  */
@@ -1170,7 +1186,7 @@ CL_Init(void)
 	Cbuf_Execute();
 
 	/* the console is up: a config.cfg that the start did not load is named */
-	CL_ConfigMayBeWritten();
+	CL_ConfigNotice();
 
 	Key_ReadConsoleHistory();
 }

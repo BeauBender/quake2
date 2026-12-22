@@ -222,8 +222,8 @@ Qcommon_Mainloop(void)
 }
 
 /*
- * The game directory whose config.cfg the engine may write over: what the
- * file held has been loaded, or the engine wrote it where there was none
+ * The game directory whose config.cfg the engine may write over: every
+ * line of the file has run, or the engine wrote it where there was none
  * (FIX491). Another directory's name, or none, means that the file there
  * can hold settings that the engine does not know. Qcommon_ExecConfigs
  * clears it, and Qcommon_ConfigLoaded and Qcommon_ConfigMayBeWritten set
@@ -233,31 +233,26 @@ static char config_loaded[MAX_OSPATH];
 static qboolean config_said; /* the console said that the file is kept */
 
 /*
- * exec has loaded text: a file, up to a zero byte if it has one, and a
- * line end (Cmd_Exec_f). The config.cfg of the game directory has been
- * loaded when it holds just that. exec passes that file by when it cannot
- * be opened, and when another directory or a pak has one in front of it.
- * A server's exec loads nothing of the player's: the binds and cvars it
- * sets are the server's, and are not saved.
+ * Whether the config.cfg of the game directory holds just text. That is
+ * what exec has read: a file, up to a zero byte if it has one, and a line
+ * end (Cmd_Exec_f). One zero byte behind the last line hides nothing. The
+ * file is another one than exec's when it cannot be opened, or when a pak
+ * has one in front of it.
  */
-void
-Qcommon_ConfigLoaded(const char *text)
+qboolean
+Qcommon_ConfigIs(const char *text)
 {
 	char path[MAX_OSPATH];
+	qboolean is;
 	FILE *f;
 	int c = 0;
-
-	if (Cbuf_ExecutingServerText())
-	{
-		return;
-	}
 
 	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
 	f = Q_fopen(path, "rb");
 
 	if (!f)
 	{
-		return;
+		return false;
 	}
 
 	while (*text && (c = getc(f)) == (byte)*text)
@@ -265,19 +260,36 @@ Qcommon_ConfigLoaded(const char *text)
 		text++;
 	}
 
-	if ((c == EOF) && !strcmp(text, "\n"))
+	if (*text)
 	{
-		Q_strlcpy(config_loaded, FS_Gamedir(), sizeof(config_loaded));
+		is = (c == EOF) && !strcmp(text, "\n");
+	}
+	else
+	{
+		is = (c == '\n') && (getc(f) == '\0') && (getc(f) == EOF);
 	}
 
+	/* a read that fails gives EOF too */
+	is = is && !ferror(f);
 	fclose(f);
+
+	return is;
+}
+
+/*
+ * Cbuf_Execute has reached the end of the game directory's config.cfg.
+ */
+void
+Qcommon_ConfigLoaded(void)
+{
+	Q_strlcpy(config_loaded, FS_Gamedir(), sizeof(config_loaded));
 }
 
 /*
  * False while the game directory has a config.cfg that was not loaded
  * whole, whatever the reason was: a write would replace the player's
  * settings by others. The console says so once for each time the file
- * should have been loaded.
+ * should have been loaded. An empty file has nothing to lose.
  */
 qboolean
 Qcommon_ConfigMayBeWritten(void)
@@ -286,12 +298,12 @@ Qcommon_ConfigMayBeWritten(void)
 
 	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
 
-	if (Sys_IsFile(path) && strcmp(config_loaded, FS_Gamedir()))
+	if (Sys_IsFile(path) && strcmp(config_loaded, FS_Gamedir()) && !Qcommon_ConfigIs("\n"))
 	{
 		if (!config_said)
 		{
 			config_said = true;
-			Com_Printf("%s was not loaded whole. It is kept as it is, and your settings are not saved until it is loaded (type: exec config.cfg) or moved away.\n",
+			Com_Printf("%s was not loaded whole. It is kept as it is, and your settings are not saved until \"exec config.cfg\" loads all of it or you move it away.\n",
 					path);
 		}
 
@@ -313,6 +325,12 @@ Qcommon_ConfigMayBeWritten(void)
  */
 void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
+	/* First of all: the engine can end, or change the directory again,
+	   while the files load and while what waits in front of them runs. */
+	config_loaded[0] = '\0';
+	config_said = false;
+	Cbuf_ForgetConfig();
+
 	/* What waits in the buffer runs before the lines added here. When it
 	   leaves no room for them, as a server can bring about, it runs now
 	   and they come behind it all the same (FIX491). */
@@ -320,10 +338,6 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 	{
 		Cbuf_Execute();
 	}
-
-	/* before the file is asked for: the engine can end while it loads */
-	config_loaded[0] = '\0';
-	config_said = false;
 
 	Cbuf_AddPlayerText("exec default.cfg\n");
 	Cbuf_AddPlayerText("exec yq2.cfg\n");

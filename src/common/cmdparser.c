@@ -80,9 +80,15 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * "disconnect" cannot run while the client is disconnected. The
  * player's bytes are kept. Cbuf_Execute ends a line where the source
  * changes, so every line has one source (FIX461).
+ *
+ * The line end behind the player's config.cfg is CBUF_CONFIG_END
+ * (Cmd_Exec_f, FIX491). It is a line of its own for that reason, behind
+ * all that the file's last line puts in front of it, and when it is
+ * reached the file has been loaded. No text can bring such a byte along.
  */
 #define CBUF_PLAYER 0
 #define CBUF_SERVER 1
+#define CBUF_CONFIG_END 2
 
 static byte cmd_text_src[sizeof(cmd_text_buf)];
 static byte defer_text_src[sizeof(defer_text_buf)];
@@ -253,7 +259,7 @@ Cbuf_StripServer(byte *buf, byte *src, int len)
 		if (src[i] != CBUF_SERVER)
 		{
 			buf[kept] = buf[i];
-			src[kept] = CBUF_PLAYER;
+			src[kept] = src[i];
 			kept++;
 		}
 	}
@@ -284,6 +290,32 @@ Cbuf_DropServerText(void)
 	len = Cbuf_StripServer((byte *)defer_text_buf, defer_text_src,
 			strlen(defer_text_buf));
 	defer_text_buf[len] = 0;
+}
+
+static void
+Cbuf_ForgetConfigIn(byte *src, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i < len; i++)
+	{
+		if (src[i] == CBUF_CONFIG_END)
+		{
+			src[i] = CBUF_PLAYER;
+		}
+	}
+}
+
+/*
+ * The end of a config.cfg that still waits is a line end like any other:
+ * the file is of another game directory now, or is asked for again
+ * (Qcommon_ExecConfigs).
+ */
+void
+Cbuf_ForgetConfig(void)
+{
+	Cbuf_ForgetConfigIn(cmd_text_src, sizeof(cmd_text_src));
+	Cbuf_ForgetConfigIn(defer_text_src, sizeof(defer_text_src));
 }
 
 /*
@@ -497,6 +529,11 @@ Cbuf_Execute(void)
 			memmove(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
 		}
 
+		if (linesrc == CBUF_CONFIG_END)
+		{
+			Qcommon_ConfigLoaded();
+		}
+
 		/* execute the command line. Its source is its own bytes', and
 		   so is that of what it queues while it runs, in a
 		   Cbuf_Execute nested inside a server line too: the player's
@@ -647,7 +684,6 @@ Cmd_Exec_f(void)
 	if (!f)
 	{
 		Com_Printf("couldn't exec %s\n", Cmd_Argv(1));
-		Qcommon_ConfigLoaded("\n"); /* all that an empty file holds */
 		return;
 	}
 
@@ -661,9 +697,11 @@ Cmd_Exec_f(void)
 		Com_Printf(CBUF_NO_ROOM "%s (none of its settings were loaded)\n",
 				Cmd_Argv(1));
 	}
-	else
+	else if (!Cbuf_ExecutingServerText() && Qcommon_ConfigIs(f))
 	{
-		Qcommon_ConfigLoaded(f);
+		/* A server's exec loads nothing of the player's: the binds and
+		   cvars it sets are the server's, and are not saved. */
+		cmd_text_src[strlen(f) - 1] = CBUF_CONFIG_END;
 	}
 
 	FS_FreeFile(f);

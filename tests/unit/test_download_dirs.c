@@ -53,7 +53,7 @@ static byte f262net[MAX_MSGLEN];
 static byte f262sv[64];
 
 /* the write directory is <tmp>/data/baseq2: a test before may have left
-   a mod active, whose directory is under build/ */
+   a mod active */
 static void
 f262_base(void)
 {

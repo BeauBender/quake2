@@ -37,8 +37,8 @@
 #define GL_LIB "game.so"
 #endif
 
-/* the game, whose directory in the binary's directory is the write
-   directory (the suite runs as with -portable) */
+/* the game, whose directory in the binary's directory comes behind the
+   one in the write directory, which holds no library */
 #define GL_GAME "t_264"
 
 /* the path dlopen answers with this binary, and the game its GetGameAPI
@@ -95,7 +95,7 @@ gl_count(const char *text)
 	return n;
 }
 
-/* the candidate in the write directory, and one in baseq2 behind it */
+/* the candidate in the binary's directory, and one in baseq2 behind it */
 static char gl_dir[MAX_OSPATH], gl_first[MAX_OSPATH], gl_behind[MAX_OSPATH];
 
 static void

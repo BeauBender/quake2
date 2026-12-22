@@ -781,16 +781,19 @@ TEST(dotdir_presets_take_no_directory)
 
 /* ---- the game directory after start-up (FIX266) ---- */
 
-/* The suite's own binary, a regular file in the binary's directory. The
-   suite runs as with -portable, so that directory is the write root and
-   a game of this name is <bindir>/yq2test, which cannot be made. */
+/* The suite's own binary, a regular file in the binary's directory. With
+   -portable that directory is the write root, and a game of this name is
+   <bindir>/yq2test, which cannot be made. */
 #define T_BINARY_NAME "yq2test"
+
+/* A file in the write root of the suite */
+#define T_FILE_NAME "t_266file"
 
 static void
 gamedir_child(void *arg)
 {
 	(void)arg;
-	FS_BuildGameSpecificSearchPath(T_BINARY_NAME);
+	FS_BuildGameSpecificSearchPath(T_FILE_NAME);
 	printf("gamedir: went on, writing to %s, gamedir cvar %s\n",
 		FS_Gamedir(), Cvar_VariableString("gamedir"));
 }
@@ -802,30 +805,32 @@ gamedir_child(void *arg)
 TEST(mkdir_gamedir_held_by_a_file_after_startup)
 {
 	char out[4096];
-	char bin[MAX_OSPATH];
+	char file[MAX_OSPATH];
 	char want[MAX_OSPATH + 64];
 	int status;
 
-	Com_sprintf(bin, sizeof(bin), "%s%s", Sys_GetBinaryDir(), T_BINARY_NAME);
-	T_REQUIRE(is_file(bin));
+	t_write_file("data/" T_FILE_NAME, "x", 1);
+	Com_sprintf(file, sizeof(file), "%s/data/%s", t_tmpdir(), T_FILE_NAME);
 
 	status = t_expect_exit(gamedir_child, NULL, out, sizeof(out));
 	survived(status, out, "Couldn't make the game directory ");
 	Com_sprintf(want, sizeof(want), "writing to %s, gamedir cvar %s\n",
-		bin, T_BINARY_NAME);
+		file, T_FILE_NAME);
 
 	if (!strstr(out, want))
 	{
 		t_fail(__FILE__, __LINE__, "child lacks \"%s\"; it said:\n%s", want, out);
 	}
 
-	T_CHECK(is_file(bin));
+	T_CHECK(is_file(file));
+	remove(file);
 }
 
 static void
 startup_child(void *arg)
 {
 	(void)arg;
+	T_CHECK(is_file(va("%s%s", Sys_GetBinaryDir(), T_BINARY_NAME)));
 	FS_ShutdownFilesystem();
 	Cvar_FullSet("game", T_BINARY_NAME, CVAR_LATCH | CVAR_SERVERINFO);
 	FS_InitFilesystem();

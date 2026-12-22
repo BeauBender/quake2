@@ -417,6 +417,10 @@ qboolean Cbuf_ExecutingServerText(void);
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
 
+void Cbuf_ForgetConfig(void);
+
+/* what waits of a config.cfg is no longer that of the game directory */
+
 void Cbuf_ResetSource(void);
 
 /* called by Com_Error before its teardown: the error ends the line, */
@@ -975,7 +979,8 @@ extern int time_after_ref;
 
 void Qcommon_Init(int argc, char **argv);
 void Qcommon_ExecConfigs(qboolean addEarlyCmds);
-void Qcommon_ConfigLoaded(const char *text);
+qboolean Qcommon_ConfigIs(const char *text);
+void Qcommon_ConfigLoaded(void);
 qboolean Qcommon_ConfigMayBeWritten(void);
 const char* Qcommon_GetInitialGame(void);
 void Qcommon_Shutdown(void);

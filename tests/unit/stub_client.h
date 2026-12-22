@@ -74,6 +74,9 @@ typedef struct
 
 extern stub_sound_t stub_sound;
 
+/* What CL_Disconnect's CL_WriteConfiguration does: nothing without one. */
+extern qboolean (*stub_write_configuration)(void);
+
 /* Creates the cvar pointers cl_*.c read without checking for NULL. */
 void stub_client_cvars(void);
 
