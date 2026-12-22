@@ -78,3 +78,10 @@ TEST(runner_expect_exit_signalled)
 	T_EQ_INT(added, 1);
 	T_CHECK(strstr(out, "died by a signal") != NULL);
 }
+
+/* Tests make files and directories beside the binary (<bindir>/<mod>),
+   so two runs of one build would meet there (FIX460). */
+TEST(runner_binary_dir_is_its_own)
+{
+	T_CHECK(!strncmp(Sys_GetBinaryDir(), t_tmpdir(), strlen(t_tmpdir())));
+}
