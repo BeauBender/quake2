@@ -14,7 +14,8 @@
  *
  * =======================================================================
  *
- * The keyboard presets' tables (TASK337, src/client/input/keypreset.c).
+ * The binding presets (TASK337, src/client/input/keypreset.c): the
+ * tables, then the plan, the apply and the undo.
  *
  * - Both presets reach every command of the controls menu's Keys page
  *   with a key below K_JOY_FIRST_BTN, except the omissions the test
@@ -24,6 +25,9 @@
  * - No row binds Escape, the grave, tilde or caret characters or
  *   K_CONSOLE, and a gamepad key is never in a keyboard table.
  * - The tables are the ones doc/020_installation.md shows, row for row.
+ * - A plan lists every change of a preset and nothing else, from the
+ *   player's own bindings; the apply writes it; the undo puts back all
+ *   three slots of every key (in effect, the player's, the owner).
  *
  * =======================================================================
  */
@@ -286,4 +290,541 @@ TEST(keypreset_tables_are_the_documented_ones)
 		T_EQ_INT(key, classic[i].key);
 		T_EQ_STR(cmd, classic[i].cmd);
 	}
+}
+
+/*
+ * The plan, the apply and the undo. The bindings are the real
+ * src/client/keybind.c; a server's come from server text run through the
+ * real command buffer. cl_keyboard.c's Key_WriteBindings is not linked:
+ * the bind lines it writes are Key_WriteBindingLines's, checked here.
+ */
+typedef struct
+{
+	int key;
+	const char *cmd;
+} kp_row_t;
+
+#define KP_N(r) ((int)(sizeof(r) / sizeof((r)[0])))
+
+static keyplan_t kp_plan;	/* zeroed, as a plan starts */
+
+/* stuff/yq2.cfg's bindings, and Escape's from default.cfg */
+static const kp_row_t kp_stock[] = {
+	{ '1', "use Blaster" }, { '2', "use Shotgun" },
+	{ '3', "use Super Shotgun" }, { '4', "use Machinegun" },
+	{ '5', "use Chaingun" }, { '6', "use Grenade Launcher" },
+	{ '7', "use Rocket Launcher" }, { '8', "use HyperBlaster" },
+	{ '9', "use Railgun" }, { '0', "use BFG10K" },
+	{ K_MOUSE1, "+attack" }, { 'd', "+back" }, { 'e', "+forward" },
+	{ 's', "+moveleft" }, { 'a', "+left" }, { 'f', "+moveright" },
+	{ 'g', "+right" }, { K_TAB, "inven" }, { K_ENTER, "invuse" },
+	{ 'o', "invprev" }, { 'p', "invnext" }, { K_BACKSPACE, "invdrop" },
+	{ K_MWHEELDOWN, "weapprev" }, { K_MWHEELUP, "weapnext" },
+	{ 'q', "use quad damage" }, { 'w', "use power shield" },
+	{ K_SHIFT, "+speed" }, { K_SPACE, "+movedown" },
+	{ K_MOUSE2, "+moveup" }, { K_PAUSE, "pause" }, { K_F1, "cmd help" },
+	{ K_F5, "echo Quick Saving...; wait; save quick" },
+	{ K_F9, "echo Quick Loading...; wait; load quick" },
+	{ K_F12, "screenshot" }, { 't', "messagemode" },
+	{ K_ESCAPE, "togglemenu" }
+};
+
+/* A controller with one stale button, a custom one, a paddle and the
+   _ALT layer in use. */
+static const kp_row_t kp_pad[] = {
+	{ K_TRIG_RIGHT, "+attack" }, { K_BTN_SOUTH, "+movedown" },
+	{ K_STICK_LEFT, "+moveup" }, { K_BTN_MISC2, "use Railgun" },
+	{ K_PADDLE_RIGHT_1, "+moveup" }, { K_PADDLE_LEFT_2, "+speed" },
+	{ K_BTN_SOUTH_ALT, "+moveup" }, { K_TRIG_RIGHT_ALT, "centerview" },
+	{ K_SHOULDER_LEFT, "+joyaltselector" }
+};
+
+static void
+T_Kp_Bind_f(void)
+{
+	Key_SetBinding(atoi(Cmd_Argv(1)), Cmd_Argv(2));
+}
+
+/* The three under server text: nothing happens. */
+static void
+T_Kp_Run_f(void)
+{
+	T_CHECK(Cbuf_ExecutingServerText());
+	T_EQ_INT(KeyPreset_Plan(atoi(Cmd_Argv(1)), &kp_plan), 0);
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 0);
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 0);
+}
+
+static void
+kp_server_line(const char *text)
+{
+	Cbuf_AddServerText(text);
+	Cbuf_Execute();
+}
+
+static void
+kp_server_bind(int key, const char *body)
+{
+	char line[256];
+
+	snprintf(line, sizeof(line), "t_kp_bind %d \"%s\"\n", key, body);
+	kp_server_line(line);
+}
+
+static void
+kp_bind_rows(const kp_row_t *rows, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		Key_SetBinding(rows[i].key, rows[i].cmd);
+	}
+}
+
+static void
+kp_setup(void)
+{
+	Cmd_AddCommand("t_kp_bind", T_Kp_Bind_f);
+	Cmd_AddCommand("t_kp_run", T_Kp_Run_f);
+	Cmd_AddCommand("unbindall", Key_UnbindAll);
+	Key_FreeBindings();
+	KeyPreset_FreePlan(&kp_plan);
+}
+
+static void
+kp_teardown(void)
+{
+	KeyPreset_FreePlan(&kp_plan);
+	T_CHECK(kp_plan.num == 0 && kp_plan.changes[0].was.player == NULL);
+	Key_FreeBindings();
+	Cmd_RemoveCommand("t_kp_bind");
+	Cmd_RemoveCommand("t_kp_run");
+	Cmd_RemoveCommand("unbindall");
+}
+
+static const char *
+kp_text(const char *s)
+{
+	return s ? s : "";
+}
+
+/* What the plan makes of key ("" a clear), or NULL when it is not listed. */
+static const char *
+kp_to(int key)
+{
+	int i;
+
+	for (i = 0; i < kp_plan.num; i++)
+	{
+		if (kp_plan.changes[i].key == key)
+		{
+			return kp_plan.changes[i].to;
+		}
+	}
+
+	return NULL;
+}
+
+/* The bind lines config.cfg would get now. */
+static void
+kp_written(char *out, size_t len)
+{
+	char path[MAX_OSPATH];
+	size_t n;
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/t_kp_written.cfg", t_tmpdir());
+	f = fopen(path, "w+");
+	T_REQUIRE(f != NULL);
+	Key_WriteBindingLines(f);
+	rewind(f);
+	n = fread(out, 1, len - 1, f);
+	out[n] = 0;
+	fclose(f);
+}
+
+/* All three slots of every key, and the comparison: NULL is not "". */
+static void
+kp_snap(keysaved_t *all)
+{
+	int k;
+
+	for (k = 0; k < K_LAST; k++)
+	{
+		Key_SaveBinding(k, &all[k]);
+	}
+}
+
+static int
+kp_same_text(const char *a, const char *b)
+{
+	return a && b ? !strcmp(a, b) : a == b;
+}
+
+static void
+kp_check_snap(const keysaved_t *all)
+{
+	static keysaved_t now;
+	int k;
+
+	for (k = 0; k < K_LAST; k++)
+	{
+		Key_SaveBinding(k, &now);
+
+		if (!kp_same_text(now.inuse, all[k].inuse) ||
+			!kp_same_text(now.player, all[k].player) ||
+			now.server != all[k].server)
+		{
+			t_fail(__FILE__, __LINE__, "key %d: \"%s\" \"%s\" %d, want \"%s\" \"%s\" %d", k,
+				kp_text(now.inuse), kp_text(now.player), now.server,
+				kp_text(all[k].inuse), kp_text(all[k].player), all[k].server);
+		}
+	}
+
+	Key_FreeSaved(&now);
+}
+
+/*
+ * Plans preset, checks that the plan is rows (in key order, each with the
+ * binding the player had), applies it, and checks every key: a listed one
+ * holds its new binding as the player's in all three slots, any other is
+ * as it was. Then the undo gives back every slot and config.cfg's lines.
+ */
+static void
+kp_round_trip(int preset, const kp_row_t *rows, int n)
+{
+	static keysaved_t before[K_LAST];
+	char cfg[8192], cfg2[8192];
+	int i, k;
+
+	kp_snap(before);
+	kp_written(cfg, sizeof(cfg));
+
+	T_EQ_INT(KeyPreset_Plan(preset, &kp_plan), n);
+	T_REQUIRE(kp_plan.num == n);
+	kp_check_snap(before);
+
+	for (i = 0; i < n; i++)
+	{
+		T_EQ_INT(kp_plan.changes[i].key, rows[i].key);
+		T_EQ_STR(kp_plan.changes[i].to, rows[i].cmd);
+		T_EQ_STR(kp_text(kp_plan.changes[i].was.player),
+			kp_text(before[rows[i].key].player));
+	}
+
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), n);
+
+	for (k = 0; k < K_LAST; k++)
+	{
+		const char *to = kp_to(k);
+
+		if (to)
+		{
+			T_EQ_STR(keybindings[k], to);
+			T_EQ_STR(Key_PlayerBinding(k), to);
+			T_CHECK(!Key_BindingIsServer(k));
+		}
+		else
+		{
+			T_EQ_STR(kp_text(keybindings[k]), kp_text(before[k].inuse));
+			T_EQ_STR(Key_PlayerBinding(k), kp_text(before[k].player));
+			T_EQ_INT(Key_BindingIsServer(k), before[k].server);
+		}
+	}
+
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), n);
+	kp_check_snap(before);
+	kp_written(cfg2, sizeof(cfg2));
+	T_EQ_STR(cfg2, cfg);
+
+	/* a second undo has nothing to put back */
+	Key_SetBinding('w', "say after");
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 0);
+	T_EQ_STR(keybindings['w'], "say after");
+	Key_RestoreBinding('w', &before['w']);
+
+	for (k = 0; k < K_LAST; k++)
+	{
+		Key_FreeSaved(&before[k]);
+	}
+}
+
+static const kp_row_t kp_wasd_over_stock[] = {
+	{ K_SPACE, "+moveup" }, { '[', "invprev" }, { ']', "invnext" },
+	{ 'a', "+moveleft" }, { 'c', "+movedown" }, { 'd', "+moveright" },
+	{ 'e', "invuse" }, { 'f', "" }, { 'q', "weaplast" }, { 's', "+back" },
+	{ 'w', "+forward" }, { 'x', "centerview" }, { K_MOUSE2, "" }
+};
+
+/* g (+right) stays: WASD gives +right to no key. The weapon keys, F1,
+   quick save and load, Enter, o, p and Escape stay too. */
+TEST(keypreset_plan_wasd_over_stock)
+{
+	kp_setup();
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+	kp_round_trip(KEYPRESET_WASD, kp_wasd_over_stock, KP_N(kp_wasd_over_stock));
+
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	KeyPreset_Apply(&kp_plan);
+	T_EQ_STR(keybindings['1'], "use Blaster");
+	T_EQ_STR(keybindings['0'], "use BFG10K");
+	T_EQ_STR(keybindings[K_F1], "cmd help");
+	T_EQ_STR(keybindings[K_F5], "echo Quick Saving...; wait; save quick");
+	T_EQ_STR(keybindings[K_F9], "echo Quick Loading...; wait; load quick");
+	T_EQ_STR(keybindings['g'], "+right");
+	T_EQ_STR(keybindings[K_ESCAPE], "togglemenu");
+
+	/* the bindings are the preset's now: an empty plan, nothing to apply
+	   and nothing to undo */
+	T_EQ_INT(KeyPreset_Plan(KEYPRESET_WASD, &kp_plan), 0);
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 0);
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 0);
+	T_EQ_STR(keybindings['w'], "+forward");
+	kp_teardown();
+}
+
+/* Classic gives +left and +right to the arrows, so a's becomes +lookup
+   and g is cleared. */
+TEST(keypreset_plan_classic_over_stock)
+{
+	static const kp_row_t want[] = {
+		{ K_SPACE, "+moveup" }, { ',', "+moveleft" }, { '.', "+moveright" },
+		{ '/', "weapnext" }, { '[', "invprev" }, { '\\', "+mlook" },
+		{ ']', "invnext" }, { 'a', "+lookup" }, { 'c', "+movedown" },
+		{ 'd', "" }, { 'e', "" }, { 'f', "" }, { 'g', "" }, { 's', "" },
+		{ 'z', "+lookdown" }, { K_UPARROW, "+forward" },
+		{ K_DOWNARROW, "+back" }, { K_LEFTARROW, "+left" },
+		{ K_RIGHTARROW, "+right" }, { K_ALT, "+strafe" },
+		{ K_CTRL, "+attack" }, { K_INS, "+klook" }, { K_DEL, "+lookdown" },
+		{ K_PGDN, "+lookup" }, { K_END, "centerview" }, { K_MOUSE2, "" }
+	};
+
+	kp_setup();
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+	kp_round_trip(KEYPRESET_CLASSIC, want, KP_N(want));
+	kp_teardown();
+}
+
+/* The defaults over a used controller: the stale button is cleared, the
+   custom one, the paddles and the _ALT layer stay, and so does every
+   keyboard key, a movement one too. */
+TEST(keypreset_plan_pad)
+{
+	static const kp_row_t want[] = {
+		{ K_BTN_SOUTH, "+moveup" }, { K_BTN_EAST, "+movedown" },
+		{ K_BTN_WEST, "invuse" }, { K_BTN_NORTH, "weapnext" },
+		{ K_BTN_BACK, "inven" }, { K_STICK_LEFT, "" },
+		{ K_STICK_RIGHT, "centerview" }, { K_SHOULDER_LEFT, "weapprev" },
+		{ K_SHOULDER_RIGHT, "weapnext" }, { K_DPAD_UP, "cmd help" },
+		{ K_DPAD_DOWN, "weaplast" }, { K_DPAD_LEFT, "invprev" },
+		{ K_DPAD_RIGHT, "invnext" }, { K_BTN_MISC1, "toggleconsole" },
+		{ K_TRIG_LEFT, "+speed" }
+	};
+
+	kp_setup();
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+	kp_bind_rows(kp_pad, KP_N(kp_pad));
+	kp_round_trip(KEYPRESET_PAD, want, KP_N(want));
+	kp_teardown();
+}
+
+/* On empty bindings a preset is its whole table, two keys on one command
+   (classic's +attack and +lookup) included; planned again it is empty. */
+TEST(keypreset_plan_empty_and_equal)
+{
+	int p, k;
+
+	for (p = KEYPRESET_WASD; p <= KEYPRESET_PAD; p++)
+	{
+		int n = p == KEYPRESET_PAD ? 15 : KeyPreset_Count(p);
+
+		kp_setup();
+		T_EQ_INT(KeyPreset_Plan(p, &kp_plan), n);
+		T_EQ_INT(KeyPreset_Apply(&kp_plan), n);
+
+		for (k = 0; k < K_LAST; k++)
+		{
+			T_EQ_STR(Key_PlayerBinding(k), kp_text(KeyPreset_Target(p, k)));
+		}
+
+		T_EQ_INT(KeyPreset_Plan(p, &kp_plan), 0);
+		kp_teardown();
+	}
+
+	/* no such preset */
+	kp_setup();
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+	T_EQ_INT(KeyPreset_Plan(-1, &kp_plan), 0);
+	kp_teardown();
+}
+
+/* Every stale key of a command is cleared, however many; a key whose
+   binding only starts with the command, or that the preset gives to no
+   key, stays, and so does a second key on a command that is no movement. */
+TEST(keypreset_plan_clears_only_stale_keys)
+{
+	kp_setup();
+	Key_SetBinding('i', "+forward");
+	Key_SetBinding(K_UPARROW, "+forward");
+	Key_SetBinding(K_CONSOLE - 1, "+speed");
+	Key_SetBinding('u', "+forward; say go");
+	Key_SetBinding(K_LEFTARROW, "+left");
+	Key_SetBinding(K_MOUSE3, "+attack");
+	Key_SetBinding('`', "+forward");
+	Key_SetBinding(K_BTN_SOUTH, "+forward");
+
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	T_EQ_INT(kp_plan.num, 18 + 3);
+	T_REQUIRE(kp_to('i') && kp_to(K_UPARROW) && kp_to(K_CONSOLE - 1));
+	T_EQ_STR(kp_to('i'), "");
+	T_EQ_STR(kp_to(K_UPARROW), "");
+	T_EQ_STR(kp_to(K_CONSOLE - 1), "");
+	kp_teardown();
+}
+
+/*
+ * A key the preset sets and a server owns: the change shows the player's
+ * own binding, the key becomes the player's with the preset's command,
+ * config.cfg saves that and nothing of the server's, and the undo gives
+ * the server's binding back as the server's. That holds for a key whose
+ * saved binding is the preset's already: a press runs the server's.
+ */
+TEST(keypreset_server_key_set)
+{
+	static const kp_row_t want[] = {
+		{ 'w', "+forward" }, { 'x', "centerview" }, { K_MOUSE1, "+attack" }
+	};
+	char out[8192];
+
+	kp_setup();
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	KeyPreset_Apply(&kp_plan);
+	Key_SetBinding('w', "use power shield");
+	Key_SetBinding('x', "");
+	kp_server_bind('w', "say server");
+	kp_server_bind('x', "say server");
+	kp_server_bind(K_MOUSE1, "say server");
+	T_CHECK(Key_BindingIsServer('w') && Key_BindingIsServer(K_MOUSE1));
+
+	kp_round_trip(KEYPRESET_WASD, want, KP_N(want));
+	T_EQ_STR(keybindings['w'], "say server");
+	T_CHECK(Key_BindingIsServer('w'));
+
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	KeyPreset_Apply(&kp_plan);
+	kp_written(out, sizeof(out));
+	T_CHECK(strstr(out, "bind w \"+forward\"\n") != NULL);
+	T_CHECK(strstr(out, "bind x \"centerview\"\n") != NULL);
+	T_CHECK(strstr(out, "say server") == NULL);
+	kp_teardown();
+}
+
+/* After a server's unbindall no key of the player's works: the preset
+   gives back every key it names, and the others stay the server's. */
+TEST(keypreset_server_unbindall)
+{
+	kp_setup();
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	KeyPreset_Apply(&kp_plan);
+	Key_SetBinding('1', "use Blaster");
+	kp_server_line("unbindall\n");
+
+	T_EQ_INT(KeyPreset_Plan(KEYPRESET_WASD, &kp_plan), 18);
+	KeyPreset_Apply(&kp_plan);
+	T_EQ_STR(keybindings['w'], "+forward");
+	T_EQ_STR(keybindings['1'], "");
+	T_EQ_STR(Key_PlayerBinding('1'), "use Blaster");
+	kp_teardown();
+}
+
+/*
+ * A key the server owns and the table does not name. The player's saved
+ * binding is stale: it is listed and cleared, and the key is unbound, as
+ * the plan says. The player saved nothing stale: what the server bound is
+ * not the player's to judge, a movement command too, and the key stays
+ * the server's; no server text reaches config.cfg.
+ */
+TEST(keypreset_server_key_clear)
+{
+	static const kp_row_t want[] = { { K_UPARROW, "" } };
+	char out[8192];
+
+	kp_setup();
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	KeyPreset_Apply(&kp_plan);
+	Key_SetBinding(K_UPARROW, "+forward");
+	Key_SetBinding('k', "kill");
+	kp_server_bind(K_UPARROW, "say server");
+	kp_server_bind('i', "+forward");
+	kp_server_bind('k', "+back");
+
+	kp_round_trip(KEYPRESET_WASD, want, KP_N(want));
+
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	KeyPreset_Apply(&kp_plan);
+	T_CHECK(Key_BindingIsServer('i') && Key_BindingIsServer('k'));
+	kp_written(out, sizeof(out));
+	T_CHECK(strstr(out, "UPARROW") == NULL && strstr(out, "say server") == NULL);
+	T_CHECK(strstr(out, "bind i ") == NULL);
+	T_CHECK(strstr(out, "bind k \"kill\"\n") != NULL);
+	kp_teardown();
+}
+
+/* A plan the player's bindings have moved on from is not written: it
+   would lose a binding it never listed. A server's write is no reason. */
+TEST(keypreset_apply_refuses_an_old_plan)
+{
+	kp_setup();
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	Key_SetBinding('x', "say mine");
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 0);
+	T_EQ_STR(keybindings['x'], "say mine");
+	T_EQ_STR(keybindings['w'], "use power shield");
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 0);
+
+	Key_SetBinding('x', "");
+	kp_server_bind('w', "say server");
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
+
+	/* applied already: a second apply would forget what there was */
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 0);
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 13);
+	T_EQ_STR(keybindings['w'], "say server");
+	T_CHECK(Key_BindingIsServer('w'));
+	T_EQ_STR(Key_PlayerBinding('w'), "use power shield");
+	kp_teardown();
+}
+
+/* Under server text: no plan, no apply of one there is, no undo. */
+TEST(keypreset_nothing_under_server_text)
+{
+	static keysaved_t before[K_LAST];
+	int k;
+
+	kp_setup();
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+
+	kp_server_line("t_kp_run 0\n");
+	T_EQ_INT(kp_plan.num, 0);
+
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	kp_snap(before);
+	kp_server_line("t_kp_run 0\n");
+	T_EQ_INT(kp_plan.num, 13);
+	kp_check_snap(before);
+
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
+	kp_server_line("t_kp_run 1\n");
+	T_EQ_STR(keybindings['w'], "+forward");
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 13);
+	kp_check_snap(before);
+
+	for (k = 0; k < K_LAST; k++)
+	{
+		Key_FreeSaved(&before[k]);
+	}
+
+	kp_teardown();
 }
