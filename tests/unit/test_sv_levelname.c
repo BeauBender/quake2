@@ -1904,6 +1904,15 @@ t455_owner_child(void *arg)
 	T_EQ_INT(Cvar_ServerWrote("t455l"), TEXT_SERVER); /* 2, and 3 waits */
 	T_EQ_INT(Cvar_ServerWrote("t455n"), TEXT_GAME);
 
+	/* a reset to a default that a server's line made does not know which
+	   server's, and takes the one that may do less */
+	t455_sent("set t455r 1\n");
+	t455_frame();
+	T_EQ_INT(Cvar_ServerWrote("t455r"), TEXT_GAME);
+	t455_player("set t455r 2\nreset t455r\n");
+	T_EQ_STR(Cvar_VariableString("t455r"), "1");
+	T_EQ_INT(Cvar_ServerWrote("t455r"), TEXT_SERVER);
+
 	/* it ends with the game, as any server's text does */
 	t455_sent("set t455d 1\n");
 	Cbuf_DropServerText();
@@ -1924,6 +1933,89 @@ TEST(sv_text_says_which_server_wrote_it)
 	char out[16384];
 
 	t273_run(t455_owner_child, NULL, out, sizeof(out));
+}
+
+/* What the game here wrote, the player's line: the game's. With anything of
+   another server's in it, before or behind, it is that server's. */
+static void
+t455_strictest_child(void *arg)
+{
+	static const struct
+	{
+		const char *line;
+		int who;
+	} rows[] = {
+		{ "t455who $t455gn\n", TEXT_GAME },
+		{ "t455who $t455gn $t455sn\n", TEXT_SERVER },
+		{ "t455who $t455sn $t455gn\n", TEXT_SERVER },
+	};
+	static const char *const used[] = { "t455ga\n", "vstr t455gv\n", "gamemap $t455gn\n" };
+	int i;
+
+	t455_start();
+	t455_state(T455_GAME);
+	t455_sent("alias t455ga \"gamemap *t455c.pcx\"\nset t455gv \"gamemap *t455c.pcx\"\nset t455gn *t455c.pcx\n");
+	t455_frame();
+
+	/* another server's line does no more by what the game left */
+	for (i = 0; i < 3; i++)
+	{
+		t455_state(T455_NONE);
+		t455_sent(used[i]);
+		t455_frame();
+		T_EQ_INT(Com_ServerState(), ss_dead);
+	}
+
+	t455_sent("set t455sn 1\n");
+	t455_frame();
+
+	for (i = 0; i < 3; i++)
+	{
+		t455_who = -1;
+		t455_player(rows[i].line);
+		T_EQ_INT(t455_who, rows[i].who);
+	}
+
+	printf("t455 refused\n");
+	t455_player("map t272ok $t455gn $t455sn\n");
+
+	/* and the player's line does what the game left */
+	t455_state(T455_GAME);
+	t455_player("t455ga\n");
+	T_EQ_INT(Com_ServerState(), ss_pic);
+
+	/* the same body from the game here: the alias is the game's, and it
+	   stays so when another server sends it again */
+	t455_state(T455_NONE);
+	t455_sent("alias t455sa t455who\n");
+	t455_frame();
+	t455_player("t455sa\n");
+	T_EQ_INT(t455_who, TEXT_SERVER);
+	t455_state(T455_GAME);
+	t455_sent("alias t455sa t455who\n");
+	t455_frame();
+	t455_player("t455sa\n");
+	T_EQ_INT(t455_who, TEXT_GAME);
+	t455_state(T455_NONE);
+	t455_sent("alias t455sa t455who\n");
+	t455_frame();
+	t455_player("t455sa\n");
+	T_EQ_INT(t455_who, TEXT_GAME);
+	printf("t273 end\n");
+}
+
+TEST(sv_line_belongs_to_the_strictest_owner_in_it)
+{
+	char out[16384];
+	const char *refused;
+
+	t273_run(t455_strictest_child, NULL, out, sizeof(out));
+
+	/* the refusal names the cvar that it is for */
+	refused = strstr(out, "t455 refused");
+	T_REQUIRE(refused != NULL);
+	T_CHECK(strstr(refused, "a server wrote the value of t455sn.") != NULL);
+	T_CHECK(strstr(refused, "a server wrote the value of t455gn.") == NULL);
 }
 
 /* One message of the server that the client is connected to: the connect

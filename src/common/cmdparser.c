@@ -104,8 +104,8 @@ static int cmd_line_depth;
 
 /* Set by Cmd_MacroExpandString when the line it expands takes a value
    a server line wrote: the line is then the server's (FIX158), of the
-   highest CBUF_* among its values. The name is the first such cvar's, for
-   a refusal (Cmd_NameServerValue). */
+   highest CBUF_* among its values. The name is that of the first cvar that
+   has this one, for a refusal (Cmd_NameServerValue). */
 static byte cmd_macro_source;
 static char cmd_macro_name[64];
 
@@ -765,7 +765,8 @@ Cmd_Echo_f(void)
  * server's until the player's text defines it again. A server line
  * that writes the body the alias already has leaves its owner as it
  * was, so a server that runs the player's own configuration again does
- * not take over the player's aliases.
+ * not take over the player's aliases. But the game that runs here makes
+ * another server's alias its own so (FIX455).
  */
 static void
 Cmd_Alias_f(void)
@@ -838,7 +839,7 @@ Cmd_Alias_f(void)
 	{
 		if (source && !strcmp(a->value, cmd))
 		{
-			source = a->source;
+			source = Q_min(source, a->source);
 		}
 
 		Z_Free(a->value);
@@ -934,12 +935,11 @@ Cmd_MacroExpandString(char *text)
 		   (FIX158), as a byte the server sent does */
 		source = Cbuf_ValueSource(token);
 
-		if (source && !cmd_macro_source)
+		if (source > cmd_macro_source)
 		{
+			cmd_macro_source = source;
 			Q_strlcpy(cmd_macro_name, token, sizeof(cmd_macro_name));
 		}
-
-		cmd_macro_source = Q_max(cmd_macro_source, source);
 
 		secret |= Cvar_IsSecret(token);
 		token = (char *)Cvar_VariableString(token);
