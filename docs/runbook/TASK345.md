@@ -66,3 +66,40 @@ code, in a scratch copy) and green after:
   `<data>/baseq2/..`). Red, ios-sim `run-data-newline`: `FAIL run-data-newline: the smoke failed (1)`, after
   `cp: <container>/Documents/baseq2/..: File exists` and `ios-sim: cannot copy .. into <container>/Documents/baseq2`
   (macOS `cp` refused to copy the data folder over `Documents`, so the run failed instead).
+
+## Slice D
+
+AR-12 and AR-16 of the same review.
+
+### What was wrong
+
+The `ios-deploy` skill told an agent on a shared Mac to run the whole of `scripts/ios-device.sh deploy` under the
+build lock. The deploy waits for a person (a keychain prompt, a new profile) and copies data for minutes, and no other
+agent could build in that time. `CLAUDE.md`'s Build block did not name the device path.
+
+### What the skill says now
+
+The lock is held for `make -j8 ios IOS_SDK=iphoneos` only, then `scripts/ios-device.sh deploy --skip build` runs
+without it. On a Mac that no other agent uses, the one command stays. No other tracked text gives the old advice:
+the other hits of `git grep -n 'lock run build' -- '*.md' '*.sh'` run `make` under the lock, or record a past run
+or finding.
+
+From the script: its build step is `make -C <checkout> -j<n> ios IOS_SDK=iphoneos IOS_BUNDLE_ID=<id>`, where `<id>`
+is `--bundle-id`, else the environment, else `config.mk`. It signs `build/ios-iphoneos/release/Quake2.app`
+(`--app` or `IOS_APP` for another) and refuses an app with another bundle identifier. So:
+
+- `make` reads `config.mk`, and its value goes over the environment's: an identifier given by option or environment
+  has to be on the `make` command line too.
+- With `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT` set, `make` writes the app elsewhere, so the skill says to pass `--app`.
+  The one-command deploy looks in the same release path: it has the same gap, which this slice does not change.
+- In the one command, the script refuses a missing device or profile before it builds; in two, after.
+
+`CLAUDE.md` names `make ios IOS_SDK=iphoneos` and `scripts/ios-device.sh deploy`, and that the deploy is run only
+when the person asks.
+
+### Checked and not run
+
+Dry runs only (`make -n ios IOS_SDK=iphoneos`): with a scratch `CONFIG_FILE` that sets `IOS_BUNDLE_ID` and another
+value in the environment, the plist takes the file's; with the value on the command line, that one; with `DEBUG=1`
+the app is under `build/ios-iphoneos/debug/`. No device was used, nothing was built for a device, and neither
+`deploy` command was run.
