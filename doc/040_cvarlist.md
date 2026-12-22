@@ -39,7 +39,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **datadir**: Directory from which the game data is loaded. Can be used
   in startup scripts, to test binaries, etc. If not set, the directory
-  containing the binaries is used.
+  containing the binaries is used. On a Mac a folder that was chosen
+  earlier in the app's window is used too, when no other place has the
+  game data (see the [Installation Guide](020_installation.md)).
 
 * **portable**: Makes Quake II portable, all runtime data like the the
   config, savegames and so on is stored next to the executable and not

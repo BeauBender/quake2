@@ -1788,6 +1788,24 @@ rm_lm_samples_ok(long ofs, long extent0, long extent1, int nummaps, long lightle
 	return per * nummaps <= (long long)(lightlen - ofs);
 }
 
+rm_lm_samples_t
+rm_lm_samples(long ofs, int texflags, long extent0, long extent1, int nummaps, long lightlen)
+{
+	/* no light data: the map compiler leaves every offset at 0 when the light tool never ran */
+	if ((lightlen <= 0) || (ofs == -1) || (texflags & RM_TEX_WARP))
+	{
+		return RM_LM_SAMPLES_NONE;
+	}
+
+	if (rm_lm_samples_ok(ofs, extent0, extent1, nummaps, lightlen))
+	{
+		return RM_LM_SAMPLES_READ;
+	}
+
+	/* the light tool never writes a sky surface's offset: its run may be any size */
+	return (texflags & RM_TEX_SKY) ? RM_LM_SAMPLES_NONE : RM_LM_SAMPLES_REFUSED;
+}
+
 int
 rm_lp_coords(float s, float t, short smin, short tmin, short sext, short text, int *ds, int *dt)
 {
