@@ -417,19 +417,18 @@ SV_ReadServerField(FILE *f, char *field, size_t size)
 }
 
 /*
- * Reads a slot's server.ssv: mapcmd gets the map command, and the cvars
- * are kept for SV_StartSavedGame. Nothing is set yet, so a damaged file,
- * refused here with a line, leaves everything as it was.
+ * Reads a slot's server.ssv: mapcmd gets the map command, and with keep
+ * the cvars are kept for SV_StartSavedGame. Without it nothing changes: a
+ * damaged file is refused with a line and leaves everything as it was.
  */
 static qboolean
-SV_ReadServerFile(FILE *f, char *mapcmd, size_t size)
+SV_ReadServerFile(FILE *f, char *mapcmd, size_t size, qboolean keep)
 {
 	char comment[32], cvarname[LATCH_CVAR_SAVELENGTH], string[128];
 	qboolean ok;
 	int c;
 
-	Cvar_SavedDrop(false); /* a load that ended in an error left them */
-
+	rewind(f);
 	ok = SV_ReadServerField(f, comment, sizeof(comment)) &&
 		SV_ReadServerField(f, mapcmd, size);
 
@@ -442,7 +441,7 @@ SV_ReadServerFile(FILE *f, char *mapcmd, size_t size)
 		ok = SV_ReadServerField(f, cvarname, sizeof(cvarname)) &&
 			SV_ReadServerField(f, string, sizeof(string));
 
-		if (ok)
+		if (ok && keep)
 		{
 			Com_DPrintf("Set %s = %s\n", cvarname, string);
 			Cvar_SavedAdd(cvarname, string);
@@ -533,13 +532,21 @@ SV_Loadgame_f(void)
 		isautosave = false;
 	}
 
-	/* read before the copy, which replaces save/current */
-	isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd));
+	/* checked before the copy, which replaces save/current; the cvars
+	   are kept only then, as the running game's end here with it */
+	isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd), false) &&
+		SV_CopySaveGame(Cmd_Argv(1), "current");
+
+	if (isread)
+	{
+		Cvar_SavedDrop();
+		isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd), true);
+	}
+
 	fclose(f);
 
-	if (!isread || !SV_CopySaveGame(Cmd_Argv(1), "current"))
+	if (!isread)
 	{
-		Cvar_SavedDrop(false);
 		return;
 	}
 
@@ -549,8 +556,8 @@ SV_Loadgame_f(void)
 	sv.state = ss_dead; /* don't save current level when changing */
 	SV_Map(false, svs.mapcmd, true, isautosave);
 
-	/* the game has registered its cvars: the rest were never latched */
-	Cvar_SavedDrop(true);
+	/* a mod can register a cvar later still, so these wait */
+	Cvar_SavedReport();
 }
 
 void

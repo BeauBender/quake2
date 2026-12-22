@@ -345,13 +345,13 @@ Cvar_GetNew(const char *var_name, const char *var_value, int flags)
 }
 
 /*
- * The cvars of the savegame being loaded (FIX103, FIX287). A save holds
- * the CVAR_LATCH cvars, but its file can name any, and it is read before
- * the game registers its own (skill, maxentities, a mod's). So the file
- * sets nothing by itself: a value waits here until its cvar is known to
- * be latched, at once (Cvar_SavedApply) or when the game registers it
- * (Cvar_Get), and what is left when the load is done was not a latched
- * cvar's (Cvar_SavedDrop).
+ * The cvars of the savegame that was loaded (FIX103, FIX287). A save
+ * holds the CVAR_LATCH cvars, but its file can name any, and it is read
+ * before the game registers its own (skill, maxentities, a mod's). So the
+ * file sets nothing by itself: a value waits here until its cvar is known
+ * to be latched, at once (Cvar_SavedApply) or when the game registers it
+ * (Cvar_Get), which a mod may do as late as when the player enters. What
+ * waits ends with its game (Cvar_SavedDrop).
  */
 typedef struct cvar_saved_s
 {
@@ -433,16 +433,22 @@ Cvar_SavedApply(void)
 }
 
 void
-Cvar_SavedDrop(qboolean report)
+Cvar_SavedReport(void)
+{
+	cvar_saved_t *s;
+
+	for (s = cvar_saved; s; s = s->next)
+	{
+		Com_Printf("server.ssv: %s is not set: no latched cvar has that name yet.\n",
+				s->name);
+	}
+}
+
+void
+Cvar_SavedDrop(void)
 {
 	while (cvar_saved)
 	{
-		if (report)
-		{
-			Com_Printf("server.ssv: skipped %s, not a latched cvar.\n",
-					cvar_saved->name);
-		}
-
 		Cvar_FreeSaved(&cvar_saved);
 	}
 }
@@ -1076,8 +1082,9 @@ Cvar_Set_f(void)
 			return;
 		}
 
-		/* the three argument form's check, for the flag asked for */
-		if ((flags & (CVAR_USERINFO | CVAR_SERVERINFO)) &&
+		/* the three argument form's check, for the flag asked for and
+		   for the ones the cvar has */
+		if (((flags | (var ? var->flags : 0)) & (CVAR_USERINFO | CVAR_SERVERINFO)) &&
 			!Cvar_InfoValidate(Cmd_Argv(2)))
 		{
 			Com_Printf("invalid info cvar value\n");
@@ -1504,7 +1511,7 @@ Cvar_FreeList(void)
 
 	cvar_vars = NULL;
 	Cvar_FreeServerMarks();
-	Cvar_SavedDrop(false);
+	Cvar_SavedDrop();
 }
 
 void

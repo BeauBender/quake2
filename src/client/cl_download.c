@@ -514,11 +514,12 @@ CL_DownloadHasExtension(const char *filename, const char *ext)
  * A volume that folds case opens it by any spelling that folds to it, one
  * with U+017F (LATIN SMALL LETTER LONG S) included, so a first directory
  * with a byte outside ASCII counts too: no stock directory has one.
+ * CL_Download_f leaves a backslash in the name, so one ends it as well.
  */
 static qboolean
 CL_DownloadIntoSave(const char *filename)
 {
-	size_t i, len = strcspn(filename, "/");
+	size_t i, len = strcspn(filename, "/\\");
 
 	for (i = 0; i < len; i++)
 	{
@@ -557,7 +558,8 @@ CL_DownloadFilter(const char *filename)
 		NULL,
 	};
 
-	if ((*filename == '.') || (*filename == '/') || strchr(filename, ':') || strstr(filename, ".."))
+	if ((*filename == '.') || (*filename == '/') || (*filename == '\\') ||
+		strchr(filename, ':') || strstr(filename, ".."))
 	{
 		Com_Printf("Refusing to download a path containing '..' or ':' or starting with '.' or '/': %s\n", filename);
 		return true;

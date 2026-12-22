@@ -583,11 +583,13 @@ void Cvar_GetLatchedVars(void);
 
 void Cvar_SavedAdd(const char *var_name, const char *value);
 void Cvar_SavedApply(void);
-void Cvar_SavedDrop(qboolean report);
+void Cvar_SavedReport(void);
+void Cvar_SavedDrop(void);
 
-/* a savegame load's cvars: Add keeps a value, Apply sets the kept values */
+/* a loaded savegame's cvars: Add keeps a value, Apply sets the kept values */
 /* whose cvars are CVAR_LATCH, Cvar_Get sets one when it registers its */
-/* cvar as CVAR_LATCH, and Drop forgets the rest, naming each on request */
+/* cvar as CVAR_LATCH, Report names those that still wait, and Drop */
+/* forgets them, when their game ends */
 
 qboolean Cvar_Command(void);
 

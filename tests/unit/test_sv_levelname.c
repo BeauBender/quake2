@@ -707,7 +707,7 @@ t273_write_ssv(const char *slot, const char *mapcmd,
    replaced. Red before under ASAN: the map command overruns svs.mapcmd,
    and Cvar_ForceSet reads past the name and the value. Mutants: the
    memchr removed from SV_ReadServerField; its size compare removed; the
-   values not dropped when SV_Loadgame_f gives up. */
+   values kept by the pass that only checks the file. */
 TEST(sv_load_damaged_server_file_refused)
 {
 	static const char *const recs[] = {"t273known", "new", "t273late", NULL};
@@ -793,7 +793,7 @@ static void
 t273_goes_on_child(void *arg)
 {
 	t273_server();
-	t272_exec(va("gamemap %s", (const char *)arg));
+	t272_exec(va("gamemap \"%s\"", (const char *)arg));
 	T_EQ_INT(Com_ServerState(), ss_cinematic);
 	SV_Nextserver();
 
@@ -878,12 +878,13 @@ t273_wait_child(void *arg)
 }
 
 /* A value whose cvar is not registered when the load returns waits as
-   long as the loaded game runs, over a level change and a refused load
-   of another save too, and no longer: the next game, however it comes
-   up, does not get it. Red before: 1 in the first two rows. Mutants: the
-   values dropped at the end of SV_Loadgame_f, or by the refused load
-   (first two rows); the drop removed from SV_Map ("map"), from
-   SV_Loadgame_f ("load t273ok"), from SV_Shutdown (the last three). */
+   long as the loaded game runs, over a level change and the refused load
+   of a damaged save too, and no longer: the next game, however it comes
+   up, does not get it. Red before: 1 in the first two rows, and 5 after
+   the load that SV_Map refuses. Mutants: the values dropped at the end of
+   SV_Loadgame_f (first two rows), or before it checks the file (the
+   second); the drop removed from SV_Map ("map"), from SV_Loadgame_f
+   ("load t273ok"), from SV_Shutdown (the last three). */
 TEST(sv_load_value_waits_for_its_game_only)
 {
 	static const char *const recs[] = {"t273client", "5"};
@@ -1007,7 +1008,8 @@ t273_genuine_child(void *arg)
 /* Every latched value comes back, the game's own and the longest the
    writer writes included. Mutants: Cvar_Get does not take the value
    ("fresh", "config"); Cvar_SavedApply does not ("same"); the values
-   dropped before SV_Map (t273spawn) or after it (t273client);
+   dropped before SV_Map, or by SV_InitGame's SV_Shutdown (t273spawn), or
+   after it (t273client); Cvar_SavedReport names a value twice;
    SV_ChooseGamemode takes CVAR_LATCH off singleplayer ("coop",
    "deathmatch": the load starts a deathmatch).
    Green before the change, by design. */

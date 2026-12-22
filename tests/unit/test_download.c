@@ -292,8 +292,8 @@ TEST(download_pak_cfg_never_runs_kelvin)
    LETTER LONG S, folds to "s". Other directories named save, or with a
    name that starts so, are no slots. A backslash counts as a slash.
    Mutants: CL_DownloadIntoSave always false; its compare case-sensitive;
-   its test for a byte outside ASCII removed; the backslashes left in
-   CL_Download_f. */
+   its test for a byte outside ASCII removed; the backslash taken out of
+   its strcspn, or of the filter's first rule. */
 TEST(download_filter_savegame_directory)
 {
 	static const struct
