@@ -538,6 +538,11 @@ size_t Cmd_NameSpan(const char *name);
 /* command: all of it, or up to the first ';', quote or control character */
 /* (FIX435). */
 
+qboolean Cmd_TextIsPlain(const char *text);
+
+/* True for a text that does nothing as, or in, a line of commands: a */
+/* server's text that the player went on from is theirs then (FIX443). */
+
 qboolean Cmd_NameIsWord(const char *name);
 
 /* true if a line reads such a name as one word and expands nothing in it */
@@ -601,6 +606,10 @@ void Cvar_SetByPlayer(const char *var_name, const char *value);
 /* Cvar_Set for a value the player chose in a menu: it is the player's */
 /* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
+void Cvar_SetValueByPlayer(const char *var_name, float value);
+
+/* the same for a number, written as Cvar_SetValue writes it (FIX443) */
+
 void Cvar_SetByServer(const char *var_name, const char *value);
 
 /* Cvar_Set for a value that a server's message gives, outside every */
@@ -621,6 +630,10 @@ cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
 void Cvar_RestoreGame(void);
 
 /* the game directory of the player again, when a connection ends */
+
+qboolean Cvar_Exists(const char *var_name);
+
+/* is there a cvar of that name, as a line would find it */
 
 float Cvar_VariableValue(const char *var_name);
 

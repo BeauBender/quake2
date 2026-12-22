@@ -215,6 +215,12 @@ Cvar_IsFloat(const char *s)
 	return true;
 }
 
+qboolean
+Cvar_Exists(const char *var_name)
+{
+	return Cvar_FindVar(Cvar_CheckReplacement(var_name, true)) != NULL;
+}
+
 float
 Cvar_VariableValue(const char *var_name)
 {
@@ -1032,20 +1038,25 @@ Cvar_FullSet(const char *var_name, const char *value, int flags)
 	return var;
 }
 
+static void
+Cvar_NumberText(char *val, int size, float value)
+{
+	if (value == (int)value)
+	{
+		Com_sprintf(val, size, "%i", (int)value);
+	}
+	else
+	{
+		Com_sprintf(val, size, "%f", value);
+	}
+}
+
 void
 Cvar_SetValue(const char *var_name, float value)
 {
 	char val[32];
 
-	if (value == (int)value)
-	{
-		Com_sprintf(val, sizeof(val), "%i", (int)value);
-	}
-	else
-	{
-		Com_sprintf(val, sizeof(val), "%f", value);
-	}
-
+	Cvar_NumberText(val, sizeof(val), value);
 	Cvar_Set(var_name, val);
 }
 
@@ -1055,7 +1066,9 @@ Cvar_SetValue(const char *var_name, float value)
  * wrote the cvar (Cvar_NoteWriter), and config.cfg would not hold the
  * player's choice. Here the value becomes the player's, also when the
  * server had written the same one. The caller passes a value of its own
- * or the player's, never one a server may have written.
+ * or the player's, never a text a server may have written. A number that
+ * the player's key made out of a server's, a slider one step on, is the
+ * player's: they saw it and chose it (FIX443).
  * Inside a line it is only Cvar_Set: no key was pressed, and the line's
  * source, a server's say, owns what it writes. A write that was refused,
  * or that waits latched, leaves the old value in the cvar, and so its
@@ -1072,6 +1085,15 @@ Cvar_SetByPlayer(const char *var_name, const char *value)
 	}
 
 	Cvar_ClearServerMark(var->name);
+}
+
+void
+Cvar_SetValueByPlayer(const char *var_name, float value)
+{
+	char val[32];
+
+	Cvar_NumberText(val, sizeof(val), value);
+	Cvar_SetByPlayer(var_name, val);
 }
 
 /*

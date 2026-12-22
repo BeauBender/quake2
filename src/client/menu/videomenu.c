@@ -303,17 +303,17 @@ ApplyFilter(void* unused)
 		case ref_gl1:
 			if (s_filter_list.curvalue < gl_filter_list_len)
 			{
-				Cvar_Set("gl_texturemode", gl_filter_list[s_filter_list.curvalue]);
+				Cvar_SetByPlayer("gl_texturemode", gl_filter_list[s_filter_list.curvalue]);
 			}
 			break;
 		case ref_soft:
 			if (s_filter_list.curvalue == 0)
 			{
-				Cvar_Set("sw_texture_filtering", "0");
+				Cvar_SetByPlayer("sw_texture_filtering", "0");
 			}
 			else if (s_filter_list.curvalue == 1)
 			{
-				Cvar_Set("sw_texture_filtering", "1");
+				Cvar_SetByPlayer("sw_texture_filtering", "1");
 			}
 			break;
 		default:
@@ -567,6 +567,25 @@ MetalScalerChanged(void *self)
 	ScaleItemUpdate(list->curvalue);
 }
 
+/*
+ * "apply" writes the value that list shows. The player's if they moved the
+ * list, and saved, also over a server's value (FIX443). An item they left
+ * alone may still write, a value the list cannot show, rounded: that keeps
+ * the owner the cvar has.
+ */
+static void
+ApplyValue(const menulist_s *list, const char *name, float value)
+{
+	if (list->generic.touched)
+	{
+		Cvar_SetValueByPlayer(name, value);
+	}
+	else
+	{
+		Cvar_SetValue(name, value);
+	}
+}
+
 /* A yes/no item writes its cvar when it is not greyed. */
 static void
 ApplyList(menulist_s *list, viditem_t id)
@@ -580,7 +599,7 @@ ApplyList(menulist_s *list, viditem_t id)
 
 	if ((int)(Cvar_VariableValue(name) != 0) != list->curvalue)
 	{
-		Cvar_SetValue(name, list->curvalue);
+		ApplyValue(list, name, list->curvalue);
 	}
 }
 
@@ -610,7 +629,18 @@ ApplyChanges(void *unused)
 		// Hack something that it cannot be selected.
 		if (s_renderer_list.curvalue != numrenderer)
 		{
-			Cvar_Set("vid_renderer", (char *)rendererlist[s_renderer_list.curvalue].cvarstr);
+			const char *name = rendererlist[s_renderer_list.curvalue].cvarstr;
+
+			if (s_renderer_list.generic.touched)
+			{
+				Cvar_SetByPlayer("vid_renderer", name);
+			}
+			else
+			{
+				/* the cvar was written while the menu was open */
+				Cvar_Set("vid_renderer", name);
+			}
+
 			restart = true;
 		}
 	}
@@ -622,35 +652,35 @@ ApplyChanges(void *unused)
 	}
 	else if (strcmp(s_mode_list.itemnames[s_mode_list.curvalue], AUTO_MODE_NAME) == 0)
 	{
-		Cvar_SetValue("r_mode", -2);
+		ApplyValue(&s_mode_list, "r_mode", -2);
 		restart = true;
 	}
 	else if (strcmp(s_mode_list.itemnames[s_mode_list.curvalue], CUSTOM_MODE_NAME) == 0)
 	{
-		Cvar_SetValue("r_mode", -1);
+		ApplyValue(&s_mode_list, "r_mode", -1);
 		restart = true;
 	}
 	else
 	{
-		Cvar_SetValue("r_mode", modes[s_mode_list.curvalue].modenum);
+		ApplyValue(&s_mode_list, "r_mode", modes[s_mode_list.curvalue].modenum);
 		restart = true;
 	}
 
 	/* UI scaling */
 	if (s_uiscale_list.curvalue == 0)
 	{
-		Cvar_SetValue("r_hudscale", -1);
+		ApplyValue(&s_uiscale_list, "r_hudscale", -1);
 	}
 	else if (s_uiscale_list.curvalue < GetCustomValue(&s_uiscale_list))
 	{
-		Cvar_SetValue("r_hudscale", s_uiscale_list.curvalue);
+		ApplyValue(&s_uiscale_list, "r_hudscale", s_uiscale_list.curvalue);
 	}
 
 	if (s_uiscale_list.curvalue != GetCustomValue(&s_uiscale_list))
 	{
-		Cvar_SetValue("r_consolescale", r_hudscale->value);
-		Cvar_SetValue("r_menuscale", r_hudscale->value);
-		Cvar_SetValue("crosshair_scale", r_hudscale->value);
+		ApplyValue(&s_uiscale_list, "r_consolescale", r_hudscale->value);
+		ApplyValue(&s_uiscale_list, "r_menuscale", r_hudscale->value);
+		ApplyValue(&s_uiscale_list, "crosshair_scale", r_hudscale->value);
 	}
 
 	/* Restarts automatically; a greyed item is not a setting */
@@ -658,13 +688,13 @@ ApplyChanges(void *unused)
 	{
 		if (vid_fullscreen->value != s_fs_box.curvalue)
 		{
-			Cvar_SetValue("vid_fullscreen", s_fs_box.curvalue);
+			ApplyValue(&s_fs_box, "vid_fullscreen", s_fs_box.curvalue);
 			restart = true;
 		}
 
 		if (s_fs_box.curvalue == 2)
 		{
-			Cvar_SetValue("r_mode", -2.0f);
+			ApplyValue(&s_fs_box, "r_mode", -2.0f);
 		}
 	}
 
@@ -672,7 +702,7 @@ ApplyChanges(void *unused)
 	if (!(s_vsync_list.generic.flags & QMF_GRAYED) &&
 		r_vsync->value != s_vsync_list.curvalue)
 	{
-		Cvar_SetValue("r_vsync", s_vsync_list.curvalue);
+		ApplyValue(&s_vsync_list, "r_vsync", s_vsync_list.curvalue);
 		restart = true;
 	}
 
@@ -680,13 +710,13 @@ ApplyChanges(void *unused)
 	if (!(s_ao_scale_list.generic.flags & QMF_GRAYED) &&
 		VidRules_AOScaleIndex(Cvar_VariableValue("r_rt_ao_scale")) != s_ao_scale_list.curvalue)
 	{
-		Cvar_SetValue("r_rt_ao_scale", VidRules_AOScaleValue(s_ao_scale_list.curvalue));
+		ApplyValue(&s_ao_scale_list, "r_rt_ao_scale", VidRules_AOScaleValue(s_ao_scale_list.curvalue));
 	}
 
 	if (!(s_ao_rays_list.generic.flags & QMF_GRAYED) &&
 		VidRules_AORaysIndex(Cvar_VariableValue("r_rt_ao_rays")) != s_ao_rays_list.curvalue)
 	{
-		Cvar_SetValue("r_rt_ao_rays", s_ao_rays_list.curvalue + 1);
+		ApplyValue(&s_ao_rays_list, "r_rt_ao_rays", s_ao_rays_list.curvalue + 1);
 	}
 
 	ApplyList(&s_colorlight_list, VIDITEM_COLORLIGHT);
@@ -699,7 +729,7 @@ ApplyChanges(void *unused)
 	{
 		if (VidRules_ScalerIndex(Cvar_VariableValue("r_metalfx")) != s_mfx_scaler_list.curvalue)
 		{
-			Cvar_SetValue("r_metalfx", s_mfx_scaler_list.curvalue);
+			ApplyValue(&s_mfx_scaler_list, "r_metalfx", s_mfx_scaler_list.curvalue);
 		}
 	}
 
@@ -707,21 +737,21 @@ ApplyChanges(void *unused)
 	if (!(s_colorspace_list.generic.flags & QMF_GRAYED) &&
 		(Cvar_VariableValue("metal_colorspace") == 1.0f) != (s_colorspace_list.curvalue == 1))
 	{
-		Cvar_SetValue("metal_colorspace", s_colorspace_list.curvalue);
+		ApplyValue(&s_colorspace_list, "metal_colorspace", s_colorspace_list.curvalue);
 	}
 
 	/* the water reflections' hit shading (TASK158): its index, written when it changed */
 	if (!(s_rtw_hits_list.generic.flags & QMF_GRAYED) &&
 		(VidRules_WaterHitsIndex(Cvar_VariableValue("r_rt_water_hits")) != s_rtw_hits_list.curvalue))
 	{
-		Cvar_SetValue("r_rt_water_hits", s_rtw_hits_list.curvalue);
+		ApplyValue(&s_rtw_hits_list, "r_rt_water_hits", s_rtw_hits_list.curvalue);
 	}
 
 	/* the denoiser of the ray-traced effects (TASK113): its index, written when it changed */
 	if (!(s_denoiser_list.generic.flags & QMF_GRAYED) &&
 		(VidRules_DenoiserIndex(Cvar_VariableValue("r_rt_denoiser")) != s_denoiser_list.curvalue))
 	{
-		Cvar_SetValue("r_rt_denoiser", s_denoiser_list.curvalue);
+		ApplyValue(&s_denoiser_list, "r_rt_denoiser", s_denoiser_list.curvalue);
 	}
 
 	if (!(s_mfx_scale_list.generic.flags & QMF_GRAYED) &&
@@ -732,7 +762,7 @@ ApplyChanges(void *unused)
 		if (VidRules_ScaleIndex(Cvar_VariableValue("r_metalfx_scale")) !=
 			s_mfx_scale_list.curvalue)
 		{
-			Cvar_SetValue("r_metalfx_scale", want);
+			ApplyValue(&s_mfx_scale_list, "r_metalfx_scale", want);
 		}
 	}
 
@@ -741,7 +771,7 @@ ApplyChanges(void *unused)
 	{
 		if (gl_anisotropic->value != 0)
 		{
-			Cvar_SetValue("r_anisotropic", 0);
+			ApplyValue(&s_af_list, "r_anisotropic", 0);
 			restart = true;
 		}
 	}
@@ -749,7 +779,7 @@ ApplyChanges(void *unused)
 	{
 		if (gl_anisotropic->value != pow(2, s_af_list.curvalue))
 		{
-			Cvar_SetValue("r_anisotropic", pow(2, s_af_list.curvalue));
+			ApplyValue(&s_af_list, "r_anisotropic", pow(2, s_af_list.curvalue));
 			restart = true;
 		}
 	}
@@ -763,7 +793,7 @@ ApplyChanges(void *unused)
 	{
 		if (gl_msaa_samples->value != 0)
 		{
-			Cvar_SetValue("r_msaa_samples", 0);
+			ApplyValue(&s_msaa_list, "r_msaa_samples", 0);
 			restart = true;
 		}
 	}
@@ -771,7 +801,7 @@ ApplyChanges(void *unused)
 	{
 		if (gl_msaa_samples->value != pow(2, s_msaa_list.curvalue))
 		{
-			Cvar_SetValue("r_msaa_samples", pow(2, s_msaa_list.curvalue));
+			ApplyValue(&s_msaa_list, "r_msaa_samples", pow(2, s_msaa_list.curvalue));
 			restart = true;
 		}
 	}
@@ -871,7 +901,7 @@ HdrChanged(void *unused)
 {
 	if (!(s_hdr_list.generic.flags & QMF_GRAYED))
 	{
-		Cvar_SetValue("r_hdr", (float)(s_hdr_list.curvalue == 1));
+		Cvar_SetValueByPlayer("r_hdr", (float)(s_hdr_list.curvalue == 1));
 	}
 	HdrMenu_Rules();
 }
@@ -1181,14 +1211,14 @@ TuneChanged(void *self)
 	{
 		TuneReadPair(c, &a, &b);
 		Com_sprintf(buf, sizeof(buf), "%g %g", (c->part == 1) ? v : a, (c->part == 2) ? v : b);
-		Cvar_Set(c->cvar, buf);
+		Cvar_SetByPlayer(c->cvar, buf);
 	}
 	else if (c->part == VIDTUNE_PART_DEBUG)
 	{
 		/* one view at a time */
 		for (int i = 1; i < VidRules_NumDebugViews(); i++)
 		{
-			Cvar_SetValue(VidRules_DebugView(i), (i == l->curvalue) ? 1.0f : 0.0f);
+			Cvar_SetValueByPlayer(VidRules_DebugView(i), (i == l->curvalue) ? 1.0f : 0.0f);
 		}
 		/* TASK190 slice 3: Ray traced's scaler row reads off while a view it draws is chosen, and shows it */
 		TuneMenu_Values();
@@ -1201,7 +1231,7 @@ TuneChanged(void *self)
 	}
 	else
 	{
-		Cvar_SetValue(c->cvar, v);
+		Cvar_SetValueByPlayer(c->cvar, v);
 	}
 
 	TuneMenu_Rules();
@@ -1405,7 +1435,7 @@ OptWriteRank(const int rank[VIDOPT_NPRI], int n)
 			Q_strlcpy(text + strlen(text), " ", (int)sizeof(text) - (int)strlen(text));
 		}
 	}
-	Cvar_Set("optimize_rank", text);
+	Cvar_SetByPlayer("optimize_rank", text);
 }
 
 static void
@@ -1551,7 +1581,14 @@ OptRun(void *unused)
 		return;
 	}
 	s_opt_armed = 0;
-	Cvar_Set("optimize_target", s_opt_target.buffer);
+	if (s_opt_target.generic.touched)
+	{
+		Cvar_SetByPlayer("optimize_target", s_opt_target.buffer);
+	}
+	else
+	{
+		Cvar_Set("optimize_target", s_opt_target.buffer);
+	}
 	Com_sprintf(cmd, sizeof(cmd), "optimize run %s\n", s_opt_name.buffer);
 	Optimize_FromMenu();   /* its end opens the result screen (TASK332) */
 	Cbuf_AddText(cmd);
@@ -1908,7 +1945,7 @@ RTSwitchChanged(void *self)
 
 	if (c)
 	{
-		Cvar_SetValue(c->cvar, (float)l->curvalue);
+		Cvar_SetValueByPlayer(c->cvar, (float)l->curvalue);
 	}
 
 	RTMenu_Rules();
@@ -1923,7 +1960,7 @@ RTChoiceChanged(void *self)
 	if (c)
 	{
 		/* the only choice row is r_rt_ao_scale: full, 1/2, 1/3 */
-		Cvar_SetValue(c->cvar, VidRules_AOScaleValue(l->curvalue));
+		Cvar_SetValueByPlayer(c->cvar, VidRules_AOScaleValue(l->curvalue));
 	}
 }
 
@@ -1973,7 +2010,7 @@ RTResetDefaults(void *unused)
 			continue;
 		}
 
-		Cvar_Set(c->cvar, c->def);
+		Cvar_SetByPlayer(c->cvar, c->def);
 	}
 
 	RTMenu_Values();
@@ -2151,8 +2188,8 @@ PerfDisplayChanged(void *unused)
 	if (r.enabled)
 	{
 		PerfDisplay_Values(s_perf_list.curvalue, &showfps, &hud);
-		Cvar_SetValue("cl_showfps", showfps);
-		Cvar_SetValue("metal_hud", hud);
+		Cvar_SetValueByPlayer("cl_showfps", showfps);
+		Cvar_SetValueByPlayer("metal_hud", hud);
 	}
 }
 
@@ -2195,7 +2232,7 @@ PresentationApply(void)
 		return false;
 	}
 
-	Cvar_SetValue(p->cvar, s_pres_list.curvalue);
+	ApplyValue(&s_pres_list, p->cvar, s_pres_list.curvalue);
 	return true;
 }
 

@@ -37,6 +37,7 @@
 #define M_Init tm_Init
 #define M_Menu_Main_f tm_Menu_Main_f
 #define M_UpscalePageShown tm_UpscalePageShown
+#define Touch_Supported tm_Touch_Supported
 #include "../../src/client/menu/menu.c"
 #include "../../src/client/input/header/input.h"
 
@@ -44,6 +45,7 @@ extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
 extern char fs_gamedir[MAX_OSPATH];
 
 /* what sdl3.c, vid.c, cl_view.c and the upscaler give menu.c */
+int Touch_Supported(void) { return 1; }
 cvar_t *freelook, *gyro_mode, *joy_layout, *lookstrafe, *m_pitch;
 qboolean japanese_confirm, show_gyro = true, show_haptic = true;
 float CalcFov(float fov_x, float w, float h) { return fov_x; }
@@ -54,7 +56,7 @@ int CL_UpscaleVTFetchStart(int factor, char *reason, size_t size) { return 0; }
 upscale_vt_fetch_t CL_UpscaleVTFetchState(char *reason, size_t len) { return UPSCALE_VT_FETCH_IDLE; }
 void Draw_FadeScreen(void) { }
 void IN_ApplyJoyPreset(void) { }
-qboolean IN_MatchJoyPreset(void) { return false; }
+qboolean IN_MatchJoyPreset(void) { return true; }
 qboolean IN_NumpadIsOn(void) { return false; }
 qboolean IsCalibrationZero(void) { return false; }
 const char *Key_KeynumToString_Joy(int key) { return "joy"; }
@@ -78,7 +80,7 @@ static const tm_page_t tm_pages[] = {
 	{"s_player_config_menu", M_Menu_PlayerConfig_f},
 	{"s_downloadoptions_menu", M_Menu_DownloadOptions_f},
 	{"s_addressbook_menu", M_Menu_AddressBook_f},
-	{"s_startserver_menu", M_Menu_StartServer_f, {NULL}, "begin"},
+	{"s_startserver_menu", M_Menu_StartServer_f, {NULL}, " begin"},
 	{"s_opengl_menu", M_Menu_Video_f, {NULL}, "apply", true},
 	{"s_ropts_menu", M_Menu_Video_f, {"renderer options..."}, "apply", true},
 	{"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, NULL, true},
@@ -93,7 +95,11 @@ static const char *const tm_other[] = {
 	"s_keys_menu/", "s_multiplayer_keys_menu/", "s_controller_buttons_menu/",
 	"s_controller_alt_buttons_menu/",   /* bindings: tests/unit/test_keybind.c */
 	"s_opengl_menu/s_gfx_list",         /* gfx_preset_over_a_server_value_is_saved */
+	"s_opengl_menu/s_apply_action", "s_ropts_menu/s_ropts_apply_action",   /* the walk ends with it */
+	"s_joy_menu/s_joy_preset_box",      /* writes what sdl3.c says, as the slider in its place does */
+	"s_upscale_menu/",                  /* the command upscale_textures */
 	"s_opengl_menu/s_display_list",     /* iOS only, greyed: writes nothing */
+	"s_ropts_menu/s_mfx_interp_list",   /* not built yet, greyed everywhere */
 	"s_rt_menu/s_rt_defaults_action",   /* menu_reset_to_defaults_is_saved */
 	"s_optres_menu/", "s_opt_menu/s_opt_flip", "s_tune_menu/s_tune_ab",   /* the command rt_ab */
 	"s_tune_menu/s_tune_restart", "s_startserver_menu/s_startserver_start_action",
@@ -101,20 +107,25 @@ static const char *const tm_other[] = {
 
 /* no archive flag in the engine, so never in config.cfg, whoever wrote them (menu_unsaved_cvars_are_not_archived) */
 static const char *const tm_unsaved[] = {
-	"capturelimit", "coop", "deathmatch", "fraglimit", "gamerules", "maxclients", "timelimit",
+	"capturelimit", "coop", "deathmatch", "fraglimit", "gamerules", "maxclients", "singleplayer", "timelimit",
+};
+
+/* items that hold a choice for another item, or write a cvar of tm_unsaved */
+static const char *const tm_no_cvar[] = {
+	"initial map", "preset name", "rules", "time limit", "frag limit", "max players",
 };
 
 /* a value for a cvar that the menu's items can move from; any other starts at 1 */
 static const char *const tm_base[][2] = {
 	{"name", "someone"}, {"skin", "male/grunt"}, {"hostname", "a server"}, {"rate", "5000"},
 	{"r_mode", "4"}, {"gl_texturemode", "GL_LINEAR"}, {"optimize_rank", ""}, {"optimize_target", "60"},
-	{"r_rt_sun_angles", "10 20"}, {"r_presentation", "0"}, {"r_metalfx", "0"}, {"r_anisotropic", "2"},
+	{"r_rt_sun_angles", "10 20"}, {"r_presentation", "0"}, {"gyro_space", "0"}, {"r_anisotropic", "2"},
 	{"r_msaa_samples", "2"}, {"adr0", "10.0.0.1:27910"}, {"adr8", "10.0.0.8:27910"},
 };
 
 #define TM_MAXCVARS 160
 
-static struct { char name[32]; char page[32]; qboolean reached; } tm_rows[TM_MAXCVARS];
+static struct { char name[32]; char page[32]; int line; qboolean reached; } tm_rows[TM_MAXCVARS];   /* line: the item's */
 static int tm_nrows;
 
 /* one name for each cvar of the rows, its value before a key and after it */
@@ -137,11 +148,35 @@ tm_in(const char *name, const char *const *list, size_t n)
 	return false;
 }
 
+static void
+tm_row(const char *name, const char *key, int line)
+{
+	int i;
+
+	T_REQUIRE(tm_nrows < TM_MAXCVARS);
+	Q_strlcpy(tm_rows[tm_nrows].name, name, sizeof(tm_rows[0].name));
+	Q_strlcpy(tm_rows[tm_nrows].page, key, Q_min(strcspn(key, "/") + 1, sizeof(tm_rows[0].page)));
+	tm_rows[tm_nrows].line = line;
+	tm_rows[tm_nrows].reached = false;
+
+	for (i = 0; i < tm_ncvars && strcmp(tm_cvars[i].name, name); i++)
+	{
+	}
+
+	if (i == tm_ncvars)
+	{
+		tm_cvars[tm_ncvars++].name = tm_rows[tm_nrows].name;
+	}
+
+	tm_nrows++;
+}
+
 /* the rows of the table: each lowercase word in backticks in the column of the cvars is one */
 static void
 tm_audit(void)
 {
 	char line[2048];
+	int num = 0;
 	FILE *f = fopen("docs/menus/AUDIT.md", "r");
 
 	T_REQUIRE(f != NULL);
@@ -149,8 +184,10 @@ tm_audit(void)
 
 	while (fgets(line, sizeof(line), f))
 	{
-		char *col[5], *at = line, *key;
+		char *col[5], *at = line, *key, name[32] = "";
 		qboolean other = false;
+
+		num++;
 
 		for (int i = 0; i < 5; i++)
 		{
@@ -179,28 +216,25 @@ tm_audit(void)
 
 		for (at = strchr(col[4], '`'); at && !other; at = strchr(at, '`'))
 		{
-			char name[32] = "";
-			size_t n = strcspn(++at, "`");
-			int i;
+			const size_t n = strcspn(++at, "`");
 
-			if (n < sizeof(name) && n == strspn(at, "abcdefghijklmnopqrstuvwxyz0123456789_") && *at != '_' &&
-				(Q_strlcpy(name, at, n + 1), !tm_in(name, tm_unsaved, ARRLEN(tm_unsaved))))
+			if (n < sizeof(name) && n == strspn(at, "abcdefghijklmnopqrstuvwxyz0123456789_"))
 			{
-				T_REQUIRE(tm_nrows < TM_MAXCVARS);
-				strcpy(tm_rows[tm_nrows].name, name);
-				Q_strlcpy(tm_rows[tm_nrows].page, key, Q_min(strcspn(key, "/") + 1, 32));
-				tm_rows[tm_nrows].reached = false;
+				/* `crosshair_color_r`, `_g`, `_b` */
+				const int stem = (*at == '_' && strrchr(name, '_')) ? strrchr(name, '_') - name : 0;
 
-				for (i = 0; i < tm_ncvars && strcmp(tm_cvars[i].name, name); i++)
+				Q_strlcpy(name + stem, at, Q_min(n + 1, sizeof(name) - stem));
+
+				if (!tm_in(name, tm_unsaved, ARRLEN(tm_unsaved)))
 				{
+					tm_row(name, key, num);
 				}
+			}
 
-				if (i == tm_ncvars)
-				{
-					tm_cvars[tm_ncvars++].name = tm_rows[tm_nrows].name;
-				}
-
-				tm_nrows++;
+			/* its row names the first and the last */
+			for (int i = 1; i < 8 && !strncmp(at, "adr0`", 5); i++)
+			{
+				tm_row(va("adr%d", i), key, num);
 			}
 
 			at += n + 1;
@@ -284,7 +318,7 @@ tm_reset(const char *renderer, const char *hdr)
 			base = !strcmp(name, tm_base[k][0]) ? tm_base[k][1] : base;
 		}
 
-		base = !strcmp(name, "vid_renderer") ? renderer : !strcmp(name, "r_hdr") ? hdr : base;
+		base = !strcmp(name, "vid_renderer") ? renderer : (!strcmp(name, "r_hdr") || !strcmp(name, "r_metalfx")) ? hdr : base;
 		tm_server(name, base);
 		Q_strlcpy(tm_cvars[i].was, base, sizeof(tm_cvars[i].was));
 	}
@@ -301,6 +335,7 @@ static qboolean tm_loading;
 static int tm_now;
 
 static void tm_KeyNow_f(void) { IN_KeyEvent(tm_now, true, true); }
+static void tm_Off_f(void) { M_ForceMenuOff(); }
 
 static void
 tm_key(int key)
@@ -382,7 +417,33 @@ tm_leave(const tm_page_t *p, qboolean commit)
 	SZ_Clear(&cmd_text);
 }
 
-/* after a key on item i of p: a cvar it changed is saved with its value now, and no other is; how many changed */
+/* true if a cvar of an item of the page that writes name too has changed */
+static qboolean
+tm_same_item(const char *page, const char *name)
+{
+	for (int a = 0; a < tm_nrows; a++)
+	{
+		for (int b = 0; b < tm_nrows; b++)
+		{
+			if (tm_rows[a].line == tm_rows[b].line && !strcmp(tm_rows[a].page, page) && !strcmp(tm_rows[a].name, name))
+			{
+				for (int i = 0; i < tm_ncvars; i++)
+				{
+					if (!strcmp(tm_cvars[i].name, tm_rows[b].name) &&
+						strcmp(Cvar_VariableString(tm_rows[b].name), tm_cvars[i].was))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+/* after a key on item i of p: a cvar it changed is saved with its value now, and no other is, but for the rest of an
+   item with more than one cvar, a colour's; how many changed */
 static int
 tm_compare(const tm_page_t *p, int item, const char *renderer)
 {
@@ -394,54 +455,102 @@ tm_compare(const tm_page_t *p, int item, const char *renderer)
 	{
 		const char *now = Cvar_VariableString(tm_cvars[i].name), *saved = tm_saved(tm_cvars[i].name, false);
 
-		if (strcmp(now, tm_cvars[i].was))
+		const qboolean moved = strcmp(now, tm_cvars[i].was) != 0;
+
+		changed += moved;
+
+		if (moved && (!saved || strcmp(saved, now)))
 		{
-			changed++;
-
-			if (!saved || strcmp(saved, now))
-			{
-				t_fail(__FILE__, __LINE__, "%s, item %d (%s%s): %s changed from \"%s\" to \"%s\", config.cfg has \"%s\"",
-					p->page, item, renderer, tm_loading ? ", loading" : "", tm_cvars[i].name, tm_cvars[i].was, now,
-					saved ? saved : "(no line)");
-			}
-
-			for (int r = 0; r < tm_nrows; r++)
-			{
-				tm_rows[r].reached |= !strcmp(tm_rows[r].name, tm_cvars[i].name) && !strcmp(tm_rows[r].page, p->page);
-			}
+			t_fail(__FILE__, __LINE__, "%s, item %d (%s%s): %s changed from \"%s\" to \"%s\", config.cfg has \"%s\"",
+				p->page, item, renderer, tm_loading ? ", loading" : "", tm_cvars[i].name, tm_cvars[i].was, now,
+				saved ? saved : "(no line)");
 		}
-		else if (saved)
+		else if (saved && !moved && !tm_same_item(p->page, tm_cvars[i].name))
 		{
 			t_fail(__FILE__, __LINE__, "%s, item %d (%s): a server's %s \"%s\" is saved, and the key did not change it",
 				p->page, item, renderer, tm_cvars[i].name, now);
+		}
+
+		for (int r = 0; r < tm_nrows && saved; r++)
+		{
+			tm_rows[r].reached |= !strcmp(tm_rows[r].name, tm_cvars[i].name) && !strcmp(tm_rows[r].page, p->page);
 		}
 	}
 
 	return changed;
 }
 
+/* the files of the player models, there while a test of this file runs */
+static void
+tm_skins(qboolean there)
+{
+	static const char *const skins[] = {"male/tris.md2", "male/grunt.pcx", "male/grunt_i.pcx", "male/major.pcx",
+		"male/major_i.pcx", "zoid/tris.md2", "zoid/one.pcx", "zoid/one_i.pcx", "male", "zoid", ""};
+	char path[MAX_OSPATH];
+
+	for (size_t i = 0; i < ARRLEN(skins); i++)
+	{
+		snprintf(path, sizeof(path), "%s/data/baseq2/players/%s", t_tmpdir(), skins[i]);
+
+		if (!there)
+		{
+			remove(path);
+		}
+		else if (strchr(skins[i], '.'))
+		{
+			t_write_file(path + strlen(t_tmpdir()) + 1, "", 0);
+		}
+	}
+}
+
+/* what the suite has in every cvar, and its pointers to four of them, come back after a test of this file */
+static cvar_t **const tm_pointers[] = {&cl_run, &crosshair, &vid_fullscreen, &vid_renderer};
+static cvar_t *tm_kept[ARRLEN(tm_pointers)];
+static struct { cvar_t *var; char *value; int flags; } tm_suite[2048];
+static int tm_nsuite;
+
 static void
 tm_setup(void)
 {
-	static qboolean done;
 	static char map[] = "title\nbase1", *maps[] = {map};
-	static const char *const skins[] = {"male/tris.md2", "male/grunt.pcx", "male/grunt_i.pcx", "male/major.pcx",
-		"male/major_i.pcx", "zoid/tris.md2", "zoid/one.pcx", "zoid/one_i.pcx"};
 
 	stub_pins_run = 0;
 	stub_client_cvars();
 	tm_audit();
+	tm_skins(true);
+	tm_nsuite = 0;
+
+	for (size_t i = 0; i < ARRLEN(tm_unsaved); i++)
+	{
+		/* "begin" sets them: as sv_main.c starts them, for the tests after these */
+		Cvar_Get(tm_unsaved[i], !strcmp(tm_unsaved[i], "maxclients") ? "1" : "0", 0);
+	}
+
+	for (cvar_t *v = cvar_vars; v; v = v->next)
+	{
+		T_REQUIRE(tm_nsuite < (int)ARRLEN(tm_suite));
+		tm_suite[tm_nsuite].var = v;
+		tm_suite[tm_nsuite].value = CopyString(v->string);
+		tm_suite[tm_nsuite++].flags = v->flags;
+	}
+
+	for (size_t i = 0; i < ARRLEN(tm_pointers); i++)
+	{
+		tm_kept[i] = *tm_pointers[i];
+	}
 
 	for (int i = 0; i < tm_ncvars; i++)
 	{
 		/* as sdl3.c, the client and the renderers register them */
-		Cvar_Get(tm_cvars[i].name, "1", CVAR_ARCHIVE)->flags |= CVAR_ARCHIVE;
+		Cvar_Get(tm_cvars[i].name, "1", CVAR_ARCHIVE);
 	}
 
 	Cvar_Get("r_rt_available", "1", 0);
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Get("r_metalfx_modes", "15", 0);
 	Cvar_Set("r_metalfx_modes", "15");
+	Cvar_Get("r_hdr_headroom", "2", 0);
+	Cvar_Set("r_hdr_headroom", "2");
 	Cvar_Get("vid_preset_saved", "", CVAR_ARCHIVE);
 	cl_run = Cvar_Get("cl_run", "1", CVAR_ARCHIVE);
 	crosshair = Cvar_Get("crosshair", "1", CVAR_ARCHIVE);
@@ -450,24 +559,14 @@ tm_setup(void)
 	joy_layout = Cvar_Get("joy_layout", "1", CVAR_ARCHIVE);
 	lookstrafe = Cvar_Get("lookstrafe", "1", CVAR_ARCHIVE);
 	m_pitch = Cvar_Get("m_pitch", "1", CVAR_ARCHIVE);
+	vid_renderer = Cvar_Get("vid_renderer", "metal", CVAR_ARCHIVE);
 	vid_fullscreen = Cvar_Get("vid_fullscreen", "1", CVAR_ARCHIVE);
 	maplist.data = maps;
 	maplist.num = 1;
 	tm_loading = false;
 
-	if (!done)
-	{
-		char path[MAX_OSPATH];
-
-		done = true;
-		Cmd_AddCommand("t_tm_key", tm_KeyNow_f);
-
-		for (size_t i = 0; i < ARRLEN(skins); i++)
-		{
-			snprintf(path, sizeof(path), "data/baseq2/players/%s", skins[i]);
-			t_write_file(path, "", 0);
-		}
-	}
+	Cmd_AddCommand("t_tm_key", tm_KeyNow_f);
+	Cmd_AddCommand("t_tm_off", tm_Off_f);
 }
 
 static void
@@ -480,12 +579,33 @@ tm_teardown(void)
 
 	for (int i = 0; i < tm_ncvars; i++)
 	{
-		tm_line(false, va("set %s \"%s0\"\n", tm_cvars[i].name, Cvar_VariableString(tm_cvars[i].name)));
+		/* and no name keeps a server's mark */
+		tm_line(false, va("set %s x\nset %s y\n", tm_cvars[i].name, tm_cvars[i].name));
+	}
+
+	Cmd_RemoveCommand("t_tm_key");
+	Cmd_RemoveCommand("t_tm_off");
+	tm_skins(false);
+
+	for (int i = 0; i < tm_nsuite; i++)
+	{
+		if (strcmp(tm_suite[i].var->string, tm_suite[i].value))
+		{
+			Cvar_FullSet(tm_suite[i].var->name, tm_suite[i].value, tm_suite[i].flags);
+		}
+
+		tm_suite[i].var->flags = tm_suite[i].flags;
+		Z_Free(tm_suite[i].value);
+	}
+
+	for (size_t i = 0; i < ARRLEN(tm_pointers); i++)
+	{
+		*tm_pointers[i] = tm_kept[i];
 	}
 }
 
 static const struct { const char *renderer, *hdr; } tm_runs[] = {
-	{"gl1", "0"}, {"gl3", "0"}, {"soft", "0"}, {"metal", "0"}, {"metal", "1"},
+	{"gl1", "0"}, {"gl3", "0"}, {"soft", "0"}, {"metal", "0"}, {"metal", "1"},   /* HDR and MetalFX off, and on */
 };
 
 /* every item of every page, moved by the player over a server's value: what it changed is saved, and nothing else */
@@ -529,7 +649,8 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 				c = m->items[i];
 				m->cursor = i;
 
-				if ((c->flags & (QMF_GRAYED | QMF_INACTIVE)) || (c->type != MTYPE_SPINCONTROL &&
+				/* the preset is saved whole, also a value that is there (test_gfx_saved.c) */
+				if ((c->flags & (QMF_GRAYED | QMF_INACTIVE)) || (c->name && !strcmp(c->name, "graphics preset")) || (c->type != MTYPE_SPINCONTROL &&
 						c->type != MTYPE_SLIDER && c->type != MTYPE_FIELD))
 				{
 					tm_leave(p, false);
@@ -539,6 +660,12 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 				tm_key(c->type == MTYPE_FIELD ? '0' : moves[k]);
 				tm_leave(p, true);
 				changed = tm_compare(p, i, renderer);
+
+				if (!changed && k && !tm_in(c->name ? c->name : "", tm_no_cvar, ARRLEN(tm_no_cvar)))
+				{
+					t_fail(__FILE__, __LINE__, "%s, item %d \"%s\" (%s): the keys changed no cvar of docs/menus/AUDIT.md",
+						p->page, i, c->name ? c->name : "", renderer);
+				}
 			}
 		}
 	}
@@ -552,5 +679,211 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 		}
 	}
 
+	tm_teardown();
+}
+
+/* the cvars left out above are in no config.cfg, whoever wrote them */
+TEST(menu_unsaved_cvars_are_not_archived)
+{
+	for (size_t i = 0; i < ARRLEN(tm_unsaved); i++)
+	{
+		for (const cvar_t *v = cvar_vars; v; v = v->next)
+		{
+			T_CHECK(strcmp(v->name, tm_unsaved[i]) || !(v->flags & CVAR_ARCHIVE));
+		}
+	}
+}
+
+/* values that the pages show cut, rounded or as something else */
+static const char *const tm_odd[][2] = {
+	{"name", "a name longer than the field for it is"}, {"hostname", "a host name longer than its field"},
+	{"skin", "nobody/nothing"}, {"hand", "7"}, {"rate", "1234"}, {"r_anisotropic", "5"}, {"r_msaa_samples", "5"},
+	{"r_mode", "99"}, {"fov", "91.5"}, {"r_hudscale", "1.25"}, {"r_vsync", "3"}, {"gyro_mode", "9"},
+	{"optimize_rank", "hdr hdr"}, {"optimize_target", "a target longer than its field"},
+	{"adr0", "$rcon_password"}, {"adr8", "a.name.of.a.server.that.is.very.long.example.org:27910"},
+};
+
+/* a page opened and left: nothing of a server's is saved, and everything of the player's is, as it was */
+TEST(menu_opened_and_left_saves_nothing_of_a_servers)
+{
+	tm_setup();
+
+	for (size_t n = 0; n < ARRLEN(tm_pages) * ARRLEN(tm_runs) * 3; n++)
+	{
+		const tm_page_t *p = &tm_pages[n / (ARRLEN(tm_runs) * 3)];
+		const char *renderer = tm_runs[(n / 3) % ARRLEN(tm_runs)].renderer;
+
+		tm_reset(renderer, tm_runs[(n / 3) % ARRLEN(tm_runs)].hdr);
+
+		for (size_t i = 0; i < ARRLEN(tm_odd) && n % 3 == 1; i++)
+		{
+			tm_server(tm_odd[i][0], tm_odd[i][1]);
+		}
+
+		for (int i = 0; i < tm_ncvars && n % 3 == 2; i++)
+		{
+			tm_line(false, va("set %s x\nset %s \"%s\"\n", tm_cvars[i].name, tm_cvars[i].name, tm_cvars[i].was));
+		}
+
+		if (tm_open(p))
+		{
+			tm_key(K_DOWNARROW);
+			tm_key(K_UPARROW);
+		}
+
+		tm_leave(p, false);
+		tm_saved("", true);
+
+		for (int i = 0; i < tm_ncvars; i++)
+		{
+			const char *saved = tm_saved(tm_cvars[i].name, false), *want = (n % 3 == 2) ? tm_cvars[i].was : NULL;
+
+			if (!saved != !want || (saved && strcmp(saved, want)))
+			{
+				t_fail(__FILE__, __LINE__, "%s (%s) opened and left: config.cfg has %s \"%s\", want \"%s\"", p->page,
+					renderer, tm_cvars[i].name, saved ? saved : "(no line)", want ? want : "(no line)");
+			}
+		}
+	}
+
+	tm_teardown();
+}
+
+/* "apply" after one item moved: that one is saved, and what the page rounds of the others is not */
+TEST(menu_apply_saves_the_item_that_moved)
+{
+	static const tm_page_t video = {"s_opengl_menu", M_Menu_Video_f, {NULL}, "apply"};
+
+	tm_setup();
+	tm_reset("gl1", "0");
+	tm_server("r_anisotropic", "5");
+	tm_server("r_msaa_samples", "5");
+	T_REQUIRE(tm_open(&video) && tm_goto("vertical sync"));
+	tm_key(K_LEFTARROW);
+	tm_leave(&video, true);
+	tm_saved("", true);
+	T_EQ_STR(Cvar_VariableString("r_vsync"), "0");
+	T_EQ_STR(tm_saved("r_vsync", false), "0");
+	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+	T_CHECK(tm_saved("r_anisotropic", false) == NULL);
+	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "4");
+	T_CHECK(tm_saved("r_msaa_samples", false) == NULL);
+
+	/* the item moved and moved back: the player chose what it shows */
+	T_REQUIRE(tm_open(&video) && tm_goto("aniso filtering"));
+	tm_key(K_RIGHTARROW);
+	tm_key(K_LEFTARROW);
+	tm_leave(&video, false);
+	T_CHECK(tm_saved("r_anisotropic", true) == NULL);   /* no "apply" */
+
+	/* and a line of a server's own takes a value back */
+	tm_server("r_vsync", "2");
+	T_CHECK(tm_saved("r_vsync", true) == NULL);
+	tm_teardown();
+}
+
+/* a text field over a server's text: what the player made of it is saved, but for a rest of the server's that does
+   something in a line */
+TEST(menu_text_over_a_servers)
+{
+	static const struct { const char *server, *keys, *text; qboolean saved; } rows[] = {
+		{"abc", "", "abc", false},
+		{"abc", "d", "abcd", true},
+		{"abc", "d\b", "abc", false},           /* as it was */
+		{"", "x", "x", true},
+		{"$rate", "x", "$ratex", false},
+		{"a$b", "\b\bc", "ac", true},
+		{"t_tm_key a", "b", "t_tm_key ab", false},
+		{"T_TM_KEY a", "b", "T_TM_KEY ab", false},
+		{" t_tm_key", " ", " t_tm_key ", false},
+		{"t_tm_ke", "y", "t_tm_key", false},     /* a command by the last key */
+		{"t_tm_alias a", "b", "t_tm_alias ab", false},
+		{"rate 1", "0", "rate 10", false},
+		{"a rate", "x", "a ratex", true},
+		{"$rate", "\b\b\b\b\b$x", "$x", true},   /* emptied: the player typed it all */
+		{"rate 1", "\b\b\b\b\b\brate", "rate", true},
+	};
+
+	tm_setup();
+	tm_line(false, "alias t_tm_alias \"wait\"\n");
+
+	for (size_t i = 0; i < ARRLEN(rows) * 3; i++)
+	{
+		const char *cvar = (i % 3) ? "adr0" : "name", *saved;
+		const tm_page_t *p = (i % 3) ? &tm_pages[6] : &tm_pages[4];
+		int n = i / 3;
+
+		tm_reset("gl1", "0");
+		tm_server(cvar, rows[n].server);
+		T_REQUIRE(tm_open(p));
+		M_GetActiveMenu()->cursor = 0;
+
+		for (const char *k = rows[n].keys; *k; k++)
+		{
+			tm_key(*k == '\b' ? K_BACKSPACE : *k);
+		}
+
+		if (i % 3 == 2)
+		{
+			/* a server's line closes the menu */
+			Cmd_ExecuteServerString("t_tm_off");
+		}
+
+		tm_leave(p, false);
+		saved = tm_saved(cvar, true);
+		T_EQ_STR(Cvar_VariableString(cvar), rows[n].text);
+
+		if (rows[n].saved)
+		{
+			T_EQ_STR(saved ? saved : "(no line)", rows[n].text);
+		}
+		else
+		{
+			T_CHECK(saved == NULL);
+			T_CHECK(Cvar_ServerWrote(cvar));
+		}
+	}
+
+	tm_line(false, "unalias t_tm_alias\n");
+	tm_teardown();
+}
+
+/* the ray tracing page's "reset to defaults" writes every row that it does not grey, as the player's */
+TEST(menu_reset_to_defaults_is_saved)
+{
+	static const tm_page_t rt = {"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, "reset to defaults"};
+	int changed = 0;
+
+	tm_setup();
+	tm_reset("metal", "0");
+
+	for (int i = 0; i < tm_nrows; i++)
+	{
+		if (!strcmp(tm_rows[i].page, rt.page))
+		{
+			tm_server(tm_rows[i].name, "0.777");
+		}
+	}
+
+	T_REQUIRE(tm_open(&rt));
+	tm_leave(&rt, true);
+	tm_saved("", true);
+
+	for (int i = 0; i < tm_ncvars; i++)
+	{
+		const char *now = Cvar_VariableString(tm_cvars[i].name), *saved = tm_saved(tm_cvars[i].name, false);
+
+		if (strcmp(now, "0.777") && strcmp(now, tm_cvars[i].was))
+		{
+			changed++;
+			T_EQ_STR(saved ? saved : "(no line)", now);
+		}
+		else
+		{
+			T_CHECK(saved == NULL);
+		}
+	}
+
+	T_CHECK(changed > 5);
 	tm_teardown();
 }

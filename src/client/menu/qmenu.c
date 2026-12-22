@@ -256,8 +256,8 @@ Field_ResetCursor(menuframework_s *m)
 	}
 }
 
-qboolean
-Field_Key(menufield_s *f, int key)
+static qboolean
+Field_Edit(menufield_s *f, int key)
 {
 	char txt[256];
 
@@ -378,6 +378,28 @@ Field_Key(menufield_s *f, int key)
 	return true;
 }
 
+qboolean
+Field_Key(menufield_s *f, int key)
+{
+	char was[sizeof(f->buffer)];
+	qboolean used;
+
+	Q_strlcpy(was, f->buffer, sizeof(was));
+	used = Field_Edit(f, key);
+
+	if (strcmp(was, f->buffer))
+	{
+		f->generic.touched = true;
+
+		if (!*f->buffer)
+		{
+			f->by_server = false; /* what comes next is typed */
+		}
+	}
+
+	return used;
+}
+
 void
 Menu_AddItem(menuframework_s *menu, void *item)
 {
@@ -385,6 +407,7 @@ Menu_AddItem(menuframework_s *menu, void *item)
 	{
 		menu->items[menu->nitems] = item;
 		((menucommon_s *)item)->parent = menu;
+		((menucommon_s *)item)->touched = false;
 		menu->nitems++;
 	}
 }
@@ -926,7 +949,7 @@ Slider_DoSlide(menuslider_s *s, int dir)
 	}
 
 	value += dir * step;
-	Cvar_SetValue(s->cvar, ClampCvar(s->minvalue, s->maxvalue, value) * sign);
+	Cvar_SetValueByPlayer(s->cvar, ClampCvar(s->minvalue, s->maxvalue, value) * sign);
 
 	if (s->generic.callback)
 	{
@@ -1044,6 +1067,8 @@ SpinControl_DoSlide(menulist_s *s, int dir)
 
 		s->curvalue += dir;
 	}
+
+	s->generic.touched = true;
 
 	if (s->generic.callback)
 	{

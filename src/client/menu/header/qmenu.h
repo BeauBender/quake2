@@ -93,6 +93,8 @@ typedef struct
 	void (*statusbarfunc)(void *self);
 	void (*ownerdraw)(void *self);
 	void (*cursordraw)(void *self);
+
+	qboolean touched; /* a key moved the list or edited the field since the page was built (FIX443) */
 } menucommon_s;
 
 typedef struct
@@ -112,7 +114,7 @@ typedef struct
 	int length;
 	int visible_length;
 
-	qboolean by_server; /* whose the text was, for M_FieldToCvar (FIX454) */
+	qboolean by_server; /* the text, or a part of it, is a server's, for M_FieldToCvar (FIX454, FIX443) */
 } menufield_s;
 
 typedef struct

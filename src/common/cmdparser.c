@@ -1329,6 +1329,60 @@ Cmd_NameIsWord(const char *name)
 	return !*c && !name[Cmd_NameSpan(name)];
 }
 
+/* True if text does nothing in a line that holds it, and nothing as a line of
+   its own: no '$', no ';', quote or control character, and its first word is
+   the name of no command, alias or cvar. The words end where they end for
+   COM_Parse (FIX443). */
+qboolean
+Cmd_TextIsPlain(const char *text)
+{
+	char word[MAX_TOKEN_CHARS];
+	const cmd_function_t *cmd;
+	const cmdalias_t *a;
+	size_t len = 0;
+
+	if (strchr(text, '$') || text[Cmd_NameSpan(text)])
+	{
+		return false;
+	}
+
+	while (*text && *text <= ' ')
+	{
+		text++;
+	}
+
+	while (text[len] > ' ')
+	{
+		len++;
+	}
+
+	if (len >= sizeof(word))
+	{
+		return false;
+	}
+
+	memcpy(word, text, len);
+	word[len] = '\0';
+
+	for (cmd = cmd_functions; cmd; cmd = cmd->next)
+	{
+		if (!Q_strcasecmp(word, cmd->name))
+		{
+			return false;
+		}
+	}
+
+	for (a = cmd_alias; a; a = a->next)
+	{
+		if (!Q_strcasecmp(word, a->name))
+		{
+			return false;
+		}
+	}
+
+	return !Cvar_Exists(word);
+}
+
 const char *
 Cmd_CompleteCommand(const char *partial)
 {
