@@ -80,14 +80,27 @@ gun shadow and, where the view is drawn smaller than the window, the
 scaler: AI upscaling and denoising are then tried at full size only.
 
 
+### Another renderer, video mode or fullscreen
+
+These three can leave you without a picture, so Video options changes them
+only at "apply", which restarts the renderer and then asks whether to keep
+what you see. "yes, keep it" keeps it. "no, go back", Escape, or no answer
+for 15 seconds brings back the renderer, video mode and fullscreen that ran
+before, with one more restart, and until you say yes `config.cfg` holds
+those old ones, so a game that ends meanwhile starts with them. A renderer
+that does not start, and a mode or fullscreen that it does not take, are
+undone without a question, and a message names them. "apply" writes only the
+items you changed, and with none changed it restarts nothing. A value set in
+the console, by a configuration file or by a server is not asked about.
+
 ### Graphics presets
 
 The first item of Video options, "graphics preset", sets several of the
 Metal renderer's settings together: Performance, Balanced or Quality.
-"apply" writes the chosen preset's values after the other items that wait
-for it, and starts one `vid_restart`: on macOS always, because it writes the
-video mode each time, and on iOS only when a value marked "restart" below
-changed. The item reads Custom while any of the preset's values
+The chosen preset's values are written when you leave the page, after
+every other change on it, and the renderer then restarts by itself, once,
+if a value marked "restart" below or another change needs it; stepping
+through the presets writes nothing. The item reads Custom while any of the preset's values
 differs, and a preset is never chosen for you: until you choose one,
 nothing is written. Its values (two of them wait for timing on a real
 Mac, and may change):

@@ -359,9 +359,9 @@ original clients (Vanilla Quake II) commands are still in place.
   `vid_gamma` under the OpenGL 1.4 and Metal renderers and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
   it. The Video menu restarts the renderer in the same way: at "apply"
-  (the renderer, the mode, fullscreen or a graphics preset that needs
-  it), and by itself, once, when a page is left on which such a cvar was
-  changed.
+  (the renderer, the mode or fullscreen), again when what "apply" tried is
+  not kept, and by itself, once, when a page is left on which such a cvar
+  was changed or a graphics preset that needs it was chosen.
 
 * **viewpos**: Show player position.
 

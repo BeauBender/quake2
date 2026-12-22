@@ -1095,6 +1095,8 @@ TEST(vidapply_the_documents_say_the_rule)
 		}
 	}
 	gs_audit_says(audit, "s_tune_menu/rt_tune:presentation", "| on leaving the page (Metal) |");
+	T_EQ_INT(VidRules_Applies(VIDAPPLY_PRESET, "metal"), VIDAPPLY_LEAVE);
+	gs_audit_says(audit, "s_opengl_menu/s_gfx_list", "| on leaving the page (Metal) |");
 	for (int i = 0; i < 3; i++)
 	{
 		static const char *const rows[][2] = { { "s_opengl_menu/s_renderer_list", "\n* **vid_renderer**" },
@@ -1671,6 +1673,17 @@ TEST(try_apply_with_nothing_changed)
 	gs_frame();
 	T_EQ_INT(gs_restarts, 0);
 	T_EQ_STR(gs_screen(false), GS_OLD);
+
+	/* a fullscreen window has the size of the desktop, whatever mode is shown */
+	gs_move(4);
+	gs_step("fullscreen", 1);
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_EQ_STR(gs_screen(false), "metal -2 2 ");
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(false), GS_OLD);
 	gs_teardown();
 }
 
@@ -1732,6 +1745,19 @@ TEST(try_a_preset_applies_on_leaving)
 		T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
 		T_EQ_INT(gs_restarts, 2);
 	}
+
+	/* the renderer does not start with it: its restart values are back, and the box names it */
+	gs_move(0);
+	while (s_gfx_list.curvalue != VIDGFX_BALANCED && gs_step("graphics preset", -1))
+	{
+	}
+	gs_fails = "metal";
+	gs_fails_with = "r_presentation";
+	gs_leave();
+	T_EQ_STR(gs_screen(false), GS_OLD);
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+	T_CHECK(strstr(gs_said, "graphics preset") != NULL);
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	gs_teardown();
 }
 
