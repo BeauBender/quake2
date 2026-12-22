@@ -1449,16 +1449,20 @@ t434_nested_child(void *arg)
    Mutant: the map command read from serverfile once the game has started. */
 TEST(sv_load_keeps_its_map_command)
 {
-	char out[16384];
+	char out[16384], path[MAX_OSPATH];
 
 	/* a refused slot, and a config that loads it when the game changes */
 	FS_BuildGameSpecificSearchPath("t434mod");
 	t273_write_ssv("t434b", "other.pcx", NULL, 0, 1);
 	sd_write("autoexec.cfg", "load t434b\n");
+	sd_path(path, sizeof(path), "autoexec.cfg");
 	FS_BuildGameSpecificSearchPath("");
 	t273_write_ssv("t434a", "wanted.pcx", NULL, 0, 0);
 	t273_run(t434_nested_child, NULL, out, sizeof(out));
 	T273_HAS("t434 mapcmd wanted.pcx");
+
+	/* this directory is beside the binary and outlives the run */
+	T_EQ_INT(unlink(path), 0);
 }
 
 /* What the menus ask of a slot: no server.ssv is empty; a file cut at the
