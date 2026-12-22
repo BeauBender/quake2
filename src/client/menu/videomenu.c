@@ -566,6 +566,7 @@ static struct
 	screen_t old[VIDGFX_ROWS];
 	char want[VIDGFX_ROWS][VIDGFX_VALUELEN];
 } s_gfx_try;
+static unsigned s_gfx_own;	/* a bit for each row whose item the player moved since they moved the preset's list */
 
 static int GfxChosen(void);
 static void GfxForPage(void);
@@ -621,9 +622,14 @@ LeaveRow(const char *cvar)
 	return NULL;
 }
 
+/* the player moved item, also when that wrote nothing: its value stands, over a preset picked before (GfxLeave) */
 static void
 LeaveMark(const menucommon_s *item, const char *cvar)
 {
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		s_gfx_own |= strcmp(cvar, VidRules_GfxRow(i)->cvar) ? 0 : 1u << i;
+	}
 	if (VidRules_Applies(cvar, s_built_renderer) == VIDAPPLY_LEAVE)
 	{
 		leave_t *l = LeaveRow(cvar);
@@ -2477,10 +2483,11 @@ PresentationChanged(void *unused)
 		ItemWrite(&s_pres_list.generic, cvar, s_pres_list.curvalue);
 		PagesRefresh();
 	}
-	else if (PutBack(cvar, LeaveRow(cvar)->opened))
+	else
 	{
 		const int shown = s_pres_list.curvalue;
 
+		PutBack(cvar, LeaveRow(cvar)->opened);
 		LeaveMark(&s_pres_list.generic, cvar);
 		PagesRefresh();   /* a preset may be in force again */
 		s_pres_list.curvalue = shown;
@@ -2587,10 +2594,11 @@ OpenRTOptions(void *unused)
 /*
  * The graphics presets (TASK354, vidrules.h): the first item of the video
  * menu, Performance, Balanced, Quality or Custom, and the page of their
- * actions. A preset is written as the player leaves the page (GfxLeave),
- * after every other change there, or opens a page from it, which builds on
- * the preset (GfxForPage); one restart covers it and them, asked for only
- * when a value the renderer reads at a restart changed. The player's own
+ * actions. A preset is written as the player leaves the page (GfxLeave), or
+ * opens a page from it, which builds on the preset (GfxForPage), but not
+ * over an item of the page that was moved after it (s_gfx_own); one restart
+ * covers it and the page's other changes, asked for only when a value the
+ * renderer reads at a restart changed. The player's own
  * values are kept (vid_preset_saved) before the first preset is written,
  * and nothing is written for a player who never chooses one.
  */
@@ -2647,6 +2655,7 @@ GfxRule(void)
 static void
 GfxChanged(void *unused)
 {
+	s_gfx_own = 0;   /* the preset is the newer choice */
 	GfxRule();
 }
 
@@ -2722,9 +2731,9 @@ GfxLeave(void)
 	{
 		return false;
 	}
+	s_gfx_list.curvalue = s_gfx_opened;	/* written or dropped, it waits no more */
 	if (Cbuf_ExecutingServerText())
 	{
-		s_gfx_list.curvalue = s_gfx_opened;
 		return false;
 	}
 	s_gfx_try.saved = GfxSaveOnce() || (!first && s_gfx_try.saved);
@@ -2737,6 +2746,11 @@ GfxLeave(void)
 			Q_strlcpy(s_gfx_try.old[i].value, Cvar_VariableString(cvar), sizeof(s_gfx_try.old[i].value));
 			s_gfx_try.old[i].servers = Cvar_ServerWrote(cvar);
 			s_gfx_try.want[i][0] = '\0';
+		}
+		if (s_gfx_own & (1u << i))
+		{
+			s_gfx_try.want[i][0] = '\0';	/* the player's: it is not written, and does not go back */
+			continue;
 		}
 		if (v)
 		{

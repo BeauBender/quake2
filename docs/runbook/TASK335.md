@@ -466,8 +466,14 @@ take the picture away (slice E, "Found first").
 
 ### What changed
 
-- `GfxLeave` (`videomenu.c`) writes the preset that the list was moved to, last of all the page's changes, and
-  `LeavePage` asks for the one restart that covers them. It runs in the page's close hook, so by every way out.
+- `GfxLeave` (`videomenu.c`) writes the preset that the list was moved to, and `LeavePage` asks for the one restart that
+  covers it and the page's other changes. It runs in the page's close hook, so by every way out.
+- The newer choice stands. "presentation" and "aniso filtering" are items of the page and in the preset's row: one that
+  the player moves after the preset keeps their value (`s_gfx_own`, marked in `LeaveMark`), also when it is moved back to
+  what it was, or to a presentation that does not apply, which leaves the one that the page opened with. The rest of
+  the row is written, and the list then reads Custom. Each move of the preset's list takes all the marks away, so a preset
+  picked after the item has the item's value too. A mark outlives a restart, as the choice does. When the renderer does
+  not start with the preset, the item's value stays, but for a presentation that waited for the same restart.
 - A page opened from the video page builds on the preset: "fit to this Mac" needs one in force, "restore my settings" a
   save, "renderer options..." and "ray tracing..." show its values. So opening one writes it too, with its restart there
   and then (`GfxForPage`). What the player changes on that page stands, and leaving both restarts nothing more for the
@@ -500,7 +506,8 @@ is caught:
 | test | the faults it catches |
 | --- | --- |
 | `gfxleave_in_force_by_every_way_out` | the hook does not write it; one of the three pages does not; no save; a server's equal value stays the server's in the player's line; the status bar does not say when |
-| `gfxleave_a_page_builds_on_it` | the page shows the old values; no restart; an item moved in the same frame counts as refused |
+| `gfxleave_a_page_builds_on_it` | the page shows the old values; no restart; an item moved in the same frame, before the preset, counts as refused |
+| `gfxleave_an_item_moved_after_it_stands` | the preset over the item; the mark kept over a new pick, lost in a restart, not set for a presentation that does not apply, or gone as the item is moved back; the list still waits after the preset is written; an earlier preset's equal value goes back |
 | `gfxleave_back_is_no_change` | written though nothing changed |
 | `gfxleave_a_servers_line_applies_nothing` | written in a server's line, or later |
 | `gfxleave_a_choice_outlives_a_restart` | lost in a restart, or by `menu_video` from under a page |
@@ -532,7 +539,9 @@ tracing and without the temporal scaler; restarts counted as "refresher initiali
 Not shown in the app, unit tests only: the Ray traced presentation (this Mac's Balanced is stock light), a preset over a
 server's values or closed by a server, a controller (`menukey_test`), fullscreen, iOS.
 
-Known: on a device without the temporal scaler Metal turns `r_metalfx` 2 to 1 in its next frame, as it did after "apply":
+Known: after an item was moved over the preset, "fit to this Mac" asks for a preset first, since the row is none's. The
+item's value over a server's is in force and not saved, as whenever an item of the page is moved ([FIX426](FIX426.md)).
+On a device without the temporal scaler Metal turns `r_metalfx` 2 to 1 in its next frame, as it did after "apply":
 the item then reads Custom, and "fit to this Mac" is greyed with "choose a preset first" though one was chosen; nothing is
 put back for it. A preset that is shown as the page opens is not written again, so where a server wrote the same values
 they stay the server's (FIX426). A build with one renderer (iOS) ends when that does not start, as in slice D. With eight

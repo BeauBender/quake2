@@ -2277,15 +2277,216 @@ TEST(gfxleave_a_page_builds_on_it)
 	gs_in_force(VIDGFX_QUALITY);
 	T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") == NULL);
 
-	/* an item moved in the same frame is no refusal of what the preset writes over it */
+	/* an item moved in the same frame, before the preset, is no refusal of what the preset writes over it */
 	gs_custom(0);
-	gs_choose(VIDGFX_PERFORMANCE);
 	gs_item("aniso filtering", false);
 	T_CHECK(Menu_SlideItem(gs_menu, 1));
+	gs_item("graphics preset", false);
+	while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && Menu_SlideItem(gs_menu, -1))
+	{
+	}
 	gs_item(GS_ROPTS, true);
 	gs_menu->draw(gs_menu);
 	T_EQ_STR(gs_said, "");
 	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "16");
+	gs_custom_end();
+}
+
+/* preset p's row, but for cvar, which has the player's value; the configuration has the same */
+static void
+gs_in_force_but(int p, const char *cvar, const char *value)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *cv = VidRules_GfxRow(i)->cvar;
+		const char *v = strcmp(cv, cvar) ? VidRules_GfxValue(p, i, 1) : value;
+
+		if (v)
+		{
+			T_EQ_STR(Cvar_VariableString(cv), v);
+			T_EQ_STR(gs_saved(cv), v);
+		}
+	}
+}
+
+/* The items of the page that are in a preset's row too. What the player moves after the preset keeps their value, by
+   every way out, and the list then reads Custom; a preset that they pick after the item has the item's value too. */
+static const struct { const char *item, *cvar, *one; } gs_own[] = {
+	{ "presentation", "r_presentation", "1" }, { "aniso filtering", "r_anisotropic", "2" }
+};
+
+/* each letter a step: the preset that the list is moved to (P, B or Q; C: back to where it opened), the item one on (i)
+   or back (b), and a restart that something else asked for (r) */
+static void
+gs_steps(const char *item, const char *steps)
+{
+	for (; *steps; steps++)
+	{
+		const char *p = strchr("PBQC", *steps);
+
+		if (p)
+		{
+			gs_choose((int)(p - "PBQC"));
+		}
+		else if (*steps == 'r')
+		{
+			VID_Restart_f();
+			gs_frame();
+		}
+		else
+		{
+			T_CHECK(gs_step(item, (*steps == 'i') ? 1 : -1));
+		}
+	}
+}
+
+TEST(gfxleave_an_item_moved_after_it_stands)
+{
+	/* what is in force then: the preset, and the item's value: the preset's own (-1), the one it opened with (0), or
+	   the next one (1) */
+	static const struct { const char *steps; int p, value; } orders[] = {
+		{ "iQ", VIDGFX_QUALITY, -1 }, { "Qi", VIDGFX_QUALITY, 1 }, { "Qib", VIDGFX_QUALITY, 0 },
+		{ "iQb", VIDGFX_QUALITY, 0 }, { "QiB", VIDGFX_BALANCED, -1 }, { "QiPQ", VIDGFX_QUALITY, -1 },
+		{ "QiBib", VIDGFX_BALANCED, 1 }, { "Qir", VIDGFX_QUALITY, 1 }, { "Qri", VIDGFX_QUALITY, 1 },
+		{ "irQ", VIDGFX_QUALITY, -1 }, { "Pi", VIDGFX_PERFORMANCE, 1 }
+	};
+
+	for (int o = 0; o < (int)ARRLEN(gs_own); o++)
+	{
+		const char *item = gs_own[o].item, *cvar = gs_own[o].cvar;
+
+		for (int n = 0; n < (int)ARRLEN(orders); n++)
+		{
+			const int p = orders[n].p, value = orders[n].value;
+
+			for (int way = 0; way < (int)ARRLEN(gs_ways); way++)
+			{
+				const int fails = t_failures();
+
+				gs_custom(0);
+				gs_steps(item, orders[n].steps);
+				gs_restarts = 0;
+				gs_out(way);
+				T_EQ_INT(gs_restarts, 1);
+				gs_in_force_but(p, (value < 0) ? "" : cvar, value ? gs_own[o].one : "0");
+				if (way < GS_PAGES)
+				{
+					M_Menu_Video_f();
+				}
+				T_EQ_INT(s_gfx_list.curvalue, (value < 0) ? p : VIDGFX_CUSTOM);
+				T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") == NULL);
+				gs_force_off();
+				gs_frame();
+				T_EQ_INT(gs_restarts, 1);
+				gs_in_force_but(p, (value < 0) ? "" : cvar, value ? gs_own[o].one : "0");
+				T_EQ_STR(gs_said, "");
+				if (t_failures() != fails)
+				{
+					printf("  %s, steps %s, left by \"%s\"\n", item, orders[n].steps, gs_ways[way]);
+				}
+			}
+		}
+
+		/* "apply" with the three, and each answer */
+		for (int mask = 1; mask < 8; mask++)
+		{
+			for (int answer = 0; answer < 3; answer++)
+			{
+				gs_custom(mask);
+				gs_steps(item, "Qi");
+				gs_out(4);
+				gs_frame();
+				T_CHECK(gs_asks());
+				if (answer < 2)
+				{
+					gs_item(answer ? GS_YES : GS_NO, true);
+				}
+				cls.realtime += 60000;
+				gs_frame();
+				T_EQ_STR(gs_screen(false), (answer == 1) ? gs_moved(mask) : GS_OLD);
+				gs_in_force_but(VIDGFX_QUALITY, cvar, gs_own[o].one);
+				T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+			}
+		}
+		/* Metal does not start with the preset, at once or after the "no": the preset goes back, the item's value stays,
+		   but for a presentation that waited for the same restart */
+		for (int mask = 0; mask < 2; mask++)
+		{
+			char before[512];
+
+			gs_custom(mask);
+			if (o || mask)
+			{
+				Cvar_Set(cvar, gs_own[o].one);
+			}
+			Q_strlcpy(before, gs_row(), sizeof(before));
+			Cvar_Set(cvar, "0");
+			gs_steps(item, "Qi");
+			gs_fails = "metal";
+			gs_fails_with = "r_metalfx_scale";
+			gs_fails_at = 0.75;
+			gs_out(mask ? 4 : 0);
+			if (mask)
+			{
+				gs_frame();
+				gs_item(GS_NO, true);
+				gs_frame();
+			}
+			T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\ngraphics preset"));
+			T_EQ_INT(strstr(gs_said, "\npresentation") != NULL, !o && !mask);
+			T_EQ_STR(vid_loaded_renderer, "metal");
+			T_EQ_STR(gs_row(), before);
+		}
+
+		/* the preset taken back: only the item's value is there, by the list and by "reset to default" */
+		for (int way = 0; way < 2; way++)
+		{
+			char before[512];
+
+			gs_custom(0);
+			Cvar_Set(cvar, gs_own[o].one);
+			Q_strlcpy(before, gs_row(), sizeof(before));
+			Cvar_Set(cvar, "0");
+			gs_steps(item, way ? "Qi" : "QiC");
+			if (way)
+			{
+				gs_item("reset to default", true);
+			}
+			gs_leave();
+			T_EQ_STR(gs_row(), before);
+		}
+	}
+
+	/* a presentation that does not apply is shown and never written: the one that the page opened with stays */
+	gs_custom(0);
+	gs_steps("presentation", "Qii");
+	T_EQ_INT(s_pres_list.curvalue, 2);
+	gs_leave();
+	gs_in_force_but(VIDGFX_QUALITY, "r_presentation", "0");
+	gs_custom(0);
+	Cvar_Set("r_presentation", "1");
+	gs_restart();
+	gs_steps("presentation", "Qi");
+	T_EQ_INT(s_pres_list.curvalue, 2);
+	gs_leave();
+	gs_in_force_but(VIDGFX_QUALITY, "r_presentation", "1");
+
+	/* the value that an earlier preset wrote, chosen with the item before the restart: it does not go back */
+	gs_custom(0);
+	gs_choose(VIDGFX_BALANCED);
+	gs_pop();
+	M_Menu_Video_f();
+	gs_item("graphics preset", false);
+	T_CHECK(Menu_SlideItem(gs_menu, 1));
+	gs_item("aniso filtering", false);
+	T_CHECK(Menu_SlideItem(gs_menu, -1) && Menu_SlideItem(gs_menu, 1));
+	gs_fails = "metal";
+	gs_fails_with = "r_presentation";
+	gs_pop();
+	gs_frame();
+	T_CHECK(strstr(gs_said, "\ngraphics preset") != NULL);
+	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "16");
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
 	gs_custom_end();
 }
 

@@ -101,19 +101,21 @@ by a configuration file or by a server is not asked about.
 The first item of Video options, "graphics preset", sets several of the
 Metal renderer's settings together: Performance, Balanced or Quality.
 Stepping through the presets writes nothing. The one shown is written as
-you leave the page, after every other change on it, or as you open
-"renderer options...", "ray tracing..." or "preset actions..." from it. The
-renderer then restarts by itself, once, if a value marked "restart" below
-or another change on the page needs it, and the game goes on. If the
-renderer does not start with the preset, the values from before are back
-and a message says so. With another renderer, video mode or fullscreen
-chosen too, "apply" writes them all in one restart; it asks about those
-three alone, and "no, go back" keeps the preset. "reset to default", and a
-command from a server that closes the page, drop a preset that is not
-written yet. The item reads Custom while any of the preset's values
-differs, and a preset is never chosen for you: until you choose one,
-nothing is written. Its values (two of them wait for timing on a real
-Mac, and may change):
+you leave the page, or as you open "renderer options...", "ray tracing..."
+or "preset actions..." from it. An item of the page that you move after you
+picked the preset, "aniso filtering" or "presentation", keeps your value:
+the rest of the preset is in force, and the preset's item then reads
+Custom. The renderer then restarts by itself, once, if a value marked
+"restart" below or another change on the page needs it, and the game goes
+on. If the renderer does not start with the preset, the values from before
+are back and a message says so. With another renderer, video mode or
+fullscreen chosen too, "apply" writes them all in one restart; it asks
+about those three alone, and "no, go back" keeps the preset. "reset to
+default", and a command from a server that closes the page, drop a preset
+that is not written yet. The item reads Custom while any of the preset's
+values differs, and a preset is never chosen for you: until you choose one,
+nothing is written. Its values (two of them wait for timing on a real Mac,
+and may change):
 
 | | Performance | Balanced | Quality |
 | --- | --- | --- | --- |
