@@ -1297,15 +1297,17 @@ def openpty():
     return tuple(pty)
 def spawn(*a, **k):
     p = real_spawn(*a, **k)
-    ev.append(p.exit_fd)
+    ev.append(p)
     return p
 def short_read(fd, n):
     if fd != pty[0]:
         return real_read(fd, n)
     if first[0]:
         first[0] = False
-        while real_read(ev[0], 4096):
-            pass
+        said = real_read(ev[0].exit_fd, 4096)
+        while said:  # a reader keeps what the supervisor says, for bounded.result (FIX440)
+            ev[0].events.extend(said)
+            said = real_read(ev[0].exit_fd, 4096)
     return real_read(fd, min(n, 5))
 shim = types.ModuleType("os")
 shim.__dict__.update(os.__dict__)
