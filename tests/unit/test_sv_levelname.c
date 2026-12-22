@@ -104,6 +104,7 @@ sd_path(char *out, size_t n, const char *rel)
 	snprintf(out, n, "%s/%s", FS_Gamedir(), rel);
 }
 
+/* called in a child too, so no T_REQUIRE */
 static void
 sd_write(const char *rel, const char *text)
 {
@@ -113,7 +114,13 @@ sd_write(const char *rel, const char *text)
 	sd_path(path, sizeof(path), rel);
 	FS_CreatePath(path);
 	f = fopen(path, "wb");
-	T_REQUIRE(f != NULL);
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
 	fputs(text, f);
 	fclose(f);
 }
@@ -152,9 +159,13 @@ sd_run(void (*fn)(void *), void *arg, char *out, size_t n)
 #define T272_ENTS "{\n\"classname\" \"worldspawn\"\n}\n"
 
 /* The smallest loadable map (as in test_cl_demoprep.c), built into buf
-   (4096 bytes); returns its size. */
-static int
-t272_build_map(byte *buf)
+   (4096 bytes, of which the map without ents takes under 1024); returns its
+   size. It is open where the axis is positive and solid elsewhere.
+   test_savegame.c builds its map here too. */
+int t272_build_map(byte *buf, const char *ents, int axis);
+
+int
+t272_build_map(byte *buf, const char *ents, int axis)
 {
 	dheader_t *h = (dheader_t *)buf;
 	dplane_t plane;
@@ -179,8 +190,8 @@ t272_build_map(byte *buf)
 	memset(&side, 0, sizeof(side));
 	memset(&area, 0, sizeof(area));
 
-	plane.normal[0] = 1;
-	plane.type = PLANE_X;
+	plane.normal[axis] = 1;
+	plane.type = axis;
 	node.children[0] = -2;
 	node.children[1] = -1;
 	Q_strlcpy(tex.texture, "e1u1/floor1_1", sizeof(tex.texture));
@@ -209,7 +220,7 @@ t272_build_map(byte *buf)
 		ofs += ((LEN) + 3) & ~3; \
 	} while (0)
 
-	LUMP(LUMP_ENTITIES, T272_ENTS, (int)strlen(T272_ENTS) + 1);
+	LUMP(LUMP_ENTITIES, ents, (int)strlen(ents) + 1);
 	LUMP(LUMP_PLANES, &plane, (int)sizeof(plane));
 	LUMP(LUMP_NODES, &node, (int)sizeof(node));
 	LUMP(LUMP_TEXINFO, &tex, (int)sizeof(tex));
@@ -225,13 +236,26 @@ t272_build_map(byte *buf)
 	return ofs;
 }
 
+/* The first client's message buffer, as a connection sets it up, so that the
+   game can print to its player. For test_savegame.c, which cannot include
+   server.h beside the game's local.h. */
+void t272_client_buffer(void);
+
+void
+t272_client_buffer(void)
+{
+	netadr_t adr = {0};
+
+	Netchan_Setup(NS_SERVER, &svs.clients->netchan, adr, 0);
+}
+
 /* That map at data/baseq2/<rel>. */
 static void
 t272_write_map(const char *rel)
 {
 	static byte buf[4096];
 	char path[MAX_OSPATH];
-	int len = t272_build_map(buf);
+	int len = t272_build_map(buf, T272_ENTS, 0);
 
 	snprintf(path, sizeof(path), "data/baseq2/%s", rel);
 	t_write_file(path, buf, len);
@@ -345,7 +369,7 @@ static void
 t272_write_pak(const char *rel, const char *name)
 {
 	static byte buf[12 + 4096 + 64];
-	int len = t272_build_map(buf + 12);
+	int len = t272_build_map(buf + 12, T272_ENTS, 0);
 	byte *d = buf + 12 + len;
 	char path[MAX_OSPATH];
 	int v[3], i;
@@ -1097,7 +1121,12 @@ t434_open_files(void)
 	struct stat st;
 	int n = 0;
 
-	T_REQUIRE(d != NULL);
+	T_CHECK(d != NULL);
+
+	if (!d)
+	{
+		return -1;
+	}
 
 	while ((e = readdir(d)) != NULL)
 	{
@@ -1310,7 +1339,13 @@ t434_write_game(const char *filename, qboolean autosave)
 {
 	FILE *f = fopen(filename, "wb");
 
-	T_REQUIRE(f != NULL);
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
 	fprintf(f, "%.*s", (int)maxclients->value, "cccc");
 	fclose(f);
 }
@@ -1319,8 +1354,15 @@ static void
 t434_read_game(const char *filename)
 {
 	struct stat st;
+	const int none = stat(filename, &st);
 
-	T_REQUIRE(stat(filename, &st) == 0);
+	T_CHECK(!none);
+
+	if (none)
+	{
+		return;
+	}
+
 	printf("t434 read %d of %d\n", (int)maxclients->value, (int)st.st_size);
 }
 
