@@ -610,15 +610,15 @@ MSG_WriteString(sizebuf_t *sb, const char *s)
 void
 MSG_WriteCoord(sizebuf_t *sb, float f)
 {
-	MSG_WriteShort(sb, (int)(f * 8));
+	MSG_WriteShort(sb, COORD2SHORT(f));
 }
 
 void
 MSG_WritePos(sizebuf_t *sb, const vec3_t pos)
 {
-	MSG_WriteShort(sb, (int)(pos[0] * 8));
-	MSG_WriteShort(sb, (int)(pos[1] * 8));
-	MSG_WriteShort(sb, (int)(pos[2] * 8));
+	MSG_WriteShort(sb, COORD2SHORT(pos[0]));
+	MSG_WriteShort(sb, COORD2SHORT(pos[1]));
+	MSG_WriteShort(sb, COORD2SHORT(pos[2]));
 }
 
 void

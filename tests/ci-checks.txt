@@ -11,6 +11,7 @@ check-bench.sh
 check-bounded-run.sh
 check-bsp-loader.sh
 check-build-deps.sh
+check-call-sites.sh
 check-capacity-rerun.sh
 check-capacity-split.sh
 check-card-acceptance.sh

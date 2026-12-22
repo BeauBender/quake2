@@ -157,7 +157,7 @@ area flood.
 | `CM_LoadMap` | file length | header copy `header = *(dheader_t *)buf` | `if (length < (int)sizeof(dheader_t))` | ok |
 | `CM_LoadMap` | `header.version` | format gate | `if (header.version != BSPVERSION)` | ok |
 | `CMod_CheckLumps` | every `lumps[i].fileofs`, `.filelen` | base pointer `cmod_base + l->fileofs` and lump length in every loader | `l->fileofs < 0 \|\| l->filelen < 0 \|\| (long long)l->fileofs + (long long)l->filelen > (long long)length` | ok |
-| all `CMod_Load*` | `fileofs` alignment | `in = (void *)(cmod_base + l->fileofs)` cast to `int`/`float` structs | none; an odd offset gives misaligned loads | hardening (UB, harmless on x86 and arm64, flagged by UBSAN) |
+| all `CMod_Load*` | `fileofs` alignment | `in = (void *)(cmod_base + l->fileofs)` cast to `int`/`float` structs | none needed since FIX496: the records are packed types (`files.h`), read at any address | ok (FIX496; formerly UB, harmless on x86 and arm64, flagged by UBSAN) |
 | `CMod_LoadSubmodels` | model count | `map_cmodels[i]` writes | `l->filelen % sizeof(*in)`, `count < 1`, `count > MAX_MAP_MODELS` | ok |
 | `CMod_LoadSubmodels` | `headnode` | start node of every trace and leaf query on a submodel | `CMod_CheckReferences`: `m->headnode >= numnodes \|\| (m->headnode < 0 && (-1 - m->headnode) >= numleafs)` | ok |
 | `CMod_LoadSubmodels` | `firstface`, `numfaces` | not used by collision | n/a | ok |
@@ -311,7 +311,7 @@ Since FIX118 the renderers no longer depend on that order for the lumps.
 Every renderer's `Mod_LoadBrushModel` (gl1, gl3, soft and metal) refuses a
 file shorter than the header, then runs the shared checks in
 `src/client/refresh/files/models.c` before it reads a lump: `Mod_CheckLumps`
-(every lump inside the file and 4-aligned, the node, plane, vertex, edge,
+(every lump inside the file, the node, plane, vertex, edge,
 surfedge and leaf-face counts and the lighting inside the limits, the texinfo
 names terminated and their `nexttexinfo` chains bounded), `Mod_CheckVis` (the
 cluster count and every PVS and PHS offset inside the lump),
@@ -331,7 +331,10 @@ over its `MAX_MAP_*` limit (as well as the out-of-range offsets, chains, faces
 and edges above, which they read past before). ref_metal already refused all of
 them, through its own `RM_Check*` functions, which these shared checks replace.
 Every map in the stock paks, the two mission packs' and CTF's passes all four
-checks (`docs/runbook/FIX118.md`).
+checks (`docs/runbook/FIX118.md`). Since FIX496 a lump may start at any offset
+again: the loaders read its records as packed types, so none of them, the
+collision model's included, reads a number from an address that is wrong for
+it, and the rule on the offset is gone (`docs/runbook/FIX496.md`).
 
 | Function | Field | Use | Check (quoted) or absence | Verdict |
 |---|---|---|---|---|
@@ -807,10 +810,10 @@ table, which is compile-time data.
   and OGG decoders are third-party code slated for removal; only the repo code
   around their calls is audited. A fuzzing pass on the stb internals belongs
   with the removal cards, not here.
-- **Misaligned loads.** Several loaders cast `cmod_base + fileofs` or
-  `mod_base + fileofs` to typed structs without an alignment check. This is
+- **Misaligned loads.** The loaders cast `cmod_base + fileofs` or
+  `mod_base + fileofs` to typed structs without an alignment check. This was
   undefined behaviour that UBSAN flags but is harmless on x86-64 and arm64;
-  listed as hardening, not carded.
+  for maps it is gone since FIX496, whose structs are packed.
 - **Unterminated fixed-size name fields** (`texinfo.texture[32]`, MD2/SP2 skin
   names, surface names) read to the next NUL. `FS_LoadFile` appends one zero
   byte past the buffer, which bounds the worst case; listed as hardening.
@@ -824,8 +827,8 @@ table, which is compile-time data.
   `Get*Info` dimensions (FIX19), and the WAV sample width other than 1 or 2
   (FIX20). The short pak header read goes with FIX22, which already checks
   every other `FS_LoadPAK` read. The `LoadM32` row is a defect (D27), not
-  hardening. The remaining hardening rows (misaligned loads, unterminated
-  names, `..` in a read path) are not carded for the reasons given in the
+  hardening. The remaining hardening rows (misaligned loads outside
+  maps, unterminated names, `..` in a read path) are not carded for the reasons given in the
   bullets above; the renderer's reliance on `CMod_CheckLumps` running first
   is not carded because `CM_LoadMap` always runs first on the client and
   FIX17 adds the renderer's own index checks where they matter.

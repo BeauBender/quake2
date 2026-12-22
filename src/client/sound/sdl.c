@@ -49,7 +49,6 @@
 static int *snd_p;
 static sound_t *backend;
 static portable_samplepair_t paintbuffer[SDL_PAINTBUFFER_SIZE];
-static int beginofs;
 static int playpos = 0;
 static int samplesize = 0;
 static int snd_inited = 0;
@@ -552,33 +551,6 @@ SDL_PaintChannels(int endtime)
 }
 
 /* ------------------------------------------------------------------ */
-
-/*
- * Calculates when a sound
- * must be started.
- */
-int
-SDL_DriftBeginofs(float timeofs)
-{
-	int start = (int)(cl.frame.servertime * 0.001f * sound.speed + beginofs);
-
-	if (start < paintedtime)
-	{
-		start = paintedtime;
-		beginofs = (int)(start - (cl.frame.servertime * 0.001f * sound.speed));
-	}
-	else if (start > paintedtime + 0.3f * sound.speed)
-	{
-		start = (int)(paintedtime + 0.1f * sound.speed);
-		beginofs = (int)(start - (cl.frame.servertime * 0.001f * sound.speed));
-	}
-	else
-	{
-		beginofs -= 10;
-	}
-
-	return timeofs ? start + timeofs * sound.speed : paintedtime;
-}
 
 /*
  * Spatialize a sound effect based on it's origin.
