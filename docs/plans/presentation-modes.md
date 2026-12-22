@@ -12,9 +12,10 @@ TASK106 (apple7 costs, #249), TASK173 (RT variations in the harness, #475)
 and TASK175 (visionOS, #477).
 
 Status: mostly built. Section 7's rows were filed as TASK183 to TASK193 (#530 to #540).
-Merged: PM1 to PM3 (TASK183 to TASK185) and PM5 to PM9 (TASK187 to TASK191). Open: PM4, the
-Retro frames for the owner (TASK186, #533); PM10, the optional cost on modest hardware
-(TASK192, #539); PM11, the owner's acceptance of the RT-primary look (TASK193, #540). This
+Merged: PM1 to PM3 (TASK183 to TASK185) and PM5 to PM9 (TASK187 to TASK191). PM11 (TASK193,
+#540): the owner accepted the RT-primary look on 2026-12-19 and its menu item can be chosen;
+[its runbook](../runbook/TASK193.md) says what is left. Open: PM4, the Retro frames for the
+owner (TASK186, #533); PM10, the optional cost on modest hardware (TASK192, #539). This
 document itself changes no engine code, no pin and no default.
 
 Every cost below is either a number measured on the M6 (Apple GPU family 9,
@@ -102,7 +103,13 @@ apply:
 - RT-primary where MetalFX has no temporal scaler (visionOS, decision
   0011): "needs the MetalFX temporal scaler";
 - a mode the owner has not yet accepted from its frames: "awaiting review"
-  (INFORM P9). The cvar still works from the console.
+  (INFORM P9), today Retro only (the RT-primary look was accepted on
+  2026-12-19, TASK193). The cvar still works from the console.
+
+A scaler list the renderer has not published yet (`r_metalfx_modes` empty
+or no mask) greys nothing. The graphics presets and the settings
+optimizer's presentation row ask the same rule, so a preset never sets a
+mode the item would refuse: it is stock there (TASK193).
 
 The effect items already in the menu (`r_rt_ao_scale` and the others) stay
 shown; while a mode overrides one, it is greyed with "set by the
@@ -113,8 +120,8 @@ presentation" and shows the value in use.
 | Class | Examples | stock | enhanced | retro | RT-primary |
 |---|---|---|---|---|---|
 | No ray tracing | the build VM's paravirtual GPU | yes | greyed | yes | greyed |
-| apple6 to apple8, compute ray queries on Metal's software traverser (design section 4) | M1, M2; A13 (iPhone 11) to A16 | yes | yes | yes | yes, once its slices land and the owner accepts it; ~~greyed until TASK106 and a device run (INFORM P3)~~ (replaced by record 0014) |
-| apple9 and later, hardware intersection | M3 and later, the M6; A17 Pro and later | yes | yes | yes | yes, once its slices land and the owner accepts it |
+| apple6 to apple8, compute ray queries on Metal's software traverser (design section 4) | M1, M2; A13 (iPhone 11) to A16 | yes | yes | yes | yes (accepted 2026-12-19, TASK193); ~~greyed until TASK106 and a device run (INFORM P3)~~ (replaced by record 0014) |
+| apple9 and later, hardware intersection | M3 and later, the M6; A17 Pro and later | yes | yes | yes | yes (accepted 2026-12-19, TASK193) |
 | visionOS | Apple Vision Pro (TASK175) | yes | yes | yes | greyed: no MetalFX temporal scaler (decision 0011) |
 
 ## 4. RT-primary
