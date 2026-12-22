@@ -1909,7 +1909,7 @@ VidRules_GfxName(int p)
 }
 
 const char *
-VidRules_GfxValue(int p, int i, int available)
+VidRules_GfxValue(int p, int i, int available, int modemask)
 {
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
 
@@ -1940,7 +1940,7 @@ GfxNumber(const char *s, double *v)
 }
 
 int
-VidRules_GfxMatch(const char *const *values, int available)
+VidRules_GfxMatch(const char *const *values, int available, int modemask)
 {
 	for (int p = 0; p < VIDGFX_COUNT; p++)
 	{
@@ -1948,7 +1948,7 @@ VidRules_GfxMatch(const char *const *values, int available)
 
 		for (i = 0; i < ARRSIZE(gfx_rows); i++)
 		{
-			const char *want = VidRules_GfxValue(p, i, available);
+			const char *want = VidRules_GfxValue(p, i, available, modemask);
 			double a, b;
 
 			if (!want)
@@ -1969,7 +1969,7 @@ VidRules_GfxMatch(const char *const *values, int available)
 }
 
 vidrule_t
-VidRules_GfxPreset(int p, const char *renderer, int available)
+VidRules_GfxPreset(int p, const char *renderer, int available, int modemask)
 {
 	static const char *notes[VIDGFX_COUNT] = {
 		"stock lighting, MetalFX temporal at 1/2",

@@ -1642,7 +1642,7 @@ test_presentation_item(void)
 	menulist_s *l;
 	int before[4];
 
-	/* 1: Metal with ray tracing: Stock, Enhanced, and the later slices' modes with their reason */
+	/* 1: Metal with ray tracing and every scaler: all but Retro can be chosen */
 	SetCv("r_presentation", "0");
 	SetCv("r_rt_available", "1");
 	Open("metal", "7");
@@ -1652,7 +1652,7 @@ test_presentation_item(void)
 	CHECK(NumChoices(l) == 4, "presentation has %d choices", NumChoices(l));
 	CHECK(!strcmp(l->itemnames[0], "Stock") && !strcmp(l->itemnames[1], "Enhanced") &&
 		!strcmp(l->itemnames[2], "Retro (awaiting review)") &&
-		!strcmp(l->itemnames[3], "Ray traced (awaiting review)"), "presentation names %s, %s, %s, %s",
+		!strcmp(l->itemnames[3], "Ray traced"), "presentation names %s, %s, %s, %s",
 		l->itemnames[0], l->itemnames[1], l->itemnames[2], l->itemnames[3]);
 	CHECK(l->curvalue == 0, "presentation shows %d at r_presentation 0", l->curvalue);
 
@@ -1688,6 +1688,40 @@ test_presentation_item(void)
 	Apply();
 	CHECK(!strcmp(Str("r_presentation"), "0"), "Apply wrote r_presentation %s for Retro", Str("r_presentation"));
 
+	/* 4b: TASK193: Ray traced, applied: r_presentation 3, one restart, and no r_rt_* written */
+	restarts = 0;
+	Open("metal", "7");
+	menu = main_menu;
+	for (int i = 0; i < 3; i++)
+	{
+		Slide("presentation", 1);
+	}
+	Apply();
+	CHECK(restarts == 1 && !strcmp(Str("r_presentation"), "3"), "Apply to Ray traced: r_presentation %s, %d vid_restart",
+		Str("r_presentation"), restarts);
+	for (int i = 0; i < 4; i++)
+	{
+		CHECK(Writes(rt[i]) == before[i], "Ray traced wrote %s", rt[i]);
+	}
+
+	/* 4c: without the temporal scaler it carries its reason and is not written; a mask not published yet greys nothing */
+	SetCv("r_presentation", "0");
+	Open("metal", "3");
+	menu = main_menu;
+	l = List("presentation");
+	CHECK(!strcmp(l->itemnames[3], "Ray traced (needs the MetalFX temporal scaler)"), "Ray traced without the scaler is %s",
+		l->itemnames[3]);
+	for (int i = 0; i < 3; i++)
+	{
+		Slide("presentation", 1);
+	}
+	Apply();
+	CHECK(!strcmp(Str("r_presentation"), "0"), "Apply wrote r_presentation %s without the scaler", Str("r_presentation"));
+	Open("metal", "");
+	menu = main_menu;
+	CHECK(!strcmp(List("presentation")->itemnames[3], "Ray traced"), "Ray traced with no mask yet is %s",
+		List("presentation")->itemnames[3]);
+
 	/* 5: no ray tracing on the device: Enhanced carries its reason, and is not written */
 	SetCv("r_rt_available", "0");
 	Open("metal", "7");
@@ -1707,13 +1741,19 @@ test_presentation_item(void)
 	SetCv("r_rt_available", "1");
 }
 
+static int
+GfxMask(void)
+{
+	return VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes"));
+}
+
 /* TASK354: the cvars of the presets' table, set by the test, not written by the menu */
 static void
 GfxSet(int p, int avail)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(p, i, avail);
+		const char *v = VidRules_GfxValue(p, i, avail, GfxMask());
 
 		SetCv(VidRules_GfxRow(i)->cvar, v ? v : "0");
 	}
@@ -1725,7 +1765,7 @@ GfxHolds(int p, int avail)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(p, i, avail);
+		const char *v = VidRules_GfxValue(p, i, avail, GfxMask());
 
 		if (v && fabs(atof(Str(VidRules_GfxRow(i)->cvar)) - atof(v)) > 1e-4)
 		{
@@ -3354,11 +3394,11 @@ test_pointer_cycles_every_spin_control(void)
 
 		for (int p = 0; p < VIDPRES_COUNT; p++)
 		{
-			mask |= (unsigned)(VidRules_PresentationMode(p, "metal", avail).enabled != 0) << p;
+			mask |= (unsigned)(VidRules_PresentationMode(p, "metal", avail, GfxMask()).enabled != 0) << p;
 		}
 
 		rt_menu = tm;
-		CHECK(mask == (avail ? 3 : 1), "the modes that apply: %x", mask);
+		CHECK(mask == (avail ? 0xb : 1), "the modes that apply: %x", mask);
 		CheckCycle("tuning presentation", tm, (menulist_s *)RTItem("presentation"), mask, TuneFrame);
 	}
 

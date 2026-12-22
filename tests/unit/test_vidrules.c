@@ -1110,10 +1110,9 @@ TEST(vidrules_presentation_modes)
 		/* stock always; the item itself on Metal */
 		T_CHECK(VidRules_PresentationMode(VIDPRES_STOCK, "metal", avail, VIDMFX_ALL).enabled);
 		T_CHECK(VidRules_PresentationMode(-1, "metal", avail, VIDMFX_ALL).enabled);
-		/* the later slices' modes wait for the owner's review, whatever the device */
+		/* Retro waits for the owner's review (#533), whatever the device */
 		T_CHECK(!VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail, VIDMFX_ALL).enabled);
 		T_EQ_STR(VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail, VIDMFX_ALL).text, "awaiting review");
-		T_CHECK(!VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", avail, VIDMFX_ALL).enabled);
 
 		/* off Metal every mode but stock, and the item, are greyed with the one reason */
 		for (int r = 1; r < NREFS; r++)
@@ -1132,8 +1131,21 @@ TEST(vidrules_presentation_modes)
 	T_CHECK(VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 1, VIDMFX_ALL).enabled);
 	T_CHECK(!VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 0, VIDMFX_ALL).enabled);
 	T_EQ_STR(VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 0, VIDMFX_ALL).text, "needs ray tracing");
-	T_EQ_STR(VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 0, VIDMFX_ALL).text, "needs ray tracing");
-	T_EQ_STR(VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 1, VIDMFX_ALL).text, "awaiting review");
+
+	/* TASK193: Ray traced can be chosen where the device traces rays and has the temporal scaler; a mask not
+	   published yet (0) greys nothing; no other mode asks for a scaler */
+	for (int mask = 0; mask <= VIDMFX_ALL; mask++)
+	{
+		const vidrule_t r = VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 1, mask);
+		const int want = !mask || (mask & VIDMFX_TEMPORAL);
+
+		T_EQ_INT(r.enabled != 0, want != 0);
+		T_CHECK(r.text && ((strcmp(r.text, "needs the MetalFX temporal scaler") == 0) == !want));
+		T_CHECK(!VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 0, mask).enabled);
+		T_EQ_STR(VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 0, mask).text, "needs ray tracing");
+		T_CHECK(VidRules_PresentationMode(VIDPRES_STOCK, "metal", 0, mask).enabled);
+		T_CHECK(VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 1, mask).enabled);
+	}
 
 	/* every greyed rule has a reason, and an unknown mode is greyed */
 	for (int m = -1; m <= VIDPRES_COUNT; m++)
@@ -1196,7 +1208,8 @@ TEST(vidrules_rt_status_names_the_presentation)
  * presentation", showing the value in use, and the sliders of the effects
  * it reads off; the gun shadow and the water's sliders stay the user's.
  * Only on Metal, and only where the device traces rays (the renderer runs
- * the mode there although its menu item is greyed "awaiting review").
+ * the mode there on a GPU without the temporal scaler too, where its menu
+ * item is greyed).
  */
 TEST(vidrules_rt_screen_under_rtprimary)
 {
@@ -1463,11 +1476,11 @@ TEST(vidrules_optimize_priorities_grey_by_capability)
 	/* HDR and the presentation say VidRules_Hdr's and PresentationMode's own reasons */
 	in = opt_caps();
 	in.hdr_why = "the display's headroom is unavailable";
-	in.pres_why = "awaiting review";
+	in.pres_why = "needs the MetalFX temporal scaler";
 	T_EQ_INT(opt(VIDOPT_HDR, "metal", &in).enabled, 0);
 	T_EQ_STR(opt(VIDOPT_HDR, "metal", &in).text, "the display's headroom is unavailable");
 	T_EQ_INT(opt(VIDOPT_PRESENTATION, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_PRESENTATION, "metal", &in).text, "awaiting review");
+	T_EQ_STR(opt(VIDOPT_PRESENTATION, "metal", &in).text, "needs the MetalFX temporal scaler");
 }
 
 TEST(vidrules_optimize_other_renderers_grey_everything)
@@ -2107,7 +2120,7 @@ TEST(vidrules_gfx_presets_are_the_table)
 		T_EQ_INT(VidRules_GfxRow(i)->restart, want[k].restart);
 		for (int p = 0; p < VIDGFX_COUNT; p++)
 		{
-			const char *v = VidRules_GfxValue(p, i, 1);
+			const char *v = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
 
 			T_CHECK((v == NULL) == (want[k].v[p] == NULL));
 			if (v && want[k].v[p])
@@ -2118,7 +2131,7 @@ TEST(vidrules_gfx_presets_are_the_table)
 	}
 	T_CHECK(VidRules_GfxRow(-1) == NULL);
 	T_CHECK(VidRules_GfxRow(VidRules_GfxNum()) == NULL);
-	T_CHECK(VidRules_GfxValue(VIDGFX_CUSTOM, 0, 1) == NULL);
+	T_CHECK(VidRules_GfxValue(VIDGFX_CUSTOM, 0, 1, VIDMFX_ALL) == NULL);
 	T_EQ_STR(VidRules_GfxName(VIDGFX_PERFORMANCE), "Performance");
 	T_EQ_STR(VidRules_GfxName(VIDGFX_BALANCED), "Balanced");
 	T_EQ_STR(VidRules_GfxName(VIDGFX_QUALITY), "Quality");
@@ -2134,23 +2147,49 @@ TEST(vidrules_gfx_no_ray_tracing_is_stock_with_the_reason)
 	T_REQUIRE(pres >= 0);
 	for (int p = 0; p < VIDGFX_COUNT; p++)
 	{
-		const vidrule_t r = VidRules_GfxPreset(p, "metal", 0);
+		const vidrule_t r = VidRules_GfxPreset(p, "metal", 0, VIDMFX_ALL);
 
-		T_EQ_STR(VidRules_GfxValue(p, pres, 0), "0");
+		T_EQ_STR(VidRules_GfxValue(p, pres, 0, VIDMFX_ALL), "0");
 		T_CHECK(r.enabled);
 		if (p != VIDGFX_PERFORMANCE)
 		{
 			T_REQUIRE(r.text != NULL);
 			T_CHECK(strstr(r.text, "stock lighting") != NULL);
 			T_CHECK(strstr(r.text, "no ray tracing") != NULL);
-			T_CHECK(strstr(VidRules_GfxPreset(p, "metal", 1).text, "no ray tracing") == NULL);
+			T_CHECK(strstr(VidRules_GfxPreset(p, "metal", 1, VIDMFX_ALL).text, "no ray tracing") == NULL);
 		}
 	}
-	T_CHECK(VidRules_GfxPreset(-1, "metal", 0).enabled);
-	T_CHECK(VidRules_GfxPreset(-1, "metal", 1).enabled);
+	T_CHECK(VidRules_GfxPreset(-1, "metal", 0, VIDMFX_ALL).enabled);
+	T_CHECK(VidRules_GfxPreset(-1, "metal", 1, VIDMFX_ALL).enabled);
 	/* capability: another renderer has none of these settings */
-	T_CHECK(!VidRules_GfxPreset(-1, "gl3", 1).enabled);
-	T_CHECK(!VidRules_GfxPreset(VIDGFX_BALANCED, "soft", 1).enabled);
+	T_CHECK(!VidRules_GfxPreset(-1, "gl3", 1, VIDMFX_ALL).enabled);
+	T_CHECK(!VidRules_GfxPreset(VIDGFX_BALANCED, "soft", 1, VIDMFX_ALL).enabled);
+}
+
+/* TASK193: no preset sets a presentation that the presentation item refuses, on any kind of device */
+TEST(vidrules_gfx_presentation_is_one_the_item_offers)
+{
+	const int pres = gfx_row("r_presentation");
+
+	T_REQUIRE(pres >= 0);
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		for (int avail = 0; avail <= 1; avail++)
+		{
+			for (int mask = 0; mask <= VIDMFX_ALL; mask++)
+			{
+				const char *v = VidRules_GfxValue(p, pres, avail, mask);
+				const char *text = VidRules_GfxPreset(p, "metal", avail, mask).text;
+				const int mode = v ? atoi(v) : -1;
+
+				T_CHECK(mode >= 0 && VidRules_PresentationMode(mode, "metal", avail, mask).enabled);
+				/* the table's own look wherever the item offers it, and a text that says ray traced only then */
+				T_EQ_INT(mode, VidRules_PresentationMode(atoi(VidRules_GfxRow(pres)->value[p]), "metal", avail,
+						mask).enabled ? atoi(VidRules_GfxRow(pres)->value[p]) : VIDPRES_STOCK);
+				T_EQ_INT(strncmp(text, "ray traced", 10) == 0, mode == VIDPRES_RTPRIMARY);
+			}
+		}
+	}
 }
 
 /* the cvars holding a preset's values read as that preset; one changed setting reads Custom */
@@ -2166,7 +2205,7 @@ TEST(vidrules_gfx_match_and_custom)
 		{
 			for (int i = 0; i < VidRules_GfxNum(); i++)
 			{
-				const char *v = VidRules_GfxValue(p, i, avail);
+				const char *v = VidRules_GfxValue(p, i, avail, VIDMFX_ALL);
 
 				/* the engine writes a whole number plainly and a fraction as %f */
 				snprintf(buf[i], sizeof(buf[i]), "%s", v ? v : "7");
@@ -2176,28 +2215,28 @@ TEST(vidrules_gfx_match_and_custom)
 				}
 				vals[i] = buf[i];
 			}
-			T_EQ_INT(VidRules_GfxMatch(vals, avail), p);
+			T_EQ_INT(VidRules_GfxMatch(vals, avail, VIDMFX_ALL), p);
 
 			for (int i = 0; i < VidRules_GfxNum(); i++)
 			{
-				if (!VidRules_GfxValue(p, i, avail))
+				if (!VidRules_GfxValue(p, i, avail, VIDMFX_ALL))
 				{
 					continue;
 				}
 				snprintf(buf[i], sizeof(buf[i]), "%s", "0.25");
-				T_EQ_INT(VidRules_GfxMatch(vals, avail), VIDGFX_CUSTOM);
-				snprintf(buf[i], sizeof(buf[i]), "%s", VidRules_GfxValue(p, i, avail));
+				T_EQ_INT(VidRules_GfxMatch(vals, avail, VIDMFX_ALL), VIDGFX_CUSTOM);
+				snprintf(buf[i], sizeof(buf[i]), "%s", VidRules_GfxValue(p, i, avail, VIDMFX_ALL));
 			}
 		}
 	}
 	/* stock lighting on a device with ray tracing is not Balanced */
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 0);
+		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 0, VIDMFX_ALL);
 
 		vals[i] = v ? v : "1";
 	}
-	T_EQ_INT(VidRules_GfxMatch(vals, 1), VIDGFX_CUSTOM);
+	T_EQ_INT(VidRules_GfxMatch(vals, 1, VIDMFX_ALL), VIDGFX_CUSTOM);
 }
 
 /* the player's own values round-trip; a row the text lacks, or a value that is no number, reads none */

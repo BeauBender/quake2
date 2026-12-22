@@ -2248,19 +2248,20 @@ GfxInForce(void)
 	{
 		vals[i] = Cvar_VariableString(VidRules_GfxRow(i)->cvar);
 	}
-	return (n <= 32) ? VidRules_GfxMatch(vals, GfxAvailable()) : VIDGFX_CUSTOM;
+	return (n <= 32) ? VidRules_GfxMatch(vals, GfxAvailable(), MetalModeMask()) : VIDGFX_CUSTOM;
 }
 
 static void
 GfxRule(void)
 {
-	const vidrule_t item = VidRules_GfxPreset(-1, s_built_renderer, GfxAvailable());
+	const vidrule_t item = VidRules_GfxPreset(-1, s_built_renderer, GfxAvailable(), MetalModeMask());
 
 	RTSetRule(&s_gfx_list.generic, item);
 	RTSetRule(&s_gfx_action.generic, item);
 	if (item.enabled)
 	{
-		s_gfx_list.generic.statusbar = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable()).text;
+		s_gfx_list.generic.statusbar = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable(),
+				MetalModeMask()).text;
 		s_gfx_action.generic.statusbar = "restore, fit to this Mac, Quality files";
 	}
 }
@@ -2328,7 +2329,7 @@ GfxApply(int p)
 
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		if (GfxWrite(i, VidRules_GfxValue(p, i, GfxAvailable())))
+		if (GfxWrite(i, VidRules_GfxValue(p, i, GfxAvailable(), MetalModeMask())))
 		{
 			restart = true;
 		}

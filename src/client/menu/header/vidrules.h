@@ -711,9 +711,9 @@ int VidRules_GfxNum(void);
 const vidgfx_row_t *VidRules_GfxRow(int i);
 /* "Performance" to "Custom" for 0 to VIDGFX_CUSTOM, NULL past it */
 const char *VidRules_GfxName(int p);
-const char *VidRules_GfxValue(int p, int i, int available);
-int VidRules_GfxMatch(const char *const *values, int available);
-vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available);
+const char *VidRules_GfxValue(int p, int i, int available, int modemask);
+int VidRules_GfxMatch(const char *const *values, int available, int modemask);
+vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available, int modemask);
 /* 1 and the text written; 0, nothing written, when it does not fit len */
 int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
 int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
