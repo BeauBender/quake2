@@ -64,8 +64,9 @@ window's view (`safeAreaInsets`, the view's bounds), never from `UIScreen.main`.
   size: WxH (live)`. ref_metal's `RI_BeginFrame` takes the same size for its frame at the next frame,
   and `rmb_frame_begin` remakes the colour and depth targets and the layer's drawable for it (the path
   any size change takes, `rm_frame_remake`); the old ones are released. The 3D view (`SCR_CalcVrect`),
-  the HUD, the console (`Con_CheckResize`) and the menus read viddef every frame, and the touch overlay
-  reads the safe area at each touch (`IN_TouchSync`), so all follow on the next frame. There is no
+  the HUD and the console (`Con_CheckResize`) read viddef every frame, and the touch overlay reads the safe
+  area at each touch (`IN_TouchSync`), so all follow on the next frame. A menu is placed from viddef and the
+  menu scale when it opens; one that is open follows only since [FIX207](FIX207.md). There is no
   `vid_restart`. A window with no pixels (hidden in the middle of a change) is left alone and the change
   is taken when it has a size again. Only a renderer that gives no drawable falls back to TASK147's
   `vid_restart`. Textures upscaled for the screen's height at load (`upscale_textures`) keep the
@@ -167,9 +168,11 @@ and the iPad Pro 11-inch (M5) simulators (iOS 27.2).
 
 `ios_orientation <portrait|portraitupsidedown|landscapeleft|landscaperight|landscape|all>` (iOS only,
 `doc/050_commands.md`) calls `-[UIWindowScene requestGeometryUpdateWithPreferences:errorHandler:]` with
-`UIWindowSceneGeometryPreferencesIOS` for that mask (`GLimp_RequestOrientation`, glimp_sdl3.c). It is
-harmless from a server's stufftext: the system grants only an orientation the view controller supports
-(the two landscapes of `Info.plist`) and answers anything else with an error, which the engine prints as
+`UIWindowSceneGeometryPreferencesIOS` for that mask (`GLimp_RequestOrientation`, glimp_sdl3.c). A server's
+stufftext could run it, which did no more than swap the two landscapes; since [FIX207](FIX207.md) it could
+resize the window, so the command is player-only (`Cmd_AddPlayerCommand`) and that text is refused. The
+system grants only an orientation the view controller supports (the two landscapes of `Info.plist`; since
+FIX207 portrait too) and answers anything else with an error, which the engine prints as
 `Orientation: refused (...)`. `ios_orientation` with no name prints `Orientation now: scene N` (the
 scene's `effectiveGeometry.interfaceOrientation`: 3 landscape right, 4 landscape left) and a
 `Screen now:` line, a measurement that does not touch the screen.
@@ -191,9 +194,9 @@ insets are symmetric (62 each side), so the window's size and safe area do not c
 event: the live path has nothing to follow, which is the correct behaviour, and there is no `Screen:` line.
 On the iPad the flip moves the home indicator's inset between the top and the bottom edge, so the safe
 area changes and the drawable follows (2420x1648 and 2420x1608 pixels, the window 2420x1668 less the four
-insets). No request changes the size of the window: a portrait window needs a portrait orientation in
-`Info.plist`, which this card does not change; [FIX207](FIX207.md) adds it, with SDL's hint, and `portrait` is
-granted since then. The iPhone Duo's inner display, which does not honour the supported orientations, is still
+insets). No request changed the size of the window: a portrait window needs a portrait orientation in
+`Info.plist`, which this card does not change. [FIX207](FIX207.md) adds it, with SDL's hint: since then
+`portrait` is granted and resizes the window. The iPhone Duo's inner display, which does not honour the supported orientations, is still
 the owner's hand-fold step below.
 
 ### The runs (Metal validation layer on, `base1`, `metal_stats 1`)

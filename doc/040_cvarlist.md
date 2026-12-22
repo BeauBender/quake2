@@ -500,7 +500,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **iOS, iPadOS and the screen's own size**: On iPhone and iPad the
   window is always the whole screen, in portrait or in landscape (either
-  way up) as the device is held, at the screen's own pixels. The 3D view
+  way up) as the device is held, at the screen's own pixels. An iPad held
+  upright but upside down is not followed. With iOS's portrait orientation
+  lock on, iOS keeps the app in portrait. The 3D view
   fills the screen: it goes on
   under the rounded corners, the sensor housing and the home indicator.
   The HUD, the crosshair, the console, the menus and the touch controls

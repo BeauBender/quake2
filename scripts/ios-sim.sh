@@ -42,7 +42,7 @@
 #     new iPhone or iPad is portrait; there each of the two turns left the
 #     window turned, a live Drawable size that is the window less the
 #     insets, and no vid_restart; the second brought back the start's
-#     window and, within 3 pixels, its insets (FIX207; one line for each
+#     window and, within 2 pixels, its insets (FIX207; one line for each
 #     turn gives its window, insets and drawable);
 #   - the frame is that size and not one colour;
 #   - the screen's safe area (TASK147): engine.log's "safe area" line
@@ -147,7 +147,9 @@
 # one with nothing inside it fails, a stretched, cropped or shifted one
 # fails and one within the colour tolerance passes, a window that opened
 # turned from the screen, that does not turn, that turns by a vid_restart,
-# whose drawable stays or whose insets do not come back fails, and so does a
+# whose drawable stays or whose insets do not come back fails (3 pixels off;
+# 2 off passes), a window line with a field that is not digits is no window
+# line (and its text is not run), and so does fail a
 # screenshot taken after the app was let on, a hung get_app_container is
 # timed out within the run's limit, an app killed, crashed, not quitting or
 # not closing its renderer fails, one vid_restart passes and two fail, and a
@@ -663,7 +665,8 @@ launch)
 	fi
 	# smoke.cfg's loop (FIX207): the app's window turned to 8x16 and back, and its quit, each when the
 	# script asks, until the script terminates it; noturn: it stays, turnrestart: by a vid_restart,
-	# turnstale: its drawable stays, turnback: the second turn leaves another bottom inset
+	# turnstale: its drawable stays, turnback: the second turn leaves a bottom inset 3 pixels off,
+	# turnnear: 2 pixels off, turntext: a window field that is a command substitution
 	if [ -n "$smoke" ]; then
 		echo "$4: $$"
 		echo "Metal API Validation Enabled"
@@ -677,12 +680,14 @@ launch)
 			smoke_landscape) w="8x16 pixels, insets left 0 top 2 right 0 bottom 2" d=8x12 ;;
 			smoke_portrait)
 				w="16x8 pixels, insets left 2 top 0 right 2 bottom 1" d=12x7
-				[ "$sc" != turnback ] || w="16x8 pixels, insets left 2 top 0 right 2 bottom 5" d=12x3 ;;
+				[ "$sc" != turnback ] || w="16x8 pixels, insets left 2 top 0 right 2 bottom 4" d=12x4
+				[ "$sc" != turnnear ] || w="16x8 pixels, insets left 2 top 0 right 2 bottom 3" d=12x5 ;;
 			*)
 				ending >> "$c/qconsole.log"
 				break ;;
 			esac
 			[ "$sc" != turnstale ] || d=12x7
+			[ "$sc" != turntext ] || w="8x16 pixels, insets left a[\$(touch\${IFS}$st/ran)] top 2 right 0 bottom 2"
 			{
 				echo "Orientation: asking for mask 1"
 				[ "$sc" != turnrestart ] || echo "----- refresher initialization -----"
@@ -1185,6 +1190,9 @@ EOF
 	# run without --data: the synthetic data in the bundle, one start
 	ST_CMD="run --out @D@/out" st_case run-synthetic extra ok "run ok, 1 start(s)" 30
 	st_has run-synthetic grep out/build/make.args IOS_BUNDLE_DATA=
+	# its smoke.cfg ends by itself; only smoke's waits for the script (FIX207)
+	st_has run-synthetic grep out/build/Quake2.app/baseq2/smoke.cfg quit
+	st_has extra-device-meanwhile grep out/build/Quake2.app/baseq2/smoke.cfg smoke_loop
 	st_has run-synthetic file out/engine.1.log
 	st_has run-synthetic file out/documents.1.list
 	st_has run-synthetic nogrep state/launches -cfgdir
@@ -1482,6 +1490,11 @@ EOF
 	st_case turn-by-vid-restart turnrestart fail "a turn restarted the video" 30
 	st_case turn-drawable-stays turnstale fail "turn 1: Drawable size 12x7 live is not 8x12 live, the window less the insets" 30
 	st_case turn-back-other-insets turnback fail "turn 2 did not bring back the start's insets" 30
+	st_case turn-back-insets-2-pixels-off turnnear ok "smoke ok" 30
+	st_has turn-back-insets-2-pixels-off grep run.log "turn 2: window 16x8, insets left 2 top 0 right 2 bottom 3 pixels, drawable 12x5 live"
+	st_case turn-line-is-not-run turntext fail "turn 1: the window is ?x?, not 8x16" 30 IOS_SIM_SMOKE_SECONDS=5
+	st_has turn-line-is-not-run grep out/engine.log 'insets left a[$(touch${IFS}'
+	st_has turn-line-is-not-run nofile state/ran
 	st_case drawable-not-window-less-insets wrongdrawable fail "is not the window less the insets" 30
 	st_case frame-of-the-safe-rectangle safeframe fail "the frame is 12x7, not 16x8" 30
 	st_case no-safe-area-line nosafeline fail "engine.log has no safe area line" 30 IOS_SIM_SMOKE_SECONDS=5
@@ -1790,14 +1803,20 @@ if [ -z "$data" ] && [ "$nodata" = 0 ]; then
 	# (FIX207) that every 20 frames runs smoke_next.cfg: the bundle's, which does nothing, until app_next
 	# writes one in Documents/baseq2, which the engine finds first. So the app holds its frame until the
 	# simulator's screenshot of it is taken, however long that takes. A turn's alias asks once: the loop
-	# runs the same file again. Only smoke runs it (+exec smoke.cfg)
+	# runs the same file again. smoke runs it (+exec smoke.cfg); in a run, which writes no next command, an
+	# --launch of it holds the frame for 900 frames of 16 ms (about 15 s) and quits
 	{
 		echo 'alias smoke_landscape "ios_orientation landscapeleft;alias smoke_landscape wait"'
 		echo 'alias smoke_portrait "ios_orientation portrait;alias smoke_portrait wait"'
 		echo "alias smoke_loop \"$(printf 'wait;%.0s' $(seq 20))exec smoke_next.cfg;smoke_loop\""
 		for _ in $(seq 30); do echo wait; done
 		echo "screenshot tga"
-		echo smoke_loop
+		if [ "$mode" = smoke ]; then
+			echo smoke_loop
+		else
+			for _ in $(seq 900); do echo wait; done
+			echo quit
+		fi
 	} > "${tmp:?}/data/baseq2/smoke.cfg" || die "cannot write smoke.cfg"
 	echo wait > "${tmp:?}/data/baseq2/smoke_next.cfg" || die "cannot write smoke_next.cfg"
 	makeargs+=(IOS_BUNDLE_DATA="$tmp/data")
@@ -2254,13 +2273,14 @@ app_next()
 	{ printf '%s\n' "$1" > "$d/.smoke_next" && mv -f "$d/.smoke_next" "$d/smoke_next.cfg"; } || die "cannot write $d/smoke_next.cfg"
 }
 # turn_state <log> <n>: the screen as the engine's log has it last after its n-th orientation request (0:
-# before the first) and before the next: "<window w> <h> <insets left> <top> <right> <bottom> <drawable>[ live]"
+# before the first) and before the next: "<window w> <h> <insets left> <top> <right> <bottom> <drawable>[ live]",
+# digits all, since the reader puts them in $(( )), which would run a command substitution in one
 turn_state()
 {
 	awk -v n="$2" '/^Orientation: asking for mask / { k++ }
 		k + 0 != n { next }
-		/^ref_metal: safe area: window / { split($5, w, "x"); s = w[1] " " w[2] " " $9 " " $11 " " $13 " " $15 }
-		/^Drawable size: / { d = $3 ($4 == "(live)" ? " live" : "") }
+		/^ref_metal: safe area: window [0-9]+x[0-9]+ pixels, insets left [0-9]+ top [0-9]+ right [0-9]+ bottom [0-9]+$/ { split($5, w, "x"); s = w[1] " " w[2] " " $9 " " $11 " " $13 " " $15 }
+		/^Drawable size: [0-9]+x[0-9]+( \(live\))?$/ { d = $3 ($4 == "(live)" ? " live" : "") }
 		END { if (s != "" && d != "") print s, d }' "$1"
 }
 # app_turn <n> <command> <window w> <h>: the app's n-th turn, until its log has it live and it has settled
@@ -2403,8 +2423,9 @@ else
 			want="$((tw - tl - tr))x$((th - tt - tb)) live"
 			[ "$drawn" = "$want" ] || bad "turn $n: Drawable size ${drawn:-?} is not $want, the window less the insets"
 		done
-		# within a point: UIKit's corner-aware insets of an iPad are 9.5 points at the start and 9 after a turn
-		awk -v a="$safe" -v b="$state" 'BEGIN { split(a, x); split(b, y); for (i = 3; i <= 6; i++) if ((x[i] - y[i]) ^ 2 > 9) exit 1 }' \
+		# within 2 pixels: an iPad's insets are 10 points at the start (UIKit gives 9.5) and 9 after a turn, at
+		# 2 pixels a point (docs/runbook/FIX207.md). An iPhone's point is 3 pixels, so there a point off fails
+		awk -v a="$safe" -v b="$state" 'BEGIN { split(a, x); split(b, y); for (i = 3; i <= 6; i++) if ((x[i] - y[i]) ^ 2 > 4) exit 1 }' \
 			|| bad "turn 2 did not bring back the start's insets"
 		if sed -n '/^Orientation: asking for mask /,$p' "$out/engine.log" | grep -F -x -e '----- refresher initialization -----' >/dev/null; then
 			bad "a turn restarted the video"

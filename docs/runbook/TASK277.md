@@ -6,8 +6,9 @@ whether a control is hit where it is drawn.
 
 ## The table (landscape)
 
-Landscape is the orientation the app is locked to (`Info.plist`, `UISupportedInterfaceOrientations`
-holds the two landscapes), and every row is landscape with the long side across. Each row is the app's
+Landscape was the orientation the app was locked to (`Info.plist`, `UISupportedInterfaceOrientations`
+held the two landscapes; [FIX207](FIX207.md) adds portrait, so the same commands now open the app as the
+simulator is held), and every row is landscape with the long side across. Each row is the app's
 own `Screen:` line (and ref_metal's `safe area:` line) on a simulator of that device type, iOS 27.2,
 Xcode 27.2, 2026-11-30, from `scripts/ios-sim.sh run` with the synthetic data and `+set vid_renderer metal
 +exec smoke.cfg`. Insets are in points: left / top / right / bottom.
