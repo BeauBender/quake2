@@ -22,9 +22,9 @@ the code each renderer has for itself; what the card still leaves open is at the
   the renderer and not part of `ref.h`.
 - `ref_metal` has the D10 rule already: `RM_SubdivideSurface` (`rm_warp.c`) refuses fewer than 3 or more
   than `RM_WARP_MAX_VERTS` (60) edges before its copy, and its hunk size does not depend on the edge count.
-  For D12 its `Mod_LoadFaces` (`rm_model.c`) calls `rm_lm_samples_ok`, which keeps the reads inside the
-  lump but refuses maps that are valid: a map without a light pass, and a small lit map with a large sky
-  face. That fault is on `main` and is a card of its own, #1527.
+  For D12 its `Mod_LoadFaces` (`rm_model.c`) has `rm_lm_samples_ok`, which keeps the reads inside the
+  lump. Alone it refused maps that are valid, a map without a light pass and a small lit map with a large
+  sky face; since [FIX473](FIX473.md) (#1527) both load.
 - `firstedge + numedges` against the surfedge lump (D11) is bounded for all four renderers by the shared
   `Mod_CheckFaceEdges` (`files/models.c`), which runs before any lump is read; its cases are in
   `tests/unit/test_bspgraph.c`.
