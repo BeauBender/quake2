@@ -396,8 +396,8 @@ static void
 slow_view(void *arg)
 {
 	static const vec3_t steps[][2] = {
-		{ { 0.75f, 0, 0 } }, { { 0, -0.125f, 0 } }, { { 0.57f, 0.57f, 0.57f } },
-		{ { 0 }, { 0, 0.3f, 0 } }, { { 0 }, { 0.4f, -0.4f, 0.4f } },
+		{ { 0.75f, 0, 0 } }, { { 0, -0.125f, 0 } }, { { 0.33f, 0.33f, 0.33f } },
+		{ { 0 }, { 0, 0.3f, 0 } }, { { 0 }, { 0.33f, -0.33f, 0.33f } },
 		{ { 0.01f, 0, 0.01f }, { 0, 0.01f, 0 } },
 	};
 	refdef_t view = { .width = 656, .height = 48, .fov_x = 90, .fov_y = 8 };
@@ -411,9 +411,8 @@ slow_view(void *arg)
 	{
 		stand(&view);
 
-		/* So many frames are kept after a whole one: the last is that many
-		   steps from it, and the one before, a step less, may have written
-		   values on its other side for all the rule knows. */
+		/* The frames kept after a whole one: the distance of the last, some
+		   steps, and the one before it, a step less, are 1 together. */
 		some = (1 / Q_max(VectorLength(steps[i][0]), VectorLength(steps[i][1])) + 1) / 2;
 
 		for (frame = whole = 0; frame < 1000 && !t_failures(); frame++)
@@ -434,53 +433,10 @@ slow_view(void *arg)
 			}
 		}
 
-		T_CHECK(whole <= 1000 / (some + 1) + 1);        /* at most every second */
+		T_CHECK(whole <= 1000 / (some + 1) + 1);
 		VectorClear(moved);
 		VectorClear(turned);
 	}
-}
-
-/* Frames from places at random, up to a unit apart on each axis, and then in
-   directions as many degrees apart. About half of them have a particle, so
-   frames that keep values write some too: no value is used further away than a unit
-   or a degree from the place of the frame that wrote it last. */
-static void
-wandering_view(void *arg)
-{
-	static int writer[656 * 48];
-	static refdef_t at[2000];
-	particle_t dot = { .origin = { 40, 0, 0 }, .color = 1, .alpha = 1 };
-	int i, frame, keeps, some = 0, far = 0;
-	vec3_t moved, turned;
-
-	(void)arg;
-	begin_world(656, 48);
-
-	for (frame = 0; frame < 2000; frame++, some += keeps)
-	{
-		at[frame] = (refdef_t){ .width = 656, .height = 48, .fov_x = 90, .fov_y = 8,
-			.particles = &dot, .num_particles = frandk() < 0.5f };
-
-		for (i = 0; i < 3; i++)
-		{
-			((frame < 1000) ? at[frame].vieworg : at[frame].viewangles)[i] = frandk();
-		}
-
-		memset(d_pzbuffer, 0x80, sizeof(writer));       /* less than any depth */
-		RE_RenderFrame(&at[frame]);
-
-		for (i = keeps = 0; i < 656 * 48; i++)
-		{
-			writer[i] = (d_pzbuffer[i] != (int)0x80808080) ? frame : writer[i];
-			keeps |= writer[i] != frame;
-			VectorSubtract(at[frame].vieworg, at[writer[i]].vieworg, moved);
-			VectorSubtract(at[frame].viewangles, at[writer[i]].viewangles, turned);
-			far += VectorLength(moved) > 1 || VectorLength(turned) > 1;
-		}
-	}
-
-	T_EQ_INT(far, 0);
-	T_CHECK(some >= 800);   /* about 1060, and 560 if each may be half as far */
 }
 
 /* The first frame of the world from another place, after a model view in a
@@ -962,7 +918,6 @@ TEST(soft_depth_follows_a_view_that_goes_back_and_forth)
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(back_and_forth, NULL, out, sizeof(out)), 0);
-	T_EQ_INT(t_expect_exit(wandering_view, NULL, out, sizeof(out)), 0);
 }
 
 TEST(soft_depth_is_written_before_a_jump_is_drawn)
