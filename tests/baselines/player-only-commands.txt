@@ -5,12 +5,17 @@
 # command <name>             Cmd_AddPlayerCommand("<name>", ...)
 # subcommand <name> <arg1>   Cmd_AddPlayerSubcommand("<name>", "<arg1>", ...)
 # cvar <name>                an entry of cvar_playeronly[] in src/common/cvar.c
-# reader <file> <function> <calls>
+# reader <file> <function> <calls> <kind> <reason>
 #                            a function that calls Cbuf_ExecutingServerText()
-#                            <calls> times: the registry itself, and the
-#                            provenance marks that refuse nothing. Any other
-#                            reader, or another call in one of these, fails:
-#                            a refusal belongs in the registry.
+#                            <calls> times. <kind> is what it does with the
+#                            answer, and <reason> says it in words:
+#                              mark    records who wrote something
+#                              defer   does it later
+#                              refuse  does not do it
+#                            A line without a kind or a reason fails. Any
+#                            other reader, or another call in one of these,
+#                            fails: a command's or a cvar's refusal belongs
+#                            in the registry.
 # open <name> <reason>       (FIX414) a command whose handler writes the
 #                            environment or a file (the derivation is in the
 #                            header of the check) that a server's line may
@@ -32,19 +37,19 @@ cvar s_sdldriver
 cvar gl3_libgl
 cvar logfile
 cvar log_stats
-reader src/client/cl_keyboard.c Key_PadAutoBind 1
-reader src/client/cl_keyboard.c Key_PadAutoBindPending 1
-reader src/client/cl_upscale_cmd.c CL_UpscaleTextures_f 1
-reader src/client/input/keypreset.c KeyPreset_Apply 1
-reader src/client/input/keypreset.c KeyPreset_Plan 1
-reader src/client/input/keypreset.c KeyPreset_Undo 1
-reader src/client/keybind.c Key_PadDefaultsFill 1
-reader src/client/keybind.c Key_SetBinding 1
-reader src/common/cmdparser.c Cmd_Alias_f 1
-reader src/common/cmdparser.c Cmd_ExecuteLine 1
-reader src/common/cvar.c Cvar_NoteCreated 1
-reader src/common/cvar.c Cvar_NoteWriter 1
-reader src/common/cvar.c Cvar_RefusedFromServer 1
+reader src/client/cl_keyboard.c Key_PadAutoBind 1 defer a controller opened while server text runs gets its default mapping later
+reader src/client/cl_keyboard.c Key_PadAutoBindPending 1 defer the waiting default mapping goes on waiting while server text runs
+reader src/client/cl_upscale_cmd.c CL_UpscaleTextures_f 1 refuse a server's line neither takes nor clears the menu's mark; the registry refuses it first unless the command is registered plain
+reader src/client/input/keypreset.c KeyPreset_Apply 1 refuse server text applies no key preset
+reader src/client/input/keypreset.c KeyPreset_Plan 1 refuse server text gets no list of the changes a key preset would make
+reader src/client/input/keypreset.c KeyPreset_Undo 1 refuse server text undoes no key preset
+reader src/client/keybind.c Key_PadDefaultsFill 1 refuse server text gets no default controller mapping written
+reader src/client/keybind.c Key_SetBinding 1 mark records that a server line bound the key
+reader src/common/cmdparser.c Cmd_Alias_f 1 mark records that a server line defined the alias
+reader src/common/cmdparser.c Cmd_ExecuteLine 1 refuse the registry: a player-only command does not run from server text
+reader src/common/cvar.c Cvar_NoteCreated 1 mark records that a server line created the cvar, so its default is the server's
+reader src/common/cvar.c Cvar_NoteWriter 1 mark records whether a server line wrote the value of a cvar
+reader src/common/cvar.c Cvar_RefusedFromServer 1 refuse the registry: server text does not set a listed cvar
 
 # Open by design (FIX414): the writers the derivation finds today, none of
 # which this card changes. Each reason is what the handler does, not an

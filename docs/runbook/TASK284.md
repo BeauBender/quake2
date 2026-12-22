@@ -39,7 +39,7 @@ and stay where they are:
 - `src/common/cvar.c:539` (`Cvar_NoteCreated`) and `src/common/cvar.c:578` (`Cvar_NoteWriter`): the default and the value a server line wrote.
 - `Cvar_ServerWrote` callers: `src/common/cmdparser.c:619` (`vstr`) and `:820` (`$` expansion) run a server-written value as server text; `src/common/cvar.c:1000` (`Cvar_WriteVariables`) and `src/client/menu/rtpreset.c:299` (`rt_preset save`) leave a server-written value out of the player's files. `rtpreset.c` reads no `Cbuf_ExecutingServerText` and refuses no command.
 
-No other file in `src/` reads `Cbuf_ExecutingServerText`.
+As of 2026-12-22 (FIX415) more functions than these read the server-text state, and some of them refuse or defer: the `reader` lines of `tests/baselines/player-only-commands.txt` are the list, each with what it does.
 
 ## After: the registry
 

@@ -20,9 +20,10 @@
 #     literal on the call's own line, so the check cannot read it;
 #  3. a function calls Cbuf_ExecutingServerText() and is not a reader line
 #     of the baseline, or calls it more times than its line counts: a
-#     refusal written inline, outside the registry. The reader lines are
-#     the registry itself and the provenance marks that refuse nothing (an
-#     alias, a bind, a cvar's value a server wrote). A function is named
+#     refusal written inline, outside the registry. A reader line also
+#     carries a kind (mark, defer or refuse) and a reason, and fails
+#     without either (FIX415); the check does not read the function to
+#     see that the kind is true. A function is named
 #     by the first name( on a line that starts at column 0, a definition
 #     on one line included, and ends at a } in column 0;
 #  4. the name Cbuf_ExecutingServerText appears, with or without a (, in
@@ -496,8 +497,18 @@ scanread() {
 # prints why; FACTS are the writer facts of ROOT, SCANDIR its scan
 check() {
 	scanread "$4" > "${tmpd:?}/found"
-	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v '^open ' | sort -u > "${tmpd:?}/want"
+	# a reader line's kind and reason are words for people: src/ says the rest
+	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v '^open ' |
+		awk '$1 == "reader" { print $1, $2, $3, $4; next } { print }' |
+		sort -u > "${tmpd:?}/want"
 	rc=0
+
+	# a reader line says what the reader does with server text (FIX415)
+	awk '$1 == "reader" && ($5 !~ /^(mark|defer|refuse)$/ || NF < 6) {
+		print "  reader line without a kind (mark, defer or refuse) and a reason: " $0
+		bad = 1
+	}
+	END { exit bad }' "$2" || rc=1
 
 	# 5: every writer is player-only or open by design, and nothing open is stale
 	writers "$3" > "${tmpd:?}/wfound"
@@ -801,6 +812,28 @@ mutant open-path-comma fail src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_opc\", T_Opc_f);" }
 END { print "static void"; print "T_Opc_f(void)"; print "{"; print "\topen(\"a, O_RDONLY)\", O_WRONLY | O_CREAT, 0644);"; print "}" }'
+
+# a reader line says what the reader does: a kind and a reason (FIX415)
+# unsaid NAME AWKPROG: the baseline changed by AWKPROG is refused for it
+unsaid() {
+	mutants=$((mutants + 1))
+	awk "$2" "$baseline" > "${tmpd:?}/unsaid"
+
+	if cmp -s "$baseline" "${tmpd:?}/unsaid"; then
+		echo "check-player-only-commands: selftest: mutant $1 changed nothing"
+		failed=1
+	fi
+
+	if check . "${tmpd:?}/unsaid" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base" > "${tmpd:?}/out" 2>&1 ||
+		! grep -q 'reader line without a kind' "${tmpd:?}/out"; then
+		echo "check-player-only-commands: selftest: mutant $1 was not refused"
+		failed=1
+	fi
+}
+
+unsaid reader-no-kind '$3 == "Key_SetBinding" { $5 = "" } { print }'
+unsaid reader-no-reason '$3 == "Key_SetBinding" { print $1, $2, $3, $4, $5; next } { print }'
+unsaid reader-unknown-kind '$3 == "Key_SetBinding" { $5 = "notes" } { print }'
 
 # an open line for a command that is no plain-registered writer is stale (FIX414, round 2)
 mutants=$((mutants + 1))
