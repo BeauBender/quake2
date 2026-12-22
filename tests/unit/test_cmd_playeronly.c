@@ -1414,6 +1414,90 @@ PO_CHILD(cmd_secret_game_directory_name)
 	T_CHECK(!Cvar_ServerWrote("t_next"));
 }
 
+/* Takes a cvar out of the list, as before the engine has registered it. */
+static void
+sc_forget(const char *name)
+{
+	cvar_t **v;
+
+	for (v = &cvar_vars; *v; v = &(*v)->next)
+	{
+		if (!strcmp((*v)->name, name))
+		{
+			*v = (*v)->next;
+			return;
+		}
+	}
+}
+
+/* Without a mod no game directory is ever built, and gamedir is still the
+   engine's: no line of a server's makes it, writes it or gives it a flag,
+   and what the program tells others of itself is what it was without it. */
+PO_CHILD(cmd_secret_gamedir_without_a_mod)
+{
+	extern char fs_gamedir[MAX_OSPATH];
+	static const char *const writes[] = {
+		"set gamedir \"rcon t_a\"\n", "gamedir \"rcon t_a\"\n",
+		"set gamedir \"rcon t_a\" a\n", "set gamedir \"rcon t_a\" u\n",
+		"set gamedir \"rcon t_a\" s\n", "toggle gamedir \"\" \"rcon t_a\"\n",
+		"reset gamedir\n", "alias t_al \"set gamedir rcon\"\nt_al\n",
+		"set t_sv \"set gamedir rcon\"\nvstr t_sv\n",
+	};
+	static const char *const uses[] = {
+		"vstr gamedir\n", "$gamedir\n", "rcon t_a $gamedir\n",
+	};
+	char kept[MAX_OSPATH], info[MAX_INFO_STRING];
+	const char *text;
+	cvar_t *var;
+	int i;
+
+	/* the filesystem starts as the engine starts it */
+	T_EQ_STR(Cvar_VariableString("game"), "");
+	sc_forget("gamedir");
+	Q_strlcpy(info, Cvar_Serverinfo(), sizeof(info));
+	Q_strlcpy(kept, fs_gamedir, sizeof(kept));
+	FS_ShutdownFilesystem();
+	FS_InitFilesystem();
+	Q_strlcpy(fs_gamedir, kept, sizeof(fs_gamedir));
+	T_EQ_STR(Cvar_Serverinfo(), info);
+
+	po_host(0);
+	Com_SetServerState(0);
+
+	for (i = 0; i < (int)(sizeof(writes) / sizeof(writes[0])); i++)
+	{
+		t_console_rearm();
+		run_server(writes[i]);
+		T_EQ_STR(Cvar_VariableString("gamedir"), "");
+	}
+
+	for (var = cvar_vars; var && strcmp(var->name, "gamedir"); var = var->next)
+	{
+	}
+
+	T_REQUIRE(var != NULL);
+	T_EQ_INT(var->flags, CVAR_SERVERINFO | CVAR_NOSET);
+	T_EQ_STR(Cvar_Serverinfo(), info);
+	sc_sent(&text);
+
+	for (i = 0; i < 2; i++)
+	{
+		sc_kept("", uses[i]);
+	}
+
+	/* it is empty, so a line of the player's with it stays the player's */
+	run_player(uses[2]);
+	T_EQ_INT(sc_sent(&text), 1);
+
+	Cvar_WriteVariables(va("%s/t_po_out.cfg", FS_Gamedir()));
+	T_CHECK(!strstr(po_file_text("t_po_out.cfg"), "gamedir"));
+
+	/* the player's own mod is the player's, as with one at the start */
+	run_player("game t_plain\n");
+	T_EQ_STR(Cvar_VariableString("gamedir"), "t_plain");
+	T_CHECK(!Cvar_ServerWrote("gamedir"));
+}
+
 /*
  * The player's config files run again when the game directory changes. Each
  * file here holds rcon or the password's value. When a server is why the

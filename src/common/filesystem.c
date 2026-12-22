@@ -2377,6 +2377,11 @@ FS_InitFilesystem(void)
 	fs_basedir = Cvar_Get("basedir", ".", CVAR_NOSET);
 	fs_cddir = Cvar_Get("cddir", "", CVAR_NOSET);
 	fs_gamedirvar = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	/* the engine's copy of game (FS_BuildGameSpecificSearchPath): without
+	   a mod too it is there from the start, so no line can make it one of
+	   its own, whose value would count as game's (Cvar_ServerWrote,
+	   FIX454). Empty, it is in no info string. */
+	Cvar_Get("gamedir", "", CVAR_SERVERINFO | CVAR_NOSET);
 	fs_debug = Cvar_Get("fs_debug", "0", 0);
 
 	// Deprecation warning, can be removed at a later time.

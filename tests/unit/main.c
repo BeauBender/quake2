@@ -665,6 +665,7 @@ t_case_cmp(const void *a, const void *b)
    the tests that check a refusal at start-up (FIX173). */
 static char t_startup_text[1024];
 extern char userGivenGame[MAX_QPATH]; /* src/common/frame.c */
+extern char fs_gamedir[MAX_OSPATH];    /* src/common/filesystem.c */
 
 const char *
 t_startup_console(void)
@@ -707,9 +708,11 @@ t_engine_init(void)
 	snprintf(datadir, sizeof(datadir), "%s/data", t_tmp);
 	FS_InitFilesystem();
 
-	/* The generic search path leaves fs_gamedir at the last raw path
-	   (the binary's directory); resetting to baseq2 points it at the
-	   first, <tmp>/data/baseq2, so that what the engine writes while
+	/* The engine starts without a mod: no game directory is built, so what
+	   the cvars hold here is what a player's client starts with (FIX454).
+	   Only fs_gamedir, which the generic search path leaves at the last raw
+	   path (the binary's directory), is pointed at the first,
+	   <tmp>/data/baseq2, so that what the engine writes while
 	   baseq2 is the game lands in the scratch directory. Not everything
 	   stays there: FS_BuildRawPath always puts the binary's own
 	   directory on the search path, and the engine creates
@@ -719,7 +722,17 @@ t_engine_init(void)
 	   empty directories are left under build/; the tests write no file
 	   while a mod is active. scripts/coverage.sh starts from an empty
 	   build/coverage so that they cannot make two runs differ. */
-	FS_BuildGameSpecificSearchPath("");
+	{
+		char real[MAX_OSPATH];
+
+		if (!realpath(datadir, real))
+		{
+			fprintf(stderr, "yq2test: realpath %s: %s\n", datadir, strerror(errno));
+			exit(2);
+		}
+
+		snprintf(fs_gamedir, sizeof(fs_gamedir), "%s/baseq2", real);
+	}
 
 	developer = Cvar_Get("developer", "0", 0);
 	dedicated = Cvar_Get("dedicated", "1", CVAR_NOSET);
