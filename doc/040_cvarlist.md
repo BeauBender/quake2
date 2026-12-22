@@ -69,7 +69,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **game**: The game (mod) directory to load, for example `rogue`. The
   empty string (the default) is `baseq2`. It must be a single directory
-  name: a value with a path separator (`/` or `\`), `:`, `..`, a control
+  name: a value with a path separator (`/` or `\`), `:`, `..`, `$`, a control
   byte, or 64 or more characters is refused with a message and the old
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
   Latched, and advertised in the server info.
@@ -97,6 +97,18 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **rate**: The network bandwidth in bytes per second that the client
   asks the server to use. Default `8000`. Archived and sent to servers.
+
+* **rcon_address**: The server that `rcon` talks to while the client is not
+  connected to one. A server cannot set it, nor can `rcon` in a game hosted
+  from the client.
+
+* **rcon_password**: The password that `rcon` sends, and the one that a
+  server started here asks for; empty, the default, refuses every `rcon`. A
+  server cannot set it, make it part of what the client tells servers, or
+  take its value into a line with `$` or `vstr`; nor can `rcon` in a game
+  hosted from the client. A copy that you make of it in another cvar has no
+  such guard. `password` is not such a secret: it is the password to join a
+  game, and the client sends it to every server it connects to.
 
 * **sensitivity**: The mouse sensitivity. Default `3`. Archived.
 

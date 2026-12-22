@@ -6,12 +6,14 @@ original clients (Vanilla Quake II) commands are still in place.
 <a id="server-text"></a>**What a server may not run.** A server can send the
 client console commands, and a demo holds such text too. The client runs
 them, but for a few that only the player may give: [import_md5](#import_md5),
-[optimize](#optimize), [setenv](#setenv), [upscale_cancel](#upscale_cancel),
-[upscale_textures](#upscale_textures) and, in a test build, the `script` of
-[in_probe](#in_probe). Nor may that text set the cvars `gl3_libgl`,
-`logfile`, `log_stats`, `nextdemo`, `nextserver`, `s_sdldriver` and
-`vid_preset_saved`. The refusal is one line in the console, and nothing
-changes. An alias, a key or a cvar's value that a server wrote counts as the
+[optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
+[upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures)
+and, in a test build, the `script` of [in_probe](#in_probe). Nor may that
+text set the cvars `gl3_libgl`, `logfile`, `log_stats`, `nextdemo`,
+`nextserver`, `rcon_address`, `rcon_password`, `s_sdldriver` and
+`vid_preset_saved`, or take the value of `rcon_password`: a line of a
+server's that would hold it is discarded. The refusal is one line in the
+console, and nothing changes. An alias, a key or a cvar's value that a server wrote counts as the
 server's text when the player uses it; the player's own console, keys,
 aliases, config files and menus are not refused in this way (`import_md5` and
 `upscale_textures` have further limits, given there). One exception: a key
@@ -189,8 +191,10 @@ of those a server may run with what each of them does, is in
   to set a "panic button". E.g. the following will select your best
   shotgun: `prefweap weapon_supershotgun weapon_shotgun`.
 
-* **rcon <command>**: Runs a command on a server: the one the client is
-  connected to, or without a connection the one `rcon_address` names.
+* **rcon <command>**: Runs a command on a server: the one the client is <a id="rcon"></a>
+  connected to, or without a connection the one `rcon_address` names. It
+  sends `rcon_password` there, unencrypted, so only the player may give it:
+  the text of a server or a demo [is refused](#server-text).
   The server takes it when `rcon_password` is the same on both sides and
   not empty, and sends the output back. On a dedicated server (`q2ded`,
   or the client program with `dedicated 1`) the command runs as if typed
@@ -198,7 +202,8 @@ of those a server may run with what each of them does, is in
   as a server's text, whoever sent it, the host included. There `rcon`
   runs and sets nothing of [what a server may not](#server-text) (so of
   `map <a>+<b>` only the first level is kept, since `nextserver` is one of
-  them): the sender gets the refusal. Other cvars, bindings and aliases
+  them, and the host alone changes `rcon_password`): the sender gets the
+  refusal. Other cvars, bindings and aliases
   it sets hold for the session and are not saved in `config.cfg` (a
   savegame keeps the rules of its game, such as `skill`, whoever set
   them): a cvar it changed is left out until the host types another value
