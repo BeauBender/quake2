@@ -3104,7 +3104,7 @@ static char s_keypreset_undo_dir[MAX_OSPATH];
 static int s_keypreset_top;	/* the first change drawn */
 static const char *s_keypreset_note;
 
-#define KEYPRESET_SAY_NO_UNDO "greyed: no preset applied in this menu"
+#define KEYPRESET_SAY_NO_UNDO "greyed: nothing to undo"
 #define KEYPRESET_SAY_NEW_LIST "the bindings changed since the list was shown: this is the new list"
 #define KEYPRESET_SAY_ALT "this replaces the button that holds +joyaltselector: " \
 	"the alternate layer is out of reach until a button is bound to it again"
@@ -3181,7 +3181,9 @@ KeyPreset_LosesAlt(const keyplan_t *p)
 
 		if ((c < p->changes + p->num) && (c->key == key))
 		{
-			loses |= c->was.player && !strcmp(c->was.player, "+joyaltselector");
+			/* the player's, or the one in effect, which may be a server's */
+			loses |= (then && !strcmp(then, "+joyaltselector"))
+				|| (c->was.player && !strcmp(c->was.player, "+joyaltselector"));
 			then = (c++)->to;
 		}
 

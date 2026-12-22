@@ -155,9 +155,10 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
 - No change to make: the page says so and "apply" is greyed with that reason.
 - The applied plan is the undo. `KeyPresets_Leave`, the close hook of the controls page, frees it and the list, so
   Back, Escape and `M_ForceMenuOff` (a map change, a disconnect) all drop it; `KeyPresets_Undoable` frees it when
-  `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason.
-- The page says that the alternate layer goes out of reach when a listed button holds `+joyaltselector` and, after
-  the apply, no button would. A paddle or a key that keeps it counts; an `_ALT` key does not, since only the selector
+  `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason, "nothing to
+  undo".
+- The page says that the alternate layer goes out of reach when a listed button holds `+joyaltselector`, by the
+  player's binding or a server's, and, after the apply, no button would. A paddle or a key that keeps it counts; an `_ALT` key does not, since only the selector
   reaches it, nor does a button whose binding in effect is a server's other one.
 - A binding of more than 120 letters ends in "..." in its row (`bind` takes up to 1023; before, the row lost its
   "then" part and ran over the items). At 320 by 240, under the three lines the page can have above the list, 120
@@ -179,6 +180,11 @@ comparison of the two plans and the free of a held undo were right but untested;
 checks now fail: the plans compared by length alone, the owner not compared, the key not compared, the first undo not
 freed by a second preset. Without the comparison of the player's text the tests still pass, because
 `KeyPreset_Apply` compares it again and refuses. Seven mutants of the new code fail too.
+
+The second review added 16 checks. A new list starts at its first row however far the old one was scrolled, after
+an outdated apply and after "back" (`test_keypreset_restart`): with `s_keypreset_top = 0` deleted from
+`KeyPreset_Reset`, 2 of them fail. The line about the selector, on a button that holds it by a server's binding, and
+the undo's reason each failed once before their change. Green: `menukey_test: 355 checks, 0 failed`.
 
 Not shown: no run on a device or in the engine (the pages were driven in the host test only, at 320 by 240, 320 by
 568, 693 by 320 and 640 by 360 units); the page of the three presets keeps its old middle when the screen is resized

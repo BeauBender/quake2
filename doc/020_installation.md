@@ -249,9 +249,10 @@ the person's. To get them back, unbind the controller buttons, set
 of the table get their commands. Or choose "presets & defaults" in the
 controls menu, then "the controller's defaults": it lists every button it
 would change, and writes them when "apply" is chosen. A button that held
-`+joyaltselector` is replaced like any other, and the page says so: the
-alternate layer is out of reach until a button is bound to it again. The
-alternate layer's own bindings and the paddles are left as they are.
+`+joyaltselector` is replaced like any other, and the page says so when
+no other button would hold it: the alternate layer is out of reach until
+a button is bound to it again. The alternate layer's own bindings and the
+paddles are left as they are.
 
 | button (Xbox) | PlayStation | command | action |
 |---|---|---|---|
