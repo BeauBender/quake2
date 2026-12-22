@@ -28,13 +28,10 @@
 # checkout: the hook holds no reset, rebase, checkout, switch, restore,
 # stash, clean or pull, and each merge holds --ff-only and
 # --no-overwrite-ignore in the command, not in a trailing comment;
-# .claude/settings.json registers the hook for the startup and resume
-# matchers with a timeout of at most 30 seconds, keeps the compact and
-# Stop hooks and the PostToolUse pin-store prune of TASK319
-# (pins-prune-after-merge.sh on Bash, timeout 120, tested by
-# tests/check-pins-prune.sh), and its allow and deny lists are exactly
-# the ones main had before the hook (this card adds no permission rule),
-# each read with jq as a JSON value equal to its pin; and python3 parses it
+# the hooks and the allow and deny lists of .claude/settings.json are each,
+# read with jq, a JSON value equal to its pin (whoever edits the pin of the
+# hooks, tests/pins/settings-hooks.json, keeps this hook on the startup and
+# resume matchers with a timeout of 30 seconds); and python3 parses the file
 # as JSON with NaN, Infinity and -Infinity refused, as ECMAScript's
 # JSON.parse refuses them (FIX296), with no key given twice, and with no key
 # at the top level or in permissions outside known_keys, so none that
@@ -384,12 +381,14 @@ done
 # reads the same file. The memory-store rules in it are TASK127's; that check pins and justifies them.
 # The deny list is written only in tests/pins/settings-deny.txt. Each list is
 # read with jq, as Claude Code reads it, and compared, as a whole JSON value,
-# with its pin: an array of one-line strings equal to the pin's lines.
+# with its pin: an array of one-line strings equal to the pin's lines. The
+# hooks are written only in tests/pins/settings-hooks.json, as jq prints them.
 pin=tests/pins/settings-allow.txt
 [ -f "$pin" ] || fail "$pin is missing"
 command -v jq > /dev/null 2>&1 || fail "jq is needed to read $settings the way Claude Code does"
 deny_pin=tests/pins/settings-deny.txt
 [ -f "$deny_pin" ] || fail "$deny_pin is missing"
+hooks_pin=tests/pins/settings-hooks.json
 # pin_ok <file> <key> <pin>: status 0 when permissions.<key>, as jq decodes
 # it, is exactly the rules in <pin>.
 pin_ok()
@@ -412,10 +411,11 @@ jq_list()
 known_keys='top.permissions top.hooks permissions.allow permissions.deny'
 # json_ok <file>: status 0 when python3 parses <file> as JSON, no object in
 # it gives a key twice (a parser keeps one of the two values, so the other
-# is hidden), and its keys are in known_keys; otherwise the reason is on
-# standard error, for a parse error with its line and column. It refuses the
-# bare constants NaN, Infinity and -Infinity, which python3's json module and
-# jq accept and ECMAScript's JSON.parse refuses.
+# is hidden), the top level and permissions are objects, and their keys are
+# in known_keys; otherwise the reason is on standard error, for a parse error
+# with its line and column. It refuses the bare constants NaN, Infinity and
+# -Infinity, which python3's json module and jq accept and ECMAScript's
+# JSON.parse refuses.
 json_ok()
 {
 	python3 -I -c 'import json, sys
@@ -433,6 +433,8 @@ try:
 		top = json.load(f, parse_constant=refuse, object_pairs_hook=once)
 except ValueError as e:
 	sys.exit(str(e))
+if not isinstance(top, dict) or not isinstance(top.get("permissions", {}), dict):
+	sys.exit("the top level, or permissions in it, is not an object")
 for name, keys in (("top", top), ("permissions", top.get("permissions", {}))):
 	for k in keys:
 		if name + "." + k not in sys.argv[2].split():
@@ -444,31 +446,16 @@ command -v python3 > /dev/null 2>&1 || fail "python3 is needed to parse $setting
 check_settings()
 {
 	why=$(json_ok "$1" 2>&1) || fail "$1 is refused: $why"
-	# Every hook command, as "<event> <matcher> <script> <timeout>".
-	hooks=$(awk '
-		/^[[:space:]]*"[A-Za-z]+": \[[[:space:]]*$/ {
-			k = $0; sub(/^[[:space:]]*"/, "", k); sub(/".*/, "", k)
-			if (k != "hooks" && k != "allow" && k != "deny") { ev = k; m = "-" }
-		}
-		/"matcher":/ { m = $0; sub(/.*"matcher":[[:space:]]*"/, "", m); sub(/".*/, "", m) }
-		/"command":/ {
-			c = $0; sub(/.*\.claude\/hooks\//, "", c); sub(/[^A-Za-z0-9._-].*/, "", c)
-			t = "-"
-			if (match($0, /"timeout":[[:space:]]*[0-9]+/)) { t = substr($0, RSTART, RLENGTH); sub(/.*[^0-9]/, "", t) }
-			print ev, m, c, t
-		}' "$1")
-	want=$(printf '%s\n' 'SessionStart compact session-context.sh -' \
-		'SessionStart startup checkout-current.sh 30' \
-		'SessionStart resume checkout-current.sh 30' \
-		'PostToolUse Bash pins-prune-after-merge.sh 120' \
-		'Stop - stop-invariants.sh 60')
-	[ "$hooks" = "$want" ] || fail "the hooks in $1 are not the expected ones (checkout-current.sh for startup and resume, timeout 30; compact, PostToolUse and Stop unchanged); got: $hooks"
+	jq -e --slurpfile p "$hooks_pin" '[.hooks] == $p' "$1" > /dev/null 2>&1 ||
+		fail "the hooks in $1 are not the value pinned in $hooks_pin; to change them on purpose, also run: jq .hooks $settings > $hooks_pin"
 	pin_ok "$1" deny "$deny_pin" || fail "permissions.deny in $1 is not an array equal to the list pinned in $deny_pin"
 	pin_ok "$1" allow "$pin" || fail "permissions.allow in $1 is not an array equal to the list pinned in $pin"
+	checked=$1
 }
 check_settings "$settings"
 
-# Self-cases on copies of $settings, each built at one anchor.
+# Self-cases on bad copies, built by jq, or at one anchor where the case is a
+# spelling or a second key, which jq does not write.
 # at_anchor <in> <line> <out> [<anchor>]: <in> with <line> inserted before its
 # one line <anchor>, by default "  }," (the end of "permissions"; "}" is the
 # end of the file's object), so a key on <line> comes after the real one; jq
@@ -545,7 +532,7 @@ added()
 	refused "$1" "$3"
 }
 # changed <name> <filter> <words>: refused, on a copy jq makes of $settings,
-# whatever its lists and hooks hold.
+# whatever rules and timeouts it holds.
 changed()
 {
 	jq "$2" "$settings" > "${tmp:?}/$1.json" || fail "selftest: jq failed on $1"
@@ -570,8 +557,8 @@ refused blank "the hooks in"
 # A top level or a permissions that is no object, and Python's own message
 # for a syntax error, with the line and the column.
 echo '[]' > "${tmp:?}/list.json"
-refused list "is refused: the top level is not an object"
-changed null '.permissions = null' "is refused: permissions is not an object"
+refused list "is refused: the top level, or permissions in it, is not an object"
+changed null '.permissions = null' "is refused: the top level, or permissions in it, is not an object"
 printf '{\nx\n' > "${tmp:?}/syntax.json"
 refused syntax "line 2 column 1 (char 2)"
 # A bare NaN, Infinity or -Infinity, which jq reads as a number.
