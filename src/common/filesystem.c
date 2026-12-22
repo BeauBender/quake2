@@ -1205,9 +1205,9 @@ FS_PakBroken(const char *packPath, const char *what)
  * list so they override previous pack files.
  *
  * A pak whose header is cut short or whose directory is empty is a fatal
- * error, with the one exception of FS_PakBroken. A pak whose directory or entries do not fit the file is
- * reported on the console, its handle closed, and NULL returned so the
- * caller skips it.
+ * error, with the one exception of FS_PakBroken. A pak whose directory or
+ * entries do not fit the file is reported on the console, its handle
+ * closed, and NULL returned so the caller skips it.
  */
 static fsPack_t *
 FS_LoadPAK(const char *packPath)
@@ -2598,9 +2598,10 @@ FS_UseDataDir(const char *dir)
  * Called once the search path is built. A start that has the game's data is
  * left as it is, and so is one that never uses the remembered folder: with
  * a data directory on the command line (-datadir or basedir; datadir is
- * empty without one), -portable, or a dedicated server. Else the remembered folder is tried. Returns true when the data
- * is still missing and the player may be asked for it: not when the start
- * has arguments, which a double click never passes.
+ * empty without one), -portable, or a dedicated server. Else the
+ * remembered folder is tried. Returns true when the data is still missing
+ * and the player may be asked for it: not when the start has arguments,
+ * which a double click never passes.
  */
 qboolean
 FS_FindGameData(void)

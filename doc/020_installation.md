@@ -460,9 +460,9 @@ the path; delete the file to forget it) and is used by every later start
 that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
 `-portable` or as a dedicated server. Nothing is written to the chosen
 folder. Choose a folder that holds Quake II only: every folder in it can be
-loaded as a mod, and a mod runs code. The window opens only for a start through the Finder, the Dock or
-`open` without arguments; from a terminal or a script, missing data
-is an error message, as before.
+loaded as a mod, and a mod runs code. The window opens only for a start
+through the Finder, the Dock or `open` without arguments; from a terminal or
+a script, missing data is an error message, as before.
 
 `MACOS_BUNDLE_ID` sets the bundle identifier. `MACOS_MIN` (default 14.0) is
 the oldest macOS the bundle is built for: the engine, SDL, the game, the
