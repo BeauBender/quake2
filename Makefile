@@ -2067,8 +2067,9 @@ endif
 # are linked against the stubs in tests/unit/stub_client.c
 # and stub_client_full.c, and three renderer objects, refresh/files/imgscale.c, refresh/files/surf.c
 # and soft/sw_view.c, which need only shared.c, and the MD5 parser refresh/files/md5.c, which
-# needs only the C library; none of it includes SDL. Needs no SDL and no game
-# data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
+# needs only the C library; none of those includes SDL. Two test files include
+# product files that do: the suite needs SDL's headers (vendored on macOS, from
+# the system elsewhere), no SDL library and no game data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
 # other value is ignored) rewrites the pins under tests/pins/unit/
 # instead of comparing; TEST_ARGS passes options or test-name filters to
 # the runner. scripts/test.sh and scripts/coverage.sh clear both on the
@@ -2094,11 +2095,34 @@ TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFL
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
 ifdef UBSAN
-TEST_CFLAGS += -fno-sanitize-recover=undefined
+TEST_CFLAGS += -fno-sanitize-recover=undefined -DT_UBSAN
 endif
 ifeq ($(WITH_XDG),yes)
 TEST_CFLAGS += -DUSE_XDG
 endif
+
+# A test that includes a product file whole calls a few of its functions;
+# the linker drops the others, and with them what only they need (the game
+# functions the savegame tables name, the SDL calls of the renderer).
+ifeq ($(YQ2_OSTYPE), Darwin)
+TEST_LDFLAGS := -Wl,-dead_strip
+TEST_SYM_PREFIX := _
+else
+TEST_CFLAGS += -ffunction-sections -fdata-sections
+TEST_LDFLAGS := -Wl,--gc-sections
+TEST_SYM_PREFIX :=
+endif
+
+# Functions that are looked up in the test binary by name at run time.
+# Nothing calls them, so the linker would drop them; each is a linker root.
+# - GetGameAPI: the dlsym of Sys_GetGameAPI, which test_sv_levelname.c
+#   answers with the test binary (FIX273)
+# - the two default options: the sanitizers' runtime (FIX358)
+TEST_ROOTS := GetGameAPI
+ifneq ($(ASAN)$(UBSAN),)
+TEST_ROOTS += __asan_default_options __ubsan_default_options
+endif
+TEST_LDFLAGS += $(foreach s,$(TEST_ROOTS),-Wl,-u,$(TEST_SYM_PREFIX)$(s))
 
 TEST_SRCS := $(sort $(wildcard tests/unit/*.c))
 TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SERVER_OBJS_))) \
@@ -2173,10 +2197,17 @@ $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) -o $@
+	${Q}$(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) -o $@
 
 # test_ipfilter.c includes the game's g_svcmds.c whole
 $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
+
+# The same for the tests of FIX437; two of the files they include need
+# SDL's headers (the vendored ones on macOS), and none needs the library.
+$(TESTDIR)/tests/unit/test_game_alloc.o : src/game/savegame/savegame.c
+$(TESTDIR)/tests/unit/test_snd_driver.o : src/client/sound/sdl.c
+$(TESTDIR)/tests/unit/test_soft_buffer.o : $(wildcard src/client/refresh/soft/*.c)
+$(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += $(SDLCFLAGS)
 
 # test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
 # that the engine has too are the engine's, not a second definition

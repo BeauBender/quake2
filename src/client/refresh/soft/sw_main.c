@@ -1498,6 +1498,9 @@ R_InitGraphics( int width, int height )
 	}
 
 	d_pzbuffer = malloc(width * height * sizeof(zvalue_t));
+	/* The rectangle the last frame left describes the freed buffer:
+	   the next frame's world writes every depth value of its view. */
+	VID_WholeDamageZBuffer();
 
 	R_InitCaches();
 
