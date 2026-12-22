@@ -1653,7 +1653,7 @@ if [ -z "$mskip" ]; then
 	mutant stop-ignore-leaks passthrough-signals "a command the grant started did not get its caller's signal state" \
 		's/^		signal_set(SIGTSTP, SIG_IGN);$/		signal(SIGTSTP, SIG_IGN);/'
 	mutant watcher-ends start-end "signal 1 to the caller's group before the watcher left it: the grant exited 127" \
-		's/^		sigaddset(&term, SIGTERM);$/		sigfillset(\&term);/'
+		's/^		sigaddset(&term, SIGTERM);$/		sigfillset(\&term); signal(SIGHUP, SIG_DFL);/'
 	mutant watcher-term-kept start-end "signal 15 to the caller's group before the watcher left it: the grant exited 127" \
 		's/^		signal(SIGTERM, SIG_IGN);$/		(void)0;/'
 else
