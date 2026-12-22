@@ -9,7 +9,7 @@
  * =======================================================================
  *
  * The software renderer's own functions over its own tables and frame
- * (FIX437, holding FIX62, FIX63 and FIX282; FIX445). The files of src/client/refresh/soft
+ * (FIX437, holding FIX62, FIX63 and FIX282; FIX445; FIX466). The files of src/client/refresh/soft
  * are included whole, so each test calls the function the game runs:
  *
  * - SWimp_CreateRender at 480x640 and 640x480, then the code that indexes
@@ -23,6 +23,10 @@
  *   then RE_RenderFrame over the new depth buffer.
  * - RE_Draw_CharScaled at the edges of a small frame, against a plain
  *   drawing without a clip, with guard rows before and after the frame.
+ *
+ * - SCR_UpdateScreen and SCR_DrawCinematic over this renderer, started by
+ *   RE_Init, with its context made by GLimp_InitGraphics (FIX466): the
+ *   border, the first frame and a cinematic's palette after a rebuild.
  *
  * No window, no SDL library and no game data: what these functions do not
  * call is left out of the test binary by the linker (TEST_LDFLAGS).
@@ -644,6 +648,7 @@ end_frame(void)
 	}
 
 	memcpy(shown, sw_state.currentpalette, sizeof(shown));
+	VID_WholeDamageBuffer();        /* as with a view drawn: the buffers take turns */
 	RE_EndFrame();
 }
 
