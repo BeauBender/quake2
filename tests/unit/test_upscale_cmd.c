@@ -1269,6 +1269,7 @@ jobs_start(void)
 	upc_two("upcjobs");
 	cls.state = ca_disconnected;
 	cls.disable_screen = true;
+	cl_entities = NULL;   /* the stub's table, which CL_Shutdown would free */
 	Q_strlcpy(vid_loaded_renderer, "metal", sizeof(vid_loaded_renderer));
 	Optimize_SetHooks(jobs_play, jobs_exists);
 	Optimize_SetClock(jobs_clock);
@@ -1278,6 +1279,21 @@ jobs_start(void)
 	T_CHECK(Optimize_Running() && CL_UpscaleRunning());
 	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
 	jobs_ticks = 0;
+}
+
+/* fn in a child, which exits 0 and prints want */
+static void
+jobs_run(void (*fn)(void *), const char *want)
+{
+	char out[8192];
+	int status = t_expect_exit(fn, NULL, out, sizeof(out));
+
+	if ((status != 0) || !strstr(out, want))
+	{
+		t_fail(__FILE__, __LINE__, "exit %d, without \"%s\":\n%s", status, want, out);
+	}
+
+	upc_done();
 }
 
 static void
@@ -1316,10 +1332,7 @@ jobs_frames_child(void *arg)
 
 TEST(jobs_frame_ticks_each_once)
 {
-	char out[8192];
-
-	T_EQ_INT(t_expect_exit(jobs_frames_child, NULL, out, sizeof(out)), 0);
-	upc_done();
+	jobs_run(jobs_frames_child, "upscale_textures: stopped by an error after 1 of 2;");
 }
 
 /* a vid_restart, as VID_CheckChanges tells it, ends the upscale run alone */
@@ -1337,11 +1350,7 @@ jobs_restart_child(void *arg)
 
 TEST(jobs_restart_ends_upscale_only)
 {
-	char out[8192];
-
-	T_EQ_INT(t_expect_exit(jobs_restart_child, NULL, out, sizeof(out)), 0);
-	T_CHECK(strstr(out, "upscale_textures: stopped by vid_restart after 0 of 2;") != NULL);
-	upc_done();
+	jobs_run(jobs_restart_child, "upscale_textures: stopped by vid_restart after 0 of 2;");
 }
 
 /* the game ends in the middle of both runs: each is ended before config.cfg
@@ -1349,7 +1358,7 @@ TEST(jobs_restart_ends_upscale_only)
 static void
 jobs_quit_child(void *arg)
 {
-	char cfg[8192];
+	char cfg[65536];
 	size_t len = 0;
 	FILE *f;
 
@@ -1375,11 +1384,7 @@ jobs_quit_child(void *arg)
 
 TEST(jobs_quit_before_config)
 {
-	char out[8192];
-
-	T_EQ_INT(t_expect_exit(jobs_quit_child, NULL, out, sizeof(out)), 0);
-	T_CHECK(strstr(out, "upscale_textures: stopped by quit after 0 of 2;") != NULL);
-	upc_done();
+	jobs_run(jobs_quit_child, "upscale_textures: stopped by quit after 0 of 2;");
 }
 #endif
 
