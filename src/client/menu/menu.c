@@ -3146,15 +3146,59 @@ KeyPresets_Leave(menuframework_s *m)
 	KeyPreset_FreePlan(&s_keypreset_undo);
 }
 
+/* a binding as a row says it, in max letters at most */
 static const char *
-KeyPreset_Text(const char *binding)
+KeyPreset_Text(const char *binding, int max)
 {
-	return (binding && binding[0]) ? binding : "unbound";
+	static char cut[128];
+
+	if (!binding || !binding[0])
+	{
+		return "unbound";
+	}
+
+	if ((int)strlen(binding) <= max)
+	{
+		return binding;
+	}
+
+	Com_sprintf(cut, sizeof(cut), "%.*s...", max - 3, binding);
+	return cut;
+}
+
+/* 1 when the list takes +joyaltselector off a button and no other has it
+   then; an _ALT key does not count, for it is itself behind the selector */
+static qboolean
+KeyPreset_LosesAlt(const keyplan_t *p)
+{
+	const keychange_t *c = p->changes;	/* in key order */
+	qboolean loses = false;
+	int key;
+
+	for (key = 0; key < K_JOY_FIRST_BTN_ALT; key++)
+	{
+		const char *then = keybindings[key];
+
+		if ((c < p->changes + p->num) && (c->key == key))
+		{
+			loses |= c->was.player && !strcmp(c->was.player, "+joyaltselector");
+			then = (c++)->to;
+		}
+
+		if (then && !strcmp(then, "+joyaltselector"))
+		{
+			return false;
+		}
+	}
+
+	return loses;
 }
 
 /* The page's text from change top on: the heading, then each change as the
    key, what it does now and what it will do, as many as have room above
-   the items (one at least). Gives the first change that is not shown. */
+   the items (one at least, its binding cut until it has). Of a key a server
+   holds it tells the player's own text, never the server's. Gives the
+   first change that is not shown. */
 static int
 KeyPreset_Layout(int top, qboolean draw)
 {
@@ -3163,7 +3207,8 @@ KeyPreset_Layout(int top, qboolean draw)
 	char line[512];
 	int i, y = 16, range;
 
-	Com_sprintf(line, sizeof(line), p->num ? "%s: %d changes, none made yet" :
+	Com_sprintf(line, sizeof(line), (p->num == 1) ? "%s: %d change, none made yet" :
+		p->num ? "%s: %d changes, none made yet" :
 		"%s: no change to make, the keys are as it sets them",
 		keypreset_names[p->preset], p->num);
 	y = M_WrapLines(line, y, draw);
@@ -3173,13 +3218,9 @@ KeyPreset_Layout(int top, qboolean draw)
 		y = M_WrapLines(s_keypreset_note, y, draw);
 	}
 
-	for (i = 0; i < p->num; i++)
+	if (KeyPreset_LosesAlt(p))
 	{
-		if (!strcmp(KeyPreset_Text(p->changes[i].was.player), "+joyaltselector"))
-		{
-			y = M_WrapLines(KEYPRESET_SAY_ALT, y, draw);
-			break;
-		}
+		y = M_WrapLines(KEYPRESET_SAY_ALT, y, draw);
 	}
 
 	/* a row for "changes 1 to 9 of 19", known once they are laid out */
@@ -3190,17 +3231,25 @@ KeyPreset_Layout(int top, qboolean draw)
 		const keychange_t *c = &p->changes[i];
 		const char *name = (p->preset == KEYPRESET_PAD) ?
 			Key_KeynumToString_Joy(c->key) : Key_KeynumToString(c->key);
+		const qboolean server = c->was.server;
+		int max = 120;
 
-		if (c->was.server && !strcmp(c->was.player ? c->was.player : "", c->to))
+		do
 		{
-			Com_sprintf(line, sizeof(line), "%s: %s, given back from the server",
-				name, KeyPreset_Text(c->to));
+			const char *own = KeyPreset_Text(c->was.player, max);
+
+			if (server && !strcmp(own, c->to))
+			{
+				Com_sprintf(line, sizeof(line), "%s: %s, given back from the server", name, own);
+			}
+			else
+			{
+				Com_sprintf(line, sizeof(line), "%s: now %s%s%s, then %s", name,
+					server ? "the server's (yours: " : "", own, server ? ")" : "",
+					c->to[0] ? c->to : "unbound");
+			}
 		}
-		else
-		{
-			Com_sprintf(line, sizeof(line), "%s: now %s, then %s", name,
-				KeyPreset_Text(c->was.player), KeyPreset_Text(c->to));
-		}
+		while ((i == top) && ((max -= 10) > 20) && (M_WrapLines(line, y, false) > bottom));
 
 		if ((i > top) && (M_WrapLines(line, y, false) > bottom))
 		{
@@ -3231,10 +3280,21 @@ KeyPreset_Reset(const char *note)
 		"writes the list; undo is one page back");
 }
 
+/* the items' place, from the bottom of the screen as it is now */
+static void
+KeyPresetConfirm_Place(menuframework_s *m)
+{
+	m->x = viddef.width / 2;
+	m->y = (int)(viddef.height / SCR_GetMenuScale()) - 56;
+}
+
 static void
 KeyPresetConfirm_MenuDraw(menuframework_s *m)
 {
-	const int next = KeyPreset_Layout(s_keypreset_top, true);
+	int next;
+
+	KeyPresetConfirm_Place(m);	/* the screen may have turned since the last frame */
+	next = KeyPreset_Layout(s_keypreset_top, true);
 
 	KeyPresetGrey(&s_keypreset_earlier_action, !s_keypreset_top, "greyed: the list starts here", NULL);
 	KeyPresetGrey(&s_keypreset_later_action, next >= s_keypreset_shown.num, "greyed: the list ends here", NULL);
@@ -3331,8 +3391,7 @@ KeyPresetChooseFunc(void *self)
 
 	KeyPreset_Plan(((menucommon_s *)self)->localdata[0], &s_keypreset_shown);
 
-	m->x = viddef.width / 2;
-	m->y = (int)(viddef.height / SCR_GetMenuScale()) - 56;
+	KeyPresetConfirm_Place(m);
 	m->nitems = 0;
 	KeyPresetItem(&s_keypreset_earlier_action, 0, "earlier", KeyPresetScrollFunc);
 	KeyPresetItem(&s_keypreset_later_action, 10, "later", KeyPresetScrollFunc);
@@ -3454,7 +3513,7 @@ Options_MenuInit(void)
 
 	/* configure controls menu and menu items */
 	s_options_menu.x = viddef.width / 2;
-	s_options_menu.y = viddef.height / (2 * scale) - 68;	/* 18 items */
+	s_options_menu.y = viddef.height / (2 * scale) - 68;	/* 17 items */
 	s_options_menu.close = KeyPresets_Leave;
 	s_options_menu.banner = "m_banner_options";
 	s_options_menu.nitems = 0;

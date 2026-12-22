@@ -1032,7 +1032,7 @@ test_keypreset_server(void)
 	Key_SetBinding('w', "say one");
 	kp_open(KEYPRESET_WASD);
 	CHECK(kp_says("UPARROW: now the server's (yours: +forward), then unbound"));
-	CHECK(kp_says("SC_THOUSANDSSEPARATOR: now the server's, then +moveleft"));
+	CHECK(kp_says("SC_THOUSANDSSEPARATOR: now the server's (yours: unbound), then +moveleft"));
 	CHECK(kp_says("w: now say one, then +forward"));
 
 	/* only the owner of w differs, then only the player's text: the new list shows it, nothing is written */
