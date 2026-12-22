@@ -3,12 +3,13 @@
  * (TASK258 slices 2 and 3a, record 0017 sections 1 to 3).
  *
  *   grant --dir STATE [--needs "WORDS"] [--cpu N | --cpu-default N] [--wait S]
- *         [--label L] [--events FD] -- cmd args...
+ *         [--grace S] [--self-stop] [--label L] [--events FD] -- cmd args...
  *   grant --dir STATE --status [--wait S]
  *
  * Asks for the set of resources WORDS names (timing, display, simulator,
  * cpu, exclusive; none, or no --needs, means cpu), all at once, runs cmd
- * once it holds all of them, and frees them when cmd has been reaped.
+ * once it holds all of them, and frees them when cmd has exited and
+ * cmd's process group is gone (FIX314, below).
  *
  * The state is STATE, a directory owned by this user and not writable by
  * group or others (made with mode 0700 when it is not there). STATE is an
@@ -48,7 +49,9 @@
  * this process ends, however it ends (KILL included), with no pid read and
  * no ps. Every descriptor this program opens is opened close-on-exec, and
  * cmd is started with fork and exec, so only this process holds the grant:
- * cmd, and anything that escapes from it, holds none of it.
+ * cmd, and anything that escapes from it, holds none of it, and nor does
+ * the watcher (below), which closes every descriptor it was forked with
+ * before cmd may run.
  *
  * The guard. One file, "guard", is locked (LOCK_EX) for the whole of each
  * decision and of nothing else: the read of the queue, the try of every unit
@@ -98,35 +101,112 @@
  * (N the count in force); it removes nothing, and prints nothing when
  * STATE is not there.
  *
+ * The group (FIX314). cmd is started in a process group of its own
+ * (setpgid, in cmd and here, before cmd's signal state is set), so
+ * what cmd leaves running when it exits (a "sleep &", say) is still in
+ * that group. Once cmd has exited,
+ * however it ended (a stop included), the group is stopped before the
+ * units are freed: TERM to the group, up to --grace S seconds (1 to
+ * 999999999, default 2) for it to be gone, then KILL to the group and
+ * up to GRANT_GRACE_MS again. A caller whose command runs a supervisor of
+ * its own in the group gives a --grace longer than that supervisor's, so
+ * the KILL does not end the supervisor before its own stop is done (the
+ * lock passes its grace plus 5). After a stop the same --grace bounds cmd
+ * itself (below, the stop of cmd). cmd is waited for without being reaped
+ * (waitid, WNOWAIT) and reaped only after the stop, so while the group is
+ * stopped its id is still held by cmd and cannot name another group. A
+ * group that is gone already (ESRCH), or holds nothing this program may
+ * signal (EPERM: cmd, not yet reaped, is all that is left), is stopped. A
+ * group id of 0 or 1, or the grant's own group, is never signalled. A
+ * process that leaves the group
+ * (setsid, setpgid) is not followed. A grant ended by KILL frees its
+ * units at once (the kernel), and its watcher KILLs cmd's group: a
+ * process the grant starts in that group, which holds the read end of a
+ * pipe whose write end only the grant holds and KILLs the group, itself
+ * with it, when it sees that end close (watch_group). A TERM to the group
+ * ends the watcher too: this program's own, while it stops the group once
+ * cmd has exited, or one that cmd or another process sends to the group
+ * (cmd's own "kill 0", say). A KILL of the grant after it leaves a member
+ * that ignores TERM running with the units free (#1456). The watcher holds
+ * nothing else of the grant: it closes every descriptor it was forked
+ * with (the units, the holder file, the events, stdio) but that read end
+ * and the write end of a second pipe, go, then joins the group, then
+ * sends cmd one byte on go and closes it. cmd, forked first, waits for
+ * that byte before its exec, with every signal still blocked, so it runs
+ * only once the watcher is in its group and holds none of the grant, at
+ * any load and any open-file limit; a KILL of the grant at any moment
+ * leaves no unit held past the watcher's own end. A watcher that cannot
+ * be started or cannot join sends nothing: cmd reads go's end and exits
+ * 127 without running, so cmd never starts with no watcher. Being in
+ * a group of its own, cmd is not in the terminal's foreground group: a
+ * terminal's INT or QUIT reaches it only as the stop this program sends
+ * on, a TSTP (Ctrl-Z) stops this program alone, at any moment of the
+ * start too, and a read from the terminal stops cmd (SIGTTIN) and leaves
+ * it stopped, but not the watcher, which no terminal stops. A
+ * stop is not an end (XNU's waitid reports one even when only WEXITED is
+ * asked; it is taken with WSTOPPED and the wait goes on): this program
+ * waits on, bounded only by its caller's stop, and kills nothing.
+ *
+ * The stop of cmd (stop_step). A stop (a TERM, HUP, INT or QUIT to this
+ * program) is sent on to cmd as TERM. A stopped process takes no TERM
+ * until it is continued, so what is stopped in cmd's group is then sent
+ * CONT, each process by its pid (a terminal stops cmd with its children,
+ * and a shell runs its trap only once the child it waits for goes on), at
+ * once and again at every tick (GRANT_TICK_MS) that finds one stopped:
+ * cmd, which may handle TERM, goes on as far as it can. A process that is
+ * not stopped gets no CONT. When cmd has not ended --grace S seconds after
+ * the stop, whether it runs or is stopped again (a write to a terminal set
+ * to tostop, in its handler), it is KILLed (137), and its group is stopped
+ * as after any end. So a stop frees the units within twice the --grace
+ * plus GRANT_GRACE_MS, unless cmd or a member cannot even be KILLed. With
+ * --self-stop cmd is continued the same way but not KILLed for passing the
+ * --grace: it bounds its own stop, and may hold the units on purpose (the
+ * lock shell, while a command that it could not stop may still run,
+ * FIX184). One KILL stays: a caller that ignored TERM on entry gets its
+ * stop as a KILL of cmd at once (Status, below), with --self-stop too,
+ * since cmd keeps that ignore and can act on no TERM. It ends the lock
+ * shell before its own release and frees the units, though a command that
+ * the lock shell could not stop may still run.
+ *
  * Signals. At start-up, before it changes any, the disposition of every
  * signal and the mask are recorded. Then SIGALRM (the timer) is unblocked
  * and caught, SIGCHLD is set to its default and SIGPIPE is ignored,
  * whatever was inherited, so neither an inherited mask nor an inherited
- * ignore can stop the timer or the wait for cmd. TERM, HUP and INT are
- * unblocked there too, so an inherited mask cannot keep them from being
- * sent on to cmd. An inherited ignore on INT, TERM or HUP is kept: no
- * handler is put over it (the merge gate runs the gate with INT ignored,
- * and nohup ignores HUP). cmd starts with the signal state its caller gave
+ * ignore can stop the timer or the wait for cmd. TERM, HUP, INT and QUIT
+ * are unblocked there too, so an inherited mask cannot keep them from
+ * being sent on to cmd. An inherited ignore on INT, TERM, HUP or QUIT is
+ * kept: no handler is put over it (the merge gate runs the gate with INT
+ * ignored, and nohup ignores HUP). cmd starts with the signal state its caller gave
  * this program (FIX313): one function, on the path that starts cmd and on
  * the pass-through, gives back the recorded disposition of each signal
  * this program changed, and the recorded mask; on the path that starts
  * cmd alone TERM stays unblocked, since it is how this program stops cmd
  * (a TERM blocked there would keep it waiting), while a passed-through
  * cmd, which this program never stops, gets the mask exactly as it came.
- * A signal it never changed (an ignored TTOU or QUIT, say) is never
- * touched, and goes through exec as it came.
+ * A signal it never changed (an ignored USR1, say) is never touched, and
+ * goes through exec as it came. TSTP, TTIN and TTOU it changes in cmd's
+ * child alone: ignored once the child is in its own group, which drops a
+ * terminal's stop that came while it was still in the caller's (the CONT
+ * goes to that group alone, and would never reach cmd), and given back
+ * with the rest. When cmd cannot be run, TTOU is ignored again there, so a
+ * terminal set to tostop does not stop the child at its message.
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
  * the wait bound passed (for the units or for the guard); 78 when --cpu
  * names another count than the holds of cpu units running now, or than
  * an older tree's call that waits for cpu units (it ends when they end);
- * 127 when cmd
- * cannot be run. INT, TERM and HUP (each unless it was ignored) are sent on to cmd as
- * TERM once it runs; before that they end this program. When TERM was
+ * 127 when cmd cannot be run, or its group cannot be watched. INT, TERM,
+ * HUP and QUIT (each unless it was ignored) are sent on to cmd as TERM
+ * once it is forked; before that they end this program. One sent to the
+ * caller's group while cmd is still in it may also end cmd itself, before
+ * its exec, so the status there is 143 or that signal's own.
+ * From the reap of cmd to the clear of its pid they are blocked, so none
+ * is sent on to a freed pid. When TERM was
  * ignored on entry, cmd keeps that ignore (no handler is put over it), so
- * a stop (INT or HUP) is sent on to cmd as KILL instead, the one signal it
- * cannot ignore: a stop always ends cmd, and the status is then 137.
+ * a stop (INT, HUP or QUIT) is sent on to cmd as KILL instead, the one signal it
+ * cannot ignore, under --self-stop too: a stop always ends cmd, and the
+ * status is then 137.
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
  * busy" (the first decision that did not grant: an earlier waiter, or a
@@ -136,6 +216,7 @@
  */
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <dirent.h>
@@ -154,6 +235,10 @@
 #define GRANT_MAXCPU 16
 #define GRANT_MAXWAIT 999999999L
 #define GRANT_CREATE_TRIES 100
+/* the grace of each step of the group's stop, TERM then KILL, and its poll (FIX314) */
+#define GRANT_GRACE_MS 2000
+#define GRANT_MAXGRACE 999999999L
+#define GRANT_POLL_MS 20
 /* the mark on the set's line of this grant's tickets (FIX323): its waiter decides its count at each decision */
 #define GRANT_MARK "recounts"
 
@@ -189,6 +274,12 @@ static int g_held[NRES * GRANT_MAXCPU];
 static int g_nheld;
 static volatile sig_atomic_t g_child;
 static volatile sig_atomic_t g_stop;
+/* --grace in ms: the wait between the group's TERM and its KILL (FIX314) */
+static long g_grace_ms = GRANT_GRACE_MS;
+/* --self-stop: cmd bounds its own stop, so it is continued but never KILLed after the --grace */
+static int g_self_stop;
+/* the tick passed, or a stop came: a stop's next step is due (stop_step) */
+static volatile sig_atomic_t g_due;
 /* the signal state this program was given (FIX313), and the signals it changed */
 static struct sigaction g_entry[NSIG];
 static sigset_t g_entry_mask;
@@ -283,6 +374,21 @@ parse_wait(const char *s)
 		die(64, "--wait is not 0 to 999999999");
 	}
 	return v;
+}
+
+/* --grace: decimal digits, 1 to GRANT_MAXGRACE seconds; in ms */
+static long
+parse_grace(const char *s)
+{
+	long v;
+
+	errno = 0;
+	v = strtol(s, NULL, 10);
+	if (s[0] == '\0' || s[strspn(s, "0123456789")] != '\0' || errno != 0 || v < 1 || v > GRANT_MAXGRACE)
+	{
+		die(64, "--grace is not 1 to 999999999");
+	}
+	return v * 1000;
 }
 
 /* a state file's name */
@@ -531,13 +637,28 @@ take(int need, char *blk, size_t size)
 	return 1;
 }
 
+/* the tick: SIGALRM every GRANT_TICK_MS while on, which cuts a blocked flock or waitid short */
+static void
+tick(int on)
+{
+	struct itimerval it = { { 0, GRANT_TICK_MS * 1000 }, { 0, GRANT_TICK_MS * 1000 } };
+	struct itimerval off = { { 0, 0 }, { 0, 0 } };
+
+	setitimer(ITIMER_REAL, on ? &it : &off, NULL);
+}
+
 static void
 on_tick(int sig)
 {
 	(void)sig;
+	g_due = 1;
 }
 
-/* the stop: TERM to cmd, or KILL when TERM was ignored on entry (cmd keeps that ignore) */
+/*
+ * the stop: TERM to cmd, or KILL when TERM was ignored on entry (cmd keeps
+ * that ignore). The tick is started here (setitimer is one system call), so
+ * a stop that comes just before the wait for cmd blocks still wakes it
+ */
 static void
 on_stop(int sig)
 {
@@ -545,6 +666,8 @@ on_stop(int sig)
 	if (g_child > 0)
 	{
 		kill(g_child, g_entry[SIGTERM].sa_handler == SIG_IGN ? SIGKILL : SIGTERM);
+		g_due = 1;
+		tick(1); /* the stop's own */
 	}
 }
 
@@ -618,16 +741,6 @@ signals_for_cmd(int spawn)
 	sigprocmask(SIG_SETMASK, &mask, NULL);
 }
 
-/* the tick: SIGALRM every GRANT_TICK_MS while on, which cuts a blocked flock short */
-static void
-tick(int on)
-{
-	struct itimerval it = { { 0, GRANT_TICK_MS * 1000 }, { 0, GRANT_TICK_MS * 1000 } };
-	struct itimerval off = { { 0, 0 }, { 0, 0 } };
-
-	setitimer(ITIMER_REAL, on ? &it : &off, NULL);
-}
-
 /* blocks on blk's lock until it is freed, or one tick passes */
 static void
 wait_on(const char *blk)
@@ -654,6 +767,227 @@ now_ms(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/*
+ * sends CONT to each member of the group pgid that is stopped now, and to
+ * no other: a command that a terminal stopped is stopped with its children
+ * (TTIN and TTOU go to the whole group), and a shell runs its TERM trap
+ * only once the child it waits for goes on
+ */
+static void
+cont_stopped(pid_t pgid)
+{
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PGRP, pgid };
+	struct kinfo_proc *kp = NULL;
+	size_t len = 0, i;
+
+	if (sysctl(mib, 4, NULL, &len, NULL, 0) == 0 && len > 0 && (kp = malloc(len)) != NULL &&
+		sysctl(mib, 4, kp, &len, NULL, 0) == 0)
+	{
+		for (i = 0; i < len / sizeof(*kp); i++)
+		{
+			if (kp[i].kp_proc.p_stat == SSTOP)
+			{
+				kill(kp[i].kp_proc.p_pid, SIGCONT);
+			}
+		}
+	}
+	free(kp);
+}
+
+/*
+ * One step of cmd's stop, once a stop was sent on to it (on_stop) and at
+ * each tick until it has ended: what is stopped in its group is continued,
+ * after the TERM as the supervisor does (a stopped process takes no TERM
+ * until its CONT, and then takes the TERM first), again when it stopped
+ * again; past the --grace cmd is KILLed, unless it bounds its own stop.
+ * Never called from a handler, and only while cmd is not reaped.
+ */
+static void
+stop_step(pid_t pid)
+{
+	static long long end;
+
+	if (end == 0)
+	{
+		end = now_ms() + g_grace_ms;
+	}
+	if (now_ms() >= end && !g_self_stop)
+	{
+		kill(pid, SIGKILL);
+		return;
+	}
+	cont_stopped(pid);
+}
+
+/*
+ * waits up to ms for the group pgid to be gone (ESRCH), or to hold only
+ * what cannot be signalled (EPERM: the unreaped cmd); 1 when it is
+ */
+static int
+group_gone(pid_t pgid, long ms)
+{
+	struct timespec ts = { 0, GRANT_POLL_MS * 1000000L };
+	long long end = now_ms() + ms;
+
+	for (;;)
+	{
+		if (kill(-pgid, 0) != 0 && (errno == ESRCH || errno == EPERM))
+		{
+			return 1;
+		}
+		if (now_ms() >= end)
+		{
+			return 0;
+		}
+		nanosleep(&ts, NULL);
+	}
+}
+
+/*
+ * Stops cmd's process group, whose id is cmd's pid (FIX314): TERM, the
+ * --grace, then KILL and GRANT_GRACE_MS. Never a group id of 0 or 1 (kill(-0) is this
+ * program's own group, kill(-1) every process it may signal), nor this
+ * program's own group. ESRCH, the group gone, is done.
+ */
+static void
+stop_group(pid_t pgid)
+{
+	if (pgid <= 1 || pgid == getpgrp())
+	{
+		return;
+	}
+	if (kill(-pgid, SIGTERM) != 0 || group_gone(pgid, g_grace_ms))
+	{
+		return;
+	}
+	if (kill(-pgid, SIGKILL) == 0)
+	{
+		(void)group_gone(pgid, GRANT_GRACE_MS);
+	}
+}
+
+/*
+ * closes every descriptor of this process but a and b, from the list in
+ * /dev/fd (its own descriptor for the list kept until the end), so the
+ * cost is the descriptors open, not the size of the table; the whole
+ * table when /dev/fd cannot be listed to its end (FIX314)
+ */
+static void
+keep_only(int a, int b)
+{
+	DIR *d = opendir("/dev/fd");
+	struct dirent *e;
+	int fd, max, listed = 0;
+
+	while (d != NULL)
+	{
+		errno = 0;
+		if ((e = readdir(d)) == NULL)
+		{
+			/* the end of the list, or an error */
+			listed = errno == 0;
+			closedir(d);
+			break;
+		}
+		if (e->d_name[0] < '0' || e->d_name[0] > '9')
+		{
+			continue;
+		}
+		fd = atoi(e->d_name);
+		if (fd != a && fd != b && fd != dirfd(d))
+		{
+			close(fd);
+		}
+	}
+	max = listed ? 0 : getdtablesize();
+	for (fd = 0; fd < max; fd++)
+	{
+		if (fd != a && fd != b)
+		{
+			close(fd);
+		}
+	}
+}
+
+/*
+ * The watcher of cmd's group (FIX314): a process in that group that holds
+ * the read end of a pipe whose write end only this program holds
+ * (close-on-exec, and made after cmd was forked, so cmd never has it).
+ * The kernel closes that end when this program ends, however it ends (KILL
+ * included); the watcher's read then sees the end at once and it KILLs the
+ * group, itself with it. Being a member, it keeps the group's id from
+ * going to another group while it waits, and cannot outlive the group it
+ * KILLs. It is no child of cmd or of this program (the child that starts
+ * it ends at once and is reaped here), so neither waits for it.
+ * cmd waits, before its exec, for one byte on the pipe go, and only the
+ * watcher sends it: first the watcher closes every descriptor it has but
+ * the read end and go (none of the units, the holder file, the events or
+ * the caller's output stay open in it), then it joins the group, opens
+ * TERM alone, at its default (so the TERM of the group's stop ends it
+ * with the rest), and only then sends the byte and closes go. So cmd
+ * never runs before the watcher is in its group and holds nothing of the
+ * grant, at any load. A watcher that cannot be started, or cannot join
+ * the group, sends nothing; cmd then reads the end of go (this program
+ * closes its own end once the watcher is forked) and exits 127 without
+ * running. Called with every signal blocked, and in the watcher every one
+ * but TERM stays so: no stop but SIGSTOP stops it (a terminal's TSTP, or
+ * the TTIN or TTOU that a background read or write sends the whole group),
+ * and the HUP the kernel sends an orphaned group with a stopped member
+ * does not end it before it KILLs the group. A TERM that came while it was
+ * still in the caller's group was for this program, which sends it on:
+ * the watcher drops it (an ignore discards a pending signal).
+ */
+static void
+watch_group(pid_t pgid, int go)
+{
+	int p[2];
+	pid_t w;
+	char c = 'g';
+	sigset_t term;
+
+	if (pgid <= 1 || pipe(p) != 0)
+	{
+		return;
+	}
+	(void)fcntl(p[0], F_SETFD, FD_CLOEXEC);
+	(void)fcntl(p[1], F_SETFD, FD_CLOEXEC);
+	if ((w = fork()) == 0)
+	{
+		if (fork() != 0)
+		{
+			_exit(0);
+		}
+		keep_only(p[0], go);
+		if (setpgid(0, pgid) != 0)
+		{
+			_exit(0);
+		}
+		signal(SIGTERM, SIG_IGN);
+		signal(SIGTERM, SIG_DFL);
+		sigemptyset(&term);
+		sigaddset(&term, SIGTERM);
+		sigprocmask(SIG_UNBLOCK, &term, NULL);
+		while (write(go, &c, 1) < 0 && errno == EINTR)
+		{
+		}
+		close(go);
+		while (read(p[0], &c, 1) != 0 && errno == EINTR)
+		{
+		}
+		kill(-pgid, SIGKILL);
+		_exit(0);
+	}
+	close(p[0]);
+	if (w < 0)
+	{
+		close(p[1]);
+		return;
+	}
+	while (waitpid(w, NULL, 0) < 0 && errno == EINTR)
+	{
+	}
 }
 
 /* the wait bound passed: the ticket (if any) goes, 75 */
@@ -1128,14 +1462,23 @@ main(int argc, char **argv)
 	int need = 0, held, i, k, sfd, tfd, hfd, first = 1, status, cpu_given = 0, cpu_mine = 0, idle = 1, show = 0;
 	size_t dl;
 	unsigned char rnd[8];
-	sigset_t all, unblk, was;
-	pid_t pid = -1;
+	sigset_t all, unblk, was, stops;
+	pid_t pid = -1, pgid = 0;
+	int go[2] = { -1, -1 };
+	ssize_t gn = 0;
+	char gc;
+	siginfo_t si, si2;
 
 	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
 	{
 		if (strcmp(argv[i], "--status") == 0)
 		{
 			show = 1;
+			continue;
+		}
+		if (strcmp(argv[i], "--self-stop") == 0)
+		{
+			g_self_stop = 1;
 			continue;
 		}
 		if (i + 1 >= argc)
@@ -1172,6 +1515,10 @@ main(int argc, char **argv)
 		{
 			wait_s = parse_wait(argv[i + 1]);
 		}
+		else if (strcmp(argv[i], "--grace") == 0)
+		{
+			g_grace_ms = parse_grace(argv[i + 1]);
+		}
 		else if (strcmp(argv[i], "--label") == 0)
 		{
 			label = argv[i + 1];
@@ -1186,14 +1533,14 @@ main(int argc, char **argv)
 		}
 		else
 		{
-			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir STATE --status [--wait S]");
+			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--grace S] [--self-stop] [--label L] [--events FD] -- cmd args... | grant --dir STATE --status [--wait S]");
 		}
 		i++;
 	}
 	dl = g_dir ? strlen(g_dir) : 0;
 	if (g_dir == NULL || g_dir[0] != '/' || (dl > 1 && g_dir[dl - 1] == '/') || (show ? i < argc : i + 1 >= argc))
 	{
-		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
+		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--grace S] [--self-stop] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
 	}
 	if (strcmp(strrchr(g_dir, '/') + 1, ".") == 0 || strcmp(strrchr(g_dir, '/') + 1, "..") == 0)
 	{
@@ -1219,6 +1566,7 @@ main(int argc, char **argv)
 	sigaddset(&unblk, SIGTERM);
 	sigaddset(&unblk, SIGHUP);
 	sigaddset(&unblk, SIGINT);
+	sigaddset(&unblk, SIGQUIT);
 	sigprocmask(SIG_UNBLOCK, &unblk, NULL);
 	deadline = now_ms() + wait_s * 1000;
 
@@ -1327,6 +1675,7 @@ main(int argc, char **argv)
 	signal_stop(SIGINT);
 	signal_stop(SIGTERM);
 	signal_stop(SIGHUP);
+	signal_stop(SIGQUIT);
 	/*
 	 * cmd: every signal blocked from before the fork until its pid is
 	 * known here, so a stop that comes meanwhile is sent on to it, and in
@@ -1334,30 +1683,87 @@ main(int argc, char **argv)
 	 */
 	sigfillset(&all);
 	sigprocmask(SIG_BLOCK, &all, &was);
-	if (!g_stop && (pid = fork()) == 0)
+	if (!g_stop && pipe(go) != 0)
 	{
+		go[0] = go[1] = -1;
+	}
+	(void)fcntl(go[0], F_SETFD, FD_CLOEXEC);
+	(void)fcntl(go[1], F_SETFD, FD_CLOEXEC);
+	if (!g_stop && go[0] >= 0 && (pid = fork()) == 0)
+	{
+		setpgid(0, 0);
+		/*
+		 * a terminal's stop that came while cmd was still in the caller's
+		 * group stopped this program too, and its CONT goes to that group
+		 * alone: dropped here (an ignore discards a pending signal), and
+		 * signals_for_cmd gives the caller's disposition back
+		 */
+		signal_set(SIGTSTP, SIG_IGN);
+		signal_set(SIGTTIN, SIG_IGN);
+		signal_set(SIGTTOU, SIG_IGN);
+		/* the watcher's byte, with every signal still blocked; its end (no byte): no watcher, cmd does not run */
+		close(go[1]);
+		while ((gn = read(go[0], &gc, 1)) < 0 && errno == EINTR)
+		{
+		}
+		if (gn != 1)
+		{
+			dprintf(2, "grant: cannot watch the command's group, so it is not run\n");
+			_exit(127);
+		}
 		signals_for_cmd(1);
 		execvp(argv[0], argv);
+		/* a background group by now: at TTOU's default a terminal set to tostop would stop the write, and the exit */
+		signal(SIGTTOU, SIG_IGN);
 		dprintf(2, "grant: cannot run the command\n");
 		_exit(127);
 	}
+	close(go[0]);
 	if (pid > 0)
 	{
+		/* here too, so the group is there for the watcher to join */
+		(void)setpgid(pid, pid);
 		g_child = pid;
+		pgid = pid;
+		watch_group(pgid, go[1]);
 	}
+	close(go[1]);
 	sigprocmask(SIG_SETMASK, &was, NULL);
 	status = 127;
 	if (pid > 0)
 	{
 		(void)holder_write(hfd, need, pid, since, lab);
-		while (waitpid(pid, &status, 0) < 0)
+		/* not reaped yet: cmd keeps its group's id until its group is stopped */
+		for (;;)
 		{
-			if (errno != EINTR)
+			if (g_stop && g_due)
 			{
-				die(70, "cannot wait for the command");
+				g_due = 0;
+				stop_step(pid);
+			}
+			memset(&si, 0, sizeof(si));
+			if (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOWAIT) < 0)
+			{
+				if (errno != EINTR)
+				{
+					die(70, "cannot wait for the command");
+				}
+				continue;
+			}
+			if (si.si_code == CLD_EXITED || si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED)
+			{
+				break;
+			}
+			/* XNU reports a stop (and keeps reporting it) though only
+			   WEXITED is asked: a stop is not an end, so it is taken
+			   and the wait goes on (stop_step continues cmd at its
+			   next tick, once a stop was sent on to it) */
+			memset(&si2, 0, sizeof(si2));
+			while (waitid(P_PID, (id_t)pid, &si2, WSTOPPED | WCONTINUED | WNOHANG) < 0 && errno == EINTR)
+			{
 			}
 		}
-		status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+		status = si.si_code == CLD_EXITED ? si.si_status : 128 + si.si_status;
 	}
 	else if (g_stop)
 	{
@@ -1368,7 +1774,24 @@ main(int argc, char **argv)
 		fprintf(stderr, "grant: cannot run the command\n");
 	}
 
-	/* freed once the command is reaped */
+	/* freed once the command's group is stopped and the command is reaped */
+	stop_group(pgid);
+	if (pgid > 0)
+	{
+		/* the stops blocked from the reap to the clear, so none is sent to a freed pid */
+		sigemptyset(&stops);
+		sigaddset(&stops, SIGINT);
+		sigaddset(&stops, SIGTERM);
+		sigaddset(&stops, SIGHUP);
+		sigaddset(&stops, SIGQUIT);
+		sigprocmask(SIG_BLOCK, &stops, &was);
+		while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
+		{
+		}
+		g_child = 0;
+		tick(0);
+		sigprocmask(SIG_SETMASK, &was, NULL);
+	}
 	unlinkat(g_dfd, hp, 0);
 	close(hfd);
 	release();

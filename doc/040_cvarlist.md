@@ -39,7 +39,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **datadir**: Directory from which the game data is loaded. Can be used
   in startup scripts, to test binaries, etc. If not set, the directory
-  containing the binaries is used.
+  containing the binaries is used. On a Mac a folder that was chosen
+  earlier in the app's window is used too, when no other place has the
+  game data (see the [Installation Guide](020_installation.md)).
 
 * **portable**: Makes Quake II portable, all runtime data like the the
   config, savegames and so on is stored next to the executable and not
@@ -88,7 +90,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **maxclients**: The number of player slots of the server. `1` (the
   default of the engine) is a single-player game. Latched, and advertised
-  in the server info.
+  in the server info. A game that starts uses a whole number: the fraction
+  is cut off, and a value below `2`, or one that is no number, becomes `8`
+  in a deathmatch and `4` in a coop game. A save that names one client keeps
+  the `1`.
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
 
@@ -1012,7 +1017,7 @@ picture is the same as before these cvars existed.
 The video menu has an item for each of them (the scaler, its scale, frame
 generation and the denoiser), on the "renderer options..." page of the
 video menu, with the lighting items of each renderer. No item is hidden: one
-that the selected renderer or the GPU does not have is greyed out, cannot be
+that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
 The items write their cvars with `apply`, which restarts the renderer, and
 show what the renderer kept. A scaler mode that `r_metalfx_modes` lacks is

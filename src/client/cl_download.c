@@ -595,7 +595,7 @@ CL_DownloadFilter(const char *filename)
 	if ((*filename == '.') || (*filename == '/') || (*filename == '\\') ||
 		strchr(filename, ':') || strstr(filename, ".."))
 	{
-		Com_Printf("Refusing to download a path containing '..' or ':' or starting with '.' or '/': %s\n", filename);
+		Com_Printf("Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\\': %s\n", filename);
 		return true;
 	}
 
