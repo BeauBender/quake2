@@ -449,6 +449,7 @@ static const char *gs_refused, *gs_instead;	/* the cvar the renderer does not ta
 static const char *gs_fails;	/* the renderer that does not start while gs_fails_with has a value other than 0, */
 static const char *gs_fails_with;
 static float gs_fails_at;	/* or this one; vid_renderer's is 0. "": none starts */
+static qboolean gs_no_window;	/* once: mode 4 and no fullscreen instead, as GLimp_InitGraphics writes them */
 static char gs_loads[256];	/* the renderers that were tried */
 static qboolean gs_loads_said;
 static menuframework_s gs_main;	/* the page under the video page */
@@ -474,6 +475,12 @@ VID_LoadRenderer(void)
 	{
 		Cvar_Set(gs_refused, gs_instead);
 		gs_refused = NULL;	/* once: it takes the old value */
+	}
+	if (gs_no_window)
+	{
+		Cvar_SetValue("r_mode", 4);
+		Cvar_SetValue("vid_fullscreen", 0);
+		gs_no_window = false;
 	}
 	VID_MenuInit();
 	return true;
@@ -1402,6 +1409,8 @@ gs_screen(qboolean saved)
 	return text[saved];
 }
 
+static const char *gs_full = "0";	/* the fullscreen that ran before */
+
 /* metal, with the player's own mode 6, in a window, runs; then the items of mask are moved: 1 soft, 2 mode 7,
    4 fullscreen, by one step each */
 static void
@@ -1413,7 +1422,7 @@ gs_move(int mask)
 	for (int i = 0; i < 3; i++)
 	{
 		gs_line(false, va("set %s 9\n", gs_three[i]));   /* the player's, whoever had it */
-		gs_line(false, va("set %s %s\n", gs_three[i], (i == 0) ? "metal" : (i == 1) ? "6" : "0"));
+		gs_line(false, va("set %s %s\n", gs_three[i], (i == 0) ? "metal" : (i == 1) ? "6" : gs_full));
 	}
 	gs_restart();
 	M_Menu_Video_f();
@@ -1580,6 +1589,81 @@ TEST(try_what_fails_is_put_back_and_said)
 		T_EQ_INT(gs_restarts, cases[c].restarts);
 		gs_set(false, "vid_gamma", "1");
 	}
+	gs_teardown();
+}
+
+/* what the engine itself writes in a restart while the question waits is nobody's choice: the old three come back, and
+   are what is saved all the time */
+TEST(try_a_restart_while_it_asks)
+{
+	static const struct { const char *full, *item; int step, times; const char *by_key, *server, *fails, *now; } cases[] = {
+		/* Alt+Return, and the display has no such fullscreen mode */
+		{ "0", "video mode", 1, 1, "1", NULL, NULL, "metal 4 0 " },
+		/* a server's line with a mode that there is not */
+		{ "1", "renderer", -1, 1, NULL, "set r_mode 99\n", NULL, "soft 4 0 " },
+		{ "1", "fullscreen", 1, 1, NULL, "set r_mode 99\n", NULL, "metal 4 0 " },
+		/* the renderer does not start a second time */
+		{ "0", "renderer", -1, 3, NULL, NULL, "gl1", "soft 6 0 " },
+		{ "1", "renderer", -1, 3, NULL, "set vid_renderer gl1\n", "gl1", "soft 6 1 " },
+	};
+
+	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
+	{
+		const char *const old = va("metal 6 %s ", cases[c / 2].full);
+		char want[32];
+
+		Q_strlcpy(want, old, sizeof(want));
+		gs_full = cases[c / 2].full;
+		gs_move(0);
+		gs_full = "0";
+		for (int i = 0; i < cases[c / 2].times; i++)
+		{
+			gs_step(cases[c / 2].item, cases[c / 2].step);
+		}
+		gs_item("apply", true);
+		gs_frame();
+		gs_frame();
+		T_CHECK(gs_asks());
+
+		if (cases[c / 2].by_key)
+		{
+			Cvar_Set("vid_fullscreen", cases[c / 2].by_key);
+		}
+		if (cases[c / 2].server)
+		{
+			gs_line(true, cases[c / 2].server);
+		}
+		gs_fails = cases[c / 2].fails;
+		gs_fails_with = "vid_renderer";
+		gs_no_window = !gs_fails;
+		VID_Restart_f();
+		gs_frame();
+		T_CHECK(gs_asks());
+		T_EQ_STR(gs_screen(false), cases[c / 2].now);
+		T_EQ_STR(gs_screen(true), want);
+		gs_frame();
+		T_EQ_STR(gs_screen(true), want);
+		if (c & 1)
+		{
+			gs_item(GS_NO, true);
+		}
+		cls.realtime += 60000;
+		gs_frame();
+		T_CHECK(!gs_asks());
+		T_EQ_STR(gs_screen(false), want);
+		T_EQ_STR(gs_screen(true), want);
+		T_EQ_STR(vid_loaded_renderer, "metal");
+	}
+
+	/* a line of the player's before that restart is newer than the question */
+	gs_try(2);
+	gs_line(false, "set r_mode 10\n");
+	VID_Restart_f();
+	gs_frame();
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(false), "metal 10 0 ");
+	T_EQ_STR(gs_screen(true), "metal 10 0 ");
 	gs_teardown();
 }
 

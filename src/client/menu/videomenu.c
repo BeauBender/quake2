@@ -551,6 +551,7 @@ static struct
 	screen_t old[VIDSCREEN_NUM];
 	char want[VIDSCREEN_NUM][64];
 	qboolean chosen[VIDSCREEN_NUM];	/* the items that the player changed */
+	qboolean held[VIDSCREEN_NUM];	/* TryHolds in the last frame: what a restart writes after it is the engine's */
 	char renderer[32];	/* the renderer that ran before */
 	int until;	/* cls.realtime at the end of the time; 0 before the page's first frame */
 } s_try;
@@ -908,7 +909,8 @@ ScreenNow(int i)
 	return s;
 }
 
-/* whether the try still decides the cvar: a line of the player's since the page was opened is their newer choice */
+/* whether the try still decides the cvar: a line of the player's since the page was opened is their newer choice.
+   What the engine writes in a restart meanwhile, another mode or renderer, is not (VID_MenuRestarted) */
 static qboolean
 TryHolds(int i)
 {
@@ -1159,6 +1161,10 @@ VID_MenuTick(void)
 	if (s_try.state != TRY_ASK)
 	{
 		return;
+	}
+	for (int i = 0; i < VIDSCREEN_NUM; i++)
+	{
+		s_try.held[i] = TryHolds(i);
 	}
 	if (!s_try.until)
 	{
@@ -3682,6 +3688,10 @@ VID_MenuRestarted(void)
 	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
 		s_ran[i] = ScreenNow(i);
+		if (s_try.state == TRY_ASK && s_try.held[i] && !s_ran[i].servers)
+		{
+			Q_strlcpy(s_try.want[i], s_ran[i].value, sizeof(s_try.want[i]));
+		}
 	}
 	if (s_try.state == TRY_START && TryRefused())
 	{
