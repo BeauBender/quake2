@@ -359,8 +359,8 @@ set since, and restarted the renderer also when nothing had changed.
 - A message box (`M_ShowMessage`) is closed by any key, so it cannot ask. A page can: `Default_MenuKey`, `M_Tap` and the
   gamepad's keys all come through `M_Keydown`, and every way out of a page runs its close hook: Escape, the console
   (`Con_ToggleConsole_f`), a disconnect or the end of a demo (`CL_Disconnect`), `menu_video` from a server's line, and
-  `menu_main` from one, but only when the main menu is open under it: any other page opens over it. A new map leaves the
-  menu open.
+  `menu_main` from one, but only when the main menu is open under it: a page that is not under it opens on top. A new map
+  leaves the menu open.
 - `VID_Restart_f` only notes the request. `VID_CheckChanges` (`CL_Frame`) starts the renderer, falls back through `gl3`,
   `metal`, `gl1` and `soft`, writing `vid_renderer`, and then calls `VID_MenuRestarted`. After `soft`, the last, it ended
   the game, so a Software that did not start could not be put back. A renderer that cannot set the
