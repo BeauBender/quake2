@@ -21,7 +21,8 @@
  *    on, or the sun on a map without sky;
  *  - "no scaler" is no step in a view that stays smaller, whether by the
  *    player's r_metalfx_scale or by the presentation's row: such a view
- *    would then be drawn at full size;
+ *    would then be drawn at full size; and no smaller view is tried where
+ *    no scaler that the device has is chosen;
  *  - where nothing meets the target, the smallest view was tried, or no
  *    scaler in a view that stays at full size;
  *  - on a device that traces no rays, where the renderer draws Stock,
@@ -358,6 +359,8 @@ OneSearch(const optinput_t *in, int shape)
 	{
 		CHECK(sized || players.v[OPT_CV_SCALE] == 1.0f || !(in->metalfx_modes & 6) || !c[i].set[OPT_CV_METALFX] ||
 			c[i].val[OPT_CV_METALFX] > 0, "trial %d turns the scaler off in a view that is smaller with one", i + 1);
+		CHECK(chosen || !c[i].set[OPT_CV_SCALE] || c[i].val[OPT_CV_SCALE] == 1.0f, "no scaler is chosen, and trial %d sets "
+			"r_metalfx_scale %g", i + 1, (double)c[i].val[OPT_CV_SCALE]);
 	}
 
 	/* nothing meets the target, so every priority goes to its cheapest */

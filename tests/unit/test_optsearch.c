@@ -764,6 +764,18 @@ TEST(optsearch_nothing_to_denoise)
 	T_EQ_FLT(c[1].val[OPT_CV_SCALE], 0.34f);
 	T_EQ_FLT(c[1].val[OPT_CV_METALFX], 2.0f);
 	T_CHECK(Has(&s, "denoise: nothing to denoise, no ray-traced effect is on: r_metalfx 3 runs as 2"));
+	in.rank[0] = OPT_DENOISE;
+	in.rank[1] = OPT_UPSCALE;
+	T_EQ_INT(Play(&s, &in, miss, 4, c, 16), 1);
+	T_CHECK(Has(&s, "upscale: no step of its own while denoise holds r_metalfx 2"));
+
+	/* with an effect on, a step of denoise that the smaller view undoes is looked up and said, as any coupled one */
+	in.presentation = OPT_PRES_ENHANCED;
+	in.metalfx_modes = 1 | 8;
+	in.rank[1] = OPT_RESOLUTION;
+	T_EQ_INT(Play(&s, &in, miss, 4, c, 16), 2);
+	T_CHECK(Has(&s, "equals trial 2: looked up, not timed"));
+	T_CHECK(Has(&s, "denoise at its cheapest still misses"));
 }
 
 /* FIX490: a result with every effect off says that nothing was left to denoise, not which step denoise gave up */
