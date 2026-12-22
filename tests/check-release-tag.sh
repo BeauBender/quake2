@@ -179,9 +179,9 @@ one()
 	git-dir) VAR=GIT_DIR=$tmp/second.git OPT=--create MADE="refs/tags/v1 tag $c3" tag_case "$1" 0 "nothing is pushed" -- ;;
 	# a job that no runner took, run again by ci-capacity-rerun.yml
 	attempt-2) tag_case "$1" 0 "nightly run 13, attempt 2" -- runs "$run.run_attempt = 2" ;;
-	# the same with the second image (PERF15): any job but fast may have it,
-	# and fast, passed before, is carried over with its own label
-	attempt-2-image) tag_case "$1" 0 "nightly run 13, attempt 2" -- runs "$run.run_attempt = 2" jobs-13 "$ios .labels = [\"macos-15\"] else . end)" ;;
+	# the last attempt there can be (GitHub allows 50 re-runs), with a job but
+	# fast on the second image (PERF15): the attempt does not count
+	attempt-51-image) tag_case "$1" 0 "nightly run 13, attempt 51" -- runs "$run.run_attempt = 51" jobs-13 "$ios .labels = [\"macos-15\"] else . end)" ;;
 	# FIX498: fast passed on the second image, on this attempt or carried
 	# over from it to an odd one; an answer that does not give the image
 	fast-image) part "$1" "got invariants_macos (fast): success on [\"macos-15\"]; $want$again" "$fast .labels = [\"macos-15\"] else . end)" ;;
@@ -241,7 +241,7 @@ one()
 	esac
 }
 script=$SCRIPT
-for c in good create other-remote other-remote-run gh-repo gh-host no-origin git-dir attempt-2 attempt-2-image fast-image fast-carried fast-no-label fast-empty-label other-night no-nightly pull-head unknown pull-run push-run hand-run \
+for c in good create other-remote other-remote-run gh-repo gh-host no-origin git-dir attempt-2 attempt-51-image fast-image fast-carried fast-no-label fast-empty-label other-night no-nightly pull-head unknown pull-run push-run hand-run \
 	run-failed run-cancelled run-going job-skipped job-cancelled job-failed job-waits job-renamed job-missing job-added job-twice job-name-line job-name-tab no-codeql \
 	none none-ever newest-off-main none-on-main runs-- runs-empty runs-cut jobs-- jobs-empty jobs-cut jobs-page newest-unread \
 	sha-short sha-branch tag-here tag-origin origin-gone tag-option tag-shell tag-dots usage; do
@@ -295,7 +295,7 @@ if [ "$fails" -eq 0 ]; then
 	# no label taken for the right one, and no word on what to do
 	mutant fast-image ' on \(.labels)' ' on [\"macos-latest\"]'
 	mutant fast-carried ' on \(.labels)' ' on [\"macos-latest\"]'
-	mutant attempt-2-image '"invariants_macos (fast)" then' '"invariants_macos (fast)" or .labels == ["macos-15"] then'
+	mutant attempt-51-image '"invariants_macos (fast)" then' '"invariants_macos (fast)" or .labels == ["macos-15"] then'
 	mutant fast-no-label '\(.labels)' '\(.labels // ["macos-latest"])'
 	mutant fast-empty-label '\(.labels)' '\(if .labels == [] then ["macos-latest"] else .labels end)'
 	mutant fast-image "*'got invariants_macos (fast): success on '*)" '-)'
