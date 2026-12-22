@@ -158,8 +158,8 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
   `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason, "nothing to
   undo".
 - The page says that the alternate layer goes out of reach when a listed button holds `+joyaltselector`, by the
-  player's binding or a server's, and, after the apply, no button would. A paddle or a key that keeps it counts; an `_ALT` key does not, since only the selector
-  reaches it, nor does a button whose binding in effect is a server's other one.
+  player's binding or a server's, and, after the apply, no button would. A paddle or a key that keeps it counts; an
+  `_ALT` key does not, since only the selector reaches it, nor does a button whose binding in effect is a server's other one.
 - A binding of more than 120 letters ends in "..." in its row (`bind` takes up to 1023; before, the row lost its
   "then" part and ran over the items). At 320 by 240, under the three lines the page can have above the list, 120
   letters can still wrap to 8 lines where 7 fit, so the first row of a screenful is cut further until it fits.
