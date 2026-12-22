@@ -620,7 +620,8 @@ soldier_fire(edict_t *self, int flash_number)
 	G_ProjectSource(self->s.origin, monster_flash_offset[flash_index],
 			forward, right, start);
 
-	if ((flash_number == 5) || (flash_number == 6))
+	/* with nobody left to aim at it ends its burst */
+	if ((flash_number == 5) || (flash_number == 6) || !self->enemy)
 	{
 		VectorCopy(forward, aim);
 	}
@@ -699,7 +700,7 @@ soldier_attack1_refire1(edict_t *self)
 		return;
 	}
 
-	if (self->enemy->health <= 0)
+	if (!self->enemy || (self->enemy->health <= 0))
 	{
 		return;
 	}
@@ -728,7 +729,7 @@ soldier_attack1_refire2(edict_t *self)
 		return;
 	}
 
-	if (self->enemy->health <= 0)
+	if (!self->enemy || (self->enemy->health <= 0))
 	{
 		return;
 	}
@@ -788,7 +789,7 @@ soldier_attack2_refire1(edict_t *self)
 		return;
 	}
 
-	if (self->enemy->health <= 0)
+	if (!self->enemy || (self->enemy->health <= 0))
 	{
 		return;
 	}
@@ -817,7 +818,7 @@ soldier_attack2_refire2(edict_t *self)
 		return;
 	}
 
-	if (self->enemy->health <= 0)
+	if (!self->enemy || (self->enemy->health <= 0))
 	{
 		return;
 	}
@@ -988,7 +989,7 @@ soldier_attack6_refire(edict_t *self)
 		return;
 	}
 
-	if (self->enemy->health <= 0)
+	if (!self->enemy || (self->enemy->health <= 0))
 	{
 		return;
 	}

@@ -481,7 +481,7 @@ medic_fire_blaster(edict_t *self)
 	vec3_t dir;
 	int effect;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -820,7 +820,7 @@ medic_cable_attack(edict_t *self)
 	vec3_t dir, angles;
 	float distance;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -920,7 +920,7 @@ medic_cable_attack(edict_t *self)
 void
 medic_hook_retract(edict_t *self)
 {
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}

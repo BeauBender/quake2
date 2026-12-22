@@ -227,12 +227,12 @@ ai_charge(edict_t *self, float dist)
 		return;
 	}
 
-	if(self->enemy)
+	if (self->enemy)
 	{
 		VectorSubtract(self->enemy->s.origin, self->s.origin, v);
+		self->ideal_yaw = vectoyaw(v);
 	}
 
-	self->ideal_yaw = vectoyaw(v);
 	M_ChangeYaw(self);
 
 	if (dist)
@@ -1194,7 +1194,8 @@ ai_run(edict_t *self, float dist)
 	{
 		M_MoveToGoal(self, dist);
 
-		if (!self->inuse)
+		/* it is gone, or something else is in its place */
+		if (!self->enemy)
 		{
 			return;
 		}

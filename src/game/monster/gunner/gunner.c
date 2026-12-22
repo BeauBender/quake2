@@ -666,7 +666,7 @@ GunnerFire(edict_t *self)
 	vec3_t aim;
 	int flash_number;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -859,7 +859,7 @@ gunner_refire_chain(edict_t *self)
 		return;
 	}
 
-	if (self->enemy->health > 0)
+	if (self->enemy && (self->enemy->health > 0))
 	{
 		if (visible(self, self->enemy))
 		{

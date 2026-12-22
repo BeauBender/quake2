@@ -2285,18 +2285,27 @@ train_wait(edict_t *self)
 
 /*
  * If the train is there already, it stops there
- * at once, and what the corner uses can remove it
+ * at once, and what the corner uses can remove it.
+ * With no wait it goes on from within here, and stays
+ * for good if all the corners lie in one place.
  */
 static void
 TrainGo(edict_t *self, const edict_t *corner)
 {
+	use_t use;
 	vec3_t dest;
+
+	if (!G_OpenUse(&use, corner))
+	{
+		return;
+	}
 
 	VectorSubtract(corner->s.origin, self->mins, dest);
 	self->moveinfo.state = STATE_TOP;
 	VectorCopy(self->s.origin, self->moveinfo.start_origin);
 	VectorCopy(dest, self->moveinfo.end_origin);
 	Move_Calc(self, dest, train_wait);
+	G_CloseUse(&use);
 
 	if (self->inuse)
 	{

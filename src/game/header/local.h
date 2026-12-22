@@ -644,7 +644,16 @@ void G_ProjectSource(const vec3_t point, const vec3_t distance, const vec3_t for
 edict_t *G_Find(edict_t *from, int fieldofs, const char *match);
 edict_t *findradius(edict_t *from, const vec3_t org, float rad);
 edict_t *G_PickTarget(char *targetname);
+/* something that goes on within itself, without a delay */
+typedef struct use_s
+{
+	const edict_t *ent;
+	const struct use_s *outer;
+} use_t;
+
 void G_ResetUses(void);
+qboolean G_OpenUse(use_t *use, const edict_t *ent);
+void G_CloseUse(const use_t *use);
 void G_UseTargets(edict_t *ent, edict_t *activator);
 qboolean G_BoundNumbers(float *v, int count, float max);
 qboolean G_BoundPosition(vec3_t pos);

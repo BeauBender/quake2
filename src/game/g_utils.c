@@ -334,12 +334,6 @@ FireTargets(edict_t *ent, edict_t *activator)
 #define MAX_NESTED_USES 16
 #define MAX_USES MAX_EDICTS
 
-typedef struct use_s
-{
-	const edict_t *ent;
-	const struct use_s *outer;
-} use_t;
-
 static const use_t *open_uses;
 static int num_uses;
 
@@ -350,17 +344,12 @@ G_ResetUses(void)
 	open_uses = NULL;
 }
 
-void
-G_UseTargets(edict_t *ent, edict_t *activator)
+/* false if there is no end to it: the caller goes no further */
+qboolean
+G_OpenUse(use_t *use, const edict_t *ent)
 {
-	const use_t use = {ent, open_uses};
 	const use_t *u;
 	int nested = 0;
-
-	if (!ent)
-	{
-		return;
-	}
 
 	if (!open_uses)
 	{
@@ -369,7 +358,7 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 
 	if (num_uses > MAX_USES)
 	{
-		return; /* on the way back from a circle */
+		return false; /* on the way back from a circle */
 	}
 
 	for (u = open_uses; u; u = u->outer)
@@ -385,12 +374,33 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 		num_uses = MAX_USES + 1;
 		gi.dprintf("%s \"%s\": its targets use each other without an end\n",
 				ent->classname, ent->targetname ? ent->targetname : "");
+		return false;
+	}
+
+	use->ent = ent;
+	use->outer = open_uses;
+	open_uses = use;
+	return true;
+}
+
+void
+G_CloseUse(const use_t *use)
+{
+	open_uses = use->outer;
+}
+
+void
+G_UseTargets(edict_t *ent, edict_t *activator)
+{
+	use_t use;
+
+	if (!ent || !G_OpenUse(&use, ent))
+	{
 		return;
 	}
 
-	open_uses = &use;
 	FireTargets(ent, activator);
-	open_uses = use.outer;
+	G_CloseUse(&use);
 }
 
 /*

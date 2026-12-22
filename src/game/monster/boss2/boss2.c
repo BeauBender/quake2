@@ -68,7 +68,7 @@ Boss2Rocket(edict_t *self)
 	vec3_t dir;
 	vec3_t vec;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -114,7 +114,7 @@ boss2_firebullet_right(edict_t *self)
 	vec3_t forward, right, target;
 	vec3_t start;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -139,7 +139,7 @@ boss2_firebullet_left(edict_t *self)
 	vec3_t forward, right, target;
 	vec3_t start;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -535,7 +535,7 @@ boss2_attack(edict_t *self)
 	vec3_t vec;
 	float range;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -677,7 +677,7 @@ Boss2_CheckAttack(edict_t *self)
 	int enemy_range;
 	float enemy_yaw;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return false;
 	}

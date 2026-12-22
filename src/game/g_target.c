@@ -811,12 +811,14 @@ void
 target_laser_think(edict_t *self)
 {
 	edict_t *ignore;
+	const edict_t *unhurt[2] = {NULL, NULL};
 	vec3_t start;
 	vec3_t end;
 	trace_t tr;
 	vec3_t point;
 	vec3_t last_movedir;
 	int count;
+	int health;
 
 	if (!self)
 	{
@@ -854,10 +856,14 @@ target_laser_think(edict_t *self)
 		tr = gi.trace(start, NULL, NULL, end, ignore,
 				CONTENTS_SOLID | CONTENTS_MONSTER | CONTENTS_DEADMONSTER);
 
-		if (!tr.ent)
+		/* two that overlap would send it back and forth
+		   without an end if it hurts neither of them */
+		if (!tr.ent || (tr.ent == unhurt[1]))
 		{
 			break;
 		}
+
+		health = tr.ent->health;
 
 		/* hurt it if we can */
 		if ((tr.ent->takedamage) && !(tr.ent->flags & FL_IMMUNE_LASER))
@@ -893,6 +899,8 @@ target_laser_think(edict_t *self)
 			break;
 		}
 
+		unhurt[1] = (tr.ent->health < health) ? NULL : unhurt[0];
+		unhurt[0] = (tr.ent->health < health) ? NULL : tr.ent;
 		ignore = tr.ent;
 		VectorCopy(tr.endpos, start);
 	}
@@ -1067,14 +1075,25 @@ void
 target_lightramp_think(edict_t *self)
 {
 	char style[2];
+	double letter;
 
 	if (!self || !self->enemy)
 	{
 		return;
 	}
 
-	style[0] = 'a' + self->movedir[0] +
-			   (level.time - self->timestamp) / FRAMETIME * self->movedir[2];
+	letter = 'a' + self->movedir[0] +
+			 (level.time - self->timestamp) / FRAMETIME * self->movedir[2];
+
+	/* a map without a speed: it is there at once */
+	if (isnan(letter))
+	{
+		letter = 'a' + self->movedir[1];
+	}
+
+	/* one that is no multiple of a frame goes a little too
+	   far, and a savegame can hold any number */
+	style[0] = !(letter > 'a') ? 'a' : (letter < 'z') ? letter : 'z';
 	style[1] = 0;
 	gi.configstring(CS_LIGHTS + self->enemy->style, style);
 
@@ -1084,7 +1103,7 @@ target_lightramp_think(edict_t *self)
 	}
 	else if (self->spawnflags & 1)
 	{
-		char temp;
+		float temp;
 
 		temp = self->movedir[0];
 		self->movedir[0] = self->movedir[1];

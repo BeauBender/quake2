@@ -643,7 +643,7 @@ jorgBFG(edict_t *self)
 	vec3_t dir;
 	vec3_t vec;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -666,7 +666,7 @@ jorg_firebullet_right(edict_t *self)
 	vec3_t forward, right, target;
 	vec3_t start;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -691,7 +691,7 @@ jorg_firebullet_left(edict_t *self)
 	vec3_t forward, right, target;
 	vec3_t start;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -776,7 +776,7 @@ Jorg_CheckAttack(edict_t *self)
 	int enemy_range;
 	float enemy_yaw;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return false;
 	}
