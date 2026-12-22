@@ -58,7 +58,7 @@ reader src/common/cvar.c Cvar_RefusedFromServer 1
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.
 open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name [FIX456]
-open load writes save/current anew from a savegame of the player's, sets the latched cvars saved in it, such as skill, coop and maxclients, and starts it in place of the game and the connection, open to the network with maxclients above 1 [FIX455]
+open load writes save/current anew from a save of the player's, sets the latched cvars in it, such as skill, coop and maxclients, and starts it in place of the game and the connection, open to the network in coop and deathmatch (one client too) [FIX455]
 open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name
 open rt_preset writes (save) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab) [FIX455]
 open save writes a savegame of the game that runs here into save/current and the slot it names; refused when no game runs here [FIX455]
