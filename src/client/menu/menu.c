@@ -7495,11 +7495,13 @@ M_Init(void)
 	}
 }
 
-/* What the last frame showed of all that decides what a press means: the page, the message box, the rows' size. */
+/* What the last frame showed of all that decides what a press means: the page, the message box, and the window and
+   the menu scale, by which the rows are placed. */
 static struct
 {
 	unsigned page, boxes;
 	qboolean box;
+	int width, height;
 	float scale;
 } m_shown;
 static unsigned m_looks;	/* M_PageNumber's answer */
@@ -7508,7 +7510,8 @@ static qboolean
 M_IsShown(void)
 {
 	return m_shown.page == m_pagenumber && m_shown.boxes == m_popup.opened &&
-		m_shown.box == Menu_PopupActive(&m_popup) && m_shown.scale == SCR_GetMenuScale();
+		m_shown.box == Menu_PopupActive(&m_popup) && m_shown.scale == SCR_GetMenuScale() &&
+		m_shown.width == viddef.width && m_shown.height == viddef.height;
 }
 
 void
@@ -7527,6 +7530,8 @@ M_Draw(void)
 		m_shown.boxes = m_popup.opened;
 		m_shown.box = Menu_PopupActive(&m_popup);
 		m_shown.scale = SCR_GetMenuScale();
+		m_shown.width = viddef.width;
+		m_shown.height = viddef.height;
 		m_looks++;
 	}
 
@@ -7661,9 +7666,10 @@ M_Tap(float x, float y)
  * a finger went down (Touch_SetPage): a menu opened or closed, another page
  * of saved games, a warning, a question or a wait for a key begun or ended
  * (M_SetArmed), a message box opened or ended (by its time too, which
- * nothing else tells), a server found, another menu scale. Until a frame has
- * shown the change each answer is a new one, so that no tap acts on what
- * the player has not seen. It only goes up, so no number comes back.
+ * nothing else tells), a server found, another window or menu scale (the
+ * frame after it places the menu again, Menu_FollowWindow). Until a frame
+ * has shown the change each answer is a new one, so that no tap acts on
+ * what the player has not seen. It only goes up, so no number comes back.
  */
 unsigned
 M_PageNumber(void)

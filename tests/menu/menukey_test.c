@@ -1374,13 +1374,13 @@ ItemAt(const menuframework_s *m, int i, float *x, float *y)
 
 	if (c->type == MTYPE_BITMAP)
 	{
-		*x = (c->x + ((const menubitmap_s *)c)->width / 2) * SCALE;
-		*y = (c->y + ((const menubitmap_s *)c)->height / 2) * SCALE;
+		*x = (c->x + ((const menubitmap_s *)c)->width / 2) * scale_now;
+		*y = (c->y + ((const menubitmap_s *)c)->height / 2) * scale_now;
 		return;
 	}
 
-	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * SCALE + 4 * SCALE;
-	*y = (m->y + c->y + 4) * SCALE;
+	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * scale_now + 4 * scale_now;
+	*y = (m->y + c->y + 4) * scale_now;
 }
 
 static qboolean
@@ -2012,6 +2012,93 @@ test_tap_scale_changed(void)
 	M_ForceMenuOff();
 }
 
+/* the window of FIX207's table, turned to with the fingers where they are; fixed is an r_menuscale of the player's */
+static void
+TurnGlass(const held_t *h, qboolean fixed)
+{
+	static glass_t turned;
+
+	turned = (glass_t){ "", h->w, h->h, h->density, h->safe.x, h->safe.y,
+		h->w - h->safe.x - h->safe.w, h->h - h->safe.y - h->safe.h };
+	glass = &turned;
+	Screen(&h->s);
+	scale_now = fixed ? 1 : h->s.scale;
+}
+
+/*
+ * A turn with a finger on the menu (FIX207 places the menu again, TASK358
+ * asks what the finger saw): it selects nothing, whether it was down before
+ * the turn or came between the turn and the first frame that shows the menu
+ * at its new place. Each is where an item is after the turn, and a finger
+ * that comes there after that frame selects it.
+ */
+static void
+test_tap_turned(void)
+{
+	menuframework_s *const m = &s_multiplayer_menu;
+
+	for (int t = 0; t < NHOLDS * 2 * 2; t++)
+	{
+		const held_t *from = &holds[t / 4][t & 1], *to = &holds[t / 4][!(t & 1)];
+		const qboolean fixed = (t & 2) != 0;
+		const int before = failed;
+		int held = 0;
+
+		for (int i = 0; i < m->nitems; i++)
+		{
+			float x, y;
+
+			TurnGlass(to, fixed);
+			M_Menu_Multiplayer_f();
+			ItemAt(m, i, &x, &y);
+			M_ForceMenuOff();
+
+			for (int late = 0; late < 4; late++)
+			{
+				float at_x, at_y;
+
+				memset(&touch, 0, sizeof(touch));
+				TurnGlass(from, fixed);
+				M_Menu_Multiplayer_f();
+				m->cursor = !i;
+				M_Draw();
+				TouchSync();
+
+				if (late & 1)
+				{
+					TurnGlass(to, fixed);
+				}
+
+				TouchSync();
+				Touch_Down(&touch, 1, to->safe.x + x / to->density, to->safe.y + y / to->density);
+				held += !(late & 1) && Touch_Tapped(&touch, 1, &at_x, &at_y);
+				TurnGlass(to, fixed);
+
+				if (late & 2)
+				{
+					M_Draw();
+				}
+
+				CHECK(!FingerUp(1) && M_GetActiveMenu() == m && m->cursor == !i);
+				M_Draw();
+				CHECK(TapItem(m, i) && (M_GetActiveMenu() != m || m->cursor == i));
+				M_ForceMenuOff();
+			}
+		}
+
+		/* before the turn too most of these places were no control's: a lift there would have been a tap */
+		CHECK(held > m->nitems);
+
+		if (failed != before)
+		{
+			printf("  a tap, %dx%d to %dx%d, %s\n", from->s.w, from->s.h, to->s.w, to->s.h,
+				fixed ? "r_menuscale 1" : "the window's scale");
+		}
+	}
+
+	scale_now = SCALE;
+}
+
 /* two fingers: a tap beside a held control, and two taps, of which one opens a page */
 static void
 test_tap_two_fingers(void)
@@ -2073,6 +2160,7 @@ test_taps(void)
 	test_tap_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
+	test_tap_turned();
 	test_tap_two_fingers();
 	viddef = was;
 
