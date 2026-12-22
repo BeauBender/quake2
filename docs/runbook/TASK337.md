@@ -49,7 +49,8 @@ With the tables: `yq2test: 4 tests, 0 failed`.
   matches, past either end nothing and the outputs untouched.
 - `keypreset_never_binds_refused_keys`: no row is Escape, the grave, tilde, caret or `K_CONSOLE`, every row is in
   scope and below the gamepad keys; the scope's edges, and the controller's scope with the `_ALT` keys.
-- `keypreset_tables_are_the_documented_ones`: both tables, row for row, as the doc shows them.
+- `keypreset_tables_are_the_documented_ones`: compares both tables, row for row, with a copy typed into the test from
+  `doc/020_installation.md`. It does not read the document, so an edit to the document alone leaves it green.
 
 ### Mutants
 
@@ -158,10 +159,12 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
   `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason, "nothing to
   undo".
 - A choice, "apply" and "undo" pressed while a server's line runs (`skins`, `precache` and a level load pump the
-  input) are ignored: the page, the list, its note, the cursor and the held undo stay, and the same press works later.
+  input) are ignored: the page, the list, its note, the cursor and the held undo stay, and the same press works later,
+  except an "undo" after that line changed the game directory: the next draw drops the undo.
 - A server that holds back a new directory's `config.cfg` with `wait` can make an undo outlive the change of
   directory: an "apply" in that window records the new directory with the old bindings. That is accepted, since the
-  player must press both "apply" and "undo", and only the player's own old texts come back.
+  player must press both "apply" and "undo", and what comes back is what the keys held at the apply: the player's old
+  texts, and a server's binding held then, still marked as the server's.
 - The page says that the alternate layer goes out of reach when a listed button holds `+joyaltselector`, by the
   player's binding or a server's, and, after the apply, no button would. A paddle or a key that keeps it counts; an
   `_ALT` key does not, since only the selector reaches it, nor does a button whose binding in effect is a server's other one.
@@ -194,6 +197,11 @@ the undo's reason each failed once before their change. Green: `menukey_test: 35
 The third review added 22 checks (`test_keypreset_server_text`): each of the three choices, "apply" and "undo" pressed
 under server text, then pressed again. Red before the menu's three checks existed; with any one of them removed, the
 test fails. Green: `menukey_test: 377 checks, 0 failed`.
+
+The fourth review added 40 checks: "presets & defaults" and each of the three presets opened by Enter, by the
+controller's A and by a pointer press, and the player's own `+joyaltselector` under a server's other binding, which
+still gives the selector line. With the player's binding left out of `KeyPreset_LosesAlt`, the last one fails
+(`417 checks, 1 failed`). Green: `menukey_test: 417 checks, 0 failed`.
 
 Not shown: no run on a device or in the engine (the pages were driven in the host test only, at 320 by 240, 320 by
 568, 693 by 320 and 640 by 360 units); the page of the three presets keeps its old middle when the screen is resized
