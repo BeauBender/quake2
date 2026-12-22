@@ -243,9 +243,9 @@ gate_exit() {
 	else
 		gate_record fail "$_gx"
 	fi
-	# (both after the record: the print can fail, or wait for a reader that
-	# reads nothing, and so can the shell at the removal, its first child after
-	# a stop: there it reports on standard error the command the signal killed)
+	# (both after the record, since on a pipe that nobody reads each can wait:
+	# the print, and the removal, if it is the first child after a stop: there
+	# the shell reports the command the signal killed on its standard error)
 	[ -z "$gate_hdrd" ] || rm -rf "$gate_hdrd" 2> /dev/null || :
 	echo "test.sh: HDR GPU probe: $gate_hdr" || :
 }
