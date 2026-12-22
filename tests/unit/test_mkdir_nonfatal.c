@@ -28,6 +28,7 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -535,6 +536,18 @@ dot_writelevel(const char *filename)
 	(void)filename;
 }
 
+#define DOT_LOADED "dotdir: the load ends the running game"
+
+/* A load ends the running game when it has copied and read the save, and
+   then starts the save's, for which there is no library here: far enough. */
+static void
+dot_shutdown(void)
+{
+	printf(DOT_LOADED "\n");
+	fflush(stdout);
+	exit(0);
+}
+
 /* runs the command in a level, one of a local game, which save asks for */
 static void
 dot_child(void *arg)
@@ -547,7 +560,10 @@ dot_child(void *arg)
 	RTPreset_Init();
 	fake.WriteGame = dot_writegame;
 	fake.WriteLevel = dot_writelevel;
+	fake.Shutdown = dot_shutdown;
 	ge = &fake;
+	svs.clients = NULL;
+	svs.initialized = true;
 	maxclients = Cvar_FullSet("maxclients", "4", 0);
 	Cvar_FullSet("deathmatch", "0", 0);
 	Q_strlcpy(sv.name, "t264", sizeof(sv.name));
@@ -688,15 +704,38 @@ TEST(dotdir_other_paths)
 	FS_BuildGameSpecificSearchPath("");
 }
 
-/* The slot is the directory. save/current is what a map leaves. */
+/* The rule is not for save, whose slot is a directory: a new one may have a
+   '.', since nothing below save/ is opened by a fixed name but the files of
+   a savegame (#973). It is made, and it loads. */
 TEST(dotdir_save)
 {
-	FS_BuildGameSpecificSearchPath(DOT_GAME);
-	make_file(va("%s/save/current/t264.sav", FS_Gamedir()));
-	dot_case("save t264.d", "save/t264.d", "save/t264.d", "save/t264.d/server.ssv");
-	dot_plain("save t264d", "save/t264d/server.ssv");
+	dot_run_t run = {NULL, 0};
+	char out[4096];
+	int status;
 
 	FS_BuildGameSpecificSearchPath(DOT_GAME);
+
+	for ( ; run.server < 2; run.server++)
+	{
+		dot_clear("save/t264.d/server.ssv");
+		/* what a map leaves */
+		make_file(va("%s/save/current/t264.sav", FS_Gamedir()));
+
+		run.cmd = "save t264.d";
+		status = t_expect_exit(dot_child, &run, out, sizeof(out));
+		survived(status, out, "Done.");
+		T_CHECK(is_file(va("%s/save/t264.d/server.ssv", FS_Gamedir())));
+		T_CHECK(is_file(va("%s/save/t264.d/t264.sav", FS_Gamedir())));
+
+		dot_clear("save/current/server.ssv");
+		run.cmd = "load t264.d";
+		status = t_expect_exit(dot_child, &run, out, sizeof(out));
+		survived(status, out, DOT_LOADED);
+		T_CHECK(is_file(va("%s/save/current/server.ssv", FS_Gamedir())));
+		T_CHECK(is_file(va("%s/save/current/t264.sav", FS_Gamedir())));
+	}
+
+	dot_clear("save/t264.d/server.ssv");
 	dot_clear("save/current/server.ssv");
 	FS_BuildGameSpecificSearchPath("");
 }

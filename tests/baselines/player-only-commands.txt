@@ -52,5 +52,5 @@ open condump writes the console text to a name checked by FS_SafeRelativeName an
 open load copies a savegame already in the game directory into save/current, deleting the old save/current first, the player's own saves
 open record starts a demo under the game directory, the name checked by FS_SafeRelativeName and FS_CreatePathTryNamed
 open rt_preset saves and loads the player's own RT preset files under the game directory
-open save writes the savegame slot to the game directory, the player's own save; a new slot has no "." in its name (FS_CreatePathTryNamed)
+open save writes the savegame slot to the game directory, the player's own save
 open serverrecord starts a server-side demo under the game directory, the name checked by FS_CreatePathTry

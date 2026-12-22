@@ -280,8 +280,7 @@ original clients (Vanilla Quake II) commands are still in place.
   change itself is made in a pull request.
 
 * **save <name>**: Saves the single-player game as `save/<name>` in the
-  write directory. A new name may not have a `.` in it; a save that is
-  there already is written over whatever its name.
+  write directory.
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.

@@ -155,8 +155,7 @@ SV_SameSaveSlot(const char *a, const char *b)
 }
 
 /* False, with a line, when dst's directory cannot be made (a file is
-   where it goes, or it is new and has a '.' in its name): nothing has been
-   copied then. */
+   where it goes): nothing has been copied then. */
 qboolean
 SV_CopySaveGame(char *src, char *dst)
 {
@@ -179,7 +178,7 @@ SV_CopySaveGame(char *src, char *dst)
 	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), src);
 	Com_sprintf(name2, sizeof(name2), "%s/save/%s/server.ssv", FS_Gamedir(), dst);
 
-	if (!FS_CreatePathTryNamed(name2, NULL))
+	if (!FS_CreatePathTry(name2))
 	{
 		Com_Printf("Couldn't make the savegame directory for %s\n", dst);
 		return false;
