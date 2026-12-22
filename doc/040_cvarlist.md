@@ -1043,7 +1043,9 @@ video menu, with the lighting items of each renderer. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
 The items write their cvars at once, and the renderer takes them at the next
-frame. A scaler mode that `r_metalfx_modes` lacks is
+frame, but for "color intensity" and "min. light level" under OpenGL 1.4 and
+Metal, for which it restarts when the page is left. A scaler mode that
+`r_metalfx_modes` lacks is
 marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
 skips it too.
 

@@ -205,7 +205,7 @@ Metal reads gl1's cvars by gl1's names (`VidRules_Cvar`).
 | Video | presentation | `s_opengl_menu/s_pres_list` | `r_presentation` | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Video | performance display | `s_opengl_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | reset to default | `s_opengl_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
-| Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode, fullscreen, the preset), then a restart | `client/vid/vid.c:VID_Restart_f` | at once | no change |
+| Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode, fullscreen, the preset), then a restart | `client/vid/vid.c:VID_Restart_f` | at once | apply only for a mode or a renderer; the preset still uses it, to be decided in slice E |
 | Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
 | Preset actions | fit to this Mac | `s_gfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
 | Preset actions | upscale textures... | `s_gfx_menu/s_gfx_upscale` | opens Upscale textures | - | at once | no change |

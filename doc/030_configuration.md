@@ -85,8 +85,9 @@ scaler: AI upscaling and denoising are then tried at full size only.
 The first item of Video options, "graphics preset", sets several of the
 Metal renderer's settings together: Performance, Balanced or Quality.
 "apply" writes the chosen preset's values after the other items that wait
-for it, and starts one `vid_restart` only when a value marked "restart"
-below changed. The item reads Custom while any of the preset's values
+for it, and starts one `vid_restart`: on macOS always, because it writes the
+video mode each time, and on iOS only when a value marked "restart" below
+changed. The item reads Custom while any of the preset's values
 differs, and a preset is never chosen for you: until you choose one,
 nothing is written. Its values (two of them wait for timing on a real
 Mac, and may change):

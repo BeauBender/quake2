@@ -225,42 +225,59 @@ and `doc/040_cvarlist.md` say what it says, and a test compares them.
 (`ItemWrite`, `SliderChanged`, `src/client/menu/videomenu.c`). `LeavePage`, the close hook of the video, renderer options
 and tuning pages, restarts the renderer once, only for a value the player changed with an item, and only if it is
 another one than the page opened with and than the renderer runs with. So a change made and undone, and a value from the
-console, a configuration file or a server, restart nothing. Metal could take the brightness without a restart, but only by
-uploading each texture again; that is not done here.
+console, a configuration file or a server, restart nothing (undone, an item loses its mark, `LeaveMark`). Metal
+could take the brightness without a restart, but only by uploading each texture again; that is not done here.
 
-A value that is not taken goes back, and a box in the menu says so (`M_ShowMessage`): after a restart that ended in another
-renderer, after one whose renderer wrote another value (`VID_MenuRestarted`), and in the frame after a change at once
-(`NowCheck`). If the player is in the game by then, the box waits for the next time the video page opens. Traced: OpenGL
-writes `r_anisotropic` and `r_msaa_samples` back only when the GPU has less, Metal `r_metalfx` only when the device lacks
-the scaler; a value they take is never put back. New for a player: 16x on a GPU that has 8x used to become 8x and is now
-the old value, with the box.
+A value that applies at once or on leaving goes back when it is not taken, and a box in the menu says so
+(`M_ShowMessage`): after a restart that ended in another renderer, after one whose renderer wrote another value
+(`VID_MenuRestarted`), and in the frame after a change at once (`NowCheck`). If the player is in the game by then, the box
+waits for the next time the video page opens. Traced: OpenGL writes `r_anisotropic` and `r_msaa_samples` back only when the
+GPU has less, Metal `r_metalfx` only when the device lacks the scaler; a value they take is put back only if something
+else, a server's line say, writes the cvar before the check. New for a player: 16x on a GPU that has 8x used to become 8x
+and is now the old value, with the box. Not so yet: what "apply" wrote (slice E), where another renderer or the last mode
+is taken with a line in the console only; and a vertical sync that the driver refuses, which no renderer reports.
+
+An old value that a server wrote is not put back once the cvar is the player's again (a preset with "apply", a line of
+their own): it would be saved as theirs (`PutBack`; FIX158). The player's value then stays, and no box says anything of it.
 
 The software renderer made its window again for `r_vsync`, and in fullscreen could leave the change out. It now calls
 `SDL_SetRenderVSync` ("Toggle VSync of the given renderer.", `third_party/SDL3/include/SDL3/SDL_render.h`:2762).
 
 ### What a restart does to a menu and a game
 
-- `VID_Restart_f` only notes the request; `VID_CheckChanges` acts on it in the next frame, so two requests in a frame are
-  one restart. It is called directly, not as console text: `M_ForceMenuOff` also runs while a connection ends, inside a
-  server's line, and the text would be dropped with it.
+- `VID_Restart_f` only notes the request; `VID_CheckChanges` acts on it later in the same `CL_Frame` when that frame is
+  drawn, so two requests before it are one restart. A video page opened again before it keeps what waits. It is called
+  directly, not as console text: `M_ForceMenuOff` also runs while a connection ends, inside a server's line, and the text
+  would be dropped with it.
 - The page stack and the key focus are not touched: the page stays, and a single player game, a hosted one and a demo go
   on. The renderer's start builds the video pages again from the cvars, which lost a choice still waiting for "apply";
   it is kept now (`ChoicesKeep`).
 - The dynamic build tries the next renderer when one does not start. A static build (iOS) has one, and
   `VID_LoadRenderer` failing there is a fatal error, as before: nothing is left to draw a message with.
 - "apply" and "restore my settings" restart by themselves and then close the menu: the hook sees that a restart is asked
-  for, and asks for no second one. The optimizer (`GfxFit`, `OptRun`) is unchanged: a restart in the frame it starts in
-  comes before its first measured frame.
-- `vid_restart` still ends a texture upscale that is running.
+  for, and asks for no second one.
+- The optimizer (`GfxFit`, `OptRun`): a restart in the frame it starts in comes before its first counted frame, and
+  `Opt_Check` allows it there. From before it the run has only the start of its time cap and its inputs, the cvars that
+  the restart puts in force: the frame times and the presented counts are the counted frames', and the renderer reads a
+  trial's settings from `r_rt_ab` each time.
+- `vid_restart` still ends a texture upscale that is running, and so does the restart as a page is left: a player who
+  changed the brightness, started "upscale textures..." and closes the menus has to start it again.
 
 ### Tests and their mutants
 
-`make test TEST_ARGS=vidapply` runs the real menu code: 12 tests, 11 red before the change; the twelfth
-(`apply_and_preset_restart_once`) holds what stays. Each mutant was built and run, and each is killed:
+`make test TEST_ARGS=vidapply` runs the real menu code: 15 tests, 14 red before the code they hold;
+`apply_and_preset_restart_once` holds what stays. Each mutant was built and run, and each is killed:
 
 - `each_item_under_each_renderer`: the brightness taken as at once for Metal; anisotropy taken as waiting; a restart at
   each step; no close hook on the video page or on the renderer options.
-- `undone_is_no_restart`: no comparison at all; only with the running value; only with the opened one.
+- `undone_is_no_restart`: no comparison at all; only with the running value; only with the opened one; an undone item
+  that keeps its mark.
+- `page_opened_again_before_the_restart`: the row that waits cleared, or its opened value; an undone item that still
+  waits; a later value not wanted.
+- `a_server_value_never_becomes_the_players`: put back always, or never; each of the four places that put back without
+  asking.
+- `an_optimizer_run_outlives_the_restart` (both ways to start one) and `optimize_restart_before_the_first_frame`
+  (`test_optimize.c`): the run ended by every restart, by none, or by none before the first frame of each play.
 - `console_and_server_values_restart_nothing`: the player's mark not asked; a mark that outlives its restart.
 - `a_refused_value_is_put_back_and_said`, `a_restart_that_fails_is_undone_and_said`,
   `a_value_refused_at_once_is_put_back_and_said`: the value not put back; the other renderer not noticed; no message; a
@@ -284,14 +301,15 @@ A build with `-DYQ2_INPUT_PROBE`, a 640x480 window, the licensed data, keys by `
   "The renderer did not start with this." stood on the video page the next time it opened.
 - Software: brightness and *vertical sync* with no restart and no new window.
 
-Not shown: *presentation* in the app (greyed without ray tracing; unit tests only); OpenGL (it does not start here; unit
-tests only); a hosted game with a second player; fullscreen; that vertical sync changes the pace of the frames (the cvar
-and the call only).
+Not shown: *presentation* in the app (greyed without ray tracing; unit tests only); an optimizer run started after a
+change of the brightness (unit tests only); OpenGL (it does not start here; unit tests only); a hosted game with a second
+player; fullscreen; that vertical sync changes the pace of the frames (the cvar and the call only).
 
 Open, iOS and a Mac with ray tracing: start as `docs/runbook/TASK364.md` says with this script, and count the
 "refresher initialization" lines after each mark. It must give one after `leave`, none after `at once`, and
 `key_dest` 0 at the end; the two cvars printed show that the keys reached the right items. From the top, brightness is
-item 5 of the video page and *vertical sync* item 9. With ray tracing, do the same for *presentation*, item 15.
+item 5 of the video page and *vertical sync* item 9, or 10 on iOS, where "display" stands before it. With ray tracing, do
+the same for *presentation*, item 15, or 16 on iOS.
 
     wait 120
     map base1
@@ -309,7 +327,7 @@ item 5 of the video page and *vertical sync* item 9. With ray tracing, do the sa
     in_probe key Escape 0
     wait 120
     menu_video
-    (Down four times more, as above)
+    (Down four times more, five on iOS, as above)
     echo ---- at once
     in_probe key Left 1
     in_probe key Left 0
@@ -320,9 +338,12 @@ item 5 of the video page and *vertical sync* item 9. With ray tracing, do the sa
     in_probe state
 
 Left as it was: "apply" with nothing changed still restarts the renderer on macOS; the preset table still counts
-`r_anisotropic` as a value that needs a restart, so a preset keeps its way of applying.
+`r_anisotropic` as a value that needs a restart, so a preset keeps its way of applying; "reset to default" only builds the
+page again from the cvars, so it now drops no more than the renderer, mode, fullscreen and preset not yet applied.
 
 ## Slices still to come
 
-- Slice E: "apply" for the renderer, the video mode and fullscreen puts the old setting back unless it is confirmed.
-- The other pages' items whose row in `docs/menus/AUDIT.md` still says so.
+- Slice E: "apply" for the renderer, the video mode and fullscreen puts the old setting back unless it is confirmed, and
+  the menu says so when one of them failed.
+- `doc/040_cvarlist.md`: when a setting applies, for the settings of the other pages, and for field of view, texture
+  filter, performance display and frame generation.
