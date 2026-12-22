@@ -125,18 +125,13 @@ TEST(sdldriver_player_can_set)
 
 /*
  * FIX426: a preset the player applies, or their own settings brought back,
- * over a value a server wrote. What menu.c and vid.c give the video menu is
- * stubbed here: a stack of one menu, no text field, every renderer there.
+ * over a value a server wrote. The stack of menus is menu.c's, in
+ * test_menu_saved.c; what vid.c gives the video menu is stubbed here.
  */
-static menuframework_s *gs_menu;
+#define gs_menu M_GetActiveMenu()
 cvar_t *vid_fullscreen;
 qboolean keydown[K_LAST];
 
-void M_PushMenu(menuframework_s *m) { gs_menu = m; }
-menuframework_s *M_GetActiveMenu(void) { return gs_menu; }
-void Default_MenuDraw(menuframework_s *m) { }
-const char *Default_MenuKey(menuframework_s *m, int key) { return NULL; }
-void M_Menu_UpscaleTextures_f(void) { }
 void IN_GetClipboardText(char *out, size_t n) { out[0] = '\0'; }
 int IN_SetClipboardText(const char *s) { return 0; }
 qboolean VID_HasRenderer(const char *renderer) { return true; }
@@ -216,7 +211,7 @@ static void
 gs_teardown(void)
 {
 	vid_loaded_renderer[0] = '\0';
-	gs_menu = NULL;
+	M_ForceMenuOff();
 	SZ_Clear(&cmd_text);
 }
 
