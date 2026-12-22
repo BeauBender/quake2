@@ -715,6 +715,8 @@ CL_ConfigMayBeWritten(void)
 		   Qcommon_ConfigMayBeWritten();
 }
 
+extern sizebuf_t cmd_text; /* src/common/cmdparser.c */
+
 /*
  * Names a config.cfg that was not loaded now, while the player can still
  * load it, and not only at the next write. What waits in the buffer can
@@ -723,8 +725,6 @@ CL_ConfigMayBeWritten(void)
 void
 CL_ConfigNotice(void)
 {
-	extern sizebuf_t cmd_text; /* src/common/cmdparser.c */
-
 	if (!cmd_text.cursize)
 	{
 		CL_ConfigMayBeWritten();

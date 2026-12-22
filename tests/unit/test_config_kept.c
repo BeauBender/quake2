@@ -526,6 +526,21 @@ sizes_child(void *arg)
 		T_EQ_INT(ck_said(), 1);
 	}
 
+	/* no room for the file, but for its exec, in front of a long line */
+	ck_put(path, "7", 2000);
+	Cvar_Set("t_ck", "0");
+	Cbuf_AddText("exec config.cfg\n//");
+
+	for (i = 0; i < 64; i++)
+	{
+		Cbuf_AddText(va("%0500d", 0));
+	}
+
+	ck_player("");
+	T_EQ_STR(Cvar_VariableString("t_ck"), "0");
+	ck_write();
+	IS_KEPT("in front of a long line", path);
+
 	/* 3 GiB, almost all of it a hole: too large for the engine to tell
 	   its size, which is no empty file */
 	T_EQ_INT(truncate(path, 3LL << 30), 0);
@@ -607,13 +622,14 @@ static void
 in_front_child(void *arg)
 {
 	/* other settings, the same start with more and with less behind it,
-	   and with a read that fails there */
+	   with a read that fails there, and with one more line of one byte */
 	static const struct
 	{
 		const char *value;
 		int size;
 		int bad;
-	} files[] = { { "5", 2100 }, { "5", 1900 }, { "7", 2000 }, { "5", 2100, 2000 } };
+		qboolean line;
+	} files[] = { { "5", 2100 }, { "5", 1900 }, { "7", 2000 }, { "5", 2100, 2000 }, { "5", 2002, 0, true } };
 	char pak[MAX_OSPATH];
 	const char *path;
 	int i;
@@ -625,10 +641,17 @@ in_front_child(void *arg)
 	Com_sprintf(pak, sizeof(pak), "%st_ck_b/front.pak", Sys_GetHomeDir());
 	T_EQ_INT(rename(va("%s/t_ck_b/front.pak", datadir), pak), 0);
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 5; i++)
 	{
 		ck_player("game t_ck_a");
 		ck_put(path, files[i].value, files[i].size);
+
+		if (files[i].line)
+		{
+			put[2000] = '\n';
+			ck_put_text(path, put, files[i].size);
+		}
+
 		Q_strlcpy(bad_path, files[i].bad ? path : "", sizeof(bad_path));
 		bad_after = files[i].bad;
 		t_console_reset();
@@ -899,6 +922,14 @@ TEST(config_kept_until_its_last_line_has_run)
 	ck_child(middle_wait_child, NULL, "wait");
 }
 
+static int server_lines;
+
+static void
+T_CkSource_f(void)
+{
+	server_lines += Cbuf_ExecutingServerText();
+}
+
 /* The end of one directory's file says nothing of the next one's, whose
    file is too large here, or not loaded yet. */
 static void
@@ -940,6 +971,13 @@ stale_child(void *arg)
 	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
 	ck_write();
 	IS_KEPT("the next one, deferred", c);
+
+	/* what a server sent stays its own over a change */
+	Cmd_AddCommand("t_ck_source", T_CkSource_f);
+	Cbuf_AddServerText("game t_ck_a\nt_ck_source\n");
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("game"), "t_ck_a");
+	T_EQ_INT(server_lines, 1);
 }
 
 TEST(config_kept_after_the_end_of_another_one)
