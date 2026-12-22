@@ -31,9 +31,6 @@ set -eu
 # a closed one.
 { :; } 3>&2 2> /dev/null || exec 2> /dev/null
 
-# MAKEFLAGS=-i or -n from the environment would turn a failing or empty run
-# into success; the command-line overrides below are kept.
-unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
 # GLOBIGNORE from the environment would drop checks from the glob below,
 # and would reach the scheduler and every check; only the selection of the
 # harness checks sets it (TASK227)
@@ -57,6 +54,18 @@ $(set)
 gate_vars
 
 cd "$(dirname "$0")/.."
+
+# Only the variables of one keep list reach the checks and the builds below
+# (FIX442): with any other in the environment (a check's test hook, MAKEFLAGS=-i
+# or -n, GIT_DIR) this script runs itself again without it. A tree with
+# neither the list nor a Makefile is a check's scratch copy of this script.
+if [ -s scripts/lib/gate-env.sh ]; then
+	. scripts/lib/gate-env.sh
+	gate_env_only test.sh "$@"
+elif [ -e scripts/lib/gate-env.sh ] || [ -e Makefile ]; then
+	echo "test.sh: scripts/lib/gate-env.sh is missing or empty, so a check could get any variable; nothing ran" >&2
+	exit 2
+fi
 
 # The host lock (docs/plans/bench-harness.md, "The host lock"): everything
 # below runs as one hold of "scripts/bench/bench.sh lock run gate", so no

@@ -79,6 +79,16 @@ cr=$(printf '\r')
 
 cd "$(dirname "$0")/.."
 
+# only the variables of one keep list reach the checks (FIX442; a tree with
+# neither the list nor a Makefile is a check's scratch copy of this script)
+if [ -s scripts/lib/gate-env.sh ]; then
+	. scripts/lib/gate-env.sh
+	gate_env_only ci-checks.sh "$@"
+elif [ -e scripts/lib/gate-env.sh ] || [ -e Makefile ]; then
+	echo "$me: scripts/lib/gate-env.sh is missing or empty, so a check could get any variable; nothing ran" >&2
+	exit 2
+fi
+
 set --
 while IFS= read -r line || [ -n "$line" ]; do
 	case $line in
