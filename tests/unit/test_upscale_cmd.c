@@ -1280,6 +1280,70 @@ jobs_start(void)
 	jobs_ticks = 0;
 }
 
+static void
+jobs_frame(int packet, int render, int ticks, int files)
+{
+	CL_Frame(0, 0, 0, packet, render);
+	T_EQ_INT(jobs_ticks, ticks);
+	T_EQ_INT(upscale_run.pos, files);
+}
+
+/* a frame ticks the optimizer once, drawn or not, then in a drawn one the
+   upscale run once; an error in one's tick cuts that frame, not the other */
+static void
+jobs_frames_child(void *arg)
+{
+	(void)arg;
+	jobs_start();
+	jobs_frame(true, false, 1, 0);
+	jobs_frame(false, true, 2, 1);
+	T_EQ_INT(jobs_pos, 0);
+
+	jobs_error = 1;
+	T_EXPECT_DROP(CL_Frame(0, 0, 0, false, true));
+	T_EQ_INT(upscale_run.pos, 1);
+
+	/* the upscale run's step is reached again, and raises one itself */
+	upc_encode_error = 1;
+	T_EXPECT_DROP(CL_Frame(0, 0, 0, false, true));
+	T_EQ_INT(jobs_ticks, 3);
+	T_CHECK(CL_UpscaleRunning());
+
+	jobs_frame(false, true, 4, 1);
+	T_EQ_INT(upscale_run.how, UPSCALE_END_ERROR);
+	T_EQ_INT(Optimize_Running(), 1);
+}
+
+TEST(jobs_frame_ticks_each_once)
+{
+	char out[8192];
+
+	T_EQ_INT(t_expect_exit(jobs_frames_child, NULL, out, sizeof(out)), 0);
+	upc_done();
+}
+
+/* a vid_restart, as VID_CheckChanges tells it, ends the upscale run alone */
+static void
+jobs_restart_child(void *arg)
+{
+	(void)arg;
+	jobs_start();
+	CL_JobsEnd(CL_JOBS_VID_RESTART);
+	T_CHECK(!CL_UpscaleRunning());
+	T_EQ_INT(upscale_run.how, UPSCALE_END_VID_RESTART);
+	T_EQ_INT(Optimize_Running(), 1);
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+}
+
+TEST(jobs_restart_ends_upscale_only)
+{
+	char out[8192];
+
+	T_EQ_INT(t_expect_exit(jobs_restart_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "upscale_textures: stopped by vid_restart after 0 of 2;") != NULL);
+	upc_done();
+}
+
 /* the game ends in the middle of both runs: each is ended before config.cfg
    is written, which has the player's own timedemo */
 static void
