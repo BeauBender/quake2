@@ -74,6 +74,11 @@ SDL_WasInit(SDL_InitFlags flags)
 bool
 SDL_Init(SDL_InitFlags flags)
 {
+	if (flags == SDL_INIT_VIDEO)
+	{
+		return true;    /* the window code's, in test_soft_buffer.c */
+	}
+
 	T_EQ_INT(flags, SDL_INIT_AUDIO);
 	Q_strlcpy(d_asked, d_set ? d_hint : (d_env ? d_env : "SDL's own"), sizeof(d_asked));
 	d_up = true;

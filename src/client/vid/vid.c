@@ -983,7 +983,6 @@ VID_CheckChanges(void)
 
 		// Reset the client side of the renderer state.
 		cl.refresh_prepped = false;
-		cl.cinematicpalette_active = false;
 
 		// More or less blocks the client.
 		cls.disable_screen = true;
