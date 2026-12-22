@@ -817,8 +817,18 @@ ReadFunction(FILE *f, int len, const functionList_t *fnl)
 	fn = FindFunctionByName(funcStr, fnl);
 	if (!fn)
 	{
+		/* The game calls most of them without a check. It has one
+		   for sight, and the saves of engines before May 2023
+		   have a makron_sight there, which is gone. */
+		if (fnl != &fnlist_mi_sight)
+		{
+			fclose(f);
+			gi.error("Damaged savegame: function %s not found in %s",
+				funcStr, fnl ? fnl->name : "unknown list");
+		}
+
 		gi.dprintf("%s: function %s not found in %s\n",
-			__func__, funcStr, fnl ? fnl->name : "unknown list");
+			__func__, funcStr, fnl->name);
 	}
 
 	return fn;
@@ -840,8 +850,8 @@ ReadMmove(FILE *f, int len)
 	mm = FindMmoveByName(mmoveStr);
 	if (!mm)
 	{
-		gi.dprintf("%s: mmove %s not found\n",
-			__func__, mmoveStr);
+		fclose(f);
+		gi.error("Damaged savegame: mmove %s not found", mmoveStr);
 	}
 
 	return mm;

@@ -19,6 +19,7 @@
  */
 
 #include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -173,14 +174,31 @@ t450_int(int at)
 	return v;
 }
 
-/* Where the number of the entity after the one at `at` is in the .sav (the
-   number -1 ends the file); 0 asks for the first one, the world. */
+/* Where the text of the field ofs of the entity at `at` is in the .sav, or
+   the end of its texts, if it has no such field. */
+static int
+t450_text(int at, size_t ofs)
+{
+	int end = at + sizeof(int) + sizeof(edict_t);
+	size_t i;
+
+	for (i = 0; (i < ARRLEN(t450_fields)) && (t450_fields[i].ofs != ofs); i++)
+	{
+		const fieldtype_t type = t450_fields[i].type;
+
+		if ((type == F_LSTRING) || (type == F_FUNCTION) || (type == F_MMOVE))
+		{
+			end += t450_int(at + sizeof(int) + (int)t450_fields[i].ofs);
+		}
+	}
+
+	return end;
+}
+
+/* the entity after the one at `at`; 0 asks for the first one, the world */
 static int
 t450_next(int at)
 {
-	int texts = 0;
-	size_t i;
-
 	if (!at)
 	{
 		return sizeof(int) + sizeof(level_locals_t) +
@@ -188,38 +206,24 @@ t450_next(int at)
 	}
 
 	T_REQUIRE(t450_int(at) != -1);
-
-	at += sizeof(int);
-
-	for (i = 0; i < ARRLEN(t450_fields); i++)
-	{
-		const field_t *f = &t450_fields[i];
-
-		if ((f->type == F_LSTRING) || (f->type == F_FUNCTION) || (f->type == F_MMOVE))
-		{
-			texts += t450_int(at + (int)f->ofs);
-		}
-	}
-
-	return at + sizeof(edict_t) + texts;
+	return t450_text(at, SIZE_MAX);
 }
 
-/* where the first entity that has the field, a link, an item or a text,
-   keeps it in the .sav; num gets the entity's number */
+/* Where the .sav has the first entity whose field ofs, a link, an item or a
+   text, is set. An entity starts with its number, -1 ends the file. */
 static int
-t450_field(size_t ofs, int *num)
+t450_with(size_t ofs)
 {
-	int at = 0;
+	int at = t450_next(0);
 
-	do
+	while (t450_int(at + sizeof(int) + ofs) <= 0)
 	{
 		at = t450_next(at);
-		*num = t450_int(at);
 	}
-	while (t450_int(at + sizeof(int) + ofs) <= 0);
 
-	return at + sizeof(int) + ofs;
+	return at;
 }
+
 /* the whole save with one int of a file changed, in the slot t450bad */
 static void
 t450_change(const char *file, int at, int value)
@@ -304,7 +308,7 @@ TEST(savegame_changed_value_refused)
 		{"chase_target", T450_CLIENT(chase_target), 0x1000, NULL},
 	};
 	const int lvl = sizeof(int);
-	int i, at, num, first, second;
+	int i, first, second;
 
 	t450_save();
 	t450_read("game.ssv");
@@ -331,21 +335,30 @@ TEST(savegame_changed_value_refused)
 	SAV("body_que", lvl + LLOFS(body_que), 8, "body queue");
 	SAV("body_que", lvl + LLOFS(body_que), 7, NULL);
 
-	at = t450_field(FOFS(message), &num);
-	SAV("text", at, INT_MAX, "text length");
-	SAV("text", at, MAX_TOKEN_CHARS + 1, "text length");
-	at = t450_field(FOFS(think), &num);
-	SAV("function", at, 128, "name length");
-	at = t450_field(FOFS(teammaster), &num);
-	SAV("link", at, 1024, "teammaster");
-	SAV("link", at, -2, "teammaster");
-	at = t450_field(FOFS(item), &num);
-	SAV("item", at, 1000, "item");
-	SAV("item", at, -2, "item");
-	at = t450_field(FOFS(teamchain), &num);
-	SAV("ring of a team", at, num, "teamchain");
-	at = t450_field(FOFS(chain), &num);
-	SAV("ring of items", at, num, "chain");
+#define ENT(name, field, value, what) \
+	SAV(name, t450_with(FOFS(field)) + lvl + (int)FOFS(field), value, what)
+
+	ENT("text", message, INT_MAX, "text length");
+	ENT("text", message, MAX_TOKEN_CHARS + 1, "text length");
+	ENT("function", think, 128, "name length");
+	ENT("mmove", monsterinfo.currentmove, -1, "name length");
+	ENT("link", teammaster, 1024, "teammaster");
+	ENT("link", teammaster, -2, "teammaster");
+	ENT("item", item, 1000, "item");
+	ENT("item", item, -2, "item");
+	ENT("a ring", teamchain, t450_int(t450_with(FOFS(teamchain))), "teamchain");
+	ENT("a ring", chain, t450_int(t450_with(FOFS(chain))), "chain");
+#undef ENT
+
+	/* four letters of a name; the game does without a sight */
+#define NAME(name, field, what) \
+	SAV(name, t450_text(t450_with(FOFS(field)), FOFS(field)), 0x656e6f67, what)
+
+	NAME("function", think, "not found in think");
+	NAME("function", monsterinfo.run, "not found in mi_run");
+	NAME("function", monsterinfo.sight, NULL);
+	NAME("mmove", monsterinfo.currentmove, "mmove");
+#undef NAME
 
 	first = t450_next(0);
 	second = t450_next(first);
