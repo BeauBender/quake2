@@ -85,12 +85,14 @@ the API, each attempt of a job counted by itself):
 | 2026-12-22, 06:00 to 12:00 | 70 | 14 | 6 | 25 | 25 |
 | 2026-12-22, 12:00 to 18:00 | 69 | 4 | 3 | 9 | 53 |
 
-Five jobs that a newer push cancelled while they waited are left out. The numbers do not say why a job waited. GitHub's
-status page reported no incident. #1543 was held up with nothing wrong in it: in its run 51091851929 the job `fast2` was
-cancelled without a machine 10 times in a row, attempts 1 to 10, from 15:10 to 18:53 UTC on 2026-12-22.
+Five jobs that a newer push cancelled while they waited are left out. GitHub's status page had no incident about runners,
+but each of 37 jobs looked at, of both days and one of them on `macos-15`, has GitHub's own note: "Due to capacity
+constraints, jobs targeting macOS arm64 runners may experience longer queue times." #1543 was held up with nothing wrong
+in it: in its run 51091851929 the job `fast2` was cancelled without a machine 10 times in a row, attempts 1 to 10, from
+15:10 to 18:53 UTC on 2026-12-22.
 
-Jobs that asked for `macos-15` on a throwaway branch in the same hours, all of them (UTC; a job with no start had no
-machine and no step):
+Jobs that asked for `macos-15` on a throwaway branch in the same hours, all that had ended by 19:20 (UTC; a job with
+no start had no machine and no step):
 
 | Run | Job | Xcode | Queued | Started | Ended |
 | --- | --- | --- | --- | --- | --- |
@@ -103,8 +105,9 @@ machine and no step):
 | 51124942905 | `fast2` | 26.3 | 17:38:59 | none | 18:18:02 cancelled |
 | 51124942905, attempt 2 | `ios` | 26.3 | 18:44:58 | 18:57:53 | 19:11:09 [passed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157932305245), with its mutants |
 
-So `macos-15` was short of machines too: four of these eight jobs got none. The other four got one in hours when `fast2`
-got none on `macos-latest`. These are too few jobs for a rate, and they do not show that one image is less busy than the other.
+So `macos-15` was short of machines too: four of these eight jobs got none. The other four got one in hours when the
+`fast2` of #1543 got none on `macos-latest`. These are too few jobs for a rate, and they do not show that one image is
+less busy than the other.
 
 ## What is not shown
 
