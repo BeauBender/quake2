@@ -331,6 +331,18 @@ extern	cvar_t	*cin_force43;
 extern	cvar_t	*vid_fullscreen;
 extern  cvar_t  *vid_renderer;
 extern  char    vid_loaded_renderer[32];
+
+/* The name of the renderer that runs: the loaded one, or vid_renderer while
+   none is loaded. The two differ where vid_renderer was changed with no
+   vid_restart since, and in a static build, which runs its one renderer and
+   keeps the name it finds. What depends on the renderer asks here (FIX432);
+   vid_renderer itself is only what the next vid_restart is to load. */
+static inline const char *
+VID_RunningRenderer(void)
+{
+	return vid_loaded_renderer[0] ? vid_loaded_renderer : Cvar_VariableString("vid_renderer");
+}
+
 extern	cvar_t	*cl_kickangles;
 extern  cvar_t  *cl_r1q2_lightstyle;
 extern  cvar_t  *cl_limitsparksounds;
@@ -466,6 +478,7 @@ struct sfx_s *CL_RandomFootstepSfx (void);
 struct model_s *CL_PowerScreenModel (void);
 
 void CL_PrepRefresh (void);
+qboolean CL_MapName(const char *configstring, char *mapname, size_t size);
 void CL_RegisterSounds (void);
 
 void CL_Quit_f (void);
@@ -493,7 +506,6 @@ void CL_PingServers_f (void);
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
 void CL_StartPrecache (void);
-void CL_ResetPrecacheCheck (void);	// unused
 
 typedef struct
 {
@@ -568,6 +580,8 @@ void M_Init (void);
 void M_Free (void);
 void M_Keydown (int key);
 void M_PointerPos (qboolean known, float x, float y);
+void M_Tap (float x, float y);
+unsigned M_PageNumber (void);
 qboolean M_TextFieldActive (void);
 void M_Draw (void);
 /* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */

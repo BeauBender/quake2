@@ -156,6 +156,8 @@ Writes(const char *n)
 
 static char server_wrote[64];	/* TASK354: the cvar whose value a server's line wrote */
 qboolean Cvar_ServerWrote(const char *n) { return server_wrote[0] && !strcmp(n, server_wrote); }
+/* FIX426: the player's write takes the cvar back (tests/unit/test_gfx_saved.c has the real one) */
+void Cvar_SetByPlayer(const char *n, const char *v) { Cvar_Set(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
 static int restarts;	/* the vid_restart commands queued */
 static char cbuf_last[128];	/* TASK195: the last command queued */
 void Cbuf_AddText(const char *t) { if (t && strstr(t, "vid_restart")) { restarts++; } if (t) { snprintf(cbuf_last, sizeof(cbuf_last), "%s", t); } }
@@ -229,6 +231,7 @@ static int push_refused;   /* the menu stack is full: M_PushMenu pushes nothing 
 void M_PushMenu(menuframework_s *m) { if (!push_refused) { menu = m; } }
 menuframework_s *M_GetActiveMenu(void) { return menu; }
 void M_ForceMenuOff(void) { }
+void M_SetArmed(int *flag, int on) { *flag = on; }   /* menu.c's; menukey_test.c has the real one */
 const char *Default_MenuKey(menuframework_s *m, int k) { (void)m; (void)k; return NULL; }
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
 void M_Menu_Video_f(void);
@@ -1851,7 +1854,7 @@ test_graphics_presets(void)
 	page = GfxPage();
 	CHECK(GfxItem(page, "restore my settings")->flags & QMF_GRAYED, "restore live with nothing saved");
 
-	/* 6: a saved text a server set writes no other cvar */
+	/* 6: a saved text with more in it writes no cvar outside the table */
 	SetCv(VIDGFX_SAVED_CVAR, "r_hdr=1 rcon_password=x r_presentation=3;quit");
 	Open("metal", "15");
 	page = GfxPage();
@@ -1906,6 +1909,18 @@ test_graphics_presets(void)
 	restarts = 0;
 	Apply();
 	CHECK(restarts == 1, "Balanced to Performance queued %d vid_restart", restarts);
+
+	/* FIX426: a restart value a server wrote, the preset's own: written, so it is the player's, and no restart for it */
+	GfxSet(VIDGFX_QUALITY, 1);
+	SetCv("r_metalfx_scale", "0.5");
+	SetCv("r_md5", "1.0");
+	Open("metal", "15");
+	GfxChoose(VIDGFX_QUALITY);
+	snprintf(server_wrote, sizeof(server_wrote), "%s", "r_md5");
+	restarts = 0;
+	Apply();
+	CHECK(Writes("r_md5") == 1 && !server_wrote[0], "a server's r_md5 written %d times", Writes("r_md5"));
+	CHECK(restarts == 0, "the same r_md5 queued %d vid_restart", restarts);
 #endif
 
 	/* 9: fit to this Mac: greyed under Custom; with a preset in force the optimizer's run on the scale alone, told first */

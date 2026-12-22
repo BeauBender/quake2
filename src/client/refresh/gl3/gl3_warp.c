@@ -25,6 +25,8 @@
  * =======================================================================
  */
 
+#include <float.h>
+
 #include "header/local.h"
 #include "../files/surfbounds.h"
 
@@ -34,8 +36,9 @@ R_BoundPoly(int numverts, float *verts, vec3_t mins, vec3_t maxs)
 	int i, j;
 	float *v;
 
-	mins[0] = mins[1] = mins[2] = 9999;
-	maxs[0] = maxs[1] = maxs[2] = -9999;
+	/* with 9999 here a polygon wholly beyond that was cut at the same place without end */
+	mins[0] = mins[1] = mins[2] = FLT_MAX;
+	maxs[0] = maxs[1] = maxs[2] = -FLT_MAX;
 	v = verts;
 
 	for (i = 0; i < numverts; i++)
@@ -64,7 +67,7 @@ R_SubdividePolygon(int numverts, float *verts, msurface_t *warpface)
 	vec3_t mins, maxs;
 	float m;
 	float *v;
-	vec3_t front[64], back[64];
+	vec3_t front[MOD_MAX_WARP_SPLIT], back[MOD_MAX_WARP_SPLIT];
 	int f, b;
 	float dist[64];
 	float frac;
@@ -76,7 +79,8 @@ R_SubdividePolygon(int numverts, float *verts, msurface_t *warpface)
 
 	VectorCopy(warpface->plane->normal, normal);
 
-	if (numverts > 60)
+	/* a face has no more edges, but a side of a cut can have up to MOD_MAX_WARP_SPLIT */
+	if (numverts > MOD_MAX_WARP_EDGES)
 	{
 		Com_Error(ERR_DROP, "numverts = %i", numverts);
 	}

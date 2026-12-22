@@ -1593,7 +1593,8 @@ PutClientInServer(edict_t *ent)
 	memset(client, 0, sizeof(*client));
 	client->pers = saved;
 
-	if (client->pers.health <= 0)
+	/* a savegame can have a living player without a weapon */
+	if ((client->pers.health <= 0) || !client->pers.weapon)
 	{
 		InitClientPersistant(client);
 	}

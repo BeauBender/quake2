@@ -151,6 +151,11 @@ extern oldrefdef_t	r_refdef;
 #define MAXVERTS	64              // max points in a surface polygon
 #define MAXWORKINGVERTS	(MAXVERTS+4)    // max points in an intermediate
 					//  polygon (while processing)
+#define MAXPOLYVERTS	128             // max points before the first plane of
+					//  the view, which can take many away
+#define MAXCLIPVERTS	(MAXPOLYVERTS*3/2)      // a plane leaves at most 3 points for
+					//  every 2, when they are on its two sides
+					//  in turn (see MOD_MAX_WARP_SPLIT)
 
 #define PARTICLE_Z_CLIP 8.0
 

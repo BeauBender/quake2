@@ -132,6 +132,7 @@ merge_try()
 {
 	d=$1
 	sg init -q --template= "$d" || return 2
+	sg -C "$d" config maintenance.auto false || return 2
 	mkdir -p "$d/$dir" || return 2
 	if [ "$2" = attr ]; then
 		cp .gitattributes "$d/.gitattributes" || return 2
@@ -193,6 +194,7 @@ else
 		fi
 	done < "${tmp:?}/nested"
 	sg init -q --template= "${tmp:?}/probe"
+	sg -C "${tmp:?}/probe" config maintenance.auto false
 	if ! sg --git-dir="${tmp:?}/probe/.git" --work-tree=. check-attr --stdin merge \
 		< "${tmp:?}/files" > "${tmp:?}/attrs"; then
 		echo "$me: git check-attr failed; cannot tell which files are union-merged"
@@ -230,6 +232,7 @@ if [ "${1:-}" != --no-selftest ]; then
 	# must pass and leave the decoy's refs, objects and index as they were.
 	decoy=${tmp:?}/decoy
 	sg init -q --template= "$decoy"
+	sg -C "$decoy" config maintenance.auto false
 	printf '%s\n' decoy > "$decoy/a.txt"
 	sg -C "$decoy" add a.txt
 	sg -C "$decoy" commit -q -m decoy

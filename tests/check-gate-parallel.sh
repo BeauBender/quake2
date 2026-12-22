@@ -684,7 +684,7 @@ c_prepush() {
 			(
 				for _v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
 				export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-				cd "${d:?}/tree" && git init -q --template= . &&
+				cd "${d:?}/tree" && git init -q --template= . && git config maintenance.auto false &&
 					git -c user.name=zzq -c user.email=zzq@zzq.invalid commit -q --allow-empty -m zzq &&
 					git update-ref refs/remotes/origin/main HEAD
 			) > "$d/git.out" 2>&1 || { say "prepush: filtered: the scratch repository cannot be made: $(tr '\n' ' ' < "$d/git.out")"; return 1; }
