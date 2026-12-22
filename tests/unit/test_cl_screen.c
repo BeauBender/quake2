@@ -20,6 +20,9 @@
  *   a longer line is drawn in pieces, never past the buffer. DrawHUDString
  *   is its public caller. The address sanitizer reports the overflow.
  *
+ * The border beside a smaller view and perfdisplay_next follow the renderer
+ * that runs, not the one vid_renderer names (FIX432).
+ *
  * =======================================================================
  */
 
@@ -363,4 +366,117 @@ TEST(perfdisplay_next_cycles)
 	Cvar_Set("metal_hud", "1");
 	Cvar_SetValue(cl_showfps->name, 3);
 	perf_step(0, 0);
+}
+
+/*
+ * FIX432: the renderer that runs decides, not vid_renderer, which may name
+ * another one: a static build keeps an archived name, and any build has it
+ * between a change of vid_renderer and the vid_restart.
+ */
+static void
+run_renderer(const char *running, const char *wanted)
+{
+	stub_client_cvars();
+	Cvar_Set(vid_renderer->name, wanted);   /* the pointer; the stubs give it another name */
+	Cvar_Set("vid_renderer", wanted);
+	Q_strlcpy(vid_loaded_renderer, running, sizeof(vid_loaded_renderer));
+}
+
+#define BORDER_FRAMES 4
+
+/* The whole screen is touched once, then BORDER_FRAMES frames with the view at half size; what each tiles. */
+static void
+border_frames(const char *running, const char *wanted, stub_calls_t frames[BORDER_FRAMES])
+{
+	int i;
+
+	run_renderer(running, wanted);
+	Cvar_Set("viewsize", "50");
+	SCR_DirtyScreen();
+
+	for (i = 0; i < BORDER_FRAMES; i++)
+	{
+		update_once();
+		frames[i] = stub_calls;
+	}
+
+	Cvar_Set("viewsize", "100");
+	run_renderer("", "0");
+}
+
+static void
+border_same(const char *running, const char *wanted)
+{
+	stub_calls_t want[BORDER_FRAMES], got[BORDER_FRAMES];
+	int i;
+
+	border_frames(running, running, want);
+	border_frames(running, wanted, got);
+
+	for (i = 0; i < BORDER_FRAMES; i++)
+	{
+		if (got[i].tiles != want[i].tiles ||
+			memcmp(got[i].tile, want[i].tile, sizeof(want[i].tile)) != 0)
+		{
+			t_fail(__FILE__, __LINE__, "%s runs, vid_renderer %s: frame %d has another border than with vid_renderer %s (%d pieces, %d)",
+				running, wanted, i, running, got[i].tiles, want[i].tiles);
+		}
+	}
+}
+
+TEST(border_follows_the_renderer_that_runs)
+{
+	border_same("metal", "soft");
+	border_same("gl1", "soft");
+	border_same("gl3", "soft");
+	border_same("metal", "vk");
+	border_same("soft", "metal");
+	border_same("soft", "gl3");
+}
+
+/* What each kind of renderer gets, as before: soft only the part touched in the last three frames, the others all of it. */
+TEST(border_of_each_renderer)
+{
+	static const int whole[4][4] = {
+		{ 160, 0, 320, 120 }, { 160, 360, 320, 480 }, { 0, 0, 160, 480 }, { 480, 0, 640, 480 }
+	};
+	static const int touched[4][4] = {
+		{ 0, 0, 640, 120 }, { 0, 360, 640, 120 }, { 0, 120, 160, 240 }, { 480, 120, 160, 240 }
+	};
+	stub_calls_t frames[BORDER_FRAMES];
+	int i;
+
+	border_frames("metal", "metal", frames);
+
+	for (i = 0; i < BORDER_FRAMES; i++)
+	{
+		T_EQ_INT(frames[i].tiles, 4);
+		T_CHECK(memcmp(frames[i].tile, whole, sizeof(whole)) == 0);
+	}
+
+	border_frames("soft", "soft", frames);
+
+	for (i = 0; i < 3; i++)
+	{
+		T_EQ_INT(frames[i].tiles, 4);
+		T_CHECK(memcmp(frames[i].tile, touched, sizeof(touched)) == 0);
+	}
+
+	T_EQ_INT(frames[3].tiles, 0);
+}
+
+/* The Metal HUD can be reached while ref_metal runs, and only then. */
+TEST(perfdisplay_next_follows_the_renderer_that_runs)
+{
+	run_renderer("metal", "gl3");
+	Cvar_SetValue(cl_showfps->name, 3);
+	Cvar_Set("metal_hud", "0");
+	perf_step(0, 1);
+	perf_step(0, 0);
+
+	run_renderer("gl3", "metal");
+	Cvar_SetValue(cl_showfps->name, 3);
+	perf_step(0, 0);
+
+	run_renderer("", "0");
 }
