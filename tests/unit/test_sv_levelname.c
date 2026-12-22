@@ -30,6 +30,7 @@
 #define _GNU_SOURCE     /* RTLD_NEXT */
 #endif
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -1081,22 +1082,44 @@ t434_save_child(void *arg)
 	printf("t273 end\n");
 }
 
+/* The open descriptors that are not sockets: a load opens each server socket
+   that is not open yet, as when another process had the port. */
+static int
+t434_open_files(void)
+{
+	DIR *d = opendir("/dev/fd");
+	struct dirent *e;
+	struct stat st;
+	int n = 0;
+
+	T_REQUIRE(d != NULL);
+
+	while ((e = readdir(d)) != NULL)
+	{
+		if ((e->d_name[0] != '.') && (fstat(atoi(e->d_name), &st) == 0) &&
+			!S_ISSOCK(st.st_mode))
+		{
+			n++;
+		}
+	}
+
+	closedir(d);
+	return n;
+}
+
 /* `load t434cut`, then a load of the whole save */
 static void
 t434_load_child(void *arg)
 {
-	int before, after;
+	int before;
 
 	t273_server();
 	t273_ge->ReadLevel = t434_read_level;
 	NET_Config(true); /* its sockets stay open */
-	before = dup(STDOUT_FILENO);
-	close(before);
+	before = t434_open_files();
 	t272_exec("load t434cut");
 	printf("t434 state %d\n", (int)Com_ServerState());
-	after = dup(STDOUT_FILENO);
-	close(after);
-	T_EQ_INT(after, before);
+	T_EQ_INT(t434_open_files(), before);
 	t272_exec("load t434ok");
 	printf("t434 then %d\n", (int)Com_ServerState());
 	printf("t273 end\n");
