@@ -30,6 +30,7 @@
 extern game_export_t *ge; /* sv_game.c */
 qboolean SV_CopySaveGame(char *src, char *dst); /* sv_save.c */
 int t272_build_map(byte *buf, const char *ents, int axis); /* test_sv_levelname.c */
+void t272_client_buffer(void); /* the same */
 
 #define T450_RUNS 2 /* ss_game of server.h */
 
@@ -82,18 +83,35 @@ t450_exec(const char *cmd)
 	t_rearm_abortframe();
 }
 
-/* A player joins, plays a second, dies, and plays on where they respawn,
-   and uses the inventory in both lives. */
 static void
-t450_play(void)
+t450_join(void)
 {
 	char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
 	edict_t *ent = &ge->edicts[1];
-	usercmd_t cmd = {0};
-	int i;
 
+	t272_client_buffer();
 	T_CHECK(ge->ClientConnect(ent, userinfo));
 	ge->ClientBegin(ent);
+}
+
+/* The next level, to which the player takes what they have. It is the same
+   map, so the game also reads the level it has just left. */
+static void
+t450_next_level(void)
+{
+	t450_exec("gamemap t450");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	ge->ClientBegin(&ge->edicts[1]);
+}
+
+/* The player plays a second, dies, and plays on where they respawn, and uses
+   the inventory and talks in both lives. */
+static void
+t450_play(void)
+{
+	edict_t *ent = &ge->edicts[1];
+	usercmd_t cmd = {0};
+	int i;
 
 	for (i = 0; i < 30; i++)
 	{
@@ -108,6 +126,8 @@ t450_play(void)
 			Cmd_TokenizeString("invnext", false);
 			ge->ClientCommand(ent);
 			Cmd_TokenizeString("invuse", false);
+			ge->ClientCommand(ent);
+			Cmd_TokenizeString("say hi", false);
 			ge->ClientCommand(ent);
 		}
 
@@ -127,6 +147,7 @@ t450_save_child(void *arg)
 	Cvar_ForceSet("singleplayer", "0");
 	t450_exec("map t450");
 	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	t450_join();
 	t450_play();
 	t450_exec("save t450ok");
 	printf("t450 end\n");
@@ -144,12 +165,23 @@ t450_load_child(void *arg)
 		/* whether a pointer of another process ends the game
 		   depends on where the entities are */
 		T_CHECK(ge->edicts[1].client->chase_target == NULL);
+		t450_join();
+		t450_play();
+		t450_next_level();
+		t450_play();
+
+		/* a respawn replaces what the player had, so
+		   go to the next level without one too */
+		t450_exec("load t450bad");
+		t450_join();
+		t450_next_level();
 		t450_play();
 		printf("t450 played\n");
 	}
 
 	t450_exec("load t450ok");
 	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	t450_join();
 	t450_play();
 	printf("t450 end\n");
 }
@@ -252,6 +284,24 @@ t450_class(const char *name)
 	return at;
 }
 
+/* The number of the last item: the game gives the engine the name of each,
+   and the engine saves its config strings in front of the .sv2. */
+static int
+t450_last_item(void)
+{
+	int i = MAX_ITEMS - 1;
+
+	t450_read("t450.sv2");
+	T_REQUIRE(t450_size > (CS_ITEMS + MAX_ITEMS) * MAX_QPATH);
+
+	while ((i > 0) && !t450_buf[(CS_ITEMS + i) * MAX_QPATH])
+	{
+		i--;
+	}
+
+	return i;
+}
+
 /* the whole save with one int of a file changed, in the slot t450bad */
 static void
 t450_change(const char *file, int at, int value)
@@ -338,34 +388,34 @@ t450_save(void)
    its range. */
 TEST(savegame_changed_value_refused)
 {
-	static const struct
-	{
-		const char *name;
-		int at;
-		int value;
-		const char *what; /* NULL: loads, and is not used */
-	} clients[] = {
-		{"pers.weapon", T450_CLIENT(pers.weapon), 1000, "pers.weapon"},
-		{"pers.weapon", T450_CLIENT(pers.weapon), -2, "pers.weapon"},
-		{"selected_item", T450_CLIENT(pers.selected_item), 1000, "selected item"},
-		{"selected_item", T450_CLIENT(pers.selected_item), -2, "selected item"},
-		{"coop selected_item", T450_CLIENT(resp.coop_respawn.selected_item), 1000, "selected item"},
-		{"coop selected_item", T450_CLIENT(resp.coop_respawn.selected_item), -2, "selected item"},
-		{"selected_item", T450_CLIENT(pers.selected_item), -1, NULL},
-		{"coop weapon", T450_CLIENT(resp.coop_respawn.weapon), -1, NULL},
-		{"chase_target", T450_CLIENT(chase_target), 0x1000, NULL},
-	};
 	const int lvl = sizeof(int), two = 2;
-	int i, first, second, last;
+	int first, second, last, item;
 
 	t450_save();
+	item = t450_last_item();
 	t450_read("game.ssv");
 
-	for (i = 0; i < (int)ARRLEN(clients); i++)
-	{
-		t450_change("game.ssv", clients[i].at, clients[i].value);
-		t450_load(clients[i].name, clients[i].value, clients[i].what);
-	}
+#define CLIENT(name, field, value, what) \
+	do { t450_change("game.ssv", T450_CLIENT(field), (value)); \
+		t450_load((name), (value), (what)); } while (0)
+
+	CLIENT("pers.weapon", pers.weapon, item + 1, "pers.weapon");
+	CLIENT("pers.weapon", pers.weapon, -2, "pers.weapon");
+	CLIENT("selected_item", pers.selected_item, item + 1, "selected item");
+	CLIENT("selected_item", pers.selected_item, -2, "selected item");
+	CLIENT("coop selected_item", resp.coop_respawn.selected_item, item + 1, "selected item");
+	CLIENT("coop selected_item", resp.coop_respawn.selected_item, -2, "selected item");
+
+	/* loads, and plays without it */
+	CLIENT("pers.weapon", pers.weapon, -1, NULL);
+	CLIENT("not a weapon", pers.weapon, item, NULL);
+	CLIENT("coop weapon", resp.coop_respawn.weapon, -1, NULL);
+	CLIENT("selected_item", pers.selected_item, -1, NULL);
+	CLIENT("coop selected_item", resp.coop_respawn.selected_item, -1, NULL);
+	CLIENT("chase_target", chase_target, 0x1000, NULL);
+	CLIENT("flood_whenhead", flood_whenhead, -2000000000, NULL);
+	CLIENT("ammo_index", ammo_index, -2000000000, NULL);
+#undef CLIENT
 
 	t450_read("t450.sav");
 
@@ -392,7 +442,7 @@ TEST(savegame_changed_value_refused)
 	ENT("mmove", monsterinfo.currentmove, -1, "name length");
 	ENT("link", teammaster, 1024, "teammaster");
 	ENT("link", teammaster, -2, "teammaster");
-	ENT("item", item, 1000, "item");
+	ENT("item", item, item + 1, "item");
 	ENT("item", item, -2, "item");
 	ENT("a ring", teamchain, t450_int(t450_with(FOFS(teamchain))), "teamchain");
 	ENT("a ring", chain, t450_int(t450_with(FOFS(chain))), "chain");
