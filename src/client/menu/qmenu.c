@@ -476,8 +476,9 @@ Menu_Layout(menuframework_s *menu)
 
 /*
  * Places the menu again if the window or the menu scale is not the one it
- * was placed for: a device turned or folded, a window resized, r_menuscale
- * set (FIX207). Only places change, so what the player chose or typed stays.
+ * was placed for (FIX207): a device turned or folded, a vid_restart at
+ * another size (no desktop window is resized by hand), r_menuscale set.
+ * Only places change, so what the player chose or typed stays.
  */
 void
 Menu_FollowWindow(menuframework_s *menu)

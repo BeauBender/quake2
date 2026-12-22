@@ -35,8 +35,9 @@ static char fake_comment[32];
 static cvar_t cvar = { .name = "", .string = "" };
 static char command[256], removed[256];
 
-static float scale_now = SCALE;
-float SCR_GetMenuScale(void) { return scale_now; }
+/* SCR_GetMenuScale is cl_screen.c's own (check-video-menu.sh cuts it out), by this value */
+static cvar_t menuscale = { .name = "r_menuscale", .string = "", .value = SCALE };
+cvar_t *r_menuscale = &menuscale;
 /* FIX207: the sounds, commands, cvar writes and file accesses since the test set it to 0 (menukey_stubs.c too) */
 int effects;
 static int saved_archived; /* TASK354: vid_preset_saved registered with CVAR_ARCHIVE */
@@ -836,9 +837,9 @@ test_init_keeps_preset_save(void)
 }
 
 /*
- * A turn of the device (or a fold, a window resized, r_menuscale set) with a
- * menu open, FIX207: the menu is drawn as if it had been opened at the new
- * size, and the player keeps what was chosen and typed.
+ * A turn of the device (or a fold, a vid_restart at another size, a new
+ * r_menuscale) with a menu open, FIX207: the menu is drawn as if it had been
+ * opened at the new size, and the player keeps what was chosen and typed.
  */
 typedef struct { int w, h; float scale; } screen_t;
 
@@ -859,7 +860,7 @@ Screen(const screen_t *s)
 {
 	viddef.width = s->w;
 	viddef.height = s->h;
-	scale_now = s->scale;
+	menuscale.value = s->scale;
 }
 
 static void
@@ -1122,9 +1123,83 @@ test_turn_with_a_menu_open(void)
 	CHECK(on && (on == (int)strlen(drawn)));
 	M_ForceMenuOff();
 	viddef = was;
-	scale_now = SCALE;
+	menuscale.value = SCALE;
 	cls.realtime = 5000;
 	menukeyitem_bind = false;
+}
+
+/*
+ * FIX458: where the menus with a layout function of their own stand on an
+ * iPhone 17 in landscape. Opening one and following a turn share that
+ * function, so the test above compares it with itself; these numbers are the
+ * code's from before there was one. A row: the function, what opens the
+ * menu, the menu's place, then its items' places in their order.
+ */
+static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
+	{"MainMenu_Layout", M_Menu_Main_f,
+		"0,60: 30,81 30,118 335,91 335,131 335,171 335,211 335,251"},
+	{"Multiplayer_Layout", M_Menu_Multiplayer_f,
+		"933,171: 0,0 0,10 0,20 0,30"},
+	{"Stick_Layout", M_Menu_Stick_f,
+		"1125,112: 0,0 144,22 0,36 0,46 0,56 144,78 0,92 0,102 0,112 144,134 0,148"},
+	{"Gyro_Layout", M_Menu_Gyro_f,
+		"1125,113: 0,0 0,10 0,20 0,40 0,50 0,70 0,80 0,100 176,120 176,130 0,145"},
+	{"Options_Layout", M_Menu_Options_f,
+		"1125,133: 0,0 0,10 0,20 0,30 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,130 0,140 0,150 0,160 0,170"},
+	{"LoadGame_Layout", M_Menu_LoadGame_f,
+		"765,133: 0,0 0,20 0,30 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,140 0,150"},
+	{"SaveGame_Layout", M_Menu_SaveGame_f,
+		"765,133: 0,0 0,20 0,30 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,140 0,150"},
+	{"JoinServer_Layout", M_Menu_JoinServer_f,
+		"765,131: 0,0 240,30 0,10 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110"},
+	{"StartServer_Layout", M_Menu_StartServer_f,
+		"1125,112: 0,18 0,38 0,56 0,74 0,92 0,110 72,128 72,148"},
+	{"DownloadOptions_Layout", M_Menu_DownloadOptions_f,
+		"1125,151: 144,0 0,20 0,40 0,50 0,60 0,70"},
+	{"AddressBook_Layout", M_Menu_AddressBook_f,
+		"699,133: 0,0 0,18 0,36 0,54 0,72 0,90 0,108 0,126 0,144"},
+	{"PlayerConfig_Layout", M_Menu_PlayerConfig_f,
+		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
+};
+
+/* after the test above, which has filled the lists that these menus read */
+static void
+test_places_of_the_items(void)
+{
+	char rows[1024] = " ";
+
+	for (size_t i = 0; i < ARRLEN(stands); i++)
+	{
+		static places_t drawing;
+		char got[512];
+		const menuframework_s *m = OpenAt(&turns[0][1], stands[i].open, &drawing);
+		int n = snprintf(got, sizeof(got), "%d,%d:", m->x, m->y);
+
+		for (int k = 0; k < m->nitems; k++)
+		{
+			const menucommon_s *c = m->items[k];
+
+			n += snprintf(got + n, sizeof(got) - n, " %d,%d", c->x, c->y);
+		}
+
+		CHECK(!strcmp(got, stands[i].places));
+
+		if (strcmp(got, stands[i].places))
+		{
+			printf("  %s: \"%s\"\n", stands[i].layout, got);
+		}
+
+		snprintf(rows + strlen(rows), sizeof(rows) - strlen(rows), "%s ", stands[i].layout);
+		M_ForceMenuOff();
+	}
+
+	/* LAYOUTS: the layout functions that the menu code sets, from the source (the script), each with its row here */
+	if (strcmp(rows, " " LAYOUTS " "))
+	{
+		printf("  layout functions: %s\n  rows:            %s\n", LAYOUTS, rows);
+	}
+
+	CHECK(!strcmp(rows, " " LAYOUTS " "));
 }
 
 /*
@@ -1265,7 +1340,7 @@ test_turn_with_the_pad_over_a_menu(void)
 
 	M_ForceMenuOff();
 	viddef = was;
-	scale_now = SCALE;
+	menuscale.value = SCALE;
 }
 
 /* ---- TASK358: a finger's tap, on iPhone and iPad ---- */
@@ -1370,17 +1445,18 @@ FingerUp(int id)
 static void
 ItemAt(const menuframework_s *m, int i, float *x, float *y)
 {
+	const float scale = SCR_GetMenuScale();
 	const menucommon_s *c = m->items[i];
 
 	if (c->type == MTYPE_BITMAP)
 	{
-		*x = (c->x + ((const menubitmap_s *)c)->width / 2) * scale_now;
-		*y = (c->y + ((const menubitmap_s *)c)->height / 2) * scale_now;
+		*x = (c->x + ((const menubitmap_s *)c)->width / 2) * scale;
+		*y = (c->y + ((const menubitmap_s *)c)->height / 2) * scale;
 		return;
 	}
 
-	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * scale_now + 4 * scale_now;
-	*y = (m->y + c->y + 4) * scale_now;
+	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * scale + 4 * scale;
+	*y = (m->y + c->y + 4) * scale;
 }
 
 static qboolean
@@ -1998,18 +2074,56 @@ test_tap_scale_changed(void)
 	M_Menu_Options_f();
 	ItemAt(&s_options_menu, 5, &x, &y);
 	FingerDown(1, x, y);
-	scale_now = SCALE * 0.75f;
+	menuscale.value = SCALE * 0.75f;
 	CHECK(!FingerUp(1) && !set_calls);
 
 	/* and back, with a frame in between */
 	FingerDown(1, x, y);
-	scale_now = SCALE;
+	menuscale.value = SCALE;
 	M_Draw();
-	scale_now = SCALE * 0.75f;
+	menuscale.value = SCALE * 0.75f;
 	CHECK(!FingerUp(1) && !set_calls && M_GetActiveMenu() == &s_options_menu);
-	scale_now = SCALE;
+	menuscale.value = SCALE;
 	CHECK(TapItem(&s_options_menu, 5) && set_calls == 1 && !strcmp(set_name, "cl_run"));
 	M_ForceMenuOff();
+}
+
+/* FIX458: a menu scale that is no number, or infinite, as a config or a server can set it, is 1: the menu stands as
+   it does then, and a tap selects the item under it */
+static void
+test_tap_scale_not_finite(void)
+{
+	static const float values[] = { NAN, INFINITY, -INFINITY };
+	static places_t wanted, got;
+	menuframework_s *const m = &s_multiplayer_menu;
+
+	for (int g = 0; g < NGLASSES; g++)
+	{
+		OnGlass(&glasses[g]);
+		menuscale.value = 1;
+		M_Menu_Multiplayer_f();
+		m->cursor = 0;
+		Frame(&wanted);
+		M_ForceMenuOff();
+
+		for (size_t v = 0; v < ARRLEN(values); v++)
+		{
+			for (int i = 0; i < m->nitems; i++)
+			{
+				/* open when the value is set, or opened after it */
+				menuscale.value = (i & 1) ? values[v] : SCALE;
+				M_Menu_Multiplayer_f();
+				menuscale.value = values[v];
+				m->cursor = 0;
+				Frame(&got);
+				CHECK(SamePlaces(&got, &wanted));
+				CHECK(TapItem(m, i) && m->cursor == i);
+				M_ForceMenuOff();
+			}
+		}
+	}
+
+	menuscale.value = SCALE;
 }
 
 /* the window of FIX207's table, turned to with the fingers where they are; fixed is an r_menuscale of the player's */
@@ -2022,7 +2136,7 @@ TurnGlass(const held_t *h, qboolean fixed)
 		h->w - h->safe.x - h->safe.w, h->h - h->safe.y - h->safe.h };
 	glass = &turned;
 	Screen(&h->s);
-	scale_now = fixed ? 1 : h->s.scale;
+	menuscale.value = fixed ? 1 : h->s.scale;
 }
 
 /*
@@ -2096,7 +2210,7 @@ test_tap_turned(void)
 		}
 	}
 
-	scale_now = SCALE;
+	menuscale.value = SCALE;
 }
 
 /* two fingers: a tap beside a held control, and two taps, of which one opens a page */
@@ -2161,6 +2275,7 @@ test_taps(void)
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
 	test_tap_turned();
+	test_tap_scale_not_finite();
 	test_tap_two_fingers();
 	viddef = was;
 
@@ -2201,6 +2316,7 @@ main(void)
 	test_upscale_fetch_line();
 	test_init_keeps_preset_save();
 	test_turn_with_a_menu_open();
+	test_places_of_the_items();
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
 

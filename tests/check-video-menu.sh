@@ -13,7 +13,9 @@
 # a press at a place answers there (TASK175): the delete question is yes only
 # on the save it is about, a popup closes, a waiting key binding takes the
 # button, and a press with no place is Enter; that an open menu follows a turn
-# of the window (FIX207), with the real touch.c's controls over it; and what a
+# of the window (FIX207), with the real touch.c's controls over it; where the
+# items of each menu with a layout function stand, as numbers, and that a menu
+# scale which is no number is the smallest one (FIX458); and what a
 # finger's tap does (TASK358), through touch.c too: the item drawn under it, in
 # landscape and in portrait with safe-area insets; no key bound, no place kept,
 # and nothing from a finger that was down before a frame had shown what it
@@ -91,14 +93,27 @@ fi
 # TASK175: menu.c, which the two above do not link; its stubs repeat no type, so they are built without warnings.
 # TASK358: with videomenu.c, whose items a tap arms. Two of its names are other ones here, for the test has stubs of
 # them that count
+# FIX458: the test has a row of places for each layout function that a menu is given, by these names
+layouts=$(sed -n 's/.*[.>]layout = \([A-Za-z_0-9]*\);.*/\1/p' src/client/menu/*.c | tr '\n' ' ')
+# FIX458: the menu scale is the engine's own rule. The rest of cl_screen.c needs the whole client, so its functions are
+# cut out by name
+{
+	printf '#include "src/client/header/client.h"\nstatic const qboolean scr_initialized = true;\n'
+	printf 'extern cvar_t *r_menuscale;\n'
+	awk '/^SCR_(ClampScale|GetDefaultScale|CvarScale|GetMenuScale)\(/ { print type; on = 1 }
+		on { print }
+		/^}/ { on = 0 }
+		{ type = $0 }' src/client/cl_screen.c
+} > "${tmp:?}/menukey_scale.c"
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
-if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -c -o "${tmp:?}/menukey_test.o" \
-	tests/menu/menukey_test.c &&
+if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
+	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&
 	$cc -w -fno-builtin -c -o "${tmp:?}/menukey_stubs.o" tests/menu/menukey_stubs.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DM_Menu_Video_f=Video_Open \
 	-DM_Menu_OptimizeResult_f=Video_Result -c -o "${tmp:?}/menukey_video.o" src/client/menu/videomenu.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
-	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" "${tmp:?}/menukey_video.o" src/client/menu/qmenu.c \
+	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" "${tmp:?}/menukey_video.o" "${tmp:?}/menukey_scale.c" \
+	src/client/menu/qmenu.c \
 	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c src/client/input/touch.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test of menu.c does not build"

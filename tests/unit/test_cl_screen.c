@@ -20,6 +20,9 @@
  *   a longer line is drawn in pieces, never past the buffer. DrawHUDString
  *   is its public caller. The address sanitizer reports the overflow.
  *
+ * And the scale of the HUD, the console and the menu for a value that is no
+ * number (FIX458).
+ *
  * =======================================================================
  */
 
@@ -363,4 +366,62 @@ TEST(perfdisplay_next_cycles)
 	Cvar_Set("metal_hud", "1");
 	Cvar_SetValue(cl_showfps->name, 3);
 	perf_step(0, 0);
+}
+
+/*
+ * FIX458: the scale of the menu, the HUD and the console, as a config or a
+ * server's line sets it. SCR_ClampScale holds each number, but no comparison
+ * holds a NaN, and the three cast the scale to an int.
+ */
+static void
+t_scales(const char *value, float hud, float con_s, float menu)
+{
+	Cvar_Set("r_hudscale", (char *)value);
+	Cvar_Set("r_consolescale", (char *)value);
+	Cvar_Set("r_menuscale", (char *)value);
+	T_EQ_FLT(SCR_GetHUDScale(), hud);
+	T_EQ_FLT(SCR_GetConsoleScale(), con_s);
+	T_EQ_FLT(SCR_GetMenuScale(), menu);
+}
+
+/* no number, or infinite: the smallest scale, where -1 gives 2 and the largest is 4 */
+TEST(scale_not_finite_is_the_smallest)
+{
+	static const char *values[] = {"nan", "-nan", "inf", "-inf"};
+	size_t i;
+
+	stub_client_cvars();
+	viddef.width = 1280;
+	viddef.height = 960;
+
+	for (i = 0; i < sizeof(values) / sizeof(values[0]); i++)
+	{
+		t_scales(values[i], 1, 1, 1);
+	}
+
+	t_scales("-1", 2, 2, 2);
+	memset(&viddef, 0, sizeof(viddef));
+}
+
+/* each finite scale is what it was before FIX458, whose code gave these numbers; HUD 0 hides it */
+TEST(scale_finite_is_unchanged)
+{
+	stub_client_cvars();
+	viddef.width = 1280;
+	viddef.height = 960;
+	t_scales("-0.5", 2, 2, 2);
+	t_scales("0", 0, 1, 1);
+	t_scales("0.5", 1, 1, 1);
+	t_scales("1", 1, 1, 1);
+	t_scales("2.75", 2.75f, 2.75f, 2.75f);
+	t_scales("1000", 4, 4, 4);
+	t_scales("1e30", 4, 4, 4);
+
+	/* smaller than 320x240, where the bounds are below 1 */
+	viddef.width = 200;
+	viddef.height = 100;
+	t_scales("0", 0, 1, 1);
+	t_scales("2.75", 1, 1, 1);
+	t_scales("-1", 1, 1, 1);
+	memset(&viddef, 0, sizeof(viddef));
 }
