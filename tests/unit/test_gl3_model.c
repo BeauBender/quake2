@@ -183,6 +183,11 @@ TEST(gl3_model_gives_a_face_the_light_map_size_of_the_light_tool)
 	fb_size_cases();
 }
 
+TEST(gl3_model_gives_a_face_without_a_finite_range_no_size)
+{
+	fb_endless_cases();
+}
+
 TEST(gl3_model_loads_turned_faces_a_light_tool_rounded_otherwise)
 {
 	fb_turned_cases();

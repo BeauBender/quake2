@@ -27,6 +27,7 @@
 #define YQ2_TESTS_UNIT_FACEBOUNDS_H
 
 #include <limits.h>
+#include <math.h>
 
 enum { FB_FACES = 64, FB_SURFEDGES = 128, FB_LIGHT = 512, FB_KINDS = 4 };
 
@@ -286,9 +287,9 @@ fb_light_cases(void)
 
 /*
  * Turned faces with the texture along their edges, from a rotated brush.
- * Each is the last lit face of a lump that a light tool wrote with the
- * sum in double, as q2tools-220 and ericw-tools do; the loaders' sum, id's
- * float (Mod_TexRange), gives it larger extents.
+ * Each is the last lit face of a lump that a light tool wrote with a wider
+ * sum rounded once to float, as q2tools-220 and ericw-tools do; the
+ * loaders' sum, id's float (Mod_TexRange), gives it larger extents.
  */
 static void
 fb_turned_cases(void)
@@ -300,23 +301,24 @@ fb_turned_cases(void)
 	static const float turnedvecs[2][4] = {
 		{0.939692616f, 0.342020154f, 0, 253.866241f}, {-0.342020154f, 0.939692616f, 0, -981.651794f}
 	};
-	/* the first axis is larger at both ends: the tool has 5 x 4 samples, the loader 7 x 4 */
+	/* the first axis is larger at both ends: the tool has 5 x 10 samples, the loader 7 x 10 */
 	static const float bothends[4][3] = {
-		{648, 24, 0}, {674.031128f, 82.4669113f, 0}, {630.180969f, 101.990265f, 0}, {604.149841f, 43.5233574f, 0}
+		{304, -216, 0}, {353.737335f, -175.723495f, 0}, {273.184326f, -76.2488098f, 0}, {223.446991f, -116.525314f, 0}
 	};
 	static const float bothvecs[2][4] = {
-		{0.406736642f, 0.91354543f, 0, -237.490433f}, {-0.91354543f, 0.406736642f, 0, 678.215759f}
+		{0.777145982f, 0.629320383f, 0, -100.319176f}, {-0.629320383f, 0.777145982f, 0, 359.176941f}
 	};
 	static const fb_kind_t one = {0, 4, 1, 0, 0};
-	static const fb_kind_t four = {0, 4, MAXLIGHTMAPS, 0, 0};
+	static const fb_kind_t three = {0, 4, 3, 0, 0};
 
 	fb_build(&one, 1, 3 * 5 * 4);
 	fb_shape(turned, turnedvecs);
 	fb_built_loads(&one, 1);
 
-	fb_build(&four, 1, 4 * 3 * 5 * 4);
+	/* a run of 7 x 10 fits only with 32 units less, so half the slack refuses the map */
+	fb_build(&three, 1, 3 * 3 * 5 * 10);
 	fb_shape(bothends, bothvecs);
-	fb_built_loads(&four, 1);
+	fb_built_loads(&three, 1);
 }
 
 /*
@@ -371,6 +373,43 @@ fb_size_cases(void)
 		T_EQ_INT(surf->texturemins[0], faces[i].mins[0]);
 		T_EQ_INT(surf->texturemins[1], faces[i].mins[1]);
 		fb_free();
+	}
+}
+
+/*
+ * A face with no range on an axis that a light map can have: NaN and
+ * infinity, and a coordinate that is finite and beyond what the loader
+ * computes with. No tool writes one, and a map from a server can hold
+ * one. It gets no size on that axis (soft raises 0 to 16), and its size
+ * on the other axis is the one it has.
+ */
+static void
+fb_endless_cases(void)
+{
+	static const float corners[4][3] = {{0, 0, 0}, {64, 0, 0}, {64, 64, 0}, {0, 64, 0}};
+	static const float offsets[] = {NAN, INFINITY, -INFINITY, 2147483520, -2147483520};
+	static const fb_kind_t one = {0, 4, 1, 0, 0};
+	int i, axis;
+
+	for (i = 0; i < (int)ARRLEN(offsets); i++)
+	{
+		for (axis = 0; axis < 2; axis++)
+		{
+			float vecs[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}};
+			const msurface_t *surf;
+
+			vecs[axis][3] = offsets[i];
+			fb_build(&one, 1, 3 * 5 * 5);
+			fb_shape(corners, vecs);
+			Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len);
+			Hunk_End();
+			surf = &mod_known[0].surfaces[0];
+			T_CHECK(surf->extents[axis] == 0 || surf->extents[axis] == 16);
+			T_EQ_INT(surf->texturemins[axis], 0);
+			T_EQ_INT(surf->extents[1 - axis], 64);
+			T_EQ_INT(surf->texturemins[1 - axis], 0);
+			fb_free();
+		}
 	}
 }
 

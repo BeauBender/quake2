@@ -527,7 +527,10 @@ Mod_LoadSubmodels(model_t *loadmodel, byte *mod_base, lump_t *l)
 	}
 }
 
-/* from gl1_model.c: fills in s->texturemins[] and s->extents[] (the edges are checked) */
+/*
+ * fills in s->texturemins[] and s->extents[] with the range that gl1, gl3
+ * and soft use (Mod_TexRange; the edges are checked)
+ */
 static void
 Mod_CalcSurfaceExtents(model_t *loadmodel, msurface_t *s)
 {

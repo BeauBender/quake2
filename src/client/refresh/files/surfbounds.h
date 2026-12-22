@@ -102,6 +102,19 @@ Mod_SurfaceExtents(const int *surfedges, int numedges, const medge_t *edges,
 
 		Mod_TexRange(surfedges, numedges, edges, vertexes, tex->vecs[i], &min, &max);
 
+		/*
+		 * No tool writes a face without a finite range, and a map from
+		 * a server can hold one: NaN leaves the range empty, and
+		 * infinity or a coordinate beyond the start values leaves it
+		 * open or upside down. It gets no size. A made-up one would
+		 * drop the map in soft and can end the program in gl3's light
+		 * maps, and the ints below need not hold it.
+		 */
+		if (!((-1000000000 <= min) && (min <= max) && (max <= 1000000000)))
+		{
+			min = max = 0;
+		}
+
 		bmin = floor(min / 16);
 		bmax = ceil(max / 16);
 
