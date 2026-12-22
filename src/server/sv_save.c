@@ -528,6 +528,40 @@ SV_StartSavedGame(qboolean oneclient)
 	Sys_SetWorkDir(workdir);
 }
 
+/*
+ * A save name is one directory under save/. Allowlist: non-empty, only
+ * [A-Za-z0-9_-], shorter than MAX_QPATH. This refuses "", "." and any
+ * path separator.
+ */
+qboolean
+SV_SaveNameValid(const char *name)
+{
+	size_t i;
+
+	if (!name[0])
+	{
+		return false;
+	}
+
+	for (i = 0; name[i]; i++)
+	{
+		const char c = name[i];
+
+		if (i >= MAX_QPATH - 1)
+		{
+			return false;
+		}
+
+		if (!(((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
+			  ((c >= '0') && (c <= '9')) || (c == '_') || (c == '-')))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void
 SV_Loadgame_f(void)
 {
@@ -544,15 +578,15 @@ SV_Loadgame_f(void)
 		return;
 	}
 
-	Com_Printf("Loading game...\n");
-
 	dir = Cmd_Argv(1);
 
-	if (strstr(dir, "..") || strstr(dir, "/") || strstr(dir, "\\"))
+	if (!SV_SaveNameValid(dir))
 	{
 		Com_Printf("Bad savedir.\n");
 		return;
 	}
+
+	Com_Printf("Loading game...\n");
 
 	/* make sure the server.ssv file exists */
 	state = SV_ReadServerFile(dir);
@@ -657,7 +691,7 @@ SV_Savegame_f(void)
 
 	dir = Cmd_Argv(1);
 
-	if (strstr(dir, "..") || strstr(dir, "/") || strstr(dir, "\\"))
+	if (!SV_SaveNameValid(dir))
 	{
 		Com_Printf("Bad savedir.\n");
 		return;
