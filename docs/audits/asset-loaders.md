@@ -827,8 +827,8 @@ table, which is compile-time data.
   `Get*Info` dimensions (FIX19), and the WAV sample width other than 1 or 2
   (FIX20). The short pak header read goes with FIX22, which already checks
   every other `FS_LoadPAK` read. The `LoadM32` row is a defect (D27), not
-  hardening. The remaining hardening rows (misaligned loads, unterminated
-  names, `..` in a read path) are not carded for the reasons given in the
+  hardening. The remaining hardening rows (misaligned loads outside
+  maps, unterminated names, `..` in a read path) are not carded for the reasons given in the
   bullets above; the renderer's reliance on `CMod_CheckLumps` running first
   is not carded because `CM_LoadMap` always runs first on the client and
   FIX17 adds the renderer's own index checks where they matter.
