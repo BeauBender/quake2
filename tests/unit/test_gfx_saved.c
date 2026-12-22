@@ -134,6 +134,7 @@ qboolean keydown[K_LAST];
 
 void M_PushMenu(menuframework_s *m) { gs_menu = m; }
 menuframework_s *M_GetActiveMenu(void) { return gs_menu; }
+void M_SetArmed(int *flag, int on) { *flag = on; }
 void Default_MenuDraw(menuframework_s *m) { }
 const char *Default_MenuKey(menuframework_s *m, int key) { return NULL; }
 void M_Menu_UpscaleTextures_f(void) { }
@@ -348,7 +349,7 @@ TEST(gfx_preset_from_server_text_is_not_saved)
 	gs_set(true, "r_md5", "0");
 	gs_line(true, "t_gs_bind\n");
 	T_CHECK(Key_BindingIsServer('g'));
-	Key_AddBindingText('g', "t_gs_apply\n");
+	Key_AddBindingText('g', "t_gs_apply");
 	Cbuf_Execute();
 	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.5");
 	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);

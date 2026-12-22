@@ -373,15 +373,24 @@ void Cbuf_Init(void);
 void Cbuf_AddText(const char *text);
 
 /* as new commands are generated from the console or keybindings, */
-/* the text is added to the end of the command buffer. */
+/* the text is added to the end of the command buffer. Text that does not */
+/* fit is refused as a whole, with a message. */
+
+void Cbuf_AddLine(const char *text);
+
+/* Cbuf_AddText for the text of one line and its line end: both or neither */
+/* go into a full buffer. A caller that has a line in pieces uses this, */
+/* never one call for each piece. */
 
 void Cbuf_InsertText(char *text);
 
 /* when a command wants to issue other commands immediately, the text is */
 /* inserted at the beginning of the buffer, before any remaining unexecuted */
-/* commands. */
+/* commands. If they do not all fit, the text is refused with a message and */
+/* the commands stay. */
 
 void Cbuf_AddServerText(const char *text);
+void Cbuf_AddServerLine(const char *text);
 void Cbuf_DropServerText(void);
 
 /* svc_stufftext text from a server is added at the end like */
@@ -396,10 +405,10 @@ void Cbuf_AddPlayerText(const char *text);
 
 qboolean Cbuf_ExecutingServerText(void);
 
-/* true while Cbuf_Execute runs a line that holds any of the server's */
-/* bytes: a command that refuses a server's use refuses it then. */
-/* A line's source is its own bytes', also in a Cbuf_Execute nested */
-/* inside a server line (FIX156). */
+/* true while Cbuf_Execute runs a line of the server's bytes: a command */
+/* that refuses a server's use refuses it then. No line holds bytes of */
+/* both (FIX461), and a line's source is its own bytes', also in a */
+/* Cbuf_Execute nested inside a server line (FIX156). */
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
@@ -877,7 +886,7 @@ void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
 qboolean FS_CreatePathTry(const char *path);
 qboolean FS_CreatePathTryKept(const char *path, size_t *there);
-qboolean FS_CreatePathTryNamed(const char *path);
+qboolean FS_CreatePathTryNamed(const char *path, size_t *there);
 qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
 void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);

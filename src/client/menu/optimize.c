@@ -695,6 +695,8 @@ Optimize_DemoEnd(void)
 
 		opt_probe_frames = opt_nframes;
 		Opt_ReadHints();
+		/* the renderer's answer for the map it drew last, the demo's */
+		opt_in.sun_sky = !Cvar_VariableString("r_rt_sun_sky")[0] || (Cvar_VariableValue("r_rt_sun_sky") != 0);
 		opt_in.probe_seconds = (float)(t_end - opt_frames[0]) / 1000000.0f;
 		/* the player's settings next: side A on B, as no candidate publishes it (TASK338) */
 		opt_yours = 1;
@@ -756,6 +758,13 @@ Opt_Inputs(void)
 	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
 	opt_in.player_metalfx = OptSearch_PlayerScaler(Cvar_VariableValue("r_metalfx"));
 	opt_in.player_scale = Cvar_VariableValue("r_metalfx_scale");
+	for (int i = 0; i < 4; i++)
+	{
+		opt_in.player_rt[i] = Cvar_VariableValue(OptSearch_CvarName(OPT_CV_SHADOWS + i));
+	}
+	opt_in.direct_models = Cvar_VariableValue("r_rt_direct_models");
+	opt_in.denoiser = Cvar_VariableValue("r_rt_denoiser");
+	opt_in.sun_sky = 1;   /* the probe's map says (Optimize_DemoEnd) */
 	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, headroom[0] ? (float)atof(headroom) : -1.0f,
 		(float)opt_in.presentation, Cvar_VariableValue("r_hdr"));
 	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;

@@ -994,6 +994,86 @@ TEST(optimize_menu_run_shows_its_result)
 	Restore();
 }
 
+/* FIX449: Ray traced runs its own scaler in a smaller view, so a result of a smaller view, kept, leaves the player's r_metalfx */
+TEST(optimize_ray_traced_keeps_your_scaler)
+{
+	int guard = 0;
+
+	Fresh();
+	Cvar_Get("r_presentation", "0", 0);
+	Cvar_Set("r_presentation", "3");
+	Cvar_Set("r_metalfx", "3");
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		snprintf(before[i], sizeof(before[i]), "%s", Cvar_VariableString(VidRules_PresetCvar(i, NULL)));
+	}
+	fast_when = "r_metalfx_scale=0.34;";
+	Cvar_Set("optimize_rank", "upscale resolution");
+	Cvar_Set("optimize_rounds", "10");
+	Cvar_Set("optimize_warmup", "0");
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run best");
+	while (Optimize_Running() && guard++ < 20)
+	{
+		Demo(100);
+	}
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_metalfx"), "3");
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.34");
+	Restore();
+}
+
+/* FIX474: the run reads what decides the weapon's shadow and the scaler: the player's cvars, and the demo's map for its sky */
+TEST(optimize_reads_what_decides_the_weapon_and_the_scaler)
+{
+	/* the player's AO is on (Fresh): the denoised scaler runs whatever r_metalfx is */
+	Fresh();
+	Cvar_Get("r_rt_denoiser", "1", 0);
+	Cvar_Set("r_rt_denoiser", "2");
+	Cvar_Set("optimize_rank", "upscale");
+	Cvar_Set("optimize_warmup", "0");
+	Cmd_ExecuteString("optimize run");
+	OPT_REQUIRE(Optimize_Running());
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_metalfx=0;") != NULL);
+	Cmd_ExecuteString("optimize cancel");
+
+	/* the sun alone, on a map that the probe finds without sky, is no effect: upscale's first step is tried */
+	Cvar_Set("r_rt_ao", "0");
+	Cvar_Set("r_rt_sun", "1");
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		snprintf(before[i], sizeof(before[i]), "%s", Cvar_VariableString(VidRules_PresetCvar(i, NULL)));
+	}
+	Cvar_Get("r_rt_sun_sky", "1", 0);
+	for (int sky = 1; sky >= 0; sky--)
+	{
+		Cvar_Set("r_rt_sun_sky", "1");
+		Cmd_ExecuteString("optimize run");
+		Cvar_Set("r_rt_sun_sky", sky ? "1" : "0");
+		Demo(100);   /* the probe */
+		Demo(100);   /* the player's settings */
+		OPT_REQUIRE(Optimize_Running());
+		T_EQ_INT(strstr(Cvar_VariableString("r_rt_ab"), "r_metalfx=2;") != NULL, !sky);
+		Cmd_ExecuteString("optimize cancel");
+	}
+
+	/* Ray traced with the models traced leaves the weapon out of the scene, so its shadow is no step */
+	Cvar_Get("r_presentation", "0", 0);
+	Cvar_Set("r_presentation", "3");
+	Cvar_Get("r_rt_direct_models", "1", 0);
+	Cvar_Set("optimize_rank", "rt");
+	for (int models = 0; models < 2; models++)
+	{
+		Cvar_Set("r_rt_direct_models", models ? "1" : "0");
+		Cmd_ExecuteString("optimize run");
+		OPT_REQUIRE(Optimize_Running());
+		T_EQ_INT(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_gunshadow=1;") != NULL, !models);
+		Cmd_ExecuteString("optimize cancel");
+	}
+	Restore();
+}
+
 TEST(optimize_menu_run_failed_or_cancelled_shows_why)
 {
 	vidoptres_in_t in;
