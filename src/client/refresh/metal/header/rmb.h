@@ -728,7 +728,7 @@ int rm_polyblend(const float *blend, float sw_gamma, float polyblend, float *rgb
 #define RM_LM_STYLE_END 255
 
 /*
- * gl1's Mod_CalcSurfaceExtents for one axis, bounded: the texture
+ * Mod_SurfaceExtents (files/surfbounds.h) for one axis, bounded: the texture
  * coordinate range [mins, maxs] of a surface to texturemins (floor(mins
  * / 16) * 16) and extents ((ceil(maxs / 16) - floor(mins / 16)) * 16),
  * both short in msurface_t. 1, or 0 and nothing written when either

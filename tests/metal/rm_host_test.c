@@ -2405,7 +2405,7 @@ test_world_line(void)
 /* ---- the lightmaps (N5) ------------------------------------------------------- */
 
 /*
- * gl1's Mod_CalcSurfaceExtents per axis: floor and ceil of the sixteenths,
+ * gl1's extents (Mod_SurfaceExtents) per axis: floor and ceil of the sixteenths,
  * texturemins and extents as shorts; a value that is not finite, a range
  * the wrong way round, or a result outside a short is refused.
  */
