@@ -8,11 +8,11 @@
  *
  * =======================================================================
  *
- * The one fallback from a scaler mode (r_metalfx, as rm_fx_reader.h reads
- * it) to one the GPU has (FIX439), which ref_metal runs (rm_metalfx.c:
+ * The one fallback from a scaler mode (r_metalfx through rm_fx_reader.h)
+ * to one the GPU has (FIX439), which ref_metal runs (rm_metalfx.c:
  * rm_fx_supported) and the video menu's graphics presets set
- * (src/client/menu/vidrules.c: VidRules_GfxValue). Header-only, as
- * rm_fx_reader.h is.
+ * (src/client/menu/vidrules.c: VidRules_GfxValue). Header-only, like
+ * rm_fx_reader.h.
  *
  * =======================================================================
  */

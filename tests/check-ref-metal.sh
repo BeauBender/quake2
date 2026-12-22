@@ -1342,6 +1342,7 @@ if [ -n "$fxg" ]; then
 				"$rm_dir/rm_metalfx.c" > "${tmp:?}/fxg/rm_metalfx.c" ;;
 			fallbackdrop)   # the shared fallback, changed in a copy beside the copy of rm_metalfx.c, which includes it first
 				mkdir "${tmp:?}/fxg/common"
+				cp "$rm_dir/common/rm_fx_reader.h" "${tmp:?}/fxg/common/"
 				sed 's/if (has & (1u << m))/if (has || 1)/' "$rm_dir/common/rm_fx_fallback.h" > "${tmp:?}/fxg/common/rm_fx_fallback.h" ;;
 			rtpclampdrop) sed 's/if ((mode == RM_PRES_RTPRIMARY) \&\& (!temporal || show))/if ((mode == RM_PRES_RTPRIMARY) \&\& (!temporal \&\& show))/' \
 				"$rm_dir/rm_rtgate.c" > "${tmp:?}/fxg/rm_rtgate.c" ;;
