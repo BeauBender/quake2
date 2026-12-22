@@ -725,3 +725,232 @@ TEST(sv_game_valid_line_in_two_calls_runs)
 	T_CHECK(strstr(t_console(), "refused") == NULL);
 	t274_commands(false);
 }
+
+/*
+ * FIX446: the output of a remote command goes to its sender until the
+ * command ends, also when it ends in an error. Each case is a child whose
+ * console, log and replies are read: a fatal error ends it.
+ */
+#define T446_PW "t_word"
+#define T446_FIT (SV_OUTPUTBUF_LENGTH - 1) /* the longest text of one reply */
+
+static void
+t446_replies(void)
+{
+	t_text_t got = {0};
+
+	drain_replies(&got);
+	printf("t_replies:\n%s", got.data ? got.data : "");
+	t_text_free(&got);
+}
+
+static void
+t446_error_f(void)
+{
+	Com_Printf("t_output\n");
+
+	if (!strcmp(Cmd_Argv(2), "unsendable"))
+	{
+		net_from.type = 99; /* NET_SendPacket: a fatal error */
+	}
+
+	Com_Error((int)strtol(Cmd_Argv(1), NULL, 10), "t_error_text");
+}
+
+static void
+t446_error_child(void *arg)
+{
+	extern cvar_t *logfile_active;
+	t_text_t junk = {0};
+	int i;
+
+	drain_replies(&junk);
+	t_text_free(&junk);
+	atexit(t446_replies);
+	logfile_active = Cvar_Get("logfile", "2", 0);
+	Cvar_Set("logfile", "2");
+	Cvar_Set("rcon_password", T446_PW);
+	Cmd_AddCommand("t_error", t446_error_f);
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		rcon_sends(va("rcon " T446_PW " t_error %s", (const char *)arg));
+	}
+
+	Com_Printf("t_next\n");
+
+	for (i = 0; i < SV_OUTPUTBUF_LENGTH; i++)
+	{
+		Com_Printf("t_later\n"); /* more than the buffer holds */
+	}
+}
+
+/* One case: its replies are returned, its console and log checked. */
+static const char *
+t446_error(const char *arg, int status, qboolean goes_on)
+{
+	static char out[65536];
+	char log[4096], path[MAX_OSPATH];
+	char *replies;
+	size_t len;
+	FILE *f;
+
+	T_EQ_INT(t_expect_exit(t446_error_child, (void *)arg, out, sizeof(out)), status);
+	replies = strstr(out, "t_replies:\n");
+	T_REQUIRE(replies != NULL);
+	*replies++ = 0;
+
+	Com_sprintf(path, sizeof(path), "%s/qconsole.log", FS_Gamedir());
+	f = fopen(path, "r");
+	T_REQUIRE(f != NULL);
+	len = fread(log, 1, sizeof(log) - 1, f);
+	log[len] = 0;
+	fclose(f);
+	remove(path);
+
+	T_CHECK(strstr(out, "ERROR: t_error_text\n") != NULL);
+	T_CHECK(strstr(log, "ERROR: t_error_text\n") != NULL);
+	T_CHECK(strstr(out, "t_output") == NULL);
+	T_EQ_INT(strstr(out, "\nt_next\n") != NULL, goes_on);
+	T_EQ_INT(strstr(log, "\nt_next\n") != NULL, goes_on);
+	return replies;
+}
+
+/* The sender gets the output, then the error, and nothing after it. */
+#define T446_REPLY "_replies:\n  reply: \\xff\\xff\\xff\\xffprint\\nt_output\\n" \
+	"********************\\nERROR: t_error_text\\n********************\\n\n"
+
+TEST(sv_rcon_error_ends_the_redirect)
+{
+	T_EQ_STR(t446_error(va("%i", ERR_DROP), 0, true), T446_REPLY);
+	T_EQ_STR(t446_error(va("%i", ERR_DISCONNECT), 0, true), T446_REPLY);
+	T_EQ_STR(t446_error(va("%i", ERR_FATAL), 1, false), T446_REPLY);
+}
+
+/* The reply itself ends in an error: the server ends, with the text of the
+   first error on its console and in its log. */
+TEST(sv_rcon_error_in_the_reply)
+{
+	T_EQ_STR(t446_error(va("%i unsendable", ERR_DROP), 1, false), "_replies:\n");
+	T_EQ_STR(t446_error(va("%i unsendable", ERR_FATAL), 1, false), "_replies:\n");
+}
+
+/* A line of a given length behind some other output. */
+static char t446_text[5001];
+
+static void
+t446_line_f(void)
+{
+	Com_Printf("%.*s", (int)strtol(Cmd_Argv(1), NULL, 10), t446_text);
+	Com_Printf("%.*s", (int)strtol(Cmd_Argv(2), NULL, 10), t446_text);
+}
+
+static void
+t446_line_child(void *arg)
+{
+	/* the output before, the line, the replies. The longest line is 4095
+	   (MAXPRINTMSG); a longer one is cut there, as on the console. */
+	static const int rows[][3] = {
+		{ 0, T446_FIT, 1 }, { 8, T446_FIT - 8, 1 }, { 8, T446_FIT - 7, 2 },
+		{ 0, T446_FIT + 1, 2 }, { 8, T446_FIT + 1, 3 },
+		{ T446_FIT, T446_FIT + 1, 3 }, { 0, 2 * T446_FIT, 2 },
+		{ 8, 2 * T446_FIT + 1, 4 }, { 0, 4095, 3 }, { 8, 4095, 4 },
+		{ T446_FIT, 4095, 4 }, { 8, 5000, 4 },
+	};
+	static char want[8192], got[8192];
+	static byte packet[MAX_MSGLEN + 1];
+	sizebuf_t reply;
+	netadr_t from;
+	t_text_t junk = {0};
+	size_t i;
+	int n;
+
+	(void)arg;
+	drain_replies(&junk);
+	t_text_free(&junk);
+	Cvar_Set("rcon_password", T446_PW);
+	Cmd_AddCommand("t_line", t446_line_f);
+
+	for (i = 0; i < sizeof(t446_text) - 1; i++)
+	{
+		t446_text[i] = 'a' + (i / 7 + i) % 26;
+	}
+
+	for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++)
+	{
+		rcon_sends(va("rcon " T446_PW " t_line %i %i", rows[i][0], rows[i][1]));
+		got[0] = 0;
+
+		for (n = 0; ; n++)
+		{
+			memset(packet, 0, sizeof(packet));
+			SZ_Init(&reply, packet, MAX_MSGLEN);
+
+			if (!NET_GetPacket(NS_CLIENT, &from, &reply))
+			{
+				break;
+			}
+
+			T_EQ_MEM(packet, "\xff\xff\xff\xffprint\n", 10);
+			Q_strlcat(got, (char *)packet + 10, sizeof(got));
+		}
+
+		snprintf(want, sizeof(want), "%.*s%.*s", rows[i][0], t446_text,
+			rows[i][1] < 4095 ? rows[i][1] : 4095, t446_text);
+		T_EQ_INT(n, rows[i][2]);
+		T_EQ_STR(got, want);
+	}
+}
+
+TEST(sv_rcon_line_of_any_length)
+{
+	static char out[65536];
+
+	T_EQ_INT(t_expect_exit(t446_line_child, NULL, out, sizeof(out)), 0);
+}
+
+/* A flush that prints, as NET_SendPacket does when the send fails: that
+   line is the console's, and the flush is not started again. */
+static char t446_flushed[64];
+
+static void
+t446_flush(int target, char *buffer)
+{
+	(void)target;
+	Q_strlcat(t446_flushed, buffer, sizeof(t446_flushed));
+	Q_strlcat(t446_flushed, "|", sizeof(t446_flushed));
+	Com_Printf("t_send_failed\n");
+}
+
+static void
+t446_flush_child(void *arg)
+{
+	char buf[8];
+
+	(void)arg;
+	Com_BeginRedirect(RD_PACKET, buf, sizeof(buf), t446_flush);
+	Com_Printf("one");
+	Com_Printf("three");
+	Com_Printf("a long line");
+	Com_EndRedirect();
+	Com_Printf("t_next\n");
+	T_EQ_STR(t446_flushed, "one|three|a long |line|");
+}
+
+TEST(sv_redirect_flush_that_prints)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(t446_flush_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t_send_failed\nt_send_failed\nt_send_failed\n"
+		"t_send_failed\nt_next\n") != NULL);
+}
+
+/* The suite's own capture is the only other redirect: an error ends it
+   too, and it holds the error's text and, after it, the next line. */
+TEST(sv_redirect_of_the_suite)
+{
+	T_EXPECT_DROP(Com_Error(ERR_DROP, "t_error_text"));
+	Com_Printf("t_next\n");
+	T_CONSOLE_HAS("ERROR: t_error_text\n********************\nt_next\n");
+}
