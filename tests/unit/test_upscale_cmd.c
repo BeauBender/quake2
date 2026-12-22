@@ -612,6 +612,7 @@ TEST(upscale_cmd_each_other_refusal_quits)
 	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
 	cl.attractloop = true;
 	upc_refused("upscale_textures 2 quit", UPSCALE_SERVER_REFUSAL, 1);
+	cl.attractloop = false;
 	upc_done();
 }
 
