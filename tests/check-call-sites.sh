@@ -342,6 +342,9 @@ unrowed() {
 sed -n '1s/^\([^@]*@[^@]*\)@[^@]*@/\1@@/p' "${tmpd:?}/table" > "${tmpd:?}/two"
 unrowed missing-field "a row is missing a field" "$(rows "${tmpd:?}/two" . && echo accepted)"
 unrowed empty-table "the table is empty" "$(rows /dev/null . && echo accepted)"
+for text in 'CL_StartPrecache(); // x();' 'CL_StartPrecache(); /* x */'; do
+	unrowed "comment-in-row" "X: src/client/cl_main.c: CL_Precache_f: the text holds" "$(echo "src/client/cl_main.c@CL_Precache_f@X@-@$text" | rows /dev/stdin . && echo accepted)"
+done
 
 [ "$fail" = 0 ] || exit 1
 echo "$me: ok, $(grep -c . "${tmpd:?}/table") rows, $m mutants refused"
