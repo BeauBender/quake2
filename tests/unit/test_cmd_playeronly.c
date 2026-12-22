@@ -235,8 +235,8 @@ TEST(cmd_playeronly_refused_add_still_marks)
  */
 
 /* the lines traced before the change, as the commands printed them;
-   vid_preset_saved (TASK354) and s_sdldriver (FIX408) are later and print
-   the same cvar line */
+   vid_preset_saved (TASK354), s_sdldriver (FIX408) and gl3_libgl, logfile
+   and log_stats (FIX435) are later and print the same cvar line */
 static const struct
 {
 	const char *kind, *name, *arg1, *line;
@@ -249,6 +249,9 @@ static const struct
 	{ "cvar", "nextserver", NULL, "nextserver may not be set by the server.\n" },
 	{ "cvar", "vid_preset_saved", NULL, "vid_preset_saved may not be set by the server.\n" },
 	{ "cvar", "s_sdldriver", NULL, "s_sdldriver may not be set by the server.\n" },
+	{ "cvar", "gl3_libgl", NULL, "gl3_libgl may not be set by the server.\n" },
+	{ "cvar", "logfile", NULL, "logfile may not be set by the server.\n" },
+	{ "cvar", "log_stats", NULL, "log_stats may not be set by the server.\n" },
 };
 
 #define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))
@@ -427,4 +430,292 @@ TEST(cmd_playeronly_baseline_equals_before)
 	Cmd_RemoveCommand("setenv");
 	Cmd_RemoveCommand("in_probe");
 	SZ_Clear(&cmd_text);
+}
+
+/*
+ * FIX435: gl3_libgl names the library ref_gl3 opens, and logfile and
+ * log_stats make the engine write a file with no bound on its size, so a
+ * server's line may set none of them. Each cvar holds a value of the
+ * player's from which every line below would move it (a number, so that
+ * inc, dec and toggle work, and not the default, so that reset does).
+ * The engine has no command named cycle: toggle with values is it.
+ */
+static const struct
+{
+	const char *name, *def, *held;
+	int flags;
+} po_kept[] = {
+	{ "gl3_libgl", "", "1", CVAR_ARCHIVE },
+	{ "logfile", "1", "0", CVAR_ARCHIVE },
+	{ "log_stats", "0", "1", 0 },
+};
+
+#define PO_KEPT_N ((int)(sizeof(po_kept) / sizeof(po_kept[0])))
+
+static cvar_t *
+po_hold(int i)
+{
+	cvar_t *var;
+
+	var = Cvar_Get(po_kept[i].name, po_kept[i].def, po_kept[i].flags);
+	Cvar_FullSet(po_kept[i].name, po_kept[i].held, po_kept[i].flags);
+	var->modified = false;
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+
+	return var;
+}
+
+/* The line that just ran changed nothing of the cvar, not the modified
+   flag either (log_stats reopens stats.log on it), and was refused. */
+static void
+po_kept_check(const cvar_t *var, int i, const char *what)
+{
+	char refusal[80];
+
+	Com_sprintf(refusal, sizeof(refusal), "%s may not be set by the server.\n",
+		po_kept[i].name);
+
+	if (strcmp(var->string, po_kept[i].held) || var->modified ||
+		var->flags != po_kept[i].flags || !strstr(t_console(), refusal))
+	{
+		t_fail(__FILE__, __LINE__, "%s after a server's \"%s\": \"%s\", want \"%s\", modified %d, flags %d; console:\n%s",
+			po_kept[i].name, what, var->string, po_kept[i].held,
+			var->modified, var->flags, t_console());
+	}
+}
+
+/* Key_Bind_f (cl_keyboard.c, not in the suite) for a one-letter key */
+static void
+T_PoBind_f(void)
+{
+	Key_SetBinding(Cmd_Argv(1)[0], (char *)Cmd_Argv(2));
+}
+
+TEST(cmd_playeronly_kept_cvar_server_lines)
+{
+	static const char *lines[] = {
+		"set %s 7", "set %s 7 a", "set %s 7 u", "set %s 7 s", "%s 7",
+		"reset %s", "toggle %s", "toggle %s 0 1 7", "inc %s", "inc %s 3",
+		"dec %s",
+	};
+	char line[128];
+	cvar_t *var;
+	int i, j;
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		for (j = 0; j < (int)(sizeof(lines) / sizeof(lines[0])); j++)
+		{
+			var = po_hold(i);
+			Com_sprintf(line, sizeof(line), lines[j], po_kept[i].name);
+			run_server(line);
+			run_server("\n");
+			po_kept_check(var, i, line);
+		}
+
+		Cvar_FullSet(po_kept[i].name, po_kept[i].def, po_kept[i].flags);
+	}
+}
+
+/* The text a server leaves for later: an alias, a bind and a cvar for
+   vstr that the player's own line or key runs, and a file of the
+   player's that the server has the client exec. */
+TEST(cmd_playeronly_kept_cvar_server_indirect)
+{
+	char line[128];
+	cvar_t *var;
+	int i;
+
+	Cmd_AddCommand("bind", T_PoBind_f);
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		var = po_hold(i);
+		Com_sprintf(line, sizeof(line), "alias t_poal \"set %s 7\"\n", po_kept[i].name);
+		run_server(line);
+		run_player("t_poal\n");
+		po_kept_check(var, i, "alias");
+
+		var = po_hold(i);
+		Com_sprintf(line, sizeof(line), "bind p \"set %s 7\"\n", po_kept[i].name);
+		run_server(line);
+		Key_AddBindingText('p', keybindings['p']);
+		Key_AddBindingText('p', "\n");
+		Cbuf_Execute();
+		po_kept_check(var, i, "bind");
+
+		var = po_hold(i);
+		Com_sprintf(line, sizeof(line), "set t_povs \"set %s 7\"\n", po_kept[i].name);
+		run_server(line);
+		run_player("vstr t_povs\n");
+		po_kept_check(var, i, "vstr");
+
+		var = po_hold(i);
+		Com_sprintf(line, sizeof(line), "set %s \"7\"\n", po_kept[i].name);
+		t_write_file("data/baseq2/t_po.cfg", line, strlen(line));
+		run_server("exec t_po.cfg\n");
+		T_CONSOLE_HAS("execing t_po.cfg.\n");
+		po_kept_check(var, i, "exec");
+
+		Cvar_FullSet(po_kept[i].name, po_kept[i].def, po_kept[i].flags);
+	}
+
+	Key_FreeBindings();
+	Cmd_RemoveCommand("bind");
+}
+
+/* resetall, in a child: it would reset the cvars of the other tests */
+static void
+po_resetall_child(void *arg)
+{
+	cvar_t *var[PO_KEPT_N];
+	int i;
+
+	(void)arg;
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		var[i] = po_hold(i);
+	}
+
+	run_server("resetall\n");
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		T_EQ_STR(var[i]->string, po_kept[i].held);
+	}
+}
+
+/* +set, as Qcommon_Init runs it, in a child: it replaces the arguments */
+static void
+po_command_line_child(void *arg)
+{
+	static char *argv[] = { "quake2", "+set", "gl3_libgl", "7",
+		"+set", "logfile", "7", "+set", "log_stats", "7" };
+	int i;
+
+	(void)arg;
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		po_hold(i);
+	}
+
+	COM_InitArgv(10, argv);
+	Cbuf_AddEarlyCommands(false);
+	Cbuf_Execute();
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		T_EQ_STR(Cvar_VariableString(po_kept[i].name), "7");
+	}
+}
+
+/* the text of qconsole.log, "" when it cannot be read */
+static const char *
+po_log_text(void)
+{
+	static char text[1024];
+	char path[MAX_OSPATH];
+	FILE *f;
+	size_t n;
+
+	Com_sprintf(path, sizeof(path), "%s/qconsole.log", FS_Gamedir());
+	f = fopen(path, "r");
+	n = f ? fread(text, 1, sizeof(text) - 1, f) : 0;
+	text[n] = '\0';
+
+	if (f)
+	{
+		fclose(f);
+	}
+
+	return text;
+}
+
+/* The log a refused line leaves: open, the same file, still written. */
+static void
+po_logfile_child(void *arg)
+{
+	extern cvar_t *logfile_active;
+	extern FILE *logfile;
+	FILE *log;
+
+	(void)arg;
+
+	logfile_active = Cvar_Get("logfile", "1", CVAR_ARCHIVE);
+	run_player("set logfile 2\n");
+	Com_Printf("before the server\n");
+	log = logfile;
+	T_CHECK(log != NULL);
+
+	run_server("set logfile 0\n");
+	Com_Printf("after the server\n");
+	T_CHECK(logfile == log);
+	T_CHECK(strstr(po_log_text(), "before the server\n"
+		"logfile may not be set by the server.\nafter the server\n") != NULL);
+
+	/* the player's own line still stops it */
+	run_player("set logfile 0\n");
+	Com_Printf("off\n");
+	T_CHECK(strstr(po_log_text(), "after the server\n") != NULL);
+	T_CHECK(strstr(po_log_text(), "off\n") == NULL);
+}
+
+static void
+po_child(void (*fn)(void *))
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(fn, NULL, out, sizeof(out)), 0);
+}
+
+TEST(cmd_playeronly_kept_cvar_server_resetall)
+{
+	po_child(po_resetall_child);
+}
+
+TEST(cmd_playeronly_kept_cvar_command_line)
+{
+	po_child(po_command_line_child);
+}
+
+TEST(cmd_playeronly_kept_cvar_running_log)
+{
+	po_child(po_logfile_child);
+}
+
+/* The player's console and config, and the engine's own write (ref_gl3
+   empties gl3_libgl when the library does not open), still set them. */
+TEST(cmd_playeronly_kept_cvar_player_can_set)
+{
+	char line[128];
+	cvar_t *var;
+	int i;
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		var = po_hold(i);
+		Com_sprintf(line, sizeof(line), "set %s 7\n", po_kept[i].name);
+		run_player(line);
+		T_EQ_STR(var->string, "7");
+
+		Com_sprintf(line, sizeof(line), "%s 8\n", po_kept[i].name);
+		run_player(line);
+		T_EQ_STR(var->string, "8");
+
+		Com_sprintf(line, sizeof(line), "reset %s\n", po_kept[i].name);
+		run_player(line);
+		T_EQ_STR(var->string, po_kept[i].def);
+
+		Com_sprintf(line, sizeof(line), "set %s \"9\"\n", po_kept[i].name);
+		t_write_file("data/baseq2/t_po.cfg", line, strlen(line));
+		run_player("exec t_po.cfg\n");
+		T_EQ_STR(var->string, "9");
+
+		Cvar_Set(po_kept[i].name, po_kept[i].def);
+		T_EQ_STR(var->string, po_kept[i].def);
+		T_CHECK(!strstr(t_console(), "may not be set"));
+	}
 }
