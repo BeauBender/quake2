@@ -54,7 +54,7 @@ trap 'exit 1' HUP INT TERM
 # A throwaway git directory made without templates (so no info/exclude)
 # for the ignore probe in check().
 if ! (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
-	git init -q --bare --template= "${tmp:?}/probe.git") > /dev/null 2>&1; then
+	git init -q --bare --template= "${tmp:?}/probe.git" && git -C "${tmp:?}/probe.git" config maintenance.auto false) > /dev/null 2>&1; then
 	echo "$me: git init failed; cannot tell whether .claude/memory/ is ignored" >&2
 	exit 1
 fi
@@ -171,6 +171,7 @@ selftest()
 	{
 		mkdir -p "${tmp:?}/$1"
 		git -C "${tmp:?}/$1" init -q .
+		git -C "${tmp:?}/$1" config maintenance.auto false
 		printf '%s\n' '.claude/memory' > "${tmp:?}/$1/.gitignore"
 	}
 
@@ -244,19 +245,22 @@ selftest()
 	# A clone made inside a checkout and staged with add -A becomes a
 	# gitlink at the clone's path.
 	git init -q "${tmp:?}/origin"
+	git -C "${tmp:?}/origin" config maintenance.auto false
 	git -C "${tmp:?}/origin" -c user.name=selftest -c user.email=selftest@example.invalid \
 		commit -q --allow-empty -m selftest
 	mkrepo nested
-	git clone -q "${tmp:?}/origin" "${tmp:?}/nested/store" 2>/dev/null
+	git clone -q -c maintenance.auto=false "${tmp:?}/origin" "${tmp:?}/nested/store" 2>/dev/null
 	git -C "${tmp:?}/nested" add -A 2>/dev/null
 	expect_reject nested "a nested clone staged as an embedded repository"
 
 	mkdir -p "${tmp:?}/noignore"
 	git -C "${tmp:?}/noignore" init -q .
+	git -C "${tmp:?}/noignore" config maintenance.auto false
 	expect_reject noignore "a missing ignore rule"
 
 	mkdir -p "${tmp:?}/excludeonly"
 	git -C "${tmp:?}/excludeonly" init -q .
+	git -C "${tmp:?}/excludeonly" config maintenance.auto false
 	mkdir -p "${tmp:?}/excludeonly/.git/info"
 	printf '%s\n' '.claude/memory' >> "${tmp:?}/excludeonly/.git/info/exclude"
 	expect_reject excludeonly "an ignore rule only in .git/info/exclude"
@@ -269,16 +273,19 @@ selftest()
 
 	mkdir -p "${tmp:?}/nestedignore/.claude"
 	git -C "${tmp:?}/nestedignore" init -q .
+	git -C "${tmp:?}/nestedignore" config maintenance.auto false
 	printf '%s\n' memory > "${tmp:?}/nestedignore/.claude/.gitignore"
 	expect_reject nestedignore "an ignore rule only in .claude/.gitignore"
 
 	mkdir -p "${tmp:?}/negall"
 	git -C "${tmp:?}/negall" init -q .
+	git -C "${tmp:?}/negall" config maintenance.auto false
 	printf '%s\n' '!*.md' > "${tmp:?}/negall/.gitignore"
 	expect_reject negall "a .gitignore holding only a negated pattern"
 
 	mkdir -p "${tmp:?}/negmem"
 	git -C "${tmp:?}/negmem" init -q .
+	git -C "${tmp:?}/negmem" config maintenance.auto false
 	printf '%s\n' '.claude/memory/*' '!.claude/memory/*.md' > "${tmp:?}/negmem/.gitignore"
 	expect_reject negmem "a negated rule re-including .claude/memory/*.md"
 
@@ -289,6 +296,7 @@ selftest()
 	{
 		mkdir -p "${tmp:?}/$1"
 		git -C "${tmp:?}/$1" init -q .
+		git -C "${tmp:?}/$1" config maintenance.auto false
 		d=$1
 		shift
 		printf '%s\n' "$@" > "${tmp:?}/$d/.gitignore"

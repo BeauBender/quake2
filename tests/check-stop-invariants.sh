@@ -350,6 +350,7 @@ selftest()
 	chmod 755 "$r"/tests/check-*.sh
 	printf '%s\n' 'int x;' > "$r/src/a.c"
 	g init -q --template= "$r"
+	g -C "$r" config maintenance.auto false
 	g -C "$r" add -A
 	g -C "$r" commit -q -m seed
 
@@ -616,6 +617,7 @@ while IFS= read -r c; do
 	cp -p "$c" "$r/$c"
 done < "${tmp:?}/list"
 g -C "$r" init -q --template=
+g -C "$r" config maintenance.auto false
 g -C "$r" add -A -f
 g -C "$r" commit -q -m seed
 printf '%s\n' 'FIX60 probe' > "$r/src/stop-invariants-probe.txt"
