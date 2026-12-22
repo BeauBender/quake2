@@ -932,7 +932,9 @@ ScreenBack(void)
 	s_try.state = TRY_NONE;
 }
 
-/* around the writing of config.cfg (CL_WriteConfiguration): a try that is not kept yet is not in it */
+/* around the writing of config.cfg (CL_WriteConfiguration): a try that is not kept yet is not in it, also when the
+   engine ends inside a restart meanwhile. What differs then is the engine's, where the try held it in the frame
+   before. VID_CheckChanges has disable_screen at 1 all through a restart; a loading plaque puts the time there. */
 void
 VID_MenuHoldScreen(qboolean hold)
 {
@@ -941,7 +943,8 @@ VID_MenuHoldScreen(qboolean hold)
 
 	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
-		if (hold && (held[i] = TryHolds(i)))
+		if (hold && (held[i] = TryHolds(i) ||
+			(s_try.state == TRY_ASK && s_try.held[i] && cls.disable_screen == 1)))
 		{
 			now[i] = ScreenNow(i);
 		}

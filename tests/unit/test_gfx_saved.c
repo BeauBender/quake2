@@ -455,6 +455,17 @@ static qboolean gs_loads_said;
 static menuframework_s gs_main;	/* the page under the video page */
 
 static ref_restart_t restart_state;
+static const char *gs_dies;	/* the renderer that ends the engine from inside its own start */
+static const char *gs_screen(qboolean saved);
+
+/* the engine ends: what CL_Shutdown, which is not linked, writes on the way */
+static void
+gs_ends(void)
+{
+	Com_Printf("\nsaved at the end: %s\n", gs_screen(true));
+}
+
+#define Com_Error(...) (gs_ends(), Com_Error(__VA_ARGS__))
 
 static qboolean
 VID_LoadRenderer(void)
@@ -464,6 +475,12 @@ VID_LoadRenderer(void)
 	if (gs_loads_said)
 	{
 		Com_Printf("\ntried: %s\n", gs_loads);
+	}
+	if (gs_no_window)
+	{
+		Cvar_SetValue("r_mode", 4);
+		Cvar_SetValue("vid_fullscreen", 0);
+		gs_no_window = false;
 	}
 	if (gs_fails && (!gs_fails[0] || (!strcmp(vid_renderer->string, gs_fails) &&
 		(gs_fails_at ? Cvar_VariableValue(gs_fails_with) == gs_fails_at : strcmp(Cvar_VariableString(gs_fails_with), "0")))))
@@ -476,11 +493,9 @@ VID_LoadRenderer(void)
 		Cvar_Set(gs_refused, gs_instead);
 		gs_refused = NULL;	/* once: it takes the old value */
 	}
-	if (gs_no_window)
+	if (gs_dies && !strcmp(gs_dies, vid_renderer->string))
 	{
-		Cvar_SetValue("r_mode", 4);
-		Cvar_SetValue("vid_fullscreen", 0);
-		gs_no_window = false;
+		Com_Error(ERR_FATAL, "no memory\n");
 	}
 	VID_MenuInit();
 	return true;
@@ -490,6 +505,7 @@ VID_LoadRenderer(void)
 static void
 #include "vid_checkchanges.inc"
 #undef VID_CheckChanges
+#undef Com_Error
 
 static void
 gs_restart(void)
@@ -1672,6 +1688,72 @@ TEST(try_a_restart_while_it_asks)
 	gs_frame();
 	T_EQ_STR(gs_screen(false), "metal 10 0 ");
 	T_EQ_STR(gs_screen(true), "metal 10 0 ");
+	gs_teardown();
+}
+
+/* the engine ends inside a restart while the question waits */
+static const struct { const char *full, *item; int step, times; qboolean no_window; const char *fails, *dies, *line, *saved; }
+	gs_ending[] = {
+	/* Software waits, and gets no window */
+	{ "1", "renderer", -1, 1, true, "soft", NULL, NULL, "metal 6 1 " },
+	/* gl1 waits, then it and Software do not start */
+	{ "0", "renderer", -1, 3, false, "", NULL, NULL, "metal 6 0 " },
+	/* the renderer that ran before waits with another mode, and none starts */
+	{ "0", "video mode", 1, 1, true, "", NULL, NULL, "metal 6 0 " },
+	/* Software ends the engine itself, after it wrote the mode */
+	{ "1", "renderer", -1, 1, true, NULL, "soft", NULL, "metal 6 1 " },
+	/* a line of the player's before that restart stays theirs */
+	{ "0", "renderer", -1, 3, false, "", NULL, "set r_mode 10\n", "metal 10 0 " },
+};
+
+static void
+GsEndsWhileItAsks(void *arg)
+{
+	const int c = *(const int *)arg;
+
+	gs_full = gs_ending[c].full;
+	gs_move(0);
+	for (int i = 0; i < gs_ending[c].times; i++)
+	{
+		gs_step(gs_ending[c].item, gs_ending[c].step);
+	}
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_CHECK(gs_asks());
+	if (gs_ending[c].line)
+	{
+		gs_line(false, gs_ending[c].line);
+	}
+	gs_no_window = gs_ending[c].no_window;
+	gs_fails = gs_ending[c].fails;
+	gs_fails_with = "vid_renderer";
+	gs_dies = gs_ending[c].dies;
+	VID_Restart_f();
+	gs_frame();
+}
+
+/* what the engine wrote in that restart is not saved: the next start is with the old three */
+TEST(try_the_engine_ends_while_it_asks)
+{
+	char out[16384];
+
+	for (int c = 0; c < (int)ARRLEN(gs_ending); c++)
+	{
+		const char *at;
+
+		T_CHECK(t_expect_exit(GsEndsWhileItAsks, &c, out, sizeof(out)) > 0);
+		at = strstr(out, "\nsaved at the end: ");
+		T_REQUIRE(at != NULL);
+		T_EQ_STR(va("%.*s", (int)strcspn(at + 19, "\n"), at + 19), gs_ending[c].saved);
+	}
+
+	/* the plaque of a map that loads is no restart: the player's line is saved */
+	gs_try(2);
+	cls.disable_screen = 5000;
+	gs_line(false, "set r_mode 10\n");
+	T_EQ_STR(gs_screen(true), "metal 10 0 ");
+	cls.disable_screen = 0;
 	gs_teardown();
 }
 
