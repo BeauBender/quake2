@@ -43,6 +43,8 @@
 #     read r_rt_temporal->value directly, and RM_PresBelow's view size
 #     (TASK190 slice 3) with a mutant that drops its early return for the
 #     menu's player model,
+#     tests/metal/rm_extents_test.c, the size of a face's light map
+#     (rm_model.c's Mod_CalcSurfaceExtents over files/surfbounds.h, FIX475),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
@@ -4921,6 +4923,26 @@ else
 	[ "$mskip" = 1 ] || [ "$rttab_mut" = 3 ] || bad "tests/metal/rm_rttab_test.c refuses $rttab_mut of its 3 mutants"
 fi
 seg 5.65 "; temporal through A/B ${rttab:-host test}, $rttab_mut mutants refused"
+
+# the size of a face's light map (FIX475): tests/metal/rm_extents_test.c runs the real text of rm_model.c's
+# Mod_CalcSurfaceExtents, copied into its extents_body.c, over files/surfbounds.h and rm_pure.c
+ext=""
+mkdir -p "${tmp:?}/ext"
+rttab_fn "$rm_dir/rm_model.c" Mod_CalcSurfaceExtents > "${tmp:?}/ext/extents_body.c"
+# shellcheck disable=SC2086 # flags is a word list
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"${tmp:?}/ext" -o "${tmp:?}/ext/t" \
+	tests/metal/rm_extents_test.c "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+	"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_extents_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/ext/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_extents_test.c failed"
+else
+	ext=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_extents_test: //')
+	case $ext in *", 0 failed") ;; *) bad "tests/metal/rm_extents_test.c printed no result line"; ext="";; esac
+fi
+seg 5.66 "; light map sizes ${ext:-host test}"
 
 # (f) the colour-space probe. probe_run <dir with rmb_device.m or empty> <exe>: builds
 # tests/metal/rmb_cs_probe.m, which includes rmb_device.m (found in <dir> first, else in
