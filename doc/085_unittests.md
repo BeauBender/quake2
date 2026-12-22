@@ -172,6 +172,7 @@ by a signal (its output is printed; a sanitizer report is in it on a bare
 `tests/check-unit-sanitizers.sh`, which prints it). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
+`tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
 Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
 the software renderer's `src/client/refresh/soft/*.c` (its tables, its depth
 buffer, its scaled character and, with the client, a context rebuild), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
