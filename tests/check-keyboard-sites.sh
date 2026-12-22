@@ -46,10 +46,12 @@
 #     write, a call through a function pointer, and a macro defined outside
 #     the body;
 #
-#  8. the whole tree under src (FIX418): PadMap_Default, PadMap_DefaultFor
-#     and Key_SetBinding are named only in the files and functions listed at
-#     tree() below. So a loop of its own in sdl3.c, which no rule above
-#     reads, is refused.
+#  8. the whole tree under src (FIX418): PadMap_Default, PadMap_DefaultFor,
+#     Key_SetBinding and Key_PadDefaultsWrite are named only in the files and
+#     functions listed at tree() below. So a loop of its own in sdl3.c, which
+#     no rule above reads, is refused. One of those functions is held as rule
+#     6 holds Key_PadAutoBind: KeyPreset_Apply (keypreset.c) first returns 0
+#     while server text runs.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy; the number of mutants is printed.
@@ -155,26 +157,30 @@ blank() {
 #    header/padmap.h and src/client/keybind.c;
 #  - PadMap_DefaultFor only in those, and in src/client/input/keypreset.c
 #    inside the reader KeyPreset_Target;
-#  - Key_SetBinding only inside Key_Bind_f of src/client/cl_keyboard.c and
+#  - Key_SetBinding only inside Key_Bind_f of src/client/cl_keyboard.c,
 #    Key_ClearForPlayer, Key_UnbindAll and Key_PadDefaultsWrite of
-#    src/client/keybind.c, besides "void Key_SetBinding" in keybind.c (the
-#    definition) and in src/client/header/keyboard.h (the prototype).
+#    src/client/keybind.c and KeyPreset_Apply of keypreset.c, besides
+#    "void Key_SetBinding" in keybind.c (the definition) and in
+#    src/client/header/keyboard.h (the prototype);
+#  - Key_PadDefaultsWrite only inside its callers Key_DefaultPadBinds of
+#    cl_keyboard.c, Key_PadDefaultsFill of keybind.c and KeyPreset_Apply,
+#    besides its definition and prototype in the same two files.
 # The name alone counts, called or not, so the layout of a use does not
 # matter. A function is the name before the ( ) that a { at file scope
 # follows, up to the brace that closes it; a preprocessor directive is in no
 # function. A string literal that names a symbol is taken for a use, which
-# fails closed. A file whose braces do not balance, a search that finds no
-# file and one that fails are each refused.
+# fails closed. A file whose braces or parentheses do not balance, a search
+# that finds no file and one that fails are each refused.
 # tree DIR: reads DIR/src, prints a line per use out of place, returns 1 if any
 tree() {
 	gst=0
-	grep -rlE 'PadMap_Default|Key_SetBinding' "$1/src" > "${tmpd:?}/tree.list" || gst=$?
+	grep -rlE 'PadMap_Default|Key_SetBinding|Key_PadDefaultsWrite' "$1/src" > "${tmpd:?}/tree.list" || gst=$?
 	if [ "$gst" -gt 1 ]; then
 		echo "check-keyboard-sites: src could not be searched (grep status $gst)"
 		return 1
 	fi
 	if [ ! -s "${tmpd:?}/tree.list" ]; then
-		echo "check-keyboard-sites: no file under src names PadMap_Default or Key_SetBinding"
+		echo "check-keyboard-sites: no file under src names PadMap_Default, Key_SetBinding or Key_PadDefaultsWrite"
 		return 1
 	fi
 	while IFS= read -r tf; do
@@ -191,6 +197,10 @@ tree() {
 			writer[kb ":Key_ClearForPlayer"]
 			writer[kb ":Key_UnbindAll"]
 			writer[kb ":Key_PadDefaultsWrite"]
+			writer["src/client/input/keypreset.c:KeyPreset_Apply"]
+			caller["src/client/cl_keyboard.c:Key_DefaultPadBinds"]
+			caller[kb ":Key_PadDefaultsFill"]
+			caller["src/client/input/keypreset.c:KeyPreset_Apply"]
 		}
 		{
 			pp = cont || /^[ \t]*#/
@@ -205,6 +215,8 @@ tree() {
 				if (t ~ /(^|[^A-Za-z0-9_])PadMap_DefaultFor([^A-Za-z0-9_]|$)/ && !table && !(at in reader)) use("PadMap_DefaultFor")
 				if (t ~ /(^|[^A-Za-z0-9_])Key_SetBinding([^A-Za-z0-9_]|$)/ && !(at in writer) \
 				    && (!decl || prev != "void")) use("Key_SetBinding")
+				if (t ~ /(^|[^A-Za-z0-9_])Key_PadDefaultsWrite([^A-Za-z0-9_]|$)/ && !(at in caller) \
+				    && (!decl || prev != "void")) use("Key_PadDefaultsWrite")
 				if (pp) continue
 				if (t == "(") { if (!par) cand = prev; par++ }
 				else if (t == ")") par--
@@ -213,8 +225,12 @@ tree() {
 				prev = t
 			}
 		}
-		END { if (depth) print path ":" NR ": its braces do not balance, so no function is known" }
+		END { if (depth || par) print path ":" NR ": its braces or parentheses do not balance, so no function is known" }
 		' "${tmpd:?}/tree.src"; } || echo "$tf could not be read"
+		if [ "${tf#"$1"/}" = src/client/input/keypreset.c ] && ! body "${tmpd:?}/tree.src" KeyPreset_Apply |
+			grep -qE '^KeyPreset_Apply ?\( ?keyplan_t ?\* ?plan ?\) ?\{ ?keychange_t ?\* ?c ?; ?if ?\( ?Cbuf_ExecutingServerText ?\( ?\) ?\|\| ?plan->applied ?\) ?\{ ?return 0 ?; ?\}'; then
+			echo "${tf#"$1"/}: KeyPreset_Apply does not first return 0 under server text"
+		fi
 	done < "${tmpd:?}/tree.list" > "${tmpd:?}/tree.out"
 	if [ -s "${tmpd:?}/tree.out" ]; then
 		sed 's/^/check-keyboard-sites: /' "${tmpd:?}/tree.out"
@@ -544,6 +560,13 @@ KeyPreset_X(int k)\
 {\
 	(void)PadMap_DefaultFor(k);\
 }'
+# the one writer of the defaults, called from a function that is not listed
+tmutant sdl3-defaults-write client/input/sdl3.c 'Key_PadDefaultsWrite used in IN_X' '$a\
+void\
+IN_X(void)\
+{\
+	Key_PadDefaultsWrite(NULL, 0, PADDEF_RESTORE, false);\
+}'
 # Key_SetBinding alone, in each layout a call can have
 tmutant sdl3-set-binding client/input/sdl3.c 'Key_SetBinding used in IN_X' '$a\
 void\
@@ -591,6 +614,11 @@ Key_Bind_f(void)\
 }'
 tmutant keyboard-set-binding-elsewhere client/cl_keyboard.c 'Key_SetBinding used in Key_Unbind_f' '/^Key_Unbind_f(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
 tmutant keybind-set-binding-elsewhere client/keybind.c 'Key_SetBinding used in Key_FreeBindings' '/^Key_FreeBindings(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
+tmutant keypreset-set-binding-elsewhere client/input/keypreset.c 'Key_SetBinding used in KeyPreset_Undo' '/^KeyPreset_Undo(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
+# KeyPreset_Apply without its test for server text, and with a write before it
+apply='KeyPreset_Apply does not first return 0 under server text'
+tmutant keypreset-apply-no-server-test client/input/keypreset.c "$apply" '/^KeyPreset_Apply(/,/^}/s/Cbuf_ExecutingServerText() || //'
+tmutant keypreset-apply-write-first client/input/keypreset.c "$apply" '/^KeyPreset_Apply(/,/^}/s/^	keychange_t \*c;$/& Key_SetBinding(0, "");/'
 tmutant keyboard-after-one-line-listed client/cl_keyboard.c 'Key_SetBinding used in KB_X' '$a\
 Key_Bind_f(void) { }\
 static void KB_X(void) { Key_SetBinding(0, ""); }'
@@ -601,13 +629,20 @@ static kb_fn kb_x[] = { Key_SetBinding };/'
 tmutant keyboard-macro-in-listed client/cl_keyboard.c 'Key_SetBinding used in a preprocessor line' '/^Key_Bind_f(/,/^}/s/^{$/{\
 #define KB_X { \\\
 	Key_SetBinding/'
-tmutant keyboard-unbalanced client/cl_keyboard.c 'its braces do not balance, so no function is known' '$a\
+unbalanced='its braces or parentheses do not balance, so no function is known'
+tmutant keyboard-unbalanced client/cl_keyboard.c "$unbalanced" '$a\
 #ifdef KB_X\
 {\
 #endif'
+# a ( never closed: KB_X would be read as part of the listed Key_Bind_f
+tmutant keyboard-unbalanced-parenthesis client/cl_keyboard.c "$unbalanced" '$a\
+#ifdef KB_X\
+Key_Bind_f(\
+#endif\
+static void KB_X(void) { Key_SetBinding(0, ""); }'
 # a scan that reads nothing, or cannot read, is no pass
 mkdir -p "${tmpd:?}/tree-empty/src"
-trefuse scan-empty "${tmpd:?}/tree-empty" 'no file under src names PadMap_Default or Key_SetBinding'
+trefuse scan-empty "${tmpd:?}/tree-empty" 'no file under src names PadMap_Default, Key_SetBinding or Key_PadDefaultsWrite'
 trefuse scan-no-tree "${tmpd:?}/tree-none" 'src could not be searched (grep status 2)'
 # a listed function and the definition laid out another way still pass, and
 # a brace in a literal is no brace
