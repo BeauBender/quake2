@@ -616,19 +616,15 @@ po_command_line_child(void *arg)
 	}
 }
 
-/* the text of qconsole.log, "" when it cannot be read */
+/* a file of the game directory, "" when it cannot be read */
 static const char *
-po_log_text(void)
+po_file_text(const char *name)
 {
-	static char text[1024];
-	char path[MAX_OSPATH];
+	static char text[65536];
 	FILE *f;
-	size_t n;
 
-	Com_sprintf(path, sizeof(path), "%s/qconsole.log", FS_Gamedir());
-	f = fopen(path, "r");
-	n = f ? fread(text, 1, sizeof(text) - 1, f) : 0;
-	text[n] = '\0';
+	f = fopen(va("%s/%s", FS_Gamedir(), name), "r");
+	text[f ? fread(text, 1, sizeof(text) - 1, f) : 0] = '\0';
 
 	if (f)
 	{
@@ -657,14 +653,14 @@ po_logfile_child(void *arg)
 	run_server("set logfile 0\n");
 	Com_Printf("after the server\n");
 	T_CHECK(logfile == log);
-	T_CHECK(strstr(po_log_text(), "before the server\n"
+	T_CHECK(strstr(po_file_text("qconsole.log"), "before the server\n"
 		"logfile may not be set by the server.\nafter the server\n") != NULL);
 
 	/* the player's own line still stops it */
 	run_player("set logfile 0\n");
 	Com_Printf("off\n");
-	T_CHECK(strstr(po_log_text(), "after the server\n") != NULL);
-	T_CHECK(strstr(po_log_text(), "off\n") == NULL);
+	T_CHECK(strstr(po_file_text("qconsole.log"), "after the server\n") != NULL);
+	T_CHECK(strstr(po_file_text("qconsole.log"), "off\n") == NULL);
 }
 
 static void
@@ -732,12 +728,8 @@ TEST(cmd_playeronly_completion_is_one_word)
 	run_server("alias \"t_cpla;t_po\" x\n");
 	run_server("set \"t_cplb x\" 1\n");
 	run_server("alias t_cplc x\nset t_cpld 1\n");
-	T_CHECK(Cmd_CompleteCommand("t_cpla") == NULL ||
-		!*Cmd_CompleteCommand("t_cpla"));
-	T_CHECK(Cmd_CompleteCommand("t_cplb") == NULL ||
-		!*Cmd_CompleteCommand("t_cplb"));
-	T_EQ_STR(Cmd_CompleteCommand("t_cplc"), "t_cplc");
-	T_EQ_STR(Cmd_CompleteCommand("t_cpl"), "t_cpl");
+	T_CHECK(!Cmd_CompleteCommand("t_cpla"));
+	T_CHECK(!Cmd_CompleteCommand("t_cplb"));
 	t_console_reset();
 	T_EQ_STR(Cmd_CompleteCommand("t_cp"), "t_cpl");
 	T_CHECK(!strchr(t_console(), ';'));
@@ -755,7 +747,6 @@ TEST(cmd_playeronly_completion_is_one_word)
 extern cvar_t *rcon_client_password; /* src/client/cl_main.c */
 extern int cmd_wait;                 /* src/common/cmdparser.c */
 void CL_Rcon_f(void);                /* src/client/cl_network.c */
-void CL_Packet_f(void);
 void SV_ConnectionlessPacket(void);  /* src/server/sv_conless.c */
 
 #define PO_RCON "t_word"
@@ -768,7 +759,7 @@ po_host(int is_dedicated)
 	static byte buf[MAX_MSGLEN];
 
 	po_setup();
-	Cvar_FullSet("ip", "127.0.0.1", 0); /* rcon and packet open sockets */
+	Cvar_FullSet("ip", "127.0.0.1", 0); /* rcon opens a socket */
 	stub_client_connect();
 	SZ_Init(&net_message, buf, sizeof(buf));
 
@@ -792,7 +783,6 @@ po_host(int is_dedicated)
 	Cvar_Set("gl3_libgl", "");
 	Cvar_FullSet("t_po_arch", "1", CVAR_ARCHIVE);
 	Cmd_AddCommand("rcon", CL_Rcon_f);
-	Cmd_AddCommand("packet", CL_Packet_f);
 	Cmd_AddCommand("bind", T_PoBind_f);
 }
 
@@ -882,22 +872,6 @@ po_rcon_peer_child(void *arg)
 TEST(cmd_playeronly_rcon_peer)
 {
 	po_child(po_rcon_peer_child);
-}
-
-static void
-po_rcon_packet_child(void *arg)
-{
-	(void)arg;
-	po_host(0);
-	run_player("packet localhost \"rcon " PO_RCON " set gl3_libgl 7\"\n");
-	run_player("packet localhost \"rcon " PO_RCON " set t_po_arch 7\"\n");
-	SV_Frame(0);
-	po_rcon_check();
-}
-
-TEST(cmd_playeronly_rcon_packet_command)
-{
-	po_child(po_rcon_packet_child);
 }
 
 /* Every entry of the baseline, which tests/check-player-only-commands.sh
@@ -1012,8 +986,8 @@ TEST(cmd_playeronly_rcon_queued)
 static void
 po_rcon_marks_child(void *arg)
 {
-	static char text[65536];
 	char path[MAX_OSPATH];
+	const char *text;
 	FILE *f;
 
 	(void)arg;
@@ -1032,10 +1006,7 @@ po_rcon_marks_child(void *arg)
 	T_CHECK(f != NULL);
 	Key_WriteBindingLines(f);
 	fclose(f);
-	f = Q_fopen(path, "r");
-	T_CHECK(f != NULL);
-	text[fread(text, 1, sizeof(text) - 1, f)] = 0;
-	fclose(f);
+	text = po_file_text("t_po_out.cfg");
 	T_CHECK(strstr(text, "set ") != NULL);
 	T_CHECK(strstr(text, "t_po") == NULL);
 

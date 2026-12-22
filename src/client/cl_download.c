@@ -558,6 +558,21 @@ CL_DownloadFilter(const char *filename)
 		NULL,
 	};
 
+	/* The start-server menu puts a map's name into a command, so no name
+	   holds a character that ends or splits one (FIX435). Asked first, so
+	   that no line below prints a control character, and this one ends
+	   before it. */
+	for (i = 0; filename[i]; i++)
+	{
+		if (((unsigned char)filename[i] < ' ') || (filename[i] == 0x7f) ||
+			(filename[i] == ';') || (filename[i] == '"'))
+		{
+			Com_Printf("Refusing to download a name with a ';', a quote or a control character after: %.*s\n",
+					(int)i, filename);
+			return true;
+		}
+	}
+
 	if ((*filename == '.') || (*filename == '/') || (*filename == '\\') ||
 		strchr(filename, ':') || strstr(filename, ".."))
 	{
@@ -575,17 +590,6 @@ CL_DownloadFilter(const char *filename)
 	{
 		Com_Printf("Refusing to download a file at the top of a game directory: %s\n", filename);
 		return true;
-	}
-
-	/* The start-server menu puts a map's name into a command, so no name
-	   holds a character that ends or splits one (FIX435). */
-	for (i = 0; filename[i]; i++)
-	{
-		if (((unsigned char)filename[i] < ' ') || (filename[i] == ';') || (filename[i] == '"'))
-		{
-			Com_Printf("Refusing to download a name with a ';', a quote or a control character: %s\n", filename);
-			return true;
-		}
 	}
 
 	/* a file there would be offered as the player's savegame, and a load

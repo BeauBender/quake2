@@ -78,9 +78,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   directory. `0` writes none, `1` (the default) buffers it, `2` writes
   each line at once, and `3` does so and appends to the file of the
   last run instead of starting it again. Archived. A server cannot set
-  it: a line from a server is refused, and so is `rcon` in a game hosted
-  from the client, since the file grows without a bound. The player can
-  set it from the console, the configuration file or the command line.
+  it, nor can `rcon` in a game hosted from the client, since the file
+  grows without a bound.
 
 * **log_stats**: If set to `1`, the number of entities, lights and
   particles and the time of each frame are written to `stats.log` in the
@@ -820,10 +819,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **gl3_libgl**: The OpenGL library the renderer opens, a path or a name
   the system finds. When it cannot be opened the cvar is emptied and the
   system's own library is used, as with the empty string (the default).
-  Archived. A server cannot set it: a line from a server is refused, and
-  so is `rcon` in a game hosted from the client, since opening a library
-  runs its code. The player can set it from the console, the
-  configuration file or the command line.
+  Archived. A server cannot set it, nor can `rcon` in a game hosted from
+  the client, since opening a library runs its code.
 
 * **gl3_overbrightbits**: Enables overbright bits, brightness scaling of
   lightmaps and models. Higher values make shadows less dark. Similar

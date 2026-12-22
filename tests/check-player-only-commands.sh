@@ -5,10 +5,11 @@
 # A server's svc_stufftext text enters the command buffer through
 # Cbuf_AddServerText (src/client/cl_parse.c), and Cbuf_ExecutingServerText()
 # is true while a line holding any of it runs, and while rcon runs a command
-# in a game the client program hosts (Cmd_ExecuteServerString, FIX435). A
-# command that a server may not run is registered with Cmd_AddPlayerCommand
-# (or one first argument of it with Cmd_AddPlayerSubcommand), and
-# Cmd_ExecuteLine refuses it in one place; a cvar a server line may not write is an entry of cvar_playeronly[]
+# in a game the client program hosts (Cmd_ExecuteServerString, FIX435).
+# A command that a server may
+# not run is registered with Cmd_AddPlayerCommand (or one first argument of
+# it with Cmd_AddPlayerSubcommand), and Cmd_ExecuteLine refuses it in one
+# place; a cvar a server line may not write is an entry of cvar_playeronly[]
 # in src/common/cvar.c. This check reads every .c, .h and .m file under src/,
 # with comments removed, and fails when:
 #

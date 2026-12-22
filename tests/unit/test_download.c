@@ -168,6 +168,7 @@ TEST(download_filter_extension_table)
 		   start-server menu puts a map's name into a command (FIX435) */
 		{"maps/a;b.bsp", true},
 		{"maps/a\nb.bsp", true},
+		{"maps/a\x7f" "b.bsp", true},
 		{"maps/a b-c_d+e.bsp", false},
 		/* ordinary assets and cfg text elsewhere, accepted */
 		{"maps/x.bsp", false},
@@ -234,6 +235,16 @@ TEST(download_filter_extension_table)
 	reset_client();
 	T_CHECK(CL_CheckOrDownloadFile("maps/a\"b.bsp"));
 	T_EQ_INT(cls.netchan.message.cursize, 0);
+
+	/* the line for a control character does not print it, also when
+	   another rule refuses the name */
+	for (i = 0; i < 2; i++)
+	{
+		t_console_reset();
+		T_CHECK(CL_CheckOrDownloadFile(i ? "a\nb\x01" : "maps/a\nb\x01.bsp"));
+		T_EQ_STR(t_console(), va("Refusing to download a name with a ';', a quote or a control character after: %s\n",
+			i ? "a" : "maps/a"));
+	}
 }
 
 static byte f159buf[512];
