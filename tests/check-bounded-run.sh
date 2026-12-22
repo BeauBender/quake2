@@ -747,7 +747,8 @@ EOF
 # a pipe of this process's, so nothing outlives the probe, however it ends),
 # callers (each Python caller, under a stand-in supervisor that dies the same
 # way, stops at that start with a message that names the command and the
-# group), table (the Python side of outcome_table),
+# group; and probe_options skips each of two options, with the reason, when
+# the engine is not there), table (the Python side of outcome_table),
 # caller (bounded.run with a long timeout, for the shell to signal this
 # process; its finally block prints "finally ran", so the line tells a
 # caller's signal that unwinds through it, as run() makes a TERM or HUP
@@ -878,9 +879,18 @@ elif case == "callers":
         except SystemExit as e:
             how = "stopped" if word in str(e) and "4242" in str(e) else "stopped with no name: %s" % e
         except Exception as e:
-            how = "raised %s, which a caller goes on after" % type(e).__name__
+            how = "raised %s" % type(e).__name__
         with open(starts) as f:
             said.append("%s %s at start %d" % (name, how, len(f.readlines())))
+    # an engine that is not there, under the real supervisor, is the failure of each option by itself
+    del bounded._SV[:]
+    ctx.bin = os.path.join(d, "no-such-engine")
+    try:
+        skipped = mfx.probe_options(ctx, two, [("a", "w"), ("b", "w")], d)[1]
+        said.append("no engine: skipped " + " and ".join(
+            o if "the engine did not start" in why else "%s for %r" % (o, why) for o, _, why in skipped))
+    except Exception as e:
+        said.append("no engine: raised %s" % type(e).__name__)
     print("; ".join(said))
 elif case == "table":  # the rows of outcome_rows, one answer each, from the fake supervisor argv[4]
     bounded._SV[:] = [sys.argv[4]]
@@ -1099,8 +1109,8 @@ pyjudge() {
 		echo "py-escaped(a pipe an escaped process holds must end the read AFTER_KILL after the supervisor's exit)"
 	printf '%s\n' "$1" | grep -E '^py lost: how untold, rc -9, its group, named, ended by it, ' > /dev/null ||
 		echo "py-lost(a command whose supervisor was KILLed must be untold, with its group and a message that names both)"
-	printf '%s\n' "$1" | grep -E '^py callers: sh_group stopped at start 1; record stopped at start 1; sysinfo stopped at start 1; engine_run stopped at start 1; parse_scenario stopped at start 1; run_engine stopped at start 1; probe_options stopped at start 1, ' > /dev/null ||
-		echo "py-callers(each Python caller must stop at an untold run, naming the command and its group, with no next run)"
+	printf '%s\n' "$1" | grep -E '^py callers: sh_group stopped at start 1; record stopped at start 1; sysinfo stopped at start 1; engine_run stopped at start 1; parse_scenario stopped at start 1; run_engine stopped at start 1; probe_options stopped at start 1; no engine: skipped a and b, ' > /dev/null ||
+		echo "py-callers(each Python caller must stop at an untold run, naming the command and its group, with no next run; an engine that did not start costs its own option alone)"
 	printf '%s\n' "$1" | grep -E '^py table: [1-9][0-9]* rows, both sides as the table says$' > /dev/null ||
 		echo "py-table(the shell and bounded.py must give the table's answer for every row)"
 	printf '%s\n' "$1" | grep -E '^py caller TERM: status 143, finally ran, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
