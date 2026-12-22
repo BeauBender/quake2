@@ -61,6 +61,7 @@ reader src/common/cmdparser.c Cmd_ExecuteLine 1
 reader src/common/cvar.c Cvar_NoteCreated 1
 reader src/common/cvar.c Cvar_NoteWriter 1
 reader src/common/cvar.c Cvar_RefusedFromServer 1
+reader src/common/cvar.c Cvar_WaitsForGiveBack 1
 
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.

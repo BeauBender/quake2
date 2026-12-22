@@ -94,7 +94,6 @@ static int opt_have_report;
 static char opt_demo[OPT_MAXDEMO];
 static char opt_name[VIDPRESET_MAXNAME + 1];
 static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run published, "" until one has */
-static char opt_timedemo[16];
 static float opt_warmup;
 static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
@@ -323,7 +322,7 @@ Opt_End(int outcome, const char *why)
 static void
 Opt_Stop(void)
 {
-	Cvar_Set("timedemo", opt_timedemo);
+	Cvar_GiveBack("timedemo");
 	opt_pending = 0;
 	opt_yours = 0;
 	Opt_SetState(OPT_STATE_NONE);
@@ -869,8 +868,7 @@ Opt_Run(const char *name)
 	RTPreset_GetState(&opt_saved);
 	opt_have_saved = 1;
 	RTPreset_Save(OPT_BEFORE);
-	Q_strlcpy(opt_timedemo, Cvar_VariableString("timedemo"), sizeof(opt_timedemo));
-	Cvar_Set("timedemo", "1");
+	Cvar_Borrow("timedemo", "1");   /* config.cfg keeps the player's, whenever it is written (FIX483) */
 	opt_have_report = 0;
 	opt_probe_frames = 0;
 	opt_run_start = Opt_Now();   /* the time cap counts from here, whether or not a frame is drawn */
@@ -956,6 +954,10 @@ Optimize_Init(void)
 	/* the client's: the console may not set it */
 	Cvar_Get("optimize_state", "0", CVAR_NOSET);
 	Opt_SetState(OPT_STATE_NONE);
+	/* a run's reports, no settings: never saved, whoever archives one (FIX483) */
+	Cvar_Borrow("optimize_state", NULL);
+	Cvar_Borrow("metal_presented", NULL);
+	Cvar_Borrow("metal_rt_cost", NULL);
 	opt_pending = 0;
 	opt_have_saved = 0;
 	opt_result[0] = '\0';
