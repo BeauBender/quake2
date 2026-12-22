@@ -93,6 +93,21 @@ write_pak(const char *relpath, const pakentry_t *e, int n)
 	free(buf);
 }
 
+/* A mod is a directory that holds a pak: a directory named like one, which
+   a server's condump can make, is none (FIX435). */
+TEST(fs_list_mods_counts_pak_files_only)
+{
+	strlist_t mods;
+
+	t_write_file("data/t_moddir/a.pak/x.txt", "", 0);
+	t_write_file("data/t_modfile/a.pak/x.txt", "", 0);
+	t_write_file("data/t_modfile/b.pak", "", 0);
+	mods = FS_ListMods();
+	T_CHECK(StrList_Contains(&mods, "t_modfile"));
+	T_CHECK(!StrList_Contains(&mods, "t_moddir"));
+	StrList_Free(&mods);
+}
+
 /* Loads a file through the VFS as a C string ("<missing>" if absent). */
 static const char *
 load(const char *name)
@@ -1219,6 +1234,9 @@ TEST(fs_missing_data_message)
 		{ "pics/colormap.pcx", "c" },
 	};
 
+	/* The iOS text; the macOS one is in test_datadir.c. */
+	sys_sandbox_home = true;
+
 	/* Nothing in the directory, and no directory at all. */
 	snprintf(dir, sizeof(dir), "%s/msg_none", t_tmpdir());
 	t_write_file("msg_none/.keep", "", 0);
@@ -1264,6 +1282,8 @@ TEST(fs_missing_data_message)
 	snprintf(dir, sizeof(dir), "%s/msg_ok", t_tmpdir());
 	T_CHECK(!Sys_PakCaseMismatch(dir, wrong, sizeof(wrong)));
 	T_EQ_STR(wrong, "");
+
+	sys_sandbox_home = false;
 }
 
 /*

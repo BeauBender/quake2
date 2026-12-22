@@ -336,6 +336,13 @@ R_DrawSolidClippedSubmodelPolygons(entity_t *currententity, const model_t *curre
 			((psurf->flags & SURF_PLANEBACK) && (dot > BACKFACE_EPSILON)))
 			continue;
 
+		// more do not fit in the copy
+		if (psurf->numedges > MAX_BMODEL_EDGES)
+		{
+			Com_Printf("Out of edges for bmodel\n");
+			continue;
+		}
+
 		// FIXME: use bounding-box-based frustum clipping info?
 
 		// copy the edges to bedges, flipping if necessary so always

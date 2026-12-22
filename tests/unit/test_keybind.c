@@ -844,10 +844,10 @@ TEST(keybind_pad_autobind_not_under_server_text)
  * same rows, whatever writes them. On an empty binding table the
  * autobind writes the whole mapping and the iOS first start the touch
  * overlay's nine keys, each key its default command as the player's
- * own; a key bound before is kept. The iOS first start itself
- * (cl_keyboard.c's Key_DefaultPadBinds) is compiled only under
- * TARGET_OS_IPHONE, so kb_first_start makes the call it makes:
- * Key_PadDefaultsWrite over PadMap_TouchKeys with PADDEF_FIRST_START.
+ * own; a key bound before is kept. The iOS first start is
+ * Key_PadDefaultsFirstStart, which cl_keyboard.c's Key_DefaultPadBinds
+ * calls on that platform after each run of the configuration files,
+ * always with the same flag (TASK350).
  */
 typedef struct
 {
@@ -932,14 +932,31 @@ kb_expect_rows(const kb_row_t *rows, int n, int kept, const char *kept_body)
 	}
 }
 
-/* The iOS first start's writes: its keys, its consent rule. */
+/* A start of its own: a new flag, and the first run of the configs. */
 static void
-kb_first_start(qboolean have_config)
+kb_first_start(void)
 {
-	const int *keys;
-	int n = PadMap_TouchKeys(&keys);
+	qboolean done = false;
 
-	Key_PadDefaultsWrite(keys, n, PADDEF_FIRST_START, have_config);
+	Key_PadDefaultsFirstStart(&done);
+}
+
+/* A config.cfg of that text in the game directory dir, or none (NULL). */
+static void
+kb_config(const char *dir, const char *text)
+{
+	char path[MAX_OSPATH];
+
+	if (text)
+	{
+		snprintf(path, sizeof(path), "data/%s/config.cfg", dir);
+		t_write_file(path, text, strlen(text));
+	}
+	else
+	{
+		snprintf(path, sizeof(path), "%s/data/%s/config.cfg", t_tmpdir(), dir);
+		remove(path);
+	}
 }
 
 TEST(keybind_pad_defaults_autobind_rows)
@@ -968,34 +985,100 @@ TEST(keybind_pad_defaults_autobind_keeps_bound_key)
 
 TEST(keybind_pad_defaults_first_start_rows)
 {
+	T_REQUIRE(FS_LoadFile("config.cfg", NULL) < 0);
 	kb_setup();
 
-	kb_first_start(false);
+	kb_first_start();
 	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), -1, NULL);
 
 	kb_teardown();
 }
 
-/* A key bound before is kept, its binding and its owner; a start with a
-   config.cfg binds nothing. */
+/* A key bound before is kept, its binding and its owner. */
 TEST(keybind_pad_defaults_first_start_keeps_bound_key)
 {
 	kb_setup();
 
 	kb_pad_bind(false, K_BTN_SOUTH, "t_kb_probe");
-	kb_first_start(false);
+	kb_first_start();
 	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), K_BTN_SOUTH, "t_kb_probe");
 	T_CHECK(!Key_BindingIsServer(K_BTN_SOUTH));
 
 	Key_FreeBindings();
 	kb_pad_bind(true, K_BTN_EAST, "say hi");
-	kb_first_start(false);
+	kb_first_start();
 	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), K_BTN_EAST, "say hi");
 	T_CHECK(Key_BindingIsServer(K_BTN_EAST));
 
-	Key_FreeBindings();
-	kb_first_start(true);
-	kb_expect_rows(kb_first_start_rows, 0, -1, NULL);
+	kb_teardown();
+}
+
+/* A start with a config.cfg, even an empty one, binds nothing: the player
+   left the keys unbound. The file counts wherever the game would read it:
+   in baseq2, or in the directory of the mod that runs. */
+TEST(keybind_pad_defaults_first_start_config_binds_nothing)
+{
+	kb_setup();
+
+	kb_config("baseq2", "unbindall\n");
+	kb_first_start();
+	kb_config("baseq2", NULL);
+	kb_expect_rows(NULL, 0, -1, NULL);
+
+	kb_config("t_kbstart", "");
+	player_line("game t_kbstart\n");
+	kb_first_start();
+	kb_config("t_kbstart", NULL);
+	kb_expect_rows(NULL, 0, -1, NULL);
+
+	/* the same mod without the file */
+	kb_first_start();
+	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), -1, NULL);
+
+	player_line("game \"\"\n");
+	kb_teardown();
+}
+
+/* The configs run again later in the same start (a game directory
+   change): a key the player or a server unbound since then stays so. */
+TEST(keybind_pad_defaults_first_start_runs_once)
+{
+	qboolean done = false;
+
+	kb_setup();
+
+	Key_PadDefaultsFirstStart(&done);
+	T_EQ_STR(Key_PlayerBinding(K_BTN_SOUTH), "+moveup");
+	T_EQ_STR(Key_PlayerBinding(K_BTN_EAST), "+movedown");
+
+	kb_pad_bind(true, K_BTN_SOUTH, "");
+	Key_ClearForPlayer(K_BTN_EAST);
+	Key_PadDefaultsFirstStart(&done);
+	T_EQ_STR(keybindings[K_BTN_SOUTH], "");
+	T_CHECK(Key_BindingIsServer(K_BTN_SOUTH));
+	T_EQ_STR(Key_PlayerBinding(K_BTN_SOUTH), "+moveup");
+	T_EQ_STR(keybindings[K_BTN_EAST], "");
+
+	/* the next start has its own flag */
+	kb_first_start();
+	T_EQ_STR(keybindings[K_BTN_EAST], "+movedown");
+
+	kb_teardown();
+}
+
+/* A start that bound nothing, for its config.cfg, was the first start all
+   the same: a game directory without one binds nothing later. */
+TEST(keybind_pad_defaults_first_start_config_runs_once)
+{
+	qboolean done = false;
+
+	kb_setup();
+
+	kb_config("baseq2", "unbindall\n");
+	Key_PadDefaultsFirstStart(&done);
+	kb_config("baseq2", NULL);
+	Key_PadDefaultsFirstStart(&done);
+	kb_expect_rows(NULL, 0, -1, NULL);
 
 	kb_teardown();
 }

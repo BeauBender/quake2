@@ -5,12 +5,11 @@ than it is wide now has its own placement. Landscape and square windows are laid
 
 ## What a player reaches today
 
-No iPhone build shows this layout. `stuff/ios/Info.plist.in` lists the two landscape orientations, and
-the view controller allows only the window's own aspect, so the app never turns to portrait
-([#795](https://github.com/BeauBender/quake2/issues/795)). The unfolded Duo's window is landscape too
-(the [TASK352](TASK352.md) runbook). Whether an iPad window mode can make a window taller than wide was
-not checked. `in_touch` does nothing off iOS. Nothing here was run on a device or a simulator: the
-layout is proven by the unit tests alone.
+An iPhone or iPad held upright shows this layout: since [FIX207](FIX207.md) the app follows the device
+into portrait and back. The unfolded Duo's window was landscape in the runs of [TASK352](TASK352.md),
+whose build did not allow portrait. `in_touch` does nothing off iOS. Nothing here was run on a device
+or a simulator: the layout is proven by the unit tests, and with a menu open under it by
+`test_turn_with_the_pad_over_a_menu` (`tests/menu/menukey_test.c`).
 
 ## The layout
 
@@ -70,8 +69,8 @@ predicate and so let the fingers go.
 - 466x678 with insets right 84 and bottom 34 (the Duo's outer display, 382x644): the
   [TASK172](TASK172.md) runbook.
 - 669x884, the Duo's inner display: the safe size of TASK172's 2007x2652 pixels; no insets logged.
-- iPhone 17 and iPad (A16): simulator runs of 2026-12-01 on a build that allowed portrait, which is not
-  in this tree. The row with a 32 point status bar is the same iPad window with that inset.
+- iPhone 17 and iPad (A16): simulator runs of 2026-12-01 on a build that allowed portrait, from before
+  FIX207 did. The row with a 32 point status bar is the same iPad window with that inset.
 - The iPhone SE row is its landscape window turned, and was not measured. The other rows are made up,
   where the limits bite.
 

@@ -305,6 +305,12 @@ sfxcache_t *S_LoadSound(sfx_t *s);
 void S_IssuePlaysound(playsound_t *ps);
 
 /*
+ * Calculates when a sound
+ * must be started
+ */
+int S_DriftBeginofs(float timeofs);
+
+/*
  * picks a channel based on priorities,
  * empty slots, number of channels
  */
@@ -333,12 +339,6 @@ void SDL_BackendShutdown(void);
  * the SDL backend
  */
 void SDL_SoundInfo(void);
-
-/*
- * Alters start position of
- * sound playback
- */
-int  SDL_DriftBeginofs(float);
 
 /*
  * Clears all playback buffers
