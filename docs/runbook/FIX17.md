@@ -1,86 +1,68 @@
-# FIX17 slice 1: the renderers refuse a warp face with too many edges and a lightofs outside the lighting lump
+# FIX17 slice 1: the renderers refuse a warped face with too many edges and light samples outside the lighting lump
 
-Card: FIX17 (#115), audit record `docs/audits/asset-loaders.md`, defects D10 and D12. This slice
-is the per-renderer sites only. `files/models.c`, `files/pvs.c` and `src/common/collision.c` are
-FIX3's and stay as they are; D7, D8, D9, D11, D13 and D14 are slice 2.
+Card: FIX17 (#115), audit record `docs/audits/asset-loaders.md`, defects D10 and D12. This slice is
+the code each renderer has for itself; what the card still leaves open is at the end.
 
-## Trace of every site
+## What is bounded, and where
 
-Read on `main` at the start of the slice (`4833118b`); the card is from November.
+| Defect | Site | Rule |
+|---|---|---|
+| D10 | gl1 `R_SubdivideSurface` (`gl1_warp.c`), gl3 `GL3_SubdivideSurface` (`gl3_warp.c`) | a warped face has 3 to 60 edges, checked before they are copied into `vec3_t verts[64]`; the test in `R_SubdividePolygon` came after the copy |
+| D10 | gl1 and gl3 `calcTexinfoAndFacesSize` | a warped face of more than 60 edges is counted like any other. The function returned 0 for it, so the hunk had no room for the faces and `Hunk_Alloc` ended the program (`Sys_Error`) before the refusal |
+| D12 | gl1, gl3 and soft `Mod_LoadFaces` | `lightofs + 3 * smax * tmax * nstyles <= ` the lighting lump's length, with `smax = (extents[0] >> 4) + 1`, `tmax` the same from `extents[1]`, and `nstyles` the styles before the first 255, at most 4: what `R_BuildLightMap` and `R_LightPoint` read. `-1` stays "no light data". A warped face gets no samples, since nothing reads them |
 
-| Defect | Site | Present at the start | Bound the fix needs |
-|---|---|---|---|
-| D10 | `gl1_warp.c` `R_SubdivideSurface` | yes: `numedges` edges copied into `vec3_t verts[64]`, the 60-vertex test is in `R_SubdividePolygon`, after the copy. `Mod_CheckFaceEdges` (D11, already in) only gives `numedges >= 3` and the edge indices, so a `short` count up to 32767 got through | `3 <= numedges <= 60` before the copy |
-| D10 | `gl3_warp.c` `GL3_SubdivideSurface` | yes, the same | the same |
-| D10 | `rm_warp.c` `RM_SubdivideSurface` | no: `numedges` must be 3 to `RM_WARP_MAX_VERTS` before the copy (and `rm_warp_subdivide` bounds the output) | none |
-| D10 | soft | no equivalent: `sw_model.c` does not cut a warp face | none |
-| D12 | `gl1_model.c` `Mod_LoadFaces` | yes: only `-1` is special, any other value is `lightdata + i` | `lightofs + 3 * smax * tmax * nstyles <= lighting lump size`, with `smax = (extents[0] >> 4) + 1`, `tmax = (extents[1] >> 4) + 1`, `nstyles` the styles before the first 255 (at most `MAXLIGHTMAPS`): what `R_BuildLightMap` and `R_LightPoint` read. A warp face reads none |
-| D12 | `gl3_model.c` `Mod_LoadFaces` | yes, the same (`MAX_LIGHTMAPS_PER_SURFACE` styles) | the same |
-| D12 | `sw_model.c` `Mod_LoadFaces` | yes, the same (`sw_light.c` reads `3 * smax * tmax` a style) | the same |
-| D12 | `rm_model.c` `Mod_LoadFaces` | no: `rm_lm_samples_ok` is the same rule, with `lightlen` | none |
-
-The models had no lump length for the bound: `Mod_LoadLighting` (in `files/models.c`, not touched)
-copies the lump and returns nothing. gl1, gl3 and soft now keep `lightlen` in their own `model_t`
-(`header/model.h`, renderer-internal, not a `ref.h` struct), set beside the `Mod_LoadLighting`
-call as `rm_model.c` already does.
-
-## Change
-
-- `src/client/refresh/files/surfbounds.h`: `Mod_WarpEdgesOk`, `Mod_LightStyles`,
-  `Mod_LightSamplesOk` (header-only, one rule for the three renderers; ref_metal keeps
-  `rm_lm_samples_ok`, which is the same arithmetic).
-- gl1 and gl3 `R_SubdivideSurface`: `Com_Error(ERR_DROP, "warp face with %d edges, at most %d")`
-  before the copy. A stock map is unchanged: `R_SubdividePolygon` already refused more than 60
-  vertices, after the overrun.
-- gl1, gl3 and soft `Mod_LoadFaces`: a lightofs whose run leaves the lump is `Com_Error(ERR_DROP)`,
-  naming the surface, the offset, the lump size and the map. A warp face gets `samples = NULL`
-  (it is never read), as in ref_metal.
+- Every refusal is `Com_Error(ERR_DROP)`: the map is dropped and the program goes on.
+- The rules are in `src/client/refresh/files/surfbounds.h`, one copy for the three renderers. Each
+  `Mod_LoadBrushModel` keeps the lump's length in `lightlen` of its own `model_t`, which is internal to
+  the renderer and not part of `ref.h`.
+- The software renderer does not cut warped faces, so it has no D10.
+- `ref_metal` has both rules already: `RM_SubdivideSurface` (`rm_warp.c`) refuses fewer than 3 or more
+  than `RM_WARP_MAX_VERTS` (60) edges before its copy, and `Mod_LoadFaces` (`rm_model.c`) calls
+  `rm_lm_samples_ok`. Its hunk size does not depend on the edge count.
+- `firstedge + numedges` against the surfedge lump (D11) is bounded for all four renderers by the shared
+  `Mod_CheckFaceEdges` (`files/models.c`), which runs before any lump is read; its cases are in
+  `tests/unit/test_bspgraph.c`.
 
 ## Test
 
-`tests/refresh/refresh_bounds_test.c` includes the real loader of one renderer whole (`-DT_GL1`,
-`-DT_GL3`, `-DT_SOFT`; gl1 and gl3 with their `*_warp.c`), over `shared.c` and the stubs of
-`tests/refresh/refresh_stubs.c`, and calls the real `Mod_LoadFaces` on a crafted face lump, built with
-ASAN and UBSAN by `tests/refresh/build.sh`. `tests/check-refresh-bounds.sh` runs the three (a
-`fast` check). The cases: `lightofs` -1, 0, an exact fit, one byte past, past the lump, 2^30, -2,
-INT_MIN, a lump one byte short, no lighting lump; a warp face with a wild `lightofs`; a warp face of
-4, 60 (loads), 61 and 100 edges (refused). Both bounds are exercised through the real loaders, so
-gl1 and gl3 are covered too (they compile host-side with no GL headers: only the stubs of GL calls
-the test never reaches).
+`tests/unit/facebounds.h` builds a whole map in memory (64 equal faces, 12 light bytes a style) and hands
+it to the real `Mod_LoadBrushModel` of each renderer. `test_gl1_model.c`, `test_gl3_model.c` and
+`test_sw_model.c` include their loader whole, the first two their `*_warp.c` too, and stub what these
+draw with. The suite links the real shared loaders and the real hunk.
 
-Red, on the unfixed loaders (commit `0e1006b4`):
+- `<gl1|gl3|sw>_model_refuses_light_samples_outside_the_lump`: 8 maps that load (`-1`, an exact fit for 1, 2
+  and 4 styles, a face with no style at the lump's end, a warped face with a wild offset) and 9 that are
+  refused (1 byte past, past the lump, `INT_MAX`, `-2`, `INT_MIN`, a lump 1 byte short for 1, 2 and 4
+  styles, no lump).
+- `<gl1|gl3>_model_refuses_a_warped_face_of_too_many_edges`: 4 and 60 edges load, 61 and 128 are refused.
+
+Run them with `make test TEST_ARGS=_model_refuses`. The gate runs the suite with and without ASAN and
+UBSAN (`tests/check-unit-sanitizers.sh`).
+
+The same cases against the five loader files of `main` at `267d27d55`:
 
 ```
-gl1:  gl1_warp.c:271:3: runtime error: index 64 out of bounds for type 'vec3_t[64]'
-      FAIL !load_face(4, 1) ... !load_face(4, 0) (the lightofs cases)
-gl3:  gl3_warp.c:220:3: runtime error: index 64 out of bounds for type 'vec3_t[64]'
-soft: FAIL x7 lightofs cases; refresh_bounds_test: 14 checks, 7 failed
+gl1, gl3, soft light samples:  FAIL expected Com_Error(ERR_DROP) from Mod_LoadBrushModel(...)
+gl1 warped face:               Sys_Error: Hunk_Alloc: overflow 9984 > 1647
+gl3 warped face:               Sys_Error: Hunk_Alloc: overflow 7424 > 1647
 ```
 
-Green, on the fix: `gl1: 19 checks, 0 failed`, `gl3: 19 checks, 0 failed`, `soft: 14 checks, 0 failed`.
+Each change taken back alone fails its case:
 
-## Left for slice 2
+| Taken back | Result |
+|---|---|
+| the edge bound before the copy (gl1, gl3) | `gl1_warp.c:278:3: runtime error: index 64 out of bounds for type 'vec3_t[64]'`, and `gl3_warp.c:227:3` |
+| the `lightlen` assignment (gl1, gl3, soft) | the first lit map is refused |
+| the count of a face of more than 60 edges (gl1, gl3) | `Sys_Error: Hunk_Alloc: overflow` |
 
-D7 (`Mod_ForName` short file), D8 (`Mod_DecompressVis` and `Mod_ClusterPVS`), D9
-(`Mod_NumberLeafs`), D13 (`nexttexinfo`) and D14 (node and submodel face ranges), plus the `int`
-`hunkSize` sum: all in `files/models.c` and `files/pvs.c`, which wait for FIX3. D11 is already
-done by `Mod_CheckFaceEdges`, except the `numedges` bound D10 now has. Stock maps rendering
-unchanged is the orchestrator's check against game data; nothing here ran the game.
+## What the card still leaves open
 
-## Rework round 1
-
-The correctness review (I1, N3, N4) of `a268129`:
-
-- **I1, the `lightlen` assignment.** The real `Mod_LoadBrushModel` cannot run under the harness stubs
-  (every shared loader it calls aborts), and the harness sets `lightlen` itself. So the assignment is
-  pinned textually in `tests/check-refresh-bounds.sh`, the way `tests/check-bsp-loader.sh` pins its
-  call order: in each of `gl1_model.c`, `gl3_model.c` and `sw_model.c` the line
-  `mod->lightlen = header->lumps[LUMP_LIGHTING].filelen;` must exist exactly once, after the
-  `Mod_LoadLighting` call and before the `Mod_LoadFaces` call. Mutant: the line deleted from all three
-  loaders gives `check-refresh-bounds: src/client/refresh/gl1/gl1_model.c does not set mod->lightlen
-  from the lighting lump between Mod_LoadLighting and Mod_LoadFaces` (and the same for gl3 and soft),
-  exit 1.
-- **N3, several styles.** `styles = {0,1,255,255}`, `lightofs 0`: `lightlen 23` is refused and
-  `lightlen 24` loads, in each renderer with its own extents (gl1 and gl3: 21 checks, soft: 16).
-- **N4.** `tests/ci-checks.txt` lists `check-refrecord.sh` before `check-refresh-bounds.sh`, as
-  `tests/ci-map.txt` does.
+- **D7**, open: `Mod_ForName` reads the first 4 bytes of a file that may hold 1 or 2.
+- **D8**, closed on `main`: `Mod_DecompressVis` stops at the row, the buffer and the lump's end (`files/pvs.c`).
+- **D9**, closed on `main` by FIX43: `Mod_CheckNodeTree` refuses a node with two parents.
+- **D13**, closed on `main`: `Mod_CheckLumps` bounds `nexttexinfo` and refuses a chain that never ends.
+- **D14**, half open: `Mod_CheckNodes` bounds a node's faces and model 0's head node. A submodel's
+  `firstface` and `numfaces`, and a negative `headnode` of a submodel, are still taken as they are.
+- **The hunk size**, open: it is summed in `int` with no limit. `calcTexinfoAndFacesSize` (gl1, gl3) also
+  still returns 0 for a texinfo number out of range, so that map ends the program (`Sys_Error`) where
+  `Mod_LoadFaces` would refuse it.
