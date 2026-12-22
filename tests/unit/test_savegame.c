@@ -1588,6 +1588,9 @@ TEST(game_after_an_error_in_a_use)
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
+/* The way into the map of t472_coop, "" from the console. */
+static const char *t472_way = "";
+
 static void
 t472_coop_child(void *arg)
 {
@@ -1600,7 +1603,7 @@ t472_coop_child(void *arg)
 	Cvar_ForceSet("coop", "1");
 	Cvar_ForceSet("deathmatch", "0");
 	Cvar_ForceSet("singleplayer", "0");
-	t450_exec("map t450");
+	t450_exec(va("map \"t450%s\"", t472_way));
 	T_EQ_INT(Com_ServerState(), T450_RUNS);
 	t272_client_buffer();
 
@@ -1653,8 +1656,13 @@ t472_coop(const char *name, int players, const char *ents, const char *want)
 #define T472_START(name, x) \
 	"{\n\"classname\" \"info_player_coop\"\n\"targetname\" \"" name "\"\n\"origin\" \"" x " 0 32\"\n}\n"
 
-/* The starts of a coop game whose names do not fit the way into the level: a
-   near one is as good, and one that is too far does not keep the server. */
+/* Three starts within 550 units, and one that is too far in between. */
+#define T494_NEAR T472_START("a", "500") T472_START("a", "600") T472_START("a", "400") T472_START("a", "300")
+
+/* The starts of a coop game whose names do not fit the way into the level. In a
+   map from the console each player has a near one of their own (FIX494), as long
+   as there are enough; one that is too far does not keep the server. With a way
+   in that no start has, the second and the third player share the first one. */
 TEST(game_coop_starts)
 {
 	t450_module();
@@ -1662,14 +1670,24 @@ TEST(game_coop_starts)
 	t472_coop("the names fit", 4, T472_START("", "700") T472_START("", "-700") T472_START("", "300")
 		T472_START("", "100"), "0, 700, -700, 300");
 	t472_coop("a near one", 2, T472_START("a", "500") T472_START("a", "400"), "0, 500");
-	t472_coop("a near one", 4, T472_START("a", "500") T472_START("a", "400"), "0, 500, 500, 0");
+	t472_coop("a near one", 4, T472_START("a", "500") T472_START("a", "400"), "0, 500, 400, 0");
 	t472_coop("one that is far", 2, T472_START("a", "600"), "0, 0");
 	t472_coop("one that is far", 4, T472_START("a", "600"), "0, 0, 0, 0");
 	t472_coop("a near one after one that is far", 2, T472_START("a", "600") T472_START("a", "500")
 		T472_START("a", "400"), "0, 500");
 	t472_coop("a near one after one that is far", 4, T472_START("a", "600") T472_START("a", "500")
-		T472_START("a", "400"), "0, 500, 500, 0");
+		T472_START("a", "400"), "0, 500, 400, 0");
 	t472_coop("none", 4, "", "0, 0, 0, 0");
+
+	t472_coop("one of their own", 2, T494_NEAR, "0, 500");
+	t472_coop("one of their own", 3, T494_NEAR, "0, 500, 400");
+	t472_coop("one of their own", 4, T494_NEAR, "0, 500, 400, 300");
+
+	t472_way = "$b";
+	t472_coop("the names fit the way in", 4, T494_NEAR T472_START("b", "200") T472_START("b", "700")
+		T472_START("b", "-300"), "0, 200, 700, -300");
+	t472_coop("a way in that no start has", 4, T494_NEAR, "0, 500, 500, 0");
+	t472_way = "";
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
