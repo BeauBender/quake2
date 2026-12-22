@@ -357,6 +357,21 @@ t450_class(const char *name)
 	return at;
 }
 
+/* Where the .sav has the entity of a targetname. */
+static int
+t472_name(const char *name)
+{
+	int at = t450_next(0);
+
+	while ((t450_int(at + sizeof(int) + (int)FOFS(targetname)) <= 0) ||
+			strcmp((char *)t450_buf + t450_text(at, FOFS(targetname)), name))
+	{
+		at = t450_next(at);
+	}
+
+	return at;
+}
+
 /* The number of the last item: the game gives the engine the name of each,
    and the engine saves its config strings in front of the .sv2. */
 static int
@@ -694,6 +709,19 @@ TEST(savegame_values_that_do_not_fit)
 	}
 #undef CLIENT
 
+	/* a train goes to where a monster would, and stops there: in a corner
+	   with a wait, in the last one, and in a point of combat */
+	t450_save("{\n\"classname\" \"func_train\"\n\"model\" \"*1\"\n\"target\" \"v\"\n}\n"
+		"{\n\"classname\" \"path_corner\"\n\"targetname\" \"v\"\n\"target\" \"w\"\n\"origin\" \"0 0 500\"\n}\n"
+		"{\n\"classname\" \"path_corner\"\n\"targetname\" \"w\"\n\"target\" \"v\"\n\"origin\" \"0 0 600\"\n}\n"
+		"{\n\"classname\" \"path_corner\"\n\"targetname\" \"wait\"\n\"wait\" \"1\"\n\"origin\" \"9 9 550\"\n}\n"
+		"{\n\"classname\" \"path_corner\"\n\"targetname\" \"last\"\n\"origin\" \"9 9 550\"\n}\n"
+		"{\n\"classname\" \"point_combat\"\n\"targetname\" \"hold\"\n\"spawnflags\" \"1\"\n\"origin\" \"9 9 550\"\n}\n");
+	t450_read("t450.sav");
+	ENT("func_train", movetarget, t450_int(t472_name("wait")), NULL);
+	ENT("func_train", movetarget, t450_int(t472_name("last")), NULL);
+	ENT("func_train", movetarget, t450_int(t472_name("hold")), NULL);
+
 	/* what is on no team is its own master */
 	t450_save(T472_LONE);
 	t450_read("t450.sav");
@@ -868,7 +896,7 @@ t472_run(const char *name, const char *ents, const char *what, void (*child)(voi
 		"%s%s", strstr(ents, "info_player_start") ? "" :
 		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n", ents);
 	t450_map(text);
-	status = t_expect_exit(child, NULL, t472_out, sizeof(t472_out));
+	status = t_expect_exit(child, (void *)name, t472_out, sizeof(t472_out));
 
 	if ((status != 0) || !strstr(out, "t450 end") || (what ? !strstr(out, what) :
 		(strstr(out, "without an end") || strstr(out, "out of range"))))
@@ -988,6 +1016,161 @@ TEST(map_values_that_do_not_fit)
 		"\"attenuation\" \"nan\"\n\"targetname\" \"a\"\n}\n" T472_FIRE("a", "1"), NULL);
 	t472_map("a speed", "{\n\"classname\" \"func_rotating\"\n\"model\" \"*1\"\n\"speed\" \"1e30\"\n"
 		"\"spawnflags\" \"1\"\n}\n", NULL);
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* What is called "s" was there, and its own targets remove it, or those of
+   what it touches or kills. Nothing goes on with the free slot: it has no
+   work, and what comes into it has nothing of what was there before. */
+static void
+t472_gone_child(void *arg)
+{
+	edict_t *player, *ent;
+	usercmd_t cmd = {0};
+	int i, frame, next = 0;
+
+	t450_start();
+	player = &ge->edicts[1];
+	player->flags |= FL_GODMODE | FL_NOTARGET;
+	T_CHECK(t472_named("s") != NULL);
+	cmd.msec = 100;
+
+	for (frame = 0; frame < 100; frame++)
+	{
+		ge->ClientThink(player, &cmd);
+		ge->RunFrame();
+
+		/* the first dead of an infight dies by one hit */
+		if ((frame == 5) && ((ent = t472_named("victim")) != NULL) && t472_named("s"))
+		{
+			ent->health = 1;
+			t472_named("s")->enemy = t472_named("s")->goalentity = ent;
+			t472_named("s")->monsterinfo.run(t472_named("s"));
+		}
+
+		/* it moves as it looks around, and does not wait for that here */
+		if ((frame == 20) && ((ent = t472_named("s")) != NULL) && (strcmp(ent->classname, "monster_infantry") == 0))
+		{
+			ent->monsterinfo.idle(ent);
+		}
+
+		for (i = 3; i < ge->num_edicts; i++)
+		{
+			ent = &ge->edicts[i];
+			T_CHECK(ent->inuse || (!ent->think && !ent->touch && !ent->use && !ent->nextthink));
+			T_CHECK(ent->inuse || (!ent->gravity && !ent->movetarget && !ent->monsterinfo.pausetime));
+
+			if (ent->inuse && (strcmp(ent->classname, "info_notnull") == 0))
+			{
+				T_CHECK(!ent->target && !ent->delay && !ent->spawnflags && !ent->think);
+				next++;
+			}
+		}
+	}
+
+	if (t472_named("s") || (t472_named("n") && !next))
+	{
+		t_fail(__FILE__, __LINE__, "%s: %s", (const char *)arg,
+			t472_named("s") ? "it is still there" : "nothing came after it");
+	}
+
+	printf("t450 end\n");
+}
+
+/* fires once, and removes or uses what is named */
+#define T472_KILLER(name, kills) \
+	"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"" name "\"\n\"killtarget\" \"" kills "\"\n}\n"
+/* what is of this class and removes itself as it uses its targets */
+#define T472_SELF(class, more) \
+	"{\n\"classname\" \"" class "\"\n\"targetname\" \"s\"\n\"killtarget\" \"s\"\n" more "}\n"
+/* something comes into the lowest free slot after 3 seconds */
+#define T472_NEXT T472_FIRE("n", "3") \
+	"{\n\"classname\" \"target_spawner\"\n\"targetname\" \"n\"\n\"target\" \"info_notnull\"\n}\n"
+#define T472_CORNER(name, origin, more) \
+	"{\n\"classname\" \"path_corner\"\n\"targetname\" \"" name "\"\n\"origin\" \"" origin "\"\n" more "}\n"
+#define T472_WALKER(class) \
+	"{\n\"classname\" \"" class "\"\n\"targetname\" \"s\"\n\"target\" \"p\"\n\"origin\" \"-256 0 32\"\n}\n"
+#define T472_TRAIN(more) \
+	"{\n\"classname\" \"func_train\"\n\"model\" \"*1\"\n\"target\" \"v\"\n" more "}\n"
+
+/* Targets that remove what uses them, or who set them off (FIX472). */
+TEST(map_targets_that_remove_their_user)
+{
+	const char *cut = "entity was removed while using";
+
+	t450_module();
+
+	/* who comes to a corner is gone: at its last one, where it waits, and by a blast */
+	t472_run("the last corner removes a soldier", T472_WALKER("monster_soldier")
+		T472_CORNER("p", "-216 0 32", "\"pathtarget\" \"x\"\n\"killtarget\" \"s\"\n"), NULL, t472_gone_child);
+	t472_run("a corner to wait at removes a soldier", T472_WALKER("monster_soldier")
+		T472_CORNER("p", "-216 0 32", "\"pathtarget\" \"x\"\n\"killtarget\" \"s\"\n\"target\" \"q\"\n\"wait\" \"1\"\n")
+		T472_CORNER("q", "-216 200 32", "\"target\" \"p\"\n"), NULL, t472_gone_child);
+	t472_run("a corner blows up a flyer", T472_WALKER("monster_flyer")
+		T472_CORNER("p", "-216 0 32", "\"pathtarget\" \"x\"\n")
+		"{\n\"classname\" \"target_explosion\"\n\"targetname\" \"x\"\n\"dmg\" \"900\"\n"
+		"\"origin\" \"-216 0 32\"\n}\n", NULL, t472_gone_child);
+
+	/* it is in these triggers, too, whichever comes first */
+#define T472_LIGHT "{\n\"classname\" \"trigger_gravity\"\n\"model\" \"*1\"\n\"origin\" \"-216 0 32\"\n\"gravity\" \"2\"\n}\n"
+	t472_run("a corner between two triggers", T472_LIGHT T472_WALKER("monster_soldier")
+		T472_CORNER("p", "-216 0 32", "\"pathtarget\" \"x\"\n\"killtarget\" \"s\"\n") T472_LIGHT,
+		NULL, t472_gone_child);
+#undef T472_LIGHT
+
+	/* a monster that stands takes a small step into a trigger */
+	t472_run("a trigger removes an infantry that stands",
+		"{\n\"classname\" \"monster_infantry\"\n\"targetname\" \"s\"\n\"origin\" \"-256 0 32\"\n}\n"
+		"{\n\"classname\" \"trigger_multiple\"\n\"model\" \"*1\"\n\"origin\" \"-256 0 32\"\n\"spawnflags\" \"5\"\n"
+		"\"targetname\" \"on\"\n\"killtarget\" \"s\"\n}\n" T472_FIRE("on", "1"), NULL, t472_gone_child);
+
+	/* whom a berserker kills takes the berserker away */
+	t472_run("the death of the victim removes the berserker",
+		"{\n\"classname\" \"monster_berserk\"\n\"targetname\" \"s\"\n\"origin\" \"-256 0 32\"\n}\n"
+		"{\n\"classname\" \"monster_gunner\"\n\"targetname\" \"victim\"\n\"origin\" \"-206 0 32\"\n"
+		"\"deathtarget\" \"r\"\n}\n" T472_KILLER("r", "s"), NULL, t472_gone_child);
+
+	/* an item, in a coop game, by itself and by another; and something comes into its place at once */
+#define T472_ITEM(more) "{\n\"classname\" \"item_adrenaline\"\n\"targetname\" \"s\"\n\"origin\" \"0 0 32\"\n" more "}\n"
+	t472_run("an item that removes itself", T472_ITEM("\"killtarget\" \"s\"\n"), cut, t472_gone_child);
+	t472_run("an item that a relay removes", T472_ITEM("\"target\" \"r\"\n") T472_KILLER("r", "s"),
+		cut, t472_gone_child);
+	t472_run("an item in whose place something comes", T472_ITEM("\"target\" \"r\"\n")
+		"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"r\"\n\"killtarget\" \"s\"\n\"target\" \"n\"\n}\n"
+		"{\n\"classname\" \"target_spawner\"\n\"targetname\" \"n\"\n\"target\" \"info_notnull\"\n}\n",
+		NULL, t472_gone_child);
+#undef T472_ITEM
+
+	/* what goes on with itself after the use */
+	t472_run("a button", T472_FIRE("s", "1") T472_SELF("func_button", "\"model\" \"*1\"\n"),
+		cut, t472_gone_child);
+	t472_run("a trigger", T472_FIRE("s", "1") T472_SELF("trigger_multiple", "\"model\" \"*1\"\n\"spawnflags\" \"2\"\n"),
+		cut, t472_gone_child);
+	t472_run("a timer", T472_SELF("func_timer", "\"spawnflags\" \"1\"\n"), cut, t472_gone_child);
+	t472_run("a clock",
+		T472_SELF("func_clock", "\"target\" \"c\"\n\"spawnflags\" \"2\"\n\"count\" \"1\"\n\"pathtarget\" \"x\"\n")
+		"{\n\"classname\" \"target_string\"\n\"team\" \"s\"\n\"targetname\" \"c\"\n\"message\" \"0\"\n}\n",
+		cut, t472_gone_child);
+	t472_run("a bomb", T472_FIRE("s", "1") T472_SELF("misc_viper_bomb", "\"origin\" \"-300 0 100\"\n")
+		"{\n\"classname\" \"misc_viper\"\n\"target\" \"v\"\n\"targetname\" \"viper\"\n}\n"
+		T472_CORNER("v", "0 0 500", ""), cut, t472_gone_child);
+
+	/* what only frees itself then */
+	t472_run("a secret", T472_FIRE("s", "1") T472_SELF("target_secret", ""), cut, t472_gone_child);
+	t472_run("a wall that goes up", T472_FIRE("s", "1") T472_SELF("func_explosive", "\"model\" \"*1\"\n\"dmg\" \"9\"\n"),
+		cut, t472_gone_child);
+
+	/* what is written into the free slot does not stay for the next one in it */
+	t472_run("a blast", T472_SELF("target_explosion", "\"delay\" \"0.5\"\n") T472_FIRE("s", "1") T472_NEXT,
+		cut, t472_gone_child);
+	t472_run("the corner of a train", T472_CORNER("s", "0 0 -600",
+		"\"target\" \"v\"\n\"pathtarget\" \"x\"\n\"killtarget\" \"s\"\n")
+		T472_CORNER("v", "0 0 -500", "\"target\" \"s\"\n") T472_TRAIN("") T472_NEXT, cut, t472_gone_child);
+	t472_run("a train with two corners in one place", T472_TRAIN("\"targetname\" \"s\"\n\"spawnflags\" \"1\"\n")
+		T472_CORNER("v", "0 0 -500", "\"target\" \"u\"\n") T472_CORNER("u", "0 0 -600", "\"target\" \"w\"\n")
+		T472_CORNER("w", "0 0 -600", "\"target\" \"v\"\n\"pathtarget\" \"x\"\n\"killtarget\" \"s\"\n") T472_NEXT,
+		NULL, t472_gone_child);
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }

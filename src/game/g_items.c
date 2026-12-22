@@ -1228,6 +1228,14 @@ Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 	if (!(ent->spawnflags & ITEM_TARGETS_USED))
 	{
 		G_UseTargets(ent, other);
+
+		/* Its targets can remove it, and in the first seconds
+		   of a level something else can be in its place. */
+		if (!ent->item)
+		{
+			return;
+		}
+
 		ent->spawnflags |= ITEM_TARGETS_USED;
 	}
 

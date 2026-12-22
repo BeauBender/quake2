@@ -700,6 +700,9 @@ G_FindFreeEdict(int policy)
 		*/
 		if (!e->inuse && (policy == POLICY_DESPERATE || e->freetime < 2.0f || (level.time - e->freetime) > 0.5f))
 		{
+			/* what was freed in the middle of its own function
+			   may have been written to after that */
+			memset(e, 0, sizeof(*e));
 			G_InitEdict (e);
 			return e;
 		}
@@ -800,6 +803,12 @@ G_TouchTriggers(edict_t *ent)
 	   list removed before we get to it (killtriggered) */
 	for (i = 0; i < num; i++)
 	{
+		/* and so can what touches them */
+		if (!ent->inuse)
+		{
+			return;
+		}
+
 		hit = touch[i];
 
 		if (!hit->inuse)

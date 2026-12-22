@@ -119,6 +119,12 @@ ai_stand(edict_t *self, float dist)
 	if (dist)
 	{
 		M_walkmove(self, self->s.angles[YAW], dist);
+
+		/* a trigger can remove it */
+		if (!self->inuse)
+		{
+			return;
+		}
 	}
 
 	if (self->monsterinfo.aiflags & AI_STAND_GROUND)

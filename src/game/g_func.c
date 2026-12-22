@@ -1088,6 +1088,13 @@ button_wait(edict_t *self)
 	self->s.effects |= EF_ANIM23;
 
 	G_UseTargets(self, self->activator);
+
+	/* its targets can remove it */
+	if (!self->inuse)
+	{
+		return;
+	}
+
 	self->s.frame = 1;
 
 	if (self->moveinfo.wait >= 0)
@@ -2616,6 +2623,13 @@ func_timer_think(edict_t *self)
 	}
 
 	G_UseTargets(self, self->activator);
+
+	/* its targets can remove it */
+	if (!self->inuse)
+	{
+		return;
+	}
+
 	self->nextthink = level.time + self->wait + crandom() * self->random;
 }
 
