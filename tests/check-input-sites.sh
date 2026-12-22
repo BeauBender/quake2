@@ -51,7 +51,9 @@
 #     none, passes it through Touch_SafeRect (touch.c, held by
 #     tests/metal/rm_safe_area_parity_test.c) with the density and the size
 #     in pixels, and gives the result to Touch_SetLayout, with no statement
-#     between, so the window in whole points cannot come back as a fallback.
+#     between, so the window in whole points cannot come back as a fallback;
+#     it passes the window's own *w and *h last, in that order, and calls
+#     Touch_SetLayout once.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -297,8 +299,13 @@ check() { # file: prints a line per broken rule, returns 1 if any
 
 	# 9. FIX399: no safe rectangle is the window in pixels (read without white space; a BRE, for the back references)
 	v="\\($id\\)"
-	if ! body "$f" IN_TouchSync | tr -d ' ' | grep -q "if(!rm_safe_window($id,&$v)){SDL_zero(\\1);}$v\\.x=\\1\\.x;\\2\\.y=\\1\\.y;\\2\\.w=\\1\\.w;\\2\\.h=\\1\\.h;SDL_GetWindowSizeInPixels($id,&$v,&$v);\\2=Touch_SafeRect(\\2,SDL_GetWindowPixelDensity($id),\\3,\\4,[*]$id,[*]$id);Touch_SetLayout(&touch,\\2,"; then
+	if ! body "$f" IN_TouchSync | tr -d ' ' | grep -q "SDL_GetWindowSize($id,$v,$v)||.*if(!rm_safe_window($id,&$v)){SDL_zero(\\3);}$v\\.x=\\3\\.x;\\4\\.y=\\3\\.y;\\4\\.w=\\3\\.w;\\4\\.h=\\3\\.h;SDL_GetWindowSizeInPixels($id,&$v,&$v);\\4=Touch_SafeRect(\\4,SDL_GetWindowPixelDensity($id),\\5,\\6,[*]\\1,[*]\\2);Touch_SetLayout(&touch,\\4,"; then
 		echo "check-input-sites: IN_TouchSync does not give Touch_SetLayout SDL's safe rectangle, or 0, through Touch_SafeRect"
+		bad=1
+	fi
+	n=$(body "$f" IN_TouchSync | grep -o 'Touch_SetLayout *(' | grep -c .) || true
+	if [ "$n" != 1 ]; then
+		echo "check-input-sites: IN_TouchSync calls Touch_SetLayout $n times, not once"
 		bad=1
 	fi
 
@@ -379,6 +386,8 @@ mutant safe-rect-old-fallback "/^IN_TouchSync(/,/^}/{$safe_old;/safe = Touch_Saf
 mutant safe-rect-not-called '/^IN_TouchSync(/,/^}/{/safe = Touch_SafeRect(/d;}'
 mutant safe-rect-old-before-call "/^IN_TouchSync(/,/^}/{$safe_old;}"
 mutant safe-rect-sizes-swapped '/^IN_TouchSync(/,/^}/s/, pw, ph, \*w/, ph, pw, *w/'
+mutant safe-rect-window-swapped '/^IN_TouchSync(/,/^}/s/, pw, ph, \*w, \*h)/, pw, ph, *h, *w)/'
+mutant safe-rect-second-layout '/^IN_TouchSync(/,/^}/s/^\tTouch_SetMode(.*$/\tsafe.x = safe.y = 0; safe.w = *w; safe.h = *h; Touch_SetLayout(\&touch, safe, in_touch_scale->value, 0);/'
 mutant dead-if-0 '/^IN_TouchSend(/,/^}/s/^\tIN_TouchShown();$/\tif (0) IN_TouchShown();/'
 mutant dead-hash-if-0 '/^IN_TouchAttach(/,/^}/s/^\([[:space:]]*\)\(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");\)$/#if 0\
 \1\2\
