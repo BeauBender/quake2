@@ -73,7 +73,11 @@
 #           Either way the gate's last lines and its record hold the one
 #           line that says "ran", or "skipped" and why. A question with no
 #           answer is red before any check starts, and the real program
-#           answers in the form the gate reads.
+#           answers in the form the gate reads. In every row the record
+#           names the step that failed, a GATE_HDR_PROBE of the caller's is
+#           not read, and nothing is left in TMPDIR (CC="cc -g"). A red gate
+#           keeps its status and its record holds the line when standard
+#           output is closed, or is a pipe with no reader.
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
@@ -92,7 +96,9 @@
 # the start and the clock checked by one pattern (a colon in the start gets
 # through to the arithmetic); and for the HDR GPU probe: a GPU that traces
 # rays asks for nothing, or not for the render stage, a question that failed
-# taken for its answer, and the line left out of the record.
+# taken for its answer, the line left out of the record, the caller's
+# GATE_HDR_PROBE kept, either step's name left out of "failed", and a PIPE
+# that ends the exit trap.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to

@@ -105,7 +105,8 @@ The fields, in this order:
   ...`, `harness checks left out ...`, `mutants not run ...`), and last, on
   every outcome, whether `tests/metal/rmb_light_probe.m` ran: `test.sh: HDR
   GPU probe: ran: ...`, `... ran without its render stage: ...` or
-  `... skipped: <why>`. The gate prints that line at its end, too.
+  `... skipped: <why>`. The gate prints that line at its end, too; the
+  record holds it even when standard output is closed.
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
   them, or `null` when unset.
 - `load_start`, `load_end`: the 1, 5 and 15-minute load averages
