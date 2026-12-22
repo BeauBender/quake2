@@ -162,40 +162,28 @@ blank() {
 # Each file is read comment-stripped, a function being the last line that
 # starts in column 0 with NAME( ; a string literal that names a symbol is
 # taken for a use, which fails closed.
-# tree ROOT [NAME FILE]: prints a line per use out of place, returns 1 if any;
-# the file whose path ends in NAME is read as FILE instead
+# tree DIR: reads DIR/src, prints a line per use out of place, returns 1 if any
 tree() {
-	troot=$1
-	tbad=0
-	# only the files that name a symbol are read (the most do not); the file
-	# read in place of another is always read
-	{
-		grep -rlE --include='*.c' --include='*.h' --include='*.m' 'PadMap_Default|Key_SetBinding' "$troot" || true
-		[ -z "${2:-}" ] || echo "$troot$2"
-	} | sort -u > "${tmpd:?}/tree.list"
+	grep -rlE --include='*.c' --include='*.h' --include='*.m' 'PadMap_Default|Key_SetBinding' "$1/src" > "${tmpd:?}/tree.list" || true
 	while IFS= read -r tf; do
-		rd=$tf
-		if [ -n "${2:-}" ] && [ "${tf%"$2"}" != "$tf" ]; then
-			rd=$3
-		fi
-		strip "$rd" > "${tmpd:?}/tree.src"
-		awk -v path="$tf" '
-		/^[A-Za-z_][A-Za-z0-9_]* ?\(/ { fn = $0; sub(/ ?\(.*/, "", fn); defn = 1 } 
+		strip "$tf" > "${tmpd:?}/tree.src"
+		awk -v path="${tf#"$1"/}" '
+		/^[A-Za-z_][A-Za-z0-9_]* ?\(/ { fn = $0; sub(/ ?\(.*/, "", fn); defn = 1 }
 		/^}/ { fn = "" }
 		{
 			line = $0
 			if (path ~ /(^|\/)(padmap\.c|keybind\.c|header\/padmap\.h)$/) okdef = 1; else okdef = 0
 			okfor = okdef || (path ~ /(^|\/)keypreset\.c$/ && fn == "KeyPreset_Target")
 			if (!okdef && line ~ /(^|[^A-Za-z0-9_])PadMap_Default([^A-Za-z0-9_]|$)/) {
-				print path ":" NR ": PadMap_Default outside padmap.c and keybind.c"
+				print path ":" NR ": PadMap_Default used in " (fn == "" ? "no function" : fn)
 			}
 			if (!okfor && line ~ /(^|[^A-Za-z0-9_])PadMap_DefaultFor([^A-Za-z0-9_]|$)/) {
-				print path ":" NR ": PadMap_DefaultFor outside padmap.c, keybind.c and KeyPreset_Target"
+				print path ":" NR ": PadMap_DefaultFor used in " (fn == "" ? "no function" : fn)
 			}
 			if (line ~ /(^|[^A-Za-z0-9_])Key_SetBinding ?\(/ && !defn \
 			    && line !~ /^(void|int) +Key_SetBinding ?\(.*\) ?; ?$/ \
 			    && fn !~ /^(Key_Bind_f|Key_ClearForPlayer|Key_UnbindAll|Key_PadDefaultsWrite)$/) {
-				print path ":" NR ": Key_SetBinding called in " (fn == "" ? "no function" : fn)
+				print path ":" NR ": Key_SetBinding used in " (fn == "" ? "no function" : fn)
 			}
 			defn = 0
 		}' "${tmpd:?}/tree.src"
@@ -366,7 +354,7 @@ check() { # file: prints a line per broken rule, returns 1 if any
 fail=0
 check "$src" || fail=1
 if [ -z "${1:-}" ]; then
-	tree src || fail=1
+	tree . || fail=1
 fi
 
 m=0
@@ -475,24 +463,36 @@ mutant first-start-autobind-write-before-2nd-guard '/^Key_DefaultPadBinds(/,/^}/
 \tif (done) { return; }\
 &/'
 
-# rule 8: a copy of one file of the tree, with its text changed by a sed
-# script, must be refused by the tree rule (and for the name, one file
-# alone changes: the others are read as they are)
-tmutant() { # name, path suffix, sed script
+# rule 8: a tree that holds one changed file of src alone. What the rule
+# prints, less the line numbers, must be the text WANT and nothing else, so
+# no mutant counts as refused for another reason than its own; an empty WANT
+# is a form that must pass
+trefuse() { # name, tree, want
 	m=$((m + 1))
-	cp "src/${2}" "${tmpd:?}/tmut.c"
-	sed -i.bak -e "$3" "${tmpd:?}/tmut.c"
-	if cmp -s "src/${2}" "${tmpd:?}/tmut.c"; then
-		echo "check-keyboard-sites: mutant $1 did not change the file"
-		fail=1
-	elif tree src "/$2" "${tmpd:?}/tmut.c" >/dev/null; then
+	if tree "$2" > "${tmpd:?}/tmut.out" 2>/dev/null; then
 		echo "check-keyboard-sites: mutant $1 was NOT refused"
+		fail=1
+	elif [ "$(sed -e 's/^check-keyboard-sites: //' -e 's/:[0-9][0-9]*: /: /' "${tmpd:?}/tmut.out")" != "$3" ]; then
+		echo "check-keyboard-sites: mutant $1 was refused, but not for: $3"
 		fail=1
 	fi
 }
+tcopy() { # name, path under src, sed script: the tree is left in $tdir
+	tdir=${tmpd:?}/tree-$1
+	mkdir -p "$tdir/src/${2%/*}"
+	sed -e "$3" "src/$2" > "$tdir/src/$2"
+	if cmp -s "src/$2" "$tdir/src/$2"; then
+		echo "check-keyboard-sites: mutant $1 did not change the file"
+		fail=1
+	fi
+}
+tmutant() { # name, path under src, want (after "src/PATH: "), sed script
+	tcopy "$1" "$2" "$4"
+	trefuse "$1" "$tdir" "src/$2: $3"
+}
 # a function of its own appended to the controller input file: the card's
-# loop, a lone default lookup, a lone Key_SetBinding, a pointer to the list
-tmutant sdl3-default-loop client/input/sdl3.c '$a\
+# loop, a lone default lookup, a pointer to the list
+tcopy sdl3-default-loop client/input/sdl3.c '$a\
 void\
 IN_X(void)\
 {\
@@ -501,28 +501,92 @@ IN_X(void)\
 	for (i = 0; PadMap_Default(i, \&k, \&c); i++)\
 		Key_SetBinding(k, (char *)c);\
 }'
-tmutant sdl3-default-for client/input/sdl3.c '$a\
+trefuse sdl3-default-loop "$tdir" 'src/client/input/sdl3.c: PadMap_Default used in IN_X
+src/client/input/sdl3.c: Key_SetBinding used in IN_X'
+tmutant sdl3-default-for client/input/sdl3.c 'PadMap_DefaultFor used in IN_X' '$a\
 void\
 IN_X(void)\
 {\
 	(void)PadMap_DefaultFor(0);\
 }'
-tmutant sdl3-set-binding client/input/sdl3.c '$a\
-void\
-IN_X(void)\
-{\
-	Key_SetBinding(0, "");\
-}'
-tmutant sdl3-default-pointer client/input/sdl3.c '$a\
+tmutant sdl3-default-pointer client/input/sdl3.c 'PadMap_Default used in no function' '$a\
 int (*in_x)(int, int *, const char **) = PadMap_Default;'
-tmutant keypreset-default-elsewhere client/input/keypreset.c '$a\
+tmutant keypreset-default-elsewhere client/input/keypreset.c 'PadMap_DefaultFor used in KeyPreset_X' '$a\
 void\
 KeyPreset_X(int k)\
 {\
 	(void)PadMap_DefaultFor(k);\
 }'
-tmutant keyboard-set-binding-elsewhere client/cl_keyboard.c '/^Key_Unbind_f(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
-tmutant keybind-set-binding-elsewhere client/keybind.c '/^Key_FreeBindings(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
+# Key_SetBinding alone, in each layout a call can have
+tmutant sdl3-set-binding client/input/sdl3.c 'Key_SetBinding used in IN_X' '$a\
+void\
+IN_X(void)\
+{\
+	Key_SetBinding(0, "");\
+}'
+tmutant sdl3-one-line client/input/sdl3.c 'Key_SetBinding used in IN_X' '$a\
+void\
+IN_X(void) { Key_SetBinding(0, ""); }'
+tmutant sdl3-line-break client/input/sdl3.c 'Key_SetBinding used in IN_X' '$a\
+void\
+IN_X(void)\
+{\
+	Key_SetBinding\
+		(0, "");\
+}'
+tmutant sdl3-spaces client/input/sdl3.c 'Key_SetBinding used in IN_X' '$a\
+void\
+IN_X(void)\
+{\
+	Key_SetBinding  (0, "");\
+}'
+tmutant sdl3-bracketed client/input/sdl3.c 'Key_SetBinding used in IN_X' '$a\
+void\
+IN_X(void)\
+{\
+	(Key_SetBinding)(0, "");\
+}'
+tmutant sdl3-alias-macro client/input/sdl3.c 'Key_SetBinding used in a preprocessor line' '$a\
+#define IN_BIND Key_SetBinding'
+tmutant sdl3-pointer client/input/sdl3.c 'Key_SetBinding used in no function' '$a\
+void (*in_x)(int, char *) = Key_SetBinding;'
+# the exempt definition and prototype, and nothing that looks like them
+tmutant keybind-pointer client/keybind.c 'Key_SetBinding used in no function' '$a\
+void (*kb_x)(int, char *) = Key_SetBinding;'
+tmutant sdl3-own-prototype client/input/sdl3.c 'Key_SetBinding used in no function' '$a\
+void Key_SetBinding(int keynum, char *binding);'
+# a listed function: in its own file only, and only between its own braces
+tmutant sdl3-listed-name client/input/sdl3.c 'Key_SetBinding used in Key_Bind_f' '$a\
+static void\
+Key_Bind_f(void)\
+{\
+	Key_SetBinding(0, "");\
+}'
+tmutant keyboard-set-binding-elsewhere client/cl_keyboard.c 'Key_SetBinding used in Key_Unbind_f' '/^Key_Unbind_f(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
+tmutant keybind-set-binding-elsewhere client/keybind.c 'Key_SetBinding used in Key_FreeBindings' '/^Key_FreeBindings(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
+tmutant keyboard-after-one-line-listed client/cl_keyboard.c 'Key_SetBinding used in KB_X' '$a\
+Key_Bind_f(void) { }\
+static void KB_X(void) { Key_SetBinding(0, ""); }'
+tmutant keyboard-macro-in-listed client/cl_keyboard.c 'Key_SetBinding used in a preprocessor line' '/^Key_Bind_f(/,/^}/s/^{$/{\
+#define KB_X \\\
+	Key_SetBinding/'
+tmutant keyboard-unbalanced client/cl_keyboard.c 'its braces do not balance, so no function is known' '$a\
+#ifdef KB_X\
+{\
+#endif'
+# a scan that reads nothing, or cannot read, is no pass
+mkdir -p "${tmpd:?}/tree-empty/src"
+trefuse scan-empty "${tmpd:?}/tree-empty" 'no file under src names PadMap_Default or Key_SetBinding'
+trefuse scan-no-tree "${tmpd:?}/tree-none" 'src could not be searched (grep status 2)'
+# a listed function and the definition laid out another way still pass
+tcopy form-type-on-name-line client/keybind.c '/^void$/{
+N
+s/\n/ /
+}'
+if ! tree "$tdir"; then
+	echo "check-keyboard-sites: equivalent form form-type-on-name-line was refused"
+	fail=1
+fi
 
 # equivalent forms must pass
 accept bounds-unparenthesised "s/$bounds/if (b < 0 || b >= K_LAST)/"
