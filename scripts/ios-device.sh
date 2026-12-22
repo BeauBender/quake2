@@ -910,7 +910,12 @@ $copy"
 	built_case deploy-debug-config "$debug" "DEBUG = 1"
 	built_case deploy-asan-config "$debug" "ASAN := 1"
 	built_case deploy-ubsan-config "$debug" "UBSAN ?= 1"
-	built_case deploy-root-config @REPO@/../rel.a+b@c-1 "IOS_ROOT = ../rel.a+b@c-1"
+	built_case deploy-root-config "$sroot_p/rel.a+b@c-1" "IOS_ROOT = ../rel.a+b@c-1"
+	built_case deploy-root-names-id "$sroot_p/repo/build/$pid" "" IOS_ROOT="build/$pid"
+	built_case deploy-root-names-team "$sroot_p/repo/build/$team" "" IOS_ROOT="build/$team" IOS_TEAM="$team"
+	# a line before the rule's own does not count
+	built_case deploy-false-line @REPO@/build/ios-iphoneos/release '$(info ===> APP /nowhere/Quake2.app)'
+	dep_app=- dep_case deploy-unsigned-debug 1 "build/ios-iphoneos/debug/Quake2.app is not signed: scripts/ios-device.sh sign --app" devok fits "$pads" DEBUG=1 -- deploy $opts --skip sign
 	# a build that ends well, writes nothing and names no app (make -n)
 	dep_app=- dt_after='grep -q codesign state/calls && echo "it signed an older app"'
 	dep_case deploy-build-names-no-app 1 "did not say which app it wrote" devok fits "$pads" MAKEFLAGS=n -- deploy $opts
