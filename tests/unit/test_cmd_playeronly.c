@@ -720,20 +720,63 @@ TEST(cmd_playeronly_kept_cvar_player_can_set)
 	}
 }
 
+/* What a name must not hold in a line of command text: asked by the
+   download filter, by Tab and by the menus (tests/menu/menukey_test.c). */
+TEST(cmd_playeronly_name_span)
+{
+	static const struct
+	{
+		const char *name;
+		int span;
+	} names[] = {
+		{ "", 0 }, { "a b", 3 }, { "[a]", 3 }, { "it's", 4 },
+		{ "caf\xc3\xa9", 5 }, { "a\x7f$+b", 5 },
+		{ ";b", 0 }, { "a;b", 1 }, { "a\"b", 1 }, { "a\nb", 1 },
+		{ "a\rb", 1 }, { "a\x01;", 1 }, { "a\x1f", 1 },
+	};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
+	{
+		T_EQ_INT((int)Cmd_NameSpan(names[i].name), names[i].span);
+	}
+}
+
 /* Tab puts a name into the player's line: not one that is more than a
-   word there, which a server's line can define (FIX435). */
+   word there, which a server can define or have the client download. The
+   last three are blanks to the tokenizer, whose char is signed. */
 TEST(cmd_playeronly_completion_is_one_word)
 {
+	static const char *maps[] = { "t_cpm;t_po", "t_cpm x", "t_cpm\xc3\xa9", "t_cpmap" };
+	static const char seps[] = "; \t\v\x01\x80\xa0\xff";
+	int i;
+
 	po_setup();
-	run_server("alias \"t_cpla;t_po\" x\n");
-	run_server("set \"t_cplb x\" 1\n");
+
+	for (i = 0; seps[i]; i++)
+	{
+		run_server(va("alias \"t_cpla%ct_po\" x\nset \"t_cplb%cx\" 1\n",
+			seps[i], seps[i]));
+	}
+
+	T_CHECK(!Cmd_CompleteCommand("t_cpl"));
 	run_server("alias t_cplc x\nset t_cpld 1\n");
-	T_CHECK(!Cmd_CompleteCommand("t_cpla"));
-	T_CHECK(!Cmd_CompleteCommand("t_cplb"));
 	t_console_reset();
 	T_EQ_STR(Cmd_CompleteCommand("t_cp"), "t_cpl");
-	T_CHECK(!strchr(t_console(), ';'));
-	T_CONSOLE_HAS("t_cpld");
+	T_EQ_STR(t_console(), "\n\n  t_cplc\n  t_cpld\n");
+
+	for (i = 0; i < 4; i++)
+	{
+		t_write_file(va("data/baseq2/maps/%s.bsp", maps[i]), "", 0);
+	}
+
+	T_EQ_STR(Cmd_CompleteMapCommand("t_cpm"), "t_cpmap");
+	T_EQ_STR(Cmd_CompleteMapCommand("t_cpm x"), "t_cpm x"); /* typed */
+
+	for (i = 0; i < 4; i++)
+	{
+		T_EQ_INT(remove(va("%s/data/baseq2/maps/%s.bsp", t_tmpdir(), maps[i])), 0);
+	}
 }
 
 /*

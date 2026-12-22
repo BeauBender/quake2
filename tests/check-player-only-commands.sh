@@ -66,6 +66,10 @@
 #     (FIX435): a server may write vid_renderer, and vid.c is not in the
 #     unit-test suite.
 #
+#  7. a function of src/client/menu/menu.c queues Cbuf_AddText(va()) with a
+#     name (%s) in it that M_NameFitsCommand did not pass before, in the same
+#     function: a map or a mod whose name would be a second command (FIX435).
+#
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
 # the check to pass again (the revert proof); one mutant, a comment that
@@ -522,6 +526,20 @@ check() {
 		rc=1
 	fi
 
+	# 7: in menu.c a name goes into a command after the if, with a return in its
+	# braces and nothing else, that asked about that very name
+	if ! awk '/^[A-Za-z]/ { held = "" }
+		step == 1 && /^\t\{$/ { step = 2; next }
+		step == 2 && /^\t\treturn;$/ { step = 3; next }
+		step == 3 && /^\t\}$/ { held = name }
+		{ step = 0 }
+		/^\tif \(!M_NameFitsCommand\(.*\)\)$/ { name = $0; gsub(/^.*Command\(|\)\)$/, "", name); step = 1 }
+		/Cbuf_AddText\(va\(.*%s/ && (held == "" || !index($0, held)) { print "  " $0; bad = 1 }
+		END { exit bad }' "$1/src/client/menu/menu.c"; then
+		echo "  menu.c puts a name into a command that M_NameFitsCommand did not pass"
+		rc=1
+	fi
+
 	if grep '^error ' "${tmpd:?}/found"; then
 		rc=1
 	fi
@@ -646,6 +664,13 @@ mutant renderer-refusal-true fail src/client/vid/vid.c '
 /if \(!FS_GameDirValid\(renderer\)\)/ { want = 1 }
 want && /return false;/ { sub(/false/, "true"); want = 0 }
 { print }'
+
+# a menu that no longer asks about the name, the start-server one, then the
+# Mods one (FIX435)
+mutant map-any-name fail src/client/menu/menu.c '
+{ sub(/if \(!M_NameFitsCommand\(startmap\)\)/, "if (!startmap[0])"); print }'
+mutant mod-any-name fail src/client/menu/menu.c '
+{ sub(/if \(!M_NameFitsCommand\(modnames.data\[i\]\)\)/, "if (!modnames.data[i][0])"); print }'
 
 # the registry no longer asks the source in Cmd_ExecuteLine
 mutant registry-gone fail src/common/cmdparser.c '

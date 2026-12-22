@@ -559,18 +559,18 @@ CL_DownloadFilter(const char *filename)
 	};
 
 	/* The start-server menu puts a map's name into a command, so no name
-	   holds a character that ends or splits one (FIX435). Asked first, so
-	   that no line below prints a control character, and this one ends
-	   before it. */
-	for (i = 0; filename[i]; i++)
+	   holds a ';', a quote or a line break, which could end or split it.
+	   Other control characters and DEL are refused with them: no file name
+	   needs one, and the console would print it (FIX435). Asked first, so
+	   that no line below prints one, and this one ends before it. */
+	i = strcspn(filename, "\x7f");
+	i = Q_min(i, Cmd_NameSpan(filename));
+
+	if (filename[i])
 	{
-		if (((unsigned char)filename[i] < ' ') || (filename[i] == 0x7f) ||
-			(filename[i] == ';') || (filename[i] == '"'))
-		{
-			Com_Printf("Refusing to download a name with a ';', a quote or a control character after: %.*s\n",
-					(int)i, filename);
-			return true;
-		}
+		Com_Printf("Refusing to download a name with a ';', a quote or a control character after: %.*s\n",
+				(int)i, filename);
+		return true;
 	}
 
 	if ((*filename == '.') || (*filename == '/') || (*filename == '\\') ||

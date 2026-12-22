@@ -1170,13 +1170,41 @@ Cmd_Exists(const char *cmd_name)
 	return false;
 }
 
-/* True if name starts with partial and is one word in a line: a server's
-   line can define an alias or a cvar whose name is more than that, which
-   Tab must not put into the player's line (FIX435). */
-static qboolean
-Cmd_NameCompletes(const char *name, const char *partial, size_t len)
+/*
+ * The one rule for a name in a line of command text (FIX435): the download
+ * filter, Tab and the menus ask it. A volume may give back other characters
+ * than were written, so whoever makes the line asks about the name it read.
+ */
+size_t
+Cmd_NameSpan(const char *name)
 {
-	return !strncmp(partial, name, len) && !strpbrk(name, " \t\r\n;\"");
+	size_t i;
+
+	for (i = 0; name[i]; i++)
+	{
+		if (((unsigned char)name[i] < ' ') || (name[i] == ';') || (name[i] == '"'))
+		{
+			break;
+		}
+	}
+
+	return i;
+}
+
+/* True if name is one word in a line: a server can define an alias or a
+   cvar, or have a map downloaded, whose name is more than that, and Tab
+   must not put it into the player's line (FIX435). A blank is what it is
+   to Cmd_TokenizeString: with a signed char, from 0x80 up too. */
+static qboolean
+Cmd_NameIsWord(const char *name)
+{
+	const char *c;
+
+	for (c = name; *c > ' '; c++)
+	{
+	}
+
+	return !*c && !name[Cmd_NameSpan(name)];
 }
 
 const char *
@@ -1259,7 +1287,7 @@ Cmd_CompleteCommand(const char *partial)
 
 	for (a = cmd_alias; a; a = a->next)
 	{
-		if (Cmd_NameCompletes(a->name, partial, len))
+		if (!strncmp(partial, a->name, len) && Cmd_NameIsWord(a->name))
 		{
 			pmatch[i] = a->name;
 			i++;
@@ -1268,7 +1296,7 @@ Cmd_CompleteCommand(const char *partial)
 
 	for (cvar = cvar_vars; cvar; cvar = cvar->next)
 	{
-		if (Cmd_NameCompletes(cvar->name, partial, len))
+		if (!strncmp(partial, cvar->name, len) && Cmd_NameIsWord(cvar->name))
 		{
 			pmatch[i] = cvar->name;
 			i++;
@@ -1378,7 +1406,7 @@ Cmd_CompleteMapCommand(const char *partial)
 			}
 
 			/* check for partial match */
-			else if (!Q_strncasecmp(partial, mapName, len))
+			else if (!Q_strncasecmp(partial, mapName, len) && Cmd_NameIsWord(mapName))
 			{
 				pmatch[nbMatches] = mapName;
 				nbMatches++;
