@@ -597,7 +597,7 @@ static void
 ApplyChanges(void *unused)
 {
 	qboolean restart = false;
-	const float mode = r_mode->value;
+	const float old_mode = r_mode->value;
 	/* TASK354: a preset the player chose; their own values are kept first, before any item writes */
 	const int gfx = GfxChosen();
 
@@ -672,7 +672,7 @@ ApplyChanges(void *unused)
 
 	/* the mode item asks for a restart at every "apply"; with a preset only when it changed the mode, or when a
 	   slider waits for one (FIX444) */
-	if (!(s_mode_list.generic.flags & QMF_GRAYED) && (gfx < 0 || r_mode->value != mode || s_slider_waits))
+	if (!(s_mode_list.generic.flags & QMF_GRAYED) && (gfx < 0 || r_mode->value != old_mode || s_slider_waits))
 	{
 		restart = true;
 	}
