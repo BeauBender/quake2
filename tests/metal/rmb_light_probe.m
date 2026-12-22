@@ -20,8 +20,8 @@
  *
  * Offscreen GPU probe of the ray-traced light's path (TASK196, HD6): the
  * real back ends (rmb_gbuf.m, included here for its attachments, with
- * rmb_rt.m, rmb_rtsun.m, rmb_rtao.m, rmb_rtdir.m and rmb_rtshadow.m
- * linked) over the renderer's shader library, on an 8 x 8 view of a floor
+ * rmb_rt.m, rmb_rtsun.m, rmb_rtao.m, rmb_rtdir.m, rmb_rtshadow.m and
+ * rmb_rtwater.m linked) over the renderer's shader library, on an 8 x 8 view of a floor
  * under a sky triangle, with no window and no layer. Each case traces, resolves through
  * rmb_gbuf_resolve into a target of the path's format and reads one sunlit
  * pixel back: above 1 under r_hdr 1 (the value the arithmetic gives), at
@@ -34,6 +34,10 @@
  * the value of the view without one, a faint one a value just above it,
  * and a strong one a value above white under r_hdr 1 alone, for each
  * resolve that adds the term and with the AO or the sun in view.
+ *
+ * Then the render stage's fallback (fallback, FIX379): MTL_RT_STAGE_FAIL
+ * makes the pass of the shadows, the AO, the sun and the water refuse, and
+ * the compute dispatch must draw that same view, every byte of it.
  *
  * Usage: rmb_light_probe <ref_metal.metallib>. Run by
  * tests/check-ref-metal.sh, with mutants of the back ends it must fail. It
@@ -50,6 +54,7 @@
 #include "header/rm_rtgate.h"
 #include "header/rm_rtshadow.h"
 #include "header/rm_rtsun.h"
+#include "header/rm_rtwater.h"
 #include "common/mtl_shader_math.h"
 
 /* a probe built where the Metal compiler is not installed names another source of the library here */
@@ -92,6 +97,7 @@ static id<MTLCommandBuffer> cmdbuf;
 static id<MTLRenderCommandEncoder> pass_enc;
 static unsigned long frame_no;
 static int passes;
+static int fx_water;       /* the reflections are on */
 static NSMapTable *descs;   /* a pipeline's descriptor, for its variant (rmb_fmt_bind) and its light's format */
 
 /* src/common/shared/shared.c, linked for rm_pure.c, prints through the engine */
@@ -204,7 +210,8 @@ rmb_frame_open_pass(MTLRenderPassDescriptor *rp, int with_depth, int stencil, in
 	(void)keep;
 	rmb_frame_close_pass();
 
-	if (passes++)
+	/* and the reflections' blend */
+	if (passes++ > fx_water)
 	{
 		return nil;
 	}
@@ -269,11 +276,17 @@ static int ao_resolve;    /* the AO makes its light in the resolve, on the rende
 static int own_resolve;   /* an effect resolves the view itself: the AO there, or the shadows where they traced */
 static MTLPixelFormat light_fmt;   /* the last light a trace handed on */
 
+static int ceiling;        /* the fallback's scene: half the view under a ceiling, one raster whatever the effect; 2: its floor is opaque water */
+static int refuse;         /* MTL_RT_STAGE_FAIL names the effect in view: 1 its pass is refused in this view, 2 it was before */
+static int ready;          /* the back end's last answer to the stage asked for (RM_RTG_STAGE_READY_*) */
+static unsigned char frame[SIDE * SIDE * 8];   /* the last view's target */
+
+int rm_rtfx_is_switch(const char *name) { (void)name; return 0; }   /* rm_rtgate.c's gate, not asked here */
 int rm_rtfx_pipe(int pass, int pipe, int surf, int (*forward)(rmb_rtfx_io_t *io), rmb_rtfx_io_t *io)
 { (void)pass; (void)pipe; (void)surf; (void)forward; (void)io; return 0; }
-void rm_rtfx_mark(rmb_rtfx_io_t *io) { (void)io; }
+void rm_rtfx_mark(rmb_rtfx_io_t *io) { if (fx_water) { rmb_rtw_fx_mark(io); } }
 void rm_rtfx_show(rmb_rtfx_io_t *io) { (void)io; }
-void rm_rtfx_post(rmb_rtfx_io_t *io) { (void)io; }
+void rm_rtfx_post(rmb_rtfx_io_t *io) { if (fx_water) { rmb_rtw_fx_post(io); } }
 int rm_rtfx_forward(rmb_rtfx_io_t *io) { (void)io; return 0; }
 void rm_rtfx_bind(rmb_rtfx_io_t *io) { (void)io; }
 void rm_rtfx_view_end(void) {}
@@ -331,7 +344,7 @@ rm_rtfx_trace(rmb_rtfx_io_t *io)
 
 /* ---- the view -------------------------------------------------------------------------- */
 
-/* the G-buffer of a world floor facing +z: depth 0.5, light v, albedo a, no motion */
+/* the G-buffer of a floor facing +z, the world's or opaque water: depth 0.5, light v, albedo a, no motion, in the raster's order; its pass is left open for the marks */
 static void
 gbuffer(double v, double al)
 {
@@ -341,11 +354,11 @@ gbuffer(double v, double al)
 		id<MTLTexture> t;
 		MTLClearColor c;
 	} a[5] = {
-		{ t_normal, MTLClearColorMake(0.5, 0.5, 1, 1) },
-		{ t_material, MTLClearColorMake(MTL_GB_MAT_WORLD, 0, 0, 0) },
-		{ t_light, MTLClearColorMake(v, v, v, 1) },
 		{ t_albedo, MTLClearColorMake(al, al, al, 1) },
-		{ t_motion, MTLClearColorMake(0, 0, 0, 0) }
+		{ t_normal, MTLClearColorMake(0.5, 0.5, 1, 1) },
+		{ t_material, MTLClearColorMake((ceiling == 2) ? MTL_GB_MAT_WATER : MTL_GB_MAT_WORLD, 0, 0, 0) },
+		{ t_motion, MTLClearColorMake(0, 0, 0, 0) },
+		{ t_light, MTLClearColorMake(v, v, v, 1) }
 	};
 	int i;
 
@@ -361,7 +374,15 @@ gbuffer(double v, double al)
 	rp.depthAttachment.loadAction = MTLLoadActionClear;
 	rp.depthAttachment.clearDepth = 0.5;
 	rp.depthAttachment.storeAction = MTLStoreActionStore;
-	[[cmdbuf renderCommandEncoderWithDescriptor:rp] endEncoding];
+	raster_enc = pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
+}
+
+/* the back end's answer to a view asked of the render stage or not */
+static void
+ready_check(int got, int stage)
+{
+	ready = got;
+	CHECK(got == ((stage && (refuse < 2)) ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
 }
 
 /*
@@ -369,8 +390,8 @@ gbuffer(double v, double al)
  * scale 2, so light 3 on albedo 0.5 is 3; without an effect, and
  * where the AO resolves the view itself, 1 on 1, which is 2; with the
  * shadows 0.8 on 0.9, 1.44), the pixel read back. lit: the sun's ray meets the sky triangle, else
- * it passes it; stage: the sun, or
- * the AO, on the render stage; div: its divisor; acc:
+ * it passes it; stage: the effect asked
+ * of the render stage; div: its divisor; acc:
  * the accumulation, 1 with the denoisers, 2 without.
  */
 static void
@@ -404,19 +425,8 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 	passes = 0;
 	cmdbuf = [rmb_queue commandBuffer];
 	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
-	ao_resolve = fx_ao && stage;
+	ao_resolve = fx_ao && stage && !refuse && (div == 1);
 	own_resolve = ao_resolve || (fx_rts && (dlight > 0));
-
-	if (fx_rts)
-	{
-		gbuffer(0.8, 0.9);
-	}
-	else
-	{
-		const double v = (fx_dir || fx_sun || (fx_ao && !stage)) ? 0.5 : 1;
-
-		gbuffer(v, v);
-	}
 
 	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
 
@@ -449,9 +459,9 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 
 		if (dlight > 0)
 		{
-			CHECK(rmb_rts_prepare(SIDE, SIDE, 1));
+			CHECK(rmb_rts_prepare(SIDE, SIDE, div));
 			rmb_rts_set_view(&v, &l, 1);
-			CHECK(rmb_rts_set_stage(stage) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
+			ready_check(rmb_rts_set_stage(stage), stage);
 		}
 		else
 		{
@@ -466,11 +476,12 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 		memset(&v, 0, sizeof(v));
 		memcpy(v.inv, inv, sizeof(inv));
 		v.vp[2] = v.vp[3] = SIDE;
-		v.range = 1;   /* nothing is this near: the light is the lightmap's */
-		v.div = v.rays = 1;
-		CHECK(rmb_rtao_prepare(SIDE, SIDE, 1));
+		v.range = ceiling ? 16 : 1;   /* at 1 nothing is this near: the light is the lightmap's */
+		v.div = div;
+		v.rays = 1;
+		CHECK(rmb_rtao_prepare(SIDE, SIDE, div));
 		rmb_rtao_set_view(&v);
-		CHECK(rmb_rtao_set_stage(stage, stage && fx_rts && (dlight > 0)) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
+		ready_check(rmb_rtao_set_stage(stage, stage && fx_rts && (dlight > 0)), stage);
 		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, SIDE, SIDE) == !!acc);
 	}
 
@@ -489,18 +500,47 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 		CHECK(rmb_rtsun_prepare(SIDE, SIDE, div));
 		rmb_rtsun_set_view(&v);
 		CHECK(rmb_rtsun_temporal(acc ? &tv : NULL, (SIDE + div - 1) / div, (SIDE + div - 1) / div) == !!acc);
-		CHECK(rmb_rtsun_set_stage(stage) == (stage ? RM_RTG_STAGE_READY_YES : RM_RTG_STAGE_READY_NO));
+		ready_check(rmb_rtsun_set_stage(stage), stage);
+	}
+
+	if (fx_water)
+	{
+		rm_rtw_view_t v;
+
+		/* r_rt_water_hits 1, the default: what a reflection meets, the picture does not show, is shaded where it is */
+		memset(&v, 0, sizeof(v));
+		memcpy(v.inv, inv, sizeof(inv));
+		v.vp[2] = v.vp[3] = SIDE;
+		v.eye[2] = 50;
+		v.amp = 0.08f;
+		v.reflect = 0.5f;
+		v.scale = 1;
+		CHECK(rmb_rtw_prepare(SIDE, SIDE, 1, div));
+		rmb_rtw_set_view(&v);
+		ready_check(rmb_rtw_set_stage(stage), stage);
+	}
+
+	/* the raster, as in a frame behind the scene and the effects' views */
+	if (fx_rts && !ceiling)
+	{
+		gbuffer(0.8, 0.9);
+	}
+	else
+	{
+		const double v = (fx_dir || fx_sun || ceiling || (fx_ao && !ao_resolve)) ? 0.5 : 1;
+
+		gbuffer(v, v);
 	}
 
 	view_scaled = view_surf = 0;
 	pass_kind = RMB_GB_PASS_RASTER;
 	(void)rmb_gbuf_resolve(&r);   /* 0: the forward pass is not opened here */
-	CHECK(passes == 2);
+	CHECK(passes == 2 + fx_water);
 	rmb_frame_close_pass();
 
 	if (fx_sun)
 	{
-		CHECK(rmb_rtsun_ran() == (stage ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE));
+		CHECK(rmb_rtsun_ran() == ((stage && !refuse) ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE));
 	}
 
 	be = [cmdbuf blitCommandEncoder];
@@ -509,6 +549,11 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 			destinationBytesPerImage:SIDE * 256];
 	[be endEncoding];
 	CHECK(rmb_commit_wait(cmdbuf));
+
+	for (i = 0; i < SIDE; i++)
+	{
+		memcpy(frame + i * SIDE * 8, (const char *)out.contents + i * 256, SIDE * 8);
+	}
 
 	for (i = 0; i < 4; i++)
 	{
@@ -624,22 +669,166 @@ dlights(const char *name, int ao, int sun, int stage, float still)
 	dlight = 0;
 }
 
+/*
+ * The scene of ntris triangles and the effects opened anew, as
+ * vid_restart does: a refusal is forgotten, and MTL_RT_STAGE_FAIL, set to
+ * fail or not at all, is read again.
+ */
+static int
+reopen(const char *fail, unsigned long ntris, char *err, size_t errlen)
+{
+	const unsigned char mat[2] = { MTL_GB_MAT_SKY, MTL_GB_MAT_WORLD };
+	const unsigned shade[2] = { mtl_rtw_shade_pack(MTL_RTW_SHADE_NOTEX, MTL_RTW_SHADE_NOLM, MTL_RTW_SF_SKY),
+		mtl_rtw_shade_pack(0, MTL_RTW_SHADE_NOLM, 0) };
+	const rmb_rt_range_t range = { 0, ntris };
+	const int white = 1;   /* no such texture: shaded white */
+	rm_rt_map_stats_t ms;
+
+	rmb_rts_close();
+	rmb_rtao_close();
+	rmb_rtsun_close();
+	rmb_rtw_close();
+	rmb_rt_close();
+
+	if (fail ? setenv("MTL_RT_STAGE_FAIL", fail, 1) : unsetenv("MTL_RT_STAGE_FAIL"))
+	{
+		return 0;
+	}
+
+	if (!rmb_rt_open(err, errlen) || !rmb_rt_build_map(1, 2, &range, 1, mat, ntris, &ms) ||
+		!rmb_rtsun_open(err, errlen) || !rmb_rtao_open(err, errlen) || !rmb_rts_open(err, errlen) ||
+		!rmb_rtw_open(err, errlen) || !rmb_rtw_ws_ok(err, errlen))
+	{
+		return 0;
+	}
+
+	rmb_rtw_set_shade(shade, ntris);
+	rmb_rtw_set_textures(&white, 1, 0, NULL);
+	return 1;
+}
+
+/* the effects of the render stage: the switch's name of each, what turns it on and what its queries ran on */
+static const struct
+{
+	const char *name;
+	int *on;
+	int (*ran)(void);
+} fx[4] = {
+	{ "shadows", &fx_rts, rmb_rts_ran },
+	{ "ao", &fx_ao, rmb_rtao_ran },
+	{ "sun", &fx_sun, rmb_rtsun_ran },
+	{ "water", &fx_water, rmb_rtw_ran }
+};
+
+/* one view of effect k alone (on 0: of the scene without it), asked of the render stage or not: its bytes in out */
+static void
+shot(int k, int on, int stage, unsigned div, unsigned char *out)
+{
+	float px[4];
+
+	*fx[k].on = on;
+
+	@autoreleasepool
+	{
+		view_draw(1, stage, div, 0, px);
+	}
+
+	*fx[k].on = 0;
+	memcpy(out, frame, sizeof(frame));
+}
+
+/* the rule's answer for effect k with r_rt_stage 1, and the console's line of a view (rm_rt*scene.c) */
+static int
+rule(int k, unsigned div, int *why)
+{
+	return (k == 0) ? rm_rtg_stage(1, RM_RTG_RENDER, div, 0, why) :
+		(k == 1) ? rm_rtg_stage_ao(1, RM_RTG_RENDER, div, 0, 0, 0, 0, 0, why) :
+		(k == 2) ? rm_rtg_stage_sun(1, RM_RTG_RENDER, div, 0, why) : rm_rtg_stage_water(1, RM_RTG_RENDER, div, why);
+}
+
+static int
+line(int k, unsigned div, int stage, int why, char *buf, size_t len)
+{
+	return (k == 0) ? rm_rtg_stage_format(stage, why, div, buf, len) :
+		(k == 1) ? rm_rtg_stage_ao_format(stage, why, div, buf, len) :
+		(k == 2) ? rm_rtg_stage_sun_format(stage, why, buf, len) : rm_rtg_stage_water_format(stage, why, buf, len);
+}
+
+/*
+ * FIX379: effect k with its render-stage pass refused by MTL_RT_STAGE_FAIL
+ * (its name, or all), half the view under a ceiling 4 units above the
+ * floor. The view that is refused and the next one, which asks no more, are
+ * the compute dispatch's to the byte and not the scene's without the
+ * effect; the dispatch is what ran; the first prints nothing, the second
+ * that it was the compute dispatch. With another effect named, the pass runs.
+ */
+static void
+fallback(int k, unsigned div, const char *fail)
+{
+	unsigned char compute[sizeof(frame)], none[sizeof(frame)], got[sizeof(frame)];
+	char err[256] = "", buf[256] = "", want[256];
+	int view, differ = 0, said = -1;
+	size_t i;
+
+	what = fx[k].name;
+	ceiling = (k == 3) ? 2 : 1;
+	step = (int)div;
+	hdr = 1;
+	CHECK(reopen(NULL, 2, err, sizeof(err)));
+	shot(k, 0, 0, div, none);
+	shot(k, 1, 0, div, compute);
+
+	for (i = 0; i < sizeof(frame); i += 8)
+	{
+		differ += memcmp(compute + i, none + i, 8) != 0;
+	}
+
+	CHECK(differ > 0);
+	CHECK(reopen(fail, 2, err, sizeof(err)));
+
+	for (view = 0; view < 2; view++)
+	{
+		int why = RM_RTG_STAGE_WHY_OFF, stage, key;
+
+		CHECK(rule(k, div, &why) == RM_RTG_STAGE_RENDER);
+		refuse = 1 + view;
+		shot(k, 1, 1, div, got);
+		CHECK(!memcmp(got, compute, sizeof(got)));
+		CHECK(fx[k].ran() == RM_RTG_STAGE_COMPUTE);
+		stage = rm_rtg_stage_taken(RM_RTG_STAGE_RENDER, ready, &why);
+		key = rm_rtg_stage_key(stage, why, div);
+		CHECK(rm_rtg_stage_due(stage, fx[k].ran(), key, said) == view);
+		CHECK(line(k, div, stage, why, buf, sizeof(buf)));
+	}
+
+	snprintf(want, sizeof(want), "ref_metal: rt %s: compute dispatch (r_rt_stage 1: the render stage's pass was refused; "
+			"the reason is on stderr)", what);
+	CHECK(!strcmp(buf, want));
+	printf("rmb_light_probe: fallback, MTL_RT_STAGE_FAIL=%s, divisor %u: %d of %d pixels are the effect's; %s\n", fail, div,
+			differ, SIDE * SIDE, buf);
+
+	refuse = 0;
+	CHECK(reopen(fx[(k + 1) % 4].name, 2, err, sizeof(err)));
+	shot(k, 1, 1, div, got);
+	CHECK(fx[k].ran() == RM_RTG_STAGE_RENDER);
+	step = 0;
+}
+
 int
 main(int argc, char **argv)
 {
 	@autoreleasepool
 	{
-		/* a sky triangle above the view (material 4), wound either way: the instances cull nothing */
-		const float p[3][3] = { { -100, -100, 100 }, { 100, -100, 100 }, { 0, 200, 100 } };
-		const uint32_t idx[3] = { 0, 1, 2 };
-		const unsigned char mat[1] = { MTL_GB_MAT_SKY };
-		const rmb_rt_range_t range = { 0, 1 };
+		/* a sky triangle above the view (material 4), wound either way: the instances cull nothing; the fallback's ceiling, x from 0.5 */
+		const float p[6][3] = { { -100, -100, 100 }, { 100, -100, 100 }, { 0, 200, 100 }, { 0.5f, -200, 4 },
+			{ 0.5f, 200, 4 }, { 200, 0, 4 } };
+		const uint32_t idx[6] = { 0, 1, 2, 3, 4, 5 };
 		const rm_rtdir_light_t none = { 0 };
-		rm_rt_map_stats_t ms;
-		float v[3][RM_WVERT_STRIDE / sizeof(float)];
+		float v[6][RM_WVERT_STRIDE / sizeof(float)];
 		char err[256] = "";
 		int i, ok;
 
+		setvbuf(stdout, NULL, _IOLBF, 0);   /* whole lines, between the back ends' on stderr */
 		rmb_device = MTLCreateSystemDefaultDevice();
 
 		if (!rmb_device || !rmb_device.supportsRaytracing)
@@ -650,7 +839,7 @@ main(int argc, char **argv)
 
 		memset(v, 0, sizeof(v));
 
-		for (i = 0; i < 3; i++)
+		for (i = 0; i < 6; i++)
 		{
 			memcpy(v[i], p[i], sizeof(p[i]));
 		}
@@ -662,9 +851,7 @@ main(int argc, char **argv)
 		ring = [rmb_device newBufferWithLength:1 << 16 options:MTLResourceStorageModeShared];
 		lib = (argc > 1) ? RMB_PROBE_LIBRARY(argv[1]) : nil;
 		resolve_pipe = lib ? rmb_gbuf_new_simple(@"rm_vertex_fullscreen", @"rm_fragment_resolve", NULL) : nil;
-		ok = resolve_pipe && rmb_rt_open(err, sizeof(err)) &&
-			rmb_rt_build_map(1, 2, &range, 1, mat, 1, &ms) && rmb_rtsun_open(err, sizeof(err)) &&
-			rmb_rtao_open(err, sizeof(err)) && rmb_rts_open(err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&none, 1);
+		ok = resolve_pipe && reopen(NULL, 1, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&none, 1);
 		CHECK(ok);
 
 		if (ok)
@@ -692,10 +879,24 @@ main(int argc, char **argv)
 				sequence("the sun on the render stage", 0, 0, 1, 1, 1, 0, 3.0f);
 				sequence("the AO's own resolve", 0, 1, 0, 1, 1, 0, 2.0f);
 				sequence("the sun on the render stage at half size", 0, 0, 1, 1, 2, 0, 3.0f);
+
+				/* the console's setenv ends its value with a blank */
+				fx_ao = fx_sun = 0;
+				dlight = 305;
+
+				for (i = 0; i < 4; i++)
+				{
+					char fail[16];
+
+					snprintf(fail, sizeof(fail), "%s ", fx[i].name);
+					fallback(i, 1, fail);
+					fallback(i, 2, "all");
+				}
 			}
 			else
 			{
-				printf("rmb_light_probe: the render stage skipped: no supportsRaytracingFromRender\n");
+				printf("rmb_light_probe: the render stage skipped, with its fallback for the shadows, the AO, the sun and the water: "
+						"no supportsRaytracingFromRender\n");
 			}
 		}
 		else
