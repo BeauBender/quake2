@@ -578,6 +578,8 @@ void Cvar_GiveBack(const char *var_name);
 /* sets a registered cvar for the engine's use (FIX483). Until GiveBack, */
 /* the configuration has the value from before, and the player's text sets */
 /* that one; a server's text and the engine still set the cvar itself. */
+/* With a value, only for a plain cvar: not one that is CVAR_NOSET or */
+/* CVAR_LATCH, or that a server's line created. */
 /* A NULL value sets nothing and is for good: the cvar holds what the */
 /* engine reports, no setting, and is never saved. */
 

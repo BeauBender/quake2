@@ -675,7 +675,7 @@ TEST(optimize_time_cap_without_frames)
 /* the player's timedemo waits for the end of the run, and each line that sets one not in force says so (FIX483) */
 TEST(optimize_timedemo_line_is_answered)
 {
-	static const char *const lines[] = {"timedemo 0", "set timedemo 0", "set timedemo 0 a", "reset timedemo",
+	static char *const lines[] = {"timedemo 0", "set timedemo 0", "set timedemo 0 a", "reset timedemo",
 		"toggle timedemo", "timedemo 1", "timedemo 2", "timedemo 2"};
 
 	Fresh();   /* timedemo 0, the default: the first five change no value */
@@ -1542,7 +1542,7 @@ CfgLinesChild(void *arg)
 	CfgLine("timedemo 5\n", 0);   /* no change: still the server's */
 	CfgDemo();
 
-	/* the player's lines: saved at once, set at the end, and the run goes on */
+	/* the player's lines, archived: in the next config.cfg, set at the end, and the run goes on */
 	CfgLine("timedemo 2\n", 0);
 	Q_strlcat(cfg_ref, "set timedemo \"2\"\n", sizeof(cfg_ref));
 	digit = cfg_ref + strlen(cfg_ref) - 3;
