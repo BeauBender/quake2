@@ -1,7 +1,7 @@
 #!/bin/sh
 # Invariant (TASK344): the call sites in src/client/input/sdl3.c that apply
-# the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376 and
-# TASK335 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
+# the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376,
+# TASK335 and FIX399 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
 # are held here, as source rules over the real file, in the manner of
 # tests/check-keyboard-sites.sh (which holds cl_keyboard.c). Each rule reads
 # the comment-stripped, whitespace-collapsed body of the function that holds
@@ -46,7 +46,14 @@
 #     Touch_Shown, and IN_TouchAttach has no "!in_touch->", so a switch
 #     needs no restart; the gamepad button case of IN_Update gives the Start
 #     button of the touch pad, and of no other controller, to
-#     IN_TouchMenuKey (ingate.c, unit-tested) with in_touch, and leaves.
+#     IN_TouchMenuKey (ingate.c, unit-tested) with in_touch, and leaves;
+#  9. FIX399: IN_TouchSync takes SDL's safe rectangle, all 0 when there is
+#     none, passes it through Touch_SafeRect (touch.c, held by
+#     tests/metal/rm_safe_area_parity_test.c) with the density and the size
+#     in pixels, and gives the result to Touch_SetLayout, with no statement
+#     between, so the window in whole points cannot come back as a fallback;
+#     it passes the window's own *w and *h last, in that order, and calls
+#     Touch_SetLayout once.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -140,7 +147,7 @@ has() {
 
 id='[A-Za-z_][A-Za-z0-9_]*'
 # the functions whose bodies the rules read (rule 0)
-held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init'
+held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync'
 # the guard that compiles the iOS sites in: a different condition (#if 0,
 # #ifdef NEVER_DEFINED) compiles them out
 ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
@@ -290,6 +297,18 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
+	# 9. FIX399: no safe rectangle is the window in pixels (read without white space; a BRE, for the back references)
+	v="\\($id\\)"
+	if ! body "$f" IN_TouchSync | tr -d ' ' | grep -q "SDL_GetWindowSize($id,$v,$v)||.*if(!rm_safe_window($id,&$v)){SDL_zero(\\3);}$v\\.x=\\3\\.x;\\4\\.y=\\3\\.y;\\4\\.w=\\3\\.w;\\4\\.h=\\3\\.h;SDL_GetWindowSizeInPixels($id,&$v,&$v);\\4=Touch_SafeRect(\\4,SDL_GetWindowPixelDensity($id),\\5,\\6,[*]\\1,[*]\\2);Touch_SetLayout(&touch,\\4,"; then
+		echo "check-input-sites: IN_TouchSync does not give Touch_SetLayout SDL's safe rectangle, or 0, through Touch_SafeRect"
+		bad=1
+	fi
+	n=$(body "$f" IN_TouchSync | grep -o 'Touch_SetLayout *(' | grep -c .) || true
+	if [ "$n" != 1 ]; then
+		echo "check-input-sites: IN_TouchSync calls Touch_SetLayout $n times, not once"
+		bad=1
+	fi
+
 	return $bad
 }
 
@@ -361,6 +380,14 @@ mutant stick-kept-left-y-gone '/^IN_TouchSend(/,/^}/{/joystick_left_y = Touch_St
 mutant stick-kept-right-x-gone '/^IN_TouchSend(/,/^}/{/joystick_right_x = Touch_StickKept/d;}'
 mutant stick-kept-right-y-gone '/^IN_TouchSend(/,/^}/{/joystick_right_y = Touch_StickKept/d;}'
 mutant stick-kept-wrong-axis '/^IN_TouchSend(/,/^}/s/axes\[TOUCH_AXIS_RIGHTY\], joystick_right_y/axes[TOUCH_AXIS_RIGHTX], joystick_right_y/'
+# the fallback before FIX399, whole, then each half of it alone
+safe_old='s/if (!rm_safe_window(win, &r))/if (!rm_safe_window(win, \&r) || r.w <= 0 || r.h <= 0)/;s/SDL_zero(r);/r.x = r.y = 0; r.w = *w; r.h = *h;/'
+mutant safe-rect-old-fallback "/^IN_TouchSync(/,/^}/{$safe_old;/safe = Touch_SafeRect(/d;}"
+mutant safe-rect-not-called '/^IN_TouchSync(/,/^}/{/safe = Touch_SafeRect(/d;}'
+mutant safe-rect-old-before-call "/^IN_TouchSync(/,/^}/{$safe_old;}"
+mutant safe-rect-sizes-swapped '/^IN_TouchSync(/,/^}/s/, pw, ph, \*w/, ph, pw, *w/'
+mutant safe-rect-window-swapped '/^IN_TouchSync(/,/^}/s/, pw, ph, \*w, \*h)/, pw, ph, *h, *w)/'
+mutant safe-rect-second-layout '/^IN_TouchSync(/,/^}/s/^\tTouch_SetMode(.*$/\tsafe.x = safe.y = 0; safe.w = *w; safe.h = *h; Touch_SetLayout(\&touch, safe, in_touch_scale->value, 0);/'
 mutant dead-if-0 '/^IN_TouchSend(/,/^}/s/^\tIN_TouchShown();$/\tif (0) IN_TouchShown();/'
 mutant dead-hash-if-0 '/^IN_TouchAttach(/,/^}/s/^\([[:space:]]*\)\(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");\)$/#if 0\
 \1\2\
@@ -386,7 +413,8 @@ accept stick-call-reflowed '/^IN_TouchSend(/,/^}/s/Touch_StickKept(touch_in_use,
 accept locals-renamed '/^IN_TouchSend(/,/^}/s/axes/ax/g
 /^IN_Update(/,/^}/s/[[:<:]]event[[:>:]]/ev/g
 /^IN_HardwareKey(/,/^}/s/[[:<:]]r[[:>:]]/res/g
-/^IN_PointerEvent(/,/^}/s/[[:<:]]i[[:>:]]/b/g'
+/^IN_PointerEvent(/,/^}/s/[[:<:]]i[[:>:]]/b/g
+/^IN_TouchSync(/,/^}/{s/[[:<:]]safe[[:>:]]/area/g;s/[[:<:]]r[[:>:]]/got/g;s/[[:<:]]pw[[:>:]]/across/g;}'
 fi
 
 if [ "$fail" != 0 ]; then
