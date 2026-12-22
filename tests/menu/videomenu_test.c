@@ -2536,6 +2536,18 @@ test_optimizer_screen(void)
 		Str("optimize_rank"));
 	CHECK(Writes("optimize_rank") == 0, "a greyed priority wrote optimize_rank");
 	SetCv("r_rt_available", "1");
+
+	/* TASK193: the presentation's row asks the presentation item's rule: live under Ray traced, greyed without the
+	   temporal scaler */
+	SetCv("r_presentation", "3");
+	om->draw(om);
+	CHECK(!(OptItem(om, "presentation")->flags & QMF_GRAYED), "the presentation's row greyed under Ray traced");
+	SetCv("r_metalfx_modes", "3");
+	om->draw(om);
+	CHECK((OptItem(om, "presentation")->flags & QMF_GRAYED) &&
+		!strcmp(OptItem(om, "presentation")->statusbar, "needs the MetalFX temporal scaler"), "the row without the scaler");
+	SetCv("r_metalfx_modes", "15");
+	SetCv("r_presentation", "0");
 	om->draw(om);
 
 	/* ranking: denoising up one place writes optimize_rank and only it */

@@ -731,9 +731,10 @@ VidRules_RTItem(int i, const char *renderer, int available, int effect_on)
  * which is r_presentation's value) is the one the renderer runs, as its
  * rm_pres_decide has it: on Metal, and for a mode that needs ray tracing
  * (rm_pres_needs_rt: Enhanced and Ray traced) only where the device
- * traces rays. Retro runs on every device. Ray traced's menu item is greyed
- * "awaiting review" but the console sets it and the renderer runs it
- * (decision 0014), so this is not VidRules_PresentationMode's rule.
+ * traces rays. Retro runs on every device. The menu greys Retro "awaiting
+ * review" and Ray traced where there is no temporal scaler, but the console
+ * sets both and the renderer runs them (decision 0014), so this is not
+ * VidRules_PresentationMode's rule.
  */
 static int
 PresInForce(int pres, const char *renderer, int available)
@@ -1196,7 +1197,12 @@ VidRules_PresentationMode(int mode, const char *renderer, int available, int mod
 	}
 	if (mode == VIDPRES_RTPRIMARY)
 	{
-		return (vidrule_t){ 0, "awaiting review" };
+		/* a mask of 0 is not published yet: a published one holds VIDMFX_OFF */
+		if (modemask && !(modemask & VIDMFX_TEMPORAL))
+		{
+			return (vidrule_t){ 0, "needs the MetalFX temporal scaler" };
+		}
+		return (vidrule_t){ 1, "traced light in place of the lightmap" };
 	}
 	if (mode == VIDPRES_ENHANCED)
 	{
@@ -1917,8 +1923,9 @@ VidRules_GfxValue(int p, int i, int available, int modemask)
 	{
 		return NULL;
 	}
-	/* capability is the only limit (decision 0014): no ray tracing, stock lighting */
-	if (!available && !strcmp(r->cvar, "r_presentation") && r->value[p] && atoi(r->value[p]) == VIDPRES_RTPRIMARY)
+	/* capability is the only limit (decision 0014): a look its own item refuses here is stock lighting (TASK193) */
+	if (!strcmp(r->cvar, "r_presentation") && r->value[p] &&
+		!VidRules_PresentationMode(atoi(r->value[p]), "metal", available, modemask).enabled)
 	{
 		return "0";
 	}
@@ -1996,6 +2003,10 @@ VidRules_GfxPreset(int p, const char *renderer, int available, int modemask)
 	if (p != VIDGFX_PERFORMANCE && !available)
 	{
 		return (vidrule_t){ 1, "stock lighting: no ray tracing here" };
+	}
+	if (p != VIDGFX_PERFORMANCE && modemask && !(modemask & VIDMFX_TEMPORAL))
+	{
+		return (vidrule_t){ 1, "stock lighting: no temporal scaler here" };
 	}
 	return (vidrule_t){ 1, notes[p] };
 }
