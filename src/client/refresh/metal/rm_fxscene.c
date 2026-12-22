@@ -306,7 +306,8 @@ RM_FX_MapLoaded(void)
 {
 	rm_viewport_t out;
 	rm_fx_size_t s;
-	int tw = 0, th = 0, rt, run;
+	float v;
+	int rt, run;
 
 	if (!r_metalfx || (RM_PresentationMode() == RM_PRES_RETRO))
 	{
@@ -319,24 +320,24 @@ RM_FX_MapLoaded(void)
 		return;
 	}
 
-	/* the last frame's target: none before the first frame, and then nothing is made */
-	rmb_target_size(&tw, &th);
-
-	if ((tw < 1) || (th < 1))
+	/* FIX245: r_metalfx and the rectangle as the map's first view will have them; nothing where it cannot be told */
+	if (!RM_PresFirstView(r_metalfx, &out, &v))
 	{
 		return;
 	}
 
 	rt = RM_FX_EffectOn();
-	run = rm_fx_run(rm_fx_view_mode(RM_Effect(r_metalfx), fx_has, rt), rt, fx_has);
+	run = rm_fx_run(rm_fx_view_mode(v, fx_has, rt), rt, fx_has);
 
-	if (run == RM_FX_OFF)
+	/*
+	 * off, or the denoised scaler: the view runs that one only when an effect
+	 * is traced (rm_rtfx_active), which each view decides for itself, and the
+	 * temporal one otherwise, so neither is made here to be freed there
+	 */
+	if ((run == RM_FX_OFF) || (run == RM_FX_DENOISED))
 	{
 		return;
 	}
-
-	/* the client's full-screen view (SCR_CalcVrect at viewsize 100), as R_SetupGL takes it */
-	rm_view_rect(0, 0, vid.width, vid.height, vid.width, vid.height, th, &out);
 
 	if (RM_FX_Sizes(&out, run, &s))
 	{
