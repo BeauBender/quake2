@@ -41,6 +41,9 @@ extern sizebuf_t cmd_text;
 /* the PNG stub's answer */
 static int upc_encode_fails;
 
+/* 1: the stub ends in a Com_Error(ERR_DROP), a file's step cut short */
+static int upc_encode_error;
+
 /* 1: the stub's PNG is as long as a real one of pixels that do not
    compress (upc_png_stored), not 4 bytes */
 static int upc_encode_stored;
@@ -82,6 +85,11 @@ IMGDEC_EncodePNG(const unsigned char *rgba, size_t width, size_t height,
 	size_t len = upc_encode_stored ? upc_png_stored(width, height) : 4;
 
 	(void)rgba;
+
+	if (upc_encode_error)
+	{
+		Com_Error(ERR_DROP, "stub: encode");
+	}
 
 	*out = upc_encode_fails ? NULL : calloc(1, len);
 
@@ -181,6 +189,7 @@ upc_game(const char *dir)
 	memset(&cls, 0, sizeof(cls));
 	memset(&cl, 0, sizeof(cl));
 	upc_encode_fails = 0;
+	upc_encode_error = 0;
 	upc_encode_stored = 0;
 	t_write_file(va("%s/.keep", dir), "", 0);
 	snprintf(fs_gamedir, MAX_OSPATH, "%s/%s", t_tmpdir(), dir);
@@ -193,6 +202,7 @@ upc_done(void)
 	CL_UpscaleShutdown(UPSCALE_END_QUIT);
 	upscale_step_ms = UPSCALE_STEP_MS;
 	upc_encode_fails = 0;
+	upc_encode_error = 0;
 	upc_encode_stored = 0;
 	unlink(va("%s/data/baseq2/textures/fix257/sub/a.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/b.wal", t_tmpdir()));
@@ -639,6 +649,25 @@ TEST(upscale_cmd_refused_under_way_goes_on)
 	T_CONSOLE_HAS("upscale_textures: 2 written");
 	T_EQ_INT(cmd_text.cursize, 5);
 	SZ_Clear(&cmd_text);
+	upc_done();
+}
+
+/* an error in the middle of a file (AR-14) ends the run and leaves no
+   temporary file */
+TEST(upscale_cmd_error_leaves_no_tmp)
+{
+	upc_two("upcerr");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	T_EQ_INT(upc_kind(UPC_OUT), 'f');
+	upc_encode_error = 1;
+	T_EXPECT_DROP(CL_UpscaleTick());
+	upc_encode_error = 0;
+	T_EQ_INT(upc_tmp_left(), 0);
+	CL_UpscaleTick();
+	T_EQ_INT(upscale_run.how, UPSCALE_END_ERROR);
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_EQ_INT(upc_tmp_left(), 0);
 	upc_done();
 }
 
