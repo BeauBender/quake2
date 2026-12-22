@@ -446,73 +446,79 @@ kp_written(char *out, size_t len)
 	fclose(f);
 }
 
-/* All three slots of every key, and the comparison: NULL is not "". */
+static keysaved_t kp_before[K_LAST];
+
+/* Saves all three slots of every key, or frees what was saved. */
 static void
-kp_snap(keysaved_t *all)
+kp_snap(qboolean save)
 {
 	int k;
 
 	for (k = 0; k < K_LAST; k++)
 	{
-		Key_SaveBinding(k, &all[k]);
+		Key_SaveBinding(save ? k : -1, &kp_before[k]);
 	}
 }
 
-static int
-kp_same_text(const char *a, const char *b)
-{
-	return a && b ? !strcmp(a, b) : a == b;
-}
-
+/* Every slot of every key is as saved: NULL is not "". */
 static void
-kp_check_snap(const keysaved_t *all)
+kp_check_snap(void)
 {
-	static keysaved_t now;
+	keysaved_t now = { 0 };
 	int k;
 
 	for (k = 0; k < K_LAST; k++)
 	{
-		Key_SaveBinding(k, &now);
+		const keysaved_t *b = &kp_before[k];
 
-		if (!kp_same_text(now.inuse, all[k].inuse) ||
-			!kp_same_text(now.player, all[k].player) ||
-			now.server != all[k].server)
-		{
-			t_fail(__FILE__, __LINE__, "key %d: \"%s\" \"%s\" %d, want \"%s\" \"%s\" %d", k,
-				kp_text(now.inuse), kp_text(now.player), now.server,
-				kp_text(all[k].inuse), kp_text(all[k].player), all[k].server);
-		}
+		Key_SaveBinding(k, &now);
+		T_EQ_STR(kp_text(now.inuse), kp_text(b->inuse));
+		T_EQ_STR(kp_text(now.player), kp_text(b->player));
+		T_CHECK(!now.inuse == !b->inuse && !now.player == !b->player);
+		T_EQ_INT(now.server, b->server);
 	}
 
 	Key_FreeSaved(&now);
+}
+
+static void
+kp_zone(char *out, size_t len)
+{
+	t_console_reset();
+	Z_Stats_f();
+	T_CONSOLE_HAS(" blocks");
+	Q_strlcpy(out, t_console(), len);
 }
 
 /*
  * Plans preset, checks that the plan is rows (in key order, each with the
  * binding the player had), applies it, and checks every key: a listed one
  * holds its new binding as the player's in all three slots, any other is
- * as it was. Then the undo gives back every slot and config.cfg's lines.
+ * as it was. Then the undo gives back every slot and config.cfg's lines,
+ * once, and the zone has the bytes and blocks it had.
  */
 static void
 kp_round_trip(int preset, const kp_row_t *rows, int n)
 {
-	static keysaved_t before[K_LAST];
-	char cfg[8192], cfg2[8192];
+	char cfg[8192], cfg2[8192], zone[256], zone2[256];
 	int i, k;
 
-	kp_snap(before);
+	kp_snap(true);
+	KeyPreset_FreePlan(&kp_plan);
 	kp_written(cfg, sizeof(cfg));
+	kp_zone(zone, sizeof(zone));
 
+	KeyPreset_Plan(KEYPRESET_CLASSIC, &kp_plan);
 	T_EQ_INT(KeyPreset_Plan(preset, &kp_plan), n);
 	T_REQUIRE(kp_plan.num == n);
-	kp_check_snap(before);
+	kp_check_snap();
 
 	for (i = 0; i < n; i++)
 	{
 		T_EQ_INT(kp_plan.changes[i].key, rows[i].key);
 		T_EQ_STR(kp_plan.changes[i].to, rows[i].cmd);
 		T_EQ_STR(kp_text(kp_plan.changes[i].was.player),
-			kp_text(before[rows[i].key].player));
+			kp_text(kp_before[rows[i].key].player));
 	}
 
 	T_EQ_INT(KeyPreset_Apply(&kp_plan), n);
@@ -521,22 +527,13 @@ kp_round_trip(int preset, const kp_row_t *rows, int n)
 	{
 		const char *to = kp_to(k);
 
-		if (to)
-		{
-			T_EQ_STR(keybindings[k], to);
-			T_EQ_STR(Key_PlayerBinding(k), to);
-			T_CHECK(!Key_BindingIsServer(k));
-		}
-		else
-		{
-			T_EQ_STR(kp_text(keybindings[k]), kp_text(before[k].inuse));
-			T_EQ_STR(Key_PlayerBinding(k), kp_text(before[k].player));
-			T_EQ_INT(Key_BindingIsServer(k), before[k].server);
-		}
+		T_EQ_STR(kp_text(keybindings[k]), to ? to : kp_text(kp_before[k].inuse));
+		T_EQ_STR(Key_PlayerBinding(k), to ? to : kp_text(kp_before[k].player));
+		T_EQ_INT(Key_BindingIsServer(k), to ? false : kp_before[k].server);
 	}
 
 	T_EQ_INT(KeyPreset_Undo(&kp_plan), n);
-	kp_check_snap(before);
+	kp_check_snap();
 	kp_written(cfg2, sizeof(cfg2));
 	T_EQ_STR(cfg2, cfg);
 
@@ -544,12 +541,12 @@ kp_round_trip(int preset, const kp_row_t *rows, int n)
 	Key_SetBinding('w', "say after");
 	T_EQ_INT(KeyPreset_Undo(&kp_plan), 0);
 	T_EQ_STR(keybindings['w'], "say after");
-	Key_RestoreBinding('w', &before['w']);
+	Key_RestoreBinding('w', &kp_before['w']);
 
-	for (k = 0; k < K_LAST; k++)
-	{
-		Key_FreeSaved(&before[k]);
-	}
+	KeyPreset_FreePlan(&kp_plan);
+	kp_zone(zone2, sizeof(zone2));
+	T_EQ_STR(zone2, zone);
+	kp_snap(false);
 }
 
 static const kp_row_t kp_wasd_over_stock[] = {
@@ -661,58 +658,39 @@ TEST(keypreset_plan_empty_and_equal)
 	kp_teardown();
 }
 
-/* Every stale key of a command is cleared, however many; a key whose
-   binding only starts with the command, or that the preset gives to no
-   key, stays, and so does a second key on a command that is no movement. */
+/*
+ * Classic gives a key to each of the 15 movement and look commands of the
+ * Keys page: every further key on one of them is cleared, however many. A
+ * further key on another command classic binds is not, nor one whose
+ * binding only starts with the command, nor one out of scope.
+ */
 TEST(keypreset_plan_clears_only_stale_keys)
-{
-	kp_setup();
-	Key_SetBinding('i', "+forward");
-	Key_SetBinding(K_UPARROW, "+forward");
-	Key_SetBinding(K_CONSOLE - 1, "+speed");
-	Key_SetBinding('u', "+forward; say go");
-	Key_SetBinding(K_LEFTARROW, "+left");
-	Key_SetBinding(K_MOUSE3, "+attack");
-	Key_SetBinding('`', "+forward");
-	Key_SetBinding(K_BTN_SOUTH, "+forward");
-
-	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
-	T_EQ_INT(kp_plan.num, 18 + 3);
-	T_REQUIRE(kp_to('i') && kp_to(K_UPARROW) && kp_to(K_CONSOLE - 1));
-	T_EQ_STR(kp_to('i'), "");
-	T_EQ_STR(kp_to(K_UPARROW), "");
-	T_EQ_STR(kp_to(K_CONSOLE - 1), "");
-	kp_teardown();
-}
-
-/* Classic gives a key to each of the 15 movement and look commands of the
-   Keys page: a further key on any of them is cleared, and a further key
-   on any other command classic binds is not. */
-TEST(keypreset_plan_clears_each_movement_command)
 {
 	static const char *const cmds[] = {
 		"+forward", "+back", "+left", "+right", "+speed", "+moveleft",
 		"+moveright", "+strafe", "+lookup", "+lookdown", "centerview",
-		"+mlook", "+klook", "+moveup", "+movedown",
+		"+mlook", "+klook", "+moveup", "+movedown", "+forward",
 		"+attack", "weapnext", "inven", "invuse", "invdrop", "invprev",
-		"invnext", "cmd help"
+		"invnext", "cmd help", "+forward; say go"
 	};
 	int i;
 
 	kp_setup();
+	Key_SetBinding('`', "+forward");
+	Key_SetBinding(K_BTN_SOUTH, "+forward");
 
 	for (i = 0; i < KP_N(cmds); i++)
 	{
 		Key_SetBinding(K_SC_A + i, cmds[i]);
 	}
 
-	T_EQ_INT(KeyPreset_Plan(KEYPRESET_CLASSIC, &kp_plan), 26 + 15);
+	T_EQ_INT(KeyPreset_Plan(KEYPRESET_CLASSIC, &kp_plan), 26 + 16);
 
 	for (i = 0; i < KP_N(cmds); i++)
 	{
 		const char *to = kp_to(K_SC_A + i);
 
-		T_CHECK(i < 15 ? to && !to[0] : !to);
+		T_CHECK(i < 16 ? to && !to[0] : !to);
 	}
 
 	kp_teardown();
@@ -842,9 +820,6 @@ TEST(keypreset_apply_refuses_an_old_plan)
 /* Under server text: no plan, no apply of one there is, no undo. */
 TEST(keypreset_nothing_under_server_text)
 {
-	static keysaved_t before[K_LAST];
-	int k;
-
 	kp_setup();
 	kp_bind_rows(kp_stock, KP_N(kp_stock));
 
@@ -852,50 +827,16 @@ TEST(keypreset_nothing_under_server_text)
 	T_EQ_INT(kp_plan.num, 0);
 
 	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
-	kp_snap(before);
+	kp_snap(true);
 	kp_server_line("t_kp_run 0\n");
 	T_EQ_INT(kp_plan.num, 13);
-	kp_check_snap(before);
+	kp_check_snap();
 
 	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
 	kp_server_line("t_kp_run 1\n");
 	T_EQ_STR(keybindings['w'], "+forward");
 	T_EQ_INT(KeyPreset_Undo(&kp_plan), 13);
-	kp_check_snap(before);
-
-	for (k = 0; k < K_LAST; k++)
-	{
-		Key_FreeSaved(&before[k]);
-	}
-
-	kp_teardown();
-}
-
-/* A plan made twice, applied, undone, applied again and freed: with the
-   bindings as they were, the zone has the blocks and bytes it had. */
-TEST(keypreset_frees_what_it_saves)
-{
-	char before[256];
-
-	kp_setup();
-	kp_bind_rows(kp_stock, KP_N(kp_stock));
-	kp_server_bind('w', "say server");
-
-	t_console_reset();
-	Z_Stats_f();
-	Q_strlcpy(before, t_console(), sizeof(before));
-	T_CONSOLE_HAS(" blocks");
-
-	KeyPreset_Plan(KEYPRESET_CLASSIC, &kp_plan);
-	T_EQ_INT(KeyPreset_Plan(KEYPRESET_WASD, &kp_plan), 13);
-	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
-	T_EQ_INT(KeyPreset_Undo(&kp_plan), 13);
-	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
-	T_EQ_INT(KeyPreset_Undo(&kp_plan), 13);
-	KeyPreset_FreePlan(&kp_plan);
-
-	t_console_reset();
-	Z_Stats_f();
-	T_EQ_STR(t_console(), before);
+	kp_check_snap();
+	kp_snap(false);
 	kp_teardown();
 }

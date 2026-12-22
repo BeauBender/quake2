@@ -109,9 +109,10 @@ the server owned the key: `was.server` says so, for slice 3 to word.
 ### Red, then green, of slice 2
 
 Red, on empty bodies: `make test TEST_ARGS=keypreset` gave `yq2test: 14 tests, 10 failed` and `make test
-TEST_ARGS=keybind` gave `yq2test: 27 tests, 2 failed`. Green: 16 and 27 tests, 0 failed, also with
-`ASAN=1 UBSAN=1`. Apple's toolchain has no leak checker, so `keypreset_frees_what_it_saves` compares the zone's
-bytes and blocks before and after.
+TEST_ARGS=keybind` gave `yq2test: 27 tests, 2 failed`. Green: 14 and 27 tests, 0
+failed, also with `ASAN=1 UBSAN=1`. Apple's toolchain has no leak checker
+(`detect_leaks is not supported on this platform`), so every round trip of a plan compares the zone's bytes and
+blocks before and after.
 
 26 mutants of `keypreset.c` and `keybind.c`, each by one text replacement and with the object removed before each
 build (this `make` compares whole seconds and otherwise reuses the last mutant's object), are each killed by those
