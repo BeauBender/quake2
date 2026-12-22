@@ -8,7 +8,8 @@
 # The build is the Makefile's own: "make ASAN=1 UBSAN=1 test", in a scratch
 # copy of Makefile, third_party/sdl3.make and the directories src/,
 # tests/unit/, tests/pins/unit/ and tests/baselines/, each copied whole so
-# that a new file a unit test reads there needs no edit here
+# that a new file a unit test reads there needs no edit here, and of
+# doc/040_cvarlist.md
 # (third_party/SDL3 is linked, not copied; the suite does not build it). So
 # build/, release/ and debug/ of this checkout, and the objects of "make
 # test", are not touched, and no config.mk of the checkout changes the flags. UPDATE_PINS= TEST_ARGS= on the make command line: it
@@ -77,6 +78,9 @@ ln -s "$PWD/third_party/SDL3" "${tree:?}/third_party/SDL3"
 cp -R tests/unit "${tree:?}/tests/"
 cp -R tests/pins/unit "${tree:?}/tests/pins/"
 cp -R tests/baselines "${tree:?}/tests/"
+# the document whose table vidrules_gfx_presets_are_the_documented_table compares with the code's (FIX444)
+mkdir -p "${tree:?}/doc"
+cp doc/040_cvarlist.md "${tree:?}/doc/"
 
 # A string in the unit tests that names a file of the checkout which the tree
 # above lacks would fail its test below with no word of why: name it here.
