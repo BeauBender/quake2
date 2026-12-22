@@ -109,7 +109,9 @@ for rows in shipped many noscaler fullsize; do
 		-Wno-sign-compare -Wno-missing-field-initializers -o "${tmp:?}/optsearch_pres_test_$rows" \
 		tests/menu/optsearch_pres_test.c src/client/menu/optsearch.c src/client/menu/vidrules.c \
 		src/client/refresh/metal/rm_rtgate.c src/client/refresh/metal/rm_rtfx.c \
-		src/client/refresh/metal/rm_metalfx.c -lm > "${tmp:?}/cc.out" 2>&1; then
+		src/client/refresh/metal/rm_metalfx.c src/client/refresh/metal/rm_rt.c src/client/refresh/metal/rm_pure.c \
+		src/client/refresh/metal/common/mtl_matrix.c src/client/refresh/metal/common/mtl_ring.c \
+		src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 		cat "${tmp:?}/cc.out"
 		echo "check-video-menu: the host test of the optimizer's search does not build ($rows)"
 		exit 1
