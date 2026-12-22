@@ -1194,13 +1194,14 @@ Cmd_NameSpan(const char *name)
 /* True if name is one word in a line: a server can define an alias or a
    cvar, or have a map downloaded, whose name is more than that, and Tab
    must not put it into the player's line (FIX435). A blank is what it is
-   to Cmd_TokenizeString: with a signed char, from 0x80 up too. */
+   to Cmd_TokenizeString: with a signed char, from 0x80 up too. A '$' is
+   refused as well: the line would run with a cvar's value there. */
 static qboolean
 Cmd_NameIsWord(const char *name)
 {
 	const char *c;
 
-	for (c = name; *c > ' '; c++)
+	for (c = name; *c > ' ' && *c != '$'; c++)
 	{
 	}
 

@@ -727,12 +727,13 @@ TEST(cmd_playeronly_name_span)
 }
 
 /* Tab puts a name into the player's line: not one that is more than a
-   word there, which a server can define or have the client download. The
-   last three are blanks to the tokenizer, whose char is signed. */
+   word there, which a server can define or have the client download. From
+   0x80 up is a blank to the tokenizer, whose char is signed, and a '$' puts
+   a cvar's value there when the line runs. */
 TEST(cmd_playeronly_completion_is_one_word)
 {
-	static const char *maps[] = { "t_cpm;t_po", "t_cpm x", "t_cpm\xc3\xa9", "t_cpmap" };
-	static const char seps[] = "; \t\v\x01\x80\xa0\xff";
+	static const char *maps[] = { "t_cpm;t_po", "t_cpm x", "t_cpm\xc3\xa9", "t_cpm$x", "t_cpmap" };
+	static const char seps[] = "; \t\v\x01\x80\xa0\xff$";
 	int i;
 
 	po_setup();
@@ -749,7 +750,7 @@ TEST(cmd_playeronly_completion_is_one_word)
 	T_EQ_STR(Cmd_CompleteCommand("t_cp"), "t_cpl");
 	T_EQ_STR(t_console(), "\n\n  t_cplc\n  t_cpld\n");
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 5; i++)
 	{
 		t_write_file(va("data/baseq2/maps/%s.bsp", maps[i]), "", 0);
 	}
@@ -757,9 +758,69 @@ TEST(cmd_playeronly_completion_is_one_word)
 	T_EQ_STR(Cmd_CompleteMapCommand("t_cpm"), "t_cpmap");
 	T_EQ_STR(Cmd_CompleteMapCommand("t_cpm x"), "t_cpm x"); /* typed */
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 5; i++)
 	{
 		T_EQ_INT(remove(va("%s/data/baseq2/maps/%s.bsp", t_tmpdir(), maps[i])), 0);
+	}
+}
+
+/* Tab, then Enter, on a name with a '$' whose value holds blanks: the
+   server's game directory, which its connect packet sets outside a line, so
+   it is not marked, or a value of the player's. */
+static void
+po_tab_child(void *arg)
+{
+	static const struct
+	{
+		const char *kind, *name, *typed, *game;
+	} tabs[] = {
+		{ "alias", "SE$game", "SE", "T gl3_libgl 7" },
+		{ "set", "SE$game", "SE", "T gl3_libgl 7" },
+		{ "alias", "EXE$game", "EXE", "C t_po.txt" },
+		{ "alias", "SE$t_pov", "SE", "" },
+	};
+	static const char file[] = "set gl3_libgl 7\nt_po\n";
+	static byte buf[MAX_MSGLEN];
+	const char *got;
+	int i = *(const int *)arg;
+
+	po_setup();
+	stub_client_connect();
+	Com_SetServerState(0);
+	Cvar_Get("gl3_libgl", "", CVAR_ARCHIVE);
+	Cvar_Set("gl3_libgl", "");
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteByte(&net_message, svc_serverdata);
+	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+	MSG_WriteLong(&net_message, 1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteString(&net_message, tabs[i].game);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteString(&net_message, "level");
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+	SZ_Clear(&cmd_text);
+	T_EQ_STR(Cvar_VariableString("game"), tabs[i].game);
+	T_CHECK(!Cvar_ServerWrote("game"));
+
+	t_write_file("data/C t_po.txt/t_po.txt", file, strlen(file));
+	run_player("set t_pov \"T gl3_libgl 7\"\n");
+	run_server(va("%s \"%s\" x\n", tabs[i].kind, tabs[i].name));
+
+	got = Cmd_CompleteCommand(tabs[i].typed);
+	run_player(va("%s \n", got ? got : tabs[i].typed));
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "");
+	T_EQ_INT(po_runs, 0);
+}
+
+TEST(cmd_playeronly_completion_runs_as_typed)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		po_child(po_tab_child, &i);
 	}
 }
 
