@@ -1791,7 +1791,14 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 			_ll=$(env BENCH_STATE="$_ld/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
 			case $_ll in
 			lock=held*" untold=$_lk"*) ;;
-			*) l126_why="the lock was not kept for the group the supervisor could not empty: $_ll" ;;
+			*)
+				# what tells an early release from a group that is gone (FIX314):
+				# whether the group runs, and the lock shell's own rows ("freed":
+				# its release went to its end; none: it ended before that)
+				_lv="is gone"
+				if kill -0 -- "-$_lg" 2> /dev/null; then _lv=runs; fi
+				l126_why="the lock was not kept for the group the supervisor could not empty: $(printf '%s' "$_ll" | tr '\n' '|'); the group $_lg $_lv; lock.log: $(tr '\n' '|' < "$_ld/state/lock.log")"
+				;;
 			esac
 		fi
 		# a hand record is named as one, with its rm -f, in lock status
@@ -1835,6 +1842,13 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 	fi
 	# the release by hand (a case that held no record removes nothing)
 	if [ "$_l6m" = nospawn ] && [ -n "$_lf" ]; then rm -f "$_ld"/state/held/*/untold."$_lf"; fi
+	# a failed case shows the lines it did not read: the lock shell's ("keeping
+	# the lock", an error) and the command's "command-ended"
+	if [ -n "$l126_why" ]; then
+		_ln=
+		while proc_await '*'; do _ln="$_ln$PROC_LINE|"; done
+		l126_why="$l126_why; then said: ${_ln:-nothing}"
+	fi
 	if ! proc_eof; then
 		l126_why=${l126_why:-"the lock shell did not exit once the group was gone"}
 		kill -s KILL "$_lp" 2> /dev/null
@@ -2477,6 +2491,134 @@ elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant lost-unread does not apply"
 	fails="$fails lost-unread"
 fi
+# The release that keeps the lock for a recorded group ends only when a
+# read of the record says that the group is gone (FIX314,
+# docs/runbook/FIX314.md, "Can the lock be freed while the group runs").
+# The start is lock kill sv's: the supervisor alone is KILLed, and the lock
+# shell records the command's group. Then one event is put at one point, by
+# a cat first on the lock run's PATH that says "record-read" at each read of
+# a record, before it reads:
+#   term    the lock shell gets TERM while the release's first read is held
+#           (FIFO gate)
+#   read    that first read fails, as a cat that is killed or cannot run does
+#   stderr  the lock run's standard error has no reader from before the KILL
+# The lock shell's next line is the verdict, not a time: a second
+# "record-read" (it waits on), or its exit (the lock is free while the
+# command runs).
+# sv_lockkeep <root> <mode> sets lp_why (empty: it held).
+mkdir -p "$W/catshim" || exit 1
+cat > "$W/catshim/cat" << 'EOF'
+#!/bin/sh
+case ${1:-} in
+*/untold.[0-9]*)
+	first=
+	if mkdir "$KEEP_DIR/first" 2> /dev/null; then first=1; fi
+	echo record-read >> "$KEEP_DIR/fifo"
+	case $first$KEEP_MODE in
+	1term) read x < "$KEEP_DIR/gate" ;;
+	1read) exit 1 ;;
+	esac
+	;;
+esac
+exec /bin/cat "$@"
+EOF
+chmod 700 "$W/catshim/cat" || exit 1
+# lp_next: the lock shell's next "record-read" or its exit, in PROC_LINE
+lp_next() {
+	while proc_await '*'; do
+		case $PROC_LINE in record-read | 'lock-shell-exit '*) return 0 ;; esac
+	done
+	return 1
+}
+sv_lockkeep() {
+	_pd=$W/sv-lp-$2-$(basename "$1")
+	lp_why=
+	rm -rf "${_pd:?}"
+	mkdir -p "${_pd:?}/tmp" "${_pd:?}/state" && mkfifo "${_pd:?}/fifo" "${_pd:?}/hold" "${_pd:?}/gate" "${_pd:?}/err" || return 1
+	_pb=$PROC_BOUND
+	PROC_BOUND=$PROC_HANG
+	proc_open "$_pd/fifo"
+	exec 3> "$_pd/fifo" 4<> "$_pd/gate" 7<> "$_pd/hold" 8<> "$_pd/err"
+	_pe=$_pd/fifo
+	[ "$2" != stderr ] || _pe=$_pd/err
+	env PATH="$W/catshim:$PATH" KEEP_DIR="$_pd" KEEP_MODE="$2" TMPDIR="$_pd/tmp" BENCH_STATE="$_pd/state" BENCH_BOUNDED_TAP="$_pd/fifo" sh -c 'sh "$@"; echo "lock-shell-exit $?"' \
+		sh "$1/scripts/bench/bench.sh" lock run lp -- sh -c 'echo "command pid=$$ ppid=$PPID" >> "$0"; read x < "$1"; echo command-ended >> "$0"' "$_pd/fifo" "$_pd/hold" \
+		< /dev/null >&3 2> "$_pe" 3>&- 4>&- 5>&- 6<&- 7>&- 8>&- &
+	_pp=$!
+	proc_launched
+	exec 8>&-
+	_pg= _pn= _pq=
+	while { [ -z "$_pg" ] || [ -z "$_pn" ]; } && proc_await '*'; do
+		case $PROC_LINE in
+		'command pid='*)
+			_pg=${PROC_LINE#command pid=}
+			_pq=${_pg##* ppid=}
+			_pg=${_pg%% *}
+			;;
+		'spawned '*) _pn=${PROC_LINE##*pgid=} ;;
+		esac
+	done
+	# the lock shell: the supervisor's parent, child= in lock status
+	_ps=$(env BENCH_STATE="$_pd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1 | sed -n 's/^lock=held .* child=\([0-9][0-9]*\) .*/\1/p')
+	case ${_pg:-x}${_pq:-x}${_ps:-x} in
+	*[!0-9]*) lp_why="the lock run did not start (command [$_pg], its supervisor [$_pq], the lock shell [$_ps])" ;;
+	*)
+		kill -s KILL "$_pq"
+		if ! lp_next; then
+			lp_why="the lock shell neither read the record nor exited"
+		elif [ "$PROC_LINE" = record-read ]; then
+			if [ "$2" = term ]; then
+				kill -s TERM "$_ps"
+				echo go >&4
+			fi
+			lp_next || lp_why="the lock shell neither read the record again nor exited"
+		fi
+		_pl=$(env BENCH_STATE="$_pd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1 | tr '\n' '|')
+		if [ -n "$lp_why" ]; then
+			:
+		elif ! kill -0 -- "-$_pg" 2> /dev/null; then
+			lp_why="the command's group $_pg did not outlive the KILL of its supervisor"
+		else
+			case $PROC_LINE/$_pl in
+			record-read/lock=held*" untold=$_pg|"*) ;;
+			*) lp_why="the lock was freed while the command's group ran: $PROC_LINE; $_pl" ;;
+			esac
+		fi
+		;;
+	esac
+	# the command ends; the lock shell then frees the lock and exits 125
+	echo go >&7
+	if [ -z "$lp_why" ]; then
+		if ! proc_await 'lock-shell-exit *'; then
+			lp_why="the lock shell did not exit once the command's group was empty"
+		elif [ "$PROC_LINE" != 'lock-shell-exit 125' ]; then
+			lp_why="the lock shell exited ${PROC_LINE#lock-shell-exit }, not 125"
+		fi
+	fi
+	if ! proc_eof; then
+		lp_why=${lp_why:-"something held the FIFO after the command ended"}
+		kill -s KILL "$_pp" 2> /dev/null
+	fi
+	case $_pg in '' | *[!0-9]*) ;; *) kill -s KILL -- "-$_pg" 2> /dev/null ;; esac
+	wait "$_pp" 2> /dev/null
+	exec 4>&- 7>&-
+	proc_close
+	PROC_BOUND=$_pb
+	if [ -z "$lp_why" ]; then
+		_pl=$(env BENCH_STATE="$_pd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
+		[ "$_pl" = lock=free ] || lp_why="the lock was not freed once the group was gone: $_pl"
+	fi
+}
+for _lpm in term read stderr; do
+	sv_lockkeep "$here" "$_lpm"
+	if [ -n "$lp_why" ]; then
+		echo "$me: FAIL: lock keep $_lpm: $lp_why"
+		fails="$fails lock-keep-$_lpm"
+	else
+		echo "$me: ok   lock keep $_lpm: the lock is kept until a read of the record says the group is gone"
+	fi
+done
+
 # An id with a leading zero is no process group (review round 2, security
 # N1, correctness N1): kill -0 -- -00 is the caller's own group and
 # kill -0 -- -01 is kill(-1, 0), every process. Only a forged record
