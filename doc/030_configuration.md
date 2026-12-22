@@ -48,6 +48,78 @@ tracing, and a slider while its effect is off, each with its reason on
 the status bar. The cvars are described in `040_cvarlist.md`, under
 `r_rt_`.
 
+Ray tracing > optimizer... ranks what matters to you and sets a target
+frame rate, then "run" plays a benchmark that ends the current game
+(the `optimize` command in `050_commands.md`); besides its trials it
+plays the demo once more, as long as one trial, to time your settings
+as they are, and the run item says so before the start. While it runs, a line at
+the top left says which trial is playing and the most there will be;
+Esc opens the optimizer's screen over the main menu (for a run started
+from this page; a run typed at the console shows only the main menu),
+where "cancel the run" stops it and changes nothing. When the run ends, the result screen
+opens by itself. It shows the target and whether it was met, the frame
+time and rate of your settings, timed before the first trial ("before"),
+and of the result, and each setting the result changes, with its menu name,
+your value and the result's, or "nothing to change". When your settings
+already meet the target, the screen says so and that no change is
+recommended, and its cursor starts on "go back"; keep is still there, for
+a result that also meets it with more of what you ranked. "flip before /
+after" shows your settings or the result, and the screen says which is
+in use; "keep the result" writes the settings the result changes, as
+flip showed them, and leaves the others as they are (the preset
+`before-optimize` undoes that); "go back", Esc, or leaving the screen
+any other way puts everything back as it was before the run, and a quit
+keeps nothing either. A run that failed or was cancelled opens the same
+screen with the reason, and your settings as they were; a failed run
+that had timed trials names the preset its closest result was saved as.
+"review" on the optimizer's page opens the last result again until the
+game quits.
+
+
+### Graphics presets
+
+The first item of Video options, "graphics preset", sets several of the
+Metal renderer's settings together: Performance, Balanced or Quality.
+"apply" writes the chosen preset's values after every other item of the
+page, and starts one `vid_restart` only when a value marked "restart"
+below changed. The item reads Custom while any of the preset's values
+differs, and a preset is never chosen for you: until you choose one,
+nothing is written. Its values (two of them wait for timing on a real
+Mac, and may change):
+
+| | Performance | Balanced | Quality |
+| --- | --- | --- | --- |
+| `r_presentation` (restart) | `0` (Stock) | `3` (Ray traced) | `3` (Ray traced) |
+| `r_metalfx` | `2` (temporal) | `2` | `2` |
+| `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
+| `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
+| `r_anisotropic` (restart) | `16` (until timed) | `16` | `16` |
+| `r_md5` (restart) | `0` | `1` | `1` |
+| `r_retexturing` (restart) | `0` | `1` | `1` |
+| `r_hdr` | `0` | `0` | `0` |
+
+`r_md5` and `r_retexturing` draw the re-release's models and the
+upscaled textures where their files are there, and the stock ones
+where they are not. On a device without ray tracing Balanced and
+Quality use the stock lighting (`r_presentation 0`), and the item says
+so; nothing is greyed for speed. Under another renderer the item is
+greyed with its reason.
+
+Before the first preset is applied, your own values of these settings
+are kept in `vid_preset_saved`. "preset actions..." holds "restore my
+settings", which writes them back (and a `vid_restart` if one is
+needed) and empties the save, so the next preset keeps your values
+again. "fit to this Mac", with a preset in force, runs the settings
+optimizer (above) on the view's size alone: it sets `optimize_rank` to
+`resolution` for its run (and puts your own rank back once the run has
+read it, unless a server wrote the rank), says first that it ends the game, and on a second select
+runs `optimize run fitted`; its result screen keeps the size it found
+only when you choose "keep" (a kept size other than the preset's reads
+Custom). For Quality, "upscale textures..." opens the upscale
+textures page (the only place that may fetch VideoToolbox's model), and
+"import MD5 models" runs `import_md5` on the path typed in the
+"re-release pak0.pak" field; their status lines say whether the files
+are there.
 
 ## Choosing a Sound System
 
@@ -316,6 +388,31 @@ not available; the menu finds that out without making a Metal or
 MetalFX object, so on a machine where a run then finds it unsupported,
 the item is greyed with that run's reason afterwards.
 
+A backend item opens a confirm page first. It says how many files the
+run would write (those not there yet, or all of them when "write again"
+is yes; a source the run refuses is counted too), the most disk space
+they can need, how much is free where they are written, and that it
+can take minutes. `start` runs the command; it is greyed, with both
+sizes, when they need more than is free. `back` returns. The space
+needed is an upper bound, worked out from each source's width and
+height at the factor: 4 bytes a pixel and one a row, the PNG's image
+data when its pixels do not compress at all, then 1/256 of that for
+its deflate blocks and chunk headers, and 1024 bytes a file for the
+PNG's other chunks, each file rounded up to whole blocks of the disk.
+An image that compresses is written smaller.
+While the run goes, a progress page shows its
+progress; Escape, or `cancel`, stops it after the texture it is on, as
+`upscale_cancel` does. When it ends the page shows the end lines (what
+was written, or why it stopped) and, when a file was written, that with
+`r_retexturing 1` they show after a `vid_restart`, then the line that
+said a backend was unsupported and scale2x was used, and the first file
+that failed and why (the others are counted). A line the command
+refuses (the model not downloaded yet, a git work tree, ...) is shown
+there too. While a run is under way, one from the console included, the
+backend items are greyed with "a run is under way"; a run started from
+the console opens no page, and its progress shows over the screen as
+before.
+
 * A file that exists is left alone; `upscale_textures 2 force` writes
   every file again. A link, or anything else that is not a regular
   file, at an output name is never written through: it is left alone,
@@ -324,6 +421,16 @@ the item is greyed with that run's reason afterwards.
   of it was written, so a failed write leaves the earlier file, or
   none. A file whose directory cannot be made, or has no real path, is
   not written and counts as failed.
+* The run goes on across frames, so the game keeps drawing; the
+  screen shows how many files are done, of how many, and about how
+  long is left. `upscale_cancel` stops it after the texture it is on:
+  the files written stay, none is left half written, and the command
+  without `force` goes on from there, skipping what is done. After a
+  run with `force`, the files it did not reach keep their earlier
+  copies; `upscale_textures <factor> [backend] force` writes them all
+  again. A
+  map change, a connection, a demo, another game directory,
+  `vid_restart` or quitting stops it the same way.
 * One line reports the files written, skipped, refused and failed and
   the bytes written. It says so when a listing stopped at its limit
   (4096 directories or 65536 files of a kind), and it counts the loose

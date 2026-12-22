@@ -126,11 +126,11 @@ rm_rtg_format(const rm_rtg_t *g, char *buf, size_t len)
 	}
 
 	/* the decision stays three-way for TASK25 (TASK61): the compute passes run there too by default, and
-	   r_rt_stage 1 moves the shadows' and the AO's queries into the resolve, so the line names the default's path */
+	   r_rt_stage 1 moves every effect's queries to fragments, so the line names the default's path */
 	if (g->path == RM_RTG_RENDER)
 	{
 		return rtg_put(snprintf(buf, len,
-				"ref_metal: ray tracing: compute path (apple%d, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows and the AO)",
+				"ref_metal: ray tracing: compute path (apple%d, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows, the AO, the sun and the water)",
 				g->family), buf, len);
 	}
 
@@ -251,6 +251,32 @@ rm_rtg_stage_ao(float asked, int path, unsigned div, int ao_dn, int ao_acc, int 
 	return (w == RM_RTG_STAGE_WHY_OK) ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE;
 }
 
+/* TASK25: the water's has no condition but the request, the device and the scale (header/rm_rtgate.h says why) */
+int
+rm_rtg_stage_water(float asked, int path, unsigned div, int *why)
+{
+	return rm_rtg_stage(asked, path, div, 0, why);
+}
+
+/* TASK25 slice 2: the sun's, the shadows' rule and RT7's accumulation (header/rm_rtgate.h says why no other) */
+int
+rm_rtg_stage_sun(float asked, int path, unsigned div, int acc, int *why)
+{
+	int w = RM_RTG_STAGE_WHY_OK;
+
+	if ((rm_rtg_stage(asked, path, div, 0, &w) == RM_RTG_STAGE_RENDER) && acc)
+	{
+		w = RM_RTG_STAGE_WHY_TEMPORAL;
+	}
+
+	if (why)
+	{
+		*why = w;
+	}
+
+	return (w == RM_RTG_STAGE_WHY_OK) ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE;
+}
+
 int
 rm_rtg_stage_taken(int stage, int ready, int *why)
 {
@@ -261,15 +287,14 @@ rm_rtg_stage_taken(int stage, int ready, int *why)
 
 	/*
 	 * the rule asked for it and the back end did not take it: the compute
-	 * dispatch ran, and the line says why (slice 2: a closed pass is not a
-	 * pipeline that could not be made, which is said on stderr)
+	 * dispatch runs, and the line says why (slice 2: a closed pass is not a
+	 * refusal, which is said on stderr)
 	 */
 	if (ready != RM_RTG_STAGE_READY_YES)
 	{
 		if (why)
 		{
-			*why = (ready == RM_RTG_STAGE_READY_CLOSED) ? RM_RTG_STAGE_WHY_CLOSED :
-				(ready == RM_RTG_STAGE_READY_PASS) ? RM_RTG_STAGE_WHY_PASS : RM_RTG_STAGE_WHY_PIPE;
+			*why = (ready == RM_RTG_STAGE_READY_CLOSED) ? RM_RTG_STAGE_WHY_CLOSED : RM_RTG_STAGE_WHY_REFUSED;
 		}
 
 		return RM_RTG_STAGE_COMPUTE;
@@ -278,9 +303,15 @@ rm_rtg_stage_taken(int stage, int ready, int *why)
 	return RM_RTG_STAGE_RENDER;
 }
 
-/* a reason's text; ao picks the AO's cvars for the scale and the view */
+int
+rm_rtg_stage_due(int stage, int ran, int key, int said)
+{
+	return (key != said) && (ran == stage);
+}
+
+/* a reason's text; fx, the effect ("shadows", "ao", "sun" or "water"), names its cvars for the scale and the view */
 static const char *
-rtg_stage_why_text(int ao, int why, char *scale, size_t slen)
+rtg_stage_why_text(const char *fx, int why, char *name, size_t nlen)
 {
 	switch (why)
 	{
@@ -288,24 +319,23 @@ rtg_stage_why_text(int ao, int why, char *scale, size_t slen)
 			return "no render-stage ray tracing on this device (apple9 and supportsRaytracingFromRender)";
 		case RM_RTG_STAGE_WHY_SCALE:
 			/* the range is the rule's: 1 to MTL_RTAO_DIV_MAX */
-			snprintf(scale, slen, "r_rt_%s_scale's divisor is not 1 to %d", ao ? "ao" : "shadows", MTL_RTAO_DIV_MAX);
-			return scale;
+			snprintf(name, nlen, "r_rt_%s_scale's divisor is not 1 to %d", fx, MTL_RTAO_DIV_MAX);
+			return name;
 		case RM_RTG_STAGE_WHY_TEMPORAL:
 			return "r_rt_temporal accumulates in the compute pass";
 		case RM_RTG_STAGE_WHY_SHOW:
-			return ao ? "r_rt_ao_show is drawn from the compute pass" : "r_rt_shadows_show is drawn from the compute pass";
-		case RM_RTG_STAGE_WHY_PIPE:
-			return "the render-stage resolve could not be made; the reason is on stderr";
+			snprintf(name, nlen, "r_rt_%s_show is drawn from the compute pass", fx);
+			return name;
+		case RM_RTG_STAGE_WHY_REFUSED:
+			return "the render stage's pass was refused; the reason is on stderr";
 		case RM_RTG_STAGE_WHY_CLOSED:
 			return "the pass is not open";
 		case RM_RTG_STAGE_WHY_DENOISE:
 			return "the AO's denoiser runs in the compute pass";
 		case RM_RTG_STAGE_WHY_SUN:
-			return "r_rt_sun adds its term to the AO's light in its compute pass";
+			return "r_rt_sun adds its term to the AO's light before the lighting resolve";
 		case RM_RTG_STAGE_WHY_SHADOWS:
 			return "the shadows' compute resolve reads the AO's light";
-		case RM_RTG_STAGE_WHY_PASS:
-			return "the render-stage pass at the effect size could not be made; the reason is on stderr";
 		default:
 			return "";
 	}
@@ -314,11 +344,11 @@ rtg_stage_why_text(int ao, int why, char *scale, size_t slen)
 /* slice 4: the ending of the shadows' render line while r_rt_temporal is above 0 (design section 4) */
 #define RTG_STAGE_RT7_NOTE "; r_rt_temporal reads 0 for the shadows (no history on the render stage)"
 
-/* the line of an effect (fx, "shadows" or "ao"); rt7 (the shadows alone) ends the render line with the note */
+/* the line of an effect (fx, "shadows", "ao", "sun" or "water"); rt7 (the shadows alone) ends the render line with the note */
 static int
-rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, int rt7, char *buf, size_t len)
+rtg_stage_line(const char *fx, int stage, int why, unsigned div, int rt7, char *buf, size_t len)
 {
-	char scale[64];
+	char name[64];
 
 	if (len == 0)
 	{
@@ -339,19 +369,32 @@ rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, int rt7
 	}
 
 	return rtg_put(snprintf(buf, len, "ref_metal: rt %s: compute dispatch (r_rt_stage 1: %s)", fx,
-			rtg_stage_why_text(ao, why, scale, sizeof(scale))), buf, len);
+			rtg_stage_why_text(fx, why, name, sizeof(name))), buf, len);
 }
 
 int
 rm_rtg_stage_format(int stage, int why, unsigned div, char *buf, size_t len)
 {
-	return rtg_stage_line("shadows", 0, stage, why, div, 0, buf, len);
+	return rtg_stage_line("shadows", stage, why, div, 0, buf, len);
 }
 
 int
 rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t len)
 {
-	return rtg_stage_line("ao", 1, stage, why, div, 0, buf, len);
+	return rtg_stage_line("ao", stage, why, div, 0, buf, len);
+}
+
+int
+rm_rtg_stage_water_format(int stage, int why, char *buf, size_t len)
+{
+	/* TASK25: the pass's line at every divisor: 2 stands for any but the resolve's 1 */
+	return rtg_stage_line("water", stage, why, 2, 0, buf, len);
+}
+
+int
+rm_rtg_stage_sun_format(int stage, int why, char *buf, size_t len)
+{
+	return rtg_stage_line("sun", stage, why, 2, 0, buf, len);
 }
 
 int
@@ -371,7 +414,7 @@ int
 rm_rtg_stage_rt7_format(int stage, int why, unsigned div, int rt7, char *buf, size_t len)
 {
 	/* the note ends the render line alone (rtg_stage_line) */
-	return rtg_stage_line("shadows", 0, stage, why, div, rt7, buf, len);
+	return rtg_stage_line("shadows", stage, why, div, rt7, buf, len);
 }
 
 int
@@ -464,6 +507,8 @@ static const char *const rtg_cvars[] = {
 	/* TASK126: the size the sun traces at, a setting (its effect is off without ray tracing) */
 	"r_rt_sun_scale",
 	"r_rt_sun_show",
+	/* FIX416: read-only report of whether the map in view has sky for the sun, for the menu: it traces nothing */
+	"r_rt_sun_sky",
 	"r_rt_sunfloor",
 	"r_rt_sunscale",
 	/* RT7's temporal accumulation (TASK59): it blends what the effects traced and traces no ray itself;
@@ -740,46 +785,11 @@ rm_pres_format(float requested, int mode, int why, char *buf, size_t len)
 			req, (why == RM_PRES_WHY_NORT) ? "no ray tracing on this device" : "not in this build"), buf, len);
 }
 
+/* FIX270: the parser is common/rm_ab_value.h, which the client's video menu reads too */
 int
 rm_ab_value(const char *spec, const char *name, char *out, size_t len)
 {
-	const char *p = spec ? strchr(spec, '|') : NULL;
-	const size_t nlen = name ? strlen(name) : 0;
-
-	if (!p || !nlen || !out || !len)
-	{
-		return 0;
-	}
-
-	for (p++; *p; )
-	{
-		const char *eq = strchr(p, '=');
-		const char *end = strchr(p, ';');
-
-		if (!eq || !end || eq > end)
-		{
-			return 0;   /* not a B side the harness wrote */
-		}
-
-		if (((size_t)(eq - p) == nlen) && !strncmp(p, name, nlen))
-		{
-			const size_t vlen = (size_t)(end - eq - 1);
-
-			if (vlen >= len)
-			{
-				return 0;
-			}
-
-			memcpy(out, eq + 1, vlen);
-			out[vlen] = '\0';
-
-			return 1;
-		}
-
-		p = end + 1;
-	}
-
-	return 0;
+	return rm_ab_lookup(spec, name, out, len);
 }
 
 int

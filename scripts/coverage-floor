@@ -2,7 +2,22 @@
 # per coverage tool, because llvm-cov and gcov count lines differently.
 # The script fails below the floor and prints the value to record when the
 # total has risen by a whole percent; raise the floor in the same change.
-# Values are whole percent, rounded down from the measured total.
+# Values are whole percent, rounded down from the measured value.
+#
+# Format (TASK304), one entry a line, "<tool>" being llvm-cov or gcov:
+#   <tool> N               the floor of the TOTAL; exactly one per tool
+#   <tool> <directory> N   an optional floor for a top-level directory row
+#                          of the report ("src/common", "src/server": the
+#                          "src/common/**" row, subdirectories included),
+#                          so client lines cannot hide a loss there. A tool
+#                          with no line for a directory does not check it;
+#                          a line naming a directory the run did not
+#                          measure fails (typo guard). Raise a line when
+#                          the run prints RATCHET for it.
+# A directory floor holds for its tool only; gcov directory floors are
+# omitted because gcov is not measured on this host (see below).
+# Per-directory llvm-cov (TASK304, Apple clang, macOS arm64): src/common
+# 61.59% of 8778 lines, src/server 19.00% of 4243 lines, total 55.52%.
 #
 # llvm-cov: measured 33.21% with Apple clang 21 on macOS arm64 (TASK29),
 # from an empty build/coverage (the script cleans it on every run).
@@ -20,4 +35,6 @@
 # above this floor, "set the 'gcov' line in scripts/coverage-floor to N".
 # Raise the line below to that N then.
 llvm-cov 33
+llvm-cov src/common 61
+llvm-cov src/server 19
 gcov 25

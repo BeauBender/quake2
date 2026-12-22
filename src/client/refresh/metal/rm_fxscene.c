@@ -39,6 +39,7 @@
 #include "header/rm_rtgate.h"
 #include "header/rm_rtaoscene.h"
 #include "header/rm_rtfx.h"
+#include "header/rm_rtsunscene.h"
 
 /* a metal_stats line every this many scaled views, and on each that resets */
 #define RM_FX_STATS_EVERY 60
@@ -57,6 +58,7 @@ static unsigned fx_has;         /* RM_FX_HAS bits of the device */
 static unsigned fx_families;
 static int fx_mode;             /* the mode the world views run */
 static int fx_rt = -1;          /* TASK113: whether an effect was wanted when fx_mode was read, -1 before the first */
+static int fx_owed;             /* FIX370: the mode whose "runs without a ray-traced effect" line is not said yet, or off */
 static int fx_ran;              /* the mode the last view ran: fx_mode, the temporal one when no effect traced */
 static float fx_read;           /* TASK195: r_metalfx as last read (RM_Effect), to see a flip of rt_ab */
 static int fx_interp;
@@ -102,13 +104,18 @@ RM_FX_Init(const rmb_caps_t *caps)
 	dn_views = 0;
 	fx_mode = RM_FX_OFF;
 	fx_rt = -1;
+	fx_owed = RM_FX_OFF;
 	fx_ran = RM_FX_OFF;
 	fx_interp = 0;
 	fx_view = 0;
 	fx_views = 0;
 	RM_FX_Reset();
 
-	/* read now, so a fallback's line comes with the renderer's own, before a map clears the notify lines */
+	/*
+	 * read now, so a fallback's line comes with the renderer's own, before a
+	 * map clears the notify lines. FIX370: but the line that depends on the
+	 * map (RM_FX_EffectWaits) comes with the map's first view.
+	 */
 	r_metalfx->modified = true;
 	r_metalfx_interp->modified = true;
 	RM_FX_Read();
@@ -170,11 +177,19 @@ RM_FX_EffectOn(void)
 	return rm_rtfx_wanted() && !rm_rtfx_show_asked();
 }
 
+/* FIX370: no map is loaded, and only the map can say whether the ray-traced sun runs: whether an effect is on is not known */
+static int
+RM_FX_EffectWaits(void)
+{
+	return RM_RTSun_Waits() && !rm_rtfx_show_asked();
+}
+
 /* r_metalfx and r_metalfx_interp as the device allows, written back with a line when they are not */
 static void
 RM_FX_Read(void)
 {
 	char line[256], v[16];
+	int due;
 
 	if (!r_metalfx || !r_metalfx_interp)
 	{
@@ -220,9 +235,12 @@ RM_FX_Read(void)
 			rmb_fx_prepare(RM_FX_OFF, NULL, 0, 0, 0);   /* turned off: the scaler is freed */
 		}
 
-		RM_FX_Say((fx_mode != got) && rm_fx_fallback_format("r_metalfx", got, fx_mode,
-				"runs without a ray-traced effect as", line, sizeof(line)), line);
+		fx_owed = rm_fx_line_owed(got, fx_mode);
 	}
+
+	due = rm_fx_line_due(&fx_owed, RM_FX_EffectWaits());
+	RM_FX_Say((due != RM_FX_OFF) && rm_fx_fallback_format("r_metalfx", due, fx_mode,
+			"runs without a ray-traced effect as", line, sizeof(line)), line);
 
 	if (r_metalfx_interp->modified)
 	{

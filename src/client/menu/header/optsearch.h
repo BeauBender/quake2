@@ -86,7 +86,8 @@ typedef struct
 	int stat;                 /* OPT_STAT_MEAN or a percentile */
 	int rounds;               /* the most timed trials */
 	float seconds;            /* the most seconds, the probe included */
-	float probe_seconds;      /* the probe's duration */
+	float probe_seconds;      /* the seconds before the first trial: the probe's play and the
+	                             player's settings' (TASK338) */
 	int have_hints;           /* the probe gave metal_rt_cost (ref_metal, rm_main.c) */
 	float hint_ms[4];         /* shadows, sun, ao, water: mean GPU ms per frame */
 } optinput_t;
@@ -141,6 +142,8 @@ int OptSearch_ParseTarget(const char *text, float *ms);
 /* optimize_stat: "mean" or "p50" .. "p99"; 0 when it does not parse */
 int OptSearch_ParseStat(const char *text, int *stat);
 float OptSearch_PlayerScaler(float cvar_value);
+/* FIX389: a measurement of stat_ms meets the target of target_ms; the search, the result screen and the report all ask this */
+int OptSearch_Meets(float stat_ms, float target_ms);
 
 /*
  * A trial's statistics from its frames' times (microseconds, increasing),
@@ -148,6 +151,25 @@ float OptSearch_PlayerScaler(float cvar_value);
  * 0 when no frame time is left.
  */
 int OptSearch_Stats(const long long *t_us, int n, float warmup, int stat, optmeasure_t *out);
+
+/*
+ * The starting-candidate table (TASK205, plan section 9): the first candidate
+ * for a device class, as a position on each priority's ladder. The shipped
+ * table has no row until measured costs exist (#539, #249), and nothing reads
+ * it at run time until #1361 seeds the search from it. StartFor is the entry
+ * of a class in a table (the tests pass their own), NULL for no class, no
+ * table or no entry.
+ */
+typedef struct
+{
+	const char *device_class;
+	int pos[OPT_NPRI];
+} optstart_t;
+
+const optstart_t *OptSearch_StartTable(int *n);
+const optstart_t *OptSearch_StartFor(const char *device_class, const optstart_t *table, int n);
+/* the device class of the capabilities the run has read into *in: "rt<r_rt_available>-fx<r_metalfx_modes>", "rt1-fx15" */
+void OptSearch_StartClass(const optinput_t *in, char *out, size_t size);
 
 void OptSearch_Init(optsearch_t *s, const optinput_t *in);
 /* 1: *c is the next candidate to time; 0: the search has ended */
@@ -182,6 +204,8 @@ void Optimize_Frame(void);
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
 int Optimize_Running(void);
+/* TASK332: a run is on and the menu started it (Optimize_FromMenu): only its screen goes over the main menu */
+int Optimize_MenuRunning(void);
 /* the name of the preset a finished run published as its result (B), copied to name; 0 and "" when no run has finished since the last began */
 int Optimize_Result(char *name, size_t len);
 const char *Optimize_DemoError(const char *demo);
@@ -191,5 +215,7 @@ void Optimize_TickAt(long long us);
 void Optimize_SetHooks(void (*play)(const char *demo), int (*exists)(const char *demo));
 /* the tests: the clock the run's start and Optimize_Frame and Optimize_Tick read (NULL: Sys_Microseconds) */
 void Optimize_SetClock(long long (*now)(void));
+/* the tests: what says how the demo that just ended ended, DEMOEND_* (NULL: SV_DemoEnd) */
+void Optimize_SetDemoEnd(int (*end)(void));
 
 #endif

@@ -132,6 +132,39 @@ mtl_world_lm(mtl_rgba_t d, mtl_rgba_t l, int env, float scale)
 }
 
 /*
+ * A channel of a ray-traced light, or of the resolve of one (TASK196,
+ * HD6): v held to 0 to lim, a value that is not a number and a negative
+ * one 0, infinity lim. lim is 1 on the stock path and above it under
+ * r_hdr 1 (rm_hdr_light_max, the back end's uniform), never a constant
+ * of a shader.
+ */
+static inline float
+mtl_light_clamp(float v, float lim)
+{
+	return (v > 0.0f) ? ((v < lim) ? v : lim) : 0.0f;
+}
+
+/*
+ * mtl_world_lm for the resolve of a view's light (mtl_gb_resolve), its
+ * GL_COMBINE clamp at lim (mtl_light_clamp): at 1 the stock function's
+ * result. The forward passes call mtl_world_lm, whose clamp stays at 1.
+ */
+static inline mtl_rgba_t
+mtl_world_lm_max(mtl_rgba_t d, mtl_rgba_t l, int env, float scale, float lim)
+{
+	mtl_rgba_t c = mtl_world_lm(d, l, env, scale);
+
+	if (env == MTL_LM_COMBINE)
+	{
+		c.r = mtl_light_clamp(d.r * l.r * scale, lim);
+		c.g = mtl_light_clamp(d.g * l.g * scale, lim);
+		c.b = mtl_light_clamp(d.b * l.b * scale, lim);
+	}
+
+	return c;
+}
+
+/*
  * ref_metal's world_tex with a colour (N6): gl1's GL_MODULATE of the
  * current colour p (glColor4f, saturated by the caller) and the texel t
  * on its single unit, as the shim's mgl_texenv_stage computes it: the

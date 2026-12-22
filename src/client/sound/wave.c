@@ -389,3 +389,123 @@ S_CacheLoopStart(const wavinfo_t *info, int speed, int frames)
 
 	return start;
 }
+
+qboolean
+S_VorbisWavinfo(unsigned int frames, int rate, int channels, wavinfo_t *info)
+{
+	unsigned long long bytes;
+
+	if (rate < S_WAV_RATE_MIN || rate > S_WAV_RATE_MAX)
+	{
+		return false;
+	}
+
+	if (channels < 1 || channels > 2)
+	{
+		return false;
+	}
+
+	/* stb_vorbis returns 0 for a stream whose length it cannot find */
+	if (frames == 0)
+	{
+		return false;
+	}
+
+	/* 64 bit: the product of two 32 bit values cannot wrap */
+	bytes = (unsigned long long)frames * (unsigned int)channels * sizeof(short);
+
+	if (bytes > S_CACHE_MAX_BYTES)
+	{
+		return false;
+	}
+
+	info->rate = rate;
+	info->width = 2;
+	info->channels = channels;
+	info->loopstart = -1;
+	info->samples = (int)(bytes / sizeof(short));
+	info->dataofs = 0;
+
+	return true;
+}
+
+qboolean
+S_VorbisDecoded(wavinfo_t *info, int frames)
+{
+	long long samples;
+
+	if (frames <= 0 || info->channels < 1 || info->channels > 2)
+	{
+		return false;
+	}
+
+	samples = (long long)frames * info->channels;
+
+	if (samples * (long long)sizeof(short) > S_CACHE_MAX_BYTES)
+	{
+		return false;
+	}
+
+	info->samples = (int)samples;
+
+	/* the buffer is exactly the samples, 16 bit, from offset zero */
+	return S_WavinfoValid(info, (int)(samples * sizeof(short)));
+}
+
+/* the bytes counted by S_CacheReserve, of the sounds now cached */
+static long long s_cache_total;
+
+qboolean
+S_CacheReserve(int bytes)
+{
+	if (bytes < 0 || s_cache_total + bytes > S_CACHE_TOTAL_MAX_BYTES)
+	{
+		return false;
+	}
+
+	s_cache_total += bytes;
+	return true;
+}
+
+qboolean
+S_CacheAdmit(sfx_t *sfx, int bytes)
+{
+	if (!S_CacheReserve(bytes))
+	{
+		Com_Printf("WARNING: sound cache full, %s is silent\n", sfx->name);
+		sfx->refused = true;
+		return false;
+	}
+
+	return true;
+}
+
+void
+S_CacheRelease(int bytes)
+{
+	s_cache_total -= bytes;
+
+	if (s_cache_total < 0)
+	{
+		s_cache_total = 0;
+	}
+}
+
+long long
+S_CacheTotal(void)
+{
+	return s_cache_total;
+}
+
+void
+S_CacheFree(sfx_t *sfx)
+{
+	if (!sfx->cache)
+	{
+		return;
+	}
+
+	S_CacheRelease(sfx->cache->bytes);
+	Z_Free(sfx->cache);
+	sfx->cache = NULL;
+}

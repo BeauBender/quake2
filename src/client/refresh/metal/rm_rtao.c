@@ -33,12 +33,14 @@
 #include <string.h>
 
 #include "header/rm_rtao.h"
+#include "common/rm_ao_reader.h"
 #include "header/rm_rtshadow.h"
 
 int
 rm_rtao_on(float ao, int device_rt, float fullbright)
 {
-	if (!device_rt || !isfinite(ao) || (ao == 0))
+	/* the one reader, common/rm_ao_reader.h, which the video menu reads too */
+	if (!device_rt || !rm_ao_read(ao))
 	{
 		return 0;
 	}

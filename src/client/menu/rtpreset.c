@@ -272,8 +272,7 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 		fclose(f);
 	}
 
-	FS_CreatePath(path);
-	if (!(f = Q_fopen(path, "w")))
+	if (!FS_CreatePathTry(path) || !(f = Q_fopen(path, "w")))
 	{
 		Com_Printf("%s: cannot write %s\n", cmd, path);
 		return 0;
@@ -348,6 +347,39 @@ RTPreset_PublishSet(const char *label, const char *const *names, const char *con
 	rtp_side = 1;
 	RTP_Publish();
 	return 1;
+}
+
+int
+RTPreset_LoadSet(const char *name, const char *const *names, const char *const *vals, int n)
+{
+	const char *over[RTP_MAXCVARS];
+	int changed = 0;
+
+	if (!RTP_SetRows("rt_preset load", names, vals, n, over))
+	{
+		return 0;
+	}
+
+	for (int i = 0; i < VidRules_PresetNum() && i < RTP_MAXCVARS; i++)
+	{
+		const char *cv = VidRules_PresetCvar(i, NULL);
+
+		if (over[i] && strcmp(Cvar_VariableString(cv), over[i]))
+		{
+			Com_Printf("  %s: \"%s\" -> \"%s\"\n", cv, Cvar_VariableString(cv), over[i]);
+			Cvar_Set(cv, over[i]);
+			changed++;
+		}
+	}
+
+	Com_Printf("rt_preset: loaded %s, %d changed\n", name, changed);
+	return 1;
+}
+
+int
+RTPreset_ValueOk(const char *v)
+{
+	return v && RTP_ValueOk(v);
 }
 
 void

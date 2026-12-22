@@ -17,8 +17,10 @@
  * A bounded parser for the id Tech 4 skeletal model format, MD5 version
  * 10: the md5mesh (joints in their bind pose, meshes of vertices,
  * triangles and weights) and the md5anim (a joint hierarchy, a base
- * frame and the animated components of each frame), and the arithmetic
- * that turns them into one frame's joints and skinned vertices.
+ * frame and the animated components of each frame), the md5scale the
+ * re-release puts beside some of them (a size for a joint in a frame),
+ * and the arithmetic that turns them into one frame's joints and skinned
+ * vertices.
  *
  * The text comes from a file, so it is untrusted (the asset loaders in
  * CLAUDE.md's "Security-relevant boundaries"). The parser reads a buffer
@@ -67,6 +69,8 @@
 #define MD5_MAX_QUAT 1.01f
 /* The largest magnitude of a weight's bias. */
 #define MD5_MAX_BIAS 4.0f
+/* The largest scale of a joint in an md5scale; the smallest is 0. */
+#define MD5_MAX_SCALE 4.0f
 
 /* The bits of a hierarchy entry's flags, one for each animated
  * component, in the order the components follow each other. */
@@ -99,11 +103,15 @@ typedef struct
 } md5_error_t;
 
 /* A joint's position and orientation. orient holds x, y, z and w, with
- * w derived from the three stored components. */
+ * w derived from the three stored components. scale is the size of what
+ * hangs on the joint: MD5_SkinMesh takes a weight's position times it.
+ * MD5_BindPose and MD5_FrameJoints set it to 1; a file's poses (bind,
+ * baseframe) do not use it. */
 typedef struct
 {
 	float pos[3];
 	float orient[4];
+	float scale;
 } md5_pose_t;
 
 typedef struct
@@ -166,6 +174,15 @@ typedef struct
 	float *components;          /* num_frames * num_components */
 } md5_anim_t;
 
+/* An md5scale over its animation: the scale of joint j in frame f is
+ * scale[f * num_joints + j], 1 where the file names none. */
+typedef struct
+{
+	int num_frames;
+	int num_joints;
+	float *scale;
+} md5_scale_t;
+
 /*
  * Parses an md5mesh or an md5anim of len bytes. On MD5_OK the result
  * owns its arrays until MD5_FreeModel or MD5_FreeAnim. On a refusal it is
@@ -177,6 +194,23 @@ md5_status_t MD5_ParseAnim(const char *buf, size_t len, md5_anim_t *out,
 		md5_error_t *err);
 void MD5_FreeModel(md5_model_t *model);
 void MD5_FreeAnim(md5_anim_t *anim);
+
+/*
+ * Parses an md5scale of len bytes for the animation anim, with the same
+ * terms. It is one JSON object: the name of a joint to an object of frame
+ * numbers (in quotes, as a JSON key is) to a scale, 0 to MD5_MAX_SCALE.
+ * Refused: a name no joint of the animation has, a joint named twice, a
+ * frame the animation does not have, a frame given twice for one joint,
+ * and any other JSON. Where two joints share a name, it means the first.
+ */
+md5_status_t MD5_ParseScale(const char *buf, size_t len,
+		const md5_anim_t *anim, md5_scale_t *out, md5_error_t *err);
+void MD5_FreeScale(md5_scale_t *scale);
+
+/* Puts frame frame's scales into num_joints joints MD5_FrameJoints gave.
+ * A scale is its joint's alone: a child keeps its place and its size. */
+md5_status_t MD5_ScaleJoints(const md5_scale_t *scale, int frame,
+		md5_pose_t *joints, int num_joints, md5_error_t *err);
 
 /* MD5_OK when the animation drives the model's skeleton: the same joint
  * count, and each joint with the same name and parent. */
@@ -193,7 +227,8 @@ md5_status_t MD5_BindPose(const md5_model_t *model, md5_pose_t *out,
 md5_status_t MD5_FrameJoints(const md5_anim_t *anim, int frame,
 		md5_pose_t *out, int capacity, md5_error_t *err);
 
-/* The 3x4 matrix of a pose: a point p goes to m * (p, 1). */
+/* The 3x4 matrix of a pose, without its scale: a point p goes to
+ * m * (p, 1). */
 void MD5_PoseMatrix(const md5_pose_t *pose, float m[3][4]);
 
 /*
