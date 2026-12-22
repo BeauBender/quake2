@@ -221,7 +221,8 @@ every run, in a scratch copy of the tree, through
 
 `tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
 and `qmenu.c` (FIX426), and stubs the few things the two use from the
-rest of the client.
+rest of the client. Its `vidapply_*` tests hold how each video setting
+applies (TASK335).
 
 ## Coverage
 
