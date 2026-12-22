@@ -88,7 +88,8 @@ if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -c -o "${t
 	tests/menu/menukey_test.c &&
 	$cc -w -fno-builtin -c -o "${tmp:?}/menukey_stubs.o" tests/menu/menukey_stubs.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
-	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" src/client/menu/qmenu.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
+	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" src/client/menu/qmenu.c \
+	src/client/keybind.c src/client/input/keypreset.c src/client/input/padmap.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test of menu.c does not build"
 	exit 1

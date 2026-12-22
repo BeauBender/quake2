@@ -37,6 +37,7 @@
 
 #include "../header/client.h"
 #include "../input/header/gyro.h"
+#include "../input/header/keypreset.h"
 #include "../input/header/touch.h"
 #include "../sound/header/local.h"
 #include "../header/upscale.h"
@@ -2400,6 +2401,7 @@ M_Menu_Joy_f(void)
 
 static menuframework_s s_options_menu;
 static menuaction_s s_options_defaults_action;
+static menuaction_s s_options_presets_action;
 static menuaction_s s_options_customize_options_action;
 static menuaction_s s_options_customize_joy_action;
 static menuslider_s s_options_sensitivity_slider;
@@ -2646,9 +2648,10 @@ static upscale_backend_t s_upscale_backend;
 static menuframework_s s_upscale_progress_menu;
 static menuaction_s s_upscale_cancel_action;
 
-/* text's lines, centred and wrapped to the screen, from y down, 10 apart: the y after them */
+/* text's lines, centred and wrapped to the screen, from y down, 10 apart: the y
+   after them; with draw false nothing is drawn (the room a text needs) */
 static int
-UpscaleDrawLines(const char *text, int y)
+M_WrapLines(const char *text, int y, qboolean draw)
 {
 	const float scale = SCR_GetMenuScale();
 	int width = (int)(viddef.width / (8 * scale)) - 2;
@@ -2683,7 +2686,12 @@ UpscaleDrawLines(const char *text, int y)
 
 		memcpy(line, text, n);
 		line[n] = '\0';
-		Menu_DrawString((int)((viddef.width - n * 8 * scale) / 2), y, line);
+
+		if (draw)
+		{
+			Menu_DrawString((int)((viddef.width - n * 8 * scale) / 2), y, line);
+		}
+
 		y += 10;
 		text += n;
 
@@ -2694,6 +2702,12 @@ UpscaleDrawLines(const char *text, int y)
 	}
 
 	return y;
+}
+
+static int
+UpscaleDrawLines(const char *text, int y)
+{
+	return M_WrapLines(text, y, true);
 }
 
 static void
@@ -3065,6 +3079,334 @@ M_Menu_UpscaleTextures_f(void)
 	UpscaleTexturesFunc(NULL);
 }
 
+/*
+ * THE BINDING PRESETS (TASK337 slice 3): "presets and defaults" of the
+ * controls menu. A choice plans the preset (KeyPreset_Plan) and opens the
+ * confirm page, which lists every change before anything is written, a
+ * screenful at a time ("earlier" and "later" move it: items, so that a
+ * key, a button, the pointer and a touch all reach them). "apply" plans
+ * again and writes only when the list is still the one shown; otherwise,
+ * or when KeyPreset_Apply refuses, the new list is shown. The applied
+ * plan is the undo, kept until the controls menu closes by any road
+ * (KeyPresets_Leave, its close hook) or the game directory changes.
+ */
+static menuframework_s s_keypresets_menu;
+static menuaction_s s_keypresets_actions[3];
+static menuaction_s s_keypresets_undo_action;
+static menuframework_s s_keypreset_confirm_menu;
+static menuaction_s s_keypreset_earlier_action;
+static menuaction_s s_keypreset_later_action;
+static menuaction_s s_keypreset_apply_action;
+static menuaction_s s_keypreset_back_action;
+static keyplan_t s_keypreset_shown;	/* the list the player reads */
+static keyplan_t s_keypreset_undo;	/* the applied one */
+static char s_keypreset_undo_dir[MAX_OSPATH];
+static int s_keypreset_top;	/* the first change drawn */
+static const char *s_keypreset_note;
+
+#define KEYPRESET_SAY_NO_UNDO "greyed: no preset applied in this menu"
+#define KEYPRESET_SAY_NEW_LIST "the bindings changed since the list was shown: this is the new list"
+#define KEYPRESET_SAY_ALT "this replaces the button that holds +joyaltselector: " \
+	"the alternate layer is out of reach until a button is bound to it again"
+
+static const char *const keypreset_names[] =
+{
+	"WASD with mouse look", "classic Quake II", "the controller's defaults"
+};
+
+/* greyed with its reason, never hidden */
+static void
+KeyPresetGrey(menuaction_s *a, qboolean grey, const char *why, const char *help)
+{
+	a->generic.flags = grey ? (a->generic.flags | QMF_GRAYED) : (a->generic.flags & ~QMF_GRAYED);
+	a->generic.statusbar = grey ? why : help;
+}
+
+/* the undo, which a change of the game directory drops: it compares the
+   bindings by text, and would put an old directory's key back */
+static qboolean
+KeyPresets_Undoable(void)
+{
+	if (s_keypreset_undo.applied && strcmp(s_keypreset_undo_dir, FS_Gamedir()))
+	{
+		KeyPreset_FreePlan(&s_keypreset_undo);
+	}
+
+	KeyPresetGrey(&s_keypresets_undo_action, !s_keypreset_undo.applied, KEYPRESET_SAY_NO_UNDO,
+		"puts back what the last preset changed");
+
+	return s_keypreset_undo.applied;
+}
+
+/* the controls menu closes: Back, Escape, a map change, a disconnect */
+static void
+KeyPresets_Leave(menuframework_s *m)
+{
+	KeyPreset_FreePlan(&s_keypreset_shown);
+	KeyPreset_FreePlan(&s_keypreset_undo);
+}
+
+static const char *
+KeyPreset_Text(const char *binding)
+{
+	return (binding && binding[0]) ? binding : "unbound";
+}
+
+/* The page's text from change top on: the heading, then each change as the
+   key, what it does now and what it will do, as many as have room above
+   the items (one at least). Gives the first change that is not shown. */
+static int
+KeyPreset_Layout(int top, qboolean draw)
+{
+	const keyplan_t *p = &s_keypreset_shown;
+	const int bottom = s_keypreset_confirm_menu.y - 10;
+	char line[512];
+	int i, y = 16, range;
+
+	Com_sprintf(line, sizeof(line), p->num ? "%s: %d changes, none made yet" :
+		"%s: no change to make, the keys are as it sets them",
+		keypreset_names[p->preset], p->num);
+	y = M_WrapLines(line, y, draw);
+
+	if (s_keypreset_note)
+	{
+		y = M_WrapLines(s_keypreset_note, y, draw);
+	}
+
+	for (i = 0; i < p->num; i++)
+	{
+		if (!strcmp(KeyPreset_Text(p->changes[i].was.player), "+joyaltselector"))
+		{
+			y = M_WrapLines(KEYPRESET_SAY_ALT, y, draw);
+			break;
+		}
+	}
+
+	/* a row for "changes 1 to 9 of 19", known once they are laid out */
+	range = y;
+
+	for (i = top, y += 16; i < p->num; i++)
+	{
+		const keychange_t *c = &p->changes[i];
+		const char *name = (p->preset == KEYPRESET_PAD) ?
+			Key_KeynumToString_Joy(c->key) : Key_KeynumToString(c->key);
+
+		if (c->was.server && !strcmp(c->was.player ? c->was.player : "", c->to))
+		{
+			Com_sprintf(line, sizeof(line), "%s: %s, given back from the server",
+				name, KeyPreset_Text(c->to));
+		}
+		else
+		{
+			Com_sprintf(line, sizeof(line), "%s: now %s, then %s", name,
+				KeyPreset_Text(c->was.player), KeyPreset_Text(c->to));
+		}
+
+		if ((i > top) && (M_WrapLines(line, y, false) > bottom))
+		{
+			break;
+		}
+
+		y = M_WrapLines(line, y, draw);
+	}
+
+	if (p->num)
+	{
+		Com_sprintf(line, sizeof(line), "changes %d to %d of %d", top + 1, i, p->num);
+		M_WrapLines(line, range, draw);
+	}
+
+	return i;
+}
+
+/* the list from its start, with note above it; the cursor on "back" */
+static void
+KeyPreset_Reset(const char *note)
+{
+	s_keypreset_top = 0;
+	s_keypreset_note = note;
+	s_keypreset_confirm_menu.cursor = 3;
+
+	KeyPresetGrey(&s_keypreset_apply_action, !s_keypreset_shown.num, "greyed: there is no change to make",
+		"writes the list; undo is one page back");
+}
+
+static void
+KeyPresetConfirm_MenuDraw(menuframework_s *m)
+{
+	const int next = KeyPreset_Layout(s_keypreset_top, true);
+
+	KeyPresetGrey(&s_keypreset_earlier_action, !s_keypreset_top, "greyed: the list starts here", NULL);
+	KeyPresetGrey(&s_keypreset_later_action, next >= s_keypreset_shown.num, "greyed: the list ends here", NULL);
+
+	Default_MenuDraw(m);
+}
+
+/* a screenful on, or back: the earliest start whose screenful reaches this one */
+static void
+KeyPresetScrollFunc(void *self)
+{
+	const int here = s_keypreset_top, next = KeyPreset_Layout(here, false);
+
+	if (self == &s_keypreset_later_action)
+	{
+		s_keypreset_top = (next < s_keypreset_shown.num) ? next : here;
+		return;
+	}
+
+	while ((s_keypreset_top > 0) && (KeyPreset_Layout(s_keypreset_top - 1, false) >= here))
+	{
+		s_keypreset_top--;
+	}
+}
+
+/* 1 when the two plans list the same changes of the same bindings */
+static qboolean
+KeyPreset_SamePlan(const keyplan_t *a, const keyplan_t *b)
+{
+	int i;
+
+	for (i = 0; (a->num == b->num) && (i < a->num); i++)
+	{
+		const keychange_t *x = &a->changes[i], *y = &b->changes[i];
+
+		if ((x->key != y->key) || strcmp(x->to, y->to) || (x->was.server != y->was.server) ||
+			strcmp(x->was.player ? x->was.player : "", y->was.player ? y->was.player : ""))
+		{
+			return false;
+		}
+	}
+
+	return a->num == b->num;
+}
+
+static void
+KeyPresetApplyFunc(void *unused)
+{
+	static keyplan_t fresh;
+
+	/* a server, or a new game directory's config.cfg, may have bound a key since the list was drawn */
+	KeyPreset_Plan(s_keypreset_shown.preset, &fresh);
+
+	if (KeyPreset_SamePlan(&fresh, &s_keypreset_shown) && KeyPreset_Apply(&s_keypreset_shown))
+	{
+		KeyPreset_FreePlan(&fresh);
+		KeyPreset_FreePlan(&s_keypreset_undo);
+		s_keypreset_undo = s_keypreset_shown;
+		memset(&s_keypreset_shown, 0, sizeof(s_keypreset_shown));
+		Q_strlcpy(s_keypreset_undo_dir, FS_Gamedir(), sizeof(s_keypreset_undo_dir));
+		KeyPresets_Undoable();
+		M_PopMenu(false);
+		return;
+	}
+
+	KeyPreset_FreePlan(&s_keypreset_shown);
+	s_keypreset_shown = fresh;
+	memset(&fresh, 0, sizeof(fresh));
+	KeyPreset_Reset(KEYPRESET_SAY_NEW_LIST);
+}
+
+static void
+KeyPresetBackFunc(void *unused)
+{
+	M_PopMenu(false);
+}
+
+/* the confirm page closes: the list goes, and nothing was written */
+static void
+KeyPresetConfirm_Close(menuframework_s *m)
+{
+	KeyPreset_FreePlan(&s_keypreset_shown);
+}
+
+static void
+KeyPresetItem(menuaction_s *a, int y, const char *name, void (*callback)(void *))
+{
+	a->generic.type = MTYPE_ACTION;
+	a->generic.x = 0;
+	a->generic.y = y;
+	a->generic.name = name;
+	a->generic.callback = callback;
+}
+
+/* a choice of the presets page: its confirm page */
+static void
+KeyPresetChooseFunc(void *self)
+{
+	menuframework_s *m = &s_keypreset_confirm_menu;
+
+	KeyPreset_Plan(((menucommon_s *)self)->localdata[0], &s_keypreset_shown);
+
+	m->x = viddef.width / 2;
+	m->y = (int)(viddef.height / SCR_GetMenuScale()) - 56;
+	m->nitems = 0;
+	KeyPresetItem(&s_keypreset_earlier_action, 0, "earlier", KeyPresetScrollFunc);
+	KeyPresetItem(&s_keypreset_later_action, 10, "later", KeyPresetScrollFunc);
+	KeyPresetItem(&s_keypreset_apply_action, 20, "apply", KeyPresetApplyFunc);
+	KeyPresetItem(&s_keypreset_back_action, 30, "back", KeyPresetBackFunc);
+	s_keypreset_back_action.generic.statusbar = "writes nothing";
+	Menu_AddItem(m, (void *)&s_keypreset_earlier_action);
+	Menu_AddItem(m, (void *)&s_keypreset_later_action);
+	Menu_AddItem(m, (void *)&s_keypreset_apply_action);
+	Menu_AddItem(m, (void *)&s_keypreset_back_action);
+	KeyPreset_Reset(NULL);
+	m->draw = KeyPresetConfirm_MenuDraw;
+	m->key = Default_MenuKey;
+	m->close = KeyPresetConfirm_Close;
+
+	M_PushMenu(m);
+}
+
+static void
+KeyPresetUndoFunc(void *unused)
+{
+	if (KeyPresets_Undoable())
+	{
+		KeyPreset_Undo(&s_keypreset_undo);
+		KeyPresets_Undoable();
+	}
+}
+
+static void
+KeyPresets_MenuDraw(menuframework_s *m)
+{
+	KeyPresets_Undoable();
+	Default_MenuDraw(m);
+}
+
+static void
+KeyPresetsFunc(void *unused)
+{
+	/* the names start 15 letters left of the middle: the longest has 25, and 320 columns hold it */
+	const int x = (int)(-104 * SCR_GetMenuScale());
+	int i;
+
+	s_keypresets_menu.x = viddef.width / 2;
+	s_keypresets_menu.nitems = 0;
+
+	for (i = 0; i < 3; i++)
+	{
+		KeyPresetItem(&s_keypresets_actions[i], i * 10, keypreset_names[i], KeyPresetChooseFunc);
+		s_keypresets_actions[i].generic.x = x;
+		s_keypresets_actions[i].generic.flags = QMF_LEFT_JUSTIFY;
+		s_keypresets_actions[i].generic.localdata[0] = i;
+		s_keypresets_actions[i].generic.statusbar = "shows every change first";
+		Menu_AddItem(&s_keypresets_menu, (void *)&s_keypresets_actions[i]);
+	}
+
+	KeyPresetItem(&s_keypresets_undo_action, 40, "undo the last preset", KeyPresetUndoFunc);
+	s_keypresets_undo_action.generic.x = x;
+	s_keypresets_undo_action.generic.flags |= QMF_LEFT_JUSTIFY;
+	Menu_AddItem(&s_keypresets_menu, (void *)&s_keypresets_undo_action);
+	KeyPresets_Undoable();
+	Menu_SetStatusBar(&s_keypresets_menu, NULL);
+	Menu_Center(&s_keypresets_menu);
+	s_keypresets_menu.draw = KeyPresets_MenuDraw;
+	s_keypresets_menu.key = Default_MenuKey;
+
+	M_PushMenu(&s_keypresets_menu);
+}
+
 static void
 Options_MenuInit(void)
 {
@@ -3118,7 +3460,8 @@ Options_MenuInit(void)
 
 	/* configure controls menu and menu items */
 	s_options_menu.x = viddef.width / 2;
-	s_options_menu.y = viddef.height / (2 * scale) - 58;
+	s_options_menu.y = viddef.height / (2 * scale) - 68;	/* 18 items */
+	s_options_menu.close = KeyPresets_Leave;
 	s_options_menu.banner = "m_banner_options";
 	s_options_menu.nitems = 0;
 
@@ -3221,6 +3564,13 @@ Options_MenuInit(void)
 	s_options_customize_options_action.generic.name = "customize controls";
 	s_options_customize_options_action.generic.callback = CustomizeControlsFunc;
 
+	s_options_presets_action.generic.type = MTYPE_ACTION;
+	s_options_presets_action.generic.x = 0;
+	s_options_presets_action.generic.y = (y += 10);
+	s_options_presets_action.generic.name = "presets & defaults";	/* 18 letters: all that 320 columns hold */
+	s_options_presets_action.generic.callback = KeyPresetsFunc;
+	s_options_presets_action.generic.statusbar = "WASD, classic, controller defaults";
+
 	s_options_defaults_action.generic.type = MTYPE_ACTION;
 	s_options_defaults_action.generic.x = 0;
 	s_options_defaults_action.generic.y = (y += 10);
@@ -3257,6 +3607,7 @@ Options_MenuInit(void)
 
 	Menu_AddItem(&s_options_menu, (void *)&s_options_customize_joy_action);
 	Menu_AddItem(&s_options_menu, (void *)&s_options_customize_options_action);
+	Menu_AddItem(&s_options_menu, (void *)&s_options_presets_action);
 	Menu_AddItem(&s_options_menu, (void *)&s_options_defaults_action);
 	Menu_AddItem(&s_options_menu, (void *)&s_options_console_action);
 	Menu_AddItem(&s_options_menu, (void *)&s_options_upscale_action);
