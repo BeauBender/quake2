@@ -842,9 +842,15 @@ elif case == "lost":
     if told():
         print("still running at the end of its standard input")
 elif case == "callers":
-    for tool in ("metalfx-report", "upscale-report", "pins"):
-        sys.path.insert(0, os.path.join(root, "scripts", tool))
-    import mfx, outpath, report, rtvar  # noqa: E401,E402
+    import importlib.util
+    import outpath
+
+    def load(tool):  # the tool under test by its file, as tests/check-scenario-parsers.sh loads it
+        spec = importlib.util.spec_from_file_location(os.path.basename(tool)[:-3], os.path.join(root, "scripts", tool))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    mfx, report, rtvar = load("metalfx-report/mfx.py"), load("upscale-report/report.py"), load("pins/rtvar.py")
     fake, starts = os.path.join(d, "fakesv"), os.path.join(d, "starts")
     # every start is noted; then a supervisor that names a group (one never signalled here) and is KILLed
     with open(fake, "w") as f:
@@ -905,8 +911,8 @@ EOF
 # shell gives a signal n as 128+n, bounded.py as Result.signal, printed here as
 # 128+n too), "timeout" is the deadline (BENCH_BOUNDED_HOW wall), "untold G"
 # is a command that may still run, G its group, "-" for none named (the
-# shell's hand record). The one row that differs: a command that did not
-# start is the status 127 to a shell and the OSError of Popen to Python.
+# shell's hand record). The two rows that differ are one answer: a command
+# that did not start is the status 127 to a shell, Popen's OSError to Python.
 outcome_rows() {
 	cat << 'EOF'
 plain exit|3|spawned pid=4242 pgid=4242;exited status=3;group-empty;reaped status=3|exit 3
