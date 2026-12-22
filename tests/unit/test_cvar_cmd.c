@@ -833,7 +833,7 @@ complete_child(void *arg)
    (FIX451): the names of cvars, which a server can create, have no bound.
    Red before: no end from 256 shared characters up, and, under ASAN=1, a
    read past an alias and a cvar of one name. The map names are green
-   before, by design: no file's name reaches the end of the buffer.
+   before, by design: no name that is offered reaches the end of the buffer.
    Mutants: the bound at sizeof(retval), the bound removed, the stop at the
    first name's end removed (ASAN=1), the last name not compared or taken
    for the second. */
