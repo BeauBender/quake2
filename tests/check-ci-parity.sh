@@ -962,8 +962,39 @@ parity() {
 	return $_pf
 }
 
+# cleared <test.sh> <ci-checks.sh>: prints every name of a "gate-clears" line
+# (and the four of AR-12) that either script, started with each of them set,
+# hands to its scheduler: a stub here, which prints what it was given
+cleared() {
+	_ct=$tmp/clear
+	rm -rf "${_ct:?}"
+	mkdir -p "$_ct/scripts" "$_ct/tests" "$_ct/bin"
+	cp tests/check-*.sh "$_ct/tests/"
+	echo check-qfopen-sites.sh > "$_ct/tests/ci-checks.txt"
+	cp "$1" "$_ct/scripts/test.sh"
+	cp "$2" "$_ct/scripts/ci-checks.sh"
+	printf '#!/bin/sh\nenv\n' > "$_ct/scripts/gate-checks.sh"
+	printf '#!/bin/sh\n' > "$_ct/bin/make"
+	chmod +x "$_ct/scripts/gate-checks.sh" "$_ct/bin/make"
+	_cn=$(awk 'FNR == 2 && sub(/^# gate-clears: /, "")' tests/check-*.sh)
+	for _cs in test.sh ci-checks.sh; do
+		(
+			unset CI_CHECKS_GROUP
+			for _cv in QFOPEN_ROOT QFOPEN_BASELINE QFOPEN_NO_SELFTEST DOCNAMES_NOSELF $_cn; do export "$_cv=zz-hook"; done
+			CHECK_ZZ_REQUIRE=zz-kept GATE_ALL=1 BENCH_LOCK=0 TMPDIR=$tmp PATH=$_ct/bin:$PATH sh "$_ct/scripts/$_cs"
+		) > "$tmp/clear.out" 2>&1 || echo "scripts/$_cs failed on the stub scheduler"
+		sed -n "s|^\([A-Z0-9_]*\)=zz-hook\$|scripts/$_cs hands the caller's \1 to the checks|p" "$tmp/clear.out"
+		grep -qx 'CHECK_ZZ_REQUIRE=zz-kept' "$tmp/clear.out" || echo "scripts/$_cs does not hand CHECK_ZZ_REQUIRE to the checks"
+	done
+}
+
 fail=0
 if ! parity .; then
+	fail=1
+fi
+_cl=$(cleared scripts/test.sh scripts/ci-checks.sh)
+if [ -n "$_cl" ]; then
+	printf '%s\n' "$_cl" | sed "s|^|$me: |"
 	fail=1
 fi
 

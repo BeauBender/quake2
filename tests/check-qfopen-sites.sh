@@ -519,7 +519,12 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 		seen == 1 && /^\t{$/ { print "#else\n\t{\n#endif"; seen = 2 }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
 	runcase "the guard's if line inside #if 0" "without FS_SafeRelativeName"
 
-	selfmsg=", 30 self-cases refused"
+	# a tree with no source file, and a baseline with no line
+	rm -rf "${scratch:?}/src"
+	: > "${scratch:?}/baseline.txt"
+	runcase "an empty tree" "no write site"
+
+	selfmsg=", 31 self-cases refused"
 else
 	selfmsg=""
 fi
