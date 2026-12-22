@@ -358,10 +358,10 @@ original clients (Vanilla Quake II) commands are still in place.
   reads only at its start takes a change at this command, among them
   `vid_gamma` under the OpenGL 1.4 and Metal renderers and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
-  it. The Video menu's "apply" runs it when a changed setting needs it
-  (the renderer, the mode, fullscreen, vsync, anisotropic filtering,
-  MSAA or the presentation), and so does "apply (restart)" on the ray
-  tracing screen's "tuning..." page.
+  it. The Video menu restarts the renderer in the same way: at "apply"
+  (the renderer, the mode, fullscreen or a graphics preset that needs
+  it), and by itself, once, when a page is left on which such a cvar was
+  changed.
 
 * **viewpos**: Show player position.
 

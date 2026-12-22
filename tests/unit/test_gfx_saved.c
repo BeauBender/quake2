@@ -915,6 +915,24 @@ gs_file(const char *path)
 	return text;
 }
 
+/* the "applied today" cell of the item key in the audit table, the third after the key's, begins with cell */
+static void
+gs_audit_says(const char *audit, const char *item, const char *cell)
+{
+	const char *at = strstr(audit, va("| `%s` |", item));
+
+	T_REQUIRE(at != NULL);
+	for (int i = 0; i < 3; i++)
+	{
+		at = strchr(at + 1, '|');
+		T_REQUIRE(at != NULL);
+	}
+	if (strncmp(at, cell, strlen(cell)))
+	{
+		t_fail(__FILE__, __LINE__, "docs/menus/AUDIT.md: %s says \"%.40s\", not \"%s\"", item, at, cell);
+	}
+}
+
 /* docs/menus/AUDIT.md's "applied today" and doc/040_cvarlist.md say of each item what VidRules_Applies says */
 TEST(vidapply_the_documents_say_the_rule)
 {
@@ -954,15 +972,7 @@ TEST(vidapply_the_documents_say_the_rule)
 			snprintf(cell, sizeof(cell), "| on leaving the page (%s); at once (%s) |", want[1], want[0]);
 		}
 
-		snprintf(key, sizeof(key), "| `%s` |", gs_items[i].row);
-		at = strstr(audit, key);
-		T_REQUIRE(at != NULL);
-		end = strchr(at, '\n');
-		at = strstr(at, cell);
-		if (!at || at > end)
-		{
-			t_fail(__FILE__, __LINE__, "docs/menus/AUDIT.md: %s has no \"%s\"", gs_items[i].row, cell);
-		}
+		gs_audit_says(audit, gs_items[i].row, cell);
 
 		/* the cvar's own entry, up to the next one */
 		snprintf(key, sizeof(key), "* **%s**", gs_items[i].cvar);
@@ -974,6 +984,19 @@ TEST(vidapply_the_documents_say_the_rule)
 		{
 			t_fail(__FILE__, __LINE__, "doc/040_cvarlist.md: %s does not say how the menu applies it", gs_items[i].cvar);
 		}
+	}
+	gs_audit_says(audit, "s_tune_menu/rt_tune:presentation", "| on leaving the page (Metal) |");
+	for (int i = 0; i < 3; i++)
+	{
+		static const char *const rows[][2] = { { "s_opengl_menu/s_renderer_list", "\n* **vid_renderer**" },
+			{ "s_opengl_menu/s_mode_list", "\n* **r_mode**" }, { "s_opengl_menu/s_fs_box", "\n* **vid_fullscreen**" } };
+		const char *at = strstr(list, rows[i][1]), *end;
+
+		gs_audit_says(audit, rows[i][0], "| apply |");
+		T_REQUIRE(at != NULL);
+		end = strstr(at + 1, "\n* **");
+		at = strstr(at, "waits for \"apply\"");
+		T_CHECK(at && (!end || at < end));
 	}
 	free(audit);
 	free(list);

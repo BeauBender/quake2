@@ -507,7 +507,7 @@ TEST(vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler)
 		/* the Metal renderer on a device with ray tracing (scaler is r_rt_available here) and the denoised scaler */
 		T_EQ_INT(on(VIDITEM_DENOISER, "metal", masks[m], 1), denoised);
 		T_EQ_STR(why(VIDITEM_DENOISER, "metal", masks[m], 1),
-				denoised ? "applies on apply" : "needs the MetalFX denoised scaler");
+				denoised ? "applies at once" : "needs the MetalFX denoised scaler");
 
 		/* without ray tracing the reason is the true one, whatever the scaler */
 		T_EQ_INT(on(VIDITEM_DENOISER, "metal", masks[m], 0), 0);
@@ -613,7 +613,8 @@ TEST(vidrules_renderer_specific_settings)
 	T_EQ_INT(on(VIDITEM_INTENSITY, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "soft", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_MSAA, "soft", 1, 0), 1);
+	T_EQ_INT(on(VIDITEM_MSAA, "soft", 1, 0), 0);
+	T_EQ_STR(why(VIDITEM_MSAA, "soft", 1, 0), "not used by this renderer");	/* it never reads r_msaa_samples (TASK335) */
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "mylib", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "mylib", 1, 0), 0);
@@ -805,7 +806,7 @@ TEST(vidrules_ao_items_follow_the_renderer_and_r_rt_ao)
 			T_EQ_INT(on(items[i], "metal", m, 0), 0);
 			T_EQ_STR(why(items[i], "metal", m, 0), "needs r_rt_ao 1");
 			T_EQ_INT(on(items[i], "metal", m, 1), 1);
-			T_EQ_STR(why(items[i], "metal", m, 1), "applies on apply");
+			T_EQ_STR(why(items[i], "metal", m, 1), "applies at once");
 		}
 	}
 

@@ -56,6 +56,11 @@ static qboolean video_real;
 static cvar_t metal = { .name = "vid_renderer", .string = "metal" };
 cvar_t *vid_renderer = &metal, *vid_fullscreen = &cvar;
 char vid_loaded_renderer[32] = "metal";
+static struct { char name[32], value[32]; } video_set[4];	/* what its items wrote (TASK335) */
+static int num_video_set, restarts;
+void VID_Restart_f(void) { restarts++; }
+static qboolean box_drawn;	/* whether a message box is drawn */
+qboolean R_EndWorldRenderpass(void) { return box_drawn; }
 
 const char *
 Cvar_VariableString(const char *n)
@@ -64,6 +69,14 @@ Cvar_VariableString(const char *n)
 		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "optimize_target", "60" },
 		{ "optimize_rank", "rt resolution hdr upscale denoise presentation" }
 	};
+
+	for (int i = num_video_set - 1; video_real && i >= 0; i--)
+	{
+		if (!strcmp(n, video_set[i].name))
+		{
+			return video_set[i].value;
+		}
+	}
 
 	for (size_t i = 0; video_real && i < ARRLEN(set); i++)
 	{
@@ -111,6 +124,11 @@ Cvar_SetValue(const char *n, float v)
 	set_calls++;
 	snprintf(set_name, sizeof(set_name), "%s", n);
 	set_value = v;
+	if (video_real && num_video_set < (int)ARRLEN(video_set))
+	{
+		snprintf(video_set[num_video_set].name, sizeof(video_set[0].name), "%s", n);
+		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%g", v);
+	}
 	speed = !strcmp(n, "sensitivity") ? v : speed;
 }
 static int video_shown;
@@ -1573,6 +1591,126 @@ test_tap_not_shown_yet(void)
 	CHECK(TapItem(&s_savegame_menu, 6) && !strcmp(command, "save save5\n") && !M_GetActiveMenu());
 }
 
+/*
+ * TASK335 slice D: every way out of a page runs its close hook, and only the
+ * way out of the page with the change restarts the renderer, once. The page
+ * is then the one the player went to.
+ */
+enum { BY_ESC, BY_PAD, BY_FORCE, BY_AGAIN, BY_MAIN, NWAYS };
+
+static void
+LeaveBy(int way)
+{
+	switch (way)
+	{
+		case BY_ESC: M_Keydown(K_ESCAPE); break;
+		case BY_PAD: M_Keydown(K_BTN_EAST); break;	/* and the "back" control of touch.c, TZM_BACK */
+		case BY_FORCE: M_ForceMenuOff(); break;	/* the console, a disconnect, "apply" */
+		case BY_AGAIN: Video_Open(); break;	/* a key bound to menu_video */
+		case BY_MAIN: M_Menu_Main_f(); break;	/* and to menu_main */
+	}
+}
+
+static void
+Slide(const char *name, int key)
+{
+	M_GetActiveMenu()->cursor = ItemNamed(name);
+	M_Keydown(key);
+}
+
+static void
+test_video_left(void)
+{
+	OnGlass(&glasses[0]);
+
+	for (int way = 0; way < NWAYS; way++)
+	{
+		const int before = failed;
+		const menuframework_s *video, *rt;
+
+		num_video_set = restarts = 0;
+		M_Menu_Main_f();
+		OpenVideoPage((const char *const[]){ NULL });
+		video = M_GetActiveMenu();
+		VID_MenuRestarted();
+		Slide("brightness", K_RIGHTARROW);
+		Slide("brightness", K_RIGHTARROW);
+		CHECK(num_video_set == 2 && restarts == 0 && M_GetActiveMenu() == video);
+
+		/* a page opened over it, and closed again: the video page is not left */
+		Slide("renderer options...", K_ENTER);
+		CHECK(M_GetActiveMenu() != video && restarts == 0);
+		M_Keydown(K_ESCAPE);
+		CHECK(M_GetActiveMenu() == video && restarts == 0);
+
+		LeaveBy(way);
+		CHECK(restarts == 1);
+		CHECK(M_GetActiveMenu() == ((way == BY_FORCE) ? NULL : &s_main));
+		VID_MenuRestarted();
+		M_ForceMenuOff();
+		CHECK(restarts == 1);
+
+		/* from a page over the video page's, which is where the player then is, or was */
+		num_video_set = restarts = 0;
+		M_Menu_Main_f();
+		OpenVideoPage((const char *const[]){ "ray tracing...", NULL });
+		Cvar_SetValue("r_presentation", 0);
+		VID_MenuRestarted();
+		rt = M_GetActiveMenu();
+		Slide("tuning...", K_ENTER);
+		Slide("presentation", K_RIGHTARROW);
+		CHECK(num_video_set == 2 && Cvar_VariableValue("r_presentation") == 1 && restarts == 0 && M_GetActiveMenu() != rt);
+		LeaveBy(way);
+		CHECK(restarts == 1);
+		CHECK(M_GetActiveMenu() == ((way == BY_FORCE) ? NULL : (way == BY_AGAIN) ? video : (way == BY_MAIN) ? &s_main : rt));
+		VID_MenuRestarted();
+		M_ForceMenuOff();
+		CHECK(restarts == 1);
+
+		if (failed != before)
+		{
+			printf("on: way out %d\n", way);
+		}
+	}
+	video_real = false;
+	num_video_set = 0;
+}
+
+/* the main menu under the video page: laid out for the scale of now, and it shows the message of a page that was left */
+static void
+test_main_menu_under_video(void)
+{
+	int x;
+
+	OnGlass(&glasses[0]);
+	M_Menu_Main_f();
+	x = s_game.generic.x;
+	menu_scale = SCALE * 0.75f;
+	M_Draw();
+	CHECK(s_game.generic.x != x);
+	x = s_game.generic.x;
+	M_ForceMenuOff();
+	M_Menu_Main_f();
+	CHECK(s_game.generic.x == x);
+	menu_scale = SCALE;
+
+	drawn[0] = '\0';
+	box_drawn = true;
+	M_ShowMessage("put back");
+	M_Draw();
+	box_drawn = false;
+	for (char *c = drawn; *c; c++)
+	{
+		*c &= 0x7f;	/* the box's letters are the other font's */
+	}
+	CHECK(strstr(drawn, "put back") != NULL);
+	cls.realtime += 60000;	/* until a key, however long the restart took */
+	CHECK(Menu_PopupActive(&m_popup));
+	M_Keydown(K_ESCAPE);
+	CHECK(!Menu_PopupActive(&m_popup) && M_GetActiveMenu() == &s_main);
+	M_ForceMenuOff();
+}
+
 /* another menu scale moves the rows under a finger, which then selects nothing */
 static void
 test_tap_scale_changed(void)
@@ -1660,6 +1798,8 @@ test_taps(void)
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
 	test_tap_two_fingers();
+	test_video_left();
+	test_main_menu_under_video();
 	viddef = was;
 
 	by_finger = true;

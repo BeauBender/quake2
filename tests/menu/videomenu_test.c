@@ -7,9 +7,9 @@
  *
  * What it covers:
  *  - the MetalFX scale item gets its real choices back when a scaler is
- *    turned on, and apply writes only a scale the user chose;
- *  - apply writes each item's cvar under the renderer the menu was built
- *    for, not the one just selected;
+ *    turned on, and only a scale the user chose is written;
+ *  - an item writes its cvar as it moves (TASK335), under the renderer the
+ *    menu was built for, not the one just selected;
  *  - a greyed item cannot be changed by Left, Right or Enter;
  *  - the scale item's "custom" entry exists only while the cvar holds a
  *    value that is not a step, and stepping never lands on it;
@@ -158,9 +158,11 @@ static char server_wrote[64];	/* TASK354: the cvar whose value a server's line w
 qboolean Cvar_ServerWrote(const char *n) { return server_wrote[0] && !strcmp(n, server_wrote); }
 /* FIX426: the player's write takes the cvar back (tests/unit/test_gfx_saved.c has the real one) */
 void Cvar_SetByPlayer(const char *n, const char *v) { Cvar_Set(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
-static int restarts;	/* the vid_restart commands queued */
+static int restarts;	/* the restarts of the renderer asked for */
+void VID_Restart_f(void) { restarts++; }
+void M_ShowMessage(const char *t) { (void)t; }
 static char cbuf_last[128];	/* TASK195: the last command queued */
-void Cbuf_AddText(const char *t) { if (t && strstr(t, "vid_restart")) { restarts++; } if (t) { snprintf(cbuf_last, sizeof(cbuf_last), "%s", t); } }
+void Cbuf_AddText(const char *t) { if (t) { snprintf(cbuf_last, sizeof(cbuf_last), "%s", t); } }
 void Com_Printf(const char *f, ...) { (void)f; }
 
 void
@@ -189,6 +191,27 @@ Q_strlcpy(char *d, const char *s, int n)
 	}
 
 	return l;
+}
+
+
+int
+Q_strlcat(char *d, const char *s, int n)
+{
+	const int l = (int)strlen(d);
+
+	return l + Q_strlcpy(d + l, s, n - l);
+}
+
+char *
+va(const char *f, ...)
+{
+	static char b[256];
+	va_list a;
+
+	va_start(a, f);
+	vsnprintf(b, sizeof(b), f, a);
+	va_end(a);
+	return b;
 }
 
 void Q_strdel(char *s, size_t i, size_t n) { (void)s; (void)i; (void)n; }
@@ -230,7 +253,7 @@ static menuframework_s *menu;
 static int push_refused;   /* the menu stack is full: M_PushMenu pushes nothing */
 void M_PushMenu(menuframework_s *m) { if (!push_refused) { menu = m; } }
 menuframework_s *M_GetActiveMenu(void) { return menu; }
-void M_ForceMenuOff(void) { }
+void M_ForceMenuOff(void);
 void M_SetArmed(int *flag, int on) { *flag = on; }   /* menu.c's; menukey_test.c has the real one */
 const char *Default_MenuKey(menuframework_s *m, int k) { (void)m; (void)k; return NULL; }
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
@@ -318,6 +341,21 @@ static int failed, checks;
 
 /* The video menu and the page of the renderer's options, as opened. */
 static menuframework_s *main_menu, *sub_menu;
+
+/* menu.c's runs each open page's close hook, the top one first; the pages stay here for the test to read */
+void
+M_ForceMenuOff(void)
+{
+	menuframework_s *pages[2] = { sub_menu, main_menu };
+
+	for (int p = 0; p < 2; p++)
+	{
+		if (pages[p] && pages[p]->close)
+		{
+			pages[p]->close(pages[p]);
+		}
+	}
+}
 
 /* Finds an item on either page and makes its page the current menu. */
 static int
@@ -416,6 +454,7 @@ Open(const char *renderer, const char *modes)
 	SetCv("vid_renderer", renderer);
 	SetCv("r_metalfx_modes", modes);
 	menu = main_menu = sub_menu = NULL;
+	VID_MenuRestarted();	/* it started with the cvars as they are */
 	M_Menu_Video_f();
 	main_menu = menu;
 
@@ -428,13 +467,15 @@ Open(const char *renderer, const char *modes)
 	}
 	sub_menu = menu;
 
-	/* the page has its own apply, the same action as the video menu's */
+	/* "apply" is the video page's last item, and nothing of the renderer's page waits for one (TASK335) */
+	CHECK(!strcmp(((const menucommon_s *)main_menu->items[main_menu->nitems - 1])->name, "apply"),
+		"the video page does not end with apply");
+	for (int i = 0; i < sub_menu->nitems; i++)
 	{
-		const menucommon_s *a = sub_menu->items[sub_menu->nitems - 1];
-		const menucommon_s *b = main_menu->items[main_menu->nitems - 1];
+		const menucommon_s *c = sub_menu->items[i];
 
-		CHECK(a->name && b->name && !strcmp(a->name, "apply") && !strcmp(b->name, "apply") &&
-			a->callback == b->callback, "the pages' apply items differ");
+		CHECK(strcmp(c->name, "apply") && (!c->statusbar || !strstr(c->statusbar, "apply")),
+			"the renderer's page has an apply: %s, %s", c->name, c->statusbar);
 	}
 }
 
@@ -493,22 +534,20 @@ test_scale_item_follows_the_scaler(void)
 	CHECK(Slide("MetalFX scale", 1), "scale Right");
 	CHECK(!strcmp(Shown("MetalFX scale"), "2/3"), "shows %s", Shown("MetalFX scale"));
 
-	Apply();
 	CHECK(!strcmp(Str("r_metalfx"), "1"), "r_metalfx %s", Str("r_metalfx"));
 	CHECK(fabsf(Cvar_VariableValue("r_metalfx_scale") - 2.0f / 3.0f) < 0.001f,
 		"r_metalfx_scale %s", Str("r_metalfx_scale"));
 
-	/* no scale step: apply leaves the cvar alone */
+	/* no scale step: the cvar is left alone */
 	Reset();
 	Open("metal", "15");
 	CHECK(Slide("MetalFX scaler", 1), "scaler Right");
-	Apply();
 	CHECK(!strcmp(Str("r_metalfx"), "1"), "r_metalfx %s", Str("r_metalfx"));
 	CHECK(Writes("r_metalfx_scale") == 0, "r_metalfx_scale written %d times, now %s",
 		Writes("r_metalfx_scale"), Str("r_metalfx_scale"));
 	CHECK(!strcmp(Str("r_metalfx_scale"), "0.5"), "r_metalfx_scale %s", Str("r_metalfx_scale"));
 
-	/* the scaler off again greys the item, and apply writes nothing */
+	/* the scaler off again greys the item, and its cvar is not written */
 	Reset();
 	SetCv("r_metalfx", "1");
 	Open("metal", "15");
@@ -516,7 +555,6 @@ test_scale_item_follows_the_scaler(void)
 	CHECK(Slide("MetalFX scaler", -1), "scaler Left");
 	CHECK(Greyed("MetalFX scale"), "greyed with the scaler off again");
 	CHECK(!strcmp(Shown("MetalFX scale"), "n/a"), "shows %s", Shown("MetalFX scale"));
-	Apply();
 	CHECK(Writes("r_metalfx_scale") == 0, "r_metalfx_scale written");
 	CHECK(!strcmp(Str("r_metalfx"), "0"), "r_metalfx %s", Str("r_metalfx"));
 }
@@ -924,7 +962,7 @@ test_custom_scale_is_not_a_choice(void)
 	CHECK(!strcmp(Str("r_metalfx_scale"), "1"), "r_metalfx_scale %s", Str("r_metalfx_scale"));
 }
 
-/* The AO items with r_rt_ao on: the values shown, the writes on apply, and
+/* The AO items with r_rt_ao on: the values shown, the write at each step, and
    no write for an item left as it was. */
 static void
 test_ao_items_apply(void)
@@ -940,7 +978,6 @@ test_ao_items_apply(void)
 	CHECK(!strcmp(Shown("AO rays"), "2"), "rays shows %s", Shown("AO rays"));
 	CHECK(Slide("AO trace size", 1), "scale Right");
 	CHECK(Slide("AO rays", -1), "rays Left");
-	Apply();
 	CHECK(!strcmp(Str("r_rt_ao_scale"), "0.333333"), "r_rt_ao_scale %s", Str("r_rt_ao_scale"));
 	CHECK(!strcmp(Str("r_rt_ao_rays"), "1"), "r_rt_ao_rays %s", Str("r_rt_ao_rays"));
 
@@ -952,7 +989,6 @@ test_ao_items_apply(void)
 	Open("metal", "31");
 	CHECK(Slide("AO trace size", -1), "scale Left");
 	CHECK(Slide("AO rays", 1), "rays Right");
-	Apply();
 	CHECK(!strcmp(Str("r_rt_ao_scale"), "1"), "r_rt_ao_scale %s", Str("r_rt_ao_scale"));
 	CHECK(!strcmp(Str("r_rt_ao_rays"), "2"), "r_rt_ao_rays %s", Str("r_rt_ao_rays"));
 
@@ -1667,7 +1703,7 @@ test_presentation_item(void)
 	restarts = 0;
 	Slide("presentation", 1);
 	Apply();
-	CHECK(restarts == 1, "Apply to Enhanced queued %d vid_restart", restarts);
+	CHECK(restarts == 1, "Enhanced, applied, asked for %d restarts", restarts);
 	CHECK(!strcmp(Str("r_presentation"), "1"), "r_presentation %s after Enhanced", Str("r_presentation"));
 	for (int i = 0; i < 4; i++)
 	{
@@ -1680,7 +1716,7 @@ test_presentation_item(void)
 	CHECK(rt_menu->statusbar && strstr(rt_menu->statusbar, "overrides"), "the screen under Enhanced says %s",
 		rt_menu->statusbar ? rt_menu->statusbar : "(none)");
 
-	/* 4: Retro is shown, its reason on the status bar, and Apply writes nothing */
+	/* 4: Retro is shown, its reason on the status bar, and never written */
 	SetCv("r_presentation", "0");
 	Open("metal", "7");
 	menu = main_menu;
@@ -1689,7 +1725,7 @@ test_presentation_item(void)
 	CHECK(Item("presentation")->statusbar && !strcmp(Item("presentation")->statusbar, "awaiting review"),
 		"Retro's status %s", Item("presentation")->statusbar);
 	Apply();
-	CHECK(!strcmp(Str("r_presentation"), "0"), "Apply wrote r_presentation %s for Retro", Str("r_presentation"));
+	CHECK(!strcmp(Str("r_presentation"), "0"), "Retro wrote r_presentation %s", Str("r_presentation"));
 
 	/* 5: no ray tracing on the device: Enhanced carries its reason, and is not written */
 	SetCv("r_rt_available", "0");
@@ -1699,7 +1735,7 @@ test_presentation_item(void)
 	CHECK(!strcmp(l->itemnames[1], "Enhanced (needs ray tracing)"), "Enhanced without RT is %s", l->itemnames[1]);
 	Slide("presentation", 1);
 	Apply();
-	CHECK(!strcmp(Str("r_presentation"), "0"), "Apply wrote r_presentation %s without RT", Str("r_presentation"));
+	CHECK(!strcmp(Str("r_presentation"), "0"), "Enhanced without RT wrote r_presentation %s", Str("r_presentation"));
 
 	/* 6: off Metal the item is shown, greyed with its reason */
 	Open("soft", "7");
@@ -2037,14 +2073,14 @@ test_perf_display_item(void)
 }
 
 /* TASK195: the tuning screen: every row present and live or greyed with its reason, one debug view
-   at a time, the A/B and preset actions queue their commands, apply (restart) only after the
-   presentation changed */
+   at a time, the A/B and preset actions queue their commands, and leaving it after the
+   presentation changed restarts the renderer (TASK335) */
 static void
 test_tuning_screen(void)
 {
 	static const char *const items[] = { "sun elevation", "sun azimuth", "AO rays", "water hits", "accumulate",
 		"flat light", "scaler", "debug view", "presentation", "HDR", "HDR peak", "MetalFX scale", "A/B: A: your settings", "B: stock", "preset name",
-		"save preset", "load preset", "preset as B", "apply (restart)" };
+		"save preset", "load preset", "preset as B" };
 	menuframework_s *tm;
 	int before;
 
@@ -2085,9 +2121,9 @@ test_tuning_screen(void)
 	CHECK(!RTGreyed("scaler") && !RTGreyed("MetalFX scale") && !RTGreyed("flat light") && !RTGreyed("debug view"), "a live row greyed");
 	CHECK(RTGreyed("save preset") && !strcmp(RTItem("save preset")->statusbar, "the name is empty"),
 		"save preset says %s", RTItem("save preset")->statusbar);
-	CHECK(RTGreyed("apply (restart)") &&
-		!strcmp(RTItem("apply (restart)")->statusbar, "nothing here waits for a restart"),
-		"apply (restart) says %s", RTItem("apply (restart)")->statusbar);
+	before = restarts;
+	tm->close(tm);
+	CHECK(restarts == before, "left with nothing changed, %d restarts", restarts - before);
 
 	/* 3: a row of the pair writes its word; it goes live with its effect */
 	SetCv("r_rt_sun", "1");
@@ -2184,16 +2220,17 @@ test_tuning_screen(void)
 	CHECK(!strcmp(cbuf_last, "rt_preset save mine\n"), "save queued %s", cbuf_last);
 	SetCv("r_rt_ab", "");
 
-	/* 6: apply (restart) only after the presentation changed, and it restarts */
+	/* 6: the presentation is written at once, and the renderer restarts as the screen is left */
 	RTItem("presentation");
 	Menu_SlideItem(tm, 1);
 	CHECK(Cvar_VariableValue("r_presentation") == 1, "presentation wrote %g", Cvar_VariableValue("r_presentation"));
-	CHECK(!RTGreyed("apply (restart)"), "apply (restart) greyed after the presentation changed");
-	before = restarts;
-	RTItem("apply (restart)");
-	Menu_SelectItem(tm);
-	CHECK(restarts == before + 1, "apply (restart) queued %d", restarts - before);
+	CHECK(!strcmp(RTItem("presentation")->statusbar, "the renderer restarts when you leave"), "presentation says %s",
+		RTItem("presentation")->statusbar);
+	CHECK(restarts == before, "%d restarts before the screen was left", restarts - before);
+	tm->close(tm);
+	CHECK(restarts == before + 1, "%d restarts on leaving", restarts - before);
 	SetCv("r_presentation", "0");
+	VID_MenuRestarted();
 	SetCv("r_rt_sun", "0");
 
 	/* 7: off Metal (the screen drawn under a menu built for soft) every row is shown, greyed */
@@ -2313,12 +2350,13 @@ test_hdr_items(void)
 	SetCv("r_presentation", "0");
 }
 
-/* TASK196 (HD5): a colour space choice not yet applied survives re-opening the page and an HDR toggle */
+/* TASK196 (HD5), TASK335: a colour space choice is written at once, and an HDR toggle greys the item and brings it back */
 static void
-test_colorspace_choice_is_pending(void)
+test_colorspace_choice_and_hdr(void)
 {
 	HdrOpen("metal", "3.2", "0", "0");
 	CHECK(Slide("colour space", 1) && !strcmp(Shown("colour space"), "sRGB"), "Right");
+	CHECK(!strcmp(Str("metal_colorspace"), "1"), "the choice wrote metal_colorspace %s", Str("metal_colorspace"));
 
 	/* close and re-open the renderer options page */
 	menu = main_menu;
@@ -2333,8 +2371,7 @@ test_colorspace_choice_is_pending(void)
 	Slide("HDR", -1);
 	CHECK(!Greyed("colour space") && !strcmp(Shown("colour space"), "sRGB"),
 		"HDR toggle lost the choice: %s", Shown("colour space"));
-	Apply();
-	CHECK(!strcmp(Str("metal_colorspace"), "1"), "apply wrote metal_colorspace %s", Str("metal_colorspace"));
+	CHECK(!strcmp(Str("metal_colorspace"), "1"), "HDR left metal_colorspace %s", Str("metal_colorspace"));
 
 	SetCv("metal_colorspace", "0");
 	SetCv("r_hdr", "0");
@@ -3577,7 +3614,7 @@ main(void)
 	test_metalfx_under_rtprimary();
 	test_tuning_screen();
 	test_hdr_items();
-	test_colorspace_choice_is_pending();
+	test_colorspace_choice_and_hdr();
 	test_hdr_tuning_rows();
 	test_optimizer_screen();
 	test_optimizer_result_screen();
