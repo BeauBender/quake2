@@ -432,11 +432,13 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 		Cbuf_Execute();
 	}
 
-	/* The lines are one load, all of them or none: the two that put the
-	   defaults in force never run without the player's file behind them.
+	/* The lines are one load, queued all of them or none: the two that
+	   put the defaults in force never run without the exec of the
+	   player's file behind them, which can still be refused by itself.
 	   Up to that one, each line says when it runs that config.cfg is not
 	   loaded, whatever has set the name since. Without the load, the
-	   name stays cleared. */
+	   name stays as it is: cleared, unless a line that ran just now has
+	   loaded the file by itself. */
 	if (Cbuf_Fits(len))
 	{
 		Cbuf_AddConfigStart(start);

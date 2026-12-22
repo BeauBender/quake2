@@ -42,10 +42,12 @@ of those a server may run with what each of them does, is in
   key's binding by its key). Only a game module that sends one command in
   several parts can lose a part.
   When the game directory changes, its four config files (`default.cfg`,
-  `yq2.cfg`, `config.cfg`, `autoexec.cfg`) are run together or not at all:
-  without room for the four lines the console says `No room in the command
-  buffer, not run: the config files of <game directory>`, and the settings
-  in force stay.
+  `yq2.cfg`, `config.cfg`, `autoexec.cfg`) are asked for together or not at
+  all: without room for the four `exec` lines the console says `No room in the
+  command buffer, not run: the config files of <game directory>`, and the
+  settings in force stay. Each file can still be refused by itself: with a
+  `config.cfg` of 32760 bytes the settings of the two files before it are in
+  force, and the file is kept.
   Your own `config.cfg` is kept when it was not loaded whole, for this or
   any other reason, and when you put it there or change it while the game
   runs: the game saves no settings in it and says once that the file
