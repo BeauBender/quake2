@@ -458,9 +458,8 @@ t_is(const vec3_t c, float r, float g, float b)
 
 /*
  * A map without light data loads whatever its offsets say, and is drawn as
- * gl1 draws it at offset 0, which the map compiler leaves, and at -1 (gl1
- * reads through any other): every luxel 255 whatever r_modulate is and
- * whatever dynamic light touches it, and an entity lit by 1. Its mutant:
+ * gl1 draws it: every luxel 255 whatever r_modulate is and whatever
+ * dynamic light touches it, and an entity lit by 1. Its mutant:
  * Mod_LightRun without its "no light data" refuses the map.
  */
 static void

@@ -1338,9 +1338,8 @@ Bounds (section 2, "Inputs and bounds"), each a plain function of
   surfaces and, because `R_LightPoint` reads them with their own extents,
   the translucent ones. Outside, the map is refused
   (`ri.Sys_Error(ERR_DROP)`). Three cases have no samples instead: every
-  surface of a map without light data, which `ref_metal` draws full
-  bright whatever the offsets say, and gl1 at offset 0, which the map
-  compiler leaves, and at -1 (it reads through any other); a sky surface
+  surface of a map without light data, which `ref_metal` and gl1 draw
+  full bright whatever the offsets say; a sky surface
   whose run does not fit, since the light tool never writes one; and a
   warped surface, whose samples are never read. N4's "an offset outside
   the lump gives no samples" is replaced by this refusal.
