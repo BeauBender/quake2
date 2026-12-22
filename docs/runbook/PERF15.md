@@ -6,7 +6,8 @@ no machine took is cancelled, and its re-run asked for the same image that had n
 ## The rule
 
 An odd attempt of a run (1, 3, 5) asks for `macos-latest`, an even one (2, 4, 6) for `macos-15`. So the one
-automatic re-run of PERF9, and each re-run a person starts, asks the other image. The three jobs
+automatic re-run of PERF9, and each re-run a person starts, asks the other image: a second pool of machines on
+every other attempt, not a free one ("What was measured"). The three jobs
 (`build_macos_aarch64`, the matrix `invariants_macos`, `invariants_macos_harness`) have the same `runs-on:` line:
 
 - `runs-on:` may read the `github` context, and `github.run_attempt` is a string that "begins at 1 for the
@@ -55,26 +56,36 @@ macOS jobs of the last 45 runs that got no machine, by the hour they started (Gi
 | --- | --- | --- | --- | --- |
 | no machine | 5 of 18 | 8 of 14 | 6 of 12 | 13 of 14 |
 
-On 2026-12-21 nearly every job got one within seconds. #1543 was in its sixth attempt after two hours, with nothing
-wrong in it. GitHub's status page reported no incident.
+On 2026-12-21 nearly every job got one within seconds. GitHub's status page reported no incident. #1543 was held up
+with nothing wrong in it: in its run 51091851929 the job `fast2` was cancelled without a machine 8 times in a row,
+attempts 1 to 8, from 15:10 to 18:15 UTC on 2026-12-22.
 
-Jobs that asked for `macos-15`, on a throwaway branch in the same hours:
+Jobs that asked for `macos-15` on a throwaway branch in the same hours, all of them (UTC; a job with no start had no
+machine and no step):
 
-| Run | Job | Wait | Result |
-| --- | --- | --- | --- |
-| 51105158628 | build, Xcode 16.4 | 5 minutes | failed: the class above |
-| 51108419022 | `harness`, Xcode 26.3 | 5 minutes | passed whole, every check and every mutant, 32 minutes |
-| 51108419022 | `fast2`, Xcode 26.3 | none in 23 minutes | cancelled |
-| 51124942905 | build, static modules, unit tests, coverage, Xcode 26.3 | 1 minute | passed, 89 seconds |
+| Run | Job | Xcode | Queued | Started | Ended |
+| --- | --- | --- | --- | --- | --- |
+| 51105158628 | build | 16.4 | 16:08:32 | 16:13:39 | 16:14:14 failed: the class above |
+| 51108419022 | `harness` | 26.3 | 16:22:36 | 16:27:40 | 17:00:09 passed, every check and every mutant |
+| 51108419022 | `fast2` | 26.3 | 16:22:36 | none | 16:45:22 cancelled |
+| 51124942905 | build, static modules, unit tests, coverage | 26.3 | 17:36:15 | 17:37:30 | 17:38:59 passed |
+| 51124942905 | `fast` | 26.3 | 17:38:59 | none | 18:02:39 cancelled |
+| 51124942905 | `ios` | 26.3 | 17:38:59 | none | 18:07:05 cancelled |
+| 51124942905 | `fast2` | 26.3 | 17:38:59 | none | 18:18:02 cancelled |
 
-PROBE_RESULT: `fast`, `fast2` and `ios` of run 51124942905.
+So `macos-15` was short of machines too. Three of its jobs got one in hours when `fast2` got none on `macos-latest`;
+four did not. These are too few jobs for a rate, and they do not show that one image is less busy than the other.
 
 ## What is not shown
 
-- That one image is quicker. A few jobs show only that `macos-15` had machines at a time when `macos-latest` had
-  none. An idle image today says nothing about tomorrow, and both can be full at once.
+- **Open: `fast`, `fast2` and `ios` have not been shown to pass on `macos-15` with Xcode 26.3.** None of the three got a
+  machine there. The first re-run that gets one shows it. If one of them fails there for the image's sake, attempt 3
+  asks `macos-latest` again, and that job goes back to `macos-latest` alone, with the reason here.
+- That a re-run finds a machine. Both images can be short at once, as they were on 2026-12-22, and an idle image today
+  says nothing about tomorrow.
 - A re-run of `macos.yml` itself on `macos-15`: the probes were a workflow of their own, with `DEVELOPER_DIR` set for
-  the whole run. The first attempt 2 shows it, in the lines of its step `Xcode`.
+  the whole run, and without the packaging steps of the build job. The first attempt 2 shows it, in the lines of its
+  step `Xcode`.
 
 ## Tests
 
