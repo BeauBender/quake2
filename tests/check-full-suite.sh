@@ -452,6 +452,8 @@ if [ "$fails" -eq 0 ]; then
 	mutant same pull-run-going ' and .status == "completed"' ''
 	mutant same pull-fork '.head_repository.full_name == .repository.full_name' true
 	mutant same pull-job-left-out '${tab}success${tab}' '${tab}[a-z]*${tab}'
+	mutant same pull-two-pulls 'grep -c .)" -eq 1 ]' 'grep -c .)" -ge 1 ]'
+	mutant same pull-other-base '[ "$base" = "$branch" ] && ' ''
 	mutant same pull-gone-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 	mutant same text-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 fi
