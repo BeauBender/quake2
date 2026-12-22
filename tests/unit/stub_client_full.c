@@ -207,6 +207,9 @@ Char_Event(int key)
 	stub_keys.chars++;
 	stub_keys.last_char = key;
 }
+
+void M_Menu_Main_f(void) { stub_keys.menus++; }
+
 void CL_ClearState(void) { }
 void CL_Stop_f(void) { }
 void CL_WriteConfiguration(void) { }

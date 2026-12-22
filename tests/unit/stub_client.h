@@ -47,6 +47,7 @@ typedef struct
 	int down[STUB_MAX_KEYS];  /* and down flags */
 	int chars;                /* Char_Event calls */
 	int last_char;            /* the last character */
+	int menus;                /* M_Menu_Main_f calls */
 } stub_keys_t;
 
 extern stub_keys_t stub_keys;
