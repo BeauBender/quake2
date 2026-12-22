@@ -30,7 +30,7 @@
  *   lightstyle, each light with one shadow ray from the surface
  *   offset along its normal (TASK57's mtl_rtao_bias) to the light,
  *   against the frame's instance structure with MTL_RTAO_MASK. Out: the
- *   light the resolve reads (RGBA16Unorm): that sum in the lightmap's
+ *   light the resolve reads (RGBA16Unorm, RGBA16Float under r_hdr 1): that sum in the lightmap's
  *   units times the exposure (mtl_rtdir_light), never the pixel's
  *   lightmap; every other pixel's light as it was. The visibility
  *   (RGBA8Unorm: the share of the lights in range seen, whether any was,
@@ -76,10 +76,12 @@ struct rm_rtdir_view
 	uint frame;
 	uint nbrec;
 	float4 sun_dir;
-	float4 sun;
+	float4 sun;         /* w: the light's limit (HD6) */
 	float4 sky;
 	float4 bounce;
 };
+
+static_assert(sizeof(rm_rtdir_view) == 192, "the view is rm_rtdir.h's 192 bytes (rmb_rtdir.m asserts the host's)");
 
 /* the map's buffers (rmb_rt_bind_geometry, rm_rtwater.metal's rm_rtw_geom): vertices, triangles, the stride in float4s */
 struct rm_rtdir_geom
@@ -101,12 +103,16 @@ struct rm_rtdir_light
 	float4 spot;    /* direction, cos(cone) or MTL_RTDIR_NOSPOT */
 };
 
+static_assert(sizeof(rm_rtdir_light) == 48, "rm_rtdir_light_t's 48 bytes");
+
 /* rm_rtdir.h's rm_rtdir_dlight_t (TASK188 slice 3b) */
 struct rm_rtdir_dlight
 {
 	float4 pos;     /* origin, intensity */
 	float4 color;   /* rgb, 0 */
 };
+
+static_assert(sizeof(rm_rtdir_dlight) == 32, "rm_rtdir_dlight_t's 32 bytes");
 
 /* rm_gbuf.metal's rm_fs_varying (rm_vertex_fullscreen's output) */
 struct rm_fs_varying
@@ -671,7 +677,7 @@ rm_rtdir_bounce(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, instanc
 
 /* TASK189: a traced world pixel's light (rm_rtdir_out's) with the sky light and the sun added, the two alone under views 5 and 6 (slice 2: and the bounce, alone under view 7) */
 static float4
-rm_rtdir_out_open(float4 c, float3 open, uint show)
+rm_rtdir_out_open(float4 c, float3 open, uint show, float lim)
 {
 	mtl_rgba_t l;
 
@@ -679,7 +685,7 @@ rm_rtdir_out_open(float4 c, float3 open, uint show)
 	l.g = c.g;
 	l.b = c.b;
 	l.a = c.a;
-	l = mtl_rtsky_light(l, open.r, open.g, open.b, mtl_rtsky_alone(show));
+	l = mtl_rtsky_light(l, open.r, open.g, open.b, mtl_rtsky_alone(show), lim);
 	return float4(l.r, l.g, l.b, l.a);
 }
 
@@ -705,9 +711,9 @@ rm_rtdir_fit_sample(texture2d<float, access::read> lm, uint2 px, float3 raw)
 
 /* the light a traced world pixel is written with: mtl_rtdir_light of its traced light and the exposure */
 static float4
-rm_rtdir_out(float3 raw, float exposure)
+rm_rtdir_out(float3 raw, float exposure, float lim)
 {
-	const mtl_rgba_t c = mtl_rtdir_light(raw.r, raw.g, raw.b, exposure);
+	const mtl_rgba_t c = mtl_rtdir_light(raw.r, raw.g, raw.b, exposure, lim);
 
 	return float4(c.r, c.g, c.b, c.a);
 }
@@ -798,7 +804,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		/* a traced world pixel takes the traced light; any other pixel its light as it was, bit for bit */
 		if (world)
 		{
-			light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure), open + bounce, v.show), px);
+			light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);
 			vis_out.write(rm_rtdir_vis(v.show, t), px);
 		}
 		else

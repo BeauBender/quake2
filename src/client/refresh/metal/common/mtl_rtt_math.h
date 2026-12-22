@@ -95,13 +95,13 @@ mtl_rtt_nonneg(float f)
 	return (u <= MTL_RTT_BITS_INF) || (u == MTL_RTT_SIGN);
 }
 
-/* 1 when f is a number in [0, 1], -0 included */
+/* 1 when f is a number in [0, lim], -0 included (lim finite and above 0) */
 static inline int
-mtl_rtt_unit(float f)
+mtl_rtt_within(float f, float lim)
 {
 	const unsigned u = MTL_RTT_BITS(f);
 
-	return (u <= MTL_RTT_BITS_1) || (u == MTL_RTT_SIGN);
+	return (u <= MTL_RTT_BITS(lim)) || (u == MTL_RTT_SIGN);
 }
 
 /* 1 when f >= 1 (+inf included; not a NaN, not a negative value, not a fraction) */
@@ -298,7 +298,11 @@ mtl_rtt_lights(unsigned packed)
 	return packed & MTL_RTT_LIGHTS_MASK;
 }
 
-/* the view of the accumulation (rm_rtt_view_t in C, the kernels' rm_rtt_view): 16 bytes */
+/*
+ * The view of the accumulation, 16 bytes: rm_rtt_view_t in C, and the
+ * kernels' own type (TASK288: no shader keeps a copy of it,
+ * tests/check-metal-struct-copies.sh).
+ */
 typedef struct
 {
 	float alpha;        /* rm_rtt_alpha: 0 accumulates nothing */
@@ -306,5 +310,11 @@ typedef struct
 	unsigned reset;     /* rm_rtt_step's reasons, 0 when the history is kept */
 	unsigned seq;       /* the view's number (rm_rtt_state_t's seq); the kernels do not read it */
 } mtl_rtt_view_t;
+
+#ifdef __METAL_VERSION__
+static_assert(sizeof(mtl_rtt_view_t) == 16, "the accumulation's view is the host's 16 bytes");
+#else
+_Static_assert(sizeof(mtl_rtt_view_t) == 16, "the accumulation's view is the kernels' 16 bytes");
+#endif
 
 #endif /* MTL_RTT_MATH_H */

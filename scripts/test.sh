@@ -3,7 +3,9 @@
 #
 # The gate first runs the repo invariants in tests/check-*.sh (each runs
 # in seconds on an idle host, longer on a loaded one, and can be run on its
-# own; the three identity checks build throwaway git repositories), then
+# own; the three identity checks build throwaway git repositories): the
+# quick text checks first, as a stage of their own that stops the gate when
+# one fails (gate_quick below, FIX303), then the others, then
 # builds the parts that need nothing beyond the system toolchain: the
 # dedicated server (q2ded) and the game module. This compiles src/common, src/server,
 # src/game and the unix backend. The client and renderers need SDL and
@@ -177,6 +179,54 @@ fi
 
 gate_t0=$(date +%s)
 
+# The gate's own record (TASK312, scripts/gate-times.sh): one JSON line per
+# run, in gate-times.jsonl in the git common directory, with the wall time,
+# the outcome, the failing checks, the selection lines (gate_say), the
+# per-check seconds (GATE_TIMES, from the scheduler) and the load at start
+# and at end. The EXIT trap, gate_exit, writes it on every way out from
+# here: a pass, a fail, and a signal, through gate_stop's exit or with no
+# trap of its own (the selection, the makes). The fail line needs that
+# trap: a failed check ends this script by errexit at the scheduler's wait,
+# a line that stays as it is (tests/check-gate-parallel.sh, wiring). The
+# trap cannot tell that errexit from a signal with no trap by its status:
+# bash 3.2 hands it the status of the command before the signal (often 1,
+# in the selection), not 128+N. So gate_step marks the steps where errexit
+# is the way a fail ends the run (checks, from just before the stop traps
+# are set, then each make). There a status from 1 to 128 is a fail, and one
+# above 128 a signal with that status (gate_stop's exit, or the scheduler
+# or a make that a signal killed). A status of 0 with no pass, or any
+# status outside a step, is a signal with no known status. bash runs the
+# EXIT trap once, so the line is written once. The trap takes over the
+# lock's EXIT trap above and stops the watcher first, as that one did, and
+# a write that fails never changes the status (|| :).
+gate_load0=$(sysctl -n vm.loadavg 2> /dev/null) || gate_load0=
+gate_ctimes=$(mktemp "${TMPDIR:-/tmp}/gate-times.XXXXXX" 2> /dev/null) || gate_ctimes=
+gate_sel= gate_step= gate_passed=
+gate_say() {
+	gate_sel="$gate_sel${gate_sel:+
+}$1"
+	echo "$1" >&2
+}
+gate_record() {
+	[ ! -f scripts/gate-times.sh ] ||
+		sh scripts/gate-times.sh record "$1" "$2" "$gate_t0" "$gate_load0" "$gate_ctimes" "$gate_step" "$gate_sel" < /dev/null || :
+	[ -z "$gate_ctimes" ] || rm -f "$gate_ctimes" 2> /dev/null || :
+}
+gate_exit() {
+	_gx=$?
+	gate_unwatch # (the lock's EXIT trap did this; this one took its place)
+	if [ -n "$gate_passed" ]; then
+		gate_record pass "$_gx"
+	elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then
+		gate_record signal ''
+	elif [ "$_gx" -gt 128 ]; then
+		gate_record signal "$_gx"
+	else
+		gate_record fail "$_gx"
+	fi
+}
+trap gate_exit EXIT
+
 # The build host's gate requires the Metal builds (FIX115): on macOS with
 # the Metal compiler (xcrun -f metal, the test both checks use),
 # tests/check-ref-metal.sh and tests/check-metal-shim.sh fail rather than
@@ -203,34 +253,64 @@ fi
 gate_serial=""
 # gate_first: the long checks, longest first, started before the others so
 # that a long one does not start late and set the gate's wall time
-# (GATE_JOBS=1 ignores it). Wall times one at a time on the 6-core build VM
-# (2026-11-15, load 3 to 5): metalfx-report 269 s, pins 148 s, bench 107 s,
-# gate-parallel about 180 s (its own self-test, 2026-11-16), identity-env
-# 46 s, ref-metal 35 s; every other check 23 s or less.
-gate_first="check-metalfx-report.sh check-gate-parallel.sh check-pins.sh check-bench.sh check-identity-env.sh check-ref-metal.sh"
+# (GATE_JOBS=1 ignores it). Wall seconds of one gate on the 6-core build VM
+# with other lanes on it, from the per-check times of a full gate run for
+# TASK299 (measured on this host's TASK299 gate run: a local log, not in the
+# tree; reported in the TASK305 runbook): metalfx-report 2221, bench 870, ref-metal 835, gate-parallel 661, ios 554,
+# ci-map 523, identity-env 255, pins 237, ci-parity 169, image-decoder-selftest
+# 86; every other check 114 s or less, except check-grant and
+# check-gate-quick, which were never measured (check-grant builds twice, runs
+# an ASAN pass and a 10-round burst; neither is in a list below). An
+# unloaded host is faster, and the order is by these times.
+# gate_quick (FIX303): the checks that need no build and no bench lock and
+# end in seconds, run by the scheduler as a stage of their own before every
+# other check (GATE_QUICK); when one fails, the gate names it and stops
+# before the slow checks start, so a red text check is reported in seconds,
+# not after the long checks (TASK258's gate: 36 min). Only the order
+# changes: these checks run in every gate as before (none is a harness
+# check, so the selection below never leaves one out), and a name that is
+# not among the checks is skipped. Wall seconds of each, run alone with
+# BENCH_LOCK=0 on the 6-core build VM at load 6 to 7 (docs/runbook/FIX303.md):
+# memory-rules 14, runbook-index 10, runbook-dedupe 5, workflow-pins 4,
+# card-close-labels 4, keyboard-sites 3, input-sites 3, no-tracked-memory
+# 3, removed-deps 2, doc-links 2, runbook-headings 2, script-imports 1,
+# unittest-doc 1, vendored, safe-names and compat-names under 1
+# (input-sites and unittest-doc: TASK344, run alone on an 8-core host at
+# load 5, where keyboard-sites took 2). On the M6 host,
+# wallclock-selftests 2 (FIX350). allowed-drift 13 (FIX377, measured 12 to 13 s). no-putenv 1.3 (FIX413). include-edges 12 (TASK343, measured 12 to 17 s). tests/check-gate-quick.sh holds the
+# rules for this list.
+gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh check-wallclock-selftests.sh check-allowed-drift.sh check-no-putenv.sh check-include-edges.sh check-input-sites.sh check-unittest-doc.sh"
+gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate-parallel.sh check-ios.sh check-ci-map.sh check-identity-env.sh check-pins.sh check-ci-parity.sh check-image-decoder-selftest.sh"
 
 # The harness checks a change cannot affect are left out (TASK227), as a
 # pull request's CI leaves them out (TASK211, docs/runbook/TASK211.md). The
 # changed paths are the commits since the merge base of HEAD and
-# refs/remotes/origin/main, and the staged, unstaged and untracked files,
-# each read NUL-delimited; scripts/ci-select.sh chooses the harness checks
+# refs/remotes/origin/main, and the staged and unstaged files, and the
+# untracked files beside such a change (FIX337), each read NUL-delimited; scripts/ci-select.sh chooses the harness checks
 # from them with tests/ci-map.txt. Only a harness check is ever left out,
 # and one that is chosen runs whole. Every check runs, with one line that
 # says why, on GATE_ALL=1, with no selector or an empty or unreadable map,
 # no origin/main, no merge base, a git that fails, and a selector that
-# fails, prints a name it was not given or one twice, or chooses none. The
+# fails (it does, for a map that names no harness check: one rule, in
+# scripts/ci-select.sh, FIX337), or prints a name it was not given or one
+# twice. A selector that, with none of these doubts,
+# chooses no harness check for the change (each changed path a "product"
+# one) leaves every harness check out, as a pull request's CI does, with
+# one line that says so (FIX312, docs/runbook/FIX312.md). A change that only
+# adds lines to tests/ci-map.txt and tests/ci-checks.txt is judged by the map
+# at the merge base, in CI by the one at HEAD^1 (--base, PERF5). The
 # checks left out are taken from the scheduler's glob below by GLOBIGNORE
 # (its line stays as it is) and from gate_first, since the scheduler
 # refuses a name it is not given; a shell that ignores GLOBIGNORE runs
 # every check. Paths are never printed, only check names.
 #
-# The mutants (TASK257), as CI leaves them out: when the harness checks were
-# chosen with no doubt, the selector's mutants mode names the harness checks
-# whose mutants no changed path reaches (the "mutants" lines of the map),
-# and each one that runs gets CHECK_<NAME>_MUTANTS=0: it runs its plain
-# cases alone. Every mutant runs whenever every check does (each reason
+# The mutants (TASK257, TASK310), as CI leaves them out: when the checks were
+# chosen with no doubt (no harness check included), the selector's mutants mode names the checks, harness,
+# fast, fast2 or ios, whose mutants no changed path reaches (the "mutants" lines of
+# the map), and each one that runs gets CHECK_<NAME>_MUTANTS=0: it runs its
+# plain cases alone. Every mutant runs whenever every check does (each reason
 # above), and when that selector fails or prints a name that is not a
-# harness check, or one twice.
+# check it was given, or one twice.
 gate_why=
 gate_skip=
 gate_tmp=
@@ -238,6 +318,7 @@ gate_hall=
 gate_hsel=
 gate_names=
 gate_odd=
+gate_none=
 for gate_t in tests/check-*.sh; do
 	case ${gate_t#tests/} in *[!A-Za-z0-9._-]*) gate_odd=1 ;; esac
 	if [ -f "$gate_t" ]; then
@@ -261,13 +342,18 @@ gate_list() {
 # stale origin/main the lane can hold main commits after <base>, and a path
 # one of them changed and the lane set back is in CI's list, not in the
 # tree's difference; --cc adds what a merge changed beyond its parents),
-# the index, the work tree and the untracked files
+# the index and the work tree; gate_untracked adds the untracked files, only
+# where a path is there already (FIX337: with none, the list stays empty and
+# the selector runs every harness check, as a push to main does; an untracked
+# doc must not turn "no change" into "no harness check")
 gate_paths() {
 	git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z "$1" HEAD -- &&
 		git log --format= --name-only -z --no-renames --no-relative --no-ext-diff --no-color --cc "$1..HEAD" -- &&
 		git diff --cached --no-renames --no-relative --no-ext-diff --no-color --name-only -z -- &&
-		git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z -- &&
-		git ls-files -z --others --exclude-standard --full-name
+		git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z --
+}
+gate_untracked() {
+	git ls-files -z --others --exclude-standard --full-name
 }
 # (the names go to the selector unquoted: each holds no blank and no glob
 # character, or every check runs)
@@ -288,19 +374,20 @@ elif ! git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' > /dev/null
 	gate_why="no origin/main (refs/remotes/origin/main)"
 elif ! gate_base=$(git merge-base HEAD refs/remotes/origin/main 2> /dev/null) || [ -z "$gate_base" ]; then
 	gate_why="no merge base of HEAD and origin/main"
-elif ! gate_paths "$gate_base" > "$gate_tmp/changed" 2> /dev/null; then
+elif ! gate_paths "$gate_base" > "$gate_tmp/changed" 2> /dev/null ||
+	{ [ -s "$gate_tmp/changed" ] && ! gate_untracked >> "$gate_tmp/changed" 2> /dev/null; }; then
 	gate_why="git failed to list the changed paths"
-elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" $gate_names > "$gate_tmp/sel" 2> /dev/null ||
+elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" --base "$gate_base" $gate_names > "$gate_tmp/sel" 2> /dev/null ||
 	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then
 	gate_why="the selector failed on the changed paths, or printed a name it was not given"
 elif [ -z "$gate_hsel" ]; then
-	gate_why="the selector chose no harness check"
+	gate_none=1
 fi
 gate_mut=
 # shellcheck disable=SC2086
 if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then
-	if ! bash scripts/ci-select.sh tests/ci-map.txt mutants "$gate_tmp/changed" $gate_names > "$gate_tmp/mut" 2> /dev/null ||
-		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_hall"); then
+	if ! bash scripts/ci-select.sh tests/ci-map.txt mutants "$gate_tmp/changed" --base "$gate_base" $gate_names > "$gate_tmp/mut" 2> /dev/null ||
+		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_names"); then
 		gate_mut=
 	fi
 fi
@@ -351,14 +438,16 @@ if [ -z "$gate_why" ]; then
 	done
 fi
 if [ -n "$gate_why" ]; then
-	echo "test.sh: every check runs: $gate_why" >&2
+	gate_say "test.sh: every check runs: $gate_why"
+elif [ -n "$gate_none" ] && [ -n "$gate_skip" ]; then
+	gate_say "test.sh: no harness check runs, as in CI: the selector chose none, since no path changed since the merge base with origin/main is one a harness check reads (tests/ci-map.txt; GATE_ALL=1 runs them); left out: $gate_skip"
 elif [ -n "$gate_skip" ]; then
-	echo "test.sh: harness checks left out, as CI leaves them out: no path changed since the merge base with origin/main is one they read (tests/ci-map.txt; GATE_ALL=1 runs them): $gate_skip" >&2
+	gate_say "test.sh: harness checks left out, as CI leaves them out: no path changed since the merge base with origin/main is one they read (tests/ci-map.txt; GATE_ALL=1 runs them): $gate_skip"
 else
-	echo "test.sh: no harness check is left out: the change reaches every one" >&2
+	gate_say "test.sh: no harness check is left out: the change reaches every one"
 fi
 if [ -n "$gate_mrun" ]; then
-	echo "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; a push to main, the nightly run and GATE_ALL=1 run them): $gate_mrun" >&2
+	gate_say "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; a push to main, the nightly run and GATE_ALL=1 run them): $gate_mrun"
 fi
 # The scheduler runs in the background so that a SIGHUP, SIGINT or SIGTERM
 # to this script is acted on at once (a trap waits for a command in the
@@ -384,6 +473,29 @@ fi
 # standard error: on a terminal set to tostop it would stop that child and
 # hang the gate (FIX176). So that standard error is /dev/null for the fork
 # alone; the scheduler gets this script's back on fd 3.
+# One run of check-pre-push-hook per gate (TASK305): check-identity-env runs
+# it under a hostile git environment, the stricter of its two runs, so the
+# gate leaves its standalone run to that check (it says so and passes); CI,
+# which does not run identity-env, and a run by hand still run it whole.
+# FIX307: the hand-off holds only when check-identity-env.sh is one of the
+# checks the scheduler is given below, read from the same glob after the
+# harness selection's GLOBIGNORE (gate_skip goes nowhere else) and
+# executable; otherwise the variable is cleared, a caller's value included,
+# and check-pre-push-hook runs whole.
+unset GATE_PRE_PUSH_IN_IDENTITY_ENV
+for gate_t in tests/check-*.sh; do
+	if [ "$gate_t" = tests/check-identity-env.sh ] && [ -f "$gate_t" ] && [ -x "$gate_t" ]; then
+		GATE_PRE_PUSH_IN_IDENTITY_ENV=1
+		export GATE_PRE_PUSH_IN_IDENTITY_ENV
+	fi
+done
+# the quick stage (gate_quick above): the scheduler runs these first, and
+# none of the others when one fails
+GATE_QUICK=$gate_quick
+export GATE_QUICK
+# the per-check seconds for the record (gate_record above)
+GATE_TIMES=$gate_ctimes
+export GATE_TIMES
 gate_sched=
 gate_stop() {
 	gate_unwatch
@@ -399,8 +511,10 @@ gate_stop() {
 		kill -s TERM "$gate_sched" 2> /dev/null || :
 		wait
 	fi
-	exit "$1"
+	exit "$1" # (gate_exit writes the signal line, with this status)
 }
+# (from here on a fail ends this script by errexit: gate_exit reads this)
+gate_step=checks
 trap 'gate_stop 129' HUP
 trap 'gate_stop 130' INT
 trap 'gate_stop 143' TERM
@@ -411,6 +525,10 @@ set +m
 wait "$gate_sched"
 trap - HUP INT TERM
 
+gate_step="make server game"
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" server game
+gate_step="make test"
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" UPDATE_PINS= TEST_ARGS= test
+gate_step=
 echo "test.sh: the gate passed in $(($(date +%s) - gate_t0)) s"
+gate_passed=1

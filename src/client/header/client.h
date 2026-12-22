@@ -28,6 +28,9 @@
 #define CL_CLIENT_H
 
 #define MAX_CLIENTWEAPONMODELS 20
+
+/* what the player-only setenv prints for a server's line (FIX414) */
+#define CL_SETENV_SERVER_REFUSAL "setenv: refused from a server's or a demo's text\n"
 #define	CMD_BACKUP 256 /* allow a lot of command backups for very fast systems */
 
 /* the cl_parse_entities must be large enough to hold UPDATE_BACKUP frames of
@@ -185,6 +188,23 @@ typedef struct
 } client_state_t;
 
 extern	client_state_t	cl;
+extern int cl_serverdata_count;   /* svc_serverdata messages parsed: each is a new game for the settings optimizer and the loading plaque */
+
+/* The draw and clip model of a model index the server sent (an entity's
+   modelindex*, the gun's gunindex). Today the byte they are read as keeps
+   them inside the tables; these keep the bound explicit at the sinks: an
+   index outside the tables has no model, as index 0 has none. */
+static inline struct model_s *
+CL_DrawModel(int index)
+{
+	return ((index >= 0) && (index < MAX_MODELS)) ? cl.model_draw[index] : NULL;
+}
+
+static inline struct cmodel_s *
+CL_ClipModel(int index)
+{
+	return ((index >= 0) && (index < MAX_MODELS)) ? cl.model_clip[index] : NULL;
+}
 
 /* the client_static_t structure is persistant through
    an arbitrary number of server connections */
@@ -223,8 +243,11 @@ typedef struct
 								/* or changing rendering dlls */
 
 	/* if time gets > 30 seconds ahead, break it */
-	int			disable_servercount; /* when we receive a frame and cl.servercount */
-									 /* > cls.disable_servercount, clear disable_screen */
+	int			disable_serverdata; /* cl_serverdata_count at the plaque: the first frame after another */
+									/* serverdata clears disable_screen. Not cl.servercount, which the */
+									/* attract loop's demo repeats when it is played again */
+	qboolean	disable_initial; /* the plaque of the initial game start (the menu's StartGame */
+								 /* sets cl.servercount to -1), which CL_Drop leaves up */
 
 	/* connection information */
 	char		servername[256]; /* name of server from original connect */
@@ -469,6 +492,7 @@ void CL_Disconnect_f (void);
 void CL_PingServers_f (void);
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
+void CL_StartPrecache (void);
 void CL_ResetPrecacheCheck (void);	// unused
 
 typedef struct
@@ -502,7 +526,7 @@ typedef enum
 } gamepad_labels_t;
 
 char *Key_KeynumToString (int keynum);
-char *Key_KeynumToString_Joy (int key);
+const char *Key_KeynumToString_Joy (int key);
 
 int CL_MaxClients(void);
 void CL_WriteDemoMessage (void);
@@ -543,8 +567,15 @@ void CL_TrapParticles (entity_t *ent);
 void M_Init (void);
 void M_Free (void);
 void M_Keydown (int key);
+void M_PointerPos (qboolean known, float x, float y);
 qboolean M_TextFieldActive (void);
 void M_Draw (void);
+/* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */
+qboolean M_UpscalePageShown (void);
+/* TASK343: the settings optimizer's in-run text (menu/optdisplay.c), the lines and how many; 0 when no run is on */
+#define M_OPTIMIZE_LINES 8
+#define M_OPTIMIZE_LINELEN 64
+int M_OptimizeText (char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN]);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
 void M_AddToServerList (netadr_t adr, char *info);

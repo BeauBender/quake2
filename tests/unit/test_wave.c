@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "test.h"
+#include "stub_client.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/sound/header/local.h"
 
@@ -821,4 +822,404 @@ TEST(wave_stats_no_samples)
 	T_EQ_INT(o[0] | o[1] | o[2] | o[3], 0);
 	stats(none, 0, 1, 1, o);
 	T_EQ_INT(o[0] | o[1] | o[2] | o[3], 0);
+}
+
+/*
+ * FIX105: the Vorbis length sizes the allocation of OGG_LoadAsWav. These
+ * feed the unsigned stream length through S_VorbisWavinfo, the check
+ * OGG_LoadAsWav makes before Z_Malloc.
+ */
+
+TEST(wave_vorbis_ok)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	T_CHECK(S_VorbisWavinfo(44100, 44100, 2, &i));
+	T_EQ_INT(i.samples, 88200);
+	T_EQ_INT(i.width, 2);
+	T_EQ_INT(i.channels, 2);
+	T_EQ_INT(i.loopstart, -1);
+	T_EQ_INT(i.dataofs, 0);
+	/* exactly the limit: 2^26 shorts = 2^27 bytes */
+	T_CHECK(S_VorbisWavinfo(1u << 25, 44100, 2, &i));
+	T_CHECK(S_VorbisWavinfo(1u << 26, 44100, 1, &i));
+}
+
+TEST(wave_vorbis_length_past_limit)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	/* one frame past the limit, 1 and 2 channels */
+	T_CHECK(!S_VorbisWavinfo((1u << 26) + 1, 44100, 1, &i));
+	T_CHECK(!S_VorbisWavinfo((1u << 25) + 1, 44100, 2, &i));
+}
+
+TEST(wave_vorbis_length_wraps_int)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	/* frames * 2 channels wraps to a negative int (a huge size_t for
+	   Z_Malloc, which is ERR_FATAL) or to a small positive one */
+	T_CHECK(!S_VorbisWavinfo(0x80000000u, 44100, 2, &i));
+	T_CHECK(!S_VorbisWavinfo(0xc0000000u, 44100, 2, &i));
+	T_CHECK(!S_VorbisWavinfo(0x80000001u, 44100, 2, &i));
+	/* the header saturates a long stream to 0xfffffffe */
+	T_CHECK(!S_VorbisWavinfo(0xfffffffeu, 44100, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(0xfffffffeu, 44100, 2, &i));
+	/* 2^31-1 frames of two channels is 2^32-2 shorts, 2^33-4 bytes */
+	T_CHECK(!S_VorbisWavinfo(0x7fffffffu, 44100, 2, &i));
+}
+
+TEST(wave_vorbis_no_frames)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	/* a stream with no length (0 from stb_vorbis on error) */
+	T_CHECK(!S_VorbisWavinfo(0, 44100, 1, &i));
+}
+
+TEST(wave_vorbis_bad_rate_or_channels)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	T_CHECK(!S_VorbisWavinfo(1000, 0, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, -44100, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 999, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 192001, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 44100, 0, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 44100, 3, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 44100, -1, &i));
+	T_CHECK(S_VorbisWavinfo(1000, 1000, 1, &i));
+	T_CHECK(S_VorbisWavinfo(1000, 192000, 2, &i));
+}
+
+TEST(wave_vorbis_decoded)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 2, &i));
+	/* fewer frames than the header promised: the samples shrink */
+	T_CHECK(S_VorbisDecoded(&i, 600));
+	T_EQ_INT(i.samples, 1200);
+	/* none decoded: refused */
+	T_CHECK(!S_VorbisDecoded(&i, 0));
+	T_CHECK(!S_VorbisDecoded(&i, -1));
+	/* more than the limit allows: refused, not wrapped */
+	T_CHECK(!S_VorbisDecoded(&i, 1 << 30));
+	T_CHECK(!S_VorbisDecoded(&i, INT_MAX));
+	/* over the limit but still inside an int of bytes: only the cap
+	   refuses it */
+	T_CHECK(!S_VorbisDecoded(&i, (1 << 25) + 1));
+	T_CHECK(S_VorbisDecoded(&i, 1 << 25));
+}
+
+TEST(wave_vorbis_decoded_runs_wavinfo_valid)
+{
+	wavinfo_t i;
+
+	/* the decoded info goes through S_WavinfoValid: a field it refuses
+	   is refused here too */
+	memset(&i, 0, sizeof(i));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 1, &i));
+	i.rate = 0;
+	T_CHECK(!S_VorbisDecoded(&i, 500));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 1, &i));
+	i.width = 4;
+	T_CHECK(!S_VorbisDecoded(&i, 500));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 1, &i));
+	i.loopstart = 600;
+	T_CHECK(!S_VorbisDecoded(&i, 500));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 1, &i));
+	T_CHECK(S_VorbisDecoded(&i, 500));
+	T_EQ_INT(i.samples, 500);
+}
+
+/* ---- the total sound cache (FIX410) ---- */
+
+TEST(wave_cache_total_bounded)
+{
+	int n = 0;
+	int bytes = S_CACHE_MAX_BYTES;
+
+	T_EQ_INT((int)S_CacheTotal(), 0);
+
+	/* sounds of the most one sound may hold, until the bound */
+	while (S_CacheReserve(bytes))
+	{
+		n++;
+		T_CHECK(n <= 8);
+		T_CHECK(S_CacheTotal() <= S_CACHE_TOTAL_MAX_BYTES);
+
+		if (n > 8)
+		{
+			break;
+		}
+	}
+
+	T_EQ_INT(n, S_CACHE_TOTAL_MAX_BYTES / S_CACHE_MAX_BYTES);
+	T_CHECK(S_CacheTotal() == S_CACHE_TOTAL_MAX_BYTES);
+
+	/* a refusal counts nothing, and a smaller sound is refused too */
+	T_CHECK(!S_CacheReserve(1));
+	T_CHECK(!S_CacheReserve(INT_MAX));
+	T_CHECK(!S_CacheReserve(-1));
+	T_CHECK(S_CacheTotal() == S_CACHE_TOTAL_MAX_BYTES);
+
+	/* a release makes room for as much as it gave back */
+	S_CacheRelease(4096);
+	T_CHECK(!S_CacheReserve(4097));
+	T_CHECK(S_CacheReserve(4096));
+
+	while (n-- > 0)
+	{
+		S_CacheRelease(S_CACHE_MAX_BYTES);
+	}
+
+	S_CacheRelease(4096);
+	T_EQ_INT((int)S_CacheTotal(), 0);
+
+	/* more released than counted does not go below 0 */
+	S_CacheRelease(100);
+	T_EQ_INT((int)S_CacheTotal(), 0);
+}
+
+TEST(wave_cache_free_releases_once)
+{
+	sfx_t sfx;
+	sfxcache_t *sc;
+
+	memset(&sfx, 0, sizeof(sfx));
+	sc = Z_Malloc(sizeof(sfxcache_t) + 1000);
+	sc->bytes = 1000;
+	T_CHECK(S_CacheReserve(1000));
+	T_CHECK(S_CacheReserve(500));
+	sfx.cache = sc;
+
+	S_CacheFree(&sfx);
+	T_CHECK(sfx.cache == NULL);
+	T_EQ_INT((int)S_CacheTotal(), 500);
+
+	/* a sound with no cache gives back nothing a second time */
+	S_CacheFree(&sfx);
+	T_EQ_INT((int)S_CacheTotal(), 500);
+
+	S_CacheRelease(500);
+	T_EQ_INT((int)S_CacheTotal(), 0);
+}
+
+/* ---- the sound cache across a map change (FIX410) ----
+   The real S_Init, registration and S_StartSound of sound.c, over the
+   SDL_Cache stub: every sound is a quarter of the bound. */
+
+#define QUARTER (S_CACHE_TOTAL_MAX_BYTES / 4)
+
+static void
+write_sound(const char *name)
+{
+	wavspec_t s = stock(8, 1, 11025, 200);
+	char path[MAX_QPATH];
+	int full, len;
+	byte *wav = build(&s, &full, &len);
+
+	Com_sprintf(path, sizeof(path), "data/baseq2/sound/%s", name);
+	t_write_file(path, wav, len);
+	free(wav);
+}
+
+static void
+sound_start(void)
+{
+	static const char *names[] = {
+		"t410/a0.wav", "t410/a1.wav", "t410/a2.wav", "t410/a3.wav",
+		"t410/a4.wav", "t410/a5.wav", "t410/b0.wav", "t410/b1.wav",
+		"t410/b2.wav",
+	};
+	size_t i;
+
+	FS_BuildGameSpecificSearchPath("");
+
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+	{
+		write_sound(names[i]);
+	}
+
+	memset(&stub_sound, 0, sizeof(stub_sound));
+	stub_sound.on = 1;
+	stub_sound.bytes = QUARTER;
+	S_Init();
+}
+
+static void
+sound_end(void)
+{
+	S_Shutdown();
+	memset(&stub_sound, 0, sizeof(stub_sound));
+	T_CHECK(S_CacheTotal() == 0);
+}
+
+/* One map's registration of the n sounds of names. */
+static void
+register_map(const char **names, sfx_t **sfx, int n)
+{
+	int i;
+
+	S_BeginRegistration();
+
+	for (i = 0; i < n; i++)
+	{
+		sfx[i] = S_RegisterSound(names[i]);
+	}
+
+	S_EndRegistration();
+	T_CHECK(S_CacheTotal() <= S_CACHE_TOTAL_MAX_BYTES);
+}
+
+/* Returns the sound that S_StartSound queued last, or NULL. */
+static sfx_t *
+play(sfx_t *sfx)
+{
+	sfx_t *queued;
+
+	S_StopAllSounds();
+	S_StartSound(NULL, -1, 0, sfx, 1, 1, 0);
+	queued = (s_pendingplays.next == &s_pendingplays) ?
+			NULL : s_pendingplays.next->sfx;
+	S_StopAllSounds();
+	return queued;
+}
+
+/* Map A fills the bound; map B keeps one of its sounds and adds three. */
+TEST(wave_sound_map_change_releases)
+{
+	const char *a[] = { "t410/a0.wav", "t410/a1.wav", "t410/a2.wav", "t410/a3.wav" };
+	const char *b[] = { "t410/a3.wav", "t410/b0.wav", "t410/b1.wav", "t410/b2.wav" };
+	sfx_t *as[4], *bs[4];
+	int i;
+
+	sound_start();
+	register_map(a, as, 4);
+
+	for (i = 0; i < 4; i++)
+	{
+		T_CHECK(as[i]->cache != NULL);
+	}
+
+	T_CHECK(S_CacheTotal() == S_CACHE_TOTAL_MAX_BYTES);
+	T_EQ_INT(stub_sound.tries, 4);
+
+	register_map(b, bs, 4);
+
+	for (i = 0; i < 4; i++)
+	{
+		T_CHECK(bs[i]->cache != NULL);
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		T_CHECK(as[i]->cache == NULL);
+	}
+
+	T_CHECK(S_CacheTotal() == S_CACHE_TOTAL_MAX_BYTES);
+	/* the shared sound is not read again, nor is one of A's alone */
+	T_EQ_INT(stub_sound.tries, 7);
+	sound_end();
+}
+
+TEST(wave_sound_refused_once_per_map)
+{
+	const char *a[] = { "t410/a0.wav", "t410/a1.wav", "t410/a2.wav",
+		"t410/a3.wav", "t410/a4.wav", "t410/a5.wav" };
+	sfx_t *as[6], *bs[1];
+
+	sound_start();
+	register_map(a, as, 6);
+	T_CHECK(as[3]->cache != NULL);
+	T_CHECK(as[4]->cache == NULL);
+	T_CHECK(as[5]->cache == NULL);
+	T_EQ_INT(stub_sound.tries, 6);
+
+	/* neither a play nor another registration in the map tries again */
+	t_console_reset();
+	T_CHECK(play(as[4]) == NULL);
+	T_CHECK(play(as[4]) == NULL);
+	T_CHECK(S_RegisterSound(a[4]) == as[4]);
+	T_EQ_INT(stub_sound.tries, 6);
+	T_EQ_STR(t_console(), "");
+
+	/* the next map registers one of the two and plays the other */
+	register_map(a + 4, bs, 1);
+	T_CHECK(bs[0]->cache != NULL);
+	T_CHECK(as[5]->cache == NULL);
+	T_EQ_INT(stub_sound.tries, 7);
+	T_CHECK(play(as[5]) == as[5]);
+	T_EQ_INT(stub_sound.tries, 8);
+	T_CHECK(S_CacheTotal() == 2 * QUARTER);
+	sound_end();
+}
+
+/* A player's own sound (S_RegisterSexedSound) is found in the table by
+   its name and not registered again: its first play after the change
+   loads it and is heard. */
+TEST(wave_sound_of_an_earlier_map_plays)
+{
+	const char *a[] = { "t410/a0.wav" };
+	const char *b[] = { "t410/b0.wav" };
+	sfx_t *as[1], *bs[1];
+
+	sound_start();
+	register_map(a, as, 1);
+	register_map(b, bs, 1);
+	T_CHECK(as[0]->cache == NULL);
+	T_CHECK(S_CacheTotal() == QUARTER);
+	T_CHECK(play(as[0]) == as[0]);
+	T_CHECK(as[0]->cache != NULL);
+	T_CHECK(S_CacheTotal() == 2 * QUARTER);
+	sound_end();
+}
+
+/* Only the bound marks a sound as refused: an unusable file and a
+   missing one are tried at every play, as they were before the bound. */
+TEST(wave_sound_unusable_is_tried_again)
+{
+	const char *a[] = { "t410/a0.wav", "t410/late.wav" };
+	sfx_t *as[2];
+
+	sound_start();
+	stub_sound.bytes = 0;
+	register_map(a, as, 2);
+	T_EQ_INT(stub_sound.tries, 1);
+	T_CHECK(play(as[0]) == NULL);
+	T_EQ_INT(stub_sound.tries, 2);
+	T_CHECK(play(as[1]) == NULL);
+	T_EQ_INT(stub_sound.tries, 2);
+
+	stub_sound.bytes = QUARTER;
+	write_sound("t410/late.wav");
+	T_CHECK(play(as[0]) == as[0]);
+	T_CHECK(play(as[1]) == as[1]);
+	sound_end();
+}
+
+/* A channel does not go on with a sound whose samples were freed; one
+   the new map registered again plays on. */
+TEST(wave_sound_map_change_stops_channel)
+{
+	const char *a[] = { "t410/a0.wav", "t410/a1.wav" };
+	sfx_t *as[2], *bs[1];
+
+	sound_start();
+	register_map(a, as, 2);
+	channels[0].sfx = as[0];
+	channels[1].sfx = as[1];
+	register_map(a + 1, bs, 1);
+	T_CHECK(channels[0].sfx == NULL);
+	T_CHECK(channels[1].sfx == as[1]);
+	T_CHECK(as[1]->cache != NULL);
+	sound_end();
 }

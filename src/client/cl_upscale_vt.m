@@ -23,18 +23,23 @@
  * macOS 26 and later; VideoToolbox is weak-linked and every call is
  * behind @available, so a build with a lower deployment target reads
  * the backend as unsupported on an older macOS and still runs (the
- * Makefile sets none: a default build's minimum is the build host's).
+ * Makefile sets none for a plain build, whose minimum is the build
+ * host's, and MACOS_MIN for make macos-app).
  *
  * The scaler needs a model the operating system downloads once. Nothing
- * here downloads it except the fetch further down, which only the menu
+ * here asks for that download except the fetch further down, which only the menu
  * item calls (a key press, which stuffed text cannot make), after the
  * menu has said so (UPSCALE_SAY_VT_FETCH); the download runs on its own
  * and the menu shows its state. A vt run with the model missing refuses.
+ * But its read of the model's status (CL_UpscaleVTFacts) has been seen to
+ * make macOS fetch the model by itself (docs/runbook/FIX261.md).
  *
  * Objects are made only between CL_UpscaleVTBegin and CL_UpscaleVTEnd;
  * CL_UpscaleVTFacts makes one configuration to read the model's status
- * and keeps nothing, and CL_UpscaleVTAvailable and
- * CL_UpscaleVTFetchState, which the menu asks each frame, make none. The padding, the crop and the alpha are cl_upscale.c's
+ * and keeps nothing, and CL_UpscaleVTAvailable, CL_UpscaleVTFetchState
+ * and CL_UpscaleVTFetchPercent (the progress of a fetch the menu started,
+ * read from that fetch's configuration), which the menu asks each frame,
+ * make none. The padding, the crop and the alpha are cl_upscale.c's
  * (CL_UpscaleRGBA), shared with metalfx.
  *
  * =======================================================================
@@ -70,6 +75,10 @@ static long long vt_frames;
 #ifdef UPSCALE_VT_TEST
 /* the host test's switch: the checks say isSupported is NO */
 int upscale_vt_test_unsupported;
+/* startSessionWithConfiguration's answers: sessions started, starts
+   refused, and the last refusal's error code */
+int upscale_vt_test_started, upscale_vt_test_refused;
+long upscale_vt_test_error;
 #endif
 
 static void
@@ -142,6 +151,7 @@ CL_UpscaleVTFacts(int factor, upscale_vt_facts_t *facts)
 		@autoreleasepool
 		{
 			VTSuperResolutionScalerConfiguration *c;
+			VTSuperResolutionScalerConfigurationModelStatus status;
 
 			facts->factor = [VTSuperResolutionScalerConfiguration.supportedScaleFactors
 				containsObject:@(factor)] ? 1 : 0;
@@ -159,7 +169,10 @@ CL_UpscaleVTFacts(int factor, upscale_vt_facts_t *facts)
 				return;
 			}
 
-			switch (c.configurationModelStatus)
+			/* this read can itself make macOS fetch the model (FIX261) */
+			status = c.configurationModelStatus;
+
+			switch (status)
 			{
 				case VTSuperResolutionScalerConfigurationModelStatusDownloadRequired:
 					facts->model = UPSCALE_VT_MODEL_DOWNLOAD;
@@ -171,7 +184,7 @@ CL_UpscaleVTFacts(int factor, upscale_vt_facts_t *facts)
 					facts->model = UPSCALE_VT_MODEL_READY;
 					break;
 				default:
-					facts->model = 100 + (int)c.configurationModelStatus;
+					facts->model = 100 + (int)status;
 					break;
 			}
 		}
@@ -355,6 +368,34 @@ CL_UpscaleVTFetchState(char *reason, size_t size)
 	return state;
 }
 
+int
+CL_UpscaleVTFetchPercent(void)
+{
+	__block id config = nil;
+	int percent = -1;
+
+	if (@available(macOS 26.0, *))
+	{
+		/* only the configuration of a fetch the menu started, while it runs */
+		dispatch_sync(CL_UpscaleVTFetchQueue(), ^{
+			if (vt_fetch_state == UPSCALE_VT_FETCH_RUNNING)
+			{
+				config = vt_fetch_config;
+			}
+		});
+
+		if (config)
+		{
+			/* a fraction, 0 to 1, as the number shown (CL_UpscaleVTPercentOf) */
+			const float f = ((VTSuperResolutionScalerConfiguration *)config).configurationModelPercentageAvailable;
+
+			percent = CL_UpscaleVTPercentOf(f);
+		}
+	}
+
+	return percent;
+}
+
 void
 CL_UpscaleVTEnd(void)
 {
@@ -403,6 +444,7 @@ CL_UpscaleVTSession(int iw, int ih)
 {
 	VTSuperResolutionScalerConfiguration *c;
 	VTFrameProcessor *p;
+	NSError *e = nil;
 	OSType format = 0;
 
 	if (vt_processor && (iw == vt_iw) && (ih == vt_ih))
@@ -456,10 +498,23 @@ CL_UpscaleVTSession(int iw, int ih)
 
 	p = [[VTFrameProcessor alloc] init];
 
-	if (!p || ![p startSessionWithConfiguration:c error:NULL])
+	if (!p)
 	{
 		return nil;
 	}
+
+	if (![p startSessionWithConfiguration:c error:&e])
+	{
+#ifdef UPSCALE_VT_TEST
+		upscale_vt_test_refused++;
+		upscale_vt_test_error = (long)e.code;
+#endif
+		return nil;
+	}
+
+#ifdef UPSCALE_VT_TEST
+	upscale_vt_test_started++;
+#endif
 
 	vt_processor = p;
 	vt_iw = iw;

@@ -61,8 +61,8 @@ int RI_PrepareForWindow(void);
 int RI_InitContext(void *win);
 void RI_GetDrawableSize(int *width, int *height);
 /*
- * The layer's drawable and the insets of its safe rectangle, where the
- * present puts the frame: on iOS the window's whole pixels and the
+ * The layer's drawable and the insets of its safe rectangle, where
+ * viddef lies (rm_frame_layout): on iOS the window's whole pixels and the
  * rectangle (rm_sdl.c, TASK147); elsewhere the drawable's size, no inset.
  */
 #if defined(__APPLE__) && TARGET_OS_IPHONE
@@ -83,6 +83,7 @@ extern cvar_t *r_2D_unfiltered;
 extern cvar_t *r_videos_unfiltered;
 extern cvar_t *r_scale8bittextures;
 extern cvar_t *metal_colorspace;
+extern cvar_t *metal_hud;
 extern cvar_t *metal_2d_sharp;
 extern cvar_t *r_retexturing;
 extern cvar_t *r_validation;
@@ -221,8 +222,12 @@ typedef struct
 {
 	float world[16], proj[16], mvp[16];
 	rm_viewport_t vp;
+	rm_inset_t ext;   /* how far the view goes on past viddef, in the frame's pixels (rm_view_ext) */
 	int cull;
 } rm_view_t;
+
+/* rm_main.c: where viddef lies in the frame (rm_frame_layout); all 0 but on iPhone and iPad */
+extern rm_inset_t rm_place;
 
 /* draws the world (sky box included) in view */
 void R_DrawWorld(const rm_view_t *view);
