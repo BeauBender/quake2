@@ -77,7 +77,10 @@
 #           names the step that failed, a GATE_HDR_PROBE of the caller's is
 #           not read, and nothing is left in TMPDIR (CC="cc -g"). A red gate
 #           keeps its status and its record holds the line when standard
-#           output is closed, or is a pipe with no reader.
+#           output is closed, or is a pipe with no reader;
+#   rfull   SIGTERM to a gate whose standard output is a full pipe that its
+#           reader holds open and does not read: the signal line is written
+#           at once, and the gate ends with status 143 when the reader does.
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
@@ -852,8 +855,41 @@ EOF
 	done
 }
 
+# rfull: SIGTERM (as in rsig, while the selector runs) to a gate whose standard
+# output is a pipe that is full to the last byte before the gate starts, so its
+# first write there, the probe's line, waits whatever the timing. perl holds
+# the read end open and reads nothing until the record is there (20 s is a
+# bound: status 3), then closes it and ends as the gate did
+c_rfull() {
+	rlay
+	printf '#!/bin/sh\necho select >> "$GQ_EVENTS"\ni=0\nwhile [ "$i" -lt 300 ] && kill -0 "$PPID" 2> /dev/null; do sleep 0.1; i=$((i + 1)); done\n' \
+		> "$d/tree/scripts/ci-select.sh"
+	echo 'harness check-zz.sh tests/check-zz.sh' > "$d/tree/tests/ci-map.txt"
+	rrun GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=.githooks perl -MFcntl -e '
+		my $rec = shift;
+		pipe(R, W) or die;
+		my $fl = fcntl(W, F_GETFL, 0);
+		fcntl(W, F_SETFL, $fl | O_NONBLOCK) or die;
+		for my $n (65536, 1) { 1 while syswrite(W, "x" x $n); }
+		fcntl(W, F_SETFL, $fl + 0) or die;
+		my $gate = fork;
+		if (!$gate) { open(STDOUT, ">&W"); exec { $ARGV[0] } @ARGV; }
+		$SIG{TERM} = sub { kill TERM => $gate; exit 1; };
+		sub nap { select(undef, undef, undef, 0.1); }
+		nap() until -s $ENV{GQ_EVENTS};
+		kill TERM => $gate;
+		for (1 .. 200) { last if -s $rec; nap(); }
+		my $late = !-s $rec;
+		close(R); close(W);
+		waitpid($gate, 0);
+		exit($late ? 3 : $? & 127 ? 128 + ($? & 127) : $? >> 8);' "$rf"
+	[ "$rc" -ne 3 ] || { say "rfull: a stopped gate wrote no record while its full output pipe was not read"; return 1; }
+	[ "$rc" -eq 143 ] || { say "rfull: SIGTERM with a full output pipe: the gate's status $rc, not 143"; return 1; }
+	rjs 1 signal null "" || { say "rfull: the line of a gate stopped with a full output pipe is wrong"; return 1; }
+}
+
 RED_WALL=
-for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader rhdr; do
+for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader rhdr rfull; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -935,4 +971,4 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr, rfull; $mutants mutants caught)"
