@@ -814,7 +814,7 @@ MegaHealth_think(edict_t *self)
 		return;
 	}
 
-	if (self->owner->health > self->owner->max_health)
+	if (self->owner && (self->owner->health > self->owner->max_health))
 	{
 		self->nextthink = level.time + 1;
 		self->owner->health -= 1;
@@ -1145,7 +1145,7 @@ Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 		return; /* dead people can't pickup */
 	}
 
-	if (!ent->item->pickup)
+	if (!ent->item || !ent->item->pickup)
 	{
 		return; /* not a grabbable item? */
 	}
@@ -1228,6 +1228,14 @@ Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 	if (!(ent->spawnflags & ITEM_TARGETS_USED))
 	{
 		G_UseTargets(ent, other);
+
+		/* Its targets can remove it, and in the first seconds
+		   of a level something else can be in its place. */
+		if (!ent->item)
+		{
+			return;
+		}
+
 		ent->spawnflags |= ITEM_TARGETS_USED;
 	}
 

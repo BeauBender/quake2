@@ -284,8 +284,8 @@ R_TextureMode(const char *string)
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
 
-			/* Set anisotropic filter if supported and enabled */
-			if (gl_config.anisotropic && gl_anisotropic->value)
+			/* Set anisotropic filter if supported; 1 turns it off */
+			if (gl_config.anisotropic)
 			{
 				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT,
 						Q_max(gl_anisotropic->value, 1.f));

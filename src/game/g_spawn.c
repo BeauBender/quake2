@@ -265,6 +265,12 @@ ED_ParseEdict(char *data, edict_t *ent)
 		ED_ParseField(keyname, com_token, ent);
 	}
 
+	if (G_BoundMotion(ent))
+	{
+		gi.dprintf("%s: entity %d: a position or an angle is out of range\n",
+				__func__, (int)(ent - g_edicts));
+	}
+
 	if (!init)
 	{
 		memset(ent, 0, sizeof(*ent));

@@ -66,7 +66,8 @@ its line is read only by the drain. The mutants `engine-drain-dropped` and
   `signal-unmapped`, then `own124-timeout`, `own126-untold`, `int-unmapped`,
   `missing-unraised` and `escaped-unbounded` (added in Review round 1, with the
   cases `exit124`, `exit126`, `int`, `missing` and `escaped`) and
-  `caller-term-unhandled` (restored in Review round 2).
+  `caller-term-unhandled` (restored in Review round 2). [FIX440](FIX440.md)
+  added seven more.
 
 ## Times
 
