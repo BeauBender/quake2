@@ -12,6 +12,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX66](../runbook/FIX66.md): CodeQL analysis skipped for documentation-only pull requests
 - [FIX68](../runbook/FIX68.md): The shim's presented rate at 5120x2880 with display sync off
 - [FIX69](../runbook/FIX69.md): presents drained at teardown, and the shim's present wait bounded
+- [FIX474](../runbook/FIX474.md): the settings optimizer times no picture twice and names no value that did not run: the weapon's shadow under Ray traced, `r_rt_denoiser 2`, a device with the temporal scaler and not the spatial one, `r_metalfx_scale` above 1
 - [FIX77](../runbook/FIX77.md): the shim's present hold count per context, and teardown's waits under one deadline
 - [FIX81](../runbook/FIX81.md): a hidden model leaves no hole in the water reflection at the default setting
 - [FIX83](../runbook/FIX83.md): The bench lock's fork keeps bash's own setpgid message off the caller's standard error
