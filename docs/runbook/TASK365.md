@@ -95,7 +95,7 @@ on another. Each new mutant fails the case it names:
 | the run was not cancelled | `pull-run-cancelled` | only "failure" is refused |
 | the run has ended | `pull-run-going` | no condition on the status |
 | no fork | `pull-fork` | the head repository is not compared |
-| the job passed, not only the run | `pull-job-left-out` | any conclusion of the job |
+| the job passed, not only the run | `job-left-out` (a push), `pull-job-left-out` | any conclusion of the job |
 | an API error runs the suite | `pull-gone-artifacts` | an error is an empty answer |
 | an older head of the same pull request counts | `pull` | only the head of the run counts |
 | the run's branch has one pull request | `pull-two-pulls` | one or more will do |
@@ -107,7 +107,7 @@ on another. Each new mutant fails the case it names:
 | only the named run is looked at | `relied-twice` | every run on the tree is |
 | the named run must have passed | `relied-failed` | the name is ignored |
 | the named run ran the suite itself | `relied-loop` | the name is followed once and then ignored |
-| it is of the same pull request | `relied-other-pull` | any pull request counts for it |
+| it is of the same pull request, or of one that still has its head | `relied-other-pull` | any pull request counts for it |
 | the landed head's run is what leads there | `relied-old-head` | pull request 5 always counts |
 | it has the base that landed | `relied-base` | the base of a named run is not compared |
 | a later attempt that passed counts | `run-again` | the first attempt alone counts |
@@ -119,3 +119,9 @@ the nightly run (`lookup-nightly`), by the pull request's own script
 (`lookup-no-pull`), the wait beside a skipped suite (`wait-beside-skip`), and a
 `full_suite_passed` that names no run (`passed-names-none`). They add about 25 s
 to its run with mutants.
+
+Two header comments are still narrower than the code. In
+`tests/check-ci-map.sh`, "on a push whose same_tree wrote run=false" is true of
+a pull request too. In `.github/scripts/ci-same-tree.sh`, the named run counts
+"as a run of the same pull request", and also as one of another pull request
+that still has its head.

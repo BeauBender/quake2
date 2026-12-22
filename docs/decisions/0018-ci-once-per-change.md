@@ -111,7 +111,10 @@ base. The earlier run's merge commit must have both. The first tree holds the
 workflow, the scripts and the checks, and the two trees together are all that
 the selection of the harness checks and of the mutants reads (`HEAD^1..HEAD`,
 `scripts/ci-checks.sh`), so an equal pair is the same suite. What the base was
-called when the earlier run started does not matter.
+called when the earlier run started does not matter. A pull request can skip
+the suite while its own head has another tree than the merge commit, which is
+safe: the jobs would have tested the merge commit, and the lookup on `main`
+does not accept such a run, because it selects runs by the tree of their head.
 
 **Which run counts.** The rules are those of decision 4: a completed,
 successful `pull_request` run of `macos.yml` that passed `full_suite_passed`,
@@ -144,8 +147,12 @@ the suite runs on the pull request.
 
 **What the pull request can change.** The script is read from the first parent
 of the tested commit, so a change that breaks it is judged by the script of the
-base, and the suite runs. The workflow file cannot be: GitHub takes it from the
-merge commit. A pull request that edits the workflow could always make its own
+base, and the suite runs. For a stacked pull request the base is the branch of
+another lane, perhaps not reviewed yet, whose script then decides. That reaches
+no further than the checks of this pull request: the lookup on `main` reads the
+script on `main`, that of the commit before, and asks every rule again. The
+workflow file cannot be read from the base: GitHub takes it from the merge
+commit. A pull request that edits the workflow could always make its own
 checks pass; this rule gives it nothing new. The merge gate runs
 `tests/check-ci-map.sh`, which holds the lines of the workflow, everyone with
 push rights is trusted, and a fork's run never counts.
@@ -158,6 +165,9 @@ push rights is trusted, and a fork's run never counts.
   Its run tested the change of both lanes, against another base, so the suite
   runs again. Open it into the branch of the lane ahead.
 - The lane ahead landed with another tree than its branch had in that run.
+- The new head does not hold the tip of its base, and only its merge commit has
+  the known tree. The pull request skips the suite, and `main` runs it once
+  after the merge.
 
 Where only the base of the pull request is set to `main`, no run starts and none
 is needed: the finished run stays on the head, and decision 4 reads it.
