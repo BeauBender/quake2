@@ -49,9 +49,10 @@ fake_frame(void)
 static int gated_runs;
 static int player_runs;
 
-/* Stands in for upscale_textures, as in test_cbuf_defer.c: it counts the
-   runs the real gate lets through on the local server over loopback,
-   demo byte 0. On a cinematic only the line's source can refuse it. */
+/* Stands in for upscale_textures, as in test_cbuf_defer.c, registered
+   player-only as it is (TASK284): it counts the runs the registry and
+   the real gate let through on the local server over loopback, demo
+   byte 0. On a cinematic only the line's source can refuse it. */
 static void
 T_NsGated_f(void)
 {
@@ -93,7 +94,8 @@ ns_setup(void)
 	sv.attractloop = false;
 	SZ_Init(&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
 
-	Cmd_AddCommand("t_ns_gated", T_NsGated_f);
+	Cmd_AddPlayerCommand("t_ns_gated", T_NsGated_f,
+		"t_ns_gated: refused from a server's text\n");
 	Cmd_AddCommand("t_ns_player", T_NsPlayer_f);
 	SZ_Clear(&cmd_text);
 	defer_text_buf[0] = 0;
@@ -246,10 +248,10 @@ TEST(nextserver_stock_attract_loop_advances_past_server_text)
  * (FIX153 round 2). SV_Map drops server text before it writes the `+`
  * suffix in two cases: a demo's own map change (FIX148, FIX151) and,
  * on a client that hosts no server, SV_InitGame's CL_Drop. The suffix
- * here would queue `gamemap "t_ns.cin"`, then t_ns_gated as the
- * player's line, on a cinematic.
+ * here would queue `gamemap "t_ns.cin"` as the player's line; one with
+ * a quote, which would queue a second command, SV_Map refuses (FIX273).
  */
-#define NS_SUFFIX "t_ns2.cin+t_ns.cin\";t_ns_gated;\""
+#define NS_SUFFIX "t_ns2.cin+t_ns.cin"
 
 /* The attract loop's demomap plays a cinematic with attractloop set;
    the demo's own gamemap drops in SV_Map. */
@@ -449,4 +451,26 @@ error_teardown_child(void *arg)
 TEST(cbuf_error_drop_teardown_text_is_player)
 {
 	ns_run(error_teardown_child, NULL);
+}
+
+/* A new level counts its frames from 0 again, and a line of the game that
+   was refused in the old level, and never finished, refuses nothing in it
+   (FIX274). Mutant: SV_GameAddCommandString keeps the frame in a static
+   variable instead of sv. */
+static void
+t274_newlevel_child(void *arg)
+{
+	ns_setup();
+	sv.framenum = 5;
+	SV_GameAddCommandString("t_ns_player \"");
+	SV_Map(false, "t_ns.cin", false, false);
+	sv.framenum = 5;
+	SV_GameAddCommandString("t_ns_player\n");
+	Cbuf_Execute();
+	T_EQ_INT(player_runs, 1);
+}
+
+TEST(sv_game_refused_line_ends_with_its_level)
+{
+	ns_run(t274_newlevel_child, NULL);
 }

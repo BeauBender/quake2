@@ -292,14 +292,39 @@ void Key_Shutdown(void);
 void Key_WriteBindings(FILE *f);
 void Key_ReadConsoleHistory();
 void Key_WriteConsoleHistory();
-void Key_SetBinding(int keynum, char *binding);
+void Key_SetBinding(int keynum, const char *binding);
+void Key_PadAutoBind(qboolean physical);
+void Key_PadAutoBindPending(qboolean pad, qboolean physical);
 /* keybind.c: who wrote each binding (FIX156) */
 qboolean Key_BindingIsServer(int keynum);
 void Key_ClearForPlayer(int keynum);
+/* the player's own binding of a key, what config.cfg saves, "" for none */
+const char *Key_PlayerBinding(int keynum);
+/* one key's three slots, copied, so that they can be put back (TASK337);
+   a NULL text is a key never bound. Starts zeroed. */
+typedef struct
+{
+	char *inuse;	/* the binding in effect, keybindings[] */
+	char *player;	/* the player's own */
+	qboolean server;	/* a server wrote the one in effect */
+} keysaved_t;
+void Key_SaveBinding(int keynum, keysaved_t *saved);
+void Key_RestoreBinding(int keynum, const keysaved_t *saved);
+void Key_FreeSaved(keysaved_t *saved);
 void Key_AddBindingText(int key, const char *text);
 void Key_UnbindAll(void);
 void Key_WriteBindingLines(FILE *f);
 void Key_FreeBindings(void);
+/* the consent rules of Key_PadDefaultsWrite (TASK342) */
+typedef enum
+{
+	PADDEF_FIRST_START,	/* the iOS first start: Touch_WantBind */
+	PADDEF_AUTOBIND,	/* the autobind: unbound by the player, not the server's */
+	PADDEF_RESTORE	/* the player asked for the defaults (TASK337): every key given */
+} paddef_rule_t;
+void Key_PadDefaultsWrite(const int *keys, int nkeys, paddef_rule_t rule, qboolean have_config);
+void Key_PadDefaultsFill(qboolean physical);
+void Key_PadDefaultsFirstStart(qboolean *done);
 void Key_MarkAllUp(void);
 void Controller_Rumble(const char *name, vec3_t source, qboolean from_player,
 				unsigned int duration, unsigned short int volume);

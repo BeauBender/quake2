@@ -43,6 +43,7 @@
 
 #include "rmb.h"
 #include "rm_rtfx.h"
+#include "../common/rm_gun_reader.h"
 #include "rm_rtlights.h"
 #include "rm_rttemporal.h"
 #include "../common/mtl_shader_math.h"
@@ -59,15 +60,6 @@
 
 /* r_rt_direct_exposure's upper bound; 0 (the default) takes the fit */
 #define RM_RTDIR_EXPOSURE_MAX 64.0f
-
-/*
- * 1 when a frame traces the direct light: the presentation in use is
- * RT-primary (pres, RM_PRES_*), r_rt_direct reads not 0 (the mode's
- * overlay reads it 1), the device has ray tracing, and r_fullbright is 0.
- * A value that is not finite counts as 0 for r_rt_direct and as set for
- * r_fullbright, as rm_surf.c reads it.
- */
-int rm_rtdir_on(int pres, float direct, int device_rt, float fullbright);
 
 /*
  * r_rt_direct_show (development): 0 the picture, 1 the direct term alone
@@ -326,7 +318,7 @@ typedef struct
 	unsigned frame;     /* TASK189: the sky ray's noise frame (rm_rtao_frame of r_rt_direct_seed), 0 from rm_rtdir_view */
 	unsigned nbrec;     /* slice 2: the bounce records' entries (the back end's, rmb_rtdir_set_bounce), 0 from rm_rtdir_view */
 	float sun_dir[4];   /* TASK189: the unit direction toward the sun, 0; 0 from rm_rtdir_view */
-	float sun[4];       /* TASK189: sky_color x r_rt_sunscale a channel, 0; 0 from rm_rtdir_view (no sun ray) */
+	float sun[4];       /* TASK189: sky_color x r_rt_sunscale a channel; 0 from rm_rtdir_view (no sun ray); the light's limit, the back end's (HD6) */
 	float sky[4];       /* TASK189: the sky's mean colour x r_rt_direct_sky a channel, 0; 0 from rm_rtdir_view (no sky ray) */
 	float bounce[4];    /* slice 2: r_rt_direct_bounce (rm_rtdir_bounce_scale), 0, 0, 0; 0 from rm_rtdir_view (no bounce ray) */
 } rm_rtdir_view_t;
@@ -626,7 +618,7 @@ void rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *styles);
  * (copied), at the render size w x h, through rm_rtp_temporal after the
  * trace; its pipeline and the histories (two of the light with its count,
  * RGBA16Float, two of the key, RG32Uint), and the light the resolve then
- * reads (RGBA16Unorm), are made at the first such view, a failure latched.
+ * reads (rm_hdr_light_format), are made at the first such view, a failure latched.
  * NULL, or t's alpha 0, releases them and accumulates nothing: the trace's
  * light is the resolve's, bit for bit. 1 when the view accumulates.
  */

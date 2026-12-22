@@ -1,0 +1,1118 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * The player-only registry (TASK284, src/common/cmdparser.c): a command
+ * registered with Cmd_AddPlayerCommand, or one first argument registered
+ * with Cmd_AddPlayerSubcommand, is refused by Cmd_ExecuteString when the
+ * line holds a server's bytes (Cbuf_AddServerText), and runs from the
+ * player's text. Every other command runs from both.
+ *
+ * =======================================================================
+ */
+
+#include <stdio.h>
+
+#include "test.h"
+#include "stub_client.h"
+#include "../../src/client/header/client.h"
+#include "../../src/client/header/upscale.h"
+#include "../../src/client/header/md5import.h"
+/* both headers name a client_state_t, of which this file uses client.h's */
+#define client_state_t sv_client_state_t
+#include "../../src/server/header/server.h"
+#undef client_state_t
+
+extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
+extern char defer_text_buf[];   /* src/common/cmdparser.c */
+
+#define PO_REFUSAL "t_po: a server may not run this\n"
+#define POS_REFUSAL "t_pos: a server may not deny\n"
+
+static int po_runs;
+static int plain_runs;
+static int pos_runs;
+
+static void
+T_Po_f(void)
+{
+	po_runs++;
+}
+
+static void
+T_Plain_f(void)
+{
+	plain_runs++;
+}
+
+static void
+T_Pos_f(void)
+{
+	pos_runs++;
+}
+
+static void
+po_setup(void)
+{
+	if (!Cmd_Exists("t_po"))
+	{
+		Cmd_AddPlayerCommand("t_po", T_Po_f, PO_REFUSAL);
+	}
+
+	if (!Cmd_Exists("t_plain"))
+	{
+		Cmd_AddCommand("t_plain", T_Plain_f);
+	}
+
+	if (!Cmd_Exists("t_pos"))
+	{
+		Cmd_AddCommand("t_pos", T_Pos_f);
+		Cmd_AddPlayerSubcommand("t_pos", "deny", POS_REFUSAL);
+	}
+
+	SZ_Clear(&cmd_text);
+	defer_text_buf[0] = 0;
+	po_runs = 0;
+	plain_runs = 0;
+	pos_runs = 0;
+	t_console_reset();
+}
+
+static void
+run_server(const char *text)
+{
+	Cbuf_AddServerText(text);
+	Cbuf_Execute();
+}
+
+static void
+run_player(const char *text)
+{
+	Cbuf_AddText(text);
+	Cbuf_Execute();
+}
+
+TEST(cmd_playeronly_refused_from_server_text)
+{
+	po_setup();
+	run_server("t_po\n");
+	T_EQ_INT(po_runs, 0);
+	T_CONSOLE_HAS(PO_REFUSAL);
+}
+
+TEST(cmd_playeronly_runs_from_player_text)
+{
+	po_setup();
+	run_player("t_po\n");
+	T_EQ_INT(po_runs, 1);
+	T_CHECK(!strstr(t_console(), PO_REFUSAL));
+}
+
+/* the name is matched as the command is, without case */
+TEST(cmd_playeronly_refused_whatever_the_case)
+{
+	po_setup();
+	run_server("T_PO\n");
+	T_EQ_INT(po_runs, 0);
+	T_CONSOLE_HAS(PO_REFUSAL);
+}
+
+TEST(cmd_plain_runs_from_server_and_player_text)
+{
+	po_setup();
+	run_server("t_plain\n");
+	T_EQ_INT(plain_runs, 1);
+	run_player("t_plain\n");
+	T_EQ_INT(plain_runs, 2);
+}
+
+/* a server line refused, the player's line after it runs */
+TEST(cmd_playeronly_mixed_lines)
+{
+	po_setup();
+	run_server("t_po; t_plain\n");
+	run_player("t_po\n");
+	T_EQ_INT(po_runs, 1);
+	T_EQ_INT(plain_runs, 1);
+}
+
+/* an alias a server defined is the server's whoever runs it (FIX156) */
+TEST(cmd_playeronly_refused_through_a_server_alias)
+{
+	po_setup();
+	run_server("alias t_po_alias t_po\n");
+	run_player("t_po_alias\n");
+	T_EQ_INT(po_runs, 0);
+	T_CONSOLE_HAS(PO_REFUSAL);
+}
+
+TEST(cmd_playeronly_subcommand)
+{
+	po_setup();
+	run_server("t_pos deny\n");
+	T_EQ_INT(pos_runs, 0);
+	T_CONSOLE_HAS(POS_REFUSAL);
+
+	t_console_reset();
+	run_server("t_pos other\n");
+	run_server("t_pos\n");
+	run_server("t_pos DENY\n");   /* the argument is compared exactly */
+	T_EQ_INT(pos_runs, 3);
+	T_CHECK(!strstr(t_console(), POS_REFUSAL));
+
+	run_player("t_pos deny\n");
+	T_EQ_INT(pos_runs, 4);
+}
+
+TEST(cmd_playeronly_lookup)
+{
+	po_setup();
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_po", NULL) != NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_po", "x") != NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", "deny") != NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", "") == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_plain", NULL) == NULL);
+}
+
+/* removing a command removes its entries: a command added again under
+   the same name with Cmd_AddCommand is not player-only */
+TEST(cmd_playeronly_removed_with_the_command)
+{
+	po_setup();
+	Cmd_RemoveCommand("t_po");
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_po", NULL) == NULL);
+	Cmd_AddCommand("t_po", T_Po_f);
+	SZ_Clear(&cmd_text);
+	run_server("t_po\n");
+	T_EQ_INT(po_runs, 1);
+	Cmd_RemoveCommand("t_po");
+}
+
+/* an add that is refused still marks the name, as
+   Cmd_AddPlayerSubcommand does: a name that is already a plain command
+   keeps its own function, which a server's line may no longer run and
+   the player's still runs; and a plain add over a player-only command
+   leaves it refused (unless the name is also a cvar: then
+   Cmd_AddFunction removes the command, and with it the entry, first) */
+TEST(cmd_playeronly_refused_add_still_marks)
+{
+	po_setup();
+	Cmd_AddPlayerCommand("t_plain", T_Po_f, PO_REFUSAL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_plain", NULL) != NULL);
+	run_server("t_plain\n");
+	T_EQ_INT(plain_runs, 0);
+	T_EQ_INT(po_runs, 0);
+	T_CONSOLE_HAS(PO_REFUSAL);
+	run_player("t_plain\n");
+	T_EQ_INT(plain_runs, 1);
+	T_EQ_INT(po_runs, 0);
+
+	t_console_reset();
+	Cmd_AddCommand("t_po", T_Plain_f);
+	run_server("t_po\n");
+	T_EQ_INT(po_runs, 0);
+	T_EQ_INT(plain_runs, 1);
+	T_CONSOLE_HAS(PO_REFUSAL);
+
+	/* po_setup adds it back plain for the tests that follow */
+	Cmd_RemoveCommand("t_plain");
+}
+
+/*
+ * The equality proof (TASK284): every entry of the baseline,
+ * tests/baselines/player-only-commands.txt, which
+ * tests/check-player-only-commands.sh holds equal to the registrations in
+ * src/, is refused from server text with the line it printed before the
+ * registry (docs/runbook/TASK284.md), and a sample of other commands
+ * still runs from server text. import_md5 is the real command, as
+ * CL_InitLocal registers it; upscale_textures, ios_orientation and in_probe
+ * are stand-ins registered with the same calls and lines as src/
+ * (input/sdl3.c and vid/vid.c are not in the suite; the real upscale_textures, from cl_upscale_cmd.c, is
+ * refused from a server's line in test_upscale_cmd.c).
+ */
+
+/* the lines traced before the change, as the commands printed them;
+   vid_preset_saved (TASK354), s_sdldriver (FIX408) and gl3_libgl, logfile
+   and log_stats (FIX435) are later and print the same cvar line, and
+   ios_orientation (FIX207) is later too */
+static const struct
+{
+	const char *kind, *name, *arg1, *line;
+} po_before[] = {
+	{ "command", "import_md5", NULL, "import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
+	{ "command", "ios_orientation", NULL, "ios_orientation: refused from a server's or a demo's text\n" },
+	{ "command", "setenv", NULL, CL_SETENV_SERVER_REFUSAL },
+	{ "command", "upscale_textures", NULL, "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
+	{ "subcommand", "in_probe", "script", "in_probe: a server may not start a script\n" },
+	{ "cvar", "nextdemo", NULL, "nextdemo may not be set by the server.\n" },
+	{ "cvar", "nextserver", NULL, "nextserver may not be set by the server.\n" },
+	{ "cvar", "vid_preset_saved", NULL, "vid_preset_saved may not be set by the server.\n" },
+	{ "cvar", "s_sdldriver", NULL, "s_sdldriver may not be set by the server.\n" },
+	{ "cvar", "gl3_libgl", NULL, "gl3_libgl may not be set by the server.\n" },
+	{ "cvar", "logfile", NULL, "logfile may not be set by the server.\n" },
+	{ "cvar", "log_stats", NULL, "log_stats may not be set by the server.\n" },
+};
+
+#define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))
+
+static int stand_runs;
+
+static void
+T_Stand_f(void)
+{
+	stand_runs++;
+}
+
+static int
+po_find(const char *kind, const char *name, const char *arg1)
+{
+	int i;
+
+	for (i = 0; i < PO_BEFORE_N; i++)
+	{
+		if (!strcmp(po_before[i].kind, kind) && !strcmp(po_before[i].name, name) &&
+			(!po_before[i].arg1 == !arg1) &&
+			(!arg1 || !strcmp(po_before[i].arg1, arg1)))
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+TEST(cmd_playeronly_baseline_equals_before)
+{
+	FILE *f;
+	char buf[256], kind[64], name[64], arg1[64], line[160];
+	int i, n, entries, seen[PO_BEFORE_N];
+
+	po_setup();
+	memset(seen, 0, sizeof(seen));
+	stub_client_cvars();
+	cls.state = ca_disconnected;
+	cl.attractloop = false;
+
+	/* registered as src/ registers them */
+	if (!Cmd_Exists("import_md5"))
+	{
+		Cmd_AddPlayerCommand("import_md5", CL_MD5Import_f,
+			MD5IMPORT_SERVER_REFUSAL);
+	}
+
+	Cmd_AddPlayerCommand("upscale_textures", T_Stand_f, UPSCALE_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("ios_orientation", T_Stand_f,
+		"ios_orientation: refused from a server's or a demo's text\n");
+
+	/* the real setenv, when test_cl_setenv.c ran first */
+	if (!Cmd_Exists("setenv"))
+	{
+		Cmd_AddPlayerCommand("setenv", T_Stand_f, CL_SETENV_SERVER_REFUSAL);
+	}
+
+	Cmd_AddCommand("in_probe", T_Stand_f);
+	Cmd_AddPlayerSubcommand("in_probe", "script",
+		"in_probe: a server may not start a script\n");
+
+	f = fopen("tests/baselines/player-only-commands.txt", "r");
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
+	entries = 0;
+
+	while (fgets(buf, sizeof(buf), f))
+	{
+		arg1[0] = 0;
+		n = sscanf(buf, "%63s %63s %63s", kind, name, arg1);
+
+		if (n < 2 || kind[0] == '#' || !strcmp(kind, "reader") ||
+			!strcmp(kind, "open"))
+		{
+			continue;
+		}
+
+		if (!strcmp(name, "upscale_cancel"))
+		{
+			/* added after the trace (FIX409); test_upscale_cmd.c runs it */
+			continue;
+		}
+
+		entries++;
+		i = po_find(kind, name, n == 3 ? arg1 : NULL);
+
+		if (i < 0)
+		{
+			t_fail(__FILE__, __LINE__, "a baseline entry with no traced line: %s", buf);
+			continue;
+		}
+
+		seen[i]++;
+		SZ_Clear(&cmd_text);
+		t_console_reset();
+		stand_runs = 0;
+
+		if (!strcmp(kind, "cvar"))
+		{
+			Cvar_Set(name, "t_before");
+			Com_sprintf(line, sizeof(line), "set %s t_server\n", name);
+			run_server(line);
+			T_CONSOLE_HAS(po_before[i].line);
+			T_EQ_STR(Cvar_VariableString(name), "t_before");
+
+			Com_sprintf(line, sizeof(line), "%s t_server\n", name);
+			run_server(line);
+			T_EQ_STR(Cvar_VariableString(name), "t_before");
+
+			Com_sprintf(line, sizeof(line), "set %s t_player\n", name);
+			run_player(line);
+			T_EQ_STR(Cvar_VariableString(name), "t_player");
+			Cvar_Set(name, "");
+			continue;
+		}
+
+		Com_sprintf(line, sizeof(line), "%s %s\n", name,
+			n == 3 ? arg1 : "/nonexistent/pak0.pak");
+		run_server(line);
+		T_CONSOLE_HAS(po_before[i].line);
+		T_EQ_INT(stand_runs, 0);
+		T_CHECK(!strstr(t_console(), "usage:"));
+		T_CHECK(!strstr(t_console(), "cannot be opened"));
+
+		if (n == 3)
+		{
+			/* the command's other uses stay open to a server */
+			Com_sprintf(line, sizeof(line), "%s t_other\n", name);
+			run_server(line);
+			T_EQ_INT(stand_runs, 1);
+		}
+		else if (strcmp(name, "import_md5") && strcmp(name, "setenv"))
+		{
+			Com_sprintf(line, sizeof(line), "%s\n", name);
+			run_player(line);
+			T_EQ_INT(stand_runs, 1);
+		}
+	}
+
+	fclose(f);
+
+	/* every traced refusal is in the baseline once, and nothing else is */
+	T_EQ_INT(entries, PO_BEFORE_N);
+
+	for (i = 0; i < PO_BEFORE_N; i++)
+	{
+		T_EQ_INT(seen[i], 1);
+	}
+
+	/* a sample of the other commands runs from server text */
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+	run_server("echo t_echo_ran\n");
+	T_CONSOLE_HAS("t_echo_ran");
+	run_server("set t_po_cvar t_set_ran\n");
+	T_EQ_STR(Cvar_VariableString("t_po_cvar"), "t_set_ran");
+	run_server("alias t_po_al \"set t_po_cvar t_alias_ran\"\nt_po_al\n");
+	T_EQ_STR(Cvar_VariableString("t_po_cvar"), "t_alias_ran");
+	run_server("set t_po_v \"set t_po_cvar t_vstr_ran\"\nvstr t_po_v\n");
+	T_EQ_STR(Cvar_VariableString("t_po_cvar"), "t_vstr_ran");
+	run_server("t_plain\n");
+	T_EQ_INT(plain_runs, 1);
+	T_CHECK(Cmd_PlayerOnlyRefusal("echo", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("exec", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("alias", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("vstr", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("cmdlist", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("in_probe", "pad") == NULL);
+
+	Cmd_RemoveCommand("upscale_textures");
+	Cmd_RemoveCommand("ios_orientation");
+	Cmd_RemoveCommand("setenv");
+	Cmd_RemoveCommand("in_probe");
+	SZ_Clear(&cmd_text);
+}
+
+/*
+ * FIX435: gl3_libgl names the library ref_gl3 opens, and logfile and
+ * log_stats make the engine write a file with no bound on its size, so a
+ * server's line may set none of them. Each cvar holds a value of the
+ * player's from which every line below would move it (a number, so that
+ * inc, dec and toggle work, and not the default, so that reset does).
+ * The engine has no command named cycle: toggle with values is it.
+ */
+static const struct
+{
+	const char *name, *def, *held;
+	int flags;
+} po_kept[] = {
+	{ "gl3_libgl", "", "1", CVAR_ARCHIVE },
+	{ "logfile", "1", "0", CVAR_ARCHIVE },
+	{ "log_stats", "0", "1", 0 },
+};
+
+#define PO_KEPT_N ((int)(sizeof(po_kept) / sizeof(po_kept[0])))
+
+static cvar_t *
+po_hold(int i)
+{
+	cvar_t *var;
+
+	var = Cvar_Get(po_kept[i].name, po_kept[i].def, po_kept[i].flags);
+	Cvar_FullSet(po_kept[i].name, po_kept[i].held, po_kept[i].flags);
+	var->modified = false;
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+
+	return var;
+}
+
+/* The line that just ran changed nothing of the cvar, not the modified
+   flag either (log_stats reopens stats.log on it), and was refused. */
+static void
+po_kept_check(const cvar_t *var, int i, const char *what)
+{
+	char refusal[80];
+
+	Com_sprintf(refusal, sizeof(refusal), "%s may not be set by the server.\n",
+		po_kept[i].name);
+
+	if (strcmp(var->string, po_kept[i].held) || var->modified ||
+		var->flags != po_kept[i].flags || !strstr(t_console(), refusal))
+	{
+		t_fail(__FILE__, __LINE__, "%s after a server's \"%s\": \"%s\", want \"%s\", modified %d, flags %d; console:\n%s",
+			po_kept[i].name, what, var->string, po_kept[i].held,
+			var->modified, var->flags, t_console());
+	}
+}
+
+/* Key_Bind_f (cl_keyboard.c, not in the suite) for a one-letter key */
+static void
+T_PoBind_f(void)
+{
+	Key_SetBinding(Cmd_Argv(1)[0], (char *)Cmd_Argv(2));
+}
+
+static void
+po_press(int key)
+{
+	Key_AddBindingText(key, keybindings[key]);
+	Cbuf_Execute();
+}
+
+/* a file of the player's that sets the cvar */
+static void
+po_write_cfg(const char *name, const char *value)
+{
+	const char *line = va("set %s \"%s\"\n", name, value);
+
+	t_write_file("data/baseq2/t_po.cfg", line, strlen(line));
+}
+
+TEST(cmd_playeronly_kept_cvar_server_lines)
+{
+	static const char *lines[] = {
+		"set %s 7", "set %s 7 a", "set %s 7 u", "set %s 7 s", "%s 7",
+		"reset %s", "toggle %s", "toggle %s 0 1 7", "inc %s", "inc %s 3",
+		"dec %s",
+	};
+	cvar_t *var;
+	int i, j;
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		for (j = 0; j < (int)(sizeof(lines) / sizeof(lines[0])); j++)
+		{
+			var = po_hold(i);
+			run_server(va(lines[j], po_kept[i].name));
+			run_server("\n");
+			po_kept_check(var, i, lines[j]);
+		}
+
+		Cvar_FullSet(po_kept[i].name, po_kept[i].def, po_kept[i].flags);
+	}
+}
+
+/* The text a server leaves for later: an alias, a bind and a cvar for
+   vstr that the player's own line or key runs, and a file of the
+   player's that the server has the client exec. */
+TEST(cmd_playeronly_kept_cvar_server_indirect)
+{
+	cvar_t *var;
+	const char *name;
+	int i;
+
+	Cmd_AddCommand("bind", T_PoBind_f);
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		name = po_kept[i].name;
+		var = po_hold(i);
+		run_server(va("alias t_poal \"set %s 7\"\n", name));
+		run_player("t_poal\n");
+		po_kept_check(var, i, "alias");
+
+		var = po_hold(i);
+		run_server(va("bind p \"set %s 7\"\n", name));
+		po_press('p');
+		po_kept_check(var, i, "bind");
+
+		var = po_hold(i);
+		run_server(va("set t_povs \"set %s 7\"\n", name));
+		run_player("vstr t_povs\n");
+		po_kept_check(var, i, "vstr");
+
+		var = po_hold(i);
+		po_write_cfg(name, "7");
+		run_server("exec t_po.cfg\n");
+		T_CONSOLE_HAS("execing t_po.cfg.\n");
+		po_kept_check(var, i, "exec");
+
+		Cvar_FullSet(name, po_kept[i].def, po_kept[i].flags);
+	}
+
+	Key_FreeBindings();
+	Cmd_RemoveCommand("bind");
+}
+
+static void
+po_child(void (*fn)(void *), void *arg)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(fn, arg, out, sizeof(out)), 0);
+}
+
+/* A test whose body, which follows, runs in a child, for what it changes */
+#define PO_CHILD(NAME) \
+	static void NAME##_child(void *unused); \
+	TEST(NAME) { po_child(NAME##_child, NULL); } \
+	static void NAME##_child(void *unused)
+
+/* resetall, in a child: it would reset the cvars of the other tests */
+PO_CHILD(cmd_playeronly_kept_cvar_server_resetall)
+{
+	cvar_t *var[PO_KEPT_N];
+	int i;
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		var[i] = po_hold(i);
+	}
+
+	run_server("resetall\n");
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		T_EQ_STR(var[i]->string, po_kept[i].held);
+	}
+}
+
+/* +set, as Qcommon_Init runs it, in a child: it replaces the arguments */
+PO_CHILD(cmd_playeronly_kept_cvar_command_line)
+{
+	static char *argv[] = { "quake2", "+set", "gl3_libgl", "7",
+		"+set", "logfile", "7", "+set", "log_stats", "7" };
+	int i;
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		po_hold(i);
+	}
+
+	COM_InitArgv(10, argv);
+	Cbuf_AddEarlyCommands(false);
+	Cbuf_Execute();
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		T_EQ_STR(Cvar_VariableString(po_kept[i].name), "7");
+	}
+}
+
+/* a file of the game directory, "" when it cannot be read */
+static const char *
+po_file_text(const char *name)
+{
+	static char text[65536];
+	FILE *f;
+
+	f = fopen(va("%s/%s", FS_Gamedir(), name), "r");
+	text[f ? fread(text, 1, sizeof(text) - 1, f) : 0] = '\0';
+
+	if (f)
+	{
+		fclose(f);
+	}
+
+	return text;
+}
+
+/* The log a refused line leaves: open, the same file, still written. */
+PO_CHILD(cmd_playeronly_kept_cvar_running_log)
+{
+	extern cvar_t *logfile_active;
+	extern FILE *logfile;
+	FILE *log;
+
+	logfile_active = Cvar_Get("logfile", "1", CVAR_ARCHIVE);
+	run_player("set logfile 2\n");
+	Com_Printf("before the server\n");
+	log = logfile;
+	T_CHECK(log != NULL);
+
+	run_server("set logfile 0\n");
+	Com_Printf("after the server\n");
+	T_CHECK(logfile == log);
+	T_CHECK(strstr(po_file_text("qconsole.log"), "before the server\n"
+		"logfile may not be set by the server.\nafter the server\n") != NULL);
+
+	/* the player's own line still stops it */
+	run_player("set logfile 0\n");
+	Com_Printf("off\n");
+	T_CHECK(strstr(po_file_text("qconsole.log"), "after the server\n") != NULL);
+	T_CHECK(strstr(po_file_text("qconsole.log"), "off\n") == NULL);
+}
+/* The player's console and config, and the engine's own write (ref_gl3
+   empties gl3_libgl when the library does not open), still set them. */
+TEST(cmd_playeronly_kept_cvar_player_can_set)
+{
+	cvar_t *var;
+	const char *name;
+	int i;
+
+	for (i = 0; i < PO_KEPT_N; i++)
+	{
+		name = po_kept[i].name;
+		var = po_hold(i);
+		run_player(va("set %s 7\n", name));
+		T_EQ_STR(var->string, "7");
+		run_player(va("%s 8\n", name));
+		T_EQ_STR(var->string, "8");
+		run_player(va("reset %s\n", name));
+		T_EQ_STR(var->string, po_kept[i].def);
+		po_write_cfg(name, "9");
+		run_player("exec t_po.cfg\n");
+		T_EQ_STR(var->string, "9");
+		Cvar_Set(name, po_kept[i].def);
+		T_EQ_STR(var->string, po_kept[i].def);
+		T_CHECK(!strstr(t_console(), "may not be set"));
+	}
+}
+
+/* What a name must not hold in a line of command text: asked by the
+   download filter, by Tab and by the menus (tests/menu/menukey_test.c). */
+TEST(cmd_playeronly_name_span)
+{
+	static const struct
+	{
+		const char *name;
+		int span;
+	} names[] = {
+		{ "", 0 }, { "a b", 3 }, { "[a]", 3 }, { "it's", 4 },
+		{ "caf\xc3\xa9", 5 }, { "a\x7f$+b", 5 },
+		{ ";b", 0 }, { "a;b", 1 }, { "a\"b", 1 }, { "a\nb", 1 },
+		{ "a\rb", 1 }, { "a\x01;", 1 }, { "a\x1f", 1 },
+	};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
+	{
+		T_EQ_INT((int)Cmd_NameSpan(names[i].name), names[i].span);
+	}
+}
+
+/* Tab puts a name into the player's line: not one that is more than a
+   word there, which a server can define or have the client download. From
+   0x80 up is a blank to the tokenizer, whose char is signed, and a '$' puts
+   a cvar's value there when the line runs. */
+TEST(cmd_playeronly_completion_is_one_word)
+{
+	static const char *maps[] = { "t_cpm;t_po", "t_cpm x", "t_cpm\xc3\xa9", "t_cpm$x", "t_cpmap" };
+	static const char seps[] = "; \t\v\x01\x80\xa0\xff$";
+	int i;
+
+	po_setup();
+
+	for (i = 0; seps[i]; i++)
+	{
+		run_server(va("alias \"t_cpla%ct_po\" x\nset \"t_cplb%cx\" 1\n",
+			seps[i], seps[i]));
+	}
+
+	T_CHECK(!Cmd_CompleteCommand("t_cpl"));
+	run_server("alias t_cplc x\nset t_cpld 1\n");
+	t_console_reset();
+	T_EQ_STR(Cmd_CompleteCommand("t_cp"), "t_cpl");
+	T_EQ_STR(t_console(), "\n\n  t_cplc\n  t_cpld\n");
+
+	for (i = 0; i < 5; i++)
+	{
+		t_write_file(va("data/baseq2/maps/%s.bsp", maps[i]), "", 0);
+	}
+
+	T_EQ_STR(Cmd_CompleteMapCommand("t_cpm"), "t_cpmap");
+	T_EQ_STR(Cmd_CompleteMapCommand("t_cpm x"), "t_cpm x"); /* typed */
+
+	for (i = 0; i < 5; i++)
+	{
+		T_EQ_INT(remove(va("%s/data/baseq2/maps/%s.bsp", t_tmpdir(), maps[i])), 0);
+	}
+}
+
+/* Tab, then Enter, on a name with a '$' whose value holds blanks: the
+   server's game directory, which its connect packet sets outside a line, so
+   it is not marked, or a value of the player's. */
+static void
+po_tab_child(void *arg)
+{
+	static const struct
+	{
+		const char *kind, *name, *typed, *game;
+	} tabs[] = {
+		{ "alias", "SE$game", "SE", "T gl3_libgl 7" },
+		{ "set", "SE$game", "SE", "T gl3_libgl 7" },
+		{ "alias", "EXE$game", "EXE", "C t_po.txt" },
+		{ "alias", "SE$t_pov", "SE", "" },
+	};
+	static const char file[] = "set gl3_libgl 7\nt_po\n";
+	static byte buf[MAX_MSGLEN];
+	const char *got;
+	int i = *(const int *)arg;
+
+	po_setup();
+	stub_client_connect();
+	Com_SetServerState(0);
+	Cvar_Get("gl3_libgl", "", CVAR_ARCHIVE);
+	Cvar_Set("gl3_libgl", "");
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteByte(&net_message, svc_serverdata);
+	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+	MSG_WriteLong(&net_message, 1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteString(&net_message, tabs[i].game);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteString(&net_message, "level");
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+	SZ_Clear(&cmd_text);
+	T_EQ_STR(Cvar_VariableString("game"), tabs[i].game);
+	T_CHECK(!Cvar_ServerWrote("game"));
+
+	t_write_file("data/C t_po.txt/t_po.txt", file, strlen(file));
+	run_player("set t_pov \"T gl3_libgl 7\"\n");
+	run_server(va("%s \"%s\" x\n", tabs[i].kind, tabs[i].name));
+
+	got = Cmd_CompleteCommand(tabs[i].typed);
+	run_player(va("%s \n", got ? got : tabs[i].typed));
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "");
+	T_EQ_INT(po_runs, 0);
+}
+
+TEST(cmd_playeronly_completion_runs_as_typed)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		po_child(po_tab_child, &i);
+	}
+}
+
+/*
+ * FIX435: in a game the client program hosts, text run by rcon counts as
+ * a server's in every place that asks, whoever sent it and by whatever
+ * command, and so does what it queues. A dedicated server's rcon is its
+ * administrator's, as it was. The source is chosen once, where the
+ * command is run (SVC_RemoteCommand, src/server/sv_conless.c). Every case
+ * is a child: it changes `dedicated`, which the suite runs with.
+ */
+extern cvar_t *rcon_client_password; /* src/client/cl_main.c */
+extern int cmd_wait;                 /* src/common/cmdparser.c */
+void CL_Rcon_f(void);                /* src/client/cl_network.c */
+void SV_ConnectionlessPacket(void);  /* src/server/sv_conless.c */
+
+#define PO_RCON "t_word"
+
+/* A client in its own running game, over the loopback. */
+static void
+po_host(int is_dedicated)
+{
+	netadr_t from;
+	static byte buf[MAX_MSGLEN];
+
+	po_setup();
+	Cvar_FullSet("ip", "127.0.0.1", 0); /* rcon opens a socket */
+	stub_client_connect();
+	SZ_Init(&net_message, buf, sizeof(buf));
+
+	while (NET_GetPacket(NS_SERVER, &from, &net_message) ||
+		NET_GetPacket(NS_CLIENT, &from, &net_message))
+	{
+		SZ_Clear(&net_message);
+	}
+
+	memset(&cls.netchan.remote_address, 0, sizeof(cls.netchan.remote_address));
+	cls.netchan.remote_address.type = NA_LOOPBACK;
+	cls.state = ca_active;
+	svs.clients = Z_Malloc(sizeof(client_t) * (int)Cvar_VariableValue("maxclients"));
+	svs.initialized = true;
+	sv.time = 1000;
+	dedicated->value = is_dedicated;
+
+	rcon_client_password = Cvar_Get("rcon_password", "", 0);
+	Cvar_Set("rcon_password", PO_RCON);
+	Cvar_Get("gl3_libgl", "", CVAR_ARCHIVE);
+	Cvar_Set("gl3_libgl", "");
+	Cvar_FullSet("t_po_arch", "1", CVAR_ARCHIVE);
+	Cmd_AddCommand("rcon", CL_Rcon_f);
+	Cmd_AddCommand("bind", T_PoBind_f);
+}
+
+/* One rcon command from the given kind of address, as SV_ReadPackets
+   hands it on. */
+static void
+po_rcon_from(netadrtype_t type, const char *command)
+{
+	static byte buf[MAX_MSGLEN];
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteLong(&net_message, -1);
+	SZ_Print(&net_message, "rcon " PO_RCON " ");
+	SZ_Print(&net_message, command);
+	memset(&net_from, 0, sizeof(net_from));
+	net_from.type = type;
+	net_from.ip[0] = 192; /* 192.0.2.1, for documentation */
+	net_from.ip[2] = 2;
+	net_from.ip[3] = 1;
+	SV_ConnectionlessPacket();
+	t_console_rearm();
+}
+
+static void
+po_rcon(const char *command)
+{
+	po_rcon_from(NA_LOOPBACK, command);
+}
+
+/* The two lines sent before this arrived: an ordinary cvar took its value
+   and is the server's, the player-only one did not change. */
+static void
+po_rcon_check(void)
+{
+	T_EQ_STR(Cvar_VariableString("t_po_arch"), "7");
+	T_CHECK(Cvar_ServerWrote("t_po_arch"));
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "");
+	T_CHECK(!Cbuf_ExecutingServerText());
+}
+
+/* from a key: arg is who wrote its binding and the password */
+static void
+po_rcon_key_child(void *arg)
+{
+	void (*run)(const char *) = arg ? run_server : run_player;
+
+	po_host(0);
+
+	if (arg)
+	{
+		run("set rcon_password t_other\n");
+	}
+
+	run("bind p \"rcon set gl3_libgl 7\"\n");
+	run("bind q \"rcon set t_po_arch 7\"\n");
+	po_press('p');
+	po_press('q');
+	SV_Frame(0);
+	po_rcon_check();
+}
+
+TEST(cmd_playeronly_rcon_server_key) { po_child(po_rcon_key_child, ""); }
+TEST(cmd_playeronly_rcon_player_key) { po_child(po_rcon_key_child, NULL); }
+
+PO_CHILD(cmd_playeronly_rcon_peer)
+{
+	po_host(0);
+	po_rcon_from(NA_IP, "set gl3_libgl 7");
+	po_rcon_from(NA_IP, "set t_po_arch 7");
+	po_rcon_check();
+}
+
+/* Every entry of the baseline, which tests/check-player-only-commands.sh
+   holds equal to src/: no command or subcommand runs, no cvar changes, and
+   the sender is told. The commands are stand-ins, registered by name. */
+PO_CHILD(cmd_playeronly_rcon_registry)
+{
+	char buf[256], kind[64], name[64], arg1[64];
+	static byte replybuf[MAX_MSGLEN];
+	sizebuf_t reply;
+	netadr_t from;
+	FILE *f;
+	int n, entries = 0;
+
+	po_host(0);
+	f = fopen("tests/baselines/player-only-commands.txt", "r");
+	T_CHECK(f != NULL);
+
+	while (f && fgets(buf, sizeof(buf), f))
+	{
+		arg1[0] = 0;
+		n = sscanf(buf, "%63s %63s %63s", kind, name, arg1);
+
+		if (n < 2 || (strcmp(kind, "command") && strcmp(kind, "subcommand") &&
+			strcmp(kind, "cvar")))
+		{
+			continue;
+		}
+
+		entries++;
+		stand_runs = 0;
+		SZ_Init(&reply, replybuf, sizeof(replybuf));
+
+		if (!strcmp(kind, "cvar"))
+		{
+			Cvar_Set(name, "t_before");
+			po_rcon(va("set %s 7", name));
+			T_EQ_STR(Cvar_VariableString(name), "t_before");
+			Q_strlcpy(buf, "may not be set by the server", sizeof(buf));
+		}
+		else
+		{
+			Cmd_RemoveCommand(name);
+			Q_strlcpy(buf, "t_refused", sizeof(buf));
+
+			if (n == 2)
+			{
+				Cmd_AddPlayerCommand(name, T_Stand_f, "t_refused\n");
+			}
+			else
+			{
+				Cmd_AddCommand(name, T_Stand_f);
+				Cmd_AddPlayerSubcommand(name, arg1, "t_refused\n");
+			}
+
+			po_rcon(va("%s %s", name, arg1));
+			T_EQ_INT(stand_runs, 0);
+		}
+
+		T_CHECK(NET_GetPacket(NS_CLIENT, &from, &reply));
+		T_CHECK(strstr((char *)replybuf + 4, buf) != NULL);
+	}
+
+	T_CHECK(entries >= PO_BEFORE_N);
+}
+
+/* Text of the player's own that the command queues, in this frame and,
+   behind a wait, in a later one. */
+PO_CHILD(cmd_playeronly_rcon_queued)
+{
+	po_host(0);
+	t_write_file("data/baseq2/t_po.cfg", "t_po\nt_plain\n", 13);
+	run_player("alias t_pol \"t_po;t_plain;wait;t_po;t_plain\"\n");
+	run_player("set t_povs \"t_po;t_plain\"\n");
+
+	po_rcon("exec t_po.cfg");
+	po_rcon("vstr t_povs");
+	Cbuf_Execute();
+	T_EQ_INT(plain_runs, 2);
+
+	po_rcon("t_pol");
+	Cbuf_Execute();
+	T_EQ_INT(plain_runs, 3);
+	T_CHECK(cmd_text.cursize > 0);
+	cmd_wait = Sys_Milliseconds() - 17;
+	Cbuf_Execute();
+	T_EQ_INT(plain_runs, 4);
+	T_EQ_INT(cmd_text.cursize, 0);
+	T_EQ_INT(po_runs, 0);
+
+	/* the same alias from the player */
+	run_player("t_pol\n");
+	T_EQ_INT(po_runs, 1);
+}
+
+/* What rcon wrote is not the player's: not saved, and an alias it defined
+   does not run a player-only command for the player. */
+PO_CHILD(cmd_playeronly_rcon_marks)
+{
+	char path[MAX_OSPATH];
+	const char *text;
+	FILE *f;
+
+	po_host(0);
+	Com_sprintf(path, sizeof(path), "%s/t_po_out.cfg", FS_Gamedir());
+	po_rcon("set t_po_arch 7");
+	po_rcon("bind q t_po");
+	po_rcon("alias t_poal t_po");
+
+	T_CHECK(Key_BindingIsServer('q'));
+	run_player("t_poal\n");
+	T_EQ_INT(po_runs, 0);
+
+	Cvar_WriteVariables(path);
+	f = Q_fopen(path, "a");
+	T_CHECK(f != NULL);
+	Key_WriteBindingLines(f);
+	fclose(f);
+	text = po_file_text("t_po_out.cfg");
+	T_CHECK(strstr(text, "set ") != NULL);
+	T_CHECK(strstr(text, "t_po") == NULL);
+
+	/* the player's own value is the player's again */
+	run_player("set t_po_arch 8\n");
+	T_CHECK(!Cvar_ServerWrote("t_po_arch"));
+}
+
+static void
+T_PoError_f(void)
+{
+	T_CHECK(Cbuf_ExecutingServerText());
+	Com_Error(ERR_DROP, "t_po_error");
+}
+
+/* The next line is the player's, after a command that returned and after
+   one that ended in an error. */
+PO_CHILD(cmd_playeronly_rcon_ends_with_the_command)
+{
+	po_host(0);
+	Cmd_AddCommand("t_po_error", T_PoError_f);
+
+	po_rcon("t_po");
+	T_EQ_INT(po_runs, 0);
+	run_player("t_po\nset gl3_libgl 8\n");
+	T_EQ_INT(po_runs, 1);
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "8");
+
+	T_EXPECT_DROP(po_rcon("t_po_error"));
+	t_console_rearm();
+	T_CHECK(!Cbuf_ExecutingServerText());
+	run_player("t_po\nset gl3_libgl 9\n");
+	T_EQ_INT(po_runs, 2);
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "9");
+	T_CHECK(!Cvar_ServerWrote("gl3_libgl"));
+}
+
+/* q2ded, and the client program with `dedicated 1`: rcon as it was */
+PO_CHILD(cmd_playeronly_rcon_dedicated)
+{
+	po_host(1);
+	run_player("alias t_pol \"t_po\"\n");
+	po_rcon("t_po");
+	po_rcon("t_pos deny");
+	po_rcon_from(NA_IP, "set gl3_libgl 7");
+	po_rcon("t_pol");
+	Cbuf_Execute();
+	T_EQ_INT(po_runs, 2);
+	T_EQ_INT(pos_runs, 1);
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
+	T_CHECK(!Cvar_ServerWrote("gl3_libgl"));
+}

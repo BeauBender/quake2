@@ -39,6 +39,7 @@
 #include <string.h>
 
 #include "../../src/client/refresh/ref_shared.h"
+#include "../../src/client/refresh/files/surfbounds.h"
 #include "../../src/client/refresh/metal/header/rmb.h"
 #include "../../src/client/refresh/metal/header/rmb_drain.h"
 #include "../../src/client/refresh/metal/common/mtl_matrix.h"
@@ -1128,6 +1129,7 @@ test_duo_viewports(void)
 		{ 0, 47, 669, 884, 2007, 2853, 0, 141, 0, 60, 2007, 2652 },      /* inner, portrait */
 		{ 47, 0, 872, 649, 2853, 2007, 141, 0, 96, 60, 2616, 1947 },     /* inner, landscape, status bar right */
 		{ 4.33f, 47, 645.67f, 884, 2007, 2853, 13, 141, 57, 60, 1937, 2652 }, /* every side its own */
+		{ 0, 0, 382, 644, 1398, 2034, 0, 0, 252, 102, 1146, 1932 },      /* outer, portrait, as UIKit gives it (FIX209): right 84 points, the frame stops short of the window's right */
 	};
 	size_t i;
 
@@ -2183,6 +2185,7 @@ static void
 test_view_rect(void)
 {
 	static const int rects[3][4] = { { 0, 0, 640, 480 }, { 64, 48, 512, 384 }, { 33, 7, 101, 55 } };
+	static const rm_inset_t none;
 	rm_viewport_t vp;
 	double shim[6];
 	int i;
@@ -2193,16 +2196,16 @@ test_view_rect(void)
 		int x = floor(r[0] * 640 / (float)640), x2 = ceil((r[0] + r[2]) * 640 / (float)640);
 		int y = floor(480 - r[1] * 480 / (float)480), y2 = ceil(480 - (r[1] + r[3]) * 480 / (float)480);
 
-		rm_view_rect(r[0], r[1], r[2], r[3], 640, 480, 480, &vp);
+		rm_view_rect(r[0], r[1], r[2], r[3], 640, 480, &none, 0, 480, &vp);
 		rm_host_shim_raster(x, y2, x2 - x, y - y2, 640, 480, shim);
 		CHECK(vp.x == shim[0] && vp.y == shim[1] && vp.w == shim[2] && vp.h == shim[3]);
 		CHECK(vp.znear == shim[4] && vp.zfar == shim[5]);
 	}
 
 	/* hand-worked: the 64, 48 view of 512 by 384 starts 48 rows from the top in Metal */
-	rm_view_rect(64, 48, 512, 384, 640, 480, 480, &vp);
+	rm_view_rect(64, 48, 512, 384, 640, 480, &none, 0, 480, &vp);
 	CHECK(vp.x == 64 && vp.y == 48 && vp.w == 512 && vp.h == 384 && vp.znear == 0 && vp.zfar == 1);
-	rm_view_rect(10, 20, 100, 50, 640, 480, 480, &vp);
+	rm_view_rect(10, 20, 100, 50, 640, 480, &none, 0, 480, &vp);
 	CHECK(vp.x == 10 && vp.y == 20 && vp.w == 100 && vp.h == 50);
 }
 
@@ -2403,7 +2406,7 @@ test_world_line(void)
 /* ---- the lightmaps (N5) ------------------------------------------------------- */
 
 /*
- * gl1's Mod_CalcSurfaceExtents per axis: floor and ceil of the sixteenths,
+ * gl1's extents (Mod_SurfaceExtents) per axis: floor and ceil of the sixteenths,
  * texturemins and extents as shorts; a value that is not finite, a range
  * the wrong way round, or a result outside a short is refused.
  */
@@ -2461,32 +2464,18 @@ test_lm_size(void)
 	CHECK(!rm_lm_size(32768, 0, &s, &t) && !rm_lm_size(1L << 40, 0, &s, &t));
 }
 
-/* The styles of a surface and the bound of its samples against the lighting lump. */
+/* The styles of a surface. */
 static void
-test_lm_samples(void)
+test_lm_nummaps(void)
 {
 	const unsigned char none[4] = { 255, 0, 0, 0 }, two[4] = { 0, 5, 255, 7 }, four[4] = { 0, 1, 2, 3 };
 
 	CHECK(rm_lm_nummaps(none) == 0 && rm_lm_nummaps(two) == 2 && rm_lm_nummaps(four) == 4);
-
-	/* 3 by 2 luxels (extents 32, 16) of two styles: 36 bytes; exact end, one byte short */
-	CHECK(rm_lm_samples_ok(100, 32, 16, 2, 136));
-	CHECK(!rm_lm_samples_ok(100, 32, 16, 2, 135));
-	CHECK(!rm_lm_samples_ok(101, 32, 16, 2, 136));
-	CHECK(rm_lm_samples_ok(136, 32, 16, 0, 136));     /* no style reads nothing */
-	CHECK(!rm_lm_samples_ok(137, 32, 16, 0, 136));    /* but the offset is still inside the lump */
-	CHECK(!rm_lm_samples_ok(-1, 32, 16, 1, 136) && !rm_lm_samples_ok(0, -16, 16, 1, 136));
-	CHECK(!rm_lm_samples_ok(0, 16, -16, 1, 136) && !rm_lm_samples_ok(0, 16, 16, 5, 1 << 20));
-	CHECK(!rm_lm_samples_ok(0, 16, 16, -1, 1 << 20));
-	/* the largest extents of a short, four styles: 50 MB, larger than any lump, and no overflow */
-	CHECK(!rm_lm_samples_ok(0, 32767, 32767, 4, 0x200000L));
-	CHECK(rm_lm_samples_ok(0, 32767, 32767, 4, 2048L * 2048 * 3 * 4));
-	CHECK(!rm_lm_samples_ok(1, 32767, 32767, 4, 2048L * 2048 * 3 * 4));
 }
 
 /*
  * gl1's R_RecursiveLightPoint on one surface (gl1_light.c), its four
- * lines with s, t already converted to int: the reference rm_lp_coords
+ * lines with s, t already converted to int: the reference Mod_LightCoords
  * is compared with on inputs where that arithmetic is defined.
  */
 static int
@@ -2501,6 +2490,15 @@ gl1_lp_coords(int s, int t, short smin, short tmin, short sext, short text, int 
 	*dt = t - tmin;
 
 	return !((*ds > sext) || (*dt > text));
+}
+
+/* Mod_LightCoords (files/surfbounds.h) with floats, as rm_light.c gives them */
+static int
+lp_coords(float s, float t, short smin, short tmin, short sext, short text, int *ds, int *dt)
+{
+	const short mins[2] = { smin, tmin }, extents[2] = { sext, text };
+
+	return Mod_LightCoords(s, t, mins, extents, ds, dt);
 }
 
 static unsigned lp_rand_state = 0x2545f491u;
@@ -2533,7 +2531,7 @@ lp_rand_coord(int lo, int hi)
 }
 
 /*
- * The light point's texture coordinates on one surface (rm_lp_coords):
+ * The light point's texture coordinates on one surface (Mod_LightCoords):
  * gl1's result inside, on each of the four edges, within one texture
  * unit outside each edge (truncation toward zero puts -32.5 on -32 but
  * 15.5 on 15) for negative and positive texturemins, and far outside;
@@ -2549,76 +2547,76 @@ test_lp_coords(void)
 	int ds, dt, i, gds, gdt, mismatch, accepted;
 
 	/* inside: texturemins 16, -32, extents 64, 48 */
-	CHECK(rm_lp_coords(40.5f, -20.25f, 16, -32, 64, 48, &ds, &dt) && ds == 24 && dt == 12);
+	CHECK(lp_coords(40.5f, -20.25f, 16, -32, 64, 48, &ds, &dt) && ds == 24 && dt == 12);
 	/* a negative coordinate truncates toward zero: -31.5 is -31, 1 past -32 */
-	CHECK(rm_lp_coords(16, -31.5f, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 1);
+	CHECK(lp_coords(16, -31.5f, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 1);
 
 	/* each edge is inside */
-	CHECK(rm_lp_coords(16, 0, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 32);
-	CHECK(rm_lp_coords(80, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
-	CHECK(rm_lp_coords(20, -32, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
-	CHECK(rm_lp_coords(20, 16, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
-	CHECK(rm_lp_coords(-30000, 0, -30000, 0, 0, 0, &ds, &dt) && ds == 0 && dt == 0);
+	CHECK(lp_coords(16, 0, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 32);
+	CHECK(lp_coords(80, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
+	CHECK(lp_coords(20, -32, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
+	CHECK(lp_coords(20, 16, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
+	CHECK(lp_coords(-30000, 0, -30000, 0, 0, 0, &ds, &dt) && ds == 0 && dt == 0);
 
 	/* lower edge, positive texturemins 16: 15.5 and 15.99 truncate to 15 < 16, refused as gl1 */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(15.5f, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(nextafterf(16, 0), 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(15.5f, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(nextafterf(16, 0), 0, 16, -32, 64, 48, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 	/* lower edge, negative texturemins -32: -32.5 and -32.99 truncate to -32, accepted with dt 0 */
-	CHECK(rm_lp_coords(20, -32.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
-	CHECK(rm_lp_coords(20, nextafterf(-33, 0), 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
-	CHECK(!rm_lp_coords(20, -33, 16, -32, 64, 48, &ds, &dt));
+	CHECK(lp_coords(20, -32.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
+	CHECK(lp_coords(20, nextafterf(-33, 0), 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
+	CHECK(!lp_coords(20, -33, 16, -32, 64, 48, &ds, &dt));
 	/* lower edge, texturemins 0: -0.5 truncates to 0, accepted; -1 refused */
-	CHECK(rm_lp_coords(-0.5f, 5, 0, 0, 16, 16, &ds, &dt) && ds == 0 && dt == 5);
-	CHECK(rm_lp_coords(5, nextafterf(-1, 0), 0, 0, 16, 16, &ds, &dt) && ds == 5 && dt == 0);
-	CHECK(!rm_lp_coords(-1, 5, 0, 0, 16, 16, &ds, &dt) && !rm_lp_coords(5, -1, 0, 0, 16, 16, &ds, &dt));
+	CHECK(lp_coords(-0.5f, 5, 0, 0, 16, 16, &ds, &dt) && ds == 0 && dt == 5);
+	CHECK(lp_coords(5, nextafterf(-1, 0), 0, 0, 16, 16, &ds, &dt) && ds == 5 && dt == 0);
+	CHECK(!lp_coords(-1, 5, 0, 0, 16, 16, &ds, &dt) && !lp_coords(5, -1, 0, 0, 16, 16, &ds, &dt));
 	/* upper edge, positive end 80: 80.5 and 80.99 truncate to 80, ds 64 accepted; 81 refused */
-	CHECK(rm_lp_coords(80.5f, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
-	CHECK(rm_lp_coords(nextafterf(81, 0), 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
-	CHECK(!rm_lp_coords(81, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(lp_coords(80.5f, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
+	CHECK(lp_coords(nextafterf(81, 0), 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
+	CHECK(!lp_coords(81, 0, 16, -32, 64, 48, &ds, &dt));
 	/* upper edge, end 16 from texturemins -32: 16.5 truncates to 16, dt 48 accepted; 17 refused */
-	CHECK(rm_lp_coords(20, 16.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
-	CHECK(!rm_lp_coords(20, 17, 16, -32, 64, 48, &ds, &dt));
+	CHECK(lp_coords(20, 16.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
+	CHECK(!lp_coords(20, 17, 16, -32, 64, 48, &ds, &dt));
 	/* upper edge, negative end -32 (texturemins -64, extent 32): -32.5 is -32, ds 32 accepted; -31.5 is -31, refused */
-	CHECK(rm_lp_coords(-32.5f, 0, -64, 0, 32, 0, &ds, &dt) && ds == 32 && dt == 0);
-	CHECK(!rm_lp_coords(-31.5f, 0, -64, 0, 32, 0, &ds, &dt));
+	CHECK(lp_coords(-32.5f, 0, -64, 0, 32, 0, &ds, &dt) && ds == 32 && dt == 0);
+	CHECK(!lp_coords(-31.5f, 0, -64, 0, 32, 0, &ds, &dt));
 	/* the smallest texturemins: -32768.5 truncates to -32768, accepted; -32769 refused */
-	CHECK(rm_lp_coords(-32768.5f, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 0 && dt == 0);
-	CHECK(!rm_lp_coords(-32769, 0, -32768, 0, 32767, 0, &ds, &dt));
-	CHECK(rm_lp_coords(-1, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 32767 && dt == 0);
+	CHECK(lp_coords(-32768.5f, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 0 && dt == 0);
+	CHECK(!lp_coords(-32769, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(lp_coords(-1, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 32767 && dt == 0);
 
 	/* far outside each side; ds and dt untouched */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(-1e6f, 0, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(1e6f, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, -1e6f, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(20, 1e6f, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(-1e6f, 0, 16, -32, 64, 48, &ds, &dt) && !lp_coords(1e6f, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, -1e6f, 16, -32, 64, 48, &ds, &dt) && !lp_coords(20, 1e6f, 16, -32, 64, 48, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 
 	/* not finite, in either coordinate */
-	CHECK(!rm_lp_coords(NAN, 0, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(20, NAN, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(-INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, INFINITY, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, -INFINITY, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(NAN, 0, 16, -32, 64, 48, &ds, &dt) && !lp_coords(20, NAN, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(-INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, INFINITY, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, -INFINITY, 16, -32, 64, 48, &ds, &dt));
 
 	/* near and past INT_MAX with texturemins -30000, extents 0 (the wrap the security review built) */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(in, 0, -30000, 0, 0, 0, &ds, &dt) && !rm_lp_coords(0, in, 0, -30000, 0, 0, &ds, &dt));
-	CHECK(!rm_lp_coords(5e9f, 0, -30000, 0, 0, 0, &ds, &dt) && !rm_lp_coords(-in, 0, -30000, 0, 0, 0, &ds, &dt));
+	CHECK(!lp_coords(in, 0, -30000, 0, 0, 0, &ds, &dt) && !lp_coords(0, in, 0, -30000, 0, 0, &ds, &dt));
+	CHECK(!lp_coords(5e9f, 0, -30000, 0, 0, 0, &ds, &dt) && !lp_coords(-in, 0, -30000, 0, 0, 0, &ds, &dt));
 	/* 2^31 does not fit an int, -2^31 does (and is below texturemins); either refused */
-	CHECK(!rm_lp_coords(2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
-	CHECK(!rm_lp_coords(-2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
-	CHECK(!rm_lp_coords(0, 2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
-	CHECK(!rm_lp_coords(0, -2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
-	CHECK(!rm_lp_coords(-3e9f, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(!lp_coords(2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(!lp_coords(-2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(!lp_coords(0, 2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
+	CHECK(!lp_coords(0, -2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
+	CHECK(!lp_coords(-3e9f, 0, -32768, 0, 32767, 0, &ds, &dt));
 	/* finite but past any integer type */
-	CHECK(!rm_lp_coords(1e30f, 0, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(-1e30f, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, 1e30f, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(20, -1e30f, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(1e30f, 0, 16, -32, 64, 48, &ds, &dt) && !lp_coords(-1e30f, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, 1e30f, 16, -32, 64, 48, &ds, &dt) && !lp_coords(20, -1e30f, 16, -32, 64, 48, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 
 	/* a negative extent holds no point */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(16, 0, 16, 0, -1, 0, &ds, &dt) && !rm_lp_coords(16, 0, 16, 0, 0, -1, &ds, &dt));
+	CHECK(!lp_coords(16, 0, 16, 0, -1, 0, &ds, &dt) && !lp_coords(16, 0, 16, 0, 0, -1, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 
 	/*
@@ -2641,7 +2639,7 @@ test_lp_coords(void)
 		int r, g;
 
 		ds = dt = gds = gdt = -1;
-		r = rm_lp_coords(s, t, smin, tmin, sext, text, &ds, &dt);
+		r = lp_coords(s, t, smin, tmin, sext, text, &ds, &dt);
 		g = gl1_lp_coords((int)s, (int)t, smin, tmin, sext, text, &gds, &gdt);
 
 		if ((r != g) || (r && ((ds != gds) || (dt != gdt))))
@@ -3267,8 +3265,8 @@ ref_subdivide(int numverts, float *verts, const float *vec0, const float *vec1)
 	float total[3];
 	float total_s, total_t;
 
-	mins[0] = mins[1] = mins[2] = 9999;
-	maxs[0] = maxs[1] = maxs[2] = -9999;
+	mins[0] = mins[1] = mins[2] = FLT_MAX;
+	maxs[0] = maxs[1] = maxs[2] = -FLT_MAX;
 	v = verts;
 
 	for (i = 0; i < numverts; i++)
@@ -3392,6 +3390,115 @@ static float sub_out[RM_WARP_MAX_OUT * RM_WARP_FLOATS];
 static unsigned sub_len[RM_WARP_MAX_POLYS];
 
 /*
+ * Faces of 3 to 8 corners between 9999 units and the bound, from a fixed
+ * seed: a regular polygon in a plane of any direction, 16 to 2^24 units
+ * across, wholly beyond 9999 units on an axis. The cut ends for each: it
+ * gives pieces inside the caps, none wider than a cell of the grid and the
+ * 16 units that are not worth a cut (2 more for what a float rounds away out
+ * there) and none outside the face, or it refuses the face with no piece.
+ */
+static void
+test_warp_far_random(void)
+{
+	static const float v0[3] = { 1, 0, 0 }, v1[3] = { 0, 1, 0 };
+	int face, bad = 0, cut = 0, refused = 0;
+
+	lp_rand_state = 0x1b873593u;
+
+	for (face = 0; face < 240; face++)
+	{
+		float verts[8 * 3], lo[3], hi[3];
+		double at[3], u[3], v[3], radius = 0, len, dot;
+		int n = 3 + (int)(lp_rand() % 6), far, i, j, r;
+		const float *o = sub_out;
+		unsigned long nv = 7, sum = 0;
+		unsigned np = 7, k;
+
+		do
+		{
+			/* two directions at right angles, the size as a power of 2, and a middle that keeps the corners in the bound */
+			for (len = dot = 0, j = 0; j < 3; j++)
+			{
+				u[j] = (double)(lp_rand() % 2001) - 1000 + 0.5;
+				v[j] = (double)(lp_rand() % 2001) - 1000 + 0.5;
+				len += u[j] * u[j];
+				dot += u[j] * v[j];
+			}
+
+			for (j = 0; j < 3; j++)
+			{
+				v[j] -= u[j] * dot / len;
+			}
+
+			len = sqrt(len);
+			dot = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+			radius = pow(2, 3 + (lp_rand() % 2001) * 0.01);
+
+			for (j = 0; j < 3; j++)
+			{
+				u[j] /= len;
+				v[j] /= dot;
+				at[j] = ((lp_rand() % 200001) * 1e-5 - 1) * (RM_WARP_COORD_MAX - 1 - radius);
+			}
+
+			for (i = 0; i < n; i++)
+			{
+				for (j = 0; j < 3; j++)
+				{
+					verts[i * 3 + j] = (float)(at[j] + radius * (u[j] * cos(i * 2 * M_PI / n) + v[j] * sin(i * 2 * M_PI / n)));
+					lo[j] = (!i || (verts[i * 3 + j] < lo[j])) ? verts[i * 3 + j] : lo[j];
+					hi[j] = (!i || (verts[i * 3 + j] > hi[j])) ? verts[i * 3 + j] : hi[j];
+				}
+			}
+
+			for (far = 0, j = 0; j < 3; j++)
+			{
+				far |= (lo[j] > 9999) || (hi[j] < -9999);
+			}
+		}
+		while (!far);
+
+		r = rm_warp_subdivide(verts, n, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv);
+
+		if (!r)
+		{
+			bad += np || nv;
+			refused++;
+			continue;
+		}
+
+		bad += (np < 1) || (np > RM_WARP_MAX_POLYS) || (nv > RM_WARP_MAX_OUT);
+		cut++;
+
+		for (k = 0; k < np; k++)
+		{
+			for (j = 0; j < 3; j++)
+			{
+				float plo = o[RM_WARP_FLOATS + j], phi = plo;
+
+				/* the corners, without the centre and the closing one */
+				for (i = 1; i < (int)sub_len[k] - 1; i++)
+				{
+					plo = (o[i * RM_WARP_FLOATS + j] < plo) ? o[i * RM_WARP_FLOATS + j] : plo;
+					phi = (o[i * RM_WARP_FLOATS + j] > phi) ? o[i * RM_WARP_FLOATS + j] : phi;
+				}
+
+				bad += (phi - plo > 82) || (plo < lo[j] - 2) || (phi > hi[j] + 2);
+			}
+
+			o += sub_len[k] * RM_WARP_FLOATS;
+			sum += sub_len[k];
+		}
+
+		bad += sum != nv;
+	}
+
+	CHECK(bad == 0);
+	/* both outcomes come up often enough to mean something */
+	CHECK((cut > 60) && (refused > 60));
+}
+
+/*
  * The subdivision of a 128 by 128 square, worked by hand (cut at x = 64,
  * then each half at y = 64: four pieces of six vertices, the first the
  * x >= 64, y >= 64 corner), the pieces that are not cut, the refusals
@@ -3476,13 +3583,60 @@ test_warp_subdivide(void)
 		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
 		bad[4] = INFINITY;
 		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
-		/* exactly the bound is taken */
 		bad[4] = 9999.0f;
 		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv) == 1 && np > 100);
-		bad[4] = 10000.0f;
-		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
-		bad[4] = -10000.0f;
-		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
+	}
+
+	/*
+	 * the square moved along one axis, wholly beyond 9999 units and up to the bound itself, is cut
+	 * into the same four pieces (FIX477): bounds that start at 9999 would cut it at one place for
+	 * ever. The next square past the bound, which would still be cut, is refused.
+	 */
+	{
+		static const float far[] = { 10048, -10240, 65536, -65536, RM_WARP_COORD_MAX - 128, 128 - RM_WARP_COORD_MAX };
+		static float near[24 * RM_WARP_FLOATS];
+		float moved[12];
+		int axis, k;
+
+		CHECK(rm_warp_subdivide(sq, 4, v0, v1, near, 24, sub_len, 4, &np, &nv) == 1);
+
+		for (k = 0; k < (int)(sizeof(far) / sizeof(far[0])); k++)
+		{
+			for (axis = 0; axis < 3; axis++)
+			{
+				/* the square spans 0 .. 128 on two axes: below 0 its far edge is the one at the bound */
+				float by = far[k] - (((far[k] < 0) && (axis < 2)) ? 128 : 0);
+
+				memcpy(moved, sq, sizeof(moved));
+
+				for (i = 0; i < 4; i++)
+				{
+					moved[i * 3 + axis] += by;
+				}
+
+				CHECK(rm_warp_subdivide(moved, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 1);
+				ok = (np == 4) && (nv == 24);
+
+				for (i = 0; ok && (i < 24 * RM_WARP_FLOATS); i++)
+				{
+					int on = (i % RM_WARP_FLOATS == axis) || ((axis < 2) && (i % RM_WARP_FLOATS == 3 + axis));
+
+					/* the centre is a mean of sums, which a float rounds out there; the corners are exact */
+					ok = (i / RM_WARP_FLOATS % 6 == 0) || (sub_out[i] == near[i] + (on ? by : 0));
+				}
+
+				CHECK(ok);
+			}
+		}
+
+		memcpy(moved, sq, sizeof(moved));
+
+		for (i = 0; i < 4; i++)
+		{
+			moved[i * 3] += RM_WARP_COORD_MAX;
+		}
+
+		CHECK(rm_warp_subdivide(moved, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0 && np == 0 && nv == 0);
 	}
 
 	/* the caps: the vertices (24 fit, 23 do not), the pieces (4 fit, 3 do not) */
@@ -3505,6 +3659,35 @@ test_warp_subdivide(void)
 
 			CHECK(rm_warp_subdivide(map, 4, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv) == 1);
 			CHECK(np == 128 * 128 && nv == 128 * 128 * 6);
+		}
+
+		/* its 313 by 313 pieces are less than these buffers hold, but more than RM_WARP_MAX_CALLS lets it cut */
+		{
+			static float out[100000 * 6 * RM_WARP_FLOATS];
+			static unsigned len[100000];
+
+			np = 7;
+			nv = 7;
+			CHECK(rm_warp_subdivide(huge, 4, v0, v1, out, 100000 * 6, len, 100000, &np, &nv) == 0 && np == 0 && nv == 0);
+		}
+	}
+
+	/* the largest faces there are, the corners at the bound on both sides: the cut ends at the caps, with no piece */
+	{
+		static const float b = RM_WARP_COORD_MAX;
+		const float largest[4][12] = {
+			{ -b, -b, 0, b, -b, 0, b, b, 0, -b, b, 0 },
+			{ -b, 0, -b, b, 0, -b, b, 0, b, -b, 0, b },
+			{ 0, -b, -b, 0, b, -b, 0, b, b, 0, -b, b },
+			{ -b, -b, -b, b, -b, -b, b, b, b, -b, b, b },   /* across the whole cube */
+		};
+
+		for (i = 0; i < 4; i++)
+		{
+			np = 7;
+			nv = 7;
+			CHECK(rm_warp_subdivide(largest[i], 4, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv) == 0);
+			CHECK(np == 0 && nv == 0);
 		}
 	}
 
@@ -4448,7 +4631,8 @@ test_alias_lerp(void)
 	CHECK(RF_DEPTHHACK == RM_RF_DEPTHHACK && RF_TRANSLUCENT == RM_RF_TRANSLUCENT && RF_GLOW == RM_RF_GLOW);
 	CHECK(RF_SHELL_RED == RM_RF_SHELL_RED && RF_SHELL_GREEN == RM_RF_SHELL_GREEN && RF_SHELL_BLUE == RM_RF_SHELL_BLUE);
 	CHECK(RF_IR_VISIBLE == RM_RF_IR_VISIBLE && RF_SHELL_DOUBLE == RM_RF_SHELL_DOUBLE);
-	CHECK(RF_SHELL_HALF_DAM == RM_RF_SHELL_HALF_DAM && RDF_IRGOGGLES == RM_RDF_IRGOGGLES);
+	CHECK(RF_SHELL_HALF_DAM == RM_RF_SHELL_HALF_DAM && RDF_IRGOGGLES == RM_RDF_IRGOGGLES &&
+		RDF_NOWORLDMODEL == RM_RDF_NOWORLDMODEL);
 	CHECK(POWERSUIT_SCALE == RM_POWERSUIT_SCALE && MAX_VERTS == RM_MD2_MAX_VERTS && MAX_MD2SKINS == RM_MD2_MAX_SKINS);
 	CHECK(MAX_SKINNAME == RM_MD2_SKINNAME && MAX_LBM_HEIGHT == RM_MD2_MAX_SKINHEIGHT && ALIAS_VERSION == RM_MD2_VERSION);
 	CHECK(IDALIASHEADER == RM_MD2_IDENT && IDSPRITEHEADER == RM_SP2_IDENT && SPRITE_VERSION == RM_SP2_VERSION);
@@ -5666,6 +5850,45 @@ test_weapon(void)
 	}
 }
 
+/* room of the ring held for a later draw (FIX357): at the limit and one over, what the others then find, and given back */
+static void
+test_ring_hold(void)
+{
+	mtl_ring_t r;
+	size_t held = 0;
+
+	r.size = 4096;
+	r.used = 0;
+	CHECK(!rm_ring_hold(&r, &held, 3073, 1024) && (held == 0) && (r.size == 4096));
+	CHECK(rm_ring_hold(&r, &held, 3072, 1024) && (held == 3072) && (r.size == 1024) && (r.used == 0));
+	/* the others have what was kept, and no more */
+	CHECK((mtl_ring_alloc(&r, 1) == 0) && (mtl_ring_alloc(&r, 769) == -1) && (mtl_ring_alloc(&r, 768) == 256));
+	CHECK(!rm_ring_hold(&r, &held, 256, 0));
+	rm_ring_release(&r, &held, 3072);
+	CHECK((held == 0) && (r.size == 4096) && (mtl_ring_alloc(&r, 3072) == 1024));
+
+	/* the next region starts on the alignment, so a byte in use costs 256, and a hold is in whole steps of them */
+	r.size = 4096;
+	r.used = 1;
+	CHECK(!rm_ring_hold(&r, &held, 3584, 257));
+	CHECK(!rm_ring_hold(&r, &held, 3841, 0) && rm_ring_hold(&r, &held, 3585, 0) && (held == 3840) && (r.size == 256));
+	/* more than is held gives back what is held, never a ring over its size */
+	rm_ring_release(&r, &held, (size_t)-1);
+	CHECK((held == 0) && (r.size == 4096));
+	rm_ring_release(&r, &held, 256);
+	CHECK((held == 0) && (r.size == 4096));
+
+	/* no wrap: a size no ring has, a keep over the ring, a ring that is full */
+	CHECK(!rm_ring_hold(&r, &held, (size_t)-1, 0) && !rm_ring_hold(&r, &held, 1, (size_t)-1) && !rm_ring_hold(&r, &held, 0, 0));
+	r.used = 4096;
+	CHECK(!rm_ring_hold(&r, &held, 1, 0) && (held == 0));
+	r.size = 4000;
+	r.used = 3900;
+	CHECK(!rm_ring_hold(&r, &held, 1, 0) && (held == 0));
+	/* over twice what the rest of a frame was measured to take (docs/runbook/FIX357.md), in whole regions */
+	CHECK(RMB_RING_KEEP % MTL_RING_ALIGN == 0 && RMB_RING_KEEP < RMB_RING_BYTES && RMB_RING_KEEP >= (2u << 20));
+}
+
 /* the per-entity regions of the frame ring: the layout of two models, and the oversized counts refused */
 static void
 test_alias_region(void)
@@ -5901,18 +6124,26 @@ test_md2_check(void)
 	put32(m, IDSPRITEHEADER);
 	CHECK(!rm_md2_check(m, MD2_LEN, &in));
 
+	/* what the loader refuses since FIX3 (a stream it cannot walk, a vertex or st index out of range): refused by both */
+#define MD2_BOTH(off, val) \
+	do { memcpy(m, b, MD2_LEN); put32(m + (off), (val)); CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in)); } while (0)
+	MD2_BOTH(260, 2);                   /* a strip of 2: the loader's walk then reads a coordinate as a count */
+	MD2_BOTH(260, -2);
+	MD2_BOTH(260, 1);
+	MD2_BOTH(260, 7);                   /* past the stream */
+	MD2_BOTH(260, 0x7fffffff);
+	MD2_BOTH(260, -0x7fffffff - 1);
+	MD2_BOTH(260 + 12, 4);              /* a vertex index past num_xyz */
+	MD2_BOTH(260 + 12, -1);
+	MD2_BOTH(260 + 4 * 23, 5);          /* no terminating 0 */
+	MD2_BOTH(136, 4);                   /* a triangle's vertex index past num_xyz */
+	MD2_BOTH(136, 0xffff);              /* ... and -1 */
+	MD2_BOTH(140, 0x10000);             /* its st index past num_st */
+#undef MD2_BOTH
+
 	/* what the loader passes and gl1's draw trusts: each refused here */
 #define MD2_CASE(off, val, store) \
 	do { memcpy(m, b, MD2_LEN); store(m + (off), (val)); CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in)); } while (0)
-	MD2_CASE(260, 2, put32);            /* a strip of 2 */
-	MD2_CASE(260, -2, put32);
-	MD2_CASE(260, 1, put32);
-	MD2_CASE(260, 7, put32);            /* past the stream */
-	MD2_CASE(260, 0x7fffffff, put32);
-	MD2_CASE(260, -0x7fffffff - 1, put32);
-	MD2_CASE(260 + 12, 4, put32);       /* a vertex index past num_xyz */
-	MD2_CASE(260 + 12, -1, put32);
-	MD2_CASE(260 + 4 * 23, 5, put32);   /* no terminating 0 */
 	MD2_CASE(260 + 4, NAN, putf);       /* a texture coordinate that is not finite */
 	MD2_CASE(260 + 8, INFINITY, putf);
 	MD2_CASE(148, NAN, putf);           /* a frame's scale or translate */
@@ -6256,26 +6487,26 @@ test_md2_regions(void)
 	put32(f + 4 * 11, 68);
 	CHECK(rm_md2_check(f, MD2_SK40_LEN, &in) && md2_loads(f, MD2_SK40_LEN));
 
-	/* regions over each other that every other check passes and the loader loads: refused */
+	/* regions over each other that every other check passes: both refuse them (the loader since FIX412) */
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 12, 144);             /* st over the tris' last 4 bytes */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 13, 134);             /* tris over the st's last 2 bytes */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 11, 260);             /* the skin name read from the commands */
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	memmove(m + 152, b + 148, 112);     /* the frames 4 bytes later, the last vertex over the first command */
 	put32(m + 260, 3);
 	put32(m + 4 * 14, 152);
-	CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
+	CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in));
 	memcpy(m, b, MD2_LEN);
 	put32(m + 4 * 15, 256);             /* ... and the commands 4 bytes earlier: they still parse, over the frames */
 	memmove(m + 256, b + 260, 96);
 	put32(m + 4 * 16, 352);
-	CHECK(md2_loads(m, 352) && !rm_md2_check(m, 352, &in));
+	CHECK(!md2_loads(m, 352) && !rm_md2_check(m, 352, &in));
 	/* touching is not overlapping: the base model's st ends where its tris begin, its frames end where the commands begin */
 	CHECK(rm_md2_check(b, MD2_LEN, &in));
 	/* no skins: an empty region shares no byte, wherever it is past the header; below it, refused */
@@ -8670,17 +8901,21 @@ test_hdr(void)
 	CHECK(rm_hdr_fx_note(RM_FMT_RGBA16F) == 3);   /* RM_FX_NOTE_HDR */
 	CHECK(rm_hdr_fx_note(RM_FMT_BGRA8) == 1);     /* RM_FX_NOTE_UNMADE */
 
-	CHECK(rm_hdr_info_format(RM_FMT_RGBA16F, "kCGColorSpaceExtendedLinearSRGB", 1, 2.5f, 16.0f, line, sizeof(line)));
+	CHECK(rm_hdr_info_format(RM_FMT_RGBA16F, "kCGColorSpaceExtendedLinearSRGB", 1, 2.5f, 16.0f, 4.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: layer RGBA16Float, colour space kCGColorSpaceExtendedLinearSRGB, "
-			"extended dynamic range on; headroom 2.50 now, 16.00 potential"));
-	CHECK(rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, -1.0f, NAN, line, sizeof(line)));
+			"extended dynamic range on; headroom 2.50 now, 16.00 potential, reference 4.00"));
+	CHECK(rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, -1.0f, NAN, -1.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: layer BGRA8Unorm, colour space none, extended dynamic range off; "
-			"headroom unavailable now, unavailable potential"));
-	CHECK(rm_hdr_info_format(552, "", 0, INFINITY, 1.0f, line, sizeof(line)));
+			"headroom unavailable now, unavailable potential, reference unavailable"));
+	CHECK(rm_hdr_info_format(552, "", 0, INFINITY, 1.0f, 0.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: layer pixel format 552, colour space none, extended dynamic range off; "
-			"headroom unavailable now, 1.00 potential"));
-	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, small, sizeof(small)) && small[0] == '\0');
-	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, small, 0));
+			"headroom unavailable now, 1.00 potential, reference none"));
+	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, 0.0f, small, sizeof(small)) && small[0] == '\0');
+	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, 0.0f, small, 0));
+	/* the largest reading the take gives (RM_HDR_HEADROOM_MAX) fits the line, three times */
+	CHECK(rm_hdr_info_format(RM_FMT_RGBA16F, "kCGColorSpaceExtendedLinearSRGB", 1, RM_HDR_HEADROOM_MAX,
+			RM_HDR_HEADROOM_MAX, RM_HDR_HEADROOM_MAX, line, sizeof(line)));
+	CHECK(strstr(line, "; headroom 1024.00 now, 1024.00 potential, reference 1024.00") != NULL);
 
 	/* the decode: 0 and 1 fixed, the linear toe, the 2.4 segment, past 1.0, sign kept, monotonic */
 	CHECK(mtl_hdr_linear(0.0f) == 0.0f);
@@ -8879,6 +9114,15 @@ test_hdr_tonemap(void)
 	CHECK(!strcmp(line, "ref_metal: hdr: on (r_hdr 1), peak 2.00 (r_hdr_peak 2.00, display 3.20 now, unavailable potential)"));
 	CHECK(rm_hdr_report(1, 4.0f, 1.0f, 1.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: this display reports no extended range"));
+	CHECK(rm_hdr_report(1, 4.0f, 1.0f, -1.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: this display reports no extended range"));
+	/*
+	 * HD1: a display with potential headroom whose headroom now is still 1.0
+	 * (macOS raises it once an EDR layer is on screen, a frame or more after
+	 * the switch) has extended range: the line gives the peak in force now
+	 */
+	CHECK(rm_hdr_report(1, 4.0f, 1.0f, 2.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on (r_hdr 1), peak 1.00 (r_hdr_peak 4.00, display 1.00 now, 2.00 potential)"));
 	CHECK(rm_hdr_report(1, 4.0f, -1.0f, -1.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: the display's headroom is unavailable"));
 	CHECK(rm_hdr_report(1, 4.0f, NAN, 16.0f, line, sizeof(line)));
@@ -8894,6 +9138,24 @@ test_hdr_tonemap(void)
 	CHECK(rm_hdr_peak_line(40.0f, 3.2f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: peak 3.20 in force (r_hdr_peak 40.00, headroom 3.20)"));
 	CHECK(!rm_hdr_peak_line(4.0f, 3.2f, small, sizeof(small)) && small[0] == '\0');
+
+	/*
+	 * FIX259: the potential headroom a display reports (UIScreen on iOS) as r_hdr_headroom's text: a
+	 * reading above 1 is published as it is (the menu turns HDR on), exactly 1 as 1 (greyed, no extended
+	 * range), none, below 0 or not finite as -1 (greyed, unavailable)
+	 */
+	CHECK(rm_hdr_headroom_value(2.0f) == 2.0f);
+	CHECK(rm_hdr_headroom_value(1.0f) == 1.0f);
+	CHECK(rm_hdr_headroom_value(0.0f) == 0.0f);
+	CHECK(rm_hdr_headroom_value(-1.0f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-0.5f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(NAN) == -1.0f);
+	CHECK(rm_hdr_headroom_value(INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_text(3.2f, line, sizeof(line)) && !strcmp(line, "3.2"));
+	CHECK(rm_hdr_headroom_text(1.0f, line, sizeof(line)) && !strcmp(line, "1"));
+	CHECK(rm_hdr_headroom_text(NAN, line, sizeof(line)) && !strcmp(line, "-1"));
+	CHECK(!rm_hdr_headroom_text(3.2f, small, 3) && small[0] == '\0');
 
 	/* metal_hdr_probe: float16 from its bits, and its line */
 	CHECK(rm_hdr_half(0x3c00) == 1.0f);
@@ -9023,12 +9285,63 @@ test_hdr_tonemap(void)
 	}
 }
 
+/*
+ * TASK196 (HD1): the screen's readings as rmb_hdr_read takes them
+ * (rm_hdr_headroom_take): no screen, or a value that is not finite or is
+ * below 0, is unavailable (-1); a headroom below 1.0 is 1.0, SDR white,
+ * no extended range; a reference below 1.0 is 0, none; a value above
+ * RM_HDR_HEADROOM_MAX is held to it; the headroom now is never above the
+ * potential. A potential of 1.0 reaches r_hdr_headroom as "1" (the
+ * menu's "no extended range") and leaves the peak in force at 1.0.
+ */
+static void
+test_hdr_headroom(void)
+{
+	char buf[32];
+	float n, p, r;
+
+	CHECK(RM_HDR_HEADROOM_MAX == 1024.0f);
+
+	rm_hdr_headroom_take(0, 2.0, 4.0, 3.0, &n, &p, &r);   /* no screen */
+	CHECK(n == -1.0f && p == -1.0f && r == -1.0f);
+	rm_hdr_headroom_take(1, 1.0, 1.0, 0.0, &n, &p, &r);   /* an SDR display: no EDR, no reference mode */
+	CHECK(n == 1.0f && p == 1.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 1.0, 2.0, 0.0, &n, &p, &r);   /* EDR to spare, none in use now */
+	CHECK(n == 1.0f && p == 2.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 1.6, 2.0, 0.0, &n, &p, &r);
+	CHECK(n == 1.6f && p == 2.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 16.0, 16.0, 16.0, &n, &p, &r);
+	CHECK(n == 16.0f && p == 16.0f && r == 16.0f);
+	rm_hdr_headroom_take(1, 3.0, 1.0, 0.0, &n, &p, &r);   /* now above a potential of 1.0: no EDR */
+	CHECK(n == 1.0f && p == 1.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 5.0, 4.0, 2.0, &n, &p, &r);
+	CHECK(n == 4.0f && p == 4.0f && r == 2.0f);
+	rm_hdr_headroom_take(1, NAN, 2.0, NAN, &n, &p, &r);
+	CHECK(n == -1.0f && p == 2.0f && r == -1.0f);
+	rm_hdr_headroom_take(1, 2.0, NAN, INFINITY, &n, &p, &r);   /* now kept when the potential is unavailable */
+	CHECK(n == 2.0f && p == -1.0f && r == -1.0f);
+	rm_hdr_headroom_take(1, -0.5, -INFINITY, -1.0, &n, &p, &r);
+	CHECK(n == -1.0f && p == -1.0f && r == -1.0f);
+	rm_hdr_headroom_take(1, 0.25, 0.0, 0.5, &n, &p, &r);   /* below white: SDR white; a reference below 1.0: none */
+	CHECK(n == 1.0f && p == 1.0f && r == 0.0f);
+	rm_hdr_headroom_take(1, 1e300, 1e300, 1e300, &n, &p, &r);   /* finite as a double, past a float */
+	CHECK(n == RM_HDR_HEADROOM_MAX && p == RM_HDR_HEADROOM_MAX && r == RM_HDR_HEADROOM_MAX);
+
+	/* a potential of 1.0 is "1" in r_hdr_headroom (R_HdrHeadroomReport's %g), and the peak in force is 1.0 */
+	rm_hdr_headroom_take(1, 1.0, 1.0, 0.0, &n, &p, &r);
+	snprintf(buf, sizeof(buf), "%g", (double)p);
+	CHECK(!strcmp(buf, "1") && mtl_hdr_peak(4.0f, n) == 1.0f);
+	rm_hdr_headroom_take(1, 1.6, 2.0, 0.0, &n, &p, &r);
+	CHECK(mtl_hdr_peak(4.0f, n) == 1.6f && mtl_hdr_peak(1.25f, n) == 1.25f);
+}
+
 int
 main(void)
 {
 	test_colorspace_mode();
 	test_hdr();
 	test_hdr_tonemap();
+	test_hdr_headroom();
 	test_frames_drain();
 	test_present_drain();
 	test_readback();
@@ -9089,7 +9402,7 @@ main(void)
 	test_world_line();
 	test_surface_extents();
 	test_lm_size();
-	test_lm_samples();
+	test_lm_nummaps();
 	test_lp_coords();
 	test_dlights();
 	test_lm_alloc();
@@ -9102,6 +9415,7 @@ main(void)
 	test_lm_line();
 	test_warp_arith();
 	test_warp_subdivide();
+	test_warp_far_random();
 	test_sky();
 	test_trans();
 	test_alias_lerp();
@@ -9109,6 +9423,7 @@ main(void)
 	test_alias_emit();
 	test_alias_cull();
 	test_weapon();
+	test_ring_hold();
 	test_alias_region();
 	test_md2_check();
 	test_md2_regions();

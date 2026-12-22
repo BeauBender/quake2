@@ -73,10 +73,14 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 	int	row, col, v, iscale, sscale, width, height;
 	int	ustart, uend;
 
-	iscale = (int) scale;
-
-	if (iscale < 1)
+	/* a scale that is NaN, infinite or too large for the integer
+	   arithmetic below is refused before (int)scale, which is
+	   undefined for them (FIX281); the console and menu scales
+	   are clamped to the screen long before this bound */
+	if (!(scale >= 1.0f && scale <= 4096.0f))
 		return;
+
+	iscale = (int) scale;
 
 	c &= 255;
 
@@ -86,7 +90,13 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 	if (y <= -8)
 		return;	// totally off screen
 
-	if ( ( y + 8 ) > vid_buffer_height )	// status text was missing in sw...
+	if (y > vid_buffer_height - 8)	// status text was missing in sw...
+		return;
+
+	/* a character wholly left or right of the buffer is refused
+	   before any column arithmetic, so neither -x nor x + 8 * iscale
+	   can wrap for an x near the integer limits (FIX63) */
+	if (x >= vid_buffer_width || (long long)x <= -8LL * iscale)
 		return;
 
 	row = c>>4;
@@ -113,7 +123,7 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 	   never written into the next row or past the buffer */
 	ustart = (x < 0) ? -x : 0;
 	uend = 8 * iscale;
-	if (x + uend > vid_buffer_width)
+	if (uend > vid_buffer_width - x)
 		uend = vid_buffer_width - x;
 	if (ustart >= uend)
 		return;
@@ -131,12 +141,27 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 
 	drawline = drawline * scale;
 
+	/* the test above counts glyph rows at the integer scale, but
+	   8 * scale rows are drawn: at a fractional scale they can pass
+	   the buffer's last row, so the rows drawn stop there (FIX63) */
+	if (drawline > vid_buffer_height - y)
+	{
+		drawline = vid_buffer_height - y;
+	}
+
 	for (v=0 ; v < drawline; v++, dest += vid_buffer_width)
 	{
 		int f, fstep, u;
-		int sv = v * height / (iscale * draw_chars->asset_height);
+		/* the source row from the scale the glyph is drawn at, not
+		   from its integer part, which read rows of the cell below
+		   at a fractional scale (FIX281). v is below the glyph rows
+		   left times scale, so the row is below those rows times
+		   sscale: it never leaves the cell */
+		int sv = (int)((double)v * sscale / scale);
 		source = pic_pixels + sv * width;
-		fstep = (width << SHIFT16XYZ) / (scale * draw_chars->asset_width);
+		/* the width in 64 bits: from 32768 on, shifted, it passes
+		   INT_MAX (FIX470) */
+		fstep = ((long long)width << SHIFT16XYZ) / (scale * draw_chars->asset_width);
 		f = ustart * fstep;
 		for (u = ustart; u < uend; u++)
 		{
@@ -171,6 +196,39 @@ RE_Draw_GetPicSize (int *w, int *h, const char *name)
 
 /*
 =============
+RE_Draw_SourceRow
+
+The picture's row that row v (0 to h - 1) of a picture drawn h rows high
+shows. The product is taken in 64 bits: it passes INT_MAX with most of a
+tall picture above the buffer, and for a frame of millions of rows that is
+stretched to the window and wholly on it; wrapped, it gave a row outside
+the picture (FIX462). The row itself is below pic_height.
+=============
+*/
+static int
+RE_Draw_SourceRow(int v, int pic_height, int h)
+{
+	return (int)((long long)v * pic_height / h);
+}
+
+/*
+=============
+RE_Draw_ColumnStep
+
+The 16.16 step from column to column of a picture pic_width wide drawn w
+wide, in 64 bits, as the position that sums it must be: from 32768 pixels
+on, pic_width << 16 passes INT_MAX (FIX470). u is below w, so u * step is
+below pic_width << 16 and every column u * step >> 16 is inside the row.
+=============
+*/
+static long long
+RE_Draw_ColumnStep(int pic_width, int w)
+{
+	return ((long long)pic_width << SHIFT16XYZ) / w;
+}
+
+/*
+=============
 RE_Draw_StretchPicImplementation
 =============
 */
@@ -184,9 +242,20 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 	int		pic_height, pic_width;
 	byte	*pic_pixels;
 
+	/* a picture with no area draws nothing: every path below divides
+	   by w or h, and a zero width with a positive height would divide
+	   by zero (FIX40) */
+	if (w <= 0 || h <= 0)
+	{
+		return;
+	}
+
+	/* the bounds are compared without adding: x + w and y + h wrap
+	   for a size near INT_MAX (FIX284). w and h are positive here, so
+	   vid_buffer_height - h cannot wrap, and x is not negative */
 	if ((x < 0) ||
-		(x + w > vid_buffer_width) ||
-		(y + h > vid_buffer_height))
+		(w > vid_buffer_width - x) ||
+		(y > vid_buffer_height - h))
 	{
 		Com_Printf("%s: bad coordinates %dx%d[%dx%d]",
 			__func__, x, y, w, h);
@@ -199,6 +268,13 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 	height = h;
 	if (y < 0)
 	{
+		/* a picture wholly above the buffer has no visible row, and
+		   -y would overflow for INT_MIN (FIX284) */
+		if (y <= -h)
+		{
+			return;
+		}
+
 		skip = -y;
 		height += y;
 		y = 0;
@@ -212,6 +288,13 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 	pic_width = w;
 	pic_pixels = Get_BestImageSize(pic, &pic_width, &pic_height);
 
+	/* and so does a picture with no pixels: its height is divided
+	   by below (FIX40) */
+	if (pic_width <= 0 || pic_height <= 0)
+	{
+		return;
+	}
+
 	if (!pic->transparent)
 	{
 		if (w == pic_width)
@@ -220,7 +303,7 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
-				int sv = (skip + v) * pic_height / h;
+				int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 				memcpy (dest, pic_pixels + sv*pic_width, w);
 			}
 		}
@@ -233,11 +316,12 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
-				int f, fstep, u;
-				int sv = (skip + v) * pic_height/h;
+				long long f, fstep;
+				int u;
+				int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 				source = pic_pixels + sv*pic_width;
 				f = 0;
-				fstep = (pic_width << SHIFT16XYZ) / w;
+				fstep = RE_Draw_ColumnStep(pic_width, w);
 				for (u=0 ; u<w ; u++)
 				{
 					dest[u] = source[f>>16];
@@ -270,7 +354,11 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 		{
 			int v;
 
-			for (v = 0; v < pic_height; v++)
+			/* the rows above the buffer are skipped, as in every
+			   other path (FIX284) */
+			source += skip * pic_width;
+
+			for (v = 0; v < height; v++)
 			{
 				int u;
 
@@ -289,11 +377,12 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
-				int f, fstep, u;
-				int sv = (skip + v) * pic_height/h;
+				long long f, fstep;
+				int u;
+				int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 				source = pic_pixels + sv*pic_width;
 				f = 0;
-				fstep = (pic_width << SHIFT16XYZ) / w;
+				fstep = RE_Draw_ColumnStep(pic_width, w);
 				for (u=0 ; u<w ; u++)
 				{
 					if (source[f>>16] != TRANSPARENT_COLOR)
@@ -336,6 +425,14 @@ RE_Draw_StretchRaw(int x, int y, int w, int h, int cols, int rows, const byte *d
 {
 	byte *image_scaled;
 	image_t pic = {0};
+
+	/* a frame with no pixels draws nothing: a negative side would size
+	   the scaled buffer from a negative product (FIX40). A rectangle
+	   with no area is RE_Draw_StretchPicImplementation()'s to refuse */
+	if (cols <= 0 || rows <= 0)
+	{
+		return;
+	}
 
 	// we have only one image size
 	pic.mip_levels = 1;
@@ -417,6 +514,7 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 	byte *pic_pixels;
 	pixel_t *dest;
 	int v, u;
+	int height, skip;
 
 	pic = R_FindPic(name, (findimage_t)R_FindImage);
 	if (!pic)
@@ -438,9 +536,18 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 	w = (int)(scale * pic->asset_width);
 	h = (int)(scale * pic->asset_height);
 
+	/* a scale that leaves no area draws nothing: the loop below
+	   divides by w and h (FIX40) */
+	if (w <= 0 || h <= 0)
+	{
+		return;
+	}
+
+	/* compared without adding, as in
+	   RE_Draw_StretchPicImplementation() (FIX284) */
 	if ((x < 0) ||
-		(x + w > vid_buffer_width) ||
-		(y + h > vid_buffer_height))
+		(w > vid_buffer_width - x) ||
+		(y > vid_buffer_height - h))
 	{
 		Com_Printf("%s: bad coordinates %dx%d[%dx%d]",
 			__func__, x, y, w, h);
@@ -450,18 +557,46 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 	VID_DamageBuffer(x, y);
 	VID_DamageBuffer(x + w, y + h);
 
+	/* the rows above the buffer are skipped, as
+	   RE_Draw_StretchPicImplementation() skips them: dest below
+	   was y * vid_buffer_width above the buffer for a negative y (FIX40) */
+	height = h;
+	if (y < 0)
+	{
+		/* a picture wholly above the buffer has no visible row, and
+		   -y would overflow for INT_MIN (FIX284) */
+		if (y <= -h)
+		{
+			return;
+		}
+
+		skip = -y;
+		height += y;
+		y = 0;
+	}
+	else
+		skip = 0;
+
 	dest = vid_buffer + y * vid_buffer_width + x;
 
 	pic_width = w;
 	pic_height = h;
 	pic_pixels = Get_BestImageSize(pic, &pic_width, &pic_height);
 
-	for (v = 0; v < h; v++, dest += vid_buffer_width)
+	/* a picture with no pixels draws nothing, as in
+	   RE_Draw_StretchPicImplementation(): the rows are read from the
+	   image, and one with no pixels has none to read (FIX284) */
+	if (pic_width <= 0 || pic_height <= 0)
 	{
-		int sv = v * pic_height / h;
+		return;
+	}
+
+	for (v = 0; v < height; v++, dest += vid_buffer_width)
+	{
+		int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 		byte *source = pic_pixels + sv * pic_width;
-		int f = 0;
-		int fstep = (pic_width << SHIFT16XYZ) / w;
+		long long f = 0;
+		long long fstep = RE_Draw_ColumnStep(pic_width, w);
 
 		for (u = 0; u < w; u++)
 		{

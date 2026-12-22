@@ -145,6 +145,72 @@ TEST(cvar_noset)
 	T_CONSOLE_HAS("usage: set <variable> <value> [u / s]");
 }
 
+/* The four-argument "set" of a latched cvar (FIX103): the value waits in
+   the latch as the three-argument form's does, the flag is added and
+   CVAR_LATCH stays. Mutant: the latch branch of Cvar_Set_f removed. */
+TEST(cvar_set_flag_keeps_latch)
+{
+	static const char *const forms[] = {"a", "u", "s"};
+	static const int bits[] = {CVAR_ARCHIVE, CVAR_USERINFO, CVAR_SERVERINFO};
+	cvar_t *v;
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		v = Cvar_Get(va("t_setlatch%d", i), "d", CVAR_LATCH);
+		T_REQUIRE(v != NULL);
+
+		/* a server runs: a latched write waits for the next game */
+		Com_SetServerState(1);
+		run(va("set t_setlatch%d v %s\n", i, forms[i]));
+		Com_SetServerState(0);
+
+		T_EQ_STR(v->string, "d");
+		T_EQ_STR(v->latched_string, "v");
+		T_EQ_INT(v->flags, CVAR_LATCH | bits[i]);
+		T_CONSOLE_HAS("will be changed for next game.");
+
+		Cvar_GetLatchedVars();
+		T_EQ_STR(v->string, "v");
+		v->flags = CVAR_LATCH;  /* later tests print the info strings */
+	}
+}
+
+/* The four-argument "set" makes the three-argument form's info check
+   (FIX103), and a refused value changes neither the value nor the flags.
+   Mutants: the check removed; the cvar's own flags left out of it (the
+   info cvar). */
+TEST(cvar_set_flag_checks_info_value)
+{
+	static const char *const bad[] = {"a\\b", "a;b"};
+	cvar_t *plain = Cvar_Get("t_setinfo", "ok", CVAR_ARCHIVE);
+	cvar_t *info = Cvar_Get("t_setinfop", "ok", CVAR_SERVERINFO);
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		run(va("set t_setinfo \"%s\" u\n", bad[i]));
+		T_CONSOLE_HAS("invalid info cvar value");
+		run(va("set t_setinfo \"%s\" s\n", bad[i]));
+		T_CONSOLE_HAS("invalid info cvar value");
+		T_EQ_STR(plain->string, "ok");
+		T_EQ_INT(plain->flags, CVAR_ARCHIVE);
+
+		/* "a" asks for no info flag, but the cvar has one */
+		run(va("set t_setinfop \"%s\" a\n", bad[i]));
+		T_CONSOLE_HAS("invalid info cvar value");
+		T_EQ_STR(info->string, "ok");
+		T_EQ_INT(info->flags, CVAR_SERVERINFO);
+	}
+
+	run("set t_setinfo fine u\n");
+	T_EQ_STR(plain->string, "fine");
+	T_CHECK(plain->flags & CVAR_USERINFO);
+
+	plain->flags = 0;
+	info->flags = 0;
+}
+
 TEST(cvar_noset_registration_order)
 {
 	cvar_t *v;
@@ -535,7 +601,7 @@ TEST(cbuf_overflow_and_long_lines)
 	big[sizeof(big) - 1] = '\0';
 	t_console_reset();
 	Cbuf_AddText(big);
-	T_CONSOLE_HAS("Cbuf_AddText: overflow");
+	T_CONSOLE_HAS("No room in the command buffer, not run: xxx");
 	T_EQ_STR(run(""), "");
 
 	/* A macro expansion that grows past MAX_STRING_CHARS is discarded. */
@@ -693,4 +759,87 @@ TEST(cvar_write_refuses_unsafe_values)
 	T_EQ_STR(Cvar_VariableString("t_n_inj2"), "");
 	T_EQ_STR(Cvar_VariableString("t_w_inj"), "");
 	T_EQ_STR(Cvar_VariableString("t_w_ok"), "fine");
+}
+
+extern char retval[256]; /* cmdparser.c: what Tab returns */
+
+/* What Tab makes of two cvars whose names share n characters. */
+static void
+complete_shared(int n)
+{
+	char name[320], typed[16];
+	const char *got;
+
+	Com_sprintf(typed, sizeof(typed), "t_451_%d_", n);
+	memset(name, 'x', sizeof(name));
+	memcpy(name, typed, strlen(typed));
+	strcpy(name + n, "a");
+	Cvar_Get(name, "", 0);
+	strcpy(name + n, "b");
+	Cvar_Get(name, "", 0);
+
+	got = Cmd_CompleteCommand(typed);
+
+	if ((got != retval) || !memchr(retval, 0, sizeof(retval)))
+	{
+		t_fail(__FILE__, __LINE__, "%d shared characters: no end in the buffer", n);
+		return;
+	}
+
+	T_EQ_INT((int)strlen(got), (n < 255) ? n : 255);
+	T_CHECK(!strncmp(got, name, strlen(got)));
+}
+
+static void
+complete_child(void *arg)
+{
+	static const char *const maps[] = {"a", "b"};
+	char name[256];
+	int i;
+
+	complete_shared(20);
+	complete_shared(254);
+	complete_shared(255);
+	complete_shared(256);
+	complete_shared(302);
+
+	/* an alias and a cvar of one name, and a name that begins another */
+	run("alias t_451one x\nset t_451one 1\nset t_451two 1\nset t_451twofold 1\n");
+	T_EQ_STR(Cmd_CompleteCommand("t_451o"), "t_451one");
+	T_EQ_STR(Cmd_CompleteCommand("t_451t"), "t_451two");
+	run("set t_451twx 1\n");
+	T_EQ_STR(Cmd_CompleteCommand("t_451t"), "t_451tw");
+
+	/* map names: a file name has at most 255 characters, .bsp included */
+	memset(name, 'x', sizeof(name));
+
+	for (i = 0; i < 2; i++)
+	{
+		memcpy(name, "t_451", 5);
+		strcpy(name + 250, maps[i]);
+		t_write_file(va("data/baseq2/maps/%s.bsp", name), "", 0);
+	}
+
+	name[250] = '\0';
+	T_EQ_STR(Cmd_CompleteMapCommand("t_451"), name);
+
+	for (i = 0; i < 2; i++)
+	{
+		T_EQ_INT(remove(va("%s/data/baseq2/maps/%s%s.bsp", t_tmpdir(), name, maps[i])), 0);
+	}
+}
+
+/* Tab's text has an end inside its buffer, however much the names share
+   (FIX451): the names of cvars, which a server can create, have no bound.
+   Red before: no end from 256 shared characters up, and, under ASAN=1, a
+   read past an alias and a cvar of one name. The map names are green
+   before, by design: no name that is offered reaches the end of the buffer.
+   Mutants: the bound at sizeof(retval), the bound removed, the stop at the
+   first name's end removed (ASAN=1), the last name not compared or taken
+   for the second. */
+TEST(cmd_complete_text_has_an_end)
+{
+	char out[8192];
+
+	T_EQ_INT(t_expect_exit(complete_child, NULL, out, sizeof(out)), 0);
 }

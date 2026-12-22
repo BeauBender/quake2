@@ -32,7 +32,7 @@
  *   models but the view weapon and the viewer's own model. A sky, water
  *   or translucent triangle passes the ray (mtl_rtao_occludes, the map's
  *   per-triangle material ids). Out: the AO, R8Unorm; the light the
- *   resolve reads, RGBA16Unorm (which holds every 8-bit value exactly):
+ *   resolve reads, RGBA16Unorm (which holds every 8-bit value exactly), RGBA16Float under r_hdr 1:
  *   a world pixel's lightmap sample times the factor (the 8-bit AO
  *   clamped to [r_rt_ao_min, 1]), every other pixel's light as the
  *   raster wrote it; and the frame's counts;
@@ -73,6 +73,8 @@ struct rm_rtao_view
 	uint rays;
 	uint pad[1];
 };
+
+static_assert(sizeof(rm_rtao_view) == 128, "rm_rtao_view_t's 128 bytes");
 
 /* TASK61 slice 2: rm_rtao_rs.metal's unit takes rm_rtshadow.metal's copy of this, and none of the kernels below */
 #ifndef RM_RTAO_RS_TU
@@ -491,15 +493,6 @@ rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
 	rm_rtao_count_fallbacks(counts, fell);
 }
 
-/* rm_rttemporal.h's rm_rtt_view_t (common/mtl_rtt_math.h's mtl_rtt_view_t) */
-struct rm_rtt_view
-{
-	float alpha;
-	float move;
-	uint reset;
-	uint seq;
-};
-
 /*
  * RT7's temporal accumulation of the AO (TASK59 slice 1), after the trace
  * in the same encoder, only while r_rt_temporal is above 0: each pixel's
@@ -524,7 +517,7 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::write> hist_out [[texture(9)]],
 		constant rm_rtao_view &v [[buffer(0)]],
 		device atomic_uint *counts [[buffer(6)]],
-		constant rm_rtt_view &t [[buffer(9)]],
+		constant mtl_rtt_view_t &t [[buffer(9)]],
 		constant uint &count [[buffer(11)]],
 		uint2 px [[thread_position_in_grid]])
 {

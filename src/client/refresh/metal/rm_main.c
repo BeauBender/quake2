@@ -44,6 +44,7 @@
 #include "header/rm_rtgate.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_rtmodelscene.h"
+#include "header/rm_md5draw.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_rate.h"
@@ -81,6 +82,7 @@ cvar_t *r_2D_unfiltered;
 cvar_t *r_videos_unfiltered;
 cvar_t *r_scale8bittextures;
 cvar_t *metal_colorspace;
+cvar_t *metal_hud;   /* TASK334: Apple's Metal performance HUD, 1 on */
 cvar_t *metal_2d_sharp;
 cvar_t *r_retexturing;
 cvar_t *r_validation;
@@ -125,6 +127,7 @@ static unsigned long skip_sprite, skip_beam, skip_null, skip_btrans, skip_ent;
 
 /* the view of the current frame (R_SetupGL) */
 static rm_view_t r_view;
+rm_inset_t rm_place;
 
 static qboolean rm_opened;
 static int rm_prev_mode = 4;
@@ -327,12 +330,12 @@ RM_HdrProbeCancel(void)
 static void
 R_HdrHeadroomReport(float potential)
 {
-	const float v = (isfinite(potential) && (potential >= 0.0f)) ? potential : -1.0f;
+	const float v = rm_hdr_headroom_value(potential);
 	char buf[32];
 
-	if (r_hdr_headroom && (r_hdr_headroom->value != v || !r_hdr_headroom->string[0]))
+	if (r_hdr_headroom && (r_hdr_headroom->value != v || !r_hdr_headroom->string[0]) &&
+			rm_hdr_headroom_text(potential, buf, sizeof(buf)))
 	{
-		snprintf(buf, sizeof(buf), "%g", (double)v);
 		ri.Cvar_Set("r_hdr_headroom", buf);
 	}
 }
@@ -395,6 +398,14 @@ R_HdrFrame(void)
 
 	rmb_hdr_set(active);
 
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	/* FIX259: one line, on a live change only, when the layer goes into EDR on iOS (the device log shows the format, colour space and headroom) */
+	if (live && active && rmb_hdr_on() && rmb_hdr_info(line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+#endif
+
 	/* on a live change only, and "off" only from on (a Retro hold says its own line above) */
 	if (live && (active || (rm_hdr_applied > 0)) && rm_hdr_report(active, peak, now, potential, line, sizeof(line)))
 	{
@@ -446,6 +457,9 @@ R_Register(void)
 	metal_colorspace = ri.Cvar_Get("metal_colorspace", "0", CVAR_ARCHIVE);
 	rmb_colorspace_set(rm_colorspace_mode(metal_colorspace->value));   /* applied when the layer is attached */
 	metal_colorspace->modified = false;
+	metal_hud = ri.Cvar_Get("metal_hud", "0", CVAR_ARCHIVE);
+	rmb_hud_set(rm_hud_mode(metal_hud->value));   /* applied when the layer is attached */
+	metal_hud->modified = false;
 	r_hdr = ri.Cvar_Get("r_hdr", "0", CVAR_ARCHIVE);
 	r_hdr_peak = ri.Cvar_Get("r_hdr_peak", "4", CVAR_ARCHIVE);
 	r_hdr_headroom = ri.Cvar_Get("r_hdr_headroom", "-1", 0);
@@ -468,6 +482,7 @@ R_Register(void)
 	gl1_minlight = ri.Cvar_Get("gl1_minlight", "0", CVAR_ARCHIVE);
 	r_drawentities = ri.Cvar_Get("r_drawentities", "1", 0);
 	r_lerpmodels = ri.Cvar_Get("r_lerpmodels", "1", 0);
+	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
 	gl_lefthand = ri.Cvar_Get("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	r_gunfov = ri.Cvar_Get("r_gunfov", "80", CVAR_ARCHIVE);
 	gl_shadows = ri.Cvar_Get("r_shadows", "0", CVAR_ARCHIVE);
@@ -580,6 +595,8 @@ RM_Close(void)
 	{
 		R_Printf(PRINT_ALL, "%s\n", line);
 	}
+
+	RM_MD5_Stats(metal_stats && metal_stats->value);   /* the skinned MD5 frames (TASK270), when there were any */
 
 	/* the presented rate over a window (TASK161), beside the totals */
 	if (metal_stats && metal_stats->value && rm_rate.seen &&
@@ -799,7 +816,8 @@ RI_Shutdown(void)
 static void
 RI_BeginFrame(float camera_separation)
 {
-	int w = 0, h = 0, dw = 0, dh = 0;
+	int dw = 0, dh = 0;
+	rm_layout_t l;
 
 	(void)camera_separation;   /* no stereo in ref_metal */
 
@@ -831,6 +849,13 @@ RI_BeginFrame(float camera_separation)
 	{
 		metal_colorspace->modified = false;
 		rmb_colorspace_set(rm_colorspace_mode(metal_colorspace->value));
+	}
+
+	/* metal_hud (TASK334): the layer's developerHUDProperties, between frames */
+	if (metal_hud->modified)
+	{
+		metal_hud->modified = false;
+		rmb_hud_set(rm_hud_mode(metal_hud->value));
 	}
 
 	/* r_hdr (TASK196): the layer and, at this frame, the colour targets and pipelines */
@@ -880,7 +905,7 @@ RI_BeginFrame(float camera_separation)
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	/*
 	 * TASK172: the window follows the screen (a rotation, a fold or an
-	 * unfold of an iPhone Duo) with no vid_restart. The frame is the safe
+	 * unfold of an iPhone Duo) with no vid_restart. viddef is the safe
 	 * rectangle of the window now, the size the client's viddef took
 	 * from RI_GetDrawableSize too (GLimp_ScreenEvent), and
 	 * rmb_frame_begin remakes the targets and the drawable for it. A
@@ -900,15 +925,25 @@ RI_BeginFrame(float camera_separation)
 #endif
 
 	/* the mode's size, as gl1 draws and reads it; the window's pixels for the drawable (FIX45) */
-	rm_frame_size(vid.width, vid.height, &w, &h);
 	{
-		/* the layer is the window's pixels, the frame goes into its safe rectangle (iOS; no inset elsewhere) */
+		/*
+		 * On iPhone and iPad the frame is the window's pixels and viddef lies in its safe rectangle (TASK352);
+		 * on tvOS and visionOS the frame is viddef, presented into the rectangle; no inset elsewhere
+		 */
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
+		const int extend = 1;
+#else
+		const int extend = 0;
+#endif
 		rm_inset_t in;
 
 		RI_GetLayer(&dw, &dh, &in);
-		rmb_present_inset_set(&in);
+		rm_frame_layout(vid.width, vid.height, dw, dh, &in, extend, &l);
+		rm_place = l.place;
+		rmb_present_inset_set(&l.present);
+		rmb_2d_place_set(&l.place);
 	}
-	rmb_frame_begin(w, h, dw, dh, r_clear->value ? rm_clear_color : NULL);
+	rmb_frame_begin(l.w, l.h, dw, dh, r_clear->value ? rm_clear_color : NULL);
 }
 
 /* from gl1_main.c */
@@ -1133,7 +1168,9 @@ R_SetupGL(void)
 
 	rmb_target_size(&tw, &th);
 	rm_view_rect(r_newrefdef.x, r_newrefdef.y, r_newrefdef.width, r_newrefdef.height,
-			vid.width, vid.height, th, &r_view.vp);
+			vid.width, vid.height, &rm_place, r_newrefdef.rdflags, th, &r_view.vp);
+	rm_view_ext(r_newrefdef.x, r_newrefdef.y, r_newrefdef.width, r_newrefdef.height,
+			vid.width, vid.height, &rm_place, r_newrefdef.rdflags, &r_view.ext);
 
 	if (!rm_projection(r_view.proj, r_newrefdef.fov_y, r_newrefdef.width, r_newrefdef.height,
 			gl_znear->value, r_farsee->value != 0, (r_newrefdef.rdflags & RDF_UNDERWATER) != 0,
@@ -1142,6 +1179,7 @@ R_SetupGL(void)
 		mtl_mat_identity(r_view.proj);   /* glFrustum refused: the identity glLoadIdentity left */
 	}
 
+	rm_proj_extend(r_view.proj, r_newrefdef.width, r_newrefdef.height, &r_view.ext);
 	rm_view_matrix(r_view.world, r_newrefdef.viewangles, r_newrefdef.vieworg);
 	mtl_mat_mul(r_view.mvp, r_view.proj, r_view.world);
 	r_view.cull = r_cull->value != 0;
@@ -1169,7 +1207,7 @@ RM_PresBelow(const refdef_t *fd)
 	}
 
 	rmb_target_size(&tw, &th);
-	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, th, &vp);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
 	rm_pres_below = rm_fx_scale(RM_Effect(r_metalfx_scale_ref), rm_fx_default_rows(rm_pres_families), (int)vp.h,
 			rmb_fx_max_ratio(RM_FX_TEMPORAL)) < 1.0f;
 }
@@ -1196,6 +1234,26 @@ R_PolyBlend(void)
 	rmb_draw_color(vtx, 4, rgba, mvp, &r_view.vp, r_cull->value != 0);
 }
 
+/* the culling planes of a view that goes on into the insets (TASK352); R_SetFrustum's stay for any other */
+static void
+R_ExtendFrustum(void)
+{
+	float normal[4][3], dist[4];
+	int i;
+
+	if (!rm_extend_planes(r_view.mvp, r_origin, &r_view.ext, normal, dist))
+	{
+		return;
+	}
+
+	for (i = 0; i < 4; i++)
+	{
+		VectorCopy(normal[i], frustum[i].normal);
+		frustum[i].dist = dist[i];
+		frustum[i].signbits = (normal[i][0] < 0) | ((normal[i][1] < 0) << 1) | ((normal[i][2] < 0) << 2);
+	}
+}
+
 /*
  * from gl1_main.c, R_RenderView up to its draws. The dynamic lights are
  * the renderer's checked copy from here on (R_TakeDlights)
@@ -1217,6 +1275,7 @@ R_RenderViewSetup(refdef_t *fd)
 	R_SetupFrame();
 	R_SetFrustum(vup, vpn, vright, r_origin, r_newrefdef.fov_x, r_newrefdef.fov_y, frustum);
 	R_SetupGL();
+	R_ExtendFrustum();
 }
 
 /* from gl1_main.c, R_RenderView's draws */
@@ -1387,6 +1446,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	R_DrawWorld(&r_view);
 	R_DrawEntitiesSplit(1);
 	RM_GB_Resolve();
+	rm_rtfx_drawn();        /* the effects' passes are encoded: what drew is known (FIX362) */
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */
 
 	/* an effect's development view (r_rt_shadows_show, r_rt_ao_show, ...) draws its pass alone, the forward pass left out */
@@ -1425,7 +1485,7 @@ R_RetroFinish(const refdef_t *fd)
 	}
 
 	rmb_target_size(&tw, &th);
-	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, th, &vp);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
 	rmb_retro_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, r_retro_filter->value != 0,
 			((curve >= 0.0f) && (curve < (float)MTL_RETRO_CURVES)) ? (int)curve : 0);
 }
@@ -1454,7 +1514,7 @@ R_HdrToneMap(const refdef_t *fd)
 	int tw = 0, th = 0;
 
 	rmb_target_size(&tw, &th);
-	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, th, &vp);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
 	rmb_tonemap_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h);
 }
 
@@ -1469,6 +1529,7 @@ RI_RenderFrame(refdef_t *fd)
 	}
 
 	RM_PresBelow(fd);
+	RM_MD5_View(fd);   /* before the scene and the raster ask what each entity is drawn from (TASK270) */
 
 	/* the acceleration structures of the view, before the raster (design section 3, step 1; TASK53) */
 	RM_RT_Frame(fd);
@@ -1514,6 +1575,8 @@ RI_RenderFrame(refdef_t *fd)
 		R_RenderView(fd);
 		R_SetLightLevel(NULL);
 	}
+
+	RM_MD5_ViewEnd();
 
 	if (rm_presentation == RM_PRES_RETRO)
 	{

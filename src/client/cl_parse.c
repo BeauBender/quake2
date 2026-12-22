@@ -30,6 +30,7 @@
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
 void CL_ParseDownload(void);
 
+int cl_serverdata_count;
 static int bitcounts[32]; /* just for protocol profiling */
 
 static const char *svc_strings[] = {
@@ -915,7 +916,7 @@ CL_ParseFrame(void)
 			cl.predicted_origin[2] = cl.frame.playerstate.pmove.origin[2] * 0.125f;
 			VectorCopy(cl.frame.playerstate.viewangles, cl.predicted_angles);
 
-			if ((cls.disable_servercount != cl.servercount) && cl.refresh_prepped)
+			if ((cls.disable_serverdata != cl_serverdata_count) && cl.refresh_prepped)
 			{
 				SCR_EndLoadingPlaque();  /* get rid of loading plaque */
 			}
@@ -959,6 +960,7 @@ CL_ParseServerData(void)
 
 	/* wipe the client_state_t struct */
 	CL_ClearState();
+	CL_DownloadServerData();
 	cls.state = ca_connected;
 
 	/* parse protocol version number */
@@ -976,6 +978,7 @@ CL_ParseServerData(void)
 		return;
 	}
 
+	cl_serverdata_count++;
 	cl.servercount = MSG_ReadLong(&net_message);
 	cl.attractloop = MSG_ReadByte(&net_message);
 
@@ -1024,6 +1027,7 @@ CL_ParseServerData(void)
 
 		/* need to prep refresh at next oportunity */
 		cl.refresh_prepped = false;
+		cl.precache_due = true;
 	}
 }
 
@@ -1195,6 +1199,38 @@ CL_ParseClientinfo(int player)
 	CL_LoadClientinfo(ci, s);
 }
 
+/*
+ * The map's name the renderer takes, "maps/<name>.bsp" without the two
+ * ends. False, with mapname untouched, when configstring is not of that
+ * form with at least one character for <name>, or the name does not fit.
+ * As the filesystem does, this takes the two ends in any case and ignores
+ * one leading slash, but the cut stays at the fifth byte of configstring:
+ * "/maps/x.bsp" gives "/x".
+ */
+qboolean
+CL_MapName(const char *configstring, char *mapname, size_t size)
+{
+	const char *path = configstring + (configstring[0] == '/');
+	size_t len = strlen(path);
+
+	if ((len <= strlen("maps/.bsp")) || Q_strncasecmp(path, "maps/", 5) ||
+		Q_stricmp(path + len - 4, ".bsp"))
+	{
+		return false;
+	}
+
+	len = strlen(configstring) - strlen("maps/.bsp");
+
+	if (len >= size)
+	{
+		return false;
+	}
+
+	memcpy(mapname, configstring + 5, len);
+	mapname[len] = '\0';
+	return true;
+}
+
 static void
 CL_ParseConfigString(void)
 {
@@ -1309,6 +1345,7 @@ CL_ParseStartSoundPacket(void)
 	float attenuation;
 	int flags;
 	float ofs;
+	qboolean refused = false;
 
 	flags = MSG_ReadByte(&net_message);
 	sound_num = MSG_ReadByte(&net_message);
@@ -1353,11 +1390,13 @@ CL_ParseStartSoundPacket(void)
 		channel = MSG_ReadShort(&net_message);
 		ent = channel >> 3;
 
+		/* the rest of the packet is still read, so the next
+		   command starts in step */
 		if (ent < 0)
 		{
 			Com_Printf("%s: incorrect channel %d\n",
 					__func__, channel);
-			return;
+			refused = true;
 		}
 
 		channel &= 7;
@@ -1379,6 +1418,11 @@ CL_ParseStartSoundPacket(void)
 	{
 		/* use entity number */
 		pos = NULL;
+	}
+
+	if (refused)
+	{
+		return;
 	}
 
 	if (sound_num >= MAX_SOUNDS)
@@ -1452,12 +1496,7 @@ CL_ParseServerMessage(void)
 			case svc_reconnect:
 				Com_Printf("Server disconnected, reconnecting\n");
 
-				if (cls.download)
-				{
-					/* close download */
-					fclose(cls.download);
-					cls.download = NULL;
-				}
+				CL_StopDownload();
 
 				/* the connection ends here without CL_Disconnect:
 				   the server's text must not outlive it (FIX113) */

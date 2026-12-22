@@ -20,6 +20,13 @@
  *   a longer line is drawn in pieces, never past the buffer. DrawHUDString
  *   is its public caller. The address sanitizer reports the overflow.
  *
+ * And the scale of the HUD, the console, the menu and the crosshair for a
+ * value that is no number (FIX458).
+ *
+ * The border beside a smaller view, perfdisplay_next and the console's
+ * background follow the renderer that runs, not the one vid_renderer names
+ * (FIX432).
+ *
  * =======================================================================
  */
 
@@ -32,6 +39,8 @@
 #define STAT_LAYOUTS 13
 #define PIC_STAT 20
 #define PIC_VALUE 7
+
+extern cvar_t *crosshair, *crosshair_scale;
 
 void DrawHUDString(char *string, int x, int y, int centerwidth, int xor);
 
@@ -331,4 +340,270 @@ TEST(suspend_flag_is_boolean)
 	T_EQ_INT(SCR_IsSuspended(), 1);
 	SCR_SetSuspended(0);
 	T_EQ_INT(SCR_IsSuspended(), 0);
+}
+
+/* TASK334: perfdisplay_next steps cl_showfps and metal_hud through the performance display's values */
+extern cvar_t *cl_showfps;   /* stub_client_full.c's */
+
+static void
+perf_step(float want_fps, float want_hud)
+{
+	Cmd_ExecuteString("perfdisplay_next");
+	T_EQ_FLT(cl_showfps->value, want_fps);
+	T_EQ_FLT(Cvar_VariableValue("metal_hud"), want_hud);
+}
+
+TEST(perfdisplay_next_cycles)
+{
+	stub_client_cvars();
+	Cvar_Set("vid_renderer", "metal");
+	Cvar_SetValue(cl_showfps->name, 0);
+	Cvar_Set("metal_hud", "0");
+
+	perf_step(1, 0);
+	perf_step(3, 0);
+	perf_step(0, 1);
+	perf_step(0, 0);
+
+	/* off ref_metal the HUD is skipped, and a HUD set there steps to off */
+	Cvar_Set("vid_renderer", "gl3");
+	Cvar_SetValue(cl_showfps->name, 2);
+	perf_step(0, 0);
+	Cvar_Set("metal_hud", "1");
+	Cvar_SetValue(cl_showfps->name, 3);
+	perf_step(0, 0);
+}
+
+/*
+ * FIX458: the scale of the menu, the HUD, the console and the crosshair, as a
+ * config or a server's line sets it. SCR_ClampScale holds each number, but no
+ * comparison holds a NaN, and the first three cast the scale to an int. The
+ * crosshair's is the console's, as it is drawn.
+ */
+static void
+t_scales(const char *value, float hud, float con_s, float menu)
+{
+	Cvar_Set("r_hudscale", (char *)value);
+	Cvar_Set("r_consolescale", (char *)value);
+	Cvar_Set("r_menuscale", (char *)value);
+	T_EQ_FLT(SCR_GetHUDScale(), hud);
+	T_EQ_FLT(SCR_GetConsoleScale(), con_s);
+	T_EQ_FLT(SCR_GetMenuScale(), menu);
+
+	Cvar_Set(crosshair_scale->name, (char *)value);
+	Cvar_Set(crosshair->name, "1");
+	stub_calls.col_scale = -1;
+	SCR_DrawCrosshair();
+	T_EQ_FLT(stub_calls.col_scale, con_s);
+	Cvar_Set(crosshair->name, "0");
+}
+
+/* no number, or infinite: the smallest scale, where -1 gives 2 and the largest is 4 */
+TEST(scale_not_finite_is_the_smallest)
+{
+	static const char *values[] = {"nan", "-nan", "inf", "-inf"};
+	size_t i;
+
+	stub_client_cvars();
+	viddef.width = 1280;
+	viddef.height = 960;
+
+	for (i = 0; i < sizeof(values) / sizeof(values[0]); i++)
+	{
+		t_scales(values[i], 1, 1, 1);
+	}
+
+	t_scales("-1", 2, 2, 2);
+	memset(&viddef, 0, sizeof(viddef));
+}
+
+/* each finite scale is what it was before FIX458, whose code gave these numbers; HUD 0 hides it */
+TEST(scale_finite_is_unchanged)
+{
+	stub_client_cvars();
+	viddef.width = 1280;
+	viddef.height = 960;
+	t_scales("-0.5", 2, 2, 2);
+	t_scales("0", 0, 1, 1);
+	t_scales("0.5", 1, 1, 1);
+	t_scales("1", 1, 1, 1);
+	t_scales("2.75", 2.75f, 2.75f, 2.75f);
+	t_scales("1000", 4, 4, 4);
+	t_scales("1e30", 4, 4, 4);
+
+	/* smaller than 320x240, where the bounds are below 1 */
+	viddef.width = 200;
+	viddef.height = 100;
+	t_scales("0", 0, 1, 1);
+	t_scales("2.75", 1, 1, 1);
+	t_scales("-1", 1, 1, 1);
+	memset(&viddef, 0, sizeof(viddef));
+}
+
+/*
+ * FIX432: the renderer that runs decides, not vid_renderer, which may name
+ * another one: a static build keeps an archived name, and any build has it
+ * between a change of vid_renderer and the vid_restart.
+ */
+static void
+run_renderer(const char *running, const char *wanted)
+{
+	stub_client_cvars();
+	Cvar_Set(vid_renderer->name, wanted);   /* the pointer; the stubs give it another name */
+	Cvar_Set("vid_renderer", wanted);
+	Q_strlcpy(vid_loaded_renderer, running, sizeof(vid_loaded_renderer));
+}
+
+/* before one is loaded, the one vid_renderer names */
+TEST(running_renderer_is_the_loaded_one)
+{
+	run_renderer("metal", "vk");
+	T_EQ_STR(VID_RunningRenderer(), "metal");
+	run_renderer("gl3", "gl1");
+	T_EQ_STR(VID_RunningRenderer(), "gl3");
+	run_renderer("", "gl1");
+	T_EQ_STR(VID_RunningRenderer(), "gl1");
+	run_renderer("", "0");
+}
+
+#define BORDER_FRAMES 4
+
+/* The whole screen is touched once, then BORDER_FRAMES frames with the view at half size; what each tiles. */
+static void
+border_frames(const char *running, const char *wanted, stub_calls_t frames[BORDER_FRAMES])
+{
+	int i;
+
+	/* first, three frames of the software renderer forget what an earlier test touched */
+	run_renderer("soft", "soft");
+	Cvar_Set("viewsize", "50");
+
+	for (i = 0; i < 3; i++)
+	{
+		update_once();
+	}
+
+	run_renderer(running, wanted);
+	SCR_DirtyScreen();
+
+	for (i = 0; i < BORDER_FRAMES; i++)
+	{
+		update_once();
+		frames[i] = stub_calls;
+	}
+
+	Cvar_Set("viewsize", "100");
+	run_renderer("", "0");
+}
+
+static void
+border_same(const char *running, const char *wanted)
+{
+	stub_calls_t want[BORDER_FRAMES], got[BORDER_FRAMES];
+	int i;
+
+	border_frames(running, running, want);
+	border_frames(running, wanted, got);
+
+	for (i = 0; i < BORDER_FRAMES; i++)
+	{
+		if (got[i].tiles != want[i].tiles ||
+			memcmp(got[i].tile, want[i].tile, sizeof(want[i].tile)) != 0)
+		{
+			t_fail(__FILE__, __LINE__, "%s runs, vid_renderer %s: frame %d has another border than with vid_renderer %s (%d pieces, %d)",
+				running, wanted, i, running, got[i].tiles, want[i].tiles);
+		}
+	}
+}
+
+TEST(border_follows_the_renderer_that_runs)
+{
+	border_same("metal", "soft");
+	border_same("gl1", "soft");
+	border_same("gl3", "soft");
+	border_same("metal", "vk");
+	border_same("soft", "metal");
+	border_same("soft", "gl3");
+}
+
+/* What each kind of renderer gets, as before: soft only the part touched in the last three frames, the others all of it. */
+TEST(border_of_each_renderer)
+{
+	static const int whole[4][4] = {
+		{ 160, 0, 320, 120 }, { 160, 360, 320, 480 }, { 0, 0, 160, 480 }, { 480, 0, 640, 480 }
+	};
+	static const int touched[4][4] = {
+		{ 0, 0, 640, 120 }, { 0, 360, 640, 120 }, { 0, 120, 160, 240 }, { 480, 120, 160, 240 }
+	};
+	static const char *const soft[2] = { "soft", "SOFT" }; /* the letter case does not matter */
+	stub_calls_t frames[BORDER_FRAMES];
+	int i, k;
+
+	border_frames("metal", "metal", frames);
+
+	for (i = 0; i < BORDER_FRAMES; i++)
+	{
+		T_EQ_INT(frames[i].tiles, 4);
+		T_CHECK(memcmp(frames[i].tile, whole, sizeof(whole)) == 0);
+	}
+
+	for (k = 0; k < 2; k++)
+	{
+		border_frames(soft[k], soft[k], frames);
+
+		for (i = 0; i < 3; i++)
+		{
+			T_EQ_INT(frames[i].tiles, 4);
+			T_CHECK(memcmp(frames[i].tile, touched, sizeof(touched)) == 0);
+		}
+
+		T_EQ_INT(frames[3].tiles, 0);
+	}
+}
+
+/* The Metal HUD can be reached while ref_metal runs, and only then. */
+TEST(perfdisplay_next_follows_the_renderer_that_runs)
+{
+	run_renderer("metal", "gl3");
+	Cvar_SetValue(cl_showfps->name, 3);
+	Cvar_Set("metal_hud", "0");
+	perf_step(0, 1);
+	perf_step(0, 0);
+
+	run_renderer("gl3", "metal");
+	Cvar_SetValue(cl_showfps->name, 3);
+	perf_step(0, 0);
+
+	run_renderer("", "0");
+}
+
+void cmds_Con_DrawConsole(float frac); /* the real one (stub_client_cmds.c) */
+extern cvar_t *con_backaspect;
+
+/* The width of the background of a full console on a 300x600 window, with con_backaspect 1. */
+static int
+console_width(const char *running, const char *wanted)
+{
+	static cvar_t aspect;
+	cvar_t *const saved = con_backaspect;
+
+	update_once();
+	run_renderer(running, wanted);
+	viddef.width = 300;
+	viddef.height = 600;
+	aspect.value = 1;
+	con_backaspect = &aspect;
+	cmds_Con_DrawConsole(1);
+	con_backaspect = saved;
+	run_renderer("", "0");
+	return stub_calls.stretch[2];
+}
+
+/* 4:3 and cropped, but stretched to the window while the software renderer runs, which cannot crop */
+TEST(console_background_follows_the_renderer_that_runs)
+{
+	T_EQ_INT(console_width("metal", "soft"), 800);
+	T_EQ_INT(console_width("gl1", "soft"), 800);
+	T_EQ_INT(console_width("soft", "metal"), 300);
+	T_EQ_INT(console_width("", "soft"), 300);
 }

@@ -247,7 +247,13 @@ CL_Record_f(void)
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
 	Com_Printf("recording to %s.\n", name);
-	FS_CreatePath(name);
+
+	if (!FS_CreatePathTryNamed(name, NULL))
+	{
+		Com_Printf("ERROR: couldn't make the directory.\n");
+		return;
+	}
+
 	cls.demofile = Q_fopen(name, "wb");
 
 	if (!cls.demofile)
@@ -333,19 +339,19 @@ CL_Setenv_f(void)
 
 	if (argc > 2)
 	{
-		char buffer[1000];
+		char value[1000];
 		int i;
 
-		Q_strlcpy(buffer, Cmd_Argv(1), sizeof(buffer));
-		Q_strlcat(buffer, "=", sizeof(buffer));
+		value[0] = '\0';
 
 		for (i = 2; i < argc; i++)
 		{
-			Q_strlcat(buffer, Cmd_Argv(i), sizeof(buffer));
-			Q_strlcat(buffer, " ", sizeof(buffer));
+			Q_strlcat(value, Cmd_Argv(i), sizeof(value));
+			Q_strlcat(value, " ", sizeof(value));
 		}
 
-		if (putenv(buffer))
+		/* setenv copies; putenv would keep a pointer to the stack */
+		if (setenv(Cmd_Argv(1), value, 1))
 		{
 			Com_Printf("%s: putenv is failed: %s\n",
 				__func__, strerror(errno));
@@ -399,6 +405,8 @@ CL_Quit_f(void)
 	Com_Quit();
 }
 
+int precache_check;
+
 void
 CL_ClearState(void)
 {
@@ -409,6 +417,9 @@ CL_ClearState(void)
 	/* wipe the entire cl structure */
 	memset(&cl, 0, sizeof(cl));
 	CL_ClearEntities();
+
+	/* no precache runs until the new level's */
+	precache_check = 0;
 
 	SZ_Clear(&cls.netchan.message);
 }
@@ -517,18 +528,10 @@ CL_Snd_Restart_f(void)
 	OGG_RecoverState();
 }
 
-int precache_check;
 int precache_spawncount;
 int precache_tex;
 int precache_model_skin;
 byte *precache_model;
-
-void CL_ResetPrecacheCheck (void)
-{
-	precache_check = CS_MODELS;
-	precache_model = 0;
-	precache_model_skin = 0;
-}
 
 /*
  * The server will send this command right
@@ -537,10 +540,16 @@ void CL_ResetPrecacheCheck (void)
 static void
 CL_Precache_f(void)
 {
+	cl.precache_due = false;
+
 	/* Yet another hack to let old demos work */
 	if (Cmd_Argc() < 2)
 	{
 		unsigned map_checksum;    /* for detecting cheater maps */
+
+		/* the exchange is over here too: what is asked for from now on
+		   was not sent before the strings (CL_StartPrecache) */
+		cl.strings_asked = false;
 
 		CM_LoadMap(cl.configstrings[CS_MODELS + 1], true, &map_checksum);
 		CL_RegisterSounds();
@@ -548,7 +557,7 @@ CL_Precache_f(void)
 		return;
 	}
 
-	precache_check = CS_MODELS;
+	CL_StartPrecache();
 
 	precache_spawncount = (int)strtol(Cmd_Argv(1), (char **)NULL, 10);
 	precache_model = 0;
@@ -584,6 +593,8 @@ CL_InitLocal(void)
 	cl_noskins = Cvar_Get("cl_noskins", "0", 0);
 	cl_predict = Cvar_Get("cl_predict", "1", 0);
 	cl_showfps = Cvar_Get("cl_showfps", "0", CVAR_ARCHIVE);
+	/* TASK334: Apple's Metal performance HUD, which ref_metal reads; kept under any renderer */
+	Cvar_Get("metal_hud", "0", CVAR_ARCHIVE);
 	cl_showspeed = Cvar_Get("cl_showspeed", "0", CVAR_ARCHIVE);
 	cl_laseralpha = Cvar_Get("cl_laseralpha", "0.3", 0);
 	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", CVAR_ARCHIVE);
@@ -643,8 +654,12 @@ CL_InitLocal(void)
 
 	Cmd_AddCommand("userinfo", CL_Userinfo_f);
 	Cmd_AddCommand("snd_restart", CL_Snd_Restart_f);
-	Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
-	Cmd_AddCommand("import_md5", CL_MD5Import_f);
+	/* player-only: a server's or a demo's line is refused (TASK284) */
+	Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+		UPSCALE_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("upscale_cancel", CL_UpscaleCancel_f,
+		UPSCALE_CANCEL_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("import_md5", CL_MD5Import_f, MD5IMPORT_SERVER_REFUSAL);
 
 	Cmd_AddCommand("changing", CL_Changing_f);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);
@@ -659,7 +674,8 @@ CL_InitLocal(void)
 	Cmd_AddCommand("rcon", CL_Rcon_f);
 	Cmd_AddCommand("packet", CL_Packet_f);
 
-	Cmd_AddCommand("setenv", CL_Setenv_f);
+	/* player-only: a server's or a demo's line is refused (FIX414) */
+	Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
 
 	Cmd_AddCommand("precache", CL_Precache_f);
 
@@ -991,6 +1007,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	if (timedelta > 5000000)
 	{
 		cls.netchan.last_received = Sys_Milliseconds();
+		cls.downloadsent = cls.realtime;
 	}
 
 	// Reset power shield / power screen sound counter.
@@ -1052,6 +1069,9 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 		{
 			CL_PrepRefresh();
 		}
+
+		/* an upscale_textures run's files of this frame (TASK331) */
+		CL_UpscaleTick();
 
 		/* update the screen */
 		if (host_speeds->value)
@@ -1162,6 +1182,9 @@ CL_Shutdown(void)
 	}
 
 	isdown = true;
+
+	/* before the renderer and its device go */
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
 
 	CL_WriteConfiguration();
 

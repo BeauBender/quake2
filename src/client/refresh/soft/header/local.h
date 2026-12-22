@@ -151,8 +151,17 @@ extern oldrefdef_t	r_refdef;
 #define MAXVERTS	64              // max points in a surface polygon
 #define MAXWORKINGVERTS	(MAXVERTS+4)    // max points in an intermediate
 					//  polygon (while processing)
+#define MAXPOLYVERTS	128             // max points before the first plane of
+					//  the view, which can take many away
+#define MAXCLIPVERTS	(MAXPOLYVERTS*3/2)      // a plane leaves at most 3 points for
+					//  every 2, when they are on its two sides
+					//  in turn (see MOD_MAX_WARP_SPLIT)
 
 #define PARTICLE_Z_CLIP 8.0
+
+#define MAXSURFEXTENT	272             // the largest face in the surface cache, in units:
+					//  a map tool cuts a wall to 240, and turned
+					//  it can cover 17 blocks of 16
 
 #define TRANSPARENT_COLOR	0xFF
 
@@ -344,6 +353,7 @@ extern qboolean	r_dowarp;
 extern affinetridesc_t	r_affinetridesc;
 
 void D_WarpScreen(void);
+void D_WarpInvalidate(void);
 
 //=======================================================================//
 
@@ -365,6 +375,7 @@ void TurbulentPow2(espan_t *pspan, float d_ziorigin, float d_zistepu, float d_zi
 void NonTurbulentPow2(espan_t *pspan, float d_ziorigin, float d_zistepu, float d_zistepv);
 
 surfcache_t *D_CacheSurface(const entity_t *currententity, msurface_t *surface, int miplevel);
+pixel_t *D_SkyTexels(const image_t *image);
 
 extern int	d_vrectx, d_vrecty, d_vrectright_particle, d_vrectbottom_particle;
 

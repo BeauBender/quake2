@@ -44,6 +44,7 @@
 #include "rm_rtmodelscene.h"
 #include "../common/mtl_shader_math.h"
 #include "../common/mtl_rtm_math.h"
+#include "../common/rm_gun_reader.h"
 
 /*
  * 1 when a model of flags (RF_*, as RM_RF_*) keeps gl1's light under any
@@ -110,25 +111,6 @@ void rm_rtm_color(const float *light, float dot, int flags, int rdflags, float t
 int rm_rtm_tag_wanted(int flags, int rdflags, int extra_ok, int mode, unsigned *f);
 
 /*
- * Slice 3: whether the view weapon enters the ray-traced scene
- * (rm_rt_instances' gunshadow): r_rt_gunshadow's gunshadow, never while
- * the traced models are wanted (models not 0), so no ray meets the
- * weapon, its own pixels' rays among them.
- */
-int rm_rtm_gunshadow(int gunshadow, int models);
-
-/*
- * Slice 3's review: 1 when the frame's models will be traced once its
- * scene is built (rm_rtm_gunshadow's models): a device with ray tracing
- * (device), the model pass not refused in this context (refused 0),
- * r_rt_direct_models' value models not 0, and the direct light about to
- * trace the frame (direct, RM_RTDir_Will). The scene is built before the
- * passes open, so on the one frame a pass first fails to open, the weapon
- * is out of the scene and stock-lit.
- */
-int rm_rtm_wants(int device, int refused, float models, int direct);
-
-/*
  * Overwrites the alpha of the n vertices v (rm_alias_emit's) with the
  * tag of flags f (mtl_rtm_tag), their rgb kept as the stock colour, and
  * returns 1, only when extra_ok (the
@@ -142,6 +124,7 @@ typedef struct
 {
 	float fovy, gunfov, hand;
 	int width, height;
+	rm_inset_t ext;             /* how far the view goes on past them (rm_proj_extend) */
 	float znear;
 	int farsee, underwater;
 	float time, waterwarp;

@@ -75,6 +75,14 @@ typedef struct _tag_menuframework
 
 	/* 1: the 3D view behind this page is drawn undimmed (TASK194's ray-tracing screen) */
 	int keepview;
+
+	/* places the menu, and its items that move with the menu scale, for viddef and the menu scale as
+	   they are now, and changes nothing else. NULL: Menu_Center, and x a part of the window's width */
+	void (*layout)(struct _tag_menuframework *m);
+
+	/* the window and the menu scale it is placed for (Menu_Center, Menu_Layout); 0: not placed */
+	int placed_width, placed_height;
+	float placed_scale;
 } menuframework_s;
 
 typedef struct
@@ -145,6 +153,10 @@ typedef struct
 } menuseparator_s;
 
 void M_PushMenu(menuframework_s* menu);
+/* the menu on top, NULL for none: whether M_PushMenu pushed (it refuses a full stack) */
+menuframework_s *M_GetActiveMenu(void);
+/* changes a flag by which the next select does another thing than the last one; no other code does */
+void M_SetArmed(int *flag, int on);
 
 void Field_InitState(menufield_s *f, const char *s, int len, int vislen);
 void Field_ResetCursor(menuframework_s *m);
@@ -153,11 +165,22 @@ qboolean Field_Key(menufield_s *field, int key);
 void Menu_AddItem(menuframework_s *menu, void *item);
 void Menu_AdjustCursor(menuframework_s *menu, int dir);
 void Menu_Center(menuframework_s *menu);
+void Menu_Layout(menuframework_s *menu);
+void Menu_FollowWindow(menuframework_s *menu);
 void Menu_Draw(menuframework_s *menu);
 void *Menu_ItemAtCursor(menuframework_s *m);
 qboolean Menu_SelectItem(menuframework_s *s);
 void Menu_SetStatusBar(menuframework_s *s, const char *string);
 qboolean Menu_SlideItem(menuframework_s *s, int dir);
+
+/*
+ * The pointer (TASK175), in viddef pixels. Menu_HitTest gives the index of
+ * the item drawn at a position, at the menu scale given, and -1 where there
+ * is none to select. Menu_PointerPress makes that item the current one and
+ * activates it, and gives the sound to play, or NULL.
+ */
+int Menu_HitTest(const menuframework_s *m, float px, float py, float scale);
+const char *Menu_PointerPress(menuframework_s *m, float px, float py);
 
 void Menu_DrawCharacter(int cx, int cy, int num);
 void Menu_DrawString(int, int, const char *);
@@ -169,6 +192,7 @@ typedef struct
 {
 	const char *string;
 	int endtime;
+	unsigned opened;	/* how often one was opened */
 } menupopup_s;
 
 void Menu_DrawTextBox(int x, int y, int width, int lines);

@@ -42,7 +42,6 @@ changing
 clear
 cmd
 cmdlist
-condump
 connect
 currentmap
 cvarlist
@@ -50,7 +49,6 @@ dec
 demomap
 dir
 disconnect
-download
 drop
 dumpuser
 echo
@@ -114,9 +112,7 @@ precache
 prog
 quit
 r_listmodes
-rcon
 reconnect
-record
 reset
 resetall
 say
@@ -125,7 +121,6 @@ serverinfo
 serverrecord
 serverstop
 set
-setenv
 setmaster
 sizedown
 sizeup

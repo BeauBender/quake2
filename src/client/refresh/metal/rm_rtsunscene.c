@@ -39,6 +39,7 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtscene.h"
+#include "header/rm_rtgate.h"
 #include "common/mtl_rtup_math.h"
 
 /*
@@ -65,6 +66,7 @@ static cvar_t *r_rt_sun_angles;
 static cvar_t *r_rt_sun_show;
 static cvar_t *r_rt_sun_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_stats_ref;
+static cvar_t *r_rt_sun_sky;    /* FIX416: read only, RM_RTSun_SkyOk for the menu; 1 with no map */
 
 static rm_rtsun_entry_t sun_table[RM_RTSUN_TABLE_MAX];
 static int sun_ntable;
@@ -74,10 +76,17 @@ static int sun_opened;              /* rmb_rtsun_open succeeded */
 static int sun_refused;             /* it failed in this context: not tried again */
 static int sun_active;              /* this frame traces the sun */
 static int sun_viewed;              /* RM_RTSun_View handed this frame's view to the back end */
+static int sun_stage, sun_why;      /* FIX362: that view's stage and reason, for the line (RM_RTSun_Drawn) */
+static int sun_path;                /* TASK25: the gate's path (rm_rtg_decide) */
+static int sun_stage_said;          /* TASK25: the key of the stage's line last printed (rm_rtg_stage_key) */
 static const rm_world_t *sun_world; /* the map measured */
 static char sun_map[MAX_QPATH];     /* its model name (a new map's buffers may take the old one's address) */
 static int sun_sky_ok;              /* its sky is at least 2 % of its face area */
 static const rm_rtsun_entry_t *sun_entry;   /* its line of the table, NULL when none */
+static char sun_line[RM_STATS_LINE];   /* the map's cannot-measure line, until it is printed (once, when the sun is asked) */
+static char sun_key[RM_RTSUN_MAPNAME + 1];   /* the map's key for its line */
+static double sun_sky_area, sun_total_area;   /* the measure; its line is made when the sun is asked */
+static int sun_pending;                        /* the map's line is not yet printed */
 static int sun_angles_bad;          /* r_rt_sun_angles' value did not parse (printed once a value) */
 
 void
@@ -92,8 +101,13 @@ RM_RTSun_Init(const rmb_caps_t *caps)
 	r_rt_sun_show = ri.Cvar_Get("r_rt_sun_show", "0", 0);
 	r_rt_sun_scale = ri.Cvar_Get("r_rt_sun_scale", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	r_rt_sun_sky = ri.Cvar_Get("r_rt_sun_sky", "1", 0);
 	sun_device = caps->raytracing != 0;
+	sun_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
+	sun_stage_said = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);   /* the default says nothing */
 	sun_opened = sun_refused = sun_active = sun_viewed = sun_sky_ok = sun_angles_bad = 0;
+	sun_line[0] = '\0';
+	sun_pending = 0;
 	sun_world = NULL;
 	sun_entry = NULL;
 
@@ -159,11 +173,12 @@ RM_RTSun_Measure(void)
 {
 	const model_t *wm = r_worldmodel;
 	const rm_world_t *w = wm->world;
-	char key[RM_RTSUN_MAPNAME + 1], line[RM_STATS_LINE];
+	char key[RM_RTSUN_MAPNAME + 1];
 	double sky = 0, total = 0;
-	float pitch, yaw;
 
 	sun_world = w;
+	sun_line[0] = '\0';
+	sun_pending = 0;
 	Q_strlcpy(sun_map, wm->name, sizeof(sun_map));
 	sun_sky_ok = 0;
 	sun_entry = NULL;
@@ -182,16 +197,28 @@ RM_RTSun_Measure(void)
 			w->size.indices, (unsigned long)wm->submodels[0].firstindex, (unsigned long)wm->submodels[0].numindices,
 			&sky, &total))
 	{
-		R_Printf(PRINT_ALL, "ref_metal: rt sun: %s: the world's faces cannot be measured; no sun\n", key);
+		snprintf(sun_line, sizeof(sun_line), "ref_metal: rt sun: %s: the world's faces cannot be measured; no sun", key);
+		sun_pending = 1;
 		return;
 	}
 
 	sun_sky_ok = rm_rtsun_sky_enough(sky, total);
-	RM_RTSun_Angles(&pitch, &yaw);
 
-	if (rm_rtsun_map_format(key, sky, total, sun_entry != NULL, pitch, yaw, line, sizeof(line)))
+	/* the angles and the line are made when the sun is asked: a sun-off player's log has neither */
+	Q_strlcpy(sun_key, key, sizeof(sun_key));
+	sun_sky_area = sky;
+	sun_total_area = total;
+	sun_pending = 1;
+}
+
+/* FIX416: the answer for the menu, which cannot see the map: r_rt_sun_sky is the renderer's, a written value is put back */
+static void
+RM_RTSun_PublishSky(int ok)
+{
+	if (r_rt_sun_sky && ((r_rt_sun_sky->value != (float)ok) || r_rt_sun_sky->modified))
 	{
-		R_Printf(PRINT_ALL, "%s\n", line);
+		ri.Cvar_Set("r_rt_sun_sky", ok ? "1" : "0");
+		r_rt_sun_sky->modified = false;
 	}
 }
 
@@ -201,6 +228,7 @@ RM_RTSun_SkyOk(void)
 {
 	if (!r_worldmodel || !r_worldmodel->world)
 	{
+		RM_RTSun_PublishSky(1);
 		return 0;
 	}
 
@@ -209,6 +237,33 @@ RM_RTSun_SkyOk(void)
 		RM_RTSun_Measure();
 	}
 
+	/* the map's line is said once, when the sun is first asked on it (the log is the sun-off player's own) */
+	if (sun_pending && r_rt_sun && (rm_rt_wanted(RM_Effect(r_rt_sun), sun_device) ||
+			rm_rtsun_on(RM_Effect(r_rt_sun), sun_device, r_fullbright->value)))
+	{
+		char line[RM_STATS_LINE];
+		float pitch, yaw;
+
+		sun_pending = 0;
+
+		if (sun_line[0])
+		{
+			R_Printf(PRINT_ALL, "%s\n", sun_line);
+			sun_line[0] = '\0';
+		}
+		else
+		{
+			RM_RTSun_Angles(&pitch, &yaw);
+
+			if (rm_rtsun_map_format(sun_key, sun_sky_area, sun_total_area, sun_entry != NULL, pitch, yaw, line,
+					sizeof(line)))
+			{
+				R_Printf(PRINT_ALL, "%s\n", line);
+			}
+		}
+	}
+
+	RM_RTSun_PublishSky(sun_sky_ok);
 	return sun_sky_ok;
 }
 
@@ -216,13 +271,20 @@ RM_RTSun_SkyOk(void)
  * The sun's ask for the frame's ray-tracing scene (RM_RT_Wanted, the map
  * load's RM_RT_MapLoaded and the scene's keep flag): none on a map under
  * 2 % sky, so nothing is built or kept for it there. The map is measured
- * only while r_rt_sun is on, on a device with ray tracing.
+ * for every world view (FIX416, RM_RTSun_Frame); its line is printed once
+ * the sun is asked.
  */
 int
 RM_RTSun_Wanted(void)
 {
 	return r_rt_sun && rm_rt_wanted(RM_Effect(r_rt_sun), sun_device) &&
 		rm_rtsun_wanted(RM_Effect(r_rt_sun), sun_device, RM_RTSun_SkyOk());
+}
+
+int
+RM_RTSun_Waits(void)
+{
+	return !r_worldmodel && r_rt_sun && rm_rtsun_wanted(RM_Effect(r_rt_sun), sun_device, 1);
 }
 
 void
@@ -234,6 +296,12 @@ RM_RTSun_Frame(const refdef_t *fd, int scene_ready)
 	/* no view survives from an earlier frame: only RM_RTSun_View, before this frame's raster, hands one over */
 	sun_active = sun_viewed = 0;
 	rmb_rtsun_set_view(NULL);
+
+	/* FIX416: the menu's answer needs the map's sky whatever the switch and the presentation in force say */
+	if (!fd || !(fd->rdflags & RDF_NOWORLDMODEL))
+	{
+		(void)RM_RTSun_SkyOk();
+	}
 
 	/* under 2 % sky: nothing opens, the view keeps its path, the frame is the effect off's */
 	if (r_rt_sun && rm_rtsun_on(RM_Effect(r_rt_sun), sun_device, r_fullbright->value) && fd &&
@@ -332,7 +400,7 @@ RM_RTSun_View(const rm_view_t *view)
 {
 	rm_rtsun_view_t v;
 	float pitch, yaw, dir[3], sky[3], means[6][3];
-	int have[6], w, h;
+	int have[6], w, h, acc;
 
 	sun_viewed = 0;
 
@@ -367,9 +435,40 @@ RM_RTSun_View(const rm_view_t *view)
 
 	rmb_rtsun_set_view(&v);
 	/* the histories at the traced size: the render size at divisor 1 */
-	rmb_rtsun_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtup_size((unsigned)w, v.div),
+	acc = rmb_rtsun_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtup_size((unsigned)w, v.div),
 			(unsigned long)mtl_rtup_size((unsigned)h, v.div));
 	sun_viewed = 1;
+
+	/* TASK25: the rays in a fragment pass, or the compute dispatch, as the back end took it; RM_RTSun_Drawn says which */
+	{
+		int why = RM_RTG_STAGE_WHY_OFF;
+		const int asked = rm_rtg_stage_sun(RM_RT_StageAsked(), sun_path, v.div, acc, &why);
+		const int ready = rmb_rtsun_set_stage(asked == RM_RTG_STAGE_RENDER);
+		const int stage = rm_rtg_stage_taken(asked, ready, &why);
+
+		sun_stage = stage;
+		sun_why = why;
+	}
+}
+
+/* the line of the view's stage, when it changes, after the resolve, as the shadows' (FIX362) */
+void
+RM_RTSun_Drawn(void)
+{
+	const int key = rm_rtg_stage_key(sun_stage, sun_why, 1);
+	char line[RM_STATS_LINE];
+
+	if (!sun_viewed || !rm_rtg_stage_due(sun_stage, rmb_rtsun_ran(), key, sun_stage_said))
+	{
+		return;
+	}
+
+	sun_stage_said = key;
+
+	if (rm_rtg_stage_sun_format(sun_stage, sun_why, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
 }
 
 void

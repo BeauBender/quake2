@@ -258,8 +258,12 @@ CL_PrepRefresh(void)
 	SCR_AddDirtyPoint(viddef.width - 1, viddef.height - 1);
 
 	/* let the refresher load the map */
-	Q_strlcpy(mapname, cl.configstrings[CS_MODELS + 1] + 5, sizeof(mapname)); /* skip "maps/" */
-	mapname[strlen(mapname) - 4] = 0; /* cut off ".bsp" */
+	if (!CL_MapName(cl.configstrings[CS_MODELS + 1], mapname, sizeof(mapname)))
+	{
+		Com_Error(ERR_DROP, "%s: bad map name '%s'", __func__,
+				cl.configstrings[CS_MODELS + 1]);
+		return;
+	}
 
 	/* register models, pics, and skins */
 	Com_Printf("Map: %s\r", mapname);
@@ -570,7 +574,12 @@ V_RenderView(float stereo_separation)
 
 		if (!cl_add_blend->value)
 		{
-			VectorClear(cl.refdef.blend);
+			/* VectorClear leaves the alpha, and the
+			   renderers draw a black overlay at it */
+			cl.refdef.blend[0] = 0;
+			cl.refdef.blend[1] = 0;
+			cl.refdef.blend[2] = 0;
+			cl.refdef.blend[3] = 0;
 		}
 
 		cl.refdef.num_entities = r_numentities;

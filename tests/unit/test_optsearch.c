@@ -431,6 +431,259 @@ TEST(optsearch_presentation_rows_untried)
 	T_CHECK(Has(&s, "r_rt_water: set by the presentation"));
 }
 
+/*
+ * FIX449: what the search tries and says under Stock, Enhanced and Retro, and under Ray traced on a device that traces
+ * no rays, where the renderer draws Stock: the pin's text is what the search gave before it read the renderer's table
+ */
+TEST(optsearch_other_presentations_unchanged)
+{
+	static const float stats[] = { 30.0f, 26.0f, 24.0f, 22.0f, 12.0f, 15.0f, 17.0f, 16.0f, 18.0f, 16.5f };
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	t_text_t t = { 0 };
+
+	for (int i = 0; i < 7; i++)
+	{
+		int n;
+
+		DefaultInput(&in);
+		in.presentation = (i == 6) ? OPT_PRES_RTPRIMARY : i / 2;
+		in.rt_available = (i != 6);
+		in.player_metalfx = (i % 2) ? 2.0f : 0.0f;
+		in.player_scale = (i % 2) ? 1.0f : 0.5f;
+		if (i % 2)
+		{
+			in.nrank = 3;
+			in.rank[0] = OPT_UPSCALE;
+			in.rank[1] = OPT_RT;
+			in.rank[2] = OPT_DENOISE;
+		}
+		t_text_printf(&t, "== presentation %d, ray tracing %d, r_metalfx %g, r_metalfx_scale %g, %d ranked\n", in.presentation,
+			in.rt_available, (double)in.player_metalfx, (double)in.player_scale, in.nrank);
+		n = Play(&s, &in, stats, 10, c, 16);
+		for (int k = 0; k < n; k++)
+		{
+			for (int cv = 0; cv < OPT_NCV; cv++)
+			{
+				if (c[k].set[cv])
+				{
+					t_text_printf(&t, "%s%s=%g", cv ? " " : "", OptSearch_CvarName(cv), (double)c[k].val[cv]);
+				}
+			}
+			t_text_printf(&t, "\n");
+		}
+		for (int k = 0; k < OptSearch_NumLines(&s); k++)
+		{
+			t_text_printf(&t, "%s\n", OptSearch_Line(&s, k));
+		}
+	}
+	t_pin("optsearch_presentations", t.data);
+	t_text_free(&t);
+}
+
+/* FIX449: Ray traced runs the temporal scaler in a smaller view, whatever r_metalfx is: upscale and denoise are tried at full size alone */
+TEST(optsearch_ray_traced_scaler)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const optcand_t *r;
+	const float stats[] = { 30.0f, 26.0f, 24.0f, 12.0f, 18.0f, 14.0f };
+	int met = 0;
+
+	DefaultInput(&in);
+	in.presentation = OPT_PRES_RTPRIMARY;
+	in.nrank = 3;
+	in.rank[0] = OPT_RESOLUTION;
+	in.rank[1] = OPT_UPSCALE;
+	in.rank[2] = OPT_DENOISE;
+	in.rounds = 16;
+	T_EQ_INT(Play(&s, &in, stats, 6, c, 16), 6);
+	T_EQ_FLT(c[0].val[OPT_CV_METALFX], 3.0f);
+	T_EQ_FLT(c[1].val[OPT_CV_METALFX], 2.0f);
+	T_EQ_FLT(c[2].val[OPT_CV_METALFX], 0.0f);
+	/* 0.34, 0.75, 0.5: the scaler is the presentation's, and none is bought back there */
+	for (int i = 3; i < 6; i++)
+	{
+		T_EQ_INT(c[i].set[OPT_CV_METALFX], 0);
+		T_CHECK(c[i].val[OPT_CV_SCALE] < 1.0f);
+	}
+	r = OptSearch_Result(&s, &met);
+	T_REQUIRE(r != NULL && met);
+	T_EQ_INT(r->set[OPT_CV_METALFX], 0);
+	T_CHECK(Has(&s, "r_metalfx: set by the presentation (Ray traced) where the view is drawn smaller"));
+	T_CHECK(Has(&s, "upscale: set by the presentation at resolution 0.5"));
+	T_CHECK(Has(&s, "denoise: set by the presentation at resolution 0.5"));
+	T_CHECK(!Has(&s, "forced on"));
+	T_CHECK(!Has(&s, "bought back"));
+
+	/* resolution given up first: upscale has no step in the smaller view, and nothing cheaper is left */
+	in.nrank = 2;
+	in.rank[0] = OPT_UPSCALE;
+	in.rank[1] = OPT_RESOLUTION;
+	T_EQ_INT(Play(&s, &in, stats, 2, c, 16), 2);
+	T_CHECK(!Has(&s, "upscale at its cheapest"));
+	T_CHECK(!Has(&s, "looked up"));
+	T_CHECK(Has(&s, "limit: every ranked setting is at its cheapest"));
+
+	/* the player's own smaller view, not ranked: nothing left to try for either */
+	in.rank[1] = OPT_DENOISE;
+	in.player_scale = 0.5f;
+	T_EQ_INT(Play(&s, &in, stats, 6, c, 16), 1);
+	T_CHECK(Has(&s, "upscale: not tried: set by the presentation"));
+	T_CHECK(Has(&s, "denoise: not tried: set by the presentation"));
+
+	/* no temporal scaler: none runs at any size, so the view's size turns nothing either */
+	in.rank[1] = OPT_RESOLUTION;
+	in.metalfx_modes = 1 | 2;
+	T_EQ_INT(Play(&s, &in, stats, 6, c, 16), 1);
+	T_CHECK(Has(&s, "resolution: not tried: set by the presentation"));
+	T_CHECK(Has(&s, "upscale: not tried: set by the presentation"));
+}
+
+/* FIX474: while Ray traced traces the models the renderer does not read r_rt_gunshadow: no step, and never set */
+TEST(optsearch_ray_traced_gun_shadow)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+
+	DefaultInput(&in);
+	in.presentation = OPT_PRES_RTPRIMARY;
+	in.nrank = 1;
+	in.direct_models = 1.0f;
+	T_EQ_INT(Play(&s, &in, trace, 10, c, 16), 2);   /* the water's hits, on and off */
+	T_EQ_INT(c[0].set[OPT_CV_GUNSHADOW] | c[1].set[OPT_CV_GUNSHADOW], 0);
+	T_CHECK(Has(&s, "r_rt_gunshadow: set by the presentation (Ray traced)"));
+
+	in.direct_models = 0.0f;
+	Play(&s, &in, trace, 10, c, 16);
+	T_EQ_INT(c[0].set[OPT_CV_GUNSHADOW], 1);
+	in.direct_models = 1.0f;
+	in.presentation = OPT_PRES_ENHANCED;
+	Play(&s, &in, trace, 10, c, 16);
+	T_EQ_INT(c[0].set[OPT_CV_GUNSHADOW], 1);
+}
+
+/* FIX474: r_rt_denoiser 2 runs the denoised scaler while an effect is on, whatever r_metalfx is */
+TEST(optsearch_denoiser_holds_the_scaler)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float stats[] = { 30.0f, 12.0f, 18.0f, 18.0f };
+	int n;
+
+	DefaultInput(&in);
+	in.denoiser = 2.0f;
+	in.player_rt[2] = 1.0f;
+	in.nrank = 3;
+	in.rank[0] = OPT_RESOLUTION;
+	in.rank[1] = OPT_UPSCALE;
+	in.rank[2] = OPT_DENOISE;
+	/* the player's AO stays on: the sizes are tried, the scaler is not, and no candidate sets it */
+	n = Play(&s, &in, stats, 4, c, 16);
+	T_EQ_INT(n, 4);
+	for (int i = 0; i < n; i++)
+	{
+		T_EQ_INT(c[i].set[OPT_CV_METALFX], 0);
+	}
+	T_CHECK(Has(&s, "upscale: not tried: set by the denoiser"));
+	T_CHECK(Has(&s, "denoise: not tried: set by the denoiser"));
+
+	/* the sun on a map with no sky is no effect: r_metalfx counts */
+	in.player_rt[2] = 0.0f;
+	in.player_rt[1] = 1.0f;
+	Play(&s, &in, stats, 4, c, 16);
+	T_EQ_INT(c[0].set[OPT_CV_METALFX], 1);
+	in.sun_sky = 1;
+	Play(&s, &in, stats, 4, c, 16);
+	T_EQ_INT(c[0].set[OPT_CV_METALFX], 0);
+
+	/* rt ranked under Stock: once it has turned the last effect off, upscale stands at its cheapest, and is bought back */
+	in.rank[0] = OPT_RT;
+	in.nrank = 2;
+	in.player_scale = 1.0f;
+	{
+		const float off[] = { 30.0f, 12.0f, 20.0f, 20.0f, 20.0f, 14.0f, 14.0f, 14.0f };
+
+		n = Play(&s, &in, off, 8, c, 16);
+	}
+	T_EQ_INT(c[0].set[OPT_CV_METALFX], 0);
+	T_EQ_INT(c[1].pos[OPT_RT], 9);
+	T_EQ_FLT(c[1].val[OPT_CV_METALFX], 0.0f);
+	T_EQ_FLT(c[n - 1].val[OPT_CV_METALFX], 2.0f);
+	T_CHECK(Has(&s, "r_metalfx: set by the denoiser (r_rt_denoiser 2) while a ray-traced effect is on"));
+	T_CHECK(Has(&s, "upscale bought back to position 0"));
+
+	/* a result with an effect on names the denoiser, not a step */
+	{
+		const float on[] = { 30.0f, 12.0f, 12.0f, 12.0f, 12.0f, 12.0f };
+
+		Play(&s, &in, on, 6, c, 16);
+	}
+	T_CHECK(Has(&s, "upscale: set by the denoiser (r_rt_denoiser 2)"));
+	T_CHECK(!Has(&s, "upscale gave up"));
+}
+
+/* FIX474: a smaller view brings the first scaler that the device has, not one it lacks */
+TEST(optsearch_smaller_view_without_the_spatial_scaler)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float stats[] = { 30.0f, 26.0f, 12.0f };
+
+	DefaultInput(&in);
+	in.nrank = 2;
+	in.rank[0] = OPT_RESOLUTION;
+	in.rank[1] = OPT_UPSCALE;
+	in.metalfx_modes = 1 | 4;
+	Play(&s, &in, stats, 3, c, 16);
+	T_EQ_FLT(c[2].val[OPT_CV_SCALE], 0.34f);
+	T_EQ_FLT(c[2].val[OPT_CV_METALFX], 2.0f);
+	T_CHECK(Has(&s, "r_metalfx 2: forced on by resolution 0.34"));
+
+	/* the denoised one alone: it runs with an effect on, and without one the view stays at full size */
+	in.rank[1] = OPT_DENOISE;
+	in.metalfx_modes = 1 | 8;
+	in.player_rt[0] = 1.0f;
+	Play(&s, &in, stats, 3, c, 16);
+	T_EQ_FLT(c[2].val[OPT_CV_SCALE], 0.34f);
+	T_EQ_FLT(c[2].val[OPT_CV_METALFX], 3.0f);
+	in.player_rt[0] = 0.0f;
+	Play(&s, &in, stats, 3, c, 16);
+	T_EQ_INT(s.nsteps[OPT_RESOLUTION], 1);
+	T_CHECK(Has(&s, "resolution: the view is drawn at full size because the device's one scaler needs a ray-traced effect"));
+}
+
+/* "no scaler" is upscale's last step only in a view of the full size, which a scale above 1 is too (FIX474) */
+TEST(optsearch_no_scaler_step_by_the_players_scale)
+{
+	static const struct { float scale; int steps; } t[] = { { 1.0f, 3 }, { 1.5f, 3 }, { 0.5f, 2 }, { 0.0f, 2 } };
+	static optsearch_t s;
+	optinput_t in;
+
+	DefaultInput(&in);
+	in.nrank = 1;
+	in.rank[0] = OPT_UPSCALE;
+	for (int i = 0; i < 4; i++)
+	{
+		in.player_scale = t[i].scale;
+		for (in.presentation = OPT_PRES_STOCK; in.presentation <= OPT_PRES_ENHANCED; in.presentation++)
+		{
+			OptSearch_Init(&s, &in);
+			T_EQ_INT(s.nsteps[OPT_UPSCALE], t[i].steps);
+		}
+	}
+	/* not a number is the default size, as the renderer reads it */
+	in.presentation = OPT_PRES_STOCK;
+	in.player_scale = (float)HUGE_VAL;
+	OptSearch_Init(&s, &in);
+	T_EQ_INT(s.nsteps[OPT_UPSCALE], 2);
+}
+
 /* a candidate whose coupled values equal an earlier one is looked up, not timed */
 TEST(optsearch_coupled_lookup)
 {
@@ -461,6 +714,77 @@ TEST(optsearch_coupled_lookup)
 			T_CHECK(memcmp(c[i].val, c[j].val, sizeof(c[i].val)) != 0);
 		}
 	}
+}
+
+/* TASK205: starting candidates by device class; a test-only table, no shipped row, read by no run until #1361 */
+static const optstart_t test_table[] = {
+	{ "apple7", { [OPT_RT] = 2, [OPT_RESOLUTION] = 1 } },
+	{ "apple9", { [OPT_RT] = 1 } },
+};
+
+TEST(optsearch_start_lookup_by_class)
+{
+	const optstart_t *e = OptSearch_StartFor("apple7", test_table, 2);
+
+	T_CHECK(e != NULL);
+	T_EQ_INT(e->pos[OPT_RT], 2);
+	T_EQ_INT(e->pos[OPT_RESOLUTION], 1);
+	e = OptSearch_StartFor("apple9", test_table, 2);
+	T_CHECK(e != NULL);
+	T_EQ_INT(e->pos[OPT_RT], 1);
+	T_EQ_INT(e->pos[OPT_RESOLUTION], 0);
+}
+
+TEST(optsearch_start_no_entry)
+{
+	int n = -1;
+
+	/* an unknown class, an empty table, no class and the shipped table (no rows) give no entry */
+	T_CHECK(OptSearch_StartFor("apple1", test_table, 2) == NULL);
+	T_CHECK(OptSearch_StartFor("apple7", NULL, 0) == NULL);
+	T_CHECK(OptSearch_StartFor(NULL, test_table, 2) == NULL);
+	(void)OptSearch_StartTable(&n);
+	T_EQ_INT(n, 0);
+	T_CHECK(OptSearch_StartFor("apple7", OptSearch_StartTable(&n), n) == NULL);
+}
+
+TEST(optsearch_start_deterministic)
+{
+	T_CHECK(OptSearch_StartFor("apple7", test_table, 2) == OptSearch_StartFor("apple7", test_table, 2));
+	T_CHECK(OptSearch_StartFor("apple7", test_table, 2) == &test_table[0]);
+}
+
+TEST(optsearch_start_class_key)
+{
+	optinput_t in;
+	char cls[32];
+
+	DefaultInput(&in);   /* rt_available 1, metalfx_modes 15 */
+	OptSearch_StartClass(&in, cls, sizeof(cls));
+	T_EQ_STR(cls, "rt1-fx15");
+	in.rt_available = 0;
+	in.metalfx_modes = 1;
+	OptSearch_StartClass(&in, cls, sizeof(cls));
+	T_EQ_STR(cls, "rt0-fx1");
+	in.rt_available = 2;
+	OptSearch_StartClass(&in, cls, sizeof(cls));
+	T_EQ_STR(cls, "rt1-fx1");
+}
+
+/* a run is deterministic and starts at the top with the shipped table */
+TEST(optsearch_no_entry_starts_as_today)
+{
+	static optsearch_t a, b;
+	optinput_t in;
+	optcand_t ca[16], cb[16];
+	int na, nb;
+
+	DefaultInput(&in);
+	na = Play(&a, &in, trace, 10, ca, 16);
+	nb = Play(&b, &in, trace, 10, cb, 16);
+	T_EQ_INT(na, nb);
+	T_EQ_MEM(ca, cb, sizeof(ca[0]) * (size_t)na);
+	T_EQ_INT(ca[0].pos[OPT_RT], 0);
 }
 
 TEST(optsearch_parse_inputs)
@@ -516,4 +840,13 @@ TEST(optsearch_parse_inputs)
 		T_EQ_FLT(OptSearch_PlayerScaler(3.0f), 3.0f);
 		T_EQ_FLT(OptSearch_PlayerScaler(7.0f), 3.0f);
 	}
+}
+
+/* FIX389: the one rule that a measurement meets the target, which the search, the result screen and the report all call */
+TEST(optsearch_meets_boundary)
+{
+	T_CHECK(OptSearch_Meets(16.67f, 16.67f));
+	T_CHECK(OptSearch_Meets(10.0f, 16.67f));
+	T_CHECK(!OptSearch_Meets(16.68f, 16.67f));
+	T_CHECK(!OptSearch_Meets(10.01f, 10.0f));
 }

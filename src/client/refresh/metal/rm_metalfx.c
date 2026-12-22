@@ -102,6 +102,25 @@ rm_fx_view_mode(float asked_v, unsigned has, int rt_effect)
 }
 
 int
+rm_fx_line_owed(int got, int mode)
+{
+	return (mode != got) ? got : RM_FX_OFF;
+}
+
+int
+rm_fx_line_due(int *owed, int waits)
+{
+	const int due = waits ? RM_FX_OFF : *owed;
+
+	if (!waits)
+	{
+		*owed = RM_FX_OFF;
+	}
+
+	return due;
+}
+
+int
 rm_fx_interp(float v, unsigned has)
 {
 	return isfinite(v) && (v != 0.0f) && ((has & RM_FX_HAS_INTERP) != 0);
@@ -152,7 +171,7 @@ rm_fx_scale(float v, int rows, int out_h, float ratio)
 	}
 
 	lo = 1.0f / ratio;
-	return (v < lo) ? lo : (v > 1.0f) ? 1.0f : v;
+	return (v < lo) ? lo : rm_fx_full(v) ? 1.0f : v;
 }
 
 /* a side of the input: the output's times scale, rounded up (within the slack), 1 to the output's */

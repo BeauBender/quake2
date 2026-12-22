@@ -24,6 +24,8 @@
  * =======================================================================
  */
 
+#include <limits.h>
+
 #include "header/server.h"
 
 #define MAX_STRINGCMDS 8
@@ -353,6 +355,14 @@ SV_Begin_f(void)
 {
 	Com_DPrintf("Begin() from %s\n", sv_client->name);
 
+	/* a client begins once per level, from connected: a map change
+	   puts a spawned client back to connected (SV_SpawnServer) */
+	if (sv_client->state != cs_connected)
+	{
+		Com_Printf("Begin not valid -- already spawned\n");
+		return;
+	}
+
 	/* handle the case of a level changing while a client was connecting */
 	if ((int)strtol(Cmd_Argv(1), (char **)NULL, 10) != svs.spawncount)
 	{
@@ -413,7 +423,8 @@ SV_NextDownload_f(void)
 		size = 1;
 	}
 
-	percent = sv_client->downloadcount * 100 / size;
+	/* in 64 bits: count * 100 passes INT_MAX from about 21 MB on */
+	percent = (int)((long long)sv_client->downloadcount * 100 / size);
 	MSG_WriteByte(&sv_client->netchan.message, percent);
 	SZ_Write(&sv_client->netchan.message,
 			sv_client->download + sv_client->downloadcount - r, r);
@@ -437,24 +448,29 @@ SV_BeginDownload_f(void)
 	extern cvar_t *allow_download_sounds;
 	extern cvar_t *allow_download_maps;
 	extern qboolean file_from_protected_pak;
-	int offset = 0;
+	long parsed = 0;
+	int offset;
 
 	name = Cmd_Argv(1);
 
 	if (Cmd_Argc() > 2)
 	{
-		offset = (int)strtol(Cmd_Argv(2), (char **)NULL, 10); /* downloaded offset */
+		parsed = strtol(Cmd_Argv(2), (char **)NULL, 10); /* downloaded offset */
 	}
 
-	/* A resume offset is a position inside the file, never negative.
-	   Refuse the request the same way as any other bad download. */
-	if (offset < 0)
+	/* A resume offset is a position inside the file, never negative,
+	   and tested before it is narrowed to an int, so that a value
+	   outside the int range cannot wrap into it. Refuse the request
+	   the same way as any other bad download. */
+	if ((parsed < 0) || (parsed > INT_MAX))
 	{
 		MSG_WriteByte(&sv_client->netchan.message, svc_download);
 		MSG_WriteShort(&sv_client->netchan.message, -1);
 		MSG_WriteByte(&sv_client->netchan.message, 0);
 		return;
 	}
+
+	offset = (int)parsed;
 
 	/* hacked by zoid to allow more conrol over download
 	   first off, no .. or global allow check */
@@ -552,8 +568,7 @@ SV_Nextserver(void)
 	}
 	else
 	{
-		Cbuf_AddText((char *)v);
-		Cbuf_AddText("\n");
+		Cbuf_AddLine(v);
 	}
 
 	Cvar_Set("nextserver", "");

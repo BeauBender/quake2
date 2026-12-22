@@ -71,6 +71,8 @@ typedef struct
 
 	unsigned time;                  /* always sv.framenum * 100 msec */
 	int framenum;
+	int refusedline;                /* framenum + 1 while the game is in a refused command
+									   line without its end (SV_GameAddCommandString) */
 
 	char name[MAX_QPATH];           /* map name, or cinematic name */
 	struct cmodel_s *models[MAX_MODELS];
@@ -231,7 +233,8 @@ qboolean SV_SetConnectIP(char *userinfo, const char *ip);
 void Master_Heartbeat(void);
 void Master_Packet(void);
 
-void SV_InitGame(void);
+void SV_InitGame(qboolean oneclient);
+const char *SV_LevelNameRefusal(const char *levelstring);
 void SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave);
 
 void SV_PrepWorldFrame(void);
@@ -271,7 +274,7 @@ void SV_InitEdict(edict_t *e);
 
 /* server side savegame stuff */
 void SV_WipeSavegame(char *savename);
-void SV_CopySaveGame(char *src, char *dst);
+qboolean SV_CopySaveGame(char *src, char *dst);
 void SV_WriteLevelFile(void);
 void SV_WriteServerFile(qboolean autosave);
 void SV_Loadgame_f(void);

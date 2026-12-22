@@ -51,10 +51,12 @@
  */
 
 #include "header/local.h"
+#include "../files/surfbounds.h"
 #include "header/rm_rtscene.h"
 #include "header/rm_rtdata.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_fxscene.h"
+#include "header/rm_md5draw.h"
 
 #define MAX_MOD_KNOWN 512
 
@@ -386,6 +388,9 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 
 			/* the skins the loader would have found, now that a drop frees the hunk with the slot */
 			Mod_ReLoadSkins((struct image_s **)mod->skins, (findimage_t)R_FindImage, mod->extradata, mod->type);
+
+			/* its MD5 beside it under r_md5 1, or one line saying why not (TASK270) */
+			RM_MD5_Load(mod);
 			break;
 
 		case IDSPRITEHEADER:
@@ -522,51 +527,14 @@ Mod_LoadSubmodels(model_t *loadmodel, byte *mod_base, lump_t *l)
 	}
 }
 
-/* from gl1_model.c: fills in s->texturemins[] and s->extents[] (the edges are checked) */
+/*
+ * fills in s->texturemins[] and s->extents[] with the range that gl1, gl3
+ * and soft use (Mod_TexRange; the edges are checked)
+ */
 static void
 Mod_CalcSurfaceExtents(model_t *loadmodel, msurface_t *s)
 {
-	float mins[2], maxs[2], val;
-	int i, j, e;
-	mvertex_t *v;
-	mtexinfo_t *tex;
-
-	mins[0] = mins[1] = 999999;
-	maxs[0] = maxs[1] = -99999;
-
-	tex = s->texinfo;
-
-	for (i = 0; i < s->numedges; i++)
-	{
-		e = loadmodel->surfedges[s->firstedge + i];
-
-		if (e >= 0)
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[e].v[0]];
-		}
-		else
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[-e].v[1]];
-		}
-
-		for (j = 0; j < 2; j++)
-		{
-			val = v->position[0] * tex->vecs[j][0] +
-				  v->position[1] * tex->vecs[j][1] +
-				  v->position[2] * tex->vecs[j][2] +
-				  tex->vecs[j][3];
-
-			if (val < mins[j])
-			{
-				mins[j] = val;
-			}
-
-			if (val > maxs[j])
-			{
-				maxs[j] = val;
-			}
-		}
-	}
+	int i;
 
 	/*
 	 * gl1 converts floor(mins / 16) and ceil(maxs / 16) to int and their
@@ -576,12 +544,17 @@ Mod_CalcSurfaceExtents(model_t *loadmodel, msurface_t *s)
 	 */
 	for (i = 0; i < 2; i++)
 	{
-		if (!rm_surface_extents(mins[i], maxs[i], &s->texturemins[i], &s->extents[i]))
+		float min, max;
+
+		Mod_TexRange(loadmodel->surfedges + s->firstedge, s->numedges, loadmodel->edges,
+				loadmodel->vertexes, s->texinfo->vecs[i], &min, &max);
+
+		if (!rm_surface_extents(min, max, &s->texturemins[i], &s->extents[i]))
 		{
-			if (!(tex->flags & SURF_WARP))
+			if (!(s->texinfo->flags & SURF_WARP))
 			{
 				RM_Refuse(loadmodel, "surface %d has texture coordinates %g to %g, outside the lightmap's range",
-						(int)(s - loadmodel->surfaces), mins[i], maxs[i]);
+						(int)(s - loadmodel->surfaces), min, max);
 			}
 
 			s->texturemins[i] = 0;
@@ -598,8 +571,8 @@ static int faces_lm_slices;
  * builds them (the warp subdivision is in RM_BuildWorld). Every bound is checked
  * before the data is used: the extents (Mod_CalcSurfaceExtents), the
  * lightmap size of a lit surface (rm_lm_size, gl1's limits), the run of
- * light samples of every surface whose samples are read (rm_lm_samples_ok:
- * gl1 takes any offset) and the slice count (rm_lm_place).
+ * light samples of every surface that has them (Mod_LightRun, the rule of
+ * all renderers) and the slice count (rm_lm_place).
  */
 static void
 Mod_LoadFaces(model_t *loadmodel, byte *mod_base, lump_t *l)
@@ -609,6 +582,7 @@ Mod_LoadFaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 	int i, count, surfnum;
 	int planenum, side;
 	int ti;
+	modlight_t light;
 
 	in = (void *)(mod_base + l->fileofs);
 
@@ -674,26 +648,17 @@ Mod_LoadFaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		i = LittleLong(in->lightofs);
 
-		/*
-		 * -1 is no light data. gl1 takes any other offset; here the
-		 * surface's whole run of styles must lie inside the lighting lump.
-		 * A warped surface's samples are never read (gl1 neither builds
-		 * its lightmap nor lights a point from it).
-		 */
-		if ((i == -1) || (out->texinfo->flags & SURF_WARP))
-		{
-			out->samples = NULL;
-		}
-		else if (!rm_lm_samples_ok(i, out->extents[0], out->extents[1], rm_lm_nummaps(out->styles),
-				loadmodel->lightdata ? loadmodel->lightlen : 0))
+		/* no face may read samples outside the lighting lump and the room behind it (FIX477) */
+		light = Mod_LightRun(i, out->texinfo->flags, out->extents[0], out->extents[1],
+				out->styles, MAXLIGHTMAPS, loadmodel->lightlen);
+
+		if (light == MOD_LIGHT_OUTSIDE)
 		{
 			RM_Refuse(loadmodel, "surface %d has its light samples at %d, outside the %d bytes of light data",
-					surfnum, i, loadmodel->lightdata ? loadmodel->lightlen : 0);
+					surfnum, i, loadmodel->lightlen);
 		}
-		else
-		{
-			out->samples = loadmodel->lightdata ? loadmodel->lightdata + i : NULL;
-		}
+
+		out->samples = (light == MOD_LIGHT_SAMPLES) ? loadmodel->lightdata + i : NULL;
 
 		/* set the drawing flags */
 		if (out->texinfo->flags & SURF_WARP)
@@ -1090,6 +1055,7 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 	hunkSize += sizeof(medge_t) + 31; /* for count+1 in Mod_LoadEdges() */
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_SURFEDGES], sizeof(int), sizeof(int), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LIGHTING], 1, 1, 0);
+	hunkSize += (MOD_LIGHT_ROOM + 31) & ~31;
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_PLANES], sizeof(dplane_t), sizeof(cplane_t) * 2, 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_TEXINFO], sizeof(texinfo_t), sizeof(mtexinfo_t), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_FACES], sizeof(dface_t), sizeof(msurface_t), 0);
@@ -1111,6 +1077,7 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 		mod_base, &header->lumps[LUMP_SURFEDGES], 0);
 	Mod_LoadLighting(&mod->lightdata, mod_base, &header->lumps[LUMP_LIGHTING]);
 	mod->lightlen = header->lumps[LUMP_LIGHTING].filelen;
+	Hunk_Alloc(MOD_LIGHT_ROOM); /* zeroed, and right behind the lump */
 	Mod_LoadPlanes(mod->name, &mod->planes, &mod->numplanes,
 		mod_base, &header->lumps[LUMP_PLANES], 0);
 	Mod_LoadTexinfo(mod->name, &mod->texinfo, &mod->numtexinfo,
@@ -1149,6 +1116,7 @@ Mod_Free(model_t *mod)
 	}
 
 	RM_FreeWorld(mod->world);
+	RM_MD5_Free(mod->md5);   /* an alias model's MD5 (TASK270) */
 
 	if (mod->extradata)
 	{
@@ -1194,6 +1162,7 @@ RI_BeginRegistration(const char *model)
 
 	R_BeginImageRegistration();   /* gl1's registration_sequence++, shared with the images */
 	r_oldviewcluster = -1; /* force markleafs */
+	RM_MD5_Map();          /* the map's own line on a frame ring without room (FIX362) */
 
 	Com_sprintf(fullname, sizeof(fullname), "maps/%s.bsp", model);
 
@@ -1241,6 +1210,11 @@ RI_RegisterModel(const char *name)
 			/* numframes is unused for SP2 but lets set it also */
 			mod->numframes = Mod_ReLoadSkins((struct image_s **)mod->skins,
 					(findimage_t)R_FindImage, mod->extradata, mod->type);
+
+			if (mod->md5)
+			{
+				RM_MD5_Register(mod->md5);   /* the MD5's skins too (TASK270) */
+			}
 		}
 	}
 

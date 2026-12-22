@@ -48,6 +48,8 @@ struct rm_vertex2d
 	float4 color;
 };
 
+static_assert(sizeof(rm_vertex2d) == 48, "rmb_vert2d_t's 48 bytes");
+
 struct rm_uniforms2d
 {
 	float4x4 mvp;
@@ -136,12 +138,16 @@ struct rm_wvert
 	float4 lmrect;
 };
 
+static_assert(sizeof(rm_wvert) == 48, "rm_wvert_t's 48 bytes");
+
 /* rmb_uniforms3d_t */
 struct rm_uniforms3d
 {
 	float4x4 mvp;
 	float4 color;
 };
+
+static_assert(sizeof(rm_uniforms3d) == 80, "rmb_uniforms3d_t's 80 bytes");
 
 /* the shim's mgl_varying, member for member, so the interpolation is laid out as the shim's */
 struct rm_varying3d
@@ -189,6 +195,9 @@ struct rm_uniforms_lm
 	uint slice;
 	uint filter;     /* metal_lightmap_filter: 0 bilinear, 1 bicubic */
 };
+
+/* the start of rmb_uniforms_lm_t: its last field, flat, is rm_gbuf.metal's alone */
+static_assert(sizeof(rm_uniforms_lm) == 16, "rmb_uniforms_lm_t up to flat");
 
 static mtl_rgba_t
 rm_rgba(float4 v)
@@ -302,6 +311,8 @@ struct rm_avert
 	float2 pad;
 	float4 color;
 };
+
+static_assert(sizeof(rm_avert) == 48, "rm_avert_t's 48 bytes");
 
 vertex rm_varying3d
 rm_vertex_alias(uint vid [[vertex_id]],
@@ -470,45 +481,79 @@ rm_fragment_hdr_read(float4 pos [[position]], texture2d<float, access::read> fra
 /*
  * TASK184 (PM2): the Retro post-process over the 3D view's rectangle, as a
  * 16-bit frame buffer of a 3dfx Voodoo-class board finished it
- * (common/mtl_retro_math.h): each pixel of the copy of the frame quantized
- * to RGB565 with the 4 x 4 ordered dither, with the filter on the 2 x 2
- * box of the quantized pixels (the right and lower ones clamped to the
- * rectangle), then the gamma curve. p: the rectangle's x, y, width and
- * height in pixels, the filter (0 or 1) and the curve (r_retro_gamma).
+ * (common/mtl_retro_math.h): each pixel quantized to RGB565 with the 4 x 4
+ * ordered dither, with the filter on the 2 x 2 box of the quantized pixels
+ * (the right and lower ones clamped to the rectangle), then the gamma
+ * curve. p: the rectangle's x, y, width and height in pixels, the filter
+ * (0 or 1) and the curve (r_retro_gamma).
+ *
+ * TASK201: no copy of the view. Without the filter, one pass reads its own
+ * pixel through framebuffer fetch (rm_fragment_retro_fetch). With the
+ * filter, or on a device without framebuffer fetch, two: each pixel is
+ * quantized once into a scratch target (rm_fragment_retro_quant), and the
+ * box reads its four bytes from there into the view (rm_fragment_retro_box),
+ * where TASK184's one pass quantized four pixels for each one. The bytes
+ * are the same: the levels survive the scratch target (mtl_retro_byte).
  */
 static uint3
-rm_retro_quant(texture2d<float, access::read> src, uint2 at)
+rm_retro_quant(float4 s, uint2 at)
 {
-	uint3 c = uint3(rint(saturate(src.read(at).rgb) * 255.0f));
+	uint3 c = uint3(rint(saturate(s.rgb) * 255.0f));
 	unsigned r = mtl_retro_bayer(at.x, at.y);
 
 	return uint3(mtl_retro_quant(c.r, 5u, r), mtl_retro_quant(c.g, 6u, r), mtl_retro_quant(c.b, 5u, r));
 }
 
+/* the quantized bytes q through the curve, with the pixel's own alpha a */
+static float4
+rm_retro_out(uint3 q, float a, int curve)
+{
+	float3 v = float3(q) / 255.0f;
+
+	if (curve > 0)
+	{
+		v = pow(v, float3(mtl_retro_gamma(curve)));
+	}
+
+	return float4(v, a);
+}
+
+/* the filter off, in place: the pixel's own value through framebuffer fetch */
 fragment float4
-rm_fragment_retro(float4 pos [[position]], texture2d<float, access::read> src [[texture(0)]],
+rm_fragment_retro_fetch(float4 pos [[position]], float4 dst [[color(0)]], constant int *p [[buffer(0)]])
+{
+	return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p[5]);
+}
+
+/* the first of the two passes: the pixel quantized once into the scratch target, its alpha kept */
+fragment float4
+rm_fragment_retro_quant(float4 pos [[position]], texture2d<float, access::read> src [[texture(0)]])
+{
+	uint2 at = uint2(pos.xy);
+	float4 s = src.read(at);
+
+	return float4(float3(rm_retro_quant(s, at)) / 255.0f, s.a);
+}
+
+/* the second: the pixel's quantized bytes from the scratch target, boxed with its neighbours' under the filter */
+fragment float4
+rm_fragment_retro_box(float4 pos [[position]], texture2d<float, access::read> qt [[texture(0)]],
 		constant int *p [[buffer(0)]])
 {
 	uint2 at = uint2(pos.xy);
-	uint3 q = rm_retro_quant(src, at);
-	float3 v;
+	float4 s = qt.read(at);
+	uint3 q = uint3(mtl_retro_byte(s.r), mtl_retro_byte(s.g), mtl_retro_byte(s.b));
 
 	if (p[4])
 	{
 		uint2 hi = uint2(uint(p[0] + p[2] - 1), uint(p[1] + p[3] - 1));
 		uint2 nx = min(at + uint2(1u, 0u), hi), ny = min(at + uint2(0u, 1u), hi), nxy = min(at + 1u, hi);
-		uint3 a = rm_retro_quant(src, nx), b = rm_retro_quant(src, ny), c = rm_retro_quant(src, nxy);
+		float4 a = qt.read(nx), b = qt.read(ny), c = qt.read(nxy);
 
-		q = uint3(mtl_retro_box(q.r, a.r, b.r, c.r), mtl_retro_box(q.g, a.g, b.g, c.g),
-				mtl_retro_box(q.b, a.b, b.b, c.b));
+		q = uint3(mtl_retro_box(q.r, mtl_retro_byte(a.r), mtl_retro_byte(b.r), mtl_retro_byte(c.r)),
+				mtl_retro_box(q.g, mtl_retro_byte(a.g), mtl_retro_byte(b.g), mtl_retro_byte(c.g)),
+				mtl_retro_box(q.b, mtl_retro_byte(a.b), mtl_retro_byte(b.b), mtl_retro_byte(c.b)));
 	}
 
-	v = float3(q) / 255.0f;
-
-	if (p[5] > 0)
-	{
-		v = pow(v, float3(mtl_retro_gamma(p[5])));
-	}
-
-	return float4(v, src.read(at).a);
+	return rm_retro_out(q, s.a, p[5]);
 }

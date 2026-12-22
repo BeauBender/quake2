@@ -36,6 +36,7 @@
 #include <stddef.h>
 
 #include "../common/mtl_ring.h"
+#include "../common/rm_safe_area.h"
 
 /* ---- capabilities ----------------------------------------------------------- */
 
@@ -232,23 +233,7 @@ typedef struct
  */
 unsigned rm_frame_remake(const rm_frame_held_t *held, int w, int h, int dw, int dh);
 
-/*
- * The rows and the column of a present blit (rm_present_region): the
- * columns start at 0 in the frame; in the drawable at dst_x, the safe
- * rectangle's left edge (0 without an inset).
- */
-typedef struct
-{
-	int src_y, dst_y;   /* the first row read from the frame, written in the drawable */
-	int dst_x;
-	int w, h;
-} rm_present_t;
-
-/* The pixels of the drawable outside its safe rectangle (iOS: the corners, the sensor housing, the home indicator), per side. */
-typedef struct
-{
-	int left, top, right, bottom;
-} rm_inset_t;
+/* rm_present_t and rm_inset_t, with the rule that fills them: common/rm_safe_area.h (FIX293, shared with the touch overlay) */
 
 /*
  * The blit of a tw by th frame to a dw by dh drawable, at gl1's place: GL
@@ -289,21 +274,39 @@ int rm_safe_insets(float x, float y, float w, float h, float density, int pw, in
 /* The two sizes of a window with a safe rectangle (rm_window_sizes). */
 typedef struct
 {
-	int vw, vh;   /* the view: viddef, the frame and the HUD, the safe rectangle */
+	int vw, vh;   /* viddef and the HUD, the safe rectangle */
 	int lw, lh;   /* the layer's drawable: the window's whole pixels */
 } rm_sizes_t;
 
 /*
  * The sizes of a window of pw by ph pixels with the insets in of its safe
  * rectangle (TASK147): the view is the rectangle, the window less the
- * insets, and the layer's drawable is the whole window, so the present
- * (rm_present_region_in, with the same insets) puts the whole frame,
- * unscaled, at the rectangle's place in it. 1 with *out set when the
+ * insets, and the layer's drawable is the whole window, so viddef lies
+ * unscaled at the rectangle's place in it, put there by rm_frame_layout
+ * or by the present (rm_present_region_in, with the same insets). 1 with *out set when the
  * insets are not negative and leave some width and some height; else 0
  * with both sizes the whole window (no inset), or all 0 when the window
  * has no size.
  */
 int rm_window_sizes(int pw, int ph, const rm_inset_t *in, rm_sizes_t *out);
+
+/* What a frame draws into and how it is presented (rm_frame_layout, TASK352). */
+typedef struct
+{
+	int w, h;             /* the colour and depth targets */
+	rm_inset_t place;     /* where viddef lies in the targets: the pixels around it */
+	rm_inset_t present;   /* where the present puts the targets in the drawable */
+} rm_layout_t;
+
+/*
+ * The layout of a frame of viddef vid_w by vid_h on a drawable of dw by dh
+ * pixels whose safe rectangle's insets are in. With extend (iPhone and
+ * iPad), when viddef is that rectangle, the targets are the whole drawable
+ * and viddef lies at the rectangle's place in them. Else (no extend, no
+ * inset, another viddef) the targets are viddef and the present puts them
+ * into the rectangle. rm_frame_size's answer for the targets.
+ */
+int rm_frame_layout(int vid_w, int vid_h, int dw, int dh, const rm_inset_t *in, int extend, rm_layout_t *out);
 
 /* ---- images, the 2D draws (rm_pure.c) ------------------------------------------- */
 
@@ -635,9 +638,43 @@ typedef struct
 /*
  * gl1's R_SetupGL viewport of the refdef rectangle (rx, ry, rw, rh) on a
  * vid_w by vid_h screen, as the shim's mgl_compute_raster gives it on a
- * target th pixels high: x, th - y2 - h, w, h, depth 0 to 1.
+ * target th pixels high: x, th - y2 - h, w, h, depth 0 to 1. viddef lies
+ * place pixels inside the target, and a view that goes on past it
+ * (rm_view_ext) is the whole target (TASK352).
  */
-void rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, int th, rm_viewport_t *out);
+void rm_view_rect(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm_inset_t *place, int rdflags,
+		int th, rm_viewport_t *out);
+
+/*
+ * How far a view goes on past viddef (TASK352): by place, the pixels of the
+ * target around viddef, on each side when the rectangle is the whole of
+ * viddef and the view has a world; 0 on every side for any other view.
+ */
+void rm_view_ext(int rx, int ry, int rw, int rh, int vid_w, int vid_h, const rm_inset_t *place, int rdflags,
+		rm_inset_t *ext);
+
+/*
+ * viddef's rectangle in a target of tw by th: the 2D layer's viewport and
+ * scissor (TASK352). The whole target when the rectangle is empty or does not
+ * fit it, as on a target left from a smaller window (FIX421).
+ */
+void rm_2d_rect(int tw, int th, const rm_inset_t *place, rm_viewport_t *out);
+
+/*
+ * The projection m of a view of w by h pixels, gone on by ext pixels on
+ * each side: what m puts on a pixel of the view stays on that pixel of the
+ * larger viewport. It is glFrustum with each side moved out in proportion,
+ * made on the clip coordinates, so a mirrored weapon projection goes on to
+ * the right side too. m is untouched when ext is 0 on every side.
+ */
+void rm_proj_extend(float *m, int w, int h, const rm_inset_t *ext);
+
+/*
+ * The four culling planes (left, right, bottom, top, the normals inwards)
+ * of a view gone on by ext, from its projection times its world matrix and
+ * its origin. 0 with the planes untouched when ext is 0 on every side.
+ */
+int rm_extend_planes(const float *mvp, const float *org, const rm_inset_t *ext, float normal[4][3], float *dist);
 
 /*
  * gl1's R_SetupGL modelview through common/mtl_matrix.c, as the shim
@@ -691,7 +728,7 @@ int rm_polyblend(const float *blend, float sw_gamma, float polyblend, float *rgb
 #define RM_LM_STYLE_END 255
 
 /*
- * gl1's Mod_CalcSurfaceExtents for one axis, bounded: the texture
+ * Mod_SurfaceExtents (files/surfbounds.h) for one axis, bounded: the texture
  * coordinate range [mins, maxs] of a surface to texturemins (floor(mins
  * / 16) * 16) and extents ((ceil(maxs / 16) - floor(mins / 16)) * 16),
  * both short in msurface_t. 1, or 0 and nothing written when either
@@ -719,31 +756,6 @@ void rm_lm_face_rect(int light_s, int light_t, int smax, int tmax, float *out);
 
 /* The styles of a surface before the first RM_LM_STYLE_END, at most RM_LM_STYLES. */
 int rm_lm_nummaps(const unsigned char *styles);
-
-/*
- * The light samples of a surface: smax * tmax * 3 bytes per style, from
- * byte ofs of a lighting lump of lightlen bytes. 1 when ofs is not
- * negative, both extents are not negative and the whole run of nummaps
- * styles ends inside the lump (computed without overflow); 0 otherwise.
- * Sky and translucent surfaces are read by R_LightPoint with their own
- * extents, which rm_lm_size does not bound, so this takes the extents.
- */
-int rm_lm_samples_ok(long ofs, long extent0, long extent1, int nummaps, long lightlen);
-
-/*
- * The light point's texture coordinates s, t on one surface of
- * texturemins smin, tmin and extents sext, text (gl1's
- * R_RecursiveLightPoint, bounded): 0 when s or t is not finite or its
- * truncation does not fit an int (gl1's conversion is undefined there);
- * otherwise gl1's truncation toward zero and its four checks, done in
- * 64-bit so no difference wraps: 1 with *ds, *dt set, 0 .. sext and
- * 0 .. text, exactly when gl1 accepts (a point within one texture unit
- * outside an edge is truncated onto it); 0 and nothing written
- * otherwise: no sample on this surface, the walk goes on. The traced point lies on the
- * node's plane, not on the face, and the texture vectors are bounded
- * only through the face's own vertices, so s and t can be anything.
- */
-int rm_lp_coords(float s, float t, short smin, short tmin, short sext, short text, int *ds, int *dt);
 
 /* MAX_DLIGHTS of ref.h, which this header does not include (rm_light.c and the host test hold them equal) */
 #define RM_MAX_DLIGHTS 32
@@ -917,8 +929,8 @@ int rm_lm_format(const char *map, long slices, char *buf, size_t len);
 #define RM_WARP_SIZE 64
 /* gl1's MAX_SUBDIVIDE_VERTS: a polygon, or a piece of one, of more vertices is refused (gl1 drops the map) */
 #define RM_WARP_MAX_VERTS 60
-/* gl1's R_BoundPoly starts its bounds at +-9999, which a polygon outside them would not tighten: refused */
-#define RM_WARP_COORD_MAX 9999.0f
+/* 2^24: up to it a float holds every whole unit, so a cut on the grid makes a piece smaller; beyond it refused */
+#define RM_WARP_COORD_MAX 16777216.0f
 /* the pieces and the vertices (with the centre and the closing one) of one surface, and of one map */
 #define RM_WARP_MAX_POLYS 20000
 #define RM_WARP_MAX_OUT 262144ul
@@ -1086,6 +1098,7 @@ int rm_alpha_break(long count, int cur_tex, float cur_alpha, int tex, float alph
 /* the shells gl1's R_DrawAliasModel lights, and the three R_DrawAliasFrameLerp draws untextured */
 #define RM_RF_SHELLS (RM_RF_SHELL_RED | RM_RF_SHELL_GREEN | RM_RF_SHELL_BLUE | RM_RF_SHELL_DOUBLE | RM_RF_SHELL_HALF_DAM)
 #define RM_RF_SHELLS_RGB (RM_RF_SHELL_RED | RM_RF_SHELL_GREEN | RM_RF_SHELL_BLUE)
+#define RM_RDF_NOWORLDMODEL 0x2
 #define RM_RDF_IRGOGGLES 0x4
 
 /* files.h's MD2 and SP2 layout and limits (the host test holds them equal to sizeof and the macros) */
@@ -1144,6 +1157,18 @@ typedef struct
 int rm_alias_region(mtl_ring_t *ring, long nv, long ni, rm_region_t *r);
 
 /*
+ * Room of the ring for a draw to come (FIX357). rm_ring_hold takes n bytes,
+ * rounded up to MTL_RING_ALIGN, off the end of ring, so no other allocation
+ * finds them, and adds them to *held: 1; or 0, with nothing changed, when n
+ * is 0 or less than n and keep are left after the next region's start.
+ * rm_ring_release gives n back, at most what is held, just before the draw
+ * takes them by rm_alias_region. n is the sum of the draw's regions, each
+ * rounded up the same way.
+ */
+int rm_ring_hold(mtl_ring_t *ring, size_t *held, size_t n, size_t keep);
+void rm_ring_release(mtl_ring_t *ring, size_t *held, size_t n);
+
+/*
  * The n regions of a file that a loader copies into its hunk at their own
  * offsets, region i bytes[i] long at ofs[i]: 1 when every one starts at
  * header or later (an empty one too) and no two share a byte (an empty one
@@ -1161,8 +1186,11 @@ typedef struct
 /*
  * The check of an MD2 file of len bytes before the shared loader
  * (files/models.c, Mod_LoadMD2) is given it: every condition on which
- * the loader fails (which it does after taking a hunk it never frees),
- * and what the loader leaves unchecked and gl1's draw trusts: the
+ * the loader fails (every refusal after Hunk_Begin frees that hunk and
+ * returns NULL, so the caller holds none; since FIX3 that includes a
+ * triangle's vertex or st index out of range and a command stream it
+ * cannot walk, below), and what the loader
+ * leaves unchecked and gl1's draw trusts: the
  * command stream (counts of at least 3, the vertices inside the stream,
  * a terminating 0 inside it, each vertex index below num_xyz, finite
  * texture coordinates, at most RM_ALIAS_MAX_VERTS vertices in all), the
@@ -1545,6 +1573,12 @@ void rm_particle_texture(int square, unsigned char (*data)[16][4]);
  */
 #define RMB_RING_BYTES (8u << 20)
 
+/*
+ * What the MD5 models (FIX357) leave of it for the rest of the frame: the
+ * world's indices, the MD2s, the effects and the 2D drawing.
+ */
+#define RMB_RING_KEEP (2u << 20)
+
 /* The device and the queue, and the capabilities. 0 with err filled on failure. */
 int rmb_open(rmb_caps_t *caps, char *err, size_t errlen);
 
@@ -1563,6 +1597,16 @@ int rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen);
  * in the ledger (RM_OBJ_STATE) and released at detach or when set back to 0.
  */
 void rmb_colorspace_set(int mode);
+
+/*
+ * metal_hud (TASK334): Apple's Metal performance HUD on the layer
+ * (CAMetalLayer.developerHUDProperties, mode "default") or off (mode
+ * "disabled"). Kept across a detach and applied at the next attach; with a
+ * layer attached it applies now. A layer it never turned on is left as
+ * found, so the HUD of MTL_HUD_ENABLED=1 stays; one it turned on is turned
+ * off at detach.
+ */
+void rmb_hud_set(int on);
 
 /*
  * r_hdr (TASK196, HD2): the float16 path on (1) or off, applied to the
@@ -1598,8 +1642,9 @@ int rmb_hdr_on(void);
 int rmb_hdr_info(char *buf, size_t len);
 
 /*
- * TASK196 (HD3): the display's headroom now and its potential, each below
- * 0 when it is unavailable (no reading yet: HD1 reads them).
+ * TASK196 (HD1): the display's headroom now and its potential, read from
+ * the screen the window is on (macOS, iOS and iPadOS 16), each below 0
+ * when it is unavailable (no screen yet; always on tvOS and visionOS).
  */
 void rmb_hdr_headroom(float *now, float *potential);
 
@@ -1694,12 +1739,19 @@ void rmb_rate_counts(unsigned long *frames, unsigned long *no_drawable);
 int rmb_frame_begin(int w, int h, int dw, int dh, const float *clear_rgba);
 
 /*
- * The insets of the drawable's safe rectangle (iOS, TASK147), read by the
- * present of each frame: the frame is blitted into the rectangle and the
- * rest of the drawable is cleared black. All 0 (the default) is the whole
- * drawable; a negative value is taken as 0.
+ * The insets of the drawable's safe rectangle (tvOS and visionOS, TASK147),
+ * read by the present of each frame: the frame is blitted into the
+ * rectangle and the rest of the drawable is cleared black. All 0 (the
+ * default) is the whole drawable; a negative value is taken as 0.
  */
 void rmb_present_inset_set(const rm_inset_t *in);
+
+/*
+ * Where viddef lies in the frame (rm_layout_t's place, TASK352): each 2D
+ * draw from here on has that rectangle for its viewport and its scissor.
+ * NULL or all 0 (the default) is the whole frame.
+ */
+void rmb_2d_place_set(const rm_inset_t *place);
 
 /*
  * Ends the open pass and opens the 3D pass on the colour target and its
@@ -1715,12 +1767,13 @@ int rmb_pass_2d(void);
 /*
  * TASK184 (PM2): the Retro post-process over the rectangle (x, y, w, h)
  * of the frame's colour target, in pixels from its top left: the open
- * pass ends, the rectangle is copied, and one pass writes it back
- * quantized to RGB565 with the 4 x 4 dither, box-filtered when filter is
- * set, through the gamma curve (r_retro_gamma's 0 to 2;
- * common/mtl_retro_math.h). The rectangle is clipped to the target. 0,
- * the frame untouched, outside a frame, for an empty rectangle or when
- * the pipeline did not build.
+ * pass ends and the rectangle is written back quantized to RGB565 with
+ * the 4 x 4 dither, box-filtered when filter is set, through the gamma
+ * curve (r_retro_gamma's 0 to 2; common/mtl_retro_math.h), with no copy
+ * of it (TASK201): in place through framebuffer fetch with the filter
+ * off, else in two passes through a scratch target. The rectangle is
+ * clipped to the target. 0, the frame untouched, outside a frame, for an
+ * empty rectangle or when a pipeline did not build.
  */
 int rmb_retro_pass(int x, int y, int w, int h, int filter, int curve);
 
@@ -1842,13 +1895,29 @@ int rm_colorspace_mode(float cvar);
  */
 int rm_hdr_mode(float cvar);
 
+/* metal_hud (TASK334): 1 when the cvar is exactly 1; 0 for every other value, a value that is not finite included */
+int rm_hud_mode(float cvar);
+
 /* the float16 path is taken: r_hdr's mode on, and not under Retro, a 16-bit SDR look (the plan's H5) */
 int rm_hdr_active(int mode, int retro);
 
 /* the colour targets' pixel format: RM_FMT_RGBA16F on the float16 path, RM_FMT_BGRA8 (stock) otherwise */
 #define RM_FMT_BGRA8 80     /* MTLPixelFormatBGRA8Unorm */
 #define RM_FMT_RGBA16F 115  /* MTLPixelFormatRGBA16Float */
+#define RM_FMT_RGBA16 110   /* MTLPixelFormatRGBA16Unorm */
 int rm_hdr_format(int active);
+
+/*
+ * A ray-traced light's texture and the limit of its channels (TASK196,
+ * HD6; mtl_light_clamp): RM_FMT_RGBA16 and exactly 1 on the stock path,
+ * RM_FMT_RGBA16F and RM_HDR_LIGHT_MAX on the float16 path. The light is an
+ * encoded value, as the lightmap is: 16 decodes to some 690 times SDR
+ * white, past any peak (r_hdr_peak's 16), and keeps the additive passes
+ * over it far from float16's infinity. Exact in float16.
+ */
+#define RM_HDR_LIGHT_MAX 16.0f
+int rm_hdr_light_format(int active);
+float rm_hdr_light_max(int active);
 
 /*
  * A present slot's target (FIX51) is kept for the next frame only at the
@@ -1868,14 +1937,34 @@ int rm_hdr_fx_note(int fmt);
  * (fmt, an RM_FMT_* or another MTLPixelFormat by number), its colour
  * space's name (cs, NULL for none), the EDR property, and the display's
  * headroom now and its potential, each "unavailable" when below 0 or not
- * finite. 1 when it fits; 0, with buf empty, when it does not.
+ * finite, then its reference headroom (HD1), "unavailable" as those and
+ * "none" below 1.0 (no reference mode). 1 when it fits; 0, with buf
+ * empty, when it does not.
  */
-int rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, char *buf, size_t len);
+int rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, float reference,
+		char *buf, size_t len);
+
+/*
+ * TASK196 (HD1): the screen's headroom readings as rmb_hdr_read takes
+ * them from NSScreen or UIScreen (screen 0 when the window's screen was
+ * not found; the values as the screen gave them otherwise). Each is -1,
+ * unavailable, when there is no screen or the value is not finite or is
+ * below 0. The headroom now and its potential are at least 1.0 (SDR
+ * white: below it is 1.0, and a potential of 1.0 is no extended range);
+ * the reference is 0, none, below 1.0 (the screen has no reference mode).
+ * Each is held to RM_HDR_HEADROOM_MAX, and the headroom now to the
+ * potential when the potential is read.
+ */
+#define RM_HDR_HEADROOM_MAX 1024.0f
+void rm_hdr_headroom_take(int screen, double now, double potential, double reference,
+		float *out_now, float *out_potential, float *out_reference);
 
 /*
  * TASK196 (HD3): the report line printed on a live change of r_hdr or
  * r_hdr_peak (without a newline): "off"; "on, shown at SDR" with the
- * reason when the headroom now is unavailable or not above 1.0; else
+ * reason when the headroom now is unavailable, or is not above 1.0 on a
+ * display whose potential is not read above 1.0 (HD1: macOS raises the
+ * headroom now only once an EDR layer is on screen); else
  * "on" with the peak in force (mtl_hdr_peak of cvar and now), the cvar
  * and the headroom now and its potential. 1 when it fits; 0, with buf
  * empty, when it does not.
@@ -1884,6 +1973,14 @@ int rm_hdr_report(int active, float cvar, float now, float potential, char *buf,
 
 /* metal_hdr_info's second line: the peak in force, r_hdr_peak and the headroom now; as rm_hdr_report */
 int rm_hdr_peak_line(float cvar, float now, char *buf, size_t len);
+
+/*
+ * FIX259: the display's potential headroom as r_hdr_headroom holds it: the reading when it is finite and
+ * not below 0 (1.0 is "no extended range", above 1.0 is what the menu turns HDR on for), else -1 for no
+ * reading. _text is that value as the cvar's string; 1 when it fits, 0, with buf empty, when it does not.
+ */
+float rm_hdr_headroom_value(float potential);
+int rm_hdr_headroom_text(float potential, char *buf, size_t len);
 
 /* a float16 (IEEE 754 binary16) from its bits, the subnormals, infinities and NaN included */
 float rm_hdr_half(unsigned short h);
@@ -2208,5 +2305,17 @@ typedef struct
  */
 int rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsigned long ni,
 		const rmb_alias_draw_t *d, const float *mvp, const rm_viewport_t *vp);
+
+/*
+ * n bytes of the open frame's ring held for a later rmb_draw_alias, with
+ * RMB_RING_KEEP left beside them (rm_ring_hold): 0 when there is no such
+ * room or no open frame. rmb_ring_release gives them back, the most that is
+ * held, just before that draw. A new frame holds nothing. rmb_ring_open
+ * tells the two zeros apart: 0 in no frame and in a skipped one, which
+ * draws nothing, so there a refusal says nothing of the ring's room.
+ */
+int rmb_ring_open(void);
+int rmb_ring_hold(size_t n);
+void rmb_ring_release(size_t n);
 
 #endif /* RM_RMB_H */

@@ -373,15 +373,24 @@ void Cbuf_Init(void);
 void Cbuf_AddText(const char *text);
 
 /* as new commands are generated from the console or keybindings, */
-/* the text is added to the end of the command buffer. */
+/* the text is added to the end of the command buffer. Text that does not */
+/* fit is refused as a whole, with a message. */
+
+void Cbuf_AddLine(const char *text);
+
+/* Cbuf_AddText for the text of one line and its line end: both or neither */
+/* go into a full buffer. A caller that has a line in pieces uses this, */
+/* never one call for each piece. */
 
 void Cbuf_InsertText(char *text);
 
 /* when a command wants to issue other commands immediately, the text is */
 /* inserted at the beginning of the buffer, before any remaining unexecuted */
-/* commands. */
+/* commands. If they do not all fit, the text is refused with a message and */
+/* the commands stay. */
 
 void Cbuf_AddServerText(const char *text);
+void Cbuf_AddServerLine(const char *text);
 void Cbuf_DropServerText(void);
 
 /* svc_stufftext text from a server is added at the end like */
@@ -396,10 +405,10 @@ void Cbuf_AddPlayerText(const char *text);
 
 qboolean Cbuf_ExecutingServerText(void);
 
-/* true while Cbuf_Execute runs a line that holds any of the server's */
-/* bytes: a command that refuses a server's use refuses it then. */
-/* A line's source is its own bytes', also in a Cbuf_Execute nested */
-/* inside a server line (FIX156). */
+/* true while Cbuf_Execute runs a line of the server's bytes: a command */
+/* that refuses a server's use refuses it then. No line holds bytes of */
+/* both (FIX461), and a line's source is its own bytes', also in a */
+/* Cbuf_Execute nested inside a server line (FIX156). */
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
@@ -460,6 +469,30 @@ void Cmd_AddCommand(const char *cmd_name, xcommand_t function);
 /* The cmd_name is referenced later, so it should not be in temp memory */
 /* if function is NULL, the command will be forwarded to the server */
 /* as a clc_stringcmd instead of executed locally */
+void Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
+		const char *refusal);
+void Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
+		const char *refusal);
+
+/* the player-only registry (TASK284): Cmd_AddPlayerCommand registers */
+/* a command that a line holding a server's bytes */
+/* (Cbuf_ExecutingServerText) may not run, Cmd_AddPlayerSubcommand */
+/* the same for one first argument of a command (compared exactly). */
+/* Cmd_ExecuteString prints the refusal and does not run the command. */
+/* Every command that refuses server text is registered so; */
+/* tests/check-player-only-commands.sh holds the list. */
+/* A command whose handler writes the environment or a file (FIX414) */
+/* is registered so, or is an "open" line of that list with its reason. */
+/* The check reads the handler and the functions of its own file only: */
+/* a write in another file, behind a function pointer, or a command */
+/* registered through a wrapper macro is not seen, so the author of */
+/* such a handler makes the decision by hand. */
+
+const char *Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1);
+
+/* the refusal text if a server line may not run cmd_name with arg1 */
+/* (arg1 may be NULL or empty), else NULL. */
+
 void Cmd_RemoveCommand(const char *cmd_name);
 
 qboolean Cmd_Exists(const char *cmd_name);
@@ -486,10 +519,22 @@ void Cmd_TokenizeString(char *text, qboolean macroExpand);
 /* Takes a null terminated string.  Does not need to be /n terminated. */
 /* breaks the string up into arg tokens. */
 
+size_t Cmd_NameSpan(const char *name);
+
+/* How much of a name, a file's or one a server chose, can be part of one */
+/* command: all of it, or up to the first ';', quote or control character */
+/* (FIX435). */
+
 void Cmd_ExecuteString(char *text);
 
 /* Parses a single line of text into arguments and tries to execute it */
 /* as if it was typed at the console */
+
+void Cmd_ExecuteServerString(char *text);
+
+/* The same for a line that counts as a server's */
+/* (Cbuf_ExecutingServerText), and so does what it queues: an rcon */
+/* command in a game the client program hosts (FIX435). */
 
 void Cmd_ForwardToServer(void);
 
@@ -534,6 +579,11 @@ void Cvar_SetValue(const char *var_name, float value);
 
 /* expands value to a string and calls Cvar_Set */
 
+void Cvar_SetByPlayer(const char *var_name, const char *value);
+
+/* Cvar_Set for a value the player chose in a menu: it is the player's */
+/* from now on, and saved, also where a server wrote the cvar (FIX426) */
+
 float Cvar_VariableValue(const char *var_name);
 
 /* returns 0 if not defined or non numeric */
@@ -556,6 +606,16 @@ char *Cvar_CompleteVariable(char *partial);
 void Cvar_GetLatchedVars(void);
 
 /* any CVAR_LATCHED variables that have been set will now take effect */
+
+void Cvar_SavedAdd(const char *var_name, const char *value);
+void Cvar_SavedApply(void);
+void Cvar_SavedReport(void);
+void Cvar_SavedDrop(void);
+
+/* a loaded savegame's cvars: Add keeps a value, Apply sets the kept values */
+/* whose cvars are CVAR_LATCH, Cvar_Get sets one when it registers its */
+/* cvar as CVAR_LATCH, Report names those that still wait, and Drop */
+/* forgets them, when their game ends */
 
 qboolean Cvar_Command(void);
 
@@ -793,6 +853,30 @@ qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
 
+/* The game data folder a player chose on macOS (TASK361): the macOS client
+   and the unit tests only, see src/common/filesystem.c. */
+#define DATADIR_FILE "datadir.path"
+
+typedef enum
+{
+	DATADIR_CHOSEN,   /* the player chose a folder */
+	DATADIR_DECLINED, /* the player quit or cancelled */
+	DATADIR_FAILED    /* the window could not be shown */
+} dataDirAnswer_t;
+
+/* Asks the player for a folder. dir is set only for DATADIR_CHOSEN. */
+typedef dataDirAnswer_t (*fsAskDataDir_t)(const char *text, char *dir, size_t len);
+
+qboolean FS_ReadDataDir(char *dir, size_t len);
+qboolean FS_WriteDataDir(const char *dir);
+qboolean FS_FindGameData(void);
+dataDirAnswer_t FS_AskGameData(fsAskDataDir_t ask);
+void FS_ChooseGameData(qboolean (*opened)(void), fsAskDataDir_t ask);
+
+/* src/client/vid/vid.c, the macOS client only */
+qboolean VID_OpenedByFinder(void);
+dataDirAnswer_t VID_AskDataDir(const char *text, char *dir, size_t len);
+
 /* a null buffer will just return the file length without loading */
 /* a -1 length is not present */
 
@@ -800,6 +884,11 @@ strlist_t FS_ListMods(void);
 
 void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
+qboolean FS_CreatePathTry(const char *path);
+qboolean FS_CreatePathTryKept(const char *path, size_t *there);
+qboolean FS_CreatePathTryNamed(const char *path, size_t *there);
+qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
+void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);
 
 /* MISC */
@@ -904,12 +993,27 @@ void SV_Init(void);
 void SV_Shutdown(char *finalmsg, qboolean reconnect);
 void SV_Frame(int usec);
 
+/* What a savegame slot holds, for the load and save menus. A damaged
+   save is one that `load` refuses for its server.ssv. */
+typedef enum
+{
+	SAVE_EMPTY,
+	SAVE_DAMAGED,
+	SAVE_GOOD
+} savestate_t;
+
+/* the comment field of server.ssv: part of the savegame format */
+#define SAVE_COMMENT_CHARS 32
+
+savestate_t SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS]);
+
 /* How the last demo ended, for the pin harness: nothing has ended yet,
    it reached its end marker, or the file ended before the marker. */
 #define DEMOEND_NONE 0
 #define DEMOEND_MARKER 1
 #define DEMOEND_CUT 2
 int SV_DemoEnd(void);
+void SV_DemoEndReset(void);
 
 /* ======================================================================= */
 

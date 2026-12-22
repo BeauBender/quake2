@@ -23,8 +23,10 @@
 #                     trace). Default: unset, the logs go with the run
 #   BENCH_Q2_DEMOS    a directory that holds the demos a case names with demo=
 #                     that the game data lacks (anything but demo1.dm2 to
-#                     demo3.dm2): the file is copied into the run's
-#                     release/baseq2/demos/, and its sha256 is a pre. line.
+#                     demo3.dm2): the file is copied into baseq2/demos/
+#                     beside the engine the run starts (release/, or
+#                     Quake2.app/Contents/MacOS/ for bundle=1), and its
+#                     sha256 is a pre. line.
 #                     A demo that is named and not there refuses the case.
 #                     Local files, never committed. Default: unset
 #   BENCH_Q2_CAPS     a file of capability lines (physical-gpu=yes,
@@ -43,6 +45,12 @@
 # Its pre-warm workload (adapter_prewarm, for the core's prewarm=) is the
 # case's own run with vsync=0 and seconds= cut to the time left.
 #
+# Every run records pre.metallib_target, the system version the renderer's
+# shader library was compiled for, read from the library beside the engine
+# that runs (q2_metallib_target). The Metal compiler picks the language by
+# that version, and the bundle's is not release/'s (FIX356), so bench.sh
+# compare says when the two sides of a comparison differ in it (FIX363).
+#
 # The case keys it reads:
 #   targets      make targets, for example "client game ref_metal"
 #   build_flags  make variables, NAME=value words, for example
@@ -57,6 +65,10 @@
 #                "Metal supportsRaytracing: yes" for raytracing, "MetalFX
 #                supportsDevice: spatial yes" for metalfx, "temporal yes" on
 #                that line for a temporal case
+#   fallback     lines of the engine's log, or the starts of lines, with a |
+#                and no blank between two: each says that something the case
+#                asks for is not drawn, or is drawn another way, and the case
+#                is for that (q2_judge_log); the log need not hold them
 #   settings     words name=value, each at most once:
 #     renderer=metal|gl1-metal   required; gl1-metal is ref_gl1 built with
 #                                WITH_METAL_SHIM=yes, checked in the log
@@ -66,6 +78,21 @@
 #                                after launch, and quits at its next frame
 #     fullscreen=0|1             vid_fullscreen (0)
 #     hidpi=0|1                  vid_highdpiaware (0)
+#     bundle=0|1                 run the engine from the macOS app bundle
+#                                (make macos-app, TASK247) instead of
+#                                release/quake2, so that Game Mode can turn
+#                                on in a fullscreen=1 case; the targets must
+#                                include macos-app. The engine is started
+#                                directly (not through open), so the run
+#                                stays bounded and its output stays in the
+#                                log. The run records pre.game_mode=on, off
+#                                or unknown: what gamepolicyd logged between
+#                                the launch and the end ("Game mode status is
+#                                now on" or "Game mode is on"; off likewise;
+#                                "paused" alone, none, or no log, is
+#                                unknown). The log is always the system's:
+#                                no variable replaces it
+#                                (q2_gamepolicyd_log)
 #     pace=timedemo|own          timedemo 1 or 0 (timedemo)
 #     maxfps=<n>                 vid_maxfps
 #     demo=<name>.dm2            what +demomap plays (demo1.dm2); one the game
@@ -170,7 +197,14 @@ q2_say() {
 
 # q2_word <name>: the value of <name>= in the case's settings, empty if unset.
 q2_word() {
-	bench_case_get settings | tr ' ' '\n' | awk -v k="$1=" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }'
+	bench_case_get settings | tr ' ' '\n' | awk -v k="$1=" '!n && index($0, k) == 1 { print substr($0, length(k) + 1); n = 1 }'
+}
+
+# q2_has <text> <words>: whether <text> holds <words>. No pipe: printf into a
+# grep -q that leaves early reports a broken pipe (bench_kv, FIX441).
+q2_has() {
+	case $1 in *"$2"*) return 0 ;; esac
+	return 1
 }
 
 # q2_safe <text>: only A-Z a-z 0-9 _ . / -, not empty, no "..".
@@ -240,7 +274,7 @@ q2_check_settings() {
 		case $_qs_n in
 		renderer) case $_qs_v in metal | gl1-metal) ;; *) _qs_ok=0 ;; esac ;;
 		size) printf '%s\n' "$_qs_v" | grep -E -q '^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$' || _qs_ok=0 ;;
-		vsync | fullscreen | hidpi) case $_qs_v in 0 | 1) ;; *) _qs_ok=0 ;; esac ;;
+		vsync | fullscreen | hidpi | bundle) case $_qs_v in 0 | 1) ;; *) _qs_ok=0 ;; esac ;;
 		pace) case $_qs_v in timedemo | own) ;; *) _qs_ok=0 ;; esac ;;
 		seconds) q2_uint_in "$_qs_v" 1 3600 || _qs_ok=0 ;;
 		maxfps) q2_uint_in "$_qs_v" 1 100000 || _qs_ok=0 ;;
@@ -437,11 +471,11 @@ q2_quiet() {
 	else
 		_qz_st=0
 		_qz_o=$(ioreg -n Root -d1 2> /dev/null) || _qz_st=$?
-		if [ "$_qz_st" -ne 0 ] || ! printf '%s\n' "$_qz_o" | grep -q -F -e '+-o Root'; then
+		if [ "$_qz_st" -ne 0 ] || ! q2_has "$_qz_o" '+-o Root'; then
 			q2_say "cannot tell whether the screen is locked (ioreg exited $_qz_st without listing the registry root)"
 			echo pre.screen=unknown
 			_qz_bad=1
-		elif printf '%s\n' "$_qz_o" | grep -q CGSSessionScreenIsLocked; then
+		elif q2_has "$_qz_o" CGSSessionScreenIsLocked; then
 			q2_say "the screen is locked"
 			echo pre.screen=locked
 			_qz_bad=1
@@ -608,7 +642,7 @@ q2_builds() {
 # switches, and make's flags from a parent make.
 Q2_BUILD_ENV='CC CFLAGS CPPFLAGS LDFLAGS LDLIBS INCLUDE DEBUG ASAN UBSAN COVERAGE WERR
 METAL_SHADERS NO_SDL_GYRO PKG_CONFIG STATIC_MODULES STATIC_RENDERER STATIC_ROOT
-YQ2_ARCH YQ2_OSTYPE MINGW_CHOST SOURCE_DATE_EPOCH
+YQ2_ARCH YQ2_OSTYPE MINGW_CHOST SOURCE_DATE_EPOCH MACOS_BUNDLE_ID MACOS_MIN
 MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES MAKELEVEL MAKEOVERRIDES'
 
 adapter_build() {
@@ -678,8 +712,15 @@ adapter_build() {
 		q2_say "the build failed (status $_qb_st)"
 		return 1
 	fi
-	rm -rf "${_qb_d:?}/release"
+	rm -rf "${_qb_d:?}/release" "${_qb_d:?}/Quake2.app"
 	cp -R "$_qb_e/tree/release" "$_qb_d/release" || return 1
+	if [ "$(q2_word bundle)" = 1 ]; then
+		[ -d "$_qb_e/tree/build/release/Quake2.app" ] || {
+			q2_say "bundle=1, and the build made no build/release/Quake2.app (the targets need macos-app)"
+			return 1
+		}
+		cp -R "$_qb_e/tree/build/release/Quake2.app" "$_qb_d/Quake2.app" || return 1
+	fi
 	_qb_s=$(q2_word scenario)
 	if [ -n "$_qb_s" ]; then
 		git show "$_qb_c:scripts/pins/scenarios/$_qb_s.cfg" > "$_qb_d/scenario.cfg" 2> /dev/null || {
@@ -736,12 +777,54 @@ q2_scenario_args() {
 	done < "$_qa_out"
 }
 
-# q2_check_log <log> [prewarm]: the run used the case's renderer, and the engine
+# q2_judge_log <log> <build dir>: "scripts/pins.sh judge-log", the one judge of
+# a pin's log and its one table of fall backs, accepts the log (FIX372). The
+# scenario is the measured commit's, so its log-line is of that engine; an
+# empty one stands for none. Only status 0 with the line that says so is a
+# pass: a judge that is missing, fails or is cut short refuses the run.
+q2_judge_log() {
+	_qj_s=$2/scenario.cfg
+	if [ -z "$(q2_word scenario)" ]; then
+		_qj_s=${BENCH_TMP:?}/no-scenario.cfg
+		: > "$_qj_s"
+	fi
+	_qj_l=$1
+	_qj_IFS=$IFS
+	set -f
+	IFS='|'
+	# shellcheck disable=SC2046 # the case's lines; globbing is off
+	set -- $(bench_case_get fallback)
+	IFS=$_qj_IFS
+	set +f
+	_qj_st=0
+	_qj_o=$(/bin/bash "${BENCH_ROOT:?}/../pins.sh" judge-log "$_qj_s" "$_qj_l" "$@" 2> "${BENCH_TMP:?}/quake2-judge") || _qj_st=$?
+	case "$_qj_st $_qj_o" in
+	'0 pins: the log is accepted') return 0 ;;
+	'3 pins: '?*) q2_say "the run is refused (fallback= of the case names a line it may hold): ${_qj_o#pins: }" ;;
+	*) q2_say "scripts/pins.sh judge-log did not judge the log (status $_qj_st), so the run is refused: $(sed -n '$p' "${BENCH_TMP:?}/quake2-judge")" ;;
+	esac
+	return 1
+}
+
+# q2_timing_refusals: the GPU lines of the Metal renderer that a timed run
+# must not hold (FIX384), each as the fixed part before its number: the rows of
+# fallback_may that say refuse, from "scripts/pins.sh timing-refusals", the one
+# table of them (FIX388). pins.sh lets them through its audit, since a pin's
+# image is still right; a frame dropped or not presented biases a frame time.
+# Fails with no text, for a pins.sh that is missing, fails or says none.
+q2_timing_refusals() {
+	_qt=$(/bin/bash "${BENCH_ROOT:?}/../pins.sh" timing-refusals 2> "${BENCH_TMP:?}/quake2-timing") && [ -n "$_qt" ] || return 1
+	printf '%s\n' "$_qt"
+}
+
+# q2_check_log <log> [prewarm | timed <build dir>]: the run used the case's renderer, and the engine
 # reports each capability the case requires; says what is missing. A timed run
 # of a timedemo (pace is not own) must have printed the timedemo line before
 # the TERM: with none, the demo did not end in seconds=, and a frame time over
 # part of it is not the demo's (FIX248). A pre-warm piece is cut short by
-# design, is not timed, and is not asked for the line.
+# design, is not timed, and is not asked for the line. Nor is it judged
+# (q2_judge_log), since it can end before the frame that prints a line its
+# scenario names; the warm-up and the counted runs after it all are.
 q2_check_log() {
 	_ql_r=$(q2_word renderer)
 	# the last renderer library loaded (the game module is loaded the same way)
@@ -801,6 +884,86 @@ q2_check_log() {
 			;;
 		esac
 	done
+	# the judge first: one that is missing says so, before the table of GPU lines (also from pins.sh) fails
+	[ "${2:-}" = prewarm ] || q2_judge_log "$1" "${3:-}" || return 1
+	# a pre-warm piece is not measured, so a dropped frame in it does not matter
+	if [ "${2:-}" != prewarm ]; then
+		_ql_tab=$(q2_timing_refusals) || {
+			q2_say "scripts/pins.sh timing-refusals gave no GPU lines to refuse, so the run is refused: $(sed -n '$p' "${BENCH_TMP:?}/quake2-timing")"
+			return 1
+		}
+		_ql_gpu=$(printf '%s\n' "$_ql_tab" | grep -F -f - -m1 -- "$1") || :
+		if [ -n "$_ql_gpu" ]; then
+			q2_say "the engine logged a dropped frame, which biases a frame time, so the run is refused: $_ql_gpu"
+			return 1
+		fi
+	fi
+}
+
+# q2_gamepolicyd_log <start> <end>: gamepolicyd's Game Mode lines between
+# the two local times ("YYYY-MM-DD HH:MM:SS"; log show --start and --end).
+# Always the system's log: no variable names a file in its place, so an
+# inherited one cannot stand in for a real run's (the self-test redefines
+# this function inside its own subshell instead).
+q2_gamepolicyd_log() {
+	bench_bounded 120 /usr/bin/log show --start "$1" --end "$2" --predicate 'process == "gamepolicyd" AND eventMessage CONTAINS[c] "game mode"'
+}
+
+# q2_game_mode <start> <end>: on, off or unknown, from what gamepolicyd
+# logged between the two times (q2_gamepolicyd_log). "Game mode status is
+# now on" (macOS 26) or "Game mode is on" anywhere in the window is on;
+# else the same for off; anything else ("paused" alone, no line, a log that
+# cannot be read) is unknown. There is no public API for the state
+# (docs/runbook/TASK247.md).
+q2_game_mode() {
+	_qg_f=${BENCH_TMP:?}/quake2-gamepolicyd
+	q2_gamepolicyd_log "$1" "$2" > "$_qg_f" 2> /dev/null || {
+		echo unknown
+		return 0
+	}
+	if grep -q -i -e 'game mode status is now on' -e 'game mode is on' "$_qg_f"; then
+		echo on
+	elif grep -q -i -e 'game mode status is now off' -e 'game mode is off' "$_qg_f"; then
+		echo off
+	else
+		echo unknown
+	fi
+}
+
+# q2_pre_set <name> <value>: the run's pre.<name> line. The core keeps the
+# preflight's lines in BENCH_TMP/pre and writes them into every run's
+# record, so the line replaces any earlier one there.
+q2_pre_set() {
+	_qe_p=${BENCH_TMP:?}/pre
+	_qe_n=${BENCH_TMP:?}/pre.new
+	{ grep -v "^pre\.$1=" "$_qe_p" 2> /dev/null || true; } > "$_qe_n"
+	printf 'pre.%s=%s\n' "$1" "$2" >> "$_qe_n"
+	mv "$_qe_n" "$_qe_p"
+}
+
+# q2_metallib_target <dir>: the system version the shader library of the
+# case's renderer in <dir> was compiled for, <major>.<minor>: the 16-bit
+# little-endian words at bytes 12 and 14 of the library, whose first four
+# bytes are "MTLB" (tests/check-macos-app.sh reads the same). unknown for a
+# file that is missing, cut short or no Metal library.
+q2_metallib_target() {
+	case $(q2_word renderer) in gl1-metal) _qk_f=$1/ref_gl1.metallib ;; *) _qk_f=$1/ref_metal.metallib ;; esac
+	{ od -An -v -tu1 -N16 "$_qk_f" 2> /dev/null || true; } | awk '
+		{ for (i = 1; i <= NF; i++) b[++n] = $i }
+		END {
+			if (n == 16 && b[1] == 77 && b[2] == 84 && b[3] == 76 && b[4] == 66) printf "%d.%d\n", b[13] + 256 * b[14], b[15] + 256 * b[16]
+			else print "unknown"
+		}'
+}
+
+# q2_record_game_mode <start> <end>: the run's pre.game_mode line, on, off
+# or unknown (anything else q2_game_mode gives, nothing included, is
+# unknown).
+q2_record_game_mode() {
+	_qg_v=$(q2_game_mode "$1" "$2")
+	case $_qg_v in on | off | unknown) ;; *) _qg_v=unknown ;; esac
+	q2_pre_set game_mode "$_qg_v"
+	q2_say "gamepolicyd: game_mode=$_qg_v between $1 and $2"
 }
 
 adapter_run() {
@@ -811,30 +974,37 @@ adapter_run() {
 q2_run() {
 	_qr_d=$2
 	_qr_log=$3
+	_qr_kind=$4 # kept: the engine's arguments take the positional ones below
 	q2_quiet > /dev/null || return 1
 	_qr_base=$(q2_basedir) || return 1
 	_qr_bin=$_qr_d/release/quake2
+	_qr_home=$_qr_d/release
+	if [ "$(q2_word bundle)" = 1 ]; then
+		_qr_home=$_qr_d/Quake2.app/Contents/MacOS
+		_qr_bin=$_qr_home/quake2
+	fi
 	[ -x "$_qr_bin" ] || {
-		q2_say "the build has no release/quake2"
+		q2_say "the build has no ${_qr_bin#"$_qr_d"/}"
 		return 1
 	}
 	q2_safe "$_qr_d" || {
 		q2_say "the temporary directory's path holds a character the engine cannot take; set TMPDIR"
 		return 1
 	}
+	q2_pre_set metallib_target "$(q2_metallib_target "$_qr_home")"
 	# every run starts without a saved configuration: -portable keeps it
 	# beside the binary, and the previous run's would carry its cvars over
-	rm -f "${_qr_d:?}/release/baseq2/config.cfg"
+	rm -f "${_qr_home:?}/baseq2/config.cfg"
 	_qr_demosrc=$(q2_demo_src) || return 1
 	if [ -n "$_qr_demosrc" ]; then
-		mkdir -p "$_qr_d/release/baseq2/demos" && cp "$_qr_demosrc" "$_qr_d/release/baseq2/demos/$(q2_word demo)" || {
+		mkdir -p "$_qr_home/baseq2/demos" && cp "$_qr_demosrc" "$_qr_home/baseq2/demos/$(q2_word demo)" || {
 			q2_say "cannot copy the demo into the run"
 			return 1
 		}
 		# the demo is hashed where it is used (FIX248): the copy the engine
 		# plays must be the file the preflight hashed and recorded
 		_qr_want=$(bench_file_kv "${BENCH_TMP:?}/pre" pre.demo_sha256 2> /dev/null)
-		_qr_h=$(shasum -a 256 < "$_qr_d/release/baseq2/demos/$(q2_word demo)" 2> /dev/null | awk '{ print $1 }')
+		_qr_h=$(shasum -a 256 < "$_qr_home/baseq2/demos/$(q2_word demo)" 2> /dev/null | awk '{ print $1 }')
 		if [ -z "$_qr_want" ] || [ "$_qr_h" != "$_qr_want" ]; then
 			q2_say "the demo $(q2_word demo) the run plays (sha256 ${_qr_h:-unknown}) is not the one the preflight hashed (${_qr_want:-no preflight hash}): it changed after the preflight"
 			return 1
@@ -894,11 +1064,16 @@ q2_run() {
 		MTL_GPU_TIME=1
 		export MTL_GPU_TIME
 	fi
+	_qr_t0=$(date '+%Y-%m-%d %H:%M:%S')
 	bench_bounded "$(bench_case_wall)" "$_qr_bin" "$@" > "${_qr_log:?}" 2>&1 || _qr_st=$?
+	_qr_t1=$(date '+%Y-%m-%d %H:%M:%S')
 	unset MTL_GPU_TIME
 	BENCH_BOUNDED_QUIT=
 	BENCH_BOUNDED_TAG=
 	rm -rf "${_qr_run:?}"
+	if [ "$(q2_word bundle)" = 1 ]; then
+		q2_record_game_mode "$_qr_t0" "$_qr_t1"
+	fi
 	if [ -n "${BENCH_Q2_LOGS:-}" ]; then
 		_qr_keep=$(
 			bench_outside_repo "$BENCH_Q2_LOGS" "the log directory (BENCH_Q2_LOGS)"
@@ -911,7 +1086,7 @@ q2_run() {
 		q2_say "the engine exited with status $_qr_st"
 		return 1
 	fi
-	q2_check_log "$_qr_log" "$4"
+	q2_check_log "$_qr_log" "$_qr_kind" "$_qr_d"
 }
 
 # adapter_prewarm <case> <build dir> <log> <seconds>: one piece of the

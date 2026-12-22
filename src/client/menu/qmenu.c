@@ -26,6 +26,9 @@
 
 #include <string.h>
 #include <ctype.h>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 #include "../header/client.h"
 #include "header/qmenu.h"
 
@@ -440,6 +443,14 @@ Menu_AdjustCursor(menuframework_s *m, int dir)
 	}
 }
 
+static void
+Menu_Placed(menuframework_s *menu)
+{
+	menu->placed_width = VID_WIDTH;
+	menu->placed_height = VID_HEIGHT;
+	menu->placed_scale = SCR_GetMenuScale();
+}
+
 void
 Menu_Center(menuframework_s *menu)
 {
@@ -450,6 +461,50 @@ Menu_Center(menuframework_s *menu)
 	height += 10;
 
 	menu->y = (VID_HEIGHT / scale - height) / 2;
+	Menu_Placed(menu);
+}
+
+/*
+ * Places the menu by its own layout function
+ */
+void
+Menu_Layout(menuframework_s *menu)
+{
+	menu->layout(menu);
+	Menu_Placed(menu);
+}
+
+/*
+ * Places the menu again if the window or the menu scale is not the one it
+ * was placed for (FIX207): a device turned or folded, a vid_restart at
+ * another size (no desktop window is resized by hand), r_menuscale set.
+ * Only places change, so what the player chose or typed stays.
+ */
+void
+Menu_FollowWindow(menuframework_s *menu)
+{
+	float part;
+	int rest;
+
+	if (!menu->placed_width || ((menu->placed_width == VID_WIDTH) &&
+		(menu->placed_height == VID_HEIGHT) &&
+		(menu->placed_scale == SCR_GetMenuScale())))
+	{
+		return;
+	}
+
+	if (menu->layout)
+	{
+		Menu_Layout(menu);
+		return;
+	}
+
+	/* x was a part of the width (0.30, 0.50 or 0.55: whole twentieths, which
+	   undoes the cut to a pixel), and for some a few pixels beside it */
+	part = roundf(20.0f * menu->x / menu->placed_width) / 20.0f;
+	rest = menu->x - (int)(menu->placed_width * part);
+	menu->x = (int)(VID_WIDTH * part) + rest;
+	Menu_Center(menu);
 }
 
 void
@@ -551,10 +606,13 @@ Menu_DrawStatusBar(const char *string)
 		Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 4);
 		Menu_DrawString(col, VID_HEIGHT / scale - 8, string);
 	}
+#if !defined(__APPLE__) || !TARGET_OS_IOS
+	/* on iPhone and iPad the dimmed world goes on below the menu's rectangle: the empty bar was a black line over it (FIX421) */
 	else
 	{
 		Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0);
 	}
+#endif
 }
 
 /*
@@ -777,6 +835,7 @@ Menu_StartPopup(menupopup_s *pup, const char *string, int lifetime)
 {
 	pup->string = string;
 	pup->endtime = (lifetime <= 0) ? 0 : (cls.realtime + lifetime);
+	pup->opened++;
 }
 
 void *
@@ -932,6 +991,16 @@ Slider_DoSlide(menuslider_s *s, int dir)
 
 #define SLIDER_RANGE 10
 
+/* The knob's distance from the right column, in pixels. */
+static int
+Slider_Knob(const menuslider_s *s, float value, float scale)
+{
+	float range = (ClampCvar(s->minvalue, s->maxvalue, value) - s->minvalue) /
+		(s->maxvalue - s->minvalue);
+
+	return (int)((SLIDER_RANGE * scale - 1) * 8 * range) + 8;
+}
+
 static void
 Slider_Draw(menuslider_s *s)
 {
@@ -964,7 +1033,7 @@ Slider_Draw(menuslider_s *s)
 
 	if (s->cvar)
 	{
-		float value, range;
+		float value;
 		char buffer[5];
 
 		value = Cvar_VariableValue(s->cvar);
@@ -973,10 +1042,7 @@ Slider_Draw(menuslider_s *s)
 			value = -value;
 		}
 
-		range = (ClampCvar(s->minvalue, s->maxvalue, value) - s->minvalue) /
-			(s->maxvalue - s->minvalue);
-
-		Draw_CharScaled(x_rcol + (int)((SLIDER_RANGE * scale - 1) * 8 * range) + 8,
+		Draw_CharScaled(x_rcol + Slider_Knob(s, value, scale),
 			y * scale, 131, scale);
 
 		Com_sprintf(buffer, sizeof(buffer),
@@ -1108,4 +1174,245 @@ SpinControl_Draw(menulist_s *s)
 		Menu_DrawString(x + (RCOLUMN_OFFSET * scale),
 			y, buffer);
 	}
+}
+
+/*
+ * The widest "first or second" two key names draw beside their action:
+ * SC_THOUSANDSSEPARATOR and SC_DECIMALSEPARATOR, 21 and 19 letters, and 4
+ * for the "or" between them.
+ */
+#define BINDING_CHARS 44
+
+/*
+ * How far the position is, in pixels, above or below the letters the item
+ * draws: what the *_Draw functions above cover, in the same arithmetic. 0
+ * on the letters, and -1 off the item, which reaches one unit more above
+ * and below, so that the rows of a list, 10 units apart and 8 high, leave
+ * no gap, and a field as far as its frame. -1 for an item that cannot be
+ * selected.
+ */
+static float
+Menu_ItemDistance(const menuframework_s *m, const menucommon_s *item, float px,
+		float py, float scale)
+{
+	const float chr = 8 * scale;
+	const int x = m->x + item->x;
+	const int lcol = x + LCOLUMN_OFFSET * scale;
+	const int rcol = x + RCOLUMN_OFFSET * scale;
+	const int top = (m->y + item->y) * scale;
+	const int name = item->name ? (int)strlen(item->name) : 0;
+	int left = lcol - (name - 1) * chr;	/* the name ends in its column */
+	float end = lcol + chr, dist = 0;
+	int right = 0, rows = 8, frame = 0;
+
+	if (item->type == MTYPE_SEPARATOR || (item->flags & QMF_INACTIVE))
+	{
+		return -1;
+	}
+
+	if (item->type == MTYPE_BITMAP)
+	{
+		const menubitmap_s *b = (const menubitmap_s *)item;
+		const int bx = item->x * scale, by = item->y * scale;
+
+		return (px >= bx && px < bx + b->width * scale &&
+			py >= by && py < by + b->height * scale) ? 0 : -1;
+	}
+
+	/* the letters from the right column on */
+	switch (item->type)
+	{
+		case MTYPE_SLIDER:
+			right = SLIDER_RANGE + 2 + 4;
+			break;
+
+		case MTYPE_FIELD:
+			right = ((const menufield_s *)item)->visible_length + 2;
+			frame = 4;
+			break;
+
+		case MTYPE_SPINCONTROL:
+		{
+			const char *text = GetSelectedItem((const menulist_s *)item);
+			const char *nl = strchr(text, '\n');
+
+			right = (int)strlen(text);
+
+			if (nl)
+			{
+				right = Q_max((int)(nl - text), right - (int)(nl - text) - 1);
+				rows = 18;
+			}
+			break;
+		}
+
+		case MTYPE_ACTION:
+			right = item->ownerdraw ? BINDING_CHARS : 0;
+
+			if (item->flags & QMF_LEFT_JUSTIFY)
+			{
+				left = lcol;
+				end = lcol + name * chr;
+			}
+			break;
+	}
+
+	if (right)
+	{
+		left = name ? left : rcol;
+		end = x + RCOLUMN_OFFSET * scale + right * chr;
+	}
+
+	if (!(py >= top))
+	{
+		dist = top - py;
+	}
+	else if (py > top + rows * scale)
+	{
+		dist = py - (top + rows * scale);
+	}
+
+	if (!(px >= left && px < end && dist <= (frame + 1) * scale))
+	{
+		return -1;
+	}
+
+	return dist;
+}
+
+int
+Menu_HitTest(const menuframework_s *m, float px, float py, float scale)
+{
+	float best = -1;
+	int i, hit = -1;
+
+	/* where two items reach, the one whose letters are nearer; halfway
+	   between them, the later one */
+	for (i = 0; i < m->nitems; i++)
+	{
+		const float dist = Menu_ItemDistance(m, (const menucommon_s *)m->items[i], px, py, scale);
+
+		if (dist >= 0 && (hit < 0 || dist <= best))
+		{
+			best = dist;
+			hit = i;
+		}
+	}
+
+	return hit;
+}
+
+/*
+ * A press on a spin control is its next choice, and after the last the
+ * first: a pointer has no Left. The callback may refuse a choice by putting
+ * the value back, then the one after it is tried, until one is taken or all
+ * were refused. After the callback only the control's own value and list are
+ * read, never the menu, which it may have closed or built again: the items
+ * are static, so that is safe, and a new list ends the search.
+ */
+static qboolean
+Menu_PointerSpin(menulist_s *l)
+{
+	const char **names = l->itemnames;
+	const int was = l->curvalue;
+	const int num = names ? NumItemNames(names) : 0;
+	int i, next = was;
+
+	for (i = 0; i < num; i++)
+	{
+		next = (next < 0 || next >= num - 1) ? 0 : next + 1;
+
+		if (next == was)
+		{
+			break;
+		}
+
+		l->curvalue = next;
+
+		if (l->generic.callback)
+		{
+			l->generic.callback(l);
+		}
+
+		if (l->curvalue != was || l->itemnames != names)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * A press on a slider is Left or Right, whichever moves the knob towards
+ * it, and nothing on the slider's name.
+ */
+static qboolean
+Menu_PointerSlide(menuframework_s *m, menucommon_s *item, float px, float scale)
+{
+	const menuslider_s *s = (const menuslider_s *)item;
+	const float rcol = m->x + item->x + RCOLUMN_OFFSET * scale;
+	float value;
+
+	if (item->flags & QMF_GRAYED)
+	{
+		return false;
+	}
+
+	if (item->type == MTYPE_SPINCONTROL)
+	{
+		return Menu_PointerSpin((menulist_s *)item);
+	}
+
+	if (!s->cvar || px < rcol)
+	{
+		return false;
+	}
+
+	value = Cvar_VariableValue(s->cvar);
+
+	if (s->abs && value < 0)
+	{
+		value = -value;
+	}
+
+	return Menu_SlideItem(m, px < rcol + Slider_Knob(s, value, scale) + 4 * scale ? -1 : 1);
+}
+
+const char *
+Menu_PointerPress(menuframework_s *m, float px, float py)
+{
+	const float scale = SCR_GetMenuScale();
+	const int hit = Menu_HitTest(m, px, py, scale);
+	const char *sound;
+	menucommon_s *item;
+
+	if (hit < 0)
+	{
+		return NULL;
+	}
+
+	item = (menucommon_s *)m->items[hit];
+	sound = (hit != m->cursor) ? menu_move_sound : NULL;
+
+	if (sound)
+	{
+		Field_ResetCursor(m);
+		m->cursor = hit;
+	}
+
+	if (item->type == MTYPE_SLIDER || item->type == MTYPE_SPINCONTROL)
+	{
+		return Menu_PointerSlide(m, item, px, scale) ? menu_move_sound : sound;
+	}
+
+	/* the menu's own Enter: it starts a key binding, and refuses a greyed item */
+	if (m->key)
+	{
+		const char *s = m->key(m, K_ENTER);
+
+		sound = s ? s : sound;
+	}
+
+	return sound;
 }

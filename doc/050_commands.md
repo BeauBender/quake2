@@ -15,7 +15,12 @@ original clients (Vanilla Quake II) commands are still in place.
   game's search path (see `path`), and its lines are executed one after
   the other, ahead of whatever is already waiting in the command buffer.
   Prints `execing <file>.`, or `couldn't exec <file>` when no file is
-  found.
+  found. The command buffer holds 32 KiB. If the file and the commands
+  that wait do not fit in it, none of the file runs and the console says
+  `No room in the command buffer, not run: <file> (none of its settings
+  were loaded)`. Any other command, alias or chat message of yours that
+  does not fit is refused as a whole too, with a line that names it. Only
+  a game module that sends one command in several parts can lose a part.
 
 * **in_probe <what> [args]**: Only in a test build (compiled with
   `-DYQ2_INPUT_PROBE`, TASK23); a release has no such command. Drives
@@ -61,11 +66,15 @@ original clients (Vanilla Quake II) commands are still in place.
 * **metal_hdr_info**: The Metal renderer only. Prints the state of its
   layer for `r_hdr`: the pixel format (`BGRA8Unorm`, or `RGBA16Float`
   under `r_hdr 1`), the colour space's name (`none` when the layer has
-  none), whether extended dynamic range is on, and the display's headroom
-  now and its potential, which read `unavailable` until the renderer
-  reads them; then, on a second line, the peak in force (`r_hdr_peak`
-  held to the headroom, `1.00` without one). It only reads; it changes
-  nothing.
+  none), whether extended dynamic range is on, and the headroom of the
+  screen the window is on, as multiples of SDR white: now, its potential
+  (`1.00` for a display without extended range) and its reference
+  (`none` for a display without a reference mode; macOS only), each
+  `unavailable` when there is no reading (no screen found; always on
+  Apple TV and visionOS). macOS raises the headroom now above `1.00` only
+  while a layer with extended dynamic range is on screen. Then, on a
+  second line, the peak in force (`r_hdr_peak` held to the headroom now,
+  `1.00` without one). It only reads; it changes nothing.
 
 * **metal_hdr_probe <x> <y>**: The Metal renderer only. Reads the pixel
   at `x`, `y` (whole numbers from the top left, held to the drawable's
@@ -79,6 +88,23 @@ original clients (Vanilla Quake II) commands are still in place.
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
 
+* **condump <name>**: Writes the console's text to `<name>.txt` in the
+  write directory. The directories of the name are made, but a name that
+  needs a directory that is not there yet and has a `.` in its name is
+  refused, and nothing is made.
+
+* **download <filename>**: Asks the server for a file, named from the game
+  directory (`maps/q2dm1.bsp`). One file is downloaded at a time: while
+  another is under way the command is refused with a message, and works
+  again when that one has ended. It is also refused while a new level is
+  on its way from the server. When a new level comes, a download the
+  player started stops, and what came of it stays in `<filename>.tmp`.
+  The same command asks for the file from its start again; a level that
+  needs the file goes on from what is there. If the server never answers a
+  request, the command stays refused until `reconnect`, or until the next
+  level of a server that has the client ask for the level's strings, as
+  this engine's does; after 10 seconds the message names `reconnect`.
+
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.
@@ -91,10 +117,10 @@ original clients (Vanilla Quake II) commands are still in place.
   not change the game. Only these entries are copied, under the same
   names: files in a directory named `md5` below `models/`
   (`models/<...>/md5/<file>`) that end in `.md5mesh`, `.md5anim`,
-  `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a name. A
-  name that is not a plain relative path (`..`, a leading `/` or `.`,
-  `:`, a backslash, a character other than letters, digits, `_`, `-`,
-  `+`, `.` and `/`, or a name that fills its 56-byte field with no
+  `.md5scale`, `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a
+  name. A name that is not a plain relative path (`..`, a leading `/` or
+  `.`, `:`, a backslash, a character other than letters, digits, `_`,
+  `-`, `+`, `.` and `/`, or a name that fills its 56-byte field with no
   terminating NUL), and any name ending in `.cfg`, `.pak`, `.tmp` or a
   library extension, is refused. The pak's header and every directory
   entry are checked against the file's size first, and no two entries
@@ -102,23 +128,27 @@ original clients (Vanilla Quake II) commands are still in place.
   why in one line. Each file is written to a temporary name and renamed into
   place, so a partial copy never stands under the final name; a file
   with the same bytes is left alone, another file is replaced, and a
-  link or a directory at the name is left as it is. It ends with one
+  link or a directory at the name is left as it is. A link where a
+  directory below the write directory should be is refused: the file
+  fails. It ends with one
   line: the files copied and unchanged, with their bytes, and the
   entries skipped (not on the list), refused and failed. As
   `upscale_textures`, it writes nothing inside a git work tree (each
   file's directory is checked before any directory is made), and it is
   refused from a server's text, while a demo plays and while connected
-  to a remote server.
+  to a remote server. A server's or a demo's line that names it is
+  refused before the command reads it: it prints the refusal and copies
+  nothing.
 
 * **ios_orientation <name>**: iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
   scene for an interface orientation, the way turning the device does, so
   a test can change the window's size or insets with no hand on the
   device. `name` is `portrait`, `portraitupsidedown`, `landscapeleft`,
   `landscaperight`, `landscape` (either) or `all`. The system grants only
-  an orientation the app supports (the two landscapes), and answers
-  `Orientation: refused (...)` in the console for another; it does
-  nothing a person turning the device cannot do, so a server sending it
-  is harmless. The window then follows as it does for any size change.
+  an orientation the app supports (portrait and the two landscapes), and answers
+  `Orientation: refused (...)` in the console for another. The window
+  then follows as it does for any size change. A server's or a demo's
+  line that names the command is refused before it runs.
   Without a name it only reports the scene's interface orientation and
   the window's size, insets and orientation as `Screen now: ...`.
 
@@ -133,7 +163,12 @@ original clients (Vanilla Quake II) commands are still in place.
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory.
+  the write directory. A save whose `server.ssv` is damaged is refused and
+  the running game goes on. If another of its files is cut short, if
+  `game.ssv` or a level's `.sav` holds a length, an index or a name that is
+  out of its range or unknown to the game, or if a level's `.sv2` is
+  missing, the game ends with a message in the console when that file is
+  read: at the load, or on coming back to that level.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
@@ -149,6 +184,13 @@ original clients (Vanilla Quake II) commands are still in place.
   number of files and every directory, in the order they are searched,
   then the raw search paths, then the files that are open.
 
+* **perfdisplay_next**: Steps the performance display, the video menu's
+  item, to its next value: off, FPS, FPS with details, Metal HUD, then
+  off again. It writes `cl_showfps` and `metal_hud`; the Metal HUD is
+  skipped unless the renderer that runs is `metal`, whatever
+  `vid_renderer` names until the next `vid_restart`. Bind a key or a
+  controller button to it, e.g. `bind F11 perfdisplay_next`.
+
 * **playermodels**: Lists available multiplayer models.
 
 * **prefweap <weapons>**: Similar to the cycleweap command, this will
@@ -156,34 +198,77 @@ original clients (Vanilla Quake II) commands are still in place.
   to set a "panic button". E.g. the following will select your best
   shotgun: `prefweap weapon_supershotgun weapon_shotgun`.
 
+* **rcon <command>**: Runs a command on a server: the one the client is
+  connected to, or without a connection the one `rcon_address` names.
+  The server takes it when `rcon_password` is the same on both sides and
+  not empty, and sends the output back, with the error's text if the
+  command ends in an error; the server's console shows the error too.
+  On a dedicated server (`q2ded`,
+  or the client program with `dedicated 1`) the command runs as if typed
+  at its console. In a game that a player hosts from the client it counts
+  as a server's text, whoever sent it, the host included. There `rcon`
+  cannot run `import_md5`, `setenv`, `upscale_textures`,
+  `upscale_cancel` or, in a test build, `in_probe script`, nor set
+  `gl3_libgl`, `logfile`, `log_stats`, `s_sdldriver`, `vid_preset_saved`,
+  `nextserver` or `nextdemo` (so of `map <a>+<b>` only the first level is
+  kept): the sender gets the refusal. Other cvars, bindings and aliases
+  it sets hold for the session and are not saved in `config.cfg` (a
+  savegame keeps the rules of its game, such as `skill`, whoever set
+  them): a cvar it changed is left out until the host types another value
+  at the console (a change in a menu is not enough), and a key keeps the
+  host's own binding there. Commands it leaves waiting are dropped when
+  the host's client disconnects, and at every `map` or `load`: what
+  follows one in an alias, a `vstr` or an `exec` file does not run, so
+  set the rules first. The host's console has none of these limits.
+
 * **screenshot <tga>**: Writes the current frame to `scrnshot/q2_NNNN.tga`
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is
   optional and, if given, must be `tga`.
 
+* **setenv <name> <value>**: Sets an environment variable of the client
+  process (`setenv <name>` prints it). The value stays for the life of the
+  process, so what reads it later (the `MGL_*` variables of the Metal shim,
+  say) sees it. It is refused from a server's or a demo's text: a server's
+  line that names it prints the refusal and sets nothing.
+
 * **optimize run [name] | cancel | report | undo**: The settings
   optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
   plays the benchmark, `timedemo 1` on `optimize_demo`, which ends the
-  current game: once untimed (the probe), then once per trial, each
-  with its candidate as the B side of `rt_ab`. Over at most
+  current game: once untimed (the probe), once with the player's own
+  settings as they are (timed as a trial is, but no trial: one more play,
+  as long as one trial, that counts in `optimize_seconds` and not in
+  `optimize_rounds`), then once per trial, each with its candidate as the
+  B side of `rt_ab`. Over at most
   `optimize_rounds` trials and `optimize_seconds` seconds it gives up the
   lowest-ranked of `optimize_rank` first and keeps the configuration
   that best meets `optimize_target`, or the closest one. It saves the
   player's values as the preset `before-optimize` first, saves the
   result as the preset `name` (default `optimized`, the name checked as
   `rt_preset`'s is; the report says when it replaced one), makes it B,
-  and prints a report: each trial, each change and why, and when nothing
-  met the target, what limits it. It never writes a setting: accepting
+  and prints a report: the player's settings' line (`your settings: stat
+  ...: meets` or `misses`, printed too when they are timed), each trial,
+  each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
   the result is the player's own `rt_preset load <name>`, and
-  `rt_preset load before-optimize` undoes that. `cancel`, or a trial that
+  `rt_preset load before-optimize` undoes that. `cancel`, or a play that
   fails (the renderer changed or restarted, a disconnect before the
   demo's end, a demo that ends with no frame drawn or is gone, `timedemo`
   reset, the time cap), stops the run and puts back the B side and A/B
   state from before it; after a trial, the report then ends with the best
   result so far, its limit and what it gave up. `report` prints the last
-  report again; `undo` puts back the B side and A/B state from before the
+  report again, the player's settings' line first; `undo` puts back the B side and A/B state from before the
   last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
-  not a finite number.
+  not a finite number. Run it with no local multiplayer
+  game on: the cheat check resets `timedemo` while the old game's
+  `maxclients` is above 1, so the run fails at once ("timedemo is not 1")
+  and puts everything back. A demo that did not reach its end marker, or
+  an error while the demo starts, fails the run the same way, with its
+  own reason. A run started from the menu ends on its result screen
+  (`030_configuration.md`); the console lines are the same either way.
+
+* **record <name>**: Records the game being played to `demos/<name>.dm2`
+  in the write directory. The directories of the name are made, with the
+  exception that `condump` has.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at
@@ -229,7 +314,15 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **teleport <x y z>**: Teleports the player to the given coordinates.
 
-* **upscale_textures <2|4> [scale2x|metalfx|vt] [force]**: Writes PNG
+* **upscale_cancel**: Ends the `upscale_textures` run under way after
+  the texture it is on. The files it finished stay, none is left half
+  written, and the command without `force` goes on from there. After a
+  run with `force`, the files it did not reach keep their earlier
+  copies; `upscale_textures <factor> [backend] force` writes them all
+  again. A server's or a demo's line that names it is refused before
+  the command reads it: it prints the refusal and the run goes on.
+
+* **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG
   versions, twice or four times the size, of the world textures, the
   faces of the skies and the model and player skin images of the game
   data into the write directory, where `r_retexturing 1` loads them.
@@ -240,20 +333,38 @@ original clients (Vanilla Quake II) commands are still in place.
   the menu item fetches it (Options, "upscale textures", "VideoToolbox
   ML"; a key press, which a server's stuffed commands cannot make): a
   first press says so in one line and starts the fetch, which runs
-  while the game stays responsive, the item greyed until it is done.
+  while the game stays responsive, the item greyed until it is done;
+  meanwhile the page says that macOS is downloading the model, with how
+  much of it is there when macOS reports that.
   The command with the model missing refuses in one line, says to fetch
   it from the menu, and writes nothing (decision 0013). Where `metalfx` or `vt` is unsupported (on
   iOS, an older macOS, or a Mac VideoToolbox does not support) the
   command says why in one line and uses `scale2x`. Any other backend
   name is refused with the usage line.
   Files that exist are skipped unless `force` is given, and a symlink at
-  an output name is never written through; names that are not plain
+  an output name is never written through. A link where a directory
+  below the write directory should be is refused: the file fails. Names that are not plain
   paths (letters, digits, `_`, `-`, `+`, `.` and `/`) are refused,
   nothing is written inside a git work tree, and the command is refused
   while a demo plays or while connected to a remote server (a server
   that first ends the connection itself can still start it). The
-  Options menu's "upscale textures" page runs it. See "Textures
-  upscaled on your own machine" in `030_configuration.md`.
+  Options menu's "upscale textures" page runs it. The run goes on
+  across frames, about 12 ms of each (one file at least), so the game
+  keeps drawing and reading keys; it shows how many files are done, of
+  how many, and about how long is left (once: on the menu's progress
+  page, the page alone shows it). `upscale_cancel` ends it, and so
+  do a map change, a connection to a server, a demo, a change of the
+  game directory, `vid_restart`, quitting and an error during a file
+  (which is not tried again), each with a line that says
+  why and how far it got. A second `upscale_textures` while one runs is
+  refused. With `quit`, last, the engine quits when the run ends, or at
+  once when the command refuses to start one; so a second start with
+  `quit` while a run is under way ends that run as stopped by quit. A
+  line the command cannot read prints the usage line and does not quit.
+  A server's or a demo's line that names the command is refused before
+  the command reads it: it prints the refusal, never quits, whatever its
+  arguments, and does not change the menu's last result. See
+  "Textures upscaled on your own machine" in `030_configuration.md`.
 
 * **vid_restart**: Restarts the renderer. The restart runs at the
   client's next check for video changes, not at once: it stops all

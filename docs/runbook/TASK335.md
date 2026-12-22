@@ -1,0 +1,206 @@
+# TASK335: Vulkan and OpenGL 4.6 leave the menus, slice A
+
+The owner asked on 2026-12-13 (card #1273) that every menu setting apply without quitting the app, and that the
+settings for renderers this fork does not have be removed. The card is split: this slice removes the two renderers
+the fork does not build, upstream's OpenGL 4.6 (`gl4`) and Vulkan (`vk`), from the menus. The engine is unchanged.
+
+## What was removed
+
+- The renderer list of the video menu (`Renderer_FillRenderdef` in `src/client/menu/videomenu.c`) no longer has
+  `[OpenGL 4.6]` and `[Vulkan    ]`; `MAXRENDERERS` is 4 (gl1, gl3, soft and, on Apple platforms, metal), and the
+  menu's `renderer_type` and `CurrentRendererByCvar` lose `ref_gl4` and `ref_vk`.
+- The rules (`src/client/menu/vidrules.c`, `header/vidrules.h`) lose `VIDREF_GL4` and `VIDREF_VK`, and with them the
+  `gl4_*` and `vk_*` cvar names of the intensity, overbright and color light items. Color light is "OpenGL 3.2 only".
+- Two items of the renderer page existed only for those renderers and are gone with their rules, their cvars'
+  reads and their apply: "bloom" (`VIDITEM_BLOOM`, `r_bloom`, OpenGL 4.6 only) and "dynamic light"
+  (`VIDITEM_DYNLIGHT`, `vk_dynamic`, greyed "Vulkan only" under every other renderer). The intensity slider's Vulkan
+  range went too. Every other item serves gl1, gl3, soft or metal and stays.
+- `doc/040_cvarlist.md`: `vid_gamma` names the OpenGL 3.2 renderer alone; `vid_renderer` says what an old `gl4` or
+  `vk` does; the `gl4_*`/`vk_*` entry says nothing reads them. `tests/baselines/undocumented-cvars.txt` loses
+  `gl4_colorlight`, `r_bloom` and `vk_dynamic`, as `tests/check-cvar-docs.sh` asked once nothing in `src` names
+  them. `tests/baselines/upstream-names.txt` is upstream's frozen list and keeps its rows; the check asks nothing
+  of it.
+
+No module API, savegame field, network message or engine cvar registration changed; `VID_LoadRenderer` and the
+fallback in `VID_CheckChanges` (`src/client/vid/vid.c`) are untouched.
+
+## What an old configuration does now
+
+A `config.cfg` with `vid_renderer vk` or `vid_renderer gl4`: in the default build no `ref_vk` or `ref_gl4` library
+is found and `VID_CheckChanges` tries its order from `gl3` and writes the one that loads, as before. When the menu
+still meets such a name (a static build, which never rewrites `vid_renderer`, or a name typed in the console), it
+is unknown to the menu like any other: the renderer item opens on its last entry, `[Custom    ]` (on iOS the one
+greyed entry, `metal`), never an index out of the list; the renderer's items are greyed with their reasons; apply
+leaves `vid_renderer` as it was and writes none of the old renderers' cvars. The `gl4_*` and `vk_*` cvars of such a
+file load as unused cvars.
+
+The tests:
+
+- `test_old_renderer_names` in `tests/menu/videomenu_test.c` (run by `tests/check-video-menu.sh`, desktop and iOS
+  builds) opens the menu with `vk`, `gl4` and `mylib`, with every renderer library present. On main it failed 21
+  checks: `vk` opened on index 3 of 7, `[Vulkan    ]`, with intensity and overbrights enabled, and the list offered
+  both renderers and the bloom and dynamic light items. On main an unknown name already landed on `[Custom    ]`,
+  in range; only the two old names were special. At this slice's head it passes.
+- `vidrules_old_renderer_names_are_unknown` in `tests/unit/test_vidrules.c` (`make test TEST_ARGS=vidrules`):
+  `vk`, `gl4` and `VK` are `VIDREF_UNKNOWN`, with the rules and cvars of an unknown name.
+
+## Slice B: the audit table
+
+[`docs/menus/AUDIT.md`](../menus/AUDIT.md) has one row for each of the 297 items the menu code builds (29 pages): its
+cvar or command, the `file:function` that reads it, how it is applied today and what the card asks for. Where a
+reader is not in this repository (the CTF, rogue and xatrix game modules) or was not found, the cell says "not
+traced". `tests/check-menu-audit.sh` (in the `fast` CI group and run by the gate through `tests/ci-checks.txt`) reads the items from the
+`Menu_AddItem` statements of `src/client/menu/*.c`, expands the loops over the key-binding, ray-tracing, tuning and
+optimizer tables into one item per entry, and fails, naming the item, on an item with no row, a row with no item,
+or two rows for one item. Shown failing on a new `Menu_AddItem` with no row (`s_options_menu/s_options_new_box`) and
+on a deleted row (`s_rt_menu/rt_controls:sun floor`). No menu behaviour changed.
+
+It fails closed where it could miss a new item:
+
+- any mention of `Menu_AddItem` (outside its definition) that is not a statement `Menu_AddItem(&<page>, <item>);`
+  alone on its line, a space before the parenthesis included;
+- a second `Menu_AddItem` with the page and argument of one of the table loops or of the three helpers
+  (`TuneAddAction`, `OptAddAction`, `OptAddField`), such as a second loop that adds `g` to `s_rt_menu`: its items
+  would be read from the first one's table and need no row;
+- a function, other than those three helpers, whose `Menu_AddItem` adds one of its own parameters: a new helper
+  would be one row for every item it adds, so it has to be named in the check;
+- a call of a known helper whose first argument is not a plain `&<identifier>`, and a row of `rt_controls` or
+  `rt_tune` whose two strings do not follow its brace on the same line.
+
+Each run ends with four self-tests on a copy of `src/client/menu` in a temporary directory, which must fail with
+their messages: a second `Menu_AddItem(&s_opt_menu, a)`, a new helper `TuneAddSlider`, and a `Menu_AddItem` with a
+space before its parenthesis, and a helper that casts its parameter with `(void*)`. The copies are made with
+`cp -RL` and rewritten before the append, so a symlink never leads a write into the real sources, and the self-tests run
+even when `MENU_AUDIT_SELFTEST` is set in the environment. The check, self-tests included, takes under a second. It still cannot see an item
+added through another function, a helper that adds a local copy of its parameter, or whether the cells other than
+the key are true.
+
+What the table found, for the slices to come: besides `in_touch` (read at start until slice C), five settings show only after a
+renderer restart that the item does not start: brightness under gl1 and Metal and "min. light level" say "apply
+required" in the status bar alone, "color intensity" (gl1 and Metal) says nothing, and multisampling and the
+presentation wait for "apply" or "apply (restart)". Several items behind "apply" are read each frame and could
+apply at once (ui scale, vertical sync, aniso filtering, color light, the MetalFX, denoiser, water and AO lists,
+colour space).
+
+## Slice C: `in_touch` at once, and the menu follows the renderer that runs
+
+### The touch controls
+
+What was wrong: `IN_TouchAttach` (`src/client/input/sdl3.c`) attached the virtual gamepad at the start only if `in_touch`
+was on, and nothing read the cvar again; the menu said "read at start".
+
+What changed: the gamepad is attached wherever there is a touch screen, and `IN_TouchShown`, which every touch event,
+every frame and the overlay already ask, reads `in_touch` there and then. So the menu, the console and a loaded
+configuration are one path: they write the cvar, and the next use sees it. Nothing is attached or detached while the
+game runs, so a switch pauses nothing and opens no controller again.
+
+A change of the switch lets every finger go (`Touch_SetOn`, `src/client/input/touch.c`): the virtual gamepad rests in
+the same frame, and its releases reach the engine as any controller's do. A finger that stays down presses nothing
+until it is lifted.
+
+How the menu stays usable: with `in_touch` 0 and touch as the only input, the game keeps the Menu button and nothing
+else, and a menu, the console or a chat message keeps its d-pad, OK, Back and console button. Without the Menu button
+a person who left the menu could not come back. A connected keyboard or controller hides these too, since it works the
+menu, and they come back when it is disconnected.
+
+Traced, since the off state refuses touches: with `in_touch` 0 at the start, a finger used to be a mouse click
+(SDL's default): it fired in the game and was Enter on the current item in a menu, which has no way to move the
+cursor by touch. That click is gone; the d-pad replaces it. A mouse or trackpad on an iPad is not affected: its events
+are not touches. macOS, tvOS and visionOS attach nothing, as before (`Touch_Supported`).
+
+### The Menu button under a layout
+
+What was wrong in this slice's first version (found in review, by reading): the Menu button was a plain Esc. While a
+layout is up (scoreboard, help computer, inventory), Esc only sends `cmd putaway`, and Esc never counts as "any key".
+A deathmatch intermission, a dead player in deathmatch, or a server that never takes the layout down left a person with
+the switch off no menu and no way on. On `main` the finger was a mouse click, which counted as any key.
+
+What changed: the Start button of the touch pad goes through `IN_TouchMenuKey` (`src/client/input/ingate.c`). With
+`in_touch` 0, in the game and with a layout up, a press is Esc as before and counts as any key while it is held; if the
+layout is still up at the next press, that one opens the main menu. So the menu is at most two presses away. The game
+ends a deathmatch intermission on any key after five seconds: a first press before that does nothing, the second opens
+the menu, and the press after the menu is closed counts again. `Key_Event` is untouched, so a keyboard's Esc and a
+controller's Start are as on `main`, and with `in_touch` 1 the button is the plain Esc it was.
+
+Where Esc does something else, and the Menu button with the switch off (traced in `cl_keyboard.c`, not run):
+
+| State | The Menu button |
+| --- | --- |
+| A cinematic or a still picture | Opens the menu; the cinematic waits and goes on after it. No finger skips it with the switch off, since Esc does not. |
+| The console | Not there: the touch pad is in its menu mode. The console button (`toggleconsole`) closes the console, then Menu works. |
+| A chat message | Not there. Return on the on-screen keyboard sends the message and closes it; the d-pad, OK and Back do nothing there, with the switch on as well. |
+| A demo | Opens the menu, as every key does; a layout recorded in the demo takes the second press. |
+| Disconnected, connecting | Opens the menu; no layout is left from the last server. |
+| The loading plaque | Nothing opens until the map is loaded or the plaque times out (two minutes), as on `main`. |
+| A menu | Not there: Back goes back. |
+
+The end of a unit in a single-player game also waits for any key, but has no layout: there the Menu button opens the
+menu at the first press, and the way on is to switch the touch controls on in it. In a cooperative game that
+intermission has the scoreboard, which the first press puts away; a press in the first five seconds does not end it, and
+then the way on is the same.
+
+### The renderer's name
+
+What was wrong: a static build keeps an archived `vid_renderer vk` or `gl4` and runs its one renderer; the video menu
+took the renderer from the cvar, so it greyed Metal's items while Metal ran.
+
+What changed: `VidRules_Running` (`src/client/menu/vidrules.c`) gives `vid_loaded_renderer`, or `vid_renderer` while none
+is loaded; the video menu's pages and the optimizer's two refusals use it (the optimizer's page is enabled by the same
+name, so the run had to agree with it). In the dynamic build the two names are the same after every load. They differ
+only after `vid_renderer` was changed with no `vid_restart`; the items then follow the renderer on the screen, and the
+renderer list still shows the cvar. `apply` leaves an unknown `vid_renderer` as it was.
+
+### Tests and their mutants
+
+- `touch_switch_applies_at_once_from_the_menu_the_console_and_a_configuration` (`make test TEST_ARGS=touch`): the cvar is
+  written by the menu item's call, by a console line and by an `exec`; red before (a held stick, look, fire and jump
+  stayed held, and every zone still reacted). Kills: `Touch_SetOn` without the reset; `ZoneOn` always true.
+- `touch_switched_off_the_menu_can_be_opened_and_worked_by_touch`: kills `ZoneOn` without the Menu button, and a reset on
+  every call.
+- `touch_shown_only_while_touch_is_the_only_input` has a column for the off state: kills a keyboard that leaves the
+  menu's controls with the switch off.
+- `ingate_touch_off_the_menu_opens_under_a_layout_that_never_goes` (`make test TEST_ARGS=ingate`), red with the plain
+  Esc: kills a button that never opens the menu, one that does not count as any key, and a count left above or below 0.
+- `ingate_touch_off_the_menu_button_is_esc_where_esc_opens_the_menu` kills a second press that opens the menu itself
+  though the layout went, a memory of an earlier layout, and a rule that ignores the loading plaque or an open menu.
+- `ingate_touch_on_the_menu_button_is_esc` kills a rule that ignores the switch;
+  `ingate_in_a_pin_run_the_menu_button_is_dropped` one that goes past the input gate.
+- `tests/check-input-sites.sh` rule 8 holds the glue the unit suite cannot link, with the mutants `switch-not-read`,
+  `switch-not-applied`, `switch-not-shown` and `switch-at-start`, and for the Menu button `menu-button-plain`,
+  `menu-button-switch-not-read`, `menu-button-any-pad` (a controller's Start) and `menu-button-falls-through`.
+- `vidrules_the_running_renderer_is_the_loaded_one`, `optimize_refuses` and, in `tests/check-video-menu.sh`,
+  `test_items_follow_the_loaded_renderer` (desktop and iOS builds; 15 checks red before): kill the cvar's name taken
+  first.
+
+### Shown on the simulator
+
+`scripts/ios-sim.sh run` on a throwaway iPhone 17 (iOS 27.2), its own synthetic data, built with `-DYQ2_INPUT_PROBE`; the
+fingers are `in_probe finger`, and `in_probe nokbd 1` hides the simulator's keyboard. Three starts, each ended with its
+own quit; no launcher crash; the device was deleted.
+
+    stick left_y -32767 key_dest 0      in_touch 1, a finger holds the move stick
+    stick left_y 0 key_dest 0           console: in_touch 0, the finger still down; a new finger moves nothing
+    stick left_y 0 key_dest 3           a tap on Menu: the main menu is open
+    "in_touch" is "1", then "0"         right, then left on "touch controls", by the d-pad
+    "in_touch" is "0"                   the next start: from config.cfg; a finger on the stick moves nothing
+    stick left_y -32767 key_dest 0      console: in_touch 1, with no restart
+
+The engine's frames show both sticks and the buttons with 1, the Menu button alone with 0, and the d-pad, OK, Back and
+console button in the menu with 0. With `vid_renderer vk` at the start, "color intensity", "overbrights" and
+"min. light level" are not greyed, and the cvar is still `vk` at the end.
+
+Not shown: the Menu button under a layout in the app (unit tests and source rules only; the run above is from before
+that change); a real finger and a real device; a map (the synthetic data has none, so "in the game" is no menu open and no
+server, where the same touch mode is used); a held fire button ending `+attack` in a running game (the unit test and
+the stick's path show the release); a keyboard or a controller connected while the controls are off (unit test only);
+macOS, where the item is greyed. The MetalFX items are greyed on the simulator, which has no MetalFX.
+
+Left as it was, found on the way: `src/client/cl_cin.c`, `SCR_TileClear` and the `perfdisplay_next` command in
+`src/client/cl_screen.c` also take the renderer from `vid_renderer`, so an archived `soft` in a static build would send
+them down the software renderer's path. FIX432 (#1465) is the card for these three.
+
+## Slices still to come
+
+- One slice for each way of applying: at once, a renderer restart by itself, and "apply" only where a change can
+  leave an unusable screen, with the old setting back unless confirmed; a change that could not be applied says why
+  in the menu; `doc/040_cvarlist.md` says for each menu setting when it applies.

@@ -335,14 +335,14 @@ D_SCAlloc (int width, int size)
 {
 	surfcache_t	*new;
 
-	if ((width < 0) || (width > 256))
+	if ((width < 0) || (width > MAXSURFEXTENT))
 	{
-		Com_Error(ERR_FATAL, "%s: bad cache width %d\n", __func__, width);
+		Com_Error(ERR_DROP, "%s: bad cache width %d\n", __func__, width);
 	}
 
-	if ((size <= 0) || (size > 0x10000))
+	if ((size <= 0) || (size > MAXSURFEXTENT * MAXSURFEXTENT))
 	{
-		Com_Error(ERR_FATAL, "%s: bad cache size %d\n", __func__, size);
+		Com_Error(ERR_DROP, "%s: bad cache size %d\n", __func__, size);
 	}
 
 	// Add header size
@@ -488,4 +488,30 @@ D_CacheSurface (const entity_t *currententity, msurface_t *surface, int miplevel
 	R_DrawSurface (&r_drawsurf);
 
 	return cache;
+}
+
+/*
+================
+D_SkyTexels
+
+The texels of a sky face of an entity's model (R_SurfaceFlags). What draws
+a flowing face takes 64 by 64 of them, and the texture of a sky is 32 by 32
+in most maps, so it is laid out again and again here.
+================
+*/
+pixel_t *
+D_SkyTexels (const image_t *image)
+{
+	static pixel_t	texels[64*64];
+	int		s, t;
+
+	for (t=0 ; t<64 ; t++)
+	{
+		const pixel_t	*row = image->pixels[0] + (t % image->height) * image->width;
+
+		for (s=0 ; s<64 ; s++)
+			texels[t*64 + s] = row[s % image->width];
+	}
+
+	return texels;
 }

@@ -58,6 +58,18 @@ CL_ClearConnectAddress(void)
 }
 
 /*
+ * True for an IPv6 link-local address (fe80::/10) given without a zone.
+ * Such an address does not name a link: which interface it is on is
+ * left to the system.
+ */
+static qboolean
+CL_IsZonelessLinkLocal(netadr_t adr)
+{
+	return (adr.type == NA_IP6) && (adr.ip[0] == 0xfe) &&
+		((adr.ip[1] & 0xc0) == 0x80) && (adr.scope_id == 0);
+}
+
+/*
  * True if a connectionless handshake reply (challenge or
  * client_connect) sent from the given address belongs to the
  * connection the client is making.
@@ -134,7 +146,7 @@ CL_ForwardToServer_f(void)
 	}
 
 	/* don't forward the first argument */
-	if (Cmd_Argc() > 1)
+	if ((Cmd_Argc() > 1) && !CL_HoldRequest(Cmd_Args()))
 	{
 		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 		SZ_Print(&cls.netchan.message, Cmd_Args());
@@ -164,7 +176,7 @@ CL_Drop(void)
 	CL_Disconnect();
 
 	/* drop loading plaque unless this is the initial game start */
-	if (cls.disable_servercount != -1)
+	if (!cls.disable_initial)
 	{
 		SCR_EndLoadingPlaque();  /* get rid of loading plaque */
 	}
@@ -244,6 +256,15 @@ CL_CheckForResend(void)
 	if (adr.port == 0)
 	{
 		adr.port = BigShort(PORT_SERVER);
+	}
+
+	/* Warn once per connect, on the first attempt, not at every resend.
+	   The connect is not refused: the system may still pick a link. */
+	if (cls.connect_time == -99999 && CL_IsZonelessLinkLocal(adr))
+	{
+		Com_Printf("WARNING: %s is an IPv6 link-local address without a "
+				"zone; add the interface, as in fe80::1%%en0\n",
+				cls.servername);
 	}
 
 	cls.connect_time = cls.realtime;
@@ -416,12 +437,7 @@ CL_Disconnect(void)
 
 	CL_ClearState();
 
-	/* stop file download */
-	if (cls.download)
-	{
-		fclose(cls.download);
-		cls.download = NULL;
-	}
+	CL_StopDownload();
 
 	cls.state = ca_disconnected;
 
@@ -508,7 +524,7 @@ CL_Changing_f(void)
 {
 	/* if we are downloading, we don't change!
 	   This so we don't suddenly stop downloading a map */
-	if (cls.download)
+	if (CL_DownloadKeepsLevel())
 	{
 		return;
 	}
@@ -533,7 +549,7 @@ CL_Reconnect_f(void)
 {
 	/* if we are downloading, we don't change!
 	   This so we don't suddenly stop downloading a map */
-	if (cls.download)
+	if (CL_DownloadKeepsLevel())
 	{
 		return;
 	}
@@ -676,6 +692,8 @@ CL_ConnectionlessPacket(void)
 		Netchan_Setup(NS_CLIENT, &cls.netchan, cl_connect_adr, cls.quakePort);
 		CL_ClearConnectAddress();
 
+		CL_DownloadConnected();
+
 		/* Put client into pause mode when connecting to a local server.
 		   This prevents the world from being forwarded while the client
 		   is connecting, loading assets, etc. It's not 100%, there're
@@ -735,8 +753,7 @@ CL_ConnectionlessPacket(void)
 		}
 
 		s = MSG_ReadString(&net_message);
-		Cbuf_AddText(s);
-		Cbuf_AddText("\n");
+		Cbuf_AddLine(s);
 		return;
 	}
 
@@ -818,6 +835,8 @@ CL_ReadPackets(void)
 
 		CL_ParseServerMessage();
 	}
+
+	CL_CheckDownloadWait();
 
 	/* check timeout */
 	if ((cls.state >= ca_connected) &&

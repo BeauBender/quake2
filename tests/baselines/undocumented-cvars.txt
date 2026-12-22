@@ -12,7 +12,6 @@ cddir
 cfg_unbindall
 cheats
 cl_anglespeedkey
-cl_blend
 cl_entities
 cl_footsteps
 cl_forwardspeed
@@ -73,9 +72,7 @@ gl1_stereo_separation
 gl1_texturealphamode
 gl1_texturesolidmode
 gl1_ztrick
-gl3_libgl
 gl3_show_draw_stats
-gl4_colorlight
 gl_drawbuffer
 gl_farsee
 gl_finish
@@ -98,8 +95,6 @@ ip_clientport
 ip_hostport
 ipx_clientport
 ipx_hostport
-log_stats
-logfile
 lookstrafe
 m_filter
 m_forward
@@ -124,7 +119,6 @@ port
 protocol
 public
 qport
-r_bloom
 r_clear
 r_cull
 r_drawworld
@@ -201,6 +195,5 @@ version
 vid_displayindex
 vid_rate
 viewsize
-vk_dynamic
 windowed_mouse
 zombietime

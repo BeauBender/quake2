@@ -26,7 +26,9 @@
  */
 
 #include "header/client.h"
+#include "header/upscale.h"
 #include "input/header/input.h"
+#include "header/perfdisplay.h"
 
 static float scr_con_current; /* aproaches scr_conlines at scr_conspeed */
 static float scr_conlines; /* 0.0 to 1.0 lines of console to display */
@@ -425,6 +427,24 @@ SCR_Sky_f(void)
 	R_SetSky(Cmd_Argv(1), rotate, axis);
 }
 
+/*
+ * TASK334: steps the performance display, the video menu's item, to its
+ * next value (perfdisplay.h), skipping the Metal HUD off ref_metal, so that
+ * a key or a button can be bound to it. Writes cl_showfps and metal_hud.
+ */
+static void
+SCR_PerfDisplayNext_f(void)
+{
+	const int next = PerfDisplay_Next(PerfDisplay_Index(cl_showfps->value,
+			Cvar_VariableValue("metal_hud")), VID_RunningRenderer());
+	float showfps, hud;
+
+	PerfDisplay_Values(next, &showfps, &hud);
+	Cvar_SetValue(cl_showfps->name, showfps);   /* cl_showfps; the unit tests give it another name */
+	Cvar_SetValue("metal_hud", hud);
+	Com_Printf("performance display: %s\n", PerfDisplay_Name(next));
+}
+
 void
 SCR_Init(void)
 {
@@ -450,6 +470,7 @@ SCR_Init(void)
 	Cmd_AddCommand("sizeup", SCR_SizeUp_f);
 	Cmd_AddCommand("sizedown", SCR_SizeDown_f);
 	Cmd_AddCommand("sky", SCR_Sky_f);
+	Cmd_AddCommand("perfdisplay_next", SCR_PerfDisplayNext_f);
 
 	scr_initialized = true;
 }
@@ -485,6 +506,59 @@ SCR_DrawPause(void)
 
 	Draw_GetPicSize(&w, &h, "pause");
 	Draw_PicScaled((viddef.width - w * scale) / 2, viddef.height / 2 + 8 * scale, "pause", scale);
+}
+
+/* an upscale_textures run's progress, centred (TASK331); the menu's progress page draws its own */
+static void
+SCR_DrawUpscale(void)
+{
+	char text[512], *line, *next;
+	float scale = SCR_GetConsoleScale();
+	int y = viddef.height / 3;
+
+	if (M_UpscalePageShown() || !CL_UpscaleProgress(text, sizeof(text)))
+	{
+		return;
+	}
+
+	for (line = text; *line; line = next)
+	{
+		next = strchr(line, '\n');
+
+		if (next)
+		{
+			*next++ = '\0';
+		}
+		else
+		{
+			next = line + strlen(line);
+		}
+
+		DrawStringScaled((viddef.width - (int)(strlen(line) * CHAR_SIZE * scale)) / 2,
+			y, line, scale);
+		y += (int)(CHAR_SIZE * 2 * scale);
+	}
+}
+
+/* TASK332: while the settings optimizer runs, which trial, its cap and how to stop it; drawn alike in every
+   trial and the probe, so each pays the same for it, and not under a menu */
+static void
+SCR_DrawOptimize(void)
+{
+	char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN];
+	const float scale = SCR_GetConsoleScale();
+	int n;
+
+	if (cls.key_dest == key_menu)
+	{
+		return;
+	}
+	n = M_OptimizeText(lines);
+	for (int i = 0; i < n; i++)
+	{
+		/* below the console's notify lines */
+		DrawStringScaled(scale * 8, scale * (48 + 10 * i), lines[i], scale);
+	}
 }
 
 static void
@@ -632,7 +706,8 @@ SCR_BeginLoadingPlaque(void)
 
 	SCR_StopCinematic();
 	cls.disable_screen = Sys_Milliseconds();
-	cls.disable_servercount = cl.servercount;
+	cls.disable_serverdata = cl_serverdata_count;
+	cls.disable_initial = (cl.servercount == -1);
 }
 
 void
@@ -761,7 +836,7 @@ SCR_TileClear(void)
 	   which the damage tracking doesn't take into account. Fix this
 	   by not using the damage tracking when running somethinge else
 	   than the soft renderer. Just redraw the borders every frame. */
-	if (strcmp(vid_renderer->string, "soft") != 0) {
+	if (Q_stricmp(VID_RunningRenderer(), "soft") != 0) {
 		// Top
 		Draw_TileClear(scr_vrect.x, 0, scr_vrect.width, scr_vrect.y, "backtile");
 
@@ -1760,7 +1835,7 @@ SCR_PrepRefreshDue(void)
  * that it shows on a bright wall), a filled square for a button held and
  * for a knob, and the label in the menu's character size where it fits.
  * Only the 2D calls the renderers have. Nothing is drawn unless the
- * touch controls are on and no physical gamepad is in use.
+ * touch controls are on and shown (Touch_Shown).
  */
 static void
 SCR_TouchOutline(int x, int y, int w, int h, int color)
@@ -1974,9 +2049,13 @@ SCR_UpdateScreen(void)
 
 			SCR_DrawPause();
 
+			SCR_DrawOptimize();
+
 			SCR_DrawConsole();
 
 			M_Draw();
+
+			SCR_DrawUpscale();
 
 			SCR_DrawLoading();
 		}
@@ -2032,6 +2111,23 @@ SCR_GetDefaultScale(void)
 	return i;
 }
 
+/*
+ * The scale that a cvar asks for: below 0 the one of the window. A value that
+ * is no number, or infinite, is the smallest one: a config or a server can set
+ * it, and no comparison in SCR_ClampScale holds a NaN, which the menu, the HUD
+ * and the console would then cast to an int.
+ */
+static float
+SCR_CvarScale(const cvar_t *cvar)
+{
+	if (!isfinite(cvar->value))
+	{
+		return 1;
+	}
+
+	return (cvar->value < 0) ? SCR_GetDefaultScale() : SCR_ClampScale(cvar->value);
+}
+
 void
 SCR_DrawCrosshair(void)
 {
@@ -2053,14 +2149,7 @@ SCR_DrawCrosshair(void)
 		return;
 	}
 
-	if (crosshair_scale->value < 0)
-	{
-		scale = SCR_GetDefaultScale();
-	}
-	else
-	{
-		scale = SCR_ClampScale(crosshair_scale->value);
-	}
+	scale = SCR_CvarScale(crosshair_scale);
 
 	float color[3];
 	color[0] = crosshair_color_r->value;
@@ -2081,17 +2170,13 @@ SCR_GetHUDScale(void)
 	{
 		scale = 1;
 	}
-	else if (r_hudscale->value < 0)
-	{
-		scale = SCR_GetDefaultScale();
-	}
 	else if (r_hudscale->value == 0) /* HACK: allow scale 0 to hide the HUD */
 	{
 		scale = 0;
 	}
 	else
 	{
-		scale = SCR_ClampScale(r_hudscale->value);
+		scale = SCR_CvarScale(r_hudscale);
 	}
 
 	return scale;
@@ -2106,13 +2191,9 @@ SCR_GetConsoleScale(void)
 	{
 		scale = 1;
 	}
-	else if (r_consolescale->value < 0)
-	{
-		scale = SCR_GetDefaultScale();
-	}
 	else
 	{
-		scale = SCR_ClampScale(r_consolescale->value);
+		scale = SCR_CvarScale(r_consolescale);
 	}
 
 	return scale;
@@ -2127,13 +2208,9 @@ SCR_GetMenuScale(void)
 	{
 		scale = 1;
 	}
-	else if (r_menuscale->value < 0)
-	{
-		scale = SCR_GetDefaultScale();
-	}
 	else
 	{
-		scale = SCR_ClampScale(r_menuscale->value);
+		scale = SCR_CvarScale(r_menuscale);
 	}
 
 	return scale;

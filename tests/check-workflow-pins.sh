@@ -350,7 +350,7 @@ selftest()
 	pinstep="      uses: actions/checkout@$sha"
 	pincomp="    - uses: actions/checkout@$sha"
 
-	# Actions, in the forms of macos.yml and codeql.yml on main and of
+	# Actions, in the forms of macos.yml on main and of
 	# GitHub's workflow syntax reference.
 	step sha '    - name: Check out repository code' "$pinstep"
 	expect accept "uses: actions/checkout@<40 hex>" sha
@@ -434,7 +434,7 @@ selftest()
 	breaks lsbad/.github/workflows/w.yml '\342\200\250'
 	expect refuse "an unpinned file with U+2028 line ends" lsbad
 
-	# Images, in the forms of codeql.yml's cppcheck job on main and of
+	# Images, in the forms of cppcheck.yml on main and of
 	# the container and services sections of the syntax reference.
 	cjob()
 	{

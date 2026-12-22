@@ -30,10 +30,14 @@
 # --no-overwrite-ignore in the command, not in a trailing comment;
 # .claude/settings.json registers the hook for the startup and resume
 # matchers with a timeout of at most 30 seconds, keeps the compact and
-# Stop hooks, and its allow and deny lists are exactly the ones main had
-# before the hook (this card adds no permission rule); and it parses as
-# JSON when python3 is present. It never runs the hook on this checkout,
-# so it needs no network.
+# Stop hooks and the PostToolUse pin-store prune of TASK319
+# (pins-prune-after-merge.sh on Bash, timeout 120, tested by
+# tests/check-pins-prune.sh), and its allow and deny lists are exactly
+# the ones main had before the hook (this card adds no permission rule),
+# each read with jq too, as a JSON value equal to its pin; and python3
+# parses it as JSON with NaN, Infinity and -Infinity refused, as
+# ECMAScript's JSON.parse refuses them (FIX296). It never runs the hook on
+# this checkout, so it needs no network.
 #
 # Usage: tests/check-checkout-current.sh
 set -eu
@@ -94,7 +98,7 @@ selftest()
 	clone()
 	{
 		for c in "$@"; do
-			g clone -q --template= "${tmp:?}/origin.git" "${tmp:?}/$c"
+			g clone -q -c maintenance.auto=false --template= "${tmp:?}/origin.git" "${tmp:?}/$c"
 		done
 	}
 	# run <repo> [NAME=value...]: run the hook on <repo>; it must exit 0
@@ -125,8 +129,10 @@ selftest()
 	# origin: A (a.txt), M (adds .claude/memory/x.md), B (removes it, adds
 	# b.txt and newdir/c.txt).
 	g init -q --bare --template= "${tmp:?}/origin.git"
+	g -C "${tmp:?}/origin.git" config maintenance.auto false
 	g -C "${tmp:?}/origin.git" symbolic-ref HEAD refs/heads/main
 	g init -q --template= "${tmp:?}/seed"
+	g -C "${tmp:?}/seed" config maintenance.auto false
 	g -C "${tmp:?}/seed" symbolic-ref HEAD refs/heads/main
 	g -C "${tmp:?}/seed" remote add origin "${tmp:?}/origin.git"
 	put seed a.txt one
@@ -157,6 +163,7 @@ selftest()
 		fail "selftest: behind: the hook wrote outside the checkout"
 
 	g init -q --template= "${tmp:?}/decoy"
+	g -C "${tmp:?}/decoy" config maintenance.auto false
 	g -C "${tmp:?}/decoy" symbolic-ref HEAD refs/heads/main
 	put decoy a.txt decoy
 	d=$(rev decoy)
@@ -389,8 +396,9 @@ hooks=$(awk '
 want=$(printf '%s\n' 'SessionStart compact session-context.sh -' \
 	'SessionStart startup checkout-current.sh 30' \
 	'SessionStart resume checkout-current.sh 30' \
+	'PostToolUse Bash pins-prune-after-merge.sh 120' \
 	'Stop - stop-invariants.sh 60')
-[ "$hooks" = "$want" ] || fail "the hooks in $settings are not the expected ones (checkout-current.sh for startup and resume, timeout 30; compact and Stop unchanged); got: $hooks"
+[ "$hooks" = "$want" ] || fail "the hooks in $settings are not the expected ones (checkout-current.sh for startup and resume, timeout 30; compact, PostToolUse and Stop unchanged); got: $hooks"
 
 # list <key>: the entries of the "<key>": [ ... ] array, one per line.
 list()
@@ -400,28 +408,105 @@ list()
 		on && /^[[:space:]]*\]/ { exit }
 		on { sub(/^[[:space:]]+/, ""); sub(/,[[:space:]]*$/, ""); print }' "$settings"
 }
-want=$(printf '"%s"\n' 'Bash(git status:*)' 'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' \
-	'Bash(scripts/test.sh)' 'Bash(tests/check-savegame-tables.sh)' 'Bash(tests/check-cvar-docs.sh)' \
-	'Bash(tests/check-removed-deps.sh)' 'Bash(tests/check-doc-links.sh)' 'Bash(make config)' \
-	'Bash(git -C ~/.config/agents/memory-store rev-parse --show-prefix)' \
-	'Bash(git -C ~/.config/agents/memory-store status --porcelain quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store status --porcelain=v2 --branch quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store add -A quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store commit -q -m quake2-memory-sync quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store pull --rebase -q)' \
-	'Bash(git -C ~/.config/agents/memory-store push -q)' \
-	'Bash(git -C ~/.config/agents/memory-store -c core.editor=true rebase --continue)' \
-	'Read(~/.config/agents/memory-store/quake2/memory/**)' \
-	'Edit(~/.config/agents/memory-store/quake2/memory/**)' \
-	'Write(~/.config/agents/memory-store/quake2/memory/**)')
-# The memory-store rules above are TASK127's; tests/check-memory-rules.sh pins and justifies them.
+# The allow list is pinned once, in tests/pins/settings-allow.txt (one rule per line); tests/check-memory-rules.sh
+# reads the same file. The memory-store rules in it are TASK127's; that check pins and justifies them.
+pin=tests/pins/settings-allow.txt
+[ -f "$pin" ] || fail "$pin is missing"
+want=$(sed 's/.*/"&"/' "$pin") || fail "cannot read $pin"
 [ "$(list allow)" = "$want" ] || fail "permissions.allow in $settings is not the expected list"
-want=$(printf '"%s"\n' 'Bash(git push --no-verify:*)' 'Bash(git commit --no-verify:*)' \
-	'Bash(git push --force origin main:*)' 'Bash(git push -f origin main:*)' \
-	'Bash(git push origin --delete main:*)' 'Read(./**/*.pak)')
-[ "$(list deny)" = "$want" ] || fail "permissions.deny in $settings is not the expected list"
-if command -v python3 > /dev/null 2>&1; then
-	python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$settings" ||
-		fail "$settings is not valid JSON"
-fi
+# Claude Code and jq read a duplicate key as its last value, but list() above
+# takes the first. So each list is also read with jq and compared, as a whole
+# JSON value, with its pin (one rule per line): tests/pins/settings-deny.txt,
+# the only place the deny list is written, and the allow pin above. It must
+# be an array of one-line strings equal to the pin. A second "deny" or
+# "allow" key, which would empty or replace the list Claude Code applies,
+# fails it whatever its value (an empty array, one element with newlines in
+# it, an object of strings).
+command -v jq > /dev/null 2>&1 || fail "jq is needed to read $settings the way Claude Code does"
+deny_pin=tests/pins/settings-deny.txt
+[ -f "$deny_pin" ] || fail "$deny_pin is missing"
+# pin_ok <file> <key> <pin>: status 0 when permissions.<key>, as jq decodes
+# it, is exactly the rules in <pin>.
+pin_ok()
+{
+	jq -e --arg k "$2" --rawfile p "$3" '.permissions[$k] | type == "array"
+		and all(type == "string" and (test("[\r\n]") | not))
+		and . == ($p | rtrimstr("\n") | split("\n"))' "$1" > /dev/null 2>&1
+}
+# jq_list <file> <key>: permissions.<key> as jq decodes it, in list() form.
+jq_list()
+{
+	jq -r --arg k "$2" '.permissions[$k][] | "\"" + . + "\""' "$1"
+}
+# json_ok <file>: status 0 when python3 parses <file> as JSON, refusing the
+# bare constants NaN, Infinity and -Infinity, which its json module and jq
+# accept and ECMAScript's JSON.parse refuses.
+json_ok()
+{
+	python3 -I -c 'import json, sys
+def refuse(c):
+	raise ValueError("not JSON: " + c)
+with open(sys.argv[1], encoding="utf-8") as f:
+	json.load(f, parse_constant=refuse)' "$1" > /dev/null 2>&1
+}
+pin_ok "$settings" deny "$deny_pin" || fail "permissions.deny as jq reads it in $settings is not an array equal to the list pinned in $deny_pin (a duplicate \"deny\" key?)"
+pin_ok "$settings" allow "$pin" || fail "permissions.allow as jq reads it in $settings is not an array equal to the list pinned in $pin (a duplicate \"allow\" key?)"
+command -v python3 > /dev/null 2>&1 || fail "python3 is needed to parse $settings strictly"
+json_ok "$settings" || fail "$settings is not valid JSON (a parse error, or a bare NaN, Infinity or -Infinity)"
+
+# Self-cases on copies of $settings, each built at one anchor.
+# at_anchor <in> <line> <out>: <in> with <line> inserted before its one line
+# "  }," (the end of "permissions"), so a key on <line> comes after the real
+# one; jq must still read the copy. The anchor on no line or on more than
+# one fails, so a change of layout cannot make a case insert twice or not
+# at all.
+at_anchor()
+{
+	n=$(grep -c '^  },$' "$1") || n=0
+	[ "$n" -eq 1 ] || fail "selftest anchor not found: \"  },\" is on $n lines of $1, not one"
+	INS=$2 awk '$0 == "  }," { print ENVIRON["INS"] } { print }' "$1" > "$3" || fail "awk failed"
+	jq -e . "$3" > /dev/null 2>&1 || fail "selftest: $3 is not valid JSON to jq"
+}
+printf '%s\n' '{' '  "a": {' '  },' '  "b": {' '  },' '  "c": 1' '}' > "${tmp:?}/two.json"
+printf '{}\n' > "${tmp:?}/none.json"
+for f in two none; do
+	out=$( (at_anchor "${tmp:?}/$f.json" '    , "x": 1' "${tmp:?}/$f.out") 2>&1) &&
+		fail "selftest: the anchor was taken in $f.json"
+	case $out in
+	*"selftest anchor not found"*) ;;
+	*) fail "selftest: $f.json: expected \"selftest anchor not found\", got: $out" ;;
+	esac
+done
+# A second key after the real one is refused, for each list: an empty
+# array; one element with newlines in it; an object of strings. The last
+# two decode, element by element and quoted as list() quotes them, to the
+# pinned rules' lines, so a check that compares text lines rather than JSON
+# values passes them.
+for key in deny allow; do
+	[ "$key" = deny ] && p=$deny_pin || p=$pin
+	smug=$(awk 'BEGIN { printf "[\"" } NR > 1 { printf "\\\"\\n\\\"" } { printf "%s", $0 } END { printf "\"]" }' "$p") ||
+		fail "cannot read $p"
+	obj=$(awk 'BEGIN { printf "{" } NR > 1 { printf ", " } { printf "\"%d\": \"%s\"", NR - 1, $0 } END { printf "}" }' "$p") ||
+		fail "cannot read $p"
+	at_anchor "$settings" "    , \"$key\": []" "${tmp:?}/dup$key.json"
+	at_anchor "$settings" "    , \"$key\": $smug" "${tmp:?}/smug$key.json"
+	at_anchor "$settings" "    , \"$key\": $obj" "${tmp:?}/obj$key.json"
+	for f in "${tmp:?}/smug$key.json" "${tmp:?}/obj$key.json"; do
+		[ "$(jq_list "$f" "$key")" = "$(sed 's/.*/"&"/' "$p")" ] ||
+			fail "selftest: $f does not decode to the pinned rules' text"
+	done
+	jq -e --arg k "$key" '.permissions[$k] | type == "array" and length == 1' "${tmp:?}/smug$key.json" > /dev/null ||
+		fail "selftest: smug$key.json is not a one-element $key array"
+	jq -e --arg k "$key" '.permissions[$k] | type == "object"' "${tmp:?}/obj$key.json" > /dev/null ||
+		fail "selftest: obj$key.json is not an object $key"
+	for c in dup smug obj; do
+		! pin_ok "${tmp:?}/$c$key.json" "$key" "$p" || fail "selftest: a duplicate $key key ($c) was accepted"
+	done
+done
+# A bare NaN, Infinity or -Infinity, which jq reads as a number and
+# ECMAScript's JSON.parse refuses, is refused.
+for v in NaN Infinity -Infinity; do
+	at_anchor "$settings" "    , \"x\": $v" "${tmp:?}/const.json"
+	! json_ok "${tmp:?}/const.json" || fail "selftest: a bare $v in a copy of $settings was accepted"
+done
 echo "$me: ok"

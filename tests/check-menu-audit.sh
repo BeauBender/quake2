@@ -1,0 +1,425 @@
+#!/bin/sh
+# Invariant (TASK335 slice B): the menu audit table, docs/menus/AUDIT.md, has
+# one row for each item the menu code builds, and no row for an item it does
+# not build. A new menu item without a row fails, naming the item; so does a
+# row whose item is gone.
+#
+# The items are read from the source, not from a running menu: every
+# Menu_AddItem(&<page>, <item>) statement in src/client/menu/*.c. Each item
+# has a key, written in the table's "key" column in backticks:
+#
+#   <page>/<item>            a named item, Menu_AddItem(&s_x_menu, &s_x_box);
+#                            an item added twice under different conditions
+#                            (the deathmatch page's rogue and xatrix boxes) is
+#                            one row;
+#   <page>/<table>:<label>   an item a loop builds from one entry of a table:
+#                            the key and binding tables of menu.c (bindnames,
+#                            multiplayer_key_bindnames, controller_bindnames,
+#                            controller_alt_bindnames, whose label is the last
+#                            string of an entry), the ray tracing and tuning
+#                            tables of vidrules.c (rt_controls, rt_tune, whose
+#                            label is the second string of a row), the
+#                            optimizer's opt_labels (its first VIDOPT_NPRI) and
+#                            optres_labels;
+#   <page>/<item>            an item a helper adds (TuneAddAction,
+#                            OptAddAction, OptAddField): the helper's first
+#                            argument at each call; a call whose first
+#                            argument is not a plain &<identifier> fails;
+#   <page>/<expression>      any other loop, as written in the call (the save
+#                            and load slots, the server list, the address
+#                            book): one row for the whole loop.
+#
+# It fails closed on what it cannot read:
+#   - any mention of Menu_AddItem in a .c file but the definition that is not
+#     a statement Menu_AddItem(&<page>, <item>); alone on its line;
+#   - a second Menu_AddItem with the page and argument of one of the loops or
+#     helpers above (s_rt_menu and g, s_opt_menu and a, ...): its items would
+#     be read from the first one's table or helper and need no row of their
+#     own, so it must use its own variable;
+#   - a helper the check does not know: a function whose Menu_AddItem adds
+#     one of its own parameters. A new helper would otherwise be one row for
+#     every item it adds, like a loop; name it in the check instead;
+#   - a row of rt_controls or rt_tune whose opening brace is not followed, on
+#     the same line, by its first two strings (or a line with two rows).
+#
+# What it cannot see: an item added through a function other than
+# Menu_AddItem; a helper that adds a local copy of its parameter, not the
+# parameter itself; whether an item is built only under some condition
+# (#ifdef, a mod, a platform: the table has a row for each); a new entry of a
+# table the loop of the fourth kind reads (a save slot is one row); and
+# whether the other cells of a row (the cvar, its reader, how it applies) are
+# true: only the key column is compared.
+#
+# It holds one more rule about the items (TASK358). A flag by which the next
+# select, or the next key, does another thing than the last one did (a
+# warning that the next select confirms, a question, a wait for a key) is
+# changed by M_SetArmed (menu.c) alone, which counts as a new page, so that a
+# finger that was down before the warning does not confirm it. Such a flag is
+#   - a variable at file scope, or a static one, or a member of a structure,
+#     whose name has "armed" in it or begins with "menukeyitem_";
+#   - any variable given to M_SetArmed(&<identifier>, ...) somewhere.
+# An assignment to one of them, ++ or -- fails; its definition, a comparison,
+# a local variable of that name, a string and a comment do not. A name with
+# "armed" in it is for such flags only: an initialiser of a member,
+# .armed = 0, and a string at file scope named ..._armed_... that is given
+# its text are refused too, and need another name. What the rule cannot see: a
+# flag with another name that M_SetArmed is never given, a write through a
+# pointer, and an assignment whose operator is on the next line. The finger
+# itself is tested in tests/menu/menukey_test.c.
+#
+# Each run ends with self-tests: eight mutated copies of the menu sources (a
+# second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a
+# space before its parenthesis, a helper that casts its parameter with
+# (void*), and four flags changed by an assignment) must each fail with their
+# message, and one with correct code about such flags must pass. The copies are
+# made with cp -RL and the appended file is rewritten, so no write follows a
+# symlink into the real sources; the child run is told apart by a value only its
+# parent sets (child-<parent pid>), so a MENU_AUDIT_SELFTEST in the environment
+# skips nothing.
+#
+# Usage: tests/check-menu-audit.sh [menu-source-dir] [table]
+set -eu
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+
+dir=${1:-src/client/menu}
+table=${2:-docs/menus/AUDIT.md}
+
+for f in "$dir/menu.c" "$dir/videomenu.c" "$dir/vidrules.c" "$dir/header/vidrules.h" "$table"; do
+	if [ ! -f "$f" ]; then
+		echo "check-menu-audit: $f is missing"
+		exit 1
+	fi
+done
+
+tmpd=$(mktemp -d "${TMPDIR:-/tmp}/menuaudit.XXXXXX")
+trap 'rm -rf "${tmpd:?}"' EXIT
+trap 'exit 1' INT TERM
+
+# bindlabels NAME: the label (last string) of each entry of menu.c's NAME[][2]
+bindlabels() {
+	awk -v name="$1" '
+	$0 ~ "^char \\*" name "\\[\\]\\[2\\] =" { on = 1; next }
+	on && /^};/ { on = 0 }
+	on { text = text " " $0 }
+	END {
+		while (match(text, /"[^"]*"[ \t]*}/)) {
+			s = substr(text, RSTART, RLENGTH)
+			sub(/"[ \t]*}$/, "", s)
+			print substr(s, 2)
+			text = substr(text, RSTART + RLENGTH)
+		}
+	}' "$dir/menu.c"
+}
+
+# rtlabels NAME: the label (second string) of each row of vidrules.c's NAME[]
+rtlabels() {
+	awk -v name="$1" '
+	$0 ~ "^static const vidrt_control_t " name "\\[\\] = \\{" { on = 1; next }
+	on && /^};/ { on = 0 }
+	on && /^[ \t]*\{ *"[^"]*", *"[^"]*"/ {
+		s = $0
+		sub(/^[ \t]*\{ *"[^"]*", *"/, "", s)
+		sub(/".*$/, "", s)
+		print s
+	}' "$dir/vidrules.c"
+}
+
+# strlabels NAME [N]: the strings of vidrules.c's const char *const NAME[...],
+# the first N of them when N is given
+strlabels() {
+	awk -v name="$1" -v max="${2:-0}" '
+	$0 ~ "^static const char \\*const " name "\\[[A-Z_]*\\] = \\{" { on = 1 }
+	on { text = text " " $0 }
+	on && /};/ { on = 0 }
+	END {
+		n = 0
+		sub(/^[^{]*\{/, "", text)
+		while (match(text, /"[^"]*"/)) {
+			if (max > 0 && n >= max) { break }
+			print substr(text, RSTART + 1, RLENGTH - 2)
+			n++
+			text = substr(text, RSTART + RLENGTH)
+		}
+	}' "$dir/vidrules.c"
+}
+
+# helper NAME FILE: the first argument of each NAME(&<item>, ...) call
+helper() {
+	sed -n "s/^[[:space:]]*$1(&\\([A-Za-z_][A-Za-z_0-9]*\\),.*/\\1/p" "$2"
+}
+
+npri=$(sed -n 's/^#define VIDOPT_NPRI \([0-9][0-9]*\).*/\1/p' "$dir/header/vidrules.h")
+if [ -z "$npri" ]; then
+	echo "check-menu-audit: no VIDOPT_NPRI in $dir/header/vidrules.h"
+	exit 1
+fi
+
+# every mention of Menu_AddItem in a .c file: a statement (page TAB argument
+# TAB enclosing function TAB 1 when the argument is one of its parameters TAB
+# file:line), or BAD; and every call of a known helper that is not
+# helper(&<identifier>, ...
+: > "$tmpd/sites"
+for f in "$dir"/*.c; do
+	awk -v f="$f" '
+	inparams { params = params " " $0; if ($0 ~ /\)/) { inparams = 0 } }
+	/^[A-Za-z_]/ && /[A-Za-z_0-9][ \t]*\(/ && !/;[ \t]*$/ {
+		s = $0
+		sub(/[ \t]*\(.*$/, "", s)
+		sub(/^.*[^A-Za-z_0-9]/, "", s)
+		fname = s
+		params = $0
+		sub(/^[^(]*\(/, "", params)
+		inparams = ($0 !~ /\)/)
+	}
+	/(TuneAddAction|OptAddAction|OptAddField)/ && !/^(TuneAddAction|OptAddAction|OptAddField)\(/ {
+		if ($0 !~ /^[ \t]*(TuneAddAction|OptAddAction|OptAddField)\(&[A-Za-z_][A-Za-z_0-9]*,/) {
+			printf "BAD\t%s:%d: %s\n", f, FNR, $0
+		}
+	}
+	/Menu_AddItem/ {
+		if ($0 ~ /^Menu_AddItem\(menuframework_s \*menu, void \*item\)$/) { next }
+		s = $0
+		if (s !~ /^[ \t]*Menu_AddItem\(&[A-Za-z_][A-Za-z_0-9]*, .*\);[ \t]*$/ || s ~ /Menu_AddItem.*Menu_AddItem/) {
+			printf "BAD\t%s:%d: %s\n", f, FNR, s
+			next
+		}
+		sub(/^[ \t]*Menu_AddItem\(&/, "", s)
+		sub(/\);[ \t]*$/, "", s)
+		page = s
+		sub(/,.*$/, "", page)
+		arg = s
+		sub(/^[^,]*, */, "", arg)
+		sub(/^\([^)]*\)[ \t]*/, "", arg)
+		id = arg
+		sub(/^[&( \t]*/, "", id)
+		sub(/[^A-Za-z_0-9].*$/, "", id)
+		isparam = (id != "" && (" " params " ") ~ ("[^A-Za-z_0-9]" id "[^A-Za-z_0-9]"))
+		printf "%s\t%s\t%s\t%d\t%s:%d\n", page, arg, fname, isparam, f, FNR
+	}' "$f" >> "$tmpd/sites"
+done
+
+bad=0
+if grep -q '^BAD	' "$tmpd/sites"; then
+	sed -n 's/^BAD	/check-menu-audit: not a Menu_AddItem statement or helper call it can read: /p' "$tmpd/sites"
+	bad=1
+fi
+grep -v '^BAD	' "$tmpd/sites" > "$tmpd/stmts" || :
+
+# the pairs whose items come from a table or a helper, not from the argument
+printf '%s\t%s\n' \
+	s_keys_menu '&s_keys_actions[i]' \
+	s_multiplayer_keys_menu '&s_multiplayer_keys_actions[i]' \
+	s_controller_buttons_menu '&s_controller_buttons_actions[i]' \
+	s_controller_alt_buttons_menu '&s_controller_alt_buttons_actions[i]' \
+	s_rt_menu g s_tune_menu g s_opt_menu l s_optres_menu a \
+	s_tune_menu a s_opt_menu a s_opt_menu f > "$tmpd/special"
+cut -f1,2 "$tmpd/stmts" | sort | uniq -d | grep -Fx -f "$tmpd/special" > "$tmpd/dup" || :
+while IFS='	' read -r page arg; do
+	echo "check-menu-audit: a second Menu_AddItem(&$page, $arg): its items would need no row; give it its own variable or name it in the check"
+	bad=1
+done < "$tmpd/dup"
+
+# a helper: a function whose Menu_AddItem adds one of its parameters
+while IFS='	' read -r page arg func isparam loc; do
+	[ "$isparam" = 1 ] || continue
+	case "$func|$page|$arg" in
+	"TuneAddAction|s_tune_menu|a"|"OptAddAction|s_opt_menu|a"|"OptAddField|s_opt_menu|f") ;;
+	*)
+		echo "check-menu-audit: a helper the check does not know: $func adds its parameter $arg to $page ($loc); name it in the check"
+		bad=1 ;;
+	esac
+done < "$tmpd/stmts"
+
+# rt_controls and rt_tune: a line with a brace has one row's opener and its two strings
+for t in rt_controls rt_tune; do
+	awk -v name="$t" -v f="$dir/vidrules.c" '
+	$0 ~ "^static const vidrt_control_t " name "\\[\\] = \\{" { on = 1; next }
+	on && /^};/ { on = 0 }
+	on {
+		s = $0
+		gsub(/\/\*.*\*\//, "", s)
+		n = gsub(/\{/, "{", s)
+		if (n > 1 || (n == 1 && s !~ /^[ \t]*\{ *"[^"]*", *"[^"]*"/)) {
+			printf "check-menu-audit: a row of %s it cannot read (its strings must follow the brace on its line): %s:%d: %s\n", name, f, FNR, $0
+		}
+	}' "$dir/vidrules.c"
+done > "$tmpd/rtbad"
+if [ -s "$tmpd/rtbad" ]; then
+	cat "$tmpd/rtbad"
+	bad=1
+fi
+
+: > "$tmpd/code"
+# addkeys PAGE: print PAGE/<label> for each label on standard input
+addkeys() {
+	while IFS= read -r l; do
+		printf '%s/%s\n' "$1" "$l"
+	done >> "$tmpd/code"
+}
+
+cut -f1,2 "$tmpd/stmts" | while IFS='	' read -r page arg; do
+	case "$page|$arg" in
+	"s_keys_menu|&s_keys_actions[i]")
+		bindlabels bindnames | sed 's/^/bindnames:/' | addkeys "$page" ;;
+	"s_multiplayer_keys_menu|&s_multiplayer_keys_actions[i]")
+		bindlabels multiplayer_key_bindnames | sed 's/^/multiplayer_key_bindnames:/' | addkeys "$page" ;;
+	"s_controller_buttons_menu|&s_controller_buttons_actions[i]")
+		bindlabels controller_bindnames | sed 's/^/controller_bindnames:/' | addkeys "$page" ;;
+	"s_controller_alt_buttons_menu|&s_controller_alt_buttons_actions[i]")
+		bindlabels controller_alt_bindnames | sed 's/^/controller_alt_bindnames:/' | addkeys "$page" ;;
+	"s_rt_menu|g")
+		rtlabels rt_controls | sed 's/^/rt_controls:/' | addkeys "$page" ;;
+	"s_tune_menu|g")
+		rtlabels rt_tune | sed 's/^/rt_tune:/' | addkeys "$page" ;;
+	"s_opt_menu|l")
+		strlabels opt_labels "$npri" | sed 's/^/opt_labels:/' | addkeys "$page" ;;
+	"s_optres_menu|a")
+		strlabels optres_labels | sed 's/^/optres_labels:/' | addkeys "$page" ;;
+	"s_tune_menu|a")
+		helper TuneAddAction "$dir/videomenu.c" | addkeys "$page" ;;
+	"s_opt_menu|a")
+		helper OptAddAction "$dir/videomenu.c" | addkeys "$page" ;;
+	"s_opt_menu|f")
+		helper OptAddField "$dir/videomenu.c" | addkeys "$page" ;;
+	*)
+		case "$arg" in
+		\&*) printf '%s/%s\n' "$page" "${arg#&}" >> "$tmpd/code" ;;
+		*) printf '%s/%s\n' "$page" "$arg" >> "$tmpd/code" ;;
+		esac ;;
+	esac
+done
+sort -u "$tmpd/code" > "$tmpd/code.s"
+
+# the table: the key column (the third) of each row, in backticks
+awk -F'|' '/^\|/ {
+	k = $4
+	if (k !~ /`/) { next }
+	sub(/^[^`]*`/, "", k)
+	sub(/`.*$/, "", k)
+	print k
+}' "$table" > "$tmpd/rows"
+sort "$tmpd/rows" > "$tmpd/rows.s"
+sort -u "$tmpd/rows" > "$tmpd/rows.u"
+
+if ! cmp -s "$tmpd/rows.s" "$tmpd/rows.u"; then
+	comm -23 "$tmpd/rows.s" "$tmpd/rows.u" | sed 's/^/check-menu-audit: two rows for the item /'
+	bad=1
+fi
+comm -23 "$tmpd/code.s" "$tmpd/rows.u" | sed "s|^|check-menu-audit: a menu item with no row in $table: |"
+comm -13 "$tmpd/code.s" "$tmpd/rows.u" | sed "s|^|check-menu-audit: a row in $table with no menu item: |"
+if [ -n "$(comm -3 "$tmpd/code.s" "$tmpd/rows.u")" ]; then
+	bad=1
+fi
+
+# code FILE: its lines, without what strings and character constants hold and without comments
+code() {
+	sed -E "s/'(\\\\.|[^'\\\\])'/' '/g; s/\"(\\\\.|[^\"\\\\])*\"/\"\"/g" "$1" | awk '
+	{
+		s = $0
+		out = ""
+		while (s != "") {
+			if (inc) {
+				i = index(s, "*/")
+				if (!i) { break }
+				s = substr(s, i + 2)
+				inc = 0
+				continue
+			}
+			a = index(s, "/*")
+			b = index(s, "//")
+			if (b && (!a || b < a)) { s = substr(s, 1, b - 1); a = 0 }
+			if (!a) { out = out s; break }
+			out = out substr(s, 1, a - 1) " "
+			s = substr(s, a + 2)
+			inc = 1
+		}
+		print out
+	}'
+}
+
+# the flags M_SetArmed alone may change, then each other change of one
+armed='[A-Za-z_0-9]*[Aa]rmed[A-Za-z_0-9]*|menukeyitem_[A-Za-z_0-9]*'
+: > "$tmpd/given"
+: > "$tmpd/flags"
+for f in "$dir"/*.c; do
+	code "$f" > "$tmpd/code.c"
+	grep -oE 'M_SetArmed ?\(&[A-Za-z_][A-Za-z_0-9]*' "$tmpd/code.c" | sed 's/^.*&//' >> "$tmpd/given" || :
+	grep -E '^([A-Za-z_]|[[:space:]]+static[[:space:]])[^(]*[;=]' "$tmpd/code.c" | sed 's/=.*$//' | grep -oE "$armed" >> "$tmpd/flags" || :
+done
+if [ ! -s "$tmpd/given" ]; then
+	echo "check-menu-audit: no flag is given to M_SetArmed in $dir: the rule about them holds nothing"
+	bad=1
+fi
+flags=$(sort -u "$tmpd/given" "$tmpd/flags" | tr '\n' '|' | sed 's/|$//')
+types='int|qboolean|bool|unsigned|char|short|long'
+op='([-+*|&^]?=([^=]|$)|\+\+|--)'
+name="((^|[^A-Za-z_0-9.>])(${flags:-armed})|(\\.|->)($armed|${flags:-armed}))"
+for f in "$dir"/*.c; do
+	code "$f" | sed -E "s/($types)[[:space:]]+(${flags:-armed})[[:space:]]*=/\1 =/" |
+		grep -nE "$name[[:space:]]*$op|(\+\+|--)[[:space:]]*(${flags:-armed})([^A-Za-z_0-9]|\$)" > "$tmpd/unarmed" || :
+	if [ -s "$tmpd/unarmed" ]; then
+		sed "s|^|check-menu-audit: a flag changed without M_SetArmed, so a finger that was down before still acts: $f:|" "$tmpd/unarmed"
+		bad=1
+	fi
+done
+
+# selfrun FILE TEXT: this check on a copy of the sources with TEXT appended to FILE; its status in rc
+selfrun() {
+	rm -rf "${tmpd:?}/self"
+	cp -RL "$dir" "${tmpd:?}/self"
+	cat "$dir/$1" > "${tmpd:?}/self.tmp"
+	rm -f "${tmpd:?}/self/$1"
+	cat "${tmpd:?}/self.tmp" > "${tmpd:?}/self/$1"
+	printf '%s\n' "$2" >> "${tmpd:?}/self/$1"
+	rc=0
+	MENU_AUDIT_SELFTEST="child-$$" sh tests/check-menu-audit.sh "$tmpd/self" "$table" > "${tmpd:?}/self.out" 2>&1 || rc=$?
+}
+
+# selfcase NAME FILE TEXT MESSAGE: a copy of the sources with TEXT appended
+# to FILE must fail with MESSAGE
+nself=0
+selfcase() {
+	selfrun "$2" "$3"
+	if [ "$rc" -ne 1 ] || ! grep -qF "$4" "$tmpd/self.out"; then
+		echo "check-menu-audit: self-test $1 did not fail with: $4 (rc $rc)"
+		sed 's/^/  | /' "$tmpd/self.out"
+		bad=1
+	fi
+	nself=$((nself + 1))
+}
+if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
+	nl='
+'
+	selfcase second-pair videomenu.c "${nl}static void${nl}AuditSelfSecond(void)${nl}{${nl}	menuaction_s *a = &s_opt_more[0];${nl}${nl}	Menu_AddItem(&s_opt_menu, (void *)a);${nl}}" \
+		'a second Menu_AddItem(&s_opt_menu, a)'
+	selfcase new-helper videomenu.c "${nl}static void${nl}TuneAddSlider(menuaction_s *x, int y)${nl}{${nl}	Menu_AddItem(&s_tune_menu, (void *)x);${nl}}" \
+		'a helper the check does not know: TuneAddSlider adds its parameter x'
+	selfcase space videomenu.c "${nl}static void${nl}AuditSelfSpace(void)${nl}{${nl}	Menu_AddItem (&s_opengl_menu, (void *)&s_new_box);${nl}}" \
+		'not a Menu_AddItem statement or helper call it can read'
+	selfcase cast videomenu.c "${nl}static void${nl}AuditSelfCast(menuaction_s *a, int y)${nl}{${nl}	Menu_AddItem(&s_opengl_menu, (void*)a);${nl}}" \
+		'a helper the check does not know: AuditSelfCast adds its parameter a'
+	unarmed='a flag changed without M_SetArmed'
+	selfcase armed-flag videomenu.c "${nl}static int s_self_armed;${nl}${nl}static void${nl}AuditSelfArm(void *unused)${nl}{${nl}	s_self_armed = 1;${nl}}" \
+		"$unarmed"
+	selfcase question-flag menu.c "${nl}static void${nl}AuditSelfAsk(void)${nl}{${nl}	menukeyitem_delete = true;${nl}}" \
+		"$unarmed"
+	selfcase flag-of-another-name videomenu.c "${nl}static int s_self_sure;${nl}${nl}static void${nl}AuditSelfSure(void *unused)${nl}{${nl}	M_SetArmed(&s_self_sure, 1);${nl}	s_self_sure ^= 1;${nl}}" \
+		"$unarmed"
+	selfcase armed-member videomenu.c "${nl}static void${nl}AuditSelfMember(selfpage_t *p)${nl}{${nl}	p->armed++;${nl}}" \
+		"$unarmed"
+
+	# correct code about such flags passes, where the sources do
+	selfrun videomenu.c "${nl}static int s_self_armed = 0;${nl}${nl}static int${nl}AuditSelfReads(const selfpage_t *p)${nl}{${nl}	int armed;${nl}	const int was_armed = s_opt_armed; /* armed = 1 */${nl}${nl}	/* s_opt_armed = 1 is${nl}	   s_opt_armed = 2 */${nl}	armed = s_opt_armed == 1 || s_self_armed != 0 || p->armed >= 2; // s_opt_armed = 1${nl}	Com_Printf(\"s_opt_armed = %d, \\\"%c\\\"\", s_opt_armed, '\"');${nl}	M_SetArmed(&s_self_armed, armed);${nl}	return armed && was_armed;${nl}}"
+	if [ "$bad" -eq 0 ] && [ "$rc" -ne 0 ]; then
+		echo "check-menu-audit: self-test armed-reads: correct code was refused (rc $rc)"
+		sed 's/^/  | /' "$tmpd/self.out"
+		bad=1
+	fi
+fi
+
+if [ "$bad" -ne 0 ]; then
+	echo "check-menu-audit: FAIL"
+	exit 1
+fi
+echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row; $(sort -u "$tmpd/given" | wc -l | tr -d ' ') flags changed by M_SetArmed alone; $nself self-tests refused"

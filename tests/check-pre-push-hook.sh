@@ -38,6 +38,20 @@ set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 
+# The gate (scripts/test.sh) runs this check once, under check-identity-env's
+# hostile git environment, which unsets this variable for its run (TASK305);
+# CI and a run by hand have it unset and run every case here. The gate sets
+# it only when check-identity-env.sh is among the checks it runs (FIX307),
+# and the hand-off also needs that check to run this one (its loop names
+# it): a check-identity-env that does not runs every case here. That test
+# reads text, not what runs: a matching line in a here-document or a dead
+# branch of check-identity-env passes it too (a known gap, FIX307 runbook).
+if [ "${GATE_PRE_PUSH_IN_IDENTITY_ENV:-}" = 1 ] && [ -x tests/check-identity-env.sh ] &&
+	grep -q '^for check in .*tests/check-pre-push-hook\.sh; do$' tests/check-identity-env.sh; then
+	echo "check-pre-push-hook: ok (left to check-identity-env in this gate, which runs every case under a hostile git environment)"
+	exit 0
+fi
+
 hook=$(pwd)/.githooks/pre-push
 [ -x "$hook" ] || { echo "check-pre-push-hook: .githooks/pre-push is missing or not executable"; exit 1; }
 
@@ -130,7 +144,9 @@ leaks() {
 }
 
 git init -q --template= --bare "$tmp/remote.git"
+git -C "$tmp/remote.git" config maintenance.auto false
 git init -q --template= "$tmp/w"
+git -C "$tmp/w" config maintenance.auto false
 cp "$hook" "$tmp/hooks/pre-push"
 cp tests/check-no-local-identity.sh "$tmp/tests/"
 w() { git -C "$tmp/w" "$@"; }
@@ -488,6 +504,14 @@ shells="dash bash"
 run "other shells"
 shells=sh
 
+# The two ref names reach the scan with no pipe: it stops at the local name, so
+# a pipe would make the hook print "Broken pipe" beside its refusal (FIX441).
+# A remote name of 300 KB is more than a pipe and the scan's buffer hold, so
+# the write is never done before the scan leaves.
+long=refs/heads/$(printf '%300000s' '' | tr ' ' z)
+case_ "the local ref name contains $H" "refs/heads/zzql-$syn" "$m1" "$long" "$zero"
+run "a value in the local ref name, a long remote one"
+
 # ---- Files the pushed commits add. -----------------------------------------
 # The blobs the remote lacks go to tests/check-no-local-identity.sh, so its
 # rules hold: the host name and home path as substrings, the user name as a
@@ -766,6 +790,35 @@ _rc=0
 	{ note "a temporary directory with a colon: not refused"; redact < "$tmp/out"; }
 leaks "a temporary directory with a colon"
 rmdir "$tmp/hooktmp/zzq:x"
+# only <label> <shell> <file size limit> <text>: the hook refuses $tmp/in with
+# that line and prints nothing else. A pipe takes the output: no limit cuts it.
+only() {
+	_rc=0
+	_o=$( (cd "$tmp/w" && trap '' XFSZ && ulimit -f "$3" && "$2" "$hook" origin x) < "$tmp/in" 2>&1) || _rc=$?
+	printf '%s\n' "$_o" > "$tmp/out"
+	{ [ "$_rc" -ne 0 ] && [ "$_o" = "pre-push: refused: $4" ]; } ||
+		{ note "$1 ($2): not refused with its one line alone"; redact < "$tmp/out" | cut -c1-120; }
+	leaks "$1 ($2)"
+}
+# The ref names do not fit in a file (`ulimit -f`, a stand-in for a full disk
+# with no room or room for one block): refused, not judged by the part that was
+# written. A short name is in the case because bash 3.2 kept one and printed it
+# with the refusal (FIX441). Then a names file that cannot be read: a `mktemp`
+# that leaves one of mode 200.
+p1100=$(printf '%1100s' '' | tr ' ' p)
+for _sh in sh bash dash; do
+	command -v "$_sh" > /dev/null 2>&1 || continue
+	for _c in "0 zzq" "0 $p1100" "1 $p1100" "0 $long" "1 $long"; do
+		_n=${_c#* }-$syn
+		printf 'refs/heads/zzq-%s %s %s %s\n' "$syn" "$m2" "$_n" "$zero" > "$tmp/in"
+		only "a remote name of ${#_n} characters, ulimit -f ${_c%% *}" "$_sh" "${_c%% *}" 'cannot write the names of ref number 1 to a temporary file'
+	done
+	printf 'refs/heads/zzqmain %s refs/heads/zzqmain %s\n' "$m2" "$m1" > "$tmp/in"
+	printf '#!/bin/sh\nd=$(/usr/bin/mktemp "$@") && : > "$d/names" && chmod 200 "$d/names" && echo "$d"\n' > "$tmp/bin/mktemp"
+	chmod +x "$tmp/bin/mktemp"
+	only "a names file that cannot be read" "$_sh" 9999 'the ref name check failed internally (ref number 1)'
+	rm -f "$tmp/bin/mktemp"
+done
 # The real names' tools missing or printing nothing (the test-only
 # YQ2_IDENTITY_TEST_TOOL puts a path below /dev/null, or /usr/bin/true, in
 # place of one): refused, one case each.

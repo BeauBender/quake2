@@ -133,21 +133,21 @@ test_reject(void)
 		const unsigned k = mtl_rtmt_key(f);
 
 		/* the same model's history is kept */
-		CHECK(mtl_rtp_reject(0u, 1, 50.0f, 50.0f, 0.0f, k, k, h) == 0u);
+		CHECK(mtl_rtp_reject(0u, 1, 50.0f, 50.0f, 0.0f, k, k, h, 1.0f) == 0u);
 		/* a model pixel on world history, and a world pixel on model history */
-		CHECK(mtl_rtp_reject(0u, 1, 50.0f, 50.0f, 0.0f, k, MTL_GB_MAT_WORLD, h) & MTL_RTT_REJ_MAT);
-		CHECK(mtl_rtp_reject(0u, 1, 50.0f, 50.0f, 0.0f, MTL_GB_MAT_WORLD, k, h) & MTL_RTT_REJ_MAT);
+		CHECK(mtl_rtp_reject(0u, 1, 50.0f, 50.0f, 0.0f, k, MTL_GB_MAT_WORLD, h, 1.0f) & MTL_RTT_REJ_MAT);
+		CHECK(mtl_rtp_reject(0u, 1, 50.0f, 50.0f, 0.0f, MTL_GB_MAT_WORLD, k, h, 1.0f) & MTL_RTT_REJ_MAT);
 		/* the view's reset, off the screen, the depth */
-		CHECK(mtl_rtp_reject(MTL_RTT_REJ_RESET, 1, 50.0f, 50.0f, 0.0f, k, k, h) & MTL_RTT_REJ_RESET);
-		CHECK(mtl_rtp_reject(0u, 0, 50.0f, 50.0f, 0.0f, k, k, h) & MTL_RTT_REJ_OFF);
-		CHECK(mtl_rtp_reject(0u, 1, 50.0f, 60.0f, 0.0f, k, k, h) & MTL_RTT_REJ_DEPTH);
+		CHECK(mtl_rtp_reject(MTL_RTT_REJ_RESET, 1, 50.0f, 50.0f, 0.0f, k, k, h, 1.0f) & MTL_RTT_REJ_RESET);
+		CHECK(mtl_rtp_reject(0u, 0, 50.0f, 50.0f, 0.0f, k, k, h, 1.0f) & MTL_RTT_REJ_OFF);
+		CHECK(mtl_rtp_reject(0u, 1, 50.0f, 60.0f, 0.0f, k, k, h, 1.0f) & MTL_RTT_REJ_DEPTH);
 	}
 
 	/* the weapon's history and another model's */
-	CHECK(mtl_rtp_reject(0u, 1, 20.0f, 20.0f, 0.0f, mtl_rtmt_key(MTL_RTM_WEAPON), mtl_rtmt_key(0u), h) &
+	CHECK(mtl_rtp_reject(0u, 1, 20.0f, 20.0f, 0.0f, mtl_rtmt_key(MTL_RTM_WEAPON), mtl_rtmt_key(0u), h, 1.0f) &
 			MTL_RTT_REJ_MAT);
 	/* a texel the world's accumulation passed through (count 0, material 2) is an empty history */
-	CHECK(mtl_rtp_reject(0u, 1, 50.0f, 0.0f, 0.0f, mtl_rtmt_key(0u), MTL_GB_MAT_ALIAS, rgba(0.0f, 0.0f, 0.0f, 0.0f)) &
+	CHECK(mtl_rtp_reject(0u, 1, 50.0f, 0.0f, 0.0f, mtl_rtmt_key(0u), MTL_GB_MAT_ALIAS, rgba(0.0f, 0.0f, 0.0f, 0.0f), 1.0f) &
 			MTL_RTT_REJ_EMPTY);
 }
 
@@ -160,14 +160,14 @@ test_pixel(void)
 	mtl_rtp_px_t p;
 
 	/* a rejected history: the traced light itself, bit for bit, and a count of 1 */
-	p = mtl_rtmt_pixel(MTL_RTT_REJ_RESET, l, h, 0.95f);
+	p = mtl_rtmt_pixel(MTL_RTT_REJ_RESET, l, h, 0.95f, 1.0f);
 	CHECK(same_bits(p.out.r, l.x) && same_bits(p.out.g, l.y) && same_bits(p.out.b, l.z));
 	CHECK(p.out.a == 1.0f);
 	CHECK(p.hist.a == 1.0f);
 	CHECK(same_bits(p.hist.r, l.x) && same_bits(p.hist.g, l.y) && same_bits(p.hist.b, l.z));
 
 	/* a kept history of 3 samples: the plain mean of 4 below 0.75, each channel its own */
-	p = mtl_rtmt_pixel(0u, l, h, 0.95f);
+	p = mtl_rtmt_pixel(0u, l, h, 0.95f, 1.0f);
 	CHECK(fabsf(p.out.r - (0.75f * 0.5f + 0.25f * 0.1f)) < 1e-6f);
 	CHECK(fabsf(p.out.g - (0.75f * 0.25f + 0.25f * 0.7f)) < 1e-6f);
 	CHECK(fabsf(p.out.b - (0.75f * 1.0f + 0.25f * 0.3f)) < 1e-6f);
@@ -176,15 +176,15 @@ test_pixel(void)
 	CHECK(same_bits(p.hist.r, p.out.r) && same_bits(p.hist.g, p.out.g) && same_bits(p.hist.b, p.out.b));
 
 	/* the history's weight is at most r_rt_temporal's */
-	p = mtl_rtmt_pixel(0u, l, rgba(0.5f, 0.5f, 0.5f, 200.0f), 0.5f);
+	p = mtl_rtmt_pixel(0u, l, rgba(0.5f, 0.5f, 0.5f, 200.0f), 0.5f, 1.0f);
 	CHECK(fabsf(p.out.r - 0.3f) < 1e-6f);
 
 	/* r_rt_temporal 0 keeps the trace's light */
-	p = mtl_rtmt_pixel(0u, l, h, 0.0f);
+	p = mtl_rtmt_pixel(0u, l, h, 0.0f, 1.0f);
 	CHECK(same_bits(p.out.g, l.y));
 
 	/* a NaN or a light outside 0 .. 1 is clamped before the blend; the output stays a light */
-	p = mtl_rtmt_pixel(MTL_RTT_REJ_EMPTY, mtl_rtm_v3(NAN, 2.0f, -1.0f), h, 0.95f);
+	p = mtl_rtmt_pixel(MTL_RTT_REJ_EMPTY, mtl_rtm_v3(NAN, 2.0f, -1.0f), h, 0.95f, 1.0f);
 	CHECK((p.out.r == 0.0f) && (p.out.g == 1.0f) && (p.out.b == 0.0f) && (p.out.a == 1.0f));
 }
 
@@ -205,7 +205,7 @@ test_color(void)
 	for (frame = 0; frame < 60; frame++)
 	{
 		const float glow = 0.1f * sinf(7.0f * (float)frame / 60.0f);
-		const mtl_rtp_px_t p = mtl_rtmt_pixel(rej, l, h, 0.95f);
+		const mtl_rtp_px_t p = mtl_rtmt_pixel(rej, l, h, 0.95f, 1.0f);
 		const mtl_rtm_idx_t a = mtl_rtm_color(mtl_rtm_v3(p.out.r, p.out.g, p.out.b), MTL_RTM_DOT_TRACED,
 				MTL_RTM_GLOW, glow, 2.0f);
 		const mtl_rtm_idx_t b = mtl_rtm_color(l, MTL_RTM_DOT_TRACED, MTL_RTM_GLOW, glow, 2.0f);
@@ -223,7 +223,7 @@ test_color(void)
 
 	/* the minlight floor of a dark blend, as an unaccumulated pixel's */
 	{
-		const mtl_rtp_px_t p = mtl_rtmt_pixel(0u, mtl_rtm_v3(0.0f, 0.0f, 0.0f), rgba(0.02f, 0.02f, 0.02f, 9.0f), 0.95f);
+		const mtl_rtp_px_t p = mtl_rtmt_pixel(0u, mtl_rtm_v3(0.0f, 0.0f, 0.0f), rgba(0.02f, 0.02f, 0.02f, 9.0f), 0.95f, 1.0f);
 		const mtl_rtm_idx_t a = mtl_rtm_color(mtl_rtm_v3(p.out.r, p.out.g, p.out.b), MTL_RTM_DOT_TRACED,
 				MTL_RTM_MINLIGHT, 0.0f, 0.0f);
 

@@ -22,13 +22,13 @@
 #ifndef CL_MENU_VIDRULES_H
 #define CL_MENU_VIDRULES_H
 
+#include <stddef.h>   /* size_t, so the header stands alone (the parity tests copy it) */
+
 typedef enum
 {
 	VIDREF_UNKNOWN,
 	VIDREF_GL1,
 	VIDREF_GL3,
-	VIDREF_GL4,
-	VIDREF_VK,
 	VIDREF_SOFT,
 	VIDREF_METAL
 } vidref_t;
@@ -40,8 +40,6 @@ typedef enum
 	VIDITEM_OVERBRIGHT,
 	VIDITEM_MINLIGHT,
 	VIDITEM_COLORLIGHT,
-	VIDITEM_BLOOM,
-	VIDITEM_DYNLIGHT,
 	VIDITEM_MSAA,
 	VIDITEM_FILTER,
 	VIDITEM_MFX_SCALER,
@@ -124,6 +122,10 @@ int VidRules_ScalerStep(int modemask, int prev, int cur);
 int VidRules_NumScales(void);
 float VidRules_ScaleValue(int index);
 int VidRules_ScaleIndex(float value);
+/* TASK332: the names the Video options menu gives the scale steps (auto to full) and the scalers (off to
+   temporal denoised); NULL past the last */
+const char *VidRules_ScaleName(int index);
+const char *VidRules_ScalerName(int index);
 
 /* What the menu reads from cvars, as the index it shows. r_metalfx_modes as
    a mask (a value that is not one, or not finite, is no mode; a fraction is
@@ -271,11 +273,21 @@ int VidRules_MetalFXDecided(const char *renderer, int available, float presentat
 	int debugview, const char **why);
 int VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user);
 /*
+ * FIX270: whether ambient occlusion runs, as ref_metal reads r_rt_ao
+ * (RM_Effect, then rm_rtao_on): the B side of r_rt_ab (ab_spec) over the
+ * user's value user, the presentation's row over both, read through
+ * common/rm_ao_reader.h. *why (when not NULL): the reason line of the
+ * overlay that reads AO off, else NULL (AO on, or off by the user's value).
+ */
+int VidRules_AOOn(const char *renderer, int available, float presentation, const char *ab_spec, float user,
+	const char **why);
+/*
  * TASK260: VidRules_MetalFXDecided with the denoiser's overlay on top
  * (rm_main.c's RM_Effect): at r_rt_denoiser 2 the scaler reads 3, the
- * denoised scaler, while an effect is wanted (wanted: VidRules_RTWanted of
- * one of the four effects, as rm_rtfx_wanted) and no effect's debug view is
- * drawn, on a GPU with it (VIDMFX_DENOISED in modemask).
+ * denoised scaler, while an effect is wanted (wanted: VidRules_EffectsWanted,
+ * as rm_rtfx_wanted) and no development view is asked (show_asked: one of
+ * VidRules_ViewAsked's, as rm_rtfx_show_asked; TASK266), on a GPU with it
+ * (VIDMFX_DENOISED in modemask).
  * VidRules_DenoiserAccumOverridden: the accumulation (r_rt_temporal) reads
  * 0 where the denoiser that runs is not bilateral, as rm_dn_run and
  * rm_dn_temporal (rm_metalfx.c) have it: at r_rt_denoiser 0, and at 2 on a
@@ -289,10 +301,51 @@ int VidRules_RTEffective(int i, const char *renderer, int available, float prese
  * it, else user; the menu's "an effect is wanted".
  */
 int VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
-	int debugview, float denoiser, int wanted, const char **why);
+	int show_asked, float denoiser, int wanted, const char **why);
 int VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why);
 int VidRules_RTEffectWanted(float v, int available);
 int VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user);
+
+/*
+ * TASK266: the menu's reads of the effect switches and the development
+ * views, as RM_Effect (rm_main.c) and the effect table (rm_rtfx.c) read
+ * them, for the scaler's and the accumulation's greying.
+ * VidRules_RTWantedAB: VidRules_RTWanted with the B side of r_rt_ab
+ * (ab_spec, NULL or "" for none) over the user's value and the
+ * presentation's row over both. VidRules_EffectsWanted: whether one of
+ * the four effect switches (sw[0] to sw[VIDTUNE_ACCUM_ROWS - 1], the
+ * user's values) is wanted, as rm_rtfx_wanted; *over (when not NULL) 1
+ * when none is and the presentation reads one off.
+ * VidRules_EffectsOffByAB: the accumulation row's reason when the B side
+ * alone reads every effect off (one wanted without it), else NULL.
+ * The views: VIDRT_NUM_VIEWS of them, each with its _show cvar
+ * (VidRules_ViewCvar) and the switch of its effect (VidRules_ViewSwitch).
+ * VidRules_ShowRead: whether a _show value asks for its view (a finite
+ * value from 1 up, as rm_rts_show and its siblings, which truncate it to
+ * a view number). VidRules_ViewAsked:
+ * whether view is asked as rm_rtfx_show_asked counts it: its _show value
+ * show asks and its effect is wanted (sw read as VidRules_RTWantedAB
+ * reads it); the direct light's only under Ray traced in force. FIX416:
+ * the sun also needs a map with sky (RM_RTSun_SkyOk); sun_sky of
+ * VidRules_EffectsWanted, VidRules_EffectsOffByAB and VidRules_ViewAsked
+ * is the renderer's answer for the map in view (the read-only cvar
+ * r_rt_sun_sky), 1 where there is none.
+ * VidRules_MetalFXDecidedDn's show_asked is 1 when one of the views is
+ * asked; the denoised scaler then reads the player's, and Ray traced's
+ * scaler off.
+ */
+#define VIDRT_NUM_VIEWS 5
+enum { VIDRT_VIEW_SHADOWS, VIDRT_VIEW_SUN, VIDRT_VIEW_AO, VIDRT_VIEW_WATER, VIDRT_VIEW_DIRECT };
+int VidRules_RTWantedAB(int i, const char *renderer, int available, float presentation, const char *ab_spec, float user);
+int VidRules_EffectsWanted(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
+	int *over, int sun_sky);
+const char *VidRules_EffectsOffByAB(const char *renderer, int available, float presentation, const char *ab_spec,
+	const float *sw, int sun_sky);
+const char *VidRules_ViewCvar(int view);
+const char *VidRules_ViewSwitch(int view);
+int VidRules_ShowRead(float v);
+int VidRules_ViewAsked(int view, const char *renderer, int available, float presentation, const char *ab_spec, float sw,
+	float show, int sun_sky);
 vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
 
 /*
@@ -447,14 +500,16 @@ typedef struct
  * reason else, pres_why likewise NULL where the presentation in use can be
  * chosen and VidRules_PresentationMode's reason else), target_err and
  * name_err (NULL when the target and the preset name parse, else why not),
- * running (Optimize_Running) and have_result (Optimize_Result: a run has
+ * running (Optimize_Running), have_result (Optimize_Result: a run has
  * finished and its result is still on B; a trial candidate or a preset the
- * player put on B is none).
+ * player put on B is none) and have_ended (TASK332: a run has ended, so
+ * review opens its result screen).
  * Another renderer greys every item with "the optimizer turns the Metal
  * renderer's settings". Run is greyed while a run is on and by a bad
  * target or name; cancel while none is on; review, flip, save and accept
- * while a run is on ("a run is on") and until a result exists; save also by
- * a bad name.
+ * while a run is on ("a run is on"); flip, save and accept until a result
+ * exists, and review until a run has ended (any end: met, not met, failed,
+ * cancelled or refused, TASK332); save also by a bad name.
  */
 typedef enum
 {
@@ -477,6 +532,10 @@ typedef enum
 
 #define VIDOPT_NPRI 6   /* the priorities: the first VIDOPT_NPRI items */
 
+/* TASK338: run's warning after its first select (videomenu.c), at most 76 characters: the run plays the demo once
+   more than the probe and the trials, to time the player's own settings */
+#define VIDOPT_ARMED "ENDS the game; one more play, as long as a trial: select run again to start"
+
 typedef struct
 {
 	int rt_available;
@@ -487,6 +546,7 @@ typedef struct
 	const char *name_err;
 	int running;
 	int have_result;
+	int have_ended;   /* TASK332: a run has ended (or was refused), so its result screen has something to show */
 } vidopt_in_t;
 
 int VidRules_OptimizeNum(void);
@@ -503,8 +563,151 @@ vidrule_t VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in
 int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
 
 int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
+/* TASK332: rt_preset load of preset name, but only the given set's rows (the optimizer's keep: what B showed of
+   them); the other rows stay as they are. 0, with a line, when the set is refused */
+int RTPreset_LoadSet(const char *name, const char *const *names, const char *const *vals, int n);
+/* a value a preset or the B side may hold (RTPreset_PublishSet reads any other as the row's default) */
+int RTPreset_ValueOk(const char *v);
 int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);
 void RTPreset_GetState(rtpreset_state_t *st);
 void RTPreset_SetState(const rtpreset_state_t *st);
+
+/*
+ * The optimizer's result screen (TASK332; docs/plans/settings-optimizer.md,
+ * section 5.4). Pure: VidRules_OptimizeText gives its lines from what the
+ * last run left (vidoptres_in_t), VidRules_OptimizeChanges the rows the
+ * result changes, each "<menu name>: <before> -> <after>", and
+ * VidRules_OptimizeChoice greys its four items with their reasons.
+ * start_ms is the statistic of the player's own settings (side A, timed
+ * after the probe and before the first trial, TASK338), result_ms the
+ * result's; <= 0 is none. side is 1 while the result (B) is in use, kept
+ * 1 once "keep" made it the player's settings, yours 1 while the player's
+ * settings play, trial the trial playing (0 in the probe and while yours
+ * is 1) and rounds the most timed trials. VidRules_OptimizeCursor is the
+ * item the screen opens on: "go back" when the player's settings meet the
+ * target (start_ms at most target_ms, the search's rule), else the first
+ * live one.
+ */
+typedef enum
+{
+	VIDOPTRES_NONE,
+	VIDOPTRES_RUNNING,
+	VIDOPTRES_MET,
+	VIDOPTRES_NOTMET,
+	VIDOPTRES_FAILED,
+	VIDOPTRES_CANCELLED
+} vidoptres_outcome_t;
+
+typedef enum
+{
+	VIDOPTRES_KEEP,
+	VIDOPTRES_FLIP,
+	VIDOPTRES_CANCEL,
+	VIDOPTRES_BACK,
+	VIDOPTRES_NCHOICES
+} vidoptres_choice_t;
+
+#define VIDOPTRES_LINES 8
+#define VIDOPTRES_LINELEN 64
+
+typedef struct
+{
+	int outcome;
+	float target_ms;
+	int stat;
+	float start_ms;
+	float result_ms;
+	int nchanges;
+	int side;
+	int kept;
+	int trial;
+	int yours;
+	int rounds;
+	const char *why;
+	const char *saved;   /* a failed run: the preset its closest result was saved as, NULL for none */
+} vidoptres_in_t;
+
+/* the lines, at most VIDOPTRES_LINES; returns how many */
+int VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN]);
+/* the n preset rows whose after differs from before (as numbers where both are, else as text): all of them
+   counted, the first max written */
+int VidRules_OptimizeChanges(const char *const *before, const char *const *after, int n,
+	char lines[][VIDOPTRES_LINELEN], int max);
+const char *VidRules_OptimizeChoiceLabel(int choice);
+vidrule_t VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in);
+int VidRules_OptimizeCursor(const vidoptres_in_t *in);
+
+/*
+ * optimize.c's side of the screen. Optimize_FromMenu marks the next
+ * optimize run as the menu's: its end, or its refusal, calls the show hook
+ * on the next Optimize_Tick (never inside the disconnect that ends the
+ * benchmark, which closes every menu). Optimize_View fills in and the
+ * preset rows before the run and in the result (n rows, 0 when no run has
+ * ended with a result). Optimize_Choose acts on the result: OPEN puts it
+ * on B again, KEEP writes the result's own rows as B shows them
+ * (RTPreset_LoadSet; every other row stays as it is), FLIP is rt_ab, BACK
+ * puts back the B side and A/B state from before the run; each only while
+ * the result is on B. 1 when it did something.
+ */
+enum
+{
+	OPTCHOICE_OPEN,
+	OPTCHOICE_KEEP,
+	OPTCHOICE_FLIP,
+	OPTCHOICE_BACK
+};
+
+void Optimize_FromMenu(void);
+void Optimize_SetShow(void (*show)(void));
+int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]);
+int Optimize_Choose(int choice);
+
+/*
+ * The graphics presets (TASK354): Performance, Balanced and Quality, the
+ * first item of the video menu. One table in vidrules.c, a row per cvar
+ * and a column per preset, is every value a preset sets; a NULL cell is a
+ * cvar that preset leaves alone. restart is 1 for a cvar the renderer
+ * reads only at vid_restart.
+ *
+ * VidRules_GfxValue: the value preset p writes to row i on this device:
+ * where it has no ray tracing (available 0, r_rt_available) the Ray
+ * traced presentation reads as stock (capability is the only limit,
+ * decision 0014). VidRules_GfxMatch: the preset whose every value the
+ * cvars hold (values[i] is row i's cvar as a string; numbers compared
+ * as numbers), VIDGFX_CUSTOM when none. VidRules_GfxPreset: the item's
+ * rule for preset -1, else the note of preset p (greyed only off Metal).
+ *
+ * The player's own values, kept before a preset is first applied, are
+ * one string (vid_preset_saved), "<cvar>=<value>" per row, space
+ * separated. VidRules_GfxSaveText writes it; VidRules_GfxSavedValue reads
+ * row i's value back, 0 when the text holds none for it or holds one that
+ * is not a number (a server cannot set the cvar, but the read-back
+ * takes numbers only, and only for the table's cvars, all the same).
+ */
+#define VIDGFX_PERFORMANCE 0
+#define VIDGFX_BALANCED 1
+#define VIDGFX_QUALITY 2
+#define VIDGFX_CUSTOM 3
+#define VIDGFX_COUNT 3          /* the presets; VIDGFX_CUSTOM is the menu's fourth entry */
+#define VIDGFX_SAVED_CVAR "vid_preset_saved"
+#define VIDGFX_VALUELEN 16
+
+typedef struct
+{
+	const char *cvar;
+	int restart;
+	const char *value[VIDGFX_COUNT];
+} vidgfx_row_t;
+
+int VidRules_GfxNum(void);
+const vidgfx_row_t *VidRules_GfxRow(int i);
+/* "Performance" to "Custom" for 0 to VIDGFX_CUSTOM, NULL past it */
+const char *VidRules_GfxName(int p);
+const char *VidRules_GfxValue(int p, int i, int available);
+int VidRules_GfxMatch(const char *const *values, int available);
+vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available);
+/* 1 and the text written; 0, nothing written, when it does not fit len */
+int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
+int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
 
 #endif

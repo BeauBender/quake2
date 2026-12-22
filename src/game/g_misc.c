@@ -1089,7 +1089,7 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 			count = 8;
 		}
 
-		while (count--)
+		while (count-- > 0)
 		{
 			chunkorigin[0] = origin[0] + crandom() * size[0];
 			chunkorigin[1] = origin[1] + crandom() * size[1];
@@ -1106,7 +1106,7 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 		count = 16;
 	}
 
-	while (count--)
+	while (count-- > 0)
 	{
 		chunkorigin[0] = origin[0] + crandom() * size[0];
 		chunkorigin[1] = origin[1] + crandom() * size[1];

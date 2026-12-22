@@ -39,7 +39,7 @@
  * rm_fragment_resolve_rts_rs is rm_fragment_resolve_rts with
  * r_rt_shadows_show 0: the stock product of rm_fragment_resolve
  * (mtl_gb_resolve), with a world pixel's light raised by the term
- * (mtl_rts_light), the term now made here from rm_rts_shade's lights and
+ * (mtl_rts_resolve), the term now made here from rm_rts_shade's lights and
  * visibilities by rm_rts_px_term, the function rm_rts_finish calls, and
  * rounded to half precision as the compute path's RGBA16Float term
  * texture stores it. Slice 4: a world pixel's counts are taken by
@@ -90,29 +90,26 @@ rm_fragment_resolve_rts_rs(rm_fs_varying in [[stage_in]],
 {
 	const uint2 px = rm_rts_stage_px(in.position);
 	const uint m = mat.read(px).r;
-	mtl_rgba_t l;
+	float3 t = float3(0.0f);
 
 	if (m == MTL_GB_MAT_NONE)
 	{
 		discard_fragment();
 	}
 
-	l = rm_rts_rgba(light.read(px));
-
 	if (m == MTL_GB_MAT_WORLD)
 	{
 		const rm_rts_px s = rm_rts_shade(true, px, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf,
 				vecs, mapn, gsurf, vert_surf, ents);
 		/* the term (rm_rts_px_term, rm_rts_finish's); the compute path's passes through an RGBA16Float texture: its rounding */
-		const float3 t = float3(half3(rm_rts_px_term(s, rm_rts_px_words(s), lights)));
-
-		l = mtl_rts_light(l, t.r, t.g, t.b);
+		t = float3(half3(rm_rts_px_term(s, rm_rts_px_words(s), lights)));
 		/* slice 4: the pixel's counts, the kernel's (rm_rts_rs_count) */
 		rm_rts_rs_count(s, counts);
 	}
 
 	{
-		const mtl_rgba_t c = mtl_gb_resolve(rm_rts_rgba(albedo.read(px)), l, m, r.env, r.scale);
+		const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), rm_rts_rgba(light.read(px)), t.r, t.g, t.b,
+				m, r.env, r.scale, r.lim, r.top);
 
 		return float4(c.r, c.g, c.b, c.a);
 	}

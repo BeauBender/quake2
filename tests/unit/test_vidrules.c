@@ -24,8 +24,8 @@
 #include "test.h"
 #include "../../src/client/menu/header/vidrules.h"
 
-#define NREFS 7
-static const char *refs[NREFS] = { "metal", "gl1", "gl3", "gl4", "vk", "soft", "mylib" };
+#define NREFS 5
+static const char *refs[NREFS] = { "metal", "gl1", "gl3", "soft", "mylib" };
 
 static int
 on(viditem_t item, const char *ref, int mask, int scaler)
@@ -60,14 +60,40 @@ TEST(vidrules_renderer_names)
 	T_EQ_INT(VidRules_Renderer("metal"), VIDREF_METAL);
 	T_EQ_INT(VidRules_Renderer("gl1"), VIDREF_GL1);
 	T_EQ_INT(VidRules_Renderer("gl3"), VIDREF_GL3);
-	T_EQ_INT(VidRules_Renderer("gl4"), VIDREF_GL4);
-	T_EQ_INT(VidRules_Renderer("vk"), VIDREF_VK);
 	T_EQ_INT(VidRules_Renderer("soft"), VIDREF_SOFT);
 	T_EQ_INT(VidRules_Renderer("SOFT"), VIDREF_SOFT);
 	T_EQ_INT(VidRules_Renderer("softx"), VIDREF_UNKNOWN);
 	T_EQ_INT(VidRules_Renderer("mylib"), VIDREF_UNKNOWN);
 	T_EQ_INT(VidRules_Renderer(""), VIDREF_UNKNOWN);
 	T_EQ_INT(VidRules_Renderer(NULL), VIDREF_UNKNOWN);
+}
+
+/* TASK335: an old configuration's vid_renderer vk or gl4 is a renderer the
+   menu does not know, the same as any other unknown name: every item is
+   greyed with a reason and names no cvar, so the menu writes none of the
+   old renderers' cvars. */
+TEST(vidrules_old_renderer_names_are_unknown)
+{
+	static const char *old[] = { "vk", "gl4", "VK", "mylib", NULL };
+
+	for (int r = 0; old[r]; r++)
+	{
+		T_EQ_INT(VidRules_Renderer(old[r]), VIDREF_UNKNOWN);
+		for (int i = 0; i < VIDITEM_COUNT; i++)
+		{
+			const vidrule_t v = VidRules_Item((viditem_t)i, old[r], 31, 1);
+			const vidrule_t u = VidRules_Item((viditem_t)i, "mylib", 31, 1);
+
+			T_EQ_INT(v.enabled, u.enabled);
+			T_CHECK((v.text == NULL) == (u.text == NULL));
+			T_CHECK(!v.text || !strcmp(v.text, u.text));
+			if (i != VIDITEM_MSAA)
+			{
+				T_EQ_INT(v.enabled, 0);
+				T_CHECK(VidRules_Cvar((viditem_t)i, old[r]) == NULL);
+			}
+		}
+	}
 }
 
 /* every greyed item has a one-line reason that fits the status bar */
@@ -218,7 +244,7 @@ TEST(vidrules_denoiser_overrides_the_scaler_and_the_accumulation)
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, INFINITY, 1, NULL), -1);   /* off, as the renderer */
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, 2.0f, 0, NULL), -1);
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 7, 0.0f, 0, 2.0f, 1, NULL), -1);
-	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 4, 2.0f, 1, NULL), -1);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 1, 2.0f, 1, NULL), -1);   /* a view asked (TASK266) */
 	/* Retro keeps its own rule, a gl1 menu has no denoiser */
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 2.0f, 15, 0.0f, 0, 2.0f, 1, &w), 0);
 	T_CHECK(strstr(w, "presentation") != NULL);
@@ -274,6 +300,200 @@ TEST(vidrules_an_effect_is_wanted_as_the_renderer_has_it)
 	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, 1.0f) && !VidRules_RTEffective(4, "metal", 1, 0.0f, 0.0f));
 	T_CHECK(VidRules_RTWanted(3, "metal", 1, 3.0f, 0.0f));
 	T_CHECK(!VidRules_RTWanted(0, "metal", 1, 3.0f, 1.0f));
+}
+
+/*
+ * FIX416: the sun counts as running only on a map with sky (RM_RTSun_SkyOk, which the renderer publishes as
+ * r_rt_sun_sky). On a map without sky, with only the sun switched on, no effect runs: the menu must not count one,
+ * nor the sun's view as asked.
+ */
+TEST(vidrules_the_sun_needs_a_map_with_sky)
+{
+	const float sun_only[VIDTUNE_ACCUM_ROWS] = { 0.0f, 1.0f, 0.0f, 0.0f };
+	const float shadows[VIDTUNE_ACCUM_ROWS] = { 1.0f, 1.0f, 0.0f, 0.0f };
+
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "", sun_only, NULL, 1));
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "", sun_only, NULL, 0));
+	/* another effect on keeps the answer, with or without sky */
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "", shadows, NULL, 0));
+	/* the sun's view */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_SUN, "metal", 1, 0.0f, "", 1.0f, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SUN, "metal", 1, 0.0f, "", 1.0f, 1.0f, 0));
+	/* the sky says nothing of the other views */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 1, 0.0f, "", 1.0f, 1.0f, 0));
+	/* a reason line for the B side: unchanged by the sky of a map where the effects were off already */
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_sun=0;", sun_only, 0));
+}
+
+/* TASK266: whether any development view is asked, the five views' switches sw and _show values show */
+static int
+views_asked(int available, float pres, const char *ab, const float *sw, const float *show)
+{
+	int asked = 0;
+
+	for (int v = 0; v < VIDRT_NUM_VIEWS; v++)
+	{
+		asked = asked || VidRules_ViewAsked(v, "metal", available, pres, ab, sw[v], show[v], 1);
+	}
+	return asked;
+}
+
+/*
+ * TASK266: a debug view counts as asked (the scaler is not the denoised one, Ray traced's reads off) only while its
+ * effect is wanted, as the renderer's <effect>_ShowAsked has it, the direct light's view under Ray traced included.
+ */
+TEST(vidrules_a_debug_view_counts_only_while_its_effect_is_wanted)
+{
+	/* the card's case: r_rt_shadows 1, r_rt_ao 0, r_rt_ao_show 1, r_rt_denoiser 2, Stock, the denoised scaler */
+	const float sw[VIDRT_NUM_VIEWS] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+	const float ao_show[VIDRT_NUM_VIEWS] = { 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+	const float direct_show[VIDRT_NUM_VIEWS] = { 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+	const char *w = NULL;
+
+	T_EQ_STR(VidRules_ViewCvar(VIDRT_VIEW_AO), "r_rt_ao_show");
+	T_EQ_STR(VidRules_ViewSwitch(VIDRT_VIEW_AO), "r_rt_ao");
+	T_EQ_STR(VidRules_ViewCvar(VIDRT_VIEW_DIRECT), "r_rt_direct_show");
+	T_EQ_STR(VidRules_ViewSwitch(VIDRT_VIEW_DIRECT), "r_rt_direct");
+	T_CHECK(VidRules_ViewCvar(VIDRT_NUM_VIEWS) == NULL && VidRules_ViewSwitch(-1) == NULL);
+
+	T_CHECK(!views_asked(1, 0.0f, "", sw, ao_show));
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 0.0f, 15, 0.0f, views_asked(1, 0.0f, "", sw, ao_show), 2.0f,
+		VidRules_EffectsWanted("metal", 1, 0.0f, "", sw, NULL, 1), &w), 3);
+	T_REQUIRE(w != NULL);
+	T_CHECK(strstr(w, "denoiser") != NULL);
+	/* with AO on, its view is asked and the scaler is the player's */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "", 1.0f, 1.0f, 1));
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 0.0f, 15, 0.0f, 1, 2.0f, 1, NULL), -1);
+
+	/* the view's own value as rm_*_show reads it: a finite value above 0 truncated to a view number, so from 1 up */
+	T_CHECK(VidRules_ShowRead(1.0f) && VidRules_ShowRead(1.5f) && VidRules_ShowRead(7.0f) && VidRules_ShowRead(1e30f));
+	T_CHECK(!VidRules_ShowRead(0.0f) && !VidRules_ShowRead(0.5f) && !VidRules_ShowRead(-1.0f) && !VidRules_ShowRead(NAN));
+	T_CHECK(!VidRules_ShowRead(INFINITY) && !VidRules_ShowRead(-INFINITY));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "", 1.0f, -1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "", 1.0f, NAN, 1));
+	/* the effect's switch read as rm_rt_wanted: not finite is off, and nothing without ray tracing */
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 1, 0.0f, "", INFINITY, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 0, 0.0f, "", 1.0f, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "gl1", 1, 0.0f, "", 1.0f, 1.0f, 1));
+	/* the presentation's row: Enhanced reads the sun on, Ray traced its shadows off */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_SUN, "metal", 1, 1.0f, "", 0.0f, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 1, 3.0f, "", 1.0f, 1.0f, 1));
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_WATER, "metal", 1, 3.0f, "", 0.0f, 1.0f, 1));
+
+	/* the direct light's view: only under Ray traced in force (which reads r_rt_direct 1) */
+	T_CHECK(views_asked(1, 3.0f, "", sw, direct_show));
+	T_CHECK(!views_asked(1, 0.0f, "", sw, direct_show));
+	T_CHECK(!views_asked(1, 1.0f, "", sw, direct_show));
+	T_CHECK(!views_asked(0, 3.0f, "", sw, direct_show));
+	/* under Ray traced with it asked: no denoised scaler, and the mode's temporal scaler off */
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 3.0f, 15, 0.0f, 1, 2.0f, 1, &w), 0);
+	T_CHECK(w && strstr(w, "unscaled") != NULL);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 3.0f, 15, 0.0f, 1, 1.0f, 1, NULL), 0);
+	/* without it, the denoised scaler at 2 and the mode's temporal one at 1 */
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 3.0f, 15, 0.0f, 0, 2.0f, 1, NULL), 3);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 3.0f, 15, 0.0f, 0, 1.0f, 1, NULL), 2);
+}
+
+/*
+ * TASK266: the effect switches through the B side of r_rt_ab, as RM_Effect reads them: the scaler's denoised value
+ * and the accumulation's row follow the side the renderer runs, both sides of each A/B pair.
+ */
+TEST(vidrules_the_ab_side_decides_the_effects_as_the_renderer_reads_them)
+{
+	const float shadows[VIDTUNE_ACCUM_ROWS] = { 1.0f, 0.0f, 0.0f, 0.0f };
+	const float none[VIDTUNE_ACCUM_ROWS] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	const float odd[VIDTUNE_ACCUM_ROWS] = { INFINITY, NAN, -INFINITY, 0.0f };
+	int over = -1;
+
+	/* A: the user's shadows on; B reads them off */
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "", shadows, &over, 1) && !over);
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=0;", shadows, &over, 1) && !over);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 0.0f, 15, 0.0f, 0, 2.0f,
+		VidRules_EffectsWanted("metal", 1, 0.0f, "", shadows, NULL, 1), NULL), 3);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 0.0f, 15, 0.0f, 0, 2.0f,
+		VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=0;", shadows, NULL, 1), NULL), -1);
+	/* A: nothing on; B reads AO on */
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "", none, NULL, 1));
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_ao=1;", none, NULL, 1));
+	T_CHECK(VidRules_RTWantedAB(2, "metal", 1, 0.0f, "x|r_rt_ao=1;", 0.0f));
+	T_CHECK(!VidRules_RTWantedAB(2, "metal", 1, 0.0f, "", 0.0f));
+	/* B's value not finite reads off, as the renderer's rm_rt_wanted */
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=inf;", shadows, NULL, 1));
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=nan;", shadows, NULL, 1));
+	/* a B side that names no switch, or another one, leaves the user's */
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_ao_range=64;", shadows, NULL, 1));
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_sun=0;", shadows, NULL, 1));
+	/* the presentation reads after the B side: Retro reads AO off over B's 1, and greys the row as its own */
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 2.0f, "x|r_rt_ao=1;", none, &over, 1) && over);
+	T_CHECK(VidRules_EffectsWanted("metal", 1, 1.0f, "x|r_rt_shadows=0;", none, &over, 1) && !over);
+	/* a debug view by the B side: AO's view asked only while B leaves AO on */
+	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "x|r_rt_ao=1;", 0.0f, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "x|r_rt_ao=0;", 1.0f, 1.0f, 1));
+
+	/* the accumulation's "an effect is on": switches that are not finite are off, as the wanted test */
+	T_CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "", odd, &over, 1) && !over);
+}
+
+/*
+ * TASK266 rework: when the B side alone reads every effect off, the accumulation's row says so, not "turn on shadows,
+ * sun, AO or water first"; the user's own switches off, the presentation's or no ray tracing keep their reasons.
+ */
+TEST(vidrules_the_accumulation_row_names_the_ab_side_that_reads_the_effects_off)
+{
+	const float shadows[VIDTUNE_ACCUM_ROWS] = { 1.0f, 0.0f, 0.0f, 0.0f };
+	const float none[VIDTUNE_ACCUM_ROWS] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+	T_EQ_STR(VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=0;", shadows, 1),
+		"effects off: set by the A/B side (r_rt_ab)");
+	T_EQ_STR(VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=nan;", shadows, 1),
+		"effects off: set by the A/B side (r_rt_ab)");
+	/* the B side leaves an effect on, or there is none */
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "", shadows, 1));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, NULL, shadows, 1));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_sun=0;", shadows, 1));
+	/* off by the user's own switches, by the presentation (Retro) or with no ray tracing: not the B side's */
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=0;", none, 1));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 2.0f, "x|r_rt_shadows=0;", shadows, 1));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 0, 0.0f, "x|r_rt_shadows=0;", shadows, 1));
+}
+
+/*
+ * TASK266: without r_rt_ab and with no debug view, the answers are the ones before: the accumulation's row on as any
+ * switch reads on (VidRules_RTEffective, the menu's rule before), greyed by the presentation where it reads one off and
+ * none on, the scaler's wanted as VidRules_RTWanted's, and no view asked.
+ */
+TEST(vidrules_without_ab_and_views_the_effects_read_as_before)
+{
+	const float vals[] = { 0.0f, 1.0f, -1.0f, 0.5f, INFINITY, NAN };
+	const float pres[] = { 0.0f, 1.0f, 2.0f, 3.0f, 2.9f, NAN };
+	const float noshow[VIDRT_NUM_VIEWS] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+
+	for (size_t p = 0; p < sizeof(pres) / sizeof(pres[0]); p++)
+	{
+		for (size_t a = 0; a < sizeof(vals) / sizeof(vals[0]); a++)
+		{
+			for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+			{
+				float sw[VIDRT_NUM_VIEWS] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+				int on_before = 0, over_before = 0, wanted_before = 0, over = -1;
+
+				sw[k] = vals[a];
+				for (int j = 0; j < VIDTUNE_ACCUM_ROWS; j++)
+				{
+					const int sj = VidRules_RTEffective(j, "metal", 1, pres[p], sw[j]);
+
+					on_before = on_before || sj;
+					over_before = over_before || (!sj && VidRules_RTOverridden(j, "metal", 1, pres[p]));
+					wanted_before = wanted_before || VidRules_RTWanted(j, "metal", 1, pres[p], sw[j]);
+				}
+				over_before = over_before && !on_before;
+				T_EQ_INT(VidRules_EffectsWanted("metal", 1, pres[p], "", sw, &over, 1), on_before);
+				T_EQ_INT(over, over_before);
+				T_EQ_INT(VidRules_EffectsWanted("metal", 1, pres[p], NULL, sw, NULL, 1), wanted_before);
+				T_CHECK(!views_asked(1, pres[p], "", sw, noshow));
+			}
+		}
+	}
 }
 
 TEST(vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler)
@@ -382,27 +602,13 @@ TEST(vidrules_renderer_specific_settings)
 		T_EQ_INT(on(VIDITEM_OVERBRIGHT, refs[r], 1, 0), 1);
 		T_EQ_INT(on(VIDITEM_MINLIGHT, refs[r], 1, 0), 1);
 		T_EQ_INT(on(VIDITEM_COLORLIGHT, refs[r], 1, 0), 0);
-		T_EQ_INT(on(VIDITEM_BLOOM, refs[r], 1, 0), 0);
-		T_EQ_INT(on(VIDITEM_DYNLIGHT, refs[r], 1, 0), 0);
 		T_EQ_INT(on(VIDITEM_FILTER, refs[r], 1, 0), 1);
 	}
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "gl3", 1, 0), 1);
 	T_EQ_INT(on(VIDITEM_MINLIGHT, "gl3", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_COLORLIGHT, "gl3", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_BLOOM, "gl3", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "gl3", 1, 0), 1);
-
-	T_EQ_INT(on(VIDITEM_COLORLIGHT, "gl4", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_BLOOM, "gl4", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_MINLIGHT, "gl4", 1, 0), 0);
-	T_EQ_INT(on(VIDITEM_FILTER, "gl4", 1, 0), 0);
-
-	T_EQ_INT(on(VIDITEM_DYNLIGHT, "vk", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_COLORLIGHT, "vk", 1, 0), 0);
-	T_EQ_INT(on(VIDITEM_INTENSITY, "vk", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "vk", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_FILTER, "vk", 1, 0), 0);
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "soft", 1, 0), 0);
@@ -432,26 +638,17 @@ TEST(vidrules_cvar_names)
 	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "gl1"), "gl1_intensity");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "metal"), "gl1_intensity");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "gl3"), "gl3_intensity");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "gl4"), "gl4_intensity");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "vk"), "vk_intensity");
 	T_CHECK(VidRules_Cvar(VIDITEM_INTENSITY, "soft") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_INTENSITY, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "gl1"), "gl1_overbrightbits");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "metal"), "gl1_overbrightbits");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "gl3"), "gl3_overbrightbits");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "gl4"), "gl4_overbrightbits");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "vk"), "vk_overbrightbits");
 	T_CHECK(VidRules_Cvar(VIDITEM_OVERBRIGHT, "soft") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "metal"), "gl1_minlight");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "gl1"), "gl1_minlight");
 	T_CHECK(VidRules_Cvar(VIDITEM_MINLIGHT, "gl3") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl3"), "gl3_colorlight");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl4"), "gl4_colorlight");
 	T_CHECK(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl1") == NULL);
-	T_EQ_STR(VidRules_Cvar(VIDITEM_BLOOM, "gl4"), "r_bloom");
-	T_CHECK(VidRules_Cvar(VIDITEM_BLOOM, "gl3") == NULL);
-	T_EQ_STR(VidRules_Cvar(VIDITEM_DYNLIGHT, "vk"), "vk_dynamic");
-	T_CHECK(VidRules_Cvar(VIDITEM_DYNLIGHT, "gl1") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "gl1"), "r_msaa_samples");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "soft"), "r_msaa_samples");
 	T_CHECK(VidRules_Cvar(VIDITEM_MSAA, "metal") == NULL);
@@ -459,7 +656,7 @@ TEST(vidrules_cvar_names)
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "metal"), "gl_texturemode");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "gl3"), "gl_texturemode");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "soft"), "sw_texture_filtering");
-	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "vk") == NULL);
+	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALER, "metal"), "r_metalfx");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALE, "metal"), "r_metalfx_scale");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_INTERP, "metal"), "r_metalfx_interp");
@@ -475,7 +672,7 @@ TEST(vidrules_cvar_and_enabled_agree_for_renderer_items)
 {
 	for (int r = 0; r < NREFS; r++)
 	{
-		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_DYNLIGHT; i++)
+		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_COLORLIGHT; i++)
 		{
 			T_EQ_INT(on((viditem_t)i, refs[r], 31, 1),
 				VidRules_Cvar((viditem_t)i, refs[r]) != NULL);
@@ -1267,7 +1464,7 @@ TEST(vidrules_optimize_priorities_grey_by_capability)
 
 TEST(vidrules_optimize_other_renderers_grey_everything)
 {
-	const char *others[] = { "gl1", "gl3", "gl4", "vk", "soft", "mylib", "", NULL };
+	const char *others[] = { "gl1", "gl3", "soft", "mylib", "", NULL };
 
 	for (int r = 0; others[r]; r++)
 	{
@@ -1418,4 +1615,612 @@ TEST(vidrules_optimize_rank_move)
 	T_EQ_INT(VidRules_OptimizeMove(rank, &n, -1, 0), 0);
 	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 1, -1), 0);
 	T_EQ_INT(n, 6);
+}
+
+/*
+ * TASK332: the optimizer's result screen. Its lines for each outcome, the
+ * rows a result changes with their menu names, and its four items.
+ */
+static vidoptres_in_t
+res_in(int outcome)
+{
+	vidoptres_in_t in;
+
+	memset(&in, 0, sizeof(in));
+	in.outcome = outcome;
+	in.target_ms = 1000.0f / 60.0f;
+	in.stat = 95;
+	in.start_ms = 25.0f;
+	in.result_ms = 12.5f;
+	in.nchanges = 2;
+	in.side = 1;
+	in.rounds = 10;
+	return in;
+}
+
+static int
+res_text(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN])
+{
+	memset(lines, 0, VIDOPTRES_LINES * VIDOPTRES_LINELEN);
+	return VidRules_OptimizeText(in, lines);
+}
+
+TEST(vidrules_optimize_result_text_met)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): met");
+	T_EQ_STR(l[1], "before: 25.0 ms (40 fps), your settings");
+	T_EQ_STR(l[2], "result: 12.5 ms (80 fps)");
+	T_EQ_STR(l[3], "it changes 2 settings; in use: the result (after)");
+
+	in.side = 0;
+	in.nchanges = 1;
+	in.stat = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, mean): met");
+	T_EQ_STR(l[3], "it changes 1 setting; in use: your settings (before)");
+
+	/* kept: the player's settings are the result now */
+	in.kept = 1;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "kept; the preset before-optimize undoes it");
+
+	/* your settings not timed: that line is left out */
+	in = res_in(VIDOPTRES_MET);
+	in.start_ms = 0;
+	T_EQ_INT(res_text(&in, l), 3);
+	T_EQ_STR(l[1], "result: 12.5 ms (80 fps)");
+}
+
+TEST(vidrules_optimize_result_text_not_met)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_NOTMET);
+
+	in.result_ms = 20.0f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): not met; the closest");
+	T_EQ_STR(l[2], "result: 20.0 ms (50 fps)");
+}
+
+TEST(vidrules_optimize_result_text_nothing_to_change)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	in.nchanges = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "nothing to change: the result is your settings");
+}
+
+TEST(vidrules_optimize_result_text_failed_and_cancelled)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_FAILED);
+
+	in.why = "the demo demos/demo1.dm2 is missing";
+	T_EQ_INT(res_text(&in, l), 3);
+	T_EQ_STR(l[0], "the run failed:");
+	T_EQ_STR(l[1], "the demo demos/demo1.dm2 is missing");
+	T_EQ_STR(l[2], "your settings are as they were");
+
+	/* a long reason is wrapped at a space, nothing lost */
+	in.why = "timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)";
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "timedemo is not 1 (the cheat check resets it in a multiplayer");
+	T_EQ_STR(l[2], "game or demo, or the demo's text set it)");
+	T_EQ_STR(l[3], "your settings are as they were");
+
+	/* no reason given */
+	in.why = NULL;
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[1], "your settings are as they were");
+
+	in = res_in(VIDOPTRES_CANCELLED);
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "the run was cancelled");
+	T_EQ_STR(l[1], "your settings are as they were");
+
+	in = res_in(VIDOPTRES_NONE);
+	T_EQ_INT(res_text(&in, l), 1);
+	T_EQ_STR(l[0], "no run has ended yet");
+}
+
+TEST(vidrules_optimize_result_text_running)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_RUNNING);
+
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: the probe, then your settings and at most 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	/* TASK338: your settings, timed after the probe; as many lines as a trial, which pays the same for them */
+	in.yours = 1;
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: your settings (timed), then at most 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	in.yours = 0;
+	in.trial = 3;
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: trial 3 of at most 10");
+}
+
+/*
+ * TASK338: "before" is your settings, timed after the probe. When they meet the target (the search's own rule,
+ * the statistic at most the target), the screen says so, recommends no change and the cursor goes to "go back";
+ * keep stays live.
+ */
+TEST(vidrules_optimize_result_your_settings_meet_the_target)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	in.target_ms = 12.0f;
+	in.result_ms = 10.0f;
+
+	/* equal meets */
+	in.start_ms = 12.0f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 12.0 ms (83 fps), your settings: they meet the target");
+	T_EQ_STR(l[3], "no change is recommended; in use: the result (after)");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+	in.side = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "no change is recommended; in use: your settings (before)");
+
+	/* a hundredth over misses */
+	in.start_ms = 12.01f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 12.0 ms (83 fps), your settings");
+	T_EQ_STR(l[3], "it changes 2 settings; in use: your settings (before)");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
+
+	/* not timed: no claim */
+	in.start_ms = 0;
+	T_EQ_INT(res_text(&in, l), 3);
+	T_EQ_STR(l[2], "it changes 2 settings; in use: your settings (before)");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
+
+	/* not met by the result: your settings still meet it, and the screen still says so */
+	in = res_in(VIDOPTRES_NOTMET);
+	in.target_ms = 12.0f;
+	in.start_ms = 11.0f;
+	in.result_ms = 13.0f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 11.0 ms (91 fps), your settings: they meet the target");
+	T_EQ_STR(l[3], "no change is recommended; in use: the result (after)");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+
+	/* after a keep: the time was of the settings before it; nothing left to recommend */
+	in.kept = 1;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 11.0 ms (91 fps), your settings: they meet the target");
+	T_EQ_STR(l[3], "kept; the preset before-optimize undoes it");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+
+	/* nothing to change */
+	in.kept = 0;
+	in.nchanges = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "nothing to change: the result is your settings");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+}
+
+/* TASK338: the cursor's first item is the first live one elsewhere */
+TEST(vidrules_optimize_result_cursor)
+{
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
+	in = res_in(VIDOPTRES_RUNNING);
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_CANCEL);
+	in.start_ms = 1.0f;   /* a run on: no result, no recommendation */
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_CANCEL);
+	in = res_in(VIDOPTRES_FAILED);
+	in.start_ms = 1.0f;
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+	T_EQ_INT(VidRules_OptimizeCursor(NULL), VIDOPTRES_BACK);
+}
+
+/* TASK338: the menu says, before the start, that the run adds one more play, as long as one trial */
+TEST(vidrules_optimize_run_states_the_added_play)
+{
+	vidopt_in_t in = opt_caps();
+
+	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "ends the game; one more play, as long as a trial, times your settings");
+	T_EQ_STR(VIDOPT_ARMED, "ENDS the game; one more play, as long as a trial: select run again to start");
+	T_CHECK(strlen(VIDOPT_ARMED) <= 76);
+	T_CHECK(strlen(opt(VIDOPT_RUN, "metal", &in).text) <= 76);
+}
+
+static int
+row_of(const char *cvar)
+{
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		if (!strcmp(VidRules_PresetCvar(i, NULL), cvar))
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+TEST(vidrules_optimize_result_changes)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[4][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int ao = row_of("r_rt_ao"), fx = row_of("r_metalfx"), scale = row_of("r_metalfx_scale");
+	const int aos = row_of("r_rt_ao_scale"), rays = row_of("r_rt_ao_rays");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && ao >= 0 && fx >= 0 && scale >= 0 && aos >= 0 && rays >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+
+	/* nothing differs; the same number written another way is no change */
+	b[scale] = "0.5";
+	a[scale] = "0.50";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 0);
+
+	/* a switch, a choice row and a value, each with its menu name, in row order */
+	a[ao] = "0";
+	b[fx] = "0";
+	a[fx] = "2";
+	a[scale] = "0.75";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
+	T_EQ_STR(l[0], "ambient occlusion: on -> off");
+	T_EQ_STR(l[1], "MetalFX scaler: off -> temporal");
+	T_EQ_STR(l[2], "MetalFX scale: 1/2 -> 3/4");
+
+	/* the AO scale and rays rows name their steps as their menus do */
+	b[aos] = "1";
+	a[aos] = "0.33";
+	b[rays] = "2";
+	a[rays] = "1";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 5);
+	T_EQ_STR(l[0], "ambient occlusion: on -> off");
+	T_EQ_STR(l[1], "AO scale: full -> 1/3");
+	T_EQ_STR(l[2], "AO rays: 2 rays -> 1 ray");
+
+	/* counted past max, written up to it; text that is no number compares as text */
+	l[1][0] = '\0';
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 1), 5);
+	T_EQ_STR(l[1], "");
+	a[ao] = "1";
+	b[scale] = "x";
+	a[scale] = "x";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
+	a[scale] = "y";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 4);
+	T_EQ_STR(l[3], "MetalFX scale: x -> y");
+}
+
+TEST(vidrules_optimize_result_choices)
+{
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_KEEP), "keep the result");
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_FLIP), "flip before / after");
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_CANCEL), "cancel the run");
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_BACK), "go back");
+	T_CHECK(VidRules_OptimizeChoiceLabel(VIDOPTRES_NCHOICES) == NULL);
+	T_CHECK(VidRules_OptimizeChoiceLabel(-1) == NULL);
+
+	/* a result to choose on: keep, flip and back live, cancel not */
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 1);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "puts back your settings as before the run");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).text, "no run is on");
+	in.outcome = VIDOPTRES_NOTMET;
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+
+	/* nothing to change: nothing to keep or flip */
+	in.nchanges = 0;
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).text, "nothing to change");
+
+	/* kept: done; back only closes */
+	in = res_in(VIDOPTRES_MET);
+	in.kept = 1;
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "kept; the preset before-optimize undoes it");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "closes this screen");
+
+	/* failed, cancelled or none: nothing to keep */
+	for (int o = VIDOPTRES_NONE; o <= VIDOPTRES_CANCELLED; o++)
+	{
+		if (o == VIDOPTRES_FAILED || o == VIDOPTRES_CANCELLED || o == VIDOPTRES_NONE)
+		{
+			in = res_in(o);
+			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+			T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "no result to keep");
+			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
+			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+		}
+	}
+
+	/* a run on: cancel live, keep and flip greyed */
+	in = res_in(VIDOPTRES_RUNNING);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).text, "stops the run; nothing changes");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "a run is on");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "back to the run");
+
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).enabled, 0);
+	in = res_in(VIDOPTRES_MET);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).text, "not an item of this screen");
+	T_EQ_STR(VidRules_OptimizeChoice(-1, &in).text, "not an item of this screen");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, NULL).enabled, 0);
+}
+
+/* TASK332: review opens the last run's result screen, also once its result is off B (a run ended, failed or cancelled) */
+TEST(vidrules_optimize_review_opens_the_last_result)
+{
+	vidopt_in_t in = opt_caps();
+
+	in.have_ended = 1;
+	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);
+	T_EQ_STR(opt(VIDOPT_REVIEW, "metal", &in).text, "opens the last run's result screen");
+	T_EQ_INT(opt(VIDOPT_FLIP, "metal", &in).enabled, 0);   /* flip, save and accept still need the result on B */
+	T_EQ_INT(opt(VIDOPT_ACCEPT, "metal", &in).enabled, 0);
+	in.running = 1;
+	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 0);
+}
+
+/* TASK332: a choice row's value past its steps is shown as it is */
+TEST(vidrules_optimize_result_change_past_the_steps)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[2][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int fx = row_of("r_metalfx");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && fx >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+	b[fx] = "4";
+	a[fx] = "-1";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 1);
+	T_EQ_STR(l[0], "MetalFX scaler: 4 -> -1");
+}
+
+/* TASK332 review: the MetalFX rows read as the Video options menu names them; a scale off its steps as a number */
+TEST(vidrules_optimize_result_video_menu_names)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[2][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int fx = row_of("r_metalfx"), scale = row_of("r_metalfx_scale");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && fx >= 0 && scale >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+	b[fx] = "3";
+	b[scale] = "0";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
+	T_EQ_STR(l[0], "MetalFX scaler: temporal denoised -> spatial");
+	T_EQ_STR(l[1], "MetalFX scale: auto -> full");
+	b[scale] = "0.6";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
+	T_EQ_STR(l[1], "MetalFX scale: 0.60 -> full");
+	for (int i = 0; i < VidRules_NumScales(); i++)
+	{
+		T_CHECK(VidRules_ScaleName(i) != NULL);
+	}
+	T_CHECK(VidRules_ScaleName(VidRules_NumScales()) == NULL);
+	T_EQ_STR(VidRules_ScalerName(3), "temporal denoised");
+	T_CHECK(VidRules_ScalerName(4) == NULL);
+}
+
+/* TASK332 review: a value too large for an int is shown as it is, not converted (undefined) */
+TEST(vidrules_optimize_result_huge_value)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[2][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int rays = row_of("r_rt_ao_rays");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && rays >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+	b[rays] = "1e30";
+	a[rays] = "-1e30";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 1);
+	T_EQ_STR(l[0], "AO rays: 1e30 -> -1e30");
+}
+
+/* TASK332 review: a failed run that saved its closest result says so, with the preset's name */
+TEST(vidrules_optimize_result_text_failed_saved)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_FAILED);
+
+	in.why = "the time cap ended it";
+	in.saved = "optimized";
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "the time cap ended it");
+	T_EQ_STR(l[2], "the closest result is saved as preset optimized");
+	T_EQ_STR(l[3], "your settings are as they were");
+}
+
+/* TASK354: the graphics presets. The row of cvar, -1 when the table has none */
+static int
+gfx_row(const char *cvar)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		if (!strcmp(VidRules_GfxRow(i)->cvar, cvar))
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+/* each preset is exactly the card's table: every row it sets, the value, and the rows it leaves alone */
+TEST(vidrules_gfx_presets_are_the_table)
+{
+	static const struct { const char *cvar; int restart; const char *v[VIDGFX_COUNT]; } want[] = {
+		{ "r_presentation", 1, { "0", "3", "3" } },
+		{ "r_metalfx", 0, { "2", "2", "2" } },
+		{ "r_metalfx_scale", 0, { "0.5", "0.5", "0.75" } },
+		{ "r_rt_denoiser", 0, { NULL, "1", "1" } },
+		{ "r_anisotropic", 1, { "16", "16", "16" } },
+		{ "r_md5", 1, { "0", "1", "1" } },
+		{ "r_retexturing", 1, { "0", "1", "1" } },
+		{ "r_hdr", 0, { "0", "0", "0" } },
+	};
+
+	T_EQ_INT(VidRules_GfxNum(), (int)(sizeof(want) / sizeof(want[0])));
+	for (size_t k = 0; k < sizeof(want) / sizeof(want[0]); k++)
+	{
+		const int i = gfx_row(want[k].cvar);
+
+		T_REQUIRE(i >= 0);
+		T_EQ_INT(VidRules_GfxRow(i)->restart, want[k].restart);
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			const char *v = VidRules_GfxValue(p, i, 1);
+
+			T_CHECK((v == NULL) == (want[k].v[p] == NULL));
+			if (v && want[k].v[p])
+			{
+				T_EQ_STR(v, want[k].v[p]);
+			}
+		}
+	}
+	T_CHECK(VidRules_GfxRow(-1) == NULL);
+	T_CHECK(VidRules_GfxRow(VidRules_GfxNum()) == NULL);
+	T_CHECK(VidRules_GfxValue(VIDGFX_CUSTOM, 0, 1) == NULL);
+	T_EQ_STR(VidRules_GfxName(VIDGFX_PERFORMANCE), "Performance");
+	T_EQ_STR(VidRules_GfxName(VIDGFX_BALANCED), "Balanced");
+	T_EQ_STR(VidRules_GfxName(VIDGFX_QUALITY), "Quality");
+	T_EQ_STR(VidRules_GfxName(VIDGFX_CUSTOM), "Custom");
+	T_CHECK(VidRules_GfxName(VIDGFX_CUSTOM + 1) == NULL);
+}
+
+/* without ray tracing Balanced and Quality draw stock lighting, and say so; nothing is greyed for it */
+TEST(vidrules_gfx_no_ray_tracing_is_stock_with_the_reason)
+{
+	const int pres = gfx_row("r_presentation");
+
+	T_REQUIRE(pres >= 0);
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		const vidrule_t r = VidRules_GfxPreset(p, "metal", 0);
+
+		T_EQ_STR(VidRules_GfxValue(p, pres, 0), "0");
+		T_CHECK(r.enabled);
+		if (p != VIDGFX_PERFORMANCE)
+		{
+			T_REQUIRE(r.text != NULL);
+			T_CHECK(strstr(r.text, "stock lighting") != NULL);
+			T_CHECK(strstr(r.text, "no ray tracing") != NULL);
+			T_CHECK(strstr(VidRules_GfxPreset(p, "metal", 1).text, "no ray tracing") == NULL);
+		}
+	}
+	T_CHECK(VidRules_GfxPreset(-1, "metal", 0).enabled);
+	T_CHECK(VidRules_GfxPreset(-1, "metal", 1).enabled);
+	/* capability: another renderer has none of these settings */
+	T_CHECK(!VidRules_GfxPreset(-1, "gl3", 1).enabled);
+	T_CHECK(!VidRules_GfxPreset(VIDGFX_BALANCED, "soft", 1).enabled);
+}
+
+/* the cvars holding a preset's values read as that preset; one changed setting reads Custom */
+TEST(vidrules_gfx_match_and_custom)
+{
+	const char *vals[16];
+	char buf[16][VIDGFX_VALUELEN];
+
+	T_REQUIRE(VidRules_GfxNum() <= 16);
+	for (int avail = 0; avail <= 1; avail++)
+	{
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			for (int i = 0; i < VidRules_GfxNum(); i++)
+			{
+				const char *v = VidRules_GfxValue(p, i, avail);
+
+				/* the engine writes a whole number plainly and a fraction as %f */
+				snprintf(buf[i], sizeof(buf[i]), "%s", v ? v : "7");
+				if (v && strchr(v, '.'))
+				{
+					snprintf(buf[i], sizeof(buf[i]), "%f", atof(v));
+				}
+				vals[i] = buf[i];
+			}
+			T_EQ_INT(VidRules_GfxMatch(vals, avail), p);
+
+			for (int i = 0; i < VidRules_GfxNum(); i++)
+			{
+				if (!VidRules_GfxValue(p, i, avail))
+				{
+					continue;
+				}
+				snprintf(buf[i], sizeof(buf[i]), "%s", "0.25");
+				T_EQ_INT(VidRules_GfxMatch(vals, avail), VIDGFX_CUSTOM);
+				snprintf(buf[i], sizeof(buf[i]), "%s", VidRules_GfxValue(p, i, avail));
+			}
+		}
+	}
+	/* stock lighting on a device with ray tracing is not Balanced */
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 0);
+
+		vals[i] = v ? v : "1";
+	}
+	T_EQ_INT(VidRules_GfxMatch(vals, 1), VIDGFX_CUSTOM);
+}
+
+/* the player's own values round-trip; a row the text lacks, or a value that is no number, reads none */
+TEST(vidrules_gfx_saved_values_round_trip)
+{
+	const char *vals[16];
+	char text[512], out[VIDGFX_VALUELEN];
+
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		vals[i] = (i % 2) ? "1" : "0.5";
+	}
+	vals[gfx_row("r_md5")] = "";   /* not registered: kept as no value */
+	T_REQUIRE(VidRules_GfxSaveText(vals, text, sizeof(text)));
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		if (i == gfx_row("r_md5"))
+		{
+			T_CHECK(!VidRules_GfxSavedValue(text, i, out, sizeof(out)));
+			continue;
+		}
+		T_REQUIRE(VidRules_GfxSavedValue(text, i, out, sizeof(out)));
+		T_EQ_FLT((float)atof(out), (float)atof(vals[i]));
+	}
+	T_CHECK(!VidRules_GfxSaveText(vals, text, 8));
+	T_CHECK(!VidRules_GfxSavedValue("", 0, out, sizeof(out)));
+	T_CHECK(!VidRules_GfxSavedValue(NULL, 0, out, sizeof(out)));
+	T_CHECK(!VidRules_GfxSavedValue("r_presentation=3;rcon_password=x", gfx_row("r_presentation"), out, sizeof(out)));
+	T_CHECK(!VidRules_GfxSavedValue("r_presentation=abc", gfx_row("r_presentation"), out, sizeof(out)));
+	T_CHECK(!VidRules_GfxSavedValue("xr_presentation=3", gfx_row("r_presentation"), out, sizeof(out)));
+	T_REQUIRE(VidRules_GfxSavedValue("r_hdr=1 r_presentation=3", gfx_row("r_presentation"), out, sizeof(out)));
+	T_EQ_STR(out, "3");
+	T_CHECK(!VidRules_GfxSavedValue("r_presentation=3", VidRules_GfxNum(), out, sizeof(out)));
 }

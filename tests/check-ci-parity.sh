@@ -17,10 +17,19 @@
 #     reads, and they must be the names read here.
 # (b) .github/workflows/macos.yml, parsed by ruby's yaml as
 #     tests/check-workflow-pins.sh parses it (so every quoting of a key
-#     counts as YAML reads it), has exactly one step whose run, stripped, is
-#     scripts/ci-checks.sh and nothing else (no "|| true", no env prefix, no
-#     comment); a run that names it with anything else is refused. Neither
-#     that step nor its job has an if or a continue-on-error key. Every
+#     counts as YAML reads it), has one or two steps, each in a job of its
+#     own, whose run, stripped, is scripts/ci-checks.sh and nothing else (no
+#     "|| true", no env prefix, no comment); a run that names it with
+#     anything else is refused. No such step has an if or a
+#     continue-on-error key, and no such job has either, but for the two
+#     if: lines of tests/check-ci-map.sh: on invariants_macos (TASK355,
+#     TASK365: skipped only when pull request runs passed what it would test), and
+#     on the job invariants_macos_harness whose step sets CI_CHECKS_GROUP
+#     harness (PERF4: skipped then, and on a pull request whose selection
+#     chose no harness check). The matrix of
+#     invariants_macos is each group of tests/ci-map.txt but harness, once,
+#     and its step runs that group: check-ci-map holds this too, but runs in
+#     one of those jobs (PERF13). Every
 #     actions/checkout step of the job has fetch-depth 0 (tests/check-cvar-
 #     docs.sh reads the upstream base commit and fails on a shallow clone)
 #     and persist-credentials false. CHECK_IOS_REQUIRE is 1 in the step's
@@ -36,8 +45,9 @@
 #     shown only by a forced-skip run: the check run with the tool it needs
 #     missing and the variable set (docs/runbook/FIX115.md).
 #     A skip line is a command line, not a comment and not in a here-document
-#     (a <<WORD outside quotes and comments; one never closed is refused, as
-#     is a quote never closed), that prints text holding "skip" in any case
+#     (a <<WORD outside quotes and comments, not a <<< here-string; one never
+#     closed is refused, as is a quote, a subshell or a case never closed),
+#     that prints text holding "skip" in any case
 #     through echo, printf or a function of the file that prints its
 #     arguments, whatever redirection comes first (>&2 echo), to the terminal
 #     (not into a file or a pipe; >/dev/stderr, >/dev/tty and >&N are the
@@ -55,8 +65,43 @@
 #     whose body holds one. So a guard that only prints (|| echo required), a
 #     bare exit, an inverted guard (= 1 ] && <skip>, a skip in the then
 #     branch) and a helper that only counts (check-bench's bad, whose test
-#     fails by its status) are refused. An allow-list entry must match
+#     fails by its status) are refused. FIX396: the guard starts its chain
+#     (one after a && or ||, or in a subshell or a { } group after one, may
+#     never run), and its failure is in no ( ) subshell (whose exit ends
+#     only the subshell: ( exit 1 ), or the whole guard inside one); a guard
+#     test in a subshell, ( [ ... ] ) || { exit 1; }, still counts. A ( opens
+#     a subshell and a ) closes it, but for the ( and ) of a case pattern; a
+#     ${ } outside or inside a double-quoted string, and a $( ) inside one,
+#     is read with its own quotes, on its line (${x%"${x#?}"}), and so is
+#     the value of an assignment. An allow-list entry must match
 #     exactly one line of its check: none (stale) or two or more is refused.
+#     FIX307: an exit outside a function with status 0 (exit, exit 0,
+#     exit 00, the status quoted or not) that a [, [[ or test reading a
+#     variable in capitals keys skips the rest of its check, every case
+#     when it comes first, whatever it prints: the line of that test is a
+#     skip line that only an allow-list entry lets through. A
+#     <NAME>_REQUIRE variable is a key like any other (a REQUIRE guard that
+#     skips needs its entry, as check-image-decoder's FIX289 leaks guard
+#     has), and so is a variable in capitals wherever the file assigns it.
+#     The test keys it on any level that holds it, walking outward to the
+#     top level: before it on its &&, || or | chain, a line that ends in &&
+#     or || included, the chain read over a { } group, a ( ) subshell (and
+#     along the chain inside it), an if, a loop or a case on it (FIX396);
+#     before a { } group that holds it after a && or ||; in
+#     the condition of an if or elif whose then branch holds it, or of one
+#     before the elif or else branch that holds it; in the condition of a
+#     while or until loop whose body holds it.
+#     Not seen: a key read through a variable of the file (skip=$X, or
+#     Y=$X, then [ -n "$skip" ]), in lower case or in capitals; a key in
+#     lower case ([ -n "${ci:-}" ]); a key in a command other than [, [[
+#     or test (if grep -q y "$X"), and a case word; an exit inside a
+#     function that the top level calls; and an exit whose status is not
+#     literal (exit $rc).
+#     Flagged though it is no skip keyed on the environment, so each needs
+#     an allow entry: a test of a variable in capitals that only the file
+#     sets (FAILS=0, then [ "$FAILS" -ne 0 ] || exit 0), and an exit 0
+#     inside a subshell or a command substitution under such a test
+#     (( exit 0 ), or r=$( ... exit 0 )), which ends only the subshell.
 #     What the lint does not see: a message held in a variable (msg=skipped;
 #     echo "$msg"), text printed by cat from a here-document, a skip piped to
 #     another command, a helper that prints through another helper, and a
@@ -125,13 +170,40 @@ skips() {
 	awk -v name="${1##*/}" '
 		# ev <type> <text> <op>: one event of the file: "c" a command, "k" a
 		# keyword (if then else elif fi do done case esac), "{" or "}"; <op>
-		# is the separator before it
+		# is the separator before it. FIX396: ED is the number of ( )
+		# subshells open around it, ES the innermost one (0 for none), and EP
+		# its separator on its chain: for the first command of a subshell or a
+		# { } group, the separator before the subshell or the group
 		function ev(type, txt, op) {
 			ne++
 			ET[ne] = type
 			EX[ne] = txt
 			EO[ne] = op
 			EL[ne] = cl
+			ED[ne] = nsub
+			ES[ne] = ssub
+			EP[ne] = (ssub && SF[ssub] == ne) ? SO[ssub] : (op == "{" && lg) ? EP[lg] : op
+			if (type == "{")
+				lg = ne
+		}
+		# subshell <blank> <op>: a ( opens a subshell; <op> is the separator
+		# before it when nothing comes between them on its line, else "w" (a
+		# $( or a name(), which starts no chain)
+		function subshell(b, o) {
+			ns++
+			SF[ns] = ne + 1
+			SO[ns] = !b ? "w" : (o == "(" && ssub && SF[ssub] == ne + 1) ? SO[ssub] : o
+			SP[ns] = ssub
+			UK[++nu] = "s"
+			nsub++
+			ssub = ns
+		}
+		# within <a> <b>: subshell <a> is <b> or one around it (0 is the top)
+		function within(a, b) {
+			for (; b; b = SP[b])
+				if (b == a)
+					return 1
+			return !a
 		}
 		# a literal failure: exit or return 1 to 9, or fail*= a non-zero number
 		function isfail(t) {
@@ -142,6 +214,12 @@ skips() {
 			return t
 		}
 		function endseg(term, t, w, out, op, sf, kw) {
+			# a line that ends in && or || continues the chain on the next
+			# line: the separator stays for the next command
+			if (term == "n" && cur ~ /^[ \t\n]*$/ && (pop == "&&" || pop == "||")) {
+				cur = ""
+				return
+			}
 			t = cur
 			cur = ""
 			out = !rd && !pipe
@@ -159,12 +237,12 @@ skips() {
 					X[cl] = 1
 				if (match(t, /^(then|else|elif|do|if|while|until|!)([ \t\n]|$)/)) {
 					kw = word(t)
-					if (kw != "!" && kw != "while" && kw != "until")
+					if (kw != "!")
 						ev("k", kw, op)
 					t = substr(t, RLENGTH + 1)
 				} else if (match(t, /^[0-9]*[<>]+&?[0-9-]*[ \t]+/))
 					t = substr(t, RLENGTH + 1)
-				else if (match(t, /^[A-Za-z_][A-Za-z0-9_]*=[^ \t\n]*[ \t]+/))
+				else if (match(t, /^[A-Za-z_][A-Za-z0-9_]*=("(\\.|[^"\\])*"|\047[^\047]*\047|[^ \t\n"\047])*[ \t]+/))
 					t = substr(t, RLENGTH + 1)
 				else
 					break
@@ -174,10 +252,17 @@ skips() {
 				F[cl] = 1
 			if (t ~ /^(fi|done|esac)([ \t\n;]|$)/) {
 				ev("k", word(t), op)
+				if (word(t) == "esac" && nu && UK[nu] == "c")
+					nu--
 				return
 			}
-			if (t ~ /^case[ \t]/)
+			# a case: its patterns, each up to the ) that ends it, come
+			# next (the first is in this segment when a ) ends it)
+			if (t ~ /^case[ \t]/) {
 				ev("k", "case", op)
+				UK[++nu] = "c"
+				UC[nu] = term != ")"
+			}
 			if (t == "" && !sf)
 				return
 			ev("c", t == "" ? "fail" : t, op)
@@ -199,7 +284,8 @@ skips() {
 		# fails <event> <with-functions>: the branch that starts at <event>
 		# (up to the else, elif, fi or } that ends it) fails unconditionally:
 		# a literal failure, or with <with-functions> a call to a function of
-		# FF, on its own level and not behind a && or ||
+		# FF, on its own level, not behind a && or || and not in a ( ) subshell
+		# (FIX396: its exit ends only the subshell)
 		function fails(s, usefn, e, d) {
 			d = 0
 			for (e = s; e <= ne; e++) {
@@ -215,10 +301,180 @@ skips() {
 				}
 				if (ET[e] == "k" && !d && (EX[e] == "else" || EX[e] == "elif"))
 					return 0
-				if (ET[e] != "c" || d || ((EO[e] == "&&" || EO[e] == "||") && e != s))
+				if (ET[e] != "c" || d || ED[e] || ((EO[e] == "&&" || EO[e] == "||") && e != s))
 					continue
 				if (EF[e] || (usefn && (word(EX[e]) in FF)))
 					return 1
+			}
+			return 0
+		}
+		# isenv <event>: a [, [[ or test command that reads a variable in
+		# capitals ($NAME or ${NAME), as the environment may set it, wherever
+		# the file assigns it
+		function isenv(e) {
+			if (ET[e] != "c" || (word(EX[e]) != "[" && word(EX[e]) != "[[" && word(EX[e]) != "test"))
+				return 0
+			return EX[e] ~ /\$\{?[A-Z][A-Z0-9_]*/
+		}
+		# chainenv <event>: the line of a test that reads the environment
+		# before <event> on its &&, || or | chain, the chain read through a
+		# { } group (FIX392), a ( ) subshell, an if, a loop or a case in it
+		# (FIX396), and the chain inside a subshell before it as well; 0 when
+		# there is none
+		function chainenv(e, p, d, g, op, id) {
+			op = EP[e]
+			while (op == "&&" || op == "||" || op == "|") {
+				p = e - 1
+				if (p < 1)
+					return 0
+				if (!within(ES[p], ES[e])) {
+					# p ends a subshell closed before e: the chain in it,
+					# then the one before the outermost such subshell
+					if (isenv(p))
+						return EL[p]
+					if (g = chainenv(p))
+						return g
+					for (id = ES[p]; !within(SP[id], ES[e]); id = SP[id])
+						;
+					e = SF[id]
+					op = SO[id]
+					continue
+				}
+				if (ET[p] == "c") {
+					if (isenv(p))
+						return EL[p]
+					e = p
+				} else if (ET[p] == "}") {
+					d = 0
+					for (; p >= 1; p--) {
+						if (ET[p] == "}")
+							d++
+						else if (ET[p] == "{" && !--d)
+							break
+					}
+					if (p < 1)
+						return 0
+					e = p
+				} else if (ET[p] == "k" && (e = opener(p)))
+					;
+				else
+					return 0
+				op = EP[e]
+			}
+			return 0
+		}
+		# opener <event>: the if, case, while, until or for that the fi, esac
+		# or done at <event> closes; 0 when there is none
+		function opener(p, c, o, d) {
+			c = EX[p]
+			o = c == "fi" ? "if" : c == "esac" ? "case" : c == "done" ? "do" : ""
+			if (o == "")
+				return 0
+			d = 0
+			for (p--; p >= 1; p--) {
+				if (ET[p] != "k")
+					continue
+				if (EX[p] == c)
+					d++
+				else if (EX[p] == o && !d--)
+					break
+			}
+			if (o == "do")
+				for (p--; p >= 1 && !(ET[p] == "k" && (EX[p] == "while" || EX[p] == "until")) && !(ET[p] == "c" && word(EX[p]) == "for"); p--)
+					;
+			return p >= 1 ? p : 0
+		}
+		# envkey <event>: the line of a test that reads the environment and
+		# keys the exit at <event> (FIX307), on any level that holds it: one
+		# before it on its && or || chain, before a { } group that holds it
+		# after a && or ||, in the condition of an if or elif whose then
+		# branch holds it or of one before the elif or else branch that
+		# holds it, or in the condition of a while or until loop whose body
+		# holds it; the walk goes outward to the top level and stops at a
+		# function body; 0 when there is none
+		function envkey(x, e, d, g) {
+			if (g = chainenv(x))
+				return g
+			d = 0
+			for (e = x - 1; e >= 1; e--) {
+				if (ET[e] == "}" || (ET[e] == "k" && (EX[e] == "fi" || EX[e] == "done" || EX[e] == "esac"))) {
+					d++
+					continue
+				}
+				if (ET[e] == "{" || (ET[e] == "k" && (EX[e] == "if" || EX[e] == "case" || EX[e] == "do"))) {
+					if (d) {
+						d--
+						continue
+					}
+					if (ET[e] == "{") {
+						if (EO[e] == ")")
+							return 0
+						if (g = chainenv(e))
+							return g
+					} else if (EX[e] == "do")
+						for (e--; e >= 1 && !(ET[e] == "k" && (EX[e] == "while" || EX[e] == "until")) && !(ET[e] == "c" && word(EX[e]) == "for"); e--)
+							if (isenv(e))
+								return EL[e]
+					continue
+				}
+				if (d || ET[e] != "k" || EX[e] != "then")
+					continue
+				for (e--; e >= 1 && !(ET[e] == "k" && (EX[e] == "if" || EX[e] == "elif")); e--)
+					if (isenv(e))
+						return EL[e]
+			}
+			return 0
+		}
+		# nest <line> <at> <lit>: the ) or } that closes the $( or ${ whose (
+		# or { is at <at>, on the same line, read with its own quotes and the
+		# $( ), $(( )) and ${ } in it (FIX396: "$(a "$b" | c)" is one string,
+		# not two strings and a $b between them, and so are ${x%"${x#?}"} and
+		# "${p%%"("*}"); with <lit>, a single quote in a ${ } is a plain
+		# character, as in a double-quoted string; 0 when it does not close on
+		# that line
+		function nest(s, p, lit, o, x, d, c, j) {
+			o = substr(s, p, 1)
+			x = o == "(" ? ")" : "}"
+			lit = lit && o == "{"
+			d = 0
+			for (; p <= length(s); p++) {
+				c = substr(s, p, 1)
+				if (c == "\\")
+					p++
+				else if (c == "\047" && !lit) {
+					if (!(j = index(substr(s, p + 1), "\047")))
+						return 0
+					p += j
+				} else if (c == "\"") {
+					if (!(j = dquote(s, p)))
+						return 0
+					p = j
+				} else if (c == "$" && substr(s, p + 1, 1) ~ /[({]/) {
+					if (!(j = nest(s, p + 1, lit)))
+						return 0
+					p = j
+				} else if (c == o)
+					d++
+				else if (c == x && !--d)
+					return p
+			}
+			return 0
+		}
+		# dquote <line> <at>: the " that closes the double-quoted string whose
+		# " is at <at>, on the same line, its $( ) and ${ } read by nest; 0
+		# when it does not close on that line
+		function dquote(s, p, c, j) {
+			for (p++; p <= length(s); p++) {
+				c = substr(s, p, 1)
+				if (c == "\\")
+					p++
+				else if (c == "\"")
+					return p
+				else if (c == "$" && substr(s, p + 1, 1) ~ /[({]/) {
+					if (!(j = nest(s, p + 1, 1)))
+						return 0
+					p = j
+				}
 			}
 			return 0
 		}
@@ -293,6 +549,9 @@ skips() {
 						if (c == "\\") {
 							k++
 							cur = cur substr(s, k, 1)
+						} else if (c == "$" && substr(s, k + 1, 1) ~ /[({]/ && (j = nest(s, k + 1, 1))) {
+							cur = cur substr(s, k + 1, j - k)
+							k = j
 						} else if (c == "\"")
 							q = ""
 						continue
@@ -313,14 +572,20 @@ skips() {
 					}
 					if (c == "#" && (cur == "" || cur ~ /[ \t\n]$/))
 						break
-					if (c == "$" && substr(s, k + 1, 1) == "{" && (j = index(substr(s, k), "}"))) {
-						cur = cur substr(s, k, j)
-						k += j - 1
+					if (c == "$" && substr(s, k + 1, 1) == "{" && ((j = nest(s, k + 1, 0)) || (j = index(substr(s, k), "}") + k - 1) >= k)) {
+						cur = cur substr(s, k, j - k + 1)
+						k = j
+						continue
+					}
+					# a here-string (<<<) is no here-document (FIX396)
+					if (c == "<" && substr(s, k + 1, 2) == "<<") {
+						cur = cur "<<<"
+						k += 2
 						continue
 					}
 					# a here-document, outside quotes and comments: its body
 					# starts on the next line
-					if (c == "<" && substr(s, k + 1, 1) == "<" && substr(s, k + 2, 1) != "<") {
+					if (c == "<" && substr(s, k + 1, 1) == "<") {
 						r = substr(s, k + 2)
 						if (hp == "" && match(r, /^-?[ \t]*["\047\\]?[A-Za-z_][A-Za-z0-9_]*/)) {
 							hp = substr(r, 1, RLENGTH)
@@ -350,9 +615,26 @@ skips() {
 					}
 					if (index(";|&(){}", c)) {
 						o = pop
+						# FIX396: a ( opens a subshell and a ) closes it, but
+						# for the ( and the ) around a case pattern
+						b = cur
+						sub(/^[ \t\n]+/, "", b)
+						cp = nu && UK[nu] == "c" && UC[nu]
+						if (c == ")")
+							cp = b ~ /^((then|else|elif|do|if|while|until|!)[ \t\n]+)*case[ \t\n]/ || (cp && b !~ /^esac([ \t\n]|$)/)
 						endseg(c)
 						if (c == "{" || c == "}")
 							ev(c, "", o)
+						else if (c == "(" && !(cp && b == ""))
+							subshell(b == "", o)
+						else if (c == ")" && cp)
+							UC[nu] = 0
+						else if (c == ")" && nu && UK[nu] == "s") {
+							nu--
+							nsub--
+							ssub = SP[ssub]
+						} else if (c == ";" && nu && UK[nu] == "c" && index(";&", substr(s, k + 1, 1)))
+							UC[nu] = 1
 						continue
 					}
 					cur = cur c
@@ -368,6 +650,8 @@ skips() {
 				print "0: a quote opened here is never closed, so the skip lines cannot be read"
 			if (hd != "")
 				print "0: a here-document (<<" hd ") is never closed, so the skip lines cannot be read"
+			if (nu)
+				print "0: a " (UK[nu] == "c" ? "case" : "( subshell") " is never closed, so the skip lines cannot be read"
 			# the functions that fail: name() { ... } with a literal failure
 			# on the level of its body
 			for (e = 2; e <= ne; e++)
@@ -375,13 +659,17 @@ skips() {
 					FF[EX[e - 1]] = 1
 			# the guards: a [ or test that reads a <NAME>_REQUIRE variable and
 			# gates a branch that fails (after || or &&, or the then of an if)
+			# and starts its chain (FIX396: after a && or || it may never run;
+			# in a subshell, the chain the subshell starts)
 			for (e = 1; e <= ne; e++) {
 				if (!(e in EG))
+					continue
+				if (EP[e] == "&&" || EP[e] == "||")
 					continue
 				ok = 0
 				if (e < ne && (EO[e + 1] == "||" || EO[e + 1] == "&&")) {
 					if (ET[e + 1] == "c")
-						ok = EF[e + 1] || (word(EX[e + 1]) in FF)
+						ok = !ED[e + 1] && (EF[e + 1] || (word(EX[e + 1]) in FF))
 					else if (ET[e + 1] == "{")
 						ok = fails(e + 2, 1)
 				} else if (e > 1 && ET[e - 1] == "k" && (EX[e - 1] == "if" || EX[e - 1] == "elif")) {
@@ -392,6 +680,31 @@ skips() {
 				}
 				if (ok)
 					G[EL[e]] = 1
+			}
+			# FIX307: an exit 0 outside a function that a test of the
+			# environment keys skips what follows it, every case of a check
+			# when it comes first; the line of that test is a skip line that
+			# only an allow-list entry lets through (no <NAME>_REQUIRE guard)
+			sd = 0
+			fd = 0
+			for (e = 1; e <= ne; e++) {
+				if (ET[e] == "{") {
+					fs[++sd] = (EO[e] == ")" && e > 1 && ET[e - 1] == "c" && EX[e - 1] ~ /^[A-Za-z_][A-Za-z0-9_]*$/)
+					fd += fs[sd]
+				} else if (ET[e] == "}") {
+					if (sd) {
+						fd -= fs[sd]
+						sd--
+					}
+				} else if (!fd && ET[e] == "c" && word(EX[e]) == "exit") {
+					# exit, exit 0 or exit 00, quoted or not, a redirection
+					# after it aside
+					t = EX[e]
+					sub(/[ \t\n]+[0-9]*[<>].*/, "", t)
+					gsub(/["\047]/, "", t)
+					if (t ~ /^exit([ \t\n]+0+)?[ \t\n]*$/ && (g = envkey(e)))
+						K[g] = 1
+				}
 			}
 			for (k = 1; k <= na; k++) {
 				nm = 0
@@ -429,6 +742,21 @@ skips() {
 					print i ": " s
 				}
 			}
+			for (i = 1; i <= nl; i++) {
+				if (!(i in K))
+					continue
+				al = 0
+				for (k = 1; k <= na; k++)
+					if (index(L[i], ap[k])) {
+						al = 1
+						used[k] = 1
+					}
+				if (!al) {
+					s = L[i]
+					sub(/^[ \t]*/, "", s)
+					print i ": " s " (an exit 0 keyed on the environment)"
+				}
+			}
 			for (k = 1; k <= na; k++)
 				if (!(k in used))
 					print "allow: the entry \"" ap[k] "\" matches no skip line"
@@ -437,10 +765,11 @@ skips() {
 }
 
 
-# jobs_ok <workflow>: the workflow, parsed by ruby's yaml as
-# tests/check-workflow-pins.sh parses it, has exactly one step whose run is
-# scripts/ci-checks.sh and nothing else; neither that step nor its job has an
-# if or a continue-on-error key; every actions/checkout step of the job has
+# jobs_ok <workflow> <map>: the workflow, parsed by ruby's yaml as
+# tests/check-workflow-pins.sh parses it, has one or two steps, in two jobs,
+# whose run is scripts/ci-checks.sh and nothing else; no such step or job has
+# an if or a continue-on-error key, but for the one if: of each job (see
+# (b) above); every actions/checkout step of the job has
 # fetch-depth 0 and persist-credentials false; CHECK_IOS_REQUIRE is 1 in the
 # step's env (or, when the step does not set it, the job's). No ruby, or a
 # ruby that cannot load yaml or parse the file, is a failure.
@@ -485,12 +814,31 @@ map(map(tree)["jobs"]).each do |jn, job|
 end
 if hits.empty?
   err("no job runs " + RUN + " (a step whose run is that line alone)")
-elsif hits.length > 1
-  err(hits.length.to_s + " steps run " + RUN + "; exactly one must")
-else
-  jn, job, st = hits[0]
+elsif hits.length > 2
+  err(hits.length.to_s + " steps run " + RUN + "; one or two must (invariants_macos and invariants_macos_harness)")
+elsif hits.map { |h| h[0] }.uniq.length != hits.length
+  err("two steps of one job run " + RUN)
+end
+# The job-level if: each of the two jobs has: skipped when pull request runs
+# passed what it would test (TASK355, TASK365) and, the harness job alone, on a pull
+# request whose selection chose no harness check (PERF4)
+MIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 }}"
+HIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"
+# The groups of the two-word lines "<group> <check>"; a harness line has three
+grp = File.readlines(ARGV[1]).map { |l| l.sub(/#.*/m, "").split }.select { |f| f.length == 2 && f[1].start_with?("check-") }.map(&:first).uniq.sort
+hits.length <= 2 && hits.each do |jn, job, st|
+  if jn == "invariants_macos"
+    m = map(map(job["strategy"])["matrix"])
+    err("the matrix of invariants_macos is not each group of tests/ci-map.txt but harness, once: " + grp.join(", ")) unless m.keys == ["group"] && m["group"].is_a?(Array) && m["group"].sort == grp
+    err("invariants_macos does not run the group of its matrix") unless map(st["env"])["CI_CHECKS_GROUP"] == "${{ matrix.group }}"
+  end
   p = "job " + jn + ": "
-  err(p + "runs " + RUN + " under a job-level if: (a condition can skip it)") if has(job, "if")
+  if has(job, "if")
+    jif = job.find { |k, _| k.to_s == "if" }[1]
+    hok = jn == "invariants_macos_harness" && jif == HIF && map(st["env"])["CI_CHECKS_GROUP"] == "harness"
+    hok ||= jn == "invariants_macos" && jif == MIF
+    err(p + "runs " + RUN + " under a job-level if: (a condition can skip it)") unless hok
+  end
   err(p + "runs " + RUN + " with a job-level continue-on-error: (its failure would not fail the run)") if has(job, "continue-on-error")
   err(p + "the step that runs " + RUN + " has an if: (a condition can skip it)") if has(st, "if")
   err(p + "the step that runs " + RUN + " has continue-on-error: (its failure would not fail the job)") if has(st, "continue-on-error")
@@ -513,11 +861,34 @@ jobs_ok() {
 		return 1
 	fi
 	_s=0
-	ruby --disable-gems -e "$jobs_prog" -- "$1" || _s=$?
+	ruby --disable-gems -e "$jobs_prog" -- "$1" "$2" || _s=$?
 	if [ "$_s" -gt 1 ]; then
 		echo "ruby failed (status $_s); the workflow was not checked"
 	fi
 	[ "$_s" -eq 0 ]
+}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-parity.XXXXXX") || exit 1
+trap 'rm -rf "${tmp:?}"' EXIT
+mkdir "$tmp/memo" || exit 1
+
+# skips_once <file> <allow-list>: what skips prints. skips reads the file's
+# name, its text and the allow list and nothing else, so for a name whose
+# text and list are byte for byte those it was first asked about here the
+# first answer is printed again (PERF8: each of the self-test's copies
+# changes one file of some 75); anything else is read
+skips_once() {
+	_mm=$tmp/memo/${1##*/}
+	if [ -f "$_mm.out" ] && cmp -s "$1" "$_mm.src" && cmp -s "$2" "$_mm.al"; then
+		cat "$_mm.out" || echo "0: the kept answer could not be read"
+		return
+	fi
+	skips "$1" "$2" > "$tmp/memo/new" || { echo "0: the reader of the skips failed"; return; }
+	cat "$tmp/memo/new" || echo "0: the answer could not be read"
+	# the answer is moved into place last and whole, and only the first is kept
+	if [ ! -f "$_mm.out" ] && cp "$1" "$_mm.src" && cp "$2" "$_mm.al"; then
+		mv "$tmp/memo/new" "$_mm.out"
+	fi
 }
 
 # parity <root>: prints every problem of the tree at <root>; fails on any
@@ -574,7 +945,7 @@ parity() {
 			_pf=1
 		fi
 		[ "$_n" != "$me.sh" ] || continue
-		_s=$(skips "$_f" "$_al")
+		_s=$(skips_once "$_f" "$_al")
 		if [ -n "$_s" ]; then
 			printf '%s\n' "$_s" | sed "s|^allow: |tests/ci-skip-allow.txt: tests/$_n: |; s|^\([0-9]\)|tests/$_n:\1|; s|^tests/$_n:\([1-9][0-9]*:.*\)|tests/$_n:\1 (a skip with no <NAME>_REQUIRE guard that fails it, and not in tests/ci-skip-allow.txt)|; s|^|$me: |"
 			_pf=1
@@ -584,7 +955,7 @@ parity() {
 	if [ ! -f "$_wf" ]; then
 		echo "$me: .github/workflows/macos.yml is missing"
 		_pf=1
-	elif ! _jo=$(jobs_ok "$_wf"); then
+	elif ! _jo=$(jobs_ok "$_wf" "$_r/tests/ci-map.txt"); then
 		printf '%s\n' "$_jo" | sed "s|^|$me: .github/workflows/macos.yml: |"
 		_pf=1
 	fi
@@ -597,13 +968,11 @@ if ! parity .; then
 fi
 
 # the self-test, on scratch copies
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-parity.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
 mutants=0
 # copy <dir>: the files parity reads, copied to <dir>
 copy() {
 	mkdir -p "${1:?}/tests" "$1/.github/workflows" "$1/scripts"
-	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt tests/ci-skip-allow.txt "$1/tests/"
+	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt tests/ci-skip-allow.txt tests/ci-map.txt "$1/tests/"
 	cp .github/workflows/macos.yml "$1/.github/workflows/"
 	cp scripts/ci-checks.sh "$1/scripts/"
 }
@@ -626,6 +995,11 @@ after() {
 # <line>
 swap() {
 	SWAP_L=$2 SWAP_N=$3 awk '!d && $0 == ENVIRON["SWAP_L"] { print ENVIRON["SWAP_N"]; d = 1; next } { print } END { exit !d }' "$1" > "$1.new" || { echo "$me: selftest: no line '$2' in $1"; return 1; }
+	mv "$1.new" "$1"
+}
+# swapjob <file> <job line> <line> <new>: swap, after the job's line
+swapjob() {
+	SWAP_J=$2 SWAP_L=$3 SWAP_N=$4 awk '$0 == ENVIRON["SWAP_J"] { j = 1 } j && !d && $0 == ENVIRON["SWAP_L"] { print ENVIRON["SWAP_N"]; d = 1; next } { print } END { exit !d }' "$1" > "$1.new" || { echo "$me: selftest: no line '$3' after '$2' in $1"; return 1; }
 	mv "$1.new" "$1"
 }
 # refused <name> <expected text>...: the mutant in $tmp/<name> is refused,
@@ -768,7 +1142,8 @@ if [ "$fail" = 0 ]; then
 	refused norun "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/jobif"
-	after "$tmp/jobif/$wf" '  invariants_macos:' '    if: false'
+	mainif="    if: \${{ !cancelled() && needs.same_tree.outputs.run != 'false' }}"
+	swapjob "$tmp/jobif/$wf" '  invariants_macos:' "$mainif" '    if: false'
 	refused jobif "under a job-level if:"
 
 	copy "$tmp/jobcoe"
@@ -785,7 +1160,7 @@ if [ "$fail" = 0 ]; then
 
 	# round 3: the keys in any quoting, as YAML reads them
 	copy "$tmp/jobifq"
-	after "$tmp/jobifq/$wf" '  invariants_macos:' '    "if": false'
+	swapjob "$tmp/jobifq/$wf" '  invariants_macos:' "$mainif" '    "if": false'
 	refused jobifq "under a job-level if:"
 
 	copy "$tmp/stepifq"
@@ -796,17 +1171,42 @@ if [ "$fail" = 0 ]; then
 	after "$tmp/stepcoeq/$wf" '    - name: Invariants' "      'continue-on-error': true"
 	refused stepcoeq "step that runs scripts/ci-checks.sh has continue-on-error:"
 
-	# the run line is scripts/ci-checks.sh alone
+	# PERF13: no job for fast2, where check-ci-map runs, and one that runs fast
+	copy "$tmp/matrix"
+	swap "$tmp/matrix/$wf" '        group: [fast, fast2, ios]' '        group: [fast, ios]'
+	refused matrix "the matrix of invariants_macos is not each group"
+	copy "$tmp/matrixenv"
+	swap "$tmp/matrixenv/$wf" '        CI_CHECKS_GROUP: ${{ matrix.group }}' '        CI_CHECKS_GROUP: fast'
+	refused matrixenv "does not run the group of its matrix"
+
+	# the harness job (PERF4): another if:, the if: on another group, and
+	# a third job that runs the checks
+	copy "$tmp/harnessif"
+	swap "$tmp/harnessif/$wf" "    if: \${{ !cancelled() && needs.same_tree.outputs.run != 'false' && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}" '    if: false'
+	refused harnessif "job invariants_macos_harness: runs scripts/ci-checks.sh under a job-level if:"
+	copy "$tmp/harnessgroup"
+	swap "$tmp/harnessgroup/$wf" '        CI_CHECKS_GROUP: harness' '        CI_CHECKS_GROUP: fast'
+	refused harnessgroup "job invariants_macos_harness: runs scripts/ci-checks.sh under a job-level if:"
+	copy "$tmp/thirdjob"
+	printf '%s\n' '  third:' '    runs-on: macos-latest' '    steps:' '    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' \
+		'      with:' '        fetch-depth: 0' '        persist-credentials: false' '    - env:' '        CHECK_IOS_REQUIRE: 1' \
+		'      run: scripts/ci-checks.sh' >> "$tmp/thirdjob/$wf"
+	refused thirdjob "3 steps run scripts/ci-checks.sh"
+
+	# the run line is scripts/ci-checks.sh alone, in both jobs (PERF4)
 	copy "$tmp/ortrue"
-	swap "$tmp/ortrue/$wf" '        scripts/ci-checks.sh' '        scripts/ci-checks.sh || true'
+	swap "$tmp/ortrue/$wf" '        scripts/ci-checks.sh' '        scripts/ci-checks.sh || true' &&
+		swap "$tmp/ortrue/$wf" '        scripts/ci-checks.sh' '        scripts/ci-checks.sh || true'
 	refused ortrue "its run is not that line alone" "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/commented"
-	swap "$tmp/commented/$wf" '        scripts/ci-checks.sh' '        true # scripts/ci-checks.sh'
+	swap "$tmp/commented/$wf" '        scripts/ci-checks.sh' '        true # scripts/ci-checks.sh' &&
+		swap "$tmp/commented/$wf" '        scripts/ci-checks.sh' '        true # scripts/ci-checks.sh'
 	refused commented "its run is not that line alone" "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/envprefix"
-	swap "$tmp/envprefix/$wf" '        scripts/ci-checks.sh' '        CHECK_IOS_REQUIRE=0 scripts/ci-checks.sh'
+	swap "$tmp/envprefix/$wf" '        scripts/ci-checks.sh' '        CHECK_IOS_REQUIRE=0 scripts/ci-checks.sh' &&
+		swap "$tmp/envprefix/$wf" '        scripts/ci-checks.sh' '        CHECK_IOS_REQUIRE=0 scripts/ci-checks.sh'
 	refused envprefix "its run is not that line alone" "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/nopersist"
@@ -872,6 +1272,155 @@ if [ "$fail" = 0 ]; then
 	check allowtwo 'echo "check-y: zz skipped here"' 'echo "check-y: zz skipped here, again"'
 	echo 'check-y.sh|zz skipped here|a reason' >> "$tmp/allowtwo/tests/ci-skip-allow.txt"
 	refused allowtwo "matches 2 lines"
+
+	# FIX307: an exit 0 keyed on the environment, with no skip text, in the
+	# then and the else branch of an if, behind a || and in a { } group
+	# after one, is a skip line, and so is one keyed on a <NAME>_REQUIRE
+	# variable, one nested a level deeper (an inner if, a { } group, a do
+	# loop, an elif or else chain), a while condition, a bare exit and an
+	# exit 00, a chain or group continued on the next line, a quoted status,
+	# and a key the file assigns (FAILS=0, a prefix, a here-document line:
+	# a capital variable is a key wherever it is assigned); not inside a
+	# function, nor with an allow entry; FIX392: and a chain that runs through
+	# a { } group before the exit (a test, a group, then the exit) is read
+	# through the group
+	check envthen 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	echo "check-y: ok (left to another check)"' '	exit 0' 'fi'
+	refused envthen "tests/check-y.sh:2:" "keyed on the environment"
+	check envelse 'if [ -z "${CHECK_Y_ELSEWHERE:-}" ]; then' '	:' 'else' '	exit 0' 'fi'
+	refused envelse "tests/check-y.sh:2:" "keyed on the environment"
+	check envchain '[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' 'echo "check-y: ok"'
+	refused envchain "tests/check-y.sh:2:" "keyed on the environment"
+	check envgroup '[ -z "$CHECK_Y_ELSEWHERE" ] || { echo "check-y: ok"; exit 0; }'
+	refused envgroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envchaingroup '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && { true; } && exit 0' 'echo "check-y: ok"'
+	refused envchaingroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envchaingroupor '[ -z "${CHECK_Y_ELSEWHERE:-}" ] || { echo x; } || exit 0' 'echo "check-y: ok"'
+	refused envchaingroupor "tests/check-y.sh:2:" "keyed on the environment"
+	# FIX396: a chain read through a ( ) subshell (a case in it too), an if,
+	# a loop, a case and a pipeline stage before the exit
+	check envchainsub '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && ( true ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsub "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainsubtwo '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && ( true; true ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsubtwo "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainsubcase '[ -n "$CHECK_Y_ELSEWHERE" ] && ( case x in y) :;; esac ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsubcase "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainif '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && if true; then :; fi && exit 0' 'echo "check-y: ok"'
+	refused envchainif "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainfor '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && for i in 1; do :; done && exit 0' 'echo "check-y: ok"'
+	refused envchainfor "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainwhile '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && while false; do :; done && exit 0' 'echo "check-y: ok"'
+	refused envchainwhile "tests/check-y.sh:2:" "keyed on the environment"
+	check envchaincase '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && case x in y) :;; esac && exit 0' 'echo "check-y: ok"'
+	refused envchaincase "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainpipe '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && true | true && exit 0' 'echo "check-y: ok"'
+	refused envchainpipe "tests/check-y.sh:2:" "keyed on the environment"
+	# and still: a test in a subshell before the exit, alone or chained in it
+	check envsubtest '( [ -n "${CHECK_Y_ELSEWHERE:-}" ] ) && exit 0' 'echo "check-y: ok"'
+	refused envsubtest "tests/check-y.sh:2:" "keyed on the environment"
+	check envsubtestor '( [ -z "${CHECK_Y_ELSEWHERE:-}" ] ) || exit 0' 'echo "check-y: ok"'
+	refused envsubtestor "tests/check-y.sh:2:" "keyed on the environment"
+	check envsubecho '( [ -n "${CHECK_Y_ELSEWHERE:-}" ] && echo hi ) && exit 0' 'echo "check-y: ok"'
+	refused envsubecho "tests/check-y.sh:2:" "keyed on the environment"
+	check envsubechoor '( [ -z "${CHECK_Y_ELSEWHERE:-}" ] || echo hi ) || exit 0' 'echo "check-y: ok"'
+	refused envsubechoor "tests/check-y.sh:2:" "keyed on the environment"
+	# FIX396: a REQUIRE guard counts only when its exit 1 ends the check: not
+	# a test after a && or || (it may never run), on its own, in a subshell
+	# or in a { } group, nor a failure in a ( ) subshell, as the then branch or
+	# around the whole guard; a test in a subshell before the || still counts
+	check reqnotfirst 'if ! command -v zz >/dev/null 2>&1; then' '	true || [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirst "tests/check-y.sh:4:"
+	check reqnotfirstsub 'if ! command -v zz >/dev/null 2>&1; then' '	( true || [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; } )' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstsub "tests/check-y.sh:4:"
+	check reqnotfirstin 'if ! command -v zz >/dev/null 2>&1; then' '	true || ( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstin "tests/check-y.sh:4:"
+	# (round 2) and so it is when the ( ends its line
+	check reqnotfirstinml 'if ! command -v zz >/dev/null 2>&1; then' '	true || (' '		[ "${CHECK_Y_REQUIRE:-0}" != 1 ]' '	) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstinml "tests/check-y.sh:6:"
+	# and a subshell that opens a subshell takes its separator on to it
+	check reqnotfirstinin 'if ! command -v zz >/dev/null 2>&1; then' '	true || ( ( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) ) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstinin "tests/check-y.sh:4:"
+	check reqnotfirstgrp 'if ! command -v zz >/dev/null 2>&1; then' '	true || { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstgrp "tests/check-y.sh:4:"
+	check reqnotfirstgrpand 'if ! command -v zz >/dev/null 2>&1; then' '	false && { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstgrpand "tests/check-y.sh:4:"
+	check reqthensub 'if ! command -v zz >/dev/null 2>&1; then' '	if [ "${CHECK_Y_REQUIRE:-0}" = 1 ]; then ( exit 1 ); fi' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqthensub "tests/check-y.sh:4:"
+	check reqinsub 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqinsub "tests/check-y.sh:6:"
+	check reqsubtest 'if ! command -v zz >/dev/null 2>&1; then' '	( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo required; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes reqsubtest
+	# and its exit 1 is in no subshell when the guard is: ( [ ... ] || exit 1 )
+	check reqsubexit 'if ! command -v zz >/dev/null 2>&1; then' '	( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || exit 1 )' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqsubexit "tests/check-y.sh:4:"
+	# FIX396 round 1: the reader keeps its subshell and case units only while
+	# it reads the quotes right. A ${ } and a $( ) are read with their own
+	# quotes, in a double-quoted string and out of one, so a quote inside
+	# them does not flip the state: a case word ${x%"${x#?}"} left a case
+	# open, and the guard in a subshell below it counted (fail-open) ...
+	check leakcase 'x=ab' 'case ${x%"${x#?}"} in' '	a) echo "a'"'"'s" ;;' 'esac' "# the lock's grace (10 s), so" 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused leakcase "tests/check-y.sh:11:"
+	# ... "${p%%"("*}" left a subshell open, and a right guard did not count
+	check leakparen 'p=a kp=a' '[ "${p%%"("*}" = "$kp" ] || true' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes leakparen
+	# ... and "$(echo "it's")" left a quote open
+	check dqsubquote 'x="$(echo "it'"'"'s")"' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes dqsubquote
+	# (round 2) a single quote in a ${ } in a double-quoted string is a plain
+	# character, as POSIX sh (dash) reads it; read as a quote it would run on
+	# to the 'a}' and leave the string open
+	check dqlitsq 'x="${y:-'"'"'}"; echo '"'"'a}'"'"'' 'echo "check-y: ok"'
+	passes dqlitsq
+	# a quoted assignment is not read as the word after it (x="a case"
+	# opened a case), and a <<< is no here-document
+	check asgcase 'x="a case b"' 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused asgcase "tests/check-y.sh:7:"
+	check herestr 'read -r x <<< "a"' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes herestr
+	# a subshell or a case still open at the end of the file is refused, as a
+	# quote or a here-document is
+	check subopen '(' 'echo "check-y: ok"'
+	refused subopen "tests/check-y.sh:0:" "is never closed"
+	check envfn 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
+	passes envfn
+	check envreq 'if [ "${CHECK_Y_REQUIRE:-0}" != 1 ]; then' '	exit 0' 'fi'
+	refused envreq "tests/check-y.sh:2:" "keyed on the environment"
+	check envreqchain '[ "${CHECK_Y_REQUIRE:-}" = 1 ] || exit 0' 'echo "check-y: ok"'
+	refused envreqchain "tests/check-y.sh:2:" "keyed on the environment"
+	check envnested 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	if [ -x tests/check-z.sh ] && grep -q y tests/check-z.sh; then' '		echo "check-y: ok (left to check-z)"' '		exit 0' '	fi' 'fi'
+	refused envnested "tests/check-y.sh:2:" "keyed on the environment"
+	check envthengroup 'if [ -n "${CHECK_Y_ELSEWHERE:-}" ]; then' '	{ echo "check-y: ok"; exit 0; }' 'fi'
+	refused envthengroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envloop 'if [ -n "${CHECK_Y_ELSEWHERE:-}" ]; then' '	for i in 1; do' '		exit 0' '	done' 'fi'
+	refused envloop "tests/check-y.sh:2:" "keyed on the environment"
+	check envelif 'if [ -n "${CHECK_Y_ELSEWHERE:-}" ]; then' '	:' 'elif true; then' '	:' 'else' '	exit 0' 'fi'
+	refused envelif "tests/check-y.sh:2:" "keyed on the environment"
+	check envwhile 'while [ -n "${CHECK_Y_ELSEWHERE:-}" ]; do' '	exit 0' 'done'
+	refused envwhile "tests/check-y.sh:2:" "keyed on the environment"
+	check envbare '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && exit' 'echo "check-y: ok"'
+	refused envbare "tests/check-y.sh:2:" "keyed on the environment"
+	check env00 '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && exit 00' 'echo "check-y: ok"'
+	refused env00 "tests/check-y.sh:2:" "keyed on the environment"
+	check envnlchain '[ -n "${ZZ_E:-}" ] &&' '	exit 0' 'echo case'
+	refused envnlchain "tests/check-y.sh:2:" "keyed on the environment"
+	check envnlgroup '[ -z "${ZZ_E:-}" ] ||' '	{ echo "check-y: ok"; exit 0; }' 'echo case'
+	refused envnlgroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envquoted '[ -n "${ZZ_E:-}" ] && exit "0"' 'echo case'
+	refused envquoted "tests/check-y.sh:2:" "keyed on the environment"
+	check envsquoted "[ -n \"\${ZZ_E:-}\" ] && exit '0'" 'echo case'
+	refused envsquoted "tests/check-y.sh:2:" "keyed on the environment"
+	check envown 'FAILS=0' 'echo "check-y: a case"' '[ "$FAILS" -ne 0 ] || exit 0' 'exit 1'
+	refused envown "tests/check-y.sh:4:" "keyed on the environment"
+	check envownprefix 'ZZ_E=1 true' '[ -n "${ZZ_E:-}" ] && exit 0' 'echo case'
+	refused envownprefix "tests/check-y.sh:3:" "keyed on the environment"
+	check envownheredoc 'cat <<EOF' 'ZZ_E=0' 'EOF' '[ -n "${ZZ_E:-}" ] && exit 0' 'echo case'
+	refused envownheredoc "tests/check-y.sh:5:" "keyed on the environment"
+	check envallowed 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	exit 0' 'fi'
+	echo 'check-y.sh|"${CHECK_Y_ELSEWHERE:-}" = 1 ]|a reason' >> "$tmp/envallowed/tests/ci-skip-allow.txt"
+	passes envallowed
+	# the hand-off of check-pre-push-hook with its entry gone
+	copy "$tmp/prepushallow"
+	grep -v '^check-pre-push-hook\.sh|' "$tmp/prepushallow/tests/ci-skip-allow.txt" > "$tmp/prepushallow/a" && mv "$tmp/prepushallow/a" "$tmp/prepushallow/tests/ci-skip-allow.txt"
+	refused prepushallow "tests/check-pre-push-hook.sh:" "keyed on the environment"
 fi
 
 if [ "$fail" != 0 ]; then

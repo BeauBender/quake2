@@ -13,8 +13,8 @@ Simulator's menus and the device's settings are not driven by any script.
 
 ### 1. Rotation by hand in Simulator (owner step)
 
-`simctl` has no rotate command, so this is a person at the Simulator window. Portrait is never offered
-by the app; only landscape left and right.
+`simctl` has no rotate command, so this is a person at the Simulator window. Portrait was not offered
+by the app then, only landscape left and right ([FIX207](FIX207.md) adds it).
 
 1. `scripts/ios-sim.sh run --data <data dir> --launch "+map base1" --out <artifacts>/TASK147/rotate`,
    with the owner's data directory (`<data dir>/baseq2/*.pak`); `<out>` below is that `--out`

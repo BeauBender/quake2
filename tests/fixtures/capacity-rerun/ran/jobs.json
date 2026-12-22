@@ -1,0 +1,3 @@
+{"total_count":1,"jobs":[
+{"id":71,"name":"build_macos_aarch64 (macos)","status":"completed","conclusion":"cancelled","runner_id":1000,"runner_name":"GitHub Actions 1000","steps":[{"name":"Set up job","conclusion":"success"},{"name":"Check out repository code","conclusion":"success"},{"name":"Build","conclusion":"cancelled"}]}
+]}

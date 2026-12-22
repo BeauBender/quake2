@@ -724,6 +724,13 @@ SV_Shutdown(char *finalmsg, qboolean reconnect)
 	Master_Shutdown();
 	SV_ShutdownGameProgs();
 
+	/* a restart (SV_InitGame) can be a load's, whose values wait for the
+	   new game: SV_Map and SV_Loadgame_f drop the old game's there */
+	if (!reconnect)
+	{
+		Cvar_SavedDrop();
+	}
+
 	/* free current level */
 	if (sv.demofile)
 	{

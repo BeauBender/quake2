@@ -66,7 +66,7 @@ SVC_Info(void)
 	if (version != PROTOCOL_VERSION)
 	{
 		Com_sprintf(string, sizeof(string), "%s: wrong version\n",
-				hostname->string, sizeof(string));
+				hostname->string);
 	}
 	else
 	{
@@ -411,9 +411,17 @@ SVC_RemoteCommand(void)
 	{
 		Com_Printf("Bad rcon_password.\n");
 	}
+	else if (dedicated->value)
+	{
+		/* the server's administrator, as at its console */
+		Cmd_ExecuteString(remaining);
+	}
 	else
 	{
-		Cmd_ExecuteString(remaining);
+		/* The client program hosts this game, and the command need
+		   not be its player's: a peer or a server's text may have
+		   sent it. It runs as a server's text, whoever did (FIX435). */
+		Cmd_ExecuteServerString(remaining);
 	}
 
 	Com_EndRedirect();

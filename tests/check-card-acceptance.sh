@@ -9,6 +9,13 @@
 #             continuation lines, nested items, fenced code, other
 #             sections, heading variants, --- ends, CRLF, no section, and
 #             text holding shell syntax, which must never run;
+#   title     the title mode: a card id (or a list of ids, an id and its
+#             slice, or any one word and a ":") with a stock phrase in any letter case, spacing or
+#             punctuation, with too little text, or with none is refused;
+#             the titles main has, one at the least length, and any other
+#             title with no card id at its front pass; text holding shell syntax
+#             never runs, and what is printed is printable ASCII, with no
+#             workflow command;
 #   refs      the refs mode against pull-request bodies: every closing
 #             keyword form, "#N" and "REPO#N", another repository's
 #             number, a number glued to a word, duplicates;
@@ -23,18 +30,49 @@
 #   pr        the pr mode: a pull request that closes a card with a
 #             criterion and no verdict exits 1 and names it; one whose
 #             cards all have verdicts, or that closes no issue, exits 0;
+#             a refused title is red with cards in order, with no card and
+#             with a card that is not; a title that cannot be read, or is
+#             empty, is red with its own message;
 #   workflow  .github/workflows/card-acceptance.yml runs on issues closed
-#             only, shares card-close-labels.yml's concurrency group, runs
-#             only for the owner, and its one run line calls the closed
-#             mode; card-acceptance-pr.yml runs on pull_request opened,
-#             edited, synchronize and reopened and calls the pr mode;
+#             only, shares card-close-labels.yml's concurrency group, and
+#             its one run line calls the closed mode; card-acceptance-pr.yml,
+#             comments and the checkout's pin aside, is exactly the text
+#             below (wfpr_want): it runs on pull_request opened, edited,
+#             synchronize and reopened, calls the pr mode, and has no
+#             concurrency group, no if: and no continue-on-error, so no run
+#             of it is cancelled or skipped;
 #             neither has a ${{ }} in a run line, both have permissions: {}
 #             at the top, and neither job can write contents;
+#   failure   each gh call fails in turn (the stub fails the N-th call
+#             that matches a glob, a paged one after its first page), in
+#             both modes: the PR's body read, the state read, the issue
+#             read, the body read, the labels read, the labels re-read
+#             after a reopen and each write; and an issue read that prints
+#             neither true nor false. Every one exits non-zero with the
+#             line "card-acceptance: <call> failed" and makes no further gh
+#             call (FIX203);
 #   mutants   copies of the script with the reopen removed, the unticked
 #             test removed, the dropped reason not required and the state
-#             check removed must each fail a case.
+#             check removed must each fail a case, and so must copies with
+#             the title rule or a part of it removed (FIX351), and one copy
+#             per gh status check with that check dropped (FIX203); copies of
+#             card-acceptance-pr.yml with the step or an event type
+#             removed, a concurrency group back, or the job made skippable
+#             must each be refused;
+#   yaml      card-acceptance.yml as macOS's ruby and its yaml parse it,
+#             the way tests/check-workflow-pins.sh does: no job and no step
+#             has an "if", and no job has "needs", so a close by anyone is
+#             checked (TASK286); the top-level concurrency group is card-
+#             close-labels.yml's name, "-" and the issue number, with
+#             cancel-in-progress: false, written as that literal line, and
+#             no job has its own; copies of the workflow with a job "if"
+#             (the actor condition, the sender condition, false), a step
+#             "if", "needs", a job concurrency, cancel-in-progress true or
+#             no, and the group renamed must each fail with their own
+#             refusal.
 #
-# Needs sh, awk, sed, grep and sort only (no network, no gh, no YAML).
+# Needs sh, awk, sed, grep, sort and ruby with its yaml library (no
+# network, no gh). No ruby, or a yaml that cannot load, fails the check.
 # Usage: tests/check-card-acceptance.sh
 set -eu
 CDPATH='' cd "$(dirname "$0")/.."
@@ -157,11 +195,101 @@ Nothing to accept.' || r=1
 parse_cases "$script" || true
 
 # usage errors
-for args in "" "check" "check $tmp/none" "refs" "closed 1" "pr" "nope x"; do
+for args in "" "title" "title $tmp/none" "check" "check $tmp/none" "refs" "closed 1" "pr" "nope x"; do
 	rc=0
 	# shellcheck disable=SC2086 # the words are the arguments
 	sh "$script" $args > /dev/null 2>&1 || rc=$?
 	[ "$rc" = 2 ] || bad "usage: '$args' exits $rc, want 2"
+done
+
+# ── title ───────────────────────────────────────────────────────────────
+# texpect SCRIPT RC TITLE: the title mode on TITLE exits RC.
+texpect()
+{
+	printf '%s\n' "$3" > "$tmp/title"
+	rc=0
+	sh "$1" title "$tmp/title" > "$tmp/out" 2>&1 || rc=$?
+	if [ "$rc" != "$2" ]; then
+		[ "$1" = "$script" ] && bad "title: '$3': exit $rc, want $2"
+		return 1
+	fi
+	return 0
+}
+title_cases()
+{
+	s=$1 r=0
+	while IFS= read -r t; do
+		texpect "$s" 1 "$t" || r=1
+	done <<'EOF'
+FIX59: swarm lane
+ARCH20261204: Swarm Lane
+FIX59: SWARM LANE.
+  FIX59:   swarm   lane .
+FIX59: "swarm-lane"
+FIX59:swarm lane
+FIX59 swarm lane
+FIX59 — swarm lane
+FIX1, FIX2: swarm lane
+TASK258 slice 2: swarm lane
+TASK258 slice 2: Swarm Lane.
+DOCS-regen-README-22fb7237: swarm lane
+TASK1: work in progress
+ARCH: swarm lane
+docs: Work in progress.
+FIX59-swarm lane
+FIX59 slice 2 - swarm lane
+FIX59: 12345678901234
+FIX59: éééééééééééééé
+FIX59 — fix it
+FIX1, TASK200: fix it
+FIX59:
+FIX59
+EOF
+	texpect "$s" 1 "$(printf 'FIX59:\302\240swarm\tlane\302\240')" || r=1
+	texpect "$s" 1 '' || r=1
+	while IFS= read -r t; do
+		texpect "$s" 0 "$t" || r=1
+	done <<'EOF'
+FIX59: 123456789012345
+FIX59: ééééééééééééééé
+TASK27: pin harness, closing pass
+TASK54 — G-buffer in ref_metal and a lighting resolve: RT2
+FIX261, FIX289: on a VM the leaks(1) run is skipped
+TASK258 slice 2: the native grant primitive
+FIX351: a pull request titled "swarm lane" is refused
+FIX351: refuse the title swarm lane
+TASK1: the stock phrase: swarm lane
+ARCH: swarm lanes are drawn on the board
+Refuse a stock title: swarm lane
+swarm lane
+README: typo
+docs: typo
+Fix typo
+SDL3 to 3.4.2
+EOF
+	return $r
+}
+title_cases "$script" || true
+# What a refusal prints: shell syntax is not run, and no line of it is a
+# workflow command ("::" first on a line, "##[" anywhere) or holds a byte
+# outside printable ASCII.
+texpect "$script" 0 'FIX1: $(touch '"$tmp"'/pwn) `touch '"$tmp"'/pwn`' || true
+cp "$script" "$tmp/title.sh"
+for t in 'FIX1: $(>pwn)' 'FIX1: `>pwn`' 'FIX1: ;>pwn'; do
+	printf '%s\n' "$t" > "$tmp/title"
+	rc=0
+	(cd "${tmp:?}" && sh ./title.sh title title) > "$tmp/out" 2>&1 || rc=$?
+	[ "$rc" = 1 ] || bad "title: '$t': exit $rc, want 1"
+done
+[ ! -e "$tmp/pwn" ] || bad "title: text from a title was run"
+for t in '\r\n::error::x\033[1m' '\n##[error]\342\200\256'; do
+	# shellcheck disable=SC2059 # the format is the text above
+	texpect "$script" 1 "$(printf "FIX1:$t")" || true
+	grep -q 'It reads: FIX1: .*error' "$tmp/out" || bad "title: a refusal does not show the title"
+	if grep -v '^card-acceptance: ' "$tmp/out" || grep -q '::\|##\[' "$tmp/out" ||
+		tr -d '\n\040-\176' < "$tmp/out" | grep -q .; then
+		bad "title: a refusal prints a workflow command or a control character: $(tr -cd '\n\040-\176' < "$tmp/out")"
+	fi
 done
 
 # ── refs ────────────────────────────────────────────────────────────────
@@ -182,8 +310,29 @@ want='1 2 3 4 5 6 8 12 '
 mkdir "$tmp/bin" "$tmp/srv"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/bin/sh
-# Serves $SRV/<n>/{state,body,labels,pr}; logs every call to $SRV/log.
+# Serves $SRV/<n>/{state,body,labels,pr,title}; a pull request with no title
+# file is one gh cannot read (its error goes to stdout, as gh prints it). Logs every call to $SRV/log.
 printf '%s\n' "$*" >> "$SRV/log"
+# FAIL, a glob over the arguments: the FAILN-th call that matches it fails as
+# gh does on a rate limit or a 5xx: the error's JSON on stdout, status 1. A
+# paged read fails on a later page: gh has printed the first page by then.
+if [ -n "${FAIL:-}" ]; then
+	# shellcheck disable=SC2254 # FAIL is a glob on purpose
+	case "$*" in
+	$FAIL)
+		k=$(cat "$SRV/failn" 2>/dev/null || echo 0)
+		k=$((k + 1))
+		echo "$k" > "$SRV/failn"
+		if [ "$k" -eq "$FAILN" ]; then
+			n=${3%/labels}
+			[ "$2" != --paginate ] || head -n 1 "$SRV/${n##*/}/labels"
+			echo '{"message":"Server Error"}'
+			echo 'gh: Server Error (HTTP 502)' >&2
+			exit 1
+		fi
+		;;
+	esac
+fi
 if [ ! -t 0 ] && [ -n "$(head -c 1 2>/dev/null)" ]; then
 	echo "stdin-read $*" >> "$SRV/log"
 fi
@@ -194,11 +343,23 @@ case "$1 $2" in
 	n=${path##*/}
 	case $path in
 	*/labels) n=${path%/labels}; n=${n##*/}; cat "$SRV/$n/labels" 2>/dev/null; exit 0 ;;
-	*/pulls/*) cat "$SRV/$n/pr"; exit 0 ;;
+	*/pulls/*)
+		case "$*" in
+		*'--jq .title'*)
+			[ -f "$SRV/$n/title" ] || { echo '{"message":"Not Found"}'; exit 1; }
+			cat "$SRV/$n/title" ;;
+		*'--jq .body'*) cat "$SRV/$n/pr" ;;
+		*) echo "unexpected api call" >&2; exit 1 ;;
+		esac
+		exit 0 ;;
 	esac
 	case "$*" in
 	*'--jq .state'*) cat "$SRV/$n/state" ;;
-	*has*) if [ -e "$SRV/$n/is-pr" ]; then echo true; else echo false; fi ;;
+	*has*)
+		if [ -e "$SRV/$n/has" ]; then cat "$SRV/$n/has"
+		elif [ -e "$SRV/$n/is-pr" ]; then echo true
+		else echo false
+		fi ;;
 	*'.body'*) cat "$SRV/$n/body" ;;
 	*) echo "unexpected api call" >&2; exit 1 ;;
 	esac
@@ -239,19 +400,25 @@ serve 4 closed "" "$open_body"
 serve 5 closed state:promoted,state:done "$open_body"
 serve 6 closed state:done "$open_body"
 touch "$tmp/srv/6/is-pr"
+serve 7 closed state:review "$open_body"
+serve 8 closed state:done "$done_body"
+echo 'HTTP 200 but not a boolean' > "$tmp/srv/8/has"
+serve 9 closed state:done,state:promoted "$open_body"
 
 # run SCRIPT MODE ARGS...: run the script's mode against the stub; sets rc.
 run()
 {
 	s=$1
 	shift
-	rm -f "$tmp/srv/log" "$tmp/srv/comment"
+	rm -f "$tmp/srv/log" "$tmp/srv/comment" "$tmp/srv/failn"
 	: > "$tmp/srv/log"
 	rc=0
-	PATH="$tmp/bin:$PATH" SRV="$tmp/srv" GH_REPO=o/r sh "$s" "$@" \
+	PATH="$tmp/bin:$PATH" SRV="$tmp/srv" GH_REPO=o/r \
+		FAIL="$fail_glob" FAILN="$fail_n" sh "$s" "$@" \
 		> "$tmp/out" 2>&1 < "$tmp/stdin" || rc=$?
 }
 echo 'stdin must not be read' > "$tmp/stdin"
+fail_glob='' fail_n=1
 logged() { grep -q -- "$1" "$tmp/srv/log"; }
 
 closed_cases()
@@ -293,6 +460,9 @@ closed_cases()
 closed_cases "$script" || true
 
 mkdir -p "$tmp/srv/50" "$tmp/srv/51" "$tmp/srv/52"
+for n in 50 51 52; do
+	echo 'FIX1: the change, in words' > "$tmp/srv/$n/title"
+done
 printf 'Closes #1\nFixes #2\n' > "$tmp/srv/50/pr"
 printf 'Closes #2, closes #4 and #6 fixes #6\n' > "$tmp/srv/51/pr"
 printf 'No closing keyword: #1\n' > "$tmp/srv/52/pr"
@@ -306,6 +476,92 @@ run "$script" pr 52
 [ "$rc" = 0 ] || bad "pr: closes nothing: exit $rc"
 logged '^issue ' && bad "pr: an issue was edited"
 
+# pr_cases SCRIPT: the title rule in the pr mode. prcase RC PR WANT: pull
+# request PR exits RC and prints a line that holds WANT.
+prcase()
+{
+	run "$s" pr "$2"
+	if [ "$rc" != "$1" ] || ! grep -q -- "$3" "$tmp/out" || logged '^stdin-read'; then
+		[ "$s" = "$script" ] && bad "pr: $2: exit $rc, want $1 and '$3': $(tr '\n' '|' < "$tmp/out")"
+		r=1
+	fi
+}
+pr_cases()
+{
+	s=$1 r=0
+	prcase 0 51 '^#2: every acceptance criterion has a verdict'
+	prcase 0 52 'closes no issue'
+	prcase 1 53 'the title is refused: "swarm lane" is a stock phrase'
+	prcase 1 54 'the title is refused: it has 3 characters'
+	prcase 1 55 'the title is refused: "swarm lane" is a stock phrase'
+	prcase 1 55 '^#1: acceptance criteria with no verdict'
+	prcase 1 56 'cannot read the title of pull request 56'
+	prcase 1 57 'cannot read the title of pull request 57'
+	return $r
+}
+# served PR TITLE BODY
+served()
+{
+	mkdir -p "$tmp/srv/$1"
+	printf '%s\n' "$2" > "$tmp/srv/$1/title"
+	printf '%s\n' "$3" > "$tmp/srv/$1/pr"
+}
+served 53 'FIX2: swarm lane' 'Closes #2'
+served 54 'FIX2: fix' 'closes nothing'
+served 55 'FIX1: swarm lane' 'Closes #1'
+served 56 x 'Closes #2'
+rm -f "$tmp/srv/56/title"
+served 57 '' 'Closes #2'
+pr_cases "$script" || true
+
+# ── failure matrix ──────────────────────────────────────────────────────
+# Each gh call fails in turn, in both modes (FIX203, AR-01): the mode must
+# exit non-zero, print the one line "card-acceptance: <name> failed", and make
+# no further gh call, so a failed read edits no card. Rows: ARGS|GLOB|N|NAME,
+# the N-th gh call matching GLOB fails (0: none; GLOB is still the last call).
+# The first page of card 9's labels does not hold its state:promoted. The
+# title read of the pr mode has its own line: pr_cases, 56. A mutant stops at
+# the first row that refuses it.
+fail_cases()
+{
+	s=$1 r=0
+	while IFS='|' read -r args fail_glob fail_n want; do
+		# shellcheck disable=SC2086 # the words are the arguments
+		run "$s" $args
+		last=$(tail -n 1 "$tmp/srv/log")
+		# shellcheck disable=SC2254 # a glob on purpose
+		case $last in
+		$fail_glob) last= ;;
+		esac
+		if [ "$rc" = 0 ] || [ -n "$last" ] || ! grep -Fxq "card-acceptance: $want failed" "$tmp/out"; then
+			r=1
+			[ "$s" = "$script" ] || break
+			bad "failure: $args, call '$fail_glob' #$fail_n: exit $rc${last:+, went on to '$last'}, $(tr '\n' '|' < "$tmp/out")"
+		fi
+	done <<'ROWS'
+closed 2 completed|*--jq .state*|1|the state read of #2
+closed 2 completed|*has(*|1|the issue read of #2
+closed 2 completed|*issues/2 --jq .body*|1|the body read of #2
+closed 2 completed|*/labels*|1|the labels read of #2
+closed 9 completed|*/labels*|1|the labels read of #9
+closed 7 completed|issue comment*|1|the comment on #7
+closed 7 completed|issue reopen*|1|the reopen of #7
+closed 7 completed|issue edit*--add-label*|1|the state:review label on #7
+closed 7 completed|*/labels*|2|the labels re-read of #7
+closed 1 completed|issue edit*--remove-label*|1|the removal of state:done from #1
+pr 51|*pulls/51 --jq .body*|1|the body read of pull request 51
+pr 51|*has(*|1|the issue read of #2
+pr 51|*issues/2 --jq .body*|1|the body read of #2
+pr 51|*/labels*|1|the labels read of #2
+pr 51|*has(*|2|the issue read of #4
+pr 51|*/labels*|2|the labels read of #4
+closed 8 completed|*has(*|0|the issue read of #8 (neither true nor false)
+ROWS
+	fail_glob='' fail_n=1
+	return $r
+}
+fail_cases "$script" || true
+
 # ── workflow ────────────────────────────────────────────────────────────
 # lines FILE: the file without comment lines.
 lines() { grep -v '^[[:space:]]*#' "$1"; }
@@ -313,11 +569,47 @@ has() { lines "$1" | grep -Fxq -- "$2" || bad "workflow: $1 lacks the line '$2'"
 has "$wf" 'on:'
 has "$wf" '  issues:'
 has "$wf" '    types: [closed]'
-has "$wf" "    if: github.actor == github.repository_owner"
 has "$wf" '        scripts/card-acceptance.sh closed "$N" "$REASON"'
-has "$wfpr" '  pull_request:'
-has "$wfpr" '    types: [opened, edited, synchronize, reopened]'
-has "$wfpr" '        scripts/card-acceptance.sh pr "$N"'
+# The pull-request workflow, whole: what is not in this text is refused.
+cat > "$tmp/wfpr_want" <<'EOF'
+name: Card acceptance (pull request)
+run-name: card-acceptance-pr
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+permissions: {}
+jobs:
+  acceptance:
+    name: Acceptance verdicts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+    - name: Check out repository code
+      uses: actions/checkout@PIN
+      with:
+        persist-credentials: false
+    - name: Check the title and the verdicts
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        N: ${{ github.event.pull_request.number }}
+      shell: sh
+      run: |
+        scripts/card-acceptance.sh pr "$N"
+EOF
+# lintpr FILE: FILE is that text, comment lines and the checkout's pin (which
+# tests/check-workflow-pins.sh holds) aside; prints the difference.
+lintpr()
+{
+	lines "$1" | sed 's/^\(      uses: actions\/checkout@\)[0-9a-f]\{40\}\( # v[0-9.]*\)\{0,1\}$/\1PIN/' |
+		diff "$tmp/wfpr_want" -
+}
+lintpr "$wfpr" > "$tmp/out" ||
+	bad "workflow: $wfpr is not the text this check expects (< expected, > found): $(tr '\n' '|' < "$tmp/out")"
 for f in "$wf" "$wfpr"; do
 	has "$f" 'permissions: {}'
 	has "$f" '      contents: read'
@@ -341,9 +633,98 @@ lines "$wfcl" | grep -Fxq '  group: ${{ github.workflow }}-${{ github.event.issu
 	bad "workflow: $wfcl's concurrency group is not the one this check expects"
 has "$wf" "  group: $cl_name-\${{ github.event.issue.number }}"
 
+# ── yaml ────────────────────────────────────────────────────────────────
+# The acceptance workflow as ruby's yaml (Psych) reads it, so a condition
+# is found whatever its quoting or layout. ARGV: the workflow file. It
+# prints a line for each refusal and exits 1 when it printed one, 3 when
+# yaml cannot be loaded.
+yaml_prog='
+ME = "check-card-acceptance"
+begin
+  require "yaml"
+rescue LoadError
+  puts ME + ": ruby cannot load its yaml library; nothing was checked"
+  exit 3
+end
+file = ARGV[0]
+group = ARGV[1]
+$bad = false
+def refuse(file, why)
+  puts "yaml: " + file + ": " + why
+  $bad = true
+end
+doc = YAML.safe_load(File.read(file), aliases: false)
+unless doc.is_a?(Hash) && doc["jobs"].is_a?(Hash)
+  refuse(file, "no jobs map")
+  exit 1
+end
+# The documented policy: the group of card-close-labels.yml for the same
+# issue, and a run that waits rather than cancels.
+cc = doc["concurrency"]
+if !cc.is_a?(Hash)
+  refuse(file, "no top-level concurrency map")
+else
+  refuse(file, "concurrency group is not " + group) unless cc["group"] == group
+  refuse(file, "cancel-in-progress is not false") unless cc["cancel-in-progress"] == false
+end
+# The text too: this yaml is 1.1, which reads "no" or "off" as false, and
+# the one cancel-in-progress line must be the literal the policy names.
+cip = File.readlines(file).map(&:chomp).grep(/^\s*cancel-in-progress\s*:/)
+unless cip == ["  cancel-in-progress: false"]
+  refuse(file, "cancel-in-progress is not written as the one line \"  cancel-in-progress: false\"")
+end
+doc["jobs"].each do |name, job|
+  unless job.is_a?(Hash)
+    refuse(file, "job " + name.to_s + " is not a map")
+    next
+  end
+  refuse(file, "job " + name.to_s + " has its own concurrency") if job.key?("concurrency")
+  # A skipped job or step counts as passing, so no condition of any kind
+  # may stand between a close and the check (TASK286), as for
+  # card-acceptance-pr.yml.
+  skip = "; a skipped job counts as passing, so every close must be checked"
+  refuse(file, "job " + name.to_s + " has an if" + skip) if job.key?("if")
+  refuse(file, "job " + name.to_s + " has needs" + skip) if job.key?("needs")
+  steps = job["steps"].is_a?(Array) ? job["steps"] : []
+  steps.each_with_index do |st, i|
+    if st.is_a?(Hash) && st.key?("if")
+      refuse(file, "job " + name.to_s + " step " + i.to_s + " has an if" + skip)
+    end
+  end
+end
+exit($bad ? 1 : 0)
+'
+# wf_yaml FILE: the refusals for the acceptance workflow FILE on stdout;
+# returns non-zero when there is one or when the parse cannot run.
+wf_yaml()
+{
+	if ! command -v ruby > /dev/null 2>&1; then
+		echo "$me: no ruby on PATH (its yaml parses the workflow); nothing was checked"
+		return 1
+	fi
+	_s=0
+	ruby --disable-gems -e "$yaml_prog" -- "$1" "$cl_name-\${{ github.event.issue.number }}" \
+		> "$tmp/yaml.raw" 2>&1 || _s=$?
+	cat "$tmp/yaml.raw"
+	if [ "$_s" -ne 0 ] && [ ! -s "$tmp/yaml.raw" ]; then
+		echo "$me: ruby failed (status $_s); the workflow was not checked"
+	fi
+	return "$_s"
+}
+# yaml_cases FILE: 0 when FILE passes; reports only for the real workflow.
+yaml_cases()
+{
+	if ! wf_yaml "$1" > "$tmp/yaml.out" 2>&1; then
+		[ "$1" = "$wf" ] && bad "$(tr '\n' '|' < "$tmp/yaml.out")"
+		return 1
+	fi
+	return 0
+}
+yaml_cases "$wf" || true
+
 # ── mutants ─────────────────────────────────────────────────────────────
 # mutant TAG SED-EXPR CASES: a copy of the script edited by SED-EXPR must
-# fail CASES (parse_cases or closed_cases).
+# fail CASES (parse_cases, closed_cases, title_cases or pr_cases).
 mutant()
 {
 	sed "$2" "$script" > "$tmp/mutant.sh"
@@ -360,6 +741,104 @@ mutant no-unticked 's/if (ticked) return 1/return 1/' parse_cases
 mutant no-dropped-reason 's|dropped:\[ \\t\]\*\[^ \\t\]|dropped:|' parse_cases
 mutant no-state-check 's/\[ "\$st" = closed \] ||/true ||/' closed_cases
 mutant no-fence '/^	\/\^\[ \\t\]\*(```|~~~)\/ {$/,/^	}$/d' parse_cases
+mutant no-stock "s/^stock=.*/stock='no such phrase'/" title_cases
+mutant stock-case 's/^		s = tolower(s)$//' title_cases
+mutant stock-after-colon 's/words(after) == phrase\[i\] || //' title_cases
+mutant stock-after-word-only-id 's/(!ids \&\& t !~ [^)]*)/!ids/' title_cases
+mutant stock-after-any-words 's/ || (!ids \&\& t !~ [^)]*)//' title_cases
+mutant stock-any-joint 's/"^\[a-z\]+\[0-9\]+( slice \[0-9\]+)? "/"^$"/' title_cases
+mutant stock-joint-no-slice 's/( slice \[0-9\]+)?//' title_cases
+mutant min-lower 's/^title_min=15$/title_min=14/' title_cases
+mutant min-higher 's/^title_min=15$/title_min=16/' title_cases
+mutant bytes-counted "s/ | tr -d '.200-.277'//" title_cases
+mutant id-first-of-list 's/^			if (rest !~ .*) break$/			break/' title_cases
+mutant id-not-needed 's/^		if (!ids) exit 0$//' title_cases
+mutant pr-no-title 's/^	title "$tmp\/title" || badtitle=1$//' pr_cases
+mutant pr-title-lost-no-card 's/exit "$badtitle"; }/exit 0; }/' pr_cases
+mutant pr-title-lost-cards 's/^	exit "$badtitle"$/	exit 0/' pr_cases
+mutant pr-title-read-fails-open '/cannot read the title/{n;s/exit 1/exit 0/;}' pr_cases
+
+# wmutant TAG SED-EXPR: a copy of the pull-request workflow edited by
+# SED-EXPR must be refused.
+wmutant()
+{
+	sed "$2" "$wfpr" > "$tmp/mutant.yml"
+	if cmp -s "$wfpr" "$tmp/mutant.yml"; then
+		bad "mutant $1: the edit changed nothing"
+	elif lintpr "$tmp/mutant.yml" > /dev/null; then
+		bad "mutant $1: not caught"
+	fi
+}
+# addline REGEX LINE...: a sed expression that puts LINEs before REGEX's line.
+addline()
+{
+	printf '/%s/i\\\n' "$1"
+	shift
+	while [ $# -gt 1 ]; do printf '%s\\\n' "$1"; shift; done
+	printf '%s\n' "$1"
+}
+wmutant step-removed '/- name: Check the title/,$d'
+wmutant run-ignored 's/ pr "$N"$/ pr "$N" || true/'
+wmutant run-commented 's/^        scripts/        # scripts/'
+wmutant no-opened 's/\[opened, /[/'
+wmutant no-edited 's/ edited,//'
+wmutant no-synchronize 's/ synchronize,//'
+wmutant renamed 's/name: Acceptance verdicts/name: Verdicts/'
+wmutant cancels "$(addline '^jobs:' 'concurrency:' '  group: pr-${{ github.event.pull_request.number }}' '  cancel-in-progress: true')"
+wmutant cancels-pending "$(addline '^jobs:' 'concurrency:' '  group: pr-${{ github.event.pull_request.number }}' '  cancel-in-progress: false')"
+wmutant cancels-in-job "$(addline '^    steps:' '    concurrency: acceptance')"
+wmutant job-skipped "$(addline '^    steps:' "    if: github.event.action != 'edited'")"
+wmutant step-forgiven "$(addline '^      shell: sh' '      continue-on-error: true')"
+wmutant paths-filter "$(addline '^permissions: ' '    paths-ignore: [docs/**]')"
+
+# wf_mutant TAG SED-EXPR TEXT: a copy of the acceptance workflow edited by
+# SED-EXPR must fail yaml_cases with the refusal TEXT, so a mutant that
+# breaks the yaml, or is refused for another reason, is not counted as
+# caught.
+wf_mutant()
+{
+	sed "$2" "$wf" > "$tmp/mutant.yml"
+	if cmp -s "$wf" "$tmp/mutant.yml"; then
+		bad "mutant $1: the edit changed nothing"
+		return
+	fi
+	if yaml_cases "$tmp/mutant.yml"; then
+		bad "mutant $1: not caught"
+	elif ! grep -Fq -- "$3" "$tmp/yaml.out"; then
+		bad "mutant $1: refused, but not with '$3': $(tr '\n' '|' < "$tmp/yaml.out")"
+	fi
+}
+wf_mutant actor-condition 's/^    timeout-minutes: 5$/    if: github.actor == github.repository_owner/' \
+	'job acceptance has an if'
+wf_mutant sender-condition "$(addline '^    timeout-minutes: 5$' '    if: github.event.sender.login == github.repository_owner')" \
+	'job acceptance has an if'
+wf_mutant if-false "$(addline '^    timeout-minutes: 5$' '    if: false')" \
+	'job acceptance has an if'
+wf_mutant step-condition "$(addline '^      shell: sh$' '      if: always()')" \
+	'job acceptance step 1 has an if'
+wf_mutant job-needs "$(addline '^    timeout-minutes: 5$' '    needs: [other]')" \
+	'job acceptance has needs'
+wf_mutant job-concurrency "$(addline '^    steps:$' '    concurrency: x')" \
+	'job acceptance has its own concurrency'
+wf_mutant cancel-in-progress 's/^  cancel-in-progress: false$/  cancel-in-progress: true/' \
+	'cancel-in-progress is not false'
+wf_mutant cancel-in-progress-no 's/^  cancel-in-progress: false$/  cancel-in-progress: no/' \
+	'cancel-in-progress is not written'
+wf_mutant group-renamed 's/^  group: Card close labels-/  group: Card acceptance-/' \
+	'concurrency group is not'
+# One per gh status check (FIX203): "|| fail" becomes "|| true".
+mutant no-pr-read-status 's/fail "the body read of pull request/true "/' fail_cases
+mutant no-state-read-status 's/fail "the state read/true "/' fail_cases
+mutant no-issue-read-status 's/fail "the issue read of #\$1"$/true/' fail_cases
+mutant no-issue-read-shape 's/^	true) return 1 ;;$/	*) return 1 ;;/' fail_cases
+mutant no-body-read-status 's/fail "the body read of #/true "/' fail_cases
+mutant no-labels-read-status 's/fail "the labels read/true "/' fail_cases
+mutant no-labels-reread-status 's/fail "the labels re-read/true "/' fail_cases
+mutant no-comment-status 's/fail "the comment on/true "/' fail_cases
+mutant no-reopen-status 's/fail "the reopen of/true "/' fail_cases
+mutant no-review-label-status 's/fail "the state:review label/true "/' fail_cases
+mutant no-removal-status 's/fail "the removal of/true "/' fail_cases
+mutant no-title-read-status 's/^	if ! gh api \(.*\) ||$/	if ! { gh api \1 || true; } ||/' pr_cases
 
 if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails failure(s)" >&2

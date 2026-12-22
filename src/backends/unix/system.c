@@ -73,6 +73,30 @@ extern FILE	*logfile;
 char cfgdir[MAX_OSPATH] = CFGDIRNAME;
 static qboolean user_cfgdir = false;
 
+#if defined(USE_SANITIZER) && defined(__APPLE__)
+/*
+ * The sanitizers' defaults. To name the frames of a report their runtime
+ * starts atos on this process, which waits for ever where Developer mode
+ * is off, the default on a Mac. ASAN_OPTIONS=symbolize=1 asks for it
+ * (UBSAN_OPTIONS=symbolize=1 in a build with UBSAN=1 alone).
+ * The runtime is a library, so it finds them only when they are exported.
+ */
+__attribute__((visibility("default"))) const char *__asan_default_options(void);
+__attribute__((visibility("default"))) const char *__ubsan_default_options(void);
+
+const char *
+__asan_default_options(void)
+{
+	return "symbolize=0";
+}
+
+const char *
+__ubsan_default_options(void)
+{
+	return "symbolize=0";
+}
+#endif
+
 /* ================================================================ */
 
 void setCustomCfgDir(const char* dir)
@@ -568,6 +592,7 @@ Sys_GetGameAPI(void *parms)
 
 	while (1)
 	{
+		struct stat st;
 		FILE *fp;
 
 		path = FS_NextPath(path);
@@ -577,7 +602,22 @@ Sys_GetGameAPI(void *parms)
 			return NULL;     /* couldn't find one anywhere */
 		}
 
+		/* FS_NextPath starts with the write directory, which is in
+		   the search path as well: look into it once */
+		if ((path != FS_Gamedir()) && !strcmp(path, FS_Gamedir()))
+		{
+			continue;
+		}
+
 		snprintf(name, MAX_OSPATH, "%s/%s", path, gamename);
+
+		/* only a regular file, or a link to one, can be the library:
+		   fopen() takes a directory and waits on a fifo (FIX264) */
+		if ((stat(name, &st) == 0) && !S_ISREG(st.st_mode))
+		{
+			Com_Printf("Skipping %s: not a regular file\n", name);
+			continue;
+		}
 
 		/* skip it if it just doesn't exist */
 		fp = fopen(name, "rb");
@@ -818,10 +858,22 @@ Sys_MissingDataMessage(const char *dir, char *out, size_t len)
 		"folder of Quake II into the Documents/baseq2 folder of this "
 		"app with simctl, then start the game again.");
 #else
-	Com_sprintf(out, len,
-		"Quake II needs its game data. Copy pak0.pak from the baseq2 "
-		"folder of Quake II into Files > On My iPhone (or iPad) > "
-		"Quake II > baseq2, then start the game again.");
+	if (sys_sandbox_home)
+	{
+		Com_sprintf(out, len,
+			"Quake II needs its game data. Copy pak0.pak from the baseq2 "
+			"folder of Quake II into Files > On My iPhone (or iPad) > "
+			"Quake II > baseq2, then start the game again.");
+	}
+	else
+	{
+		/* macOS, where the player chooses a folder (VID_AskDataDir). */
+		Com_sprintf(out, len,
+			"Quake II needs its game data: the file pak0.pak in a folder "
+			"named baseq2. Choose the folder that baseq2 is in. "
+			"Choose a folder that holds only Quake II, because the game "
+			"can load any folder in it as a mod, and a mod runs code.");
+	}
 #endif
 
 	if (Sys_PakCaseMismatch(dir, wrong, sizeof(wrong)))
@@ -897,6 +949,15 @@ Sys_GetHomeDir()
 		if (datahome) {
 			Com_sprintf(dir, MAX_OSPATH, "%s/%s/", datahome, cfgdir);
 		} else {
+#ifdef __APPLE__
+			/* A new macOS account has no ~/.local/share either. Sys_Mkdir
+			   below makes the last directory only, and says so when one
+			   above it is missing. */
+			Com_sprintf(dir, MAX_OSPATH, "%s/.local", home);
+			(void)mkdir(dir, 0755);
+			Com_sprintf(dir, MAX_OSPATH, "%s/.local/share", home);
+			(void)mkdir(dir, 0755);
+#endif
 			Com_sprintf(dir, MAX_OSPATH, "%s/.local/share/%s/", home, cfgdir);
 		}
 #endif
