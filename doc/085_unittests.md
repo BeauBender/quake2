@@ -99,8 +99,7 @@ The fields, in this order:
   failed without naming a check, for example when it refused its
   arguments), `HDR GPU probe` (every check passed, but this Mac's GPU traces
   rays and the probe did not run whole: it did not run, or it ran without its
-  render stage on a GPU that has one, or without that stage's 8 fallback
-  cases) or `tests/metal/rt_device.m` (the GPU
+  render stage on a GPU that has one) or `tests/metal/rt_device.m` (the GPU
   gave no answer to that question). Empty on a pass. On a signal, the checks
   that had failed before it, if any.
 - `selection`: the selection lines the gate printed (`every check runs:

@@ -5404,6 +5404,8 @@ EOF
 # hl_note <"ran: ...", "ran ..." or "skipped: <why>">: what became of the probe, for the gate
 # (scripts/test.sh, FIX438), which on a GPU that traces rays passes on a line that starts "ran:" alone
 hl_note() { [ ! -f "${GATE_HDR_PROBE:-}" ] || printf '%s\n' "$1" > "$GATE_HDR_PROBE"; }
+# the note's own words for a probe without its fallback cases: that path needs a broken probe to run (FIX379)
+grep -qx '[[:space:]]*hl_ran="ran without its fallback cases"' tests/check-ref-metal.sh || bad "the gate's note for a probe without its fallback cases is gone (FIX379)"
 hlprobe="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
