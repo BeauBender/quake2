@@ -1918,10 +1918,13 @@ IN_Update(void)
 						IN_GYRO_ResetSamples();
 						IN_GYRO_UpdateCalibration(
 							accel_cal + GYRO_DEFAULT_ACCEL, gyro_cal);
+						// the player asked for it, whatever line runs when it ends
+						const cbufline_t line = Cbuf_BeginKey();
 						Cvar_SetValueByPlayer("gyro_calibration_a", accel_cal);
 						Cvar_SetValueByPlayer("gyro_calibration_x", gyro_cal[0]);
 						Cvar_SetValueByPlayer("gyro_calibration_y", gyro_cal[1]);
 						Cvar_SetValueByPlayer("gyro_calibration_z", gyro_cal[2]);
+						Cbuf_EndKey(line);
 						Com_Printf("Calibration results:\n A=%f X=%f Y=%f Z=%f\n",
 							gyro_calibration_a->value, gyro_calibration_x->value,
 							gyro_calibration_y->value, gyro_calibration_z->value);
