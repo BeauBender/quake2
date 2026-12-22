@@ -34,7 +34,8 @@ The image's default is Xcode 16.4. With it the build stops at `VTSuperResolution
 `src/client/cl_upscale_vt.m`, a class of the macOS 26 SDK (run 51105158628). The step `Xcode`, right after the
 checkout of each macOS job, runs `.github/scripts/macos-xcode.sh`. On macOS 15 it sets `DEVELOPER_DIR` to
 Xcode 26.3 for the later steps, or fails with one line that names the missing Xcode and those the image has. On
-any other image it chooses nothing. On both it prints the image, the Xcode and the SDK.
+any other image it chooses nothing. On both it prints the image, the Xcode and the SDK, and fails when it cannot read the
+Xcode or the SDK.
 
 To move it forward when the image drops 26.3:
 
@@ -48,17 +49,45 @@ GitHub ends the image itself: deprecation from 2 August 2027, no support after 2
 ([notice](https://github.com/actions/runner-images/issues/15456)). The next second image is then a new label in the
 three `runs-on:` lines and in `RUNS` of `tests/check-ci-map.sh` and `tests/check-ci-parity.sh`, and a new `15.*)` in the script.
 
+## An even attempt proves less
+
+A check can leave a part out because of macOS 15 or its Xcode and still end ok, so a real defect can be red on attempt 1
+and green on attempt 2. Found in the text of the checks:
+
+- **macOS 15:** `tests/check-upscale-vt.sh` (group `fast`) runs the fake cases of `tests/metal/upscale_vt_test.m`, and
+  their mutants, on macOS 26 or later only. On macOS 15 it prints "the fake cases skipped: the backend needs macOS 26".
+  Two other runs still cover them: the full gate that every merge needs, on a Mac with macOS 26 or later, and the
+  nightly run, a first attempt. **The rule: a pull request that changes `src/client/cl_upscale_vt.m`,
+  `tests/metal/upscale_vt_test.m` or `tests/check-upscale-vt.sh` needs a pass of `invariants_macos (fast)` on an odd
+  attempt.** After a pass on an even one, re-run that job alone.
+- **No Metal compiler:** three checks then leave a build out. That the image has the compiler for Xcode 26.3 is not
+  shown yet; the log of the job shows it:
+
+  | Check | Group | Left out | Built |
+  | --- | --- | --- | --- |
+  | `check-ref-metal.sh` | `fast` | `build skipped: no Metal compiler` | `ref_metal built` |
+  | `check-metal-shim.sh` | `fast` | `build skipped: no Metal compiler` | `shim built` |
+  | `check-macos-app.sh` | `fast2` | `(b) skipped: no Metal compiler` | `shader library: yes` |
+
+- **An SDK before 27.0:** `check-tvos.sh` and `check-visionos.sh` (`fast2`) print "does not declare
+  kCGImageSourceAllowableTypes" and hold the type check alone; `check-image-decoder.sh` (`fast`) tests that one alone too.
+  This is no difference between the images: `macos-latest` has Xcode 26.6 with the 26.5 SDKs.
+
 ## What was measured
 
-macOS jobs of the last 45 runs that got no machine, by the hour they started (GitHub's own times):
+How long a macOS job of `macos.yml` waited for a machine, by the time it was queued (UTC; `created_at` and `started_at` of
+the API, each attempt of a job counted by itself):
 
-| 2026-12-22 | 04Z | 09Z | 12Z | 15Z |
-| --- | --- | --- | --- | --- |
-| no machine | 5 of 18 | 8 of 14 | 6 of 12 | 13 of 14 |
+| Queued | Jobs | Within 1 minute | 1 to 5 minutes | Later | Never |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-21, the whole day | 123 | 68 | 10 | 39 | 6 |
+| 2026-12-22, 00:00 to 06:00 | 77 | 19 | 4 | 38 | 16 |
+| 2026-12-22, 06:00 to 12:00 | 70 | 14 | 6 | 25 | 25 |
+| 2026-12-22, 12:00 to 18:00 | 69 | 4 | 3 | 9 | 53 |
 
-On 2026-12-21 nearly every job got one within seconds. GitHub's status page reported no incident. #1543 was held up
-with nothing wrong in it: in its run 51091851929 the job `fast2` was cancelled without a machine 8 times in a row,
-attempts 1 to 8, from 15:10 to 18:15 UTC on 2026-12-22.
+Five jobs that a newer push cancelled while they waited are left out. The numbers do not say why a job waited. GitHub's
+status page reported no incident. #1543 was held up with nothing wrong in it: in its run 51091851929 the job `fast2` was
+cancelled without a machine 10 times in a row, attempts 1 to 10, from 15:10 to 18:53 UTC on 2026-12-22.
 
 Jobs that asked for `macos-15` on a throwaway branch in the same hours, all of them (UTC; a job with no start had no
 machine and no step):
@@ -90,7 +119,7 @@ four did not. These are too few jobs for a rate, and they do not show that one i
 ## Tests
 
 `tests/check-ci-map.sh` holds the `runs-on:` line and the place of the step `Xcode` in every macOS job, and runs the
-script on stub tools: the named Xcode there and missing on macOS 15, and another macOS. Its mutants: the second image
+script on stub tools: the named Xcode there and missing on macOS 15, another macOS, and an `xcrun` that fails. Its mutants: the second image
 switched off and the step missing, each in each job; the images swapped; a third image; a larger runner; the step after
-the build; the step with an `if:`; and four of the script. `tests/check-ci-parity.sh` holds the `runs-on:` line of the
+the build; the step with an `if:`; and five of the script. `tests/check-ci-parity.sh` holds the `runs-on:` line of the
 two jobs that run the checks, with a mutant for each.
