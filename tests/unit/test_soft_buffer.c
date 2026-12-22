@@ -689,6 +689,7 @@ start_client(void)
 	Cvar_Set("viewsize", "90");
 	memset(&cl, 0, sizeof(cl));
 	memset(&cls, 0, sizeof(cls));
+	memset(&viddef, 0, sizeof(viddef));
 	con.initialized = true;
 	cls.state = ca_active;
 	cl.refresh_prepped = true;

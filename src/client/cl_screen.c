@@ -804,6 +804,18 @@ SCR_DirtyScreen(void)
 }
 
 /*
+ * The renderer has a new context (GLimp_InitGraphics), so nothing is in
+ * its frame buffers, and its palette is the game's: the next frames draw
+ * the whole border, and a cinematic sends its palette again.
+ */
+void
+SCR_ContextRebuilt(void)
+{
+	SCR_DirtyScreen();
+	cl.cinematicpalette_active = false;
+}
+
+/*
  * Clear any parts of the tiled background that were drawn on last frame
  */
 static void
