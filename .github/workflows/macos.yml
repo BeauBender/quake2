@@ -38,7 +38,19 @@ permissions: {}
 #                  that run; its own same_tree then finds the change that
 #                  nothing tested, and runs the suite.
 #   nightly        everything runs.
-# tests/check-ci-map.sh holds the needs: and if: lines below.
+# tests/check-ci-map.sh holds the needs:, if: and runs-on: lines below.
+# The image (PERF15, docs/runbook/PERF15.md): a macOS job asks for
+# macos-latest on an odd attempt of the run and for macos-15 on an even one,
+# so a re-run of a job that no runner took (PERF9, or a person's) asks where
+# there may be machines. An attempt is even when its last digit is: GitHub's
+# expressions have no modulo. The step Xcode chooses the Xcode on macos-15.
+# An even attempt proves less: before macOS 26 tests/check-upscale-vt.sh (group
+# fast) leaves out its fake cases and their mutants and still ends ok. The full
+# gate that every merge needs, on macOS 26 or later, always covers them; the
+# nightly run does so only when its fast job ran on macos-latest, since PERF9
+# re-runs a nightly run too. So a pull request that changes a file listed in
+# .claude/rules/upscale-vt.md needs a pass of invariants_macos (fast) on an odd
+# attempt.
 jobs:
   same_tree:
     # Writes run=false only when .github/scripts/ci-same-tree.sh finds that
@@ -109,7 +121,8 @@ jobs:
     # wait for the merge gate.
     needs: same_tree
     if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' }}
-    runs-on: macos-latest
+    # attempt 1, 3, 5: macos-latest; attempt 2, 4, 6: macos-15 (PERF15)
+    runs-on: ${{ (endsWith(github.run_attempt, '2') || endsWith(github.run_attempt, '4') || endsWith(github.run_attempt, '6') || endsWith(github.run_attempt, '8') || endsWith(github.run_attempt, '0')) && 'macos-15' || 'macos-latest' }}
     permissions:
       # actions/checkout reads the repository. upload-artifact uses the
       # runner's own artifact token, not this one.
@@ -122,6 +135,8 @@ jobs:
     steps:
     - name: Check out repository code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Xcode
+      run: sh .github/scripts/macos-xcode.sh
     - name: Build
       run: |
         # Public runners come with 3 CPUs.
@@ -208,7 +223,8 @@ jobs:
       matrix:
         group: [fast, fast2, ios]
       fail-fast: false # a failing group stops no other
-    runs-on: macos-latest
+    # attempt 1, 3, 5: macos-latest; attempt 2, 4, 6: macos-15 (PERF15)
+    runs-on: ${{ (endsWith(github.run_attempt, '2') || endsWith(github.run_attempt, '4') || endsWith(github.run_attempt, '6') || endsWith(github.run_attempt, '8') || endsWith(github.run_attempt, '0')) && 'macos-15' || 'macos-latest' }}
     permissions:
       # actions/checkout reads the repository.
       contents: read
@@ -221,6 +237,8 @@ jobs:
         fetch-depth: 0
         # The checks need no token after the checkout.
         persist-credentials: false
+    - name: Xcode
+      run: sh .github/scripts/macos-xcode.sh
     - name: Toolchain
       # The Xcode and SDK the checks run with: an older SDK builds the image
       # decoder without kCGImageSourceAllowableTypes (FIX138).
@@ -292,7 +310,8 @@ jobs:
     name: invariants_macos (harness)
     needs: [same_tree, gated, harness_select]
     if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}
-    runs-on: macos-latest
+    # attempt 1, 3, 5: macos-latest; attempt 2, 4, 6: macos-15 (PERF15)
+    runs-on: ${{ (endsWith(github.run_attempt, '2') || endsWith(github.run_attempt, '4') || endsWith(github.run_attempt, '6') || endsWith(github.run_attempt, '8') || endsWith(github.run_attempt, '0')) && 'macos-15' || 'macos-latest' }}
     permissions:
       # actions/checkout reads the repository.
       contents: read
@@ -305,6 +324,8 @@ jobs:
         fetch-depth: 0
         # The checks need no token after the checkout.
         persist-credentials: false
+    - name: Xcode
+      run: sh .github/scripts/macos-xcode.sh
     - name: Toolchain
       # The Xcode and SDK the checks run with: an older SDK builds the image
       # decoder without kCGImageSourceAllowableTypes (FIX138).
