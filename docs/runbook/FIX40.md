@@ -1,7 +1,7 @@
 # Renderer entry points: a picture with no area, a model name too long (FIX40)
 
 Card: FIX40 (#185), from the reviews of TASK44 and TASK81. It was written on FIX63's branch at
-`a64cab5e` (2026-12-02) and lands with FIX284 and FIX281 on `main` at `cf678409`; the last section,
+`a64cab5e` (2026-12-02) and lands with FIX284, FIX281 and FIX462 on `main` at `b97bd315`; the last section,
 "At the merged head", says what `main` did meanwhile and has the runs on the merged tree. Commit
 ids and line numbers before that section are of the old branch. Changed: `src/client/refresh/soft/sw_draw.c`,
 `src/client/refresh/soft/sw_model.c`, `src/client/refresh/gl1/gl1_model.c`,
@@ -137,11 +137,13 @@ frame differently from every later record.
 
 ## At the merged head
 
-`main` at `cf678409` is merged in. What it had done meanwhile, and what the merge decided:
+`main` at `cf678409` is merged in, and later `b97bd315`, which has the same `sw_draw.c`, `sw_model.c`,
+`gl1_model.c` and `gl3_model.c`. What `main` had done meanwhile, and what the merge decided:
 
 - **The character's horizontal bound** is on `main` as FIX63 (`e5880070`). Its text in `sw_draw.c` is
   the branch's own, so the branch adds nothing there, and `docs/runbook/FIX63.md` and its index row are
-  `main`'s.
+  `main`'s. FIX63 proved it with probes outside the tree, so this card adds the test:
+  `sw_draw_charscaled_is_clipped_at_the_left_and_right_edges`.
 - **The MD2 command stream** is validated on `main` (FIX280, `aa2e5e2f`), and so are a triangle's
   indices. The tests are `main`'s, in `tests/unit/test_bspgraph.c`: `md2_glcmd_xyz_at_count` and
   `md2_glcmd_xyz_negative` (the vertex index), `md2_glcmd_count_past_stream`,
@@ -153,10 +155,12 @@ frame differently from every later record.
 
 ### Who can meet a refusal
 
-- **No area.** The console background is `viddef.width` by `viddef.height` in `soft`
-  (`Con_BackRect`; `Con_BackKeep43` is off there), the HUD, menu and crosshair scales are at least 1
-  (`SCR_ClampScale`, `SCR_GetDefaultScale`) and a loaded picture is at least 1 by 1 (`R_LoadPic8`), so
-  a player's own pictures have an area. A picture without one draws nothing and prints nothing.
+- **No area.** Every HUD picture with `r_hudscale 0`, which hides the HUD: `SCR_GetHUDScale` returns 0 for
+  it, so the pictures are 0 by 0. They drew nothing on `main` and draw nothing now, and neither prints
+  anything. Otherwise a picture of a player's own has an area: the console background is `viddef.width` by
+  `viddef.height` in `soft` (`Con_BackRect`; `Con_BackKeep43` is off there), the other HUD scales and the
+  menu and crosshair scales are at least 1 (`SCR_ClampScale`, `SCR_GetDefaultScale`) and a loaded picture is
+  at least 1 by 1 (`R_LoadPic8`). A scale that is a NaN is in [FIX281](FIX281.md).
 - **The tinted picture above the top.** Its one caller is the crosshair (`SCR_DrawCrosshair`), centred
   in a view that is itself centred, at a scale of at most a 240th of the window's height. A stock
   crosshair never reaches the top. A picture of 241 rows or more does, and is then refused by the bottom
@@ -181,12 +185,19 @@ The merged tree with the four renderer files of `cf678409`, each test run alone:
 | `sw_draw_stretchpic_refuses_a_picture_with_no_pixels` | FAIL, 4 checks |
 | `sw_draw_picscaledcol_clips_a_negative_y` | FAIL, 5 checks (the guard bytes above the buffer first) |
 | `sw_model_forname_refuses_a_name_the_slot_cannot_hold`, and the same of `gl1` and `gl3` | the fortified `strcpy` stops the run, in each of the three |
+| `sw_draw_charscaled_is_clipped_at_the_left_and_right_edges` | ok at scale 1, since `main` has the clip; FAIL, 304 checks, at 1.5 and 2.5, all of them the rows that FIX281 corrects |
 | `sw_draw_stretchpic_draws_a_picture_with_area`, `<r>_model_forname_accepts_a_name_one_shorter_than_the_slot` (the controls) | ok |
+
+The character test draws a glyph with a colour for each column, across, touching and outside each edge, at
+scales 1, 1.5 and 2.5 and at an `x` of `INT_MIN` and `INT_MAX`, and compares the whole frame and the guard
+bytes around it.
 
 One mutant per check, at the merged head:
 
 | Mutant | Result |
 |---|---|
+| character: no early return on `x`; no `uend` clip; no `ustart` clip | `sw_draw_charscaled_is_clipped_at_the_left_and_right_edges` fails, each (2560, 760 and 600 checks) |
+| character: the early return on the left alone | passes, and is the same function: at `x >= vid_buffer_width` the `uend` clip leaves no column |
 | stretched: the test of `w` gone; the test of `h` gone | `sw_draw_stretchpic_refuses_no_area` fails, each |
 | stretched: the test of the image's width gone; of its height gone | `sw_draw_stretchpic_refuses_a_picture_with_no_pixels` fails, each |
 | raw: the test of `cols` gone; of `rows` gone | `sw_draw_stretchraw_refuses_no_area` dies by a signal; fails |
@@ -221,9 +232,6 @@ scales only; the fractional ones are the unit tests' (FIX281).
 
 ### Left open
 
-- `RE_Draw_StretchPicImplementation` and `RE_Draw_PicScaledCol` take the source row as
-  `(skip + v) * pic_height / h` in `int`. The product fits for every stock picture; it is not bounded
-  for a picture tens of thousands of rows tall at a high scale. It is the same on `main` and not a site
-  of this card.
-- Two comments in `src/client/vid/refrecord.c` still say that the tinted path never checks the top. The
-  replay driver's own rule is stricter than the renderer's and stays right.
+Nothing in this card. The source row `(skip + v) * pic_height / h`, an `int` product that a tall enough
+picture passes at any scale, and the comments in `src/client/vid/refrecord.c` about the tinted path are
+closed in the same lane by [FIX462](FIX462.md), which also names what is left of the column step.
