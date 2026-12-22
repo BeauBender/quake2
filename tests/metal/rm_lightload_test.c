@@ -9,21 +9,24 @@
  * =======================================================================
  *
  * The light data of a map from the file to the light maps and the light
- * under an entity (FIX473): src/client/refresh/metal/rm_model.c, included
- * whole, with rm_light.c, rm_lightmap.c, rm_pure.c and the shared loaders
- * as they ship. The maps are made here: square faces side by side on the
- * plane z = 0, one node, two leaves. The engine, the images and the back
- * end are stubs, and every Hunk_Alloc is an allocation of its own, so
- * that the address sanitizer sees a read outside the light data. Run by
- * tests/check-ref-metal.sh.
+ * under an entity (FIX473, FIX477): src/client/refresh/metal/rm_model.c,
+ * included whole, with rm_light.c, rm_lightmap.c, rm_pure.c, rm_rtdir.c
+ * and the shared loaders as they ship. The maps are made here: square
+ * faces side by side on the plane z = 0, or one face of any shape, one
+ * node, two leaves. The engine, the images and the back end are stubs, and
+ * every Hunk_Alloc is an allocation of its own, so that the address
+ * sanitizer sees a read outside the light data and the room behind it. Run
+ * by tests/check-ref-metal.sh.
  *
  * =======================================================================
  */
 
 #include <setjmp.h>
 #include <stdarg.h>
+#include <sanitizer/asan_interface.h>
 
 #include "../../src/client/refresh/metal/rm_model.c"
+#include "../../src/client/refresh/metal/header/rm_rtdir.h"
 
 static int checks, failures;
 
@@ -57,25 +60,55 @@ static jmp_buf t_drop;
 static char t_why[512];
 
 static void *t_hunk[64];
-static int t_nhunk;
+static int t_hunksize[64];
+static int t_nhunk, t_hunkleft;
+
+static void __attribute__((noreturn)) t_error(int level, const char *fmt, ...);
 
 void *
 Hunk_Begin(int maxsize)
 {
-	(void)maxsize;
 	t_nhunk = 0;
+	t_hunkleft = maxsize;
 	return t_hunk;
 }
 
+/*
+ * The hunk's bytes are 0 and one allocation follows the other. The room
+ * behind the light data is the one thing that is read past the end of the
+ * allocation before it: here it is the end of that allocation, without the
+ * up to 31 bytes that the hunk rounds up. Until the loader asks for it,
+ * nothing may touch it.
+ */
 void *
 Hunk_Alloc(int size)
 {
+	byte *p;
+
+	if (((size + 31) & ~31) > t_hunkleft)
+	{
+		t_error(ERR_FATAL, "Hunk_Alloc: overflow");
+	}
+
+	t_hunkleft -= (size + 31) & ~31;
+
+	if ((size == MOD_LIGHT_ROOM) && t_nhunk)
+	{
+		p = (byte *)t_hunk[t_nhunk - 1] + t_hunksize[t_nhunk - 1];
+		ASAN_UNPOISON_MEMORY_REGION(p, size);
+		return p;
+	}
+
 	if (t_nhunk == 64)
 	{
 		abort();
 	}
 
-	return t_hunk[t_nhunk++] = calloc(1, size ? size : 1);
+	p = calloc(1, size + MOD_LIGHT_ROOM);
+	ASAN_POISON_MEMORY_REGION(p + size, MOD_LIGHT_ROOM);
+	t_hunksize[t_nhunk] = size;
+	t_hunk[t_nhunk++] = p;
+	return p;
 }
 
 int
@@ -95,7 +128,7 @@ Hunk_Free(void *base)
 	}
 }
 
-static void __attribute__((noreturn))
+static void
 t_error(int level, const char *fmt, ...)
 {
 	va_list ap;
@@ -209,6 +242,14 @@ t_lump(int lump, int size)
 	return t_file + h->lumps[lump].fileofs;
 }
 
+/* the corners and the texture vectors of a turned face */
+typedef struct
+{
+	float corners[4][3], vecs[2][4];
+} t_shape_t;
+
+static const t_shape_t *t_shape;   /* the first face's, when not NULL */
+
 /* the light data's byte i, never 0 or 255 */
 static byte
 t_light(int i)
@@ -259,6 +300,13 @@ t_map(const char *name, const t_face_t *f, int n, int lightlen)
 		}
 
 		t[i].vecs[0][0] = t[i].vecs[1][1] = 1;
+
+		if (t_shape && !i)
+		{
+			memcpy(v, t_shape->corners, sizeof(t_shape->corners));
+			memcpy(t[i].vecs, t_shape->vecs, sizeof(t[i].vecs));
+		}
+
 		t[i].flags = f[i].flags;
 		t[i].nexttexinfo = -1;
 		df[i].firstedge = i * 4;
@@ -334,6 +382,46 @@ t_bright(int i)
 	return 1;
 }
 
+/* the light data's byte i as a face reads it: 0 in the room behind the len bytes */
+static int
+t_byte(int i, int len)
+{
+	return (i < len) ? t_light(i) : 0;
+}
+
+/*
+ * 1 when face i, with samples at ofs of len bytes of light data and one
+ * style, is drawn as gl1 draws it (R_BuildLightMap): its luxels are the
+ * samples in turn, row by row with its own width, and black past the data
+ */
+static int
+t_drawn(int i, int ofs, int len)
+{
+	const msurface_t *fa = &r_worldmodel->surfaces[i];
+	const byte *b = LM_SliceBuffer(fa->lightmaptexturenum), *p;
+	int smax, tmax, k, c;
+
+	if (!b || !rm_lm_size(fa->extents[0], fa->extents[1], &smax, &tmax))
+	{
+		return 0;
+	}
+
+	for (k = 0; k < smax * tmax; k++)
+	{
+		p = b + ((fa->light_t + k / smax) * RM_LM_WIDTH + fa->light_s + k % smax) * RM_LM_BYTES;
+
+		for (c = 0; c < 3; c++)
+		{
+			if (p[c] != gammatable[t_byte(ofs + k * 3 + c, len)])
+			{
+				return 0;
+			}
+		}
+	}
+
+	return 1;
+}
+
 /* the light under an entity above luxel s, t of face i */
 static void
 t_point(int i, int s, int t, vec3_t color)
@@ -361,8 +449,7 @@ t_is(const vec3_t c, float r, float g, float b)
  * gl1 draws it at offset 0, which the map compiler leaves, and at -1 (gl1
  * reads through any other): every luxel 255 whatever r_modulate is and
  * whatever dynamic light touches it, and an entity lit by 1. Its mutant:
- * rm_lm_samples without its "no light data" refuses the map, as the loader
- * did before.
+ * Mod_LightRun without its "no light data" refuses the map.
  */
 static void
 test_no_light(void)
@@ -430,9 +517,10 @@ test_no_light(void)
 /*
  * A lit map loads with a sky face whose run, which the light tool never
  * writes, passes the light data: the sky has no samples and the lit face
- * keeps its own. Its mutant: rm_lm_samples without its sky case refuses
- * the map, as the loader did before. A sky face whose run fits keeps its
- * samples, as before (its mutant: no samples for any sky face).
+ * keeps its own. Its mutant: Mod_LightRun without its sky case refuses the
+ * map. A sky face whose run fits, with 32 units less on each axis at the
+ * most, keeps its samples (its mutant: no samples for any sky face), and
+ * the light under an entity on its last luxel stays in the room.
  */
 static void
 test_sky(void)
@@ -441,7 +529,7 @@ test_sky(void)
 		{ SURF_SKY, 1024, 0, { 0, 0, 0, 0 } },
 		{ 0, 224, 0, { 0, 255, 255, 255 } },
 	};
-	const int fits = 65 * 65 * 3 * 4;
+	const int fits = 65 * 65 * 3 * 4, least = 63 * 63 * 3 * 4;
 	const msurface_t *fa;
 	vec3_t c;
 	int fix;
@@ -469,7 +557,10 @@ test_sky(void)
 
 		CHECK(t_map("skyfit", f, 2, fits) && t_data(fits));
 		CHECK(r_worldmodel && (r_worldmodel->surfaces[0].samples == r_worldmodel->lightdata));
-		CHECK(t_map("skyshort", f, 2, fits - 1) && !r_worldmodel->surfaces[0].samples);
+		CHECK(t_map("skyleast", f, 2, least) && t_data(least));
+		CHECK(r_worldmodel && (r_worldmodel->surfaces[0].samples == r_worldmodel->lightdata));
+		t_point(0, 64, 64, c);
+		CHECK(t_map("skyshort", f, 2, least - 1) && !r_worldmodel->surfaces[0].samples);
 	}
 
 	t_fixsky.value = 0;
@@ -477,10 +568,12 @@ test_sky(void)
 
 /*
  * A face that is lit, or translucent (the light under an entity reads
- * it), whose samples leave the light data refuses the map; one whose run
- * ends with the data loads, and the light under an entity on its last
- * luxel reads the last byte of every style and none after it. Its
- * mutants: rm_lm_samples that gives such a face no samples, or reads it.
+ * it), whose samples lie further out than a light tool's rounding explains
+ * refuses the map; one whose run ends with the data loads, and the light
+ * under an entity on its last luxel reads the last byte of every style and
+ * none after it. The least run is 3 by 3 luxels of the 5 by 5: it loads,
+ * and one byte less does not. Its mutants: Mod_LightRun that gives such a
+ * face no samples, or reads it, and 48 units of slack for 32.
  */
 static void
 test_refused(void)
@@ -507,14 +600,169 @@ test_refused(void)
 					(t_light(174) + t_light(249) + t_light(324)) / 255.0f));
 		}
 
-		CHECK(!t_map("short", &f[i], 1, 324) && !r_worldmodel);
-		CHECK(strstr(t_why, "surface 0 has its light samples at 100, outside the 324 bytes of light data"));
+		CHECK(t_map("least", &f[i], 1, 181) && t_data(181));
+		CHECK(!t_map("short", &f[i], 1, 180) && !r_worldmodel);
+		CHECK(strstr(t_why, "surface 0 has its light samples at 100, outside the 180 bytes of light data"));
 
 		bad = f[i];
 		bad.ofs = 1000000;
 		CHECK(!t_map("past", &bad, 1, 325) && strstr(t_why, "at 1000000, outside"));
 		bad.ofs = -7;
 		CHECK(!t_map("before", &bad, 1, 325) && strstr(t_why, "at -7, outside"));
+	}
+}
+
+/*
+ * A map whose last lit face has a longer run than its light tool wrote,
+ * because the two round alike only by chance: it loads, its light map is
+ * what gl1 draws, and every reader of the samples stays in the data and
+ * the room behind it (the address sanitizer): the light map, the light
+ * under an entity and the exposure fit of the ray-traced direct light, at
+ * every luxel. The shapes are those of the unit suite's fb_turned_cases;
+ * how many luxels the loader gives one depends on how the compiler rounds
+ * the sum, so the upright face at the end is written with 3 by 3 luxels
+ * where every loader has 5 by 5. Its mutants: no slack or half of it, and
+ * no room, or less than a face reads.
+ */
+static void
+test_turned(void)
+{
+	/* 64 by 48 units turned by 60 degrees: 5 by 5 luxels in the file, 5 by 6 where clang fuses the sum */
+	static const t_shape_t turned60 = {
+		{{488, 920, 0}, {520, 975.425598f, 0}, {478.430786f, 999.425598f, 0}, {446.430786f, 944, 0}},
+		{{0.5f, 0.866025388f, 0, -16.743372f}, {0.866025388f, -0.5f, 0, 37.3796043f}}
+	};
+	/* larger at both ends of an axis: 2 by 15 in the file, 4 by 15 where clang fuses the sum */
+	static const t_shape_t both = {
+		{{-659, -191, 0}, {-640.495728f, -183.411072f, 0}, {-681.475891f, -83.4879837f, 0}, {-699.980164f, -91.0769043f, 0}},
+		{{0.740171075f, 0.303556919f, 0, 97.7520981f}, {-0.758892357f, 1.85042763f, 0, 209.32164f}}
+	};
+	/* turned by 20 degrees: 5 by 4 in the file, 5 by 5 where the sum is id's float */
+	static const t_shape_t turned20 = {
+		{{-480, 904, 0}, {-419.85968f, 925.889282f, 0}, {-436.276642f, 970.994507f, 0}, {-496.416962f, 949.105225f, 0}},
+		{{0.939692616f, 0.342020154f, 0, 253.866241f}, {-0.342020154f, 0.939692616f, 0, -981.651794f}}
+	};
+	static const struct
+	{
+		const t_shape_t *shape;
+		int lightlen;
+		t_face_t f;
+	} maps[] = {
+		{ &turned60, 3 * 5 * 5, { 0, 64, 0, { 0, 255, 255, 255 } } },
+		{ &both, 4 * 3 * 2 * 15, { 0, 64, 0, { 0, 1, 2, 3 } } },
+		{ &turned20, 3 * 5 * 4, { 0, 64, 0, { 0, 255, 255, 255 } } },
+		{ NULL, 3 * 3 * 3, { 0, 64, 0, { 0, 255, 255, 255 } } },
+		{ NULL, 4 * 3 * 3 * 3, { 0, 64, 0, { 0, 1, 2, 3 } } },
+	};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(maps) / sizeof(maps[0])); i++)
+	{
+		const int len = maps[i].lightlen;
+		const msurface_t *fa;
+		int smax, tmax, maps_n, size, s, t, m, k, ok = 1;
+
+		t_shape = maps[i].shape;
+		CHECK(t_map("turned", &maps[i].f, 1, len));
+		t_shape = NULL;
+
+		if (!r_worldmodel)
+		{
+			printf("map %d refused: %s\n", i, t_why);
+			continue;
+		}
+
+		fa = r_worldmodel->surfaces;
+		maps_n = rm_lm_nummaps(fa->styles);
+		CHECK(t_data(len) && (fa->samples == r_worldmodel->lightdata));
+		CHECK(rm_lm_size(fa->extents[0], fa->extents[1], &smax, &tmax));
+		size = smax * tmax * 3;
+		CHECK((maps_n > 1) || t_drawn(0, 0, len));
+
+		for (k = 0; k < smax * tmax; k++)
+		{
+			float want[3] = { 0, 0, 0 }, fit[3];
+			vec3_t c;
+
+			s = k % smax;
+			t = k / smax;
+
+			for (m = 0; m < maps_n * 3; m++)
+			{
+				want[m % 3] += t_byte(m / 3 * size + k * 3 + m % 3, len);
+			}
+
+			t_point(0, s, t, c);
+			ok = ok && t_is(c, want[0] / 255, want[1] / 255, want[2] / 255);
+			rm_rtdir_fit_luxel(fa->samples, maps_n, smax, tmax, s, t, fit);
+			ok = ok && !memcmp(fit, want, sizeof(fit));
+		}
+
+		CHECK(ok);
+
+		/* the whole room is there, and 0 */
+		for (k = 0; (k < MOD_LIGHT_ROOM) && !fa->samples[len + k]; k++)
+		{
+		}
+
+		CHECK(k == MOD_LIGHT_ROOM);
+	}
+}
+
+/*
+ * The light under an entity over a face without samples is black, and the
+ * dynamic lights are added to that; it is not the light of the point
+ * before it. Over a warped face the walk goes on, here to nothing, which is
+ * black too. Its mutant: R_LightPoint without its black start.
+ */
+static void
+test_point(void)
+{
+	static const t_face_t f[] = {
+		{ 0, 64, 0, { 0, 255, 255, 255 } },
+		{ 0, 64, -1, { 0, 255, 255, 255 } },
+		{ SURF_SKY, 1024, 0, { 0, 0, 0, 0 } },
+		{ SURF_WARP, 64, 1000000, { 0, 0, 0, 0 } },
+	};
+	dlight_t dl;
+	vec3_t c;
+	int i;
+
+	CHECK(t_map("point", f, 4, 75) && t_data(75));
+
+	if (!r_worldmodel)
+	{
+		printf("refused: %s\n", t_why);
+		return;
+	}
+
+	memset(&dl, 0, sizeof(dl));
+	dl.intensity = 256;
+	dl.color[1] = 0.5f;
+	r_newrefdef.dlights = &dl;
+
+	for (i = 1; i < 4; i++)
+	{
+		CHECK(!r_worldmodel->surfaces[i].samples);
+		t_point(0, 1, 1, c);
+		CHECK(t_is(c, t_light(18) / 255.0f, t_light(19) / 255.0f, t_light(20) / 255.0f));
+
+		/* the warped face's extents are not its own: a point over its middle */
+		dl.origin[0] = (i == 3) ? 1184 : r_worldmodel->surfaces[i].texturemins[0] + 16;
+		dl.origin[1] = 16;
+		dl.origin[2] = 24;
+
+		for (r_newrefdef.num_dlights = 0; r_newrefdef.num_dlights < 2; r_newrefdef.num_dlights++)
+		{
+			entity_t e;
+
+			memset(&e, 0, sizeof(e));
+			VectorCopy(dl.origin, e.origin);
+			R_LightPoint(&e, e.origin, c);
+			CHECK(t_is(c, 0, r_newrefdef.num_dlights * 0.5f, 0));
+		}
+
+		r_newrefdef.num_dlights = 0;
 	}
 }
 
@@ -528,7 +776,7 @@ test_again(void)
 	CHECK(t_map("nolight", &f, 1, 0) && t_data(0) && t_bright(0));
 	CHECK(t_map("nolight", &f, 1, 0) && t_data(0) && t_bright(0));
 	CHECK(t_map("lit", &f, 1, 75) && t_data(75) && !t_bright(0));
-	CHECK(!t_map("short", &f, 1, 74));
+	CHECK(!t_map("short", &f, 1, 26));
 	CHECK(t_map("nolight", &f, 1, 0) && t_data(0) && t_bright(0));
 }
 
@@ -536,6 +784,8 @@ int
 main(void)
 {
 	int i;
+
+	setvbuf(stdout, NULL, _IONBF, 0);   /* a failed check shows before the address sanitizer ends the test */
 
 	for (i = 0; i < 256; i++)
 	{
@@ -552,6 +802,8 @@ main(void)
 	test_no_light();
 	test_sky();
 	test_refused();
+	test_turned();
+	test_point();
 	test_again();
 	Mod_FreeAll();
 
