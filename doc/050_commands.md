@@ -10,9 +10,9 @@ them, but for a few that only the player may give: [import_md5](#import_md5),
 [upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures),
 the `save` of `rt_preset` and, in a test build, [in_probe](#in_probe). Five
 more end or replace a game or a savegame of yours: `demomap`, `gamemap`,
-`load`, `map` and `save`. Only the game that runs on your own computer may
-give those, as a mod does for a level change, and so may an `rcon` command to
-it; the text of a server you joined and of a demo may not. Such a server
+`load`, `map` and `save`. Of these texts only that of the game you run in this
+program may give those, as a mod does for a level change, and so may an `rcon`
+command to it; the text of a server you joined and of a demo may not. Such a server
 changes the level and reconnects you with commands that it still may give
 (`changing`, `reconnect`, `precache`). Nor may that
 text set the cvars `gl3_libgl`, `logfile`, `log_stats`, `nextdemo`,
@@ -175,7 +175,7 @@ of those a server may run with what each of them does, is in
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
   the write directory. It also sets the latched cvars that the savegame holds
-  (`skill`, for example), but not `game`: the game directory in use stays. The file does not say who chose their values, so one
+  (`skill`, for example), but not `game`: the save does not change the game directory. The file does not say who chose their values, so one
   that the load changes counts as [a server's](#server-text) and is not saved to
   `config.cfg`, until you set another value at the console.
 
