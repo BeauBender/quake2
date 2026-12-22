@@ -100,8 +100,8 @@
 # through to the arithmetic); and for the HDR GPU probe: a GPU that traces
 # rays asks for nothing, or not for the render stage, a question that failed
 # taken for its answer, the line left out of the record, the caller's
-# GATE_HDR_PROBE kept, either step's name left out of "failed", and a PIPE
-# that ends the exit trap.
+# GATE_HDR_PROBE kept, either step's name left out of "failed", a PIPE
+# that ends the exit trap, and the line printed before the record is written.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to
@@ -960,12 +960,14 @@ mutant t0-one-pattern rreader RECW "$RECWRITER" \
 # the HDR light's GPU probe (FIX438)
 mutant hdr-not-needed rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") ;;'
 mutant hdr-stage-lost rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") gate_need=ran ;;'
-mutant hdr-no-answer rhdr RTEST "$TESTSH" '"$gate_hdrf") || gate_rt=' '"$gate_hdrf") || :'
+mutant hdr-no-answer rhdr RTEST "$TESTSH" '/rt_device") || gate_rt=' '/rt_device") || :'
 mutant hdr-unrecorded rhdr RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' '	: "test.sh: HDR GPU probe: $gate_hdr"'
 mutant hdr-inherited rhdr RTEST "$TESTSH" 'unset GATE_HDR_PROBE' ':'
 mutant hdr-probe-unnamed rhdr RTEST "$TESTSH" 'gate_step="HDR GPU probe"' ':'
 mutant hdr-question-unnamed rhdr RTEST "$TESTSH" 'echo "test.sh: tests/metal/rt_device.m gives' 'gate_step=; echo "test.sh: tests/metal/rt_device.m gives'
 mutant hdr-pipe rhdr RTEST "$TESTSH" "trap '' PIPE # (a reader" ': # (a reader'
+mutant hdr-print-first rfull RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' \
+	'	echo "test.sh: HDR GPU probe: $gate_hdr" || :; gate_say "test.sh: HDR GPU probe: $gate_hdr"'
 
 if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"

@@ -208,9 +208,10 @@ gate_sel= gate_step= gate_passed=
 # file GATE_HDR_PROBE names whether the probe ran, and gate_exit says it in
 # one line, on every way out: "test.sh: HDR GPU probe: ran..." or
 # "... skipped: <why>", in the gate's last lines and in its record. Where the
-# GPU traces rays (asked below), a gate without the probe is red.
+# GPU traces rays (asked below), a gate without the probe is red. That file
+# and the program that asks are in a directory only this account can write.
 unset GATE_HDR_PROBE
-gate_hdrf=$(mktemp "${TMPDIR:-/tmp}/gate-hdr.XXXXXX" 2> /dev/null) || gate_hdrf=
+gate_hdrd=$(mktemp -d "${TMPDIR:-/tmp}/gate-hdr.XXXXXX" 2> /dev/null) || gate_hdrd=
 gate_need=
 gate_hdr_read() {
 	gate_hdr=
@@ -230,12 +231,10 @@ gate_record() {
 gate_exit() {
 	_gx=$?
 	gate_unwatch # (the lock's EXIT trap did this; this one took its place)
-	trap '' PIPE # (a reader that is gone must not end this trap before the record)
+	trap '' PIPE # (a reader that is gone must not change the status: the print below)
 	gate_hdr_read
-	# (into the record first: a print that fails must not keep it out)
 	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2> /dev/null || :
-	echo "test.sh: HDR GPU probe: $gate_hdr" || :
-	[ -z "$gate_hdrf" ] || rm -f "$gate_hdrf" 2> /dev/null || :
+	[ -z "$gate_hdrd" ] || rm -rf "$gate_hdrd" 2> /dev/null || :
 	if [ -n "$gate_passed" ]; then
 		gate_record pass "$_gx"
 	elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then
@@ -245,6 +244,8 @@ gate_exit() {
 	else
 		gate_record fail "$_gx"
 	fi
+	# (after the record: this print can fail, or wait for a reader that reads nothing)
+	echo "test.sh: HDR GPU probe: $gate_hdr" || :
 }
 trap gate_exit EXIT
 
@@ -265,13 +266,14 @@ fi
 # what the light probe's line must then start with: "ran:" is a whole run,
 # "ran" also one without the render stage, which that GPU lacks. A question
 # with no answer ends the gate: it is not a no. A tree without the light
-# probe has nothing to ask for (check-ref-metal.sh fails without it). (-g0:
-# a CC with -g would leave a .dSYM directory beside the program.)
+# probe has nothing to ask for (check-ref-metal.sh fails without that source,
+# but only where it built ref_metal.metallib: with no Metal compiler it skips
+# the probe and passes).
 if [ "$(uname -s)" = Darwin ] && [ -f tests/metal/rmb_light_probe.m ]; then
 	gate_step="tests/metal/rt_device.m"
 	gate_rt=
-	if ${CC:-cc} -g0 -fobjc-arc -o "$gate_hdrf" "$gate_step" -framework Foundation -framework Metal -framework CoreGraphics; then
-		gate_rt=$("$gate_hdrf") || gate_rt=
+	if [ -n "$gate_hdrd" ] && ${CC:-cc} -fobjc-arc -o "$gate_hdrd/rt_device" "$gate_step" -framework Foundation -framework Metal -framework CoreGraphics; then
+		gate_rt=$("$gate_hdrd/rt_device") || gate_rt=
 	fi
 	case $gate_rt in
 		"compute=1 render=1") gate_need=ran: ;;
@@ -284,9 +286,9 @@ if [ "$(uname -s)" = Darwin ] && [ -f tests/metal/rmb_light_probe.m ]; then
 	esac
 	gate_step=
 fi
-if [ -n "$gate_hdrf" ]; then
-	: > "$gate_hdrf"
-	GATE_HDR_PROBE=$gate_hdrf
+if [ -n "$gate_hdrd" ]; then
+	GATE_HDR_PROBE=$gate_hdrd/probe
+	: > "$GATE_HDR_PROBE"
 	export GATE_HDR_PROBE
 fi
 
