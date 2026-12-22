@@ -740,13 +740,20 @@ EOF
 # does), escaped (a process that left the group by setsid holds the output
 # open until the probe closes its pipe after the run: the run ends AFTER_KILL
 # after the supervisor's exit; the holder's own 30 s bound only ends a hang),
+# lost (FIX440: the real supervisor is KILLed after its "spawned" line, so
+# the command goes on alone: the run is untold and names its group, by which
+# the probe ends it; the command also ends at the end of its standard input,
+# a pipe of this process's, so nothing outlives the probe, however it ends),
+# callers (each Python caller, under a stand-in supervisor that dies the same
+# way, stops at that start with a message that names the command and the
+# group), table (the Python side of outcome_table),
 # caller (bounded.run with a long timeout, for the shell to signal this
 # process; its finally block prints "finally ran", so the line tells a
 # caller's signal that unwinds through it, as run() makes a TERM or HUP
 # whose handler is the default do, from one that ends the process at once).
 mk_pyprobe() {
 	cat > "$1" << 'EOF'
-import os, sys, time
+import os, select, signal, sys, time, types
 root, d, case = sys.argv[1:4]
 sys.path.insert(0, os.path.join(root, "scripts", "lib"))
 import bounded  # noqa: E402
@@ -791,12 +798,173 @@ elif case == "escaped":
     took = time.monotonic() - t0
     os.close(release)
     print("how %s, stdout %r, took %d s" % (r.how, r.stdout, int(took)))
+elif case == "lost":
+    hold_r, hold_w = os.pipe()  # the command writes its pid here and holds it open: its end of file is the command's end
+    live_r, live_w = os.pipe()  # the command's standard input: it ends with this process, however that ends
+    real = bounded.spawn
+
+    def spawn(*a, **k):  # the real supervisor, KILLed once it has named the group; run() then reads what it said
+        p = real(*a, **k)
+        said = os.read(p.exit_fd, 4096)
+        while said and not (b"spawned" in said and said.endswith(b"\n")):
+            said += os.read(p.exit_fd, 4096)
+        p.send_signal(signal.SIGKILL)
+        while os.read(p.exit_fd, 4096):
+            pass
+        os.close(p.exit_fd)
+        p.exit_fd, w = os.pipe()
+        os.write(w, said)
+        os.close(w)
+        return p
+
+    def told():  # the command's next word, b"" once it has ended
+        return os.read(hold_r, 64) if select.select([hold_r], [], [], 30)[0] else b"no word in 30 s"
+    bounded.spawn = spawn
+    try:
+        why = ""
+        try:
+            r = bounded.run(["sh", "-c", 'echo $$ >&"$1"; exec cat > /dev/null', "held-command", str(hold_w)],
+                            timeout=600, stdin=live_r, pass_fds=(hold_w,))
+        except SystemExit as e:
+            r, why = e.result, str(e)
+        os.close(hold_w)
+        own, group = int(told()), getattr(r, "pgid", None)
+        named = "held-command" in why and str(own) in why
+        ended = "not ended by it"
+        if group == own:
+            os.killpg(group, signal.SIGTERM)
+            ended = "ended by it" if told() == b"" else "still running"
+        print("how %s, rc %s, %s, %s, %s" % (r.how, r.returncode, "its group" if group == own else "no group",
+                                             "named" if named else "not named", ended))
+    finally:
+        os.close(live_w)
+elif case == "callers":
+    for tool in ("metalfx-report", "upscale-report", "pins"):
+        sys.path.insert(0, os.path.join(root, "scripts", tool))
+    import mfx, outpath, report, rtvar  # noqa: E401,E402
+    fake, starts = os.path.join(d, "fakesv"), os.path.join(d, "starts")
+    # every start is noted; then a supervisor that names a group (one never signalled here) and is KILLed
+    with open(fake, "w") as f:
+        f.write('#!/bin/sh\necho start >> "%s"\nwhile [ "$1" != -- ]; do [ "$1" != --events ] || fd=$2; shift; done\n'
+                'echo "spawned pid=4242 pgid=4242" >&"$fd"\nkill -s KILL $$\n' % starts)
+    os.chmod(fake, 0o755)
+    bounded._SV[:] = [fake]
+    mfx.engine_args = lambda *a, **k: ["engine-args"]
+    rtvar.pins_env = lambda *a: dict(os.environ)
+    ctx = types.SimpleNamespace(bin="the-engine", cfg=None, demo="demo1.dm2")
+    two = [{"id": "a", "set": {}}, {"id": "b", "set": {}}]
+    said = []
+    for name, word, call in (
+            ("sh_group", "the-pins", lambda: outpath.sh_group(["the-pins"], timeout=60)),
+            ("record", "pins.sh", lambda: rtvar.record(types.SimpleNamespace(out=d, replace=False), None, "world")),
+            ("sysinfo", "sysctl", report.sysinfo),
+            ("engine_run", "quake2", lambda: report.engine_run(d, "up", [], d, "soft", 60)),
+            ("parse_scenario", "scenario-args", lambda: mfx.parse_scenario("world.cfg")),
+            ("run_engine", "the-engine", lambda: mfx.run_engine(ctx, [], os.path.join(d, "eng.log"))),
+            ("probe_options", "the-engine", lambda: mfx.probe_options(ctx, two, [("a", "w"), ("b", "w")], d))):
+        open(starts, "w").close()
+        try:
+            call()
+            how = "went on"
+        except SystemExit as e:
+            how = "stopped" if word in str(e) and "4242" in str(e) else "stopped with no name: %s" % e
+        except Exception as e:
+            how = "raised %s, which a caller goes on after" % type(e).__name__
+        with open(starts) as f:
+            said.append("%s %s at start %d" % (name, how, len(f.readlines())))
+    print("; ".join(said))
+elif case == "table":  # the rows of outcome_rows, one answer each, from the fake supervisor argv[4]
+    bounded._SV[:] = [sys.argv[4]]
+    for row in open(os.path.join(d, "rows")):
+        name, status, events = row.split("|")[:3]
+        try:
+            r = bounded.run([status, events], timeout=60)
+            a = "timeout" if r.how == "timeout" else "exit %d" % (128 + r.signal if r.how == "signal" else r.returncode)
+            if r.how == "untold":
+                a = "untold, returned"
+        except SystemExit as e:
+            a = "untold %s" % (e.result.pgid or "-")
+        except OSError as e:
+            a = "OSError"
+        print("%s|%s" % (name, a))
 elif case == "caller":
     try:
         bounded.run([st, d, "0"], timeout=600)
     finally:
         print("finally ran", flush=True)
 EOF
+}
+
+# outcome_rows: the one table of FIX440, for the shell's functions and for
+# bounded.py: <name>|<the supervisor's status, or the signal that ends
+# it>|<its events, ";" between them>|<the answer>[|<Python's, where it
+# differs on purpose>]. The answers: "exit N" is the command's own end (the
+# shell gives a signal n as 128+n, bounded.py as Result.signal, printed here as
+# 128+n too), "timeout" is the deadline (BENCH_BOUNDED_HOW wall), "untold G"
+# is a command that may still run, G its group, "-" for none named (the
+# shell's hand record). The one row that differs: a command that did not
+# start is the status 127 to a shell and the OSError of Popen to Python.
+outcome_rows() {
+	cat << 'EOF'
+plain exit|3|spawned pid=4242 pgid=4242;exited status=3;group-empty;reaped status=3|exit 3
+own 124|124|spawned pid=4242 pgid=4242;exited status=124;group-empty;reaped status=124|exit 124
+own 125|125|spawned pid=4242 pgid=4242;exited status=125;group-empty;reaped status=125|exit 125
+own 126|126|spawned pid=4242 pgid=4242;exited status=126;group-empty;reaped status=126|exit 126
+own 127|127|spawned pid=4242 pgid=4242;exited status=127;group-empty;reaped status=127|exit 127
+a signal|139|spawned pid=4242 pgid=4242;exited status=139;group-empty;reaped status=139|exit 139
+the deadline|124|spawned pid=4242 pgid=4242;deadline;term-sent name=TERM;exited status=143;group-empty;reaped status=143|timeout
+the deadline, the command exits 0|124|spawned pid=4242 pgid=4242;deadline;term-sent name=TERM;exited status=0;group-empty;reaped status=0|timeout
+not started|125|ignored name=HUP|exit 127|OSError
+not started, no events|125||exit 127|OSError
+its 126|126|spawned pid=4242 pgid=4242;signal name=TERM;term-sent name=TERM;grace-end;kill-sent;group-left count=1|untold 4242
+its 126 at the deadline|126|spawned pid=4242 pgid=4242;deadline;term-sent name=TERM;grace-end;kill-sent;group-left count=1|untold 4242
+its 126, no events|126||untold -
+its 126, not reaped|126|spawned pid=4242 pgid=4242;exited status=0;group-empty|untold 4242
+its 126, a group of 1|126|spawned pid=1 pgid=1|untold -
+KILLed before the spawn|KILL||exit 137
+KILLed after the spawn|KILL|spawned pid=4242 pgid=4242|untold 4242
+KILLed at the deadline|KILL|spawned pid=4242 pgid=4242;deadline;term-sent name=TERM|untold 4242
+KILLed after the exit, before the reap|KILL|spawned pid=4242 pgid=4242;exited status=0|untold 4242
+KILLed after the reap|KILL|spawned pid=4242 pgid=4242;exited status=0;group-empty;reaped status=0|exit 137
+ended by TERM before it blocks it|TERM||exit 143
+ended by TERM after the spawn|TERM|spawned pid=4242 pgid=4242|untold 4242
+TERMed, it stops the command|143|spawned pid=4242 pgid=4242;signal name=TERM;term-sent name=TERM;exited status=143;group-empty;reaped status=143|exit 143
+TERMed, the command exits 0|143|spawned pid=4242 pgid=4242;signal name=TERM;term-sent name=TERM;exited status=0;group-empty;reaped status=0|exit 143
+no reap, status 0|0|spawned pid=4242 pgid=4242|untold 4242
+no reap, status 124|124|spawned pid=4242 pgid=4242|untold 4242
+no reap, status 125|125|spawned pid=4242 pgid=4242|untold 4242
+no supervisor|127||untold -
+EOF
+}
+
+# outcome_table <root> <dir>: each row through bench_bounded (this tree's,
+# frozen by record 0016) and through bounded.run of <root>, under a stand-in
+# supervisor that says the row's events and ends with its status: the groups
+# are only named, nothing signals them. One line: "table: N rows, both sides
+# as the table says", or the rows that are not
+outcome_table() {
+	outcome_rows > "$2/rows"
+	cat > "$2/fakesv" << 'EOF'
+#!/bin/sh
+while [ "$1" != -- ]; do [ "$1" != --events ] || fd=$2; shift; done
+[ -z "$3" ] || printf '%s\n' "$3" | tr ';' '\n' >&"$fd"
+case $2 in KILL | TERM) kill -s "$2" $$ ;; esac
+exit "$2"
+EOF
+	chmod +x "$2/fakesv"
+	sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/lib/supervise.sh"
+BENCH_SV=$2/fakesv SV_BIN=$2/fakesv
+bench_lock_record() { rec=$1; [ "$2" = group ] || rec=-; }
+while IFS="|" read -r name status events _; do
+	rec= r=0
+	bench_bounded 60 "$status" "$events" || r=$?
+	case $BENCH_BOUNDED_HOW in wall) a=timeout ;; untold) a="untold $rec" ;; *) a="$BENCH_BOUNDED_HOW $r" ;; esac
+	printf "%s|%s\n" "$name" "$a"
+done < "$2/rows"' sh "$here" "$2" > "$2/shell" 2> "$2/shell.err"
+	python3 -I "$2/probe.py" "$1" "$2" table "$2/fakesv" < /dev/null > "$2/python" 2> "$2/python.err"
+	awk -F'|' 'FILENAME ~ /shell$/ { s[$1] = $2; next } FILENAME ~ /python$/ { p[$1] = $2; next }
+{ n++; w = ($5 == "") ? $4 : $5; if (s[$1] != $4) bad = bad "; " $1 ": the shell says \"" s[$1] "\", not \"" $4 "\""; if (p[$1] != w) bad = bad "; " $1 ": Python says \"" p[$1] "\", not \"" w "\"" }
+END { if (bad == "") printf "py table: %d rows, both sides as the table says\n", n; else printf "py table: %s\n", substr(bad, 3) }' "$2/shell" "$2/python" "$2/rows"
 }
 
 # pyverdict <dir>: "child got: <its record>, grandchild got: <its record>, left: <what runs>"
@@ -827,6 +995,10 @@ pyprobe_one() {
 	: > "$_y_d/flag"
 	mk_pystandin "$_y_d/standin"
 	mk_pyprobe "$_y_d/probe.py"
+	if [ "$2" = table ]; then
+		outcome_table "$1" "$_y_d"
+		return 0
+	fi
 	if [ "$2" != caller ]; then
 		# bounded as the caller branch: a probe that outlives 60 s is reported hung, its flag
 		# removed (so the stand-ins, and a wait on them, end), and KILLed if it still runs
@@ -884,7 +1056,7 @@ os.execv(sys.executable, [sys.executable, "-I"] + sys.argv[1:])' "$_y_d/probe.py
 	pyend "$_y_d"
 }
 
-PYCASES='timeout ignore partial kinds exit124 exit126 int missing escaped caller-TERM caller-INT'
+PYCASES='timeout ignore partial kinds exit124 exit126 int missing escaped lost callers table caller-TERM caller-INT'
 
 # pyprobe <root> [<cases>]: the cases (all of PYCASES by default), one line each
 pyprobe() {
@@ -916,6 +1088,12 @@ pyjudge() {
 		echo "py-missing(a program that is not there must raise FileNotFoundError, as Popen does)"
 	printf '%s\n' "$1" | grep -E "^py escaped: how exit, stdout 'done\\\\n', took [0-3] s, " > /dev/null ||
 		echo "py-escaped(a pipe an escaped process holds must end the read AFTER_KILL after the supervisor's exit)"
+	printf '%s\n' "$1" | grep -E '^py lost: how untold, rc -9, its group, named, ended by it, ' > /dev/null ||
+		echo "py-lost(a command whose supervisor was KILLed must be untold, with its group and a message that names both)"
+	printf '%s\n' "$1" | grep -E '^py callers: sh_group stopped at start 1; record stopped at start 1; sysinfo stopped at start 1; engine_run stopped at start 1; parse_scenario stopped at start 1; run_engine stopped at start 1; probe_options stopped at start 1, ' > /dev/null ||
+		echo "py-callers(each Python caller must stop at an untold run, naming the command and its group, with no next run)"
+	printf '%s\n' "$1" | grep -E '^py table: [0-9]+ rows, both sides as the table says$' > /dev/null ||
+		echo "py-table(the shell and bounded.py must give the table's answer for every row)"
 	printf '%s\n' "$1" | grep -E '^py caller TERM: status 143, finally ran, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
 		echo "py-caller-TERM(a SIGTERM to the caller must unwind through its finally blocks and stop the group, TERM first)"
 	printf '%s\n' "$1" | grep -E '^py caller INT: status 130, finally ran, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
