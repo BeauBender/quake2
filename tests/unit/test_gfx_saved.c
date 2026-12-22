@@ -2318,6 +2318,17 @@ TEST(gfxleave_back_is_no_change)
 			T_EQ_STR(gs_row(), before);
 		}
 	}
+
+	/* "reset to default" takes back what is not written yet */
+	gs_custom(0);
+	const char *before = gs_row();
+
+	gs_choose(VIDGFX_QUALITY);
+	gs_item("reset to default", true);
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+	gs_leave();
+	T_EQ_STR(gs_row(), before);
+	T_EQ_INT(gs_restarts, 0);
 	gs_custom_end();
 }
 
@@ -2551,6 +2562,18 @@ TEST(gfxleave_apply_asks_about_the_three_alone)
 			T_EQ_INT(s_gfx_list.curvalue, VIDGFX_PERFORMANCE);
 		}
 	}
+
+	/* a mode that Metal does not start with takes no preset with it */
+	gs_custom(2);
+	gs_choose(VIDGFX_BALANCED);
+	gs_fails = "metal";
+	gs_fails_with = "r_mode";
+	gs_fails_at = 7;
+	gs_out(4);
+	T_CHECK(!gs_asks());
+	T_EQ_STR(gs_screen(false), GS_OLD);
+	T_CHECK(strstr(gs_said, "video mode") && !strstr(gs_said, "graphics preset"));
+	gs_in_force(VIDGFX_BALANCED);
 	gs_custom_end();
 }
 
