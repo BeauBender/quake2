@@ -660,8 +660,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   | `r_hdr` | `0` | `0` | `0` |
 
   "Not set": Performance leaves the denoiser as it is. Without ray
-  tracing Balanced and Quality write `r_presentation 0`. The two values
-  marked "until timed" are placeholders until the presets are timed.
+  tracing or the MetalFX temporal scaler Balanced and Quality write
+  `r_presentation 0`, and without that scaler every preset writes the
+  `r_metalfx` the GPU runs in its place (`1`, or `0` for none). The two
+  values marked "until timed" are placeholders until the presets are timed.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the

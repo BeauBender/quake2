@@ -55,7 +55,7 @@
 /* the mode r_metalfx's v asks for: v clamped to 0 to RM_FX_MAX, then truncated; 0 when not finite (common/rm_fx_reader.h) */
 int rm_fx_mode_of(float v);
 
-/* the best mode at or below m that has (RM_FX_HAS bits) holds; off when none does or m is out of range */
+/* the best mode at or below m that has (RM_FX_HAS bits) holds; off when none does or m is out of range (common/rm_fx_reader.h) */
 int rm_fx_supported(int m, unsigned has);
 
 /*
