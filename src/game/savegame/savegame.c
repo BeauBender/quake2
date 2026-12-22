@@ -958,12 +958,6 @@ SanitizeClientStruct(FILE *f, gclient_t *cl)
 	p->netname[sizeof(p->netname) - 1] = 0;
 	CheckRange(f, "the selected item", p->selected_item, -1, itemlist_len - 1);
 
-	/* a respawn takes the weapon as it is, if there is health */
-	if (!p->weapon)
-	{
-		p->health = 0;
-	}
-
 	/* a pointer of the game that saved */
 	cl->chase_target = NULL;
 
