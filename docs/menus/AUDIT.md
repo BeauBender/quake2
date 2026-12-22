@@ -22,8 +22,8 @@ The columns:
 - **applied today**: "at once" (the item writes the cvar or runs the command when it is changed or chosen);
   "on leaving the page (renderers)" (the item writes the cvar at once; the named renderers read it only as they
   start, so the renderer restarts by itself, once, when the page is left; slice D); "apply" (the video page's
-  "apply" writes it, `ApplyChanges` in `videomenu.c`, restarts the renderer and asks whether to keep it: without a yes
-  the old one is back; slice E); "read at start" (the engine reads it once, when the app
+  "apply" writes it, `ApplyChanges` in `videomenu.c`, and restarts the renderer; after another renderer, mode or
+  fullscreen it asks whether to keep it, and without a yes the old one is back; slice E); "read at start" (the engine reads it once, when the app
   starts; no item is left that way after slice C); "at the next map" (a server or game rule read when a map starts).
 - **should**: what the card asks for: "at once"; "restart by itself" (the renderer restarts on the choice or on
   leaving the page, keeps the game and returns to the page); "apply, old back unless confirmed" (a display mode

@@ -2567,11 +2567,11 @@ OpenRTOptions(void *unused)
 /*
  * The graphics presets (TASK354, vidrules.h): the first item of the video
  * menu, Performance, Balanced, Quality or Custom, and the page of their
- * actions. A preset is written at apply, after every other item, so its
- * row stands; one vid_restart covers it, queued only when a value the
- * renderer reads at a restart changed. The player's own values are kept
- * (vid_preset_saved) before the first preset is written, and nothing is
- * written for a player who never chooses one.
+ * actions. A preset is written at apply, before the renderer, the mode and
+ * fullscreen, none of which is in its row; one vid_restart covers it,
+ * queued only when a value the renderer reads at a restart changed. The
+ * player's own values are kept (vid_preset_saved) before the first preset
+ * is written, and nothing is written for a player who never chooses one.
  */
 static menuaction_s s_gfx_action;
 static const char *s_gfx_names[VIDGFX_CUSTOM + 2];

@@ -1720,8 +1720,8 @@ TEST(try_the_old_renderer_after_the_last_one)
 	gs_teardown();
 }
 
-/* what a server's line does while the question waits: it is no answer, gives no more time, and what it wrote is gone
-   with a "no"; a value that was a server's before is a server's again, and is not saved as the player's */
+/* what a server's line does while the question waits: it is no "yes" (one that closes the page is the "no", above),
+   gives no more time, and what it wrote is gone with a "no"; a value that was a server's before is a server's again, and is not saved as the player's */
 TEST(try_a_server_does_not_answer)
 {
 	gs_try(3);
@@ -1869,7 +1869,6 @@ TEST(try_apply_with_nothing_changed)
 	M_Menu_Video_f();
 	M_Menu_Video_f();
 	gs_restarts = 0;
-	T_CHECK(Menu_SlideItem(gs_menu, 1) || true);
 	gs_item("apply", true);
 	gs_frame();
 	T_EQ_INT(gs_restarts, 0);

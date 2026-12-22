@@ -707,7 +707,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   on macOS also `metal` for the native Metal renderer, when it is built
   (`make ref_metal`). When the selected renderer fails to load the next
   one is tried, in the order `gl3`, `gl1`, `soft`; on macOS `gl3`,
-  `metal`, `gl1`, `soft`. A configuration from upstream Yamagi Quake II
+  `metal`, `gl1`, `soft`; and after `soft` the one that ran before, if
+  one did, once. A configuration from upstream Yamagi Quake II
   may name `gl4` (OpenGL 4.6) or `vk` (Vulkan), which this fork does not
   build: no library is found and the order above is tried from `gl3`;
   the video menu shows a name it does not know as `[Custom]`. The library
