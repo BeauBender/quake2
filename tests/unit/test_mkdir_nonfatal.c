@@ -35,6 +35,7 @@
 #include "stub_client.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/menu/header/vidrules.h"
+#include "../../src/server/header/server.h"
 
 void CL_ParseDownload(void);
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
@@ -407,12 +408,11 @@ TEST(mkdir_loadgame_save_held_by_a_file)
 
 /* ---- condump and record ---- */
 
-/* a client in a level, with two lines in its console, runs the command */
+/* a client in a level, with two lines in its console */
 static void
-clientcmd_child(void *arg)
+clientcmd_start(void)
 {
 	char text[] = "t301 one\nt301 two\n";
-	char stop[] = "stop";
 
 	stub_client_connect();
 	stub_client_cmds();
@@ -422,7 +422,15 @@ clientcmd_child(void *arg)
 	cl_numentities = 0;
 	Q_strlcpy(cl.gamedir, "t301", sizeof(cl.gamedir));
 	Con_Print(text);
+}
 
+/* runs the command there */
+static void
+clientcmd_child(void *arg)
+{
+	char stop[] = "stop";
+
+	clientcmd_start();
 	Cmd_ExecuteString(arg);
 	Cmd_ExecuteString(stop);
 }
@@ -495,6 +503,191 @@ TEST(mkdir_record_directory_held_by_a_file)
 	};
 
 	clientcmd_case(cmd, "demos", "t301.dm2", want, sizeof(want));
+}
+
+/* ---- a new directory with a '.' in its name (FIX264) ---- */
+
+/* The write directory's own name has a '.', which the rule passes over. */
+#define DOT_GAME "t_264.mod"
+
+typedef struct
+{
+	const char *cmd;
+	int server; /* run it as a server's text, not from the console */
+} dot_run_t;
+
+static void
+dot_writegame(const char *filename, qboolean autosave)
+{
+	(void)filename;
+	(void)autosave;
+}
+
+static void
+dot_writelevel(const char *filename)
+{
+	(void)filename;
+}
+
+/* runs the command in a level, one of a local game, which save asks for */
+static void
+dot_child(void *arg)
+{
+	static game_export_t fake;
+	const dot_run_t *run = arg;
+	char stop[] = "stop";
+
+	clientcmd_start();
+	RTPreset_Init();
+	SV_InitOperatorCommands();
+	fake.WriteGame = dot_writegame;
+	fake.WriteLevel = dot_writelevel;
+	ge = &fake;
+	maxclients = Cvar_FullSet("maxclients", "4", 0);
+	Cvar_FullSet("deathmatch", "0", 0);
+	Q_strlcpy(sv.name, "t264", sizeof(sv.name));
+	sv.state = ss_game;
+
+	if (run->server)
+	{
+		Cbuf_AddServerText(va("%s\n", run->cmd));
+	}
+	else
+	{
+		Cbuf_AddText(va("%s\n", run->cmd));
+	}
+
+	Cbuf_Execute();
+	Cmd_ExecuteString(stop);
+}
+
+/* removes a path below the write directory, and its directories */
+static void
+dot_clear(const char *rel)
+{
+	char path[MAX_OSPATH];
+	size_t base = strlen(FS_Gamedir());
+
+	Com_sprintf(path, sizeof(path), "%s/%s", FS_Gamedir(), rel);
+
+	while (strlen(path) > base)
+	{
+		remove(path);
+		*strrchr(path, '/') = '\0';
+	}
+}
+
+/* Runs cmd from the console and as a server's text. It writes file (all
+   names are below the write directory), in the directory refused, whose
+   name has a '.'. While that is not there: a message that names it, and
+   nothing is made, not even top, the first directory of the name. Once it
+   is there: as ever. */
+static void
+dot_case(const char *cmd, const char *top, const char *refused, const char *file)
+{
+	dot_run_t run = {cmd, 0};
+	char out[4096];
+	int status;
+
+	FS_BuildGameSpecificSearchPath(DOT_GAME);
+
+	for ( ; run.server < 2; run.server++)
+	{
+		dot_clear(file);
+		status = t_expect_exit(dot_child, &run, out, sizeof(out));
+		survived(status, out, va("there is no directory %s/%s, ", FS_Gamedir(), refused));
+		T_CHECK(!is_dir(va("%s/%s", FS_Gamedir(), top)));
+
+		FS_CreatePath(va("%s/%s", FS_Gamedir(), file));
+		T_REQUIRE(is_dir(va("%s/%s", FS_Gamedir(), refused)));
+		status = t_expect_exit(dot_child, &run, out, sizeof(out));
+		survived(status, out, NULL);
+		T_CHECK(strstr(out, "there is no directory") == NULL);
+		T_CHECK(is_file(va("%s/%s", FS_Gamedir(), file)));
+		dot_clear(file);
+	}
+
+	FS_BuildGameSpecificSearchPath("");
+}
+
+/* runs cmd, which makes the directories of file and writes it as ever */
+static void
+dot_plain(const char *cmd, const char *file)
+{
+	dot_run_t run = {cmd, 1};
+	char out[4096];
+	int status;
+
+	FS_BuildGameSpecificSearchPath(DOT_GAME);
+	dot_clear(file);
+	status = t_expect_exit(dot_child, &run, out, sizeof(out));
+	survived(status, out, NULL);
+	T_CHECK(strstr(out, "there is no directory") == NULL);
+	T_CHECK(is_file(va("%s/%s", FS_Gamedir(), file)));
+	dot_clear(file);
+	FS_BuildGameSpecificSearchPath("");
+}
+
+TEST(dotdir_condump)
+{
+	dot_case("condump t264/game.dylib/x", "t264", "t264/game.dylib",
+		"t264/game.dylib/x.txt");
+	dot_case("condump game.dylib/t264/x", "game.dylib", "game.dylib",
+		"game.dylib/t264/x.txt");
+	dot_plain("condump t264/a/x.y", "t264/a/x.y.txt");
+}
+
+TEST(dotdir_record)
+{
+	dot_case("record t264/a.b/x", "demos", "demos/t264/a.b",
+		"demos/t264/a.b/x.dm2");
+	dot_plain("record t264/x.y", "demos/t264/x.y.dm2");
+}
+
+/* The slot is the directory. save/current is what a map leaves. */
+TEST(dotdir_save)
+{
+	FS_BuildGameSpecificSearchPath(DOT_GAME);
+	make_file(va("%s/save/current/t264.sav", FS_Gamedir()));
+	dot_case("save t264.d", "save/t264.d", "save/t264.d", "save/t264.d/server.ssv");
+	dot_plain("save t264d", "save/t264d/server.ssv");
+
+	FS_BuildGameSpecificSearchPath(DOT_GAME);
+	Sys_Remove(va("%s/save/current/t264.sav", FS_Gamedir()));
+	Sys_Remove(va("%s/save/current/t264.sv2", FS_Gamedir()));
+	dot_clear("save/current/server.ssv");
+	FS_BuildGameSpecificSearchPath("");
+}
+
+/* The name of a preset takes neither a '/' nor a '.', so rt_preset save,
+   the optimizer's saves and the menus' make no directory but presets/. */
+TEST(dotdir_presets_take_no_directory)
+{
+	static const char *const names[] = {
+		"game.dylib/x", "a/x", "a.b", "a\\b.c/x"
+	};
+	dot_run_t run = {NULL, 1};
+	char out[4096];
+	size_t i;
+	int status;
+
+	FS_BuildGameSpecificSearchPath(DOT_GAME);
+	Sys_Remove(va("%s/presets", FS_Gamedir()));
+	T_REQUIRE(!is_dir(va("%s/presets", FS_Gamedir())));
+
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+	{
+		run.cmd = va("rt_preset save \"%s\"", names[i]);
+		status = t_expect_exit(dot_child, &run, out, sizeof(out));
+		survived(status, out, "rt_preset save: refused: ");
+
+		/* what the menus and the optimizer call */
+		T_EQ_INT(RTPreset_Save(names[i]), 0);
+		T_EQ_INT(RTPreset_SaveSet(names[i], NULL, NULL, 0), 0);
+		T_CHECK(!is_dir(va("%s/presets", FS_Gamedir())));
+	}
+
+	FS_BuildGameSpecificSearchPath("");
 }
 
 /* ---- the game directory after start-up (FIX266) ---- */
