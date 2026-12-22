@@ -1492,7 +1492,7 @@ data is used, each with a host-test case at its limit and past it):
 
 | Input | Bound | When refused |
 |---|---|---|
-| a warped surface's vertices | 3 to 60 (gl1's `MAX_SUBDIVIDE_VERTS`, which drops the map), each coordinate finite and within +-9999 (gl1's `R_BoundPoly` starts its bounds there: a polygon outside them would be cut forever) | the map is refused (`RM_Refuse`) |
+| a warped surface's vertices | 3 to 60 (gl1's `MAX_SUBDIVIDE_VERTS`, which drops the map), each coordinate finite and within +-2^24, up to which a float holds every whole unit (`RM_WARP_COORD_MAX`; 9999 until FIX477, where gl1's `R_BoundPoly` started its bounds) | the map is refused (`RM_Refuse`) |
 | the pieces of one surface | 20,000 pieces, 262,144 vertices; a piece of more than 60 vertices (a non-convex polygon can make one) | the map is refused |
 | the pieces of one map | 1,048,576 vertices (20 MB of floats), a third as many pieces | the map is refused |
 | the recursion | depth 64 and 100,000 calls (unreachable under the caps above; defence in depth) | the map is refused |

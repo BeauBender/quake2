@@ -3265,8 +3265,8 @@ ref_subdivide(int numverts, float *verts, const float *vec0, const float *vec1)
 	float total[3];
 	float total_s, total_t;
 
-	mins[0] = mins[1] = mins[2] = 9999;
-	maxs[0] = maxs[1] = maxs[2] = -9999;
+	mins[0] = mins[1] = mins[2] = FLT_MAX;
+	maxs[0] = maxs[1] = maxs[2] = -FLT_MAX;
 	v = verts;
 
 	for (i = 0; i < numverts; i++)
@@ -3474,13 +3474,60 @@ test_warp_subdivide(void)
 		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
 		bad[4] = INFINITY;
 		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
-		/* exactly the bound is taken */
 		bad[4] = 9999.0f;
 		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv) == 1 && np > 100);
-		bad[4] = 10000.0f;
-		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
-		bad[4] = -10000.0f;
-		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
+	}
+
+	/*
+	 * the square moved along one axis, wholly beyond 9999 units and up to the bound itself, is cut
+	 * into the same four pieces (FIX477): bounds that start at 9999 would cut it at one place for
+	 * ever. The next square past the bound, which would still be cut, is refused.
+	 */
+	{
+		static const float far[] = { 10048, -10240, 65536, -65536, RM_WARP_COORD_MAX - 128, 128 - RM_WARP_COORD_MAX };
+		static float near[24 * RM_WARP_FLOATS];
+		float moved[12];
+		int axis, k;
+
+		CHECK(rm_warp_subdivide(sq, 4, v0, v1, near, 24, sub_len, 4, &np, &nv) == 1);
+
+		for (k = 0; k < (int)(sizeof(far) / sizeof(far[0])); k++)
+		{
+			for (axis = 0; axis < 3; axis++)
+			{
+				/* the square spans 0 .. 128 on two axes: below 0 its far edge is the one at the bound */
+				float by = far[k] - (((far[k] < 0) && (axis < 2)) ? 128 : 0);
+
+				memcpy(moved, sq, sizeof(moved));
+
+				for (i = 0; i < 4; i++)
+				{
+					moved[i * 3 + axis] += by;
+				}
+
+				CHECK(rm_warp_subdivide(moved, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 1);
+				ok = (np == 4) && (nv == 24);
+
+				for (i = 0; ok && (i < 24 * RM_WARP_FLOATS); i++)
+				{
+					int on = (i % RM_WARP_FLOATS == axis) || ((axis < 2) && (i % RM_WARP_FLOATS == 3 + axis));
+
+					/* the centre is a mean of sums, which a float rounds out there; the corners are exact */
+					ok = (i / RM_WARP_FLOATS % 6 == 0) || (sub_out[i] == near[i] + (on ? by : 0));
+				}
+
+				CHECK(ok);
+			}
+		}
+
+		memcpy(moved, sq, sizeof(moved));
+
+		for (i = 0; i < 4; i++)
+		{
+			moved[i * 3] += RM_WARP_COORD_MAX;
+		}
+
+		CHECK(rm_warp_subdivide(moved, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0 && np == 0 && nv == 0);
 	}
 
 	/* the caps: the vertices (24 fit, 23 do not), the pieces (4 fit, 3 do not) */

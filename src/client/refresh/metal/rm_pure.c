@@ -26,6 +26,7 @@
  * =======================================================================
  */
 
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 #include <stdarg.h>
@@ -2347,8 +2348,8 @@ rm_warp_piece(rm_warp_ctx_t *c, int numverts, float *verts, int depth)
 	}
 
 	/* gl1's R_BoundPoly */
-	mins[0] = mins[1] = mins[2] = 9999;
-	maxs[0] = maxs[1] = maxs[2] = -9999;
+	mins[0] = mins[1] = mins[2] = FLT_MAX;
+	maxs[0] = maxs[1] = maxs[2] = -FLT_MAX;
 	v = verts;
 
 	for (i = 0; i < numverts; i++)
@@ -2514,7 +2515,7 @@ rm_warp_subdivide(const float *verts, int numverts, const float *vec0, const flo
 		return 0;
 	}
 
-	/* gl1's bounds of a polygon start at +-9999: a coordinate outside them, or not a number, is refused */
+	/* a coordinate outside the bound, or not a number, is refused */
 	for (i = 0; i < numverts * 3; i++)
 	{
 		if (!(fabsf(verts[i]) <= RM_WARP_COORD_MAX))

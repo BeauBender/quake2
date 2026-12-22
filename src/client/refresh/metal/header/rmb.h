@@ -929,8 +929,8 @@ int rm_lm_format(const char *map, long slices, char *buf, size_t len);
 #define RM_WARP_SIZE 64
 /* gl1's MAX_SUBDIVIDE_VERTS: a polygon, or a piece of one, of more vertices is refused (gl1 drops the map) */
 #define RM_WARP_MAX_VERTS 60
-/* gl1's R_BoundPoly starts its bounds at +-9999, which a polygon outside them would not tighten: refused */
-#define RM_WARP_COORD_MAX 9999.0f
+/* 2^24: up to it a float holds every whole unit, so a cut on the grid makes a piece smaller; beyond it refused */
+#define RM_WARP_COORD_MAX 16777216.0f
 /* the pieces and the vertices (with the centre and the closing one) of one surface, and of one map */
 #define RM_WARP_MAX_POLYS 20000
 #define RM_WARP_MAX_OUT 262144ul
