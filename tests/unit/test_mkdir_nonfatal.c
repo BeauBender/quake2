@@ -22,6 +22,7 @@
  * would be status 1 and "Couldn't create dir".
  *
  * condump and record run as shipped through stub_client_cmds.c (TASK301).
+ * So does the rule on a new directory with a '.' in its name (FIX264).
  *
  * =======================================================================
  */
@@ -642,6 +643,36 @@ TEST(dotdir_record)
 	dot_case("record t264/a.b/x", "demos", "demos/t264/a.b",
 		"demos/t264/a.b/x.dm2");
 	dot_plain("record t264/x.y", "demos/t264/x.y.dm2");
+}
+
+/* what the commands do not ask: another path than one below the write
+   directory, one that does not fit, a write directory that is gone */
+TEST(dotdir_other_paths)
+{
+	static char path[MAX_OSPATH + 8];
+	int len;
+
+	FS_BuildGameSpecificSearchPath(DOT_GAME);
+	T_EQ_INT(FS_CreatePathTryNamed(NULL), false);
+	T_EQ_INT(FS_CreatePathTryNamed("t264/x"), false);
+	T_EQ_INT(FS_CreatePathTryNamed(FS_Gamedir()), false);
+	T_EQ_INT(FS_CreatePathTryNamed(va("%s2/a/x", FS_Gamedir())), false);
+	T_CHECK(!is_dir(va("%s2", FS_Gamedir())));
+
+	len = snprintf(path, sizeof(path), "%s/t264/", FS_Gamedir());
+	memset(path + len, 'n', MAX_OSPATH - len);
+	T_EQ_INT(FS_CreatePathTryNamed(path), false);
+	path[MAX_OSPATH - 1] = '\0';
+	T_CHECK(!is_dir(va("%s/t264", FS_Gamedir())));
+
+	/* the write directory has gone: made again, '.' or not, as ever */
+	Sys_Remove(va("%s/scrnshot", FS_Gamedir()));
+	Sys_Remove(FS_Gamedir());
+	T_REQUIRE(!is_dir(FS_Gamedir()));
+	T_EQ_INT(FS_CreatePathTryNamed(path), true);
+	T_CHECK(is_dir(va("%s/t264", FS_Gamedir())));
+	dot_clear("t264/x");
+	FS_BuildGameSpecificSearchPath("");
 }
 
 /* The slot is the directory. save/current is what a map leaves. */
