@@ -2126,6 +2126,7 @@ TEST_LDFLAGS += $(foreach s,$(TEST_ROOTS),-Wl,-u,$(TEST_SYM_PREFIX)$(s))
 
 TEST_SRCS := $(sort $(wildcard tests/unit/*.c))
 TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SERVER_OBJS_))) \
+	$(TESTDIR)/src/client/cl_cin.o \
 	$(TESTDIR)/src/client/cl_cinsize.o \
 	$(TESTDIR)/src/client/cl_conback.o \
 	$(TESTDIR)/src/client/cl_download.o \
@@ -2152,6 +2153,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/sound/sound.o \
 	$(TESTDIR)/src/client/sound/wave.o \
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
+	$(TESTDIR)/src/client/vid/glimp_sdl3.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
@@ -2206,7 +2208,7 @@ $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
 $(TESTDIR)/tests/unit/test_game_alloc.o : src/game/savegame/savegame.c
 $(TESTDIR)/tests/unit/test_snd_driver.o : src/client/sound/sdl.c
 $(TESTDIR)/tests/unit/test_soft_buffer.o : $(wildcard src/client/refresh/soft/*.c)
-$(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += $(SDLCFLAGS)
+$(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o $(TESTDIR)/src/client/vid/glimp_sdl3.o : TEST_CFLAGS += $(SDLCFLAGS)
 
 endif
 

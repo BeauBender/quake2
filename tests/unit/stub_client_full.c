@@ -78,7 +78,6 @@ console_t con;
 viddef_t viddef;
 int anykeydown;
 int gun_frame;
-int abort_cinematic;
 int sys_frame_time;
 struct model_s *gun_model;
 
@@ -228,9 +227,6 @@ void Con_CheckResize(void) { }
 void Con_ClearNotify(void) { }
 void Con_DrawConsole(float frac) { }
 void Con_DrawNotify(void) { }
-void SCR_PlayCinematic(char *name) { }
-void SCR_StopCinematic(void) { }
-qboolean SCR_DrawCinematic(void) { return false; }
 void Controller_Rumble(const char *n, vec3_t s, qboolean p, unsigned int d, unsigned short int v) { }
 void Haptic_Feedback(const char *n, int a, int b, int c, int d, int e, int f, int g, int h, float i) { }
 
@@ -278,20 +274,22 @@ V_AddEntity(entity_t *ent)
 }
 void CL_FixUpGender(void) { }
 void IN_Move(usercmd_t *cmd) { }
-void SCR_FinishCinematic(void) { }
 void V_RenderView(float s) { }
-void R_BeginFrame(float s) { stub_calls.begins++; }
-void R_EndFrame(void) { stub_calls.ends++; }
+/* vid.c's: zero, no renderer, but in a test that fills it (test_soft_buffer.c) */
+refexport_t re;
+void R_BeginFrame(float s) { stub_calls.begins++; if (re.BeginFrame) { re.BeginFrame(s); } }
+void R_EndFrame(void) { stub_calls.ends++; if (re.EndFrame) { re.EndFrame(); } }
 qboolean R_EndWorldRenderpass(void) { return false; }
 void R_RenderFrame(refdef_t *fd) { }
-void R_SetPalette(const unsigned char *p) { }
+void R_SetPalette(const unsigned char *p) { if (re.SetPalette) { re.SetPalette(p); } }
 void R_SetSky(const char *n, float r, vec3_t a) { }
 struct model_s *R_RegisterModel(const char *n) { return NULL; }
 struct image_s *R_RegisterSkin(const char *n) { return NULL; }
 struct image_s *Draw_FindPic(const char *n) { return NULL; }
 void Draw_Fill(int x, int y, int w, int h, int c) { }
 void Draw_PicScaledCol(int x, int y, const char *p, float f, const float c[3]) { }
-void Draw_TileClear(int x, int y, int w, int h, const char *n) { }
+void Draw_StretchRaw(int x, int y, int w, int h, int c, int r, const byte *d, int b) { }
+void Draw_TileClear(int x, int y, int w, int h, const char *n) { if (re.DrawTileClear) { re.DrawTileClear(x, y, w, h, n); } }
 void DrawAltStringScaled(int x, int y, const char *s, float f) { }
 void DrawStringScaled(int x, int y, const char *s, float f) { stub_calls.strings++; }
 
