@@ -34,9 +34,12 @@
 # (pins-prune-after-merge.sh on Bash, timeout 120, tested by
 # tests/check-pins-prune.sh), and its allow and deny lists are exactly
 # the ones main had before the hook (this card adds no permission rule),
-# each read with jq too, as a JSON value equal to its pin; and python3
-# parses it as JSON with NaN, Infinity and -Infinity refused, as
-# ECMAScript's JSON.parse refuses them (FIX296). It never runs the hook on
+# each read with jq as a JSON value equal to its pin; and python3 parses it
+# as JSON with NaN, Infinity and -Infinity refused, as ECMAScript's
+# JSON.parse refuses them (FIX296), with no key given twice, and with no key
+# at the top level or in permissions outside known_keys, so none that
+# switches off the hooks or the permission rules (FIX394). check_settings
+# holds all of these, and runs on bad copies too. It never runs the hook on
 # this checkout, so it needs no network.
 #
 # Usage: tests/check-checkout-current.sh
@@ -401,16 +404,39 @@ jq_list()
 {
 	jq -r --arg k "$2" '.permissions[$k][] | "\"" + . + "\""' "$1"
 }
-# json_ok <file>: status 0 when python3 parses <file> as JSON, refusing the
-# bare constants NaN, Infinity and -Infinity, which its json module and jq
-# accept and ECMAScript's JSON.parse refuses.
+# The keys the settings may hold, at the top level (top.) and in permissions
+# (permissions.). Any other key is refused, so one that switches off what
+# this check pins ("disableAllHooks", or a "defaultMode" in permissions) is
+# too. Add a key here on purpose only, and one that can switch something off
+# only with a check of its value.
+known_keys='top.permissions top.hooks permissions.allow permissions.deny'
+# json_ok <file>: status 0 when python3 parses <file> as JSON, no object in
+# it gives a key twice (a parser keeps one of the two values, so the other
+# is hidden), and its keys are in known_keys; otherwise the reason is on
+# standard error, for a parse error with its line and column. It refuses the
+# bare constants NaN, Infinity and -Infinity, which python3's json module and
+# jq accept and ECMAScript's JSON.parse refuses.
 json_ok()
 {
 	python3 -I -c 'import json, sys
 def refuse(c):
 	raise ValueError("not JSON: " + c)
-with open(sys.argv[1], encoding="utf-8") as f:
-	json.load(f, parse_constant=refuse)' "$1" > /dev/null 2>&1
+def once(pairs):
+	d = {}
+	for k, v in pairs:
+		if k in d:
+			raise ValueError("the key %s is given twice" % json.dumps(k))
+		d[k] = v
+	return d
+try:
+	with open(sys.argv[1], encoding="utf-8") as f:
+		top = json.load(f, parse_constant=refuse, object_pairs_hook=once)
+except ValueError as e:
+	sys.exit(str(e))
+for name, keys in (("top", top), ("permissions", top.get("permissions", {}))):
+	for k in keys:
+		if name + "." + k not in sys.argv[2].split():
+			sys.exit("%s is not in known_keys, the pinned set in tests/check-checkout-current.sh" % json.dumps(name + "." + k))' "$1" "$known_keys"
 }
 command -v python3 > /dev/null 2>&1 || fail "python3 is needed to parse $settings strictly"
 # check_settings <file>: every check of the settings file, on <file>. The
@@ -446,9 +472,8 @@ check_settings "$settings"
 # at_anchor <in> <line> <out> [<anchor>]: <in> with <line> inserted before its
 # one line <anchor>, by default "  }," (the end of "permissions"; "}" is the
 # end of the file's object), so a key on <line> comes after the real one; jq
-# must still read the copy. The anchor on no line or on more than
-# one fails, so a change of layout cannot make a case insert twice or not
-# at all.
+# must still read the copy. The anchor on no line or on more than one fails,
+# so a change of layout cannot make a case insert twice or not at all.
 at_anchor()
 {
 	anchor=${4:-}
@@ -470,8 +495,8 @@ for f in two none; do
 done
 # A second key after the real one is refused, for each list: an empty
 # array; one element with newlines in it; an object of strings. The last
-# two decode, element by element and quoted, to the pinned rules' lines, so a check that compares text lines rather than JSON
-# values passes them.
+# two decode, element by element and quoted, to the pinned rules' lines, so a
+# check that compares text lines rather than JSON values passes them.
 for key in deny allow; do
 	[ "$key" = deny ] && p=$deny_pin || p=$pin
 	smug=$(awk 'BEGIN { printf "[\"" } NR > 1 { printf "\\\"\\n\\\"" } { printf "%s", $0 } END { printf "\"]" }' "$p") ||
