@@ -350,11 +350,90 @@ page again from the cvars, so it now drops no more than the renderer, mode, full
 ### What was wrong
 
 After "apply" with another renderer, video mode or fullscreen nothing asked whether the picture is there. A person who
-saw nothing had no way back.
+saw nothing had no way back. A renderer that did not start left another one running and said nothing; a mode that it did
+not take became mode 4 in a window. "apply" wrote all three as the page showed them, over what a line in the console had
+set since, and restarted the renderer also when nothing had changed. The graphics preset waited for "apply".
+
+### Found first
+
+- A message box (`M_ShowMessage`) is closed by any key, so it cannot ask. A page can: `Default_MenuKey`, `M_Tap` and the
+  gamepad's keys all come through `M_Keydown`, and every way out of a page runs its close hook: Escape, the console
+  (`Con_ToggleConsole_f`), a disconnect or the end of a demo (`CL_Disconnect`), `menu_main` or `menu_video` from a server's
+  line. A new map leaves the menu open.
+- `VID_Restart_f` only notes the request. `VID_CheckChanges` (`CL_Frame`) starts the renderer, falls back through `gl3`,
+  `metal`, `gl1` and `soft`, writing `vid_renderer`, and then calls `VID_MenuRestarted`. A renderer that cannot set the
+  mode writes `r_mode` 4 and `vid_fullscreen` 0 (`prev_mode`); `GLimp_InitGraphics` writes `vid_fullscreen` as the
+  window was made. So what was refused is seen by comparing the cvars with what "apply" wrote.
+- `config.cfg` is written at the end of the game, by a fatal error too, at a disconnect, when `game` changes, which a
+  server can cause, and as iOS puts the app in the background: always through `CL_WriteConfiguration`.
+- A cvar that a server's line wrote is marked and is not saved (FIX158). `Cvar_Set` inside a line gives the value to the
+  line's writer, so a value put back there would change hands.
+- None of the preset's rows (`VidRules_GfxRow`) is the renderer, the mode or fullscreen. The worst they do is a renderer
+  that does not start with `r_presentation`, `r_md5` or the others, and slice D puts that back. So the preset goes with
+  the settings that apply on leaving.
+- On iOS the three items are greyed and `ApplyChanges` finds none moved: the question never comes up.
+
+### What changed
+
+- "apply" writes the items that the player moved (`ChoicesKeep` tells them from the others), and with none moved, or moved
+  to what runs, restarts nothing. Else the values that ran, each with its writer, are kept (`s_try`), and after the
+  restart a page asks (`AskOpen`): "no, go back", where the cursor is, "yes, keep it", and the seconds left, 15.
+- The close hook of that page is the "no", so whatever closes it brings the old three back with one restart; only its
+  "yes" is a yes. `VID_MenuTick`, each frame in `CL_Frame`, closes it at the end of the time, by `cls.realtime`, which goes
+  on in a paused game and with a silent server. The time starts at the page's first frame, and a "yes" from before that
+  frame, a key pressed while the renderer started, does not count.
+- `Cvar_PutBack` (`cvar.c`) puts a value back with its writer, also inside a line. `VID_MenuHoldScreen` puts the old three
+  in the cvars while `CL_WriteConfiguration` writes, so a game that ends before the yes starts with them again.
+- What the player's own line sets while the question waits stays; what a server's line sets goes with a "no".
+- A renderer that does not start, a mode or fullscreen that it does not take: the old three are back, no question, and the
+  box names the item. A brightness that waits for the same restart is tried again with the old mode, not dropped.
+- The preset is written as the page is left (`GfxLeave`), in one restart with the page's other changes and with "apply". Its
+  status line says "on leaving" while it is only chosen, and stepping through writes nothing. A page that a server's
+  line closes drops the choice, since that line would own what is written; the player who leaves by Escape, "apply", the
+  console or a key of their own is not in such a line.
+- Left from slice D's review: a value refused at once is put back in the next frame outside a line (`NowCheck`); the
+  preset's name follows a change on the pages over the video page; a renderer that is another one after a restart is said
+  in a box also when nothing could be put back.
+
+### Tests
+
+`tests/unit/test_gfx_saved.c`, `try_*`, with the real menu, cvar and command code, red on slice D's code, and the pages
+with the real `menu.c` in `test_video_question` (`tests/menu/menukey_test.c`). Each fault below was put in and is caught:
+
+| test | the faults it catches |
+| --- | --- |
+| `try_only_yes_keeps_it` | closing is no "no"; no question; the time never ends, or ends a second early; `config.cfg` gets the try |
+| `try_the_time_starts_with_the_question` | a key from before the question answers it |
+| `try_what_fails_is_put_back_and_said` | nothing goes back; with another renderer the mode is not named; a restart too many; the brightness that waits is lost |
+| `try_a_server_does_not_answer` | a restart gives more time; the server's value stays; the writer is not put back, or is always the player |
+| `try_the_players_own_line_stands` | "apply" writes the page and not the change; the player's line is undone by a "no" |
+| `try_apply_with_nothing_changed` | the fullscreen window keeps the mode shown |
+| `try_a_preset_applies_on_leaving` | not applied on leaving, or with "apply"; applied by a server's line; not put back when the renderer fails; follows "restore my settings" |
+| `try_leftovers_of_slice_d` | put back inside a line; the preset's old name after HDR; the other renderer not said |
+| `try_the_client_runs_it` | the frame does not run the time (`cl_main.c` is read as text) |
+| `test_video_question` | the cursor starts on "yes"; keys, pad, finger, the time under a page and a box over it |
+
+### Shown on macOS
+
+As slice D: a build with `-DYQ2_INPUT_PROBE`, a 640x480 window, `base1` with the menu open and so paused, keys by
+`in_probe`. The screen was locked, so the frames were checked in the engine's own `screenshot`, not on the display.
+
+- Metal, mode 4 to 5: the question; no key: 15.1 s later one restart, mode 4, and the video page.
+- Mode 4 to 5, Down, Return: mode 5 stays, no further restart.
+- Metal to Software: the question; Escape: Metal again, and the video page.
+- `gl3` with a file in place of its library: Metal ran again after one start, and the box named "renderer".
+- "apply" with nothing changed: no restart, the menu closed. A preset chosen, then Escape: one restart, `r_md5` written.
+- Mode 5 to 6 and `quit` while the question waited: `config.cfg` has mode 5.
+
+Not shown: fullscreen (never on this shared screen; unit tests only); a controller and a finger in the app
+(`menukey_test` only); OpenGL: its real library starts on this Mac with Apple's software renderer and then drew no
+frame for two minutes, so the program was ended. No time can end while the engine itself stands still; the next start had
+the old settings, for `config.cfg` had not been written.
+
+Known: a "yes" is saved when the game next writes `config.cfg`, as any setting. The console opened over the question is a
+"no". `r_mode` set in the console and not run yet runs with the next "apply", and a "no" then brings back the mode that ran.
 
 ## Slices still to come
 
-- Slice E: "apply" for the renderer, the video mode and fullscreen puts the old setting back unless it is confirmed, and
-  the menu says so when one of them failed.
 - `doc/040_cvarlist.md`: when a setting applies, for the settings of the other pages, and for field of view, texture
   filter, performance display and frame generation.
