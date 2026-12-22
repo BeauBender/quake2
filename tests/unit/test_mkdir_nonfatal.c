@@ -572,6 +572,8 @@ dot_child(void *arg)
 	maxclients = Cvar_FullSet("maxclients", "4", 0);
 	Cvar_FullSet("deathmatch", "0", 0);
 	Q_strlcpy(sv.name, "t264", sizeof(sv.name));
+	/* what `map` leaves: a save without a level's name is damaged (FIX434) */
+	Q_strlcpy(svs.mapcmd, "t264", sizeof(svs.mapcmd));
 	sv.state = ss_game;
 
 	if (run->server)
