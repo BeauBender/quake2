@@ -210,9 +210,10 @@ mkcase() {
 
 # kv_test <bench root>: bench_kv, q2_word and q2_quiet give their answers, a 0
 # and nothing on the standard error when the line they look for is the first of
-# 300 KB. In both shells below a write to a pipe whose reader has left fails and
-# is reported, rather than ending the writer: one ignores SIGPIPE, the other has
-# an EXIT trap, as bench.sh has (bash 3.2 then catches SIGPIPE itself).
+# a text longer than a pipe holds (64 KB). In both shells below a write to a pipe
+# whose reader has left fails and is reported, rather than ending the writer: one
+# ignores SIGPIPE, the other has an EXIT trap, as bench.sh has (bash 3.2 then
+# catches SIGPIPE itself).
 {
 	printf 'settings=pid=1st'
 	awk 'BEGIN { for (i = 0; i < 6000; i++) printf " fill=0123456789012345678901234567890123456789"; print " pid=2nd" }'
