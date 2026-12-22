@@ -31,10 +31,18 @@
 #     named "invariants_macos (harness)", no strategy, on macos-latest, its
 #     steps those of invariants_macos with CI_CHECKS_GROUP harness, needing
 #     harness_select and with the if: below, which skips it only on a pull
-#     request whose harness_select wrote run=false; harness_select runs on
-#     ubuntu-latest, and its one step select runs
-#     .github/scripts/harness-select.sh, whose cases are in (d). macos.yml
-#     and codeql.yml have the concurrency group below, with
+#     request whose harness_select wrote run=false, and with the other
+#     macOS jobs on a push whose same_tree wrote run=false; harness_select
+#     runs on ubuntu-latest, and its one step select runs
+#     .github/scripts/harness-select.sh, whose cases are in (d). TASK355:
+#     same_tree runs on a push alone and gated on a pull request alone,
+#     each with the script tests/check-full-suite.sh checks and only the
+#     read permissions it needs, and gated
+#     waits at most 60 minutes, less than its timeout; the build job
+#     needs same_tree, the invariants jobs gated too, each macOS job with
+#     the if: below; full_suite_passed has the needs: and the if: below;
+#     codeql.yml runs on a schedule alone. macos.yml and
+#     cppcheck.yml have the concurrency group below, with
 #     cancel-in-progress true: a push to main shares one group, so a newer
 #     push cancels the older main run; a pull request has a group of its own
 #     number, so only its own newer push cancels it; any other run (the
@@ -133,7 +141,7 @@
 #     checks that run, sets none whenever every check runs, and drops one
 #     from the environment.
 # (g) The stated policy (TASK287), the one line below. The main-push
-#     group's cancel-in-progress in macos.yml and codeql.yml must equal its
+#     group's cancel-in-progress in macos.yml and cppcheck.yml must equal its
 #     cancel= value, and required_status_checks.
 #     strict_required_status_checks_policy of .github/rulesets/main-protect.json
 #     its strict= value, so changing either takes a change to this line.
@@ -561,7 +569,7 @@ else
   end
 end
 # the harness group, a job of its own that a pull request may skip (PERF4)
-HIF = "${{ !cancelled() && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"
+HIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"
 jobs = map(map(t)["jobs"])
 hj = jobs["invariants_macos_harness"]
 if !hj.is_a?(Hash)
@@ -570,8 +578,8 @@ else
   hp = mac + ": invariants_macos_harness: "
   err(hp + "it is not named \"invariants_macos (harness)\", the context the ruleset requires") unless hj["name"] == "invariants_macos (harness)"
   err(hp + "it has a strategy (a skipped matrix job may report under another name)") if hj.key?("strategy")
-  err(hp + "it does not need harness_select alone") unless hj["needs"] == "harness_select"
-  err(hp + "the if: is not the one of tests/check-ci-map.sh (a push, the nightly run and a missing decision run it)") unless hj["if"] == HIF
+  err(hp + "it does not need [same_tree, gated, harness_select]") unless hj["needs"] == ["same_tree", "gated", "harness_select"]
+  err(hp + "the if: is not the one of tests/check-ci-map.sh (the nightly run and a missing decision run it)") unless hj["if"] == HIF
   err(hp + "it does not run on macos-latest") unless hj["runs-on"] == "macos-latest"
   if job.is_a?(Hash) && job["steps"].is_a?(Array)
     want = Marshal.load(Marshal.dump(job["steps"]))
@@ -585,7 +593,41 @@ err(sp + "it does not run on ubuntu-latest (it builds nothing, record 0008)") un
 err(sp + "its output run is not the select step\x27s") unless map(sj["outputs"])["run"] == "${{ steps.select.outputs.run }}"
 ss = (sj["steps"].is_a?(Array) ? sj["steps"] : []).select { |x| map(x)["id"] == "select" }
 err(sp + "not one step select whose run is sh .github/scripts/harness-select.sh") unless ss.length == 1 && ss[0]["run"].to_s.strip == "sh .github/scripts/harness-select.sh"
+# the full suite once per landed change (TASK355)
+MIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 }}"
+{ "build_macos_aarch64" => "same_tree", "invariants_macos" => ["same_tree", "gated"] }.each do |n, need|
+  j = map(jobs[n])
+  err(mac + ": " + n + ": it does not need " + need.inspect) unless j["needs"] == need
+  err(mac + ": " + n + ": the if: is not the one of tests/check-ci-map.sh (only run=false of same_tree skips it)") unless j["if"] == MIF
+end
+macs = jobs.select { |_, j| !map(j)["runs-on"].to_s.start_with?("ubuntu-") }.keys
+err(mac + ": a job runs on macOS with no if: held here: " + macs.join(", ")) unless macs.sort == %w[build_macos_aarch64 invariants_macos invariants_macos_harness]
+{ "same_tree" => ["push", "run", "look", "if bash .github/scripts/ci-same-tree.sh \"$GITHUB_SHA\" --workflow macos.yml --job full_suite_passed --branch main; then\n  echo run=false >> \"$GITHUB_OUTPUT\"\nfi", %w[contents actions pull-requests]],
+  "gated" => ["pull_request", "head_tree", "wait", "sh .github/scripts/wait-gated.sh", %w[contents]] }.each do |n, (ev, out, id, run, perm)|
+  j = map(jobs[n])
+  jp = mac + ": " + n + ": "
+  err(jp + "its if: is not the event " + ev) unless j["if"] == "github.event_name == \x27" + ev + "\x27"
+  err(jp + "its output " + out + " is not that of the step " + id) unless j["outputs"] == { out => "${{ steps." + id + ".outputs." + out + " }}" }
+  err(jp + "its permissions are not " + perm.join(", ") + ", each read") unless j["permissions"] == perm.to_h { |x| [x, "read"] }
+  js = (j["steps"].is_a?(Array) ? j["steps"] : []).select { |x| map(x)["id"] == id }
+  err(jp + "not one step " + id + " whose run is: " + run) unless js.length == 1 && js[0]["run"].to_s.strip == run
+end
+gj = map(jobs["gated"])
+gw = (gj["steps"].is_a?(Array) ? gj["steps"] : []).map { |x| map(map(x)["env"])["GATE_WAIT_MINUTES"] }.compact
+# a lane whose queue pushes no gated ref loses this much on every push
+WAIT_MAX = 60
+err(mac + ": gated: GATE_WAIT_MINUTES is not a number of at most " + WAIT_MAX.to_s) unless gw.length == 1 && gw[0].is_a?(Integer) && gw[0] <= WAIT_MAX
+err(mac + ": gated: GATE_WAIT_MINUTES is not under timeout-minutes") unless gw[0].to_i < gj["timeout-minutes"].to_i
+pj = map(jobs["full_suite_passed"])
+pp = mac + ": full_suite_passed: "
+PIF = "${{ !cancelled() && github.event_name == \x27pull_request\x27 && needs.gated.outputs.head_tree == \x27true\x27 && needs.build_macos_aarch64.result == \x27success\x27 && needs.invariants_macos.result == \x27success\x27 && (needs.invariants_macos_harness.result == \x27success\x27 || (needs.invariants_macos_harness.result == \x27skipped\x27 && needs.harness_select.result == \x27success\x27 && needs.harness_select.outputs.run == \x27false\x27)) }}"
+err(pp + "it has a name of its own (ci-same-tree.sh looks for the job id)") if pj.key?("name")
+err(pp + "it does not need every macOS job, gated and harness_select") unless pj["needs"] == %w[gated harness_select build_macos_aarch64 invariants_macos invariants_macos_harness]
+err(pp + "the if: is not the one of tests/check-ci-map.sh (every macOS job passed on the head\x27s own tree)") unless pj["if"] == PIF
 conc(load(ARGV[2]), ARGV[2])
+cq = load(ARGV[6])
+co = map(cq)["on"] || map(cq)[true]
+err(ARGV[6] + ": it runs on something else than a schedule") unless co.is_a?(Hash) && co.keys == ["schedule"]
 rs = ARGV[5]
 begin
   rj = JSON.parse(File.read(rs))
@@ -661,7 +703,7 @@ static_ok() {
 		sf=1
 	else
 		st=0
-		ruby --disable-gems -e "$wf_prog" -- "$GROUP" "$r/.github/workflows/macos.yml" "$r/.github/workflows/codeql.yml" "$POL_CANCEL" "$POL_STRICT" "$r/.github/rulesets/main-protect.json" || st=$?
+		ruby --disable-gems -e "$wf_prog" -- "$GROUP" "$r/.github/workflows/macos.yml" "$r/.github/workflows/cppcheck.yml" "$POL_CANCEL" "$POL_STRICT" "$r/.github/rulesets/main-protect.json" "$r/.github/workflows/codeql.yml" || st=$?
 		[ "$st" -eq 0 ] || sf=1
 	fi
 	for g in fast fast2 harness ios; do
@@ -1720,7 +1762,7 @@ tree() {
 		case $f in */*) mkdir -p "$1/${f%/*}" ;; esac
 		cp "$f" "$1/$f"
 	done
-	cp .github/workflows/macos.yml .github/workflows/codeql.yml "$1/.github/workflows/"
+	cp .github/workflows/macos.yml .github/workflows/codeql.yml .github/workflows/cppcheck.yml "$1/.github/workflows/"
 	cp .github/rulesets/main-protect.json "$1/.github/rulesets/"
 }
 # told <name> <output> <text>: the line that says the mutant was refused,
@@ -1893,8 +1935,8 @@ refused first-unfiltered e2e "case run-pr:"
 # matrix, a group no job runs (PERF13) and a job for a group there is not
 mut .github/workflows/macos.yml "  group: $GROUP" '  group: ${{ github.workflow }}'
 refused group-workflow static "macos.yml: the concurrency group"
-mut .github/workflows/codeql.yml "  group: $GROUP" '  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}'
-refused group-codeql static "codeql.yml: the concurrency group"
+mut .github/workflows/cppcheck.yml "  group: $GROUP" '  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}'
+refused group-cppcheck static "cppcheck.yml: the concurrency group"
 mut .github/workflows/macos.yml '        group: [fast, fast2, ios]' '        group: [fast, fast2, harness, ios]'
 refused matrix static "the matrix group is not"
 mut .github/workflows/macos.yml '        group: [fast, fast2, ios]' '        group: [fast, ios]'
@@ -1905,7 +1947,7 @@ mut .github/rulesets/main-protect.json '          { "context": "invariants_macos
 refused fast2-not-required static "does not require invariants_macos (fast2)"
 # the harness job (PERF4): an if: that skips a push or a missing decision,
 # another group, a matrix name, a selection on macOS
-mut .github/workflows/macos.yml "    if: \${{ !cancelled() && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}" "    if: \${{ needs.harness_select.outputs.run != 'false' }}"
+mut .github/workflows/macos.yml "    if: \${{ !cancelled() && needs.same_tree.outputs.run != 'false' && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}" "    if: \${{ needs.harness_select.outputs.run != 'false' }}"
 refused harness-if static "invariants_macos_harness: the if: is not"
 mut .github/workflows/macos.yml '        CI_CHECKS_GROUP: harness' '        CI_CHECKS_GROUP: fast'
 refused harness-group static "its steps are not those of invariants_macos"
@@ -1913,6 +1955,32 @@ mut .github/workflows/macos.yml '    name: invariants_macos (harness)' '    name
 refused harness-name static "it is not named"
 mut .github/workflows/macos.yml '    runs-on: ubuntu-latest' '    runs-on: macos-latest'
 refused select-runner static "harness_select: it does not run on ubuntu-latest"
+# TASK355: a pull request whose suite does not wait, a build job that does,
+# a lookup and a wait on another event, a wait the job cuts short, a longer
+# wait, a passed job that a failed or a skipped suite or another tree reaches, CodeQL on a
+# push again
+mut .github/workflows/macos.yml '    needs: [same_tree, gated]' '    needs: same_tree'
+refused suite-not-gated static 'invariants_macos: it does not need'
+mut .github/workflows/macos.yml '    needs: same_tree' '    needs: [same_tree, gated]'
+refused build-gated static 'build_macos_aarch64: it does not need'
+mut .github/workflows/macos.yml "    if: github.event_name == 'push'" "    if: github.event_name != 'schedule'"
+refused lookup-on-pull static "same_tree: its if: is not the event push"
+mut .github/workflows/macos.yml '        if bash .github/scripts/ci-same-tree.sh "$GITHUB_SHA" --workflow macos.yml --job full_suite_passed --branch main; then' '        if bash .github/scripts/ci-same-tree.sh "$GITHUB_SHA" --workflow macos.yml --job gated --branch main; then'
+refused lookup-job static "same_tree: not one step look"
+mut .github/workflows/macos.yml '      pull-requests: read' '      pull-requests: write'
+refused lookup-token static "same_tree: its permissions are not contents, actions, pull-requests"
+mut .github/workflows/macos.yml '      # actions/checkout; the gated refs are read without a token.' '      actions: read'
+refused wait-token static "gated: its permissions are not contents, each read"
+mut .github/workflows/macos.yml '    timeout-minutes: 70' '    timeout-minutes: 60'
+refused wait-cut static "GATE_WAIT_MINUTES is not under timeout-minutes"
+mut .github/workflows/macos.yml '        GATE_WAIT_MINUTES: 60' '        GATE_WAIT_MINUTES: 61'
+refused wait-raised static "GATE_WAIT_MINUTES is not a number of at most 60"
+mut .github/workflows/macos.yml "      needs.gated.outputs.head_tree == 'true' &&" ''
+refused passed-other-tree static "full_suite_passed: the if: is not"
+mut .github/workflows/macos.yml "      needs.invariants_macos.result == 'success' &&" ''
+refused passed-suite-failed static "full_suite_passed: the if: is not"
+mut .github/workflows/codeql.yml '  schedule:' "  push: { branches: ['main'] }\n  schedule:"
+refused codeql-push static "codeql.yml: it runs on something else than a schedule"
 mut .github/workflows/macos.yml '        CI_CHECKS_GROUP: ${{ matrix.group }}' '        CI_CHECKS_GROUP: fast'
 refused group-env static "CI_CHECKS_GROUP is not"
 mut .github/workflows/macos.yml '      fail-fast: false # a failing group stops no other' '      fail-fast: true'
@@ -1923,8 +1991,8 @@ mut .github/rulesets/main-protect.json '        "strict_required_status_checks_p
 refused policy-strict static "strict_required_status_checks_policy is not false"
 mut .github/workflows/macos.yml '  cancel-in-progress: true' '  cancel-in-progress: false'
 refused policy-cancel-macos static "macos.yml: concurrency cancel-in-progress is not true"
-mut .github/workflows/codeql.yml '  cancel-in-progress: true' '  cancel-in-progress: false'
-refused policy-cancel-codeql static "codeql.yml: concurrency cancel-in-progress is not true"
+mut .github/workflows/cppcheck.yml '  cancel-in-progress: true' '  cancel-in-progress: false'
+refused policy-cancel-cppcheck static "cppcheck.yml: concurrency cancel-in-progress is not true"
 # (f) the mutants (TASK257): the selector leaves mutants out on a doubt,
 # takes an "all" path for a "full" one, does not record a check's mutant
 # path, or names a check that has no mutants line
