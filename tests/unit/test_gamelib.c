@@ -13,8 +13,6 @@
  *
  * =======================================================================
  *
- * TASK299: no caller a player or a server can reach ends the engine on a
- *
  * FIX264: what Sys_GetGameAPI takes as the game library. Each case starts
  * a local game (SV_InitGameProgs) in a forked child, with something of the
  * library's name in the write directory and a library that loads further

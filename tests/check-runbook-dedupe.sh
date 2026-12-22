@@ -85,6 +85,7 @@ fixture()
 {
 	d=$1
 	sg init -q --template= "$d" || return 2
+	sg -C "$d" config maintenance.auto false || return 2
 	mkdir -p "$d/docs/runbook" "$d/scripts" "$d/tests" || return 2
 	cp .gitattributes "$d/.gitattributes" || return 2
 	cp scripts/dedupe-runbook-index.sh "$d/scripts/" || return 2
@@ -171,6 +172,7 @@ fi
 d=$tmp/c3
 decoy=$tmp/decoy
 sg init -q --template= "$decoy"
+sg -C "$decoy" config maintenance.auto false
 printf '%s\n' decoy > "$decoy/a.txt"
 sg -C "$decoy" add a.txt
 sg -C "$decoy" commit -q -m decoy

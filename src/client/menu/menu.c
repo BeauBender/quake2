@@ -84,6 +84,8 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
+static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
+								   M_SetArmed and each server found */
 
 static menupopup_s m_popup;
 
@@ -172,10 +174,29 @@ M_ForceMenuOff(void)
 	Cvar_Set("paused", "0");
 }
 
+/*
+ * Sets or clears a flag by which the next select, or the next key, does
+ * another thing than the one before: a warning that the next select
+ * confirms, a question, a wait for a key. Each such flag of the menus is
+ * changed here and nowhere else (tests/check-menu-audit.sh), for that is a
+ * new page to a finger: one that was down before is not the answer.
+ */
+void
+M_SetArmed(int *flag, int on)
+{
+	if (*flag != on)
+	{
+		*flag = on;
+		m_pagenumber++;
+	}
+}
+
 static void
 M_PopMenu(qboolean silent)
 {
 	menuframework_s *menu;
+
+	m_pagenumber++;
 
 	if (m_menudepth <= 0)
 	{
@@ -295,6 +316,7 @@ M_PushMenu(menuframework_s* menu)
 
 	m_layers[m_menudepth] = menu;
 	m_menudepth++;
+	m_pagenumber++;
 
 	m_entersound = true;
 
@@ -1048,7 +1070,7 @@ KeyBindingFunc(void *self)
 		M_UnbindCommand(bindnames[a->generic.localdata[0]][0], KEYS_KEYBOARD_MOUSE);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_keys_menu, "press a key or button for this action");
 }
@@ -1097,7 +1119,7 @@ Keys_MenuKey(menuframework_s *m, int key)
 		}
 
 		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1194,7 +1216,7 @@ MultiplayerKeyBindingFunc(void *self)
 		M_UnbindCommand(multiplayer_key_bindnames[a->generic.localdata[0]][0], KEYS_ALL);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_multiplayer_keys_menu, "press a key or button for this action");
 }
@@ -1243,7 +1265,7 @@ MultiplayerKeys_MenuKey(menuframework_s *m, int key)
 		}
 
 		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1385,7 +1407,7 @@ ControllerButtonBindingFunc(void *self)
 		M_UnbindCommand(controller_bindnames[a->generic.localdata[0]][0], KEYS_CONTROLLER);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_controller_buttons_menu, "press a button for this action");
 }
@@ -1434,7 +1456,7 @@ ControllerButtons_MenuKey(menuframework_s *m, int key)
 		}
 
 		GamepadMenu_StatusPrompt(m);
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1552,7 +1574,7 @@ ControllerAltButtonBindingFunc(void *self)
 		M_UnbindCommand(controller_alt_bindnames[a->generic.localdata[0]][0], KEYS_CONTROLLER_ALT);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_controller_alt_buttons_menu, "press a button for this action");
 }
@@ -1602,7 +1624,7 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 		}
 
 		GamepadMenu_StatusPrompt(m);
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -4231,14 +4253,11 @@ M_Menu_Game_f(void)
 #define MAX_SAVESLOTS 14
 #define MAX_SAVEPAGES 4
 
-// The magic comment string length of 32 is the same as
-// the comment string length set in SV_WriteServerFile()!
+static char m_quicksavestring[SAVE_COMMENT_CHARS];
+static savestate_t m_quicksavestate;
 
-static char m_quicksavestring[32];
-static qboolean m_quicksavevalid;
-
-static char m_savestrings[MAX_SAVESLOTS][32];
-static qboolean m_savevalid[MAX_SAVESLOTS];
+static char m_savestrings[MAX_SAVESLOTS][SAVE_COMMENT_CHARS];
+static savestate_t m_savestates[MAX_SAVESLOTS];
 
 static int m_loadsave_page;
 static char m_loadsave_statusbar[32];
@@ -4270,7 +4289,7 @@ LoadSave_DropQuestion(menuframework_s *m)
 {
 	(void)m;
 
-	menukeyitem_delete = false;
+	M_SetArmed(&menukeyitem_delete, false);
 	Menu_SetStatusBar(&s_loadgame_menu, m_loadsave_statusbar);
 	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
 }
@@ -4286,16 +4305,16 @@ PromptDeleteSaveFunc(menuframework_s *m)
 
 	if (item->localdata[0] == -1)
 	{
-		if (m_quicksavevalid)
+		if (m_quicksavestate != SAVE_EMPTY)
 		{
-			menukeyitem_delete = true;
+			M_SetArmed(&menukeyitem_delete, true);
 		}
 	}
 	else
 	{
-		if (m_savevalid[item->localdata[0] - m_loadsave_page * MAX_SAVESLOTS])
+		if (m_savestates[item->localdata[0] - m_loadsave_page * MAX_SAVESLOTS] != SAVE_EMPTY)
 		{
-			menukeyitem_delete = true;
+			M_SetArmed(&menukeyitem_delete, true);
 		}
 	}
 
@@ -4309,7 +4328,7 @@ static qboolean
 ExecDeleteSaveFunc(menuframework_s *m, int menu_key)
 {
 	menucommon_s *item = Menu_ItemAtCursor(m);
-	menukeyitem_delete = false;
+	M_SetArmed(&menukeyitem_delete, false);
 
 	if (menu_key == K_ENTER || menu_key == 'y' || menu_key == 'Y')
 	{
@@ -4334,60 +4353,36 @@ static void
 Create_Savestrings(void)
 {
 	int i;
-	fileHandle_t f;
+	char tmp[SAVE_COMMENT_CHARS];
 
 	// The quicksave slot...
-	FS_FOpenFile("save/quick/server.ssv", &f, true);
+	m_quicksavestate = SV_SaveSlotState("quick", tmp);
 
-	if (!f)
+	if (m_quicksavestate != SAVE_GOOD)
 	{
-		strcpy(m_quicksavestring, "QUICKSAVE <empty>");
-		m_quicksavevalid = false;
+		Com_sprintf(m_quicksavestring, sizeof(m_quicksavestring), "QUICKSAVE %s", tmp);
+	}
+	else if (strlen(tmp) > 12)
+	{
+		/* Horrible hack to construct a nice looking 'QUICKSAVE Level Name'
+		   comment string matching the 'ENTERING Level Name' comment string
+		   of autosaves. The comment field is in format 'HH:MM mm:dd  Level
+		   Name'. Remove the date (the first 13) characters and replace it
+		   with 'QUICKSAVE'. */
+		Com_sprintf(m_quicksavestring, sizeof(m_quicksavestring), "QUICKSAVE %s", tmp + 13);
 	}
 	else
 	{
-		char tmp[32]; // Same length as m_quicksavestring-
-
-		FS_Read(tmp, sizeof(tmp), f);
-		FS_FCloseFile(f);
-		tmp[sizeof(tmp) - 1] = 0;
-
-		if (strlen(tmp) > 12)
-		{
-			/* Horrible hack to construct a nice looking 'QUICKSAVE Level Name'
-			   comment string matching the 'ENTERING Level Name' comment string
-			   of autosaves. The comment field is in format 'HH:MM mm:dd  Level
-			   Name'. Remove the date (the first 13) characters and replace it
-			   with 'QUICKSAVE'. */
-			Com_sprintf(m_quicksavestring, sizeof(m_quicksavestring), "QUICKSAVE %s", tmp + 13);
-		}
-		else
-		{
-			Q_strlcpy(m_quicksavestring, tmp, sizeof(m_quicksavestring));
-		}
-		m_quicksavevalid = true;
+		Q_strlcpy(m_quicksavestring, tmp, sizeof(m_quicksavestring));
 	}
 
 	// ... and everything else.
 	for (i = 0; i < MAX_SAVESLOTS; i++)
 	{
-		char name[MAX_OSPATH];
+		char slot[16];
 
-		Com_sprintf(name, sizeof(name), "save/save%i/server.ssv", m_loadsave_page * MAX_SAVESLOTS + i);
-		FS_FOpenFile(name, &f, true);
-
-		if (!f)
-		{
-			strcpy(m_savestrings[i], "<empty>");
-			m_savevalid[i] = false;
-		}
-		else
-		{
-			FS_Read(m_savestrings[i], sizeof(m_savestrings[i]), f);
-			FS_FCloseFile(f);
-			m_savestrings[i][sizeof(m_savestrings[i]) - 1] = 0;
-			m_savevalid[i] = true;
-		}
+		Com_sprintf(slot, sizeof(slot), "save%i", m_loadsave_page * MAX_SAVESLOTS + i);
+		m_savestates[i] = SV_SaveSlotState(slot, m_savestrings[i]);
 	}
 }
 
@@ -4397,6 +4392,7 @@ LoadSave_AdjustPage(int dir)
 	int i;
 
 	m_loadsave_page += dir;
+	m_pagenumber++;
 
 	if (m_loadsave_page >= MAX_SAVEPAGES)
 	{
@@ -4466,7 +4462,12 @@ LoadGame_MenuInit(void)
 	s_loadgame_actions[0].generic.localdata[0] = -1;
 	s_loadgame_actions[0].generic.flags = QMF_LEFT_JUSTIFY;
 
-	if (!m_quicksavevalid)
+	if (m_quicksavestate == SAVE_DAMAGED)
+	{
+		s_loadgame_actions[0].generic.flags |= QMF_GRAYED;
+	}
+
+	if (m_quicksavestate == SAVE_EMPTY)
 	{
 		s_loadgame_actions[0].generic.callback = NULL;
 	}
@@ -4487,7 +4488,12 @@ LoadGame_MenuInit(void)
 		s_loadgame_actions[i + 1].generic.localdata[0] = i + m_loadsave_page * MAX_SAVESLOTS;
 		s_loadgame_actions[i + 1].generic.flags = QMF_LEFT_JUSTIFY;
 
-		if (!m_savevalid[i])
+		if (m_savestates[i] == SAVE_DAMAGED)
+		{
+			s_loadgame_actions[i + 1].generic.flags |= QMF_GRAYED;
+		}
+
+		if (m_savestates[i] == SAVE_EMPTY)
 		{
 			s_loadgame_actions[i + 1].generic.callback = NULL;
 		}
@@ -4792,6 +4798,14 @@ M_AddToServerList(netadr_t adr, char *info)
 	Q_strlcpy(local_server_netadr_strings[m_num_servers], s,
 			sizeof(local_server_netadr_strings[m_num_servers]));
 	m_num_servers++;
+
+	/* a row that did nothing now joins it, which ends the game; under a
+	   message box a press closes the box, whatever the row, and no other
+	   page has these rows */
+	if (M_GetActiveMenu() == &s_joinserver_menu && !Menu_PopupActive(&m_popup))
+	{
+		m_pagenumber++;
+	}
 }
 
 static void
@@ -7418,6 +7432,22 @@ M_Init(void)
 	}
 }
 
+/* What the last frame showed of all that decides what a press means: the page, the message box, the rows' size. */
+static struct
+{
+	unsigned page, boxes;
+	qboolean box;
+	float scale;
+} m_shown;
+static unsigned m_looks;	/* M_PageNumber's answer */
+
+static qboolean
+M_IsShown(void)
+{
+	return m_shown.page == m_pagenumber && m_shown.boxes == m_popup.opened &&
+		m_shown.box == Menu_PopupActive(&m_popup) && m_shown.scale == SCR_GetMenuScale();
+}
+
 void
 M_Draw(void)
 {
@@ -7426,6 +7456,15 @@ M_Draw(void)
 	if (cls.key_dest != key_menu)
 	{
 		return;
+	}
+
+	if (!M_IsShown())
+	{
+		m_shown.page = m_pagenumber;
+		m_shown.boxes = m_popup.opened;
+		m_shown.box = Menu_PopupActive(&m_popup);
+		m_shown.scale = SCR_GetMenuScale();
+		m_looks++;
 	}
 
 	/* repaint everything next frame */
@@ -7476,8 +7515,9 @@ M_PointerPos(qboolean known, float x, float y)
 	m_pointer_y = y;
 }
 
+/* a press at x, y; key is what a screen that waits for a key gets */
 static const char *
-M_PointerKey(menuframework_s *menu, int key)
+M_PointerKey(menuframework_s *menu, int key, float x, float y)
 {
 	/* a binding screen that waits for a key: the button is the answer */
 	if (menukeyitem_bind && menu->cursordraw == KeyCursorDrawFunc)
@@ -7495,12 +7535,12 @@ M_PointerKey(menuframework_s *menu, int key)
 	   on it is yes, anywhere else no, and the cursor never moves off it */
 	if (menukeyitem_delete && (menu == &s_loadgame_menu || menu == &s_savegame_menu))
 	{
-		const int hit = Menu_HitTest(menu, m_pointer_x, m_pointer_y, SCR_GetMenuScale());
+		const int hit = Menu_HitTest(menu, x, y, SCR_GetMenuScale());
 
 		return menu->key(menu, (hit >= 0 && hit == menu->cursor) ? K_ENTER : K_ESCAPE);
 	}
 
-	return Menu_PointerPress(menu, m_pointer_x, m_pointer_y);
+	return Menu_PointerPress(menu, x, y);
 }
 
 void
@@ -7516,7 +7556,7 @@ M_Keydown(int key)
 
 		if (m_pointer && key >= K_MOUSE1 && key <= K_MOUSE5)
 		{
-			s = M_PointerKey(menu, key);
+			s = M_PointerKey(menu, key, m_pointer_x, m_pointer_y);
 		}
 		else
 		{
@@ -7528,6 +7568,48 @@ M_Keydown(int key)
 			S_StartLocalSound(s);
 		}
 	}
+}
+
+/*
+ * A finger's tap (iPhone and iPad, IN_TouchEvent in sdl3.c), in viddef
+ * pixels: a press at that place. It is no key: a binding screen that waits
+ * for one is left as Esc leaves it, with nothing bound. Its place is not
+ * kept, so the next button is Enter on the current item, as ever.
+ */
+void
+M_Tap(float x, float y)
+{
+	menuframework_s *menu = M_GetActiveMenu();
+
+	if (cls.key_dest == key_menu && menu && menu->key)
+	{
+		const char *s = M_PointerKey(menu, K_ESCAPE, x, y);
+
+		if (s)
+		{
+			S_StartLocalSound(s);
+		}
+	}
+}
+
+/*
+ * A number that is another one when what a tap means may have changed since
+ * a finger went down (Touch_SetPage): a menu opened or closed, another page
+ * of saved games, a warning, a question or a wait for a key begun or ended
+ * (M_SetArmed), a message box opened or ended (by its time too, which
+ * nothing else tells), a server found, another menu scale. Until a frame has
+ * shown the change each answer is a new one, so that no tap acts on what
+ * the player has not seen. It only goes up, so no number comes back.
+ */
+unsigned
+M_PageNumber(void)
+{
+	if (!M_IsShown())
+	{
+		m_looks++;
+	}
+
+	return m_looks;
 }
 
 /*
