@@ -204,9 +204,9 @@ tree() {
 				if (t ~ /(^|[^A-Za-z0-9_])PadMap_Default([^A-Za-z0-9_]|$)/ && !table) use("PadMap_Default")
 				if (t ~ /(^|[^A-Za-z0-9_])PadMap_DefaultFor([^A-Za-z0-9_]|$)/ && !table && !(at in reader)) use("PadMap_DefaultFor")
 				if (t ~ /(^|[^A-Za-z0-9_])Key_SetBinding([^A-Za-z0-9_]|$)/ && !(at in writer) \
-				    && (pp || !decl || prev != "void")) use("Key_SetBinding")
+				    && (!decl || prev != "void")) use("Key_SetBinding")
 				if (pp) continue
-				if (t == "(") { if (!depth && !par) cand = prev; par++ }
+				if (t == "(") { if (!par) cand = prev; par++ }
 				else if (t == ")") par--
 				else if (t == "{") { if (!depth) fn = (prev == ")") ? cand : ""; depth++ }
 				else if (t == "}") { depth--; if (!depth) fn = "" }
@@ -493,8 +493,7 @@ mutant first-start-autobind-write-before-2nd-guard '/^Key_DefaultPadBinds(/,/^}/
 
 # rule 8: a tree that holds one changed file of src alone. What the rule
 # prints, less the line numbers, must be the text WANT and nothing else, so
-# no mutant counts as refused for another reason than its own; an empty WANT
-# is a form that must pass
+# no mutant counts as refused for another reason than its own
 trefuse() { # name, tree, want
 	m=$((m + 1))
 	if tree "$2" > "${tmpd:?}/tmut.out" 2>/dev/null; then
@@ -595,10 +594,12 @@ tmutant keybind-set-binding-elsewhere client/keybind.c 'Key_SetBinding used in K
 tmutant keyboard-after-one-line-listed client/cl_keyboard.c 'Key_SetBinding used in KB_X' '$a\
 Key_Bind_f(void) { }\
 static void KB_X(void) { Key_SetBinding(0, ""); }'
+tmutant keyboard-listed-parameter client/cl_keyboard.c 'Key_SetBinding used in KB_X' '$a\
+static void KB_X(void Key_Bind_f(void)) { Key_SetBinding(0, ""); }'
 tmutant keyboard-table-after-listed client/cl_keyboard.c 'Key_SetBinding used in no function' '/^Key_Bind_f(/,/^}/s/^}$/}\
 static kb_fn kb_x[] = { Key_SetBinding };/'
 tmutant keyboard-macro-in-listed client/cl_keyboard.c 'Key_SetBinding used in a preprocessor line' '/^Key_Bind_f(/,/^}/s/^{$/{\
-#define KB_X \\\
+#define KB_X { \\\
 	Key_SetBinding/'
 tmutant keyboard-unbalanced client/cl_keyboard.c 'its braces do not balance, so no function is known' '$a\
 #ifdef KB_X\
@@ -608,13 +609,15 @@ tmutant keyboard-unbalanced client/cl_keyboard.c 'its braces do not balance, so 
 mkdir -p "${tmpd:?}/tree-empty/src"
 trefuse scan-empty "${tmpd:?}/tree-empty" 'no file under src names PadMap_Default or Key_SetBinding'
 trefuse scan-no-tree "${tmpd:?}/tree-none" 'src could not be searched (grep status 2)'
-# a listed function and the definition laid out another way still pass
-tcopy form-type-on-name-line client/keybind.c '/^void$/{
+# a listed function and the definition laid out another way still pass, and
+# a brace in a literal is no brace
+tcopy form-listed client/keybind.c '/^void$/{
 N
 s/\n/ /
-}'
+}
+/^void Key_UnbindAll(/,/^}/s/i = 0;/i = 0 * '"'{'"' * "{"[0];/'
 if ! tree "$tdir"; then
-	echo "check-keyboard-sites: equivalent form form-type-on-name-line was refused"
+	echo "check-keyboard-sites: equivalent form form-listed was refused"
 	fail=1
 fi
 
