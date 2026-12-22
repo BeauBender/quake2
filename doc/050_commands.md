@@ -353,7 +353,8 @@ original clients (Vanilla Quake II) commands are still in place.
   names, so a change to `vid_renderer` takes effect here; in a game, the
   map's models and images are then registered with it again. If that renderer cannot be
   loaded, the next one in the order `gl3`, `metal` (macOS only), `gl1`,
-  `soft` is tried and written to `vid_renderer`; when none loads, the
+  `soft` is tried and written to `vid_renderer`, and after `soft` the one
+  that ran before the command, once; when none loads, the
   game stops with "No usable renderer found!". Every cvar a renderer
   reads only at its start takes a change at this command, among them
   `vid_gamma` under the OpenGL 1.4 and Metal renderers and

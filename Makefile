@@ -2176,6 +2176,13 @@ $(TESTDIR)/tests/unit/test_cl_cinsize.o: src/client/cl_cin.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 
+# test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
+$(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
+$(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)
+$(TESTDIR)/vid_checkchanges.inc: src/client/vid/vid.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^VID_CheckChanges(void)/,/^}/p' $< > $@
+
 # test_savegame.c loads the stock game module, the one that ships
 TEST_GAME = $(BINDIR)/baseq2/game.$(if $(filter Darwin,$(YQ2_OSTYPE)),dylib,so)
 $(TESTDIR)/tests/unit/test_savegame.o: TEST_CFLAGS += -DTEST_GAME='"$(TEST_GAME)"'

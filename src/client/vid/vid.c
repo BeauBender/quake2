@@ -936,7 +936,8 @@ VID_LoadRenderer(void)
 
 /*
  * Checks if a renderer changes was requested and executes it.
- * Inclusive fallback through all renderers. :)
+ * Inclusive fallback through all renderers. :) After the last
+ * of them the one that ran before is tried, once (TASK366).
  */
 void
 VID_CheckChanges(void)
@@ -978,6 +979,11 @@ VID_CheckChanges(void)
 
 	if (rs == RESTART_FULL)
 	{
+		/* empty at the engine's start */
+		char before[sizeof(vid_loaded_renderer)];
+
+		Q_strlcpy(before, vid_loaded_renderer, sizeof(before));
+
 		/* an upscale_textures run ends cleanly first (TASK331) */
 		CL_UpscaleShutdown(UPSCALE_END_VID_RESTART);
 
@@ -997,6 +1003,7 @@ VID_CheckChanges(void)
 		while (!VID_LoadRenderer())
 		{
 			int next_test = 0;
+			const char *next;
 
 #ifdef STATIC_MODULES
 			/* one renderer, no fallback: never write vid_renderer */
@@ -1013,6 +1020,11 @@ VID_CheckChanges(void)
 				return;
 			}
 
+			if (strcmp(vid_renderer->string, before) == 0)
+			{
+				before[0] = '\0';	/* that was its try */
+			}
+
 			for (int i = 0; i < r_order_len; i++)
 			{
 				if (strcmp(vid_renderer->string, r_order[i]) == 0)
@@ -1022,14 +1034,16 @@ VID_CheckChanges(void)
 				}
 			}
 
-			if (next_test == r_order_len)
+			next = (next_test < r_order_len) ? r_order[next_test] : before;
+
+			if (!next[0])
 			{
 				Com_Error(ERR_FATAL, "No usable renderer found!\n");
 				return;
 			}
 
-			Com_Printf("Retrying with %s...\n", r_order[next_test]);
-			Cvar_Set("vid_renderer", r_order[next_test]);
+			Com_Printf("Retrying with %s...\n", next);
+			Cvar_Set("vid_renderer", next);
 		}
 
 		// Unblock the client.

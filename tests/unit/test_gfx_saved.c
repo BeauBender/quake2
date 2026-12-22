@@ -29,6 +29,7 @@
 
 #include "test.h"
 #include "stub_client.h"
+#include "../../src/client/header/upscale.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/menu/qmenu.c"
 #define M_ForceMenuOff gs_force_off	/* the unit suite's own does nothing */
@@ -434,10 +435,11 @@ TEST(gfx_preset_from_server_text_is_not_saved)
 }
 
 /*
- * TASK335 slice D. vid.c is not linked: VID_Restart_f here asks for a
- * restart as vid.c's does, and gs_frame, the frame after, starts the
- * renderer. That one may put another value in a cvar (a refusal), or fail,
- * so that another one runs.
+ * TASK335 slice D. vid.c is not linked, but its VID_CheckChanges runs here:
+ * the Makefile cuts it out of vid.c, whose rest needs SDL. VID_Restart_f
+ * asks for a restart as vid.c's does, and gs_frame, the frame after, starts
+ * the renderer. The one that VID_LoadRenderer stands for may put another
+ * value in a cvar (a refusal), or not start, so that another one runs.
  */
 static qboolean gs_asked;
 void VID_Restart_f(void) { gs_asked = true; }
@@ -446,18 +448,26 @@ static int gs_restarts;
 static const char *gs_refused, *gs_instead;	/* the cvar the renderer does not take, and the value it puts there */
 static const char *gs_fails;	/* the renderer that does not start while gs_fails_with has a value other than 0, */
 static const char *gs_fails_with;
-static float gs_fails_at;	/* or this one; vid_renderer's is 0 */
+static float gs_fails_at;	/* or this one; vid_renderer's is 0. "": none starts */
+static char gs_loads[256];	/* the renderers that were tried */
+static qboolean gs_loads_said;
 static menuframework_s gs_main;	/* the page under the video page */
 
-static void
-gs_restart(void)
+static ref_restart_t restart_state;
+
+static qboolean
+VID_LoadRenderer(void)
 {
-	gs_restarts++;
-	if (gs_fails && !strcmp(vid_renderer->string, gs_fails) &&
-		(gs_fails_at ? Cvar_VariableValue(gs_fails_with) == gs_fails_at : strcmp(Cvar_VariableString(gs_fails_with), "0")))
+	Q_strlcat(gs_loads, va("%s ", vid_renderer->string), sizeof(gs_loads));
+	vid_loaded_renderer[0] = '\0';
+	if (gs_loads_said)
 	{
-		/* the next one there is */
-		Cvar_Set("vid_renderer", !strcmp(gs_fails, "soft") ? "gl3" : "soft");
+		Com_Printf("\ntried: %s\n", gs_loads);
+	}
+	if (gs_fails && (!gs_fails[0] || (!strcmp(vid_renderer->string, gs_fails) &&
+		(gs_fails_at ? Cvar_VariableValue(gs_fails_with) == gs_fails_at : strcmp(Cvar_VariableString(gs_fails_with), "0")))))
+	{
+		return false;
 	}
 	Q_strlcpy(vid_loaded_renderer, vid_renderer->string, sizeof(vid_loaded_renderer));
 	if (gs_refused && Cvar_VariableValue(gs_refused))
@@ -466,7 +476,21 @@ gs_restart(void)
 		gs_refused = NULL;	/* once: it takes the old value */
 	}
 	VID_MenuInit();
-	VID_MenuRestarted();
+	return true;
+}
+
+#define VID_CheckChanges gs_check_changes
+static void
+#include "vid_checkchanges.inc"
+#undef VID_CheckChanges
+
+static void
+gs_restart(void)
+{
+	gs_restarts++;
+	gs_loads[0] = '\0';
+	restart_state = RESTART_FULL;
+	gs_check_changes();
 }
 
 /* the frames up to one that starts no renderer */
@@ -1519,7 +1543,7 @@ TEST(try_what_fails_is_put_back_and_said)
 {
 	/* what fails, what is chosen, the restarts it takes, and the labels said, as a mask */
 	static const struct { const char *with; float at; const char *refused, *instead; int mask, restarts, said; } cases[] = {
-		{ "vid_renderer", 0, NULL, NULL, 1, 2, 1 },
+		{ "vid_renderer", 0, NULL, NULL, 1, 1, 1 },
 		{ "vid_renderer", 0, NULL, NULL, 3, 2, 1 },
 		{ "r_mode", 7, NULL, NULL, 2, 2, 2 },
 		{ "vid_fullscreen", 1, NULL, NULL, 6, 2, 6 },
@@ -1555,6 +1579,51 @@ TEST(try_what_fails_is_put_back_and_said)
 		gs_frame();
 		T_EQ_INT(gs_restarts, cases[c].restarts);
 		gs_set(false, "vid_gamma", "1");
+	}
+	gs_teardown();
+}
+
+static void
+GsNoneStarts(void *before)
+{
+	gs_open(before ? before : "soft");
+	gs_fails = "";
+	if (!before)
+	{
+		vid_loaded_renderer[0] = '\0';	/* the engine's start */
+	}
+	Cvar_Set("vid_renderer", "soft");
+	gs_loads_said = true;
+	gs_restart();
+}
+
+/* the renderer that ran before is tried after the last one, Software, once: the engine ends when that does not start
+   again either, and at its own start, when none ran */
+TEST(try_the_old_renderer_after_the_last_one)
+{
+	/* the one that ran, and what is tried when none starts */
+	static const char *const cases[][2] = { { "gl1", "soft gl1 soft " }, { "soft", "soft " }, { NULL, "soft " } };
+	char out[16384];
+
+	gs_open("mylib");	/* a renderer that is not in the order */
+	Cvar_Set("vid_renderer", "soft");
+	gs_fails = "soft";
+	gs_fails_with = "vid_renderer";
+	gs_restart();
+	T_EQ_STR(gs_loads, "soft mylib ");
+	T_EQ_STR(vid_loaded_renderer, "mylib");
+	T_EQ_STR(gs_saved("vid_renderer"), "mylib");
+
+	for (int c = 0; c < (int)ARRLEN(cases); c++)
+	{
+		const char *at, *next;
+
+		T_CHECK(t_expect_exit(GsNoneStarts, (void *)cases[c][0], out, sizeof(out)) > 0);
+		T_CHECK(strstr(out, "No usable renderer found!") != NULL);
+		for (at = out; (next = strstr(at, "\ntried: ")); at = next + 8)
+		{
+		}
+		T_CHECK(!strncmp(at, va("%s\n", cases[c][1]), strlen(cases[c][1]) + 1));	/* and no more than these */
 	}
 	gs_teardown();
 }
@@ -1731,8 +1800,8 @@ TEST(try_leftovers_of_slice_d)
 	gs_line(false, "set r_msaa_samples 8\n");   /* the player's: the server's old value is not put back */
 	gs_fails = "gl3";
 	gs_leave();
-	T_EQ_STR(vid_loaded_renderer, "soft");
-	T_EQ_STR(gs_said, "The renderer is another one now:\nsoft");
+	T_EQ_STR(vid_loaded_renderer, "metal");
+	T_EQ_STR(gs_said, "The renderer is another one now:\nmetal");
 	gs_set(false, "r_msaa_samples", "0");
 
 	gs_open("metal");
