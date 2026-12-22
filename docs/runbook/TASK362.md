@@ -76,7 +76,8 @@ in the table exited 1.
 
 | Rule | What turns red |
 | --- | --- |
-| removal of spaces, of tabs, of CR (each) | the unchanged tree is refused: `the body no longer holds` |
+| removal of spaces, of tabs (each) | the unchanged tree is refused: `the body no longer holds` |
+| removal of CR | the CR copy of a row's file is refused: `a CR copy of FIX105 OGG_LoadAsWav was refused` |
 | `/* */` comments, their state, their end | the unchanged tree is refused |
 | a comment goes on to the next line | `CL_Precache_f: the body holds if (0)` (the harmless two-line comment) |
 | `//` comments | `decoded-line-commented ... was NOT refused` |
@@ -116,6 +117,10 @@ Not proven by a red run:
 - The lines of the text after `...` are held. This chooses which lines the
   drop-line mutants remove; without it the check is green with 85 mutants, not
   91.
+- Comments are removed from a row's text. No row of the table holds one, so
+  without it the check is green. A row holding
+  `/* copy to final result */ *buffer = final_buffer;`, tried in a scratch copy,
+  is refused without the rule and passes with it.
 - The words `awk failed`. Only an awk that fails and prints nothing reaches them.
   The refusal itself is proven above.
 - `return 1` after "the file is gone". Without it awk fails on the missing
