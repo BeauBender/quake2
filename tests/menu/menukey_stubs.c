@@ -1,8 +1,9 @@
 /*
- * What src/client/menu/menu.c links against and tests/menu/menukey_test.c
- * does not look at: each function does nothing and gives 0, each variable
- * is a NULL pointer. A file of its own, with no header, so that no type has
- * to be repeated. A name missing here is a link error of the test.
+ * What src/client/menu/menu.c and videomenu.c link against and
+ * tests/menu/menukey_test.c does not look at: each function does nothing
+ * and gives 0, each variable is a NULL pointer. A file of its own, with no
+ * header, so that no type has to be repeated. A name missing here is a link
+ * error of the test.
  */
 
 #define F(name) long name(void); long name(void) { return 0; }
@@ -16,21 +17,22 @@ F(CL_UpscaleMetalFXAvailable) F(CL_UpscaleVTAvailable)
 F(CL_UpscaleVTFacts) F(CL_UpscaleVTFetchStart)
 F(CL_UpscaleVTItem) F(CL_UpscaleVTState) F(COM_Parse)
 F(Com_Printf) F(COM_StripExtension2) F(Con_ClearNotify)
-E(Cvar_ForceSet) E(Cvar_SetValue) F(Draw_FadeScreen) F(Draw_Fill)
+E(Cvar_ForceSet) F(Cvar_ServerWrote) F(Draw_FadeScreen) F(Draw_Fill)
 F(Draw_FindPic)
-F(FS_FreeFile) E(FS_ListMods) E(FS_LoadFile2)
+F(FS_FreeFile) E(FS_LoadFile2)
 F(IN_ApplyJoyPreset) F(IN_GetClipboardText) F(IN_MatchJoyPreset)
 F(IN_NumpadIsOn) F(IN_SetClipboardText) F(IsCalibrationZero)
 F(Key_ClearForPlayer) F(Key_ClearTyping) F(Key_KeynumToString_Joy)
-F(Key_MarkAllUp) F(M_Menu_Video_f) F(NET_AdrToString) F(NET_Config) F(OGG_Init)
+F(Key_MarkAllUp) F(NET_Config) F(OGG_Init)
 F(OGG_InitTrackList) F(OGG_PlayTrack) F(OGG_Shutdown) F(OGG_Status) F(OGG_Stop)
-F(Optimize_Init) F(Optimize_SetShow) F(Q_sort_stricmp) F(Q_strchrs) F(Q_strdel) F(Q_stricmp)
+F(Optimize_Choose) F(Optimize_FromMenu) F(Optimize_Init) F(Optimize_Result)
+F(Optimize_SetShow) F(Q_sort_stricmp) F(Q_strchrs) F(Q_strdel)
 F(Q_strins) F(Q_strisnum) F(Q_strlcat) F(Q_strrchrs) F(Q_strupr) F(R_EndFrame)
 F(R_EndWorldRenderpass) F(R_RegisterModel) F(R_RegisterSkin) F(R_RenderFrame)
-F(RTPreset_Init) E(S_StartLocalSound) F(SCR_DirtyScreen) F(SCR_EndLoadingPlaque)
+F(RTPreset_Init) F(RTPreset_SaveSet) E(S_StartLocalSound) F(SCR_DirtyScreen) F(SCR_EndLoadingPlaque)
 F(StartCalibration) F(StrList_Append) F(StrList_Compress) F(StrList_Expand)
 F(StrList_Find) F(StrList_Free) F(SV_Shutdown)
-F(Sys_Milliseconds)
+F(Sys_Milliseconds) F(VID_HasRenderer)
 
 V(cl_run) V(crosshair) V(freelook) V(gyro_mode) V(joy_layout) V(lookstrafe)
 V(m_pitch) V(name) V(show_gyro) V(show_haptic) V(skin)

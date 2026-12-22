@@ -834,6 +834,7 @@ Menu_StartPopup(menupopup_s *pup, const char *string, int lifetime)
 {
 	pup->string = string;
 	pup->endtime = (lifetime <= 0) ? 0 : (cls.realtime + lifetime);
+	pup->opened++;
 }
 
 void *
