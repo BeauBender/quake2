@@ -98,9 +98,10 @@ FILE *log_stats_file;
 int stub_whole_client;
 
 /* the real one, of cl_keyboard.c (test_cbuf_lines.c), for the real
-   CL_WriteConfiguration of test_config_kept.c */
+   CL_WriteConfiguration of test_config_kept.c, whose children call the real
+   Key_Init first; those that set stub_whole_client do not, and save no keys */
 void kbd_Key_WriteBindings(FILE *f);
-void Key_WriteBindings(FILE *f) { kbd_Key_WriteBindings(f); }
+void Key_WriteBindings(FILE *f) { if (!stub_whole_client) { kbd_Key_WriteBindings(f); } }
 
 #define UNREACHED do { if (!stub_whole_client) { \
 	t_fail(__FILE__, __LINE__, "%s is an empty stub and was called", __func__); } } while (0)

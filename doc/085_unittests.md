@@ -249,8 +249,8 @@ test that calls it, unless it set `stub_whole_client` to run the real
 real `config.cfg` too, for the `optimize_config_` tests of
 `tests/unit/test_optimize.c`. Four may be called by any test:
 `Draw_StretchPic`, which records its rectangle, `Key_WriteBindings`, which
-calls the real one of `test_cbuf_lines.c`, and
-`CL_ClearEffects` and `CL_ClearTEnts`, which the real `CL_ClearState` calls
+calls the real one of `test_cbuf_lines.c` (with `stub_whole_client` it does
+nothing), and `CL_ClearEffects` and `CL_ClearTEnts`, which the real `CL_ClearState` calls
 and which do nothing.
 `tests/unit/test_cbuf_lines.c` includes the real `cl_keyboard.c` in the same
 way, for the console, the chat and the keys (FIX487).

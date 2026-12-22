@@ -776,6 +776,7 @@ ck_at_end(void)
 	const char *got;
 	int len;
 
+	t_console_rearm(); /* the error ended the capture (FIX446) */
 	ck_write();
 	Q_strlcpy(path, bad_path, sizeof(path));
 	bad_path[0] = '\0';
@@ -886,6 +887,7 @@ middle_disconnect_child(void *arg)
 	stub_client_connect();
 	stub_write_configuration = cmds_CL_WriteConfiguration;
 	T_EXPECT_DROP(Cvar_Set("game", "t_ck_b"));
+	t_console_rearm(); /* the error ended the capture (FIX446) */
 	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
 	CL_Drop();
 	T_EQ_INT(ck_said(), 1);
@@ -904,6 +906,7 @@ middle_error_child(void *arg)
 	const char *path = middle_setup("t_ck_drop");
 
 	T_EXPECT_DROP(ck_player("game t_ck_b"));
+	t_console_rearm(); /* the error ended the capture (FIX446) */
 	ck_write();
 	IS_KEPT("an error", path);
 	T_EQ_INT(ck_said(), 1);
