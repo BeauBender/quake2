@@ -442,3 +442,54 @@ TEST(cm_empty_name)
 	T_EQ_INT(CM_NumClusters(), 1);
 	T_EQ_STR(CM_EntityString(), "");
 }
+
+static void
+short_name_child(void *arg)
+{
+	/* each name is the end of one string, so ".bsp" is what lies before
+	   the short ones, up to four characters from their end */
+	static const char names[] = "a.bsp";
+	static const char *const mapents[] = {"map", ".ent", "a.ent"};
+	unsigned checksum;
+	bsp_t b;
+	byte *data;
+	int i, len;
+
+	T_CHECK(Cvar_VariableValue("sv_entfile") == 1);
+	bsp_default(&b);
+	b.ents = mapents[0];
+	data = bsp_build(&b, &len);
+
+	for (i = 1; i <= 5; i++)
+	{
+		const char *name = names + 5 - i;
+
+		t_write_file(va("data/baseq2/%s", name), data, len);
+		printf("t471 %s\n", name);
+		fflush(stdout);
+		T_CHECK(CM_LoadMap(name, false, &checksum) != NULL);
+		T_EQ_STR(CM_EntityString(), mapents[(i > 3) ? i - 3 : 0]);
+		T_EQ_INT(remove(va("%s/data/baseq2/%s", t_tmpdir(), name)), 0);
+	}
+}
+
+/* A map file's name of one to five characters (FIX471): one too short for
+   ".bsp" is not compared from before its first byte, and ".bsp" and
+   "a.bsp" take their entities from an .ent file as before. Red before, in
+   the plain build too: "p" lies behind ".bs" here, passed for a .bsp, and
+   its length less four was the size of a copy. An empty name loads no file
+   (cm_empty_name). Mutants: the length check removed, or refusing four
+   characters. */
+TEST(cm_short_map_name)
+{
+	char out[8192];
+
+	t_write_file("data/baseq2/.ent", ".ent", 4);
+	t_write_file("data/baseq2/a.ent", "a.ent", 5);
+	T_EQ_INT(t_expect_exit(short_name_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "unsupported map format 'p'") != NULL);
+	T_CHECK(strstr(out, "unsupported map format 'sp'") != NULL);
+	T_CHECK(strstr(out, "unsupported map format 'bsp'") != NULL);
+	T_EQ_INT(remove(va("%s/data/baseq2/.ent", t_tmpdir())), 0);
+	T_EQ_INT(remove(va("%s/data/baseq2/a.ent", t_tmpdir())), 0);
+}
