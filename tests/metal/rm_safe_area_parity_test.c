@@ -174,6 +174,32 @@ test_2d_rect(void)
 	CHECK(v.x == 10 && v.y == 4 && v.w == 70 && v.h == 70, "a 2D rectangle that fits is %g %g %gx%g", v.x, v.y, v.w, v.h);
 }
 
+/*
+ * FIX399: no rectangle, or an empty one, at any density: up to the 16384
+ * pixels a Metal texture may have, the overlay takes no inset, as the renderer
+ * does. The frame is the window, so an inset of one pixel moves the control.
+ */
+static void
+test_no_rectangle(void)
+{
+	static const touch_rect_t none = { 0, 0, 0, 0 }, zone = { 0, 0, 1, 1 };
+	int n, k, bad = 0;
+
+	for (n = 1; n <= 16384; n++)
+	{
+		for (k = 0; k <= 64; k++)
+		{
+			const float dens = 1.0f + (float)k * 0.0471f;
+			const touch_rect_t safe = Touch_SafeRect(none, dens, n, n, (int)((float)n / dens), (int)((float)n / dens));
+			const touch_rect_t d = Touch_ToViddef(zone, safe, dens, n, n, n, n);
+
+			bad += (d.x != 0) || (d.y != 0) || (d.w != dens) || (d.h != dens);
+		}
+	}
+
+	CHECK(!bad, "no safe rectangle: %d sizes and densities take an inset", bad);
+}
+
 int
 main(void)
 {
@@ -181,6 +207,7 @@ main(void)
 
 	test_corners();
 	test_2d_rect();
+	test_no_rectangle();
 
 	for (i = 0; i < sizeof(wins) / sizeof(wins[0]); i++)
 	{
