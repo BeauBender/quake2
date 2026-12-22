@@ -319,9 +319,11 @@ INTDFL='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os
 # a tree copy for the generator: its own scripts/pins/scenarios and a stub scripts/pins.sh, so that a run
 # writes and deletes nothing in the caller's checkout
 mktree() { # <tree> <mfx.py>: the generator imports the Python bounded-run primitive (scripts/lib/bounded.py) of its
-    # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator
+    # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator,
+    # and the process supervisor it runs commands under (supervise.sh and supervise.c, TASK225)
     mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" || return 1
-    cp "$(dirname "$2")/../lib/bounded.py" "$(dirname "$2")/../lib/outpath.py" "$1/scripts/lib/" || return 1
+    cp "$(dirname "$2")/../lib/bounded.py" "$(dirname "$2")/../lib/outpath.py" "$(dirname "$2")/../lib/supervise.sh" \
+        "$(dirname "$2")/../lib/supervise.c" "$1/scripts/lib/" || return 1
     cp "$SRC/options.tsv" "$1/scripts/metalfx-report/"; cp "$2" "$1/scripts/metalfx-report/mfx.py"
     cp -R "$root/scripts/pins/scenarios" "$1/scripts/pins/scenarios"; cp "$tmp/pins-stub" "$1/scripts/pins.sh"
 }
@@ -1174,26 +1176,21 @@ stretched" e2e "$w/et/quake2" "$w/oet" --scenarios models --only fx1-s50 2>&1); 
 
     fi
 
-    # FIX186 slice 2: run_engine's finally closes the pty and writes the log even when its stop
-    # raises a signal it held. The fake engine sends the generator a TERM once it has written its
-    # line, and another on the stop's TERM, which it ignores; ENGINE_GRACE is 1 s here. FIX186 slice 2,
-    # round 2: where that first TERM lands is the runner's speed, so the case runs twice: "hold" lands it
-    # in spawn's hold window, every time (spawn's proc_start waits until the engine says it has sent it),
-    # before run_engine has read anything, and "free" leaves it to the runner. Either way the status is
-    # the TERM's and the log has the engine's line, which the drain in run_engine's finally reads.
-    # FIX193: "read" lands it between run_engine's first read and the append of what it read, every time:
-    # the engine waits for the .go file the staged read makes, and that read returns only once the
-    # engine says it has sent the TERM. The log keeps the line only if run_engine holds the stop signals
-    # around its read and append
+    # TASK225: run_engine writes the log, with the engine's line, wherever a TERM to the generator lands. The
+    # generator sends the TERM to itself from a shim of os, at a staged point, so no leg waits on time: "hold"
+    # lands it before the first read of the console, "read" between that read and the append of what it read,
+    # and "free" after the engine has exited and the pty is closed, before the log is written (red on the code
+    # before TASK225: there a TERM outside a hold raised at once, and the log was never written). The engine
+    # writes its line and then blocks in the open of a FIFO no one writes, until it is stopped; in "free" it exits.
+    # Each probe runs under the process supervisor with a wall time of 60 s of its own (review round 1, N4)
     if has engine; then
+    esv=$(SV_SRC_DIR="$d/../lib" && . "$d/../lib/supervise.sh" && sv_path) || ko engine-held-log "no process supervisor"
     if on engine-held-log; then
-    for how in hold free read; do
-    rm -rf "$w/held"; mkdir -p "$w/held"
-    printf '%s\n' '#!/bin/sh' 'trap "kill -s TERM \$PPID" TERM' 'echo engine-ready' \
-        'while [ "$1" = read ] && [ ! -e "$0.go" ] && [ -e "$0.flag" ]; do sleep 0.05; done' 'kill -s TERM $PPID' ': > "$0.sent"' \
-        'while [ -e "$0.flag" ]; do sleep 0.1; done' > "$w/held/eng"
-    chmod +x "$w/held/eng"; : > "$w/held/eng.flag"
-    python3 -I -c 'import os, signal, sys, time, types
+    for how in hold read free; do
+    rm -rf "$w/held"; mkdir -p "$w/held"; mkfifo "$w/held/eng.fifo"
+    printf '%s\n' '#!/bin/sh' 'echo engine-ready' '[ "$1" != free ] || exit 0' 'exec cat "$0.fifo"' > "$w/held/eng"
+    chmod +x "$w/held/eng"
+    "$esv" --timeout 60 -- python3 -I -c 'import os, signal, sys, types
 sys.path.insert(0, sys.argv[1])
 import mfx
 def h(s, f):
@@ -1202,107 +1199,166 @@ signal.signal(signal.SIGTERM, h)
 class Ctx:
     bin, cfg = sys.argv[2], None
 mfx.ENGINE_GRACE = 1
-real = mfx.bounded.proc_start
-first = [sys.argv[4] == "hold"]
-def held_start(pid):  # spawn calls it inside its hold window: there it waits for the engine TERM
-    if first[0]:
-        first[0] = False
-        end = time.monotonic() + 10
-        while not os.path.exists(sys.argv[2] + ".sent") and time.monotonic() < end:
-            time.sleep(0.02)
-        if not os.path.exists(sys.argv[2] + ".sent"):
-            print("unsent")
-    return real(pid)
-mfx.bounded.proc_start = held_start
-staged = [sys.argv[4] == "read"]
-real_read = os.read
-def staged_read(fd, n):  # "read": the first read with data returns once the engine has sent its TERM
+how = sys.argv[4]
+real_read, real_close, real_openpty = os.read, os.close, mfx.pty.openpty
+staged, pty = [True], []
+def openpty():
+    pty[:] = real_openpty()
+    return tuple(pty)
+def term():
+    staged[0] = False
+    os.kill(os.getpid(), signal.SIGTERM)
+def staged_read(fd, n):  # the console is pty[0]
+    if how == "hold" and staged[0] and fd == pty[0]:
+        term()
     data = real_read(fd, n)
-    if data and staged[0]:
-        staged[0] = False
-        open(sys.argv[2] + ".go", "w").close()
-        end = time.monotonic() + 10
-        while not os.path.exists(sys.argv[2] + ".sent") and time.monotonic() < end:
-            time.sleep(0.02)
-        if not os.path.exists(sys.argv[2] + ".sent"):
-            print("unsent")
+    if how == "read" and staged[0] and fd == pty[0] and data:
+        term()
     return data
+def staged_close(fd):
+    real_close(fd)
+    if how == "free" and staged[0] and fd == pty[0]:
+        term()
 shim = types.ModuleType("os")
 shim.__dict__.update(os.__dict__)
-shim.read = staged_read
+shim.read, shim.close = staged_read, staged_close
 mfx.os = shim
+ptyshim = types.ModuleType("pty")
+ptyshim.openpty = openpty
+mfx.pty = ptyshim
 try:
-    mfx.run_engine(Ctx(), [sys.argv[4]], sys.argv[3], timeout=30, debug=False)
+    mfx.run_engine(Ctx(), [how], sys.argv[3], timeout=30, debug=False)
     print("no exit")
 except SystemExit as e:
-    print("exit %s" % e.code)' "$d" "$w/held/eng" "$w/held/log" $how < /dev/null > "$w/held/out" 2>&1 &
-    hp=$!
-    n=0; while kill -0 $hp 2>/dev/null && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
-    rm -f "$w/held/eng.flag"
-    if kill -0 $hp 2>/dev/null; then ko engine-held-log "$how: the run outlived 30 s"; kill -s KILL $hp; fi
-    wait $hp 2>/dev/null
+    print("exit %s" % e.code)
+if staged[0]:
+    print("unsent")' "$d" "$w/held/eng" "$w/held/log" $how < /dev/null > "$w/held/out" 2>&1
+    [ $? -ne 124 ] || ko engine-held-log "$how: the probe outlived its 60 s"
     grep -qx 'exit 143' "$w/held/out" || ko engine-held-log "$how: the run did not end on its TERM: $(cat "$w/held/out")"
-    if [ "$how" != free ] && grep -qx unsent "$w/held/out"; then ko engine-held-log "$how: the TERM never landed in its window"; fi
-    grep -qx 'engine-ready' "$w/held/log" 2>/dev/null || ko engine-held-log "$how: no log, or not the engine's line, after a held TERM: $(cat "$w/held/out")"
+    ! grep -qx unsent "$w/held/out" || ko engine-held-log "$how: the TERM was never sent at its point"
+    grep -qx 'engine-ready' "$w/held/log" 2>/dev/null || ko engine-held-log "$how: no log, or not the engine's line, after a TERM: $(cat "$w/held/out")"
     done
     fi
-    # FIX186 slice 2, round 2: an engine that has exited before spawn returns (spawn's proc_start waits
-    # until it is a zombie, so its side of the pty is closed) still has its line in the log: run_engine
-    # keeps its copy of the slave open until it has read the pty, since the last close of a slave drops
-    # what the master has not read
+    # review round 1, N1: run_engine puts its two handlers in inside its try, one at a time, each read before it is
+    # replaced, so a TERM whose old handler raises between the two (staged from a shim of signal, when the second
+    # is put in) leaves both handlers as they were. The run ends before the engine is started
+    if on engine-install-term; then
+    rm -rf "$w/inst"; mkdir -p "$w/inst"
+    "$esv" --timeout 60 -- python3 -I -c 'import os, signal, sys, types
+sys.path.insert(0, sys.argv[1])
+import mfx
+def h(s, f):
+    raise SystemExit(143)
+signal.signal(signal.SIGTERM, h)
+class Ctx:
+    bin, cfg = sys.argv[2], None
+staged = [True]
+def staged_signal(s, handler):
+    if s == signal.SIGTERM and handler is not h and staged[0]:
+        staged[0] = False
+        os.kill(os.getpid(), signal.SIGTERM)
+    return signal.signal(s, handler)
+shim = types.ModuleType("signal")
+shim.__dict__.update(signal.__dict__)
+shim.signal = staged_signal
+mfx.signal = shim
+try:
+    mfx.run_engine(Ctx(), [], sys.argv[3], timeout=30, debug=False)
+    print("no exit")
+except SystemExit as e:
+    print("exit %s" % e.code)
+if staged[0]:
+    print("unsent")
+print("int " + ("kept" if signal.getsignal(signal.SIGINT) is signal.default_int_handler else "changed"))
+print("term " + ("kept" if signal.getsignal(signal.SIGTERM) is h else "changed"))' "$d" "$w/inst/none" "$w/inst/log" < /dev/null > "$w/inst/out" 2>&1
+    [ $? -ne 124 ] || ko engine-install-term "the probe outlived its 60 s"
+    for l in 'exit 143' 'int kept' 'term kept'; do
+        grep -qx "$l" "$w/inst/out" || ko engine-install-term "no '$l' after a TERM between the two installs: $(tr '\n' ' ' < "$w/inst/out")"
+    done
+    fi
+    # FIX186 slice 2, round 2; TASK225: an engine that has exited before the first read of its console still has
+    # its line in the log: run_engine keeps its copy of the slave open until it has read the pty, since the last
+    # close of a slave drops what the master has not read; and what the pty holds once the supervisor has exited
+    # is read by the drain. The first read of the console waits for the supervisor's exit (the end of its event
+    # pipe, read here, which stays at its end for run_engine), and every read of the console returns 5 bytes at
+    # most, so the line is read in pieces and its end only by the drain
     if on engine-exit-log; then
     rm -rf "$w/gone"; mkdir -p "$w/gone"
     printf '%s\n' '#!/bin/sh' 'echo engine-done' > "$w/gone/eng"; chmod +x "$w/gone/eng"
-    out=$(python3 -I -c 'import subprocess, sys, time
+    out=$(python3 -I -c 'import os, sys, types
 sys.path.insert(0, sys.argv[1])
 import mfx
 class Ctx:
     bin, cfg = sys.argv[2], None
-real = mfx.bounded.proc_start
-first = [True]
-def gone_start(pid):  # spawn calls it before it returns: there it waits for the engine to have exited
+real_read, real_openpty, real_spawn = os.read, mfx.pty.openpty, mfx.bounded.spawn
+pty, ev, first = [], [], [True]
+def openpty():
+    pty[:] = real_openpty()
+    return tuple(pty)
+def spawn(*a, **k):
+    p = real_spawn(*a, **k)
+    ev.append(p.exit_fd)
+    return p
+def short_read(fd, n):
+    if fd != pty[0]:
+        return real_read(fd, n)
     if first[0]:
         first[0] = False
-        end = time.monotonic() + 10
-        while time.monotonic() < end:
-            st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-            if st.startswith("Z") or st == "":
-                break
-            time.sleep(0.02)
-        else:
-            print("not exited")
-    return real(pid)
-mfx.bounded.proc_start = gone_start
+        while real_read(ev[0], 4096):
+            pass
+    return real_read(fd, min(n, 5))
+shim = types.ModuleType("os")
+shim.__dict__.update(os.__dict__)
+shim.read = short_read
+mfx.os = shim
+ptyshim = types.ModuleType("pty")
+ptyshim.openpty = openpty
+mfx.pty = ptyshim
+mfx.bounded.spawn = spawn
 print("status %s" % mfx.run_engine(Ctx(), [], sys.argv[3], timeout=30, debug=False))' "$d" "$w/gone/eng" "$w/gone/log" < /dev/null 2>&1)
     [ "$out" = "status 0" ] || ko engine-exit-log "the run of an engine that exited at once: $out"
-    grep -qx 'engine-done' "$w/gone/log" 2>/dev/null || ko engine-exit-log "no log, or not the engine's line, from an engine that exited before spawn returned: $out"
+    grep -qx 'engine-done' "$w/gone/log" 2>/dev/null || ko engine-exit-log "no log, or not the engine's line, from an engine that exited before its console was read: $out"
     fi
     # FIX191: what run_engine reads after the engine exits ends within ENGINE_DRAIN however long a writer that left the
-    # engine's session (its own setsid) keeps writing to the pty. The writer ends on state: when its write fails
-    # (the master closed) or when the stop file appears; the check makes the file after 15 s at the latest, so it is
-    # never left running, and sends it no signal (FIX193: by then its pid may no longer be its). ENGINE_DRAIN is 1 s
-    # here: the two reads take 2 s at most, and the run must end within 10 s, with the engine's own line in the log
+    # engine's session (its own setsid) keeps writing to the pty. It writes with no pause, and the drain's look at the
+    # pty (its select with no wait) waits, from a shim of select, for the writer's next line, so the pty is never
+    # empty for the drain and only the drain's bound ends it (review round 1, I2: a writer alone races that look,
+    # and the mutant engine-drain-unbounded survived it). The probe has a wall time of 40 s of its own, under the
+    # process supervisor, past which it is stopped and leaves no .done; the check waits for the probe's exit, under
+    # that bound, and polls for nothing (review round 2, I2). The stand-in engine exits once the writer has left its
+    # session, which it reads from a FIFO the writer opens. The writer ends on state: when its write fails (the
+    # master closed), when the stop file appears (the check makes it once the probe has exited), or after 15 s of
+    # its own, so it is never left running and the drain's buffer stays as small as before; the check sends it no
+    # signal (FIX193: by then its pid may no longer be its), and opens the FIFO itself at the end, which frees a
+    # writer that no engine read. ENGINE_DRAIN is 1 s here: the two reads take 2 s at most, and the run must end
+    # within 10 s, with the engine's own line in the log
     if on engine-escaped-log; then
-    rm -rf "$w/esc"; mkdir -p "$w/esc"
+    rm -rf "$w/esc"; mkdir -p "$w/esc"; mkfifo "$w/esc/eng.up"
     printf '%s\n' 'import os, sys, time' 'os.setsid()' 'open(sys.argv[1] + ".up", "w").close()' \
-        'while not os.path.exists(sys.argv[1] + ".stop"):' '    try:' '        os.write(1, b"escaped-writer\n")' \
-        '    except OSError:' '        break' '    time.sleep(0.02)' > "$w/esc/writer.py"
-    printf '%s\n' '#!/bin/sh' 'echo engine-ready' 'python3 -I "$0.py" "$0" &' \
-        'while [ ! -e "$0.up" ] && [ ! -e "$0.stop" ]; do sleep 0.1; done' 'exit 0' > "$w/esc/eng"
+        'end = time.monotonic() + 15' \
+        'while time.monotonic() < end and not os.path.exists(sys.argv[1] + ".stop"):' '    try:' \
+        '        os.write(1, b"escaped-writer\n")' '    except OSError:' '        break' > "$w/esc/writer.py"
+    printf '%s\n' '#!/bin/sh' 'echo engine-ready' 'python3 -I "$0.py" "$0" &' ': < "$0.up"' 'exit 0' > "$w/esc/eng"
     mv "$w/esc/writer.py" "$w/esc/eng.py"; chmod +x "$w/esc/eng"
-    python3 -I -c 'import sys, time
+    "$esv" --timeout 40 -- python3 -I -c 'import select, sys, time, types
 sys.path.insert(0, sys.argv[1])
 import mfx
 class Ctx:
     bin, cfg = sys.argv[2], None
 mfx.ENGINE_DRAIN = 1
+def look(r, w, x, t=None):
+    return select.select(r, w, x, None if t == 0 else t)
+shim = types.ModuleType("select")
+shim.__dict__.update(select.__dict__)
+shim.select = look
+mfx.select = shim
 t = time.monotonic()
 st = mfx.run_engine(Ctx(), [], sys.argv[3], timeout=60, debug=False)
 open(sys.argv[2] + ".done", "w").write("status %s in %.1f\n" % (st, time.monotonic() - t))' "$d" "$w/esc/eng" "$w/esc/log" < /dev/null > "$w/esc/out" 2>&1 &
     ep=$!
-    n=0; while [ ! -e "$w/esc/eng.done" ] && [ $n -lt 150 ]; do sleep 0.1; n=$((n+1)); done
-    : > "$w/esc/eng.stop"
     wait $ep 2>/dev/null
+    : > "$w/esc/eng.stop"
+    : <> "$w/esc/eng.up"
     awk -v s="$(sed -n 's/.* in \([0-9.]*\)$/\1/p' "$w/esc/eng.done" 2>/dev/null)" 'BEGIN { exit !(s != "" && s < 10.0) }' || ko engine-escaped-log "the run did not end within its bound with a writer outside the engine's session: $(cat "$w/esc/eng.done" 2>/dev/null) $(cat "$w/esc/out")"
     grep -qx 'engine-ready' "$w/esc/log" 2>/dev/null || ko engine-escaped-log "no log, or not the engine's line, with an escaped writer"
     fi
@@ -1598,24 +1654,27 @@ mutant lock-fails-open run-lock-bin py 'raise Refuse("another run holds %s (%s),
 mutant quality-vs-itself e2e-quality py 'diff_frames(ctx, nat[k], fr[k])' 'diff_frames(ctx, nat[k], nat[k])'
 mutant crop-is-native e2e-crop py 'img = nimg if oid == "native" else read_tga(frames_by_index(pins[oid])[mid])' 'img = nimg'
 mutant crop-frame-first e2e-index py 'mid = nkeys[len(nkeys) // 2]' 'mid = nkeys[0]'
-mutant pins-not-in-group e2e-group lib '        os.killpg(c.pid, sig)' '        os.kill(c.pid, sig)'
-mutant engine-leftover-unbounded engine-escaped-log py 'while time.monotonic() < left_end and select.select(
-                            [master], [], [], max(0, min(0.2, left_end - time.monotonic())))[0]:' 'while select.select([master], [], [], 0.2)[0]:'
-mutant engine-read-unheld engine-held-log py "take()  # the engine's console, read and kept with the stop signals held (FIX193)" 'buf.extend(os.read(master, 65536))  # the read and append without the stop signals held'
-mutant engine-drain-dropped engine-held-log py 'while time.monotonic() < end and select.select([master], [], [], 0)[0]:' 'while False:'
-mutant engine-slave-closed-early engine-exit-log py '        p = c.popen
-' '        p = c.popen
+mutant engine-drain-dropped engine-exit-log py 'while time.monotonic() < end and select.select([master], [], [], 0)[0]:' 'while False:'
+mutant engine-slave-closed-early engine-exit-log py '            p.send_signal(signal.SIGTERM)  # a signal that came before p was set
+' '            p.send_signal(signal.SIGTERM)  # a signal that came before p was set
         os.close(slave)
-        slave = -1
+        slave = os.open(os.devnull, os.O_RDONLY)
 '
-mutant engine-log-unguarded engine-held-log py '        finally:  # a signal the stop held is raised as it ends' '        except KeyboardInterrupt:  # a signal the stop held is raised as it ends'
-mutant pins-kill-first e2e-lock lib '        if not signal_group(c, signal.SIGTERM):' '        if not signal_group(c, signal.SIGKILL):'
+mutant engine-log-unguarded engine-held-log py '        finally:  # the log is written, and a signal noted is raised, on any way out' '        except KeyboardInterrupt:  # the log is written on a Ctrl-C alone'
+mutant engine-signal-raised engine-held-log py '            signal.signal(s, on_signal)
+' '            pass
+'
+# review round 1: the handlers put in before the try (N1), and the drain with no bound but an empty pty (I2)
+mutant engine-install-outside-try engine-install-term py '    old = {}
+    try:
+' '    old = {s: signal.signal(s, on_signal) for s in (signal.SIGINT, signal.SIGTERM)}
+    try:
+' '            old[s] = signal.getsignal(s)
+            signal.signal(s, on_signal)
+' '            pass
+'
+mutant engine-drain-unbounded engine-escaped-log py 'while time.monotonic() < end and select.select([master], [], [], 0)[0]:' 'while select.select([master], [], [], 0)[0]:'
 mutant stop-wait-unfloored e2e-lock-grace out 'return max(2 * g, g + 5) + 5' 'return 2 * g + 5'
-mutant stop-unheld e2e-lock lib '    held = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
-    try:
-        if not signal_group' '    held = signal.pthread_sigmask(signal.SIG_BLOCK, [])
-    try:
-        if not signal_group'
 mutant stop-wait-leading-zero e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'
 mutant stop-wait-cap9 e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"(0|[1-9][0-9]*)\Z", g)'
 mutant stop-wait-outlives-lock e2e-lock out 'if LOCK_HELD:' 'if False:'

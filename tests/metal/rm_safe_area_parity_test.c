@@ -8,6 +8,19 @@
  * safe rectangle: it lags a rotation or a resize), every corner of a zone
  * must land at the frame position of the window pixel the renderer shows
  * there.
+ *
+ * Each side is given its inputs in the form its call site takes them (TASK309,
+ * AR-11), not one shared set:
+ *  - the renderer (rm_sdl.c: RI_GetSafeInsets) gets SDL_GetWindowSafeArea's
+ *    integer SDL_Rect, cast to float, with the density and the size in pixels;
+ *    when the window or the rectangle is not there, it takes no inset;
+ *  - the overlay (input/sdl3.c: IN_TouchSync, then Touch_ToViddef) gets the
+ *    same integer rectangle, but when SDL has none, or it is empty, it takes the
+ *    whole window in points (SDL_GetWindowSize) as the safe rectangle, which
+ *    the renderer meets with no inset. They coincide only where the window
+ *    in points times the density is its size in pixels; the table's "window
+ *    points" column holds that, and the rows without a rectangle are the
+ *    fallback.
  */
 
 #include <limits.h>
@@ -44,32 +57,36 @@ typedef struct
 	const char *name;
 	int pw, ph;
 	float density;
-	float sx, sy, sw, sh;	/* the safe rectangle, points */
+	int has_safe;		/* SDL_GetWindowSafeArea gave a rectangle (else it failed) */
+	int sx, sy, sw, sh;	/* the safe rectangle, whole points, as SDL_Rect holds it */
 	int tw, th;		/* the frame */
 	float corner[4];	/* the corner-aware insets, points; 0 without one */
 } win_t;
 
 static const win_t wins[] = {
 	/* AR-01's probe: 2000x1000 at density 2, safe (50, 0, 900, 500) */
-	{ "AR-01, frame = safe", 2000, 1000, 2.0f, 50, 0, 900, 500, 1800, 1000 },
-	{ "AR-01, frame 1600x900", 2000, 1000, 2.0f, 50, 0, 900, 500, 1600, 900 },
-	{ "AR-01, frame 2000x1000", 2000, 1000, 2.0f, 50, 0, 900, 500, 2000, 1000 },
+	{ "AR-01, frame = safe", 2000, 1000, 2.0f, 1, 50, 0, 900, 500, 1800, 1000 },
+	{ "AR-01, frame 1600x900", 2000, 1000, 2.0f, 1, 50, 0, 900, 500, 1600, 900 },
+	{ "AR-01, frame 2000x1000", 2000, 1000, 2.0f, 1, 50, 0, 900, 500, 2000, 1000 },
 	/* the iPhone 15 Pro Max landscape and a frame that lags to the window */
-	{ "iPhone 15 Pro Max", 2796, 1290, 3.0f, 59, 0, 814, 410, 2442, 1110 },
-	{ "iPhone 15 Pro Max, frame = window", 2796, 1290, 3.0f, 59, 0, 814, 410, 2796, 1290 },
-	{ "iPhone 15 Pro Max, small frame", 2796, 1290, 3.0f, 59, 0, 814, 410, 800, 600 },
-	{ "iPhone Duo portrait, top inset", 1398, 2034, 3.0f, 0, 11.333f, 394, 560, 1182, 1932 },
+	{ "iPhone 15 Pro Max", 2796, 1290, 3.0f, 1, 59, 0, 814, 410, 2442, 1110 },
+	{ "iPhone 15 Pro Max, frame = window", 2796, 1290, 3.0f, 1, 59, 0, 814, 410, 2796, 1290 },
+	{ "iPhone 15 Pro Max, small frame", 2796, 1290, 3.0f, 1, 59, 0, 814, 410, 800, 600 },
+	{ "iPhone Duo portrait, top inset", 1398, 2034, 3.0f, 1, 0, 11, 394, 560, 1182, 1932 },
 	/* no inset, and densities that round */
-	{ "no inset, density 1", 1024, 768, 1.0f, 0, 0, 1024, 768, 1024, 768 },
-	{ "no inset, frame smaller", 1024, 768, 1.0f, 0, 0, 1024, 768, 640, 480 },
-	{ "density 2.5, odd edges", 1001, 703, 2.5f, 20.25f, 3.3f, 360, 270.1f, 700, 500 },
+	{ "no inset, density 1", 1024, 768, 1.0f, 1, 0, 0, 1024, 768, 1024, 768 },
+	{ "no inset, frame smaller", 1024, 768, 1.0f, 1, 0, 0, 1024, 768, 640, 480 },
+	{ "density 2.5, odd edges", 1001, 703, 2.5f, 1, 20, 3, 360, 270, 700, 500 },
 	/* corner-aware insets (FIX421): viddef is the rectangle they leave */
-	{ "iPhone Duo inner, corners", 2853, 2007, 3.0f, 0, 0, 951, 635, 2757, 1857, { 16, 0, 16, 34 } },
-	{ "iPhone Duo outer, corners", 2034, 1398, 3.0f, 84, 0, 594, 432, 1728, 1242, { 84, 0, 17.33f, 34 } },
-	{ "iPad Pro 11-inch, corners and window controls", 2420, 1668, 2.0f, 0, 10, 1210, 804, 2384, 1608, { 66, 10, 9, 20 } },
-	{ "iPad (9th generation), window controls alone", 2160, 1620, 2.0f, 0, 10, 1080, 780, 2160, 1560, { 66, 10, 0, 20 } },
-	/* a bad rectangle: the renderer uses no inset */
-	{ "empty safe rectangle", 1024, 768, 1.0f, 0, 0, 0, 0, 1024, 768 }
+	{ "iPhone Duo inner, corners", 2853, 2007, 3.0f, 1, 0, 0, 951, 635, 2757, 1857, { 16, 0, 16, 34 } },
+	{ "iPhone Duo outer, corners", 2034, 1398, 3.0f, 1, 84, 0, 594, 432, 1728, 1242, { 84, 0, 17.33f, 34 } },
+	{ "iPad Pro 11-inch, corners and window controls", 2420, 1668, 2.0f, 1, 0, 10, 1210, 804, 2384, 1608, { 66, 10, 9, 20 } },
+	{ "iPad (9th generation), window controls alone", 2160, 1620, 2.0f, 1, 0, 10, 1080, 780, 2160, 1560, { 66, 10, 0, 20 } },
+	/* a bad rectangle: the renderer uses no inset, the overlay the whole window */
+	{ "empty safe rectangle", 1024, 768, 1.0f, 1, 0, 0, 0, 0, 1024, 768 },
+	/* SDL gave no rectangle: the same, and a frame that lags */
+	{ "no safe rectangle", 2000, 1000, 2.0f, 0, 0, 0, 0, 0, 1800, 1000 },
+	{ "no safe rectangle, small frame", 1024, 768, 1.0f, 0, 0, 0, 0, 0, 640, 480 }
 };
 
 static const float zones[][4] = {
@@ -170,10 +187,28 @@ main(void)
 		touch_rect_t safe;
 		const float dens = W->density;
 
-		safe.x = W->sx;
-		safe.y = W->sy;
-		safe.w = W->sw;
-		safe.h = W->sh;
+		/* the overlay's rectangle (IN_TouchSync): SDL's, or the window in points when it has none or an empty one */
+		if (W->has_safe && W->sw > 0 && W->sh > 0)
+		{
+			safe.x = (float)W->sx;
+			safe.y = (float)W->sy;
+			safe.w = (float)W->sw;
+			safe.h = (float)W->sh;
+		}
+		else
+		{
+			safe.x = safe.y = 0;
+			safe.w = (float)(int)((float)W->pw / dens);
+			safe.h = (float)(int)((float)W->ph / dens);
+		}
+
+		/* the renderer (RI_GetSafeInsets): the insets of SDL's integer rectangle cast to float, none when there is none or it is refused */
+		memset(&in, 0, sizeof(in));
+
+		if (W->has_safe)
+		{
+			rm_safe_insets((float)W->sx, (float)W->sy, (float)W->sw, (float)W->sh, W->density, W->pw, W->ph, &in);
+		}
 
 		/* FIX421: both take the rectangle of the one rule */
 		if (W->corner[0] + W->corner[1] + W->corner[2] + W->corner[3] > 0)
@@ -186,10 +221,12 @@ main(void)
 			safe.w = pt.w;
 			safe.h = pt.h;
 			CHECK(pt.w * dens == W->tw && pt.h * dens == W->th, "%s: the rectangle is %dx%d points", W->name, pt.w, pt.h);
+
+			/* the renderer: the insets rm_sdl.c takes of that rectangle */
+			memset(&in, 0, sizeof(in));
+			rm_safe_insets(safe.x, safe.y, safe.w, safe.h, W->density, W->pw, W->ph, &in);
 		}
 
-		/* the renderer: the insets rm_sdl.c takes (none when refused), then the present */
-		rm_safe_insets(safe.x, safe.y, safe.w, safe.h, W->density, W->pw, W->ph, &in);
 		CHECK(rm_present_region_in(W->tw, W->th, W->pw, W->ph, &in, &p), "%s: no present region", W->name);
 
 		/* iPhone and iPad (TASK352): with viddef the safe rectangle the frame is the window, and viddef is drawn at the same place */

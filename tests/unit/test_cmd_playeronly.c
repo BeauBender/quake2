@@ -235,7 +235,8 @@ TEST(cmd_playeronly_refused_add_still_marks)
  */
 
 /* the lines traced before the change, as the commands printed them;
-   vid_preset_saved (TASK354) is later and prints the same cvar line */
+   vid_preset_saved (TASK354) and s_sdldriver (FIX408) are later and print
+   the same cvar line */
 static const struct
 {
 	const char *kind, *name, *arg1, *line;
@@ -247,6 +248,7 @@ static const struct
 	{ "cvar", "nextdemo", NULL, "nextdemo may not be set by the server.\n" },
 	{ "cvar", "nextserver", NULL, "nextserver may not be set by the server.\n" },
 	{ "cvar", "vid_preset_saved", NULL, "vid_preset_saved may not be set by the server.\n" },
+	{ "cvar", "s_sdldriver", NULL, "s_sdldriver may not be set by the server.\n" },
 };
 
 #define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))

@@ -28,8 +28,9 @@
 #           stop (TASK221).
 #   mutants each one literal change to a copy of scripts/ must be refused,
 #           in its own file and for its own rule.
-#   pyprobe the same for the Python helper, scripts/lib/bounded.py, and ten
-#           mutants of it, each failing its own case (part 4 below).
+#   pyprobe the same for the Python helper, scripts/lib/bounded.py (a wrapper
+#           of the supervisor, TASK225), and nine mutants of it, each
+#           failing its own case (part 4 below).
 #   probe   the disposition probe, the behavioural proof: each caller runs
 #           a stand-in (a child that starts a grandchild; both live while a
 #           flag file exists, so no verdict depends on the host's speed),
@@ -130,31 +131,21 @@ here=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 mskip=
 if [ "${CHECK_BOUNDED_RUN_MUTANTS:-}" = 0 ]; then mskip=1; fi
 nskip=0
-# The proof knobs (FIX321): FAKE_DELAY, LR_DELAY, UNTIL_DELAY, PARTIAL_DELAY
-# and SV_DELAY each slow one stand-in, for the injected-delay proofs of
+# The proof knobs (FIX321): FAKE_DELAY, LR_DELAY, UNTIL_DELAY and SV_DELAY
+# each slow one stand-in, for the injected-delay proofs of
 # docs/runbook/FIX321.md. They are honoured only with BOUNDED_RUN_PROOF=1;
 # otherwise each is unset here, so a stray value from the environment
-# reaches no case. PARTIAL_DELAY must be below the 30 s for which the py
-# partial case holds stop() at its CONT (held_at_cont): past that, stop()'s
-# own polls read the output, and a run() that reads nothing would pass. A
-# value that is not a whole number below 30 is cleared, with a note.
-if [ "${BOUNDED_RUN_PROOF:-}" = 1 ]; then
-	case ${PARTIAL_DELAY:-} in
-	'' | [0-9] | [12][0-9]) ;;
-	*)
-		echo "$me: note: PARTIAL_DELAY=$PARTIAL_DELAY cleared: it must be a whole number of seconds below py partial's 30 s hold at its CONT"
-		unset PARTIAL_DELAY
-		;;
-	esac
-else
+# reaches no case. PARTIAL_DELAY, the py partial case's knob, is gone with
+# that case's hold (TASK225): it is always unset.
+unset PARTIAL_DELAY
+if [ "${BOUNDED_RUN_PROOF:-}" != 1 ]; then
 	_pk=
 	[ -z "${FAKE_DELAY:-}" ] || _pk="$_pk FAKE_DELAY"
 	[ -z "${LR_DELAY:-}" ] || _pk="$_pk LR_DELAY"
 	[ -z "${UNTIL_DELAY:-}" ] || _pk="$_pk UNTIL_DELAY"
-	[ -z "${PARTIAL_DELAY:-}" ] || _pk="$_pk PARTIAL_DELAY"
 	[ -z "${SV_DELAY:-}" ] || _pk="$_pk SV_DELAY"
 	[ -z "$_pk" ] || echo "$me: note:$_pk cleared: the proof knobs are honoured only with BOUNDED_RUN_PROOF=1"
-	unset FAKE_DELAY LR_DELAY UNTIL_DELAY PARTIAL_DELAY SV_DELAY
+	unset FAKE_DELAY LR_DELAY UNTIL_DELAY SV_DELAY
 fi
 
 # The marked lines ("# bounded-run: allowed: <reason>" at the end of the
@@ -207,7 +198,6 @@ scripts/ios-device.sh selftest: the script under test outlived the signal
 scripts/ios-device.sh selftest: ends the script under test that hung
 scripts/ios-device.sh selftest: the fake hanging step outlived the script
 scripts/ios-device.sh selftest: ends the fake hanging step
-scripts/lib/bounded.py the helper: stop, the KILL after the grace
 MARKED_END
 }
 MARKED=$(marked_list)
@@ -740,15 +730,20 @@ EOF
 # mk_pyprobe <file>: the probe's Python side, run as python3 -I <file>
 # <root> <dir> <case>, which imports <root>/scripts/lib/bounded.py as the
 # callers do. Cases: timeout and ignore (bounded.run past its timeout, the
-# stand-in acting on TERM or ignoring it), recycled (the identity check: a
-# child whose recorded start time is not its own, as a recycled pid would
-# be, gets nothing), reaped (a reaped child whose pid another process now
-# holds, with ps failing, gets nothing), spawnwin (a SIGTERM to this process
-# between the fork and the record), nostart (no start time read at spawn:
-# the unreaped child is still stopped), partial (a timeout's Result holds
-# what was written), pshang (a ps that does not answer is no answer, within
-# PS_WAIT), kinds (a normal exit and a signal told apart), caller
-# (bounded.run with a long timeout, for the shell to signal this process).
+# stand-in acting on TERM or ignoring it), partial (a timeout's Result holds
+# what was written; the command blocks in the open of a FIFO no one writes
+# until the deadline stops it), kinds (a normal exit and a signal told
+# apart), exit124 and exit126 (a command's own 124 and 126, the supervisor's
+# timeout and untold statuses, are the command's exit), int (a command that
+# INT ends, the supervisor's status for a forwarded INT, is the signal 2),
+# missing (a program that is not there raises FileNotFoundError, as Popen
+# does), escaped (a process that left the group by setsid holds the output
+# open until the probe closes its pipe after the run: the run ends AFTER_KILL
+# after the supervisor's exit; the holder's own 30 s bound only ends a hang),
+# caller (bounded.run with a long timeout, for the shell to signal this
+# process; its finally block prints "finally ran", so the line tells a
+# caller's signal that unwinds through it, as run() makes a TERM or HUP
+# whose handler is the default do, from one that ends the process at once).
 mk_pyprobe() {
 	cat > "$1" << 'EOF'
 import os, sys, time
@@ -758,104 +753,49 @@ import bounded  # noqa: E402
 st = os.path.join(d, "standin")
 
 
-def started():
-    n = 0
-    while not (os.path.exists(os.path.join(d, "child.pid")) and os.path.getsize(os.path.join(d, "child.pid"))) and n < 600:
-        time.sleep(0.1)
-        n += 1
-
-
 if case in ("timeout", "ignore"):
     t = 3
     t0 = time.monotonic()
     r = bounded.run([st, d, "1" if case == "ignore" else "0"], timeout=t, grace=1 if case == "ignore" else 10)
     print("how %s, stop took %d s" % (r.how, int(time.monotonic() - t0 - t)))
-elif case == "recycled":
-    # its output not this probe's: the stand-ins outlive this process until the shell removes the flag
-    c = bounded.spawn([st, d, "0"], stdout=bounded.subprocess.DEVNULL, stderr=bounded.subprocess.DEVNULL)
-    started()
-    c.start = "Thu Jan 1 00:00:00 1970"  # a start time that is not the child's: the pid is another process's
-    print("stop sent %s" % bounded.stop(c, grace=1))
-elif case == "reaped":
-    # a reaped child whose pid a stand-in (a session leader of this probe's own) now holds, and ps
-    # failing: the pid is another process's, whatever ps says, so nothing is sent
-    c = bounded.spawn(["true"])
-    c.popen.wait()
-    other = bounded.subprocess.Popen([st, d, "0"], start_new_session=True, stdin=bounded.subprocess.DEVNULL,
-                                     stdout=bounded.subprocess.DEVNULL, stderr=bounded.subprocess.DEVNULL)
-    started()
-    c.pid = other.pid  # as a recycled pid would be
-    real = bounded.subprocess.Popen
-
-    def failing(args, *a, **k):
-        if args and args[0] == getattr(bounded, "PS", "/bin/ps"):
-            raise BlockingIOError(35, "Resource temporarily unavailable")
-        return real(args, *a, **k)
-    bounded.subprocess.Popen = failing
-    print("stop sent %s" % bounded.stop(c, grace=1))
-elif case == "spawnwin":
-    # this probe's own SIGTERM, sent once from the window between the fork and the record (once the
-    # stand-ins have started): held until the child is recorded, and then it stops the group
-    orig = bounded.proc_start
-    once = []
-
-    def term_in_window(pid):
-        if not once:
-            once.append(1)
-            started()
-            os.kill(os.getpid(), bounded.signal.SIGTERM)
-        return orig(pid)
-    bounded.proc_start = term_in_window
-    try:
-        bounded.run([st, d, "0"], timeout=60)
-        print("status none")
-    except SystemExit as e:
-        print("status %s" % e.code)
-elif case == "nostart":
-    # ps gave no start time at spawn: the unreaped pid is still the child's
-    c = bounded.spawn([st, d, "0"], stdout=bounded.subprocess.DEVNULL, stderr=bounded.subprocess.DEVNULL)
-    started()
-    c.start = None
-    print("stop sent %s" % bounded.stop(c, grace=1))
 elif case == "partial":
-    # what the command wrote before its timeout is in the Result, read by run() once stop() is over
-    # (FIX310): stop() reads the output too, on each poll while something of the group is left, so
-    # a group still there at its first poll (a slow host) would hide a run() that reads nothing.
-    # The probe holds stop() at its CONT, sent after the TERM, until the group has gone (alive(), up
-    # to 30 s), so its polls never run and run()'s own read is the one that counts, at any load;
-    # PARTIAL_DELAY, set only by FIX321's proof, keeps the sh that long past the TERM
-    real_signal_group = bounded.signal_group
-
-    def held_at_cont(c, sig):
-        sent = real_signal_group(c, sig)
-        if sig == bounded.signal.SIGCONT:
-            n = 0
-            while bounded.alive(c) and n < 300:
-                time.sleep(0.1)
-                n += 1
-        return sent
-    bounded.signal_group = held_at_cont
-    r = bounded.run(["sh", "-c", '[ -z "${PARTIAL_DELAY:-}" ] || trap "sleep $PARTIAL_DELAY; exit 143" TERM; echo out; echo err >&2; [ -z "${PARTIAL_DELAY:-}" ] || exec 2> /dev/null; while [ -e "$1/flag" ]; do sleep 0.1; done', "sh", d],
+    fifo = os.path.join(d, "fifo")
+    os.mkfifo(fifo)
+    r = bounded.run(["sh", "-c", 'echo out; echo err >&2; exec cat "$1"', "sh", fifo],
                     timeout=1, grace=2, capture_output=True, text=True)
     print("how %s, stdout %r, stderr %r" % (r.how, r.stdout, r.stderr))
-elif case == "pshang":
-    # a ps that does not answer (a stand-in that waits while the flag exists) is no answer, in a
-    # bounded time
-    fake = os.path.join(d, "fakeps")
-    with open(fake, "w") as f:
-        f.write('#!/bin/sh\nwhile [ -e "%s/flag" ]; do sleep 0.1; done\n' % d)
-    os.chmod(fake, 0o755)
-    bounded.PS = fake
-    bounded.PS_WAIT = 1
-    t0 = time.monotonic()
-    s = bounded.proc_start(os.getpid())
-    print("start %r in %d s" % (s, int(time.monotonic() - t0)))
 elif case == "kinds":
     a = bounded.run(["sh", "-c", "exit 3"])
     b = bounded.run(["sh", "-c", "kill -USR1 $$"])
     print("exit %s %s, signal %s %s" % (a.returncode, a.how, b.signal, b.how))
+elif case in ("exit124", "exit126"):
+    r = bounded.run(["sh", "-c", "exit " + case[4:]], timeout=600)
+    print("how %s, rc %s" % (r.how, r.returncode))
+elif case == "int":
+    r = bounded.run(["sh", "-c", "kill -INT $$"], timeout=600)
+    print("how %s, signal %s" % (r.how, r.signal))
+elif case == "missing":
+    try:
+        r = bounded.run([os.path.join(d, "no-such-program")], capture_output=True)
+        print("how %s, rc %s" % (r.how, r.returncode))
+    except OSError as e:
+        print("raised %s" % type(e).__name__)
+elif case == "escaped":
+    ready = os.path.join(d, "ready")
+    os.mkfifo(ready)
+    hold, release = os.pipe()
+    esc = "import os, select, sys; os.setsid(); open(sys.argv[2], 'w').close(); select.select([int(sys.argv[1])], [], [], 30)"
+    t0 = time.monotonic()
+    r = bounded.run(["sh", "-c", 'python3 -I -c "$1" "$2" "$3" & read x < "$3"; echo done', "sh", esc, str(hold), ready],
+                    timeout=600, capture_output=True, text=True, pass_fds=(hold,))
+    took = time.monotonic() - t0
+    os.close(release)
+    print("how %s, stdout %r, took %d s" % (r.how, r.stdout, int(took)))
 elif case == "caller":
-    bounded.run([st, d, "0"], timeout=600)
+    try:
+        bounded.run([st, d, "0"], timeout=600)
+    finally:
+        print("finally ran", flush=True)
 EOF
 }
 
@@ -938,11 +878,13 @@ os.execv(sys.executable, [sys.executable, "-I"] + sys.argv[1:])' "$_y_d/probe.py
 	fi
 	_y_rc=0
 	wait "$_y_c" 2> /dev/null || _y_rc=$?
-	printf 'py caller %s: status %s%s, %s\n' "$3" "$_y_rc" "$_y_h" "$(pyverdict "$_y_d")"
+	_y_f="finally not run"
+	! grep -qx 'finally ran' "$_y_d/log" || _y_f="finally ran"
+	printf 'py caller %s: status %s%s, %s, %s\n' "$3" "$_y_rc" "$_y_h" "$_y_f" "$(pyverdict "$_y_d")"
 	pyend "$_y_d"
 }
 
-PYCASES='timeout ignore recycled reaped spawnwin nostart partial pshang kinds caller-TERM caller-INT'
+PYCASES='timeout ignore partial kinds exit124 exit126 int missing escaped caller-TERM caller-INT'
 
 # pyprobe <root> [<cases>]: the cases (all of PYCASES by default), one line each
 pyprobe() {
@@ -960,24 +902,24 @@ pyjudge() {
 		echo "py-timeout(the child and its grandchild must both get TERM first and be gone once the run times out)"
 	printf '%s\n' "$1" | grep -E '^py ignore: how timeout, stop took [1-4] s, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
 		echo "py-ignore(a child and grandchild that ignore TERM must get KILL after the grace)"
-	printf '%s\n' "$1" | grep -E '^py recycled: stop sent False, child got: nothing, grandchild got: nothing, left: child grandchild$' > /dev/null ||
-		echo "py-recycled(a pid that is not the child's must get no signal)"
-	printf '%s\n' "$1" | grep -E '^py reaped: stop sent False, child got: nothing, grandchild got: nothing, left: child grandchild$' > /dev/null ||
-		echo "py-reaped(a reaped child's pid held by another process must get no signal, though ps gives nothing)"
-	printf '%s\n' "$1" | grep -E '^py spawnwin: status 143, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
-		echo "py-spawnwin(a SIGTERM between the fork and the record must be held, then stop the group, TERM first)"
-	printf '%s\n' "$1" | grep -E '^py nostart: stop sent True, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
-		echo "py-nostart(an unreaped child whose start time ps did not give at spawn must still be stopped)"
 	printf '%s\n' "$1" | grep -E "^py partial: how timeout, stdout 'out\\\\n', stderr 'err\\\\n', " > /dev/null ||
 		echo "py-partial(the output written before a timeout must be in the Result)"
-	printf '%s\n' "$1" | grep -E '^py pshang: start None in [0-3] s, ' > /dev/null ||
-		echo "py-pshang(a ps that does not answer must be no answer, within its bound)"
 	printf '%s\n' "$1" | grep -E '^py kinds: exit 3 exit, signal 30 signal, ' > /dev/null ||
 		echo "py-kinds(a normal exit and a signal must be told apart)"
-	printf '%s\n' "$1" | grep -E '^py caller TERM: status 143, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
-		echo "py-caller-TERM(a SIGTERM to the caller must stop the group, TERM first)"
-	printf '%s\n' "$1" | grep -E '^py caller INT: status 130, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
-		echo "py-caller-INT(a SIGINT to the caller must stop the group, TERM first)"
+	printf '%s\n' "$1" | grep -E '^py exit124: how exit, rc 124, ' > /dev/null ||
+		echo "py-exit124(a command's own 124 is its exit, not a timeout: 124 is the deadline's only with a deadline event)"
+	printf '%s\n' "$1" | grep -E '^py exit126: how exit, rc 126, ' > /dev/null ||
+		echo "py-exit126(a command's own 126 is its exit: 126 is the supervisor's only with no reaped event)"
+	printf '%s\n' "$1" | grep -E '^py int: how signal, signal 2, ' > /dev/null ||
+		echo "py-int(a command that INT ends must be reported as the signal 2)"
+	printf '%s\n' "$1" | grep -E '^py missing: raised FileNotFoundError, ' > /dev/null ||
+		echo "py-missing(a program that is not there must raise FileNotFoundError, as Popen does)"
+	printf '%s\n' "$1" | grep -E "^py escaped: how exit, stdout 'done\\\\n', took [0-3] s, " > /dev/null ||
+		echo "py-escaped(a pipe an escaped process holds must end the read AFTER_KILL after the supervisor's exit)"
+	printf '%s\n' "$1" | grep -E '^py caller TERM: status 143, finally ran, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
+		echo "py-caller-TERM(a SIGTERM to the caller must unwind through its finally blocks and stop the group, TERM first)"
+	printf '%s\n' "$1" | grep -E '^py caller INT: status 130, finally ran, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
+		echo "py-caller-INT(a SIGINT to the caller must unwind through its finally blocks and stop the group, TERM first)"
 }
 
 # pymutant <name> <expected case> <old> <new> [only | <cases>]: a copy of
@@ -1000,6 +942,8 @@ s = open(sys.argv[1]).read()
 if s.count(sys.argv[3]) != 1: sys.exit("the mutant does not apply: %d" % s.count(sys.argv[3]))
 open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))' "$here/scripts/lib/bounded.py" "$_pm_d/scripts/lib/bounded.py" "$3" "$4" ||
 		{ echo "$me: FAIL: pymutant $1 does not apply"; fails="$fails $1"; return; }
+	# the supervisor the wrapper runs its commands under, beside it as in a checkout (TASK225)
+	cp "$here/scripts/lib/supervise.sh" "$here/scripts/lib/supervise.c" "$_pm_d/scripts/lib/" || { fails="$fails $1"; return; }
 	if [ -n "$mskip" ]; then
 		nskip=$((nskip + 1))
 		return
@@ -2713,14 +2657,15 @@ elif [ -z "$sv_skip" ]; then
 	fails="$fails nap-quiet-wait"
 fi
 
-# 4. the Python helper's probe (scripts/lib/bounded.py): TERM first to the
-# group on a timeout and on the caller's own TERM or INT, KILL after the
-# grace to what ignores TERM, nothing to a pid that is not the child's
-# (unreaped with another start time, or reaped and held by another process),
-# a signal in the spawn window held, a timeout's output kept and a ps that
-# hangs bounded; then its mutants, each failing its own case (the three
-# marked only fail no other; the last three run their own case alone, each
-# hanging up to the probe's 60 s bound without the fix)
+# 4. the Python helper's probe (scripts/lib/bounded.py, a wrapper of the
+# supervisor, TASK225): TERM first to the group on a timeout and on the
+# caller's own TERM or INT, KILL after the grace to what ignores TERM, a
+# timeout's output kept, an exit and a signal told apart, the supervisor's
+# statuses told from the command's own by its events (review round 1, I1),
+# and a pipe held by an escaped process bounded (I2); then its mutants, each
+# failing its own case, run on that case alone (run-unbounded hangs up to the
+# probe's 60 s bound, grace-stretched takes its 31 s grace, escaped-unbounded
+# the holder's own 30 s bound)
 yout=$(pyprobe "$here")
 printf '%s\n' "$yout" | sed "s/^/$me: pyprobe: /"
 yj=$(pyjudge "$yout")
@@ -2728,18 +2673,20 @@ if [ -n "$yj" ]; then
 	printf '%s\n' "$yj" | sed "s/^/$me: FAIL: pyprobe: /"
 	fails="$fails pyprobe"
 fi
-pymutant group-dropped py-timeout '        os.killpg(c.pid, sig)' '        os.kill(c.pid, sig)'
-pymutant never-kills py-ignore '            signal_group(c, signal.SIGKILL)  # bounded-run' '            pass  # bounded-run'
-pymutant identity-unchecked py-recycled '    return c.start is None or s == c.start' '    return True'
-pymutant caller-term-unhandled py-caller-TERM '                old[s] = signal.signal(s, _raise_exit)' '                pass'
-pymutant reaped-ps-trusted py-reaped '        return s == ""  # reaped' '        return s in ("", None)  # reaped' only
-pymutant spawn-unheld py-spawnwin '    held = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
-    c = None' '    held = signal.pthread_sigmask(signal.SIG_BLOCK, ())
-    c = None' only
-pymutant nostart-refused py-nostart '    return c.start is None or s == c.start' '    return s == c.start' only
-pymutant partial-unread py-partial '                    c.output = c.popen.communicate(timeout=AFTER_KILL)' '                    pass' partial
-pymutant ps-unbounded py-pshang 'out = p.communicate(timeout=PS_WAIT)[0]' 'out = p.communicate()[0]' pshang
-pymutant run-unbounded py-timeout '            out = c.popen.communicate(timeout=timeout)' '            out = c.popen.communicate()' timeout
+pymutant run-unbounded py-timeout '        a += ["--timeout", _secs(timeout)]' '        pass' timeout
+pymutant grace-stretched py-ignore '"--grace", _secs(grace)' '"--grace", _secs(grace + 30)' ignore
+pymutant partial-unread py-partial '                pipes[fd].extend(data)' '                pass' partial
+pymutant signal-unmapped py-kinds '    if rc > 128 and rc - 128 < signal.NSIG:' '    if False:' kinds
+pymutant own124-timeout py-exit124 '    if rc == TIMEOUT_STATUS and _said(events, "deadline"):' '    if rc == TIMEOUT_STATUS:' exit124
+pymutant own126-untold py-exit126 '    if rc == 126 and not _said(events, "reaped"):' '    if rc == 126:' exit126
+# the status the supervisor gives a forwarded INT, taken as its own
+pymutant int-unmapped py-int '    if rc > 128 and rc - 128 < signal.NSIG:' '    if rc > 128 + signal.SIGINT and rc - 128 < signal.NSIG:' int
+pymutant missing-unraised py-missing '    if rc == 125 and not _said(events, "spawned"):' '    if False:' missing
+pymutant escaped-unbounded py-escaped '                    end = time.monotonic() + AFTER_KILL' '                    end = None' escaped
+# the caller's TERM left at its default: the supervisor's parent watch still
+# stops the group, but the process ends at once, past its finally blocks
+# (review round 2, I1)
+pymutant caller-term-unhandled py-caller-TERM '                old[s] = signal.signal(s, _raise_exit)' '                pass' caller-TERM
 
 if [ -n "$fails" ]; then
 	echo "$me: failed:$fails"
