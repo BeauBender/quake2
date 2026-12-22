@@ -2221,7 +2221,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 		# the pass's own arguments: the scene at 2, 3 and the effect's two (passscene), and each effect's pipeline,
 		# samples and that slot (the sun's: sunpipe, sunout1), and the upsample's end sample (rtsup, watup)
 		passscene) w_f=rmb_rt.m
-			w_line='if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))'
+			w_line='!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))'
 			w_from='2, 3, trans_at, trans_at + 1'; w_to='3, 2, trans_at, trans_at + 1' ;;
 		rtspass) w_f=rmb_rtshadow.m
 			w_line='id<MTLRenderCommandEncoder> re = rmb_rt_stage_pass(&stage, 1, cmd, fno, t_out_lo, nil, samples, first,'
@@ -2237,9 +2237,9 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			w_to='id<MTLComputeCommandEncoder> ce = rmb_rt_stage_up(cmd, samples, sofs);' ;;
 		rtsclose|aoclose|sunclose|watclose) w_line='rmb_rt_stage_close(&stage);'; w_to=''
 			case $wk in rts*) w_f=rmb_rtshadow.m ;; ao*) w_f=rmb_rtao.m ;; sun*) w_f=rmb_rtsun.m ;; *) w_f=rmb_rtwater.m ;; esac ;;
-		rtsscene) w_f=rmb_rtshadow.m; w_fn=rmb_rts_trace_rs; w_line='if (!rmb_rt_scene_ok(fno))'; w_next='return 0;'
+		rtsscene) w_f=rmb_rtshadow.m; w_fn=rmb_rts_trace_rs; w_line='if (!rmb_rt_stage_scene(&stage, fno))'; w_next='return 0;'
 			w_from=$w_line; w_to='if (0)' ;;
-		aoscene) w_f=rmb_rtao.m; w_line='if (asked && (view.div <= 1) && rmb_rt_scene_ok(fno))'; w_to='if (asked && (view.div <= 1))' ;;
+		aoscene) w_f=rmb_rtao.m; w_line='if (asked && (view.div <= 1) && rmb_rt_stage_scene(&stage, fno))'; w_to='if (asked && (view.div <= 1))' ;;
 		aofollow) w_f=rmb_rtao.m; w_fn=rmb_rtao_trace; w_line='if ((view.div <= 1) && (rmb_rts_ran() == RM_RTG_STAGE_COMPUTE))'
 			w_next='asked = 0;'; w_from=$w_line; w_to='if (0)' ;;
 		# the helper's (rmb_rt.m): what a binding asks is what rmb_rt_scene_ok says (bindok); a closed pass is its

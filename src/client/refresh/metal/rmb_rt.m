@@ -162,6 +162,13 @@ static int times_n;
 		} \
 	} while (0)
 
+/*
+ * FIX379: the development switch MTL_RT_STAGE_FAIL, read as the scene
+ * opens: "all" or one effect's name (rmb_rtstage_t's fx), whose
+ * render-stage pass then refuses with its encoder made; empty: none does.
+ */
+static char stage_fail[16];
+
 static size_t
 rmb_rt_align(size_t n)
 {
@@ -232,6 +239,12 @@ rmb_rt_open(char *err, size_t errlen)
 	for (int i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
 	{
 		atomic_store(&slot_done[i], 0);
+	}
+
+	{
+		const char *f = getenv("MTL_RT_STAGE_FAIL");
+
+		snprintf(stage_fail, sizeof(stage_fail), "%s", f ? f : "");
 	}
 
 	last_frame = 0;
@@ -1554,6 +1567,19 @@ rmb_rt_stage_begin(rmb_rtstage_t *s)
 	return want;
 }
 
+/* 1 when MTL_RT_STAGE_FAIL names the effect; by its start, for the console's setenv ends a value with a blank */
+static int
+rmb_rt_stage_fails(const rmb_rtstage_t *s)
+{
+	return stage_fail[0] && (!strncmp(stage_fail, "all", 3) || !strncmp(stage_fail, s->fx, strlen(s->fx)));
+}
+
+int
+rmb_rt_stage_scene(const rmb_rtstage_t *s, unsigned long fno)
+{
+	return !rmb_rt_stage_fails(s) && rmb_rt_scene_ok(fno);
+}
+
 id<MTLRenderCommandEncoder>
 rmb_rt_stage_pass(const rmb_rtstage_t *s, int i, id<MTLCommandBuffer> cmd, unsigned long fno, id<MTLTexture> out0,
 		id<MTLTexture> out1, id<MTLCounterSampleBuffer> smp, NSUInteger start, NSUInteger end, int trans_at)
@@ -1584,7 +1610,8 @@ rmb_rt_stage_pass(const rmb_rtstage_t *s, int i, id<MTLCommandBuffer> cmd, unsig
 
 	re = [cmd renderCommandEncoderWithDescriptor:rp];
 
-	if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))
+	if (rmb_rt_stage_fails(s) ||
+		!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))
 	{
 		[re endEncoding];
 		return nil;
