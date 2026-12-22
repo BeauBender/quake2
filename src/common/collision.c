@@ -275,9 +275,9 @@ CM_WritePortalState(FILE *f)
  * without that, if the file ends too early
  */
 qboolean
-CM_ReadPortalState(fileHandle_t f)
+CM_ReadPortalState(FILE *f)
 {
-	if (FS_FRead(portalopen, sizeof(portalopen), 1, f) != sizeof(portalopen))
+	if (fread(portalopen, 1, sizeof(portalopen), f) != sizeof(portalopen))
 	{
 		return false;
 	}
