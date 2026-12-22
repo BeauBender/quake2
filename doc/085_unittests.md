@@ -44,7 +44,9 @@ builds track no include dependencies. In the same way
 `tests/unit/test_sw_draw.c` includes `src/client/refresh/soft/sw_draw.c`,
 and `test_sw_model.c`, `test_gl1_model.c` and `test_gl3_model.c` include
 the model loader of their renderer (`sw_model.c`, `gl1_model.c`,
-`gl3_model.c`), each with the renderer symbols it needs stubbed. The last line says how many tests ran and how many failed; the
+`gl3_model.c`), each with the renderer symbols it needs stubbed.
+`test_gl1_model.c` also includes `gl1_warp.c` and `test_gl3_model.c`
+`gl3_warp.c`, which cut a warped face while the map loads. The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
 proved nothing never passes. `make clean` removes the build.
