@@ -727,39 +727,12 @@ SV_RunsGame(void)
 }
 
 /*
- * Takes back what the demo that plays here has sent and the client has not
- * read yet, as in a frame that is not drawn: the client would read it as the
- * next server's (FIX486). The file is open only once the client has
- * connected, so its connection is not among this.
- */
-void
-SV_DropDemoMessages(void)
-{
-	netadr_t from;
-	sizebuf_t msg;
-	byte msg_buf[MAX_MSGLEN];
-
-	if (!sv.demofile)
-	{
-		return;
-	}
-
-	SZ_Init(&msg, msg_buf, sizeof(msg_buf));
-
-	while (NET_GetPacket(NS_CLIENT, &from, &msg))
-	{
-	}
-}
-
-/*
  * Called when each game quits,
  * before Sys_Quit or Sys_Error
  */
 void
 SV_Shutdown(char *finalmsg, qboolean reconnect)
 {
-	SV_DropDemoMessages();
-
 	if (svs.clients)
 	{
 		SV_FinalMessage(finalmsg, reconnect);

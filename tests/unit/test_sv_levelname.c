@@ -2311,8 +2311,6 @@ void CL_ReadPackets(void);     /* src/client/cl_network.c */
 typedef enum
 {
 	T486_FIRST,     /* the first run has it: what waited has waited enough */
-	T486_UNREAD,    /* the same, and the last frame drew nothing, so that the
-	                   client did not read what the server sent in it */
 	T486_WAITING,   /* it waits behind the first run, for the second */
 	T486_KEY,       /* a key, the console or a menu, in the second run */
 	T486_MOMENTS
@@ -2440,7 +2438,7 @@ t486_give(void)
 /* One frame of the program, in which the player's line comes at that moment.
    If an error ends the frame first, the line comes in the next. */
 static void
-t486_frame(t486_when_t when, qboolean drawn)
+t486_frame(t486_when_t when)
 {
 	if (cmd_wait > 0)
 	{
@@ -2449,7 +2447,7 @@ t486_frame(t486_when_t when, qboolean drawn)
 
 	if (YQ2_SETJMP(abortframe) == 0)
 	{
-		if (t486_line && (when <= T486_UNREAD))
+		if (t486_line && (when == T486_FIRST))
 		{
 			t486_give();
 		}
@@ -2464,26 +2462,23 @@ t486_frame(t486_when_t when, qboolean drawn)
 		SV_Frame(100000);
 		cls.realtime = Sys_Milliseconds();
 
-		if (drawn)
+		CL_ReadPackets();
+
+		if (t486_line && (when == T486_KEY))
 		{
-			CL_ReadPackets();
-
-			if (t486_line && (when == T486_KEY))
-			{
-				t486_give();
-			}
-
-			Cbuf_Execute();
-
-			/* CL_SendCmd, without the moves, and without the second that
-			   a client with nothing to say waits */
-			if (cls.state >= ca_connected)
-			{
-				Netchan_Transmit(&cls.netchan, 0, NULL);
-			}
-
-			CL_CheckForResend();
+			t486_give();
 		}
+
+		Cbuf_Execute();
+
+		/* CL_SendCmd, without the moves, and without the second that
+		   a client with nothing to say waits */
+		if (cls.state >= ca_connected)
+		{
+			Netchan_Transmit(&cls.netchan, 0, NULL);
+		}
+
+		CL_CheckForResend();
 	}
 	else
 	{
@@ -2578,7 +2573,7 @@ t486_moment(const t486_line_t *l, const char *plays, int frame, t486_when_t when
 
 	for (i = 0; i < frame; i++)
 	{
-		t486_frame(when, (when != T486_UNREAD) || (i != frame - 1));
+		t486_frame(when);
 	}
 
 	t486_line = l;
@@ -2586,7 +2581,7 @@ t486_moment(const t486_line_t *l, const char *plays, int frame, t486_when_t when
 	for (i = 0; i < 12; i++)
 	{
 		t455_who = -1;
-		t486_frame(when, true);
+		t486_frame(when);
 
 		if (t455_who == TEXT_GAME)
 		{
@@ -2665,7 +2660,7 @@ t486_alone_child(void *arg)
 		for (frame = 0; frame < T486_FRAMES; frame++)
 		{
 			t455_who = -1;
-			t486_frame(0, true);
+			t486_frame(T486_FIRST);
 			snprintf(got + frame * 5, 6, "%c%d%c%c ", sv.name[0] ? sv.name[4] : '-', cls.state,
 				strcmp(CM_EntityString(), T486_DEMOMAP) ? '.' : 'm', (t455_who < 0) ? '.' : (t455_who == TEXT_SERVER) ? 's' : '!');
 		}
