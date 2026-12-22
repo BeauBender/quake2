@@ -928,6 +928,31 @@ TEST(vidapply_presentation_on_both_pages)
 	gs_teardown();
 }
 
+/* a mode that does not apply puts the old one back, and with it a preset: the preset's item says so */
+TEST(vidapply_preset_shown_after_a_mode_that_does_not_apply)
+{
+	gs_open("metal");
+	gs_leave();
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1);
+
+		Cvar_Get(VidRules_GfxRow(i)->cvar, "0", CVAR_ARCHIVE);
+		Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
+	}
+	gs_restart();
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
+	gs_step("presentation", -1);
+	gs_step("presentation", -1);
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+	gs_step("presentation", 1);	/* Retro, awaiting review */
+	T_EQ_INT(GfxInForce(), VIDGFX_BALANCED);
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
+	T_EQ_INT(s_pres_list.curvalue, 2);	/* and the mode is still shown */
+	gs_teardown();
+}
+
 /* the text of file, which the caller frees */
 static char *
 gs_file(const char *path)

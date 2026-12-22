@@ -2205,7 +2205,11 @@ PresentationChanged(void *unused)
 	}
 	else if (PutBack(cvar, LeaveRow(cvar)->opened))
 	{
+		const int shown = s_pres_list.curvalue;
+
 		LeaveMark(&s_pres_list.generic, cvar);
+		PagesRefresh();   /* a preset may be in force again */
+		s_pres_list.curvalue = shown;
 	}
 	PresentationRule();
 }
