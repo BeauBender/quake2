@@ -1187,6 +1187,12 @@ ai_run(edict_t *self, float dist)
 	if (enemy_vis)
 	{
 		M_MoveToGoal(self, dist);
+
+		if (!self->inuse)
+		{
+			return;
+		}
+
 		self->monsterinfo.aiflags &= ~AI_LOST_SIGHT;
 		VectorCopy(self->enemy->s.origin, self->monsterinfo.last_sighting);
 		self->monsterinfo.trail_time = level.time;

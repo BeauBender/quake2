@@ -448,6 +448,8 @@ G_BoundMotion(edict_t *ent)
 {
 	qboolean changed = G_BoundAngles(ent->s.angles, 3);
 
+	changed |= G_BoundAngles(&ent->yaw_speed, 1);
+	changed |= G_BoundAngles(&ent->ideal_yaw, 1);
 	changed |= BoundPosition(ent->s.origin);
 	changed |= BoundPosition(ent->s.old_origin);
 	changed |= BoundPosition(ent->mins);

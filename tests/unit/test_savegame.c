@@ -32,6 +32,8 @@
 
 extern game_export_t *ge; /* sv_game.c */
 qboolean SV_CopySaveGame(char *src, char *dst); /* sv_save.c */
+void SV_LinkEdict(edict_t *ent); /* sv_world.c */
+void SV_UnlinkEdict(edict_t *ent);
 int t272_build_map(byte *buf, const char *ents, int axis); /* test_sv_levelname.c */
 void t272_client_buffer(void); /* the same */
 
@@ -595,6 +597,8 @@ TEST(savegame_values_that_do_not_fit)
 		ENT("item_adrenaline", s.origin[0], v, NULL);
 		ENT("item_adrenaline", s.old_origin[0], v, NULL);
 		ENT("light", s.angles[ROLL], v, NULL);
+		ENT("monster_soldier", ideal_yaw, v, NULL);
+		ENT("monster_soldier", yaw_speed, v, NULL);
 		ENT("player", s.origin[1], v, NULL);
 		ENT("player", maxs[2], v, NULL);
 		ENT("player", velocity[2], v, NULL);
@@ -672,7 +676,7 @@ TEST(map_values_that_do_not_fit)
 
 	t472_map("a turret", T472_TURRET T472_DRIVER, NULL);
 	t472_map("the angle of a turret", "{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n"
-		"\"angles\" \"0 1e30 0\"\n}\n", "out of range");
+		"\"team\" \"t\"\n\"angles\" \"0 1e30 0\"\n}\n", "out of range");
 	t472_map("a turret of one part, and nothing at its muzzle",
 		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"targetname\" \"b\"\n\"target\" \"m\"\n}\n"
 		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n}\n" T472_DRIVER, NULL);
@@ -713,10 +717,37 @@ t472_find(const char *name)
 	exit(4);
 }
 
+/* What G_FreeEdict does to a monster in the middle of its frame. */
+static void
+t472_take(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
+{
+	if (other->svflags & SVF_MONSTER)
+	{
+		SV_UnlinkEdict(other);
+		memset(other, 0, sizeof(*other));
+	}
+}
+
+static void
+t472_take_step(edict_t *self, float dist)
+{
+	t472_take(NULL, self, NULL, NULL);
+}
+
+static int t472_after;
+
+static void
+t472_count_after(edict_t *self)
+{
+	t472_after++;
+}
+
 /* Each link that a save can take away, and what the game does with it then. */
 static void
 t472_links_child(void *arg)
 {
+	static mframe_t frames[] = {{t472_take_step, 0, t472_count_after}};
+	static mmove_t gone = {0, 0, frames, NULL};
 	edict_t *player, *ent, *noise, *monster;
 	usercmd_t cmd = {0};
 	int i;
@@ -736,6 +767,31 @@ t472_links_child(void *arg)
 	ent->die = NULL;
 	ent->health = 1;
 	t472_find("func_door")->blocked(t472_find("func_door"), ent);
+
+	/* something takes a monster away while it runs to the player */
+	monster = t472_find("monster_infantry");
+	ent = t472_find("weapon_machinegun");
+
+	for (i = 0; i < 5; i++)
+	{
+		ge->RunFrame();
+	}
+
+	VectorSet(ent->mins, -999, -999, -999);
+	VectorSet(ent->maxs, 999, 999, 999);
+	ent->touch = t472_take;
+	SV_LinkEdict(ent);
+
+	for (i = 0; monster->inuse && (i < 50); i++)
+	{
+		monster->enemy = player;
+		monster->monsterinfo.aiflags = 0;
+		monster->monsterinfo.run(monster);
+		monster->think(monster);
+	}
+
+	T_CHECK(!monster->inuse);
+	ent->touch = NULL;
 
 	/* a monster hears a noise whose owner a medic took */
 	cmd.msec = 100;
@@ -762,13 +818,17 @@ t472_links_child(void *arg)
 		ge->RunFrame();
 	}
 
-	/* a monster that a trigger took away in its step */
+	/* a monster that something takes away in its step: it hears and sees
+	   nothing more, and the rest of its frame does not come */
 	monster->monsterinfo.stand(monster);
 	monster->enemy = NULL;
 	monster->inuse = false;
 	monster->think(monster);
 	T_CHECK(monster->enemy == NULL);
 	monster->inuse = true;
+	monster->monsterinfo.currentmove = &gone;
+	monster->think(monster);
+	T_CHECK(!monster->inuse && !t472_after);
 
 	/* the noise of a player is the world */
 	player->mynoise = player->mynoise2 = ge->edicts;
