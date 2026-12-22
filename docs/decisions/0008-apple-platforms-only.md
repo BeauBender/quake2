@@ -44,7 +44,7 @@ repository does not have, so nothing ran on `main` after a merge.
 
 - No Linux unit tests, coverage or package run in CI. BSD and Windows are
   compiled nowhere.
-- The CodeQL `c-cpp` job (`.github/workflows/codeql.yml`, job `analyze`)
+- The CodeQL `c-cpp` job (`.github/workflows/macos.yml`, job `codeql`)
   runs on `macos-latest`, with no container and no package install. It builds
   `client server game ref_gl1 ref_gl3 ref_soft ref_metal`, then builds
   `ref_gl1` again with `WITH_METAL_SHIM=yes`, both with `METAL_SHADERS=no`, so

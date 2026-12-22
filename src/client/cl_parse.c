@@ -960,6 +960,7 @@ CL_ParseServerData(void)
 
 	/* wipe the client_state_t struct */
 	CL_ClearState();
+	CL_DownloadServerData();
 	cls.state = ca_connected;
 
 	/* parse protocol version number */
@@ -1026,6 +1027,7 @@ CL_ParseServerData(void)
 
 		/* need to prep refresh at next oportunity */
 		cl.refresh_prepped = false;
+		cl.precache_due = true;
 	}
 }
 
@@ -1494,12 +1496,7 @@ CL_ParseServerMessage(void)
 			case svc_reconnect:
 				Com_Printf("Server disconnected, reconnecting\n");
 
-				if (cls.download)
-				{
-					/* close download */
-					fclose(cls.download);
-					cls.download = NULL;
-				}
+				CL_StopDownload();
 
 				/* the connection ends here without CL_Disconnect:
 				   the server's text must not outlive it (FIX113) */

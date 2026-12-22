@@ -44,7 +44,7 @@
 #     needs same_tree, the invariants jobs gated too, each macOS job with
 #     the if: below; full_suite_passed has the needs: and the if: below
 #     and the step name that ci-same-tree.sh reads;
-#     codeql.yml runs on a schedule alone. macos.yml and
+#     codeql runs on the schedule alone (TASK356). macos.yml and
 #     cppcheck.yml have the concurrency group below, with
 #     cancel-in-progress true: a push to main shares one group, so a newer
 #     push cancels the older main run; a pull request has a group of its own
@@ -604,7 +604,8 @@ MIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 }}"
   err(mac + ": " + n + ": the if: is not the one of tests/check-ci-map.sh (only run=false of same_tree skips it)") unless j["if"] == MIF
 end
 macs = jobs.select { |_, j| !map(j)["runs-on"].to_s.start_with?("ubuntu-") }.keys
-err(mac + ": a job runs on macOS with no if: held here: " + macs.join(", ")) unless macs.sort == %w[build_macos_aarch64 invariants_macos invariants_macos_harness]
+err(mac + ": a job runs on macOS with no if: held here: " + macs.join(", ")) unless macs.sort == %w[build_macos_aarch64 codeql invariants_macos invariants_macos_harness]
+err(mac + ": codeql: it runs on something else than the schedule") unless map(jobs["codeql"])["if"] == "github.event_name == \x27schedule\x27"
 LOOK = "if git show HEAD^1:.github/scripts/ci-same-tree.sh > \"$RUNNER_TEMP/look.sh\" &&\n  bash \"$RUNNER_TEMP/look.sh\" \"$GITHUB_SHA\" --workflow macos.yml --job full_suite_passed --branch \"${GITHUB_BASE_REF:-main}\" ${PULL:+--pull \"$PULL\"}; then\n  echo run=false >> \"$GITHUB_OUTPUT\"\nfi"
 { "same_tree" => ["github.event_name != \x27schedule\x27", %w[run relies_on], "look", LOOK, "github.run_attempt == 1", %w[contents actions pull-requests]],
   "gated" => ["${{ !cancelled() && github.event_name == \x27pull_request\x27 && needs.same_tree.outputs.run != \x27false\x27 }}", %w[head_tree], "wait", "sh .github/scripts/wait-gated.sh", nil, %w[contents]] }.each do |n, (cond, outs, id, run, sif, perm)|
@@ -634,9 +635,6 @@ err(pp + "the if: is not the one of tests/check-ci-map.sh (same_tree found a run
 RAN = "The suite ran in run ${{ needs.same_tree.outputs.relies_on || github.run_id }}"
 err(pp + "its one step is not named " + RAN + " (ci-same-tree.sh reads it)") unless pj["steps"].is_a?(Array) && pj["steps"].map { |x| map(x)["name"] } == [RAN]
 conc(load(ARGV[2]), ARGV[2])
-cq = load(ARGV[6])
-co = map(cq)["on"] || map(cq)[true]
-err(ARGV[6] + ": it runs on something else than a schedule") unless co.is_a?(Hash) && co.keys == ["schedule"]
 rs = ARGV[5]
 begin
   rj = JSON.parse(File.read(rs))
@@ -712,7 +710,7 @@ static_ok() {
 		sf=1
 	else
 		st=0
-		ruby --disable-gems -e "$wf_prog" -- "$GROUP" "$r/.github/workflows/macos.yml" "$r/.github/workflows/cppcheck.yml" "$POL_CANCEL" "$POL_STRICT" "$r/.github/rulesets/main-protect.json" "$r/.github/workflows/codeql.yml" || st=$?
+		ruby --disable-gems -e "$wf_prog" -- "$GROUP" "$r/.github/workflows/macos.yml" "$r/.github/workflows/cppcheck.yml" "$POL_CANCEL" "$POL_STRICT" "$r/.github/rulesets/main-protect.json" || st=$?
 		[ "$st" -eq 0 ] || sf=1
 	fi
 	for g in fast fast2 harness ios; do
@@ -1771,7 +1769,7 @@ tree() {
 		case $f in */*) mkdir -p "$1/${f%/*}" ;; esac
 		cp "$f" "$1/$f"
 	done
-	cp .github/workflows/macos.yml .github/workflows/codeql.yml .github/workflows/cppcheck.yml "$1/.github/workflows/"
+	cp .github/workflows/macos.yml .github/workflows/cppcheck.yml "$1/.github/workflows/"
 	cp .github/rulesets/main-protect.json "$1/.github/rulesets/"
 }
 # told <name> <output> <text>: the line that says the mutant was refused,
@@ -2002,8 +2000,8 @@ mut .github/workflows/macos.yml "      (needs.gated.outputs.head_tree == 'true' 
 refused passed-other-tree static "full_suite_passed: the if: is not"
 mut .github/workflows/macos.yml "      needs.invariants_macos.result == 'success' &&" ''
 refused passed-suite-failed static "full_suite_passed: the if: is not"
-mut .github/workflows/codeql.yml '  schedule:' "  push: { branches: ['main'] }\n  schedule:"
-refused codeql-push static "codeql.yml: it runs on something else than a schedule"
+mut .github/workflows/macos.yml "    if: github.event_name == 'schedule'" "    if: github.event_name != 'pull_request'"
+refused codeql-push static "codeql: it runs on something else than the schedule"
 mut .github/workflows/macos.yml '        CI_CHECKS_GROUP: ${{ matrix.group }}' '        CI_CHECKS_GROUP: fast'
 refused group-env static "CI_CHECKS_GROUP is not"
 mut .github/workflows/macos.yml '      fail-fast: false # a failing group stops no other' '      fail-fast: true'
