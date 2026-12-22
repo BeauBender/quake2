@@ -345,6 +345,13 @@ Left as it was: "apply" with nothing changed still restarts the renderer on macO
 `r_anisotropic` as a value that needs a restart, so a preset keeps its way of applying; "reset to default" only builds the
 page again from the cvars, so it now drops no more than the renderer, mode, fullscreen and preset not yet applied.
 
+## Slice E: "apply" asks, and goes back by itself
+
+### What was wrong
+
+After "apply" with another renderer, video mode or fullscreen nothing asked whether the picture is there. A person who
+saw nothing had no way back.
+
 ## Slices still to come
 
 - Slice E: "apply" for the renderer, the video mode and fullscreen puts the old setting back unless it is confirmed, and
