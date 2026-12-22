@@ -2354,6 +2354,19 @@ FS_BuildRawPath(void)
 	}
 }
 
+/* The macOS client, and the unit tests, which build no client. */
+#if defined(YQ2_UNIT_TESTS) || \
+	(!defined(DEDICATED_ONLY) && defined(TARGET_OS_OSX) && TARGET_OS_OSX)
+#define FS_CHOSEN_DATADIR
+#endif
+
+#ifdef FS_CHOSEN_DATADIR
+qboolean FS_ReadDataDir(char *dir, size_t len) { return false; }
+qboolean FS_WriteDataDir(const char *dir) { return false; }
+qboolean FS_FindGameData(qboolean given) { return false; }
+qboolean FS_AskGameData(fsAskDataDir_t ask) { return false; }
+#endif
+
 // --------
 
 void

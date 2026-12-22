@@ -817,6 +817,18 @@ qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
 
+/* The game data folder a player chose on macOS (TASK361): the macOS client
+   and the unit tests only, see src/common/filesystem.c. */
+#define DATADIR_FILE "datadir.path"
+
+/* Asks the player for a folder. False: declined, dir is not set. */
+typedef qboolean (*fsAskDataDir_t)(const char *text, char *dir, size_t len);
+
+qboolean FS_ReadDataDir(char *dir, size_t len);
+qboolean FS_WriteDataDir(const char *dir);
+qboolean FS_FindGameData(qboolean given);
+qboolean FS_AskGameData(fsAskDataDir_t ask);
+
 /* a null buffer will just return the file length without loading */
 /* a -1 length is not present */
 
