@@ -34,9 +34,15 @@
 #    seen to (FIX171);
 #  - the real hook, run on a copy of HEAD with the working tree's hook and
 #    listed checks put in and a new file under src/, does not exit 0
-#    silently, or takes more than half the timeout; or, with an
-#    undocumented cvar added under src/, does not block naming
+#    silently, or takes more processor time (user and system, of the hook
+#    and every child it or its checks waited for) than half the timeout;
+#    or, with an undocumented cvar added under src/, does not block naming
 #    tests/check-cvar-docs.sh.
+#
+# Processor time, not wall time, is compared, so that a busy host does not
+# turn this red (FIX481). Wall time stays bounded by the hook's own
+# deadline: a listed check that only waits past it is stopped, and the
+# real run then exits 2. A process that nothing waited for is not counted.
 #
 # Usage: tests/check-stop-invariants.sh
 set -eu
@@ -249,7 +255,8 @@ g()
 }
 
 # run <dir> <json> [NAME=value...]: run the copy of the hook in <dir> with
-# <json> on stdin; sets rc, out (its stderr and stdout) and secs.
+# <json> on stdin; sets rc, out (its stderr and stdout), secs (wall seconds)
+# and cpu (processor seconds, user plus system, rounded up).
 run()
 {
 	d=$1
@@ -257,8 +264,19 @@ run()
 	shift 2
 	rc=0
 	t0=$(now)
-	out=$(cd "${tmp:?}/$d" && printf '%s\n' "$j" | env "$@" "$hook" 2>&1) || rc=$?
+	rm -f "${tmp:?}/times"
+	out=$(cd "${tmp:?}/$d" && printf '%s\n' "$j" | /usr/bin/time -p -o "${tmp:?}/times" env "$@" "$hook" 2>&1) || rc=$?
 	secs=$(($(now) - t0))
+	cpu=$(LC_ALL=C awk '$1 == "user" || $1 == "sys" { sub(/,/, ".", $2); s += $2; n++ }
+		END { if (n != 2) exit 1; c = int(s); if (c < s) c++; print c }' "${tmp:?}/times") ||
+		fail "cannot read the processor time of the hook in $d"
+}
+# fits <timeout> <where>: fails when the last run used more than half of
+# <timeout> seconds of processor time.
+fits()
+{
+	[ $((2 * cpu)) -le "$1" ] ||
+		fail "the hook took $cpu s of processor time ($secs s of wall time) $2, more than half of its $1 s timeout in processor time"
 }
 says()
 {
@@ -565,6 +583,34 @@ selftest()
 	term_hook own
 	[ -n "$stray" ] || fail "selftest: TERM to a hook that leaves the check's group running: the group was not seen left running"
 
+	# The time limit, as for a 4 s timeout: a listed check that uses 3 s of
+	# processor time (ulimit ends its busy loop there, however loaded the
+	# host is), in a process of its own, is refused; one that waits 3 s and
+	# computes nothing is not.
+	printf '%s\n' '#!/bin/sh' '(ulimit -t 3; while :; do :; done) || :' > "$r/tests/check-burn.sh"
+	printf '%s\n' '#!/bin/sh' 'sleep 3' > "$r/tests/check-wait.sh"
+	chmod 755 "$r/tests/check-burn.sh" "$r/tests/check-wait.sh"
+	for c in burn wait; do
+		hookwith "tests/check-$c.sh"
+		sed 's/^deadline=2$/deadline=30/' "$r/$hook" > "${tmp:?}/h" && cat "${tmp:?}/h" > "$r/$hook"
+		grep -qx 'deadline=30' "$r/$hook" || fail "selftest: time limit: cannot set the deadline in the copy of $hook"
+		run st "$no"
+		quiet "a listed check ($c) under the time limit"
+		sr=0
+		got=$(fits 4 "in the selftest" 2>&1) || sr=$?
+		case $c:$sr in
+		wait:0) [ "$secs" -ge 3 ] || fail "selftest: time limit: the waiting check took $secs s, not 3" ;;
+		wait:*) fail "selftest: time limit: a check that only waits was refused: $got" ;;
+		burn:0) fail "selftest: time limit: a check that uses 3 s of processor time passed ($cpu s counted)" ;;
+		*)
+			case $got in
+			*"$cpu s of processor time ($secs s of wall time)"*) ;;
+			*) fail "selftest: time limit: the message does not name both times: $got" ;;
+			esac
+			;;
+		esac
+	done
+
 	# No job control: a copy of the hook with set -m taken out.
 	hookwith tests/check-mark.sh
 	sed 's/^(set -m) && set -m$/:/' "$r/$hook" > "${tmp:?}/h" && cat "${tmp:?}/h" > "$r/$hook"
@@ -624,9 +670,8 @@ printf '%s\n' 'FIX60 probe' > "$r/src/stop-invariants-probe.txt"
 run real '{"session_id":"x","stop_hook_active":false}'
 [ "$rc" -eq 0 ] && [ -z "$out" ] ||
 	fail "the hook exited $rc on a copy of HEAD with a change under src/; it printed: $out"
-[ $((2 * secs)) -le "$timeout" ] ||
-	fail "the hook took $secs s on a copy of HEAD with a change under src/, more than half of its $timeout s timeout"
-took=$secs
+fits "$timeout" "on a copy of HEAD with a change under src/"
+took="$secs s of wall time and $cpu s of processor time"
 # The listed checks really run: an undocumented cvar blocks the stop.
 printf '%s\n' 'static void probe(void) { Cvar_Get("fix60_probe_cvar", "0", 0); }' > "$r/src/stop-invariants-probe.c"
 run real '{"session_id":"x","stop_hook_active":false}'
@@ -634,4 +679,4 @@ case $rc:$out in
 2:*"FAILED: tests/check-cvar-docs.sh"*) ;;
 *) fail "with an undocumented cvar under src/, the hook exited $rc, not 2 naming tests/check-cvar-docs.sh; it printed: $out" ;;
 esac
-echo "$me: ok (the hook took $took s of $timeout s)"
+echo "$me: ok (the hook took $took; its timeout is $timeout s)"
