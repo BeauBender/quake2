@@ -3,7 +3,7 @@
 Card #1317. Slice A is AR-11 of [the architecture review of 2026-12-15](../reviews/2026-12-15-window-0b0b6d03.md):
 `scripts/ios-device.sh` restated `scripts/ios-sim.sh`'s rule for which game data goes onto a device or simulator,
 and two copies drift. Slice B, below, is AR-13 and AR-14, both of `upscale_textures`; slice C is AR-08,
-the job seam.
+the job seam; slice D is AR-12 and AR-16, the device deploy in the agent text.
 
 ## Slice A
 
@@ -204,7 +204,7 @@ The B side's mutant passed until the test read `r_rt_ab`. After a mutant, delete
 The two jobs' own guards stay. `stepping` (the upscale run) could move into the seam, which sees an error jump out of a
 tick; `opt_in_play` cannot, since a play is started by a command, outside any tick.
 
-## Slice D
+## Slice D: the device deploy in the skill and in `CLAUDE.md`
 
 AR-12 and AR-16 of the same review.
 
@@ -217,22 +217,23 @@ agent could build in that time. `CLAUDE.md`'s Build block did not name the devic
 ### What the skill says now
 
 The lock is held for `make -j8 ios IOS_SDK=iphoneos` only, then `scripts/ios-device.sh deploy --skip build` runs
-without it. On a Mac that no other agent uses, the one command stays. No other tracked text gives the old advice:
-the other hits of `git grep -n 'lock run build' -- '*.md' '*.sh'` run `make` under the lock, or record a past run
-or finding.
+without it, after `&&`: after a failed build or lock wait it would sign an older app. On a Mac that no other agent
+uses, the one command stays. No other tracked text gives the old advice: the other hits of
+`git grep -n 'lock run build' -- '*.md' '*.sh'` run `make` under the lock, or record a past run or finding.
 
 From the script: its build step is `make -C <checkout> -j<n> ios IOS_SDK=iphoneos IOS_BUNDLE_ID=<id>`, where `<id>`
 is `--bundle-id`, else the environment, else `config.mk`. It signs `build/ios-iphoneos/release/Quake2.app`
 (`--app` or `IOS_APP` for another) and refuses an app with another bundle identifier. So:
 
-- `make` reads `config.mk`, and its value goes over the environment's: an identifier given by option or environment
-  has to be on the `make` command line too.
+- `make` reads `config.mk`, and its value goes over the environment's: an identifier from `--bundle-id` always has to
+  be on the `make` command line too, one from the environment only when `config.mk` sets another.
 - With `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT` set, `make` writes the app elsewhere, so the skill says to pass `--app`.
   The one-command deploy looks in the same release path: it has the same gap, which this slice does not change.
-- In the one command, the script refuses a missing device or profile before it builds; in two, after.
+- In the one command, the script refuses a missing identifier, data folder, device or profile before it builds; in
+  two, after. The skill says to check the identifier, the data folder and the device first.
 
-`CLAUDE.md` names `make ios IOS_SDK=iphoneos` and `scripts/ios-device.sh deploy`, and that the deploy is run only
-when the person asks.
+`CLAUDE.md` names `make ios IOS_SDK=iphoneos` and `scripts/ios-device.sh deploy`, that the deploy is run only when the
+person asks, and that on a shared host the `ios-deploy` skill applies.
 
 ### Checked and not run
 

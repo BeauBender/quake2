@@ -16,16 +16,21 @@ Run it only when the person asks for it. It changes their device.
 
 Hold the bench lock for the build only, never for `deploy`: it can wait for a
 person and copies data for minutes. Run these from the top of the checkout, the
-second only after the first succeeded, with the options of `deploy` after it:
+second only after the first succeeded, with the options of `deploy` after it.
+The first command ends with `&&`, because after a build that failed or a lock
+wait that ran out the second would sign an older app. Check first that
+`IOS_BUNDLE_ID` and `IOS_DATA` are known and the device is connected: the script
+refuses these only after the build here.
 
 ```sh
-scripts/bench/bench.sh lock run build -- make -j8 ios IOS_SDK=iphoneos
+scripts/bench/bench.sh lock run build -- make -j8 ios IOS_SDK=iphoneos &&
 scripts/ios-device.sh deploy --skip build
 ```
 
-- `make` reads `IOS_BUNDLE_ID` from `config.mk` itself. When the person gives it
-  with `--bundle-id` or in the environment, add `IOS_BUNDLE_ID=` with the same
-  value to the first command too, or the second refuses the app.
+- `make` reads `IOS_BUNDLE_ID` from `config.mk` itself. An identifier from
+  `--bundle-id` always has to be on the `make` line too, as `IOS_BUNDLE_ID=`;
+  one from the environment only when `config.mk` sets another, and adding it is
+  right in both cases. Without it the second command can refuse the app.
 - The second command signs `build/ios-iphoneos/release/Quake2.app`. When
   `config.mk` or the environment sets `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT`,
   `make` puts the app elsewhere and an older one there would be signed: pass the
