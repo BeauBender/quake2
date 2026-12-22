@@ -1035,6 +1035,13 @@ TEST(menu_invert_keeps_the_players_own_speed)
 		T_EQ_STR(saved ? saved : "(no line)", own[i / 2][1]);
 	}
 
+	/* and a slider keeps the sign of the player's own */
+	tm_reset("gl1", "0");
+	tm_line(false, "set gyro_yawsensitivity x\nset gyro_yawsensitivity -2\n");
+	T_REQUIRE(tm_open(&tm_pages[3]) && tm_goto("yaw sensitivity"));
+	tm_key(K_RIGHTARROW);
+	tm_leave(&tm_pages[3], false);
+	T_EQ_STR(tm_saved("gyro_yawsensitivity", true), "-2.100000");
 	tm_teardown();
 }
 

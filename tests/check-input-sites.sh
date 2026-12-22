@@ -1,7 +1,7 @@
 #!/bin/sh
 # Invariant (TASK344): the call sites in src/client/input/sdl3.c that apply
-# the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376 and
-# TASK335 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
+# the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376,
+# TASK335 and FIX457 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
 # are held here, as source rules over the real file, in the manner of
 # tests/check-keyboard-sites.sh (which holds cl_keyboard.c). Each rule reads
 # the comment-stripped, whitespace-collapsed body of the function that holds
@@ -46,7 +46,10 @@
 #     Touch_Shown, and IN_TouchAttach has no "!in_touch->", so a switch
 #     needs no restart; the gamepad button case of IN_Update gives the Start
 #     button of the touch pad, and of no other controller, to
-#     IN_TouchMenuKey (ingate.c, unit-tested) with in_touch, and leaves.
+#     IN_TouchMenuKey (ingate.c, unit-tested) with in_touch, and leaves;
+#  9. FIX457: IN_Update writes the four results of the gyro calibration with
+#     Cvar_SetValueByPlayer, between Cbuf_BeginKey() and Cbuf_EndKey(): the
+#     countdown may end while a server's line runs.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -290,6 +293,12 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
+	# 9. FIX457: the calibration's results are the player's in any line
+	if ! has "$b" "$id ?= ?Cbuf_BeginKey ?\( ?\) ?;( ?Cvar_SetValueByPlayer ?\( ?\"gyro_calibration_[axyz]\" ?,[^;]*;){4} ?Cbuf_EndKey ?\( ?$id ?\) ?;"; then
+		echo "check-input-sites: IN_Update does not write the four results of the gyro calibration as the player's, between Cbuf_BeginKey and Cbuf_EndKey"
+		bad=1
+	fi
+
 	return $bad
 }
 
@@ -361,6 +370,9 @@ mutant stick-kept-left-y-gone '/^IN_TouchSend(/,/^}/{/joystick_left_y = Touch_St
 mutant stick-kept-right-x-gone '/^IN_TouchSend(/,/^}/{/joystick_right_x = Touch_StickKept/d;}'
 mutant stick-kept-right-y-gone '/^IN_TouchSend(/,/^}/{/joystick_right_y = Touch_StickKept/d;}'
 mutant stick-kept-wrong-axis '/^IN_TouchSend(/,/^}/s/axes\[TOUCH_AXIS_RIGHTY\], joystick_right_y/axes[TOUCH_AXIS_RIGHTX], joystick_right_y/'
+mutant calibration-in-the-line '/^IN_Update(/,/^}/s/= Cbuf_BeginKey();/= {0};/'
+mutant calibration-line-lost '/^IN_Update(/,/^}/s/Cbuf_EndKey(line);/;/'
+mutant calibration-the-engines '/^IN_Update(/,/^}/s/Cvar_SetValueByPlayer("gyro_calibration_z"/Cvar_SetValue("gyro_calibration_z"/'
 mutant dead-if-0 '/^IN_TouchSend(/,/^}/s/^\tIN_TouchShown();$/\tif (0) IN_TouchShown();/'
 mutant dead-hash-if-0 '/^IN_TouchAttach(/,/^}/s/^\([[:space:]]*\)\(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");\)$/#if 0\
 \1\2\
