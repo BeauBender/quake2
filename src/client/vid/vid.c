@@ -37,7 +37,6 @@
 
 #include "../../client/header/client.h"
 #include "../../client/header/keyboard.h"
-#include "../../client/header/upscale.h"
 #include "header/refrecord.h"
 
 // --------
@@ -974,8 +973,8 @@ VID_CheckChanges(void)
 
 	if (rs == RESTART_FULL)
 	{
-		/* an upscale_textures run ends cleanly first (TASK331) */
-		CL_UpscaleShutdown(UPSCALE_END_VID_RESTART);
+		/* the client's jobs first: one may use the renderer's device */
+		CL_JobsEnd(CL_JOBS_VID_RESTART);
 
 		// Stop sound, because the clients blocks while
 		// we're reloading the renderer. The sound system

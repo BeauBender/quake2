@@ -566,6 +566,17 @@ Optimize_Frame(void)
 	}
 }
 
+void
+Optimize_Shutdown(int quit)
+{
+	if (!quit || !Optimize_Running())
+	{
+		return;
+	}
+	RTPreset_SetState(&opt_saved);
+	Opt_Stop();
+}
+
 /* the probe's cost hints, metal_rt_cost "shadows=<ms> sun=<ms> ao=<ms> water=<ms>" */
 static void
 Opt_ReadHints(void)

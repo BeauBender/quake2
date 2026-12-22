@@ -328,9 +328,10 @@ original clients (Vanilla Quake II) commands are still in place.
   (which is not tried again), each with a line that says
   why and how far it got. A second `upscale_textures` while one runs is
   refused. With `quit`, last, the engine quits when the run ends, or at
-  once when the command refuses to start one; so a second start with
-  `quit` while a run is under way ends that run as stopped by quit. A
-  line the command cannot read prints the usage line and does not quit.
+  once when the command refuses to start one, unless it refuses because
+  a run is under way: that run is not touched, and the engine quits at
+  its end only if the line that started it had `quit`. A line the command cannot
+  read prints the usage line and does not quit.
   A server's or a demo's line that names the command is refused before
   the command reads it: it prints the refusal, never quits, whatever its
   arguments, and does not change the menu's last result. See

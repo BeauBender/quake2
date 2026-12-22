@@ -964,6 +964,41 @@ CL_PinsReplay(void)
 	Com_Quit();
 }
 
+/*
+ * The job seam (AR-08): the work that runs over many frames, the settings
+ * optimizer (menu/optimize.c) and an upscale_textures run
+ * (cl_upscale_cmd.c). The frame, a renderer restart (VID_CheckChanges) and
+ * CL_Shutdown reach them through these two calls, the optimizer first. The
+ * seam keeps no state, so an error that jumps out of one job's tick leaves
+ * the other's next tick as it was.
+ *
+ * The two points of a frame differ: the optimizer checks its time cap,
+ * timedemo and the renderer in every connection state, drawn frame or not,
+ * after the cheat check that may reset timedemo (TASK203); a run's files
+ * are scaled before the draw, in a drawn frame only (TASK331).
+ */
+static void
+CL_JobsTick(qboolean draw)
+{
+	if (!draw)
+	{
+		Optimize_Tick();
+	}
+	else
+	{
+		CL_UpscaleTick();
+	}
+}
+
+void
+CL_JobsEnd(cl_jobsend_t why)
+{
+	const qboolean quit = (why == CL_JOBS_QUIT);
+
+	Optimize_Shutdown(quit);
+	CL_UpscaleShutdown(quit ? UPSCALE_END_QUIT : UPSCALE_END_VID_RESTART);
+}
+
 void
 CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, qboolean renderframe)
 {
@@ -1026,9 +1061,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 		IN_Update();
 		Cbuf_Execute();
 		CL_FixCvarCheats();
-		/* the settings optimizer: its time cap, timedemo and the renderer, checked in every
-		   connection state, after the cheat check that may reset timedemo (TASK203) */
-		Optimize_Tick();
+		CL_JobsTick(false);
 
 		if (cls.state > ca_connecting)
 		{
@@ -1066,8 +1099,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 			CL_PrepRefresh();
 		}
 
-		/* an upscale_textures run's files of this frame (TASK331) */
-		CL_UpscaleTick();
+		CL_JobsTick(true);
 
 		/* update the screen */
 		if (host_speeds->value)
@@ -1179,8 +1211,9 @@ CL_Shutdown(void)
 
 	isdown = true;
 
-	/* before the renderer and its device go */
-	CL_UpscaleShutdown(UPSCALE_END_QUIT);
+	/* before the renderer and its device go, and before config.cfg is
+	   written: an optimizer run holds a value of the player's */
+	CL_JobsEnd(CL_JOBS_QUIT);
 
 	CL_WriteConfiguration();
 
