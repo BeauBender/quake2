@@ -302,7 +302,8 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **save <name>**: Saves the single-player game as `save/<name>` in the
   write directory. `<name>` is letters, digits, `_` and `-` only, at most 63
-  characters; any other name is refused with `Bad savedir.`
+  characters; any other name is refused with `Bad savedir.` `current` is
+  the engine's own slot and is refused too, in upper or lower case.
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.

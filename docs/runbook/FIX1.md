@@ -50,6 +50,12 @@ There are two rules now, both in front of the first message:
 `load` has no bound of its own: a directory's name has 255 bytes at most, a longer
 one is `No such savegame`.
 
+`save` refuses `current` before it looks at the rule, and now in every spelling
+(`Q_stricmp`, `src/server/sv_save.c:691`), with the line it had. The compare was
+`strcmp`. Where the volume ignores case, `save Current` wrote `save/current`, had
+nothing left to copy ([FIX271](FIX271.md)) and said `Done.`; the next level or
+the next `load` wrote over it, and the player had no save.
+
 ### Who hands over a name
 
 | Who | Names | `save` | `load` |
@@ -60,7 +66,7 @@ one is `No such savegame`.
 | quick save and quick load (`stuff/yq2.cfg:59`) | `quick` | taken | taken |
 | a level change (`SV_GameMap_f`, `src/server/sv_cmd.c:288`) | `current`, `save0` | `SV_CopySaveGame` itself, no rule asked | |
 | the autosave | it is the row above: `save0`; there is no slot `autosave` | | taken |
-| `current` | itself | refused by a line of its own, as before | taken |
+| `current` | itself | refused in every spelling | taken; another spelling: see below |
 | the iOS client | no caller of its own: the menus and the bindings above | | |
 | the game module (`gi.AddCommandString`) | none in the stock game, which opens the load menu (`src/game/player/client.c:1419`) | | |
 | the console, a binding, an alias, a config | any; the typed console has ` ` to `~` only (`src/client/input/sdl3.c:1512`) | the new rule | the old names |
@@ -86,10 +92,33 @@ None of this is new, and none of it is changed here:
 - **`+load "before boss"`** on the command line loses its quotes
   (`Cbuf_AddLateCommands`, `src/common/cmdparser.c:501`) and gives the usage
   line. In the console it loads.
-- **`save Current`** on a volume that ignores case says `Done.`, but there is no
-  save of that name: it is `save/current`, which the next level or the next `load`
-  writes over ([FIX271](FIX271.md) made the copy do nothing for one and the same
-  slot). The rule takes the name, since it is letters only.
+
+### `load Current` and `load Save0`
+
+They lose nothing, so `load` still tells the two names apart by case. On a volume
+that ignores case:
+
+1. `SV_ReadServerFile` finds the slot's `server.ssv` (`sv_save.c:602`), as under the
+   name in small letters.
+2. `load Current` comes to `SV_CopySaveGame("Current", "current")` (`:630`). There
+   `SV_SameSaveSlot` finds one directory under both names and returns (`:170`)
+   **before** `SV_WipeSavegame` (`:175`). Nothing is deleted and nothing copied.
+   `load Save0` copies from another directory, as `load save0` does.
+3. The compare at `:612` is `strcmp`, so `isautosave` is false. It has one reader,
+   `SV_CheckForSavegame` (`src/server/sv_init.c:222`): for an autosave of a level the
+   player comes back to, it runs the level for 10 seconds before they enter.
+   Under the other spelling the level starts as it was left, as in any other
+   save.
+
+Measured with the stock game, in a level entered a second time: after
+`load current`, `load Current`, `load save0` and `load Save0` each file of the
+slot is byte for byte what it was, and the game runs. A save made at once is at
+frame 162 of the level for the two names in small letters, and at frame 62, that
+of the slot, for the other two.
+
+On a volume that has regard to case, `Current` and `Save0` are slots of their own,
+which an earlier version could write. A compare without case there would take a
+player's save for an autosave and run its level for 10 seconds.
 
 ### What a player notices
 
@@ -103,7 +132,8 @@ a name cannot be written over: it loads, and goes on under a new name.
 a file open and a held `configstrings`, cuts the header after 0, 1 and 2 bytes, and
 compares all of `cls` and `cl` and the stage. `savegame_new_name` and
 `savegame_old_name` (`tests/unit/test_savegame.c`) save and load in the stock game
-on a small map. `loadgame_savedir` (`test_download.c`) has the names that `load`
+on a small map; `savegame_new_name` tries all 128 spellings of `current`, and counts
+the lines, so it says the same on a volume of either kind. `loadgame_savedir` (`test_download.c`) has the names that `load`
 refuses, `dotdir_save` (`test_mkdir_nonfatal.c`) a slot with a `.`, also from a
 server's text.
 
@@ -119,7 +149,15 @@ FAIL savegame_new_name: save "": written
 FAIL savegame_new_name: save "t1 b": written
 ```
 
-`savegame_old_name` is green there, since `load` took those names. It is red on the
+Red with the tests of the spellings and `strcmp`, on a volume that ignores case and
+on one that does not:
+
+```
+FAIL savegame_new_name: t1_count(out, "Done.") == ARRLEN(t1_new) + 1: got 136, want 9
+FAIL savegame_new_name: t1_count(out, "Can't save to 'current'") == T1_SPELLINGS: got 1, want 128
+```
+
+`savegame_old_name` is green on FIX267's head, since `load` took those names. It is red on the
 first version of this card, merged into the same head, which had one rule for both
 commands and its check behind `CL_DownloadAnswered`:
 
@@ -139,3 +177,4 @@ Each of these changes, made alone in a copy, is caught:
 | `load` with the rule of `save` | `savegame_old_name`, `dotdir_save` |
 | `save` with the rule of `load`; goes on after the refusal; takes a `.` (three) | `savegame_new_name`, `dotdir_save` |
 | `save` takes `""`, a space, 64 letters or any number (four); refuses 63 letters, `_` or `-` (three); each of the six ends of the ranges one further in, and one further out (twelve) | `savegame_new_name` |
+| `current` compared with `strcmp`; not compared; compared the other way round; as the start of a name (`current1`); no return after the line; another line (six) | `savegame_new_name` |
