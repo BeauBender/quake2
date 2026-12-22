@@ -171,6 +171,7 @@ marked_list() {
 	cat <<'MARKED_END'
 scripts/bench/core/common.sh the primitive: bench_pid_alive
 scripts/bench/core/lock.sh the lock: a recorded group still has a member; it signals none
+scripts/bench/core/lock.sh lock status: the group of a record that could not be read still has a member; it signals none
 scripts/bench/core/lock.sh the lock bridge: the holder group of an older tree still has a member; it signals none
 scripts/bench/core/lock.sh the lock bridge: a record of an older tree names a process of another user; it signals none
 scripts/lib/supervise.sh sv_wait: its own supervisor is there
@@ -2605,14 +2606,15 @@ lp_next() {
 	done
 	return 1
 }
-# lp_named <root> <mode>: lock status (its lines in _pl, | between them)
-# shows the lock held and names the record _pr, with its way out where a
-# person must act
+# lp_named <root> <mode> [runs]: lock status (its lines in _pl, | between
+# them) shows the lock held and names the record _pr, with its way out where
+# a person must act; "runs": the command's group still has a member, so an
+# unreadable record's removal is held back
 lp_named() {
 	_pl=$(env BENCH_STATE="$_pd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1 | tr '\n' '|')
 	case $2 in
 	hand | awk) _pn=" untold=$_pr hand=$_pr|hand=$_pr rm -f '" ;;
-	unreadable) _pn=" untold=$_pr|unread=$_pr rm -f '" ;;
+	unreadable) if [ -n "${3:-}" ]; then _pn=" untold=$_pr|unread=$_pr runs|"; else _pn=" untold=$_pr|unread=$_pr rm -f '"; fi ;;
 	unlisted) _pn=" untold=unlisted|" ;;
 	*) _pn=" untold=$_pr|" ;;
 	esac
@@ -2682,7 +2684,7 @@ sv_lockkeep() {
 	fi
 	if [ -z "$lp_why" ]; then
 		_pz=
-		lp_named "$1" "$2" || _pz=1
+		lp_named "$1" "$2" runs || _pz=1
 		if [ "$_pr" = "$_pg" ] && ! kill -0 -- "-$_pg" 2> /dev/null; then
 			lp_why="the command's group $_pg did not outlive the KILL of its supervisor"
 		else
@@ -2756,7 +2758,8 @@ done
 # point there to hold it at, since a signal's exit in that trap skips the
 # release); a command that fails ends the release; a failed read taken for a
 # command that is gone; a record's keys read by an awk that may fail; a
-# directory that cannot be listed taken for an empty one; a note written by
+# directory that cannot be listed taken for an empty one; the removal of a
+# record that cannot be read offered while its group runs; a note written by
 # the shell itself, which its failed write ends or spoils
 for _lm in \
 	"term^release-signal-late^scripts/bench/core/lock.sh^	trap '' INT TERM HUP
@@ -2770,12 +2773,13 @@ for _lm in \
 	'read^record-unread-gone^scripts/bench/core/lock.sh^			case $_lu_p in 0* | 1 | *[!0-9]*) continue ;; esac^			continue' \
 	'awk^record-by-awk^scripts/bench/core/lock.sh^		bench_lock_kv "$_lu_h" hand^		_kv_v=$(bench_kv "$_lu_h" hand)' \
 	'unlisted^unlisted-empty^scripts/bench/core/lock.sh^ || _lu_l=untold.0^ || _lu_l=' \
+	'unreadable^unread-removal-early^scripts/bench/core/lock.sh^				kill -0 -- "-$_ls_y" 2> /dev/null || _ls_m=^				_ls_m=' \
 	"stderr^note-in-shell^scripts/bench/core/common.sh^	(printf 'bench: %s\\n' \"\$*\" >&2) || :^	printf 'bench: %s\\n' \"\$*\" >&2 || :"; do
 	_lmc=${_lm%%^*} _lmr=${_lm#*^}
 	_lmn=${_lmr%%^*} _lmr=${_lmr#*^}
 	_lmf=${_lmr%%^*} _lmr=${_lmr#*^}
-	# as above: root is refused no listing
-	if [ "$_lmc" = unlisted ] && [ "$(id -u)" -eq 0 ]; then continue; fi
+	# as above: root is refused no read and no listing
+	case $_lmc in unreadable | unlisted) [ "$(id -u)" -ne 0 ] || continue ;; esac
 	if sv_stage "$W/stage-$_lmn" "$_lmf" "${_lmr%%^*}" "${_lmr#*^}"; then
 		sv_lockkeep "$W/stage-$_lmn" "$_lmc"
 		# a release that reads the record twice and then ends may still hold

@@ -185,8 +185,9 @@
 #
 # A record that cannot be read, or that names no valid id, tells nothing of
 # its command (FIX329), so it holds the lock, by the id in its name, until a
-# later read or a person: lock status adds "unread=<id> rm -f '<path>'", to
-# be run once that command has ended. A records directory that cannot be
+# later read or a person: lock status adds "unread=<id> runs" while a group
+# of that id has a member, else "unread=<id> rm -f '<path>'", to be run once
+# the command has ended. A records directory that cannot be
 # listed holds it too, shown as untold=unlisted.
 #
 # A hand record (TASK221, review round 2) is written for a bounded command
@@ -380,7 +381,7 @@ bench_lock_release() {
 	if bench_lock_untold_live; then
 		_rl_n=
 		if [ -n "$BENCH_LOCK_HAND" ]; then _rl_n="; $(bench_lock_hand_note)"; fi
-		bench_note "keeping the lock while recorded pid $BENCH_LOCK_UNTOLD may run: a command under it that could not be stopped$_rl_n${BENCH_LOCK_UNREAD:+; the record of $BENCH_LOCK_UNREAD could not be read: lock status shows its removal}"
+		bench_note "keeping the lock while recorded pid $BENCH_LOCK_UNTOLD may run: a command under it that could not be stopped$_rl_n${BENCH_LOCK_UNREAD:+; the record of $BENCH_LOCK_UNREAD could not be read: lock status shows its removal once its group is gone}"
 		while bench_lock_untold_live; do bench_nap 1; done
 		bench_note "the recorded commands have ended, or their pids are no longer theirs; freeing the lock"
 	fi
@@ -1585,7 +1586,8 @@ bench_lock_status_bridge() {
 # alive=yes since=<UTC> needs=<a,b>", with " untold=<pids>" and
 # " hand=<ids>" for the hold's live records and a line "hand=<id> rm -f
 # '<path>'" for each hand record, and "unread=<id> rm -f '<path>'" for each
-# record that could not be read; then a line for each live waiter, in the
+# record that could not be read ("unread=<id> runs" while a group of that id
+# has a member); then a line for each live waiter, in the
 # order they get the lock: "waiter=<n> label=<label> pid=<pid>
 # since=<UTC> needs=<a,b>"; then, while cpu units are held, "cpu=<the
 # count in force> held=<units held>" (FIX323); then, for each records
@@ -1644,7 +1646,11 @@ bench_lock_status() {
 			printf 'lock=%s label=%s pid=%s child=%s alive=yes since=%s needs=%s%s\n' \
 				"$_ls_w" "$_ls_l" "$_ls_p" "$_ls_c" "$(bench_lock_utc "$_ls_s")" "$_ls_n" "$_ls_u"
 			for _ls_y in $_ls_x; do printf 'hand=%s %s\n' "$_ls_y" "$(bench_lock_hand_rm "$_ls_y")"; done
-			for _ls_y in $_ls_z; do printf 'unread=%s %s\n' "$_ls_y" "$(bench_lock_hand_rm "$_ls_y")"; done
+			for _ls_y in $_ls_z; do
+				_ls_m=runs
+				kill -0 -- "-$_ls_y" 2> /dev/null || _ls_m=$(bench_lock_hand_rm "$_ls_y") # bounded-run: allowed: lock status: the group of a record that could not be read still has a member; it signals none
+				printf 'unread=%s %s\n' "$_ls_y" "$_ls_m"
+			done
 			;;
 		waiter)
 			[ -n "$_ls_h" ] || echo lock=free
