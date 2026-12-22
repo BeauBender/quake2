@@ -1646,3 +1646,97 @@ TEST(sv_own_text_still_plays_and_saves)
 	t272_write_map("maps/t272ok.bsp");
 	t273_run(t455_own_child, NULL, out, sizeof(out));
 }
+
+/* The state says whose text comes in, a value keeps the owner that may do
+   less while one waits latched, and what the module writes into a cvar is
+   its game's: a level change of a mod's that goes through one works. */
+static void
+t455_owner_child(void *arg)
+{
+	int i;
+
+	t455_start();
+
+	for (i = ss_dead; i <= ss_pic; i++)
+	{
+		Com_SetServerState(i);
+		T_EQ_INT(SV_RunsGame(), (i != ss_dead) && (i != ss_demo));
+	}
+
+	t455_make_files();
+	Cvar_Get("t455l", "1", CVAR_LATCH);
+	t455_state(T455_NONE);
+	t455_sent("set t455l 2\nset t455n 2\n");
+	t455_frame();
+	T_EQ_INT(Cvar_ServerWrote("t455l"), TEXT_SERVER);
+	t455_state(T455_GAME);
+	SV_InitGameProgs();
+	t455_sent("set t455l 3\nset t455n 3\n");
+	t455_frame();
+	T_EQ_INT(Cvar_ServerWrote("t455l"), TEXT_SERVER); /* 2, and 3 waits */
+	T_EQ_INT(Cvar_ServerWrote("t455n"), TEXT_GAME);
+
+	t454_gi.cvar_set("t455m", "");
+	t454_gi.cvar_set("t455m", "gamemap \"*t455c.pcx\"");
+	T_EQ_INT(Cvar_ServerWrote("t455m"), TEXT_GAME);
+	t455_sent("vstr t455m\n");
+	t455_frame();
+	T_EQ_INT(Com_ServerState(), ss_pic);
+	printf("t273 end\n");
+}
+
+TEST(sv_text_says_which_server_wrote_it)
+{
+	char out[16384];
+
+	t273_run(t455_owner_child, NULL, out, sizeof(out));
+}
+
+/* The player leaves a demo for a level: the client, which reads what comes
+   next as the text of a game that runs here, gets no more of the demo. */
+static void
+t455_demo_left_child(void *arg)
+{
+	static const byte chunk[] = {
+		13, 0, 0, 0, svc_stufftext, 't', '4', '5', '5', 's', 'e', 'n', 't', '0', '1', '\n', 0
+	};
+	static byte buf[MAX_MSGLEN];
+	char path[MAX_OSPATH];
+	netadr_t from;
+	sizebuf_t msg;
+	FILE *f;
+
+	t455_start();
+	t455_state(T455_DEMO);
+	sd_write("demos/t455.dm2", "");
+	sd_path(path, sizeof(path), "demos/t455.dm2");
+	f = fopen(path, "wb");
+	T_REQUIRE(f != NULL);
+	T_EQ_INT(fwrite(chunk, 1, sizeof(chunk), f), sizeof(chunk));
+	fclose(f);
+	FS_FOpenFile("demos/t455.dm2", &sv.demofile, false);
+	T_REQUIRE(sv.demofile != 0);
+	memset(&from, 0, sizeof(from));
+	from.type = NA_LOOPBACK;
+	svs.clients[0].state = cs_connected;
+	Netchan_Setup(NS_SERVER, &svs.clients[0].netchan, from, 0);
+
+	t455_player("gamemap t272ok\n");
+	T_EQ_INT(Com_ServerState(), ss_game);
+	SZ_Init(&msg, buf, sizeof(buf));
+
+	while (NET_GetPacket(NS_CLIENT, &from, &msg))
+	{
+		T_CHECK(memmem(msg.data, msg.cursize, "t455sent", 8) == NULL);
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_level_after_a_demo_sends_no_more_of_it)
+{
+	char out[16384];
+
+	t272_write_map("maps/t272ok.bsp");
+	t273_run(t455_demo_left_child, NULL, out, sizeof(out));
+}
