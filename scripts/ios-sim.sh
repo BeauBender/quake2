@@ -42,7 +42,8 @@
 #     new iPhone or iPad is portrait; there each of the two turns left the
 #     window turned, a live Drawable size that is the window less the
 #     insets, and no vid_restart; the second brought back the start's
-#     (FIX207; one line for each turn gives its window, insets and drawable);
+#     window and, within 3 pixels, its insets (FIX207; one line for each
+#     turn gives its window, insets and drawable);
 #   - the frame is that size and not one colour;
 #   - the screen's safe area (TASK147): engine.log's "safe area" line
 #     gives the window in pixels, which is the screen's size, and the
@@ -689,7 +690,7 @@ launch)
 	[ -z "$alert" ] || printf "%s$eol" "------- sound initialization -------" "sound sampling rate: 44100" "$dash" "$dash" "$alert"
 	# smoke.cfg's loop (FIX207): the app's window turned to 8x16 and back, and its quit, each when the
 	# script asks; noturn: it stays, turnrestart: by a vid_restart, turnstale: its drawable stays,
-	# turnback: the second turn keeps the first one's bottom inset
+	# turnback: the second turn leaves another bottom inset
 	said=
 	while [ -n "$smoke" ]; do
 		sleep 0.1
@@ -700,7 +701,7 @@ launch)
 		smoke_landscape) w="8x16 pixels, insets left 0 top 2 right 0 bottom 2" d=8x12 ;;
 		smoke_portrait)
 			w="16x8 pixels, insets left 2 top 0 right 2 bottom 1" d=12x7
-			[ "$sc" != turnback ] || w="16x8 pixels, insets left 2 top 0 right 2 bottom 2" d=12x6 ;;
+			[ "$sc" != turnback ] || w="16x8 pixels, insets left 2 top 0 right 2 bottom 5" d=12x3 ;;
 		*)
 			ending >> "$c/qconsole.log"
 			kill "$p" # bounded-run: allowed: selftest: the fake app ends the sleep it started
@@ -1477,7 +1478,7 @@ EOF
 	st_case window-does-not-turn noturn fail "turn 1: the window is ?x?, not 8x16" 30 IOS_SIM_SMOKE_SECONDS=5
 	st_case turn-by-vid-restart turnrestart fail "a turn restarted the video" 30
 	st_case turn-drawable-stays turnstale fail "turn 1: Drawable size 12x7 live is not 8x12 live, the window less the insets" 30
-	st_case turn-back-other-insets turnback fail "turn 2 did not bring back the start's window, insets and drawable" 30
+	st_case turn-back-other-insets turnback fail "turn 2 did not bring back the start's insets" 30
 	st_case drawable-not-window-less-insets wrongdrawable fail "is not the window less the insets" 30
 	st_case frame-of-the-safe-rectangle safeframe fail "the frame is 12x7, not 16x8" 30
 	st_case no-safe-area-line nosafeline fail "engine.log has no safe area line" 30 IOS_SIM_SMOKE_SECONDS=5
@@ -2399,7 +2400,9 @@ else
 			want="$((tw - tl - tr))x$((th - tt - tb)) live"
 			[ "$drawn" = "$want" ] || bad "turn $n: Drawable size ${drawn:-?} is not $want, the window less the insets"
 		done
-		[ "$state" = "$safe $size live" ] || bad "turn 2 did not bring back the start's window, insets and drawable"
+		# within a point: UIKit's corner-aware insets of an iPad are 9.5 points at the start and 9 after a turn
+		awk -v a="$safe" -v b="$state" 'BEGIN { split(a, x); split(b, y); for (i = 3; i <= 6; i++) if ((x[i] - y[i]) ^ 2 > 9) exit 1 }' \
+			|| bad "turn 2 did not bring back the start's insets"
 		if sed -n '/^Orientation: asking for mask /,$p' "$out/engine.log" | grep -F -x -e '----- refresher initialization -----' >/dev/null; then
 			bad "a turn restarted the video"
 		fi
