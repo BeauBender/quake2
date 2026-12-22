@@ -177,6 +177,13 @@ CL_DownloadServerData(void)
 	cl.download_old = cls.downloadout;
 }
 
+static void
+CL_GiveUpDownload(void)
+{
+	Com_Printf("The server does not answer for a download. Going on without it.\n");
+	CL_StopDownload();
+}
+
 /*
  * True when the request, which the server's text wants sent, has to wait.
  * The server writes the level's configstrings behind what it has queued,
@@ -187,8 +194,18 @@ qboolean
 CL_HoldRequest(const char *request)
 {
 	if (strncmp(request, "configstrings ", 14) || !cl.precache_due ||
-		!cls.downloadout || CL_DownloadSilent() || cl.held_request[0])
+		!cls.downloadout || cl.held_request[0])
 	{
+		return false;
+	}
+
+	if (CL_DownloadSilent())
+	{
+		if (cls.downloadname[0])
+		{
+			CL_GiveUpDownload();
+		}
+
 		return false;
 	}
 
@@ -207,8 +224,7 @@ CL_CheckDownloadWait(void)
 	if ((cl.precache_waits || cl.held_request[0]) &&
 		(cls.state == ca_connected) && CL_DownloadSilent())
 	{
-		Com_Printf("The server does not answer for a download. Going on without it.\n");
-		CL_StopDownload();
+		CL_GiveUpDownload();
 		CL_SendHeldRequest();
 		CL_RequestNextDownload();
 	}
@@ -239,7 +255,7 @@ CL_StartPrecache(void)
 	/* The server reads what it is sent in order, and answers in that order.
 	   What it was asked before the serverdata and has not answered at the
 	   end of the exchange that came after, it never will. One without a
-	   name was given up in that exchange (CL_CheckDownloadWait). */
+	   name was given up in that exchange. */
 	if (cl.download_old && (CL_DownloadSilent() || !cls.downloadname[0]))
 	{
 		CL_StopDownload();

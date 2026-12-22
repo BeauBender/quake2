@@ -2116,22 +2116,33 @@ TEST(download_wait_refused_keeps_no_name)
 	f267_end();
 }
 
-/* What was given up in the exchange is not waited for by its precache, also
-   when a long frame came between the two. */
+/* What was given up in the exchange, or was silent before it, is not waited for
+   by its precache, also when a long frame came between the two. */
 TEST(download_wait_given_up_before_sleep)
 {
-	f267_start();
-	f267_type(F267_A);
-	f267_requests();
-	f267_serverdata(NULL);
-	f267_forward("configstrings 1 0");
-	f267_frames(10000);
-	T_EQ_STR(f267_requests(), "configstrings 1 0|");
-	f267_sleep(20000);
-	f267_level("f267/b.wav", "");
-	f267_precache();
-	T_EQ_STR(f267_requests(), "download " F267_B "|");
-	f267_end();
+	int before;
+
+	for (before = 0; before < 2; before++)
+	{
+		f267_start();
+		f267_type(F267_A);
+		f267_requests();
+		f267_frames(before ? 10000 : 0);
+		f267_serverdata(NULL);
+		f267_forward("configstrings 1 0");
+		f267_frames(before ? 0 : 10000);
+		T_CONSOLE_HAS("The server does not answer for a download. Going on without it.");
+		t_console_reset();
+		T_EQ_STR(f267_requests(), "configstrings 1 0|");
+		f267_forward("configstrings 1 5");
+		T_EQ_STR(f267_requests(), "configstrings 1 5|");
+		T_EQ_STR(t_console(), "");
+		f267_sleep(20000);
+		f267_level("f267/b.wav", "");
+		f267_precache();
+		T_EQ_STR(f267_requests(), "download " F267_B "|");
+		f267_end();
+	}
 }
 
 /* The same with a command that is held a second time: it goes out. */
@@ -2287,6 +2298,7 @@ typedef struct
 	int queue[64][2], head, tail; /* the answers on their way */
 	qboolean exchange; /* a new connection or a serverdata, and no precache after it */
 	qboolean strings; /* the client asked for the level's */
+	qboolean slow; /* the answers stay on their way */
 	int requests, begins;
 	unsigned seed;
 	qboolean twice, good;
@@ -2475,6 +2487,7 @@ f267_gets_in(f267_server_t *sv, int step)
 	int begins = sv->begins, n;
 
 	sv->good = true;
+	sv->slow = false;
 	Cvar_Set("allow_download", "1");
 	rmdir(f262_path("sound/f267/c.wav.tmp"));
 	f267_new_level(sv);
@@ -2485,6 +2498,11 @@ f267_gets_in(f267_server_t *sv, int step)
 
 		if (sv->exchange && sv->strings && (sv->head == sv->tail))
 		{
+			if (f267_random(sv, 2))
+			{
+				f267_sleep(20000);
+			}
+
 			sv->exchange = false;
 			f267_level("f267/a.wav", "f267/c.wav");
 			f267_precache();
@@ -2534,9 +2552,19 @@ TEST(download_wait_any_order)
 		{
 			int what = f267_random(&sv, 64), before = sv.requests, i;
 
-			if (what < 34)
+			if ((what < 32) && sv.slow)
+			{
+				/* no answer: a precache, a typed download, a level or time */
+				what = 34 + f267_random(&sv, 19);
+			}
+
+			if (what < 32)
 			{
 				f267_deliver(&sv);
+			}
+			else if (what < 34)
+			{
+				sv.slow = !sv.slow;
 			}
 			else if (what < 42)
 			{
@@ -2668,7 +2696,7 @@ TEST(download_wait_any_order)
 		T_CHECK(sv.requests > 300);
 		T_CHECK(sv.begins > 300);
 		T_CHECK(whole > 50);
-		T_CHECK(bounds > 1);
+		T_CHECK(bounds > 5);
 		f267_end();
 		rmdir(f262_path("sound/f267/c.wav.tmp"));
 		f263_clear("sound/f267/c.wav\n");
