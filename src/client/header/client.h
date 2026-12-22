@@ -115,7 +115,10 @@ typedef struct
 {
 	int			timeoutcount;
 
+	qboolean	precache_due; /* from a level's serverdata to its precache */
 	qboolean	precache_waits; /* for the answer that is out, to ask for its next file */
+	qboolean	download_old; /* the request that is out was sent before the serverdata */
+	char		held_request[64]; /* the first "configstrings", until the answer that is out is in */
 
 	int			timedemo_frames;
 	int			timedemo_start;
@@ -273,6 +276,7 @@ typedef struct
 	int			downloadpercent;
 	qboolean	downloadout; /* a request was sent, and its answer has not come: an answer */
 							 /* carries no name, so no other request is sent (cl_download.c) */
+	qboolean	downloadqueued; /* that request is still in netchan.message */
 	int			downloadsent; /* realtime of that request */
 
 	/* demo recording info must be here, so it isn't cleared on level change */
@@ -500,6 +504,10 @@ void CL_RequestNextDownload (void);
 void CL_StartPrecache (void);
 void CL_StopDownload (void);
 void CL_DownloadAnswered (void);
+void CL_DownloadSent (void);
+void CL_DownloadServerData (void);
+qboolean CL_DownloadSilent (void);
+qboolean CL_HoldRequest (const char *request);
 void CL_CheckDownloadWait (void);
 
 typedef struct

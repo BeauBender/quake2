@@ -767,6 +767,7 @@ CL_SendCmd(void)
 		if (cls.netchan.message.cursize || (curtime - cls.netchan.last_sent > 1000))
 		{
 			Netchan_Transmit(&cls.netchan, 0, buf.data);
+			CL_DownloadSent();
 		}
 
 		return;
@@ -834,6 +835,7 @@ CL_SendCmd(void)
 
 	/* deliver the message */
 	Netchan_Transmit(&cls.netchan, buf.cursize, buf.data);
+	CL_DownloadSent();
 
 	/* Reinit the current cmd buffer */
 	cmd = &cl.cmds[cls.netchan.outgoing_sequence & (CMD_BACKUP - 1)];

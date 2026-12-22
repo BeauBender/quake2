@@ -421,12 +421,7 @@ CL_ClearState(void)
 	/* no precache runs until the new level's */
 	precache_check = 0;
 
-	/* the request for a download may still be in here: without it the
-	   answer would never come */
-	if (!cls.downloadout)
-	{
-		SZ_Clear(&cls.netchan.message);
-	}
+	SZ_Clear(&cls.netchan.message);
 }
 
 /*
@@ -545,6 +540,8 @@ byte *precache_model;
 static void
 CL_Precache_f(void)
 {
+	cl.precache_due = false;
+
 	/* Yet another hack to let old demos work */
 	if (Cmd_Argc() < 2)
 	{
@@ -1006,6 +1003,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	if (timedelta > 5000000)
 	{
 		cls.netchan.last_received = Sys_Milliseconds();
+		cls.downloadsent = cls.realtime;
 	}
 
 	// Reset power shield / power screen sound counter.

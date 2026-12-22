@@ -57,7 +57,7 @@ static int precache_model_len;
 static char download_path[MAX_OSPATH];
 static char download_final[MAX_OSPATH];
 
-/* a precache goes on without its files after so long without an answer */
+/* a level goes on after so long without an answer */
 #define DOWNLOAD_WAIT_MS 10000
 
 static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
@@ -78,7 +78,21 @@ CL_SendDownload(const char *request)
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 	MSG_WriteString(&cls.netchan.message, request);
 	cls.downloadout = true;
+	cls.downloadqueued = true;
 	cls.downloadsent = cls.realtime;
+}
+
+/*
+ * Called after each packet. Netchan_Transmit takes all of the queue along
+ * or nothing.
+ */
+void
+CL_DownloadSent(void)
+{
+	if (!cls.netchan.message.cursize)
+	{
+		cls.downloadqueued = false;
+	}
 }
 
 /*
@@ -88,6 +102,7 @@ void
 CL_DownloadAnswered(void)
 {
 	cls.downloadout = false;
+	cls.downloadqueued = false;
 }
 
 /*
@@ -108,25 +123,74 @@ CL_StopDownload(void)
 	cls.downloadpercent = 0;
 }
 
-static qboolean
+qboolean
 CL_DownloadSilent(void)
 {
 	return cls.downloadout && (cls.realtime - cls.downloadsent >= DOWNLOAD_WAIT_MS);
 }
 
 /*
- * Called when the packets were read. A precache does not wait for ever on a
+ * A serverdata was read, and the queue erased. A request that was in it is
+ * taken back. One that was sent is still answered.
+ */
+void
+CL_DownloadServerData(void)
+{
+	if (cls.downloadqueued)
+	{
+		Com_Printf("Stopped downloading %s: the files of this level go first.\n",
+				cls.downloadname);
+		CL_StopDownload();
+		CL_DownloadAnswered();
+	}
+
+	cl.download_old = cls.downloadout;
+}
+
+/*
+ * True when the request, which the server's text wants sent, has to wait.
+ * The server writes the level's configstrings behind what it has queued,
+ * and leaves out for good one that finds no room there. So they are not
+ * asked for while a chunk can be in that queue.
+ */
+qboolean
+CL_HoldRequest(const char *request)
+{
+	if (strncmp(request, "configstrings ", 14) || !cl.precache_due ||
+		!cls.downloadout || CL_DownloadSilent() || cl.held_request[0])
+	{
+		return false;
+	}
+
+	Q_strlcpy(cl.held_request, request, sizeof(cl.held_request));
+	return true;
+}
+
+static void
+CL_SendHeldRequest(void)
+{
+	if (cl.held_request[0])
+	{
+		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+		MSG_WriteString(&cls.netchan.message, cl.held_request);
+		cl.held_request[0] = '\0';
+	}
+}
+
+/*
+ * Called when the packets were read. A level does not wait for ever on a
  * server that does not answer. The answer may still come, so nothing more is
- * asked for until it does.
+ * asked for until it does, or cannot any more (CL_StartPrecache).
  */
 void
 CL_CheckDownloadWait(void)
 {
-	if (cl.precache_waits && (cls.state == ca_connected) && CL_DownloadSilent())
+	if ((cl.precache_waits || cl.held_request[0]) &&
+		(cls.state == ca_connected) && CL_DownloadSilent())
 	{
-		Com_Printf("The server does not answer for %s. Going on without downloads.\n",
-				cls.downloadname);
+		Com_Printf("The server does not answer for a download. Going on without it.\n");
 		CL_StopDownload();
+		CL_SendHeldRequest();
 		CL_RequestNextDownload();
 	}
 }
@@ -152,6 +216,15 @@ void
 CL_StartPrecache(void)
 {
 	CL_RewindPrecache();
+
+	/* The server reads what it is sent in order, and answers in that order.
+	   What it was asked before the serverdata and has not answered at the
+	   end of the exchange that came after, it never will. */
+	if (cl.download_old && CL_DownloadSilent())
+	{
+		CL_StopDownload();
+		CL_DownloadAnswered();
+	}
 
 	while (precache_asked)
 	{
@@ -893,6 +966,21 @@ CL_Download_f(void)
 		return;
 	}
 
+	if (cl.precache_due)
+	{
+		Com_Printf("Refusing to download %s: the level is not there yet.\n",
+				filename);
+		return;
+	}
+
+	if (CL_DownloadSilent())
+	{
+		Com_Printf("Refusing to download %s: the server has not answered for "
+				"the download before it. \"reconnect\" ends that one.\n",
+				filename);
+		return;
+	}
+
 	if (cls.downloadout)
 	{
 		Com_Printf("Refusing to download %s: the download before it has not ended.\n",
@@ -919,6 +1007,7 @@ CL_ParseDownload(void)
 	size = MSG_ReadShort(&net_message);
 	percent = MSG_ReadByte(&net_message);
 	CL_DownloadAnswered();
+	CL_SendHeldRequest();
 
 	if (size == -1)
 	{
@@ -978,6 +1067,7 @@ CL_ParseDownload(void)
 				Com_Printf("Failed to open %s\n", cls.downloadtempname);
 			}
 
+			CL_StopDownload();
 			CL_RequestNextDownload();
 			return;
 		}
@@ -988,7 +1078,7 @@ CL_ParseDownload(void)
 	fwrite(net_message.data + net_message.readcount, 1, size, cls.download);
 	net_message.readcount += size;
 
-	if ((percent != 100) && cl.precache_waits)
+	if ((percent != 100) && (cl.precache_waits || cl.precache_due))
 	{
 		/* what came stays, as after a disconnect */
 		Com_Printf("Stopped downloading %s: the files of this level go first.\n",

@@ -146,7 +146,7 @@ CL_ForwardToServer_f(void)
 	}
 
 	/* don't forward the first argument */
-	if (Cmd_Argc() > 1)
+	if ((Cmd_Argc() > 1) && !CL_HoldRequest(Cmd_Args()))
 	{
 		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 		SZ_Print(&cls.netchan.message, Cmd_Args());
@@ -524,7 +524,7 @@ CL_Changing_f(void)
 {
 	/* if we are downloading, we don't change!
 	   This so we don't suddenly stop downloading a map */
-	if (cls.download)
+	if (cls.download && !CL_DownloadSilent())
 	{
 		return;
 	}
@@ -549,7 +549,7 @@ CL_Reconnect_f(void)
 {
 	/* if we are downloading, we don't change!
 	   This so we don't suddenly stop downloading a map */
-	if (cls.download)
+	if (cls.download && !CL_DownloadSilent())
 	{
 		return;
 	}
@@ -693,6 +693,7 @@ CL_ConnectionlessPacket(void)
 		CL_ClearConnectAddress();
 
 		/* what was asked for went with the connection before */
+		CL_StopDownload();
 		CL_DownloadAnswered();
 
 		/* Put client into pause mode when connecting to a local server.
