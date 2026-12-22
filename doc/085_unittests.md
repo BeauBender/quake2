@@ -3,9 +3,10 @@
 Portmanbeau Quake II has a small unit-test suite for the engine code that
 reads untrusted data and drives the console: network messages, the
 tokenizer and info strings, downloads, the filesystem and `.pak` files,
-the collision BSP loader, cvars and the command buffer. It needs nothing
-beyond a C compiler and make: no SDL, no game data, no network, no
-window, and no test framework.
+the collision BSP loader, cvars and the command buffer. It needs a C
+compiler, make and SDL's headers for two of its test files (vendored on
+macOS, from the system elsewhere): no SDL library, no game data, no
+network, no window, and no test framework.
 
 ## Running the suite
 
@@ -183,6 +184,17 @@ by a signal (its output is printed; a sanitizer report is in it on a bare
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
+Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
+the software renderer's `src/client/refresh/soft/*.c` (its tables and its scaled
+character), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
+(`maxentities`), and `tests/unit/test_snd_driver.c` the sound backend
+`src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls. They
+read SDL's headers (on macOS the vendored ones) and link no SDL. Such a test needs
+no stub for what it does not call: the linker drops unused functions from the test
+binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
+something that is kept uses it. A function that is only looked up by name at run
+time (`dlsym`, a runtime's hook) is dropped too: add it to `TEST_ROOTS` in the
+`Makefile`, with a comment that says who asks for it.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the
