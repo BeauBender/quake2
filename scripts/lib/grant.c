@@ -111,7 +111,8 @@
  * up to GRANT_GRACE_MS again. A caller whose command runs a supervisor of
  * its own in the group gives a --grace longer than that supervisor's, so
  * the KILL does not end the supervisor before its own stop is done (the
- * lock passes its grace plus 5). cmd is waited for without being reaped
+ * lock passes its grace plus 5). After a stop the same --grace bounds cmd
+ * itself (below, the stop of cmd). cmd is waited for without being reaped
  * (waitid, WNOWAIT) and reaped only after the stop, so while the group is
  * stopped its id is still held by cmd and cannot name another group. A
  * group that is gone already (ESRCH), or holds nothing this program may
@@ -158,9 +159,14 @@
  * to tostop, in its handler), it is KILLed (137), and its group is stopped
  * as after any end. So a stop frees the units within twice the --grace
  * plus GRANT_GRACE_MS, unless cmd or a member cannot even be KILLed. With
- * --self-stop cmd is continued the same way but never KILLed: it bounds
- * its own stop, and may hold the units on purpose (the lock shell, while a
- * command that it could not stop may still run, FIX184).
+ * --self-stop cmd is continued the same way but not KILLed for passing the
+ * --grace: it bounds its own stop, and may hold the units on purpose (the
+ * lock shell, while a command that it could not stop may still run,
+ * FIX184). One KILL stays: a caller that ignored TERM on entry gets its
+ * stop as a KILL of cmd at once (Status, below), with --self-stop too,
+ * since cmd keeps that ignore and can act on no TERM. It ends the lock
+ * shell before its own release and frees the units, though a command that
+ * the lock shell could not stop may still run.
  *
  * Signals. At start-up, before it changes any, the disposition of every
  * signal and the mask are recorded. Then SIGALRM (the timer) is unblocked
@@ -182,7 +188,8 @@
  * child alone: ignored once the child is in its own group, which drops a
  * terminal's stop that came while it was still in the caller's (the CONT
  * goes to that group alone, and would never reach cmd), and given back
- * with the rest.
+ * with the rest. When cmd cannot be run, TTOU is ignored again there, so a
+ * terminal set to tostop does not stop the child at its message.
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
@@ -198,7 +205,8 @@
  * is sent on to a freed pid. When TERM was
  * ignored on entry, cmd keeps that ignore (no handler is put over it), so
  * a stop (INT, HUP or QUIT) is sent on to cmd as KILL instead, the one signal it
- * cannot ignore: a stop always ends cmd, and the status is then 137.
+ * cannot ignore, under --self-stop too: a stop always ends cmd, and the
+ * status is then 137.
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
  * busy" (the first decision that did not grant: an earlier waiter, or a
@@ -1705,6 +1713,8 @@ main(int argc, char **argv)
 		}
 		signals_for_cmd(1);
 		execvp(argv[0], argv);
+		/* a background group by now: at TTOU's default a terminal set to tostop would stop the write, and the exit */
+		signal(SIGTTOU, SIG_IGN);
 		dprintf(2, "grant: cannot run the command\n");
 		_exit(127);
 	}

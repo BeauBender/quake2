@@ -58,7 +58,10 @@
 # with the lock shell's status: 143 (a stop that reaches the grant's child
 # before it leaves the caller's group gives that signal's own, 130 say: the
 # header of grant.c). A lock shell that is stopped then is continued, and
-# never KILLed by the grant (--self-stop). The lock shell's INT, TERM and HUP traps
+# not KILLed however long its own stop takes (--self-stop); but a stop of a
+# lock run that was started with TERM ignored is a KILL of the lock shell
+# (137), which frees the lock without the release below (the header of
+# grant.c, the stop of cmd). The lock shell's INT, TERM and HUP traps
 # stop the command (bench_stop_group: TERM to the supervisor, which sends
 # the group TERM and CONT, KILL after bench_lock_grace) and wait for the
 # supervisor's "reaped" event before the release. The supervisor is in the
@@ -1358,7 +1361,8 @@ bench_lock_run() {
 	# --self-stop: after a stop the lock shell bounds the command's stop
 	# itself (the supervisor), and may then keep the lock for a command that
 	# could not be stopped (bench_lock_release), so the grant continues it
-	# when it is stopped but never KILLs it.
+	# when it is stopped but does not KILL it for passing this grace (a
+	# caller that ignored TERM still gets its stop as a KILL: Signals, above).
 	_ru_gr=$(bench_lock_grace)
 	if [ "$_ru_gr" -ge 999999995 ]; then _ru_gr=999999999; else _ru_gr=$((_ru_gr + 5)); fi
 	if bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"; then

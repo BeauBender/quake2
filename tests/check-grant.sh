@@ -189,6 +189,9 @@
 #                               and never sent a CONT
 #               self-stop       the same under --self-stop: the command is
 #                               not KILLed, and keeps the unit until it ends
+#               tostop-unrun    a command that cannot be run, on a terminal
+#                               set to "stty tostop": its child's message
+#                               is written, and the grant exits 127
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
@@ -1411,7 +1414,22 @@ c_self_stop() {
 	exec 8>&-
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group watcher-drops watcher-missing watcher-readdir watcher-stopped start-stop start-end stop-stopped stop-again stop-ignored self-stop"
+# a command that cannot be run, on a terminal set to "stty tostop" (FIX314):
+# its child has left the terminal's foreground group and has its caller's
+# TTOU back when it says so, and a write that the terminal stops would keep
+# it from its exit, and the grant with its unit
+c_tostop_unrun() {
+	mkfifo "${cd:?}/end" || fail "cannot make the fifo of the tostop-unrun case"
+	exec 9<> "${cd:?}/end"
+	"$LH" tostop "${cd:?}/end" "$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- "${cd:?}/none" < /dev/null > "${cd:?}/tty.out" &
+	fgend
+	_o=$(tr -d '\r' < "${cd:?}/tty.out" | tr '\n' ' ')
+	[ "$_st" -eq 127 ] && [ "$_o" = "grant: cannot run the command " ] ||
+		bad "a command that cannot be run, on a terminal set to tostop: the grant did not say so and exit 127 (it exited $_st and said '$_o'; 99 is no end within ${BOUND} s)"
+	exec 9<&-
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group watcher-drops watcher-missing watcher-readdir watcher-stopped start-stop start-end stop-stopped stop-again stop-ignored self-stop tostop-unrun"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -1461,7 +1479,9 @@ cases() (
 # the terminal's signals at their default, sends CONT to that group each
 # time cmd stops, writes a line to FIFO once cmd has ended and exits with
 # cmd's status (128+n for signal n), or KILLs that group and exits 99 on a
-# TERM.
+# TERM; "tostop FIFO cmd..." does the same with cmd at the foreground of a
+# terminal of its own (a pty) set to "stty tostop", whose output it copies
+# to its own.
 LH=$tmp/lockhold
 SV=$tmp/supervise
 cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
@@ -1476,7 +1496,9 @@ cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <termios.h>
 #include <unistd.h>
+#include <util.h>
 static const struct { const char *n; int s; } sigs[] = {
 	{ "ALRM", SIGALRM }, { "CHLD", SIGCHLD }, { "HUP", SIGHUP }, { "INT", SIGINT }, { "PIPE", SIGPIPE },
 	{ "QUIT", SIGQUIT }, { "TERM", SIGTERM }, { "TTOU", SIGTTOU }, { "USR1", SIGUSR1 },
@@ -1552,21 +1574,31 @@ int main(int argc, char **argv) {
 		while (read(0, &c, 1) < 0 && errno == EINTR) {}
 		return 4;
 	}
-	if (argc >= 4 && strcmp(argv[1], "fg") == 0) {
+	if (argc >= 4 && (strcmp(argv[1], "fg") == 0 || strcmp(argv[1], "tostop") == 0)) {
 		const int tty[] = { SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU };
-		pid_t kid = fork();
+		int m = -1, pty = argv[1][0] == 't', cut = 0;
+		struct termios t;
+		/* a pty's child makes a session of its own: a setpgid here could come first, and refuse it that */
+		pid_t kid = pty ? forkpty(&m, NULL, NULL, NULL) : fork();
 		if (kid < 0) return 70;
 		if (kid == 0) {
-			setpgid(0, 0);
+			if (!pty) setpgid(0, 0);
+			else {
+				if (tcgetattr(0, &t) != 0) _exit(70);
+				t.c_lflag |= TOSTOP;
+				if (tcsetattr(0, TCSANOW, &t) != 0) _exit(70);
+			}
 			for (n = 0; n < 7; n++) signal(tty[n], SIG_DFL);
 			execv(argv[3], argv + 3);
 			_exit(127);
 		}
-		setpgid(kid, kid);
+		if (!pty) setpgid(kid, kid);
 		memset(&o, 0, sizeof(o));
 		o.sa_handler = late;
 		sigaction(SIGTERM, &o, NULL);
-		while (waitpid(kid, &n, WUNTRACED) == kid) {
+		/* the terminal's output, until its last writer is gone or a TERM comes */
+		while (pty && (n = read(m, buf, sizeof(buf))) != 0 && !(cut = n < 0)) (void)!write(1, buf, n);
+		while (!cut && waitpid(kid, &n, WUNTRACED) == kid) {
 			if (WIFEXITED(n) || WIFSIGNALED(n)) {
 				if ((fd = open(argv[2], O_WRONLY)) < 0 || write(fd, "end\n", 4) != 4) return 70;
 				return WIFEXITED(n) ? WEXITSTATUS(n) : 128 + WTERMSIG(n);
@@ -1846,6 +1878,8 @@ if [ -z "$mskip" ]; then
 		's/^			if (kp\[i\].kp_proc.p_stat == SSTOP)$/			if (1)/'
 	mutant self-stop-killed self-stop "a command under --self-stop was ended by the grant" \
 		's/^	if (now_ms() >= end \&\& !g_self_stop)$/	if (now_ms() >= end)/'
+	mutant unrun-stops tostop-unrun "a command that cannot be run, on a terminal set to tostop: the grant did not say so and exit 127" \
+		's/^		signal(SIGTTOU, SIG_IGN);$/		(void)0;/'
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi

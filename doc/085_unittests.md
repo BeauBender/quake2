@@ -320,7 +320,10 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   `lock run` exits with the command's own status, except: 75 the wait ran
   out; 125 the supervisor could not empty the command's group (the lock is
   kept while it has a member); 143 a stop by TERM, HUP, Ctrl-C or Ctrl-\
-  (or that signal's own status, when it lands during the start);
+  (or that signal's own status, when it lands during the start); 137 a
+  stop of a `lock run` that was started with TERM ignored: the grant KILLs
+  the lock shell, which frees the lock (the header of
+  `scripts/lib/grant.c`);
   and, from the grant, 69 a nested call that needs more than its holder
   holds, 70 the grant's state cannot be used, 78 `BENCH_LOCK_CPU` differs
   from the count the state records, 127 the grant refused to run a command

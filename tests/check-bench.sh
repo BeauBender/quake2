@@ -1231,6 +1231,10 @@ t_lock_tokens() {
 	[ "$_st" -eq 0 ] && [ "$_out" = inner-ran ] || bad "re-entry: a nested call with the holder's token did not pass through (status $_st)"
 	[ "$(grep -c ' granted ' "${E:?}/state/lock.log")" -eq 1 ] && grep -q ' granted label=outer ' "${E:?}/state/lock.log" ||
 		bad "re-entry: the nested call took a hold of its own: $(tr '\n' '|' < "${E:?}/state/lock.log")"
+	# Its command has its caller's TTOU, not the lock shell's ignore (FIX314):
+	# the default, which the supervisor gives the outer command.
+	_out=$(env BENCH_LOCK_WAIT=0 sh "$R/bench.sh" lock run outer -- sh "$R/bench.sh" lock run inner -- perl -e 'print $SIG{TTOU} || "default"' 2>> "${E:?}/reenter.err") || _out="exit $?"
+	[ "$_out" = default ] || bad "re-entry: a nested call's command does not have TTOU at its caller's default: $_out"
 	# A nested call that needs more than its holder holds is refused at
 	# once (69), and runs nothing.
 	_st=0
@@ -4677,10 +4681,22 @@ mutant release-hold-kept core/lock.sh '		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/nu
 # own (a second granted row).
 mutant grant-token-kept core/lock.sh '		unset GRANT_TOKEN' '		:' t_lock_tokens || mfail=1
 mutant passthrough-as-hold core/lock.sh 'if [ -n "${BENCH_LOCK_TOKEN:-}" ] && [ "$GRANT_TOKEN" = "$BENCH_LOCK_TOKEN" ]; then' 'if false; then' t_lock_tokens || mfail=1
+# FIX314: the lock shell's ignore of TTOU kept by a pass-through's command,
+# and not made. t_lock_tostop skips where script(1) does not work, so there
+# its mutant is made, so a stale pattern still fails, and not run.
+mutant passthrough-ttou core/lock.sh '		trap - TTOU' '		:' t_lock_tokens || mfail=1
+if [ -n "$mskip" ] || script -q /dev/null true < /dev/null > /dev/null 2>&1; then
+	mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
+else
+	_ns=$nskip
+	mskip=1
+	mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
+	mskip= nskip=$_ns
+	echo "$me: no working script(1) here, so the mutant tostop-stops, which only t_lock_tostop can catch, is made and not run"
+fi
 # What lock run asks for: --quiet without timing, BENCH_LOCK_CPU not
 # passed (no 78 for another count), a word that is none of the five passed
 # on (the grant's 64, not 2).
-mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
 mutant quiet-no-timing core/lock.sh 'if [ -n "$_ru_quiet" ]; then _ru_set=timing; fi' ':' t_lock_needs || mfail=1
 mutant cpu-not-passed core/lock.sh '_ru_co=--cpu _ru_cpu=$BENCH_LOCK_CPU' '_ru_co=--cpu-default _ru_cpu=$BENCH_LOCK_CPU' t_lock_needs || mfail=1
 # FIX323: the cpu count belongs to the holds. The grant's permanent record
