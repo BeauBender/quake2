@@ -75,7 +75,7 @@ reader src/common/cvar.c Cvar_Set_f 1
 write src/client/cl_main.c CL_FixCvarCheats 1 fixed values
 write src/client/cl_parse.c CL_ParseServerData 1 the server's, by Cvar_SetByServer
 write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field
-write src/client/menu/menu.c PlayerConfig_MenuClose 1 carried: the skin that was shown; a server's where the model's name is no single word, or the image's holds a $ or a line break
+write src/client/menu/menu.c PlayerConfig_MenuClose 1 carried: the skin that was shown; a server's where the model's name is no single word, or the image's holds a $, a ; or a line break
 write src/client/menu/optimize.c Opt_Stop 1 carried: timedemo
 write src/client/menu/rtpreset.c RTP_Publish 1 the player's or a default: RTPreset_RowValue leaves a server's out
 write src/client/menu/rtpreset.c RTPreset_Load 1 the preset file's, which holds no server's value
