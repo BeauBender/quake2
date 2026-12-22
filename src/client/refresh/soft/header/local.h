@@ -159,6 +159,10 @@ extern oldrefdef_t	r_refdef;
 
 #define PARTICLE_Z_CLIP 8.0
 
+#define MAXSURFEXTENT	272             // the largest face in the surface cache, in units:
+					//  a map tool cuts a wall to 240, and turned
+					//  it can cover 17 blocks of 16
+
 #define TRANSPARENT_COLOR	0xFF
 
 #define CYCLE			128 // turbulent cycle size
@@ -371,6 +375,7 @@ void TurbulentPow2(espan_t *pspan, float d_ziorigin, float d_zistepu, float d_zi
 void NonTurbulentPow2(espan_t *pspan, float d_ziorigin, float d_zistepu, float d_zistepv);
 
 surfcache_t *D_CacheSurface(const entity_t *currententity, msurface_t *surface, int miplevel);
+pixel_t *D_SkyTexels(const image_t *image);
 
 extern int	d_vrectx, d_vrecty, d_vrectright_particle, d_vrectbottom_particle;
 

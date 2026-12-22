@@ -1,8 +1,8 @@
-# TASK337: the binding presets (WASD, classic, the controller's defaults), slices 1 and 2
+# TASK337: the binding presets (WASD, classic, the controller's defaults), slices 1 to 3
 
 The owner asked for keyboard presets and a "restore defaults" for the controller in the controls menu (#1271,
 card #1281). The card is three slices, each its own pull request: the tables, the plan, apply and undo, and the
-menu. Slices 1 and 2 are here; nothing in the engine calls them until slice 3, so no behaviour changes yet.
+menu. All three are here; slice 3, at the end, is the first that the player sees.
 
 ## Slice 1
 
@@ -49,7 +49,8 @@ With the tables: `yq2test: 4 tests, 0 failed`.
   matches, past either end nothing and the outputs untouched.
 - `keypreset_never_binds_refused_keys`: no row is Escape, the grave, tilde, caret or `K_CONSOLE`, every row is in
   scope and below the gamepad keys; the scope's edges, and the controller's scope with the `_ALT` keys.
-- `keypreset_tables_are_the_documented_ones`: both tables, row for row, as the doc shows them.
+- `keypreset_tables_are_the_documented_ones`: compares both tables, row for row, with a copy typed into the test from
+  `doc/020_installation.md`. It does not read the document, so an edit to the document alone leaves it green.
 
 ### Mutants
 
@@ -90,6 +91,8 @@ The readings are those of INFORM29 (#1300), whose default stood after its 72 hou
   new directory's `config.cfg` after a `game` change, stays, and `config.cfg` saves it. A server's own write does not
   change the player's binding, so that key is put back. The test is of the text: a key the new directory binds to the
   preset's command, or leaves unbound where the preset cleared it, counts as the apply's and gets the old binding back.
+  So does a key the player bound by hand since to the same text. The menu therefore drops the undo when the game
+  directory changes (slice 3).
 - Under server text the three do nothing. They are functions the menu calls, not commands, so no registration can
   refuse for them: each is a `reader` line of `tests/baselines/player-only-commands.txt`, as `Key_PadDefaultsFill` is.
 - The controller's defaults are written by `Key_PadDefaultsWrite`, the one writer (TASK342), with a third rule,
@@ -132,3 +135,74 @@ plan written, the save at the apply, the two frees, each slot of the restore, an
 - Nothing in the engine calls the three yet; the menu is slice 3. Restoring the controller's defaults replaces a
   `+joyaltselector` on a button the table names (it is in the list), which leaves the `_ALT` layer bound and out of
   reach until the player binds the selector again.
+
+## Slice 3: the menu
+
+"presets & defaults" on the controls page (`s_options_menu`) opens a page with the three presets and "undo the last
+preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's name has 18 letters, not the card's
+"presets and defaults" (20): an item's name ends 16 units left of the middle, so 18 letters are all that 320 columns hold.
+
+- A choice calls `KeyPreset_Plan` and opens the confirm page. It lists each change as `key: now X, then Y`, or
+  `key: X, given back from the server` where a server bound the key over that text. Where the player's text is not
+  the preset's either, the row is `key: now the server's (yours: X), then Y`: the first wording said "now X", which
+  the key does not do, and a list planned again after a server took a key looked like the old one. The player's own
+  text is there because the apply replaces it; the server's is never shown. The lines wrap to the screen
+  (`M_WrapLines`, the wrap of the upscale pages) and "earlier" and "later" move the list a screenful; they are items,
+  so a key, a controller's button, the pointer and a touch reach them. The cursor starts on "back".
+- "apply" plans again. It writes (`KeyPreset_Apply`) only when the new plan lists the same keys with the same texts
+  and owners; otherwise, or when the apply refuses, the page shows the new list with a line that says so. That covers
+  a `game` change between the two: with `w` and the up arrow on `+forward` the list holds only the arrow's clear, and
+  if the new directory's `config.cfg` unbinds `w` in between, the second plan lists `w` and nothing is written.
+- No change to make: the page says so and "apply" is greyed with that reason.
+- The applied plan is the undo. `KeyPresets_Leave`, the close hook of the controls page, frees it and the list, so
+  Back, Escape and `M_ForceMenuOff` (a map change, a disconnect) all drop it; `KeyPresets_Undoable` frees it when
+  `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason, "nothing to
+  undo".
+- A choice, "apply" and "undo" pressed while a server's line runs (`skins`, `precache` and a level load pump the
+  input) are ignored: the page, the list, its note, the cursor and the held undo stay, and the same press works later,
+  except an "undo" after that line changed the game directory: the next draw drops the undo.
+- A server that holds back a new directory's `config.cfg` with `wait` can make an undo outlive the change of
+  directory: an "apply" in that window records the new directory with the old bindings. That is accepted, since the
+  player must press both "apply" and "undo", and what comes back is what the keys held at the apply: the player's old
+  texts, and a server's binding held then, still marked as the server's.
+- The page says that the alternate layer goes out of reach when a listed button holds `+joyaltselector`, by the
+  player's binding or a server's, and, after the apply, no button would. A paddle or a key that keeps it counts; an
+  `_ALT` key does not, since only the selector reaches it, nor does a button whose binding in effect is a server's other one.
+- A binding of more than 120 letters ends in "..." in its row (`bind` takes up to 1023; before, the row lost its
+  "then" part and ran over the items). At 320 by 240, under the three lines the page can have above the list, 120
+  letters can still wrap to 8 lines where 7 fit, so the first row of a screenful is cut further until it fits.
+- The confirm page's items are placed from the bottom of the screen at every draw, not once when it opens: a phone
+  turned from 320 by 568 to 693 by 320 had all four below its edge.
+
+Red: on the commit before the pages `tests/menu/menukey_test.c` does not build (`s_options_presets_action` is
+undeclared). Green: `tests/check-video-menu.sh`, `menukey_test: 275 checks, 0 failed`, with ASAN and UBSAN. The test
+links the real `keybind.c`, `keypreset.c` and `padmap.c` and counts the zone's bytes and blocks: after each road out,
+freeing the bindings leaves none. 16 mutants of the pages, each one text replacement, are each killed: the leave
+hook without the undo, no close hook, the directory not compared, no second plan, the cursor on "apply", the list
+not freed, the list cut at a screenful, "later" skipping a change, each wording, the undo never greyed, "back"
+applying, the 20-letter name, the names right-justified, no room kept for a wrapped line, an outdated apply silent.
+
+The review of the pages added 64 checks. Red, on the pages as they were: `menukey_test: 339 checks, 14 failed` (the
+server's wording, the selector line, "1 change", the long bindings, the turn). Green: 339 checks, 0 failed. The
+comparison of the two plans and the free of a held undo were right but untested; four mutants that passed the 275
+checks now fail: the plans compared by length alone, the owner not compared, the key not compared, the first undo not
+freed by a second preset. Without the comparison of the player's text the tests still pass, because
+`KeyPreset_Apply` compares it again and refuses. Seven mutants of the new code fail too.
+
+The second review added 16 checks. A new list starts at its first row however far the old one was scrolled, after
+an outdated apply and after "back" (`test_keypreset_restart`): with `s_keypreset_top = 0` deleted from
+`KeyPreset_Reset`, 2 of them fail. The line about the selector, on a button that holds it by a server's binding, and
+the undo's reason each failed once before their change. Green: `menukey_test: 355 checks, 0 failed`.
+
+The third review added 22 checks (`test_keypreset_server_text`): each of the three choices, "apply" and "undo" pressed
+under server text, then pressed again. Red before the menu's three checks existed; with any one of them removed, the
+test fails. Green: `menukey_test: 377 checks, 0 failed`.
+
+The fourth review added 40 checks: "presets & defaults" and each of the three presets opened by Enter, by the
+controller's A and by a pointer press, and the player's own `+joyaltselector` under a server's other binding, which
+still gives the selector line. With the player's binding left out of `KeyPreset_LosesAlt`, the last one fails
+(`417 checks, 1 failed`). Green: `menukey_test: 417 checks, 0 failed`.
+
+Not shown: no run on a device or in the engine (the pages were driven in the host test only, at 320 by 240, 320 by
+568, 693 by 320 and 640 by 360 units); the page of the three presets keeps its old middle when the screen is resized
+while it is open, as the other pages do.

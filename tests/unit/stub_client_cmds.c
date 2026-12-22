@@ -19,8 +19,11 @@
  * the stubs' own.
  *
  * The functions stubbed below are called by parts of the two files that
- * no test runs; each fails the running test when it is called. Only
- * Draw_StretchPic, the console's background, records its rectangle.
+ * no test runs but those of the job seam, which set stub_whole_client for
+ * CL_Frame and CL_Shutdown; each fails any other test that calls it. Three
+ * fail none: Draw_StretchPic, the console's background, records its
+ * rectangle, and CL_ClearEffects and CL_ClearTEnts do nothing, for the real
+ * CL_ClearState.
  *
  * =======================================================================
  */
@@ -73,6 +76,15 @@ stub_client_precache(void)
 	Cmd_AddCommand("precache", CL_Precache_f);
 }
 
+/* The real CL_ClearState (FIX267). The entities may be the stub's own array,
+   which is not from the zone. */
+void
+stub_client_clear_state(void)
+{
+	cl_entities = NULL;
+	cmds_CL_ClearState();
+}
+
 /* with a value, so not common: the linker warns about a common one this large */
 char key_lines[NUM_KEY_LINES][MAXCMDLINE] = {{0}};
 int edit_line, key_linepos;
@@ -83,10 +95,14 @@ char vid_loaded_renderer[32];
 cvar_t *cin_force43, *host_speeds, *log_stats;
 FILE *log_stats_file;
 
-#define UNREACHED t_fail(__FILE__, __LINE__, "%s is an empty stub and was called", __func__)
+int stub_whole_client;
 
-void CL_ClearEffects(void) { UNREACHED; }
-void CL_ClearTEnts(void) { UNREACHED; }
+#define UNREACHED do { if (!stub_whole_client) { \
+	t_fail(__FILE__, __LINE__, "%s is an empty stub and was called", __func__); } } while (0)
+
+/* the real CL_ClearState calls these two */
+void CL_ClearEffects(void) { }
+void CL_ClearTEnts(void) { }
 const char *CL_PinsReplayPath(void) { UNREACHED; return ""; }
 qboolean CL_PinsReplayRequested(void) { UNREACHED; return false; }
 void CL_RunDLights(void) { UNREACHED; }

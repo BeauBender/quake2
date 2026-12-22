@@ -379,7 +379,7 @@ TEST(gfx_preset_from_server_text_is_not_saved)
 	gs_set(true, "r_md5", "0");
 	gs_line(true, "t_gs_bind\n");
 	T_CHECK(Key_BindingIsServer('g'));
-	Key_AddBindingText('g', "t_gs_apply\n");
+	Key_AddBindingText('g', "t_gs_apply");
 	Cbuf_Execute();
 	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.5");
 	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);

@@ -22,6 +22,7 @@
 
 #include <errno.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -59,6 +60,7 @@ static const t_case_t *t_current;
 static int t_current_failures;
 static jmp_buf t_test_jmp;
 static jmp_buf t_runner_abortframe;
+static int t_stdout = -1; /* the real one, while t_mute has it */
 static int t_pins_written;
 
 /* Console capture: rd_buf is the engine's redirect buffer, flushed into cap. */
@@ -110,10 +112,43 @@ t_abort_test(void)
 	longjmp(t_test_jmp, 1);
 }
 
+/* An error ends the capture, so what the engine prints after it goes to
+   stdout: that of an expected error is not shown. */
+void
+t_mute(void)
+{
+	int null;
+
+	if (t_in_child || (t_stdout >= 0) || ((null = open("/dev/null", O_WRONLY)) < 0))
+	{
+		return;
+	}
+
+	fflush(stdout);
+	t_stdout = dup(STDOUT_FILENO);
+	dup2(null, STDOUT_FILENO);
+	close(null);
+}
+
 void
 t_rearm_abortframe(void)
 {
 	memcpy(abortframe, t_runner_abortframe, sizeof(jmp_buf));
+
+	if (t_stdout >= 0)
+	{
+		fflush(stdout);
+		dup2(t_stdout, STDOUT_FILENO);
+		close(t_stdout);
+		t_stdout = -1;
+	}
+
+	/* A child's console is its stdout, where the parent reads it. */
+	if (!t_in_child)
+	{
+		t_console(); /* keeps what the capture holds */
+		t_console_rearm();
+	}
 }
 
 /* ---- text buffers ---- */
@@ -703,6 +738,15 @@ t_engine_init(void)
 	   (FS_BuildRawPath always adds it), never the user's home: the
 	   same switch as the -portable command line option. */
 	is_portable = true;
+
+	/* The binary's directory is <tmp>/bin/, so two runs of one build do
+	   not meet in it (FIX460). The empty file stands for the binary. */
+	static char bindir[MAX_OSPATH];
+
+	t_write_file("bin/yq2test", "", 0);
+	snprintf(bindir, sizeof(bindir), "%s/bin/", t_tmp);
+	sys_test_binary_dir = bindir;
+
 	t_write_file("data/baseq2/.keep", "", 0);
 	snprintf(datadir, sizeof(datadir), "%s/data", t_tmp);
 	FS_InitFilesystem();
@@ -710,15 +754,8 @@ t_engine_init(void)
 	/* The generic search path leaves fs_gamedir at the last raw path
 	   (the binary's directory); resetting to baseq2 points it at the
 	   first, <tmp>/data/baseq2, so that what the engine writes while
-	   baseq2 is the game lands in the scratch directory. Not everything
-	   stays there: FS_BuildRawPath always puts the binary's own
-	   directory on the search path, and the engine creates
-	   <bindir>/baseq2/scrnshot at start-up and, when a test switches to
-	   a mod, <bindir>/<mod>/scrnshot (fs_gamedir is <bindir>/<mod> while
-	   the mod is active). No source change can avoid that, so these
-	   empty directories are left under build/; the tests write no file
-	   while a mod is active. scripts/coverage.sh starts from an empty
-	   build/coverage so that they cannot make two runs differ. */
+	   baseq2 is the game lands there. While a mod is active fs_gamedir
+	   is <tmp>/bin/<mod>. */
 	FS_BuildGameSpecificSearchPath("");
 
 	developer = Cvar_Get("developer", "0", 0);
@@ -865,6 +902,7 @@ main(int argc, char **argv)
 		if (YQ2_SETJMP(abortframe))
 		{
 			t_fail(t_current->file, 0, "unexpected Com_Error(ERR_DROP); console:\n%s", t_console());
+			t_rearm_abortframe();
 		}
 		else
 		{
@@ -881,6 +919,7 @@ main(int argc, char **argv)
 				   reset the source: the next test's lines are not
 				   the server's (FIX153). */
 				Cbuf_ResetSource();
+				t_rearm_abortframe();
 			}
 		}
 

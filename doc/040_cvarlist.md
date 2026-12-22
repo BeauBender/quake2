@@ -2392,7 +2392,7 @@ is.
   run, `1` a timed play (a trial, or the play of the player's own
   settings after the probe), `2` the probe (the first, untimed play). The
   console cannot set it. The Metal renderer reads it and changes nothing
-  while it is `0`.
+  while it is `0`. Not saved.
 
 * **optimize_target**: The settings optimizer's target, a frame rate
   (`60`, the default) or a frame time with an `ms` suffix (`12ms`). A
@@ -2438,8 +2438,8 @@ is.
   is filled. To get the defaults back,
   unbind the controller buttons (`unbind` each, or delete their `bind`
   lines from `config.cfg`), set `joy_autobind 1` and connect the
-  controller again. A "restore defaults" entry in the controls menu is
-  planned (TASK337). The iOS touch controls do not count as a
+  controller again. Or choose "presets & defaults" in the controls menu,
+  then "the controller's defaults". The iOS touch controls do not count as a
   controller.
 
 * **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As

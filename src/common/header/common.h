@@ -373,15 +373,24 @@ void Cbuf_Init(void);
 void Cbuf_AddText(const char *text);
 
 /* as new commands are generated from the console or keybindings, */
-/* the text is added to the end of the command buffer. */
+/* the text is added to the end of the command buffer. Text that does not */
+/* fit is refused as a whole, with a message. */
+
+void Cbuf_AddLine(const char *text);
+
+/* Cbuf_AddText for the text of one line and its line end: both or neither */
+/* go into a full buffer. A caller that has a line in pieces uses this, */
+/* never one call for each piece. */
 
 void Cbuf_InsertText(char *text);
 
 /* when a command wants to issue other commands immediately, the text is */
 /* inserted at the beginning of the buffer, before any remaining unexecuted */
-/* commands. */
+/* commands. If they do not all fit, the text is refused with a message and */
+/* the commands stay. */
 
 void Cbuf_AddServerText(const char *text);
+void Cbuf_AddServerLine(const char *text);
 void Cbuf_DropServerText(void);
 
 /* svc_stufftext text from a server is added at the end like */
@@ -599,6 +608,17 @@ const char *Cvar_ServerReplaced(const char *var_name);
 /* The string is valid until the next write of that cvar: a caller that */
 /* needs it longer copies it. */
 
+void Cvar_Borrow(const char *var_name, const char *value);
+void Cvar_GiveBack(const char *var_name);
+
+/* sets a registered cvar for the engine's use (FIX483). Until GiveBack, */
+/* the configuration has the value from before, and the player's text sets */
+/* that one; a server's text and the engine still set the cvar itself. */
+/* With a value, only for a plain cvar: not one that is CVAR_NOSET or */
+/* CVAR_LATCH, or that a server's line created. */
+/* A NULL value sets nothing and is for good: the cvar holds what the */
+/* engine reports, no setting, and is never saved. */
+
 char *Cvar_CompleteVariable(char *partial);
 
 /* attempts to match a partial variable name for command line completion */
@@ -627,7 +647,8 @@ qboolean Cvar_Command(void);
 void Cvar_WriteVariables(const char *path);
 
 /* appends lines containing "set variable value" for all variables */
-/* with the archive flag set to true. */
+/* with the archive flag set to true, but not what a server wrote, and */
+/* not the value Cvar_Borrow set. */
 
 void Cvar_Init(void);
 
@@ -1036,6 +1057,8 @@ extern qboolean sys_sandbox_home;
 /* Unix backend only, for tests/unit: forget the cached home directory.
    Built only into the unit-test objects. */
 void Sys_ForgetHomeDir(void);
+/* For tests/unit: what Sys_GetBinaryDir returns, when it is set. */
+extern const char *sys_test_binary_dir;
 #endif
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);

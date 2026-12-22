@@ -405,6 +405,8 @@ CL_Quit_f(void)
 	Com_Quit();
 }
 
+int precache_check;
+
 void
 CL_ClearState(void)
 {
@@ -415,6 +417,9 @@ CL_ClearState(void)
 	/* wipe the entire cl structure */
 	memset(&cl, 0, sizeof(cl));
 	CL_ClearEntities();
+
+	/* no precache runs until the new level's */
+	precache_check = 0;
 
 	SZ_Clear(&cls.netchan.message);
 }
@@ -523,7 +528,6 @@ CL_Snd_Restart_f(void)
 	OGG_RecoverState();
 }
 
-int precache_check;
 int precache_spawncount;
 int precache_tex;
 int precache_model_skin;
@@ -536,10 +540,16 @@ byte *precache_model;
 static void
 CL_Precache_f(void)
 {
+	cl.precache_due = false;
+
 	/* Yet another hack to let old demos work */
 	if (Cmd_Argc() < 2)
 	{
 		unsigned map_checksum;    /* for detecting cheater maps */
+
+		/* the exchange is over here too: what is asked for from now on
+		   was not sent before the strings (CL_StartPrecache) */
+		cl.strings_asked = false;
 
 		CM_LoadMap(cl.configstrings[CS_MODELS + 1], true, &map_checksum);
 		CL_RegisterSounds();
@@ -957,6 +967,41 @@ CL_PinsReplay(void)
 	Com_Quit();
 }
 
+/*
+ * The job seam (AR-08): the work that runs over many frames, the settings
+ * optimizer (menu/optimize.c) and an upscale_textures run
+ * (cl_upscale_cmd.c). The frame, a renderer restart (VID_CheckChanges) and
+ * CL_Shutdown reach them through these two calls, the optimizer first. The
+ * seam keeps no state, so an error that jumps out of one job's tick leaves
+ * the other's next tick as it was.
+ *
+ * The two points of a frame differ: the optimizer checks its time cap,
+ * timedemo and the renderer in every connection state, drawn frame or not,
+ * after the cheat check that may reset timedemo (TASK203); a run's files
+ * are scaled before the draw, in a drawn frame only (TASK331).
+ */
+static void
+CL_JobsTick(qboolean draw)
+{
+	if (!draw)
+	{
+		Optimize_Tick();
+	}
+	else
+	{
+		CL_UpscaleTick();
+	}
+}
+
+void
+CL_JobsEnd(cl_jobsend_t why)
+{
+	const qboolean quit = (why == CL_JOBS_QUIT);
+
+	Optimize_Shutdown(quit);
+	CL_UpscaleShutdown(quit ? UPSCALE_END_QUIT : UPSCALE_END_VID_RESTART);
+}
+
 void
 CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, qboolean renderframe)
 {
@@ -980,7 +1025,8 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	cls.nframetime = packetdelta / 1000000.0f;
 	cls.rframetime = renderdelta / 1000000.0f;
 	cls.realtime = curtime;
-	cl.time += CL_ClockStep(timedelta);
+	/* modulo 2^32, as the server time */
+	cl.time = CL_TimeAdd(cl.time, CL_ClockStep(timedelta));
 
 	// Don't extrapolate too far ahead.
 	if (cls.nframetime > 0.5f)
@@ -997,6 +1043,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	if (timedelta > 5000000)
 	{
 		cls.netchan.last_received = Sys_Milliseconds();
+		cls.downloadsent = cls.realtime;
 	}
 
 	// Reset power shield / power screen sound counter.
@@ -1019,9 +1066,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 		IN_Update();
 		Cbuf_Execute();
 		CL_FixCvarCheats();
-		/* the settings optimizer: its time cap, timedemo and the renderer, checked in every
-		   connection state, after the cheat check that may reset timedemo (TASK203) */
-		Optimize_Tick();
+		CL_JobsTick(false);
 
 		if (cls.state > ca_connecting)
 		{
@@ -1059,8 +1104,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 			CL_PrepRefresh();
 		}
 
-		/* an upscale_textures run's files of this frame (TASK331) */
-		CL_UpscaleTick();
+		CL_JobsTick(true);
 
 		/* update the screen */
 		if (host_speeds->value)
@@ -1173,7 +1217,7 @@ CL_Shutdown(void)
 	isdown = true;
 
 	/* before the renderer and its device go */
-	CL_UpscaleShutdown(UPSCALE_END_QUIT);
+	CL_JobsEnd(CL_JOBS_QUIT);
 
 	CL_WriteConfiguration();
 

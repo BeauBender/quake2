@@ -43,6 +43,7 @@
 
 #include "rmb.h"
 #include "rm_rtfx.h"
+#include "../common/rm_gun_reader.h"
 #include "rm_rtlights.h"
 #include "rm_rttemporal.h"
 #include "../common/mtl_shader_math.h"
@@ -59,15 +60,6 @@
 
 /* r_rt_direct_exposure's upper bound; 0 (the default) takes the fit */
 #define RM_RTDIR_EXPOSURE_MAX 64.0f
-
-/*
- * 1 when a frame traces the direct light: the presentation in use is
- * RT-primary (pres, RM_PRES_*), r_rt_direct reads not 0 (the mode's
- * overlay reads it 1), the device has ray tracing, and r_fullbright is 0.
- * A value that is not finite counts as 0 for r_rt_direct and as set for
- * r_fullbright, as rm_surf.c reads it.
- */
-int rm_rtdir_on(int pres, float direct, int device_rt, float fullbright);
 
 /*
  * r_rt_direct_show (development): 0 the picture, 1 the direct term alone
