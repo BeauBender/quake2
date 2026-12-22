@@ -691,17 +691,20 @@ f263_play(int how, const char *want)
 	t_text_free(&got);
 }
 
-/* removes the names of a list, their temporary files and directories */
+/* removes the names of a list, their temporary files (the old name too, so
+   that a red test leaves nothing) and directories */
 static void
 f263_clear(const char *list)
 {
-	char name[MAX_OSPATH];
+	char name[MAX_OSPATH], old[MAX_OSPATH];
 
 	while (*list)
 	{
 		list = f263_next(list, name);
 		remove(f262_path(name));
 		remove(f262_path(va("%s.tmp", name)));
+		COM_StripExtension(name, old);
+		remove(f262_path(va("%s.tmp", old)));
 
 		while (strrchr(name, '/'))
 		{
