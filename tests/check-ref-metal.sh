@@ -5405,7 +5405,6 @@ else
 	if [ "$rc" = 99 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m does not compile"
-		hl_note "skipped: tests/metal/rmb_light_probe.m does not compile"
 	elif [ "$rc" != 0 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m failed"
