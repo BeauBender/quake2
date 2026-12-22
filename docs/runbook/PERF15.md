@@ -92,7 +92,7 @@ constraints, jobs targeting macOS arm64 runners may experience longer queue time
 in it: in its run 51091851929 the job `fast2` was cancelled without a machine 10 times in a row, attempts 1 to 10, from
 15:10 to 18:53 UTC on 2026-12-22.
 
-Jobs that asked for `macos-15` on a throwaway branch in the same hours, all that had ended by 19:33 (UTC; a job with
+Jobs that asked for `macos-15` on a throwaway branch in the same hours, all of them (UTC; a job with
 no start had no machine and no step):
 
 | Run | Job | Xcode | Queued | Started | Ended |
@@ -106,20 +106,24 @@ no start had no machine and no step):
 | 51124942905 | `fast2` | 26.3 | 17:38:59 | none | 18:18:02 cancelled |
 | 51124942905, attempt 2 | `ios` | 26.3 | 18:44:58 | 18:57:53 | 19:11:09 [passed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157932305245), with its mutants |
 | 51124942905, attempt 2 | `fast` | 26.3 | 18:44:58 | 19:07:55 | 19:32:04 [failed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157932305812): one check of 76, below |
+| 51124942905, attempt 2 | `fast2` | 26.3 | 18:44:58 | none | 19:34:15 cancelled by hand |
 
-So `macos-15` was short of machines too: four of these nine jobs got none. The other five got one in hours when the
+So `macos-15` was short of machines too: five of these ten jobs got none. The other five got one in hours when the
 `fast2` of #1543 got none on `macos-latest`. These are too few jobs for a rate, and they do not show that one image is
 less busy than the other.
 
 ## What is open or not shown
 
-- **Open: `fast` fails on `macos-15`, for the image's sake.** 75 of its 76 checks passed; `check-card-acceptance.sh` did
-  not. Five of its mutants are made with `sed` and an `i` command whose text ends the script with no newline. The `sed` of
-  macOS 15 then joins that text to the next line (the columns in the parser's errors fit), so the mutant is broken YAML and
-  is refused for another reason than the one asked for; on macOS 26 the check passes. Until that check is mended, or `fast`
-  asks for `macos-latest` alone, every even attempt of `fast` is red, and attempt 3 asks `macos-latest` again.
+- **Open: `fast` has not passed on `macos-15` yet.** 75 of its 76 checks did. `check-card-acceptance.sh` failed for the
+  sake of the image's `sed`: when the text of an `i` command ends the script with no newline, the `sed` of macOS 15 joins
+  it to the next line, and later ones do not. So five mutants were broken YAML and were refused for another reason than
+  their own. The check is mended here (`addline`), and a stand-in for that `sed` gives the log's five errors with the old
+  check and none with the new one; on `macos-15` itself the new one has not run.
 - **Open: `fast2` has not been shown to pass on `macos-15` with Xcode 26.3.** The first re-run that gets a machine shows
   it. If it fails there for the image's sake, it goes back to `macos-latest` alone, with the reason here.
+- Other `sed` texts of that kind. What to look for: an `a\`, `i\` or `c\` whose text is the last thing in the script, as
+  `$(...)` leaves it. In `tests/`, `scripts/` and `.github/` only `check-include-edges.sh` has more of them (`1i\`); there
+  the joined line does no harm, and the check passed on `macos-15`.
 - That a re-run finds a machine. Both images can be short at once, as they were on 2026-12-22, and an idle image today
   says nothing about tomorrow.
 - A re-run of `macos.yml` itself on `macos-15`: the probes were a workflow of their own, with `DEVELOPER_DIR` set for
