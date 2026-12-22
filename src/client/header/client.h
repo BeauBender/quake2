@@ -360,6 +360,18 @@ extern	cvar_t	*cin_force43;
 extern	cvar_t	*vid_fullscreen;
 extern  cvar_t  *vid_renderer;
 extern  char    vid_loaded_renderer[32];
+
+/* The name of the renderer that runs: the loaded one, or vid_renderer while
+   none is loaded. The two differ where vid_renderer was changed with no
+   vid_restart since, and in a static build, which runs its one renderer and
+   keeps the name it finds. What depends on the renderer asks here (FIX432);
+   vid_renderer itself is only what the next vid_restart is to load. */
+static inline const char *
+VID_RunningRenderer(void)
+{
+	return vid_loaded_renderer[0] ? vid_loaded_renderer : Cvar_VariableString("vid_renderer");
+}
+
 extern	cvar_t	*cl_kickangles;
 extern  cvar_t  *cl_r1q2_lightstyle;
 extern  cvar_t  *cl_limitsparksounds;
