@@ -416,7 +416,12 @@ target_explosion_explode(edict_t *self)
 	save = self->delay;
 	self->delay = 0;
 	G_UseTargets(self, self->activator);
-	self->delay = save;
+
+	/* its targets can remove it */
+	if (self->inuse)
+	{
+		self->delay = save;
+	}
 }
 
 void
@@ -503,7 +508,7 @@ use_target_changelevel(edict_t *self, edict_t *other, edict_t *activator)
 	}
 
 	/* if going to a new unit, clear cross triggers */
-	if (strstr(self->map, "*"))
+	if (self->map && strstr(self->map, "*"))
 	{
 		game.serverflags &= ~(SFL_CROSS_TRIGGER_MASK);
 	}
@@ -1063,7 +1068,7 @@ target_lightramp_think(edict_t *self)
 {
 	char style[2];
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}

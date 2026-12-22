@@ -147,6 +147,12 @@ fire_hit(edict_t *self, vec3_t aim, int damage, int kick)
 	T_Damage(tr.ent, self, self, dir, point, vec3_origin, damage,
 			kick / 2, DAMAGE_NO_KNOCKBACK, MOD_HIT);
 
+	/* the targets of what dies can remove it */
+	if (!self->inuse)
+	{
+		return false;
+	}
+
 	if (!(tr.ent->svflags & SVF_MONSTER) && (!tr.ent->client))
 	{
 		return false;

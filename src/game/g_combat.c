@@ -127,6 +127,14 @@ Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		return;
 	}
 
+	if (!targ->die)
+	{
+		/* a commander's body has none, and a
+		   damaged savegame can take it away */
+		targ->takedamage = DAMAGE_NO;
+		return;
+	}
+
 	targ->enemy = attacker;
 
 	if ((targ->svflags & SVF_MONSTER) && (targ->deadflag != DEAD_DEAD))
@@ -161,6 +169,12 @@ Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	{
 		targ->touch = NULL;
 		monster_death_use(targ);
+
+		/* the blast of its own deathtarget can take it away */
+		if (!targ->inuse)
+		{
+			return;
+		}
 	}
 
 	targ->die(targ, inflictor, attacker, damage, point);
@@ -672,7 +686,7 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	{
 		M_ReactToDamage(targ, attacker);
 
-		if (!(targ->monsterinfo.aiflags & AI_DUCKED) && (take))
+		if (!(targ->monsterinfo.aiflags & AI_DUCKED) && (take) && targ->pain)
 		{
 			targ->pain(targ, attacker, knockback, take);
 
