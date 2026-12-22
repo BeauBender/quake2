@@ -27,64 +27,102 @@ FIX105, the result of `S_VorbisWavinfo` ignored (the call stays, the refusal
 goes):
 
 ```
-check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body no longer holds: if (!S_VorbisWavinfo(stb_vorbis_stream_length_in_samples(ogg2wav_file), ogg2wav_file->sample_rate, ogg2wav_file->channels, info)) { ... return; } final_buffer = Z_Malloc(info->samples * sizeof(short)); (if the site still applies the helper, edit its row in tests/check-call-sites.sh)
+check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body no longer holds: if (!S_VorbisWavinfo(stb_vorbis_stream_length_in_samples(ogg2wav_file), ogg2wav_file->sample_rate, ogg2wav_file->channels, info)) { ... return; } final_buffer = Z_Malloc(info->samples * sizeof(short)); (the header of tests/check-call-sites.sh says what a row holds and what is refused)
 ```
 
 FIX105, `if (!S_VorbisDecoded(info, read_frames))` replaced by `if (0)` (one
 line per row of the function):
 
 ```
-check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body holds if (0) (if the site still applies the helper, edit its row in tests/check-call-sites.sh)
-check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body holds if (0) (if the site still applies the helper, edit its row in tests/check-call-sites.sh)
+check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body holds if (0) (the header of tests/check-call-sites.sh says what a row holds and what is refused)
+check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body holds if (0) (the header of tests/check-call-sites.sh says what a row holds and what is refused)
 ```
 
 FIX105, the `S_VorbisWavinfo` block moved below the `Z_Malloc` it bounds:
 
 ```
-check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body no longer holds: if (!S_VorbisWavinfo(stb_vorbis_stream_length_in_samples(ogg2wav_file), ogg2wav_file->sample_rate, ogg2wav_file->channels, info)) { ... return; } final_buffer = Z_Malloc(info->samples * sizeof(short)); (if the site still applies the helper, edit its row in tests/check-call-sites.sh)
+check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body no longer holds: if (!S_VorbisWavinfo(stb_vorbis_stream_length_in_samples(ogg2wav_file), ogg2wav_file->sample_rate, ogg2wav_file->channels, info)) { ... return; } final_buffer = Z_Malloc(info->samples * sizeof(short)); (the header of tests/check-call-sites.sh says what a row holds and what is refused)
 ```
 
 FIX105, the `S_VorbisDecoded` block moved below `*buffer = final_buffer;`:
 
 ```
-check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body no longer holds: if (!S_VorbisDecoded(info, read_frames)) { ... return; } *buffer = final_buffer; (if the site still applies the helper, edit its row in tests/check-call-sites.sh)
+check-call-sites: FIX105: src/client/sound/ogg.c: OGG_LoadAsWav: the body no longer holds: if (!S_VorbisDecoded(info, read_frames)) { ... return; } *buffer = final_buffer; (the header of tests/check-call-sites.sh says what a row holds and what is refused)
 ```
 
 FIX262, `CL_StartPrecache();` removed:
 
 ```
-check-call-sites: FIX262: src/client/cl_main.c: CL_Precache_f: the body no longer holds: return; } CL_StartPrecache(); (if the site still applies the helper, edit its row in tests/check-call-sites.sh)
+check-call-sites: FIX262: src/client/cl_main.c: CL_Precache_f: the body no longer holds: return; } CL_StartPrecache(); (the header of tests/check-call-sites.sh says what a row holds and what is refused)
 ```
 
 FIX421, `rm_safe_area_corners(w, h, &safe, corner);` removed:
 
 ```
-check-call-sites: FIX421: src/client/refresh/metal/common/rm_safe_window.h: rm_safe_window: the body no longer holds: if (SDL_GetWindowSize(win, &w, &h) && rm_corner_insets(win, corner)) { rm_safe_area_corners(w, h, &safe, corner); r->x = safe.x; r->y = safe.y; r->w = safe.w; r->h = safe.h; (if the site still applies the helper, edit its row in tests/check-call-sites.sh)
+check-call-sites: FIX421: src/client/refresh/metal/common/rm_safe_window.h: rm_safe_window: the body no longer holds: if (SDL_GetWindowSize(win, &w, &h) && rm_corner_insets(win, corner)) { rm_safe_area_corners(w, h, &safe, corner); r->x = safe.x; r->y = safe.y; r->w = safe.w; r->h = safe.h; (the header of tests/check-call-sites.sh says what a row holds and what is refused)
 ```
 
 FIX421, the iOS condition around the menu's empty bar removed:
 
 ```
-check-call-sites: FIX421: src/client/menu/qmenu.c: Menu_DrawStatusBar: the body no longer holds: #if !defined(__APPLE__) || !TARGET_OS_IOS else { Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0); } #endif (if the site still applies the helper, edit its row in tests/check-call-sites.sh)
+check-call-sites: FIX421: src/client/menu/qmenu.c: Menu_DrawStatusBar: the body no longer holds: #if !defined(__APPLE__) || !TARGET_OS_IOS else { Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0); } #endif (the header of tests/check-call-sites.sh says what a row holds and what is refused)
 ```
 
-## Each rule weakened by hand
+## Each rule deleted by hand
 
-Each line is a scratch copy of the check with one refusal rule weakened, run
-whole. The first red line of its output is given; each exited 1. `#ifdef` and
-`#ifndef` are refused by the `if` of the pattern, so their weakened copies
-narrow that `if`.
+Each rule of the awk program, of `row()` and of `rows()` was deleted or
+weakened in a scratch copy of the check, which was then run whole. Each copy
+in the table exited 1.
 
-| Rule weakened | First red line, after `check-call-sites: mutant ` |
+| Rule | What turns red |
 | --- | --- |
-| #else out | `#else was NOT refused` |
-| #elif out | `#elif X was NOT refused` |
-| #ifdef not matched | `#ifdef X was NOT refused` |
-| #ifndef not matched | `#ifndef X was NOT refused` |
-| #if out | `hashif0 was NOT refused` |
-| defs > 1 line | `twice: wanted 'the function is defined 2 times'` |
-| defs == 0 line | `gone: wanted 'the function is gone'` |
-| false out | `corners-if-false: wanted 'the body holds if (false)'` |
-| no-brace rule | `decoded-return-in-else was NOT refused` |
-| missing-field rule | `missing-field: wanted 'a row is missing a field', got: accepted` |
-| empty-table rule | `empty-table: wanted 'the table is empty', got: accepted` |
+| removal of spaces, of tabs, of CR (each) | the unchanged tree is refused: `the body no longer holds` |
+| `/* */` comments, their state, their end | the unchanged tree is refused |
+| a comment goes on to the next line | `CL_Precache_f: the body holds if (0)` (the harmless two-line comment) |
+| `//` comments | `decoded-line-commented ... was NOT refused` |
+| string literals | the harmless `"... /*"` is refused |
+| char literals | the harmless `'"'` line is refused |
+| a backslash escape in a literal | the harmless `"\"/*"` is refused |
+| a literal ends at its quote | the harmless `'"'` line is refused |
+| `NAME(` starts at column 0 | `the function is defined 5 times` on the unchanged tree |
+| `defs == 0` | `gone: wanted 'the function is gone'` |
+| `defs > 1` | `twice: wanted 'the function is defined 2 times'` |
+| `#if` | `hashif0 was NOT refused` |
+| `#ifdef` | `#ifdef X was NOT refused` |
+| `#ifndef` | `#ifndef X was NOT refused` |
+| `#elif` | `#elif X was NOT refused` |
+| `#else` | `#else was NOT refused` |
+| a directive starts the line | the harmless string holding `#if` is refused |
+| the row's own guard is allowed | the unchanged tree is refused |
+| the body ends at the column-0 `}` | `precache-in-next-function ... was NOT refused` |
+| `if (0)` | `if0 was NOT refused` |
+| `if (false)` | `corners-if-false: wanted 'the body holds if (false)'` |
+| no brace inside `...` | `decoded-return-in-else was NOT refused` |
+| the text after `...` must be there | `drop-line-892 ... was NOT refused` |
+| a later occurrence of the text is tried | the harmless earlier `if (!S_VorbisDecoded(...` line is refused |
+| a blank line is no held line | `drop-line-894 ... was NOT refused` |
+| the lines of the text before `...` are held | `comment of FIX262 ... did not change the file` |
+| a missing field | `missing-field: wanted 'a row is missing a field', got: accepted` |
+| a missing field fails the row | `missing-field was NOT refused` |
+| a missing file | `file-gone: wanted '... the file is gone'` |
+| awk's status is read | `drop-line-886 ... was NOT refused` |
+| a refusal by awk fails the row | `drop-line-886 ... was NOT refused` |
+| one bad row fails the run | `bad-row-first was NOT refused` |
+| an empty table | `empty-table: wanted 'the table is empty', got: accepted` |
+| an empty table fails the run | `empty-table was NOT refused` |
+
+Not proven by a red run:
+
+- The lines of the text after `...` are held. This chooses which lines the
+  drop-line mutants remove; without it the check is green with 85 mutants, not
+  91.
+- The words `awk failed`. Only an awk that fails and prints nothing reaches them.
+  The refusal itself is proven above.
+- `return 1` after "the file is gone". Without it awk fails on the missing
+  file and the row is still refused, with a second line.
+- `read -r`. No row of the table holds a backslash.
+- `|| exit 1` after the run of the table. `set -e` stops the script without it.
+
+Four pieces that no run could turn red, because they changed nothing, are
+gone: a flag in `die()`, a special case for the guard `"-"`, the space put
+where a comment was, and a length test in `lineof()`.
