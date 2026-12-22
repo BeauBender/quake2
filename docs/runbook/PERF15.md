@@ -25,6 +25,7 @@ every other attempt, not a free one ("What was measured"). The three jobs
 
 A fourth macOS job, the C analysis of `codeql` ([TASK356](TASK356.md)), is no part of the suite and of this rule: it
 runs on the nightly schedule alone and asks for `macos-latest` on every attempt.
+`tests/check-ci-map.sh` holds its `runs-on:` line and its matrix too ([FIX498](FIX498.md)).
 
 A run still cannot repeat without end: PERF9 acts on a first attempt only.
 
@@ -71,11 +72,13 @@ and green on attempt 2:
   their mutants, on macOS 26 or later only. On macOS 15 it prints "the fake cases skipped: the backend needs macOS 26".
   The full gate that every merge needs, on a Mac with macOS 26 or later, always covers them. The nightly run does so only
   when its `fast` job ran on `macos-latest`: PERF9 re-runs a nightly run too when its jobs found no machine, as it did
-  with runs 50874559558 and 51113225429, and attempt 2 now asks for `macos-15`. **The rule: a pull request that changes
+  with runs 50874559558 and 51113225429, and attempt 2 now asks for `macos-15`. So `scripts/release-tag.sh` refuses a night
+  whose `fast` passed on another image than `macos-latest` ([FIX498](FIX498.md)). **The rule: a pull request that changes
   a file listed in [`.claude/rules/upscale-vt.md`](../../.claude/rules/upscale-vt.md) needs a pass of
-  `invariants_macos (fast)` on an odd attempt.** After a pass on an even one, re-run that job alone. The job's label or
-  the `image:` line of its step `Xcode` shows on which image a pass ran, not the attempt number, because a re-run carries
-  passed jobs over with the new number.
+  `invariants_macos (fast)` on an odd attempt.** After a pass on an even one, re-run that job alone. A head whose macOS
+  jobs `same_tree` skipped has no pass of its own: the one in the run that `full_suite_passed` names counts. The job's
+  label or the `image:` line of its step `Xcode` shows on which image a pass ran, not the attempt number, because a
+  re-run carries passed jobs over with the new number.
 - **No Metal compiler:** three checks then leave a build out. The image has the compiler for Xcode 26.3:
   `fast` (run 51124942905, attempt 2) and `fast2` (run 51153277858) printed the texts of the last column. After a move to
   another Xcode, look for them in the log again:
@@ -151,8 +154,9 @@ do not show that one image is less busy than the other.
 ## Tests
 
 `tests/check-ci-map.sh` holds the `runs-on:` line and the place of the step `Xcode` in the three jobs, and the
-runners of `codeql`. It runs the script on stub tools: the named Xcode there and missing on macOS 15, another macOS,
-and an `xcrun` that fails. Its mutants: the second image switched off and the step missing, each in each job; the
-images swapped; a third image; a larger runner, for `codeql` too; the step after the build; the step with an `if:`;
+`runs-on:` line and the matrix of `codeql`. It runs the script on stub tools: the named Xcode there and missing on
+macOS 15, another macOS, and an `xcrun` that fails. Its mutants: the second image switched off and the step missing,
+each in each job; the images swapped; a third image; a larger runner, for `codeql` too, and there also by its
+`runs-on:` line and an added axis; the languages of `codeql` swapped; the step after the build; the step with an `if:`;
 and five of the script. `tests/check-ci-parity.sh` holds the `runs-on:` line of the two jobs that run the checks, with
 a mutant for each.

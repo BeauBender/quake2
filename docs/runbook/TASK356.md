@@ -48,6 +48,10 @@ until someone with access to the alerts removes that.
   A job that failed, was cancelled or skipped, was never taken by a runner, is
   missing, has another name, is there twice or is not on the list makes the run
   partial, and the message names it.
+- One of the eight is held to its image too ([FIX498](FIX498.md)):
+  `invariants_macos (fast)` must have passed on `macos-latest`. On `macos-15`,
+  which an even attempt asks for, a part of one of its checks does not run
+  ([PERF15](PERF15.md), "An even attempt proves less").
 - `tests/check-release-tag.sh` makes its good answer from `macos.yml` itself. A
   change that adds, renames or drops a job without the same change of the list
   fails that check on the pull request.
@@ -56,9 +60,9 @@ until someone with access to the alerts removes that.
   the comparison, so one job cannot stand for two.
 - A green `codeql` says that the analysis ran and was uploaded, not that it found
   nothing. The procedure has a step for the open alerts.
-- **A second attempt that passed is a pass.** GitHub gives the latest result of
-  each job, all of them on the same commit. Four of the twelve nights up
-  to 2026-12-21 lost a job that no runner took, and without this rule each such
+- **A second attempt that passed is a pass,** but for `fast` on `macos-15`.
+  GitHub gives the latest result of each job, all of them on the same commit.
+  Four of the twelve nights up to 2026-12-21 lost a job that no runner took, and without this rule each such
   night would be lost for releases. The script prints the attempt. An attempt that is
   still running, or that failed after one that passed, is no pass.
 - Two nights on one commit: one full pass is enough.
@@ -132,7 +136,7 @@ commit only after the first full night: run it then on that run's commit.
 ## The self-test
 
 `tests/check-release-tag.sh` runs the script in a scratch clone against a stub `gh`
-that applies the script's own `--jq` programs: 51 cases, then 51 mutants, each
+that applies the script's own `--jq` programs: 56 cases, then 57 mutants, each
 refused by the case it names, in about 30 seconds. Before `codeql` was a job of
 `macos.yml` the good case was red: "wanted codeql (actions, none, ubuntu-latest):
 success; wanted codeql (c-cpp, manual, macos-latest): success".

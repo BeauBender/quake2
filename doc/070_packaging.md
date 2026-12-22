@@ -72,9 +72,11 @@ gamedata directory.
 A release tag goes only on a commit of `main` that the nightly run of
 `.github/workflows/macos.yml` verified in full: every check, every mutant
 and both CodeQL analyses, in one scheduled run on that exact commit, with no
-job failed, skipped, cancelled or missing. The head of a pull request is
-never releasable, nor is a commit of `main` that only the runs of a pull
-request or a push covered.
+job failed, skipped, cancelled or missing, and with `invariants_macos (fast)`
+passed on the image `macos-latest`: on another image that job leaves a part of
+a check out and passes all the same. The head of a pull request is never
+releasable, nor is a commit of `main` that only the runs of a pull request or a
+push covered.
 
 1. `git fetch origin`, then `scripts/release-tag.sh TAG SHA` with the full
    commit id. It makes nothing. On a releasable commit it prints the
@@ -95,6 +97,9 @@ GitHub chooses the commit of a nightly run: the tip of `main` when the run
 starts, which can be many hours after its planned time. To release a newer
 commit, wait for the next night. When a nightly run lost a job because no
 runner took it, "Re-run failed jobs" on that run is enough: it runs on the
-same commit. After a job was added or renamed on `main`, the script there
-refuses the nights before that change: check out the night's own commit and run
-the script of that commit, which judges its night.
+same commit. But an attempt with an even number asks for the image `macos-15`,
+so the script may then refuse the night for its `invariants_macos (fast)`. Run
+that one job of the run again, and once more when the new attempt has an even
+number (*docs/runbook/FIX498.md*). After a job was added or renamed on `main`,
+the script there refuses the nights before that change: check out the night's
+own commit and run the script of that commit, which judges its night.

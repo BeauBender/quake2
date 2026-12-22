@@ -1,8 +1,8 @@
 #!/bin/sh
-# The Xcode step of every macOS job of .github/workflows/macos.yml, right
-# after the checkout (PERF15, docs/runbook/PERF15.md). On the image macos-15,
-# whose default Xcode is too old for this tree, it chooses the Xcode named
-# below for the job's later steps, or fails when the image does not have it.
+# The Xcode step of every macOS job of .github/workflows/macos.yml but codeql,
+# right after the checkout (PERF15, docs/runbook/PERF15.md). On the image
+# macos-15, whose default Xcode is too old for this tree, it chooses the Xcode
+# named below for the job's later steps, or fails when the image does not have it.
 # On any other image it chooses nothing: the image's default is used. On both
 # it prints the image, the Xcode and the SDK. Tested by
 # tests/check-ci-map.sh.

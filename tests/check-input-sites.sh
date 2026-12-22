@@ -1,7 +1,7 @@
 #!/bin/sh
 # Invariant (TASK344): the call sites in src/client/input/sdl3.c that apply
 # the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376,
-# TASK335, FIX399 and TASK358 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
+# TASK335, FIX399, TASK358 and FIX458 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
 # are held here, as source rules over the real file, in the manner of
 # tests/check-keyboard-sites.sh (which holds cl_keyboard.c). Each rule reads
 # the comment-stripped, whitespace-collapsed body of the function that holds
