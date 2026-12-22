@@ -34,9 +34,10 @@ scripts/ios-device.sh deploy --skip build
   right in both cases. Without it the second command can refuse the app.
 - The second command does not build, so it signs
   `build/ios-iphoneos/release/Quake2.app`. When `config.mk` or the environment
-  sets `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT`, `make` puts the app elsewhere and
-  an older one there would be signed. `make -n ios IOS_SDK=iphoneos | grep APP`
-  builds nothing and prints the path: pass another one than that with `--app`.
+  sets `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT`, `make` puts the new app elsewhere,
+  and an older one in the release folder would be signed.
+  `make -n ios IOS_SDK=iphoneos | grep APP` builds nothing and prints the path of
+  the new app. When that is not the path above, pass the printed path with `--app`.
 - With `--app` or `IOS_APP` given for an app that was built before, skip the
   first command.
 

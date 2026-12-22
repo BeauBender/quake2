@@ -743,8 +743,8 @@ the options of the three values above. The script does not print the values.
 `--app DIR` (`IOS_APP`) signs and installs an app that is built already, and
 leaves the build out. With `--skip build` and no `--app` the script takes
 *build/ios-iphoneos/release/Quake2.app*, whatever `DEBUG`, `ASAN`, `UBSAN` and
-`IOS_ROOT` say, and so do `sign`, `install` and `launch`: name an app that
-`make` put elsewhere with `--app`.
+`IOS_ROOT` say, and so do `sign`, `install` and `launch`. When `make` put the
+app elsewhere, give that app's path with `--app`.
 
 The first time, the device refuses to start the app until you trust the
 developer: Settings > General > VPN & Device Management. With a free team the
