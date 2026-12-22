@@ -160,8 +160,9 @@ original clients (Vanilla Quake II) commands are still in place.
 * **load <name>**: Loads the single-player savegame `save/<name>` from
   the write directory. The name of a save that an earlier version made may
   have other characters than `save` takes now; put one with a space in
-  quotes. An empty name, `.`, and a name with `..`, `/` or `\` are refused
-  with `Bad savedir.` A save whose `server.ssv` is damaged is refused and
+  quotes. A name with `..`, `/` or `\` is refused with `Bad savedir.` An
+  empty name (`""`) and `.` are the save that an earlier version wrote
+  straight into `save/`. A save whose `server.ssv` is damaged is refused and
   the running game goes on. If another of its files is cut short, if
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
@@ -302,8 +303,8 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **save <name>**: Saves the single-player game as `save/<name>` in the
   write directory. `<name>` is letters, digits, `_` and `-` only, at most 63
-  characters; any other name is refused with `Bad savedir.` `current` is
-  the engine's own slot and is refused too, in upper or lower case.
+  characters; any other name is refused with a line that says so. `current`
+  is the engine's own slot and is refused too, in upper or lower case.
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.
