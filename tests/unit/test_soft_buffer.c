@@ -285,7 +285,7 @@ unwritten(const refdef_t *fd)
 static void
 standing_view(void *arg)
 {
-	static cvar_t off, level;       /* the frame writes r_lightlevel */
+	static cvar_t off, on = { .value = 1 }, level;  /* the frame writes r_lightlevel */
 	static model_t world = { .nodes = (mnode_t *)&leaf, .leafs = &leaf, .numleafs = 1 };
 	refdef_t view = { .x = 64, .y = 36, .width = 1152, .height = 648,
 		.fov_x = 90, .fov_y = 59, .vieworg = { 8, 8, 8 } };
@@ -294,7 +294,8 @@ standing_view(void *arg)
 	(void)arg;
 	underwater_view(1280, 720);
 	sw_drawflat = sw_aliasstats = sw_custom_particles = &off;
-	r_drawworld = r_drawentities = r_novis = r_lockpvs = &off;
+	r_drawentities = r_novis = r_lockpvs = &off;
+	r_drawworld = &on;
 	r_speeds = r_dspeeds = r_cull = &off;
 	r_lightlevel = &level;
 	r_worldmodel = &world;
