@@ -2,7 +2,9 @@
 
 Status: decided by the owner, 2026-11-14.
 Amended by [record 0018](0018-ci-once-per-change.md) (decision 2: Cppcheck is
-the workflow `cppcheck.yml`, and CodeQL runs nightly only).
+the workflow `cppcheck.yml`, and a pull request runs no CodeQL; decision 3: a
+push to `main` runs no CodeQL, which runs nightly only, and no macOS job when
+pull requests passed the suite on what it brings).
 
 Number 0007 is the pull-request evidence record. The card that asked for
 this record (TASK95) named the file 0007, which was already taken.
