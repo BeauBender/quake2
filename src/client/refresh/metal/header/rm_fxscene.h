@@ -41,7 +41,7 @@ void RM_FX_Reset(void);
 /* the world views need the MOTION path for the scaler or the interpolator (rm_gb_path's motion) */
 int RM_FX_WantsMotion(void);
 
-/* FIX234: a map's registration ended: the scaler of a full-screen world view is made now, not in the first view */
+/* FIX234: a map's registration ended: the scaler the map's first world view asks for is made now, or none where that cannot be told (FIX245) */
 void RM_FX_MapLoaded(void);
 
 /*

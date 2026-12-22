@@ -299,7 +299,10 @@ RM_FX_Sizes(const rm_viewport_t *out, int run, rm_fx_size_t *s)
  * first view does not print it again. The first view finds the scaler of
  * its mode and sizes and keeps it: its history resets for the map load
  * (RM_FX_Reset), as it did. A view of another mode or size makes its own
- * there, as before.
+ * there, as before. FIX245: r_metalfx and the rectangle are read as that
+ * first view will have them (RM_PresFirstView, rm_main.c), so RT-primary's
+ * own scaler is the one made, and nothing is made where the view cannot
+ * be told from here (docs/runbook/FIX245.md lists the cases).
  */
 void
 RM_FX_MapLoaded(void)
