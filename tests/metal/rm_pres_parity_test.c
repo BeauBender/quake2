@@ -64,7 +64,10 @@ reads_off(int mode, const char *cvar)
 	return rm_effect_overlaid(mode, "", cvar) && (rm_pres_value(mode, cvar, 1.0f) == 0.0f);
 }
 
-/* TASK241: whether mode's scaler (rm_pres_fx) is never the user's, on any GPU, with a view asked or not, at any size; with off, whether it is also always 0 */
+/*
+ * TASK241: whether mode's scaler (rm_pres_fx) is never the user's, on any GPU, with a view asked or not, at any size;
+ * with off, whether it is also always 0
+ */
 static int
 scaler_decided(int mode, int off)
 {
@@ -108,7 +111,10 @@ renderer_decides(int mode, const vidrt_control_t *c)
 	return (c->effect >= 0) && reads_off(mode, VidRules_RTControl(c->effect)->cvar);
 }
 
-/* TASK241: the status text s, "<mode> reads <names> as off, <names> on", against what the renderer reads; "the effects" are all the switches */
+/*
+ * TASK241: the status text s, "<mode> reads <names> as off, <names> on", against what the renderer reads; "the
+ * effects" are all the switches
+ */
 static void
 check_status(int mode, const char *s)
 {
@@ -124,13 +130,9 @@ check_status(int mode, const char *s)
 		const char *cvar = VidRules_RTControl(i)->cvar;
 		const int ro = reads_off(mode, cvar), rn = rm_effect_overlaid(mode, "", cvar) && !ro;
 
-		if (VidRules_RTControl(i)->effect >= 0)
-		{
-			continue;
-		}
-		CHECK(i < (int)(sizeof(names) / sizeof(names[0])), "the switch %s has no name here", cvar);
 		if (i >= (int)(sizeof(names) / sizeof(names[0])))
 		{
+			CHECK(VidRules_RTControl(i)->effect >= 0, "the switch %s has no name here", cvar);
 			continue;
 		}
 		CHECK((strstr(off, names[i]) || strstr(off, "the effects")) == ro, "mode %d, %s: the renderer %s, the status says "
@@ -146,8 +148,8 @@ check_status(int mode, const char *s)
 	CHECK((end != NULL) == (noff || fx), "mode %d reads %d switches off, the status says \"%s\"", mode, noff, s);
 	CHECK((strstr(s, " overrides the switches") != NULL) == (non && !noff && !fx), "mode %d reads %d switches on and %d "
 		"off, the status says \"%s\"", mode, non, noff, s);
-	/* the name without its first letter, a capital in the menu */
-	CHECK((strstr(s, &rm_pres_name(mode)[1]) != NULL) == (noff || non || fx), "mode %d: the status says \"%s\"", mode, s);
+	CHECK(!strncasecmp(s, rm_pres_name(mode), strlen(rm_pres_name(mode))) == (noff || non || fx), "mode %d (%s): the "
+		"status says \"%s\"", mode, rm_pres_name(mode), s);
 }
 
 int
