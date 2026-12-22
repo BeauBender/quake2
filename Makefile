@@ -2089,7 +2089,7 @@ TEST_COVFLAGS :=
 endif
 
 # YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir), which
-# no shipped binary holds.
+# no shipped binary holds, and the macOS client's data folder code.
 TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFLAGS)
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
@@ -2180,6 +2180,11 @@ $(TEST_BIN) : $(TEST_OBJS)
 
 # test_ipfilter.c includes the game's g_svcmds.c whole
 $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
+
+# test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
+# that the engine has too are the engine's, not a second definition
+$(TESTDIR)/tests/unit/test_gamemap.o : src/game/g_main.c
+$(TESTDIR)/tests/unit/test_gamemap.o : TEST_CFLAGS += -fcommon
 
 endif
 
