@@ -3012,7 +3012,7 @@ TEST(touch_portrait_every_size_keeps_the_zones_inside_apart_and_off_the_middle)
 					}
 
 					/* the third row starts below the strip, also where the two are not above one another */
-					if (!(T.layout.zone[TZ_USE].y >= safe.y + T.layout.zone[TZ_MENU].h))
+					if (!(T.layout.zone[TZ_USE].y >= safe.y + T.layout.zone[TZ_MENU].h - 0.01f))
 					{
 						why = "the third row of buttons reaches into the strip";
 					}

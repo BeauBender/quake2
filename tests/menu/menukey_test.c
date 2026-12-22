@@ -55,6 +55,8 @@ Cvar_SetValue(const char *n, float v)
 }
 static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
+/* a struct, which a stub that gives 0 would leave unset: no mod is there */
+strlist_t FS_ListMods(void) { return (strlist_t){0}; }
 const char *Cvar_VariableString(const char *n) { (void)n; return ""; }
 static int unpaused; /* how often the game was let run again */
 cvar_t *Cvar_Set(const char *n, const char *v) { unpaused += !strcmp(n, "paused") && !strcmp(v, "0"); return &cvar; }

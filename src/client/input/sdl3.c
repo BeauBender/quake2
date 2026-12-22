@@ -1051,9 +1051,9 @@ IN_TouchDetach(void)
 }
 
 /*
- * The layout of the window now, from its safe area, the mode: the game,
- * or a menu, the console or a message, and the menu's page. False when the window
- * has no size. The size of the window in points is given back.
+ * The layout of the window now, from its safe area; the mode: the game, or
+ * a menu, the console or a message; and the menu's page. False when the
+ * window has no size. The size of the window in points is given back.
  */
 static qboolean
 IN_TouchSync(SDL_Window *win, int *w, int *h)
