@@ -1028,11 +1028,14 @@ static int s_tune_rows;
 static void
 TuneReadPair(const vidrt_control_t *c, float *a, float *b)
 {
-	if (sscanf(Cvar_VariableString(c->cvar), "%f %f", a, b) != 2 &&
-		sscanf(c->def, "%f %f", a, b) != 2)
-	{
-		*a = *b = 0.0f;
-	}
+	float def_a = 0.0f, def_b = 0.0f;
+	const qboolean pair = sscanf(Cvar_VariableString(c->cvar), "%f %f", a, b) == 2;
+
+	sscanf(c->def, "%f %f", &def_a, &def_b);
+
+	/* a half that is no finite number is the default's, shown and written back with the other one (FIX443) */
+	*a = (pair && isfinite(*a)) ? *a : def_a;
+	*b = (pair && isfinite(*b)) ? *b : def_b;
 }
 
 static int
@@ -1203,8 +1206,14 @@ TuneChanged(void *self)
 	{
 		/* a mode the GPU lacks is skipped, as on the renderer's page: the renderer would put back a lower
 		   one at the next frame, and a step up would never get past it (TASK175) */
-		l->curvalue = VidRules_ScalerStep(MetalModeMask(), VidRules_ScalerIndex(Cvar_VariableValue(c->cvar)),
-				l->curvalue);
+		const int was = VidRules_ScalerIndex(Cvar_VariableValue(c->cvar)), want = l->curvalue;
+
+		l->curvalue = VidRules_ScalerStep(MetalModeMask(), was, want);
+
+		if (l->curvalue == was && want != was)
+		{
+			return;   /* there is no other: a server's mode, maybe one the GPU lacks, stays the server's (FIX443) */
+		}
 	}
 	v = c->min + c->step * (float)l->curvalue;
 	if (c->part == 1 || c->part == 2)

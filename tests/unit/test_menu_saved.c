@@ -46,7 +46,7 @@ extern char fs_gamedir[MAX_OSPATH];
 
 /* what sdl3.c, vid.c, cl_view.c and the upscaler give menu.c */
 int Touch_Supported(void) { return 1; }
-cvar_t *freelook, *gyro_mode, *joy_layout, *lookstrafe, *m_pitch;
+cvar_t *freelook, *gyro_mode, *joy_layout, *joy_pitchspeed, *lookstrafe, *m_pitch;
 qboolean japanese_confirm, show_gyro = true, show_haptic = true;
 float CalcFov(float fov_x, float w, float h) { return fov_x; }
 int CL_UpscaleMetalFXAvailable(char *reason, size_t len) { return 0; }
@@ -391,6 +391,18 @@ tm_item(const void *item)
 	return i;
 }
 
+/* "invert mouse" and "invert pitch" say yes for a speed below 0, and no for any other */
+static void
+tm_shows_its_sign(const char *name, const char *cvar)
+{
+	if (!strncmp(name, "invert ", 7) && tm_goto(name))
+	{
+		const menuframework_s *m = M_GetActiveMenu();
+
+		T_EQ_INT(((const menulist_s *)m->items[m->cursor])->curvalue, Cvar_VariableValue(cvar) < 0);
+	}
+}
+
 /* a press on the item under the cursor, with its place, as visionOS sends one (IN_MenuPointer) */
 static void
 tm_press(void)
@@ -586,6 +598,7 @@ tm_setup(void)
 	freelook = Cvar_Get("freelook", "1", CVAR_ARCHIVE);
 	gyro_mode = Cvar_Get("gyro_mode", "1", CVAR_ARCHIVE);
 	joy_layout = Cvar_Get("joy_layout", "1", CVAR_ARCHIVE);
+	joy_pitchspeed = Cvar_Get("joy_pitchspeed", "1", CVAR_ARCHIVE);
 	lookstrafe = Cvar_Get("lookstrafe", "1", CVAR_ARCHIVE);
 	m_pitch = Cvar_Get("m_pitch", "1", CVAR_ARCHIVE);
 	vid_renderer = Cvar_Get("vid_renderer", "metal", CVAR_ARCHIVE);
@@ -923,6 +936,182 @@ TEST(menu_a_pointers_press_is_saved)
 	T_EQ_STR(Cvar_VariableString("skin"), "male/major");
 	saved = tm_saved("skin", true);
 	T_EQ_STR(saved ? saved : "(no line)", "male/major");
+	tm_teardown();
+}
+
+/*
+ * What a key makes of a server's number is the player's, so nothing of that number may be left in it that the item
+ * does not show, or that is no number: the item would save what the player came to mend.
+ */
+TEST(menu_a_key_mends_a_servers_number)
+{
+	static const struct { int page; const char *item, *cvar, *server; int key; const char *want; } rows[] = {
+		/* a slider goes to its minimum from what is no number */
+		{0, "mouse speed", "sensitivity", "nan", K_RIGHTARROW, "0"},
+		{0, "mouse speed", "sensitivity", "nan", K_LEFTARROW, "0"},
+		{0, "mouse speed", "sensitivity", "inf", K_RIGHTARROW, "11"},
+		{0, "effects volume", "s_volume", "nan", K_RIGHTARROW, "0"},
+		{1, "pitch speed", "joy_pitchspeed", "nan", K_RIGHTARROW, "0"},
+		/* the size that the item does not show is the default's: 1 here */
+		{0, "invert mouse", "m_pitch", "0", K_RIGHTARROW, "-1"},
+		{0, "invert mouse", "m_pitch", "nan", K_RIGHTARROW, "-1"},
+		{0, "invert mouse", "m_pitch", "5000", K_RIGHTARROW, "-1"},
+		{0, "invert mouse", "m_pitch", "-5000", K_LEFTARROW, "1"},
+		{1, "invert pitch", "joy_pitchspeed", "0", K_RIGHTARROW, "-1"},
+		{1, "invert pitch", "joy_pitchspeed", "nan", K_RIGHTARROW, "-1"},
+		{1, "invert pitch", "joy_pitchspeed", "5000", K_RIGHTARROW, "-1"},
+		{1, "invert pitch", "joy_pitchspeed", "-5000", K_LEFTARROW, "1"},
+		/* and so is the sign that a slider does not show */
+		{3, "yaw sensitivity", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000"},
+		{3, "pitch sensitivity", "gyro_pitchsensitivity", "-2", K_LEFTARROW, "1.900000"},
+		/* the lower threshold pushes the upper one no further than that slider goes */
+		{3, "upper thresh", "gyro_accel_upper_thresh", "1000", K_LEFTARROW, "300"},
+		/* a list writes a number of its own */
+		{0, "crosshair", "crosshair", "nan", K_RIGHTARROW, "1"},
+		{0, "always run", "cl_run", "nan", K_LEFTARROW, "0"},
+		{8, "vertical sync", "r_vsync", "nan", K_LEFTARROW, "0"},
+		{8, "aniso filtering", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
+		/* the other half of a pair stays, but for one that is no number */
+		{11, "sun elevation", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
+		{11, "sun azimuth", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "55 50"},
+		{11, "sun elevation", "r_rt_sun_angles", "10 -inf", K_RIGHTARROW, "15 45"},
+		{11, "sun azimuth", "r_rt_sun_angles", "inf 20", K_LEFTARROW, "55 15"},
+		{11, "sun elevation", "r_rt_sun_angles", "10 777", K_RIGHTARROW, "15 777"},
+		/* no other scaler on this GPU: the key changed nothing, and the one it has not stays the server's */
+		{11, "scaler", "r_metalfx", "2", K_RIGHTARROW, NULL},
+		{11, "scaler", "r_metalfx", "2", K_LEFTARROW, "1"},
+		{11, "scaler", "r_metalfx", "nan", K_RIGHTARROW, "1"},
+	};
+
+	tm_setup();
+	Cvar_Set("r_metalfx_modes", "3");   /* off and the first scaler */
+
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		const tm_page_t *p = &tm_pages[rows[i].page];
+		const char *saved;
+
+		tm_reset(p->by[0] ? "metal" : "gl1", "0");
+		tm_server("gyro_accel_lower_thresh", "1000");
+		tm_server(rows[i].cvar, rows[i].server);
+		T_REQUIRE(tm_open(p) && tm_goto(rows[i].item));
+		tm_key(rows[i].key);
+		tm_shows_its_sign(rows[i].item, rows[i].cvar);
+		tm_leave(p, true);
+		saved = tm_saved(rows[i].cvar, true);
+
+		if ((saved != NULL) != (rows[i].want != NULL) || (saved && strcmp(saved, rows[i].want)))
+		{
+			t_fail(__FILE__, __LINE__, "\"%s\" over a server's %s \"%s\": config.cfg has \"%s\", want \"%s\"", rows[i].item,
+				rows[i].cvar, rows[i].server, saved ? saved : "(no line)", rows[i].want ? rows[i].want : "(no line)");
+		}
+
+		T_CHECK(tm_saved("gyro_accel_lower_thresh", false) == NULL);
+	}
+
+	tm_teardown();
+}
+
+/* the player's own speed keeps its size, whatever it is, and "invert" shows what was written */
+TEST(menu_invert_keeps_the_players_own_speed)
+{
+	static const char *const own[][2] = {{"0.05", "-0.050000"}, {"0", "0"}, {"nan", "nan"}, {"5000", "-5000"}};
+
+	tm_setup();
+
+	for (size_t i = 0; i < ARRLEN(own) * 2; i++)
+	{
+		const tm_page_t *p = &tm_pages[i % 2];
+		const char *cvar = (i % 2) ? "joy_pitchspeed" : "m_pitch", *item = (i % 2) ? "invert pitch" : "invert mouse";
+		const char *saved;
+
+		tm_reset("gl1", "0");
+		tm_line(false, va("set %s x\nset %s %s\n", cvar, cvar, own[i / 2][0]));
+		T_REQUIRE(tm_open(p) && tm_goto(item));
+		tm_key(K_RIGHTARROW);
+		tm_shows_its_sign(item, cvar);
+		tm_leave(p, false);
+		saved = tm_saved(cvar, true);
+		T_EQ_STR(saved ? saved : "(no line)", own[i / 2][1]);
+	}
+
+	tm_teardown();
+}
+
+/*
+ * The same for every item of every page: each cvar holds a number of a server's that no item can show, written
+ * before the page opened or while it is open; after one key config.cfg has none of them, with either sign.
+ */
+TEST(menu_no_key_saves_a_servers_odd_number)
+{
+	static const char *const odd[] = {"nan", "-5000"};
+	int saves = 0;
+
+	tm_setup();
+
+	for (size_t n = 0; n < ARRLEN(tm_pages) * ARRLEN(tm_runs) * 8; n++)
+	{
+		const tm_page_t *p = &tm_pages[n / (ARRLEN(tm_runs) * 8)];
+		const int run = (n / 8) % ARRLEN(tm_runs);
+		const char *value = odd[n % 2];
+		int items = 1;
+
+		for (int i = 0; i < items && (p->video || !run); i++)
+		{
+			menuframework_s *m;
+
+			tm_reset(tm_runs[run].renderer, tm_runs[run].hdr);
+
+			for (int when = 0; when < 2; when++)
+			{
+				for (int c = 0; c < tm_ncvars && when == (int)(n / 2) % 2; c++)
+				{
+					if (!strcmp(tm_cvars[c].was, "1"))
+					{
+						tm_server(tm_cvars[c].name, value);
+					}
+				}
+
+				if (!when && !tm_open(p))
+				{
+					break;
+				}
+			}
+
+			m = M_GetActiveMenu();
+
+			if (m)
+			{
+				const menucommon_s *c = m->items[i];
+
+				items = m->nitems;
+				m->cursor = i;
+
+				if (!(c->flags & (QMF_GRAYED | QMF_INACTIVE)) && (c->type == MTYPE_SPINCONTROL || c->type == MTYPE_SLIDER))
+				{
+					tm_key((n / 4) % 2 ? K_LEFTARROW : K_RIGHTARROW);
+				}
+			}
+
+			tm_leave(p, true);
+			tm_saved("", true);
+
+			for (int c = 0; c < tm_ncvars; c++)
+			{
+				const char *saved = tm_saved(tm_cvars[c].name, false);
+
+				saves += saved != NULL;
+
+				if (saved && !strcmp(tm_cvars[c].was, "1") && (strstr(saved, "nan") || fabs(atof(saved)) == 5000))
+				{
+					t_fail(__FILE__, __LINE__, "%s, item %d (%s): a server's %s \"%s\" is saved as \"%s\"", p->page, i,
+						tm_runs[run].renderer, tm_cvars[c].name, value, saved);
+				}
+			}
+		}
+	}
+
+	T_CHECK(saves > 500);
 	tm_teardown();
 }
 

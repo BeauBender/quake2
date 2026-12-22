@@ -1897,7 +1897,8 @@ GyroAcceThreshFunc(void *unused)
 {
 	// Make sure the accel upper threshold is always greater than or equal to
 	// the accel lower threshold.
-	const float min_value = Cvar_VariableValue("gyro_accel_lower_thresh");
+	const float min_value = ClampCvar(GYRO_MIN_ACCEL_THRESH, GYRO_MAX_ACCEL_THRESH,
+		Cvar_VariableValue("gyro_accel_lower_thresh"));
 	const float value = Cvar_VariableValue("gyro_accel_upper_thresh");
 
 	// The slider has written the one the player moved. The other goes with it.
@@ -2201,12 +2202,24 @@ TouchSwapFunc(void *unused)
 	Cvar_SetValueByPlayer("in_touch_swap", s_joy_touch_swap_box.curvalue);
 }
 
+/*
+ * "invert mouse" and "invert pitch" are the sign of a speed. Its size stays the player's own; a server's, which the
+ * item does not show and which may be 0 or no number, gives way to the default's (FIX443). A speed of the player's
+ * that has no sign, 0 say, stays too, and the item says "no" again.
+ */
+static void
+InvertSpeed(menulist_s *l, const cvar_t *speed)
+{
+	const float v = fabsf(Cvar_ServerWrote(speed->name) ? (float)atof(speed->default_string) : speed->value);
+
+	Cvar_SetValueByPlayer(speed->name, l->curvalue ? -v : v);
+	l->curvalue = (speed->value < 0);
+}
+
 static void
 InvertJoyPitchFunc(void *unused)
 {
-	float v = fabsf(Cvar_VariableValue("joy_pitchspeed"));
-
-	Cvar_SetValueByPlayer("joy_pitchspeed", s_joy_invertpitch_box.curvalue ? -v : v);
+	InvertSpeed(&s_joy_invertpitch_box, joy_pitchspeed);
 }
 
 static void
@@ -2583,9 +2596,7 @@ ControlsResetDefaultsFunc(void *unused)
 static void
 InvertMouseFunc(void *unused)
 {
-	float v = fabsf(m_pitch->value);
-
-	Cvar_SetValueByPlayer("m_pitch", s_options_invertmouse_box.curvalue ? -v : v);
+	InvertSpeed(&s_options_invertmouse_box, m_pitch);
 }
 
 static void

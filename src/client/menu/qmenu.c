@@ -55,10 +55,11 @@ const char *menu_move_sound = "misc/menu2.wav";
 const char *menu_out_sound = "misc/menu3.wav";
 
 // "Wrapper" for Q_clamp to evaluate parameters just once (TODO: delete?)
+// What is no number is the minimum: Q_clamp gives it back, and a slider would never leave it (FIX443)
 float
 ClampCvar(float min, float max, float value)
 {
-	return Q_clamp(value, min, max);
+	return (value != value) ? min : Q_clamp(value, min, max);
 }
 
 /*
@@ -937,7 +938,8 @@ Slider_DoSlide(menuslider_s *s, int dir)
 	if (s->abs && value < 0)	// absolute value treatment
 	{
 		value = -value;
-		sign = -1.0f;
+		// the slider shows no sign, so a server's goes; the page's "invert pitch" follows (FIX443)
+		sign = Cvar_ServerWrote(s->cvar) ? 1.0f : -1.0f;
 	}
 
 	dir = (dir <= 0) ? -1 : 1;

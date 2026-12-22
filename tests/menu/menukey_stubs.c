@@ -30,5 +30,5 @@ F(StartCalibration) F(StrList_Append) F(StrList_Compress) F(StrList_Expand)
 F(StrList_Find) F(StrList_Free) F(SV_Shutdown)
 F(Sys_Milliseconds) F(Touch_Supported)
 
-V(cl_run) V(crosshair) V(freelook) V(gyro_mode) V(joy_layout) V(lookstrafe)
+V(cl_run) V(crosshair) V(freelook) V(gyro_mode) V(joy_layout) V(joy_pitchspeed) V(lookstrafe)
 V(m_pitch) V(name) V(show_gyro) V(show_haptic) V(skin)

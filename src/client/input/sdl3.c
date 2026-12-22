@@ -174,7 +174,7 @@ static cvar_t *joy_confirm;
 static cvar_t *joy_sensitivity;
 static cvar_t *joy_advanced;
 static cvar_t *joy_yawspeed;
-static cvar_t *joy_pitchspeed;
+cvar_t *joy_pitchspeed;
 static cvar_t *joy_extra_yawspeed;
 static cvar_t *joy_extra_pitchspeed;
 static cvar_t *joy_ramp_time;
