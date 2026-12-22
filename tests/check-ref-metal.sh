@@ -5436,6 +5436,7 @@ else
 			[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe's render stage cannot run: no ray tracing from a render stage"
 			echo "check-ref-metal: the light's GPU probe's render stage skipped, with its fallback for the shadows, the AO, the sun and the water (FIX379): no ray tracing from a render stage"
 		else
+			hl_ran="ran without its fallback cases"
 			if [ "$(grep -c '^rmb_light_probe: fallback, ' "${tmp:?}/probe.out")" = 8 ]; then
 				hl_ran="ran"
 			else

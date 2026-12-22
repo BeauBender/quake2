@@ -3207,6 +3207,7 @@ ref_metal: a frame is still on the GPU after %d ms, not presented|about the wind
 ref_metal: a command buffer failed|about the GPU, not about something a cvar turns on|refuse
 ref_metal: the GPU still holds every frame slot after %ld ms, skipping a frame|about the GPU, not about something a cvar turns on|refuse
 ref_metal: MTL_RETRO_TIME: this device samples no timestamps |a time that a developer asks for in the environment; it draws nothing|ok
+ref_metal: MTL_RT_STAGE_FAIL takes all, shadows, ao, sun or water; |a test switch that a developer sets, told of a value it does not know; it leaves nothing out of the frame|ok
 ref_metal: no alpha pass (|about the window, not the captured frame|ok
 ref_metal: the retro pass %s: its %s pipeline was not built|the retro scenarios name the line of the pass that drew (feature_lines); retro-filter never uses the first pipeline|ok
 ref_metal: metalfx: no denoised scaler input kernel|the line "the view is stretched" follows it|ok'
