@@ -1621,13 +1621,20 @@ HasValidPack(const char *dir)
 	{
 		strlist_t packs;
 		char findnamepattern[MAX_OSPATH];
-		int npacks;
+		int i, npacks = 0;
 
 		Com_sprintf(findnamepattern, sizeof(findnamepattern), "%s/*.%s",
 			dir, pkt->suffix);
 
 		packs = FS_ListFiles(findnamepattern, 0, 0);
-		npacks = packs.num;
+
+		/* a directory is no pak: a server's condump can make one of
+		   any name (FIX435) */
+		for (i = 0; i < packs.num; i++)
+		{
+			npacks += Sys_IsFile(packs.data[i]);
+		}
+
 		StrList_Free(&packs);
 
 		if (npacks)

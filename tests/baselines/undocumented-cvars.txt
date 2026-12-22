@@ -72,7 +72,6 @@ gl1_stereo_separation
 gl1_texturealphamode
 gl1_texturesolidmode
 gl1_ztrick
-gl3_libgl
 gl3_show_draw_stats
 gl_drawbuffer
 gl_farsee
@@ -96,8 +95,6 @@ ip_clientport
 ip_hostport
 ipx_clientport
 ipx_hostport
-log_stats
-logfile
 lookstrafe
 m_filter
 m_forward
