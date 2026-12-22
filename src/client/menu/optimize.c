@@ -95,6 +95,7 @@ static char opt_demo[OPT_MAXDEMO];
 static char opt_name[VIDPRESET_MAXNAME + 1];
 static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run published, "" until one has */
 static char opt_timedemo[16];
+static int opt_timedemo_server; /* a server wrote it: put back as the server's (FIX454) */
 static float opt_warmup;
 static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
@@ -323,7 +324,14 @@ Opt_End(int outcome, const char *why)
 static void
 Opt_Stop(void)
 {
-	Cvar_Set("timedemo", opt_timedemo);
+	if (opt_timedemo_server)
+	{
+		Cvar_SetByServer("timedemo", opt_timedemo);
+	}
+	else
+	{
+		Cvar_Set("timedemo", opt_timedemo);
+	}
 	opt_pending = 0;
 	opt_yours = 0;
 	Opt_SetState(OPT_STATE_NONE);
@@ -850,6 +858,7 @@ Opt_Run(const char *name)
 	opt_have_saved = 1;
 	RTPreset_Save(OPT_BEFORE);
 	Q_strlcpy(opt_timedemo, Cvar_VariableString("timedemo"), sizeof(opt_timedemo));
+	opt_timedemo_server = Cvar_ServerWrote("timedemo");
 	Cvar_Set("timedemo", "1");
 	opt_have_report = 0;
 	opt_probe_frames = 0;

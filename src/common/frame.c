@@ -226,12 +226,14 @@ Qcommon_Mainloop(void)
  * line changed the game directory: a server line's `game <dir>` too
  * (FIX156). They are the player's files, not the server's bytes, and so
  * the binds in them stay the player's and the next config.cfg write
- * leaves that directory's config.cfg as it was.
+ * leaves that directory's config.cfg as it was. But when they run because
+ * of a server, no line of them sends rcon or holds the value of
+ * rcon_password (Cbuf_AddConfigText, FIX454).
  */
 void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
-	Cbuf_AddPlayerText("exec default.cfg\n");
-	Cbuf_AddPlayerText("exec yq2.cfg\n");
+	Cbuf_AddConfigText("exec default.cfg\n");
+	Cbuf_AddConfigText("exec yq2.cfg\n");
 
 #ifndef DEDICATED_ONLY
 	/* Pin harness: a pin run depends on its scenario and command line
@@ -240,8 +242,8 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 	if (!CL_PinsRun())
 #endif
 	{
-		Cbuf_AddPlayerText("exec config.cfg\n");
-		Cbuf_AddPlayerText("exec autoexec.cfg\n");
+		Cbuf_AddConfigText("exec config.cfg\n");
+		Cbuf_AddConfigText("exec autoexec.cfg\n");
 	}
 
 	if (gameStartUp)

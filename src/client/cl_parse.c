@@ -997,7 +997,7 @@ CL_ParseServerData(void)
 		  strcmp(fs_gamedirvar->string, str))) ||
 		(!*str && (fs_gamedirvar->string && !*fs_gamedirvar->string)))
 	{
-		Cvar_Set("game", str);
+		Cvar_SetByServer("game", str);
 	}
 
 	/* parse player entity number */

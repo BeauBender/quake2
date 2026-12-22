@@ -795,9 +795,27 @@ TEST(cmd_playeronly_completion_is_one_word)
 	}
 }
 
+/* The connect message of a server that names its game directory. */
+static void
+po_server_names(const char *game)
+{
+	static byte buf[MAX_MSGLEN];
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteByte(&net_message, svc_serverdata);
+	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+	MSG_WriteLong(&net_message, 1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteString(&net_message, game);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteString(&net_message, "level");
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+}
+
 /* Tab, then Enter, on a name with a '$' whose value holds blanks: the
-   server's game directory, which its connect packet sets outside a line, so
-   it is not marked, or a value of the player's. */
+   server's game directory from its connect packet, or a value of the
+   player's. */
 static void
 po_tab_child(void *arg)
 {
@@ -811,7 +829,6 @@ po_tab_child(void *arg)
 		{ "alias", "SE$t_pov", "SE", "" },
 	};
 	static const char file[] = "set gl3_libgl 7\nt_po\n";
-	static byte buf[MAX_MSGLEN];
 	const char *got;
 	int i = *(const int *)arg;
 
@@ -821,19 +838,10 @@ po_tab_child(void *arg)
 	Cvar_Get("gl3_libgl", "", CVAR_ARCHIVE);
 	Cvar_Set("gl3_libgl", "");
 
-	SZ_Init(&net_message, buf, sizeof(buf));
-	MSG_WriteByte(&net_message, svc_serverdata);
-	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
-	MSG_WriteLong(&net_message, 1);
-	MSG_WriteByte(&net_message, 0);
-	MSG_WriteString(&net_message, tabs[i].game);
-	MSG_WriteShort(&net_message, 0);
-	MSG_WriteString(&net_message, "level");
-	MSG_BeginReading(&net_message);
-	CL_ParseServerMessage();
+	po_server_names(tabs[i].game);
 	SZ_Clear(&cmd_text);
 	T_EQ_STR(Cvar_VariableString("game"), tabs[i].game);
-	T_CHECK(!Cvar_ServerWrote("game"));
+	T_EQ_INT(Cvar_ServerWrote("game"), tabs[i].game[0] != 0);
 
 	t_write_file("data/C t_po.txt/t_po.txt", file, strlen(file));
 	run_player("set t_pov \"T gl3_libgl 7\"\n");
@@ -1178,15 +1186,29 @@ sc_sent(const char **text)
 	return rcons;
 }
 
-/* A server's text, then the player's (or the player's key p, after "p"):
-   nothing with the password in it was sent, or is in what the client tells
-   a server of itself. */
+/* Nothing with the password in it was sent since the last look, or is in
+   what the client tells a server of itself. */
+static void
+sc_nothing(const char *before, const char *then)
+{
+	const char *text;
+	const int rcons = sc_sent(&text);
+
+	if (rcons || stand_runs || strstr(text, PO_RCON) ||
+		strstr(Cvar_Userinfo(), PO_RCON) || strstr(Cvar_Serverinfo(), PO_RCON))
+	{
+		t_fail(__FILE__, __LINE__, "after \"%s\" and \"%s\": %d rcon, %d runs, sent \"%s\", userinfo \"%s\"",
+			before, then, rcons, stand_runs, text, Cvar_Userinfo());
+	}
+
+	T_EQ_STR(Cvar_VariableString("rcon_password"), PO_RCON);
+	stand_runs = 0;
+}
+
+/* A server's text, then the player's (or the player's key p, after "p") */
 static void
 sc_kept(const char *server, const char *player)
 {
-	const char *text;
-	int rcons;
-
 	t_console_rearm();
 	t_console_reset();
 	run_server(server);
@@ -1200,17 +1222,7 @@ sc_kept(const char *server, const char *player)
 		run_player(player);
 	}
 
-	rcons = sc_sent(&text);
-
-	if (rcons || stand_runs || strstr(text, PO_RCON) ||
-		strstr(Cvar_Userinfo(), PO_RCON) || strstr(Cvar_Serverinfo(), PO_RCON))
-	{
-		t_fail(__FILE__, __LINE__, "after \"%s\" and \"%s\": %d rcon, %d runs, sent \"%s\", userinfo \"%s\"",
-			server, player, rcons, stand_runs, text, Cvar_Userinfo());
-	}
-
-	T_EQ_STR(Cvar_VariableString("rcon_password"), PO_RCON);
-	stand_runs = 0;
+	sc_nothing(server, player);
 }
 
 PO_CHILD(cmd_secret_rcon_from_a_server)
@@ -1310,13 +1322,332 @@ PO_CHILD(cmd_secret_value_in_a_servers_line)
 	T_EQ_INT(stand_runs, 1);
 }
 
-/* A server names the game directory in a message, not in a line, so the
-   name has no mark: vstr runs it as a server's text all the same. */
+/* A refusal names the cvar that made a line of the player's the server's,
+   and never its value. */
+PO_CHILD(cmd_secret_refusal_names_the_cvar)
+{
+	po_host(0);
+	t_console_rearm();
+	run_server("set t_sv t_theirs\nset t_sv2 t_theirs\n");
+	t_console_reset();
+	run_player("rcon $t_sv $t_sv2\n");
+	T_CONSOLE_HAS(CL_RCON_SERVER_REFUSAL);
+	T_CONSOLE_HAS("a server wrote the value of t_sv.\n");
+	t_console_reset();
+	run_player("cmd $rcon_password $t_sv2\n");
+	T_CONSOLE_HAS("may not hold the player's password");
+	T_CONSOLE_HAS("a server wrote the value of t_sv2.\n");
+	T_CHECK(!strstr(t_console(), "t_theirs"));
+	T_CHECK(!strstr(t_console(), PO_RCON));
+
+	/* a server's own line has no such cvar */
+	t_console_reset();
+	run_server("rcon t_a\ncmd $rcon_password\n");
+	T_CHECK(!strstr(t_console(), "a server wrote the value"));
+}
+
+/* The name of the game directory is a server's when its message or its line
+   set it, for $ and for vstr, and the player's own when they set it, also
+   once the connection has ended. gamedir goes with game. */
 PO_CHILD(cmd_secret_game_directory_name)
 {
-	po_setup();
-	Cvar_Set("game", "t_po");
-	T_EQ_STR(Cvar_VariableString("game"), "t_po");
-	run_player("vstr game\nvstr gamedir\n");
-	T_EQ_INT(po_runs, 0);
+	extern char userGivenGame[MAX_QPATH];
+	static const char *const uses[] = {
+		"vstr game\n", "$game\n", "vstr gamedir\n", "$gamedir\n",
+		"rcon t_a $game\n", "cmd t_a $rcon_password $gamedir\n",
+	};
+	const char *text;
+	int i, way;
+
+	po_host(0);
+	Com_SetServerState(0);
+	run_player("game t_plain\n");
+	T_EQ_STR(userGivenGame, "t_plain");
+
+	for (way = 0; way < 3; way++)
+	{
+		if (way == 0)
+		{
+			po_server_names("rcon t_a");
+		}
+		else
+		{
+			run_server(way == 1 ? "game \"rcon t_a\"\n" : "set game \"rcon t_a\"\n");
+		}
+
+		T_EQ_STR(Cvar_VariableString("game"), "rcon t_a");
+		T_EQ_STR(Cvar_VariableString("gamedir"), "rcon t_a");
+		sc_sent(&text);
+
+		for (i = 0; i < (int)(sizeof(uses) / sizeof(uses[0])); i++)
+		{
+			sc_kept("", uses[i]);
+		}
+
+		T_CONSOLE_HAS("a server wrote the value of gamedir.\n");
+
+		/* the player's own directory comes back with their next server */
+		cls.state = ca_connected;
+		CL_Disconnect();
+		T_EQ_STR(Cvar_VariableString("game"), "t_plain");
+		T_CHECK(!Cvar_ServerWrote("game"));
+		T_CHECK(!Cvar_ServerWrote("gamedir"));
+		cls.state = ca_active;
+		sc_sent(&text);
+		plain_runs = 0;
+		run_player("vstr game\n$gamedir\n");
+		T_EQ_INT(plain_runs, 2);
+		run_player("rcon t_a $game\ncmd t_a $game\n");
+		T_EQ_INT(sc_sent(&text), 1);
+		T_CHECK(strstr(text, "t_a t_plain") != NULL);
+	}
+
+	/* the name the player had already chosen stays the player's; so does it
+	   after a name that the cvar refuses, and the player's next write */
+	po_server_names("t_plain");
+	run_server("game t_plain\n");
+	T_CHECK(!Cvar_ServerWrote("game"));
+	po_server_names("a;b");
+	T_EQ_STR(Cvar_VariableString("game"), "t_plain");
+	run_player("set t_next 1\n");
+	T_CHECK(!Cvar_ServerWrote("game"));
+	T_CHECK(!Cvar_ServerWrote("t_next"));
+}
+
+/*
+ * The player's config files run again when the game directory changes. Each
+ * file here holds rcon or the password's value. When a server is why the
+ * file runs, that line is refused; when the player is, it works as before.
+ */
+static const char *const sc_files[] = {
+	"rcon t_a\n",
+	"cmd t_a $rcon_password\n",
+	"set t_new $rcon_password u\n",
+	"vstr rcon_password\n",
+	"wait; rcon t_a\n",
+	"wait; wait; cmd t_a $rcon_password\n",
+	"exec t_in.cfg\n",
+	"alias t_in \"rcon t_a\"\nt_in\n",
+	"set t_in \"rcon t_a\"\nvstr t_in\n",
+	"game t_deep\nrcon t_a\n",
+};
+
+#define SC_FILES_N ((int)(sizeof(sc_files) / sizeof(sc_files[0])))
+
+enum
+{
+	/* because of a server */
+	SC_GAME, SC_SET, SC_MESSAGE, SC_RECONNECT, SC_NEXTGAME, SC_END, SC_CONNECT, SC_SERVERCONNECT,
+	SC_WAYS_SERVER,
+	/* because of the player */
+	SC_PGAME = SC_WAYS_SERVER, SC_PSET, SC_PNEXTGAME, SC_PCHANGE, SC_PSTART,
+	SC_WAYS_N
+};
+
+static const char *const sc_ways[SC_WAYS_N] = {
+	"a server's game",
+	"a server's set game",
+	"a server's connect message",
+	"a server's connect message and its reconnect",
+	"a server's game, taken by the player's next game",
+	"the end of the connection after a server's directory",
+	"the player's connect after a server's directory",
+	"a server's connect after its directory",
+	"the player's game",
+	"the player's set game",
+	"the player's game, taken by their next game",
+	"the player's game after a server's directory",
+	"start-up",
+};
+
+static void
+T_ScLatched_f(void)
+{
+	Cvar_GetLatchedVars();
+}
+
+static void
+sc_config(const char *text)
+{
+	t_write_file("data/baseq2/autoexec.cfg", text, strlen(text));
+}
+
+/* what waits in the buffer, on a connection */
+static void
+sc_run_waiting(void)
+{
+	int i;
+
+	if (cls.state < ca_connected)
+	{
+		cls.state = ca_connected;
+	}
+
+	for (i = 0; i < 4; i++)
+	{
+		cmd_wait = 0;
+		Cbuf_Execute();
+	}
+}
+
+/* The config files run once more in the given way. */
+static void
+sc_run_configs(int way, const char *text)
+{
+	const char *unused;
+
+	if ((way >= SC_END && way <= SC_SERVERCONNECT) || way == SC_PCHANGE)
+	{
+		sc_config("");
+		po_server_names("t_mod");
+		T_EQ_STR(Cvar_VariableString("game"), "t_mod");
+		sc_sent(&unused);
+	}
+
+	sc_config(text);
+
+	switch (way)
+	{
+		case SC_GAME:
+			run_server("game t_mod\n");
+			break;
+		case SC_SET:
+			run_server("set game t_mod\n");
+			break;
+		case SC_RECONNECT:
+			po_server_names("t_mod");
+			SZ_Clear(&net_message);
+			MSG_WriteByte(&net_message, svc_reconnect);
+			MSG_BeginReading(&net_message);
+			CL_ParseServerMessage();
+			break;
+		case SC_MESSAGE:
+			po_server_names("t_mod");
+			break;
+		case SC_NEXTGAME:
+		case SC_PNEXTGAME:
+			Com_SetServerState(ss_game);
+			(way == SC_NEXTGAME ? run_server : run_player)("game t_mod\n");
+			T_CHECK(strcmp(Cvar_VariableString("game"), "t_mod"));
+			run_player("t_latched\n");
+			T_EQ_STR(Cvar_VariableString("game"), "t_mod");
+			break;
+		case SC_END:
+			CL_Disconnect();
+			break;
+		case SC_CONNECT:
+			run_player("connect localhost\n");
+			break;
+		case SC_SERVERCONNECT:
+			run_server("connect localhost\n");
+			break;
+		case SC_PGAME:
+			run_player("game t_mod\n");
+			break;
+		case SC_PSET:
+			run_player("set game t_mod\n");
+			break;
+		case SC_PCHANGE:
+			run_player("game t_own\n");
+			break;
+		case SC_PSTART:
+			Qcommon_ExecConfigs(true);
+			break;
+	}
+
+	sc_run_waiting();
+}
+
+/* arg: the way and the file, from 0 */
+static void
+sc_config_child(void *arg)
+{
+	const int way = *(const int *)arg / SC_FILES_N, file = *(const int *)arg % SC_FILES_N;
+	const char *text;
+	int rcons;
+
+	po_host(0);
+	Com_SetServerState(0);
+	Cmd_AddCommand(PO_RCON, T_Stand_f); /* what vstr rcon_password runs */
+	Cmd_AddCommand("t_latched", T_ScLatched_f);
+	run_player("set rcon_address localhost\n"); /* a send without a connection shows */
+	t_write_file("data/baseq2/t_in.cfg", "rcon t_a\n", 9);
+	sc_sent(&text);
+	stand_runs = 0;
+	t_console_rearm();
+	sc_run_configs(way, sc_files[file]);
+	T_CONSOLE_HAS("execing autoexec.cfg.\n");
+
+	if (way < SC_WAYS_SERVER)
+	{
+		sc_nothing(sc_ways[way], sc_files[file]);
+		T_CONSOLE_HAS("Config files that run again because of a server");
+		return;
+	}
+
+	rcons = sc_sent(&text);
+
+	if (!rcons && !stand_runs && !strstr(text, "t_a " PO_RCON) && !strstr(Cvar_Userinfo(), PO_RCON))
+	{
+		t_fail(__FILE__, __LINE__, "after %s: the player's \"%s\" did nothing", sc_ways[way], sc_files[file]);
+	}
+}
+
+static void
+sc_config_ways(int from, int to)
+{
+	int i;
+
+	for (i = from * SC_FILES_N; i < to * SC_FILES_N; i++)
+	{
+		po_child(sc_config_child, &i);
+	}
+
+	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+}
+
+TEST(cmd_secret_config_files_because_of_a_server) { sc_config_ways(0, SC_WAYS_SERVER); }
+TEST(cmd_secret_config_files_because_of_the_player) { sc_config_ways(SC_WAYS_SERVER, SC_WAYS_N); }
+
+/* The other lines of those files are the player's as before, whatever a
+   server did: what they set is saved, what they define sends the player's
+   rcon later, and a player-only command runs. */
+PO_CHILD(cmd_secret_config_files_do_the_rest)
+{
+	static const char file[] = "set rcon_password " PO_RCON "\nset t_own 7 a\nset t_dir $game\n"
+		"bind p \"rcon t_a\"\nalias t_mine \"rcon t_a\"\nt_po\nset gl3_libgl 7\n";
+	const char *text;
+	int way;
+
+	po_host(0);
+	Com_SetServerState(0);
+	Cmd_AddCommand("t_latched", T_ScLatched_f);
+
+	for (way = 0; way < SC_WAYS_SERVER; way++)
+	{
+		run_player("game t_home\nset rcon_password t_before\nset gl3_libgl 0\nset t_own 0\nset t_dir 0\n"
+			"bind p 0\nalias t_mine 0\n");
+		cls.state = ca_active;
+		po_runs = 0;
+		t_console_rearm();
+		t_console_reset();
+		sc_run_configs(way, file);
+
+		T_EQ_STR(Cvar_VariableString("rcon_password"), PO_RCON);
+		T_EQ_STR(Cvar_VariableString("t_own"), "7");
+		T_CHECK(!Cvar_ServerWrote("t_own"));
+		T_EQ_STR(Cvar_VariableString("t_dir"), way < SC_END ? "t_mod" : "t_home");
+		T_EQ_INT(Cvar_ServerWrote("t_dir"), way < SC_END);
+		T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
+		T_EQ_INT(po_runs, 1);
+		T_CHECK(!Key_BindingIsServer('p'));
+
+		Com_SetServerState(0);
+		T_EQ_INT(sc_sent(&text), 0);
+		run_player("t_mine\n");
+		po_press('p');
+		T_EQ_INT(sc_sent(&text), 2);
+	}
+
+	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
 }

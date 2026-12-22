@@ -2112,8 +2112,8 @@ FS_GameDirValid(const char *name)
 
 	for (c = (const unsigned char *)name; *c; c++)
 	{
-		/* a '$': a line that holds $game would go on to put a cvar's
-		   value there, and a server gives the name (FIX454) */
+		/* a '$' has a meaning in a line of command text, and a server
+		   gives the name (FIX454) */
 		if (*c < ' ' || *c == 0x7f || *c == '/' || *c == '\\' || *c == ':' || *c == '$')
 		{
 			return false;

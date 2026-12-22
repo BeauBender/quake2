@@ -593,6 +593,41 @@ TEST(cvar_rvsec_latched_server_value_not_written)
 	cs_teardown();
 }
 
+/* A latched cvar's value stays the server's until the player's new one is
+   in force (FIX454): the player's vstr and $ of it run as the server's while
+   the new one waits, and as the player's once the cvar has it. */
+TEST(cvar_latched_live_value_keeps_its_owner)
+{
+	cs_setup();
+	Cvar_Get("t_cs_live", "", CVAR_LATCH);
+	Com_SetServerState(ss_dead);
+	server_line("set t_cs_live t_cs_probe\n");
+	Com_SetServerState(ss_cinematic);
+	player_line("set t_cs_live \"t_cs_probe 2\"\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_live"), "t_cs_probe");
+	T_CHECK(Cvar_ServerWrote("t_cs_live"));
+	player_line("vstr t_cs_live\n$t_cs_live\n");
+	T_EQ_INT(cs_runs(), 2);
+	T_EQ_INT(probe_allowed, 0);
+
+	Cvar_GetLatchedVars();
+	T_EQ_STR(Cvar_VariableString("t_cs_live"), "t_cs_probe 2");
+	T_CHECK(!Cvar_ServerWrote("t_cs_live"));
+	player_line("vstr t_cs_live\n$t_cs_live\n");
+	T_EQ_INT(probe_allowed, 2);
+
+	/* a server that writes over the player's waiting value owns it */
+	Com_SetServerState(ss_dead);
+	server_line("set t_cs_live A\n");
+	Com_SetServerState(ss_cinematic);
+	player_line("set t_cs_live B\n");
+	server_line("set t_cs_live C\n");
+	Cvar_GetLatchedVars();
+	T_EQ_STR(Cvar_VariableString("t_cs_live"), "C");
+	T_CHECK(Cvar_ServerWrote("t_cs_live"));
+	cs_teardown();
+}
+
 /* Security round 1, I2: a server's archive flag does not make the
    client save a value the player set on a cvar that was not archived. */
 TEST(cvar_rvsec_server_archive_flag_not_written)

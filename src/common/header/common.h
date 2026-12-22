@@ -391,8 +391,18 @@ void Cbuf_DropServerText(void);
 
 void Cbuf_AddPlayerText(const char *text);
 
-/* Cbuf_AddText, but marked as the player's even inside a server line: */
-/* the player's own config files the engine execs (Qcommon_ExecConfigs). */
+/* Cbuf_AddText, but marked as the player's even inside a server line. */
+
+void Cbuf_AddConfigText(const char *text);
+
+/* The same for the exec of the player's own config files */
+/* (Qcommon_ExecConfigs). When they run because of a server, their lines */
+/* neither send rcon nor hold a secret's value (FIX454). */
+
+void Cbuf_SetCvarHeld(const char *var_name, const char *value);
+
+/* Cvar_Set of a value of the player's because of a server: the config */
+/* files that it may run are held in the same way (Cvar_RestoreGame). */
 
 qboolean Cbuf_ExecutingServerText(void);
 
@@ -575,6 +585,16 @@ void Cvar_SetByPlayer(const char *var_name, const char *value);
 /* Cvar_Set for a value the player chose in a menu: it is the player's */
 /* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
+void Cvar_SetByServer(const char *var_name, const char *value);
+
+/* Cvar_Set for a value that a server's message gives, outside every */
+/* line, or for a server's value that the engine puts back: the value is */
+/* the server's (Cvar_ServerWrote, FIX454) */
+
+void Cvar_RestoreGame(void);
+
+/* the game directory of the player again, when a connection ends */
+
 float Cvar_VariableValue(const char *var_name);
 
 /* returns 0 if not defined or non numeric */
@@ -590,9 +610,10 @@ qboolean Cvar_IsSecret(const char *var_name);
 
 qboolean Cvar_ServerWrote(const char *var_name);
 
-/* true if a server line wrote the value the cvar holds and the */
-/* player's text has not written it since (FIX158): vstr queues it */
+/* true if a server's line or message wrote the value the cvar holds and */
+/* the player's text has not written it since (FIX158): vstr queues it */
 /* as server text, and a line that expands it with $ is the server's. */
+/* This is the one place that says so; gamedir goes with game (FIX454). */
 
 char *Cvar_CompleteVariable(char *partial);
 

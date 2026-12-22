@@ -1575,3 +1575,29 @@ TEST(optimize_run_with_a_demos_text)
 	Cmd_RemoveCommand("t_optend");
 	Restore();
 }
+
+/* the run puts timedemo back with its owner: a server's value stays the server's after the player's run, and the
+   player's own stays the player's (FIX454) */
+TEST(optimize_timedemo_put_back_keeps_its_owner)
+{
+	for (int server = 0; server < 2; server++)
+	{
+		Fresh();
+		if (server)
+		{
+			Server("set timedemo \"a b\"\n");
+		}
+		else
+		{
+			Player("set timedemo \"a b\"\n");
+		}
+		Player("optimize run mine\n");
+		T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+		T_CHECK(!Cvar_ServerWrote("timedemo"));
+		Player("optimize cancel\n");
+		T_EQ_STR(Cvar_VariableString("timedemo"), "a b");
+		T_EQ_INT(Cvar_ServerWrote("timedemo"), server);
+		Player("set timedemo 0\n");   /* the mark goes with the player's write */
+		Restore();
+	}
+}

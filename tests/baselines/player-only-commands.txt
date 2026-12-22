@@ -10,7 +10,9 @@
 #                            <calls> times: the registry itself, the one
 #                            refusal of a secret's value in a line
 #                            (Cmd_SecretRefused, FIX454), and the
-#                            provenance marks that refuse nothing. Any other
+#                            provenance marks that refuse nothing (in
+#                            Cvar_Command, whether the game directory it
+#                            notes is the player's own). Any other
 #                            reader, or another call in one of these, fails:
 #                            a refusal belongs in the registry.
 # open <name> <reason>       (FIX436) a command a server's line may run, by
@@ -56,6 +58,7 @@ reader src/client/keybind.c Key_SetBinding 1
 reader src/common/cmdparser.c Cmd_Alias_f 1
 reader src/common/cmdparser.c Cmd_ExecuteLine 1
 reader src/common/cmdparser.c Cmd_SecretRefused 1
+reader src/common/cvar.c Cvar_Command 1
 reader src/common/cvar.c Cvar_NoteCreated 1
 reader src/common/cvar.c Cvar_NoteWriter 1
 reader src/common/cvar.c Cvar_RefusedFromServer 1

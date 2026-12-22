@@ -66,12 +66,20 @@ stub_client_setenv(void)
 	}
 }
 
+static void
+Stub_SndRestart_f(void)
+{
+}
+
 /* The client's own cvars and commands, registered as CL_Init has it done
-   (FIX454): for a test in a child, the stubs' cvar pointers change. */
+   (FIX454): for a test in a child, the stubs' cvar pointers change. A new
+   game directory queues snd_restart, and the suite has no sound to restart. */
 void
 stub_client_local(void)
 {
 	CL_InitLocal();
+	Cmd_RemoveCommand("snd_restart");
+	Cmd_AddCommand("snd_restart", Stub_SndRestart_f);
 }
 
 /* with a value, so not common: the linker warns about a common one this large */

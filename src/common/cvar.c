@@ -566,9 +566,9 @@ Cvar_RefusedFromServer(const char *var_name)
  * True for a cvar that holds a secret of the player's: no line of a
  * server's takes its value, with $ or with vstr (Cmd_SecretRefused in
  * src/common/cmdparser.c, FIX454). This is the one place that says which
- * they are. A cvar added here goes into cvar_playeronly as well, or a
- * server's line could give it the userinfo flag. "password" is none: it
- * is userinfo, sent to every server.
+ * they are. A cvar added here goes into cvar_playeronly as well, which
+ * guards its value and its flags. "password" is none: it is userinfo,
+ * sent to every server.
  */
 qboolean
 Cvar_IsSecret(const char *var_name)
@@ -588,6 +588,8 @@ typedef struct cvar_servermark_s
 {
 	struct cvar_servermark_s *next;
 	char *name;
+	qboolean waits; /* the player's value waits latched: the mark goes
+	                   when the cvar takes it (Cvar_GetLatchedVars) */
 } cvar_servermark_t;
 
 /*
@@ -607,6 +609,9 @@ typedef struct cvar_serverdefault_s
 static cvar_serverdefault_t *cvar_serverdefaults;
 
 static cvar_servermark_t *cvar_servermarks;
+
+/* the next write is a server's, although no line runs (Cvar_SetByServer) */
+static qboolean cvar_by_server;
 
 static cvar_servermark_t **
 Cvar_FindServerMark(const char *var_name)
@@ -629,6 +634,21 @@ Cvar_FreeServerMark(cvar_servermark_t *m)
 {
 	Z_Free(m->name);
 	Z_Free(m);
+}
+
+/* the value is the player's from here on */
+static void
+Cvar_ClearServerMark(const char *var_name)
+{
+	cvar_servermark_t **found = Cvar_FindServerMark(var_name);
+
+	if (found)
+	{
+		cvar_servermark_t *m = *found;
+
+		*found = m->next;
+		Cvar_FreeServerMark(m);
+	}
 }
 
 static void
@@ -713,47 +733,58 @@ Cvar_NoteCreated(const cvar_t *var)
  *   the player's values;
  * - the engine's own write, outside any line, leaves the owner as it
  *   was: no text chose the value, so nothing makes it the player's.
+ *   Cvar_SetByServer's is the exception: it counts as a server line's.
  */
 static void
 Cvar_NoteWriter(const cvar_t *var, qboolean changed)
 {
-	cvar_servermark_t **found, *m;
+	const qboolean by_server = cvar_by_server;
+	cvar_servermark_t **found;
 
-	if (!var || !Cmd_ExecutingLine())
+	/* for this write alone, not for the lines of the config files that
+	   a new game directory runs */
+	cvar_by_server = false;
+
+	if (!var || !changed || (!by_server && !Cmd_ExecutingLine()))
 	{
 		return;
 	}
 
 	found = Cvar_FindServerMark(var->name);
 
-	if (!Cbuf_ExecutingServerText())
+	if (!by_server && !Cbuf_ExecutingServerText())
 	{
-		/* a write that leaves the value as it is changes no owner,
-		   whoever wrote it */
-		if (found && changed)
+		/* latched, it waits, and the live value is still the server's */
+		if (found && var->latched_string)
 		{
-			m = *found;
-			*found = m->next;
-			Cvar_FreeServerMark(m);
+			(*found)->waits = true;
+			return;
 		}
 
-		return;
+		Cvar_ClearServerMark(var->name);
 	}
-
-	if (changed && !found)
+	else if (found)
+	{
+		(*found)->waits = false;
+	}
+	else
 	{
 		Cvar_AddServerMark(var->name);
 	}
 }
 
 /*
- * True if a server line wrote the value var_name holds now, and the
- * player's text has not written it since.
+ * True if a server's line or message wrote the value var_name holds now,
+ * and the player's text has not written it since. This is the one place
+ * that answers it, for $ and vstr too. gamedir is the engine's copy of
+ * game (FS_BuildGameSpecificSearchPath) and goes with it (FIX454).
  */
 qboolean
 Cvar_ServerWrote(const char *var_name)
 {
-	return Cvar_FindServerMark(Cvar_CheckReplacement(var_name, false)) != NULL;
+	var_name = Cvar_CheckReplacement(var_name, false);
+
+	return Cvar_FindServerMark(strcmp(var_name, "gamedir") ? var_name : "game") != NULL;
 }
 
 /*
@@ -825,18 +856,18 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 				}
 			}
 
-			/* the latched value is the one the cvar takes next: its
-			   writer owns the cvar from now (Cvar_GetLatchedVars,
-			   the engine's, keeps the owner) */
-			Cvar_NoteWriter(var, true);
-
+			/* the latched value is the one the cvar takes next: a
+			   server that writes it owns the cvar from now, the
+			   player once the cvar takes it (Cvar_GetLatchedVars) */
 			if (Com_ServerState())
 			{
 				Com_Printf("%s will be changed for next game.\n", var->name);
 				var->latched_string = CopyString(value);
+				Cvar_NoteWriter(var, true);
 			}
 			else
 			{
+				Cvar_NoteWriter(var, true);
 				var->string = Cvar_CopyString(var->string, value);
 				var->value = (float)strtod(var->string, (char **)NULL);
 
@@ -1003,21 +1034,40 @@ void
 Cvar_SetByPlayer(const char *var_name, const char *value)
 {
 	const cvar_t *var = Cvar_Set(var_name, value);
-	cvar_servermark_t **found, *m;
 
 	if (!var || Cmd_ExecutingLine() || strcmp(var->string, value))
 	{
 		return;
 	}
 
-	found = Cvar_FindServerMark(var->name);
+	Cvar_ClearServerMark(var->name);
+}
 
-	if (found)
-	{
-		m = *found;
-		*found = m->next;
-		Cvar_FreeServerMark(m);
-	}
+/*
+ * Cvar_Set for a value that is a server's although no line of a server's
+ * writes it (FIX454): the game directory of its connect message, or a
+ * value of a server's that the engine had put aside. As with a line, a
+ * write that changes nothing changes no owner.
+ */
+void
+Cvar_SetByServer(const char *var_name, const char *value)
+{
+	cvar_by_server = true;
+	Cvar_Set(var_name, value);
+	cvar_by_server = false; /* a refused write noted no writer */
+}
+
+/*
+ * The player's own game directory again when a connection ends, by
+ * whoever's line or message (CL_Disconnect). userGivenGame is only ever
+ * the player's, so the name is no longer a server's, but the config
+ * files that run again are held: a server is why they do (FIX454).
+ */
+void
+Cvar_RestoreGame(void)
+{
+	Cvar_ClearServerMark("game");
+	Cbuf_SetCvarHeld("game", userGivenGame);
 }
 
 /*
@@ -1030,9 +1080,18 @@ Cvar_GetLatchedVars(void)
 
 	for (var = cvar_vars; var; var = var->next)
 	{
+		cvar_servermark_t **found;
+
 		if (!var->latched_string)
 		{
 			continue;
+		}
+
+		found = Cvar_FindServerMark(var->name);
+
+		if (found && (*found)->waits)
+		{
+			Cvar_ClearServerMark(var->name);
 		}
 
 		Z_Free(var->string);
@@ -1072,8 +1131,10 @@ Cvar_Command(void)
 
 	/* Another evil hack: The user has just changed 'game' trough
 	   the console. We reset userGivenGame to that value, otherwise
-	   we would revert to the initialy given game at disconnect. */
-	if (strcmp(v->name, "game") == 0 && FS_GameDirValid(Cmd_Argv(1)))
+	   we would revert to the initialy given game at disconnect. A
+	   server's line is not the user (Cvar_RestoreGame). */
+	if (strcmp(v->name, "game") == 0 && !Cbuf_ExecutingServerText() &&
+		FS_GameDirValid(Cmd_Argv(1)))
 	{
 		Q_strlcpy(userGivenGame, Cmd_Argv(1), sizeof(userGivenGame));
 	}

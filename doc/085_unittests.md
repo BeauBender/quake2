@@ -192,8 +192,9 @@ which a test calls first to give the cvars a value.
 `cl_main.c`, under other names for the functions that
 `stub_client_full.c` stubs, so the other tests still run against the
 stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
-commands, `stub_client_local()` all that `CL_InitLocal` registers (FIX454),
-and both are called in a forked child. The file also stubs what the
+commands, `stub_client_local()` all that `CL_InitLocal` registers (FIX454)
+with an empty `snd_restart`, which a new game directory queues, and both are
+called in a forked child. The file also stubs what the
 two call that nothing else in the suite defines; of these only
 `Draw_StretchPic` may be called, and records its rectangle. In the same way
 `tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
