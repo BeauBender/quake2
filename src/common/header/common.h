@@ -583,6 +583,11 @@ const char *Cvar_VariableString(const char *var_name);
 
 /* returns an empty string if not defined */
 
+qboolean Cvar_IsSecret(const char *var_name);
+
+/* true if the cvar holds a secret of the player's, whose value no line */
+/* of a server's takes (FIX454) */
+
 qboolean Cvar_ServerWrote(const char *var_name);
 
 /* true if a server line wrote the value the cvar holds and the */

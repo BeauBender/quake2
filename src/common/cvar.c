@@ -536,6 +536,8 @@ static const char *const cvar_playeronly[] = {
 	"gl3_libgl",          /* FIX435: the library ref_gl3 opens */
 	"logfile",            /* FIX435: qconsole.log, with no bound on its size */
 	"log_stats",          /* FIX435: stats.log, the same */
+	"rcon_password",      /* FIX454: a secret of the player's (Cvar_IsSecret) */
+	"rcon_address",       /* FIX454: where rcon sends it without a connection */
 };
 
 static qboolean
@@ -558,6 +560,19 @@ Cvar_RefusedFromServer(const char *var_name)
 	}
 
 	return false;
+}
+
+/*
+ * True for a cvar that holds a secret of the player's: no line of a
+ * server's takes its value, with $ or with vstr (Cmd_SecretRefused in
+ * src/common/cmdparser.c, FIX454). This is the one place that names them.
+ * Each is in cvar_playeronly too, or a server's line could give it the
+ * userinfo flag. "password" is none: it is userinfo, sent to every server.
+ */
+qboolean
+Cvar_IsSecret(const char *var_name)
+{
+	return !strcmp(Cvar_CheckReplacement(var_name, false), "rcon_password");
 }
 
 /*

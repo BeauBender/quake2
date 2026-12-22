@@ -595,12 +595,31 @@ Cmd_Exec_f(void)
 }
 
 /*
+ * True, with a line, if the line that runs is a server's, by its own
+ * bytes or by a value it expanded: a secret of the player's
+ * (Cvar_IsSecret) does not go into it, and it is discarded (FIX454).
+ */
+static qboolean
+Cmd_SecretRefused(void)
+{
+	if (!cmd_macro_server && !Cbuf_ExecutingServerText())
+	{
+		return false;
+	}
+
+	Com_Printf("A server's line may not hold the player's password, discarded.\n");
+	return true;
+}
+
+/*
  * Inserts the current value of a variable as command text
  *
  * A value a server line wrote is the server's (FIX158): it is queued
  * as server text whoever runs vstr, as an alias a server defined is
  * (FIX156), until the player's text writes the cvar again. The text
- * behind it keeps its own source.
+ * behind it keeps its own source. So is the name of the game directory,
+ * which has no mark: a server's message sets it, outside every line
+ * (CL_ParseServerData, FIX454).
  */
 static void
 Cmd_Vstr_f(void)
@@ -613,11 +632,17 @@ Cmd_Vstr_f(void)
 		return;
 	}
 
+	if (Cvar_IsSecret(Cmd_Argv(1)) && Cmd_SecretRefused())
+	{
+		return;
+	}
+
 	v = Cvar_VariableString(Cmd_Argv(1));
 
 	saved = cbuf_source;
 
-	if (Cvar_ServerWrote(Cmd_Argv(1)))
+	if (Cvar_ServerWrote(Cmd_Argv(1)) || !strcmp(Cmd_Argv(1), "game") ||
+		!strcmp(Cmd_Argv(1), "gamedir"))
 	{
 		cbuf_source = CBUF_SERVER;
 	}
@@ -767,7 +792,7 @@ Cmd_MacroExpandString(char *text)
 {
 	size_t len, cur;
 	int i, count;
-	qboolean inquote;
+	qboolean inquote, secret;
 	char *scan;
 	static char expanded[MAX_STRING_CHARS];
 	char temporary[MAX_STRING_CHARS];
@@ -775,6 +800,7 @@ Cmd_MacroExpandString(char *text)
 	char *start;
 
 	inquote = false;
+	secret = false;
 	scan = text;
 
 	len = strlen(scan);
@@ -823,6 +849,7 @@ Cmd_MacroExpandString(char *text)
 			cmd_macro_server = true;
 		}
 
+		secret |= Cvar_IsSecret(token);
 		token = (char *)Cvar_VariableString(token);
 
 		j = strlen(token);
@@ -854,6 +881,13 @@ Cmd_MacroExpandString(char *text)
 	if (inquote)
 	{
 		Com_Printf("Line has unmatched quote, discarded.\n");
+		return NULL;
+	}
+
+	/* asked of the whole line: what makes it the server's may stand
+	   behind the secret (FIX454) */
+	if (secret && Cmd_SecretRefused())
+	{
 		return NULL;
 	}
 
