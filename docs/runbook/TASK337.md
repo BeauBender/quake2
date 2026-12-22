@@ -117,10 +117,7 @@ Red, on empty bodies: `make test TEST_ARGS=keypreset` gave `yq2test: 14 tests, 1
 TEST_ARGS=keybind` gave `yq2test: 27 tests, 2 failed`. Green: 14 and 27 tests, 0 failed, also with
 `ASAN=1 UBSAN=1`. Apple's toolchain has no leak checker (`detect_leaks is not supported on this platform`), so every
 round trip of a plan compares the zone's bytes and blocks before and after.
-
-The undo's skip came with three more tests (`keypreset_undo_*`: a later binding, a new
-directory's, a server's write). On the undo that put every key back, `yq2test: 17 tests, 2 failed` (the server's write
-passes there too); with the skip, `yq2test: 17 tests, 0 failed`.
+The undo's skip added three tests (`keypreset_undo_*`): 17 tests, 2 failed before it, 0 with it.
 
 26 mutants of `keypreset.c` and `keybind.c`, each by one text replacement and with the object removed before each
 build (this `make` compares whole seconds and otherwise reuses the last mutant's object), are each killed by those

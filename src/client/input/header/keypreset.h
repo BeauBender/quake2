@@ -91,12 +91,11 @@ typedef struct
  * not applied and whose keys still have the player's bindings it lists
  * (plan again if not).
  *
- * KeyPreset_Undo puts the keys an apply wrote back as they were, the
- * owner too, and returns how many. It skips a key whose player's binding
- * is no longer the text the apply wrote: the player, or the config.cfg of
- * a new game directory, bound it since. A server's binding is no reason to
- * skip. Then it frees the plan, whatever it skipped; without an applied
- * plan it does nothing and returns 0.
+ * KeyPreset_Undo puts the keys of an applied plan back as they were, the
+ * owner too, frees the plan and returns how many it put back. It skips a
+ * key whose player's binding is no longer the text the apply wrote: the
+ * player, or a new game directory's config.cfg, bound it since. What a
+ * server bound since is no reason to skip.
  *
  * Under server text the three do nothing and return 0.
  */
