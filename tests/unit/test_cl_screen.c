@@ -382,6 +382,18 @@ run_renderer(const char *running, const char *wanted)
 	Q_strlcpy(vid_loaded_renderer, running, sizeof(vid_loaded_renderer));
 }
 
+/* before one is loaded, the one vid_renderer names */
+TEST(running_renderer_is_the_loaded_one)
+{
+	run_renderer("metal", "vk");
+	T_EQ_STR(VID_RunningRenderer(), "metal");
+	run_renderer("gl3", "gl1");
+	T_EQ_STR(VID_RunningRenderer(), "gl3");
+	run_renderer("", "gl1");
+	T_EQ_STR(VID_RunningRenderer(), "gl1");
+	run_renderer("", "0");
+}
+
 #define BORDER_FRAMES 4
 
 /* The whole screen is touched once, then BORDER_FRAMES frames with the view at half size; what each tiles. */
@@ -390,8 +402,16 @@ border_frames(const char *running, const char *wanted, stub_calls_t frames[BORDE
 {
 	int i;
 
-	run_renderer(running, wanted);
+	/* first, three frames of the software renderer forget what an earlier test touched */
+	run_renderer("soft", "soft");
 	Cvar_Set("viewsize", "50");
+
+	for (i = 0; i < 3; i++)
+	{
+		update_once();
+	}
+
+	run_renderer(running, wanted);
 	SCR_DirtyScreen();
 
 	for (i = 0; i < BORDER_FRAMES; i++)

@@ -260,7 +260,7 @@ ResetDefaults(void *unused)
 static renderer_type
 CurrentRenderer(void)
 {
-	const char *name = VidRules_Running(vid_loaded_renderer, vid_renderer->string);
+	const char *name = VID_RunningRenderer();
 
 	if (Q_stricmp(name, "gl3") == 0)
 	{
@@ -334,7 +334,7 @@ MetalModeMask(void)
 }
 
 /*
- * The renderer the menu was built for, the one that runs (VidRules_Running):
+ * The renderer the menu was built for, the one that runs (VID_RunningRenderer):
  * every item's greying, value and cvar name belong to it. vid_renderer may
  * name another: "apply" writes it first, and a static build never does.
  */
@@ -2565,8 +2565,7 @@ VID_MenuInit(void)
 		vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
 	}
 
-	Q_strlcpy(s_built_renderer, VidRules_Running(vid_loaded_renderer, vid_renderer->string),
-			sizeof(s_built_renderer));
+	Q_strlcpy(s_built_renderer, VID_RunningRenderer(), sizeof(s_built_renderer));
 
 	// Renderer selection box.
 	// MAXRENDERERS + Custom + NULL.

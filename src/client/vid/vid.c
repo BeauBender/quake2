@@ -232,7 +232,7 @@ VID_WritePinFrame(int width, int height, int comp, const unsigned char *data)
 	}
 
 	VID_PinManifest(dir, "%s-%06d.tga %s %dx%d\n", scenario, idx,
-		vid_renderer ? vid_renderer->string : "?", width, height);
+		VID_RunningRenderer(), width, height);
 	return true;
 }
 
