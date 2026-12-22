@@ -1793,7 +1793,7 @@ static const char *f267_files[][2] = {
 
 /* A server that answers each request once, in order, but when the test says
    so; one in 32 it does not answer, one in 16 it has no file for. twice sends
-   one answer in 8 again. */
+   one answer in 8 again, so that a file can have more than its 12 bytes. */
 typedef struct
 {
 	int file, at; /* what it sends, -1 for nothing */
@@ -1847,7 +1847,7 @@ f267_serve(f267_server_t *sv)
 			}
 
 			T_REQUIRE(sv->file >= 0);
-			sv->at = at;
+			sv->at = Q_min(at, 12);
 		}
 		else if (strcmp(req, "nextdl"))
 		{
@@ -1939,7 +1939,7 @@ TEST(download_wait_any_order)
 
 					i = sv.queue[sv.head++][0];
 					Q_strlcpy(data, (i < 0) ? "" : f267_files[i][1] + at, sizeof(data));
-					f267_answer((i < 0) ? -1 : (at + 3) * 100 / 12, data);
+					f267_answer((i < 0) ? -1 : Q_min(at + 3, 12) * 100 / 12, data);
 				}
 			}
 			else if (what < 24)
