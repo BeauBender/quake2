@@ -248,10 +248,12 @@ GetCustomValue(menulist_s *list)
 	return i;
 }
 
+static void VideoMenu_Init(void);
+
 static void
 ResetDefaults(void *unused)
 {
-	VID_MenuInit();
+	VideoMenu_Init();
 }
 
 #define CUSTOM_MODE_NAME "[Custom    ]"
@@ -584,10 +586,13 @@ ApplyList(menulist_s *list, viditem_t id)
 	}
 }
 
+static qboolean s_slider_waits;   /* a slider's value, written at once, that the renderer takes at its next start */
+static float s_mode_runs;         /* r_mode as the renderer started with it (VID_MenuInit) */
 static qboolean PresentationApply(void);
 static int GfxChosen(void);
-static void GfxSaveOnce(void);
-static qboolean GfxApply(int p);
+static void GfxSave(int p);
+static qboolean GfxApply(int p, qboolean again);
+static qboolean GfxReclaim(void);
 
 static void
 ApplyChanges(void *unused)
@@ -598,7 +603,7 @@ ApplyChanges(void *unused)
 
 	if (gfx >= 0)
 	{
-		GfxSaveOnce();
+		GfxSave(gfx);
 	}
 
 	/* Renderer */
@@ -623,17 +628,14 @@ ApplyChanges(void *unused)
 	else if (strcmp(s_mode_list.itemnames[s_mode_list.curvalue], AUTO_MODE_NAME) == 0)
 	{
 		Cvar_SetValue("r_mode", -2);
-		restart = true;
 	}
 	else if (strcmp(s_mode_list.itemnames[s_mode_list.curvalue], CUSTOM_MODE_NAME) == 0)
 	{
 		Cvar_SetValue("r_mode", -1);
-		restart = true;
 	}
 	else
 	{
 		Cvar_SetValue("r_mode", modes[s_mode_list.curvalue].modenum);
-		restart = true;
 	}
 
 	/* UI scaling */
@@ -666,6 +668,13 @@ ApplyChanges(void *unused)
 		{
 			Cvar_SetValue("r_mode", -2.0f);
 		}
+	}
+
+	/* the mode item asks for a restart at every "apply"; with a preset only when the renderer runs another mode, or
+	   when a slider waits for one (FIX444) */
+	if (!(s_mode_list.generic.flags & QMF_GRAYED) && (gfx < 0 || r_mode->value != s_mode_runs || s_slider_waits))
+	{
+		restart = true;
 	}
 
 	/* vertical sync */
@@ -736,13 +745,12 @@ ApplyChanges(void *unused)
 		}
 	}
 
-	/* anisotropic filtering */
+	/* anisotropic filtering: every renderer takes it in the next frame (FIX444) */
 	if (s_af_list.curvalue == 0)
 	{
 		if (gl_anisotropic->value != 0)
 		{
 			Cvar_SetValue("r_anisotropic", 0);
-			restart = true;
 		}
 	}
 	else
@@ -750,7 +758,6 @@ ApplyChanges(void *unused)
 		if (gl_anisotropic->value != pow(2, s_af_list.curvalue))
 		{
 			Cvar_SetValue("r_anisotropic", pow(2, s_af_list.curvalue));
-			restart = true;
 		}
 	}
 
@@ -783,7 +790,7 @@ ApplyChanges(void *unused)
 	}
 
 	/* the preset (TASK354) last, so its row is what stands; one restart below covers it */
-	if (gfx >= 0 && GfxApply(gfx))
+	if ((gfx >= 0) ? GfxApply(gfx, false) : GfxReclaim())
 	{
 		restart = true;
 	}
@@ -803,6 +810,7 @@ RestartNeededSDL3Msg(void *unused)
 	if (CurrentRenderer() == ref_gl1)
 	{
 		Menu_SetStatusBar(&s_opengl_menu, "apply required");
+		s_slider_waits = true;
 	}
 }
 
@@ -811,6 +819,7 @@ RestartNeededForAllMsg(void *unused)
 {
 	Menu_SetStatusBar(&s_opengl_menu, "apply required");
 	Menu_SetStatusBar(&s_ropts_menu, "apply required");
+	s_slider_waits = true;
 }
 
 /*
@@ -1120,7 +1129,7 @@ TuneMenu_Rules(void)
 			}
 		}
 		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
-		rule = (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
+		rule = (VidRules_TuneOverridden(i, s_built_renderer, available, pres) || over) ?
 			(vidrule_t){ 0, "set by the presentation" } :
 			abwhy ? (vidrule_t){ 0, abwhy } : /* TASK266: the B side alone reads the effects off, as AO's lists say */
 			VidRules_TuneItem(i, s_built_renderer, available, on);
@@ -2213,15 +2222,16 @@ OpenRTOptions(void *unused)
  * The graphics presets (TASK354, vidrules.h): the first item of the video
  * menu, Performance, Balanced, Quality or Custom, and the page of their
  * actions. A preset is written at apply, after every other item, so its
- * row stands; one vid_restart covers it, queued only when a value the
- * renderer reads at a restart changed. The player's own values are kept
- * (vid_preset_saved) before the first preset is written, and nothing is
- * written for a player who never chooses one.
+ * row stands; one vid_restart covers it, queued only when the renderer
+ * does not run a value it takes at a restart. The player's own values are
+ * kept (vid_preset_saved) before the first preset is written, and nothing
+ * is written for a player who never chooses one.
  */
 static menulist_s s_gfx_list;
 static menuaction_s s_gfx_action;
 static const char *s_gfx_names[VIDGFX_CUSTOM + 2];
 static int s_gfx_opened;   /* what the cvars matched when the menu opened */
+#define GFX_SAVELEN 544     /* vid_preset_saved: the preset's word and 512 of values */
 
 static menuframework_s s_gfx_menu;
 static menuaction_s s_gfx_restore;
@@ -2282,65 +2292,115 @@ GfxChosen(void)
 	return s_gfx_list.curvalue;
 }
 
-/* the player's own values, once: a save already there is not written over */
+/* the first word of the save: the preset the player applied last. It is there when nothing was the player's own, so
+   a later preset does not take this one's values for theirs (FIX444) */
+#define GFX_APPLIED "preset="
+
+/* before preset p is written: p, and the player's own values, those once, for the ones already kept stay */
 static void
-GfxSaveOnce(void)
+GfxSave(int p)
 {
 	const char *vals[32];
-	char text[512];
+	char kept[512], text[GFX_SAVELEN];
+	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
 	const int n = VidRules_GfxNum();
 
-	if (Cvar_VariableString(VIDGFX_SAVED_CVAR)[0] || n > 32)
+	if (n > 32)
 	{
 		return;
 	}
-	for (int i = 0; i < n; i++)
+	if (saved[0])
 	{
-		/* a value a server's line wrote is not the player's: left out, never brought back (FIX158) */
-		const char *c = VidRules_GfxRow(i)->cvar;
+		if (!strncmp(saved, GFX_APPLIED, strlen(GFX_APPLIED)))
+		{
+			saved += strcspn(saved, " ");
+			saved += strspn(saved, " ");
+		}
+		Q_strlcpy(kept, saved, sizeof(kept));
+	}
+	else
+	{
+		for (int i = 0; i < n; i++)
+		{
+			/* a value a server's line wrote is not the player's: left out, never brought back (FIX158) */
+			const char *c = VidRules_GfxRow(i)->cvar;
 
-		vals[i] = Cvar_ServerWrote(c) ? "" : Cvar_VariableString(c);
+			vals[i] = Cvar_ServerWrote(c) ? "" : Cvar_VariableString(c);
+		}
+		VidRules_GfxSaveText(vals, kept, sizeof(kept));   /* "" when it does not fit */
 	}
-	if (VidRules_GfxSaveText(vals, text, sizeof(text)) && text[0])
-	{
-		Cvar_Set(VIDGFX_SAVED_CVAR, text);   /* archived by M_Init, saved with the configuration */
-	}
+	Com_sprintf(text, sizeof(text), GFX_APPLIED "%d%s%s", p, kept[0] ? " " : "", kept);
+	Cvar_Set(VIDGFX_SAVED_CVAR, text);   /* archived by M_Init, saved with the configuration */
+}
+
+/* the preset the save names; -1 for none: a player can type any text there */
+static int
+GfxApplied(const char *saved)
+{
+	const size_t n = strlen(GFX_APPLIED);
+
+	return (!strncmp(saved, GFX_APPLIED, n) && saved[n] >= '0' && saved[n] < '0' + VIDGFX_COUNT &&
+		(!saved[n + 1] || saved[n + 1] == ' ')) ? saved[n] - '0' : -1;
+}
+
+static qboolean
+GfxSame(const char *have, const char *v)
+{
+	return have[0] && fabs(atof(have) - atof(v)) < 1e-4;
 }
 
 /* writes value v, the preset's or the player's own, to row i's cvar when it differs, or when a server wrote the
-   one there: it is the player's choice now, and saved (FIX426); true when a new value needs a restart */
+   one there: it is the player's choice now, and saved (FIX426). With again set, v was chosen before: only where the
+   number is there, and was there before the server wrote it, for else the player had left it (FIX444). True when
+   the renderer needs a restart for v: v is new, or was written after the renderer started (VID_MenuInit), whoever
+   wrote it (FIX444). A value put back to the one it started with counts too: it may have loaded files in between. */
 static qboolean
-GfxWrite(int i, const char *v)
+GfxWrite(int i, const char *v, qboolean again)
 {
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
-	qboolean same;
+	const cvar_t *var;
+	qboolean same, restart;
 
 	if (!r || !v)
 	{
 		return false;
 	}
-	same = Cvar_VariableString(r->cvar)[0] && fabs(Cvar_VariableValue(r->cvar) - atof(v)) < 1e-4;
-	if (same && !Cvar_ServerWrote(r->cvar))
+	var = Cvar_FindVar(r->cvar);
+	same = GfxSame(Cvar_VariableString(r->cvar), v);
+	if (again && !same)
 	{
 		return false;
 	}
-	Cvar_SetByPlayer(r->cvar, v);
-	return !same && r->restart != 0;
+	restart = r->restart && (!same || (var && var->modified));
+	if (!same || (Cvar_ServerWrote(r->cvar) && (!again || GfxSame(Cvar_ServerReplaced(r->cvar), v))))
+	{
+		Cvar_SetByPlayer(r->cvar, v);
+	}
+	return restart;
 }
 
 static qboolean
-GfxApply(int p)
+GfxApply(int p, qboolean again)
 {
 	qboolean restart = false;
 
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		if (GfxWrite(i, VidRules_GfxValue(p, i, GfxAvailable())))
+		if (GfxWrite(i, VidRules_GfxValue(p, i, GfxAvailable()), again))
 		{
 			restart = true;
 		}
 	}
 	return restart;
+}
+
+/* "apply" with no preset chosen: when the one in force is the one the player applied last, the values of it that a
+   server wrote again over the same number, in any spelling, are the player's (FIX444) */
+static qboolean
+GfxReclaim(void)
+{
+	return !(s_gfx_list.generic.flags & QMF_GRAYED) &&
+		GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR)) == s_gfx_opened && GfxApply(s_gfx_opened, true);
 }
 
 static void
@@ -2374,10 +2434,14 @@ static void
 GfxMenu_Rules(void)
 {
 	const int mask = MetalModeMask();
+	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
 
-	RTSetRule(&s_gfx_restore.generic, Cvar_VariableString(VIDGFX_SAVED_CVAR)[0] ?
-		(vidrule_t){ 1, "brings back your values from before" } :
-		(vidrule_t){ 0, "nothing saved: no preset applied yet" });
+	/* a save of the preset's word alone: not greyed, for the player's values are kept again once it is empty.
+	   A setting with no kept value stays at the preset's, which the next preset then keeps as the player's */
+	RTSetRule(&s_gfx_restore.generic, !saved[0] ? (vidrule_t){ 0, "nothing saved: no preset applied yet" } :
+		(!strncmp(saved, GFX_APPLIED, strlen(GFX_APPLIED)) && !strchr(saved, ' ')) ?
+		(vidrule_t){ 1, "none of yours kept: empties the save" } :
+		(vidrule_t){ 1, "brings back your values from before" });
 	if (!(mask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)))
 	{
 		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "no MetalFX scaler on this device" });
@@ -2401,7 +2465,7 @@ GfxMenu_Rules(void)
 static void
 GfxRestore(void *unused)
 {
-	char saved[512], v[VIDGFX_VALUELEN];
+	char saved[GFX_SAVELEN], v[VIDGFX_VALUELEN];
 	qboolean restart = false;
 
 	if (s_gfx_restore.generic.flags & QMF_GRAYED)
@@ -2412,7 +2476,7 @@ GfxRestore(void *unused)
 	Q_strlcpy(saved, Cvar_VariableString(VIDGFX_SAVED_CVAR), sizeof(saved));
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxWrite(i, v))
+		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxWrite(i, v, false))
 		{
 			restart = true;
 		}
@@ -2572,8 +2636,8 @@ OpenGfxActions(void *unused)
 	M_PushMenu(&s_gfx_menu);
 }
 
-void
-VID_MenuInit(void)
+static void
+VideoMenu_Init(void)
 {
 	/* 34: at the smallest virtual height, 240, the iOS page's 19 rows (190 units) are then clear of the
 	   banner above (its first row at 42 or below) and of the status bar below (its last above 232) */
@@ -3317,10 +3381,30 @@ VID_MenuInit(void)
  * VIDEO MENU
  */
 
+/* The renderer calls this as it starts (ri.Vid_MenuInit), once it registered its cvars and set its mode. A preset's
+   restart setting that is written from here on is not the one it runs (GfxWrite); no renderer reads the flag of one. */
+void
+VID_MenuInit(void)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const vidgfx_row_t *r = VidRules_GfxRow(i);
+		cvar_t *var = r->restart ? Cvar_FindVar(r->cvar) : NULL;
+
+		if (var)
+		{
+			var->modified = false;
+		}
+	}
+	s_slider_waits = false;
+	VideoMenu_Init();   /* registers r_mode */
+	s_mode_runs = r_mode->value;
+}
+
 void
 M_Menu_Video_f(void)
 {
-	VID_MenuInit();
+	VideoMenu_Init();
 	s_opengl_menu.draw = Default_MenuDraw;
 	s_opengl_menu.key  = Default_MenuKey;
 

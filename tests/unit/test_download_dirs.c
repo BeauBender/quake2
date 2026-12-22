@@ -1301,6 +1301,57 @@ TEST(download_wait_demo)
 	f267_end();
 }
 
+/* An answer that is cut off in its header reads as -1, "the server does not
+   have this file" (FIX1). It ends the connection before it counts as the
+   answer: the request is still out, the file open, what is held is held, the
+   precache is where it was, and nothing is asked for. Mutants: the check
+   taken out, put behind CL_DownloadAnswered or behind the look at -1. */
+TEST(download_cut_header)
+{
+	/* the size, the percentage, and how many of their 3 bytes came */
+	static const int cut[][3] = {{-1, 0, 0}, {-1, 0, 1}, {-1, 0, 2}, {3, 50, 2}};
+	static client_static_t was;
+	static client_state_t level;
+	static byte buf[8];
+	size_t i;
+
+	for (i = 0; i < sizeof(cut) / sizeof(cut[0]); i++)
+	{
+		int stage;
+
+		f267_start();
+		f267_level("f267/a.wav", "f267/b.wav");
+		f267_precache();
+		f267_answer(50, "abc");
+		T_EQ_STR(f267_requests(), "download " F267_A "|nextdl|");
+		T_REQUIRE((cls.download != NULL) && cls.downloadout && precache_check);
+		strcpy(cl.held_request, "configstrings 7 0");
+
+		SZ_Init(&net_message, buf, sizeof(buf));
+		MSG_WriteByte(&net_message, svc_download);
+		MSG_WriteShort(&net_message, cut[i][0]);
+		MSG_WriteByte(&net_message, cut[i][1]);
+		net_message.cursize = 1 + cut[i][2];
+		MSG_BeginReading(&net_message);
+
+		memcpy(&was, &cls, sizeof(was));
+		memcpy(&level, &cl, sizeof(level));
+		stage = precache_check;
+		T_EXPECT_DROP(CL_ParseServerMessage());
+
+		if (memcmp(&was, &cls, sizeof(was)) || memcmp(&level, &cl, sizeof(level)) ||
+			(precache_check != stage) || !strstr(t_console(), "truncated download header"))
+		{
+			t_fail(__FILE__, __LINE__, "size %d, %d of 3 bytes: the request is %s, the file %s, "
+				"precache_check %d, was %d, sent \"%s\", console:\n%s", cut[i][0], cut[i][2],
+				cls.downloadout ? "out" : "answered", cls.download ? "open" : "closed",
+				precache_check, stage, f267_requests(), t_console());
+		}
+
+		f267_end();
+	}
+}
+
 /* Row "a new name": it is asked for when the answer that is out has come,
    which goes to its own file; that one stays a half file, and is resumed
    when a precache asks for it. */

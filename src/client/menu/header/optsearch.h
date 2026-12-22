@@ -205,10 +205,15 @@ void OptSearch_Describe(const optsearch_t *s, const optcand_t *c, char *buf, siz
  * played, else why not (as CL_DownloadFilter refuses: "..", a leading
  * '.' or '/', ':', '\', and any character a console line could split on).
  */
+/* what a line with a server's bytes prints in place of any optimize command (FIX436; Cmd_AddPlayerCommand) */
+#define OPTIMIZE_SERVER_REFUSAL "optimize: refused from a server's or a demo's text\n"
 void Optimize_Init(void);
 void Optimize_Frame(void);
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
+/* CL_JobsEnd: quit, the game ends, so a run on puts back what it changed (timedemo, the B side) and says and saves
+   nothing; not quit, a vid_restart, which ends no run here (Optimize_Tick judges the renderer) */
+void Optimize_Shutdown(int quit);
 int Optimize_Running(void);
 /* TASK332: a run is on and the menu started it (Optimize_FromMenu): only its screen goes over the main menu */
 int Optimize_MenuRunning(void);
