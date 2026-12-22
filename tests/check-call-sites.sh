@@ -16,7 +16,8 @@
 #             its spaces, stands for any code without a brace. The body holds
 #             the text once ("i++;" is in "vi++;" too): with a second copy the
 #             row's mutants are not refused.
-# Adding a line to guard is adding a row; its mutants come from the row.
+# Adding a line to guard is adding a row at the end of the table, since the
+# hand-made mutants take the first row that fits; its mutants come from the row.
 #
 # Refused: an empty table; a row with a missing field; a row whose file or
 # function is gone, or whose function is defined twice; a body without the
