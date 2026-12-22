@@ -265,7 +265,7 @@ The software renderer made its window again for `r_vsync`, and in fullscreen cou
 
 ### Tests and their mutants
 
-`make test TEST_ARGS=vidapply` runs the real menu code: 15 tests, 14 red before the code they hold;
+`make test TEST_ARGS=vidapply` runs the real menu code: 16 tests, 15 red before the code they hold;
 `apply_and_preset_restart_once` holds what stays. Each mutant was built and run, and each is killed:
 
 - `each_item_under_each_renderer`: the brightness taken as at once for Metal; anisotropy taken as waiting; a restart at
@@ -282,6 +282,8 @@ The software renderer made its window again for `r_vsync`, and in fullscreen cou
 - `a_refused_value_is_put_back_and_said`, `a_restart_that_fails_is_undone_and_said`,
   `a_value_refused_at_once_is_put_back_and_said`: the value not put back; the other renderer not noticed; no message; a
   message shown into the game; no check of a value at once.
+- `preset_shown_after_a_mode_that_does_not_apply`: the pages not built again, so that the preset's item still says
+  "Custom"; the mode that was stepped to no longer shown.
 - `restart_keeps_the_choices_for_apply`: the choices not kept. `presentation_on_both_pages`: a mode that does not apply
   written; no close hook on the tuning page. `the_documents_say_the_rule`: a rule changed without its documents.
 - `tests/check-video-menu.sh`: `test_video_left` leaves with the real `menu.c` by Escape, a controller's B (which is what
@@ -303,7 +305,9 @@ A build with `-DYQ2_INPUT_PROBE`, a 640x480 window, the licensed data, keys by `
 
 Not shown: *presentation* in the app (greyed without ray tracing; unit tests only); an optimizer run started after a
 change of the brightness (unit tests only); OpenGL (it does not start here; unit tests only); a hosted game with a second
-player; fullscreen; that vertical sync changes the pace of the frames (the cvar and the call only).
+player; fullscreen; that vertical sync changes the pace of the frames (the cvar and the call only); the runs above are
+from before the review's corrections (a change undone, a server's old value, the page opened again, the optimizer),
+which only the unit tests show.
 
 Open, iOS and a Mac with ray tracing: start as `docs/runbook/TASK364.md` says with this script, and count the
 "refresher initialization" lines after each mark. It must give one after `leave`, none after `at once`, and

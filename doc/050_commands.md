@@ -231,10 +231,10 @@ original clients (Vanilla Quake II) commands are still in place.
   each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
   the result is the player's own `rt_preset load <name>`, and
   `rt_preset load before-optimize` undoes that. `cancel`, or a play that
-  fails (the renderer changed or restarted, a disconnect before the
-  demo's end, a demo that ends with no frame drawn or is gone, `timedemo`
-  reset, the time cap), stops the run and puts back the B side and A/B
-  state from before it; after a trial, the report then ends with the best
+  fails (the renderer changed or restarted once the run has counted its
+  first frame, a disconnect before the demo's end, a demo that ends with no
+  frame drawn or is gone, `timedemo` reset, the time cap), stops the run and
+  puts back the B side and A/B state from before it; after a trial, the report then ends with the best
   result so far, its limit and what it gave up. `report` prints the last
   report again, the player's settings' line first; `undo` puts back the B side and A/B state from before the
   last run. Refused under another renderer, with a run on, for the name
