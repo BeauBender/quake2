@@ -141,6 +141,9 @@ t450_load_child(void *arg)
 
 	if (Com_ServerState() == T450_RUNS)
 	{
+		/* whether a pointer of another process ends the game
+		   depends on where the entities are */
+		T_CHECK(ge->edicts[1].client->chase_target == NULL);
 		t450_play();
 		printf("t450 played\n");
 	}
@@ -253,14 +256,15 @@ t450_class(const char *name)
 static void
 t450_change(const char *file, int at, int value)
 {
+	const int whole = t450_int(at);
 	FILE *f;
 
-	t450_int(at);
 	T_REQUIRE(SV_CopySaveGame("t450ok", "t450bad"));
-	f = fopen(t450_path("t450bad", file), "r+b");
+	f = fopen(t450_path("t450bad", file), "wb");
 	T_REQUIRE(f != NULL);
-	fseek(f, at, SEEK_SET);
-	T_CHECK(fwrite(&value, sizeof(value), 1, f) == 1);
+	memcpy(t450_buf + at, &value, sizeof(value));
+	T_CHECK(fwrite(t450_buf, t450_size, 1, f) == 1);
+	memcpy(t450_buf + at, &whole, sizeof(whole));
 	fclose(f);
 }
 
@@ -332,8 +336,8 @@ TEST(savegame_changed_value_refused)
 		{"coop weapon", T450_CLIENT(resp.coop_respawn.weapon), -1, NULL},
 		{"chase_target", T450_CLIENT(chase_target), 0x1000, NULL},
 	};
-	const int lvl = sizeof(int);
-	int i, first, second;
+	const int lvl = sizeof(int), two = 2;
+	int i, first, second, last;
 
 	t450_save();
 	t450_read("game.ssv");
@@ -391,9 +395,19 @@ TEST(savegame_changed_value_refused)
 
 	first = t450_next(0);
 	second = t450_next(first);
+
+	for (last = second; t450_int(t450_next(last)) != -1; )
+	{
+		last = t450_next(last);
+	}
+
 	SAV("no world", first, -1, "entity number");
-	SAV("no world", first, 1, "entity number");
 	SAV("an entity twice", t450_next(second), t450_int(second), "entity number");
-	SAV("entity number", second, 1024, "entity number");
+	SAV("entity number", last, 1024, "entity number");
+
+	/* the player as entity 2, which nobody plays, so that 1 is free */
+	T_REQUIRE(t450_int(t450_next(second)) > two);
+	memcpy(t450_buf + second, &two, sizeof(two));
+	SAV("no world", first, 1, "entity number");
 #undef SAV
 }
