@@ -1257,8 +1257,8 @@ t_lock_tokens() {
 		wait_gone 10 "${_ip#*:}" || bad "tokens: the $_kind-token waiter did not give up"
 		_st=0
 		collect "${_ip#*:}" || _st=$?
-		[ ! -s "${E:?}/int.$_kind.out" ] || bad "tokens: a $_kind token ran its command under someone else's lock"
 		[ "$_st" -eq 75 ] || bad "tokens: a $_kind token: wanted exit 75, got $_st"
+		[ ! -s "${E:?}/int.$_kind.out" ] || bad "tokens: a $_kind token ran its command under someone else's lock"
 		grep -q 'waiting for the lock (needs cpu) held by holder-h (pid ' "${E:?}/int.$_kind.err" || bad "tokens: the $_kind-token waiter did not name the holder: $(cat "${E:?}/int.$_kind.err")"
 		grep -q '^grant: the wait bound passed$' "${E:?}/int.$_kind.err" || bad "tokens: the $_kind-token waiter did not say its wait ran out"
 	done
@@ -1301,6 +1301,18 @@ t_lock_tokens() {
 	_st=0
 	B lock run 'bad label' -- true 2> /dev/null || _st=$?
 	[ "$_st" -eq 2 ] || bad "tokens: a label with a space was not refused"
+	# A forged token beside an older tree's live holder (old_hold) is not
+	# that holder's own: the caller waits and gives up (FIX301,
+	# bridge-any-token; beside a hold of this tree the grant's queue stops
+	# it whatever that test says). It goes with the bridge.
+	mkdir "${E:?}/state/lock"
+	old_hold ''
+	start env BENCH_LOCK_TOKEN=0123456789abcdef BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run intruder -- echo ran > "${E:?}/int.older.out" 2> "${E:?}/int.older.err"
+	_st=0
+	if ended 30 "$BG"; then collect "$BG" || _st=$?; fi
+	rm -rf "${E:?}/state/lock"
+	[ ! -s "${E:?}/int.older.out" ] || bad "tokens: a forged token ran its command under an older tree's lock"
+	[ "$_st" -eq 75 ] || bad "tokens: a forged token beside an older tree's holder: wanted exit 75, got $_st: $(tr '\n' '|' < "${E:?}/int.older.err")"
 	[ "$fails" -eq 0 ]
 }
 
