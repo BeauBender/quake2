@@ -3,9 +3,11 @@
 Status: accepted. The owner approved the policy on 2026-12-20 (TASK355,
 #1440). The bound of the wait in decision 3 and the rule of decision 4 were
 set in that card on 2026-12-21.
-Amends [record 0008](0008-apple-platforms-only.md) on one point: Cppcheck is
-no longer a job of `codeql.yml` but the workflow `cppcheck.yml`, still on a
-Linux runner. The rule for releases is a card of its own.
+Amends [record 0008](0008-apple-platforms-only.md) in two of its decisions. In
+decision 2, a pull request no longer runs CodeQL, and Cppcheck is no longer a
+job of `codeql.yml` but the workflow `cppcheck.yml`, still on a Linux runner.
+In decision 3, CodeQL no longer triggers on a push to `main`: it runs nightly
+only. The rule for releases is a card of its own.
 
 ## Context
 
@@ -49,7 +51,7 @@ runner.
    macOS jobs are skipped. If it was cancelled or has not ended, that commit
    must have been tested in the same way, and so on back. Anything else runs
    them all: a push run that failed or does not exist, a change that no run
-   tested, an error, or more than 4 runs to look at. The job makes at most 30
+   tested, an error, or more than 4 runs to look at. The job makes at most 31
    API calls, and 9 for the usual push.
 5. **CodeQL runs nightly only,** both analyses, on `main`'s tip. The nightly
    run of `macos.yml` stays the one that runs every check and every mutant.
@@ -129,11 +131,16 @@ there; on `main` no context is required.
   lands on.
 - That happens by the next complete nightly run, normally within about a day,
   but not always: of the twelve scheduled runs of `macos.yml` up to
-  2026-12-21, two started more than 27 hours after the one before, and three
-  lost jobs that no runner took. `ci-capacity-rerun.yml` runs such a
+  2026-12-21, two started more than 27 hours after the one before. On their
+  first attempts, four lost jobs that no runner took (12-16, 12-17, 12-18 and
+  12-21), and two more (12-13 and 12-20) ended red on a check.
+  `ci-capacity-rerun.yml` runs such a
   `macos.yml` run again, but not a CodeQL run. TASK356 (#1441) will keep a tree
   that the nightly run has not verified from being released. Until it lands,
   nothing does.
+- Nobody can start the whole suite or CodeQL on the tip of `main` by hand: a
+  re-run of a push run that skipped the macOS jobs asks `same_tree` again and
+  gets the same answer, so the next complete run is the nightly one.
 - The full suite starts after the merge gate, or after 60 minutes, instead of
   beside the gate, so a lane waits longer from its last push to its merge.
 - A lane whose queue pushes no ref loses up to 60 minutes on each push that is

@@ -69,7 +69,8 @@
 #     the selector, its lists (but for added lines, above) and .github/, and
 #     on any doubt.
 # Accepted risk: a guard that rotted with no edit to a file its mutants read
-# is caught by the nightly run, within a day, not before the merge.
+# is caught by the next complete nightly run, normally within about a day,
+# not before the merge.
 
 ios check-ios.sh
 

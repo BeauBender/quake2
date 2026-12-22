@@ -48,7 +48,7 @@ jobs:
     # on a pull request, so no pull request can have run=false.
     if: github.event_name == 'push'
     runs-on: ubuntu-latest # builds nothing (record 0008)
-    # at most 30 calls, each bounded by CI_SAME_TREE_TIMEOUT
+    # at most 31 calls, each bounded by CI_SAME_TREE_TIMEOUT
     timeout-minutes: 10
     permissions:
       # actions/checkout and the commits; the runs, their jobs and their

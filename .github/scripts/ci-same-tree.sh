@@ -31,7 +31,7 @@
 # after (macos.yml, quake2-macos-<sha>).
 #
 # REST only: one page of at most 100 pull request runs, at most 4 runs looked
-# at, over all commits, so at most 4 commits and 30 calls, each bounded by
+# at, over all commits, so at most 4 commits and 31 calls, each bounded by
 # CI_SAME_TREE_TIMEOUT seconds (default 15). The usual push takes 9.
 #
 # Needs bash, gh (GH_TOKEN, GH_REPO), grep and timeout(1); a missing
