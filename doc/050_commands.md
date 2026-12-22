@@ -13,8 +13,12 @@ them, but for a few that only the player may give: [import_md5](#import_md5),
 `vid_preset_saved`. The refusal is one line in the console, and nothing
 changes. An alias, a key or a cvar's value that a server wrote counts as the
 server's text when the player uses it; the player's own console, keys,
-aliases, config files and menus have none of these limits. The decision for
-every command, with the reason, is in
+aliases, config files and menus are not refused in this way (`import_md5` and
+`upscale_textures` have further limits, given there). One exception: a key
+that the client reads while a server's or a demo's line still runs, as during
+the `precache` that loads a level's sounds, counts as that line's. It is
+refused, and works when it is pressed again. The list of these commands, and
+of those a server may run with what each of them does, is in
 `tests/baselines/player-only-commands.txt` in the source.
 
 
