@@ -151,6 +151,9 @@ dd_home(const char *name)
 	is_portable = false;
 	Sys_ForgetHomeDir();
 	T_CHECK(Sys_GetHomeDir() != NULL);
+
+	/* the client's value; the suite runs as a dedicated server */
+	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
 }
 
 /* A start: the filesystem as FS_InitFilesystem leaves it with dir as the
@@ -398,7 +401,7 @@ left_out_child(void *arg)
 	T_CHECK(!FS_FindGameData(true));
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
 
-	/* the client as a dedicated server (the suite's cvar is 1) */
+	/* the client as a dedicated server */
 	Cvar_FullSet("dedicated", "1", CVAR_NOSET);
 	T_CHECK(!FS_FindGameData(false));
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
@@ -442,7 +445,6 @@ unusable_child(void *arg)
 	(void)arg;
 	COM_InitArgv(1, one);
 	dd_home("unusable");
-	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
 
 	/* loose files, and a pak1, but no pak0 */
 	t_write_file("dd/nopak/baseq2/pics/colormap.pcx", "loose", 5);
@@ -498,7 +500,6 @@ broken_neighbour_child(void *arg)
 {
 	(void)arg;
 	dd_home("neighbour");
-	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
 	dd_pak("dd/neighbour_data/baseq2/pak0.pak", "pics/colormap.pcx", "good");
 	t_write_file("dd/neighbour_data/baseq2/pak1.pak", "junk", 4);
 	T_CHECK(FS_WriteDataDir(dd_path("dd/neighbour_data")));
@@ -532,7 +533,6 @@ ask_child(void *arg)
 
 	(void)arg;
 	dd_home("ask");
-	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
 	dd_pak("dd/chosen/baseq2/pak0.pak", "pics/colormap.pcx", "chosen");
 	t_write_file("dd/nodata/readme.txt", "x", 1);
 
@@ -600,7 +600,7 @@ server_child(void *arg)
 	home[strlen(home) - 1] = '\0';
 	Q_strlcpy(parent, home, sizeof(parent));
 	slash = strrchr(parent, '/');
-	*slash = '\0';
+	*slash = '\0'; /* slash + 1 is the home directory's name */
 
 	/* a game directory cannot take the file's name before it is there */
 	dd_start(parent);
@@ -643,6 +643,21 @@ server_child(void *arg)
 		Cbuf_AddServerText(line);
 		Cbuf_Execute();
 	}
+
+	/* one directory further up, as "/" is for an app that was opened with
+	   a double click: game "Users", exec "<name>/.yq2/datadir.path" */
+	Q_strlcpy(home, slash + 1, sizeof(home));
+	slash = strrchr(parent, '/');
+	*slash = '\0';
+	FS_BuildGameSpecificSearchPath("");
+	dd_start(parent);
+	Com_sprintf(line, sizeof(line), "set game %s\n", slash + 1);
+	Cbuf_AddServerText(line);
+	Cbuf_Execute();
+	Com_sprintf(line, sizeof(line), "%s/other.cfg", home);
+	T_EQ_STR(dd_load(line), "echo other\n");
+	Com_sprintf(line, sizeof(line), "%s/%s", home, DATADIR_FILE);
+	T_EQ_STR(dd_load(line), "<missing>");
 
 	T_EQ_STR(dd_remembered(), "echo leaked\n");
 }

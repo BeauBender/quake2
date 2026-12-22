@@ -842,10 +842,20 @@ Sys_MissingDataMessage(const char *dir, char *out, size_t len)
 		"folder of Quake II into the Documents/baseq2 folder of this "
 		"app with simctl, then start the game again.");
 #else
-	Com_sprintf(out, len,
-		"Quake II needs its game data. Copy pak0.pak from the baseq2 "
-		"folder of Quake II into Files > On My iPhone (or iPad) > "
-		"Quake II > baseq2, then start the game again.");
+	if (sys_sandbox_home)
+	{
+		Com_sprintf(out, len,
+			"Quake II needs its game data. Copy pak0.pak from the baseq2 "
+			"folder of Quake II into Files > On My iPhone (or iPad) > "
+			"Quake II > baseq2, then start the game again.");
+	}
+	else
+	{
+		/* macOS, where the player chooses a folder (VID_AskDataDir). */
+		Com_sprintf(out, len,
+			"Quake II needs its game data: the file pak0.pak in a folder "
+			"named baseq2. Choose the folder that baseq2 is in.");
+	}
 #endif
 
 	if (Sys_PakCaseMismatch(dir, wrong, sizeof(wrong)))

@@ -34,6 +34,10 @@
 #include <unistd.h>
 #endif
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 #include "header/common.h"
 #include "header/glob.h"
 
@@ -42,6 +46,13 @@
 #define MAX_HANDLES 512
 #define MAX_MODS 32
 #define MAX_PAKS 100
+
+/* The folder the player chose for the game data (TASK361): the macOS
+   client, and the unit tests, which build no client. */
+#if defined(YQ2_UNIT_TESTS) || \
+	(!defined(DEDICATED_ONLY) && defined(TARGET_OS_OSX) && TARGET_OS_OSX)
+#define FS_CHOSEN_DATADIR
+#endif
 
 #ifdef SYSTEMWIDE
  #ifndef SYSTEMDIR
@@ -106,6 +117,12 @@ fsSearchPath_t *fs_baseSearchPaths = NULL;
 /* FS_InitFilesystem has returned: from now on a game directory that
    cannot be made is a message, no longer the end of the engine (FIX266) */
 static qboolean fs_started = false;
+
+/* The first raw path is the folder the player chose (TASK361). */
+static qboolean fs_chosenDataDir = false;
+
+/* That folder is being tried: a broken pak is left out, not fatal. */
+static qboolean fs_tryingDataDir = false;
 
 /* Pack formats / suffixes. */
 fsPackTypes_t fs_packtypes[] = {
@@ -745,6 +762,19 @@ FS_FOpenFile(const char *rawname, fileHandle_t *f, qboolean gamedir_only)
 		return -1;
 	}
 
+#ifdef FS_CHOSEN_DATADIR
+	/* The remembered data folder is the player's: it lies in no game
+	   directory, but a server's `game` can name a directory above it. */
+	{
+		const char *base = strrchr(name, '/');
+
+		if (Q_stricmp(base ? base + 1 : name, DATADIR_FILE) == 0)
+		{
+			return -1;
+		}
+	}
+#endif
+
 	// handle->name holds MAX_QPATH bytes and is what gets joined onto the
 	// search paths. A longer name is truncated there, after the check
 	// above, and could never match a pak entry or a real asset anyway.
@@ -1161,6 +1191,22 @@ FS_PakNameTerminated(const char *name, size_t fieldSize)
  * reported on the console, its handle closed, and NULL returned so the
  * caller skips it.
  */
+/*
+ * A file with the name of a pak that is none ends the engine, except in
+ * the folder the player chose: that would end every later start as well.
+ */
+static void
+FS_PakBroken(const char *packPath, const char *what)
+{
+	if (fs_tryingDataDir)
+	{
+		Com_Printf("FS_LoadPAK: '%s' %s, skipped\n", packPath, what);
+		return;
+	}
+
+	Com_Error(ERR_FATAL, "FS_LoadPAK: '%s' %s", packPath, what);
+}
+
 static fsPack_t *
 FS_LoadPAK(const char *packPath)
 {
@@ -1183,15 +1229,14 @@ FS_LoadPAK(const char *packPath)
 	if (fread(&header, 1, sizeof(dpackheader_t), handle) != sizeof(dpackheader_t))
 	{
 		fclose(handle);
-		Com_Error(ERR_FATAL, "%s: '%s' is too short.",
-			__func__, packPath);
+		FS_PakBroken(packPath, "is too short.");
 		return NULL;
 	}
 
 	if (LittleLong(header.ident) != IDPAKHEADER)
 	{
 		fclose(handle);
-		Com_Error(ERR_FATAL, "%s: '%s' is not a pack file", __func__, packPath);
+		FS_PakBroken(packPath, "is not a pack file");
 		return NULL;
 	}
 
@@ -1203,8 +1248,7 @@ FS_LoadPAK(const char *packPath)
 	if ((numFiles == 0) || (header.dirlen < 0) || (header.dirofs < 0))
 	{
 		fclose(handle);
-		Com_Error(ERR_FATAL, "%s: '%s' is too short.",
-			__func__, packPath);
+		FS_PakBroken(packPath, "is too short.");
 		return NULL;
 	}
 
@@ -2111,6 +2155,14 @@ FS_GameDirValid(const char *name)
 		}
 	}
 
+#ifdef FS_CHOSEN_DATADIR
+	/* a directory of that name would keep the choice from being saved */
+	if (Q_stricmp(name, DATADIR_FILE) == 0)
+	{
+		return false;
+	}
+#endif
+
 	return true;
 }
 
@@ -2173,7 +2225,16 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 
 		// fs_gamedir must be reset to the last
 		// dir of the generic search path.
-		Com_sprintf(path, sizeof(path), "%s/%s", fs_rawPath->path, BASEDIRNAME);
+		search = fs_rawPath;
+
+		/* Never the folder the player chose: nothing is written
+		   there. The last raw path is the home directory. */
+		while (fs_chosenDataDir && search->next != NULL)
+		{
+			search = search->next;
+		}
+
+		Com_sprintf(path, sizeof(path), "%s/%s", search->path, BASEDIRNAME);
 		Q_strlcpy(fs_gamedir, path, sizeof(fs_gamedir));
 	} else {
 		Cvar_FullSet("gamedir", dir, CVAR_SERVERINFO | CVAR_NOSET);
@@ -2354,18 +2415,254 @@ FS_BuildRawPath(void)
 	}
 }
 
-/* The macOS client, and the unit tests, which build no client. */
-#if defined(YQ2_UNIT_TESTS) || \
-	(!defined(DEDICATED_ONLY) && defined(TARGET_OS_OSX) && TARGET_OS_OSX)
-#define FS_CHOSEN_DATADIR
-#endif
+// --------
 
 #ifdef FS_CHOSEN_DATADIR
-qboolean FS_ReadDataDir(char *dir, size_t len) { return false; }
-qboolean FS_WriteDataDir(const char *dir) { return false; }
-qboolean FS_FindGameData(qboolean given) { return false; }
-qboolean FS_AskGameData(fsAskDataDir_t ask) { return false; }
+
+/*
+ * The game data folder a player chose (TASK361). It is remembered in one
+ * file, DATADIR_FILE in the home directory, beside the game directories
+ * and in none of them: one line with the absolute path. It is used only
+ * when no other place has the data.
+ */
+
+/* Only an absolute path without control characters is taken. */
+static qboolean
+FS_DataDirValid(const char *dir)
+{
+	const unsigned char *c;
+
+	if (dir[0] != '/')
+	{
+		return false;
+	}
+
+	for (c = (const unsigned char *)dir; *c; c++)
+	{
+		if (*c < ' ' || *c == 0x7f)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/* The path of DATADIR_FILE. False without a home directory. */
+static qboolean
+FS_DataDirFile(char *path, size_t len)
+{
+	const char *home = Sys_GetHomeDir();
+	int n;
+
+	if (home == NULL)
+	{
+		return false;
+	}
+
+	n = snprintf(path, len, "%s%s", home, DATADIR_FILE);
+
+	return n > 0 && (size_t)n < len;
+}
+
+/*
+ * Reads the remembered folder. False when there is none, or when the file
+ * holds anything but one valid path that fits in dir; nothing is cut.
+ */
+qboolean
+FS_ReadDataDir(char *dir, size_t len)
+{
+	char path[MAX_OSPATH];
+	char text[MAX_OSPATH + 1]; /* the longest path and its newline, and one */
+	size_t n;
+	FILE *f;
+
+	if (!FS_DataDirFile(path, sizeof(path)) || (f = Q_fopen(path, "rb")) == NULL)
+	{
+		return false;
+	}
+
+	n = fread(text, 1, sizeof(text), f);
+
+	if (ferror(f) || n == sizeof(text))
+	{
+		n = 0;
+	}
+
+	fclose(f);
+
+	if (n > 0 && text[n - 1] == '\n')
+	{
+		n--;
+	}
+
+	if (n == 0 || n >= len || memchr(text, '\0', n) != NULL)
+	{
+		return false;
+	}
+
+	memcpy(dir, text, n);
+	dir[n] = '\0';
+
+	return FS_DataDirValid(dir);
+}
+
+/* Remembers dir. False, and no half written file, when it cannot. */
+qboolean
+FS_WriteDataDir(const char *dir)
+{
+	char path[MAX_OSPATH];
+	qboolean ok;
+	FILE *f;
+
+	if (!FS_DataDirValid(dir) || strlen(dir) >= MAX_OSPATH ||
+		!FS_DataDirFile(path, sizeof(path)) || (f = Q_fopen(path, "wb")) == NULL)
+	{
+		return false;
+	}
+
+	ok = fprintf(f, "%s\n", dir) > 0;
+
+	if (fclose(f) != 0 || !ok)
+	{
+		Sys_Remove(path);
+		return false;
+	}
+
+	return true;
+}
+
+static qboolean
+FS_HasGameData(void)
+{
+	return FS_FileExists("pics/colormap.pcx");
+}
+
+static void
+FS_RebuildGenericSearchPath(void)
+{
+	fs_searchPaths = FS_FreeSearchPaths(fs_searchPaths, NULL);
+	fs_baseSearchPaths = NULL;
+	FS_BuildGenericSearchPath();
+}
+
+/*
+ * Puts dir on the search path, behind every other directory, when it holds
+ * a readable baseq2/pak0.pak and the game's data is found with it. Else the
+ * search path is what it was.
+ */
+static qboolean
+FS_UseDataDir(const char *dir)
+{
+	fsRawPath_t *before = fs_rawPath;
+	char pak[MAX_OSPATH];
+	qboolean found;
+	FILE *f;
+	int n;
+
+	n = snprintf(pak, sizeof(pak), "%s/%s/pak0.pak", dir, BASEDIRNAME);
+
+	if (!FS_DataDirValid(dir) || n < 0 || (size_t)n >= sizeof(pak) ||
+		!Sys_IsFile(pak) || (f = Q_fopen(pak, "rb")) == NULL)
+	{
+		return false;
+	}
+
+	fclose(f);
+
+	fs_tryingDataDir = true;
+	FS_AddDirToRawPath(dir, false, false);
+	FS_RebuildGenericSearchPath();
+	found = FS_HasGameData();
+
+	if (found)
+	{
+		/* not when it was on the list before, as the home directory is */
+		fs_chosenDataDir = (fs_rawPath != before);
+	}
+	else
+	{
+		fs_rawPath = FS_FreeRawPaths(fs_rawPath, before);
+		FS_RebuildGenericSearchPath();
+	}
+
+	fs_tryingDataDir = false;
+
+	return found;
+}
+
+/*
+ * Called once the search path is built. A start that has the game's data is
+ * left as it is, and so is one that never uses the remembered folder: with
+ * a data directory on the command line (given), -portable, or a dedicated
+ * server. Else the remembered folder is tried. Returns true when the data
+ * is still missing and the player may be asked for it: not when the start
+ * has arguments, which a double click never passes.
+ */
+qboolean
+FS_FindGameData(qboolean given)
+{
+	char dir[MAX_OSPATH];
+
+	if (given || is_portable || Cvar_VariableValue("dedicated") || FS_HasGameData())
+	{
+		return false;
+	}
+
+	if (FS_ReadDataDir(dir, sizeof(dir)))
+	{
+		if (FS_UseDataDir(dir))
+		{
+			Com_Printf("Using the game data in '%s', the folder chosen before.\n", dir);
+			return false;
+		}
+
+		Com_Printf("The game data is not in '%s', the folder chosen before.\n", dir);
+	}
+
+	return COM_Argc() == 1;
+}
+
+/*
+ * Asks for the folder until one with the data is chosen, which is then used
+ * and remembered. False when the player declines.
+ */
+qboolean
+FS_AskGameData(fsAskDataDir_t ask)
+{
+	char dir[MAX_OSPATH];
+	char text[1024];
+
+	Sys_MissingDataMessage(NULL, text, sizeof(text));
+	Com_Printf("%s\n", text);
+
+	while (ask(text, dir, sizeof(dir)))
+	{
+		if (FS_UseDataDir(dir))
+		{
+			Com_Printf("Using the game data in '%s'.\n", dir);
+
+			if (!FS_WriteDataDir(dir))
+			{
+				Com_Printf("The folder could not be saved for the next start.\n");
+			}
+
+			return true;
+		}
+
+		Com_Printf("The game data is not in '%s'.\n", dir);
+	}
+
+	return false;
+}
+
+#ifndef DEDICATED_ONLY
+// src/client/vid/vid.c
+qboolean VID_OpenedByFinder(void);
+qboolean VID_AskDataDir(const char *text, char *dir, size_t len);
 #endif
+
+#endif // FS_CHOSEN_DATADIR
 
 // --------
 
@@ -2383,6 +2680,11 @@ FS_InitFilesystem(void)
 	fs_gamedirvar = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
 	fs_debug = Cvar_Get("fs_debug", "0", 0);
 
+#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY)
+	/* -datadir or basedir on the command line */
+	const qboolean given = datadir[0] != '\0' || strcmp(fs_basedir->string, ".") != 0;
+#endif
+
 	// Deprecation warning, can be removed at a later time.
 	if (strcmp(fs_basedir->string, ".") != 0)
 	{
@@ -2397,6 +2699,16 @@ FS_InitFilesystem(void)
 	// Build search path
 	FS_BuildRawPath();
 	FS_BuildGenericSearchPath();
+
+#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY)
+	if (FS_FindGameData(given) && VID_OpenedByFinder() &&
+		!FS_AskGameData(VID_AskDataDir))
+	{
+		/* The player declined. Not Sys_Quit: it writes the console
+		   history, which is not read yet, and would empty it. */
+		exit(0);
+	}
+#endif
 
 	if (fs_gamedirvar->string[0] != '\0')
 	{
@@ -2425,4 +2737,5 @@ FS_ShutdownFilesystem(void)
 
 	fs_baseSearchPaths = NULL;
 	fs_started = false;
+	fs_chosenDataDir = false;
 }
