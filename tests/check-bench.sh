@@ -35,7 +35,8 @@
 #     outside-repository guard (a relative path, a . or .. segment, a git
 #     ceiling, a failing git; a host without git uses the .git walk); a
 #     baseline put under lock run --quiet whose run was not quiet stores
-#     nothing (the refusal case); the bridge to an older tree's mkdir lock
+#     nothing (the refusal case); a stranger's drift waits for another
+#     hold's timing (FIX301); the bridge to an older tree's mkdir lock
 #     (t_lock_bridge, t_lock_bridge_zero, t_lock_bridge_status,
 #     t_lock_bridge_log; FIX324: lock status shows <state>/lock's older
 #     holder, with the recorded commands that may still run and no rm -rf
@@ -99,7 +100,8 @@
 # test it targets: the records' rules (the release keeping its
 # records directory, a record's written= ignored or not written, a start
 # time or written= in the local zone), the lock on the grant (a caller's
-# GRANT_TOKEN kept, a pass-through taken as a hold, --quiet without
+# GRANT_TOKEN kept, any token taken as the older holder's own, every caller
+# taken as covered (FIX301), a pass-through taken as a hold, --quiet without
 # timing, BENCH_LOCK_CPU not passed, a bad --needs word passed on, the
 # status label read from its last match, the waiting line or a lock.log
 # row not written, the grant's --dir ending in /, not_quiet that says
