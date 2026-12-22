@@ -80,6 +80,14 @@
 #     name (%s) in it that M_NameFitsCommand did not pass before, in the same
 #     function: a map or a mod whose name would be a second command (FIX435).
 #
+#  8. a function outside src/common/cvar.c writes a cvar (Cvar_Set, _ForceSet,
+#     _FullSet, _SetByPlayer, _SetByServer, _SetBack, Cbuf_SetCvarHeld) with a
+#     value that is no literal, no choice of two and no va() of one number,
+#     and no "write" line of the baseline says whose that value is, or the
+#     line counts fewer or more of them (FIX454). A value that a server wrote
+#     must not count as the player's after it. The check holds the list; that
+#     what a line says is true is the reviewer's and the unit tests'.
+#
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
 # the check to pass again (the revert proof). Four harmless ones must pass: a
@@ -109,6 +117,7 @@ trap 'exit 1' INT TERM
 #   calls FILE FN T1 T2 ...      the functions of FILE it calls
 #   reg FILE KIND NAME HANDLER   a Cmd_AddCommand, Cmd_AddPlayerCommand or
 #                                Cmd_AddFunction line
+#   set FILE FN N                it writes a cvar N times with no constant (8)
 #   ferr FILE LINE MESSAGE       a registration it cannot read
 extract_awk='
 function strip(line,    n, i, c, d, q, code) {
@@ -192,9 +201,15 @@ function openread(after, skip,    n, i, c, d, q, depth, fl, k) {
 	}
 	return 0
 }
+# is the second argument of a cvar write a constant or one number
+function constant(after) {
+	sub(/^[^,]*,[ \t]*/, "", after)
+	return (after ~ /^("[^"]*"|va\("%[id]",[^"]*\)|[^,"]*[?] "[^"]*" : "[^"]*")[ \t]*[,)]/)
+}
 function flush(    f, n, a, i, out) {
 	for (f in isdef) {
 		print "def " file " " f
+		if (f in sets) { print "set " file " " f " " sets[f] }
 		if (f in wr) { print "wr " file " " f " " wr[f] }
 		n = split(calls[f], a, " "); out = ""
 		for (i = 1; i <= n; i++) {
@@ -204,7 +219,7 @@ function flush(    f, n, a, i, out) {
 		}
 		if (out != "") { print "calls " file " " f out }
 	}
-	split("", isdef); split("", calls); split("", wr)
+	split("", isdef); split("", calls); split("", wr); split("", sets)
 }
 FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; file = FILENAME }
 {
@@ -237,6 +252,8 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 				if (!readmode(after)) { wr[owner] = t }
 			} else if (t == "open" || t == "openat") {
 				if (!openread(after, (t == "open") ? 1 : 2)) { wr[owner] = t }
+			} else if (t ~ /^(Cvar_(Set|ForceSet|FullSet|SetByPlayer|SetByServer|SetBack)|Cbuf_SetCvarHeld)$/) {
+				if (code ~ /^[ \t]/ && file != "src/common/cvar.c" && !constant(after)) { sets[owner]++ }
 			}
 			calls[owner] = calls[owner] " " t
 			rest = after
@@ -525,10 +542,11 @@ scanread() {
 # prints why; FACTS are the writer facts of ROOT, SCANDIR its scan
 check() {
 	scanread "$4" > "${tmpd:?}/found"
-	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v '^open ' | sort -u > "${tmpd:?}/want"
+	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v -E '^(open|write) ' | sort -u > "${tmpd:?}/want"
 	rc=0
 
-	# 5: every command has one line, and a writer that is open says so
+	# 5: every command has one line, and a writer that is open says so; 8: every
+	# write of a cvar with a value from elsewhere has one that says whose it is
 	writers "$3" > "${tmpd:?}/wfound"
 	grep '^error ' "${tmpd:?}/wfound" && rc=1
 	awk '
@@ -544,8 +562,17 @@ check() {
 		FILENAME == ARGV[3] && $1 == "writer" && $2 == "plain" && ($3 in open) && open[$3] != "writes" {
 			say("writes the environment or a file, and its line does not start with that: " $3 " (" $4 ")")
 		}
+		FILENAME == ARGV[1] && $1 == "write" {
+			if (NF < 5) { say("write line that does not say whose the value is: " $3) }
+			sets[$2 " " $3] = $4
+		}
+		FILENAME == ARGV[2] && $1 == "set" {
+			k = $2 " " $3; found[k] = 1
+			if (sets[k] != $4) { say("writes a cvar with a value from elsewhere, and no write line says whose it is: " k " " $4) }
+		}
 		function say(m) { print "  " m; bad = 1 }
 		END {
+			for (k in sets) { if (!(k in found)) { say("write line for a write that is gone: " k) } }
 			for (n in open) { if (!(n in reg)) { say("open line for a command that is gone: " n) } }
 			exit bad
 		}' "$2" "$3" "${tmpd:?}/wfound" || rc=1
@@ -877,6 +904,12 @@ END { print "#define T_ADD(n) Cmd_AddCommand(n, CL_Skins_f)" }'
 
 # a command linked in by Cmd_AddFunction itself, and a third function that
 # wraps it: only the two registering functions may hand it a variable (FIX436)
+mutant new-write 'no write line says whose it is: src/client/cl_main.c T_Copy_f 1' src/client/cl_main.c '
+{ print } END { print "static void\nT_Copy_f(void)\n{\n\tCvar_Set(\"t_a\", Cvar_VariableString(\"t_b\"));\n}" }'
+mutant second-write 'no write line says whose it is: src/client/cl_parse.c CL_ParseServerData 2' src/client/cl_parse.c '
+{ print } /^\t*Cvar_SetByServer\("game", str\);$/ { print "\tCvar_Set(\"t_a\", str);" }'
+mutant constant-write pass src/client/cl_main.c '
+{ print } END { print "static void\nT_Set_f(void)\n{\n\tCvar_Set(\"t_a\", num ? \"1\" : \"0\");\n\tCvar_Set(\"t_a\", va(\"%d\", num));\n}" }'
 mutant direct-registration 'a command in no list: new (src/common/cmdparser.c)' src/common/cmdparser.c '
 { print }
 /Cmd_AddCommand\("wait"/ { print "\tCmd_AddFunction(\"new\", Cmd_Wait_f);" }'
@@ -914,6 +947,10 @@ baseline() {
 	fi
 }
 
+baseline write-stale 'write line for a write that is gone: src/client/cl_main.c CL_Gone' '
+{ print } END { print "write src/client/cl_main.c CL_Gone 1 fixed" }'
+baseline write-no-owner 'write line that does not say whose the value is: CL_ParseServerData' '
+$3 == "CL_ParseServerData" { print $1, $2, $3, $4; next } { print }'
 baseline stale-line 'open line for a command that is gone: t_stale' '
 { print } END { print "open t_stale prints" }'
 baseline no-reason 'open line without a reason: condump' '
@@ -928,4 +965,4 @@ if [ "$failed" -ne 0 ]; then
 	exit 1
 fi
 
-echo "check-player-only-commands: ok ($(grep -c '^command \|^subcommand \|^cvar ' "$baseline") registrations, $(grep -c '^reader ' "$baseline") readers, $(grep -c '^open ' "$baseline") open commands, $mutants mutants)"
+echo "check-player-only-commands: ok ($(grep -c '^command \|^subcommand \|^cvar ' "$baseline") registrations, $(grep -c '^reader ' "$baseline") readers, $(grep -c '^open ' "$baseline") open commands, $(grep -c '^write ' "$baseline") writes, $mutants mutants)"

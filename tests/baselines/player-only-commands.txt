@@ -12,7 +12,8 @@
 #                            (Cmd_SecretRefused, FIX454), and the
 #                            provenance marks that refuse nothing (in
 #                            Cvar_Command, whether the game directory it
-#                            notes is the player's own). Any other
+#                            notes is the player's own; in Cvar_Set_f,
+#                            whether the archive flag of game is). Any other
 #                            reader, or another call in one of these, fails:
 #                            a refusal belongs in the registry.
 # open <name> <reason>       (FIX436) a command a server's line may run, by
@@ -25,6 +26,12 @@
 #                            player: FIX455 (#1505) saves and presets, FIX456
 #                            (#1506) what the console and the player's files
 #                            say.
+# write <file> <function> <calls> <whose>
+#                            (FIX454) a function that writes a cvar <calls>
+#                            times with a value that is no constant, and whose
+#                            the value is afterwards. The writes of
+#                            src/common/cvar.c itself are in the table of
+#                            docs/runbook/FIX454.md.
 #
 # Every command registered in src/ outside src/game has one command line or
 # one open line here. Making an open one player-only is a card of its own:
@@ -62,11 +69,41 @@ reader src/common/cvar.c Cvar_Command 1
 reader src/common/cvar.c Cvar_NoteCreated 1
 reader src/common/cvar.c Cvar_NoteWriter 1
 reader src/common/cvar.c Cvar_RefusedFromServer 1
+reader src/common/cvar.c Cvar_Set_f 1
+
+# The engine's own writes. "carried" is Cvar_SetBack: the owner the value had
+# when the engine read it.
+write src/client/cl_main.c CL_FixCvarCheats 1 fixed values
+write src/client/cl_parse.c CL_ParseServerData 1 the server's, by Cvar_SetByServer
+write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field
+write src/client/menu/menu.c PlayerConfig_MenuClose 1 carried: the skin that was shown
+write src/client/menu/optimize.c Opt_Stop 1 carried: timedemo
+write src/client/menu/rtpreset.c RTP_Publish 1 the player's or a default: RTPreset_RowValue leaves a server's out
+write src/client/menu/rtpreset.c RTPreset_Load 1 the preset file's, which holds no server's value
+write src/client/menu/rtpreset.c RTPreset_LoadSet 1 the optimizer's own, or a row of the B side
+write src/client/menu/videomenu.c ApplyChanges 1 a fixed name
+write src/client/menu/videomenu.c ApplyFilter 1 a fixed name
+write src/client/menu/videomenu.c GfxSaveOnce 1 the player's: a server's values are left out
+write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number
+write src/client/menu/videomenu.c OptRun 1 a number, with or without "ms"
+write src/client/menu/videomenu.c OptWriteRank 1 fixed words
+write src/client/menu/videomenu.c RTResetDefaults 1 fixed values
+write src/client/menu/videomenu.c TuneChanged 1 two numbers
+write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 1 a number
+write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 1 a number
+write src/client/refresh/metal/rm_main.c RI_EndFrame 2 numbers
+write src/client/refresh/metal/rm_main.c R_HdrHeadroomReport 1 a number
+write src/client/vid/vid.c VID_CheckChanges 1 a fixed name
+write src/client/vid/vid.c VID_ReplaySetCvar 1 the trace file's, in a pin run, which has no connection and saves nothing
+write src/common/cmdparser.c Cbuf_SetCvarHeld 1 the player's: Cvar_RestoreGame
+write src/common/filesystem.c FS_BuildGameSpecificSearchPath 1 as game, whose copy gamedir is
+write src/server/sv_init.c SV_Map 3 one quoted gamemap, or nextdemo, which no server writes
+write src/server/sv_init.c SV_SpawnServer 1 the name of the level, which holds no $ and no quote
 
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.
 open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName [FIX456]
-open load writes save/current anew from a savegame of the player's, sets the latched cvars saved in it, such as skill, coop and maxclients, and starts it in place of the game and the connection, open to the network with maxclients above 1 [FIX455]
+open load writes save/current anew from a savegame of the player's, sets the latched cvars saved in it, such as skill, coop and maxclients, which count as a server's where that changes them, and starts it in place of the game and the connection, open to the network with maxclients above 1 [FIX455]
 open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName
 open rt_preset writes (save) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab) [FIX455]
 open save writes a savegame of the game that runs here into save/current and the slot it names; refused when no game runs here [FIX455]
