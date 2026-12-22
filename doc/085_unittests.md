@@ -171,7 +171,9 @@ interface: `TEST(name) { ... }` defines and registers a test; `T_CHECK`,
 `T_EQ_INT`, `T_EQ_STR`, `T_EQ_MEM` and `T_EQ_FLT` report a failure and
 go on; `T_REQUIRE` ends the test. `T_EXPECT_DROP(statement)` expects the
 statement to end in `Com_Error(ERR_DROP)`, the way the engine refuses
-bad data, and `t_console()` returns what the engine printed.
+bad data, and `t_console()` returns what the engine printed, up to and
+including the error's text; what the teardown prints after it is not
+kept.
 `t_expect_exit()` runs a function in a child process, for code that
 ends in a fatal error; it returns the child's exit status, and a child
 that runs longer than `t_child_timeout` seconds (10) is killed and

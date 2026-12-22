@@ -972,6 +972,7 @@ main(int argc, char **argv)
 		gammatable[i] = (byte)(i - i / 32);   /* not the identity, so a value stored without the table shows */
 	}
 
+	Swap_Init();
 	gltextures[0].width = gltextures[0].height = 64;
 	t_modulate.value = 1;
 	ri.Sys_Error = t_error;

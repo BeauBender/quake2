@@ -456,8 +456,8 @@ wrote there.
 
 Opened with a double click, the app needs no option: when it finds no game
 data it says so and offers to choose the folder that *baseq2/* is in. A
-folder without *baseq2/pak0.pak* is refused, and Quit or Cancel ends the
-app. The choice is saved in *datadir.path* in the home directory (one line,
+folder is refused when it has no *baseq2/pak0.pak*, or when that file is not
+a pack file, and Quit or Cancel ends the app. The choice is saved in *datadir.path* in the home directory (one line,
 the path; delete the file to forget it) and is used by every later start
 that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
 `-portable` or as a dedicated server. Nothing is written to the chosen
@@ -505,7 +505,9 @@ reached the console, that the simulator's screenshot of the screen
 is that frame pixel for pixel (on the Apple TV and the Apple Vision Pro
 the screen's safe area is; so a stretched, cropped or
 shifted picture fails), and that the app quit through its own quit
-path. It writes the build and the logs to
+path. On an iPhone or iPad the app must also open in portrait, as a new
+simulator is held, and follow a turn to landscape and back with no
+restart of the video. It writes the build and the logs to
 DIR, which must be outside the checkout; the app's data and write
 directory is *Documents/* in its data container (see below). The simulator's
 Metal device reports no Apple GPU family; in the simulator only,
@@ -907,7 +909,8 @@ the bottom go in as far. The view is never narrower than `fov` across, so
 in a tall window the whole 4:3 view stays in the picture and more shows
 above and below it (*docs/runbook/TASK172.md*). The same path runs on an
 iPad when the home indicator's inset moves after a turn between the two
-landscape orientations.
+landscape orientations, and on an iPhone or iPad turned to portrait and
+back (*docs/runbook/FIX207.md*).
 
 On 2026-12-19 the iPhone Duo simulator with iOS 27.3 was unfolded and then
 folded with the game running, through Xcode 27.3's device tools. The game
@@ -919,6 +922,5 @@ Not supported yet:
 
 * A fold has not been shown on a real device (card
   [#1182](https://github.com/BeauBender/quake2/issues/1182)).
-* The app does not turn to portrait. *Info.plist* lists the two landscape
-  orientations and the view controller allows only the window's own aspect
-  (card [#795](https://github.com/BeauBender/quake2/issues/795)).
+* A turn of a real iPhone or iPad to portrait has not been shown, only the
+  simulator's.
