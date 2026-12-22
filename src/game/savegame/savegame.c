@@ -1319,6 +1319,9 @@ SanitizeLevelStruct(FILE *f)
 
 	level.pic_health = gi.imageindex("i_health");
 
+	G_BoundPosition(level.intermission_origin);
+	G_BoundAngles(level.intermission_angle, 3);
+
 	CheckRange(f, "the body queue's slot", level.body_que, 0, BODY_QUEUE_SIZE - 1);
 
 	/* AI_SetSightClient counts from it to the

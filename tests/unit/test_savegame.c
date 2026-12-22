@@ -423,7 +423,7 @@ t450_save(const char *more)
 	T_REQUIRE(strstr(out, "t450 end") != NULL);
 }
 
-#define T450_CLIENT(field) ((int)(sizeof(savegameHeader_t) + sizeof(game_locals_t) + CLOFS(field)))
+#define T450_CLIENT(field) ((int)(sizeof(savegameHeader_t) + sizeof(game_locals_t) + offsetof(gclient_t, field)))
 
 /* Each value of the two files that is a length, a count or an index, out of
    its range. */
@@ -605,6 +605,23 @@ TEST(savegame_values_that_do_not_fit)
 	}
 #undef NUMBER
 #undef ENT
+
+	/* what the player sees; only a sanitizer minds these */
+	t450_read("game.ssv");
+
+#define CLIENT(field, value) \
+	do { t450_change("game.ssv", T450_CLIENT(field), t472_bits(value)); \
+		t450_load(#field, t472_bits(value), NULL); } while (0)
+
+	for (i = 0; i < (int)ARRLEN(bad); i++)
+	{
+		CLIENT(ps.viewangles, bad[i]);
+		CLIENT(ps.blend, bad[i]);
+		CLIENT(kick_angles, bad[i]);
+		CLIENT(v_angle, bad[i]);
+		CLIENT(bobtime, bad[i]);
+	}
+#undef CLIENT
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }

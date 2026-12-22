@@ -383,7 +383,7 @@ SP_turret_breach(edict_t *self)
 
 	self->blocked = turret_blocked;
 
-	/* the code above wants a team, one of its own will do */
+	/* a team of one, like a door without a team */
 	if (!self->team)
 	{
 		self->teammaster = self;
@@ -413,7 +413,7 @@ SP_turret_base(edict_t *self)
 	gi.setmodel(self, self->model);
 	self->blocked = turret_blocked;
 
-	/* the code above wants a team, one of its own will do */
+	/* a team of one, like a door without a team */
 	if (!self->team)
 	{
 		self->teammaster = self;

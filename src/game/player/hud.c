@@ -40,9 +40,9 @@ MoveClientToIntermission(edict_t *ent)
 	}
 
 	VectorCopy(level.intermission_origin, ent->s.origin);
-	ent->client->ps.pmove.origin[0] = level.intermission_origin[0] * 8;
-	ent->client->ps.pmove.origin[1] = level.intermission_origin[1] * 8;
-	ent->client->ps.pmove.origin[2] = level.intermission_origin[2] * 8;
+	ent->client->ps.pmove.origin[0] = (int)(level.intermission_origin[0] * 8);
+	ent->client->ps.pmove.origin[1] = (int)(level.intermission_origin[1] * 8);
+	ent->client->ps.pmove.origin[2] = (int)(level.intermission_origin[2] * 8);
 	VectorCopy(level.intermission_angle, ent->client->ps.viewangles);
 	ent->client->ps.pmove.pm_type = PM_FREEZE;
 	ent->client->ps.gunindex = 0;

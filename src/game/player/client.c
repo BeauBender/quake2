@@ -1632,9 +1632,9 @@ PutClientInServer(edict_t *ent)
 	/* clear playerstate values */
 	memset(&ent->client->ps, 0, sizeof(client->ps));
 
-	client->ps.pmove.origin[0] = spawn_origin[0] * 8;
-	client->ps.pmove.origin[1] = spawn_origin[1] * 8;
-	client->ps.pmove.origin[2] = spawn_origin[2] * 8;
+	client->ps.pmove.origin[0] = (int)(spawn_origin[0] * 8);
+	client->ps.pmove.origin[1] = (int)(spawn_origin[1] * 8);
+	client->ps.pmove.origin[2] = (int)(spawn_origin[2] * 8);
 
 	if (deathmatch->value && ((int)dmflags->value & DF_FIXED_FOV))
 	{

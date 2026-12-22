@@ -394,32 +394,39 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 }
 
 /*
- * The numbers of a savegame and of a map can be anything
- * a float can hold, and the physics can make such a one of
- * them. These two keep a position and an angle so small
- * that the server can turn it into the integer it sends:
- * eighths of a position, 65536ths of a turn of an angle.
- * They return true if they had to change something.
+ * A savegame and a map can hold any float, and the physics
+ * can make one that is no number. These two keep a position
+ * and an angle so small that the server can turn it into the
+ * integer it sends: eighths of a position, 65536ths of a turn.
+ * They return true if they had to change something. A thing
+ * that falls out of the world takes 18 hours to MAX_POSITION.
  */
 #define MAX_POSITION (1 << 27)
 #define MAX_ANGLE (1 << 20)
+#define MAX_SPEED (1 << 20) /* across the world in a frame is less */
 
 static qboolean
-BoundPosition(vec3_t pos)
+BoundVector(vec3_t v, float max)
 {
 	qboolean changed = false;
 	int i;
 
 	for (i = 0; i < 3; i++)
 	{
-		if (!(fabs(pos[i]) <= MAX_POSITION))
+		if (!(fabs(v[i]) <= max))
 		{
-			pos[i] = isnan(pos[i]) ? 0 : (pos[i] < 0) ? -MAX_POSITION : MAX_POSITION;
+			v[i] = isnan(v[i]) ? 0 : (v[i] < 0) ? -max : max;
 			changed = true;
 		}
 	}
 
 	return changed;
+}
+
+qboolean
+G_BoundPosition(vec3_t pos)
+{
+	return BoundVector(pos, MAX_POSITION);
 }
 
 qboolean
@@ -450,12 +457,12 @@ G_BoundMotion(edict_t *ent)
 
 	changed |= G_BoundAngles(&ent->yaw_speed, 1);
 	changed |= G_BoundAngles(&ent->ideal_yaw, 1);
-	changed |= BoundPosition(ent->s.origin);
-	changed |= BoundPosition(ent->s.old_origin);
-	changed |= BoundPosition(ent->mins);
-	changed |= BoundPosition(ent->maxs);
-	changed |= BoundPosition(ent->velocity);
-	changed |= BoundPosition(ent->avelocity);
+	changed |= G_BoundPosition(ent->s.origin);
+	changed |= G_BoundPosition(ent->s.old_origin);
+	changed |= G_BoundPosition(ent->mins);
+	changed |= G_BoundPosition(ent->maxs);
+	changed |= BoundVector(ent->velocity, MAX_SPEED);
+	changed |= BoundVector(ent->avelocity, MAX_SPEED);
 
 	return changed;
 }
