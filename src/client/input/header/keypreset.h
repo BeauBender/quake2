@@ -14,9 +14,11 @@
  *
  * =======================================================================
  *
- * The keyboard presets of the controls menu (TASK337): WASD with mouse
- * look, and classic Quake II. Only the tables and their accessors; the
- * plan, the apply and the undo come later. Pure C, no SDL.
+ * The binding presets of the controls menu (TASK337): WASD with mouse
+ * look, classic Quake II and the controller's defaults. The keyboard
+ * tables, and a preset as a plan (the list of its changes, for the menu
+ * to show), its apply and its undo. Pure C, no SDL. Include client.h
+ * first: it has K_LAST and keysaved_t.
  *
  * =======================================================================
  */
@@ -38,8 +40,7 @@ int KeyPreset_Count(int preset);
 int KeyPreset_Row(int preset, int i, int *key, const char **cmd);
 
 /*
- * The keys a preset may change or clear (the clearing rule is slice 2's,
- * the card's amended Plan): keyboard and mouse keys below
+ * The keys a preset may set or clear: keyboard and mouse keys below
  * K_JOY_FIRST_BTN except Escape, the grave, tilde and caret characters
  * and K_CONSOLE (the keys that open the console and the menu); for
  * KEYPRESET_PAD the gamepad keys, the _ALT ones too.
@@ -49,9 +50,55 @@ int KeyPreset_InScope(int preset, int key);
 /*
  * The command the preset gives key, or NULL when the preset does not set
  * this key (a key its table does not name, or a key out of scope). NULL
- * does not mean "leave unbound": a preset keeps every binding it does not
- * set, and which other keys it clears is slice 2's rule.
+ * does not mean "leave unbound": which other keys a preset clears is
+ * KeyPreset_Plan's rule.
  */
 const char *KeyPreset_Target(int preset, int key);
+
+/*
+ * One change a preset makes. was.player is the binding the player has
+ * (NULL or "" for none), to the one after it ("" clears the key). The two
+ * are the same text when the player has the preset's binding but a server
+ * bound the key over it (was.server): the change gives the key back.
+ */
+typedef struct
+{
+	int key;
+	const char *to;
+	keysaved_t was;
+} keychange_t;
+
+/* A preset's changes, in key order. The caller's; it starts zeroed. */
+typedef struct
+{
+	int preset;
+	int num;
+	qboolean applied;	/* KeyPreset_Undo has something to put back */
+	keychange_t changes[K_LAST];
+} keyplan_t;
+
+/*
+ * Fills plan (freeing what it held, an undo too) with every change the
+ * preset makes, and returns their number: the keys its table names that
+ * are not the player's with that command already, and the keys it clears.
+ * It clears a key in scope that its table does not name only when the
+ * player bound it to a movement or look command of the Keys page that the
+ * preset gives to another key; for KEYPRESET_PAD never an _ALT key or a
+ * paddle. It reads the player's own bindings, not a server's.
+ *
+ * KeyPreset_Apply writes the plan as the player's bindings and
+ * KeyPreset_Undo puts every key it wrote back as it was, its owner too.
+ * Both return the number of keys, 0 when nothing was written: an apply
+ * needs a plan that is not applied and whose keys still have the player's
+ * bindings it lists (plan again if not), an undo an applied one.
+ *
+ * Under server text the three do nothing and return 0.
+ */
+int KeyPreset_Plan(int preset, keyplan_t *plan);
+int KeyPreset_Apply(keyplan_t *plan);
+int KeyPreset_Undo(keyplan_t *plan);
+
+/* Frees what plan holds and zeroes it. */
+void KeyPreset_FreePlan(keyplan_t *plan);
 
 #endif

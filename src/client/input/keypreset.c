@@ -167,3 +167,26 @@ KeyPreset_Target(int preset, int key)
 
 	return NULL;
 }
+
+int
+KeyPreset_Plan(int preset, keyplan_t *plan)
+{
+	return 0;
+}
+
+int
+KeyPreset_Apply(keyplan_t *plan)
+{
+	return 0;
+}
+
+int
+KeyPreset_Undo(keyplan_t *plan)
+{
+	return 0;
+}
+
+void
+KeyPreset_FreePlan(keyplan_t *plan)
+{
+}

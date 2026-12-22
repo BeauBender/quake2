@@ -60,7 +60,7 @@ Key_SetBody(char **slot, const char *binding)
 }
 
 void
-Key_SetBinding(int keynum, char *binding)
+Key_SetBinding(int keynum, const char *binding)
 {
 	qboolean server;
 
@@ -122,6 +122,27 @@ Key_ClearForPlayer(int keynum)
 	}
 
 	Key_SetBinding(keynum, "");
+}
+
+const char *
+Key_PlayerBinding(int keynum)
+{
+	return "";
+}
+
+void
+Key_SaveBinding(int keynum, keysaved_t *saved)
+{
+}
+
+void
+Key_RestoreBinding(int keynum, const keysaved_t *saved)
+{
+}
+
+void
+Key_FreeSaved(keysaved_t *saved)
+{
 }
 
 /* Queues text from key's binding, as the server's if a server wrote it;
