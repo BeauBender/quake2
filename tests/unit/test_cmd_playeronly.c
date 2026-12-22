@@ -1456,6 +1456,19 @@ PO_CHILD(cmd_secret_game_directory_that_waits)
 	run_player("vstr game\n$gamedir\n");
 	T_EQ_INT(plain_runs, 2);
 
+	/* also where a server's line has named it as the next one */
+	Com_SetServerState(0);
+	po_server_names("rcon t_a");
+	Com_SetServerState(ss_demo);
+	run_server("set game t_mod\nset game t_plain\n");
+	cls.state = ca_connected;
+	CL_Disconnect();
+	T_EQ_STR(Cvar_VariableString("game"), "rcon t_a");
+	T_CHECK(Cvar_ServerWrote("game"));
+	Cvar_GetLatchedVars();
+	T_EQ_STR(Cvar_VariableString("game"), "t_plain");
+	T_CHECK(!Cvar_ServerWrote("game"));
+
 	/* a server's name that never came into force leaves nothing */
 	Com_SetServerState(ss_demo);
 	po_server_names("t_mod");
@@ -1498,12 +1511,13 @@ PO_CHILD(cmd_secret_game_directory_not_saved)
 	static const char *const lines[] = {
 		"set game t_mod a\n", "set game t_plain a\n", "set game t_mod a\nset game t_plain\n",
 	};
+	static const char autoexec[] = "t_saves\nset t_own $game\n";
 	int i;
 
 	po_host(0);
 	Com_SetServerState(0);
 	Cmd_AddCommand("t_saves", T_ScSaves_f);
-	t_write_file("data/t_plain/autoexec.cfg", "t_saves\n", 8);
+	t_write_file("data/t_plain/autoexec.cfg", autoexec, strlen(autoexec));
 	run_player("game t_plain\n");
 
 	for (i = 0; i < 3; i++)
@@ -1524,6 +1538,7 @@ PO_CHILD(cmd_secret_game_directory_not_saved)
 
 	for (i = 0; i < 2; i++)
 	{
+		run_player("set t_own x\n");
 		po_server_names("t_mod");
 		sc_mod_names_game = false;
 		sc_saves = 0;
@@ -1540,6 +1555,10 @@ PO_CHILD(cmd_secret_game_directory_not_saved)
 
 		T_EQ_STR(Cvar_VariableString("game"), "t_plain");
 		T_CHECK(sc_saves > 0);
+
+		/* in the player's files that run then the name is the player's */
+		T_EQ_STR(Cvar_VariableString("t_own"), "t_plain");
+		T_CHECK(!Cvar_ServerWrote("t_own"));
 		T_CHECK(!sc_mod_names_game);
 		T_CHECK(sc_config_names_game());
 	}
