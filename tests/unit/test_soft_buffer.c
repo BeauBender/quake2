@@ -606,7 +606,7 @@ void SDL_free(void *p) { free(p); }
 
 /* the game's palette and the one colour of the cinematic's: three channels
    that differ, so a swapped red and blue shows */
-#define GAME_RGB(i, c) ((byte)((c) == 0 ? (i) : (c) == 1 ? 255 - (i) : (i) ^ 0x55))
+#define GAME_RGB(i, c) ((byte)((c) == 0 ? (i) : (c) == 1 ? (i) / 2 : (i) * 3))
 static const byte cin_rgb[3] = { 77, 140, 200 };
 
 /* the renderer's files and models: one tile, a palette, no model */
