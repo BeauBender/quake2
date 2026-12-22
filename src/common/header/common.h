@@ -510,10 +510,22 @@ void Cmd_TokenizeString(char *text, qboolean macroExpand);
 /* Takes a null terminated string.  Does not need to be /n terminated. */
 /* breaks the string up into arg tokens. */
 
+size_t Cmd_NameSpan(const char *name);
+
+/* How much of a name, a file's or one a server chose, can be part of one */
+/* command: all of it, or up to the first ';', quote or control character */
+/* (FIX435). */
+
 void Cmd_ExecuteString(char *text);
 
 /* Parses a single line of text into arguments and tries to execute it */
 /* as if it was typed at the console */
+
+void Cmd_ExecuteServerString(char *text);
+
+/* The same for a line that counts as a server's */
+/* (Cbuf_ExecutingServerText), and so does what it queues: an rcon */
+/* command in a game the client program hosts (FIX435). */
 
 void Cmd_ForwardToServer(void);
 
@@ -557,6 +569,11 @@ cvar_t *Cvar_FullSet(const char *var_name, const char *value, int flags);
 void Cvar_SetValue(const char *var_name, float value);
 
 /* expands value to a string and calls Cvar_Set */
+
+void Cvar_SetByPlayer(const char *var_name, const char *value);
+
+/* Cvar_Set for a value the player chose in a menu: it is the player's */
+/* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
 float Cvar_VariableValue(const char *var_name);
 
