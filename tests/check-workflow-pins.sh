@@ -434,7 +434,7 @@ selftest()
 	breaks lsbad/.github/workflows/w.yml '\342\200\250'
 	expect refuse "an unpinned file with U+2028 line ends" lsbad
 
-	# Images, in the forms of codeql.yml's cppcheck job on main and of
+	# Images, in the forms of cppcheck.yml on main and of
 	# the container and services sections of the syntax reference.
 	cjob()
 	{

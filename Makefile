@@ -2208,6 +2208,11 @@ $(TESTDIR)/tests/unit/test_snd_driver.o : src/client/sound/sdl.c
 $(TESTDIR)/tests/unit/test_soft_buffer.o : $(wildcard src/client/refresh/soft/*.c)
 $(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += $(SDLCFLAGS)
 
+# test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
+# that the engine has too are the engine's, not a second definition
+$(TESTDIR)/tests/unit/test_gamemap.o : src/game/g_main.c
+$(TESTDIR)/tests/unit/test_gamemap.o : TEST_CFLAGS += -fcommon
+
 endif
 
 # ----------
