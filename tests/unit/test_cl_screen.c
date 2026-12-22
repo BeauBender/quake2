@@ -20,8 +20,8 @@
  *   a longer line is drawn in pieces, never past the buffer. DrawHUDString
  *   is its public caller. The address sanitizer reports the overflow.
  *
- * And the scale of the HUD, the console and the menu for a value that is no
- * number (FIX458).
+ * And the scale of the HUD, the console, the menu and the crosshair for a
+ * value that is no number (FIX458).
  *
  * =======================================================================
  */
@@ -35,6 +35,8 @@
 #define STAT_LAYOUTS 13
 #define PIC_STAT 20
 #define PIC_VALUE 7
+
+extern cvar_t *crosshair, *crosshair_scale;
 
 void DrawHUDString(char *string, int x, int y, int centerwidth, int xor);
 
@@ -369,9 +371,10 @@ TEST(perfdisplay_next_cycles)
 }
 
 /*
- * FIX458: the scale of the menu, the HUD and the console, as a config or a
- * server's line sets it. SCR_ClampScale holds each number, but no comparison
- * holds a NaN, and the three cast the scale to an int.
+ * FIX458: the scale of the menu, the HUD, the console and the crosshair, as a
+ * config or a server's line sets it. SCR_ClampScale holds each number, but no
+ * comparison holds a NaN, and the first three cast the scale to an int. The
+ * crosshair's is the console's, as it is drawn.
  */
 static void
 t_scales(const char *value, float hud, float con_s, float menu)
@@ -382,6 +385,13 @@ t_scales(const char *value, float hud, float con_s, float menu)
 	T_EQ_FLT(SCR_GetHUDScale(), hud);
 	T_EQ_FLT(SCR_GetConsoleScale(), con_s);
 	T_EQ_FLT(SCR_GetMenuScale(), menu);
+
+	Cvar_Set(crosshair_scale->name, (char *)value);
+	Cvar_Set(crosshair->name, "1");
+	stub_calls.col_scale = -1;
+	SCR_DrawCrosshair();
+	T_EQ_FLT(stub_calls.col_scale, con_s);
+	Cvar_Set(crosshair->name, "0");
 }
 
 /* no number, or infinite: the smallest scale, where -1 gives 2 and the largest is 4 */
