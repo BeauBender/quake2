@@ -1093,11 +1093,6 @@ Cvar_Set_f(void)
 			{
 				Cvar_SetVar(var, Cmd_Argv(2), false);
 				var->flags |= flags;
-
-				if (flags & CVAR_USERINFO)
-				{
-					userinfo_modified = true;
-				}
 			}
 
 			return;
