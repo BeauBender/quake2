@@ -58,6 +58,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK121](../runbook/TASK121.md): the Metal layer's colour space, `metal_colorspace`, measured on a P3 display
 - [TASK122](../runbook/TASK122.md): Particle size cap relative to the resolution in `ref_metal`
 - [TASK131](../runbook/TASK131.md): The dynamic-light shadow pass finds each pixel's surface without an eye ray
+- [FIX441](../runbook/FIX441.md): a key read from a text prints no "Broken pipe": a shell with an EXIT trap catches SIGPIPE itself in bash 3.2, so the bench's readers read to the end; the probes, every early reader found, and the `jq` row of the dependency manifest
 - [TASK132](../runbook/TASK132.md): `soft`'s window captured opaque and not opaque
 - [TASK154](../runbook/TASK154.md): The quake2 bench adapter and the first cases, each reproduced against its card
 - [TASK155](../runbook/TASK155.md): Every heavy entry point takes the bench lock itself
