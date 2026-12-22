@@ -50,7 +50,7 @@ tests/check-sdl-dynapi.sh alarm 1 # bounds each engine run, which should quit at
 tests/check-static-modules.sh date+%s 2
 tests/check-stop-invariants.sh date+%s 1
 tests/check-stop-invariants.sh ps 3
-tests/check-stop-invariants.sh sleep 10
+tests/check-stop-invariants.sh sleep 11 # FIX481: a stand-in check that only waits, which the processor time limit must pass; waiting is what the case shows
 tests/check-supervise.sh SECONDS 2
 tests/check-unit-sanitizers.sh date+%s 2
 tests/check-upscale-metalfx.sh alarm 1
