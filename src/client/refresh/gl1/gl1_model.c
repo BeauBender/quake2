@@ -474,6 +474,7 @@ Mod_LoadFaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 	int i, count, surfnum;
 	int planenum, side;
 	int ti;
+	modlight_t light;
 
 	in = (void *)(mod_base + l->fileofs);
 
@@ -533,25 +534,17 @@ Mod_LoadFaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		i = LittleLong(in->lightofs);
 
-		/*
-		 * -1 is no light data. Any other offset must leave the run of
-		 * every style the face reads inside the lighting lump (FIX17, D12).
-		 * A warped face's samples are never read.
-		 */
-		if ((i == -1) || (out->texinfo->flags & SURF_WARP))
-		{
-			out->samples = NULL;
-		}
-		else if (!Mod_LightSamplesOk(i, out->extents[0], out->extents[1], Mod_LightStyles(out->styles, MAXLIGHTMAPS),
-				loadmodel->lightdata ? loadmodel->lightlen : 0))
+		/* the run of every style a face reads must lie inside the lighting lump (FIX17, D12) */
+		light = Mod_LightRun(i, out->texinfo->flags, out->extents[0], out->extents[1],
+				out->styles, MAXLIGHTMAPS, loadmodel->lightlen);
+
+		if (light == MOD_LIGHT_OUTSIDE)
 		{
 			Com_Error(ERR_DROP, "%s: surface %d has its light samples at %d, outside the %d bytes of light data in %s",
-					__func__, surfnum, i, loadmodel->lightdata ? loadmodel->lightlen : 0, loadmodel->name);
+					__func__, surfnum, i, loadmodel->lightlen, loadmodel->name);
 		}
-		else
-		{
-			out->samples = loadmodel->lightdata + i;
-		}
+
+		out->samples = (light == MOD_LIGHT_SAMPLES) ? loadmodel->lightdata + i : NULL;
 
 		/* set the drawing flags */
 		if (out->texinfo->flags & SURF_WARP)

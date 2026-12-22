@@ -125,3 +125,28 @@ TEST(sw_model_refuses_light_samples_outside_the_lump)
 {
 	fb_light_cases();
 }
+
+TEST(sw_model_loads_a_map_that_was_never_lit)
+{
+	fb_unlit_map_cases();
+}
+
+TEST(sw_model_loads_a_sky_face_without_samples)
+{
+	fb_sky_cases(-1);
+}
+
+TEST(sw_model_loads_a_narrow_face_at_the_end_of_the_lump)
+{
+	fb_narrow_cases();
+}
+
+TEST(sw_model_loads_all_unlit_faces_of_a_map_that_was_never_lit)
+{
+	fb_mixed_unlit_cases();
+}
+
+TEST(sw_model_loads_sky_and_narrow_faces_in_one_lit_map)
+{
+	fb_mixed_lit_cases();
+}

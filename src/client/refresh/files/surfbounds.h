@@ -10,8 +10,8 @@
  *
  * The two bounds the software, gl1 and gl3 renderers apply to a face
  * before they use what the map says about it (FIX17, defects D10 and
- * D12 of docs/audits/asset-loaders.md); ref_metal has the same rules in
- * rm_warp.c and rm_pure.c (rm_lm_samples_ok).
+ * D12 of docs/audits/asset-loaders.md). ref_metal has code of its own for
+ * both, in rm_warp.c and rm_pure.c (rm_lm_samples_ok).
  *
  * =======================================================================
  */
@@ -46,8 +46,7 @@ Mod_LightStyles(const unsigned char *styles, int maxstyles)
  * 1 when the samples a face reads lie inside the lighting lump: from the
  * byte offset ofs, nstyles runs of 3 * smax * tmax bytes, smax and tmax
  * from the extents (the size R_BuildLightMap and R_LightPoint read).
- * lightlen is the lump's length, 0 with none, so any offset fails
- * unless nothing is read.
+ * lightlen is the lump's length.
  */
 static inline int
 Mod_LightSamplesOk(long ofs, long extent0, long extent1, int nstyles, long lightlen)
@@ -64,6 +63,42 @@ Mod_LightSamplesOk(long ofs, long extent0, long extent1, int nstyles, long light
 	per = (long long)((extent0 >> 4) + 1) * (long long)((extent1 >> 4) + 1) * 3;
 
 	return per * nstyles <= (long long)(lightlen - ofs);
+}
+
+typedef enum
+{
+	MOD_LIGHT_NONE,    /* the face gets no samples */
+	MOD_LIGHT_SAMPLES, /* its samples are at its offset */
+	MOD_LIGHT_OUTSIDE  /* they would be read outside the lump: refuse the map */
+} modlight_t;
+
+/*
+ * What a face's light offset ofs is worth. A compiler that does not light
+ * a face need not mark it with -1, so these are no fault of the map:
+ *
+ * - a map without a light pass has no lump, and qbsp3 leaves the offset 0
+ *   and four styles 0;
+ * - qrad3 leaves a sky face like that in a lit map, and qbsp3 cuts no sky
+ *   face, so its run can be longer than the lump. It is drawn as the sky,
+ *   without its light. One whose run fits keeps its samples: some tools
+ *   do light it, for the models above it, and the light point reads it;
+ * - nothing reads a warped face's samples.
+ */
+static inline modlight_t
+Mod_LightRun(long ofs, int texflags, long extent0, long extent1,
+	const unsigned char *styles, int maxstyles, long lightlen)
+{
+	if ((lightlen == 0) || (ofs == -1) || (texflags & SURF_WARP))
+	{
+		return MOD_LIGHT_NONE;
+	}
+
+	if (Mod_LightSamplesOk(ofs, extent0, extent1, Mod_LightStyles(styles, maxstyles), lightlen))
+	{
+		return MOD_LIGHT_SAMPLES;
+	}
+
+	return (texflags & SURF_SKY) ? MOD_LIGHT_NONE : MOD_LIGHT_OUTSIDE;
 }
 
 #endif

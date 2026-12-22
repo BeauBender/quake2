@@ -190,7 +190,7 @@ R_LightPoint (const entity_t *currententity, vec3_t p, vec3_t color)
 	int			lnum;
 	dlight_t	*dl;
 	vec3_t		dist;
-	vec3_t		pointcolor;
+	vec3_t		pointcolor = {0, 0, 0};	// a face without samples sets none
 
 	if (!r_worldmodel->lightdata)
 	{
