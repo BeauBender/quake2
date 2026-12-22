@@ -1284,8 +1284,8 @@ ClientEndServerFrame(edict_t *ent)
 	   behind the body position when pushed -- "sinking into plats" */
 	for (i = 0; i < 3; i++)
 	{
-		/* an int first, a short cannot hold a place outside the world */
-		current_client->ps.pmove.origin[i] = (int)(ent->s.origin[i] * 8.0);
+		/* an integer first, a short cannot hold a place outside the world */
+		current_client->ps.pmove.origin[i] = COORD2SHORT(ent->s.origin[i]);
 		current_client->ps.pmove.velocity[i] = (int)(ent->velocity[i] * 8.0);
 	}
 

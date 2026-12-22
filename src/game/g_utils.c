@@ -395,14 +395,19 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 
 /*
  * A savegame and a map can hold any float, and the physics
- * can make one that is no number. These two keep a position
- * and an angle so small that the server can turn it into the
- * integer it sends: eighths of a position, 65536ths of a turn.
- * They return true if they had to change something. A thing
- * that falls out of the world takes 18 hours to MAX_POSITION.
+ * can make one that is no number. These keep a position and
+ * an angle so small that all who read them can take them.
+ * They return true if they had to change something.
+ *
+ * No game gets to the first two by playing. What falls out of
+ * the world, at 2080 units a second, needs 6 days. What turns
+ * at 600 degrees a second, the most in a stock map, needs 20,
+ * and goes no further: a float has no room for the step there.
+ * Past them, the first that overflows is MSG_WriteAngle, at 2^31.
  */
-#define MAX_POSITION (1 << 27)
-#define MAX_ANGLE (1 << 20)
+#define MAX_POSITION (1 << 30)
+#define MAX_TURNED (1 << 30) /* the angles of an entity */
+#define MAX_ANGLE (1 << 20) /* all others, and what is counted down */
 #define MAX_SPEED (1 << 20) /* across the world in a frame is less */
 
 qboolean
@@ -429,15 +434,15 @@ G_BoundPosition(vec3_t pos)
 	return G_BoundNumbers(pos, 3, MAX_POSITION);
 }
 
-qboolean
-G_BoundAngles(float *angles, int count)
+static qboolean
+BoundTurns(float *angles, int count, float max)
 {
 	qboolean changed = false;
 	int i;
 
 	for (i = 0; i < count; i++)
 	{
-		if (!(fabs(angles[i]) <= MAX_ANGLE))
+		if (!(fabs(angles[i]) <= max))
 		{
 			angles[i] = isfinite(angles[i]) ? fmodf(angles[i], 360) : 0;
 			changed = true;
@@ -447,13 +452,19 @@ G_BoundAngles(float *angles, int count)
 	return changed;
 }
 
+qboolean
+G_BoundAngles(float *angles, int count)
+{
+	return BoundTurns(angles, count, MAX_ANGLE);
+}
+
 /*
  * Where an entity is, its size, and how it moves
  */
 qboolean
 G_BoundMotion(edict_t *ent)
 {
-	qboolean changed = G_BoundAngles(ent->s.angles, 3);
+	qboolean changed = BoundTurns(ent->s.angles, 3, MAX_TURNED);
 
 	changed |= G_BoundAngles(&ent->yaw_speed, 1);
 	changed |= G_BoundAngles(&ent->ideal_yaw, 1);

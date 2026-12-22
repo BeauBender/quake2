@@ -13,9 +13,10 @@
  * ships (TEST_GAME, from the Makefile), plays a coop game on a small map
  * and saves it. Each case changes one value of that save: `load` refuses it
  * with a line, the game ends in the console, and the whole save loads next
- * in the same process. Each load runs in a forked child. The last three
+ * in the same process. Each load runs in a forked child. The last four
  * tests are about values that are each in range and do not fit together,
- * out of a save, a map or a link that leads to nothing (FIX472).
+ * out of a save, a map or a link that leads to nothing, and about those of
+ * a long game, which are as they were (FIX472).
  *
  * =======================================================================
  */
@@ -122,8 +123,8 @@ t472_fits(void)
 	{
 		for (j = 0; ent->inuse && (j < 3); j++)
 		{
-			T_CHECK(fabs(ent->s.origin[j]) <= (1 << 27));
-			T_CHECK(fabs(ent->s.angles[j]) <= (1 << 20));
+			T_CHECK(fabs(ent->s.origin[j]) <= (1 << 30));
+			T_CHECK(fabs(ent->s.angles[j]) <= (1 << 30));
 		}
 
 		T_CHECK(!ent->inuse || !ent->teammaster ||
@@ -784,6 +785,71 @@ t472_find(const char *name)
 	}
 
 	exit(4);
+}
+
+/* The blade turns as if nothing bounded its angle, bit for bit, and the light
+   stays where it is. */
+static void
+t472_turn(int frames)
+{
+	const edict_t *blade = t472_find("func_rotating"), *light = t472_find("light");
+	const float at = light->s.origin[2];
+	float angle = blade->s.angles[YAW];
+
+	while (frames--)
+	{
+		ge->RunFrame();
+		angle += blade->speed * 0.1f;
+		T_CHECK(memcmp(&blade->s.angles[YAW], &angle, sizeof(angle)) == 0);
+		T_CHECK(memcmp(&light->s.origin[2], &at, sizeof(at)) == 0);
+	}
+}
+
+static void
+t472_day_child(void *arg)
+{
+	/* as fast as something falls, and the fastest blade of a stock map */
+	const float fell = -2080.0f * 86400, turned = 600.0f * 86400, most = 1 << 30;
+
+	t450_start();
+	t472_find("light")->s.origin[2] = fell;
+	t472_find("func_rotating")->s.angles[YAW] = turned;
+	t472_turn(10);
+
+	t450_exec("save t450ok");
+	t450_exec("load t450ok");
+	t450_join();
+	T_CHECK(t472_find("light")->s.origin[2] == fell);
+	T_CHECK(t472_find("func_rotating")->s.angles[YAW] > turned);
+	t472_turn(10);
+
+	/* for the longest time: a float this large has no room for the step */
+	t472_find("func_rotating")->s.angles[YAW] = most - 128;
+	t472_turn(10);
+	T_CHECK(t472_find("func_rotating")->s.angles[YAW] == most);
+	t472_find("func_rotating")->s.angles[YAW] = -most;
+	t472_turn(1);
+	printf("t450 end\n");
+}
+
+/* A level that is open for a day and more (FIX472). */
+TEST(game_open_for_days)
+{
+	static char out[16384];
+
+	t450_map("{\n\"classname\" \"worldspawn\"\n}\n"
+		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n"
+		"{\n\"classname\" \"light\"\n\"targetname\" \"l\"\n\"style\" \"33\"\n}\n"
+		"{\n\"classname\" \"func_rotating\"\n\"model\" \"*1\"\n\"origin\" \"0 0 -2000\"\n"
+		"\"speed\" \"600\"\n\"spawnflags\" \"1\"\n}\n");
+	t450_module();
+
+	if ((t_expect_exit(t472_day_child, NULL, out, sizeof(out)) != 0) || !strstr(out, "t450 end"))
+	{
+		t_fail(__FILE__, __LINE__, "%s", (strlen(out) > 400) ? out + strlen(out) - 400 : out);
+	}
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
 /* What G_FreeEdict does to a monster in the middle of its frame. */

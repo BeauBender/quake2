@@ -72,7 +72,7 @@ SnapToEights(float x)
 		x -= 0.5;
 	}
 
-	return 0.125 * (int)x;
+	return 0.125 * (long long)x;
 }
 
 void

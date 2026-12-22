@@ -1632,9 +1632,9 @@ PutClientInServer(edict_t *ent)
 	/* clear playerstate values */
 	memset(&ent->client->ps, 0, sizeof(client->ps));
 
-	client->ps.pmove.origin[0] = (int)(spawn_origin[0] * 8);
-	client->ps.pmove.origin[1] = (int)(spawn_origin[1] * 8);
-	client->ps.pmove.origin[2] = (int)(spawn_origin[2] * 8);
+	client->ps.pmove.origin[0] = COORD2SHORT(spawn_origin[0]);
+	client->ps.pmove.origin[1] = COORD2SHORT(spawn_origin[1]);
+	client->ps.pmove.origin[2] = COORD2SHORT(spawn_origin[2]);
 
 	if (deathmatch->value && ((int)dmflags->value & DF_FIXED_FOV))
 	{
@@ -2172,7 +2172,7 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 
 		for (i = 0; i < 3; i++)
 		{
-			pm.s.origin[i] = (int)(ent->s.origin[i] * 8);
+			pm.s.origin[i] = COORD2SHORT(ent->s.origin[i]);
 			/* save to an int first, in case the short overflows
 			 * so we get defined behavior (at least with -fwrapv) */
 			int tmpVel = ent->velocity[i] * 8;

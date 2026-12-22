@@ -17,6 +17,7 @@
  */
 
 #include <limits.h>
+#include <math.h>
 
 #include "test.h"
 
@@ -87,6 +88,39 @@ TEST(msg_scalar_roundtrip)
 	t_text_hex(&pin, sb.data, sb.cursize);
 	t_pin("msg-scalars", pin.data);
 	t_text_free(&pin);
+}
+
+/*
+ * A blade turns for days and an item falls out of the world for days: more
+ * 65536ths of a turn and eighths than an int holds, and still the same
+ * direction and place (FIX472).
+ */
+TEST(msg_far_and_turned)
+{
+	/* 88 degrees after a day of 600 a second; volatile, so that
+	   the compiler does not work it out */
+	volatile float turned = 86400 * 600 + 88, far = -(1 << 30) + 1024;
+	const vec3_t pos = { far, -far, (1 << 28) + 32 };
+	byte buf[64];
+	sizebuf_t sb;
+	vec3_t readpos;
+
+	T_CHECK(fabs(anglemod(turned) - 88) < 0.01);
+	T_CHECK(fabs(anglemod(-turned) - 272) < 0.01);
+	T_CHECK(fabs(SHORT2ANGLE(ANGLE2SHORT(turned)) - 88) < 3);
+	T_CHECK(fabs(SHORT2ANGLE(ANGLE2SHORT(-turned)) - 272) < 3);
+
+	init_msg(&sb, buf, sizeof(buf));
+	MSG_WriteAngle(&sb, turned);
+	MSG_WriteCoord(&sb, far);
+	MSG_WritePos(&sb, pos);
+	MSG_BeginReading(&sb);
+	T_CHECK(fabs(MSG_ReadAngle(&sb) - 88) < 3);
+	T_EQ_FLT(MSG_ReadCoord(&sb), 1024.0f);
+	MSG_ReadPos(&sb, readpos);
+	T_EQ_FLT(readpos[0], 1024.0f);
+	T_EQ_FLT(readpos[1], -1024.0f);
+	T_EQ_FLT(readpos[2], 32.0f);
 }
 
 /*
