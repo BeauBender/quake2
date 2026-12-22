@@ -73,7 +73,11 @@ keeps nothing either. A run that failed or was cancelled opens the same
 screen with the reason, and your settings as they were; a failed run
 that had timed trials names the preset its closest result was saved as.
 "review" on the optimizer's page opens the last result again until the
-game quits.
+game quits. A setting that the presentation in use decides is not tried,
+and your own value of it stays; the console's report says "set by the
+presentation". Under Ray traced that is every ray-traced effect but the
+gun shadow and, where the view is drawn smaller than the window, the
+scaler: AI upscaling and denoising are then tried at full size only.
 
 
 ### Graphics presets

@@ -516,10 +516,18 @@ TEST(optsearch_ray_traced_scaler)
 	T_CHECK(Has(&s, "upscale: set by the presentation at resolution 0.5"));
 	T_CHECK(Has(&s, "denoise: set by the presentation at resolution 0.5"));
 	T_CHECK(!Has(&s, "forced on"));
+	T_CHECK(!Has(&s, "bought back"));
 
-	/* the player's own smaller view, not ranked: nothing left to try for either */
+	/* resolution given up first: upscale has no step in the smaller view, and nothing cheaper is left */
 	in.nrank = 2;
 	in.rank[0] = OPT_UPSCALE;
+	in.rank[1] = OPT_RESOLUTION;
+	T_EQ_INT(Play(&s, &in, stats, 2, c, 16), 2);
+	T_CHECK(!Has(&s, "upscale at its cheapest"));
+	T_CHECK(!Has(&s, "looked up"));
+	T_CHECK(Has(&s, "limit: every ranked setting is at its cheapest"));
+
+	/* the player's own smaller view, not ranked: nothing left to try for either */
 	in.rank[1] = OPT_DENOISE;
 	in.player_scale = 0.5f;
 	T_EQ_INT(Play(&s, &in, stats, 6, c, 16), 1);

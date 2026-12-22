@@ -29,6 +29,9 @@
  * the same candidates. Every loop is bounded by the ladders' lengths and
  * the round cap.
  *
+ * A setting that the presentation in force decides is never a step, nor
+ * set by a candidate (FIX449): the renderer would run its own value.
+ *
  * =======================================================================
  */
 
@@ -337,21 +340,15 @@ ScalerDecided(const optinput_t *in, float scale)
 	return Decided(in, OPT_CV_METALFX, &v) ? rm_fx_read(v) : -1;
 }
 
-/* FIX449: ScalerDecided at the size that the positions pos draw the view at: the ladder's, the presentation's or the player's */
+/*
+ * FIX449: ScalerDecided at the size that resolution draws the view at. With no step of resolution, upscale and denoise
+ * have steps only where r_metalfx counts (OptSearch_Init), so -1.
+ */
 static int
 ScalerDecidedAt(const optsearch_t *s, const int pos[OPT_NPRI])
 {
-	float scale = s->in.player_scale;
-
-	if (s->nsteps[OPT_RESOLUTION])
-	{
-		scale = s->steps[OPT_RESOLUTION][pos[OPT_RESOLUTION]][OPT_CV_SCALE];
-	}
-	else
-	{
-		Decided(&s->in, OPT_CV_SCALE, &scale);
-	}
-	return ScalerDecided(&s->in, scale);
+	return s->nsteps[OPT_RESOLUTION] ?
+		ScalerDecided(&s->in, s->steps[OPT_RESOLUTION][pos[OPT_RESOLUTION]][OPT_CV_SCALE]) : -1;
 }
 
 /* FIX449: 1 when no step of priority p changes the picture at pos, since the presentation decides the scaler there */
