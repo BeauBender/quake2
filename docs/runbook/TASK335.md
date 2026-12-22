@@ -423,9 +423,9 @@ As slice D: a build with `-DYQ2_INPUT_PROBE`, a 640x480 window, `base1` with the
 - Mode 5 to 6 and `quit` while the question waited: `config.cfg` has mode 5.
 
 Not shown: fullscreen (never on this shared screen; unit tests only); a controller and a finger in the app
-(`menukey_test` only); OpenGL: its real library starts on this Mac with Apple's software renderer and then drew no
-frame for two minutes, so the program was ended. No time can end while the engine itself stands still; the next start had
-the old settings, for `config.cfg` had not been written.
+(`menukey_test` only); OpenGL: its real library starts on this Mac with Apple's software renderer, after which the
+script did not go on for two minutes and the program was killed. No time can end while the engine itself stands still;
+`config.cfg` still had the old settings.
 
 Known: a "yes" is saved when the game next writes `config.cfg`, as any setting. The console opened over the question is a
 "no". `r_mode` set in the console and not run yet runs with the next "apply", and a "no" then brings back the mode that ran.
