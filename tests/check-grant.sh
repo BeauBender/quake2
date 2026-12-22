@@ -1237,16 +1237,18 @@ c_watcher_stopped() {
 # (FIX314): the command's child, and the watcher, are in the caller's group
 # until their own setpgid, with every signal blocked, so a stop that lands
 # there stays pending in them, and the CONT, sent to the caller's group,
-# never reaches them. The grant under test here sends the three stops to
-# its own group at that point. "lockhold fg" is the job-control shell: it
-# continues the grant's group each time the grant stops. The grant must
-# then run its command and end.
+# never reaches them. The grant under test here sends the three stops
+# itself: the command's child to its group before its setpgid; the watcher
+# to itself and to the group it has just left, with its mask still closed,
+# so the CONT cannot come while it is still in that group and take the stop
+# back. "lockhold fg" is the job-control shell: it continues the grant's
+# group each time the grant stops. The grant must then run its command and
+# end.
 c_start_stop() {
-	_k='kill(0, SIGTTIN), kill(0, SIGTTOU), kill(0, SIGTSTP)'
 	for _w in command watcher; do
 		case $_w in
-		command) widen "s/^		setpgid(0, 0);\$/		$_k, setpgid(0, 0);/" ;;
-		watcher) widen "s/^		if (setpgid(0, pgid) != 0)\$/		if ($_k, setpgid(0, pgid) != 0)/" ;;
+		command) widen 's/^		setpgid(0, 0);$/		kill(0, SIGTTIN); kill(0, SIGTTOU); kill(0, SIGTSTP); setpgid(0, 0);/' ;;
+		watcher) widen 's/^		if (setpgid(0, pgid) != 0)$/		w = getpgrp(); if (setpgid(0, pgid) != 0 || kill(getpid(), SIGTTIN) != 0 || kill(getpid(), SIGTTOU) != 0 || kill(getpid(), SIGTSTP) != 0 || kill(-w, SIGTSTP) != 0)/' ;;
 		esac
 		_st=0
 		_o=$("$LH" fg "$BOUND" "${cd:?}/w.bin" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- /bin/sh -c 'echo ran' < /dev/null) || _st=$?
