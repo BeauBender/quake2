@@ -161,6 +161,21 @@ CL_DownloadSilent(void)
 }
 
 /*
+ * True while the server's "changing" and "reconnect" are left out, so that
+ * a file of the level is not stopped: a precache runs or is due, and it asks
+ * for the level when it is done. Its "begin", or the request for the strings
+ * before it, has the old level's number, which the server answers with the
+ * new level. With no precache nothing would ask, so the commands run, and
+ * the serverdata stops the download.
+ */
+qboolean
+CL_DownloadKeepsLevel(void)
+{
+	return cls.download && !CL_DownloadSilent() &&
+		(cls.state == ca_connected) && (precache_check || cl.precache_due);
+}
+
+/*
  * A serverdata was read, and the queue erased. A request that was in it is
  * taken back. One that was sent is still answered.
  */
@@ -222,7 +237,7 @@ void
 CL_CheckDownloadWait(void)
 {
 	if ((cl.precache_waits || cl.held_request[0]) &&
-		(cls.state == ca_connected) && CL_DownloadSilent())
+		(cls.state >= ca_connected) && CL_DownloadSilent())
 	{
 		CL_GiveUpDownload();
 		CL_SendHeldRequest();
@@ -901,6 +916,38 @@ CL_DownloadOpened(FILE *fp, const char *path)
 }
 
 /*
+ * Asks for cls.downloadname, which CL_SetDownloadName set with path. If
+ * there is a temporary file for it already, the download goes on behind
+ * what that holds.
+ */
+static void
+CL_AskDownload(const char *path)
+{
+	FILE *fp = Q_fopen(path, "r+b");
+
+	if (fp)
+	{
+		/* it exists */
+		int len;
+		fseek(fp, 0, SEEK_END);
+		len = ftell(fp);
+
+		CL_DownloadOpened(fp, path);
+
+		/* give the server an offset to start the download */
+		Com_Printf("Resuming %s\n", cls.downloadname);
+		CL_SendDownload(va("download %s %i", cls.downloadname, len));
+	}
+	else
+	{
+		Com_Printf("Downloading %s\n", cls.downloadname);
+		CL_SendDownload(va("download %s", cls.downloadname));
+	}
+
+	cls.downloadnumber++;
+}
+
+/*
  * Returns true if the file exists, or if this precache has asked
  * for it before, otherwise it attempts to start a download from
  * the server, or has the precache wait until it can.
@@ -908,7 +955,6 @@ CL_DownloadOpened(FILE *fp, const char *path)
 qboolean
 CL_CheckOrDownloadFile(const char *filename)
 {
-	FILE *fp;
 	char name[MAX_OSPATH];
 	char *ptr;
 	asked_t *asked;
@@ -948,31 +994,7 @@ CL_CheckOrDownloadFile(const char *filename)
 	asked->next = precache_asked;
 	precache_asked = asked;
 
-	/* check to see if we already have a tmp for this
-	   file, if so, try to resume and open the file if
-	   not opened yet */
-	fp = Q_fopen(name, "r+b");
-
-	if (fp)
-	{
-		/* it exists */
-		int len;
-		fseek(fp, 0, SEEK_END);
-		len = ftell(fp);
-
-		CL_DownloadOpened(fp, name);
-
-		/* give the server an offset to start the download */
-		Com_Printf("Resuming %s\n", cls.downloadname);
-		CL_SendDownload(va("download %s %i", cls.downloadname, len));
-	}
-	else
-	{
-		Com_Printf("Downloading %s\n", cls.downloadname);
-		CL_SendDownload(va("download %s", cls.downloadname));
-	}
-
-	cls.downloadnumber++;
+	CL_AskDownload(name);
 	cls.forcePacket = true;
 
 	return false;
@@ -1028,10 +1050,7 @@ CL_Download_f(void)
 		return;
 	}
 
-	Com_Printf("Downloading %s\n", cls.downloadname);
-	CL_SendDownload(va("download %s", cls.downloadname));
-
-	cls.downloadnumber++;
+	CL_AskDownload(name);
 }
 
 /*

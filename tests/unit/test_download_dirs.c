@@ -1859,6 +1859,19 @@ TEST(download_wait_strings)
 		f267_end();
 	}
 
+	/* a server that sends a frame of the game before its precache: the 10
+	   seconds bound the hold for a player who is in, too */
+	f267_start();
+	f267_type(F267_A);
+	f267_requests();
+	f267_serverdata(NULL);
+	f267_forward("configstrings 1 0");
+	T_EQ_STR(f267_requests(), "");
+	cls.state = ca_active;
+	f267_frames(10000);
+	T_EQ_STR(f267_requests(), "configstrings 1 0|");
+	f267_end();
+
 	f267_start();
 	f267_type(F267_A);
 	f267_requests();
@@ -1974,8 +1987,7 @@ TEST(download_wait_answer_in_time)
 }
 
 /* A typed download after one that is never answered: refused, and after 10
-   seconds with what helps. "reconnect" and "changing" do nothing while a file
-   is on its way, but that one is not. */
+   seconds with what helps: "reconnect", and "changing", end that one. */
 TEST(download_wait_silent_reconnect)
 {
 	int opened;
@@ -1999,13 +2011,6 @@ TEST(download_wait_silent_reconnect)
 		f267_type(F267_B);
 		T_CONSOLE_HAS("Refusing to download " F267_B ": the download before it has not ended.");
 
-		if (opened)
-		{
-			CL_Changing_f();
-			CL_Reconnect_f();
-			T_EQ_INT(cls.state, ca_active);
-		}
-
 		f267_frames(1);
 		t_console_reset();
 		f267_type(F267_B);
@@ -2024,6 +2029,120 @@ TEST(download_wait_silent_reconnect)
 		f263_holds(F267_A ".tmp", opened ? "abc" : "");
 		f267_end();
 	}
+}
+
+/* "changing" and "reconnect" are left out while a file comes in for a precache
+   that runs or is due, which asks for the level itself when it is done. In
+   every other state they run: nothing else would ask. */
+TEST(download_wait_level_commands)
+{
+	int due;
+
+	/* a download the player typed, in the game and after "changing" */
+	f267_start();
+	Q_strlcpy(cls.servername, "localhost", sizeof(cls.servername));
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	T_CHECK(cls.download != NULL);
+	cls.state = ca_active;
+	CL_Changing_f();
+	T_EQ_INT(cls.state, ca_connected);
+	T_CONSOLE_HAS("Changing map...");
+	CL_Reconnect_f();
+	T_EQ_STR(f267_requests(), "download " F267_A "|nextdl|new|");
+	f267_end();
+
+	/* a file of the level, or one from before with the level due */
+	for (due = 0; due < 2; due++)
+	{
+		f267_start();
+
+		if (due)
+		{
+			f267_type(F267_A);
+			f267_answer(50, "abc");
+			f267_requests();
+			f267_serverdata(NULL);
+		}
+		else
+		{
+			f267_level("f267/a.wav", "");
+			f267_precache();
+			f267_answer(50, "abc");
+		}
+
+		T_CHECK(cls.download != NULL);
+		f267_requests();
+		t_console_reset();
+		CL_Changing_f();
+		CL_Reconnect_f();
+		T_EQ_STR(f267_requests(), "");
+		T_CHECK(!strstr(t_console(), "Changing map..."));
+
+		/* the precache, or the strings before it, ask with the number of
+		   the level before, and the server answers with the new one */
+		if (due)
+		{
+			f267_forward("configstrings 1 0");
+			f267_answer(50, "def");
+			T_EQ_STR(f267_requests(), "configstrings 1 0|");
+		}
+		else
+		{
+			f267_answer(100, "def");
+			T_EQ_STR(f267_requests(), "begin 7|");
+		}
+
+		f267_end();
+	}
+
+	/* a precache that will not go on: the player is in the game */
+	f267_start();
+	f267_level("f267/a.wav", "");
+	f267_precache();
+	f267_answer(50, "abc");
+	cls.state = ca_active;
+	CL_Changing_f();
+	T_EQ_INT(cls.state, ca_connected);
+	T_CONSOLE_HAS("Changing map...");
+	f267_end();
+
+	/* or its server has not answered for 10 seconds */
+	f267_start();
+	f267_level("f267/a.wav", "");
+	f267_precache();
+	f267_answer(50, "abc");
+	f267_requests();
+	f267_frames(9999);
+	CL_Changing_f();
+	CL_Reconnect_f();
+	T_EQ_STR(f267_requests(), "");
+	T_CHECK(!strstr(t_console(), "Changing map..."));
+	f267_frames(1);
+	CL_Changing_f();
+	T_CONSOLE_HAS("Changing map...");
+	CL_Reconnect_f();
+	T_EQ_STR(f267_requests(), "new|");
+	f267_end();
+}
+
+/* A download the player types goes on from the half file that is there, as a
+   precache's does. */
+TEST(download_wait_typed_resumes)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	T_EQ_STR(f267_requests(), "download " F267_A "|nextdl|");
+	CL_StopDownload();
+	CL_DownloadAnswered();
+	t_console_reset();
+	f267_type(F267_A);
+	T_CONSOLE_HAS("Resuming " F267_A);
+	T_EQ_STR(f267_requests(), "download " F267_A " 3|");
+	f267_answer(100, "def");
+	f263_holds(F267_A, "abcdef");
+	f267_end();
 }
 
 /* one frame after ms of sleep, which sends and reads no packet */
@@ -2989,9 +3108,10 @@ f267_peek(void)
 		i--;
 	}
 
-	if (i > 0)
+	/* the byte that says it is a command is in front of it */
+	if (cls.netchan.message.cursize > 1)
 	{
-		Q_strlcpy(out, (char *)cls.netchan.message.data + i, sizeof(out));
+		Q_strlcpy(out, (char *)cls.netchan.message.data + i + 1, sizeof(out));
 	}
 
 	return out;
@@ -3189,6 +3309,7 @@ TEST(download_level_changing_before_the_load)
 				f267_read();
 				T_CHECK(cls.download != NULL);
 				f267_send();
+				ls_read(); /* or the server sends no more */
 			}
 
 			if (apart)
@@ -3209,7 +3330,7 @@ TEST(download_level_changing_before_the_load)
 
 			/* typed again, it goes on from its half */
 			f267_type(ls_names[0]);
-			T_CHECK(strstr(f267_peek(), va("download %s %d", ls_names[0], len)) != NULL);
+			T_EQ_STR(f267_peek(), va("download %s %d", ls_names[0], len));
 
 			for (len = 0; (len < 100) && (f267_length(0, "") < 0); len++)
 			{

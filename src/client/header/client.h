@@ -508,6 +508,7 @@ void CL_DownloadConnected (void);
 void CL_DownloadSent (void);
 void CL_DownloadServerData (void);
 qboolean CL_DownloadSilent (void);
+qboolean CL_DownloadKeepsLevel (void);
 qboolean CL_HoldRequest (const char *request);
 void CL_CheckDownloadWait (void);
 

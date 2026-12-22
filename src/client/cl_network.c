@@ -524,7 +524,7 @@ CL_Changing_f(void)
 {
 	/* if we are downloading, we don't change!
 	   This so we don't suddenly stop downloading a map */
-	if (cls.download && !CL_DownloadSilent())
+	if (CL_DownloadKeepsLevel())
 	{
 		return;
 	}
@@ -549,7 +549,7 @@ CL_Reconnect_f(void)
 {
 	/* if we are downloading, we don't change!
 	   This so we don't suddenly stop downloading a map */
-	if (cls.download && !CL_DownloadSilent())
+	if (CL_DownloadKeepsLevel())
 	{
 		return;
 	}
