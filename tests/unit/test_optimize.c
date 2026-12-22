@@ -13,9 +13,14 @@
 #include <string.h>
 
 #include "test.h"
+#include "../../src/client/header/client.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/menu/header/optsearch.h"
+/* both headers name a client_state_t, of which this file uses neither */
+#define client_state_t sv_client_state_t
 #include "../../src/server/header/server.h"
+#undef client_state_t
+#include "stub_client.h"
 
 extern char vid_loaded_renderer[32];	/* vid.c's, a stub here: "" is none loaded */
 
@@ -54,6 +59,7 @@ Play(const char *demo)
 	snprintf(played, sizeof(played), "%s", demo);
 	if (err_in_play)
 	{
+		Cbuf_ResetSource();   /* as Com_Error: the error ends the line that runs */
 		longjmp(err_jump, 1);
 	}
 	if (drop_in_play)
@@ -670,6 +676,31 @@ TEST(optimize_time_cap_without_frames)
 	Restore();
 }
 
+/* the player's timedemo waits for the end of the run, and each line that sets one not in force says so (FIX483) */
+TEST(optimize_timedemo_line_is_answered)
+{
+	static char *const lines[] = {"timedemo 0", "set timedemo 0", "set timedemo 0 a", "reset timedemo",
+		"toggle timedemo", "timedemo 1", "timedemo 2", "timedemo 2"};
+
+	Fresh();   /* timedemo 0, the default: the first five change no value */
+	Cmd_ExecuteString("optimize run");
+	for (int i = 0; i < (int)ARRLEN(lines); i++)
+	{
+		t_console_reset();
+		Cmd_ExecuteString(lines[i]);
+		if (!strstr(t_console(), "timedemo is in use") != !strcmp(lines[i], "timedemo 1"))
+		{
+			t_fail(__FILE__, __LINE__, "%s, in a run, prints: \"%s\"", lines[i], t_console());
+		}
+	}
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 1);
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+	Cmd_ExecuteString("optimize cancel");
+	T_EQ_STR(Cvar_VariableString("timedemo"), "2");
+	Restore();
+}
+
 /* timedemo reset while a run is on (CL_FixCvarCheats in multiplayer, or the demo's text): the run fails */
 TEST(optimize_timedemo_reset_fails)
 {
@@ -987,6 +1018,86 @@ TEST(optimize_menu_run_shows_its_result)
 
 	Cvar_Set("r_rt_ao", "1");
 	Optimize_SetShow(NULL);
+	Restore();
+}
+
+/* FIX449: Ray traced runs its own scaler in a smaller view, so a result of a smaller view, kept, leaves the player's r_metalfx */
+TEST(optimize_ray_traced_keeps_your_scaler)
+{
+	int guard = 0;
+
+	Fresh();
+	Cvar_Get("r_presentation", "0", 0);
+	Cvar_Set("r_presentation", "3");
+	Cvar_Set("r_metalfx", "3");
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		snprintf(before[i], sizeof(before[i]), "%s", Cvar_VariableString(VidRules_PresetCvar(i, NULL)));
+	}
+	fast_when = "r_metalfx_scale=0.34;";
+	Cvar_Set("optimize_rank", "upscale resolution");
+	Cvar_Set("optimize_rounds", "10");
+	Cvar_Set("optimize_warmup", "0");
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run best");
+	while (Optimize_Running() && guard++ < 20)
+	{
+		Demo(100);
+	}
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_metalfx"), "3");
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.34");
+	Restore();
+}
+
+/* FIX474: the run reads what decides the weapon's shadow and the scaler: the player's cvars, and the demo's map for its sky */
+TEST(optimize_reads_what_decides_the_weapon_and_the_scaler)
+{
+	/* the player's AO is on (Fresh): the denoised scaler runs whatever r_metalfx is */
+	Fresh();
+	Cvar_Get("r_rt_denoiser", "1", 0);
+	Cvar_Set("r_rt_denoiser", "2");
+	Cvar_Set("optimize_rank", "upscale");
+	Cvar_Set("optimize_warmup", "0");
+	Cmd_ExecuteString("optimize run");
+	OPT_REQUIRE(Optimize_Running());
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_metalfx=0;") != NULL);
+	Cmd_ExecuteString("optimize cancel");
+
+	/* the sun alone, on a map that the probe finds without sky, is no effect: upscale's first step is tried */
+	Cvar_Set("r_rt_ao", "0");
+	Cvar_Set("r_rt_sun", "1");
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		snprintf(before[i], sizeof(before[i]), "%s", Cvar_VariableString(VidRules_PresetCvar(i, NULL)));
+	}
+	Cvar_Get("r_rt_sun_sky", "1", 0);
+	for (int sky = 1; sky >= 0; sky--)
+	{
+		Cvar_Set("r_rt_sun_sky", "1");
+		Cmd_ExecuteString("optimize run");
+		Cvar_Set("r_rt_sun_sky", sky ? "1" : "0");
+		Demo(100);   /* the probe */
+		Demo(100);   /* the player's settings */
+		OPT_REQUIRE(Optimize_Running());
+		T_EQ_INT(strstr(Cvar_VariableString("r_rt_ab"), "r_metalfx=2;") != NULL, !sky);
+		Cmd_ExecuteString("optimize cancel");
+	}
+
+	/* Ray traced with the models traced leaves the weapon out of the scene, so its shadow is no step */
+	Cvar_Get("r_presentation", "0", 0);
+	Cvar_Set("r_presentation", "3");
+	Cvar_Get("r_rt_direct_models", "1", 0);
+	Cvar_Set("optimize_rank", "rt");
+	for (int models = 0; models < 2; models++)
+	{
+		Cvar_Set("r_rt_direct_models", models ? "1" : "0");
+		Cmd_ExecuteString("optimize run");
+		OPT_REQUIRE(Optimize_Running());
+		T_EQ_INT(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_gunshadow=1;") != NULL, !models);
+		Cmd_ExecuteString("optimize cancel");
+	}
 	Restore();
 }
 
@@ -1334,4 +1445,456 @@ TEST(optimize_time_cap_counts_your_settings)
 	T_EQ_INT(strstr(t_console(), "trial 2:") != NULL, 0);
 	T_CONSOLE_HAS("the time cap ended the search");
 	Restore();
+}
+
+/*
+ * FIX436: only the player's text runs the command. A server's line, a demo's
+ * included, is refused by the player-only registry (Cmd_ExecuteLine), so none
+ * of it reaches Optimize_f, whatever the first argument.
+ */
+static void
+Server(const char *line)
+{
+	t_console_reset();
+	Cbuf_AddServerText(line);
+	Cbuf_Execute();
+}
+
+static void
+Player(const char *line)
+{
+	Cbuf_AddText(line);
+	Cbuf_Execute();
+}
+
+/* what a line must leave as it was, in one string */
+static const char *
+Watched(void)
+{
+	static char s[2048];
+	char path[MAX_OSPATH], text[64] = "";
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/presets/rt-mine.cfg", t_tmpdir());
+	if ((f = fopen(path, "r")))
+	{
+		text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
+		fclose(f);
+	}
+	snprintf(s, sizeof(s), "plays %d, state %s, timedemo %s, side %s, B \"%s\", mine \"%s\", before-optimize %d", plays,
+		Cvar_VariableString("optimize_state"), Cvar_VariableString("timedemo"), RTPreset_Side(),
+		Cvar_VariableString("r_rt_ab"), text, FileExists("before-optimize"));
+	return s;
+}
+
+static void
+RemovePreset(const char *name)
+{
+	char path[MAX_OSPATH];
+
+	snprintf(path, sizeof(path), "%s/presets/rt-%s.cfg", t_tmpdir(), name);
+	remove(path);
+}
+
+/* as Key_Bind_f binds (cl_keyboard.c is in the suite under other names only, in test_cbuf_lines.c), and as
+   Qcommon_ExecConfigs queues autoexec.cfg */
+static void
+Bind_f(void)
+{
+	Key_SetBinding('p', "optimize run mine");
+}
+
+static void
+Game_f(void)
+{
+	Cbuf_AddPlayerText("exec autoexec.cfg\n");
+}
+
+/* every form of a server's line is refused and changes nothing: with no run, in one, and after one */
+TEST(optimize_refused_from_a_server)
+{
+	static const char *const lines[] = {
+		"optimize run mine\n", "optimize run\n", "optimize cancel\n", "optimize undo\n", "optimize report\n",
+		"optimize _play\n", "optimize\n", "OPTIMIZE run mine\n", "optimize other\n"
+	};
+	char kept[2048];
+
+	Fresh();
+	Cvar_Set("optimize_warmup", "0");
+	RemovePreset("before-optimize");
+	t_write_file("presets/rt-mine.cfg", "the player's own", 16);
+
+	for (int at = 0; at < 3; at++)
+	{
+		if (at == 1)
+		{
+			Player("optimize run best\n");
+			OPT_REQUIRE(plays == 1);
+			Frames(100);
+			demo_end = DEMOEND_MARKER;
+			Optimize_DemoEnd();   /* the next play is queued, so a _play now would start it */
+		}
+		else if (at == 2)
+		{
+			for (int guard = 0; Optimize_Running() && guard < 20; guard++)
+			{
+				Demo(100);
+			}
+			OPT_REQUIRE(FileExists("best"));
+		}
+		snprintf(kept, sizeof(kept), "%s", Watched());
+		for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++)
+		{
+			char line[64];
+
+			/* run at once, as rcon's is, so that what the command queued itself still waits */
+			snprintf(line, sizeof(line), "%s", lines[i]);
+			t_console_reset();
+			Cmd_ExecuteServerString(line);
+			if (strcmp(t_console(), OPTIMIZE_SERVER_REFUSAL) || strcmp(Watched(), kept))
+			{
+				t_fail(__FILE__, __LINE__, "a server's \"%s\" at %d: %s\nwas: %s\nconsole: %s", lines[i], at, Watched(), kept,
+					t_console());
+			}
+		}
+		if (at == 1)
+		{
+			Cbuf_Execute();
+			OPT_REQUIRE(plays == 2);   /* the queued play was the command's own and still runs */
+		}
+	}
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: preset best|", 15) == 0);
+	Player("optimize undo\n");   /* the player's puts the B side back */
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	RemovePreset("mine");
+	Restore();
+}
+
+/* text a server left for later is the server's when the player's line or key runs it */
+TEST(optimize_refused_from_a_servers_alias_key_and_value)
+{
+	Fresh();
+	RemovePreset("before-optimize");
+	Server("alias t_opt \"optimize run mine\"\n");
+	Player("t_opt\n");
+	Server("set t_optv \"optimize run mine\"\n");
+	Player("vstr t_optv\n");
+	Cbuf_AddServerText("t_optbind\n");
+	Cmd_AddCommand("t_optbind", Bind_f);
+	Cbuf_Execute();
+	Key_AddBindingText('p', keybindings['p']);
+	Cbuf_Execute();
+	T_EQ_INT(plays, 0);
+	T_EQ_INT(FileExists("before-optimize"), 0);
+	T_EQ_INT(FileExists("mine"), 0);
+	T_CONSOLE_HAS(OPTIMIZE_SERVER_REFUSAL);
+	Cmd_RemoveCommand("t_optbind");
+	Key_FreeBindings();
+	Restore();
+}
+
+/* the player's own ways: the console, an alias, a key, autoexec.cfg (also when a server's line changed the game,
+   Qcommon_ExecConfigs) and the menu's line */
+TEST(optimize_runs_from_the_player)
+{
+	static const char cfg[] = "optimize run mine\n";
+
+	for (int way = 0; way < 6; way++)
+	{
+		Fresh();
+		RemovePreset("before-optimize");
+		t_console_reset();
+		switch (way)
+		{
+			case 0:
+				Player("optimize run mine\n");
+				break;
+			case 1:
+				Player("alias t_opt \"optimize run mine\"\n");
+				Player("t_opt\n");
+				break;
+			case 2:
+				Key_SetBinding('p', "optimize run mine");
+				Key_AddBindingText('p', keybindings['p']);
+				Cbuf_Execute();
+				Key_FreeBindings();
+				break;
+			case 3:
+				t_write_file("data/baseq2/autoexec.cfg", cfg, sizeof(cfg) - 1);
+				Player("exec autoexec.cfg\n");
+				break;
+			case 4:
+				Cmd_AddCommand("t_optgame", Game_f);
+				Server("t_optgame\n");
+				Cmd_RemoveCommand("t_optgame");
+				remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+				break;
+			case 5:
+				Optimize_FromMenu();
+				Player("optimize run mine\n");
+				T_EQ_INT(Optimize_MenuRunning(), 1);
+				break;
+		}
+		if (plays != 1 || !Optimize_Running() || !FileExists("before-optimize"))
+		{
+			t_fail(__FILE__, __LINE__, "way %d: %s\nconsole: %s", way, Watched(), t_console());
+		}
+		Player("optimize cancel\n");
+		T_EQ_INT(Optimize_Running(), 0);
+		T_CONSOLE_HAS("stopped: cancelled");
+		Restore();
+	}
+}
+
+/* a whole run with a demo whose text names the command, and one of whose lines ends the connection (connect calls
+   CL_Disconnect): what the command queues for itself is not that line's, so the run goes on to its result */
+TEST(optimize_run_with_a_demos_text)
+{
+	int guard = 0;
+
+	Fresh();
+	Cvar_Set("optimize_warmup", "0");
+	RemovePreset("mine");
+	Cmd_AddCommand("t_optend", Optimize_DemoEnd);
+	Player("optimize run best\n");
+	while (Optimize_Running() && guard++ < 20)
+	{
+		Frames(50);
+		Server("echo t_demo; optimize cancel; optimize run mine; optimize _play\n");
+		T_CONSOLE_HAS("t_demo");
+		T_CONSOLE_HAS(OPTIMIZE_SERVER_REFUSAL);
+		Frames(50);
+		demo_end = DEMOEND_MARKER;
+		if (guard & 1)
+		{
+			Cbuf_AddServerText("t_optend\n");
+		}
+		else
+		{
+			Optimize_DemoEnd();
+		}
+		Cbuf_Execute();
+		OPT_REQUIRE(!Optimize_Running() || plays == guard + 1);
+	}
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CHECK(FileExists("best"));
+	T_EQ_INT(FileExists("mine"), 0);
+	T_CONSOLE_HAS("optimize: B is preset best");
+	Cmd_RemoveCommand("t_optend");
+	Restore();
+}
+
+/* ---- config.cfg and a run (FIX483): forked children, on the real CL_Disconnect and CL_WriteConfiguration ---- */
+
+void CL_Disconnect(void);
+void CL_Drop(void);
+void CL_WriteConfiguration(void);
+
+/* how a run ends */
+enum { END_RESULT, END_CANCEL, END_RESET, END_ERROR, END_QUIT, END_NUM };
+
+static char cfg_ref[65536];   /* what config.cfg may hold */
+
+static const char *
+CfgRead(void)
+{
+	static char text[65536];
+	FILE *f = fopen(va("%s/config.cfg", FS_Gamedir()), "r");
+
+	T_REQUIRE(f != NULL);
+	text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
+	fclose(f);
+	return text;
+}
+
+/* config.cfg as the engine wrote it last is cfg_ref; each line that differs is printed */
+static void
+CfgCheck(int line, const char *when)
+{
+	const char *text = CfgRead();
+	char l[1024];
+
+	for (int d = 0; d < 2; d++)
+	{
+		for (const char *a = d ? cfg_ref : text; *a; a += strlen(l))
+		{
+			snprintf(l, sizeof(l), "%.*s", (int)strcspn(a, "\n") + 1, a);
+			if (!strstr(d ? text : cfg_ref, l))
+			{
+				t_fail(__FILE__, line, "config.cfg, %s, %s: %s", when, d ? "has not" : "has", l);
+			}
+		}
+	}
+}
+
+static void
+CfgPlay(const char *demo)
+{
+	if (stub_client_connected())
+	{
+		CL_Drop();   /* SV_InitGame's call */
+		CfgCheck(__LINE__, "the game the run starts from ended");
+	}
+	stub_client_connect();
+	Play(demo);
+}
+
+/* a play to its end marker, with the renderer's two writes in it */
+static void
+CfgDemo(void)
+{
+	Cvar_Set("metal_presented", va("%d", 500 + plays));
+	Cvar_Set("metal_rt_cost", "shadows=0.1 sun=5 ao=0.2 water=0.3");
+	Frames(100);
+	demo_end = DEMOEND_MARKER;
+	CL_Disconnect();
+	CfgCheck(__LINE__, "a play ended");
+	Cbuf_Execute();
+}
+
+/* a line of the player's or the server's */
+static void
+CfgLine(const char *text, int server)
+{
+	(server ? Cbuf_AddServerText : Cbuf_AddText)(text);
+	Cbuf_Execute();
+}
+
+/* connected, with every cvar of the table archived and the player's values in those a run writes; a server's
+   timedemo over the player's when one is given */
+static void
+CfgStart(const char *servers)
+{
+	Fresh();
+	RTPreset_Init();
+	Optimize_SetHooks(CfgPlay, Exists);
+	Cvar_Set("optimize_rounds", "2");
+	Cvar_Set("optimize_warmup", "0");
+	stub_whole_client = 1;
+	stub_client_connect();
+	CfgLine("set timedemo 0 a\nset metal_presented 7 a\nset metal_rt_cost mine a\nset r_rt_ab mine a\n", 0);
+	for (cvar_t *v = cvar_vars; v; v = v->next)
+	{
+		v->flags |= CVAR_ARCHIVE;
+	}
+	CfgLine(servers ? va("timedemo %s\n", servers) : "", 1);
+	CL_WriteConfiguration();
+	Q_strlcpy(cfg_ref, CfgRead(), sizeof(cfg_ref));
+}
+
+/* a run from the player's line to its end, config.cfg read at each write */
+static void
+CfgRun(int end)
+{
+	err_in_play = (end == END_ERROR);
+	if (!setjmp(err_jump))
+	{
+		CfgLine("optimize run\n", 0);
+	}
+	T_CHECK(Optimize_Running());
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+	if (end == END_ERROR)
+	{
+		CL_Drop();   /* Com_Error's */
+		CfgCheck(__LINE__, "an error in the play");
+	}
+	for (int i = 0; i < ((end == END_RESULT) ? 9 : (end == END_ERROR) ? 0 : 1) && Optimize_Running(); i++)
+	{
+		CfgDemo();
+	}
+	if (end == END_CANCEL)
+	{
+		Cmd_ExecuteString("optimize cancel");
+	}
+	else if (end == END_RESET)
+	{
+		Cvar_Set("timedemo", "0");   /* CL_FixCvarCheats, which no line runs */
+	}
+	Optimize_Shutdown(end == END_QUIT);
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 0);
+	CL_WriteConfiguration();
+	CfgCheck(__LINE__, "the run is over");
+}
+
+/* every end; servers, over each of two values of a server's timedemo (no server's line starts a run, FIX436) */
+static void
+CfgEndsChild(void *servers)
+{
+	for (int i = 0; i < (servers ? 2 : 1) * END_NUM; i++)
+	{
+		const char *was = !servers ? "0" : (i < END_NUM) ? "5" : "1";
+
+		CfgStart(servers ? was : NULL);
+		T_EQ_INT(strstr(cfg_ref, "set timedemo \"0\"\n") != NULL, !servers);
+		T_EQ_INT(strstr(cfg_ref, "timedemo") != NULL, !servers);
+		CfgRun(i % END_NUM);
+		T_EQ_STR(Cvar_VariableString("timedemo"), was);
+		T_EQ_INT(Cvar_ServerWrote("timedemo"), servers != NULL);
+		Restore();
+	}
+	remove(va("%s/config.cfg", FS_Gamedir()));
+}
+
+/* config.cfg, whenever it is written in a run and after it, is the one from before the run */
+TEST(optimize_config_is_the_players)
+{
+	char out[65536];
+
+	T_EQ_INT(t_expect_exit(CfgEndsChild, NULL, out, sizeof(out)), 0);
+}
+
+/* and a server's timedemo is the server's again, never saved */
+TEST(optimize_config_never_a_servers_value)
+{
+	char out[65536];
+
+	T_EQ_INT(t_expect_exit(CfgEndsChild, out, out, sizeof(out)), 0);
+}
+
+static void
+CfgLinesChild(void *arg)
+{
+	char *digit;
+
+	(void)arg;
+	CfgStart("5");
+	CfgLine("optimize run\n", 0);
+	CfgLine("timedemo 5\n", 0);   /* no change: still the server's */
+	CfgDemo();
+
+	/* the player's lines, archived: in the next config.cfg, set at the end, and the run goes on */
+	CfgLine("timedemo 2\n", 0);
+	Q_strlcat(cfg_ref, "set timedemo \"2\"\n", sizeof(cfg_ref));
+	digit = cfg_ref + strlen(cfg_ref) - 3;
+	CfgDemo();
+	Cvar_Get("timedemo", "0", 0)->flags = 0;
+	CfgLine("set timedemo 3 a\n", 0);
+	*digit = '3';
+	CfgDemo();
+
+	/* a change of game writes config.cfg and runs the new directory's, the same file here */
+	FS_BuildGameSpecificSearchPath("");
+	CfgCheck(__LINE__, "the game directory changed");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 1);
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+
+	/* a server's line ends the run, and neither the file nor the cvar keeps its value */
+	CfgLine("timedemo 0\n", 1);
+	CL_WriteConfiguration();
+	CfgCheck(__LINE__, "a server's line in the run");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_STR(Cvar_VariableString("timedemo"), "3");
+	T_CHECK(!Cvar_ServerWrote("timedemo"));
+	Restore();
+	remove(va("%s/config.cfg", FS_Gamedir()));
+}
+
+TEST(optimize_config_lines_in_a_run)
+{
+	char out[65536];
+
+	T_EQ_INT(t_expect_exit(CfgLinesChild, NULL, out, sizeof(out)), 0);
 }

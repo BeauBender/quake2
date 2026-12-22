@@ -711,22 +711,39 @@ bench_lock_old_who() {
 
 # bench_lock_old_where: where the holder in BENCH_LOCK_OLDH holds
 # <state>/lock, for the lock shell's give-up line (FIX324): as a lock shell
-# of this tree (its token names a live grant hold), or as an older tree's.
+# of this tree (its token names a live grant hold), or as an older tree's
+# (bench_lock_old_elder); neither for one that has gone meanwhile (FIX493).
 bench_lock_old_where() {
 	if bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then
 		echo "the bridge's lock directory, <state>/lock, as a lock shell of this tree"
-	else
+	elif bench_lock_old_elder; then
 		echo "an older tree's lock directory, <state>/lock,"
+	else
+		echo "<state>/lock"
 	fi
 }
 
+# bench_lock_old_elder (FIX493): the holder just read into BENCH_LOCK_OLDH
+# is an older tree's: its token names no live grant hold
+# (bench_lock_token_held) and, read again after that, the holder there has
+# the same token. A lock shell's release frees <state>/lock before its
+# grant's hold ends, so a hold of this tree that ended between the read and
+# the test has gone by then, or another holder has its place. Not so for a
+# lock shell ended by KILL: it frees nothing, and its holder is still taken
+# for an older tree's. The token names the hold and the text does not: an
+# older tree writes its holder file again, with the same token, once its
+# command has a pid. With no holder file read there is no second look: an
+# older tree's may just have come.
+bench_lock_old_elder() {
+	! bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)" || return 1
+	[ -z "$BENCH_LOCK_OLDH" ] || [ "$(bench_kv "$(bench_lock_old_holder)" token)" = "$(bench_kv "$BENCH_LOCK_OLDH" token)" ]
+}
+
 # bench_lock_old_other: <state>/lock is busy (bench_lock_old_busy) with
-# an older tree's holder: its token names no live grant hold
-# (bench_lock_token_held). A lock shell's holder is waited for in the
-# grant's own queue.
+# an older tree's holder (bench_lock_old_elder). A lock shell's holder is
+# waited for in the grant's own queue.
 bench_lock_old_other() {
-	bench_lock_old_busy || return 1
-	! bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"
+	bench_lock_old_busy && bench_lock_old_elder
 }
 
 # bench_lock_old_mine: <state>/lock holds a live holder of an older
@@ -740,7 +757,7 @@ bench_lock_old_other() {
 # bench_lock_caller_holds.
 bench_lock_old_mine() {
 	bench_lock_old_busy || :
-	[ -n "$BENCH_LOCK_OLDOWN" ] && ! bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 1
+	[ -n "$BENCH_LOCK_OLDOWN" ] && bench_lock_old_elder || return 1
 	bench_lock_old_met # under that hold: met it
 	return 0
 }
@@ -759,9 +776,9 @@ bench_lock_caller_holds() {
 # bench_lock_old_met: the bridge's removal trigger (FIX324, record 0017).
 # Called when <state>/lock has just been found busy (bench_lock_old_busy),
 # or held by the caller's own older hold (bench_lock_old_mine, review round
-# 1): when its holder is an older tree's (a holder file whose token names no
-# live grant hold, or a pre-3b-1 tree's records there; a directory with
-# neither has no holder to tell), appends one line "<UTC> met an older
+# 1), with an older tree's holder (bench_lock_old_elder): when there is one
+# (a holder file with a token, or a pre-3b-1 tree's records; a directory
+# with neither has no holder to tell), appends one line "<UTC> met an older
 # tree's holder in <state>/lock" to <state>/bridge.log, once per process.
 # The line names no holder, host or account; lock status shows the last
 # date. A failed write is no error. It appends only while bridge.log is
@@ -771,12 +788,7 @@ bench_lock_caller_holds() {
 # standard error.
 bench_lock_old_met() {
 	[ -z "$BENCH_LOCK_OLDMET" ] || return 0
-	_om_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
-	if [ -z "$_om_t" ]; then
-		bench_lock_old_records || return 0
-	elif bench_lock_token_held "$_om_t"; then
-		return 0
-	fi
+	[ -n "$(bench_kv "$BENCH_LOCK_OLDH" token)" ] || bench_lock_old_records || return 0
 	BENCH_LOCK_OLDMET=1
 	_om_f=${BENCH_STATE_DIR:?}/bridge.log
 	if [ -h "$_om_f" ] || { [ -e "$_om_f" ] && [ ! -f "$_om_f" ]; }; then
@@ -849,7 +861,7 @@ bench_lock_old_take() {
 			# reclaim cannot finish: the give-up line says so (FIX336 review
 			# round 1, correctness I2)
 			BENCH_LOCK_OLDKEEP="a reclaim that cannot finish (a reclaim guard <state>/reclaim.$(printf '%s' "${_ot_t:-noholder}" | LC_ALL=C tr -c 'A-Za-z0-9-' '?') left, or an entry in <state>/lock that rmdir cannot remove)"
-		else
+		elif bench_lock_old_elder; then
 			bench_lock_old_met
 		fi
 		_ot_miss=0

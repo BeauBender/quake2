@@ -316,6 +316,7 @@ fast check-autorelease-pool.sh
 fast2 check-bench-quake2.sh
 fast check-bsp-loader.sh
 fast check-build-deps.sh
+fast check-call-sites.sh
 fast check-capacity-rerun.sh
 fast check-capacity-split.sh
 fast check-card-acceptance.sh
@@ -379,6 +380,7 @@ fast check-qfopen-sites.sh
 fast check-readers-of.sh
 fast check-ref-metal.sh
 fast check-refrecord.sh
+fast check-release-tag.sh
 fast check-removed-deps.sh
 fast check-rt-variations.sh
 fast check-runbook-dedupe.sh

@@ -72,11 +72,21 @@ dls_write(const char *name, int len)
 	t_write_file(va("data/%s/models/fix265/%s.md2", dls_dir, name), dls_file, len);
 }
 
-/* what CL_Precache_f does with an argument, but for the spawncount */
+/* goes on as after a finished download */
+static void
+dls_next(void)
+{
+	CL_DownloadAnswered();
+	CL_RequestNextDownload();
+}
+
+/* what CL_Precache_f does with an argument, but for the spawncount, with
+   nothing asked for before it */
 static void
 dls_precache(void)
 {
 	SZ_Clear(&cls.netchan.message);
+	CL_DownloadAnswered();
 	CL_StartPrecache();
 	precache_model = 0;
 	precache_model_skin = 0;
@@ -114,6 +124,9 @@ dls_level(const char *dir)
 		FS_FreeFile(precache_model);
 		precache_model = NULL;
 	}
+
+	/* nor the names it asked for, which dls_blocks would count */
+	CL_StartPrecache();
 
 	Q_strlcpy(dls_dir, dir, sizeof(dls_dir));
 	dls_model(1, DLS_HEADER);
@@ -200,7 +213,7 @@ dls_play(void)
 
 		Q_strlcat(dls_log, req, sizeof(dls_log));
 		Q_strlcat(dls_log, "\n", sizeof(dls_log));
-		CL_RequestNextDownload();
+		dls_next();
 	}
 
 	T_CHECK(precache_model == NULL);
@@ -228,6 +241,7 @@ dls_asks(int len, const char *what)
 	dls_precache();
 	dls_play();
 	T_EQ_STR(dls_log, va("%s%s", what, DLS_NEXT));
+	CL_StartPrecache(); /* frees the names asked for, for dls_blocks */
 }
 
 TEST(download_skins_valid)
@@ -416,11 +430,11 @@ TEST(download_skins_file_not_written)
 	T_EQ_STR(dls_request(), "download models/fix265/a.pcx");
 	T_REQUIRE(precache_model != NULL);
 	T_EQ_MEM(precache_model, dls_file, len);
-	CL_RequestNextDownload();
+	dls_next();
 	T_EQ_STR(dls_request(), "download models/fix265/b.pcx");
 	T_REQUIRE(precache_model != NULL);
 	T_EQ_MEM(precache_model, dls_file, len);
-	CL_RequestNextDownload();
+	dls_next();
 	dls_play();
 	T_EQ_STR(dls_log, DLS_NEXT);
 	dls_done();
@@ -447,7 +461,7 @@ TEST(download_skins_model_freed)
 	dls_write("m", DLS_HEADER + 2 * MAX_SKINNAME);
 	dls_precache();
 	T_EQ_STR(dls_request(), "download models/fix265/c.pcx");
-	T_EQ_INT(dls_blocks(), blocks + 1);
+	T_EQ_INT(dls_blocks(), blocks + 2); /* the model, and the name asked for */
 	CL_StartPrecache();
 	T_CHECK(precache_model == NULL);
 	T_EQ_INT(dls_blocks(), blocks);

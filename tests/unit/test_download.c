@@ -15,10 +15,9 @@
  * with the client state stubs in stub_client.c (and, with other client files,
  * stub_client_full.c).
  *
- * Not reachable here: SV_Savegame_f's savedir check comes after "must be
- * in a game", which needs a loaded game module and map. The server side
- * of downloads (SV_BeginDownload_f, sv_user.c) is tested in
- * test_sv_download.c.
+ * SV_Savegame_f's check comes after "must be in a game", so it is tested in
+ * test_savegame.c, where a game runs. The server side of downloads
+ * (SV_BeginDownload_f, sv_user.c) is tested in test_sv_download.c.
  *
  * =======================================================================
  */
@@ -38,6 +37,7 @@ static void
 reset_client(void)
 {
 	memset(&cls, 0, sizeof(cls));
+	memset(&cl, 0, sizeof(cl));
 	SZ_Init(&cls.netchan.message, netbuf, sizeof(netbuf));
 
 	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);
@@ -396,7 +396,7 @@ TEST(download_filter_nodownload_list_and_existing)
 	Q_strlcpy(path, "maps\\new.bsp", sizeof(path));
 	T_CHECK(!CL_CheckOrDownloadFile(path));
 	T_EQ_STR(cls.downloadname, "maps/new.bsp");
-	T_EQ_STR(cls.downloadtempname, "maps/new.tmp");
+	T_EQ_STR(cls.downloadtempname, "maps/new.bsp.tmp");
 	T_EQ_INT(cls.downloadnumber, 1);
 }
 
@@ -450,7 +450,8 @@ TEST(download_chunk_size)
 
 	/* Two good chunks, each exactly as long as the rest of its message
 	   (the accepted side of the boundary): the temp file grows, then is
-	   renamed. */
+	   renamed. The -1 ended the download, so its name is given again. */
+	Q_strlcpy(cls.downloadname, "maps/chunk.bsp", sizeof(cls.downloadname));
 	server_sends(3, 50, "abc", 3);
 	CL_ParseDownload();
 	T_CHECK(cls.download != NULL);
@@ -685,10 +686,16 @@ TEST(download_parse_name_too_long)
 	cwd_leave(cwd);
 }
 
+/* What `load` refuses: the names that can leave the save directory, before
+   it says that it loads (FIX1). What it loads is in test_savegame.c. */
 TEST(loadgame_savedir)
 {
 	/* TASK1: the check used to print and fall through. */
-	static const char *bad[] = { "../x", "a/b", "a\\b", ".." };
+	static const char *bad[] = {
+		"..", "../x", "a/b", "a\\b", "/", "\\", "a..b", "x/.."
+	};
+	/* the first two are the directory itself */
+	static const char *good[] = { "", ".", "nosuchsave" };
 	size_t i;
 
 	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
@@ -699,19 +706,21 @@ TEST(loadgame_savedir)
 		t_console_reset();
 		Cbuf_AddText(cmd);
 		Cbuf_Execute();
-		T_CONSOLE_HAS("Bad savedir.");
 
-		if (strstr(t_console(), "No such savegame"))
+		if (strcmp(t_console(), "Bad savedir.\n") != 0)
 		{
-			t_fail(__FILE__, __LINE__, "load %s went past the savedir check:\n%s",
+			t_fail(__FILE__, __LINE__, "load \"%s\" is not refused by its name:\n%s",
 				bad[i], t_console());
 		}
 	}
 
-	/* A plain name gets to the existence check. */
-	t_console_reset();
-	Cbuf_AddText("load nosuchsave\n");
-	Cbuf_Execute();
-	T_CONSOLE_HAS("No such savegame: ");
-	T_CONSOLE_HAS("/save/nosuchsave/server.ssv");
+	/* Any other name gets to the existence check. */
+	for (i = 0; i < sizeof(good) / sizeof(good[0]); i++)
+	{
+		t_console_reset();
+		Cbuf_AddText(va("load \"%s\"\n", good[i]));
+		Cbuf_Execute();
+		T_CONSOLE_HAS("No such savegame: ");
+		T_CONSOLE_HAS(va("/save/%s/server.ssv", good[i]));
+	}
 }

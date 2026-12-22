@@ -73,30 +73,36 @@ keeps nothing either. A run that failed or was cancelled opens the same
 screen with the reason, and your settings as they were; a failed run
 that had timed trials names the preset its closest result was saved as.
 "review" on the optimizer's page opens the last result again until the
-game quits.
+game quits. A setting that the presentation in use decides is not tried,
+and your own value of it stays; the console's report says "set by the
+presentation". Under Ray traced that is every ray-traced effect, the gun
+shadow too unless `r_rt_direct_models` is `0`, and, where the view is
+drawn smaller than the window, the scaler: AI upscaling and denoising are
+then tried at full size only. Under Ray traced a device without the
+temporal scaler gets no upscaling and no denoising tried at any size,
+because the presentation then runs no scaler. With `r_rt_denoiser 2` on a
+device that has the denoised scaler, that scaler runs while a ray-traced
+effect is on, so denoising is not tried and AI upscaling only once the
+search has turned every effect off; the report then says "set by the
+denoiser".
 
 
 ### Graphics presets
 
 The first item of Video options, "graphics preset", sets several of the
 Metal renderer's settings together: Performance, Balanced or Quality.
-"apply" writes the chosen preset's values after every other item of the
-page, and starts one `vid_restart` only when a value marked "restart"
-below changed. The item reads Custom while any of the preset's values
-differs, and a preset is never chosen for you: until you choose one,
-nothing is written. Its values (two of them wait for timing on a real
-Mac, and may change):
-
-| | Performance | Balanced | Quality |
-| --- | --- | --- | --- |
-| `r_presentation` (restart) | `0` (Stock) | `3` (Ray traced) | `3` (Ray traced) |
-| `r_metalfx` | `2` (temporal) | `2` | `2` |
-| `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
-| `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
-| `r_anisotropic` (restart) | `16` (until timed) | `16` | `16` |
-| `r_md5` (restart) | `0` | `1` | `1` |
-| `r_retexturing` (restart) | `0` | `1` | `1` |
-| `r_hdr` | `0` | `0` | `0` |
+The table of their values is in [the cvar list](040_cvarlist.md), at
+`vid_preset_saved`. "apply" writes the chosen preset's values after
+every other item of the page, and starts one `vid_restart` only when it
+is needed: for a value marked "restart" in the table that changed, or
+that was written (in the console, by a server) since the renderer
+started, so that the renderer may still run another one, for an `r_mode`
+that is not the one it started with, or for another item of the page
+that you changed. A new custom size (`r_customwidth`, `r_customheight`)
+or `vid_fullscreen` typed in the console may not be noticed: type
+`vid_restart`. The other values show in the next frames. The item reads
+Custom while any of the preset's values differs, and a preset is never
+chosen for you: until you choose one, nothing is written.
 
 `r_md5` and `r_retexturing` draw the re-release's models and the
 upscaled textures where their files are there, and the stock ones
@@ -107,21 +113,27 @@ greyed with its reason.
 
 Before the first preset is applied, your own values of these settings
 are kept in `vid_preset_saved`. "preset actions..." holds "restore my
-settings", which writes them back (and a `vid_restart` if one is
-needed) and empties the save, so the next preset keeps your values
-again. A value a server had written is not yours and is not kept, so
-that setting stays at the preset's value. "fit to this Mac", with a
-preset in force, runs the settings optimizer (above) on the view's size
-alone: it sets `optimize_rank` to `resolution` for its run (and puts
-your own rank back once the run has read it, unless a server wrote the
-rank), says first that it ends the game, and on a second select runs
-`optimize run fitted`; its result screen keeps the size it found only
-when you choose "keep" (a kept size other than the preset's reads
-Custom). For Quality, "upscale textures..." opens the upscale
-textures page (the only place that may fetch VideoToolbox's model), and
-"import MD5 models" runs `import_md5` on the path typed in the
-"re-release pak0.pak" field; their status lines say whether the files
-are there.
+settings", which writes them back (and a `vid_restart` if one is needed)
+and empties the save, so the next preset keeps your values again. A
+value a server had written is not yours and is not kept, so that setting
+stays at the preset's value, also when that is every one of them:
+"restore my settings" then says that none of yours was kept, and only
+empties the save. The next preset after a restore then keeps that value
+as yours; your own was already lost to the server. While the preset you
+applied last is in force, "apply" also takes back a value of it that a
+server wrote over with the same number, so that it is saved; where you
+had set another number before the server did, it does not. "fit to this
+Mac", with a preset in force, runs the settings optimizer (above) on the
+view's size alone: it sets `optimize_rank` to `resolution` for its run
+(and puts your own rank back once the run has read it, unless a server
+wrote the rank), says first that it ends the game, and on a second
+select, without moving to another item in between, runs `optimize run
+fitted`; its result screen keeps the size it found only when you choose
+"keep" (a kept size other than the preset's reads Custom). For Quality,
+"upscale textures..." opens the upscale textures page (the only place
+that may fetch VideoToolbox's model), and "import MD5 models" runs
+`import_md5` on the path typed in the "re-release pak0.pak" field; their
+status lines say whether the files are there.
 
 ## Choosing a Sound System
 

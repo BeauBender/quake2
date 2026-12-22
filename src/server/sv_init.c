@@ -623,6 +623,11 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 		Com_Error(ERR_DROP, "SV_Map: refused %s", refusal);
 	}
 
+	/* before SV_InitGame, whose configs may run commands: demomap's
+	   name is the argument of a command, which the next one frees
+	   (FIX453) */
+	strcpy(level, levelstring);
+
 	/* a demo's text (its svc_stufftext) ends with the demo, as a
 	   server's ends with its connection: it must not reach a game
 	   that is not a demo through Cbuf_CopyToDefer (FIX148). When
@@ -647,8 +652,6 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 		Cvar_SavedDrop(); /* what waits is the old game's */
 		SV_InitGame(false); /* the game is just starting */
 	}
-
-	strcpy(level, levelstring);
 
 	/* if there is a + in the map, set nextserver to the remainder */
 	ch = strstr(level, "+");

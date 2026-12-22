@@ -42,6 +42,54 @@
 #define	PARTICLE_GRAVITY 40
 #define INSTANT_PARTICLE -10000.0
 
+/*
+ * The client time (cl.time, and the server times it follows) is
+ * milliseconds modulo 2^32, held in an int. A server passes 2^31 ms
+ * after about 24.8 days on one map, or at once if it sends a large
+ * frame number. These take the sum and the distance modulo 2^32; below
+ * 2^31 ms they equal the plain forms. Two times 2^31 ms or more apart
+ * compare the wrong way round, so a slot that is free must say so
+ * itself, and not by an old end time.
+ */
+static inline int
+CL_TimeAdd(int a, int b)
+{
+	return (int)((unsigned)a + (unsigned)b);
+}
+
+/* a - b modulo 2^32, as a signed distance. */
+static inline int
+CL_TimeDiff(int a, int b)
+{
+	return (int)((unsigned)a - (unsigned)b);
+}
+
+/* a is before b */
+static inline int
+CL_TimeBefore(int a, int b)
+{
+	return CL_TimeDiff(a, b) < 0;
+}
+
+/*
+ * The age in ms of an effect, or -1 if it is over because the server's
+ * time jumped back to before it. The client time stays within 100 ms
+ * behind the server's, so an effect may start that much ahead of it: it
+ * is then at its first frame, at the age of 0.
+ */
+static inline int
+CL_EffectAge(int now, int start)
+{
+	int age = CL_TimeDiff(now, start);
+
+	if (age < 0)
+	{
+		return (age < -100) ? -1 : 0;
+	}
+
+	return age;
+}
+
 // Number of entries in server addressbook.
 #define NUM_ADDRESSBOOK_ENTRIES 9
 
@@ -114,6 +162,11 @@ extern int num_cl_weaponmodels;
 typedef struct
 {
 	int			timeoutcount;
+
+	qboolean	precache_due; /* from a level's serverdata to its precache */
+	qboolean	precache_waits; /* for the answer that is out, to ask for its next file */
+	qboolean	strings_asked; /* the first "configstrings" went out, and no precache came yet */
+	char		held_request[64]; /* that one, until the answer that is out is in */
 
 	int			timedemo_frames;
 	int			timedemo_start;
@@ -267,8 +320,11 @@ typedef struct
 	char		downloadname[MAX_OSPATH];
 	int			downloadnumber;
 	dltype_t	downloadtype;
-	size_t		downloadposition;
 	int			downloadpercent;
+	qboolean	downloadout; /* a request was sent, and its answer has not come: an answer */
+							 /* carries no name, so no other request is sent (cl_download.c) */
+	qboolean	downloadqueued; /* that request is still in netchan.message */
+	int			downloadsent; /* realtime of that request */
 
 	/* demo recording info must be here, so it isn't cleared on level change */
 	qboolean	demorecording;
@@ -355,9 +411,10 @@ typedef struct
 	vec3_t	color;
 	vec3_t	origin;
 	float	radius;
-	float	die; /* stop lighting after this time */
+	int		die; /* stop lighting after this time */
 	float	decay; /* drop this each second */
 	float	minlight; /* don't add when contributing less */
+	qboolean	inuse; /* false: never used, or over */
 } cdlight_t;
 
 extern	cdlight_t	cl_dlights[MAX_DLIGHTS];
@@ -413,7 +470,7 @@ typedef struct particle_s
 
 	struct particle_s	*next;
 
-	float		time;
+	int			time; /* client time it was made at */
 
 	vec3_t		org;
 	vec3_t		vel;
@@ -478,11 +535,22 @@ struct sfx_s *CL_RandomFootstepSfx (void);
 struct model_s *CL_PowerScreenModel (void);
 
 void CL_PrepRefresh (void);
+qboolean CL_MapName(const char *configstring, char *mapname, size_t size);
 void CL_RegisterSounds (void);
 
 void CL_Quit_f (void);
 
 void CL_Init (void);
+
+/* cl_main.c: tells the jobs that run over many frames why they may end:
+   the renderer starts again, or the game ends */
+typedef enum
+{
+	CL_JOBS_VID_RESTART,
+	CL_JOBS_QUIT
+} cl_jobsend_t;
+
+void CL_JobsEnd (cl_jobsend_t why);
 
 /* Pin harness: values latched from the command line by CL_PinsLatch */
 const char *CL_PinsDir(void);
@@ -505,7 +573,15 @@ void CL_PingServers_f (void);
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
 void CL_StartPrecache (void);
-void CL_ResetPrecacheCheck (void);	// unused
+void CL_StopDownload (void);
+void CL_DownloadAnswered (void);
+void CL_DownloadConnected (void);
+void CL_DownloadSent (void);
+void CL_DownloadServerData (void);
+qboolean CL_DownloadSilent (void);
+qboolean CL_DownloadKeepsLevel (void);
+qboolean CL_HoldRequest (const char *request);
+void CL_CheckDownloadWait (void);
 
 typedef struct
 {
@@ -580,6 +656,8 @@ void M_Init (void);
 void M_Free (void);
 void M_Keydown (int key);
 void M_PointerPos (qboolean known, float x, float y);
+void M_Tap (float x, float y);
+unsigned M_PageNumber (void);
 qboolean M_TextFieldActive (void);
 void M_Draw (void);
 /* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */

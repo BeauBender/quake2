@@ -35,6 +35,7 @@
  */
 
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 static float s_blocklights[RM_LM_MAX_LUXELS * 3];
 static byte minlight[256];
@@ -371,12 +372,13 @@ R_RenderDlights(const rm_view_t *view)
 }
 
 /*
- * from gl1_light.c. The samples it reads are inside the lighting lump:
- * the loader checked every surface's run of styles with its extents
- * (rm_lm_samples_ok), and rm_lp_coords gives ds, dt of 0 .. extents:
- * it refuses a coordinate that is not finite or whose truncation does
- * not fit an int (gl1's conversion is undefined there), then runs gl1's
- * truncation and checks in 64-bit arithmetic, so no difference wraps.
+ * from gl1_light.c. The samples it reads are inside the lighting lump and
+ * the room behind it: the loader checked every surface's run of styles
+ * with its extents, or left it without samples (Mod_LightRun), and
+ * Mod_LightCoords gives ds, dt of 0 .. extents: it refuses a coordinate that is not finite or whose
+ * truncation does not fit an int (gl1's conversion is undefined there),
+ * then runs gl1's truncation and checks in 64-bit arithmetic, so no
+ * difference wraps.
  * On every input where gl1's arithmetic is defined it accepts the same
  * points with the same ds, dt (a point within one texture unit outside
  * an edge is truncated onto it, as in gl1); a point outside is a miss on
@@ -453,8 +455,7 @@ R_RecursiveLightPoint(mnode_t *node, vec3_t start, vec3_t end)
 		s = DotProduct(mid, tex->vecs[0]) + tex->vecs[0][3];
 		t = DotProduct(mid, tex->vecs[1]) + tex->vecs[1][3];
 
-		if (!rm_lp_coords(s, t, surf->texturemins[0], surf->texturemins[1], surf->extents[0], surf->extents[1],
-				&ds, &dt))
+		if (!Mod_LightCoords(s, t, surf->texturemins, surf->extents, &ds, &dt))
 		{
 			continue;
 		}
@@ -519,6 +520,8 @@ R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color)
 	end[1] = p[1];
 	end[2] = p[2] - 2048;
 
+	/* a face without samples sets no colour */
+	VectorCopy(vec3_origin, pointcolor);
 	r = R_RecursiveLightPoint(r_worldmodel->nodes, p, end);
 
 	if (r == -1)

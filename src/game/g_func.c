@@ -685,6 +685,11 @@ Touch_Plat_Center(edict_t *ent, edict_t *other, const cplane_t *plane /* unused 
 
 	ent = ent->enemy; /* now point at the plat, not the trigger */
 
+	if (!ent)
+	{
+		return;
+	}
+
 	if (ent->moveinfo.state == STATE_BOTTOM)
 	{
 		wait_and_change(ent, plat_go_up);
@@ -1083,6 +1088,13 @@ button_wait(edict_t *self)
 	self->s.effects |= EF_ANIM23;
 
 	G_UseTargets(self, self->activator);
+
+	/* its targets can remove it */
+	if (!self->inuse)
+	{
+		return;
+	}
+
 	self->s.frame = 1;
 
 	if (self->moveinfo.wait >= 0)
@@ -2215,7 +2227,7 @@ train_wait(edict_t *self)
 		return;
 	}
 
-	if (self->target_ent->pathtarget)
+	if (self->target_ent && self->target_ent->pathtarget)
 	{
 		char *savetarget;
 		edict_t *ent;
@@ -2224,7 +2236,12 @@ train_wait(edict_t *self)
 		savetarget = ent->target;
 		ent->target = ent->pathtarget;
 		G_UseTargets(ent, self->activator);
-		ent->target = savetarget;
+
+		/* its targets can remove the corner */
+		if (ent->inuse)
+		{
+			ent->target = savetarget;
+		}
 
 		/* make sure we didn't get killed by a killtarget */
 		if (!self->inuse)
@@ -2266,6 +2283,27 @@ train_wait(edict_t *self)
 	}
 }
 
+/*
+ * If the train is there already, it stops there
+ * at once, and what the corner uses can remove it
+ */
+static void
+TrainGo(edict_t *self, const edict_t *corner)
+{
+	vec3_t dest;
+
+	VectorSubtract(corner->s.origin, self->mins, dest);
+	self->moveinfo.state = STATE_TOP;
+	VectorCopy(self->s.origin, self->moveinfo.start_origin);
+	VectorCopy(dest, self->moveinfo.end_origin);
+	Move_Calc(self, dest, train_wait);
+
+	if (self->inuse)
+	{
+		self->spawnflags |= TRAIN_START_ON;
+	}
+}
+
 void
 train_next(edict_t *self)
 {
@@ -2275,7 +2313,6 @@ train_next(edict_t *self)
 	}
 
 	edict_t *ent;
-	vec3_t dest;
 	qboolean first;
 
 	first = true;
@@ -2330,33 +2367,18 @@ again:
 		self->s.sound = self->moveinfo.sound_middle;
 	}
 
-	VectorSubtract(ent->s.origin, self->mins, dest);
-	self->moveinfo.state = STATE_TOP;
-	VectorCopy(self->s.origin, self->moveinfo.start_origin);
-	VectorCopy(dest, self->moveinfo.end_origin);
-	Move_Calc(self, dest, train_wait);
-	self->spawnflags |= TRAIN_START_ON;
+	TrainGo(self, ent);
 }
 
 void
 train_resume(edict_t *self)
 {
-	edict_t *ent;
-	vec3_t dest;
-
 	if (!self)
 	{
 		return;
 	}
 
-	ent = self->target_ent;
-
-	VectorSubtract(ent->s.origin, self->mins, dest);
-	self->moveinfo.state = STATE_TOP;
-	VectorCopy(self->s.origin, self->moveinfo.start_origin);
-	VectorCopy(dest, self->moveinfo.end_origin);
-	Move_Calc(self, dest, train_wait);
-	self->spawnflags |= TRAIN_START_ON;
+	TrainGo(self, self->target_ent);
 }
 
 void
@@ -2611,6 +2633,13 @@ func_timer_think(edict_t *self)
 	}
 
 	G_UseTargets(self, self->activator);
+
+	/* its targets can remove it */
+	if (!self->inuse)
+	{
+		return;
+	}
+
 	self->nextthink = level.time + self->wait + crandom() * self->random;
 }
 

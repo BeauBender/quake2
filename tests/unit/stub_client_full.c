@@ -225,9 +225,12 @@ Char_Event(int key)
 
 void M_Menu_Main_f(void) { stub_keys.menus++; }
 
-void CL_ClearState(void) { }
+/* empty, but for a test that sets it to stub_client_clear_state */
+void (*stub_clear_state)(void);
+void CL_ClearState(void) { if (stub_clear_state) stub_clear_state(); }
 void CL_Stop_f(void) { }
-void CL_WriteConfiguration(void) { }
+void cmds_CL_WriteConfiguration(void);  /* the real one (stub_client_cmds.c) */
+void CL_WriteConfiguration(void) { if (stub_whole_client) { cmds_CL_WriteConfiguration(); } }
 void CL_WriteDemoMessage(void) { }
 void CL_ParseStatusMessage(void) { stub_not_reachable("CL_ParseStatusMessage"); }
 void CL_ParseInventory(void) { stub_not_reachable("CL_ParseInventory"); }
@@ -305,7 +308,7 @@ struct model_s *R_RegisterModel(const char *n) { return NULL; }
 struct image_s *R_RegisterSkin(const char *n) { return NULL; }
 struct image_s *Draw_FindPic(const char *n) { return NULL; }
 void Draw_Fill(int x, int y, int w, int h, int c) { }
-void Draw_PicScaledCol(int x, int y, const char *p, float f, const float c[3]) { }
+void Draw_PicScaledCol(int x, int y, const char *p, float f, const float c[3]) { stub_calls.col_scale = f; }
 void DrawAltStringScaled(int x, int y, const char *s, float f) { }
 void DrawStringScaled(int x, int y, const char *s, float f) { stub_calls.strings++; }
 
@@ -340,7 +343,6 @@ SDL_Cache(sfx_t *s, wavinfo_t *i, byte *d, short v, int a, int b, int c, int e)
 }
 
 void SDL_ClearBuffer(void) { }
-int SDL_DriftBeginofs(float f) { return 0; }
 void SDL_RawSamples(int s, int r, int w, int c, const byte *d, float v) { }
 void SDL_SoundInfo(void) { }
 void SDL_Spatialize(channel_t *ch) { }
