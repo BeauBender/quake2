@@ -95,7 +95,7 @@ static char opt_demo[OPT_MAXDEMO];
 static char opt_name[VIDPRESET_MAXNAME + 1];
 static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run published, "" until one has */
 static char opt_timedemo[16];
-static int opt_timedemo_server; /* a server wrote it: put back as the server's (FIX454) */
+static qboolean opt_timedemo_server; /* a server wrote it: put back as the server's (FIX454) */
 static float opt_warmup;
 static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
@@ -324,14 +324,7 @@ Opt_End(int outcome, const char *why)
 static void
 Opt_Stop(void)
 {
-	if (opt_timedemo_server)
-	{
-		Cvar_SetByServer("timedemo", opt_timedemo);
-	}
-	else
-	{
-		Cvar_Set("timedemo", opt_timedemo);
-	}
+	Cvar_SetBack("timedemo", opt_timedemo, opt_timedemo_server);
 	opt_pending = 0;
 	opt_yours = 0;
 	Opt_SetState(OPT_STATE_NONE);
@@ -393,10 +386,7 @@ Opt_KeepRows(void)
 	opt_rows = 0;
 	for (int i = 0; i < VidRules_PresetNum() && i < RTPRESET_MAXROWS; i++)
 	{
-		const char *def;
-		const char *v = Cvar_VariableString(VidRules_PresetCvar(i, &def));
-
-		Q_strlcpy(opt_rowa[i], (v[0] && RTPreset_ValueOk(v)) ? v : def, sizeof(opt_rowa[i]));
+		Q_strlcpy(opt_rowa[i], RTPreset_RowValue(i), sizeof(opt_rowa[i]));
 		Q_strlcpy(opt_rowb[i], st.bvals[i], sizeof(opt_rowb[i]));
 		opt_rows++;
 	}

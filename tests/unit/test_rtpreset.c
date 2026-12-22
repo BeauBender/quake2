@@ -373,6 +373,46 @@ TEST(rtpreset_publish_set_writes_no_tuning_cvar)
 	Restore();
 }
 
+/* FIX454: a value that a server wrote into a row's cvar is not on the B side, which is a cvar with no server's
+   mark: neither of a preset without a line for it nor of a published set. The row has its default there. */
+TEST(rtpreset_b_side_holds_no_servers_value)
+{
+	static const char *const names[] = { "r_metalfx_scale" };
+	static const char *const vals[] = { "0.5" };
+	const char *spec;
+
+	FreshTable(1);
+	Cvar_Get("r_rt_ab", "", 0);
+	Cbuf_AddText("set r_rt_ao 1\nset r_rt_ao_range 512\n");
+	Cbuf_Execute();
+	Cbuf_AddServerText("set r_rt_ao_range 0.777\n");
+	Cbuf_Execute();
+	RTP_REQUIRE(Cvar_ServerWrote("r_rt_ao_range") && !Cvar_ServerWrote("r_rt_ao"));
+
+	T_EQ_INT(RTPreset_PublishSet("optimize", names, vals, 1), 1);
+	spec = Cvar_VariableString("r_rt_ab");
+	T_CHECK(strstr(spec, "r_rt_ao_range=128;") != NULL);
+	T_CHECK(strstr(spec, "0.777") == NULL);
+	T_CHECK(strstr(spec, "r_rt_ao=1;") != NULL);   /* the player's own is */
+	RTPreset_AB();
+
+	/* the save leaves the server's value out, so the preset has no line for the row */
+	T_EQ_INT(RTPreset_Save("srvrow"), 1);
+	T_EQ_INT(RTPreset_LoadAB("srvrow"), 1);
+	RTPreset_AB();
+	spec = Cvar_VariableString("r_rt_ab");
+	T_CHECK(strncmp(spec, "B: preset srvrow|", 17) == 0);
+	T_CHECK(strstr(spec, "r_rt_ao_range=128;") != NULL);
+	T_CHECK(strstr(spec, "0.777") == NULL);
+	T_CHECK(strstr(spec, "r_rt_ao=1;") != NULL);
+	RTPreset_AB();
+
+	/* the player's again, for the tests that follow */
+	Cbuf_AddText("set r_rt_ao_range 512\n");
+	Cbuf_Execute();
+	Restore();
+}
+
 /* TASK203: a given set saved as a preset, through rt_preset save's name check */
 TEST(rtpreset_save_set)
 {

@@ -566,8 +566,9 @@ int RTPreset_PublishSet(const char *label, const char *const *names, const char 
 /* TASK332: rt_preset load of preset name, but only the given set's rows (the optimizer's keep: what B showed of
    them); the other rows stay as they are. 0, with a line, when the set is refused */
 int RTPreset_LoadSet(const char *name, const char *const *names, const char *const *vals, int n);
-/* a value a preset or the B side may hold (RTPreset_PublishSet reads any other as the row's default) */
-int RTPreset_ValueOk(const char *v);
+/* row i of the player's settings as the B side starts it: its value, or its default for one that is unset, that a
+   preset may not hold or that a server wrote (FIX454) */
+const char *RTPreset_RowValue(int i);
 int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);
 void RTPreset_GetState(rtpreset_state_t *st);
 void RTPreset_SetState(const rtpreset_state_t *st);

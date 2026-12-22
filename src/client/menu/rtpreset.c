@@ -84,6 +84,23 @@ RTP_NameOk(const char *cmd, const char *name)
 	return 1;
 }
 
+/*
+ * What the B side holds of row i where no preset and no given set says it:
+ * the cvar's value now, or the row's default where it is unset, where it may
+ * not be held (RTP_ValueOk) and where a server wrote it. The B side is a
+ * cvar of its own with no server's mark, so a server's value there would
+ * count as the player's (FIX454).
+ */
+const char *
+RTPreset_RowValue(int i)
+{
+	const char *def;
+	const char *name = VidRules_PresetCvar(i, &def);
+	const char *v = Cvar_VariableString(name);
+
+	return (v[0] && RTP_ValueOk(v) && !Cvar_ServerWrote(name)) ? v : def;
+}
+
 /* the text r_rt_ab carries for the B side */
 static void
 RTP_Publish(void)
@@ -127,8 +144,7 @@ RTPreset_Side(void)
 
 /*
  * Reads preset name into vals: each tuning cvar's value, where the file
- * does not set it its current one, or the row's default when the current
- * one is unset or may not be held (RTP_ValueOk). set[i] is 1 where the
+ * does not set it what RTPreset_RowValue gives. set[i] is 1 where the
  * file sets row i; an empty value is no setting. 0 when the file cannot
  * be read.
  */
@@ -150,10 +166,7 @@ RTP_Read(const char *cmd, const char *name, char vals[RTP_MAXCVARS][RTP_MAXVALUE
 
 	for (int i = 0; i < VidRules_PresetNum() && i < RTP_MAXCVARS; i++)
 	{
-		const char *def;
-		const char *v = Cvar_VariableString(VidRules_PresetCvar(i, &def));
-
-		Q_strlcpy(vals[i], (v[0] && RTP_ValueOk(v)) ? v : def, RTP_MAXVALUE);
+		Q_strlcpy(vals[i], RTPreset_RowValue(i), RTP_MAXVALUE);
 		set[i] = 0;
 	}
 
@@ -335,13 +348,10 @@ RTPreset_PublishSet(const char *label, const char *const *names, const char *con
 		return 0;
 	}
 
-	/* every other row as RTP_Read starts it: its value now, or the default where unset or not to be held */
+	/* every other row as RTP_Read starts it */
 	for (int i = 0; i < VidRules_PresetNum() && i < RTP_MAXCVARS; i++)
 	{
-		const char *def;
-		const char *v = Cvar_VariableString(VidRules_PresetCvar(i, &def));
-
-		Q_strlcpy(rtp_bvals[i], over[i] ? over[i] : ((v[0] && RTP_ValueOk(v)) ? v : def), RTP_MAXVALUE);
+		Q_strlcpy(rtp_bvals[i], over[i] ? over[i] : RTPreset_RowValue(i), RTP_MAXVALUE);
 	}
 	Q_strlcpy(rtp_bname, label, sizeof(rtp_bname));
 	rtp_side = 1;
@@ -374,12 +384,6 @@ RTPreset_LoadSet(const char *name, const char *const *names, const char *const *
 
 	Com_Printf("rt_preset: loaded %s, %d changed\n", name, changed);
 	return 1;
-}
-
-int
-RTPreset_ValueOk(const char *v)
-{
-	return v && RTP_ValueOk(v);
 }
 
 void
