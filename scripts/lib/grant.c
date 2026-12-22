@@ -3,7 +3,7 @@
  * (TASK258 slices 2 and 3a, record 0017 sections 1 to 3).
  *
  *   grant --dir STATE [--needs "WORDS"] [--cpu N | --cpu-default N] [--wait S]
- *         [--grace S] [--label L] [--events FD] -- cmd args...
+ *         [--grace S] [--self-stop] [--label L] [--events FD] -- cmd args...
  *   grant --dir STATE --status [--wait S]
  *
  * Asks for the set of resources WORDS names (timing, display, simulator,
@@ -192,6 +192,7 @@
  */
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <dirent.h>
@@ -251,6 +252,10 @@ static volatile sig_atomic_t g_child;
 static volatile sig_atomic_t g_stop;
 /* --grace in ms: the wait between the group's TERM and its KILL (FIX314) */
 static long g_grace_ms = GRANT_GRACE_MS;
+/* --self-stop: cmd bounds its own stop, so it is continued but never KILLed after the --grace */
+static int g_self_stop;
+/* the tick passed, or a stop came: a stop's next step is due (stop_step) */
+static volatile sig_atomic_t g_due;
 /* the signal state this program was given (FIX313), and the signals it changed */
 static struct sigaction g_entry[NSIG];
 static sigset_t g_entry_mask;
@@ -608,13 +613,28 @@ take(int need, char *blk, size_t size)
 	return 1;
 }
 
+/* the tick: SIGALRM every GRANT_TICK_MS while on, which cuts a blocked flock or waitid short */
+static void
+tick(int on)
+{
+	struct itimerval it = { { 0, GRANT_TICK_MS * 1000 }, { 0, GRANT_TICK_MS * 1000 } };
+	struct itimerval off = { { 0, 0 }, { 0, 0 } };
+
+	setitimer(ITIMER_REAL, on ? &it : &off, NULL);
+}
+
 static void
 on_tick(int sig)
 {
 	(void)sig;
+	g_due = 1;
 }
 
-/* the stop: TERM to cmd, or KILL when TERM was ignored on entry (cmd keeps that ignore) */
+/*
+ * the stop: TERM to cmd, or KILL when TERM was ignored on entry (cmd keeps
+ * that ignore). The tick is started here (setitimer is one system call), so
+ * a stop that comes just before the wait for cmd blocks still wakes it
+ */
 static void
 on_stop(int sig)
 {
@@ -622,6 +642,8 @@ on_stop(int sig)
 	if (g_child > 0)
 	{
 		kill(g_child, g_entry[SIGTERM].sa_handler == SIG_IGN ? SIGKILL : SIGTERM);
+		g_due = 1;
+		tick(1);
 	}
 }
 
@@ -695,16 +717,6 @@ signals_for_cmd(int spawn)
 	sigprocmask(SIG_SETMASK, &mask, NULL);
 }
 
-/* the tick: SIGALRM every GRANT_TICK_MS while on, which cuts a blocked flock short */
-static void
-tick(int on)
-{
-	struct itimerval it = { { 0, GRANT_TICK_MS * 1000 }, { 0, GRANT_TICK_MS * 1000 } };
-	struct itimerval off = { { 0, 0 }, { 0, 0 } };
-
-	setitimer(ITIMER_REAL, on ? &it : &off, NULL);
-}
-
 /* blocks on blk's lock until it is freed, or one tick passes */
 static void
 wait_on(const char *blk)
@@ -731,6 +743,58 @@ now_ms(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/*
+ * sends CONT to each member of the group pgid that is stopped now, and to
+ * no other: a command that a terminal stopped is stopped with its children
+ * (TTIN and TTOU go to the whole group), and a shell runs its TERM trap
+ * only once the child it waits for goes on
+ */
+static void
+cont_stopped(pid_t pgid)
+{
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PGRP, pgid };
+	struct kinfo_proc *kp = NULL;
+	size_t len = 0, i;
+
+	if (sysctl(mib, 4, NULL, &len, NULL, 0) == 0 && len > 0 && (kp = malloc(len)) != NULL &&
+		sysctl(mib, 4, kp, &len, NULL, 0) == 0)
+	{
+		for (i = 0; i < len / sizeof(*kp); i++)
+		{
+			if (kp[i].kp_proc.p_stat == SSTOP)
+			{
+				kill(kp[i].kp_proc.p_pid, SIGCONT);
+			}
+		}
+	}
+	free(kp);
+}
+
+/*
+ * One step of cmd's stop, once a stop was sent on to it (on_stop) and at
+ * each tick until it has ended: what is stopped in its group is continued,
+ * after the TERM as the supervisor does (a stopped process takes no TERM
+ * until its CONT, and then takes the TERM first), again when it stopped
+ * again; past the --grace cmd is KILLed, unless it bounds its own stop.
+ * Never called from a handler, and only while cmd is not reaped.
+ */
+static void
+stop_step(pid_t pid)
+{
+	static long long end;
+
+	if (end == 0)
+	{
+		end = now_ms() + g_grace_ms;
+	}
+	if (now_ms() >= end && !g_self_stop)
+	{
+		kill(pid, SIGKILL);
+		return;
+	}
+	cont_stopped(pid);
 }
 
 /*
@@ -1388,6 +1452,11 @@ main(int argc, char **argv)
 			show = 1;
 			continue;
 		}
+		if (strcmp(argv[i], "--self-stop") == 0)
+		{
+			g_self_stop = 1;
+			continue;
+		}
 		if (i + 1 >= argc)
 		{
 			die(64, "an option has no value");
@@ -1440,14 +1509,14 @@ main(int argc, char **argv)
 		}
 		else
 		{
-			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--grace S] [--label L] [--events FD] -- cmd args... | grant --dir STATE --status [--wait S]");
+			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--grace S] [--self-stop] [--label L] [--events FD] -- cmd args... | grant --dir STATE --status [--wait S]");
 		}
 		i++;
 	}
 	dl = g_dir ? strlen(g_dir) : 0;
 	if (g_dir == NULL || g_dir[0] != '/' || (dl > 1 && g_dir[dl - 1] == '/') || (show ? i < argc : i + 1 >= argc))
 	{
-		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--grace S] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
+		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--grace S] [--self-stop] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
 	}
 	if (strcmp(strrchr(g_dir, '/') + 1, ".") == 0 || strcmp(strrchr(g_dir, '/') + 1, "..") == 0)
 	{
@@ -1641,6 +1710,11 @@ main(int argc, char **argv)
 		/* not reaped yet: cmd keeps its group's id until its group is stopped */
 		for (;;)
 		{
+			if (g_stop && g_due)
+			{
+				g_due = 0;
+				stop_step(pid);
+			}
 			memset(&si, 0, sizeof(si));
 			if (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOWAIT) < 0)
 			{
@@ -1656,7 +1730,8 @@ main(int argc, char **argv)
 			}
 			/* XNU reports a stop (and keeps reporting it) though only
 			   WEXITED is asked: a stop is not an end, so it is taken
-			   and the wait goes on */
+			   and the wait goes on (stop_step continues cmd at its
+			   next tick, once a stop was sent on to it) */
 			memset(&si2, 0, sizeof(si2));
 			while (waitid(P_PID, (id_t)pid, &si2, WSTOPPED | WCONTINUED | WNOHANG) < 0 && errno == EINTR)
 			{
@@ -1688,6 +1763,7 @@ main(int argc, char **argv)
 		{
 		}
 		g_child = 0;
+		tick(0);
 		sigprocmask(SIG_SETMASK, &was, NULL);
 	}
 	unlinkat(g_dfd, hp, 0);
