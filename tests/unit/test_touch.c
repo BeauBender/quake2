@@ -35,6 +35,10 @@
  *   a loaded configuration is there at the next use, lets every finger go,
  *   and leaves the Menu button and the menu mode.
  *
+ * - The inventory, the help computer and the previous weapon (TASK359):
+ *   in the strip at the top and above the next weapon, in both layouts,
+ *   and no other zone gave way to them.
+ *
  * Not proven here: the SDL glue (the virtual joystick, the events), see
  * the TASK150 runbook.
  *
@@ -52,7 +56,7 @@ static const touch_rect_t screens[] = {
 };
 #define NSCREENS ((int)(sizeof(screens) / sizeof(screens[0])))
 
-static const float scales[] = { 0.5f, 1.0f, 2.0f };
+static const float scales[] = { 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
 #define NSCALES ((int)(sizeof(scales) / sizeof(scales[0])))
 
 static touch_t T;
@@ -337,7 +341,10 @@ TEST(touch_buttons_press_on_down_and_release_on_up)
 		{ TZ_JUMP, TOUCH_BTN_SOUTH },
 		{ TZ_CROUCH, TOUCH_BTN_EAST },
 		{ TZ_NEXTWEAP, TOUCH_BTN_NORTH },
+		{ TZ_PREVWEAP, TOUCH_BTN_LEFT_SHOULDER },
 		{ TZ_USE, TOUCH_BTN_WEST },
+		{ TZ_INVEN, TOUCH_BTN_BACK },
+		{ TZ_HELP, TOUCH_BTN_DPAD_UP },
 		{ TZ_MENU, TOUCH_BTN_START },
 		{ TZ_CONSOLE, TOUCH_BTN_MISC1 }
 	};
@@ -358,6 +365,13 @@ TEST(touch_buttons_press_on_down_and_release_on_up)
 		t_out(axes, &btn);
 		T_EQ_INT((int)btn, 0);
 	}
+
+	/* every zone of the game but the sticks and fire is in the list */
+	T_EQ_INT(i, TZ_COUNT - TZ_JUMP);
+
+	/* SDL's numbers, which the glue asserts too */
+	T_EQ_INT(TOUCH_BTN_BACK, 4);
+	T_EQ_INT(TOUCH_BTN_LEFT_SHOULDER, 9);
 
 	/* fire is the right trigger, no button */
 	Touch_Down(&T, 6, cx(TZ_FIRE), cy(TZ_FIRE));
@@ -725,6 +739,9 @@ TEST(touch_each_mode_ignores_the_other_modes_zones)
 	Touch_Down(&T, 2, cx(TZ_FIRE), cy(TZ_FIRE));
 	Touch_Down(&T, 3, cx(TZ_NEXTWEAP), cy(TZ_NEXTWEAP));
 	Touch_Down(&T, 4, cx(TZ_MENU), cy(TZ_MENU));
+	Touch_Down(&T, 5, cx(TZ_PREVWEAP), cy(TZ_PREVWEAP));
+	Touch_Down(&T, 6, cx(TZ_INVEN), cy(TZ_INVEN));
+	Touch_Down(&T, 7, cx(TZ_HELP), cy(TZ_HELP));
 	t_out(axes, &btn);
 	T_EQ_INT((int)btn, 0);
 
@@ -763,6 +780,13 @@ TEST(touch_a_change_of_mode_lets_every_finger_go)
 	T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
 	T_EQ_INT(axes[TOUCH_AXIS_LEFTX], 32767);
 
+	/* the help computer's button is the pad's d-pad up, which a menu reads */
+	Touch_Down(&T, 4, cx(TZ_HELP), cy(TZ_HELP));
+	Touch_Down(&T, 5, cx(TZ_INVEN), cy(TZ_INVEN));
+	Touch_Down(&T, 6, cx(TZ_PREVWEAP), cy(TZ_PREVWEAP));
+	t_out(axes, &btn);
+	T_EQ_INT((int)btn, (int)((1u << TOUCH_BTN_DPAD_UP) | (1u << TOUCH_BTN_BACK) | (1u << TOUCH_BTN_LEFT_SHOULDER)));
+
 	/* the same mode again changes nothing */
 	Touch_SetMode(&T, 0);
 	t_out(axes, &btn);
@@ -772,6 +796,12 @@ TEST(touch_a_change_of_mode_lets_every_finger_go)
 	t_out(axes, &btn);
 	T_EQ_INT(axes[TOUCH_AXIS_RTRIG], 0);
 	T_EQ_INT(axes[TOUCH_AXIS_LEFTX], 0);
+	T_EQ_INT((int)btn, 0);
+
+	/* still on the glass, they move over the menu's pad: nothing */
+	Touch_Motion(&T, 4, cx(TZM_UP), cy(TZM_UP));
+	Touch_Motion(&T, 5, cx(TZM_OK), cy(TZM_OK));
+	t_out(axes, &btn);
 	T_EQ_INT((int)btn, 0);
 
 	/* and back: a held pad button is let go as well */
@@ -822,8 +852,8 @@ TEST(touch_drawables_at_rest_lie_in_the_safe_rectangle_and_do_not_overlap)
 					Touch_SetMode(&T, mode);
 					n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
-					/* the game: seven buttons and two rings; a menu: the pad and the console button */
-					T_EQ_INT(n, mode ? 7 : 9);
+					/* the game: ten buttons and two rings; a menu: the pad and the console button */
+					T_EQ_INT(n, mode ? 7 : 12);
 
 					for (i = 0; i < n; i++)
 					{
@@ -852,31 +882,29 @@ TEST(touch_drawables_are_bounded_by_the_room_given)
 	T_EQ_INT(Touch_Drawables(&T, d, -4), 0);
 	T_EQ_INT(Touch_Drawables(&T, NULL, 5), 0);
 
-	/* two sticks held: still within the largest list */
+	/* two sticks held, the longest list: all of it, within the largest one */
 	Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
 	Touch_Down(&T, 2, cx(TZ_LOOK), cy(TZ_LOOK));
-	T_CHECK(Touch_Drawables(&T, d, TOUCH_MAX_DRAW) <= TOUCH_MAX_DRAW);
+	T_EQ_INT(Touch_Drawables(&T, d, TOUCH_MAX_DRAW), 14);
 }
 
 TEST(touch_a_pressed_button_is_marked_and_released_after_the_finger_lifts)
 {
 	touch_draw_t d[TOUCH_MAX_DRAW];
 	int n, i, j, mode;
-	static const int game_btn[] = { TZ_FIRE, TZ_JUMP, TZ_CROUCH, TZ_NEXTWEAP, TZ_USE, TZ_MENU, TZ_CONSOLE };
 
 	for (mode = 0; mode < 2; mode++)
 	{
-		const int *zs = mode ? menu_zones : game_btn;
-
-		for (i = 0; i < 7; i++)
+		/* the game's buttons, or the console button and the pad */
+		for (i = mode ? TZ_CONSOLE : TZ_FIRE; i < (mode ? TZ_ALL : TZ_COUNT); i++)
 		{
 			int at;
 
 			t_setup(screens[0], 1.0f, 0);
 			Touch_SetMode(&T, mode);
-			Touch_Down(&T, 1, cx(zs[i]), cy(zs[i]));
+			Touch_Down(&T, 1, cx(i), cy(i));
 			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
-			at = t_find(d, n, T.layout.zone[zs[i]]);
+			at = t_find(d, n, T.layout.zone[i]);
 			T_REQUIRE(at >= 0);
 
 			for (j = 0; j < n; j++)
@@ -956,7 +984,7 @@ TEST(touch_a_held_stick_draws_its_ring_where_the_finger_went_down_and_a_knob)
 
 		Touch_Up(&T, 1);
 		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
-		T_EQ_INT(n, 9);
+		T_EQ_INT(n, 12);
 
 		for (i = 0; i < n; i++)
 		{
@@ -1234,7 +1262,7 @@ TEST(touch_switch_applies_at_once_from_the_menu_the_console_and_a_configuration)
 
 		Cvar_SetValue("in_touch", 1);
 		t_setup(screens[1], 1.0f, 0);
-		T_EQ_INT(t_switch(0), 9);
+		T_EQ_INT(t_switch(0), 12);
 
 		/* run, look, fire and jump are held; the next frame after the switch they are not */
 		Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
@@ -1891,7 +1919,10 @@ static const form_t forms[] = {
 	{ "iPhone Duo inner display, clear of the corners", 951, 669, 3, 16, 16, 16, 34 },
 	{ "iPad mini (A20 Pro)", 1158, 756, 2, 0, 0, 0, 20 },
 	{ "iPad Pro 11-inch (M5)", 1210, 834, 2, 0, 0, 0, 20 },
-	{ "iPad Pro 13-inch (M5)", 1376, 1032, 2, 0, 0, 0, 20 }
+	{ "iPad Pro 13-inch (M5)", 1376, 1032, 2, 0, 0, 0, 20 },
+	/* made up: the iPad mini less a third of 375 points and a divider of 10 (Split View), and a square */
+	{ "iPad mini, two thirds", 773, 756, 2, 0, 0, 0, 20 },
+	{ "600x600", 600, 600, 2, 0, 0, 0, 0 }
 };
 #define NFORMS ((int)(sizeof(forms) / sizeof(forms[0])))
 
@@ -1910,6 +1941,12 @@ static const form_t portrait_forms[] = {
 	/* the landscape window turned: not measured */
 	{ "iPhone SE (3rd generation) portrait, turned", 375, 667, 2, 0, 0, 0, 0 },
 	/* made up: nearly square, the narrowest with 44 points at every scale, and narrower than it */
+	/* the largest iPhone, its landscape window turned: not measured, the insets of the iPhone 17 */
+	{ "iPhone 18 Pro Max portrait, turned", 440, 956, 3, 0, 62, 0, 34 },
+	/* Split View on the largest and the smallest iPad: made up from the whole screen, with a divider of 10 */
+	{ "iPad Pro 13-inch, half", 683, 1032, 2, 0, 0, 0, 20 },
+	{ "iPad Pro 13-inch, two thirds", 991, 1032, 2, 0, 0, 0, 20 },
+	{ "iPad mini, a third", 375, 756, 2, 0, 0, 0, 20 },
 	{ "600x620", 600, 620, 2, 0, 0, 0, 0 },
 	{ "600x601", 600, 601, 2, 0, 0, 0, 0 },
 	{ "341x342", 341, 342, 2, 0, 0, 0, 0 },
@@ -1938,9 +1975,12 @@ f_safe(const form_t *F)
 }
 
 /* The two modes' button zones. */
-static const int game_zones[] = { TZ_FIRE, TZ_JUMP, TZ_CROUCH, TZ_NEXTWEAP, TZ_USE, TZ_MENU, TZ_CONSOLE };
+static const int game_zones[] = {
+	TZ_FIRE, TZ_JUMP, TZ_CROUCH, TZ_NEXTWEAP, TZ_PREVWEAP, TZ_USE, TZ_INVEN, TZ_HELP, TZ_MENU, TZ_CONSOLE
+};
 static const int pad_zones[] = { TZM_UP, TZM_DOWN, TZM_LEFT, TZM_RIGHT, TZM_OK, TZM_BACK, TZ_CONSOLE };
 #define NGAMEZ ((int)(sizeof(game_zones) / sizeof(game_zones[0])))
+#define NPADZ ((int)(sizeof(pad_zones) / sizeof(pad_zones[0])))
 
 /* The smallest target Apple's interface guidelines give, in points. */
 #define MIN_TARGET 44.0f
@@ -1963,8 +2003,9 @@ TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
 				for (mode = 0; mode < 2; mode++)
 				{
 					const int *set = mode ? pad_zones : game_zones;
+					const int nset = mode ? NPADZ : NGAMEZ;
 
-					for (i = 0; i < NGAMEZ; i++)
+					for (i = 0; i < nset; i++)
 					{
 						const touch_rect_t a = l.zone[set[i]];
 
@@ -1974,7 +2015,7 @@ TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
 								f_form(f)->name, scales[k], swap, mode, set[i]);
 						}
 
-						for (j = i + 1; j < NGAMEZ; j++)
+						for (j = i + 1; j < nset; j++)
 						{
 							if (t_overlap(a, l.zone[set[j]]))
 							{
@@ -2017,10 +2058,11 @@ TEST(touch_every_form_factor_button_is_at_least_44_points_at_the_default_size)
 		for (mode = 0; mode < 2; mode++)
 		{
 			const int *set = mode ? pad_zones : game_zones;
+			const int nset = mode ? NPADZ : NGAMEZ;
 
 			t_setup(f_safe(&forms[f]), 1.0f, 0);
 
-			for (i = 0; i < NGAMEZ; i++)
+			for (i = 0; i < nset; i++)
 			{
 				const touch_rect_t a = T.layout.zone[set[i]];
 
@@ -2082,7 +2124,7 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 					t_setup(safe, scales[k], swap);
 					Touch_SetMode(&T, mode);
 					n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
-					T_CHECK(n >= NGAMEZ);
+					T_EQ_INT(n, mode ? NPADZ : NGAMEZ + 2);
 
 					for (i = 0; i < n; i++)
 					{
@@ -2129,6 +2171,13 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 
 						/* drawn in viddef pixels, taken back to window points: pixel + inset, over the density */
 						v = Touch_ToViddef(d[i].r, safe, F->density, pw, ph, vw, vh);
+
+						/* the label fits in them, as SCR_DrawTouch asks: whole pixels */
+						if (d[i].kind == TD_BUTTON && Touch_LabelScale(d[i].label, (float)(int)v.w, 1) != 1)
+						{
+							t_fail(__FILE__, __LINE__, "%s, scale %g, swap %d: the label %s does not fit in %.2f pixels",
+								F->name, scales[k], swap, d[i].label, v.w);
+						}
 						x0 = ((float)pl + v.x) / F->density;
 						y0 = ((float)pt + v.y) / F->density;
 						x1 = ((float)pl + v.x + v.w) / F->density;
@@ -2171,49 +2220,117 @@ TEST(touch_small_landscape_rectangles_keep_every_button_inside_and_apart)
 		{ 0, 0, 667, 250 }, { 0, 0, 380, 354 }, { 0, 0, 360, 320 }, { 0, 0, 712, 354 },
 		{ 0, 0, 180, 180 }, { 0, 0, 365, 365 }
 	};
-	static const float sc[] = { 1.0f, 1.5f, 2.0f };
+	const int nsmall = (int)(sizeof(small) / sizeof(small[0]));
+	const int before = t_failures();
 	int r, k, swap, mode, i, j;
 
-	for (r = 0; r < 6; r++)
+	/* the rows, then a grid: 27 widths from a sliver to more than any display, each a square down to a third as high */
+	for (r = 0; r < nsmall + 27 * 20; r++)
 	{
-		for (k = 0; k < 3; k++)
+		touch_rect_t safe = { 16, 18, 0, 0 };
+
+		if (r < nsmall)
+		{
+			safe = small[r];
+		}
+		else
+		{
+			safe.w = (float)(40 + (r - nsmall) / 20 * 61);
+			safe.h = safe.w * (1.0f - (float)((r - nsmall) % 20) / 29.0f);
+
+			/* one bad size says it */
+			if (t_failures() > before)
+			{
+				return;
+			}
+		}
+
+		for (k = 0; k < NSCALES; k++)
 		{
 			for (swap = 0; swap < 2; swap++)
 			{
 				touch_layout_t l;
 
-				Touch_MakeLayout(&l, small[r], sc[k], swap);
+				Touch_MakeLayout(&l, safe, scales[k], swap);
 
 				/* the sticks keep a zone: the look zone is at least one button wide (main never gives it none) */
 				if (!(l.zone[TZ_MOVE].w > 0) || !(l.zone[TZ_LOOK].w >= l.zone[TZ_FIRE].w - 0.001f))
 				{
-					t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d: move zone %.2f wide, look zone %.2f wide, button %.2f",
-						small[r].w, small[r].h, sc[k], swap, l.zone[TZ_MOVE].w, l.zone[TZ_LOOK].w, l.zone[TZ_FIRE].w);
+					t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %g, swap %d: move zone %.2f wide, look zone %.2f wide, button %.2f",
+						safe.w, safe.h, scales[k], swap, l.zone[TZ_MOVE].w, l.zone[TZ_LOOK].w, l.zone[TZ_FIRE].w);
 				}
 
 				for (mode = 0; mode < 2; mode++)
 				{
 					const int *set = mode ? pad_zones : game_zones;
+					const int nset = mode ? NPADZ : NGAMEZ;
 
-					for (i = 0; i < NGAMEZ; i++)
+					for (i = 0; i < nset; i++)
 					{
 						const touch_rect_t a = l.zone[set[i]];
 
-						if (!(a.w > 0 && a.h > 0 && t_inside(a, small[r])))
+						if (!(a.w > 0 && a.h > 0 && t_inside(a, safe)))
 						{
-							t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d, mode %d: zone %d is not in the safe rectangle",
-								small[r].w, small[r].h, sc[k], swap, mode, set[i]);
+							t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %g, swap %d, mode %d: zone %d is not in the safe rectangle",
+								safe.w, safe.h, scales[k], swap, mode, set[i]);
 						}
 
-						for (j = i + 1; j < NGAMEZ; j++)
+						for (j = i + 1; j < nset; j++)
 						{
 							if (t_overlap(a, l.zone[set[j]]))
 							{
-								t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d, mode %d: zones %d and %d overlap",
-									small[r].w, small[r].h, sc[k], swap, mode, set[i], set[j]);
+								t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %g, swap %d, mode %d: zones %d and %d overlap",
+									safe.w, safe.h, scales[k], swap, mode, set[i], set[j]);
 							}
 						}
 					}
+				}
+			}
+		}
+	}
+}
+
+/*
+ * TASK359: the inventory and the help computer are in the strip at the top,
+ * outside the menu and the console button, and as high as they are; the
+ * previous weapon is one row above the next weapon, as large as it is.
+ */
+TEST(touch_the_added_zones_are_in_the_strip_and_above_the_next_weapon)
+{
+	int f, k, swap;
+
+	for (f = 0; f < NFORMS + NPORTRAIT; f++)
+	{
+		for (k = 0; k < NSCALES; k++)
+		{
+			for (swap = 0; swap < 2; swap++)
+			{
+				const touch_rect_t safe = f_safe(f_form(f)), *z;
+				const float e = 0.01f;
+				touch_layout_t l;
+				int left, right, ok;
+
+				Touch_MakeLayout(&l, safe, scales[k], swap);
+				z = l.zone;
+				left = swap ? TZ_HELP : TZ_INVEN;
+				right = swap ? TZ_INVEN : TZ_HELP;
+
+				ok = z[TZ_INVEN].y == safe.y && z[TZ_HELP].y == safe.y
+					&& z[TZ_INVEN].h == z[TZ_MENU].h && z[TZ_HELP].h == z[TZ_MENU].h
+					&& z[left].x + z[left].w < fminf(z[TZ_MENU].x, z[TZ_CONSOLE].x)
+					&& z[right].x > fmaxf(z[TZ_MENU].x, z[TZ_CONSOLE].x) + z[TZ_MENU].w;
+
+				/* as wide as they are too, on every row here */
+				ok = ok && fabsf(z[TZ_INVEN].w - z[TZ_MENU].w) < e && fabsf(z[TZ_HELP].w - z[TZ_MENU].w) < e;
+
+				ok = ok && z[TZ_PREVWEAP].x == z[TZ_NEXTWEAP].x && z[TZ_PREVWEAP].w == z[TZ_NEXTWEAP].w
+					&& z[TZ_PREVWEAP].h == z[TZ_NEXTWEAP].h
+					&& fabsf(z[TZ_PREVWEAP].y + 1.05f * z[TZ_NEXTWEAP].h - z[TZ_NEXTWEAP].y) < e;
+
+				if (!ok)
+				{
+					t_fail(__FILE__, __LINE__, "%s, scale %g, swap %d: an added zone is not in its place",
+						f_form(f)->name, scales[k], swap);
 				}
 			}
 		}
@@ -2387,6 +2504,11 @@ base_compare(int line, const char *name, touch_rect_t safe)
 
 			Touch_MakeLayout(&got, safe, scale, swap);
 			base_layout(&want, safe, scale, swap);
+
+			/* the zones the base had not (TASK359): every other one is where it was */
+			want.zone[TZ_PREVWEAP] = got.zone[TZ_PREVWEAP];
+			want.zone[TZ_INVEN] = got.zone[TZ_INVEN];
+			want.zone[TZ_HELP] = got.zone[TZ_HELP];
 
 			/* floats only: no padding to differ */
 			if (memcmp(&got, &want, sizeof(got)) != 0)
@@ -2583,7 +2705,7 @@ TEST(touch_portrait_rings_at_rest_are_whole_and_in_the_lower_half)
 		t_setup(safe, p_scales[k], swap);
 		P_CHECK(T.layout.radius > 0 && T.layout.radius <= 0.2f * safe.w + 0.001f);
 		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
-		T_REQUIRE(n == 9 && d[0].kind == TD_RING && d[1].kind == TD_RING);
+		T_REQUIRE(n == 12 && d[0].kind == TD_RING && d[1].kind == TD_RING);
 
 		for (i = 0; i < 2; i++)
 		{
@@ -2627,11 +2749,12 @@ TEST(touch_portrait_game_buttons_stand_on_the_sticks_in_the_outer_thirds)
 			P_CHECK(fabsf(z[TZ_CROUCH].x - safe.x) < e);
 		}
 
-		/* the order: fire, jump, use upwards, and crouch, next weapon */
+		/* the order: fire, jump, use upwards, and crouch, next weapon, previous weapon */
 		P_CHECK(z[TZ_JUMP].x == z[TZ_FIRE].x && z[TZ_USE].x == z[TZ_FIRE].x);
 		P_CHECK(z[TZ_NEXTWEAP].x == z[TZ_CROUCH].x);
 		P_CHECK(z[TZ_FIRE].y > z[TZ_JUMP].y && z[TZ_JUMP].y > z[TZ_USE].y);
-		P_CHECK(z[TZ_CROUCH].y > z[TZ_NEXTWEAP].y);
+		P_CHECK(z[TZ_PREVWEAP].x == z[TZ_CROUCH].x);
+		P_CHECK(z[TZ_CROUCH].y > z[TZ_NEXTWEAP].y && z[TZ_NEXTWEAP].y > z[TZ_PREVWEAP].y);
 		P_CHECK(z[TZ_NEXTWEAP].y == z[TZ_JUMP].y);
 
 		/* the menu and the console button are at the top */
@@ -2924,7 +3047,7 @@ TEST(touch_the_switch_and_a_turn_or_a_resize_in_either_order)
 
 				T_CHECK(t_at_rest());
 				T_EQ_MEM(&T.layout, &want, sizeof(want));
-				T_EQ_INT(Touch_Drawables(&T, d, TOUCH_MAX_DRAW), on ? 9 : 1);
+				T_EQ_INT(Touch_Drawables(&T, d, TOUCH_MAX_DRAW), on ? 12 : 1);
 
 				for (z = 0; z < TZ_COUNT; z++)
 				{
@@ -3006,7 +3129,7 @@ TEST(touch_portrait_every_size_keeps_the_zones_inside_apart_and_off_the_middle)
 						}
 					}
 
-					if (Touch_Drawables(&T, d, TOUCH_MAX_DRAW) != 9 || d[0].kind != TD_RING || d[1].kind != TD_RING
+					if (Touch_Drawables(&T, d, TOUCH_MAX_DRAW) != 12 || d[0].kind != TD_RING || d[1].kind != TD_RING
 						|| d[0].r.y < safe.y + safe.h * 0.5f || d[1].r.y < safe.y + safe.h * 0.5f)
 					{
 						why = "a ring is not in the lower half";

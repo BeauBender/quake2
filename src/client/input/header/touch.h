@@ -51,6 +51,7 @@
 #define TOUCH_BTN_NORTH 3
 #define TOUCH_BTN_BACK 4
 #define TOUCH_BTN_START 6
+#define TOUCH_BTN_LEFT_SHOULDER 9
 #define TOUCH_BTN_DPAD_UP 11
 #define TOUCH_BTN_DPAD_DOWN 12
 #define TOUCH_BTN_DPAD_LEFT 13
@@ -75,7 +76,10 @@ typedef enum
 	TZ_JUMP,	/* south */
 	TZ_CROUCH,	/* east */
 	TZ_NEXTWEAP,	/* north */
+	TZ_PREVWEAP,	/* left shoulder */
 	TZ_USE,		/* west */
+	TZ_INVEN,	/* back, the view button */
+	TZ_HELP,	/* dpad up */
 	TZ_MENU,	/* start */
 	TZ_CONSOLE,	/* misc1, in both modes */
 	TZ_COUNT,	/* the zones of the game mode */

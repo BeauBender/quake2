@@ -66,6 +66,7 @@ static const int pad_touch_keys[] = {
 	K_SHOULDER_LEFT,
 	K_SHOULDER_RIGHT,
 	K_BTN_BACK,
+	K_DPAD_UP,
 	K_BTN_MISC1
 };
 

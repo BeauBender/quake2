@@ -36,7 +36,10 @@ static const int zone_button[TZ_ALL] = {
 	[TZ_JUMP] = TOUCH_BTN_SOUTH,
 	[TZ_CROUCH] = TOUCH_BTN_EAST,
 	[TZ_NEXTWEAP] = TOUCH_BTN_NORTH,
+	[TZ_PREVWEAP] = TOUCH_BTN_LEFT_SHOULDER,
 	[TZ_USE] = TOUCH_BTN_WEST,
+	[TZ_INVEN] = TOUCH_BTN_BACK,
+	[TZ_HELP] = TOUCH_BTN_DPAD_UP,
 	[TZ_MENU] = TOUCH_BTN_START,
 	[TZ_CONSOLE] = TOUCH_BTN_MISC1,
 	[TZM_UP] = TOUCH_BTN_DPAD_UP,
@@ -103,23 +106,23 @@ IsPortrait(touch_rect_t safe)
 }
 
 /*
- * The layout, for landscape: a strip at the top with the menu and the
- * console buttons; below it the move stick on the left half and the
- * look stick up to the buttons; two columns of buttons at the right
- * edge, the fire button at the bottom right.
+ * The layout, for landscape: a strip at the top with the inventory, the
+ * menu, the console and the help computer; below it the move stick on
+ * the left half and the look stick up to the buttons; two columns of
+ * buttons at the right edge, the fire button at the bottom right.
  *
  * In portrait (TASK240): the same strip; the two sticks side by side at
  * the bottom, each half the width, in the lower two fifths at most; on
  * top of them a column of buttons at each edge, fire, jump and use at the
- * right, crouch and next weapon at the left, the middle third of the
- * width left free. A button is held to a width and to a height: two
+ * right, crouch, next and previous weapon at the left, the middle third
+ * of the width left free. A button is held to a width and to a height: two
  * columns and the menu's pad fit side by side (4.1 buttons), and three
  * rows (3.1 buttons) fit between the strip and the sticks.
  */
 void
 Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 {
-	float u, top, b, p, right, bottom, cx, depth = 0.0f;
+	float u, top, side, b, p, right, bottom, cx, depth = 0.0f;
 	int i;
 
 	memset(l, 0, sizeof(*l));
@@ -150,8 +153,8 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 
 		/*
 		 * The floor and the scale must leave the layout inside the rectangle:
-		 * the strip's two buttons span 2.5 top and are a quarter of the height
-		 * at most, so of the width too; below the strip the right column and the d-pad span 3.1 b
+		 * the strip's two middle buttons span 2.5 top and are a quarter of the
+		 * height at most, so of the width too; below the strip the right column and the d-pad span 3.1 b
 		 * (2 p + b); and the look zone, 0.5 w - 2 p = 0.5 w - 2.1 b, stays a
 		 * button wide, so b is at most w / 6.2.
 		 */
@@ -193,6 +196,7 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 		l->zone[TZ_USE] = Rect(right - b, y0 - 2.0f * p, b, b);
 		l->zone[TZ_CROUCH] = Rect(safe.x, y0, b, b);
 		l->zone[TZ_NEXTWEAP] = Rect(safe.x, y0 - p, b, b);
+		l->zone[TZ_PREVWEAP] = Rect(safe.x, y0 - 2.0f * p, b, b);
 	}
 	else
 	{
@@ -205,10 +209,21 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 		l->zone[TZ_USE] = Rect(right - b, bottom - 2.0f * p - b, b, b);
 		l->zone[TZ_CROUCH] = Rect(right - p - b, bottom - b, b, b);
 		l->zone[TZ_NEXTWEAP] = Rect(right - p - b, bottom - p - b, b, b);
+		l->zone[TZ_PREVWEAP] = Rect(right - p - b, bottom - 2.0f * p - b, b, b);
 	}
 
 	l->zone[TZ_MENU] = Rect(cx - top - 0.25f * top, safe.y, top, top);
 	l->zone[TZ_CONSOLE] = Rect(cx + 0.25f * top, safe.y, top, top);
+
+	/*
+	 * The inventory and the help computer, outside those two with a gap of
+	 * 0.25 top: 5 top in all. The width has the room for that in portrait
+	 * and in a landscape window at least 440 points wide; in a smaller one
+	 * these two get narrower, not below half of top.
+	 */
+	side = fminf(top, 0.5f * safe.w - 1.5f * top);
+	l->zone[TZ_INVEN] = Rect(cx - 1.5f * top - side, safe.y, side, top);
+	l->zone[TZ_HELP] = Rect(cx + 1.5f * top, safe.y, side, top);
 
 	/*
 	 * The menu mode: a d-pad in a cross at the bottom left, OK and Back
@@ -651,7 +666,8 @@ typedef struct
 
 static const button_def_t game_buttons[] = {
 	{ TZ_FIRE, "Fire" }, { TZ_JUMP, "Jump" }, { TZ_USE, "Use" }, { TZ_CROUCH, "Duck" },
-	{ TZ_NEXTWEAP, "Next" }, { TZ_MENU, "Menu" }, { TZ_CONSOLE, "Con" }
+	{ TZ_NEXTWEAP, "Next" }, { TZ_PREVWEAP, "Prev" }, { TZ_INVEN, "Inv" }, { TZ_MENU, "Menu" },
+	{ TZ_CONSOLE, "Con" }, { TZ_HELP, "Help" }
 };
 
 static const button_def_t menu_buttons[] = {
@@ -659,12 +675,12 @@ static const button_def_t menu_buttons[] = {
 	{ TZM_OK, "OK" }, { TZM_BACK, "Back" }, { TZ_CONSOLE, "Con" }
 };
 
-#define NUM_BUTTONS_SHOWN 7
-
 int
 Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 {
 	const button_def_t *set = t->menu ? menu_buttons : game_buttons;
+	const int nset = (int)(t->menu ? sizeof(menu_buttons) / sizeof(menu_buttons[0])
+			: sizeof(game_buttons) / sizeof(game_buttons[0]));
 	int i, n = 0;
 
 	if (t->hidden || !out || !(t->layout.safe.w > 0))
@@ -678,7 +694,7 @@ Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 		n = AddStick(t, TZ_LOOK, out, n, max);
 	}
 
-	for (i = 0; i < NUM_BUTTONS_SHOWN; i++)
+	for (i = 0; i < nset; i++)
 	{
 		const touch_finger_t *f = HeldIn(t, set[i].zone);
 

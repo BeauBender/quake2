@@ -843,7 +843,7 @@ TEST(keybind_pad_autobind_not_under_server_text)
  * TASK342: each trigger of the controller's default bindings writes the
  * same rows, whatever writes them. On an empty binding table the
  * autobind writes the whole mapping and the iOS first start the touch
- * overlay's nine keys, each key its default command as the player's
+ * overlay's ten keys, each key its default command as the player's
  * own; a key bound before is kept. The iOS first start itself
  * (cl_keyboard.c's Key_DefaultPadBinds) is compiled only under
  * TARGET_OS_IPHONE, so kb_first_start makes the call it makes:
@@ -882,6 +882,7 @@ static const kb_row_t kb_first_start_rows[] = {
 	{ K_SHOULDER_LEFT, "weapprev" },
 	{ K_SHOULDER_RIGHT, "weapnext" },
 	{ K_BTN_BACK, "inven" },
+	{ K_DPAD_UP, "cmd help" },
 	{ K_BTN_MISC1, "toggleconsole" }
 };
 
