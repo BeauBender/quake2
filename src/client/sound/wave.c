@@ -451,3 +451,61 @@ S_VorbisDecoded(wavinfo_t *info, int frames)
 	/* the buffer is exactly the samples, 16 bit, from offset zero */
 	return S_WavinfoValid(info, (int)(samples * sizeof(short)));
 }
+
+/* the bytes counted by S_CacheReserve, of the sounds now cached */
+static long long s_cache_total;
+
+qboolean
+S_CacheReserve(int bytes)
+{
+	if (bytes < 0 || s_cache_total + bytes > S_CACHE_TOTAL_MAX_BYTES)
+	{
+		return false;
+	}
+
+	s_cache_total += bytes;
+	return true;
+}
+
+qboolean
+S_CacheAdmit(sfx_t *sfx, int bytes)
+{
+	if (!S_CacheReserve(bytes))
+	{
+		Com_Printf("WARNING: sound cache full, %s is silent\n", sfx->name);
+		sfx->refused = true;
+		return false;
+	}
+
+	return true;
+}
+
+void
+S_CacheRelease(int bytes)
+{
+	s_cache_total -= bytes;
+
+	if (s_cache_total < 0)
+	{
+		s_cache_total = 0;
+	}
+}
+
+long long
+S_CacheTotal(void)
+{
+	return s_cache_total;
+}
+
+void
+S_CacheFree(sfx_t *sfx)
+{
+	if (!sfx->cache)
+	{
+		return;
+	}
+
+	S_CacheRelease(sfx->cache->bytes);
+	Z_Free(sfx->cache);
+	sfx->cache = NULL;
+}

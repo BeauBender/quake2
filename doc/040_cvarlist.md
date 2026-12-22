@@ -236,12 +236,14 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   directory) is refused as well: the filesystem mounts containers only
   from there, and a case-folding volume resolves more than one spelling
   to the same file (the KELVIN SIGN for the 'k' in 'pak0.pak'), which the
-  extension rules cannot see. A name whose first directory begins with
-  'save' (any case) or holds a byte outside ASCII is refused, since a
-  savegame is loaded as the player's own, and so is a name with a ';', a
-  quote or a control character, since a map's name goes into a command
-  when it is started from the menu. '..' or ':' inside filenames and '/'
-  or '.' at the beginning of filenames to prevent downloading files into
+  extension rules cannot see. A name under `save/` (any case) is refused,
+  so that a server cannot put a savegame into a slot. So is a name whose
+  first directory holds a byte outside ASCII, since a case-folding volume
+  opens `save` by such a spelling too: a mod that has such a directory at
+  its top must be installed by hand. A name with a ';', a quote or a
+  control character is refused, since the start-server menu puts a map's
+  name into a command. '..' or ':' inside filenames and '/', '\' or '.'
+  at the beginning of filenames to prevent downloading files into
   arbitrary directories.
 
 * **cl_r1q2_lightstyle**: Since the first release Yamagi Quake II used
