@@ -45,11 +45,12 @@ permissions: {}
 # there may be machines. An attempt is even when its last digit is: GitHub's
 # expressions have no modulo. The step Xcode chooses the Xcode on macos-15.
 # An even attempt proves less: before macOS 26 tests/check-upscale-vt.sh (group
-# fast) leaves out its fake cases and their mutants and still ends ok, and only
-# the full gate that every merge needs, on macOS 26 or later, and the nightly
-# run, a first attempt, cover them, so a pull request that changes
-# src/client/cl_upscale_vt.m, tests/metal/upscale_vt_test.m or that check needs
-# a pass of invariants_macos (fast) on an odd attempt.
+# fast) leaves out its fake cases and their mutants and still ends ok. The full
+# gate that every merge needs, on macOS 26 or later, always covers them; the
+# nightly run does so only when its fast job ran on macos-latest, since PERF9
+# re-runs a nightly run too. So a pull request that changes a file listed in
+# .claude/rules/upscale-vt.md needs a pass of invariants_macos (fast) on an odd
+# attempt.
 jobs:
   same_tree:
     # Writes run=false only when .github/scripts/ci-same-tree.sh finds that
