@@ -177,11 +177,13 @@ Three more tests include product files whole (FIX437): `tests/unit/test_soft_buf
 the software renderer's `src/client/refresh/soft/*.c` (its tables, its depth
 buffer, its scaled character and, with the client, a context rebuild), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
 (`maxentities`), and `tests/unit/test_snd_driver.c` the sound backend
-`src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls. They
-read SDL's headers (on macOS the vendored ones) and link no SDL. Such a test needs
-no stub for what it does not call: the linker drops unused functions from the test
-binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
-something that is kept uses it. A function that is only looked up by name at run
+`src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls. The
+first and the last read SDL's headers (on macOS the vendored ones), and none links
+SDL. Such a test needs no stub for what it does not call: the linker drops unused
+functions from the test binary (`TEST_LDFLAGS` in the `Makefile`) and reports a
+missing symbol only when something that is kept uses it. In the same way, a name
+that two test files define is an error only when something that is kept uses it.
+A function that is only looked up by name at run
 time (`dlsym`, a runtime's hook) is dropped too: add it to `TEST_ROOTS` in the
 `Makefile`, with a comment that says who asks for it.
 
