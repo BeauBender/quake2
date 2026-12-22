@@ -231,7 +231,7 @@ VID_WritePinFrame(int width, int height, int comp, const unsigned char *data)
 	}
 
 	VID_PinManifest(dir, "%s-%06d.tga %s %dx%d\n", scenario, idx,
-		vid_renderer ? vid_renderer->string : "?", width, height);
+		VID_RunningRenderer(), width, height);
 	return true;
 }
 
@@ -448,6 +448,14 @@ VID_HasRenderer(const char *renderer)
 	return strcmp(renderer, STATIC_RENDERER_NAME) == 0;
 #else
 	char reflib_path[MAX_OSPATH] = {0};
+
+	/* vid_renderer may hold a server's text: a name with a path in it is
+	   no renderer, whatever file it leads to (FIX435) */
+	if (!FS_GameDirValid(renderer))
+	{
+		return false;
+	}
+
 	VID_GetRendererLibPath(renderer, reflib_path, sizeof(reflib_path));
 
 	if (Sys_IsFile(reflib_path))

@@ -20,7 +20,9 @@
  *
  * The functions stubbed below are called by parts of the two files that
  * no test runs but those of the job seam, which set stub_whole_client for
- * CL_Frame and CL_Shutdown; each fails any other test that calls it.
+ * CL_Frame and CL_Shutdown; each fails any other test that calls it. Only
+ * Draw_StretchPic, the console's background, fails none: it records its
+ * rectangle.
  *
  * =======================================================================
  */
@@ -87,7 +89,14 @@ const char *CL_PinsReplayPath(void) { UNREACHED; return ""; }
 qboolean CL_PinsReplayRequested(void) { UNREACHED; return false; }
 void CL_RunDLights(void) { UNREACHED; }
 void CL_RunLightStyles(void) { UNREACHED; }
-void Draw_StretchPic(int x, int y, int w, int h, const char *n) { UNREACHED; }
+void
+Draw_StretchPic(int x, int y, int w, int h, const char *n)
+{
+	const int rect[4] = { x, y, w, h };
+
+	memcpy(stub_calls.stretch, rect, sizeof(rect));
+}
+
 void IN_Init(void) { UNREACHED; }
 void IN_Shutdown(void) { UNREACHED; }
 void Key_ReadConsoleHistory(void) { UNREACHED; }

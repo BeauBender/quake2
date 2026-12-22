@@ -28,14 +28,16 @@ and the Mac quiet; this runbook gets their numbers then.
   (`cvar_playeronly`), and a table value a server wrote is left out of
   the save.
 - "preset actions...": "restore my settings" (the table's cvars only,
-  numbers only: a server cannot set the save, but the read-back stays strict all the same), "fit to this Mac"
-  (`optimize_rank resolution`, then `optimize run fitted`, then the
-  player's own `optimize_rank` set back once the run has read it, armed by
-  a first select; the optimizer's result screen keeps the size only on "keep"),
-  "upscale textures..." (opens the existing upscale page, the only
-  place that may fetch VideoToolbox's model, decision 0013), and "import
-  re-release models" with its "re-release pak0.pak" field (`import_md5
-  "<path>"`; a path with a quote or a control character runs nothing).
+  numbers only: a server cannot set the save, but the read-back stays
+  strict all the same), "fit to this Mac" (`optimize_rank resolution`,
+  then `optimize run fitted`, then the player's own `optimize_rank` set
+  back once the run has read it, but not when a server wrote the rank;
+  armed by a first select; the optimizer's result screen keeps the size
+  only on "keep"), "upscale textures..." (opens the existing upscale
+  page, the only place that may fetch VideoToolbox's model, decision
+  0013), and "import MD5 models" with its "re-release pak0.pak" field
+  (`import_md5 "<path>"`; a path with a quote or a control character
+  runs nothing).
 
 ## Placement
 
