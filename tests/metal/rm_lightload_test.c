@@ -54,7 +54,7 @@ static cvar_t t_zero, t_modulate, t_fixsky, t_level;
 cvar_t *metal_stats = &t_zero, *gl1_flashblend = &t_zero, *gl1_minlight = &t_zero;
 cvar_t *r_modulate = &t_modulate, *r_fixsurfsky = &t_fixsky, *r_lightlevel = &t_level;
 
-static byte t_file[1 << 20];
+static byte t_file[3 << 20];
 static int t_len;
 static jmp_buf t_drop;
 static char t_why[512];
@@ -725,6 +725,170 @@ test_turned(void)
 	}
 }
 
+/* the reader whose room test_largest cuts short, from the command line: the address sanitizer must end the test there */
+static int t_short;
+
+/* takes the last 3 bytes of the run that ends at end, and all behind them, out of the room before the reader n */
+static void
+t_cut(int n, const byte *end)
+{
+	if (t_short == n)
+	{
+		ASAN_POISON_MEMORY_REGION(end - 3, r_worldmodel->lightdata + r_worldmodel->lightlen + MOD_LIGHT_ROOM - (end - 3));
+	}
+}
+
+/*
+ * The faces that are read furthest past the light data, with the least
+ * light data that the loader takes for them: of the lit ones 6 by 128
+ * luxels written as 4 by 126, the most that rm_lm_size lets a light map
+ * and the exposure fit read, at every luxel; of the translucent and sky
+ * ones 2048 by 87 luxels written as 2046 by 85, the most that fits in the
+ * light data a map may have (MAX_MAP_LIGHTING), at the last luxel of the
+ * light point. Both bounds are computed here from every size there is. One
+ * byte less light is not taken. The control: with 1 to 5 on the command
+ * line the room ends 3 bytes before the end of what that reader reads.
+ */
+static void
+test_largest(void)
+{
+	static const t_shape_t lit = {
+		{{0, 0, 0}, {80, 0, 0}, {80, 2032, 0}, {0, 2032, 0}}, {{1, 0, 0, 0}, {0, 1, 0, 0}}
+	};
+	static const t_shape_t large = {
+		{{0, 0, 0}, {32752, 0, 0}, {32752, 1376, 0}, {0, 1376, 0}}, {{1, 0, 0, 0}, {0, 1, 0, 0}}
+	};
+	static const struct
+	{
+		const t_shape_t *shape;
+		int smax, tmax, reader;
+		t_face_t f;
+	} faces[] = {
+		{ &lit, 6, 128, 2, { 0, 64, 0, { 0, 1, 2, 3 } } },
+		{ &large, 2048, 87, 4, { SURF_TRANS33, 64, 0, { 0, 1, 2, 3 } } },
+		{ &large, 2048, 87, 5, { SURF_SKY, 64, 0, { 0, 1, 2, 3 } } },
+	};
+	static byte want[RM_LM_HEIGHT * 6 * RM_LM_BYTES];
+	static float bl[RM_LM_MAX_LUXELS * 3];
+	float rgb[MAXLIGHTMAPS][3];
+	int i, n, m, k, c, most[2] = { 0, 0 };
+
+	for (n = 1; n <= 2048; n++)
+	{
+		for (m = 1; m <= 2048; m++)
+		{
+			int least = (n > 2 ? n - 2 : 1) * (m > 2 ? m - 2 : 1) * 3 * MAXLIGHTMAPS, past, s, t;
+
+			if (least > MAX_MAP_LIGHTING)
+			{
+				break;
+			}
+
+			past = n * m * 3 * MAXLIGHTMAPS - least;
+			most[1] = (past > most[1]) ? past : most[1];
+
+			if ((past > most[0]) && rm_lm_size((n - 1) * 16, (m - 1) * 16, &s, &t))
+			{
+				most[0] = past;
+			}
+		}
+	}
+
+	CHECK((most[0] == 3168) && (most[1] == 51192) && (most[1] <= MOD_LIGHT_ROOM));
+
+	for (i = 0; i < 3; i++)
+	{
+		const int smax = faces[i].smax, tmax = faces[i].tmax, size = smax * tmax * 3;
+		const int len = (smax - 2) * (tmax - 2) * 3 * MAXLIGHTMAPS;
+		msurface_t *fa;
+		const byte *end;
+		byte *data, *dest;
+		int loaded, ok = 1;
+
+		t_shape = faces[i].shape;
+		loaded = t_map("largeshort", &faces[i].f, 1, len - 1);
+		CHECK((i == 2) ? (loaded && !r_worldmodel->surfaces[0].samples) : !loaded);
+		CHECK(t_map("large", &faces[i].f, 1, len));
+		t_shape = NULL;
+
+		if (!r_worldmodel)
+		{
+			printf("face %d refused: %s\n", i, t_why);
+			continue;
+		}
+
+		fa = r_worldmodel->surfaces;
+		end = fa->samples + size * MAXLIGHTMAPS;
+		CHECK(t_data(len) && (fa->samples == r_worldmodel->lightdata));
+		CHECK((fa->extents[0] == (smax - 1) * 16) && (fa->extents[1] == (tmax - 1) * 16));
+		CHECK(size * MAXLIGHTMAPS - len == most[i > 0]);
+
+		for (k = i ? smax * tmax - 1 : 0; k < smax * tmax; k++)
+		{
+			float sum[3] = { 0, 0, 0 }, fit[3];
+			vec3_t col;
+
+			for (m = 0; m < MAXLIGHTMAPS * 3; m++)
+			{
+				sum[m % 3] += t_byte(m / 3 * size + k * 3 + m % 3, len);
+			}
+
+			t_cut(faces[i].reader, end);
+			t_point(0, k % smax, k / smax, col);
+			ok = ok && t_is(col, sum[0] / 255, sum[1] / 255, sum[2] / 255);
+
+			if (!i)
+			{
+				/* after the last light point, or that would be the one that is refused */
+				t_cut((k == smax * tmax - 1) ? 3 : -1, end);
+				rm_rtdir_fit_luxel(fa->samples, MAXLIGHTMAPS, smax, tmax, k % smax, k / smax, fit);
+				ok = ok && !memcmp(fit, sum, sizeof(fit));
+			}
+		}
+
+		CHECK(ok);
+
+		if (i)
+		{
+			CHECK(fa->lightmaptexturenum == -1);   /* no light map, and rm_lm_size keeps it from the fit */
+			CHECK(!rm_lm_size(fa->extents[0], fa->extents[1], &n, &m));
+			continue;
+		}
+
+		/* the light map, built again, is the one of the same data with 0 behind it */
+		data = calloc(1, size * MAXLIGHTMAPS);
+		memcpy(data, fa->samples, len);
+
+		for (m = 0; m < MAXLIGHTMAPS; m++)
+		{
+			for (c = 0; c < 3; c++)
+			{
+				rgb[m][c] = r_newrefdef.lightstyles[m].rgb[c];
+			}
+		}
+
+		CHECK(rm_lm_build(data, smax, tmax, MAXLIGHTMAPS, (const float (*)[3])rgb, r_modulate->value, NULL, gammatable,
+				want, smax * RM_LM_BYTES, bl));
+		free(data);
+		dest = LM_SliceBuffer(fa->lightmaptexturenum) + (fa->light_t * RM_LM_WIDTH + fa->light_s) * RM_LM_BYTES;
+
+		for (m = 0; m < tmax; m++)
+		{
+			memset(dest + m * RM_LM_WIDTH * RM_LM_BYTES, 0x55, smax * RM_LM_BYTES);
+		}
+
+		t_cut(1, end);
+		CHECK(R_BuildLightMap(fa, dest, RM_LM_WIDTH * RM_LM_BYTES));
+
+		for (m = 0; m < tmax; m++)
+		{
+			ok = ok && !memcmp(dest + m * RM_LM_WIDTH * RM_LM_BYTES, want + m * smax * RM_LM_BYTES, smax * RM_LM_BYTES);
+		}
+
+		CHECK(ok);
+	}
+}
+
 /*
  * The light under an entity over a face without samples is black, and the
  * dynamic lights are added to that; it is not the light of the point
@@ -797,7 +961,7 @@ test_again(void)
 }
 
 int
-main(void)
+main(int argc, char **argv)
 {
 	int i;
 
@@ -815,10 +979,19 @@ main(void)
 	ri.FS_FreeFile = t_free;
 	ri.Cvar_Get = t_cvar;
 
+	if (argc > 1)
+	{
+		t_short = atoi(argv[1]);
+		test_largest();
+		printf("rm_lightload_test: reader %d read nothing outside its room\n", t_short);
+		return 0;
+	}
+
 	test_no_light();
 	test_sky();
 	test_refused();
 	test_turned();
+	test_largest();
 	test_point();
 	test_again();
 	Mod_FreeAll();

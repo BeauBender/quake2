@@ -12,10 +12,13 @@
 #     mgl_raster.c behind tests/metal/rm_host_shim.c (its viewport); the
 #     model checks (N7) link files/models.c, the shared MD2 and SP2 loader.
 #     tests/metal/rm_lightload_test.c, a map's light data from the file to
-#     the light maps and the light under an entity (rm_model.c whole, with
-#     rm_light.c, rm_lightmap.c, rm_pure.c, the exposure fit's rm_rtdir.c,
-#     rm_rtshadow.c and rm_rt.c, and the shared loaders, FIX473, FIX477),
-#     is compiled and run the same way.
+#     the light maps, the light under an entity and the exposure fit
+#     (rm_model.c whole, with rm_light.c, rm_lightmap.c, rm_pure.c,
+#     rm_rtdir.c, rm_rtshadow.c, rm_rt.c, common/mtl_matrix.c,
+#     common/mtl_ring.c, the shared files/models.c, files/pvs.c and
+#     files/surf.c, and shared.c; FIX473, FIX477), is compiled and run the
+#     same way, and once for each of five reads with the room behind the
+#     light data 3 bytes short, which the address sanitizer must refuse.
 #     tests/metal/rm_rt_test.c, the pure part of the ray tracing (rm_rt.c,
 #     RT1, TASK53), is compiled and run the same way, with rm_pure.c, and
 #     so is tests/metal/rm_md5_test.c, the MD5 models (rm_md5.c as it
@@ -469,6 +472,14 @@ elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_lightload_test" > "${tmp:?}
 else
 	lload=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_lightload_test: //')
 	case $lload in *", 0 failed") ;; *) bad "tests/metal/rm_lightload_test.c printed no result line"; lload="";; esac
+	# the control of test_largest: the room ends 3 bytes before the end of what one reader reads
+	for lk in ${psan:+1 2 3 4 5}; do
+		if ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_lightload_test" "$lk" > "${tmp:?}/out" 2>&1 ||
+			! grep -q 'AddressSanitizer: use-after-poison' "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/metal/rm_lightload_test.c does not see reader $lk read past a room 3 bytes short"
+		fi
+	done
 fi
 seg 1.5 "; light data ${lload:-host test}"
 
