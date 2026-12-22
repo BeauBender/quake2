@@ -978,7 +978,6 @@ CL_ParseDownload(void)
 				Com_Printf("Failed to open %s\n", cls.downloadtempname);
 			}
 
-			CL_StopDownload();
 			CL_RequestNextDownload();
 			return;
 		}

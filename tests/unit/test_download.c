@@ -449,7 +449,8 @@ TEST(download_chunk_size)
 
 	/* Two good chunks, each exactly as long as the rest of its message
 	   (the accepted side of the boundary): the temp file grows, then is
-	   renamed. */
+	   renamed. The -1 ended the download, so its name is given again. */
+	Q_strlcpy(cls.downloadname, "maps/chunk.bsp", sizeof(cls.downloadname));
 	server_sends(3, 50, "abc", 3);
 	CL_ParseDownload();
 	T_CHECK(cls.download != NULL);

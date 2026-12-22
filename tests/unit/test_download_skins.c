@@ -72,11 +72,21 @@ dls_write(const char *name, int len)
 	t_write_file(va("data/%s/models/fix265/%s.md2", dls_dir, name), dls_file, len);
 }
 
-/* what CL_Precache_f does with an argument, but for the spawncount */
+/* goes on as after a finished download */
+static void
+dls_next(void)
+{
+	CL_DownloadAnswered();
+	CL_RequestNextDownload();
+}
+
+/* what CL_Precache_f does with an argument, but for the spawncount, with
+   nothing asked for before it */
 static void
 dls_precache(void)
 {
 	SZ_Clear(&cls.netchan.message);
+	CL_DownloadAnswered();
 	CL_StartPrecache();
 	precache_model = 0;
 	precache_model_skin = 0;
@@ -203,8 +213,7 @@ dls_play(void)
 
 		Q_strlcat(dls_log, req, sizeof(dls_log));
 		Q_strlcat(dls_log, "\n", sizeof(dls_log));
-		CL_DownloadAnswered();
-		CL_RequestNextDownload();
+		dls_next();
 	}
 
 	T_CHECK(precache_model == NULL);
@@ -421,11 +430,11 @@ TEST(download_skins_file_not_written)
 	T_EQ_STR(dls_request(), "download models/fix265/a.pcx");
 	T_REQUIRE(precache_model != NULL);
 	T_EQ_MEM(precache_model, dls_file, len);
-	CL_RequestNextDownload();
+	dls_next();
 	T_EQ_STR(dls_request(), "download models/fix265/b.pcx");
 	T_REQUIRE(precache_model != NULL);
 	T_EQ_MEM(precache_model, dls_file, len);
-	CL_RequestNextDownload();
+	dls_next();
 	dls_play();
 	T_EQ_STR(dls_log, DLS_NEXT);
 	dls_done();

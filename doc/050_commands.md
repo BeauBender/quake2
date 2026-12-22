@@ -88,6 +88,12 @@ original clients (Vanilla Quake II) commands are still in place.
   needs a directory that is not there yet and has a `.` in its name is
   refused, and nothing is made.
 
+* **download <filename>**: Asks the server for a file, named from the game
+  directory (`maps/q2dm1.bsp`). One file is downloaded at a time: while
+  another is under way the command is refused with a message, and works
+  again when that one has ended. When a level needs files, a download the
+  player started stops, and what came of it stays in `<filename>.tmp`.
+
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.

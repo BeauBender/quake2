@@ -981,8 +981,8 @@ TEST(download_temp_files_apart)
 		f262_send(2, 50, "xx");
 		CL_ParseDownload();
 		T_REQUIRE(cls.download != NULL);
-		fclose(cls.download);
-		cls.download = NULL;
+		CL_StopDownload();
+		CL_DownloadAnswered();
 		f262_request();
 
 		f263_ask(b, "");
@@ -1120,6 +1120,7 @@ f267_start(void)
 	Cvar_Set("allow_download_maps", "0");
 	Cvar_Set("allow_download_sounds", "1");
 	precache_check = 0;
+	cls.realtime = 50000;
 	stub_client_precache();
 	t_console_reset();
 	f267_level("", "");
@@ -1543,37 +1544,53 @@ TEST(download_wait_disconnect)
 }
 
 /* Row "a reconnect": the same for the svc_reconnect of a server that ends,
-   with an answer behind it in the same message. */
+   also with an answer behind it in the same message. The precache that waited ends
+   with its connection: nothing is asked for in its place on the next. */
 TEST(download_wait_reconnect)
 {
 	static byte buf[64];
-	int files;
+	int late, files;
 
-	f267_start();
-	files = f267_open_files();
-	f267_type(F267_A);
-	f267_answer(50, "abc");
-	SZ_Init(&net_message, buf, sizeof(buf));
-	MSG_WriteByte(&net_message, svc_reconnect);
-	MSG_WriteByte(&net_message, svc_download);
-	MSG_WriteShort(&net_message, 3);
-	MSG_WriteByte(&net_message, 70);
-	SZ_Write(&net_message, "def", 3);
-	MSG_BeginReading(&net_message);
-	CL_ParseServerMessage();
-	T_EQ_INT(cls.state, ca_connecting);
-	T_CHECK(cls.download == NULL);
-	T_EQ_INT(f267_open_files(), files);
-	f263_holds(F267_A ".tmp", "abc");
+	for (late = 0; late < 2; late++)
+	{
+		f267_start();
+		files = f267_open_files();
+		f267_type(F267_A);
+		f267_answer(50, "abc");
+		f267_level("f267/b.wav", "");
+		f267_precache();
+		SZ_Init(&net_message, buf, sizeof(buf));
+		MSG_WriteByte(&net_message, svc_reconnect);
 
-	f267_client_connect();
-	f267_level("f267/a.wav", "");
-	f267_precache();
-	T_EQ_STR(f267_requests(), "download " F267_A " 3|");
-	f267_answer(100, "def");
-	f263_holds(F267_A, "abcdef");
-	T_EQ_INT(f267_open_files(), files);
-	f267_end();
+		if (late)
+		{
+			MSG_WriteByte(&net_message, svc_download);
+			MSG_WriteShort(&net_message, 3);
+			MSG_WriteByte(&net_message, 70);
+			SZ_Write(&net_message, "def", 3);
+		}
+
+		MSG_BeginReading(&net_message);
+		CL_ParseServerMessage();
+		T_EQ_INT(cls.state, ca_connecting);
+		T_CHECK(cls.download == NULL);
+		T_EQ_INT(f267_open_files(), files);
+		f263_holds(F267_A ".tmp", "abc");
+		t_console_reset();
+		f267_frames(10000);
+		f267_client_connect();
+		f267_frames(10000);
+		T_EQ_STR(f267_requests(), "");
+		T_CHECK(!strstr(t_console(), "does not answer"));
+
+		f267_level("f267/a.wav", "");
+		f267_precache();
+		T_EQ_STR(f267_requests(), "download " F267_A " 3|");
+		f267_answer(100, "def");
+		f263_holds(F267_A, "abcdef");
+		T_EQ_INT(f267_open_files(), files);
+		f267_end();
+	}
 }
 
 /* A request sent before a serverdata (CL_Reconnect_f sends "new" while no
@@ -1669,6 +1686,7 @@ TEST(download_wait_silent)
 	f267_start();
 	files = f267_open_files();
 	f267_type(F267_A);
+	f267_frames(4000);
 	f267_answer(50, "abc");
 	f267_requests();
 	f267_level("f267/b.wav", "");
@@ -1706,6 +1724,30 @@ TEST(download_wait_silent)
 	f267_end();
 }
 
+/* The answer is read in the frame in which the 10 seconds are over: it came
+   in time. */
+TEST(download_wait_answer_in_time)
+{
+	static byte in[MAX_MSGLEN];
+	byte packet[] = {1, 0, 0, 0, 0, 0, 0, 0, svc_download, 3, 0, 100, 'd', 'e', 'f'};
+
+	f267_start();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	f267_requests();
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	f267_requests();
+	memset(&cls.netchan.remote_address, 0, sizeof(cls.netchan.remote_address));
+	cls.netchan.remote_address.type = NA_LOOPBACK;
+	SZ_Init(&net_message, in, sizeof(in));
+	NET_SendPacket(NS_SERVER, sizeof(packet), packet, cls.netchan.remote_address);
+	f267_frames(10000);
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	f263_holds(F267_A, "abcdef");
+	f267_end();
+}
+
 /* No precache waits: a silent server ends nothing. */
 TEST(download_wait_silent_typed)
 {
@@ -1740,4 +1782,231 @@ TEST(download_wait_game_change)
 	Com_sprintf(fs_gamedir, MAX_OSPATH, "%s/data/baseq2", t_tmpdir());
 	f263_holds(F267_A, "abcdef");
 	f267_end();
+}
+
+/* The three files of the server below, 12 bytes each, sent 3 at a time. */
+static const char *f267_files[][2] = {
+	{F267_A, "abcdefghijkl"},
+	{F267_B, "ABCDEFGHIJKL"},
+	{"sound/f267/c.wav", "0123456789:;"},
+};
+
+/* A server that answers each request once, in order, but when the test says
+   so; one in 32 it does not answer, one in 16 it has no file for. twice sends
+   one answer in 8 again. */
+typedef struct
+{
+	int file, at; /* what it sends, -1 for nothing */
+	int queue[64][2], head, tail; /* the answers on their way */
+	int requests, begins;
+	unsigned seed;
+	qboolean twice;
+} f267_server_t;
+
+static int
+f267_random(f267_server_t *sv, int n)
+{
+	sv->seed = sv->seed * 1103515245u + 12345u;
+	return (int)((sv->seed >> 16) % (unsigned)n);
+}
+
+static void
+f267_queue(f267_server_t *sv, int file, int at)
+{
+	int again = sv->twice && !f267_random(sv, 8);
+
+	do
+	{
+		T_REQUIRE(sv->tail < 64);
+		sv->queue[sv->tail][0] = file;
+		sv->queue[sv->tail++][1] = at;
+	}
+	while (again--);
+}
+
+/* takes what the client asked for */
+static void
+f267_serve(f267_server_t *sv)
+{
+	char all[512], name[MAX_OSPATH], *req;
+	int i;
+
+	Q_strlcpy(all, f267_requests(), sizeof(all));
+
+	for (req = strtok(all, "|"); req; req = strtok(NULL, "|"))
+	{
+		int at = 0;
+
+		if (sscanf(req, "download %127s %d", name, &at) >= 1)
+		{
+			sv->file = -1;
+
+			for (i = 0; i < 3; i++)
+			{
+				sv->file = !strcmp(name, f267_files[i][0]) ? i : sv->file;
+			}
+
+			T_REQUIRE(sv->file >= 0);
+			sv->at = at;
+		}
+		else if (strcmp(req, "nextdl"))
+		{
+			sv->begins += !strncmp(req, "begin ", 6);
+			continue;
+		}
+
+		sv->requests++;
+
+		if ((sv->file < 0) || !f267_random(sv, 32))
+		{
+			continue;
+		}
+
+		if (!f267_random(sv, 16))
+		{
+			f267_queue(sv, -1, 0);
+			sv->file = -1;
+			continue;
+		}
+
+		f267_queue(sv, sv->file, sv->at);
+		sv->at += 3;
+		sv->file = (sv->at >= 12) ? -1 : sv->file;
+	}
+}
+
+/* what is there of a file is the beginning of that file, and all of it once
+   it has its name */
+static void
+f267_whole(int step)
+{
+	int i, temp;
+
+	for (i = 0; i < 6; i++)
+	{
+		const char *want = f267_files[i / 2][1];
+		char got[32];
+		size_t len;
+		FILE *f;
+
+		temp = i & 1;
+		f = fopen(f262_path(va("%s%s", f267_files[i / 2][0], temp ? ".tmp" : "")), "rb");
+
+		if (!f)
+		{
+			continue;
+		}
+
+		len = fread(got, 1, sizeof(got), f);
+		fclose(f);
+
+		if ((len > 12) || memcmp(got, want, len) || (!temp && (len != 12)))
+		{
+			t_fail(__FILE__, __LINE__, "step %d: %s%s holds \"%.*s\"", step,
+				f267_files[i / 2][0], temp ? ".tmp" : "", (int)len, got);
+		}
+	}
+}
+
+/* Precaches, typed downloads, serverdata, disconnects, answers that come,
+   come late or never, in any order: one file is open at most, no file has
+   another's data, and an answer brings one request at most. */
+TEST(download_wait_any_order)
+{
+	int twice;
+
+	for (twice = 0; twice < 2; twice++)
+	{
+		f267_server_t sv = {-1};
+		int step, files, whole = 0;
+
+		f267_start();
+		files = f267_open_files();
+		stub_clear_state = stub_client_clear_state;
+		sv.seed = 267;
+		sv.twice = twice;
+
+		for (step = 0; step < 6000; step++)
+		{
+			int what = f267_random(&sv, 32), before = sv.requests, i;
+			char data[4] = "";
+
+			if (what < 20)
+			{
+				if (sv.head < sv.tail)
+				{
+					int at = sv.queue[sv.head][1];
+
+					i = sv.queue[sv.head++][0];
+					Q_strlcpy(data, (i < 0) ? "" : f267_files[i][1] + at, sizeof(data));
+					f267_answer((i < 0) ? -1 : (at + 3) * 100 / 12, data);
+				}
+			}
+			else if (what < 24)
+			{
+				f267_level(f267_random(&sv, 2) ? "f267/a.wav" : "f267/b.wav",
+					f267_random(&sv, 2) ? "f267/c.wav" : "");
+				f267_precache();
+			}
+			else if (what < 27)
+			{
+				f267_type(f267_files[f267_random(&sv, 3)][0]);
+			}
+			else if (what < 28)
+			{
+				f267_serverdata(NULL);
+			}
+			else if (what < 29)
+			{
+				f267_frames(6000);
+			}
+			else if (what < 30)
+			{
+				/* it is needed again */
+				i = f267_random(&sv, 3);
+				whole += !remove(f262_path(f267_files[i][0]));
+			}
+			else if (!f267_random(&sv, 4))
+			{
+				CL_Disconnect();
+				f262_base();
+				f267_client_connect();
+				sv.file = -1;
+				sv.head = sv.tail = 0;
+			}
+
+			f267_serve(&sv);
+			T_CHECK(sv.requests - before <= 1);
+
+			if (sv.head == sv.tail)
+			{
+				sv.head = sv.tail = 0;
+			}
+
+			if (cls.download)
+			{
+				fflush(cls.download);
+			}
+
+			T_EQ_INT(f267_open_files(), files + (cls.download != NULL));
+
+			if (!twice)
+			{
+				f267_whole(step);
+			}
+
+			if (t_failures())
+			{
+				break;
+			}
+		}
+
+		/* it did go on */
+		T_CHECK(sv.requests > 500);
+		T_CHECK(sv.begins > 100);
+		T_CHECK(whole > 50);
+		f267_end();
+		remove(f262_path("sound/f267/c.wav.tmp"));
+		f263_clear("sound/f267/c.wav\n");
+	}
 }

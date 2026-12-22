@@ -192,7 +192,8 @@ which a test calls first to give the cvars a value.
 `cl_main.c`, under other names for the functions that
 `stub_client_full.c` stubs, so the other tests still run against the
 stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
-commands and is called in a forked child. The file also stubs what the
+commands and is called in a forked child, and `stub_clear_state` set to
+`stub_client_clear_state` makes `CL_ClearState` the real one. The file also stubs what the
 two call that nothing else in the suite defines. A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
