@@ -34,8 +34,8 @@ The image's default is Xcode 16.4. With it the build stops at `VTSuperResolution
 `src/client/cl_upscale_vt.m`, a class of the macOS 26 SDK (run 51105158628). The step `Xcode`, right after the
 checkout of each macOS job, runs `.github/scripts/macos-xcode.sh`. On macOS 15 it sets `DEVELOPER_DIR` to
 Xcode 26.3 for the later steps, or fails with one line that names the missing Xcode and those the image has (run
-51156325746 shows both). On any other image it chooses nothing. On both it prints the image, the Xcode and the SDK, and fails when it cannot read the
-Xcode or the SDK.
+51156325746 shows both). On any other image it chooses nothing. On both it prints the image, the Xcode and the SDK, and
+fails when it cannot read the Xcode or the SDK.
 
 To move it forward when the image drops 26.3:
 
