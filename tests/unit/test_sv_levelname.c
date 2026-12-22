@@ -1036,3 +1036,259 @@ TEST(sv_load_genuine_save_restores_latched)
 			!strstr(line + 12, "server.ssv: ")));
 	}
 }
+
+/*
+ * A cut or odd save never ends the engine (FIX434).
+ */
+
+/* the file that the second rewind cuts to that size, NULL for none */
+static const char *t434_cut;
+static off_t t434_cut_size;
+
+/* SV_ReadServerFile rewinds before each of its reads. The seek to the end
+   makes stdio read the file again, not its buffer. */
+void
+rewind(FILE *f)
+{
+	static int calls;
+
+	if (t434_cut && (++calls == 2))
+	{
+		T_EQ_INT(truncate(t434_cut, t434_cut_size), 0);
+	}
+
+	fseek(f, 0, SEEK_END);
+	fseek(f, 0, SEEK_SET);
+	clearerr(f);
+}
+
+/* server.ssv is read a second time after the slot is copied. If only that
+   read fails (the file is cut in between), the load is refused, the running
+   game stays up and what the read had kept does not wait for that game.
+   Red before: t273known is "new". Mutant: the drop after the second read
+   removed. A drop in the branch of every refusal turns
+   sv_load_value_waits_for_its_game_only red. */
+TEST(sv_load_second_read_cut_keeps_nothing)
+{
+	static const char *const recs[] = {"t273known", "new", "t273late", "7"};
+	char out[16384], slot[] = "t434twice", path[MAX_OSPATH];
+	struct stat st;
+
+	t273_write_ssv(slot, "t273a.pcx", recs, 4, 0);
+	sd_path(path, sizeof(path), "save/t434twice/server.ssv");
+	T_REQUIRE(stat(path, &st) == 0);
+	t434_cut = path;
+	t434_cut_size = st.st_size - 1;
+	t273_run(t273_load_child, slot, out, sizeof(out));
+	t434_cut = NULL;
+	T273_HAS("server.ssv is damaged");
+	T273_HAS(va("t273 state %d\n", (int)ss_game));
+	T273_HAS("t273 t273known \"old\"");
+	T273_LACKS("t273 init");
+}
+
+static void
+t434_read_level(const char *filename)
+{
+	printf("t434 level %s \"%s\"\n", filename, sv.configstrings[CS_LIGHTS]);
+}
+
+/* the engine's own save of a level, whose .sav the fake game does not write */
+static void
+t434_save_child(void *arg)
+{
+	t273_server();
+	Cvar_ForceSet("singleplayer", "1");
+	Cvar_ForceSet("deathmatch", "0");
+	Cvar_ForceSet("coop", "0");
+	Q_strlcpy(sv.name, "t434lvl", sizeof(sv.name));
+	Q_strlcpy(sv.configstrings[CS_LIGHTS], "t434cs", sizeof(sv.configstrings[0]));
+	Q_strlcpy(svs.mapcmd, "t434lvl", sizeof(svs.mapcmd));
+	sd_write("save/current/t434lvl.sav", "level\n");
+	t272_exec("save t434ok");
+	printf("t273 end\n");
+}
+
+/* `load t434cut`, then a load of the whole save */
+static void
+t434_load_child(void *arg)
+{
+	fileHandle_t before, after;
+
+	t273_server();
+	t273_ge->ReadLevel = t434_read_level;
+	FS_FOpenFile("maps/t434lvl.bsp", &before, false);
+	FS_FCloseFile(before);
+	t272_exec("load t434cut");
+	printf("t434 state %d\n", (int)Com_ServerState());
+	FS_FOpenFile("maps/t434lvl.bsp", &after, false);
+	FS_FCloseFile(after);
+	T_EQ_INT(after, before);
+	t272_exec("load t434ok");
+	printf("t434 then %d\n", (int)Com_ServerState());
+	printf("t273 end\n");
+}
+
+/* A level's .sv2 cut at the start, inside the configstrings, at their end,
+   inside the portal states or one byte before the end: the load is refused
+   with a line, no server runs, no file handle is left open and the whole
+   save then loads. Uncut (the last row) it loads. Red before: the child
+   ends in FS_Read's fatal error. Mutants: either short read taken; either
+   read reported short; the handle not closed. */
+TEST(sv_load_cut_level_file_drops)
+{
+	static const char *const files[] = {"server.ssv", "game.ssv",
+		"t434lvl.sav", "t434lvl.sv2"};
+	const off_t strings = sizeof(sv.configstrings);
+	char out[16384], ok[] = "t434ok", cut[] = "t434cut", path[MAX_OSPATH];
+	struct stat st;
+	size_t i;
+
+	t272_write_map("maps/t434lvl.bsp");
+	t273_run(t434_save_child, NULL, out, sizeof(out));
+
+	for (i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+	{
+		/* the fake game writes no game.ssv, and needs none */
+		T_EQ_INT(sd_kind(va("save/t434ok/%s", files[i])), (i == 1) ? '-' : 'f');
+	}
+
+	sd_path(path, sizeof(path), "save/t434ok/t434lvl.sv2");
+	T_REQUIRE((stat(path, &st) == 0) && (st.st_size > strings));
+	sd_path(path, sizeof(path), "save/t434cut/t434lvl.sv2");
+
+	const off_t sizes[] = {0, strings / 2, strings, strings + 1,
+		st.st_size - 1, st.st_size};
+
+	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+	{
+		const int whole = sizes[i] == st.st_size;
+
+		T_CHECK(SV_CopySaveGame(ok, cut));
+		T_EQ_INT(truncate(path, sizes[i]), 0);
+		t273_run(t434_load_child, NULL, out, sizeof(out));
+		T_EQ_INT(strstr(out, "save/current/t434lvl.sv2 is damaged") == NULL, whole);
+		T273_HAS(va("t434 state %d\n", whole ? (int)ss_game : (int)ss_dead));
+		T273_HAS("t434 level t434lvl.sav \"t434cs\"");
+		T273_HAS(va("t434 then %d\n", (int)ss_game));
+	}
+}
+
+/* what maxclients becomes in a coop game and in a deathmatch */
+static const struct
+{
+	const char *value;
+	int coop, dm;
+} t434_counts[] = {
+	{"3.5", 3, 3},
+	{"2.999", 2, 2},
+	{"1.5", 4, 8},
+	{"0.5", 4, 8},
+	{"-1", 4, 8},
+	{"-1.5", 4, 8},
+	{"nan", 4, 8},
+	{"inf", 4, 256},
+	{"-inf", 4, 8},
+	{"1e9", 4, 256},
+	{"255.5", 4, 255},
+	{"256.5", 4, 256},
+	{"", 4, 8},
+	{"word", 4, 8},
+	{"1", 4, 8},
+};
+
+/* The server that is up: its clients are allocated, counted by its loops
+   and shown to players as the same whole number, want. */
+static void
+t434_same(const char *value, int want)
+{
+	int i, loops = 0;
+
+	for (i = 0; i < maxclients->value; i++)
+	{
+		loops++;
+	}
+
+	if ((loops != want) || (maxclients->value != want) ||
+		(Z_BlockSize(svs.clients) != want * sizeof(client_t)) ||
+		(svs.num_client_entities != want * UPDATE_BACKUP * 64) ||
+		strcmp(Cvar_VariableString("maxclients"), va("%i", want)))
+	{
+		t_fail(__FILE__, __LINE__, "maxclients \"%s\": %d in the loops, %g clients allocated, \"%s\" shown, not %d",
+			value, loops, (double)Z_BlockSize(svs.clients) / sizeof(client_t),
+			Cvar_VariableString("maxclients"), want);
+	}
+}
+
+/* arg: 'c' for coop or 'd' for a deathmatch, then where the value comes
+   from: 's' a save (the slots the parent wrote), 'c' the console while a
+   server runs, 'l' the command line, before SV_Init registers the cvar */
+static void
+t434_count_child(void *arg)
+{
+	const char *how = arg;
+	const int dm = how[0] == 'd';
+	int i;
+
+	t273_server();
+	Cvar_ForceSet("coop", dm ? "0" : "1");
+	Cvar_ForceSet("deathmatch", dm ? "1" : "0");
+	Cvar_ForceSet("singleplayer", "0");
+
+	for (i = 0; i < (int)(sizeof(t434_counts) / sizeof(t434_counts[0])); i++)
+	{
+		if (how[1] == 's')
+		{
+			t272_exec(va("load t434n%d", i));
+		}
+		else
+		{
+			if (how[1] == 'l')
+			{
+				SV_Shutdown("", false);
+				t273_forget("maxclients");
+			}
+
+			t272_exec(va("set maxclients \"%s\"", t434_counts[i].value));
+			maxclients = Cvar_Get("maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH);
+			t272_exec("map t434a.pcx");
+		}
+
+		t434_same(t434_counts[i].value, dm ? t434_counts[i].dm : t434_counts[i].coop);
+	}
+
+	/* every whole number stays, up to the limit of the game */
+	for (i = 2; (how[1] == 'c') && (i <= (dm ? MAX_CLIENTS : 4)); i++)
+	{
+		t272_exec(va("set maxclients %d", i));
+		t272_exec("map t434a.pcx");
+		t434_same("a whole number", i);
+	}
+
+	printf("t273 end\n");
+}
+
+/* Red before: 3.5 allocates 3.5 clients and the loops reach a fourth, and
+   nan ends the engine. Mutants: the value not made whole; made whole after
+   the limits are applied (1.5 becomes 1); rounded to the nearest (3.5 is 4);
+   nan left as it is. */
+TEST(sv_maxclients_is_one_whole_number)
+{
+	static const char *const how[] = {"cs", "cc", "cl", "ds", "dc", "dl"};
+	char out[65536];
+	size_t i;
+
+	for (i = 0; i < sizeof(t434_counts) / sizeof(t434_counts[0]); i++)
+	{
+		const char *const recs[] = {"maxclients", t434_counts[i].value};
+		char slot[16];
+
+		snprintf(slot, sizeof(slot), "t434n%d", (int)i);
+		t273_write_ssv(slot, "t434a.pcx", recs, 2, 0);
+	}
+
+	for (i = 0; i < sizeof(how) / sizeof(how[0]); i++)
+	{
+		t273_run(t434_count_child, (void *)how[i], out, sizeof(out));
+	}
+}
