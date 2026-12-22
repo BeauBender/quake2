@@ -2059,3 +2059,327 @@ PO_CHILD(cmd_secret_text_put_back_in_a_servers_line)
 	Cvar_WriteVariables(va("%s/t_po_out.cfg", FS_Gamedir()));
 	T_CHECK(strstr(po_file_text("t_po_out.cfg"), "set name \"typed\"") != NULL);
 }
+
+/*
+ * FIX456: a line of the player's files or console does not go to a server
+ * because the server's text made it run. The suite has the client's command
+ * processor (Makefile): a line that names no command, alias or cvar goes into
+ * cls.netchan.message, and the real cmd, download and packet do what they do
+ * in the client (stub_client_local). In all that is the player's here stands
+ * the word t_mine; t_ran tells that the rest of the text ran.
+ */
+static const char sk_file[] = "t_mine 1\nsay t_mine 2\ncmd t_mine 3\ndownload maps/t_mine.bsp\n"
+	"packet localhost t_mine\nt_word t_mine\nset t_ran 1\n";
+
+#define SK_NOTICE "was not sent to the server"
+
+static int
+sk_count(const char *text, const char *word)
+{
+	int n;
+
+	for (n = 0; (text = strstr(text, word)) != NULL; n++)
+	{
+		text += strlen(word);
+	}
+
+	return n;
+}
+
+static void
+sk_setup(void)
+{
+	static const char in[] = "exec t_po.cfg\n";
+	static const char def[] = "alias t_fal \"t_mine 1;set t_ran 1\"\nbind q \"t_mine 4\"\n";
+	const char *text;
+
+	po_host(0);
+	Com_SetServerState(0);
+	Cmd_RemoveCommand("say"); /* the dedicated server's: the client has no handler */
+	Cmd_AddCommand("say", NULL);
+	t_write_file("data/baseq2/t_po.cfg", sk_file, strlen(sk_file));
+	t_write_file("data/baseq2/t_in.cfg", in, strlen(in));
+	t_write_file("data/baseq2/t_def.cfg", def, strlen(def));
+	run_player("alias t_al \"t_mine 1;say t_mine 2;set t_ran 1\"\nset t_var \"t_mine 1;set t_ran 1\"\n"
+		"set t_ran 0\n");
+	sc_sent(&text);
+	t_console_rearm();
+	t_console_reset();
+}
+
+/* a line of the player's, or their key for a text of one letter */
+static void
+sk_player(const char *text)
+{
+	if (strlen(text) == 1)
+	{
+		po_press(text[0]);
+	}
+	else
+	{
+		run_player(text);
+	}
+}
+
+/* What reached the server since the last look: the message, with a blank for
+   each end of a string, the text of the packets behind it, the userinfo. */
+static const char *
+sk_sent(void)
+{
+	static char all[4096];
+	static byte buf[MAX_MSGLEN];
+	const char *text;
+	netadr_t from;
+	sizebuf_t msg;
+	char packets[1024] = "";
+
+	while (1)
+	{
+		memset(buf, 0, sizeof(buf));
+		SZ_Init(&msg, buf, sizeof(buf) - 1);
+
+		if (!NET_GetPacket(NS_SERVER, &from, &msg))
+		{
+			break;
+		}
+
+		Q_strlcat(packets, (char *)buf + 4, sizeof(packets));
+	}
+
+	sc_sent(&text);
+	Com_sprintf(all, sizeof(all), "%s%s%s", text, packets,
+		strstr(Cvar_Userinfo(), "t_mine") ? Cvar_Userinfo() : "");
+
+	return all;
+}
+
+/* The ways: a server's text, and what the player does then. */
+static const char *const sk_ways[][2] = {
+	{ "exec t_po.cfg\n", "" },
+	{ "wait;exec t_po.cfg\n", "" },
+	{ "exec t_in.cfg\n", "" },
+	{ "alias t_sal \"exec t_po.cfg\"\nt_sal\n", "" },
+	{ "alias t_sal \"exec t_po.cfg\"\n", "t_sal\n" },
+	{ "set t_svar \"exec t_po.cfg\"\nvstr t_svar\n", "" },
+	{ "set t_svar \"exec t_po.cfg\"\n", "vstr t_svar\n" },
+	{ "set t_svar t_po.cfg\nexec $t_svar\n", "" },
+	{ "set t_svar t_po.cfg\n", "exec $t_svar\n" },
+	{ "bind p \"exec t_po.cfg\"\n", "p" },
+	{ "t_al\n", "" },
+	{ "alias t_sal t_al\nt_sal\n", "" },
+	{ "bind p t_al\n", "p" },
+	{ "vstr t_var\n", "" },
+	{ "exec t_def.cfg\nt_fal\n", "" },
+	{ "alias t_gal 0\n", "alias t_gal t_mine 1 $t_svar;set t_ran 1\n" },
+	{ "set t_word 0\nexec t_po.cfg\ncmd $t_word\n", "" },
+	{ "set t_word 0 u\nexec t_po.cfg\n", "" },
+	{ "condump t_po\nexec t_po.txt\n", "" },
+};
+
+#define SK_WAYS_N ((int)(sizeof(sk_ways) / sizeof(sk_ways[0])))
+
+static void
+sk_way_child(void *arg)
+{
+	const int i = *(const int *)arg;
+	const char *text;
+
+	sk_setup();
+	stub_client_cmds();
+	Con_Print("t_mine: 1\nset t_ran 1\n");
+	run_server("set t_svar 0\n");
+	run_server(sk_ways[i][0]);
+	sk_player(sk_ways[i][1]);
+
+	if (!strncmp(sk_ways[i][0], "alias t_gal", 11))
+	{
+		run_server("t_gal\n"); /* the player's words, with a value of the server's */
+	}
+
+	sc_run_waiting();
+	T_EQ_STR(Cvar_VariableString("t_ran"), "1");
+	text = sk_sent();
+
+	if (strstr(text, "t_mine") || sk_count(t_console(), SK_NOTICE) != 1)
+	{
+		t_fail(__FILE__, __LINE__, "after \"%s\" and \"%s\": sent \"%s\", console \"%s\"",
+			sk_ways[i][0], sk_ways[i][1], text, t_console());
+	}
+}
+
+TEST(cmd_send_no_line_of_the_players_for_a_server)
+{
+	int i;
+
+	for (i = 0; i < SK_WAYS_N; i++)
+	{
+		po_child(sk_way_child, &i);
+	}
+}
+
+/* The config files that run again: the eight ways of FIX454 because of a
+   server, and the five because of the player. */
+static void
+sk_config_child(void *arg)
+{
+	static const char file[] = "cmd t_mine 1\nwait;say t_mine 2;t_mine 3;set t_ran 1\n";
+	const int way = *(const int *)arg;
+	const char *text;
+
+	sk_setup();
+	Cmd_AddCommand("t_latched", T_ScLatched_f);
+	sc_run_configs(way, file);
+	T_EQ_STR(Cvar_VariableString("t_ran"), "1");
+	text = sk_sent();
+
+	if (!strstr(text, "t_mine") != (way < SC_WAYS_SERVER) ||
+		sk_count(t_console(), SK_NOTICE) != (way < SC_WAYS_SERVER))
+	{
+		t_fail(__FILE__, __LINE__, "after %s: sent \"%s\", console \"%s\"",
+			sc_ways[way], text, t_console());
+	}
+}
+
+TEST(cmd_send_config_files_only_for_the_player)
+{
+	int i;
+
+	for (i = 0; i < SC_WAYS_N; i++)
+	{
+		po_child(sk_config_child, &i);
+	}
+
+	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+}
+
+/* What still goes, byte for byte: \x04 is clc_stringcmd, and a blank stands
+   for the end of a string. {the text before, whose, what goes} */
+enum { SK_SERVER, SK_PLAYER, SK_GAME };
+
+static const struct
+{
+	const char *server, *text;
+	int whose;
+	const char *sent;
+} sk_goes[] = {
+	/* the player's: typed, bound, an alias, a file, a setting */
+	{ "", "t_mine 1\n", SK_PLAYER, "\4t_mine 1 " },
+	{ "", "say t_mine  2\n", SK_PLAYER, "\4say t_mine  2 " },
+	{ "", "bind p \"t_mine 5\"\n", SK_PLAYER, "\4t_mine 5 " },
+	{ "", "bind p t_al\n", SK_PLAYER, "\4t_mine 1 \4say t_mine 2 " },
+	{ "", "t_al\n", SK_PLAYER, "\4t_mine 1 \4say t_mine 2 " },
+	{ "", "vstr t_var\n", SK_PLAYER, "\4t_mine 1 " },
+	{ "", "exec t_in.cfg\n", SK_PLAYER, "\4t_mine 1 \4say t_mine 2 \4t_mine 3 "
+		"\4download maps/t_mine.bsp \4t_word t_mine t_mine" },
+	/* with what a server left: a value in the line, an alias, a file it ran */
+	{ "set t_svar 7\n", "t_mine $t_svar\n", SK_PLAYER, "\4t_mine 7 " },
+	{ "alias t_sal \"t_srv 1\"\n", "t_sal\n", SK_PLAYER, "\4t_srv 1 " },
+	{ "exec t_def.cfg\n", "t_fal\n", SK_PLAYER, "\4t_mine 1 " },
+	{ "exec t_def.cfg\n", "bind p t_fal\n", SK_PLAYER, "\4t_mine 1 " },
+	{ "exec t_def.cfg\n", "q", SK_PLAYER, "\4t_mine 4 " },
+	/* the server's own words */
+	{ "", "t_srv 1;say t_srv  2;cmd t_srv 3\n", SK_SERVER, "\4t_srv 1 \4say t_srv  2 \4t_srv 3 " },
+	{ "", "wait;t_srv 1\n", SK_SERVER, "\4t_srv 1 " },
+	{ "", "alias t_sal \"t_srv 1\"\nt_sal\n", SK_SERVER, "\4t_srv 1 " },
+	{ "", "set t_svar \"t_srv 1\"\nvstr t_svar\n$t_svar\n", SK_SERVER, "\4t_srv 1 \4t_srv 1 " },
+	{ "bind p \"t_srv 1\"\n", "p", SK_PLAYER, "\4t_srv 1 " },
+	{ "alias t_sal \"t_srv 1\"\nbind p t_sal\n", "p", SK_PLAYER, "\4t_srv 1 " },
+	{ "", "download maps/t_srv.bsp\n", SK_SERVER, "\4download maps/t_srv.bsp " },
+	{ "", "packet localhost t_srv\n", SK_SERVER, "t_srv" },
+	{ "", "exec t_po.cfg\nt_srv 1\n", SK_SERVER, "\4t_srv 1 " },
+	{ "", "t_al;t_srv 1\n", SK_SERVER, "\4t_srv 1 " },
+	/* its alias of the very words that the player's has, written after it */
+	{ "alias t_al \"t_mine 1;say t_mine 2;set t_ran 1\"\n", "t_al\n", SK_SERVER,
+		"\4t_mine 1 \4say t_mine 2 " },
+	/* the value of a setting that it names: open on purpose */
+	{ "", "t_srv $hostname\n", SK_SERVER, "\4t_srv noname " },
+	/* the game that runs here is the player's own program (FIX455) */
+	{ "", "t_al\nvstr t_var\nt_srv 1\n", SK_GAME, "\4t_mine 1 \4say t_mine 2 \4t_mine 1 \4t_srv 1 " },
+	{ "", "exec t_def.cfg\nt_fal\n", SK_GAME, "\4t_mine 1 " },
+};
+
+#define SK_GOES_N ((int)(sizeof(sk_goes) / sizeof(sk_goes[0])))
+
+static void
+sk_goes_child(void *arg)
+{
+	const int i = *(const int *)arg;
+	const char *text;
+
+	sk_setup();
+	run_server(sk_goes[i].server);
+	sk_sent();
+	t_console_reset();
+
+	if (sk_goes[i].whose == SK_PLAYER)
+	{
+		sk_player(sk_goes[i].text);
+
+		if (!strncmp(sk_goes[i].text, "bind p", 6))
+		{
+			po_press('p');
+		}
+	}
+	else
+	{
+		(sk_goes[i].whose == SK_GAME ? Cbuf_AddGameText : Cbuf_AddServerText)(sk_goes[i].text);
+	}
+
+	sc_run_waiting();
+	text = sk_sent();
+
+	if (strcmp(text, sk_goes[i].sent))
+	{
+		t_fail(__FILE__, __LINE__, "after \"%s\" and \"%s\": sent \"%s\", want \"%s\", console \"%s\"",
+			sk_goes[i].server, sk_goes[i].text, text, sk_goes[i].sent, t_console());
+	}
+}
+
+TEST(cmd_send_the_players_own_and_the_servers_own)
+{
+	int i;
+
+	for (i = 0; i < SK_GOES_N; i++)
+	{
+		po_child(sk_goes_child, &i);
+	}
+}
+
+/* What the player types does not end a line that a server began. */
+PO_CHILD(cmd_send_no_typed_words_behind_a_servers)
+{
+	sk_setup();
+	run_server("wait;t_srv ");
+	run_player("t_mine\n");
+	sc_run_waiting();
+	T_CHECK(strstr(sk_sent(), "t_srv t_mine") == NULL);
+}
+
+/* One line in the console for a file, whatever its length, and one more for
+   the next; none for a line that would not go anyway. */
+PO_CHILD(cmd_send_refusal_once_per_file)
+{
+	static char file[9 * 1000 + 1];
+	int i;
+
+	sk_setup();
+
+	for (i = 0; i < 1000; i++)
+	{
+		strcat(file, "t_mine 1\n");
+	}
+
+	t_write_file("data/baseq2/t_po.cfg", file, strlen(file));
+	run_server("exec t_po.cfg\n");
+	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 1);
+	T_CONSOLE_HAS("\"t_mine\" " SK_NOTICE);
+	run_server("exec t_po.cfg\n");
+	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 2);
+	T_EQ_STR(sk_sent(), "");
+
+	cls.state = ca_disconnected;
+	t_console_reset();
+	run_server("exec t_def.cfg\nt_fal\n");
+	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 0);
+	T_CONSOLE_HAS("Unknown command \"t_mine\"\n");
+}
