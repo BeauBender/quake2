@@ -45,6 +45,7 @@
 /* the names other test files define too */
 #define ri soft_ri
 #define R_FindImage Soft_FindImage
+#define GetPCXPalette Soft_GetPCXPalette
 #define r_lerpmodels soft_lerpmodels
 
 #include "../../src/client/refresh/soft/header/local.h"
@@ -608,6 +609,7 @@ struct image_s *R_FindPic(const char *name, findimage_t find) { return &tile; }
 struct image_s *R_LoadImage(const char *name, const char *namewe, const char *ext, imagetype_t type, qboolean retex, loadimage_t load) { return NULL; }
 int registration_sequence;
 void SmoothColorImage(unsigned *dst, size_t size, size_t rstep) { }
+qboolean ResizeSTB(const byte *in, int w, int h, byte *out, int ow, int oh) { return false; }
 void Mod_Init(void) { }
 void Mod_FreeAll(void) { }
 void Mod_Modellist_f(void) { }
