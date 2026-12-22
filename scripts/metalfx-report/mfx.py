@@ -597,8 +597,10 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
     the log matches it: TERM to the supervisor, which stops its process group (TERM first, KILL after
     ENGINE_GRACE). The console is read until the supervisor exits, then once more for what the pty
     still holds. A SIGINT or SIGTERM meanwhile only is noted and passes TERM to the supervisor; once
-    the log is written, the caller's own handler gets it. Returns the exit status, or None when ended
-    by this function; an engine that may still run ends the program (bounded.Untold)."""
+    the log is written, the caller's own handler gets it. Returns the exit status (-n for the signal n),
+    or None when ended by this function. Raises RuntimeError for an engine that did not start or ran out
+    of time; an OSError is this side's own, the supervisor's or the log's say. An engine that may still
+    run ends the program (bounded.Untold)."""
     env = dict(os.environ)
     env.pop("MTL_DEBUG_LAYER", None)
     if debug:
@@ -684,7 +686,10 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
                 signal.signal(s, h)
             if got:
                 signal.raise_signal(got[0])  # the caller's own handler, once the log is written
-    r = bounded.result(p)
+    try:
+        r = bounded.result(p)
+    except OSError as e:
+        raise RuntimeError("the engine did not start: %s (%s)" % (e, log))
     if r.how == "timeout" and why is None:
         raise RuntimeError("engine run timed out after %ds (%s)" % (timeout, log))
     return None if why else r.returncode
