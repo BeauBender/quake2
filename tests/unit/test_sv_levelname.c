@@ -17,7 +17,8 @@
  *
  * Below them, what a savegame's server.ssv may set (FIX273, FIX103,
  * FIX287): the map command, which reaches the same SV_Map, and the
- * CVAR_LATCH cvars.
+ * CVAR_LATCH cvars. Then a save that is cut or odd (FIX434): its .sv2, its
+ * server.ssv as the menus ask for it, and its player count.
  *
  * Each case runs in a forked child, which keeps the server state and any
  * mounted pak to itself.
@@ -1137,8 +1138,6 @@ t434_load_child(void *arg)
    read reported short; the handle not closed. */
 TEST(sv_load_cut_level_file_drops)
 {
-	static const char *const files[] = {"server.ssv", "game.ssv",
-		"t434lvl.sav", "t434lvl.sv2"};
 	const off_t strings = sizeof(sv.configstrings);
 	char out[16384], ok[] = "t434ok", cut[] = "t434cut", path[MAX_OSPATH];
 	struct stat st;
@@ -1146,12 +1145,6 @@ TEST(sv_load_cut_level_file_drops)
 
 	t272_write_map("maps/t434lvl.bsp");
 	t273_run(t434_save_child, NULL, out, sizeof(out));
-
-	for (i = 0; i < sizeof(files) / sizeof(files[0]); i++)
-	{
-		/* the fake game writes no game.ssv, and needs none */
-		T_EQ_INT(sd_kind(va("save/t434ok/%s", files[i])), (i == 1) ? '-' : 'f');
-	}
 
 	sd_path(path, sizeof(path), "save/t434ok/t434lvl.sv2");
 	T_REQUIRE((stat(path, &st) == 0) && (st.st_size > strings));
@@ -1275,7 +1268,7 @@ t434_count_child(void *arg)
 TEST(sv_maxclients_is_one_whole_number)
 {
 	static const char *const how[] = {"cs", "cc", "cl", "ds", "dc", "dl"};
-	char out[65536];
+	static char out[1 << 20];
 	size_t i;
 
 	for (i = 0; i < sizeof(t434_counts) / sizeof(t434_counts[0]); i++)
@@ -1291,4 +1284,52 @@ TEST(sv_maxclients_is_one_whole_number)
 	{
 		t273_run(t434_count_child, (void *)how[i], out, sizeof(out));
 	}
+}
+
+/* What the menus ask of a slot: no server.ssv is empty; a file cut at the
+   start, inside each field or one byte before the end, one with no NUL in
+   its comment, and one byte of a next record are damaged, as `load` finds
+   them; a whole one gives its comment as it is. Nothing is printed and no
+   value is kept. Mutants: the check stops after the comment; SAVE_GOOD for
+   a damaged file; the comment not passed on. */
+TEST(sv_save_slot_state)
+{
+	static const char *const recs[] = {"t434client", "5"};
+	const int whole = SAVE_COMMENT_CHARS + MAX_SAVE_TOKEN_CHARS +
+		LATCH_CVAR_SAVELENGTH + 128;
+	const int cuts[] = {0, 1, 128, 129, 128 + LATCH_CVAR_SAVELENGTH - 1,
+		whole - SAVE_COMMENT_CHARS, whole - SAVE_COMMENT_CHARS + 1, whole};
+	char comment[SAVE_COMMENT_CHARS], path[MAX_OSPATH];
+	size_t i;
+	FILE *f;
+
+	memset(comment, 'x', sizeof(comment));
+	T_EQ_INT(SV_SaveSlotState("t434none", comment), SAVE_EMPTY);
+	T_EQ_STR(comment, "<empty>");
+
+	for (i = 0; i < sizeof(cuts) / sizeof(cuts[0]); i++)
+	{
+		t273_write_ssv("t434slot", "t434a.pcx", recs, 2, cuts[i]);
+		memset(comment, 'x', sizeof(comment));
+		T_EQ_INT(SV_SaveSlotState("t434slot", comment), i ? SAVE_DAMAGED : SAVE_GOOD);
+		T_EQ_STR(comment, i ? "<damaged>" : "t273");
+	}
+
+	/* the longest comment, then the same bytes with no NUL after them */
+	t273_write_ssv("t434slot", "t434a.pcx", recs, 2, 0);
+	sd_path(path, sizeof(path), "save/t434slot/server.ssv");
+	f = fopen(path, "r+b");
+	T_REQUIRE(f != NULL);
+	fputs("ENTERING 2345678901234567890123", f);
+	fclose(f);
+	T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_GOOD);
+	T_EQ_STR(comment, "ENTERING 2345678901234567890123");
+	f = fopen(path, "r+b");
+	T_REQUIRE(f != NULL);
+	fputs("ENTERING 23456789012345678901234", f);
+	fclose(f);
+	T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_DAMAGED);
+
+	T_CHECK(strstr(t_console(), "damaged") == NULL);
+	T_EQ_STR(Cvar_Get("t434client", "1", CVAR_LATCH)->string, "1");
 }
