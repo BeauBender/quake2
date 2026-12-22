@@ -2018,14 +2018,16 @@ TEST(sv_line_belongs_to_the_strictest_owner_in_it)
 	T_CHECK(strstr(refused, "a server wrote the value of t455gn.") == NULL);
 }
 
-/* One message of the server that the client is connected to: the connect
+/* One message of the server that the client is connected to: text, the connect
    message, a frame, and text. */
 static void
-t455_message(const char *dir, const char *text)
+t455_message(char *first, const char *dir, const char *text)
 {
 	static byte buf[2048];
 
 	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteByte(&net_message, svc_stufftext);
+	MSG_WriteString(&net_message, first);
 	MSG_WriteByte(&net_message, svc_serverdata);
 	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
 	MSG_WriteLong(&net_message, 1);
@@ -2090,7 +2092,7 @@ t455_mid_server_child(void *arg)
 			Cbuf_AddText(start);
 		}
 
-		t455_message(i ? "t455srv" : "", "t455who\ngamemap t455c.pcx\n");
+		t455_message("", i ? "t455srv" : "", "t455who\ngamemap t455c.pcx\n");
 		t455_plays(__LINE__, "t272ok");
 		T_EQ_INT(t455_who, -1);
 
@@ -2126,19 +2128,26 @@ TEST(sv_server_message_keeps_its_owner_when_a_game_starts)
 }
 
 /* The same in a message of a demo. No connection ends there, but the message
-   does (FIX486). The next one is the game's. */
+   does (FIX486). The next one is the game's. A demo whose own text ends its
+   server leaves nothing either: no text, and no game directory. */
 static void
 t455_mid_demo_child(void *arg)
 {
 	t455_start();
 	t455_state(T455_DEMO);
 	Cbuf_AddText("gamemap t272ok\n");
-	t455_message("", "t455who\ngamemap t455c.pcx\n");
+	t455_message("", "", "t455who\ngamemap t455c.pcx\n");
 	T_EQ_INT(t455_who, -1);
 	t455_plays(__LINE__, "t272ok");
 	t455_sent("t455who\n");
 	t455_frame();
 	T_EQ_INT(t455_who, TEXT_GAME);
+
+	t455_state(T455_DEMO);
+	t455_message("killserver\n", "t455srv", "t455who\n");
+	T_EQ_INT(Com_ServerState(), ss_dead);
+	T_EQ_INT(t455_who, -1);
+	T_EQ_STR(Cvar_VariableString("game"), "");
 	printf("t273 end\n");
 }
 
