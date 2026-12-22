@@ -296,7 +296,7 @@ whole() {
 # scratch <root> <file>...: 1 when a repository is made with maintenance on
 scratch() {
 	(cd "$1" && shift && awk -v me="$me" '
-	function bad() { print me ": refused: " file ":" at ": git maintenance stays on in this scratch repository: set maintenance.auto false (docs/runbook/FIX478.md)"; st = 1 }
+	function bad() { print me ": refused: " file ":" at ": git maintenance stays on in this scratch repository: set maintenance.auto false (the FIX478 runbook)"; st = 1 }
 	BEGIN {
 		sq = sprintf("%c", 39)
 		re = "(^|[^A-Za-z0-9_./-])(git|g|sg)([ \t]+-[Cc][ \t]+(\"[^\"]*\"|[^ \t]+)|[ \t]+--[a-z-]+=[^ \t]*)*[ \t]+(init|clone)([ \t]*($|[;&|<>)])|[ \t]+(-|[\"" sq "]?[$./]))"
