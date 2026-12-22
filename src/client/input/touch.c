@@ -245,16 +245,25 @@ Inside(touch_rect_t r, float x, float y)
 	return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
+/* No finger that is down can become a tap any more. */
+static void
+DropPresses(touch_t *t)
+{
+	memset(t->press, 0, sizeof(t->press));
+}
+
 void
 Touch_Reset(touch_t *t)
 {
 	memset(t->finger, 0, sizeof(t->finger));
+	DropPresses(t);
 }
 
 void
 Touch_SetLayout(touch_t *t, touch_rect_t safe, float scale, int swap)
 {
-	const int portrait = IsPortrait(t->layout.safe);
+	const touch_rect_t was = t->layout.safe;
+	const int portrait = IsPortrait(was);
 
 	Touch_MakeLayout(&t->layout, safe, scale, swap);
 
@@ -266,6 +275,13 @@ Touch_SetLayout(touch_t *t, touch_rect_t safe, float scale, int swap)
 	if (portrait != IsPortrait(t->layout.safe))
 	{
 		Touch_Reset(t);
+	}
+
+	/* the picture lies in the safe rectangle: moved, it is not what the finger went down on */
+	if (was.x != t->layout.safe.x || was.y != t->layout.safe.y ||
+		was.w != t->layout.safe.w || was.h != t->layout.safe.h)
+	{
+		DropPresses(t);
 	}
 }
 
@@ -285,14 +301,58 @@ Find(touch_t *t, uint64_t id)
 	return NULL;
 }
 
+/* The entry of a finger that may become a tap, -1 for none. */
+static int
+FindPress(const touch_t *t, uint64_t id)
+{
+	int i;
+
+	for (i = 0; i < TOUCH_MAX_FINGERS; i++)
+	{
+		if (t->press[i].active && t->press[i].id == id)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
 void
 Touch_Up(touch_t *t, uint64_t id)
 {
 	touch_finger_t *f = Find(t, id);
+	const int p = FindPress(t, id);
 
 	if (f)
 	{
 		memset(f, 0, sizeof(*f));
+	}
+
+	if (p >= 0)
+	{
+		memset(&t->press[p], 0, sizeof(t->press[p]));
+	}
+}
+
+/* A finger went down on no control of the menu mode. */
+static void
+AddPress(touch_t *t, uint64_t id, float x, float y)
+{
+	int i;
+
+	for (i = 0; i < TOUCH_MAX_FINGERS; i++)
+	{
+		touch_press_t *p = &t->press[i];
+
+		if (!p->active)
+		{
+			p->active = 1;
+			p->id = id;
+			p->x = x;
+			p->y = y;
+			return;
+		}
 	}
 }
 
@@ -313,7 +373,8 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 	/*
 	 * No check of the position here: Inside() is false for a NaN and for
 	 * an infinity (every comparison with a NaN is false, and an infinite x
-	 * is not below the zone's edge), so such a finger finds no zone.
+	 * is not below the zone's edge), so such a finger finds no zone. As a
+	 * tap (AddPress) it is checked.
 	 */
 	if (t->menu)
 	{
@@ -348,6 +409,11 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 
 	if (zone < 0)
 	{
+		if (t->menu && Usable(x, y))
+		{
+			AddPress(t, id, x, y);
+		}
+
 		return;
 	}
 
@@ -386,6 +452,20 @@ void
 Touch_Motion(touch_t *t, uint64_t id, float x, float y)
 {
 	touch_finger_t *f = Find(t, id);
+	const int p = FindPress(t, id);
+
+	if (p >= 0)
+	{
+		const float dx = x - t->press[p].x, dy = y - t->press[p].y;
+
+		/* too far, or no number: it is no tap, wherever it lifts */
+		if (!(dx * dx + dy * dy <= TOUCH_TAP_SLOP * TOUCH_TAP_SLOP))
+		{
+			t->press[p].active = 0;
+		}
+
+		return;
+	}
 
 	if (!f || !Usable(x, y))
 	{
@@ -530,16 +610,28 @@ Touch_SetOn(touch_t *t, int on)
 }
 
 void
-Touch_SetPage(touch_t *t, int page)
+Touch_SetPage(touch_t *t, unsigned page)
 {
-	t->page = page;
+	if (t->page != page)
+	{
+		DropPresses(t);
+		t->page = page;
+	}
 }
 
 int
 Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y)
 {
-	(void)t; (void)id; (void)x; (void)y;
-	return 0;
+	const int p = FindPress(t, id);
+
+	if (p < 0)
+	{
+		return 0;
+	}
+
+	*x = t->press[p].x;
+	*y = t->press[p].y;
+	return 1;
 }
 
 int

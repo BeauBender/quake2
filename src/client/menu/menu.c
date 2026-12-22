@@ -84,6 +84,7 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
+static unsigned m_pagenumber;	/* counts the changes of the page, see M_PageNumber */
 
 static menupopup_s m_popup;
 
@@ -130,6 +131,8 @@ M_ForceMenuOff(void)
 {
 	int i;
 
+	m_pagenumber++;
+
 	for (i = m_menudepth - 1; i >= 0; i--)
 	{
 		menuframework_s *menu = m_layers[i];
@@ -156,6 +159,8 @@ static void
 M_PopMenu(qboolean silent)
 {
 	menuframework_s *menu;
+
+	m_pagenumber++;
 
 	if (m_menudepth <= 0)
 	{
@@ -275,6 +280,7 @@ M_PushMenu(menuframework_s* menu)
 
 	m_layers[m_menudepth] = menu;
 	m_menudepth++;
+	m_pagenumber++;
 
 	m_entersound = true;
 
@@ -4372,6 +4378,7 @@ LoadSave_AdjustPage(int dir)
 	int i;
 
 	m_loadsave_page += dir;
+	m_pagenumber++;
 
 	if (m_loadsave_page >= MAX_SAVEPAGES)
 	{
@@ -7446,8 +7453,9 @@ M_PointerPos(qboolean known, float x, float y)
 	m_pointer_y = y;
 }
 
+/* a press at x, y; key is what a screen that waits for a key gets */
 static const char *
-M_PointerKey(menuframework_s *menu, int key)
+M_PointerKey(menuframework_s *menu, int key, float x, float y)
 {
 	/* a binding screen that waits for a key: the button is the answer */
 	if (menukeyitem_bind && menu->cursordraw == KeyCursorDrawFunc)
@@ -7465,12 +7473,12 @@ M_PointerKey(menuframework_s *menu, int key)
 	   on it is yes, anywhere else no, and the cursor never moves off it */
 	if (menukeyitem_delete && (menu == &s_loadgame_menu || menu == &s_savegame_menu))
 	{
-		const int hit = Menu_HitTest(menu, m_pointer_x, m_pointer_y, SCR_GetMenuScale());
+		const int hit = Menu_HitTest(menu, x, y, SCR_GetMenuScale());
 
 		return menu->key(menu, (hit >= 0 && hit == menu->cursor) ? K_ENTER : K_ESCAPE);
 	}
 
-	return Menu_PointerPress(menu, m_pointer_x, m_pointer_y);
+	return Menu_PointerPress(menu, x, y);
 }
 
 void
@@ -7486,7 +7494,7 @@ M_Keydown(int key)
 
 		if (m_pointer && key >= K_MOUSE1 && key <= K_MOUSE5)
 		{
-			s = M_PointerKey(menu, key);
+			s = M_PointerKey(menu, key, m_pointer_x, m_pointer_y);
 		}
 		else
 		{
@@ -7500,16 +7508,37 @@ M_Keydown(int key)
 	}
 }
 
+/*
+ * A finger's tap (iPhone and iPad, IN_TouchEvent in sdl3.c), in viddef
+ * pixels: a press at that place. It is no key: a binding screen that waits
+ * for one is left as Esc leaves it, with nothing bound. Its place is not
+ * kept, so the next button is Enter on the current item, as ever.
+ */
 void
 M_Tap(float x, float y)
 {
-	(void)x; (void)y;
+	menuframework_s *menu = M_GetActiveMenu();
+
+	if (cls.key_dest == key_menu && menu && menu->key)
+	{
+		const char *s = M_PointerKey(menu, K_ESCAPE, x, y);
+
+		if (s)
+		{
+			S_StartLocalSound(s);
+		}
+	}
 }
 
-int
+/*
+ * A number that is another one when what a tap means may have changed since
+ * a finger went down (Touch_SetPage): a menu opened or closed, another page
+ * of saved games, a question about one, a wait for a key.
+ */
+unsigned
 M_PageNumber(void)
 {
-	return 0;
+	return m_pagenumber * 4 + (menukeyitem_delete ? 2 : 0) + (menukeyitem_bind ? 1 : 0);
 }
 
 /*

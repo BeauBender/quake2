@@ -120,7 +120,7 @@ typedef struct
 	touch_layout_t layout;
 	touch_finger_t finger[TOUCH_MAX_FINGERS];
 	touch_press_t press[TOUCH_MAX_FINGERS];
-	int page;	/* the page the presses are on (Touch_SetPage) */
+	unsigned page;	/* the page the presses are on (Touch_SetPage) */
 	int menu;	/* the menu mode: a menu, the console or a message is up */
 	int hidden;	/* the controls are not shown (Touch_SetShown) */
 	int menus_only;	/* the controls are switched off (Touch_SetOn) */
@@ -174,7 +174,7 @@ int Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y);
  * something else. A change leaves no tap of a finger that is down, and
  * holds on to the controls that are pressed.
  */
-void Touch_SetPage(touch_t *t, int page);
+void Touch_SetPage(touch_t *t, unsigned page);
 
 /*
  * Shows or hides the controls (Touch_Shown). Hiding lets every finger go,

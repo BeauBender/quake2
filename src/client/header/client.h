@@ -569,7 +569,7 @@ void M_Free (void);
 void M_Keydown (int key);
 void M_PointerPos (qboolean known, float x, float y);
 void M_Tap (float x, float y);
-int M_PageNumber (void);
+unsigned M_PageNumber (void);
 qboolean M_TextFieldActive (void);
 void M_Draw (void);
 /* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */
