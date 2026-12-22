@@ -30,7 +30,9 @@
  * the round cap.
  *
  * A setting that the presentation in force decides is never a step, nor
- * set by a candidate (FIX449): the renderer would run its own value.
+ * set by a candidate (FIX449): the renderer would run its own value. The
+ * same holds for r_rt_gunshadow while Ray traced traces the models, and for
+ * r_metalfx while r_rt_denoiser 2 runs the denoised scaler (FIX474).
  *
  * =======================================================================
  */
@@ -44,6 +46,7 @@
 #include "header/optsearch.h"
 #include "header/vidrules.h"
 #include "../refresh/metal/common/rm_fx_reader.h"
+#include "../refresh/metal/common/rm_gun_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
 
 _Static_assert(OPT_PRES_STOCK == RM_PRES_STOCK && OPT_PRES_ENHANCED == RM_PRES_ENHANCED &&
@@ -54,6 +57,7 @@ _Static_assert(OPT_PRES_STOCK == RM_PRES_STOCK && OPT_PRES_ENHANCED == RM_PRES_E
 #define OPT_BAND 0.03f   /* the noise band, a fraction of the target (plan, section 4.6) */
 #define OPT_SMALLEST 0.34f   /* the resolution ladder's last step */
 #define OPT_BYPRES "set by the presentation"
+#define OPT_BYDN "set by the denoiser"
 
 static const char *const opt_words[OPT_NPRI] = {
 	"resolution", "rt", "hdr", "upscale", "denoise", "presentation"
@@ -307,6 +311,20 @@ Step(optsearch_t *s, int p, int cv, float v)
 }
 
 /*
+ * FIX474: whether the renderer reads r_rt_gunshadow: while Ray traced traces the models it keeps the weapon out of the
+ * traced scene, whatever the cvar is. The rule is the renderer's own (common/rm_gun_reader.h).
+ */
+static int
+GunShadowRead(const optinput_t *in)
+{
+	float direct = 0;
+
+	rm_pres_row(in->presentation, "r_rt_direct", &direct);
+	return rm_rtm_gunshadow(1, rm_rtm_wants(in->rt_available, 0, in->direct_models,
+		rm_rtdir_on(in->presentation, direct, in->rt_available, 0)));
+}
+
+/*
  * FIX449: 1 when the presentation decides cvar cv, with the value it reads it as in *v (when not NULL): a row of the
  * renderer's own table (common/rm_pres_table.h). A presentation that traces rays decides nothing on a device that
  * cannot: the renderer draws Stock there (rm_pres_decide).
@@ -314,29 +332,52 @@ Step(optsearch_t *s, int p, int cv, float v)
 static int
 Decided(const optinput_t *in, int cv, float *v)
 {
+	if (cv == OPT_CV_GUNSHADOW && !GunShadowRead(in))
+	{
+		if (v)
+		{
+			*v = 0;
+		}
+		return 1;
+	}
 	return (in->rt_available || !rm_pres_needs_rt(in->presentation)) && rm_pres_row(in->presentation, opt_cvars[cv], v);
 }
 
 /*
- * FIX449: the scaler the presentation runs in a view of this scale, whatever r_metalfx is; -1 where r_metalfx counts.
- * Ray traced's row holds only for a view smaller than the output, and never without the temporal scaler: the menu's
- * copy of the renderer's rule (rm_pres_fx) says which.
+ * FIX474: whether a ray-traced effect runs with rt at position at: the step's switches where the search turns them,
+ * else the player's, each as the presentation reads it (the menu's copy of rm_rtfx_wanted)
  */
 static int
-ScalerDecided(const optinput_t *in, float scale)
+EffectOn(const optsearch_t *s, int at)
 {
+	float sw[VIDTUNE_ACCUM_ROWS];
+
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		const int cv = OPT_CV_SHADOWS + k;
+
+		sw[k] = s->stepset[OPT_RT][cv] ? s->steps[OPT_RT][at][cv] : s->in.player_rt[k];
+	}
+	return VidRules_EffectsWanted("metal", s->in.rt_available, (float)s->in.presentation, NULL, sw, NULL, s->in.sun_sky);
+}
+
+/*
+ * FIX449: the scaler that runs in a view of this scale whatever r_metalfx is, effect being whether a ray-traced effect
+ * is on; -1 where r_metalfx counts. The menu's copy of the renderer's rules (rm_pres_fx, rm_dn_metalfx) says when: Ray
+ * traced's row holds only for a view smaller than the output, and never without the temporal scaler. FIX474: Retro
+ * runs none, with a row or without (RM_FX_Begin), and r_rt_denoiser 2 runs the denoised one over every row.
+ */
+static int
+ScalerDecided(const optinput_t *in, float scale, int effect)
+{
+	const int d = VidRules_MetalFXDecidedDn("metal", in->rt_available, (float)in->presentation, in->metalfx_modes,
+		scale, 0, in->denoiser, effect, NULL);
 	float v;
 	int fx;
 
-	if (in->presentation == OPT_PRES_RTPRIMARY)
+	if (d == 0 || d == 3 || (d < 0 && in->presentation == OPT_PRES_RTPRIMARY))
 	{
-		const int d = VidRules_MetalFXDecided("metal", in->rt_available, OPT_PRES_RTPRIMARY, in->metalfx_modes, scale,
-			0, NULL);
-
-		if (d <= 0)
-		{
-			return d;
-		}
+		return d;
 	}
 	if (!Decided(in, OPT_CV_METALFX, &v))
 	{
@@ -349,18 +390,24 @@ ScalerDecided(const optinput_t *in, float scale)
 	return fx;
 }
 
-/*
- * FIX449: ScalerDecided at the size that resolution draws the view at. With no step of resolution, upscale and denoise
- * have steps only where r_metalfx counts (OptSearch_Init), so -1.
- */
+/* FIX449: ScalerDecided at the size and with the effects that resolution and rt give at pos */
 static int
 ScalerDecidedAt(const optsearch_t *s, const int pos[OPT_NPRI])
 {
-	return s->nsteps[OPT_RESOLUTION] ?
-		ScalerDecided(&s->in, s->steps[OPT_RESOLUTION][pos[OPT_RESOLUTION]][OPT_CV_SCALE]) : -1;
+	return ScalerDecided(&s->in, s->nsteps[OPT_RESOLUTION] ?
+		s->steps[OPT_RESOLUTION][pos[OPT_RESOLUTION]][OPT_CV_SCALE] : s->scale, EffectOn(s, pos[OPT_RT]));
 }
 
-/* FIX449: 1 when no step of priority p changes the picture at pos, since the presentation decides the scaler there */
+/* FIX474: whether it is r_rt_denoiser 2 that decides the scaler with rt at position at, whatever the view's size */
+static int
+DenoiserDecides(const optsearch_t *s, int at)
+{
+	return VidRules_MetalFXDecidedDn("metal", s->in.rt_available, (float)s->in.presentation, s->in.metalfx_modes,
+		s->scale, 0, s->in.denoiser, EffectOn(s, at), NULL) == 3;
+}
+
+/* FIX449: 1 when no step of priority p changes the picture at pos, since the presentation or the denoiser decides the
+   scaler there */
 static int
 Idle(const optsearch_t *s, int p, const int pos[OPT_NPRI])
 {
@@ -517,13 +564,9 @@ void
 OptSearch_Init(optsearch_t *s, const optinput_t *in)
 {
 	const int scalers = in->metalfx_modes & (2 | 4 | 8);
-	/* FIX449: the scaler the presentation runs in the smallest view, whether it decides the view's size (its own row,
-	   or no scaler ever, so always full size), and below whether it decides the scaler at every size of the run */
-	const int fx_smallest = ScalerDecided(in, OPT_SMALLEST);
-	const int res_set = Decided(in, OPT_CV_SCALE, NULL) || (fx_smallest == 0);
 	/* the largest scale of the run: the presentation's, the top of resolution's ladder, else the player's */
 	float largest = 1.0f;
-	int fx_set, up_ok, dn_ok;
+	int fx_smallest, res_set, fx_set, up_ok, dn_ok, effect_low, by_dn;
 
 	memset(s, 0, sizeof(*s));
 	s->in = *in;
@@ -548,11 +591,6 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 		s->in.presentation = OPT_PRES_STOCK;
 	}
 	s->best = -1;
-	if (!Decided(in, OPT_CV_SCALE, &largest) && (res_set || !Ranked(s, OPT_RESOLUTION)))
-	{
-		largest = in->player_scale;
-	}
-	fx_set = (ScalerDecided(in, largest) >= 0);
 
 	/* rt */
 	if (!in->rt_available)
@@ -563,6 +601,21 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	{
 		BuildRT(s);
 	}
+
+	/* FIX449: the scaler that runs in the smallest view whatever r_metalfx is, whether the presentation decides the
+	   view's size (its own row, or no scaler ever, so always full size), and whether r_metalfx counts nowhere in the run.
+	   FIX474: an effect that is on at rt's cheapest step is on at each of them */
+	effect_low = EffectOn(s, s->nsteps[OPT_RT] ? s->nsteps[OPT_RT] - 1 : 0);
+	fx_smallest = ScalerDecided(&s->in, OPT_SMALLEST, EffectOn(s, 0));
+	res_set = Decided(in, OPT_CV_SCALE, NULL) || (fx_smallest == 0);
+	if (!Decided(in, OPT_CV_SCALE, &largest) && (res_set || !Ranked(s, OPT_RESOLUTION)))
+	{
+		largest = in->player_scale;
+	}
+	s->scale = largest;
+	fx_set = (ScalerDecided(&s->in, largest, effect_low) >= 0);
+	/* with r_rt_denoiser 2 denoise has no step: 3 is what runs with an effect on, and is no scaler of its own with none */
+	by_dn = DenoiserDecides(s, 0);
 
 	/* hdr */
 	if (in->hdr_why)
@@ -581,14 +634,14 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 
 	/* upscale and denoise: one cvar, r_metalfx */
 	up_ok = Ranked(s, OPT_UPSCALE) && (in->metalfx_modes & (2 | 4)) && !fx_set;
-	dn_ok = Ranked(s, OPT_DENOISE) && (in->metalfx_modes & 8) && in->rt_available && !fx_set;
+	dn_ok = Ranked(s, OPT_DENOISE) && (in->metalfx_modes & 8) && in->rt_available && !fx_set && !by_dn;
 	if (!(in->metalfx_modes & (2 | 4)))
 	{
 		snprintf(s->why[OPT_UPSCALE], sizeof(s->why[OPT_UPSCALE]), "no MetalFX scaler on this device");
 	}
 	else if (fx_set)
 	{
-		snprintf(s->why[OPT_UPSCALE], sizeof(s->why[OPT_UPSCALE]), OPT_BYPRES);
+		snprintf(s->why[OPT_UPSCALE], sizeof(s->why[OPT_UPSCALE]), "%s", by_dn ? OPT_BYDN : OPT_BYPRES);
 	}
 	if (!(in->metalfx_modes & 8))
 	{
@@ -599,9 +652,9 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	{
 		snprintf(s->why[OPT_DENOISE], sizeof(s->why[OPT_DENOISE]), "ray tracing is not available on this device");
 	}
-	else if (fx_set)
+	else if (fx_set || by_dn)
 	{
-		snprintf(s->why[OPT_DENOISE], sizeof(s->why[OPT_DENOISE]), OPT_BYPRES);
+		snprintf(s->why[OPT_DENOISE], sizeof(s->why[OPT_DENOISE]), "%s", by_dn ? OPT_BYDN : OPT_BYPRES);
 	}
 
 	/* resolution: a scaler on the device, and one chosen, by the presentation too (rule 3 of section 4.1) */
@@ -616,7 +669,12 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	else if (Ranked(s, OPT_RESOLUTION))
 	{
 		Step(s, OPT_RESOLUTION, OPT_CV_SCALE, 1);
-		if (up_ok || dn_ok || in->player_metalfx >= 1.0f || fx_smallest > 0)
+		if (!(in->metalfx_modes & (2 | 4)) && !effect_low)
+		{
+			snprintf(s->why[OPT_RESOLUTION], sizeof(s->why[OPT_RESOLUTION]),
+				"the view is drawn at full size because the device's one scaler needs a ray-traced effect");
+		}
+		else if (up_ok || dn_ok || in->player_metalfx >= 1.0f || fx_smallest > 0)
 		{
 			Step(s, OPT_RESOLUTION, OPT_CV_SCALE, 0.75f);
 			Step(s, OPT_RESOLUTION, OPT_CV_SCALE, 0.5f);
@@ -640,7 +698,7 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 			Step(s, OPT_UPSCALE, OPT_CV_METALFX, 1);
 		}
 		/* no scaler is the cheapest step only while the view is drawn at full size (rule 2) */
-		if (largest == 1.0f)
+		if (rm_fx_full(largest))
 		{
 			Step(s, OPT_UPSCALE, OPT_CV_METALFX, 0);
 		}
@@ -676,7 +734,7 @@ Build(const optsearch_t *s, const int pos[OPT_NPRI], optcand_t *c, int *forced)
 		}
 	}
 
-	/* FIX449: the presentation decides the scaler at this size: the player's r_metalfx is not read, and stays */
+	/* FIX449: the presentation or the denoiser decides the scaler here: the player's r_metalfx is not read, and stays */
 	if (ScalerDecidedAt(s, pos) >= 0)
 	{
 		return;
@@ -698,20 +756,14 @@ Build(const optsearch_t *s, const int pos[OPT_NPRI], optcand_t *c, int *forced)
 		c->val[OPT_CV_METALFX] = s->steps[OPT_DENOISE][pos[OPT_DENOISE]][OPT_CV_METALFX];
 	}
 
-	/* drawing smaller always has a scaler (rule 1) */
-	if (c->set[OPT_CV_SCALE] && c->val[OPT_CV_SCALE] < 1.0f)
+	/* drawing smaller always has a scaler (rule 1): FIX474: the first that the device has */
+	if (c->set[OPT_CV_SCALE] && c->val[OPT_CV_SCALE] < 1.0f &&
+		(c->set[OPT_CV_METALFX] ? c->val[OPT_CV_METALFX] : s->in.player_metalfx) < 1.0f)
 	{
-		if (c->set[OPT_CV_METALFX] && c->val[OPT_CV_METALFX] < 1.0f)
-		{
-			c->val[OPT_CV_METALFX] = 1;
-			*forced = 1;
-		}
-		else if (!c->set[OPT_CV_METALFX] && s->in.player_metalfx < 1.0f)
-		{
-			c->set[OPT_CV_METALFX] = 1;
-			c->val[OPT_CV_METALFX] = 1;
-			*forced = 1;
-		}
+		c->set[OPT_CV_METALFX] = 1;
+		c->val[OPT_CV_METALFX] = VidRules_ScalerModeAvailable(s->in.metalfx_modes, 1) ? 1 :
+			VidRules_ScalerModeAvailable(s->in.metalfx_modes, 2) ? 2 : 3;
+		*forced = 1;
 	}
 }
 
@@ -916,9 +968,14 @@ Header(optsearch_t *s)
 			}
 		}
 	}
+	/* FIX474: r_metalfx counts only where rt has turned the last effect off */
+	if (s->nsteps[OPT_UPSCALE] && DenoiserDecides(s, 0))
+	{
+		Line(s, "r_metalfx: " OPT_BYDN " (r_rt_denoiser 2) while a ray-traced effect is on; tried with none alone");
+	}
 	/* FIX449: the player's at full size, so upscale and denoise are tried there alone (Ray traced) */
-	if ((s->nsteps[OPT_UPSCALE] || s->nsteps[OPT_DENOISE]) && s->nsteps[OPT_RESOLUTION] > 1 &&
-		(ScalerDecided(&s->in, OPT_SMALLEST) >= 0))
+	else if ((s->nsteps[OPT_UPSCALE] || s->nsteps[OPT_DENOISE]) && s->nsteps[OPT_RESOLUTION] > 1 &&
+		(ScalerDecided(&s->in, OPT_SMALLEST, EffectOn(s, 0)) >= 0))
 	{
 		Line(s, "r_metalfx: " OPT_BYPRES " (%s) where the view is drawn smaller; tried at full size alone",
 			opt_pres_names[s->in.presentation]);
@@ -1026,6 +1083,11 @@ End(optsearch_t *s, const optreplay_t *r)
 		/* the steps it stands at did not run: the result says who chose the scaler, and names none */
 		if (Idle(s, p, c->pos))
 		{
+			if (DenoiserDecides(s, c->pos[OPT_RT]))
+			{
+				Line(s, "%s: " OPT_BYDN " (r_rt_denoiser 2)", opt_words[p]);
+				continue;
+			}
 			Line(s, "%s: " OPT_BYPRES " at resolution %g", opt_words[p], (double)c->val[OPT_CV_SCALE]);
 			continue;
 		}
@@ -1081,6 +1143,13 @@ Search(optsearch_t *s, optreplay_t *r)
 		const int p = s->in.rank[i];
 		int lo = pos[p], hi = s->nsteps[p] - 1;
 
+		/* FIX474: r_metalfx counts once rt, ranked above, has turned the last effect off. Until then upscale's steps
+		   draw the same picture, so it goes to its cheapest with no trial */
+		if (p == OPT_UPSCALE && s->nsteps[p] && DenoiserDecides(s, pos[OPT_RT]))
+		{
+			pos[p] = hi;
+			continue;
+		}
 		if (!HasStep(s, p, pos))
 		{
 			continue;

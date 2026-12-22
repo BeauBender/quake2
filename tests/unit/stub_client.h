@@ -88,6 +88,11 @@ void stub_client_setenv(void);
 /* Adds the real precache command (stub_client_cmds.c); the test removes it. */
 void stub_client_precache(void);
 
+/* What CL_ClearState calls: NULL, nothing, but in a test that sets it to
+   the real one, which stub_client_clear_state calls (stub_client_cmds.c). */
+extern void (*stub_clear_state)(void);
+void stub_client_clear_state(void);
+
 /* A client connected to a remote server, for a file that cannot include
    client.h (server.h has its own client_state_t): an IP address with no
    open socket, so CL_Disconnect's goodbye sends nothing. */

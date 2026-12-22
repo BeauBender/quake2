@@ -15,7 +15,12 @@ original clients (Vanilla Quake II) commands are still in place.
   game's search path (see `path`), and its lines are executed one after
   the other, ahead of whatever is already waiting in the command buffer.
   Prints `execing <file>.`, or `couldn't exec <file>` when no file is
-  found.
+  found. The command buffer holds 32 KiB. If the file and the commands
+  that wait do not fit in it, none of the file runs and the console says
+  `No room in the command buffer, not run: <file> (none of its settings
+  were loaded)`. Any other command, alias or chat message of yours that
+  does not fit is refused as a whole too, with a line that names it. Only
+  a game module that sends one command in several parts can lose a part.
 
 * **in_probe <what> [args]**: Only in a test build (compiled with
   `-DYQ2_INPUT_PROBE`, TASK23); a release has no such command. Drives
@@ -87,6 +92,18 @@ original clients (Vanilla Quake II) commands are still in place.
   write directory. The directories of the name are made, but a name that
   needs a directory that is not there yet and has a `.` in its name is
   refused, and nothing is made.
+
+* **download <filename>**: Asks the server for a file, named from the game
+  directory (`maps/q2dm1.bsp`). One file is downloaded at a time: while
+  another is under way the command is refused with a message, and works
+  again when that one has ended. It is also refused while a new level is
+  on its way from the server. When a new level comes, a download the
+  player started stops, and what came of it stays in `<filename>.tmp`.
+  The same command asks for the file from its start again; a level that
+  needs the file goes on from what is there. If the server never answers a
+  request, the command stays refused until `reconnect`, or until the next
+  level of a server that has the client ask for the level's strings, as
+  this engine's does; after 10 seconds the message names `reconnect`.
 
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the
@@ -184,7 +201,9 @@ original clients (Vanilla Quake II) commands are still in place.
 * **rcon <command>**: Runs a command on a server: the one the client is
   connected to, or without a connection the one `rcon_address` names.
   The server takes it when `rcon_password` is the same on both sides and
-  not empty, and sends the output back. On a dedicated server (`q2ded`,
+  not empty, and sends the output back, with the error's text if the
+  command ends in an error; the server's console shows the error too.
+  On a dedicated server (`q2ded`,
   or the client program with `dedicated 1`) the command runs as if typed
   at its console. In a game that a player hosts from the client it counts
   as a server's text, whoever sent it, the host included. There `rcon`

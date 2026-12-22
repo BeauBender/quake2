@@ -430,14 +430,13 @@ Key_Console(int key)
 		/* slash text are commands, else chat */
 		if ((*key_lines[edit_line] == '\\') || (*key_lines[edit_line] == '/'))
 		{
-			Cbuf_AddText(key_lines[edit_line] + 1); /* skip the > */
+			Cbuf_AddLine(key_lines[edit_line] + 1); /* skip the > */
 		}
 		else
 		{
-			Cbuf_AddText(key_lines[edit_line]); /* valid command */
+			Cbuf_AddLine(key_lines[edit_line]); /* valid command */
 		}
 
-		Cbuf_AddText("\n");
 		Com_Printf("%c%s\n", CON_INPUT_INDICATOR, key_lines[edit_line]);
 
 		edit_line = (edit_line + 1) & (NUM_KEY_LINES - 1);
@@ -627,18 +626,11 @@ Key_Message(int key)
 
 	if ((key == K_ENTER) || (key == K_KP_ENTER))
 	{
-		if (chat_team)
-		{
-			Cbuf_AddText("say_team \"");
-		}
+		char line[MAXCMDLINE + 16];
 
-		else
-		{
-			Cbuf_AddText("say \"");
-		}
-
-		Cbuf_AddText(chat_buffer);
-		Cbuf_AddText("\"\n");
+		Com_sprintf(line, sizeof(line), "%s \"%s\"",
+				chat_team ? "say_team" : "say", chat_buffer);
+		Cbuf_AddLine(line);
 
 		cls.key_dest = key_game;
 		chat_bufferlen = 0;
@@ -1462,7 +1454,7 @@ Key_Event(int key, qboolean down, qboolean special)
 
 		if (kb && (kb[0] == '+'))
 		{
-			Com_sprintf(cmd, sizeof(cmd), "-%s %i %i\n", kb + 1, key, time);
+			Com_sprintf(cmd, sizeof(cmd), "-%s %i %i", kb + 1, key, time);
 			Key_AddBindingText(key, cmd);
 		}
 
@@ -1480,13 +1472,12 @@ Key_Event(int key, qboolean down, qboolean special)
 			if (kb[0] == '+')
 			{
 				/* button commands add keynum and time as a parm */
-				Com_sprintf(cmd, sizeof(cmd), "%s %i %i\n", kb, key, time);
+				Com_sprintf(cmd, sizeof(cmd), "%s %i %i", kb, key, time);
 				Key_AddBindingText(key, cmd);
 			}
 			else
 			{
 				Key_AddBindingText(key, kb);
-				Key_AddBindingText(key, "\n");
 			}
 		}
 

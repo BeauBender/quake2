@@ -66,7 +66,8 @@
 #     (FIX435): a server may write vid_renderer, and vid.c is not in the
 #     unit-test suite.
 #
-#  7. a function of src/client/menu/menu.c queues Cbuf_AddText(va()) with a
+#  7. a function of src/client/menu/menu.c queues Cbuf_AddText(va())
+#     or Cbuf_AddLine(va()) with a
 #     name (%s) in it that M_NameFitsCommand did not pass before, in the same
 #     function: a map or a mod whose name would be a second command (FIX435).
 #
@@ -534,7 +535,7 @@ check() {
 		step == 3 && /^\t\}$/ { held = name }
 		{ step = 0 }
 		/^\tif \(!M_NameFitsCommand\(.*\)\)$/ { name = $0; gsub(/^.*Command\(|\)\)$/, "", name); step = 1 }
-		/Cbuf_AddText\(va\(.*%s/ && (held == "" || !index($0, held)) { print "  " $0; bad = 1 }
+		/Cbuf_Add(Text|Line)\(va\(.*%s/ && (held == "" || !index($0, held)) { print "  " $0; bad = 1 }
 		END { exit bad }' "$1/src/client/menu/menu.c"; then
 		echo "  menu.c puts a name into a command that M_NameFitsCommand did not pass"
 		rc=1

@@ -191,8 +191,8 @@ Key_FreeSaved(keysaved_t *saved)
 	saved->server = false;
 }
 
-/* Queues text from key's binding, as the server's if a server wrote it;
-   a key outside the tables has no binding and queues nothing. */
+/* Queues text from key's binding as one line, as the server's if a server
+   wrote it; a key outside the tables has no binding and queues nothing. */
 void
 Key_AddBindingText(int key, const char *text)
 {
@@ -203,11 +203,11 @@ Key_AddBindingText(int key, const char *text)
 
 	if (keybindserver[key])
 	{
-		Cbuf_AddServerText(text);
+		Cbuf_AddServerLine(text);
 	}
 	else
 	{
-		Cbuf_AddText(text);
+		Cbuf_AddLine(text);
 	}
 }
 

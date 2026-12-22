@@ -505,7 +505,6 @@ static void
 po_press(int key)
 {
 	Key_AddBindingText(key, keybindings[key]);
-	Key_AddBindingText(key, "\n");
 	Cbuf_Execute();
 }
 

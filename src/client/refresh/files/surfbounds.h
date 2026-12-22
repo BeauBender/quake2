@@ -8,12 +8,14 @@
  *
  * =======================================================================
  *
- * The bounds the software, gl1 and gl3 renderers apply to a face before
- * they use what the map says about it (FIX17, defects D10 and D12 of
+ * The bounds the renderers apply to a face before they use what the map
+ * says about it (FIX17, defects D10 and D12 of
  * docs/audits/asset-loaders.md): the edges of a warped face, its light
- * samples, and the sample a light point reads. ref_metal has code of its
- * own for each, in rm_warp.c and rm_pure.c (rm_lm_samples_ok,
- * rm_lp_coords).
+ * samples, and the sample a light point reads. All four use the last two
+ * (FIX477); for the edges ref_metal has a check of its own, in rm_warp.c.
+ *
+ * And the size of a face's light map, which all four compute alike
+ * (Mod_TexRange, FIX475).
  *
  * =======================================================================
  */
@@ -39,6 +41,97 @@ static inline int
 Mod_WarpEdgesOk(int numedges)
 {
 	return (numedges >= 3) && (numedges <= MOD_MAX_WARP_EDGES);
+}
+
+/*
+ * A point's coordinate on a texture axis, in units: float, with each
+ * product and each sum rounded by itself, in this order. That is how id's
+ * light tool computed it for the stock maps. A compiler may fuse a product
+ * and a sum into one rounding (clang does so by default on arm64), and
+ * that moves a corner that lies on a sample line to the other side of it.
+ * The volatile stores forbid it, whatever the compiler's flags are.
+ */
+static inline float
+Mod_TexCoord(const float *point, const float *axis)
+{
+	volatile float sum, product;
+
+	sum = point[0] * axis[0];
+	product = point[1] * axis[1];
+	sum = sum + product;
+	product = point[2] * axis[2];
+	sum = sum + product;
+	sum = sum + axis[3];
+
+	return sum;
+}
+
+/*
+ * The range of a face's corners on a texture axis. A map does not say how
+ * many light samples a face has: the light tool and the renderer both
+ * compute it from this range, and where they do not agree the renderer
+ * reads the face's light from the wrong places.
+ */
+static inline void
+Mod_TexRange(const int *surfedges, int numedges, const medge_t *edges,
+	const mvertex_t *vertexes, const float *axis, float *min, float *max)
+{
+	int i;
+
+	/* far outside of what a short can hold, and a block number times 16 fits an int */
+	*min = 1000000000;
+	*max = -1000000000;
+
+	for (i = 0; i < numedges; i++)
+	{
+		int e = surfedges[i];
+		float val = Mod_TexCoord(vertexes[(e >= 0) ? edges[e].v[0] : edges[-e].v[1]].position, axis);
+
+		if (val < *min)
+		{
+			*min = val;
+		}
+
+		if (val > *max)
+		{
+			*max = val;
+		}
+	}
+}
+
+/* a face's texturemins and extents: its range on both axes, out to whole blocks of 16 units */
+static inline void
+Mod_SurfaceExtents(const int *surfedges, int numedges, const medge_t *edges,
+	const mvertex_t *vertexes, const mtexinfo_t *tex, short *texturemins, short *extents)
+{
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		float min, max;
+		int bmin, bmax;
+
+		Mod_TexRange(surfedges, numedges, edges, vertexes, tex->vecs[i], &min, &max);
+
+		/*
+		 * No tool writes a face without a finite range, and a map from
+		 * a server can hold one: NaN leaves the range empty, and
+		 * infinity or a coordinate beyond the start values leaves it
+		 * open or upside down. It gets no size. A made-up one would
+		 * drop the map in soft and can end the program in gl3's light
+		 * maps, and the ints below need not hold it.
+		 */
+		if (!((-1000000000 <= min) && (min <= max) && (max <= 1000000000)))
+		{
+			min = max = 0;
+		}
+
+		bmin = floor(min / 16);
+		bmax = ceil(max / 16);
+
+		texturemins[i] = bmin * 16;
+		extents[i] = (bmax - bmin) * 16;
+	}
 }
 
 /* the number of light styles a face has: the run up to the first 255, at most maxstyles */

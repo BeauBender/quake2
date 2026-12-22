@@ -15,7 +15,7 @@ mutants, and each review round of FIX386 found another spelling that it let thro
 - `Key_DefaultPadBinds` keeps the platform's `#if`, the static flag of this start and the one call. The flag is
   an argument so that a test can begin a new start; no test hook is needed in the shipped code.
 - Rule 7 holds those three things, whole, with one pattern and four mutants (no call, a flag that is not
-  static, a flag set back before the call, the `#if` without `TARGET_OS_IPHONE`). The check went from 684 to 523
+  static, a flag set back before the call, the `#if` without `TARGET_OS_IPHONE`). The check went from 686 to 525
   lines and from 91 to 63 mutants.
 - Rule 8 lists `Key_PadDefaultsFirstStart` of `keybind.c` as the caller of `Key_PadDefaultsWrite` in place of
   `Key_DefaultPadBinds`; a new caller is refused as before (`sdl3-defaults-write`).

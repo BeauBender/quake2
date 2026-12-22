@@ -49,7 +49,6 @@ dec
 demomap
 dir
 disconnect
-download
 drop
 dumpuser
 echo
