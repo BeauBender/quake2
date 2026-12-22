@@ -14,8 +14,13 @@
  * characters or more ran past it. It is now refused with ERR_DROP before
  * it is looked up, and takes no slot.
  *
- * The file is included whole; the renderer symbols it uses are stubbed
- * below (none of them is reached on the paths tested).
+ * And its Mod_LoadBrushModel against a face whose light samples leave the
+ * lighting lump and a warped face of too many edges (FIX17): the edges
+ * were copied into a fixed array before they were counted.
+ *
+ * The file is included whole, and gl1_warp.c, which cuts the warped faces;
+ * the renderer symbols they use are stubbed below (none of them matters on
+ * the paths tested).
  *
  * =======================================================================
  */
@@ -40,8 +45,10 @@
 #define registration_sequence t_gl1_registration_sequence
 
 #include "../../src/client/refresh/gl1/gl1_model.c"
+#include "../../src/client/refresh/gl1/gl1_warp.c"
+#include "facebounds.h"
 
-/* the renderer symbols gl1_model.c links against; none is reached on the
+/* the renderer symbols the two files link against; none matters on the
    paths tested */
 model_t *r_worldmodel;
 int r_viewcluster, r_oldviewcluster;
@@ -58,11 +65,6 @@ R_FindImage(const char *name, imagetype_t type)
 
 void R_FreeUnusedImages(void) {}
 qboolean R_ImageHasFreeSpace(void) { return false; }
-void R_SubdivideSurface(model_t *loadmodel, msurface_t *fa)
-{
-	(void)loadmodel;
-	(void)fa;
-}
 void LM_BeginBuildingLightmaps(model_t *m) { (void)m; }
 void LM_BuildPolygonFromSurface(model_t *currentmodel, msurface_t *fa)
 {
@@ -71,6 +73,39 @@ void LM_BuildPolygonFromSurface(model_t *currentmodel, msurface_t *fa)
 }
 void LM_CreateSurfaceLightmap(msurface_t *surf) { (void)surf; }
 void LM_EndBuildingLightmaps(void) {}
+
+/* what gl1_warp.c draws with */
+glbuffer_t gl_buf;
+glconfig_t gl_config;
+refdef_t r_newrefdef;
+vec3_t r_origin;
+cvar_t *r_farsee;
+qboolean R_Bind(int texnum) { (void)texnum; return false; }
+void R_SetBufferIndices(GLenum primitive, GLuint vertices_num)
+{
+	(void)primitive;
+	(void)vertices_num;
+}
+struct image_s *
+GetSkyImage(const char *skyname, const char *surfname, qboolean palettedtexture,
+	findimage_t find_image)
+{
+	(void)skyname;
+	(void)surfname;
+	(void)palettedtexture;
+	(void)find_image;
+
+	return NULL;
+}
+void glDisableClientState(GLenum array) { (void)array; }
+void glEnableClientState(GLenum array) { (void)array; }
+void glDrawArrays(GLenum mode, GLint first, GLsizei count) { (void)mode; (void)first; (void)count; }
+void glPopMatrix(void) {}
+void glPushMatrix(void) {}
+void glRotatef(GLfloat a, GLfloat x, GLfloat y, GLfloat z) { (void)a; (void)x; (void)y; (void)z; }
+void glTranslatef(GLfloat x, GLfloat y, GLfloat z) { (void)x; (void)y; (void)z; }
+void glTexCoordPointer(GLint n, GLenum t, GLsizei s, const GLvoid *p) { (void)n; (void)t; (void)s; (void)p; }
+void glVertexPointer(GLint n, GLenum t, GLsizei s, const GLvoid *p) { (void)n; (void)t; (void)s; (void)p; }
 
 /* no file is found: the name is past the length check, nothing more */
 static int
@@ -138,4 +173,14 @@ TEST(gl1_model_forname_accepts_a_name_one_shorter_than_the_slot)
 
 	ri.FS_LoadFile = load;
 	ri.FS_FreeFile = release;
+}
+
+TEST(gl1_model_refuses_light_samples_outside_the_lump)
+{
+	fb_light_cases();
+}
+
+TEST(gl1_model_refuses_a_warped_face_of_too_many_edges)
+{
+	fb_warp_cases();
 }

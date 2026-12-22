@@ -64,7 +64,6 @@ check-qfopen-sites.sh
 check-readers-of.sh
 check-ref-metal.sh
 check-refrecord.sh
-check-refresh-bounds.sh
 check-removed-deps.sh
 check-require-guards.sh
 check-rt-variations.sh

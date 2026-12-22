@@ -433,8 +433,8 @@ static int calcTexinfoAndFacesSize(byte *mod_base, const lump_t *fl, const lump_
 		/* set the drawing flags */
 		if (texFlags & SURF_WARP)
 		{
-			if (numverts > 60)
-				return 0; // will error out in R_SubdividePolygon()
+			// more than 60 edges is refused in R_SubdivideSurface(): counted here like the
+			// others, or the hunk is too small to get that far (FIX17)
 
 			// GL3_SubdivideSurface(out, loadmodel); /* cut up polygon for warps */
 			// for each (pot. recursive) call to R_SubdividePolygon():

@@ -14,6 +14,9 @@
  * characters or more ran past it. It is now refused with ERR_DROP before
  * it is looked up, and takes no slot.
  *
+ * And its Mod_LoadBrushModel against a face whose light samples leave the
+ * lighting lump (FIX17).
+ *
  * The file is included whole; the renderer symbols it uses are stubbed
  * below (none of them is reached on the paths tested).
  *
@@ -24,6 +27,7 @@
 /* test_rm_md5load.c has one of its own */
 #define R_FindImage t_swm_FindImage
 #include "../../src/client/refresh/soft/sw_model.c"
+#include "facebounds.h"
 
 /* the renderer symbols sw_model.c links against; none is reached on the
    paths tested */
@@ -115,4 +119,9 @@ TEST(sw_model_forname_accepts_a_name_one_shorter_than_the_slot)
 
 	ri.FS_LoadFile = load;
 	ri.FS_FreeFile = release;
+}
+
+TEST(sw_model_refuses_light_samples_outside_the_lump)
+{
+	fb_light_cases();
 }
