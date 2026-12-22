@@ -764,6 +764,7 @@ CL_WriteConfiguration(void)
 	fclose(f);
 
 	Cvar_WriteVariables(path);
+	Qcommon_ConfigWritten();
 	return true;
 }
 

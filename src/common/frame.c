@@ -222,14 +222,20 @@ Qcommon_Mainloop(void)
 }
 
 /*
- * The game directory whose config.cfg the engine may write over: every
- * line of the file has run, or the engine wrote it where there was none
- * (FIX491). Another directory's name, or none, means that the file there
- * can hold settings that the engine does not know. Qcommon_ExecConfigs
- * clears it, and Qcommon_ConfigLoaded and Qcommon_ConfigMayBeWritten set
- * it.
+ * The rule (FIX491): the engine writes config.cfg only when, since the
+ * file was last asked for, put there or changed, every line of it has
+ * run, or when there is no file. A load asks for it twice: when it is
+ * queued, and when it starts to run and puts the defaults in force. An
+ * empty file is none, and what the engine wrote needs no load.
+ *
+ * config_loaded is the game directory whose file is loaded, config_sum
+ * is what that file held. Two things set the name: the end of the file
+ * in the command buffer, and a write that has happened. A load clears
+ * it, both times, and so does the player's own exec of the file. A file
+ * that somebody else put there or changed has another sum.
  */
 static char config_loaded[MAX_OSPATH];
+static unsigned config_sum;
 static qboolean config_said; /* the console said that the file is kept */
 
 /*
@@ -239,7 +245,7 @@ static qboolean config_said; /* the console said that the file is kept */
  * file is another one than exec's when it cannot be opened, or when a pak
  * has one in front of it.
  */
-qboolean
+static qboolean
 Qcommon_ConfigIs(const char *text)
 {
 	char path[MAX_OSPATH];
@@ -277,19 +283,91 @@ Qcommon_ConfigIs(const char *text)
 }
 
 /*
+ * A sum of what the config.cfg of the game directory holds (FNV-1a). A
+ * read that fails ends early, and gives another one.
+ */
+static unsigned
+Qcommon_ConfigSum(void)
+{
+	char path[MAX_OSPATH];
+	unsigned sum = 2166136261u;
+	FILE *f;
+	int c;
+
+	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
+	f = Q_fopen(path, "rb");
+
+	if (f)
+	{
+		while ((c = getc(f)) != EOF)
+		{
+			sum = (sum ^ c) * 16777619u;
+		}
+
+		fclose(f);
+	}
+
+	return sum;
+}
+
+/*
+ * From here on the engine's settings are not those of config.cfg.
+ */
+void
+Qcommon_ConfigNotLoaded(void)
+{
+	config_loaded[0] = '\0';
+}
+
+/*
+ * The player's exec has read text. True when that is the config.cfg of
+ * the game directory, which counts as loaded when all of it has run, and
+ * not before, whether or not there is room for it.
+ */
+qboolean
+Qcommon_ConfigAsked(const char *text)
+{
+	/* before the comparison: what changes behind it is found */
+	unsigned sum = Qcommon_ConfigSum();
+
+	if (!Qcommon_ConfigIs(text))
+	{
+		return false;
+	}
+
+	Qcommon_ConfigNotLoaded();
+	Cbuf_ForgetConfig();
+	config_sum = sum;
+
+	return true;
+}
+
+/*
  * Cbuf_Execute has reached the end of the game directory's config.cfg.
  */
 void
 Qcommon_ConfigLoaded(void)
 {
 	Q_strlcpy(config_loaded, FS_Gamedir(), sizeof(config_loaded));
+	config_said = false;
+}
+
+/*
+ * The engine has written its settings to config.cfg.
+ */
+void
+Qcommon_ConfigWritten(void)
+{
+	config_sum = Qcommon_ConfigSum();
+	Qcommon_ConfigLoaded();
 }
 
 /*
  * False while the game directory has a config.cfg that was not loaded
  * whole, whatever the reason was: a write would replace the player's
- * settings by others. The console says so once for each time the file
- * should have been loaded. An empty file has nothing to lose.
+ * settings by others. The console says so once, until the file is loaded
+ * or another load is queued. An empty file has nothing to lose. Asking
+ * changes nothing but that.
  */
 qboolean
 Qcommon_ConfigMayBeWritten(void)
@@ -298,22 +376,20 @@ Qcommon_ConfigMayBeWritten(void)
 
 	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
 
-	if (Sys_IsFile(path) && strcmp(config_loaded, FS_Gamedir()) && !Qcommon_ConfigIs("\n"))
+	if (!Sys_IsFile(path) || Qcommon_ConfigIs("\n") ||
+		(!strcmp(config_loaded, FS_Gamedir()) && Qcommon_ConfigSum() == config_sum))
 	{
-		if (!config_said)
-		{
-			config_said = true;
-			Com_Printf("%s was not loaded whole. It is kept as it is, and your settings are not saved until \"exec config.cfg\" loads all of it or you move it away.\n",
-					path);
-		}
-
-		return false;
+		return true;
 	}
 
-	/* without a file there, the one that comes is the engine's own */
-	Q_strlcpy(config_loaded, FS_Gamedir(), sizeof(config_loaded));
+	if (!config_said)
+	{
+		config_said = true;
+		Com_Printf("%s was not loaded whole. It is kept as it is, and your settings are not saved until \"exec config.cfg\" loads all of it or you move it away.\n",
+				path);
+	}
 
-	return true;
+	return false;
 }
 
 /*
@@ -327,7 +403,7 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
 	/* First of all: the engine can end, or change the directory again,
 	   while the files load and while what waits in front of them runs. */
-	config_loaded[0] = '\0';
+	Qcommon_ConfigNotLoaded();
 	config_said = false;
 	Cbuf_ForgetConfig();
 
@@ -339,7 +415,7 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 		Cbuf_Execute();
 	}
 
-	Cbuf_AddPlayerText("exec default.cfg\n");
+	Cbuf_AddConfigStart("exec default.cfg\n");
 	Cbuf_AddPlayerText("exec yq2.cfg\n");
 
 #ifndef DEDICATED_ONLY

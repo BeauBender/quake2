@@ -55,6 +55,10 @@ static int put_len;
 static char bad_path[MAX_OSPATH];
 static int bad_after;
 
+/* A change of the game directory looks for a hundred numbered paks in each
+   place. The test with a thousand changes has none, and says so. */
+static qboolean no_paks;
+
 #ifdef __APPLE__
 static int bad_left;
 
@@ -96,6 +100,11 @@ fopen(const char *path, const char *mode)
 		*(void **)&real = dlsym(RTLD_NEXT, "fopen");
 	}
 
+	if (no_paks && strstr(path, ".pak"))
+	{
+		return NULL;
+	}
+
 	f = real(path, mode);
 
 	if (f && bad_path[0] && (mode[0] == 'r') && !strcmp(path, bad_path))
@@ -109,14 +118,14 @@ fopen(const char *path, const char *mode)
 #endif
 
 /* <game directory>/config.cfg, for a game directory in the home, in one
-   of two buffers */
+   of four buffers: the fourth call from here on writes over it */
 static const char *
 ck_path(const char *game)
 {
-	static char path[2][MAX_OSPATH];
+	static char path[4][MAX_OSPATH];
 	static int n;
 
-	n ^= 1;
+	n = (n + 1) % 4;
 	Com_sprintf(path[n], sizeof(path[n]), "%s%s/config.cfg", Sys_GetHomeDir(), game);
 	return path[n];
 }
@@ -683,6 +692,7 @@ static void
 fatal_child(void *arg)
 {
 	const char *path;
+	int len;
 
 	ck_setup("fatal");
 	path = ck_path("t_ck_b");
@@ -695,6 +705,13 @@ fatal_child(void *arg)
 	Com_sprintf(fs_gamedir, sizeof(fs_gamedir), "%st_ck_b", Sys_GetHomeDir());
 	ck_write();
 	IS_KEPT("while the directory changes", path);
+
+	/* even if it holds what the old one's file does */
+	put_len = (int)strlen(strcpy(put, ck_get(ck_path("t_ck_a"), &len)));
+	ck_put_text(path, put, put_len);
+	ck_player("set t_ck 3");
+	ck_write();
+	IS_KEPT("while the directory changes, the same text", path);
 }
 
 TEST(config_kept_when_the_engine_ends_in_a_change)
@@ -935,6 +952,7 @@ T_CkSource_f(void)
 static void
 stale_child(void *arg)
 {
+	char exec[] = "exec source.cfg";
 	const char *b, *c;
 
 	ck_setup("stale");
@@ -978,6 +996,15 @@ stale_child(void *arg)
 	Cbuf_Execute();
 	T_EQ_STR(Cvar_VariableString("game"), "t_ck_a");
 	T_EQ_INT(server_lines, 1);
+
+	/* in front of the rest of a file, too */
+	ck_player("game t_ck_b");
+	T_CHECK(cmd_text.cursize > 0);
+	t_write_file("ck/stale/data/baseq2/source.cfg", "t_ck_source\n", 12);
+	Cmd_ExecuteServerString(exec);
+	FS_BuildGameSpecificSearchPath("t_ck_c");
+	ck_run();
+	T_EQ_INT(server_lines, 2);
 }
 
 TEST(config_kept_after_the_end_of_another_one)
@@ -1148,6 +1175,624 @@ others_exec_child(void *arg)
 TEST(config_kept_after_an_exec_that_is_not_the_players)
 {
 	ck_child(others_exec_child, NULL, "exec");
+}
+
+/* ---- the rule: what the file holds is never lost ---- */
+
+/* What a config.cfg holds of the two settings, or the engine does. */
+typedef struct
+{
+	char cvar[32];
+	char bound[32];
+} ck_held_t;
+
+static void
+ck_value(const char *text, const char *key, char *out, size_t size)
+{
+	const char *p = strstr(text, key);
+
+	out[0] = '\0';
+
+	if (p)
+	{
+		p += strlen(key);
+		p += (*p == '"');
+		snprintf(out, size, "%.*s", (int)strcspn(p, "\"\n"), p);
+	}
+}
+
+static ck_held_t
+ck_file_holds(const char *text)
+{
+	ck_held_t held;
+
+	ck_value(text, "set t_ck ", held.cvar, sizeof(held.cvar));
+	ck_value(text, "bind g \"t_ck_bound ", held.bound, sizeof(held.bound));
+
+	return held;
+}
+
+static ck_held_t
+ck_engine_holds(void)
+{
+	ck_held_t held;
+
+	Q_strlcpy(held.cvar, Cvar_VariableString("t_ck"), sizeof(held.cvar));
+	ck_value(keybindings['g'] ? keybindings['g'] : "", "t_ck_bound ", held.bound, sizeof(held.bound));
+
+	return held;
+}
+
+static qboolean
+ck_same(const ck_held_t *a, const ck_held_t *b)
+{
+	return !strcmp(a->cvar, b->cvar) && !strcmp(a->bound, b->bound);
+}
+
+/* One write, and the plain model of the rule beside it: the file of the
+   game directory is loaded when the engine holds what the file holds, its
+   first line's setting and its last one's. The file holds the same after
+   the write, and when it was not loaded no byte of it has changed. True if
+   the engine wrote. */
+static qboolean
+ck_write_holds(int at, const char *what)
+{
+	static char before[40000];
+	char path[MAX_OSPATH];
+	ck_held_t file, engine, after;
+	const char *got;
+	qboolean wrote;
+	int len, now;
+
+	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
+	got = ck_get(path, &len);
+	memcpy(before, got, (len < 0 ? 0 : len) + 1);
+	file = ck_file_holds(before);
+	engine = ck_engine_holds();
+	wrote = cmds_CL_WriteConfiguration();
+	got = ck_get(path, &now);
+	after = ck_file_holds(got);
+
+	if (len < 0)
+	{
+		if (!wrote || !ck_same(&engine, &after))
+		{
+			t_fail(__FILE__, at, "%s: there was no file, and none was written", what);
+		}
+	}
+	else if (!ck_same(&file, &after))
+	{
+		t_fail(__FILE__, at, "%s: the file held %s and %s, now %s and %s", what,
+			file.cvar, file.bound, after.cvar, after.bound);
+	}
+	else if ((wrote && !ck_same(&file, &engine)) || (!wrote && (now != len || memcmp(before, got, len))))
+	{
+		t_fail(__FILE__, at, "%s: written, with %s and %s in the engine and %s and %s in the file",
+			what, engine.cvar, engine.bound, file.cvar, file.bound);
+	}
+
+	return wrote;
+}
+
+/* A client whose default.cfg sets both back, as the game's does. */
+static const char *
+rule_setup(const char *home)
+{
+	static const char defaults[] = "unbindall\nset t_ck 0\n";
+
+	ck_setup(home);
+	ck_put_text(va("%sbaseq2/default.cfg", Sys_GetHomeDir()), defaults, sizeof(defaults) - 1);
+	ck_put(ck_path("t_ck_a"), "7", 2000);
+	ck_player("exec config.cfg");
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	T_CHECK(ck_write_holds(__LINE__, "at first"));
+
+	return ck_path("t_ck_a");
+}
+
+/* Two changes of the directory in one server text: the first set of exec
+   lines loads the file, and of the second one, behind it, only some find
+   room. */
+static void
+twice_child(void *arg)
+{
+	static char text[40000];
+	const char *path = rule_setup("twice");
+	int room, n;
+
+	for (room = 1; room <= 200; room++)
+	{
+		ck_put(path, "7", 2000);
+		ck_player("exec config.cfg");
+		memset(text, 'x', sizeof(text));
+		n = snprintf(text, sizeof(text), "game t_ck_b\ngame t_ck_a\nwait\n//");
+		text[n] = 'x';
+		text[cmd_text.maxsize - room] = '\0';
+		Cbuf_AddServerText(text);
+		T_EQ_INT(cmd_text.cursize, cmd_text.maxsize - room);
+		Cbuf_Execute();
+		T_EQ_STR(Cvar_VariableString("game"), "t_ck_a");
+		ck_write_holds(__LINE__, va("%d bytes free, before the wait is over", room));
+		ck_run();
+		ck_write_holds(__LINE__, va("%d bytes free", room));
+	}
+}
+
+/* The same with a wait of the player's autoexec.cfg between the two sets,
+   while a server fills the buffer. */
+static void
+between_child(void *arg)
+{
+	const char *path = rule_setup("between");
+	int room;
+
+	t_write_file("ck/between/data/t_ck_a/autoexec.cfg", "wait\n", 5);
+
+	for (room = 1; room <= 200; room++)
+	{
+		ck_put(path, "7", 2000);
+		cmd_wait = Sys_Milliseconds() + 100000;
+		FS_BuildGameSpecificSearchPath("t_ck_b");
+		FS_BuildGameSpecificSearchPath("t_ck_a");
+		cmd_wait = 0;
+		Cbuf_Execute();
+		T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+		T_CHECK(cmd_text.cursize > 0);
+		Cbuf_AddServerText(va("//%0*d", 900, 0));
+
+		while (Cbuf_Fits(room + 900))
+		{
+			Cbuf_AddServerText(va("%0*d", 900, 0));
+		}
+
+		Cbuf_AddServerText(va("%0*d", cmd_text.maxsize - cmd_text.cursize - room, 0));
+		ck_run();
+		ck_write_holds(__LINE__, va("%d bytes free", room));
+	}
+}
+
+/* And with room for all of them, but a write between the second yq2.cfg
+   and the second config.cfg: a frame ends there. */
+static void
+gap_child(void *arg)
+{
+	const char *path = rule_setup("gap");
+
+	t_write_file("ck/gap/data/t_ck_a/yq2.cfg", "wait\n", 5);
+	ck_put(path, "7", 2000);
+	cmd_wait = Sys_Milliseconds() + 100000;
+	FS_BuildGameSpecificSearchPath("t_ck_b");
+	FS_BuildGameSpecificSearchPath("t_ck_a");
+	ck_write_holds(__LINE__, "nothing has run");
+	cmd_wait = 0;
+	Cbuf_Execute();
+	ck_write_holds(__LINE__, "behind the first yq2.cfg");
+	cmd_wait = 0;
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t_ck"), "0");
+	T_CHECK(cmd_text.cursize > 0);
+	ck_write_holds(__LINE__, "behind the second yq2.cfg");
+	ck_run();
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	T_CHECK(ck_write_holds(__LINE__, "at the end"));
+}
+
+TEST(config_kept_when_it_was_loaded_before)
+{
+	ck_child(twice_child, NULL, "two changes");
+	ck_child(between_child, NULL, "a wait between them");
+	ck_child(gap_child, NULL, "a write between them");
+}
+
+/* A file that is put there, or changed, while the game runs. The message
+   comes for each one. */
+static void
+late_child(void *arg)
+{
+	const char *path = rule_setup("late");
+
+	/* away for one load, and back */
+	ck_put(path, "7", 2000);
+	ck_player("exec config.cfg");
+	T_EQ_INT(remove(path), 0);
+	Qcommon_ExecConfigs(false);
+	T_EQ_STR(Cvar_VariableString("t_ck"), "0");
+	CL_ConfigNotice();
+	ck_put(path, "7", 2000);
+	ck_write_holds(__LINE__, "back after a load without it");
+	IS_KEPT("back after a load without it", path);
+
+	T_EQ_INT(remove(path), 0);
+	Qcommon_ExecConfigs(false);
+	t_console_reset();
+	CL_ConfigNotice();
+	ck_put(path, "7", 2000);
+	ck_write_holds(__LINE__, "after the start");
+	IS_KEPT("after the start", path);
+	T_EQ_INT(ck_said(), 1);
+	ck_player("exec config.cfg");
+	T_CHECK(ck_write_holds(__LINE__, "after its exec"));
+
+	/* in place of the one that was written, of the same size */
+	ck_put(path, "8", 2000);
+	ck_write_holds(__LINE__, "changed after a write");
+	IS_KEPT("changed after a write", path);
+	T_EQ_INT(ck_said(), 2);
+	ck_player("exec config.cfg");
+	ck_put(path, "9", 2000);
+	ck_write_holds(__LINE__, "changed after a load");
+	IS_KEPT("changed after a load", path);
+	T_EQ_INT(ck_said(), 3);
+	T_EQ_INT(remove(path), 0);
+	T_CHECK(ck_write_holds(__LINE__, "moved away"));
+	IS_WRITTEN("moved away", path, "set t_ck \"8\"\n");
+}
+
+/* The player's own text fills the buffer, but for a few bytes. */
+static void
+ck_player_fills(void)
+{
+	Cbuf_AddText("//");
+
+	while (Cbuf_Fits(510))
+	{
+		Cbuf_AddText(va("%0500d", 0));
+	}
+
+	Cbuf_AddText(va("%0*d", cmd_text.maxsize - cmd_text.cursize - 10, 0));
+}
+
+/* The player changes the file and asks for it, and it does not load. */
+static void
+edited_child(void *arg)
+{
+	const char *path = rule_setup("edited");
+	int size;
+
+	for (size = 2000; size <= 36000; size += 34000)
+	{
+		ck_put(path, "8", size);
+		Cbuf_AddText("exec config.cfg\n");
+		ck_player_fills();
+		t_console_reset();
+		ck_player("");
+		T_CONSOLE_HAS("config.cfg (none of its settings were loaded)");
+		ck_write_holds(__LINE__, va("a refused exec, %d bytes", size));
+		IS_KEPT("a refused exec", path);
+		T_EQ_INT(ck_said(), 1);
+		ck_put(path, "7", 2000);
+		ck_player("exec config.cfg");
+		T_CHECK(ck_write_holds(__LINE__, "loaded again"));
+	}
+
+	/* asked for and refused as it is: what the player sets since then is
+	   not what the file says */
+	ck_put(path, "7", 2000);
+	ck_player("exec config.cfg");
+	Cbuf_AddText("exec config.cfg\n");
+	ck_player_fills();
+	ck_player("");
+	ck_write();
+	IS_KEPT("the same file, refused", path);
+}
+
+/* The rest of an older file runs behind the end of the one that counts:
+   the player changes the file and asks for it while its load waits, or
+   changes the directory while the rest waits for a level change. */
+static void
+older_child(void *arg)
+{
+	static const char first[] = "set t_ck 1\nwait\nset t_ck 2\nwait\nbind g \"t_ck_bound 1\"\n";
+	const char *path = rule_setup("older"), *other = ck_path("t_ck_b");
+	int i;
+
+	ck_put_text(path, first, sizeof(first) - 1);
+	ck_player("exec config.cfg");
+	ck_put(path, "8", 2000);
+	Cbuf_InsertText("exec config.cfg\n");
+
+	for (i = 0; i < 2; i++)
+	{
+		cmd_wait = 0;
+		Cbuf_Execute();
+		T_CHECK(!ck_write_holds(__LINE__, "asked for while an older one waits"));
+	}
+
+	T_EQ_INT(cmd_text.cursize, 0);
+	ck_player("exec config.cfg");
+	T_CHECK(ck_write_holds(__LINE__, "asked for again"));
+
+	/* asked for by a change of the directory, and refused: the end that
+	   comes then is of the time before */
+	ck_put_text(path, first, sizeof(first) - 1);
+	ck_player("exec config.cfg");
+	ck_player_fills();
+	FS_BuildGameSpecificSearchPath("t_ck_a");
+	ck_run();
+	ck_write();
+	IS_KEPT("queued again and refused, while the older one waits", path);
+
+	ck_player("exec config.cfg");
+	Cbuf_CopyToDefer();
+	cmd_wait = 0;
+	ck_put(other, "9", 2000);
+	ck_player("game t_ck_b");
+	T_CHECK(ck_write_holds(__LINE__, "a change before the older one goes on"));
+	Cbuf_InsertFromDefer();
+
+	for (i = 0; i < 2; i++)
+	{
+		cmd_wait = 0;
+		Cbuf_Execute();
+		T_CHECK(!ck_write_holds(__LINE__, "a change, and the older one goes on"));
+	}
+
+	/* what the player typed is not of a file, nor of the one that waited
+	   before it */
+	ck_put_text(other, first, sizeof(first) - 1);
+	ck_player("exec config.cfg");
+	Cbuf_CopyToDefer();
+	Cbuf_InsertFromDefer();
+	ck_run();
+	ck_player("wait;set t_ck_more 1");
+	Cbuf_CopyToDefer();
+	cmd_wait = 0;
+	ck_put(path, "7", 2000);
+	ck_player("game t_ck_a");
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	Cbuf_InsertFromDefer();
+	ck_run();
+	T_EQ_STR(Cvar_VariableString("t_ck_more"), "1");
+	T_CHECK(ck_write_holds(__LINE__, "a change, and the player's line goes on"));
+}
+
+/* A change to the same directory asks for the file, and what waits runs
+   before it is loaded: the rest of its first load, or nothing of it, and
+   then a write. */
+static void
+again_child(void *arg)
+{
+	static const char *texts[] = {
+		"set t_ck 7\nbind g \"t_ck_bound 7\"\n",
+		"set t_ck 7\nwait\nbind g \"t_ck_bound 7\"\n",
+	};
+	const char *path = rule_setup("again");
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		ck_put_text(path, texts[i], (int)strlen(texts[i]));
+		ck_player("exec config.cfg");
+		cmd_wait = 0;
+		Cbuf_AddText("t_ck_write\n");
+		ck_player_fills();
+		middle_writes = 0;
+		FS_BuildGameSpecificSearchPath("t_ck_a");
+		T_EQ_INT(middle_writes, 1);
+		ck_run();
+		T_CHECK(ck_write_holds(__LINE__, "loaded again"));
+	}
+}
+
+static void
+T_CkQueue_f(void)
+{
+	Cbuf_AddText("set t_ck_more 2\n");
+}
+
+/* "Reset to defaults" of the controls menu: the player's own change. And a
+   default.cfg that queues a line behind the load. */
+static void
+defaults_child(void *arg)
+{
+	static const char queues[] = "set t_ck 0\nt_ck_queue\n";
+	const char *path = rule_setup("defaults");
+
+	Cmd_AddCommand("t_ck_queue", T_CkQueue_f);
+	ck_put_text(va("%sbaseq2/default.cfg", Sys_GetHomeDir()), queues, sizeof(queues) - 1);
+	ck_put(path, "7", 2000);
+	Qcommon_ExecConfigs(false);
+	T_EQ_STR(Cvar_VariableString("t_ck_more"), "2");
+	T_CHECK(ck_write_holds(__LINE__, "a line queued by default.cfg"));
+
+	Cbuf_AddText("exec default.cfg\n");
+	Cbuf_AddText("exec yq2.cfg\n");
+	Cbuf_Execute();
+	ck_write();
+	IS_WRITTEN("reset to defaults", path, "set t_ck \"0\"\n");
+}
+
+TEST(config_kept_when_it_is_not_the_one_that_was_loaded)
+{
+	ck_child(late_child, NULL, "late");
+	ck_child(edited_child, NULL, "edited");
+	ck_child(older_child, NULL, "older");
+	ck_child(again_child, NULL, "again");
+	ck_child(defaults_child, NULL, "defaults");
+}
+
+enum { FILL, CHANGE, WAIT, FRAME, EXEC, PUT, WRITE, EVENTS };
+
+static const char *event_names[EVENTS] = {
+	"a server fills the buffer", "a server changes the directory there and back", "a wait",
+	"a frame", "the player's exec", "a file is put there", "a write"
+};
+
+static void
+rule_event(int event, int room, const char *what)
+{
+	static char fill[40000];
+	static int value = 100;
+	char text[128];
+	int n;
+
+	switch (event)
+	{
+		case FILL:
+			n = cmd_text.maxsize - cmd_text.cursize - room - 3;
+
+			if (n > 0)
+			{
+				memset(fill, 'x', sizeof(fill));
+				memcpy(fill, "//", 2);
+				strcpy(fill + 2 + n, "\n");
+				Cbuf_AddServerText(fill);
+			}
+
+			break;
+		case CHANGE:
+			Cbuf_AddServerText("game t_ck_b\ngame t_ck_a\n");
+			break;
+		case WAIT:
+			Cbuf_AddServerText("wait\n");
+			break;
+		case FRAME:
+			cmd_wait = 0;
+			Cbuf_Execute();
+			break;
+		case EXEC:
+			Cbuf_AddLine("exec config.cfg");
+			break;
+		case PUT: /* each second one has a wait in the middle */
+			value++;
+			n = snprintf(text, sizeof(text), "set t_ck %d\n%sbind g \"t_ck_bound %d\"\n", value,
+				(value & 1) ? "wait\n" : "", value);
+			ck_put_text(ck_path("t_ck_a"), text, n);
+			break;
+		case WRITE:
+			ck_write_holds(__LINE__, what);
+			break;
+	}
+}
+
+/* Runs events, writes, runs what waits, and writes again. A file that was
+   kept loads with the player's exec, and is written then. */
+static int
+rule_sequence(const int *events, int number, int room)
+{
+	char what[512];
+	qboolean wrote;
+	int i;
+
+	Com_sprintf(what, sizeof(what), "%d bytes free", room);
+
+	for (i = 0; i < number; i++)
+	{
+		Q_strlcat(what, ", ", sizeof(what));
+		Q_strlcat(what, event_names[events[i]], sizeof(what));
+		rule_event(events[i], room, what);
+	}
+
+	wrote = ck_write_holds(__LINE__, what);
+
+	if (cmd_text.cursize > 0)
+	{
+		Q_strlcat(what, ", and the rest", sizeof(what));
+		ck_run();
+		wrote = ck_write_holds(__LINE__, what);
+	}
+
+	cmd_wait = 0;
+
+	if (!wrote)
+	{
+		ck_player("exec config.cfg");
+		ck_run();
+
+		if (!ck_write_holds(__LINE__, what))
+		{
+			t_fail(__FILE__, __LINE__, "%s: not written after the player's exec", what);
+		}
+	}
+
+	t_console_reset();
+
+	return !wrote;
+}
+
+/* Whether the event at i does nothing: a frame or a write with nothing in
+   front of it but a file that was put there, a write at the end, where one
+   comes anyway, or a wait there, and a second fill, put or write right
+   behind the first. The same sequence without it runs too. */
+static qboolean
+rule_idle(const int *events, int i, int number)
+{
+	int event = events[i];
+
+	if (i == number - 1 && (event == WRITE || event == WAIT))
+	{
+		return true;
+	}
+
+	if (event == FRAME)
+	{
+		while (i > 0 && (events[i - 1] == PUT || events[i - 1] == WRITE))
+		{
+			i--;
+		}
+
+		return !i;
+	}
+
+	return i ? (event == events[i - 1] && (event == FILL || event == PUT || event == WRITE)) :
+		   (event == WRITE);
+}
+
+/* Every sequence of up to RULE_LONG events with this first one. The home
+   directory is the data directory too, so that a change has one place less
+   to search. */
+#define RULE_LONG 4
+
+static void
+rule_child(void *arg)
+{
+	int events[RULE_LONG];
+	int number, n, i, rest, count, kept = 0, all = 0;
+
+	rule_setup("rule");
+	Q_strlcpy(datadir, Sys_GetHomeDir(), sizeof(datadir));
+	FS_ShutdownFilesystem();
+	FS_InitFilesystem();
+	no_paks = true;
+	ck_put(ck_path("t_ck_b"), "9", 100);
+	ck_player("game t_ck_a");
+	events[0] = *(int *)arg;
+
+	for (number = 1, count = 1; number <= RULE_LONG; number++, count *= EVENTS)
+	{
+		for (n = 0; n < count; n++)
+		{
+			for (i = 1, rest = n; i < number; i++, rest /= EVENTS)
+			{
+				events[i] = rest % EVENTS;
+			}
+
+			for (i = 0; i < number && !rule_idle(events, i, number); i++)
+			{
+			}
+
+			if (i == number)
+			{
+				kept += rule_sequence(events, number, 60);
+				all++;
+			}
+		}
+	}
+
+	/* both happen */
+	T_CHECK(kept > 0);
+	T_CHECK(kept < all);
+}
+
+TEST(config_holds_what_it_held_whatever_happens)
+{
+	static int first[] = { FILL, CHANGE, WAIT, EXEC, PUT };
+	int i;
+
+	for (i = 0; i < (int)(sizeof(first) / sizeof(first[0])); i++)
+	{
+		ck_child(rule_child, &first[i], event_names[first[i]]);
+	}
 }
 
 /* ---- what is written is what the next start reads ---- */

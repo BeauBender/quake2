@@ -417,6 +417,11 @@ qboolean Cbuf_ExecutingServerText(void);
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
 
+void Cbuf_AddConfigStart(const char *text);
+
+/* Cbuf_AddPlayerText for the line that puts the defaults in force: when */
+/* it runs, config.cfg is not loaded any more (Qcommon_ConfigNotLoaded). */
+
 void Cbuf_ForgetConfig(void);
 
 /* what waits of a config.cfg is no longer that of the game directory */
@@ -979,8 +984,10 @@ extern int time_after_ref;
 
 void Qcommon_Init(int argc, char **argv);
 void Qcommon_ExecConfigs(qboolean addEarlyCmds);
-qboolean Qcommon_ConfigIs(const char *text);
+void Qcommon_ConfigNotLoaded(void);
+qboolean Qcommon_ConfigAsked(const char *text);
 void Qcommon_ConfigLoaded(void);
+void Qcommon_ConfigWritten(void);
 qboolean Qcommon_ConfigMayBeWritten(void);
 const char* Qcommon_GetInitialGame(void);
 void Qcommon_Shutdown(void);
