@@ -677,9 +677,25 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   word, `preset=<number>`, is the preset applied last (`0` Performance,
   `1` Balanced, `2` Quality); it is there alone when a server had written
   every setting. The presets, the first item of Video options (Metal
-  renderer only), and the table of what they set, with the settings that
-  need a `vid_restart`, are in
-  [Graphics presets](030_configuration.md#graphics-presets).
+  renderer only, see
+  [Graphics presets](030_configuration.md#graphics-presets)), set:
+
+  | | Performance | Balanced | Quality |
+  | --- | --- | --- | --- |
+  | `r_presentation` (restart) | `0` (Stock) | `3` (Ray traced) | `3` (Ray traced) |
+  | `r_metalfx` | `2` (temporal) | `2` | `2` |
+  | `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
+  | `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
+  | `r_anisotropic` | `16` (until timed) | `16` | `16` |
+  | `r_md5` (restart) | `0` | `1` | `1` |
+  | `r_retexturing` (restart) | `0` | `1` | `1` |
+  | `r_hdr` | `0` | `0` | `0` |
+
+  "(restart)": the renderer takes the setting at a `vid_restart`, the
+  others in the next frames. "Not set": Performance leaves the denoiser
+  as it is. Without ray tracing Balanced and Quality write
+  `r_presentation 0`. The two values marked "until timed" are
+  placeholders until the presets are timed.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the

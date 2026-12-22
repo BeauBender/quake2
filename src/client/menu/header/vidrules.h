@@ -669,7 +669,7 @@ int Optimize_Choose(int choice);
  * cvar that preset leaves alone. restart is 1 for a cvar the Metal
  * renderer, the only one with presets, takes whole only at vid_restart: it
  * reads it as it starts, or as it loads each model or image. The table for
- * players in doc/030_configuration.md marks the same ones.
+ * players in doc/040_cvarlist.md marks the same ones.
  *
  * VidRules_GfxValue: the value preset p writes to row i on this device:
  * where it has no ray tracing (available 0, r_rt_available) the Ray

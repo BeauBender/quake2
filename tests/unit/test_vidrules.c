@@ -2145,15 +2145,14 @@ gfx_doc_tables(const char *path, gfx_docrow_t *rows, int *n)
 	return tables;
 }
 
-/* the documents hold the presets' table once, and it is the code's: every row, the restart mark, each value, and the
+/* the document holds the presets' table, once, and it is the code's: every row, the restart mark, each value, and the
    rows that a preset leaves alone */
 TEST(vidrules_gfx_presets_are_the_documented_table)
 {
 	static gfx_docrow_t want[GFX_DOCROWS];
 	int n = 0;
 
-	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", want, &n), 0);
-	T_EQ_INT(gfx_doc_tables("doc/030_configuration.md", want, &n), 1);
+	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", want, &n), 1);
 	T_EQ_INT(n, VidRules_GfxNum());
 	for (int k = 0; k < n; k++)
 	{

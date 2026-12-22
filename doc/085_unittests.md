@@ -228,7 +228,7 @@ every run, in a scratch copy of the tree, through
 and `qmenu.c` (FIX426), and `cl_keyboard.c` for Alt + Return (FIX444),
 and stubs the few things they use from the rest of the client.
 `tests/unit/test_vidrules.c` reads the table of the graphics presets in
-`doc/030_configuration.md` and compares it with the code's.
+`doc/040_cvarlist.md` and compares it with the code's.
 
 ## Coverage
 
