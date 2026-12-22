@@ -1777,6 +1777,49 @@ test_video_question(void)
 	num_video_set = 0;
 }
 
+/* seven pages open, so that the question is one too many: the old mode is back, a box says so, and the video page is on
+   top and takes keys */
+static void
+test_video_question_no_room(void)
+{
+	static menuframework_s others[MAX_MENU_DEPTH - 3];
+	const menuframework_s *video;
+
+	OnGlass(&glasses[0]);
+	num_video_set = 0;
+	M_Menu_Main_f();
+	for (size_t i = 0; i < ARRLEN(others); i++)
+	{
+		M_PushMenu(&others[i]);
+	}
+	OpenVideoPage((const char *const[]){ NULL });
+	video = M_GetActiveMenu();
+	CHECK(video && m_menudepth == MAX_MENU_DEPTH - 1);
+	Cvar_SetByPlayer("r_mode", "6");
+	VID_MenuRestarted();
+	Video_Open();	/* closes it */
+	Video_Open();
+	restarts = 0;
+	Slide("video mode", K_RIGHTARROW);
+	Slide("apply", K_ENTER);
+	CHECK(Cvar_VariableValue("r_mode") != 6 && restarts == 1);
+	VID_MenuInit();
+	VID_MenuRestarted();
+	CHECK(Cvar_VariableValue("r_mode") == 6 && restarts == 2);
+	CHECK(M_GetActiveMenu() == video && m_menudepth == MAX_MENU_DEPTH - 1);
+	CHECK(Menu_PopupActive(&m_popup) && strstr(m_popup.string, "Too many pages"));
+	VID_MenuInit();
+	VID_MenuRestarted();
+	CHECK(restarts == 2 && M_GetActiveMenu() == video);
+	M_Keydown(K_ENTER);
+	CHECK(!Menu_PopupActive(&m_popup));
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &others[ARRLEN(others) - 1] && restarts == 2);
+	M_ForceMenuOff();
+	video_real = false;
+	num_video_set = 0;
+}
+
 /* the main menu under the video page: laid out for the scale of now, and it shows the message of a page that was left */
 static void
 test_main_menu_under_video(void)
@@ -1901,6 +1944,7 @@ test_taps(void)
 	test_tap_two_fingers();
 	test_video_left();
 	test_video_question();
+	test_video_question_no_room();
 	test_main_menu_under_video();
 	viddef = was;
 

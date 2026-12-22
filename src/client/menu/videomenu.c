@@ -1160,7 +1160,10 @@ AskOpen(void)
 	M_PushMenu(&s_ask_menu);
 	if (M_GetActiveMenu() != &s_ask_menu)
 	{
-		AskClose(&s_ask_menu);   /* no room for one more page */
+		/* no room for one more page: the one on top takes no key, so back to the video page */
+		AskClose(&s_ask_menu);
+		Say("Too many pages are open to ask\nwhether to keep it.\nThe old picture is back.", "");
+		M_Menu_Video_f();
 	}
 }
 
