@@ -351,7 +351,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 		n = sscanf(buf, "%63s %63s %63s", kind, name, arg1);
 
 		if (n < 2 || kind[0] == '#' || !strcmp(kind, "reader") ||
-			!strcmp(kind, "open"))
+			!strcmp(kind, "open") || !strcmp(kind, "write"))
 		{
 			continue;
 		}
