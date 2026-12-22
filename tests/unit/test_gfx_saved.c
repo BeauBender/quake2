@@ -134,6 +134,7 @@ qboolean keydown[K_LAST];
 
 void M_PushMenu(menuframework_s *m) { gs_menu = m; }
 menuframework_s *M_GetActiveMenu(void) { return gs_menu; }
+void M_SetArmed(int *flag, int on) { *flag = on; }
 void Default_MenuDraw(menuframework_s *m) { }
 const char *Default_MenuKey(menuframework_s *m, int key) { return NULL; }
 void M_Menu_UpscaleTextures_f(void) { }

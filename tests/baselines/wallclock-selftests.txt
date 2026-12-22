@@ -9,7 +9,7 @@ scripts/ios-device.sh sleep 5
 scripts/ios-sim.sh SECONDS 5
 scripts/ios-sim.sh date+%s 2
 scripts/ios-sim.sh ps 9
-scripts/ios-sim.sh sleep 27
+scripts/ios-sim.sh sleep 30 # 3 are FIX207's: the smoke's poll of the engine's log for a turn, which ends on the turn's line or the run's deadline, the settle after it (0 s in the self-test), and the fake app's loop, which stands for smoke.cfg's own and ends on the script's quit
 scripts/pins.sh SECONDS 4
 scripts/pins.sh sleep 3
 tests/check-bench-entry.sh ps 25

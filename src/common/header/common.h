@@ -396,10 +396,10 @@ void Cbuf_AddPlayerText(const char *text);
 
 qboolean Cbuf_ExecutingServerText(void);
 
-/* true while Cbuf_Execute runs a line that holds any of the server's */
-/* bytes: a command that refuses a server's use refuses it then. */
-/* A line's source is its own bytes', also in a Cbuf_Execute nested */
-/* inside a server line (FIX156). */
+/* true while Cbuf_Execute runs a line of the server's bytes: a command */
+/* that refuses a server's use refuses it then. No line holds bytes of */
+/* both (FIX461), and a line's source is its own bytes', also in a */
+/* Cbuf_Execute nested inside a server line (FIX156). */
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
@@ -877,7 +877,7 @@ void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
 qboolean FS_CreatePathTry(const char *path);
 qboolean FS_CreatePathTryKept(const char *path, size_t *there);
-qboolean FS_CreatePathTryNamed(const char *path);
+qboolean FS_CreatePathTryNamed(const char *path, size_t *there);
 qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
 void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);

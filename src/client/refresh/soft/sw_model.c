@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <limits.h>
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 static void Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen);
 
@@ -142,6 +143,13 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 	if (!name[0])
 	{
 		Com_Error(ERR_DROP, "%s: NULL name", __func__);
+	}
+
+	/* a name the slot cannot hold is refused before it is looked up
+	   or copied, as the image loaders refuse one (FIX40) */
+	if (strlen(name) >= sizeof(mod_known[0].name))
+	{
+		Com_Error(ERR_DROP, "%s: '%s' is too long", __func__, name);
 	}
 
 	//
@@ -434,6 +442,7 @@ Mod_LoadFaces (model_t *loadmodel, byte *mod_base, lump_t *l)
 	for ( surfnum=0 ; surfnum<count ; surfnum++, in++, out++)
 	{
 		int planenum, side, ti;
+		modlight_t light;
 
 		out->firstedge = LittleLong(in->firstedge);
 		out->numedges = LittleShort(in->numedges);
@@ -473,14 +482,17 @@ Mod_LoadFaces (model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		i = LittleLong(in->lightofs);
 
-		if (i == -1)
+		/* no face may read samples outside the lighting lump and the room behind it (FIX17, D12) */
+		light = Mod_LightRun(i, out->texinfo->flags, out->extents[0], out->extents[1],
+				out->styles, MAXLIGHTMAPS, loadmodel->lightlen);
+
+		if (light == MOD_LIGHT_OUTSIDE)
 		{
-			out->samples = NULL;
+			Com_Error(ERR_DROP, "%s: surface %d has its light samples at %d, outside the %d bytes of light data in %s",
+					__func__, surfnum, i, loadmodel->lightlen, loadmodel->name);
 		}
-		else
-		{
-			out->samples = loadmodel->lightdata + i;
-		}
+
+		out->samples = (light == MOD_LIGHT_SAMPLES) ? loadmodel->lightdata + i : NULL;
 
 		// set the drawing flags flag
 
@@ -676,7 +688,7 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 		int size = header->lumps[LUMP_LIGHTING].filelen;
 		size = (size + 31) & ~31;
 		/* save color data */
-		hunkSize += size;
+		hunkSize += size + ((MOD_LIGHT_ROOM + 31) & ~31);
 	}
 
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_PLANES], sizeof(dplane_t), sizeof(cplane_t)*2, 6);
@@ -702,6 +714,8 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 	Mod_LoadSurfedges (mod->name, &mod->surfedges, &mod->numsurfedges,
 		mod_base, &header->lumps[LUMP_SURFEDGES], 24);
 	Mod_LoadLighting (&mod->lightdata, mod_base, &header->lumps[LUMP_LIGHTING]);
+	mod->lightlen = header->lumps[LUMP_LIGHTING].filelen;
+	Hunk_Alloc (MOD_LIGHT_ROOM);	// zeroed, and right behind the lump
 	Mod_LoadPlanes (mod->name, &mod->planes, &mod->numplanes,
 		mod_base, &header->lumps[LUMP_PLANES], 6);
 	Mod_LoadTexinfo (mod->name, &mod->texinfo, &mod->numtexinfo,

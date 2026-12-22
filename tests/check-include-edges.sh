@@ -83,6 +83,7 @@ root=${1:-.}
 #allow src/client/keybind.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/menu.c | src/client/input/header/gyro.h | the input layer's API, called by the client's frame and key code
+#allow src/client/menu/menu.c | src/client/input/header/input.h | the input layer's API: IN_TouchSafe, where the menus lie on the glass (FIX458)
 #allow src/client/menu/menu.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
 #allow src/client/menu/menu.c | src/client/header/upscale.h | the texture upscaler's API, which the menu's progress page and options call
@@ -91,6 +92,7 @@ root=${1:-.}
 #allow src/client/menu/optdisplay.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/optimize.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_fx_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
+#allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_pres_table.h | the Metal renderer's table of what a presentation decides, so that the optimizer tries no setting the renderer overrides (FIX449)
 #allow src/client/menu/qmenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/perfdisplay.h | the performance display's pure rule (TASK343), shared by the menu's item and perfdisplay_next

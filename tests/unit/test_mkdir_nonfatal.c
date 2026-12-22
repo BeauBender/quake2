@@ -684,20 +684,20 @@ TEST(dotdir_other_paths)
 	int len;
 
 	FS_BuildGameSpecificSearchPath(DOT_GAME);
-	T_EQ_INT(FS_CreatePathTryNamed(NULL), false);
-	T_EQ_INT(FS_CreatePathTryNamed("t264/x"), false);
-	T_EQ_INT(FS_CreatePathTryNamed(FS_Gamedir()), false);
+	T_EQ_INT(FS_CreatePathTryNamed(NULL, NULL), false);
+	T_EQ_INT(FS_CreatePathTryNamed("t264/x", NULL), false);
+	T_EQ_INT(FS_CreatePathTryNamed(FS_Gamedir(), NULL), false);
 	snprintf(path, sizeof(path), "%s/a/x", FS_Gamedir());
 	path[strlen(FS_Gamedir()) - 1] = '2';
-	T_EQ_INT(FS_CreatePathTryNamed(path), false);
-	T_EQ_INT(FS_CreatePathTryNamed(va("%s2/a/x", FS_Gamedir())), false);
+	T_EQ_INT(FS_CreatePathTryNamed(path, NULL), false);
+	T_EQ_INT(FS_CreatePathTryNamed(va("%s2/a/x", FS_Gamedir()), NULL), false);
 	T_CHECK(!is_dir(va("%s2", FS_Gamedir())));
 	Sys_Remove(va("%s2/a", FS_Gamedir()));
 	Sys_Remove(va("%s2", FS_Gamedir()));
 
 	len = snprintf(path, sizeof(path), "%s/t264/", FS_Gamedir());
 	memset(path + len, 'n', MAX_OSPATH - len);
-	T_EQ_INT(FS_CreatePathTryNamed(path), false);
+	T_EQ_INT(FS_CreatePathTryNamed(path, NULL), false);
 	path[MAX_OSPATH - 1] = '\0';
 	T_CHECK(!is_dir(va("%s/t264", FS_Gamedir())));
 
@@ -705,7 +705,7 @@ TEST(dotdir_other_paths)
 	Sys_Remove(va("%s/scrnshot", FS_Gamedir()));
 	Sys_Remove(FS_Gamedir());
 	T_REQUIRE(!is_dir(FS_Gamedir()));
-	T_EQ_INT(FS_CreatePathTryNamed(path), true);
+	T_EQ_INT(FS_CreatePathTryNamed(path, NULL), true);
 	T_CHECK(is_dir(va("%s/t264", FS_Gamedir())));
 	dot_clear("t264/x");
 	FS_BuildGameSpecificSearchPath("");

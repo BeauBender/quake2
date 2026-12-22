@@ -78,7 +78,8 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * Cbuf_DropServerText discards the server's bytes when the connection
  * they came from ends, so a command the server queued behind a
  * "disconnect" cannot run while the client is disconnected. The
- * player's bytes are kept.
+ * player's bytes are kept. Cbuf_Execute ends a line where the source
+ * changes, so every line has one source (FIX461).
  */
 #define CBUF_PLAYER 0
 #define CBUF_SERVER 1
@@ -243,8 +244,8 @@ Cmd_ExecutingLine(void)
 }
 
 /*
- * True while Cbuf_Execute runs a line that holds any of the server's
- * bytes (FIX151), or Cmd_ExecuteServerString its line (FIX435). A
+ * True while Cbuf_Execute runs a line of the server's bytes (FIX151,
+ * FIX461), or Cmd_ExecuteServerString its line (FIX435). A
  * command that refuses a server's use reads this, so it refuses such a
  * line whatever state the line finds: a level change, a killserver or a
  * demo ending before the line runs does not let it through.
@@ -348,7 +349,7 @@ Cbuf_ExecuteText(int exec_when, char *text)
 void
 Cbuf_Execute(void)
 {
-	int i, j;
+	int i;
 	char *text;
 	char line[1024];
 	int quotes;
@@ -369,13 +370,22 @@ Cbuf_Execute(void)
 
 	while (cmd_text.cursize)
 	{
-		/* find a \n or ; line break */
+		/* find a \n or ; line break, or the end of the text of this
+		   source: a server's text and the player's never make one
+		   line, so neither's quotes, comment or missing \n change how
+		   the other's is read (FIX461) */
 		text = (char *)cmd_text.data;
+		linesrc = cmd_text_src[0];
 
 		quotes = 0;
 
 		for (i = 0; i < cmd_text.cursize; i++)
 		{
+			if (cmd_text_src[i] != linesrc)
+			{
+				break;
+			}
+
 			if (text[i] == '"')
 			{
 				quotes++;
@@ -403,25 +413,6 @@ Cbuf_Execute(void)
 			line[i] = 0;
 		}
 
-		/* a line with any server byte in it is the server's, and so is
-		   what it queues while it runs. Its source is its own bytes',
-		   in a Cbuf_Execute nested inside a server line too: the
-		   player's text there (queued before that line, or through
-		   Cbuf_AddPlayerText, as the configs a game directory change
-		   execs) runs as the player's (FIX156). FIX113 had the nested
-		   lines take the current source, which made the player's own
-		   config files the server's there. */
-		linesrc = CBUF_PLAYER;
-
-		for (j = 0; j < i; j++)
-		{
-			if (cmd_text_src[j] == CBUF_SERVER)
-			{
-				linesrc = CBUF_SERVER;
-				break;
-			}
-		}
-
 		/* delete the text from the command buffer and move remaining
 		   commands down this is necessary because commands (exec,
 		   alias) can insert data at the beginning of the text buffer */
@@ -431,13 +422,26 @@ Cbuf_Execute(void)
 		}
 		else
 		{
-			i++;
+			/* the \n or ; goes with its line, the first byte of the
+			   other source's text does not */
+			if (cmd_text_src[i] == linesrc)
+			{
+				i++;
+			}
+
 			cmd_text.cursize -= i;
 			memmove(text, text + i, cmd_text.cursize);
 			memmove(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
 		}
 
-		/* execute the command line */
+		/* execute the command line. Its source is its own bytes', and
+		   so is that of what it queues while it runs, in a
+		   Cbuf_Execute nested inside a server line too: the player's
+		   text there (queued before that line, or through
+		   Cbuf_AddPlayerText, as the configs a game directory change
+		   execs) runs as the player's (FIX156). FIX113 had the nested
+		   lines take the current source, which made the player's own
+		   config files the server's there. */
 		saved = cbuf_source;
 		cbuf_source = linesrc;
 		Cmd_ExecuteString(line);
@@ -1217,7 +1221,6 @@ Cmd_CompleteCommand(const char *partial)
 	cmdalias_t *a;
 	cvar_t *cvar;
 	const char **pmatch;
-	qboolean diff = false;
 
 	len = strlen(partial);
 
@@ -1322,29 +1325,16 @@ Cmd_CompleteCommand(const char *partial)
 				Com_Printf("  %s\n", pmatch[o]);
 			}
 
-			strcpy(retval, "");
-			p = 0;
-
-			while (!diff && p < 256)
+			/* the common part, as much of it as fits (FIX451). In a
+			   sorted list what the first name shares with the last,
+			   all names share. */
+			for (p = 0; (p < (int)sizeof(retval) - 1) && pmatch[0][p] &&
+				(pmatch[0][p] == pmatch[i - 1][p]); p++)
 			{
 				retval[p] = pmatch[0][p];
-
-				for (o = 0; o < i; o++)
-				{
-					if (p > strlen(pmatch[o]))
-					{
-						continue;
-					}
-
-					if (retval[p] != pmatch[o][p])
-					{
-						retval[p] = 0;
-						diff = true;
-					}
-				}
-
-				p++;
 			}
+
+			retval[p] = '\0';
 		}
 
 		/* remove list */
