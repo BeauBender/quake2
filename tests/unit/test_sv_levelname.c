@@ -1134,17 +1134,22 @@ t434_load_child(void *arg)
    inside the portal states or one byte before the end: the load is refused
    with a line, no server runs, no file handle is left open and the whole
    save then loads. Uncut (the last row) it loads. Red before: the child
-   ends in FS_Read's fatal error. Mutants: either short read taken; either
-   read reported short; the handle not closed. */
+   ends in FS_Read's fatal error. Mutants: FS_Read for the configstrings;
+   short portal states taken; whole ones refused; the handle not closed. */
 TEST(sv_load_cut_level_file_drops)
 {
 	const off_t strings = sizeof(sv.configstrings);
 	char out[16384], ok[] = "t434ok", cut[] = "t434cut", path[MAX_OSPATH];
+	char comment[SAVE_COMMENT_CHARS];
 	struct stat st;
 	size_t i;
 
+	/* the save writes over a damaged one */
 	t272_write_map("maps/t434lvl.bsp");
+	t273_write_ssv(ok, "t434lvl", NULL, 0, 1);
+	T_EQ_INT(SV_SaveSlotState(ok, comment), SAVE_DAMAGED);
 	t273_run(t434_save_child, NULL, out, sizeof(out));
+	T_EQ_INT(SV_SaveSlotState(ok, comment), SAVE_GOOD);
 
 	sd_path(path, sizeof(path), "save/t434ok/t434lvl.sv2");
 	T_REQUIRE((stat(path, &st) == 0) && (st.st_size > strings));

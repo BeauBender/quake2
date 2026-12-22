@@ -258,17 +258,14 @@ SV_WriteLevelFile(void)
 	Sys_SetWorkDir(workdir);
 }
 
-/* False if the file ends before the configstrings do. */
-static qboolean
+static void
 SV_ReadConfigStrings(fileHandle_t f)
 {
 	int i;
 
-	if (FS_FRead(sv.configstrings, sizeof(sv.configstrings), 1, f) !=
-		sizeof(sv.configstrings))
-	{
-		return false;
-	}
+	/* a file that ends here has no portal states, which
+	   CM_ReadPortalState finds; FS_Read would end the engine */
+	FS_FRead(sv.configstrings, sizeof(sv.configstrings), 1, f);
 
 	/* ensure the configstrings are null terminated */
 	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
@@ -279,8 +276,6 @@ SV_ReadConfigStrings(fileHandle_t f)
 			sv.configstrings[i][sizeof(sv.configstrings[i]) - 1] = '\0';
 		}
 	}
-
-	return true;
 }
 
 void
@@ -302,7 +297,8 @@ SV_ReadLevelFile(void)
 		return;
 	}
 
-	isread = SV_ReadConfigStrings(f) && CM_ReadPortalState(f);
+	SV_ReadConfigStrings(f);
+	isread = CM_ReadPortalState(f);
 	FS_FCloseFile(f);
 
 	/* the level is half loaded: the game ends, not the engine (FIX434) */
