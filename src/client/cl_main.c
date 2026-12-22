@@ -248,7 +248,7 @@ CL_Record_f(void)
 
 	Com_Printf("recording to %s.\n", name);
 
-	if (!FS_CreatePathTry(name))
+	if (!FS_CreatePathTryNamed(name))
 	{
 		Com_Printf("ERROR: couldn't make the directory.\n");
 		return;
