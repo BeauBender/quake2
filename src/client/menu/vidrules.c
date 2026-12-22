@@ -1876,7 +1876,7 @@ static const vidgfx_row_t gfx_rows[] = {
 	{ "r_metalfx_scale",  0,     { "0.5",     "0.5",    "0.75" } },
 	{ "r_rt_denoiser",    0,     { NULL,      "1",      "1" } },
 	/* Performance's 16 is a placeholder: it waits for the timing of TASK354's first acceptance criterion */
-	{ "r_anisotropic",    1,     { "16",      "16",     "16" } },
+	{ "r_anisotropic",    0,     { "16",      "16",     "16" } },
 	{ "r_md5",            1,     { "0",       "1",      "1" } },
 	{ "r_retexturing",    1,     { "0",       "1",      "1" } },
 	{ "r_hdr",            0,     { "0",       "0",      "0" } },

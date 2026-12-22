@@ -151,7 +151,7 @@ if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS=
 	-DM_Menu_OptimizeResult_f=Video_Result -c -o "${tmp:?}/menukey_video.o" src/client/menu/videomenu.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
 	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" "${tmp:?}/menukey_video.o" "${tmp:?}/menukey_scale.c" \
-	src/client/menu/qmenu.c \
+	src/client/menu/qmenu.c src/client/keybind.c src/client/input/keypreset.c src/client/input/padmap.c \
 	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c src/client/input/touch.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test of menu.c does not build"

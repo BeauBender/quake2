@@ -569,7 +569,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **r_anisotropic**: Anisotropic filtering. Possible values are
   dependent on the GPU driver, most of them support `1`, `2`, `4`, `8`
   and `16`. Anisotropic filtering gives a huge improvement to texture
-  quality by a negligible performance impact.
+  quality by a negligible performance impact. Every renderer takes
+  a change without `vid_restart`.
 
 * **r_msaa_samples**: Full scene anti aliasing samples. The number of
   samples depends on the GPU driver, most drivers support at least `2`,
@@ -672,8 +673,12 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   is player-only, as `nextserver` and `nextdemo` are), and a table value
   a server wrote is left out of the save. Video options,
   "preset actions...", "restore my settings" writes them back, reading
-  only the presets' cvars and only numbers, and empties it. The
-  presets, the first item of Video options (Metal renderer only), set:
+  only the presets' cvars and only numbers, and empties it. The first
+  word, `preset=<number>`, is the preset applied last (`0` Performance,
+  `1` Balanced, `2` Quality); it is there alone when a server had written
+  every setting. The presets, the first item of Video options (Metal
+  renderer only, see
+  [Graphics presets](030_configuration.md#graphics-presets)), set:
 
   | | Performance | Balanced | Quality |
   | --- | --- | --- | --- |
@@ -681,14 +686,16 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   | `r_metalfx` | `2` (temporal) | `2` | `2` |
   | `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
   | `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
-  | `r_anisotropic` (restart) | `16` (until timed) | `16` | `16` |
+  | `r_anisotropic` | `16` (until timed) | `16` | `16` |
   | `r_md5` (restart) | `0` | `1` | `1` |
   | `r_retexturing` (restart) | `0` | `1` | `1` |
   | `r_hdr` | `0` | `0` | `0` |
 
-  "Not set": Performance leaves the denoiser as it is. Without ray
-  tracing Balanced and Quality write `r_presentation 0`. The two values
-  marked "until timed" are placeholders until the presets are timed.
+  "(restart)": the renderer takes the setting at a `vid_restart`, the
+  others in the next frames. "Not set": Performance leaves the denoiser
+  as it is. Without ray tracing Balanced and Quality write
+  `r_presentation 0`. The two values marked "until timed" are
+  placeholders until the presets are timed.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
@@ -2385,7 +2392,7 @@ is.
   run, `1` a timed play (a trial, or the play of the player's own
   settings after the probe), `2` the probe (the first, untimed play). The
   console cannot set it. The Metal renderer reads it and changes nothing
-  while it is `0`.
+  while it is `0`. Not saved.
 
 * **optimize_target**: The settings optimizer's target, a frame rate
   (`60`, the default) or a frame time with an `ms` suffix (`12ms`). A
@@ -2431,8 +2438,8 @@ is.
   is filled. To get the defaults back,
   unbind the controller buttons (`unbind` each, or delete their `bind`
   lines from `config.cfg`), set `joy_autobind 1` and connect the
-  controller again. A "restore defaults" entry in the controls menu is
-  planned (TASK337). The iOS touch controls do not count as a
+  controller again. Or choose "presets & defaults" in the controls menu,
+  then "the controller's defaults". The iOS touch controls do not count as a
   controller.
 
 * **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As

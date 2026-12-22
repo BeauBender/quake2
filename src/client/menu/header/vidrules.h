@@ -666,8 +666,10 @@ int Optimize_Choose(int choice);
  * The graphics presets (TASK354): Performance, Balanced and Quality, the
  * first item of the video menu. One table in vidrules.c, a row per cvar
  * and a column per preset, is every value a preset sets; a NULL cell is a
- * cvar that preset leaves alone. restart is 1 for a cvar the renderer
- * reads only at vid_restart.
+ * cvar that preset leaves alone. restart is 1 for a cvar the Metal
+ * renderer, the only one with presets, takes whole only at vid_restart: it
+ * reads it as it starts, or as it loads each model or image. The table for
+ * players in doc/040_cvarlist.md marks the same ones.
  *
  * VidRules_GfxValue: the value preset p writes to row i on this device:
  * where it has no ray tracing (available 0, r_rt_available) the Ray
@@ -679,7 +681,8 @@ int Optimize_Choose(int choice);
  *
  * The player's own values, kept before a preset is first applied, are
  * one string (vid_preset_saved), "<cvar>=<value>" per row, space
- * separated. VidRules_GfxSaveText writes it; VidRules_GfxSavedValue reads
+ * separated, after "preset=<p>", the preset applied last (videomenu.c).
+ * VidRules_GfxSaveText writes the values; VidRules_GfxSavedValue reads
  * row i's value back, 0 when the text holds none for it or holds one that
  * is not a number (a server cannot set the cvar, but the read-back
  * takes numbers only, and only for the table's cvars, all the same).
