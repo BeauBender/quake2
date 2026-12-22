@@ -168,11 +168,11 @@ The fault was real but narrow. A run writes `timedemo`, `r_rt_ab`, `optimize_sta
 `metal_rt_cost`, and no tuning cvar; the renderer writes `r_metalfx` back only where the B side does not cover it
 (`rm_fx_writeback`). None of the five is registered with `CVAR_ARCHIVE`, so with the game's own flags nothing of a trial
 is saved. But `set timedemo 0 a` gives `timedemo` that flag, and then `CL_Shutdown` wrote the run's `timedemo 1` into
-`config.cfg`, so that the next start played every demo as a benchmark.
+`config.cfg`, so the next start would play every demo as a benchmark (read, not run).
 
 | How the game ends or drops | Before | Now |
 | --- | --- | --- |
-| `quit`, `SIGTERM`: `CL_Disconnect` first | a trial that plays is ended by `Optimize_DemoEnd`, before the write; between two plays, or inside the play call, the run was still on in `CL_Shutdown` | put back in `CL_Shutdown` |
+| `quit`, `SIGTERM`: `CL_Disconnect` first | a trial that plays is ended by `Optimize_DemoEnd`, before the write; between two plays the run was still on in `CL_Shutdown`: saved as 1 | put back in `CL_Shutdown` |
 | the window's close, a fatal error: `CL_Shutdown` alone | saved as 1 | put back |
 | `ERR_DROP` while a trial plays | `CL_Drop`, `CL_Disconnect`, `Optimize_DemoEnd`: put back before that write | the same |
 | `ERR_DROP` inside the play call | the next `Optimize_Tick` puts it back, after `CL_Disconnect` has written | the same; the write in `CL_Shutdown` corrects the file |
