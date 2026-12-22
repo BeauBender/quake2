@@ -251,7 +251,9 @@ trap gate_exit EXIT
 # the Metal compiler (xcrun -f metal, the test both checks use),
 # tests/check-ref-metal.sh and tests/check-metal-shim.sh fail rather than
 # skip their builds. A host without it still runs them, each saying that its
-# build is skipped. A value already in the environment is kept.
+# build is skipped (a gate whose GPU traces rays is then red all the same:
+# the light probe below needs that build). A value already in the
+# environment is kept.
 if [ "$(uname -s)" = Darwin ] && command -v xcrun > /dev/null 2>&1 && xcrun -f metal > /dev/null 2>&1; then
 	CHECK_REF_METAL_REQUIRE=${CHECK_REF_METAL_REQUIRE:-1}
 	CHECK_METAL_SHIM_REQUIRE=${CHECK_METAL_SHIM_REQUIRE:-1}

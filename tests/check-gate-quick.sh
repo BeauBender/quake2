@@ -90,7 +90,9 @@
 # no UTC time written, a malformed --since taken, the reader stopped by
 # a bad line, a signal line that leaves out the checks that had failed, and
 # the start and the clock checked by one pattern (a colon in the start gets
-# through to the arithmetic).
+# through to the arithmetic); and for the HDR GPU probe: a GPU that traces
+# rays asks for nothing, or not for the render stage, a question that failed
+# taken for its answer, and the line left out of the record.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to

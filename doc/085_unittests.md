@@ -95,12 +95,17 @@ The fields, in this order:
 - `wall_s`: whole seconds from the gate's clock start (after the host lock
   is granted) to the line.
 - `failed`: the checks that failed. When a fail names no check, the step
-  that failed: `make server game`, `make test`, or `checks` (the scheduler
+  that failed: `make server game`, `make test`, `checks` (the scheduler
   failed without naming a check, for example when it refused its
-  arguments). Empty on a pass. On a signal, the checks that had failed
+  arguments), `HDR GPU probe` (every check passed, but this Mac's GPU traces
+  rays and the probe did not run) or `tests/metal/rt_device.m` (the GPU gave
+  no answer to that question). Empty on a pass. On a signal, the checks that had failed
   before it, if any.
 - `selection`: the selection lines the gate printed (`every check runs:
-  ...`, `harness checks left out ...`, `mutants not run ...`).
+  ...`, `harness checks left out ...`, `mutants not run ...`), and last, on
+  every outcome, whether `tests/metal/rmb_light_probe.m` ran: `test.sh: HDR
+  GPU probe: ran: ...`, `... ran without its render stage: ...` or
+  `... skipped: <why>`. The gate prints that line at its end, too.
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
   them, or `null` when unset.
 - `load_start`, `load_end`: the 1, 5 and 15-minute load averages
