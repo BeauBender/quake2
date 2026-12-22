@@ -155,7 +155,8 @@ SV_SameSaveSlot(const char *a, const char *b)
 }
 
 /* False, with a line, when dst's directory cannot be made (a file is
-   where it goes): nothing has been copied then. */
+   where it goes, or it is new and has a '.' in its name): nothing has been
+   copied then. */
 qboolean
 SV_CopySaveGame(char *src, char *dst)
 {
