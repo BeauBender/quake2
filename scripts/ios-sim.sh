@@ -51,10 +51,10 @@
 #     rectangle's elsewhere; in DIR/app.png every pixel outside the safe
 #     rectangle is black while the rectangle holds the console (not
 #     black; the console has no world to show in the insets); and the
-#     frame's part of it is the
-#     frame q2_0000.tga pixel for pixel, each channel within 8 (a colour
-#     conversion), so a stretched, cropped or shifted present fails (the
-#     smoke data's console is its background alone, scripts/ios/smokepak.py);
+#     frame's part of it is the frame q2_0000.tga pixel for pixel, each
+#     channel within 8 (a colour conversion), so a stretched, cropped or
+#     shifted present fails (the smoke data's console is its background
+#     alone, scripts/ios/smokepak.py);
 #   - the app ended through its own quit path (TASK147): engine.log has
 #     Com_Quit's "shutting down" line and after it the renderer's close
 #     (its metal_stats line); a signal or a crash leaves neither;
@@ -691,23 +691,26 @@ launch)
 	# script asks; noturn: it stays, turnrestart: by a vid_restart, turnstale: its drawable stays,
 	# turnback: the second turn keeps the first one's bottom inset
 	said=
-	while [ -n "$smoke" ] && [ "$said" != quit ]; do
+	while [ -n "$smoke" ]; do
 		sleep 0.1
 		next=$(cat "$c/smoke_next.cfg" 2>/dev/null)
 		[ "$next" != "$said" ] || continue
 		said=$next
-		w=
 		case $next in
 		smoke_landscape) w="8x16 pixels, insets left 0 top 2 right 0 bottom 2" d=8x12 ;;
-		smoke_portrait) w="16x8 pixels, insets left 2 top 0 right 2 bottom 1" d=12x7 ;;
-		quit) ending; kill "$p" ;; # bounded-run: allowed: selftest: the fake app ends the sleep it started
-		esac >> "$c/qconsole.log"
-		[ "$sc$next" != turnbacksmoke_portrait ] || { w="16x8 pixels, insets left 2 top 0 right 2 bottom 2"; d=12x6; }
+		smoke_portrait)
+			w="16x8 pixels, insets left 2 top 0 right 2 bottom 1" d=12x7
+			[ "$sc" != turnback ] || w="16x8 pixels, insets left 2 top 0 right 2 bottom 2" d=12x6 ;;
+		*)
+			ending >> "$c/qconsole.log"
+			kill "$p" # bounded-run: allowed: selftest: the fake app ends the sleep it started
+			break ;;
+		esac
 		[ "$sc" != turnstale ] || d=12x7
 		{
-			[ -z "$w" ] || echo "Orientation: asking for mask 1"
-			[ "$sc" != turnrestart ] || [ -z "$w" ] || echo "----- refresher initialization -----"
-			[ -z "$w" ] || [ "$sc" = noturn ] || printf '%s\n' "ref_metal: safe area: window $w" "Drawable size: $d (live)"
+			echo "Orientation: asking for mask 1"
+			[ "$sc" != turnrestart ] || echo "----- refresher initialization -----"
+			[ "$sc" = noturn ] || printf '%s\n' "ref_metal: safe area: window $w" "Drawable size: $d (live)"
 		} >> "$c/qconsole.log"
 	done
 	wait "$p"
