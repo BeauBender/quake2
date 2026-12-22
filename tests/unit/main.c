@@ -858,6 +858,10 @@ main(int argc, char **argv)
 		t_console_rearm();
 		t_console_reset();
 
+		/* As SV_Init sets it up: a test may have left its own, smaller
+		   buffer there, too small for what SV_Shutdown sends (FIX447). */
+		SZ_Init(&net_message, net_message_buffer, sizeof(net_message_buffer));
+
 		if (YQ2_SETJMP(abortframe))
 		{
 			t_fail(t_current->file, 0, "unexpected Com_Error(ERR_DROP); console:\n%s", t_console());

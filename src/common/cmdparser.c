@@ -1217,7 +1217,6 @@ Cmd_CompleteCommand(const char *partial)
 	cmdalias_t *a;
 	cvar_t *cvar;
 	const char **pmatch;
-	qboolean diff = false;
 
 	len = strlen(partial);
 
@@ -1322,29 +1321,16 @@ Cmd_CompleteCommand(const char *partial)
 				Com_Printf("  %s\n", pmatch[o]);
 			}
 
-			strcpy(retval, "");
-			p = 0;
-
-			while (!diff && p < 256)
+			/* the common part, as much of it as fits (FIX451). In a
+			   sorted list what the first name shares with the last,
+			   all names share. */
+			for (p = 0; (p < (int)sizeof(retval) - 1) && pmatch[0][p] &&
+				(pmatch[0][p] == pmatch[i - 1][p]); p++)
 			{
 				retval[p] = pmatch[0][p];
-
-				for (o = 0; o < i; o++)
-				{
-					if (p > strlen(pmatch[o]))
-					{
-						continue;
-					}
-
-					if (retval[p] != pmatch[o][p])
-					{
-						retval[p] = 0;
-						diff = true;
-					}
-				}
-
-				p++;
 			}
+
+			retval[p] = '\0';
 		}
 
 		/* remove list */
