@@ -799,12 +799,18 @@ c_rhdr() {
 		esac
 		printf '#!/bin/sh\nw="%s"\necho "start ref-metal" >> "$GQ_EVENTS"\n[ -z "$w" ] || echo "$w" > "$GATE_HDR_PROBE"\n' "$_hw" \
 			> "$d/tree/tests/check-ref-metal.sh"
-		rrun GATE_HDR_PROBE="$d/inherited"
+		# (a gate that kept the caller's file would read a whole run there)
+		echo "ran: 1 checks, 0 failed" > "$d/inherited"
+		rrun GATE_HDR_PROBE="$d/inherited" CC="cc -g"
 		_hc="rhdr: the GPU says '$_ha', the check '$_hw'"
 		[ "$rc" -eq "$_hs" ] || { say "$_hc: the gate gave status $rc, not $_hs"; return 1; }
 		[ "$(tail -n 3 "$d/out" | grep -cxF "test.sh: HDR GPU probe: $_hl")" = 1 ] ||
 			{ say "$_hc: the gate's last lines do not hold 'HDR GPU probe: $_hl' once"; return 1; }
 		grep -qF "\"test.sh: HDR GPU probe: $_hl\"" "$rf" || { say "$_hc: the gate's record does not hold 'HDR GPU probe: $_hl'"; return 1; }
+		case $_hs$_ha in 0*) _hf= ;; 1dies | 1maybe) _hf='"tests/metal/rt_device.m"' ;; *) _hf='"HDR GPU probe"' ;; esac
+		grep -qF "\"failed\":[$_hf]," "$rf" || { say "$_hc: the record's failed is not [$_hf]"; return 1; }
+		_hf=$(ls -A "$d/td")
+		[ -z "$_hf" ] || { say "$_hc: left in the temporary directory: $_hf"; return 1; }
 		case $_ha in dies | maybe) [ ! -f "$d/events" ] || { say "$_hc: a check started"; return 1; } ;; esac
 	done << 'EOF'
 compute=1 render=1|skipped: no metallib|1|skipped: no metallib
@@ -818,6 +824,26 @@ real|ran: 9 checks, 0 failed|0|ran: 9 checks, 0 failed
 dies||1|skipped: tests/check-ref-metal.sh recorded nothing
 maybe||1|skipped: tests/check-ref-metal.sh recorded nothing
 EOF
+	# the last row's gate, red before any check starts, twice more: standard
+	# output closed, then a pipe with no reader. perl closes the one read end
+	# before it becomes the gate, so the gate's first write there finds it
+	# closed, whatever the timing; SIGPIPE is at its default. The hooks count
+	# as wired: the warning that they are not would be that first write
+	_hn=1
+	for _ho in closed pipe; do
+		_hn=$((_hn + 1))
+		case $_ho in
+			closed) set -- sh -c 'exec "$@" >&-' gq ;;
+			pipe) set -- perl -e 'pipe(R, W); close(R); open(STDOUT, ">&W"); $SIG{PIPE} = "DEFAULT"; exec { $ARGV[0] } @ARGV' ;;
+		esac
+		rrun CC="cc -g" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=.githooks "$@"
+		_hc="rhdr: a red gate, standard output $_ho"
+		_hf=$(ls -A "$d/td")
+		[ -z "$_hf" ] || { say "$_hc: left in the temporary directory:" $_hf; return 1; }
+		[ "$rc" -eq 1 ] || { say "$_hc: the gate gave status $rc, not 1"; return 1; }
+		[ "$(grep -cF '"test.sh: HDR GPU probe: skipped: tests/check-ref-metal.sh recorded nothing"]' "$rf")" = "$_hn" ] ||
+			{ say "$_hc: no record that holds the probe's line"; return 1; }
+	done
 }
 
 RED_WALL=
