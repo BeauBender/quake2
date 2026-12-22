@@ -34,6 +34,7 @@
  *   edges 0 and the lump's length load, and CM_ClusterPVS and
  *   CM_ClusterPHS answer any other
  *   cluster outside the lump with the no-vis row.
+ * - The lumps of a map may start anywhere in the file (FIX496).
  *
  * =======================================================================
  */

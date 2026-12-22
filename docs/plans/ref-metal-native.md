@@ -1026,7 +1026,8 @@ data, each through a plain function of `rm_pure.c`:
   the stock compiler pads every lump to 4 bytes, and all 109 maps of the
   stock game and the three mission packs pass the check (measured in
   review); the refusal removes misaligned reads of `int` and `float`
-  fields;
+  fields. FIX118 gave the rule to every renderer and FIX496 took it out of
+  all of them: the records are read at any address;
 - the counts the loaders size arrays by within `files.h`'s limits (nodes,
   planes, vertices, edges, surfedges, leaf faces, leafs, faces, texinfos,
   models; lighting and visibility bytes), so `Mod_LoadNodes`' arrays of
