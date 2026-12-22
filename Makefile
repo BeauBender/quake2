@@ -2169,6 +2169,11 @@ $(TESTDIR)/tests/unit/test_rm_md5load.o: src/client/refresh/metal/rm_md5.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 
+# test_savegame.c loads the stock game module, the one that ships
+TEST_GAME = $(BINDIR)/baseq2/game.$(if $(filter Darwin,$(YQ2_OSTYPE)),dylib,so)
+$(TESTDIR)/tests/unit/test_savegame.o: TEST_CFLAGS += -DTEST_GAME='"$(TEST_GAME)"'
+test: $(TEST_GAME)
+
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
