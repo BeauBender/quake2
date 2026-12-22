@@ -819,6 +819,9 @@ c_status() {
 	ev 2 "waiting busy" "a display and cpu job did not wait for the display"
 	job 3 timing
 	ev 3 "waiting behind" "a timing job did not wait behind the display and cpu job"
+	# the holder records its command's pid once it has started it, and no
+	# event says so: waited for, and judged by the --status below (FIX422)
+	"$LH" child "${cd:?}"/state/h.* "$_kid" "$BOUND"
 	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
 	{
 		sed -n 1p "${cd:?}/st" | grep -Eq "^held token=[0-9a-f]{16} needs=display pid=${pids[1]} child=$_kid since=[0-9]+ label=\$" &&
@@ -953,7 +956,9 @@ cases() (
 # when FILE's lock is free, 1 when it is held; "fill FIFO" writes to FIFO
 # (which this file holds open) until it is full, "drain FIFO" reads it
 # empty; "gap DIR SEQ BOUND" waits (kqueue on DIR, at most BOUND s between
-# its changes) until DIR/seq says SEQ and DIR/q.SEQ is not there; "sig MODE
+# its changes) until DIR/seq says SEQ and DIR/q.SEQ is not there; "child
+# FILE PID BOUND" waits the same way until the holder file FILE names the
+# command PID; "sig MODE
 # cmd..." execs cmd with one signal ignored, default or blocked (MODE
 # ign-NAME, dfl-NAME or block-NAME, NAME one of the table's in either
 # case; none for no change); "show NAME" says whether NAME is ignored (ign)
@@ -1048,6 +1053,20 @@ int main(int argc, char **argv) {
 			if (fd >= 0) close(fd);
 			s[n > 0 ? n : 0] = '\0';
 			if (strcmp(s, want) == 0 && faccessat(d, q, F_OK, 0) != 0) return 0;
+			if (kevent(kq, NULL, 0, &ke, 1, &ts) <= 0) return 1;
+		}
+	}
+	if (argc == 5 && strcmp(argv[1], "child") == 0) {
+		ts.tv_sec = atoi(argv[4]);
+		ts.tv_nsec = 0;
+		if ((fd = open(argv[2], O_RDONLY)) < 0 || (kq = kqueue()) < 0) return 70;
+		EV_SET(&ke, fd, EVFILT_VNODE, EV_ADD | EV_CLEAR, NOTE_WRITE, 0, NULL);
+		if (kevent(kq, &ke, 1, NULL, 0, NULL) < 0) return 70;
+		snprintf(want, sizeof(want), "\n%s\n", argv[3]);
+		for (;;) {
+			n = pread(fd, buf, sizeof(buf) - 1, 0);
+			buf[n > 0 ? n : 0] = '\0';
+			if (strstr(buf, want) != NULL) return 0;
 			if (kevent(kq, NULL, 0, &ke, 1, &ts) <= 0) return 1;
 		}
 	}
