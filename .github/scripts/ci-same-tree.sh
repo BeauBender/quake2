@@ -18,8 +18,10 @@
 #      ahead counts once that lane has landed as it was;
 #   2. the push run of the commit before concluded success. When it was
 #      cancelled or has not ended (a newer push cancels it), 1 and 2 must
-#      hold for that commit too, and so on back. Any other result, and no
-#      run at all, runs the suite.
+#      hold for that commit too, and so on back. A later attempt of a run
+#      is not walked past that way, since an earlier attempt ended without
+#      success. Any other result, more than one push run, and no run at all
+#      run the suite.
 # Exit 1 (run the suite) for everything else, a bad argument, an API or
 # parse error and a timeout included. Either way it prints one line that
 # says why.
@@ -191,11 +193,13 @@ while :; do
 	was=$(commit_of "$before") || exit 1
 	tested "${now% *}" "${was% *}" || run_suite "$at: $why"
 	state=$(api "repos/{owner}/{repo}/actions/workflows/$wf/runs?event=push&branch=$branch&head_sha=$before&per_page=100" \
-		'.workflow_runs[]? | "\(.event) \(.head_branch) \(.head_sha) \(.status) \(.conclusion)"' \
+		'.workflow_runs[]? | "\(.event) \(.head_branch) \(.head_sha) \(.status) \(.conclusion) \(.run_attempt)"' \
 		"the lookup of the push run of $before") || exit 1
+	# one line for one run: a * below would match across two
+	[[ $state != *$'\n'* ]] || state='more than one push run'
 	case $state in
-	"push $branch $before completed success") break ;;
-	"push $branch $before completed cancelled" | "push $branch $before "*" null") ;; # its change must be tested too
+	"push $branch $before completed success "*) break ;;
+	"push $branch $before completed cancelled 1" | "push $branch $before "*" null 1") ;; # its change must be tested too
 	*) run_suite "the push run of $before, the commit before $at, did not pass" ;;
 	esac
 	at=$before now=$was

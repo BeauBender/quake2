@@ -172,7 +172,7 @@ jq -n --arg t1 "$t1" --arg t2 "$t2" --arg lane "$lane1" --arg ahead "$ahead1" '
 		repository: {full_name: "o/r"}, head_repository: {full_name: "o/r"}, head_branch: $b, head_sha: $h, created_at: "2026-12-21T02:00:00Z"};
 	{all: {workflow_runs: [run(7; $t1; "lane"; $lane), run(8; $t2; "ahead"; $ahead)]}}' > "$tmp/good/runs.json"
 jq -n --arg c2 "$c2" --arg c3 "$c3" --arg c4 "$c4" --arg c5 "$c5" --arg c6 "$c6" '[$c2, $c3, $c4, $c5, $c6]
-	| map({key: ., value: {workflow_runs: [{event: "push", head_branch: "main", head_sha: ., status: "completed", conclusion: "success"}]}})
+	| map({key: ., value: {workflow_runs: [{event: "push", head_branch: "main", head_sha: ., status: "completed", conclusion: "success", run_attempt: 1}]}})
 	| from_entries' > "$tmp/good/pushes.json"
 jq -n '{jobs: [{name: "same_tree", conclusion: "skipped"}, {name: "full_suite_passed", conclusion: "success"}]} | {"7": ., "8": .}' > "$tmp/good/jobs.json"
 jq -n --arg m7 "$m7" --arg m8 "$m8" '{"7": $m7, "8": $m8} | map_values({artifacts: [{name: "other"}, {name: "quake2-macos-\(.)"}]})' > "$tmp/good/artifacts.json"
@@ -210,6 +210,7 @@ one_same()
 	local base="tested its change against tree" red="the commit before $c1, did not pass"
 	local run='.all.workflow_runs[0]' job='.["7"].jobs' made='.["7"].artifacts' pull='.lane[0]' push=".[\"$c2\"].workflow_runs"
 	local stop="$push[0].conclusion = \"cancelled\"" go="$push[0] |= (.status = \"in_progress\" | .conclusion = null)"
+	local again="$push[0].run_attempt = 2"
 	local no8='del(.all.workflow_runs[1])'
 	case $1 in
 	same) same_case "$1" 0 "passed job full_suite_passed on every change since $c2," ;;
@@ -257,6 +258,11 @@ one_same()
 	before-going) same_case "$1" 0 "on every change since $c3," pushes "$go" ;;
 	before-stopped-new) same_case "$1" 1 "$c2: $none" pushes "$stop" runs "$no8" ;;
 	before-going-new) same_case "$1" 1 "$c2: $none" pushes "$go" runs "$no8" ;;
+	# a later attempt: an earlier one ended without success
+	before-stopped-again) same_case "$1" 1 "$red" pushes "$stop | $again" ;;
+	before-going-again) same_case "$1" 1 "$red" pushes "$go | $again" ;;
+	# two push runs, the second unfinished: no one line of the answer decides
+	before-twice-going) same_case "$1" 1 "$red" pushes "$push += [$push[0] | .status = \"in_progress\" | .conclusion = null] | $push[0].conclusion = \"failure\"" ;;
 	before-stopped-stacked) same_case "$1" 1 "$c2: run 8 $base $t9," pushes "$stop" commits ".[\"$m8\"].parents[0].sha = \"$part\"" ;;
 	second-before-failed) same_case "$1" 1 "the commit before $c2, did not pass" pushes "$stop | .[\"$c3\"].workflow_runs[0].conclusion = \"failure\"" ;;
 	# every commit has one tree and the one run, and no push run ended well
@@ -289,6 +295,7 @@ for c in same tree-differs no-runs run-failed run-going run-of-push fork fork-go
 	opened-later opened-same bad-time bad-lane fourth-run fifth-run \
 	stacked base-own-head base-has-part merge-differs no-artifact two-artifacts artifact-twice \
 	before-failed before-none before-twice before-stopped before-going before-stopped-new before-going-new \
+	before-stopped-again before-going-again before-twice-going \
 	before-stopped-stacked second-before-failed long-walk bad-sha bad-workflow bad-branch \
 	gone-c1 gone-c2 gone-merge gone-base no-parent gone-runs gone-pushes gone-jobs gone-pulls gone-artifacts \
 	text-commits text-runs text-pushes text-jobs text-pulls text-artifacts \
@@ -340,9 +347,12 @@ if [ "$fails" -eq 0 ]; then
 	mutant same merge-differs '[ "${got% *}" != "$1" ]' false
 	mutant same two-artifacts '! is_sha "$merge"' 'merge=${merge%% *}; false'
 	mutant same before-failed '*) run_suite "the push run' '*) : "the push run'
-	mutant same before-none '	case $state in' '	case ${state:-push $branch $before completed success} in'
-	mutant same before-stopped-new '"push $branch $before completed success") break' '"push $branch $before completed "[sc]*) break'
-	mutant same before-going-new '"push $branch $before completed success") break' '*" success" | *" null") break'
+	mutant same before-none '	case $state in' '	case ${state:-push $branch $before completed success 1} in'
+	mutant same before-stopped-new '"push $branch $before completed success "*) break' '"push $branch $before completed "[sc]*) break'
+	mutant same before-going-new '"push $branch $before completed success "*) break' '*" success "* | *" null 1") break'
+	mutant same before-stopped-again '"push $branch $before completed cancelled 1"' '"push $branch $before completed cancelled "*'
+	mutant same before-going-again '"push $branch $before "*" null 1")' '"push $branch $before "*" null "*)'
+	mutant same before-twice-going '!= *$'"'\\n'"'* ]]' '!= *"success "*$'"'\\n'"'* ]]'
 	mutant same second-before-failed '	at=$before now=$was' '	break'
 	mutant same text-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 fi

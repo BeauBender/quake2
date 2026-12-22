@@ -49,7 +49,8 @@ runner.
    on `main`. The job starts at the pushed commit and then reads the push run
    of the commit before. If that run passed, a skip by this rule included, the
    macOS jobs are skipped. If it was cancelled or has not ended, that commit
-   must have been tested in the same way, and so on back. Anything else runs
+   must have been tested in the same way, and so on back, but only on the run's
+   first attempt: a later one means that an earlier one ended without success. Anything else runs
    them all: a push run that failed or does not exist, a change that no run
    tested, an error, or more than 4 runs to look at. The job makes at most 31
    API calls, and 9 for the usual push.
