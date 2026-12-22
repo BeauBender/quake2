@@ -40,7 +40,10 @@ Not taken:
 - **A finger that is held.** When the state changes, a finger on one of the two is let go: the pad sends the release of
   what it pressed, so a `+` command bound there ends, and the finger must lift before it presses again. A finger
   anywhere else is held on.
-- **A menu, the console or a message** has its own zones, as before.
+- **A menu, the console or a message** has its own zones, as before. A finger where the game has the inventory, the help
+  computer or a weapon button taps the menu ([TASK358](TASK358.md)), unless a control of the menus' pad is there. The
+  list opening or closing behind the menu takes neither a tap nor a held control away, and a finger that is on one of
+  those buttons as a menu opens taps nothing (`touch_tap_where_the_game_has_the_added_buttons`).
 - **Death** clears the bit, so the two are the weapon buttons again.
 - **A mod.** The client draws the inventory by the same bit, so a mod that sets it gets the list and `^` and `v`
   together. A menu that a mod draws as a layout (bit 1) leaves the two as they are. Both commands go to the game as

@@ -63,12 +63,9 @@ Nothing was added to bind it silently: a start cannot tell a key that was never 
 ## The inventory by touch
 
 A tap opens it and a second tap closes it: `inven` is a toggle in the game (`Cmd_Inven_f`, `src/game/g_cmds.c`). With it
-open, a touch player can use the item that is selected (the use button, `invuse`) but cannot move the selection:
-`invprev` and `invnext` are on the d-pad's left and right, which no zone of the game presses and the first start does
-not bind. The gap, for a card of its own: with the inventory open, touch needs a way to move the selection one item
-back or on (`invprev`, `invnext`), and those two keys need a first-start binding
-([#1501](https://github.com/BeauBender/quake2/issues/1501), [TASK364](TASK364.md)). Until then the use button uses
-whatever item the game has selected, which the player can see in the open inventory but not change.
+open, the use button uses the item that is selected (`invuse`). This card alone gave touch no way to move the selection:
+`invprev` and `invnext` are on the d-pad's left and right, which none of its zones presses and its first start does not
+bind. [TASK364](TASK364.md), which lands with it, closes that gap.
 
 ## Tests
 
@@ -106,7 +103,7 @@ that `scripts/ios-sim.sh run` created finished its first boot. Three, on both in
 Duo), stayed in the system's data migration ("AddressBookLegacy.migrator") to the limit of 240, 300 and 900 seconds. A
 fourth went on after the process of that migration was ended by hand, reported "Data Migration Failed", and then the app
 printed nothing in 240 seconds, so that run says nothing about the app. What the card asks for on the simulator is still
-to be shown there.
+to be shown there, with the script that [TASK364](TASK364.md) describes.
 
 What was run instead: a throwaway macOS build of this change with the input probe (`-DYQ2_INPUT_PROBE`) in which
 `Touch_Supported` says yes, the first start's bindings are compiled in and the probe's finger goes to the engine's own

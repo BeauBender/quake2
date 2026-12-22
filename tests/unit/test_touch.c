@@ -3273,7 +3273,7 @@ TEST(touch_portrait_every_size_keeps_the_zones_inside_apart_and_off_the_middle)
 					}
 
 					/* the third row starts below the strip, also where the two are not above one another */
-					if (!(T.layout.zone[TZ_USE].y >= safe.y + T.layout.zone[TZ_MENU].h - 0.01f))
+					if (!(fminf(T.layout.zone[TZ_USE].y, T.layout.zone[TZ_PREVWEAP].y) >= safe.y + T.layout.zone[TZ_MENU].h - 0.01f))
 					{
 						why = "the third row of buttons reaches into the strip";
 					}
@@ -3464,6 +3464,73 @@ TEST(touch_tap_is_none_when_the_finger_was_let_go_meanwhile)
 	Touch_SetMode(&T, 1);
 	Touch_SetPage(&T, 1);
 	T_EQ_INT(tap_lift(TAP_ID, x, y), 1);
+}
+
+/*
+ * The inventory, the help computer and the two weapon buttons are the
+ * game's (TASK359, TASK364): a menu hides them, and a finger where one of
+ * them is taps the menu, unless the menus' pad has a control there. The
+ * inventory opening or closing behind the menu takes no tap and no held
+ * control away. In the game the finger is the button's, and no tap when a
+ * menu opens under it.
+ */
+TEST(touch_tap_where_the_game_has_the_added_buttons)
+{
+	static const int added[] = { TZ_INVEN, TZ_HELP, TZ_PREVWEAP, TZ_NEXTWEAP };
+	int f, k, swap, open, i, z, taps = 0;
+
+	for (f = 0; f < NFORMS + NPORTRAIT; f++)
+	{
+		for (k = 0; k < NSCALES; k++)
+		{
+			for (swap = 0; swap < 2; swap++)
+			{
+				for (open = 0; open < 2; open++)
+				{
+					t_setup(f_safe(f_form(f)), scales[k], swap);
+					Touch_SetInven(&T, open);
+					Touch_SetPage(&T, 1);
+
+					for (i = 0; i < (int)(sizeof(added) / sizeof(added[0])); i++)
+					{
+						const float x = cx(added[i]), y = cy(added[i]);
+						int axes[TOUCH_NUM_AXES], control = 0;
+						uint32_t btn, was;
+
+						for (z = TZ_CONSOLE; z < TZ_ALL; z++)
+						{
+							const touch_rect_t r = T.layout.zone[z];
+
+							control |= x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+						}
+
+						Touch_SetMode(&T, 1);
+						Touch_Down(&T, TAP_ID, x, y);
+						t_out(axes, &was);
+						T_EQ_INT(was != 0, control);
+						Touch_SetInven(&T, !open);
+						Touch_SetInven(&T, open);
+						t_out(axes, &btn);
+						T_EQ_INT((int)btn, (int)was);
+						T_EQ_INT(tap_lift(TAP_ID, x, y), !control);
+						taps += !control;
+
+						Touch_SetMode(&T, 0);
+						Touch_Down(&T, TAP_ID, x, y);
+						t_out(axes, &btn);
+						T_CHECK(btn != 0);
+						T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
+						Touch_Down(&T, TAP_ID, x, y);
+						Touch_SetMode(&T, 1);
+						T_CHECK(p_rests());
+						T_EQ_INT(tap_lift(TAP_ID, x, y), 0);
+					}
+				}
+			}
+		}
+	}
+
+	T_CHECK(taps > 0);
 }
 
 TEST(touch_tap_works_with_the_switch_off_and_not_while_hidden)
