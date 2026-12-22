@@ -78,9 +78,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   directory. `0` writes none, `1` (the default) buffers it, `2` writes
   each line at once, and `3` does so and appends to the file of the
   last run instead of starting it again. Archived. A server cannot set
-  it: a line from a server is refused, since the file grows without a
-  bound. The player can set it from the console, the configuration file
-  or the command line.
+  it: a line from a server is refused, and so is `rcon` in a game hosted
+  from the client, since the file grows without a bound. The player can
+  set it from the console, the configuration file or the command line.
 
 * **log_stats**: If set to `1`, the number of entities, lights and
   particles and the time of each frame are written to `stats.log` in the
@@ -236,7 +236,11 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   directory) is refused as well: the filesystem mounts containers only
   from there, and a case-folding volume resolves more than one spelling
   to the same file (the KELVIN SIGN for the 'k' in 'pak0.pak'), which the
-  extension rules cannot see. '..' or ':' inside filenames and '/' or '.'
+  extension rules cannot see. A name whose first directory begins with
+  'save' (any case) or holds a byte outside ASCII is refused, since a
+  savegame is loaded as the player's own, and so is a name with a ';', a
+  quote or a control character, since a map's name goes into a command
+  when it is started from the menu. '..' or ':' inside filenames and '/' or '.'
   at the beginning of filenames to prevent downloading files into
   arbitrary directories.
 
@@ -814,9 +818,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **gl3_libgl**: The OpenGL library the renderer opens, a path or a name
   the system finds. When it cannot be opened the cvar is emptied and the
   system's own library is used, as with the empty string (the default).
-  Archived. A server cannot set it: a line from a server is refused,
-  since opening a library runs its code. The player can set it from the
-  console, the configuration file or the command line.
+  Archived. A server cannot set it: a line from a server is refused, and
+  so is `rcon` in a game hosted from the client, since opening a library
+  runs its code. The player can set it from the console, the
+  configuration file or the command line.
 
 * **gl3_overbrightbits**: Enables overbright bits, brightness scaling of
   lightmaps and models. Higher values make shadows less dark. Similar
