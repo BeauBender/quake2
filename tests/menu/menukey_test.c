@@ -1076,6 +1076,12 @@ test_tap_from_before(void)
 	M_Keydown(K_ESCAPE);
 	CHECK(M_GetActiveMenu() == &s_main && !FingerUp(1) && M_GetActiveMenu() == &s_main);
 
+	/* left for the page below, where an item is at the same place */
+	M_Menu_Options_f();
+	FingerDown(1, x, y);
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &s_main && !FingerUp(1) && M_GetActiveMenu() == &s_main);
+
 	/* closed and opened again */
 	FingerDown(1, x, y);
 	M_ForceMenuOff();

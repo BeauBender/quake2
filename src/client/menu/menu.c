@@ -84,7 +84,7 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
-static unsigned m_pagenumber;	/* counts the changes of the page, see M_PageNumber */
+static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left */
 
 static menupopup_s m_popup;
 
@@ -130,8 +130,6 @@ void
 M_ForceMenuOff(void)
 {
 	int i;
-
-	m_pagenumber++;
 
 	for (i = m_menudepth - 1; i >= 0; i--)
 	{
