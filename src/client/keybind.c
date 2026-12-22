@@ -127,22 +127,68 @@ Key_ClearForPlayer(int keynum)
 const char *
 Key_PlayerBinding(int keynum)
 {
-	return "";
+	if ((keynum < 0) || (keynum >= K_LAST) || !keybindplayer[keynum])
+	{
+		return "";
+	}
+
+	return keybindplayer[keynum];
 }
 
+/* Key_SetBody, where a NULL binding empties the slot: Key_Event tells a
+   key never bound (NULL) from one bound to nothing. */
+static void
+Key_CopyBody(char **slot, const char *binding)
+{
+	if (binding)
+	{
+		Key_SetBody(slot, binding);
+	}
+	else if (*slot)
+	{
+		Z_Free(*slot);
+		*slot = NULL;
+	}
+}
+
+/* Copies the three slots of a key into saved, freeing what it held; a key
+   outside the tables is saved as never bound. */
 void
 Key_SaveBinding(int keynum, keysaved_t *saved)
 {
+	if ((keynum < 0) || (keynum >= K_LAST))
+	{
+		Key_FreeSaved(saved);
+		return;
+	}
+
+	Key_CopyBody(&saved->inuse, keybindings[keynum]);
+	Key_CopyBody(&saved->player, keybindplayer[keynum]);
+	saved->server = keybindserver[keynum];
 }
 
+/* Puts the three slots back as Key_SaveBinding copied them, the owner too:
+   a server's binding is the server's again, and what config.cfg saves is
+   the player's text of then. The caller refuses server text. */
 void
 Key_RestoreBinding(int keynum, const keysaved_t *saved)
 {
+	if ((keynum < 0) || (keynum >= K_LAST))
+	{
+		return;
+	}
+
+	Key_CopyBody(&keybindings[keynum], saved->inuse);
+	Key_CopyBody(&keybindplayer[keynum], saved->player);
+	keybindserver[keynum] = saved->server;
 }
 
 void
 Key_FreeSaved(keysaved_t *saved)
 {
+	Key_CopyBody(&saved->inuse, NULL);
+	Key_CopyBody(&saved->player, NULL);
+	saved->server = false;
 }
 
 /* Queues text from key's binding, as the server's if a server wrote it;
@@ -255,7 +301,9 @@ Key_FreeBindings(void)
  *   with a config.cfg binds nothing and a bound key is never replaced;
  * PADDEF_AUTOBIND, the autobind (Key_PadDefaultsFill): the player left
  *   the key unbound and the server does not own it now; have_config is
- *   not read.
+ *   not read;
+ * PADDEF_RESTORE, the player's "restore defaults" (KeyPreset_Apply): every
+ *   key given, whoever bound it; have_config is not read.
  *
  * Who calls it keeps its own trigger: when it runs, and what else it does.
  */
@@ -286,7 +334,8 @@ Key_PadDefaultsWrite(const int *keys, int nkeys, paddef_rule_t rule, qboolean ha
 		}
 		else
 		{
-			want = (!keybindplayer[k] || !keybindplayer[k][0]) && !keybindserver[k];
+			want = rule == PADDEF_RESTORE ||
+				((!keybindplayer[k] || !keybindplayer[k][0]) && !keybindserver[k]);
 		}
 
 		if (want)
