@@ -815,10 +815,12 @@ A menu item can also be tapped. That opens it, moves a slider one step
 towards the finger, or puts a list on its next choice (after the last the
 first), and makes a text field the current one. A tap beside the items does
 nothing, and neither does a finger that moves more than 10 points before it
-lifts, or that was down before the page was. While a key is waited for in
-the controls menus a tap ends the wait and binds nothing. When a saved game
-is about to be deleted, a tap on it is yes and one anywhere else is no. The
-rows of a menu are small on a phone; `r_menuscale` makes them larger.
+lifts, or that was down before the page was. While a message box is up a tap
+closes it and does nothing else, and a finger that was down when it opened
+or went does nothing. While a key is waited for in the controls menus a tap
+ends the wait and binds nothing. When a saved game is about to be deleted, a
+tap on it is yes and one anywhere else is no. The rows of a menu are small
+on a phone; `r_menuscale` makes them larger.
 
 The size and the side of the controls are the "touch size" and "left-handed"
 items of the controller page of the controls menu. Elsewhere `in_touch` does

@@ -84,7 +84,7 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
-static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left */
+static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, and each server found */
 
 static menupopup_s m_popup;
 
@@ -4772,6 +4772,13 @@ M_AddToServerList(netadr_t adr, char *info)
 	Q_strlcpy(local_server_netadr_strings[m_num_servers], s,
 			sizeof(local_server_netadr_strings[m_num_servers]));
 	m_num_servers++;
+
+	/* a row that did nothing now joins it, which ends the game; under a
+	   message box a press closes the box, whatever the row */
+	if (!Menu_PopupActive(&m_popup))
+	{
+		m_pagenumber++;
+	}
 }
 
 static void
@@ -7531,12 +7538,15 @@ M_Tap(float x, float y)
 /*
  * A number that is another one when what a tap means may have changed since
  * a finger went down (Touch_SetPage): a menu opened or closed, another page
- * of saved games, a question about one, a wait for a key.
+ * of saved games, a question about one, a wait for a key, a message box
+ * opened or ended (by its time too, which nothing else tells), a server
+ * found. The two counts only go up, so their sum never comes back.
  */
 unsigned
 M_PageNumber(void)
 {
-	return m_pagenumber * 4 + (menukeyitem_delete ? 2 : 0) + (menukeyitem_bind ? 1 : 0);
+	return (m_pagenumber + m_popup.opened) * 8 + (Menu_PopupActive(&m_popup) ? 4 : 0) +
+		(menukeyitem_delete ? 2 : 0) + (menukeyitem_bind ? 1 : 0);
 }
 
 /*

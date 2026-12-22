@@ -2,7 +2,7 @@
 
 Until now a finger in a menu worked only the d-pad, OK and Back drawn over it; one on an item did nothing.
 A tap on an item is now a press at that place, the press a pinch already is on visionOS
-([TASK335](TASK335.md)). `S` below is `third_party/SDL3/src`.
+([TASK175](TASK175.md)). `S` below is `third_party/SDL3/src`.
 
 ## The way of a tap
 
@@ -27,12 +27,24 @@ SDL gives a lifted finger the coordinates of its last motion (`S/events/SDL_touc
 | what happens while it is down | how |
 |---|---|
 | a menu opens over the game, or the last one closes | `Touch_SetMode` lets every finger go |
-| another menu, the next page of saved games, the delete question, a wait for a key | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
+| another menu, the next page of saved games, the delete question, a wait for a key, a message box that opens or ends, a server found | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
 | the safe rectangle moves or changes its size | `Touch_SetLayout`: the picture moved under the finger |
 | the controls are hidden (a controller is connected) | `Touch_SetShown` lets every finger go |
-| the console or a message is up when it lifts | `IN_TouchTapped`: a menu only |
+| the console or a chat message is up when it lifts | `IN_TouchTapped`: a menu only |
 
 A finger that was down before is not taken up again: it has to lift first.
+
+**A message box** ends by its time, with no key and no new page. On the save page the row behind it writes a saved
+game with no question, so a finger that went down on the box and lifted after it would have overwritten one.
+`M_PageNumber` counts the boxes opened and holds whether one is up.
+
+**A server found** makes a row of the server list live that did nothing before, and joining one ends the game that
+runs. It is counted unless a box is up, where a tap closes the box whatever the row.
+
+**Looked at and left**, since a press there loses nothing of the player's: a list shows one value and never opens, and
+no page with items scrolls; a field in edit keeps its text; the rows of the upscale pages that go live or grey open a
+page or fetch the model, and "cancel" turns into "back" when a run ends; the video menu, built again after "reset" or a
+change, holds settings only.
 
 ## What a tap does
 
@@ -43,6 +55,7 @@ A finger that was down before is not taken up again: it has to lift first.
 | a list | the next choice, after the last the first; it shows one value, so there is no side to tap |
 | a text field | it becomes the current item, and the on-screen keyboard comes as it does with the pad |
 | no item | nothing |
+| anything, while a message box is up | the box closes, and nothing else happens |
 | the saved game about to be deleted | yes; anywhere else is no |
 | a screen that waits for a key | the wait ends, nothing is bound |
 | the d-pad, OK, Back, the console button | what they did; never the item under them |
@@ -89,11 +102,21 @@ neighbours do.
   different insets. The test repeats the steps of `IN_TouchTapped`, since `sdl3.c` cannot be linked there.
 - `tests/check-input-sites.sh`, rule 9, holds those steps in `sdl3.c` by its text: 54 mutants refused, 13 of them new.
 
-Mutants, each built in a scratch copy and run with the `touch_tap_*` tests and `menukey_test`: 14 of `touch.c`, all
-killed. They are the distance (exactly 10 points too far, not looked at, across alone, down alone, a way that is no
-number taken as short, measured from the last place), a tap in the game, a place that is no number, and a press kept
-by a reset, a moved safe rectangle, a new page and a lift, the new page letting go of the held controls too, and the
-page not remembered.
+The message box and the server found came later, `test_tap_message_box` and `test_tap_server_found`: on the sources of
+775f3b192 `1251 checks, 42 failed`, with the fix `1251 checks, 0 failed`.
+
+Mutants, each built in a scratch copy and run with the `touch_tap_*` tests and `menukey_test`: 36, all killed.
+
+- `touch.c`, 20. The distance: exactly 10 points too far, not looked at, across alone, down alone, a way that is no
+  number taken as short, measured from the last place. A tap in the game, on a control, by a second finger on a held
+  one, on hidden controls; a place that is no number; x and y exchanged; any finger's press; presses that fill the
+  room of the controls. A press kept by a reset, a moved safe rectangle, a new page and a lift; the new page letting go
+  of the held controls too; the page not remembered.
+- `menu.c`, 11. The waiting key gets the button; a tap outside the menus; the place kept, or the last button's place
+  used; Enter on the current item; yes to the delete question anywhere; no other page after one left, one opened, the
+  next saved games, the delete question, the wait for a key.
+- The message box, 5 (`menukey_test` alone): not counted at all, its openings not counted, its end not counted; a
+  server found not counted, or counted under the box.
 
 ## What was not run
 

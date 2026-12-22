@@ -180,6 +180,7 @@ typedef struct
 {
 	const char *string;
 	int endtime;
+	unsigned opened;	/* how often one was opened */
 } menupopup_s;
 
 void Menu_DrawTextBox(int x, int y, int width, int lines);

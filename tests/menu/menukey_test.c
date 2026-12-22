@@ -10,6 +10,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <strings.h>
 
 #include "src/client/menu/menu.c"
 #include "src/client/input/header/touch.h"
@@ -82,6 +83,8 @@ int FS_Read(void *b, int n, fileHandle_t f) { (void)f; memcpy(b, fake_comment, n
 int Com_ServerState(void) { return 1; }
 const char *FS_Gamedir(void) { return "gd"; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
+int Q_stricmp(const char *a, const char *b) { return strcasecmp(a, b); }
+char *NET_AdrToString(netadr_t a) { static char s[16]; snprintf(s, sizeof(s), "adr%d", a.ip[3]); return s; }
 int Q_strlcpy(char *d, const char *s, int n) { return snprintf(d, n, "%s", s); }
 
 void
@@ -1129,6 +1132,99 @@ test_tap_from_before(void)
 	M_ForceMenuOff();
 }
 
+/*
+ * A message box takes the next press, whatever it is on. A finger that was
+ * down before the box opened or ended is for neither: on the save page the
+ * row behind the box writes a saved game, with no question.
+ */
+static void
+test_tap_message_box(void)
+{
+	menuframework_s *const m = &s_savegame_menu;
+	float x, y;
+
+	for (int g = 0; g < NGLASSES; g++)
+	{
+		const int before = failed;
+
+		OnGlass(&glasses[g]);
+		M_Menu_SaveGame_f();
+		ItemAt(m, 6, &x, &y);
+		command[0] = '\0';
+
+		/* it ends by its time under the finger */
+		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+		FingerDown(1, x, y);
+		cls.realtime += 2001;
+		CHECK(!Menu_PopupActive(&m_popup) && !FingerUp(1) && !command[0] && M_GetActiveMenu() == m);
+
+		/* by a key */
+		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+		FingerDown(1, x, y);
+		M_Keydown(K_ENTER);
+		CHECK(!Menu_PopupActive(&m_popup) && !FingerUp(1) && !command[0] && M_GetActiveMenu() == m);
+
+		/* it opens under the finger, and stays */
+		m->cursor = 1;
+		FingerDown(1, x, y);
+		M_Keydown(K_ENTER);
+		CHECK(Menu_PopupActive(&m_popup) && !FingerUp(1) && Menu_PopupActive(&m_popup) && !command[0]);
+
+		/* another one in its place */
+		FingerDown(1, x, y);
+		Menu_StartPopup(&m_popup, "another", 2000);
+		CHECK(!FingerUp(1) && Menu_PopupActive(&m_popup));
+		cls.realtime += 2001;
+
+		/* it opened and ended, and nobody asked for the page meanwhile */
+		FingerDown(1, x, y);
+		M_Keydown(K_ENTER);
+		cls.realtime += 2001;
+		CHECK(!Menu_PopupActive(&m_popup) && !FingerUp(1) && !command[0] && M_GetActiveMenu() == m);
+
+		/* a tap while it is up closes it and no more, and the next one is the row's */
+		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+		CHECK(TapItem(m, 6) && !Menu_PopupActive(&m_popup) && !command[0] && m->cursor == 1 && M_GetActiveMenu() == m);
+		CHECK(TapItem(m, 6) && !strcmp(command, "save save5\n") && !M_GetActiveMenu());
+
+		if (failed != before)
+		{
+			printf("on: %s\n", glass->name);
+		}
+	}
+}
+
+/* a row of the server list that gets its server while a finger is on it: joining one ends the game that runs */
+static void
+test_tap_server_found(void)
+{
+	netadr_t adr = {0};
+	float x, y;
+
+	OnGlass(&glasses[0]);
+	command[0] = '\0';
+
+	/* during the search: a tap closes the box, an answer or not */
+	M_Menu_JoinServer_f();
+	ItemAt(&s_joinserver_menu, 3, &x, &y);
+	CHECK(Menu_PopupActive(&m_popup));
+	FingerDown(1, x, y);
+	M_AddToServerList(adr, "a server");
+	CHECK(FingerUp(1) && !Menu_PopupActive(&m_popup) && !command[0] && M_GetActiveMenu() == &s_joinserver_menu);
+	M_ForceMenuOff();
+
+	M_Menu_JoinServer_f();
+	cls.realtime += 2001;
+	FingerDown(1, x, y);
+	M_AddToServerList(adr, "a server");
+	CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == &s_joinserver_menu);
+
+	/* the same answer again changes nothing */
+	FingerDown(1, x, y);
+	M_AddToServerList(adr, "a server");
+	CHECK(FingerUp(1) && !strcmp(command, "connect adr0\n") && !M_GetActiveMenu());
+}
+
 /* two fingers: a tap beside a held control, and two taps, of which one opens a page */
 static void
 test_tap_two_fingers(void)
@@ -1182,6 +1278,8 @@ test_taps(void)
 	test_tap_greyed();
 	test_tap_no_items();
 	test_tap_from_before();
+	test_tap_message_box();
+	test_tap_server_found();
 	test_tap_two_fingers();
 	viddef = was;
 
