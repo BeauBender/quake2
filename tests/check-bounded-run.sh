@@ -2632,7 +2632,10 @@ sv_lockkeep() {
 	[ "$2" != stderr ] || _pe=$_pd/err
 	_pc=
 	case $2 in hand | awk) _pc='. "$2/scripts/bench/core/common.sh"; . "$2/scripts/bench/core/lock.sh"; bench_lock_record "$PPID" hand; ' ;; esac
-	env PATH="$W/keepshim:$PATH" KEEP_DIR="$_pd" KEEP_MODE="$2" TMPDIR="$_pd/tmp" BENCH_STATE="$_pd/state" BENCH_BOUNDED_TAP="$_pd/fifo" sh -c 'sh "$@"; echo "lock-shell-exit $?"' \
+	# SIGPIPE is set to its default, whatever this check's caller left it at:
+	# where it is ignored, the note-in-shell mutant's failed write ends nothing
+	python3 -I -c 'import os, signal, sys; signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+		env PATH="$W/keepshim:$PATH" KEEP_DIR="$_pd" KEEP_MODE="$2" TMPDIR="$_pd/tmp" BENCH_STATE="$_pd/state" BENCH_BOUNDED_TAP="$_pd/fifo" sh -c 'sh "$@"; echo "lock-shell-exit $?"' \
 		sh "$1/scripts/bench/bench.sh" lock run lp -- sh -c "$_pc"'echo "command pid=$$ ppid=$PPID" >> "$0"; read x < "$1"; echo command-ended >> "$0"' "$_pd/fifo" "$_pd/hold" "$1" \
 		< /dev/null >&3 2> "$_pe" 3>&- 4>&- 5>&- 6<&- 7>&- 8>&- &
 	_pp=$!
@@ -2776,9 +2779,11 @@ for _lm in \
 	if sv_stage "$W/stage-$_lmn" "$_lmf" "${_lmr%%^*}" "${_lmr#*^}"; then
 		sv_lockkeep "$W/stage-$_lmn" "$_lmc"
 		# a release that reads the record twice and then ends may still hold
-		# the lock when lock status is asked; the next line is then its exit
+		# the lock when lock status is asked, on a slow host: the next line
+		# is then its exit, or, where the mutant's own lock status misreads
+		# the record too (unlisted-empty), the record is not named
 		case $lp_why in
-		"the lock was freed while"* | "the lock was not kept, with its record named"*) echo "$me: mutant $_lmn: refused by lock keep $_lmc ($lp_why)" ;;
+		"the lock was freed while"* | "the lock is held, but lock status does not name the record"* | "the lock was not kept, with its record named"*) echo "$me: mutant $_lmn: refused by lock keep $_lmc ($lp_why)" ;;
 		*)
 			echo "$me: FAIL: mutant $_lmn passed the lock keep $_lmc case: ${lp_why:-held}"
 			fails="$fails $_lmn"
