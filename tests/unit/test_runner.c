@@ -78,3 +78,16 @@ TEST(runner_expect_exit_signalled)
 	T_EQ_INT(added, 1);
 	T_CHECK(strstr(out, "died by a signal") != NULL);
 }
+
+/* Each test starts with net_message as SV_Init sets it up, whatever an
+   earlier test pointed it at (FIX447): with the 64 bytes test_download.c
+   leaves there, the final message of a server that ends in an error did not
+   fit, and Com_Error ended the engine with "recursive error after". Red
+   before in the whole suite, and in any selection with a test that sets
+   net_message. Mutant: the SZ_Init in the runner's loop removed. */
+TEST(runner_starts_with_the_engines_net_message)
+{
+	T_CHECK(net_message.data == net_message_buffer);
+	T_EQ_INT(net_message.maxsize, MAX_MSGLEN);
+	T_EQ_INT(net_message.cursize, 0);
+}
