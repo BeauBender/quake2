@@ -217,6 +217,7 @@ static int ig_ran, ig_char;
 static const char *ig_typed;
 
 static void IgOnly_f(void) { ig_ran++; }
+static void IgBind_f(void) { Key_SetBinding('g', Cmd_Argv(1)); }   /* "bind", which cl_keyboard.c has */
 
 static void
 ig_key(int key)
@@ -274,13 +275,14 @@ ig_setup(void)
 	if (!Cmd_Exists("t_ig_load"))
 	{
 		Cmd_AddCommand("t_ig_load", IgLoad_f);
-		Cmd_AddPlayerCommand("t_ig_only", IgOnly_f);
+		Cmd_AddCommand("t_ig_bind", IgBind_f);
+		Cmd_AddPlayerCommand("t_ig_only", IgOnly_f, "t_ig_only: refused.\n");
 	}
 
 	Cvar_Get("t_ig_menu", "0", CVAR_ARCHIVE);
 	Cvar_Get("t_ig_carried", "0", CVAR_ARCHIVE);
 	Cvar_Get("t_ig_after", "0", CVAR_ARCHIVE);
-	ig_line(false, "unbind g; alias t_ig_alias; set t_ig_menu 0; set t_ig_carried 0; set t_ig_after 0\n");
+	ig_line(false, "t_ig_bind; alias t_ig_alias; set t_ig_menu 0; set t_ig_carried 0; set t_ig_after 0\n");
 }
 
 TEST(ingate_a_key_during_a_servers_line_is_the_players)
@@ -324,9 +326,7 @@ TEST(ingate_a_key_during_a_servers_line_leaves_the_servers_text)
 	/* a binding of a server's */
 	ig_setup();
 	ig_does = IG_BINDING;
-	ig_line(true, "bind g t_ig_only\n");
-	Key_SetBinding('g', "t_ig_load");   /* the player's own first */
-	ig_line(true, "bind g t_ig_only\n");
+	ig_line(true, "t_ig_bind t_ig_only\n");
 	ig_line(true, "t_ig_load\n");
 	T_EQ_INT(ig_ran, 0);
 	Key_ClearForPlayer('g');
@@ -357,5 +357,5 @@ TEST(ingate_a_key_during_a_servers_line_leaves_the_servers_text)
 	T_EQ_INT(ig_ran, 1);
 	ig_line(true, "t_ig_only\n");
 	T_EQ_INT(ig_ran, 1);
-	ig_line(false, "unbind g; alias t_ig_alias\n");
+	ig_line(false, "t_ig_bind; alias t_ig_alias\n");
 }

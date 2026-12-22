@@ -419,6 +419,18 @@ void Cbuf_ResetSource(void);
 /* called by Com_Error before its teardown: the error ends the line, */
 /* and the next line is the player's unless it holds the server's bytes. */
 
+typedef struct
+{
+	byte source;
+	int depth;
+} cbufline_t;
+
+cbufline_t Cbuf_BeginKey(void);
+void Cbuf_EndKey(cbufline_t line);
+
+/* around what a key of the player's does (IN_KeyEvent): it is the */
+/* player's, and outside every line, also while a server's line runs. */
+
 qboolean Cmd_ExecutingLine(void);
 
 /* true while Cmd_ExecuteString runs a line; a cvar write outside */

@@ -272,6 +272,34 @@ Cbuf_ResetSource(void)
 }
 
 /*
+ * What the player does with a key is the player's, whatever line runs
+ * then: the client reads the keyboard inside a server's "precache"
+ * (CL_RegisterSounds), and a key runs in no line of anyone's (FIX457).
+ * The text of a binding that a server wrote is queued as the server's
+ * still (Key_AddBindingText). Between the two calls no line runs, so a
+ * cvar that a menu only carries along keeps its owner (Cvar_NoteWriter).
+ * The line that runs has its own source back after Cbuf_EndKey. An error
+ * in between ends that line too, and Cbuf_ResetSource has set both.
+ */
+cbufline_t
+Cbuf_BeginKey(void)
+{
+	const cbufline_t line = {cbuf_source, cmd_line_depth};
+
+	cbuf_source = CBUF_PLAYER;
+	cmd_line_depth = 0;
+
+	return line;
+}
+
+void
+Cbuf_EndKey(cbufline_t line)
+{
+	cbuf_source = line.source;
+	cmd_line_depth = line.depth;
+}
+
+/*
  * True while Cmd_ExecuteString runs a line, from the buffer, EXEC_NOW
  * or any other caller (FIX158). A cvar write outside every line is the
  * engine's own: no text wrote the value, so it neither makes the value
