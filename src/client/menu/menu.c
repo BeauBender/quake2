@@ -6829,11 +6829,14 @@ PlayerConfig_MenuClose(menuframework_s *m)
 
 		Com_sprintf(skin, sizeof(skin), "%s/%s", mdl, img);
 
-		/* The names are those of files, which a server can send. One
-		   that a line reads as more than a name, with a '$' or a blank,
-		   counts as a server's, whoever picked it (FIX454). */
+		/* The names are those of files, which a server can send. The
+		   value counts as a server's, whoever picked it, if the model's
+		   name is no single word to a line, or if the image's holds a
+		   '$' or a line break. A blank in the image's name does not
+		   matter: the model's name and the '/' stand before it, so what
+		   follows it is never a line's first word (FIX454). */
 		Cvar_SetBack("skin", skin, s_player_skin_by_server ||
-			strpbrk(skin, "$ ") || !Cmd_NameIsWord(mdl));
+			!Cmd_NameIsWord(mdl) || strpbrk(img, "$\n\r"));
 	}
 
 	PlayerModelFree();          // free player skins, models and directories

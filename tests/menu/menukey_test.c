@@ -788,12 +788,14 @@ test_text_written_back(void)
 		M_ForceMenuOff();
 	}
 
-	/* the names of a model and a skin are those of files, which a server can send: one with a '$' or a blank in it,
-	   or a model whose name is no single word to a line, is a server's */
+	/* the names of a model and a skin are those of files, which a server can send: a model whose name is no single
+	   word to a line, or a skin's image with a '$' or a line break in its name, is a server's. A blank in the
+	   image's name is not: the model's name and the '/' are before it, so it starts no command */
 	static const struct { char mdl[16], img[16]; const char *who; } skins[] = {
-		{ "male", "gr-unt_1", "player" }, { "male", "$t", "server" }, { "male", "a$t", "server" },
-		{ "male", "a t", "server" }, { "$t", "grunt", "server" }, { "a t", "grunt", "server" },
-		{ "a\tt", "grunt", "server" }, { "a\xc3\xa9t", "grunt", "server" }, { "male", "a\xc3\xa9t", "player" },
+		{ "male", "gr-unt_1", "player" }, { "male", "agent smith", "player" }, { "male", "a\xc3\xa9t", "player" },
+		{ "male", "$t", "server" }, { "male", "a$t", "server" }, { "male", "a\nt", "server" },
+		{ "male", "a\rt", "server" }, { "$t", "grunt", "server" }, { "a$t", "grunt", "server" },
+		{ "a t", "grunt", "server" }, { "a\tt", "grunt", "server" }, { "a\xc3\xa9t", "grunt", "server" },
 	};
 
 	for (size_t i = 0; i < sizeof(skins) / sizeof(skins[0]); i++)
