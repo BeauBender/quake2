@@ -1037,8 +1037,9 @@ TryRefused(void)
 
 	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
-		if (s_try.chosen[i] && (strcmp(ScreenNow(i).value, s_try.want[i]) ||
-			(other && !s_try.chosen[VIDSCREEN_RENDERER])))
+		/* a mode or fullscreen that ran and was not chosen counts too: another renderer may not take it */
+		if ((s_try.chosen[i] || i != VIDSCREEN_RENDERER) && (strcmp(ScreenNow(i).value, s_try.want[i]) ||
+			(other && s_try.chosen[i] && !s_try.chosen[VIDSCREEN_RENDERER])))
 		{
 			Q_strlcat(labels, va("\n%s", items[i]->name), sizeof(labels));
 		}

@@ -1550,8 +1550,9 @@ TEST(try_the_time_starts_with_the_question)
    and the box names what was not taken */
 TEST(try_what_fails_is_put_back_and_said)
 {
-	/* what fails, what is chosen, the restarts it takes, and the labels said, as a mask */
-	static const struct { const char *with; float at; const char *refused, *instead; int mask, restarts, said; } cases[] = {
+	/* what fails, what is chosen, the restarts it takes, the labels said, as a mask, and the old fullscreen if not 0 */
+	static const struct { const char *with; float at; const char *refused, *instead; int mask, restarts, said;
+		const char *full; } cases[] = {
 		{ "vid_renderer", 0, NULL, NULL, 1, 1, 1 },
 		{ "vid_renderer", 0, NULL, NULL, 3, 2, 1 },
 		{ "r_mode", 7, NULL, NULL, 2, 2, 2 },
@@ -1559,11 +1560,18 @@ TEST(try_what_fails_is_put_back_and_said)
 		{ NULL, 0, "r_mode", "4", 2, 2, 2 },
 		{ NULL, 0, "r_mode", "4", 7, 2, 2 },
 		{ NULL, 0, "vid_fullscreen", "0", 4, 1, 4 },
+		/* the renderer alone is chosen, and it does not take what ran before */
+		{ NULL, 0, "r_mode", "4", 1, 2, 2 },
+		{ NULL, 0, "vid_fullscreen", "0", 1, 2, 4, "1" },
 	};
 
 	for (int c = 0; c < (int)ARRLEN(cases); c++)
 	{
+		const char *const old = cases[c].full ? "metal 6 1 " : GS_OLD;
+
+		gs_full = cases[c].full ? cases[c].full : "0";
 		gs_move(cases[c].mask);
+		gs_full = "0";
 		gs_step("brightness", 1);   /* it waits too, and is no part of it */
 		gs_fails = cases[c].with ? ((cases[c].mask & 1) ? "soft" : "metal") : NULL;
 		gs_fails_with = cases[c].with;
@@ -1574,8 +1582,8 @@ TEST(try_what_fails_is_put_back_and_said)
 		gs_frame();
 		T_CHECK(!gs_asks());
 		T_EQ_INT(gs_restarts, cases[c].restarts);
-		T_EQ_STR(gs_screen(false), GS_OLD);
-		T_EQ_STR(gs_screen(true), GS_OLD);
+		T_EQ_STR(gs_screen(false), old);
+		T_EQ_STR(gs_screen(true), old);
 		T_EQ_STR(vid_loaded_renderer, "metal");
 		T_EQ_STR(Cvar_VariableString("vid_gamma"), "1.100000");
 		for (int i = 0; i < 3; i++)
