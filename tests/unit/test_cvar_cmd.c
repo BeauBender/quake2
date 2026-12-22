@@ -145,6 +145,72 @@ TEST(cvar_noset)
 	T_CONSOLE_HAS("usage: set <variable> <value> [u / s]");
 }
 
+/* The four-argument "set" of a latched cvar (FIX103): the value waits in
+   the latch as the three-argument form's does, the flag is added and
+   CVAR_LATCH stays. Mutant: the latch branch of Cvar_Set_f removed. */
+TEST(cvar_set_flag_keeps_latch)
+{
+	static const char *const forms[] = {"a", "u", "s"};
+	static const int bits[] = {CVAR_ARCHIVE, CVAR_USERINFO, CVAR_SERVERINFO};
+	cvar_t *v;
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		v = Cvar_Get(va("t_setlatch%d", i), "d", CVAR_LATCH);
+		T_REQUIRE(v != NULL);
+
+		/* a server runs: a latched write waits for the next game */
+		Com_SetServerState(1);
+		run(va("set t_setlatch%d v %s\n", i, forms[i]));
+		Com_SetServerState(0);
+
+		T_EQ_STR(v->string, "d");
+		T_EQ_STR(v->latched_string, "v");
+		T_EQ_INT(v->flags, CVAR_LATCH | bits[i]);
+		T_CONSOLE_HAS("will be changed for next game.");
+
+		Cvar_GetLatchedVars();
+		T_EQ_STR(v->string, "v");
+		v->flags = CVAR_LATCH;  /* later tests print the info strings */
+	}
+}
+
+/* The four-argument "set" makes the three-argument form's info check
+   (FIX103), and a refused value changes neither the value nor the flags.
+   Mutants: the check removed; the cvar's own flags left out of it (the
+   info cvar). */
+TEST(cvar_set_flag_checks_info_value)
+{
+	static const char *const bad[] = {"a\\b", "a;b"};
+	cvar_t *plain = Cvar_Get("t_setinfo", "ok", CVAR_ARCHIVE);
+	cvar_t *info = Cvar_Get("t_setinfop", "ok", CVAR_SERVERINFO);
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		run(va("set t_setinfo \"%s\" u\n", bad[i]));
+		T_CONSOLE_HAS("invalid info cvar value");
+		run(va("set t_setinfo \"%s\" s\n", bad[i]));
+		T_CONSOLE_HAS("invalid info cvar value");
+		T_EQ_STR(plain->string, "ok");
+		T_EQ_INT(plain->flags, CVAR_ARCHIVE);
+
+		/* "a" asks for no info flag, but the cvar has one */
+		run(va("set t_setinfop \"%s\" a\n", bad[i]));
+		T_CONSOLE_HAS("invalid info cvar value");
+		T_EQ_STR(info->string, "ok");
+		T_EQ_INT(info->flags, CVAR_SERVERINFO);
+	}
+
+	run("set t_setinfo fine u\n");
+	T_EQ_STR(plain->string, "fine");
+	T_CHECK(plain->flags & CVAR_USERINFO);
+
+	plain->flags = 0;
+	info->flags = 0;
+}
+
 TEST(cvar_noset_registration_order)
 {
 	cvar_t *v;

@@ -223,9 +223,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   directory) is refused as well: the filesystem mounts containers only
   from there, and a case-folding volume resolves more than one spelling
   to the same file (the KELVIN SIGN for the 'k' in 'pak0.pak'), which the
-  extension rules cannot see. '..' or ':' inside filenames and '/' or '.'
-  at the beginning of filenames to prevent downloading files into
-  arbitrary directories.
+  extension rules cannot see. A name under `save/` (any case) is refused,
+  so that a server cannot put a savegame into a slot. So is a name whose
+  first directory holds a byte outside ASCII, since a case-folding volume
+  opens `save` by such a spelling too: a mod that has such a directory at
+  its top must be installed by hand. '..' or ':' inside filenames and '/',
+  '\' or '.' at the beginning of filenames to prevent downloading files
+  into arbitrary directories.
 
 * **cl_r1q2_lightstyle**: Since the first release Yamagi Quake II used
   the R1Q2 colors for the dynamic lights of rockets. Set to `0` to get
