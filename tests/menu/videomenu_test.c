@@ -30,7 +30,7 @@
 #include "src/client/menu/header/qmenu.h"
 #include "src/client/menu/header/vidrules.h"
 #include "src/client/menu/header/optsearch.h"
-#include "src/client/refresh/metal/common/rm_fx_reader.h"
+#include "src/client/refresh/metal/common/rm_fx_fallback.h"
 
 /* ---- stubs the two files link against ---- */
 

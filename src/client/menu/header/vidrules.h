@@ -686,7 +686,7 @@ int Optimize_Choose(int choice);
  * published yet): where VidRules_PresentationMode refuses the preset's
  * presentation it is stock (capability is the only limit, decision
  * 0014), and r_metalfx is the scaler the GPU runs for the preset's
- * (rm_fx_fallback of common/rm_fx_reader.h, the renderer's own), so the
+ * (common/rm_fx_fallback.h, the renderer's own fallback), so the
  * renderer writes nothing back and the preset keeps matching (FIX439).
  * VidRules_GfxMatch: the preset whose every value the
  * cvars hold (values[i] is row i's cvar as a string; numbers compared

@@ -97,6 +97,7 @@ root=${1:-.}
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_ab_value.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_ao_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_dn_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
+#allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_fx_fallback.h | the Metal renderer's own fallback to a scaler the GPU has, so that a preset sets the mode that runs (FIX439)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_fx_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_pres_table.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
 #allow src/client/sound/ogg.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share

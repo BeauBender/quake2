@@ -18,7 +18,6 @@
  * =======================================================================
  *
  * The one reader of r_metalfx (FIX247, as TASK260 did for r_rt_denoiser),
- * and the one fallback to a mode the GPU has (FIX439),
  * the value ref_metal (rm_metalfx.c: rm_fx_mode_of) and the client's video
  * menu (src/client/menu/vidrules.c: VidRules_ScalerIndex) both turn into a
  * scaler mode: below 1 and a value that is not finite off (0), then the
@@ -48,31 +47,6 @@ rm_fx_read(float v)
 	}
 
 	return (v >= (float)RM_FX_READ_MAX) ? RM_FX_READ_MAX : (int)v;
-}
-
-/*
- * The best mode at or below m that the GPU has: has is r_metalfx_modes,
- * bit 1 << mode. 0 (off) when it has none, or for an m that is no mode.
- * rm_metalfx.c (rm_fx_supported) runs it, the menu's presets ask for it
- * (VidRules_GfxValue).
- */
-static inline int
-rm_fx_fallback(int m, unsigned has)
-{
-	if ((m < 0) || (m > RM_FX_READ_MAX))
-	{
-		return 0;
-	}
-
-	for (; m > 0; m--)
-	{
-		if (has & (1u << m))
-		{
-			return m;
-		}
-	}
-
-	return 0;
 }
 
 #endif

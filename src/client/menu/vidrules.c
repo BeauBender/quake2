@@ -22,6 +22,7 @@
 #include "../refresh/metal/common/rm_ab_value.h"
 #include "../refresh/metal/common/rm_ao_reader.h"
 #include "../refresh/metal/common/rm_dn_reader.h"
+#include "../refresh/metal/common/rm_fx_fallback.h"
 #include "../refresh/metal/common/rm_fx_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
 
