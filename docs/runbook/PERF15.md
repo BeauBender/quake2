@@ -33,8 +33,8 @@ show that the failure of attempt 1 was chance: it can be the image or its Xcode.
 The image's default is Xcode 16.4. With it the build stops at `VTSuperResolutionScalerConfiguration` in
 `src/client/cl_upscale_vt.m`, a class of the macOS 26 SDK (run 51105158628). The step `Xcode`, right after the
 checkout of each macOS job, runs `.github/scripts/macos-xcode.sh`. On macOS 15 it sets `DEVELOPER_DIR` to
-Xcode 26.3 for the later steps, or fails with one line that names the missing Xcode and those the image has. On
-any other image it chooses nothing. On both it prints the image, the Xcode and the SDK, and fails when it cannot read the
+Xcode 26.3 for the later steps, or fails with one line that names the missing Xcode and those the image has (run
+51156325746 shows both). On any other image it chooses nothing. On both it prints the image, the Xcode and the SDK, and fails when it cannot read the
 Xcode or the SDK.
 
 To move it forward when the image drops 26.3:
@@ -50,6 +50,15 @@ GitHub ends the image itself: deprecation from 2 August 2027, no support after 2
 in which jobs on the image fail, so the label moves before that date. The next second image is then a new label in the
 three `runs-on:` lines and in `RUNS` of `tests/check-ci-map.sh` and `tests/check-ci-parity.sh`, and a new `15.*)` in the script.
 
+## The sed on macos-15
+
+When the text of an `a\`, `i\` or `c\` ends the script with no newline, as `$(...)` leaves it, the `sed` of macOS 15
+joins it to the next line; later ones do not. So the eleven mutants that `check-card-acceptance.sh` made with `addline`
+were broken YAML in run 51124942905, attempt 2, and the check failed on five, refused for another reason than their own.
+`addline` now ends the script with a comment: with a stand-in for that `sed` the old check gives the log's five errors
+and the new one none. In `tests/`, `scripts/` and `.github/` only `check-include-edges.sh` (five `1i\`) and the
+self-test of `scripts/pins.sh` (one `a\`) have more such texts; the checks that run them passed on `macos-15`.
+
 ## An even attempt proves less
 
 A check can leave a part out because of macOS 15 or its Xcode and still end ok, so a real defect can be red on attempt 1
@@ -64,9 +73,9 @@ and green on attempt 2:
   `invariants_macos (fast)` on an odd attempt.** After a pass on an even one, re-run that job alone. The job's label or
   the `image:` line of its step `Xcode` shows on which image a pass ran, not the attempt number, because a re-run carries
   passed jobs over with the new number.
-- **No Metal compiler:** three checks then leave a build out. The image has the compiler for Xcode 26.3: in
-  run 51124942905, attempt 2, `fast` printed both of its texts of the last column. After a move to another Xcode, look for
-  them in the log again:
+- **No Metal compiler:** three checks then leave a build out. The image has the compiler for Xcode 26.3:
+  `fast` (run 51124942905, attempt 2) and `fast2` (run 51153277858) printed the texts of the last column. After a move to
+  another Xcode, look for them in the log again:
 
   | Check | Group | Left out | Built |
   | --- | --- | --- | --- |
@@ -75,8 +84,12 @@ and green on attempt 2:
   | `check-macos-app.sh` | `fast2` | `(b) skipped: no Metal compiler` | `shader library: yes` |
 
 - **An SDK before 27.0:** `check-tvos.sh` and `check-visionos.sh` (`fast2`) print "does not declare
-  kCGImageSourceAllowableTypes" and hold the type check alone; `check-image-decoder.sh` (`fast`) tests that one alone too.
-  This is no difference between the images: `macos-latest` has Xcode 26.6 with the 26.5 SDKs.
+  kCGImageSourceAllowableTypes" and hold the type check alone; `check-image-decoder.sh` (`fast`) tests that one alone too,
+  with no such line. This is no difference between the images: `macos-latest` has Xcode 26.6 with the 26.5 SDKs, and
+  its `fast2` prints those lines too.
+
+The logs of the five jobs on `macos-15`, compared with their passes on `macos-latest` in run 51091851929, show no other
+part left out.
 
 ## What was measured
 
@@ -93,47 +106,44 @@ the API, each attempt of a job counted by itself):
 Five jobs that a newer push cancelled while they waited are left out. GitHub's status page had no incident about runners,
 but each of 37 jobs looked at, of both days and one of them on `macos-15`, has GitHub's own note: "Due to capacity
 constraints, jobs targeting macOS arm64 runners may experience longer queue times." #1543 was held up with nothing wrong
-in it: in its run 51091851929 the job `fast2` was cancelled without a machine 11 times in a row, attempts 1 to 11, from
-15:10 to 19:41 UTC on 2026-12-22.
+in it: in its run 51091851929 the job `fast2` was cancelled without a machine 12 times in a row, attempts 1 to 12, from
+15:10 to 20:10 UTC on 2026-12-22. Attempt 13 got one at 20:11 and passed.
 
-Jobs that asked for `macos-15` on a throwaway branch in the same hours, all of them (UTC; a job with
+Jobs that asked for `macos-15` on three throwaway branches that day, all of them (UTC; a job with
 no start had no machine and no step):
 
 | Run | Job | Xcode | Queued | Started | Ended |
 | --- | --- | --- | --- | --- | --- |
 | 51105158628 | build | 16.4 | 16:08:32 | 16:13:39 | 16:14:14 failed: the class above |
-| 51108419022 | `harness` | 26.3 | 16:22:36 | 16:27:40 | 17:00:09 passed, every check and every mutant |
+| 51108419022 | `harness` | 26.3 | 16:22:36 | 16:27:40 | 17:00:09 [passed](https://github.com/BeauBender/quake2/actions/runs/51108419022/job/157821946453), every check and every mutant |
 | 51108419022 | `fast2` | 26.3 | 16:22:36 | none | 16:45:22 cancelled |
-| 51124942905 | build, static modules, unit tests, coverage | 26.3 | 17:36:15 | 17:37:30 | 17:38:59 passed |
+| 51124942905 | build, static modules, unit tests, coverage | 26.3 | 17:36:15 | 17:37:30 | 17:38:59 [passed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157880112083) |
 | 51124942905 | `fast` | 26.3 | 17:38:59 | none | 18:02:39 cancelled |
 | 51124942905 | `ios` | 26.3 | 17:38:59 | none | 18:07:05 cancelled |
 | 51124942905 | `fast2` | 26.3 | 17:38:59 | none | 18:18:02 cancelled |
 | 51124942905, attempt 2 | `ios` | 26.3 | 18:44:58 | 18:57:53 | 19:11:09 [passed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157932305245), with its mutants |
-| 51124942905, attempt 2 | `fast` | 26.3 | 18:44:58 | 19:07:55 | 19:32:04 [failed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157932305812): one check of 76, below |
+| 51124942905, attempt 2 | `fast` | 26.3 | 18:44:58 | 19:07:55 | 19:32:04 [failed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157932305812): one check of 76, "The sed on macos-15" |
 | 51124942905, attempt 2 | `fast2` | 26.3 | 18:44:58 | none | 19:34:15 cancelled by hand |
+| 51153277858 | `fast2` | 26.3 | 19:47:36 | 20:19:28 | 20:33:51 [passed](https://github.com/BeauBender/quake2/actions/runs/51153277858/job/157979138776) |
+| 51153277858 | `fast` | 26.3 | 19:47:36 | none | 20:28:01 cancelled |
+| 51156325746 | the script of the step `Xcode`, then `make -j3` | 16.4, then 26.3 | 20:02:06 | 20:22:16 | 20:23:00 [passed](https://github.com/BeauBender/quake2/actions/runs/51156325746/job/157989727903) |
+| 51153277858, attempt 2 | `fast` | 26.3 | 20:34:50 | none yet | waiting at 20:51 |
 
-So `macos-15` was short of machines too: five of these ten jobs got none. The other five got one in hours when the
-`fast2` of #1543 got none on `macos-latest`. These are too few jobs for a rate, and they do not show that one image is
-less busy than the other.
+So `macos-15` was short of machines too: of the thirteen jobs above the last row, six got none. Five of the other
+seven got one in hours when the `fast2` of #1543 got none on `macos-latest`. These are too few jobs for a rate, and they
+do not show that one image is less busy than the other.
 
 ## What is open or not shown
 
-- **Open: `fast` has not passed on `macos-15` yet.** 75 of its 76 checks did. `check-card-acceptance.sh` failed for the
-  sake of the image's `sed`: when the text of an `i` command ends the script with no newline, the `sed` of macOS 15 joins
-  it to the next line, and later ones do not. So the eleven mutants made with `addline` were broken YAML and were refused
-  for another reason than their own; the log names only the five of `wf_mutant`, because `wmutant`, which makes the other
-  six, accepts any refusal. The check is mended here (`addline`), and a stand-in for that `sed` gives the log's five
-  errors with the old check and none with the new one; on `macos-15` itself the new one has not run.
-- **Open: `fast2` has not been shown to pass on `macos-15` with Xcode 26.3.** The first re-run that gets a machine shows
-  it. If it fails there for the image's sake, it goes back to `macos-latest` alone, with the reason here.
-- Other `sed` texts of that kind. What to look for: an `a\`, `i\` or `c\` whose text is the last thing in the script, as
-  `$(...)` leaves it. In `tests/`, `scripts/` and `.github/` only `check-include-edges.sh` (five `1i\`) and the self-test
-  of `scripts/pins.sh` (one `a\`) have more of them; the checks that run them passed on `macos-15`.
+- **Open: `fast` has not passed on `macos-15` yet:** 75 of its 76 checks did, and the 76th, mended since, waits for a
+  machine in run 51153277858, attempt 2.
 - That a re-run finds a machine. Both images can be short at once, as they were on 2026-12-22, and an idle image today
   says nothing about tomorrow.
-- A re-run of `macos.yml` itself on `macos-15`: the probes were a workflow of their own, with `DEVELOPER_DIR` set for
-  the whole run, and without the packaging steps of the build job. The first attempt 2 shows it, in the lines of its
-  step `Xcode`.
+- An even attempt of `macos.yml` itself: none has run with these lines. The probes were a workflow of their own. The last
+  two commits, b48a92d39 and bcca58a51, had the final `macos-xcode.sh` and a `macos.yml` that differs from the final one
+  in the comment above `jobs:` alone; build, `harness` and `ios` passed on commits before the step existed. After the
+  step itself only `make -j3` has run: the checks had `DEVELOPER_DIR` set for the whole run. The packaging steps of the
+  build job have not run on `macos-15`. The first attempt 2 shows the rest, in the lines of its step `Xcode`.
 
 ## Tests
 
