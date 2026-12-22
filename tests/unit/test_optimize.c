@@ -55,6 +55,7 @@ Play(const char *demo)
 	snprintf(played, sizeof(played), "%s", demo);
 	if (err_in_play)
 	{
+		Cbuf_ResetSource();   /* as Com_Error: the error ends the line that runs */
 		longjmp(err_jump, 1);
 	}
 	if (drop_in_play)
@@ -1346,47 +1347,38 @@ void CL_WriteConfiguration(void);
 /* how a run ends */
 enum { END_RESULT, END_CANCEL, END_RESET, END_ERROR, END_QUIT, END_NUM };
 
-static char cfg_ref[65536];   /* the lines config.cfg may hold */
+static char cfg_ref[65536];   /* what config.cfg may hold */
 
-static char *
+static const char *
 CfgRead(void)
 {
 	static char text[65536];
 	FILE *f = fopen(va("%s/config.cfg", FS_Gamedir()), "r");
 
-	T_CHECK(f != NULL);
-	text[f ? fread(text, 1, sizeof(text) - 1, f) : 0] = '\0';
-	if (f)
-	{
-		fclose(f);
-	}
+	T_REQUIRE(f != NULL);
+	text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
+	fclose(f);
 	return text;
 }
 
-/* each line of a is in b, else it is printed */
-static void
-CfgLines(int line, const char *when, const char *a, const char *b)
-{
-	char l[1024];
-
-	for (; *a; a += strlen(l))
-	{
-		snprintf(l, sizeof(l), "%.*s", (int)strcspn(a, "\n") + 1, a);
-		if (!strstr(b, l))
-		{
-			t_fail(__FILE__, line, "config.cfg, %s, %s: %s", when, (b == cfg_ref) ? "has" : "has not", l);
-		}
-	}
-}
-
-/* config.cfg as the engine wrote it last is cfg_ref */
+/* config.cfg as the engine wrote it last is cfg_ref; each line that differs is printed */
 static void
 CfgCheck(int line, const char *when)
 {
 	const char *text = CfgRead();
+	char l[1024];
 
-	CfgLines(line, when, text, cfg_ref);
-	CfgLines(line, when, cfg_ref, text);
+	for (int d = 0; d < 2; d++)
+	{
+		for (const char *a = d ? cfg_ref : text; *a; a += strlen(l))
+		{
+			snprintf(l, sizeof(l), "%.*s", (int)strcspn(a, "\n") + 1, a);
+			if (!strstr(d ? text : cfg_ref, l))
+			{
+				t_fail(__FILE__, line, "config.cfg, %s, %s: %s", when, d ? "has not" : "has", l);
+			}
+		}
+	}
 }
 
 static void
@@ -1394,14 +1386,14 @@ CfgPlay(const char *demo)
 {
 	if (stub_client_connected())
 	{
-		CL_Drop();   /* SV_InitGame's call: the game the run starts from ends */
-		CfgCheck(__LINE__, "the game before the run ended");
+		CL_Drop();   /* SV_InitGame's call */
+		CfgCheck(__LINE__, "the game the run starts from ended");
 	}
 	stub_client_connect();
 	Play(demo);
 }
 
-/* a play to its end marker; the renderer writes its two cvars in it */
+/* a play to its end marker, with the renderer's two writes in it */
 static void
 CfgDemo(void)
 {
@@ -1410,61 +1402,67 @@ CfgDemo(void)
 	Frames(100);
 	demo_end = DEMOEND_MARKER;
 	CL_Disconnect();
+	CfgCheck(__LINE__, "a play ended");
+	Cbuf_Execute();
 }
 
-/* connected, every cvar of the table archived, and the player's values of what a run writes; line runs last */
+/* a line of the player's or the server's */
 static void
-CfgStart(const char *line, int server)
+CfgLine(const char *text, int server)
+{
+	(server ? Cbuf_AddServerText : Cbuf_AddText)(text);
+	Cbuf_Execute();
+}
+
+/* connected, with every cvar of the table archived and the player's values in those a run writes; a server's
+   timedemo over the player's when one is given */
+static void
+CfgStart(const char *servers)
 {
 	Fresh();
+	RTPreset_Init();
 	Optimize_SetHooks(CfgPlay, Exists);
 	Cvar_Set("optimize_rounds", "2");
 	Cvar_Set("optimize_warmup", "0");
 	stub_whole_client = 1;
 	stub_client_connect();
-	Cbuf_AddText("set timedemo 0 a\nset metal_presented 7 a\nset metal_rt_cost mine a\nset r_rt_ab mine a\n");
-	Cbuf_Execute();
+	CfgLine("set timedemo 0 a\nset metal_presented 7 a\nset metal_rt_cost mine a\nset r_rt_ab mine a\n", 0);
 	for (cvar_t *v = cvar_vars; v; v = v->next)
 	{
 		v->flags |= CVAR_ARCHIVE;
 	}
-	(server ? Cbuf_AddServerText : Cbuf_AddText)(line);
-	Cbuf_Execute();
+	CfgLine(servers ? va("timedemo %s\n", servers) : "", 1);
 	CL_WriteConfiguration();
 	Q_strlcpy(cfg_ref, CfgRead(), sizeof(cfg_ref));
 }
 
-/* a run from its command to the end asked for, config.cfg read at each write of it */
+/* a run from the player's or a server's line to its end, config.cfg read at each write */
 static void
 CfgRun(int end, int server)
 {
 	err_in_play = (end == END_ERROR);
 	if (!setjmp(err_jump))
 	{
-		(server ? Cbuf_AddServerText : Cbuf_AddText)("optimize run\n");
-		Cbuf_Execute();
+		CfgLine("optimize run\n", server);
 	}
 	T_CHECK(Optimize_Running());
 	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
-	if (end == END_RESET)
+	if (end == END_ERROR)
 	{
-		Cvar_Set("timedemo", "0");   /* CL_FixCvarCheats, which no line runs */
+		CL_Drop();   /* Com_Error's */
+		CfgCheck(__LINE__, "an error in the play");
 	}
-	else if (end != END_ERROR)
+	for (int i = 0; i < ((end == END_RESULT) ? 9 : (end == END_ERROR) ? 0 : 1) && Optimize_Running(); i++)
 	{
 		CfgDemo();
-		CfgCheck(__LINE__, "a play ended");
-		Cbuf_Execute();
-	}
-	for (int i = 0; i < 9 && end == END_RESULT && Optimize_Running(); i++)
-	{
-		CfgDemo();
-		CfgCheck(__LINE__, "a trial ended");
-		Cbuf_Execute();
 	}
 	if (end == END_CANCEL)
 	{
 		Cmd_ExecuteString("optimize cancel");
+	}
+	else if (end == END_RESET)
+	{
+		Cvar_Set("timedemo", "0");   /* CL_FixCvarCheats, which no line runs */
 	}
 	Optimize_Shutdown(end == END_QUIT);
 	Optimize_TickAt(now_us);
@@ -1473,94 +1471,73 @@ CfgRun(int end, int server)
 	CfgCheck(__LINE__, "the run is over");
 }
 
+/* every end, twice: servers, over a server's timedemo; else started by the player and by a server's line */
 static void
-CfgPlayersChild(void *arg)
+CfgEndsChild(void *servers)
 {
-	(void)arg;
 	for (int i = 0; i < 2 * END_NUM; i++)
 	{
-		CfgStart("", 0);
-		T_CHECK(strstr(cfg_ref, "set timedemo \"0\"\n") != NULL);
-		CfgRun(i / 2, i % 2);
-		T_EQ_STR(Cvar_VariableString("timedemo"), "0");
-		T_CHECK(!Cvar_ServerWrote("timedemo"));
+		const char *was = !servers ? "0" : (i % 2) ? "1" : "5";
+
+		CfgStart(servers ? was : NULL);
+		T_EQ_INT(strstr(cfg_ref, "set timedemo \"0\"\n") != NULL, !servers);
+		T_EQ_INT(strstr(cfg_ref, "timedemo") != NULL, !servers);
+		CfgRun(i / 2, !servers && (i % 2));
+		T_EQ_STR(Cvar_VariableString("timedemo"), was);
+		T_EQ_INT(Cvar_ServerWrote("timedemo"), servers != NULL);
 		Restore();
 	}
 	remove(va("%s/config.cfg", FS_Gamedir()));
 }
 
-/* each write of config.cfg in a run and after it, however it ends and whoever starts it, is the file from before
-   it, with every cvar of the table archived */
+/* config.cfg, whenever it is written in a run and after it, is the one from before the run */
 TEST(optimize_config_is_the_players)
 {
 	char out[65536];
 
-	T_EQ_INT(t_expect_exit(CfgPlayersChild, NULL, out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(CfgEndsChild, NULL, out, sizeof(out)), 0);
 }
 
-static void
-CfgServersChild(void *arg)
-{
-	(void)arg;
-	for (int i = 0; i < 2 * END_NUM; i++)
-	{
-		/* a value the run changes, and the run's own */
-		CfgStart((i % 2) ? "timedemo 1\n" : "timedemo 5\n", 1);
-		T_CHECK(strstr(cfg_ref, "timedemo") == NULL);
-		CfgRun(i / 2, 0);
-		T_EQ_STR(Cvar_VariableString("timedemo"), (i % 2) ? "1" : "5");
-		T_CHECK(Cvar_ServerWrote("timedemo"));
-		Restore();
-	}
-	remove(va("%s/config.cfg", FS_Gamedir()));
-}
-
-/* a server's timedemo is the server's again after a run, however it ends, and config.cfg never has it */
+/* and a server's timedemo is the server's again, never saved */
 TEST(optimize_config_never_a_servers_value)
 {
 	char out[65536];
 
-	T_EQ_INT(t_expect_exit(CfgServersChild, NULL, out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(CfgEndsChild, out, out, sizeof(out)), 0);
 }
 
 static void
-CfgMidRunChild(void *arg)
+CfgLinesChild(void *arg)
 {
-	char *at;
+	char *digit;
 
 	(void)arg;
+	CfgStart("5");
+	CfgLine("optimize run\n", 0);
+	CfgLine("timedemo 5\n", 0);   /* no change: still the server's */
+	CfgDemo();
 
-	/* the player's own lines: the run goes on, and the value is the player's in config.cfg at once and in the
-	   cvar at the end */
-	CfgStart("", 0);
-	at = strstr(cfg_ref, "set timedemo \"0\"");
-	T_REQUIRE(at != NULL);
-	Cbuf_AddText("optimize run\n");
-	Cbuf_Execute();
-	for (int i = 2; i < 4; i++)
-	{
-		Cbuf_AddText(va((i == 2) ? "timedemo %d\n" : "set timedemo %d a\n", i));
-		Cbuf_Execute();
-		at[14] = (char)('0' + i);
-		CfgDemo();
-		CfgCheck(__LINE__, "the player changed timedemo in the run");
-		T_EQ_INT(Optimize_Running(), 1);
-		T_EQ_STR(Cvar_VariableString("timedemo"), "1");
-		Cbuf_Execute();
-	}
+	/* the player's lines: saved at once, set at the end, and the run goes on */
+	CfgLine("timedemo 2\n", 0);
+	Q_strlcat(cfg_ref, "set timedemo \"2\"\n", sizeof(cfg_ref));
+	digit = cfg_ref + strlen(cfg_ref) - 3;
+	CfgDemo();
+	Cvar_Get("timedemo", "0", 0)->flags = 0;
+	CfgLine("set timedemo 3 a\n", 0);
+	*digit = '3';
+	CfgDemo();
 
-	/* a change of game writes config.cfg and runs the one of the new directory, the same file here */
-	Cvar_Set("game", "t_opt_mod");
-	Cvar_Set("game", "");
+	/* a change of game writes config.cfg and runs the new directory's, the same file here */
+	FS_BuildGameSpecificSearchPath("");
+	CfgCheck(__LINE__, "the game directory changed");
 	Optimize_TickAt(now_us);
 	T_EQ_INT(Optimize_Running(), 1);
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
 
-	/* a server's line ends the run, and the value stays the player's */
-	Cbuf_AddServerText("timedemo 0\n");
-	Cbuf_Execute();
-	T_EQ_STR(Cvar_VariableString("timedemo"), "0");
+	/* a server's line ends the run, and neither the file nor the cvar keeps its value */
+	CfgLine("timedemo 0\n", 1);
 	CL_WriteConfiguration();
-	T_CHECK(strstr(CfgRead(), "set timedemo \"3\"\n") != NULL);
+	CfgCheck(__LINE__, "a server's line in the run");
 	Optimize_TickAt(now_us);
 	T_EQ_INT(Optimize_Running(), 0);
 	T_EQ_STR(Cvar_VariableString("timedemo"), "3");
@@ -1573,5 +1550,5 @@ TEST(optimize_config_lines_in_a_run)
 {
 	char out[65536];
 
-	T_EQ_INT(t_expect_exit(CfgMidRunChild, NULL, out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(CfgLinesChild, NULL, out, sizeof(out)), 0);
 }
