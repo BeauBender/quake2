@@ -15,6 +15,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX474](../runbook/FIX474.md): the settings optimizer asks the renderer's rules for the weapon's shadow under Ray traced, `r_rt_denoiser 2`, a device without the spatial scaler and an `r_metalfx_scale` above 1
 - [FIX77](../runbook/FIX77.md): the shim's present hold count per context, and teardown's waits under one deadline
 - [FIX81](../runbook/FIX81.md): a hidden model leaves no hole in the water reflection at the default setting
+- [FIX467](../runbook/FIX467.md): "presets & defaults" opens its page on the first row, not the one it was left on; the test of the "loses Alt" rule for the player's own binding
 - [FIX83](../runbook/FIX83.md): The bench lock's fork keeps bash's own setpgid message off the caller's standard error
 - [TASK21](../runbook/TASK21.md): Closing TASK21 on the build host
 - [TASK22](../runbook/TASK22.md): Closing TASK22: the simulator on the build host, the device by the owner

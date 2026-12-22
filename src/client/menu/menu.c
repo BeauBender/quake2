@@ -3538,6 +3538,7 @@ KeyPresetsFunc(void *unused)
 	s_keypresets_undo_action.generic.flags |= QMF_LEFT_JUSTIFY;
 	Menu_AddItem(&s_keypresets_menu, (void *)&s_keypresets_undo_action);
 	KeyPresets_Undoable();
+	s_keypresets_menu.cursor = 0;	/* not the row it was left on */
 	Menu_SetStatusBar(&s_keypresets_menu, NULL);
 	s_keypresets_menu.layout = KeyPresets_Layout;
 	Menu_Layout(&s_keypresets_menu);
