@@ -157,6 +157,11 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
   Back, Escape and `M_ForceMenuOff` (a map change, a disconnect) all drop it; `KeyPresets_Undoable` frees it when
   `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason, "nothing to
   undo".
+- A choice, "apply" and "undo" pressed while a server's line runs (`skins`, `precache` and a level load pump the
+  input) are ignored: the page, the list, its note, the cursor and the held undo stay, and the same press works later.
+- A server that holds back a new directory's `config.cfg` with `wait` can make an undo outlive the change of
+  directory: an "apply" in that window records the new directory with the old bindings. That is accepted, since the
+  player must press both "apply" and "undo", and only the player's own old texts come back.
 - The page says that the alternate layer goes out of reach when a listed button holds `+joyaltselector`, by the
   player's binding or a server's, and, after the apply, no button would. A paddle or a key that keeps it counts; an
   `_ALT` key does not, since only the selector reaches it, nor does a button whose binding in effect is a server's other one.
@@ -185,6 +190,10 @@ The second review added 16 checks. A new list starts at its first row however fa
 an outdated apply and after "back" (`test_keypreset_restart`): with `s_keypreset_top = 0` deleted from
 `KeyPreset_Reset`, 2 of them fail. The line about the selector, on a button that holds it by a server's binding, and
 the undo's reason each failed once before their change. Green: `menukey_test: 355 checks, 0 failed`.
+
+The third review added 22 checks (`test_keypreset_server_text`): each of the three choices, "apply" and "undo" pressed
+under server text, then pressed again. Red before the menu's three checks existed; with any one of them removed, the
+test fails. Green: `menukey_test: 377 checks, 0 failed`.
 
 Not shown: no run on a device or in the engine (the pages were driven in the host test only, at 320 by 240, 320 by
 568, 693 by 320 and 640 by 360 units); the page of the three presets keeps its old middle when the screen is resized
