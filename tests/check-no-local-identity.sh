@@ -258,6 +258,7 @@ fi
 	r=$tmp/r
 	syn=zzq-synthetic-box
 	git init -q "$r"
+	git -C "$r" config maintenance.auto false
 	expect() { # $1 = want status, $2 = label, $3 = file of wanted output; rest = scan args
 		_want=$1; _label=$2; _wantf=$3; shift 3
 		_got=0
@@ -313,6 +314,7 @@ fi
 	# home path as substrings, the user name as a path component, as in text.
 	r=$tmp/r6
 	git init -q "$r"
+	git -C "$r" config maintenance.auto false
 	printf '\000\001\002zzquserful and xzzquser zzq-synthetic-bo \377\n' > "$r/clean.bin"
 	git -C "$r" add -A
 	expect 0 "a clean binary" "$tmp/none" "$syn" zzquser /home/zzqhome
@@ -331,6 +333,7 @@ fi
 	# Staged content counts, not the working tree; and link targets count.
 	r=$tmp/r2
 	git init -q "$r"
+	git -C "$r" config maintenance.auto false
 	printf 'clean\n' > "$r/clean.txt"
 	ln -s ../zzquserful/x "$r/clean-link"
 	git -C "$r" add -A
@@ -360,6 +363,7 @@ fi
 	expect 1 "staged blobs, working files cleaned or removed" "$tmp/want" "$syn" zzquser /home/zzqhome
 	r=$tmp/r3
 	git init -q "$r"
+	git -C "$r" config maintenance.auto false
 	_id=$(printf 'zzq/target' | git -C "$r" hash-object -w --stdin)
 	git -C "$r" update-index --add --cacheinfo "120000,$_id,dangling-link"
 	rm -f "$r/.git/objects/$(printf '%s' "$_id" | cut -c1-2)/$(printf '%s' "$_id" | cut -c3-)"
@@ -402,6 +406,7 @@ nl.txt"
 	# "/" (nor ":" in the scp-like form), so the host cannot be skipped over.
 	r=$tmp/r5
 	git init -q "$r"
+	git -C "$r" config maintenance.auto false
 	while read -r _want _url; do
 		git -C "$r" config remote.origin.url "$_url"
 		_got=n
@@ -466,6 +471,7 @@ nl.txt"
 	# public: only the user-name word test is skipped.
 	r=$tmp/r4
 	git init -q "$r"
+	git -C "$r" config maintenance.auto false
 	printf 'see github.com/zzquser/zzqrepo, by zzquser\n' > "$r/credits.txt"
 	git -C "$r" add -A
 	printf 'credits.txt:1 (user)\n' > "$tmp/want"

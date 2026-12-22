@@ -83,6 +83,11 @@ original clients (Vanilla Quake II) commands are still in place.
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
 
+* **condump <name>**: Writes the console's text to `<name>.txt` in the
+  write directory. The directories of the name are made, but a name that
+  needs a directory that is not there yet and has a `.` in its name is
+  refused, and nothing is made.
+
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.
@@ -123,10 +128,10 @@ original clients (Vanilla Quake II) commands are still in place.
   a test can change the window's size or insets with no hand on the
   device. `name` is `portrait`, `portraitupsidedown`, `landscapeleft`,
   `landscaperight`, `landscape` (either) or `all`. The system grants only
-  an orientation the app supports (the two landscapes), and answers
-  `Orientation: refused (...)` in the console for another; it does
-  nothing a person turning the device cannot do, so a server sending it
-  is harmless. The window then follows as it does for any size change.
+  an orientation the app supports (portrait and the two landscapes), and answers
+  `Orientation: refused (...)` in the console for another. The window
+  then follows as it does for any size change. A server's or a demo's
+  line that names the command is refused before it runs.
   Without a name it only reports the scene's interface orientation and
   the window's size, insets and orientation as `Screen now: ...`.
 
@@ -141,7 +146,12 @@ original clients (Vanilla Quake II) commands are still in place.
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory.
+  the write directory. A save whose `server.ssv` is damaged is refused and
+  the running game goes on. If another of its files is cut short, if
+  `game.ssv` or a level's `.sav` holds a length, an index or a name that is
+  out of its range or unknown to the game, or if a level's `.sv2` is
+  missing, the game ends with a message in the console when that file is
+  read: at the load, or on coming back to that level.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
@@ -160,8 +170,9 @@ original clients (Vanilla Quake II) commands are still in place.
 * **perfdisplay_next**: Steps the performance display, the video menu's
   item, to its next value: off, FPS, FPS with details, Metal HUD, then
   off again. It writes `cl_showfps` and `metal_hud`; the Metal HUD is
-  skipped unless `vid_renderer` is `metal`. Bind a key or a controller
-  button to it, e.g. `bind F11 perfdisplay_next`.
+  skipped unless the renderer that runs is `metal`, whatever
+  `vid_renderer` names until the next `vid_restart`. Bind a key or a
+  controller button to it, e.g. `bind F11 perfdisplay_next`.
 
 * **playermodels**: Lists available multiplayer models.
 
@@ -169,6 +180,27 @@ original clients (Vanilla Quake II) commands are still in place.
   select the first weapon available in the priority list given. Useful
   to set a "panic button". E.g. the following will select your best
   shotgun: `prefweap weapon_supershotgun weapon_shotgun`.
+
+* **rcon <command>**: Runs a command on a server: the one the client is
+  connected to, or without a connection the one `rcon_address` names.
+  The server takes it when `rcon_password` is the same on both sides and
+  not empty, and sends the output back. On a dedicated server (`q2ded`,
+  or the client program with `dedicated 1`) the command runs as if typed
+  at its console. In a game that a player hosts from the client it counts
+  as a server's text, whoever sent it, the host included. There `rcon`
+  cannot run `import_md5`, `setenv`, `upscale_textures`,
+  `upscale_cancel` or, in a test build, `in_probe script`, nor set
+  `gl3_libgl`, `logfile`, `log_stats`, `s_sdldriver`, `vid_preset_saved`,
+  `nextserver` or `nextdemo` (so of `map <a>+<b>` only the first level is
+  kept): the sender gets the refusal. Other cvars, bindings and aliases
+  it sets hold for the session and are not saved in `config.cfg` (a
+  savegame keeps the rules of its game, such as `skill`, whoever set
+  them): a cvar it changed is left out until the host types another value
+  at the console (a change in a menu is not enough), and a key keeps the
+  host's own binding there. Commands it leaves waiting are dropped when
+  the host's client disconnects, and at every `map` or `load`: what
+  follows one in an alias, a `vstr` or an `exec` file does not run, so
+  set the rules first. The host's console has none of these limits.
 
 * **screenshot <tga>**: Writes the current frame to `scrnshot/q2_NNNN.tga`
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is
@@ -214,6 +246,10 @@ original clients (Vanilla Quake II) commands are still in place.
   an error while the demo starts, fails the run the same way, with its
   own reason. A run started from the menu ends on its result screen
   (`030_configuration.md`); the console lines are the same either way.
+
+* **record <name>**: Records the game being played to `demos/<name>.dm2`
+  in the write directory. The directories of the name are made, with the
+  exception that `condump` has.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at

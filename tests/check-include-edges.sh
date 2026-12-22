@@ -83,6 +83,7 @@ root=${1:-.}
 #allow src/client/keybind.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/menu.c | src/client/input/header/gyro.h | the input layer's API, called by the client's frame and key code
+#allow src/client/menu/menu.c | src/client/input/header/input.h | the input layer's API: IN_TouchSafe, where the menus lie on the glass (FIX458)
 #allow src/client/menu/menu.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
 #allow src/client/menu/menu.c | src/client/header/upscale.h | the texture upscaler's API, which the menu's progress page and options call
@@ -91,6 +92,7 @@ root=${1:-.}
 #allow src/client/menu/optdisplay.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/optimize.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_fx_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
+#allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_pres_table.h | the Metal renderer's table of what a presentation decides, so that the optimizer tries no setting the renderer overrides (FIX449)
 #allow src/client/menu/qmenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/perfdisplay.h | the performance display's pure rule (TASK343), shared by the menu's item and perfdisplay_next
@@ -200,7 +202,7 @@ check() {
 	done
 	# no listed edge is stale
 	listed allow | awk -F'|' '{ print $1 "|" $2 }' | while IFS= read -r k; do
-		printf '%s\n' "$e" | grep -qxF "$k" || echo "the allowlist names an edge no file has: $k"
+		printf '%s\n' "$e" | grep -cxF "$k" > /dev/null || echo "the allowlist names an edge no file has: $k"
 	done
 	# the calls
 	for f in "$1"/src/client/cl_*.c; do
@@ -209,7 +211,7 @@ check() {
 		menuonly "$1" | while IFS= read -r sym; do
 			[ -n "$sym" ] || continue
 			# comments out: each /* */ on a line, the end of a comment a "*" line closes (its code stays), then a line that starts a comment or continues one (a "*" and a blank, "/" or the end)
-			if sed -E 's#/\*([^*]|\*+[^*/])*\*+/##g; s#^[[:space:]]*(\*([^*]|\*+[^*/])*)?\*+/##; /^[[:space:]]*\/\*/d; /^[[:space:]]*\*([[:space:]/]|$)/d' "$f" | grep -Eq "(^|[^A-Za-z0-9_])$sym[[:space:]]*\("; then
+			if sed -E 's#/\*([^*]|\*+[^*/])*\*+/##g; s#^[[:space:]]*(\*([^*]|\*+[^*/])*)?\*+/##; /^[[:space:]]*\/\*/d; /^[[:space:]]*\*([[:space:]/]|$)/d' "$f" | grep -cE "(^|[^A-Za-z0-9_])$sym[[:space:]]*\(" > /dev/null; then
 				listed call | awk -F'|' -v k="$n|$sym" '$1 "|" $2 == k { found = 1 } END { exit !found }' ||
 					echo "$n calls $sym, which only a menu header declares: list it with its reason, or go through header/client.h"
 			fi

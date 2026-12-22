@@ -1223,3 +1223,448 @@ TEST(wave_sound_map_change_stops_channel)
 	T_CHECK(as[1]->cache != NULL);
 	sound_end();
 }
+
+/* ---- a map change that is short of room in the table (FIX433) ----
+   S_EndRegistration takes the sounds the new map did not register out of
+   the table and frees the file name of an alias, the name a player's own
+   sound falls back to. */
+
+/* the sounds of map A and of map B: with the alias they fill all 512
+   entries (MAX_SFX), since the first two are the same in both */
+#define FULL_A 255
+#define FULL_B 258
+
+static sfx_t *full_a[FULL_A], *full_b[FULL_B];
+
+/* Registers "*pain.wav", t410/a0.wav and then names of this map alone:
+   n sounds in all. */
+static void
+register_full(char map, sfx_t **sfx, int n)
+{
+	char name[MAX_QPATH];
+	int i;
+
+	S_BeginRegistration();
+	sfx[0] = S_RegisterSound("*pain.wav");
+	sfx[1] = S_RegisterSound("t410/a0.wav");
+
+	for (i = 2; i < n; i++)
+	{
+		Com_sprintf(name, sizeof(name), "t433/%c%i.wav", map, i);
+		sfx[i] = S_RegisterSound(name);
+		T_CHECK(sfx[i] != NULL);
+	}
+
+	S_EndRegistration();
+}
+
+/* Map A. Its sounds are small, and three have a file: the one the alias
+   stands for, t410/a0.wav and t433/a2.wav. */
+static void
+full_start(void)
+{
+	sound_start();
+	stub_sound.bytes = 1000;
+	s_numchannels = MAX_CHANNELS;
+	write_sound("player/male/pain.wav");
+	write_sound("t433/a2.wav");
+	register_full('a', full_a, FULL_A);
+}
+
+/* Plays the player's own sound and returns its entry, an alias. */
+static sfx_t *
+play_alias(void)
+{
+	sfx_t *alias = play(full_a[0]);
+
+	T_REQUIRE(alias != NULL);
+	T_CHECK(alias->truename != NULL);
+	return alias;
+}
+
+static int
+pending(void)
+{
+	const playsound_t *ps;
+	int n = 0;
+
+	for (ps = s_pendingplays.next; ps != &s_pendingplays; ps = ps->next)
+	{
+		n++;
+	}
+
+	return n;
+}
+
+/* Queues the n sounds of sfx in turn until no playsound is free, and
+   returns how many are pending. */
+static int
+queue_all(sfx_t **sfx, int n)
+{
+	int i, before;
+
+	for (i = 0; ; i++)
+	{
+		before = pending();
+		S_StartSound(NULL, -1, 0, sfx[i % n], 1, 1, 0);
+
+		if (pending() == before)
+		{
+			return before;
+		}
+	}
+}
+
+/* Every playsound and every channel is in use, by the alias, by a sound
+   the new map leaves out and by one it registers again. */
+TEST(wave_sound_full_table_drops_pending)
+{
+	sfx_t *played[3], *alias;
+	const playsound_t *ps;
+	int i, all, kept = 0;
+
+	full_start();
+	alias = play_alias();
+	played[0] = alias;
+	played[1] = full_a[1];
+	played[2] = full_a[2];
+	all = queue_all(played, 3);
+	T_CHECK(all > MAX_CHANNELS);
+
+	for (ps = s_pendingplays.next; ps != &s_pendingplays; ps = ps->next)
+	{
+		kept += (ps->sfx == full_a[1]);
+	}
+
+	for (i = 0; i < MAX_CHANNELS; i++)
+	{
+		channels[i].sfx = played[i % 3];
+	}
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(full_b[1] == full_a[1]);
+	T_CHECK(alias->name[0] == 0);
+	T_CHECK(full_a[2]->name[0] == 0);
+
+	for (i = 0; i < MAX_CHANNELS; i++)
+	{
+		T_CHECK(channels[i].sfx == ((i % 3 == 1) ? full_a[1] : NULL));
+	}
+
+	/* what stays is the sound that stayed, and it plays */
+	T_EQ_INT(pending(), kept);
+	memset(channels, 0, sizeof(channels));
+	t_console_reset();
+
+	while (s_pendingplays.next != &s_pendingplays)
+	{
+		T_CHECK(s_pendingplays.next->sfx == full_a[1]);
+		S_IssuePlaysound(s_pendingplays.next);
+	}
+
+	T_EQ_STR(t_console(), "");
+	T_CHECK(channels[0].sfx == full_a[1]);
+	T_CHECK(full_a[1]->cache != NULL);
+
+	/* and every playsound is free again */
+	T_EQ_INT(queue_all(&full_a[1], 1), all);
+	sound_end();
+}
+
+/* The client may still hold a removed sound: CL_RegisterSounds stops at
+   the first empty configstring and leaves the later pointers of
+   cl.sound_precache as they were. Such a sound is silent. */
+TEST(wave_sound_removed_alias_is_silent)
+{
+	sfx_t *alias;
+	int tries;
+
+	full_start();
+	alias = play_alias();
+	register_full('b', full_b, FULL_B);
+	T_CHECK(alias->name[0] == 0);
+	T_CHECK(alias->truename == NULL);
+	tries = stub_sound.tries;
+	T_CHECK(play(alias) == NULL);
+	T_CHECK(alias->cache == NULL);
+	T_EQ_INT(stub_sound.tries, tries);
+	sound_end();
+}
+
+/* With room in the table a sound the new map leaves out stays in it, and
+   a pending one is loaded again when its turn comes. */
+TEST(wave_sound_map_change_keeps_pending)
+{
+	const char *b[] = { "t410/b0.wav" };
+	sfx_t *alias, *bs[1];
+
+	full_start();
+	alias = play_alias();
+	S_StartSound(NULL, -1, 0, alias, 1, 1, 0);
+	register_map(b, bs, 1);
+	T_CHECK(alias->cache == NULL);
+	T_REQUIRE(pending() == 1);
+	S_IssuePlaysound(s_pendingplays.next);
+	T_EQ_INT(pending(), 0);
+	T_CHECK(channels[0].sfx == alias);
+	T_CHECK(alias->cache != NULL);
+	sound_end();
+}
+
+/* ---- the silenced muzzle flash and a reused entry (FIX448) ----
+   With s_ps_sorting 3 S_IssuePlaysound leaves out a sound whose entry
+   S_LoadSound marked as the silenced muzzle flash. */
+
+#define FLASH "weapons/blastf1a.wav"
+
+/* One millisecond long, which counts as silence. */
+static void
+write_flash(void)
+{
+	wavspec_t s = stock(8, 1, 11025, 11);
+	int full, len;
+	byte *wav = build(&s, &full, &len);
+
+	t_write_file("data/baseq2/sound/" FLASH, wav, len);
+	free(wav);
+}
+
+/* Starts sfx and issues it. Returns the sound on a channel, or NULL. */
+static sfx_t *
+heard(sfx_t *sfx)
+{
+	int i;
+
+	S_StopAllSounds();
+	S_StartSound(NULL, -1, 0, sfx, 1, 1, 0);
+	T_REQUIRE(pending() == 1);
+	S_IssuePlaysound(s_pendingplays.next);
+	T_EQ_INT(pending(), 0);
+
+	for (i = 0; i < MAX_CHANNELS; i++)
+	{
+		if (channels[i].sfx)
+		{
+			return channels[i].sfx;
+		}
+	}
+
+	return NULL;
+}
+
+/* The flash, registered first, has entry 0 and map A does not register
+   it: the change to map B, short of room, removes it. */
+static sfx_t *
+flash_start(void)
+{
+	sfx_t *flash;
+
+	sound_start();
+	stub_sound.bytes = 1000;
+	s_numchannels = MAX_CHANNELS;
+	Cvar_Set("s_ps_sorting", "3");
+	write_flash();
+	write_sound("player/male/pain.wav");
+	flash = S_RegisterSound(FLASH);
+	T_REQUIRE(flash != NULL);
+	T_CHECK(heard(flash) == NULL);
+	register_full('a', full_a, FULL_A - 1);
+	return flash;
+}
+
+static void
+flash_end(void)
+{
+	Cvar_Set("s_ps_sorting", "1");
+	sound_end();
+}
+
+TEST(wave_sound_silenced_flash_left_out)
+{
+	sfx_t *flash = flash_start();
+
+	/* loaded again after a map change, in the same entry */
+	T_CHECK(heard(flash) == NULL);
+
+	/* and played with the other sortings */
+	Cvar_Set("s_ps_sorting", "2");
+	T_CHECK(heard(flash) == flash);
+	flash_end();
+}
+
+TEST(wave_sound_alias_on_silenced_entry_heard)
+{
+	sfx_t *flash = flash_start(), *alias;
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(flash->name[0] == 0);
+	/* the player's own sound takes the free entry */
+	alias = heard(full_a[0]);
+	T_REQUIRE(alias == flash);
+	T_CHECK(alias->truename != NULL);
+	flash_end();
+}
+
+TEST(wave_sound_plain_on_silenced_entry_heard)
+{
+	sfx_t *flash = flash_start(), *plain;
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(flash->name[0] == 0);
+	plain = S_RegisterSound("t410/b0.wav");
+	T_REQUIRE(plain == flash);
+	T_CHECK(heard(plain) == plain);
+	flash_end();
+}
+
+/* Map B removes the flash, map C registers it again: it is in another
+   entry, and the one it had first is an alias's. */
+TEST(wave_sound_silenced_flash_two_map_changes)
+{
+	const char *c[] = { "*pain.wav", FLASH };
+	sfx_t *flash = flash_start(), *sfx[2];
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(flash->name[0] == 0);
+	T_CHECK(heard(full_a[0]) == flash);
+
+	register_map(c, sfx, 2);
+	T_CHECK(sfx[1] != flash);
+	T_CHECK(heard(sfx[1]) == NULL);
+	T_CHECK(flash->name[0] == 0);
+	T_CHECK(heard(sfx[0]) == flash);
+	flash_end();
+}
+
+/* A pak with the one entry "sound/", which is what a nameless entry
+   would be loaded from, holding a WAV. */
+static void
+write_nameless_pak(const char *relpath)
+{
+	wavspec_t s = stock(8, 1, 11025, 200);
+	int full, len;
+	byte *wav = build(&s, &full, &len);
+	byte *pak = calloc(1, 12 + len + 64);
+
+	memcpy(pak, "PACK", 4);
+	put32(pak + 4, 12 + len);
+	put32(pak + 8, 64);
+	memcpy(pak + 12, wav, len);
+	memcpy(pak + 12 + len, "sound/", 6);
+	put32(pak + 12 + len + 56, 12);
+	put32(pak + 12 + len + 60, len);
+	t_write_file(relpath, pak, 12 + len + 64);
+	free(wav);
+	free(pak);
+}
+
+/* The client may still hold a removed sound. Its entry never gets
+   samples: a channel on it would outlive them when the entry is taken. */
+TEST(wave_sound_removed_entry_is_not_loaded)
+{
+	sfx_t *flash = flash_start(), *plain;
+	int tries;
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(flash->name[0] == 0);
+	write_nameless_pak("data/t448nameless/pak0.pak");
+	FS_BuildGameSpecificSearchPath("t448nameless");
+	T_REQUIRE(FS_LoadFile("sound/", NULL) > 0);
+	tries = stub_sound.tries;
+	t_console_reset();
+	T_CHECK(play(flash) == NULL);
+	T_CHECK(flash->cache == NULL);
+	T_EQ_INT(stub_sound.tries, tries);
+	T_EQ_STR(t_console(), "");
+	plain = S_RegisterSound("t410/b0.wav");
+	T_REQUIRE(plain == flash);
+	T_CHECK(heard(plain) == plain);
+	FS_BuildGameSpecificSearchPath("");
+	flash_end();
+}
+
+/* ---- the count and the bound of the table ---- */
+
+/* Registers n names that no other call here uses; returns how many got
+   an entry. */
+static int
+register_new(char map, sfx_t **sfx, int n)
+{
+	char name[MAX_QPATH];
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		Com_sprintf(name, sizeof(name), "t448/%c%i.wav", map, i);
+		sfx[i] = S_RegisterSound(name);
+
+		if (!sfx[i])
+		{
+			break;
+		}
+	}
+
+	return i;
+}
+
+/* One map that registers the n sounds of sfx again. */
+static void
+register_again(sfx_t **sfx, int n)
+{
+	int i;
+
+	S_BeginRegistration();
+
+	for (i = 0; i < n; i++)
+	{
+		T_REQUIRE(S_RegisterSound(sfx[i]->name) == sfx[i]);
+	}
+
+	S_EndRegistration();
+}
+
+/* An entry that is taken again is not counted twice: the table would be
+   short of room too early, and in the end its walks would leave it. */
+TEST(wave_sound_reused_entry_counted_once)
+{
+	static sfx_t *a[400], *c[50];
+
+	sound_start();
+	S_BeginRegistration();
+	T_EQ_INT(register_new('a', a, 400), 400);
+	S_EndRegistration();
+
+	/* 400 entries and 112 sounds are 512: the other 288 are removed */
+	register_again(a, 112);
+	T_CHECK(a[112]->name[0] == 0);
+
+	S_BeginRegistration();
+	T_EQ_INT(register_new('c', c, 50), 50);
+	S_EndRegistration();
+
+	/* 400 and 80 leave room, so the 50 of the last map stay */
+	register_again(a, 80);
+	T_CHECK(c[0]->name[0] != 0);
+	T_CHECK(c[49]->name[0] != 0);
+	sound_end();
+}
+
+/* the entries of the table, MAX_SFX in sound.c */
+#define TABLE_SFX 512
+
+/* A full table gives each removed entry once more, and no more. */
+TEST(wave_sound_full_table_reuses_removed_entries)
+{
+	static sfx_t *a[TABLE_SFX + 1], *b[TABLE_SFX];
+
+	sound_start();
+	S_BeginRegistration();
+	T_EQ_INT(register_new('a', a, TABLE_SFX + 1), TABLE_SFX);
+	S_EndRegistration();
+
+	register_again(a, 100);
+	S_BeginRegistration();
+	T_EQ_INT(register_new('b', b, TABLE_SFX), TABLE_SFX - 100);
+	S_EndRegistration();
+	sound_end();
+}

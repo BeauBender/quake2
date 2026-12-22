@@ -8,8 +8,10 @@
 # --select, with CI_CHECKS_GROUP=harness, exits 0 and prints no check name:
 # the selector chose no harness check for the change (HEAD^1..HEAD of the
 # merge commit), so the job would run none and pass. Everything else writes
-# run=true: any other event (a push to main and the nightly run run every
-# harness check), a selection that fails, and one that prints a name. The
+# run=true: any other event (the nightly run runs every harness check, and
+# so does a push to main, unless pull requests already passed the suite on
+# what it brings: then the workflow's if: skips the job, TASK355), a
+# selection that fails, and one that prints a name. The
 # harness job, when it runs, chooses again from the same change. The
 # workflow's if: also runs the job when this decision is missing.
 #
