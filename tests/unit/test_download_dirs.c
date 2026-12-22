@@ -18,6 +18,10 @@
  * and in the sky and texture stages a download whose file cannot be
  * opened is not asked for again without end.
  *
+ * The f263_ part (FIX263, FIX268) holds that a precache asks for each
+ * name once, whatever ends its download, and drops none, and that no two
+ * names share a temporary file.
+ *
  * =======================================================================
  */
 
@@ -27,15 +31,19 @@
 #include <unistd.h>
 
 #include "test.h"
+#include "stub_client.h"
 #include "../../src/client/header/client.h"
 
 void CL_ParseDownload(void);
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
 
 extern int precache_check;
-extern int precache_tex;
+extern int precache_model_skin;
 extern cvar_t *allow_download;
 extern cvar_t *allow_download_maps;
+extern cvar_t *allow_download_models;
+extern cvar_t *allow_download_players;
+extern cvar_t *allow_download_sounds;
 
 /* as in cl_download.c */
 #define F262_ENV_CNT (CS_PLAYERSKINS + MAX_CLIENTS * 5)
@@ -270,11 +278,13 @@ TEST(download_dir_linked_textures)
 	unlink(link);
 }
 
-/* The smallest map CM_LoadMap takes, with one texinfo; returns its name. */
+/* The smallest map CM_LoadMap takes, with one texinfo for each texture;
+   returns its name. */
 static const char *
-f262_write_map(const char *texture, unsigned *checksum)
+f263_write_map(const char *const *textures, int count, unsigned *checksum)
 {
-	static byte buf[2048];
+	static byte buf[2048 + MAX_MAP_TEXINFO * sizeof(texinfo_t)];
+	static texinfo_t tex[MAX_MAP_TEXINFO];
 	static char name[MAX_QPATH];
 	static int serial;
 	char rel[MAX_OSPATH];
@@ -282,7 +292,6 @@ f262_write_map(const char *texture, unsigned *checksum)
 	dheader_t *h = (dheader_t *)buf;
 	dplane_t plane;
 	dnode_t node;
-	texinfo_t tex;
 	dleaf_t leafs[2];
 	unsigned short leafbrush = 0;
 	dmodel_t model;
@@ -290,11 +299,12 @@ f262_write_map(const char *texture, unsigned *checksum)
 	dbrushside_t side;
 	darea_t area;
 	int ofs = sizeof(dheader_t);
+	int i;
 
 	memset(buf, 0, sizeof(buf));
 	memset(&plane, 0, sizeof(plane));
 	memset(&node, 0, sizeof(node));
-	memset(&tex, 0, sizeof(tex));
+	memset(tex, 0, sizeof(tex));
 	memset(leafs, 0, sizeof(leafs));
 	memset(&model, 0, sizeof(model));
 	memset(&brush, 0, sizeof(brush));
@@ -305,7 +315,12 @@ f262_write_map(const char *texture, unsigned *checksum)
 	plane.type = PLANE_X;
 	node.children[0] = -2;
 	node.children[1] = -1;
-	Q_strlcpy(tex.texture, texture, sizeof(tex.texture));
+
+	for (i = 0; i < count; i++)
+	{
+		Q_strlcpy(tex[i].texture, textures[i], sizeof(tex[i].texture));
+	}
+
 	leafs[0].contents = CONTENTS_SOLID;
 	leafs[0].cluster = -1;
 	leafs[0].numleafbrushes = 1;
@@ -329,7 +344,7 @@ f262_write_map(const char *texture, unsigned *checksum)
 	LUMP(LUMP_ENTITIES, ents, (int)strlen(ents) + 1);
 	LUMP(LUMP_PLANES, &plane, (int)sizeof(plane));
 	LUMP(LUMP_NODES, &node, (int)sizeof(node));
-	LUMP(LUMP_TEXINFO, &tex, (int)sizeof(tex));
+	LUMP(LUMP_TEXINFO, tex, count * (int)sizeof(tex[0]));
 	LUMP(LUMP_LEAFS, leafs, (int)sizeof(leafs));
 	LUMP(LUMP_LEAFBRUSHES, &leafbrush, (int)sizeof(leafbrush));
 	LUMP(LUMP_MODELS, &model, (int)sizeof(model));
@@ -344,6 +359,12 @@ f262_write_map(const char *texture, unsigned *checksum)
 	t_write_file(rel, buf, ofs);
 	CM_LoadMap(name, true, checksum);
 	return name;
+}
+
+static const char *
+f262_write_map(const char *texture, unsigned *checksum)
+{
+	return f263_write_map(&texture, 1, checksum);
 }
 
 /* The last request the client wrote, "" for none; "begin" when it is
@@ -461,12 +482,12 @@ out:
 
 TEST(download_dir_sky_stage_no_endless_retry)
 {
-	f262_stages("f262s", "f262s/wall", "env/f262sbk.tmp");
+	f262_stages("f262s", "f262s/wall", "env/f262sbk.tga.tmp");
 }
 
 TEST(download_dir_texture_stage_no_endless_retry)
 {
-	f262_stages("f262t", "f262t/wall", "textures/f262t/wall.tmp");
+	f262_stages("f262t", "f262t/wall", "textures/f262t/wall.wal.tmp");
 }
 
 /* A download refused while in a game (a player's "download", or one a
@@ -530,8 +551,6 @@ TEST(download_dir_missing_in_game_next_map)
 		"%i", (int)checksum);
 	Q_strlcpy(cl.configstrings[CS_SKY], "f262n", sizeof(cl.configstrings[0]));
 
-	/* the second "does not have it" skips the file, whatever the first
-	   left */
 	f262_reset("f262n/x.pcx", "f262n/x.tmp");
 	cls.state = ca_active;
 	precache_check = F262_TEXTURE_CNT + 999;
@@ -547,11 +566,492 @@ TEST(download_dir_missing_in_game_next_map)
 	CL_RequestNextDownload();
 	req = f262_request();
 	T_CHECK(!strncmp(req, "download env/f262n", 18));
-
-	/* a chunk clears the second try for the tests after this one; with
-	   no name it opens nothing */
-	f262_reset("", "");
 	cls.state = ca_disconnected;
+}
+
+/* ---- each name once, and a temporary file of its own (FIX263, FIX268) ---- */
+
+/* how a download ends */
+enum
+{
+	F263_ARRIVES,
+	F263_MISSING,   /* the server does not have it */
+	F263_HALF,      /* nor the rest of it, after a chunk */
+	F263_DIRECTORY, /* a file stands where its directory goes */
+	F263_OPEN,      /* a directory where its temporary file goes */
+	F263_RENAME,    /* a directory where it goes itself */
+	F263_ENDINGS
+};
+
+/* what f263_level's precache asks for, in the order of the stages */
+static const char f263_names[] =
+	"models/f263x/m.md2\n"
+	"sound/f263x/s.wav\n"
+	"pics/f263x/p.pcx\n"
+	"players/f263x/tris.md2\n"
+	"players/f263x/weapon.md2\n"
+	"players/f263x/weapon.pcx\n"
+	"players/f263x/k.pcx\n"
+	"players/f263x/k_i.pcx\n"
+	"env/f263x/srt.tga\n" "env/f263x/srt.pcx\n"
+	"env/f263x/sbk.tga\n" "env/f263x/sbk.pcx\n"
+	"env/f263x/slf.tga\n" "env/f263x/slf.pcx\n"
+	"env/f263x/sft.tga\n" "env/f263x/sft.pcx\n"
+	"env/f263x/sup.tga\n" "env/f263x/sup.pcx\n"
+	"env/f263x/sdn.tga\n" "env/f263x/sdn.pcx\n"
+	"textures/f263x/t.wal\n"
+	"textures/f263x/u.wal\n";
+
+/* copies the first name of a list, one a line; returns the rest */
+static const char *
+f263_next(const char *list, char *name)
+{
+	size_t len = strcspn(list, "\n");
+
+	memcpy(name, list, len);
+	name[len] = '\0';
+	return list + len + 1;
+}
+
+/* a precache of the map with these textures and nothing else */
+static void
+f263_connect(const char *sky, const char *const *textures, int count)
+{
+	unsigned checksum = 0;
+
+	f262_base();
+	memset(&cl, 0, sizeof(cl));
+	allow_download = Cvar_Get("allow_download", "1", 0);
+	allow_download_maps = Cvar_Get("allow_download_maps", "1", 0);
+	Cvar_Set("allow_download", "1");
+	Cvar_Set("allow_download_maps", "1");
+	Q_strlcpy(cl.configstrings[CS_MODELS + 1], f263_write_map(textures, count, &checksum),
+		sizeof(cl.configstrings[0]));
+	Com_sprintf(cl.configstrings[CS_MAPCHECKSUM], sizeof(cl.configstrings[0]),
+		"%i", (int)checksum);
+	Q_strlcpy(cl.configstrings[CS_SKY], sky, sizeof(cl.configstrings[0]));
+
+	f262_reset("", "");
+	cls.state = ca_connected;
+}
+
+/* what CL_Precache_f does with an argument, but for the spawncount */
+static void
+f263_precache(void)
+{
+	CL_StartPrecache();
+	precache_model_skin = 0;
+	CL_RequestNextDownload();
+}
+
+/* Ends every download as how, up to begin. Each name of want is asked for
+   once, in that order. */
+static void
+f263_play(int how, const char *want)
+{
+	t_text_t got = {0};
+	const char *req = "";
+	int n;
+
+	for (n = 0; n < 64; n++)
+	{
+		req = f262_request();
+
+		if (strncmp(req, "download ", 9) != 0)
+		{
+			break;
+		}
+
+		t_text_printf(&got, "%s\n", req + 9);
+
+		if (how == F263_HALF)
+		{
+			f262_send(3, 50, "abc");
+			CL_ParseDownload();
+		}
+
+		if ((how == F263_HALF) || (how == F263_MISSING))
+		{
+			f262_send(-1, 0, "");
+		}
+		else
+		{
+			f262_send(3, 100, "abc");
+		}
+
+		CL_ParseDownload();
+	}
+
+	if (strncmp(req, "begin ", 6) || strcmp(got.data ? got.data : "", want))
+	{
+		t_fail(__FILE__, __LINE__, "ending %d, last \"%s\", asked for\n%swant\n%s",
+			how, req, got.data ? got.data : "", want);
+	}
+
+	t_text_free(&got);
+}
+
+/* removes the names of a list, their temporary files (the old name too, so
+   that a red test leaves nothing) and directories */
+static void
+f263_clear(const char *list)
+{
+	char name[MAX_OSPATH], old[MAX_OSPATH];
+
+	while (*list)
+	{
+		list = f263_next(list, name);
+		remove(f262_path(name));
+		remove(f262_path(va("%s.tmp", name)));
+		COM_StripExtension(name, old);
+		remove(f262_path(va("%s.tmp", old)));
+
+		while (strrchr(name, '/'))
+		{
+			*strrchr(name, '/') = '\0';
+			remove(f262_path(name));
+		}
+	}
+}
+
+/* A level that names each thing twice, of which none is there; with last,
+   only the skin of the last player slot, the sky and the textures. Its
+   precache, each download ending as how. */
+static void
+f263_level(int how, qboolean last)
+{
+	static const char *textures[] = {"f263x/t", "f263x/t", "f263x/u", "f263x/t"};
+	const char *want = last ? strstr(f263_names, "players/") : f263_names;
+	const char *list, *said;
+	char name[MAX_OSPATH];
+	char players[8], models[8], sounds[8];
+	int i, count;
+
+	f263_clear(f263_names);
+
+	/* what is in the way */
+	for (list = want; *list && (how >= F263_DIRECTORY); )
+	{
+		list = f263_next(list, name);
+
+		if (how == F263_DIRECTORY)
+		{
+			*strrchr(name, '/') = '\0';
+			t_write_file(va("data/baseq2/%s", name), "x", 1);
+			continue;
+		}
+
+		Q_strlcat(name, (how == F263_OPEN) ? ".tmp" : "", sizeof(name));
+		FS_CreatePath(f262_path(name));
+		T_REQUIRE(mkdir(f262_path(name), 0755) == 0);
+	}
+
+	f263_connect("f263x/s", textures, 4);
+	allow_download_players = Cvar_Get("allow_download_players", "0", 0);
+	allow_download_models = Cvar_Get("allow_download_models", "1", 0);
+	allow_download_sounds = Cvar_Get("allow_download_sounds", "1", 0);
+	Q_strlcpy(players, allow_download_players->string, sizeof(players));
+	Q_strlcpy(models, allow_download_models->string, sizeof(models));
+	Q_strlcpy(sounds, allow_download_sounds->string, sizeof(sounds));
+	Cvar_Set("allow_download_players", "1");
+	Cvar_Set("allow_download_models", "1");
+	Cvar_Set("allow_download_sounds", "1");
+	strcpy(cl.configstrings[CS_PLAYERSKINS + MAX_CLIENTS - 1], "n\\f263x/k");
+
+	for (i = 0; !last && (i < 2); i++)
+	{
+		strcpy(cl.configstrings[CS_PLAYERSKINS + i], "n\\f263x/k");
+		strcpy(cl.configstrings[CS_MODELS + 2 + i], "models/f263x/m.md2");
+		strcpy(cl.configstrings[CS_SOUNDS + 1 + i], "f263x/s.wav");
+		strcpy(cl.configstrings[CS_IMAGES + 1 + i], "f263x/p");
+	}
+
+	t_console_reset();
+	f263_precache();
+	f263_play(how, want);
+
+	for (list = want, count = 0; *list; count++)
+	{
+		list = f263_next(list, name);
+		T_EQ_INT(f262_exists(f262_path(name)), (how == F263_ARRIVES) || (how == F263_RENAME));
+		T_EQ_INT(f262_exists(f262_path(va("%s.tmp", name))), (how == F263_HALF) || (how == F263_OPEN));
+	}
+
+	for (said = t_console(); (said = strstr(said, "failed to rename")) != NULL; said++)
+	{
+		count--;
+	}
+
+	T_CHECK((count == 0) == (how == F263_RENAME));
+
+	cls.state = ca_disconnected;
+	f263_clear(f263_names);
+	Cvar_Set("allow_download_players", players);
+	Cvar_Set("allow_download_models", models);
+	Cvar_Set("allow_download_sounds", sounds);
+}
+
+/* Whatever ends the downloads, each name is asked for once, in every stage,
+   and no other is dropped for it. A failed rename is said once and leaves
+   no temporary file. */
+TEST(download_asked_once)
+{
+	int how;
+
+	for (how = 0; how < F263_ENDINGS; how++)
+	{
+		f263_level(how, false);
+	}
+}
+
+/* The last slot's last file takes the index to the end of the stages before
+   the sky: the sky and the textures are asked for all the same. */
+TEST(download_last_player_slot)
+{
+	int how;
+
+	for (how = 0; how < F263_ENDINGS; how++)
+	{
+		f263_level(how, true);
+	}
+}
+
+/* the names of the sky, one a line */
+static void
+f263_sky(t_text_t *list, const char *sky)
+{
+	static const char *suf[] = {"rt", "bk", "lf", "ft", "up", "dn"};
+	int i;
+
+	for (i = 0; i < 6; i++)
+	{
+		t_text_printf(list, "env/%s%s.tga\nenv/%s%s.pcx\n", sky, suf[i], sky, suf[i]);
+	}
+}
+
+/* The most textures a map can have, and the server has none of them: every
+   one is asked for, once. */
+TEST(download_every_texture_missing)
+{
+	static char names[MAX_MAP_TEXINFO][32];
+	static const char *textures[MAX_MAP_TEXINFO];
+	int i;
+
+	for (i = 0; i < MAX_MAP_TEXINFO; i++)
+	{
+		Com_sprintf(names[i], sizeof(names[i]), "f263y/%d", i);
+		textures[i] = names[i];
+	}
+
+	f263_connect("f263y", textures, MAX_MAP_TEXINFO);
+	f263_precache();
+
+	/* the sky first */
+	for (i = -12; i < MAX_MAP_TEXINFO; i++)
+	{
+		const char *req = f262_request();
+
+		if (strcmp(req, va("download textures/f263y/%d.wal", i)) &&
+			((i >= 0) || strncmp(req, "download env/f263y", 18)))
+		{
+			t_fail(__FILE__, __LINE__, "request %d is \"%s\"", i, req);
+			break;
+		}
+
+		f262_send(-1, 0, "");
+		CL_ParseDownload();
+	}
+
+	T_CHECK(!strncmp(f262_request(), "begin ", 6));
+	cls.state = ca_disconnected;
+}
+
+/* The server did not have a file in the game before: the precache command
+   starts with nothing left of it, and so does the one after it, which asks
+   for the same names again. */
+TEST(download_precache_starts_clean)
+{
+	static const char *textures[] = {"f263p/a", "f263p/b"};
+	t_text_t want = {0};
+	int i;
+
+	f263_sky(&want, "f263p");
+	t_text_printf(&want, "textures/f263p/a.wal\ntextures/f263p/b.wal\n");
+	f263_connect("f263p", textures, 2);
+
+	cls.state = ca_active;
+	precache_check = F262_TEXTURE_CNT + 999;
+	f262_send(-1, 0, "");
+	CL_ParseDownload();
+	cls.state = ca_connected;
+
+	stub_client_precache();
+
+	for (i = 0; i < 2; i++)
+	{
+		char cmd[] = "precache 1";
+
+		Cmd_ExecuteString(cmd);
+		f263_play(F263_MISSING, want.data);
+	}
+
+	Cmd_RemoveCommand("precache");
+	cls.state = ca_disconnected;
+	t_text_free(&want);
+}
+
+/* A name of MAX_QPATH or more is never found again once it is there: it is
+   asked for once all the same. */
+TEST(download_long_name_asked_once)
+{
+	static const char *textures[] = {"f263q/t"};
+	char sky[MAX_QPATH];
+	t_text_t want = {0};
+
+	memset(sky, 'q', sizeof(sky) - 1);
+	sky[sizeof(sky) - 1] = '\0';
+	f263_sky(&want, sky);
+	t_text_printf(&want, "textures/f263q/t.wal\n");
+	f263_clear(want.data);
+	f263_connect(sky, textures, 1);
+	f263_precache();
+	f263_play(F263_ARRIVES, want.data);
+	cls.state = ca_disconnected;
+	f263_clear(want.data);
+	t_text_free(&want);
+}
+
+/* asks for a name in a new precache; the request is the name and offset */
+static void
+f263_ask(const char *name, const char *offset)
+{
+	CL_StartPrecache();
+	T_CHECK(!CL_CheckOrDownloadFile(name));
+	T_EQ_STR(f262_request(), va("download %s%s", name, offset));
+}
+
+static void
+f263_holds(const char *name, const char *want)
+{
+	char got[16] = "";
+	FILE *f = fopen(f262_path(name), "rb");
+
+	if (f)
+	{
+		got[fread(got, 1, sizeof(got) - 1, f)] = '\0';
+		fclose(f);
+	}
+
+	if (strcmp(got, want))
+	{
+		t_fail(__FILE__, __LINE__, "%s holds \"%s\", want \"%s\"", name, got, want);
+	}
+}
+
+/* Pairs of names that are the same up to a '.', which had one temporary
+   file: the second starts at its beginning, and the half file of the first
+   is resumed for the first alone. A file under the old temporary name is
+   for neither, and stays. */
+TEST(download_temp_files_apart)
+{
+	static const char *pairs[][3] = {
+		{"textures/f263.d/x.wal", "textures/f263.d/y.wal", "textures/f263.tmp"},
+		{"env/f263_rt.tga", "env/f263_rt.pcx", "env/f263_rt.tmp"},
+		{"maps/f263.a.bsp", "maps/f263.b.bsp", "maps/f263.tmp"},
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++)
+	{
+		const char *a = pairs[i][0], *b = pairs[i][1], *old = pairs[i][2];
+		char both[2 * MAX_QPATH];
+
+		f262_reset("", "");
+		FS_CreatePath(f262_path(a));
+		t_write_file(va("data/baseq2/%s", old), "old", 3);
+
+		/* the connection ends in the middle of the first */
+		f263_ask(a, "");
+		f262_send(2, 50, "xx");
+		CL_ParseDownload();
+		T_REQUIRE(cls.download != NULL);
+		fclose(cls.download);
+		cls.download = NULL;
+		f262_request();
+
+		f263_ask(b, "");
+		f262_send(3, 100, "yyy");
+		CL_ParseDownload();
+		f263_holds(b, "yyy");
+
+		f263_ask(a, " 2");
+		f262_send(2, 100, "XX");
+		CL_ParseDownload();
+		f263_holds(a, "xxXX");
+		f263_holds(old, "old");
+
+		remove(f262_path(old));
+		Com_sprintf(both, sizeof(both), "%s\n%s\n", a, b);
+		f263_clear(both);
+	}
+}
+
+/* A name that fits below the write directory only without the ".tmp" is
+   refused: nothing is asked for, and the names in cls stay. */
+TEST(download_temp_name_fits)
+{
+	static byte net[2 * MAX_OSPATH];
+	static char name[MAX_OSPATH];
+	const int fits = MAX_OSPATH - (int)strlen(f262_path("")) - (int)sizeof(".tmp");
+	int len;
+
+	f262_reset("", "");
+	SZ_Init(&cls.netchan.message, net, sizeof(net));
+	CL_StartPrecache();
+
+	for (len = fits; len <= fits + 5; len++)
+	{
+		memset(name, 'n', len);
+		name[len] = '\0';
+		memcpy(name, "maps/", 5);
+		memcpy(name + len - 4, ".bsp", 4);
+		SZ_Clear(&cls.netchan.message);
+		t_console_reset();
+		T_EQ_INT(CL_CheckOrDownloadFile(name), len > fits);
+		T_EQ_INT(cls.netchan.message.cursize == 0, len > fits);
+		T_EQ_INT(strlen(cls.downloadname), fits);
+		T_EQ_INT(strlen(cls.downloadtempname), fits + 4);
+		T_CHECK((strstr(t_console(), "a name that is too long") != NULL) == (len > fits));
+	}
+}
+
+/* The temporary file is in the directory of its name, which no download
+   makes when it is new and has a '.' in its own name (FIX264): it could stand
+   where the engine looks for a file. One that is there is used, and a "."
+   between two '/' is no directory's name. */
+TEST(download_new_dotted_directory)
+{
+	f262_reset("", "");
+	f263_clear("f263n/g.dylib/x.md2\ntextures/f263n.wal\n");
+
+	f263_ask("f263n/g.dylib/x.md2", "");
+	f262_send(3, 100, "abc");
+	t_console_reset();
+	CL_ParseDownload();
+	T_CONSOLE_HAS("Could not make the directory for f263n/g.dylib/x.md2.tmp");
+	T_CHECK(!f262_exists(f262_path("f263n")));
+
+	FS_CreatePath(f262_path("f263n/g.dylib/x"));
+	f263_ask("f263n/g.dylib/x.md2", "");
 	f262_send(3, 100, "abc");
 	CL_ParseDownload();
+	f263_holds("f263n/g.dylib/x.md2", "abc");
+
+	T_REQUIRE(!f262_exists(f262_path("textures")));
+	f263_ask("textures/./f263n.wal", "");
+	f262_send(3, 100, "abc");
+	CL_ParseDownload();
+	f263_holds("textures/f263n.wal", "abc");
+
+	f263_clear("f263n/g.dylib/x.md2\ntextures/f263n.wal\n");
 }

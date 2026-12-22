@@ -147,6 +147,8 @@ typedef struct
 void M_PushMenu(menuframework_s* menu);
 /* the menu on top, NULL for none: whether M_PushMenu pushed (it refuses a full stack) */
 menuframework_s *M_GetActiveMenu(void);
+/* changes a flag by which the next select does another thing than the last one; no other code does */
+void M_SetArmed(int *flag, int on);
 
 void Field_InitState(menufield_s *f, const char *s, int len, int vislen);
 void Field_ResetCursor(menuframework_s *m);
@@ -180,6 +182,7 @@ typedef struct
 {
 	const char *string;
 	int endtime;
+	unsigned opened;	/* how often one was opened */
 } menupopup_s;
 
 void Menu_DrawTextBox(int x, int y, int width, int lines);
