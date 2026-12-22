@@ -2220,6 +2220,10 @@ fi
 #         exit 143, and the lock free.
 #   int   an INT goes to the lock run (the grant) at "spawned", which sends the lock shell TERM: exit 143, the lock
 #         free, the command's group gone and no scratch file in TMPDIR.
+#         The lock run's own exit ("lock-run-exit <status>", from the shell
+#         that waits for it) and then end of file end the wait, not a bound
+#         on how long a stop may take (FIX329); the status, and the group at
+#         that moment, are the verdict.
 sv_lockrun() {
 	_rd=$W/sv-lr-$2-$(basename "$1")
 	lr_why=
@@ -2238,23 +2242,31 @@ sv_lockrun() {
 	else
 		_rc='exec sleep 120'
 	fi
-	env TMPDIR="$_rd/tmp" BENCH_STATE="$_rd/state" BENCH_BOUNDED_TAP="$_rd/fifo" BENCH_STOP_GRACE=5 python3 -I -c 'import os, signal, sys
+	{
+		env TMPDIR="$_rd/tmp" BENCH_STATE="$_rd/state" BENCH_BOUNDED_TAP="$_rd/fifo" BENCH_STOP_GRACE=5 python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
-os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr -- sh -c "$_rc" "$_rd/fifo" < /dev/null > "$_rd/out" 2>&1 5>&- 6<&- &
-	_rp=$!
+os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr -- sh -c "$_rc" "$_rd/fifo" < /dev/null > "$_rd/out" 2>&1 &
+		echo "lock-run pid=$!" >&4
+		_rs=0
+		wait "$!" 2> /dev/null || _rs=$?
+		echo "lock-run-exit $_rs" >&4
+	} 5>&- 6<&- &
+	_rw=$!
 	exec 4>&-
 	proc_alone
-	_rg=
+	_rg= _rp= _rs=
 	# the start, out of the timed window: "spawned" comes from the
 	# supervisor through its tee, and the term command's "ready" straight
 	# from the command, so either may come first; each wait reads to its
 	# line or to end of file (PROC_HANG reports a hang). From the signal on,
-	# the 60 s bound times the stop itself
+	# the 60 s bound times the stop itself in term; int waits on events
 	_rsp= _rrd=
 	[ "$2" = term ] || _rrd=1
 	PROC_BOUND=$PROC_HANG
-	while { [ -z "$_rsp" ] || [ -z "$_rrd" ]; } && proc_await '*'; do
+	while { [ -z "$_rsp" ] || [ -z "$_rrd" ] || [ -z "$_rp" ]; } && proc_await '*'; do
 		case $PROC_LINE in
+		'lock-run pid='*) _rp=${PROC_LINE#*pid=} ;;
+		'lock-run-exit '*) _rs=${PROC_LINE##* } ;;
 		'spawned '*) _rsp=$PROC_LINE ;;
 		ready) _rrd=1 ;;
 		esac
@@ -2267,6 +2279,7 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr
 	else
 		_rg=${_rsp##*pgid=}
 		if [ "$2" = int ]; then
+			PROC_BOUND=$PROC_HANG
 			kill -s INT "$_rp"
 		elif [ -z "$_rrd" ]; then
 			lr_why="the command did not say it ignores TERM: $_rhow"
@@ -2292,26 +2305,34 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr
 			fi
 		fi
 	fi
-	if [ -z "$lr_why" ] && ! proc_eof; then lr_why="the supervisor outlived the stop by $PROC_BOUND s"; fi
+	if [ -z "$lr_why" ]; then
+		if ! proc_await 'lock-run-exit *'; then
+			lr_why="the lock run outlived the stop by $PROC_BOUND s"
+		else
+			_rs=${PROC_LINE##* }
+			# at the lock run's exit, not after end of file: a command left
+			# running holds the FIFO, and would have ended by itself by then
+			case $_rg in '' | *[!0-9]*) ;; *)
+				if kill -0 -- "-$_rg" 2> /dev/null; then lr_why="the lock run exited $_rs while the command's group $_rg runs"; fi
+				;;
+			esac
+		fi
+	fi
+	if [ -z "$lr_why" ] && ! proc_eof; then lr_why="something the lock run started outlived it by $PROC_BOUND s"; fi
 	if [ -n "$lr_why" ]; then
-		kill -s KILL "$_rp" 2> /dev/null
+		# once its exit was read, the lock run's pid is no longer its own
+		if [ -z "$_rs" ] && [ -n "$_rp" ]; then kill -s KILL "$_rp" 2> /dev/null; fi
 		case $_rg in '' | *[!0-9]*) ;; *) kill -s KILL -- "-$_rg" 2> /dev/null ;; esac
 	fi
-	_rs=0
-	wait "$_rp" 2> /dev/null || _rs=$?
+	wait "$_rw" 2> /dev/null
 	proc_close
 	PROC_BOUND=$_rb
 	[ -n "$lr_why" ] && return 0
 	# the INT goes to the lock run's pid, the grant, which sends it on to
 	# the lock shell as TERM (TASK258 slice 3b-2): 143 for both
-	_rw=143
-	[ "$_rs" -eq "$_rw" ] || lr_why="the lock shell exited $_rs, not $_rw ($(tr '\n' '|' < "$_rd/out" | cut -c1-300))"
+	[ "$_rs" -eq 143 ] || lr_why="the lock shell exited $_rs, not 143 ($(tr '\n' '|' < "$_rd/out" | cut -c1-300))"
 	_rl=$(env BENCH_STATE="$_rd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
 	[ "$_rl" = lock=free ] || lr_why="${lr_why:+$lr_why; }the lock was not freed: $_rl"
-	case $_rg in '' | *[!0-9]*) ;; *)
-		if kill -0 -- "-$_rg" 2> /dev/null; then lr_why="${lr_why:+$lr_why; }the command's group $_rg runs"; fi
-		;;
-	esac
 	if [ -n "$(ls -A "$_rd/tmp")" ]; then lr_why="${lr_why:+$lr_why; }scratch files: $(ls -A "$_rd/tmp" | tr '\n' ' ')"; fi
 }
 for _lrm in term int; do
@@ -2325,6 +2346,21 @@ for _lrm in term int; do
 		echo "$me: ok   lock run int: an INT to the lock run (the grant) at spawned: exit 143, the lock free, nothing left"
 	fi
 done
+# int's mutant (FIX329): the grant does not take the INT, which ends it and
+# leaves the command running; refused at the lock run's exit
+if sv_stage "$W/stage-grant-int-untaken" scripts/lib/grant.c '	signal_stop(SIGINT);' '	(void)0;'; then
+	sv_lockrun "$W/stage-grant-int-untaken" int
+	case $lr_why in
+	"the lock run exited 130 while the command's group"*) echo "$me: mutant grant-int-untaken: refused by lock run int ($lr_why)" ;;
+	*)
+		echo "$me: FAIL: mutant grant-int-untaken passed the lock run int case: ${lr_why:-held}"
+		fails="$fails grant-int-untaken"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant grant-int-untaken does not apply"
+	fails="$fails grant-int-untaken"
+fi
 # the mutants, each refused by its own line in the term case: the lock
 # freed before the stop (bench.sh's trap releases first: its lock.log
 # freed row comes before reaped), and sv_run's
@@ -2502,6 +2538,10 @@ fi
 #           (FIFO gate)
 #   read    that first read fails, as a cat that is killed or cannot run does
 #   stderr  the lock run's standard error has no reader from before the KILL
+#   unreadable  the record cannot be read from that first read on (mode 000):
+#           nothing tells that the group is gone, so lock status names the
+#           record after the command's end too, and the lock is free once a
+#           person has removed it
 # The lock shell's next line is the verdict, not a time: a second
 # "record-read" (it waits on), or its exit (the lock is free while the
 # command runs).
@@ -2517,6 +2557,7 @@ case ${1:-} in
 	case $first$KEEP_MODE in
 	1term) read x < "$KEEP_DIR/gate" ;;
 	1read) exit 1 ;;
+	1unreadable) chmod 000 "$1" ;;
 	esac
 	;;
 esac
@@ -2588,6 +2629,14 @@ sv_lockkeep() {
 	esac
 	# the command ends; the lock shell then frees the lock and exits 125
 	echo go >&7
+	if [ -z "$lp_why" ] && [ "$2" = unreadable ]; then
+		while lp_next && [ "$PROC_LINE" = record-read ] && kill -0 -- "-$_pg" 2> /dev/null; do :; done
+		_pl=$(env BENCH_STATE="$_pd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1 | tr '\n' '|')
+		case $PROC_LINE/$_pl in
+		record-read/lock=held*" untold=$_pg|"*) rm -f "${_pd:?}"/state/held/*/"untold.$_pg" ;;
+		*) lp_why="a record that cannot be read did not keep the lock after the command's end: $PROC_LINE; $_pl" ;;
+		esac
+	fi
 	if [ -z "$lp_why" ]; then
 		if ! proc_await 'lock-shell-exit *'; then
 			lp_why="the lock shell did not exit once the command's group was empty"
@@ -2609,11 +2658,15 @@ sv_lockkeep() {
 		[ "$_pl" = lock=free ] || lp_why="the lock was not freed once the group was gone: $_pl"
 	fi
 }
-for _lpm in term read stderr; do
+for _lpm in term read stderr unreadable; do
+	# root reads a file of any mode
+	[ "$_lpm" != unreadable ] || [ "$(id -u)" -ne 0 ] || continue
 	sv_lockkeep "$here" "$_lpm"
 	if [ -n "$lp_why" ]; then
 		echo "$me: FAIL: lock keep $_lpm: $lp_why"
 		fails="$fails lock-keep-$_lpm"
+	elif [ "$_lpm" = unreadable ]; then
+		echo "$me: ok   lock keep unreadable: lock status names a record that cannot be read, and the lock is kept until it is removed"
 	else
 		echo "$me: ok   lock keep $_lpm: the lock is kept until a read of the record says the group is gone"
 	fi
