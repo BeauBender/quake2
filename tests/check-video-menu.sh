@@ -12,7 +12,8 @@
 # tests/menu/menukey_test.c links the real menu.c with qmenu.c and holds what
 # a press at a place answers there (TASK175): the delete question is yes only
 # on the save it is about, a popup closes, a waiting key binding takes the
-# button, and a press with no place is Enter.
+# button, and a press with no place is Enter; and that an open menu follows a
+# turn of the window (FIX207), with the real touch.c's controls over it.
 #
 # Built with ASAN and UBSAN when the compiler has them. Each of the three runs
 # (desktop, then iOS, then menu.c) has a wall bound of VIDEOMENU_CHECK_SECONDS (default
@@ -88,7 +89,8 @@ if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -c -o "${t
 	tests/menu/menukey_test.c &&
 	$cc -w -fno-builtin -c -o "${tmp:?}/menukey_stubs.o" tests/menu/menukey_stubs.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
-	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" src/client/menu/qmenu.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
+	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" src/client/menu/qmenu.c \
+	src/client/input/touch.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test of menu.c does not build"
 	exit 1

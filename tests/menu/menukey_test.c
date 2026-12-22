@@ -3,7 +3,8 @@
  * while its cursor must not move (M_PointerKey, TASK175 slice 2c-3): the
  * real menu.c and qmenu.c, driven through M_PointerPos and M_Keydown as
  * sdl3.c drives them on visionOS. menu.c is included, for its screens are
- * static. No SDL, no engine, no game data: menukey_stubs.c has the rest.
+ * static. The turn with the touch controls over a menu (FIX207) has the real
+ * touch.c too. No SDL, no engine, no game data: menukey_stubs.c has the rest.
  * Run by tests/check-video-menu.sh.
  */
 
@@ -1037,6 +1038,147 @@ test_turn_with_a_menu_open(void)
 	menukeyitem_bind = false;
 }
 
+/*
+ * The touch controls over an open menu through a turn (FIX207 with the
+ * portrait layout of TASK240): the frame after it has the menu and the pad
+ * of the new window, the finger that held the pad does nothing until it
+ * lifts, and a touch where the pad is drawn works the menu. The windows and
+ * safe areas (points) are those of docs/runbook/FIX207.md.
+ */
+typedef struct { screen_t s; touch_rect_t safe; int w, h; float density; } held_t;
+
+static const held_t holds[][2] = {
+	{{{2250, 1146, 3}, {62, 0, 750, 382}, 874, 402, 3}, {{1098, 2334, 1}, {18, 62, 366, 778}, 402, 874, 3}},
+	{{{2384, 1630, 3}, {9, 9, 1192, 815}, 1210, 834, 2}, {{1632, 2362, 2}, {9, 9, 816, 1181}, 834, 1210, 2}},
+	{{{1728, 1242, 2}, {18, 18, 576, 414}, 678, 466, 3}, {{1137, 1923, 1}, {3, 3, 379, 641}, 466, 678, 3}},
+};
+#define NHOLDS ((int)(sizeof(holds) / sizeof(holds[0])))
+
+typedef struct { touch_draw_t at[TOUCH_MAX_DRAW]; int n; } pad_t;
+
+/* a frame as sdl3.c and cl_screen.c make it: viddef, the menu, then the controls (IN_TouchOverlay) */
+static void
+HeldFrame(touch_t *t, const held_t *h, places_t *menu, pad_t *pad)
+{
+	Screen(&h->s);
+	Frame(menu);
+	memset(pad, 0, sizeof(*pad));
+	Touch_SetLayout(t, h->safe, 1, 0);
+	Touch_SetMode(t, cls.key_dest != key_game);
+	pad->n = Touch_Drawables(t, pad->at, TOUCH_MAX_DRAW);
+
+	for (int i = 0; i < pad->n; i++)
+	{
+		touch_rect_t *r = &pad->at[i].r;
+
+		*r = Touch_ToViddef(*r, h->safe, h->density, (int)(h->w * h->density),
+			(int)(h->h * h->density), viddef.width, viddef.height);
+		CHECK((r->x > -1) && (r->x + r->w < viddef.width + 1) && (r->y > -1) && (r->y + r->h < viddef.height + 1));
+	}
+}
+
+static uint32_t
+PadButtons(const touch_t *t)
+{
+	int axes[TOUCH_NUM_AXES];
+	uint32_t buttons;
+
+	Touch_Output(t, axes, &buttons);
+	return buttons;
+}
+
+/* a finger down in the middle of the control as it is drawn; the key it presses goes to the menu */
+static void
+PressDrawn(touch_t *t, uint64_t id, const held_t *h, const pad_t *pad, const char *label, int button)
+{
+	for (int i = 0; i < pad->n; i++)
+	{
+		const touch_rect_t *r = &pad->at[i].r;
+
+		if (pad->at[i].label && !strcmp(pad->at[i].label, label))
+		{
+			Touch_Down(t, id, h->safe.x + (r->x + r->w / 2) / h->density, h->safe.y + (r->y + r->h / 2) / h->density);
+		}
+	}
+
+	CHECK(PadButtons(t) == 1u << button);
+	M_Keydown(K_JOY_FIRST_BTN + button);
+}
+
+static void
+test_turn_with_the_pad_over_a_menu(void)
+{
+	const viddef_t was = viddef;
+
+	for (int i = 0; i < NHOLDS * 2; i++)
+	{
+		static places_t before, wanted, got;
+		static touch_t t;
+		const held_t *from = &holds[i / 2][i & 1], *to = &holds[i / 2][!(i & 1)];
+		const int failed_before = failed;
+		pad_t pad, first, last;
+		menuframework_s *m;
+
+		/* the menu opened at the new size, its second item chosen */
+		memset(&t, 0, sizeof(t));
+		M_ForceMenuOff();
+		Screen(&to->s);
+		M_Menu_Multiplayer_f();
+		m = M_GetActiveMenu();
+		m->cursor = 1;
+		HeldFrame(&t, to, &wanted, &last);	/* and the sound of the opening */
+
+		/* opened before the turn; a finger on the pad's Down chooses that item and stays */
+		memset(&t, 0, sizeof(t));
+		M_ForceMenuOff();
+		Screen(&from->s);
+		M_Menu_Multiplayer_f();
+		m->cursor = 0;
+		HeldFrame(&t, from, &before, &first);
+		PressDrawn(&t, 1, from, &first, "v", TOUCH_BTN_DPAD_DOWN);
+		CHECK(m->cursor == 1);
+
+		HeldFrame(&t, to, &got, &pad);
+		CHECK(SamePlaces(&got, &wanted));
+		CHECK((pad.n == last.n) && !memcmp(pad.at, last.at, sizeof(pad.at)));
+		CHECK(!PadButtons(&t));
+		Touch_Motion(&t, 1, t.layout.zone[TZM_DOWN].x + 1, t.layout.zone[TZM_DOWN].y + 1);
+		CHECK(!PadButtons(&t));
+
+		/* the sticks that show once the menu is closed: in the lower half of an upright window alone */
+		CHECK((t.layout.zone[TZ_MOVE].y > to->safe.y + to->safe.h / 2) == (to->h > to->w));
+
+		/* no letter or picture of the menu is under the pad */
+		for (int k = 0; k < got.n; k++)
+		{
+			for (int j = 0; j < pad.n; j++)
+			{
+				const touch_rect_t *r = &pad.at[j].r;
+
+				CHECK((got.at[k].y + 8 * got.at[k].scale <= r->y) || (got.at[k].y >= r->y + r->h) ||
+					(got.at[k].x + 8 * got.at[k].scale <= r->x) || (got.at[k].x >= r->x + r->w));
+			}
+		}
+
+		/* the next finger, where the pad is now; and back, where all is as it was */
+		PressDrawn(&t, 2, to, &pad, "^", TOUCH_BTN_DPAD_UP);
+		CHECK(m->cursor == 0);
+		HeldFrame(&t, from, &got, &pad);
+		CHECK(SamePlaces(&got, &before));
+		CHECK((pad.n == first.n) && !memcmp(pad.at, first.at, sizeof(pad.at)));
+		CHECK(!PadButtons(&t));
+
+		if (failed != failed_before)
+		{
+			printf("  the pad over the menu, %dx%d to %dx%d\n", from->s.w, from->s.h, to->s.w, to->s.h);
+		}
+	}
+
+	M_ForceMenuOff();
+	viddef = was;
+	scale_now = SCALE;
+}
+
 int
 main(void)
 {
@@ -1067,6 +1209,7 @@ main(void)
 	test_upscale_fetch_line();
 	test_init_keeps_preset_save();
 	test_turn_with_a_menu_open();
+	test_turn_with_the_pad_over_a_menu();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
