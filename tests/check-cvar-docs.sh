@@ -19,7 +19,8 @@
 #                                          unknown (Cvar_Set2 calls
 #                                          Cvar_GetNew), so a literal name
 #                                          counts like Cvar_Get's
-#   Cmd_AddCommand, Cmd_AddPlayerCommand   create a command
+#   Cmd_AddCommand, Cmd_AddPlayerCommand,
+#   Cmd_AddLocalCommand                    create a command
 #   getenv                                 reads an environment switch
 # (with or without the ri. and gi. prefix). A commented-out call is read
 # like a live one. A Cvar_Get or Cmd_AddCommand whose first argument is not
@@ -110,13 +111,13 @@ BEGIN { RS = "\001" }
 {
 	s = $0
 	gsub(/[ \t\r\n]+/, " ", s)
-	while (match(s, /(Cvar_Get|Cmd_AddPlayerCommand|Cmd_AddCommand|Cvar_SetValue|Cvar_ForceSet|Cvar_FullSet|Cvar_Set|[.>]cvar_forceset|[.>]cvar_setvalue|[.>]cvar_set|[.>]cvar|getenv) ?\(/)) {
+	while (match(s, /(Cvar_Get|Cmd_AddPlayerCommand|Cmd_AddLocalCommand|Cmd_AddCommand|Cvar_SetValue|Cvar_ForceSet|Cvar_FullSet|Cvar_Set|[.>]cvar_forceset|[.>]cvar_setvalue|[.>]cvar_set|[.>]cvar|getenv) ?\(/)) {
 		callee = substr(s, RSTART, RLENGTH)
 		s = substr(s, RSTART + RLENGTH)
 		sub(/ ?\($/, "", callee)
 		sub(/^[.>]/, "", callee)
 		kind = "set"
-		if (callee == "Cmd_AddCommand" || callee == "Cmd_AddPlayerCommand") kind = "cmd"
+		if (callee ~ /^Cmd_Add(Player|Local)?Command$/) kind = "cmd"
 		else if (callee == "getenv") kind = "env"
 		else if (callee == "Cvar_Get" || callee == "cvar") kind = "get"
 		t = s
@@ -654,6 +655,7 @@ EOF
 	s_var_notable() { s_var_allow; printf 'src/client/refresh/rt.c|Cvar_Get|name|the gate walks its table\n' > tests/baselines/nonliteral-calls.txt; }
 	s_table_empty() { s_var_allow; printf 'src/client/refresh/rt.c|Cvar_Get|name|src/client/cl_main.c:nosuchtable|a table that is not there\n' > tests/baselines/nonliteral-calls.txt; }
 	s_cmd_m() { mkdir -p src/r; printf 'void f(void) { ri.Cmd_AddCommand("zz_cmd", f); }\n' > src/r/a.m; }
+	s_cmd_local() { printf 'void f(void) { Cmd_AddLocalCommand("zz_cmd", f, "x"); }\n' > src/common/l.c; }
 	s_cmd_nl() { printf 'void f(void)\n{\n\tCmd_AddCommand(\n\t\t"zz_cmd", f);\n}\n' > src/common/nl.c; }
 	s_cmd_var() { printf 'void f(void) { Cmd_AddCommand(cmdname, f); }\n' > src/common/v.c; }
 	s_cmd_var_allow() { mkdir -p src/client/refresh; printf 'void f(void) { ri.Cmd_AddCommand(name, f); }\n' > src/client/refresh/rt.c; }
@@ -788,6 +790,7 @@ EOF
 	case_run fmt-macro-not-an-integer refused "NUM_ADDRESSBOOK_ENTRIES is not a plain integer" s_adr_notint
 	case_run cmd-m-file refused zz_cmd s_cmd_m
 	case_run cmd-name-on-next-line refused zz_cmd s_cmd_nl
+	case_run cmd-local refused zz_cmd s_cmd_local
 	case_run cmd-variable-arg refused "src/common/v.c: Cmd_AddCommand(cmdname" s_cmd_var
 	case_run cmd-variable-arg-allow-listed accepted "$OK" s_cmd_var_allow_listed
 	case_run cmd-variable-arg-listed-for-cvar-only refused "rt.c: Cmd_AddCommand(name" s_cmd_var_listed_for_cvar_only
