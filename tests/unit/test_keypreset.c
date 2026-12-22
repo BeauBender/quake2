@@ -36,6 +36,8 @@
 #include "../../src/client/header/client.h"
 #include "../../src/client/input/header/keypreset.h"
 
+void Z_Stats_f(void);           /* src/common/zone.c */
+
 static int
 T_Kp_KeyOf(int preset, const char *cmd)
 {
@@ -826,5 +828,34 @@ TEST(keypreset_nothing_under_server_text)
 		Key_FreeSaved(&before[k]);
 	}
 
+	kp_teardown();
+}
+
+/* A plan made twice, applied, undone, applied again and freed: with the
+   bindings as they were, the zone has the blocks and bytes it had. */
+TEST(keypreset_frees_what_it_saves)
+{
+	char before[256];
+
+	kp_setup();
+	kp_bind_rows(kp_stock, KP_N(kp_stock));
+	kp_server_bind('w', "say server");
+
+	t_console_reset();
+	Z_Stats_f();
+	Q_strlcpy(before, t_console(), sizeof(before));
+	T_CONSOLE_HAS(" blocks");
+
+	KeyPreset_Plan(KEYPRESET_CLASSIC, &kp_plan);
+	T_EQ_INT(KeyPreset_Plan(KEYPRESET_WASD, &kp_plan), 13);
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 13);
+	T_EQ_INT(KeyPreset_Apply(&kp_plan), 13);
+	T_EQ_INT(KeyPreset_Undo(&kp_plan), 13);
+	KeyPreset_FreePlan(&kp_plan);
+
+	t_console_reset();
+	Z_Stats_f();
+	T_EQ_STR(t_console(), before);
 	kp_teardown();
 }
