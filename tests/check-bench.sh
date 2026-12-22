@@ -37,8 +37,8 @@
 #     baseline put under lock run --quiet whose run was not quiet stores
 #     nothing (the refusal case); the bridge to an older tree's mkdir lock
 #     (t_lock_bridge, t_lock_bridge_zero, t_lock_bridge_status,
-#     t_lock_bridge_log; FIX324: lock status shows <state>/lock's older
-#     holder, with the recorded commands that may still run and no rm -rf
+#     t_lock_bridge_log, t_lock_hold_ends; FIX324: lock status shows
+#     <state>/lock's older holder, with the recorded commands that may still run and no rm -rf
 #     beside them, and marks a lock shell still waiting for <state>/lock, a
 #     tree older than 3b-1 whose records are in <state>/lock is never
 #     reclaimed, and each meeting with an older holder, a pass-through
@@ -4714,7 +4714,7 @@ mutant bridge-zero-accepted core/lock.sh "	'' | 0* | 1 | *[!0-9]*) return 1 ;;" 
 # lock status and the bridge (FIX324), with no older tree: an older tree's
 # holder not shown (lock=free); a lock shell waiting in bench_lock_old_take
 # shown as lock=held; one that holds <state>/lock shown as waiting; the
-# lock shell's give-up line calling this tree's holder an older tree's.
+# lock shell's give-up line not naming this tree's lock shell.
 mutant status-no-bridge core/lock.sh '	if bench_lock_old_other; then' '	if false; then' t_lock_bridge_status || mfail=1
 mutant status-waiting-as-held core/lock.sh '			[ "$_ls_a" = "$_ls_bt" ] || _ls_w=waiting' '			:' t_lock_bridge_status || mfail=1
 mutant status-held-as-waiting core/lock.sh '			[ "$_ls_a" = "$_ls_bt" ] || _ls_w=waiting' '			_ls_w=waiting' t_lock_bridge_status || mfail=1
@@ -4723,7 +4723,9 @@ mutant giveup-says-older core/lock.sh '	if bench_lock_token_held "$(bench_kv "$B
 # logged; its date not shown; a holder of this tree logged as an older one.
 mutant bridge-not-logged core/lock.sh "	printf \"%s met an older tree's holder" "	: \"%s met an older tree's holder" t_lock_bridge_status || mfail=1
 mutant status-no-trigger core/lock.sh '	if [ -n "$_ls_o" ]; then' '	if false; then' t_lock_bridge_status || mfail=1
-mutant bridge-logs-own core/lock.sh '	elif bench_lock_token_held "$_om_t"; then' '	elif false; then' t_lock_bridge_status || mfail=1
+mutant bridge-logs-own core/lock.sh '		elif bench_lock_old_elder; then' '		elif :; then' t_lock_bridge_status || mfail=1
+# FIX493: the second look at the holder, once its token names no hold, gone.
+mutant hold-one-look core/lock.sh '	[ -z "$BENCH_LOCK_OLDH" ] || [ "$(bench_lock_old_holder)" = "$BENCH_LOCK_OLDH" ]' '	:' t_lock_hold_ends || mfail=1
 # FIX324 review round 1: a lock run that passes through under an older
 # tree's hold logs no meeting (correctness I1).
 mutant bridge-passthrough-unlogged core/lock.sh '	bench_lock_old_met # under that hold: met it' '	:' t_lock_bridge_log || mfail=1
