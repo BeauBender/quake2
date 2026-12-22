@@ -46,12 +46,10 @@
 #     write, a call through a function pointer, and a macro defined outside
 #     the body;
 #
-#  8. the whole tree under src (FIX418): PadMap_Default is named only in
-#     padmap.c, keybind.c and header/padmap.h; PadMap_DefaultFor only there
-#     and in keypreset.c inside KeyPreset_Target; Key_SetBinding is called
-#     only in Key_Bind_f, Key_ClearForPlayer, Key_UnbindAll and
-#     Key_PadDefaultsWrite. So a loop of its own in sdl3.c, which no rule
-#     above reads, is refused.
+#  8. the whole tree under src (FIX418): PadMap_Default, PadMap_DefaultFor
+#     and Key_SetBinding are named only in the files and functions listed at
+#     tree() below. So a loop of its own in sdl3.c, which no rule above
+#     reads, is refused.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy; the number of mutants is printed.
@@ -151,42 +149,72 @@ blank() {
 }
 
 # Rule 8 (FIX418): the whole source tree, not three bodies. The controller's
-# default bindings go only through the consent-guarded writers:
-#  - PadMap_Default is named only in padmap.c, keybind.c and its declaration
-#    in header/padmap.h;
-#  - PadMap_DefaultFor only in those, and in keypreset.c inside the reader
-#    KeyPreset_Target;
-#  - Key_SetBinding is called only in Key_Bind_f, Key_ClearForPlayer,
-#    Key_UnbindAll and Key_PadDefaultsWrite (its definition and the prototype
-#    in header/keyboard.h are not calls).
-# Each file is read comment-stripped, a function being the last line that
-# starts in column 0 with NAME( ; a string literal that names a symbol is
-# taken for a use, which fails closed.
+# default bindings go only through the consent-guarded writers. Paths are
+# whole, so a file or a function of the same name elsewhere is not listed:
+#  - PadMap_Default is named only in src/client/input/padmap.c, its header
+#    header/padmap.h and src/client/keybind.c;
+#  - PadMap_DefaultFor only in those, and in src/client/input/keypreset.c
+#    inside the reader KeyPreset_Target;
+#  - Key_SetBinding only inside Key_Bind_f of src/client/cl_keyboard.c and
+#    Key_ClearForPlayer, Key_UnbindAll and Key_PadDefaultsWrite of
+#    src/client/keybind.c, besides "void Key_SetBinding" in keybind.c (the
+#    definition) and in src/client/header/keyboard.h (the prototype).
+# The name alone counts, called or not, so the layout of a use does not
+# matter. A function is the name before the ( ) that a { at file scope
+# follows, up to the brace that closes it; a preprocessor directive is in no
+# function. A string literal that names a symbol is taken for a use, which
+# fails closed. A file whose braces do not balance, a search that finds no
+# file and one that fails are each refused.
 # tree DIR: reads DIR/src, prints a line per use out of place, returns 1 if any
 tree() {
-	grep -rlE --include='*.c' --include='*.h' --include='*.m' 'PadMap_Default|Key_SetBinding' "$1/src" > "${tmpd:?}/tree.list" || true
+	gst=0
+	grep -rlE 'PadMap_Default|Key_SetBinding' "$1/src" > "${tmpd:?}/tree.list" || gst=$?
+	if [ "$gst" -gt 1 ]; then
+		echo "check-keyboard-sites: src could not be searched (grep status $gst)"
+		return 1
+	fi
+	if [ ! -s "${tmpd:?}/tree.list" ]; then
+		echo "check-keyboard-sites: no file under src names PadMap_Default or Key_SetBinding"
+		return 1
+	fi
 	while IFS= read -r tf; do
-		strip "$tf" > "${tmpd:?}/tree.src"
-		awk -v path="${tf#"$1"/}" '
-		/^[A-Za-z_][A-Za-z0-9_]* ?\(/ { fn = $0; sub(/ ?\(.*/, "", fn); defn = 1 }
-		/^}/ { fn = "" }
+		{ strip "$tf" > "${tmpd:?}/tree.src" && awk -v path="${tf#"$1"/}" '
+		function use(sym) {
+			print path ":" NR ": " sym " used in " (pp ? "a preprocessor line" : fn == "" ? "no function" : fn)
+		}
+		BEGIN {
+			kb = "src/client/keybind.c"
+			table = path == kb || path == "src/client/input/padmap.c" || path == "src/client/input/header/padmap.h"
+			decl = path == kb || path == "src/client/header/keyboard.h"
+			reader["src/client/input/keypreset.c:KeyPreset_Target"]
+			writer["src/client/cl_keyboard.c:Key_Bind_f"]
+			writer[kb ":Key_ClearForPlayer"]
+			writer[kb ":Key_UnbindAll"]
+			writer[kb ":Key_PadDefaultsWrite"]
+		}
 		{
-			line = $0
-			if (path ~ /(^|\/)(padmap\.c|keybind\.c|header\/padmap\.h)$/) okdef = 1; else okdef = 0
-			okfor = okdef || (path ~ /(^|\/)keypreset\.c$/ && fn == "KeyPreset_Target")
-			if (!okdef && line ~ /(^|[^A-Za-z0-9_])PadMap_Default([^A-Za-z0-9_]|$)/) {
-				print path ":" NR ": PadMap_Default used in " (fn == "" ? "no function" : fn)
+			pp = cont || /^[ \t]*#/
+			cont = pp && /\\[ \t\r]*$/
+			s = $0
+			# a token: a name, a literal, or any other character
+			while (match(s, /[A-Za-z_][A-Za-z0-9_]*|"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047|[^ \t\r]/)) {
+				t = substr(s, RSTART, RLENGTH)
+				s = substr(s, RSTART + RLENGTH)
+				at = pp ? "" : path ":" fn
+				if (t ~ /(^|[^A-Za-z0-9_])PadMap_Default([^A-Za-z0-9_]|$)/ && !table) use("PadMap_Default")
+				if (t ~ /(^|[^A-Za-z0-9_])PadMap_DefaultFor([^A-Za-z0-9_]|$)/ && !table && !(at in reader)) use("PadMap_DefaultFor")
+				if (t ~ /(^|[^A-Za-z0-9_])Key_SetBinding([^A-Za-z0-9_]|$)/ && !(at in writer) \
+				    && (pp || !decl || prev != "void")) use("Key_SetBinding")
+				if (pp) continue
+				if (t == "(") { if (!depth && !par) cand = prev; par++ }
+				else if (t == ")") par--
+				else if (t == "{") { if (!depth) fn = (prev == ")") ? cand : ""; depth++ }
+				else if (t == "}") { depth--; if (!depth) fn = "" }
+				prev = t
 			}
-			if (!okfor && line ~ /(^|[^A-Za-z0-9_])PadMap_DefaultFor([^A-Za-z0-9_]|$)/) {
-				print path ":" NR ": PadMap_DefaultFor used in " (fn == "" ? "no function" : fn)
-			}
-			if (line ~ /(^|[^A-Za-z0-9_])Key_SetBinding ?\(/ && !defn \
-			    && line !~ /^(void|int) +Key_SetBinding ?\(.*\) ?; ?$/ \
-			    && fn !~ /^(Key_Bind_f|Key_ClearForPlayer|Key_UnbindAll|Key_PadDefaultsWrite)$/) {
-				print path ":" NR ": Key_SetBinding used in " (fn == "" ? "no function" : fn)
-			}
-			defn = 0
-		}' "${tmpd:?}/tree.src"
+		}
+		END { if (depth) print path ":" NR ": its braces do not balance, so no function is known" }
+		' "${tmpd:?}/tree.src"; } || echo "$tf could not be read"
 	done < "${tmpd:?}/tree.list" > "${tmpd:?}/tree.out"
 	if [ -s "${tmpd:?}/tree.out" ]; then
 		sed 's/^/check-keyboard-sites: /' "${tmpd:?}/tree.out"
@@ -567,6 +595,8 @@ tmutant keybind-set-binding-elsewhere client/keybind.c 'Key_SetBinding used in K
 tmutant keyboard-after-one-line-listed client/cl_keyboard.c 'Key_SetBinding used in KB_X' '$a\
 Key_Bind_f(void) { }\
 static void KB_X(void) { Key_SetBinding(0, ""); }'
+tmutant keyboard-table-after-listed client/cl_keyboard.c 'Key_SetBinding used in no function' '/^Key_Bind_f(/,/^}/s/^}$/}\
+static kb_fn kb_x[] = { Key_SetBinding };/'
 tmutant keyboard-macro-in-listed client/cl_keyboard.c 'Key_SetBinding used in a preprocessor line' '/^Key_Bind_f(/,/^}/s/^{$/{\
 #define KB_X \\\
 	Key_SetBinding/'
