@@ -36,7 +36,10 @@
 #include "stub_client.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/menu/header/vidrules.h"
+/* both headers have a client_state_t */
+#define client_state_t server_client_state_t
 #include "../../src/server/header/server.h"
+#undef client_state_t
 
 void CL_ParseDownload(void);
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
