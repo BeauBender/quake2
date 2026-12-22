@@ -163,8 +163,9 @@ original clients (Vanilla Quake II) commands are still in place.
 * **perfdisplay_next**: Steps the performance display, the video menu's
   item, to its next value: off, FPS, FPS with details, Metal HUD, then
   off again. It writes `cl_showfps` and `metal_hud`; the Metal HUD is
-  skipped unless `vid_renderer` is `metal`. Bind a key or a controller
-  button to it, e.g. `bind F11 perfdisplay_next`.
+  skipped unless the renderer that runs is `metal`, whatever
+  `vid_renderer` names until the next `vid_restart`. Bind a key or a
+  controller button to it, e.g. `bind F11 perfdisplay_next`.
 
 * **playermodels**: Lists available multiplayer models.
 
