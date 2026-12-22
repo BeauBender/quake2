@@ -1358,6 +1358,7 @@ jobs_quit_child(void *arg)
 	CL_Shutdown();
 	T_EQ_INT(upscale_run.how, UPSCALE_END_QUIT);
 	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");   /* no trial on the B side */
 	f = fopen(va("%s/config.cfg", FS_Gamedir()), "r");
 	T_CHECK(f != NULL);
 
