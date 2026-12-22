@@ -32,6 +32,7 @@
 #include "test.h"
 #include "../../src/game/header/local.h"
 #include "../../src/game/savegame/savegame.h"
+#include "level_server.h"
 
 extern game_export_t *ge; /* sv_game.c */
 qboolean SV_CopySaveGame(char *src, char *dst); /* sv_save.c */
@@ -1693,6 +1694,728 @@ TEST(game_coop_starts)
 	t472_coop("a way in that no start has", 3, T494_PLAYER_B T494_NEAR, "0, 500, 400");
 	t472_coop("a way in that no start has", 4, T494_PLAYER_B T494_NEAR, "0, 500, 400, 300");
 	t472_way = "";
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* Whether the train "s" goes on from where it starts (FIX488). */
+static void
+t488_train_child(void *arg)
+{
+	const edict_t *train;
+	float at = 0;
+	int frame, moved = 0;
+
+	t450_start();
+	train = t472_named("s");
+
+	for (frame = 0; frame < 100; frame++)
+	{
+		ge->RunFrame();
+		at = (frame <= 5) ? train->s.origin[2] : at;
+		moved |= (train->s.origin[2] != at);
+	}
+
+	T_CHECK(train->inuse);
+	printf("t488 %s\nt450 end\n", moved ? "moved" : "stayed");
+}
+
+#define T488_TRAIN(flags) T472_TRAIN("\"targetname\" \"s\"\n\"spawnflags\" \"" flags "\"\n")
+#define T488_PLACE "0 0 -500"
+
+/* A train whose corners lie in one place goes on within itself (FIX488). */
+TEST(map_trains_that_go_nowhere)
+{
+	static const struct
+	{
+		const char *name, *ents;
+		qboolean goes;
+	} maps[] = {
+		{"two corners in one place", T488_TRAIN("1")
+			T472_CORNER("v", T488_PLACE, "\"target\" \"w\"\n") T472_CORNER("w", T488_PLACE, "\"target\" \"v\"\n")},
+		{"a corner that leads to itself", T488_TRAIN("1") T472_CORNER("v", T488_PLACE, "\"target\" \"v\"\n")},
+		{"corners to wait at until a use", T488_TRAIN("3")
+			T472_CORNER("v", T488_PLACE, "\"target\" \"w\"\n\"wait\" \"-1\"\n")
+			T472_CORNER("w", T488_PLACE, "\"target\" \"v\"\n\"wait\" \"-1\"\n")},
+		{"a corner to jump to", T488_TRAIN("1")
+			T472_CORNER("v", T488_PLACE, "\"target\" \"w\"\n\"spawnflags\" \"1\"\n")
+			T472_CORNER("w", T488_PLACE, "\"target\" \"v\"\n")},
+		{"a train that is used", T488_TRAIN("0") T472_FIRE("s", "1")
+			T472_CORNER("v", T488_PLACE, "\"target\" \"v\"\n")},
+		{"a corner that uses its train", T488_TRAIN("1")
+			T472_CORNER("v", T488_PLACE, "\"target\" \"v\"\n\"pathtarget\" \"s\"\n")},
+
+		/* these go on, as they did */
+		{"a delay in one of them", T488_TRAIN("1")
+			T472_CORNER("v", T488_PLACE, "\"target\" \"w\"\n") T472_CORNER("w", T488_PLACE, "\"target\" \"x\"\n")
+			T472_CORNER("x", T488_PLACE, "\"target\" \"y\"\n\"wait\" \"0.2\"\n")
+			T472_CORNER("y", "0 0 -600", "\"target\" \"v\"\n"), true},
+		{"a corner to jump to elsewhere", T488_TRAIN("1")
+			T472_CORNER("v", T488_PLACE, "\"target\" \"w\"\n\"spawnflags\" \"1\"\n")
+			T472_CORNER("w", "0 0 -600", "\"target\" \"v\"\n"), true},
+	};
+	static char ents[8192];
+	int i, len;
+
+	t450_module();
+
+	for (i = 0; i < (int)ARRLEN(maps); i++)
+	{
+		t472_run(maps[i].name, maps[i].ents, maps[i].goes ? NULL : "without an end", t488_train_child);
+		T_CHECK(t472_count("without an end") == !maps[i].goes);
+		T_CHECK(t472_count(maps[i].goes ? "t488 moved" : "t488 stayed") == 1);
+	}
+
+	/* a way out behind more corners than one may come back to */
+	len = snprintf(ents, sizeof(ents), "%s%s%s", T488_TRAIN("1"),
+		T472_CORNER("v", T488_PLACE, "\"target\" \"c0\"\n"), T472_CORNER("c60", "0 0 -600", "\"target\" \"v\"\n"));
+
+	for (i = 0; i < 60; i++)
+	{
+		len += snprintf(ents + len, sizeof(ents) - len, "{\n\"classname\" \"path_corner\"\n\"targetname\" \"c%d\"\n"
+				"\"target\" \"c%d\"\n\"origin\" \"" T488_PLACE "\"\n}\n", i, i + 1);
+	}
+
+	t472_run("sixty corners and a way out", ents, NULL, t488_train_child);
+	T_CHECK(t472_count("t488 moved") == 1);
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* Runs child on a map of these entities, and it comes to its end. */
+static void
+t488_run(const char *name, const char *ents, void (*child)(void *), void *arg)
+{
+	static char text[8192];
+	int status;
+
+	snprintf(text, sizeof(text), "{\n\"classname\" \"worldspawn\"\n}\n"
+		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n%s", ents);
+	t450_map(text);
+	status = t_expect_exit(child, arg, t472_out, sizeof(t472_out));
+
+	if ((status != 0) || !strstr(t472_out, "t450 end"))
+	{
+		t_fail(__FILE__, __LINE__, "%s: exit status %d: %s", name, status,
+			(strlen(t472_out) > 300) ? t472_out + strlen(t472_out) - 300 : t472_out);
+	}
+}
+
+/* what a beam does to two that stand in one place */
+enum {T488_HEAL, T488_KILL, T488_NOTHING, T488_BFG};
+
+static void
+t488_beam_child(void *arg)
+{
+	const int does = *(const int *)arg;
+	edict_t *player, *who[2];
+	usercmd_t cmd = {0};
+	int i, frame, health[2], seen = 0;
+
+	Cvar_FullSet("cheats", "1", CVAR_SERVERINFO | CVAR_LATCH);
+	t450_start();
+	player = &ge->edicts[1];
+	player->flags |= FL_NOTARGET;
+	cmd.msec = 100;
+
+	for (i = 0; i < 2; i++)
+	{
+		who[i] = t472_named(i ? "two" : "one");
+		who[i]->flags |= (does == T488_BFG) ? FL_GODMODE : 0;
+		health[i] = who[i]->health;
+	}
+
+	if (does == T488_BFG)
+	{
+		Cmd_TokenizeString("give all", false);
+		ge->ClientCommand(player);
+		Cmd_TokenizeString("use BFG10K", false);
+		ge->ClientCommand(player);
+		cmd.buttons = BUTTON_ATTACK;
+	}
+
+	for (frame = 0; frame < 100; frame++)
+	{
+		ge->ClientThink(player, &cmd);
+		ge->RunFrame();
+
+		for (i = 2; i < ge->num_edicts; i++)
+		{
+			seen += ge->edicts[i].inuse && (strcmp(ge->edicts[i].classname, "bfg blast") == 0);
+		}
+	}
+
+	for (i = 0; i < 2; i++)
+	{
+		T_CHECK((does != T488_HEAL) || (who[i]->health > health[i] + 50));
+		T_CHECK((does != T488_KILL) || (who[i]->health <= 0));
+		T_CHECK((does != T488_BFG) || (who[i]->health == health[i]));
+	}
+
+	T_CHECK((does != T488_BFG) || (seen > 5));
+	printf("t450 end\n");
+}
+
+#define T488_MONSTER(class, name) \
+	"{\n\"classname\" \"" class "\"\n\"targetname\" \"" name "\"\n\"origin\" \"200 0 32\"\n}\n"
+#define T488_TWO(class) T488_MONSTER(class, "one") T488_MONSTER(class, "two")
+#define T488_LASER(dmg) \
+	"{\n\"classname\" \"target_laser\"\n\"origin\" \"100 0 40\"\n\"spawnflags\" \"1\"\n\"dmg\" \"" dmg "\"\n}\n"
+
+/* A beam passes over the last one it hit, and only that (FIX488). */
+TEST(map_beams_through_two_in_one_place)
+{
+	static const struct
+	{
+		const char *name, *ents;
+		int does;
+	} maps[] = {
+		{"a laser that heals", T488_TWO("monster_soldier") T488_LASER("-1"), T488_HEAL},
+		{"a laser that heals three", T488_MONSTER("monster_boss2", "three") T488_TWO("monster_soldier")
+			T488_LASER("-1"), T488_HEAL},
+		{"the least damage", T488_TWO("monster_soldier") T488_LASER("-2147483648"), T488_NOTHING},
+		{"the most damage", T488_TWO("monster_soldier") T488_LASER("2147483647"), T488_KILL},
+		{"a laser that kills, as it did", T488_TWO("monster_soldier") T488_LASER("1"), T488_KILL},
+		{"two that no laser hurts", T488_TWO("monster_boss2") T488_LASER("1"), T488_NOTHING},
+		{"the BFG and two that nothing hurts", T488_TWO("monster_infantry"), T488_BFG},
+	};
+	int i;
+
+	t450_module();
+
+	for (i = 0; i < (int)ARRLEN(maps); i++)
+	{
+		t488_run(maps[i].name, maps[i].ents, t488_beam_child, (void *)&maps[i].does);
+	}
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* The brightness of the light is from a to z, or the one below a: a ramp
+   down to a has always come out there at its end. */
+static void
+t488_letter(const char *name)
+{
+	const char *is = ls_string(CS_LIGHTS + 33);
+
+	if ((strlen(is) != 1) || (is[0] < 'a' - 1) || (is[0] > 'z'))
+	{
+		t_fail(__FILE__, __LINE__, "%s: \"%s\"", name, is);
+	}
+}
+
+/* One ramp for each case, and one light. */
+static void
+t488_ramp_child(void *arg)
+{
+	static const float bad[] = {1e30f, -1e30f, INFINITY, -INFINITY, NAN, 300, -300};
+	edict_t *ramp, *player;
+	char sent[31] = "";
+	int i, k, frame;
+
+	t450_start();
+	player = &ge->edicts[1];
+
+	/* what a map can ask for */
+	for (i = 0; (ramp = t472_named(va("r%d", i))) != NULL; i++)
+	{
+		for (k = 0; k < 2; k++)
+		{
+			ramp->use(ramp, player, player);
+
+			for (frame = 0; frame < 30; frame++)
+			{
+				sent[frame] = ls_string(CS_LIGHTS + 33)[0];
+				t488_letter(ramp->targetname);
+				ge->RunFrame();
+			}
+
+			if (i == 0)
+			{
+				T_EQ_STR(sent, k ? "mlkkjiihhggfeeddcbbaa`````````" : "aabbcddeefgghhijjkklmmmmmmmmmm");
+			}
+		}
+	}
+
+	T_EQ_INT(i, 5);
+
+	/* what a save can hold */
+	ramp = t472_named("r0");
+
+	for (i = 0; i < (int)ARRLEN(bad) * 4; i++)
+	{
+		ramp->movedir[0] = 3;
+		ramp->movedir[1] = 9;
+		ramp->movedir[2] = 0.3f;
+		ramp->use(ramp, player, player);
+		*((i % 4) == 3 ? &ramp->timestamp : &ramp->movedir[i % 4]) = bad[i / 4];
+
+		for (frame = 0; frame < 30; frame++)
+		{
+			ge->RunFrame();
+			t488_letter(va("%d", i));
+		}
+	}
+
+	printf("t450 end\n");
+}
+
+#define T488_RAMP(name, letters, more) \
+	"{\n\"classname\" \"target_lightramp\"\n\"targetname\" \"" name "\"\n\"target\" \"l\"\n" \
+	"\"spawnflags\" \"1\"\n\"message\" \"" letters "\"\n" more "}\n"
+
+/* What a ramp makes of its numbers is a letter (FIX488). */
+TEST(map_ramps_of_a_light)
+{
+	t450_module();
+	t488_run("ramps", "{\n\"classname\" \"light\"\n\"targetname\" \"l\"\n\"style\" \"33\"\n}\n"
+		T488_RAMP("r0", "am", "\"speed\" \"2\"\n") T488_RAMP("r1", "bq", "")
+		T488_RAMP("r2", "az", "\"speed\" \"0.25\"\n") T488_RAMP("r3", "za", "\"speed\" \"0.25\"\n")
+		T488_RAMP("r4", "az", "\"speed\" \"-1\"\n"), t488_ramp_child, NULL);
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* The save t450bad: the whole one, and the name of a function is not in it. */
+static void
+t488_leave_out(int at, size_t ofs)
+{
+	const int field = at + (int)sizeof(int) + (int)ofs, len = t450_int(field), text = t450_text(at, ofs);
+	const int none = 0;
+	FILE *f;
+
+	T_REQUIRE((len > 0) && SV_CopySaveGame("t450ok", "t450bad"));
+	f = fopen(t450_path("t450bad", "t450.sav"), "wb");
+	T_REQUIRE(f != NULL);
+	fwrite(t450_buf, field, 1, f);
+	fwrite(&none, sizeof(none), 1, f);
+	fwrite(t450_buf + field + sizeof(none), text - field - sizeof(none), 1, f);
+	fwrite(t450_buf + text + len, t450_size - text - len, 1, f);
+	T_CHECK(fclose(f) == 0);
+}
+
+/* A monster of a save has all that its moves lead to (FIX488). The whole save,
+   which each case loads too, has a driver of a turret: it has only a stand. */
+TEST(savegame_monster_without_a_function)
+{
+	static const size_t needs[] = {
+		FOFS(monsterinfo.stand), FOFS(monsterinfo.walk), FOFS(monsterinfo.run), FOFS(monsterinfo.checkattack)
+	};
+	int i;
+
+	t450_save(t472_ents);
+	t450_read("t450.sav");
+
+	for (i = 0; i < (int)ARRLEN(needs); i++)
+	{
+		t488_leave_out(t450_class("monster_soldier"), needs[i]);
+		t450_load("a function left out of a soldier", i, "has no stand, walk, run or checkattack");
+	}
+
+	/* nobody needs these */
+	t488_leave_out(t450_class("monster_soldier"), FOFS(monsterinfo.sight));
+	t450_load("a soldier without a sight", 0, NULL);
+	t488_leave_out(t450_class("monster_soldier"), FOFS(monsterinfo.dodge));
+	t450_load("a soldier without a dodge", 0, NULL);
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* The moves that the functions of a monster lead to, found by calling them. */
+typedef struct
+{
+	edict_t *self, *player, *other, was_self, was_player, was_other;
+	cvar_t *skill;
+	const mmove_t *moves[64];
+	int num_moves, num_edicts, removed;
+} t488_t;
+
+static t488_t t488;
+
+static void
+t488_die(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, const vec3_t point)
+{
+	/* what a killtarget does with a monster */
+	SV_UnlinkEdict(t488.self);
+	memset(t488.self, 0, sizeof(*t488.self));
+	t488.removed++;
+}
+
+static void
+t488_put(edict_t *ent, const edict_t *was)
+{
+	SV_UnlinkEdict(ent);
+	*ent = *was;
+	SV_LinkEdict(ent);
+}
+
+/* The level as it was, and this enemy so far in front of the monster. */
+static void
+t488_back(edict_t *enemy, float dist)
+{
+	int i;
+
+	for (i = t488.num_edicts; i < ge->num_edicts; i++)
+	{
+		SV_UnlinkEdict(&ge->edicts[i]);
+		memset(&ge->edicts[i], 0, sizeof(edict_t));
+	}
+
+	ge->num_edicts = t488.num_edicts;
+	t488_put(t488.self, &t488.was_self);
+	t488_put(t488.player, &t488.was_player);
+	t488_put(t488.other, &t488.was_other);
+	t488.self->enemy = enemy;
+
+	if (enemy && dist)
+	{
+		SV_UnlinkEdict(enemy);
+		VectorCopy(t488.self->s.origin, enemy->s.origin);
+		enemy->s.origin[0] += dist;
+		SV_LinkEdict(enemy);
+	}
+}
+
+/* Function f of the monster, by its number: all that the game calls but for
+   the moves. False behind the last one. */
+static qboolean
+t488_call(int f)
+{
+	edict_t *self = t488.self;
+	const monsterinfo_t *info = &self->monsterinfo;
+	void (*const plain[])(edict_t *) = {info->stand, info->idle, info->search, info->walk,
+		info->run, info->attack, info->melee};
+
+	if (f < (int)ARRLEN(plain))
+	{
+		if (plain[f])
+		{
+			plain[f](self);
+		}
+
+		return true;
+	}
+
+	switch (f - (int)ARRLEN(plain))
+	{
+		case 0:
+			if (info->dodge)
+			{
+				info->dodge(self, t488.player, 1);
+			}
+
+			return true;
+		case 1:
+			if (info->sight)
+			{
+				info->sight(self, self->enemy);
+			}
+
+			return true;
+		case 2:
+			info->checkattack(self);
+			return true;
+		case 3:
+		case 4:
+		case 5:
+			self->pain_debounce_time = 0;
+			self->pain(self, t488.player, 0, (f & 1) ? 100 : (f & 2) ? 30 : 5);
+			return true;
+		case 6:
+			self->health = 0;
+			self->die(self, t488.player, t488.player, 10, self->s.origin);
+			return true;
+		default:
+			return false;
+	}
+}
+
+static void
+t488_found(void)
+{
+	const mmove_t *move = t488.self->monsterinfo.currentmove;
+	int i;
+
+	for (i = 0; (i < t488.num_moves) && (t488.moves[i] != move); i++)
+	{
+	}
+
+	if (move && (i == t488.num_moves))
+	{
+		T_REQUIRE(i < (int)ARRLEN(t488.moves));
+		t488.moves[t488.num_moves++] = move;
+	}
+}
+
+/* Frame i of a move: what it does, or, behind the last one, its end. */
+static void
+t488_frame(const mmove_t *move, int i, edict_t *enemy)
+{
+	edict_t *self = t488.self;
+	const int last = move->lastframe - move->firstframe;
+
+	self->monsterinfo.currentmove = (mmove_t *)move;
+	self->s.frame = move->firstframe + ((i > last) ? last : i);
+
+	if (i > last)
+	{
+		if (move->endfunc)
+		{
+			move->endfunc(self);
+		}
+	}
+	else if (move->frame[i].thinkfunc)
+	{
+		move->frame[i].thinkfunc(self);
+	}
+}
+
+/* Every move of the monster, with a living player as its enemy. */
+static void
+t488_discover(void)
+{
+	static const float dists[] = {40, 200, 600};
+	int f, i, k;
+
+	t488_found();
+
+	for (k = 0; k < 600; k++)
+	{
+		for (f = 0; ; f++)
+		{
+			t488.skill->value = k & 3;
+			t488_back(t488.player, dists[k % 3]);
+			t488.player->health = (k % 5) ? 100 : -10;
+			t488.self->monsterinfo.aiflags |= (k & 8) ? AI_MEDIC : 0;
+			t488.self->velocity[2] = (k & 16) ? 200 : 0;
+			t488.self->monsterinfo.currentmove = (mmove_t *)t488.moves[k % t488.num_moves];
+
+			if (!t488_call(f))
+			{
+				break;
+			}
+
+			t488_found();
+		}
+	}
+
+	for (i = 0; i < t488.num_moves; i++)
+	{
+		for (k = 0; k < 60; k++)
+		{
+			for (f = 0; f <= t488.moves[i]->lastframe - t488.moves[i]->firstframe + 1; f++)
+			{
+				t488.skill->value = k & 3;
+				t488_back(t488.player, dists[k % 3]);
+				t488.player->health = 100;
+				t488_frame(t488.moves[i], f, t488.player);
+				t488_found();
+			}
+		}
+	}
+
+}
+
+/* Every function of the monster, with this enemy at this distance. */
+static void
+t488_sweep(const char *what, edict_t *enemy, float dist)
+{
+	int f, i, k;
+
+	fprintf(stderr, "t488 %s\n", what);
+
+	for (k = 0; k < 8; k++)
+	{
+		t488.skill->value = k & 3;
+
+		for (f = 0; ; f++)
+		{
+			t488_back(enemy, dist);
+
+			if (!t488_call(f))
+			{
+				break;
+			}
+		}
+
+		for (i = 0; i < t488.num_moves; i++)
+		{
+			const mmove_t *move = t488.moves[i];
+
+			for (f = 0; f <= move->lastframe - move->firstframe + 1; f++)
+			{
+				t488_back(enemy, dist);
+				t488_frame(move, f, enemy);
+
+				if ((f <= move->lastframe - move->firstframe) && move->frame[f].aifunc)
+				{
+					t488_back(enemy, dist);
+					t488.self->monsterinfo.currentmove = (mmove_t *)move;
+					t488.self->ideal_yaw = 33;
+					move->frame[f].aifunc(t488.self, move->frame[f].dist);
+					T_CHECK(enemy || (t488.self->ideal_yaw == 33)); /* it turns to nobody */
+				}
+			}
+		}
+	}
+}
+
+/* What a killtarget does with a monster, and something new is in its slot. */
+static void
+t488_swap(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
+{
+	t488_die(NULL, NULL, NULL, 0, NULL);
+	other->inuse = true;
+	other->classname = "info_notnull";
+}
+
+/* It runs to the player, and the step takes it away. */
+static void
+t488_step(void)
+{
+	edict_t *self = t488.self, *other = t488.other;
+
+	t488_back(t488.player, 200);
+	SV_UnlinkEdict(other);
+	VectorCopy(self->s.origin, other->s.origin);
+	VectorSet(other->mins, -99, -99, -99);
+	VectorSet(other->maxs, 99, 99, 99);
+	other->solid = SOLID_TRIGGER;
+	other->touch = t488_swap;
+	SV_LinkEdict(other);
+	self->monsterinfo.run(self);
+	self->monsterinfo.currentmove->frame[0].aifunc(self, 10);
+	T_CHECK(strcmp(self->classname, "info_notnull") || !self->monsterinfo.trail_time);
+}
+
+/* Its enemy goes away in the middle of each move. It comes to the end of what
+   it does, and then it stands or walks. */
+static void
+t488_alone(void)
+{
+	const mmove_t *move;
+	void (*stand)(edict_t *, float), (*walk)(edict_t *, float);
+	edict_t *self = t488.self;
+	int i, k, frame;
+
+	t488_back(NULL, 0);
+	self->monsterinfo.stand(self);
+	stand = self->monsterinfo.currentmove->frame[0].aifunc;
+	self->monsterinfo.walk(self);
+	walk = self->monsterinfo.currentmove->frame[0].aifunc;
+
+	for (i = 0; i < t488.num_moves; i++)
+	{
+		for (k = 0; k < 2; k++)
+		{
+			t488.skill->value = 3 * k;
+			t488_back(t488.player, 200);
+			self->monsterinfo.pausetime = self->nextthink + 1; /* as a dodge does */
+			self->monsterinfo.currentmove = (mmove_t *)t488.moves[i];
+			self->s.frame = t488.moves[i]->firstframe;
+			self->think = t488.was_self.think;
+
+			for (frame = 0; frame < 400; frame++)
+			{
+				/* as late as in the middle of a burst */
+				self->enemy = (frame < 3 * k) ? t488.player : NULL;
+				self->oldenemy = NULL;
+				ge->RunFrame();
+				move = self->monsterinfo.currentmove;
+
+				if (!self->inuse || (self->svflags & SVF_DEADMONSTER) || !self->nextthink ||
+					(move->frame[0].aifunc == stand) || (move->frame[0].aifunc == walk))
+				{
+					break;
+				}
+			}
+
+			if (frame == 400)
+			{
+				t_fail(__FILE__, __LINE__, "%s: it never comes out of move %d, from frame %d",
+					self->classname, i, t488.moves[i]->firstframe);
+			}
+		}
+	}
+}
+
+static void
+t488_monster_child(void *arg)
+{
+	int i;
+
+	t450_start();
+
+	for (i = 0; i < 10; i++)
+	{
+		ge->RunFrame();
+	}
+
+	/* the reader of a save takes each of them */
+	t450_exec("save t450ok");
+	t450_exec("load t450ok");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	t450_join();
+	t488.player = &ge->edicts[1];
+	t488.player->flags |= FL_NOTARGET | FL_GODMODE;
+	t488.self = t472_find(arg);
+
+	if (t488.self->monsterinfo.checkattack)
+	{
+		t488.skill = Cvar_Get("skill", "1", 0);
+		t488.other = t472_find("misc_explobox");
+		t488.self->s.angles[YAW] = t488.self->ideal_yaw = 0;
+		SV_UnlinkEdict(t488.self);
+		SV_UnlinkEdict(t488.player);
+		SV_UnlinkEdict(t488.other);
+		t488.was_self = *t488.self;
+		t488.was_player = *t488.player;
+		t488.was_other = *t488.other;
+		t488.num_edicts = ge->num_edicts;
+		t488_discover();
+
+		t488_sweep("none", NULL, 0);
+		t488_sweep("a free slot", &ge->edicts[t488.num_edicts + 1], 0);
+		t488_sweep("something else", t472_find("light"), 100);
+
+		/* its own shot takes it away: another one of the same frame has no enemy */
+		t488.was_other.die = t488_die;
+		t488.was_other.health = 1;
+		t488_sweep("one whose death removes it", t488.other, 60);
+		t488_sweep("the same, at a distance", t488.other, 200);
+		t488_step();
+
+		if (!(t488.was_self.monsterinfo.aiflags & AI_GOOD_GUY))
+		{
+			t488_alone();
+		}
+	}
+
+	printf("t488 %d moves, %d removed\nt450 end\n", t488.num_moves, t488.removed);
+}
+
+/* The enemy of a monster goes away at any time: there is none, its slot is free,
+   or something else is in it. Every function of every monster is called with
+   each of them (FIX488). */
+TEST(game_monsters_without_an_enemy)
+{
+	static const char *const monsters[] = {
+		"misc_insane", "monster_berserk", "monster_boss2", "monster_brain", "monster_chick", "monster_flipper",
+		"monster_floater", "monster_flyer", "monster_gladiator", "monster_gunner", "monster_hover",
+		"monster_infantry", "monster_jorg", "monster_makron", "monster_medic", "monster_mutant",
+		"monster_parasite", "monster_soldier", "monster_soldier_light", "monster_soldier_ss",
+		"monster_supertank", "monster_tank", "monster_tank_commander",
+		"monster_boss3_stand", "monster_commander_body" /* no moves, only for the save */
+	};
+	int i;
+
+	t450_module();
+
+	for (i = 0; i < (int)ARRLEN(monsters); i++)
+	{
+		t488_run(monsters[i], va("{\n\"classname\" \"%s\"\n\"origin\" \"-300 0 60\"\n}\n"
+				"{\n\"classname\" \"misc_explobox\"\n\"origin\" \"300 300 32\"\n}\n"
+				"{\n\"classname\" \"light\"\n\"targetname\" \"l\"\n\"origin\" \"300 0 32\"\n}\n",
+				monsters[i]), t488_monster_child, (void *)monsters[i]);
+		T_CHECK((i >= (int)ARRLEN(monsters) - 2) || !strstr(t472_out, "t488 0 moves"));
+	}
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }

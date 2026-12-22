@@ -1085,15 +1085,19 @@ target_lightramp_think(edict_t *self)
 	letter = 'a' + self->movedir[0] +
 			 (level.time - self->timestamp) / FRAMETIME * self->movedir[2];
 
-	/* a map without a speed: it is there at once */
-	if (isnan(letter))
+	/* A ramp down to 'a' comes out a little below it at its end,
+	   and that is sent as it always was. A speed that is no multiple
+	   of a frame goes further, and a savegame can hold any number. */
+	if (!(letter >= 'a' - 1))
 	{
-		letter = 'a' + self->movedir[1];
+		letter = 'a';
+	}
+	else if (letter > 'z')
+	{
+		letter = 'z';
 	}
 
-	/* one that is no multiple of a frame goes a little too
-	   far, and a savegame can hold any number */
-	style[0] = !(letter > 'a') ? 'a' : (letter < 'z') ? letter : 'z';
+	style[0] = letter;
 	style[1] = 0;
 	gi.configstring(CS_LIGHTS + self->enemy->style, style);
 
