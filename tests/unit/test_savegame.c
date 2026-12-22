@@ -125,6 +125,7 @@ t472_fits(void)
 		{
 			T_CHECK(fabs(ent->s.origin[j]) <= (1 << 30));
 			T_CHECK(fabs(ent->s.angles[j]) <= (1 << 30));
+			T_CHECK(fabs(ent->move_origin[j]) <= (1 << 30));
 		}
 
 		T_CHECK(!ent->inuse || !ent->teammaster ||
@@ -600,6 +601,7 @@ TEST(savegame_values_that_do_not_fit)
 		ENT("turret_breach", avelocity[YAW], v, NULL);
 		ENT("item_adrenaline", s.origin[0], v, NULL);
 		ENT("turret_driver", s.old_origin[2], v, NULL);
+		ENT("turret_driver", move_origin[0], v, NULL);
 		ENT("light", s.angles[ROLL], v, NULL);
 		ENT("monster_soldier", ideal_yaw, v, NULL);
 		ENT("monster_soldier", yaw_speed, v, NULL);
