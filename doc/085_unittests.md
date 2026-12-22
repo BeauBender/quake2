@@ -37,7 +37,8 @@ software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `main()` is replaced by the
 test runner. The test objects also define `YQ2_UNIT_TESTS`, which builds
 the hooks only a test calls (`Sys_ForgetHomeDir`, which clears the cached
-home directory); no shipped binary holds them. `tests/unit/test_bspgraph.c` includes the renderers' shared
+home directory; no shipped binary holds them) and the macOS client's data
+folder code. `tests/unit/test_bspgraph.c` includes the renderers' shared
 BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`
 names that file as a prerequisite of the test object, since Darwin
 builds track no include dependencies. The last line says how many tests ran and how many failed; the
