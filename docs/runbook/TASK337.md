@@ -1,8 +1,8 @@
-# TASK337: the binding presets (WASD, classic, the controller's defaults), slices 1 and 2
+# TASK337: the binding presets (WASD, classic, the controller's defaults), slices 1 to 3
 
 The owner asked for keyboard presets and a "restore defaults" for the controller in the controls menu (#1271,
 card #1281). The card is three slices, each its own pull request: the tables, the plan, apply and undo, and the
-menu. Slices 1 and 2 are here; nothing in the engine calls them until slice 3, so no behaviour changes yet.
+menu. All three are here; slice 3, at the end, is the first that the player sees.
 
 ## Slice 1
 
@@ -90,6 +90,8 @@ The readings are those of INFORM29 (#1300), whose default stood after its 72 hou
   new directory's `config.cfg` after a `game` change, stays, and `config.cfg` saves it. A server's own write does not
   change the player's binding, so that key is put back. The test is of the text: a key the new directory binds to the
   preset's command, or leaves unbound where the preset cleared it, counts as the apply's and gets the old binding back.
+  So does a key the player bound by hand since to the same text. The menu therefore drops the undo when the game
+  directory changes (slice 3).
 - Under server text the three do nothing. They are functions the menu calls, not commands, so no registration can
   refuse for them: each is a `reader` line of `tests/baselines/player-only-commands.txt`, as `Key_PadDefaultsFill` is.
 - The controller's defaults are written by `Key_PadDefaultsWrite`, the one writer (TASK342), with a third rule,
@@ -132,3 +134,35 @@ plan written, the save at the apply, the two frees, each slot of the restore, an
 - Nothing in the engine calls the three yet; the menu is slice 3. Restoring the controller's defaults replaces a
   `+joyaltselector` on a button the table names (it is in the list), which leaves the `_ALT` layer bound and out of
   reach until the player binds the selector again.
+
+## Slice 3: the menu
+
+"presets & defaults" on the controls page (`s_options_menu`) opens a page with the three presets and "undo the last
+preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's name has 18 letters, not the card's
+"presets and defaults" (20): an item's name ends 16 units left of the middle, so 18 letters are all that 320 columns hold.
+
+- A choice calls `KeyPreset_Plan` and opens the confirm page. It lists each change as `key: now X, then Y`, or
+  `key: X, given back from the server` where a server bound the key over that text. The lines wrap to the screen
+  (`M_WrapLines`, the wrap of the upscale pages) and "earlier" and "later" move the list a screenful; they are items,
+  so a key, a controller's button, the pointer and a touch reach them. The cursor starts on "back".
+- "apply" plans again. It writes (`KeyPreset_Apply`) only when the new plan lists the same keys with the same texts
+  and owners; otherwise, or when the apply refuses, the page shows the new list with a line that says so. That covers
+  a `game` change between the two: with `w` and the up arrow on `+forward` the list holds only the arrow's clear, and
+  if the new directory's `config.cfg` unbinds `w` in between, the second plan lists `w` and nothing is written.
+- No change to make: the page says so and "apply" is greyed with that reason.
+- The applied plan is the undo. `KeyPresets_Leave`, the close hook of the controls page, frees it and the list, so
+  Back, Escape and `M_ForceMenuOff` (a map change, a disconnect) all drop it; `KeyPresets_Undoable` frees it when
+  `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason.
+- The controller's choice says when a listed button holds `+joyaltselector`.
+
+Red: on the commit before the pages `tests/menu/menukey_test.c` does not build (`s_options_presets_action` is
+undeclared). Green: `tests/check-video-menu.sh`, `menukey_test: 275 checks, 0 failed`, with ASAN and UBSAN. The test
+links the real `keybind.c`, `keypreset.c` and `padmap.c` and counts the zone's bytes and blocks: after each road out,
+freeing the bindings leaves none. 16 mutants of the pages, each one text replacement, are each killed: the leave
+hook without the undo, no close hook, the directory not compared, no second plan, the cursor on "apply", the list
+not freed, the list cut at a screenful, "later" skipping a change, each wording, the undo never greyed, "back"
+applying, the 20-letter name, the names right-justified, no room kept for a wrapped line, an outdated apply silent.
+
+Not shown: no run on a device or in the engine (the pages were driven in the host test only, at 320 by 240, 320 by
+568 and 640 by 360 units); a binding longer than about 480 letters is cut in its line of the list; a screen that is
+resized while a page is open keeps the page's old middle, as the other pages do.

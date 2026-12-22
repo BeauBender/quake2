@@ -246,8 +246,12 @@ Setting `joy_autobind 1` again does not by itself bring the defaults
 back: nothing is filled while any controller button holds a binding of
 the person's. To get them back, unbind the controller buttons, set
 `joy_autobind 1` and connect the controller again; the unbound buttons
-of the table get their commands. A "restore defaults" entry in the
-controls menu is planned (TASK337).
+of the table get their commands. Or choose "presets & defaults" in the
+controls menu, then "the controller's defaults": it lists every button it
+would change, and writes them when "apply" is chosen. A button that held
+`+joyaltselector` is replaced like any other, and the page says so: the
+alternate layer is out of reach until a button is bound to it again. The
+alternate layer's own bindings and the paddles are left as they are.
 
 | button (Xbox) | PlayStation | command | action |
 |---|---|---|---|
@@ -282,7 +286,11 @@ controls and a page shown with no controller keep the SDL names
 
 ## Keyboard
 
-The controls menu is to offer two keyboard presets (TASK337); this section
+The controls menu offers two keyboard presets under "presets & defaults"
+(TASK337). Choosing one shows every change first (the key, what it does
+now and what it will do); "apply" writes them and "back" writes nothing.
+"undo the last preset" on the page before puts the keys back, until the
+controls menu is left or the game directory changes. This section
 is their tables, which *src/client/input/keypreset.c* holds and
 *tests/unit/test_keypreset.c* checks row for row. A preset binds keys only
 and sets no cvar; the mouse turns the view by `freelook` and `sensitivity`

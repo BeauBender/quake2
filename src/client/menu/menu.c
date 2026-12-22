@@ -3306,12 +3306,6 @@ KeyPresetApplyFunc(void *unused)
 	KeyPreset_Reset(KEYPRESET_SAY_NEW_LIST);
 }
 
-static void
-KeyPresetBackFunc(void *unused)
-{
-	M_PopMenu(false);
-}
-
 /* the confirm page closes: the list goes, and nothing was written */
 static void
 KeyPresetConfirm_Close(menuframework_s *m)
@@ -3343,7 +3337,7 @@ KeyPresetChooseFunc(void *self)
 	KeyPresetItem(&s_keypreset_earlier_action, 0, "earlier", KeyPresetScrollFunc);
 	KeyPresetItem(&s_keypreset_later_action, 10, "later", KeyPresetScrollFunc);
 	KeyPresetItem(&s_keypreset_apply_action, 20, "apply", KeyPresetApplyFunc);
-	KeyPresetItem(&s_keypreset_back_action, 30, "back", KeyPresetBackFunc);
+	KeyPresetItem(&s_keypreset_back_action, 30, "back", UpscaleBackFunc);
 	s_keypreset_back_action.generic.statusbar = "writes nothing";
 	Menu_AddItem(m, (void *)&s_keypreset_earlier_action);
 	Menu_AddItem(m, (void *)&s_keypreset_later_action);

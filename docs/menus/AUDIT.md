@@ -126,6 +126,7 @@ The columns:
 | Options | crosshair color | `s_options_menu/s_options_crosshair_color_box` | `crosshair_color_r`, `_g`, `_b` | `client/cl_screen.c:SCR_DrawCrosshair` (each frame) | at once | no change |
 | Options | customize gamepad | `s_options_menu/s_options_customize_joy_action` | opens Gamepad | - | at once | no change |
 | Options | customize controls | `s_options_menu/s_options_customize_options_action` | opens Customize controls | - | at once | no change |
+| Options | presets & defaults | `s_options_menu/s_options_presets_action` | opens Binding presets | - | at once | no change |
 | Options | reset defaults | `s_options_menu/s_options_defaults_action` | `exec default.cfg`, `exec yq2.cfg` | not traced (the exec of a file) | at once | no change |
 | Options | go to console | `s_options_menu/s_options_console_action` | opens the console | - | at once | no change |
 | Options | upscale textures | `s_options_menu/s_options_upscale_action` | opens Upscale textures | - | at once | no change |
@@ -178,6 +179,12 @@ The columns:
 | Upscale textures | VideoToolbox ML | `s_upscale_menu/s_upscale_vt_action` | opens the confirm page (VideoToolbox) | - | at once | no change |
 | Upscale confirm | start | `s_upscale_confirm_menu/s_upscale_start_action` | `upscale_textures <factor> <backend> [force]` | `CL_UpscaleTextures_f` (registered in `client/cl_main.c`) | at once | no change |
 | Upscale confirm | back | `s_upscale_confirm_menu/s_upscale_back_action` | - | - | at once | no change |
+| Binding presets | WASD with mouse look, classic Quake II, the controller's defaults | `s_keypresets_menu/s_keypresets_actions[i]` | opens the confirm page with the preset's plan (`KeyPreset_Plan`); writes nothing | - | at once | no change |
+| Binding presets | undo the last preset | `s_keypresets_menu/s_keypresets_undo_action` | `KeyPreset_Undo`: the bindings as before the apply | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Preset confirm | earlier | `s_keypreset_confirm_menu/s_keypreset_earlier_action` | - (scrolls the list) | - | not a setting | no change |
+| Preset confirm | later | `s_keypreset_confirm_menu/s_keypreset_later_action` | - (scrolls the list) | - | not a setting | no change |
+| Preset confirm | apply | `s_keypreset_confirm_menu/s_keypreset_apply_action` | `KeyPreset_Apply`: the listed bindings, after planning again | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Preset confirm | back | `s_keypreset_confirm_menu/s_keypreset_back_action` | - | - | at once | no change |
 | Upscale progress | cancel | `s_upscale_progress_menu/s_upscale_cancel_action` | `CL_UpscaleCancel_f` | `CL_UpscaleCancel_f` (client) | at once | no change |
 
 ## Video pages
