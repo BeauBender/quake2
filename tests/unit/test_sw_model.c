@@ -15,19 +15,25 @@
  * it is looked up, and takes no slot.
  *
  * And its Mod_LoadBrushModel against a face whose light samples leave the
- * lighting lump, and its R_LightPoint over a face without samples (FIX17).
+ * lighting lump, its R_LightPoint over a face without samples and far from
+ * a face's texturemins, and its R_DrawAlphaSurfaces with a translucent
+ * face of many edges (FIX17).
  *
- * The file is included whole, and sw_light.c; the renderer symbols they use
- * are stubbed below (none of them matters on the paths tested).
+ * The file is included whole, and sw_light.c and sw_poly.c; the renderer
+ * symbols they use are stubbed below. sw_poly.c draws into a small view.
  *
  * =======================================================================
  */
 
 #include "test.h"
-/* test_rm_md5load.c has one of its own */
+/* test_rm_md5load.c and test_sw_draw.c have one of their own */
 #define R_FindImage t_swm_FindImage
+#define vid_buffer_width t_swm_buffer_width
 #include "../../src/client/refresh/soft/sw_model.c"
 #include "../../src/client/refresh/soft/sw_light.c"
+/* the address sanitizer does not watch a variable that the compiler left in the common section */
+extern vec5_t r_clip_verts[2][MAXCLIPVERTS] __attribute__((nocommon));
+#include "../../src/client/refresh/soft/sw_poly.c"
 #define FB_WORLD r_worldmodel
 #define FB_LIGHTPOINT R_LightPoint
 #include "facebounds.h"
@@ -60,6 +66,40 @@ void R_NewMap(void) {}
 cvar_t *r_fullbright, *r_colorlight;
 int r_framecount;
 qboolean r_outoflights;
+
+/* and sw_poly.c, which draws the translucent faces: a view of T_VIEW by T_VIEW pixels, one to a unit */
+enum { T_VIEW = 32 };
+static byte t_texels[64 * 64];
+static pixel_t t_view[T_VIEW * T_VIEW], t_alphamap[256 * 256];
+static zvalue_t t_viewz[T_VIEW * T_VIEW];
+static espan_t t_spans[T_VIEW + 2]; /* the last one is not the renderer's */
+static int t_turb[2 * CYCLE];
+static cvar_t t_stipplealpha;
+static struct { surfcache_t cache; byte texels[16 * 16]; } t_cached = {{.width = 16, .height = 16}};
+cvar_t *sw_stipplealpha = &t_stipplealpha;
+pixel_t *d_viewbuffer = t_view, *vid_alphamap = t_alphamap, *cacheblock;
+zvalue_t *d_pzbuffer = t_viewz;
+espan_t *vid_polygon_spans = t_spans;
+int vid_buffer_width = T_VIEW, cachewidth, sadjust, tadjust, bbextents, bbextentt;
+int *sintable = t_turb, *blanktable = t_turb;
+float d_sdivzstepu, d_sdivzstepv, d_sdivzorigin, d_tdivzstepu, d_tdivzstepv, d_tdivzorigin;
+float xcenter = 16, ycenter = 16, xscale = 16, yscale = 16, xscaleinv = 1.0f / 16, yscaleinv = 1.0f / 16;
+vec3_t r_origin = {8, 8, -16}, modelorg;
+clipplane_t view_clipplanes[4];
+oldrefdef_t r_refdef = {.vrect = {0, 0, T_VIEW, T_VIEW}, .vrectright = T_VIEW, .vrectbottom = T_VIEW,
+	.fvrectx_adj = -0.5f, .fvrecty_adj = -0.5f, .fvrectright_adj = T_VIEW - 0.5f, .fvrectbottom_adj = T_VIEW - 0.5f};
+
+void TransformVector(const vec3_t in, vec3_t out) { VectorCopy(in, out); }
+void VID_DamageZBuffer(int u, int v) { (void)u; (void)v; }
+surfcache_t *
+D_CacheSurface(const entity_t *e, msurface_t *surface, int miplevel)
+{
+	(void)e;
+	(void)surface;
+	(void)miplevel;
+
+	return &t_cached.cache;
+}
 
 /* no file is found: the name is past the length check, nothing more */
 static int
@@ -147,6 +187,96 @@ TEST(sw_model_loads_a_sky_face_without_samples)
 TEST(sw_model_loads_turned_faces_a_light_tool_rounded_otherwise)
 {
 	fb_turned_cases();
+}
+
+/*
+ * A translucent face of numedges edges and these corners, in turn, is
+ * drawn with the first plane of the view at normal and dist, the others
+ * far off: the pixels it covers, or 0 when it is refused with why.
+ */
+static int
+t_draw_translucent(int flags, int numedges, const float corners[4][3], const float *normal, float dist, const char *why)
+{
+	static const float vecs[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}};
+	const fb_kind_t kind = {flags, numedges, 1, -1, -1};
+	int i, n = 0;
+
+	for (i = 0; i < 4; i++)
+	{
+		VectorClear(view_clipplanes[i].normal);
+		view_clipplanes[i].dist = -1;
+	}
+
+	VectorCopy(normal, view_clipplanes[0].normal);
+	view_clipplanes[0].dist = dist;
+	t_notexture.pixels[0] = t_texels;
+	t_notexture.width = t_notexture.height = 64;
+	memset(t_view, 0, sizeof(t_view));
+	memset(t_alphamap, 1, sizeof(t_alphamap));
+	t_spans[T_VIEW + 1].count = 17;
+
+	fb_build(&kind, 1, 0);
+	fb_shape(corners, vecs);
+	Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len);
+	Hunk_End();
+	r_worldmodel = &mod_known[0];
+	r_alpha_surfaces = mod_known[0].surfaces;
+
+	if (why)
+	{
+		T_EXPECT_DROP(R_DrawAlphaSurfaces(NULL));
+		T_CONSOLE_HAS(why);
+	}
+	else
+	{
+		R_DrawAlphaSurfaces(NULL);
+	}
+
+	/* the faces go with the map, so the next frame must not find them */
+	T_CHECK(r_alpha_surfaces == NULL);
+	T_EQ_INT(t_spans[T_VIEW + 1].count, 17);
+	r_worldmodel = NULL;
+	fb_free();
+
+	for (i = 0; i < T_VIEW * T_VIEW; i++)
+	{
+		n += t_view[i];
+	}
+
+	return n;
+}
+
+TEST(sw_poly_draws_a_translucent_face_inside_its_arrays)
+{
+	static const int flags[] = {SURF_TRANS33, SURF_TRANS33 | SURF_WARP, SURF_TRANS66 | SURF_FLOWING};
+	static const float square[4][3] = {{0, 0, 0}, {0, 16, 0}, {16, 16, 0}, {16, 0, 0}};
+	/* the corners are on both sides of the plane x = 8 in turn */
+	static const float zigzag[4][3] = {{0, 0, 0}, {16, 0, 0}, {0, 16, 0}, {16, 16, 0}};
+	/* and at the bottom and the top in turn, or the top and the bottom */
+	static const float up[4][3] = {{0, 0, 0}, {4, 16, 0}, {8, 0, 0}, {12, 16, 0}};
+	static const float down[4][3] = {{0, 16, 0}, {4, 0, 0}, {8, 16, 0}, {12, 0, 0}};
+	static const vec3_t all = {0, 0, 0}, right = {1, 0, 0}, corner = {1, -1, 0};
+	int i;
+
+	for (i = 0; i < (int)ARRLEN(flags); i++)
+	{
+		T_EQ_INT(t_draw_translucent(flags[i], 4, square, all, -1, NULL), 16 * 16);
+		/* the most that may be left after a plane, and the most that may be there before */
+		T_EQ_INT(t_draw_translucent(flags[i], 68, square, all, -1, NULL), 16 * 16);
+		t_draw_translucent(flags[i], 69, square, all, -1, "too many points: 69");
+		T_CHECK(t_draw_translucent(flags[i], 70, square, corner, 8, NULL) > 0);
+		t_draw_translucent(flags[i], 71, square, corner, 8, "face with 71 edges, at most 70");
+		t_draw_translucent(flags[i], FB_SURFEDGES, square, all, -1, "face with 128 edges, at most 70");
+
+		/* the plane makes 3 points of every 2 */
+		T_CHECK(t_draw_translucent(flags[i], 44, zigzag, right, 8, NULL) > 0);
+		t_draw_translucent(flags[i], 64, zigzag, right, 8, "too many points: 96");
+		t_draw_translucent(flags[i], 70, zigzag, right, 8, "too many points: 105");
+
+		/* one side of the polygon comes down the view 34 times */
+		t_draw_translucent(flags[i], 68, up, all, -1, NULL);
+		t_draw_translucent(flags[i], 68, down, all, -1, NULL);
+	}
 }
 
 TEST(sw_light_point_over_a_face_without_samples_is_black)

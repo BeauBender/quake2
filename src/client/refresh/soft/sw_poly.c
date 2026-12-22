@@ -44,7 +44,7 @@ polydesc_t	r_polydesc;
 msurface_t	*r_alpha_surfaces;
 
 static int	clip_current;
-vec5_t		r_clip_verts[2][MAXWORKINGVERTS+2];
+vec5_t		r_clip_verts[2][MAXCLIPVERTS];
 static emitpoint_t	outverts[MAXWORKINGVERTS+3];
 
 static int	s_minindex, s_maxindex;
@@ -513,6 +513,8 @@ R_DrawSpanlet66Stipple(const int *r_turb_turb)
 **
 ** Clips the winding at clip_verts[clip_current] and changes clip_current
 ** Throws out the back side
+**
+** nump is at most MAXPOLYVERTS, so MAXCLIPVERTS points come out at most
 */
 static int
 R_ClipPolyFace (int nump, clipplane_t *pclipplane)
@@ -520,7 +522,7 @@ R_ClipPolyFace (int nump, clipplane_t *pclipplane)
 	int		i, outcount;
 	float	frac, clipdist, *pclipnormal;
 	float	*in, *instep, *outstep, *vert2;
-	float	dists[MAXWORKINGVERTS+3] = {0};
+	float	dists[MAXPOLYVERTS+1] = {0};
 
 	clipdist = pclipplane->dist;
 	pclipnormal = pclipplane->normal;
@@ -761,9 +763,12 @@ R_PolygonDrawSpans(espan_t *pspan, int iswater, float d_ziorigin, float d_zistep
 **
 ** Goes through the polygon and scans the left edge, filling in
 ** screen coordinate data for the spans
+**
+** The edge of a polygon that is not convex can come down the view more than
+** once, so it stops at end. Returns the end of the spans it filled in.
 */
-static void
-R_PolygonScanLeftEdge (espan_t *s_polygon_spans)
+static espan_t *
+R_PolygonScanLeftEdge (espan_t *s_polygon_spans, const espan_t *end)
 {
 	int		i, lmaxindex;
 	emitpoint_t	*pvert, *pnext;
@@ -827,6 +832,8 @@ R_PolygonScanLeftEdge (espan_t *s_polygon_spans)
 				(SHIFT16XYZ_MULT - 1);
 			itop = (int)vtop;
 			ibottom = (int)vbottom;
+			if (ibottom - itop > end - pspan)
+				ibottom = itop + (int)(end - pspan);
 			istep = (int)u_step;
 
 			for (v=itop ; v<ibottom ; v++)
@@ -848,16 +855,18 @@ R_PolygonScanLeftEdge (espan_t *s_polygon_spans)
 	} while (i != lmaxindex);
 
 	pspan->count = INT_MIN;	// mark the end of the span list
+
+	return pspan;
 }
 
 /*
 ** R_PolygonScanRightEdge
 **
 ** Goes through the polygon and scans the right edge, filling in
-** count values.
+** count values, for the spans up to end that the left edge filled in.
 */
 static void
-R_PolygonScanRightEdge(espan_t *s_polygon_spans)
+R_PolygonScanRightEdge(espan_t *s_polygon_spans, const espan_t *end)
 {
 	int		i;
 	emitpoint_t	*pvert, *pnext;
@@ -914,6 +923,8 @@ R_PolygonScanRightEdge(espan_t *s_polygon_spans)
 					(SHIFT16XYZ_MULT - 1);
 			itop = (int)vtop;
 			ibottom = (int)vbottom;
+			if (ibottom - itop > end - pspan)
+				ibottom = itop + (int)(end - pspan);
 			istep = (int)u_step;
 
 			for (v=itop ; v<ibottom ; v++)
@@ -1071,6 +1082,13 @@ R_BuildPolygonFromSurface(const entity_t *currententity, const model_t *currentm
 	pedges = currentmodel->edges;
 	lnumverts = fa->numedges;
 
+	/* the copy and the first plane's distances have room for so many */
+	if (lnumverts > MAXPOLYVERTS)
+	{
+		Com_Error(ERR_DROP, "%s: translucent face with %d edges, at most %d",
+				__func__, lnumverts, MAXPOLYVERTS);
+	}
+
 	pverts = r_clip_verts[0];
 
 	for (i=0 ; i<lnumverts ; i++)
@@ -1192,6 +1210,7 @@ R_DrawPoly(int iswater, espan_t *spans)
 	int		i, nump;
 	float		ymin, ymax;
 	emitpoint_t	*pverts;
+	espan_t		*end;
 	float	d_ziorigin, d_zistepu, d_zistepv;
 
 	// find the top and bottom vertices, and make sure there's at least one scan to
@@ -1233,8 +1252,10 @@ R_DrawPoly(int iswater, espan_t *spans)
 	pverts[nump] = pverts[0];
 
 	R_PolygonCalculateGradients(&d_ziorigin, &d_zistepu, &d_zistepv);
-	R_PolygonScanLeftEdge(spans);
-	R_PolygonScanRightEdge(spans);
+	// the array has a span for each row of the view, and the mark behind them
+	end = spans + (int)(r_refdef.vrectbottom - r_refdef.vrect.y);
+	end = R_PolygonScanLeftEdge(spans, end);
+	R_PolygonScanRightEdge(spans, end);
 
 	R_PolygonDrawSpans(spans, iswater, d_ziorigin, d_zistepu, d_zistepv);
 }
@@ -1247,6 +1268,9 @@ R_DrawAlphaSurfaces(const entity_t *currententity)
 {
 	msurface_t *s = r_alpha_surfaces;
 	const model_t *currentmodel = r_worldmodel;
+
+	/* taken off first: a face that drops the map must not be there for the next one */
+	r_alpha_surfaces = NULL;
 
 	modelorg[0] = -r_origin[0];
 	modelorg[1] = -r_origin[1];
@@ -1264,8 +1288,6 @@ R_DrawAlphaSurfaces(const entity_t *currententity)
 
 		s = s->nextalphasurface;
 	}
-
-	r_alpha_surfaces = NULL;
 }
 
 /*
