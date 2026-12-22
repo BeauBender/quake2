@@ -534,7 +534,9 @@ selftest_sync()
 	# symbolic link into its clone.
 	x() { "$@" > /dev/null 2>&1 || { say "selftest: a setup step failed"; exit 1; }; }
 	x git init -q --bare --template= "${tmp:?}/origin.git"
+	x git -C "${tmp:?}/origin.git" config maintenance.auto false
 	x git init -q --template= "${tmp:?}/seed"
+	x git -C "${tmp:?}/seed" config maintenance.auto false
 	x mkdir -p "${tmp:?}/seed/quake2/memory"
 	printf '# index\n' > "${tmp:?}/seed/quake2/memory/MEMORY.md" || exit 1
 	x git -C "${tmp:?}/seed" add -A
@@ -542,7 +544,7 @@ selftest_sync()
 	x git -C "${tmp:?}/seed" push -q "${tmp:?}/origin.git" HEAD:refs/heads/main
 	for m in A B; do
 		x mkdir -p "${tmp:?}/$m"
-		x git clone -q --template= "${tmp:?}/origin.git" "${tmp:?}/$m/store"
+		x git clone -q -c maintenance.auto=false --template= "${tmp:?}/origin.git" "${tmp:?}/$m/store"
 		x ln -s "${tmp:?}/$m/store/quake2/memory" "${tmp:?}/$m/memory"
 	done
 
@@ -553,7 +555,9 @@ selftest_sync()
 	# committed or pushed to its remote. So do a directory in no repository
 	# (N) and a missing one (M); a real clone passes it.
 	x git init -q --bare --template= "${tmp:?}/E.git"
+	x git -C "${tmp:?}/E.git" config maintenance.auto false
 	x git init -q --template= "${tmp:?}/E"
+	x git -C "${tmp:?}/E" config maintenance.auto false
 	printf 'e\n' > "${tmp:?}/E/e.md" || exit 1
 	x git -C "${tmp:?}/E" add e.md
 	x git -C "${tmp:?}/E" commit -q -m e
