@@ -76,7 +76,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **maxclients**: The number of player slots of the server. `1` (the
   default of the engine) is a single-player game. Latched, and advertised
-  in the server info.
+  in the server info. A game that starts uses a whole number: the fraction
+  is cut off, and a value below `2`, or one that is no number, becomes `8`
+  in a deathmatch and `4` in a coop game. A save that names one client keeps
+  the `1`.
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
 
@@ -2552,10 +2555,14 @@ controller. `in_initjoy 0` also turns them off. They are shown and
 pressed only while touch is the only input, see `in_touch`.
 
 The layout is made inside the screen's safe area, clear of the rounded
-corners from iOS 26, in landscape. The left half is the move stick and
-the right half the look stick, both floating: the origin is where the
-finger lands. Buttons are in the lower right (fire, jump, use item,
-crouch, next weapon) and at the top (menu, console).
+corners from iOS 26. The left half is the move stick and the right half
+the look stick, both floating: the origin is where the finger lands. In a
+landscape or square window buttons are in the lower right (fire, jump,
+use item, crouch, next weapon) and at the top (menu, console). In a window
+taller than it is wide the sticks are at the bottom, in the lower two
+fifths at most; on top of them fire, jump and use item are at the right
+edge and crouch and next weapon at the left; menu and console stay at the
+top.
 
 The controls are drawn with outlines inside the safe area, nothing else
 is added to the frame: in the game a ring for each stick (where a finger
