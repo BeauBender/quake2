@@ -63,7 +63,7 @@
 #     names, for either pair the other way round is a wrong place that
 #     compiles);
 #     IN_TouchSync tells the touch layer the mode and M_PageNumber();
-# 10. FIX458: IN_TouchSafe, which tells the menu where it lies, brings the
+# 11. FIX458: IN_TouchSafe, which tells the menu where it lies, brings the
 #     layout up to date when asked for the rectangle now, and only then (the
 #     menu asks again from inside IN_TouchSync), and gives the layout's.
 #
@@ -342,7 +342,7 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
-	# 10. FIX458: where the menu lies
+	# 11. FIX458: where the menu lies
 	b=$(body "$f" IN_TouchSafe)
 	if ! has "$b" "\{ ?int $id ?, ?$id ?; ?if ?\( ?now ?&& ?touch_joy ?\) ?\{ ?IN_TouchSync ?\( ?IN_TouchWindow ?\( ?\) ?, ?&$id ?, ?&$id ?\) ?; ?\} ?return touch ?\. ?layout ?\. ?safe ?;"; then
 		echo "check-input-sites: IN_TouchSafe does not read the safe rectangle again when asked to, and then alone, and give the layout's"
