@@ -551,8 +551,6 @@ TEST(download_dir_missing_in_game_next_map)
 		"%i", (int)checksum);
 	Q_strlcpy(cl.configstrings[CS_SKY], "f262n", sizeof(cl.configstrings[0]));
 
-	/* the second "does not have it" skips the file, whatever the first
-	   left */
 	f262_reset("f262n/x.pcx", "f262n/x.tmp");
 	cls.state = ca_active;
 	precache_check = F262_TEXTURE_CNT + 999;
@@ -568,13 +566,7 @@ TEST(download_dir_missing_in_game_next_map)
 	CL_RequestNextDownload();
 	req = f262_request();
 	T_CHECK(!strncmp(req, "download env/f262n", 18));
-
-	/* a chunk clears the second try for the tests after this one; with
-	   no name it opens nothing */
-	f262_reset("", "");
 	cls.state = ca_disconnected;
-	f262_send(3, 100, "abc");
-	CL_ParseDownload();
 }
 
 /* ---- each name once, and a temporary file of its own (FIX263, FIX268) ---- */

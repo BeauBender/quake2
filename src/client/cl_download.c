@@ -895,7 +895,7 @@ CL_ParseDownload(void)
 		{
 			Com_Printf("failed to rename: name too long.\n");
 
-			/* the temp name may have fitted when the final one did not */
+			/* no temp file stays, whichever of the two did not fit */
 			if (oldn[0])
 			{
 				Sys_Remove(oldn);
