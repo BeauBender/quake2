@@ -203,6 +203,8 @@ Key_KeynumToString(int keynum)
 	return name;
 }
 
+void (*stub_key_does)(int key);
+
 void
 Key_Event(int key, qboolean down, qboolean special)
 {
@@ -214,6 +216,11 @@ Key_Event(int key, qboolean down, qboolean special)
 
 	(void)special;
 	stub_keys.n++;
+
+	if (down && stub_key_does)
+	{
+		stub_key_does(key);
+	}
 }
 
 void
@@ -221,6 +228,11 @@ Char_Event(int key)
 {
 	stub_keys.chars++;
 	stub_keys.last_char = key;
+
+	if (stub_key_does)
+	{
+		stub_key_does(key);
+	}
 }
 
 void M_Menu_Main_f(void) { stub_keys.menus++; }

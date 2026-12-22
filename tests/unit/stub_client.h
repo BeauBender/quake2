@@ -57,6 +57,9 @@ typedef struct
 
 extern stub_keys_t stub_keys;
 
+/* What the two do with a key beside counting it, NULL for nothing. */
+extern void (*stub_key_does)(int key);
+
 /* What the CL_PinsRun stub returns: false but in the input gate's test. */
 extern int stub_pins_run;
 
