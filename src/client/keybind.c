@@ -381,3 +381,8 @@ Key_PadDefaultsFill(qboolean physical)
 
 	Com_Printf("The controller has the default mapping (joy_autobind).\n");
 }
+
+void
+Key_PadDefaultsFirstStart(qboolean *done)
+{
+}

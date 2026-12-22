@@ -324,6 +324,7 @@ typedef enum
 } paddef_rule_t;
 void Key_PadDefaultsWrite(const int *keys, int nkeys, paddef_rule_t rule, qboolean have_config);
 void Key_PadDefaultsFill(qboolean physical);
+void Key_PadDefaultsFirstStart(qboolean *done);
 void Key_MarkAllUp(void);
 void Controller_Rumble(const char *name, vec3_t source, qboolean from_player,
 				unsigned int duration, unsigned short int volume);
