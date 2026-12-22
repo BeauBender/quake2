@@ -14,8 +14,8 @@
 #             not matter; "..." stands for any code without a brace
 # Adding a line to guard is adding a row; its mutants come from the row.
 #
-# Refused: an empty table; a row with a missing field; a row whose file or function is gone, or whose function is defined
-# twice; a body without the text (removed, commented out, its result ignored);
+# Refused: an empty table; a row with a missing field; a row whose file or
+# function is gone, or whose function is defined twice; a body without the text (removed, commented out, its result ignored);
 # "if (0)" or "if (false)" anywhere in the body; and any "#if", "#ifdef",
 # "#ifndef", "#elif" or "#else" in the body other than the row's guard
 # ("#if 0" among them).
@@ -24,8 +24,10 @@
 # "while (0)", a further "if (...)" written before the site, the site moved
 # under or away from the row's own guard where the text does not hold the
 # guard, an "#if 0" around the whole function, a macro that redefines a held
-# name, and a second, unguarded copy of a guarded line elsewhere. A renamed
-# local turns the check red; edit the row.
+# name, a second, unguarded copy of a guarded line elsewhere, an argument
+# changed before the site, a later statement that undoes the site or overwrites
+# its result, and a "//" comment line ending in a backslash just above the
+# site. A renamed local turns the check red; edit the row.
 #
 # Usage: tests/check-call-sites.sh [root]
 #   With a root (a scratch copy of the tree) the rows are checked there and
@@ -68,16 +70,16 @@ function strip(line,    n, i, c, d, q, out) {
 		} else if (substr(line, i, 2) == "//") {
 			i = n + 1
 		} else if (substr(line, i, 2) == "/*") {
-			out = out " "; incom = 1; i += 2
+			incom = 1; i += 2
 		} else { out = out c; i++ }
 	}
 	return out
 }
-function die(msg) { print msg; failed = 1; exit 1 }
+function die(msg) { print msg; exit 1 }
 # the line that holds position p of the flattened body
 function lineof(p,    i) {
 	for (i = last; i > first; i--)
-		if (start[i] <= p && len[i] > 0) break
+		if (start[i] <= p) break
 	return i
 }
 function mark(p, n,    i, a, b) {
@@ -86,13 +88,12 @@ function mark(p, n,    i, a, b) {
 }
 { src[NR] = strip($0) }
 END {
-	if (failed) exit 1
 	head = ENVIRON["FUNC"] "("
 	for (i = 1; i <= NR; i++)
 		if (index(src[i], head) == 1) { defs++; first = i }
 	if (defs == 0) die("the function is gone")
 	if (defs > 1) die("the function is defined " defs " times")
-	guard = ENVIRON["GUARD"] == "-" ? "" : squeeze(ENVIRON["GUARD"])
+	guard = squeeze(ENVIRON["GUARD"])
 	body = ""
 	for (i = first; i <= NR; i++) {
 		s = squeeze(src[i])
@@ -133,7 +134,7 @@ EOF
 # $lines, or prints the refusal and returns 1
 row() {
 	lines=
-	hint=" (if the site still applies the helper, edit its row in tests/check-call-sites.sh)"
+	hint=" (the header of tests/check-call-sites.sh says what a row holds and what is refused)"
 	case "@$file@$func@$fix@$guard@$text@" in
 	*@@*) echo "$me: a row is missing a field (file@function@fix@guard@text): $file@$func@$fix@$guard@$text"; return 1 ;;
 	esac
@@ -177,11 +178,12 @@ edit() {
 	NR == a && mode ~ /^#/ { print mode }
 	NR >= a && NR <= b && mode == "comment" { $0 = "//" $0 }
 	NR == a && mode == "ignored" { sub(/if \(/, "(void)(") }
-	NR >= a && NR <= b && mode == "reflow" && $0 !~ /^[ \t]*#|\/\*/ {
+	NR >= a && NR <= b && mode == "reflow" && $0 !~ /^[ \t]*#|\/\*|"/ {
 		gsub(/ /, "  ")
 		gsub(/\(/, "( /* a comment */\n\t\t")
 		gsub(/,/, ",\n\t\t")
 	}
+	mode == "reflow" { $0 = $0 "\r" }
 	{ print }
 	NR == b && mode == "if0" { print "\t}" }
 	NR == b && mode == "hashif0" { print "#endif" }
@@ -285,7 +287,41 @@ hand decoded-return-in-else S_VorbisDecoded '/S_VorbisDecoded(/,/return;/s/retur
 # an empty "#else" added before the row's own "#endif"
 hand statusbar-else-branch Draw_Fill '/^Menu_DrawStatusBar(/,/^}/s/^#endif$/#else\
 #endif/' "a preprocessor conditional"
+# only "//" refuses one commented-out line, only the body's end a moved site
+hand decoded-line-commented S_VorbisDecoded 's/if (!S_VorbisDecoded(/\/\/ &/'
+hand precache-in-next-function CL_StartPrecache '/^CL_Precache_f(/,/^}/{s/^\tCL_StartPrecache();$//;s/^}$/}\
+void\
+CL_Other(void)\
+{ if (cls.state) { return; } CL_StartPrecache();\
+}/;}'
 hand corners-if-false rm_safe_area_corners 's/^\([[:space:]]*\)rm_safe_area_corners(/\1if (false) rm_safe_area_corners(/' "the body holds if (false)"
+
+# accepted PATTERN LINE: LINE put just above the site of the first row that
+# holds PATTERN is harmless
+accepted() {
+	IFS=@ read -r file func fix guard text <<EOF
+$(grep -F -m 1 "$1" "${tmpd:?}/table")
+EOF
+	row .
+	fresh
+	ADD=$2 awk -v a="${lines%% *}" 'NR == a { print ENVIRON["ADD"] } { print }' "$file" > "$mut/$file"
+	row "$mut" || { echo "$me: a harmless line was refused: $2"; fail=1; }
+}
+accepted CL_StartPrecache 'Com_Printf("CL_Precache_f( #if /*");'
+accepted CL_StartPrecache 'Com_Printf("\"/*");'
+accepted CL_StartPrecache "c = '\"'; /* if (0) */"
+accepted CL_StartPrecache '/* no longer
+if (0) */'
+# the text is found past an earlier line that only starts like it
+accepted S_VorbisDecoded 'if (!S_VorbisDecoded(info, read_frames)) { x(); }'
+
+# one refused row fails the run, whatever follows it
+m=$((m + 1))
+{ echo 'gone.c@f@X@-@t'; sed -n 1p "${tmpd:?}/table"; } > "${tmpd:?}/two"
+if rows "${tmpd:?}/two" . > /dev/null; then
+	echo "$me: mutant bad-row-first was NOT refused"
+	fail=1
+fi
 
 # unrowed NAME REASON GOT: a refusal that no row of the table makes
 unrowed() {
