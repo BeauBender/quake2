@@ -172,15 +172,53 @@ frame differently from every later record.
 
 The merged tree with the four renderer files of `cf678409`, each test run alone:
 
-@@RED40@@
+| Test | On `main`'s sources |
+|---|---|
+| `sw_draw_stretchpic_refuses_no_area` | FAIL, 12 checks; under `UBSAN` `runtime error: division by zero` |
+| `sw_draw_picscaled_refuses_no_area` | FAIL; under `UBSAN` the same division |
+| `sw_draw_picscaledcol_refuses_no_area` | FAIL, 3 checks; under `UBSAN` the tinted path's own division |
+| `sw_draw_stretchraw_refuses_no_area` | FAIL, 11 checks, then died by a signal; under `ASAN` a `heap-buffer-overflow` |
+| `sw_draw_stretchpic_refuses_a_picture_with_no_pixels` | FAIL, 4 checks |
+| `sw_draw_picscaledcol_clips_a_negative_y` | FAIL, 5 checks (the guard bytes above the buffer first) |
+| `sw_model_forname_refuses_a_name_the_slot_cannot_hold`, and the same of `gl1` and `gl3` | the fortified `strcpy` stops the run, in each of the three |
+| `sw_draw_stretchpic_draws_a_picture_with_area`, `<r>_model_forname_accepts_a_name_one_shorter_than_the_slot` (the controls) | ok |
 
 One mutant per check, at the merged head:
 
-@@MUT40@@
+| Mutant | Result |
+|---|---|
+| stretched: the test of `w` gone; the test of `h` gone | `sw_draw_stretchpic_refuses_no_area` fails, each |
+| stretched: the test of the image's width gone; of its height gone | `sw_draw_stretchpic_refuses_a_picture_with_no_pixels` fails, each |
+| raw: the test of `cols` gone; of `rows` gone | `sw_draw_stretchraw_refuses_no_area` dies by a signal; fails |
+| tinted: the test of `w` gone; of `h` gone | `sw_draw_picscaledcol_refuses_no_area` fails, each |
+| tinted: `if (y < 0)` never taken | `sw_draw_picscaledcol_clips_a_negative_y` fails, 5 checks |
+| `Mod_ForName` in `soft`, `gl1` and `gl3`: the check gone; `>` in place of `>=` | `<r>_model_forname_refuses_a_name_the_slot_cannot_hold` dies in `strcpy`, all six |
 
 ### Pins
 
-@@PINS@@
+One run for the three cards, in one tree at `2dd9e610` (the commits after it change tests and
+documents only): `scripts/pins.sh record` with this tree's renderers, then with `main`'s `sw_draw.c`,
+`sw_model.c`, `gl1_model.c` and `gl3_model.c` in their place (the two builds' `ref_soft` and `ref_gl1` differ,
+their `quake2` does not), `PINS_BASEDIR=<datadir>`, a scratch `PINS_STORE`, `PINS_SEED=1` for the `models`,
+`dlights*` and `particles*` scenarios, `PINS_DEMO=idlog.cin PINS_EVERY=7` for `cinematic`. Then
+`compare <renderer> <scenario> --ref <renderer> --ref-id <main's> --cand-id <this> --threshold 0
+--bad-threshold 0`, and `cmp` of every frame file.
+
+| Renderer | Scenarios | Result |
+|---|---|---|
+| `soft` | `hud2d`, `hud2d-scale8`, `hud2d-sharp`, `world`, `world-fullbright`, `world-lmcubic`, `world-scale8`, `skywater`, `models`, `dlights`, `dlights-lmcubic`, `particles`, `particles-cap` | `frames=23 failed=0 worst=0 worst_bad=0` each; 0 of 23 files differ |
+| `soft` | `cinematic` | `frames=12 failed=0 worst=0 worst_bad=0`; 0 of 12 files differ |
+| `gl1` | `hud2d`; `cinematic` | `failed=0 worst=0 worst_bad=0`; 0 of 23 and 0 of 12 files differ |
+| `gl1` | `world`; `models` | frames 1 to 22 identical, frame 0 not (`worst=0`; `worst=0.00026 worst_bad=0.004583`) |
+
+Frame 0 of `world` and `models` in `gl1` is not this change: it differs between two records of one build.
+Each build was recorded twice. In `world` the two records of either build differ from each other on frame 0,
+and `main`'s first record has the same frame 0 as this tree's second. In `models` this tree's two records
+differ from each other, and the score is the one the old branch measured between two records of its base
+(above). Frames 1 to 22 are the same in all four records of each scenario.
+
+`retro` and `retro-filter` are not run: they need `ref_metal` since FIX362. The pinned scenes draw at whole
+scales only; the fractional ones are the unit tests' (FIX281).
 
 ### Left open
 
