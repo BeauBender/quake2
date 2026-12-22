@@ -582,7 +582,6 @@ t273_server(void)
 	static gclient_t gc;
 
 	t272_server();
-	Cvar_Set("noudp", "1");
 	memset(edicts, 0, sizeof(edicts));
 	memset(&gc, 0, sizeof(gc));
 	gc.ps.stats[STAT_HEALTH] = 100;
@@ -948,7 +947,7 @@ t273_genuine_child(void *arg)
    dropped before SV_Map (t273spawn); SV_ChooseGamemode takes
    CVAR_LATCH off singleplayer ("coop", "deathmatch": the load starts a
    deathmatch).
-   "same" and "fresh" are green before the change, by design. */
+   Green before the change, by design. */
 TEST(sv_load_genuine_save_restores_latched)
 {
 	static const char *const how[] = {"same", "fresh", "config", "coop",
