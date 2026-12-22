@@ -12,15 +12,13 @@ the code each renderer has for itself; what the card still leaves open is at the
 | D12 | gl1, gl3 and soft `Mod_LoadFaces` | `Mod_LightRun` decides what a face's `lightofs` is worth; the rule is in the next section |
 
 - Every refusal is `Com_Error(ERR_DROP)`: the map is dropped and the program goes on.
-- The rules are in `src/client/refresh/files/surfbounds.h`, one copy for the three renderers. Each
+- The rules are in `src/client/refresh/files/surfbounds.h`, one copy for the renderers. Each
   `Mod_LoadBrushModel` keeps the lump's length in `lightlen` of its own `model_t`, which is internal to
   the renderer and not part of `ref.h`.
 - The software renderer does not cut warped faces, so it has no D10.
 - `ref_metal` has the D10 rule already: `RM_SubdivideSurface` (`rm_warp.c`) refuses fewer than 3 or more
   than `RM_WARP_MAX_VERTS` (60) edges before its copy, and its hunk size does not depend on the edge count.
-  For D12 its `Mod_LoadFaces` (`rm_model.c`) calls `rm_lm_samples_ok`, which keeps the reads inside the
-  lump but refuses maps that are valid: a map without a light pass, and a small lit map with a large sky
-  face. That fault is on `main` and is a card of its own, #1527.
+  For D12 it uses the same rule and the same room behind the light data since [FIX477](FIX477.md).
 - `firstedge + numedges` against the surfedge lump (D11) is bounded for all four renderers by the shared
   `Mod_CheckFaceEdges` (`files/models.c`), which runs before any lump is read; its cases are in
   `tests/unit/test_bspgraph.c`.
@@ -240,4 +238,3 @@ On `509bde39`, the merge with the lane ahead (FIX40), which still had the first 
 - **A submodel's sky face in soft**, open: `R_RenderBmodelFace` draws it from the surface cache like any other face, and
   `CalcSurfaceExtents` does not hold a sky face to 256 units, so a wider one seen from close by ends in
   `ERR_FATAL` ("bad cache width", `D_SCAlloc`). By trace, not run.
-- **`ref_metal`** refuses the turned face too, for the same reason: a card of its own.

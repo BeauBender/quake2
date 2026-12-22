@@ -1282,7 +1282,7 @@ What exists:
   without an entity). Its bound is in place for N7: the traced point
   lies on a node's plane, not on the face, and the loader bounds the
   texture vectors only through the face's own vertices, so the texture
-  coordinates can be anything; `rm_lp_coords` refuses a coordinate that
+  coordinates can be anything; `Mod_LightCoords` refuses a coordinate that
   is not finite or whose truncation does not fit an int (where gl1's
   conversion is undefined), then runs gl1's truncation and four checks
   in 64-bit arithmetic, so no difference wraps past them. On every input
@@ -1330,10 +1330,11 @@ Bounds (section 2, "Inputs and bounds"), each a plain function of
   `ref_metal` draws what the reference draws. A lit surface past them
   refuses the map; `rm_lm_build` checks the size again, and the
   placement checks the rectangle against its slice (`rm_lm_region_ok`).
-- **Light samples** (`rm_lm_samples`): gl1 takes any light offset
-  (`lightdata + lightofs`, -1 for none). Here an offset other than -1 must
-  be inside the lighting lump with the surface's whole run of
-  `smax * tmax * 3` bytes per style (`rm_lm_samples_ok`), for the lit
+- **Light samples** (`Mod_LightRun`, `files/surfbounds.h`, the rule of all
+  renderers): an offset other than -1 must be inside the lighting lump
+  with the surface's whole run of `smax * tmax * 3` bytes per style, each
+  extent taken up to 32 units less for a light tool that rounds
+  otherwise (`docs/runbook/FIX477.md`), for the lit
   surfaces and, because `R_LightPoint` reads them with their own extents,
   the translucent ones. Outside, the map is refused
   (`ri.Sys_Error(ERR_DROP)`). Three cases have no samples instead: every
@@ -1421,7 +1422,7 @@ draw about 300; the host test and its shim about 510.
 Left for N6 and later: sky, warped, translucent and flowing surfaces (N6;
 the flowing surfaces' lightmaps are built and updated already), the brush
 entities' lightmap chains (`R_GetBrushesLighting`) and `R_LightPoint` with
-an entity (N7; the sampler's bound, `rm_lp_coords`, is in place since N5,
+an entity (N7; the sampler's bound, `Mod_LightCoords`, is in place since N5,
 a precondition N7 inherits already satisfied),
 `R_AddDynamicLights` between the styles and the store, the flash blobs and
 stencil shadows (N8).
@@ -1622,7 +1623,7 @@ What exists:
   a shell untextured; the same blended), built with the context: 21 in
   all, 0 after start-up.
 - **`R_LightPoint` with an entity**, its first real caller: N5's bound
-  (`rm_lp_coords` before any int conversion of the sampled texture
+  (`Mod_LightCoords` before any int conversion of the sampled texture
   coordinates, `rm_dlight_count` on the dynamic-light loop) is on the
   path unchanged.
 - **Brush entities** (`rm_surf.c`, `R_DrawBrushModel`,
