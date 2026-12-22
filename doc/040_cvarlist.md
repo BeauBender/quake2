@@ -223,9 +223,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   directory) is refused as well: the filesystem mounts containers only
   from there, and a case-folding volume resolves more than one spelling
   to the same file (the KELVIN SIGN for the 'k' in 'pak0.pak'), which the
-  extension rules cannot see. '..' or ':' inside filenames and '/' or '.'
-  at the beginning of filenames to prevent downloading files into
-  arbitrary directories.
+  extension rules cannot see. A name under `save/` (any case) is refused,
+  so that a server cannot put a savegame into a slot. So is a name whose
+  first directory holds a byte outside ASCII, since a case-folding volume
+  opens `save` by such a spelling too: a mod that has such a directory at
+  its top must be installed by hand. '..' or ':' inside filenames and '/',
+  '\' or '.' at the beginning of filenames to prevent downloading files
+  into arbitrary directories.
 
 * **cl_r1q2_lightstyle**: Since the first release Yamagi Quake II used
   the R1Q2 colors for the dynamic lights of rockets. Set to `0` to get
@@ -2548,10 +2552,14 @@ controller. `in_initjoy 0` also turns them off. They are shown and
 pressed only while touch is the only input, see `in_touch`.
 
 The layout is made inside the screen's safe area, clear of the rounded
-corners from iOS 26, in landscape. The left half is the move stick and
-the right half the look stick, both floating: the origin is where the
-finger lands. Buttons are in the lower right (fire, jump, use item,
-crouch, next weapon) and at the top (menu, console).
+corners from iOS 26. The left half is the move stick and the right half
+the look stick, both floating: the origin is where the finger lands. In a
+landscape or square window buttons are in the lower right (fire, jump,
+use item, crouch, next weapon) and at the top (menu, console). In a window
+taller than it is wide the sticks are at the bottom, in the lower two
+fifths at most; on top of them fire, jump and use item are at the right
+edge and crouch and next weapon at the left; menu and console stay at the
+top.
 
 The controls are drawn with outlines inside the safe area, nothing else
 is added to the frame: in the game a ring for each stick (where a finger
