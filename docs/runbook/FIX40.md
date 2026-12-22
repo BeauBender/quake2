@@ -1,7 +1,9 @@
 # Renderer entry points: a picture with no area, a model name too long (FIX40)
 
-Card: FIX40 (#185), from the reviews of TASK44 and TASK81. Base: FIX63's branch at `a64cab5e`
-(not yet merged; it rewrote `RE_Draw_CharScaled`). Changed: `src/client/refresh/soft/sw_draw.c`,
+Card: FIX40 (#185), from the reviews of TASK44 and TASK81. It was written on FIX63's branch at
+`a64cab5e` (2026-12-02) and lands with FIX284 and FIX281 on `main` at `cf678409`; the last section,
+"At the merged head", says what `main` did meanwhile and has the runs on the merged tree. Commit
+ids and line numbers before that section are of the old branch. Changed: `src/client/refresh/soft/sw_draw.c`,
 `src/client/refresh/soft/sw_model.c`, `src/client/refresh/gl1/gl1_model.c`,
 `src/client/refresh/gl3/gl3_model.c`; new tests `tests/unit/test_sw_draw.c`,
 `tests/unit/test_sw_model.c`, `tests/unit/test_gl1_model.c`, `tests/unit/test_gl3_model.c`.
@@ -11,7 +13,7 @@ Card: FIX40 (#185), from the reviews of TASK44 and TASK81. Base: FIX63's branch 
 | Site | Closed by | Where |
 |---|---|---|
 | `soft` `RE_Draw_CharScaled`, horizontal bound | FIX63 (this card's base) | `sw_draw.c` at `a64cab5e`, line 95: `if (x >= vid_buffer_width \|\| (long long)x <= -8LL * iscale) return;` before any column arithmetic; the `ustart`/`uend` clip after it limits the drawn columns to `[ustart, uend)` inside the buffer |
-| MD2 command stream indices read at draw time (`gl1_mesh.c`, `gl3_mesh.c`) | FIX3 (branch `fix3`, `25979ca7`) | `Mod_LoadMD2` in `src/client/refresh/files/models.c` of that branch, lines 327-373: every command lies inside `num_glcmds`, a 0 ends the stream inside it, every vertex index (each vertex's third int) is in `[0, num_xyz)`, else the model is refused and its hunk freed. The draw loops only see streams that passed |
+| MD2 command stream indices read at draw time (`gl1_mesh.c`, `gl3_mesh.c`) | FIX3, on `main` since FIX280 (`aa2e5e2f`) | `Mod_LoadMD2` in `src/client/refresh/files/models.c`: every command lies inside `num_glcmds`, a 0 ends the stream inside it, every vertex index (each vertex's third int) is in `[0, num_xyz)`, else the model is refused and its hunk freed. The draw loops only see streams that passed |
 | `soft` stretched and scaled pictures, zero width with a positive height | this change | below |
 | `Mod_ForName` name copied into a `MAX_QPATH` slot | this change (`soft`, `gl1`, `gl3`); `ref_metal` already refused it | below |
 
@@ -37,7 +39,8 @@ Card: FIX40 (#185), from the reviews of TASK44 and TASK81. Base: FIX63's branch 
 The change: `RE_Draw_StretchPicImplementation` returns on `w <= 0 || h <= 0` before anything else,
 and on a `pic_width` or `pic_height` of 0 or less after `Get_BestImageSize`;
 `RE_Draw_PicScaledCol` returns on `w <= 0 || h <= 0` after computing them; `RE_Draw_StretchRaw`
-returns on `cols`, `rows`, `w` or `h` of 0 or less before any allocation. A refusal draws nothing,
+returns on `cols` or `rows` of 0 or less before any allocation, and leaves a rectangle with no area
+to `RE_Draw_StretchPicImplementation`. A refusal prints nothing and draws nothing,
 as a picture with no area drew nothing before on the paths that did not divide.
 
 ## Trace on the base: `Mod_ForName`
@@ -132,8 +135,58 @@ same byte count, and the card's run, `--run 3` and `--run 4` of the base are byt
 other on every frame (`cmp`). The first `gl1` record of a scenario in a fresh store draws its first
 frame differently from every later record.
 
-## Checks
+## At the merged head
 
-`make ref_soft ref_gl1 ref_gl3` (no warning), `make server game`, `make test`,
-`tests/check-runbook-index.sh`, `tests/check-doc-links.sh`. `ref_metal` is not changed. The full
-gate (`scripts/test.sh`) is run before the pull request.
+`main` at `cf678409` is merged in. What it had done meanwhile, and what the merge decided:
+
+- **The character's horizontal bound** is on `main` as FIX63 (`e5880070`). Its text in `sw_draw.c` is
+  the branch's own, so the branch adds nothing there, and `docs/runbook/FIX63.md` and its index row are
+  `main`'s.
+- **The MD2 command stream** is validated on `main` (FIX280, `aa2e5e2f`), and so are a triangle's
+  indices. The tests are `main`'s, in `tests/unit/test_bspgraph.c`: `md2_glcmd_xyz_at_count` and
+  `md2_glcmd_xyz_negative` (the vertex index), `md2_glcmd_count_past_stream`,
+  `md2_glcmd_strip_one_int_short`, `md2_glcmd_count_int_min` and `md2_glcmd_no_end` (the vertex count).
+  This card adds none.
+- **`ref_metal`** refuses a long model name before its `strcpy` (`rm_model.c`), so it is not changed.
+- **`RE_Draw_StretchRaw`** no longer tests `w` and `h` itself: the mutant without that test survived,
+  because the function it calls refuses the same rectangle.
+
+### Who can meet a refusal
+
+- **No area.** The console background is `viddef.width` by `viddef.height` in `soft`
+  (`Con_BackRect`; `Con_BackKeep43` is off there), the HUD, menu and crosshair scales are at least 1
+  (`SCR_ClampScale`, `SCR_GetDefaultScale`) and a loaded picture is at least 1 by 1 (`R_LoadPic8`), so
+  a player's own pictures have an area. A picture without one draws nothing and prints nothing.
+- **The tinted picture above the top.** Its one caller is the crosshair (`SCR_DrawCrosshair`), centred
+  in a view that is itself centred, at a scale of at most a 240th of the window's height. A stock
+  crosshair never reaches the top. A picture of 241 rows or more does, and is then refused by the bottom
+  bound in most cases, but where a view size leaves an odd margin (240 rows, `viewsize` 43, a picture of
+  241 rows at scale 1) it starts at `y = -1`, ends on the last row and passes: `main` then writes one row
+  above the buffer. So the clip of `631f7839` is kept; `main` lacks it. The replay driver forwards
+  only a tinted picture wholly inside the frame (`Rep_InFrame`).
+- **The model name.** Every name in `src/client` comes from a `MAX_QPATH` buffer filled by a bounded
+  copy, from a literal, or from a configstring, which `CL_ParseConfigString` holds to the same size. The
+  longest name that fits, `MAX_QPATH - 1` characters, is accepted (tested). The refusal is `ERR_DROP`.
+
+### Tests on `main`'s sources and mutants at the merged head
+
+The merged tree with the four renderer files of `cf678409`, each test run alone:
+
+@@RED40@@
+
+One mutant per check, at the merged head:
+
+@@MUT40@@
+
+### Pins
+
+@@PINS@@
+
+### Left open
+
+- `RE_Draw_StretchPicImplementation` and `RE_Draw_PicScaledCol` take the source row as
+  `(skip + v) * pic_height / h` in `int`. The product fits for every stock picture; it is not bounded
+  for a picture tens of thousands of rows tall at a high scale. It is the same on `main` and not a site
+  of this card.
+- Two comments in `src/client/vid/refrecord.c` still say that the tinted path never checks the top. The
+  replay driver's own rule is stricter than the renderer's and stays right.
