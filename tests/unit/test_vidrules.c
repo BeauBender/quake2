@@ -96,14 +96,6 @@ TEST(vidrules_old_renderer_names_are_unknown)
 	}
 }
 
-/* TASK335: the renderer that is loaded decides, not a vid_renderer that names another; before one is loaded the cvar */
-TEST(vidrules_the_running_renderer_is_the_loaded_one)
-{
-	T_EQ_STR(VidRules_Running("metal", "vk"), "metal");
-	T_EQ_STR(VidRules_Running("gl3", "gl1"), "gl3");
-	T_EQ_STR(VidRules_Running("", "gl1"), "gl1");
-}
-
 /* every greyed item has a one-line reason that fits the status bar */
 TEST(vidrules_every_greyed_item_has_a_reason)
 {

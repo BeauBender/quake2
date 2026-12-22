@@ -12,6 +12,11 @@
  * the ImageIO decoder admits 8192x8192, whose 32 bit size, 2^28 bytes,
  * is 2^31 bits and wrapped the int the buffer size used to be computed in.
  *
+ * And a cinematic's frame (FIX432): src/client/cl_cin.c is included whole,
+ * its public names under others because the suite links the file itself
+ * too (FIX466) and stub_client_full.c stubs the drawing, and what it asks
+ * of the renderer is written down as text.
+ *
  * =======================================================================
  */
 
@@ -21,9 +26,25 @@
 #include <string.h>
 
 #include "test.h"
-#include "../../src/client/header/client.h"
-#include "../../src/client/header/cinsize.h"
+
+#define abort_cinematic cin_abort_cinematic
+#define cin cin_cin
+#define cin_force43 cin_cin_force43
+#define SCR_CinematicEnd cin_SCR_CinematicEnd
+#define SCR_DrawCinematic cin_SCR_DrawCinematic
+#define SCR_FinishCinematic cin_SCR_FinishCinematic
+#define SCR_PlayCinematic cin_SCR_PlayCinematic
+#define SCR_ReadNextFrame cin_SCR_ReadNextFrame
+#define SCR_ResetCinematicEnd cin_SCR_ResetCinematicEnd
+#define SCR_RunCinematic cin_SCR_RunCinematic
+#define SCR_StopCinematic cin_SCR_StopCinematic
+#define Draw_Fill cin_Draw_Fill
+#define Draw_StretchRaw cin_Draw_StretchRaw
+#define R_SetPalette cin_R_SetPalette
+
+#include "../../src/client/cl_cin.c"
 #include "../../src/client/refresh/files/imgdecode.h"
+#include "stub_client.h"
 
 /* the arithmetic cl_cin.c had: height * width * bpp / 8 in int */
 static int
@@ -265,4 +286,104 @@ TEST(cinsize_stem_no_room)
 	T_CHECK(out[0] == 'x');
 	T_CHECK(SCR_StillStem(".pcx", ".pcx", out, 1));
 	T_CHECK(out[0] == '\0');
+}
+
+/* ---- a cinematic's frame (FIX432) ---- */
+
+static char cin_log[512];
+
+static void
+cin_say(const char *fmt, ...)
+{
+	const size_t len = strlen(cin_log);
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(cin_log + len, sizeof(cin_log) - len, fmt, ap);
+	va_end(ap);
+}
+
+void
+R_SetPalette(const unsigned char *palette)
+{
+	cin_say(palette ? "palette cinematic\n" : "palette game\n");
+}
+
+void
+Draw_Fill(int x, int y, int w, int h, int c)
+{
+	cin_say("fill %d %d %d %d colour %d\n", x, y, w, h, c);
+}
+
+void
+Draw_StretchRaw(int x, int y, int w, int h, int cols, int rows, const byte *data, int bits)
+{
+	cin_say("picture %d %d %d %d of %dx%d at %d\n", x, y, w, h, cols, rows, bits);
+}
+
+/* Draws one 320x240 frame on a 640x300 screen while running runs and vid_renderer is wanted. The palette's darkest colour is 5. */
+static const char *
+cin_frame(const char *running, const char *wanted, int bits)
+{
+	static byte pic[4];
+	static cvar_t force43;
+
+	stub_client_cvars();
+	Cvar_Set(vid_renderer->name, wanted);   /* the pointer; the stubs give it another name */
+	Cvar_Set("vid_renderer", wanted);
+	Q_strlcpy(vid_loaded_renderer, running, sizeof(vid_loaded_renderer));
+
+	memset(&cl, 0, sizeof(cl));
+	memset(&cls, 0, sizeof(cls));
+	viddef.width = 640;
+	viddef.height = 300;
+	force43.value = 1;
+	cin_force43 = &force43;
+	cl.cinematictime = 1;
+	memset(cl.cinematicpalette, 200, sizeof(cl.cinematicpalette));
+	memset(cl.cinematicpalette + 5 * 3, 10, 3);
+	cin.pic = pic;
+	cin.width = 320;
+	cin.height = 240;
+	cin.color_bits = bits;
+	cin_log[0] = '\0';
+
+	T_CHECK(SCR_DrawCinematic());
+
+	memset(&cin, 0, sizeof(cin));
+	memset(&cl, 0, sizeof(cl));
+	memset(&viddef, 0, sizeof(viddef));
+	Cvar_Set(vid_renderer->name, "0");
+	Cvar_Set("vid_renderer", "0");
+	vid_loaded_renderer[0] = '\0';
+	return cin_log;
+}
+
+/* What the software renderer is asked for, and what the others are, as before. */
+#define CIN_SOFT8 "palette cinematic\nfill 0 0 120 300 colour 5\nfill 520 0 120 300 colour 5\n" \
+	"picture 120 0 400 300 of 320x240 at 8\n"
+#define CIN_SOFT32 "palette cinematic\npalette game\nfill 0 0 120 300 colour 5\nfill 520 0 120 300 colour 5\n" \
+	"picture 120 0 400 300 of 320x240 at 32\n"
+#define CIN_OTHER8 "palette cinematic\nfill 0 0 120 300 colour 0\nfill 520 0 120 300 colour 0\n" \
+	"picture 120 0 400 300 of 320x240 at 8\n"
+#define CIN_OTHER32 "palette cinematic\nfill 0 0 120 300 colour 0\nfill 520 0 120 300 colour 0\n" \
+	"picture 120 0 400 300 of 320x240 at 32\n"
+
+TEST(cinematic_of_each_renderer)
+{
+	T_EQ_STR(cin_frame("soft", "soft", 8), CIN_SOFT8);
+	T_EQ_STR(cin_frame("soft", "soft", 32), CIN_SOFT32);
+	T_EQ_STR(cin_frame("metal", "metal", 8), CIN_OTHER8);
+	T_EQ_STR(cin_frame("metal", "metal", 32), CIN_OTHER32);
+}
+
+/* a static build keeps an archived name, and any build has another one between a change of vid_renderer and the vid_restart */
+TEST(cinematic_follows_the_renderer_that_runs)
+{
+	T_EQ_STR(cin_frame("metal", "soft", 8), CIN_OTHER8);
+	T_EQ_STR(cin_frame("metal", "soft", 32), CIN_OTHER32);
+	T_EQ_STR(cin_frame("gl1", "soft", 8), CIN_OTHER8);
+	T_EQ_STR(cin_frame("gl3", "soft", 32), CIN_OTHER32);
+	T_EQ_STR(cin_frame("soft", "metal", 8), CIN_SOFT8);
+	T_EQ_STR(cin_frame("soft", "vk", 32), CIN_SOFT32);
 }

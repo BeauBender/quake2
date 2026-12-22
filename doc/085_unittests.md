@@ -18,8 +18,8 @@ This builds `build/release/test/yq2test` (or `build/debug/test/` with
 `DEBUG=1`) and runs it. The test binary links the same objects as the
 dedicated server `q2ded`, built with the same flags, plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`, `cl_prediction.c` (FIX232, tested in `tests/unit/test_cl_prediction.c`), `cl_input.c` (FIX236, tested in `tests/unit/test_cl_input.c`),
-`cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, its run across frames `cl_upscale_run.c` (TASK331, tested in `tests/unit/test_upscale_run.c`), the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the cinematic still's size checks `cl_cinsize.c` (tested in `tests/unit/test_cl_cinsize.c`), the cinematics `cl_cin.c` and the window code `vid/glimp_sdl3.c` (FIX466, a context rebuild, tested in `tests/unit/test_soft_buffer.c`), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
-code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) (see "Client stubs" below),
+`cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, its run across frames `cl_upscale_run.c` (TASK331, tested in `tests/unit/test_upscale_run.c`), the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the cinematic still's size checks `cl_cinsize.c` (tested in `tests/unit/test_cl_cinsize.c`), the cinematics `cl_cin.c` (the frame a cinematic draws, FIX432, tested in `tests/unit/test_cl_cinsize.c`, which includes the file whole) and the window code `vid/glimp_sdl3.c` (both in a context rebuild, FIX466, tested in `tests/unit/test_soft_buffer.c`), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
+code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
 the shared renderer files `src/client/refresh/files/surf.c` and
 `src/client/refresh/files/imgscale.c` (`scale2x`, `R_FloodFillSkin` and
 `R_Convert8to32`, shared by the client and every renderer and tested in
@@ -198,8 +198,8 @@ is stubbed by two files: `tests/unit/stub_client.c` defines the client
 state `cl_download.c` reads, and `tests/unit/stub_client_full.c` defines
 empty functions and the cvar pointers for the rest. A few stubs count
 what they were asked to draw (`V_AddLight`, `Draw_CharScaled`,
-`Draw_PicScaled`) so a test can see what the HUD or a light would have
-done, `Key_Event` and `Char_Event` record the keys and characters that reach them, and `CL_PinsRun` returns `stub_pins_run` (false unless a test sets it, as `test_ingate.c` does to stand in for a pin run), and `Key_KeynumToString` names a printable key by its character, for `keybind.c`'s config writer (`stub_client_full.c`); they are in `tests/unit/stub_client.h`, with `stub_client_cvars()`,
+`Draw_PicScaled`, `Draw_TileClear`) so a test can see what the HUD, the
+border or a light would have done, `Key_Event` and `Char_Event` record the keys and characters that reach them, and `CL_PinsRun` returns `stub_pins_run` (false unless a test sets it, as `test_ingate.c` does to stand in for a pin run), and `Key_KeynumToString` names a printable key by its character, for `keybind.c`'s config writer (`stub_client_full.c`); they are in `tests/unit/stub_client.h`, with `stub_client_cvars()`,
 which a test calls first to give the cvars a value.
 `R_BeginFrame`, `R_EndFrame`, `R_SetPalette` and `Draw_TileClear` hand the
 call on to `re`, the client's table of the renderer, when a test fills it
@@ -209,7 +209,8 @@ call on to `re`, the client's table of the renderer, when a test fills it
 `stub_client_full.c` stubs, so the other tests still run against the
 stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
 commands and is called in a forked child. The file also stubs what the
-two call that nothing else in the suite defines. A test sets up
+two call that nothing else in the suite defines; of these only
+`Draw_StretchPic` may be called, and records its rectangle. A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1
@@ -225,6 +226,10 @@ running program, which waits for ever on a Mac with Developer mode off.
 line from the file. `ASAN_OPTIONS=symbolize=1` asks for the names again. The gate and CI run that build on
 every run, in a scratch copy of the tree, through
 `tests/check-unit-sanitizers.sh`.
+
+`tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
+and `qmenu.c` (FIX426), and stubs the few things the two use from the
+rest of the client.
 
 ## Coverage
 

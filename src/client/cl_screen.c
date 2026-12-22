@@ -436,7 +436,7 @@ static void
 SCR_PerfDisplayNext_f(void)
 {
 	const int next = PerfDisplay_Next(PerfDisplay_Index(cl_showfps->value,
-			Cvar_VariableValue("metal_hud")), Cvar_VariableString("vid_renderer"));
+			Cvar_VariableValue("metal_hud")), VID_RunningRenderer());
 	float showfps, hud;
 
 	PerfDisplay_Values(next, &showfps, &hud);
@@ -848,7 +848,7 @@ SCR_TileClear(void)
 	   which the damage tracking doesn't take into account. Fix this
 	   by not using the damage tracking when running somethinge else
 	   than the soft renderer. Just redraw the borders every frame. */
-	if (strcmp(vid_renderer->string, "soft") != 0) {
+	if (Q_stricmp(VID_RunningRenderer(), "soft") != 0) {
 		// Top
 		Draw_TileClear(scr_vrect.x, 0, scr_vrect.width, scr_vrect.y, "backtile");
 

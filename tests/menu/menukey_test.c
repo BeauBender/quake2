@@ -89,6 +89,9 @@ Key_KeynumToString(int k)
 	return (k == 'a') ? "SC_THOUSANDSSEPARATOR" : (k == 'b') ? "SC_DECIMALSEPARATOR" : (k == K_MOUSE1) ? "MOUSE1" : "key";
 }
 
+/* cmdparser.c's rule, which tests/unit/test_cmd_playeronly.c holds */
+size_t Cmd_NameSpan(const char *n) { return strcspn(n, ";\"\n"); }
+
 /* TASK332: the optimizer's run as optimize.c says, and its screen's openings */
 static int opt_running, opt_menu_running, optres_shown;
 int Optimize_Running(void) { return opt_running; }
@@ -727,6 +730,35 @@ test_init_keeps_preset_save(void)
 	CHECK(saved_archived);
 }
 
+/* FIX435: a map's or a mod's name goes into a command as it is, or not at all: then the menu stays, with a popup */
+static void
+test_names_in_commands(void)
+{
+	static const char *names[] = { "base1", "my map", "[x]", "it's", "caf\xc3\xa9", "a\x7f" "b", "a;b", "a\"b", "a\nb" };
+	static const char *lines[] = { "map %s\n", "gamemap \"*%s$start\"\n", "game %s\n" };
+	char entry[32], want[64], *data[] = { entry };
+
+	for (int i = 0; i < 9 * 3; i++)
+	{
+		const char *name = names[i / 3];
+		int kind = i % 3, sent = i / 3 < 6;
+
+		cls.key_dest = key_menu;
+		command[0] = '\0';
+		maplist.data = modnames.data = data;
+		maplist.num = modnames.num = 1;
+		s_rules_box.curvalue = kind == 1;	/* cooperative; the stub of Q_stricmp gives every map a start spot */
+		snprintf(entry, sizeof(entry), "%s%s", kind == 2 ? "" : "title\n", name);
+		(kind == 2 ? ModsApplyActionFunc : StartServerActionFunc)(NULL);
+		snprintf(want, sizeof(want), lines[kind], name);
+		CHECK(!strcmp(command, sent ? want : ""));
+		CHECK((cls.key_dest == key_menu) == !sent && Menu_PopupActive(&m_popup) == !sent);
+		M_ForceMenuOff();
+	}
+
+	maplist.num = modnames.num = s_rules_box.curvalue = 0;
+}
+
 int
 main(void)
 {
@@ -756,6 +788,7 @@ main(void)
 	test_upscale_pages();
 	test_upscale_fetch_line();
 	test_init_keeps_preset_save();
+	test_names_in_commands();
 
 	for (int draw = 0; draw < 2; draw++)
 	{

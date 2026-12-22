@@ -57,6 +57,26 @@ void Draw_CharScaled(int x, int y, int num, float scale) { stub_calls.chars++; }
 void Draw_PicScaled(int x, int y, const char *pic, float f) { stub_calls.pics++; }
 void Draw_GetPicSize(int *w, int *h, const char *name) { *w = 8; *h = 8; }
 
+void Draw_TileClear(int x, int y, int w, int h, const char *n)
+{
+	if (stub_calls.tiles < STUB_MAX_TILES)
+	{
+		int *tile = stub_calls.tile[stub_calls.tiles];
+
+		tile[0] = x;
+		tile[1] = y;
+		tile[2] = w;
+		tile[3] = h;
+	}
+	stub_calls.tiles++;
+
+	if (re.DrawTileClear)
+	{
+		re.DrawTileClear(x, y, w, h, n);
+	}
+}
+
+
 /* A parser that is only a stub: reaching it means the test is not
    testing what it thinks, so it fails the running test. */
 static void
@@ -289,7 +309,6 @@ struct image_s *Draw_FindPic(const char *n) { return NULL; }
 void Draw_Fill(int x, int y, int w, int h, int c) { }
 void Draw_PicScaledCol(int x, int y, const char *p, float f, const float c[3]) { }
 void Draw_StretchRaw(int x, int y, int w, int h, int c, int r, const byte *d, int b) { }
-void Draw_TileClear(int x, int y, int w, int h, const char *n) { if (re.DrawTileClear) { re.DrawTileClear(x, y, w, h, n); } }
 void DrawAltStringScaled(int x, int y, const char *s, float f) { }
 void DrawStringScaled(int x, int y, const char *s, float f) { stub_calls.strings++; }
 
