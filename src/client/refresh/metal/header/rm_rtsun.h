@@ -177,7 +177,7 @@ typedef struct
 	float vp[4];        /* the view's viewport at the render size: x, y, w, h in pixels, from the top left */
 	float eye[4];       /* the view's origin */
 	float dir[4];       /* the unit vector toward the sun (rm_rtsun_dir) */
-	float sun[4];       /* sky_color x r_rt_sunscale, a channel */
+	float sun[4];       /* sky_color x r_rt_sunscale, a channel; the light's limit, the back end's (HD6) */
 	float bias_k;       /* mtl_rtao_bias's k: 4 x 2^-24 / gl_znear */
 	float floor_;       /* rm_rtsun_floor */
 	unsigned show;      /* rm_rtsun_show */
@@ -236,7 +236,7 @@ void rmb_rtsun_close(void);
 
 /*
  * Before the G-buffer raster: the kernel's outputs at the render size w x
- * h (the class, R8Uint, and the light the resolve reads, RGBA16Unorm). 1
+ * h (the class, R8Uint, and the light the resolve reads, rm_hdr_light_format). 1
  * when the view can trace; 0 when the pass is not open or they cannot be
  * made. TASK126: above divisor 1 (r_rt_sun_scale, the view's div) also the
  * traced size's class and visibility (R8Uint, R32Float) and the pipelines
@@ -264,6 +264,14 @@ int rmb_rtsun_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 
 /* the view the next G-buffer view traces with (copied); NULL turns the pass off for that view */
 void rmb_rtsun_set_view(const rm_rtsun_view_t *v);
+
+/*
+ * TASK25 slice 2: as rmb_rts_set_stage (rm_rtshadow.h), with
+ * rm_rtg_stage_sun's answer, after rmb_rtsun_set_view: the view's rays in
+ * the render stage's fragment pass, at every divisor.
+ */
+int rmb_rtsun_set_stage(int render);
+int rmb_rtsun_ran(void);   /* as rmb_rts_ran */
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtsun_stats(rm_rtsun_stats_t *s, int cap);

@@ -30,6 +30,7 @@
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
 void CL_ParseDownload(void);
 
+int cl_serverdata_count;
 static int bitcounts[32]; /* just for protocol profiling */
 
 static const char *svc_strings[] = {
@@ -915,7 +916,7 @@ CL_ParseFrame(void)
 			cl.predicted_origin[2] = cl.frame.playerstate.pmove.origin[2] * 0.125f;
 			VectorCopy(cl.frame.playerstate.viewangles, cl.predicted_angles);
 
-			if ((cls.disable_servercount != cl.servercount) && cl.refresh_prepped)
+			if ((cls.disable_serverdata != cl_serverdata_count) && cl.refresh_prepped)
 			{
 				SCR_EndLoadingPlaque();  /* get rid of loading plaque */
 			}
@@ -976,6 +977,7 @@ CL_ParseServerData(void)
 		return;
 	}
 
+	cl_serverdata_count++;
 	cl.servercount = MSG_ReadLong(&net_message);
 	cl.attractloop = MSG_ReadByte(&net_message);
 
@@ -1309,6 +1311,7 @@ CL_ParseStartSoundPacket(void)
 	float attenuation;
 	int flags;
 	float ofs;
+	qboolean refused = false;
 
 	flags = MSG_ReadByte(&net_message);
 	sound_num = MSG_ReadByte(&net_message);
@@ -1353,11 +1356,13 @@ CL_ParseStartSoundPacket(void)
 		channel = MSG_ReadShort(&net_message);
 		ent = channel >> 3;
 
+		/* the rest of the packet is still read, so the next
+		   command starts in step */
 		if (ent < 0)
 		{
 			Com_Printf("%s: incorrect channel %d\n",
 					__func__, channel);
-			return;
+			refused = true;
 		}
 
 		channel &= 7;
@@ -1379,6 +1384,11 @@ CL_ParseStartSoundPacket(void)
 	{
 		/* use entity number */
 		pos = NULL;
+	}
+
+	if (refused)
+	{
+		return;
 	}
 
 	if (sound_num >= MAX_SOUNDS)

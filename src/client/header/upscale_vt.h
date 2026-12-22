@@ -33,7 +33,7 @@
 
 #include <stddef.h>
 
-/* the model's status, as configurationModelStatus gives it */
+/* the model's status, as the configuration gives it */
 typedef enum
 {
 	UPSCALE_VT_MODEL_DOWNLOAD,	/* the operating system has to fetch it */
@@ -71,7 +71,10 @@ upscale_vt_state_t CL_UpscaleVTState(const upscale_vt_facts_t *facts,
 
 /*
  * The checks at factor into facts. Asks the class and one configuration
- * of a small tile; keeps nothing and fetches nothing.
+ * of a small tile; keeps nothing and asks for no download. Where the
+ * model is missing, its status read has been seen to make macOS fetch
+ * it (docs/runbook/FIX261.md): the host test calls this only when asked
+ * to scale, and the menu's per-frame check never does.
  */
 void CL_UpscaleVTFacts(int factor, upscale_vt_facts_t *facts);
 
@@ -113,6 +116,43 @@ int CL_UpscaleVTFetchStart(int factor, char *reason, size_t size);
 upscale_vt_fetch_t CL_UpscaleVTFetchState(char *reason, size_t size);
 
 /*
+ * How much of the model the menu's fetch (the start above) has
+ * downloaded, 1 to 100 (CL_UpscaleVTPercentOf), as the operating system
+ * reports it, read once a call from the configuration that fetch holds
+ * and only while it runs;
+ * else -1, as when the system reports nothing yet. It starts nothing and
+ * makes no object: the menu asks it each frame while the model downloads.
+ */
+int CL_UpscaleVTFetchPercent(void);
+
+/*
+ * The fetch's own message, which the menu draws while the model
+ * downloads: 1, with the text in text, when fetch is
+ * UPSCALE_VT_FETCH_RUNNING, its progress shown when percent is 0 to 100
+ * and left out otherwise; else 0 and "". In cl_upscale.c.
+ */
+int CL_UpscaleVTFetchText(upscale_vt_fetch_t fetch, int percent, char *text,
+		size_t size);
+
+/*
+ * CL_UpscaleVTFetchPercent's number for the fraction f the system
+ * reports (0 to 1): 1 to 100, else -1. 0, as before any report, a
+ * fraction under 0.01, which would show 0%, or one out of range (NaN
+ * included) gives none. Here, not in cl_upscale.c, so the backend, which
+ * the host test builds alone, has it and the unit tests reach it.
+ */
+static inline int
+CL_UpscaleVTPercentOf(float f)
+{
+	if ((f >= 0.01f) && (f <= 1.0f))
+	{
+		return (int)(f * 100.0f);
+	}
+
+	return -1;
+}
+
+/*
  * What the menu's vt item shows: 1 when it may be pressed, else 0
  * (greyed); its status-bar line into status. available and why are
  * CL_UpscaleVTAvailable's at the selected factor, fetch and fetchwhy
@@ -148,6 +188,10 @@ void CL_UpscaleVTEnd(void);
 #define UPSCALE_SAY_VT_FETCH "upscale_textures: vt: the operating system " \
 	"will now download VideoToolbox's super-resolution model (once, from " \
 	"Apple)\n"
+
+/* the menu's message while the model downloads (CL_UpscaleVTFetchText) */
+#define UPSCALE_SAY_VT_FETCHING "macOS is downloading VideoToolbox's " \
+	"super-resolution model, once"
 
 /* the longest wait for the model's download, in seconds */
 #define UPSCALE_VT_FETCH_SECONDS 900

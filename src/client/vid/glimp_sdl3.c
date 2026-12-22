@@ -48,6 +48,10 @@
 #import <UIKit/UIKit.h>
 #endif
 
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#include "../refresh/metal/common/rm_safe_window.h"
+#endif
+
 /* AppKit is macOS only: iOS, tvOS and visionOS have no NSWindow */
 #if defined(__APPLE__) && defined(__OBJC__) && TARGET_OS_OSX
 #import <AppKit/NSWindow.h>
@@ -155,7 +159,7 @@ DisableCloseAnimation(SDL_Window *w)
 /* The screen the video was made for (GLimp_ScreenChanged). */
 static int made_screen[GLIMP_SCREEN_INTS];
 
-/* The window's pixel size and safe rectangle now; 0 for all of them without a window or when SDL gives none. */
+/* The window's pixel size and safe rectangle (rm_safe_window) now; 0 for all of them without a window or when SDL gives none. */
 static void
 MeasureScreen(int *v)
 {
@@ -163,7 +167,7 @@ MeasureScreen(int *v)
 
 	memset(v, 0, GLIMP_SCREEN_INTS * sizeof(int));
 
-	if (window && SDL_GetWindowSizeInPixels(window, &v[0], &v[1]) && SDL_GetWindowSafeArea(window, &r))
+	if (window && SDL_GetWindowSizeInPixels(window, &v[0], &v[1]) && rm_safe_window(window, &r))
 	{
 		v[2] = r.x;
 		v[3] = r.y;
@@ -175,8 +179,8 @@ MeasureScreen(int *v)
 /*
  * The window as the scene gives it now, for the log (TASK172): its size in
  * points and in pixels, the density, each of the four insets of its safe
- * area in points on its own, and the orientation of the display it is on.
- * Nothing here asks UIScreen or the device's model.
+ * rectangle (rm_safe_window) in points on its own, and the orientation of
+ * the display it is on. Nothing here asks UIScreen or the device's model.
  */
 static void
 LogScreenAs(const char *what)
@@ -186,7 +190,7 @@ LogScreenAs(const char *what)
 	SDL_DisplayID d = SDL_GetDisplayForWindow(window);
 
 	if (!SDL_GetWindowSize(window, &w, &h) || !SDL_GetWindowSizeInPixels(window, &pw, &ph) ||
-		!SDL_GetWindowSafeArea(window, &r))
+		!rm_safe_window(window, &r))
 	{
 		return;
 	}
@@ -194,6 +198,34 @@ LogScreenAs(const char *what)
 	Com_Printf("%s: window %ix%i points, %ix%i pixels, density %.2f, insets left %i top %i right %i bottom %i points, "
 			"orientation %i, display %u\n", what, w, h, pw, ph, SDL_GetWindowPixelDensity(window),
 			r.x, r.y, w - r.x - r.w, h - r.y - r.h, (int)SDL_GetCurrentDisplayOrientation(d), (unsigned)d);
+
+#if defined(__OBJC__) && TARGET_OS_IOS
+	/* FIX209: UIKit's own figures beside SDL's, to tell a mirrored inset from a real one */
+	{
+		UIWindow *uiw = (__bridge UIWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+				SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL);
+
+		if (uiw)
+		{
+			UIEdgeInsets vi = uiw.rootViewController.view.safeAreaInsets;
+			UIEdgeInsets wi = uiw.safeAreaInsets;
+
+			Com_Printf("%s: UIKit view insets left %.0f top %.0f right %.0f bottom %.0f, window insets left %.0f top %.0f "
+					"right %.0f bottom %.0f, scene interfaceOrientation %i\n", what, vi.left, vi.top, vi.right, vi.bottom,
+					wi.left, wi.top, wi.right, wi.bottom, (int)uiw.windowScene.effectiveGeometry.interfaceOrientation);
+		}
+	}
+
+	/* FIX421: UIKit's corner-aware insets, which the first line's are made of (rm_safe_area_corners) */
+	{
+		float c[4];
+
+		if (rm_corner_insets(window, c))
+		{
+			Com_Printf("%s: UIKit corner insets left %.2f top %.2f right %.2f bottom %.2f\n", what, c[0], c[1], c[2], c[3]);
+		}
+	}
+#endif
 }
 
 static void
@@ -201,6 +233,99 @@ LogScreen(void)
 {
 	LogScreenAs("Screen");
 }
+
+/*
+ * TASK200: what SDL and UIKit say about the displays, for the log: SDL's
+ * list (each display's id, name and bounds in points) and the display the
+ * window is on, then, on iOS, the window's scene (its role, its activation
+ * state and its screen's bounds) and every connected scene of the app. An
+ * iPhone Duo has two integrated screens; this shows which of them the app
+ * is told about when one powers off.
+ */
+static void
+LogDisplays(const char *why)
+{
+	SDL_DisplayID *list;
+	int n = 0;
+
+	list = SDL_GetDisplays(&n);
+	Com_Printf("Displays (%s): %i, the window on display %u\n", why, n,
+			window ? (unsigned)SDL_GetDisplayForWindow(window) : 0u);
+
+	for (int i = 0; list && i < n; i++)
+	{
+		SDL_Rect b = {0};
+		const char *name = SDL_GetDisplayName(list[i]);
+
+		SDL_GetDisplayBounds(list[i], &b);
+		Com_Printf("Display %u: \"%s\", %ix%i points at %i,%i\n", (unsigned)list[i], name ? name : "",
+				b.w, b.h, b.x, b.y);
+	}
+
+	SDL_free(list);
+
+#if defined(__OBJC__) && TARGET_OS_IOS
+	{
+		UIWindow *uiw = window ? (__bridge UIWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+				SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL) : nil;
+
+		for (UIScene *s in [UIApplication sharedApplication].connectedScenes)
+		{
+			UIWindowScene *ws = [s isKindOfClass:[UIWindowScene class]] ? (UIWindowScene *)s : nil;
+			CGRect sb = ws ? ws.screen.bounds : CGRectZero;
+
+			Com_Printf("Display scene%s: role %s, state %i, screen %.0fx%.0f points, %u window(s)\n",
+					(uiw && ws == uiw.windowScene) ? " (the window's)" : "",
+					[s.session.role UTF8String], (int)s.activationState, sb.size.width, sb.size.height,
+					ws ? (unsigned)ws.windows.count : 0u);
+		}
+	}
+#endif
+}
+
+/*
+ * TASK200: an event watch that logs the display and window-visibility events
+ * as SDL posts them (a display added, removed or moved, the window moved to
+ * another display, hidden, shown or occluded), each with LogDisplays. It
+ * changes nothing; the main thread alone prints (UIKit's notifications
+ * arrive there).
+ */
+static bool SDLCALL
+DisplayWatch(void *userdata, SDL_Event *ev)
+{
+	const char *what = NULL;
+
+	(void)userdata;
+
+	switch (ev->type)
+	{
+		case SDL_EVENT_DISPLAY_ADDED: what = "display added"; break;
+		case SDL_EVENT_DISPLAY_REMOVED: what = "display removed"; break;
+		case SDL_EVENT_DISPLAY_MOVED: what = "display moved"; break;
+		case SDL_EVENT_DISPLAY_ORIENTATION: what = "display orientation"; break;
+		case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED: what = "display desktop mode"; break;
+		case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED: what = "display current mode"; break;
+		case SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED: what = "display content scale"; break;
+		case SDL_EVENT_WINDOW_DISPLAY_CHANGED: what = "window display changed"; break;
+		case SDL_EVENT_WINDOW_HIDDEN: what = "window hidden"; break;
+		case SDL_EVENT_WINDOW_SHOWN: what = "window shown"; break;
+		case SDL_EVENT_WINDOW_OCCLUDED: what = "window occluded"; break;
+		case SDL_EVENT_WINDOW_MINIMIZED: what = "window minimized"; break;
+		case SDL_EVENT_WINDOW_RESTORED: what = "window restored"; break;
+		default: break;
+	}
+
+	if (what && SDL_IsMainThread())
+	{
+		Com_Printf("Display event: %s (%u)\n", what, (ev->type >= SDL_EVENT_DISPLAY_FIRST &&
+				ev->type <= SDL_EVENT_DISPLAY_LAST) ? (unsigned)ev->display.displayID : 0u);
+		LogDisplays(what);
+	}
+
+	return true;
+}
+
+static qboolean display_watch_on;
 
 /*
  * The safe area or the pixel size moved (SDL_EVENT_WINDOW_SAFE_AREA_CHANGED,
@@ -214,7 +339,11 @@ LogScreen(void)
  * reads the safe area at each touch (IN_TouchSync). A window with no
  * pixels (hidden in the middle of a fold) is left alone: nothing is drawn
  * for it, and the change is taken when it has a size again. A renderer that
- * gives no drawable falls back to the vid_restart of TASK147.
+ * gives no drawable falls back to the vid_restart of TASK147. On iPhone and
+ * iPad it is also asked once a frame (IN_Update, FIX421): the corner-aware
+ * insets can move alone, or after the event, and SDL has no event for them.
+ * Each call measures the screen, so this is one of the reads of the insets
+ * in a frame (rm_safe_window.h).
  */
 void
 GLimp_ScreenEvent(void)
@@ -812,6 +941,15 @@ void
 GLimp_Shutdown(void)
 {
 	ShutdownGraphics();
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	if (display_watch_on)
+	{
+		SDL_RemoveEventWatch(DisplayWatch, NULL);
+		display_watch_on = false;
+	}
+#endif
+
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
 	ClearDisplayIndices();
 }
@@ -1118,6 +1256,12 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	MeasureScreen(made_screen);
 	LogScreen();
+	LogDisplays("window made");
+
+	if (!display_watch_on)
+	{
+		display_watch_on = SDL_AddEventWatch(DisplayWatch, NULL);
+	}
 #endif
 
 	/* Set the window icon, this must be done after creating the window */
@@ -1141,6 +1285,106 @@ GLimp_ShutdownGraphics(void)
 	ShutdownGraphics();
 }
 
+#if defined(__APPLE__) && TARGET_OS_IOS && defined(__OBJC__)
+static qboolean pointer_locked;	/* what the system said last */
+
+/*
+ * FIX374: the pointer of an iPad's trackpad or mouse. SDL asks the system to
+ * lock it, which hides it, but the system refuses that where the app does not
+ * have the whole screen. So it is hidden by its style too: SDL's view gives
+ * the hidden one while SDL's cursor is hidden, and is asked for it again
+ * when its interaction is invalidated. What the system answered is logged.
+ */
+static void
+PointerState(qboolean grab)
+{
+	static int last[GLIMP_POINTER_INTS] = {-2};
+
+	pointer_locked = false;
+
+	@autoreleasepool
+	{
+		UIWindow *uiw = window ? (__bridge UIWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+				SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL) : nil;
+		UIWindowScene *scene = uiw.windowScene;
+		UIViewController *vc = uiw.rootViewController;
+
+		if (!scene)
+		{
+			return;
+		}
+
+		if (SDL_CursorVisible() == (grab ? true : false))
+		{
+			if (grab)
+			{
+				SDL_HideCursor();
+			}
+			else
+			{
+				SDL_ShowCursor();
+			}
+
+			for (id<UIInteraction> i in vc.view.interactions)
+			{
+				if ([i isKindOfClass:[UIPointerInteraction class]])
+				{
+					[(UIPointerInteraction *)i invalidate];
+				}
+			}
+		}
+
+		const CGSize size = uiw.bounds.size, screen = scene.screen.bounds.size;
+		const int now[GLIMP_POINTER_INTS] = {
+			grab ? 1 : 0,
+			vc.prefersPointerLocked,
+			SDL_HasMouse(),
+			scene.pointerLockState ? scene.pointerLockState.locked : -1,
+			(int)scene.activationState,
+			(int)size.width, (int)size.height,
+			(int)screen.width, (int)screen.height
+		};
+
+		pointer_locked = now[3] == 1;
+
+		if (GLimp_PointerChanged(last, now))
+		{
+			Com_DPrintf("Pointer: grab %d, lock asked %d, mouse %d, locked %d, scene state %d, window %dx%d of %dx%d.\n",
+					now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8]);
+		}
+	}
+}
+
+/*
+ * FIX374: the way the pointer went, to be added to the view, where SDL's
+ * relative mode is on, so that it drops the pointer's motion events, and
+ * the system did not lock the pointer. What turns the view is logged once
+ * per change.
+ */
+qboolean
+GLimp_PointerLook(qboolean restart, qboolean delta, float *dx, float *dy)
+{
+	static const char *const names[] = {
+		"motion events", "nothing yet, no lock", "the pointer's places, no lock", "the mouse's differences, no lock"
+	};
+	static glimp_look_t look;
+	const int was = look.source;
+	const qboolean unlocked = !restart && !pointer_locked && window && SDL_GetWindowRelativeMouseMode(window);
+	qboolean moved;
+	float x, y;
+
+	SDL_GetMouseState(&x, &y);
+	moved = GLimp_LookMove(&look, unlocked, delta, x, y, dx, dy);
+
+	if (look.source != was)
+	{
+		Com_DPrintf("Pointer: the view turns by %s.\n", names[look.source]);
+	}
+
+	return moved;
+}
+#endif
+
 /*
  * (Un)grab Input
  */
@@ -1152,11 +1396,7 @@ GLimp_GrabInput(qboolean grab)
 		SDL_SetWindowMouseGrab(window, grab ? true : false);
 	}
 
-	if (!GLimp_RelativeMouseWanted(SDL_GetCurrentVideoDriver(), SDL_HasMouse(), grab))
-	{
-		return;
-	}
-
+	if (GLimp_RelativeMouseWanted(SDL_GetCurrentVideoDriver(), SDL_HasMouse(), grab))
 	{
 		static qboolean reported;
 		qboolean ok = SDL_SetWindowRelativeMouseMode(window, grab ? true : false);
@@ -1166,6 +1406,10 @@ GLimp_GrabInput(qboolean grab)
 			Com_Printf("WARNING: Setting Relative Mousemode failed, reason: %s\n", SDL_GetError());
 		}
 	}
+
+#if defined(__APPLE__) && TARGET_OS_IOS && defined(__OBJC__)
+	PointerState(grab);
+#endif
 }
 
 /*

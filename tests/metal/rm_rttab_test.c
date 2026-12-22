@@ -97,6 +97,7 @@ static struct
 } vid;
 
 static int target_w, target_h;
+static rm_inset_t rm_place;   /* viddef's place in the frame (rm_main.c): no inset */
 static unsigned rm_pres_families = RMB_FAMILY_BIT(9);   /* apple9: 1080 default rows */
 static cvar_t *r_metalfx_scale_ref;
 

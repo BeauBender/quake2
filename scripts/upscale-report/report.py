@@ -1,14 +1,15 @@
 """upscale-report: compare the upscale_textures backends (TASK167).
 
-Runs each backend's `upscale_textures <factor> <backend> force` in a copy of
+Runs each backend's `upscale_textures <factor> <backend> force quit` in a copy of
 the engine outside every git work tree, times it over several runs, and
 writes one self-contained HTML report: the times per backend as a range, the
 lines each run printed (a fallback to scale2x among them), and matched crops
 of a fixed list of textures, the same region from every backend. The report
 holds images made from the player's game data: it stays on this machine and
 is never committed, uploaded or attached (docs/plans/high-resolution.md,
-section 6). The command refuses an output inside a git work tree, and
-never writes through a link it finds in the output. It never fetches vt's
+section 6). The command refuses an output inside a git work tree, a
+relative one and one with a symbolic link on the way (scripts/lib/outpath.py),
+and never writes through a link it finds in the output. It never fetches vt's
 model: the engine fetches it only from the client's menu, and a vt run
 without it stops the report with a line that says so.
 
@@ -31,8 +32,10 @@ import time
 
 # the bounded-run primitive for Python (FIX186): a command with a time limit is stopped with its
 # process group, TERM first
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "lib"))
 import bounded  # noqa: E402
+# the one output-path refusal of the report tools (TASK289)
+import outpath  # noqa: E402
 
 BACKENDS = ("scale2x", "metalfx", "vt")
 
@@ -59,36 +62,13 @@ def die(msg, code=2):
     sys.exit(code)
 
 
-def git_tree(path):
-    """The work tree path is in (a .git entry in it or above), or None."""
-    p = os.path.realpath(path)
-    while True:
-        if os.path.lexists(os.path.join(p, ".git")):
-            return p
-        up = os.path.dirname(p)
-        if up == p:
-            return None
-        p = up
-
-
 def check_out(out):
-    if not out:
-        die("--out is empty")
-    if ".." in out.replace("\\", "/").split("/"):
-        die("refusing an output path with '..': " + out)
-    # the nearest directory that is there decides
-    probe = os.path.abspath(out)
-    while not os.path.isdir(probe):
-        up = os.path.dirname(probe)
-        if up == probe:
-            break
-        probe = up
-    tree = git_tree(probe)
-    if tree:
-        die("refusing to write inside a git work tree (%s): %s" % (tree, out))
-    if os.path.lexists(out) and (os.path.islink(out) or not os.path.isdir(out)):
-        die("the output is there and is not a directory: " + out)
-    return os.path.realpath(out) if os.path.exists(out) else os.path.abspath(out)
+    """The physical output path (scripts/lib/outpath.py check_out_path), or a refusal: a relative
+    path, '..', a symbolic link on the way and a place inside a git work tree are refused."""
+    try:
+        return outpath.check_out_path(out)
+    except outpath.Refuse as e:
+        die("refusing the output: %s" % e)
 
 
 def no_link(path):
@@ -160,10 +140,15 @@ def sysinfo():
 
 
 def engine_run(eng, game, args, basedir, renderer, bound, log=None):
-    """One engine process: its wall time and the lines it printed (all into log)."""
+    """One engine process: its wall time and the lines it printed (all into log).
+
+    An upscale_textures run goes on across frames (TASK331), so its own last
+    word, quit, ends the engine when the run ends; anything else gets +quit."""
     cmd = [os.path.join(eng, "quake2"), "-portable", "+set", "basedir", basedir,
            "+set", "game", game, "+set", "vid_renderer", renderer,
-           "+set", "vid_fullscreen", "0", "+set", "s_initsound", "0"] + args + ["+quit"]
+           "+set", "vid_fullscreen", "0", "+set", "s_initsound", "0"] + args
+    if not (args and args[0] == "+upscale_textures"):
+        cmd += ["+quit"]
     t0 = time.monotonic()
     try:
         p = bounded.run(cmd, timeout=bound, cwd=eng, capture_output=True, text=True, errors="replace")
@@ -250,8 +235,10 @@ def run(a):
     for f in os.listdir(src):
         if f == "quake2" or f.endswith((".dylib", ".so")):
             copy_out(os.path.join(src, f), os.path.join(eng, f))
-    if git_tree(eng):
-        die("the engine copy is inside a git work tree: " + eng)
+    try:
+        outpath.check_out_path(eng)
+    except outpath.Refuse as e:
+        die("the engine copy: %s" % e)
 
     info = sysinfo()
     info["load_start"] = load()
@@ -263,7 +250,7 @@ def run(a):
         times["start-up"].append(wall)
         for b in backends:
             wall, rc, got = engine_run(eng, "up-" + b,
-                                       ["+upscale_textures", str(a.factor), b, "force"],
+                                       ["+upscale_textures", str(a.factor), b, "force", "quit"],
                                        a.basedir, a.renderer, a.bound,
                                        os.path.join(logs, "%s-%d.log" % (b, k + 1)))
             if b == "vt" and any(ln.startswith(VT_NO_MODEL) and ln.endswith(VT_NOTHING)

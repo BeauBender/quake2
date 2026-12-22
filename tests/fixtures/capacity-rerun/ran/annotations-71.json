@@ -1,0 +1,1 @@
+[{"path":".github","annotation_level":"failure","message":"The job was not acquired by Runner of type hosted even after multiple attempts"},{"path":".github/workflows/macos.yml","annotation_level":"failure","message":"The job was not acquired by Runner (spoofed by ::error::)"}]

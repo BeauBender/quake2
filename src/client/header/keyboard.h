@@ -293,6 +293,8 @@ void Key_WriteBindings(FILE *f);
 void Key_ReadConsoleHistory();
 void Key_WriteConsoleHistory();
 void Key_SetBinding(int keynum, char *binding);
+void Key_PadAutoBind(qboolean physical);
+void Key_PadAutoBindPending(qboolean pad, qboolean physical);
 /* keybind.c: who wrote each binding (FIX156) */
 qboolean Key_BindingIsServer(int keynum);
 void Key_ClearForPlayer(int keynum);
@@ -300,6 +302,14 @@ void Key_AddBindingText(int key, const char *text);
 void Key_UnbindAll(void);
 void Key_WriteBindingLines(FILE *f);
 void Key_FreeBindings(void);
+/* the consent rules of Key_PadDefaultsWrite (TASK342) */
+typedef enum
+{
+	PADDEF_FIRST_START,	/* the iOS first start: Touch_WantBind */
+	PADDEF_AUTOBIND	/* the autobind: unbound by the player, not the server's */
+} paddef_rule_t;
+void Key_PadDefaultsWrite(const int *keys, int nkeys, paddef_rule_t rule, qboolean have_config);
+void Key_PadDefaultsFill(qboolean physical);
 void Key_MarkAllUp(void);
 void Controller_Rumble(const char *name, vec3_t source, qboolean from_player,
 				unsigned int duration, unsigned short int volume);

@@ -23,6 +23,8 @@
 #   settings     every run-time setting, for the adapter
 #   requires     capabilities the adapter checks in its preflight
 #   description  free text
+#   fallback     engine log lines of a fall back the case is for, for the
+#                adapter, with a | between two
 #   prewarm      seconds of the adapter's workload before the first warm-up
 #                run of a measurement (240; 0 none; measure.sh)
 #   gate_gpu     the quiet gate before each counted run (snap.sh): GPU
@@ -38,7 +40,7 @@
 # 12 hex digits of its digest, so comments, blank lines, key order and
 # spacing do not change it, and any value does.
 
-BENCH_CASE_KEYS='adapter runs metric abs_tol rel_tol warmup wall better accept targets build_flags settings requires description prewarm gate_gpu gate_cpu gate_hold gate_wait gate_settle'
+BENCH_CASE_KEYS='adapter runs metric abs_tol rel_tol warmup wall better accept targets build_flags settings requires description fallback prewarm gate_gpu gate_cpu gate_hold gate_wait gate_settle'
 
 BENCH_CASE_NAME=
 BENCH_CASE_FILE=

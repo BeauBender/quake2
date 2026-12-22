@@ -25,6 +25,7 @@
 
 #include "test.h"
 #include "../../src/client/header/client.h"
+#include "../../src/client/input/header/padmap.h"
 
 extern sizebuf_t cmd_text;      /* src/common/cmdparser.c */
 extern char defer_text_buf[];   /* src/common/cmdparser.c */
@@ -619,6 +620,382 @@ TEST(keybind_console_unbind_player_key)
 	player_line("unbind a\n");
 	T_EQ_STR(keybindings['a'] ? keybindings['a'] : "", "");
 	T_CHECK(!Key_BindingIsServer('a'));
+
+	kb_teardown();
+}
+
+/*
+ * FIX383: the controller autobind (Key_PadDefaultsFill, which
+ * cl_keyboard.c's Key_PadAutoBind calls outside server text) judges and
+ * fills the player's own bindings, what config.cfg saves: a server's
+ * unbindall, which empties only the bindings in effect, never makes it
+ * write the defaults over the player's pad keys. It skips a key the
+ * server owns, does nothing under server text, and turns joy_autobind
+ * off once a physical controller has been judged, whatever the verdict.
+ */
+static void
+T_Kb_PadFill_f(void)
+{
+	Key_PadDefaultsFill(true);
+}
+
+static void
+kb_pad_setup(void)
+{
+	kb_setup();
+	Cmd_AddCommand("t_kb_padfill", T_Kb_PadFill_f);
+	Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
+	Cvar_Set("joy_autobind", "1");
+}
+
+static void
+kb_pad_teardown(void)
+{
+	Cmd_RemoveCommand("t_kb_padfill");
+	Cvar_Set("joy_autobind", "1");
+	kb_teardown();
+}
+
+/* How many keys of the default mapping hold their default as the
+   player's own binding; *total gets the size of the mapping. */
+static int
+kb_pad_defaults(int *total)
+{
+	const char *cmd;
+	int i, k, n = 0;
+
+	for (i = 0; PadMap_Default(i, &k, &cmd); i++)
+	{
+		if (keybindings[k] && !strcmp(keybindings[k], cmd) && !Key_BindingIsServer(k))
+		{
+			n++;
+		}
+	}
+
+	*total = i;
+	return n;
+}
+
+/* A line binding key number k to body, as the player's or the server's. */
+static void
+kb_pad_bind(qboolean server, int k, const char *body)
+{
+	char line[256];
+
+	snprintf(line, sizeof(line), "t_kb_bindnum %d \"%s\"\n", k, body);
+
+	if (server)
+	{
+		server_line(line);
+	}
+	else
+	{
+		player_line(line);
+	}
+}
+
+/* The player bound a pad key; a server's unbindall emptied the
+   bindings in effect; the controller opens: config.cfg keeps what it
+   saved, and joy_autobind is off. */
+TEST(keybind_pad_autobind_after_server_unbindall_keeps_player)
+{
+	char before[4096], after[4096];
+	const char *cmd;
+	int k;
+
+	kb_pad_setup();
+	T_REQUIRE(PadMap_Default(0, &k, &cmd));
+
+	player_line(player_binds);
+	kb_pad_bind(false, k, "t_kb_probe");
+	kb_written(before, sizeof(before));
+	T_CHECK(strstr(before, "\"t_kb_probe\"\n") != NULL);
+
+	server_line("unbindall\n");
+	Key_PadDefaultsFill(true);
+
+	kb_written(after, sizeof(after));
+	T_EQ_STR(after, before);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
+
+	kb_pad_teardown();
+}
+
+/* No pad binding: every default, as the player's, and joy_autobind off.
+   The touch pad (not physical) fills nothing and leaves it on; with
+   joy_autobind off nothing is filled either. */
+TEST(keybind_pad_autobind_fresh_gets_defaults)
+{
+	int total, n;
+
+	kb_pad_setup();
+
+	Key_PadDefaultsFill(false);
+	T_EQ_INT(kb_pad_defaults(&total), 0);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "1");
+
+	Cvar_Set("joy_autobind", "0");
+	Key_PadDefaultsFill(true);
+	T_EQ_INT(kb_pad_defaults(&total), 0);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
+	Cvar_Set("joy_autobind", "1");
+
+	Key_PadDefaultsFill(true);
+	n = kb_pad_defaults(&total);
+	T_EQ_INT(total, 15);
+	T_EQ_INT(n, total);
+	T_EQ_INT(kb_server_keys(), 0);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
+
+	kb_pad_teardown();
+}
+
+/* One pad binding of the player's own: it stays, no default is
+   filled, and joy_autobind is off all the same. */
+TEST(keybind_pad_autobind_own_binding_refused)
+{
+	char before[4096], after[4096];
+	const char *cmd;
+	int k, total;
+
+	kb_pad_setup();
+	T_REQUIRE(PadMap_Default(0, &k, &cmd));
+
+	kb_pad_bind(false, k, "t_kb_probe");
+	kb_written(before, sizeof(before));
+
+	Key_PadDefaultsFill(true);
+
+	kb_written(after, sizeof(after));
+	T_EQ_STR(after, before);
+	T_EQ_STR(keybindings[k], "t_kb_probe");
+	T_EQ_INT(kb_pad_defaults(&total), 0);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
+
+	kb_pad_teardown();
+}
+
+/* A key the server bound on an otherwise empty pad: the defaults fill
+   the rest, and that key keeps the server's binding, as the server's. */
+TEST(keybind_pad_autobind_skips_server_key)
+{
+	char out[4096], line[256];
+	const char *cmd;
+	int k, total;
+
+	kb_pad_setup();
+	T_REQUIRE(PadMap_Default(0, &k, &cmd));
+
+	kb_pad_bind(true, k, "say hi");
+	T_CHECK(Key_BindingIsServer(k));
+
+	Key_PadDefaultsFill(true);
+
+	T_EQ_STR(keybindings[k], "say hi");
+	T_CHECK(Key_BindingIsServer(k));
+	T_EQ_INT(kb_pad_defaults(&total), total - 1);
+
+	snprintf(line, sizeof(line), "bind %s \"%s\"\n", Key_KeynumToString(k), cmd);
+	kb_written(out, sizeof(out));
+	T_CHECK(strstr(out, line) == NULL);
+	T_CHECK(strstr(out, "say hi") == NULL);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
+
+	kb_pad_teardown();
+}
+
+/* The player has a pad key at its default and a server unbound it: the
+   autobind keeps the server's unbinding (a key left unbound in effect is
+   not the same as one the player left unbound), and fills the rest. */
+TEST(keybind_pad_autobind_keeps_server_unbind_of_default)
+{
+	kb_pad_setup();
+	kb_pad_bind(false, K_BTN_SOUTH, "+moveup");
+	kb_pad_bind(true, K_BTN_SOUTH, "");
+	T_EQ_STR(keybindings[K_BTN_SOUTH] ? keybindings[K_BTN_SOUTH] : "", "");
+	Key_PadDefaultsFill(true);
+	T_EQ_STR(keybindings[K_BTN_SOUTH] ? keybindings[K_BTN_SOUTH] : "", "");
+	T_CHECK(Key_BindingIsServer(K_BTN_SOUTH));
+	T_EQ_STR(keybindings[K_TRIG_RIGHT], "+attack");
+	kb_pad_teardown();
+}
+
+/* Called from a server's line, the fill does nothing. */
+TEST(keybind_pad_autobind_not_under_server_text)
+{
+	char out[4096];
+	int total;
+
+	kb_pad_setup();
+
+	server_line("t_kb_padfill\n");
+
+	T_EQ_INT(kb_pad_defaults(&total), 0);
+	T_EQ_INT(kb_server_keys(), 0);
+	kb_written(out, sizeof(out));
+	T_EQ_STR(out, "");
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "1");
+
+	kb_pad_teardown();
+}
+
+/*
+ * TASK342: each trigger of the controller's default bindings writes the
+ * same rows, whatever writes them. On an empty binding table the
+ * autobind writes the whole mapping and the iOS first start the touch
+ * overlay's nine keys, each key its default command as the player's
+ * own; a key bound before is kept. The iOS first start itself
+ * (cl_keyboard.c's Key_DefaultPadBinds) is compiled only under
+ * TARGET_OS_IPHONE, so kb_first_start makes the call it makes:
+ * Key_PadDefaultsWrite over PadMap_TouchKeys with PADDEF_FIRST_START.
+ */
+typedef struct
+{
+	int key;
+	const char *cmd;
+} kb_row_t;
+
+static const kb_row_t kb_autobind_rows[] = {
+	{ K_TRIG_RIGHT, "+attack" },
+	{ K_TRIG_LEFT, "+speed" },
+	{ K_BTN_SOUTH, "+moveup" },
+	{ K_BTN_EAST, "+movedown" },
+	{ K_BTN_WEST, "invuse" },
+	{ K_BTN_NORTH, "weapnext" },
+	{ K_SHOULDER_LEFT, "weapprev" },
+	{ K_SHOULDER_RIGHT, "weapnext" },
+	{ K_BTN_BACK, "inven" },
+	{ K_DPAD_LEFT, "invprev" },
+	{ K_DPAD_RIGHT, "invnext" },
+	{ K_DPAD_UP, "cmd help" },
+	{ K_DPAD_DOWN, "weaplast" },
+	{ K_STICK_RIGHT, "centerview" },
+	{ K_BTN_MISC1, "toggleconsole" }
+};
+
+static const kb_row_t kb_first_start_rows[] = {
+	{ K_TRIG_RIGHT, "+attack" },
+	{ K_BTN_SOUTH, "+moveup" },
+	{ K_BTN_EAST, "+movedown" },
+	{ K_BTN_NORTH, "weapnext" },
+	{ K_BTN_WEST, "invuse" },
+	{ K_SHOULDER_LEFT, "weapprev" },
+	{ K_SHOULDER_RIGHT, "weapnext" },
+	{ K_BTN_BACK, "inven" },
+	{ K_BTN_MISC1, "toggleconsole" }
+};
+
+#define KB_NROWS(r) ((int)(sizeof(r) / sizeof(r[0])))
+
+/*
+ * Every key against rows: a row's key holds its command as the player's
+ * own, the key kept (or -1) holds kept, every other key is unbound.
+ */
+static void
+kb_expect_rows(const kb_row_t *rows, int n, int kept, const char *kept_body)
+{
+	int i, k;
+
+	for (k = 0; k < K_LAST; k++)
+	{
+		const char *want = NULL;
+
+		if (k == kept)
+		{
+			want = kept_body;
+		}
+		else
+		{
+			for (i = 0; i < n; i++)
+			{
+				if (rows[i].key == k)
+				{
+					want = rows[i].cmd;
+				}
+			}
+		}
+
+		if (want)
+		{
+			T_REQUIRE(keybindings[k] != NULL);
+			T_EQ_STR(keybindings[k], want);
+		}
+		else
+		{
+			T_EQ_STR(keybindings[k] ? keybindings[k] : "", "");
+		}
+
+		if (k != kept)
+		{
+			T_CHECK(!Key_BindingIsServer(k));
+		}
+	}
+}
+
+/* The iOS first start's writes: its keys, its consent rule. */
+static void
+kb_first_start(qboolean have_config)
+{
+	const int *keys;
+	int n = PadMap_TouchKeys(&keys);
+
+	Key_PadDefaultsWrite(keys, n, PADDEF_FIRST_START, have_config);
+}
+
+TEST(keybind_pad_defaults_autobind_rows)
+{
+	kb_pad_setup();
+
+	Key_PadDefaultsFill(true);
+	kb_expect_rows(kb_autobind_rows, KB_NROWS(kb_autobind_rows), -1, NULL);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
+
+	kb_pad_teardown();
+}
+
+/* A key the server bound is kept; the rest are the same rows. */
+TEST(keybind_pad_defaults_autobind_keeps_bound_key)
+{
+	kb_pad_setup();
+
+	kb_pad_bind(true, K_BTN_SOUTH, "say hi");
+	Key_PadDefaultsFill(true);
+	kb_expect_rows(kb_autobind_rows, KB_NROWS(kb_autobind_rows), K_BTN_SOUTH, "say hi");
+	T_CHECK(Key_BindingIsServer(K_BTN_SOUTH));
+
+	kb_pad_teardown();
+}
+
+TEST(keybind_pad_defaults_first_start_rows)
+{
+	kb_setup();
+
+	kb_first_start(false);
+	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), -1, NULL);
+
+	kb_teardown();
+}
+
+/* A key bound before is kept, its binding and its owner; a start with a
+   config.cfg binds nothing. */
+TEST(keybind_pad_defaults_first_start_keeps_bound_key)
+{
+	kb_setup();
+
+	kb_pad_bind(false, K_BTN_SOUTH, "t_kb_probe");
+	kb_first_start(false);
+	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), K_BTN_SOUTH, "t_kb_probe");
+	T_CHECK(!Key_BindingIsServer(K_BTN_SOUTH));
+
+	Key_FreeBindings();
+	kb_pad_bind(true, K_BTN_EAST, "say hi");
+	kb_first_start(false);
+	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), K_BTN_EAST, "say hi");
+	T_CHECK(Key_BindingIsServer(K_BTN_EAST));
+
+	Key_FreeBindings();
+	kb_first_start(true);
+	kb_expect_rows(kb_first_start_rows, 0, -1, NULL);
 
 	kb_teardown();
 }
