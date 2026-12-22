@@ -539,6 +539,46 @@ turret_driver_think(edict_t *self)
 	self->target_ent->spawnflags |= 65536;
 }
 
+/*
+ * Takes an entity out of its team. If it was
+ * the first one, the next one leads the rest.
+ */
+static void
+LeaveTeam(edict_t *self)
+{
+	edict_t *next = self->teamchain;
+	edict_t *ent;
+
+	if (self->teammaster == self)
+	{
+		for (ent = next; ent; ent = ent->teamchain)
+		{
+			ent->teammaster = next;
+		}
+
+		if (next)
+		{
+			next->flags &= ~FL_TEAMSLAVE;
+		}
+	}
+	else
+	{
+		for (ent = self->teammaster;
+			 ent && (ent->teamchain != self);
+			 ent = ent->teamchain)
+		{
+		}
+
+		if (ent)
+		{
+			ent->teamchain = next;
+		}
+	}
+
+	self->teammaster = self->teamchain = NULL;
+	self->flags &= ~FL_TEAMSLAVE;
+}
+
 void
 turret_driver_link(edict_t *self)
 {
@@ -553,11 +593,10 @@ turret_driver_link(edict_t *self)
 	self->think = turret_driver_think;
 	self->nextthink = level.time + FRAMETIME;
 
-	/* a team of one is no team */
-	if ((self->teammaster == self) && !self->teamchain)
-	{
-		self->teammaster = NULL;
-	}
+	/* A map may have it on a team already, of this turret, of
+	   another one or of their drivers. It is moved with its
+	   own turret, and a second link to it could make a ring. */
+	LeaveTeam(self);
 
 	self->target_ent = G_PickTarget(self->target);
 
@@ -585,14 +624,6 @@ turret_driver_link(edict_t *self)
 	self->move_origin[1] = vec[1];
 
 	self->move_origin[2] = self->s.origin[2] - self->target_ent->s.origin[2];
-
-	/* A map may have it on a team already, of this turret or
-	   of another one, and there it stays: a second link to it
-	   could make a ring. */
-	if (self->teammaster)
-	{
-		return;
-	}
 
 	/* add the driver to the end of them team chain */
 	for (ent = self->target_ent->teammaster;

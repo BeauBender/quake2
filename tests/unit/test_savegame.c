@@ -733,6 +733,102 @@ t472_drivers(void)
 	}
 }
 
+static edict_t *
+t472_named(const char *name)
+{
+	int i;
+
+	for (i = 1; i < ge->num_edicts; i++)
+	{
+		edict_t *ent = &ge->edicts[i];
+
+		if (ent->inuse && ent->targetname && (strcmp(ent->targetname, name) == 0))
+		{
+			return ent;
+		}
+	}
+
+	return NULL;
+}
+
+/* The team of a turret is these, in this order, and the first one leads. */
+static qboolean
+t472_team(const char *breach, const char *want)
+{
+	const edict_t *first = t472_named(breach)->teammaster, *ent;
+	char is[256] = "";
+
+	for (ent = first; ent && (strlen(is) < 200); ent = ent->teamchain)
+	{
+		T_CHECK(ent->teammaster == first);
+		T_CHECK(!(ent->flags & FL_TEAMSLAVE) == (ent == first));
+		snprintf(is + strlen(is), sizeof(is) - strlen(is), "%s ", ent->inuse ? ent->classname : "free");
+	}
+
+	T_EQ_STR(is, want);
+	return strcmp(is, want) == 0;
+}
+
+/* Two turrets, b and c, each with a driver. That of b dies: the other one
+   thinks and shoots on, and stays where it is, as the player does. */
+static void
+t472_two_drivers_child(void *arg)
+{
+	edict_t *player, *ent, *driver[2] = {NULL, NULL};
+	int i, frame, shots = 0;
+	vec3_t at;
+
+	t450_start();
+	player = &ge->edicts[1];
+	player->flags |= FL_GODMODE;
+	player->light_level = 128;
+
+	for (frame = 0; frame < 50; frame++)
+	{
+		ge->RunFrame();
+	}
+
+	for (i = 1; i < ge->num_edicts; i++)
+	{
+		ent = &ge->edicts[i];
+
+		if (ent->inuse && (strcmp(ent->classname, "turret_driver") == 0))
+		{
+			driver[strcmp(ent->target, "b") != 0] = ent;
+		}
+	}
+
+	T_REQUIRE(driver[0] && driver[1]);
+	t472_team("b", "turret_breach turret_base turret_driver ");
+	t472_team("c", "turret_breach turret_base turret_driver ");
+	T_CHECK(driver[0]->teammaster == t472_named("b")->teammaster);
+	T_CHECK(driver[1]->teammaster == t472_named("c")->teammaster);
+	VectorCopy(driver[1]->s.origin, at);
+	driver[0]->health = 0;
+	driver[0]->die(driver[0], player, player, 200, driver[0]->s.origin);
+
+	/* the head of the dead one is gone after 20 seconds at most */
+	for (frame = 0; (frame < 300) && t472_team("b", "turret_breach turret_base ") &&
+			t472_team("c", "turret_breach turret_base turret_driver "); frame++)
+	{
+		const float next = driver[1]->nextthink;
+
+		ge->RunFrame();
+		T_CHECK(driver[1]->nextthink > next);
+		T_CHECK(VectorCompare(driver[1]->s.origin, at));
+
+		for (i = 1; i < ge->num_edicts; i++)
+		{
+			ent = &ge->edicts[i];
+			shots += ent->inuse && (ent->owner == driver[1]) && (strcmp(ent->classname, "rocket") == 0);
+		}
+	}
+
+	T_CHECK(!driver[0]->inuse || (driver[0]->health <= 0));
+	T_CHECK(shots > 0);
+	printf("t450 end\n");
+}
+
 static void
 t472_map_child(void *arg)
 {
@@ -759,10 +855,10 @@ t472_count(const char *words)
 	return n;
 }
 
-/* Plays a map of these entities. The game says what, or, when what is NULL,
-   nothing about a circle or a range. */
+/* Runs child on a map of these entities. The game says what, or, when what
+   is NULL, nothing about a circle or a range. */
 static void
-t472_map(const char *name, const char *ents, const char *what)
+t472_run(const char *name, const char *ents, const char *what, void (*child)(void *))
 {
 	static char text[8192];
 	const char *out = t472_out;
@@ -772,15 +868,32 @@ t472_map(const char *name, const char *ents, const char *what)
 		"%s%s", strstr(ents, "info_player_start") ? "" :
 		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n", ents);
 	t450_map(text);
-	status = t_expect_exit(t472_map_child, NULL, t472_out, sizeof(t472_out));
+	status = t_expect_exit(child, NULL, t472_out, sizeof(t472_out));
 
 	if ((status != 0) || !strstr(out, "t450 end") || (what ? !strstr(out, what) :
 		(strstr(out, "without an end") || strstr(out, "out of range"))))
 	{
-		t_fail(__FILE__, __LINE__, "%s: exit status %d, %s", name, status,
-			strstr(out, "t450 end") ? "played, with other words" : "not played");
+		t_fail(__FILE__, __LINE__, "%s: exit status %d, %s: %s", name, status,
+			strstr(out, "t450 end") ? "played, with other words" : "not played",
+			(strlen(out) > 300) ? out + strlen(out) - 300 : out);
 	}
 }
+
+static void
+t472_map(const char *name, const char *ents, const char *what)
+{
+	t472_run(name, ents, what, t472_map_child);
+}
+
+/* a turret and a driver for it, each on a team */
+#define T472_GUN(team, name) \
+	"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"" team "\"\n" \
+	"\"targetname\" \"" name "\"\n\"target\" \"m" name "\"\n}\n" \
+	"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n\"team\" \"" team "\"\n}\n" \
+	"{\n\"classname\" \"info_notnull\"\n\"origin\" \"0 0 60\"\n\"targetname\" \"m" name "\"\n}\n"
+#define T472_SEAT(origin, target, team) \
+	"{\n\"classname\" \"turret_driver\"\n\"origin\" \"" origin "\"\n\"target\" \"" target "\"\n" \
+	"\"team\" \"" team "\"\n}\n"
 
 #define T472_FIRE(target, delay) \
 	"{\n\"classname\" \"trigger_always\"\n\"target\" \"" target "\"\n\"delay\" \"" delay "\"\n}\n"
@@ -847,12 +960,18 @@ TEST(map_values_that_do_not_fit)
 	t472_map("a driver on a team of its own", T472_TURRET
 		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b\"\n\"team\" \"x\"\n}\n",
 		NULL);
-	t472_map("two drivers, each on the team of the other's turret", T472_TURRET
-		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b2\"\n\"team\" \"t\"\n}\n"
-		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"u\"\n\"targetname\" \"b2\"\n\"target\" \"m2\"\n}\n"
-		"{\n\"classname\" \"info_notnull\"\n\"targetname\" \"m2\"\n}\n"
-		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 200 32\"\n\"target\" \"b\"\n\"team\" \"u\"\n}\n",
-		NULL);
+	t472_map("two drivers, each on the team of the other's turret",
+		T472_GUN("t", "b") T472_SEAT("-200 -200 32", "c", "t")
+		T472_GUN("u", "c") T472_SEAT("-200 200 32", "b", "u"), NULL);
+	t472_run("the same, and one of them dies",
+		T472_GUN("t", "b") T472_SEAT("-200 -200 32", "c", "t")
+		T472_GUN("u", "c") T472_SEAT("-200 200 32", "b", "u"), NULL, t472_two_drivers_child);
+	t472_run("two drivers on a team of their own, and the first one dies",
+		T472_GUN("t", "b") T472_SEAT("-200 -200 32", "b", "x")
+		T472_GUN("u", "c") T472_SEAT("-200 200 32", "c", "x"), NULL, t472_two_drivers_child);
+	t472_run("two drivers on a team of their own, and the second one dies",
+		T472_GUN("t", "b") T472_SEAT("-200 -200 32", "c", "x")
+		T472_GUN("u", "c") T472_SEAT("-200 200 32", "b", "x"), NULL, t472_two_drivers_child);
 	t472_map("a driver of itself",
 		"{\n\"classname\" \"turret_driver\"\n\"targetname\" \"b\"\n\"target\" \"b\"\n\"team\" \"x\"\n}\n",
 		"needs a turret_breach");
