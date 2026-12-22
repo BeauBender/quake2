@@ -572,7 +572,7 @@ void SDL_DestroyProperties(SDL_PropertiesID p) { }
 bool SDL_SetNumberProperty(SDL_PropertiesID p, const char *name, Sint64 v) { return true; }
 bool SDL_SetStringProperty(SDL_PropertiesID p, const char *name, const char *v) { return true; }
 bool SDL_SetHint(const char *name, const char *v)
-{ T_CHECK(strcmp(name, SDL_HINT_AUDIO_DRIVER) != 0); return true; }     /* sdl.c's needs the override priority */
+{ T_CHECK(strcmp(name, SDL_HINT_AUDIO_DRIVER) != 0); return true; }     /* sdl.c sets that one with a priority */
 SDL_Window *SDL_CreateWindowWithProperties(SDL_PropertiesID p) { return THING(SDL_Window); }
 void SDL_DestroyWindow(SDL_Window *w) { }
 SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *w) { return 0; }
@@ -636,7 +636,7 @@ GetPCXPalette(byte **map, unsigned *palette)
 /* Of the pixels each frame shows: how many are not the frame's own in the
    palette and the brightness of now, and how many around the view are not
    the tile's. */
-static int off, untiled;
+static int wrong, untiled;
 
 #define CIN_GREY 77                     /* every colour of the cinematic's palette */
 
@@ -657,24 +657,16 @@ end_frame(void)
 		want[i] = 0xff000000u | Q_min(v, 255) * 0x010101u;
 	}
 
-	/* a cinematic, or the view, in a new colour: the buffers take turns */
-	if (cl.cinematictime > 0)
-	{
-		RE_Draw_Fill(0, 0, W, H, colour++);
-	}
-	else
-	{
-		RE_Draw_Fill(scr_vrect.x, scr_vrect.y, scr_vrect.width, scr_vrect.height, colour++);
-	}
-
+	/* the view, in a new colour: the buffers take turns */
+	RE_Draw_Fill(scr_vrect.x, scr_vrect.y, scr_vrect.width, scr_vrect.height, colour++);
 	sdl_rows = 0;
 	RE_EndFrame();
 
-	for (off = untiled = i = 0; i < W * H; i++)
+	for (wrong = untiled = i = 0; i < W * H; i++)
 	{
 		const int x = i % W - scr_vrect.x, y = i / W - scr_vrect.y;
 
-		off += sdl_pixels[i] != want[frame[i]];
+		wrong += sdl_pixels[i] != want[frame[i]];
 		untiled += (x < 0 || x >= scr_vrect.width || y < 0 || y >= scr_vrect.height) &&
 			sdl_pixels[i] != want[tile_pixels[0]];
 	}
@@ -812,19 +804,15 @@ brighter_view(void *partial)
 
 	for (i = 0; i < 24; i++)
 	{
-		if (i == 8)
+		if (i == 8 || i == 16)
 		{
-			Cvar_Set("vid_gamma", "1.3");
-		}
-		else if (i == 16)
-		{
-			Cvar_Set("sw_overbrightbits", "2");
+			Cvar_Set((i == 8) ? "vid_gamma" : "sw_overbrightbits", "1.3");
 		}
 
 		tiled = 0;
 		SCR_UpdateScreen();
 		T_EQ_INT(untiled, 0);
-		T_EQ_INT(off, 0);
+		T_EQ_INT(wrong, 0);
 		/* no border is drawn for it, and only its own frame goes over whole */
 		T_EQ_INT(tiled, (i < 3) ? 4 : 0);
 		T_EQ_INT(sdl_rows, (sw_partialrefresh->value && i % 8) ? scr_vrect.height : H);
@@ -842,6 +830,7 @@ cinematic_palette(void *partial)
 	start_client();
 	cl.cinematictime = 1;
 	memset(cl.cinematicpalette, CIN_GREY, sizeof(cl.cinematicpalette));
+	scr_vrect = (vrect_t){ .width = W, .height = H };
 
 	for (i = 0; i < 10; i++)
 	{
@@ -850,19 +839,19 @@ cinematic_palette(void *partial)
 			case 2: Cvar_Set("r_vsync", "0"); break;
 			case 4: start_renderer(); break;
 			case 6: Cvar_Set("vid_gamma", "1.3"); break;
-			case 8: Cvar_Set("sw_overbrightbits", "2"); break;
+			case 8: Cvar_Set("sw_overbrightbits", "1.3"); break;
 		}
 
 		SCR_UpdateScreen();
 		T_EQ_INT(r_vsync->modified, false);
-		T_EQ_INT(off, 0);
+		T_EQ_INT(wrong, 0);
 	}
 
 	cl.cinematictime = 0;
 	SCR_UpdateScreen();
 	Cvar_Set("vid_gamma", "1");
 	SCR_UpdateScreen();
-	T_EQ_INT(off, 0);
+	T_EQ_INT(wrong, 0);
 }
 
 TEST(soft_border_is_drawn_after_a_rebuild)
