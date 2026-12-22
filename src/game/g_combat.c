@@ -129,7 +129,8 @@ Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 
 	if (!targ->die)
 	{
-		/* only a damaged savegame has one that can be hurt */
+		/* a commander's body has none, and a
+		   damaged savegame can take it away */
 		targ->takedamage = DAMAGE_NO;
 		return;
 	}
