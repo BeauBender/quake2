@@ -14,27 +14,32 @@ The reflection of 2026-11-25 found three things:
 [Record 0004](0004-no-human-tier.md) already says that nothing waits for a
 decision card. This record covers cards that wait on the owner all the same:
 it sets when a stated default is applied, and makes the board show which cards
-are waiting. It gives no reason to hold back a decision that 0004 lets the loop
-take at once.
+are waiting. It does not delay a reversible decision that 0004 lets the loop
+take at once. Its exclusions limit 0004 too, and win over it: an excluded
+decision is not the loop's to take, and waits for the owner.
 
 ## Decision
 
 1. **Auto-apply.** An INFORM card, or any other owner-gated card, whose
    decision is reversible and which states a default, has that default applied
-   72 hours after the card is posted, unless the owner objects. The loop
-   comments on the card when it applies the default.
+   72 hours after the default stands on the card, unless the owner objects. For
+   a card posted with its default that is 72 hours after posting; a default added
+   later starts its own 72 hours. The loop comments on the card when it applies
+   the default.
 2. **Exclusions.** These never auto-apply:
-   - a one-way door, a decision that is not reversible;
+   - a one-way door, a decision that is not reversible. Publishing is one:
+     [record 0007](0007-pr-evidence-frames.md) says that a published asset
+     cannot be recalled;
    - spending;
-   - anything that [record 0007](0007-pr-evidence-frames.md) or the security
-     rules reserve for the owner, the publishing of what 0007 says may never be
-     published included.
+   - anything that the security rules reserve for the owner.
 
-   A default also does not override what other records hold back. The standing
-   rules of 0004 remain (for one, no package is installed and no dependency is
-   added without the owner's approval), and a default never drops an acceptance
-   criterion: [record 0015](0015-acceptance-verdicts.md) needs the owner's
-   agreement for `dropped: <reason>`.
+   A default also overrides no other rule. What 0007 says may never be published
+   is not published at all. A default never changes or sets aside a working rule
+   of [`CLAUDE.md`](../../CLAUDE.md). The standing rules of 0004 remain (for one,
+   no package is installed and no dependency is added without the owner's
+   approval), and a default never drops an acceptance criterion:
+   [record 0015](0015-acceptance-verdicts.md) needs the owner's agreement for
+   `dropped: <reason>`.
 3. **Weekly digest.** Each week, a digest of every `gate:manual:*` card and
    every card blocked on the owner, each with its age, is posted as one comment
    on a pinned tracking card.
