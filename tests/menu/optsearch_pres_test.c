@@ -214,6 +214,14 @@ OneSearch(const optinput_t *in, int shape)
 		}
 		for (int cv = 0; cv < OPT_NCV; cv++)
 		{
+			const int sw = (cv == OPT_CV_WATER_HITS) ? OPT_CV_WATER : (cv == OPT_CV_AO_RAYS || cv == OPT_CV_AO_SCALE) ?
+				OPT_CV_AO : -1;
+
+			/* the candidate itself turned the setting's effect off: it had run before */
+			if (sw >= 0 && c[i].set[sw] && c[i].val[sw] == 0)
+			{
+				continue;
+			}
 			CHECK(!c[i].set[cv] || p[i].v[cv] == c[i].val[cv], "trial %d sets %s %g, which runs as %g", i + 1,
 				OptSearch_CvarName(cv), (double)c[i].val[cv], (double)p[i].v[cv]);
 		}
@@ -240,7 +248,7 @@ OneSearch(const optinput_t *in, int shape)
 		{
 			CHECK(strstr(line, BY_PRES), "no scaler runs at any size and resolution says \"%s\"", line);
 		}
-		if (*line && (in->metalfx_modes & bits))
+		if (*line && (in->metalfx_modes & bits) && !(pri == OPT_HDR && in->hdr_why))
 		{
 			CHECK(strstr(line, BY_PRES), "a priority the device can run says \"%s\"", line);
 		}

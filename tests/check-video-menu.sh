@@ -13,9 +13,13 @@
 # a press at a place answers there (TASK175): the delete question is yes only
 # on the save it is about, a popup closes, a waiting key binding takes the
 # button, and a press with no place is Enter.
+# tests/menu/optsearch_pres_test.c links the settings optimizer's search with
+# the Metal renderer's own presentation and scaler rules (FIX449): under Ray
+# traced no two candidates of a search render the same, and what decides that
+# is the renderer's table, whatever its rows are.
 #
-# Built with ASAN and UBSAN when the compiler has them. Each of the three runs
-# (desktop, then iOS, then menu.c) has a wall bound of VIDEOMENU_CHECK_SECONDS (default
+# Built with ASAN and UBSAN when the compiler has them. Each of the five runs
+# (desktop, iOS, menu.c, the search twice) has a wall bound of VIDEOMENU_CHECK_SECONDS (default
 # 120); a watchdog kills the test it started once the bound has passed and
 # the check fails.
 set -eu
@@ -82,6 +86,28 @@ if ! $cc $sflags $inc $defs -DTEST_IOS=1 -DVID_PLATFORM=VIDPLAT_IOS -Wno-unused-
 	exit 1
 fi
 
+# FIX449: the settings optimizer's search under the presentations against the renderer's own rules (rm_rtgate.c and
+# rm_metalfx.c, built for the host as tests/check-ref-metal.sh builds them), with the shipped overlay table and with
+# other rows for it, which the search follows with no change of its own
+printf '%s\n' '#define TEST_ROWS' '#define RM_PRES_RTPRIMARY_ROWS { "r_rt_direct", 1.0f }, { "r_rt_shadows", 0.0f }, \' \
+	'	{ "r_rt_sun", 0.0f }, { "r_rt_ao", 0.0f }, { "r_rt_water", 1.0f }, { "r_rt_water_hits", 0.0f }, \' \
+	'	{ "r_rt_gunshadow", 0.0f }, { "r_hdr", 1.0f }, { "r_metalfx", 2.0f },' \
+	'#define RM_PRES_ENHANCED_ROWS { "r_rt_sun", 1.0f }, { "r_rt_ao_rays", 1.0f }, { "r_metalfx", 1.0f }, \' \
+	'	{ "r_metalfx_scale", 0.5f },' > "${tmp:?}/rows.h"
+: > "${tmp:?}/norows.h"
+for rows in norows rows; do
+	# shellcheck disable=SC2086 # sflags, inc and defs are word lists
+	if ! $cc $sflags $inc $defs -DRM_RTFX_HOST -Itests/metal -include "${tmp:?}/$rows.h" -Wno-unused-parameter \
+		-Wno-sign-compare -Wno-missing-field-initializers -o "${tmp:?}/optsearch_pres_test_$rows" \
+		tests/menu/optsearch_pres_test.c src/client/menu/optsearch.c src/client/menu/vidrules.c \
+		src/client/refresh/metal/rm_rtgate.c src/client/refresh/metal/rm_rtfx.c \
+		src/client/refresh/metal/rm_metalfx.c -lm > "${tmp:?}/cc.out" 2>&1; then
+		cat "${tmp:?}/cc.out"
+		echo "check-video-menu: the host test of the optimizer's search does not build ($rows)"
+		exit 1
+	fi
+done
+
 # TASK175: menu.c, which the two above do not link; its stubs repeat no type, so they are built without warnings
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -c -o "${tmp:?}/menukey_test.o" \
@@ -139,9 +165,11 @@ if grep -n 'show_gamepad' src/client/menu/menu.c; then
 	exit 1
 fi
 
-# the desktop build first, then iOS, then menu.c, each under the bound
+# the desktop build first, then iOS, then menu.c, then the optimizer's search, each under the bound
 run_bounded "${tmp:?}/videomenu_test"
 run_bounded "${tmp:?}/videomenu_test_ios"
 run_bounded "${tmp:?}/menukey_test"
+run_bounded "${tmp:?}/optsearch_pres_test_norows"
+run_bounded "${tmp:?}/optsearch_pres_test_rows"
 
 echo "check-video-menu: ok"
