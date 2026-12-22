@@ -997,6 +997,9 @@ t273_genuine_child(void *arg)
 	T_CHECK(strcmp(svs.mapcmd, "*t273b.pcx$spot") == 0);
 	T_CHECK(strcmp(Cvar_VariableString("t273late"), longval) == 0);
 	T_CHECK(strcmp(sv.name, "t273b.pcx") == 0);
+	/* the file does not say whose they were (FIX454) */
+	T_CHECK(Cvar_ServerWrote("t273late"));
+	T_CHECK(Cvar_ServerWrote("skill"));
 	t273_print("skill");
 	t273_print("t273info");
 	t273_print("t273spawn");

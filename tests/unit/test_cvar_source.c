@@ -628,6 +628,118 @@ TEST(cvar_latched_live_value_keeps_its_owner)
 	cs_teardown();
 }
 
+static qboolean cs_back_server;
+
+/* The engine's writes, in the line of whoever types these. */
+static void
+T_CsApply_f(void)
+{
+	Cvar_SavedApply();
+}
+
+static void
+T_CsSetBack_f(void)
+{
+	Cvar_SetBack("t_cs_back", "t_cs_probe", cs_back_server);
+}
+
+/* FIX454: a savegame does not say whose a latched value was, and it may
+   have been a server's: one that a load changes counts as a server's, at
+   once or when the game registers the cvar, whether the player's line or
+   the menu loads. One that is what the cvar holds changes no owner. */
+TEST(cvar_saved_value_counts_as_a_servers)
+{
+	char path[MAX_OSPATH];
+	int i;
+
+	cs_setup();
+	Com_SetServerState(ss_dead);
+	Cmd_AddCommand("t_cs_apply", T_CsApply_f);
+	Cvar_Get("t_cs_sv", "", CVAR_LATCH | CVAR_ARCHIVE);
+	Com_sprintf(path, sizeof(path), "%s/config_sv.cfg", FS_Gamedir());
+
+	for (i = 0; i < 2; i++)
+	{
+		player_line("set t_cs_sv own\n");
+		T_CHECK(!Cvar_ServerWrote("t_cs_sv"));
+		Cvar_SavedAdd("t_cs_sv", "own");
+		i ? Cvar_SavedApply() : player_line("t_cs_apply\n");
+		T_CHECK(!Cvar_ServerWrote("t_cs_sv"));
+
+		Cvar_SavedAdd("t_cs_sv", "t_cs_probe");
+		i ? Cvar_SavedApply() : player_line("t_cs_apply\n");
+		T_EQ_STR(Cvar_VariableString("t_cs_sv"), "t_cs_probe");
+		T_CHECK(Cvar_ServerWrote("t_cs_sv"));
+		probe_allowed = 0;
+		player_line("vstr t_cs_sv\n$t_cs_sv\n");
+		T_EQ_INT(probe_allowed, 0);
+		remove(path);
+		write_cfg(path);
+		T_CHECK(!file_has(path, "t_cs_sv"));
+	}
+
+	/* registered only after the load, as a game's own cvar is */
+	Cvar_SavedAdd("t_cs_sv2", "t_cs_probe");
+	Cvar_Get("t_cs_sv2", "1", CVAR_LATCH);
+	T_EQ_STR(Cvar_VariableString("t_cs_sv2"), "t_cs_probe");
+	T_CHECK(Cvar_ServerWrote("t_cs_sv2"));
+
+	/* a refused value is nobody's, and the next write is not a server's */
+	Cvar_Get("t_cs_sv3", "1", CVAR_LATCH | CVAR_SERVERINFO);
+	Cvar_SavedAdd("t_cs_sv3", "a;b");
+	Cvar_SavedApply();
+	player_line("set t_cs_sv3 2\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_sv3"), "2");
+	T_CHECK(!Cvar_ServerWrote("t_cs_sv3"));
+	Cvar_FullSet("t_cs_sv3", "", 0); /* out of the server info again */
+
+	Cvar_SavedDrop();
+	player_line("set t_cs_sv own\n");
+	Cmd_RemoveCommand("t_cs_apply");
+	cs_teardown();
+}
+
+/* FIX454: a value that the engine read out of a cvar and writes back later
+   has the owner that it had when it was read, whatever was written between
+   and whichever line runs. */
+TEST(cvar_set_back_keeps_the_owner)
+{
+	int i;
+
+	cs_setup();
+	Cmd_AddCommand("t_cs_setback", T_CsSetBack_f);
+
+	for (i = 0; i < 2; i++)
+	{
+		qboolean by_server;
+
+		/* the server's, although the player has written the cvar since */
+		player_line("set t_cs_back own\n");
+		server_line("set t_cs_back t_cs_probe\n");
+		by_server = Cvar_ServerWrote("t_cs_back");
+		player_line("set t_cs_back own\n");
+		T_CHECK(by_server && !Cvar_ServerWrote("t_cs_back"));
+
+		cs_back_server = by_server;
+		i ? Cvar_SetBack("t_cs_back", "t_cs_probe", by_server) : player_line("t_cs_setback\n");
+		T_EQ_STR(Cvar_VariableString("t_cs_back"), "t_cs_probe");
+		T_CHECK(Cvar_ServerWrote("t_cs_back"));
+
+		/* the player's stays the player's */
+		player_line("set t_cs_back other\n");
+		by_server = Cvar_ServerWrote("t_cs_back");
+		T_CHECK(!by_server);
+		player_line("set t_cs_back own\n");
+		cs_back_server = by_server;
+		i ? Cvar_SetBack("t_cs_back", "t_cs_probe", by_server) : player_line("t_cs_setback\n");
+		T_EQ_STR(Cvar_VariableString("t_cs_back"), "t_cs_probe");
+		T_CHECK(!Cvar_ServerWrote("t_cs_back"));
+	}
+
+	Cmd_RemoveCommand("t_cs_setback");
+	cs_teardown();
+}
+
 /* Security round 1, I2: a server's archive flag does not make the
    client save a value the player set on a cvar that was not archived. */
 TEST(cvar_rvsec_server_archive_flag_not_written)

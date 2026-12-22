@@ -1414,6 +1414,139 @@ PO_CHILD(cmd_secret_game_directory_name)
 	T_CHECK(!Cvar_ServerWrote("t_next"));
 }
 
+/* The end of a connection while a demo or a game still runs here: the
+   player's own directory waits for the next game, and until then the name
+   in force is still the server's. */
+PO_CHILD(cmd_secret_game_directory_that_waits)
+{
+	static const char *const uses[] = {
+		"vstr game\n", "$game\n", "vstr gamedir\n", "$gamedir\n",
+	};
+	const char *text;
+	int i, end;
+
+	po_host(0);
+	Com_SetServerState(0);
+	run_player("game t_plain\n");
+	po_server_names("rcon t_a");
+	sc_sent(&text);
+
+	/* with the demo up, then once more without it: the name stays */
+	for (end = 0; end < 2; end++)
+	{
+		Com_SetServerState(end ? 0 : ss_demo);
+		cls.state = ca_connected;
+		CL_Disconnect();
+		cls.state = ca_active;
+		sc_sent(&text);
+		T_EQ_STR(Cvar_VariableString("game"), "rcon t_a");
+		T_CHECK(Cvar_ServerWrote("game"));
+
+		for (i = 0; i < (int)(sizeof(uses) / sizeof(uses[0])); i++)
+		{
+			sc_kept("", uses[i]);
+		}
+	}
+
+	/* the next game brings the player's, and it is the player's */
+	Cvar_GetLatchedVars();
+	T_EQ_STR(Cvar_VariableString("game"), "t_plain");
+	T_CHECK(!Cvar_ServerWrote("game"));
+	plain_runs = 0;
+	run_player("vstr game\n$gamedir\n");
+	T_EQ_INT(plain_runs, 2);
+
+	/* a server's name that never came into force leaves nothing */
+	Com_SetServerState(ss_demo);
+	po_server_names("t_mod");
+	T_CHECK(Cvar_ServerWrote("game"));
+	cls.state = ca_connected;
+	CL_Disconnect();
+	T_EQ_STR(Cvar_VariableString("game"), "t_plain");
+	T_CHECK(!Cvar_ServerWrote("game"));
+	Cvar_GetLatchedVars();
+	T_EQ_STR(Cvar_VariableString("game"), "t_plain");
+	Com_SetServerState(0);
+}
+
+/* whether the config file, written now, sets the game directory */
+static qboolean
+sc_config_names_game(void)
+{
+	remove(va("%s/t_po_out.cfg", FS_Gamedir()));
+	Cvar_WriteVariables(va("%s/t_po_out.cfg", FS_Gamedir()));
+	return strstr(po_file_text("t_po_out.cfg"), "set game ") != NULL;
+}
+
+static qboolean sc_mod_names_game;
+static int sc_saves;
+
+/* A command of the player's autoexec.cfg, which runs while the directory
+   changes back: a client saves the config of the one it leaves in the same
+   call (FS_BuildGameSpecificSearchPath; a dedicated server saves none). */
+static void
+T_ScSaves_f(void)
+{
+	sc_mod_names_game |= sc_config_names_game();
+	sc_saves++;
+}
+
+/* A server's line has no config file of the player's name a directory: the
+   one of the server's directory would send the player away from it later. */
+PO_CHILD(cmd_secret_game_directory_not_saved)
+{
+	static const char *const lines[] = {
+		"set game t_mod a\n", "set game t_plain a\n", "set game t_mod a\nset game t_plain\n",
+	};
+	int i;
+
+	po_host(0);
+	Com_SetServerState(0);
+	Cmd_AddCommand("t_saves", T_ScSaves_f);
+	t_write_file("data/t_plain/autoexec.cfg", "t_saves\n", 8);
+	run_player("game t_plain\n");
+
+	for (i = 0; i < 3; i++)
+	{
+		run_server(lines[i]);
+		T_CHECK(!sc_config_names_game());
+		cls.state = ca_connected;
+		CL_Disconnect();
+		T_EQ_STR(Cvar_VariableString("game"), "t_plain");
+		T_CHECK(!sc_config_names_game());
+		T_CHECK(!sc_mod_names_game);
+	}
+
+	/* the player's own flag stays, and the server's directory gets no line
+	   from it, whether a message or the player ends the connection */
+	run_player("set game t_plain a\n");
+	T_CHECK(sc_config_names_game());
+
+	for (i = 0; i < 2; i++)
+	{
+		po_server_names("t_mod");
+		sc_mod_names_game = false;
+		sc_saves = 0;
+
+		if (i)
+		{
+			run_player("connect localhost\n");
+		}
+		else
+		{
+			cls.state = ca_connected;
+			CL_Disconnect();
+		}
+
+		T_EQ_STR(Cvar_VariableString("game"), "t_plain");
+		T_CHECK(sc_saves > 0);
+		T_CHECK(!sc_mod_names_game);
+		T_CHECK(sc_config_names_game());
+	}
+
+	remove(va("%s/data/t_plain/autoexec.cfg", t_tmpdir()));
+}
+
 /* Takes a cvar out of the list, as before the engine has registered it. */
 static void
 sc_forget(const char *name)

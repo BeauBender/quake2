@@ -591,6 +591,11 @@ void Cvar_SetByServer(const char *var_name, const char *value);
 /* line, or for a server's value that the engine puts back: the value is */
 /* the server's (Cvar_ServerWrote, FIX454) */
 
+void Cvar_SetBack(const char *var_name, const char *value, qboolean by_server);
+
+/* Cvar_Set for a value that the engine read out of a cvar earlier and */
+/* writes back: by_server is what Cvar_ServerWrote said of it then */
+
 void Cvar_RestoreGame(void);
 
 /* the game directory of the player again, when a connection ends */
