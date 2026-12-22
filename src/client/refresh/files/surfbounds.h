@@ -19,10 +19,20 @@
 #ifndef REF_SURFBOUNDS_H
 #define REF_SURFBOUNDS_H
 
-/* the most edges a warped face may have: gl1's and gl3's R_SubdividePolygon limit */
+/* the most edges a warped face may have, and the most vertices of a piece of it that R_SubdividePolygon takes */
 #define MOD_MAX_WARP_EDGES 60
 
-/* 1 when a warped face of numedges edges fits the subdivision's vertex array */
+/*
+ * The most vertices one side of a cut can get. A side gets the p vertices
+ * that are on it, and one more where an edge crosses the cut. Each edge
+ * that crosses ends on both sides, and a vertex has two edges, so of n
+ * vertices at most 2 * min(p, n - p) edges cross. That is p = n / 2 and
+ * n crossings at the most, when the corners are on the two sides in turn:
+ * 3 vertices for every 2. A cut leaves a convex face with n + 1 at most.
+ */
+#define MOD_MAX_WARP_SPLIT (MOD_MAX_WARP_EDGES * 3 / 2)
+
+/* 1 when a warped face of numedges edges may be copied and cut */
 static inline int
 Mod_WarpEdgesOk(int numedges)
 {

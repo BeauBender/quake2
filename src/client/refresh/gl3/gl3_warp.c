@@ -64,7 +64,7 @@ R_SubdividePolygon(int numverts, float *verts, msurface_t *warpface)
 	vec3_t mins, maxs;
 	float m;
 	float *v;
-	vec3_t front[64], back[64];
+	vec3_t front[MOD_MAX_WARP_SPLIT], back[MOD_MAX_WARP_SPLIT];
 	int f, b;
 	float dist[64];
 	float frac;
@@ -76,7 +76,8 @@ R_SubdividePolygon(int numverts, float *verts, msurface_t *warpface)
 
 	VectorCopy(warpface->plane->normal, normal);
 
-	if (numverts > 60)
+	/* a face has no more edges, but a side of a cut can have up to MOD_MAX_WARP_SPLIT */
+	if (numverts > MOD_MAX_WARP_EDGES)
 	{
 		Com_Error(ERR_DROP, "numverts = %i", numverts);
 	}

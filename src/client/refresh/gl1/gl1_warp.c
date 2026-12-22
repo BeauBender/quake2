@@ -31,7 +31,6 @@
 #define SUBDIVIDE_SIZE 64
 #define ON_EPSILON 0.1 /* point on plane side epsilon */
 #define MAX_CLIP_VERTS 64
-#define MAX_SUBDIVIDE_VERTS 60
 
 float skyrotate;
 vec3_t skyaxis;
@@ -120,7 +119,7 @@ R_SubdividePolygon(int numverts, float *verts)
 	vec3_t mins, maxs;
 	float m;
 	float *v;
-	vec3_t front[64], back[64];
+	vec3_t front[MOD_MAX_WARP_SPLIT], back[MOD_MAX_WARP_SPLIT];
 	int f, b;
 	float dist[64];
 	float frac;
@@ -129,7 +128,8 @@ R_SubdividePolygon(int numverts, float *verts)
 	vec3_t total;
 	float total_s, total_t;
 
-	if (numverts > MAX_SUBDIVIDE_VERTS)
+	/* a face has no more edges, but a side of a cut can have up to MOD_MAX_WARP_SPLIT */
+	if (numverts > MOD_MAX_WARP_EDGES)
 	{
 		Com_Error(ERR_DROP, "%s: numverts = %i", __func__, numverts);
 	}

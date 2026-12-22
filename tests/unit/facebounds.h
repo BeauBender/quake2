@@ -221,14 +221,20 @@ fb_loads(int texflags, int numedges, int nstyles, int lightofs, int lightlen, in
 	fb_loads_kinds(&kind, 1, lightlen);
 }
 
-/* the map is refused, for the reason that has the text why */
+/* the map just built is refused, for the reason that has the text why */
+static void
+fb_built_refused(const char *why)
+{
+	T_EXPECT_DROP(Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len));
+	T_CONSOLE_HAS(why);
+	fb_free();
+}
+
 static void
 fb_refused_kinds(const fb_kind_t *kinds, int numkinds, int lightlen, const char *why)
 {
 	fb_build(kinds, numkinds, lightlen);
-	T_EXPECT_DROP(Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len));
-	T_CONSOLE_HAS(why);
-	fb_free();
+	fb_built_refused(why);
 }
 
 static void
@@ -479,16 +485,37 @@ fb_light_point_cases(void)
 }
 #endif
 
-/* D10: gl1 and gl3 cut a warped face of 60 edges at most, and copy them into an array of 64 first */
+/*
+ * D10: gl1 and gl3 cut a warped face of 60 edges at most, and copy them
+ * into an array of 64 first. A half that a cut leaves has 60 at most too.
+ */
 static inline void
 fb_warp_cases(void)
 {
 	static const char why[] = "warp face with";
+	/* the corners are on both sides of the cut in turn, so each half gets 3 for every 2 of them */
+	static const float zigzag[4][3] = {{0, 0, 0}, {128, 0, 0}, {0, 16, 0}, {128, 16, 0}};
+	static const float vecs[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}};
+	static const fb_kind_t taken = {SURF_WARP, 40, 1, -1, -1};
+	static const fb_kind_t refused[] = {{SURF_WARP, 44, 1, -1, -1}, {SURF_WARP, 60, 1, -1, -1}};
+	static const char *const halves[] = {"numverts = 66", "numverts = 90"};
+	int i;
 
 	fb_loads(SURF_WARP, 4, 1, -1, 0, -1);
 	fb_loads(SURF_WARP, 60, 1, -1, 0, -1);
 	fb_refused(SURF_WARP, 61, 1, -1, 0, why);
 	fb_refused(SURF_WARP, FB_SURFEDGES, 1, -1, 0, why);
+
+	fb_build(&taken, 1, 0);
+	fb_shape(zigzag, vecs);
+	fb_built_loads(&taken, 1);
+
+	for (i = 0; i < (int)ARRLEN(refused); i++)
+	{
+		fb_build(&refused[i], 1, 0);
+		fb_shape(zigzag, vecs);
+		fb_built_refused(halves[i]);
+	}
 }
 
 #endif
