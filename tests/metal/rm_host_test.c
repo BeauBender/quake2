@@ -39,6 +39,7 @@
 #include <string.h>
 
 #include "../../src/client/refresh/ref_shared.h"
+#include "../../src/client/refresh/files/surfbounds.h"
 #include "../../src/client/refresh/metal/header/rmb.h"
 #include "../../src/client/refresh/metal/header/rmb_drain.h"
 #include "../../src/client/refresh/metal/common/mtl_matrix.h"
@@ -2405,7 +2406,7 @@ test_world_line(void)
 /* ---- the lightmaps (N5) ------------------------------------------------------- */
 
 /*
- * gl1's Mod_CalcSurfaceExtents per axis: floor and ceil of the sixteenths,
+ * gl1's extents (Mod_SurfaceExtents) per axis: floor and ceil of the sixteenths,
  * texturemins and extents as shorts; a value that is not finite, a range
  * the wrong way round, or a result outside a short is refused.
  */
@@ -2463,50 +2464,18 @@ test_lm_size(void)
 	CHECK(!rm_lm_size(32768, 0, &s, &t) && !rm_lm_size(1L << 40, 0, &s, &t));
 }
 
-/* The styles of a surface and the bound of its samples against the lighting lump. */
+/* The styles of a surface. */
 static void
-test_lm_samples(void)
+test_lm_nummaps(void)
 {
 	const unsigned char none[4] = { 255, 0, 0, 0 }, two[4] = { 0, 5, 255, 7 }, four[4] = { 0, 1, 2, 3 };
 
 	CHECK(rm_lm_nummaps(none) == 0 && rm_lm_nummaps(two) == 2 && rm_lm_nummaps(four) == 4);
-
-	/* 3 by 2 luxels (extents 32, 16) of two styles: 36 bytes; exact end, one byte short */
-	CHECK(rm_lm_samples_ok(100, 32, 16, 2, 136));
-	CHECK(!rm_lm_samples_ok(100, 32, 16, 2, 135));
-	CHECK(!rm_lm_samples_ok(101, 32, 16, 2, 136));
-	CHECK(rm_lm_samples_ok(136, 32, 16, 0, 136));     /* no style reads nothing */
-	CHECK(!rm_lm_samples_ok(137, 32, 16, 0, 136));    /* but the offset is still inside the lump */
-	CHECK(!rm_lm_samples_ok(-1, 32, 16, 1, 136) && !rm_lm_samples_ok(0, -16, 16, 1, 136));
-	CHECK(!rm_lm_samples_ok(0, 16, -16, 1, 136) && !rm_lm_samples_ok(0, 16, 16, 5, 1 << 20));
-	CHECK(!rm_lm_samples_ok(0, 16, 16, -1, 1 << 20));
-	/* the largest extents of a short, four styles: 50 MB, larger than any lump, and no overflow */
-	CHECK(!rm_lm_samples_ok(0, 32767, 32767, 4, 0x200000L));
-	CHECK(rm_lm_samples_ok(0, 32767, 32767, 4, 2048L * 2048 * 3 * 4));
-	CHECK(!rm_lm_samples_ok(1, 32767, 32767, 4, 2048L * 2048 * 3 * 4));
-
-	/* what the loader does with them (FIX473): the same run of 36 bytes, fitting and one byte short */
-	CHECK(rm_lm_samples(100, 0, 32, 16, 2, 136) == RM_LM_SAMPLES_READ);
-	CHECK(rm_lm_samples(100, 0, 32, 16, 2, 135) == RM_LM_SAMPLES_REFUSED);
-	CHECK(rm_lm_samples(-7, 0, 32, 16, 2, 136) == RM_LM_SAMPLES_REFUSED);
-	CHECK(rm_lm_samples(-1, 0, 32, 16, 2, 136) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(100, SURF_TRANS33, 32, 16, 2, 136) == RM_LM_SAMPLES_READ);
-	CHECK(rm_lm_samples(100, SURF_TRANS33, 32, 16, 2, 135) == RM_LM_SAMPLES_REFUSED);
-	CHECK(rm_lm_samples(100, SURF_TRANS66 | SURF_FLOWING, 32, 16, 2, 135) == RM_LM_SAMPLES_REFUSED);
-	/* a sky surface keeps a run that fits, and a warped one never has one */
-	CHECK(rm_lm_samples(100, SURF_SKY, 32, 16, 2, 136) == RM_LM_SAMPLES_READ);
-	CHECK(rm_lm_samples(100, SURF_SKY, 32, 16, 2, 135) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(0, SURF_SKY | SURF_LIGHT, 1024, 1024, 4, 43263) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(0, SURF_WARP, 32, 16, 1, 136) == RM_LM_SAMPLES_NONE);
-	/* a map without light data: no surface has samples, whatever its offset */
-	CHECK(rm_lm_samples(0, 0, 32, 16, 4, 0) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(12345, 0, 32, 16, 0, 0) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(-7, SURF_TRANS66, 32, 16, 1, 0) == RM_LM_SAMPLES_NONE);
 }
 
 /*
  * gl1's R_RecursiveLightPoint on one surface (gl1_light.c), its four
- * lines with s, t already converted to int: the reference rm_lp_coords
+ * lines with s, t already converted to int: the reference Mod_LightCoords
  * is compared with on inputs where that arithmetic is defined.
  */
 static int
@@ -2521,6 +2490,15 @@ gl1_lp_coords(int s, int t, short smin, short tmin, short sext, short text, int 
 	*dt = t - tmin;
 
 	return !((*ds > sext) || (*dt > text));
+}
+
+/* Mod_LightCoords (files/surfbounds.h) with floats, as rm_light.c gives them */
+static int
+lp_coords(float s, float t, short smin, short tmin, short sext, short text, int *ds, int *dt)
+{
+	const short mins[2] = { smin, tmin }, extents[2] = { sext, text };
+
+	return Mod_LightCoords(s, t, mins, extents, ds, dt);
 }
 
 static unsigned lp_rand_state = 0x2545f491u;
@@ -2553,7 +2531,7 @@ lp_rand_coord(int lo, int hi)
 }
 
 /*
- * The light point's texture coordinates on one surface (rm_lp_coords):
+ * The light point's texture coordinates on one surface (Mod_LightCoords):
  * gl1's result inside, on each of the four edges, within one texture
  * unit outside each edge (truncation toward zero puts -32.5 on -32 but
  * 15.5 on 15) for negative and positive texturemins, and far outside;
@@ -2569,76 +2547,76 @@ test_lp_coords(void)
 	int ds, dt, i, gds, gdt, mismatch, accepted;
 
 	/* inside: texturemins 16, -32, extents 64, 48 */
-	CHECK(rm_lp_coords(40.5f, -20.25f, 16, -32, 64, 48, &ds, &dt) && ds == 24 && dt == 12);
+	CHECK(lp_coords(40.5f, -20.25f, 16, -32, 64, 48, &ds, &dt) && ds == 24 && dt == 12);
 	/* a negative coordinate truncates toward zero: -31.5 is -31, 1 past -32 */
-	CHECK(rm_lp_coords(16, -31.5f, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 1);
+	CHECK(lp_coords(16, -31.5f, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 1);
 
 	/* each edge is inside */
-	CHECK(rm_lp_coords(16, 0, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 32);
-	CHECK(rm_lp_coords(80, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
-	CHECK(rm_lp_coords(20, -32, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
-	CHECK(rm_lp_coords(20, 16, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
-	CHECK(rm_lp_coords(-30000, 0, -30000, 0, 0, 0, &ds, &dt) && ds == 0 && dt == 0);
+	CHECK(lp_coords(16, 0, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 32);
+	CHECK(lp_coords(80, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
+	CHECK(lp_coords(20, -32, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
+	CHECK(lp_coords(20, 16, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
+	CHECK(lp_coords(-30000, 0, -30000, 0, 0, 0, &ds, &dt) && ds == 0 && dt == 0);
 
 	/* lower edge, positive texturemins 16: 15.5 and 15.99 truncate to 15 < 16, refused as gl1 */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(15.5f, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(nextafterf(16, 0), 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(15.5f, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(nextafterf(16, 0), 0, 16, -32, 64, 48, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 	/* lower edge, negative texturemins -32: -32.5 and -32.99 truncate to -32, accepted with dt 0 */
-	CHECK(rm_lp_coords(20, -32.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
-	CHECK(rm_lp_coords(20, nextafterf(-33, 0), 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
-	CHECK(!rm_lp_coords(20, -33, 16, -32, 64, 48, &ds, &dt));
+	CHECK(lp_coords(20, -32.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
+	CHECK(lp_coords(20, nextafterf(-33, 0), 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
+	CHECK(!lp_coords(20, -33, 16, -32, 64, 48, &ds, &dt));
 	/* lower edge, texturemins 0: -0.5 truncates to 0, accepted; -1 refused */
-	CHECK(rm_lp_coords(-0.5f, 5, 0, 0, 16, 16, &ds, &dt) && ds == 0 && dt == 5);
-	CHECK(rm_lp_coords(5, nextafterf(-1, 0), 0, 0, 16, 16, &ds, &dt) && ds == 5 && dt == 0);
-	CHECK(!rm_lp_coords(-1, 5, 0, 0, 16, 16, &ds, &dt) && !rm_lp_coords(5, -1, 0, 0, 16, 16, &ds, &dt));
+	CHECK(lp_coords(-0.5f, 5, 0, 0, 16, 16, &ds, &dt) && ds == 0 && dt == 5);
+	CHECK(lp_coords(5, nextafterf(-1, 0), 0, 0, 16, 16, &ds, &dt) && ds == 5 && dt == 0);
+	CHECK(!lp_coords(-1, 5, 0, 0, 16, 16, &ds, &dt) && !lp_coords(5, -1, 0, 0, 16, 16, &ds, &dt));
 	/* upper edge, positive end 80: 80.5 and 80.99 truncate to 80, ds 64 accepted; 81 refused */
-	CHECK(rm_lp_coords(80.5f, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
-	CHECK(rm_lp_coords(nextafterf(81, 0), 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
-	CHECK(!rm_lp_coords(81, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(lp_coords(80.5f, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
+	CHECK(lp_coords(nextafterf(81, 0), 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
+	CHECK(!lp_coords(81, 0, 16, -32, 64, 48, &ds, &dt));
 	/* upper edge, end 16 from texturemins -32: 16.5 truncates to 16, dt 48 accepted; 17 refused */
-	CHECK(rm_lp_coords(20, 16.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
-	CHECK(!rm_lp_coords(20, 17, 16, -32, 64, 48, &ds, &dt));
+	CHECK(lp_coords(20, 16.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
+	CHECK(!lp_coords(20, 17, 16, -32, 64, 48, &ds, &dt));
 	/* upper edge, negative end -32 (texturemins -64, extent 32): -32.5 is -32, ds 32 accepted; -31.5 is -31, refused */
-	CHECK(rm_lp_coords(-32.5f, 0, -64, 0, 32, 0, &ds, &dt) && ds == 32 && dt == 0);
-	CHECK(!rm_lp_coords(-31.5f, 0, -64, 0, 32, 0, &ds, &dt));
+	CHECK(lp_coords(-32.5f, 0, -64, 0, 32, 0, &ds, &dt) && ds == 32 && dt == 0);
+	CHECK(!lp_coords(-31.5f, 0, -64, 0, 32, 0, &ds, &dt));
 	/* the smallest texturemins: -32768.5 truncates to -32768, accepted; -32769 refused */
-	CHECK(rm_lp_coords(-32768.5f, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 0 && dt == 0);
-	CHECK(!rm_lp_coords(-32769, 0, -32768, 0, 32767, 0, &ds, &dt));
-	CHECK(rm_lp_coords(-1, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 32767 && dt == 0);
+	CHECK(lp_coords(-32768.5f, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 0 && dt == 0);
+	CHECK(!lp_coords(-32769, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(lp_coords(-1, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 32767 && dt == 0);
 
 	/* far outside each side; ds and dt untouched */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(-1e6f, 0, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(1e6f, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, -1e6f, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(20, 1e6f, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(-1e6f, 0, 16, -32, 64, 48, &ds, &dt) && !lp_coords(1e6f, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, -1e6f, 16, -32, 64, 48, &ds, &dt) && !lp_coords(20, 1e6f, 16, -32, 64, 48, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 
 	/* not finite, in either coordinate */
-	CHECK(!rm_lp_coords(NAN, 0, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(20, NAN, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(-INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, INFINITY, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, -INFINITY, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(NAN, 0, 16, -32, 64, 48, &ds, &dt) && !lp_coords(20, NAN, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(-INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, INFINITY, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, -INFINITY, 16, -32, 64, 48, &ds, &dt));
 
 	/* near and past INT_MAX with texturemins -30000, extents 0 (the wrap the security review built) */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(in, 0, -30000, 0, 0, 0, &ds, &dt) && !rm_lp_coords(0, in, 0, -30000, 0, 0, &ds, &dt));
-	CHECK(!rm_lp_coords(5e9f, 0, -30000, 0, 0, 0, &ds, &dt) && !rm_lp_coords(-in, 0, -30000, 0, 0, 0, &ds, &dt));
+	CHECK(!lp_coords(in, 0, -30000, 0, 0, 0, &ds, &dt) && !lp_coords(0, in, 0, -30000, 0, 0, &ds, &dt));
+	CHECK(!lp_coords(5e9f, 0, -30000, 0, 0, 0, &ds, &dt) && !lp_coords(-in, 0, -30000, 0, 0, 0, &ds, &dt));
 	/* 2^31 does not fit an int, -2^31 does (and is below texturemins); either refused */
-	CHECK(!rm_lp_coords(2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
-	CHECK(!rm_lp_coords(-2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
-	CHECK(!rm_lp_coords(0, 2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
-	CHECK(!rm_lp_coords(0, -2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
-	CHECK(!rm_lp_coords(-3e9f, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(!lp_coords(2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(!lp_coords(-2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(!lp_coords(0, 2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
+	CHECK(!lp_coords(0, -2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
+	CHECK(!lp_coords(-3e9f, 0, -32768, 0, 32767, 0, &ds, &dt));
 	/* finite but past any integer type */
-	CHECK(!rm_lp_coords(1e30f, 0, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(-1e30f, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, 1e30f, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(20, -1e30f, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(1e30f, 0, 16, -32, 64, 48, &ds, &dt) && !lp_coords(-1e30f, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, 1e30f, 16, -32, 64, 48, &ds, &dt) && !lp_coords(20, -1e30f, 16, -32, 64, 48, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 
 	/* a negative extent holds no point */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(16, 0, 16, 0, -1, 0, &ds, &dt) && !rm_lp_coords(16, 0, 16, 0, 0, -1, &ds, &dt));
+	CHECK(!lp_coords(16, 0, 16, 0, -1, 0, &ds, &dt) && !lp_coords(16, 0, 16, 0, 0, -1, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 
 	/*
@@ -2661,7 +2639,7 @@ test_lp_coords(void)
 		int r, g;
 
 		ds = dt = gds = gdt = -1;
-		r = rm_lp_coords(s, t, smin, tmin, sext, text, &ds, &dt);
+		r = lp_coords(s, t, smin, tmin, sext, text, &ds, &dt);
 		g = gl1_lp_coords((int)s, (int)t, smin, tmin, sext, text, &gds, &gdt);
 
 		if ((r != g) || (r && ((ds != gds) || (dt != gdt))))
@@ -3287,8 +3265,8 @@ ref_subdivide(int numverts, float *verts, const float *vec0, const float *vec1)
 	float total[3];
 	float total_s, total_t;
 
-	mins[0] = mins[1] = mins[2] = 9999;
-	maxs[0] = maxs[1] = maxs[2] = -9999;
+	mins[0] = mins[1] = mins[2] = FLT_MAX;
+	maxs[0] = maxs[1] = maxs[2] = -FLT_MAX;
 	v = verts;
 
 	for (i = 0; i < numverts; i++)
@@ -3412,6 +3390,115 @@ static float sub_out[RM_WARP_MAX_OUT * RM_WARP_FLOATS];
 static unsigned sub_len[RM_WARP_MAX_POLYS];
 
 /*
+ * Faces of 3 to 8 corners between 9999 units and the bound, from a fixed
+ * seed: a regular polygon in a plane of any direction, 16 to 2^24 units
+ * across, wholly beyond 9999 units on an axis. The cut ends for each: it
+ * gives pieces inside the caps, none wider than a cell of the grid and the
+ * 16 units that are not worth a cut (2 more for what a float rounds away out
+ * there) and none outside the face, or it refuses the face with no piece.
+ */
+static void
+test_warp_far_random(void)
+{
+	static const float v0[3] = { 1, 0, 0 }, v1[3] = { 0, 1, 0 };
+	int face, bad = 0, cut = 0, refused = 0;
+
+	lp_rand_state = 0x1b873593u;
+
+	for (face = 0; face < 240; face++)
+	{
+		float verts[8 * 3], lo[3], hi[3];
+		double at[3], u[3], v[3], radius = 0, len, dot;
+		int n = 3 + (int)(lp_rand() % 6), far, i, j, r;
+		const float *o = sub_out;
+		unsigned long nv = 7, sum = 0;
+		unsigned np = 7, k;
+
+		do
+		{
+			/* two directions at right angles, the size as a power of 2, and a middle that keeps the corners in the bound */
+			for (len = dot = 0, j = 0; j < 3; j++)
+			{
+				u[j] = (double)(lp_rand() % 2001) - 1000 + 0.5;
+				v[j] = (double)(lp_rand() % 2001) - 1000 + 0.5;
+				len += u[j] * u[j];
+				dot += u[j] * v[j];
+			}
+
+			for (j = 0; j < 3; j++)
+			{
+				v[j] -= u[j] * dot / len;
+			}
+
+			len = sqrt(len);
+			dot = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+			radius = pow(2, 3 + (lp_rand() % 2001) * 0.01);
+
+			for (j = 0; j < 3; j++)
+			{
+				u[j] /= len;
+				v[j] /= dot;
+				at[j] = ((lp_rand() % 200001) * 1e-5 - 1) * (RM_WARP_COORD_MAX - 1 - radius);
+			}
+
+			for (i = 0; i < n; i++)
+			{
+				for (j = 0; j < 3; j++)
+				{
+					verts[i * 3 + j] = (float)(at[j] + radius * (u[j] * cos(i * 2 * M_PI / n) + v[j] * sin(i * 2 * M_PI / n)));
+					lo[j] = (!i || (verts[i * 3 + j] < lo[j])) ? verts[i * 3 + j] : lo[j];
+					hi[j] = (!i || (verts[i * 3 + j] > hi[j])) ? verts[i * 3 + j] : hi[j];
+				}
+			}
+
+			for (far = 0, j = 0; j < 3; j++)
+			{
+				far |= (lo[j] > 9999) || (hi[j] < -9999);
+			}
+		}
+		while (!far);
+
+		r = rm_warp_subdivide(verts, n, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv);
+
+		if (!r)
+		{
+			bad += np || nv;
+			refused++;
+			continue;
+		}
+
+		bad += (np < 1) || (np > RM_WARP_MAX_POLYS) || (nv > RM_WARP_MAX_OUT);
+		cut++;
+
+		for (k = 0; k < np; k++)
+		{
+			for (j = 0; j < 3; j++)
+			{
+				float plo = o[RM_WARP_FLOATS + j], phi = plo;
+
+				/* the corners, without the centre and the closing one */
+				for (i = 1; i < (int)sub_len[k] - 1; i++)
+				{
+					plo = (o[i * RM_WARP_FLOATS + j] < plo) ? o[i * RM_WARP_FLOATS + j] : plo;
+					phi = (o[i * RM_WARP_FLOATS + j] > phi) ? o[i * RM_WARP_FLOATS + j] : phi;
+				}
+
+				bad += (phi - plo > 82) || (plo < lo[j] - 2) || (phi > hi[j] + 2);
+			}
+
+			o += sub_len[k] * RM_WARP_FLOATS;
+			sum += sub_len[k];
+		}
+
+		bad += sum != nv;
+	}
+
+	CHECK(bad == 0);
+	/* both outcomes come up often enough to mean something */
+	CHECK((cut > 60) && (refused > 60));
+}
+
+/*
  * The subdivision of a 128 by 128 square, worked by hand (cut at x = 64,
  * then each half at y = 64: four pieces of six vertices, the first the
  * x >= 64, y >= 64 corner), the pieces that are not cut, the refusals
@@ -3496,13 +3583,60 @@ test_warp_subdivide(void)
 		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
 		bad[4] = INFINITY;
 		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
-		/* exactly the bound is taken */
 		bad[4] = 9999.0f;
 		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv) == 1 && np > 100);
-		bad[4] = 10000.0f;
-		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
-		bad[4] = -10000.0f;
-		CHECK(rm_warp_subdivide(bad, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0);
+	}
+
+	/*
+	 * the square moved along one axis, wholly beyond 9999 units and up to the bound itself, is cut
+	 * into the same four pieces (FIX477): bounds that start at 9999 would cut it at one place for
+	 * ever. The next square past the bound, which would still be cut, is refused.
+	 */
+	{
+		static const float far[] = { 10048, -10240, 65536, -65536, RM_WARP_COORD_MAX - 128, 128 - RM_WARP_COORD_MAX };
+		static float near[24 * RM_WARP_FLOATS];
+		float moved[12];
+		int axis, k;
+
+		CHECK(rm_warp_subdivide(sq, 4, v0, v1, near, 24, sub_len, 4, &np, &nv) == 1);
+
+		for (k = 0; k < (int)(sizeof(far) / sizeof(far[0])); k++)
+		{
+			for (axis = 0; axis < 3; axis++)
+			{
+				/* the square spans 0 .. 128 on two axes: below 0 its far edge is the one at the bound */
+				float by = far[k] - (((far[k] < 0) && (axis < 2)) ? 128 : 0);
+
+				memcpy(moved, sq, sizeof(moved));
+
+				for (i = 0; i < 4; i++)
+				{
+					moved[i * 3 + axis] += by;
+				}
+
+				CHECK(rm_warp_subdivide(moved, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 1);
+				ok = (np == 4) && (nv == 24);
+
+				for (i = 0; ok && (i < 24 * RM_WARP_FLOATS); i++)
+				{
+					int on = (i % RM_WARP_FLOATS == axis) || ((axis < 2) && (i % RM_WARP_FLOATS == 3 + axis));
+
+					/* the centre is a mean of sums, which a float rounds out there; the corners are exact */
+					ok = (i / RM_WARP_FLOATS % 6 == 0) || (sub_out[i] == near[i] + (on ? by : 0));
+				}
+
+				CHECK(ok);
+			}
+		}
+
+		memcpy(moved, sq, sizeof(moved));
+
+		for (i = 0; i < 4; i++)
+		{
+			moved[i * 3] += RM_WARP_COORD_MAX;
+		}
+
+		CHECK(rm_warp_subdivide(moved, 4, v0, v1, sub_out, 1000, sub_len, 100, &np, &nv) == 0 && np == 0 && nv == 0);
 	}
 
 	/* the caps: the vertices (24 fit, 23 do not), the pieces (4 fit, 3 do not) */
@@ -3525,6 +3659,35 @@ test_warp_subdivide(void)
 
 			CHECK(rm_warp_subdivide(map, 4, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv) == 1);
 			CHECK(np == 128 * 128 && nv == 128 * 128 * 6);
+		}
+
+		/* its 313 by 313 pieces are less than these buffers hold, but more than RM_WARP_MAX_CALLS lets it cut */
+		{
+			static float out[100000 * 6 * RM_WARP_FLOATS];
+			static unsigned len[100000];
+
+			np = 7;
+			nv = 7;
+			CHECK(rm_warp_subdivide(huge, 4, v0, v1, out, 100000 * 6, len, 100000, &np, &nv) == 0 && np == 0 && nv == 0);
+		}
+	}
+
+	/* the largest faces there are, the corners at the bound on both sides: the cut ends at the caps, with no piece */
+	{
+		static const float b = RM_WARP_COORD_MAX;
+		const float largest[4][12] = {
+			{ -b, -b, 0, b, -b, 0, b, b, 0, -b, b, 0 },
+			{ -b, 0, -b, b, 0, -b, b, 0, b, -b, 0, b },
+			{ 0, -b, -b, 0, b, -b, 0, b, b, 0, -b, b },
+			{ -b, -b, -b, b, -b, -b, b, b, b, -b, b, b },   /* across the whole cube */
+		};
+
+		for (i = 0; i < 4; i++)
+		{
+			np = 7;
+			nv = 7;
+			CHECK(rm_warp_subdivide(largest[i], 4, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv) == 0);
+			CHECK(np == 0 && nv == 0);
 		}
 	}
 
@@ -9239,7 +9402,7 @@ main(void)
 	test_world_line();
 	test_surface_extents();
 	test_lm_size();
-	test_lm_samples();
+	test_lm_nummaps();
 	test_lp_coords();
 	test_dlights();
 	test_lm_alloc();
@@ -9252,6 +9415,7 @@ main(void)
 	test_lm_line();
 	test_warp_arith();
 	test_warp_subdivide();
+	test_warp_far_random();
 	test_sky();
 	test_trans();
 	test_alias_lerp();

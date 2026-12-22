@@ -42,6 +42,54 @@
 #define	PARTICLE_GRAVITY 40
 #define INSTANT_PARTICLE -10000.0
 
+/*
+ * The client time (cl.time, and the server times it follows) is
+ * milliseconds modulo 2^32, held in an int. A server passes 2^31 ms
+ * after about 24.8 days on one map, or at once if it sends a large
+ * frame number. These take the sum and the distance modulo 2^32; below
+ * 2^31 ms they equal the plain forms. Two times 2^31 ms or more apart
+ * compare the wrong way round, so a slot that is free must say so
+ * itself, and not by an old end time.
+ */
+static inline int
+CL_TimeAdd(int a, int b)
+{
+	return (int)((unsigned)a + (unsigned)b);
+}
+
+/* a - b modulo 2^32, as a signed distance. */
+static inline int
+CL_TimeDiff(int a, int b)
+{
+	return (int)((unsigned)a - (unsigned)b);
+}
+
+/* a is before b */
+static inline int
+CL_TimeBefore(int a, int b)
+{
+	return CL_TimeDiff(a, b) < 0;
+}
+
+/*
+ * The age in ms of an effect, or -1 if it is over because the server's
+ * time jumped back to before it. The client time stays within 100 ms
+ * behind the server's, so an effect may start that much ahead of it: it
+ * is then at its first frame, at the age of 0.
+ */
+static inline int
+CL_EffectAge(int now, int start)
+{
+	int age = CL_TimeDiff(now, start);
+
+	if (age < 0)
+	{
+		return (age < -100) ? -1 : 0;
+	}
+
+	return age;
+}
+
 // Number of entries in server addressbook.
 #define NUM_ADDRESSBOOK_ENTRIES 9
 
@@ -364,9 +412,10 @@ typedef struct
 	vec3_t	color;
 	vec3_t	origin;
 	float	radius;
-	float	die; /* stop lighting after this time */
+	int		die; /* stop lighting after this time */
 	float	decay; /* drop this each second */
 	float	minlight; /* don't add when contributing less */
+	qboolean	inuse; /* false: never used, or over */
 } cdlight_t;
 
 extern	cdlight_t	cl_dlights[MAX_DLIGHTS];
@@ -422,7 +471,7 @@ typedef struct particle_s
 
 	struct particle_s	*next;
 
-	float		time;
+	int			time; /* client time it was made at */
 
 	vec3_t		org;
 	vec3_t		vel;
@@ -493,6 +542,16 @@ void CL_RegisterSounds (void);
 void CL_Quit_f (void);
 
 void CL_Init (void);
+
+/* cl_main.c: tells the jobs that run over many frames why they may end:
+   the renderer starts again, or the game ends */
+typedef enum
+{
+	CL_JOBS_VID_RESTART,
+	CL_JOBS_QUIT
+} cl_jobsend_t;
+
+void CL_JobsEnd (cl_jobsend_t why);
 
 /* Pin harness: values latched from the command line by CL_PinsLatch */
 const char *CL_PinsDir(void);

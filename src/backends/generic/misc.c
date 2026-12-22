@@ -172,9 +172,22 @@ Sys_GetCwd(char *buf, size_t size)
 }
 
 
+#ifdef YQ2_UNIT_TESTS
+/* Set by the unit-test runner: a directory of this run's own, with a
+   trailing slash, in place of the binary's, which two runs share. */
+const char *sys_test_binary_dir;
+#endif
+
 const char *Sys_GetBinaryDir(void)
 {
 	static char exeDir[PATH_MAX] = {0};
+
+#ifdef YQ2_UNIT_TESTS
+	if (sys_test_binary_dir)
+	{
+		return sys_test_binary_dir;
+	}
+#endif
 
 	if(exeDir[0] != '\0') {
 		return exeDir;

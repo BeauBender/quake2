@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <limits.h>
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 static void Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen);
 
@@ -357,54 +358,16 @@ Fills in s->texturemins[] and s->extents[]
 static void
 CalcSurfaceExtents (model_t *loadmodel, msurface_t *s)
 {
-	float	mins[2], maxs[2], val;
 	int		i;
-	mtexinfo_t	*tex;
-	int		bmins[2], bmaxs[2];
 
-	mins[0] = mins[1] = (float)INT_MAX; // Set maximum values for world range
-	maxs[0] = maxs[1] = (float)INT_MIN; // Set minimal values for world range
-
-	tex = s->texinfo;
-
-	for (i=0 ; i<s->numedges ; i++)
-	{
-		int e, j;
-		mvertex_t *v;
-
-		e = loadmodel->surfedges[s->firstedge+i];
-
-		if (e >= 0)
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[e].v[0]];
-		}
-		else
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[-e].v[1]];
-		}
-		for (j=0 ; j<2 ; j++)
-		{
-			val = v->position[0] * tex->vecs[j][0] +
-				v->position[1] * tex->vecs[j][1] +
-				v->position[2] * tex->vecs[j][2] +
-				tex->vecs[j][3];
-			if (val < mins[j])
-				mins[j] = val;
-			if (val > maxs[j])
-				maxs[j] = val;
-		}
-	}
+	Mod_SurfaceExtents(loadmodel->surfedges + s->firstedge, s->numedges, loadmodel->edges,
+			loadmodel->vertexes, s->texinfo, s->texturemins, s->extents);
 
 	for (i=0 ; i<2 ; i++)
 	{
-		bmins[i] = floor(mins[i]/16);
-		bmaxs[i] = ceil(maxs[i]/16);
-
-		s->texturemins[i] = bmins[i] * 16;
-		s->extents[i] = (bmaxs[i] - bmins[i]) * 16;
 		if (s->extents[i] < 16)
 			s->extents[i] = 16;	// take at least one cache block
-		if ( !(tex->flags & (SURF_WARP|SURF_SKY)) && s->extents[i] > 256)
+		if ( !(s->texinfo->flags & (SURF_WARP|SURF_SKY)) && s->extents[i] > MAXSURFEXTENT)
 		{
 			Com_Error(ERR_DROP, "%s: Bad surface extents", __func__);
 		}
@@ -441,6 +404,7 @@ Mod_LoadFaces (model_t *loadmodel, byte *mod_base, lump_t *l)
 	for ( surfnum=0 ; surfnum<count ; surfnum++, in++, out++)
 	{
 		int planenum, side, ti;
+		modlight_t light;
 
 		out->firstedge = LittleLong(in->firstedge);
 		out->numedges = LittleShort(in->numedges);
@@ -480,14 +444,17 @@ Mod_LoadFaces (model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		i = LittleLong(in->lightofs);
 
-		if (i == -1)
+		/* no face may read samples outside the lighting lump and the room behind it (FIX17, D12) */
+		light = Mod_LightRun(i, out->texinfo->flags, out->extents[0], out->extents[1],
+				out->styles, MAXLIGHTMAPS, loadmodel->lightlen);
+
+		if (light == MOD_LIGHT_OUTSIDE)
 		{
-			out->samples = NULL;
+			Com_Error(ERR_DROP, "%s: surface %d has its light samples at %d, outside the %d bytes of light data in %s",
+					__func__, surfnum, i, loadmodel->lightlen, loadmodel->name);
 		}
-		else
-		{
-			out->samples = loadmodel->lightdata + i;
-		}
+
+		out->samples = (light == MOD_LIGHT_SAMPLES) ? loadmodel->lightdata + i : NULL;
 
 		// set the drawing flags flag
 
@@ -683,7 +650,7 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 		int size = header->lumps[LUMP_LIGHTING].filelen;
 		size = (size + 31) & ~31;
 		/* save color data */
-		hunkSize += size;
+		hunkSize += size + ((MOD_LIGHT_ROOM + 31) & ~31);
 	}
 
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_PLANES], sizeof(dplane_t), sizeof(cplane_t)*2, 6);
@@ -709,6 +676,8 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 	Mod_LoadSurfedges (mod->name, &mod->surfedges, &mod->numsurfedges,
 		mod_base, &header->lumps[LUMP_SURFEDGES], 24);
 	Mod_LoadLighting (&mod->lightdata, mod_base, &header->lumps[LUMP_LIGHTING]);
+	mod->lightlen = header->lumps[LUMP_LIGHTING].filelen;
+	Hunk_Alloc (MOD_LIGHT_ROOM);	// zeroed, and right behind the lump
 	Mod_LoadPlanes (mod->name, &mod->planes, &mod->numplanes,
 		mod_base, &header->lumps[LUMP_PLANES], 6);
 	Mod_LoadTexinfo (mod->name, &mod->texinfo, &mod->numtexinfo,

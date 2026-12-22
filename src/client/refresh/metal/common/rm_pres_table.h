@@ -19,9 +19,11 @@
  *
  * The presentation modes' overlay tables (TASK183, TASK237;
  * docs/plans/presentation-modes.md), the one copy that ref_metal
- * (rm_rtgate.c: rm_pres_decide, rm_pres_value, rm_effect_overlaid) and the
+ * (rm_rtgate.c: rm_pres_decide, rm_pres_value, rm_effect_overlaid), the
  * client's video menu (src/client/menu/vidrules.c: VidRules_RTOverridden,
- * VidRules_RTEffective) both read. Header-only: data and static inline
+ * VidRules_RTEffective) and the settings optimizer
+ * (src/client/menu/optsearch.c: Decided, whose steps follow the rows with
+ * no change of its own) all read. Header-only: data and static inline
  * code, compiled into each module on its own, so neither links a symbol
  * of the other and no module API changes. No Metal, no SDL, no engine
  * state. tests/metal/rm_pres_parity_test.c holds the two readers in step.

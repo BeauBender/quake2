@@ -786,7 +786,7 @@ TEST(dotdir_presets_take_no_directory)
 
 /* ---- the game directory after start-up (FIX266) ---- */
 
-/* The suite's own binary, a regular file in the binary's directory. The
+/* A regular file in the binary's directory, named as the suite's binary. The
    suite runs as with -portable, so that directory is the write root and
    a game of this name is <bindir>/yq2test, which cannot be made. */
 #define T_BINARY_NAME "yq2test"

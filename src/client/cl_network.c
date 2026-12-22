@@ -753,8 +753,7 @@ CL_ConnectionlessPacket(void)
 		}
 
 		s = MSG_ReadString(&net_message);
-		Cbuf_AddText(s);
-		Cbuf_AddText("\n");
+		Cbuf_AddLine(s);
 		return;
 	}
 

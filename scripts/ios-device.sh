@@ -10,6 +10,9 @@
 #
 # The app is the bundle "make ios IOS_SDK=iphoneos" leaves unsigned,
 # build/ios-iphoneos/release/Quake2.app (--app DIR or IOS_APP for another).
+# DEBUG, ASAN, UBSAN and IOS_ROOT, in the environment or in config.mk, make
+# "make" write it elsewhere: a deploy that builds takes the app its build
+# names; every other run, "deploy --skip build" too, takes the path above.
 #
 # sign: NAME is a signing identity the owner's login keychain holds (an
 # "Apple Development" certificate and its key), FILE a development
@@ -54,8 +57,10 @@
 # plain value, no make text): IOS_BUNDLE_ID, IOS_DATA, IOS_TEAM, IOS_DEVICE,
 # IOS_PROFILE, IOS_SIGN_IDENTITY. --app names an app that is built already, so
 # the build is left out. The values, the device and the profile are checked
-# before the build. The values are not printed, and nothing is removed from
-# the device.
+# before the build. The app it signs is the one of the Makefile's line
+# "===> APP <path>" in the build's output, and without that line it ends
+# before it signs (FIX485). The values are not printed, and nothing is
+# removed from the device.
 #
 # sign removes the quake2.cstemp that a killed codesign leaves in the bundle,
 # which would break the next signature (docs/runbook/TASK329.md).
@@ -379,11 +384,13 @@ esac
 EOF
 	cat > "${sroot:?}/bin/make" <<'EOF'
 #!/bin/bash
-# the fake make: "make -C <repository> -j<n> ios ...", the bundle it leaves
+# the fake make: "make -C <repository> -j<n> ios ...", the real one on the
+# scratch repository's Makefile, whose bundle is a copy of person.app
 { printf 'make|'; for a in "$@"; do case $a in -j*) ;; *) printf '%s|' "$a" ;; esac; done; echo; } >> "$FAKE_STATE/calls"
 [ "$FAKE_SCENARIO" = devmakefail ] && { echo "cc x.c"; echo "x.c:1: error: broken, $*" >&2; exit 2; }
-rm -rf "${2:?}/build/ios-iphoneos/release/Quake2.app"
-cp -R "$2/../person.app" "$2/build/ios-iphoneos/release/Quake2.app"
+# PATH without the fakes; TMPDIR because Apple's make may keep a cache there
+export TMPDIR="$FAKE_STATE" PATH="${PATH#*:}"
+exec make "$@"
 EOF
 	cat > "${sroot:?}/bin/xcodebuild" <<'EOF'
 #!/bin/bash
@@ -469,6 +476,16 @@ EOF
 	cp "$self" "$sroot/repo/scripts/ios-device.sh" && cp "$repo/scripts/bench/core/common.sh" "$sroot/repo/scripts/bench/core/common.sh" && cp "$repo/scripts/lib/ios-data.sh" "$sroot/repo/scripts/lib/ios-data.sh" && cp -R "$sroot/signed.app" "$sroot/repo/build/ios-iphoneos/release/Quake2.app" \
 		&& mkdir -p "$sroot/repo/stuff/ios" && cp -R "$repo/stuff/ios/profile-app" "$sroot/repo/stuff/ios/" \
 		|| die "cannot fill the scratch repository"
+	# its Makefile, for the fake make: the real one's own lines for the folder the app goes to and for the start of
+	# the rule "ios", which names the app, so that a change there which the script does not follow is red here
+	{
+		printf '%s\n' '-include config.mk' 'BUILDROOT := build' &&
+			sed -n -e '/^# ASAN includes DEBUG$/,/^# -*$/p' -e '/^ifeq (\$(origin IOS_ROOT)/,/^ifeq (\$(call ios_path_ok/{/path_ok/!p;}' \
+				-e '/^IOS_APP := /p' -e '/^ios: /,/mkdir/{s/^ios: .*/ios:/;p;}' "$repo/Makefile" &&
+			printf '\t%s\n' "cp -R ../person.app/. '\$(IOS_APP)'"
+	} > "$sroot/repo/Makefile" || die "cannot make the scratch Makefile"
+	# without a default for IOS_ROOT its rule would remove and write /Quake2.app
+	[ "$(grep -c -e '^IOS_ROOT := .' -e '^IOS_APP := .' -e '"===> APP ' "$sroot/repo/Makefile")" = 4 ] || die "selftest: FAIL: the Makefile's lines for the app's folder are not the ones cut out here"
 	# the scratch root as the script sees it (pwd -P); no message names it
 	sroot_p=$(cd "$sroot" && pwd -P) || die "cannot resolve the scratch root"
 
@@ -504,6 +521,7 @@ EOF
 		fi
 		t0=$SECONDS
 		bounded 60 "${d:?}/out" env -u IOS_SIGN_IDENTITY -u IOS_PROFILE -u IOS_DEVICE -u IOS_BUNDLE_ID -u IOS_APP -u IOS_TEAM -u IOS_DATA \
+			-u DEBUG -u ASAN -u UBSAN -u IOS_ROOT -u MAKEFLAGS \
 			PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" TMPDIR="$d/tmp" HOME="$d" \
 			${appenv[@]+"${appenv[@]}"} ${envs[@]+"${envs[@]}"} bash "$script" ${args[@]+"${args[@]}"} || rc=$?
 		t0=$((SECONDS - t0))
@@ -865,6 +883,49 @@ $copy"
 	dep_app=- dt_expect=$whole
 	dep_case deploy-ok-config 0 "ios-device: copied music" devok fits "$pads" -- deploy
 	rm -f "${sroot:?}/repo/config.mk"
+	# the app is the one the build wrote, wherever DEBUG, ASAN, UBSAN or IOS_ROOT puts it (FIX485): an older app of
+	# the same bundle identifier lies in the release folder and in the build's own, and neither is signed
+	older() # <folder>
+	{
+		mkdir -p "$1" && rm -rf "${1:?}/Quake2.app" && cp -R "$sroot/person.app" "$1/Quake2.app" && : > "$1/Quake2.app/older" || die "cannot make the older app"
+	}
+	built_case() # <name> <folder the build writes to> <line of config.mk, or nothing> [VAR=value]...
+	{
+		local name=$1 at=$2 line=$3 said=Quake2.app
+		shift 3
+		case $at in @REPO@/[!.]*) said=${at#@REPO@/}/Quake2.app ;; esac
+		older "$sroot/repo/build/ios-iphoneos/release"
+		older "${at/@REPO@/$sroot/repo}"
+		printf '%s\n' "$line" > "$sroot/repo/config.mk"
+		dep_app=- dt_expect=${whole//@REPO@\/build\/ios-iphoneos\/release/$at}
+		dt_after='[ ! -e "${at/@REPO@/$sroot/repo}/Quake2.app/older" ] || echo "it signed an older app"'
+		dep_case "$name" 0 "ios-device: signed $said for " devok fits "$pads" "$@" -- deploy $opts --identity "$who"
+		rm -f "${sroot:?}/repo/config.mk"
+	}
+	local debug=@REPO@/build/ios-iphoneos/debug
+	built_case deploy-debug-env "$debug" "" DEBUG=1
+	built_case deploy-asan-env "$debug" "" ASAN=1
+	built_case deploy-ubsan-env "$debug" "" UBSAN=1
+	built_case deploy-root-env "$sroot_p/out.a+b@c-1" "" IOS_ROOT="$sroot_p/out.a+b@c-1"
+	built_case deploy-debug-config "$debug" "DEBUG = 1"
+	built_case deploy-asan-config "$debug" "ASAN := 1"
+	built_case deploy-ubsan-config "$debug" "UBSAN ?= 1"
+	built_case deploy-root-config "$sroot_p/rel.a+b@c-1" "IOS_ROOT = ../rel.a+b@c-1"
+	built_case deploy-root-names-id "$sroot_p/repo/build/$pid" "" IOS_ROOT="build/$pid"
+	built_case deploy-root-names-team "$sroot_p/repo/build/$team" "" IOS_ROOT="build/$team" IOS_TEAM="$team"
+	# a line before the rule's own does not count
+	built_case deploy-false-line @REPO@/build/ios-iphoneos/release '$(info ===> APP /nowhere/Quake2.app)'
+	dep_app=- dep_case deploy-unsigned-debug 1 "build/ios-iphoneos/debug/Quake2.app is not signed: scripts/ios-device.sh sign --app" devok fits "$pads" DEBUG=1 -- deploy $opts --skip sign
+	# a build that ends well, writes nothing and names no app (make -n)
+	dep_app=- dt_after='grep -q codesign state/calls && echo "it signed an older app"'
+	dep_case deploy-build-names-no-app 1 "did not say which app it wrote" devok fits "$pads" MAKEFLAGS=n -- deploy $opts
+	# without the build step nothing moves: the release folder's app, or the one named
+	older "$sroot/repo/build/ios-iphoneos/release"
+	dep_app=- dt_expect=$(printf '%s\n' "$whole" | grep -v '^make|')
+	dep_case deploy-skip-build-debug 0 "ios-device: build left out" devok fits "$pads" DEBUG=1 -- deploy $opts --identity "$who" --skip build
+	older "$sroot/named"
+	dep_app=- dt_expect=$(printf '%s\n' "${whole//@REPO@\/build\/ios-iphoneos\/release/$sroot/named}" | grep -v '^make|')
+	dep_case deploy-app-debug 0 "ios-device: build left out" devok fits "$pads" DEBUG=1 -- deploy $opts --identity "$who" --app "$sroot/named/Quake2.app"
 	# steps left out: nothing of them is called
 	dt_expect=$list
 	dep_case deploy-skip-all 0 "ios-device: data left out" devok "" "$pads" -- deploy --bundle-id "$pid" --skip build --skip sign --skip install --skip data
@@ -1216,7 +1277,7 @@ do_sign()
 do_install()
 {
 	[ -f "$app/embedded.mobileprovision" ] && [ -f "$app/_CodeSignature/CodeResources" ] \
-		|| die "$appn is not signed: scripts/ios-device.sh sign first"
+		|| die "$appn is not signed: scripts/ios-device.sh sign --app DIR first (DIR is that app)"
 	if ! bounded "$install_s" "${tmp:?}/install.out" xcrun devicectl device install app --device "$device" "$app"; then
 		forward "${tmp:?}/install.out"
 		die "devicectl device install app failed"
@@ -1350,11 +1411,25 @@ choose_profile()
 	echo "ios-device: the profile is valid until $profile_end"
 }
 
+# do_build: app becomes the bundle that make says it wrote, relative to the
+# repository or absolute: only the Makefile knows where DEBUG, ASAN, UBSAN and
+# IOS_ROOT put it. Its rule "ios" names the bundle and makes it anew each time.
 do_build()
 {
+	local built
 	if ! bounded "$build_s" "${tmp:?}/build.out" make -C "$repo" -j"$(sysctl -n hw.ncpu)" ios IOS_SDK=iphoneos "IOS_BUNDLE_ID=$IOS_BUNDLE_ID"; then
 		failed "${tmp:?}/build.out" "make ios IOS_SDK=iphoneos failed"
 	fi
+	built=$(sed -n 's/^===> APP //p' "${tmp:?}/build.out" | tail -n 1)
+	case $built in
+	'') die "make ios IOS_SDK=iphoneos ended well, but did not say which app it wrote: nothing is signed" ;;
+	/*) app=$built ;;
+	*) app=$repo/$built ;;
+	esac
+	# the physical path: messages and forward go by its spelling. cd's own error would name it whole.
+	app=$(cd -P "$app" 2>/dev/null && pwd -P) || die "the app that the build names is not there: nothing is signed"
+	appn=$(shown "$app")
+	case $appn in *"$IOS_BUNDLE_ID"*|*"${team:-$IOS_BUNDLE_ID}"*) appn=${app##*/} ;; esac
 	echo "ios-device: built $appn"
 }
 

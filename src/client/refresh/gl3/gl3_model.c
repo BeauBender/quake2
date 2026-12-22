@@ -26,6 +26,7 @@
  */
 
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 enum { MAX_MOD_KNOWN = 512 };
 
@@ -174,65 +175,6 @@ Mod_LoadSubmodels(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 	}
 }
 
-/*
- * Fills in s->texturemins[] and s->extents[]
- */
-static void
-Mod_CalcSurfaceExtents(gl3model_t *loadmodel, msurface_t *s)
-{
-	float mins[2], maxs[2], val;
-	int i, j, e;
-	mvertex_t *v;
-	mtexinfo_t *tex;
-	int bmins[2], bmaxs[2];
-
-	mins[0] = mins[1] = 999999;
-	maxs[0] = maxs[1] = -99999;
-
-	tex = s->texinfo;
-
-	for (i = 0; i < s->numedges; i++)
-	{
-		e = loadmodel->surfedges[s->firstedge + i];
-
-		if (e >= 0)
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[e].v[0]];
-		}
-		else
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[-e].v[1]];
-		}
-
-		for (j = 0; j < 2; j++)
-		{
-			val = v->position[0] * tex->vecs[j][0] +
-				  v->position[1] * tex->vecs[j][1] +
-				  v->position[2] * tex->vecs[j][2] +
-				  tex->vecs[j][3];
-
-			if (val < mins[j])
-			{
-				mins[j] = val;
-			}
-
-			if (val > maxs[j])
-			{
-				maxs[j] = val;
-			}
-		}
-	}
-
-	for (i = 0; i < 2; i++)
-	{
-		bmins[i] = floor(mins[i] / 16);
-		bmaxs[i] = ceil(maxs[i] / 16);
-
-		s->texturemins[i] = bmins[i] * 16;
-		s->extents[i] = (bmaxs[i] - bmins[i]) * 16;
-	}
-}
-
 extern void
 GL3_SubdivideSurface(msurface_t *fa, gl3model_t* loadmodel);
 
@@ -278,8 +220,8 @@ static int calcTexinfoAndFacesSize(byte *mod_base, const lump_t *fl, const lump_
 		/* set the drawing flags */
 		if (texFlags & SURF_WARP)
 		{
-			if (numverts > 60)
-				return 0; // will error out in R_SubdividePolygon()
+			// more than 60 edges is refused in GL3_SubdivideSurface(): counted here like the
+			// others, or the hunk is too small to get that far (FIX17)
 
 			// GL3_SubdivideSurface(out, loadmodel); /* cut up polygon for warps */
 			// for each (pot. recursive) call to R_SubdividePolygon():
@@ -319,6 +261,7 @@ Mod_LoadFaces(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 	int i, count, surfnum;
 	int planenum, side;
 	int ti;
+	modlight_t light;
 
 	in = (void *)(mod_base + l->fileofs);
 
@@ -368,7 +311,8 @@ Mod_LoadFaces(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		out->texinfo = loadmodel->texinfo + ti;
 
-		Mod_CalcSurfaceExtents(loadmodel, out);
+		Mod_SurfaceExtents(loadmodel->surfedges + out->firstedge, out->numedges, loadmodel->edges,
+				loadmodel->vertexes, out->texinfo, out->texturemins, out->extents);
 
 		/* lighting info */
 		for (i = 0; i < MAX_LIGHTMAPS_PER_SURFACE; i++)
@@ -378,14 +322,17 @@ Mod_LoadFaces(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		i = LittleLong(in->lightofs);
 
-		if (i == -1)
+		/* no face may read samples outside the lighting lump and the room behind it (FIX17, D12) */
+		light = Mod_LightRun(i, out->texinfo->flags, out->extents[0], out->extents[1],
+				out->styles, MAX_LIGHTMAPS_PER_SURFACE, loadmodel->lightlen);
+
+		if (light == MOD_LIGHT_OUTSIDE)
 		{
-			out->samples = NULL;
+			Com_Error(ERR_DROP, "%s: surface %d has its light samples at %d, outside the %d bytes of light data in %s",
+					__func__, surfnum, i, loadmodel->lightlen, loadmodel->name);
 		}
-		else
-		{
-			out->samples = loadmodel->lightdata + i;
-		}
+
+		out->samples = (light == MOD_LIGHT_SAMPLES) ? loadmodel->lightdata + i : NULL;
 
 		/* set the drawing flags */
 		if (out->texinfo->flags & SURF_WARP)
@@ -564,6 +511,7 @@ Mod_LoadBrushModel(gl3model_t *mod, void *buffer, int modfilelen)
 	if(surfEdgeCount < MAX_MAP_SURFEDGES) // else it errors out later anyway
 		hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_SURFEDGES], sizeof(int), sizeof(int), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LIGHTING], 1, 1, 0);
+	hunkSize += (MOD_LIGHT_ROOM + 31) & ~31;
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_PLANES], sizeof(dplane_t), sizeof(cplane_t)*2, 0);
 	hunkSize += calcTexinfoAndFacesSize(mod_base, &header->lumps[LUMP_FACES], &header->lumps[LUMP_TEXINFO]);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LEAFFACES], sizeof(short), sizeof(msurface_t *), 0); // yes, out is indeed a pointer!
@@ -583,6 +531,8 @@ Mod_LoadBrushModel(gl3model_t *mod, void *buffer, int modfilelen)
 	Mod_LoadSurfedges(mod->name, &mod->surfedges, &mod->numsurfedges,
 		mod_base, &header->lumps[LUMP_SURFEDGES], 0);
 	Mod_LoadLighting(&mod->lightdata, mod_base, &header->lumps[LUMP_LIGHTING]);
+	mod->lightlen = header->lumps[LUMP_LIGHTING].filelen;
+	Hunk_Alloc(MOD_LIGHT_ROOM); /* zeroed, and right behind the lump */
 	Mod_LoadPlanes (mod->name, &mod->planes, &mod->numplanes,
 		mod_base, &header->lumps[LUMP_PLANES], 0);
 	Mod_LoadTexinfo (mod->name, &mod->texinfo, &mod->numtexinfo,

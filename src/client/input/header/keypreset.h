@@ -43,7 +43,9 @@ int KeyPreset_Row(int preset, int i, int *key, const char **cmd);
  * The keys a preset may set or clear: keyboard and mouse keys below
  * K_JOY_FIRST_BTN except Escape, the grave, tilde and caret characters
  * and K_CONSOLE (the keys that open the console and the menu); for
- * KEYPRESET_PAD the gamepad keys, the _ALT ones too.
+ * KEYPRESET_PAD the gamepad keys, the _ALT ones too. That is the scope,
+ * not what a plan changes: the default table names no _ALT key and no
+ * paddle, and KeyPreset_Plan clears neither, so it leaves them alone.
  */
 int KeyPreset_InScope(int preset, int key);
 
@@ -95,7 +97,10 @@ typedef struct
  * owner too, frees the plan and returns how many it put back. It skips a
  * key whose player's binding is no longer the text the apply wrote: the
  * player, or a new game directory's config.cfg, bound it since. What a
- * server bound since is no reason to skip.
+ * server bound since is no reason to skip. The test is of the text alone:
+ * a key bound since to the same text, by hand or by another directory's
+ * config.cfg, is put back too. So the caller drops the plan when the game
+ * directory changes (the menu does, KeyPresets_Undoable in menu.c).
  *
  * Under server text the three do nothing and return 0.
  */
