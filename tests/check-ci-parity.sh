@@ -922,7 +922,7 @@ envs() {
 			*" CHECK_"*_MUTANTS) ;; # documented; both scripts clear them by this form
 			*_REQUIRE) ;; # documented; turns a skip into a failure, never the other way
 			*" GATE_ALL" | *" GATE_QUICK" | *" GATE_TIMES" | *" GATE_PRE_PUSH_IN_IDENTITY_ENV") ;; # the gate's own: documented, or set or cleared by it
-			"check-bench"*" BENCH_"* | "check-bounded-run.sh BENCH_"* | *" BENCH_LOCK" | *" BENCH_LOCK_ENTRY" | *" BENCH_LOCK_TOKEN") ;; # the bench harness's own, which these checks test, and the host lock's
+			"check-bench"*" BENCH_"* | "check-bounded-run.sh BENCH_"* | *" BENCH_LOCK" | *" BENCH_LOCK_ENTRY" | *" BENCH_LOCK_TOKEN" | *" GRANT_TOKEN") ;; # the bench harness's own, which these checks test, and the host lock's
 			*" PINS_DRYRUN" | *" PINS_TRACE" | *" PINS_BIN") ;; # the pin harness's, in lines of its scripts that a check quotes
 			*" CHECK_JOBS" | *" IOS_CHECK_MAKE_ARGS" | *" STATIC_CHECK_MAKE_ARGS" | *" METAL_SHADERS") ;; # documented: how a build runs; what it made is read whatever they say
 			*_CHECK_SECONDS | *_BOUND | *" REQUIRE_GUARDS_WALL") ;; # documented time bounds: a run that outlives one fails
