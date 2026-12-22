@@ -29,8 +29,9 @@
 #   mutants each one literal change to a copy of scripts/ must be refused,
 #           in its own file and for its own rule.
 #   pyprobe the same for the Python helper, scripts/lib/bounded.py (a wrapper
-#           of the supervisor, TASK225), and nine mutants of it, each
-#           failing its own case (part 4 below).
+#           of the supervisor, TASK225), with one table of the supervisor's
+#           ends for it and for the shell's functions (FIX440), and the
+#           mutants of it, each failing its own case (part 4 below).
 #   probe   the disposition probe, the behavioural proof: each caller runs
 #           a stand-in (a child that starts a grandchild; both live while a
 #           flag file exists, so no verdict depends on the host's speed),
@@ -838,6 +839,8 @@ elif case == "lost":
                                              "named" if named else "not named", ended))
     finally:
         os.close(live_w)
+    if told():
+        print("still running at the end of its standard input")
 elif case == "callers":
     for tool in ("metalfx-report", "upscale-report", "pins"):
         sys.path.insert(0, os.path.join(root, "scripts", tool))
@@ -1122,6 +1125,12 @@ open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))' "$here/script
 		{ echo "$me: FAIL: pymutant $1 does not apply"; fails="$fails $1"; return; }
 	# the supervisor the wrapper runs its commands under, beside it as in a checkout (TASK225)
 	cp "$here/scripts/lib/supervise.sh" "$here/scripts/lib/supervise.c" "$_pm_d/scripts/lib/" || { fails="$fails $1"; return; }
+	# and its callers, for the case callers (FIX440)
+	mkdir -p "$_pm_d/scripts/metalfx-report" "$_pm_d/scripts/upscale-report" "$_pm_d/scripts/pins" &&
+		cp "$here/scripts/lib/outpath.py" "$_pm_d/scripts/lib/" &&
+		cp "$here/scripts/metalfx-report/mfx.py" "$_pm_d/scripts/metalfx-report/" &&
+		cp "$here/scripts/upscale-report/report.py" "$_pm_d/scripts/upscale-report/" &&
+		cp "$here/scripts/pins/rtvar.py" "$here/scripts/pins/evidence.py" "$_pm_d/scripts/pins/" || { fails="$fails $1"; return; }
 	if [ -n "$mskip" ]; then
 		nskip=$((nskip + 1))
 		return
@@ -2840,7 +2849,9 @@ fi
 # caller's own TERM or INT, KILL after the grace to what ignores TERM, a
 # timeout's output kept, an exit and a signal told apart, the supervisor's
 # statuses told from the command's own by its events (review round 1, I1),
-# and a pipe held by an escaped process bounded (I2); then its mutants, each
+# a pipe held by an escaped process bounded (I2), and a command whose
+# supervisor died untold, with its group, to every caller and as the shell
+# tells it (FIX440: lost, callers, table); then its mutants, each
 # failing its own case, run on that case alone (run-unbounded hangs up to the
 # probe's 60 s bound, grace-stretched takes its 31 s grace, escaped-unbounded
 # the holder's own 30 s bound)
@@ -2854,17 +2865,25 @@ fi
 pymutant run-unbounded py-timeout '        a += ["--timeout", _secs(timeout)]' '        pass' timeout
 pymutant grace-stretched py-ignore '"--grace", _secs(grace)' '"--grace", _secs(grace + 30)' ignore
 pymutant partial-unread py-partial '                pipes[fd].extend(data)' '                pass' partial
-pymutant signal-unmapped py-kinds '    if rc > 128 and rc - 128 < signal.NSIG:' '    if False:' kinds
-pymutant own124-timeout py-exit124 '    if rc == TIMEOUT_STATUS and _said(events, "deadline"):' '    if rc == TIMEOUT_STATUS:' exit124
-pymutant own126-untold py-exit126 '    if rc == 126 and not _said(events, "reaped"):' '    if rc == 126:' exit126
+pymutant signal-unmapped py-kinds '    if st > 128 and st - 128 < signal.NSIG:' '    if False:' kinds
+pymutant own124-timeout py-exit124 '    if st == TIMEOUT_STATUS and _said(events, "deadline"):' '    if st == TIMEOUT_STATUS:' exit124
+pymutant own126-untold py-exit126 '    if not _said(events, "reaped") and' '    if st == 126 or not _said(events, "reaped") and' exit126
 # the status the supervisor gives a forwarded INT, taken as its own
-pymutant int-unmapped py-int '    if rc > 128 and rc - 128 < signal.NSIG:' '    if rc > 128 + signal.SIGINT and rc - 128 < signal.NSIG:' int
-pymutant missing-unraised py-missing '    if rc == 125 and not _said(events, "spawned"):' '    if False:' missing
+pymutant int-unmapped py-int '    if st > 128 and st - 128 < signal.NSIG:' '    if st > 128 + signal.SIGINT and st - 128 < signal.NSIG:' int
+pymutant missing-unraised py-missing '    if st == 125 and not _said(events, "spawned"):' '    if False:' missing
 pymutant escaped-unbounded py-escaped '                    end = time.monotonic() + AFTER_KILL' '                    end = None' escaped
 # the caller's TERM left at its default: the supervisor's parent watch still
 # stops the group, but the process ends at once, past its finally blocks
 # (review round 2, I1)
 pymutant caller-term-unhandled py-caller-TERM '                old[s] = signal.signal(s, _raise_exit)' '                pass' caller-TERM
+# FIX440: the rule before it (a KILLed supervisor's command is an exit), no
+# group named, an Untold that a caller's handler takes, a timeout for a
+# command that may still run, and Popen's -n for the supervisor's own signal
+pymutant lost-exit py-lost ' and (_said(events, "spawned") or st in (126, 127)):' ' and st == 126:' lost
+pymutant group-unnamed py-lost '        if w[:1] == ["spawned"]:' '        if False:' lost
+pymutant untold-caught py-callers 'class Untold(SystemExit):' 'class Untold(RuntimeError):' callers
+pymutant untold-timeout py-table '    if st == TIMEOUT_STATUS and' '    if st in (TIMEOUT_STATUS, 126) and' table
+pymutant supervisor-signal py-table '    st = 128 - rc if rc < 0 else rc' '    st = rc' table
 
 if [ -n "$fails" ]; then
 	echo "$me: failed:$fails"
@@ -2874,4 +2893,4 @@ if [ -n "$mskip" ]; then
 	echo "$me: ok (guard, probe, the supervisor cases, pyprobe; $nskip mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)"
 	exit 0
 fi
-echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 10 mutants)"
+echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 15 mutants)"
