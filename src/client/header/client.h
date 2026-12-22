@@ -478,6 +478,7 @@ struct sfx_s *CL_RandomFootstepSfx (void);
 struct model_s *CL_PowerScreenModel (void);
 
 void CL_PrepRefresh (void);
+qboolean CL_MapName(const char *configstring, char *mapname, size_t size);
 void CL_RegisterSounds (void);
 
 void CL_Quit_f (void);
@@ -505,7 +506,6 @@ void CL_PingServers_f (void);
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
 void CL_StartPrecache (void);
-void CL_ResetPrecacheCheck (void);	// unused
 
 typedef struct
 {
@@ -580,6 +580,8 @@ void M_Init (void);
 void M_Free (void);
 void M_Keydown (int key);
 void M_PointerPos (qboolean known, float x, float y);
+void M_Tap (float x, float y);
+unsigned M_PageNumber (void);
 qboolean M_TextFieldActive (void);
 void M_Draw (void);
 /* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */

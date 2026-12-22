@@ -281,6 +281,10 @@ one rule, a coupled move, and not a second ladder:
    cannot step down without taking `denoise` with it, so it has no step of
    its own; the report says so. While `denoise` ranks below `upscale`, its
    `3` to `2` step comes first, as for any lower priority.
+5. Where the presentation decides the scaler (section 4.4), a candidate
+   sets no `r_metalfx`, `upscale` and `denoise` have no step, and rules 1
+   and 3 do not apply: the presentation's scaler is there whatever
+   `r_metalfx` is.
 
 Why a coupled move, and not one joint ladder over (`r_metalfx_scale`,
 `r_metalfx`): the player ranks priorities, and a joint ladder would merge
@@ -409,6 +413,30 @@ The reasons:
   and `r_rt_water` as `1`. The rows in the table of the mode in force are
   left untried, with the menu's reason, "set by the presentation".
 - It is a look the player chose, not a cost ladder.
+
+Which cvars that is comes from the renderer's own table
+(`src/client/refresh/metal/common/rm_pres_table.h`), for every cvar the
+search turns, so a row added there needs no change in `optsearch.c`
+(FIX449). A presentation that traces rays decides nothing on a device that
+cannot: the renderer draws Stock there, and so the search tries what it
+tries under Stock.
+
+The scaler under Ray traced depends on the view's size (`rm_pres_fx` in
+`rm_rtgate.c`; the menu's copy, `VidRules_MetalFXDecided`, is what the
+search asks). The table of [FIX449](../runbook/FIX449.md) has every case:
+
+- The view drawn smaller than the window: the temporal scaler, whatever
+  `r_metalfx` is. The `resolution` steps are real; `upscale` and `denoise`
+  have none there.
+- At full size: the player's `r_metalfx`, so `upscale` and `denoise` are
+  tried as under Stock. Where `resolution` is not ranked and the player's
+  own view is smaller, they are not tried at all.
+- On a device without the temporal scaler: no scaler at any size, so none
+  of the three is tried.
+
+A result with a smaller view sets no `r_metalfx`: the player's own value
+stays, and the report says "upscale: set by the presentation at
+resolution 0.5" instead of naming a step.
 
 `presentation` in `optimize_rank` therefore changes only the report. When
 the presentation in force sets a row that a lower-ranked priority would

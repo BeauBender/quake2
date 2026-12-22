@@ -84,6 +84,9 @@ void stub_client_cmds(void);
 /* Adds the real setenv command if it is not there (stub_client_cmds.c). */
 void stub_client_setenv(void);
 
+/* Adds the real precache command (stub_client_cmds.c); the test removes it. */
+void stub_client_precache(void);
+
 /* A client connected to a remote server, for a file that cannot include
    client.h (server.h has its own client_state_t): an IP address with no
    open socket, so CL_Disconnect's goodbye sends nothing. */

@@ -1094,7 +1094,8 @@ G_SetClientSound(edict_t *ent)
 						"misc/pc_up.wav"), 1, ATTN_STATIC, 0);
 	}
 
-	if (ent->client->pers.weapon)
+	/* a savegame can have an item without a class here, the health */
+	if (ent->client->pers.weapon && ent->client->pers.weapon->classname)
 	{
 		weap = ent->client->pers.weapon->classname;
 	}

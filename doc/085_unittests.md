@@ -37,10 +37,15 @@ software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `main()` is replaced by the
 test runner. The test objects also define `YQ2_UNIT_TESTS`, which builds
 the hooks only a test calls (`Sys_ForgetHomeDir`, which clears the cached
-home directory); no shipped binary holds them. `tests/unit/test_bspgraph.c` includes the renderers' shared
+home directory; no shipped binary holds them) and the macOS client's data
+folder code. `tests/unit/test_bspgraph.c` includes the renderers' shared
 BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`
 names that file as a prerequisite of the test object, since Darwin
-builds track no include dependencies. The last line says how many tests ran and how many failed; the
+builds track no include dependencies. In the same way
+`tests/unit/test_sw_draw.c` includes `src/client/refresh/soft/sw_draw.c`,
+and `test_sw_model.c`, `test_gl1_model.c` and `test_gl3_model.c` include
+the model loader of their renderer (`sw_model.c`, `gl1_model.c`,
+`gl3_model.c`), each with the renderer symbols it needs stubbed. The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
 proved nothing never passes. `make clean` removes the build.
@@ -170,6 +175,8 @@ by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
 `tests/check-unit-sanitizers.sh`, which prints it). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
+`tests/unit/test_savegame.c` (FIX450) loads the game module that ships, as the
+engine does, so `make test` builds that first.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
 
@@ -294,8 +301,10 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   record 0017). `<state>/lock.log` (`<state>` is
   `BENCH_STATE`) gets one line when a hold is granted (label, needs,
   seconds waited) and one when it is freed (label, seconds held). The
-  command runs in its own process group: on Ctrl-C, TERM or HUP (`lock run`
-  then exits 143, or 130 on Ctrl-C), or when an adapter's run passes
+  command runs in its own process group: on Ctrl-C, Ctrl-\, TERM or HUP
+  (`lock run` then exits 143 for each; one that lands while the lock
+  shell is being started may give that signal's own status, 130 for
+  Ctrl-C), or when an adapter's run passes
   its wall time, the whole group gets TERM, then KILL after a grace
   (`BENCH_STOP_GRACE`, default 10 s; the lock gives its command twice
   that, and at least that plus 5 s), and only then is the lock free.
@@ -304,8 +313,13 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   recorded in `<state>/held/<token>/`, and `lock run` keeps the lock
   until it is gone, or, when no group was named, until the record is
   removed by hand with the `rm -f` line it prints. A `kill -9` of
-  `lock run` itself frees the lock at once, while its command may still
-  run. The lock reaches the process group only, not a process that moves
+  `lock run` itself, or of its process group, frees the lock at once and
+  ends the lock shell and its supervisor (the grant's watcher, which the
+  lock shell waits for before it starts and which holds none of the
+  lock, KILLs their group), while the command, in a group of its own, may
+  still run. A TERM to that group ends the watcher first, so a `kill -9`
+  after one does not reach a member that ignores TERM (the header of
+  `scripts/lib/grant.c`). The lock reaches the process group only, not a process that moves
   itself into another group or session.
   Being in the background of the terminal, the command gets `/dev/null`
   as standard input when that is a terminal, and a command that uses the
@@ -318,10 +332,16 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   once (69) when it needs more, instead of waiting for itself.
   `lock run` exits with the command's own status, except: 75 the wait ran
   out; 125 the supervisor could not empty the command's group (the lock is
-  kept while it has a member); 143 or 130 a stop by TERM, HUP or Ctrl-C;
+  kept while it has a member); 143 a stop by TERM, HUP, Ctrl-C or Ctrl-\
+  (or that signal's own status, when it lands during the start); 137 a
+  stop of a `lock run` that was started with TERM ignored: the grant KILLs
+  the lock shell, which frees the lock (the header of
+  `scripts/lib/grant.c`);
   and, from the grant, 69 a nested call that needs more than its holder
   holds, 70 the grant's state cannot be used, 78 `BENCH_LOCK_CPU` differs
-  from the count the state records.
+  from the count the state records, 127 the grant refused to run a command
+  whose process group it cannot watch (it says so; 127 is also a command
+  that cannot be run).
 - `host` prints the host token (`h-` and 12 hex digits) and the class
   line (CPU, GPU, OS version, physical or VM). Both come from system facts
   only and hold no host name, user name or home path, so they may be

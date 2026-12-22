@@ -23,8 +23,9 @@
 #               nested-refused  a nested call that needs more is refused
 #                               at once
 #               kill-frees      a holder ended with KILL frees its grant,
-#                               though the command it started still runs,
-#                               and that command's nested call, with the
+#                               though a process its command started in a
+#                               group of its own still runs, and that
+#                               process's nested call, with the
 #                               dead holder's token, is granted as any
 #                               other call, not passed through
 #               order           an earlier waiter keeps its place: one that
@@ -94,8 +95,9 @@
 #                               its command's status
 #               int-kept        an inherited ignore on INT is kept for the
 #                               command; a default INT stays default
-#               ttou-kept       the same for TTOU, which the grant never
-#                               changes (the gate ignores it: FIX313)
+#               ttou-kept       the same for TTOU, which the grant changes
+#                               only in the command's child (the gate
+#                               ignores it: FIX313)
 #               hup-kept        the same for HUP (nohup), and a holder
 #                               started with HUP ignored catches no HUP
 #               quit-kept       the same for QUIT
@@ -122,6 +124,74 @@
 #                               as UTF-8, shows as '?' in --status
 #               seq-hardlink    a hard link planted as seq is refused (70),
 #                               and the file it links to is left alone
+#             and that of FIX314:
+#               escapee         a timing job whose command leaves a process
+#                               behind it (which ignores TERM and holds a
+#                               lock) frees its grant only once that
+#                               process is gone: a second timing job, asked
+#                               while the first holds, finds the lock free
+#               supervised-escapee  a timing job (--grace 6) whose command
+#                               runs the supervisor (supervise.c, --grace
+#                               3) over a process that ignores TERM and
+#                               holds a lock, and is then KILLed: the
+#                               supervisor's KILL ends the process before
+#                               the grant's KILL ends the supervisor, so a
+#                               second timing job finds the lock free
+#               quit-group      a timing job in a process group of its
+#                               own, QUIT at its default (a terminal's
+#                               Ctrl-\ to the caller's group): its command
+#                               holds a lock; a second timing job, asked
+#                               meanwhile, finds the lock free, and the
+#                               grant exits 143 with its command gone
+#               kill-group      a KILL to the grant alone: its watcher
+#                               KILLs its command's group, so the locks
+#                               the command and a process it started in
+#                               that group hold are free within the bound
+#               watcher-drops   the watcher holds none of the grant's
+#                               descriptors once the command runs: with
+#                               the command's group stopped (the watcher
+#                               with it), a KILL to the grant frees its
+#                               display unit at once
+#               watcher-missing a command never runs without its watcher:
+#                               at the highest open-file limit that leaves
+#                               the command unrun, one descriptor short of
+#                               the watcher's pipe, the grant says it
+#                               cannot watch the group, runs nothing and
+#                               exits 127
+#               watcher-readdir the same as watcher-drops with a copy of the
+#                               grant whose list of open descriptors ends
+#                               in an error: the watcher closes the table
+#               watcher-stopped TTIN, TTOU and TSTP to the command's group
+#                               (what a terminal sends the group of a
+#                               background read or write) do not stop the
+#                               watcher (a copy of the grant whose watcher
+#                               sends them), and a KILL to the grant then
+#                               ends the group, though its command ignores
+#                               HUP
+#               start-stop      a terminal's stop to the caller's group that
+#                               lands in the command, or in the watcher,
+#                               before it has left that group (a copy of the
+#                               grant sends it there, so the window is
+#                               certain): once continued, the grant runs its
+#                               command and ends
+#               start-end       INT, TERM, HUP or QUIT to the caller's group
+#                               in the watcher's window: the grant exits 143,
+#                               its command's TERM, not 127
+#               stop-stopped    a TERM to a grant whose command, which
+#                               handles TERM, is stopped with the child it
+#                               waits for: both are continued, the handler
+#                               runs, and the unit is free
+#               stop-again      the same with a command whose handler stops
+#                               it again after each CONT: its handler runs,
+#                               and it is KILLed after the --grace (137)
+#               stop-ignored    the same with a command that runs and goes
+#                               on after a TERM: KILLed after the --grace,
+#                               and never sent a CONT
+#               self-stop       the same under --self-stop: the command is
+#                               not KILLed, and keeps the unit until it ends
+#               tostop-unrun    a command that cannot be run, on a terminal
+#                               set to "stty tostop": its child's message
+#                               is written, and the grant exits 127
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
@@ -181,12 +251,16 @@ OLD_GRANT=f4e1638685e2c4c201fb563aedb90134e43ac04d
 # cases 7 and 8.) JW, when set, is the job's --wait instead of the bound;
 # JP, when set, the helper's signal set-up the grant is started under (it
 # execs the grant, so the job's pid is the grant's); JC and JD, when set,
-# its --cpu and its --cpu-default.
+# its --cpu and its --cpu-default; JG, when set, its --grace; JS, when set,
+# gives it --self-stop.
 # shellcheck disable=SC2034 # pids is read by the cleanup
 pids=()
 escaped=
+stopped=
 JW=
 JP=
+JG=
+JS=
 
 # job <slot> <needs or -> [cmd args...]: starts a grant on the slot
 job() {
@@ -201,9 +275,9 @@ job() {
 	esac
 	[ $# -gt 0 ] || set -- /bin/sh -c 'read x < "$0"' "${cd:?}/c$_s"
 	if [ "$_n" = - ]; then
-		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --wait "$_w" ${JC:+--cpu "$JC"} ${JD:+--cpu-default "$JD"} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --wait "$_w" ${JC:+--cpu "$JC"} ${JD:+--cpu-default "$JD"} ${JG:+--grace "$JG"} ${JS:+--self-stop} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
 	else
-		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --needs "$_n" --wait "$_w" ${JC:+--cpu "$JC"} ${JD:+--cpu-default "$JD"} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --needs "$_n" --wait "$_w" ${JC:+--cpu "$JC"} ${JD:+--cpu-default "$JD"} ${JG:+--grace "$JG"} ${JS:+--self-stop} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
 	fi
 	pids[$_s]=$!
 }
@@ -260,6 +334,7 @@ cleanup() {
 		wait "$_p" 2> /dev/null
 	done
 	[ -z "$escaped" ] || printf 'stop\n' 1<> "${cd:?}/c1"
+	[ -z "$stopped" ] || kill -s KILL -- "-$stopped" 2> /dev/null
 }
 
 # the command of the nested cases: the grant again, inside the job's own
@@ -339,9 +414,12 @@ c_nested_refused() {
 c_kill_frees() {
 	mkfifo "${cd:?}/up" "${cd:?}/on" || fail "cannot make the fifos of the kill case"
 	exec 7<> "${cd:?}/up"
-	# the command: its fifo opened read-write, "up", then a line; on "go"
-	# the nested call, with the token of the holder that is gone by then
-	job 1 display /bin/sh -c 'exec 9<> "$0"; echo up > "$1"; read x <&9; [ "$x" = go ] || exit 0
+	# the command starts a process in a group of its own (lockhold's
+	# pg-INT), which the grant's watcher does not KILL with the command's
+	# group (FIX314): its fifo opened read-write, "up", then a line; on
+	# "go" the nested call, with the token of the holder that is gone by then
+	job 1 display /bin/sh -c '"$0" sig pg-INT /bin/sh -c "$1" "$2" "$3" "$4" "$5" "$6" "$7" & wait' "$LH" \
+		'exec 9<> "$0"; echo up > "$1"; read x <&9; [ "$x" = go ] || exit 0
 		exec "$2" --dir "$3" --needs display --wait "$4" --events 8 -- /usr/bin/true 8> "$5"' \
 		"${cd:?}/c1" "${cd:?}/up" "$G" "${cd:?}/state" "$BOUND" "${cd:?}/on"
 	ev 1 "granted display" "a display job was not granted"
@@ -350,7 +428,7 @@ c_kill_frees() {
 	kill -s KILL "${pids[1]}"
 	wait "${pids[1]}" 2> /dev/null
 	pids[1]=
-	# its command still runs, reading its fifo
+	# the process its command started still runs, reading its fifo
 	"$LH" -n "${cd:?}/state/u.display.0" ||
 		bad "the display unit was still held after the holder was ended with KILL"
 	exec 7<> "${cd:?}/on"
@@ -875,13 +953,14 @@ c_term_blocked() {
 
 # a holder started with TERM ignored, its command too: a HUP still ends
 # the command (the grant sends it KILL, the one signal it cannot ignore),
-# and the grant's status says a stop came (137)
+# and the grant's status says a stop came (137). Its --grace is longer than
+# any bound here, so only a KILL sent at once ends the command in time
 c_term_ignored() {
 	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the TERM-ignored case"
 	exec 7<> "${cd:?}/up"
-	JP=ign-TERM
+	JP=ign-TERM JG=999999999
 	job 1 display /bin/sh -c 'echo up > "$1"; read x < "$0"' "${cd:?}/c1" "${cd:?}/up"
-	JP=
+	JP= JG=
 	ev 1 "granted display" "a display job was not granted"
 	line7 up "the display job's command did not start"
 	kill -s HUP "${pids[1]}"
@@ -921,7 +1000,436 @@ c_seq_hardlink() {
 		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink"
+# a command that leaves a process behind it and exits (FIX314): the
+# process ignores TERM, holds the lock of $cd/held and keeps it until a line
+# comes on its fifo; the command exits once it says "held". The grant must
+# stop the command's process group (TERM, then KILL after its grace) before
+# it frees the timing unit, so the second timing job, which waits for that
+# unit, finds the lock free: its command, "lockhold -n", exits 0.
+c_escapee() {
+	mkfifo "${cd:?}/hq" || fail "cannot make the fifo of the escapee case"
+	escaped=1
+	job 1 timing /bin/sh -c 'exec 9<> "$3"; "$0" sig ign-term "$0" "$1" 0<> "$2" >&9 & IFS= read -r x <&9; [ "$x" = held ]' \
+		"$LH" "${cd:?}/held" "${cd:?}/c1" "${cd:?}/hq"
+	ev 1 "granted timing" "a timing job was not granted"
+	job 2 timing "$LH" -n "${cd:?}/held"
+	ev 1 freed "the timing job did not free its grant when its command ended"
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq 0 ] || bad "the timing job exited $_st, want 0 (its command's status)"
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 0 ] || bad "a second timing job ran while the first one's escaped process still held its lock (it exited $_st, want 0)"
+	escaped=
+}
+
+# the lock's shape (FIX314): the command (the lock shell) runs the
+# supervisor in its own group, over a process that ignores TERM, holds the
+# lock of $cd/held and keeps it until a line comes on its fifo; once it
+# says "held" the command KILLs itself. The grant stops the group: the
+# supervisor takes the TERM and starts its own stop (TERM, its --grace of
+# 3 s, KILL). Given --grace 6, the grant's KILL comes after the
+# supervisor's, so the process is gone before the timing unit is freed and
+# the second timing job, "lockhold -n", exits 0. A grant that KILLs the
+# group at 2 s ends the supervisor in its grace and the process runs on.
+c_supervised_escapee() {
+	mkfifo "${cd:?}/hq" || fail "cannot make the fifo of the supervised-escapee case"
+	escaped=1
+	JG=6 job 1 timing /bin/sh -c 'exec 9<> "$4"; "$0" --grace 3 -- "$1" sig ign-term "$1" "$2" 0<> "$3" >&9 2> /dev/null & IFS= read -r x <&9; [ "$x" = held ] && kill -KILL $$' \
+		"$SV" "$LH" "${cd:?}/held" "${cd:?}/c1" "${cd:?}/hq"
+	ev 1 "granted timing" "a timing job was not granted"
+	job 2 timing "$LH" -n "${cd:?}/held"
+	ev 1 freed "the timing job did not free its grant when its command was KILLed"
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq 137 ] || bad "the timing job exited $_st, want 137 (its command was KILLed)"
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 0 ] || bad "a second timing job ran while the supervised process still held its lock (it exited $_st, want 0)"
+	escaped=
+}
+
+# a command that is stopped and then continued (FIX314): XNU's waitid
+# reports the stop though the grant asks only for an exit. The command's
+# child stops it (its TERM ignored, so a grant that stops the group at
+# once cannot end it before it speaks), then says the command's pid; the
+# case continues the command, which exits 3. The grant must not free its
+# unit before that end and must exit 3, the command's own status.
+c_stopped() {
+	mkfifo "${cd:?}/hq" || fail "cannot make the fifo of the stopped case"
+	exec 9<> "${cd:?}/hq"
+	job 1 cpu /bin/sh -c 'exec 9<> "$0"; /bin/sh -c "trap \"\" TERM; kill -STOP \$PPID; echo \$PPID >&9"; exit 3' "${cd:?}/hq"
+	ev 1 "granted cpu" "a cpu job was not granted"
+	IFS= read -r -t "$BOUND" _p <&9 || bad "the stopped job's command did not say its pid"
+	kill -CONT "$_p" 2> /dev/null
+	ev 1 freed "the stopped job did not free its grant once continued and ended"
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq 3 ] || bad "a job whose command was stopped and continued exited $_st, want 3 (a stop is not an end)"
+	exec 9<&-
+}
+
+# a Ctrl-\ at a terminal (FIX314): QUIT to the caller's process group,
+# where the grant is alone, since its command is in a group of its own.
+# The grant (in a group of its own here, QUIT at its default, as a
+# terminal's foreground job has it) holds timing; its command holds the
+# lock of $cd/held until a line comes on its fifo. A second timing job
+# waits; then QUIT goes to the first grant's group. The grant must stop
+# its command before it frees the unit, so the second job's command,
+# "lockhold -n", finds the lock free, and the grant exits with its
+# command's status, 143 (TERM), its command gone.
+c_quit_group() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the QUIT case"
+	exec 7<> "${cd:?}/up"
+	escaped=1
+	JP=pg-QUIT
+	job 1 timing /bin/sh -c 'exec "$0" "$1" 0<> "$2" > "$3"' "$LH" "${cd:?}/held" "${cd:?}/c1" "${cd:?}/up"
+	JP=
+	ev 1 "granted timing" "a timing job was not granted"
+	line7 held "the timing job's command did not take its lock"
+	job 2 timing "$LH" -n "${cd:?}/held"
+	ev 2 "waiting busy" "a second timing job did not wait for the first"
+	kill -s QUIT -- "-${pids[1]}" || bad "cannot send QUIT to the timing job's group"
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 0 ] || bad "a QUIT to the caller's group let a second timing job run while the first command still held its lock (it exited $_st, want 0)"
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	"$LH" -n "${cd:?}/held" || bad "a QUIT to the caller's group let a second timing job run while the first command still held its lock (held after the grant exited)"
+	[ "$_st" -eq 143 ] || bad "a QUIT to the caller's group: the timing job exited $_st, want 143 (its command's TERM)"
+	escaped=
+}
+
+# a KILL to the grant alone (FIX314), which runs nothing as it ends: its
+# command (the lock shell's place) and a process that command started in
+# its group (the supervisor's place) each hold a lock, $cd/held and
+# $cd/held2, until a byte comes on their fifo. Once both say "held", the
+# grant is KILLed. Its watcher, a member of the command's group that holds
+# the read end of a pipe whose write end only the grant held, sees the
+# pipe's end at once and KILLs that group, so a process that then waits
+# for both locks takes them (within the bound).
+c_kill_group() {
+	mkfifo "${cd:?}/up" "${cd:?}/w" || fail "cannot make the fifos of the kill-group case"
+	exec 7<> "${cd:?}/up"
+	escaped=1
+	job 1 timing /bin/sh -c '"$0" "$2" 0<> "$3" > "$4" & exec "$0" "$1" 0<> "$3" > "$4"' \
+		"$LH" "${cd:?}/held" "${cd:?}/held2" "${cd:?}/c1" "${cd:?}/up"
+	ev 1 "granted timing" "a timing job was not granted"
+	line7 held "the timing job's command did not take its lock"
+	line7 held "the process the timing job's command started did not take its lock"
+	kill -s KILL "${pids[1]}"
+	wait "${pids[1]}" 2> /dev/null
+	pids[1]=
+	exec 7<> "${cd:?}/w"
+	/bin/sh -c '"$0" "$1" < /dev/null && "$0" "$2" < /dev/null' "$LH" "${cd:?}/held" "${cd:?}/held2" > "${cd:?}/w" &
+	pids[2]=$!
+	_l= _l2=
+	IFS= read -r -t "$BOUND" _l <&7 && IFS= read -r -t "$BOUND" _l2 <&7
+	[ "$_l" = held ] && [ "$_l2" = held ] ||
+		bad "a KILL to the grant alone left its command's group running (it said '$_l' '$_l2' within ${BOUND} s, want 'held' 'held')"
+	wait "${pids[2]}" 2> /dev/null
+	pids[2]=
+	escaped=
+}
+
+# the watcher's descriptors (FIX314): the command starts only once the
+# watcher has joined its group and closed every descriptor of the grant,
+# so once the command says its pid, which is its group's id, a STOP to that
+# group stops the watcher with it, and a KILL to the grant then leaves
+# nothing that holds the display unit: "lockhold -n" finds it free at once.
+# A watcher that kept the grant's descriptors would hold the unit there,
+# stopped, until the case KILLs the group. A process of this shell joins
+# the group first (lockhold's join), so the group is not orphaned when the
+# grant ends: the kernel sends HUP and CONT to an orphaned group that has a
+# stopped member, and the watcher, continued, would KILL the group before
+# the unit is read.
+c_watcher_drops() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the watcher-drops case"
+	exec 7<> "${cd:?}/up"
+	job 1 display /bin/sh -c 'echo $$ > "$0"; read x < "$1"' "${cd:?}/up" "${cd:?}/c1"
+	ev 1 "granted display" "a display job was not granted"
+	IFS= read -r -t "$BOUND" _c <&7 || bad "the display job's command did not say its pid"
+	case $_c in '' | 0 | 1 | *[!0-9]*) bad "the display job's command said '$_c', not its pid" ;; esac
+	stopped=$_c
+	"$LH" join "$_c" /bin/sh -c 'echo in > "$0"; read x < "$1"' "${cd:?}/up" "${cd:?}/c1" &
+	pids[2]=$!
+	line7 in "a process of the case did not join the display job's command group"
+	kill -s STOP -- "-$_c" || bad "cannot stop the display job's command group"
+	kill -s KILL "${pids[1]}"
+	wait "${pids[1]}" 2> /dev/null
+	pids[1]=
+	"$LH" -n "${cd:?}/state/u.display.0" ||
+		bad "the display unit was still held after the holder was ended with KILL and its command's group stopped (the watcher kept the grant's descriptors)"
+	kill -s KILL -- "-$_c" 2> /dev/null
+	wait "${pids[2]}" 2> /dev/null
+	pids[2]=
+	stopped=
+}
+
+# the command waits for the watcher (FIX314): the grant is run under open-file
+# limits from 3 up, each with a state of its own, until its command runs.
+# Under the limit just below that one, the grant had every descriptor but
+# the last for the watcher's pipe: the command must not have run, and the
+# grant must say it cannot watch the command's group and exit 127. A command that does
+# not wait for the watcher runs there, with none (and the limit below says
+# only that the command cannot run).
+c_watcher_missing() {
+	_n=2 _ran= _st=
+	while [ -z "$_ran" ] && [ "$_n" -lt 64 ]; do
+		_n=$((_n + 1)) _lst=$_st _st=0
+		mkdir -m 700 "${cd:?}/s$_n" || fail "cannot make a state of the watcher-missing case"
+		(ulimit -n "$_n" && exec "$G" --dir "${cd:?}/s$_n" --needs display --wait "$BOUND" -- /bin/sh -c 'echo ran') \
+			> "${cd:?}/o$_n" 2>&1 < /dev/null 4<&- 5<&- 6<&- 7<&- 8<&- || _st=$?
+		! grep -qx ran "${cd:?}/o$_n" || _ran=1
+	done
+	[ -n "$_ran" ] || bad "the command did not run under an open-file limit of 64 (it said '$(tr '\n' ' ' < "${cd:?}/o$_n")')"
+	_l=$((_n - 1))
+	grep -q "^grant: cannot watch the command's group, so it is not run$" "${cd:?}/o$_l" ||
+		bad "a command ran without its watcher: under the open-file limit $_l, one below the lowest that runs it, the grant did not refuse it for want of a watcher (it said '$(tr '\n' ' ' < "${cd:?}/o$_l")')"
+	[ "$_lst" -eq 127 ] || bad "a grant that refused its command for want of a watcher exited $_lst, want 127"
+}
+
+# widen <sed expression>: builds $cd/w.bin from the source of the grant under
+# test (GS, with its flags GF), changed in one line, so that what a case
+# needs to happen inside a window of the start always happens there
+widen() {
+	sed "$1" "$GS" > "${cd:?}/w.c" || fail "$cname: sed failed"
+	[ "$(diff "$GS" "${cd:?}/w.c" | grep -c '^>')" -eq 1 ] || fail "$cname: its pattern no longer fits grant.c"
+	# shellcheck disable=SC2086 # the flag lists
+	cc -O1 $W $GF -o "${cd:?}/w.bin" "${cd:?}/w.c" > "${cd:?}/w.cc" 2>&1 || { cat "${cd:?}/w.cc"; fail "$cname: its copy of grant.c does not build"; }
+}
+
+# the watcher's list of descriptors (/dev/fd) ends in an error, not at its
+# end (FIX314): it closes the whole table, and watcher-drops holds as ever
+c_watcher_readdir() {
+	widen 's/(e = readdir(d))/(errno = EIO, e = NULL)/'
+	G=${cd:?}/w.bin
+	c_watcher_drops
+}
+
+# a stop of the command's group by the terminal (FIX314): a background
+# read or write sends TTIN or TTOU to the whole group, the watcher
+# included, whatever the reader's own disposition. The command ignores
+# them, TSTP and HUP, and holds a lock. The watcher of the grant under test
+# here then sends the three to its group itself, on a line from the case: a
+# process that a signal of its own stops is stopped before its kill
+# returns, so it says "sent" only if none of them stopped it. (Sent from
+# outside, they could still be on their way at the KILL below.) A KILL to
+# the grant must then end the group as ever: a stopped watcher would be
+# ended there by the HUP the kernel sends an orphaned group with a stopped
+# member, and the command would keep its lock.
+c_watcher_stopped() {
+	mkfifo "${cd:?}/up" "${cd:?}/cue" "${cd:?}/w" || fail "cannot make the fifos of the watcher-stopped case"
+	exec 7<> "${cd:?}/up" 9<> "${cd:?}/cue"
+	widen 's/^		close(go);$/		close(go); go = open(getenv("Q"), O_RDWR); read(go, \&c, 1); kill(0, SIGTTIN); kill(0, SIGTTOU); kill(0, SIGTSTP); dprintf(open(getenv("U"), O_WRONLY), "sent\\n");/'
+	G=${cd:?}/w.bin
+	escaped=1
+	Q=${cd:?}/cue U=${cd:?}/up job 1 display /bin/sh -c 'trap "" HUP TSTP TTIN TTOU; exec "$0" "$1" 0<> "$2" > "$3"' \
+		"$LH" "${cd:?}/held" "${cd:?}/c1" "${cd:?}/up"
+	ev 1 "granted display" "a display job was not granted"
+	line7 held "the display job's command did not take its lock"
+	printf 'x' >&9
+	line7 sent "a terminal's stop of the command's group stopped the watcher"
+	kill -s KILL "${pids[1]}"
+	wait "${pids[1]}" 2> /dev/null
+	pids[1]=
+	exec 7<> "${cd:?}/w"
+	"$LH" "${cd:?}/held" < /dev/null > "${cd:?}/w" &
+	pids[2]=$!
+	line7 held "a KILL to the grant after a terminal's stop of its command's group left the command running"
+	wait "${pids[2]}" 2> /dev/null
+	pids[2]=
+	escaped=
+	exec 9<&-
+}
+
+# fgend: the end of the "lockhold fg" just started, its status in _st. It
+# writes a line to $cd/end (fd 9) when its job has ended; with no line within
+# the bound, a TERM makes it KILL the job's group and exit 99
+fgend() {
+	pids[1]=$!
+	IFS= read -r -t "$BOUND" _l <&9 || kill -s TERM "${pids[1]}"
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+}
+
+# a terminal's stop (Ctrl-Z, or a background read or write of another
+# process of the caller's group) while the grant starts its command
+# (FIX314): the command's child, and the watcher, are in the caller's group
+# until their own setpgid, with every signal blocked, so a stop that lands
+# there stays pending in them, and the CONT, sent to the caller's group,
+# never reaches them. The grant under test here sends the three stops
+# itself: the command's child to its group before its setpgid; the watcher
+# to itself and to the group it has just left, with its mask still closed,
+# so the CONT cannot come while it is still in that group and take the stop
+# back. "lockhold fg" is the job-control shell: it continues the grant's
+# group each time the grant stops. The grant must then run its command and
+# end.
+c_start_stop() {
+	mkfifo "${cd:?}/end" || fail "cannot make the fifo of the start-stop case"
+	exec 9<> "${cd:?}/end"
+	for _w in command watcher; do
+		case $_w in
+		command) widen 's/^		setpgid(0, 0);$/		kill(0, SIGTTIN); kill(0, SIGTTOU); kill(0, SIGTSTP); setpgid(0, 0);/' ;;
+		watcher) widen 's/^		if (setpgid(0, pgid) != 0)$/		w = getpgrp(); if (setpgid(0, pgid) != 0 || kill(getpid(), SIGTTIN) != 0 || kill(getpid(), SIGTTOU) != 0 || kill(getpid(), SIGTSTP) != 0 || kill(-w, SIGTSTP) != 0)/' ;;
+		esac
+		"$LH" fg "${cd:?}/end" "${cd:?}/w.bin" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- /bin/sh -c 'echo ran' < /dev/null > "${cd:?}/fg.out" &
+		fgend
+		_o=$(cat "${cd:?}/fg.out")
+		[ "$_st" -eq 0 ] && [ "$_o" = ran ] ||
+			bad "a terminal's stop that reached the $_w before it left the caller's group: once continued, the grant did not run its command and end (it exited $_st and said '$_o', want 0 and 'ran'; 99 is no end within ${BOUND} s)"
+	done
+	exec 9<&-
+}
+
+# an end instead of a stop in the watcher's window (FIX314): INT, TERM, HUP
+# or QUIT to the caller's group. The grant sends it on to its command as
+# TERM, so it exits 143; a watcher that it ended would leave the command
+# unrun and the grant with 127.
+c_start_end() {
+	mkfifo "${cd:?}/in" "${cd:?}/end" || fail "cannot make the fifos of the start-end case"
+	exec 7<> "${cd:?}/in" 9<> "${cd:?}/end"
+	widen 's/^		if (setpgid(0, pgid) != 0)$/		if (kill(0, atoi(getenv("S"))), setpgid(0, pgid) != 0)/'
+	for _s in 1 2 3 15; do
+		S=$_s "$LH" fg "${cd:?}/end" "${cd:?}/w.bin" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- /bin/sh -c 'read x' <&7 2> "${cd:?}/err" &
+		fgend
+		[ "$_st" -eq 143 ] ||
+			bad "signal $_s to the caller's group before the watcher left it: the grant exited $_st, want 143, its command's TERM (it said '$(cat "${cd:?}/err")'; 99 is no end within ${BOUND} s)"
+	done
+	exec 9<&-
+}
+
+# upstop: reads the command's pid and "up" on fd 7 (job 1's
+# command, "lockhold on" or a shell over it), so it runs and handles its
+# signals; _c is its pid, which is its group's id
+upstop() {
+	IFS= read -r -t "$BOUND" _c <&7 || bad "the job's command did not say its pid"
+	case $_c in '' | 0 | 1 | *[!0-9]*) bad "the job's command said '$_c', not its pid" ;; esac
+	line7 up "the job's command did not start"
+}
+
+# stopend <status> <reason>: job 1, sent a stop, frees its unit within the
+# bound and exits with <status>. One that does not has its command's group
+# KILLed, which ends it, so nothing of the case is left running.
+stopend() {
+	_l=
+	IFS= read -r -t "$BOUND" _l <&3 || :
+	if [ "$_l" != freed ]; then
+		kill -s KILL -- "-$_c" "$_c" 2> /dev/null
+		bad "$2: its unit was not free within ${BOUND} s of the stop (it said '$_l', want 'freed')"
+	fi
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq "$1" ] || bad "$2: the grant exited $_st, want $1"
+}
+
+# a stop to a grant whose command is stopped (FIX314): a terminal stops a
+# background command that reads it, or writes to it under tostop, with
+# every process of its group. The command here is a shell that handles TERM
+# and waits for a child that ends only when it is continued ("lockhold
+# cont"); a STOP to the group, which nothing can ignore, stops both. The
+# TERM must then reach the shell's handler, whose exit status is 3.
+c_stop_stopped() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the stop-stopped case"
+	exec 7<> "${cd:?}/up"
+	job 1 cpu /bin/sh -c 'trap "exit 3" TERM; echo $$ > "$1"; "$0" cont > "$1"; exit 5' "$LH" "${cd:?}/up"
+	ev 1 "granted cpu" "a cpu job was not granted"
+	upstop
+	kill -s STOP -- "-$_c" || bad "cannot stop the job's command group"
+	kill -s TERM "${pids[1]}"
+	stopend 3 "a stopped command that handles TERM did not run its handler"
+}
+
+# the same with a command that its own handler stops again after every CONT
+# ("lockhold on again"), as a write to the terminal under tostop does: the
+# handler has run ("term"), and the --grace ends it
+c_stop_again() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the stop-again case"
+	exec 7<> "${cd:?}/up"
+	JG=1
+	job 1 cpu /bin/sh -c 'echo $$ > "$1"; exec "$0" on again > "$1"' "$LH" "${cd:?}/up"
+	JG=
+	ev 1 "granted cpu" "a cpu job was not granted"
+	upstop
+	kill -s STOP -- "-$_c" || bad "cannot stop the job's command group"
+	kill -s TERM "${pids[1]}"
+	stopend 137 "a command stopped again after its CONT was not ended"
+	line7 term "a command stopped again after its CONT did not run its TERM handler first"
+}
+
+# the same with a command that is not stopped, and goes on after its TERM:
+# the --grace ends it, and it was sent nothing but the TERM (the next line
+# on the fifo is this case's own)
+c_stop_ignored() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the stop-ignored case"
+	exec 7<> "${cd:?}/up"
+	JG=1
+	job 1 cpu /bin/sh -c 'echo $$ > "$1"; exec "$0" on < "$2" > "$1"' "$LH" "${cd:?}/up" "${cd:?}/c1"
+	JG=
+	exec 8<> "${cd:?}/c1"
+	ev 1 "granted cpu" "a cpu job was not granted"
+	upstop
+	kill -s TERM "${pids[1]}"
+	stopend 137 "a running command that goes on after a TERM was not ended"
+	line7 term "a running command did not get the stop's TERM"
+	echo end >&7
+	line7 end "a command that was not stopped was sent a signal besides the TERM"
+	exec 8>&-
+}
+
+# the same command under --self-stop: a second job, asked once the first has
+# its TERM, times out after 3 s, three times the first one's --grace, so the
+# unit was still held; a line on its fifo then ends the command (4)
+c_self_stop() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the self-stop case"
+	exec 7<> "${cd:?}/up"
+	JG=1 JS=1
+	job 1 timing /bin/sh -c 'echo $$ > "$1"; exec "$0" on < "$2" > "$1"' "$LH" "${cd:?}/up" "${cd:?}/c1"
+	JG= JS=
+	exec 8<> "${cd:?}/c1"
+	ev 1 "granted timing" "a timing job was not granted"
+	upstop
+	kill -s TERM "${pids[1]}"
+	line7 term "a running command did not get the stop's TERM"
+	JW=3
+	job 2 timing
+	JW=
+	ev 2 "waiting busy" "a second timing job did not wait for the first"
+	ev 2 timeout "a command under --self-stop was ended by the grant"
+	wait "${pids[2]}" 2> /dev/null
+	pids[2]=
+	printf 'x' >&8
+	stopend 4 "a command under --self-stop did not end by itself"
+	echo end >&7
+	line7 end "a command that was not stopped was sent a signal besides the TERM"
+	exec 8>&-
+}
+
+# a command that cannot be run, on a terminal set to "stty tostop" (FIX314):
+# its child has left the terminal's foreground group and has its caller's
+# TTOU back when it says so, and a write that the terminal stops would keep
+# it from its exit, and the grant with its unit
+c_tostop_unrun() {
+	mkfifo "${cd:?}/end" || fail "cannot make the fifo of the tostop-unrun case"
+	exec 9<> "${cd:?}/end"
+	"$LH" tostop "${cd:?}/end" "$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- "${cd:?}/none" < /dev/null > "${cd:?}/tty.out" &
+	fgend
+	_o=$(tr -d '\r' < "${cd:?}/tty.out" | tr '\n' ' ')
+	[ "$_st" -eq 127 ] && [ "$_o" = "grant: cannot run the command " ] ||
+		bad "a command that cannot be run, on a terminal set to tostop: the grant did not say so and exit 127 (it exited $_st and said '$_o'; 99 is no end within ${BOUND} s)"
+	exec 9<&-
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group watcher-drops watcher-missing watcher-readdir watcher-stopped start-stop start-end stop-stopped stop-again stop-ignored self-stop tostop-unrun"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -929,7 +1437,10 @@ CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nest
 # It runs in a subshell of its own: its output goes to a file, and a fail
 # here (say, a case directory that cannot be made) must end only this call,
 # for its caller to print that file, not the check with the message in a
-# file the EXIT trap removes (FIX335).
+# file the EXIT trap removes (FIX335). GS is the source of <grant binary>
+# and GF its extra flags, for the cases that build a changed copy (widen).
+GS=$src
+GF=
 cases() (
 	G=$1
 	_rc=0
@@ -953,15 +1464,31 @@ cases() (
 # its changes) until DIR/seq says SEQ and DIR/q.SEQ is not there; "sig MODE
 # cmd..." execs cmd with one signal ignored, default or blocked (MODE
 # ign-NAME, dfl-NAME or block-NAME, NAME one of the table's in either
-# case; none for no change); "show NAME" says whether NAME is ignored (ign)
+# case; pg-NAME for a process group of its own with NAME at its default,
+# since a background job of this shell starts with INT and QUIT ignored;
+# none for no change); "show NAME" says whether NAME is ignored (ign)
 # or not (dfl); "state" prints its own ignored set and mask, as two words of hex
 # bits (bit n-1 for signal n); "caught PID NAME" says whether the process
-# PID catches NAME (yes or no), as the kernel reports it.
+# PID catches NAME (yes or no), as the kernel reports it; "join PGID
+# cmd..." execs cmd in the process group PGID; "cont" says "up" and ends
+# once it is sent a CONT; "on [again]" says "up", then "term" and "cont" for
+# each TERM and CONT it is sent, stops itself again and again in its first
+# TERM's handler with "again", and exits 4 once a byte comes on its input;
+# "fg FIFO cmd..." runs cmd
+# as a job-control shell runs a job, in a process group of its own with
+# the terminal's signals at their default, sends CONT to that group each
+# time cmd stops, writes a line to FIFO once cmd has ended and exits with
+# cmd's status (128+n for signal n), or KILLs that group and exits 99 on a
+# TERM; "tostop FIFO cmd..." does the same with cmd at the foreground of a
+# terminal of its own (a pty) set to "stty tostop", whose output it copies
+# to its own.
 LH=$tmp/lockhold
+SV=$tmp/supervise
 cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
 #include <sys/event.h>
 #include <sys/file.h>
 #include <sys/sysctl.h>
+#include <sys/wait.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -969,7 +1496,9 @@ cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <termios.h>
 #include <unistd.h>
+#include <util.h>
 static const struct { const char *n; int s; } sigs[] = {
 	{ "ALRM", SIGALRM }, { "CHLD", SIGCHLD }, { "HUP", SIGHUP }, { "INT", SIGINT }, { "PIPE", SIGPIPE },
 	{ "QUIT", SIGQUIT }, { "TERM", SIGTERM }, { "TTOU", SIGTTOU }, { "USR1", SIGUSR1 },
@@ -978,6 +1507,12 @@ static int signo(const char *n) {
 	size_t i;
 	for (i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) if (strcasecmp(sigs[i].n, n) == 0) return sigs[i].s;
 	return 0;
+}
+static void late(int s) { (void)s; }
+static int again;
+static void on(int s) {
+	(void)!write(1, s == SIGTERM ? "term\n" : "cont\n", 5);
+	while (again) kill(getpid(), SIGSTOP);
 }
 int main(int argc, char **argv) {
 	char c, buf[4096], want[32], q[64], s[32];
@@ -1010,11 +1545,76 @@ int main(int argc, char **argv) {
 		printf("%s\n", (kp.kp_proc.p_sigcatch & (1u << (n - 1))) ? "yes" : "no");
 		return 0;
 	}
+	if (argc >= 4 && strcmp(argv[1], "join") == 0) {
+		if (setpgid(0, atoi(argv[2])) != 0) return 70;
+		execv(argv[3], argv + 3);
+		return 127;
+	}
+	if (argc == 2 && strcmp(argv[1], "cont") == 0) {
+		memset(&o, 0, sizeof(o));
+		o.sa_handler = late;
+		sigaction(SIGCONT, &o, NULL);
+		sigemptyset(&set);
+		sigaddset(&set, SIGCONT);
+		sigprocmask(SIG_BLOCK, &set, NULL);
+		printf("up\n"); fflush(stdout);
+		sigemptyset(&set);
+		sigsuspend(&set);
+		return 0;
+	}
+	if ((argc == 2 || argc == 3) && strcmp(argv[1], "on") == 0) {
+		memset(&o, 0, sizeof(o));
+		o.sa_handler = on;
+		sigfillset(&o.sa_mask); /* one line at a time, in the order they came */
+		sigaction(SIGTERM, &o, NULL);
+		if (argc == 2) sigaction(SIGCONT, &o, NULL);
+		again = argc == 3;
+		printf("up\n"); fflush(stdout);
+		if (again) for (;;) pause();
+		while (read(0, &c, 1) < 0 && errno == EINTR) {}
+		return 4;
+	}
+	if (argc >= 4 && (strcmp(argv[1], "fg") == 0 || strcmp(argv[1], "tostop") == 0)) {
+		const int tty[] = { SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU };
+		int m = -1, pty = argv[1][0] == 't', cut = 0;
+		struct termios t;
+		/* a pty's child makes a session of its own: a setpgid here could come first, and refuse it that */
+		pid_t kid = pty ? forkpty(&m, NULL, NULL, NULL) : fork();
+		if (kid < 0) return 70;
+		if (kid == 0) {
+			if (!pty) setpgid(0, 0);
+			else {
+				if (tcgetattr(0, &t) != 0) _exit(70);
+				t.c_lflag |= TOSTOP;
+				if (tcsetattr(0, TCSANOW, &t) != 0) _exit(70);
+			}
+			for (n = 0; n < 7; n++) signal(tty[n], SIG_DFL);
+			execv(argv[3], argv + 3);
+			_exit(127);
+		}
+		if (!pty) setpgid(kid, kid);
+		memset(&o, 0, sizeof(o));
+		o.sa_handler = late;
+		sigaction(SIGTERM, &o, NULL);
+		/* the terminal's output, until its last writer is gone or a TERM comes */
+		while (pty && (n = read(m, buf, sizeof(buf))) != 0 && !(cut = n < 0)) (void)!write(1, buf, n);
+		while (!cut && waitpid(kid, &n, WUNTRACED) == kid) {
+			if (WIFEXITED(n) || WIFSIGNALED(n)) {
+				if ((fd = open(argv[2], O_WRONLY)) < 0 || write(fd, "end\n", 4) != 4) return 70;
+				return WIFEXITED(n) ? WEXITSTATUS(n) : 128 + WTERMSIG(n);
+			}
+			kill(-kid, SIGCONT);
+		}
+		kill(-kid, SIGKILL);
+		waitpid(kid, &n, 0);
+		return 99;
+	}
 	if (argc >= 4 && strcmp(argv[1], "sig") == 0) {
 		sigemptyset(&set);
 		if (strcmp(argv[2], "none") == 0) {}
 		else if (strncmp(argv[2], "ign-", 4) == 0 && (n = signo(argv[2] + 4)) != 0) signal(n, SIG_IGN);
 		else if (strncmp(argv[2], "dfl-", 4) == 0 && (n = signo(argv[2] + 4)) != 0) signal(n, SIG_DFL);
+		else if (strncmp(argv[2], "pg-", 3) == 0 && (n = signo(argv[2] + 3)) != 0) { if (setpgid(0, 0) != 0) return 70; signal(n, SIG_DFL); }
 		else if (strncmp(argv[2], "block-", 6) == 0 && (n = signo(argv[2] + 6)) != 0) { sigaddset(&set, n); sigprocmask(SIG_BLOCK, &set, NULL); }
 		else return 64;
 		execv(argv[3], argv + 3);
@@ -1061,7 +1661,8 @@ part=builds
 {
 	cc -O2 $W -o "$tmp/grant" "$src" &&
 		cc -O1 $W $SAN -o "$tmp/grant-san" "$src" &&
-		cc -O2 $W -o "$LH" "$tmp/lockhold.c"
+		cc -O2 $W -o "$LH" "$tmp/lockhold.c" &&
+		cc -O2 $W -o "$SV" "${src%/grant.c}/supervise.c"
 } > "$tmp/cc.log" 2>&1 || {
 	cat "$tmp/cc.log" >&2
 	fail "a build is not clean with $W"
@@ -1089,7 +1690,7 @@ ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_e
 	"$tmp/grant-san" --dir "$tmp/san-state" --cpu 1 --wait "$BOUND" --events 3 -- /usr/bin/true 3<> /dev/null < /dev/null > "$tmp/san.out" 2>&1 ||
 	{ cat "$tmp/san.out" >&2; fail "a plain call failed under -fsanitize=address,undefined"; }
 FIRST_FAIL=1 ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
-	cases "$tmp/grant-san" > "$tmp/san.out" 2>&1 || { cat "$tmp/san.out" >&2; fail "a case failed under -fsanitize=address,undefined"; }
+	GF=$SAN cases "$tmp/grant-san" > "$tmp/san.out" 2>&1 || { cat "$tmp/san.out" >&2; fail "a case failed under -fsanitize=address,undefined"; }
 echo "check-grant: $(grep -c '^PASS ' "$tmp/san.out") cases pass under -fsanitize=address,undefined"
 
 # mutants: <name> <case> <reason> <sed expression> [runs]; each expression
@@ -1113,7 +1714,7 @@ mutant() {
 	_mrun=0
 	while :; do # retry-loop: a burst mutant fails only when two calls race (FIX335)
 		_mst=0
-		cases "$tmp/m-$_mn" "$_mc" > "$tmp/m-$_mn.out" 2>&1 || _mst=$?
+		GS="$tmp/m-$_mn.c" cases "$tmp/m-$_mn" "$_mc" > "$tmp/m-$_mn.out" 2>&1 || _mst=$?
 		_mrun=$((_mrun + 1))
 		[ "$_mst" -eq 0 ] && [ "$_mrun" -lt "$_mruns" ] || break
 	done
@@ -1227,6 +1828,58 @@ if [ -z "$mskip" ]; then
 		's/ || (u\[i\] >= 0x80 \&\& u\[i\] <= 0x9f)) ? /) ? /'
 	mutant nlink-ok seq-hardlink "a hard link planted as seq was written through" \
 		's/ \&\& st\.st_nlink != 1)$/ \&\& 0)/'
+	mutant release-first escapee "a second timing job ran while the first one's escaped process still held its lock" \
+		's/^	stop_group(pgid);$/	release(); stop_group(pgid);/' 2
+	mutant grace-ignored supervised-escapee "a second timing job ran while the supervised process still held its lock" \
+		's/^			g_grace_ms = parse_grace(argv\[i + 1\]);$/			(void)parse_grace(argv[i + 1]);/'
+	mutant stop-ends stopped "a job whose command was stopped and continued exited" \
+		's/^			if (si.si_code == CLD_EXITED || si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED)$/			if (1)/'
+	# a grant that QUIT ends frees the unit at once and its watcher KILLs
+	# the command (FIX314): the second job may then find the lock free, and
+	# the grant's status (131, not 143) is what is left to tell
+	mutant quit-unhandled quit-group "a QUIT to the caller's group" \
+		's/^	signal_stop(SIGQUIT);$/	(void)0;/'
+	mutant no-watcher kill-group "a KILL to the grant alone left its command's group running" \
+		's/^		kill(-pgid, SIGKILL);$/		(void)0;/'
+	mutant watcher-keeps watcher-drops "the display unit was still held after the holder was ended with KILL and its command's group stopped" \
+		's/^		if (fd != a \&\& fd != b \&\& fd != dirfd(d))$/		if (fd == -1)/'
+	mutant no-go-wait watcher-missing "a command ran without its watcher" \
+		's/^		while ((gn = read(go\[0\], \&gc, 1)) < 0 \&\& errno == EINTR)$/		while ((gn = sizeof(gc)) < 0 \&\& errno == EINTR)/'
+	mutant unwatched-zero watcher-missing "a grant that refused its command for want of a watcher exited 0, want 127" \
+		's/^			_exit(127);$/			_exit(0);/'
+	mutant readdir-error watcher-readdir "the display unit was still held after the holder was ended with KILL and its command's group stopped" \
+		's/^			listed = errno == 0;$/			listed = 1;/'
+	mutant watcher-stoppable watcher-stopped "a terminal's stop of the command's group stopped the watcher" \
+		's/^		sigaddset(&term, SIGTERM);$/		sigfillset(\&term);/'
+	mutant watcher-stops start-stop "a terminal's stop that reached the watcher before it left the caller's group" \
+		's/^		sigaddset(&term, SIGTERM);$/		sigfillset(\&term);/'
+	mutant command-stops start-stop "a terminal's stop that reached the command before it left the caller's group" \
+		's/^		signal_set(SIGTSTP, SIG_IGN);$/		(void)0;/'
+	mutant command-ttin start-stop "a terminal's stop that reached the command before it left the caller's group" \
+		's/^		signal_set(SIGTTIN, SIG_IGN);$/		(void)0;/'
+	mutant command-ttou start-stop "a terminal's stop that reached the command before it left the caller's group" \
+		's/^		signal_set(SIGTTOU, SIG_IGN);$/		(void)0;/'
+	mutant stop-ignore-leaks passthrough-signals "a command the grant started did not get its caller's signal state" \
+		's/^		signal_set(SIGTSTP, SIG_IGN);$/		signal(SIGTSTP, SIG_IGN);/'
+	mutant watcher-ends start-end "signal 1 to the caller's group before the watcher left it: the grant exited 127" \
+		's/^		sigaddset(&term, SIGTERM);$/		sigfillset(\&term); signal(SIGHUP, SIG_DFL);/'
+	mutant watcher-term-kept start-end "signal 15 to the caller's group before the watcher left it: the grant exited 127" \
+		's/^		signal(SIGTERM, SIG_IGN);$/		(void)0;/'
+	mutant no-cont stop-stopped "a stopped command that handles TERM did not run its handler: the grant exited 137, want 3" \
+		's/^			if (kp\[i\].kp_proc.p_stat == SSTOP)$/			if (0)/'
+	# the command alone continued, not the child it waits for
+	mutant cont-command stop-stopped "a stopped command that handles TERM did not run its handler: the grant exited 137, want 3" \
+		's/^			if (kp\[i\].kp_proc.p_stat == SSTOP)$/			if (kp[i].kp_proc.p_pid == pgid)/'
+	mutant no-stop-kill stop-again "a command stopped again after its CONT was not ended: its unit was not free" \
+		's/^	if (now_ms() >= end \&\& !g_self_stop)$/	if (0 \&\& !g_self_stop)/'
+	mutant no-stop-tick stop-ignored "a running command that goes on after a TERM was not ended: its unit was not free" \
+		's/^		tick(1); \/\* the stop.s own \*\/$/		(void)0;/'
+	mutant cont-running stop-ignored "a command that was not stopped was sent a signal besides the TERM" \
+		's/^			if (kp\[i\].kp_proc.p_stat == SSTOP)$/			if (1)/'
+	mutant self-stop-killed self-stop "a command under --self-stop was ended by the grant" \
+		's/^	if (now_ms() >= end \&\& !g_self_stop)$/	if (now_ms() >= end)/'
+	mutant unrun-stops tostop-unrun "a command that cannot be run, on a terminal set to tostop: the grant did not say so and exit 127" \
+		's/^		signal(SIGTTOU, SIG_IGN);$/		(void)0;/'
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi

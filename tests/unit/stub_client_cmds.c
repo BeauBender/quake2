@@ -66,6 +66,13 @@ stub_client_setenv(void)
 	}
 }
 
+/* The real precache command (FIX263); the test removes it again. */
+void
+stub_client_precache(void)
+{
+	Cmd_AddCommand("precache", CL_Precache_f);
+}
+
 /* with a value, so not common: the linker warns about a common one this large */
 char key_lines[NUM_KEY_LINES][MAXCMDLINE] = {{0}};
 int edit_line, key_linepos;

@@ -60,7 +60,7 @@ typedef enum
 	OPT_NCV
 } optcv_t;
 
-/* the presentation in force (r_presentation), as the search reads its overlay */
+/* the presentation asked for (r_presentation), the values of common/rm_pres_table.h, which says what each one decides */
 #define OPT_PRES_STOCK 0
 #define OPT_PRES_ENHANCED 1
 #define OPT_PRES_RETRO 2

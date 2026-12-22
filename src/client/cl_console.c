@@ -180,7 +180,7 @@ Con_Dump_f(void)
 
 	Com_Printf("Dumped console text to %s.\n", name);
 
-	if (!FS_CreatePathTry(name))
+	if (!FS_CreatePathTryNamed(name, NULL))
 	{
 		Com_Printf("ERROR: couldn't make the directory.\n");
 		return;
