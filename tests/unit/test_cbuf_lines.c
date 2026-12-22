@@ -115,7 +115,7 @@ ln_setup(void)
 static void
 ln_fill(int room)
 {
-	char cmd[] = "t_cl_front";
+	static char cmd[] = "t_cl_front";
 	int len = cmd_text.maxsize - room - cmd_text.cursize - (int)strlen(FILL_TAIL);
 
 	Cbuf_AddServerText(FILL_TAIL);
@@ -198,7 +198,7 @@ T_ClBind_f(void)
 static void
 by_server_key(const char *text)
 {
-	char cmd[] = "t_cl_bind";
+	static char cmd[] = "t_cl_bind";
 
 	Cmd_RemoveCommand(cmd);
 	Cmd_AddCommand(cmd, T_ClBind_f);
