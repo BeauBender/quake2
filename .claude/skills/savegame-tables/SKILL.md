@@ -24,7 +24,13 @@ check runs in the gate as `tests/check-savegame-tables.sh`.
    exactly as the script prints them. Skip the declaration when the
    function is already declared there. Match the declaration to the
    function's real signature.
-2. For a renamed or removed function, delete its old entries in both files.
+2. For a renamed or removed function or move, delete its old entries in both
+   files, and say so on the card: since FIX450 a save that holds a name which
+   is not in its table is refused (a `sight` is the exception), so every older
+   save with that name stops loading. Do not rename one that a save can hold:
+   the old name cannot stay in the table, on the function that replaces it,
+   because `tests/check-savegame-tables.sh` refuses a name that `src/game` no
+   longer uses.
 3. Re-run the script, then `scripts/test.sh`.
 
 `stuff/fngen/` and `stuff/mmgen/` regenerate the whole tables, but they need
