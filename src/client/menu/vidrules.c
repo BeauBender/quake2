@@ -1929,6 +1929,13 @@ VidRules_GfxValue(int p, int i, int available, int modemask)
 	{
 		return "0";
 	}
+	/* the scaler this GPU runs for the one asked (FIX439), so the renderer writes nothing back; a mask of 0 is not known */
+	if (modemask && !strcmp(r->cvar, "r_metalfx") && r->value[p])
+	{
+		static const char *const modes[] = { "0", "1", "2", "3" };
+
+		return modes[rm_fx_fallback(rm_fx_read((float)atof(r->value[p])), (unsigned)modemask)];
+	}
 	return r->value[p];
 }
 
@@ -1983,6 +1990,13 @@ VidRules_GfxPreset(int p, const char *renderer, int available, int modemask)
 		"ray traced, MetalFX temporal at 1/2",
 		"ray traced, MetalFX 3/4, MD5 models",
 	};
+	/* without the temporal scaler no preset is ray traced (VidRules_PresentationMode) and the spatial one runs */
+	static const char *spatial[2][VIDGFX_COUNT] = {
+		{ "stock lighting, MetalFX spatial at 1/2", "no ray tracing; MetalFX spatial at 1/2",
+			"no ray tracing; MetalFX spatial at 3/4" },
+		{ "stock lighting, MetalFX spatial at 1/2", "stock lighting, MetalFX spatial at 1/2",
+			"stock lighting, MetalFX spatial at 3/4" },
+	};
 
 	if (p < -1 || p > VIDGFX_CUSTOM)
 	{
@@ -2000,13 +2014,15 @@ VidRules_GfxPreset(int p, const char *renderer, int available, int modemask)
 	{
 		return (vidrule_t){ 1, "your own settings" };
 	}
+	if (modemask && !(modemask & VIDMFX_TEMPORAL))
+	{
+		return (vidrule_t){ 1, (modemask & VIDMFX_SPATIAL) ? spatial[available != 0][p] :
+			(p != VIDGFX_PERFORMANCE && !available) ? "no ray tracing, no MetalFX scaler here" :
+			"stock lighting, no MetalFX scaler here" };
+	}
 	if (p != VIDGFX_PERFORMANCE && !available)
 	{
 		return (vidrule_t){ 1, "stock lighting: no ray tracing here" };
-	}
-	if (p != VIDGFX_PERFORMANCE && modemask && !(modemask & VIDMFX_TEMPORAL))
-	{
-		return (vidrule_t){ 1, "stock lighting: no temporal scaler here" };
 	}
 	return (vidrule_t){ 1, notes[p] };
 }
