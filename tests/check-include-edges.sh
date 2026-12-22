@@ -83,6 +83,7 @@ root=${1:-.}
 #allow src/client/keybind.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/menu.c | src/client/input/header/gyro.h | the input layer's API, called by the client's frame and key code
+#allow src/client/menu/menu.c | src/client/input/header/keypreset.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
 #allow src/client/menu/menu.c | src/client/header/upscale.h | the texture upscaler's API, which the menu's progress page and options call

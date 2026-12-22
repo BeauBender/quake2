@@ -3339,10 +3339,10 @@ KeyPresetChooseFunc(void *self)
 	KeyPresetItem(&s_keypreset_apply_action, 20, "apply", KeyPresetApplyFunc);
 	KeyPresetItem(&s_keypreset_back_action, 30, "back", UpscaleBackFunc);
 	s_keypreset_back_action.generic.statusbar = "writes nothing";
-	Menu_AddItem(m, (void *)&s_keypreset_earlier_action);
-	Menu_AddItem(m, (void *)&s_keypreset_later_action);
-	Menu_AddItem(m, (void *)&s_keypreset_apply_action);
-	Menu_AddItem(m, (void *)&s_keypreset_back_action);
+	Menu_AddItem(&s_keypreset_confirm_menu, (void *)&s_keypreset_earlier_action);
+	Menu_AddItem(&s_keypreset_confirm_menu, (void *)&s_keypreset_later_action);
+	Menu_AddItem(&s_keypreset_confirm_menu, (void *)&s_keypreset_apply_action);
+	Menu_AddItem(&s_keypreset_confirm_menu, (void *)&s_keypreset_back_action);
 	KeyPreset_Reset(NULL);
 	m->draw = KeyPresetConfirm_MenuDraw;
 	m->key = Default_MenuKey;
