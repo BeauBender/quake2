@@ -61,6 +61,39 @@ it and quit. Its log, configuration and screenshot were in the home
 directory, and the listing of the data folder was the same before and
 after.
 
+## The answers, given inside the process
+
+A small library outside the repository was loaded into the built, unchanged
+bundle: `open -n --env HOME=<scratch home> --env DYLD_INSERT_LIBRARIES=<library>
+Quake2.app`. The bundle has only the linker's ad hoc signature and no hardened
+runtime, so nothing was signed again. Launch Services still started it: the
+launch date was set and `argc` was 1.
+
+- The alert was the real one. A timer in the modal run loop found its button
+  by the title and sent it `performClick:`.
+- The folder panel was not shown. `runModal` of `NSOpenPanel` was replaced and
+  returned OK or Cancel, and `URLs` the folder. SDL's code around it and the
+  engine's are the real ones.
+- The library logged the argument of `exit`. The system's own record of the
+  end (`runningboardd`, "termination reported by launchd") agrees: its last
+  number is 0 for each run below, and 256 for a control that ended with 1 (a
+  start with arguments and no data, which showed no alert).
+
+Each home directory was new, and each run ended by itself, in 8 s or less:
+
+| answers | result |
+|---|---|
+| Quit | status 0, no `datadir.path` |
+| Choose Folder..., then Cancel in the panel | status 0, no `datadir.path` |
+| Choose Folder... with a folder that has no data, then Quit | "The game data is not in '<folder>'.", a second alert with the same text, status 0, no `datadir.path` |
+| Choose Folder... with the game data | the same start reached the main menu; `datadir.path` holds the folder |
+| none: the next start in that home directory, without the library | no alert, only the game's window; "the folder chosen before", and the main menu |
+
+After the first three the home directory held what a start that is ended at its
+alert leaves: the empty `baseq2` and `baseq2/scrnshot`. For the last two it
+held an `autoexec.cfg` from the start, for a small window and for the engine's
+own screenshot of the menu; the listing of the data folder did not change.
+
 ## The file, and a server
 
 `datadir.path` lies in the home directory, beside the game directories, and
@@ -118,9 +151,10 @@ red.
 
 ## Not proved
 
-- A person's click: the alert's buttons and the panel's Open and Cancel. No
-  agent may click there. The unit tests cover what follows from each answer,
-  and the real starts cover a folder that is remembered already.
+- No person has clicked. The alert's buttons were pressed from inside the
+  process, and the system's folder panel has not been shown: how it looks,
+  and that its Open and Cancel give what the replaced `runModal` gave, is not
+  proved.
 - A folder that macOS guards (Documents, Desktop, Downloads, an external
   disk): whether the system asks for access again at the next start.
 - A home directory on an HFS+ volume, whose name comparison ignores some
