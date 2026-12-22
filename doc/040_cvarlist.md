@@ -387,7 +387,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **s_sdldriver**: Can be set to the name of a SDL audio driver. If set
   to `auto` (the default), SDL chooses the driver. If set to anything
   else the given driver is forced, regardless if supported by SDL or the
-  platform or not.
+  platform or not. A server cannot set it: a line from a server is
+  refused, since SDL's `disk` driver writes an unbounded file into the
+  working directory. The player can set it from the console or the
+  configuration file.
 
   On iOS the audio session is the ambient category, whatever the
   driver: the game follows the silent switch and mixes with the audio
@@ -669,8 +672,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   `metal`, `gl1`, `soft`. A configuration from upstream Yamagi Quake II
   may name `gl4` (OpenGL 4.6) or `vk` (Vulkan), which this fork does not
   build: no library is found and the order above is tried from `gl3`;
-  the video menu shows such a name as `[Custom]`, with the renderer's
-  settings greyed.
+  the video menu shows a name it does not know as `[Custom]`. The iOS build
+  has `metal` linked in, uses it whatever this cvar says and leaves the
+  cvar as it is. The menu's renderer settings are those of the renderer
+  that runs, not of the name in this cvar.
 
 
 ## Graphics (GL renderers only)
@@ -2553,18 +2558,27 @@ is added to the frame: in the game a ring for each stick (where a finger
 is down, the ring is under it with a knob) and the buttons; in a menu,
 the console or a chat message a d-pad, OK and Back (the d-pad buttons,
 `BTN_SOUTH` and `BTN_EAST` of the virtual gamepad) and the console
-button. A button that is held is filled. Nothing is drawn when the touch
-controls are not attached (`in_touch` was `0` at start, so changing it
-in the game changes the overlay and the touch pad only after a restart),
-or while a keyboard or a physical gamepad hides them (`in_touch`).
+button. A button that is held is filled. With `in_touch` `0` the game has
+the menu button alone. Nothing is drawn while a keyboard or a physical
+gamepad hides the controls (`in_touch`).
 
 * **in_touch**: Turns the touch controls on. Default `1` on iOS and `0`
-  elsewhere. Read at start. The controls are shown while touch is the only
-  input: a connected hardware keyboard hides them in the game, the console
+  elsewhere. It applies at once, whether the menu, the console or a loaded
+  configuration changes it. `0` lets go of every button and stick that is
+  held, and leaves only what the menus need while touch is the only input:
+  the menu button in the game, and the d-pad, OK, Back and the console
+  button in a menu, the console or a chat message, so that a person with no
+  keyboard or gamepad can turn the controls on again. While a scoreboard,
+  the help computer or the inventory is up, the menu button's first press
+  puts it away and counts as any key, which ends a deathmatch intermission
+  after its five seconds; if it is still up, the next press opens the menu.
+  A connected keyboard
+  or gamepad hides those too. With `1` the controls are shown while touch is
+  the only input: a connected hardware keyboard hides them in the game, the console
   and a chat message but not in a menu, a connected physical gamepad, which
   is used instead, hides them everywhere, and they come back when it is
-  disconnected. Hidden controls take no touch. On iOS touches are never mouse clicks while
-  it is on. Where there is no touch screen (everywhere but iOS) it does
+  disconnected. Hidden controls take no touch. On iOS touches are never mouse
+  clicks, whatever its value. Where there is no touch screen (everywhere but iOS) it does
   nothing: a `1` is said once in the console and the controls stay off.
   The "touch controls" item of the controller page shows it, greyed with
   "no touch screen" there. That page is reached by "customize gamepad" of

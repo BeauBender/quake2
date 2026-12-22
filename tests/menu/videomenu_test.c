@@ -37,6 +37,7 @@ client_static_t cls;
 viddef_t viddef;
 qboolean keydown[K_LAST];
 cvar_t *vid_fullscreen, *vid_renderer;
+char vid_loaded_renderer[32];	/* "": none is loaded, the menu takes vid_renderer */
 
 static cvar_t pool[128];
 static int writes[128];
@@ -615,6 +616,41 @@ test_old_renderer_names(void)
 			Writes("gl4_colorlight") == 0 && Writes("vk_dynamic") == 0 && Writes("r_bloom") == 0,
 			"%s: apply wrote an old renderer's cvar", names[n]);
 	}
+}
+
+/* TASK335: a static build (iOS) runs its one renderer and keeps the archived
+   vid_renderer. The items follow the renderer that runs, and apply leaves
+   vid_renderer as it was. */
+static void
+test_items_follow_the_loaded_renderer(void)
+{
+	static const char *names[] = { "vk", "gl4", "soft" };
+	static const char *items[] = { "color intensity", "overbrights", "min. light level" };
+
+	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
+	{
+		Reset();
+		snprintf(vid_loaded_renderer, sizeof(vid_loaded_renderer), "metal");
+		Open(names[n], "15");
+
+		for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++)
+		{
+			CHECK(!Greyed(items[i]), "%s, metal runs: %s is greyed", names[n], items[i]);
+		}
+
+		CHECK(!Greyed("MetalFX scaler"), "%s, metal runs: MetalFX scaler is greyed", names[n]);
+		CHECK(NumChoices(List("texture filter")) > 1, "%s, metal runs: texture filter has no choice", names[n]);
+		Apply();
+		CHECK(!strcmp(Str("vid_renderer"), names[n]), "%s: apply set vid_renderer %s", names[n],
+			Str("vid_renderer"));
+	}
+
+	/* and the other way: vid_renderer names metal, but another one runs */
+	Reset();
+	snprintf(vid_loaded_renderer, sizeof(vid_loaded_renderer), "gl1");
+	Open("metal", "15");
+	CHECK(Greyed("MetalFX scaler"), "gl1 runs: MetalFX scaler is not greyed");
+	vid_loaded_renderer[0] = '\0';
 }
 
 /* Frame generation is greyed under Metal whatever bit 16 says (the renderer
@@ -3504,6 +3540,7 @@ main(void)
 	test_scale_item_follows_the_scaler();
 	test_apply_uses_the_built_renderer();
 	test_old_renderer_names();
+	test_items_follow_the_loaded_renderer();
 	test_frame_generation_is_greyed_and_not_written();
 	test_water_hits_item();
 	test_apply_reads_r_metalfx_as_an_index();

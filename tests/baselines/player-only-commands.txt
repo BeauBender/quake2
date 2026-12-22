@@ -27,6 +27,7 @@ subcommand in_probe script
 cvar nextdemo
 cvar nextserver
 cvar vid_preset_saved
+cvar s_sdldriver
 reader src/client/cl_keyboard.c Key_PadAutoBind 1
 reader src/client/cl_keyboard.c Key_PadAutoBindPending 1
 reader src/client/cl_upscale_cmd.c CL_UpscaleTextures_f 1
