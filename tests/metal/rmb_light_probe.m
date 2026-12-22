@@ -481,7 +481,14 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 		v.rays = 1;
 		CHECK(rmb_rtao_prepare(SIDE, SIDE, div));
 		rmb_rtao_set_view(&v);
-		ready_check(rmb_rtao_set_stage(stage, stage && fx_rts && (dlight > 0)), stage);
+		{
+			const int was = refuse;
+
+			/* at scale 1 the AO follows refused shadows to compute: its own pass is never refused */
+			refuse = (fx_rts && (div == 1)) ? 0 : was;
+			ready_check(rmb_rtao_set_stage(stage, stage && fx_rts && (dlight > 0)), stage);
+			refuse = was;
+		}
 		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, SIDE, SIDE) == !!acc);
 	}
 
@@ -814,6 +821,79 @@ fallback(int k, unsigned div, const char *fail)
 	step = 0;
 }
 
+/*
+ * FIX379: the shadows and the AO together, both refused: at both divisors the
+ * view and the next are the compute path's to the byte, and it holds both.
+ */
+static void
+fallback_two(unsigned div)
+{
+	unsigned char compute[sizeof(frame)], shadows[sizeof(frame)], ao[sizeof(frame)], got[sizeof(frame)];
+	char err[256] = "";
+	int view;
+
+	what = "shadows and ao";
+	ceiling = 1;
+	step = (int)div;
+	hdr = 1;
+	CHECK(reopen(NULL, 2, err, sizeof(err)));
+	shot(0, 1, 0, div, shadows);
+	shot(1, 1, 0, div, ao);
+	fx_ao = 1;
+	shot(0, 1, 0, div, compute);
+	CHECK(memcmp(compute, shadows, sizeof(compute)));
+	CHECK(memcmp(compute, ao, sizeof(compute)));
+	CHECK(reopen("all", 2, err, sizeof(err)));
+
+	for (view = 0; view < 2; view++)
+	{
+		refuse = 1 + view;
+		fx_ao = 1;
+		shot(0, 1, 1, div, got);
+		CHECK(!memcmp(got, compute, sizeof(got)));
+		CHECK(rmb_rts_ran() == RM_RTG_STAGE_COMPUTE);
+		CHECK(rmb_rtao_ran() == RM_RTG_STAGE_COMPUTE);
+	}
+
+	printf("rmb_light_probe: fallback of two, MTL_RT_STAGE_FAIL=all, divisor %u: the shadows and the AO\n", div);
+	refuse = fx_ao = 0;
+	step = 0;
+}
+
+/*
+ * FIX379: the switch takes a name with blanks after it and nothing else:
+ * any other text refuses nothing, so the sun's pass runs.
+ */
+static void
+switch_values(void)
+{
+	const char *odd[] = { "sunny", "allx", "sun,water", "SUN", "1", " sun", "sun sun sun sun sun sun" };
+	unsigned char got[sizeof(frame)];
+	char err[256] = "";
+	size_t i;
+
+	ceiling = 1;
+	step = 1;
+	hdr = 1;
+
+	for (i = 0; i < sizeof(odd) / sizeof(odd[0]); i++)
+	{
+		what = odd[i];
+		CHECK(reopen(odd[i], 2, err, sizeof(err)));
+		shot(2, 1, 1, 1, got);
+		CHECK(rmb_rtsun_ran() == RM_RTG_STAGE_RENDER);
+	}
+
+	/* more blanks than a name is long */
+	what = "sun and many blanks";
+	CHECK(reopen("sun \t                    ", 2, err, sizeof(err)));
+	refuse = 1;
+	shot(2, 1, 1, 1, got);
+	CHECK(rmb_rtsun_ran() == RM_RTG_STAGE_COMPUTE);
+	refuse = 0;
+	step = 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -892,6 +972,10 @@ main(int argc, char **argv)
 					fallback(i, 1, fail);
 					fallback(i, 2, "all");
 				}
+
+				fallback_two(1);
+				fallback_two(2);
+				switch_values();
 			}
 			else
 			{
