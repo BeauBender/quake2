@@ -1101,7 +1101,7 @@ pyjudge() {
 		echo "py-lost(a command whose supervisor was KILLed must be untold, with its group and a message that names both)"
 	printf '%s\n' "$1" | grep -E '^py callers: sh_group stopped at start 1; record stopped at start 1; sysinfo stopped at start 1; engine_run stopped at start 1; parse_scenario stopped at start 1; run_engine stopped at start 1; probe_options stopped at start 1, ' > /dev/null ||
 		echo "py-callers(each Python caller must stop at an untold run, naming the command and its group, with no next run)"
-	printf '%s\n' "$1" | grep -E '^py table: [0-9]+ rows, both sides as the table says$' > /dev/null ||
+	printf '%s\n' "$1" | grep -E '^py table: [1-9][0-9]* rows, both sides as the table says$' > /dev/null ||
 		echo "py-table(the shell and bounded.py must give the table's answer for every row)"
 	printf '%s\n' "$1" | grep -E '^py caller TERM: status 143, finally ran, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
 		echo "py-caller-TERM(a SIGTERM to the caller must unwind through its finally blocks and stop the group, TERM first)"
