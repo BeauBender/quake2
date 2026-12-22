@@ -9,18 +9,349 @@
  * =======================================================================
  *
  * The stock game module's savegame reader (src/game/savegame/savegame.c)
- * on a save with changed bytes (FIX450): a value that is out of range is
- * refused, the game ends in the console, and the whole save loads next.
- * The module is the one that ships; the engine loads it with dlopen.
+ * on a save with changed values (FIX450). The engine loads the module that
+ * ships (TEST_GAME, from the Makefile), plays a coop game on a small map
+ * and saves it. Each case changes one value of that save: `load` refuses it
+ * with a line, the game ends in the console, and the whole save loads next
+ * in the same process. Each load runs in a forked child.
  *
  * =======================================================================
  */
 
+#include <limits.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include "test.h"
+#include "../../src/game/header/local.h"
+#include "../../src/game/savegame/savegame.h"
 
-TEST(savegame_stock_module_is_built)
+extern game_export_t *ge; /* sv_game.c */
+qboolean SV_CopySaveGame(char *src, char *dst); /* sv_save.c */
+int t272_build_map(byte *buf, const char *ents, int axis); /* test_sv_levelname.c */
+
+#define T450_RUNS 2 /* ss_game of server.h */
+
+#ifdef __APPLE__
+#define T450_LIB "game.dylib"
+#else
+#define T450_LIB "game.so"
+#endif
+
+/* a world, a player, and what the values below belong to: a team of doors,
+   a team of items, texts, a light style and monsters */
+static const char t450_ents[] =
+	"{\n\"classname\" \"worldspawn\"\n\"message\" \"t450\"\n\"nextmap\" \"t450\"\n}\n"
+	"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n"
+	"{\n\"classname\" \"func_door\"\n\"model\" \"*1\"\n\"team\" \"d\"\n\"spawnflags\" \"32\"\n}\n"
+	"{\n\"classname\" \"func_door\"\n\"model\" \"*1\"\n\"team\" \"d\"\n}\n"
+	"{\n\"classname\" \"item_health\"\n\"origin\" \"128 0 32\"\n\"team\" \"i\"\n}\n"
+	"{\n\"classname\" \"weapon_shotgun\"\n\"origin\" \"128 64 32\"\n\"team\" \"i\"\n}\n"
+	"{\n\"classname\" \"item_quad\"\n\"origin\" \"24 0 32\"\n}\n"
+	"{\n\"classname\" \"monster_soldier\"\n\"origin\" \"-256 0 32\"\n\"target\" \"p\"\n}\n"
+	"{\n\"classname\" \"monster_infantry\"\n\"origin\" \"-256 128 32\"\n\"deathtarget\" \"r\"\n}\n"
+	"{\n\"classname\" \"path_corner\"\n\"origin\" \"-512 0 32\"\n\"targetname\" \"p\"\n}\n"
+	"{\n\"classname\" \"light\"\n\"targetname\" \"l\"\n\"style\" \"33\"\n}\n"
+	"{\n\"classname\" \"trigger_always\"\n\"target\" \"l\"\n\"delay\" \"1\"\n}\n"
+	"{\n\"classname\" \"func_explosive\"\n\"model\" \"*1\"\n\"targetname\" \"r\"\n}\n"
+	"{\n\"classname\" \"target_string\"\n\"team\" \"s\"\n\"targetname\" \"c\"\n\"message\" \"12:34\"\n}\n"
+	"{\n\"classname\" \"target_character\"\n\"model\" \"*1\"\n\"team\" \"s\"\n\"count\" \"2\"\n}\n"
+	"{\n\"classname\" \"func_clock\"\n\"target\" \"c\"\n\"spawnflags\" \"1\"\n\"count\" \"60\"\n}\n"
+	"{\n\"classname\" \"misc_explobox\"\n\"origin\" \"256 0 32\"\n}\n";
+
+static const field_t t450_fields[] = {
+	#include "../../src/game/savegame/tables/entfields.h"
+};
+
+/* Runs a console line as Qcommon_Frame does: a dropped game ends the line. */
+static void
+t450_exec(const char *cmd)
 {
-	T_CHECK(access(TEST_GAME, R_OK) == 0);
+	static char line[256];
+
+	Q_strlcpy(line, cmd, sizeof(line));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cmd_ExecuteString(line);
+	}
+
+	t_rearm_abortframe();
+}
+
+/* A player joins, plays a second, dies, and plays on where they respawn. */
+static void
+t450_play(void)
+{
+	char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
+	edict_t *ent = &ge->edicts[1];
+	usercmd_t cmd = {0};
+	int i;
+
+	T_CHECK(ge->ClientConnect(ent, userinfo));
+	ge->ClientBegin(ent);
+
+	for (i = 0; i < 30; i++)
+	{
+		if (i == 10)
+		{
+			ent->health = 0;
+			ent->deadflag = DEAD_DEAD;
+		}
+
+		cmd.msec = 100;
+		cmd.buttons = (i & 1) ? BUTTON_ATTACK : 0;
+		ge->ClientThink(ent, &cmd);
+		ge->RunFrame();
+	}
+}
+
+static void
+t450_save_child(void *arg)
+{
+	Cvar_FullSet("maxclients", "2", CVAR_SERVERINFO | CVAR_LATCH);
+	Cvar_ForceSet("coop", "1");
+	Cvar_ForceSet("deathmatch", "0");
+	Cvar_ForceSet("singleplayer", "0");
+	t450_exec("map t450");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	t450_play();
+	t450_exec("save t450ok");
+	printf("t450 end\n");
+}
+
+/* `load t450bad`, then the whole save */
+static void
+t450_load_child(void *arg)
+{
+	t450_exec("load t450bad");
+	printf("t450 state %d\n", Com_ServerState());
+
+	if (Com_ServerState() == T450_RUNS)
+	{
+		t450_play();
+		printf("t450 played\n");
+	}
+
+	t450_exec("load t450ok");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	t450_play();
+	printf("t450 end\n");
+}
+
+/* The file being changed, as it is in the whole save. */
+static byte *t450_buf;
+static int t450_size;
+
+static char *
+t450_path(const char *slot, const char *file)
+{
+	return va("%s/save/%s/%s", FS_Gamedir(), slot, file);
+}
+
+static void
+t450_read(const char *file)
+{
+	FILE *f = fopen(t450_path("t450ok", file), "rb");
+
+	T_REQUIRE(f != NULL);
+	fseek(f, 0, SEEK_END);
+	t450_size = (int)ftell(f);
+	rewind(f);
+	t450_buf = realloc(t450_buf, t450_size);
+	T_REQUIRE(t450_buf && (fread(t450_buf, t450_size, 1, f) == 1));
+	fclose(f);
+}
+
+static int
+t450_int(int at)
+{
+	int v;
+
+	T_REQUIRE((at >= 0) && (at + (int)sizeof(v) <= t450_size));
+	memcpy(&v, t450_buf + at, sizeof(v));
+	return v;
+}
+
+/* Where the number of the entity after the one at `at` is in the .sav (the
+   number -1 ends the file); 0 asks for the first one, the world. */
+static int
+t450_next(int at)
+{
+	int texts = 0;
+	size_t i;
+
+	if (!at)
+	{
+		return sizeof(int) + sizeof(level_locals_t) +
+			t450_int(sizeof(int) + LLOFS(changemap));
+	}
+
+	T_REQUIRE(t450_int(at) != -1);
+
+	at += sizeof(int);
+
+	for (i = 0; i < ARRLEN(t450_fields); i++)
+	{
+		const field_t *f = &t450_fields[i];
+
+		if ((f->type == F_LSTRING) || (f->type == F_FUNCTION) || (f->type == F_MMOVE))
+		{
+			texts += t450_int(at + (int)f->ofs);
+		}
+	}
+
+	return at + sizeof(edict_t) + texts;
+}
+
+/* where the first entity that has the field, a link, an item or a text,
+   keeps it in the .sav; num gets the entity's number */
+static int
+t450_field(size_t ofs, int *num)
+{
+	int at = 0;
+
+	do
+	{
+		at = t450_next(at);
+		*num = t450_int(at);
+	}
+	while (t450_int(at + sizeof(int) + ofs) <= 0);
+
+	return at + sizeof(int) + ofs;
+}
+/* the whole save with one int of a file changed, in the slot t450bad */
+static void
+t450_change(const char *file, int at, int value)
+{
+	FILE *f;
+
+	t450_int(at);
+	T_REQUIRE(SV_CopySaveGame("t450ok", "t450bad"));
+	f = fopen(t450_path("t450bad", file), "r+b");
+	T_REQUIRE(f != NULL);
+	fseek(f, at, SEEK_SET);
+	T_CHECK(fwrite(&value, sizeof(value), 1, f) == 1);
+	fclose(f);
+}
+
+/* Loads the changed save: refused with a line about what, or, when what is
+   NULL, played as any other. The whole save then loads and plays. */
+static void
+t450_load(const char *name, int value, const char *what)
+{
+	char out[16384];
+	const int status = t_expect_exit(t450_load_child, NULL, out, sizeof(out));
+	const char *line = strstr(out, "Damaged savegame: ");
+	const qboolean ok = what ? (line && strstr(line, what)) : !line;
+
+	if ((status != 0) || !ok || !strstr(out, "t450 end") ||
+		(!what != (strstr(out, "t450 played") != NULL)))
+	{
+		t_fail(__FILE__, __LINE__, "%s %d: exit status %d, %s, %s", name, value,
+			status, line ? va("\"%.60s\"", line) : "not refused",
+			strstr(out, "t450 end") ? "the whole save loads" :
+			strstr(out, "t450 played") ? "ended after it" : "ended in it");
+	}
+}
+
+/* The map, and the save every case starts from. */
+static void
+t450_save(void)
+{
+	static byte buf[8192];
+	static char ents[4096], out[16384];
+	char text[MAX_TOKEN_CHARS], path[MAX_OSPATH];
+	int len;
+
+	/* the longest text a map can give an entity */
+	memset(text, 'x', sizeof(text) - 1);
+	text[sizeof(text) - 1] = '\0';
+	snprintf(ents, sizeof(ents), "%s{\n\"classname\" \"info_notnull\"\n\"message\" \"%s\"\n}\n",
+		t450_ents, text);
+	len = t272_build_map(buf, ents, 2);
+	T_REQUIRE(len <= (int)sizeof(buf));
+	t_write_file("data/baseq2/maps/t450.bsp", buf, len);
+
+	T_REQUIRE(realpath(TEST_GAME, path) != NULL);
+	unlink(va("%s/%s", FS_Gamedir(), T450_LIB));
+	T_REQUIRE(symlink(path, va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+	T_EQ_INT(t_expect_exit(t450_save_child, NULL, out, sizeof(out)), 0);
+	T_REQUIRE(strstr(out, "t450 end") != NULL);
+}
+
+#define T450_CLIENT(field) ((int)(sizeof(savegameHeader_t) + sizeof(game_locals_t) + CLOFS(field)))
+
+/* Each value of the two files that is a length, a count or an index, out of
+   its range. */
+TEST(savegame_changed_value_refused)
+{
+	static const struct
+	{
+		const char *name;
+		int at;
+		int value;
+		const char *what; /* NULL: loads, and is not used */
+	} clients[] = {
+		{"pers.weapon", T450_CLIENT(pers.weapon), 1000, "pers.weapon"},
+		{"pers.weapon", T450_CLIENT(pers.weapon), -2, "pers.weapon"},
+		{"selected_item", T450_CLIENT(pers.selected_item), 1000, "selected item"},
+		{"selected_item", T450_CLIENT(pers.selected_item), -2, "selected item"},
+		{"coop selected_item", T450_CLIENT(resp.coop_respawn.selected_item), 1000, "selected item"},
+		{"coop selected_item", T450_CLIENT(resp.coop_respawn.selected_item), -2, "selected item"},
+		{"selected_item", T450_CLIENT(pers.selected_item), -1, NULL},
+		{"coop weapon", T450_CLIENT(resp.coop_respawn.weapon), -1, NULL},
+		{"chase_target", T450_CLIENT(chase_target), 0x1000, NULL},
+	};
+	const int lvl = sizeof(int);
+	int i, at, num, first, second;
+
+	t450_save();
+	t450_read("game.ssv");
+
+	for (i = 0; i < (int)ARRLEN(clients); i++)
+	{
+		t450_change("game.ssv", clients[i].at, clients[i].value);
+		t450_load(clients[i].name, clients[i].value, clients[i].what);
+	}
+
+	t450_read("t450.sav");
+
+#define SAV(name, at, value, what) \
+	do { t450_change("t450.sav", (at), (value)); \
+		t450_load((name), (value), (what)); } while (0)
+
+	SAV("level text", lvl + LLOFS(changemap), INT_MAX, "text length");
+	SAV("level text", lvl + LLOFS(changemap), -1, "text length");
+	SAV("sight_client", lvl + LLOFS(sight_client), 0, "sight_client");
+	SAV("sight_client", lvl + LLOFS(sight_client), 3, "sight_client");
+	SAV("sight_client", lvl + LLOFS(sight_client), -1, NULL);
+	SAV("sound_entity", lvl + LLOFS(sound_entity), 1024, "sound_entity");
+	SAV("body_que", lvl + LLOFS(body_que), -1, "body queue");
+	SAV("body_que", lvl + LLOFS(body_que), 8, "body queue");
+	SAV("body_que", lvl + LLOFS(body_que), 7, NULL);
+
+	at = t450_field(FOFS(message), &num);
+	SAV("text", at, INT_MAX, "text length");
+	SAV("text", at, MAX_TOKEN_CHARS + 1, "text length");
+	at = t450_field(FOFS(think), &num);
+	SAV("function", at, 128, "name length");
+	at = t450_field(FOFS(teammaster), &num);
+	SAV("link", at, 1024, "teammaster");
+	SAV("link", at, -2, "teammaster");
+	at = t450_field(FOFS(item), &num);
+	SAV("item", at, 1000, "item");
+	SAV("item", at, -2, "item");
+	at = t450_field(FOFS(teamchain), &num);
+	SAV("ring of a team", at, num, "teamchain");
+	at = t450_field(FOFS(chain), &num);
+	SAV("ring of items", at, num, "chain");
+
+	first = t450_next(0);
+	second = t450_next(first);
+	SAV("no world", first, -1, "entity number");
+	SAV("no world", first, 1, "entity number");
+	SAV("an entity twice", t450_next(second), t450_int(second), "entity number");
+	SAV("entity number", second, 1024, "entity number");
+#undef SAV
 }

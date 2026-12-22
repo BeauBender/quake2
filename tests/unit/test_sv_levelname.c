@@ -151,9 +151,13 @@ sd_run(void (*fn)(void *), void *arg, char *out, size_t n)
 #define T272_ENTS "{\n\"classname\" \"worldspawn\"\n}\n"
 
 /* The smallest loadable map (as in test_cl_demoprep.c), built into buf
-   (4096 bytes); returns its size. */
-static int
-t272_build_map(byte *buf)
+   (4096 bytes, of which the map without ents takes under 1024); returns its
+   size. It is open where the axis is positive and solid elsewhere.
+   test_savegame.c builds its map here too. */
+int t272_build_map(byte *buf, const char *ents, int axis);
+
+int
+t272_build_map(byte *buf, const char *ents, int axis)
 {
 	dheader_t *h = (dheader_t *)buf;
 	dplane_t plane;
@@ -178,8 +182,8 @@ t272_build_map(byte *buf)
 	memset(&side, 0, sizeof(side));
 	memset(&area, 0, sizeof(area));
 
-	plane.normal[0] = 1;
-	plane.type = PLANE_X;
+	plane.normal[axis] = 1;
+	plane.type = axis;
 	node.children[0] = -2;
 	node.children[1] = -1;
 	Q_strlcpy(tex.texture, "e1u1/floor1_1", sizeof(tex.texture));
@@ -208,7 +212,7 @@ t272_build_map(byte *buf)
 		ofs += ((LEN) + 3) & ~3; \
 	} while (0)
 
-	LUMP(LUMP_ENTITIES, T272_ENTS, (int)strlen(T272_ENTS) + 1);
+	LUMP(LUMP_ENTITIES, ents, (int)strlen(ents) + 1);
 	LUMP(LUMP_PLANES, &plane, (int)sizeof(plane));
 	LUMP(LUMP_NODES, &node, (int)sizeof(node));
 	LUMP(LUMP_TEXINFO, &tex, (int)sizeof(tex));
@@ -230,7 +234,7 @@ t272_write_map(const char *rel)
 {
 	static byte buf[4096];
 	char path[MAX_OSPATH];
-	int len = t272_build_map(buf);
+	int len = t272_build_map(buf, T272_ENTS, 0);
 
 	snprintf(path, sizeof(path), "data/baseq2/%s", rel);
 	t_write_file(path, buf, len);
@@ -344,7 +348,7 @@ static void
 t272_write_pak(const char *rel, const char *name)
 {
 	static byte buf[12 + 4096 + 64];
-	int len = t272_build_map(buf + 12);
+	int len = t272_build_map(buf + 12, T272_ENTS, 0);
 	byte *d = buf + 12 + len;
 	char path[MAX_OSPATH];
 	int v[3], i;
