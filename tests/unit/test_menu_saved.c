@@ -327,15 +327,48 @@ tm_reset(const char *renderer, const char *hdr)
 	Cvar_Set("vid_preset_saved", "");
 }
 
+/* value into name as the text of the game that runs here writes it (FIX455), whatever it held */
+static void
+tm_game(const char *name, const char *value)
+{
+	tm_line(false, va("set %s \"%s0\"\n", name, value));
+	Cbuf_AddGameText(va("set %s \"%s\"\n", name, value));
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString(name), value);
+	T_EQ_INT(Cvar_ServerWrote(name), TEXT_GAME);
+}
+
 /*
- * A key as sdl3.c sends it: through the input gate, in no line, or, with tm_loading, while a server's line runs
- * (FIX457). K_ESCAPE leaves one page.
+ * A key as sdl3.c sends it: through the input gate, in no line, or, with tm_loading, while a line of the game that
+ * runs here (TEXT_GAME) or of another server's (TEXT_SERVER) runs (FIX457). K_ESCAPE leaves one page.
  */
-static qboolean tm_loading;
+static int tm_loading;
 static int tm_now;
 
-static void tm_KeyNow_f(void) { IN_KeyEvent(tm_now, true, true); }
+static void
+tm_KeyNow_f(void)
+{
+	T_EQ_INT(Cbuf_ExecutingServerText(), tm_loading);
+	IN_KeyEvent(tm_now, true, true);
+	T_EQ_INT(Cbuf_ExecutingServerText(), tm_loading);   /* the line goes on as whose it was */
+}
+
 static void tm_Off_f(void) { M_ForceMenuOff(); }
+
+/* cmd now, in a line of owner's, and nothing of what waits in the buffer: a line of an rcon's is the running game's,
+   and one that takes a value of another server's is that server's */
+static void
+tm_line_now(int owner, const char *cmd)
+{
+	if (owner == TEXT_GAME)
+	{
+		Cmd_ExecuteServerString(va("%s", cmd));
+	}
+	else
+	{
+		Cmd_ExecuteString(va("%s $t_tm_other", cmd));
+	}
+}
 
 static void
 tm_key(int key)
@@ -345,7 +378,7 @@ tm_key(int key)
 
 	if (tm_loading)
 	{
-		Cmd_ExecuteServerString("t_tm_key");
+		tm_line_now(tm_loading, "t_tm_key");
 	}
 	else
 	{
@@ -605,7 +638,8 @@ tm_setup(void)
 	vid_fullscreen = Cvar_Get("vid_fullscreen", "1", CVAR_ARCHIVE);
 	maplist.data = maps;
 	maplist.num = 1;
-	tm_loading = false;
+	tm_loading = TEXT_PLAYER;
+	tm_server("t_tm_other", "1");
 
 	Cmd_AddCommand("t_tm_key", tm_KeyNow_f);
 	Cmd_AddCommand("t_tm_off", tm_Off_f);
@@ -617,7 +651,7 @@ tm_teardown(void)
 	maplist.data = NULL;
 	maplist.num = 0;
 	vid_loaded_renderer[0] = '\0';
-	tm_loading = false;
+	tm_loading = TEXT_PLAYER;
 
 	for (int i = 0; i < tm_ncvars; i++)
 	{
@@ -661,7 +695,7 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 		const char *renderer = tm_runs[(n / 2) % ARRLEN(tm_runs)].renderer, *hdr = tm_runs[(n / 2) % ARRLEN(tm_runs)].hdr;
 		int items = 1;
 
-		tm_loading = n % 2;
+		tm_loading = (n % 2) ? TEXT_SERVER : TEXT_PLAYER;
 
 		if (!p->video && (n / 2) % ARRLEN(tm_runs))
 		{
@@ -856,6 +890,7 @@ TEST(menu_text_over_a_servers)
 		{"t_tm_ke", "y", "t_tm_key", false},     /* a command by the last key */
 		{"t_tm_alias a", "b", "t_tm_alias ab", false},
 		{"rate 1", "0", "rate 10", false},
+		{"map a", "b", "map ab", false},         /* a command of Cmd_AddLocalCommand (FIX455) */
 		{"a;b", "c", "a;bc", false},
 		{"a rate", "x", "a ratex", true},
 		{"$rate", "\b\b\b\b\b$x", "$x", true},   /* emptied: the player typed it all */
@@ -889,7 +924,7 @@ TEST(menu_text_over_a_servers)
 		if (i % 3 == 2)
 		{
 			/* a server's line closes the menu */
-			Cmd_ExecuteServerString("t_tm_off");
+			tm_line_now(TEXT_SERVER, "t_tm_off");
 		}
 
 		tm_leave(p, false);
@@ -908,6 +943,90 @@ TEST(menu_text_over_a_servers)
 	}
 
 	tm_line(false, "unalias t_tm_alias\n");
+	tm_teardown();
+}
+
+/*
+ * A value of the game that runs here is a server's for every item: it is not saved, and what the player makes of it is,
+ * by the rules above. Left alone it stays that game's. A text that is not the player's in full is put back as another
+ * server's, the owner that may do less (FIX455).
+ */
+TEST(menu_over_the_running_games_values)
+{
+	static const struct { int page; const char *item, *cvar, *game; int key; const char *saved; int owner; } rows[] = {
+		{0, "mouse speed", "sensitivity", "5", K_RIGHTARROW, "5.500000", TEXT_PLAYER},
+		{3, "yaw sensitivity", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000", TEXT_PLAYER},
+		{0, "invert mouse", "m_pitch", "5000", K_RIGHTARROW, "-1", TEXT_PLAYER},
+		{8, "vertical sync", "r_vsync", "1", K_LEFTARROW, "0", TEXT_PLAYER},
+		{8, "vertical sync", "r_anisotropic", "5", K_LEFTARROW, NULL, TEXT_GAME},   /* rounded by "apply" */
+		{4, NULL, "name", "abc", 'd', "abcd", TEXT_PLAYER},
+		{4, NULL, "name", "map a", 'b', NULL, TEXT_SERVER},
+		{4, NULL, "name", "map a", 0, NULL, TEXT_GAME},
+		{4, NULL, "skin", "male/major", 0, NULL, TEXT_GAME},
+		{4, NULL, "skin", "nobody/nothing", 0, NULL, TEXT_SERVER},   /* the page shows another one */
+	};
+
+	tm_setup();
+
+	for (size_t i = 0; i < ARRLEN(rows) * 3; i++)
+	{
+		const int n = i / 3;
+		const tm_page_t *p = &tm_pages[rows[n].page];
+		const char *saved;
+
+		tm_reset("gl1", "0");
+		tm_game(rows[n].cvar, rows[n].game);
+		tm_loading = i % 3;   /* TEXT_PLAYER, _GAME, _SERVER */
+		T_REQUIRE(tm_open(p));
+
+		if (rows[n].item)
+		{
+			T_REQUIRE(tm_goto(rows[n].item));
+		}
+		else
+		{
+			M_GetActiveMenu()->cursor = 0;
+		}
+
+		if (rows[n].key)
+		{
+			tm_key(rows[n].key);
+		}
+
+		tm_leave(p, true);
+		saved = tm_saved(rows[n].cvar, true);
+
+		if ((saved != NULL) != (rows[n].saved != NULL) || (saved && strcmp(saved, rows[n].saved)) ||
+			Cvar_ServerWrote(rows[n].cvar) != rows[n].owner)
+		{
+			t_fail(__FILE__, __LINE__, "%s \"%s\" of the running game's, key %d in a line of %d: config.cfg has \"%s\", "
+				"owner %d", rows[n].cvar, rows[n].game, rows[n].key, tm_loading, saved ? saved : "(no line)",
+				Cvar_ServerWrote(rows[n].cvar));
+		}
+	}
+
+	tm_teardown();
+}
+
+/* the line of a menu that starts a level is the player's, whoever's line runs when the key is read: map, a command of
+   Cmd_AddLocalCommand, says that there is no such level here (FIX455, FIX457) */
+TEST(menu_starts_a_level_during_a_servers_line)
+{
+	tm_setup();
+
+	for (int owner = TEXT_PLAYER; owner <= TEXT_SERVER; owner++)
+	{
+		tm_reset("gl1", "0");
+		T_REQUIRE(tm_open(&tm_pages[7]) && tm_goto(" begin"));
+		tm_loading = owner;
+		t_console_reset();
+		tm_key(K_ENTER);
+		Cbuf_Execute();
+		T_CONSOLE_HAS("Can't find maps/base1.bsp");
+		T_CHECK(!strstr(t_console(), "refused"));
+		T_EQ_INT(m_menudepth, 0);
+	}
+
 	tm_teardown();
 }
 

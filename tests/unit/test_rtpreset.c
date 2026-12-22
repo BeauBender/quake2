@@ -374,8 +374,10 @@ TEST(rtpreset_publish_set_writes_no_tuning_cvar)
 }
 
 /* FIX454: a value that a server wrote into a row's cvar is not on the B side, which is a cvar with no server's
-   mark: neither of a preset without a line for it nor of a published set. The row has its default there. */
-TEST(rtpreset_b_side_holds_no_servers_value)
+   mark: neither of a preset without a line for it nor of a published set. The row has its default there. So it is for
+   a value of the game that runs here (FIX455): add queues the text of one or the other. */
+static void
+BSideWithout(void (*add)(const char *text))
 {
 	static const char *const names[] = { "r_metalfx_scale" };
 	static const char *const vals[] = { "0.5" };
@@ -385,7 +387,7 @@ TEST(rtpreset_b_side_holds_no_servers_value)
 	Cvar_Get("r_rt_ab", "", 0);
 	Cbuf_AddText("set r_rt_ao 1\nset r_rt_ao_range 512\n");
 	Cbuf_Execute();
-	Cbuf_AddServerText("set r_rt_ao_range 0.777\n");
+	add("set r_rt_ao_range 0.777\n");
 	Cbuf_Execute();
 	RTP_REQUIRE(Cvar_ServerWrote("r_rt_ao_range") && !Cvar_ServerWrote("r_rt_ao"));
 
@@ -411,6 +413,12 @@ TEST(rtpreset_b_side_holds_no_servers_value)
 	Cbuf_AddText("set r_rt_ao_range 512\n");
 	Cbuf_Execute();
 	Restore();
+}
+
+TEST(rtpreset_b_side_holds_no_servers_value)
+{
+	BSideWithout(Cbuf_AddServerText);
+	BSideWithout(Cbuf_AddGameText);
 }
 
 /* TASK203: a given set saved as a preset, through rt_preset save's name check */

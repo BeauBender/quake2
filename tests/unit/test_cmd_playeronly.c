@@ -2079,4 +2079,12 @@ TEST(cmd_text_with_a_player_only_name_is_not_plain)
 	Cmd_AddCommand("t_pos_later", T_Stand_f);
 	Cmd_RemoveCommand("t_pos_later");
 	T_CHECK(Cmd_TextIsPlain("t_pos_later deny"));
+
+	/* nor is one with a command that the game here may use too (FIX455) */
+	T_CHECK(Cmd_TextIsPlain("t_pos_local 1"));
+	Cmd_AddLocalCommand("t_pos_local", T_Stand_f, "t_refused\n");
+	T_CHECK(!Cmd_TextIsPlain("t_pos_local 1"));
+	T_CHECK(!Cmd_TextIsPlain(" T_POS_LOCAL"));
+	T_CHECK(Cmd_TextIsPlain("a t_pos_local"));
+	Cmd_RemoveCommand("t_pos_local");
 }

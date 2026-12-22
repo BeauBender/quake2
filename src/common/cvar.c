@@ -1151,7 +1151,8 @@ Cvar_SetByServer(const char *var_name, const char *value)
  * writes back. by_server is what Cvar_ServerWrote said of the cvar when it
  * was read, and alone says whose the value is now, whatever line runs and
  * whoever has written the cvar since (FIX454). As with a line, a write that
- * changes nothing changes no owner.
+ * changes nothing changes no owner. One that changes a value of the game that
+ * runs here makes it another server's, the owner that may do less (FIX455).
  */
 void
 Cvar_SetBack(const char *var_name, const char *value, qboolean by_server)

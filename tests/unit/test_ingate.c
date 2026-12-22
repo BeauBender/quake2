@@ -296,8 +296,8 @@ TEST(ingate_a_key_during_a_servers_line_is_the_players)
 		ig_line(true, "t_ig_load\n");
 		T_EQ_INT(ig_ran, 1);
 
-		/* the rest of the line that loads is the server's still */
-		T_CHECK(Cvar_ServerWrote("t_ig_after"));
+		/* the rest of the line that loads is that server's still */
+		T_EQ_INT(Cvar_ServerWrote("t_ig_after"), TEXT_SERVER);
 
 		/* a line typed at the console */
 		ig_setup();

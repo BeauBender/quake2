@@ -296,11 +296,14 @@ Cbuf_ResetSource(void)
  * What the player does with a key is the player's, whatever line runs
  * then: the client reads the keyboard inside a server's "precache"
  * (CL_RegisterSounds), and a key runs in no line of anyone's (FIX457).
- * The text of a binding that a server wrote is queued as the server's
- * still (Key_AddBindingText). Between the two calls no line runs, so a
- * cvar that a menu only carries along keeps its owner (Cvar_NoteWriter).
- * The line that runs has its own source back after Cbuf_EndKey. An error
- * in between ends that line too, and Cbuf_ResetSource has set both.
+ * The text of a binding that a server wrote is queued as that server's
+ * still (Key_AddBindingText): what the game that runs here bound may start
+ * a level also while another server's line runs, and what another server
+ * bound may not, whoever's line it is (FIX455). Between the two calls no
+ * line runs, so a cvar that a menu only carries along keeps its owner
+ * (Cvar_NoteWriter). The line that runs has its own source back after
+ * Cbuf_EndKey, the very CBUF_* it had. An error in between ends that line
+ * too, and Cbuf_ResetSource has set both.
  */
 cbufline_t
 Cbuf_BeginKey(void)
@@ -1384,9 +1387,10 @@ Cmd_NameIsWord(const char *name)
 
 /* True if text does nothing in a line that holds it, and nothing as a line of
    its own: no '$', no ';', quote or control character, and its first word is
-   the name of no command, alias or cvar, nor one that only the player may use
-   and that comes later: a map registers nextserver. The words end where they
-   end for COM_Parse (FIX443). */
+   the name of no command, alias or cvar, nor one that a server's line may not
+   use and that comes later: a map registers nextserver. A command of
+   Cmd_AddLocalCommand is one, whoever may use it (FIX455). The words end where
+   they end for COM_Parse (FIX443). */
 qboolean
 Cmd_TextIsPlain(const char *text)
 {
