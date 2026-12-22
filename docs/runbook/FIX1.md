@@ -1,96 +1,141 @@
-# FIX1: a truncated download header drops, save names are an allowlist
+# FIX1: a cut-off download answer ends the connection, and save names follow one rule
 
-Two weaknesses next to the TASK1 fixes: `CL_ParseDownload`
-(`src/client/cl_download.c`) honoured a "file not found" that was really a
-truncated message, and `SV_Savegame_f` / `SV_Loadgame_f`
-(`src/server/sv_save.c`) checked the save name against a denylist.
+Card #40. Two weaknesses beside the fixes of TASK1: `CL_ParseDownload`
+(`src/client/cl_download.c`) took a cut-off message for an answer, and
+`SV_Savegame_f` and `SV_Loadgame_f` (`src/server/sv_save.c`) checked the name of
+a save against a list of what is forbidden.
 
-## Trace before the fix
+## A download answer that is cut off
 
-### A `svc_download` truncated after the opcode
+An `svc_download` has a header of 3 bytes, the size and the percentage. A
+message can end after 0, 1 or 2 of them. The trace on
+[FIX267](FIX267.md)'s head, for a precache with a file open:
 
-`CL_ParseServerMessage` (`src/client/cl_parse.c`) checks
-`net_message.readcount > net_message.cursize` at the top of its loop, reads
-the opcode with `MSG_ReadByte` and calls `CL_ParseDownload` for
-`svc_download`. With 0 bytes left after the opcode (`readcount == cursize`):
+1. `CL_ParseServerMessage` (`src/client/cl_parse.c:1465`) looks for the end of
+   the message before it reads the opcode, and calls `CL_ParseDownload`.
+2. `MSG_ReadShort` returns -1 past the end and moves `readcount` on by 2 all the
+   same (`src/common/movemsg.c:1027`); `MSG_ReadByte` does so by 1. So
+   `readcount` is behind `cursize` in all three cases.
+3. `CL_DownloadAnswered` marked the request as answered and sent a held
+   `configstrings`.
+4. The size -1 means "the server does not have this file": the open file was
+   closed, `precache_check` went on, and the next file was asked for. With 2
+   bytes and another size, the chunk check ended the connection, after step 3.
+5. Only then did the loop's own look at the end of the message end the
+   connection.
 
-1. `size = MSG_ReadShort(&net_message)`: `readcount + 2 > cursize`, so it
-   returns -1 and still adds 2 to `readcount` (`src/common/movemsg.c`).
-2. `percent = MSG_ReadByte(&net_message)`: returns -1, adds 1.
-   `readcount` is now `cursize + 3`.
-3. `size == -1` is taken as "the server does not have this file": it prints
-   `Server does not have this file.`, closes `cls.download` if a resume was
-   open, then either sets the static `second_try` or, if it was already set,
-   advances `precache_check`, sets `dont_restart_texture_stage` and clears
-   `second_try`.
-4. `CL_RequestNextDownload()`: when `cls.state == ca_connected` it walks the
-   precache list from the (possibly advanced) `precache_check` and may queue a
-   new `download` string command in `cls.netchan.message`.
-5. Back in the parse loop, the top-of-loop test sees `readcount > cursize` and
-   drops with `CL_ParseServerMessage: Bad server message`, after the state
-   above was already changed.
+Now `CL_ParseDownload` looks at `readcount` right after it has read the header,
+**in front of `CL_DownloadAnswered`**, and ends in `Com_Error(ERR_DROP, ...)`. A
+message that is cut off is no answer: the request stays out, the file stays open
+and `precache_check` stays where it is until `CL_Drop` disconnects
+(`src/client/cl_network.c:160`). `CL_Disconnect` closes the file and keeps the
+half, and the next connection starts with nothing out (`CL_DownloadConnected`).
+All that is the way of any other `ERR_DROP`.
 
-With 1 byte left (`readcount == cursize - 1`) the short read fails the same
-way (`readcount + 2 > cursize`), `readcount` ends at `cursize + 2`, and steps
-3 to 5 are identical. A header with the short but no percent byte (2 bytes
-left, the short being -1) also ends past the end and took the same path.
+## The names of a save
 
-### `save ""`, `save .`, `load ""`, `load .`
+`""` and `.` passed the old check (`..`, `/` and `\` were refused), and both are
+`save/` itself. `save ""` deleted the savegame files in `save/` and wrote the new
+ones there. `load` also said `Loading game...` before it refused a name.
 
-`Cmd_TokenizeString` keeps `""` as an empty argument, so `Cmd_Argc() == 2`
-with `Cmd_Argv(1)` equal to `""`.
+There are two rules now, both in front of the first message:
 
-- `save ""` (in a single-player game, alive): the name passed the denylist
-  (`..`, `/`, `\`), so it printed `Saving game...`, wrote the level and
-  server files into `save/current`, then `SV_CopySaveGame("current", "")`.
-  `SV_WipeSavegame("")` removed `save//server.ssv`, `save//game.ssv` and every
-  `*.sav` and `*.sv2` in `save/` itself, and the copy wrote them there:
-  the save directory itself was used as a slot.
-- `save .`: the same, through `save/./`, which is `save/`.
-- `load ""`: printed `Loading game...` first, passed the denylist, opened
-  `save//server.ssv`; if a `save ""` had left one there, it copied `save/`
-  into `save/current` and loaded it, otherwise `No such savegame`.
-- `load .`: the same, through `save/./`.
+- **`save`** takes letters, digits, `_` and `-`, at least one and fewer than
+  `MAX_QPATH` (64) of them (`SV_SaveNameValid`).
+- **`load`** takes what the old rule took, without `""` and `.`
+  (`SV_LoadNameValid`). `save "before boss"` worked in every earlier version, and
+  with one rule for both commands that save could never be loaded again. The
+  name stays one directory below `save/`: it has no `/`, no `\` and no `..`.
 
-The load path also printed `Loading game...` before `Bad savedir.`, while the
-save path printed its rejection before `Saving game...`.
+`load` has no bound of its own: a directory's name has 255 bytes at most, a longer
+one is `No such savegame`.
 
-## The change
+### Who hands over a name
 
-- `CL_ParseDownload` tests `net_message.readcount > net_message.cursize`
-  after reading the size and the percent, before it looks at the -1
-  sentinel, and drops with `Com_Error(ERR_DROP, ...)` as the parse loop's own
-  check does. `precache_check`, `second_try` and `cls.download` are untouched
-  and no new request is made.
-- `SV_SaveNameValid` (`src/server/sv_save.c`, declared in
-  `src/server/header/server.h`) is the allowlist: non-empty, only
-  `[A-Za-z0-9_-]`, shorter than `MAX_QPATH`. `SV_Savegame_f` and
-  `SV_Loadgame_f` both use it and print `Bad savedir.` on a refusal; load now
-  prints it before `Loading game...`, the order save uses.
+| Who | Names | `save` | `load` |
+| --- | --- | --- | --- |
+| the load menu (`src/client/menu/menu.c:4433`, `:4437`) | `quick`, `save0` to `save55` (4 pages of 14) | | taken |
+| the save menu (`menu.c:4615`) | `save1` to `save55`; a pop-up answers for the other two | taken | |
+| what the menus show (`SV_SaveSlotState`, `menu.c:4359`, `:4385`) | the same | reads the slot, asks neither rule | |
+| quick save and quick load (`stuff/yq2.cfg:59`) | `quick` | taken | taken |
+| a level change (`SV_GameMap_f`, `src/server/sv_cmd.c:288`) | `current`, `save0` | `SV_CopySaveGame` itself, no rule asked | |
+| the autosave | it is the row above: `save0`; there is no slot `autosave` | | taken |
+| `current` | itself | refused by a line of its own, as before | taken |
+| the iOS client | no caller of its own: the menus and the bindings above | | |
+| the game module (`gi.AddCommandString`) | none in the stock game, which opens the load menu (`src/game/player/client.c:1419`) | | |
+| the console, a binding, an alias, a config | any; the typed console has ` ` to `~` only (`src/client/input/sdl3.c:1512`) | the new rule | the old names |
+| `+load` on the command line | any without a space, see below | the new rule | the old names |
+| the text of a server, or of a demo (`src/client/cl_parse.c:1539`) | any | the new rule, and only while this process runs the game (`sv_save.c:671`) | the old names |
 
-## Proof
+The last row is as the card says it: `src/server/sv_cmd.c:807` registers both
+with `Cmd_AddCommand`, and `tests/baselines/player-only-commands.txt` lists both
+as `open`. FIX461, on a later lane, changes where a line of the command buffer
+ends, not who may run these two.
 
-Red, `make test TEST_ARGS="download_truncated_header savename_allowlist
-loadgame_refuses_before_loading loadgame_savedir download_chunk_size"` with
-the tests committed and `SV_SaveNameValid` still holding the denylist:
+The buffers on the way: a token has 1023 bytes at most (`COM_Parse`), and each
+path in `sv_save.c` is built in `MAX_OSPATH`, 4096. A name of 255 bytes, the
+longest a directory can have, comes through whole (`savegame_old_name`).
+
+### What happens to a name before the rule
+
+None of this is new, and none of it is changed here:
+
+- **Without quotes a name ends at the first space, and at the first byte that is
+  not ASCII** (`COM_Parse` reads a signed character): `save café` writes `caf`,
+  and `load café` finds it.
+- **`+load "before boss"`** on the command line loses its quotes
+  (`Cbuf_AddLateCommands`, `src/common/cmdparser.c:501`) and gives the usage
+  line. In the console it loads.
+- **`save Current`** on a volume that ignores case says `Done.`, but there is no
+  save of that name: it is `save/current`, which the next level or the next `load`
+  writes over ([FIX271](FIX271.md) made the copy do nothing for one and the same
+  slot). The rule takes the name, since it is letters only.
+
+### What a player notices
+
+A new save cannot have a space, a `.` or an accent in its name, so a save of such
+a name cannot be written over: it loads, and goes on under a new name.
+[FIX264](FIX264.md) had kept `save a.b`; a slot of that name loads as before.
+
+## Tests
+
+`download_cut_header` (`tests/unit/test_download_dirs.c`) runs a real precache with
+a file open and a held `configstrings`, cuts the header after 0, 1 and 2 bytes, and
+compares all of `cls` and `cl` and the stage. `savegame_new_name` and
+`savegame_old_name` (`tests/unit/test_savegame.c`) save and load in the stock game
+on a small map. `loadgame_savedir` (`test_download.c`) has the names that `load`
+refuses, `dotdir_save` (`test_mkdir_nonfatal.c`) a slot with a `.`, also from a
+server's text.
+
+Red on FIX267's head, with these tests (cut; the first line has the size -1 and 0
+bytes, and it is the same for 1 and 2):
 
 ```
-FAIL download_truncated_header (tests/unit/test_download.c:451): expected Com_Error(ERR_DROP) from CL_ParseDownload()
-FAIL download_truncated_header (tests/unit/test_download.c:455): a 2-byte header was taken as "not found":
-FAIL download_truncated_header (tests/unit/test_download.c:459): precache_check == 7: got 8, want 7
-not ok download_truncated_header
-FAIL loadgame_refuses_before_loading (tests/unit/test_download.c:765): console lacks "Bad savedir."; it was:
-Loading game...
-FAIL loadgame_refuses_before_loading (tests/unit/test_download.c:770): load "" went past the name check:
-not ok loadgame_refuses_before_loading
-FAIL savename_allowlist (tests/unit/test_download.c:730): save name "" accepted
-FAIL savename_allowlist (tests/unit/test_download.c:730): save name "." accepted
-FAIL savename_allowlist (tests/unit/test_download.c:730): save name "a b" accepted
-FAIL savename_allowlist (tests/unit/test_download.c:730): save name "a.b" accepted
-FAIL savename_allowlist (tests/unit/test_download.c:745): check failed: !SV_SaveNameValid(longname)
-not ok savename_allowlist
-yq2test: 5 tests, 3 failed
+FAIL download_cut_header: size -1, 0 of 3 bytes: the request is out, the file closed, precache_check 291, was 290, sent "configstrings 7 0|download sound/f267/b.wav|"
+FAIL download_cut_header: size 3, 2 of 3 bytes: the request is answered, the file open, precache_check 290, was 290, sent "configstrings 7 0|"
+FAIL loadgame_savedir: load "" is not refused by its name:
+FAIL dotdir_save: child lacks "Bad savedir."; it said:
+FAIL savegame_new_name: save "": written
+FAIL savegame_new_name: save "t1 b": written
 ```
 
-Green, the same command after the fix: `yq2test: 5 tests, 0 failed`; the
-whole suite, `make test`: `yq2test: 651 tests, 0 failed`.
+`savegame_old_name` is green there, since `load` took those names. It is red on the
+first version of this card, merged into the same head, which had one rule for both
+commands and its check behind `CL_DownloadAnswered`:
+
+```
+FAIL savegame_old_name: load "before boss": no game
+FAIL dotdir_save: child lacks "dotdir: the load ends the running game"; it said:
+FAIL download_cut_header: size -1, 0 of 3 bytes: the request is answered, the file open, precache_check 290, was 290, sent "configstrings 7 0|"
+```
+
+Each of these changes, made alone in a copy, is caught:
+
+| Changed | Caught by |
+| --- | --- |
+| the check of the header taken out; behind `CL_DownloadAnswered`; behind the look at -1; before the percentage is read (four) | `download_cut_header` |
+| its `>` as `>=` | `download_chunk_size` and eleven more |
+| `load` takes `""`, `.`, `..`, `/` or `\` (five); says `Loading game...` first; goes on after the refusal | `loadgame_savedir` |
+| `load` with the rule of `save` | `savegame_old_name`, `dotdir_save` |
+| `save` with the rule of `load`; goes on after the refusal; takes a `.` (three) | `savegame_new_name`, `dotdir_save` |
+| `save` takes `""`, a space, 64 letters or any number (four); refuses 63 letters, `_` or `-` (three); each of the six ends of the ranges one further in, and one further out (twelve) | `savegame_new_name` |
