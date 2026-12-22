@@ -491,9 +491,11 @@ take the picture away (slice E, "Found first").
 
 ### Tests
 
-`make test TEST_ARGS=gfxleave` (8 tests, `tests/unit/test_gfx_saved.c`), red on slice E's code, and the real pages in
-`test_video_left`, `test_video_question` and `test_video_question_no_room` (`tests/menu/menukey_test.c`). Each fault was
-put in and is caught:
+`make test TEST_ARGS=gfxleave` (8 tests, `tests/unit/test_gfx_saved.c`), and the real pages in `test_video_left`,
+`test_video_question` and `test_video_question_no_room` (`tests/menu/menukey_test.c`). Run one by one on slice E's code,
+five are red. `back_is_no_change`, `a_servers_line_applies_nothing` and `apply_asks_about_the_three_alone` pass there,
+since a preset left alone wrote nothing and "apply" already took it: they hold what must stay. Each fault was put in and
+is caught:
 
 | test | the faults it catches |
 | --- | --- |
@@ -506,6 +508,10 @@ put in and is caught:
 | `gfxleave_two_before_the_restart` | the first preset comes back, not what ran |
 | `gfxleave_apply_asks_about_the_three_alone` | "apply" forgets it; a "no", or a mode that fails, takes it along |
 | `vidapply_restart_keeps_the_choices_for_apply` | a renderer chosen and not applied is lost when the old one needs a second restart |
+
+`tests/check-ref-metal.sh` counts the menu's reads of renderer cvars. The two new ones, a row's string kept to be put
+back and compared with what the preset wrote, apply no rule of the renderer and are on its list with that reason (31 to
+33).
 
 ### Shown on macOS
 
