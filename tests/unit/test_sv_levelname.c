@@ -961,6 +961,54 @@ TEST(sv_load_value_waits_for_its_game_only)
 	}
 }
 
+/* A game over, `game` changed while it ran, then arg: the new game starts
+   with the other mod, whose autoexec.cfg runs then. */
+static void
+t453_child(void *arg)
+{
+	t273_server();
+	t272_exec("set game t453mod");
+	t272_exec("killserver");
+	T_EQ_STR(Cvar_VariableString("game"), "");
+	t272_exec(arg);
+	T_EQ_STR(Cvar_VariableString("game"), "t453mod");
+	T_EQ_STR(Cvar_VariableString("t453ran"), "t453ot.dm2");
+	printf("t453 state %d name %s\n", (int)Com_ServerState(), sv.name);
+	t273_print("nextserver");
+	printf("t273 end\n");
+}
+
+/* The name that starts is the one SV_Map checked, though the mod's configs
+   run commands before the game is up (FIX453). Red before under ASAN=1:
+   demomap's name is the command's own argument, which the first command of
+   the configs frees; map and gamemap pass a copy and are green before, by
+   design. Mutant: the copy made after SV_InitGame, as before. */
+TEST(sv_map_keeps_the_checked_name)
+{
+	static const struct
+	{
+		const char *cmd, *name, *next;
+		int state;
+	} cases[] = {
+		{"demomap t453up.dm2", "t453up.dm2", "", ss_demo},
+		{"demomap t453up.dm2+t273b.pcx", "t453up.dm2", "gamemap \"t273b.pcx\"", ss_demo},
+		{"map t453up.pcx", "t453up.pcx", "", ss_pic},
+		{"gamemap t453up.cin+t273b.pcx", "t453up.cin", "gamemap \"t273b.pcx\"", ss_cinematic},
+	};
+	static const char cfg[] = "set t453ran t453no.dm2\nset t453ran t453ot.dm2\n";
+	char out[16384];
+	size_t i;
+
+	t_write_file("data/t453mod/autoexec.cfg", cfg, strlen(cfg));
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		t273_run(t453_child, (void *)cases[i].cmd, out, sizeof(out));
+		T273_HAS(va("t453 state %d name %s\n", cases[i].state, cases[i].name));
+		T273_HAS(va("t273 nextserver \"%s\"", cases[i].next));
+	}
+}
+
 /* Takes a cvar out of the list: a fresh engine has not registered it. */
 static void
 t273_forget(const char *name)
