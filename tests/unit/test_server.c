@@ -934,6 +934,7 @@ t446_flush_child(void *arg)
 	Com_Printf("three");
 	Com_Printf("a long line");
 	Com_EndRedirect();
+	Com_BeginRedirect(RD_PACKET, buf, 1, t446_flush); /* refused: no room for text */
 	Com_Printf("t_next\n");
 	T_EQ_STR(t446_flushed, "one|three|a long |line|");
 }
@@ -945,6 +946,30 @@ TEST(sv_redirect_flush_that_prints)
 	T_EQ_INT(t_expect_exit(t446_flush_child, NULL, out, sizeof(out)), 0);
 	T_CHECK(strstr(out, "t_send_failed\nt_send_failed\nt_send_failed\n"
 		"t_send_failed\nt_next\n") != NULL);
+}
+
+/* With no redirect Com_Error prints the text of an ERR_DROP only: a
+   disconnect leaves the console as it was. */
+static void
+t446_plain_child(void *arg)
+{
+	(void)arg;
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Com_Error(ERR_DISCONNECT, "t_error_text");
+	}
+
+	Com_Printf("t_next\n");
+}
+
+TEST(sv_error_without_a_redirect)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(t446_plain_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t_next\n") != NULL);
+	T_CHECK(strstr(out, "ERROR:") == NULL);
 }
 
 /* The suite's own capture is the only other redirect: an error ends it
