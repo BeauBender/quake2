@@ -954,6 +954,20 @@ void SV_Init(void);
 void SV_Shutdown(char *finalmsg, qboolean reconnect);
 void SV_Frame(int usec);
 
+/* What a savegame slot holds, for the load and save menus. A damaged
+   save is one that `load` refuses for its server.ssv. */
+typedef enum
+{
+	SAVE_EMPTY,
+	SAVE_DAMAGED,
+	SAVE_GOOD
+} savestate_t;
+
+/* the comment field of server.ssv: part of the savegame format */
+#define SAVE_COMMENT_CHARS 32
+
+savestate_t SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS]);
+
 /* How the last demo ended, for the pin harness: nothing has ended yet,
    it reached its end marker, or the file ended before the marker. */
 #define DEMOEND_NONE 0
