@@ -395,7 +395,7 @@ TEST(download_filter_nodownload_list_and_existing)
 	Q_strlcpy(path, "maps\\new.bsp", sizeof(path));
 	T_CHECK(!CL_CheckOrDownloadFile(path));
 	T_EQ_STR(cls.downloadname, "maps/new.bsp");
-	T_EQ_STR(cls.downloadtempname, "maps/new.tmp");
+	T_EQ_STR(cls.downloadtempname, "maps/new.bsp.tmp");
 	T_EQ_INT(cls.downloadnumber, 1);
 }
 
