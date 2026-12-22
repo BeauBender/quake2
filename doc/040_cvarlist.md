@@ -2396,8 +2396,8 @@ is.
   is filled. To get the defaults back,
   unbind the controller buttons (`unbind` each, or delete their `bind`
   lines from `config.cfg`), set `joy_autobind 1` and connect the
-  controller again. A "restore defaults" entry in the controls menu is
-  planned (TASK337). The iOS touch controls do not count as a
+  controller again. Or choose "presets & defaults" in the controls menu,
+  then "the controller's defaults". The iOS touch controls do not count as a
   controller.
 
 * **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As
