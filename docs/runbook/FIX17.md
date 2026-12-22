@@ -277,8 +277,8 @@ reads in a buffer of the lump and `MOD_LIGHT_ROOM` bytes. The three renderers ga
 - 3,537,240 more faces had random extents up to the largest short, sky or not, with offsets and lumps mostly
   within 3 bytes of the smallest run: each verdict was that of the rule above, and the most read past the
   lump was 98,256 bytes, the whole room.
-- "Refused" is the verdict of `Mod_LightRun`, not whether the map loads: soft refuses a few turned faces of 240 units for
-  their size ("Bad surface extents", see the open list), as it did before the slice.
+- "Refused" is the verdict of `Mod_LightRun`, not whether the map loads: soft refused a few turned faces of 240 units for
+  their size ("Bad surface extents", see the open list) until [FIX480](FIX480.md), as it did before the slice.
 - It is a model of the tools' formula. No light tool was run.
 - The loaders of this table still had their own sum, which clang fused. With the one they share since
   [FIX475](FIX475.md), 1,000,000 turned faces for each of four roundings (fused, plain, `double`, `double` rounded to
