@@ -51,12 +51,14 @@
 #     functions listed at tree() below. So a loop of its own in sdl3.c, which
 #     no rule above reads, is refused. One of those functions is held as rule
 #     6 holds Key_PadAutoBind: KeyPreset_Apply (keypreset.c) first returns 0
-#     while server text runs.
+#     while server text runs. Its opening text, up to that return, is held
+#     word for word, so another way to write the same test is refused too.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy; the number of mutants is printed.
 #
 # Usage: tests/check-keyboard-sites.sh [file]
+# With a file, rules 1 to 7 read that file; rule 8 and the mutants do not run.
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C
@@ -229,9 +231,12 @@ tree() {
 		' "${tmpd:?}/tree.src"; } || echo "$tf could not be read"
 		if [ "${tf#"$1"/}" = src/client/input/keypreset.c ] && ! body "${tmpd:?}/tree.src" KeyPreset_Apply |
 			grep -qE '^KeyPreset_Apply ?\( ?keyplan_t ?\* ?plan ?\) ?\{ ?keychange_t ?\* ?c ?; ?if ?\( ?Cbuf_ExecutingServerText ?\( ?\) ?\|\| ?plan->applied ?\) ?\{ ?return 0 ?; ?\}'; then
-			echo "${tf#"$1"/}: KeyPreset_Apply does not first return 0 under server text"
+			echo "${tf#"$1"/}: KeyPreset_Apply does not first return 0 under server text, in the opening text held word for word"
 		fi
-	done < "${tmpd:?}/tree.list" > "${tmpd:?}/tree.out"
+	done < "${tmpd:?}/tree.list" > "${tmpd:?}/tree.out" || {
+		echo "check-keyboard-sites: rule 8 could not open its list of files or its result"
+		return 1
+	}
 	if [ -s "${tmpd:?}/tree.out" ]; then
 		sed 's/^/check-keyboard-sites: /' "${tmpd:?}/tree.out"
 		return 1
@@ -616,7 +621,7 @@ tmutant keyboard-set-binding-elsewhere client/cl_keyboard.c 'Key_SetBinding used
 tmutant keybind-set-binding-elsewhere client/keybind.c 'Key_SetBinding used in Key_FreeBindings' '/^Key_FreeBindings(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
 tmutant keypreset-set-binding-elsewhere client/input/keypreset.c 'Key_SetBinding used in KeyPreset_Undo' '/^KeyPreset_Undo(/,/^}/s/^{$/{ Key_SetBinding(0, "");/'
 # KeyPreset_Apply without its test for server text, and with a write before it
-apply='KeyPreset_Apply does not first return 0 under server text'
+apply='KeyPreset_Apply does not first return 0 under server text, in the opening text held word for word'
 tmutant keypreset-apply-no-server-test client/input/keypreset.c "$apply" '/^KeyPreset_Apply(/,/^}/s/Cbuf_ExecutingServerText() || //'
 tmutant keypreset-apply-write-first client/input/keypreset.c "$apply" '/^KeyPreset_Apply(/,/^}/s/^	keychange_t \*c;$/& Key_SetBinding(0, "");/'
 tmutant keyboard-after-one-line-listed client/cl_keyboard.c 'Key_SetBinding used in KB_X' '$a\

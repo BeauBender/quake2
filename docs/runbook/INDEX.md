@@ -69,7 +69,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK164](../runbook/TASK164.md): the ref_metal host tests check the kernels' own calls, and the colour-space path has a probe
 - [TASK147](../runbook/TASK147.md): the iOS display is the safe rectangle; the checks on a physical host
 - [TASK166](../runbook/TASK166.md): every bench run carries its quiet evidence, and the flag waits for the GPU reading after a run to settle
-- [FIX418](../runbook/FIX418.md): the controller default bindings are guarded across the whole tree: `check-keyboard-sites.sh` refuses `PadMap_Default`, `PadMap_DefaultFor` and `Key_SetBinding` outside their listed files and functions
+- [FIX418](../runbook/FIX418.md): the controller default bindings are guarded across the whole tree: `check-keyboard-sites.sh` refuses `PadMap_Default`, `PadMap_DefaultFor`, `Key_SetBinding` and `Key_PadDefaultsWrite` outside their listed files and functions
 - [FIX106](../runbook/FIX106.md): the host lock serves waiters in arrival order
 - [TASK124](../runbook/TASK124.md): upscale_textures takes a backend: scale2x, or MetalFX's spatial scaler on macOS (decision 0012)
 - [TASK167](../runbook/TASK167.md): upscale_textures gains VideoToolbox's super-resolution backend (decision 0013), and a local report compares the backends
