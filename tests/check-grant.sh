@@ -528,13 +528,16 @@ c_cpu_requeue() {
 # only form an older lock.sh passes) reads the count once, when it asks:
 # it records 1 on the fresh state and waits behind a --cpu 2 waiter (slot
 # 2, display cpu, whose command ends at once) that waits for the display.
-# Once the display is free, the --cpu 2 may not record 2 under the older
-# waiter: it is refused (78), and the older one is granted under 1. A call
+# The --cpu 2 may not record 2 under the older waiter: it is refused (78)
+# at its next decision, and the older one is granted under 1. A call
 # with no --cpu (slot 4) then takes 1 and waits for the one unit; granted,
 # it would hold a second unit by a count of 2 beside the hold of count 1.
 # The older grant reads the --cpu 2 waiter's ticket, which carries this
-# grant's mark (FIX323), as before: it waits behind it (it read its set),
-# and its own --status shows that waiter's set.
+# grant's mark (FIX323), as before: its own --status shows that waiter's
+# set, and it waits behind it (it read its set). The --status is read
+# before the older call asks: until then the --cpu 2 waiter stays until the
+# display is free, but from then on its next decision, one tick (200 ms)
+# away at most, ends it, whether or not the --status has run (FIX422).
 c_cpu_older() {
 	git -C "$root" show "$OLD_GRANT:scripts/lib/grant.c" > "${cd:?}/grant-old.c" 2> "${cd:?}/git.err" ||
 		fail "cpu-older: cannot read grant.c at $OLD_GRANT (a shallow clone?): $(cat "${cd:?}/git.err")"
@@ -545,11 +548,11 @@ c_cpu_older() {
 	ev 1 "granted display" "a display job was not granted"
 	JC=2 job 2 "display cpu" /usr/bin/true 2> "${cd:?}/err2"
 	ev 2 "waiting busy" "a display and cpu job with --cpu 2 did not wait for the display"
-	G=${cd:?}/grant-old JC=1 job 3 cpu
-	ev 3 "waiting behind" "the older grant's cpu job did not wait behind the --cpu 2 waiter"
 	"${cd:?}/grant-old" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st-old" || bad "the older grant's --status failed"
 	sed -n 2p "${cd:?}/st-old" | grep -Eq "^waiter=[0-9]+ needs=display,cpu pid=${pids[2]} since=[0-9]+ label=\$" ||
 		bad "the older grant's --status did not read a marked ticket's set ($(tr '\n' '|' < "${cd:?}/st-old"))"
+	G=${cd:?}/grant-old JC=1 job 3 cpu
+	ev 3 "waiting behind" "the older grant's cpu job did not wait behind the --cpu 2 waiter"
 	end 1
 	ev 3 "granted cpu" "the older grant's cpu job was not granted once the --cpu 2 waiter had gone"
 	job 4 cpu
