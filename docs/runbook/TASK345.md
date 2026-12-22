@@ -3,7 +3,8 @@
 Card #1317. Slice A is AR-11 of [the architecture review of 2026-12-15](../reviews/2026-12-15-window-0b0b6d03.md):
 `scripts/ios-device.sh` restated `scripts/ios-sim.sh`'s rule for which game data goes onto a device or simulator,
 and two copies drift. Slice B, below, is AR-13 and AR-14, both of `upscale_textures`; slice C is AR-08,
-the job seam; slice D is AR-12 and AR-16, the device deploy in the agent text.
+the job seam; slice D is AR-12 and AR-16, the device deploy in the agent text; slice E is AR-09, the pointer's
+rules out of the renderers.
 
 ## Slice A
 
@@ -241,3 +242,38 @@ Dry runs only (`make -n ios IOS_SDK=iphoneos`): with a scratch `CONFIG_FILE` tha
 value in the environment, the plist takes the file's; with the value on the command line, that one; with `DEBUG=1`
 the app is under `build/ios-iphoneos/debug/`. No device was used, nothing was built for a device, and neither
 `deploy` command was run.
+
+## Slice E: the pointer's rules are not in the renderers (AR-09)
+
+FIX374 put `GLimp_GrabWanted`, `GLimp_PointerChanged`, `GLimp_LookMove` and `GLimp_ButtonChanged` into
+`src/client/vid/glimp_hidpi.c`, which `ref_soft`, `ref_gl1` and `ref_metal` link.
+
+### The experiment
+
+At c1a37f32c, before any change: `scripts/bench/bench.sh lock run build -- make -j4 ref_soft`, then
+`nm -m release/ref_soft.dylib` for the four names:
+
+```
+000000000002349c (__TEXT,__text) non-external (was a private external) _GLimp_ButtonChanged
+0000000000023344 (__TEXT,__text) non-external (was a private external) _GLimp_GrabWanted
+00000000000233dc (__TEXT,__text) non-external (was a private external) _GLimp_LookMove
+000000000002338c (__TEXT,__text) non-external (was a private external) _GLimp_PointerChanged
+```
+
+So the code was in the library and was not exported (`nm -gU` lists `_GetRefAPI` alone): dead code in the
+renderer, not a second interface.
+
+### What moved
+
+The four functions and their comments moved to `src/client/input/pointer.c`, byte for byte (a `diff` of the old
+tail of `glimp_hidpi.c` with the new file's). The client and the unit suite link it. No renderer does, and the
+iOS, tvOS, visionOS and static builds take the client's one list. The names are unchanged, and the declarations
+and `glimp_look_t` stay in `vid/header/vid.h`, which both callers already include through `header/client.h`. The one
+new include edge is `input/pointer.c` to `header/client.h`, as in `ingate.c` and `padmap.c`. The tests stay in
+`tests/unit/test_hidpi.c`.
+
+### Built and read
+
+Built after the move: `client` and `ref_soft`. The same `nm` finds none of the four names in
+`release/ref_soft.dylib`; `release/quake2` has all four. `ref_gl1` and `ref_metal` were not built: their object
+lists in the `Makefile` were read, and neither names `pointer.o`. No game was started, so the mouse was not tried.
