@@ -1047,7 +1047,8 @@ Cvar_FullSet(const char *var_name, const char *value, int flags)
 static void
 Cvar_NumberText(char *val, int size, float value)
 {
-	if (value == (int)value)
+	/* only a value that an int holds is cast: "nan" is not one */
+	if (value >= -2147483648.0f && value < 2147483648.0f && value == (int)value)
 	{
 		Com_sprintf(val, size, "%i", (int)value);
 	}

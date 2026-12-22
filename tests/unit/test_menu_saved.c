@@ -969,7 +969,9 @@ TEST(menu_a_key_mends_a_servers_number)
 		/* a list writes a number of its own */
 		{0, "crosshair", "crosshair", "nan", K_RIGHTARROW, "1"},
 		{0, "always run", "cl_run", "nan", K_LEFTARROW, "0"},
+		{0, "OGG playback mode", "ogg_shuffle", "nan", K_RIGHTARROW, "1"},
 		{8, "vertical sync", "r_vsync", "nan", K_LEFTARROW, "0"},
+		{8, "fullscreen", "vid_fullscreen", "nan", K_RIGHTARROW, "1"},
 		{8, "aniso filtering", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
 		/* the other half of a pair stays, but for one that is no number */
 		{11, "sun elevation", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
@@ -1080,7 +1082,8 @@ TEST(menu_no_key_saves_a_servers_odd_number)
 			{
 				for (int c = 0; c < tm_ncvars && when == (int)(n / 2) % 2; c++)
 				{
-					if (!strcmp(tm_cvars[c].was, "1"))
+					/* but for the scale the menu itself is drawn at, whose list writes numbers of its own */
+					if (!strcmp(tm_cvars[c].was, "1") && strcmp(tm_cvars[c].name, "r_menuscale"))
 					{
 						tm_server(tm_cvars[c].name, value);
 					}

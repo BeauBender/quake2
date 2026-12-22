@@ -2924,7 +2924,7 @@ VID_MenuInit(void)
 	s_fs_box.generic.x = 0;
 	s_fs_box.generic.y = (y += 10);
 	s_fs_box.itemnames = fullscreen_names;
-	s_fs_box.curvalue = (int)vid_fullscreen->value;
+	s_fs_box.curvalue = isfinite(vid_fullscreen->value) ? (int)vid_fullscreen->value : 0;
 
 	/* iOS has one screen: the display is shown greyed with its reason (the desktop menu has no such row, its display is a cvar) */
 	if (VID_PLATFORM == VIDPLAT_IOS)

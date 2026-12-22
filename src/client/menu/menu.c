@@ -2538,7 +2538,7 @@ FreeLookFunc(void *unused)
 static void
 ControlsSetMenuItemValues(void)
 {
-	s_options_oggshuffle_box.curvalue = Cvar_VariableValue("ogg_shuffle");
+	s_options_oggshuffle_box.curvalue = ClampCvar(0, 3, Cvar_VariableValue("ogg_shuffle"));
 	s_options_oggenable_box.curvalue = (Cvar_VariableValue("ogg_enable") != 0);
 	s_options_alwaysrun_box.curvalue = (cl_run->value != 0);
 	s_options_invertmouse_box.curvalue = (m_pitch->value < 0);
