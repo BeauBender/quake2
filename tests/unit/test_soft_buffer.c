@@ -270,7 +270,7 @@ SDL_GetTicks(void)
 }
 
 /* The depth values of the view that nobody wrote since fence_malloc, or
-   drawn(), filled the buffer: a depth has 16 bits, so none is 0x7f7f7f7f. */
+   kept(), filled the buffer: a depth has 16 bits, so none is 0x7f7f7f7f. */
 static int
 unwritten(void)
 {
