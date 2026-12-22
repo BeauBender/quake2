@@ -211,15 +211,10 @@ Think_Delay(edict_t *ent)
  * Search for (string)targetname in all entities that
  * match (string)self.target and call their .use function
  */
-void
-G_UseTargets(edict_t *ent, edict_t *activator)
+static void
+FireTargets(edict_t *ent, edict_t *activator)
 {
 	edict_t *t;
-
-	if (!ent)
-	{
-		return;
-	}
 
 	/* check for a delay */
 	if (ent->delay)
@@ -326,6 +321,140 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 			}
 		}
 	}
+}
+
+/*
+ * The uses that have not come back yet, the last one first.
+ * Targets that use each other in a circle, with no delay
+ * between them, would never come back. An entity may use its
+ * targets again from within, a trigger_counter ends that, but
+ * not without an end, and one use sets off no more of them
+ * than there can be entities.
+ */
+#define MAX_NESTED_USES 16
+#define MAX_USES MAX_EDICTS
+
+typedef struct use_s
+{
+	const edict_t *ent;
+	const struct use_s *outer;
+} use_t;
+
+static const use_t *open_uses;
+static int num_uses;
+
+/* an error leaves the uses without a way back */
+void
+G_ResetUses(void)
+{
+	open_uses = NULL;
+}
+
+void
+G_UseTargets(edict_t *ent, edict_t *activator)
+{
+	const use_t use = {ent, open_uses};
+	const use_t *u;
+	int nested = 0;
+
+	if (!ent)
+	{
+		return;
+	}
+
+	if (!open_uses)
+	{
+		num_uses = 0;
+	}
+
+	if (num_uses > MAX_USES)
+	{
+		return; /* on the way back from a circle */
+	}
+
+	for (u = open_uses; u; u = u->outer)
+	{
+		if (u->ent == ent)
+		{
+			nested++;
+		}
+	}
+
+	if ((++num_uses > MAX_USES) || (nested > MAX_NESTED_USES))
+	{
+		num_uses = MAX_USES + 1;
+		gi.dprintf("%s \"%s\": its targets use each other without an end\n",
+				ent->classname, ent->targetname ? ent->targetname : "");
+		return;
+	}
+
+	open_uses = &use;
+	FireTargets(ent, activator);
+	open_uses = use.outer;
+}
+
+/*
+ * The numbers of a savegame and of a map can be anything
+ * a float can hold, and the physics can make such a one of
+ * them. These two keep a position and an angle so small
+ * that the server can turn it into the integer it sends:
+ * eighths of a position, 65536ths of a turn of an angle.
+ * They return true if they had to change something.
+ */
+#define MAX_POSITION (1 << 27)
+#define MAX_ANGLE (1 << 20)
+
+static qboolean
+BoundPosition(vec3_t pos)
+{
+	qboolean changed = false;
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		if (!(fabs(pos[i]) <= MAX_POSITION))
+		{
+			pos[i] = isnan(pos[i]) ? 0 : (pos[i] < 0) ? -MAX_POSITION : MAX_POSITION;
+			changed = true;
+		}
+	}
+
+	return changed;
+}
+
+qboolean
+G_BoundAngles(float *angles, int count)
+{
+	qboolean changed = false;
+	int i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (!(fabs(angles[i]) <= MAX_ANGLE))
+		{
+			angles[i] = isfinite(angles[i]) ? fmodf(angles[i], 360) : 0;
+			changed = true;
+		}
+	}
+
+	return changed;
+}
+
+/*
+ * Where an entity is, its size, and how it moves
+ */
+qboolean
+G_BoundMotion(edict_t *ent)
+{
+	qboolean changed = G_BoundAngles(ent->s.angles, 3);
+
+	changed |= BoundPosition(ent->s.origin);
+	changed |= BoundPosition(ent->mins);
+	changed |= BoundPosition(ent->maxs);
+	changed |= BoundPosition(ent->velocity);
+	changed |= BoundPosition(ent->avelocity);
+
+	return changed;
 }
 
 /*

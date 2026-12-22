@@ -127,6 +127,13 @@ Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		return;
 	}
 
+	if (!targ->die)
+	{
+		/* only a damaged savegame has one that can be hurt */
+		targ->takedamage = DAMAGE_NO;
+		return;
+	}
+
 	targ->enemy = attacker;
 
 	if ((targ->svflags & SVF_MONSTER) && (targ->deadflag != DEAD_DEAD))
@@ -672,7 +679,7 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	{
 		M_ReactToDamage(targ, attacker);
 
-		if (!(targ->monsterinfo.aiflags & AI_DUCKED) && (take))
+		if (!(targ->monsterinfo.aiflags & AI_DUCKED) && (take) && targ->pain)
 		{
 			targ->pain(targ, attacker, knockback, take);
 

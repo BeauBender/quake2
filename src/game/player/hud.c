@@ -82,7 +82,7 @@ BeginIntermission(const edict_t *targ)
 	int i;
 	edict_t *ent;
 
-	if (!targ)
+	if (!targ || !targ->map)
 	{
 		return;
 	}

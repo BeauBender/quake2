@@ -362,6 +362,8 @@ InitAllocations(void)
 void
 InitGame(void)
 {
+	G_ResetUses();
+
 	gi.dprintf("Game is starting up.\n");
 	gi.dprintf("Game is %s built on %s.\n", GAMEVERSION, BUILD_DATE);
 
@@ -961,6 +963,10 @@ SanitizeClientStruct(FILE *f, gclient_t *cl)
 	/* a pointer of the game that saved */
 	cl->chase_target = NULL;
 
+	/* the view, and what it is made of */
+	G_BoundAngles(cl->ps.viewangles, 15);
+	G_BoundAngles(cl->kick_angles, 27);
+
 	ValidateSelectedItem(cl);
 	cl->ammo_index = GetWeaponAmmoIndex(cl->pers.weapon);
 	cl->flood_whenhead = 0;
@@ -1437,6 +1443,8 @@ ReadLevel(const char *filename)
 		{
 			ent->classname = "noclass";
 		}
+
+		G_BoundMotion(ent);
 
 		/* let the server rebuild world links for this ent */
 		memset(&ent->area, 0, sizeof(ent->area));

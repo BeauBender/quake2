@@ -120,6 +120,13 @@ PlayerNoise_Spawn(edict_t *who, int type)
 	return noise;
 }
 
+static qboolean
+PlayerNoise_IsOf(const edict_t *noise, const edict_t *who)
+{
+	return noise && noise->inuse && (noise->owner == who) &&
+		(strcmp(noise->classname, "player_noise") == 0);
+}
+
 static void
 PlayerNoise_Verify(edict_t *who)
 {
@@ -135,12 +142,12 @@ PlayerNoise_Verify(edict_t *who)
 	n1 = who->mynoise;
 	n2 = who->mynoise2;
 
-	if (n1 && !n1->inuse)
+	if (!PlayerNoise_IsOf(n1, who))
 	{
 		n1 = NULL;
 	}
 
-	if (n2 && !n2->inuse)
+	if (!PlayerNoise_IsOf(n2, who))
 	{
 		n2 = NULL;
 	}

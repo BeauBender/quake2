@@ -34,6 +34,9 @@ void monster_use(edict_t *self, edict_t *other, edict_t *activator);
 void
 AnglesNormalize(vec3_t vec)
 {
+	/* so that it can be counted down */
+	G_BoundAngles(vec, 3);
+
 	while (vec[0] > 360)
 	{
 		vec[0] -= 360;

@@ -1145,7 +1145,7 @@ Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 		return; /* dead people can't pickup */
 	}
 
-	if (!ent->item->pickup)
+	if (!ent->item || !ent->item->pickup)
 	{
 		return; /* not a grabbable item? */
 	}
@@ -1404,7 +1404,7 @@ droptofloor(edict_t *ent)
 	{
 		gi.setmodel(ent, ent->model);
 	}
-	else
+	else if (ent->item)
 	{
 		gi.setmodel(ent, ent->item->world_model);
 	}

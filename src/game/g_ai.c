@@ -596,7 +596,8 @@ FindTarget(edict_t *self)
 	}
 	else if (heardit)
 	{
-		if (client->owner->flags & FL_NOTARGET)
+		/* a medic takes the owner of what it hunts, a noise too */
+		if (!client->owner || (client->owner->flags & FL_NOTARGET))
 		{
 			return false;
 		}
