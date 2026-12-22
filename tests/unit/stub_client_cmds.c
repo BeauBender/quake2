@@ -104,9 +104,6 @@ void OGG_InitTrackList(void) { UNREACHED; }
 void OGG_RecoverState(void) { UNREACHED; }
 void OGG_SaveState(void) { UNREACHED; }
 int OGG_Status(void) { UNREACHED; return 0; }
-int SCR_CinematicEnd(void) { UNREACHED; return 0; }
-void SCR_ResetCinematicEnd(void) { UNREACHED; }
-void SCR_RunCinematic(void) { UNREACHED; }
 void V_Init(void) { UNREACHED; }
 void VID_CheckChanges(void) { UNREACHED; }
 void VID_CloseReplay(void) { UNREACHED; }

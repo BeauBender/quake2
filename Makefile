@@ -2054,7 +2054,7 @@ endif
 # binary links the dedicated server's own objects (SERVER_OBJS_ below,
 # built with q2ded's flags into a tree of their own) except the unix
 # main.c; tests/unit/main.c supplies main(). The client objects
-# (cl_cinsize, cl_conback, cl_download, cl_entities, cl_network, cl_parse, cl_prediction,
+# (cl_cin, cl_cinsize, cl_conback, cl_download, cl_entities, cl_network, cl_parse, cl_prediction,
 # cl_screen, the input gate input/ingate.c, the touch layer input/touch.c,
 # the controller's default mapping and button names input/padmap.c,
 # the keyboard presets' tables input/keypreset.c,
@@ -2062,13 +2062,14 @@ endif
 # the key bindings and who wrote them keybind.c,
 # the upscaler's checks and pixel arithmetic cl_upscale, its run across
 # frames cl_upscale_run (TASK331), the sound
-# frontend sound.c, the window code's SDL-free part vid/glimp_hidpi.c and
+# frontend sound.c, the window code vid/glimp_sdl3.c (its SDL calls answered
+# by test_soft_buffer.c), its SDL-free part vid/glimp_hidpi.c and
 # the video menu's rules menu/vidrules.c)
 # are linked against the stubs in tests/unit/stub_client.c
 # and stub_client_full.c, and three renderer objects, refresh/files/imgscale.c, refresh/files/surf.c
 # and soft/sw_view.c, which need only shared.c, and the MD5 parser refresh/files/md5.c, which
 # needs only the C library; none of those includes SDL. Two test files include
-# product files that do: the suite needs SDL's headers (vendored on macOS, from
+# product files that do, and glimp_sdl3.c does: the suite needs SDL's headers (vendored on macOS, from
 # the system elsewhere), no SDL library and no game data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
 # other value is ignored) rewrites the pins under tests/pins/unit/
 # instead of comparing; TEST_ARGS passes options or test-name filters to
@@ -2126,6 +2127,7 @@ TEST_LDFLAGS += $(foreach s,$(TEST_ROOTS),-Wl,-u,$(TEST_SYM_PREFIX)$(s))
 
 TEST_SRCS := $(sort $(wildcard tests/unit/*.c))
 TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SERVER_OBJS_))) \
+	$(TESTDIR)/src/client/cl_cin.o \
 	$(TESTDIR)/src/client/cl_cinsize.o \
 	$(TESTDIR)/src/client/cl_conback.o \
 	$(TESTDIR)/src/client/cl_download.o \
@@ -2152,6 +2154,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/sound/sound.o \
 	$(TESTDIR)/src/client/sound/wave.o \
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
+	$(TESTDIR)/src/client/vid/glimp_sdl3.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
@@ -2207,7 +2210,7 @@ $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
 $(TESTDIR)/tests/unit/test_game_alloc.o : src/game/savegame/savegame.c
 $(TESTDIR)/tests/unit/test_snd_driver.o : src/client/sound/sdl.c
 $(TESTDIR)/tests/unit/test_soft_buffer.o : $(wildcard src/client/refresh/soft/*.c)
-$(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += $(SDLCFLAGS)
+$(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o $(TESTDIR)/src/client/vid/glimp_sdl3.o : TEST_CFLAGS += $(SDLCFLAGS)
 
 # test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
 # that the engine has too are the engine's, not a second definition

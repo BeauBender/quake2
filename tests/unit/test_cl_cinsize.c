@@ -13,9 +13,9 @@
  * is 2^31 bits and wrapped the int the buffer size used to be computed in.
  *
  * And a cinematic's frame (FIX432): src/client/cl_cin.c is included whole,
- * its public names under others because stub_client_full.c and
- * stub_client_cmds.c stub them, and what it asks of the renderer is
- * written down as text.
+ * its public names under others because the suite links the file itself
+ * too (FIX466) and stub_client_full.c stubs the drawing, and what it asks
+ * of the renderer is written down as text.
  *
  * =======================================================================
  */
@@ -28,11 +28,13 @@
 #include "test.h"
 
 #define abort_cinematic cin_abort_cinematic
+#define cin cin_cin
 #define cin_force43 cin_cin_force43
 #define SCR_CinematicEnd cin_SCR_CinematicEnd
 #define SCR_DrawCinematic cin_SCR_DrawCinematic
 #define SCR_FinishCinematic cin_SCR_FinishCinematic
 #define SCR_PlayCinematic cin_SCR_PlayCinematic
+#define SCR_ReadNextFrame cin_SCR_ReadNextFrame
 #define SCR_ResetCinematicEnd cin_SCR_ResetCinematicEnd
 #define SCR_RunCinematic cin_SCR_RunCinematic
 #define SCR_StopCinematic cin_SCR_StopCinematic
