@@ -31,6 +31,9 @@
  * the benchmark closes every menu. Optimize_Choose is the screen's keep,
  * flip and go back; only keep writes a setting.
  *
+ * The command is the player's alone (Cmd_AddPlayerCommand, FIX436): a line
+ * with a server's bytes in it, the demo's own text included, is refused.
+ *
  * optimize_demo and optimize_rank are untrusted (a server may set client
  * cvars): the demo name is checked as a download path is and goes to the
  * playback as an argument, never into a console line.
@@ -437,8 +440,9 @@ Opt_Begin(int state, const optcand_t *c, int now)
 		Opt_PlayQueued();
 		return;
 	}
-	/* a constant line: the demo's name is never in it */
-	Cbuf_AddText("optimize _play\n");
+	/* a constant line: the demo's name is never in it. It is the command's own, so the player's also when a
+	   line of the demo's text ended the connection (its connect after the demo's end marker). */
+	Cbuf_AddPlayerText("optimize _play\n");
 }
 
 static void
@@ -943,7 +947,7 @@ Optimize_Init(void)
 
 	if (!added)
 	{
-		Cmd_AddCommand("optimize", Optimize_f);
+		Cmd_AddPlayerCommand("optimize", Optimize_f, OPTIMIZE_SERVER_REFUSAL);
 		added = true;
 	}
 }

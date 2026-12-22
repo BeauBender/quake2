@@ -13,9 +13,13 @@
 #include <string.h>
 
 #include "test.h"
+#include "../../src/client/header/client.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/menu/header/optsearch.h"
+/* both headers name a client_state_t, of which this file uses neither */
+#define client_state_t sv_client_state_t
 #include "../../src/server/header/server.h"
+#undef client_state_t
 
 extern char vid_loaded_renderer[32];	/* vid.c's, a stub here: "" is none loaded */
 
@@ -1333,5 +1337,241 @@ TEST(optimize_time_cap_counts_your_settings)
 	T_CONSOLE_HAS("trial 1:");
 	T_EQ_INT(strstr(t_console(), "trial 2:") != NULL, 0);
 	T_CONSOLE_HAS("the time cap ended the search");
+	Restore();
+}
+
+/*
+ * FIX436: only the player's text runs the command. A server's line, a demo's
+ * included, is refused by the player-only registry (Cmd_ExecuteLine), so none
+ * of it reaches Optimize_f, whatever the first argument.
+ */
+static void
+Server(const char *line)
+{
+	t_console_reset();
+	Cbuf_AddServerText(line);
+	Cbuf_Execute();
+}
+
+static void
+Player(const char *line)
+{
+	Cbuf_AddText(line);
+	Cbuf_Execute();
+}
+
+/* what a line must leave as it was, in one string */
+static const char *
+Watched(void)
+{
+	static char s[2048];
+	char path[MAX_OSPATH], text[64] = "";
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/presets/rt-mine.cfg", t_tmpdir());
+	if ((f = fopen(path, "r")))
+	{
+		text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
+		fclose(f);
+	}
+	snprintf(s, sizeof(s), "plays %d, state %s, timedemo %s, side %s, B \"%s\", mine \"%s\", before-optimize %d", plays,
+		Cvar_VariableString("optimize_state"), Cvar_VariableString("timedemo"), RTPreset_Side(),
+		Cvar_VariableString("r_rt_ab"), text, FileExists("before-optimize"));
+	return s;
+}
+
+static void
+RemovePreset(const char *name)
+{
+	char path[MAX_OSPATH];
+
+	snprintf(path, sizeof(path), "%s/presets/rt-%s.cfg", t_tmpdir(), name);
+	remove(path);
+}
+
+/* as Key_Bind_f binds (cl_keyboard.c is not in the suite), and as Qcommon_ExecConfigs queues autoexec.cfg */
+static void
+Bind_f(void)
+{
+	Key_SetBinding('p', "optimize run mine");
+}
+
+static void
+Game_f(void)
+{
+	Cbuf_AddPlayerText("exec autoexec.cfg\n");
+}
+
+/* every form of a server's line is refused and changes nothing: with no run, in one, and after one */
+TEST(optimize_refused_from_a_server)
+{
+	static const char *const lines[] = {
+		"optimize run mine\n", "optimize run\n", "optimize cancel\n", "optimize undo\n", "optimize report\n",
+		"optimize _play\n", "optimize\n", "OPTIMIZE run mine\n", "optimize other\n"
+	};
+	char kept[2048];
+
+	Fresh();
+	Cvar_Set("optimize_warmup", "0");
+	RemovePreset("before-optimize");
+	t_write_file("presets/rt-mine.cfg", "the player's own", 16);
+
+	for (int at = 0; at < 3; at++)
+	{
+		if (at == 1)
+		{
+			Player("optimize run best\n");
+			OPT_REQUIRE(plays == 1);
+			Frames(100);
+			demo_end = DEMOEND_MARKER;
+			Optimize_DemoEnd();   /* the next play is queued, so a _play now would start it */
+		}
+		else if (at == 2)
+		{
+			for (int guard = 0; Optimize_Running() && guard < 20; guard++)
+			{
+				Demo(100);
+			}
+			OPT_REQUIRE(FileExists("best"));
+		}
+		snprintf(kept, sizeof(kept), "%s", Watched());
+		for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++)
+		{
+			char line[64];
+
+			/* run at once, as rcon's is, so that what the command queued itself still waits */
+			snprintf(line, sizeof(line), "%s", lines[i]);
+			t_console_reset();
+			Cmd_ExecuteServerString(line);
+			if (strcmp(t_console(), OPTIMIZE_SERVER_REFUSAL) || strcmp(Watched(), kept))
+			{
+				t_fail(__FILE__, __LINE__, "a server's \"%s\" at %d: %s\nwas: %s\nconsole: %s", lines[i], at, Watched(), kept,
+					t_console());
+			}
+		}
+		if (at == 1)
+		{
+			Cbuf_Execute();
+			OPT_REQUIRE(plays == 2);   /* the queued play was the command's own and still runs */
+		}
+	}
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: preset best|", 15) == 0);
+	Player("optimize undo\n");   /* the player's puts the B side back */
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	RemovePreset("mine");
+	Restore();
+}
+
+/* text a server left for later is the server's when the player's line or key runs it */
+TEST(optimize_refused_from_a_servers_alias_key_and_value)
+{
+	Fresh();
+	RemovePreset("before-optimize");
+	Server("alias t_opt \"optimize run mine\"\n");
+	Player("t_opt\n");
+	Server("set t_optv \"optimize run mine\"\n");
+	Player("vstr t_optv\n");
+	Cbuf_AddServerText("t_optbind\n");
+	Cmd_AddCommand("t_optbind", Bind_f);
+	Cbuf_Execute();
+	Key_AddBindingText('p', keybindings['p']);
+	Player("\n");
+	T_EQ_INT(plays, 0);
+	T_EQ_INT(FileExists("before-optimize"), 0);
+	T_EQ_INT(FileExists("mine"), 0);
+	T_CONSOLE_HAS(OPTIMIZE_SERVER_REFUSAL);
+	Cmd_RemoveCommand("t_optbind");
+	Key_FreeBindings();
+	Restore();
+}
+
+/* the player's own ways: the console, an alias, a key, autoexec.cfg (also when a server's line changed the game,
+   Qcommon_ExecConfigs) and the menu's line */
+TEST(optimize_runs_from_the_player)
+{
+	static const char cfg[] = "optimize run mine\n";
+
+	for (int way = 0; way < 6; way++)
+	{
+		Fresh();
+		RemovePreset("before-optimize");
+		t_console_reset();
+		switch (way)
+		{
+			case 0:
+				Player("optimize run mine\n");
+				break;
+			case 1:
+				Player("alias t_opt \"optimize run mine\"\n");
+				Player("t_opt\n");
+				break;
+			case 2:
+				Key_SetBinding('p', "optimize run mine");
+				Key_AddBindingText('p', keybindings['p']);
+				Player("\n");
+				Key_FreeBindings();
+				break;
+			case 3:
+				t_write_file("data/baseq2/autoexec.cfg", cfg, sizeof(cfg) - 1);
+				Player("exec autoexec.cfg\n");
+				break;
+			case 4:
+				Cmd_AddCommand("t_optgame", Game_f);
+				Server("t_optgame\n");
+				Cmd_RemoveCommand("t_optgame");
+				remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+				break;
+			case 5:
+				Optimize_FromMenu();
+				Player("optimize run mine\n");
+				T_EQ_INT(Optimize_MenuRunning(), 1);
+				break;
+		}
+		if (plays != 1 || !Optimize_Running() || !FileExists("before-optimize"))
+		{
+			t_fail(__FILE__, __LINE__, "way %d: %s\nconsole: %s", way, Watched(), t_console());
+		}
+		Player("optimize cancel\n");
+		T_EQ_INT(Optimize_Running(), 0);
+		T_CONSOLE_HAS("stopped: cancelled");
+		Restore();
+	}
+}
+
+/* a whole run with a demo whose text names the command, and one of whose lines ends the connection (connect calls
+   CL_Disconnect): what the command queues for itself is not that line's, so the run goes on to its result */
+TEST(optimize_run_with_a_demos_text)
+{
+	int guard = 0;
+
+	Fresh();
+	Cvar_Set("optimize_warmup", "0");
+	RemovePreset("mine");
+	Cmd_AddCommand("t_optend", Optimize_DemoEnd);
+	Player("optimize run best\n");
+	while (Optimize_Running() && guard++ < 20)
+	{
+		Frames(50);
+		Server("echo t_demo; optimize cancel; optimize run mine; optimize _play\n");
+		T_CONSOLE_HAS("t_demo");
+		T_CONSOLE_HAS(OPTIMIZE_SERVER_REFUSAL);
+		Frames(50);
+		demo_end = DEMOEND_MARKER;
+		if (guard & 1)
+		{
+			Cbuf_AddServerText("t_optend\n");
+		}
+		else
+		{
+			Optimize_DemoEnd();
+		}
+		Cbuf_Execute();
+		OPT_REQUIRE(!Optimize_Running() || plays == guard + 1);
+	}
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CHECK(FileExists("best"));
+	T_EQ_INT(FileExists("mine"), 0);
+	T_CONSOLE_HAS("optimize: B is preset best");
+	Cmd_RemoveCommand("t_optend");
 	Restore();
 }
