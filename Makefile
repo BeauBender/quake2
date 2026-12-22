@@ -2101,8 +2101,8 @@ TEST_CFLAGS += -DUSE_XDG
 endif
 
 # A test that includes a product file whole calls a few of its functions;
-# the linker drops the others, and with them what only they need (the 690
-# game functions of the savegame tables, the SDL calls of the renderer).
+# the linker drops the others, and with them what only they need (the game
+# functions the savegame tables name, the SDL calls of the renderer).
 ifeq ($(YQ2_OSTYPE), Darwin)
 TEST_LDFLAGS := -Wl,-dead_strip
 else
