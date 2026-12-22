@@ -415,6 +415,7 @@ mend; and the pages with the real `menu.c` in `test_video_question` and `test_vi
 | `try_the_old_renderer_after_the_last_one` | the renderer that ran before is tried for ever |
 | `try_a_restart_while_it_asks` | the engine's mode 4, or its other renderer, stays after a "no"; the player's own line does not stay |
 | `try_the_engine_ends_while_it_asks` | the mode or the renderer that a restart wrote is saved when the engine ends in it, also from inside a renderer's own start; the player's own line is lost, there or while a map loads |
+| `try_another_renderer_after_a_no_is_said` | nothing is said when another renderer runs after a "no" or the end of the time |
 | `try_yes_is_for_what_was_tried` | a "yes" makes a server's own value the player's |
 | `try_no_brings_no_servers_value_over_the_players` | a "no" brings a server's mode back over the player's |
 | `try_a_server_does_not_answer` | a restart gives more time; the server's value stays; the writer is not put back, or is always the player |

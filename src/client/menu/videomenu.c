@@ -1107,6 +1107,11 @@ AskClose(menuframework_s *m)
 	{
 		ScreenBack();
 		LeaveRestart();
+#ifndef STATIC_MODULES
+		/* it need not be the one that runs now: when it does not start, VID_MenuRestarted says which one does. A build
+		   with one renderer runs that one, whatever the cvar names. */
+		Q_strlcpy(s_leave_renderer, vid_renderer->string, sizeof(s_leave_renderer));
+#endif
 	}
 }
 

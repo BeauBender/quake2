@@ -1802,6 +1802,41 @@ TEST(try_the_old_renderer_after_the_last_one)
 	gs_teardown();
 }
 
+/* the renderer that is to run after a "no" or the end of the time, the old one or the one that the player's line chose
+   meanwhile, does not start: the next one runs, and a box says so */
+TEST(try_another_renderer_after_a_no_is_said)
+{
+	static const struct { int mask; const char *line, *fails, *now, *said; } cases[] = {
+		{ 1, NULL, "metal", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
+		{ 2, NULL, "metal", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
+		{ 7, NULL, "metal", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
+		{ 1, "set vid_renderer gl3\n", "gl3", "metal 6 0 ", "The renderer is another one now:\nmetal" },
+		{ 1, "set vid_renderer gl3\n", NULL, "gl3 6 0 ", "" },
+	};
+
+	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
+	{
+		gs_try(cases[c / 2].mask);
+		if (cases[c / 2].line)
+		{
+			gs_line(false, cases[c / 2].line);
+		}
+		gs_fails = cases[c / 2].fails;
+		gs_fails_with = "vid_renderer";
+		if (c & 1)
+		{
+			gs_item(GS_NO, true);
+		}
+		cls.realtime += 15000;
+		gs_frame();
+		T_CHECK(!gs_asks());
+		T_EQ_INT(gs_restarts, 2);
+		T_EQ_STR(gs_screen(false), cases[c / 2].now);
+		T_EQ_STR(gs_said, cases[c / 2].said);
+	}
+	gs_teardown();
+}
+
 /* what a server's line does while the question waits: it is no "yes" (one that closes the page is the "no", above),
    gives no more time, and what it wrote is gone with a "no"; a value that was a server's before is a server's again, and is not saved as the player's */
 TEST(try_a_server_does_not_answer)
