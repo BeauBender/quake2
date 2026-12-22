@@ -344,7 +344,7 @@ gate_list() {
 # tree's difference; --cc adds what a merge changed beyond its parents),
 # the index and the work tree; gate_untracked adds the untracked files, only
 # where a path is there already (FIX337: with none, the list stays empty and
-# the selector runs every harness check, as a push to main does; an untracked
+# the selector runs every harness check, as the nightly run does; an untracked
 # doc must not turn "no change" into "no harness check")
 gate_paths() {
 	git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z "$1" HEAD -- &&
@@ -447,7 +447,7 @@ else
 	gate_say "test.sh: no harness check is left out: the change reaches every one"
 fi
 if [ -n "$gate_mrun" ]; then
-	gate_say "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; a push to main, the nightly run and GATE_ALL=1 run them): $gate_mrun"
+	gate_say "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; the nightly run, a push to main that runs the suite, and GATE_ALL=1 run them): $gate_mrun"
 fi
 # The scheduler runs in the background so that a SIGHUP, SIGINT or SIGTERM
 # to this script is acted on at once (a trap waits for a command in the

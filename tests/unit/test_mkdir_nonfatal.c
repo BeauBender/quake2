@@ -393,6 +393,8 @@ TEST(mkdir_loadgame_save_held_by_a_file)
 	FS_BuildGameSpecificSearchPath("t_299");
 	Sys_Remove(va("%s/save", FS_Gamedir()));
 	make_file(va("%s/save/t299s/server.ssv", FS_Gamedir()));
+	/* its comment and map command, ended by NULs, and no cvars */
+	T_EQ_INT(truncate(va("%s/save/t299s/server.ssv", FS_Gamedir()), 32 + 128), 0);
 	make_file(va("%s/save/current", FS_Gamedir()));
 
 	status = t_expect_exit(loadgame_child, NULL, out, sizeof(out));

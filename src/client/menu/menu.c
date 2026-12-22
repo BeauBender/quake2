@@ -2359,7 +2359,7 @@ Joy_MenuInit(void)
 	s_joy_touch_box.generic.callback = TouchControlsFunc;
 	s_joy_touch_box.itemnames = yesno_names;
 	s_joy_touch_box.curvalue = (Cvar_VariableValue("in_touch") != 0);
-	s_joy_touch_box.generic.statusbar = "read at start";
+	s_joy_touch_box.generic.statusbar = "off keeps the buttons for the menus";
 	Menu_AddItem(&s_joy_menu, (void *)&s_joy_touch_box);
 
 	s_joy_touch_scale_slider.generic.type = MTYPE_SLIDER;

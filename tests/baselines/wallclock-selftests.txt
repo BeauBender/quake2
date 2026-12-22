@@ -46,7 +46,7 @@ tests/check-pins-prune.sh retry 1
 tests/check-pins-prune.sh sleep 1
 tests/check-require-guards.sh date+%s 2
 tests/check-sanitizer-options.sh alarm 1
-tests/check-sdl-dynapi.sh alarm 1 # bounds the one engine run that should quit at once (+quit), so a hang fails the check instead of stalling the gate
+tests/check-sdl-dynapi.sh alarm 1 # bounds each engine run, which should quit at once (+quit), so a hang fails the check instead of stalling the gate
 tests/check-static-modules.sh date+%s 2
 tests/check-stop-invariants.sh date+%s 1
 tests/check-stop-invariants.sh ps 3
