@@ -52,6 +52,7 @@ static vec3_t	lastvieworg;
 static vec3_t	lastviewangles;
 qboolean	fastmoving;
 static qboolean	palette_changed;
+static byte	raw_palette[256 * 4]; /* the last one set, without the gamma */
 
 refimport_t	ri;
 
@@ -1531,12 +1532,11 @@ RE_BeginFrame(float camera_separation)
 	if ( vid_gamma->modified || sw_overbrightbits->modified )
 	{
 		Draw_BuildGammaTable();
-		R_GammaCorrectAndSetPalette(d_8to24table);
-		// we need redraw everything
+		/* the game's palette or a cinematic's own */
+		R_GammaCorrectAndSetPalette(raw_palette);
+		/* The whole texture is copied again. The frame buffers hold
+		   indexes, which stay right. */
 		VID_WholeDamageBuffer();
-		// and backbuffer should be zeroed
-		memset(swap_buffers + ((swap_current + 1)&1), 0,
-			vid_buffer_height * vid_buffer_width * sizeof(pixel_t));
 
 		vid_gamma->modified = false;
 		sw_overbrightbits->modified = false;
@@ -1612,6 +1612,8 @@ static void
 R_GammaCorrectAndSetPalette( const unsigned char *palette )
 {
 	int i;
+
+	memmove(raw_palette, palette, sizeof(raw_palette));
 
 	// Replace palette
 	for ( i = 0; i < 256; i++ )
