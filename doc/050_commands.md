@@ -140,10 +140,10 @@ original clients (Vanilla Quake II) commands are still in place.
   a test can change the window's size or insets with no hand on the
   device. `name` is `portrait`, `portraitupsidedown`, `landscapeleft`,
   `landscaperight`, `landscape` (either) or `all`. The system grants only
-  an orientation the app supports (the two landscapes), and answers
-  `Orientation: refused (...)` in the console for another; it does
-  nothing a person turning the device cannot do, so a server sending it
-  is harmless. The window then follows as it does for any size change.
+  an orientation the app supports (portrait and the two landscapes), and answers
+  `Orientation: refused (...)` in the console for another. The window
+  then follows as it does for any size change. A server's or a demo's
+  line that names the command is refused before it runs.
   Without a name it only reports the scene's interface orientation and
   the window's size, insets and orientation as `Screen now: ...`.
 
@@ -196,7 +196,9 @@ original clients (Vanilla Quake II) commands are still in place.
 * **rcon <command>**: Runs a command on a server: the one the client is
   connected to, or without a connection the one `rcon_address` names.
   The server takes it when `rcon_password` is the same on both sides and
-  not empty, and sends the output back. On a dedicated server (`q2ded`,
+  not empty, and sends the output back, with the error's text if the
+  command ends in an error; the server's console shows the error too.
+  On a dedicated server (`q2ded`,
   or the client program with `dedicated 1`) the command runs as if typed
   at its console. In a game that a player hosts from the client it counts
   as a server's text, whoever sent it, the host included. There `rcon`

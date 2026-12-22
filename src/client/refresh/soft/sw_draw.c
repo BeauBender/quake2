@@ -159,7 +159,9 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 		   sscale: it never leaves the cell */
 		int sv = (int)((double)v * sscale / scale);
 		source = pic_pixels + sv * width;
-		fstep = (width << SHIFT16XYZ) / (scale * draw_chars->asset_width);
+		/* the width in 64 bits: from 32768 on, shifted, it passes
+		   INT_MAX (FIX470) */
+		fstep = ((long long)width << SHIFT16XYZ) / (scale * draw_chars->asset_width);
 		f = ustart * fstep;
 		for (u = ustart; u < uend; u++)
 		{
@@ -197,15 +199,32 @@ RE_Draw_GetPicSize (int *w, int *h, const char *name)
 RE_Draw_SourceRow
 
 The picture's row that row v (0 to h - 1) of a picture drawn h rows high
-shows. The product is taken in 64 bits: with most of a tall picture above
-the buffer it passes INT_MAX, and wrapped it gave a row outside the
-picture (FIX462). The row itself is below pic_height.
+shows. The product is taken in 64 bits: it passes INT_MAX with most of a
+tall picture above the buffer, and for a frame of millions of rows that is
+stretched to the window and wholly on it; wrapped, it gave a row outside
+the picture (FIX462). The row itself is below pic_height.
 =============
 */
 static int
 RE_Draw_SourceRow(int v, int pic_height, int h)
 {
 	return (int)((long long)v * pic_height / h);
+}
+
+/*
+=============
+RE_Draw_ColumnStep
+
+The 16.16 step from column to column of a picture pic_width wide drawn w
+wide, in 64 bits, as the position that sums it must be: from 32768 pixels
+on, pic_width << 16 passes INT_MAX (FIX470). u is below w, so u * step is
+below pic_width << 16 and every column u * step >> 16 is inside the row.
+=============
+*/
+static long long
+RE_Draw_ColumnStep(int pic_width, int w)
+{
+	return ((long long)pic_width << SHIFT16XYZ) / w;
 }
 
 /*
@@ -297,11 +316,12 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
-				int f, fstep, u;
+				long long f, fstep;
+				int u;
 				int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 				source = pic_pixels + sv*pic_width;
 				f = 0;
-				fstep = (pic_width << SHIFT16XYZ) / w;
+				fstep = RE_Draw_ColumnStep(pic_width, w);
 				for (u=0 ; u<w ; u++)
 				{
 					dest[u] = source[f>>16];
@@ -357,11 +377,12 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 
 			for (v=0 ; v<height ; v++, dest += vid_buffer_width)
 			{
-				int f, fstep, u;
+				long long f, fstep;
+				int u;
 				int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 				source = pic_pixels + sv*pic_width;
 				f = 0;
-				fstep = (pic_width << SHIFT16XYZ) / w;
+				fstep = RE_Draw_ColumnStep(pic_width, w);
 				for (u=0 ; u<w ; u++)
 				{
 					if (source[f>>16] != TRANSPARENT_COLOR)
@@ -574,8 +595,8 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 	{
 		int sv = RE_Draw_SourceRow(skip + v, pic_height, h);
 		byte *source = pic_pixels + sv * pic_width;
-		int f = 0;
-		int fstep = (pic_width << SHIFT16XYZ) / w;
+		long long f = 0;
+		long long fstep = RE_Draw_ColumnStep(pic_width, w);
 
 		for (u = 0; u < w; u++)
 		{

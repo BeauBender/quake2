@@ -1,6 +1,6 @@
 name: Cppcheck
 run-name: Cppcheck
-# Moved out of codeql.yml when CodeQL went to the nightly schedule
+# Moved out of the CodeQL workflow when that went to the nightly schedule
 # (TASK355): it takes a Linux runner, so it still runs on every push.
 on:
   push:

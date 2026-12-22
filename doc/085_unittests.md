@@ -45,7 +45,13 @@ builds track no include dependencies. In the same way
 `tests/unit/test_sw_draw.c` includes `src/client/refresh/soft/sw_draw.c`,
 and `test_sw_model.c`, `test_gl1_model.c` and `test_gl3_model.c` include
 the model loader of their renderer (`sw_model.c`, `gl1_model.c`,
-`gl3_model.c`), each with the renderer symbols it needs stubbed. The last line says how many tests ran and how many failed; the
+`gl3_model.c`), each with the renderer symbols it needs stubbed.
+`test_gl1_model.c` also includes `gl1_warp.c` and `test_gl3_model.c`
+`gl3_warp.c`, which cut a warped face while the map loads, and each of the
+three includes its renderer's `gl1_light.c`, `gl3_light.c` or `sw_light.c`
+for the light point. `test_sw_model.c` also includes what draws a face
+(`sw_poly.c`, `sw_surf.c`, `sw_bsp.c`, `sw_rast.c`, `sw_edge.c` and
+`sw_scan.c`), and draws faces into a small view. The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
 proved nothing never passes. `make clean` removes the build.
@@ -165,7 +171,9 @@ interface: `TEST(name) { ... }` defines and registers a test; `T_CHECK`,
 `T_EQ_INT`, `T_EQ_STR`, `T_EQ_MEM` and `T_EQ_FLT` report a failure and
 go on; `T_REQUIRE` ends the test. `T_EXPECT_DROP(statement)` expects the
 statement to end in `Com_Error(ERR_DROP)`, the way the engine refuses
-bad data, and `t_console()` returns what the engine printed.
+bad data, and `t_console()` returns what the engine printed, up to and
+including the error's text; what the teardown prints after it is not
+kept.
 `t_expect_exit()` runs a function in a child process, for code that
 ends in a fatal error; it returns the child's exit status, and a child
 that runs longer than `t_child_timeout` seconds (10) is killed and

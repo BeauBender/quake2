@@ -1251,6 +1251,38 @@ IN_MenuPointer(const SDL_MouseButtonEvent *b)
 #endif
 }
 
+/* the window the controls lie on: the one with the focus, else the first one */
+static SDL_Window *
+IN_TouchWindow(void)
+{
+	SDL_Window *win = SDL_GetKeyboardFocus();
+	int count = 0;
+
+	if (!win)
+	{
+		SDL_Window **all = SDL_GetWindows(&count);
+
+		win = (all && count > 0) ? all[0] : NULL;
+		SDL_free(all);
+	}
+
+	return win;
+}
+
+/* The safe rectangle of the layout, for the menu (input.h), whose M_PageNumber IN_TouchSync asks: not read again there. */
+touch_rect_t
+IN_TouchSafe(qboolean now)
+{
+	int w, h;
+
+	if (now && touch_joy)
+	{
+		IN_TouchSync(IN_TouchWindow(), &w, &h);
+	}
+
+	return touch.layout.safe;
+}
+
 /*
  * What the overlay draws now (TASK151): the list, each rectangle already
  * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
@@ -1261,8 +1293,8 @@ IN_MenuPointer(const SDL_MouseButtonEvent *b)
 int
 IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 {
-	SDL_Window *win = SDL_GetKeyboardFocus();
-	int w, h, pw, ph, i, n, count = 0;
+	SDL_Window *win;
+	int w, h, pw, ph, i, n;
 	float density;
 
 	if (!touch_joy || !viddef.width)
@@ -1270,13 +1302,7 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 		return 0;
 	}
 
-	if (!win)
-	{
-		SDL_Window **all = SDL_GetWindows(&count);
-
-		win = (all && count > 0) ? all[0] : NULL;
-		SDL_free(all);
-	}
+	win = IN_TouchWindow();
 
 	if (!IN_TouchSync(win, &w, &h) || !SDL_GetWindowSizeInPixels(win, &pw, &ph))
 	{

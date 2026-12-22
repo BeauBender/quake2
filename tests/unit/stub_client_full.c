@@ -307,7 +307,7 @@ struct model_s *R_RegisterModel(const char *n) { return NULL; }
 struct image_s *R_RegisterSkin(const char *n) { return NULL; }
 struct image_s *Draw_FindPic(const char *n) { return NULL; }
 void Draw_Fill(int x, int y, int w, int h, int c) { }
-void Draw_PicScaledCol(int x, int y, const char *p, float f, const float c[3]) { }
+void Draw_PicScaledCol(int x, int y, const char *p, float f, const float c[3]) { stub_calls.col_scale = f; }
 void DrawAltStringScaled(int x, int y, const char *s, float f) { }
 void DrawStringScaled(int x, int y, const char *s, float f) { stub_calls.strings++; }
 

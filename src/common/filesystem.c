@@ -2618,9 +2618,38 @@ FS_RebuildGenericSearchPath(void)
 }
 
 /*
- * Puts dir on the search path, behind every other directory, when it holds
- * a readable baseq2/pak0.pak and the game's data is found with it. Else the
- * search path is what it was.
+ * True when baseq2/pak0.pak of dir is on the search path as a pack: a file
+ * of that name that is no pack file was left out (FS_LoadPAK).
+ */
+static qboolean
+FS_DataDirMounted(const char *dir)
+{
+	char real[MAX_OSPATH], pak[MAX_OSPATH];
+	fsSearchPath_t *search;
+
+	/* a raw path is kept with its links resolved (FS_AddDirToRawPath) */
+	if (!Sys_Realpath(dir, real, sizeof(real)))
+	{
+		return false;
+	}
+
+	Com_sprintf(pak, sizeof(pak), "%s/%s/pak0.pak", real, BASEDIRNAME);
+
+	for (search = fs_searchPaths; search; search = search->next)
+	{
+		if (search->pack && strcmp(search->pack->name, pak) == 0)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * Puts dir on the search path, behind every other directory, when its
+ * baseq2/pak0.pak is a pack file and the game's data is found with it. Else
+ * the search path is what it was.
  */
 static qboolean
 FS_UseDataDir(const char *dir)
@@ -2644,7 +2673,7 @@ FS_UseDataDir(const char *dir)
 	fs_tryingDataDir = true;
 	FS_AddDirToRawPath(dir, false, false);
 	FS_RebuildGenericSearchPath();
-	found = FS_HasGameData();
+	found = FS_DataDirMounted(dir) && FS_HasGameData();
 
 	if (found)
 	{

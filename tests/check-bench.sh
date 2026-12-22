@@ -116,8 +116,9 @@
 # comm, the probe's own reason lost, BENCH_GATE_POLL or BENCH_QUIET_TTL
 # unchecked, a gate nap not cut, the probe built after the gate, the
 # snapshot's reader not named, a stub reader not printed by drift; and
-# seven to this test itself: its fixture gc.sh with its standard error left
-# open, and six to the clean-up of what a case leaves running (FIX354).
+# eight to this test itself: its fixture gc.sh with its standard error left
+# open, six to the clean-up of what a case leaves running (FIX354), and a
+# process of another user that ended not told from one that runs (FIX492).
 #
 # CHECK_BENCH_MUTANTS=0 (TASK257) runs every test and leaves out the
 # mutants' runs: each mutant is still made in its copy, and one that no
@@ -3074,9 +3075,43 @@ t_lock_bridge_log() {
 #     cannot finish: the lock shell gives up, and its line calls the holder
 #     dead and names the reclaim (review round 1, correctness I2;
 #     dead-records-reclaim-unnamed).
+# The process of another user is not this test's own and may end at any
+# time (FIX492: a short-lived one of root was taken, and the lock rightly
+# called it dead). So it is looked at again once the lock run has ended: if
+# it has gone, the run proves nothing, and the next of eperm1 to eperm3
+# takes another; when all three have gone, the test fails and says so. When
+# root has no such process, or a lock run does not end, it says that instead.
+# eperm0 stands in for one that ends while the lock run goes: a process
+# that has ended, whose run is not judged (other-not-asked: it is not
+# looked at again).
 # own_pgid: this shell's process group (the one ps read both lock tests use).
 own_pgid() {
 	ps -o pgid= -p $$ | tr -d ' '
+}
+# other_lives <pid>: <pid> runs and is another user's: kill -0, which sends
+# no signal, refuses it as not permitted, as the lock asks it.
+other_lives() {
+	_ol=$(command kill -0 "$1" 2>&1) && return 1
+	case $_ol in
+	*'not permitted'*) return 0 ;;
+	esac
+	return 1
+}
+# other_user: the process of root that has run longest and that other_lives
+# finds, which is the least likely to end soon; nothing when there is none.
+# Never pid 1, which no record may name, nor one that root owns and this
+# user started (ps itself): kill -0 does not refuse it.
+other_user() {
+	for _ou in $(ps -A -o pid= -o uid= -o etime= | awk '$2 == 0 && $1 > 1 {
+		n = split($3, t, /[-:]/) # [[days-]hours:]minutes:seconds
+		print t[n] + 60 * t[n - 1] + 3600 * t[n - 2] + 86400 * t[n - 3], $1
+	}' | sort -k1,1rn -k2,2n | awk '{ print $2 }'); do
+		if other_lives "$_ou"; then
+			echo "$_ou"
+			return 0
+		fi
+	done
+	return 0
 }
 dead_records_lock() {
 	rm -rf "${E:?}/state/lock"
@@ -3117,12 +3152,15 @@ t_lock_bridge_dead_records() {
 	finish "bridge-dead (start=?)" "$BG" 0 15
 	[ -e "${E:?}/ran" ] && ! grep -q 'waiting for the lock' "${E:?}/dr.out" && [ ! -e "${E:?}/state/lock" ] ||
 		bad "bridge-dead (start=?): a dead pid record with start=? kept the lock: $(tr '\n' '|' < "${E:?}/dr.out") $(ls -A "${E:?}/state/lock" 2> /dev/null | tr '\n' ' ')"
-	# another user's live process (not root, which may signal any)
-	_de=
-	if [ "$(id -u)" -ne 0 ]; then _de=$(ps -A -o pid= -o uid= | awk '$2 == 0 && $1 > 1 { print $1; exit }'); fi
+	# set once a process of another user outlived its lock run (none is
+	# asked for as root, which may signal any); _dy: why none did, when it
+	# is not that each had ended (none: none found; hung: a lock run did
+	# not end)
+	_dh= _dy=
+	[ "$(id -u)" -ne 0 ] || _dh=root
 	# each record that keeps the lock, beside the dead ones: <name> <what
 	# the waiting line names>
-	for _dk in live unreadable link nospawn tmpname oddname eperm twospawn pidblank pidtwo dup2 svdupfield nulfield nullead nulsplit dup2b grpother svlead; do
+	for _dk in live unreadable link nospawn tmpname oddname eperm0 eperm1 eperm2 eperm3 twospawn pidblank pidtwo dup2 svdupfield nulfield nullead nulsplit dup2b grpother svlead; do
 		dead_records_lock "$_dp"
 		case $_dk in
 		live)
@@ -3152,8 +3190,10 @@ t_lock_bridge_dead_records() {
 			_dn='bench-sv.a b' _dw='bench-sv.a?b'
 			printf 'spawned pid=%s pgid=%s\n' "$_dp" "$_dp" > "${E:?}/state/lock/$_dn"
 			;;
-		eperm)
-			[ -n "$_de" ] || continue
+		eperm*)
+			[ -z "$_dh" ] || continue
+			if [ "$_dk" = eperm0 ]; then _de=$_dp; else _de=$(other_user); fi
+			[ -n "$_de" ] || { _dy=${_dy:-none}; continue; }
 			_dn=untold.$_de _dw="untold=$_de"
 			printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$_de" > "${E:?}/state/lock/$_dn"
 			;;
@@ -3208,6 +3248,21 @@ t_lock_bridge_dead_records() {
 		esac
 		rm -f "${E:?}/ran"
 		start env BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run dk -- touch "${E:?}/ran" > "${E:?}/dk.out" 2>&1
+		case $_dk in
+		eperm*)
+			ended 15 "$BG" "bridge-dead ($_dk): pid $BG did not finish" || {
+				[ "$_dk" = eperm0 ] || _dy=hung
+				continue
+			}
+			if other_lives "$_de"; then
+				_dh=$_de
+			else
+				collect "$BG" || :
+				[ "$_dk" = eperm0 ] || echo "$me: bridge-dead ($_dk): pid $_de, another user's, ended while the lock run went, which proves nothing"
+				continue
+			fi
+			;;
+		esac
 		finish "bridge-dead ($_dk)" "$BG" 75 15
 		[ ! -e "${E:?}/ran" ] || bad "bridge-dead ($_dk): the lock run ran while a record keeps the lock: $(tr '\n' '|' < "${E:?}/dk.out")"
 		{ [ -e "${E:?}/state/lock/$_dn" ] || [ -h "${E:?}/state/lock/$_dn" ]; } && [ -f "${E:?}/state/lock/holder" ] ||
@@ -3220,6 +3275,11 @@ t_lock_bridge_dead_records() {
 		esac
 		chmod 600 "${E:?}/state/lock/untold.999998" 2> /dev/null || :
 	done
+	[ -n "$_dh" ] || case $_dy in
+	none) bad "bridge-dead (eperm): asked for a process of another user and found none: none of root's, pid 1 aside, that kill -0 refuses" ;;
+	hung) bad "bridge-dead (eperm): no lock run was judged with a process of another user: one did not finish" ;;
+	*) bad "bridge-dead (eperm): no process of another user, of three asked for, ran until its lock run ended" ;;
+	esac
 	# a reclaim guard left behind: the reclaim cannot finish
 	dead_records_lock "$_dp"
 	mkdir "${E:?}/state/reclaim.t-8-8-8"
@@ -4629,6 +4689,7 @@ fi
 # its KILL, the scan for what is left seeing nothing, the long waits kept
 # after a signal, a signal on an older walk's word, and the scan not made.
 # own_mutant <name> <function that makes it> <test> <text of the failure>
+# [<text the same line holds too>]
 own_mutant() {
 	if [ -n "$mskip" ]; then
 		nskip=$((nskip + 1))
@@ -4638,11 +4699,11 @@ own_mutant() {
 		echo "$me: mutant $1 passed $3; the test does not catch it"
 		return 1
 	fi
-	if ! grep -qF -- "$4" "${tmp:?}/mutant.$1.out"; then
+	if ! grep -F -- "$4" "${tmp:?}/mutant.$1.out" | grep -qF -- "${5:-$4}"; then
 		echo "$me: mutant $1 failed $3 for another reason: $(sed -n 1p "${tmp:?}/mutant.$1.out")"
 		return 1
 	fi
-	echo "$me: mutant $1: caught by $3 ($(grep -F -- "$4" "${tmp:?}/mutant.$1.out" | sed -n "1s/^$me: //p"))"
+	echo "$me: mutant $1: caught by $3 ($(grep -F -- "$4" "${tmp:?}/mutant.$1.out" | grep -F -- "${5:-$4}" | sed -n "1s/^$me: //p"))"
 }
 end_dropped() { CASE_SIGS=; }
 end_no_kill() { CASE_SIGS=TERM; }
@@ -4650,12 +4711,15 @@ scan_blind() { left_over() { return 1; }; }
 long_waits() { stop_soon() { :; }; }
 stale_walk() { case_live() { case_walk || :; }; }
 look_dropped() { left_none() { :; }; }
+other_unasked() { other_lives() { return 0; }; }
 own_mutant end-dropped end_dropped t_lock_stop_end 'still runs with the scratch path in its arguments: pid' || mfail=1
 own_mutant end-no-kill end_no_kill t_lock_stop_end 'still runs with the scratch path in its arguments: pid' || mfail=1
 own_mutant long-waits long_waits t_stopped 'still ran; the scratch directory is left;' || mfail=1
 own_mutant stale-walk stale_walk t_end_look "on an older walk's word" || mfail=1
 own_mutant look-dropped look_dropped t_end_look "the check's cleanup did not fail" || mfail=1
 own_mutant scan-blind scan_blind t_lock_stop_end 'the scan for what is left does not see pid' || mfail=1
+# FIX492: a process of another user that ended judged as one that runs.
+own_mutant other-not-asked other_unasked t_lock_bridge_dead_records 'bridge-dead (eperm0): pid' 'exited 0, not 75' || mfail=1
 mutant drift-no-t core/stats.sh 'lo = mn - t; hi = mx + t' 'lo = mn; hi = mx' t_drift || mfail=1
 mutant core-names-game core/common.sh '' '# the Quake II adapter' t_generic || mfail=1
 # (The FIX172, FIX196 and FIX83 fork mutants went with the shell watch,
