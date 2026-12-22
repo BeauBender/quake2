@@ -367,7 +367,7 @@ CalcSurfaceExtents (model_t *loadmodel, msurface_t *s)
 	{
 		if (s->extents[i] < 16)
 			s->extents[i] = 16;	// take at least one cache block
-		if ( !(s->texinfo->flags & (SURF_WARP|SURF_SKY)) && s->extents[i] > 256)
+		if ( !(s->texinfo->flags & (SURF_WARP|SURF_SKY)) && s->extents[i] > MAXSURFEXTENT)
 		{
 			Com_Error(ERR_DROP, "%s: Bad surface extents", __func__);
 		}
