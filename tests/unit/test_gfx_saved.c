@@ -623,6 +623,15 @@ TEST(vidapply_undone_is_no_restart)
 		}
 	}
 
+	/* nor when a server then writes another value, which is not the item's */
+	gs_open("metal");
+	gs_step("brightness", 1);
+	gs_step("brightness", -1);
+	gs_set(true, "vid_gamma", "1.7");
+	gs_leave();
+	T_EQ_INT(gs_restarts, 0);
+	gs_set(false, "vid_gamma", "1");
+
 	/* the console's 16, which the renderer does not have: 20 and back is no change of the player's in the menu */
 	gs_open("gl1");
 	gs_leave();
@@ -1045,6 +1054,141 @@ TEST(vidapply_apply_is_for_the_screen_alone)
 	}
 	T_EQ_INT(VidRules_Applies(NULL, "metal"), VIDAPPLY_NOW);
 	T_EQ_INT(VidRules_Applies("r_msaa_samples", "mylib"), VIDAPPLY_LEAVE);
+}
+
+/* the page closed with a change, and opened again before the renderer starts: "menu_video" twice in a server's line */
+TEST(vidapply_page_opened_again_before_the_restart)
+{
+	/* the server's value on top: the player's old one is back, and the menu says so */
+	gs_open("metal");
+	gs_step("brightness", 1);
+	cls.key_dest = key_menu;
+	gs_close(&s_opengl_menu);
+	M_Menu_Video_f();
+	gs_set(true, "vid_gamma", "3");
+	gs_frame();
+	T_EQ_INT(gs_restarts, 2);
+	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1");
+	T_CHECK(strstr(gs_said, "brightness") != NULL);
+	gs_set(false, "vid_gamma", "2");
+
+	/* one step on and back there is the change that waits, still put back when the renderer does not take it */
+	gs_open("metal");
+	gs_step("brightness", 1);
+	gs_close(&s_opengl_menu);
+	M_Menu_Video_f();
+	gs_item("brightness", false);
+	Menu_SlideItem(gs_menu, 1);
+	Menu_SlideItem(gs_menu, -1);
+	gs_refused = "vid_gamma";
+	gs_instead = "2";
+	gs_frame();
+	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1");
+	T_CHECK(strstr(gs_said, "brightness") != NULL);
+
+	/* changed again there: the restart that is asked for takes the last value, and undone it is nothing's, also when
+	   another renderer starts */
+	for (int steps = 1; steps > -2; steps -= 2)
+	{
+		gs_open("metal");
+		gs_step("brightness", 1);
+		gs_close(&s_opengl_menu);
+		M_Menu_Video_f();
+		gs_item("brightness", false);
+		Menu_SlideItem(gs_menu, steps);
+		if (steps < 0)
+		{
+			Cvar_Set("vid_renderer", "soft");
+		}
+		gs_frame();
+		T_EQ_INT(gs_restarts, 1);
+		T_EQ_STR(Cvar_VariableString("vid_gamma"), (steps > 0) ? "1.200000" : "1");
+		T_EQ_STR(gs_said, "");
+	}
+	cls.key_dest = key_game;
+	gs_teardown();
+}
+
+/* a server wrote value and restarted the renderer, which runs with it now; the video page as it opens then */
+static void
+gs_server_runs(const char *renderer, const char *cvar, const char *value)
+{
+	gs_open(renderer);
+	gs_leave();
+	gs_line(false, va("set %s 9\n", cvar));   /* another value first: the player's whoever had it */
+	gs_set(true, cvar, value);
+	gs_restart();
+	M_Menu_Video_f();
+	T_EQ_STR(gs_saved(cvar), GS_UNSAVED);
+}
+
+/* what a server wrote, put back over a value that is the player's, would be saved as theirs: it is not put back */
+TEST(vidapply_a_server_value_never_becomes_the_players)
+{
+	/* the item moved, then a preset with "apply", and another renderer starts */
+	gs_server_runs("metal", "r_presentation", "1");
+	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
+	gs_step("presentation", 1);
+	gs_step("presentation", 1);
+	gs_step("graphics preset", -1);
+	while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && gs_step("graphics preset", -1))
+	{
+	}
+	gs_item("apply", true);
+	gs_close(&s_opengl_menu);
+	T_EQ_STR(gs_saved("r_presentation"), "0");
+	gs_line(true, "set vid_renderer soft\n");
+	gs_frame();
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+	T_EQ_STR(gs_saved("r_presentation"), "0");
+	gs_line(false, "set vid_renderer gl3\n");
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
+
+	/* the player's own line, a key's say, then the item */
+	gs_server_runs("metal", "vid_gamma", "3");
+	gs_line(false, "set vid_gamma 1\n");
+	gs_step("brightness", 1);
+	gs_close(&s_opengl_menu);
+	gs_line(true, "set vid_renderer soft\n");
+	gs_frame();
+	T_EQ_STR(gs_saved("vid_gamma"), "1.100000");
+	gs_line(false, "set vid_renderer gl3\n");
+
+	/* with no such line it is put back, and still the server's */
+	gs_server_runs("metal", "vid_gamma", "1.5");
+	gs_step("brightness", 1);
+	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1.600000");
+	gs_close(&s_opengl_menu);
+	gs_line(true, "set vid_renderer soft\n");
+	gs_frame();
+	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1.500000");
+	T_EQ_STR(gs_saved("vid_gamma"), GS_UNSAVED);
+	gs_line(false, "set vid_renderer gl3\n");
+	gs_set(false, "vid_gamma", "1");
+
+	/* a change at once */
+	gs_server_runs("gl1", "r_anisotropic", "4");
+	gs_item("aniso filtering", false);
+	T_CHECK(Menu_SlideItem(gs_menu, 1));
+	gs_line(false, "set r_anisotropic 2\n");
+	gs_menu->draw(gs_menu);
+	T_EQ_STR(gs_saved("r_anisotropic"), "2");
+
+	/* a presentation that does not apply leaves the player's line alone */
+	gs_server_runs("metal", "r_presentation", "1");
+	gs_line(false, "set r_presentation 3\n");
+	gs_step("presentation", 1);	/* Retro, awaiting review */
+	T_EQ_STR(gs_saved("r_presentation"), "3");
+	gs_set(false, "r_presentation", "0");
+
+	/* the renderer itself */
+	gs_server_runs("gl3", "vid_renderer", "gl1");
+	gs_step("multisampling", 1);
+	gs_close(&s_opengl_menu);
+	gs_line(false, "set vid_renderer soft\n");
+	gs_frame();
+	T_EQ_STR(gs_saved("vid_renderer"), "soft");
+	gs_teardown();
 }
 
 /* the optimizer's run, from its page and from "fit to this Mac": the pages close with a change that restarts the

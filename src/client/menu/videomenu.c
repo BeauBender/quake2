@@ -507,19 +507,21 @@ SetScreenRule(menucommon_s *item, vidscr_t id, const char **names)
  * (VID_MenuRestarted, NowCheck). Only an item marks a value: one that the
  * console, a configuration file or a server set restarts nothing.
  */
+typedef struct { float value; qboolean servers; } was_t;	/* a cvar's value, and whether a server wrote it */
 typedef struct
 {
-	float opened;	/* as the player found it when the video page opened */
-	float running;	/* as the running renderer started with it */
-	const menucommon_s *item;	/* the item the player changed it with; NULL: none */
+	was_t opened;	/* as the player found it when the video page opened */
+	was_t running;	/* as the running renderer started with it */
+	const menucommon_s *item;	/* the item the player changed it with; NULL: none, and nothing waits */
 	qboolean waits;	/* the restart that is asked for has it: */
-	float want, old;	/* the player's value, and the one before */
+	float want;	/* the player's value */
 } leave_t;
 
 static leave_t s_leave[VIDLEAVE_NUM];
 static char s_leave_renderer[32];	/* the renderer that the restart starts again; empty: "apply" chose one, or no restart */
+static qboolean s_leave_servers;	/* a server chose it */
 static qboolean s_video_open;	/* the video page is open, or under the page that is */
-static struct { const char *cvar, *label; float want, old; } s_now;	/* a change for the renderer's next frame */
+static struct { const char *cvar, *label; float want; was_t old; } s_now;	/* a change for the renderer's next frame */
 static char s_said[192];	/* what was put back */
 static qboolean s_said_due;	/* and the player has not been told */
 
@@ -544,6 +546,25 @@ Differs(float a, float b)
 	return !(fabsf(a - b) < 1e-4f);
 }
 
+static was_t
+Was(const char *cvar)
+{
+	return (was_t){ Cvar_VariableValue(cvar), Cvar_ServerWrote(cvar) };
+}
+
+/* A server's value is not put back over one that is the player's by now (a preset, a line of their own): it would be
+   saved as theirs (FIX158). */
+static qboolean
+PutBack(const char *cvar, was_t old)
+{
+	if (old.servers && !Cvar_ServerWrote(cvar))
+	{
+		return false;
+	}
+	Cvar_SetValue(cvar, old.value);
+	return true;
+}
+
 /* NULL for a cvar that no renderer reads only as it starts */
 static leave_t *
 LeaveRow(const char *cvar)
@@ -563,7 +584,12 @@ LeaveMark(const menucommon_s *item, const char *cvar)
 {
 	if (VidRules_Applies(cvar, s_built_renderer) == VIDAPPLY_LEAVE)
 	{
-		LeaveRow(cvar)->item = item;
+		leave_t *l = LeaveRow(cvar);
+
+		/* set back to what it was, it is no change, and does not wait */
+		l->want = Cvar_VariableValue(cvar);
+		l->item = (Differs(l->want, l->opened.value) && Differs(l->want, l->running.value)) ? item : NULL;
+		l->waits = l->waits && l->item;
 	}
 }
 
@@ -587,7 +613,7 @@ ItemWrite(const menucommon_s *item, const char *cvar, float value)
 	{
 		if (!s_now.cvar || strcmp(s_now.cvar, cvar))
 		{
-			s_now.old = Cvar_VariableValue(cvar);
+			s_now.old = Was(cvar);
 		}
 		s_now.cvar = cvar;
 		s_now.label = item->name;
@@ -606,15 +632,15 @@ LeaveRestart(void)
 		leave_t *l = &s_leave[i];
 		const float now = Cvar_VariableValue(VidRules_LeaveCvar(i));
 
-		if (l->item && Differs(now, l->running))
+		if (l->item && Differs(now, l->running.value))
 		{
 			l->waits = true;
 			l->want = now;
-			l->old = l->running;
 		}
 	}
 	Q_strlcpy(s_leave_renderer, strcmp(vid_renderer->string, s_built_renderer) ? "" : s_built_renderer,
 		sizeof(s_leave_renderer));
+	s_leave_servers = Cvar_ServerWrote("vid_renderer");
 	s_kept = ChoicesKeep();
 	s_kept_on = true;
 	VID_Restart_f();
@@ -631,7 +657,8 @@ LeavePage(menuframework_s *page)
 		const leave_t *l = &s_leave[i];
 		const float now = Cvar_VariableValue(VidRules_LeaveCvar(i));
 
-		if (l->item && l->item->parent == page && !l->waits && Differs(now, l->opened) && Differs(now, l->running))
+		if (l->item && l->item->parent == page && !l->waits && Differs(now, l->opened.value) &&
+			Differs(now, l->running.value))
 		{
 			restart = true;
 		}
@@ -697,9 +724,8 @@ NowCheck(void)
 	const char *cvar = s_now.cvar;
 
 	s_now.cvar = NULL;
-	if (cvar && Differs(Cvar_VariableValue(cvar), s_now.want))
+	if (cvar && Differs(Cvar_VariableValue(cvar), s_now.want) && PutBack(cvar, s_now.old))
 	{
-		Cvar_SetValue(cvar, s_now.old);
 		Say("The renderer does not take this.", va("\n%s", s_now.label));
 		PagesRefresh();
 		SayDue();
@@ -2159,7 +2185,7 @@ PresentationRule(void)
 		const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail);
 
 		s_pres_list.generic.statusbar = (mode.enabled &&
-			Differs(Cvar_VariableValue(VidRules_Presentation()->cvar), LeaveRow("r_presentation")->running)) ?
+			Differs(Cvar_VariableValue(VidRules_Presentation()->cvar), LeaveRow("r_presentation")->running.value)) ?
 			item.text : mode.text;
 	}
 }
@@ -2172,10 +2198,14 @@ PresentationChanged(void *unused)
 	const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer,
 			Cvar_VariableValue("r_rt_available") != 0);
 
-	ItemWrite(&s_pres_list.generic, cvar, mode.enabled ? s_pres_list.curvalue : LeaveRow(cvar)->opened);
 	if (mode.enabled)
 	{
+		ItemWrite(&s_pres_list.generic, cvar, s_pres_list.curvalue);
 		PagesRefresh();
+	}
+	else if (PutBack(cvar, LeaveRow(cvar)->opened))
+	{
+		LeaveMark(&s_pres_list.generic, cvar);
 	}
 	PresentationRule();
 }
@@ -3413,20 +3443,19 @@ VID_MenuRestarted(void)
 		const char *cvar = VidRules_LeaveCvar(i);
 		const float now = Cvar_VariableValue(cvar);
 
-		if (l->waits && (failed || Differs(now, l->want)))
+		if (l->waits && (failed || Differs(now, l->want)) && PutBack(cvar, l->running))
 		{
 			Q_strlcat(labels, va("\n%s", l->item->name), sizeof(labels));
-			again |= failed || Differs(now, l->old);
-			Cvar_SetValue(cvar, l->old);
+			again |= failed || Differs(now, l->running.value);
 		}
 		l->waits = false;
 		l->item = NULL;
-		l->opened = l->running = Cvar_VariableValue(cvar);
+		l->opened = l->running = Was(cvar);
 	}
 
 	if (labels[0])
 	{
-		if (failed)
+		if (failed && (!s_leave_servers || Cvar_ServerWrote("vid_renderer")))
 		{
 			Cvar_Set("vid_renderer", s_leave_renderer);
 		}
@@ -3467,8 +3496,12 @@ M_Menu_Video_f(void)
 	{
 		for (int i = 0; i < VIDLEAVE_NUM; i++)
 		{
-			s_leave[i].opened = Cvar_VariableValue(VidRules_LeaveCvar(i));
-			s_leave[i].item = NULL;
+			/* one that a restart is asked for with is as it was until that has come */
+			if (!s_leave[i].waits)
+			{
+				s_leave[i].opened = Was(VidRules_LeaveCvar(i));
+				s_leave[i].item = NULL;
+			}
 		}
 		s_now.cvar = NULL;
 	}
