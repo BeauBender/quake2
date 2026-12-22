@@ -199,6 +199,10 @@ Left as it was, found on the way: `src/client/cl_cin.c`, `SCR_TileClear` and the
 `src/client/cl_screen.c` also take the renderer from `vid_renderer`, so an archived `soft` in a static build would send
 them down the software renderer's path. FIX432 (#1465) is the card for these three.
 
+## Slice D: video settings apply at once, or the renderer restarts by itself
+
+In work.
+
 ## Slices still to come
 
 - One slice for each way of applying: at once, a renderer restart by itself, and "apply" only where a change can
