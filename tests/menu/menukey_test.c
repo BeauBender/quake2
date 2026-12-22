@@ -1066,24 +1066,23 @@ test_keypreset_server(void)
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
-/* a long binding, in one word and in words that wrap worst, under every line the page can have; the screen turned */
+/* a long binding, in one word and in words that wrap to the most lines (8), under every line the page can have;
+   then the screen turned */
 static void
 test_keypreset_room(void)
 {
 	const int height = viddef.height, width = viddef.width;
 	char text[1024];
-	int i, n, word;
+	int i, n;
 
 	viddef.width = 320 * SCALE;
 	viddef.height = 240 * SCALE;
 
 	for (n = 0; n < 4; n++)
 	{
-		word = (n & 1) ? 20 : sizeof(text);
-
 		for (i = 0; i < ((n & 2) ? 1023 : 600); i++)
 		{
-			text[i] = (i % word == word - 1) ? ' ' : 'o';
+			text[i] = ((n & 1) && ((i % 40 == 11) || (i % 40 == 39))) ? ' ' : 'o';
 		}
 
 		text[i] = '\0';

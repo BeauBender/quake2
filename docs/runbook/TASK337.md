@@ -142,7 +142,10 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
 "presets and defaults" (20): an item's name ends 16 units left of the middle, so 18 letters are all that 320 columns hold.
 
 - A choice calls `KeyPreset_Plan` and opens the confirm page. It lists each change as `key: now X, then Y`, or
-  `key: X, given back from the server` where a server bound the key over that text. The lines wrap to the screen
+  `key: X, given back from the server` where a server bound the key over that text. Where the player's text is not
+  the preset's either, the row is `key: now the server's (yours: X), then Y`: the first wording said "now X", which
+  the key does not do, and a list planned again after a server took a key looked like the old one. The player's own
+  text is there because the apply replaces it; the server's is never shown. The lines wrap to the screen
   (`M_WrapLines`, the wrap of the upscale pages) and "earlier" and "later" move the list a screenful; they are items,
   so a key, a controller's button, the pointer and a touch reach them. The cursor starts on "back".
 - "apply" plans again. It writes (`KeyPreset_Apply`) only when the new plan lists the same keys with the same texts
@@ -153,7 +156,14 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
 - The applied plan is the undo. `KeyPresets_Leave`, the close hook of the controls page, frees it and the list, so
   Back, Escape and `M_ForceMenuOff` (a map change, a disconnect) all drop it; `KeyPresets_Undoable` frees it when
   `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason.
-- The controller's choice says when a listed button holds `+joyaltselector`.
+- The page says that the alternate layer goes out of reach when a listed button holds `+joyaltselector` and, after
+  the apply, no button would. A paddle or a key that keeps it counts; an `_ALT` key does not, since only the selector
+  reaches it, nor does a button whose binding in effect is a server's other one.
+- A binding of more than 120 letters ends in "..." in its row (`bind` takes up to 1023; before, the row lost its
+  "then" part and ran over the items). At 320 by 240, under the three lines the page can have above the list, 120
+  letters can still wrap to 8 lines where 7 fit, so the first row of a screenful is cut further until it fits.
+- The confirm page's items are placed from the bottom of the screen at every draw, not once when it opens: a phone
+  turned from 320 by 568 to 693 by 320 had all four below its edge.
 
 Red: on the commit before the pages `tests/menu/menukey_test.c` does not build (`s_options_presets_action` is
 undeclared). Green: `tests/check-video-menu.sh`, `menukey_test: 275 checks, 0 failed`, with ASAN and UBSAN. The test
@@ -163,6 +173,13 @@ hook without the undo, no close hook, the directory not compared, no second plan
 not freed, the list cut at a screenful, "later" skipping a change, each wording, the undo never greyed, "back"
 applying, the 20-letter name, the names right-justified, no room kept for a wrapped line, an outdated apply silent.
 
+The review of the pages added 64 checks. Red, on the pages as they were: `menukey_test: 339 checks, 14 failed` (the
+server's wording, the selector line, "1 change", the long bindings, the turn). Green: 339 checks, 0 failed. The
+comparison of the two plans and the free of a held undo were right but untested; four mutants that passed the 275
+checks now fail: the plans compared by length alone, the owner not compared, the key not compared, the first undo not
+freed by a second preset. Without the comparison of the player's text the tests still pass, because
+`KeyPreset_Apply` compares it again and refuses. Seven mutants of the new code fail too.
+
 Not shown: no run on a device or in the engine (the pages were driven in the host test only, at 320 by 240, 320 by
-568 and 640 by 360 units); a binding longer than about 480 letters is cut in its line of the list; a screen that is
-resized while a page is open keeps the page's old middle, as the other pages do.
+568, 693 by 320 and 640 by 360 units); the page of the three presets keeps its old middle when the screen is resized
+while it is open, as the other pages do.
