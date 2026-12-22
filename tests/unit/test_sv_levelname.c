@@ -1106,11 +1106,11 @@ t434_load_child(void *arg)
    inside the portal states or one byte before the end, or not there beside
    its .sav: the load is refused with a line, no server runs, no file is
    left open and the whole save then loads. Uncut (the last row) it loads.
-   Red before: the child ends in FS_Read's fatal error; a missing one
-   leaves a server up whose level the game never read, and so does this
-   long name, whose .sv2 FS_FOpenFile refuses. Mutants: short portal states
-   taken; whole ones refused; the file not closed; a missing one passed
-   over. */
+   Red before: the .sv2 of its 54-character level is not opened and a
+   server runs; with a short name each cut ends the child with 1, "FS_Read:
+   0 bytes read"; with the .sv2 missing, a server runs. Mutants: short
+   portal states taken; whole ones refused; the file not closed; a missing
+   one passed over. */
 TEST(sv_load_cut_level_file_drops)
 {
 	const off_t strings = sizeof(sv.configstrings);
@@ -1250,7 +1250,8 @@ t434_count_child(void *arg)
 /* Red before: 3.5 allocates 3.5 clients and the loops reach a fourth, and
    nan ends the engine. Mutants: the value not made whole; made whole after
    the limits are applied (1.5 becomes 1); rounded to the nearest (3.5 is 4);
-   nan left as it is; what is below 1 made 1 (0.5 from a save). */
+   nan left as it is; what is below 1 made 1 (0.5 from a save); 1 taken
+   from a save that does not name it, or raised in one that does. */
 TEST(sv_maxclients_is_one_whole_number)
 {
 	static const char *const how[] = {"cs", "cc", "cl", "cn", "ds", "dc", "dl", "dn"};
