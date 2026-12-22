@@ -240,8 +240,8 @@ mutant()
 }
 if [ "$fails" -eq 0 ]; then
 	mutant wait other-head '"^$head${tab}refs' '"refs'
-	mutant wait never '[ "$(date +%s)" -lt "$end" ]' true
-	mutant wait ref-alone '	sleep 60' "	go 'no gated ref'"
+	mutant wait never ' -lt "$end" ]' ' -gt 0 ]'
+	mutant wait ref-alone 'while :; do' 'for _ in 1; do'
 	mutant wait main-moved '	[ "$tested" = "$own" ]' '	true'
 	mutant wait fork '[ "${PR_HEAD_REPO:-}" = "${GITHUB_REPOSITORY:-}" ]' true
 	mutant wait hangs '		go "the gated refs cannot be read"' '		refs='
