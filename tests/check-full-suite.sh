@@ -97,7 +97,7 @@ export T PATH
 
 # the scratch repository: main, a lane on it, main moved on, and the merge
 # commits of the lane into each, as a pull request checkout has them
-git init -q "$tmp/repo" && cd "$tmp/repo" || exit 1
+git init -q "$tmp/repo" && cd "$tmp/repo" && git config maintenance.auto false || exit 1
 tree_of() { for f; do printf '100644 blob %s\t%s\n' "$(printf %s "$f" | git hash-object -w --stdin)" "$f"; done | git mktree; }
 main=$(git commit-tree -m main "$(tree_of a)")
 lane=$(git commit-tree -m lane -p "$main" "$(tree_of a lane)")
@@ -105,7 +105,7 @@ moved=$(git commit-tree -m moved -p "$main" "$(tree_of a other)")
 merge=$(git commit-tree -m merge -p "$main" -p "$lane" "$lane^{tree}")
 merge2=$(git commit-tree -m merge2 -p "$moved" -p "$lane" "$(tree_of a lane other)")
 tree=$(git rev-parse "$lane^{tree}") && [ "${#merge2}" -eq 40 ] || exit 1
-mkdir -p "$tmp/srv/o" && git init -q --bare "$tmp/srv/o/r" || exit 1
+mkdir -p "$tmp/srv/o" && git init -q --bare "$tmp/srv/o/r" && git -C "$tmp/srv/o/r" config maintenance.auto false || exit 1
 git push -q "$tmp/srv/o/r" "$lane:refs/heads/lane" "$main:refs/heads/main" || exit 1
 
 # ── (a) ─────────────────────────────────────────────────────────────────
