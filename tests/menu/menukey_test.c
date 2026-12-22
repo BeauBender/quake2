@@ -858,7 +858,7 @@ test_keypresets(void)
 	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !Key_PlayerBinding('w')[0]);
 	kp_draw();
 	CHECK(s_keypresets_undo_action.generic.flags & QMF_GRAYED);
-	CHECK(!strcmp(s_keypresets_undo_action.generic.statusbar, "greyed: no preset applied in this menu"));
+	CHECK(!strcmp(s_keypresets_undo_action.generic.statusbar, "greyed: nothing to undo"));
 	kp_choose(3, 0);
 	CHECK(!Key_PlayerBinding('w')[0]);
 
@@ -1016,9 +1016,57 @@ test_keypreset_outdated(void)
 	CHECK(!kp_says("this replaces the button"));
 	kp_server(K_PADDLE_LEFT_1, "say taken");
 	CHECK(kp_says("this replaces the button"));
+	/* the only holder holds it by a server's binding, which the apply writes over */
+	Key_FreeBindings();
+	Key_SetBinding(K_BTN_SOUTH, "+attack");
+	kp_server(K_BTN_SOUTH, "+joyaltselector");
+	kp_open(KEYPRESET_PAD);
+	CHECK(kp_says("this replaces the button"));
 	M_ForceMenuOff();
 	Key_FreeBindings();
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
+/* a new list starts at its first row, however far the one before it was scrolled: the list planned at an
+   outdated apply, and the one chosen after "back" */
+static void
+test_keypreset_restart(void)
+{
+	const int height = viddef.height, width = viddef.width;
+	int apply, i, key;
+	const char *cmd;
+
+	viddef.width = 320 * SCALE;
+	viddef.height = 240 * SCALE;
+
+	for (apply = 0; apply < 2; apply++)
+	{
+		Key_FreeBindings();
+		Key_SetBinding(K_UPARROW, "+forward");
+		kp_open(KEYPRESET_WASD);
+		kp_choose(1, 0);
+		kp_choose(1, 0);
+		CHECK(s_keypreset_top != 0);
+
+		if (!apply)
+		{
+			kp_choose(3, 0);
+		}
+
+		for (i = 1; KeyPreset_Row(KEYPRESET_WASD, i, &key, &cmd); i++)
+		{
+			Key_SetBinding(key, cmd);
+		}
+
+		kp_choose(apply ? 2 : KEYPRESET_WASD, 0);
+		CHECK(kp_says("changes 1 to 2 of 2"));
+		CHECK(!apply || kp_says("this is the new list"));
+		M_ForceMenuOff();
+	}
+
+	Key_FreeBindings();
+	viddef.height = height;
+	viddef.width = width;
 }
 
 /* what the list says of a key a server holds, and what makes a list another one */
@@ -1151,6 +1199,7 @@ main(void)
 	test_keypreset_outdated();
 	test_keypreset_server();
 	test_keypreset_room();
+	test_keypreset_restart();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
