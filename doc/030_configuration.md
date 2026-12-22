@@ -86,12 +86,15 @@ These three can leave you without a picture, so Video options changes them
 only at "apply", which restarts the renderer and then asks whether to keep
 what you see. "yes, keep it" keeps it. "no, go back", Escape, or no answer
 for 15 seconds brings back the renderer, video mode and fullscreen that ran
-before, with one more restart, and until you say yes `config.cfg` holds
-those old ones, so a game that ends meanwhile starts with them. A renderer
+before, with one more restart. If the old renderer does not start again,
+another one runs and a message says so. Until you say yes `config.cfg` holds
+the old ones, so a game that ends meanwhile starts with them. A renderer
 that does not start, and a mode or fullscreen that it does not take, are
 undone without a question, and a message names them. "apply" writes only the
-items you changed, and with none changed it restarts nothing. A value set in
-the console, by a configuration file or by a server is not asked about.
+items you changed, and with none changed it restarts nothing. "fullscreen
+window" has the size of the desktop, so it sets the video mode to `-2` too,
+and that stays if you later go back to a window. A value set in the console,
+by a configuration file or by a server is not asked about.
 
 ### Graphics presets
 

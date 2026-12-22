@@ -345,7 +345,7 @@ Left as it was: "apply" with nothing changed still restarts the renderer on macO
 `r_anisotropic` as a value that needs a restart, so a preset keeps its way of applying; "reset to default" only builds the
 page again from the cvars, so it now drops no more than the renderer, mode, fullscreen and preset not yet applied.
 
-## Slice E: "apply" asks, and goes back by itself
+## Slice E (TASK366, #1554): "apply" asks, and goes back by itself
 
 ### What was wrong
 
@@ -404,7 +404,7 @@ set since, and restarted the renderer also when nothing had changed.
 ### Tests
 
 `tests/unit/test_gfx_saved.c`, `try_*`, with the real menu, cvar and command code and the engine's own `VID_CheckChanges`
-(the Makefile cuts it out of `vid.c`), red on slice D's code or, for what the first review found, on the code before its
+(the Makefile cuts it out of `vid.c`), red on slice D's code or, for what the reviews found, on the code before the
 mend; and the pages with the real `menu.c` in `test_video_question` and `test_video_question_no_room`
 (`tests/menu/menukey_test.c`). Each fault below was put in and is caught:
 
@@ -433,7 +433,7 @@ mend; and the pages with the real `menu.c` in `test_video_question` and `test_vi
 As slice D: a build with `-DYQ2_INPUT_PROBE`, a 640x480 window, `base1` with the menu open and so paused, keys by
 `in_probe`. The screen was locked: the states were read with `menu_probe`, and the look of the page from two `screenshot`
 frames of an earlier build of this slice, which draws the question with the same code. These runs are from before the
-first review; its mends were shown by the unit tests only, and the game was not run again with them.
+first review; the mends of both reviews were shown by the unit tests only, and the game was not run again with them.
 
 - Metal, mode 4 to 5: the question; no key: after its 15 s one restart, mode 4, and the video page.
 - Mode 4 to 5, Down, Return: mode 5 stays, no further restart.
@@ -455,7 +455,8 @@ server's, which is not saved. If the engine fell back to a window meanwhile, a "
 went back too. A mode that is refused can also turn `vid_rate` to -1 (`GLimp_InitGraphics`) and halve
 `r_msaa_samples` or turn it to 0 (there, and in the mode setting of both OpenGL renderers): that code is older, and the two
 do not come back with the old mode (read, not run). Software that was kept, or that waits for its answer, is itself the
-renderer that ran before: when it does not start again in a restart, the game ends.
+renderer that ran before: when it does not start again in a restart, the game ends; while the question waits, `config.cfg`
+has the old three then. An old renderer that does not start again after a "no" gives way to the next one, and a box says so.
 
 ## Slices still to come
 

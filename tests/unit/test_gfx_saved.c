@@ -1476,7 +1476,7 @@ gs_try(int mask)
 }
 
 
-/* every one of the three, and together: kept by "yes" alone; "no", Esc, the console, a page that a server's line opens
+/* every one of the three, and together: kept by "yes" alone; "no", Esc, the console, a server's line that closes the page
    and the end of the time bring back what ran before, in one restart, and until then it is what is saved */
 TEST(try_only_yes_keeps_it)
 {
