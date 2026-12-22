@@ -706,8 +706,10 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 #endif
 		SV_BroadcastCommand("changing\n");
 
-		/* for some reason calling send messages here causes a lengthy reconnect delay */
-		if (!(SV_Optimizations() & OPTIMIZE_RECONNECT))
+		/* for some reason calling send messages here causes a lengthy reconnect delay.
+		   A demo that still plays would send its next part, and the client
+		   would read it as the new game's (FIX455) */
+		if (!(SV_Optimizations() & OPTIMIZE_RECONNECT) && (sv.state != ss_demo))
 		{
 			SV_SendClientMessages();
 			SV_SendPrepClientMessages();

@@ -389,6 +389,11 @@ void Cbuf_DropServerText(void);
 /* line queues while it runs. Cbuf_DropServerText discards all of it, */
 /* and keeps the player's, when the connection it came from ends. */
 
+void Cbuf_AddGameText(const char *text);
+
+/* The same for svc_stufftext text of the game that this program runs */
+/* (SV_RunsGame): a server's text, but TEXT_GAME (FIX455). */
+
 void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
@@ -404,10 +409,19 @@ void Cbuf_SetCvarHeld(const char *var_name, const char *value);
 /* Cvar_Set of a value of the player's because of a server: the config */
 /* files that it may run are held in the same way (Cvar_RestoreGame). */
 
-qboolean Cbuf_ExecutingServerText(void);
+/* Whose a text is, or a value. The player's is 0, so that the answer can be */
+/* asked as a yes or no: is it a server's? */
+enum
+{
+	TEXT_PLAYER,
+	TEXT_GAME,   /* a server's: the game that this program runs */
+	TEXT_SERVER  /* a server's on another computer, or a demo's */
+};
 
-/* true while Cbuf_Execute runs a line that holds any of the server's */
-/* bytes: a command that refuses a server's use refuses it then. */
+int Cbuf_ExecutingServerText(void);
+
+/* not TEXT_PLAYER while Cbuf_Execute runs a line that holds any of a */
+/* server's bytes: a command that refuses a server's use refuses it then. */
 /* A line's source is its own bytes', also in a Cbuf_Execute nested */
 /* inside a server line (FIX156). */
 
@@ -486,11 +500,15 @@ void Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
 		const char *refusal);
 void Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
 		const char *refusal);
+void Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
+		const char *refusal);
 
 /* the player-only registry (TASK284): Cmd_AddPlayerCommand registers */
 /* a command that a line holding a server's bytes */
 /* (Cbuf_ExecutingServerText) may not run, Cmd_AddPlayerSubcommand */
-/* the same for one first argument of a command (compared exactly). */
+/* the same for one first argument of a command (compared exactly), */
+/* Cmd_AddLocalCommand the same but for the text of the game that this */
+/* program runs, which may run it (TEXT_GAME, FIX455). */
 /* Cmd_ExecuteString prints the refusal and does not run the command. */
 /* Every command that refuses server text is registered so; */
 /* tests/check-player-only-commands.sh holds the list. */
@@ -501,10 +519,11 @@ void Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
 /* registered through a wrapper macro is not seen, so the author of */
 /* such a handler makes the decision by hand. */
 
-const char *Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1);
+const char *Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1,
+		int owner);
 
-/* the refusal text if a server line may not run cmd_name with arg1 */
-/* (arg1 may be NULL or empty), else NULL. */
+/* the refusal text if a line of owner's, TEXT_GAME or TEXT_SERVER, may not */
+/* run cmd_name with arg1 (arg1 may be NULL or empty), else NULL. */
 
 void Cmd_RemoveCommand(const char *cmd_name);
 
@@ -652,7 +671,7 @@ qboolean Cvar_IsSecret(const char *var_name);
 /* true if the cvar holds a secret of the player's, whose value no line */
 /* of a server's takes (FIX454) */
 
-qboolean Cvar_ServerWrote(const char *var_name);
+int Cvar_ServerWrote(const char *var_name);
 
 /* true if a server's line or message wrote the value the cvar holds and */
 /* the player's text has not written it since (FIX158): vstr queues it */
@@ -1027,6 +1046,7 @@ void SCR_BeginLoadingPlaque(void);
 
 void SV_Init(void);
 void SV_Shutdown(char *finalmsg, qboolean reconnect);
+qboolean SV_RunsGame(void);
 void SV_Frame(int usec);
 
 /* How the last demo ended, for the pin harness: nothing has ended yet,

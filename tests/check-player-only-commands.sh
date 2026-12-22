@@ -13,7 +13,7 @@
 # in src/common/cvar.c. This check reads every .c, .h, .m, .mm, .inc and .cpp
 # file under src/, with comments removed, and fails when:
 #
-#  1. the registrations (command, subcommand and cvar lines) differ from the
+#  1. the registrations (command, local, subcommand and cvar lines) differ from the
 #     baseline: a command dropped from the registry, or added without a
 #     baseline line;
 #  2. a registration does not name its command (and argument) as a string
@@ -33,19 +33,24 @@
 #
 #  5. a command is not decided (FIX436): each one registered in src/ outside
 #     src/game, in the engine or in a renderer, has one line of the baseline,
-#     "command" (player-only) or "open <name> <reason>". It fails on a command
+#     "command" (player-only), "local <name> <reason>" (Cmd_AddLocalCommand:
+#     the text of the game that runs here may run it, that of a server on
+#     another computer and of a demo may not, FIX455) or "open <name>
+#     <reason>". It fails on a command
 #     in no list, with its name and file, on a line for a command that nobody
-#     registers, on a second line and on an open line with no reason. The
-#     names come from the calls of Cmd_AddCommand, Cmd_AddPlayerCommand and
-#     Cmd_AddFunction, which those two wrap, so every other use of the three
+#     registers or that another call registers, on a second line and on an
+#     open or local line with no reason. The
+#     names come from the calls of Cmd_AddCommand, Cmd_AddPlayerCommand,
+#     Cmd_AddLocalCommand and Cmd_AddFunction, which those three wrap, so
+#     every other use of the four
 #     names in the files read (a name from a table or a macro, a pointer, a
-#     call without its name and handler on one line, a third wrapper) fails
+#     call without its name and handler on one line, a fourth wrapper) fails
 #     too: write one literal line for each command. A limit: the preprocessor
 #     is not run, so a registration inside #if 0 counts as one, and its line
 #     is not reported as gone.
 #
 #     A reason is a reviewer's reading of the handler. A second guard asks one
-#     thing of it: when the check finds that the handler of an open command
+#     thing of it: when the check finds that the handler of an open or local command
 #     writes the environment or a file, the reason starts with "writes"
 #     (FIX414). The handler is the
 #     definition of that name in its own file, else in its own directory,
@@ -118,8 +123,8 @@ trap 'exit 1' INT TERM
 #   def FILE FN                  a function (or a function-like macro) defined
 #   wr FILE FN WHY               its own body writes
 #   calls FILE FN T1 T2 ...      the functions of FILE it calls
-#   reg FILE KIND NAME HANDLER   a Cmd_AddCommand, Cmd_AddPlayerCommand or
-#                                Cmd_AddFunction line
+#   reg FILE KIND NAME HANDLER   a Cmd_AddCommand, Cmd_AddPlayerCommand,
+#                                Cmd_AddLocalCommand or Cmd_AddFunction line
 #   set FILE FN N                it writes a cvar N times with no constant (8)
 #   ferr FILE LINE MESSAGE       a registration it cannot read
 extract_awk='
@@ -272,24 +277,24 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 	if (code ~ /\\[ \t]*$/) { cont = 1 } else { cont = 0; mac = "" }
 	if (code ~ /^}/) { fn = "" }
 	# a registration: the name and the handler on the call own line. What is
-	# left of the three names after those, but for a declaration, the
-	# renderers own pointer and the two calls that wrap Cmd_AddFunction, is
+	# left of the four names after those, but for a declaration, the
+	# renderers own pointer and the three calls that wrap Cmd_AddFunction, is
 	# one that the check cannot read
 	rest = code
-	if (fn ~ /^Cmd_Add(Player)?Command$/ && file == "src/common/cmdparser.c") {
+	if (fn ~ /^Cmd_Add(Player|Local)?Command$/ && file == "src/common/cmdparser.c") {
 		sub(/^\tCmd_AddFunction\(cmd_name, function\);$/, "", rest)
 	}
-	while (match(rest, /Cmd_Add((Player)?Command|Function)[ \t]*\([ \t]*"[^"]*"[ \t]*,[ \t]*[A-Za-z_0-9]+/)) {
+	while (match(rest, /Cmd_Add((Player|Local)?Command|Function)[ \t]*\([ \t]*"[^"]*"[ \t]*,[ \t]*[A-Za-z_0-9]+/)) {
 		s = substr(rest, RSTART, RLENGTH)
 		rest = substr(rest, 1, RSTART - 1) substr(rest, RSTART + RLENGTH)
-		kind = (s ~ /^Cmd_AddPlayerCommand/) ? "player" : "plain"
+		kind = (s ~ /^Cmd_AddPlayerCommand/) ? "player" : (s ~ /^Cmd_AddLocalCommand/) ? "local" : "plain"
 		h = s; sub(/^.*,[ \t]*/, "", h)
 		nm = s; sub(/^[^"]*"/, "", nm); sub(/".*$/, "", nm)
 		print "reg " file " " kind " " nm " " h
 	}
 	gsub(/"[^"]*"/, "", rest)
-	if (rest ~ /Cmd_Add((Player)?Command|Function)([^A-Za-z0-9_]|$)/ &&
-		rest !~ /Cmd_Add((Player)?Command|Function)\)?[ \t]*\(const char \*/ &&
+	if (rest ~ /Cmd_Add((Player|Local)?Command|Function)([^A-Za-z0-9_]|$)/ &&
+		rest !~ /Cmd_Add((Player|Local)?Command|Function)\)?[ \t]*\(const char \*/ &&
 		rest !~ /^\tri\.Cmd_AddCommand = Cmd_AddCommand;/) {
 		print "ferr " file " " FNR " a command registration without a literal name and a handler name"
 	}
@@ -364,7 +369,7 @@ sources() {
 facts() {
 	(cd "$1" && {
 		sources | grep -v '^src/game/'
-		find src -type f -name '*.h' ! -path 'src/game/*' -exec grep -l -E 'Cmd_Add((Player)?Command|Function)' {} +
+		find src -type f -name '*.h' ! -path 'src/game/*' -exec grep -l -E 'Cmd_Add((Player|Local)?Command|Function)' {} +
 	} | sort) > "${tmpd:?}/wfiles"
 
 	if ! grep -qx 'src/client/cl_main.c' "${tmpd:?}/wfiles"; then
@@ -468,13 +473,14 @@ scan_awk='
 			}
 
 			# calls are indented; a declaration or definition is not
-			if (code ~ /^[ \t]/ && code ~ /(^|[^A-Za-z0-9_])Cmd_AddPlayerCommand[ \t]*\(/) {
-				if (match(code, /Cmd_AddPlayerCommand[ \t]*\([ \t]*"[^"]*"/)) {
+			if (code ~ /^[ \t]/ && code ~ /(^|[^A-Za-z0-9_])Cmd_Add(Player|Local)Command[ \t]*\(/) {
+				if (match(code, /Cmd_Add(Player|Local)Command[ \t]*\([ \t]*"[^"]*"/)) {
 					s = substr(code, RSTART, RLENGTH)
+					kind = (s ~ /^Cmd_AddLocal/) ? "local " : "command "
 					sub(/^[^"]*"/, "", s); sub(/"$/, "", s)
-					print "command " s
+					print kind s
 				} else {
-					print "error " file ":" NR ": Cmd_AddPlayerCommand without a literal name"
+					print "error " file ":" NR ": Cmd_AddPlayerCommand or Cmd_AddLocalCommand without a literal name"
 				}
 			}
 
@@ -515,7 +521,7 @@ scandir() {
 	# table are read character by character; the registry's own file
 	# always names them, so an empty list is an error, never a pass
 	(cd "$1" && { sources; find src -type f -name '*.h'; } | sort |
-		xargs grep -l -E 'Cbuf_ExecutingServerText|Cmd_AddPlayer|cvar_playeronly' |
+		xargs grep -l -E 'Cbuf_ExecutingServerText|Cmd_Add(Player|Local)|cvar_playeronly' |
 		sort) > "${tmpd:?}/files" || true
 
 	if ! grep -qx 'src/common/cmdparser.c' "${tmpd:?}/files"; then
@@ -533,7 +539,7 @@ rescan() {
 	out="${2:?}/$(echo "$3" | tr / _)"
 	rm -f "${out:?}"
 
-	if ! (cd "$1" && grep -q -E 'Cbuf_ExecutingServerText|Cmd_AddPlayer|cvar_playeronly' "$3"); then
+	if ! (cd "$1" && grep -q -E 'Cbuf_ExecutingServerText|Cmd_Add(Player|Local)|cvar_playeronly' "$3"); then
 		return 0
 	fi
 
@@ -552,7 +558,8 @@ scanread() {
 # prints why; FACTS are the writer facts of ROOT, SCANDIR its scan
 check() {
 	scanread "$4" > "${tmpd:?}/found"
-	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v -E '^(open|write) ' | sort -u > "${tmpd:?}/want"
+	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v -E '^(open|write) ' |
+		awk '$1 == "local" { print $1, $2; next } { print }' | sort -u > "${tmpd:?}/want"
 	rc=0
 
 	# 5: every command has one line, and a writer that is open says so; 8: every
@@ -560,16 +567,18 @@ check() {
 	writers "$3" > "${tmpd:?}/wfound"
 	grep '^error ' "${tmpd:?}/wfound" && rc=1
 	awk '
-		FILENAME == ARGV[1] && ($1 == "open" || $1 == "command") {
+		FILENAME == ARGV[1] && ($1 == "open" || $1 == "command" || $1 == "local") {
 			if (++lines[$2] > 1) { say("two lines for one command: " $2) }
-			if ($1 == "open") { open[$2] = $3 } else { player[$2] = 1 }
-			if ($1 == "open" && NF < 3) { say("open line without a reason: " $2) }
+			if ($1 == "command") { player[$2] = 1 } else { open[$2] = $3; kind[$2] = $1 }
+			if ($1 != "command" && NF < 3) { say($1 " line without a reason: " $2) }
 		}
 		FILENAME == ARGV[2] && $1 == "reg" {
 			reg[$4] = 1
-			if (($3 == "plain") ? !($4 in open) : !($4 in player)) { say("a command in no list: " $4 " (" $2 ")") }
+			if (($3 == "player") ? !($4 in player) : kind[$4] != (($3 == "local") ? "local" : "open")) {
+				say("a command in no list: " $4 " (" $2 ")")
+			}
 		}
-		FILENAME == ARGV[3] && $1 == "writer" && $2 == "plain" && ($3 in open) && open[$3] != "writes" {
+		FILENAME == ARGV[3] && $1 == "writer" && $2 != "player" && ($3 in open) && open[$3] != "writes" {
 			say("writes the environment or a file, and its line does not start with that: " $3 " (" $4 ")")
 		}
 		FILENAME == ARGV[1] && $1 == "write" {
@@ -584,7 +593,7 @@ check() {
 		function say(m) { print "  " m; bad = 1 }
 		END {
 			for (k in sets) { if (!(k in found)) { say("write line for a write that is gone: " k) } }
-			for (n in open) { if (!(n in reg)) { say("open line for a command that is gone: " n) } }
+			for (n in open) { if (!(n in reg)) { say(kind[n] " line for a command that is gone: " n) } }
 			exit bad
 		}' "$2" "$3" "${tmpd:?}/wfound" || rc=1
 
@@ -718,9 +727,24 @@ mutant upscale-plain fail src/client/cl_main.c '
 mutant upscale-cancel-plain fail src/client/cl_main.c '
 { sub(/Cmd_AddPlayerCommand\("upscale_cancel"/, "Cmd_AddCommand(\"upscale_cancel\""); print }'
 
-# the in_probe script refusal dropped
-mutant subcommand-dropped fail src/client/input/sdl3.c '
-{ sub(/Cmd_AddPlayerSubcommand\("in_probe", "script",/, "Cmd_AddPlayerSubcommand(\"in_probe\", \"scripts\","); print }'
+# the rt_preset save refusal dropped, and in_probe open again (FIX455)
+mutant subcommand-dropped fail src/client/menu/rtpreset.c '
+{ sub(/Cmd_AddPlayerSubcommand\("rt_preset", "save",/, "Cmd_AddPlayerSubcommand(\"rt_preset\", \"saves\","); print }'
+mutant in-probe-plain 'a command in no list: in_probe (src/client/input/sdl3.c)' src/client/input/sdl3.c '
+{ sub(/Cmd_AddPlayerCommand\("in_probe"/, "Cmd_AddCommand(\"in_probe\""); print }'
+
+# a command that starts or saves a game open to every server again, and one
+# that this list does not hold (FIX455)
+mutant map-plain 'a command in no list: map (src/server/sv_cmd.c)' src/server/sv_cmd.c '
+{ sub(/Cmd_AddLocalCommand\("map"/, "Cmd_AddCommand(\"map\""); print }'
+mutant save-plain 'missing from src: local save' src/server/sv_cmd.c '
+{ sub(/Cmd_AddLocalCommand\("save"/, "Cmd_AddCommand(\"save\""); print }'
+mutant extra-local 'a command in no list: t_local (src/server/sv_cmd.c)' src/server/sv_cmd.c '
+{ print }
+/Cmd_AddLocalCommand\("map"/ { print "\tCmd_AddLocalCommand(\"t_local\", SV_Map_f, \"x\\n\");" }'
+mutant nonliteral-local 'Cmd_AddLocalCommand without a literal name' src/server/sv_cmd.c '
+{ print }
+/Cmd_AddLocalCommand\("map"/ { print "\tCmd_AddLocalCommand(name, SV_Map_f, \"x\\n\");" }'
 
 # a player-only command with no baseline line, then two that rule 1 does not
 # read: a call in column 0, and the second call on a line (FIX436)
@@ -766,7 +790,7 @@ mutant mod-any-name fail src/client/menu/menu.c '
 
 # the registry no longer asks the source in Cmd_ExecuteLine
 mutant registry-gone fail src/common/cmdparser.c '
-{ sub(/if \(Cbuf_ExecutingServerText\(\) &&/, "if (0 \\&\\&"); print }'
+{ sub(/const int owner = Cbuf_ExecutingServerText\(\);/, "const int owner = TEXT_PLAYER;"); print }'
 
 # a one-line definition after a baseline reader (review round 1, I1)
 mutant one-line-reader fail src/common/cvar.c '
@@ -972,6 +996,12 @@ baseline stale-line 'open line for a command that is gone: t_stale' '
 { print } END { print "open t_stale prints" }'
 baseline no-reason 'open line without a reason: condump' '
 $1 == "open" && $2 == "condump" { print "open condump"; next } { print }'
+baseline local-no-reason 'local line without a reason: map' '
+$1 == "local" && $2 == "map" { print "local map"; next } { print }'
+baseline local-as-open 'a command in no list: map (src/server/sv_cmd.c)' '
+$1 == "local" && $2 == "map" { $1 = "open" } { print }'
+baseline local-reason-no-write 'writes the environment or a file, and its line does not start with that: save' '
+$1 == "local" && $2 == "save" { print "local save keeps a game"; next } { print }'
 baseline no-line 'a command in no list: echo (src/common/cmdparser.c)' '
 !($1 == "open" && $2 == "echo") { print }'
 baseline two-lines 'two lines for one command: optimize' '
@@ -982,4 +1012,4 @@ if [ "$failed" -ne 0 ]; then
 	exit 1
 fi
 
-echo "check-player-only-commands: ok ($(grep -c '^command \|^subcommand \|^cvar ' "$baseline") registrations, $(grep -c '^reader ' "$baseline") readers, $(grep -c '^open ' "$baseline") open commands, $(grep -c '^write ' "$baseline") writes, $mutants mutants)"
+echo "check-player-only-commands: ok ($(grep -c '^command \|^local \|^subcommand \|^cvar ' "$baseline") registrations, $(grep -c '^reader ' "$baseline") readers, $(grep -c '^open ' "$baseline") open commands, $(grep -c '^write ' "$baseline") writes, $mutants mutants)"

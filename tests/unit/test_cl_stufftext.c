@@ -303,7 +303,7 @@ TEST(cbuf_executing_server_text_only_inside_a_server_line)
 	T_EQ_INT(Cbuf_ExecutingServerText(), 0);
 	Cbuf_Execute();
 	T_EQ_INT(src_runs, 1);
-	T_EQ_INT(src_seen, 1);
+	T_EQ_INT(src_seen, TEXT_SERVER);
 	T_EQ_INT(Cbuf_ExecutingServerText(), 0);
 
 	Cbuf_AddText("t_src\n");
@@ -320,7 +320,7 @@ TEST(cbuf_executing_server_text_for_a_mixed_line)
 	Cbuf_AddText("rc\n");
 	Cbuf_Execute();
 	T_EQ_INT(src_runs, 1);
-	T_EQ_INT(src_seen, 1);
+	T_EQ_INT(src_seen, TEXT_SERVER);
 	T_EQ_INT(Cbuf_ExecutingServerText(), 0);
 }
 
@@ -356,14 +356,14 @@ TEST(cbuf_add_player_text_inside_a_server_line_is_the_players)
 	src_after_add = -1;
 	Cbuf_AddServerText("t_src_player\n");
 	Cbuf_Execute();
-	T_EQ_INT(src_after_add, 1);
+	T_EQ_INT(src_after_add, TEXT_SERVER);
 	T_EQ_INT(src_runs, 1);
 	T_EQ_INT(src_seen, 0);
 
 	src_after_add = -1;
 	Cbuf_AddServerText("t_src_player nested\n");
 	Cbuf_Execute();
-	T_EQ_INT(src_after_add, 1);
+	T_EQ_INT(src_after_add, TEXT_SERVER);
 	T_EQ_INT(src_runs, 2);
 	T_EQ_INT(src_seen, 0);
 	T_EQ_INT(Cbuf_ExecutingServerText(), 0);
@@ -375,7 +375,7 @@ TEST(cbuf_add_player_text_inside_a_server_line_is_the_players)
 	Cbuf_AddServerText("t_src_player nested\nt_src\n");
 	Cbuf_Execute();
 	T_EQ_INT(src_runs, 4);
-	T_EQ_INT(src_server, 1);
+	T_EQ_INT(src_server, TEXT_SERVER);
 	T_EQ_INT(src_seen, 0);
 	T_EQ_INT(Cbuf_ExecutingServerText(), 0);
 

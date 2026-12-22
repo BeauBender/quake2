@@ -752,7 +752,7 @@ TEST(cvar_set_back_keeps_the_owner)
 				server_line("set t_cs_back read\n");
 			}
 
-			T_EQ_INT(Cvar_ServerWrote("t_cs_back"), rows[i].by_server);
+			T_EQ_INT(Cvar_ServerWrote("t_cs_back"), rows[i].by_server ? TEXT_SERVER : TEXT_PLAYER);
 			cs_back_server = rows[i].by_server;
 
 			if (rows[i].server)
@@ -780,7 +780,7 @@ TEST(cvar_set_back_keeps_the_owner)
 
 			T_EQ_STR(Cvar_VariableString("t_cs_back"), "t_cs_probe");
 
-			if (Cvar_ServerWrote("t_cs_back") != rows[i].server_after)
+			if (Cvar_ServerWrote("t_cs_back") != (rows[i].server_after ? TEXT_SERVER : TEXT_PLAYER))
 			{
 				t_fail(__FILE__, __LINE__, "row %d, line %d: the value is %s", i, line,
 					rows[i].server_after ? "the player's" : "a server's");

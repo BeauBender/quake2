@@ -175,12 +175,12 @@ TEST(cmd_playeronly_subcommand)
 TEST(cmd_playeronly_lookup)
 {
 	po_setup();
-	T_CHECK(Cmd_PlayerOnlyRefusal("t_po", NULL) != NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("t_po", "x") != NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", "deny") != NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", "") == NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", NULL) == NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("t_plain", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_po", NULL, TEXT_SERVER) != NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_po", "x", TEXT_SERVER) != NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", "deny", TEXT_SERVER) != NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", "", TEXT_SERVER) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", NULL, TEXT_SERVER) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_plain", NULL, TEXT_SERVER) == NULL);
 }
 
 /* removing a command removes its entries: a command added again under
@@ -189,7 +189,7 @@ TEST(cmd_playeronly_removed_with_the_command)
 {
 	po_setup();
 	Cmd_RemoveCommand("t_po");
-	T_CHECK(Cmd_PlayerOnlyRefusal("t_po", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_po", NULL, TEXT_SERVER) == NULL);
 	Cmd_AddCommand("t_po", T_Po_f);
 	SZ_Clear(&cmd_text);
 	run_server("t_po\n");
@@ -207,7 +207,7 @@ TEST(cmd_playeronly_refused_add_still_marks)
 {
 	po_setup();
 	Cmd_AddPlayerCommand("t_plain", T_Po_f, PO_REFUSAL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("t_plain", NULL) != NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_plain", NULL, TEXT_SERVER) != NULL);
 	run_server("t_plain\n");
 	T_EQ_INT(plain_runs, 0);
 	T_EQ_INT(po_runs, 0);
@@ -233,7 +233,9 @@ TEST(cmd_playeronly_refused_add_still_marks)
  * tests/check-player-only-commands.sh holds equal to the registrations in
  * src/, is refused from server text with the line it printed before the
  * registry (docs/runbook/TASK284.md), and a sample of other commands
- * still runs from server text. import_md5 is the real command, as
+ * still runs from server text. The local ones are refused in the text of a
+ * server on another computer, and run in that of the game that runs here
+ * (FIX455). import_md5 is the real command, as
  * CL_InitLocal registers it; upscale_textures and in_probe are stand-ins
  * registered with the same calls and lines as src/ (input/sdl3.c is not
  * in the suite; the real upscale_textures, from cl_upscale_cmd.c, is
@@ -244,7 +246,11 @@ TEST(cmd_playeronly_refused_add_still_marks)
    vid_preset_saved (TASK354), s_sdldriver (FIX408) and gl3_libgl, logfile
    and log_stats (FIX435) are later and print the same cvar line; optimize
    (FIX436) is later too, and test_optimize.c runs the real one; so are
-   rcon and its two cvars (FIX454), with the real rcon at the end here */
+   rcon and its two cvars (FIX454), with the real rcon at the end here, and
+   in_probe as a whole, rt_preset save and the local commands (FIX455), of
+   which test_sv_levelname.c runs the real ones */
+#define PO_LOCAL(NAME) NAME ": refused from the text of another server or of a demo\n"
+
 static const struct
 {
 	const char *kind, *name, *arg1, *line;
@@ -253,7 +259,13 @@ static const struct
 	{ "command", "optimize", NULL, OPTIMIZE_SERVER_REFUSAL },
 	{ "command", "setenv", NULL, CL_SETENV_SERVER_REFUSAL },
 	{ "command", "upscale_textures", NULL, "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
-	{ "subcommand", "in_probe", "script", "in_probe: a server may not start a script\n" },
+	{ "command", "in_probe", NULL, "in_probe: a server may not make up input\n" },
+	{ "subcommand", "rt_preset", "save", RTPRESET_SERVER_REFUSAL },
+	{ "local", "demomap", NULL, PO_LOCAL("demomap") },
+	{ "local", "gamemap", NULL, PO_LOCAL("gamemap") },
+	{ "local", "load", NULL, PO_LOCAL("load") },
+	{ "local", "map", NULL, PO_LOCAL("map") },
+	{ "local", "save", NULL, PO_LOCAL("save") },
 	{ "cvar", "nextdemo", NULL, "nextdemo may not be set by the server.\n" },
 	{ "cvar", "nextserver", NULL, "nextserver may not be set by the server.\n" },
 	{ "cvar", "vid_preset_saved", NULL, "vid_preset_saved may not be set by the server.\n" },
@@ -331,9 +343,11 @@ TEST(cmd_playeronly_baseline_equals_before)
 		Cmd_AddPlayerCommand("optimize", T_Stand_f, OPTIMIZE_SERVER_REFUSAL);
 	}
 
-	Cmd_AddCommand("in_probe", T_Stand_f);
-	Cmd_AddPlayerSubcommand("in_probe", "script",
-		"in_probe: a server may not start a script\n");
+	Cmd_AddPlayerCommand("in_probe", T_Stand_f,
+		"in_probe: a server may not make up input\n");
+	Cmd_RemoveCommand("rt_preset");
+	Cmd_AddCommand("rt_preset", T_Stand_f);
+	Cmd_AddPlayerSubcommand("rt_preset", "save", RTPRESET_SERVER_REFUSAL);
 
 	f = fopen("tests/baselines/player-only-commands.txt", "r");
 	T_CHECK(f != NULL);
@@ -363,6 +377,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 		}
 
 		entries++;
+		n = strcmp(kind, "subcommand") ? 2 : n; /* the rest is a reason */
 		i = po_find(kind, name, n == 3 ? arg1 : NULL);
 
 		if (i < 0)
@@ -410,11 +425,19 @@ TEST(cmd_playeronly_baseline_equals_before)
 			run_server(line);
 			T_EQ_INT(stand_runs, 1);
 		}
+		else if (!strcmp(kind, "local"))
+		{
+			/* the real one, as the server registers it */
+			T_CHECK(Cmd_PlayerOnlyRefusal(name, NULL, TEXT_GAME) == NULL);
+		}
 		else if (strcmp(name, "import_md5") && strcmp(name, "optimize") &&
 			strcmp(name, "setenv"))
 		{
 			Com_sprintf(line, sizeof(line), "%s\n", name);
 			run_player(line);
+			T_EQ_INT(stand_runs, 1);
+			Cbuf_AddGameText(line);
+			Cbuf_Execute();
 			T_EQ_INT(stand_runs, 1);
 		}
 	}
@@ -442,13 +465,15 @@ TEST(cmd_playeronly_baseline_equals_before)
 	T_EQ_STR(Cvar_VariableString("t_po_cvar"), "t_vstr_ran");
 	run_server("t_plain\n");
 	T_EQ_INT(plain_runs, 1);
-	T_CHECK(Cmd_PlayerOnlyRefusal("echo", NULL) == NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("exec", NULL) == NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("alias", NULL) == NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("vstr", NULL) == NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("cmdlist", NULL) == NULL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("in_probe", "pad") == NULL);
-
+	T_CHECK(Cmd_PlayerOnlyRefusal("echo", NULL, TEXT_SERVER) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("exec", NULL, TEXT_SERVER) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("alias", NULL, TEXT_SERVER) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("vstr", NULL, TEXT_SERVER) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("cmdlist", NULL, TEXT_SERVER) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("in_probe", "pad", TEXT_GAME) != NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("rt_preset", "load", TEXT_SERVER) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("rt_preset", "save", TEXT_GAME) != NULL);
+	Cmd_RemoveCommand("rt_preset");
 	Cmd_RemoveCommand("upscale_textures");
 	Cmd_RemoveCommand("rcon");
 	Cmd_RemoveCommand("setenv");
@@ -841,7 +866,7 @@ po_tab_child(void *arg)
 	po_server_names(tabs[i].game);
 	SZ_Clear(&cmd_text);
 	T_EQ_STR(Cvar_VariableString("game"), tabs[i].game);
-	T_EQ_INT(Cvar_ServerWrote("game"), tabs[i].game[0] != 0);
+	T_EQ_INT(Cvar_ServerWrote("game"), tabs[i].game[0] ? TEXT_SERVER : TEXT_PLAYER);
 
 	t_write_file("data/C t_po.txt/t_po.txt", file, strlen(file));
 	run_player("set t_pov \"T gl3_libgl 7\"\n");
@@ -990,13 +1015,27 @@ PO_CHILD(cmd_playeronly_rcon_registry)
 		n = sscanf(buf, "%63s %63s %63s", kind, name, arg1);
 
 		if (n < 2 || (strcmp(kind, "command") && strcmp(kind, "subcommand") &&
-			strcmp(kind, "cvar")))
+			strcmp(kind, "cvar") && strcmp(kind, "local")))
 		{
 			continue;
 		}
 
+		/* the table of the commands keeps the pointer, hence the copies */
 		entries++;
 		stand_runs = 0;
+
+		if (!strcmp(kind, "local"))
+		{
+			/* the sender runs this game: the command is theirs (FIX455) */
+			Cmd_RemoveCommand(name);
+			Cmd_AddLocalCommand(CopyString(name), T_Stand_f, "t_refused\n");
+			po_rcon(name);
+			T_EQ_INT(stand_runs, 1);
+			SZ_Init(&reply, replybuf, sizeof(replybuf));
+			NET_GetPacket(NS_CLIENT, &from, &reply);
+			continue;
+		}
+
 		SZ_Init(&reply, replybuf, sizeof(replybuf));
 
 		if (!strcmp(kind, "cvar"))
@@ -1016,11 +1055,11 @@ PO_CHILD(cmd_playeronly_rcon_registry)
 
 			if (n == 2)
 			{
-				Cmd_AddPlayerCommand(name, T_Stand_f, "t_refused\n");
+				Cmd_AddPlayerCommand(CopyString(name), T_Stand_f, "t_refused\n");
 			}
 			else
 			{
-				Cmd_AddCommand(name, T_Stand_f);
+				Cmd_AddCommand(CopyString(name), T_Stand_f);
 				Cmd_AddPlayerSubcommand(name, arg1, "t_refused\n");
 			}
 
@@ -1873,7 +1912,7 @@ PO_CHILD(cmd_secret_config_files_do_the_rest)
 		T_EQ_STR(Cvar_VariableString("t_own"), "7");
 		T_CHECK(!Cvar_ServerWrote("t_own"));
 		T_EQ_STR(Cvar_VariableString("t_dir"), way < SC_END ? "t_mod" : "t_home");
-		T_EQ_INT(Cvar_ServerWrote("t_dir"), way < SC_END);
+		T_EQ_INT(Cvar_ServerWrote("t_dir"), (way < SC_END) ? TEXT_SERVER : TEXT_PLAYER);
 		T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
 		T_EQ_INT(po_runs, 1);
 		T_CHECK(!Key_BindingIsServer('p'));
@@ -1951,7 +1990,7 @@ sc_waits_child(void *arg)
 	}
 
 	T_EQ_STR(Cvar_VariableString("game"), "");
-	T_EQ_INT(Cvar_ServerWrote("game"), sc_waits[row].server);
+	T_EQ_INT(Cvar_ServerWrote("game"), sc_waits[row].server ? TEXT_SERVER : TEXT_PLAYER);
 	cls.state = ca_active;
 	sc_sent(&text);
 	run_player("rcon t_a $game\n");

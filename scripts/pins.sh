@@ -2159,9 +2159,9 @@ cmd_evidence_selftest() {
 
 demo_dir="$root/scripts/pins/demos"
 # demo_cmds: the console commands this tree registers, Cmd_AddCommand("<name>"
-# under src/ and the game module's own, Q_stricmp(cmd, "<name>") in g_cmds.c
+# or Cmd_AddLocalCommand("<name>" (map and its like, FIX455) under src/ and the game module's own, Q_stricmp(cmd, "<name>") in g_cmds.c
 demo_cmds() {
-    { grep -rhoE 'Cmd_AddCommand\("[^"]+"' "$root/src/" | sed 's/^Cmd_AddCommand("//; s/"$//'
+    { grep -rhoE 'Cmd_Add(Local)?Command\("[^"]+"' "$root/src/" | sed 's/^[^"]*"//; s/"$//'
       grep -hoE 'Q_stricmp\(cmd, "[^"]+"\)' "$root/src/game/g_cmds.c" | sed 's/^Q_stricmp(cmd, "//; s/")$//'
     } | sort -u
 }
@@ -3459,7 +3459,7 @@ st_scenarios() {
         done
     done
     # the commands, cvars and pin arguments the driver itself passes exist in this tree
-    grep -qF 'Cmd_AddCommand("demomap"' "$root/src/server/sv_cmd.c" || st_fail "demomap is not a command in src/server/sv_cmd.c" || return 1
+    grep -qF 'Cmd_AddLocalCommand("demomap"' "$root/src/server/sv_cmd.c" || st_fail "demomap is not a command in src/server/sv_cmd.c" || return 1
     for name in vid_renderer vid_fullscreen r_mode r_customwidth r_customheight s_initsound vid_highdpiaware; do
         grep -rqF "\"$name\"" "$root/src" || st_fail "the driver sets $name, which is not a cvar in src/" || return 1
     done

@@ -380,6 +380,7 @@ typedef enum
 {
 	WRITER_LINE,
 	WRITER_SERVER,
+	WRITER_GAME,   /* the module of the game that runs here (FIX455) */
 	WRITER_PLAYER
 } cvar_writer_t;
 
@@ -418,8 +419,13 @@ Cvar_SavedTake(cvar_t *var)
 
 	if (*s)
 	{
+		/* the save was read from the game directory in use, so game stays
+		   the name of that one: the write builds no search path. One that
+		   waits latched goes, as any other cvar's does (FIX479) */
+		const qboolean game = !strcmp(var->name, "game");
+
 		cvar_writer = WRITER_SERVER;
-		Cvar_SetVar(var, (*s)->value, true);
+		Cvar_SetVar(var, game ? var->string : (*s)->value, true);
 		cvar_writer = WRITER_LINE; /* a refused write noted no writer */
 		Cvar_FreeSaved(s);
 	}
@@ -621,6 +627,7 @@ typedef struct cvar_servermark_s
 	char *name;
 	qboolean waits; /* the player's value waits latched: the mark goes
 	                   when the cvar takes it (Cvar_GetLatchedVars) */
+	int owner;      /* which server's: TEXT_GAME or TEXT_SERVER (FIX455) */
 } cvar_servermark_t;
 
 /*
@@ -680,12 +687,13 @@ Cvar_ClearServerMark(const char *var_name)
 }
 
 static void
-Cvar_AddServerMark(const char *var_name)
+Cvar_AddServerMark(const char *var_name, int owner)
 {
 	cvar_servermark_t *m;
 
 	m = Z_Malloc(sizeof(*m));
 	m->name = CopyString(var_name);
+	m->owner = owner;
 	m->next = cvar_servermarks;
 	cvar_servermarks = m;
 }
@@ -764,11 +772,15 @@ Cvar_NoteCreated(const cvar_t *var)
  *   was: no text chose the value, so nothing makes it the player's.
  *   Where the engine writes a value that it had from a server or from
  *   the player, it says so (cvar_writer), and that counts as a line's.
+ * Of two servers' texts, that of the one on another computer counts: in
+ * its line the game's module writes for it, and one mark stands for the
+ * value in force and for one that waits latched (FIX455).
  */
 static void
 Cvar_NoteWriter(const cvar_t *var, qboolean changed)
 {
 	cvar_writer_t writer = cvar_writer;
+	int owner = Cbuf_ExecutingServerText();
 	cvar_servermark_t **found;
 
 	/* for this write alone, not for the lines of the config files that
@@ -782,7 +794,16 @@ Cvar_NoteWriter(const cvar_t *var, qboolean changed)
 
 	if (writer == WRITER_LINE)
 	{
-		writer = Cbuf_ExecutingServerText() ? WRITER_SERVER : WRITER_PLAYER;
+		writer = owner ? WRITER_SERVER : WRITER_PLAYER;
+	}
+	else if (writer == WRITER_SERVER)
+	{
+		owner = TEXT_SERVER;
+	}
+	else if (writer == WRITER_GAME)
+	{
+		writer = WRITER_SERVER;
+		owner = Q_max(owner, TEXT_GAME);
 	}
 
 	found = Cvar_FindServerMark(var->name);
@@ -809,25 +830,31 @@ Cvar_NoteWriter(const cvar_t *var, qboolean changed)
 	else if (found)
 	{
 		(*found)->waits = false;
+		(*found)->owner = var->latched_string ?
+			Q_max((*found)->owner, owner) : owner;
 	}
 	else
 	{
-		Cvar_AddServerMark(var->name);
+		Cvar_AddServerMark(var->name, owner);
 	}
 }
 
 /*
- * True if a server's line or message wrote the value var_name holds now,
- * and the player's text has not written it since. This is the one place
+ * Not TEXT_PLAYER if a server's line or message wrote the value var_name
+ * holds now, and the player's text has not written it since: TEXT_GAME for
+ * the game that runs here, else TEXT_SERVER (FIX455). This is the one place
  * that answers it, for $ and vstr too. gamedir is the engine's copy of
  * game (FS_BuildGameSpecificSearchPath) and goes with it (FIX454).
  */
-qboolean
+int
 Cvar_ServerWrote(const char *var_name)
 {
-	var_name = Cvar_CheckReplacement(var_name, false);
+	cvar_servermark_t **found;
 
-	return Cvar_FindServerMark(strcmp(var_name, "gamedir") ? var_name : "game") != NULL;
+	var_name = Cvar_CheckReplacement(var_name, false);
+	found = Cvar_FindServerMark(strcmp(var_name, "gamedir") ? var_name : "game");
+
+	return found ? (*found)->owner : TEXT_PLAYER;
 }
 
 /*
@@ -1145,7 +1172,8 @@ Cvar_SetBack(const char *var_name, const char *value, qboolean by_server)
  * Cvar_Set, or with force Cvar_ForceSet, for the game module. It may take
  * the text out of a level, a file that a server can send, and does not say
  * so: one that is no number counts as a server's, whatever line runs
- * (FIX454). A number carries nothing, and is of the line that runs.
+ * (FIX454), of the game that runs here: the module may start a level with
+ * it (FIX455). A number carries nothing, and is of the line that runs.
  */
 cvar_t *
 Cvar_SetByGame(const char *var_name, const char *value, qboolean force)
@@ -1154,7 +1182,7 @@ Cvar_SetByGame(const char *var_name, const char *value, qboolean force)
 
 	if (value && *value && !Cvar_IsFloat(value))
 	{
-		cvar_writer = WRITER_SERVER;
+		cvar_writer = WRITER_GAME;
 	}
 
 	var = Cvar_Set2(var_name, value, force);
@@ -1624,7 +1652,7 @@ Cvar_ResetVar(cvar_t *var)
 
 		if (!strcmp(was, var->default_string))
 		{
-			Cvar_AddServerMark(var->name);
+			Cvar_AddServerMark(var->name, TEXT_SERVER);
 		}
 	}
 }
