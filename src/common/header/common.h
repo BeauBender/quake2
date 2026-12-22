@@ -581,6 +581,16 @@ void Cvar_GetLatchedVars(void);
 
 /* any CVAR_LATCHED variables that have been set will now take effect */
 
+void Cvar_SavedAdd(const char *var_name, const char *value);
+void Cvar_SavedApply(void);
+void Cvar_SavedReport(void);
+void Cvar_SavedDrop(void);
+
+/* a loaded savegame's cvars: Add keeps a value, Apply sets the kept values */
+/* whose cvars are CVAR_LATCH, Cvar_Get sets one when it registers its */
+/* cvar as CVAR_LATCH, Report names those that still wait, and Drop */
+/* forgets them, when their game ends */
+
 qboolean Cvar_Command(void);
 
 /* called by Cmd_ExecuteString when Cmd_Argv(0) doesn't match a known */
