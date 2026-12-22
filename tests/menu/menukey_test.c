@@ -736,6 +736,8 @@ kp_choose(int i, int how)
 	M_Keydown(how ? K_BTN_SOUTH : K_ENTER);
 }
 
+static int kp_how;	/* how kp_open presses its two items, as kp_choose takes it */
+
 /* the controls menu, its presets page, and a preset's confirm page */
 static void
 kp_open(int preset)
@@ -749,9 +751,9 @@ kp_open(int preset)
 	{
 	}
 
-	kp_choose(i, 0);
+	kp_choose(i, kp_how);
 	CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.nitems == 4);
-	kp_choose(preset, 0);
+	kp_choose(preset, kp_how);
 	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
 	/* the choice the page starts on is to go back */
 	CHECK(Menu_ItemAtCursor(&s_keypreset_confirm_menu) == &s_keypreset_back_action);
@@ -803,6 +805,18 @@ test_keypresets(void)
 	Key_FreeBindings();
 	Key_SetBinding(K_UPARROW, "+forward");
 	Key_SetBinding('p', "say hi");
+
+	/* "presets & defaults" and each preset open by Enter, by the controller's A and by a pointer press */
+	for (kp_how = 0; kp_how < 3; kp_how++)
+	{
+		for (n = 0; n < 3; n++)
+		{
+			kp_open(n);
+			CHECK(s_keypreset_shown.preset == n);
+		}
+	}
+
+	kp_how = 0;
 
 	/* 320 columns and 240 rows: the list of WASD's 19 changes scrolls, and none is left out */
 	viddef.width = 320 * SCALE;
@@ -1020,6 +1034,12 @@ test_keypreset_outdated(void)
 	Key_FreeBindings();
 	Key_SetBinding(K_BTN_SOUTH, "+attack");
 	kp_server(K_BTN_SOUTH, "+joyaltselector");
+	kp_open(KEYPRESET_PAD);
+	CHECK(kp_says("this replaces the button"));
+	/* the player's selector under a server's other binding: the apply replaces it too */
+	Key_FreeBindings();
+	Key_SetBinding(K_BTN_SOUTH, "+joyaltselector");
+	kp_server(K_BTN_SOUTH, "say taken");
 	kp_open(KEYPRESET_PAD);
 	CHECK(kp_says("this replaces the button"));
 	M_ForceMenuOff();
