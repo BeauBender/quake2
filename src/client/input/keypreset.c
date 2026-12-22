@@ -304,6 +304,7 @@ int
 KeyPreset_Undo(keyplan_t *plan)
 {
 	const keychange_t *c;
+	int n = 0;
 
 	if (Cbuf_ExecutingServerText() || !plan->applied)
 	{
@@ -312,11 +313,16 @@ KeyPreset_Undo(keyplan_t *plan)
 
 	for (c = plan->changes; c < plan->changes + plan->num; c++)
 	{
-		Key_RestoreBinding(c->key, &c->was);
+		/* what the player's own text has bound since the apply stays */
+		if (!strcmp(Key_PlayerBinding(c->key), c->to))
+		{
+			Key_RestoreBinding(c->key, &c->was);
+			n++;
+		}
 	}
 
-	plan->applied = false;
-	return plan->num;
+	KeyPreset_FreePlan(plan);
+	return n;
 }
 
 void

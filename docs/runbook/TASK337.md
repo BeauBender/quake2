@@ -83,9 +83,13 @@ The readings are those of INFORM29 (#1300), whose default stood after its 72 hou
   the player's binding the list shows, since that binding would be lost unseen: a server's `game` change runs the
   new directory's `config.cfg` as the player's text while a menu is open. The caller plans again. It also refuses a
   plan that is applied, or the undo would remember the preset instead of what was there.
-- `KeyPreset_Undo(&plan)` puts back the three slots of every key the apply wrote (`Key_SaveBinding`,
+- `KeyPreset_Undo(&plan)` puts back the three slots of a key the apply wrote (`Key_SaveBinding`,
   `Key_RestoreBinding` in `keybind.c`): the binding in effect, the player's own and the owner. NULL stays NULL, which
-  `Key_Event` tells from `""`. A binding changed by hand between the apply and the undo is put back too.
+  `Key_Event` tells from `""`. It returns the number of keys put back and frees the plan.
+- The undo skips a key whose player's binding is no longer the text the apply wrote: one bound by hand since, or by the
+  new directory's `config.cfg` after a `game` change, stays, and `config.cfg` saves it. A server's own write does not
+  change the player's binding, so that key is put back. The test is of the text: a key the new directory binds to the
+  preset's command, or leaves unbound where the preset cleared it, counts as the apply's and gets the old binding back.
 - Under server text the three do nothing. They are functions the menu calls, not commands, so no registration can
   refuse for them: each is a `reader` line of `tests/baselines/player-only-commands.txt`, as `Key_PadDefaultsFill` is.
 - The controller's defaults are written by `Key_PadDefaultsWrite`, the one writer (TASK342), with a third rule,
@@ -113,6 +117,10 @@ Red, on empty bodies: `make test TEST_ARGS=keypreset` gave `yq2test: 14 tests, 1
 TEST_ARGS=keybind` gave `yq2test: 27 tests, 2 failed`. Green: 14 and 27 tests, 0 failed, also with
 `ASAN=1 UBSAN=1`. Apple's toolchain has no leak checker (`detect_leaks is not supported on this platform`), so every
 round trip of a plan compares the zone's bytes and blocks before and after.
+
+The undo's skip came with three more tests (`keypreset_undo_*`: a later binding, a new
+directory's, a server's write). On the undo that put every key back, `yq2test: 17 tests, 2 failed` (the server's write
+passes there too); with the skip, `yq2test: 17 tests, 0 failed`.
 
 26 mutants of `keypreset.c` and `keybind.c`, each by one text replacement and with the object removed before each
 build (this `make` compares whole seconds and otherwise reuses the last mutant's object), are each killed by those

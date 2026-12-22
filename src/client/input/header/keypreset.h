@@ -86,11 +86,17 @@ typedef struct
  * preset gives to another key; for KEYPRESET_PAD never an _ALT key or a
  * paddle. It reads the player's own bindings, not a server's.
  *
- * KeyPreset_Apply writes the plan as the player's bindings and
- * KeyPreset_Undo puts every key it wrote back as it was, its owner too.
- * Both return the number of keys, 0 when nothing was written: an apply
- * needs a plan that is not applied and whose keys still have the player's
- * bindings it lists (plan again if not), an undo an applied one.
+ * KeyPreset_Apply writes the plan as the player's bindings and returns
+ * the number of keys, 0 when nothing was written: it needs a plan that is
+ * not applied and whose keys still have the player's bindings it lists
+ * (plan again if not).
+ *
+ * KeyPreset_Undo puts the keys an apply wrote back as they were, the
+ * owner too, and returns how many. It skips a key whose player's binding
+ * is no longer the text the apply wrote: the player, or the config.cfg of
+ * a new game directory, bound it since. A server's binding is no reason to
+ * skip. Then it frees the plan, whatever it skipped; without an applied
+ * plan it does nothing and returns 0.
  *
  * Under server text the three do nothing and return 0.
  */
