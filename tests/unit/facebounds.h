@@ -580,6 +580,12 @@ fb_warp_cases(void)
 	static const fb_kind_t taken = {SURF_WARP, 40, 1, -1, -1};
 	static const fb_kind_t refused[] = {{SURF_WARP, 44, 1, -1, -1}, {SURF_WARP, 60, 1, -1, -1}};
 	static const char *const halves[] = {"numverts = 66", "numverts = 90"};
+	/* more than 9999 units from the origin on each axis */
+	static const float far[2][4][3] = {
+		{{20000, 20000, 20000}, {20064, 20000, 20000}, {20064, 20064, 20000}, {20000, 20064, 20000}},
+		{{-20000, -20000, -20000}, {-20064, -20000, -20000}, {-20064, -20064, -20000}, {-20000, -20064, -20000}},
+	};
+	static const fb_kind_t square = {SURF_WARP, 4, 1, -1, -1};
 	int i;
 
 	fb_loads(SURF_WARP, 4, 1, -1, 0, -1);
@@ -596,6 +602,13 @@ fb_warp_cases(void)
 		fb_build(&refused[i], 1, 0);
 		fb_shape(zigzag, vecs);
 		fb_built_refused(halves[i]);
+	}
+
+	for (i = 0; i < (int)ARRLEN(far); i++)
+	{
+		fb_build(&square, 1, 0);
+		fb_shape(far[i], vecs);
+		fb_built_loads(&square, 1);
 	}
 }
 

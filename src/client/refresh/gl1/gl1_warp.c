@@ -24,6 +24,8 @@
  * =======================================================================
  */
 
+#include <float.h>
+
 #include "header/local.h"
 #include "../files/surfbounds.h"
 
@@ -91,8 +93,9 @@ R_BoundPoly(int numverts, float *verts, vec3_t mins, vec3_t maxs)
 	int i, j;
 	float *v;
 
-	mins[0] = mins[1] = mins[2] = 9999;
-	maxs[0] = maxs[1] = maxs[2] = -9999;
+	/* with 9999 here a polygon wholly beyond that was cut at the same place without end */
+	mins[0] = mins[1] = mins[2] = FLT_MAX;
+	maxs[0] = maxs[1] = maxs[2] = -FLT_MAX;
 	v = verts;
 
 	for (i = 0; i < numverts; i++)
