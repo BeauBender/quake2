@@ -33,6 +33,7 @@
 
 extern game_export_t *ge; /* sv_game.c */
 qboolean SV_CopySaveGame(char *src, char *dst); /* sv_save.c */
+void SV_WipeSavegame(char *savename); /* the same */
 int t272_build_map(byte *buf, const char *ents, int axis); /* test_sv_levelname.c */
 void t272_client_buffer(void); /* the same */
 
@@ -605,7 +606,8 @@ TEST(savegame_new_name)
 	T_CHECK(strstr(out, "t1 end") != NULL);
 	T_EQ_INT(t1_count(out, "Saving game..."), ARRLEN(t1_new) + 1);
 	T_EQ_INT(t1_count(out, "Done."), ARRLEN(t1_new) + 1);
-	T_EQ_INT(t1_count(out, "Bad savedir."), ARRLEN(t1_bad) + 1);
+	T_EQ_INT(t1_count(out, "Not saved: a save's name has only letters, digits, "
+		"'_' and '-', at most 63.\n"), ARRLEN(t1_bad) + 1);
 	T_EQ_INT(t1_count(out, "Can't save to 'current'"), T1_SPELLINGS);
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
@@ -613,19 +615,25 @@ TEST(savegame_new_name)
 static void
 t1_load(const char *name)
 {
-	char slot[MAX_QPATH * 4];
-
-	/* what `save` did last */
-	Q_strlcpy(slot, name, sizeof(slot));
-	T_CHECK(SV_CopySaveGame("t450ok", slot));
 	t450_exec("killserver");
 	T_EQ_INT(Com_ServerState(), 0);
-	t450_exec(va("load \"%s\"", slot));
+	t450_exec(va("load \"%s\"", name));
 
 	if (Com_ServerState() != T450_RUNS)
 	{
-		t_fail(__FILE__, __LINE__, "load \"%s\": no game", slot);
+		t_fail(__FILE__, __LINE__, "load \"%s\": no game", name);
 	}
+}
+
+/* an earlier version's `save`, whose last step was this copy, and a load */
+static void
+t1_old_save(const char *name)
+{
+	char slot[MAX_QPATH * 4];
+
+	Q_strlcpy(slot, name, sizeof(slot));
+	T_CHECK(SV_CopySaveGame("t450ok", slot));
+	t1_load(slot);
 }
 
 static void
@@ -635,13 +643,20 @@ t1_load_child(void *arg)
 
 	(void)arg;
 
+	/* one save in save/ itself, which has two names and is still there
+	   after it was loaded */
+	t1_old_save("");
+	t1_load(".");
+	t1_load("");
+	SV_WipeSavegame("");
+
 	for (i = 0; i < ARRLEN(t1_old); i++)
 	{
-		t1_load(t1_old[i]);
+		t1_old_save(t1_old[i]);
 	}
 
-	t1_load(t1_long(MAX_QPATH));
-	t1_load(t1_long(255));
+	t1_old_save(t1_long(MAX_QPATH));
+	t1_old_save(t1_long(255));
 
 	if (Com_ServerState() == T450_RUNS)
 	{

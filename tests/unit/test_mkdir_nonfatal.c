@@ -730,7 +730,7 @@ TEST(dotdir_save)
 
 		run.cmd = "save t264.d";
 		status = t_expect_exit(dot_child, &run, out, sizeof(out));
-		survived(status, out, "Bad savedir.");
+		survived(status, out, "Not saved: a save's name has only ");
 		T_CHECK(strstr(out, "Saving game") == NULL);
 		T_CHECK(!is_dir(va("%s/save/t264.d", FS_Gamedir())));
 

@@ -686,15 +686,16 @@ TEST(download_parse_name_too_long)
 	cwd_leave(cwd);
 }
 
-/* What `load` refuses: the names that leave the save directory and the two
-   that are the directory itself (FIX1), before it says that it loads. What
-   it takes is in test_savegame.c. */
+/* What `load` refuses: the names that can leave the save directory, before
+   it says that it loads (FIX1). What it loads is in test_savegame.c. */
 TEST(loadgame_savedir)
 {
 	/* TASK1: the check used to print and fall through. */
 	static const char *bad[] = {
-		"", ".", "..", "../x", "a/b", "a\\b", "/", "\\", "a..b", "x/.."
+		"..", "../x", "a/b", "a\\b", "/", "\\", "a..b", "x/.."
 	};
+	/* the first two are the directory itself */
+	static const char *good[] = { "", ".", "nosuchsave" };
 	size_t i;
 
 	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
@@ -713,10 +714,13 @@ TEST(loadgame_savedir)
 		}
 	}
 
-	/* A plain name gets to the existence check. */
-	t_console_reset();
-	Cbuf_AddText("load nosuchsave\n");
-	Cbuf_Execute();
-	T_CONSOLE_HAS("No such savegame: ");
-	T_CONSOLE_HAS("/save/nosuchsave/server.ssv");
+	/* Any other name gets to the existence check. */
+	for (i = 0; i < sizeof(good) / sizeof(good[0]); i++)
+	{
+		t_console_reset();
+		Cbuf_AddText(va("load \"%s\"\n", good[i]));
+		Cbuf_Execute();
+		T_CONSOLE_HAS("No such savegame: ");
+		T_CONSOLE_HAS(va("/save/%s/server.ssv", good[i]));
+	}
 }
