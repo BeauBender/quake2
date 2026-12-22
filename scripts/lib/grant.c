@@ -122,11 +122,11 @@
  * units at once (the kernel), and its watcher KILLs cmd's group: a
  * process the grant starts in that group, which holds the read end of a
  * pipe whose write end only the grant holds and KILLs the group, itself
- * with it, when it sees that end close (watch_group). One time is left
- * out: while this program stops the group, once cmd has exited, its TERM
- * ends the watcher too, so a KILL of the grant between that TERM and the
- * KILL that follows the --grace leaves a member that ignores TERM running
- * with the units free. The watcher holds
+ * with it, when it sees that end close (watch_group). A TERM to the group
+ * ends the watcher too: this program's own, while it stops the group once
+ * cmd has exited, or one that cmd or another process sends to the group
+ * (cmd's own "kill 0", say). A KILL of the grant after it leaves a member
+ * that ignores TERM running with the units free (#1456). The watcher holds
  * nothing else of the grant: it closes every descriptor it was forked
  * with (the units, the holder file, the events, stdio) but that read end
  * and the write end of a second pipe, go, then joins the group, then
@@ -136,7 +136,7 @@
  * any load and any open-file limit; a KILL of the grant at any moment
  * leaves no unit held past the watcher's own end. A watcher that cannot
  * be started or cannot join sends nothing: cmd reads go's end and exits
- * 127 without running, so cmd never runs with no watcher. Being in
+ * 127 without running, so cmd never starts with no watcher. Being in
  * a group of its own, cmd is not in the terminal's foreground group: a
  * terminal's INT or QUIT reaches it only as the stop this program sends
  * on, a TSTP (Ctrl-Z) stops this program alone, at any moment of the
@@ -144,7 +144,23 @@
  * it stopped, but not the watcher, which no terminal stops. A
  * stop is not an end (XNU's waitid reports one even when only WEXITED is
  * asked; it is taken with WSTOPPED and the wait goes on): this program
- * waits on, bounded only by its caller's TERM, and kills nothing.
+ * waits on, bounded only by its caller's stop, and kills nothing.
+ *
+ * The stop of cmd (stop_step). A stop (a TERM, HUP, INT or QUIT to this
+ * program) is sent on to cmd as TERM. A stopped process takes no TERM
+ * until it is continued, so what is stopped in cmd's group is then sent
+ * CONT, each process by its pid (a terminal stops cmd with its children,
+ * and a shell runs its trap only once the child it waits for goes on), at
+ * once and again at every tick (GRANT_TICK_MS) that finds one stopped:
+ * cmd, which may handle TERM, goes on as far as it can. A process that is
+ * not stopped gets no CONT. When cmd has not ended --grace S seconds after
+ * the stop, whether it runs or is stopped again (a write to a terminal set
+ * to tostop, in its handler), it is KILLed (137), and its group is stopped
+ * as after any end. So a stop frees the units within twice the --grace
+ * plus GRANT_GRACE_MS, unless cmd or a member cannot even be KILLed. With
+ * --self-stop cmd is continued the same way but never KILLed: it bounds
+ * its own stop, and may hold the units on purpose (the lock shell, while a
+ * command that it could not stop may still run, FIX184).
  *
  * Signals. At start-up, before it changes any, the disposition of every
  * signal and the mask are recorded. Then SIGALRM (the timer) is unblocked
@@ -643,7 +659,7 @@ on_stop(int sig)
 	{
 		kill(g_child, g_entry[SIGTERM].sa_handler == SIG_IGN ? SIGKILL : SIGTERM);
 		g_due = 1;
-		tick(1);
+		tick(1); /* the stop's own */
 	}
 }
 

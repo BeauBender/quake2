@@ -55,7 +55,10 @@
 # (FIX314), so a signal to the caller's process group (a terminal's Ctrl-C
 # or Ctrl-\) reaches only the grant. The grant sends INT and QUIT (each
 # unless ignored), TERM and HUP on to the lock shell as TERM, and exits
-# with the lock shell's status: 143. The lock shell's INT, TERM and HUP traps
+# with the lock shell's status: 143 (a stop that reaches the grant's child
+# before it leaves the caller's group gives that signal's own, 130 say: the
+# header of grant.c). A lock shell that is stopped then is continued, and
+# never KILLed by the grant (--self-stop). The lock shell's INT, TERM and HUP traps
 # stop the command (bench_stop_group: TERM to the supervisor, which sends
 # the group TERM and CONT, KILL after bench_lock_grace) and wait for the
 # supervisor's "reaped" event before the release. The supervisor is in the
@@ -67,7 +70,9 @@
 # or a KILL to the caller's group, which the lock shell has left) frees the
 # grant at once, and the grant's watcher, a member of the lock shell's
 # group, KILLs that group: the lock shell and its supervisor end, and the
-# command, in a group of its own, runs on. Record 0016 rests the lock's guarantee on
+# command, in a group of its own, runs on. A TERM to that group ends the
+# watcher first, whoever sent it, and a KILL of the grant after that does
+# not reach a member that ignores TERM (the header of grant.c). Record 0016 rests the lock's guarantee on
 # each run's quiet evidence, so the overlap costs at most a measurement
 # that refuses itself (docs/runbook/TASK258.md).
 #
