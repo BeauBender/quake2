@@ -80,7 +80,8 @@ t450_exec(const char *cmd)
 	t_rearm_abortframe();
 }
 
-/* A player joins, plays a second, dies, and plays on where they respawn. */
+/* A player joins, plays a second, dies, and plays on where they respawn,
+   and uses the inventory in both lives. */
 static void
 t450_play(void)
 {
@@ -98,6 +99,14 @@ t450_play(void)
 		{
 			ent->health = 0;
 			ent->deadflag = DEAD_DEAD;
+		}
+
+		if ((i % 10) == 5)
+		{
+			Cmd_TokenizeString("invnext", false);
+			ge->ClientCommand(ent);
+			Cmd_TokenizeString("invuse", false);
+			ge->ClientCommand(ent);
 		}
 
 		cmd.msec = 100;
