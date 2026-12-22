@@ -42,6 +42,9 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/prune-check.XXXXXX")
 chmod 700 "${tmp:?}"
 trap 'rm -rf "${tmp:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
+# no inherited repository variable may point the scratch calls elsewhere
+# shellcheck disable=SC2046 # the names have no blank
+unset $(git rev-parse --local-env-vars)
 mkdir "$tmp/tpl"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR="$tmp/tpl"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid

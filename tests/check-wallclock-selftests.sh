@@ -37,9 +37,10 @@
 # counts itself with the same rule as any other file, and finds none.
 #
 # The same files also hold a second rule (FIX478): a line that makes a
-# scratch repository (git, g or sg with init or clone) turns git's background
-# maintenance off there, with "maintenance.auto" on that line or the next.
-# Comment lines do not count. docs/runbook/FIX478.md says what it misses.
+# scratch repository (git, g or sg with init or clone, a directory between
+# them or not) turns git's background maintenance off there, with
+# "maintenance.auto" on that line or the next. Comment lines do not count.
+# docs/runbook/FIX478.md says what it misses.
 #
 # Usage: tests/check-wallclock-selftests.sh
 set -eu
@@ -76,8 +77,28 @@ no_blank() {
 	done < "$1"
 }
 
+# scratch <root> <file>...: 1 when a repository is made with maintenance on
+# (scratch repositories, FIX478). A line ending in "\" is read with the next
+scratch() {
+	(cd "$1" && shift && awk -v me="$me" '
+	function bad() { print me ": refused: " file ":" at ": git maintenance stays on in this scratch repository: set maintenance.auto false (the FIX478 runbook)"; st = 1 }
+	BEGIN {
+		sq = sprintf("%c", 39)
+		re = "(^|[^A-Za-z0-9_./-])(git|g|sg)([ \t]+-[Cc][ \t]+(\"[^\"]*\"|[^ \t]+)|[ \t]+--[a-z-]+=[^ \t]*|[ \t]+\"[^\"]*\"|[ \t]+[$][{]?[A-Za-z0-9_]+[}]?)*[ \t]+(init|clone)([ \t]*($|[;&|<>)])|[ \t]+(-|[\"" sq "]?[$./]))"
+	}
+	FNR == 1 { held = "" }
+	held == "" { from = FNR }
+	/\\$/ && !/^[ \t]*#/ { held = held substr($0, 1, length($0) - 1); next }
+	{ line = held $0; held = "" }
+	at && (FILENAME != file || line !~ /maintenance[.]auto/) { bad() }
+	{ at = 0 }
+	line !~ /^[ \t]*#/ && line ~ re && line !~ /maintenance[.]auto/ { at = from; file = FILENAME }
+	END { if (at) bad(); exit st }' "$@")
+}
+
 # judge <root> <mode>: with "judge", the counts of <root> against its
-# baseline, 1 when one is refused; with "list", the counts as baseline lines
+# baseline and the scratch repositories of its files, 1 when one is refused;
+# with "list", the counts as baseline lines
 # (each failure is returned by hand: set -e does not act in "judge || ...")
 judge() {
 	covered "$1" > "${tmp:?}/files" || { echo "$me: refused: cannot search scripts/ for self-tests: $(sed -n 1p "$tmp/err")"; return 1; }
@@ -87,6 +108,7 @@ judge() {
 	while IFS= read -r _jf; do
 		[ -r "$1/$_jf" ] || { echo "$me: refused: cannot read $_jf"; return 1; }
 	done < "$tmp/files"
+	_js=0
 	# (set -f: a name is one word, as checked above, and no pattern)
 	# shellcheck disable=SC2046
 	(cd "$1" && set -f && awk -v me="$me" -v mode="$2" -v base="$base" '
@@ -161,7 +183,9 @@ judge() {
 			}
 		}
 		exit st
-	}' "$base" $(cat "$tmp/files"))
+	}' "$base" $(cat "$tmp/files")) || _js=1
+	[ "$2" != judge ] || (set -f && scratch "$1" $(cat "$tmp/files")) || _js=1
+	return "$_js"
 }
 
 die() {
@@ -292,21 +316,6 @@ whole() {
 	case_ comment passes "" 'printf "\n# $sl 1\necho x # $sl 1\n" >> "$b"'
 }
 
-# ---- scratch repositories (FIX478) -----------------------------------------
-# scratch <root> <file>...: 1 when a repository is made with maintenance on
-scratch() {
-	(cd "$1" && shift && awk -v me="$me" '
-	function bad() { print me ": refused: " file ":" at ": git maintenance stays on in this scratch repository: set maintenance.auto false (the FIX478 runbook)"; st = 1 }
-	BEGIN {
-		sq = sprintf("%c", 39)
-		re = "(^|[^A-Za-z0-9_./-])(git|g|sg)([ \t]+-[Cc][ \t]+(\"[^\"]*\"|[^ \t]+)|[ \t]+--[a-z-]+=[^ \t]*)*[ \t]+(init|clone)([ \t]*($|[;&|<>)])|[ \t]+(-|[\"" sq "]?[$./]))"
-	}
-	at && (FNR == 1 || !/maintenance[.]auto/) { bad() }
-	{ at = 0 }
-	!/^[ \t]*#/ && $0 ~ re && !/maintenance[.]auto/ { at = FNR; file = FILENAME }
-	END { if (at) bad(); exit st }' "$@")
-}
-
 # made <name> <verdict> <line>...: the rule on a file of these lines. "init"
 # is spelled in parts, so that this file holds no line the rule reads
 made() {
@@ -326,12 +335,16 @@ made scratch-clone refused "g $cl -q \"\$a\" \"\$b\""
 made scratch-bare-word refused "cd \"\$d\" && git $gi && git add -A"
 made scratch-one-of-two refused "git $gi -q \"\$a\"" "git $gi -q \"\$r\"" "$off"
 made scratch-late refused "git $gi -q \"\$r\"" ': > "$r/a"' "$off"
+made scratch-directory refused "	g \"\$d\" $gi -q -b main && g \"\$d\" add -A"
+made scratch-continued refused "git $gi \\" '	"$r"'
+made scratch-continued-set passes "git $gi -q \\" '	"$r" && git -C "$r" config maintenance.auto false'
 made scratch-next-line passes "git $gi -q \"\$r\"" "$off"
 made scratch-same-line passes "git $cl -q -c maintenance.auto=false \"\$a\" \"\$b\""
 made scratch-no-use passes "# git $gi -q x" "echo \"git $gi failed\""
+# and the rule over the files of a tree: a bare one added to a copied check
+# shellcheck disable=SC2016
+case_ scratch-tree refused "git maintenance stays on" 'echo "git $gi -q \"\$r\"" >> "$b"'
 
 # ---- the tree --------------------------------------------------------------
 judge . judge || exit 1
-# shellcheck disable=SC2046
-scratch . $(cat "$tmp/files") || exit 1
 echo "$me: ok ($(wc -l < "$tmp/all" | tr -d ' ') files, $(grep -vc '^#' "$base") lines)"

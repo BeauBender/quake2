@@ -25,6 +25,9 @@ set -u
 
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd -P)
+# no inherited repository variable may point the scratch calls elsewhere
+# shellcheck disable=SC2046 # the names have no blank
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/upscale-report.XXXXXX") || exit 1
 trap 'rm -rf "${tmp:?}"' EXIT

@@ -731,7 +731,7 @@ gate-times: 2 lines skipped: they do not parse'
 	mkdir "$d/w" "$d/fbin"
 	printf '#!/bin/sh\n[ "$1" != -u ] || exit 1\nexec /bin/date "$@"\n' > "$d/fbin/date"
 	chmod +x "$d/fbin/date"
-	(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git init -q && git config maintenance.auto false) || { say "rreader: no scratch repository"; return 1; }
+	(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh -c 'git init -q && git config maintenance.auto false') || { say "rreader: no scratch repository"; return 1; }
 	_rn=$(date +%s)
 	for _rs in empty word colon lead0 future noutc ok ok2; do
 		_rp=$PATH
