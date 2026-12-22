@@ -72,12 +72,12 @@ before it pushes. So the setting works from the first lane that the queue takes
 up after the merge of TASK355. The merge of TASK355 itself still reads a `main`
 without it: that head gets its ref by hand, or its suite after the wait.
 
-A pull request's jobs test GitHub's merge commit, not the head. So
-after a suite of its own a run passes `full_suite_passed` only when that commit
-has the head's own tree, which is the case when the lane holds the tip of its base. When it does not, no run
-of the lane counts, and `main` runs the suite. If the next push cancels that
-suite, its own `same_tree` finds the change that nothing tested, and the next
-push runs the suite.
+A pull request's jobs test GitHub's merge commit, not the head. So after a
+suite of its own a run passes `full_suite_passed` only when that commit has the
+head's own tree, which is the case when the lane holds the tip of its base.
+When it does not, no run of the lane counts, and `main` runs the suite. If the
+next push cancels that suite, its own `same_tree` finds the change that nothing
+tested, and the next push runs the suite.
 
 ## A lane stacked on another lane
 
@@ -110,8 +110,8 @@ run, not that of the head, and the tree of its first parent, the tip of the
 base. The earlier run's merge commit must have both. The first tree holds the
 workflow, the scripts and the checks, and the two trees together are all that
 the selection of the harness checks and of the mutants reads (`HEAD^1..HEAD`,
-`scripts/ci-checks.sh`), so an equal pair is the same suite. The base's name
-does not matter.
+`scripts/ci-checks.sh`), so an equal pair is the same suite. What the base was
+called when the earlier run started does not matter.
 
 **Which run counts.** The rules are those of decision 4: a completed,
 successful `pull_request` run of `macos.yml` that passed `full_suite_passed`,
@@ -248,7 +248,8 @@ success or not at all.
 
 ## How to reverse it
 
-Give `gated` a `GATE_WAIT_MINUTES` of 0 to start the suite on every push
-again. Let `same_tree` run on a push alone to end decision 6, and remove its
-call of `ci-same-tree.sh` to run the suite on every push to `main` too. `tests/check-ci-map.sh` holds the shape of the jobs and
+Give `gated` a `GATE_WAIT_MINUTES` of 0 to start the suite on every push again.
+Let `same_tree` run on a push alone to end decision 6, and remove its call of
+`ci-same-tree.sh` to run the suite on every push to `main` too.
+`tests/check-ci-map.sh` holds the shape of the jobs and
 `tests/check-full-suite.sh` the two scripts.
