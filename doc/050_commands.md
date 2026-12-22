@@ -96,8 +96,9 @@ original clients (Vanilla Quake II) commands are still in place.
   player started stops, and what came of it stays in `<filename>.tmp`.
   The same command asks for the file from its start again; a level that
   needs the file goes on from what is there. If the server never answers a
-  request, the command stays refused until the next level; `reconnect`
-  ends that request too, and after 10 seconds the message says so.
+  request, the command stays refused until `reconnect`, or until the next
+  level of a server that has the client ask for the level's strings, as
+  this engine's does; after 10 seconds the message names `reconnect`.
 
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the
