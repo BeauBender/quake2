@@ -58,6 +58,14 @@ FindIndex(const char *n)
 }
 
 cvar_t *
+Cvar_FindVar(const char *n)
+{
+	const int i = FindIndex(n);
+
+	return i < 0 ? NULL : &pool[i];
+}
+
+cvar_t *
 Cvar_Get(const char *n, const char *v, int f)
 {
 	int i = FindIndex(n);
@@ -1829,7 +1837,16 @@ test_graphics_presets(void)
 		Apply();
 		CHECK(GfxHolds(p, 1), "preset %d is not its row after apply", p);
 		CHECK(restarts <= 1, "preset %d queued %d vid_restart", p, restarts);
-		CHECK(Writes(VIDGFX_SAVED_CVAR) == 1, "the player's values were written %d times", Writes(VIDGFX_SAVED_CVAR));
+		/* the save: the preset applied last, then the player's own values, those of before the first preset */
+		CHECK(atoi(Str(VIDGFX_SAVED_CVAR) + strlen("preset=")) == p, "the save names not preset %d: %s", p,
+			Str(VIDGFX_SAVED_CVAR));
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			char kept[VIDGFX_VALUELEN];
+
+			CHECK(VidRules_GfxSavedValue(Str(VIDGFX_SAVED_CVAR), i, kept, sizeof(kept)) && !strcmp(kept, player[i]),
+				"preset %d kept %s, not the player's %s", p, Str(VIDGFX_SAVED_CVAR), player[i]);
+		}
 		Open("metal", "15");
 		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d reads %s", p, Shown("graphics preset"));
 	}
@@ -1895,9 +1912,10 @@ test_graphics_presets(void)
 	}
 	SetCv("r_rt_available", "1");
 
-#ifdef TEST_IOS
-	/* 8: no screen item restarts on iOS, so the restart is the preset's own: only when a restart value changed */
+	/* 8: with a preset the page's other items ask for no restart they do not need (FIX444), so the restart is the
+	   preset's own: only when a restart value is not what the renderer, started by VID_MenuInit, runs */
 	GfxSet(VIDGFX_QUALITY, 1);
+	VID_MenuInit();
 	SetCv("r_metalfx_scale", "0.5");
 	Open("metal", "15");
 	GfxChoose(VIDGFX_BALANCED);
@@ -1910,8 +1928,10 @@ test_graphics_presets(void)
 	Apply();
 	CHECK(restarts == 1, "Balanced to Performance queued %d vid_restart", restarts);
 
-	/* FIX426: a restart value a server wrote, the preset's own: written, so it is the player's, and no restart for it */
+	/* FIX426: a restart value a server wrote, the preset's own: written, so it is the player's, and no restart for it,
+	   for the renderer started with it */
 	GfxSet(VIDGFX_QUALITY, 1);
+	VID_MenuInit();
 	SetCv("r_metalfx_scale", "0.5");
 	SetCv("r_md5", "1.0");
 	Open("metal", "15");
@@ -1921,7 +1941,6 @@ test_graphics_presets(void)
 	Apply();
 	CHECK(Writes("r_md5") == 1 && !server_wrote[0], "a server's r_md5 written %d times", Writes("r_md5"));
 	CHECK(restarts == 0, "the same r_md5 queued %d vid_restart", restarts);
-#endif
 
 	/* 9: fit to this Mac: greyed under Custom; with a preset in force the optimizer's run on the scale alone, told first */
 	SetCv("r_metalfx_scale", "0.66");

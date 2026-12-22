@@ -1348,12 +1348,12 @@ Key_Event(int key, qboolean down, qboolean special)
 
 		if (!fullscreen->value)
 		{
-			Cvar_Set("vid_fullscreen", "1");
+			Cvar_SetByPlayer("vid_fullscreen", "1");
 			Cbuf_AddText("vid_restart\n");
 		}
 		else
 		{
-			Cvar_Set("vid_fullscreen", "0");
+			Cvar_SetByPlayer("vid_fullscreen", "0");
 			Cbuf_AddText("vid_restart\n");
 		}
 

@@ -85,11 +85,13 @@ scaler: AI upscaling and denoising are then tried at full size only.
 The first item of Video options, "graphics preset", sets several of the
 Metal renderer's settings together: Performance, Balanced or Quality.
 "apply" writes the chosen preset's values after every other item of the
-page, and starts one `vid_restart` only when a value marked "restart"
-below changed. The item reads Custom while any of the preset's values
-differs, and a preset is never chosen for you: until you choose one,
-nothing is written. Its values (two of them wait for timing on a real
-Mac, and may change):
+page, and starts one `vid_restart` only when it is needed: for a value
+marked "restart" below that changed, or that was written (in the console,
+by a server) since the renderer started, so that the renderer may still
+run another one. The other values show in the next frames. The item reads
+Custom while any of the preset's values differs, and a preset is never
+chosen for you: until you choose one, nothing is written. Its values (two
+of them wait for timing on a real Mac, and may change):
 
 | | Performance | Balanced | Quality |
 | --- | --- | --- | --- |
@@ -97,7 +99,7 @@ Mac, and may change):
 | `r_metalfx` | `2` (temporal) | `2` | `2` |
 | `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
 | `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
-| `r_anisotropic` (restart) | `16` (until timed) | `16` | `16` |
+| `r_anisotropic` | `16` (until timed) | `16` | `16` |
 | `r_md5` (restart) | `0` | `1` | `1` |
 | `r_retexturing` (restart) | `0` | `1` | `1` |
 | `r_hdr` | `0` | `0` | `0` |
@@ -114,7 +116,10 @@ are kept in `vid_preset_saved`. "preset actions..." holds "restore my
 settings", which writes them back (and a `vid_restart` if one is
 needed) and empties the save, so the next preset keeps your values
 again. A value a server had written is not yours and is not kept, so
-that setting stays at the preset's value. "fit to this Mac", with a
+that setting stays at the preset's value, also when that is every one of
+them. When a server writes a value of the preset you applied again, while
+that preset is in force, "apply" makes it yours again, so that it is
+saved. "fit to this Mac", with a
 preset in force, runs the settings optimizer (above) on the view's size
 alone: it sets `optimize_rank` to `resolution` for its run (and puts
 your own rank back once the run has read it, unless a server wrote the

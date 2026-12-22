@@ -552,6 +552,9 @@ extern cvar_t *cvar_vars;
 
 cvar_t *Cvar_Get(const char *var_name, const char *value, int flags);
 
+/* the variable, NULL if there is none: registers nothing */
+cvar_t *Cvar_FindVar(const char *var_name);
+
 /* creates the variable if it doesn't exist, or returns the existing one */
 /* if it exists, the value will not be changed, but flags will be ORed in */
 /* that allows variables to be unarchived without needing bitflags */

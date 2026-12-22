@@ -150,6 +150,9 @@ cvar_t *vid_fullscreen;
 void M_PushMenu(menuframework_s *m) { gs_menu = m; }
 menuframework_s *M_GetActiveMenu(void) { return gs_menu; }
 void M_SetArmed(int *flag, int on) { *flag = on; }
+void M_Keydown(int key) { }
+qboolean joy_altselector_pressed;
+gamepad_labels_t joy_current_lbls;
 void Default_MenuDraw(menuframework_s *m) { }
 const char *Default_MenuKey(menuframework_s *m, int key) { return NULL; }
 void M_Menu_UpscaleTextures_f(void) { }
@@ -471,7 +474,8 @@ TEST(gfx_restart_only_for_a_setting_metal_takes_at_one)
 	gs_teardown();
 }
 
-/* the page's mode item: with a preset it asks for a restart only when it changed the mode, else as ever */
+/* the page's mode item: with a preset it asks for a restart only when it changed the mode, or when a slider's value
+   waits for one, else as ever */
 TEST(gfx_restart_of_the_mode_item)
 {
 	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
@@ -488,6 +492,19 @@ TEST(gfx_restart_of_the_mode_item)
 	T_CHECK(strcmp(Cvar_VariableString("r_mode"), "4") != 0);
 	T_EQ_INT(gs_restarts(), 1);
 	Cvar_Set("r_mode", "4");
+
+	for (int waits = 1; waits >= 0; waits--)
+	{
+		gs_set(false, "r_metalfx_scale", "0.5");
+		if (waits)
+		{
+			M_Menu_Video_f();
+			Menu_SlideItem((gs_item("brightness", false), gs_menu), 1);
+		}
+		gs_apply(VIDGFX_QUALITY);
+		T_EQ_INT(gs_restarts(), waits);
+		gs_start();
+	}
 	gs_teardown();
 }
 
@@ -582,11 +599,11 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 	gs_apply(VIDGFX_BALANCED);
 	gs_set(true, "r_hdr", "0.0");
 	M_Menu_Video_f();
-	gs_set(true, "r_metalfx_scale", "0.3");
-	Menu_SlideItem((gs_item("anisotropic filtering", false), gs_menu), -1);
+	gs_set(true, "r_retexturing", "0");
+	Menu_SlideItem((gs_item("aniso filtering", false), gs_menu), -1);
 	gs_item("apply", true);
 	T_EQ_STR(gs_saved("r_anisotropic"), "8");
-	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);
+	T_EQ_STR(gs_saved("r_retexturing"), GS_UNSAVED);
 	T_EQ_STR(gs_saved("r_hdr"), "0");
 	gs_teardown();
 }

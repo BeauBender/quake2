@@ -166,7 +166,7 @@ Cvar_InfoValidate(const char *s)
 	return true;
 }
 
-static cvar_t *
+cvar_t *
 Cvar_FindVar(const char *var_name)
 {
 	cvar_t *var;

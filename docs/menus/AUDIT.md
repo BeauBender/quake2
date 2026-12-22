@@ -183,12 +183,13 @@ The columns:
 ## Video pages
 
 The video page and the renderer options page share one "apply" (`ApplyChanges`); it starts `vid_restart` only
-for the renderer, the mode, fullscreen, vertical sync, anisotropic filtering, multisampling and the presentation,
-and writes the others without one. Metal reads gl1's cvars by gl1's names (`CurrentRendererByCvar`).
+for the renderer, the mode, fullscreen, vertical sync, multisampling and the presentation, and writes the others
+without one. The mode does so at every "apply", changed or not, but with a graphics preset only when it changed
+(FIX444). Metal reads gl1's cvars by gl1's names (`CurrentRendererByCvar`).
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
-| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first, once) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | apply (a `vid_restart` only when a restart value changed) | no change |
+| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | apply (a `vid_restart` only when the renderer does not run a restart value) | no change |
 | Video | preset actions... | `s_opengl_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
 | Video | renderer | `s_opengl_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | apply, old back unless confirmed |
 | Video | video mode | `s_opengl_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and gl1, gl3, soft's) on `vid_restart` | apply | apply, old back unless confirmed |
@@ -198,7 +199,7 @@ and writes the others without one. Metal reads gl1's cvars by gl1's names (`Curr
 | Video | fullscreen | `s_opengl_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | apply, old back unless confirmed |
 | Video | display (iOS only, greyed) | `s_opengl_menu/s_display_list` | - (`vid_displayindex` on the desktop, not a menu item there) | `client/vid/glimp_sdl3.c:CreateSDLWindow` | not a setting (greyed: one screen) | no change |
 | Video | vertical sync | `s_opengl_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | apply (with a `vid_restart`) | at once |
-| Video | aniso filtering | `s_opengl_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | apply (with a `vid_restart`) | at once |
+| Video | aniso filtering | `s_opengl_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | apply | at once |
 | Video | multisampling | `s_opengl_menu/s_msaa_list` | `r_msaa_samples` | `client/vid/glimp_sdl3.c:GLimp_InitGraphics`; gl1's `R_SetMode`, gl3's `GL3_SetMode` (on `vid_restart`) | apply | restart by itself |
 | Video | texture filter | `s_opengl_menu/s_filter_list` | `gl_texturemode` (gl1, gl3, Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpanFiltered` (each frame) | at once | no change |
 | Video | renderer options... | `s_opengl_menu/s_ropts_action` | opens Renderer options | - | at once | no change |

@@ -569,7 +569,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **r_anisotropic**: Anisotropic filtering. Possible values are
   dependent on the GPU driver, most of them support `1`, `2`, `4`, `8`
   and `16`. Anisotropic filtering gives a huge improvement to texture
-  quality by a negligible performance impact.
+  quality by a negligible performance impact. Every renderer takes
+  a change without `vid_restart`.
 
 * **r_msaa_samples**: Full scene anti aliasing samples. The number of
   samples depends on the GPU driver, most drivers support at least `2`,
@@ -672,23 +673,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   is player-only, as `nextserver` and `nextdemo` are), and a table value
   a server wrote is left out of the save. Video options,
   "preset actions...", "restore my settings" writes them back, reading
-  only the presets' cvars and only numbers, and empties it. The
-  presets, the first item of Video options (Metal renderer only), set:
-
-  | | Performance | Balanced | Quality |
-  | --- | --- | --- | --- |
-  | `r_presentation` (restart) | `0` (Stock) | `3` (Ray traced) | `3` (Ray traced) |
-  | `r_metalfx` | `2` (temporal) | `2` | `2` |
-  | `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
-  | `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
-  | `r_anisotropic` (restart) | `16` (until timed) | `16` | `16` |
-  | `r_md5` (restart) | `0` | `1` | `1` |
-  | `r_retexturing` (restart) | `0` | `1` | `1` |
-  | `r_hdr` | `0` | `0` | `0` |
-
-  "Not set": Performance leaves the denoiser as it is. Without ray
-  tracing Balanced and Quality write `r_presentation 0`. The two values
-  marked "until timed" are placeholders until the presets are timed.
+  only the presets' cvars and only numbers, and empties it. The first
+  word, `preset=<number>`, is the preset applied last (`0` Performance,
+  `1` Balanced, `2` Quality); it is there alone when a server had written
+  every setting. The presets, the first item of Video options (Metal
+  renderer only), and the table of what they set, with the settings that
+  need a `vid_restart`, are in
+  [Graphics presets](030_configuration.md#graphics-presets).
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
