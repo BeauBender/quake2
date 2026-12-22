@@ -107,15 +107,26 @@ GetSkyImage(const char *skyname, const char *surfname, qboolean palettedtexture,
 
 	return NULL;
 }
-void glDisableClientState(GLenum array) { (void)array; }
-void glEnableClientState(GLenum array) { (void)array; }
-void glDrawArrays(GLenum mode, GLint first, GLsizei count) { (void)mode; (void)first; (void)count; }
-void glPopMatrix(void) {}
-void glPushMatrix(void) {}
-void glRotatef(GLfloat a, GLfloat x, GLfloat y, GLfloat z) { (void)a; (void)x; (void)y; (void)z; }
-void glTranslatef(GLfloat x, GLfloat y, GLfloat z) { (void)x; (void)y; (void)z; }
-void glTexCoordPointer(GLint n, GLenum t, GLsizei s, const GLvoid *p) { (void)n; (void)t; (void)s; (void)p; }
-void glVertexPointer(GLint n, GLenum t, GLsizei s, const GLvoid *p) { (void)n; (void)t; (void)s; (void)p; }
+/* the names are in brackets because a debug build (DEBUG, and so ASAN and
+   UBSAN) makes a macro of each call, with glCheckError_ behind it
+   (gl1/header/local.h) */
+#ifdef DEBUG
+void glCheckError_(const char *file, const char *function, int line)
+{
+	(void)file;
+	(void)function;
+	(void)line;
+}
+#endif
+void (glDisableClientState)(GLenum array) { (void)array; }
+void (glEnableClientState)(GLenum array) { (void)array; }
+void (glDrawArrays)(GLenum mode, GLint first, GLsizei count) { (void)mode; (void)first; (void)count; }
+void (glPopMatrix)(void) {}
+void (glPushMatrix)(void) {}
+void (glRotatef)(GLfloat a, GLfloat x, GLfloat y, GLfloat z) { (void)a; (void)x; (void)y; (void)z; }
+void (glTranslatef)(GLfloat x, GLfloat y, GLfloat z) { (void)x; (void)y; (void)z; }
+void (glTexCoordPointer)(GLint n, GLenum t, GLsizei s, const GLvoid *p) { (void)n; (void)t; (void)s; (void)p; }
+void (glVertexPointer)(GLint n, GLenum t, GLsizei s, const GLvoid *p) { (void)n; (void)t; (void)s; (void)p; }
 
 /* and gl1_light.c; r_modulate is here for test_gl3_model.c and test_sw_model.c too */
 cvar_t *r_modulate, *gl1_flashblend;
@@ -132,12 +143,12 @@ void R_UpdateGLBuffer(buffered_draw_t type, int colortex, int lighttex, int flag
 	(void)flags;
 	(void)alpha;
 }
-void glBlendFunc(GLenum s, GLenum d) { (void)s; (void)d; }
-void glColor4f(GLfloat r, GLfloat g, GLfloat b, GLfloat a) { (void)r; (void)g; (void)b; (void)a; }
-void glDepthMask(GLboolean on) { (void)on; }
-void glDisable(GLenum cap) { (void)cap; }
-void glEnable(GLenum cap) { (void)cap; }
-void glShadeModel(GLenum mode) { (void)mode; }
+void (glBlendFunc)(GLenum s, GLenum d) { (void)s; (void)d; }
+void (glColor4f)(GLfloat r, GLfloat g, GLfloat b, GLfloat a) { (void)r; (void)g; (void)b; (void)a; }
+void (glDepthMask)(GLboolean on) { (void)on; }
+void (glDisable)(GLenum cap) { (void)cap; }
+void (glEnable)(GLenum cap) { (void)cap; }
+void (glShadeModel)(GLenum mode) { (void)mode; }
 
 /* no file is found: the name is past the length check, nothing more */
 static int
