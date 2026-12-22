@@ -925,6 +925,54 @@ test_keypreset_leaving(int road)
 	gamedir = "gd";
 }
 
+/* a server's line binds a key */
+static void
+kp_server(int key, const char *text)
+{
+	as_server = true;
+	Key_SetBinding(key, text);
+	as_server = false;
+}
+
+/* 1 when the page on top says text, wherever its lines break (the wrap drops that space) */
+static int
+kp_says(const char *text)
+{
+	const char *at, *s, *t;
+
+	for (at = kp_draw(), t = text; *at && *t; at++)
+	{
+		for (s = at, t = text; *t && ((*s == *t) || (*t == ' ')); t++)
+		{
+			s += *s == *t;
+		}
+	}
+
+	return !*t;
+}
+
+/* 1 when the list, from each of its rows on, ends above the items */
+static int
+kp_above_items(void)
+{
+	int i, bad = 0;
+
+	for (s_keypreset_top = s_keypreset_shown.num - 1; s_keypreset_top >= 0; s_keypreset_top--)
+	{
+		kp_draw();	/* it places the items */
+		drawn[0] = '\0';
+		KeyPreset_Layout(s_keypreset_top, true);
+
+		for (i = 0; drawn[i]; i++)
+		{
+			bad += drawn_y[i] + 8 * SCALE > s_keypreset_confirm_menu.y * SCALE;
+		}
+	}
+
+	s_keypreset_top = 0;
+	return !bad;
+}
+
 /* the list is planned again at the confirmation; a server's key; the alternate layer's button */
 static void
 test_keypreset_outdated(void)
@@ -961,9 +1009,111 @@ test_keypreset_outdated(void)
 	kp_open(KEYPRESET_PAD);
 	CHECK(strstr(kp_draw(), "this replaces the button that holds +joyaltselector") != NULL);
 	CHECK(strstr(drawn, "A: now +joyaltselector, then +moveup") != NULL);
+	/* an _ALT key is itself behind the selector; a paddle keeps it, unless a server holds the paddle */
+	Key_SetBinding(K_BTN_SOUTH_ALT, "+joyaltselector");
+	CHECK(kp_says("this replaces the button"));
+	Key_SetBinding(K_PADDLE_LEFT_1, "+joyaltselector");
+	CHECK(!kp_says("this replaces the button"));
+	kp_server(K_PADDLE_LEFT_1, "say taken");
+	CHECK(kp_says("this replaces the button"));
 	M_ForceMenuOff();
 	Key_FreeBindings();
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
+/* what the list says of a key a server holds, and what makes a list another one */
+static void
+test_keypreset_server(void)
+{
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	kp_server(K_UPARROW, "");
+	kp_server('a', "say taken");
+	Key_SetBinding('w', "say one");
+	kp_open(KEYPRESET_WASD);
+	CHECK(kp_says("UPARROW: now the server's (yours: +forward), then unbound"));
+	CHECK(kp_says("SC_THOUSANDSSEPARATOR: now the server's, then +moveleft"));
+	CHECK(kp_says("w: now say one, then +forward"));
+
+	/* only the owner of w differs, then only the player's text: the new list shows it, nothing is written */
+	kp_server('w', "say taken");
+	kp_choose(2, 0);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && kp_says("this is the new list"));
+	CHECK(kp_says("w: now the server's (yours: say one), then +forward") && !kp_says("taken"));
+	Key_SetBinding('w', "say one");
+	kp_open(KEYPRESET_WASD);
+	Key_SetBinding('w', "say two");
+	kp_choose(2, 0);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && kp_says("w: now say two, then +forward"));
+
+	/* a second preset over a held undo frees the first */
+	kp_choose(2, 0);
+	kp_choose(KEYPRESET_CLASSIC, 0);
+	kp_choose(2, 0);
+	CHECK(s_keypreset_undo.applied && s_keypreset_undo.preset == KEYPRESET_CLASSIC);
+	M_ForceMenuOff();
+
+	/* only the key differs: of the two on +attack the server gives one back and takes the other */
+	kp_server(K_MOUSE1, "say taken");
+	kp_open(KEYPRESET_CLASSIC);
+	CHECK(s_keypreset_shown.num == 1 && kp_says(": 1 change, none made yet"));
+	kp_server(K_MOUSE1, "+attack");
+	kp_server(K_CTRL, "say taken");
+	kp_choose(2, 0);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && Key_BindingIsServer(K_CTRL));
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
+/* a long binding, in one word and in words that wrap worst, under every line the page can have; the screen turned */
+static void
+test_keypreset_room(void)
+{
+	const int height = viddef.height, width = viddef.width;
+	char text[1024];
+	int i, n, word;
+
+	viddef.width = 320 * SCALE;
+	viddef.height = 240 * SCALE;
+
+	for (n = 0; n < 4; n++)
+	{
+		word = (n & 1) ? 20 : sizeof(text);
+
+		for (i = 0; i < ((n & 2) ? 1023 : 600); i++)
+		{
+			text[i] = (i % word == word - 1) ? ' ' : 'o';
+		}
+
+		text[i] = '\0';
+		Key_FreeBindings();
+		Key_SetBinding(K_TAB, text);
+		kp_open(KEYPRESET_WASD);
+		CHECK(kp_says("ooo..., then inven") && kp_above_items());
+		Key_SetBinding(K_BTN_SOUTH, text);
+		Key_SetBinding(K_BTN_EAST, "+joyaltselector");
+		kp_open(KEYPRESET_PAD);
+		kp_server(K_BTN_SOUTH, "say taken");
+		kp_choose(2, 0);
+		CHECK(kp_says("this is the new list") && kp_says("this replaces the button"));
+		CHECK(kp_says("...), then +moveup") && kp_above_items());
+	}
+
+	viddef.height = 568 * SCALE;
+	kp_open(KEYPRESET_WASD);
+
+	for (n = 0; n < 3; n++)
+	{
+		CHECK(kp_on_screen() && kp_above_items());
+		viddef.width = (n & 1) ? 320 * SCALE : 693 * SCALE;
+		viddef.height = (n & 1) ? 568 * SCALE : 320 * SCALE;
+	}
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	viddef.height = height;
+	viddef.width = width;
 }
 
 int
@@ -1000,6 +1150,8 @@ main(void)
 	test_keypreset_leaving(1);
 	test_keypreset_leaving(2);
 	test_keypreset_outdated();
+	test_keypreset_server();
+	test_keypreset_room();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
