@@ -1410,3 +1410,128 @@ TEST(wave_sound_map_change_keeps_pending)
 	T_CHECK(alias->cache != NULL);
 	sound_end();
 }
+
+/* ---- the silenced muzzle flash and a reused entry (FIX448) ----
+   With s_ps_sorting 3 S_IssuePlaysound leaves out a sound whose entry
+   S_LoadSound marked as the silenced muzzle flash. */
+
+#define FLASH "weapons/blastf1a.wav"
+
+/* One millisecond long, which counts as silence. */
+static void
+write_flash(void)
+{
+	wavspec_t s = stock(8, 1, 11025, 11);
+	int full, len;
+	byte *wav = build(&s, &full, &len);
+
+	t_write_file("data/baseq2/sound/" FLASH, wav, len);
+	free(wav);
+}
+
+/* Starts sfx and issues it. Returns the sound on a channel, or NULL. */
+static sfx_t *
+heard(sfx_t *sfx)
+{
+	int i;
+
+	S_StopAllSounds();
+	S_StartSound(NULL, -1, 0, sfx, 1, 1, 0);
+	T_REQUIRE(pending() == 1);
+	S_IssuePlaysound(s_pendingplays.next);
+	T_EQ_INT(pending(), 0);
+
+	for (i = 0; i < MAX_CHANNELS; i++)
+	{
+		if (channels[i].sfx)
+		{
+			return channels[i].sfx;
+		}
+	}
+
+	return NULL;
+}
+
+/* The flash, registered first, has entry 0 and map A does not register
+   it: the change to map B, short of room, removes it. */
+static sfx_t *
+flash_start(void)
+{
+	sfx_t *flash;
+
+	sound_start();
+	stub_sound.bytes = 1000;
+	s_numchannels = MAX_CHANNELS;
+	Cvar_Set("s_ps_sorting", "3");
+	write_flash();
+	write_sound("player/male/pain.wav");
+	flash = S_RegisterSound(FLASH);
+	T_REQUIRE(flash != NULL);
+	T_CHECK(heard(flash) == NULL);
+	register_full('a', full_a, FULL_A - 1);
+	return flash;
+}
+
+static void
+flash_end(void)
+{
+	Cvar_Set("s_ps_sorting", "1");
+	sound_end();
+}
+
+TEST(wave_sound_silenced_flash_left_out)
+{
+	sfx_t *flash = flash_start();
+
+	/* loaded again after a map change, in the same entry */
+	T_CHECK(heard(flash) == NULL);
+
+	/* and played with the other sortings */
+	Cvar_Set("s_ps_sorting", "2");
+	T_CHECK(heard(flash) == flash);
+	flash_end();
+}
+
+TEST(wave_sound_alias_on_silenced_entry_heard)
+{
+	sfx_t *flash = flash_start(), *alias;
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(flash->name[0] == 0);
+	/* the player's own sound takes the free entry */
+	alias = heard(full_a[0]);
+	T_REQUIRE(alias == flash);
+	T_CHECK(alias->truename != NULL);
+	flash_end();
+}
+
+TEST(wave_sound_plain_on_silenced_entry_heard)
+{
+	sfx_t *flash = flash_start(), *plain;
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(flash->name[0] == 0);
+	plain = S_RegisterSound("t410/b0.wav");
+	T_REQUIRE(plain == flash);
+	T_CHECK(heard(plain) == plain);
+	flash_end();
+}
+
+/* Map B removes the flash, map C registers it again: it is in another
+   entry, and the one it had first is an alias's. */
+TEST(wave_sound_silenced_flash_two_map_changes)
+{
+	const char *c[] = { "*pain.wav", FLASH };
+	sfx_t *flash = flash_start(), *sfx[2];
+
+	register_full('b', full_b, FULL_B);
+	T_CHECK(flash->name[0] == 0);
+	T_CHECK(heard(full_a[0]) == flash);
+
+	register_map(c, sfx, 2);
+	T_CHECK(sfx[1] != flash);
+	T_CHECK(heard(sfx[1]) == NULL);
+	T_CHECK(flash->name[0] == 0);
+	T_CHECK(heard(sfx[0]) == flash);
+	flash_end();
+}
