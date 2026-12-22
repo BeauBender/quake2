@@ -1,0 +1,153 @@
+# Pin "optsearch_presentations", produced by test optsearch_other_presentations_unchanged (tests/unit/test_optsearch.c).
+# Generated from real engine output by `make test UPDATE_PINS=1`
+# (build/<release|debug>/test/yq2test --update-pins). Do not edit by
+# hand: a change to the body below is a behaviour change and its commit
+# says why. The body starts after the separator line.
+# ---
+== presentation 0, ray tracing 1, r_metalfx 0, r_metalfx_scale 0.5, 6 ranked
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=1 r_metalfx=3 r_metalfx_scale=1
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=1 r_metalfx=2 r_metalfx_scale=1
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=1 r_metalfx=0 r_metalfx_scale=1
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=0 r_metalfx_scale=1
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=1 r_metalfx_scale=0.34
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=1 r_metalfx_scale=0.75
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=1 r_metalfx=1 r_metalfx_scale=0.75
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=2 r_metalfx_scale=0.75
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=3 r_metalfx_scale=0.75
+target: p95 <= 16.7 ms; 10 rounds, 300 s
+presentation: not turned (Stock; r_presentation needs a vid_restart)
+trial 1: the first candidate: stat 30.0 ms, mean 24.0 ms, p95 30.0 ms, presented 41.7 fps: misses
+trial 2: r_metalfx 2: stat 26.0 ms, mean 20.8 ms, p95 26.0 ms, presented 48.1 fps: misses
+  denoise at its cheapest still misses: it stays there
+trial 3: r_metalfx 0: stat 24.0 ms, mean 19.2 ms, p95 24.0 ms, presented 52.1 fps: misses
+  upscale at its cheapest still misses: it stays there
+trial 4: r_hdr 0, r_metalfx 0: stat 22.0 ms, mean 17.6 ms, p95 22.0 ms, presented 56.8 fps: misses
+  hdr at its cheapest still misses: it stays there
+trial 5: r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34: stat 12.0 ms, mean 9.6 ms, p95 12.0 ms, presented 104.2 fps: meets
+trial 6: r_hdr 0, r_metalfx 1, r_metalfx_scale 0.75: stat 15.0 ms, mean 12.0 ms, p95 15.0 ms, presented 83.3 fps: meets
+  resolution settles at position 1 of 3
+trial 7: r_metalfx 1, r_metalfx_scale 0.75: stat 17.0 ms, mean 13.6 ms, p95 17.0 ms, presented 73.5 fps: misses
+  buying back hdr missed: undone
+  r_hdr 0, r_metalfx 1, r_metalfx_scale 0.75 equals trial 6: looked up, not timed
+  upscale bought back to position 1
+trial 8: r_hdr 0, r_metalfx 2, r_metalfx_scale 0.75: stat 16.0 ms, mean 12.8 ms, p95 16.0 ms, presented 78.1 fps: meets
+  upscale bought back to position 0
+trial 9: r_hdr 0, r_metalfx_scale 0.75: stat 18.0 ms, mean 14.4 ms, p95 18.0 ms, presented 69.4 fps: misses
+  buying back denoise missed: undone
+result: trial 8, 16.0 ms meets 16.7 ms: r_hdr 0, r_metalfx 2, r_metalfx_scale 0.75
+r_metalfx_scale 0.75: resolution gave up step 1 of 3 to meet 16.7 ms
+r_hdr 0: hdr gave up step 1 of 1 to meet 16.7 ms
+r_metalfx 2: denoise gave up step 1 of 1 to meet 16.7 ms
+== presentation 0, ray tracing 1, r_metalfx 2, r_metalfx_scale 1, 3 ranked
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_metalfx=3
+r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_metalfx=2
+r_rt_shadows=0 r_rt_sun=0 r_rt_ao=0 r_rt_water=0 r_rt_gunshadow=0 r_rt_ao_rays=1 r_rt_ao_scale=0.33 r_rt_water_hits=0 r_metalfx=2
+r_rt_shadows=0 r_rt_sun=0 r_rt_ao=0 r_rt_water=0 r_rt_gunshadow=0 r_rt_ao_rays=1 r_rt_ao_scale=0.33 r_rt_water_hits=0 r_metalfx=0
+target: p95 <= 16.7 ms; 10 rounds, 300 s
+trial 1: the first candidate: stat 30.0 ms, mean 24.0 ms, p95 30.0 ms, presented 41.7 fps: misses
+trial 2: r_metalfx 2: stat 26.0 ms, mean 20.8 ms, p95 26.0 ms, presented 48.1 fps: misses
+  denoise at its cheapest still misses: it stays there
+trial 3: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 2: stat 24.0 ms, mean 19.2 ms, p95 24.0 ms, presented 52.1 fps: misses
+  rt at its cheapest still misses: it stays there
+trial 4: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 0: stat 22.0 ms, mean 17.6 ms, p95 22.0 ms, presented 56.8 fps: misses
+  upscale at its cheapest still misses: it stays there
+closest: 22.0 ms against 16.7 ms (trial 4: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 0)
+limit: every ranked setting is at its cheapest; the cost left is the stock raster at this output size, which the optimizer does not change (a vid_restart setting)
+== presentation 1, ray tracing 1, r_metalfx 0, r_metalfx_scale 0.5, 6 ranked
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=1 r_metalfx=3 r_metalfx_scale=1
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=1 r_metalfx=2 r_metalfx_scale=1
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=1 r_metalfx=0 r_metalfx_scale=1
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=0 r_metalfx_scale=1
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=1 r_metalfx_scale=0.34
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=1 r_metalfx_scale=0.75
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=1 r_metalfx=1 r_metalfx_scale=0.75
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=2 r_metalfx_scale=0.75
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=0 r_metalfx=3 r_metalfx_scale=0.75
+target: p95 <= 16.7 ms; 10 rounds, 300 s
+presentation: not turned (Enhanced; r_presentation needs a vid_restart)
+r_rt_shadows: set by the presentation (Enhanced); Stock would let the search try it
+r_rt_sun: set by the presentation (Enhanced); Stock would let the search try it
+r_rt_ao: set by the presentation (Enhanced); Stock would let the search try it
+r_rt_water: set by the presentation (Enhanced); Stock would let the search try it
+trial 1: the first candidate: stat 30.0 ms, mean 24.0 ms, p95 30.0 ms, presented 41.7 fps: misses
+trial 2: r_metalfx 2: stat 26.0 ms, mean 20.8 ms, p95 26.0 ms, presented 48.1 fps: misses
+  denoise at its cheapest still misses: it stays there
+trial 3: r_metalfx 0: stat 24.0 ms, mean 19.2 ms, p95 24.0 ms, presented 52.1 fps: misses
+  upscale at its cheapest still misses: it stays there
+trial 4: r_hdr 0, r_metalfx 0: stat 22.0 ms, mean 17.6 ms, p95 22.0 ms, presented 56.8 fps: misses
+  hdr at its cheapest still misses: it stays there
+trial 5: r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34: stat 12.0 ms, mean 9.6 ms, p95 12.0 ms, presented 104.2 fps: meets
+trial 6: r_hdr 0, r_metalfx 1, r_metalfx_scale 0.75: stat 15.0 ms, mean 12.0 ms, p95 15.0 ms, presented 83.3 fps: meets
+  resolution settles at position 1 of 3
+trial 7: r_metalfx 1, r_metalfx_scale 0.75: stat 17.0 ms, mean 13.6 ms, p95 17.0 ms, presented 73.5 fps: misses
+  buying back hdr missed: undone
+  r_hdr 0, r_metalfx 1, r_metalfx_scale 0.75 equals trial 6: looked up, not timed
+  upscale bought back to position 1
+trial 8: r_hdr 0, r_metalfx 2, r_metalfx_scale 0.75: stat 16.0 ms, mean 12.8 ms, p95 16.0 ms, presented 78.1 fps: meets
+  upscale bought back to position 0
+trial 9: r_hdr 0, r_metalfx_scale 0.75: stat 18.0 ms, mean 14.4 ms, p95 18.0 ms, presented 69.4 fps: misses
+  buying back denoise missed: undone
+result: trial 8, 16.0 ms meets 16.7 ms: r_hdr 0, r_metalfx 2, r_metalfx_scale 0.75
+r_metalfx_scale 0.75: resolution gave up step 1 of 3 to meet 16.7 ms
+r_hdr 0: hdr gave up step 1 of 1 to meet 16.7 ms
+r_metalfx 2: denoise gave up step 1 of 1 to meet 16.7 ms
+== presentation 1, ray tracing 1, r_metalfx 2, r_metalfx_scale 1, 3 ranked
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_metalfx=3
+ r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_metalfx=2
+ r_rt_gunshadow=0 r_rt_ao_rays=1 r_rt_ao_scale=0.33 r_rt_water_hits=0 r_metalfx=2
+ r_rt_gunshadow=0 r_rt_ao_rays=1 r_rt_ao_scale=0.33 r_rt_water_hits=0 r_metalfx=0
+target: p95 <= 16.7 ms; 10 rounds, 300 s
+r_rt_shadows: set by the presentation (Enhanced); Stock would let the search try it
+r_rt_sun: set by the presentation (Enhanced); Stock would let the search try it
+r_rt_ao: set by the presentation (Enhanced); Stock would let the search try it
+r_rt_water: set by the presentation (Enhanced); Stock would let the search try it
+trial 1: the first candidate: stat 30.0 ms, mean 24.0 ms, p95 30.0 ms, presented 41.7 fps: misses
+trial 2: r_metalfx 2: stat 26.0 ms, mean 20.8 ms, p95 26.0 ms, presented 48.1 fps: misses
+  denoise at its cheapest still misses: it stays there
+trial 3: r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 2: stat 24.0 ms, mean 19.2 ms, p95 24.0 ms, presented 52.1 fps: misses
+  rt at its cheapest still misses: it stays there
+trial 4: r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 0: stat 22.0 ms, mean 17.6 ms, p95 22.0 ms, presented 56.8 fps: misses
+  upscale at its cheapest still misses: it stays there
+closest: 22.0 ms against 16.7 ms (trial 4: r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 0)
+limit: every ranked setting is at its cheapest; the cost left is the stock raster at this output size, which the optimizer does not change (a vid_restart setting)
+== presentation 2, ray tracing 1, r_metalfx 0, r_metalfx_scale 0.5, 6 ranked
+ r_hdr=1
+ r_hdr=0
+target: p95 <= 16.7 ms; 10 rounds, 300 s
+rt: not tried: set by the presentation
+resolution: not tried: set by the presentation
+upscale: not tried: set by the presentation
+denoise: not tried: set by the presentation
+presentation: not turned (Retro; r_presentation needs a vid_restart)
+trial 1: the first candidate: stat 30.0 ms, mean 24.0 ms, p95 30.0 ms, presented 41.7 fps: misses
+trial 2: r_hdr 0: stat 26.0 ms, mean 20.8 ms, p95 26.0 ms, presented 48.1 fps: misses
+  hdr at its cheapest still misses: it stays there
+closest: 26.0 ms against 16.7 ms (trial 2: r_hdr 0)
+limit: every ranked setting is at its cheapest; the cost left is the stock raster at this output size, which the optimizer does not change (a vid_restart setting)
+== presentation 2, ray tracing 1, r_metalfx 2, r_metalfx_scale 1, 3 ranked
+
+target: p95 <= 16.7 ms; 10 rounds, 300 s
+upscale: not tried: set by the presentation
+rt: not tried: set by the presentation
+denoise: not tried: set by the presentation
+trial 1: the first candidate: stat 30.0 ms, mean 24.0 ms, p95 30.0 ms, presented 41.7 fps: misses
+closest: 30.0 ms against 16.7 ms (trial 1: the first candidate)
+limit: nothing could be turned
+== presentation 3, ray tracing 0, r_metalfx 0, r_metalfx_scale 0.5, 6 ranked
+ r_hdr=1 r_metalfx=2 r_metalfx_scale=1
+ r_hdr=1 r_metalfx=0 r_metalfx_scale=1
+ r_hdr=0 r_metalfx=0 r_metalfx_scale=1
+ r_hdr=0 r_metalfx=1 r_metalfx_scale=0.34
+target: p95 <= 16.7 ms; 10 rounds, 300 s
+rt: not tried: ray tracing is not available on this device
+denoise: not tried: ray tracing is not available on this device
+presentation: not turned (Ray traced; r_presentation needs a vid_restart)
+trial 1: the first candidate: stat 30.0 ms, mean 24.0 ms, p95 30.0 ms, presented 41.7 fps: misses
+trial 2: r_metalfx 0: stat 26.0 ms, mean 20.8 ms, p95 26.0 ms, presented 48.1 fps: misses
+  upscale at its cheapest still misses: it stays there
+trial 3: r_hdr 0, r_metalfx 0: stat 24.0 ms, mean 19.2 ms, p95 24.0 ms, presented 52.1 fps: misses
+  hdr at its cheapest still misses: it stays there
+trial 4: r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34: stat 22.0 ms, mean 17.6 ms, p95 22.0 ms, presented 56.8 fps: misses
+  resolution at its cheapest still misses: it stays there
+closest: 22.0 ms against 16.7 ms (trial 4: r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34)
+limit: every ranked setting is at its cheapest; the cost left is the stock raster at this output size, which the optimizer does not change (a vid_restart setting)

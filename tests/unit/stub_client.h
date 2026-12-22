@@ -17,6 +17,8 @@
 #ifndef YQ2_TESTS_UNIT_STUB_CLIENT_H
 #define YQ2_TESTS_UNIT_STUB_CLIENT_H
 
+#define STUB_MAX_TILES 8
+
 typedef struct
 {
 	int lights;       /* V_AddLight calls */
@@ -31,6 +33,9 @@ typedef struct
 	int min_ent_frame; /* the lowest frame of them */
 	const void *watch_model; /* set by a test after clearing the record */
 	int watch_hits;    /* V_AddEntity calls whose model is watch_model */
+	int tiles;         /* Draw_TileClear calls */
+	int tile[STUB_MAX_TILES][4]; /* the x, y, w and h of the first ones */
+	int stretch[4];    /* the x, y, w and h of the last Draw_StretchPic */
 } stub_calls_t;
 
 extern stub_calls_t stub_calls;
@@ -79,6 +84,9 @@ void stub_client_cmds(void);
 
 /* Adds the real setenv command if it is not there (stub_client_cmds.c). */
 void stub_client_setenv(void);
+
+/* Adds the real precache command (stub_client_cmds.c); the test removes it. */
+void stub_client_precache(void);
 
 /* A client connected to a remote server, for a file that cannot include
    client.h (server.h has its own client_state_t): an IP address with no

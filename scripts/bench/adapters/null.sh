@@ -16,7 +16,7 @@
 
 # null_setting <name>: the value of <name>= in the case's settings.
 null_setting() {
-	bench_case_get settings | tr ' ' '\n' | awk -v k="$1=" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }'
+	bench_case_get settings | tr ' ' '\n' | awk -v k="$1=" '!n && index($0, k) == 1 { print substr($0, length(k) + 1); n = 1 }'
 }
 
 # adapter_inputs_paths <commit>: the layout of a make project, which the
