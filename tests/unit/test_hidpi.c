@@ -10,7 +10,8 @@
  *
  * The high pixel density decisions of the window code (TASK118,
  * src/client/vid/glimp_hidpi.c), and the 2D scale that follows the size
- * the client takes (src/client/cl_screen.c):
+ * the client takes (src/client/cl_screen.c). The cases of the pointer's
+ * rules (FIX374) at the end are of src/client/input/pointer.c.
  *
  * - GLimp_HighDPIWanted asks for SDL_WINDOW_HIGH_PIXEL_DENSITY for the
  *   wayland, cocoa and uikit drivers when vid_highdpiaware is not 0, and
