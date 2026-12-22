@@ -2554,7 +2554,8 @@ landscape or square window buttons are in the lower right (fire, jump,
 use item, crouch, next weapon) and at the top (menu, console). In a window
 taller than it is wide the sticks are at the bottom, in the lower two
 fifths at most; on top of them fire, jump and use item are at the right
-edge and crouch and next weapon at the left.
+edge and crouch and next weapon at the left; menu and console stay at the
+top.
 
 The controls are drawn with outlines inside the safe area, nothing else
 is added to the frame: in the game a ring for each stick (where a finger

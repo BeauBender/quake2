@@ -2878,6 +2878,72 @@ TEST(touch_an_inset_change_within_one_orientation_keeps_the_fingers)
 }
 
 /*
+ * The switch (TASK335) with a turn or a resize, in either order: the layout
+ * is the one of the window now, the switch is as last set, and no finger
+ * from before acts.
+ */
+TEST(touch_the_switch_and_a_turn_or_a_resize_in_either_order)
+{
+	/* a turn each way, and a resize within portrait and within landscape */
+	static const touch_rect_t from[] = {
+		{ 62, 0, 750, 382 }, { 0, 62, 402, 778 }, { 0, 32, 820, 1128 }, { 62, 0, 750, 382 }
+	};
+	static const touch_rect_t to[] = {
+		{ 0, 62, 402, 778 }, { 62, 0, 750, 382 }, { 0, 0, 382, 644 }, { 0, 0, 812, 382 }
+	};
+	int i, on, first;
+
+	for (i = 0; i < 4; i++)
+	{
+		for (on = 0; on < 2; on++)
+		{
+			for (first = 0; first < 2; first++)
+			{
+				touch_layout_t want;
+				touch_draw_t d[TOUCH_MAX_DRAW];
+				int z;
+
+				Touch_MakeLayout(&want, to[i], 1.0f, 0);
+
+				/* the switch changes to on while a finger holds the Menu button */
+				t_setup(from[i], 1.0f, 0);
+				Touch_SetOn(&T, !on);
+				Touch_Down(&T, 1, cx(TZ_MENU), cy(TZ_MENU));
+				T_CHECK(!t_at_rest());
+
+				if (first)
+				{
+					Touch_SetOn(&T, on);
+					Touch_SetLayout(&T, to[i], 1.0f, 0);
+				}
+				else
+				{
+					Touch_SetLayout(&T, to[i], 1.0f, 0);
+					Touch_SetOn(&T, on);
+				}
+
+				T_CHECK(t_at_rest());
+				T_EQ_MEM(&T.layout, &want, sizeof(want));
+				T_EQ_INT(Touch_Drawables(&T, d, TOUCH_MAX_DRAW), on ? 9 : 1);
+
+				for (z = 0; z < TZ_COUNT; z++)
+				{
+					T_EQ_INT(t_presses(z), on || z == TZ_MENU);
+				}
+
+				Touch_SetMode(&T, 1);
+				T_EQ_INT(Touch_Drawables(&T, d, TOUCH_MAX_DRAW), 7);
+
+				for (z = TZ_CONSOLE; z < TZ_ALL; z++)
+				{
+					T_CHECK(t_presses(z));
+				}
+			}
+		}
+	}
+}
+
+/*
  * The card's properties over a grid of portrait rectangles, from a sliver
  * to more than any display, a point taller than wide to four times.
  */

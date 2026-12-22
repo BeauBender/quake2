@@ -55,7 +55,10 @@ Landscape's limit of the strip to `W / 2.5` is gone: there `t <= 0.25 H <= 0.25 
 `Touch_SetLayout` compares the portrait predicate of the layout it had with the new one's. When it
 flips, every finger is let go (`Touch_Reset`), and a finger still down does nothing until it lifts and
 touches again: its origin was a point of the other window. A change of the insets within one orientation
-keeps the fingers. The mode (game or menu) is not touched.
+keeps the fingers. The mode (game or menu) and the switch (`in_touch`, `Touch_SetOn`) are not touched,
+and the switch does not touch the layout, so the two come out the same in either order
+(`touch_the_switch_and_a_turn_or_a_resize_in_either_order`). Switched off, the game has the Menu button
+alone, at the top in both layouts.
 
 `IN_TouchEvent` (`sdl3.c`) syncs the layout before `Touch_Down` and `Touch_Motion`, so a late motion
 after a turn finds no finger. `IN_TouchSend` does not sync: it repeats the old values until a touch

@@ -817,8 +817,7 @@ sticks are side by side at the bottom, each half the width. Above them
 fire, jump and use item stand in a column at the right edge, and crouch
 and next weapon at the left edge, which leaves the middle third of the
 width free of them. Menu and console stay at the top, the d-pad, OK and
-Back at the bottom, and "left-handed" mirrors it all. The app does not
-turn to portrait yet (see below).
+Back at the bottom, and "left-handed" mirrors it all.
 
 The controls are shown only while touch is the only input. While a
 hardware keyboard is connected they are not drawn in the game, the console
