@@ -268,10 +268,11 @@ controls menu is planned (TASK337).
 | Share | Mic | `toggleconsole` | console |
 
 On iOS, tvOS and visionOS a fresh start binds the keys the touch
-controls press (A, B, X, Y, RT, LB, View, d-pad up and Share), and RB,
-with the same commands. Those count as defaults, not as the person's, so the
-rest of the table is filled when a physical controller is first opened,
-as long as no controller button has been bound to something else by then.
+controls press (A, B, X, Y, RT, LB, View, d-pad left, right and up, and
+Share), and RB, with the same commands. Those count as defaults, not as
+the person's, so the rest of the table is filled when a physical
+controller is first opened, as long as no controller button has been
+bound to something else by then.
 
 The binding pages and the menus name the buttons as printed on the
 controller: an Xbox controller A, B, X, Y, LB, RT and so on, a
@@ -806,7 +807,10 @@ finger lands, and a ring is drawn there. The buttons are in the lower
 right corner (fire, jump, use item, crouch, next weapon, previous weapon)
 and at the top (inventory, menu, console, help computer). A tap on
 inventory or help computer opens it and a second tap closes it; in a
-deathmatch the help computer's button shows the scores. In a menu, the
+deathmatch the help computer's button shows the scores. While the
+inventory is open, the previous weapon and the next weapon button are
+labelled `^` and `v` and move the selection up and down, and use item uses
+the selected item; a weapon is chosen in the list too. In a menu, the
 console or a chat message the screen shows a d-pad at the lower left and
 OK and Back at the lower right instead: they press the d-pad and the confirm and back buttons of the
 virtual gamepad, which the menus read as they read a controller. The
@@ -815,6 +819,13 @@ shown only while text is typed. The size and the side of the controls are
 the "touch size" and "left-handed" items of the controller page of the
 controls menu. Elsewhere `in_touch` does nothing, and the three items are
 greyed.
+
+A start changes no binding of a *config.cfg* that exists. If it was written
+before a first start bound the d-pad's left and right, `^` and `v` print
+that `DP_LEFT` or `DP_RIGHT` is unbound. Bind them in the console with
+`bind DP_LEFT "invprev"` and `bind DP_RIGHT "invnext"`, or by touch: controls
+menu, "customize gamepad", "customize buttons", "prev item", OK, then the
+d-pad's left, and "next item", OK, then its right.
 
 A window that is taller than it is wide has a layout of its own. The two
 sticks are side by side at the bottom, each half the width. Above them

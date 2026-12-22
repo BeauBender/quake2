@@ -67,7 +67,7 @@ open, a touch player can use the item that is selected (the use button, `invuse`
 `invprev` and `invnext` are on the d-pad's left and right, which no zone of the game presses and the first start does
 not bind. The gap, for a card of its own: with the inventory open, touch needs a way to move the selection one item
 back or on (`invprev`, `invnext`), and those two keys need a first-start binding
-([#1501](https://github.com/BeauBender/quake2/issues/1501)). Until then the use button uses
+([#1501](https://github.com/BeauBender/quake2/issues/1501), [TASK364](TASK364.md)). Until then the use button uses
 whatever item the game has selected, which the player can see in the open inventory but not change.
 
 ## Tests
