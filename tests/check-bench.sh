@@ -3240,7 +3240,10 @@ t_lock_queue_status() {
 # tree's: not waited for as one, logged, passed under, named or shown, by
 # each function that asks. The order is made, not waited for: a copy of
 # lock.sh calls hold_ends first in bench_lock_token_held, which ends the
-# real hold H and sees its grant gone. hold-one-look is its mutant.
+# real hold H and sees its grant gone (hold-one-look). In the same place an
+# older tree's hold (forged, as in t_lock_bridge_status) writes its holder
+# file again, with the same token and its child= filled in, as it does once
+# its command runs: it is still an older tree's (hold-same-text).
 hold_ends() {
 	[ ! -e "${E:?}/release" ] || return 0
 	: > "${E:?}/release"
@@ -3253,6 +3256,22 @@ hold_mine() {
 hold_where() {
 	bench_lock_old_busy && bench_lock_old_where
 }
+# hold_look <call>: its status in _hr, its output in look.out
+hold_look() {
+	_hr=0
+	(
+		BENCH_ROOT=$R
+		. "$R/core/common.sh"
+		. "${E:?}/lock.sh"
+		bench_lock_init
+		$1
+	) > "${E:?}/look.out" 2>&1 || _hr=$?
+}
+# old_hold <child>: the older tree's holder file, put in place by a rename
+old_hold() {
+	printf 'label=old\npid=%s\nchild=%s\nstart=2026-01-01T00:00:00Z\ntoken=t-9-9-9\n' "$$" "$1" > "${E:?}/state/lock/holder.tmp.x"
+	mv -f "${E:?}/state/lock/holder.tmp.x" "${E:?}/state/lock/holder"
+}
 t_lock_hold_ends() {
 	fresh holdends
 	qfix
@@ -3262,14 +3281,7 @@ t_lock_hold_ends() {
 	for _he in '0 bench_lock_old_wait cpu 0 0' '75 bench_lock_old_take 0' '1 hold_mine' '0 hold_where' '0 bench_lock_status'; do
 		rm -f "${E:?}/release" "${E:?}/state/bridge.log"
 		holder H
-		_hr=0 # finish sets _st
-		(
-			BENCH_ROOT=$R
-			. "$R/core/common.sh"
-			. "${E:?}/lock.sh"
-			bench_lock_init
-			${_he#* }
-		) > "${E:?}/look.out" 2>&1 || _hr=$?
+		hold_look "${_he#* }"
 		[ -e "${E:?}/release" ] || bad "hold-ends: ${_he#* } tested no token, so the order was not made"
 		: > "${E:?}/release"
 		finish hold-ends "$HOLDER" 0
@@ -3277,6 +3289,14 @@ t_lock_hold_ends() {
 			bad "hold-ends: ${_he#* } took the hold that ended for an older tree's (status $_hr): $(tr '\n' '|' < "${E:?}/look.out")"
 		_o=$(B lock status)
 		[ "$_o" = lock=free ] || bad "hold-ends: ${_he#* }: lock status is not lock=free after it: $(printf '%s' "$_o" | tr '\n' '|')"
+	done
+	lit "${E:?}/lock.sh" '{ hold_ends;' '{ old_hold "$$";' || bad "hold-ends: the copy of lock.sh does not call hold_ends"
+	mkdir "${E:?}/state/lock"
+	for _he in hold_mine bench_lock_old_other; do
+		old_hold ''
+		hold_look "$_he"
+		grep -q "^child=$$\$" "${E:?}/state/lock/holder" || bad "hold-ends: $_he tested no token, so the holder file was not written again"
+		[ "$_hr" -eq 0 ] || bad "hold-ends: $_he took an older tree's hold, its holder file written again, for one that has gone (status $_hr): $(tr '\n' '|' < "${E:?}/look.out")"
 	done
 	[ "$fails" -eq 0 ]
 }
