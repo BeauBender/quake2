@@ -13,7 +13,8 @@
 #     model checks (N7) link files/models.c, the shared MD2 and SP2 loader.
 #     tests/metal/rm_lightload_test.c, a map's light data from the file to
 #     the light maps and the light under an entity (rm_model.c whole, with
-#     rm_light.c, rm_lightmap.c, rm_pure.c and the shared loaders, FIX473),
+#     rm_light.c, rm_lightmap.c, rm_pure.c, the exposure fit's rm_rtdir.c,
+#     rm_rtshadow.c and rm_rt.c, and the shared loaders, FIX473, FIX477),
 #     is compiled and run the same way.
 #     tests/metal/rm_rt_test.c, the pure part of the ray tracing (rm_rt.c,
 #     RT1, TASK53), is compiled and run the same way, with rm_pure.c, and
