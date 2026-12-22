@@ -381,7 +381,7 @@ test_no_light(void)
 	vec3_t c;
 	int i;
 
-	t_modulate.value = 3;
+	t_modulate.value = 0.5f;   /* below 1: above it the store scales a luxel back to 255 */
 	CHECK(t_map("nolight", f, n, 0));
 
 	if (!r_worldmodel)

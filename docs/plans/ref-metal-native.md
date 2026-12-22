@@ -1330,14 +1330,17 @@ Bounds (section 2, "Inputs and bounds"), each a plain function of
   `ref_metal` draws what the reference draws. A lit surface past them
   refuses the map; `rm_lm_build` checks the size again, and the
   placement checks the rectangle against its slice (`rm_lm_region_ok`).
-- **Light samples** (`rm_lm_samples_ok`): gl1 takes any light offset
+- **Light samples** (`rm_lm_samples`): gl1 takes any light offset
   (`lightdata + lightofs`, -1 for none). Here an offset other than -1 must
   be inside the lighting lump with the surface's whole run of
-  `smax * tmax * 3` bytes per style, for every surface whose samples are
-  read: the lit ones and, because `R_LightPoint` reads them with their own
-  extents, the sky and translucent ones; a warped surface's samples are
-  never read and are dropped. Outside, the map is refused
-  (`ri.Sys_Error(ERR_DROP)`). N4's "an offset outside the lump gives no
+  `smax * tmax * 3` bytes per style (`rm_lm_samples_ok`), for the lit
+  surfaces and, because `R_LightPoint` reads them with their own extents,
+  the translucent ones. Outside, the map is refused
+  (`ri.Sys_Error(ERR_DROP)`). Three cases have no samples instead: every
+  surface of a map without light data, which gl1 draws full bright
+  whatever the offsets say; a sky surface whose run does not fit, since
+  the light tool never writes one; and a warped surface, whose samples
+  are never read. N4's "an offset outside the lump gives no
   samples" is replaced by this refusal.
 - **Slices**: a surface that would need slice 127 refuses the map
   (`rm_lm_place`, `rm_lm_slices_ok`) before the array is sized; the back
