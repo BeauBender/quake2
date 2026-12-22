@@ -202,9 +202,14 @@ which a test calls first to give the cvars a value.
 stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
 commands and is called in a forked child. The file also stubs what the
 two call that nothing else in the suite defines; of these only
-`Draw_StretchPic` may be called, and records its rectangle.
+`Draw_StretchPic` may be called, and records its rectangle, and
+`Key_WriteBindings`, which calls the real one of `test_cbuf_lines.c`.
 `tests/unit/test_cbuf_lines.c` includes the real `cl_keyboard.c` in the same
-way, for the console, the chat and the keys (FIX487). A test sets up
+way, for the console, the chat and the keys (FIX487).
+`tests/unit/test_config_kept.c` runs the real `CL_WriteConfiguration` and
+the real key code of these two files in a child with a home directory of
+its own, so that `config.cfg` is written and loaded as in the game
+(FIX491). A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1

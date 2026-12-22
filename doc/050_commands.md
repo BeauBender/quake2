@@ -19,8 +19,12 @@ original clients (Vanilla Quake II) commands are still in place.
   that wait do not fit in it, none of the file runs and the console says
   `No room in the command buffer, not run: <file> (none of its settings
   were loaded)`. Any other command, alias or chat message of yours that
-  does not fit is refused as a whole too, with a line that names it. Only
-  a game module that sends one command in several parts can lose a part.
+  does not fit is refused as a whole too, with a line that names it (a
+  key's binding by its key). Only a game module that sends one command in
+  several parts can lose a part.
+  Your own `config.cfg` is kept when it was not loaded whole, for this or
+  any other reason: the game saves no settings in it and says so once,
+  until `exec config.cfg` loads it or you move the file away.
 
 * **in_probe <what> [args]**: Only in a test build (compiled with
   `-DYQ2_INPUT_PROBE`, TASK23); a release has no such command. Drives

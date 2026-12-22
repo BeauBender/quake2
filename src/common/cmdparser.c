@@ -130,6 +130,15 @@ Cbuf_Refuse(const char *text)
 }
 
 /*
+ * Whether len bytes can be added at the end of the buffer.
+ */
+qboolean
+Cbuf_Fits(size_t len)
+{
+	return cmd_text.cursize + len < cmd_text.maxsize;
+}
+
+/*
  * Adds command text at the end of the buffer, all of it or nothing. A
  * line that is made of several pieces goes through Cbuf_AddLine: added
  * one by one, some of them could fit and others not.
@@ -141,7 +150,7 @@ Cbuf_AddText(const char *text)
 
 	l = strlen(text);
 
-	if (cmd_text.cursize + l >= cmd_text.maxsize)
+	if (!Cbuf_Fits(l))
 	{
 		Cbuf_Refuse(text);
 		return;
@@ -158,7 +167,7 @@ Cbuf_AddText(const char *text)
 void
 Cbuf_AddLine(const char *text)
 {
-	if (cmd_text.cursize + strlen(text) + 1 >= cmd_text.maxsize)
+	if (!Cbuf_Fits(strlen(text) + 1))
 	{
 		Cbuf_Refuse(text);
 		return;
@@ -183,14 +192,29 @@ Cbuf_AddServerText(const char *text)
 	cbuf_source = saved;
 }
 
-/* Cbuf_AddLine for a server's text: a key that a server bound. */
+/*
+ * Cbuf_AddLine for the binding of key, the server's text if a server
+ * bound it. A refusal names the key and not the text, which can hold a
+ * password (FIX491).
+ */
 void
-Cbuf_AddServerLine(const char *text)
+Cbuf_AddBindingLine(const char *text, qboolean server, const char *key)
 {
 	byte saved;
 
+	if (!Cbuf_Fits(strlen(text) + 1))
+	{
+		Com_Printf(CBUF_NO_ROOM "the binding of %s\n", key);
+		return;
+	}
+
 	saved = cbuf_source;
-	cbuf_source = CBUF_SERVER;
+
+	if (server)
+	{
+		cbuf_source = CBUF_SERVER;
+	}
+
 	Cbuf_AddLine(text);
 	cbuf_source = saved;
 }
@@ -623,6 +647,7 @@ Cmd_Exec_f(void)
 	if (!f)
 	{
 		Com_Printf("couldn't exec %s\n", Cmd_Argv(1));
+		Qcommon_ConfigLoaded("\n"); /* all that an empty file holds */
 		return;
 	}
 
@@ -635,6 +660,10 @@ Cmd_Exec_f(void)
 	{
 		Com_Printf(CBUF_NO_ROOM "%s (none of its settings were loaded)\n",
 				Cmd_Argv(1));
+	}
+	else
+	{
+		Qcommon_ConfigLoaded(f);
 	}
 
 	FS_FreeFile(f);

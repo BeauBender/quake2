@@ -389,8 +389,12 @@ void Cbuf_InsertText(char *text);
 /* commands. If they do not all fit, the text is refused with a message and */
 /* the commands stay. */
 
+qboolean Cbuf_Fits(size_t len);
+
+/* whether that many bytes can be added at the end */
+
 void Cbuf_AddServerText(const char *text);
-void Cbuf_AddServerLine(const char *text);
+void Cbuf_AddBindingLine(const char *text, qboolean server, const char *key);
 void Cbuf_DropServerText(void);
 
 /* svc_stufftext text from a server is added at the end like */
@@ -971,6 +975,8 @@ extern int time_after_ref;
 
 void Qcommon_Init(int argc, char **argv);
 void Qcommon_ExecConfigs(qboolean addEarlyCmds);
+void Qcommon_ConfigLoaded(const char *text);
+qboolean Qcommon_ConfigMayBeWritten(void);
 const char* Qcommon_GetInitialGame(void);
 void Qcommon_Shutdown(void);
 

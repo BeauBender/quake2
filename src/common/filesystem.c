@@ -2180,7 +2180,8 @@ FS_BuildGenericSearchPath(void)
 extern qboolean menu_startdemoloop;
 
 // Functions
-void CL_WriteConfiguration(void);
+qboolean CL_WriteConfiguration(void);
+qboolean CL_ConfigMayBeWritten(void);
 #endif
 
 /*
@@ -2337,6 +2338,10 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 	Qcommon_ExecConfigs(false);
 
 #ifndef DEDICATED_ONLY
+	// A config.cfg that was not loaded is named now, while the
+	// player can still load it, and not only at the next write.
+	CL_ConfigMayBeWritten();
+
 	// This function is called whenever the game cvar changes =>
 	// the player wants to switch to another mod. In that case the
 	// list of music tracks needs to be loaded again (=> tracks

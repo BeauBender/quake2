@@ -902,7 +902,7 @@ qboolean IN_NumpadIsOn()
 /* ------------------------------------------------------------------ */
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
-void CL_WriteConfiguration(void);
+qboolean CL_WriteConfiguration(void);
 
 /*
  * iOS sends the app to the background without asking and may end the
@@ -938,8 +938,11 @@ IN_AppEventWatch(void *userdata, SDL_Event *event)
 			if (!written)
 			{
 				written = true;
-				CL_WriteConfiguration();
-				Com_Printf("App: the configuration is written.\n");
+
+				if (CL_WriteConfiguration())
+				{
+					Com_Printf("App: the configuration is written.\n");
+				}
 			}
 
 			break;

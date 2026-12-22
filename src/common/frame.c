@@ -222,6 +222,89 @@ Qcommon_Mainloop(void)
 }
 
 /*
+ * The game directory whose config.cfg the engine may write over: what the
+ * file held has been loaded, or the engine wrote it where there was none
+ * (FIX491). Another directory's name, or none, means that the file there
+ * can hold settings that the engine does not know. Qcommon_ExecConfigs
+ * clears it, and Qcommon_ConfigLoaded and Qcommon_ConfigMayBeWritten set
+ * it.
+ */
+static char config_loaded[MAX_OSPATH];
+static qboolean config_said; /* the console said that the file is kept */
+
+/*
+ * exec has loaded text: a file, up to a zero byte if it has one, and a
+ * line end (Cmd_Exec_f). The config.cfg of the game directory has been
+ * loaded when it holds just that. exec passes that file by when it cannot
+ * be opened, and when another directory or a pak has one in front of it.
+ * A server's exec loads nothing of the player's: the binds and cvars it
+ * sets are the server's, and are not saved.
+ */
+void
+Qcommon_ConfigLoaded(const char *text)
+{
+	char path[MAX_OSPATH];
+	FILE *f;
+	int c = 0;
+
+	if (Cbuf_ExecutingServerText())
+	{
+		return;
+	}
+
+	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
+	f = Q_fopen(path, "rb");
+
+	if (!f)
+	{
+		return;
+	}
+
+	while (*text && (c = getc(f)) == (byte)*text)
+	{
+		text++;
+	}
+
+	if ((c == EOF) && !strcmp(text, "\n"))
+	{
+		Q_strlcpy(config_loaded, FS_Gamedir(), sizeof(config_loaded));
+	}
+
+	fclose(f);
+}
+
+/*
+ * False while the game directory has a config.cfg that was not loaded
+ * whole, whatever the reason was: a write would replace the player's
+ * settings by others. The console says so once for each time the file
+ * should have been loaded.
+ */
+qboolean
+Qcommon_ConfigMayBeWritten(void)
+{
+	char path[MAX_OSPATH];
+
+	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
+
+	if (Sys_IsFile(path) && strcmp(config_loaded, FS_Gamedir()))
+	{
+		if (!config_said)
+		{
+			config_said = true;
+			Com_Printf("%s was not loaded whole. It is kept as it is, and your settings are not saved until it is loaded (type: exec config.cfg) or moved away.\n",
+					path);
+		}
+
+		return false;
+	}
+
+	/* without a file there, the one that comes is the engine's own */
+	Q_strlcpy(config_loaded, FS_Gamedir(), sizeof(config_loaded));
+
+	return true;
+}
+
+/*
  * The player's own config files run as the player's text, whichever
  * line changed the game directory: a server line's `game <dir>` too
  * (FIX156). They are the player's files, not the server's bytes, and so
@@ -230,6 +313,18 @@ Qcommon_Mainloop(void)
  */
 void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
+	/* What waits in the buffer runs before the lines added here. When it
+	   leaves no room for them, as a server can bring about, it runs now
+	   and they come behind it all the same (FIX491). */
+	if (!Cbuf_Fits(strlen("exec default.cfg\nexec yq2.cfg\nexec config.cfg\nexec autoexec.cfg\n")))
+	{
+		Cbuf_Execute();
+	}
+
+	/* before the file is asked for: the engine can end while it loads */
+	config_loaded[0] = '\0';
+	config_said = false;
+
 	Cbuf_AddPlayerText("exec default.cfg\n");
 	Cbuf_AddPlayerText("exec yq2.cfg\n");
 
