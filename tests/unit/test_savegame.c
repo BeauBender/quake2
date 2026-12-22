@@ -1075,6 +1075,8 @@ t472_gone_child(void *arg)
 			t472_named("s") ? "it is still there" : "nothing came after it");
 	}
 
+	T_CHECK(!t472_named("walker") || t472_named("walker")->movetarget);
+
 	printf("t450 end\n");
 }
 
@@ -1161,7 +1163,12 @@ TEST(map_targets_that_remove_their_user)
 	t472_run("a wall that goes up", T472_FIRE("s", "1") T472_SELF("func_explosive", "\"model\" \"*1\"\n\"dmg\" \"9\"\n"),
 		cut, t472_gone_child);
 
-	/* what is written into the free slot does not stay for the next one in it */
+	/* what comes into the free slot finds nothing in it; and a soldier goes on */
+	t472_run("the corner of a soldier", T472_CORNER("s", "-216 0 32",
+		"\"target\" \"q\"\n\"pathtarget\" \"x\"\n\"killtarget\" \"s\"\n")
+		"{\n\"classname\" \"monster_soldier\"\n\"targetname\" \"walker\"\n\"target\" \"s\"\n\"origin\" \"-256 0 32\"\n}\n"
+		T472_CORNER("q", "-216 200 32", "\"target\" \"r\"\n") T472_CORNER("r", "-216 0 32", "\"target\" \"q\"\n")
+		T472_NEXT, cut, t472_gone_child);
 	t472_run("a blast", T472_SELF("target_explosion", "\"delay\" \"0.5\"\n") T472_FIRE("s", "1") T472_NEXT,
 		cut, t472_gone_child);
 	t472_run("the corner of a train", T472_CORNER("s", "0 0 -600",

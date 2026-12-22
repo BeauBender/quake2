@@ -416,7 +416,12 @@ target_explosion_explode(edict_t *self)
 	save = self->delay;
 	self->delay = 0;
 	G_UseTargets(self, self->activator);
-	self->delay = save;
+
+	/* its targets can remove it */
+	if (self->inuse)
+	{
+		self->delay = save;
+	}
 }
 
 void

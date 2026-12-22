@@ -2236,7 +2236,12 @@ train_wait(edict_t *self)
 		savetarget = ent->target;
 		ent->target = ent->pathtarget;
 		G_UseTargets(ent, self->activator);
-		ent->target = savetarget;
+
+		/* its targets can remove the corner */
+		if (ent->inuse)
+		{
+			ent->target = savetarget;
+		}
 
 		/* make sure we didn't get killed by a killtarget */
 		if (!self->inuse)
@@ -2278,6 +2283,27 @@ train_wait(edict_t *self)
 	}
 }
 
+/*
+ * If the train is there already, it stops there
+ * at once, and what the corner uses can remove it
+ */
+static void
+TrainGo(edict_t *self, const edict_t *corner)
+{
+	vec3_t dest;
+
+	VectorSubtract(corner->s.origin, self->mins, dest);
+	self->moveinfo.state = STATE_TOP;
+	VectorCopy(self->s.origin, self->moveinfo.start_origin);
+	VectorCopy(dest, self->moveinfo.end_origin);
+	Move_Calc(self, dest, train_wait);
+
+	if (self->inuse)
+	{
+		self->spawnflags |= TRAIN_START_ON;
+	}
+}
+
 void
 train_next(edict_t *self)
 {
@@ -2287,7 +2313,6 @@ train_next(edict_t *self)
 	}
 
 	edict_t *ent;
-	vec3_t dest;
 	qboolean first;
 
 	first = true;
@@ -2342,33 +2367,18 @@ again:
 		self->s.sound = self->moveinfo.sound_middle;
 	}
 
-	VectorSubtract(ent->s.origin, self->mins, dest);
-	self->moveinfo.state = STATE_TOP;
-	VectorCopy(self->s.origin, self->moveinfo.start_origin);
-	VectorCopy(dest, self->moveinfo.end_origin);
-	Move_Calc(self, dest, train_wait);
-	self->spawnflags |= TRAIN_START_ON;
+	TrainGo(self, ent);
 }
 
 void
 train_resume(edict_t *self)
 {
-	edict_t *ent;
-	vec3_t dest;
-
 	if (!self)
 	{
 		return;
 	}
 
-	ent = self->target_ent;
-
-	VectorSubtract(ent->s.origin, self->mins, dest);
-	self->moveinfo.state = STATE_TOP;
-	VectorCopy(self->s.origin, self->moveinfo.start_origin);
-	VectorCopy(dest, self->moveinfo.end_origin);
-	Move_Calc(self, dest, train_wait);
-	self->spawnflags |= TRAIN_START_ON;
+	TrainGo(self, self->target_ent);
 }
 
 void

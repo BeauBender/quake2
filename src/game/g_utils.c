@@ -700,13 +700,6 @@ G_FindFreeEdict(int policy)
 		*/
 		if (!e->inuse && (policy == POLICY_DESPERATE || e->freetime < 2.0f || (level.time - e->freetime) > 0.5f))
 		{
-			/* What was freed in the middle of its own function
-			   may have been written to after that. The time of
-			   it stays, since a savegame holds every byte. */
-			const float freetime = e->freetime;
-
-			memset(e, 0, sizeof(*e));
-			e->freetime = freetime;
 			G_InitEdict (e);
 			return e;
 		}

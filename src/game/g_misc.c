@@ -485,6 +485,7 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 {
 	vec3_t v;
 	edict_t *next;
+	char *target;
 
 	if (!self || !other)
 	{
@@ -501,26 +502,30 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 		return;
 	}
 
+	target = self->target;
+
 	if (self->pathtarget)
 	{
-		char *savetarget;
-
-		savetarget = self->target;
 		self->target = self->pathtarget;
 		G_UseTargets(self, other);
-		self->target = savetarget;
 
-		/* they can remove who came here; if they remove
-		   the corner, the way goes on behind it */
+		/* its targets can remove the corner,
+		   and the way still goes on behind it */
+		if (self->inuse)
+		{
+			self->target = target;
+		}
+
+		/* or who came here */
 		if (!other->inuse)
 		{
 			return;
 		}
 	}
 
-	if (self->target)
+	if (target)
 	{
-		next = G_PickTarget(self->target);
+		next = G_PickTarget(target);
 	}
 	else
 	{
