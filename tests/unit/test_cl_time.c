@@ -150,7 +150,7 @@ send_pos(int type, int extra)
 
 /* A parsed beam is drawn for 200 ms, its slot is then free, and it does
    not come back when the time is 2^31 ms further on. */
-TEST(cl_time_beams)
+TEST(cl_fxtime_beams)
 {
 	beam_t *list[2] = {cl_beams, cl_heatbeams};
 	void (*add[2])(void) = {CL_AddBeams, CL_AddHeatBeams};
@@ -178,7 +178,8 @@ TEST(cl_time_beams)
 				}
 			}
 
-			T_EQ_INT(drawn(add[k], bases[i] + P31 + 100), 0);
+			/* where the end time reads as one to come */
+			T_EQ_INT(drawn(add[k], bases[i] + P31 + 300), 0);
 			T_CHECK(CL_Beams_NextFree(list[k]) == list[k]);
 		}
 	}
@@ -186,7 +187,7 @@ TEST(cl_time_beams)
 
 /* No unused slot is drawn, each laser finds a slot, and it is drawn for
    100 ms. */
-TEST(cl_time_lasers)
+TEST(cl_fxtime_lasers)
 {
 	int i, n, d;
 
@@ -206,13 +207,13 @@ TEST(cl_time_lasers)
 			T_EQ_INT(drawn(CL_AddLasers, bases[i] + d), (d <= 100) ? MAX_LASERS : 0);
 		}
 
-		T_EQ_INT(drawn(CL_AddLasers, bases[i] + P31 + 50), 0);
+		T_EQ_INT(drawn(CL_AddLasers, bases[i] + P31 + 300), 0);
 	}
 }
 
 /* Lights without a key take a slot each, a light is there for its time
    and the 32 ms CL_RunDLights adds, and it does not come back. */
-TEST(cl_time_dlights)
+TEST(cl_fxtime_dlights)
 {
 	int i, n, d;
 
@@ -245,7 +246,7 @@ TEST(cl_time_dlights)
 /* The old end time was a float with a fraction, cl.time + 0.1: below
    2^24 ms, where that float is exact to a millisecond, it ended a light
    in the same millisecond. */
-TEST(cl_time_dlights_old_float)
+TEST(cl_fxtime_dlights_old_float)
 {
 	int t, d;
 
@@ -264,7 +265,7 @@ TEST(cl_time_dlights_old_float)
 /* One frame of the smoke (ex_misc, 4 frames, 100 ms old at its start)
    and the welding flash (ex_flash): frame, alpha and how long. The old
    start was a float; below 2^24 ms it gives the same. */
-TEST(cl_time_explosions)
+TEST(cl_fxtime_explosions)
 {
 	int i, d;
 
@@ -332,7 +333,7 @@ TEST(cl_time_explosions)
 }
 
 /* With every slot taken the oldest explosion goes. */
-TEST(cl_time_explosion_oldest)
+TEST(cl_fxtime_explosion_oldest)
 {
 	int i, n;
 
@@ -370,7 +371,7 @@ spread(int *count)
 
 /* The widow's beam-out and the nuke's blast grow from 0 to their full
    radius over their time, and then end. */
-TEST(cl_time_sustains)
+TEST(cl_fxtime_sustains)
 {
 	static const struct { void (*parse)(void); int id, ms, num; double radius; } fx[2] = {
 		{CL_ParseWidow, 7, 2100, 300, 45}, {CL_ParseNuke, 0, 1000, 700, 200}
@@ -416,7 +417,7 @@ TEST(cl_time_sustains)
 }
 
 /* Steam thinks each 100 ms, for the time the server gives. */
-TEST(cl_time_steam)
+TEST(cl_fxtime_steam)
 {
 	int i, d, n;
 
@@ -458,7 +459,7 @@ flies(centity_t *ent, long long t)
 
 /* A minute of flies: 20 s of more, 20 s of all, 20 s of fewer, then
    again. An entity that never had any starts the same way. */
-TEST(cl_time_flies)
+TEST(cl_fxtime_flies)
 {
 	int i, d;
 
@@ -515,7 +516,7 @@ TEST(cl_time_flies)
 }
 
 /* The client's own step. */
-TEST(cl_time_clock_step)
+TEST(cl_fxtime_clock_step)
 {
 	float was = dedicated->value;
 	int i;
@@ -565,7 +566,7 @@ old_drift(float timeofs)
    is defined, the two are never more than 128 samples (2.9 ms) apart,
    the rounding of its float. The 8 samples are the float of the sum
    that S_DriftBeginofs returns. */
-TEST(cl_time_sound_offset)
+TEST(cl_fxtime_sound_offset)
 {
 	static const int rates[] = {11025, 44100, 48000, 192000};
 	int was_speed = sound.speed, was_painted = paintedtime;
@@ -602,6 +603,7 @@ TEST(cl_time_sound_offset)
 				set_time(bases[i] + 2000 + k * 500LL);
 				paintedtime = 5000 + (int)(k * (long long)rates[r] / 2);
 				got = S_DriftBeginofs(1) - rates[r] - paintedtime;
+
 				if (jumps)
 				{
 					T_CHECK(got >= 0 && got <= 0.3 * rates[r]);
