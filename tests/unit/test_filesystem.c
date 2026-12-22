@@ -93,6 +93,21 @@ write_pak(const char *relpath, const pakentry_t *e, int n)
 	free(buf);
 }
 
+/* A mod is a directory that holds a pak: a directory named like one, which
+   a server's condump can make, is none (FIX435). */
+TEST(fs_list_mods_counts_pak_files_only)
+{
+	strlist_t mods;
+
+	t_write_file("data/t_moddir/a.pak/x.txt", "", 0);
+	t_write_file("data/t_modfile/a.pak/x.txt", "", 0);
+	t_write_file("data/t_modfile/b.pak", "", 0);
+	mods = FS_ListMods();
+	T_CHECK(StrList_Contains(&mods, "t_modfile"));
+	T_CHECK(!StrList_Contains(&mods, "t_moddir"));
+	StrList_Free(&mods);
+}
+
 /* Loads a file through the VFS as a C string ("<missing>" if absent). */
 static const char *
 load(const char *name)

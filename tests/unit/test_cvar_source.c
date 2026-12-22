@@ -166,6 +166,40 @@ TEST(cvar_player_set_runs_as_player)
 	cs_teardown();
 }
 
+/* Cvar_SetByPlayer, the menu's write (FIX426): the value is the
+   player's from C too, outside any line, the server's own value
+   included. A write that leaves the server's value in the cvar, because
+   it is refused or waits latched, leaves it the server's. */
+TEST(cvar_set_by_player_takes_only_its_own_value)
+{
+	cs_setup();
+	Com_SetServerState(ss_dead);   /* so the latched cvar takes the server's value */
+
+	server_line("set t_cs_menu 1\n");
+	Cvar_SetByPlayer("t_cs_menu", "1");
+	T_CHECK(!Cvar_ServerWrote("t_cs_menu"));
+
+	Cvar_Get("t_cs_latch", "0", CVAR_LATCH);
+	Cvar_Get("t_cs_info", "0", CVAR_USERINFO);
+	server_line("set t_cs_latch 5\nset t_cs_info 5\n");
+	T_CHECK(Cvar_ServerWrote("t_cs_latch"));
+	T_CHECK(Cvar_ServerWrote("t_cs_info"));
+
+	Com_SetServerState(ss_cinematic);
+	Cvar_SetByPlayer("t_cs_latch", "6");
+	T_EQ_STR(Cvar_VariableString("t_cs_latch"), "5");
+	T_CHECK(Cvar_ServerWrote("t_cs_latch"));
+
+	Cvar_SetByPlayer("t_cs_info", "a\\b");
+	T_EQ_STR(Cvar_VariableString("t_cs_info"), "5");
+	T_CHECK(Cvar_ServerWrote("t_cs_info"));
+
+	Cvar_SetByPlayer("t_cs_info", "6");
+	T_CHECK(!Cvar_ServerWrote("t_cs_info"));
+
+	cs_teardown();
+}
+
 /* The player writes the server's cvar again, with `set` or with the
    bare `name value` form: it is the player's. A server line that
    writes the value it already has leaves it the player's; one that
@@ -513,9 +547,10 @@ TEST(cvar_fix168_file_omits_marked_until_player_writes)
 TEST(cvar_rvsec_engine_then_server_newline_not_written)
 {
 	char path[MAX_OSPATH];
+	cvar_t *v;
 
 	cs_setup();
-	Cvar_Get("t_rvs_g", "", CVAR_LATCH | CVAR_SERVERINFO);
+	v = Cvar_Get("t_rvs_g", "", CVAR_LATCH | CVAR_SERVERINFO);
 	Com_SetServerState(ss_dead);
 	Cvar_Set("t_rvs_g", "x\nt_cs_probe\nx"); /* outside a line, as CL_ParseServerData does */
 	Com_SetServerState(ss_cinematic);
@@ -532,6 +567,7 @@ TEST(cvar_rvsec_engine_then_server_newline_not_written)
 	player_line("exec config_rvs.cfg\n");
 	T_EQ_INT(probe_allowed, 0);
 	T_EQ_INT(cs_runs(), 0);
+	v->flags = CVAR_LATCH;  /* later tests print the serverinfo */
 	cs_teardown();
 }
 

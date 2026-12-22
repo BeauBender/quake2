@@ -108,6 +108,26 @@ M_IsGame(const char *gamename)
 	return false;
 }
 
+/* The name of a map or a mod, read from a directory or from maps.lst, goes
+   into a line of command text only if the line stays one command: a volume
+   may give back a ';' that was not written (FIX435). Else a popup says so. */
+static qboolean
+M_NameFitsCommand(const char *name)
+{
+	if (!name[Cmd_NameSpan(name)])
+	{
+		return true;
+	}
+
+	Menu_StartPopup(&m_popup,
+		"This name holds a ';', a quote\n"
+		"or a control character: rename\n"
+		"it to start it from here.",
+		3000);
+
+	return false;
+}
+
 static void
 M_Banner(const char *name)
 {
@@ -3937,6 +3957,11 @@ ModsApplyActionFunc(void *unused)
 		return;
 	}
 
+	if (!M_NameFitsCommand(modnames.data[i]))
+	{
+		return;
+	}
+
 	if (Com_ServerState())
 	{
 		// equivalent to "killserver" cmd, but avoids cvar latching below
@@ -4206,14 +4231,11 @@ M_Menu_Game_f(void)
 #define MAX_SAVESLOTS 14
 #define MAX_SAVEPAGES 4
 
-// The magic comment string length of 32 is the same as
-// the comment string length set in SV_WriteServerFile()!
+static char m_quicksavestring[SAVE_COMMENT_CHARS];
+static savestate_t m_quicksavestate;
 
-static char m_quicksavestring[32];
-static qboolean m_quicksavevalid;
-
-static char m_savestrings[MAX_SAVESLOTS][32];
-static qboolean m_savevalid[MAX_SAVESLOTS];
+static char m_savestrings[MAX_SAVESLOTS][SAVE_COMMENT_CHARS];
+static savestate_t m_savestates[MAX_SAVESLOTS];
 
 static int m_loadsave_page;
 static char m_loadsave_statusbar[32];
@@ -4261,14 +4283,14 @@ PromptDeleteSaveFunc(menuframework_s *m)
 
 	if (item->localdata[0] == -1)
 	{
-		if (m_quicksavevalid)
+		if (m_quicksavestate != SAVE_EMPTY)
 		{
 			menukeyitem_delete = true;
 		}
 	}
 	else
 	{
-		if (m_savevalid[item->localdata[0] - m_loadsave_page * MAX_SAVESLOTS])
+		if (m_savestates[item->localdata[0] - m_loadsave_page * MAX_SAVESLOTS] != SAVE_EMPTY)
 		{
 			menukeyitem_delete = true;
 		}
@@ -4309,60 +4331,36 @@ static void
 Create_Savestrings(void)
 {
 	int i;
-	fileHandle_t f;
+	char tmp[SAVE_COMMENT_CHARS];
 
 	// The quicksave slot...
-	FS_FOpenFile("save/quick/server.ssv", &f, true);
+	m_quicksavestate = SV_SaveSlotState("quick", tmp);
 
-	if (!f)
+	if (m_quicksavestate != SAVE_GOOD)
 	{
-		strcpy(m_quicksavestring, "QUICKSAVE <empty>");
-		m_quicksavevalid = false;
+		Com_sprintf(m_quicksavestring, sizeof(m_quicksavestring), "QUICKSAVE %s", tmp);
+	}
+	else if (strlen(tmp) > 12)
+	{
+		/* Horrible hack to construct a nice looking 'QUICKSAVE Level Name'
+		   comment string matching the 'ENTERING Level Name' comment string
+		   of autosaves. The comment field is in format 'HH:MM mm:dd  Level
+		   Name'. Remove the date (the first 13) characters and replace it
+		   with 'QUICKSAVE'. */
+		Com_sprintf(m_quicksavestring, sizeof(m_quicksavestring), "QUICKSAVE %s", tmp + 13);
 	}
 	else
 	{
-		char tmp[32]; // Same length as m_quicksavestring-
-
-		FS_Read(tmp, sizeof(tmp), f);
-		FS_FCloseFile(f);
-		tmp[sizeof(tmp) - 1] = 0;
-
-		if (strlen(tmp) > 12)
-		{
-			/* Horrible hack to construct a nice looking 'QUICKSAVE Level Name'
-			   comment string matching the 'ENTERING Level Name' comment string
-			   of autosaves. The comment field is in format 'HH:MM mm:dd  Level
-			   Name'. Remove the date (the first 13) characters and replace it
-			   with 'QUICKSAVE'. */
-			Com_sprintf(m_quicksavestring, sizeof(m_quicksavestring), "QUICKSAVE %s", tmp + 13);
-		}
-		else
-		{
-			Q_strlcpy(m_quicksavestring, tmp, sizeof(m_quicksavestring));
-		}
-		m_quicksavevalid = true;
+		Q_strlcpy(m_quicksavestring, tmp, sizeof(m_quicksavestring));
 	}
 
 	// ... and everything else.
 	for (i = 0; i < MAX_SAVESLOTS; i++)
 	{
-		char name[MAX_OSPATH];
+		char slot[16];
 
-		Com_sprintf(name, sizeof(name), "save/save%i/server.ssv", m_loadsave_page * MAX_SAVESLOTS + i);
-		FS_FOpenFile(name, &f, true);
-
-		if (!f)
-		{
-			strcpy(m_savestrings[i], "<empty>");
-			m_savevalid[i] = false;
-		}
-		else
-		{
-			FS_Read(m_savestrings[i], sizeof(m_savestrings[i]), f);
-			FS_FCloseFile(f);
-			m_savestrings[i][sizeof(m_savestrings[i]) - 1] = 0;
-			m_savevalid[i] = true;
-		}
+		Com_sprintf(slot, sizeof(slot), "save%i", m_loadsave_page * MAX_SAVESLOTS + i);
+		m_savestates[i] = SV_SaveSlotState(slot, m_savestrings[i]);
 	}
 }
 
@@ -4441,7 +4439,12 @@ LoadGame_MenuInit(void)
 	s_loadgame_actions[0].generic.localdata[0] = -1;
 	s_loadgame_actions[0].generic.flags = QMF_LEFT_JUSTIFY;
 
-	if (!m_quicksavevalid)
+	if (m_quicksavestate == SAVE_DAMAGED)
+	{
+		s_loadgame_actions[0].generic.flags |= QMF_GRAYED;
+	}
+
+	if (m_quicksavestate == SAVE_EMPTY)
 	{
 		s_loadgame_actions[0].generic.callback = NULL;
 	}
@@ -4462,7 +4465,12 @@ LoadGame_MenuInit(void)
 		s_loadgame_actions[i + 1].generic.localdata[0] = i + m_loadsave_page * MAX_SAVESLOTS;
 		s_loadgame_actions[i + 1].generic.flags = QMF_LEFT_JUSTIFY;
 
-		if (!m_savevalid[i])
+		if (m_savestates[i] == SAVE_DAMAGED)
+		{
+			s_loadgame_actions[i + 1].generic.flags |= QMF_GRAYED;
+		}
+
+		if (m_savestates[i] == SAVE_EMPTY)
 		{
 			s_loadgame_actions[i + 1].generic.callback = NULL;
 		}
@@ -4999,6 +5007,11 @@ StartServerActionFunc(void *self)
 	}
 
 	startmap++;
+
+	if (!M_NameFitsCommand(startmap))
+	{
+		return;
+	}
 
 	maxclients = (float)strtod(s_maxclients_field.buffer, (char **)NULL);
 	timelimit = (float)strtod(s_timelimit_field.buffer, (char **)NULL);
