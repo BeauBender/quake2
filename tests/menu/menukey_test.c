@@ -22,9 +22,9 @@ int num_cl_weaponmodels;
 char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 qboolean japanese_confirm;
 
-/* a server.ssv that is there (or not) and holds this comment; FS_Read gives it as it is */
-static qboolean fake_present;
-static char fake_comment[32];
+/* what the slots hold, and the comment of a good one */
+static savestate_t fake_state = SAVE_EMPTY;
+static char fake_comment[SAVE_COMMENT_CHARS];
 
 static cvar_t cvar = { .name = "", .string = "" };
 static char command[256], removed[256];
@@ -44,22 +44,15 @@ cvar_t *Cvar_Set(const char *n, const char *v) { unpaused += !strcmp(n, "paused"
 void Cbuf_AddText(const char *t) { snprintf(command, sizeof(command), "%s", t); }
 void Cbuf_InsertText(char *t) { snprintf(command, sizeof(command), "%s", t); }
 void Sys_RemoveDir(const char *n) { snprintf(removed, sizeof(removed), "%s", n); }
-static qboolean fake_named; /* the comment is the name of the file it is read from */
-int
-FS_FOpenFile(const char *n, fileHandle_t *f, qboolean g)
+static qboolean fake_named; /* the comment is the name of the slot it is read from */
+/* sv_save.c's, whose marks tests/unit/test_sv_levelname.c holds */
+savestate_t
+SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS])
 {
-	(void)g;
-
-	if (fake_named)
-	{
-		snprintf(fake_comment, sizeof(fake_comment), "%s", n);
-	}
-
-	*f = fake_present;
-	return 0;
+	snprintf(comment, SAVE_COMMENT_CHARS, "%s", (fake_state == SAVE_EMPTY) ? "<empty>" :
+		(fake_state == SAVE_DAMAGED) ? "<damaged>" : fake_named ? slot : fake_comment);
+	return fake_state;
 }
-void FS_FCloseFile(fileHandle_t f) { (void)f; }
-int FS_Read(void *b, int n, fileHandle_t f) { (void)f; memcpy(b, fake_comment, n); return n; }
 int Com_ServerState(void) { return 1; }
 static const char *gamedir = "gd";
 const char *FS_Gamedir(void) { return gamedir; }
@@ -121,6 +114,9 @@ Key_KeynumToString(int k)
 		(k == 'w') ? "w" : (k == K_UPARROW) ? "UPARROW" : "key";
 }
 const char *Key_KeynumToString_Joy(int k) { return (k == K_BTN_SOUTH) ? "A" : "pad"; }
+
+/* cmdparser.c's rule, which tests/unit/test_cmd_playeronly.c holds */
+size_t Cmd_NameSpan(const char *n) { return strcspn(n, ";\"\n"); }
 
 /* TASK332: the optimizer's run as optimize.c says, and its screen's openings */
 static int opt_running, opt_menu_running, optres_shown;
@@ -315,7 +311,7 @@ test_delete_question(menuframework_s *m, void (*open)(void))
 	for (int i = 0; i < MAX_SAVESLOTS; i++)
 	{
 		strcpy(m_savestrings[i], "a saved game");
-		m_savevalid[i] = true;
+		m_savestates[i] = SAVE_GOOD;
 	}
 
 	for (int i = -1; i < m->nitems; i++)
@@ -353,7 +349,7 @@ test_delete_question(menuframework_s *m, void (*open)(void))
 static void
 test_delete_stale(menuframework_s *a, void (*open_a)(void), menuframework_s *b, void (*open_b)(void), int leave)
 {
-	fake_present = true;
+	fake_state = SAVE_GOOD;
 	strcpy(fake_comment, "a saved game");
 	open_a();
 	a->cursor = 4;
@@ -372,7 +368,7 @@ test_delete_stale(menuframework_s *a, void (*open_a)(void), menuframework_s *b, 
 	M_Keydown(K_ENTER);
 	CHECK(!removed[0] && !menukeyitem_delete);
 	M_ForceMenuOff();
-	fake_present = false;
+	fake_state = SAVE_EMPTY;
 }
 
 /* the save menu dropped with its question open, by a menu that was below it:
@@ -380,7 +376,7 @@ test_delete_stale(menuframework_s *a, void (*open_a)(void), menuframework_s *b, 
 static void
 test_delete_dropped(void)
 {
-	fake_present = true;
+	fake_state = SAVE_GOOD;
 	strcpy(fake_comment, "a saved game");
 	M_Menu_LoadGame_f();
 	M_Menu_Multiplayer_f();
@@ -403,14 +399,14 @@ test_delete_dropped(void)
 	M_Keydown(K_ENTER);
 	CHECK(!removed[0] && !strcmp(command, "load save3\n"));
 	M_ForceMenuOff();
-	fake_present = false;
+	fake_state = SAVE_EMPTY;
 }
 
 /* asked in menu a, b opened over it and left again: the text went with the question */
 static void
 test_delete_text(menuframework_s *a, void (*open_a)(void), void (*open_b)(void))
 {
-	fake_present = true;
+	fake_state = SAVE_GOOD;
 	strcpy(fake_comment, "a saved game");
 	open_a();
 	a->cursor = 4;
@@ -420,7 +416,7 @@ test_delete_text(menuframework_s *a, void (*open_a)(void), void (*open_b)(void))
 	M_Keydown(K_ESCAPE);
 	CHECK(M_GetActiveMenu() == a && !menukeyitem_delete && a->statusbar == m_loadsave_statusbar);
 	M_ForceMenuOff();
-	fake_present = false;
+	fake_state = SAVE_EMPTY;
 }
 
 /* Enter or Delete in menu a acts on the save that a shows at the cursor */
@@ -433,7 +429,7 @@ CheckShown(menuframework_s *a)
 	a->cursor = 4;
 	a->draw(a);
 	const char *shown = ((menucommon_s *)a->items[4])->name;
-	CHECK(sscanf(shown, "save/save%d/", &slot) == 1);
+	CHECK(sscanf(shown, "save%d", &slot) == 1);
 	removed[0] = command[0] = '\0';
 	M_Keydown(K_DEL);
 	CHECK(menukeyitem_delete);
@@ -449,7 +445,8 @@ CheckShown(menuframework_s *a)
 static void
 test_page_under(menuframework_s *a, void (*open_a)(void), void (*open_b)(void), int draw)
 {
-	fake_present = fake_named = true;
+	fake_state = SAVE_GOOD;
+	fake_named = true;
 	open_a();
 	open_b();
 	M_Keydown(K_RIGHTARROW);
@@ -467,7 +464,8 @@ test_page_under(menuframework_s *a, void (*open_a)(void), void (*open_b)(void), 
 
 	CheckShown(a);
 	M_ForceMenuOff();
-	fake_present = fake_named = false;
+	fake_state = SAVE_EMPTY;
+	fake_named = false;
 	m_loadsave_page = 0;
 }
 
@@ -528,22 +526,72 @@ test_push_again(void)
 	}
 }
 
-/* Create_Savestrings: a comment of 32 bytes that are not NUL still gives strings */
+/*
+ * FIX434: a page of damaged saves opens and shows each as damaged. In the
+ * load menu they are greyed and Enter does nothing; in both menus each can
+ * be deleted, and in the save menu written over. A good save shows its own
+ * line, the quicksave without its date, and loads.
+ */
 static void
-test_savestrings_terminated(void (*open)(void))
+test_damaged_saves(menuframework_s *m, void (*open)(void))
 {
-	fake_present = true;
-	memset(fake_comment, 'x', sizeof(fake_comment));
-	memset(m_savestrings, 'y', sizeof(m_savestrings));
-	open();
+	const int load = m == &s_loadgame_menu;
 
-	for (int i = 0; i < MAX_SAVESLOTS; i++)
+	fake_state = SAVE_DAMAGED;
+	open();
+	CHECK(M_GetActiveMenu() == m && m->nitems == MAX_SAVESLOTS + 1);
+
+	for (int i = 0; i < m->nitems; i++)
 	{
-		CHECK(memchr(m_savestrings[i], '\0', sizeof(m_savestrings[i])) != NULL);
+		const menucommon_s *item = m->items[i];
+		char want[64];
+
+		CHECK(!strcmp(item->name, i ? "<damaged>" : "QUICKSAVE <damaged>"));
+		CHECK(!(item->flags & QMF_GRAYED) == !load);
+
+		/* asked, and no; then yes */
+		m->cursor = i;
+		command[0] = removed[0] = '\0';
+		M_Keydown(K_DEL);
+		CHECK(menukeyitem_delete && m->statusbar != m_loadsave_statusbar && !item->statusbar);
+		M_Keydown(K_ESCAPE);
+		CHECK(!removed[0]);
+		M_Keydown(K_DEL);
+		M_Keydown('y');
+		snprintf(want, sizeof(want), i ? "gd/save/save%d/" : "gd/save/quick/", i - 1);
+		CHECK(!strcmp(removed, want) && !command[0] && M_GetActiveMenu() == m);
 	}
 
+	m->cursor = 4;
+	M_Keydown(K_ENTER);
+	CHECK(!strcmp(command, load ? "" : "save save3\n"));
+	CHECK(!load || M_GetActiveMenu() == m);
 	M_ForceMenuOff();
-	fake_present = false;
+
+	fake_state = SAVE_GOOD;
+	strcpy(fake_comment, "12:34 12/21  Outer Base");
+	open();
+	CHECK(!strcmp(((menucommon_s *)m->items[0])->name, "QUICKSAVE Outer Base"));
+	CHECK(!strcmp(((menucommon_s *)m->items[4])->name, fake_comment));
+	CHECK(!(((menucommon_s *)m->items[0])->flags & QMF_GRAYED) && !(((menucommon_s *)m->items[4])->flags & QMF_GRAYED));
+	command[0] = '\0';
+	m->cursor = 4;
+	M_Keydown(K_ENTER);
+	CHECK(!strcmp(command, load ? "load save3\n" : "save save3\n"));
+	M_ForceMenuOff();
+
+	/* no save: nothing to delete, and nothing to load */
+	fake_state = SAVE_EMPTY;
+	open();
+	CHECK(!strcmp(((menucommon_s *)m->items[0])->name, "QUICKSAVE <empty>"));
+	CHECK(!strcmp(((menucommon_s *)m->items[4])->name, "<empty>"));
+	command[0] = '\0';
+	m->cursor = 4;
+	M_Keydown(K_DEL);
+	CHECK(!menukeyitem_delete);
+	M_Keydown(K_ENTER);
+	CHECK(!strcmp(command, load ? "" : "save save3\n"));
+	M_ForceMenuOff();
 }
 
 static void
@@ -1243,6 +1291,35 @@ test_keypreset_server_text(void)
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
+/* FIX435: a map's or a mod's name goes into a command as it is, or not at all: then the menu stays, with a popup */
+static void
+test_names_in_commands(void)
+{
+	static const char *names[] = { "base1", "my map", "[x]", "it's", "caf\xc3\xa9", "a\x7f" "b", "a;b", "a\"b", "a\nb" };
+	static const char *lines[] = { "map %s\n", "gamemap \"*%s$start\"\n", "game %s\n" };
+	char entry[32], want[64], *data[] = { entry };
+
+	for (int i = 0; i < 9 * 3; i++)
+	{
+		const char *name = names[i / 3];
+		int kind = i % 3, sent = i / 3 < 6;
+
+		cls.key_dest = key_menu;
+		command[0] = '\0';
+		maplist.data = modnames.data = data;
+		maplist.num = modnames.num = 1;
+		s_rules_box.curvalue = kind == 1;	/* cooperative; the stub of Q_stricmp gives every map a start spot */
+		snprintf(entry, sizeof(entry), "%s%s", kind == 2 ? "" : "title\n", name);
+		(kind == 2 ? ModsApplyActionFunc : StartServerActionFunc)(NULL);
+		snprintf(want, sizeof(want), lines[kind], name);
+		CHECK(!strcmp(command, sent ? want : ""));
+		CHECK((cls.key_dest == key_menu) == !sent && Menu_PopupActive(&m_popup) == !sent);
+		M_ForceMenuOff();
+	}
+
+	maplist.num = modnames.num = s_rules_box.curvalue = 0;
+}
+
 int
 main(void)
 {
@@ -1264,8 +1341,8 @@ main(void)
 	test_delete_stale(&s_savegame_menu, M_Menu_SaveGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 1);
 	test_delete_text(&s_loadgame_menu, M_Menu_LoadGame_f, M_Menu_SaveGame_f);
 	test_delete_text(&s_savegame_menu, M_Menu_SaveGame_f, M_Menu_LoadGame_f);
-	test_savestrings_terminated(M_Menu_LoadGame_f);
-	test_savestrings_terminated(M_Menu_SaveGame_f);
+	test_damaged_saves(&s_loadgame_menu, M_Menu_LoadGame_f);
+	test_damaged_saves(&s_savegame_menu, M_Menu_SaveGame_f);
 	test_popup();
 	test_delete_dropped();
 	test_push_again();
@@ -1281,6 +1358,7 @@ main(void)
 	test_keypreset_room();
 	test_keypreset_restart();
 	test_keypreset_server_text();
+	test_names_in_commands();
 
 	for (int draw = 0; draw < 2; draw++)
 	{

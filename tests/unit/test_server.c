@@ -612,3 +612,116 @@ TEST(sv_game_command_text_never_adds_a_command)
 	Cmd_RemoveCommand("t_probe");
 	Cmd_RemoveCommand("t_gamemap");
 }
+
+/*
+ * A line the game builds from several calls, then a line of someone
+ * else's. No piece of a refused line may run as a command (FIX274).
+ */
+static void
+t274_pieces(const char *a, const char *b, const char *c)
+{
+	const char *const pieces[] = {a, b, c};
+	int i;
+
+	sv.framenum++;
+	t_console_reset();
+
+	for (i = 0; i < 3; i++)
+	{
+		if (pieces[i])
+		{
+			SV_GameAddCommandString(pieces[i]);
+		}
+	}
+
+	Cbuf_AddText("t_gamemap \"next;t_probe\"\n");
+	Cbuf_Execute();
+	T_CONSOLE_HAS("mapname next;t_probe\n");
+	T_CHECK(strstr(t_console(), "probe ") == NULL);
+}
+
+static void
+t274_commands(qboolean add)
+{
+	if (add)
+	{
+		Cmd_AddCommand("t_probe", fix160_probe);
+		Cmd_AddCommand("t_gamemap", fix160_gamemap);
+	}
+	else
+	{
+		Cmd_RemoveCommand("t_probe");
+		Cmd_RemoveCommand("t_gamemap");
+	}
+}
+
+/* The first call is refused, for either reason, and the second would be
+   a command by itself. Red before: t_probe runs. Mutant: a refused text
+   does not refuse the next one. */
+TEST(sv_game_line_in_two_calls_leaves_no_command)
+{
+	t274_commands(true);
+	t274_pieces("t_gamemap \"", "t_probe\n", NULL);
+	T_CONSOLE_HAS("with an unmatched quote");
+	T_CONSOLE_HAS("the rest of a refused line");
+	t274_pieces("t_gamemap a;b", "t_probe\n", NULL);
+	T_CONSOLE_HAS("more than one command");
+	T_CONSOLE_HAS("the rest of a refused line");
+	t274_pieces("t_gamemap \"t_probe", "\"\n", NULL);
+	t274_commands(false);
+}
+
+/* The same with a level name in a call of its own. Red before: t_probe
+   runs. Mutants: the one above; only the first text after the refused one
+   is refused (the last row). */
+TEST(sv_game_line_in_three_calls_leaves_no_command)
+{
+	t274_commands(true);
+	t274_pieces("t_gamemap \"", "t_probe ", "\"\n");
+	t274_pieces("t_gamemap a;b", "t_probe ", "\n");
+	t274_pieces("t_gamemap \"", "base2 ", "t_probe\n");
+	t274_commands(false);
+}
+
+/* After its line end a refused line refuses nothing more: the game's next
+   line runs. What was queued of it before the refusal is a line of its
+   own and does not take in the line queued next. Mutants: the line end
+   does not end the refusal; no line end is queued. */
+TEST(sv_game_refused_line_ends_at_its_line_end)
+{
+	t274_commands(true);
+	t274_pieces("t_gamemap \"", "\n", "t_gamemap base2\n");
+	T_CONSOLE_HAS("mapname base2\n");
+	t274_pieces("t_gamemap \"\n", "t_gamemap base2\n", NULL);
+	T_CONSOLE_HAS("mapname base2\n");
+	t274_pieces("t_gamemap ", "a;b", "\n");
+	t274_pieces("t_gamemap ", "a;b", NULL);
+	t274_pieces("t_gamemap ", "\"a\n", NULL);
+	t274_commands(false);
+}
+
+/* A refused line that is never finished ends with its server frame, as
+   the one ExitLevel cuts does. Mutant: the frame is not looked at. */
+TEST(sv_game_refused_line_ends_with_its_frame)
+{
+	t274_commands(true);
+	t274_pieces("t_gamemap \"base2", NULL, NULL);
+	t274_pieces("t_gamemap base2\n", NULL, NULL);
+	T_CONSOLE_HAS("mapname base2\n");
+	T_CHECK(strstr(t_console(), "refused") == NULL);
+	t274_commands(false);
+}
+
+/* A line in several calls, none with an unmatched quote, is one line, as
+   before. Mutant: a text without a line end is refused. */
+TEST(sv_game_valid_line_in_two_calls_runs)
+{
+	t274_commands(true);
+	t274_pieces("t_gamemap ", "base2\n", NULL);
+	T_CONSOLE_HAS("mapname base2\n");
+	T_CHECK(strstr(t_console(), "refused") == NULL);
+	t274_pieces("t_gamemap ", "\"a;b\"", "\n");
+	T_CONSOLE_HAS("mapname a;b\n");
+	T_CHECK(strstr(t_console(), "refused") == NULL);
+	t274_commands(false);
+}
