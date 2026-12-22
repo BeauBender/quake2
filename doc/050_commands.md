@@ -165,7 +165,10 @@ of those a server may run with what each of them does, is in
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory.
+  the write directory. It also sets the latched cvars that the savegame holds
+  (`skill`, for example). The file does not say who chose their values, so one
+  that the load changes counts as [a server's](#server-text) and is not saved to
+  `config.cfg`, until you set another value.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
@@ -281,11 +284,13 @@ of those a server may run with what each of them does, is in
   `r_hdr_peak` and `r_metalfx_scale`; a preset saved before
   `r_metalfx_scale` was held loads with its current value kept) under a
   comment with the engine version and the date; a setting the renderer
-  has not registered, or whose value holds a quote or one of `;`, `|`
-  and `=`, gets no line. Its first word: save writes the
+  has not registered, or whose value a server wrote or holds a quote or one
+  of `;`, `|` and `=`, gets no line. Its first word: save writes the
   current values, load sets them from the file (only those settings;
   any other line, and an empty value, is passed over) and prints each one it changed, ab
-  makes the preset the B side of `rt_ab` without writing any setting,
+  makes the preset the B side of `rt_ab` without writing any setting (one that
+  the preset has no line for keeps its current value there, or its default if a
+  server wrote it),
   and list names the presets. The name is refused when it is empty,
   longer than 32 characters, holds `..`, a slash or a backslash, starts
   with a dot, or holds a character other than a letter, a digit, `_` or

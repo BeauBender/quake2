@@ -73,7 +73,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   byte, or 64 or more characters is refused with a message and the old
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
   Latched, and advertised in the server info. When a connection ends, the
-  client returns to the directory that you chose, whatever a server set.
+  client returns to the directory that you chose, whatever a server set. If a
+  demo or a game still runs on your computer at that moment, the client returns
+  to it when the next one starts there. A server cannot make `game` a setting
+  that `config.cfg` keeps.
 
 * **logfile**: Writes the console output to `qconsole.log` in the game
   directory. `0` writes none, `1` (the default) buffers it, `2` writes
@@ -1435,7 +1438,8 @@ is.
   toggle, written by the `rt_ab` and `rt_preset ab` commands and not by
   hand: empty (the default, and at every start) for A, the player's own
   settings, else a label and the tuning settings of the B side (every
-  default, or a preset). The Metal renderer reads each tuning setting
+  default, or a preset; a setting that a server wrote has its default
+  there). The Metal renderer reads each tuning setting
   through it, so B shows without any of those settings being written,
   and prints a line each time it changes. Not saved with the
   configuration. Other renderers do not have it.
