@@ -853,6 +853,33 @@ mutant macro-registration 'a command registration without a literal name' src/cl
 { print }
 END { print "#define T_ADD(n) Cmd_AddCommand(n, CL_Skins_f)" }'
 
+# a command linked in by Cmd_AddFunction itself, and a third function that
+# wraps it: only the two registering functions may hand it a variable (FIX436)
+mutant direct-registration 'a command in no list: new (src/common/cmdparser.c)' src/common/cmdparser.c '
+{ print }
+/Cmd_AddCommand\("wait"/ { print "\tCmd_AddFunction(\"new\", Cmd_Wait_f);" }'
+mutant new-wrapper 'a command registration without a literal name' src/common/cmdparser.c '
+{ print }
+END { print "void"; print "T_Add(const char *cmd_name, xcommand_t function)"; print "{"; print "\tCmd_AddFunction(cmd_name, function);"; print "}" }'
+
+# registrations in the kinds of file that src/ has none of today: read by the
+# file lists, so both scans run whole (FIX436)
+mutants=$((mutants + 1))
+echo '	Cmd_AddCommand("t_mm", T_f);' > "${copy:?}/src/client/t_new.mm"
+echo '	Cmd_AddCommand("t_cpp", T_f);' > "${copy:?}/src/client/t_new.cpp"
+echo '	Cmd_AddPlayerCommand("t_inc", T_f, "no");' > "${copy:?}/src/client/t_new.inc"
+facts "$copy" "${tmpd:?}/facts-mut"
+scandir "$copy" "${tmpd:?}/scan-mut"
+if check "$copy" "$baseline" "${tmpd:?}/facts-mut" "${tmpd:?}/scan-mut" > "${tmpd:?}/out" 2>&1 ||
+	! grep -qF 'a command in no list: t_mm (src/client/t_new.mm)' "${tmpd:?}/out" ||
+	! grep -qF 'a command in no list: t_cpp (src/client/t_new.cpp)' "${tmpd:?}/out" ||
+	! grep -qF 'not in the baseline: command t_inc' "${tmpd:?}/out"; then
+	echo "check-player-only-commands: selftest: mutant other-files: want t_mm, t_cpp and t_inc refused, got:"
+	cat "${tmpd:?}/out"
+	failed=1
+fi
+rm -f "${copy:?}/src/client/t_new.mm" "${copy:?}/src/client/t_new.cpp" "${copy:?}/src/client/t_new.inc"
+
 # baseline NAME LINE AWKPROG: the baseline changed by AWKPROG is refused with LINE
 baseline() {
 	mutants=$((mutants + 1))
