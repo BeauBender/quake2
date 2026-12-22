@@ -43,6 +43,18 @@
 #define edit_line gs_edit_line
 #define key_linepos gs_key_linepos
 #define key_lines gs_key_lines
+/* test_cbuf_lines.c (FIX487) includes cl_keyboard.c whole too, so what no stub defines is another one here as well */
+#define Key_DefaultPadBinds gs_Key_DefaultPadBinds
+#define Key_Init gs_Key_Init
+#define Key_KeynumToString_Joy gs_Key_KeynumToString_Joy
+#define Key_MarkAllUp gs_Key_MarkAllUp
+#define Key_PadAutoBind gs_Key_PadAutoBind
+#define Key_PadAutoBindPending gs_Key_PadAutoBindPending
+#define Key_Shutdown gs_Key_Shutdown
+#define M_Keydown gs_M_Keydown
+#define chat_cursorpos gs_chat_cursorpos
+#define history_line gs_history_line
+#define keynames gs_keynames
 #include "../../src/client/cl_keyboard.c"
 #include "../../src/client/menu/qmenu.c"
 #include "../../src/client/menu/videomenu.c"
