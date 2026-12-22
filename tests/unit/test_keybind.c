@@ -941,16 +941,16 @@ kb_first_start(void)
 	Key_PadDefaultsFirstStart(&done);
 }
 
-/* An empty config.cfg in the game directory dir, or none. */
+/* A config.cfg of that text in the game directory dir, or none (NULL). */
 static void
-kb_config(const char *dir, qboolean there)
+kb_config(const char *dir, const char *text)
 {
 	char path[MAX_OSPATH];
 
-	if (there)
+	if (text)
 	{
 		snprintf(path, sizeof(path), "data/%s/config.cfg", dir);
-		t_write_file(path, "", 0);
+		t_write_file(path, text, strlen(text));
 	}
 	else
 	{
@@ -985,8 +985,8 @@ TEST(keybind_pad_defaults_autobind_keeps_bound_key)
 
 TEST(keybind_pad_defaults_first_start_rows)
 {
-	kb_setup();
 	T_REQUIRE(FS_LoadFile("config.cfg", NULL) < 0);
+	kb_setup();
 
 	kb_first_start();
 	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), -1, NULL);
@@ -1020,15 +1020,15 @@ TEST(keybind_pad_defaults_first_start_config_binds_nothing)
 {
 	kb_setup();
 
-	kb_config("baseq2", true);
+	kb_config("baseq2", "unbindall\n");
 	kb_first_start();
-	kb_config("baseq2", false);
+	kb_config("baseq2", NULL);
 	kb_expect_rows(NULL, 0, -1, NULL);
 
-	kb_config("t_kbstart", true);
+	kb_config("t_kbstart", "");
 	player_line("game t_kbstart\n");
 	kb_first_start();
-	kb_config("t_kbstart", false);
+	kb_config("t_kbstart", NULL);
 	kb_expect_rows(NULL, 0, -1, NULL);
 
 	/* the same mod without the file */
@@ -1074,9 +1074,9 @@ TEST(keybind_pad_defaults_first_start_config_runs_once)
 
 	kb_setup();
 
-	kb_config("baseq2", true);
+	kb_config("baseq2", "unbindall\n");
 	Key_PadDefaultsFirstStart(&done);
-	kb_config("baseq2", false);
+	kb_config("baseq2", NULL);
 	Key_PadDefaultsFirstStart(&done);
 	kb_expect_rows(NULL, 0, -1, NULL);
 

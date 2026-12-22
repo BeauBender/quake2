@@ -28,7 +28,7 @@ there and called `Key_PadDefaultsWrite` themselves; they now call the real funct
 | Case of the card | Test (`keybind_pad_defaults_...`) |
 |---|---|
 | no `config.cfg`: the touch defaults are written | `first_start_rows`, `first_start_keeps_bound_key` |
-| a `config.cfg`, in `baseq2` or in the running mod's directory, empty: nothing is written | `first_start_config_binds_nothing` |
+| a `config.cfg`, in `baseq2` or (an empty one) in the running mod's directory: nothing is written | `first_start_config_binds_nothing` |
 | a second call writes nothing, after a start that wrote and after one that did not | `first_start_runs_once`, `first_start_config_runs_once` |
 | a server's unbinding is kept | `first_start_runs_once` |
 
@@ -42,7 +42,8 @@ wants nothing written and is proved by its mutants. Mutants of `keybind.c`, each
 | Mutant | Tests that fail |
 |---|---|
 | `>= 0` turned to `< 0`, or `have_config` inverted in the call | all five |
-| `>= 0` turned to `> 0`, or `have_config` always 0 | the two `config` ones |
+| `>= 0` turned to `== 0`, or `have_config` always 0 | the two `config` ones |
+| `>= 0` turned to `> 0` | `config_binds_nothing` |
 | `have_config` always 1 | all but `config_runs_once` |
 | `PADDEF_AUTOBIND` for the rule | the two `config` ones |
 | `PADDEF_RESTORE` for the rule | the two `config` ones, `keeps_bound_key` |
