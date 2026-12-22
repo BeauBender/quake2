@@ -11,9 +11,12 @@
 # (b) .github/scripts/ci-same-tree.sh, on a push to main, exits 0 only when
 #     trusted pull request runs passed the named job on every change since
 #     the last commit whose push run passed, each on the tree that landed
-#     and against the tree of the commit before; each condition broken
-#     alone, each lookup failed or timed out alone, and each bad argument
-#     exits 1.
+#     and against the tree of the commit before; on a pull request (--pull,
+#     TASK365), only when such a run tested the tree and the base of this
+#     run's merge commit, and then it writes that run's id. A run that
+#     relied on another counts only through the run it names. Each condition
+#     broken alone, each lookup failed or timed out alone, and each bad
+#     argument exits 1.
 # Then each mutant of the two scripts must fail the case it names.
 #
 # The needs: and if: lines that use the answers are held by
@@ -155,32 +158,39 @@ done
 # The pushed commit c1 is the squash of the branch lane, on c2, the squash
 # of the branch ahead, on c3, and so on. Run 7 tested lane on the merge
 # commit m7, run 8 tested ahead on m8. ahead1 is the head of ahead: another
-# commit than c2, with its tree.
+# commit than c2, with its tree. lane2 is lane with main merged into it
+# after ahead landed: a new head with the same tree, whose merge commit is
+# m9, and run 9 is the run of lane2 that relied on run 7.
 sha() { printf '%040x' "$1"; }
 c1=$(sha 1) c2=$(sha 2) c3=$(sha 3) c4=$(sha 4) c5=$(sha 5) c6=$(sha 6)
 gone=$(sha 12) m7=$(sha 7) m8=$(sha 8) lane1=$(sha 9) ahead1=$(sha 10) part=$(sha 11)
+m9=$(sha 13) lane2=$(sha 14)
 t1=$(sha 101) t2=$(sha 102) t3=$(sha 103) t9=$(sha 109)
 mkdir "$tmp/good" || exit 1
 jq -n --arg c1 "$c1" --arg c2 "$c2" --arg c3 "$c3" --arg c4 "$c4" --arg c5 "$c5" --arg c6 "$c6" --arg gone "$gone" --arg m7 "$m7" --arg m8 "$m8" \
-	--arg lane "$lane1" --arg ahead "$ahead1" --arg part "$part" --arg t1 "$t1" --arg t2 "$t2" --arg t3 "$t3" --arg t9 "$t9" '
+	--arg lane "$lane1" --arg ahead "$ahead1" --arg part "$part" --arg m9 "$m9" --arg lane2 "$lane2" --arg t1 "$t1" --arg t2 "$t2" --arg t3 "$t3" --arg t9 "$t9" '
 	def commit($t; $p): {tree: {sha: $t}, parents: [$p[] | {sha: .}]};
 	{($c1): commit($t1; [$c2]), ($c2): commit($t2; [$c3]), ($c3): commit($t3; [$c4]), ($c4): commit($t3; [$c5]),
-	($c5): commit($t3; [$c6]), ($c6): commit($t3; [$gone]), ($m7): commit($t1; [$c2, $lane]), ($m8): commit($t2; [$c3, $ahead]),
+	($c5): commit($t3; [$c6]), ($c6): commit($t3; [$gone]), ($m7): commit($t1; [$c2, $lane]), ($m8): commit($t2; [$c3, $ahead]), ($m9): commit($t1; [$c2, $lane2]),
 	($lane): commit($t1; [$ahead]), ($ahead): commit($t2; [$c3]), ($part): commit($t9; [$c2])}' > "$tmp/good/commits.json"
 jq -n --arg t1 "$t1" --arg t2 "$t2" --arg lane "$lane1" --arg ahead "$ahead1" '
 	def run($i; $t; $b; $h): {id: $i, event: "pull_request", status: "completed", conclusion: "success", head_commit: {tree_id: $t},
-		repository: {full_name: "o/r"}, head_repository: {full_name: "o/r"}, head_branch: $b, head_sha: $h, created_at: "2026-12-21T02:00:00Z"};
+		repository: {full_name: "o/r"}, head_repository: {full_name: "o/r"}, head_branch: $b, head_sha: $h, created_at: "2026-12-21T02:00:00Z", run_attempt: 1};
 	{all: {workflow_runs: [run(7; $t1; "lane"; $lane), run(8; $t2; "ahead"; $ahead)]}}' > "$tmp/good/runs.json"
 jq -n --arg c2 "$c2" --arg c3 "$c3" --arg c4 "$c4" --arg c5 "$c5" --arg c6 "$c6" '[$c2, $c3, $c4, $c5, $c6]
 	| map({key: ., value: {workflow_runs: [{event: "push", head_branch: "main", head_sha: ., status: "completed", conclusion: "success", run_attempt: 1}]}})
 	| from_entries' > "$tmp/good/pushes.json"
-jq -n '{jobs: [{name: "same_tree", conclusion: "skipped"}, {name: "full_suite_passed", conclusion: "success"}]} | {"7": ., "8": .}' > "$tmp/good/jobs.json"
+jq -n '["7", "8"] | map({key: ., value: {jobs: [{name: "same_tree", conclusion: "success", steps: [{name: "Set up job", conclusion: "success"}]},
+	{name: "full_suite_passed", conclusion: "success", steps: [{name: "Set up job", conclusion: "success"}, {name: "The suite ran in run \(.)", conclusion: "success"}]}]}})
+	| from_entries' > "$tmp/good/jobs.json"
 jq -n --arg m7 "$m7" --arg m8 "$m8" '{"7": $m7, "8": $m8} | map_values({artifacts: [{name: "other"}, {name: "quake2-macos-\(.)"}]})' > "$tmp/good/artifacts.json"
 jq -n --arg lane "$lane1" --arg ahead "$ahead1" '{lane: $lane, ahead: $ahead} | with_entries(.key as $b
-	| .value |= [{number: 5, base: {ref: "main"}, head: {ref: $b, sha: .}, created_at: "2026-12-21T01:00:00Z"}])' > "$tmp/good/pulls.json"
+	| .value |= [{number: (if $b == "lane" then 5 else 6 end), base: {ref: "main"}, head: {ref: $b, sha: .}, created_at: "2026-12-21T01:00:00Z"}])' > "$tmp/good/pulls.json"
 
 # same_case NAME EXIT TEXT [FILE JQ]...: the good answers, each named file
-# edited by its JQ ("-": the file is missing, "text": it is not JSON)
+# edited by its JQ ("-": the file is missing, "text": it is not JSON). PULL
+# is the pull request that asks; RELIES the run id the script must write, and
+# without one it must write nothing
 same_case()
 {
 	local name=$1 want=$2 text=$3 rc=0 o f
@@ -196,13 +206,33 @@ same_case()
 		esac
 		shift 2
 	done
-	o=$(cd "$tmp/none" && GIT_CEILING_DIRECTORIES="$tmp" GH_REPO=o/r bash "$script" "${SHA:-$c1}" \
-		--workflow "${WF:-macos.yml}" --job full_suite_passed --branch "${BR:-main}" 2>&1) || rc=$?
-	if [ "$rc" = "$want" ]; then
+	: > "$tmp/output"
+	o=$(cd "$tmp/none" && GIT_CEILING_DIRECTORIES="$tmp" GH_REPO=o/r GITHUB_OUTPUT="$tmp/output" bash "$script" "${SHA:-$c1}" \
+		--workflow "${WF:-macos.yml}" --job full_suite_passed --branch "${BR:-main}" ${PULL:+--pull "$PULL"} 2>&1) || rc=$?
+	if [ "$rc" = "$want" ] && [ "$(cat "$tmp/output")" = "${RELIES:+relies_on=$RELIES}" ]; then
 		case $o in *"$text"*) return 0 ;; esac
 	fi
-	why="case $name: exit $rc: $o"
+	why="case $name: exit $rc, wrote '$(cat "$tmp/output")': $o"
 	return 1
+}
+# pull_case NAME EXIT TEXT [FILE JQ]...: pull request 5 asks on its new head
+# lane2, whose merge commit is m9. The push runs are gone: nothing asks for them
+pull_case()
+{
+	local name=$1 want=$2 text=$3
+	shift 3
+	SHA=$m9 PULL=${PULL:-5} same_case "$name" "$want" "$text" pushes - pulls ".lane[0].head.sha = \"$lane2\"" "$@"
+}
+# the edits that add run 9
+with9="runs .all.workflow_runs|=[.[0]|(.id=9|.head_sha=\"$lane2\")]+. jobs .[\"9\"]=.[\"7\"] artifacts .[\"9\"]={artifacts:[]}"
+# rely_case NAME EXIT TEXT [FILE JQ]...: lane2 landed as c1, and run 9 of it
+# relied on run 7
+rely_case()
+{
+	local name=$1 want=$2 text=$3
+	shift 3
+	# shellcheck disable=SC2086 # the edits hold no blank
+	same_case "$name" "$want" "$text" pulls ".lane[0].head.sha = \"$lane2\"" $with9 "$@"
 }
 one_same()
 {
@@ -211,7 +241,7 @@ one_same()
 	local run='.all.workflow_runs[0]' job='.["7"].jobs' made='.["7"].artifacts' pull='.lane[0]' push=".[\"$c2\"].workflow_runs"
 	local stop="$push[0].conclusion = \"cancelled\"" go="$push[0] |= (.status = \"in_progress\" | .conclusion = null)"
 	local again="$push[0].run_attempt = 2"
-	local no8='del(.all.workflow_runs[1])'
+	local no8='del(.all.workflow_runs[1])' named='.["7"].jobs[1].steps[1].name'
 	case $1 in
 	same) same_case "$1" 0 "passed job full_suite_passed on every change since $c2," ;;
 	tree-differs) same_case "$1" 1 "$none" commits ".[\"$c1\"].tree.sha = \"$t9\"" ;;
@@ -239,6 +269,11 @@ one_same()
 	# three and four runs of a fork, then the good one
 	fourth-run) same_case "$1" 0 "since $c2," runs ".all.workflow_runs |= [range(3) as \$i | .[0] | .head_repository = null] + ." ;;
 	fifth-run) same_case "$1" 1 "more than 4 pull request runs" runs ".all.workflow_runs |= [range(4) as \$i | .[0] | .head_repository = null] + ." ;;
+	# a run whose first attempt ended red and whose second passed
+	run-again) same_case "$1" 0 "since $c2," runs "$run.run_attempt = 2" ;;
+	# the job names the run that ran the suite: none, and two
+	no-run-named) same_case "$1" 1 "has no one job" jobs "$named = \"Report\"" ;;
+	two-runs-named) same_case "$1" 1 "has no one job" jobs "$named = \"The suite ran in run 7 8\"" ;;
 	# what the run tested: the base was the branch ahead, which landed as c2;
 	# the base was set to the lane's own head, or to a branch that holds a
 	# part of the change; the merge commit had another tree; no artifact, or
@@ -267,6 +302,41 @@ one_same()
 	second-before-failed) same_case "$1" 1 "the commit before $c2, did not pass" pushes "$stop | .[\"$c3\"].workflow_runs[0].conclusion = \"failure\"" ;;
 	# every commit has one tree and the one run, and no push run ended well
 	long-walk) same_case "$1" 1 "more than 4 pull request runs" pushes 'map_values(.workflow_runs[0].conclusion = "cancelled")' commits "map_values(.tree.sha = \"$t1\")" ;;
+	# main, when the landed head's run relied on run 7: the run that ran the
+	# suite is the one named, and every rule holds for it too
+	relied) rely_case "$1" 0 "runs 7 of macos.yml passed" ;;
+	# a third head, whose run 10 names run 7 as run 9 does: nothing asks for 9
+	relied-twice) rely_case "$1" 0 "runs 7 of macos.yml passed" runs ".all.workflow_runs |= [.[0] | .id = 10 | .head_sha = \"$m8\"] + ." \
+		jobs '.["10"] = .["9"] | del(.["9"])' pulls "$pull.head.sha = \"$m8\"" ;;
+	relied-failed) rely_case "$1" 1 "run 9 relies on run 7," runs '.all.workflow_runs[1].conclusion = "failure"' ;;
+	relied-loop) rely_case "$1" 1 "run 7 relies on run 9," jobs "$named = \"The suite ran in run 9\"" ;;
+	relied-other-pull) rely_case "$1" 1 "run 7 on tree $t1 $pr" runs '.all.workflow_runs[1].head_branch = "ahead"' ;;
+	relied-old-head) rely_case "$1" 1 "run 7 on tree $t1 $pr" pulls "$pull.head.sha = \"$t9\"" ;;
+	relied-base) rely_case "$1" 1 "run 7 $base $t9," commits ".[\"$m7\"].parents[0].sha = \"$part\"" ;;
+	# a pull request asks (TASK365)
+	pull) RELIES=7 pull_case "$1" 0 "run 7 of macos.yml passed job full_suite_passed on the tree and the base of $m9" ;;
+	pull-into-lane) RELIES=7 BR=ahead pull_case "$1" 0 "run 7 of" pulls "$pull.base.ref = \"ahead\"" ;;
+	# run 9 of an earlier head relied on run 7: a third head names run 7
+	# shellcheck disable=SC2086 # the edits hold no blank
+	pull-again) RELIES=7 pull_case "$1" 0 "run 7 of" $with9 ;;
+	# the run of another pull request, that has the run's head still, or not
+	pull-from-other) RELIES=7 PULL=6 pull_case "$1" 0 "run 7 of" pulls "$pull.head.sha = \"$lane1\"" ;;
+	pull-from-other-moved) PULL=6 pull_case "$1" 1 "$pr" ;;
+	pull-tree-differs) pull_case "$1" 1 "$none" commits ".[\"$m9\"].tree.sha = \"$t9\"" ;;
+	# another base: the paths that choose the checks and mutants differ
+	pull-selection-differs) pull_case "$1" 1 "$base $t2," commits ".[\"$m9\"].parents[0].sha = \"$c3\"" ;;
+	# the run's merge commit had another tree than its head: another workflow
+	pull-workflow-differs) pull_case "$1" 1 "run 7 tested tree $t9" commits ".[\"$m7\"].tree.sha = \"$t9\"" ;;
+	pull-run-failed) pull_case "$1" 1 "$none" runs "$run.conclusion = \"failure\"" ;;
+	pull-run-cancelled) pull_case "$1" 1 "$none" runs "$run.conclusion = \"cancelled\"" ;;
+	pull-run-going) pull_case "$1" 1 "$none" runs "$run.status = \"in_progress\"" ;;
+	pull-fork) pull_case "$1" 1 "$pr" runs "$run.head_repository.full_name = \"x/r\"" ;;
+	pull-job-left-out) pull_case "$1" 1 "has no one job" jobs "${job}[1].conclusion = \"skipped\"" ;;
+	pull-two-pulls) pull_case "$1" 1 "$pr" pulls '.lane += .lane' ;;
+	pull-other-base) pull_case "$1" 1 "$pr" pulls "$pull.base.ref = \"ahead\"" ;;
+	pull-gone-*) pull_case "$1" 1 "failed (exit" "${1#pull-gone-}" - ;;
+	pull-late) LATE=event=pull_request pull_case "$1" 1 "the run lookup of macos.yml timed out" ;;
+	bad-pull) PULL=x pull_case "$1" 1 "--pull is not a number" ;;
 	bad-sha) SHA=main same_case "$1" 1 "SHA is not" ;;
 	bad-workflow) WF=../macos.yml same_case "$1" 1 "not a workflow file" ;;
 	bad-branch) BR=a..b same_case "$1" 1 "not a branch name" ;;
@@ -292,11 +362,16 @@ grep -qxF '        name: quake2-macos-${{github.sha}}' "$top/.github/workflows/m
 script=$SAME
 for c in same tree-differs no-runs run-failed run-going run-of-push fork fork-gone \
 	job-left-out job-failed job-missing job-twice no-pull two-pulls other-base other-pull-head other-pull-branch \
-	opened-later opened-same bad-time bad-lane fourth-run fifth-run \
+	opened-later opened-same bad-time bad-lane fourth-run fifth-run run-again no-run-named two-runs-named \
 	stacked base-own-head base-has-part merge-differs no-artifact two-artifacts artifact-twice \
 	before-failed before-none before-twice before-stopped before-going before-stopped-new before-going-new \
 	before-stopped-again before-going-again before-twice-going \
-	before-stopped-stacked second-before-failed long-walk bad-sha bad-workflow bad-branch \
+	before-stopped-stacked second-before-failed long-walk \
+	relied relied-twice relied-failed relied-loop relied-other-pull relied-old-head relied-base \
+	pull pull-into-lane pull-again pull-from-other pull-from-other-moved pull-tree-differs \
+	pull-selection-differs pull-workflow-differs pull-run-failed pull-run-cancelled pull-run-going pull-fork \
+	pull-job-left-out pull-two-pulls pull-other-base \
+	pull-gone-commits pull-gone-runs pull-gone-jobs pull-gone-pulls pull-gone-artifacts pull-late bad-pull bad-sha bad-workflow bad-branch \
 	gone-c1 gone-c2 gone-merge gone-base no-parent gone-runs gone-pushes gone-jobs gone-pulls gone-artifacts \
 	text-commits text-runs text-pushes text-jobs text-pulls text-artifacts \
 	late-commits late-runs late-pushes late-jobs late-pulls late-artifacts; do
@@ -332,10 +407,14 @@ if [ "$fails" -eq 0 ]; then
 	mutant same tree-differs '[ "$rtree" = "$1" ]' true
 	mutant same run-failed ' and .conclusion == "success")' ')'
 	mutant same fork '.head_repository.full_name == .repository.full_name' true
-	mutant same job-twice '			[ "$(printf '"'%s\\n'"' "$jobs" | grep -c "$tab$job\$")" -ne 1 ]; then' '			false; then'
+	mutant same run-again ' and .conclusion == "success")' ' and .conclusion == "success" and .run_attempt == 1)'
+	mutant same job-left-out '${tab}success${tab}' '${tab}[a-z]*${tab}'
+	mutant same job-twice '"$tab$job\$")' '"$tab$job\$" | head -n 1)'
+	mutant same no-run-named '^([0-9]+)$' '^([0-9]*)$'
+	mutant same two-runs-named '"^([0-9]+)' '"([0-9]+)'
 	mutant same other-base '[ "$base" = "$branch" ] && ' ''
 	mutant same other-pull-branch ' && [ "$pref" = "$2" ]' ''
-	mutant same other-pull-head ' && [ "$psha" = "$3" ]' ''
+	mutant same other-pull-head '[ "$psha" = "$3" ] || [ "$number" = "$5" ]' true
 	mutant same opened-same '[[ $4 > $opened ]]' ''
 	mutant same bad-time '[[ "$4 $opened" =~ $times_re ]]' true
 	mutant same bad-lane ' && is_ref "$2" ||' ' ||'
@@ -354,6 +433,28 @@ if [ "$fails" -eq 0 ]; then
 	mutant same before-going-again '"push $branch $before "*" null 1")' '"push $branch $before "*" null "*)'
 	mutant same before-twice-going '!= *$'"'\\n'"'* ]]' '!= *"success "*$'"'\\n'"'* ]]'
 	mutant same second-before-failed '	at=$before now=$was' '	break'
+	mutant same relied 'only=$suite of=$number' 'only=$suite'
+	mutant same relied-twice '[ "$id" = "${only:-$id}" ]' true
+	mutant same relied-failed '[ "$suite" != "$id" ]' false
+	mutant same relied-loop '[ "$suite" != "$id" ]' '[ "$suite" != "$id" ] && [ -z "$only" ]'
+	mutant same relied-other-pull '[ "$number" = "$5" ]' '[ -n "$only" ]'
+	mutant same relied-old-head '[ "$number" = "$5" ]' '[ "$number" = 5 ]'
+	mutant same relied-base '[ "${base% *}" != "$2" ]' '[ -z "$only" ] && [ "${base% *}" != "$2" ]'
+	mutant same pull '[ "$psha" = "$3" ] || [ "$number" = "$5" ]' '[ "$psha" = "$3" ]'
+	mutant same pull-again 'only=$suite of=$number' 'ran=" $id"; return 0'
+	mutant same pull-from-other '[ "$psha" = "$3" ] || ' ''
+	mutant same pull-from-other-moved '[ "$number" = "$5" ]' '[ "$5" != none ]'
+	mutant same pull-tree-differs '[ "$rtree" = "$1" ]' true
+	mutant same pull-selection-differs '[ "${base% *}" != "$2" ]' '[ "$pull" = none ] && [ "${base% *}" != "$2" ]'
+	mutant same pull-workflow-differs '[ "${got% *}" != "$1" ]' false
+	mutant same pull-run-failed ' and .conclusion == "success")' ')'
+	mutant same pull-run-cancelled ' and .conclusion == "success")' ' and .conclusion != "failure")'
+	mutant same pull-run-going ' and .status == "completed"' ''
+	mutant same pull-fork '.head_repository.full_name == .repository.full_name' true
+	mutant same pull-job-left-out '${tab}success${tab}' '${tab}[a-z]*${tab}'
+	mutant same pull-two-pulls 'grep -c .)" -eq 1 ]' 'grep -c .)" -ge 1 ]'
+	mutant same pull-other-base '[ "$base" = "$branch" ] && ' ''
+	mutant same pull-gone-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 	mutant same text-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 fi
 [ "$fails" -eq 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
