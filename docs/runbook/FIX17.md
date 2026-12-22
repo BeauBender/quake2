@@ -358,14 +358,14 @@ On `509bde39`, the merge with the lane ahead (FIX40), which still had the first 
 - **A valid map with a face of very many edges**, open: `ericw-tools` can write one (see above). gl1, gl3 and `ref_metal`
   refuse a warped face of more than 60, and gl1 and gl3 a cut that leaves 61, which a convex face of 60 can come to; soft
   refuses a translucent one that keeps more than 68 points after a plane. That was so before the slice.
-- **A submodel's face in soft**, open: `R_DrawSolidClippedSubmodelPolygons` (`sw_bsp.c`) copies the edges of a face into
-  `bedges[1000]` without a count, so one of more than 1000 is written past it. By trace, not run.
+- **A submodel's face in soft**, closed by [FIX480](FIX480.md): `R_DrawSolidClippedSubmodelPolygons` (`sw_bsp.c`) copied
+  the edges of a face into `bedges[1000]` without a count, so one of more than 1000 was written past it.
 - **The extents themselves**, closed by [FIX475](FIX475.md) (#1530) for maps lit as id's were: the renderers compute them as
   `qrad3` does, which is right for every lit face of the stock maps. For maps from `ericw-tools` and `q2tools-220`, which
   round otherwise, a turned face can still get a wrong width or height, so its light is skewed: #1539.
-- **A turned face of 240 units in soft**, open, #1535: it can come out as more than 256, which `CalcSurfaceExtents` refuses
-  ("Bad surface extents"), as it did before the slice.
-- **A submodel's sky face in soft**, open: `R_RenderBmodelFace` draws it from the surface cache like any other face, and
-  `CalcSurfaceExtents` does not hold a sky face to 256 units, so a wider one seen from close by ends in
-  `ERR_FATAL` ("bad cache width", `D_SCAlloc`). A sky face that is translucent too gets there from the world as well. A
-  card of its own. By trace, not run.
+- **A turned face of 240 units in soft**, closed by [FIX480](FIX480.md) (#1535): it can come out as more than 256, which
+  `CalcSurfaceExtents` refused ("Bad surface extents"), as it did before the slice.
+- **A submodel's sky face in soft**, closed by [FIX480](FIX480.md): `R_RenderBmodelFace` drew it from the surface cache
+  like any other face, and
+  `CalcSurfaceExtents` does not hold a sky face to 256 units, so a wider one seen from close by ended in
+  `ERR_FATAL` ("bad cache width", `D_SCAlloc`). A sky face that is translucent too got there from the world as well.
