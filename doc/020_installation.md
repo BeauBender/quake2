@@ -288,8 +288,10 @@ is their tables, which *src/client/input/keypreset.c* holds and
 and sets no cvar; the mouse turns the view by `freelook` and `sensitivity`
 as before. It covers the keyboard and mouse keys, but not Esc, `` ` ``, `~`
 and `^` (the menu and the console), nor the controller's buttons. A preset
-sets the keys its table names and keeps every other binding, so the weapon
-number keys and the function keys are in no table.
+sets the keys its table names. It clears another key only when that key has
+a movement or look command that the table gives to some key; every other
+binding stays, the weapon number keys and the function keys but F1 for
+example, which are in no table.
 
 WASD with mouse look:
 

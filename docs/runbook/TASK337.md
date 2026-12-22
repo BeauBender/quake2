@@ -1,9 +1,8 @@
-# TASK337: the keyboard presets (WASD, classic), slice 1: the tables
+# TASK337: the binding presets (WASD, classic, the controller's defaults), slices 1 and 2
 
 The owner asked for keyboard presets and a "restore defaults" for the controller in the controls menu (#1271,
-card #1281). The card is three slices, each its own pull request: the tables (this one), the plan, apply and undo,
-and the menu. This slice adds only the two keyboard tables and their accessors; nothing calls them yet, so no
-behaviour changes.
+card #1281). The card is three slices, each its own pull request: the tables, the plan, apply and undo, and the
+menu. Slices 1 and 2 are here; nothing in the engine calls them until slice 3, so no behaviour changes yet.
 
 ## Slice 1
 
@@ -63,3 +62,67 @@ id with rows, `Target` one row short, `Count` one short.
 ### What was not shown
 
 - Nothing runs the tables yet: the plan, the apply, the undo and the menu are slices 2 and 3.
+
+## Slice 2: the plan, the apply and the undo
+
+The readings are those of INFORM29 (#1300), whose default stood after its 72 hours.
+
+### Plan, apply and undo
+
+- `KeyPreset_Plan(preset, &plan)` fills the caller's `keyplan_t` with every change, in key order: the key, the
+  binding the player has (`was.player`) and the binding after (`to`, `""` for a clear). The texts are copies, so
+  the menu can show the list for as long as it likes.
+- A key the table names is listed unless it is the player's with that command already.
+- A key the table does not name is cleared only when the player bound it to one of the 15 movement and look commands
+  of the Keys page and the preset gives that command to some key. WASD gives none to `+left` and `+right`, so the
+  classic arrows stay after it. The text is compared whole, as the Keys page does: `+forward; say go` stays.
+- For `KEYPRESET_PAD` the clear never touches an `_ALT` key or a paddle (`K_PADDLE_RIGHT_1` to `K_PADDLE_LEFT_2`),
+  even one that holds a stale command: a paddle bound to jump beside the button is what paddles are for. The default
+  table names neither.
+- `KeyPreset_Apply(&plan)` writes the plan. It refuses (returns 0, writes nothing) when a listed key no longer has
+  the player's binding the list shows, since that binding would be lost unseen: a server's `game` change runs the
+  new directory's `config.cfg` as the player's text while a menu is open. The caller plans again. It also refuses a
+  plan that is applied, or the undo would remember the preset instead of what was there.
+- `KeyPreset_Undo(&plan)` puts back the three slots of every key the apply wrote (`Key_SaveBinding`,
+  `Key_RestoreBinding` in `keybind.c`): the binding in effect, the player's own and the owner. NULL stays NULL, which
+  `Key_Event` tells from `""`. A binding changed by hand between the apply and the undo is put back too.
+- Under server text the three do nothing.
+- The controller's defaults are written by `Key_PadDefaultsWrite`, the one writer (TASK342), with a third rule,
+  `PADDEF_RESTORE`: every key given, whoever bound it. `KeyPreset_Apply` is the only new caller of `Key_SetBinding`.
+
+### A key a server owns
+
+#1281's comment says to skip a key the server owns; reading 4 of #1300 says that a clear takes one back. Traced
+through `Key_SetBinding`, `Key_ClearForPlayer` and `Key_WriteBindingLines`:
+
+| the key | listed | after the apply | why |
+|---|---|---|---|
+| the table names it | yes, also when the player's saved binding is the preset's already | the preset's command, the player's; `config.cfg` saves it | A press runs the server's text, so the key is not as the preset wants. Skipped, the player who chose WASD has a dead `w`, and after a server's `unbindall`, which marks every key the player had bound, the preset would do nothing at all. It is what the player's own `bind` does. |
+| not named, the player's saved binding is stale | yes | unbound, the player's; `config.cfg` drops the line | Skipped, `config.cfg` keeps the stale line and it is back at the next start. `Key_ClearForPlayer` would put the stale binding into effect, the opposite of the plan, so the clear is a player's `""`. |
+| not named, nothing stale saved | no | as before, the server's | What the server bound is not the player's to judge, `+forward` too. Here the skip holds. |
+
+So the skip is for the keys a preset has no business with, and for a writer that nobody asked (the autobind, FIX383,
+whose rule is unchanged). In each row the player's saved binding is lost only if the list shows it, and nothing the
+server wrote reaches `config.cfg`, since only the player's text is saved. Where the two texts of a change are equal,
+the server owned the key: `was.server` says so, for slice 3 to word.
+
+### Red, then green, of slice 2
+
+Red, on empty bodies: `make test TEST_ARGS=keypreset` gave `yq2test: 14 tests, 10 failed` and `make test
+TEST_ARGS=keybind` gave `yq2test: 27 tests, 2 failed`. Green: 16 and 27 tests, 0 failed, also with
+`ASAN=1 UBSAN=1`. Apple's toolchain has no leak checker, so `keypreset_frees_what_it_saves` compares the zone's
+bytes and blocks before and after.
+
+26 mutants of `keypreset.c` and `keybind.c`, each by one text replacement and with the object removed before each
+build (this `make` compares whole seconds and otherwise reuses the last mutant's object), are each killed by those
+two runs, and the unmutated control passes: each part of the listing rule, the scope, the `_ALT` and paddle
+exceptions, five of the 15 commands dropped, the three server-text checks, a second apply and a second undo, an old
+plan written, the save at the apply, the two frees, each slot of the restore, and the writer's rule.
+
+### What slice 2 does not show
+
+- `Key_WriteBindings` itself is in `cl_keyboard.c`, which the suite does not link: the tests read the lines of
+  `Key_WriteBindingLines`, which it calls for every bind line.
+- Nothing in the engine calls the three yet; the menu is slice 3. Restoring the controller's defaults replaces a
+  `+joyaltselector` on a button the table names (it is in the list), which leaves the `_ALT` layer bound and out of
+  reach until the player binds the selector again.
