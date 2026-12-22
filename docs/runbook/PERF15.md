@@ -52,7 +52,7 @@ three `runs-on:` lines and in `RUNS` of `tests/check-ci-map.sh` and `tests/check
 ## An even attempt proves less
 
 A check can leave a part out because of macOS 15 or its Xcode and still end ok, so a real defect can be red on attempt 1
-and green on attempt 2. Found in the text of the checks:
+and green on attempt 2:
 
 - **macOS 15:** `tests/check-upscale-vt.sh` (group `fast`) runs the fake cases of `tests/metal/upscale_vt_test.m`, and
   their mutants, on macOS 26 or later only. On macOS 15 it prints "the fake cases skipped: the backend needs macOS 26".
@@ -60,8 +60,9 @@ and green on attempt 2. Found in the text of the checks:
   nightly run, a first attempt. **The rule: a pull request that changes `src/client/cl_upscale_vt.m`,
   `tests/metal/upscale_vt_test.m` or `tests/check-upscale-vt.sh` needs a pass of `invariants_macos (fast)` on an odd
   attempt.** After a pass on an even one, re-run that job alone.
-- **No Metal compiler:** three checks then leave a build out. That the image has the compiler for Xcode 26.3 is not
-  shown yet; the log of the job shows it:
+- **No Metal compiler:** three checks then leave a build out. The image has the compiler for Xcode 26.3: in
+  run 51124942905, attempt 2, `fast` printed both of its texts of the last column. After a move to another Xcode, look for
+  them in the log again:
 
   | Check | Group | Left out | Built |
   | --- | --- | --- | --- |
@@ -91,7 +92,7 @@ constraints, jobs targeting macOS arm64 runners may experience longer queue time
 in it: in its run 51091851929 the job `fast2` was cancelled without a machine 10 times in a row, attempts 1 to 10, from
 15:10 to 18:53 UTC on 2026-12-22.
 
-Jobs that asked for `macos-15` on a throwaway branch in the same hours, all that had ended by 19:20 (UTC; a job with
+Jobs that asked for `macos-15` on a throwaway branch in the same hours, all that had ended by 19:33 (UTC; a job with
 no start had no machine and no step):
 
 | Run | Job | Xcode | Queued | Started | Ended |
@@ -104,16 +105,21 @@ no start had no machine and no step):
 | 51124942905 | `ios` | 26.3 | 17:38:59 | none | 18:07:05 cancelled |
 | 51124942905 | `fast2` | 26.3 | 17:38:59 | none | 18:18:02 cancelled |
 | 51124942905, attempt 2 | `ios` | 26.3 | 18:44:58 | 18:57:53 | 19:11:09 [passed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157932305245), with its mutants |
+| 51124942905, attempt 2 | `fast` | 26.3 | 18:44:58 | 19:07:55 | 19:32:04 [failed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157932305812): one check of 76, below |
 
-So `macos-15` was short of machines too: four of these eight jobs got none. The other four got one in hours when the
+So `macos-15` was short of machines too: four of these nine jobs got none. The other five got one in hours when the
 `fast2` of #1543 got none on `macos-latest`. These are too few jobs for a rate, and they do not show that one image is
 less busy than the other.
 
-## What is not shown
+## What is open or not shown
 
-- **Open: `fast` and `fast2` have not been shown to pass on `macos-15` with Xcode 26.3.** The first re-run that gets a
-  machine shows it; read its log for the texts of "An even attempt proves less". If one of them fails there for the
-  image's sake, attempt 3 asks `macos-latest` again, and that job goes back to `macos-latest` alone, with the reason here.
+- **Open: `fast` fails on `macos-15`, for the image's sake.** 75 of its 76 checks passed; `check-card-acceptance.sh` did
+  not. Five of its mutants are made with `sed` and an `i` command whose text ends the script with no newline. The `sed` of
+  macOS 15 then joins that text to the next line (the columns in the parser's errors fit), so the mutant is broken YAML and
+  is refused for another reason than the one asked for; on macOS 26 the check passes. Until that check is mended, or `fast`
+  asks for `macos-latest` alone, every even attempt of `fast` is red, and attempt 3 asks `macos-latest` again.
+- **Open: `fast2` has not been shown to pass on `macos-15` with Xcode 26.3.** The first re-run that gets a machine shows
+  it. If it fails there for the image's sake, it goes back to `macos-latest` alone, with the reason here.
 - That a re-run finds a machine. Both images can be short at once, as they were on 2026-12-22, and an idle image today
   says nothing about tomorrow.
 - A re-run of `macos.yml` itself on `macos-15`: the probes were a workflow of their own, with `DEVELOPER_DIR` set for
