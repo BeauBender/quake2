@@ -379,7 +379,7 @@ FS_CreatePathTryKept(const char *path, size_t *there)
 
 /*
  * FS_CreatePathTry for a path below the write directory that a console
- * argument names: condump, record and save, which a server's text runs too.
+ * argument names: condump and record, which a server's text runs too.
  * The one place of the rule (FIX264) that a directory which is not there
  * yet may not have a '.' in its name: it could stand where the engine looks
  * for a file, the game library for one. Every directory is looked at before
