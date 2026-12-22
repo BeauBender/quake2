@@ -91,6 +91,7 @@ root=${1:-.}
 #allow src/client/menu/optdisplay.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/optimize.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_fx_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
+#allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_gun_reader.h | the Metal renderer's rule for the view weapon in the ray-traced scene, so that the optimizer tries no r_rt_gunshadow the renderer ignores (FIX474)
 #allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_pres_table.h | the Metal renderer's table of what a presentation decides, so that the optimizer tries no setting the renderer overrides (FIX449)
 #allow src/client/menu/qmenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share

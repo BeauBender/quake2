@@ -1100,7 +1100,8 @@ if [ -n "$rtdir" ]; then
 fi
 seg 7.6 ", $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
-# RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c and common/mtl_rtm_math.h, held
+# RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
+# common/rm_gun_reader.h (the weapon in the scene, which the settings optimizer reads too, FIX474), held
 # to gl1's model colour (rm_pure.c) and to the G-buffer's split (rm_gbuf.c), with rm_rtshadow.c for the
 # weapon's view and rm_rt.c, which it needs
 rtm_tree() { # <dir>: the test, rm_rtmodel.c and the headers, laid out as the test includes them
@@ -1148,6 +1149,7 @@ if [ -n "$rtm" ]; then
 		rtm_tree "${tmp:?}/rtmm"
 		h=${tmp:?}/rtmm/src/client/refresh/metal/common/mtl_rtm_math.h
 		c=${tmp:?}/rtmm/src/client/refresh/metal/rm_rtmodel.c
+		g=${tmp:?}/rtmm/src/client/refresh/metal/common/rm_gun_reader.h
 		case $m in
 			shadedot-twice) sed 's/const float f = dot \* s \* 255.0f;/const float f = dot * dot * s * 255.0f;/' \
 				"$rm_dir/common/mtl_rtm_math.h" > "$h" ;;
@@ -1165,10 +1167,10 @@ if [ -n "$rtm" ]; then
 			weapon-nohack) sed 's/(((flags & RM_RF_DEPTHHACK) != 0) != ((flags & RM_RF_WEAPONMODEL) != 0))/((flags \& RM_RF_DEPTHHACK) \&\& !(flags \& RM_RF_WEAPONMODEL))/' \
 				"$rm_dir/rm_rtmodel.c" > "$c" ;;
 			tag-unflagged) sed 's/ || (rm_rtm_flags(flags) == 0u))$/)/' "$rm_dir/rm_rtmodel.c" > "$c" ;;
-			wants-refused) sed 's/return device \&\& !refused \&\& /return device \&\& (refused >= 0) \&\& /' "$rm_dir/rm_rtmodel.c" > "$c" ;;
+			wants-refused) sed 's/return device \&\& !refused \&\& /return device \&\& (refused >= 0) \&\& /' "$rm_dir/common/rm_gun_reader.h" > "$g" ;;
 			tag-grey) sed 's/v\[i\].color\[3\] = mtl_rtm_tag(c, f).a;/v[i].color[0] = v[i].color[1] = v[i].color[2] = 128 \/ 255.0f; v[i].color[3] = mtl_rtm_tag(c, f).a;/' \
 				"$rm_dir/rm_rtmodel.c" > "$c" ;;
-			gunshadow-kept) sed 's/return gunshadow && !models;/return gunshadow \&\& (models >= 0);/' "$rm_dir/rm_rtmodel.c" > "$c" ;;
+			gunshadow-kept) sed 's/return gunshadow && !models;/return gunshadow \&\& (models >= 0);/' "$rm_dir/common/rm_gun_reader.h" > "$g" ;;
 			weapon-flag) sed 's/p->weapon = (unsigned)rm_rtm_weapon_view(/p->weapon = 1u | (unsigned)rm_rtm_weapon_view(/' \
 				"$rm_dir/rm_rtmodel.c" > "$c" ;;
 			wall-alias) sed 's/return !alias && (mat != MTL_GB_MAT_WATER)/return (alias >= 0) \&\& (mat != MTL_GB_MAT_WATER)/' "$rm_dir/common/mtl_rtm_math.h" > "$h" ;;
@@ -1181,7 +1183,8 @@ if [ -n "$rtm" ]; then
 		esac
 		r=0
 		rtm_run "${tmp:?}/rtmm" || r=$?
-		if cmp -s "$rm_dir/common/mtl_rtm_math.h" "$h" && cmp -s "$rm_dir/rm_rtmodel.c" "$c"; then
+		if cmp -s "$rm_dir/common/mtl_rtm_math.h" "$h" && cmp -s "$rm_dir/rm_rtmodel.c" "$c" &&
+			cmp -s "$rm_dir/common/rm_gun_reader.h" "$g"; then
 			bad "the model-light mutant ($m) changed nothing"
 		elif [ "$r" -eq 1 ]; then
 			cat "${tmp:?}/cc.out"
