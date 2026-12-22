@@ -290,7 +290,15 @@ if [ "$fails" -eq 0 ]; then
 	for c in job-skipped job-cancelled job-failed job-waits job-renamed job-missing job-added job-twice no-codeql; do
 		mutant "$c" '	[ "$got" != "$jobs" ] || return 0' '	return 0'
 	done
-	mutant job-skipped ': \(.conclusion)"' ': \(if .name | startswith("inv") then "success" else .conclusion end)"'
+	mutant job-skipped ': \(.conclusion)' ': \(if .name | startswith("inv") then "success" else .conclusion end)'
+	# FIX498: any image taken for the right one, another job held to it too,
+	# no label taken for the right one, and no word on what to do
+	mutant fast-image ' on \(.labels)' ' on [\"macos-latest\"]'
+	mutant fast-carried ' on \(.labels)' ' on [\"macos-latest\"]'
+	mutant attempt-2-image '"invariants_macos (fast)" then' '"invariants_macos (fast)" or .labels == ["macos-15"] then'
+	mutant fast-no-label '\(.labels)' '\(.labels // ["macos-latest"])'
+	mutant fast-empty-label '\(.labels)' '\(if .labels == [] then ["macos-latest"] else .labels end)'
+	mutant fast-image "*'got invariants_macos (fast): success on '*)" '-)'
 	mutant job-name-line ' | gsub("[\t\n\r]"; "?")' ''
 	mutant job-name-tab '"[\t\n\r]"' '"[\n\r]"'
 	mutant job-added '[ "$got" != "$jobs" ]' '[ -n "$(comm -13 <(echo "$got") <(echo "$jobs"))" ]'

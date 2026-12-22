@@ -12,7 +12,11 @@
 # it). A job that was skipped, cancelled, renamed, dropped or added makes the
 # run partial. Of a run with more than one attempt GitHub gives the latest
 # result of every job, all on the one commit, so a job that passed when it
-# was run again has passed. Runs on a push or a pull request never count.
+# was run again has passed. But invariants_macos (fast) must have passed on
+# macos-latest: on the image that an even attempt asks for, a part of its
+# checks is left out (FIX498, docs/runbook/PERF15.md). The label of the job
+# says which image it was, on any attempt; an answer without it is refused.
+# Runs on a push or a pull request never count.
 #
 # Everything else is refused, with exit 1 and a line that says why, a lookup
 # that fails or is cut off included, and a second line names the newest
@@ -40,14 +44,15 @@ create=0
 [ $# -eq 2 ] || { echo "usage: scripts/release-tag.sh [--create] TAG SHA" >&2; exit 2; }
 tag=$1 sha=$2
 
-# the jobs of a full nightly run, in this order (LC_ALL=C)
+# the jobs of a full nightly run, in this order (LC_ALL=C), and the label of
+# the runner of the one whose image counts
 jobs='build_macos_aarch64 (macos): success
 codeql (actions, none, ubuntu-latest): success
 codeql (c-cpp, manual, macos-latest): success
 full_suite_passed: skipped
 gated: skipped
 harness_select: success
-invariants_macos (fast): success
+invariants_macos (fast): success on ["macos-latest"]
 invariants_macos (fast2): success
 invariants_macos (harness): success
 invariants_macos (ios): success
@@ -65,16 +70,17 @@ api()
 }
 
 # full RUN SHA: whether RUN had every job of $jobs with its result; else $why.
-# A name is one line, whatever is in it.
+# A name is one line, whatever is in it, and so are the labels, as JSON.
 full()
 {
 	local got
 	unread=1 why="the jobs of nightly run $1 cannot be read"
-	got=$(api "runs/$1/jobs?per_page=100" 'if .total_count == (.jobs | length) then [.jobs[] | "\(.name | gsub("[\t\n\r]"; "?")): \(.conclusion)"] | sort[] else error("cut off") end') || return 1
+	got=$(api "runs/$1/jobs?per_page=100" 'if .total_count == (.jobs | length) then [.jobs[] | "\(.name | gsub("[\t\n\r]"; "?")): \(.conclusion)\(if .name == "invariants_macos (fast)" then " on \(.labels)" else "" end)"] | sort[] else error("cut off") end') || return 1
 	unread=0
 	[ "$got" != "$jobs" ] || return 0
 	got=$(comm -3 <(echo "$got") <(echo "$jobs") | sed "s/^[^$tab]/got &/; s/^$tab/wanted /" | paste -sd ';' -)
 	why="nightly run $1 on $2 is not a full pass: ${got//;/; }"
+	case $got in *'got invariants_macos (fast): success on '*) why="$why; another image leaves a part of that job out: run it again, an odd attempt asks for macos-latest" ;; esac
 	return 1
 }
 

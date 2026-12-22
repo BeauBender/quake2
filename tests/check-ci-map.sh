@@ -45,7 +45,9 @@
 #     the if: below; full_suite_passed has the needs: and the if: below
 #     and the step name that ci-same-tree.sh reads;
 #     codeql runs on the schedule alone (TASK356), its C analysis on
-#     macos-latest at every attempt. PERF15: every other macOS job of
+#     macos-latest at every attempt (FIX498: its runs-on: is the runner of
+#     its matrix, which is include: alone, actions on ubuntu-latest and
+#     c-cpp on macos-latest). PERF15: every other macOS job of
 #     macos.yml has the one runs-on: below, macos-latest on an odd attempt
 #     and macos-15 on an even one, so no other image and no larger or paid
 #     runner; and the step after its checkout is the Xcode step below, with
@@ -611,7 +613,10 @@ end
 macs = jobs.select { |_, j| !map(j)["runs-on"].to_s.start_with?("ubuntu-") }.keys
 err(mac + ": a job runs on macOS with no if: held here: " + macs.join(", ")) unless macs.sort == %w[build_macos_aarch64 codeql invariants_macos invariants_macos_harness]
 err(mac + ": codeql: it runs on something else than the schedule") unless map(jobs["codeql"])["if"] == "github.event_name == \x27schedule\x27"
-err(mac + ": codeql: its runners are not ubuntu-latest and macos-latest") unless map(map(map(jobs["codeql"])["strategy"])["matrix"])["include"].to_a.map { |x| map(x)["runner"] } == %w[ubuntu-latest macos-latest]
+# the runner of codeql: the row names it, and nothing else does (FIX498)
+cq = map(map(map(jobs["codeql"])["strategy"])["matrix"])
+err(mac + ": codeql: its runs-on: is not ${{ matrix.runner }}") unless map(jobs["codeql"])["runs-on"] == "${{ matrix.runner }}"
+err(mac + ": codeql: its matrix is not include: alone, with actions on ubuntu-latest and c-cpp on macos-latest") unless cq.keys == ["include"] && cq["include"].is_a?(Array) && cq["include"].map { |x| map(x).values_at("language", "runner") } == [%w[actions ubuntu-latest], %w[c-cpp macos-latest]]
 # the image of a macOS job of the suite, by the attempt, and its Xcode (PERF15)
 RUNS = "${{ (" + %w[2 4 6 8 0].map { |d| "endsWith(github.run_attempt, \x27" + d + "\x27)" }.join(" || ") + ") && \x27macos-15\x27 || \x27macos-latest\x27 }}"
 XCODE = { "name" => "Xcode", "run" => "sh .github/scripts/macos-xcode.sh" }
@@ -2090,18 +2095,18 @@ refused image-third static "invariants_macos_harness: its runs-on: is not"
 jobmut build_macos_aarch64 "s/'macos-latest'/'macos-latest-xlarge'/"
 refused image-larger static "build_macos_aarch64: its runs-on: is not"
 jobmut codeql 's/runner: macos-latest/runner: macos-latest-xlarge/'
-refused image-codeql static "codeql: its runners are not"
+refused image-codeql static "codeql: its matrix is not"
 # FIX498: the runner of codeql by another way than a row: the runs-on: line,
 # an axis beside include:, and the two languages swapped
 for x in macos-latest-xlarge '[self-hosted, macOS]'; do
 	jobmut codeql "s/^    runs-on: .*/    runs-on: $x/"
-	refused "codeql-runs-on:$x" static "codeql: its runners are not"
+	refused "codeql-runs-on:$x" static "codeql: its runs-on: is not"
 done
 jobmut codeql 's/^      matrix:$/&\
         runner: [macos-latest-xlarge]/'
-refused codeql-axis static "codeql: its runners are not"
+refused codeql-axis static "codeql: its matrix is not"
 jobmut codeql 's/language: actions/language: C/;s/language: c-cpp/language: actions/;s/language: C$/language: c-cpp/'
-refused codeql-swapped static "codeql: its runners are not"
+refused codeql-swapped static "codeql: its matrix is not"
 jobmut build_macos_aarch64 's/^    - name: Xcode$/    - run: make -j3\
 &/'
 refused xcode-after-build static "build_macos_aarch64: its first two steps are not"
