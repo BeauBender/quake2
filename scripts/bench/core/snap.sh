@@ -93,8 +93,8 @@ bench_snap_system() {
 		_sy_v=$(pmset -g therm 2> /dev/null) || _sy_v=
 		for _sy_k in thermal performance; do
 			_sy_w=$(printf '%s\n' "$_sy_v" | awk -v k="$_sy_k" '
-				tolower($0) ~ "no " k " warning level" { print "none"; exit }
-				tolower($0) ~ k " warning level" { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.?$/) { sub(/\.$/, "", $i); print $i; exit } }')
+				tolower($0) ~ "no " k " warning level" && !n { print "none"; n = 1 }
+				tolower($0) ~ k " warning level" && !n { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.?$/) { sub(/\.$/, "", $i); print $i; n = 1; break } }')
 			[ "$_sy_k" = thermal ] || _sy_k=perf
 			printf '%s=%s\n' "$_sy_k" "${_sy_w:-unknown}"
 		done
