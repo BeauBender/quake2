@@ -56,7 +56,7 @@ static qboolean video_real;
 static cvar_t metal = { .name = "vid_renderer", .string = "metal" };
 cvar_t *vid_renderer = &metal, *vid_fullscreen = &cvar;
 char vid_loaded_renderer[32] = "metal";
-static struct { char name[32], value[32]; } video_set[4];	/* what its items wrote (TASK335) */
+static struct { char name[32], value[32]; } video_set[16];	/* what its items wrote (TASK335) */
 static int num_video_set, restarts;
 void VID_Restart_f(void) { restarts++; }
 static qboolean box_drawn;	/* whether a message box is drawn */
@@ -115,6 +115,7 @@ Cvar_VariableValue(const char *n)
 {
 	return !strcmp(n, "sensitivity") ? speed : (float)atof(Cvar_VariableString(n));
 }
+static void VideoSet(const char *n, const char *v);
 static int set_calls; /* how often a value was set, and the last one */
 static char set_name[64];
 static float set_value;
@@ -124,13 +125,20 @@ Cvar_SetValue(const char *n, float v)
 	set_calls++;
 	snprintf(set_name, sizeof(set_name), "%s", n);
 	set_value = v;
+	VideoSet(n, va("%g", v));
+	speed = !strcmp(n, "sensitivity") ? v : speed;
+}
+static void
+VideoSet(const char *n, const char *v)
+{
 	if (video_real && num_video_set < (int)ARRLEN(video_set))
 	{
 		snprintf(video_set[num_video_set].name, sizeof(video_set[0].name), "%s", n);
-		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%g", v);
+		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%s", v);
 	}
-	speed = !strcmp(n, "sensitivity") ? v : speed;
 }
+void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
+void Cvar_PutBack(const char *n, const char *v, qboolean servers) { (void)servers; VideoSet(n, v); }
 static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
@@ -1676,6 +1684,99 @@ test_video_left(void)
 	num_video_set = 0;
 }
 
+/*
+ * TASK335 slice E: the question after "apply", with the real pages: only its
+ * "yes" keeps the mode, by key, pad and finger, and every way out of it, the
+ * end of its time too, brings the old one back with one more restart.
+ */
+enum { ASK_YES_KEY = NWAYS, ASK_YES_PAD, ASK_YES_TAP, ASK_NO_KEY, ASK_NO_TAP, ASK_MISS, ASK_TIME, ASK_BOX, ASK_NWAYS };
+
+static void
+test_video_question(void)
+{
+	OnGlass(&glasses[0]);
+
+	for (int way = 0; way < ASK_NWAYS; way++)
+	{
+		const int before = failed;
+		const qboolean yes = (way == ASK_YES_KEY || way == ASK_YES_PAD || way == ASK_YES_TAP);
+		const menuframework_s *video, *ask;
+		float x, y, tried;
+
+		num_video_set = 0;
+		M_Menu_Main_f();
+		OpenVideoPage((const char *const[]){ NULL });
+		video = M_GetActiveMenu();
+		Cvar_SetByPlayer("r_mode", "6");
+		VID_MenuRestarted();
+		Video_Open();	/* closes it */
+		Video_Open();
+		restarts = 0;
+		Slide("video mode", K_RIGHTARROW);
+		CHECK(Cvar_VariableValue("r_mode") == 6);
+		Slide("apply", K_ENTER);
+		tried = Cvar_VariableValue("r_mode");
+		CHECK(tried != 6 && restarts == 1 && M_GetActiveMenu() == video);
+		VID_MenuInit();
+		VID_MenuRestarted();
+		ask = M_GetActiveMenu();
+		CHECK(ask && ask != video && m_menudepth == 3);
+		VID_MenuTick();
+		drawn[0] = '\0';
+		box_drawn = true;
+		M_Draw();
+		box_drawn = false;
+		for (char *c = drawn; *c; c++)
+		{
+			*c &= 0x7f;	/* the box's letters are the other font's */
+		}
+		CHECK(strstr(drawn, "15 s") && strstr(drawn, "yes, keep it"));
+		cls.realtime += 14999;
+		VID_MenuTick();
+		M_Draw();
+		CHECK(M_GetActiveMenu() == ask && restarts == 1);
+
+		switch (way)
+		{
+			case ASK_YES_KEY: M_Keydown(K_DOWNARROW); M_Keydown(K_ENTER); break;
+			case ASK_YES_PAD: M_Keydown(K_DPAD_DOWN); M_Keydown(K_BTN_SOUTH); break;
+			case ASK_YES_TAP: CHECK(TapItem(ask, ItemNamed("yes, keep it"))); break;
+			case ASK_NO_KEY: M_Keydown(K_ENTER); break;	/* where the cursor is */
+			case ASK_NO_TAP: CHECK(TapItem(ask, ItemNamed("no, go back"))); break;
+			case ASK_MISS:	/* beside the items: no answer */
+				ItemAt(ask, 0, &x, &y);
+				FingerDown(1, x, y - 60 * SCALE);
+				FingerUp(1);
+				CHECK(M_GetActiveMenu() == ask && restarts == 1);
+				M_Keydown(K_ESCAPE);
+				break;
+			case ASK_BOX:	/* a page and a message over it, as a line may open them, take none of the time */
+				M_Menu_Keys_f();
+				M_ShowMessage("a message");
+				/* fall through */
+			case ASK_TIME: cls.realtime++; VID_MenuTick(); break;
+			default: LeaveBy(way); break;
+		}
+		CHECK(Cvar_VariableValue("r_mode") == (yes ? tried : 6));
+		CHECK(restarts == (yes ? 1 : 2));
+		CHECK(M_GetActiveMenu() == ((way == BY_FORCE) ? NULL : (way == BY_MAIN) ? &s_main : video));
+		VID_MenuInit();
+		VID_MenuRestarted();
+		cls.realtime += 60000;
+		VID_MenuTick();
+		CHECK(M_GetActiveMenu() != ask && restarts == (yes ? 1 : 2));
+		M_ForceMenuOff();
+		CHECK(Cvar_VariableValue("r_mode") == (yes ? tried : 6));
+
+		if (failed != before)
+		{
+			printf("on: way out %d\n", way);
+		}
+	}
+	video_real = false;
+	num_video_set = 0;
+}
+
 /* the main menu under the video page: laid out for the scale of now, and it shows the message of a page that was left */
 static void
 test_main_menu_under_video(void)
@@ -1799,6 +1900,7 @@ test_taps(void)
 	test_tap_scale_changed();
 	test_tap_two_fingers();
 	test_video_left();
+	test_video_question();
 	test_main_menu_under_video();
 	viddef = was;
 
