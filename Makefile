@@ -2176,6 +2176,11 @@ $(TESTDIR)/tests/unit/test_cl_cinsize.o: src/client/cl_cin.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 
+# test_cbuf_lines.c includes cl_keyboard.c whole; its variables are the
+# ones of the client stubs, as above
+$(TESTDIR)/tests/unit/test_cbuf_lines.o: src/client/cl_keyboard.c
+$(TESTDIR)/tests/unit/test_cbuf_lines.o: TEST_CFLAGS += -fcommon
+
 # test_savegame.c loads the stock game module, the one that ships
 TEST_GAME = $(BINDIR)/baseq2/game.$(if $(filter Darwin,$(YQ2_OSTYPE)),dylib,so)
 $(TESTDIR)/tests/unit/test_savegame.o: TEST_CFLAGS += -DTEST_GAME='"$(TEST_GAME)"'
