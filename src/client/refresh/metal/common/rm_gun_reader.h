@@ -41,7 +41,7 @@
  * RT-primary (pres, RM_PRES_*), r_rt_direct reads not 0 (the mode's
  * overlay reads it 1), the device has ray tracing, and r_fullbright is 0.
  * A value that is not finite counts as 0 for r_rt_direct and as set for
- * r_fullbright, as rm_surf.c reads it.
+ * r_fullbright, the rule of rm_surf.c.
  */
 static inline int
 rm_rtdir_on(int pres, float direct, int device_rt, float fullbright)
@@ -51,7 +51,7 @@ rm_rtdir_on(int pres, float direct, int device_rt, float fullbright)
 		return 0;
 	}
 
-	/* r_fullbright draws the world without its light: any value but 0, NaN among them, as rm_surf.c reads it */
+	/* r_fullbright draws the world without its light: any value but 0, NaN among them, the rule of rm_surf.c */
 	return (fullbright != 0) ? 0 : 1;
 }
 
