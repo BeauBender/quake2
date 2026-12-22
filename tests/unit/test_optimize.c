@@ -672,6 +672,31 @@ TEST(optimize_time_cap_without_frames)
 	Restore();
 }
 
+/* the player's timedemo waits for the end of the run, and each line that sets one not in force says so (FIX483) */
+TEST(optimize_timedemo_line_is_answered)
+{
+	static const char *const lines[] = {"timedemo 0", "set timedemo 0", "set timedemo 0 a", "reset timedemo",
+		"toggle timedemo", "timedemo 1", "timedemo 2", "timedemo 2"};
+
+	Fresh();   /* timedemo 0, the default: the first five change no value */
+	Cmd_ExecuteString("optimize run");
+	for (int i = 0; i < (int)ARRLEN(lines); i++)
+	{
+		t_console_reset();
+		Cmd_ExecuteString(lines[i]);
+		if (!strstr(t_console(), "timedemo is in use") != !strcmp(lines[i], "timedemo 1"))
+		{
+			t_fail(__FILE__, __LINE__, "%s, in a run, prints: \"%s\"", lines[i], t_console());
+		}
+	}
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 1);
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+	Cmd_ExecuteString("optimize cancel");
+	T_EQ_STR(Cvar_VariableString("timedemo"), "2");
+	Restore();
+}
+
 /* timedemo reset while a run is on (CL_FixCvarCheats in multiplayer, or the demo's text): the run fails */
 TEST(optimize_timedemo_reset_fails)
 {
