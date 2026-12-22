@@ -7,8 +7,14 @@ original clients (Vanilla Quake II) commands are still in place.
 client console commands, and a demo holds such text too. The client runs
 them, but for a few that only the player may give: [import_md5](#import_md5),
 [optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
-[upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures)
-and, in a test build, the `script` of [in_probe](#in_probe). Nor may that
+[upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures),
+the `save` of `rt_preset` and, in a test build, [in_probe](#in_probe). Five
+more end or replace a game or a savegame of yours: `demomap`, `gamemap`,
+`load`, `map` and `save`. Only the game that runs on your own computer may
+give those, as a mod does for a level change, and so may an `rcon` command to
+it; the text of a server you joined and of a demo may not. Such a server
+changes the level and reconnects you with commands that it still may give
+(`changing`, `reconnect`, `precache`). Nor may that
 text set the cvars `gl3_libgl`, `logfile`, `log_stats`, `nextdemo`,
 `nextserver`, `rcon_address`, `rcon_password`, `s_sdldriver` and
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a
@@ -16,7 +22,8 @@ server's that would hold it is discarded. The refusal is one line in the
 console, and nothing changes. When a player-only command, or a line with the
 password, is refused because of a `$` value in the line, a second line names
 that cvar. An alias, a key or a cvar's value that a server
-wrote counts as the server's text when the player uses it, the name of the game
+wrote counts as that server's text when the player uses it, in a later game of
+their own too, the name of the game
 directory (`game`, `gamedir`) included; the
 player's own console, keys, aliases, config files and menus are not refused in
 this way (`import_md5` and `upscale_textures` have further limits, given there).
@@ -288,7 +295,7 @@ of those a server may run with what each of them does, is in
   comment with the engine version and the date; a setting the renderer
   has not registered, or whose value a server wrote or holds a quote or one
   of `;`, `|` and `=`, gets no line. Its first word: save writes the
-  current values, load sets them from the file (only those settings;
+  current values ([not from a server's text](#server-text)), load sets them from the file (only those settings;
   any other line, and an empty value, is passed over) and prints each one it changed, ab
   makes the preset the B side of `rt_ab` without writing any setting (one that
   the preset has no line for keeps its current value there, or its default if a
@@ -308,7 +315,8 @@ of those a server may run with what each of them does, is in
   change itself is made in a pull request.
 
 * **save <name>**: Saves the single-player game as `save/<name>` in the
-  write directory.
+  write directory. Like `load`, `map`, `gamemap` and `demomap` it is refused
+  in the text of [another server or a demo](#server-text).
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.

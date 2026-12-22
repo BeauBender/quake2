@@ -1647,7 +1647,7 @@ TEST(sv_own_text_still_plays_and_saves)
 	t273_run(t455_own_child, NULL, out, sizeof(out));
 }
 
-/* The state says whose text comes in, a value keeps the owner that may do
+/* The state says whose text comes in, the game's ends with it, a value keeps the owner that may do
    less while one waits latched, and what the module writes into a cvar is
    its game's: a level change of a mod's that goes through one works. */
 static void
@@ -1675,6 +1675,12 @@ t455_owner_child(void *arg)
 	t455_frame();
 	T_EQ_INT(Cvar_ServerWrote("t455l"), TEXT_SERVER); /* 2, and 3 waits */
 	T_EQ_INT(Cvar_ServerWrote("t455n"), TEXT_GAME);
+
+	/* it ends with the game, as any server's text does */
+	t455_sent("set t455d 1\n");
+	Cbuf_DropServerText();
+	t455_frame();
+	T_EQ_STR(Cvar_VariableString("t455d"), "");
 
 	t454_gi.cvar_set("t455m", "");
 	t454_gi.cvar_set("t455m", "gamemap \"*t455c.pcx\"");
