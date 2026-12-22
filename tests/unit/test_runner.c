@@ -85,3 +85,20 @@ TEST(runner_binary_dir_is_its_own)
 {
 	T_CHECK(!strncmp(Sys_GetBinaryDir(), t_tmpdir(), strlen(t_tmpdir())));
 }
+
+/* The other tests get the stand-in above, so this one asks the real
+   function: the running binary is in the directory it returns. */
+TEST(runner_real_binary_dir_holds_the_binary)
+{
+	const char *own = sys_test_binary_dir;
+	char path[MAX_OSPATH];
+	FILE *f;
+
+	sys_test_binary_dir = NULL;
+	snprintf(path, sizeof(path), "%syq2test", Sys_GetBinaryDir());
+	sys_test_binary_dir = own;
+	f = fopen(path, "rb");
+	T_REQUIRE(f != NULL);
+	T_CHECK(fgetc(f) != EOF); /* the stand-in is empty */
+	fclose(f);
+}
