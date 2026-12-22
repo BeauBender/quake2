@@ -452,3 +452,25 @@ TEST(cbuf_error_drop_teardown_text_is_player)
 {
 	ns_run(error_teardown_child, NULL);
 }
+
+/* A new level counts its frames from 0 again, and a line of the game that
+   was refused in the old level, and never finished, refuses nothing in it
+   (FIX274). Mutant: SV_GameAddCommandString keeps the frame in a static
+   variable instead of sv. */
+static void
+t274_newlevel_child(void *arg)
+{
+	ns_setup();
+	sv.framenum = 5;
+	SV_GameAddCommandString("t_ns_player \"");
+	SV_Map(false, "t_ns.cin", false, false);
+	sv.framenum = 5;
+	SV_GameAddCommandString("t_ns_player\n");
+	Cbuf_Execute();
+	T_EQ_INT(player_runs, 1);
+}
+
+TEST(sv_game_refused_line_ends_with_its_level)
+{
+	ns_run(t274_newlevel_child, NULL);
+}

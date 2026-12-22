@@ -244,7 +244,7 @@ case $login in
 			unset $(git rev-parse --local-env-vars)
 			GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 HOME=$tmp XDG_CONFIG_HOME=$tmp/noxdg
 			export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM HOME XDG_CONFIG_HOME
-			git init -q --template= "$ofx" &&
+			git init -q --template= "$ofx" && git -C "$ofx" config maintenance.auto false &&
 				mkdir -p "$ofx/tests" &&
 				cp tests/check-no-local-identity.sh "$ofx/tests/" &&
 				printf '%s\n' "$login" > "$ofx/README.md" &&

@@ -233,6 +233,7 @@ Deferred on purpose:
   required server-side is not decided yet; GitHub sometimes cancels the
   macOS job for lack of a runner, and a required check that never reports
   blocks the merge.
+  Before the committed ruleset is applied, read [record 0018](../decisions/0018-ci-once-per-change.md), "How each required context reports".
 - Going private: not possible for a fork ("You cannot change the visibility
   of a fork by itself").
 

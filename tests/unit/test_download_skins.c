@@ -115,6 +115,9 @@ dls_level(const char *dir)
 		precache_model = NULL;
 	}
 
+	/* nor the names it asked for, which dls_blocks would count */
+	CL_StartPrecache();
+
 	Q_strlcpy(dls_dir, dir, sizeof(dls_dir));
 	dls_model(1, DLS_HEADER);
 	dls_name(0, "models/fix265/next.pcx");
@@ -228,6 +231,7 @@ dls_asks(int len, const char *what)
 	dls_precache();
 	dls_play();
 	T_EQ_STR(dls_log, va("%s%s", what, DLS_NEXT));
+	CL_StartPrecache(); /* frees the names asked for, for dls_blocks */
 }
 
 TEST(download_skins_valid)
@@ -447,7 +451,7 @@ TEST(download_skins_model_freed)
 	dls_write("m", DLS_HEADER + 2 * MAX_SKINNAME);
 	dls_precache();
 	T_EQ_STR(dls_request(), "download models/fix265/c.pcx");
-	T_EQ_INT(dls_blocks(), blocks + 1);
+	T_EQ_INT(dls_blocks(), blocks + 2); /* the model, and the name asked for */
 	CL_StartPrecache();
 	T_CHECK(precache_model == NULL);
 	T_EQ_INT(dls_blocks(), blocks);

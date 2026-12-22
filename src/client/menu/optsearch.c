@@ -29,6 +29,9 @@
  * the same candidates. Every loop is bounded by the ladders' lengths and
  * the round cap.
  *
+ * A setting that the presentation in force decides is never a step, nor
+ * set by a candidate (FIX449): the renderer would run its own value.
+ *
  * =======================================================================
  */
 
@@ -39,10 +42,18 @@
 #include <string.h>
 
 #include "header/optsearch.h"
+#include "header/vidrules.h"
 #include "../refresh/metal/common/rm_fx_reader.h"
+#include "../refresh/metal/common/rm_pres_table.h"
+
+_Static_assert(OPT_PRES_STOCK == RM_PRES_STOCK && OPT_PRES_ENHANCED == RM_PRES_ENHANCED &&
+	OPT_PRES_RETRO == RM_PRES_RETRO && OPT_PRES_RTPRIMARY == RM_PRES_RTPRIMARY,
+	"the search's presentations are the table's");
 
 #define OPT_MAXFRAMES 8192
 #define OPT_BAND 0.03f   /* the noise band, a fraction of the target (plan, section 4.6) */
+#define OPT_SMALLEST 0.34f   /* the resolution ladder's last step */
+#define OPT_BYPRES "set by the presentation"
 
 static const char *const opt_words[OPT_NPRI] = {
 	"resolution", "rt", "hdr", "upscale", "denoise", "presentation"
@@ -295,6 +306,67 @@ Step(optsearch_t *s, int p, int cv, float v)
 	s->nsteps[p]++;
 }
 
+/*
+ * FIX449: 1 when the presentation decides cvar cv, with the value it reads it as in *v (when not NULL): a row of the
+ * renderer's own table (common/rm_pres_table.h). A presentation that traces rays decides nothing on a device that
+ * cannot: the renderer draws Stock there (rm_pres_decide).
+ */
+static int
+Decided(const optinput_t *in, int cv, float *v)
+{
+	return (in->rt_available || !rm_pres_needs_rt(in->presentation)) && rm_pres_row(in->presentation, opt_cvars[cv], v);
+}
+
+/*
+ * FIX449: the scaler the presentation runs in a view of this scale, whatever r_metalfx is; -1 where r_metalfx counts.
+ * Ray traced's row holds only for a view smaller than the output, and never without the temporal scaler: the menu's
+ * copy of the renderer's rule (rm_pres_fx) says which.
+ */
+static int
+ScalerDecided(const optinput_t *in, float scale)
+{
+	float v;
+	int fx;
+
+	if (in->presentation == OPT_PRES_RTPRIMARY)
+	{
+		const int d = VidRules_MetalFXDecided("metal", in->rt_available, OPT_PRES_RTPRIMARY, in->metalfx_modes, scale,
+			0, NULL);
+
+		if (d <= 0)
+		{
+			return d;
+		}
+	}
+	if (!Decided(in, OPT_CV_METALFX, &v))
+	{
+		return -1;
+	}
+	/* a scaler that the device lacks runs as the next below it that it has (rm_fx_supported) */
+	for (fx = rm_fx_read(v); fx > 0 && !VidRules_ScalerModeAvailable(in->metalfx_modes, fx); fx--)
+	{
+	}
+	return fx;
+}
+
+/*
+ * FIX449: ScalerDecided at the size that resolution draws the view at. With no step of resolution, upscale and denoise
+ * have steps only where r_metalfx counts (OptSearch_Init), so -1.
+ */
+static int
+ScalerDecidedAt(const optsearch_t *s, const int pos[OPT_NPRI])
+{
+	return s->nsteps[OPT_RESOLUTION] ?
+		ScalerDecided(&s->in, s->steps[OPT_RESOLUTION][pos[OPT_RESOLUTION]][OPT_CV_SCALE]) : -1;
+}
+
+/* FIX449: 1 when no step of priority p changes the picture at pos, since the presentation decides the scaler there */
+static int
+Idle(const optsearch_t *s, int p, const int pos[OPT_NPRI])
+{
+	return s->nsteps[p] && (p == OPT_UPSCALE || p == OPT_DENOISE) && (ScalerDecidedAt(s, pos) >= 0);
+}
+
 /* the rt ladder: the top, the cost settings dearest first, then the switches the presentation leaves, dearest first */
 static void
 BuildRT(optsearch_t *s)
@@ -305,14 +377,9 @@ BuildRT(optsearch_t *s)
 	const int hint_of[4] = { 2, 3, 1, 0 };   /* hint_ms index of order[i] at start */
 	float cost[4];
 
-	if (s->in.presentation == OPT_PRES_ENHANCED)
+	for (int cv = OPT_CV_SHADOWS; cv <= OPT_CV_GUNSHADOW; cv++)
 	{
-		fixed[OPT_CV_SHADOWS] = fixed[OPT_CV_SUN] = fixed[OPT_CV_AO] = fixed[OPT_CV_WATER] = 1;
-	}
-	else if (s->in.presentation == OPT_PRES_RTPRIMARY)
-	{
-		fixed[OPT_CV_SHADOWS] = fixed[OPT_CV_SUN] = fixed[OPT_CV_AO] = 0;
-		fixed[OPT_CV_WATER] = 1;
+		Decided(&s->in, cv, &fixed[cv]);
 	}
 
 	/* the top: position 0 */
@@ -325,16 +392,14 @@ BuildRT(optsearch_t *s)
 			s->stepset[OPT_RT][cv] = 1;
 		}
 	}
-	if (fixed[OPT_CV_WATER] != 0)
+	for (int cv = OPT_CV_AO_RAYS; cv <= OPT_CV_WATER_HITS; cv++)
 	{
-		s->steps[OPT_RT][0][OPT_CV_WATER_HITS] = 1;
-		s->stepset[OPT_RT][OPT_CV_WATER_HITS] = 1;
-	}
-	if (fixed[OPT_CV_AO] != 0)
-	{
-		s->steps[OPT_RT][0][OPT_CV_AO_RAYS] = 2;
-		s->steps[OPT_RT][0][OPT_CV_AO_SCALE] = 1;
-		s->stepset[OPT_RT][OPT_CV_AO_RAYS] = s->stepset[OPT_RT][OPT_CV_AO_SCALE] = 1;
+		/* a cost setting of an effect that the presentation turns off turns nothing */
+		if (fixed[(cv == OPT_CV_WATER_HITS) ? OPT_CV_WATER : OPT_CV_AO] != 0 && !Decided(&s->in, cv, NULL))
+		{
+			s->steps[OPT_RT][0][cv] = (cv == OPT_CV_AO_RAYS) ? 2 : 1;
+			s->stepset[OPT_RT][cv] = 1;
+		}
 	}
 	snprintf(s->stepname[OPT_RT][0], sizeof(s->stepname[OPT_RT][0]), "rt at its top");
 
@@ -345,6 +410,9 @@ BuildRT(optsearch_t *s)
 	if (s->stepset[OPT_RT][OPT_CV_AO_RAYS])
 	{
 		Step(s, OPT_RT, OPT_CV_AO_RAYS, 1);
+	}
+	if (s->stepset[OPT_RT][OPT_CV_AO_SCALE])
+	{
 		Step(s, OPT_RT, OPT_CV_AO_SCALE, 0.5f);
 		Step(s, OPT_RT, OPT_CV_AO_SCALE, 0.33f);
 	}
@@ -375,11 +443,21 @@ BuildRT(optsearch_t *s)
 		}
 	}
 	/* no r_rt_stats line of its own, so no hint can place it: last */
-	Step(s, OPT_RT, OPT_CV_GUNSHADOW, 0);
-
-	for (int cv = OPT_CV_SHADOWS; cv <= OPT_CV_WATER; cv++)
+	if (fixed[OPT_CV_GUNSHADOW] < 0)
 	{
-		if (fixed[cv] >= 0)
+		Step(s, OPT_RT, OPT_CV_GUNSHADOW, 0);
+	}
+
+	/* the top alone: the presentation leaves nothing to turn (Retro) */
+	if (s->nsteps[OPT_RT] == 1)
+	{
+		s->nsteps[OPT_RT] = 0;
+		snprintf(s->why[OPT_RT], sizeof(s->why[OPT_RT]), OPT_BYPRES);
+		return;
+	}
+	for (int cv = OPT_CV_SHADOWS; cv <= OPT_CV_WATER_HITS; cv++)
+	{
+		if (Decided(&s->in, cv, NULL))
 		{
 			snprintf(s->why[OPT_PRESENTATION] + strlen(s->why[OPT_PRESENTATION]),
 				sizeof(s->why[OPT_PRESENTATION]) - strlen(s->why[OPT_PRESENTATION]), "%s%s",
@@ -439,8 +517,13 @@ void
 OptSearch_Init(optsearch_t *s, const optinput_t *in)
 {
 	const int scalers = in->metalfx_modes & (2 | 4 | 8);
-	const int retro = (in->presentation == OPT_PRES_RETRO);
-	int up_ok, dn_ok, res_tried;
+	/* FIX449: the scaler the presentation runs in the smallest view, whether it decides the view's size (its own row,
+	   or no scaler ever, so always full size), and below whether it decides the scaler at every size of the run */
+	const int fx_smallest = ScalerDecided(in, OPT_SMALLEST);
+	const int res_set = Decided(in, OPT_CV_SCALE, NULL) || (fx_smallest == 0);
+	/* the largest scale of the run: the presentation's, the top of resolution's ladder, else the player's */
+	float largest = 1.0f;
+	int fx_set, up_ok, dn_ok;
 
 	memset(s, 0, sizeof(*s));
 	s->in = *in;
@@ -465,15 +548,16 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 		s->in.presentation = OPT_PRES_STOCK;
 	}
 	s->best = -1;
+	if (!Decided(in, OPT_CV_SCALE, &largest) && (res_set || !Ranked(s, OPT_RESOLUTION)))
+	{
+		largest = in->player_scale;
+	}
+	fx_set = (ScalerDecided(in, largest) >= 0);
 
 	/* rt */
 	if (!in->rt_available)
 	{
 		snprintf(s->why[OPT_RT], sizeof(s->why[OPT_RT]), "ray tracing is not available on this device");
-	}
-	else if (retro)
-	{
-		snprintf(s->why[OPT_RT], sizeof(s->why[OPT_RT]), "set by the presentation");
 	}
 	else if (Ranked(s, OPT_RT))
 	{
@@ -485,6 +569,10 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	{
 		snprintf(s->why[OPT_HDR], sizeof(s->why[OPT_HDR]), "%s", in->hdr_why);
 	}
+	else if (Decided(in, OPT_CV_HDR, NULL))
+	{
+		snprintf(s->why[OPT_HDR], sizeof(s->why[OPT_HDR]), OPT_BYPRES);
+	}
 	else if (Ranked(s, OPT_HDR))
 	{
 		Step(s, OPT_HDR, OPT_CV_HDR, 1);
@@ -492,15 +580,15 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	}
 
 	/* upscale and denoise: one cvar, r_metalfx */
-	up_ok = Ranked(s, OPT_UPSCALE) && (in->metalfx_modes & (2 | 4)) && !retro;
-	dn_ok = Ranked(s, OPT_DENOISE) && (in->metalfx_modes & 8) && in->rt_available && !retro;
+	up_ok = Ranked(s, OPT_UPSCALE) && (in->metalfx_modes & (2 | 4)) && !fx_set;
+	dn_ok = Ranked(s, OPT_DENOISE) && (in->metalfx_modes & 8) && in->rt_available && !fx_set;
 	if (!(in->metalfx_modes & (2 | 4)))
 	{
 		snprintf(s->why[OPT_UPSCALE], sizeof(s->why[OPT_UPSCALE]), "no MetalFX scaler on this device");
 	}
-	else if (retro)
+	else if (fx_set)
 	{
-		snprintf(s->why[OPT_UPSCALE], sizeof(s->why[OPT_UPSCALE]), "set by the presentation");
+		snprintf(s->why[OPT_UPSCALE], sizeof(s->why[OPT_UPSCALE]), OPT_BYPRES);
 	}
 	if (!(in->metalfx_modes & 8))
 	{
@@ -511,30 +599,28 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	{
 		snprintf(s->why[OPT_DENOISE], sizeof(s->why[OPT_DENOISE]), "ray tracing is not available on this device");
 	}
-	else if (retro)
+	else if (fx_set)
 	{
-		snprintf(s->why[OPT_DENOISE], sizeof(s->why[OPT_DENOISE]), "set by the presentation");
+		snprintf(s->why[OPT_DENOISE], sizeof(s->why[OPT_DENOISE]), OPT_BYPRES);
 	}
 
-	/* resolution: a scaler on the device, and one chosen (rule 3 of section 4.1) */
-	res_tried = 0;
+	/* resolution: a scaler on the device, and one chosen, by the presentation too (rule 3 of section 4.1) */
 	if (!scalers)
 	{
 		snprintf(s->why[OPT_RESOLUTION], sizeof(s->why[OPT_RESOLUTION]), "no MetalFX scaler on this device");
 	}
-	else if (retro)
+	else if (res_set)
 	{
-		snprintf(s->why[OPT_RESOLUTION], sizeof(s->why[OPT_RESOLUTION]), "set by the presentation");
+		snprintf(s->why[OPT_RESOLUTION], sizeof(s->why[OPT_RESOLUTION]), OPT_BYPRES);
 	}
 	else if (Ranked(s, OPT_RESOLUTION))
 	{
 		Step(s, OPT_RESOLUTION, OPT_CV_SCALE, 1);
-		res_tried = 1;
-		if (up_ok || dn_ok || in->player_metalfx >= 1.0f)
+		if (up_ok || dn_ok || in->player_metalfx >= 1.0f || fx_smallest > 0)
 		{
 			Step(s, OPT_RESOLUTION, OPT_CV_SCALE, 0.75f);
 			Step(s, OPT_RESOLUTION, OPT_CV_SCALE, 0.5f);
-			Step(s, OPT_RESOLUTION, OPT_CV_SCALE, 0.34f);
+			Step(s, OPT_RESOLUTION, OPT_CV_SCALE, OPT_SMALLEST);
 		}
 		else
 		{
@@ -554,7 +640,7 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 			Step(s, OPT_UPSCALE, OPT_CV_METALFX, 1);
 		}
 		/* no scaler is the cheapest step only while the view is drawn at full size (rule 2) */
-		if (res_tried || (!Ranked(s, OPT_RESOLUTION) && in->player_scale == 1.0f))
+		if (largest == 1.0f)
 		{
 			Step(s, OPT_UPSCALE, OPT_CV_METALFX, 0);
 		}
@@ -588,6 +674,12 @@ Build(const optsearch_t *s, const int pos[OPT_NPRI], optcand_t *c, int *forced)
 				c->val[cv] = s->steps[p][pos[p]][cv];
 			}
 		}
+	}
+
+	/* FIX449: the presentation decides the scaler at this size: the player's r_metalfx is not read, and stays */
+	if (ScalerDecidedAt(s, pos) >= 0)
+	{
+		return;
 	}
 
 	if (s->nsteps[OPT_DENOISE] && pos[OPT_DENOISE] == 0)
@@ -775,7 +867,7 @@ Measure(optsearch_t *s, optreplay_t *r, const int pos[OPT_NPRI])
 static int
 HasStep(const optsearch_t *s, int p, const int pos[OPT_NPRI])
 {
-	if (s->nsteps[p] < 2 || pos[p] >= s->nsteps[p] - 1)
+	if (s->nsteps[p] < 2 || pos[p] >= s->nsteps[p] - 1 || Idle(s, p, pos))
 	{
 		return 0;
 	}
@@ -815,14 +907,21 @@ Header(optsearch_t *s)
 	}
 	if (Ranked(s, OPT_RT) && s->why[OPT_PRESENTATION][0])
 	{
-		for (int cv = OPT_CV_SHADOWS; cv <= OPT_CV_WATER; cv++)
+		for (int cv = OPT_CV_SHADOWS; cv <= OPT_CV_WATER_HITS; cv++)
 		{
-			if (strstr(s->why[OPT_PRESENTATION], opt_cvars[cv]))
+			if (Decided(&s->in, cv, NULL))
 			{
-				Line(s, "%s: set by the presentation (%s); Stock would let the search try it", opt_cvars[cv],
+				Line(s, "%s: " OPT_BYPRES " (%s); Stock would let the search try it", opt_cvars[cv],
 					opt_pres_names[s->in.presentation]);
 			}
 		}
+	}
+	/* FIX449: the player's at full size, so upscale and denoise are tried there alone (Ray traced) */
+	if ((s->nsteps[OPT_UPSCALE] || s->nsteps[OPT_DENOISE]) && s->nsteps[OPT_RESOLUTION] > 1 &&
+		(ScalerDecided(&s->in, OPT_SMALLEST) >= 0))
+	{
+		Line(s, "r_metalfx: " OPT_BYPRES " (%s) where the view is drawn smaller; tried at full size alone",
+			opt_pres_names[s->in.presentation]);
 	}
 	if (s->nsteps[OPT_UPSCALE] && s->nsteps[OPT_DENOISE] && RankOf(s, OPT_DENOISE) < RankOf(s, OPT_UPSCALE))
 	{
@@ -844,7 +943,7 @@ Limit(optsearch_t *s, const optreplay_t *r)
 		if (s->nsteps[p] > 1)
 		{
 			any = 1;
-			cheapest &= (c->pos[p] == s->nsteps[p] - 1);
+			cheapest &= (c->pos[p] == s->nsteps[p] - 1) || Idle(s, p, c->pos);
 		}
 	}
 	if (!any)
@@ -876,7 +975,7 @@ Limit(optsearch_t *s, const optreplay_t *r)
 	}
 	if (Ranked(s, OPT_RT) && s->why[OPT_PRESENTATION][0])
 	{
-		Line(s, "limit: %s set by the presentation", s->why[OPT_PRESENTATION]);
+		Line(s, "limit: %s " OPT_BYPRES, s->why[OPT_PRESENTATION]);
 		return;
 	}
 	if (s->stopped)
@@ -924,6 +1023,12 @@ End(optsearch_t *s, const optreplay_t *r)
 	{
 		const int p = s->in.rank[i];
 
+		/* the steps it stands at did not run: the result says who chose the scaler, and names none */
+		if (Idle(s, p, c->pos))
+		{
+			Line(s, "%s: " OPT_BYPRES " at resolution %g", opt_words[p], (double)c->val[OPT_CV_SCALE]);
+			continue;
+		}
 		for (int k = 1; k <= c->pos[p] && k < s->nsteps[p]; k++)
 		{
 			char held[64] = "";
@@ -1018,7 +1123,7 @@ Search(optsearch_t *s, optreplay_t *r)
 	{
 		const int p = s->in.rank[i];
 
-		while (pos[p] > 0 && s->nsteps[p] > 1)
+		while (pos[p] > 0 && s->nsteps[p] > 1 && !Idle(s, p, pos))
 		{
 			pos[p]--;
 			OPT_MEASURE(t);

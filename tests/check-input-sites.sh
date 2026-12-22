@@ -1,7 +1,7 @@
 #!/bin/sh
 # Invariant (TASK344): the call sites in src/client/input/sdl3.c that apply
-# the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376 and
-# TASK335 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
+# the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376,
+# TASK335 and TASK358 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
 # are held here, as source rules over the real file, in the manner of
 # tests/check-keyboard-sites.sh (which holds cl_keyboard.c). Each rule reads
 # the comment-stripped, whitespace-collapsed body of the function that holds
@@ -46,7 +46,16 @@
 #     Touch_Shown, and IN_TouchAttach has no "!in_touch->", so a switch
 #     needs no restart; the gamepad button case of IN_Update gives the Start
 #     button of the touch pad, and of no other controller, to
-#     IN_TouchMenuKey (ingate.c, unit-tested) with in_touch, and leaves.
+#     IN_TouchMenuKey (ingate.c, unit-tested) with in_touch, and leaves;
+#  9. TASK358: IN_TouchEvent asks IN_TouchTapped for a finger that lifts, never
+#     for a cancelled one, lets the finger go and then gives the place to
+#     M_Tap; IN_TouchTapped refuses a Pencil and a pin run, brings the shown
+#     state and the layout up to date, asks Touch_Tapped, only in a menu, and
+#     gives the place through Touch_ToViddef with that layout's safe rectangle
+#     (the place, pt.x and pt.y, and the window's pixels, pw and ph, by these
+#     names, for either pair the other way round is a wrong place that
+#     compiles);
+#     IN_TouchSync tells the touch layer the mode and M_PageNumber().
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -140,7 +149,7 @@ has() {
 
 id='[A-Za-z_][A-Za-z0-9_]*'
 # the functions whose bodies the rules read (rule 0)
-held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init'
+held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync IN_TouchTapped'
 # the guard that compiles the iOS sites in: a different condition (#if 0,
 # #ifdef NEVER_DEFINED) compiles them out
 ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
@@ -290,6 +299,27 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
+	# 9. TASK358: a finger's tap in a menu
+	b=$(body "$f" IN_TouchEvent)
+	if ! has "$b" "if ?\( ?type ?== ?SDL_EVENT_FINGER_UP ?\|\| ?type ?== ?SDL_EVENT_FINGER_CANCELED ?\) ?\{ ?touch_rect_t $id ?; ?const qboolean $id ?= ?\( ?type ?== ?SDL_EVENT_FINGER_UP ?\) ?&& ?IN_TouchTapped ?\( ?$id ?, ?&$id ?\) ?; ?Touch_Up ?\( ?&touch ?, ?$id ?-> ?fingerID ?\) ?; ?if ?\( ?$id ?\) ?\{ ?M_Tap ?\( ?$id ?\. ?x ?, ?$id ?\. ?y ?\) ?; ?\} ?return ?; ?\}"; then
+		echo "check-input-sites: IN_TouchEvent does not ask IN_TouchTapped for a lifted finger alone, let it go and then call M_Tap"
+		bad=1
+	fi
+	b=$(body "$f" IN_TouchTapped)
+	if ! has "$b" "if ?\( ?! ?touch_joy ?\|\| ?$id ?-> ?touchID ?== ?SDL_PEN_TOUCHID ?\|\| ?! ?IN_InputOpen ?\( ?\) ?\) ?\{ ?return false ?; ?\} ?IN_TouchShown ?\( ?\) ?; ?if ?\( ?! ?IN_TouchSync ?\([^;{}]*\) ?\|\| ?! ?Touch_Tapped ?\( ?&touch ?, ?$id ?-> ?fingerID ?, ?&pt ?\. ?x ?, ?&pt ?\. ?y ?\) ?\|\| ?cls ?\. ?key_dest ?!= ?key_menu ?\|\| ?! ?SDL_GetWindowSizeInPixels ?\( ?$id ?, ?&pw ?, ?&ph ?\) ?\) ?\{ ?return false ?; ?\}"; then
+		echo "check-input-sites: IN_TouchTapped does not leave for a Pencil or a pin run, update the state and ask Touch_Tapped, in a menu alone"
+		bad=1
+	fi
+	if ! has "$b" "\* ?$id ?= ?Touch_ToViddef ?\( ?pt ?, ?touch ?\. ?layout ?\. ?safe ?, ?SDL_GetWindowPixelDensity ?\( ?$id ?\) ?, ?pw ?, ?ph ?, ?viddef ?\. ?width ?, ?viddef ?\. ?height ?\) ?;.*return $id ?-> ?w ?> ?0 ?;"; then
+		echo "check-input-sites: IN_TouchTapped does not give the place through Touch_ToViddef"
+		bad=1
+	fi
+	b=$(body "$f" IN_TouchSync)
+	if ! has "$b" "Touch_SetLayout ?\( ?&touch ?,.*Touch_SetMode ?\( ?&touch ?, ?cls ?\. ?key_dest ?!= ?key_game ?\) ?; ?Touch_SetPage ?\( ?&touch ?, ?M_PageNumber ?\( ?\) ?\) ?;"; then
+		echo "check-input-sites: IN_TouchSync does not tell the touch layer the mode and the menu's page"
+		bad=1
+	fi
+
 	return $bad
 }
 
@@ -337,6 +367,22 @@ mutant menu-button-plain '/^IN_Update(/,/^}/s/IN_TouchMenuKey(in_touch->value !=
 mutant menu-button-switch-not-read '/^IN_Update(/,/^}/s/IN_TouchMenuKey(in_touch->value != 0, /IN_TouchMenuKey(1, /'
 mutant menu-button-any-pad '/^IN_Update(/,/^}/s/if (btn == SDL_GAMEPAD_BUTTON_START && touch_in_use)/if (btn == SDL_GAMEPAD_BUTTON_START)/'
 mutant menu-button-falls-through '/^IN_Update(/,/^}/{/IN_TouchMenuKey(/{n;s/break;/;/;};}'
+mutant tap-of-a-cancelled-finger '/^IN_TouchEvent(/,/^}/s/(type == SDL_EVENT_FINGER_UP) && IN_TouchTapped/IN_TouchTapped/'
+mutant tap-not-delivered '/^IN_TouchEvent(/,/^}/s/M_Tap(at.x, at.y);/;/'
+mutant tap-as-a-mouse-button '/^IN_TouchEvent(/,/^}/s/M_Tap(at.x, at.y);/M_PointerPos(true, at.x, at.y); IN_KeyEvent(K_MOUSE1, true, true);/'
+mutant tap-before-the-finger-goes '/^IN_TouchEvent(/,/^}/{s/^\t\tTouch_Up(&touch, f->fingerID);$/\t\t;/;s/M_Tap(at.x, at.y);/M_Tap(at.x, at.y); Touch_Up(\&touch, f->fingerID);/;}'
+mutant tap-of-a-pencil '/^IN_TouchTapped(/,/^}/s/ || f->touchID == SDL_PEN_TOUCHID//'
+mutant tap-in-a-pin-run '/^IN_TouchTapped(/,/^}/s/ || !IN_InputOpen()//'
+mutant tap-shown-not-asked '/^IN_TouchTapped(/,/^}/s/IN_TouchShown();/;/'
+mutant tap-not-synced '/^IN_TouchTapped(/,/^}/s/!IN_TouchSync(win, &w, &h) || //'
+mutant tap-always '/^IN_TouchTapped(/,/^}/s/!Touch_Tapped(&touch, f->fingerID, &pt.x, &pt.y) ||//'
+mutant tap-outside-a-menu '/^IN_TouchTapped(/,/^}/s/cls.key_dest != key_menu || //'
+mutant tap-in-points '/^IN_TouchTapped(/,/^}/s/Touch_ToViddef(pt, touch.layout.safe,/Touch_Identity(pt, touch.layout.safe,/'
+mutant tap-sizes-swapped '/^IN_TouchTapped(/,/^}/s/SDL_GetWindowPixelDensity(win), pw, ph,/SDL_GetWindowPixelDensity(win), ph, pw,/'
+mutant tap-sizes-read-swapped '/^IN_TouchTapped(/,/^}/s/SDL_GetWindowSizeInPixels(win, &pw, &ph)/SDL_GetWindowSizeInPixels(win, \&ph, \&pw)/'
+mutant tap-place-swapped '/^IN_TouchTapped(/,/^}/s/Touch_Tapped(&touch, f->fingerID, &pt.x, &pt.y)/Touch_Tapped(\&touch, f->fingerID, \&pt.y, \&pt.x)/'
+mutant tap-with-no-picture '/^IN_TouchTapped(/,/^}/s/return at->w > 0;/return true;/'
+mutant page-not-told '/^IN_TouchSync(/,/^}/s/Touch_SetPage(&touch, M_PageNumber());/;/'
 mutant mouse-touch-hint-gone '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/;/'
 mutant mouse-touch-hint-on '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");/'
 mutant pointer-no-release '/^IN_PointerEvent(/,/^}/s/IN_KeyEvent(K_MOUSE1 + i, false, true);/;/'
@@ -386,6 +432,8 @@ accept stick-call-reflowed '/^IN_TouchSend(/,/^}/s/Touch_StickKept(touch_in_use,
 accept locals-renamed '/^IN_TouchSend(/,/^}/s/axes/ax/g
 /^IN_Update(/,/^}/s/[[:<:]]event[[:>:]]/ev/g
 /^IN_HardwareKey(/,/^}/s/[[:<:]]r[[:>:]]/res/g
+/^IN_TouchTapped(/,/^}/s/[[:<:]]win[[:>:]]/window/g
+/^IN_TouchEvent(/,/^}/s/[[:<:]]tapped[[:>:]]/hit/g
 /^IN_PointerEvent(/,/^}/s/[[:<:]]i[[:>:]]/b/g'
 fi
 

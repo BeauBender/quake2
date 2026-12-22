@@ -431,6 +431,117 @@ TEST(optsearch_presentation_rows_untried)
 	T_CHECK(Has(&s, "r_rt_water: set by the presentation"));
 }
 
+/*
+ * FIX449: what the search tries and says under Stock, Enhanced and Retro, and under Ray traced on a device that traces
+ * no rays, where the renderer draws Stock: the pin's text is what the search gave before it read the renderer's table
+ */
+TEST(optsearch_other_presentations_unchanged)
+{
+	static const float stats[] = { 30.0f, 26.0f, 24.0f, 22.0f, 12.0f, 15.0f, 17.0f, 16.0f, 18.0f, 16.5f };
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	t_text_t t = { 0 };
+
+	for (int i = 0; i < 7; i++)
+	{
+		int n;
+
+		DefaultInput(&in);
+		in.presentation = (i == 6) ? OPT_PRES_RTPRIMARY : i / 2;
+		in.rt_available = (i != 6);
+		in.player_metalfx = (i % 2) ? 2.0f : 0.0f;
+		in.player_scale = (i % 2) ? 1.0f : 0.5f;
+		if (i % 2)
+		{
+			in.nrank = 3;
+			in.rank[0] = OPT_UPSCALE;
+			in.rank[1] = OPT_RT;
+			in.rank[2] = OPT_DENOISE;
+		}
+		t_text_printf(&t, "== presentation %d, ray tracing %d, r_metalfx %g, r_metalfx_scale %g, %d ranked\n", in.presentation,
+			in.rt_available, (double)in.player_metalfx, (double)in.player_scale, in.nrank);
+		n = Play(&s, &in, stats, 10, c, 16);
+		for (int k = 0; k < n; k++)
+		{
+			for (int cv = 0; cv < OPT_NCV; cv++)
+			{
+				if (c[k].set[cv])
+				{
+					t_text_printf(&t, "%s%s=%g", cv ? " " : "", OptSearch_CvarName(cv), (double)c[k].val[cv]);
+				}
+			}
+			t_text_printf(&t, "\n");
+		}
+		for (int k = 0; k < OptSearch_NumLines(&s); k++)
+		{
+			t_text_printf(&t, "%s\n", OptSearch_Line(&s, k));
+		}
+	}
+	t_pin("optsearch_presentations", t.data);
+	t_text_free(&t);
+}
+
+/* FIX449: Ray traced runs the temporal scaler in a smaller view, whatever r_metalfx is: upscale and denoise are tried at full size alone */
+TEST(optsearch_ray_traced_scaler)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const optcand_t *r;
+	const float stats[] = { 30.0f, 26.0f, 24.0f, 12.0f, 18.0f, 14.0f };
+	int met = 0;
+
+	DefaultInput(&in);
+	in.presentation = OPT_PRES_RTPRIMARY;
+	in.nrank = 3;
+	in.rank[0] = OPT_RESOLUTION;
+	in.rank[1] = OPT_UPSCALE;
+	in.rank[2] = OPT_DENOISE;
+	in.rounds = 16;
+	T_EQ_INT(Play(&s, &in, stats, 6, c, 16), 6);
+	T_EQ_FLT(c[0].val[OPT_CV_METALFX], 3.0f);
+	T_EQ_FLT(c[1].val[OPT_CV_METALFX], 2.0f);
+	T_EQ_FLT(c[2].val[OPT_CV_METALFX], 0.0f);
+	/* 0.34, 0.75, 0.5: the scaler is the presentation's, and none is bought back there */
+	for (int i = 3; i < 6; i++)
+	{
+		T_EQ_INT(c[i].set[OPT_CV_METALFX], 0);
+		T_CHECK(c[i].val[OPT_CV_SCALE] < 1.0f);
+	}
+	r = OptSearch_Result(&s, &met);
+	T_REQUIRE(r != NULL && met);
+	T_EQ_INT(r->set[OPT_CV_METALFX], 0);
+	T_CHECK(Has(&s, "r_metalfx: set by the presentation (Ray traced) where the view is drawn smaller"));
+	T_CHECK(Has(&s, "upscale: set by the presentation at resolution 0.5"));
+	T_CHECK(Has(&s, "denoise: set by the presentation at resolution 0.5"));
+	T_CHECK(!Has(&s, "forced on"));
+	T_CHECK(!Has(&s, "bought back"));
+
+	/* resolution given up first: upscale has no step in the smaller view, and nothing cheaper is left */
+	in.nrank = 2;
+	in.rank[0] = OPT_UPSCALE;
+	in.rank[1] = OPT_RESOLUTION;
+	T_EQ_INT(Play(&s, &in, stats, 2, c, 16), 2);
+	T_CHECK(!Has(&s, "upscale at its cheapest"));
+	T_CHECK(!Has(&s, "looked up"));
+	T_CHECK(Has(&s, "limit: every ranked setting is at its cheapest"));
+
+	/* the player's own smaller view, not ranked: nothing left to try for either */
+	in.rank[1] = OPT_DENOISE;
+	in.player_scale = 0.5f;
+	T_EQ_INT(Play(&s, &in, stats, 6, c, 16), 1);
+	T_CHECK(Has(&s, "upscale: not tried: set by the presentation"));
+	T_CHECK(Has(&s, "denoise: not tried: set by the presentation"));
+
+	/* no temporal scaler: none runs at any size, so the view's size turns nothing either */
+	in.rank[1] = OPT_RESOLUTION;
+	in.metalfx_modes = 1 | 2;
+	T_EQ_INT(Play(&s, &in, stats, 6, c, 16), 1);
+	T_CHECK(Has(&s, "resolution: not tried: set by the presentation"));
+	T_CHECK(Has(&s, "upscale: not tried: set by the presentation"));
+}
+
 /* a candidate whose coupled values equal an earlier one is looked up, not timed */
 TEST(optsearch_coupled_lookup)
 {
