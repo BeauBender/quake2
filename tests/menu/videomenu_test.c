@@ -229,6 +229,7 @@ static int push_refused;   /* the menu stack is full: M_PushMenu pushes nothing 
 void M_PushMenu(menuframework_s *m) { if (!push_refused) { menu = m; } }
 menuframework_s *M_GetActiveMenu(void) { return menu; }
 void M_ForceMenuOff(void) { }
+void M_SetArmed(int *flag, int on) { *flag = on; }   /* menu.c's; menukey_test.c has the real one */
 const char *Default_MenuKey(menuframework_s *m, int k) { (void)m; (void)k; return NULL; }
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
 void M_Menu_Video_f(void);

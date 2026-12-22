@@ -84,7 +84,8 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
-static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, and each server found */
+static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
+								   M_SetArmed and each server found */
 
 static menupopup_s m_popup;
 
@@ -151,6 +152,23 @@ M_ForceMenuOff(void)
 	cls.key_dest = key_game;
 	Key_MarkAllUp();
 	Cvar_Set("paused", "0");
+}
+
+/*
+ * Sets or clears a flag by which the next select, or the next key, does
+ * another thing than the one before: a warning that the next select
+ * confirms, a question, a wait for a key. Each such flag of the menus is
+ * changed here and nowhere else (tests/check-menu-audit.sh), for that is a
+ * new page to a finger: one that was down before is not the answer.
+ */
+void
+M_SetArmed(int *flag, int on)
+{
+	if (*flag != on)
+	{
+		*flag = on;
+		m_pagenumber++;
+	}
 }
 
 static void
@@ -1032,7 +1050,7 @@ KeyBindingFunc(void *self)
 		M_UnbindCommand(bindnames[a->generic.localdata[0]][0], KEYS_KEYBOARD_MOUSE);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_keys_menu, "press a key or button for this action");
 }
@@ -1081,7 +1099,7 @@ Keys_MenuKey(menuframework_s *m, int key)
 		}
 
 		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1178,7 +1196,7 @@ MultiplayerKeyBindingFunc(void *self)
 		M_UnbindCommand(multiplayer_key_bindnames[a->generic.localdata[0]][0], KEYS_ALL);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_multiplayer_keys_menu, "press a key or button for this action");
 }
@@ -1227,7 +1245,7 @@ MultiplayerKeys_MenuKey(menuframework_s *m, int key)
 		}
 
 		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1369,7 +1387,7 @@ ControllerButtonBindingFunc(void *self)
 		M_UnbindCommand(controller_bindnames[a->generic.localdata[0]][0], KEYS_CONTROLLER);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_controller_buttons_menu, "press a button for this action");
 }
@@ -1418,7 +1436,7 @@ ControllerButtons_MenuKey(menuframework_s *m, int key)
 		}
 
 		GamepadMenu_StatusPrompt(m);
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1536,7 +1554,7 @@ ControllerAltButtonBindingFunc(void *self)
 		M_UnbindCommand(controller_alt_bindnames[a->generic.localdata[0]][0], KEYS_CONTROLLER_ALT);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_controller_alt_buttons_menu, "press a button for this action");
 }
@@ -1586,7 +1604,7 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 		}
 
 		GamepadMenu_StatusPrompt(m);
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -4249,7 +4267,7 @@ LoadSave_DropQuestion(menuframework_s *m)
 {
 	(void)m;
 
-	menukeyitem_delete = false;
+	M_SetArmed(&menukeyitem_delete, false);
 	Menu_SetStatusBar(&s_loadgame_menu, m_loadsave_statusbar);
 	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
 }
@@ -4267,14 +4285,14 @@ PromptDeleteSaveFunc(menuframework_s *m)
 	{
 		if (m_quicksavevalid)
 		{
-			menukeyitem_delete = true;
+			M_SetArmed(&menukeyitem_delete, true);
 		}
 	}
 	else
 	{
 		if (m_savevalid[item->localdata[0] - m_loadsave_page * MAX_SAVESLOTS])
 		{
-			menukeyitem_delete = true;
+			M_SetArmed(&menukeyitem_delete, true);
 		}
 	}
 
@@ -4288,7 +4306,7 @@ static qboolean
 ExecDeleteSaveFunc(menuframework_s *m, int menu_key)
 {
 	menucommon_s *item = Menu_ItemAtCursor(m);
-	menukeyitem_delete = false;
+	M_SetArmed(&menukeyitem_delete, false);
 
 	if (menu_key == K_ENTER || menu_key == 'y' || menu_key == 'Y')
 	{
@@ -4774,8 +4792,9 @@ M_AddToServerList(netadr_t adr, char *info)
 	m_num_servers++;
 
 	/* a row that did nothing now joins it, which ends the game; under a
-	   message box a press closes the box, whatever the row */
-	if (!Menu_PopupActive(&m_popup))
+	   message box a press closes the box, whatever the row, and no other
+	   page has these rows */
+	if (M_GetActiveMenu() == &s_joinserver_menu && !Menu_PopupActive(&m_popup))
 	{
 		m_pagenumber++;
 	}
@@ -7400,6 +7419,22 @@ M_Init(void)
 	}
 }
 
+/* What the last frame showed of all that decides what a press means: the page, the message box, the rows' size. */
+static struct
+{
+	unsigned page, boxes;
+	qboolean box;
+	float scale;
+} m_shown;
+static unsigned m_looks;	/* M_PageNumber's answer */
+
+static qboolean
+M_IsShown(void)
+{
+	return m_shown.page == m_pagenumber && m_shown.boxes == m_popup.opened &&
+		m_shown.box == Menu_PopupActive(&m_popup) && m_shown.scale == SCR_GetMenuScale();
+}
+
 void
 M_Draw(void)
 {
@@ -7408,6 +7443,15 @@ M_Draw(void)
 	if (cls.key_dest != key_menu)
 	{
 		return;
+	}
+
+	if (!M_IsShown())
+	{
+		m_shown.page = m_pagenumber;
+		m_shown.boxes = m_popup.opened;
+		m_shown.box = Menu_PopupActive(&m_popup);
+		m_shown.scale = SCR_GetMenuScale();
+		m_looks++;
 	}
 
 	/* repaint everything next frame */
@@ -7538,15 +7582,21 @@ M_Tap(float x, float y)
 /*
  * A number that is another one when what a tap means may have changed since
  * a finger went down (Touch_SetPage): a menu opened or closed, another page
- * of saved games, a question about one, a wait for a key, a message box
- * opened or ended (by its time too, which nothing else tells), a server
- * found. The two counts only go up, so their sum never comes back.
+ * of saved games, a warning, a question or a wait for a key begun or ended
+ * (M_SetArmed), a message box opened or ended (by its time too, which
+ * nothing else tells), a server found, another menu scale. Until a frame has
+ * shown the change each answer is a new one, so that no tap acts on what
+ * the player has not seen. It only goes up, so no number comes back.
  */
 unsigned
 M_PageNumber(void)
 {
-	return (m_pagenumber + m_popup.opened) * 8 + (Menu_PopupActive(&m_popup) ? 4 : 0) +
-		(menukeyitem_delete ? 2 : 0) + (menukeyitem_bind ? 1 : 0);
+	if (!M_IsShown())
+	{
+		m_looks++;
+	}
+
+	return m_looks;
 }
 
 /*

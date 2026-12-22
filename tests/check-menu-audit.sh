@@ -50,14 +50,29 @@
 # whether the other cells of a row (the cvar, its reader, how it applies) are
 # true: only the key column is compared.
 #
-# Each run ends with self-tests: four mutated copies of the menu sources (a
+# It holds one more rule about the items (TASK358). A flag by which the next
+# select, or the next key, does another thing than the last one did (a
+# warning that the next select confirms, a question, a wait for a key) is
+# changed by M_SetArmed (menu.c) alone, which counts as a new page, so that a
+# finger that was down before the warning does not confirm it. Such a flag is
+#   - a variable at file scope, or a static one, or a member of a structure,
+#     whose name has "armed" in it or begins with "menukeyitem_";
+#   - any variable given to M_SetArmed(&<identifier>, ...) somewhere.
+# An assignment to one of them, ++ or -- fails; its definition, a comparison,
+# a local variable of that name, a string and a comment do not. What the rule
+# cannot see: a flag with another name that M_SetArmed is never given, a write
+# through a pointer, and an assignment whose operator is on the next line. The
+# finger itself is tested in tests/menu/menukey_test.c.
+#
+# Each run ends with self-tests: eight mutated copies of the menu sources (a
 # second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a
 # space before its parenthesis, a helper that casts its parameter with
-# (void*)) must each fail with their message. The copies are made with cp -RL
-# and the appended file is rewritten, so no write follows a symlink into the
-# real sources; the child run is told apart by a value only its parent sets
-# (child-<parent pid>), so a MENU_AUDIT_SELFTEST in the environment skips nothing.
-#
+# (void*), and four flags changed by an assignment) must each fail with their
+# message, and one with correct code about such flags must pass. The copies are
+# made with cp -RL and the appended file is rewritten, so no write follows a
+# symlink into the real sources; the child run is told apart by a value only its
+# parent sets (child-<parent pid>), so a MENU_AUDIT_SELFTEST in the environment
+# skips nothing.
 #
 # Usage: tests/check-menu-audit.sh [menu-source-dir] [table]
 set -eu
@@ -294,18 +309,75 @@ if [ -n "$(comm -3 "$tmpd/code.s" "$tmpd/rows.u")" ]; then
 	bad=1
 fi
 
+# code FILE: its lines, without what strings and character constants hold and without comments
+code() {
+	sed -E "s/'(\\\\.|[^'\\\\])'/' '/g; s/\"(\\\\.|[^\"\\\\])*\"/\"\"/g" "$1" | awk '
+	{
+		s = $0
+		out = ""
+		while (s != "") {
+			if (inc) {
+				i = index(s, "*/")
+				if (!i) { break }
+				s = substr(s, i + 2)
+				inc = 0
+				continue
+			}
+			a = index(s, "/*")
+			b = index(s, "//")
+			if (b && (!a || b < a)) { s = substr(s, 1, b - 1); a = 0 }
+			if (!a) { out = out s; break }
+			out = out substr(s, 1, a - 1) " "
+			s = substr(s, a + 2)
+			inc = 1
+		}
+		print out
+	}'
+}
+
+# the flags M_SetArmed alone may change, then each other change of one
+armed='[A-Za-z_0-9]*[Aa]rmed[A-Za-z_0-9]*|menukeyitem_[A-Za-z_0-9]*'
+: > "$tmpd/given"
+: > "$tmpd/flags"
+for f in "$dir"/*.c; do
+	code "$f" > "$tmpd/code.c"
+	grep -oE 'M_SetArmed ?\(&[A-Za-z_][A-Za-z_0-9]*' "$tmpd/code.c" | sed 's/^.*&//' >> "$tmpd/given" || :
+	grep -E '^([A-Za-z_]|[[:space:]]+static[[:space:]])[^(]*[;=]' "$tmpd/code.c" | sed 's/=.*$//' | grep -oE "$armed" >> "$tmpd/flags" || :
+done
+if [ ! -s "$tmpd/given" ]; then
+	echo "check-menu-audit: no flag is given to M_SetArmed in $dir: the rule about them holds nothing"
+	bad=1
+fi
+flags=$(sort -u "$tmpd/given" "$tmpd/flags" | tr '\n' '|' | sed 's/|$//')
+types='int|qboolean|bool|unsigned|char|short|long'
+op='([-+*|&^]?=([^=]|$)|\+\+|--)'
+name="((^|[^A-Za-z_0-9.>])(${flags:-armed})|(\\.|->)($armed|${flags:-armed}))"
+for f in "$dir"/*.c; do
+	code "$f" | sed -E "s/($types)[[:space:]]+(${flags:-armed})[[:space:]]*=/\1 =/" |
+		grep -nE "$name[[:space:]]*$op|(\+\+|--)[[:space:]]*(${flags:-armed})([^A-Za-z_0-9]|\$)" > "$tmpd/unarmed" || :
+	if [ -s "$tmpd/unarmed" ]; then
+		sed "s|^|check-menu-audit: a flag changed without M_SetArmed, so a finger that was down before still acts: $f:|" "$tmpd/unarmed"
+		bad=1
+	fi
+done
+
+# selfrun FILE TEXT: this check on a copy of the sources with TEXT appended to FILE; its status in rc
+selfrun() {
+	rm -rf "${tmpd:?}/self"
+	cp -RL "$dir" "${tmpd:?}/self"
+	cat "$dir/$1" > "${tmpd:?}/self.tmp"
+	rm -f "${tmpd:?}/self/$1"
+	cat "${tmpd:?}/self.tmp" > "${tmpd:?}/self/$1"
+	printf '%s\n' "$2" >> "${tmpd:?}/self/$1"
+	rc=0
+	MENU_AUDIT_SELFTEST="child-$$" sh tests/check-menu-audit.sh "$tmpd/self" "$table" > "${tmpd:?}/self.out" 2>&1 || rc=$?
+}
+
 # selfcase NAME FILE TEXT MESSAGE: a copy of the sources with TEXT appended
 # to FILE must fail with MESSAGE
 nself=0
 selfcase() {
-	rm -rf "${tmpd:?}/self"
-	cp -RL "$dir" "${tmpd:?}/self"
-	cat "$dir/$2" > "${tmpd:?}/self.tmp"
-	rm -f "${tmpd:?}/self/$2"
-	cat "${tmpd:?}/self.tmp" > "${tmpd:?}/self/$2"
-	printf '%s\n' "$3" >> "${tmpd:?}/self/$2"
-	rc=0
-	MENU_AUDIT_SELFTEST="child-$$" sh tests/check-menu-audit.sh "$tmpd/self" "$table" > "${tmpd:?}/self.out" 2>&1 || rc=$?
+	selfrun "$2" "$3"
 	if [ "$rc" -ne 1 ] || ! grep -qF "$4" "$tmpd/self.out"; then
 		echo "check-menu-audit: self-test $1 did not fail with: $4 (rc $rc)"
 		sed 's/^/  | /' "$tmpd/self.out"
@@ -324,10 +396,27 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 		'not a Menu_AddItem statement or helper call it can read'
 	selfcase cast videomenu.c "${nl}static void${nl}AuditSelfCast(menuaction_s *a, int y)${nl}{${nl}	Menu_AddItem(&s_opengl_menu, (void*)a);${nl}}" \
 		'a helper the check does not know: AuditSelfCast adds its parameter a'
+	unarmed='a flag changed without M_SetArmed'
+	selfcase armed-flag videomenu.c "${nl}static int s_self_armed;${nl}${nl}static void${nl}AuditSelfArm(void *unused)${nl}{${nl}	s_self_armed = 1;${nl}}" \
+		"$unarmed"
+	selfcase question-flag menu.c "${nl}static void${nl}AuditSelfAsk(void)${nl}{${nl}	menukeyitem_delete = true;${nl}}" \
+		"$unarmed"
+	selfcase flag-of-another-name videomenu.c "${nl}static int s_self_sure;${nl}${nl}static void${nl}AuditSelfSure(void *unused)${nl}{${nl}	M_SetArmed(&s_self_sure, 1);${nl}	s_self_sure ^= 1;${nl}}" \
+		"$unarmed"
+	selfcase armed-member videomenu.c "${nl}static void${nl}AuditSelfMember(selfpage_t *p)${nl}{${nl}	p->armed++;${nl}}" \
+		"$unarmed"
+
+	# correct code about such flags passes, where the sources do
+	selfrun videomenu.c "${nl}static int s_self_armed = 0;${nl}${nl}static int${nl}AuditSelfReads(const selfpage_t *p)${nl}{${nl}	int armed;${nl}	const int was_armed = s_opt_armed; /* armed = 1 */${nl}${nl}	/* s_opt_armed = 1 is${nl}	   s_opt_armed = 2 */${nl}	armed = s_opt_armed == 1 || s_self_armed != 0 || p->armed >= 2; // s_opt_armed = 1${nl}	Com_Printf(\"s_opt_armed = %d, \\\"%c\\\"\", s_opt_armed, '\"');${nl}	M_SetArmed(&s_self_armed, armed);${nl}	return armed && was_armed;${nl}}"
+	if [ "$bad" -eq 0 ] && [ "$rc" -ne 0 ]; then
+		echo "check-menu-audit: self-test armed-reads: correct code was refused (rc $rc)"
+		sed 's/^/  | /' "$tmpd/self.out"
+		bad=1
+	fi
 fi
 
 if [ "$bad" -ne 0 ]; then
 	echo "check-menu-audit: FAIL"
 	exit 1
 fi
-echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row; $nself self-tests refused"
+echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row; $(sort -u "$tmpd/given" | wc -l | tr -d ' ') flags changed by M_SetArmed alone; $nself self-tests refused"

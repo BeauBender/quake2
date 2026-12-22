@@ -51,7 +51,10 @@
 #     for a cancelled one, lets the finger go and then gives the place to
 #     M_Tap; IN_TouchTapped refuses a Pencil and a pin run, brings the shown
 #     state and the layout up to date, asks Touch_Tapped, only in a menu, and
-#     gives the place through Touch_ToViddef with that layout's safe rectangle;
+#     gives the place through Touch_ToViddef with that layout's safe rectangle
+#     (the place, pt.x and pt.y, and the window's pixels, pw and ph, by these
+#     names, for either pair the other way round is a wrong place that
+#     compiles);
 #     IN_TouchSync tells the touch layer the mode and M_PageNumber().
 #
 # It then copies the file, reverts each site in the copy, and requires the
@@ -303,11 +306,11 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 	b=$(body "$f" IN_TouchTapped)
-	if ! has "$b" "if ?\( ?! ?touch_joy ?\|\| ?$id ?-> ?touchID ?== ?SDL_PEN_TOUCHID ?\|\| ?! ?IN_InputOpen ?\( ?\) ?\) ?\{ ?return false ?; ?\} ?IN_TouchShown ?\( ?\) ?; ?if ?\( ?! ?IN_TouchSync ?\([^;{}]*\) ?\|\| ?! ?Touch_Tapped ?\( ?&touch ?, ?$id ?-> ?fingerID ?,[^;{}|]*\) ?\|\| ?cls ?\. ?key_dest ?!= ?key_menu ?\|\|[^;{}]*\) ?\{ ?return false ?; ?\}"; then
+	if ! has "$b" "if ?\( ?! ?touch_joy ?\|\| ?$id ?-> ?touchID ?== ?SDL_PEN_TOUCHID ?\|\| ?! ?IN_InputOpen ?\( ?\) ?\) ?\{ ?return false ?; ?\} ?IN_TouchShown ?\( ?\) ?; ?if ?\( ?! ?IN_TouchSync ?\([^;{}]*\) ?\|\| ?! ?Touch_Tapped ?\( ?&touch ?, ?$id ?-> ?fingerID ?, ?&pt ?\. ?x ?, ?&pt ?\. ?y ?\) ?\|\| ?cls ?\. ?key_dest ?!= ?key_menu ?\|\| ?! ?SDL_GetWindowSizeInPixels ?\( ?$id ?, ?&pw ?, ?&ph ?\) ?\) ?\{ ?return false ?; ?\}"; then
 		echo "check-input-sites: IN_TouchTapped does not leave for a Pencil or a pin run, update the state and ask Touch_Tapped, in a menu alone"
 		bad=1
 	fi
-	if ! has "$b" "\* ?$id ?= ?Touch_ToViddef ?\( ?$id ?, ?touch ?\. ?layout ?\. ?safe ?, ?SDL_GetWindowPixelDensity ?\( ?$id ?\) ?, ?$id ?, ?$id ?, ?viddef ?\. ?width ?, ?viddef ?\. ?height ?\) ?;.*return $id ?-> ?w ?> ?0 ?;"; then
+	if ! has "$b" "\* ?$id ?= ?Touch_ToViddef ?\( ?pt ?, ?touch ?\. ?layout ?\. ?safe ?, ?SDL_GetWindowPixelDensity ?\( ?$id ?\) ?, ?pw ?, ?ph ?, ?viddef ?\. ?width ?, ?viddef ?\. ?height ?\) ?;.*return $id ?-> ?w ?> ?0 ?;"; then
 		echo "check-input-sites: IN_TouchTapped does not give the place through Touch_ToViddef"
 		bad=1
 	fi
@@ -375,6 +378,9 @@ mutant tap-not-synced '/^IN_TouchTapped(/,/^}/s/!IN_TouchSync(win, &w, &h) || //
 mutant tap-always '/^IN_TouchTapped(/,/^}/s/!Touch_Tapped(&touch, f->fingerID, &pt.x, &pt.y) ||//'
 mutant tap-outside-a-menu '/^IN_TouchTapped(/,/^}/s/cls.key_dest != key_menu || //'
 mutant tap-in-points '/^IN_TouchTapped(/,/^}/s/Touch_ToViddef(pt, touch.layout.safe,/Touch_Identity(pt, touch.layout.safe,/'
+mutant tap-sizes-swapped '/^IN_TouchTapped(/,/^}/s/SDL_GetWindowPixelDensity(win), pw, ph,/SDL_GetWindowPixelDensity(win), ph, pw,/'
+mutant tap-sizes-read-swapped '/^IN_TouchTapped(/,/^}/s/SDL_GetWindowSizeInPixels(win, &pw, &ph)/SDL_GetWindowSizeInPixels(win, \&ph, \&pw)/'
+mutant tap-place-swapped '/^IN_TouchTapped(/,/^}/s/Touch_Tapped(&touch, f->fingerID, &pt.x, &pt.y)/Touch_Tapped(\&touch, f->fingerID, \&pt.y, \&pt.x)/'
 mutant tap-with-no-picture '/^IN_TouchTapped(/,/^}/s/return at->w > 0;/return true;/'
 mutant page-not-told '/^IN_TouchSync(/,/^}/s/Touch_SetPage(&touch, M_PageNumber());/;/'
 mutant mouse-touch-hint-gone '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/;/'
@@ -426,7 +432,7 @@ accept stick-call-reflowed '/^IN_TouchSend(/,/^}/s/Touch_StickKept(touch_in_use,
 accept locals-renamed '/^IN_TouchSend(/,/^}/s/axes/ax/g
 /^IN_Update(/,/^}/s/[[:<:]]event[[:>:]]/ev/g
 /^IN_HardwareKey(/,/^}/s/[[:<:]]r[[:>:]]/res/g
-/^IN_TouchTapped(/,/^}/s/[[:<:]]pt[[:>:]]/place/g
+/^IN_TouchTapped(/,/^}/s/[[:<:]]win[[:>:]]/window/g
 /^IN_TouchEvent(/,/^}/s/[[:<:]]tapped[[:>:]]/hit/g
 /^IN_PointerEvent(/,/^}/s/[[:<:]]i[[:>:]]/b/g'
 fi

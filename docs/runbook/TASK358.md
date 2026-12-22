@@ -27,24 +27,51 @@ SDL gives a lifted finger the coordinates of its last motion (`S/events/SDL_touc
 | what happens while it is down | how |
 |---|---|
 | a menu opens over the game, or the last one closes | `Touch_SetMode` lets every finger go |
-| another menu, the next page of saved games, the delete question, a wait for a key, a message box that opens or ends, a server found | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
+| another menu, the next page of saved games, a warning, the delete question, a wait for a key, a message box that opens or ends, a server found, another `r_menuscale` | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
+| one of these has happened, and no frame has shown it yet | the same: each answer of `M_PageNumber` is a new one until `M_Draw` |
 | the safe rectangle moves or changes its size | `Touch_SetLayout`: the picture moved under the finger |
 | the controls are hidden (a controller is connected) | `Touch_SetShown` lets every finger go |
 | the console or a chat message is up when it lifts | `IN_TouchTapped`: a menu only |
 
 A finger that was down before is not taken up again: it has to lift first.
 
+**A warning, a question, a wait for a key.** In these places a select changes what the next select or key does, and
+no page opens. Each keeps that in a flag, and `M_SetArmed` (`menu.c`) alone changes such a flag, which counts as a new
+page, begun or ended:
+
+| where | flag | what the next select or key does |
+|---|---|---|
+| the optimizer's page, "run" | `s_opt_armed` | ends the running game |
+| the preset actions, "fit to this Mac" | `s_gfx_fit_armed` | ends the running game |
+| the load and the save page, after the delete key | `menukeyitem_delete` | deletes the saved game |
+| the two keyboard and the two controller binding pages | `menukeyitem_bind` | is bound to the action |
+
+Without it a second finger that was down before "ENDS the game" was shown confirmed it, even from beside the item, as
+the longer name grew under it. `tests/check-menu-audit.sh` fails on such a flag that is changed another way; its
+header says what it cannot see. The quit question, the start of an upscale run and the optimizer's result are pages of
+their own, which count anyway.
+
+"fit to this Mac" now takes its warning back when another item becomes the current one, as "run" always did. A tap
+comes back to it from anywhere, and would have ended the game with no warning on the screen. Someone who leaves it and
+comes back with keys is warned again too.
+
+**What no frame has shown** takes no tap either. In one long frame a finger can lift, come down and lift again: the
+second tap would confirm a warning that was never drawn, or write a saved game through a message box that is still on
+the screen but whose time is over. `M_Draw` notes what it shows, and `M_PageNumber` compares.
+
 **A message box** ends by its time, with no key and no new page. On the save page the row behind it writes a saved
 game with no question, so a finger that went down on the box and lifted after it would have overwritten one.
-`M_PageNumber` counts the boxes opened and holds whether one is up.
+`M_PageNumber` looks at the count of the boxes opened and at whether one is up.
 
 **A server found** makes a row of the server list live that did nothing before, and joining one ends the game that
-runs. It is counted unless a box is up, where a tap closes the box whatever the row.
+runs. It counts only while that list is on top, and not under a box, where a tap closes the box whatever the row.
+
+**The menu scale**, which a server's line can change too, moves the rows under a finger.
 
 **Looked at and left**, since a press there loses nothing of the player's: a list shows one value and never opens, and
 no page with items scrolls; a field in edit keeps its text; the rows of the upscale pages that go live or grey open a
-page or fetch the model, and "cancel" turns into "back" when a run ends; the video menu, built again after "reset" or a
-change, holds settings only.
+page or fetch the model, and "cancel" turns into "back" when a run ends; the video menu is built again after "reset" with
+the same rows, and the optimizer's rows that go live with a result write settings, or a preset, only.
 
 ## What a tap does
 
@@ -60,10 +87,11 @@ change, holds settings only.
 | a screen that waits for a key | the wait ends, nothing is bound |
 | the d-pad, OK, Back, the console button | what they did; never the item under them |
 
-**A wait for a key.** The tap is passed on as Esc, wherever it is. On the two controller pages every button of the
-touch pad would itself be bound, OK and Back too, so with touch alone there was no way out of a wait begun by
-mistake. On the two keyboard pages OK and Back already end it. The mouse button, which is what a click gives there,
-would have bound `MOUSE1`. The tap that begins the wait cannot end it, and nor can a finger that was down before.
+**A wait for a key.** The tap is passed on as Esc, wherever it is. On the two controller pages and on the
+multiplayer keys page every button of the touch pad would itself be bound, OK and Back too, so with touch alone these
+three had no way out of a wait begun by mistake. On the keys page OK and Back end it and bind nothing. The mouse button,
+which is what a click gives there, would have bound `MOUSE1`. The tap that begins the wait cannot end it, and nor can a
+finger that was down before.
 
 **Quit** is greyed on iOS, so a tap on it takes the cursor and no more. The credits, the quit question, a cinematic
 and the console have no items; there a tap does nothing, as before.
@@ -100,23 +128,29 @@ neighbours do.
 - `tests/menu/menukey_test.c`, `test_tap_*`: the real `touch.c`, `menu.c` and `qmenu.c` from a finger's points to the
   item. The windows are an iPhone 17 and an iPad in landscape and in portrait with their insets, and one with four
   different insets. The test repeats the steps of `IN_TouchTapped`, since `sdl3.c` cannot be linked there.
-- `tests/check-input-sites.sh`, rule 9, holds those steps in `sdl3.c` by its text: 54 mutants refused, 13 of them new.
+- `tests/check-input-sites.sh`, rule 9, holds those steps in `sdl3.c` by its text: 57 mutants refused, 16 of them new.
 
-The message box and the server found came later, `test_tap_message_box` and `test_tap_server_found`: on the sources of
-775f3b192 `1251 checks, 42 failed`, with the fix `1251 checks, 0 failed`.
+Two reviews found more, each shown red on the sources before its fix by `menukey_test`:
 
-Mutants, each built in a scratch copy and run with the `touch_tap_*` tests and `menukey_test`: 36, all killed.
+| tests | red | with the fix |
+|---|---|---|
+| `test_tap_message_box`, `test_tap_server_found` | 775f3b192: `1251 checks, 42 failed` | `1251 checks, 0 failed` |
+| `test_tap_warning`, with the real `videomenu.c`, for "run" and for "fit to this Mac"; `test_tap_not_shown_yet`, `test_tap_scale_changed`; a server found on another page | 89eba5ab7: `1545 checks, 104 failed` | `1545 checks, 0 failed` |
+
+Mutants, each built in a scratch copy and run with the `touch_tap_*` tests and `menukey_test`: 44, all killed.
 
 - `touch.c`, 20. The distance: exactly 10 points too far, not looked at, across alone, down alone, a way that is no
   number taken as short, measured from the last place. A tap in the game, on a control, by a second finger on a held
   one, on hidden controls; a place that is no number; x and y exchanged; any finger's press; presses that fill the
   room of the controls. A press kept by a reset, a moved safe rectangle, a new page and a lift; the new page letting go
   of the held controls too; the page not remembered.
-- `menu.c`, 11. The waiting key gets the button; a tap outside the menus; the place kept, or the last button's place
+- `menu.c`, 9. The waiting key gets the button; a tap outside the menus; the place kept, or the last button's place
   used; Enter on the current item; yes to the delete question anywhere; no other page after one left, one opened, the
-  next saved games, the delete question, the wait for a key.
-- The message box, 5 (`menukey_test` alone): not counted at all, its openings not counted, its end not counted; a
-  server found not counted, or counted under the box.
+  next saved games.
+- What the reviews found, 15. A flag changed, or cleared, that is the same page; "run" or "fit" armed without
+  `M_SetArmed`, or still armed when another item is the current one; the page, the boxes opened, a box's end or the
+  scale not looked at; taps on what no frame has shown, or that began before the frame that shows it; a server found
+  not counted, counted under the box, or counted on any page.
 
 ## What was not run
 

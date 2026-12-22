@@ -13,6 +13,7 @@
 #include <strings.h>
 
 #include "src/client/menu/menu.c"
+#include "src/client/menu/header/vidrules.h"
 #include "src/client/input/header/touch.h"
 
 #define SCALE 2
@@ -33,7 +34,8 @@ static char fake_comment[32];
 static cvar_t cvar = { .name = "", .string = "" };
 static char command[256], removed[256];
 
-float SCR_GetMenuScale(void) { return SCALE; }
+static float menu_scale = SCALE;
+float SCR_GetMenuScale(void) { return menu_scale; }
 static int saved_archived; /* TASK354: vid_preset_saved registered with CVAR_ARCHIVE */
 cvar_t *Cvar_Get(const char *n, const char *v, int f)
 {
@@ -42,7 +44,64 @@ cvar_t *Cvar_Get(const char *n, const char *v, int f)
 	return &cvar;
 }
 static float speed; /* sensitivity, the slider "mouse speed" */
-float Cvar_VariableValue(const char *n) { return !strcmp(n, "sensitivity") ? speed : 0; }
+
+/*
+ * TASK358: videomenu.c is linked too, with two of its names changed (the
+ * script), so the stubs of them below stay for the other tests. While a
+ * test has its pages open, its cvars are these: Metal with all it can do,
+ * and the preset Balanced in force. Else each cvar is empty.
+ */
+void Video_Open(void);
+static qboolean video_real;
+static cvar_t metal = { .name = "vid_renderer", .string = "metal" };
+cvar_t *vid_renderer = &metal, *vid_fullscreen = &cvar;
+char vid_loaded_renderer[32] = "metal";
+
+const char *
+Cvar_VariableString(const char *n)
+{
+	static const char *const set[][2] = {
+		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "optimize_target", "60" },
+		{ "optimize_rank", "rt resolution hdr upscale denoise presentation" }
+	};
+
+	for (size_t i = 0; video_real && i < ARRLEN(set); i++)
+	{
+		if (!strcmp(n, set[i][0]))
+		{
+			return set[i][1];
+		}
+	}
+
+	for (int i = 0; video_real && i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1);
+
+		if (v && !strcmp(n, VidRules_GfxRow(i)->cvar))
+		{
+			return v;
+		}
+	}
+
+	return "";
+}
+
+/* no run is on and none has ended; B is no preset */
+int
+Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS])
+{
+	(void)before;
+	(void)after;
+	memset(in, 0, sizeof(*in));
+	return 0;
+}
+void RTPreset_GetState(rtpreset_state_t *st) { memset(st, 0, sizeof(*st)); }
+
+float
+Cvar_VariableValue(const char *n)
+{
+	return !strcmp(n, "sensitivity") ? speed : (float)atof(Cvar_VariableString(n));
+}
 static int set_calls; /* how often a value was set, and the last one */
 static char set_name[64];
 static float set_value;
@@ -58,7 +117,6 @@ static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
 strlist_t FS_ListMods(void) { return (strlist_t){0}; }
-const char *Cvar_VariableString(const char *n) { (void)n; return ""; }
 static int unpaused; /* how often the game was let run again */
 cvar_t *Cvar_Set(const char *n, const char *v) { unpaused += !strcmp(n, "paused") && !strcmp(v, "0"); return &cvar; }
 void Cbuf_AddText(const char *t) { snprintf(command, sizeof(command), "%s", t); }
@@ -761,12 +819,21 @@ TouchSync(void)
 	Touch_SetPage(&touch, M_PageNumber());
 }
 
-/* A finger goes down on the glass over a pixel of the menus: the picture begins where the insets end. */
+/* A finger goes down on the glass over a pixel of the menus, before the next frame: the picture begins where the
+   insets end. */
 static void
-FingerDown(int id, float x, float y)
+FingerDownNow(int id, float x, float y)
 {
 	TouchSync();
 	Touch_Down(&touch, id, glass->left + x / glass->density, glass->top + y / glass->density);
+}
+
+/* The same, after a frame has shown the menu as it is. */
+static void
+FingerDown(int id, float x, float y)
+{
+	M_Draw();
+	FingerDownNow(id, x, y);
 }
 
 /* It lifts, as IN_TouchEvent hands it on; whether it was a tap. */
@@ -1047,6 +1114,7 @@ test_tap_no_items(void)
 
 	M_Menu_Main_f();
 	s_main.cursor = 3;
+	M_Draw();
 	cls.key_dest = key_console;
 	CHECK(TapItem(&s_main, 4) && M_GetActiveMenu() == &s_main && s_main.cursor == 3);
 	M_ForceMenuOff();
@@ -1115,6 +1183,15 @@ test_tap_from_before(void)
 	M_Keydown(K_DEL);
 	CHECK(menukeyitem_delete && !FingerUp(1) && menukeyitem_delete && !removed[0]);
 
+	/* answered no by a key while the finger is on another entry, which would have been a no as well: not a load */
+	ItemAt(&s_loadgame_menu, 6, &x, &y);
+	FingerDown(1, x, y);
+	M_Keydown(K_ESCAPE);
+	CHECK(!menukeyitem_delete && !FingerUp(1) && !command[0] && M_GetActiveMenu() == &s_loadgame_menu);
+	s_loadgame_menu.cursor = 4;
+	M_Keydown(K_DEL);
+	ItemAt(&s_loadgame_menu, 4, &x, &y);
+
 	/* and a tap on the entry after it is yes */
 	FingerDown(1, x, y);
 	CHECK(FingerUp(1) && !menukeyitem_delete && removed[0]);
@@ -1128,7 +1205,11 @@ test_tap_from_before(void)
 	FingerDown(1, x, y);
 	M_Keydown(K_ENTER);
 	CHECK(menukeyitem_bind && !FingerUp(1) && menukeyitem_bind);
+
+	/* and ended by a key while the finger is down, which begins no other one */
+	FingerDown(1, x, y);
 	M_Keydown(K_ESCAPE);
+	CHECK(!menukeyitem_bind && !FingerUp(1) && !menukeyitem_bind);
 	M_ForceMenuOff();
 }
 
@@ -1223,6 +1304,202 @@ test_tap_server_found(void)
 	FingerDown(1, x, y);
 	M_AddToServerList(adr, "a server");
 	CHECK(FingerUp(1) && !strcmp(command, "connect adr0\n") && !M_GetActiveMenu());
+
+	/* one found late, with another page on top: nothing changes there */
+	M_Menu_Main_f();
+	M_Menu_JoinServer_f();
+	cls.realtime += 2001;
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &s_main);
+	ItemAt(&s_main, 4, &x, &y);
+	FingerDown(1, x, y);
+	M_AddToServerList(adr, "a late server");
+	CHECK(FingerUp(1) && M_GetActiveMenu() == &s_options_menu);
+	M_ForceMenuOff();
+}
+
+/* item "name" of the menu on top */
+static int
+ItemNamed(const char *name)
+{
+	const menuframework_s *m = M_GetActiveMenu();
+
+	for (int i = 0; m && i < m->nitems; i++)
+	{
+		const menucommon_s *c = m->items[i];
+
+		if (c->name && !strcmp(c->name, name))
+		{
+			return i;
+		}
+	}
+
+	printf("no item \"%s\"\n", name);
+	exit(1);
+}
+
+/* by a key, from the video menu to the page whose item it is */
+static void
+OpenVideoPage(const char *const *way)
+{
+	video_real = true;
+	Video_Open();
+
+	for (; *way; way++)
+	{
+		menuframework_s *const m = M_GetActiveMenu();
+
+		m->cursor = ItemNamed(*way);
+		M_Keydown(K_ENTER);
+		CHECK(M_GetActiveMenu() != m);
+	}
+
+	command[0] = '\0';
+}
+
+static qboolean
+Warned(int i)
+{
+	const menucommon_s *c = M_GetActiveMenu() ? M_GetActiveMenu()->items[i] : NULL;
+
+	return c && c->statusbar && strstr(c->statusbar, "ENDS");
+}
+
+/*
+ * An item that ends the game that runs and says so first, on its first
+ * select: the second one runs it. A finger that was down before a frame
+ * showed the warning is not the second one, wherever it is: arming makes
+ * the name longer, so one beside the item is on it when it lifts.
+ */
+static void
+test_tap_warning(const char *const *way, const char *name, const char *runs)
+{
+	static const float left[] = { 0, 40, 60 };	/* points */
+	float x, y;
+
+	for (int g = 0; g < NGLASSES; g++)
+	{
+		const int before = failed;
+		int item;
+
+		OnGlass(&glasses[g]);
+
+		for (size_t k = 0; k < ARRLEN(left); k++)
+		{
+			/* two fingers, and the first one arms it */
+			OpenVideoPage(way);
+			item = ItemNamed(name);
+			ItemAt(M_GetActiveMenu(), item, &x, &y);
+			FingerDown(1, x, y);
+			FingerDown(2, x - left[k] * glass->density, y);
+			CHECK(!Warned(item) && FingerUp(1) && Warned(item) && !command[0]);
+			CHECK(!FingerUp(2) && Warned(item) && !command[0]);
+			M_ForceMenuOff();
+
+			/* one finger, and a key arms it */
+			OpenVideoPage(way);
+			M_GetActiveMenu()->cursor = item;
+			FingerDown(2, x - left[k] * glass->density, y);
+			M_Keydown(K_ENTER);
+			CHECK(Warned(item) && !FingerUp(2) && Warned(item) && !command[0]);
+			M_ForceMenuOff();
+		}
+
+		/* two taps with no frame between them: nobody has read the warning */
+		OpenVideoPage(way);
+		FingerDown(1, x, y);
+		CHECK(FingerUp(1) && Warned(item));
+		FingerDownNow(1, x, y);
+		CHECK(!FingerUp(1) && Warned(item) && !command[0]);
+
+		/* nor had it been shown when this one went down */
+		FingerDownNow(1, x, y);
+		M_Draw();
+		CHECK(!FingerUp(1) && Warned(item) && !command[0]);
+
+		/* a tap after it is the answer */
+		FingerDown(1, x, y);
+		CHECK(FingerUp(1) && !strncmp(command, runs, strlen(runs)) && !M_GetActiveMenu());
+
+		/* the page opened again asks again */
+		OpenVideoPage(way);
+		CHECK(!Warned(item));
+		FingerDown(1, x, y);
+		CHECK(FingerUp(1) && Warned(item) && !command[0]);
+
+		/* so does the item once another one was current: its warning had left the screen */
+		M_Keydown(K_DOWNARROW);
+		M_Draw();
+		FingerDown(1, x, y);
+		CHECK(FingerUp(1) && Warned(item) && !command[0]);
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("on: %s, \"%s\"\n", glass->name, name);
+		}
+	}
+
+	video_real = false;
+}
+
+/* what a frame has not shown yet takes no tap: a page just opened, and the row behind a box that just ended */
+static void
+test_tap_not_shown_yet(void)
+{
+	float x, y;
+
+	OnGlass(&glasses[0]);
+	M_Menu_Main_f();
+	ItemAt(&s_main, 4, &x, &y);
+	FingerDownNow(1, x, y);
+	CHECK(!FingerUp(1) && M_GetActiveMenu() == &s_main);
+	FingerDownNow(1, x, y);
+	M_Draw();
+	CHECK(!FingerUp(1) && M_GetActiveMenu() == &s_main);
+	FingerDown(1, x, y);
+	M_Draw();
+	M_Draw();
+	CHECK(FingerUp(1) && M_GetActiveMenu() == &s_options_menu);
+	M_ForceMenuOff();
+
+	M_Menu_SaveGame_f();
+	ItemAt(&s_savegame_menu, 6, &x, &y);
+	command[0] = '\0';
+	CHECK(TapItem(&s_savegame_menu, 1) && Menu_PopupActive(&m_popup));
+	M_Draw();
+	cls.realtime += 2001;
+	FingerDownNow(1, x, y);
+	CHECK(!FingerUp(1) && !command[0]);
+	FingerDownNow(1, x, y);
+	M_Draw();
+	CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == &s_savegame_menu);
+	CHECK(TapItem(&s_savegame_menu, 6) && !strcmp(command, "save save5\n") && !M_GetActiveMenu());
+}
+
+/* another menu scale moves the rows under a finger, which then selects nothing */
+static void
+test_tap_scale_changed(void)
+{
+	float x, y;
+
+	OnGlass(&glasses[0]);
+	set_calls = 0;
+	M_Menu_Options_f();
+	ItemAt(&s_options_menu, 5, &x, &y);
+	FingerDown(1, x, y);
+	menu_scale = SCALE * 0.75f;
+	CHECK(!FingerUp(1) && !set_calls);
+
+	/* and back, with a frame in between */
+	FingerDown(1, x, y);
+	menu_scale = SCALE;
+	M_Draw();
+	menu_scale = SCALE * 0.75f;
+	CHECK(!FingerUp(1) && !set_calls && M_GetActiveMenu() == &s_options_menu);
+	menu_scale = SCALE;
+	CHECK(TapItem(&s_options_menu, 5) && set_calls == 1 && !strcmp(set_name, "cl_run"));
+	M_ForceMenuOff();
 }
 
 /* two fingers: a tap beside a held control, and two taps, of which one opens a page */
@@ -1280,6 +1557,10 @@ test_taps(void)
 	test_tap_from_before();
 	test_tap_message_box();
 	test_tap_server_found();
+	test_tap_warning((const char *const[]){ "ray tracing...", "optimizer...", NULL }, "run", "optimize run optimized\n");
+	test_tap_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
+	test_tap_not_shown_yet();
+	test_tap_scale_changed();
 	test_tap_two_fingers();
 	viddef = was;
 
