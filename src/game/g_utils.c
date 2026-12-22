@@ -462,7 +462,6 @@ G_BoundMotion(edict_t *ent)
 	changed |= G_BoundPosition(ent->mins);
 	changed |= G_BoundPosition(ent->maxs);
 	changed |= BoundVector(ent->velocity, MAX_SPEED);
-	changed |= BoundVector(ent->avelocity, MAX_SPEED);
 
 	return changed;
 }

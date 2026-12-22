@@ -1404,7 +1404,7 @@ droptofloor(edict_t *ent)
 	{
 		gi.setmodel(ent, ent->model);
 	}
-	else if (ent->item)
+	else
 	{
 		gi.setmodel(ent, ent->item->world_model);
 	}

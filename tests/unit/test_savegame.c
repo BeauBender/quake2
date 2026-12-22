@@ -125,6 +125,9 @@ t472_fits(void)
 			T_CHECK(fabs(ent->s.origin[j]) <= (1 << 27));
 			T_CHECK(fabs(ent->s.angles[j]) <= (1 << 20));
 		}
+
+		T_CHECK(!ent->inuse || !ent->teammaster ||
+			(ent->teammaster->teammaster == ent->teammaster));
 	}
 
 	T_CHECK(!noise || ((noise->owner == &ge->edicts[1]) &&
@@ -553,7 +556,7 @@ t472_bits(float f)
 TEST(savegame_values_that_do_not_fit)
 {
 	const int lvl = sizeof(int);
-	const float bad[] = {1e30f, -INFINITY, NAN};
+	const float bad[] = {1e30f, -INFINITY, NAN}, one = 1;
 	int i;
 
 	t450_save(t472_ents);
@@ -595,7 +598,7 @@ TEST(savegame_values_that_do_not_fit)
 		ENT("turret_breach", move_angles[YAW], v, NULL);
 		ENT("turret_breach", avelocity[YAW], v, NULL);
 		ENT("item_adrenaline", s.origin[0], v, NULL);
-		ENT("item_adrenaline", s.old_origin[0], v, NULL);
+		ENT("turret_driver", s.old_origin[2], v, NULL);
 		ENT("light", s.angles[ROLL], v, NULL);
 		ENT("monster_soldier", ideal_yaw, v, NULL);
 		ENT("monster_soldier", yaw_speed, v, NULL);
@@ -607,6 +610,16 @@ TEST(savegame_values_that_do_not_fit)
 #undef ENT
 
 	/* what the player sees; only a sanitizer minds these */
+	memcpy(t450_buf + lvl + offsetof(level_locals_t, intermissiontime), &one, sizeof(one));
+
+	for (i = 0; i < (int)ARRLEN(bad); i++)
+	{
+		t450_change("t450.sav", lvl + (int)offsetof(level_locals_t, intermission_origin), t472_bits(bad[i]));
+		t450_load("intermission_origin", t472_bits(bad[i]), NULL);
+		t450_change("t450.sav", lvl + (int)offsetof(level_locals_t, intermission_angle), t472_bits(bad[i]));
+		t450_load("intermission_angle", t472_bits(bad[i]), NULL);
+	}
+
 	t450_read("game.ssv");
 
 #define CLIENT(field, value) \
@@ -634,18 +647,37 @@ t472_map_child(void *arg)
 	printf("t450 end\n");
 }
 
+static char t472_out[65536];
+
+static int
+t472_count(const char *words)
+{
+	const char *at = t472_out;
+	int n = 0;
+
+	while ((at = strstr(at, words)) != NULL)
+	{
+		at += strlen(words);
+		n++;
+	}
+
+	return n;
+}
+
 /* Plays a map of these entities. The game says what, or, when what is NULL,
    nothing about a circle or a range. */
 static void
 t472_map(const char *name, const char *ents, const char *what)
 {
-	static char text[8192], out[65536];
+	static char text[8192];
+	const char *out = t472_out;
 	int status;
 
 	snprintf(text, sizeof(text), "{\n\"classname\" \"worldspawn\"\n}\n"
-		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n%s", ents);
+		"%s%s", strstr(ents, "info_player_start") ? "" :
+		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n", ents);
 	t450_map(text);
-	status = t_expect_exit(t472_map_child, NULL, out, sizeof(out));
+	status = t_expect_exit(t472_map_child, NULL, t472_out, sizeof(t472_out));
 
 	if ((status != 0) || !strstr(out, "t450 end") || (what ? !strstr(out, what) :
 		(strstr(out, "without an end") || strstr(out, "out of range"))))
@@ -668,10 +700,16 @@ TEST(map_values_that_do_not_fit)
 
 	t450_module();
 
-	t472_map("a circle", T472_FIRE("a", "1") T472_RELAY("a", "b") T472_RELAY("b", "a"),
-		"without an end");
-	t472_map("a circle with two ways", T472_FIRE("a", "1") T472_RELAY("a", "b")
-		T472_RELAY("b", "a") T472_RELAY("b", "a"), "without an end");
+	/* and what is used after it does what it did */
+	t472_map("a circle", T472_FIRE("a", "1") T472_RELAY("a", "b") T472_RELAY("b", "a")
+		T472_FIRE("c", "2") T472_RELAY("c", "c"), "without an end");
+	T_CHECK(t472_count("used itself") == 1);
+
+	/* what is said in the circle does not fill the console */
+	t472_map("a circle that speaks", T472_FIRE("a", "1") T472_RELAY("a", "a")
+		T472_RELAY("a", "b") T472_RELAY("b", "a"), "without an end");
+	T_CHECK(t472_count("without an end") == 1);
+	T_CHECK((t472_count("used itself") > 0) && (t472_count("used itself") < 20));
 
 	/* 2^30 uses and no circle */
 	len = snprintf(ents, sizeof(ents), "%s", T472_FIRE("a0", "1"));
@@ -691,7 +729,16 @@ TEST(map_values_that_do_not_fit)
 		"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"b\"\n\"target\" \"a\"\n\"delay\" \"0.2\"\n}\n",
 		NULL);
 
+	/* its deathtarget hurts it again, before it is dead */
+	t472_map("a circle over a death", T472_FIRE("k", "1")
+		"{\n\"classname\" \"monster_infantry\"\n\"origin\" \"-200 0 32\"\n\"deathtarget\" \"k\"\n}\n"
+		"{\n\"classname\" \"target_explosion\"\n\"origin\" \"-200 0 40\"\n\"targetname\" \"k\"\n"
+		"\"dmg\" \"900\"\n}\n", "without an end");
+
 	t472_map("a turret", T472_TURRET T472_DRIVER, NULL);
+	t472_map("a driver with a place to go to", T472_TURRET
+		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b\"\n"
+		"\"combattarget\" \"m\"\n}\n{\n\"classname\" \"info_notnull\"\n\"targetname\" \"m\"\n}\n", NULL);
 	t472_map("the angle of a turret", "{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n"
 		"\"team\" \"t\"\n\"angles\" \"0 1e30 0\"\n}\n", "out of range");
 	t472_map("a turret of one part, and nothing at its muzzle",
@@ -706,6 +753,8 @@ TEST(map_values_that_do_not_fit)
 
 	t472_map("positions", "{\n\"classname\" \"item_health\"\n\"origin\" \"nan 1e30 -inf\"\n}\n"
 		"{\n\"classname\" \"info_player_coop\"\n\"origin\" \"1e30 0 32\"\n\"angle\" \"1e30\"\n}\n",
+		"out of range");
+	t472_map("the start", "{\n\"classname\" \"info_player_start\"\n\"origin\" \"1e30 0 32\"\n}\n",
 		"out of range");
 	t472_map("a speed", "{\n\"classname\" \"func_rotating\"\n\"model\" \"*1\"\n\"speed\" \"1e30\"\n"
 		"\"spawnflags\" \"1\"\n}\n", NULL);
@@ -780,6 +829,16 @@ t472_links_child(void *arg)
 	t472_find("turret_breach")->blocked(t472_find("turret_breach"), ent);
 	T_CHECK(ent->health < 1000);
 
+	/* the parts of a turret without a team, too, can be blocked */
+	for (i = 1; i < ge->num_edicts; i++)
+	{
+		if (ge->edicts[i].inuse && ge->edicts[i].blocked)
+		{
+			ent->health = 1000;
+			ge->edicts[i].blocked(&ge->edicts[i], ent);
+		}
+	}
+
 	/* it can be hurt, by a door, and cannot die */
 	ent->die = NULL;
 	ent->health = 1;
@@ -839,6 +898,10 @@ t472_links_child(void *arg)
 	   nothing more, and the rest of its frame does not come */
 	monster->monsterinfo.stand(monster);
 	monster->enemy = NULL;
+	VectorCopy(player->s.origin, monster->s.origin);
+	monster->s.origin[0] += 40;
+	player->light_level = 128;
+	player->health = 100;
 	monster->inuse = false;
 	monster->think(monster);
 	T_CHECK(monster->enemy == NULL);
@@ -847,8 +910,11 @@ t472_links_child(void *arg)
 	monster->think(monster);
 	T_CHECK(!monster->inuse && !t472_after);
 
-	/* the noise of a player is the world */
-	player->mynoise = player->mynoise2 = ge->edicts;
+	/* the noises of a player are the world, and something of theirs */
+	ent = t472_find("light");
+	ent->owner = player;
+	player->mynoise = ge->edicts;
+	player->mynoise2 = ent;
 
 	for (i = 0; i < 20; i++)
 	{
@@ -858,6 +924,7 @@ t472_links_child(void *arg)
 	}
 
 	t472_fits();
+	T_CHECK(player->mynoise2 != ent);
 
 	/* the driver of no turret */
 	ent = t472_find("turret_driver");
@@ -920,6 +987,8 @@ TEST(game_links_to_nothing)
 	static char ents[8192], out[16384];
 
 	snprintf(ents, sizeof(ents), "%s%s"
+		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n}\n"
+		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n}\n"
 		"{\n\"classname\" \"func_plat\"\n\"model\" \"*1\"\n}\n"
 		"{\n\"classname\" \"misc_teleporter\"\n\"target\" \"d\"\n\"origin\" \"300 300 32\"\n}\n"
 		"{\n\"classname\" \"misc_teleporter_dest\"\n\"targetname\" \"d\"\n\"origin\" \"-300 300 32\"\n}\n"
