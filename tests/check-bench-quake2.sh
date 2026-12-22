@@ -15,6 +15,8 @@
 #     ray-traced or MetalFX case requires the capability, and a case that
 #     runs the temporal scaler is refused on a device with the spatial one
 #     only;
+#   - a key on the first line of a long text (FIX441): read with nothing on
+#     the standard error, also where a write to a left pipe is reported;
 #   - the settings refusals: an unknown word, a bad value, a word given
 #     twice, a missing required word, a cvar the adapter sets itself or one
 #     that picks a directory, a value with "..", a wall too short;
@@ -236,6 +238,19 @@ kv_test() {
 	done
 }
 kv_test "$REAL" > "${T:?}/kv.why" || bad "a key read from a long text: $(cat "${T:?}/kv.why")"
+# a mutant for each of the three: the awk leaves at the match again, and the match by a grep -q
+cp -R "$REAL" "${T:?}/kvm"
+for mu in 'core/common.sh@s/n = 1 }/exit }/' 'adapters/quake2.sh@s/n = 1 }/exit }/' \
+	'adapters/quake2.sh@s/^	case $1 in \*"$2"\*) return 0 ;; esac$/	printf "%s\\n" "$1" | grep -qF -e "$2" \&\& return 0/'; do
+	_mf=${mu%%@*}
+	sed "${mu#*@}" "$REAL/$_mf" > "${T:?}/kvm/$_mf"
+	if cmp -s "$REAL/$_mf" "${T:?}/kvm/$_mf"; then
+		bad "the long text mutant ($mu) did not apply"
+	elif kv_test "${T:?}/kvm" > "${T:?}/kv.why" || ! grep -q 'wrote on the standard error' "${T:?}/kv.why"; then
+		bad "the long text mutant ($mu) was not caught: $(cat "${T:?}/kv.why")"
+	fi
+	cp "$REAL/$_mf" "${T:?}/kvm/$_mf"
+done
 
 # ---- every quake2 case -----------------------------------------------------
 
