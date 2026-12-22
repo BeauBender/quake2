@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: GH_FIXTURE GH_MODE
 # Invariant: scripts/capacity-split.sh (TASK341, docs/runbook/TASK341.md)
 # computes the 70/15/15 split from recorded API responses and never guesses.
 #

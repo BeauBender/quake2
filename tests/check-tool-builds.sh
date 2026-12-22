@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: RAW
 # Invariant (FIX309): the report tools, scripts/pins/*.c and
 # scripts/metalfx-report/*.c, are built by one helper,
 # scripts/pins/build-tool.sh, with one set of flags, and the pins harness

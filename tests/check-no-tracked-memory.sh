@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: NOMEM_SKIP_SELFTEST
 # Invariant: agent memory is not part of this public repository.
 #
 # Fails when any tracked path (an index entry, so a file only staged counts)

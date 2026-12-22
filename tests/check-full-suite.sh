@@ -1,4 +1,5 @@
 #!/bin/bash
+# gate-clears: LATE REF_AT MERGE REF SHA WF BR PR_HEAD_REPO
 # The two scripts that decide when and whether CI runs the full macOS suite
 # (TASK355, docs/decisions/0018-ci-once-per-change.md):
 #

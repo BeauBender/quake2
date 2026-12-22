@@ -1,4 +1,5 @@
 #!/bin/bash
+# gate-clears: JC JD FIRST_FAIL
 # tests/check-grant.sh -- the heavy-job lock's grant of declared resources
 # (TASK258 slices 2 and 3a, record 0017): scripts/lib/grant.c. bash 3.2; needs cc.
 #

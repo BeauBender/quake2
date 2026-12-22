@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: GP_ONLY PROC_LINE
 # Invariant: the gate's check scheduler (scripts/gate-checks.sh, FIX72)
 # keeps its contract. It is run here on fake checks in a scratch directory,
 # each of which logs when it starts and ends, prints a few lines spaced in

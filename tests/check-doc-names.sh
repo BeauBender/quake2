@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: DOCNAMES_ROOT DOCNAMES_NOSELF DOCNAMES_NOLINK
 # Invariant: the docs name no bench variable or function, and no lock exit
 # code, that the scripts do not define (TASK313, docs/runbook/TASK313.md).
 #

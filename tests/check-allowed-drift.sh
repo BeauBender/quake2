@@ -1,4 +1,5 @@
 #!/bin/bash
+# gate-clears: ALLOWED_DRIFT_CONFIG
 # Invariant (FIX377): merge.allowedDrift in .claude/dev-loop.json lists only
 # paths no gate check reads, and it lists the top-level README.md.
 #

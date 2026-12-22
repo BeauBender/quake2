@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: E LEFT R BS_LIST GRANT_TOKEN
 # Invariant: the bench harness (scripts/bench/, plan
 # docs/plans/bench-harness.md) keeps its contract.
 #

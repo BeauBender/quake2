@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: BOUNDED_RUN_PROOF FAKE_DELAY LR_DELAY UNTIL_DELAY SV_DELAY PROBE_TAG PROBE_HANG SV_GRACE PROC_LINE FAKE_HOLD FAKE_LATE FAKE_NOSPAWN SV_PID
 # tests/check-bounded-run.sh -- one bounded-run primitive in the harness
 # (FIX122, finding AR-14 of docs/reviews/2026-11-17-fork-window.md).
 #

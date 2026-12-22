@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: CHECK_REF_METAL_GUARD_PROBE
 # Invariant (FIX136): every <NAME>_REQUIRE variable that CI or the gate sets
 # turns its check's skip into a failure, as the check runs.
 #

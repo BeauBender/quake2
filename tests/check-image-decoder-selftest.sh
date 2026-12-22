@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: IMGDEC_SELFTEST_INTERRUPT IMGDEC_SELFTEST_STRICT
 # Invariant: tests/check-image-decoder.sh fails fast, and leaves no stopped
 # process behind, when leaks(1) cannot inspect a process (FIX149).
 #

@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: IQMASK IQ_CALLS FAIL_MODE FAIL_IDS IQPLAN_SRC
 # Invariant (TASK110 slice 3b): scripts/pins/iqplan.sh, the decisions of the image-quality driver
 # (scripts/iqdrive.sh; docs/runbook/TASK110.md, "Slice 3b"), makes the decisions it says it makes, and the
 # scenarios of the program agree with it.

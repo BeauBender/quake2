@@ -107,11 +107,30 @@
 #     another command, a helper that prints through another helper, and a
 #     guard that names a variable CI never sets.
 #
+# (d) FIX442: no check takes its test hooks from the environment of the gate
+#     or of CI. A hook is a variable that gives a check another tree to read
+#     or leaves cases out, for its own self-cases or for a person who runs
+#     that check alone. Line 2 of the check names each one ("# gate-clears:
+#     NAME ..."), and scripts/test.sh and scripts/ci-checks.sh unset those
+#     names before any check runs: both run here, on a stub scheduler, with
+#     every such name set. A name in capitals that a check reads from the
+#     environment and that is not on that line is refused, with the file and
+#     the name, unless envs below keeps it, each with its reason (the
+#     documented switches); a kept one on the line is refused too.
+#     Read from the environment: ${X:-}, ${X-}, ${X+}, ${X=} and the like,
+#     and a $X that a [, a test or a case looks at, in quotes or a
+#     here-document too, environ.get and getenv; and any other $X, environ
+#     or ENVIRON of a name the file gives no value. Not one that an unset or
+#     an assignment at the start of an earlier line replaced. Not seen: a
+#     name in lower case, a name built at run time, a $X outside a test, or
+#     an ENVIRON, of a name the file also sets for its own child, and what a
+#     file the check runs or sources reads. This file is not scanned.
+#
 # Then a self-test on scratch copies of those files (never the real tree):
 # the copy passes, a guarded skip and a single-line allow-list entry pass,
 # and each mutant is refused (see the list below).
 #
-# Needs sh, awk, sed, grep, cp and ruby (its yaml).
+# Needs sh, awk, sed, grep, cp, env and ruby (its yaml).
 # Usage: tests/check-ci-parity.sh
 set -eu
 unset RUBYOPT RUBYLIB
@@ -868,6 +887,56 @@ jobs_ok() {
 	[ "$_s" -eq 0 ]
 }
 
+# envs <file>: "env: <line>: <text>" for each variable the file reads from the
+# environment that is neither on its gate-clears line nor kept below, and for
+# a kept one that is on that line
+envs() {
+	awk '
+		NR == 2 && sub(/^# gate-clears: /, "") { for (i = 1; i <= NF; i++) { ord[++no] = $i; dec[$i] = 1; at[$i, 2] = 2 }; next }
+		/^[ \t]*#/ { next }
+		{
+			if (/^unset /) { k = split($0, w, /[ \t;]+/); for (i = 2; i <= k; i++) clr[w[i]] = 1 }
+			s = $0
+			gsub(/ENVIRON\[|[$]ENV[{]/, "environ[", s)
+			while (match(s, /((-[nz]|\[|test|case) "?[$][{]?|[$][{][#!]?|[\[(][^A-Za-z0-9_$]*)?[$]?[A-Z][A-Z0-9_]*(:?[-+=])?/)) {
+				t = substr(s, RSTART, RLENGTH); b = substr(s, 1, RSTART - 1); s = substr(s, RSTART + RLENGTH)
+				n = t; sub(/^.*[^A-Z0-9_:+=-]/, "", n); sub(/^-/, "", n); sub(/[^A-Z0-9_]*$/, "", n)
+				# how: 2 a read that takes an unset variable, 1 any other
+				how = 0
+				if (t ~ /[$][{].*[-+=]$/ || t ~ /(-[nz]|\[|test|case) "?[$]/ || b ~ /(environ\.get|getenv)$/) how = 2
+				else if (t ~ /[$]/ || b ~ /environ$/) how = 1
+				else if (t ~ /=$/) asg[n] = 1
+				if (!how || (s ~ /^[a-z]/ && t !~ /[-+=]$/) || n in clr) continue
+				if (!((n, 1) in at) && !((n, 2) in at)) ord[++no] = n
+				if (!((n, how) in at)) at[n, how] = NR
+			}
+			if (/^[A-Z][A-Z0-9_]*=("[^"]*"|[$]\(.*\)|[^ \t;&|]*)[ \t]*(#.*)?$/) { n = $0; sub(/=.*/, "", n); if (!((n, 2) in at)) clr[n] = 1 }
+		}
+		END { for (i = 1; i <= no; i++) { n = ord[i]; if ((n, 2) in at) print n, at[n, 2], dec[n] + 0; else if (!(n in asg)) print n, at[n, 1], 0 } }
+	' "$1" | while read -r _en _el _ed; do
+		_ek=1
+		case "${1##*/} $_en" in
+			*" TMPDIR" | *" HOME" | *" PATH" | *" PWD" | *" PPID" | *" LC_ALL" | *" CC" | *" CI") ;; # the system's
+			*" SECONDS" | *" BASH_REMATCH" | *" GLOBIGNORE" | *" NF" | *" NR" | *" ARGV" | *" SIG") ;; # the shell's, awk's and perl's own
+			*" GITHUB_"* | *" GIT_INDEX_FILE" | *" CLAUDE_PLUGIN_ROOT") ;; # set by GitHub Actions, git and Claude Code
+			*" CHECK_"*_MUTANTS) ;; # documented; both scripts clear them by this form
+			*_REQUIRE) ;; # documented; turns a skip into a failure, never the other way
+			*" GATE_ALL" | *" GATE_QUICK" | *" GATE_TIMES" | *" GATE_PRE_PUSH_IN_IDENTITY_ENV") ;; # the gate's own: documented, or set or cleared by it
+			"check-bench"*" BENCH_"* | "check-bounded-run.sh BENCH_"* | *" BENCH_LOCK" | *" BENCH_LOCK_ENTRY" | *" BENCH_LOCK_TOKEN") ;; # the bench harness's own, which these checks test, and the host lock's
+			*" PINS_DRYRUN" | *" PINS_TRACE" | *" PINS_BIN") ;; # the pin harness's, in lines of its scripts that a check quotes
+			*" CHECK_JOBS" | *" IOS_CHECK_MAKE_ARGS" | *" STATIC_CHECK_MAKE_ARGS" | *" METAL_SHADERS") ;; # documented: how a build runs; what it made is read whatever they say
+			*_CHECK_SECONDS | *_BOUND | *" REQUIRE_GUARDS_WALL") ;; # documented time bounds: a run that outlives one fails
+			*VERBOSE | *" HDR_MUTANT_SHOW") ;; # prints more
+			*" YQ2_IDENTITY_TEST_"*) ;; # documented (record 0005): can only make the identity checks refuse
+			*) _ek=0 ;;
+		esac
+		case $_ek$_ed in
+			00) echo "env: $_el: reads $_en from the caller's environment, which the gate does not clear: name it on line 2, \"# gate-clears: $_en\"" ;;
+			11) echo "env: $_el: the gate-clears line names $_en, a switch the gate and CI leave to the caller (envs in tests/$me.sh)" ;;
+		esac
+	done
+}
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-parity.XXXXXX") || exit 1
 trap 'rm -rf "${tmp:?}"' EXIT
 mkdir "$tmp/memo" || exit 1
@@ -883,7 +952,7 @@ skips_once() {
 		cat "$_mm.out" || echo "0: the kept answer could not be read"
 		return
 	fi
-	skips "$1" "$2" > "$tmp/memo/new" || { echo "0: the reader of the skips failed"; return; }
+	{ skips "$1" "$2" && envs "$1"; } > "$tmp/memo/new" || { echo "0: the reader of the skips failed"; return; }
 	cat "$tmp/memo/new" || echo "0: the answer could not be read"
 	# the answer is moved into place last and whole, and only the first is kept
 	if [ ! -f "$_mm.out" ] && cp "$1" "$_mm.src" && cp "$2" "$_mm.al"; then
@@ -947,7 +1016,7 @@ parity() {
 		[ "$_n" != "$me.sh" ] || continue
 		_s=$(skips_once "$_f" "$_al")
 		if [ -n "$_s" ]; then
-			printf '%s\n' "$_s" | sed "s|^allow: |tests/ci-skip-allow.txt: tests/$_n: |; s|^\([0-9]\)|tests/$_n:\1|; s|^tests/$_n:\([1-9][0-9]*:.*\)|tests/$_n:\1 (a skip with no <NAME>_REQUIRE guard that fails it, and not in tests/ci-skip-allow.txt)|; s|^|$me: |"
+			printf '%s\n' "$_s" | sed "s|^allow: |tests/ci-skip-allow.txt: tests/$_n: |; s|^\([0-9]\)|tests/$_n:\1|; s|^tests/$_n:\([1-9][0-9]*:.*\)|tests/$_n:\1 (a skip with no <NAME>_REQUIRE guard that fails it, and not in tests/ci-skip-allow.txt)|; s|^env: |tests/$_n:|; s|^|$me: |"
 			_pf=1
 		fi
 	done
@@ -1411,7 +1480,7 @@ if [ "$fail" = 0 ]; then
 	# quote or a here-document is
 	check subopen '(' 'echo "check-y: ok"'
 	refused subopen "tests/check-y.sh:0:" "is never closed"
-	check envfn 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
+	check envfn '# gate-clears: CHECK_Y_ELSEWHERE' 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
 	passes envfn
 	check envreq 'if [ "${CHECK_Y_REQUIRE:-0}" != 1 ]; then' '	exit 0' 'fi'
 	refused envreq "tests/check-y.sh:2:" "keyed on the environment"
@@ -1445,13 +1514,28 @@ if [ "$fail" = 0 ]; then
 	refused envownprefix "tests/check-y.sh:3:" "keyed on the environment"
 	check envownheredoc 'cat <<EOF' 'ZZ_E=0' 'EOF' '[ -n "${ZZ_E:-}" ] && exit 0' 'echo case'
 	refused envownheredoc "tests/check-y.sh:5:" "keyed on the environment"
-	check envallowed 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	exit 0' 'fi'
+	check envallowed '# gate-clears: CHECK_Y_ELSEWHERE' 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	exit 0' 'fi'
 	echo 'check-y.sh|"${CHECK_Y_ELSEWHERE:-}" = 1 ]|a reason' >> "$tmp/envallowed/tests/ci-skip-allow.txt"
 	passes envallowed
 	# the hand-off of check-pre-push-hook with its entry gone
 	copy "$tmp/prepushallow"
 	grep -v '^check-pre-push-hook\.sh|' "$tmp/prepushallow/tests/ci-skip-allow.txt" > "$tmp/prepushallow/a" && mv "$tmp/prepushallow/a" "$tmp/prepushallow/tests/ci-skip-allow.txt"
 	refused prepushallow "tests/check-pre-push-hook.sh:" "keyed on the environment"
+
+	# (d) the test hooks: each way to read one, a file that names or replaces
+	# them, a documented switch on the line, and both scripts without the unset
+	check hooks '[ -n "${ZZ_A:-}" ] || echo self' '[ -n "$ZZ_B" ] || ZZ_B=1 sh "$0"' 'echo "${ZZ_C-}"' 'echo "${ZZ_D+x}"' ': "${ZZ_E:=x}"' '[ "$ZZ_F" = 1 ] || ZZ_F=1 sh "$0"' "python3 -c 'import os; os.environ.get(\"ZZ_G\")'" "awk 'BEGIN { exit ENVIRON[\"ZZ_H\"] }'" '# gate-clears: ZZ_A'
+	refused hooks "tests/check-y.sh:2: reads ZZ_A " "tests/check-y.sh:3: reads ZZ_B " "tests/check-y.sh:4: reads ZZ_C " "tests/check-y.sh:5: reads ZZ_D " "tests/check-y.sh:6: reads ZZ_E " "tests/check-y.sh:7: reads ZZ_F " "tests/check-y.sh:8: reads ZZ_G " "tests/check-y.sh:9: reads ZZ_H "
+	check hooksnamed '# gate-clears: ZZ_A ZZ_B' '[ -n "${ZZ_A:-}${ZZ_B:-}" ] || echo self' 'unset ZZ_C' 'ZZ_D=1' 'echo "${ZZ_C:-}${ZZ_D:-}${CHECK_Y_REQUIRE:-}${CHECK_Y_MUTANTS:-}"'
+	passes hooksnamed
+	check hookswitch '# gate-clears: CHECK_Y_REQUIRE' 'echo ok'
+	refused hookswitch "tests/check-y.sh:2: the gate-clears line names CHECK_Y_REQUIRE"
+	for _x in test.sh ci-checks.sh; do sed 's/ unset \${[a-z_]*#\*: } / : /' "scripts/$_x" > "$tmp/kept-$_x"; done
+	cleared "$tmp/kept-test.sh" "$tmp/kept-ci-checks.sh" > "$tmp/kept.out"
+	for _x in test.sh ci-checks.sh; do
+		mutants=$((mutants + 1))
+		grep -q "^scripts/$_x hands the caller's DOCNAMES_NOSELF to" "$tmp/kept.out" || { echo "$me: selftest: scripts/$_x without its unset passed"; fail=1; }
+	done
 fi
 
 if [ "$fail" != 0 ]; then

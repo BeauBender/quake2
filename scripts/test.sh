@@ -57,6 +57,16 @@ $(set)
 gate_vars
 
 cd "$(dirname "$0")/.."
+# The variables that a check's own self-cases, or a person running one check,
+# use to give it another tree or to leave cases out are on line 2 of the check
+# ("# gate-clears: NAME ..."): from the environment they would let it pass on
+# nothing (FIX442; tests/check-ci-parity.sh refuses a check that lacks one)
+for gate_t in tests/check-*.sh; do
+	gate_v=
+	[ ! -f "$gate_t" ] || { read -r gate_v && read -r gate_v; } < "$gate_t" || :
+	# shellcheck disable=SC2086 # the names are a word list
+	case $gate_v in "# gate-clears: "*) unset ${gate_v#*: } ;; esac
+done
 
 # The host lock (docs/plans/bench-harness.md, "The host lock"): everything
 # below runs as one hold of "scripts/bench/bench.sh lock run gate", so no

@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: WHOLE RED REDSCHED CIS RTEST RSCHED RECW GQ_HUP GT_OUTCOME
 # Invariant (FIX303): the gate runs its quick text checks first, as a stage
 # of their own, and stops before the slow checks when one of them fails;
 # the set of checks the gate runs is unchanged, only the order.

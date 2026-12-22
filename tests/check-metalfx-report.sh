@@ -1,4 +1,5 @@
 #!/bin/bash
+# gate-clears: MFX_TRACE MFX_ARGC MFX_DEVICE MFX_NO_DENOISER MFX_STUB_CHILD MFX_STUB_LOWSKY MFX_STUB_REFUSE MFX_STUB_SAID MFX_STUB_SH MFX_STUB_PARENT MFX_STUB_LABEL MFX_STUB_DEAF MFX_ENG_LABEL GROUPS_RUN ONLY EXEC MFX_GROUPS MFX_ONLY MFX_REAL_ONLY MFX_MUTANTS
 # tests/check-metalfx-report.sh -- gate check for the MetalFX report generator (TASK114).
 # Offline: no engine, no game data. Feeds synthetic results, synthetic images and a
 # fake engine to scripts/metalfx-report/mfx.py and ssim.c, and checks:

@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: UPSCALE_VT_ASK
 # Invariant (TASK167): the vt backend of upscale_textures
 # (src/client/cl_upscale_vt.m, VideoToolbox's super-resolution scaler)
 # scales only inside a run, reads as unsupported with its reason when

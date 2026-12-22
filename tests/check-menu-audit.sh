@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: MENU_AUDIT_SELFTEST
 # Invariant (TASK335 slice B): the menu audit table, docs/menus/AUDIT.md, has
 # one row for each item the menu code builds, and no row for an item it does
 # not build. A new menu item without a row fails, naming the item; so does a

@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: CHECK_REF_METAL_GUARD_PROBE
 # Invariant: the native Metal renderer ref_metal (src/client/refresh/metal/,
 # docs/plans/ref-metal-native.md section 10) keeps its pure-C contracts,
 # speaks no OpenGL, and, where the toolchain is there, still builds.

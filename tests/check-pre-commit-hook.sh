@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: ZZQ_FAIL
 # Invariant: .githooks/pre-commit refuses a commit that stages the working
 # machine's identity, under any path, or a credential, and lets an ordinary
 # commit through without running more of the gate than the paths it touches

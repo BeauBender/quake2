@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: P
 # Invariant (TASK319): scripts/pins-prune.sh deletes <root>/<ID>/pins only
 # for a card id whose one issue was CLOSED as COMPLETED more than 30
 # minutes ago, while no job holds the host lock and nothing in the store

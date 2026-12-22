@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: STUB_IOREG_FAIL STUB_IOREG_EMPTY STUB_LOCKED STUB_PGREP_FAIL STUB_PIDS STUB_VMM MAKE_LOG STUB_UID Q2H_ROOT FAKE_READY FAKE_LATE FAKE_EARLY MTL_GPU_TIME FAKE_FS FAKE_TD FAKE_SAY FAKE_NOLIB FAKE_LIB FAKE_NORT FAKE_TEMPORAL FAKE_EXIT FAKE_GP SWAP_DEMO
 # Invariant: the quake2 adapter of the bench harness
 # (scripts/bench/adapters/quake2.sh) and every case it serves
 # (scripts/bench/cases/*.case with adapter=quake2) parse and validate, and

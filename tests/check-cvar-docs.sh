@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: CVARDOCS_SELFTEST CVARDOCS_BASE UP_ENV CASE_ENV CASE_ARGS ZZ_X CVARDOCS_ROOT
 # Invariant: no new undocumented cvar, console command or environment switch.
 #
 # CLAUDE.md requires every new cvar to be documented in doc/040_cvarlist.md

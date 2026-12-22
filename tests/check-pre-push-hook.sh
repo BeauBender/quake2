@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: AN AE CN TR
 # Invariant: .githooks/pre-push refuses a push that would publish the working
 # machine's identity, in a ref name, a commit, a tag, or a file or file name
 # a pushed commit adds, under any ref name, and lets an ordinary push through.

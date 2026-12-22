@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: ST
 # Invariant: every heavy entry point takes the bench host lock itself
 # (docs/plans/bench-harness.md, "The host lock"), so no caller can forget
 # it: scripts/test.sh as "gate", scripts/coverage.sh as "coverage" and

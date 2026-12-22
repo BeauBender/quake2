@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: N REASON
 # Invariant: a card cannot close as completed with an acceptance criterion
 # that has no verdict (docs/decisions/0015-acceptance-verdicts.md, TASK210).
 #

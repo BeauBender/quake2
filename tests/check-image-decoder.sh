@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: IMGDEC_LEAKS_PROBE_SECONDS IMGDEC_SELFTEST_EVENTS
 # Invariant: the image decoder (src/client/refresh/files/imgdecode.c,
 # decision docs/decisions/0010-imageio-decoder.md) decodes PNG, JPEG and
 # TGA only, and refuses everything else before decoding it. PNG and TGA

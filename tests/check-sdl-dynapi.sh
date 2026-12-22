@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: DYNAPI_MARK LIB_MARKS
 # Invariant: the client ignores SDL3_DYNAMIC_API (TASK64) and the three SDL
 # hint variables that name a library to load (FIX406).
 #

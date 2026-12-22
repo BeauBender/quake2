@@ -78,6 +78,16 @@ esac
 cr=$(printf '\r')
 
 cd "$(dirname "$0")/.."
+# The variables that a check's own self-cases, or a person running one check,
+# use to give it another tree or to leave cases out are on line 2 of the check
+# ("# gate-clears: NAME ..."): from the environment they would let it pass on
+# nothing (FIX442; tests/check-ci-parity.sh refuses a check that lacks one)
+for t in tests/check-*.sh; do
+	v=
+	[ ! -f "$t" ] || { read -r v && read -r v; } < "$t" || :
+	# shellcheck disable=SC2086 # the names are a word list
+	case $v in "# gate-clears: "*) unset ${v#*: } ;; esac
+done
 
 set --
 while IFS= read -r line || [ -n "$line" ]; do

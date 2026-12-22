@@ -1,4 +1,5 @@
 #!/bin/bash
+# gate-clears: W BONLY BB GO
 # Invariant (TASK211): the invariants job of .github/workflows/macos.yml runs
 # as a matrix of three groups, fast, fast2 (PERF13: the checks that run on
 # every change, in two jobs) and ios, with the harness group a job of

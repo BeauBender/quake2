@@ -1,4 +1,5 @@
 #!/bin/sh
+# gate-clears: FAKE_VT_NO_MODEL
 # Invariant (TASK167): the upscale_textures report generator
 # (scripts/upscale-report.sh, scripts/upscale-report/report.py) works
 # offline and keeps its report local. Against a fake engine (a script that
