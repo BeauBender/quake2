@@ -51,17 +51,31 @@
 # shell of a pass-through writes the quiet marker with --quiet (only when
 # no live one is there) and becomes the command.
 #
-# Signals: the grant sends INT (unless ignored), TERM and HUP on to the
-# lock shell as TERM, and exits with the lock shell's status (143); a
-# signal to the process group (a terminal's Ctrl-C) reaches the lock shell
-# too, which then takes its own INT or the grant's TERM first: 130 or 143. The lock shell's INT, TERM and HUP traps
+# Signals: the grant runs the lock shell in a process group of its own
+# (FIX314), so a signal to the caller's process group (a terminal's Ctrl-C
+# or Ctrl-\) reaches only the grant. The grant sends INT and QUIT (each
+# unless ignored), TERM and HUP on to the lock shell as TERM, and exits
+# with the lock shell's status: 143 (a stop that reaches the grant's child
+# before it leaves the caller's group gives that signal's own, 130 say: the
+# header of grant.c). A lock shell that is stopped then is continued, and
+# not KILLed however long its own stop takes (--self-stop); but a stop of a
+# lock run that was started with TERM ignored is a KILL of the lock shell
+# (137), which frees the lock without the release below (the header of
+# grant.c, the stop of cmd). The lock shell's INT, TERM and HUP traps
 # stop the command (bench_stop_group: TERM to the supervisor, which sends
 # the group TERM and CONT, KILL after bench_lock_grace) and wait for the
-# supervisor's "reaped" event before the release. A KILL of the lock shell
-# frees the grant at once: the supervisor sees its parent go and stops the
-# group, and that stop can overlap the next grant. A KILL of the grant
-# alone (the lock run's pid) frees the grant at once too, and the lock
-# shell runs its command on. Record 0016 rests the lock's guarantee on
+# supervisor's "reaped" event before the release. The supervisor is in the
+# lock shell's group. A KILL of the lock shell: the grant stops that group
+# before it frees the units (TERM, its --grace of bench_lock_grace plus 5,
+# then KILL), so the supervisor, which takes the TERM (or sees its parent
+# go), finishes its own stop of the command's group (KILL after
+# bench_lock_grace) first. A KILL of the grant alone (the lock run's pid,
+# or a KILL to the caller's group, which the lock shell has left) frees the
+# grant at once, and the grant's watcher, a member of the lock shell's
+# group, KILLs that group: the lock shell and its supervisor end, and the
+# command, in a group of its own, runs on. A TERM to that group ends the
+# watcher first, whoever sent it, and a KILL of the grant after that does
+# not reach a member that ignores TERM (the header of grant.c). Record 0016 rests the lock's guarantee on
 # each run's quiet evidence, so the overlap costs at most a measurement
 # that refuses itself (docs/runbook/TASK258.md).
 #
@@ -1340,8 +1354,19 @@ bench_lock_run() {
 	# A nested call (the hold its token names is here) never waits: the
 	# grant passes it through or refuses it at once, so it has no watcher,
 	# which would outlive its command by a nap.
+	# The grant's grace between its TERM to the lock shell's group and its
+	# KILL (FIX314): the lock's own grace plus 5, so the supervisor in that
+	# group finishes its stop (TERM, bench_lock_grace, KILL) before the
+	# grant's KILL could end it (at most 999999999, the grant's cap).
+	# --self-stop: after a stop the lock shell bounds the command's stop
+	# itself (the supervisor), and may then keep the lock for a command that
+	# could not be stopped (bench_lock_release), so the grant continues it
+	# when it is stopped but does not KILL it for passing this grace (a
+	# caller that ignored TERM still gets its stop as a KILL: Signals, above).
+	_ru_gr=$(bench_lock_grace)
+	if [ "$_ru_gr" -ge 999999995 ]; then _ru_gr=999999999; else _ru_gr=$((_ru_gr + 5)); fi
 	if bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"; then
-		exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" \
+		exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" --grace "$_ru_gr" --self-stop \
 			--label "$_ru_label" -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
 	fi
 	_ru_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
@@ -1349,7 +1374,7 @@ bench_lock_run() {
 	rm -f "${_ru_ev:?}"
 	bench_lock_watch "$$" "$_ru_set" "$_ru_left" 0<&7 7<&- 9>&- &
 	exec 7<&-
-	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" \
+	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" --grace "$_ru_gr" --self-stop \
 		--label "$_ru_label" --events 9 -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
 }
 
@@ -1365,6 +1390,12 @@ bench_lock_run() {
 # EXIT trap's release follows. Exits with the command's status, 125 when
 # the supervisor could not empty its group, 127 when it cannot be run.
 bench_lock_held() {
+	# The lock shell is in a background group (FIX314), where a terminal set
+	# to "stty tostop" stops a writer: with TTOU ignored its notes, and its
+	# supervisor's, are written as they were in the caller's group. The
+	# command does not get the ignore: the supervisor sets every signal to
+	# its default, and the pass-through below gives the caller's back.
+	trap '' TTOU
 	_lh_quiet=
 	if [ "${1:-}" = --quiet ]; then
 		_lh_quiet=1
@@ -1385,6 +1416,7 @@ bench_lock_held() {
 		# the hold; the lock shell of that hold removes it.
 		if [ -n "$_lh_quiet" ]; then bench_quiet_mark "$_lh_label" "$$"; fi
 		BENCH_QUIET_MINE=
+		trap - TTOU
 		exec "$@"
 	fi
 	BENCH_LOCK_MINE=$GRANT_TOKEN
@@ -1409,8 +1441,8 @@ bench_lock_held() {
 	if [ -n "$_lh_quiet" ]; then bench_quiet_mark "$_lh_label" "$$"; fi
 	# Under the supervisor (bench_bounded_run, no wall time), in a process
 	# group of its own. The lock shell waits for the supervisor with the
-	# wait builtin (sv_wait), so a TERM to the lock shell (the grant's, or
-	# one to its process group: Ctrl-C) runs bench.sh's trap at once, which
+	# wait builtin (sv_wait), so a TERM to the lock shell (the grant's, which
+	# is how a terminal's Ctrl-C reaches it, FIX314) runs bench.sh's trap at once, which
 	# stops the supervisor (bench_stop_group) and waits for it. A 126 is
 	# recorded (bench_bounded_untold) and exits 125, and the release keeps
 	# the lock while the group has a member.
