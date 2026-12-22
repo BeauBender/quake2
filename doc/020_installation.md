@@ -288,8 +288,10 @@ is their tables, which *src/client/input/keypreset.c* holds and
 and sets no cvar; the mouse turns the view by `freelook` and `sensitivity`
 as before. It covers the keyboard and mouse keys, but not Esc, `` ` ``, `~`
 and `^` (the menu and the console), nor the controller's buttons. A preset
-sets the keys its table names and keeps every other binding, so the weapon
-number keys and the function keys are in no table.
+sets the keys its table names. It clears another key only when that key has
+a movement or look command that the table gives to some key; every other
+binding stays, the weapon number keys and the function keys but F1 for
+example, which are in no table.
 
 WASD with mouse look:
 
@@ -812,6 +814,13 @@ the "touch size" and "left-handed" items of the controller page of the
 controls menu. Elsewhere `in_touch` does nothing, and the three items are
 greyed.
 
+A window that is taller than it is wide has a layout of its own. The two
+sticks are side by side at the bottom, each half the width. Above them
+fire, jump and use item stand in a column at the right edge, and crouch
+and next weapon at the left edge, which leaves the middle third of the
+width free of them. Menu and console stay at the top, the d-pad, OK and
+Back at the bottom, and "left-handed" mirrors it all.
+
 The controls are shown only while touch is the only input. While a
 hardware keyboard is connected they are not drawn in the game, the console
 or a chat message, and a touch there does nothing; a menu still has its
@@ -881,6 +890,3 @@ Not supported yet:
 * The app does not turn to portrait. *Info.plist* lists the two landscape
   orientations and the view controller allows only the window's own aspect
   (card [#795](https://github.com/BeauBender/quake2/issues/795)).
-* The touch controls have one layout, written for landscape. In a portrait
-  window the sticks sit at mid-height and the buttons cover the weapon
-  (card [#800](https://github.com/BeauBender/quake2/issues/800)).
