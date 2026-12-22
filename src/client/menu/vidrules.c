@@ -1929,7 +1929,7 @@ VidRules_GfxValue(int p, int i, int available, int modemask)
 	{
 		return "0";
 	}
-	/* the scaler this GPU runs for the one asked (FIX439), so the renderer writes nothing back; a mask of 0 is not known */
+	/* the scaler this GPU runs for the one asked (FIX439): the renderer writes nothing back; a mask of 0 is not known */
 	if (modemask && !strcmp(r->cvar, "r_metalfx") && r->value[p])
 	{
 		static const char *const modes[] = { "0", "1", "2", "3" };

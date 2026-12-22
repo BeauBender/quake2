@@ -687,7 +687,8 @@ int Optimize_Choose(int choice);
  * presentation it is stock (capability is the only limit, decision
  * 0014), and r_metalfx is the scaler the GPU runs for the preset's
  * (rm_fx_fallback of common/rm_fx_reader.h, the renderer's own), so the
- * renderer writes nothing back and the preset keeps matching (FIX439). VidRules_GfxMatch: the preset whose every value the
+ * renderer writes nothing back and the preset keeps matching (FIX439).
+ * VidRules_GfxMatch: the preset whose every value the
  * cvars hold (values[i] is row i's cvar as a string; numbers compared
  * as numbers), VIDGFX_CUSTOM when none. VidRules_GfxPreset: the item's
  * rule for preset -1, else the note of preset p (greyed only off Metal).

@@ -325,7 +325,8 @@ ApplyFilter(void* unused)
  * The modes of MetalFX the GPU has, r_metalfx_modes. A cvar a user or a
  * server can write, read again each time the menu opens, and only
  * advisory: it greys items, the renderer decides what it runs. A value
- * that is not a mask counts as none.
+ * that is not a mask counts as none (0, which no renderer publishes:
+ * the presentation and the presets read it as not known).
  */
 static int
 MetalModeMask(void)
@@ -2086,7 +2087,8 @@ PresentationRule(void)
 	RTSetRule(&s_pres_list.generic, item);
 	if (item.enabled)
 	{
-		s_pres_list.generic.statusbar = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail, MetalModeMask()).text;
+		s_pres_list.generic.statusbar = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail,
+				MetalModeMask()).text;
 	}
 }
 
