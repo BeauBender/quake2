@@ -59,9 +59,10 @@
 #     the baseline with the reason; an "open" line with no reason fails.
 #
 #  6. VID_HasRenderer (src/client/vid/vid.c), which VID_LoadRenderer asks
-#     before it opens a library, does not hold the name to a single file name
-#     (FS_GameDirValid) before it builds the path (FIX435): a server may
-#     write vid_renderer, and vid.c is not in the unit-test suite.
+#     before it opens a library, does not return false for a name that is
+#     not a single file name (FS_GameDirValid) before it builds the path
+#     (FIX435): a server may write vid_renderer, and vid.c is not in the
+#     unit-test suite.
 #
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
@@ -505,9 +506,14 @@ check() {
 		sed 's/^/  open line for a command that is not a plain-registered writer: /'
 	comm -23 "${tmpd:?}/wopen" "${tmpd:?}/wplain" | grep -q . && rc=1
 
-	# 6: the renderer name a server may write is a file name, not a path
+	# 6: the renderer name a server may write is a file name, not a path: the
+	# refusal is the if and, in its braces, a return false and nothing else
 	if ! awk '/^VID_HasRenderer\(/ { fn = 1 }
-		fn && /^\tif \(!FS_GameDirValid\(renderer\)\)$/ { held = 1 }
+		fn && step == 1 && /^\t\{$/ { step = 2; next }
+		fn && step == 2 && /^\t\treturn false;$/ { step = 3; next }
+		fn && step == 3 && /^\t\}$/ { held = 1 }
+		fn { step = 0 }
+		fn && /^\tif \(!FS_GameDirValid\(renderer\)\)$/ { step = 1 }
 		fn && /VID_GetRendererLibPath\(/ { exit }
 		END { exit !held }' "$1/src/client/vid/vid.c"; then
 		echo "  VID_HasRenderer builds a path from a name FS_GameDirValid did not pass"
@@ -632,6 +638,12 @@ mutant libgl-dropped fail src/common/cvar.c '
 # the renderer name no longer held to a file name (FIX435)
 mutant renderer-any-name fail src/client/vid/vid.c '
 { sub(/if \(!FS_GameDirValid\(renderer\)\)/, "if (!renderer[0])"); print }'
+
+# the renderer name asked, and then let through (FIX435)
+mutant renderer-refusal-true fail src/client/vid/vid.c '
+/if \(!FS_GameDirValid\(renderer\)\)/ { want = 1 }
+want && /return false;/ { sub(/false/, "true"); want = 0 }
+{ print }'
 
 # the registry no longer asks the source in Cmd_ExecuteLine
 mutant registry-gone fail src/common/cmdparser.c '
