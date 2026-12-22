@@ -86,7 +86,8 @@ The readings are those of INFORM29 (#1300), whose default stood after its 72 hou
 - `KeyPreset_Undo(&plan)` puts back the three slots of every key the apply wrote (`Key_SaveBinding`,
   `Key_RestoreBinding` in `keybind.c`): the binding in effect, the player's own and the owner. NULL stays NULL, which
   `Key_Event` tells from `""`. A binding changed by hand between the apply and the undo is put back too.
-- Under server text the three do nothing.
+- Under server text the three do nothing. They are functions the menu calls, not commands, so no registration can
+  refuse for them: each is a `reader` line of `tests/baselines/player-only-commands.txt`, as `Key_PadDefaultsFill` is.
 - The controller's defaults are written by `Key_PadDefaultsWrite`, the one writer (TASK342), with a third rule,
   `PADDEF_RESTORE`: every key given, whoever bound it. `KeyPreset_Apply` is the only new caller of `Key_SetBinding`.
 
