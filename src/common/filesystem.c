@@ -2467,13 +2467,14 @@ FS_DataDirFile(char *path, size_t len)
 
 /*
  * Reads the remembered folder. False when there is none, or when the file
- * holds anything but one valid path that fits in dir; nothing is cut.
+ * holds anything but one valid path that fits in dir; nothing is cut. len
+ * is MAX_OSPATH at most.
  */
 qboolean
 FS_ReadDataDir(char *dir, size_t len)
 {
 	char path[MAX_OSPATH];
-	char text[MAX_OSPATH + 1]; /* the longest path and its newline, and one */
+	char text[MAX_OSPATH + 1]; /* a longer file never fits in dir */
 	size_t n;
 	FILE *f;
 
@@ -2484,7 +2485,7 @@ FS_ReadDataDir(char *dir, size_t len)
 
 	n = fread(text, 1, sizeof(text), f);
 
-	if (ferror(f) || n == sizeof(text))
+	if (ferror(f))
 	{
 		n = 0;
 	}

@@ -932,12 +932,13 @@ Sys_GetHomeDir()
 			Com_sprintf(dir, MAX_OSPATH, "%s/%s/", datahome, cfgdir);
 		} else {
 #ifdef __APPLE__
-			/* A new macOS account has no ~/.local/share, and Sys_Mkdir
-			   ends the engine when the directory above is missing. */
+			/* A new macOS account has no ~/.local/share either. Sys_Mkdir
+			   below makes the last directory only, and says so when one
+			   above it is missing. */
 			Com_sprintf(dir, MAX_OSPATH, "%s/.local", home);
-			Sys_Mkdir(dir);
+			(void)mkdir(dir, 0755);
 			Com_sprintf(dir, MAX_OSPATH, "%s/.local/share", home);
-			Sys_Mkdir(dir);
+			(void)mkdir(dir, 0755);
 #endif
 			Com_sprintf(dir, MAX_OSPATH, "%s/.local/share/%s/", home, cfgdir);
 		}

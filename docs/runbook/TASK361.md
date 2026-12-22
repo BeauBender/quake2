@@ -21,6 +21,9 @@ missing, offers a folder chooser, remembers the choice and goes on.
   which writes the console history before it was read and so empties it.
 - `Sys_MissingDataMessage` has a macOS text; the iOS, tvOS and visionOS
   texts are as they were.
+- `Sys_GetHomeDir` makes `~/.local` and `~/.local/share` on macOS. A new
+  account has neither, and the engine ended there ("Couldn't create dir")
+  before it could look for data.
 
 SDL's dialog is modal without a window: `[dialog runModal]` at
 `third_party/SDL3/src/dialog/cocoa/SDL_cocoadialog.m:209`, and the callback
@@ -43,7 +46,20 @@ signal: a script's child whose shell has ended has it too, and has no launch
 date. `open Quake2.app` with no `--args` is a double click for the
 engine, also from a script.
 
-@STARTS@
+Real starts, each with an empty home directory of its own and no game data:
+
+| start | what it did |
+|---|---|
+| `open Quake2.app` | the text in the log, one alert window of 410x434, and the app waited until it was ended |
+| `Quake2.app/Contents/MacOS/quake2` from a shell | no alert: "Couldn't load pics/colormap.pcx" and status 1, as before |
+| `release/quake2` from a shell, output in a pipe | the same |
+
+With `datadir.path` in place, `open Quake2.app` logs "Using the game data in
+'<folder>', the folder chosen before." and reaches the main menu: an
+`autoexec.cfg` in the scratch home directory opened it, wrote a screenshot of
+it and quit. Its log, configuration and screenshot were in the home
+directory, and the listing of the data folder was the same before and
+after.
 
 ## The file, and a server
 
@@ -89,7 +105,7 @@ directory. Without one it is as before: the `-datadir` directory.
 
 ## Tests
 
-`tests/unit/test_datadir.c`, nine cases, each in a child with its own home
+`tests/unit/test_datadir.c`, ten cases, each in a child with its own home
 directory and with the player's answers in place of the window.
 
 ## Not proved
