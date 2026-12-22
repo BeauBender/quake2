@@ -250,8 +250,8 @@ Cbuf_AddPlayerText(const char *text)
 }
 
 /*
- * The same for the line that starts a load of the player's config files,
- * whenever it runs (FIX491).
+ * The same for the lines that start a load of the player's config files
+ * and put the defaults in force, whenever one of them runs (FIX491).
  */
 void
 Cbuf_AddConfigStart(const char *text)

@@ -419,8 +419,8 @@ qboolean Cbuf_ExecutingServerText(void);
 
 void Cbuf_AddConfigStart(const char *text);
 
-/* Cbuf_AddPlayerText for the line that puts the defaults in force: when */
-/* it runs, config.cfg is not loaded any more (Qcommon_ConfigNotLoaded). */
+/* Cbuf_AddPlayerText for the lines that put the defaults in force: when */
+/* one runs, config.cfg is not loaded any more (Qcommon_ConfigNotLoaded). */
 
 void Cbuf_ForgetConfig(void);
 

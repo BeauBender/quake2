@@ -364,10 +364,10 @@ Qcommon_ConfigWritten(void)
 
 /*
  * False while the game directory has a config.cfg that was not loaded
- * whole, whatever the reason was: a write would replace the player's
- * settings by others. The console says so once, until the file is loaded
- * or another load is queued. An empty file has nothing to lose. Asking
- * changes nothing but that.
+ * whole, or was changed since, whatever the reason was: a write would
+ * replace the player's settings by others. The console says so once,
+ * until the file is loaded or another load is queued. An empty file has
+ * nothing to lose. Asking changes nothing but that.
  */
 qboolean
 Qcommon_ConfigMayBeWritten(void)
@@ -385,7 +385,7 @@ Qcommon_ConfigMayBeWritten(void)
 	if (!config_said)
 	{
 		config_said = true;
-		Com_Printf("%s was not loaded whole. It is kept as it is, and your settings are not saved until \"exec config.cfg\" loads all of it or you move it away.\n",
+		Com_Printf("%s holds settings that this session has not loaded. The file is kept as it is, and this session's settings are not saved. To use the file's settings, type \"exec config.cfg\" in the console. To save this session's instead, move the file away.\n",
 				path);
 	}
 
@@ -401,32 +401,47 @@ Qcommon_ConfigMayBeWritten(void)
  */
 void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
+	const char *own = "exec config.cfg\nexec autoexec.cfg\n";
+	size_t len;
+
 	/* First of all: the engine can end, or change the directory again,
 	   while the files load and while what waits in front of them runs. */
 	Qcommon_ConfigNotLoaded();
 	config_said = false;
 	Cbuf_ForgetConfig();
 
-	/* What waits in the buffer runs before the lines added here. When it
-	   leaves no room for them, as a server can bring about, it runs now
-	   and they come behind it all the same (FIX491). */
-	if (!Cbuf_Fits(strlen("exec default.cfg\nexec yq2.cfg\nexec config.cfg\nexec autoexec.cfg\n")))
-	{
-		Cbuf_Execute();
-	}
-
-	Cbuf_AddConfigStart("exec default.cfg\n");
-	Cbuf_AddPlayerText("exec yq2.cfg\n");
-
 #ifndef DEDICATED_ONLY
 	/* Pin harness: a pin run depends on its scenario and command line
 	   only, never on a saved configuration (CL_WriteConfiguration does
 	   not write one either). */
-	if (!CL_PinsRun())
-#endif
+	if (CL_PinsRun())
 	{
-		Cbuf_AddPlayerText("exec config.cfg\n");
-		Cbuf_AddPlayerText("exec autoexec.cfg\n");
+		own = "";
+	}
+#endif
+
+	/* What waits in the buffer runs before the lines added here. When it
+	   leaves no room for them, as a server can bring about, it runs now
+	   and they come behind it all the same (FIX491). */
+	len = strlen("exec default.cfg\nexec yq2.cfg\n") + strlen(own);
+
+	if (!Cbuf_Fits(len))
+	{
+		Cbuf_Execute();
+	}
+
+	/* The lines are one load, all of them or none: the two that put the
+	   defaults in force never run without the player's file behind them.
+	   Without the load, config.cfg stays not loaded. */
+	if (Cbuf_Fits(len))
+	{
+		Cbuf_AddConfigStart("exec default.cfg\nexec yq2.cfg\n");
+		Cbuf_AddPlayerText(own);
+	}
+	else
+	{
+		Com_Printf("No room in the command buffer, not run: the config files of %s\n",
+				FS_Gamedir());
 	}
 
 	if (gameStartUp)

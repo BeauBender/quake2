@@ -115,7 +115,7 @@ ln_setup(void)
 static void
 ln_fill(int room)
 {
-	static char cmd[] = "t_cl_front";
+	char cmd[] = "t_cl_front";
 	int len = cmd_text.maxsize - room - cmd_text.cursize - (int)strlen(FILL_TAIL);
 
 	Cbuf_AddServerText(FILL_TAIL);
