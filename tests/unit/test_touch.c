@@ -86,6 +86,22 @@ t_out(int *axes, uint32_t *buttons)
 	Touch_Output(&T, axes, buttons);
 }
 
+static int
+t_find(const touch_draw_t *d, int n, touch_rect_t r)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		if (d[i].kind == TD_BUTTON && d[i].r.x == r.x && d[i].r.y == r.y && d[i].r.w == r.w && d[i].r.h == r.h)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
 TEST(touch_half_radius_is_half_deflection_and_lift_returns_to_zero)
 {
 	int axes[TOUCH_NUM_AXES];
@@ -337,20 +353,22 @@ TEST(touch_buttons_press_on_down_and_release_on_up)
 	{
 		int zone;
 		int bit;
+		const char *label;
 	} map[] = {
-		{ TZ_JUMP, TOUCH_BTN_SOUTH },
-		{ TZ_CROUCH, TOUCH_BTN_EAST },
-		{ TZ_NEXTWEAP, TOUCH_BTN_NORTH },
-		{ TZ_PREVWEAP, TOUCH_BTN_LEFT_SHOULDER },
-		{ TZ_USE, TOUCH_BTN_WEST },
-		{ TZ_INVEN, TOUCH_BTN_BACK },
-		{ TZ_HELP, TOUCH_BTN_DPAD_UP },
-		{ TZ_MENU, TOUCH_BTN_START },
-		{ TZ_CONSOLE, TOUCH_BTN_MISC1 }
+		{ TZ_JUMP, TOUCH_BTN_SOUTH, "Jump" },
+		{ TZ_CROUCH, TOUCH_BTN_EAST, "Duck" },
+		{ TZ_NEXTWEAP, TOUCH_BTN_NORTH, "Next" },
+		{ TZ_PREVWEAP, TOUCH_BTN_LEFT_SHOULDER, "Prev" },
+		{ TZ_USE, TOUCH_BTN_WEST, "Use" },
+		{ TZ_INVEN, TOUCH_BTN_BACK, "Inv" },
+		{ TZ_HELP, TOUCH_BTN_DPAD_UP, "Help" },
+		{ TZ_MENU, TOUCH_BTN_START, "Menu" },
+		{ TZ_CONSOLE, TOUCH_BTN_MISC1, "Con" }
 	};
 	int axes[TOUCH_NUM_AXES];
+	touch_draw_t d[TOUCH_MAX_DRAW];
 	uint32_t btn;
-	int i;
+	int i, n, at;
 
 	t_setup(screens[1], 1.0f, 0);
 
@@ -360,6 +378,12 @@ TEST(touch_buttons_press_on_down_and_release_on_up)
 		t_out(axes, &btn);
 		T_EQ_INT((int)btn, 1 << map[i].bit);
 		T_EQ_INT(axes[TOUCH_AXIS_RTRIG], 0);
+
+		/* the label drawn over it is its own */
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
+		at = t_find(d, n, T.layout.zone[map[i].zone]);
+		T_REQUIRE(at >= 0);
+		T_EQ_STR(d[at].label, map[i].label);
 
 		Touch_Up(&T, 5);
 		t_out(axes, &btn);
@@ -815,22 +839,6 @@ TEST(touch_a_change_of_mode_lets_every_finger_go)
 	/* any non-zero is the menu mode */
 	Touch_SetMode(&T, 5);
 	T_EQ_INT(T.menu, 1);
-}
-
-static int
-t_find(const touch_draw_t *d, int n, touch_rect_t r)
-{
-	int i;
-
-	for (i = 0; i < n; i++)
-	{
-		if (d[i].kind == TD_BUTTON && d[i].r.x == r.x && d[i].r.y == r.y && d[i].r.w == r.w && d[i].r.h == r.h)
-		{
-			return i;
-		}
-	}
-
-	return -1;
 }
 
 TEST(touch_drawables_at_rest_lie_in_the_safe_rectangle_and_do_not_overlap)
@@ -1940,13 +1948,13 @@ static const form_t portrait_forms[] = {
 	{ "iPhone Duo inner display portrait, size only", 669, 884, 3, 0, 0, 0, 0 },
 	/* the landscape window turned: not measured */
 	{ "iPhone SE (3rd generation) portrait, turned", 375, 667, 2, 0, 0, 0, 0 },
-	/* made up: nearly square, the narrowest with 44 points at every scale, and narrower than it */
 	/* the largest iPhone, its landscape window turned: not measured, the insets of the iPhone 17 */
 	{ "iPhone 18 Pro Max portrait, turned", 440, 956, 3, 0, 62, 0, 34 },
 	/* Split View on the largest and the smallest iPad: made up from the whole screen, with a divider of 10 */
 	{ "iPad Pro 13-inch, half", 683, 1032, 2, 0, 0, 0, 20 },
 	{ "iPad Pro 13-inch, two thirds", 991, 1032, 2, 0, 0, 0, 20 },
 	{ "iPad mini, a third", 375, 756, 2, 0, 0, 0, 20 },
+	/* made up: nearly square, the narrowest with 44 points at every scale, and narrower than it */
 	{ "600x620", 600, 620, 2, 0, 0, 0, 0 },
 	{ "600x601", 600, 601, 2, 0, 0, 0, 0 },
 	{ "341x342", 341, 342, 2, 0, 0, 0, 0 },

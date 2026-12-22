@@ -2561,10 +2561,10 @@ sticks are at the bottom, in the lower two fifths at most; on top of them
 fire, jump and use item are at the right edge and crouch, next weapon and
 previous weapon at the left; the four others stay at the top.
 
-Each button is one of the virtual gamepad's, so a key bound to something
-else does that: inventory is `BTN_BACK`, help computer `DP_UP` and
-previous weapon `SHOULDR_LEFT`. A second tap on inventory or help computer
-closes it.
+Each button but the menu button presses a key of the virtual gamepad and
+does what that key is bound to: inventory is `BTN_BACK`, help computer
+`DP_UP` and previous weapon `SHOULDR_LEFT`. With the default bindings a
+second tap on inventory or help computer closes it.
 
 The controls are drawn with outlines inside the safe area, nothing else
 is added to the frame: in the game a ring for each stick (where a finger
@@ -2606,18 +2606,20 @@ gamepad hides the controls (`in_touch`).
   and the buttons on the left. Default `0`. The "left-handed" item of
   the controller page.
 
-On iOS, a first start (no `config.cfg` yet) binds the gamepad keys that
-are not bound, once per start (a change of the game directory does not
-bind again): `TRIG_RIGHT` to `+attack`, `BTN_SOUTH` to `+moveup`,
+On iOS, tvOS and visionOS, a first start (no `config.cfg` yet) binds the
+gamepad keys that are not bound, once per start (a change of the game
+directory does not bind again): `TRIG_RIGHT` to `+attack`, `BTN_SOUTH` to `+moveup`,
 `BTN_EAST` to `+movedown`, `BTN_NORTH` to `weapnext`, `BTN_WEST` to
 `invuse`, `SHOULDR_LEFT` to `weapprev`, `SHOULDR_RIGHT` to `weapnext`,
 `BTN_BACK` to `inven`, `DP_UP` to `cmd help` and `BTN_MISC1` (the
 console button) to `toggleconsole`. A binding that is already there is
 kept, and `START` is the menu key. A `config.cfg` written before `DP_UP`
-was in this list leaves it unbound, and the help computer's button then
-does nothing: bind it with `bind DP_UP "cmd help"` in the console, or by
-touch on the controller page's "customize buttons" ("help computer", OK,
-then the d-pad's up). Other platforms bind none of them. The on-screen
+was in this list leaves it unbound, unless the player or the first
+connected controller bound it, and the help computer's button then only
+prints that the key is unbound ("DP_UP (258) is unbound, hit F4 to
+set."): bind it with `bind DP_UP "cmd help"` in the console, or by touch
+on the controller page's "customize buttons" ("help computer", OK, then
+the d-pad's up). Other platforms bind none of them. The on-screen
 keyboard of iOS shows only while the console, a chat message or a
 menu's text field takes text. It is plain text: no autocorrect, no
 prediction and no capital for the first letter. If the system hides it

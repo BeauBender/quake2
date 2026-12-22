@@ -268,8 +268,8 @@ controls menu is planned (TASK337).
 | Share | Mic | `toggleconsole` | console |
 
 On iOS, tvOS and visionOS a fresh start binds the keys the touch
-controls press (A, B, X, Y, RT, LB, RB, View, d-pad up and Share) with
-the same commands. Those count as defaults, not as the person's, so the
+controls press (A, B, X, Y, RT, LB, View, d-pad up and Share), and RB,
+with the same commands. Those count as defaults, not as the person's, so the
 rest of the table is filled when a physical controller is first opened,
 as long as no controller button has been bound to something else by then.
 

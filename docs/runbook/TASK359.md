@@ -1,8 +1,9 @@
 # TASK359: the touch controls reach the inventory, the help computer and the previous weapon
 
 A player with only a touch screen could open neither the inventory nor the help computer (the card's "mission
-computer") in the game, and could go forward through the weapons but not back. Each was bound to a gamepad button
-that no zone of the touch overlay pressed, so the console was the only way.
+computer") in the game, and could go forward through the weapons but not back. The inventory and the previous weapon
+were bound to gamepad buttons that no zone of the touch overlay pressed, and the iOS first start did not bind the help
+computer's button either, so the console was the only way.
 
 ## What changed
 
@@ -47,9 +48,10 @@ width; the previous weapon touches no stick zone and is two rows above fire (lan
 
 ## An existing configuration
 
-The first start does not run again, so a `config.cfg` written before this card has no binding for `DP_UP`, and the
-help computer's button prints "DP_UP (258) is unbound, hit F4 to set." The inventory and the previous weapon work, since
-those keys were bound before. Three ways to bind it, none of which happens by itself:
+The first start does not run again, so a `config.cfg` written before this card has no binding for `DP_UP`, unless the
+player or the first physical controller made one, and the help computer's button prints "DP_UP (258) is unbound, hit F4
+to set." The inventory and the previous weapon work, since those keys were bound before. Three ways to bind it; without
+a controller none happens by itself:
 
 - by touch: controls menu, "customize gamepad", "customize buttons", "help computer", OK, then the d-pad's up;
 - `bind DP_UP "cmd help"` in the console;
@@ -64,7 +66,8 @@ A tap opens it and a second tap closes it: `inven` is a toggle in the game (`Cmd
 open, a touch player can use the item that is selected (the use button, `invuse`) but cannot move the selection:
 `invprev` and `invnext` are on the d-pad's left and right, which no zone of the game presses and the first start does
 not bind. The gap, for a card of its own: with the inventory open, touch needs a way to move the selection one item
-back or on (`invprev`, `invnext`), and those two keys need a first-start binding. Until then the use button uses
+back or on (`invprev`, `invnext`), and those two keys need a first-start binding
+([#1501](https://github.com/BeauBender/quake2/issues/1501)). Until then the use button uses
 whatever item the game has selected, which the player can see in the open inventory but not change.
 
 ## Tests
@@ -94,7 +97,7 @@ Each mutant was applied alone and the file restored; names are without `touch_`:
 | the help computer not drawn | `drawables_at_rest_...` and eight more |
 | the label "Inventory" | `every_label_fits_its_rectangle_at_the_smallest_scale`, `every_form_factor_each_drawn_button_...` |
 | a change of mode keeps the fingers | `a_change_of_mode_lets_every_finger_go`, `a_stick_without_a_finger_keeps_no_value` |
-| `DP_UP` left out of the first start's list | `padmap_every_touch_zone_...` and two more |
+| `DP_UP` left out of the first start's list | `padmap_every_touch_zone_...` and four more |
 
 ## In the engine
 
