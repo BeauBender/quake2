@@ -10,8 +10,8 @@
 # not run is registered with Cmd_AddPlayerCommand (or one first argument of
 # it with Cmd_AddPlayerSubcommand), and Cmd_ExecuteLine refuses it in one
 # place; a cvar a server line may not write is an entry of cvar_playeronly[]
-# in src/common/cvar.c. This check reads every .c, .h and .m file under src/,
-# with comments removed, and fails when:
+# in src/common/cvar.c. This check reads every .c, .h, .m, .mm, .inc and .cpp
+# file under src/, with comments removed, and fails when:
 #
 #  1. the registrations (command, subcommand and cvar lines) differ from the
 #     baseline: a command dropped from the registry, or added without a
@@ -35,10 +35,13 @@
 #     "command" (player-only) or "open <name> <reason>". It fails on a command
 #     in no list, with its name and file, on a line for a command that nobody
 #     registers, on a second line and on an open line with no reason. The
-#     names come from the Cmd_AddCommand and Cmd_AddPlayerCommand calls, so
-#     every other use of the two names in the .c, .m and .h files (a name from
-#     a table or a macro, a pointer, a call without its name and handler on
-#     one line) fails too: write one literal line for each command.
+#     names come from the calls of Cmd_AddCommand, Cmd_AddPlayerCommand and
+#     Cmd_AddFunction, which those two wrap, so every other use of the three
+#     names in the files read (a name from a table or a macro, a pointer, a
+#     call without its name and handler on one line, a third wrapper) fails
+#     too: write one literal line for each command. A limit: the preprocessor
+#     is not run, so a registration inside #if 0 counts as one, and its line
+#     is not reported as gone.
 #
 #     A reason is a reviewer's reading of the handler. A second guard asks one
 #     thing of it: when the check finds that the handler of an open command
@@ -78,8 +81,9 @@
 #
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
-# the check to pass again (the revert proof); one mutant, a comment that
-# names the call, must pass. The number of mutants is printed.
+# the check to pass again (the revert proof). Four harmless ones must pass: a
+# comment that names the call, and three handlers that only read a file. The
+# number of mutants is printed.
 #
 # Usage: tests/check-player-only-commands.sh
 set -eu
@@ -102,7 +106,8 @@ trap 'exit 1' INT TERM
 #   def FILE FN                  a function (or a function-like macro) defined
 #   wr FILE FN WHY               its own body writes
 #   calls FILE FN T1 T2 ...      the functions of FILE it calls
-#   reg FILE KIND NAME HANDLER   a Cmd_AddCommand or Cmd_AddPlayerCommand line
+#   reg FILE KIND NAME HANDLER   a Cmd_AddCommand, Cmd_AddPlayerCommand or
+#                                Cmd_AddFunction line
 #   ferr FILE LINE MESSAGE       a registration it cannot read
 extract_awk='
 function strip(line,    n, i, c, d, q, code) {
@@ -239,10 +244,14 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 	if (code ~ /\\[ \t]*$/) { cont = 1 } else { cont = 0; mac = "" }
 	if (code ~ /^}/) { fn = "" }
 	# a registration: the name and the handler on the call own line. What is
-	# left of the two names after those, but for a declaration and the
-	# renderers own pointer, is one that the check cannot read
+	# left of the three names after those, but for a declaration, the
+	# renderers own pointer and the two calls that wrap Cmd_AddFunction, is
+	# one that the check cannot read
 	rest = code
-	while (match(rest, /Cmd_Add(Player)?Command[ \t]*\([ \t]*"[^"]*"[ \t]*,[ \t]*[A-Za-z_0-9]+/)) {
+	if (fn ~ /^Cmd_Add(Player)?Command$/ && file == "src/common/cmdparser.c") {
+		sub(/^\tCmd_AddFunction\(cmd_name, function\);$/, "", rest)
+	}
+	while (match(rest, /Cmd_Add((Player)?Command|Function)[ \t]*\([ \t]*"[^"]*"[ \t]*,[ \t]*[A-Za-z_0-9]+/)) {
 		s = substr(rest, RSTART, RLENGTH)
 		rest = substr(rest, 1, RSTART - 1) substr(rest, RSTART + RLENGTH)
 		kind = (s ~ /^Cmd_AddPlayerCommand/) ? "player" : "plain"
@@ -251,8 +260,8 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 		print "reg " file " " kind " " nm " " h
 	}
 	gsub(/"[^"]*"/, "", rest)
-	if (rest ~ /Cmd_Add(Player)?Command([^A-Za-z0-9_]|$)/ &&
-		rest !~ /Cmd_Add(Player)?Command\)?[ \t]*\(const char \*/ &&
+	if (rest ~ /Cmd_Add((Player)?Command|Function)([^A-Za-z0-9_]|$)/ &&
+		rest !~ /Cmd_Add((Player)?Command|Function)\)?[ \t]*\(const char \*/ &&
 		rest !~ /^\tri\.Cmd_AddCommand = Cmd_AddCommand;/) {
 		print "ferr " file " " FNR " a command registration without a literal name and a handler name"
 	}
@@ -318,11 +327,16 @@ END {
 }
 '
 
+# sources: the files under src/ that hold code, but for the headers
+sources() {
+	find src -type f \( -name '*.c' -o -name '*.m' -o -name '*.mm' -o -name '*.inc' -o -name '*.cpp' \)
+}
+
 # facts ROOT OUT: the facts of every source file under ROOT/src outside src/game
 facts() {
 	(cd "$1" && {
-		find src -type f \( -name '*.c' -o -name '*.m' \) ! -path 'src/game/*'
-		find src -type f -name '*.h' ! -path 'src/game/*' -exec grep -l -E 'Cmd_Add(Player)?Command' {} +
+		sources | grep -v '^src/game/'
+		find src -type f -name '*.h' ! -path 'src/game/*' -exec grep -l -E 'Cmd_Add((Player)?Command|Function)' {} +
 	} | sort) > "${tmpd:?}/wfiles"
 
 	if ! grep -qx 'src/client/cl_main.c' "${tmpd:?}/wfiles"; then
@@ -472,7 +486,7 @@ scandir() {
 	# only the files that name the call, a registration or the cvar
 	# table are read character by character; the registry's own file
 	# always names them, so an empty list is an error, never a pass
-	(cd "$1" && find src -type f \( -name '*.c' -o -name '*.h' -o -name '*.m' \) | sort |
+	(cd "$1" && { sources; find src -type f -name '*.h'; } | sort |
 		xargs grep -l -E 'Cbuf_ExecutingServerText|Cmd_AddPlayer|cvar_playeronly' |
 		sort) > "${tmpd:?}/files" || true
 
