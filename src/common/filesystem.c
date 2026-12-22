@@ -2665,12 +2665,12 @@ FS_AskGameData(fsAskDataDir_t ask)
  * All that a start does about missing game data. The caller supplies the
  * two parts that need the system: opened, whether the player opened the app
  * with a double click, and ask, the window. No window opens for any other
- * start.
+ * start. When the window fails, the start goes on without the data.
  */
 void
 FS_ChooseGameData(qboolean (*opened)(void), fsAskDataDir_t ask)
 {
-	if (FS_FindGameData() && opened() && FS_AskGameData(ask) != DATADIR_CHOSEN)
+	if (FS_FindGameData() && opened() && FS_AskGameData(ask) == DATADIR_DECLINED)
 	{
 		/* The player declined. Not Sys_Quit: it writes the console
 		   history, which is not read yet, and would empty it. */
