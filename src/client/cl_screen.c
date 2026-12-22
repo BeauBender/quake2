@@ -836,7 +836,7 @@ SCR_TileClear(void)
 	   which the damage tracking doesn't take into account. Fix this
 	   by not using the damage tracking when running somethinge else
 	   than the soft renderer. Just redraw the borders every frame. */
-	if (strcmp(VID_RunningRenderer(), "soft") != 0) {
+	if (Q_stricmp(VID_RunningRenderer(), "soft") != 0) {
 		// Top
 		Draw_TileClear(scr_vrect.x, 0, scr_vrect.width, scr_vrect.y, "backtile");
 

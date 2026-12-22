@@ -20,8 +20,9 @@
  *   a longer line is drawn in pieces, never past the buffer. DrawHUDString
  *   is its public caller. The address sanitizer reports the overflow.
  *
- * The border beside a smaller view and perfdisplay_next follow the renderer
- * that runs, not the one vid_renderer names (FIX432).
+ * The border beside a smaller view, perfdisplay_next and the console's
+ * background follow the renderer that runs, not the one vid_renderer names
+ * (FIX432).
  *
  * =======================================================================
  */
@@ -463,8 +464,9 @@ TEST(border_of_each_renderer)
 	static const int touched[4][4] = {
 		{ 0, 0, 640, 120 }, { 0, 360, 640, 120 }, { 0, 120, 160, 240 }, { 480, 120, 160, 240 }
 	};
+	static const char *const soft[2] = { "soft", "SOFT" }; /* the letter case does not matter */
 	stub_calls_t frames[BORDER_FRAMES];
-	int i;
+	int i, k;
 
 	border_frames("metal", "metal", frames);
 
@@ -474,15 +476,18 @@ TEST(border_of_each_renderer)
 		T_CHECK(memcmp(frames[i].tile, whole, sizeof(whole)) == 0);
 	}
 
-	border_frames("soft", "soft", frames);
-
-	for (i = 0; i < 3; i++)
+	for (k = 0; k < 2; k++)
 	{
-		T_EQ_INT(frames[i].tiles, 4);
-		T_CHECK(memcmp(frames[i].tile, touched, sizeof(touched)) == 0);
-	}
+		border_frames(soft[k], soft[k], frames);
 
-	T_EQ_INT(frames[3].tiles, 0);
+		for (i = 0; i < 3; i++)
+		{
+			T_EQ_INT(frames[i].tiles, 4);
+			T_CHECK(memcmp(frames[i].tile, touched, sizeof(touched)) == 0);
+		}
+
+		T_EQ_INT(frames[3].tiles, 0);
+	}
 }
 
 /* The Metal HUD can be reached while ref_metal runs, and only then. */
@@ -499,4 +504,35 @@ TEST(perfdisplay_next_follows_the_renderer_that_runs)
 	perf_step(0, 0);
 
 	run_renderer("", "0");
+}
+
+void cmds_Con_DrawConsole(float frac); /* the real one (stub_client_cmds.c) */
+extern cvar_t *con_backaspect;
+
+/* The width of the background of a full console on a 300x600 window, with con_backaspect 1. */
+static int
+console_width(const char *running, const char *wanted)
+{
+	static cvar_t aspect;
+	cvar_t *const saved = con_backaspect;
+
+	update_once();
+	run_renderer(running, wanted);
+	viddef.width = 300;
+	viddef.height = 600;
+	aspect.value = 1;
+	con_backaspect = &aspect;
+	cmds_Con_DrawConsole(1);
+	con_backaspect = saved;
+	run_renderer("", "0");
+	return stub_calls.stretch[2];
+}
+
+/* 4:3 and cropped, but stretched to the window while the software renderer runs, which cannot crop */
+TEST(console_background_follows_the_renderer_that_runs)
+{
+	T_EQ_INT(console_width("metal", "soft"), 800);
+	T_EQ_INT(console_width("gl1", "soft"), 800);
+	T_EQ_INT(console_width("soft", "metal"), 300);
+	T_EQ_INT(console_width("", "soft"), 300);
 }

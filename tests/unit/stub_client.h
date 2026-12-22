@@ -34,6 +34,7 @@ typedef struct
 	int watch_hits;    /* V_AddEntity calls whose model is watch_model */
 	int tiles;         /* Draw_TileClear calls */
 	int tile[STUB_MAX_TILES][4]; /* the x, y, w and h of the first ones */
+	int stretch[4];    /* the x, y, w and h of the last Draw_StretchPic */
 } stub_calls_t;
 
 extern stub_calls_t stub_calls;
