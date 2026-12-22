@@ -13,10 +13,11 @@
  * ships (TEST_GAME, from the Makefile), plays a coop game on a small map
  * and saves it. Each case changes one value of that save: `load` refuses it
  * with a line, the game ends in the console, and the whole save loads next
- * in the same process. Each load runs in a forked child. The last four
+ * in the same process. Each load runs in a forked child. The last six
  * tests are about values that are each in range and do not fit together,
- * out of a save, a map or a link that leads to nothing, and about those of
- * a long game, which are as they were (FIX472).
+ * out of a save, a map or a link that leads to nothing, about those of a
+ * long game, which are as they were, about an error in the middle of a use
+ * and about where the players of a coop game start (FIX472).
  *
  * =======================================================================
  */
