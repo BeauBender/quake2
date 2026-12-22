@@ -15,7 +15,7 @@
  *
  * FIX264: what Sys_GetGameAPI takes as the game library. Each case starts
  * a local game (SV_InitGameProgs) in a forked child, with something of the
- * library's name in the write directory and a library that loads further
+ * library's name in the binary's directory and a library that loads further
  * down the search path. No library is built: the suite's dlopen, in
  * test_sv_levelname.c, answers one path with the test binary.
  *

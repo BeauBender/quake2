@@ -23,12 +23,12 @@ original clients (Vanilla Quake II) commands are still in place.
   key's binding by its key). Only a game module that sends one command in
   several parts can lose a part.
   Your own `config.cfg` is kept when it was not loaded whole, for this or
-  any other reason: the game saves no settings in it and says so once,
-  until `exec config.cfg` has run all of its lines or you move the file
-  away. `exec` cannot do that for a file that is larger than the buffer
-  or has a zero byte in the middle, for one that switches to another
-  `game` itself, or when a pak in the same directory has a `config.cfg`
-  too.
+  any other reason, and when you put it there or change it while the game
+  runs: the game saves no settings in it and says so once, until
+  `exec config.cfg` has run all of its lines or you move the file away.
+  `exec` cannot do that for a file that is larger than the buffer or has a
+  zero byte in the middle, for one that switches to another `game` itself,
+  or when a pak in the same directory has a `config.cfg` too.
 
 * **in_probe <what> [args]**: Only in a test build (compiled with
   `-DYQ2_INPUT_PROBE`, TASK23); a release has no such command. Drives

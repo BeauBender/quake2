@@ -284,6 +284,16 @@ there too, before it shows the alert and quits: *qconsole.log* and
 *scrnshot/* in *Documents/baseq2/*, and *console_history.txt* in
 *Documents/*. See [Installation](020_installation.md) for the game data.
 
+## Saves that earlier versions made after a mod
+
+Once you had gone back from a mod to the base game, earlier versions wrote
+saves and screenshots to the *baseq2/* of the *-datadir* directory, or
+without that option to the one of the directory the game was started in. To
+see them again, move what is in its *save/* and *scrnshot/* to the same
+folders of the *baseq2/* that the game writes to
+(*~/.local/share/YamagiQ2/baseq2/* or *~/.yq2/baseq2/*, with *-portable* the
+one next to the binary), but not over a save of the same name.
+
 
 ## Retexturing Packs
 
