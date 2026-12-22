@@ -1343,6 +1343,16 @@ ReadLevelLocals(FILE *f)
 }
 
 /*
+ * What the game teams, and what is a team of one
+ * without a team: a door and a part of a turret.
+ */
+static qboolean
+NeedsMaster(const edict_t *ent)
+{
+	return ent->team || (ent->blocked == door_blocked) || (ent->blocked == turret_blocked);
+}
+
+/*
  * The game follows the links of a team to their
  * end, so each has to lead to one of the same team,
  * and a ring of them has to go. An item moves its
@@ -1368,7 +1378,7 @@ CheckTeams(FILE *f)
 
 		/* A good save can have these: a killtarget
 		   takes an entity out of its team. */
-		if (master ? (!master->inuse || (master->teammaster != master)) : (ent->team != NULL))
+		if (master ? (!master->inuse || (master->teammaster != master)) : NeedsMaster(ent))
 		{
 			ent->teammaster = ent;
 		}

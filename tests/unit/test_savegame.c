@@ -111,8 +111,27 @@ t450_next_level(void)
 	ge->ClientBegin(&ge->edicts[1]);
 }
 
+/* The turret fires in the next frame, and each part of it hits the player. */
+static void
+t472_turret(edict_t *player)
+{
+	int i;
+
+	for (i = 1; i < ge->num_edicts; i++)
+	{
+		edict_t *ent = &ge->edicts[i];
+
+		if (ent->inuse && ent->classname && (strncmp(ent->classname, "turret_b", 8) == 0))
+		{
+			ent->spawnflags |= 65536;
+			ent->blocked(ent, player);
+		}
+	}
+}
+
 /* What holds for the values of every game (FIX472): an entity is where the
-   server can say it is, and the noise of a player is their own. */
+   server can say it is, what is on a team, a door and a part of a turret have
+   a master, and the two noises of a player are their own. */
 static void
 t472_fits(void)
 {
@@ -129,12 +148,20 @@ t472_fits(void)
 			T_CHECK(fabs(ent->movedir[j]) <= (1 << 30));
 		}
 
-		T_CHECK(!ent->inuse || !ent->teammaster ||
-			(ent->teammaster->teammaster == ent->teammaster));
+		if (ent->inuse && !ent->teammaster)
+		{
+			T_CHECK(!ent->team && (strncmp(ent->classname, "turret_b", 8) != 0) &&
+				(strncmp(ent->classname, "func_door", 9) != 0));
+		}
+		else if (ent->inuse)
+		{
+			T_CHECK(ent->teammaster->teammaster == ent->teammaster);
+		}
 	}
 
 	T_CHECK(!noise || ((noise->owner == &ge->edicts[1]) &&
 		(strcmp(noise->classname, "player_noise") == 0)));
+	T_CHECK(!noise || (noise != ge->edicts[1].mynoise2));
 }
 
 /* The player plays a second, dies, and plays on where they respawn, and uses
@@ -145,6 +172,8 @@ t450_play(void)
 	edict_t *ent = &ge->edicts[1];
 	usercmd_t cmd = {0};
 	int i;
+
+	t472_turret(ent);
 
 	for (i = 0; i < 30; i++)
 	{
@@ -539,6 +568,12 @@ TEST(savegame_changed_value_refused)
 #define T472_DRIVER \
 	"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b\"\n}\n"
 
+/* the same, and a door, none of them on a team */
+#define T472_LONE \
+	"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"targetname\" \"b\"\n\"target\" \"m\"\n}\n" \
+	"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n}\n" T472_DRIVER \
+	"{\n\"classname\" \"func_door_rotating\"\n\"model\" \"*1\"\n\"distance\" \"90\"\n}\n"
+
 static const char t472_ents[] = T472_TURRET T472_DRIVER
 	"{\n\"classname\" \"trigger_always\"\n\"target\" \"x\"\n\"delay\" \"4\"\n}\n"
 	"{\n\"classname\" \"func_explosive\"\n\"model\" \"*1\"\n\"targetname\" \"x\"\n\"dmg\" \"200\"\n}\n"
@@ -560,7 +595,7 @@ TEST(savegame_values_that_do_not_fit)
 {
 	const int lvl = sizeof(int);
 	const float bad[] = {1e30f, -INFINITY, NAN}, one = 1;
-	int i;
+	int i, impact;
 
 	t450_save(t472_ents);
 	t450_read("t450.sav");
@@ -579,11 +614,24 @@ TEST(savegame_values_that_do_not_fit)
 	ENT("player", mynoise, NUMBER("item_adrenaline"), NULL);
 	ENT("player_noise", owner, -1, NULL);
 
+	/* the second noise of a player is gone, or is the first one, too */
+	for (impact = t450_class("player_noise"); t450_int(impact) !=
+			t450_int(t450_class("player") + lvl + (int)FOFS(mynoise2)); )
+	{
+		impact = t450_next(impact);
+	}
+
+	t450_change("t450.sav", impact + lvl + (int)FOFS(owner), -1);
+	t450_load("the second player_noise's owner", -1, NULL);
+	ENT("player", mynoise2, t450_int(t450_class("player") + lvl + (int)FOFS(mynoise)), NULL);
+	ENT("player", mynoise, t450_int(impact), NULL);
+
 	/* a team that goes on in something else, or in nothing */
 	ENT("func_door", teamchain, 1000, NULL);
 	ENT("func_door", teammaster, 1000, NULL);
 	ENT("func_door", teammaster, NUMBER("light"), NULL);
 	ENT("turret_breach", teammaster, -1, NULL);
+	ENT("item_health", teammaster, -1, NULL);
 
 	/* the two links of an item that drops to the floor become one */
 	ENT("item_health", teamchain, t450_int(t450_with(FOFS(chain)) + lvl + (int)FOFS(chain)),
@@ -612,7 +660,6 @@ TEST(savegame_values_that_do_not_fit)
 		ENT("player", velocity[2], v, NULL);
 	}
 #undef NUMBER
-#undef ENT
 
 	/* what the player sees; only a sanitizer minds these */
 	memcpy(t450_buf + lvl + offsetof(level_locals_t, intermissiontime), &one, sizeof(one));
@@ -641,6 +688,14 @@ TEST(savegame_values_that_do_not_fit)
 		CLIENT(enviro_framenum, bad[i]);
 	}
 #undef CLIENT
+
+	/* what is on no team is its own master */
+	t450_save(T472_LONE);
+	t450_read("t450.sav");
+	ENT("turret_breach", teammaster, -1, NULL);
+	ENT("turret_base", teammaster, -1, NULL);
+	ENT("func_door_rotating", teammaster, -1, NULL);
+#undef ENT
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
@@ -777,8 +832,7 @@ TEST(map_values_that_do_not_fit)
 	t472_map("the angle of a turret", "{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n"
 		"\"team\" \"t\"\n\"angles\" \"0 1e30 0\"\n}\n", "out of range");
 	t472_map("a turret of one part, and nothing at its muzzle",
-		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"targetname\" \"b\"\n\"target\" \"m\"\n}\n"
-		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n}\n" T472_DRIVER, NULL);
+		T472_LONE, NULL);
 	t472_map("a driver on the team of the turret", T472_TURRET
 		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b\"\n\"team\" \"t\"\n}\n",
 		NULL);
@@ -1009,6 +1063,17 @@ t472_links_child(void *arg)
 		cmd.buttons ^= BUTTON_ATTACK;
 		ge->ClientThink(player, &cmd);
 		ge->RunFrame();
+	}
+
+	/* the first noise is another's, and the second does not take its place */
+	player->mynoise->owner = ge->edicts;
+
+	for (i = 0; i < 20; i++)
+	{
+		cmd.buttons ^= BUTTON_ATTACK;
+		ge->ClientThink(player, &cmd);
+		ge->RunFrame();
+		T_CHECK(player->mynoise != player->mynoise2);
 	}
 
 	/* a monster that something takes away in its step: it hears and sees
