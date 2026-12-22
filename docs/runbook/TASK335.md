@@ -415,7 +415,7 @@ with the real `menu.c` in `test_video_question` (`tests/menu/menukey_test.c`). E
 As slice D: a build with `-DYQ2_INPUT_PROBE`, a 640x480 window, `base1` with the menu open and so paused, keys by
 `in_probe`. The screen was locked, so the frames were checked in the engine's own `screenshot`, not on the display.
 
-- Metal, mode 4 to 5: the question; no key: 15.1 s later one restart, mode 4, and the video page.
+- Metal, mode 4 to 5: the question; no key: after its 15 s one restart, mode 4, and the video page.
 - Mode 4 to 5, Down, Return: mode 5 stays, no further restart.
 - Metal to Software: the question; Escape: Metal again, and the video page.
 - `gl3` with a file in place of its library: Metal ran again after one start, and the box named "renderer".
