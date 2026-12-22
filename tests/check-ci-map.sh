@@ -2091,6 +2091,17 @@ jobmut build_macos_aarch64 "s/'macos-latest'/'macos-latest-xlarge'/"
 refused image-larger static "build_macos_aarch64: its runs-on: is not"
 jobmut codeql 's/runner: macos-latest/runner: macos-latest-xlarge/'
 refused image-codeql static "codeql: its runners are not"
+# FIX498: the runner of codeql by another way than a row: the runs-on: line,
+# an axis beside include:, and the two languages swapped
+for x in macos-latest-xlarge '[self-hosted, macOS]'; do
+	jobmut codeql "s/^    runs-on: .*/    runs-on: $x/"
+	refused "codeql-runs-on:$x" static "codeql: its runners are not"
+done
+jobmut codeql 's/^      matrix:$/&\
+        runner: [macos-latest-xlarge]/'
+refused codeql-axis static "codeql: its runners are not"
+jobmut codeql 's/language: actions/language: C/;s/language: c-cpp/language: actions/;s/language: C$/language: c-cpp/'
+refused codeql-swapped static "codeql: its runners are not"
 jobmut build_macos_aarch64 's/^    - name: Xcode$/    - run: make -j3\
 &/'
 refused xcode-after-build static "build_macos_aarch64: its first two steps are not"

@@ -3,8 +3,9 @@
 # a release tag goes only on a commit of main that the nightly full run
 # verified. The good answer is a scheduled run of .github/workflows/macos.yml
 # with the jobs that the workflow file itself gives, read here with ruby's
-# yaml: a job that is added, renamed or dropped there, and not in the script,
-# fails this check. Then each condition broken alone, and each lookup that
+# yaml, each with the label an odd attempt asks for: a job that is added,
+# renamed or dropped there, or another image of the fast job (FIX498), and not
+# in the script, fails this check. Then each condition broken alone, and each lookup that
 # fails, is refused, and the refusal names the newest releasable commit, or
 # says that there is none, or that it cannot tell. No case makes a tag but
 # the one with --create, and none makes one in the origin.
@@ -81,14 +82,16 @@ git init -q --bare "$tmp/second.git" && git -C "$tmp/second.git" config maintena
 	git -C "$tmp/second.git" remote add origin "$tmp/origin" && git -C "$tmp/second.git" fetch -q --no-tags origin || exit 1
 
 # the good answers: run 13 on c3 and run 12 on c2, the jobs of both as
-# macos.yml reports them on its schedule, and an older run that failed
+# macos.yml reports them on the first attempt of its schedule, and an older run
+# that failed
 ruby --disable-gems -ryaml -rjson -e '
 	jobs = YAML.safe_load(File.read(ARGV[0]), aliases: true)["jobs"].flat_map do |id, j|
 		m = j.dig("strategy", "matrix") || {}
 		legs = m["include"] ? m["include"].map(&:values) : m.values.first.to_a.map { |v| [v] }
 		skip = j["if"].to_s =~ /github\.event_name (!= \x27schedule\x27|== \x27pull_request\x27)/
-		names = skip || legs.empty? ? [j["name"] || id] : legs.map { |l| id + " (" + l.join(", ") + ")" }
-		names.map { |n| { name: n, conclusion: skip ? "skipped" : "success" } }
+		image = j["runs-on"][/ \|\| \x27([^\x27]*)\x27 \}\}\z/, 1] || j["runs-on"]
+		names = skip || legs.empty? ? [[j["name"] || id, image]] : legs.map { |l| [id + " (" + l.join(", ") + ")", image == "${{ matrix.runner }}" ? l.last : image] }
+		names.map { |n, i| { name: n, conclusion: skip ? "skipped" : "success", labels: [i] } }
 	end
 	puts JSON.generate(total_count: jobs.length, jobs: jobs)' "$OLDPWD/.github/workflows/macos.yml" > "$tmp/good/jobs-13.json" || exit 1
 cp "$tmp/good/jobs-13.json" "$tmp/good/jobs-12.json" || exit 1
@@ -157,6 +160,8 @@ part()
 one()
 {
 	local run='.workflow_runs[0]' ios='.jobs |= map(if .name == "invariants_macos (ios)" then'
+	local fast='.jobs |= map(if .name == "invariants_macos (fast)" then' want='wanted invariants_macos (fast): success on ["macos-latest"]'
+	local again='; another image leaves a part of that job out: run it again, an odd attempt asks for macos-latest'
 	case $1 in
 	good) tag_case "$1" 0 "$c3 is releasable: nightly run 13, attempt 1" "git tag -a v1 -m v1 $c3" -- ;;
 	create) OPT=--create MADE="refs/tags/v1 tag $c3" tag_case "$1" 0 "nothing is pushed" -- ;;
@@ -174,6 +179,15 @@ one()
 	git-dir) VAR=GIT_DIR=$tmp/second.git OPT=--create MADE="refs/tags/v1 tag $c3" tag_case "$1" 0 "nothing is pushed" -- ;;
 	# a job that no runner took, run again by ci-capacity-rerun.yml
 	attempt-2) tag_case "$1" 0 "nightly run 13, attempt 2" -- runs "$run.run_attempt = 2" ;;
+	# the same with the second image (PERF15): any job but fast may have it,
+	# and fast, passed before, is carried over with its own label
+	attempt-2-image) tag_case "$1" 0 "nightly run 13, attempt 2" -- runs "$run.run_attempt = 2" jobs-13 "$ios .labels = [\"macos-15\"] else . end)" ;;
+	# FIX498: fast passed on the second image, on this attempt or carried
+	# over from it to an odd one; an answer that does not give the image
+	fast-image) part "$1" "got invariants_macos (fast): success on [\"macos-15\"]; $want$again" "$fast .labels = [\"macos-15\"] else . end)" ;;
+	fast-carried) tag_case "$1" 1 "refused: nightly run 13 on $c3 is not a full pass" "$want$again" "$new2" -- runs "$run.run_attempt = 3" jobs-13 "$fast .labels = [\"macos-15\"] else . end)" ;;
+	fast-no-label) part "$1" "$want; got invariants_macos (fast): success on null$again" "$fast del(.labels) else . end)" ;;
+	fast-empty-label) part "$1" "$want; got invariants_macos (fast): success on []$again" "$fast .labels = [] else . end)" ;;
 	# another night on the same commit failed
 	other-night) tag_case "$1" 0 "nightly run 13," -- runs ".workflow_runs |= [.[0] | .id = 14 | .conclusion = \"failure\"] + ." ;;
 	no-nightly) SHA=$c4 no "$1" "no nightly run on $c4 passed" -- ;;
@@ -227,7 +241,7 @@ one()
 	esac
 }
 script=$SCRIPT
-for c in good create other-remote other-remote-run gh-repo gh-host no-origin git-dir attempt-2 other-night no-nightly pull-head unknown pull-run push-run hand-run \
+for c in good create other-remote other-remote-run gh-repo gh-host no-origin git-dir attempt-2 attempt-2-image fast-image fast-carried fast-no-label fast-empty-label other-night no-nightly pull-head unknown pull-run push-run hand-run \
 	run-failed run-cancelled run-going job-skipped job-cancelled job-failed job-waits job-renamed job-missing job-added job-twice job-name-line job-name-tab no-codeql \
 	none none-ever newest-off-main none-on-main runs-- runs-empty runs-cut jobs-- jobs-empty jobs-cut jobs-page newest-unread \
 	sha-short sha-branch tag-here tag-origin origin-gone tag-option tag-shell tag-dots usage; do
