@@ -3,14 +3,15 @@
 Decision record: [0014, no feature is gated on performance](../decisions/0014-no-performance-gating.md).
 Cards: TASK202 (#694, this plan), TASK203 (#695, the search and the
 `optimize` command), TASK204 (#696, the menu screen), TASK205 (#697,
-starting points per device class, waiting on the owner), TASK332 (#1270,
+starting points per device class), TASK332 (#1270,
 the result screen). Related plans:
 [HDR output](hdr-output.md), [the presentation modes](presentation-modes.md)
 and [the ray-tracing design](metal-raytracing-design.md) (section 8).
 
 Status: partly built. Merged: the search and the `optimize` command (TASK203, #695) and the
-menu screen (TASK204, #696), and the result screen (TASK332, #1270, section 5.4). Open: the starting points by device class (TASK205, #697) and the
-command's follow-ups (TASK207, #718). This document itself changes no code, no pin and no default.
+menu screen (TASK204, #696), the result screen (TASK332, #1270, section 5.4), the table of starting points by
+device class, read by nothing (TASK205, #697), and the command's follow-ups (TASK207, #718). Open: the search
+that starts from that table (TASK348, #1361). This document itself changes no code, no pin and no default.
 Every pointer below names a file and a symbol, checked on `main` at
 `ad159234`. Line numbers are left out on purpose: they move.
 
