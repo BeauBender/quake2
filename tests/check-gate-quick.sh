@@ -78,10 +78,13 @@
 #           not read, and nothing is left in TMPDIR (CC="cc -g"). A red gate
 #           keeps its status and its record holds the line when standard
 #           output is closed, or is a pipe with no reader;
-#   rfull   SIGTERM, before a check runs, to a gate whose standard output is
-#           a full pipe that its reader holds open and does not read: the
-#           signal line is written at once, and the gate ends with status
-#           143 when the reader does.
+#   rfull   SIGTERM, before a check runs and in the makes, to a gate whose
+#           standard output and standard error are one full pipe that its
+#           reader holds open and does not read: the signal line is written
+#           at once, and the gate ends with status 143 when the reader
+#           leaves;
+#   rleft   a gate that passed keeps status 0, and its pass line, when its
+#           reader leaves before the last line.
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
@@ -102,7 +105,8 @@
 # rays asks for nothing, or not for the render stage, a question that failed
 # taken for its answer, the line left out of the record, the caller's
 # GATE_HDR_PROBE kept, either step's name left out of "failed", a PIPE
-# that ends the exit trap, and the line printed before the record is written.
+# that ends the exit trap, the line printed or the probe's directory removed
+# before the record is written, and a last print that changes the status.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to
@@ -339,7 +343,7 @@ c_overlap() {
 # sends itself SIGTERM, which kills it); a sysctl whose
 # vm.loadavg is "{ 1.00 2.00 3.00 }", counted in $d/nload, and which sends
 # HUP to the run (its pid in $d/pid) on the second read, the writer's, when
-# GQ_HUP is set
+# GQ_HUP is set, and waits there for a line in the FIFO $d/go when there is one
 rlay() {
 	d=$(newcase)
 	mkdir -p "$d/tree/scripts/bench/core" "$d/tree/scripts/lib" "$d/tree/tests" "$d/bin"
@@ -358,6 +362,7 @@ case "$*" in
 	n=$(($(cat "$GQ_DIR/nload" 2> /dev/null || echo 0) + 1))
 	echo "$n" > "$GQ_DIR/nload"
 	[ "$n" != 2 ] || [ -z "${GQ_HUP:-}" ] || kill -s HUP "$(cat "$GQ_DIR/pid")"
+	[ "$n" != 2 ] || [ ! -p "$GQ_DIR/go" ] || read -r _ < "$GQ_DIR/go"
 	echo "{ 1.00 2.00 3.00 }"
 	exit 0
 	;;
@@ -371,6 +376,15 @@ EOF
 		git add -A && git -c user.name=gq -c user.email=gq@example.invalid -c commit.gpgsign=false \
 		-c core.hooksPath=/dev/null commit -q -m layout') > /dev/null 2>&1
 	rf=$d/tree/.git/gate-times.jsonl
+}
+
+# rsel: rlay with a selector that writes its pid to $d/at, logs its start and
+# runs until the gate that started it is gone (30 s at most)
+rsel() {
+	rlay
+	printf '#!/bin/sh\necho $$ > "$GQ_DIR/at"\necho "select $*" >> "$GQ_EVENTS"\ni=0\nwhile [ "$i" -lt 300 ] && kill -0 "$PPID" 2> /dev/null; do sleep 0.1; i=$((i + 1)); done\n' \
+		> "$d/tree/scripts/ci-select.sh"
+	echo 'harness check-zz.sh tests/check-zz.sh' > "$d/tree/tests/ci-map.txt"
 }
 
 # rrun [<name>=<value>...]: test.sh on that layout, bound 60 s, the lock
@@ -516,10 +530,7 @@ c_rterm() {
 # not 143); a make that SIGTERM kills ends it with status 143 and writes one
 # signal line with that status, not a fail line
 c_rsig() {
-	rlay
-	printf '#!/bin/sh\necho "select $*" >> "$GQ_EVENTS"\ni=0\nwhile [ "$i" -lt 300 ] && kill -0 "$PPID" 2> /dev/null; do sleep 0.1; i=$((i + 1)); done\n' \
-		> "$d/tree/scripts/ci-select.sh"
-	echo 'harness check-zz.sh tests/check-zz.sh' > "$d/tree/tests/ci-map.txt"
+	rsel
 	slowstop=1 stopre='^select '
 	rrun
 	slowstop= stopre=
@@ -856,41 +867,74 @@ EOF
 	done
 }
 
-# rfull: SIGTERM (as in rsig, while the selector runs) to a gate whose standard
-# output is a pipe that is full to the last byte before the gate starts, so its
-# first write there, the probe's line, waits whatever the timing. perl holds
-# the read end open and reads nothing until the record is there (20 s is a
-# bound: status 3), then closes it and ends as the gate did
-c_rfull() {
-	rlay
-	printf '#!/bin/sh\necho select >> "$GQ_EVENTS"\ni=0\nwhile [ "$i" -lt 300 ] && kill -0 "$PPID" 2> /dev/null; do sleep 0.1; i=$((i + 1)); done\n' \
-		> "$d/tree/scripts/ci-select.sh"
-	echo 'harness check-zz.sh tests/check-zz.sh' > "$d/tree/tests/ci-map.txt"
+# rfull_run <where>: the gate on the layout made before, its standard output and
+# standard error one pipe, stopped by SIGTERM together with the program it
+# waits for (its pid in $d/at). perl fills that pipe once the program has
+# started, and holds the gate stopped until both signals are sent, so what the
+# gate meets does not depend on the timing. It reads nothing until the record
+# is there (20 s is a bound: status 3), then closes the pipe and ends as the
+# gate did. The gate's standard input is a pipe that ends with perl
+rfull_run() {
 	rrun GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=.githooks perl -MFcntl -e '
 		my $rec = shift;
-		pipe(R, W) or die;
+		pipe(R, W) && pipe(I, O) or die;
+		my $gate = fork;
+		if (!$gate) { open(STDIN, "<&I"); open(STDOUT, ">&W"); open(STDERR, ">&W"); exec { $ARGV[0] } @ARGV; }
+		$SIG{TERM} = sub { kill $_ => $gate for qw(TERM CONT); exit 1; };
+		sub nap { select(undef, undef, undef, 0.1); }
+		nap() until -s "$ENV{GQ_DIR}/at";
 		my $fl = fcntl(W, F_GETFL, 0);
 		fcntl(W, F_SETFL, $fl | O_NONBLOCK) or die;
 		for my $n (65536, 1) { 1 while syswrite(W, "x" x $n); }
 		fcntl(W, F_SETFL, $fl + 0) or die;
-		my $gate = fork;
-		if (!$gate) { open(STDOUT, ">&W"); exec { $ARGV[0] } @ARGV; }
-		$SIG{TERM} = sub { kill TERM => $gate; exit 1; };
-		sub nap { select(undef, undef, undef, 0.1); }
-		nap() until -s $ENV{GQ_EVENTS};
-		kill TERM => $gate;
+		open(AT, "$ENV{GQ_DIR}/at") or die;
+		kill STOP => $gate;
+		kill TERM => <AT> + 0, $gate;
+		nap();
+		kill CONT => $gate;
 		for (1 .. 200) { last if -s $rec; nap(); }
 		my $late = !-s $rec;
 		close(R); close(W);
 		waitpid($gate, 0);
 		exit($late ? 3 : $? & 127 ? 128 + ($? & 127) : $? >> 8);' "$rf"
-	[ "$rc" -ne 3 ] || { say "rfull: a stopped gate wrote no record while its full output pipe was not read"; return 1; }
-	[ "$rc" -eq 143 ] || { say "rfull: SIGTERM with a full output pipe: the gate's status $rc, not 143"; return 1; }
-	rjs 1 signal null "" || { say "rfull: the line of a gate stopped with a full output pipe is wrong"; return 1; }
+	[ "$rc" -ne 3 ] || { say "rfull: a gate stopped in the $1 wrote no record while its full output pipe was not read"; return 1; }
+	[ "$rc" -eq 143 ] || { say "rfull: SIGTERM in the $1 with a full output pipe: the gate's status $rc, not 143"; return 1; }
+	rjs 1 signal null "" || { say "rfull: the line of a gate stopped in the $1 with a full output pipe is wrong"; return 1; }
+}
+
+# rfull: that, while the selector runs and while the first make does. bash 3.2
+# reports the killed program on the full pipe when it next waits for a child
+c_rfull() {
+	rsel
+	rfull_run selector || return 1
+	rlay
+	printf '#!/bin/sh\necho $$ > "$GQ_DIR/at"\nread -r _\n' > "$d/bin/make"
+	rfull_run make
+}
+
+# rleft: a gate that passes, whose reader leaves after "the gate passed": the
+# record's writer waits (the sysctl of rlay) until the reader is gone, so the
+# last line finds the pipe closed whatever the timing. perl holds the FIFO
+# open from the start: should perl die, that wait ends
+c_rleft() {
+	rlay
+	mkfifo "$d/go"
+	rrun GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=.githooks perl -MFcntl -e '
+		sysopen(F, "$ENV{GQ_DIR}/go", O_RDWR) && pipe(R, W) or die;
+		my $gate = fork;
+		if (!$gate) { open(STDOUT, ">&W"); $SIG{PIPE} = "DEFAULT"; exec { $ARGV[0] } @ARGV; }
+		close(W);
+		while (<R>) { last if /the gate passed/; }
+		close(R);
+		syswrite(F, "\n");
+		waitpid($gate, 0);
+		exit($? & 127 ? 128 + ($? & 127) : $? >> 8);'
+	[ "$rc" -eq 0 ] || { say "rleft: a gate that passed gave status $rc when its reader left before the last line"; return 1; }
+	rjs 1 pass 0 "" || { say "rleft: the line of a gate whose reader left is wrong"; return 1; }
 }
 
 RED_WALL=
-for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader rhdr rfull; do
+for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader rhdr rfull rleft; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -969,9 +1013,12 @@ mutant hdr-question-unnamed rhdr RTEST "$TESTSH" 'echo "test.sh: tests/metal/rt_
 mutant hdr-pipe rhdr RTEST "$TESTSH" "trap '' PIPE # (a reader" ': # (a reader'
 mutant hdr-print-first rfull RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' \
 	'	echo "test.sh: HDR GPU probe: $gate_hdr" || :; gate_say "test.sh: HDR GPU probe: $gate_hdr"'
+mutant hdr-remove-first rfull RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' \
+	'	rm -rf "$gate_hdrd"; gate_say "test.sh: HDR GPU probe: $gate_hdr"'
+mutant hdr-print-status rleft RTEST "$TESTSH" '	echo "test.sh: HDR GPU probe: $gate_hdr" || :' '	echo "test.sh: HDR GPU probe: $gate_hdr"'
 
 if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr, rfull; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr, rfull, rleft; $mutants mutants caught)"
