@@ -502,6 +502,14 @@ shells="dash bash"
 run "other shells"
 shells=sh
 
+# The two ref names reach the scan with no pipe: it stops at the local name, so
+# a pipe would make the hook print "Broken pipe" beside its refusal (FIX441).
+# A remote name of 300 KB is more than a pipe and the scan's buffer hold, so
+# the write is never done before the scan leaves.
+long=refs/heads/$(printf '%300000s' '' | tr ' ' z)
+case_ "the local ref name contains $H" "refs/heads/zzql-$syn" "$m1" "$long" "$zero"
+run "a value in the local ref name, a long remote one"
+
 # ---- Files the pushed commits add. -----------------------------------------
 # The blobs the remote lacks go to tests/check-no-local-identity.sh, so its
 # rules hold: the host name and home path as substrings, the user name as a
@@ -780,6 +788,14 @@ _rc=0
 	{ note "a temporary directory with a colon: not refused"; redact < "$tmp/out"; }
 leaks "a temporary directory with a colon"
 rmdir "$tmp/hooktmp/zzq:x"
+# The ref names do not fit in a file (`ulimit -f 1`, a stand-in for a full
+# disk): refused, not judged by the part that was written.
+printf 'refs/heads/zzqmain %s %s %s\n' "$m2" "$long-$syn" "$zero" > "$tmp/in"
+_rc=0
+(cd "$tmp/w" && trap '' XFSZ && ulimit -f 1 && sh "$hook" origin x) < "$tmp/in" > "$tmp/out" 2>&1 || _rc=$?
+{ [ "$_rc" -ne 0 ] && grep -q '^pre-push: refused: cannot write the names of ref number 1 ' "$tmp/out"; } ||
+	{ note "ref names that cannot be written: not refused"; redact < "$tmp/out"; }
+leaks "ref names that cannot be written"
 # The real names' tools missing or printing nothing (the test-only
 # YQ2_IDENTITY_TEST_TOOL puts a path below /dev/null, or /usr/bin/true, in
 # place of one): refused, one case each.
