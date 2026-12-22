@@ -812,3 +812,116 @@ TEST(sw_draw_charscaled_is_clipped_at_the_left_and_right_edges)
 		t_char_at_edge(INT_MAX, scales[i]);
 	}
 }
+
+/*
+ * The source row of a stretched picture, (skip + v) * pic_height / h
+ * (FIX462): the product passes INT_MAX for a picture of tens of
+ * thousands of rows with most of them above the buffer, and wrapped it
+ * gives a row before the first one. One case for each of the four loops
+ * that compute it. The picture is one pixel wide, its row r holds
+ * t_tallval(r), and the bytes before and after it hold T_TALLGUARD, far
+ * enough for the row that wrapped to read them.
+ */
+#define T_TALL_ROWS 50000
+#define T_TALL_GUARD 40000
+#define T_TALLGUARD 252
+
+static byte t_tall[T_TALL_GUARD + T_TALL_ROWS + T_TALL_GUARD];
+
+static byte
+t_tallval(int row)
+{
+	return (byte)(1 + row % 250);
+}
+
+/* a 1 x rows picture, and a palette that keeps the low five bits of a
+   colour through a red tint: colour c is drawn as 0x40 | (c & 31) */
+static void
+t_tall_setup(int rows)
+{
+	int i;
+
+	t_guarded_setup();
+	memset(t_tall, T_TALLGUARD, sizeof(t_tall));
+	for (i = 0; i < rows; i++)
+	{
+		t_tall[T_TALL_GUARD + i] = t_tallval(i);
+	}
+	for (i = 0; i < 256; i++)
+	{
+		memset(d_8to24table + i * 4, (i & 31) * 8 + 4, 4);
+	}
+	for (i = 0; i < 32; i++)
+	{
+		t_16to8[i] = (byte)(0x40 | i);
+	}
+	t_pic.width = t_pic.asset_width = 1;
+	t_pic.height = t_pic.asset_height = rows;
+	t_pic.pixels[0] = t_tall + T_TALL_GUARD;
+}
+
+/* columns 4 to 3 + scale of the first drawn rows show the picture's last
+   rows, each scale rows high; everything else is as it was */
+static void
+t_tall_check(int rows, int scale, int drawn, qboolean tinted)
+{
+	const pixel_t *frame = t_guarded + T_GUARD;
+	int row, col;
+
+	T_CHECK(t_guards_intact());
+	for (row = 0; row < T_BUF_H; row++)
+	{
+		int want = T_FILL;
+
+		if (row < drawn)
+		{
+			want = t_tallval(rows - (drawn - row + scale - 1) / scale);
+			if (tinted)
+			{
+				want = 0x40 | (want & 31);
+			}
+		}
+		for (col = 0; col < T_BUF_W; col++)
+		{
+			T_EQ_INT(frame[row * T_BUF_W + col],
+				(col >= 4 && col < 4 + scale) ? want : T_FILL);
+		}
+	}
+}
+
+TEST(sw_draw_tall_picture_at_its_own_width_reads_its_own_rows)
+{
+	t_tall_setup(T_TALL_ROWS);
+	RE_Draw_PicScaled(4, 64 - T_TALL_ROWS, "pics/t", 1.0f);
+	vid_buffer = t_buffer;
+	t_tall_check(T_TALL_ROWS, 1, 64, false);
+}
+
+TEST(sw_draw_tall_picture_scaled_reads_its_own_rows)
+{
+	/* 63 rows are drawn: this loop fills three rows at a time, so the
+	   rows above the buffer are a multiple of three */
+	t_tall_setup(32768);
+	RE_Draw_PicScaled(4, 63 - 3 * 32768, "pics/t", 3.0f);
+	vid_buffer = t_buffer;
+	t_tall_check(32768, 3, 63, false);
+}
+
+TEST(sw_draw_tall_transparent_picture_scaled_reads_its_own_rows)
+{
+	t_tall_setup(32768);
+	t_pic.transparent = true;
+	RE_Draw_PicScaled(4, 63 - 3 * 32768, "pics/t", 3.0f);
+	vid_buffer = t_buffer;
+	t_tall_check(32768, 3, 63, false);
+}
+
+TEST(sw_draw_tall_tinted_picture_reads_its_own_rows)
+{
+	static const float red[3] = {1.0f, 0.0f, 0.0f};
+
+	t_tall_setup(T_TALL_ROWS);
+	RE_Draw_PicScaledCol(4, 64 - T_TALL_ROWS, "pics/t", 1.0f, red);
+	vid_buffer = t_buffer;
+	t_tall_check(T_TALL_ROWS, 1, 64, true);
+}
