@@ -234,7 +234,6 @@ gate_exit() {
 	trap '' PIPE # (a reader that is gone must not change the status: the print below)
 	gate_hdr_read
 	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2> /dev/null || :
-	[ -z "$gate_hdrd" ] || rm -rf "$gate_hdrd" 2> /dev/null || :
 	if [ -n "$gate_passed" ]; then
 		gate_record pass "$_gx"
 	elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then
@@ -244,7 +243,10 @@ gate_exit() {
 	else
 		gate_record fail "$_gx"
 	fi
-	# (after the record: this print can fail, or wait for a reader that reads nothing)
+	# (both after the record: the print can fail, or wait for a reader that
+	# reads nothing, and so can the shell at the removal, its first child after
+	# a stop: there it reports on standard error the command the signal killed)
+	[ -z "$gate_hdrd" ] || rm -rf "$gate_hdrd" 2> /dev/null || :
 	echo "test.sh: HDR GPU probe: $gate_hdr" || :
 }
 trap gate_exit EXIT
