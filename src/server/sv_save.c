@@ -178,7 +178,7 @@ SV_CopySaveGame(char *src, char *dst)
 	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), src);
 	Com_sprintf(name2, sizeof(name2), "%s/save/%s/server.ssv", FS_Gamedir(), dst);
 
-	if (!FS_CreatePathTry(name2))
+	if (!FS_CreatePathTryNamed(name2))
 	{
 		Com_Printf("Couldn't make the savegame directory for %s\n", dst);
 		return false;
