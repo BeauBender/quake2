@@ -2170,6 +2170,10 @@ $(TESTDIR)/tests/unit/test_cl_cinsize.o: src/client/cl_cin.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 
+# The command processor is the client program's: a line that it does not know
+# goes to the server (Cmd_ForwardToServer), which q2ded has no part of (FIX456)
+$(TESTDIR)/src/common/cmdparser.o: TEST_CFLAGS += -UDEDICATED_ONLY
+
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
