@@ -106,11 +106,12 @@ The file is opened, written and renamed in one function, `CL_UpscaleWriteFile` (
 | 1253 | `rename` | a failure clears `ok` |
 | 1260 | `unlink(tmp)` when `ok` is 0 | then the one `return`, at 1263 |
 
-All are system or C library calls; none is the engine's, so none reaches `Com_Error`. The relocations of the compiled
+From the open on all are system calls, none the engine's own, so none reaches `Com_Error`. The relocations of the compiled
 function name the same calls and nothing else but `__error` (`errno`) and the compiler's stack checks. Once the file is
 open, the one `return` is at 1263. A file's other steps (`CL_UpscaleWriteOut`: the entry, the directory, the git check,
 loading and scaling at 1313) have returned before `steps->write` (1321) opens the file, and its message (1324) comes
-after, so a `Com_Error` in any of them, which ends the run with `UPSCALE_END_ERROR`, finds no temporary file.
+after, so a `Com_Error` in any of them (a fatal one ends the game, any other the run, with `UPSCALE_END_ERROR`)
+finds no temporary file.
 
 The stops of the game:
 
