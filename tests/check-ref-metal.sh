@@ -1340,13 +1340,16 @@ if [ -n "$fxg" ]; then
 		case $fgm in
 			forceon) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v) | RM_FX_TEMPORAL, has), rt_effect, has);/' \
 				"$rm_dir/rm_metalfx.c" > "${tmp:?}/fxg/rm_metalfx.c" ;;
-			fallbackdrop) sed 's/if (has & RM_FX_HAS(m))/if (has || 1)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxg/rm_metalfx.c" ;;
+			fallbackdrop)   # the shared fallback, changed in a copy beside the copy of rm_metalfx.c, which includes it first
+				mkdir "${tmp:?}/fxg/common"
+				sed 's/if (has & (1u << m))/if (has || 1)/' "$rm_dir/common/rm_fx_reader.h" > "${tmp:?}/fxg/common/rm_fx_reader.h" ;;
 			rtpclampdrop) sed 's/if ((mode == RM_PRES_RTPRIMARY) \&\& (!temporal || show))/if ((mode == RM_PRES_RTPRIMARY) \&\& (!temporal \&\& show))/' \
 				"$rm_dir/rm_rtgate.c" > "${tmp:?}/fxg/rm_rtgate.c" ;;
 			nortdrop) sed 's/else if (rm_pres_needs_rt((int)requested) \&\& (path == RM_RTG_NONE))/else if (rm_pres_needs_rt((int)requested) \&\& (path < RM_RTG_NONE))/' \
 				"$rm_dir/rm_rtgate.c" > "${tmp:?}/fxg/rm_rtgate.c" ;;
 		esac
-		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxg/rm_metalfx.c" && cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/fxg/rm_rtgate.c"; then
+		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxg/rm_metalfx.c" && cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/fxg/rm_rtgate.c" &&
+			{ [ "$fgm" != fallbackdrop ] || cmp -s "$rm_dir/common/rm_fx_reader.h" "${tmp:?}/fxg/common/rm_fx_reader.h"; }; then
 			bad "the scaler-decision mutant ($fgm) changed nothing"
 		# shellcheck disable=SC2086 # flags and fxhost are word lists
 		elif ! cco $flags $fxhost -I"$rm_dir" -o "${tmp:?}/fxg/t" tests/metal/rm_fxgate_test.c "${tmp:?}/fxg/rm_metalfx.c" \
@@ -1358,7 +1361,7 @@ if [ -n "$fxg" ]; then
 		else
 			fxg_mutants=$((fxg_mutants + 1))
 		fi
-		rm -f "${tmp:?}/fxg/t"
+		rm -f "${tmp:?}/fxg/t" "${tmp:?}/fxg/common/rm_fx_reader.h"
 	done
 	fi
 	[ "$mskip" = 1 ] || [ "$fxg_mutants" -eq 4 ] || bad "tests/metal/rm_fxgate_test.c refused $fxg_mutants of the 4 scaler-decision mutants"

@@ -22,6 +22,7 @@
 
 #include "../../src/common/header/common.h"
 #include "test.h"
+#include "../../src/client/refresh/metal/rm_metalfx.c"   /* the renderer's fallback and write-back, pure */
 #include "../../src/client/menu/header/vidrules.h"
 
 #define NREFS 5
@@ -2237,6 +2238,63 @@ TEST(vidrules_gfx_match_and_custom)
 		vals[i] = v ? v : "1";
 	}
 	T_EQ_INT(VidRules_GfxMatch(vals, 1, VIDMFX_ALL), VIDGFX_CUSTOM);
+}
+
+/*
+ * FIX439: every preset on every device. The values the menu writes go through the renderer's own fallback and
+ * write-back (rm_metalfx.c), the mask published as RM_FX_Init does; the item then reads that preset, and its text
+ * names the scaler that runs. With the temporal scaler the texts are the ones of a GPU with every scaler, and with
+ * no mask published yet (0) the values and the texts are too.
+ */
+TEST(vidrules_gfx_reads_its_name_after_the_fallback)
+{
+	static const char *const full[2][VIDGFX_COUNT] = {
+		{ "stock lighting, MetalFX temporal at 1/2", "stock lighting: no ray tracing here", "stock lighting: no ray tracing here" },
+		{ "stock lighting, MetalFX temporal at 1/2", "ray traced, MetalFX temporal at 1/2", "ray traced, MetalFX 3/4, MD5 models" },
+	};
+	const int fx = gfx_row("r_metalfx");
+
+	T_REQUIRE(fx >= 0 && VidRules_GfxNum() <= 16);
+	for (int n = 0; n < VIDGFX_COUNT * 2; n++)
+	{
+		const int p = n / 2, avail = n % 2;
+		const char *vals[16];
+
+		for (unsigned has = 0; has <= RM_FX_HAS_ALL; has++)
+		{
+			const int mask = (int)(has | RM_FX_HAS(RM_FX_OFF));
+			const char *text = VidRules_GfxPreset(p, "metal", avail, mask).text;
+			char wrote[8];
+			float asked;
+			int got;
+
+			for (int i = 0; i < VidRules_GfxNum(); i++)
+			{
+				vals[i] = VidRules_GfxValue(p, i, avail, mask);
+				vals[i] = vals[i] ? vals[i] : "7";
+			}
+			asked = (float)atof(vals[fx]);
+			got = rm_fx_supported(rm_fx_mode_of(asked), has);
+			if (rm_fx_writeback(asked, got, 0, NULL))
+			{
+				snprintf(wrote, sizeof(wrote), "%d", got);
+				vals[fx] = wrote;
+			}
+			T_EQ_INT(VidRules_GfxMatch(vals, avail, mask), p);
+			T_REQUIRE(text != NULL);
+			T_CHECK((got == RM_FX_TEMPORAL) ? !strcmp(text, full[avail][p]) :
+				strstr(text, got ? rm_fx_name(got) : "no MetalFX scaler") != NULL);
+		}
+
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			vals[i] = VidRules_GfxValue(p, i, avail, 0);
+			T_CHECK(vals[i] == VidRules_GfxValue(p, i, avail, VIDMFX_ALL));
+			vals[i] = vals[i] ? vals[i] : "7";
+		}
+		T_EQ_INT(VidRules_GfxMatch(vals, avail, 0), p);
+		T_EQ_STR(VidRules_GfxPreset(p, "metal", avail, 0).text, full[avail][p]);
+	}
 }
 
 /* the player's own values round-trip; a row the text lacks, or a value that is no number, reads none */

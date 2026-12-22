@@ -47,20 +47,8 @@ rm_fx_mode_of(float v)
 int
 rm_fx_supported(int m, unsigned has)
 {
-	if ((m < 0) || (m > RM_FX_MAX))
-	{
-		return RM_FX_OFF;
-	}
-
-	for (; m > RM_FX_OFF; m--)
-	{
-		if (has & RM_FX_HAS(m))
-		{
-			return m;
-		}
-	}
-
-	return RM_FX_OFF;
+	/* the one fallback, common/rm_fx_reader.h, which the video menu's presets ask too */
+	return rm_fx_fallback(m, has);
 }
 
 int

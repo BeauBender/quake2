@@ -30,6 +30,7 @@
 #include "src/client/menu/header/qmenu.h"
 #include "src/client/menu/header/vidrules.h"
 #include "src/client/menu/header/optsearch.h"
+#include "src/client/refresh/metal/common/rm_fx_reader.h"
 
 /* ---- stubs the two files link against ---- */
 
@@ -1972,6 +1973,35 @@ test_graphics_presets(void)
 	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
 	CHECK(!strcmp(Str("optimize_rank"), "resolution"), "fit ranks %s", Str("optimize_rank"));
 	res_from_menu = 0;   /* the optimizer's own test counts from none */
+
+	/* 9b: FIX439: on every GPU with an upscaler, with and without ray tracing: a preset applied, r_metalfx written back
+	   by the renderer's fallback, reads its name, names the scaler that runs, and "fit" can be used */
+	for (int n = 0; n < 32 * 2 * VIDGFX_COUNT; n++)
+	{
+		const int mask = n % 32, p = n / 64;
+		char modes[8], fx[8];
+
+		if (!(mask & VIDMFX_OFF) || !(mask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)))
+		{
+			continue;
+		}
+		snprintf(modes, sizeof(modes), "%d", mask);
+		SetCv("r_rt_available", (n / 32) % 2 ? "1" : "0");
+		SetCv("r_metalfx_scale", "0.66");
+		Open("metal", modes);
+		GfxChoose(p);
+		CHECK((mask & VIDMFX_TEMPORAL) || strstr(Item("graphics preset")->statusbar, "spatial"),
+			"preset %d on scalers %d says %s", p, mask, Item("graphics preset")->statusbar);
+		Apply();
+		snprintf(fx, sizeof(fx), "%d", rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), (unsigned)mask));
+		SetCv("r_metalfx", fx);
+		Open("metal", modes);
+		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d on scalers %d reads %s", p, mask,
+			Shown("graphics preset"));
+		page = GfxPage();
+		CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED), "fit greyed: preset %d on scalers %d", p, mask);
+	}
+	SetCv("r_rt_available", "1");
 
 	/* 10: Quality's offers: a press opens the upscale page (which alone fetches VideoToolbox's model); the import runs
 	   on a press with a path */
