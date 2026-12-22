@@ -210,7 +210,17 @@ ls_level(void)
 static qboolean
 ls_holds(const char *text)
 {
-	return memmem(net_message.data, net_message.cursize, text, strlen(text)) != NULL;
+	int i, len = (int)strlen(text);
+
+	for (i = 0; i + len <= net_message.cursize; i++)
+	{
+		if (!memcmp(net_message.data + i, text, len))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void

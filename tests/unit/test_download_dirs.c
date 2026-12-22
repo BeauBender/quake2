@@ -1587,14 +1587,23 @@ TEST(download_wait_disconnect)
 {
 	int typed, files;
 
-	for (typed = 0; typed < 2; typed++)
+	for (typed = 0; typed < 3; typed++)
 	{
 		f267_start();
 		files = f267_open_files();
 		f267_type(F267_A);
 		f267_answer(50, "abc");
-		f267_level("f267/b.wav", "");
-		f267_precache();
+
+		if (typed == 2)
+		{
+			f267_answer(-1, ""); /* nothing is out: the name typed below is taken */
+		}
+		else
+		{
+			f267_level("f267/b.wav", "");
+			f267_precache();
+		}
+
 		stub_clear_state = stub_client_clear_state;
 		CL_Disconnect();
 		f262_base();
@@ -2493,6 +2502,32 @@ f267_play(int *open, const char *what)
 	}
 
 	return n;
+}
+
+/* A packet from the game takes the request along, unless the one before is not
+   acknowledged: then it is still in the queue, and goes with it. */
+TEST(download_wait_serverdata_packet)
+{
+	int left;
+
+	for (left = 0; left < 2; left++)
+	{
+		f267_join(7);
+
+		if (left)
+		{
+			MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+			MSG_WriteString(&cls.netchan.message, "wave 1");
+			f267_send();
+		}
+
+		f267_type(ls_names[0]);
+		f267_send();
+		T_EQ_INT(cls.netchan.message.cursize > 0, left);
+		f267_serverdata(NULL);
+		T_EQ_STR(cls.downloadname, left ? "" : ls_names[0]);
+		f267_leave();
+	}
 }
 
 static void
