@@ -389,10 +389,10 @@ RE_Draw_StretchRaw(int x, int y, int w, int h, int cols, int rows, const byte *d
 	byte *image_scaled;
 	image_t pic = {0};
 
-	/* a frame or a screen rectangle with no area draws nothing: the
-	   scalers and the copy below divide by these sizes, and a negative
-	   one would size the scaled buffer from a negative product (FIX40) */
-	if (cols <= 0 || rows <= 0 || w <= 0 || h <= 0)
+	/* a frame with no pixels draws nothing: a negative side would size
+	   the scaled buffer from a negative product (FIX40). A rectangle
+	   with no area is RE_Draw_StretchPicImplementation()'s to refuse */
+	if (cols <= 0 || rows <= 0)
 	{
 		return;
 	}

@@ -191,6 +191,11 @@ TEST(sw_draw_picscaledcol_refuses_no_area)
 	RE_Draw_PicScaledCol(4, 4, "pics/t", 0.5f, tint);
 	T_CHECK(t_untouched());
 
+	/* and one pixel high: no height */
+	t_setup(16, 1);
+	RE_Draw_PicScaledCol(4, 4, "pics/t", 0.5f, tint);
+	T_CHECK(t_untouched());
+
 	t_setup(1, 16);
 	RE_Draw_PicScaledCol(4, 4, "pics/t", 0.5f, white);
 	T_CHECK(t_untouched());
