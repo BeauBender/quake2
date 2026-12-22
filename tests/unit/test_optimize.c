@@ -345,6 +345,7 @@ TEST(optimize_error_in_play_fails_at_next_tick)
 		Cmd_ExecuteString("optimize run");
 		T_REQUIRE(0);   /* Play jumps out */
 	}
+	Cbuf_ResetSource();   /* as Com_Error does: the line that ran is over, for the tests after this one too (FIX443) */
 	/* Com_Error's CL_Drop: a disconnect inside the unfinished play call, with no frame drawn */
 	Optimize_DemoEnd();
 	OPT_REQUIRE(Optimize_Running());
@@ -368,6 +369,7 @@ TEST(optimize_error_in_play_after_a_frame)
 		Cmd_ExecuteString("optimize run");
 		T_REQUIRE(0);   /* Play jumps out */
 	}
+	Cbuf_ResetSource();   /* as Com_Error does */
 	demo_end = DEMOEND_MARKER;   /* whatever the demo before it left */
 	Optimize_DemoEnd();
 	OPT_REQUIRE(Optimize_Running());
