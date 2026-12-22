@@ -40,7 +40,8 @@ int t272_build_map(byte *buf, const char *ents, int axis); /* test_sv_levelname.
 #endif
 
 /* a world, a player, and what the values below belong to: a team of doors,
-   a team of items, texts, a light style and monsters */
+   a team of items, texts, a light style, monsters and a wall that goes up
+   after the save */
 static const char t450_ents[] =
 	"{\n\"classname\" \"worldspawn\"\n\"message\" \"t450\"\n\"nextmap\" \"t450\"\n}\n"
 	"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n"
@@ -54,7 +55,8 @@ static const char t450_ents[] =
 	"{\n\"classname\" \"path_corner\"\n\"origin\" \"-512 0 32\"\n\"targetname\" \"p\"\n}\n"
 	"{\n\"classname\" \"light\"\n\"targetname\" \"l\"\n\"style\" \"33\"\n}\n"
 	"{\n\"classname\" \"trigger_always\"\n\"target\" \"l\"\n\"delay\" \"1\"\n}\n"
-	"{\n\"classname\" \"func_explosive\"\n\"model\" \"*1\"\n\"targetname\" \"r\"\n}\n"
+	"{\n\"classname\" \"func_explosive\"\n\"model\" \"*1\"\n\"targetname\" \"r\"\n\"mass\" \"200\"\n}\n"
+	"{\n\"classname\" \"trigger_always\"\n\"target\" \"r\"\n\"delay\" \"4\"\n}\n"
 	"{\n\"classname\" \"target_string\"\n\"team\" \"s\"\n\"targetname\" \"c\"\n\"message\" \"12:34\"\n}\n"
 	"{\n\"classname\" \"target_character\"\n\"model\" \"*1\"\n\"team\" \"s\"\n\"count\" \"2\"\n}\n"
 	"{\n\"classname\" \"func_clock\"\n\"target\" \"c\"\n\"spawnflags\" \"1\"\n\"count\" \"60\"\n}\n"
@@ -233,6 +235,20 @@ t450_with(size_t ofs)
 	return at;
 }
 
+/* Where the .sav has the first entity of a class. */
+static int
+t450_class(const char *name)
+{
+	int at = t450_next(0);
+
+	while (strcmp((char *)t450_buf + t450_text(at, FOFS(classname)), name) != 0)
+	{
+		at = t450_next(at);
+	}
+
+	return at;
+}
+
 /* the whole save with one int of a file changed, in the slot t450bad */
 static void
 t450_change(const char *file, int at, int value)
@@ -358,6 +374,10 @@ TEST(savegame_changed_value_refused)
 	ENT("a ring", teamchain, t450_int(t450_with(FOFS(teamchain))), "teamchain");
 	ENT("a ring", chain, t450_int(t450_with(FOFS(chain))), "chain");
 #undef ENT
+
+	/* a map may have these */
+	SAV("mass", t450_class("func_explosive") + lvl + FOFS(mass), -100, NULL);
+	SAV("sight_entity_framenum", lvl + LLOFS(sight_entity_framenum), INT_MAX, NULL);
 
 	/* four letters of a name; the game does without a sight */
 #define NAME(name, field, what) \
