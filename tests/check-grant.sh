@@ -950,13 +950,14 @@ c_term_blocked() {
 
 # a holder started with TERM ignored, its command too: a HUP still ends
 # the command (the grant sends it KILL, the one signal it cannot ignore),
-# and the grant's status says a stop came (137)
+# and the grant's status says a stop came (137). Its --grace is longer than
+# any bound here, so only a KILL sent at once ends the command in time
 c_term_ignored() {
 	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the TERM-ignored case"
 	exec 7<> "${cd:?}/up"
-	JP=ign-TERM
+	JP=ign-TERM JG=999999999
 	job 1 display /bin/sh -c 'echo up > "$1"; read x < "$0"' "${cd:?}/c1" "${cd:?}/up"
-	JP=
+	JP= JG=
 	ev 1 "granted display" "a display job was not granted"
 	line7 up "the display job's command did not start"
 	kill -s HUP "${pids[1]}"
@@ -1319,7 +1320,7 @@ stopend() {
 	_l=
 	IFS= read -r -t "$BOUND" _l <&3 || :
 	if [ "$_l" != freed ]; then
-		kill -s KILL -- "-$_c" 2> /dev/null
+		kill -s KILL -- "-$_c" "$_c" 2> /dev/null
 		bad "$2: its unit was not free within ${BOUND} s of the stop (it said '$_l', want 'freed')"
 	fi
 	_st=0
@@ -1542,6 +1543,7 @@ int main(int argc, char **argv) {
 	if ((argc == 2 || argc == 3) && strcmp(argv[1], "on") == 0) {
 		memset(&o, 0, sizeof(o));
 		o.sa_handler = on;
+		sigfillset(&o.sa_mask); /* one line at a time, in the order they came */
 		sigaction(SIGTERM, &o, NULL);
 		if (argc == 2) sigaction(SIGCONT, &o, NULL);
 		again = argc == 3;
