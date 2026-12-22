@@ -689,6 +689,7 @@ loose_child(void *arg)
 	COM_InitArgv(1, one);
 	dd_home("loose");
 	dd_pak("dd/chosen/baseq2/pak0.pak", "pics/colormap.pcx", "chosen");
+	t_write_file("dd/chosen/baseq2/only.txt", "chosen", 6);
 	t_write_file("dd/loose_data/baseq2/pics/colormap.pcx", "loose", 5);
 	T_CHECK(FS_WriteDataDir(dd_path("dd/chosen")));
 	dd_finder = true;
@@ -698,12 +699,14 @@ loose_child(void *arg)
 	FS_ChooseGameData(dd_opened, dd_ask);
 	T_EQ_INT(dd_asked, 0);
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "loose");
+	T_EQ_STR(dd_load("only.txt"), "<missing>");
 
 	/* -datadir */
 	dd_start(dd_path("dd/loose_data"));
 	FS_ChooseGameData(dd_opened, dd_ask);
 	T_EQ_INT(dd_asked, 0);
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "loose");
+	T_EQ_STR(dd_load("only.txt"), "<missing>");
 
 	/* the home directory */
 	dd_start(NULL);
@@ -713,6 +716,7 @@ loose_child(void *arg)
 	FS_ChooseGameData(dd_opened, dd_ask);
 	T_EQ_INT(dd_asked, 0);
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "loose");
+	T_EQ_STR(dd_load("only.txt"), "<missing>");
 }
 
 TEST(datadir_loose_files_need_no_pak)
