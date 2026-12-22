@@ -500,6 +500,7 @@ defer_child(void *arg)
 	Cbuf_CopyToDefer();
 	Cbuf_InsertFromDefer();
 	T_EQ_INT(cmd_text.cursize, cmd_text.maxsize);
+	T_EQ_STR(defer_text_buf, "");
 	ln_run();
 	T_EQ_STR(ran, "S[t_cl first]S[t_cl last]");
 	T_EQ_INT(ln_refusals(), 0);
@@ -514,6 +515,7 @@ defer_child(void *arg)
 		t_console_reset();
 		ran[0] = '\0';
 		Cbuf_InsertFromDefer();
+		T_EQ_STR(defer_text_buf, "");
 		ln_run();
 		T_EQ_STR(ran, over > 0 ? "P[t_cl new]" :
 			"S[t_cl first]P[t_cl old]S[t_cl last]P[t_cl new]");
