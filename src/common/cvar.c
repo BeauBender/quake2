@@ -1089,9 +1089,10 @@ Cvar_SetByServer(const char *var_name, const char *value)
 
 /*
  * Cvar_Set for a value that the engine read out of a cvar, kept, and now
- * writes back, whatever line runs then. by_server is what Cvar_ServerWrote
- * said of the cvar when it was read: a server's value stays a server's, also
- * if the player's line has cleared the mark since (FIX454).
+ * writes back. by_server is what Cvar_ServerWrote said of the cvar when it
+ * was read, and alone says whose the value is now, whatever line runs and
+ * whoever has written the cvar since (FIX454). As with a line, a write that
+ * changes nothing changes no owner.
  */
 void
 Cvar_SetBack(const char *var_name, const char *value, qboolean by_server)
@@ -1102,7 +1103,9 @@ Cvar_SetBack(const char *var_name, const char *value, qboolean by_server)
 	}
 	else
 	{
+		cvar_writer = WRITER_PLAYER;
 		Cvar_Set(var_name, value);
+		cvar_writer = WRITER_LINE; /* a refused write noted no writer */
 	}
 }
 

@@ -131,8 +131,8 @@ M_NameFitsCommand(const char *name)
 /*
  * A field that shows a cvar's text and writes it back later: when the menu
  * closes, by whatever line or message, or when it starts a game. The text
- * that a server wrote stays the server's then, whoever has written the cvar
- * while the menu was open (FIX454).
+ * that a server wrote stays the server's then, and the player's the player's,
+ * whoever has written the cvar while the menu was open (FIX454).
  */
 static void
 M_FieldFromCvar(menufield_s *f, const char *var_name, int len, int vislen)
