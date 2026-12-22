@@ -1975,6 +1975,61 @@ test_keypreset_server_text(void)
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
+/* FIX467: "presets & defaults" opens its page on the first row, wherever the page was left */
+static void
+test_keypreset_first_row(void)
+{
+	int left, i;
+
+	Key_FreeBindings();
+
+	for (left = 1; left < 4; left++)
+	{
+		M_ForceMenuOff();
+		M_Menu_Options_f();
+
+		for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+		{
+		}
+
+		kp_choose(i, 0);
+
+		/* back from a preset's list, the page stays on that preset */
+		kp_choose(KEYPRESET_CLASSIC, 0);
+		M_Keydown(K_ESCAPE);
+		CHECK(s_keypresets_menu.cursor == KEYPRESET_CLASSIC);
+
+		/* left on a later row; then another page of the controls menu */
+		s_keypresets_menu.cursor = left;
+		M_Keydown(K_ESCAPE);
+
+		for (i = 0; s_options_menu.items[i] != &s_options_customize_options_action; i++)
+		{
+		}
+
+		kp_choose(i, 0);
+		M_Keydown(K_ESCAPE);
+
+		for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+		{
+		}
+
+		kp_choose(i, 0);
+		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == 0);
+
+		/* and after every menu closed at once: a map change, a disconnect */
+		s_keypresets_menu.cursor = left;
+		M_ForceMenuOff();
+		M_Menu_Options_f();
+		kp_choose(i, 0);
+		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == 0);
+	}
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
 /* FIX435: a map's or a mod's name goes into a command as it is, or not at all: then the menu stays, with a popup */
 static void
 test_names_in_commands(void)
@@ -3070,6 +3125,7 @@ main(void)
 	test_keypreset_room();
 	test_keypreset_restart();
 	test_keypreset_server_text();
+	test_keypreset_first_row();
 	test_names_in_commands();
 	test_turn_with_a_menu_open();
 	test_places_of_the_items();
