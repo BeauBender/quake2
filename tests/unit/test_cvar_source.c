@@ -616,7 +616,9 @@ TEST(cvar_latched_live_value_keeps_its_owner)
 	player_line("vstr t_cs_live\n$t_cs_live\n");
 	T_EQ_INT(probe_allowed, 2);
 
-	/* a server that writes over the player's waiting value owns it */
+	/* a server that writes over the player's waiting value owns it, also
+	   with the live one, where that is its own; the player's live one stays
+	   the player's */
 	Com_SetServerState(ss_dead);
 	server_line("set t_cs_live A\n");
 	Com_SetServerState(ss_cinematic);
@@ -625,6 +627,19 @@ TEST(cvar_latched_live_value_keeps_its_owner)
 	Cvar_GetLatchedVars();
 	T_EQ_STR(Cvar_VariableString("t_cs_live"), "C");
 	T_CHECK(Cvar_ServerWrote("t_cs_live"));
+	player_line("set t_cs_live B\n");
+	server_line("set t_cs_live C\n");
+	Cvar_GetLatchedVars();
+	T_EQ_STR(Cvar_VariableString("t_cs_live"), "C");
+	T_CHECK(Cvar_ServerWrote("t_cs_live"));
+	player_line("set t_cs_live B\n");
+	Cvar_GetLatchedVars();
+	player_line("set t_cs_live A\n");
+	server_line("set t_cs_live B\n");
+	T_CHECK(!Cvar_ServerWrote("t_cs_live"));
+	Cvar_GetLatchedVars();
+	T_EQ_STR(Cvar_VariableString("t_cs_live"), "B");
+	T_CHECK(!Cvar_ServerWrote("t_cs_live"));
 	cs_teardown();
 }
 
@@ -778,6 +793,17 @@ TEST(cvar_set_back_keeps_the_owner)
 			T_CHECK(Cvar_ServerWrote("t_cs_next"));
 		}
 	}
+
+	/* also where the cvar refused it, whosever the text was */
+	Cvar_Get("t_cs_info", "1", CVAR_SERVERINFO);
+	Cvar_SetBack("t_cs_info", "a;b", false);
+	server_line("set t_cs_next 4\n");
+	T_CHECK(Cvar_ServerWrote("t_cs_next"));
+	Cvar_SetBack("t_cs_info", "a;b", true);
+	player_line("set t_cs_next 5\n");
+	T_CHECK(!Cvar_ServerWrote("t_cs_next"));
+	T_EQ_STR(Cvar_VariableString("t_cs_info"), "1");
+	Cvar_FullSet("t_cs_info", "", 0); /* out of the server info again */
 
 	Cmd_RemoveCommand("t_cs_setback");
 	cs_teardown();
