@@ -24,6 +24,10 @@
 #include "../../src/client/header/client.h"
 #include "../../src/client/header/upscale.h"
 #include "../../src/client/header/md5import.h"
+/* both headers name a client_state_t, of which this file uses client.h's */
+#define client_state_t sv_client_state_t
+#include "../../src/server/header/server.h"
+#undef client_state_t
 
 extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
 extern char defer_text_buf[];   /* src/common/cmdparser.c */
@@ -718,4 +722,368 @@ TEST(cmd_playeronly_kept_cvar_player_can_set)
 		T_EQ_STR(var->string, po_kept[i].def);
 		T_CHECK(!strstr(t_console(), "may not be set"));
 	}
+}
+
+/*
+ * FIX435: in a game the client program hosts, text run by rcon counts as
+ * a server's in every place that asks, whoever sent it and by whatever
+ * command, and so does what it queues. A dedicated server's rcon is its
+ * administrator's, as it was. The source is chosen once, where the
+ * command is run (SVC_RemoteCommand, src/server/sv_conless.c). Every case
+ * is a child: it changes `dedicated`, which the suite runs with.
+ */
+extern cvar_t *rcon_client_password; /* src/client/cl_main.c */
+extern int cmd_wait;                 /* src/common/cmdparser.c */
+void CL_Rcon_f(void);                /* src/client/cl_network.c */
+void CL_Packet_f(void);
+void SV_ConnectionlessPacket(void);  /* src/server/sv_conless.c */
+
+#define PO_RCON "t_word"
+
+/* A client in its own running game, over the loopback. */
+static void
+po_host(int is_dedicated)
+{
+	netadr_t from;
+	static byte buf[MAX_MSGLEN];
+
+	po_setup();
+	Cvar_FullSet("ip", "127.0.0.1", 0); /* rcon and packet open sockets */
+	stub_client_connect();
+	SZ_Init(&net_message, buf, sizeof(buf));
+
+	while (NET_GetPacket(NS_SERVER, &from, &net_message) ||
+		NET_GetPacket(NS_CLIENT, &from, &net_message))
+	{
+		SZ_Clear(&net_message);
+	}
+
+	memset(&cls.netchan.remote_address, 0, sizeof(cls.netchan.remote_address));
+	cls.netchan.remote_address.type = NA_LOOPBACK;
+	cls.state = ca_active;
+	svs.clients = Z_Malloc(sizeof(client_t) * (int)Cvar_VariableValue("maxclients"));
+	svs.initialized = true;
+	sv.time = 1000;
+	dedicated->value = is_dedicated;
+
+	rcon_client_password = Cvar_Get("rcon_password", "", 0);
+	Cvar_Set("rcon_password", PO_RCON);
+	Cvar_Get("gl3_libgl", "", CVAR_ARCHIVE);
+	Cvar_Set("gl3_libgl", "");
+	Cvar_FullSet("t_po_arch", "1", CVAR_ARCHIVE);
+	Cmd_AddCommand("rcon", CL_Rcon_f);
+	Cmd_AddCommand("packet", CL_Packet_f);
+	Cmd_AddCommand("bind", T_PoBind_f);
+}
+
+/* One rcon command from the given kind of address, as SV_ReadPackets
+   hands it on. */
+static void
+po_rcon_from(netadrtype_t type, const char *command)
+{
+	static byte buf[MAX_MSGLEN];
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteLong(&net_message, -1);
+	SZ_Print(&net_message, "rcon " PO_RCON " ");
+	SZ_Print(&net_message, command);
+	memset(&net_from, 0, sizeof(net_from));
+	net_from.type = type;
+	net_from.ip[0] = 192; /* 192.0.2.1, for documentation */
+	net_from.ip[2] = 2;
+	net_from.ip[3] = 1;
+	SV_ConnectionlessPacket();
+	t_console_rearm();
+}
+
+static void
+po_rcon(const char *command)
+{
+	po_rcon_from(NA_LOOPBACK, command);
+}
+
+/* The two lines sent before this arrived: an ordinary cvar took its value
+   and is the server's, the player-only one did not change. */
+static void
+po_rcon_check(void)
+{
+	T_EQ_STR(Cvar_VariableString("t_po_arch"), "7");
+	T_CHECK(Cvar_ServerWrote("t_po_arch"));
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "");
+	T_CHECK(!Cbuf_ExecutingServerText());
+}
+
+/* from a key: arg is who wrote its binding and the password */
+static void
+po_rcon_key_child(void *arg)
+{
+	void (*run)(const char *) = arg ? run_server : run_player;
+
+	po_host(0);
+
+	if (arg)
+	{
+		run("set rcon_password t_other\n");
+	}
+
+	run("bind p \"rcon set gl3_libgl 7\"\n");
+	run("bind q \"rcon set t_po_arch 7\"\n");
+	Key_AddBindingText('p', keybindings['p']);
+	Key_AddBindingText('p', "\n");
+	Key_AddBindingText('q', keybindings['q']);
+	Key_AddBindingText('q', "\n");
+	Cbuf_Execute();
+	SV_Frame(0);
+	po_rcon_check();
+}
+
+TEST(cmd_playeronly_rcon_server_key)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(po_rcon_key_child, "", out, sizeof(out)), 0);
+}
+
+TEST(cmd_playeronly_rcon_player_key)
+{
+	po_child(po_rcon_key_child);
+}
+
+static void
+po_rcon_peer_child(void *arg)
+{
+	(void)arg;
+	po_host(0);
+	po_rcon_from(NA_IP, "set gl3_libgl 7");
+	po_rcon_from(NA_IP, "set t_po_arch 7");
+	po_rcon_check();
+}
+
+TEST(cmd_playeronly_rcon_peer)
+{
+	po_child(po_rcon_peer_child);
+}
+
+static void
+po_rcon_packet_child(void *arg)
+{
+	(void)arg;
+	po_host(0);
+	run_player("packet localhost \"rcon " PO_RCON " set gl3_libgl 7\"\n");
+	run_player("packet localhost \"rcon " PO_RCON " set t_po_arch 7\"\n");
+	SV_Frame(0);
+	po_rcon_check();
+}
+
+TEST(cmd_playeronly_rcon_packet_command)
+{
+	po_child(po_rcon_packet_child);
+}
+
+/* Every entry of the baseline, which tests/check-player-only-commands.sh
+   holds equal to src/: no command or subcommand runs, no cvar changes, and
+   the sender is told. The commands are stand-ins, registered by name. */
+static void
+po_rcon_registry_child(void *arg)
+{
+	char buf[256], kind[64], name[64], arg1[64];
+	static byte replybuf[MAX_MSGLEN];
+	sizebuf_t reply;
+	netadr_t from;
+	FILE *f;
+	int n, entries = 0;
+
+	(void)arg;
+	po_host(0);
+	f = fopen("tests/baselines/player-only-commands.txt", "r");
+	T_CHECK(f != NULL);
+
+	while (f && fgets(buf, sizeof(buf), f))
+	{
+		arg1[0] = 0;
+		n = sscanf(buf, "%63s %63s %63s", kind, name, arg1);
+
+		if (n < 2 || (strcmp(kind, "command") && strcmp(kind, "subcommand") &&
+			strcmp(kind, "cvar")))
+		{
+			continue;
+		}
+
+		entries++;
+		stand_runs = 0;
+		SZ_Init(&reply, replybuf, sizeof(replybuf));
+
+		if (!strcmp(kind, "cvar"))
+		{
+			Cvar_Set(name, "t_before");
+			po_rcon(va("set %s 7", name));
+			T_EQ_STR(Cvar_VariableString(name), "t_before");
+			Q_strlcpy(buf, "may not be set by the server", sizeof(buf));
+		}
+		else
+		{
+			Cmd_RemoveCommand(name);
+			Q_strlcpy(buf, "t_refused", sizeof(buf));
+
+			if (n == 2)
+			{
+				Cmd_AddPlayerCommand(name, T_Stand_f, "t_refused\n");
+			}
+			else
+			{
+				Cmd_AddCommand(name, T_Stand_f);
+				Cmd_AddPlayerSubcommand(name, arg1, "t_refused\n");
+			}
+
+			po_rcon(va("%s %s", name, arg1));
+			T_EQ_INT(stand_runs, 0);
+		}
+
+		T_CHECK(NET_GetPacket(NS_CLIENT, &from, &reply));
+		T_CHECK(strstr((char *)replybuf + 4, buf) != NULL);
+	}
+
+	T_CHECK(entries >= PO_BEFORE_N);
+}
+
+TEST(cmd_playeronly_rcon_registry)
+{
+	po_child(po_rcon_registry_child);
+}
+
+/* Text of the player's own that the command queues, in this frame and,
+   behind a wait, in a later one. */
+static void
+po_rcon_queued_child(void *arg)
+{
+	(void)arg;
+	po_host(0);
+	t_write_file("data/baseq2/t_po.cfg", "t_po\nt_plain\n", 13);
+	run_player("alias t_pol \"t_po;t_plain;wait;t_po;t_plain\"\n");
+	run_player("set t_povs \"t_po;t_plain\"\n");
+
+	po_rcon("exec t_po.cfg");
+	po_rcon("vstr t_povs");
+	Cbuf_Execute();
+	T_EQ_INT(plain_runs, 2);
+
+	po_rcon("t_pol");
+	Cbuf_Execute();
+	T_EQ_INT(plain_runs, 3);
+	T_CHECK(cmd_text.cursize > 0);
+	cmd_wait = Sys_Milliseconds() - 17;
+	Cbuf_Execute();
+	T_EQ_INT(plain_runs, 4);
+	T_EQ_INT(cmd_text.cursize, 0);
+	T_EQ_INT(po_runs, 0);
+
+	/* the same alias from the player */
+	run_player("t_pol\n");
+	T_EQ_INT(po_runs, 1);
+}
+
+TEST(cmd_playeronly_rcon_queued)
+{
+	po_child(po_rcon_queued_child);
+}
+
+/* What rcon wrote is not the player's: not saved, and an alias it defined
+   does not run a player-only command for the player. */
+static void
+po_rcon_marks_child(void *arg)
+{
+	static char text[65536];
+	char path[MAX_OSPATH];
+	FILE *f;
+
+	(void)arg;
+	po_host(0);
+	Com_sprintf(path, sizeof(path), "%s/t_po_out.cfg", FS_Gamedir());
+	po_rcon("set t_po_arch 7");
+	po_rcon("bind q t_po");
+	po_rcon("alias t_poal t_po");
+
+	T_CHECK(Key_BindingIsServer('q'));
+	run_player("t_poal\n");
+	T_EQ_INT(po_runs, 0);
+
+	Cvar_WriteVariables(path);
+	f = Q_fopen(path, "a");
+	T_CHECK(f != NULL);
+	Key_WriteBindingLines(f);
+	fclose(f);
+	f = Q_fopen(path, "r");
+	T_CHECK(f != NULL);
+	text[fread(text, 1, sizeof(text) - 1, f)] = 0;
+	fclose(f);
+	T_CHECK(strstr(text, "set ") != NULL);
+	T_CHECK(strstr(text, "t_po") == NULL);
+
+	/* the player's own value is the player's again */
+	run_player("set t_po_arch 8\n");
+	T_CHECK(!Cvar_ServerWrote("t_po_arch"));
+}
+
+TEST(cmd_playeronly_rcon_marks)
+{
+	po_child(po_rcon_marks_child);
+}
+
+static void
+T_PoError_f(void)
+{
+	T_CHECK(Cbuf_ExecutingServerText());
+	Com_Error(ERR_DROP, "t_po_error");
+}
+
+/* The next line is the player's, after a command that returned and after
+   one that ended in an error. */
+static void
+po_rcon_ends_child(void *arg)
+{
+	(void)arg;
+	po_host(0);
+	Cmd_AddCommand("t_po_error", T_PoError_f);
+
+	po_rcon("t_po");
+	T_EQ_INT(po_runs, 0);
+	run_player("t_po\nset gl3_libgl 8\n");
+	T_EQ_INT(po_runs, 1);
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "8");
+
+	T_EXPECT_DROP(po_rcon("t_po_error"));
+	t_console_rearm();
+	T_CHECK(!Cbuf_ExecutingServerText());
+	run_player("t_po\nset gl3_libgl 9\n");
+	T_EQ_INT(po_runs, 2);
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "9");
+	T_CHECK(!Cvar_ServerWrote("gl3_libgl"));
+}
+
+TEST(cmd_playeronly_rcon_ends_with_the_command)
+{
+	po_child(po_rcon_ends_child);
+}
+
+/* q2ded, and the client program with `dedicated 1`: rcon as it was */
+static void
+po_rcon_dedicated_child(void *arg)
+{
+	(void)arg;
+	po_host(1);
+	run_player("alias t_pol \"t_po\"\n");
+	po_rcon("t_po");
+	po_rcon("t_pos deny");
+	po_rcon_from(NA_IP, "set gl3_libgl 7");
+	po_rcon("t_pol");
+	Cbuf_Execute();
+	T_EQ_INT(po_runs, 2);
+	T_EQ_INT(pos_runs, 1);
+	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
+	T_CHECK(!Cvar_ServerWrote("gl3_libgl"));
+}
+
+TEST(cmd_playeronly_rcon_dedicated)
+{
+	po_child(po_rcon_dedicated_child);
 }
