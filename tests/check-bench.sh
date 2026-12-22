@@ -4272,8 +4272,8 @@ t_drift_waits() {
 	start env BENCH_LOCK_WAIT=120 BENCH_NULL_VALUES=10,12,11 sh "$R/bench.sh" drift null-sleep "$cA" > "${E:?}/out" 2> "${E:?}/err"
 	_w=$BG
 	# The drift's own end stops the wait: a drift that never waits says nothing.
-	_n=0
-	while ! wait_said 1 "${E:?}/err" && ! wait_gone 0 "$_w" && [ "$_n" -lt 60 ]; do _n=$((_n + 1)); done
+	_dw=0 # not _n: wait_said and wait_gone set it
+	while ! wait_said 1 "${E:?}/err" && ! wait_gone 0 "$_w" && [ "$_dw" -lt 60 ]; do _dw=$((_dw + 1)); done
 	_wl=no
 	grep -q '^bench: waiting for the lock (needs timing) held by holderT ' "${E:?}/err" && _wl=yes
 	: > "${E:?}/release"

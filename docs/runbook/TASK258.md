@@ -738,7 +738,7 @@ Every place in `scripts/bench/` and in the scripts that call `bench.sh` that rea
 | Call site | Means | Decision |
 |---|---|---|
 | `bench_lock_covers` (`need_lock`'s probe) | the caller holds a lock that holds `<needs>` | the predicate; an older hold returns 0 without the grant, a grant hold asks the grant (changed, B1) |
-| `bench_lock_covers` when the grant was killed and its lock shell lives (FIX301) | the hold's `h.<token>` file is left, unlocked | the first probe asks the grant, which removes the file, and returns 1 (`need_lock`'s `lock run` then passes straight through, taking no grant); after it the older arm returns 0, since `<state>/lock` still names the token and a live holder; exclusion holds through that directory (an outsider waits) |
+| `bench_lock_covers` when the grant was killed and its lock shell lives (FIX301) | the hold's `h.<token>` file is left, unlocked | the first probe asks the grant, which removes the file, and returns 1 (`need_lock`'s `lock run` then passes straight through, taking no grant); after it the older arm returns 0, since `<state>/lock` still names the token and a live holder; exclusion holds through that directory (an outsider waits); when another call has asked the grant since the kill, that grant removed the file, so the first probe returns 0 too |
 | `bench_lock_record`, its branch after `BENCH_LOCK_OWNED` | the caller holds a lock its records can keep | the predicate (changed, I1) |
 | `bench_lock_record`, `[ -n "${BENCH_LOCK_TOKEN:-}" ] \|\| return 0` | a token to resolve the state directory for | kept: no token, no lock, nothing to record |
 | `bench_lock_record`, `BENCH_LOCK_OWNED = 1` | this process is the lock shell | kept: its own hold, `BENCH_LOCK_MINE` |
