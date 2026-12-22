@@ -547,9 +547,10 @@ TEST(cvar_fix168_file_omits_marked_until_player_writes)
 TEST(cvar_rvsec_engine_then_server_newline_not_written)
 {
 	char path[MAX_OSPATH];
+	cvar_t *v;
 
 	cs_setup();
-	Cvar_Get("t_rvs_g", "", CVAR_LATCH | CVAR_SERVERINFO);
+	v = Cvar_Get("t_rvs_g", "", CVAR_LATCH | CVAR_SERVERINFO);
 	Com_SetServerState(ss_dead);
 	Cvar_Set("t_rvs_g", "x\nt_cs_probe\nx"); /* outside a line, as CL_ParseServerData does */
 	Com_SetServerState(ss_cinematic);
@@ -566,6 +567,7 @@ TEST(cvar_rvsec_engine_then_server_newline_not_written)
 	player_line("exec config_rvs.cfg\n");
 	T_EQ_INT(probe_allowed, 0);
 	T_EQ_INT(cs_runs(), 0);
+	v->flags = CVAR_LATCH;  /* later tests print the serverinfo */
 	cs_teardown();
 }
 

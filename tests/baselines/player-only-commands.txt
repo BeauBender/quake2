@@ -28,9 +28,15 @@ cvar nextdemo
 cvar nextserver
 cvar vid_preset_saved
 cvar s_sdldriver
+cvar gl3_libgl
+cvar logfile
+cvar log_stats
 reader src/client/cl_keyboard.c Key_PadAutoBind 1
 reader src/client/cl_keyboard.c Key_PadAutoBindPending 1
 reader src/client/cl_upscale_cmd.c CL_UpscaleTextures_f 1
+reader src/client/input/keypreset.c KeyPreset_Apply 1
+reader src/client/input/keypreset.c KeyPreset_Plan 1
+reader src/client/input/keypreset.c KeyPreset_Undo 1
 reader src/client/keybind.c Key_PadDefaultsFill 1
 reader src/client/keybind.c Key_SetBinding 1
 reader src/common/cmdparser.c Cmd_Alias_f 1

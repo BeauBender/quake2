@@ -170,6 +170,27 @@ original clients (Vanilla Quake II) commands are still in place.
   to set a "panic button". E.g. the following will select your best
   shotgun: `prefweap weapon_supershotgun weapon_shotgun`.
 
+* **rcon <command>**: Runs a command on a server: the one the client is
+  connected to, or without a connection the one `rcon_address` names.
+  The server takes it when `rcon_password` is the same on both sides and
+  not empty, and sends the output back. On a dedicated server (`q2ded`,
+  or the client program with `dedicated 1`) the command runs as if typed
+  at its console. In a game that a player hosts from the client it counts
+  as a server's text, whoever sent it, the host included. There `rcon`
+  cannot run `import_md5`, `setenv`, `upscale_textures`,
+  `upscale_cancel` or, in a test build, `in_probe script`, nor set
+  `gl3_libgl`, `logfile`, `log_stats`, `s_sdldriver`, `vid_preset_saved`,
+  `nextserver` or `nextdemo` (so of `map <a>+<b>` only the first level is
+  kept): the sender gets the refusal. Other cvars, bindings and aliases
+  it sets hold for the session and are not saved in `config.cfg` (a
+  savegame keeps the rules of its game, such as `skill`, whoever set
+  them): a cvar it changed is left out until the host types another value
+  at the console (a change in a menu is not enough), and a key keeps the
+  host's own binding there. Commands it leaves waiting are dropped when
+  the host's client disconnects, and at every `map` or `load`: what
+  follows one in an alias, a `vstr` or an `exec` file does not run, so
+  set the rules first. The host's console has none of these limits.
+
 * **screenshot <tga>**: Writes the current frame to `scrnshot/q2_NNNN.tga`
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is
   optional and, if given, must be `tga`.
