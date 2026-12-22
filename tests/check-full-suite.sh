@@ -407,10 +407,14 @@ if [ "$fails" -eq 0 ]; then
 	mutant same tree-differs '[ "$rtree" = "$1" ]' true
 	mutant same run-failed ' and .conclusion == "success")' ')'
 	mutant same fork '.head_repository.full_name == .repository.full_name' true
-	mutant same job-twice '			[ "$(printf '"'%s\\n'"' "$jobs" | grep -c "$tab$job\$")" -ne 1 ]; then' '			false; then'
+	mutant same run-again ' and .conclusion == "success")' ' and .conclusion == "success" and .run_attempt == 1)'
+	mutant same job-left-out '${tab}success${tab}' '${tab}[a-z]*${tab}'
+	mutant same job-twice '"$tab$job\$")' '"$tab$job\$" | head -n 1)'
+	mutant same no-run-named '^([0-9]+)$' '^([0-9]*)$'
+	mutant same two-runs-named '"^([0-9]+)' '"([0-9]+)'
 	mutant same other-base '[ "$base" = "$branch" ] && ' ''
 	mutant same other-pull-branch ' && [ "$pref" = "$2" ]' ''
-	mutant same other-pull-head ' && [ "$psha" = "$3" ]' ''
+	mutant same other-pull-head '[ "$psha" = "$3" ] || [ "$number" = "$5" ]' true
 	mutant same opened-same '[[ $4 > $opened ]]' ''
 	mutant same bad-time '[[ "$4 $opened" =~ $times_re ]]' true
 	mutant same bad-lane ' && is_ref "$2" ||' ' ||'
@@ -429,6 +433,26 @@ if [ "$fails" -eq 0 ]; then
 	mutant same before-going-again '"push $branch $before "*" null 1")' '"push $branch $before "*" null "*)'
 	mutant same before-twice-going '!= *$'"'\\n'"'* ]]' '!= *"success "*$'"'\\n'"'* ]]'
 	mutant same second-before-failed '	at=$before now=$was' '	break'
+	mutant same relied 'only=$suite of=$number' 'only=$suite'
+	mutant same relied-twice '[ "$id" = "${only:-$id}" ]' true
+	mutant same relied-failed '[ "$suite" != "$id" ]' false
+	mutant same relied-loop '[ "$suite" != "$id" ]' '[ "$suite" != "$id" ] && [ -z "$only" ]'
+	mutant same relied-other-pull '[ "$number" = "$5" ]' '[ -n "$only" ]'
+	mutant same relied-old-head '[ "$number" = "$5" ]' '[ "$number" = 5 ]'
+	mutant same relied-base '[ "${base% *}" != "$2" ]' '[ -z "$only" ] && [ "${base% *}" != "$2" ]'
+	mutant same pull '[ "$psha" = "$3" ] || [ "$number" = "$5" ]' '[ "$psha" = "$3" ]'
+	mutant same pull-again 'only=$suite of=$number' 'ran=" $id"; return 0'
+	mutant same pull-from-other '[ "$psha" = "$3" ] || ' ''
+	mutant same pull-from-other-moved '[ "$number" = "$5" ]' '[ "$5" != none ]'
+	mutant same pull-tree-differs '[ "$rtree" = "$1" ]' true
+	mutant same pull-selection-differs '[ "${base% *}" != "$2" ]' '[ "$pull" = none ] && [ "${base% *}" != "$2" ]'
+	mutant same pull-workflow-differs '[ "${got% *}" != "$1" ]' false
+	mutant same pull-run-failed ' and .conclusion == "success")' ')'
+	mutant same pull-run-cancelled ' and .conclusion == "success")' ' and .conclusion != "failure")'
+	mutant same pull-run-going ' and .status == "completed"' ''
+	mutant same pull-fork '.head_repository.full_name == .repository.full_name' true
+	mutant same pull-job-left-out '${tab}success${tab}' '${tab}[a-z]*${tab}'
+	mutant same pull-gone-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 	mutant same text-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 fi
 [ "$fails" -eq 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
