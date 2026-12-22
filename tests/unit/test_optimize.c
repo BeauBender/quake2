@@ -722,6 +722,27 @@ TEST(optimize_vid_restart_fails)
 	Restore();
 }
 
+/* a restart before the run's first counted frame (the menu's pages restart the renderer as they close, TASK335) is
+   none of its frames; the old renderer has drawn the loading plaque by then. Between two plays it still fails. */
+TEST(optimize_restart_before_the_first_frame)
+{
+	Fresh();
+	Cvar_Get("metal_presented", "0", 0);
+	Cmd_ExecuteString("optimize run");
+	Cvar_Set("metal_presented", "4000");   /* the loading plaque's frame, by the old renderer */
+	Optimize_TickAt(now_us);
+	Cvar_Set("metal_presented", "1");      /* the new one's first */
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 1);
+	Demo(100);
+	T_EQ_INT(Optimize_Running(), 1);
+	Cvar_Set("metal_presented", "0");      /* the play of your settings, before its first frame */
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("the renderer changed");
+	Restore();
+}
+
 /* the demo removed between trials: the next play is refused and the run fails */
 TEST(optimize_demo_removed_between_trials)
 {

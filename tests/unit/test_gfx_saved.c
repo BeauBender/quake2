@@ -409,6 +409,7 @@ static void
 gs_frame(void)
 {
 	Cbuf_Execute();
+	Optimize_Tick();
 	for (int i = 0; gs_asked && i < 5; i++)
 	{
 		gs_asked = false;
@@ -1044,4 +1045,68 @@ TEST(vidapply_apply_is_for_the_screen_alone)
 	}
 	T_EQ_INT(VidRules_Applies(NULL, "metal"), VIDAPPLY_NOW);
 	T_EQ_INT(VidRules_Applies("r_msaa_samples", "mylib"), VIDAPPLY_LEAVE);
+}
+
+/* the optimizer's run, from its page and from "fit to this Mac": the pages close with a change that restarts the
+   renderer in the frame the run begins in. As in CL_Frame, the loading plaque's frame is the old renderer's. */
+static int gs_plays;
+
+static void
+gs_play(const char *demo)
+{
+	gs_plays++;
+	Cvar_Set("metal_presented", "4000");
+}
+
+static int
+gs_there(const char *demo)
+{
+	return 1;
+}
+
+TEST(vidapply_an_optimizer_run_outlives_the_restart)
+{
+	for (int fit = 0; fit < 2; fit++)
+	{
+		for (int change = 0; change < 2; change++)
+		{
+			const char *last = fit ? "fit to this Mac" : "run";
+
+			gs_open("metal");
+			gs_leave();
+			Optimize_Init();
+			Optimize_SetHooks(gs_play, gs_there);
+			RTPreset_SetDir(t_tmpdir());
+			for (int i = 0; fit && i < VidRules_GfxNum(); i++)
+			{
+				const char *v = VidRules_GfxValue(VIDGFX_PERFORMANCE, i, 1);
+
+				Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
+			}
+			M_Menu_Video_f();
+			if (change)
+			{
+				gs_step("brightness", 1);
+			}
+			if (!fit)
+			{
+				gs_item("ray tracing...", true);
+			}
+			gs_item(fit ? "preset actions..." : "optimizer...", true);
+			gs_item(last, true);
+			gs_item(fit ? last : "run: ends the game", true);
+			gs_close(&s_opengl_menu);
+			gs_plays = 0;
+			gs_frame();
+			T_EQ_INT(gs_plays, 1);
+			T_EQ_INT(gs_restarts, change);
+			Cvar_Set("metal_presented", change ? "1" : "4001");	/* the frame after */
+			gs_frame();
+			T_EQ_INT(Optimize_Running(), 1);
+			Cmd_ExecuteString("optimize cancel");
+		}
+	}
+	Optimize_SetHooks(NULL, NULL);
+	RTPreset_SetDir(NULL);
+	gs_teardown();
 }
