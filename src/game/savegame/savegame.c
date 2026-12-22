@@ -967,6 +967,9 @@ SanitizeClientStruct(FILE *f, gclient_t *cl)
 	G_BoundView(&cl->ps);
 	G_BoundAngles(cl->kick_angles, &cl->next_drown_time - cl->kick_angles);
 
+	/* the four timers, in frames: up to 155 days in one level */
+	G_BoundNumbers(&cl->quad_framenum, 4, 1 << 27);
+
 	ValidateSelectedItem(cl);
 	cl->ammo_index = GetWeaponAmmoIndex(cl->pers.weapon);
 	cl->flood_whenhead = 0;

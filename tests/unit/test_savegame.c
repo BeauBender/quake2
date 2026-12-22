@@ -633,6 +633,7 @@ TEST(savegame_values_that_do_not_fit)
 		CLIENT(kick_angles, bad[i]);
 		CLIENT(v_angle, bad[i]);
 		CLIENT(bobtime, bad[i]);
+		CLIENT(enviro_framenum, bad[i]);
 	}
 #undef CLIENT
 
@@ -756,6 +757,8 @@ TEST(map_values_that_do_not_fit)
 		"out of range");
 	t472_map("the start", "{\n\"classname\" \"info_player_start\"\n\"origin\" \"1e30 0 32\"\n}\n",
 		"out of range");
+	t472_map("a volume", "{\n\"classname\" \"target_speaker\"\n\"noise\" \"a\"\n\"volume\" \"nan\"\n"
+		"\"attenuation\" \"nan\"\n\"targetname\" \"a\"\n}\n" T472_FIRE("a", "1"), NULL);
 	t472_map("a speed", "{\n\"classname\" \"func_rotating\"\n\"model\" \"*1\"\n\"speed\" \"1e30\"\n"
 		"\"spawnflags\" \"1\"\n}\n", NULL);
 
