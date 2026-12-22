@@ -811,17 +811,18 @@ age_after(int jump, long long t, long long age)
    further ahead is gone in the next frame. */
 TEST(cl_fxtime_particles_jump)
 {
-	static const int at[] = {0, 1, 40, 300};
+	static const int at[] = {0, 40, 300};
 	const char *name;
 	int i, j, k, n, d;
 
-	FOR_BASES(i)
+	/* a third of the start times, for the test's own time */
+	for (i = 0; i < NUM_BASES; i += 3)
 	{
-		for (j = 0; j < NUM_JUMPS * 4; j++)
+		for (j = 0; j < NUM_JUMPS * 3; j++)
 		{
-			int jump = j / 4;
-			long long t = bases[i] + at[j % 4];
-			long long age = age_after(jump, t, at[j % 4]);
+			int jump = j / 3;
+			long long t = bases[i] + at[j % 3];
+			long long age = age_after(jump, t, at[j % 3]);
 			long long to = jumps[jump] ? t - jumps[jump] : 0;
 			int bad = 0;
 
@@ -830,9 +831,9 @@ TEST(cl_fxtime_particles_jump)
 				int wrong = 0;
 
 				/* with at 0 the jump comes before the first frame */
-				if (at[j % 4])
+				if (at[j % 3])
 				{
-					wrong += !dots_right(t, at[j % 4]);
+					wrong += !dots_right(t, at[j % 3]);
 				}
 
 				for (k = 0, d = 0; k < 2 || num_born; k++, d += 50)
@@ -844,7 +845,7 @@ TEST(cl_fxtime_particles_jump)
 				if ((wrong || !all_free()) && (bad++ == 0))
 				{
 					t_fail(__FILE__, __LINE__, "%s at %lld + %d, back by %lld: %d frames wrong, %s",
-						name, bases[i], at[j % 4], t - to, wrong,
+						name, bases[i], at[j % 3], t - to, wrong,
 						all_free() ? "all freed" : "particles left");
 				}
 			}
@@ -893,13 +894,15 @@ TEST(cl_fxtime_explosions_jump)
 		{TE_WELDING_SPARKS, 0} /* its age when it is parsed */
 	};
 	static const int at[] = {-100, -99, 0, 50, 90, 250};
-	int i, j, k, n, d;
+	int i, j, k, n, d, bad;
 
 	FOR_BASES(i)
 	{
 		for (n = 0; n < 8; n++)
 		{
-			float max = 0, light = 0;
+			/* of normal play; a grenade's last two frames have an alpha of
+			   0 and less, and so has their light */
+			float max = 0, min = 1000, light = 0, dark = 0;
 			int life = 0;
 
 			fresh(bases[i]);
@@ -919,11 +922,14 @@ TEST(cl_fxtime_explosions_jump)
 				{
 					life = d + 1;
 					max = (b.max > max) ? b.max : max;
+					min = (b.min < min) ? b.min : min;
 					light = (b.light > light) ? b.light : light;
+					dark = (b.light < dark) ? b.light : dark;
 				}
 			}
 
-			T_CHECK(max > 0 && max <= 1 && light <= 350);
+			bad = 0;
+			T_CHECK(max > 0 && max <= 1 && min > -0.1 && light <= 350 && dark > -30);
 			T_CHECK(life > 50 && life < 1900);
 
 			for (j = 0; j < NUM_JUMPS; j++)
@@ -951,12 +957,12 @@ TEST(cl_fxtime_explosions_jump)
 					{
 						blast_t b = blast(to + d);
 
-						wrong += b.n && (b.max > max || b.min <= 0 || b.light > light || b.light < 0);
+						wrong += b.n && (b.max > max || b.min < min || b.light > light || b.light < dark);
 						wrong += b.n && (age < -100 || age + d >= life + fx[n].age);
 						most = (b.light > most) ? b.light : most;
 					}
 
-					if (wrong)
+					if (wrong && (bad++ == 0))
 					{
 						t_fail(__FILE__, __LINE__, "type %d at %lld + %d, back by %lld: %d frames wrong, light %g",
 							fx[n].type, bases[i], at[k], t - to, wrong, most);

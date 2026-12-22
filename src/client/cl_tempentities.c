@@ -1608,6 +1608,7 @@ CL_AddExplosions(void)
 	explosion_t *ex;
 	float frac;
 	int f;
+	int age;
 
 	memset(&ent, 0, sizeof(ent));
 
@@ -1618,7 +1619,16 @@ CL_AddExplosions(void)
 			continue;
 		}
 
-		frac = CL_TimeDiff(cl.time, ex->start) / 100.0;
+		age = CL_EffectAge(cl.time, ex->start);
+
+		if (age < 0)
+		{
+			/* the time jumped back */
+			ex->type = ex_free;
+			continue;
+		}
+
+		frac = age / 100.0;
 		f = (int)floor(frac);
 
 		ent = &ex->ent;
@@ -1666,11 +1676,6 @@ CL_AddExplosions(void)
 				if (f < 10)
 				{
 					ent->skinnum = (f >> 1);
-
-					if (ent->skinnum < 0)
-					{
-						ent->skinnum = 0;
-					}
 				}
 				else
 				{
@@ -1716,11 +1721,6 @@ CL_AddExplosions(void)
 		}
 
 		VectorCopy(ent->origin, ent->oldorigin);
-
-		if (f < 0)
-		{
-			f = 0;
-		}
 
 		ent->frame = ex->baseframe + f + 1;
 		ent->oldframe = ex->baseframe + f;
