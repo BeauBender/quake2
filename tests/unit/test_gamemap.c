@@ -70,7 +70,7 @@ G_Spawn(void)
 	return &ent;
 }
 
-/* the line of player/hud.c's that ExitLevel depends on */
+/* the line of player/hud.c that ExitLevel depends on */
 void
 BeginIntermission(const edict_t *targ)
 {
@@ -156,8 +156,8 @@ TEST(gamemap_from_sv_maplist_adds_no_command)
 }
 
 /* The same in level.changemap, which a level .sav or the map key of a
-   target_changelevel gives, and there a line break too. Held already by
-   FIX160's rule. Mutant: the same; and the line break allowed. */
+   target_changelevel gives, and a line break there. Held already by
+   FIX160's rule. Mutants: the same; the line break allowed. */
 TEST(gamemap_from_changemap_adds_no_command)
 {
 	const t274_level_t l[] = {
