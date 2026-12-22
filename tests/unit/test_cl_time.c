@@ -588,8 +588,9 @@ old_drift(float timeofs)
    At 2^32 ms the server's time starts at 0 again, a jump: the sound is
    back within the 0.3 s window at once. At 44.1 kHz, where the old
    expression is defined, the two stay within 128 samples (2.9 ms) from
-   these start times; from others the rounding of its float reaches 287.
-   The 8 samples are the float of the sum that S_DriftBeginofs returns. */
+   these start times; from others the rounding of its float reaches a few
+   hundred. The 8 samples are the float of the sum that S_DriftBeginofs
+   returns. */
 TEST(cl_fxtime_sound_offset)
 {
 	static const int rates[] = {11025, 44100, 48000, 192000};
