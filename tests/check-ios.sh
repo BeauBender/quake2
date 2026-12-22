@@ -869,6 +869,7 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	refused "device: deploy-ok" "FAIL deploy-ok: its calls are not the expected ones" devcase deploy-ok
 	cp scripts/lib/ios-data.sh "${tmp:?}/dev/scripts/lib/ios-data.sh"
 	dev_refused deploy-skip-all "it exited" 'if skipped "$1"; then' 'if false; then'
+	dev_refused deploy-debug-env "its output does not hold" '*) app=$repo/$built ;;' '*) ;;'
 	dev_refused deploy-build-fails "it printed the identity" ' || hide "$IOS_BUNDLE_ID" '"'<bundle identifier>'" ''
 	dev_refused deploy-copy-fails "the data folder is not printed" "do hide \"\$v\" '<data>'; done" 'do :; done'
 	dev_refused deploy-data-spellings "a spelling of the data folder is printed" 'for v in "$data_p" "${data_p// /%20}" "$data"' 'for v in "$data"'

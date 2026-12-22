@@ -171,14 +171,12 @@ on_signal()
 }
 
 # shown <path>: the path as messages print it: relative to the repository
-# when it is in it, its last component otherwise (and when a ".." may lead
-# out of it)
+# when it is in it, its last component otherwise
 shown()
 {
 	local p=$1
 	while [ "$p" != "${p%/}" ]; do p=${p%/}; done
 	case $p in
-	*/../*) printf '%s\n' "${p##*/}" ;;
 	"$repo"/*) printf '%s\n' "${p#"$repo"/}" ;;
 	*) printf '%s\n' "${p##*/}" ;;
 	esac
@@ -486,6 +484,8 @@ EOF
 				-e '/^IOS_APP := /p' -e '/^ios: /,/mkdir/{s/^ios: .*/ios:/;p;}' "$repo/Makefile" &&
 			printf '\t%s\n' "cp -R ../person.app/. '\$(IOS_APP)'"
 	} > "$sroot/repo/Makefile" || die "cannot make the scratch Makefile"
+	# without a default for IOS_ROOT its rule would remove and write /Quake2.app
+	[ "$(grep -c -e '^IOS_ROOT := .' -e '^IOS_APP := .' -e '"===> APP ' "$sroot/repo/Makefile")" = 4 ] || die "selftest: FAIL: the Makefile's lines for the app's folder are not the ones cut out here"
 	# the scratch root as the script sees it (pwd -P); no message names it
 	sroot_p=$(cd "$sroot" && pwd -P) || die "cannot resolve the scratch root"
 
@@ -1277,7 +1277,7 @@ do_sign()
 do_install()
 {
 	[ -f "$app/embedded.mobileprovision" ] && [ -f "$app/_CodeSignature/CodeResources" ] \
-		|| die "$appn is not signed: scripts/ios-device.sh sign first"
+		|| die "$appn is not signed: scripts/ios-device.sh sign --app DIR first (DIR is that app)"
 	if ! bounded "$install_s" "${tmp:?}/install.out" xcrun devicectl device install app --device "$device" "$app"; then
 		forward "${tmp:?}/install.out"
 		die "devicectl device install app failed"
@@ -1426,7 +1426,10 @@ do_build()
 	/*) app=$built ;;
 	*) app=$repo/$built ;;
 	esac
+	# the physical path: messages and forward go by its spelling. cd's own error would name it whole.
+	app=$(cd -P "$app" 2>/dev/null && pwd -P) || die "the app that the build names is not there: nothing is signed"
 	appn=$(shown "$app")
+	case $appn in *"$IOS_BUNDLE_ID"*|*"${team:-$IOS_BUNDLE_ID}"*) appn=${app##*/} ;; esac
 	echo "ios-device: built $appn"
 }
 
