@@ -504,6 +504,7 @@ void CL_RequestNextDownload (void);
 void CL_StartPrecache (void);
 void CL_StopDownload (void);
 void CL_DownloadAnswered (void);
+void CL_DownloadConnected (void);
 void CL_DownloadSent (void);
 void CL_DownloadServerData (void);
 qboolean CL_DownloadSilent (void);

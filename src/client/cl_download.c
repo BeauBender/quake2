@@ -95,14 +95,29 @@ CL_DownloadSent(void)
 	}
 }
 
+static void
+CL_SendHeldRequest(void)
+{
+	if (cl.held_request[0])
+	{
+		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+		MSG_WriteString(&cls.netchan.message, cl.held_request);
+		cl.held_request[0] = '\0';
+	}
+}
+
 /*
- * The answer came, or none will, since the connection is a new one.
+ * The answer came, or none will. What was held for it is sent. A precache
+ * that waits for it goes on with CL_RequestNextDownload, which the caller
+ * calls when it is done with the answer.
  */
 void
 CL_DownloadAnswered(void)
 {
 	cls.downloadout = false;
 	cls.downloadqueued = false;
+	cl.download_old = false;
+	CL_SendHeldRequest();
 }
 
 /*
@@ -121,6 +136,21 @@ CL_StopDownload(void)
 
 	cls.downloadname[0] = '\0';
 	cls.downloadpercent = 0;
+}
+
+/*
+ * A new connection. What was asked for went with the one before, and so did
+ * the level that was on its way: svc_reconnect leaves cl as it was.
+ */
+void
+CL_DownloadConnected(void)
+{
+	precache_check = 0;
+	cl.precache_due = false;
+	cl.precache_waits = false;
+	cl.held_request[0] = '\0';
+	CL_StopDownload();
+	CL_DownloadAnswered();
 }
 
 qboolean
@@ -166,17 +196,6 @@ CL_HoldRequest(const char *request)
 	return true;
 }
 
-static void
-CL_SendHeldRequest(void)
-{
-	if (cl.held_request[0])
-	{
-		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
-		MSG_WriteString(&cls.netchan.message, cl.held_request);
-		cl.held_request[0] = '\0';
-	}
-}
-
 /*
  * Called when the packets were read. A level does not wait for ever on a
  * server that does not answer. The answer may still come, so nothing more is
@@ -219,8 +238,9 @@ CL_StartPrecache(void)
 
 	/* The server reads what it is sent in order, and answers in that order.
 	   What it was asked before the serverdata and has not answered at the
-	   end of the exchange that came after, it never will. */
-	if (cl.download_old && CL_DownloadSilent())
+	   end of the exchange that came after, it never will. One without a
+	   name was given up in that exchange (CL_CheckDownloadWait). */
+	if (cl.download_old && (CL_DownloadSilent() || !cls.downloadname[0]))
 	{
 		CL_StopDownload();
 		CL_DownloadAnswered();
@@ -247,6 +267,9 @@ CL_RequestNextDownload(void)
 	   (CL_ClearState), and once "begin" was sent */
 	if ((cls.state != ca_connected) || !precache_check)
 	{
+		/* it is over for a player who is in, or not connected any more */
+		precache_check = 0;
+		cl.precache_waits = false;
 		return;
 	}
 
@@ -961,11 +984,6 @@ CL_Download_f(void)
 		return;
 	}
 
-	if (!CL_SetDownloadName(filename, name, sizeof(name)))
-	{
-		return;
-	}
-
 	if (cl.precache_due)
 	{
 		Com_Printf("Refusing to download %s: the level is not there yet.\n",
@@ -988,6 +1006,12 @@ CL_Download_f(void)
 		return;
 	}
 
+	/* last: a name is there only with its request */
+	if (!CL_SetDownloadName(filename, name, sizeof(name)))
+	{
+		return;
+	}
+
 	Com_Printf("Downloading %s\n", cls.downloadname);
 	CL_SendDownload(va("download %s", cls.downloadname));
 
@@ -1007,7 +1031,6 @@ CL_ParseDownload(void)
 	size = MSG_ReadShort(&net_message);
 	percent = MSG_ReadByte(&net_message);
 	CL_DownloadAnswered();
-	CL_SendHeldRequest();
 
 	if (size == -1)
 	{
@@ -1030,6 +1053,7 @@ CL_ParseDownload(void)
 	if (!cls.downloadname[0])
 	{
 		net_message.readcount += size;
+		CL_RequestNextDownload();
 		return;
 	}
 

@@ -1631,12 +1631,34 @@ TEST(download_wait_disconnect)
 	}
 }
 
+/* a svc_reconnect, with a chunk behind it in the same message */
+static void
+f267_svc_reconnect(const char *behind)
+{
+	static byte buf[64];
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteByte(&net_message, svc_reconnect);
+
+	if (behind)
+	{
+		MSG_WriteByte(&net_message, svc_download);
+		MSG_WriteShort(&net_message, (int)strlen(behind));
+		MSG_WriteByte(&net_message, 70);
+		SZ_Write(&net_message, behind, (int)strlen(behind));
+	}
+
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+	T_EQ_INT(cls.state, ca_connecting);
+	T_CHECK(cls.download == NULL);
+}
+
 /* Row "a reconnect": the same for the svc_reconnect of a server that ends,
    with an answer behind it in the same message, or with a precache that waits:
    that ends with its connection, and asks for nothing on the next. */
 TEST(download_wait_reconnect)
 {
-	static byte buf[64];
 	int late, files;
 
 	for (late = 0; late < 2; late++)
@@ -1645,26 +1667,14 @@ TEST(download_wait_reconnect)
 		files = f267_open_files();
 		f267_type(F267_A);
 		f267_answer(50, "abc");
-		SZ_Init(&net_message, buf, sizeof(buf));
-		MSG_WriteByte(&net_message, svc_reconnect);
 
 		if (!late)
 		{
 			f267_level("f267/b.wav", "");
 			f267_precache();
 		}
-		else
-		{
-			MSG_WriteByte(&net_message, svc_download);
-			MSG_WriteShort(&net_message, 3);
-			MSG_WriteByte(&net_message, 70);
-			SZ_Write(&net_message, "def", 3);
-		}
 
-		MSG_BeginReading(&net_message);
-		CL_ParseServerMessage();
-		T_EQ_INT(cls.state, ca_connecting);
-		T_CHECK(cls.download == NULL);
+		f267_svc_reconnect(late ? "def" : NULL);
 		T_EQ_INT(f267_open_files(), files);
 		f263_holds(F267_A ".tmp", "abc");
 		t_console_reset();
@@ -2016,22 +2026,31 @@ TEST(download_wait_silent_reconnect)
 	}
 }
 
+/* one frame after ms of sleep, which sends and reads no packet */
+static void
+f267_sleep(int ms)
+{
+	float saved = dedicated->value;
+
+	curtime = cls.realtime + ms;
+	dedicated->value = 0;
+	userinfo_modified = false;
+	cls.forcePacket = false; /* a packet would need the input's cvars */
+	CL_Frame(0, 0, 2000000000, false, false);
+	dedicated->value = saved;
+	cls.netchan.last_received = cls.realtime; /* it took the real clock's */
+}
+
 /* The time the machine was asleep is not the server's: the answer still has 10
    seconds, as the connection has its timeout. */
 TEST(download_wait_sleep)
 {
-	float saved = dedicated->value;
-
 	f267_start();
 	f267_type(F267_A);
 	f267_level("f267/b.wav", "");
 	f267_precache();
 	f267_requests();
-	curtime = cls.realtime + 3600000;
-	dedicated->value = 0;
-	userinfo_modified = false;
-	CL_Frame(0, 0, 2000000000, false, false);
-	dedicated->value = saved;
+	f267_sleep(3600000);
 	f267_frames(9999);
 	T_EQ_STR(f267_requests(), "");
 	f267_frames(1);
@@ -2057,6 +2076,161 @@ TEST(download_wait_refused_open)
 	T_EQ_INT(net_message.readcount, net_message.cursize);
 	T_EQ_STR(f267_requests(), "");
 	T_REQUIRE(rmdir(f262_path(F267_A ".tmp")) == 0);
+	f267_end();
+}
+
+/* An answer after the 10 seconds goes nowhere, but a precache that waits for
+   it goes on. */
+TEST(download_wait_late_after_sleep)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	f267_frames(10000);
+	T_EQ_STR(f267_requests(), "download " F267_A "|begin 7|");
+	f267_sleep(3600000);
+	f267_precache();
+	T_EQ_INT(cl.precache_waits, 1);
+	f267_answer(50, "abc");
+	f267_frames(60000);
+	f267_frames(60000);
+	T_EQ_INT(cl.precache_waits, 0);
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	f267_end();
+}
+
+/* A typed download that is refused leaves no name for an answer to nothing. */
+TEST(download_wait_refused_keeps_no_name)
+{
+	f267_start();
+	cl.precache_due = true;
+	f267_type(F267_A);
+	T_EQ_INT(cls.downloadout, 0);
+	T_EQ_STR(cls.downloadname, "");
+	cl.precache_due = false;
+	T_EQ_STR(f267_requests(), "");
+	f267_answer(50, "abc");
+	T_EQ_INT(cls.download != NULL, 0);
+	T_EQ_STR(f267_requests(), "");
+	f267_end();
+}
+
+/* What was given up in the exchange is not waited for by its precache, also
+   when a long frame came between the two. */
+TEST(download_wait_given_up_before_sleep)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_requests();
+	f267_serverdata(NULL);
+	f267_forward("configstrings 1 0");
+	f267_frames(10000);
+	T_EQ_STR(f267_requests(), "configstrings 1 0|");
+	f267_sleep(20000);
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	f267_end();
+}
+
+/* The same with a command that is held a second time: it goes out. */
+TEST(download_wait_given_up_holds_nothing)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_requests();
+	f267_serverdata(NULL);
+	f267_forward("configstrings 1 0");
+	f267_frames(10000);
+	T_EQ_STR(f267_requests(), "configstrings 1 0|");
+	f267_sleep(20000);
+	f267_forward("configstrings 1 5");
+	T_EQ_STR(f267_requests(), "");
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "configstrings 1 5|download " F267_B "|");
+	f267_end();
+}
+
+/* Once the request from before the serverdata is answered, the next one is not
+   from before it: it is waited for like any other. */
+TEST(download_wait_old_is_answered)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_requests();
+	f267_serverdata(NULL);
+	f267_answer(100, "abc");
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	f267_frames(10000);
+	f267_level("f267/c.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "begin 7|");
+	f267_answer(100, "xyz");
+	f263_holds(F267_B, "xyz");
+	T_CHECK(!f262_exists(f262_path("sound/f267/c.wav")));
+	f267_end();
+}
+
+/* svc_reconnect leaves cl as it was: a precache that ran or waited, a command
+   that was held and a level that was due are over with their connection. */
+TEST(download_wait_reconnect_forgets)
+{
+	int due;
+
+	for (due = 0; due < 2; due++)
+	{
+		f267_start();
+		f267_type(F267_A);
+		f267_requests();
+
+		if (due)
+		{
+			f267_serverdata(NULL);
+			f267_forward("configstrings 1 0");
+		}
+		else
+		{
+			f267_level("f267/b.wav", "");
+			f267_precache();
+		}
+
+		T_EQ_STR(f267_requests(), "");
+		f267_svc_reconnect(NULL);
+		f267_client_connect();
+		f267_answer(50, "abc");
+		T_EQ_STR(f267_requests(), "");
+		f267_type(F267_A);
+		T_EQ_STR(f267_requests(), "download " F267_A "|");
+		f267_answer(50, "abc");
+		T_EQ_STR(f267_requests(), "nextdl|");
+		f267_end();
+	}
+}
+
+/* A server that has the player enter while the precache waits: that is over,
+   and the typed download goes on to its end. */
+TEST(download_wait_entered)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	f267_requests();
+	cls.state = ca_active;
+	f267_answer(50, "abc");
+	T_EQ_INT(cl.precache_waits, 0);
+	f267_type(F267_A);
+	f267_requests();
+	f267_answer(50, "def");
+	T_EQ_STR(f267_requests(), "nextdl|");
+	CL_StopDownload();
+	cls.state = ca_connected;
+	f267_answer(50, "ghi");
+	T_EQ_STR(f267_requests(), "");
 	f267_end();
 }
 
@@ -2104,16 +2278,18 @@ static const char *f267_files[][2] = {
 };
 
 /* A server that answers each request once, in order, but when the test says
-   so; one in 32 it does not answer, one in 16 it has no file for. twice sends
-   one answer in 8 again, so that a file can have more than its 12 bytes. */
+   so; one in 12 it does not answer, one in 16 it has no file for, unless it is
+   good. twice sends one answer in 8 again, so that a file can have more than
+   its 12 bytes, and does not wait for the client before its precache. */
 typedef struct
 {
 	int file, at; /* what it sends, -1 for nothing */
 	int queue[64][2], head, tail; /* the answers on their way */
-	qboolean exchange; /* a serverdata was sent, and no precache after it */
+	qboolean exchange; /* a new connection or a serverdata, and no precache after it */
+	qboolean strings; /* the client asked for the level's */
 	int requests, begins;
 	unsigned seed;
-	qboolean twice;
+	qboolean twice, good;
 } f267_server_t;
 
 static int
@@ -2165,17 +2341,18 @@ f267_serve(f267_server_t *sv)
 		else if (strcmp(req, "nextdl"))
 		{
 			sv->begins += !strncmp(req, "begin ", 6);
+			sv->strings |= !strncmp(req, "configstrings ", 14);
 			continue;
 		}
 
 		sv->requests++;
 
-		if ((sv->file < 0) || !f267_random(sv, 32))
+		if ((sv->file < 0) || (!sv->good && !f267_random(sv, 12)))
 		{
 			continue;
 		}
 
-		if (!f267_random(sv, 16))
+		if (!sv->good && !f267_random(sv, 16))
 		{
 			f267_queue(sv, -1, 0);
 			sv->file = -1;
@@ -2221,9 +2398,123 @@ f267_whole(int step)
 	}
 }
 
-/* Precaches, typed downloads, serverdata, disconnects, answers that come,
-   come late or never, in any order: one file is open at most, no file has
-   another's data, and an answer brings one request at most. */
+/* the next answer reaches the client */
+static void
+f267_deliver(f267_server_t *sv)
+{
+	char data[4] = "";
+	int i, at;
+
+	if (sv->head < sv->tail)
+	{
+		at = sv->queue[sv->head][1];
+		i = sv->queue[sv->head++][0];
+		Q_strlcpy(data, (i < 0) ? "" : f267_files[i][1] + at, sizeof(data));
+		f267_answer((i < 0) ? -1 : Q_min(at + 3, 12) * 100 / 12, data);
+	}
+
+	if (sv->head == sv->tail)
+	{
+		sv->head = sv->tail = 0;
+	}
+}
+
+/* A name is there only while its request is out, and a file is open only with
+   its name. A precache that runs has a request out, its own or the one it waits
+   for, and so has a command that is held. */
+static void
+f267_rules(int step, int what)
+{
+	const char *broken = NULL;
+
+	if (!cls.downloadout && cls.downloadname[0])
+	{
+		broken = "a name without a request";
+	}
+	else if (cls.download && !cls.downloadname[0])
+	{
+		broken = "a file without a name";
+	}
+	else if (!cls.downloadout && (cl.precache_waits || cl.held_request[0] ||
+			 (precache_check && (cls.state == ca_connected))))
+	{
+		broken = "a wait that nothing ends";
+	}
+
+	if (broken)
+	{
+		t_fail(__FILE__, __LINE__, "step %d (%d): %s", step, what, broken);
+	}
+}
+
+/* the server's side of a new connection */
+static void
+f267_connected(f267_server_t *sv)
+{
+	f267_client_connect();
+	sv->file = -1;
+	sv->head = sv->tail = 0;
+	sv->exchange = true;
+	sv->strings = false;
+}
+
+static void
+f267_new_level(f267_server_t *sv)
+{
+	f267_serverdata(NULL);
+	f267_forward("configstrings 1 0");
+	sv->exchange = true;
+	sv->strings = false;
+}
+
+/* Whatever came before, the next level is entered, with its files, when the
+   server answers from now on. */
+static void
+f267_gets_in(f267_server_t *sv, int step)
+{
+	int begins = sv->begins, n;
+
+	sv->good = true;
+	Cvar_Set("allow_download", "1");
+	rmdir(f262_path("sound/f267/c.wav.tmp"));
+	f267_new_level(sv);
+
+	for (n = 0; (n < 64) && (sv->begins == begins) && !t_failures(); n++)
+	{
+		f267_serve(sv);
+
+		if (sv->exchange && sv->strings && (sv->head == sv->tail))
+		{
+			sv->exchange = false;
+			f267_level("f267/a.wav", "f267/c.wav");
+			f267_precache();
+		}
+		else if (sv->head < sv->tail)
+		{
+			f267_deliver(sv);
+		}
+		else
+		{
+			f267_frames(1000);
+		}
+
+		f267_rules(step, -1);
+	}
+
+	if ((sv->begins == begins) || !f262_exists(f262_path(F267_A)) ||
+		!f262_exists(f262_path("sound/f267/c.wav")))
+	{
+		t_fail(__FILE__, __LINE__, "step %d: the player does not get in", step);
+	}
+
+	sv->good = false;
+}
+
+/* Precaches, typed downloads, level changes and new connections of every kind,
+   a sleep, a file that cannot be opened, answers that come, come late, never,
+   twice or to nothing, in any order: one file is open at most, no file has
+   another's data, an answer brings one request at most, nothing waits for what
+   does not come, and the player gets in. */
 TEST(download_wait_any_order)
 {
 	int twice;
@@ -2231,7 +2522,7 @@ TEST(download_wait_any_order)
 	for (twice = 0; twice < 2; twice++)
 	{
 		f267_server_t sv = {-1};
-		int step, files, whole = 0;
+		int step, files, whole = 0, bounds = 0;
 
 		f267_start();
 		files = f267_open_files();
@@ -2239,69 +2530,119 @@ TEST(download_wait_any_order)
 		sv.seed = 267;
 		sv.twice = twice;
 
-		for (step = 0; step < 6000; step++)
+		for (step = 0; (step < 8000) && !t_failures(); step++)
 		{
-			int what = f267_random(&sv, 32), before = sv.requests, i;
-			char data[4] = "";
+			int what = f267_random(&sv, 64), before = sv.requests, i;
 
-			if (what < 20)
+			if (what < 34)
 			{
-				if (sv.head < sv.tail)
+				f267_deliver(&sv);
+			}
+			else if (what < 42)
+			{
+				/* behind the exchange, and so behind the answers */
+				if (twice || !sv.exchange || (sv.strings && (sv.head == sv.tail)))
 				{
-					int at = sv.queue[sv.head][1];
-
-					i = sv.queue[sv.head++][0];
-					Q_strlcpy(data, (i < 0) ? "" : f267_files[i][1] + at, sizeof(data));
-					f267_answer((i < 0) ? -1 : Q_min(at + 3, 12) * 100 / 12, data);
+					sv.exchange = false;
+					f267_level(f267_random(&sv, 2) ? "f267/a.wav" : "f267/b.wav",
+						f267_random(&sv, 2) ? "f267/c.wav" : "");
+					f267_precache();
 				}
 			}
-			else if ((what < 24) && sv.exchange && (sv.head < sv.tail))
-			{
-				/* the precache is behind the answers */
-			}
-			else if (what < 24)
-			{
-				sv.exchange = false;
-				f267_level(f267_random(&sv, 2) ? "f267/a.wav" : "f267/b.wav",
-					f267_random(&sv, 2) ? "f267/c.wav" : "");
-				f267_precache();
-			}
-			else if (what < 27)
+			else if (what < 46)
 			{
 				f267_type(f267_files[f267_random(&sv, 3)][0]);
 			}
-			else if (what < 28)
+			else if (what < 48)
 			{
-				f267_serverdata(NULL);
-				sv.exchange = true;
+				f267_new_level(&sv);
 			}
-			else if (what < 29)
+			else if (what < 51)
 			{
 				f267_frames(6000);
 			}
-			else if (what < 30)
+			else if (what < 52)
+			{
+				f267_sleep(20000);
+			}
+			else if (what < 53)
+			{
+				bounds += cl.precache_waits || cl.held_request[0];
+				f267_frames(10000);
+
+				if ((cls.state == ca_connected) && (cl.precache_waits || cl.held_request[0]))
+				{
+					t_fail(__FILE__, __LINE__, "step %d: waits on", step);
+				}
+			}
+			else if (what < 54)
 			{
 				/* it is needed again */
 				i = f267_random(&sv, 3);
 				whole += !remove(f262_path(f267_files[i][0]));
 			}
-			else if (!f267_random(&sv, 4))
+			else if (what < 56)
+			{
+				/* an answer to nothing */
+				if (!cls.downloadout && (sv.head == sv.tail))
+				{
+					f267_answer(50, "???");
+				}
+			}
+			else if (what < 57)
+			{
+				/* the player is in; twice has that at any time */
+				if (twice || (!precache_check && !cl.precache_due))
+				{
+					cls.state = ca_active;
+				}
+			}
+			else if (what < 58)
+			{
+				CL_Changing_f();
+			}
+			else if (what < 59)
+			{
+				CL_Reconnect_f();
+
+				if (cls.state == ca_connecting)
+				{
+					f262_base();
+					f267_connected(&sv);
+				}
+			}
+			else if (what < 60)
+			{
+				/* c cannot be opened, or can again */
+				if (rmdir(f262_path("sound/f267/c.wav.tmp")))
+				{
+					mkdir(f262_path("sound/f267/c.wav.tmp"), 0755);
+				}
+			}
+			else if (what < 61)
+			{
+				Cvar_Set("allow_download", f267_random(&sv, 4) ? "1" : "0");
+			}
+			else if (what < 62)
+			{
+				f267_svc_reconnect(f267_random(&sv, 2) ? "???" : NULL);
+				f267_connected(&sv);
+			}
+			else if ((what < 63) && !f267_random(&sv, 2))
 			{
 				CL_Disconnect();
 				f262_base();
-				f267_client_connect();
-				sv.file = -1;
-				sv.head = sv.tail = 0;
-				sv.exchange = false;
+				f267_connected(&sv);
+			}
+			else if (!f267_random(&sv, 8))
+			{
+				f267_gets_in(&sv, step);
+				before = sv.requests;
 			}
 
+			f267_rules(step, what);
 			f267_serve(&sv);
 			T_CHECK(sv.requests - before <= 1);
-
-			if (sv.head == sv.tail)
-			{
-				sv.head = sv.tail = 0;
-			}
 
 			if (cls.download)
 			{
@@ -2315,18 +2656,21 @@ TEST(download_wait_any_order)
 				f267_whole(step);
 			}
 
-			if (t_failures())
-			{
-				break;
-			}
+			t_console_reset();
+		}
+
+		if (!t_failures())
+		{
+			f267_gets_in(&sv, step);
 		}
 
 		/* it did go on */
-		T_CHECK(sv.requests > 500);
-		T_CHECK(sv.begins > 100);
+		T_CHECK(sv.requests > 300);
+		T_CHECK(sv.begins > 300);
 		T_CHECK(whole > 50);
+		T_CHECK(bounds > 1);
 		f267_end();
-		remove(f262_path("sound/f267/c.wav.tmp"));
+		rmdir(f262_path("sound/f267/c.wav.tmp"));
 		f263_clear("sound/f267/c.wav\n");
 	}
 }
@@ -2689,10 +3033,11 @@ TEST(download_level_never_answered)
 	f267_strings(4);
 }
 
-/* Reads, sends and losses on both sides, level changes and typed downloads in
-   any order, but for a second change while the client asks for the level: two
-   such exchanges at once can be too much for the server's queue, download or not. Whenever the client begins a level it has all of it, and no file
-   has another's data. */
+/* Reads, sends and losses on both sides, level changes, typed downloads and
+   sleeps in any order, but for a second change while the client asks for the
+   level: two such exchanges at once can be too much for the server's queue,
+   download or not. Whenever the client begins a level it has all of it, and no
+   file has another's data. */
 TEST(download_level_any_order)
 {
 	f267_server_t dice = {0};
@@ -2731,7 +3076,12 @@ TEST(download_level_any_order)
 			}
 			else if (what < 247)
 			{
-				f267_type(ls_names[what & 1]);
+				/* two that the server has, and one that it has not */
+				f267_type((what < 246) ? ls_names[what & 1] : LS_DIR "/none.wav");
+			}
+			else if (what < 248)
+			{
+				f267_sleep(20000);
 			}
 			else if (begun ? !f267_random(&dice, 4) : ls_ignored())
 			{
@@ -2739,6 +3089,7 @@ TEST(download_level_any_order)
 			}
 
 			held += cl.held_request[0] != 0;
+			f267_rules(step, what);
 
 			if (ls_begun() && !begun)
 			{
