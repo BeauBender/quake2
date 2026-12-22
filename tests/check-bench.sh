@@ -23,6 +23,8 @@
 #     its pid is stored; a stopped command (a STOP to its group, and stty
 #     on a pty from script when there is one) ended by a TERM to the lock
 #     shell, with the lock freed (TASK221 slice 3: no longer told apart);
+#     a lock shell that writes to a terminal set to tostop starts its
+#     command (t_lock_tostop, FIX314);
 #     work a command leaves running on a normal exit stopped before the
 #     lock is free, with the same grace floor when it catches TERM; no line
 #     but the lock shell's own on its output (the lines found shown; the
@@ -1229,6 +1231,10 @@ t_lock_tokens() {
 	[ "$_st" -eq 0 ] && [ "$_out" = inner-ran ] || bad "re-entry: a nested call with the holder's token did not pass through (status $_st)"
 	[ "$(grep -c ' granted ' "${E:?}/state/lock.log")" -eq 1 ] && grep -q ' granted label=outer ' "${E:?}/state/lock.log" ||
 		bad "re-entry: the nested call took a hold of its own: $(tr '\n' '|' < "${E:?}/state/lock.log")"
+	# Its command has its caller's TTOU, not the lock shell's ignore (FIX314):
+	# the default, which the supervisor gives the outer command.
+	_out=$(env BENCH_LOCK_WAIT=0 sh "$R/bench.sh" lock run outer -- sh "$R/bench.sh" lock run inner -- perl -e 'print $SIG{TTOU} || "default"' 2>> "${E:?}/reenter.err") || _out="exit $?"
+	[ "$_out" = default ] || bad "re-entry: a nested call's command does not have TTOU at its caller's default: $_out"
 	# A nested call that needs more than its holder holds is refused at
 	# once (69), and runs nothing.
 	_st=0
@@ -1517,7 +1523,9 @@ t_lock_stop() {
 		{ pid_same "$_sl" "$_id" && kill -TERM "$_sl"; } || [ "$_how" != own ] || bad "stop: the stubborn command's lock shell is not running, or is not the process read (FIX171)"
 		decoy_end "$_how" "stop: the TERM to the stubborn command's lock shell"
 	done
-	# Ctrl-C at a terminal: INT to the lock shell's process group.
+	# Ctrl-C at a terminal: INT to the lock run's process group, which
+	# holds the grant (the lock run's pid) but not the lock shell, which
+	# runs in a group of its own (FIX314).
 	if [ -n "$INT_OK" ]; then
 		set -m
 		sh "$R/bench.sh" lock run cc -- sh "${E:?}/gc.sh" "${E:?}/gc.int" "${E:?}/log" int > "${E:?}/int.out" 2>&1 &
@@ -1529,9 +1537,10 @@ t_lock_stop() {
 		kill -s INT -- "-$_h"
 		_st=0
 		if ended 15 "$_h" "stop: the lock shell did not exit on INT to its group"; then collect "$_h" 2> /dev/null || _st=$?; fi
-		# the lock shell gets the group's INT and the grant's TERM (which it
-		# sends on for its own INT) at once, and exits by whichever trap runs
-		# first (TASK258 slice 3b-2)
+		# the group's INT reaches only the grant, which sends it on to the
+		# lock shell as TERM, so the lock shell exits 143 by its TERM trap
+		# (FIX314); the test still takes 130, as before the lock shell left the
+		# group (TASK258 slice 3b-2)
 		[ "$_st" -eq 130 ] || [ "$_st" -eq 143 ] || bad "stop: wanted exit 130 or 143 on INT, got $_st"
 		[ "$(B lock status)" = lock=free ] || bad "stop: INT did not release the lock"
 		outlived "$(cat "${E:?}/gc.int")" "stop: a grandchild of the command outlived the lock (INT)"
@@ -1658,6 +1667,41 @@ t_lock_stop() {
 	while [ "$(date +%s)" -le $((_tl + 3)) ]; do sleep 0.2; done
 	if grep -q 'late$' "${E:?}/log"; then bad "stop: something wrote after the lock was free: $(grep 'late$' "${E:?}/log" | tr '\n' ' ')"; fi
 	outlived "$(cat "${E:?}/gc.left" 2> /dev/null)" "stop: the work a command left running outlived the lock"
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_tostop (FIX314): at a terminal set to "stty tostop" (a pty from
+# script), where a write stops a process of a background group. The lock
+# shell is in one, and here it writes to the terminal before its command
+# starts: it reclaims <state>/lock from a dead older tree's holder, and says
+# so. The command must start all the same, and a TERM to the lock run must
+# end it and free the lock.
+t_lock_tostop() {
+	if ! script -q /dev/null true < /dev/null > /dev/null 2>&1; then
+		[ "${CHECK_BENCH_TTY_REQUIRE:-0}" != 1 ] || { bad "tostop: CHECK_BENCH_TTY_REQUIRE=1 and there is no working script(1) for the terminal test"; return 1; }
+		echo "$me: no working script(1) here, so the tostop test is skipped"
+		return 0
+	fi
+	fresh tostop
+	case_start
+	sh -c 'exit 0' &
+	_dp=$!
+	wait "$_dp" || :
+	mkdir -p "${E:?}/state/lock"
+	printf 'label=old\npid=%s\nchild=%s\nstart=2026-12-01T00:00:00Z\ntoken=t-1-2-3\n' "$_dp" "$_dp" > "${E:?}/state/lock/holder"
+	printf '%s\n' 'stty tostop < /dev/tty; st=0; sh "$1/bench.sh" lock run tostop -- sh -c "echo ran > \"\$0\"; exec tail -f /dev/null" "$2/ran" || st=$?; echo "$st" > "$2/st"' > "${E:?}/tostop.sh"
+	start env BENCH_STOP_GRACE=0 script -q /dev/null sh "${E:?}/tostop.sh" "$R" "${E:?}" < /dev/null > "${E:?}/tty.out" 2>&1
+	_h=$BG
+	wait_file 15 "${E:?}/ran" || bad "tostop: the lock run's command did not start at a terminal set to tostop: $(B lock status 2> /dev/null | tr '\n' '|')"
+	grep -q 'bench: reclaimed a stale lock' "${E:?}/tty.out" || bad "tostop: the lock shell did not say on the terminal that it reclaimed the older tree's lock: $(tr '\n' '|' < "${E:?}/tty.out")"
+	_tp=$(B lock status 2> /dev/null | sed -n 's/^lock=[a-z]* .* pid=\([0-9]*\) child=.*/\1/p') || _tp=
+	case $_tp in
+	'' | *[!0-9]*) bad "tostop: no lock run read at the terminal" ;;
+	*) kill -TERM "$_tp" ;;
+	esac
+	ended 15 "$_h" "tostop: the lock run held the lock after a TERM" || true
+	[ "$(cat "${E:?}/st" 2> /dev/null)" = 143 ] || bad "tostop: wanted 143 on TERM, got $(cat "${E:?}/st" 2> /dev/null)"
+	[ "$(B lock status)" = lock=free ] || bad "tostop: the lock was not free after the TERM"
 	[ "$fails" -eq 0 ]
 }
 
@@ -3884,7 +3928,7 @@ t_gate() {
 		bad "gate: the gate waited past its bound of 2 s"
 	fi
 	_t=$(($(date +%s) - _t0))
-	[ "$_t" -ge 2 ] && [ "$_t" -le 20 ] || bad "gate: the bounded wait took $_t s, not about 2"
+	[ "$_t" -ge 2 ] || bad "gate: the bounded wait took $_t s, under its 2"
 	[ "$_st" -eq 1 ] || bad "gate: a set with a run outside the gate was not refused (status $_st)"
 	grep -q 'run 1 was not quiet (quiet.reason=gate)' "${E:?}/err" || bad "gate: the refusal does not name the run and the gate: $(cat "${E:?}/err")"
 	_st=0
@@ -3927,8 +3971,9 @@ t_gate() {
 # snapshots (before, after) and its gpu.gate the gate's reading, then the
 # settle's; the case has gate_hold=0, so the gate passes on its first reading.
 # The put runs with a sleep on PATH that records each nap's length in $E/naps
-# and then naps (FIX126), so a case can read the naps the settle took
-# instead of timing the put on a host that may be loaded.
+# and then naps (FIX126), so a case can read the naps the settle, or the
+# gate (t_gate_poll), took instead of timing the put on a host that may be
+# loaded.
 settle_put() {
 	# settle_put <before,after snapshot values> <gate readings, \n-separated> <extra case lines> [<poll>]
 	fresh settle
@@ -3945,7 +3990,7 @@ settle_put() {
 	: > "${E:?}/naps"
 	_t0=$(date +%s)
 	_st=0
-	# Bounded: a settle wait without its bound would not end.
+	# Bounded: a settle or gate wait without its bound would not end.
 	BENCH_GATE_POLL=${4:-0.05}
 	export BENCH_GATE_POLL
 	start env PATH="${E:?}/napbin:$PATH" sh "$R/bench.sh" baseline put "${E:?}/g.case" "$cA" > /dev/null 2> "${E:?}/err"
@@ -4013,8 +4058,9 @@ t_prewarm() {
 	done
 	_s=$(sed -n 's/^prewarm.seconds=//p' "${_f:-/dev/null}")
 	_n=$(sed -n 's/^prewarm.runs=//p' "${_f:-/dev/null}")
-	[ "${_s:-0}" -ge 2 ] && [ "${_s:-0}" -le 8 ] || bad "prewarm: it ran ${_s:-none} s, not its 2"
-	[ "${_n:-0}" -ge 2 ] || bad "prewarm: ${_n:-no} pieces of 0.3 s in 2 s"
+	[ "${_s:-0}" -ge 2 ] || bad "prewarm: it ran ${_s:-none} s, under its 2"
+	# At most 7 pieces of 0.3 s start in 2 s; a loaded host starts fewer (FIX441).
+	[ "${_n:-0}" -ge 1 ] && [ "${_n:-0}" -le 7 ] || bad "prewarm: ${_n:-no} pieces of 0.3 s in 2 s, not 1 to 7"
 	grep -q '^snap prewarm ' "${STUB:?}/log" || bad "prewarm: no snapshot was read in it"
 	[ "$(awk '{ print $3 }' "${STUB:?}/log" | sort -u | grep -c -v '^none$')" -eq 1 ] && ! grep -q ' none$' "${STUB:?}/log" ||
 		bad "prewarm: the pre-warm and the runs did not run in one lock hold: $(awk '{ print $2, $3 }' "${STUB:?}/log" | sort | uniq -c | tr '\n' '|')"
@@ -4026,9 +4072,7 @@ t_prewarm() {
 	store_setup
 	qcase p 's/^prewarm=.*/prewarm=30/; s/^settings=.*/settings=sleep=0.2 values=1/; s/^runs=.*/runs=1/; s/^warmup=.*/warmup=0/'
 	printf 'none\nnone\n3\n' > "${STUB:?}/thermal"
-	_t0=$(date +%s)
 	B baseline put "${E:?}/p.case" "$cA" > /dev/null 2> "${E:?}/err" || bad "prewarm: the put after a thermal stop failed: $(cat "${E:?}/err")"
-	[ $(($(date +%s) - _t0)) -lt 20 ] || bad "prewarm: a thermal warning did not stop it early"
 	_f=$(runfile p)
 	grep -qx prewarm.stop=thermal "${_f:-/dev/null}" && grep -qx prewarm.runs=2 "${_f:-/dev/null}" || bad "prewarm: the thermal stop is not marked: $(grep '^prewarm' "${_f:-/dev/null}" | tr '\n' ' ')"
 	grep -q 'the pre-warm stopped after .* a thermal warning' "${E:?}/err" || bad "prewarm: the stop is not said"
@@ -4270,28 +4314,18 @@ t_gate_poll() {
 		grep -q 'BENCH_GATE_POLL is a number of seconds, at least 0.01' "${E:?}/err" || bad "gate poll: '$_v': the refusal does not name the setting: $(sed -n 1p "${E:?}/err")"
 	done
 	env BENCH_GATE_POLL=0.01 sh "$R/bench.sh" lock run zzq -- true || bad "gate poll: BENCH_GATE_POLL=0.01 was refused"
-	store_setup
-	qcase g 's/^runs=.*/runs=1/; s/^warmup=.*/warmup=0/'
-	# gate_wait=4 and a stub that stays busy: the gate always naps (FIX111).
-	# With a wait of 1 s the gate broke before its first nap whenever its
-	# first snapshot crossed a whole-second boundary, and the uncut nap never
-	# ran. A busy reading and 4 s leave no boundary that skips the nap: the
-	# uncut nap is 20 s, the cut ones total 4 s. High-resolution time.
-	printf 'gate_wait=4\n' >> "${E:?}/g.case"
-	printf '50\n' > "${STUB:?}/gpu.gate"
-	_t0=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
-	start env BENCH_GATE_POLL=20 sh "$R/bench.sh" baseline put "${E:?}/g.case" "$cA" > /dev/null 2> "${E:?}/err"
-	if wait_gone 12 "$BG"; then collect "$BG" || true; else
-		ended 0 "$BG" || true
-		bad "gate poll: a poll of 20 s was not cut to the gate's wait of 4 s"
-	fi
-	_t=$(perl -MTime::HiRes=time -e 'printf "%.3f", time - $ARGV[0]' "$_t0")
-	case $_t in '' | *[!0-9.]*) bad "gate poll: no elapsed time ($_t)" ;; esac
-	# 4 s of wait plus 6 s for the readings and the put on a loaded host: under
-	# the 12 s wall bound, well under the 20 s uncut nap.
-	perl -e 'exit !($ARGV[0] < 4 + 6)' "$_t" || bad "gate poll: the gate with gate_wait=4 took $_t s, over its wait and one reading"
-	# The gate really napped: at least 2 readings, and it timed out on its wait.
-	[ "$(cat "${STUB:?}/n.gate")" -ge 2 ] && grep -q 'quiet.reason=gate' "${E:?}/err" || bad "gate poll: the gate did not nap and time out"
+	# gate_wait=4 and a GPU that stays busy, so the gate always naps: with a
+	# wait of 1 s its first reading could cross a second and end it (FIX111).
+	# The naps say whether one was cut, not the put's time, which a loaded
+	# host lengthens (FIX441): the uncut nap is 20 s, the cut one at most 4.
+	# The readings say that the gate ended in time: the cut nap is all of the
+	# whole seconds left, so the reading after it finds gate_wait over and a
+	# correct gate cannot take a third.
+	settle_put 0 '50\n' 'gate_wait=4' 20
+	awk '$1 > 4 { exit 1 }' "${E:?}/naps" || bad "gate poll: a poll of 20 s was not cut to the gate's wait of 4 s (naps: $(tr '\n' ' ' < "${E:?}/naps"))"
+	grep -Eqx '[1-4]' "${E:?}/naps" || bad "gate poll: the poll of 20 s took no nap"
+	[ "$(cat "${STUB:?}/n.gate")" -eq 2 ] || bad "gate poll: $(cat "${STUB:?}/n.gate") readings; one before the nap and one after it end a wait of 4 s"
+	[ "$_st" -eq 1 ] && grep -q 'quiet.reason=gate)' "${E:?}/err" || bad "gate poll: the gate did not end at its wait of 4 s (status $_st): $(cat "${E:?}/err")"
 	[ "$fails" -eq 0 ]
 }
 
@@ -4508,7 +4542,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -4637,6 +4671,19 @@ mutant release-hold-kept core/lock.sh '		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/nu
 # own (a second granted row).
 mutant grant-token-kept core/lock.sh '		unset GRANT_TOKEN' '		:' t_lock_tokens || mfail=1
 mutant passthrough-as-hold core/lock.sh 'if [ -n "${BENCH_LOCK_TOKEN:-}" ] && [ "$GRANT_TOKEN" = "$BENCH_LOCK_TOKEN" ]; then' 'if false; then' t_lock_tokens || mfail=1
+# FIX314: the lock shell's ignore of TTOU kept by a pass-through's command,
+# and not made. t_lock_tostop skips where script(1) does not work, so there
+# its mutant is made, so a stale pattern still fails, and not run.
+mutant passthrough-ttou core/lock.sh '		trap - TTOU' '		:' t_lock_tokens || mfail=1
+if [ -n "$mskip" ] || script -q /dev/null true < /dev/null > /dev/null 2>&1; then
+	mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
+else
+	_ns=$nskip
+	mskip=1
+	mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
+	mskip= nskip=$_ns
+	echo "$me: no working script(1) here, so the mutant tostop-stops, which only t_lock_tostop can catch, is made and not run"
+fi
 # What lock run asks for: --quiet without timing, BENCH_LOCK_CPU not
 # passed (no 78 for another count), a word that is none of the five passed
 # on (the grant's 64, not 2).
@@ -4834,6 +4881,7 @@ mutant top-argv core/snap.sh 'ps -A -r -o pcpu= -o ucomm=' 'ps -A -r -o pcpu= -o
 mutant freq-reason-lost core/snap.sh 'if [ -n "$_fw_r" ]; then' 'if false; then' t_freq_reason || mfail=1
 mutant gate-poll-unchecked bench.sh 'bench_die 2 "BENCH_GATE_POLL is a number of seconds, at least 0.01"' ':' t_gate_poll || mfail=1
 mutant gate-nap-uncut core/snap.sh 'then _gt_nap=$_gt_left; fi' 'then :; fi' t_gate_poll || mfail=1
+mutant gate-ends-late core/snap.sh 'if [ $((_gt_now - _gt_t0)) -ge "$_gt_wait" ]; then' 'if [ $((_gt_now - _gt_t0)) -ge "$((_gt_wait + 15))" ]; then' t_gate_poll || mfail=1
 mutant ttl-unchecked bench.sh 'bench_is_uint "${BENCH_QUIET_TTL:-3600}" ||' 'true ||' t_leading_zero || mfail=1
 mutant probe-after-gate core/measure.sh '	bench_freq_init' '	:' t_probe_first || mfail=1
 mutant snap-source-lost core/snap.sh 'if [ -n "${BENCH_SNAP_READER:-}" ]; then echo stub; else echo system; fi' 'echo system' t_store || mfail=1

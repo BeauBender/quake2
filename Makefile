@@ -2089,7 +2089,7 @@ TEST_COVFLAGS :=
 endif
 
 # YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir), which
-# no shipped binary holds.
+# no shipped binary holds, and the macOS client's data folder code.
 TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFLAGS)
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
@@ -2169,6 +2169,7 @@ $(TESTDIR)/tests/unit/test_gl3_model.o : TEST_CFLAGS += -Isrc/client/refresh/gl3
 $(TESTDIR)/tests/unit/test_imgsize.o: src/client/refresh/files/pcx.c src/client/refresh/files/wal.c src/client/refresh/files/imgsize.h
 $(TESTDIR)/tests/unit/test_upscale_half.o: src/client/header/upscale_half.h
 $(TESTDIR)/tests/unit/test_rm_md5load.o: src/client/refresh/metal/rm_md5.c
+$(TESTDIR)/tests/unit/test_cl_cinsize.o: src/client/cl_cin.c
 
 # The same for stub_client_cmds.c. -fcommon: the variables its two files
 # define are the ones of the other stubs, not a second definition
@@ -2182,6 +2183,11 @@ $(TEST_BIN) : $(TEST_OBJS)
 
 # test_ipfilter.c includes the game's g_svcmds.c whole
 $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
+
+# test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
+# that the engine has too are the engine's, not a second definition
+$(TESTDIR)/tests/unit/test_gamemap.o : src/game/g_main.c
+$(TESTDIR)/tests/unit/test_gamemap.o : TEST_CFLAGS += -fcommon
 
 endif
 

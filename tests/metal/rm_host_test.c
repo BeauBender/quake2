@@ -2484,6 +2484,24 @@ test_lm_samples(void)
 	CHECK(!rm_lm_samples_ok(0, 32767, 32767, 4, 0x200000L));
 	CHECK(rm_lm_samples_ok(0, 32767, 32767, 4, 2048L * 2048 * 3 * 4));
 	CHECK(!rm_lm_samples_ok(1, 32767, 32767, 4, 2048L * 2048 * 3 * 4));
+
+	/* what the loader does with them (FIX473): the same run of 36 bytes, fitting and one byte short */
+	CHECK(rm_lm_samples(100, 0, 32, 16, 2, 136) == RM_LM_SAMPLES_READ);
+	CHECK(rm_lm_samples(100, 0, 32, 16, 2, 135) == RM_LM_SAMPLES_REFUSED);
+	CHECK(rm_lm_samples(-7, 0, 32, 16, 2, 136) == RM_LM_SAMPLES_REFUSED);
+	CHECK(rm_lm_samples(-1, 0, 32, 16, 2, 136) == RM_LM_SAMPLES_NONE);
+	CHECK(rm_lm_samples(100, SURF_TRANS33, 32, 16, 2, 136) == RM_LM_SAMPLES_READ);
+	CHECK(rm_lm_samples(100, SURF_TRANS33, 32, 16, 2, 135) == RM_LM_SAMPLES_REFUSED);
+	CHECK(rm_lm_samples(100, SURF_TRANS66 | SURF_FLOWING, 32, 16, 2, 135) == RM_LM_SAMPLES_REFUSED);
+	/* a sky surface keeps a run that fits, and a warped one never has one */
+	CHECK(rm_lm_samples(100, SURF_SKY, 32, 16, 2, 136) == RM_LM_SAMPLES_READ);
+	CHECK(rm_lm_samples(100, SURF_SKY, 32, 16, 2, 135) == RM_LM_SAMPLES_NONE);
+	CHECK(rm_lm_samples(0, SURF_SKY | SURF_LIGHT, 1024, 1024, 4, 43263) == RM_LM_SAMPLES_NONE);
+	CHECK(rm_lm_samples(0, SURF_WARP, 32, 16, 1, 136) == RM_LM_SAMPLES_NONE);
+	/* a map without light data: no surface has samples, whatever its offset */
+	CHECK(rm_lm_samples(0, 0, 32, 16, 4, 0) == RM_LM_SAMPLES_NONE);
+	CHECK(rm_lm_samples(12345, 0, 32, 16, 0, 0) == RM_LM_SAMPLES_NONE);
+	CHECK(rm_lm_samples(-7, SURF_TRANS66, 32, 16, 1, 0) == RM_LM_SAMPLES_NONE);
 }
 
 /*
