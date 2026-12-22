@@ -184,8 +184,8 @@ The columns:
 
 The video page and the renderer options page share one "apply" (`ApplyChanges`); it starts `vid_restart` only
 for the renderer, the mode, fullscreen, vertical sync, multisampling and the presentation, and writes the others
-without one. The mode does so at every "apply", changed or not, but with a graphics preset only when it changed
-(FIX444). Metal reads gl1's cvars by gl1's names (`CurrentRendererByCvar`).
+without one. The mode does so at every "apply", changed or not, but with a graphics preset only when the renderer
+started with another one, or when a slider says "apply required" (FIX444). Metal reads gl1's cvars by gl1's names (`CurrentRendererByCvar`).
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
