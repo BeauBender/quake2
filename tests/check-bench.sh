@@ -3235,6 +3235,52 @@ t_lock_queue_status() {
 	[ "$fails" -eq 0 ]
 }
 
+# t_lock_hold_ends (FIX493): a hold of this tree that ends after its holder
+# file in <state>/lock is read and before its token is tested is no older
+# tree's: not waited for as one, logged, passed under, named or shown, by
+# each function that asks. The order is made, not waited for: a copy of
+# lock.sh calls hold_ends first in bench_lock_token_held, which ends the
+# real hold H and sees its grant gone. hold-one-look is its mutant.
+hold_ends() {
+	[ ! -e "${E:?}/release" ] || return 0
+	: > "${E:?}/release"
+	wait_gone 30 "$HOLDER" || echo "the hold H did not end"
+}
+hold_mine() {
+	BENCH_LOCK_TOKEN=$(sed -n 's/^token=//p' "${E:?}/state/lock/holder")
+	bench_lock_old_mine
+}
+hold_where() {
+	bench_lock_old_busy && bench_lock_old_where
+}
+t_lock_hold_ends() {
+	fresh holdends
+	qfix
+	cp "$R/core/lock.sh" "${E:?}/lock.sh"
+	lit "${E:?}/lock.sh" 'bench_lock_token_held() {' 'bench_lock_token_held() { hold_ends;' || bad "hold-ends: bench_lock_token_held is not in lock.sh"
+	# <status> <call>: a bound of 0 allows one look
+	for _he in '0 bench_lock_old_wait cpu 0 0' '75 bench_lock_old_take 0' '1 hold_mine' '0 hold_where' '0 bench_lock_status'; do
+		rm -f "${E:?}/release" "${E:?}/state/bridge.log"
+		holder H
+		_hr=0 # finish sets _st
+		(
+			BENCH_ROOT=$R
+			. "$R/core/common.sh"
+			. "${E:?}/lock.sh"
+			bench_lock_init
+			${_he#* }
+		) > "${E:?}/look.out" 2>&1 || _hr=$?
+		[ -e "${E:?}/release" ] || bad "hold-ends: ${_he#* } tested no token, so the order was not made"
+		: > "${E:?}/release"
+		finish hold-ends "$HOLDER" 0
+		[ "$_hr" -eq "${_he%% *}" ] && ! grep -q 'older\|bridge=\|did not end' "${E:?}/look.out" ||
+			bad "hold-ends: ${_he#* } took the hold that ended for an older tree's (status $_hr): $(tr '\n' '|' < "${E:?}/look.out")"
+		_o=$(B lock status)
+		[ "$_o" = lock=free ] || bad "hold-ends: ${_he#* }: lock status is not lock=free after it: $(printf '%s' "$_o" | tr '\n' '|')"
+	done
+	[ "$fails" -eq 0 ]
+}
+
 t_lock_state_dir() {
 	fresh state
 	mkdir "${E:?}/home"
@@ -4498,7 +4544,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
