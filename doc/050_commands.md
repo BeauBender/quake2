@@ -146,7 +146,10 @@ original clients (Vanilla Quake II) commands are still in place.
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory.
+  the write directory. A save whose `server.ssv` is damaged is refused and
+  the running game goes on. If another of its files is cut short, or a
+  level's `.sv2` is missing, the game ends with a message in the console
+  when that file is read: at the load, or on coming back to that level.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
@@ -165,8 +168,9 @@ original clients (Vanilla Quake II) commands are still in place.
 * **perfdisplay_next**: Steps the performance display, the video menu's
   item, to its next value: off, FPS, FPS with details, Metal HUD, then
   off again. It writes `cl_showfps` and `metal_hud`; the Metal HUD is
-  skipped unless `vid_renderer` is `metal`. Bind a key or a controller
-  button to it, e.g. `bind F11 perfdisplay_next`.
+  skipped unless the renderer that runs is `metal`, whatever
+  `vid_renderer` names until the next `vid_restart`. Bind a key or a
+  controller button to it, e.g. `bind F11 perfdisplay_next`.
 
 * **playermodels**: Lists available multiplayer models.
 
@@ -174,6 +178,27 @@ original clients (Vanilla Quake II) commands are still in place.
   select the first weapon available in the priority list given. Useful
   to set a "panic button". E.g. the following will select your best
   shotgun: `prefweap weapon_supershotgun weapon_shotgun`.
+
+* **rcon <command>**: Runs a command on a server: the one the client is
+  connected to, or without a connection the one `rcon_address` names.
+  The server takes it when `rcon_password` is the same on both sides and
+  not empty, and sends the output back. On a dedicated server (`q2ded`,
+  or the client program with `dedicated 1`) the command runs as if typed
+  at its console. In a game that a player hosts from the client it counts
+  as a server's text, whoever sent it, the host included. There `rcon`
+  cannot run `import_md5`, `setenv`, `upscale_textures`,
+  `upscale_cancel` or, in a test build, `in_probe script`, nor set
+  `gl3_libgl`, `logfile`, `log_stats`, `s_sdldriver`, `vid_preset_saved`,
+  `nextserver` or `nextdemo` (so of `map <a>+<b>` only the first level is
+  kept): the sender gets the refusal. Other cvars, bindings and aliases
+  it sets hold for the session and are not saved in `config.cfg` (a
+  savegame keeps the rules of its game, such as `skill`, whoever set
+  them): a cvar it changed is left out until the host types another value
+  at the console (a change in a menu is not enough), and a key keeps the
+  host's own binding there. Commands it leaves waiting are dropped when
+  the host's client disconnects, and at every `map` or `load`: what
+  follows one in an alias, a `vstr` or an `exec` file does not run, so
+  set the rules first. The host's console has none of these limits.
 
 * **screenshot <tga>**: Writes the current frame to `scrnshot/q2_NNNN.tga`
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is

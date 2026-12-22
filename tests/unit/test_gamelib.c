@@ -18,18 +18,12 @@
  * FIX264: what Sys_GetGameAPI takes as the game library. Each case starts
  * a local game (SV_InitGameProgs) in a forked child, with something of the
  * library's name in the write directory and a library that loads further
- * down the search path. No library is built: this file has a dlopen of its
- * own, which answers one path with the test binary, whose GetGameAPI is
- * below.
+ * down the search path. No library is built: the suite's dlopen, in
+ * test_sv_levelname.c, answers one path with the test binary.
  *
  * =======================================================================
  */
 
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#endif
-
-#include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -49,22 +43,10 @@
    directory (the suite runs as with -portable) */
 #define GL_GAME "t_264"
 
-/* the path dlopen answers with this binary */
-static char gl_good[MAX_OSPATH];
-
-/* the engine's calls reach this one: a binary's own comes first */
-__attribute__((visibility("default"))) void *
-dlopen(const char *path, int mode)
-{
-	static void *(*real)(const char *, int);
-
-	if (!real)
-	{
-		*(void **)&real = dlsym(RTLD_NEXT, "dlopen");
-	}
-
-	return real((path && gl_good[0] && !strcmp(path, gl_good)) ? NULL : path, mode);
-}
+/* the path dlopen answers with this binary, and the game its GetGameAPI
+   gives: a binary has one of each (test_sv_levelname.c) */
+extern char t273_lib[MAX_OSPATH];
+extern game_export_t *t273_ge;
 
 static void
 gl_init(void)
@@ -72,24 +54,15 @@ gl_init(void)
 	printf("gamelib: started\n");
 }
 
-__attribute__((visibility("default"))) void *GetGameAPI(const void *import);
-
-void *
-GetGameAPI(const void *import)
-{
-	static game_export_t api;
-
-	(void)import;
-	api.apiversion = GAME_API_VERSION;
-	api.Init = gl_init;
-
-	return &api;
-}
-
 static void
 gl_child(void *arg)
 {
+	static game_export_t api;
+
 	(void)arg;
+	api.apiversion = GAME_API_VERSION;
+	api.Init = gl_init;
+	t273_ge = &api;
 	FS_BuildGameSpecificSearchPath(GL_GAME);
 	SV_InitGameProgs();
 }
@@ -102,9 +75,9 @@ gl_start(const char *good)
 {
 	int code;
 
-	Q_strlcpy(gl_good, good, sizeof(gl_good));
+	Q_strlcpy(t273_lib, good, sizeof(t273_lib));
 	code = t_expect_exit(gl_child, NULL, gl_out, sizeof(gl_out));
-	gl_good[0] = '\0';
+	t273_lib[0] = '\0';
 
 	return code;
 }

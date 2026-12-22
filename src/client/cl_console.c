@@ -670,7 +670,7 @@ Con_DrawConsole(float frac)
 	   window); the renderer that is loaded decides, not vid_renderer */
 	{
 		int bx, by, bw, bh;
-		int keep43 = Con_BackKeep43(con_backaspect->value, vid_loaded_renderer);
+		int keep43 = Con_BackKeep43(con_backaspect->value, VID_RunningRenderer());
 
 		Con_BackRect(viddef.width, viddef.height, lines, keep43, &bx, &by, &bw, &bh);
 		Draw_StretchPic(bx, by, bw, bh, "conback");

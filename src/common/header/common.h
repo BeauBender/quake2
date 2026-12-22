@@ -510,10 +510,22 @@ void Cmd_TokenizeString(char *text, qboolean macroExpand);
 /* Takes a null terminated string.  Does not need to be /n terminated. */
 /* breaks the string up into arg tokens. */
 
+size_t Cmd_NameSpan(const char *name);
+
+/* How much of a name, a file's or one a server chose, can be part of one */
+/* command: all of it, or up to the first ';', quote or control character */
+/* (FIX435). */
+
 void Cmd_ExecuteString(char *text);
 
 /* Parses a single line of text into arguments and tries to execute it */
 /* as if it was typed at the console */
+
+void Cmd_ExecuteServerString(char *text);
+
+/* The same for a line that counts as a server's */
+/* (Cbuf_ExecutingServerText), and so does what it queues: an rcon */
+/* command in a game the client program hosts (FIX435). */
 
 void Cmd_ForwardToServer(void);
 
@@ -558,6 +570,11 @@ void Cvar_SetValue(const char *var_name, float value);
 
 /* expands value to a string and calls Cvar_Set */
 
+void Cvar_SetByPlayer(const char *var_name, const char *value);
+
+/* Cvar_Set for a value the player chose in a menu: it is the player's */
+/* from now on, and saved, also where a server wrote the cvar (FIX426) */
+
 float Cvar_VariableValue(const char *var_name);
 
 /* returns 0 if not defined or non numeric */
@@ -580,6 +597,16 @@ char *Cvar_CompleteVariable(char *partial);
 void Cvar_GetLatchedVars(void);
 
 /* any CVAR_LATCHED variables that have been set will now take effect */
+
+void Cvar_SavedAdd(const char *var_name, const char *value);
+void Cvar_SavedApply(void);
+void Cvar_SavedReport(void);
+void Cvar_SavedDrop(void);
+
+/* a loaded savegame's cvars: Add keeps a value, Apply sets the kept values */
+/* whose cvars are CVAR_LATCH, Cvar_Get sets one when it registers its */
+/* cvar as CVAR_LATCH, Report names those that still wait, and Drop */
+/* forgets them, when their game ends */
 
 qboolean Cvar_Command(void);
 
@@ -817,6 +844,30 @@ qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
 
+/* The game data folder a player chose on macOS (TASK361): the macOS client
+   and the unit tests only, see src/common/filesystem.c. */
+#define DATADIR_FILE "datadir.path"
+
+typedef enum
+{
+	DATADIR_CHOSEN,   /* the player chose a folder */
+	DATADIR_DECLINED, /* the player quit or cancelled */
+	DATADIR_FAILED    /* the window could not be shown */
+} dataDirAnswer_t;
+
+/* Asks the player for a folder. dir is set only for DATADIR_CHOSEN. */
+typedef dataDirAnswer_t (*fsAskDataDir_t)(const char *text, char *dir, size_t len);
+
+qboolean FS_ReadDataDir(char *dir, size_t len);
+qboolean FS_WriteDataDir(const char *dir);
+qboolean FS_FindGameData(void);
+dataDirAnswer_t FS_AskGameData(fsAskDataDir_t ask);
+void FS_ChooseGameData(qboolean (*opened)(void), fsAskDataDir_t ask);
+
+/* src/client/vid/vid.c, the macOS client only */
+qboolean VID_OpenedByFinder(void);
+dataDirAnswer_t VID_AskDataDir(const char *text, char *dir, size_t len);
+
 /* a null buffer will just return the file length without loading */
 /* a -1 length is not present */
 
@@ -932,6 +983,20 @@ void SCR_BeginLoadingPlaque(void);
 void SV_Init(void);
 void SV_Shutdown(char *finalmsg, qboolean reconnect);
 void SV_Frame(int usec);
+
+/* What a savegame slot holds, for the load and save menus. A damaged
+   save is one that `load` refuses for its server.ssv. */
+typedef enum
+{
+	SAVE_EMPTY,
+	SAVE_DAMAGED,
+	SAVE_GOOD
+} savestate_t;
+
+/* the comment field of server.ssv: part of the savegame format */
+#define SAVE_COMMENT_CHARS 32
+
+savestate_t SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS]);
 
 /* How the last demo ended, for the pin harness: nothing has ended yet,
    it reached its end marker, or the file ended before the marker. */

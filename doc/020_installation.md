@@ -221,6 +221,9 @@ The game data is searched for, in this order, in:
   commandline argument.
 - A systemwide directory, if the build set one (`WITH_SYSTEMWIDE`, see the
   [Packaging Guide](070_packaging.md)).
+- On macOS, the folder chosen in the app's window (see
+  [A macOS app bundle](#a-macos-app-bundle-and-game-mode)), only when none
+  of the above has the game data.
 
 Mods given with the `game` cvar are searched before *baseq2/*.
 
@@ -450,6 +453,18 @@ replaces only the files it copies and the *ref_\** files beside the
 executable, and never removes the bundle. `make clean`
 removes *build/* and the bundle with it, including anything `-portable`
 wrote there.
+
+Opened with a double click, the app needs no option: when it finds no game
+data it says so and offers to choose the folder that *baseq2/* is in. A
+folder without *baseq2/pak0.pak* is refused, and Quit or Cancel ends the
+app. The choice is saved in *datadir.path* in the home directory (one line,
+the path; delete the file to forget it) and is used by every later start
+that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
+`-portable` or as a dedicated server. Nothing is written to the chosen
+folder. Choose a folder that holds Quake II only: every folder in it can be
+loaded as a mod, and a mod runs code. The window opens only for a start
+through the Finder, the Dock or `open` without arguments; from a terminal or
+a script, missing data is an error message, as before.
 
 `MACOS_BUNDLE_ID` sets the bundle identifier. `MACOS_MIN` (default 14.0) is
 the oldest macOS the bundle is built for: the engine, SDL, the game, the
@@ -814,6 +829,13 @@ the "touch size" and "left-handed" items of the controller page of the
 controls menu. Elsewhere `in_touch` does nothing, and the three items are
 greyed.
 
+A window that is taller than it is wide has a layout of its own. The two
+sticks are side by side at the bottom, each half the width. Above them
+fire, jump and use item stand in a column at the right edge, and crouch
+and next weapon at the left edge, which leaves the middle third of the
+width free of them. Menu and console stay at the top, the d-pad, OK and
+Back at the bottom, and "left-handed" mirrors it all.
+
 The controls are shown only while touch is the only input. While a
 hardware keyboard is connected they are not drawn in the game, the console
 or a chat message, and a touch there does nothing; a menu still has its
@@ -883,6 +905,3 @@ Not supported yet:
 * The app does not turn to portrait. *Info.plist* lists the two landscape
   orientations and the view controller allows only the window's own aspect
   (card [#795](https://github.com/BeauBender/quake2/issues/795)).
-* The touch controls have one layout, written for landscape. In a portrait
-  window the sticks sit at mid-height and the buttons cover the weapon
-  (card [#800](https://github.com/BeauBender/quake2/issues/800)).

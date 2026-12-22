@@ -1,6 +1,8 @@
 # 0008. Apple platforms only
 
 Status: decided by the owner, 2026-11-14.
+Amended by [record 0018](0018-ci-once-per-change.md) (decision 2: Cppcheck is
+the workflow `cppcheck.yml`, and CodeQL runs nightly only).
 
 Number 0007 is the pull-request evidence record. The card that asked for
 this record (TASK95) named the file 0007, which was already taken.

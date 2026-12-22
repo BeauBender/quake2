@@ -113,7 +113,6 @@ precache
 prog
 quit
 r_listmodes
-rcon
 reconnect
 reset
 resetall
