@@ -5405,6 +5405,8 @@ else
 	if [ "$rc" = 99 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m does not compile"
+		hl_note "skipped: tests/metal/rmb_light_probe.m does not compile"
+		fail=1 # (bad set it; check-ci-parity takes a skip line for a failure only with this one after it)
 	elif [ "$rc" != 0 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m failed"

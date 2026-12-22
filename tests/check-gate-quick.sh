@@ -919,7 +919,11 @@ mutant t0-one-pattern rreader RECW "$RECWRITER" \
 mutant hdr-not-needed rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") ;;'
 mutant hdr-stage-lost rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") gate_need=ran ;;'
 mutant hdr-no-answer rhdr RTEST "$TESTSH" '"$gate_hdrf") || gate_rt=' '"$gate_hdrf") || :'
-mutant hdr-unrecorded rhdr RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' '	echo "test.sh: HDR GPU probe: $gate_hdr"'
+mutant hdr-unrecorded rhdr RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' '	: "test.sh: HDR GPU probe: $gate_hdr"'
+mutant hdr-inherited rhdr RTEST "$TESTSH" 'unset GATE_HDR_PROBE' ':'
+mutant hdr-probe-unnamed rhdr RTEST "$TESTSH" 'gate_step="HDR GPU probe"' ':'
+mutant hdr-question-unnamed rhdr RTEST "$TESTSH" 'echo "test.sh: tests/metal/rt_device.m gives' 'gate_step=; echo "test.sh: tests/metal/rt_device.m gives'
+mutant hdr-pipe rhdr RTEST "$TESTSH" "trap '' PIPE # (a reader" ': # (a reader'
 
 if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"

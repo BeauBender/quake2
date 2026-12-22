@@ -230,10 +230,11 @@ gate_record() {
 gate_exit() {
 	_gx=$?
 	gate_unwatch # (the lock's EXIT trap did this; this one took its place)
-	# (a reader that is gone must not end the trap before the record)
-	trap '' PIPE
+	trap '' PIPE # (a reader that is gone must not end this trap before the record)
 	gate_hdr_read
-	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2>&1 || :
+	# (into the record first: a print that fails must not keep it out)
+	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2> /dev/null || :
+	echo "test.sh: HDR GPU probe: $gate_hdr" || :
 	[ -z "$gate_hdrf" ] || rm -f "$gate_hdrf" 2> /dev/null || :
 	if [ -n "$gate_passed" ]; then
 		gate_record pass "$_gx"
@@ -264,11 +265,12 @@ fi
 # what the light probe's line must then start with: "ran:" is a whole run,
 # "ran" also one without the render stage, which that GPU lacks. A question
 # with no answer ends the gate: it is not a no. A tree without the light
-# probe has nothing to ask for (check-ref-metal.sh fails without it).
+# probe has nothing to ask for (check-ref-metal.sh fails without it). (-g0:
+# a CC with -g would leave a .dSYM directory beside the program.)
 if [ "$(uname -s)" = Darwin ] && [ -f tests/metal/rmb_light_probe.m ]; then
 	gate_step="tests/metal/rt_device.m"
 	gate_rt=
-	if ${CC:-cc} -fobjc-arc -o "$gate_hdrf" "$gate_step" -framework Foundation -framework Metal -framework CoreGraphics; then
+	if ${CC:-cc} -g0 -fobjc-arc -o "$gate_hdrf" "$gate_step" -framework Foundation -framework Metal -framework CoreGraphics; then
 		gate_rt=$("$gate_hdrf") || gate_rt=
 	fi
 	case $gate_rt in
