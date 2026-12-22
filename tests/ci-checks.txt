@@ -18,7 +18,6 @@ check-card-close-labels.sh
 check-checkout-current.sh
 check-ci-map.sh
 check-ci-parity.sh
-check-codeql-changes.sh
 check-compat-names.sh
 check-coverage-floor.sh
 check-create-path-callers.sh
@@ -27,6 +26,7 @@ check-cvar-docs.sh
 check-doc-links.sh
 check-doc-names.sh
 check-evidence.sh
+check-full-suite.sh
 check-gate-parallel.sh
 check-gate-quick.sh
 check-grant.sh

@@ -86,6 +86,7 @@ TEST(download_filter)
 		"maps/..",
 		".hidden",
 		"/etc/passwd",
+		"\\maps/q2dm1.bsp",
 		"c:/autoexec.cfg",
 		"maps:stream",
 		"game.dll",

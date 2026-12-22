@@ -8,13 +8,14 @@ maps/q2dm1.bsp               sent "download maps/q2dm1.bsp" (temp maps/q2dm1.tmp
 players/male/grunt.pcx       sent "download players/male/grunt.pcx" (temp players/male/grunt.tmp)
 sound/world/amb10.wav        sent "download sound/world/amb10.wav" (temp sound/world/amb10.tmp)
 textures/e1u1/floor1_1.wal   sent "download textures/e1u1/floor1_1.wal" (temp textures/e1u1/floor1_1.tmp)
-../outside.cfg               refused: Refusing to download a path containing '..' or ':' or starting with '.' or '/': ../outside.cfg
-maps/../../outside.cfg       refused: Refusing to download a path containing '..' or ':' or starting with '.' or '/': maps/../../outside.cfg
-maps/..                      refused: Refusing to download a path containing '..' or ':' or starting with '.' or '/': maps/..
-.hidden                      refused: Refusing to download a path containing '..' or ':' or starting with '.' or '/': .hidden
-/etc/passwd                  refused: Refusing to download a path containing '..' or ':' or starting with '.' or '/': /etc/passwd
-c:/autoexec.cfg              refused: Refusing to download a path containing '..' or ':' or starting with '.' or '/': c:/autoexec.cfg
-maps:stream                  refused: Refusing to download a path containing '..' or ':' or starting with '.' or '/': maps:stream
+../outside.cfg               refused: Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': ../outside.cfg
+maps/../../outside.cfg       refused: Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': maps/../../outside.cfg
+maps/..                      refused: Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': maps/..
+.hidden                      refused: Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': .hidden
+/etc/passwd                  refused: Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': /etc/passwd
+\maps/q2dm1.bsp              refused: Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': \maps/q2dm1.bsp
+c:/autoexec.cfg              refused: Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': c:/autoexec.cfg
+maps:stream                  refused: Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': maps:stream
 game.dll                     refused: Refusing to download a file at the top of a game directory: game.dll
 baseq2/game.so               refused: Refusing to download a path ending in '.so': baseq2/game.so
 lib/libfoo.dylib             refused: Refusing to download a path ending in '.dylib': lib/libfoo.dylib
