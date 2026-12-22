@@ -1197,6 +1197,14 @@ CL_ParseClientinfo(int player)
 	CL_LoadClientinfo(ci, s);
 }
 
+qboolean
+CL_MapName(const char *configstring, char *mapname, size_t size)
+{
+	Q_strlcpy(mapname, configstring + 5, size); /* skip "maps/" */
+	mapname[strlen(mapname) - 4] = 0; /* cut off ".bsp" */
+	return true;
+}
+
 static void
 CL_ParseConfigString(void)
 {
