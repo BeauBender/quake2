@@ -447,25 +447,19 @@ GI_FreeTags(int tag)
 }
 
 /*
- * The game module's AddCommandString. Text from the game runs as at
- * most one command line: it is refused whole if Cbuf_Execute would
- * split it, which is the rule in Cbuf_Execute (cmdparser.c) applied
- * here: a '\n' before the last character, or a ';' outside quotes
- * (an even count of '"' before it). A level name from map data (the
- * "gamemap" an ExitLevel builds from level.changemap) could otherwise
- * close the quote and start a second command. A ';' inside quotes is
- * an argument and stays allowed. '\r' is not a split point for
- * Cbuf_Execute, so it is not refused. An unmatched '"' is refused too
- * (FIX274): ExitLevel cuts a long name together with its quote and its
- * line end, and Cbuf_Execute would read the text queued next as the rest
- * of that line, with its quotes turned round and split at a ';' inside
- * them. The stock game sends "gamemap \"<name>\"\n" and
- * "menu_loadgame\n", both fine.
+ * The game module's AddCommandString. The texts often hold a level name
+ * out of a map or a savegame, which must not add a command. A text is
+ * refused whole if Cbuf_Execute (cmdparser.c) would split it, at a '\n'
+ * before the last character or a ';' outside quotes (FIX160), or if it
+ * has an unmatched '"', which would turn round the quotes of the text
+ * queued next (FIX274). If the refused text has no line end, the game's
+ * next texts in the same server frame are the rest of its line: they are
+ * refused too, up to and including the one with the line end.
  */
 void
 SV_GameAddCommandString(const char *text)
 {
-	const char *p;
+	const char *p, *fault = NULL;
 	int quotes = 0;
 
 	for (p = text; *p != '\0'; p++)
@@ -477,18 +471,30 @@ SV_GameAddCommandString(const char *text)
 
 		if (((*p == ';') && !(quotes & 1)) || ((*p == '\n') && (p[1] != '\0')))
 		{
-			Com_Printf("%s: refused command text that holds more than one command.\n", __func__);
-			return;
+			fault = "command text that holds more than one command";
 		}
 	}
 
-	if (quotes & 1)
+	if (sv.refusedline == sv.framenum + 1)
 	{
-		Com_Printf("%s: refused command text with an unmatched quote.\n", __func__);
+		fault = "the rest of a refused line";
+	}
+	else if (!fault && (quotes & 1))
+	{
+		fault = "command text with an unmatched quote";
+	}
+
+	if (!fault)
+	{
+		Cbuf_AddText(text);
 		return;
 	}
 
-	Cbuf_AddText(text);
+	Com_Printf("%s: refused %s.\n", __func__, fault);
+
+	/* what an earlier call queued of the line ends here */
+	Cbuf_AddText("\n");
+	sv.refusedline = ((p > text) && (p[-1] == '\n')) ? 0 : sv.framenum + 1;
 }
 
 void

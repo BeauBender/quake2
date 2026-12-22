@@ -179,19 +179,27 @@ TEST(gamemap_from_changemap_adds_no_command)
 /* A level.changemap of 250 characters: ExitLevel's 256 bytes end inside
    the name, so its text has one quote and no line end. The text queued
    next was read on from there, its own quotes turned round, and the `;`
-   inside them started t274_probe. Red before: the probe runs. Mutant: an
-   unmatched quote allowed. */
+   inside them started t274_probe. The same with a name that holds two
+   quotes, three with the one before it. Red before: the probe runs.
+   Mutants: an unmatched quote allowed; only a single quote refused (the
+   second name). */
 TEST(gamemap_cut_name_leaves_the_next_text_whole)
 {
+	const char *starts[] = {"", "x\" \""};
 	char out[8192], name[251];
 	const t274_level_t l = {NULL, name, "t274_echo \"a;t274_probe;b\"\n"};
+	int i;
 
-	memset(name, 'a', sizeof(name) - 1);
-	name[sizeof(name) - 1] = 0;
-	t274_run(&l, out, sizeof(out));
-	T_CHECK(strstr(out, "refused command text with an unmatched quote") != NULL);
-	T_CHECK(strstr(out, "t274 probe") == NULL);
-	T_CHECK(strstr(out, "t274 echo a;t274_probe;b\n") != NULL);
+	for (i = 0; i < 2; i++)
+	{
+		memset(name, 'a', sizeof(name) - 1);
+		name[sizeof(name) - 1] = 0;
+		memcpy(name, starts[i], strlen(starts[i]));
+		t274_run(&l, out, sizeof(out));
+		T_CHECK(strstr(out, "refused command text with an unmatched quote") != NULL);
+		T_CHECK(strstr(out, "t274 probe") == NULL);
+		T_CHECK(strstr(out, "t274 echo a;t274_probe;b\n") != NULL);
+	}
 }
 
 /* What valid games send goes through as it is: the next entry of a map

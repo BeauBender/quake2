@@ -71,6 +71,8 @@ typedef struct
 
 	unsigned time;                  /* always sv.framenum * 100 msec */
 	int framenum;
+	int refusedline;                /* framenum + 1 while the game is in a refused command
+									   line without its end (SV_GameAddCommandString) */
 
 	char name[MAX_QPATH];           /* map name, or cinematic name */
 	struct cmodel_s *models[MAX_MODELS];
