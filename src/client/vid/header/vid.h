@@ -55,6 +55,8 @@ int VID_ReplayFrame(void);
 void VID_CloseReplay(void);
 
 void	VID_MenuInit(void);
+/* a renderer was loaded, after its Init: what the video menu waited for (TASK335) */
+void	VID_MenuRestarted(void);
 void	VID_MenuDraw(void);
 const char *VID_MenuKey(int);
 

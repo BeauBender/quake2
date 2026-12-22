@@ -1034,6 +1034,8 @@ VID_CheckChanges(void)
 
 		// Unblock the client.
 		cls.disable_screen = false;
+
+		VID_MenuRestarted();
 	}
 
 	if (rs == RESTART_PARTIAL)

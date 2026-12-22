@@ -181,6 +181,24 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 	}
 }
 
+vidapply_t
+VidRules_Applies(const char *cvar, const char *renderer)
+{
+	return VIDAPPLY_APPLY;
+}
+
+const char *
+VidRules_AppliesText(const char *cvar, const char *renderer)
+{
+	return "applies on apply";
+}
+
+const char *
+VidRules_LeaveCvar(int i)
+{
+	return NULL;
+}
+
 vidrule_t
 VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 {

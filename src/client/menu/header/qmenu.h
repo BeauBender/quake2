@@ -149,6 +149,8 @@ void M_PushMenu(menuframework_s* menu);
 menuframework_s *M_GetActiveMenu(void);
 /* changes a flag by which the next select does another thing than the last one; no other code does */
 void M_SetArmed(int *flag, int on);
+/* a message box over the open page, for videomenu.c; the text is not copied */
+void M_ShowMessage(const char *text);
 
 void Field_InitState(menufield_s *f, const char *s, int len, int vislen);
 void Field_ResetCursor(menuframework_s *m);

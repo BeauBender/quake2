@@ -191,6 +191,12 @@ M_SetArmed(int *flag, int on)
 	}
 }
 
+void
+M_ShowMessage(const char *text)
+{
+	Menu_StartPopup(&m_popup, text, 5000);
+}
+
 static void
 M_PopMenu(qboolean silent)
 {

@@ -3313,6 +3313,11 @@ VID_MenuInit(void)
 	s_ropts_menu.x -= 8;
 }
 
+void
+VID_MenuRestarted(void)
+{
+}
+
 /*
  * VIDEO MENU
  */
