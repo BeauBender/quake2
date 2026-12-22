@@ -14,12 +14,13 @@
 #             not matter; "..." stands for any code without a brace
 # Adding a line to guard is adding a row; its mutants come from the row.
 #
-# Refused: a row whose file or function is gone, or whose function is defined
+# Refused: an empty table; a row with a missing field; a row whose file or function is gone, or whose function is defined
 # twice; a body without the text (removed, commented out, its result ignored);
 # "if (0)" or "if (false)" anywhere in the body; and any "#if", "#ifdef",
 # "#ifndef", "#elif" or "#else" in the body other than the row's guard
 # ("#if 0" among them).
-# NOT caught: an early "return" or a "goto" before the site, "if (1 == 2)",
+# NOT caught: an early "return" or a "goto" before the site, a conditional
+# "return" inside the code "..." stands for, "if (1 == 2)",
 # "while (0)", a further "if (...)" written before the site, the site moved
 # under or away from the row's own guard where the text does not hold the
 # guard, an "#if 0" around the whole function, a macro that redefines a held
@@ -39,8 +40,8 @@ trap 'rm -rf "${tmpd:?}"' EXIT
 trap 'exit 1' INT TERM
 
 cat > "${tmpd:?}/table" <<'EOF'
-src/client/sound/ogg.c@OGG_LoadAsWav@FIX105@-@if (!S_VorbisWavinfo(stb_vorbis_stream_length_in_samples(ogg2wav_file), ogg2wav_file->sample_rate, ogg2wav_file->channels, info)) { ... return; }
-src/client/sound/ogg.c@OGG_LoadAsWav@FIX105@-@if (!S_VorbisDecoded(info, read_frames)) { ... return; }
+src/client/sound/ogg.c@OGG_LoadAsWav@FIX105@-@if (!S_VorbisWavinfo(stb_vorbis_stream_length_in_samples(ogg2wav_file), ogg2wav_file->sample_rate, ogg2wav_file->channels, info)) { ... return; } final_buffer = Z_Malloc(info->samples * sizeof(short));
+src/client/sound/ogg.c@OGG_LoadAsWav@FIX105@-@if (!S_VorbisDecoded(info, read_frames)) { ... return; } *buffer = final_buffer;
 src/client/cl_main.c@CL_Precache_f@FIX262@-@return; } CL_StartPrecache();
 src/client/refresh/metal/common/rm_safe_window.h@rm_safe_window@FIX421@#if defined(__APPLE__) && TARGET_OS_IOS@if (SDL_GetWindowSize(win, &w, &h) && rm_corner_insets(win, corner)) { rm_safe_area_corners(w, h, &safe, corner); r->x = safe.x; r->y = safe.y; r->w = safe.w; r->h = safe.h;
 src/client/menu/qmenu.c@Menu_DrawStatusBar@FIX421@#if !defined(__APPLE__) || !TARGET_OS_IOS@#if !defined(__APPLE__) || !TARGET_OS_IOS else { Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0); } #endif
@@ -95,13 +96,15 @@ END {
 	body = ""
 	for (i = first; i <= NR; i++) {
 		s = squeeze(src[i])
-		if (s ~ /^#(if|ifdef|ifndef|elif|else)/ && s != guard)
+		# "if" covers #ifdef and #ifndef too
+		if (s ~ /^#(if|elif|else)/ && s != guard)
 			die("a preprocessor conditional that is not the row's guard: " src[i])
 		start[i] = length(body) + 1; len[i] = length(s)
 		body = body s; last = i
 		if (src[i] ~ /^}/) break
 	}
-	if (body ~ /if\((0|false)\)/) die("the body holds if (0)")
+	if (match(body, /if\((0|false)\)/))
+		die("the body holds if (" substr(body, RSTART + 3, RLENGTH - 4) ")")
 	text = squeeze(ENVIRON["TEXT"])
 	gap = index(text, "...")
 	a = gap ? substr(text, 1, gap - 1) : text
@@ -130,28 +133,38 @@ EOF
 # $lines, or prints the refusal and returns 1
 row() {
 	lines=
+	hint="; if the site still applies the helper, edit its row in tests/check-call-sites.sh"
+	case "@$file@$func@$fix@$guard@$text@" in
+	*@@*) echo "$me: a row is missing a field (file@function@fix@guard@text): $file@$func@$fix@$guard@$text"; return 1 ;;
+	esac
 	if [ ! -f "$1/$file" ]; then
-		echo "$me: $fix: $file: $func: the file is gone"
+		echo "$me: $fix: $file: $func: the file is gone$hint"
 		return 1
 	fi
 	if ! lines=$(FUNC=$func GUARD=$guard TEXT=$text awk -f "${tmpd:?}/site.awk" "$1/$file"); then
-		echo "$me: $fix: $file: $func: ${lines:-awk failed}"
+		echo "$me: $fix: $file: $func: ${lines:-awk failed}$hint"
 		return 1
 	fi
 }
 
-root=${1:-.}
-fail=0
-while IFS=@ read -r file func fix guard text; do
-	row "$root" || fail=1
-done < "${tmpd:?}/table"
+# rows TABLE ROOT: every row of TABLE read under ROOT, and at least one
+rows() {
+	n=0
+	bad=0
+	while IFS=@ read -r file func fix guard text; do
+		n=$((n + 1))
+		row "$2" || bad=1
+	done < "$1"
+	[ "$n" -gt 0 ] || { echo "$me: the table is empty"; return 1; }
+	return "$bad"
+}
 
+rows "${tmpd:?}/table" "${1:-.}" || exit 1
 if [ -n "${1:-}" ]; then
-	[ "$fail" = 0 ] || exit 1
 	echo "$me: ok, rules only"
 	exit 0
 fi
-[ "$fail" = 0 ] || exit 1
+fail=0
 
 # edit MODE: the row's file on stdin, changed at the row's lines, on stdout.
 # "drop" removes line $at; the others act on the lines from $a to $b
@@ -161,6 +174,7 @@ edit() {
 	mode == "gone" && index($0, ENVIRON["FUNC"] "(") == 1 { sub(/\(/, "_gone(") }
 	NR == a && mode == "if0" { print "\tif (0) {" }
 	NR == a && mode == "hashif0" { print "#if 0" }
+	NR == a && mode ~ /^#/ { print mode }
 	NR >= a && NR <= b && mode == "comment" { $0 = "//" $0 }
 	NR == a && mode == "ignored" { sub(/if \(/, "(void)(") }
 	NR >= a && NR <= b && mode == "reflow" && $0 !~ /^[ \t]*#|\/\*/ {
@@ -184,8 +198,8 @@ fresh() {
 	cp "$file" "$mut/$file"
 }
 
-# refused NAME: the copy under $mut differs, and the row refuses it with a
-# message that names the fix, the file and the function
+# refused NAME REASON: the copy under $mut differs, and the row refuses it with
+# a message that names the fix, the file and the function and gives REASON
 refused() {
 	m=$((m + 1))
 	if [ -f "$mut/$file" ] && cmp -s "$file" "$mut/$file"; then
@@ -196,9 +210,9 @@ refused() {
 		fail=1
 	else
 		case $got in
-		"$me: $fix: $file: $func: "*) ;;
+		"$me: $fix: $file: $func: $2"*) ;;
 		*)
-			echo "$me: mutant $1 of $fix $func: the message does not name the row: $got"
+			echo "$me: mutant $1 of $fix $func: wanted '$fix: $file: $func: $2', got: $got"
 			fail=1
 			;;
 		esac
@@ -214,21 +228,28 @@ while IFS=@ read -r file func fix guard text; do
 	for at in $held; do
 		fresh
 		edit drop < "$file" > "$mut/$file"
-		refused "drop-line-$at"
+		refused "drop-line-$at" "the body no longer holds"
 	done
 	at=0
-	for mode in comment if0 hashif0 gone twice; do
+	for mode in comment if0 hashif0 "#ifdef X" "#ifndef X" "#elif X" "#else" gone twice; do
+		case $mode in
+		comment) why="the body no longer holds" ;;
+		if0) why="the body holds if (0)" ;;
+		gone) why="the function is gone" ;;
+		twice) why="the function is defined 2 times" ;;
+		*) why="a preprocessor conditional" ;;
+		esac
 		fresh
 		edit "$mode" < "$file" > "$mut/$file"
-		refused "$mode"
+		refused "$mode" "$why"
 	done
 	if sed -n "${a}p" "$file" | grep -q 'if ('; then
 		fresh
 		edit ignored < "$file" > "$mut/$file"
-		refused result-ignored
+		refused result-ignored "the body no longer holds"
 	fi
 	rm -f "${mut:?}/$file"
-	refused file-gone
+	refused file-gone "the file is gone"
 
 	# spaces, line breaks and a comment inside the site do not matter
 	fresh
@@ -243,15 +264,15 @@ while IFS=@ read -r file func fix guard text; do
 done < "${tmpd:?}/table"
 
 # hand-made mutants, for what a row cannot make by itself
-# hand NAME PATTERN SCRIPT: the sed script applied to the file of the first
-# row that holds PATTERN
+# hand NAME PATTERN SCRIPT [REASON]: the sed script applied to the file of the
+# first row that holds PATTERN
 hand() {
 	IFS=@ read -r file func fix guard text <<EOF
 $(grep -F -m 1 "$2" "${tmpd:?}/table")
 EOF
 	fresh
 	sed -e "$3" "$file" > "$mut/$file"
-	refused "$1"
+	refused "$1" "${4:-the body no longer holds}"
 }
 # the call moved inside the old-demo branch, before its return
 hand precache-in-old-demo-branch CL_StartPrecache '/^CL_Precache_f(/,/^}/{s/^\tCL_StartPrecache();$//;s/^\(\t\tCL_PrepRefresh();\)$/\1 CL_StartPrecache();/;}'
@@ -259,10 +280,26 @@ hand precache-in-old-demo-branch CL_StartPrecache '/^CL_Precache_f(/,/^}/{s/^\tC
 hand wavinfo-inverted S_VorbisWavinfo 's/if (!S_VorbisWavinfo(/if (S_VorbisWavinfo(/'
 # the call left in place but no longer a refusal
 hand decoded-no-return S_VorbisDecoded '/S_VorbisDecoded(/,/return;/s/return;/;/'
-# the site moved to the other branch of the row's own guard
+# the refusal made to return only on an "else": braces inside "..."
+hand decoded-return-in-else S_VorbisDecoded '/S_VorbisDecoded(/,/return;/s/return;/} else { return;/'
+# an empty "#else" added before the row's own "#endif"
 hand statusbar-else-branch Draw_Fill '/^Menu_DrawStatusBar(/,/^}/s/^#endif$/#else\
-#endif/'
-hand corners-if-false rm_safe_area_corners 's/^\([[:space:]]*\)rm_safe_area_corners(/\1if (false) rm_safe_area_corners(/'
+#endif/' "a preprocessor conditional"
+hand corners-if-false rm_safe_area_corners 's/^\([[:space:]]*\)rm_safe_area_corners(/\1if (false) rm_safe_area_corners(/' "the body holds if (false)"
+
+# unrowed NAME REASON GOT: a refusal that no row of the table makes
+unrowed() {
+	m=$((m + 1))
+	case $3 in
+	"$me: $2"*) ;;
+	*)
+		echo "$me: mutant $1: wanted '$2', got: ${3:-accepted}"
+		fail=1
+		;;
+	esac
+}
+unrowed missing-field "a row is missing a field" "$(text=; row .)"
+unrowed empty-table "the table is empty" "$(rows /dev/null .)"
 
 [ "$fail" = 0 ] || exit 1
 echo "$me: ok, $(grep -c . "${tmpd:?}/table") rows, $m mutants refused"
