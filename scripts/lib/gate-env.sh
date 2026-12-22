@@ -12,6 +12,7 @@ gate_env_keep() {
 	case $1 in
 	PATH | HOME | TMPDIR | USER | LOGNAME | SHELL | TERM | TERM_* | COLORTERM | LANG | LC_* | TZ | COMMAND_MODE | XPC_* | __CF*) ;; # the system's
 	_ | PWD | OLDPWD | SHLVL) ;; # every shell exports them again
+	AWKPATH | AWKLIBPATH) ;; # GNU awk puts both into ENVIRON itself, set or not (untested: no GNU awk here)
 	XDG_CACHE_HOME | XDG_CONFIG_HOME) ;; # the built tools and the host lock; git's configuration
 	CC | DEVELOPER_DIR | SDKROOT | TOOLCHAINS) ;; # which toolchain
 	GIT_CONFIG_GLOBAL | GIT_CONFIG_SYSTEM | GIT_CONFIG_NOSYSTEM | GIT_CONFIG_COUNT | GIT_CONFIG_KEY_* | GIT_CONFIG_VALUE_*) ;; # git's configuration (safe.directory); not GIT_DIR and its like, which name another repository
@@ -19,7 +20,7 @@ gate_env_keep() {
 	CI | GITHUB_* | RUNNER_*) ;; # GitHub Actions: no host lock there, the event ci-checks.sh reads
 	CI_CHECKS_GROUP | GATE_ALL | GATE_JOBS) ;; # which checks the two scripts run, and how many at a time
 	BENCH_LOCK | BENCH_LOCK_CPU | BENCH_LOCK_ENTRY | BENCH_LOCK_TOKEN | BENCH_LOCK_WAIT | BENCH_STATE | BENCH_STOP_GRACE | GRANT_TOKEN) ;; # the host lock, which test.sh runs itself under
-	*_REQUIRE) ;; # turns a check's skip into a failure
+	*_REQUIRE | IMGDEC_SELFTEST_STRICT) ;; # 1 turns a check's skip, or an inconclusive case, into a failure
 	CHECK_JOBS) ;; # how many jobs a check's build has
 	CHECK_GRANT_BOUND | CHECK_GRANT_MUTANT_BOUND | IMGDEC_CHECK_SECONDS | PROC_BOUND | REQUIRE_GUARDS_WALL | UPSCALE_METALFX_CHECK_SECONDS | UPSCALE_VT_CHECK_SECONDS | VIDEOMENU_CHECK_SECONDS) ;; # wall bounds: a run that outlives one fails
 	CHECK_READERS_OF_VERBOSE | HDR_MUTANT_SHOW | RM_CHECK_VERBOSE | VERBOSE) ;; # print more
@@ -34,19 +35,20 @@ gate_env_keep() {
 # that is readonly in bash or is no shell name, a function of bash. The names
 # are read by awk, not from the lines of env, where a value can hold a line
 # that looks like an assignment. GATE_ENV_PID is this pid in the second run,
-# which then ends, and does not loop, on a name that is still there.
+# which then ends, and does not loop, on a name that is still there. A
+# shell that cannot write the here-document (bash, on a full disk) ends it too.
 gate_env_only() {
 	set +a # (allexport, from SHELLOPTS, would export the names below)
 	_ge_s=$1 _ge_out= _ge_pid=${GATE_ENV_PID:-}
 	unset GATE_ENV_PID
 	shift
 	set -- "GATE_ENV_PID=$$" sh "$PWD/scripts/$_ge_s" "$@"
-	_ge_all=$(awk 'BEGIN { for (n in ENVIRON) print n }' < /dev/null | LC_ALL=C sort) || _ge_all=
+	_ge_all=$(command awk 'BEGIN { for (n in ENVIRON) print n }' < /dev/null | LC_ALL=C command sort) || _ge_all=
 	while IFS= read -r _ge_n; do
 		if gate_env_keep "$_ge_n"; then continue; fi
 		_ge_out="$_ge_out $_ge_n"
 		set -- -u "$_ge_n" "$@"
-	done << EOF
+	done << EOF || _ge_all=
 $_ge_all
 EOF
 	if [ -z "$_ge_all" ] || { [ -n "$_ge_out" ] && [ "$_ge_pid" = "$$" ]; }; then

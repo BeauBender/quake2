@@ -53,7 +53,7 @@ done << gate_vars
 $(set)
 gate_vars
 
-cd "$(dirname "$0")/.."
+CDPATH='' cd "$(dirname "$0")/.."
 
 # Only the variables of one keep list reach the checks and the builds below
 # (FIX442): with any other in the environment (a check's test hook, MAKEFLAGS=-i

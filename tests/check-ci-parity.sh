@@ -109,7 +109,8 @@
 #
 # (d) FIX442: scripts/test.sh and scripts/ci-checks.sh hand their checks only
 #     the variables of scripts/lib/gate-env.sh. Both run here, under sh and
-#     dash, on a stub scheduler that prints its environment (cleared below).
+#     dash, on a stub scheduler that prints its environment (cleared below);
+#     its status and the caller's arguments must survive the second run.
 #
 # Then a self-test on scratch copies of those files (never the real tree):
 # the copy passes, a guarded skip and a single-line allow-list entry pass,
@@ -1505,8 +1506,9 @@ if [ "$fail" = 0 ]; then
 	grep -v '^check-pre-push-hook\.sh|' "$tmp/prepushallow/tests/ci-skip-allow.txt" > "$tmp/prepushallow/a" && mv "$tmp/prepushallow/a" "$tmp/prepushallow/tests/ci-skip-allow.txt"
 	refused prepushallow "tests/check-pre-push-hook.sh:" "keyed on the environment"
 
-	# (d): each script without the clearing, a list that keeps everything, and
-	# one without a documented switch
+	# (d): each script without the clearing, a list that keeps everything, one
+	# without a documented switch, and a second run that loses the scheduler's
+	# status or the arguments
 	# envmut <file> <sed script> <what cleared must say>
 	envmut() {
 		mutants=$((mutants + 1))

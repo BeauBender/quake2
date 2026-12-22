@@ -76,7 +76,7 @@ case ${1-} in
 esac
 cr=$(printf '\r')
 
-cd "$(dirname "$0")/.."
+CDPATH='' cd "$(dirname "$0")/.."
 
 # Only the variables of one keep list reach the checks (FIX442): not a check's
 # test hook, nor a MAKEFLAGS=-i or -n, which would turn a failing or empty
