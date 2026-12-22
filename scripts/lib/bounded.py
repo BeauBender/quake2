@@ -40,6 +40,9 @@ this order:
                                 or it was KILLed or died after the start and nothing watches the command
   any other status              the command's own: 128+n is the signal n (an exit of 128+n by itself is
                                 told apart from that by nothing), and its own 124, 125 or 126 an exit
+Popen gives 0 for a status that it could not read, as in a process that ignores SIGCHLD. So for a 0 the
+status is first told from the events: 125 with no "spawned" event, 124 with "deadline" and "reaped",
+else the one of "reaped".
 So a supervisor KILLed before its "spawned" event reads as a command that signal ended: nothing was
 started, but for the moment between the start and that event, which neither side can see.
 
@@ -205,8 +208,20 @@ def _not_started(cmd, kw):
     raise OSError("the process supervisor could not run %s (status 125)" % prog)
 
 
+def _lost_status(events):
+    """The supervisor's status by its events alone; 0 when they do not tell it."""
+    if not _said(events, "spawned"):
+        return 125
+    st = [int(x[7:]) for w in events if w[:1] == ["reaped"] for x in w if x[:7] == "status=" and x[7:].isdigit()]
+    if st and _said(events, "deadline"):
+        return TIMEOUT_STATUS
+    return st[-1] if st else 0
+
+
 def _outcome(rc, events, cmd, kw):
     """(returncode, how) of the supervisor's status rc (Popen's) and its events: the module's rule."""
+    if rc == 0:  # or a status that Popen could not read
+        rc = _lost_status(events)
     st = 128 - rc if rc < 0 else rc
     if st == 125 and not _said(events, "spawned"):
         _not_started(cmd, kw)
