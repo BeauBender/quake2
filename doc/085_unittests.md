@@ -191,7 +191,8 @@ A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
 Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
 the software renderer's `src/client/refresh/soft/*.c` (its tables, its depth
-buffer, its scaled character and, with the client, a context rebuild), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
+buffer (the `soft_depth_` cases: which values a frame writes again), its
+scaled character and, with the client, a context rebuild), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
 (`maxentities`), and `tests/unit/test_snd_driver.c` the sound backend
 `src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls. The
 first and the last read SDL's headers (on macOS the vendored ones), and none links
