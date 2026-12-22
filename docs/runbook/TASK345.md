@@ -228,7 +228,7 @@ is `--bundle-id`, else the environment, else `config.mk`. It signs `build/ios-ip
 - `make` reads `config.mk`, and its value goes over the environment's: an identifier from `--bundle-id` always has to
   be on the `make` command line too, one from the environment only when `config.mk` sets another.
 - With `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT` set, `make` writes the app elsewhere, so the skill says to pass `--app`.
-  The one-command deploy looks in the same release path: it has the same gap, which this slice does not change.
+  The one-command deploy looked in the same release path. This slice left that gap; [FIX485](FIX485.md) closed it.
 - In the one command, the script refuses a missing identifier, data folder, device or profile before it builds; in
   two, after. The skill says to check the identifier, the data folder and the device first.
 
