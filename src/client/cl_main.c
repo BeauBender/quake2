@@ -547,6 +547,10 @@ CL_Precache_f(void)
 	{
 		unsigned map_checksum;    /* for detecting cheater maps */
 
+		/* the exchange is over here too: what is asked for from now on
+		   was not sent before the strings (CL_StartPrecache) */
+		cl.strings_asked = false;
+
 		CM_LoadMap(cl.configstrings[CS_MODELS + 1], true, &map_checksum);
 		CL_RegisterSounds();
 		CL_PrepRefresh();

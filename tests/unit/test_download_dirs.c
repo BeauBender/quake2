@@ -2187,6 +2187,35 @@ TEST(download_wait_no_exchange)
 	f267_end();
 }
 
+/* A precache with no argument ends the exchange of the strings too. A request
+   that is made after it is not taken for one from before the strings by the
+   next precache. */
+TEST(download_wait_precache_without_argument)
+{
+	char cmd[] = "precache";
+	int files;
+
+	f267_start();
+	files = f267_open_files();
+	f267_serverdata(NULL);
+	f267_forward("configstrings 1 0");
+	Cmd_ExecuteString(cmd);
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	T_EQ_STR(f267_requests(), "configstrings 1 0|download " F267_A "|nextdl|");
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "");
+	T_EQ_INT(f267_open_files(), files + 1);
+	f267_answer(100, "def");
+	f263_holds(F267_A, "abcdef");
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	T_EQ_INT(f267_open_files(), files);
+	f267_answer(100, "xyz");
+	f263_holds(F267_B, "xyz");
+	f267_end();
+}
+
 /* Once the request from before the serverdata is answered, the next one is not
    from before it: it is waited for like any other. */
 TEST(download_wait_old_is_answered)
@@ -2456,7 +2485,8 @@ f267_deliver(f267_server_t *sv)
 
 /* A name is there only while its request is out, and a file is open only with
    its name. A precache that runs has a request out, its own or the one it waits
-   for, and so has a command that is held. */
+   for, and so has a command that is held. The strings count as asked for only
+   until the precache, since no request is made in that time. */
 static void
 f267_rules(int step, int what)
 {
@@ -2474,6 +2504,10 @@ f267_rules(int step, int what)
 			 (precache_check && (cls.state == ca_connected))))
 	{
 		broken = "a wait that nothing ends";
+	}
+	else if (cl.strings_asked && !cl.precache_due)
+	{
+		broken = "strings asked for with no level due";
 	}
 
 	if (broken)
@@ -2600,10 +2634,20 @@ TEST(download_wait_any_order)
 				/* behind the exchange, and so behind the answers */
 				if (twice || !sv.exchange || (sv.strings && (sv.head == sv.tail)))
 				{
+					char demo[] = "precache";
+
 					sv.exchange = false;
 					f267_level(f267_random(&sv, 2) ? "f267/a.wav" : "f267/b.wav",
 						f267_random(&sv, 2) ? "f267/c.wav" : "");
-					f267_precache();
+
+					if (f267_random(&sv, 4))
+					{
+						f267_precache();
+					}
+					else
+					{
+						Cmd_ExecuteString(demo);
+					}
 				}
 			}
 			else if (what < 46)
