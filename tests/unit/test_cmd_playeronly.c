@@ -1914,15 +1914,27 @@ static const struct
 
 #define SC_WAITS_N ((int)(sizeof(sc_waits) / sizeof(sc_waits[0])))
 
-/* arg: the row, and whether the next game or the end of the connection comes */
+static void
+T_ScEnd_f(void)
+{
+	Com_SetServerState(0);
+	cls.state = ca_connected;
+	CL_Disconnect();
+}
+
+/* arg: the row, and what comes: the end of the connection, by no line or by
+   a server's, or the next game */
 static void
 sc_waits_child(void *arg)
 {
-	const int row = *(const int *)arg / 2, next = *(const int *)arg % 2;
+	static const char *const ways[] = { "the end", "a server's end", "the next game" };
+	const int row = *(const int *)arg / 3, way = *(const int *)arg % 3;
+	qboolean held = sc_waits[row].server;
 	const char *text;
 	int i;
 
 	po_host(0);
+	Cmd_AddCommand("t_end", T_ScEnd_f);
 	Cmd_AddCommand("t_latched", T_ScLatched_f);
 	sc_config("set t_got $rcon_password\n");
 	Com_SetServerState(sc_waits[row].state);
@@ -1948,28 +1960,30 @@ sc_waits_child(void *arg)
 
 	T_EQ_STR(Cvar_VariableString("t_got"), "");
 
-	if (!next)
+	if (way < 2)
 	{
-		Com_SetServerState(0);
-		cls.state = ca_connected;
-		CL_Disconnect();
+		way ? run_server("t_end\n") : T_ScEnd_f();
 		T_CHECK(!Cvar_ServerWrote("game"));
 	}
 
 	/* map; after the end, only where the very name still waits */
-	if (next || !Cvar_VariableString("game")[0])
+	if (way == 2 || !Cvar_VariableString("game")[0])
 	{
 		run_player("t_latched\n");
 	}
+	else if (way == 1)
+	{
+		held = true;
+	}
 
-	T_CHECK(next || !strcmp(Cvar_VariableString("game"), "t_mod"));
+	T_CHECK(way == 2 || !strcmp(Cvar_VariableString("game"), "t_mod"));
 	sc_run_waiting();
 	T_CONSOLE_HAS("execing autoexec.cfg.\n");
 
-	if (strcmp(Cvar_VariableString("t_got"), sc_waits[row].server ? "" : PO_RCON))
+	if (strcmp(Cvar_VariableString("t_got"), held ? "" : PO_RCON))
 	{
-		t_fail(__FILE__, __LINE__, "row %d, %s: the files ran %s", row, next ? "the next game" : "the end",
-			sc_waits[row].server ? "with the player's rights" : "held");
+		t_fail(__FILE__, __LINE__, "row %d, %s: the files ran %s", row, ways[way],
+			held ? "with the player's rights" : "held");
 	}
 }
 
@@ -1977,7 +1991,7 @@ TEST(cmd_secret_players_choice_over_a_level_change)
 {
 	int i;
 
-	for (i = 0; i < SC_WAITS_N * 2; i++)
+	for (i = 0; i < SC_WAITS_N * 3; i++)
 	{
 		po_child(sc_waits_child, &i);
 	}
