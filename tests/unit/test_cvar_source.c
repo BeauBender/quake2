@@ -166,6 +166,66 @@ TEST(cvar_player_set_runs_as_player)
 	cs_teardown();
 }
 
+/* Cvar_ServerReplaced (FIX444): the value before the first of the server's lines, whichever way they write it. */
+TEST(cvar_server_replaced_is_the_value_before_its_first_line)
+{
+	cs_setup();
+	Com_SetServerState(ss_dead);
+
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_none"), "");
+	player_line("set t_cs_r 1\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("set t_cs_r 1\n");           /* changes nothing */
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("set t_cs_r 2\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "1");
+	server_line("set t_cs_r 3\nset t_cs_r 4 a\ntoggle t_cs_r 5 6\nt_cs_r 7\nset t_cs_r 1\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "1");
+
+	/* the player's value again, and the next line of the server's */
+	player_line("set t_cs_r 8\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("set t_cs_r 9 a\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "8");
+	Cvar_SetByPlayer("t_cs_r", "9");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("inc t_cs_r\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "9");
+
+	/* the engine's write, a menu's say: what the next line replaces is not the value kept */
+	Cvar_Set("t_cs_r", "11");
+	T_CHECK(Cvar_ServerWrote("t_cs_r"));
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("set t_cs_r 9\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	player_line("set t_cs_r 8\n");
+	server_line("set t_cs_r 9\n");
+	Cvar_Set("t_cs_r", "9");                 /* changes nothing */
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "8");
+
+	/* one that the server creates replaces nothing, also after the player's reset to its value */
+	server_line("set t_cs_new 5\nset t_cs_new2 5 a\n");
+	T_CHECK(Cvar_ServerWrote("t_cs_new") && Cvar_ServerWrote("t_cs_new2"));
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_new"), "");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_new2"), "");
+	player_line("set t_cs_new 6\nreset t_cs_new\n");
+	T_CHECK(Cvar_ServerWrote("t_cs_new"));
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_new"), "");
+
+	/* a latched one: the value it held, or the one that waited */
+	Cvar_Get("t_cs_l", "0", CVAR_LATCH);
+	server_line("set t_cs_l 1\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_l"), "0");
+	player_line("set t_cs_l 2\n");
+	Com_SetServerState(ss_cinematic);
+	player_line("set t_cs_l 3\n");
+	server_line("set t_cs_l 4\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_l"), "2");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_l"), "3");
+
+	cs_teardown();
+}
+
 /* Cvar_SetByPlayer, the menu's write (FIX426): the value is the
    player's from C too, outside any line, the server's own value
    included. A write that leaves the server's value in the cvar, because
