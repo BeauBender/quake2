@@ -3,9 +3,10 @@
 Portmanbeau Quake II has a small unit-test suite for the engine code that
 reads untrusted data and drives the console: network messages, the
 tokenizer and info strings, downloads, the filesystem and `.pak` files,
-the collision BSP loader, cvars and the command buffer. It needs nothing
-beyond a C compiler and make: no SDL, no game data, no network, no
-window, and no test framework.
+the collision BSP loader, cvars and the command buffer. It needs a C
+compiler, make and SDL's headers for two of its test files (vendored on
+macOS, from the system elsewhere): no SDL library, no game data, no
+network, no window, and no test framework.
 
 ## Running the suite
 
