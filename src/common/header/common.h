@@ -558,6 +558,11 @@ void Cvar_SetValue(const char *var_name, float value);
 
 /* expands value to a string and calls Cvar_Set */
 
+void Cvar_SetByPlayer(const char *var_name, const char *value);
+
+/* Cvar_Set for a value the player chose in a menu: it is the player's */
+/* from now on, and saved, also where a server wrote the cvar (FIX426) */
+
 float Cvar_VariableValue(const char *var_name);
 
 /* returns 0 if not defined or non numeric */
