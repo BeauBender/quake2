@@ -3390,6 +3390,115 @@ static float sub_out[RM_WARP_MAX_OUT * RM_WARP_FLOATS];
 static unsigned sub_len[RM_WARP_MAX_POLYS];
 
 /*
+ * Faces of 3 to 8 corners between 9999 units and the bound, from a fixed
+ * seed: a regular polygon in a plane of any direction, 16 to 2^24 units
+ * across, wholly beyond 9999 units on an axis. The cut ends for each: it
+ * gives pieces inside the caps, none wider than a cell of the grid and the
+ * 16 units that are not worth a cut (2 more for what a float rounds away out
+ * there) and none outside the face, or it refuses the face with no piece.
+ */
+static void
+test_warp_far_random(void)
+{
+	static const float v0[3] = { 1, 0, 0 }, v1[3] = { 0, 1, 0 };
+	int face, bad = 0, cut = 0, refused = 0;
+
+	lp_rand_state = 0x1b873593u;
+
+	for (face = 0; face < 240; face++)
+	{
+		float verts[8 * 3], lo[3], hi[3];
+		double at[3], u[3], v[3], radius = 0, len, dot;
+		int n = 3 + (int)(lp_rand() % 6), far, i, j, r;
+		const float *o = sub_out;
+		unsigned long nv = 7, sum = 0;
+		unsigned np = 7, k;
+
+		do
+		{
+			/* two directions at right angles, the size as a power of 2, and a middle that keeps the corners in the bound */
+			for (len = dot = 0, j = 0; j < 3; j++)
+			{
+				u[j] = (double)(lp_rand() % 2001) - 1000 + 0.5;
+				v[j] = (double)(lp_rand() % 2001) - 1000 + 0.5;
+				len += u[j] * u[j];
+				dot += u[j] * v[j];
+			}
+
+			for (j = 0; j < 3; j++)
+			{
+				v[j] -= u[j] * dot / len;
+			}
+
+			len = sqrt(len);
+			dot = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+			radius = pow(2, 3 + (lp_rand() % 2001) * 0.01);
+
+			for (j = 0; j < 3; j++)
+			{
+				u[j] /= len;
+				v[j] /= dot;
+				at[j] = ((lp_rand() % 200001) * 1e-5 - 1) * (RM_WARP_COORD_MAX - 1 - radius);
+			}
+
+			for (i = 0; i < n; i++)
+			{
+				for (j = 0; j < 3; j++)
+				{
+					verts[i * 3 + j] = (float)(at[j] + radius * (u[j] * cos(i * 2 * M_PI / n) + v[j] * sin(i * 2 * M_PI / n)));
+					lo[j] = (!i || (verts[i * 3 + j] < lo[j])) ? verts[i * 3 + j] : lo[j];
+					hi[j] = (!i || (verts[i * 3 + j] > hi[j])) ? verts[i * 3 + j] : hi[j];
+				}
+			}
+
+			for (far = 0, j = 0; j < 3; j++)
+			{
+				far |= (lo[j] > 9999) || (hi[j] < -9999);
+			}
+		}
+		while (!far);
+
+		r = rm_warp_subdivide(verts, n, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv);
+
+		if (!r)
+		{
+			bad += np || nv;
+			refused++;
+			continue;
+		}
+
+		bad += (np < 1) || (np > RM_WARP_MAX_POLYS) || (nv > RM_WARP_MAX_OUT);
+		cut++;
+
+		for (k = 0; k < np; k++)
+		{
+			for (j = 0; j < 3; j++)
+			{
+				float plo = o[RM_WARP_FLOATS + j], phi = plo;
+
+				/* the corners, without the centre and the closing one */
+				for (i = 1; i < (int)sub_len[k] - 1; i++)
+				{
+					plo = (o[i * RM_WARP_FLOATS + j] < plo) ? o[i * RM_WARP_FLOATS + j] : plo;
+					phi = (o[i * RM_WARP_FLOATS + j] > phi) ? o[i * RM_WARP_FLOATS + j] : phi;
+				}
+
+				bad += (phi - plo > 82) || (plo < lo[j] - 2) || (phi > hi[j] + 2);
+			}
+
+			o += sub_len[k] * RM_WARP_FLOATS;
+			sum += sub_len[k];
+		}
+
+		bad += sum != nv;
+	}
+
+	CHECK(bad == 0);
+	/* both outcomes come up often enough to mean something */
+	CHECK((cut > 60) && (refused > 60));
+}
+
+/*
  * The subdivision of a 128 by 128 square, worked by hand (cut at x = 64,
  * then each half at y = 64: four pieces of six vertices, the first the
  * x >= 64, y >= 64 corner), the pieces that are not cut, the refusals
@@ -3550,6 +3659,35 @@ test_warp_subdivide(void)
 
 			CHECK(rm_warp_subdivide(map, 4, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv) == 1);
 			CHECK(np == 128 * 128 && nv == 128 * 128 * 6);
+		}
+
+		/* its 313 by 313 pieces are less than these buffers hold, but more than RM_WARP_MAX_CALLS lets it cut */
+		{
+			static float out[100000 * 6 * RM_WARP_FLOATS];
+			static unsigned len[100000];
+
+			np = 7;
+			nv = 7;
+			CHECK(rm_warp_subdivide(huge, 4, v0, v1, out, 100000 * 6, len, 100000, &np, &nv) == 0 && np == 0 && nv == 0);
+		}
+	}
+
+	/* the largest faces there are, the corners at the bound on both sides: the cut ends at the caps, with no piece */
+	{
+		static const float b = RM_WARP_COORD_MAX;
+		const float largest[4][12] = {
+			{ -b, -b, 0, b, -b, 0, b, b, 0, -b, b, 0 },
+			{ -b, 0, -b, b, 0, -b, b, 0, b, -b, 0, b },
+			{ 0, -b, -b, 0, b, -b, 0, b, b, 0, -b, b },
+			{ -b, -b, -b, b, -b, -b, b, b, b, -b, b, b },   /* across the whole cube */
+		};
+
+		for (i = 0; i < 4; i++)
+		{
+			np = 7;
+			nv = 7;
+			CHECK(rm_warp_subdivide(largest[i], 4, v0, v1, sub_out, RM_WARP_MAX_OUT, sub_len, RM_WARP_MAX_POLYS, &np, &nv) == 0);
+			CHECK(np == 0 && nv == 0);
 		}
 	}
 
@@ -9277,6 +9415,7 @@ main(void)
 	test_lm_line();
 	test_warp_arith();
 	test_warp_subdivide();
+	test_warp_far_random();
 	test_sky();
 	test_trans();
 	test_alias_lerp();
