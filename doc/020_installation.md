@@ -488,7 +488,9 @@ reached the console, that the simulator's screenshot of the screen
 is that frame pixel for pixel (on the Apple TV and the Apple Vision Pro
 the screen's safe area is; so a stretched, cropped or
 shifted picture fails), and that the app quit through its own quit
-path. It writes the build and the logs to
+path. On an iPhone or iPad the app must also open in portrait, as a new
+simulator is held, and follow a turn to landscape and back with no
+restart of the video. It writes the build and the logs to
 DIR, which must be outside the checkout; the app's data and write
 directory is *Documents/* in its data container (see below). The simulator's
 Metal device reports no Apple GPU family; in the simulator only,
