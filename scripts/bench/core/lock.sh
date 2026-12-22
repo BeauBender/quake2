@@ -356,15 +356,18 @@ bench_lock_release() {
 		bench_lock_old_free
 		return 0
 	fi
-	BENCH_LOCK_OWNED=
 	# A command under the lock that could not be stopped may still run
 	# (FIX184): the lock stays held, and said, until no record of this
 	# hold is live. This release is the records' only waiter (TASK258
 	# slice 3b-1): no signal ends the wait, and a KILL of this shell
-	# frees the grant, which reads no record.
+	# frees the grant, which reads no record. The signals are ignored
+	# before the hold is given up and the first record is read: a trap's
+	# exit would end this shell, and free the grant, while the command runs
+	# (FIX329).
+	trap '' INT TERM HUP
+	BENCH_LOCK_OWNED=
 	bench_lock_hold "${BENCH_LOCK_MINE:-}" || :
 	if bench_lock_untold_live; then
-		trap '' INT TERM HUP
 		_rl_n=
 		if [ -n "$BENCH_LOCK_HAND" ]; then _rl_n="; $(bench_lock_hand_note)"; fi
 		bench_note "keeping the lock while recorded pid $BENCH_LOCK_UNTOLD may run: a command under it that could not be stopped$_rl_n"
@@ -1060,14 +1063,25 @@ bench_lock_hand_note() {
 # older harness (neither group= nor hand=) whose pid answers kill -0. Sets
 # BENCH_LOCK_UNTOLD to those pids, one blank apart, and BENCH_LOCK_HAND to
 # the hand records among them. Only regular files are read, never a link.
+# A read that fails (its cat or an awk was killed, or could not run) says
+# nothing of the command, so that record counts as live, by the pid in its
+# name, until the next read, unless it is gone by then (FIX329). A record
+# that can never be read (its mode, a bad block) so holds the lock until a
+# person makes it readable or removes it, as a hand record does: lock status
+# shows its id in untold=, and the file is <state>/held/<token>/untold.<id>.
 bench_lock_untold_live() {
 	BENCH_LOCK_UNTOLD=
 	BENCH_LOCK_HAND=
 	[ -n "${BENCH_LOCK_HOLD:-}" ] || return 1
 	for _lu_f in "${BENCH_LOCK_HOLD:?}"/untold.[0-9]*; do
 		if [ ! -f "$_lu_f" ] || [ -h "$_lu_f" ]; then continue; fi
-		_lu_h=$(cat "$_lu_f" 2> /dev/null) || continue
-		_lu_p=$(bench_kv "$_lu_h" pid)
+		if ! _lu_h=$(cat "$_lu_f" 2> /dev/null) || ! _lu_p=$(bench_kv "$_lu_h" pid) ||
+			! _lu_y=$(bench_kv "$_lu_h" hand) || ! _lu_g=$(bench_kv "$_lu_h" group); then
+			_lu_p=${_lu_f##*/untold.}
+			case $_lu_p in *[!0-9]*) continue ;; esac
+			if [ -f "$_lu_f" ]; then BENCH_LOCK_UNTOLD="${BENCH_LOCK_UNTOLD:+$BENCH_LOCK_UNTOLD }$_lu_p"; fi
+			continue
+		fi
 		# a leading zero is no id: kill -0 -- -01 is kill(-1, 0) (review
 		# round 2, security N1)
 		case $_lu_p in
@@ -1075,14 +1089,14 @@ bench_lock_untold_live() {
 		esac
 		# a hand record (TASK221, review round 2): no group to watch, so it
 		# is live until it is removed by hand
-		if [ "$(bench_kv "$_lu_h" hand)" = "$_lu_p" ]; then
+		if [ "$_lu_y" = "$_lu_p" ]; then
 			BENCH_LOCK_UNTOLD="${BENCH_LOCK_UNTOLD:+$BENCH_LOCK_UNTOLD }$_lu_p"
 			BENCH_LOCK_HAND="${BENCH_LOCK_HAND:+$BENCH_LOCK_HAND }$_lu_p"
 			continue
 		fi
 		# a group record (TASK221): no process takes a group's id while the
 		# group has a member, so no ps is asked
-		if [ "$(bench_kv "$_lu_h" group)" = "$_lu_p" ]; then
+		if [ "$_lu_g" = "$_lu_p" ]; then
 			kill -0 -- "-$_lu_p" 2> /dev/null || continue # bounded-run: allowed: the lock: a recorded group still has a member; it signals none
 			# a later group under the same id: its leader started after the
 			# record was written (security I2, round 1)
@@ -1451,6 +1465,9 @@ bench_lock_held() {
 	_lh_st=0
 	BENCH_BOUNDED_QUIT= BENCH_BOUNDED_UNTIL=
 	bench_bounded_run "" "$(bench_lock_grace)" "$_lh_in" - "$@" || _lh_st=$?
+	# before the EXIT trap, in which a signal's own exit would end this shell
+	# with no release; the EXIT trap then finds it done
+	bench_lock_release
 	exit "$_lh_st"
 }
 
