@@ -69,7 +69,6 @@ runner.
    base. If one did, every macOS job is skipped, `gated` with them, so nothing
    waits for a gated ref, and `full_suite_passed` ends as passed and names that
    run. The rule is in "A pull request whose tree already passed" below.
-
 7. **A release tag goes only on a commit that a nightly run verified in
    full.** `scripts/release-tag.sh` refuses every other commit and names the
    newest one that is releasable. The rule is in "Making a release" in
