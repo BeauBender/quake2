@@ -187,11 +187,10 @@ decision. None of this is described as working.
   [#553](https://github.com/BeauBender/quake2/issues/553).
 * The iPhone Duo in portrait: reference frames ([#484](https://github.com/BeauBender/quake2/issues/484)), a portrait touch
   layout ([#800](https://github.com/BeauBender/quake2/issues/800)), the app turning to portrait ([#795](https://github.com/BeauBender/quake2/issues/795)).
-* iPhone and iPad input: touch targets on every form factor ([#962](https://github.com/BeauBender/quake2/issues/962)).
 * RT-primary: reviewing the final look ([#540](https://github.com/BeauBender/quake2/issues/540)); the Retro presentation:
   reference frames ([#533](https://github.com/BeauBender/quake2/issues/533)).
 * The ray-tracing cost tables on the Mac ([#835](https://github.com/BeauBender/quake2/issues/835)), the denoiser's follow-ups
-  ([#905](https://github.com/BeauBender/quake2/issues/905), [#914](https://github.com/BeauBender/quake2/issues/914)) and the settings optimizer's follow-up ([#697](https://github.com/BeauBender/quake2/issues/697)).
+  ([#905](https://github.com/BeauBender/quake2/issues/905), [#914](https://github.com/BeauBender/quake2/issues/914)) and the settings optimizer's follow-up ([#1361](https://github.com/BeauBender/quake2/issues/1361)).
 * Render-stage ray queries on a GPU of Apple family 9 or later, as
   `r_rt_stage 1`, a development setting off by default ([#856](https://github.com/BeauBender/quake2/issues/856)).
 
@@ -288,8 +287,8 @@ Those include `check-ios.sh`, which compiles the iOS simulator objects and,
 when the iPhone SDK is present, the device objects; `check-tvos.sh` and
 `check-visionos.sh`, which compile the tvOS and visionOS simulator objects
 when the runner image has those SDKs and otherwise report skipped; and
-`check-unit-sanitizers.sh`. CodeQL compiles `ref_metal` without its shaders,
-and Cppcheck analyses the source on a Linux runner.
+`check-unit-sanitizers.sh`. CodeQL, nightly, compiles `ref_metal` without its
+shaders, and Cppcheck analyses the source on a Linux runner.
 
 Built only locally, never in CI: the linked app bundles (`tests/check-ios.sh
 --full` builds the iOS simulator bundle with `make ios` and, with the iPhone

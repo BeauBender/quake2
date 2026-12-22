@@ -386,13 +386,20 @@ TEST(mkdir_gamemap_save_held_by_a_file)
 
 TEST(mkdir_loadgame_save_held_by_a_file)
 {
-	char out[4096];
+	char out[4096], ssv[32 + 128] = "";
 	int status;
+	FILE *f;
 
 	/* a real save to load, with save/current a file: the copy cannot be made */
 	FS_BuildGameSpecificSearchPath("t_299");
 	Sys_Remove(va("%s/save", FS_Gamedir()));
 	make_file(va("%s/save/t299s/server.ssv", FS_Gamedir()));
+	/* its comment and map command, ended by NULs, and no cvars */
+	strcpy(ssv + 32, "base1");
+	f = fopen(va("%s/save/t299s/server.ssv", FS_Gamedir()), "wb");
+	T_REQUIRE(f != NULL);
+	fwrite(ssv, 1, sizeof(ssv), f);
+	fclose(f);
 	make_file(va("%s/save/current", FS_Gamedir()));
 
 	status = t_expect_exit(loadgame_child, NULL, out, sizeof(out));
