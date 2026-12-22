@@ -916,38 +916,6 @@ CL_DownloadOpened(FILE *fp, const char *path)
 }
 
 /*
- * Asks for cls.downloadname, which CL_SetDownloadName set with path. If
- * there is a temporary file for it already, the download goes on behind
- * what that holds.
- */
-static void
-CL_AskDownload(const char *path)
-{
-	FILE *fp = Q_fopen(path, "r+b");
-
-	if (fp)
-	{
-		/* it exists */
-		int len;
-		fseek(fp, 0, SEEK_END);
-		len = ftell(fp);
-
-		CL_DownloadOpened(fp, path);
-
-		/* give the server an offset to start the download */
-		Com_Printf("Resuming %s\n", cls.downloadname);
-		CL_SendDownload(va("download %s %i", cls.downloadname, len));
-	}
-	else
-	{
-		Com_Printf("Downloading %s\n", cls.downloadname);
-		CL_SendDownload(va("download %s", cls.downloadname));
-	}
-
-	cls.downloadnumber++;
-}
-
-/*
  * Returns true if the file exists, or if this precache has asked
  * for it before, otherwise it attempts to start a download from
  * the server, or has the precache wait until it can.
@@ -955,6 +923,7 @@ CL_AskDownload(const char *path)
 qboolean
 CL_CheckOrDownloadFile(const char *filename)
 {
+	FILE *fp;
 	char name[MAX_OSPATH];
 	char *ptr;
 	asked_t *asked;
@@ -994,7 +963,31 @@ CL_CheckOrDownloadFile(const char *filename)
 	asked->next = precache_asked;
 	precache_asked = asked;
 
-	CL_AskDownload(name);
+	/* check to see if we already have a tmp for this
+	   file, if so, try to resume and open the file if
+	   not opened yet */
+	fp = Q_fopen(name, "r+b");
+
+	if (fp)
+	{
+		/* it exists */
+		int len;
+		fseek(fp, 0, SEEK_END);
+		len = ftell(fp);
+
+		CL_DownloadOpened(fp, name);
+
+		/* give the server an offset to start the download */
+		Com_Printf("Resuming %s\n", cls.downloadname);
+		CL_SendDownload(va("download %s %i", cls.downloadname, len));
+	}
+	else
+	{
+		Com_Printf("Downloading %s\n", cls.downloadname);
+		CL_SendDownload(va("download %s", cls.downloadname));
+	}
+
+	cls.downloadnumber++;
 	cls.forcePacket = true;
 
 	return false;
@@ -1050,7 +1043,10 @@ CL_Download_f(void)
 		return;
 	}
 
-	CL_AskDownload(name);
+	Com_Printf("Downloading %s\n", cls.downloadname);
+	CL_SendDownload(va("download %s", cls.downloadname));
+
+	cls.downloadnumber++;
 }
 
 /*

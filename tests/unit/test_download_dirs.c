@@ -2133,25 +2133,6 @@ TEST(download_wait_level_commands)
 	f267_end();
 }
 
-/* A download the player types goes on from the half file that is there, as a
-   precache's does. */
-TEST(download_wait_typed_resumes)
-{
-	f267_start();
-	f267_type(F267_A);
-	f267_answer(50, "abc");
-	T_EQ_STR(f267_requests(), "download " F267_A "|nextdl|");
-	CL_StopDownload();
-	CL_DownloadAnswered();
-	t_console_reset();
-	f267_type(F267_A);
-	T_CONSOLE_HAS("Resuming " F267_A);
-	T_EQ_STR(f267_requests(), "download " F267_A " 3|");
-	f267_answer(100, "def");
-	f263_holds(F267_A, "abcdef");
-	f267_end();
-}
-
 /* one frame after ms of sleep, which sends and reads no packet */
 static void
 f267_sleep(int ms)
@@ -3101,29 +3082,6 @@ TEST(download_wait_serverdata_packet)
 	}
 }
 
-/* the last command in the client's queue, which stays there */
-static const char *
-f267_peek(void)
-{
-	static char out[256];
-	int i = cls.netchan.message.cursize - 1;
-
-	out[0] = '\0';
-
-	while ((i > 0) && cls.netchan.message.data[i - 1])
-	{
-		i--;
-	}
-
-	/* the byte that says it is a command is in front of it */
-	if (cls.netchan.message.cursize > 1)
-	{
-		Q_strlcpy(out, (char *)cls.netchan.message.data + i + 1, sizeof(out));
-	}
-
-	return out;
-}
-
 static void
 f267_lose(netsrc_t side)
 {
@@ -3232,7 +3190,7 @@ f267_change(int optimize, int order)
 	T_CHECK((order != 4) == !strstr(t_console(), "The server does not answer for a download."));
 
 	/* the server still had that file open when the level's was asked for;
-	   asked for again, it goes on from its half */
+	   asked for again, it comes from its start */
 	T_EQ_INT(open, half[order] > 0);
 	f267_type(ls_names[0]);
 
@@ -3288,7 +3246,7 @@ TEST(download_level_never_answered)
    "reconnect" come in one packet (apart); or both commands come in one, to a
    player who is in the game, with the file open or not. No precache runs
    that would ask for the level when the file ends, so the commands are not
-   left out: the player gets in, and the half file is gone on from. */
+   left out: the player gets in, and the half file stays. */
 TEST(download_level_changing_before_the_load)
 {
 	int apart, opened, open, len;
@@ -3335,9 +3293,8 @@ TEST(download_level_changing_before_the_load)
 			len = f267_length(0, ".tmp");
 			T_CHECK((len > 0) && (len < ls_sizes[0]));
 
-			/* typed again, it goes on from its half */
+			/* typed again, it comes from its start */
 			f267_type(ls_names[0]);
-			T_EQ_STR(f267_peek(), va("download %s %d", ls_names[0], len));
 
 			for (len = 0; (len < 100) && (f267_length(0, "") < 0); len++)
 			{
