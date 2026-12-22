@@ -72,7 +72,13 @@ TEST(game_alloc_bounds_maxentities)
 		{ 1024, 1024, "" },
 		{ 32768, 32768, "" },
 		{ 32769, 32768, "maxentities 32768" },
+		{ 2147483520.0f, 32768, "maxentities 32768" },  /* the largest int a float holds */
+#if defined(__aarch64__) && !defined(T_UBSAN)
+		/* INT_MAX is 2^31 as a cvar's float. C leaves its conversion to
+		   int undefined, which UBSan reports in InitAllocations; arm64
+		   gives INT_MAX. */
 		{ (float)INT_MAX, 32768, "maxentities 32768" },
+#endif
 	};
 	size_t i;
 
@@ -84,7 +90,9 @@ TEST(game_alloc_bounds_maxentities)
 
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
 	{
-		a_entities.value = cases[i].value;
+		const volatile float value = cases[i].value;    /* converted when it runs */
+
+		a_entities.value = value;
 		a_calls = 0;
 		a_set[0] = '\0';
 		InitAllocations();

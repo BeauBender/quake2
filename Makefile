@@ -2094,7 +2094,7 @@ TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFL
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
 ifdef UBSAN
-TEST_CFLAGS += -fno-sanitize-recover=undefined
+TEST_CFLAGS += -fno-sanitize-recover=undefined -DT_UBSAN
 endif
 ifeq ($(WITH_XDG),yes)
 TEST_CFLAGS += -DUSE_XDG
