@@ -458,17 +458,17 @@ TEST(gfx_restart_only_for_a_setting_metal_takes_at_one)
 			{
 				want |= !strcmp(cv, at_restart[k]);
 			}
-			if (!VidRules_GfxValue(p, i, 1))
+			/* two values that no preset has: the page's own item for r_anisotropic rounds them, down to 0 for one,
+			   and asks for no restart either */
+			for (int k = 0; k < 2 && VidRules_GfxValue(p, i, 1); k++)
 			{
-				continue;
+				gs_running(p);
+				gs_set(false, cv, k ? "0.7" : "5");
+				gs_start();
+				gs_apply(p);
+				T_EQ_INT(gs_restarts(), want);
+				T_EQ_STR(Cvar_VariableString(cv), VidRules_GfxValue(p, i, 1));
 			}
-			gs_running(p);
-			/* no power of two for r_anisotropic: the page's own item for it rounds, and asks for no restart either */
-			gs_set(false, cv, !strcmp(cv, "r_anisotropic") ? "5" : "2.5");
-			gs_start();
-			gs_apply(p);
-			T_EQ_INT(gs_restarts(), want);
-			T_EQ_STR(Cvar_VariableString(cv), VidRules_GfxValue(p, i, 1));
 		}
 	}
 	gs_teardown();
@@ -493,16 +493,21 @@ TEST(gfx_restart_of_the_mode_item)
 	T_EQ_INT(gs_restarts(), 1);
 	Cvar_Set("r_mode", "4");
 
-	for (int waits = 1; waits >= 0; waits--)
+	for (int waits = 2; waits >= 0; waits--)
 	{
 		gs_set(false, "r_metalfx_scale", "0.5");
-		if (waits)
+		M_Menu_Video_f();
+		if (waits == 2)
 		{
-			M_Menu_Video_f();
 			Menu_SlideItem((gs_item("brightness", false), gs_menu), 1);
 		}
+		else if (waits)
+		{
+			gs_item("renderer options...", true);
+			Menu_SlideItem((gs_item("color intensity", false), gs_menu), 1);
+		}
 		gs_apply(VIDGFX_QUALITY);
-		T_EQ_INT(gs_restarts(), waits);
+		T_EQ_INT(gs_restarts(), waits > 0);
 		gs_start();
 	}
 	gs_teardown();
@@ -519,6 +524,8 @@ TEST(gfx_restart_for_a_value_the_renderer_does_not_run)
 		gs_set(false, "r_metalfx_scale", "0.5");
 		gs_start();
 		gs_set(server, "r_md5", "1");
+		M_Menu_Video_f();
+		gs_item("reset to default", true);   /* rebuilds the page: no start of the renderer */
 		gs_apply(VIDGFX_QUALITY);
 		T_EQ_INT(gs_restarts(), 1);
 		T_EQ_STR(gs_saved("r_md5"), "1");
@@ -562,6 +569,7 @@ TEST(gfx_kept_settings_are_never_a_presets)
 	{
 		T_CHECK(!VidRules_GfxSavedValue(Cvar_VariableString(VIDGFX_SAVED_CVAR), i, v, sizeof(v)));
 	}
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "preset=0");
 	gs_restore();
 	T_CHECK(GfxInForce() == VIDGFX_PERFORMANCE);
 
@@ -569,6 +577,8 @@ TEST(gfx_kept_settings_are_never_a_presets)
 	gs_set(false, "r_hdr", "1");
 	gs_apply(VIDGFX_BALANCED);
 	gs_apply(VIDGFX_QUALITY);
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "preset=2 r_presentation=0 r_metalfx=2 r_metalfx_scale=0.5 "
+		"r_rt_denoiser=1 r_anisotropic=16 r_md5=0 r_retexturing=0 r_hdr=1");
 	gs_restore();
 	T_EQ_STR(gs_saved("r_hdr"), "1");
 	T_EQ_STR(gs_saved("r_md5"), "0");
@@ -608,15 +618,16 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 	gs_teardown();
 }
 
-/* a server wrote a whole preset, over no preset or over another one of the player's: "apply" takes none of it over */
+/* a server wrote a whole preset, over no preset, over another one of the player's, or over the same one while a
+   renderer runs that has no presets: "apply" takes none of it over */
 TEST(gfx_apply_takes_no_preset_a_server_wrote)
 {
-	for (int own = 0; own < 2; own++)
+	for (int own = 0; own < 3; own++)
 	{
 		gs_setup();
 		if (own)
 		{
-			gs_apply(VIDGFX_PERFORMANCE);
+			gs_apply((own == 1) ? VIDGFX_PERFORMANCE : VIDGFX_BALANCED);
 		}
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
@@ -625,6 +636,7 @@ TEST(gfx_apply_takes_no_preset_a_server_wrote)
 			gs_line(true, va("set %s 7\n", cv));
 			gs_set(true, cv, VidRules_GfxValue(VIDGFX_BALANCED, i, 1));
 		}
+		Q_strlcpy(vid_loaded_renderer, (own == 2) ? "soft" : "metal", sizeof(vid_loaded_renderer));
 		gs_apply(VIDGFX_CUSTOM);
 		T_EQ_INT(s_gfx_opened, VIDGFX_BALANCED);
 		for (int i = 0; i < VidRules_GfxNum(); i++)

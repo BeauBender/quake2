@@ -1916,7 +1916,6 @@ test_graphics_presets(void)
 	   preset's own: only when a restart value is not what the renderer, started by VID_MenuInit, runs */
 	GfxSet(VIDGFX_QUALITY, 1);
 	VID_MenuInit();
-	SetCv("r_metalfx_scale", "0.5");
 	Open("metal", "15");
 	GfxChoose(VIDGFX_BALANCED);
 	restarts = 0;

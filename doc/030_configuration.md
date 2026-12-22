@@ -88,10 +88,11 @@ Metal renderer's settings together: Performance, Balanced or Quality.
 page, and starts one `vid_restart` only when it is needed: for a value
 marked "restart" below that changed, or that was written (in the console,
 by a server) since the renderer started, so that the renderer may still
-run another one. The other values show in the next frames. The item reads
-Custom while any of the preset's values differs, and a preset is never
-chosen for you: until you choose one, nothing is written. Its values (two
-of them wait for timing on a real Mac, and may change):
+run another one, or for another item of the page that you changed. The
+other values show in the next frames. The item reads Custom while any of
+the preset's values differs, and a preset is never chosen for you: until
+you choose one, nothing is written. Its values (two of them wait for
+timing on a real Mac, and may change):
 
 | | Performance | Balanced | Quality |
 | --- | --- | --- | --- |

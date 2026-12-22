@@ -2377,14 +2377,14 @@ GfxApply(int p, qboolean again)
 	return restart;
 }
 
-/* "apply" while the item reads the preset it opened with: when that is the one the player applied last, not one that
-   a server's values make up, the values that a server wrote again, in any spelling, are the player's (FIX444) */
+/* "apply" with no preset chosen: when the one in force is the one the player applied last, not one that a server's
+   values make up, the values of it that a server wrote again, in any spelling, are the player's (FIX444) */
 static qboolean
 GfxReclaim(void)
 {
 	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
 
-	return !(s_gfx_list.generic.flags & QMF_GRAYED) && s_gfx_list.curvalue == s_gfx_opened &&
+	return !(s_gfx_list.generic.flags & QMF_GRAYED) &&
 		!strncmp(saved, GFX_APPLIED, strlen(GFX_APPLIED)) && atoi(saved + strlen(GFX_APPLIED)) == s_gfx_opened &&
 		GfxApply(s_gfx_opened, true);
 }
