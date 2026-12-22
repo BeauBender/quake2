@@ -439,9 +439,16 @@ SV_ChooseGamemode(void)
 	return gamemode;
 }
 
+/*
+ * oneclient: this is the game of a save that names one client. Every other
+ * coop game or deathmatch has 2 clients or more, but older engines took 1.5:
+ * the save of such a game holds one client, which has to be read as one, and
+ * so does the next save of that game (FIX434).
+ */
 void
-SV_InitGame(qboolean loadgame)
+SV_InitGame(qboolean oneclient)
 {
+	const int fewest = oneclient ? 1 : 2;
 	int i, gamemode;
 	char idmaster[32];
 
@@ -479,7 +486,7 @@ SV_InitGame(qboolean loadgame)
 	/* init clients */
 	if (gamemode == GAMEMODE_DM)
 	{
-		if (maxclients->value <= 1)
+		if (maxclients->value < fewest)
 		{
 			Cvar_FullSet("maxclients", "8", CVAR_SERVERINFO | CVAR_LATCH);
 		}
@@ -490,10 +497,7 @@ SV_InitGame(qboolean loadgame)
 	}
 	else if (gamemode == GAMEMODE_COOP)
 	{
-		/* a new game has 2 clients or more, but older engines took 1.5:
-		   the save of such a game holds one client, which has to be read
-		   as one, and so does the next save of that game */
-		if ((maxclients->value < (loadgame ? 1 : 2)) || (maxclients->value > 4))
+		if ((maxclients->value < fewest) || (maxclients->value > 4))
 		{
 			Cvar_FullSet("maxclients", "4", CVAR_SERVERINFO | CVAR_LATCH);
 		}

@@ -417,7 +417,7 @@ SV_WriteServerFile(qboolean autosave)
 
 /*
  * More latched cvars than a game has: the engine and the stock game have
- * 11, a file of 2976 bytes. It bounds what a slot costs the menus and
+ * 12, a file of 3232 bytes. It bounds what a slot costs the menus and
  * `load`, whatever the size of its file (FIX434).
  */
 #define MAX_SAVE_CVARS 1024
@@ -502,7 +502,7 @@ SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS])
 }
 
 static void
-SV_StartSavedGame(const char *mapcmd)
+SV_StartSavedGame(qboolean oneclient)
 {
 	char name[MAX_OSPATH];
 	char workdir[MAX_OSPATH];
@@ -510,9 +510,7 @@ SV_StartSavedGame(const char *mapcmd)
 	Cvar_SavedApply();
 
 	/* start a new game fresh with new cvars */
-	SV_InitGame(true);
-
-	Q_strlcpy(svs.mapcmd, mapcmd, sizeof(svs.mapcmd));
+	SV_InitGame(oneclient);
 
 	/* read game state */
 	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
@@ -533,9 +531,11 @@ SV_StartSavedGame(const char *mapcmd)
 void
 SV_Loadgame_f(void)
 {
+	char mapcmd[MAX_SAVE_TOKEN_CHARS];
 	savestate_t state;
 	char *dir;
 	qboolean isautosave;
+	double count = 0;
 	int i;
 
 	if (Cmd_Argc() != 2)
@@ -597,11 +597,21 @@ SV_Loadgame_f(void)
 	{
 		Com_DPrintf("Set %s = %s\n", serverfile.cvars[i].name, serverfile.cvars[i].value);
 		Cvar_SavedAdd(serverfile.cvars[i].name, serverfile.cvars[i].value);
+
+		if (!strcmp(serverfile.cvars[i].name, "maxclients"))
+		{
+			count = strtod(serverfile.cvars[i].value, NULL);
+		}
 	}
 
-	SV_StartSavedGame(serverfile.mapcmd);
+	/* the last use of serverfile: the start of the game can change `game`,
+	   which runs configs, and one of them can read another slot */
+	Q_strlcpy(mapcmd, serverfile.mapcmd, sizeof(mapcmd));
+
+	SV_StartSavedGame((count >= 1) && (count < 2));
 
 	/* go to the map */
+	Q_strlcpy(svs.mapcmd, mapcmd, sizeof(svs.mapcmd));
 	sv.state = ss_dead; /* don't save current level when changing */
 	SV_Map(false, svs.mapcmd, true, isautosave);
 

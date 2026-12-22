@@ -232,7 +232,7 @@ qboolean SV_SetConnectIP(char *userinfo, const char *ip);
 void Master_Heartbeat(void);
 void Master_Packet(void);
 
-void SV_InitGame(qboolean loadgame);
+void SV_InitGame(qboolean oneclient);
 const char *SV_LevelNameRefusal(const char *levelstring);
 void SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave);
 
