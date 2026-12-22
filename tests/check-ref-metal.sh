@@ -5401,35 +5401,50 @@ rmb_rtao.m~rmb_rtao_trace~if (timed)~if (asked) { return nil; } if (timed)
 rmb_rtsun.m~rmb_rtsun_trace~if (timed)~if (asked) { return nil; } if (timed)
 rmb_rtwater.m~rmb_rtw_trace~if ((rs < 0) ||~if ((rs < 0) || (asked && !rs) ||
 EOF
+# hl_note <"ran: ...", "ran ..." or "skipped: <why>">: what became of the probe, for the gate
+# (scripts/test.sh, FIX438), which on a GPU that traces rays passes on a line that starts "ran:" alone
+hl_note() { [ ! -f "${GATE_HDR_PROBE:-}" ] || printf '%s\n' "$1" > "$GATE_HDR_PROBE"; }
 hlprobe="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback (FIX379): no ref_metal.metallib (${skip:-the build failed})"
+	hl_note "skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
 	rc=0
 	hl_probe "" "${tmp:?}/rmb_light_probe" || rc=$?
 	if [ "$rc" = 99 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m does not compile"
+		hl_note "skipped: tests/metal/rmb_light_probe.m does not compile"
+		fail=1 # (bad set it; check-ci-parity takes a skip line for a failure only with this one after it)
 	elif [ "$rc" != 0 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m failed"
+		hl_note "ran and failed (status $rc)"
 	elif grep -q '^rmb_light_probe: skipped: ' "${tmp:?}/probe.out"; then
 		[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe found no Metal device with ray tracing"
 		echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback for the shadows, the AO, the sun and the water (FIX379): no Metal device with ray tracing"
+		hl_note "skipped: no Metal device with ray tracing"
 	else
 		hlprobe=$(tail -n 1 "${tmp:?}/probe.out" | sed 's/^rmb_light_probe: //')
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
 		# the render stage's cases ran, or the probe said why not: their mutants need them
+		# (and the gate's note starts "ran:" only where FIX379's 8 fallback cases were drawn)
+		hl_ran="ran without its render stage"
 		if grep -q '^rmb_light_probe: the render stage skipped, ' "${tmp:?}/probe.out"; then
 			[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe's render stage cannot run: no ray tracing from a render stage"
 			echo "check-ref-metal: the light's GPU probe's render stage skipped, with its fallback for the shadows, the AO, the sun and the water (FIX379): no ray tracing from a render stage"
 		else
-			[ "$(grep -c '^rmb_light_probe: fallback, ' "${tmp:?}/probe.out")" = 8 ] || bad "the light's GPU probe neither drew the render stage's 8 fallback cases nor said it skipped them (FIX379)"
+			if [ "$(grep -c '^rmb_light_probe: fallback, ' "${tmp:?}/probe.out")" = 8 ]; then
+				hl_ran="ran"
+			else
+				bad "the light's GPU probe neither drew the render stage's 8 fallback cases nor said it skipped them (FIX379)"
+			fi
 			[ "$(grep -c '^ref_metal: MTL_RT_STAGE_FAIL takes all, shadows, ao, sun or water; ' "${tmp:?}/probe.out")" = 1 ] || bad "the light's GPU probe's odd values of MTL_RT_STAGE_FAIL were not told of exactly once (FIX379)"
 			cat "${tmp:?}/hl/sites-rs" >> "${tmp:?}/hl/sites"
 		fi
+		hl_note "$hl_ran: $hlprobe"
 		hl_rows=0 hl_gmut=0
 		if [ "$mskip" != 1 ]; then
 		while IFS='~' read -r h_f h_fn h_from h_to; do

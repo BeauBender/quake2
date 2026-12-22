@@ -64,7 +64,27 @@
 #           that is empty, a word, holds a colon, has a leading zero or is
 #           after the clock) with one warning that names no path, and the
 #           reader takes every line the writer wrote; a record that is a
-#           directory: status 1 and a message that names no path.
+#           directory: status 1 and a message that names no path;
+#   rhdr    the HDR light's GPU probe (FIX438), with a stand-in for the
+#           program that asks the GPU (tests/metal/rt_device.m) and one for
+#           tests/check-ref-metal.sh. Where the GPU traces rays the gate is
+#           red unless the check recorded that the probe ran, with its
+#           render stage where the GPU has that; where it does not, green.
+#           Either way the gate's last lines and its record hold the one
+#           line that says "ran", or "skipped" and why. A question with no
+#           answer is red before any check starts, and the real program
+#           answers in the form the gate reads. In every row the record
+#           names the step that failed, a GATE_HDR_PROBE of the caller's is
+#           not read, and nothing is left in TMPDIR (CC="cc -g"). A red gate
+#           keeps its status and its record holds the line when standard
+#           output is closed, or is a pipe with no reader;
+#   rfull   SIGTERM, before a check runs and in the makes, to a gate whose
+#           standard output and standard error are one full pipe that its
+#           reader holds open and does not read: the signal line is written
+#           at once, and the gate ends with status 143 when the reader
+#           leaves;
+#   rleft   a gate that passed keeps status 0, and its pass line, when its
+#           reader leaves before the last line.
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
@@ -81,7 +101,12 @@
 # no UTC time written, a malformed --since taken, the reader stopped by
 # a bad line, a signal line that leaves out the checks that had failed, and
 # the start and the clock checked by one pattern (a colon in the start gets
-# through to the arithmetic).
+# through to the arithmetic); and for the HDR GPU probe: a GPU that traces
+# rays asks for nothing, or not for the render stage, a question that failed
+# taken for its answer, the line left out of the record, the caller's
+# GATE_HDR_PROBE kept, either step's name left out of "failed", a PIPE
+# that ends the exit trap, the line printed or the probe's directory removed
+# before the record is written, and a last print that changes the status.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to
@@ -318,7 +343,7 @@ c_overlap() {
 # sends itself SIGTERM, which kills it); a sysctl whose
 # vm.loadavg is "{ 1.00 2.00 3.00 }", counted in $d/nload, and which sends
 # HUP to the run (its pid in $d/pid) on the second read, the writer's, when
-# GQ_HUP is set
+# GQ_HUP is set, and waits there for a line in the FIFO $d/go when there is one
 rlay() {
 	d=$(newcase)
 	mkdir -p "$d/tree/scripts/bench/core" "$d/tree/scripts/lib" "$d/tree/tests" "$d/bin"
@@ -337,6 +362,7 @@ case "$*" in
 	n=$(($(cat "$GQ_DIR/nload" 2> /dev/null || echo 0) + 1))
 	echo "$n" > "$GQ_DIR/nload"
 	[ "$n" != 2 ] || [ -z "${GQ_HUP:-}" ] || kill -s HUP "$(cat "$GQ_DIR/pid")"
+	[ "$n" != 2 ] || [ ! -p "$GQ_DIR/go" ] || read -r _ < "$GQ_DIR/go"
 	echo "{ 1.00 2.00 3.00 }"
 	exit 0
 	;;
@@ -350,6 +376,15 @@ EOF
 		git add -A && git -c user.name=gq -c user.email=gq@example.invalid -c commit.gpgsign=false \
 		-c core.hooksPath=/dev/null commit -q -m layout') > /dev/null 2>&1
 	rf=$d/tree/.git/gate-times.jsonl
+}
+
+# rsel: rlay with a selector that writes its pid to $d/at, logs its start and
+# runs until the gate that started it is gone (30 s at most)
+rsel() {
+	rlay
+	printf '#!/bin/sh\necho $$ > "$GQ_DIR/at"\necho "select $*" >> "$GQ_EVENTS"\ni=0\nwhile [ "$i" -lt 300 ] && kill -0 "$PPID" 2> /dev/null; do sleep 0.1; i=$((i + 1)); done\n' \
+		> "$d/tree/scripts/ci-select.sh"
+	echo 'harness check-zz.sh tests/check-zz.sh' > "$d/tree/tests/ci-map.txt"
 }
 
 # rrun [<name>=<value>...]: test.sh on that layout, bound 60 s, the lock
@@ -495,10 +530,7 @@ c_rterm() {
 # not 143); a make that SIGTERM kills ends it with status 143 and writes one
 # signal line with that status, not a fail line
 c_rsig() {
-	rlay
-	printf '#!/bin/sh\necho "select $*" >> "$GQ_EVENTS"\ni=0\nwhile [ "$i" -lt 300 ] && kill -0 "$PPID" 2> /dev/null; do sleep 0.1; i=$((i + 1)); done\n' \
-		> "$d/tree/scripts/ci-select.sh"
-	echo 'harness check-zz.sh tests/check-zz.sh' > "$d/tree/tests/ci-map.txt"
+	rsel
 	slowstop=1 stopre='^select '
 	rrun
 	slowstop= stopre=
@@ -772,8 +804,137 @@ gate-times: 2 lines skipped: they do not parse'
 		{ say "rreader: a record that is a directory gave status $_rc: $_rg"; return 1; }
 }
 
+# rhdr: per row <the stand-in GPU's answer>|<what the stand-in
+# check-ref-metal.sh records>|<the gate's status>|<the gate's line>. "real" is
+# tests/metal/rt_device.m itself, whose answer differs by host: a probe that
+# ran whole passes on each. "dies" prints the best answer and fails
+c_rhdr() {
+	while IFS='|' read -r _ha _hw _hs _hl; do
+		rlay
+		mkdir "$d/tree/tests/metal"
+		: > "$d/tree/tests/metal/rmb_light_probe.m"
+		case $_ha in
+			real) cp tests/metal/rt_device.m "$d/tree/tests/metal/" ;;
+			dies) echo 'int puts(const char *); int main(void) { puts("compute=1 render=1"); return 1; }' > "$d/tree/tests/metal/rt_device.m" ;;
+			*) echo "int puts(const char *); int main(void) { puts(\"$_ha\"); return 0; }" > "$d/tree/tests/metal/rt_device.m" ;;
+		esac
+		printf '#!/bin/sh\nw="%s"\necho "start ref-metal" >> "$GQ_EVENTS"\n[ -z "$w" ] || echo "$w" > "$GATE_HDR_PROBE"\n' "$_hw" \
+			> "$d/tree/tests/check-ref-metal.sh"
+		# (a gate that kept the caller's file would read a whole run there)
+		echo "ran: 1 checks, 0 failed" > "$d/inherited"
+		rrun GATE_HDR_PROBE="$d/inherited" CC="cc -g"
+		_hc="rhdr: the GPU says '$_ha', the check '$_hw'"
+		[ "$rc" -eq "$_hs" ] || { say "$_hc: the gate gave status $rc, not $_hs"; return 1; }
+		[ "$(tail -n 3 "$d/out" | grep -cxF "test.sh: HDR GPU probe: $_hl")" = 1 ] ||
+			{ say "$_hc: the gate's last lines do not hold 'HDR GPU probe: $_hl' once"; return 1; }
+		grep -qF "\"test.sh: HDR GPU probe: $_hl\"" "$rf" || { say "$_hc: the gate's record does not hold 'HDR GPU probe: $_hl'"; return 1; }
+		case $_hs$_ha in 0*) _hf= ;; 1dies | 1maybe) _hf='"tests/metal/rt_device.m"' ;; *) _hf='"HDR GPU probe"' ;; esac
+		grep -qF "\"failed\":[$_hf]," "$rf" || { say "$_hc: the record's failed is not [$_hf]"; return 1; }
+		_hf=$(ls -A "$d/td")
+		[ -z "$_hf" ] || { say "$_hc: left in the temporary directory: $_hf"; return 1; }
+		case $_ha in dies | maybe) [ ! -f "$d/events" ] || { say "$_hc: a check started"; return 1; } ;; esac
+	done << 'EOF'
+compute=1 render=1|skipped: no metallib|1|skipped: no metallib
+compute=1 render=1|ran: 9 checks, 0 failed|0|ran: 9 checks, 0 failed
+compute=1 render=1|ran without its render stage: 9 checks, 0 failed|1|ran without its render stage: 9 checks, 0 failed
+compute=1 render=1||1|skipped: tests/check-ref-metal.sh recorded nothing
+compute=1 render=0|ran without its render stage: 9 checks, 0 failed|0|ran without its render stage: 9 checks, 0 failed
+compute=1 render=0|skipped: no metallib|1|skipped: no metallib
+compute=0 render=0|skipped: no Metal device with ray tracing|0|skipped: no Metal device with ray tracing
+real|ran: 9 checks, 0 failed|0|ran: 9 checks, 0 failed
+dies||1|skipped: tests/check-ref-metal.sh recorded nothing
+maybe||1|skipped: tests/check-ref-metal.sh recorded nothing
+EOF
+	# the last row's gate, red before any check starts, twice more: standard
+	# output closed, then a pipe with no reader. perl closes the one read end
+	# before it becomes the gate, so the gate's first write there finds it
+	# closed, whatever the timing; SIGPIPE is at its default. The hooks count
+	# as wired: the warning that they are not would be that first write
+	_hn=1
+	for _ho in closed pipe; do
+		_hn=$((_hn + 1))
+		case $_ho in
+			closed) set -- sh -c 'exec "$@" >&-' gq ;;
+			pipe) set -- perl -e 'pipe(R, W); close(R); open(STDOUT, ">&W"); $SIG{PIPE} = "DEFAULT"; exec { $ARGV[0] } @ARGV' ;;
+		esac
+		rrun CC="cc -g" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=.githooks "$@"
+		_hc="rhdr: a red gate, standard output $_ho"
+		_hf=$(ls -A "$d/td")
+		[ -z "$_hf" ] || { say "$_hc: left in the temporary directory:" $_hf; return 1; }
+		[ "$rc" -eq 1 ] || { say "$_hc: the gate gave status $rc, not 1"; return 1; }
+		[ "$(grep -cF '"test.sh: HDR GPU probe: skipped: tests/check-ref-metal.sh recorded nothing"]' "$rf")" = "$_hn" ] ||
+			{ say "$_hc: no record that holds the probe's line"; return 1; }
+	done
+}
+
+# rfull_run <where>: the gate on the layout made before, its standard output and
+# standard error one pipe, stopped by SIGTERM together with the program it
+# waits for (its pid in $d/at). perl fills that pipe once the program has
+# started, and holds the gate stopped until both signals are sent, so what the
+# gate meets does not depend on the timing. It reads nothing until the record
+# is there (20 s is a bound: status 3), then closes the pipe and ends as the
+# gate did. The gate's standard input is a pipe that ends with perl
+rfull_run() {
+	rrun GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=.githooks perl -MFcntl -e '
+		my $rec = shift;
+		pipe(R, W) && pipe(I, O) or die;
+		my $gate = fork;
+		if (!$gate) { open(STDIN, "<&I"); open(STDOUT, ">&W"); open(STDERR, ">&W"); exec { $ARGV[0] } @ARGV; }
+		$SIG{TERM} = sub { kill $_ => $gate for qw(TERM CONT); exit 1; };
+		sub nap { select(undef, undef, undef, 0.1); }
+		nap() until -s "$ENV{GQ_DIR}/at";
+		my $fl = fcntl(W, F_GETFL, 0);
+		fcntl(W, F_SETFL, $fl | O_NONBLOCK) or die;
+		for my $n (65536, 1) { 1 while syswrite(W, "x" x $n); }
+		fcntl(W, F_SETFL, $fl + 0) or die;
+		open(AT, "$ENV{GQ_DIR}/at") or die;
+		kill STOP => $gate;
+		kill TERM => <AT> + 0, $gate;
+		nap();
+		kill CONT => $gate;
+		for (1 .. 200) { last if -s $rec; nap(); }
+		my $late = !-s $rec;
+		close(R); close(W);
+		waitpid($gate, 0);
+		exit($late ? 3 : $? & 127 ? 128 + ($? & 127) : $? >> 8);' "$rf"
+	[ "$rc" -ne 3 ] || { say "rfull: a gate stopped in the $1 wrote no record while its full output pipe was not read"; return 1; }
+	[ "$rc" -eq 143 ] || { say "rfull: SIGTERM in the $1 with a full output pipe: the gate's status $rc, not 143"; return 1; }
+	rjs 1 signal null "" || { say "rfull: the line of a gate stopped in the $1 with a full output pipe is wrong"; return 1; }
+}
+
+# rfull: that, while the selector runs and while the first make does. bash 3.2
+# reports the killed program on the full pipe when it next waits for a child
+c_rfull() {
+	rsel
+	rfull_run selector || return 1
+	rlay
+	printf '#!/bin/sh\necho $$ > "$GQ_DIR/at"\nread -r _\n' > "$d/bin/make"
+	rfull_run make
+}
+
+# rleft: a gate that passes, whose reader leaves after "the gate passed": the
+# record's writer waits (the sysctl of rlay) until the reader is gone, so the
+# last line finds the pipe closed whatever the timing. perl holds the FIFO
+# open from the start: should perl die, that wait ends
+c_rleft() {
+	rlay
+	mkfifo "$d/go"
+	rrun GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=.githooks perl -MFcntl -e '
+		sysopen(F, "$ENV{GQ_DIR}/go", O_RDWR) && pipe(R, W) or die;
+		my $gate = fork;
+		if (!$gate) { open(STDOUT, ">&W"); $SIG{PIPE} = "DEFAULT"; exec { $ARGV[0] } @ARGV; }
+		close(W);
+		while (<R>) { last if /the gate passed/; }
+		close(R);
+		syswrite(F, "\n");
+		waitpid($gate, 0);
+		exit($? & 127 ? 128 + ($? & 127) : $? >> 8);'
+	[ "$rc" -eq 0 ] || { say "rleft: a gate that passed gave status $rc when its reader left before the last line"; return 1; }
+	rjs 1 pass 0 "" || { say "rleft: the line of a gate whose reader left is wrong"; return 1; }
+}
+
 RED_WALL=
-for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader; do
+for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader rhdr rfull rleft; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -841,9 +1002,23 @@ mutant signal-drops-failed rterm RECW "$RECWRITER" 'if (st == "fail") fl = fl' '
 mutant t0-one-pattern rreader RECW "$RECWRITER" \
 	"case \$3 in '' | *[!0-9]* | 0?*) ;; *) case \$gt_now in '' | *[!0-9]* | 0?*) ;; *) GT_WALL=\$((gt_now - \$3)) ;; esac ;; esac" \
 	'case $3:$gt_now in *[!0-9:]* | :* | *: | 0?*:*) ;; *) GT_WALL=$((gt_now - $3)) ;; esac'
+# the HDR light's GPU probe (FIX438)
+mutant hdr-not-needed rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") ;;'
+mutant hdr-stage-lost rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") gate_need=ran ;;'
+mutant hdr-no-answer rhdr RTEST "$TESTSH" '/rt_device") || gate_rt=' '/rt_device") || :'
+mutant hdr-unrecorded rhdr RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' '	: "test.sh: HDR GPU probe: $gate_hdr"'
+mutant hdr-inherited rhdr RTEST "$TESTSH" 'unset GATE_HDR_PROBE' ':'
+mutant hdr-probe-unnamed rhdr RTEST "$TESTSH" 'gate_step="HDR GPU probe"' ':'
+mutant hdr-question-unnamed rhdr RTEST "$TESTSH" 'echo "test.sh: tests/metal/rt_device.m gives' 'gate_step=; echo "test.sh: tests/metal/rt_device.m gives'
+mutant hdr-pipe rhdr RTEST "$TESTSH" "trap '' PIPE # (a reader" ': # (a reader'
+mutant hdr-print-first rfull RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' \
+	'	echo "test.sh: HDR GPU probe: $gate_hdr" || :; gate_say "test.sh: HDR GPU probe: $gate_hdr"'
+mutant hdr-remove-first rfull RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' \
+	'	rm -rf "$gate_hdrd"; gate_say "test.sh: HDR GPU probe: $gate_hdr"'
+mutant hdr-print-status rleft RTEST "$TESTSH" '	echo "test.sh: HDR GPU probe: $gate_hdr" || :' '	echo "test.sh: HDR GPU probe: $gate_hdr"'
 
 if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr, rfull, rleft; $mutants mutants caught)"
