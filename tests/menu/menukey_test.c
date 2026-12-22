@@ -2210,6 +2210,24 @@ test_tap_turned(void)
 		}
 	}
 
+	/* one side of it alone, as when an inset moves */
+	for (int side = 0; side < 2; side++)
+	{
+		float x, y;
+
+		OnGlass(&glasses[0]);
+		menuscale.value = SCALE;
+		M_Menu_Multiplayer_f();
+		M_Draw();
+		ItemAt(m, 1, &x, &y);
+		*(side ? &viddef.height : &viddef.width) -= 2;
+		FingerDownNow(1, x, y);
+		M_Draw();
+		CHECK(!FingerUp(1) && M_GetActiveMenu() == m);
+		CHECK(TapItem(m, 1) && M_GetActiveMenu() != m);
+		M_ForceMenuOff();
+	}
+
 	menuscale.value = SCALE;
 }
 
