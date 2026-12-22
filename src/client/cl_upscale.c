@@ -1225,6 +1225,7 @@ CL_UpscaleWriteFile(const char *path, const unsigned char *data, size_t len)
 		return 0;
 	}
 
+	/* no engine call from here to the rename: its Com_Error would leave tmp (AR-14) */
 	while (done < len)
 	{
 		ssize_t n = write(fd, data + done, len - done);
