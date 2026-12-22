@@ -11,7 +11,7 @@
  *
  * Each side is given its inputs in the form its call site takes them (TASK309,
  * AR-11), not one shared set:
- *  - the renderer (rm_sdl.c: RI_GetSafeInsets) gets SDL_GetWindowSafeArea's
+ *  - the renderer (rm_sdl.c: RI_GetSafeInsets) gets rm_safe_window's
  *    integer SDL_Rect, cast to float, with the density and the size in pixels;
  *    when the window or the rectangle is not there, it takes no inset;
  *  - the overlay (input/sdl3.c: IN_TouchSync, then Touch_ToViddef) gets the
@@ -57,7 +57,7 @@ typedef struct
 	const char *name;
 	int pw, ph;
 	float density;
-	int has_safe;		/* SDL_GetWindowSafeArea gave a rectangle (else it failed) */
+	int has_safe;		/* rm_safe_window gave a rectangle (else it failed) */
 	int sx, sy, sw, sh;	/* the safe rectangle, whole points, as SDL_Rect holds it */
 	int tw, th;		/* the frame */
 	float corner[4];	/* the corner-aware insets, points; 0 without one */
