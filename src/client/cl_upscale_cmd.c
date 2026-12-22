@@ -777,15 +777,9 @@ CL_UpscaleTextures_f(void)
 	const char *argv[5];
 	upscale_backend_t backend;
 	int argc, factor, force, quit, k;
-	/* a server's line never takes or clears the mark: it is not the menu's */
-	const int server = Cbuf_ExecutingServerText();
-	const int menu = upscale_menu_next && !server;
+	const int menu = upscale_menu_next;
 
-	if (!server)
-	{
-		upscale_menu_next = 0;
-	}
-
+	upscale_menu_next = 0;
 	argc = Cmd_Argc();
 	upscale_lines++;
 	upscale_last[0] = '\0';

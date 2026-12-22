@@ -375,7 +375,7 @@ int CL_UpscalePathInGitTree(upscale_gitcache_t *cache, const char *path);
  * a local server in ss_demo, which `map x.dm2` starts with attractloop
  * 0 and whose demo sets cl.attractloop itself; FIX151), and
  * the client is not connected to a server or is connected to the local
- * one. A line a server or a demo sent (Cbuf_ExecutingServerText, FIX151)
+ * one. A line a server or a demo sent (FIX151)
  * never reaches the command: it is registered player-only
  * (Cmd_AddPlayerCommand, TASK284), so Cmd_ExecuteString refuses that
  * line whatever state the line finds. Together they stop the command
