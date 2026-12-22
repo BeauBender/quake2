@@ -760,3 +760,86 @@ TEST(cvar_write_refuses_unsafe_values)
 	T_EQ_STR(Cvar_VariableString("t_w_inj"), "");
 	T_EQ_STR(Cvar_VariableString("t_w_ok"), "fine");
 }
+
+extern char retval[256]; /* cmdparser.c: what Tab returns */
+
+/* What Tab makes of two cvars whose names share n characters. */
+static void
+complete_shared(int n)
+{
+	char name[320], typed[16];
+	const char *got;
+
+	Com_sprintf(typed, sizeof(typed), "t_451_%d_", n);
+	memset(name, 'x', sizeof(name));
+	memcpy(name, typed, strlen(typed));
+	strcpy(name + n, "a");
+	Cvar_Get(name, "", 0);
+	strcpy(name + n, "b");
+	Cvar_Get(name, "", 0);
+
+	got = Cmd_CompleteCommand(typed);
+
+	if ((got != retval) || !memchr(retval, 0, sizeof(retval)))
+	{
+		t_fail(__FILE__, __LINE__, "%d shared characters: no end in the buffer", n);
+		return;
+	}
+
+	T_EQ_INT((int)strlen(got), (n < 255) ? n : 255);
+	T_CHECK(!strncmp(got, name, strlen(got)));
+}
+
+static void
+complete_child(void *arg)
+{
+	static const char *const maps[] = {"a", "b"};
+	char name[256];
+	int i;
+
+	complete_shared(20);
+	complete_shared(254);
+	complete_shared(255);
+	complete_shared(256);
+	complete_shared(302);
+
+	/* an alias and a cvar of one name, and a name that begins another */
+	run("alias t_451one x\nset t_451one 1\nset t_451two 1\nset t_451twofold 1\n");
+	T_EQ_STR(Cmd_CompleteCommand("t_451o"), "t_451one");
+	T_EQ_STR(Cmd_CompleteCommand("t_451t"), "t_451two");
+	run("set t_451twx 1\n");
+	T_EQ_STR(Cmd_CompleteCommand("t_451t"), "t_451tw");
+
+	/* map names: a file name has at most 255 characters, .bsp included */
+	memset(name, 'x', sizeof(name));
+
+	for (i = 0; i < 2; i++)
+	{
+		memcpy(name, "t_451", 5);
+		strcpy(name + 250, maps[i]);
+		t_write_file(va("data/baseq2/maps/%s.bsp", name), "", 0);
+	}
+
+	name[250] = '\0';
+	T_EQ_STR(Cmd_CompleteMapCommand("t_451"), name);
+
+	for (i = 0; i < 2; i++)
+	{
+		T_EQ_INT(remove(va("%s/data/baseq2/maps/%s%s.bsp", t_tmpdir(), name, maps[i])), 0);
+	}
+}
+
+/* Tab's text has an end inside its buffer, however much the names share
+   (FIX451): the names of cvars, which a server can create, have no bound.
+   Red before: no end from 256 shared characters up, and, under ASAN=1, a
+   read past an alias and a cvar of one name. The map names are green
+   before, by design: no name that is offered reaches the end of the buffer.
+   Mutants: the bound at sizeof(retval), the bound removed, the stop at the
+   first name's end removed (ASAN=1), the last name not compared or taken
+   for the second. */
+TEST(cmd_complete_text_has_an_end)
+{
+	char out[8192];
+
+	T_EQ_INT(t_expect_exit(complete_child, NULL, out, sizeof(out)), 0);
+}
