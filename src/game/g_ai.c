@@ -541,7 +541,7 @@ FindTarget(edict_t *self)
 	{
 		client = level.sight_entity;
 
-		if (client->enemy == self->enemy)
+		if (client && (client->enemy == self->enemy))
 		{
 			return false;
 		}

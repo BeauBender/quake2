@@ -568,8 +568,7 @@ SV_Nextserver(void)
 	}
 	else
 	{
-		Cbuf_AddText((char *)v);
-		Cbuf_AddText("\n");
+		Cbuf_AddLine(v);
 	}
 
 	Cvar_Set("nextserver", "");

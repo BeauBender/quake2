@@ -285,7 +285,8 @@ FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
 
 	for ( ; (cur = strchr(old + 1, '/')) != NULL; old = cur)
 	{
-		if ((cur - old) == 1)
+		/* an empty component and a "." name no directory of their own */
+		if (((cur - old) == 1) || !strncmp(old, "/./", 3))
 		{
 			continue;
 		}
@@ -401,11 +402,12 @@ FS_CreatePathTryKept(const char *path, size_t *there)
  * yet may not have a '.' in its name: it could stand where the engine looks
  * for a file, the game library for one. Every directory is looked at before
  * any is made, so a refusal, a message that names the directory, makes
- * nothing. The write directory's own path is not looked at; a path that is
- * not below it is false.
+ * nothing. A "." alone names no new directory. The write directory's own path
+ * is not looked at; a path that is not below it is false. A download, whose
+ * name is the server's, asks with there (see FS_CreatePathTryKept).
  */
 qboolean
-FS_CreatePathTryNamed(const char *path)
+FS_CreatePathTryNamed(const char *path, size_t *there)
 {
 	char dir[MAX_OSPATH];
 	char *name; /* The component looked at. */
@@ -425,7 +427,7 @@ FS_CreatePathTryNamed(const char *path)
 	{
 		*cur = '\0';
 
-		if (strchr(name, '.') && !Sys_IsDir(dir))
+		if (strchr(name, '.') && strcmp(name, ".") && !Sys_IsDir(dir))
 		{
 			Com_Printf("Refused: there is no directory %s, and a new one may not have a '.' in its name.\n",
 				dir);
@@ -435,7 +437,7 @@ FS_CreatePathTryNamed(const char *path)
 		*cur = '/';
 	}
 
-	return FS_CreatePathTry(path);
+	return FS_CreatePathTryKept(path, there);
 }
 
 /*
@@ -478,9 +480,24 @@ FS_RemoveCreatedPath(const char *path, size_t there)
 	/* the file's own name, then the directories */
 	while ((cut = strrchr(dir, '/')) != NULL)
 	{
+		const char *last;
+
 		*cut = '\0';
 
-		if (((size_t)(cut - dir) <= there) || (rmdir(dir) != 0))
+		if ((size_t)(cut - dir) <= there)
+		{
+			return;
+		}
+
+		/* as in FS_MakeDirs: rmdir refuses "a/." */
+		last = strrchr(dir, '/');
+
+		if (last && (!strcmp(last, "/") || !strcmp(last, "/.")))
+		{
+			continue;
+		}
+
+		if (rmdir(dir) != 0)
 		{
 			return;
 		}
@@ -2601,9 +2618,38 @@ FS_RebuildGenericSearchPath(void)
 }
 
 /*
- * Puts dir on the search path, behind every other directory, when it holds
- * a readable baseq2/pak0.pak and the game's data is found with it. Else the
- * search path is what it was.
+ * True when baseq2/pak0.pak of dir is on the search path as a pack: a file
+ * of that name that is no pack file was left out (FS_LoadPAK).
+ */
+static qboolean
+FS_DataDirMounted(const char *dir)
+{
+	char real[MAX_OSPATH], pak[MAX_OSPATH];
+	fsSearchPath_t *search;
+
+	/* a raw path is kept with its links resolved (FS_AddDirToRawPath) */
+	if (!Sys_Realpath(dir, real, sizeof(real)))
+	{
+		return false;
+	}
+
+	Com_sprintf(pak, sizeof(pak), "%s/%s/pak0.pak", real, BASEDIRNAME);
+
+	for (search = fs_searchPaths; search; search = search->next)
+	{
+		if (search->pack && strcmp(search->pack->name, pak) == 0)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * Puts dir on the search path, behind every other directory, when its
+ * baseq2/pak0.pak is a pack file and the game's data is found with it. Else
+ * the search path is what it was.
  */
 static qboolean
 FS_UseDataDir(const char *dir)
@@ -2627,7 +2673,7 @@ FS_UseDataDir(const char *dir)
 	fs_tryingDataDir = true;
 	FS_AddDirToRawPath(dir, false, false);
 	FS_RebuildGenericSearchPath();
-	found = FS_HasGameData();
+	found = FS_DataDirMounted(dir) && FS_HasGameData();
 
 	if (found)
 	{

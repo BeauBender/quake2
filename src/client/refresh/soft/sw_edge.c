@@ -778,7 +778,7 @@ D_CalcGradients
 ==============
 */
 static void
-D_CalcGradients (msurface_t *pface, float d_ziorigin, float d_zistepu, float d_zistepv)
+D_CalcGradients (msurface_t *pface, const short *texturemins, const short *extents)
 {
 	float		mipscale;
 	vec3_t		p_temp1;
@@ -807,10 +807,10 @@ D_CalcGradients (msurface_t *pface, float d_ziorigin, float d_zistepu, float d_z
 
 	t = SHIFT16XYZ_MULT * mipscale;
 	sadjust = ((int)(DotProduct (p_temp1, p_saxis) * SHIFT16XYZ_MULT + 0.5)) -
-			((pface->texturemins[0] << SHIFT16XYZ) >> miplevel)
+			((texturemins[0] << SHIFT16XYZ) >> miplevel)
 			+ pface->texinfo->vecs[0][3]*t;
 	tadjust = ((int)(DotProduct (p_temp1, p_taxis) * SHIFT16XYZ_MULT + 0.5)) -
-			((pface->texturemins[1] << SHIFT16XYZ) >> miplevel)
+			((texturemins[1] << SHIFT16XYZ) >> miplevel)
 			+ pface->texinfo->vecs[1][3]*t;
 
 	// changing flow speed for non-warping textures.
@@ -825,8 +825,8 @@ D_CalcGradients (msurface_t *pface, float d_ziorigin, float d_zistepu, float d_z
 	//
 	// -1 (-epsilon) so we never wander off the edge of the texture
 	//
-	bbextents = ((pface->extents[0] << SHIFT16XYZ) >> miplevel) - 1;
-	bbextentt = ((pface->extents[1] << SHIFT16XYZ) >> miplevel) - 1;
+	bbextents = ((extents[0] << SHIFT16XYZ) >> miplevel) - 1;
+	bbextentt = ((extents[1] << SHIFT16XYZ) >> miplevel) - 1;
 }
 
 
@@ -854,9 +854,26 @@ D_TurbulentSurf
 static void
 D_TurbulentSurf(surf_t *s)
 {
+	// the texture is laid out again and again: the range holds the face and begins at a multiple of 64
+	short texturemins[2] = {-8192, -8192}, extents[2] = {16384, 16384};
+
 	pface = s->msurf;
 	miplevel = 0;
-	cacheblock = pface->texinfo->image->pixels[0];
+	if (pface->texinfo->flags & SURF_SKY)
+	{
+		int i;
+
+		cacheblock = D_SkyTexels (R_TextureAnimation (s->entity, pface->texinfo));
+
+		// the loader left the sizes of a sky face as they are, up to the ends of a short
+		for (i=0 ; i<2 ; i++)
+		{
+			texturemins[i] = pface->texturemins[i] & ~63;
+			extents[i] = 32704;	// leaves room for the waves of a warped one
+		}
+	}
+	else
+		cacheblock = pface->texinfo->image->pixels[0];
 	cachewidth = 64;
 
 	if (s->insubmodel)
@@ -875,7 +892,7 @@ D_TurbulentSurf(surf_t *s)
 						// make entity passed in
 	}
 
-	D_CalcGradients (pface, s->d_ziorigin, s->d_zistepu, s->d_zistepv);
+	D_CalcGradients (pface, texturemins, extents);
 
 	//============
 	// textures that aren't warping are just flowing. Use NonTurbulentPow2 instead
@@ -918,7 +935,7 @@ D_SkySurf (surf_t *s)
 	cacheblock = pface->texinfo->image->pixels[0];
 	cachewidth = 256;
 
-	D_CalcGradients (pface, s->d_ziorigin, s->d_zistepu, s->d_zistepv);
+	D_CalcGradients (pface, pface->texturemins, pface->extents);
 
 	D_DrawSpansPow2 (s->spans, s->d_ziorigin, s->d_zistepu, s->d_zistepv);
 
@@ -970,7 +987,7 @@ D_SolidSurf (entity_t *currententity, surf_t *s)
 	cacheblock = (pixel_t *)pcurrentcache->data;
 	cachewidth = pcurrentcache->width;
 
-	D_CalcGradients (pface, s->d_ziorigin, s->d_zistepu, s->d_zistepv);
+	D_CalcGradients (pface, pface->texturemins, pface->extents);
 
 	D_DrawSpansPow2 (s->spans, s->d_ziorigin, s->d_zistepu, s->d_zistepv);
 

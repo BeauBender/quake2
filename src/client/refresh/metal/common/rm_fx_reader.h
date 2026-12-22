@@ -49,4 +49,14 @@ rm_fx_read(float v)
 	return (v >= (float)RM_FX_READ_MAX) ? RM_FX_READ_MAX : (int)v;
 }
 
+/*
+ * FIX474: 1 when r_metalfx_scale draws the view at the window's size whatever that is: a finite value from 1 up
+ * (rm_metalfx.c: rm_fx_scale). 0, and a value that is not finite, is the default size of the GPU's family.
+ */
+static inline int
+rm_fx_full(float scale)
+{
+	return isfinite(scale) && (scale >= 1.0f);
+}
+
 #endif

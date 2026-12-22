@@ -2157,6 +2157,12 @@ $(TESTDIR)/%.o: %.c
 $(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS)) : tests/unit/test.h
 $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
 $(TESTDIR)/tests/unit/test_pvs.o : src/client/refresh/files/pvs.c
+$(TESTDIR)/tests/unit/test_sw_draw.o : src/client/refresh/soft/sw_draw.c
+$(TESTDIR)/tests/unit/test_sw_model.o : src/client/refresh/soft/sw_model.c
+$(TESTDIR)/tests/unit/test_gl1_model.o : src/client/refresh/gl1/gl1_model.c
+$(TESTDIR)/tests/unit/test_gl3_model.o : src/client/refresh/gl3/gl3_model.c
+# glad.h, which gl3's local.h includes, wants KHR/khrplatform.h from glad's own include directory
+$(TESTDIR)/tests/unit/test_gl3_model.o : TEST_CFLAGS += -Isrc/client/refresh/gl3/glad/include
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)
@@ -2172,6 +2178,16 @@ $(TESTDIR)/tests/unit/test_cl_time.o: src/client/cl_effects.c src/client/cl_ligh
 # define are the ones of the other stubs, not a second definition
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
+
+# test_cbuf_lines.c includes cl_keyboard.c whole; its variables are the
+# ones of the client stubs, as above
+$(TESTDIR)/tests/unit/test_cbuf_lines.o: src/client/cl_keyboard.c
+$(TESTDIR)/tests/unit/test_cbuf_lines.o: TEST_CFLAGS += -fcommon
+
+# test_savegame.c loads the stock game module, the one that ships
+TEST_GAME = $(BINDIR)/baseq2/game.$(if $(filter Darwin,$(YQ2_OSTYPE)),dylib,so)
+$(TESTDIR)/tests/unit/test_savegame.o: TEST_CFLAGS += -DTEST_GAME='"$(TEST_GAME)"'
+test: $(TEST_GAME)
 
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"

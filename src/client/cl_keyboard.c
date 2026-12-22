@@ -430,14 +430,13 @@ Key_Console(int key)
 		/* slash text are commands, else chat */
 		if ((*key_lines[edit_line] == '\\') || (*key_lines[edit_line] == '/'))
 		{
-			Cbuf_AddText(key_lines[edit_line] + 1); /* skip the > */
+			Cbuf_AddLine(key_lines[edit_line] + 1); /* skip the > */
 		}
 		else
 		{
-			Cbuf_AddText(key_lines[edit_line]); /* valid command */
+			Cbuf_AddLine(key_lines[edit_line]); /* valid command */
 		}
 
-		Cbuf_AddText("\n");
 		Com_Printf("%c%s\n", CON_INPUT_INDICATOR, key_lines[edit_line]);
 
 		edit_line = (edit_line + 1) & (NUM_KEY_LINES - 1);
@@ -627,18 +626,11 @@ Key_Message(int key)
 
 	if ((key == K_ENTER) || (key == K_KP_ENTER))
 	{
-		if (chat_team)
-		{
-			Cbuf_AddText("say_team \"");
-		}
+		char line[MAXCMDLINE + 16];
 
-		else
-		{
-			Cbuf_AddText("say \"");
-		}
-
-		Cbuf_AddText(chat_buffer);
-		Cbuf_AddText("\"\n");
+		Com_sprintf(line, sizeof(line), "%s \"%s\"",
+				chat_team ? "say_team" : "say", chat_buffer);
+		Cbuf_AddLine(line);
 
 		cls.key_dest = key_game;
 		chat_bufferlen = 0;
@@ -949,33 +941,17 @@ Key_Bind_f(void)
 }
 
 /*
- * iOS only (TASK150): a fresh start, with no config.cfg yet, binds the
- * gamepad keys that have no binding (the touch controls and a physical
- * controller both act through them). A binding that is there, from
- * the game's configuration files or the user's, is never replaced, and
- * a start with a config.cfg binds nothing: what was unbound stays so.
- * It runs once per start, not again when a game directory change runs
- * the configs again. Elsewhere this does nothing.
+ * Called after each run of the configuration files. On iOS, tvOS and
+ * visionOS the first call of a start may bind the gamepad keys
+ * (Key_PadDefaultsFirstStart, keybind.c). Elsewhere this does nothing.
  */
 void
 Key_DefaultPadBinds(void)
 {
 #if defined(__APPLE__) && TARGET_OS_IPHONE
-	const int *keys;
-	int nkeys, have_config;
 	static qboolean done;
 
-	/* once per start: a game directory change runs the configs again, the keys are left as they are */
-	if (done)
-	{
-		return;
-	}
-
-	done = true;
-	have_config = FS_LoadFile("config.cfg", NULL) >= 0;
-
-	nkeys = PadMap_TouchKeys(&keys);
-	Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);
+	Key_PadDefaultsFirstStart(&done);
 #endif
 }
 
@@ -1478,7 +1454,7 @@ Key_Event(int key, qboolean down, qboolean special)
 
 		if (kb && (kb[0] == '+'))
 		{
-			Com_sprintf(cmd, sizeof(cmd), "-%s %i %i\n", kb + 1, key, time);
+			Com_sprintf(cmd, sizeof(cmd), "-%s %i %i", kb + 1, key, time);
 			Key_AddBindingText(key, cmd);
 		}
 
@@ -1496,13 +1472,12 @@ Key_Event(int key, qboolean down, qboolean special)
 			if (kb[0] == '+')
 			{
 				/* button commands add keynum and time as a parm */
-				Com_sprintf(cmd, sizeof(cmd), "%s %i %i\n", kb, key, time);
+				Com_sprintf(cmd, sizeof(cmd), "%s %i %i", kb, key, time);
 				Key_AddBindingText(key, cmd);
 			}
 			else
 			{
 				Key_AddBindingText(key, kb);
-				Key_AddBindingText(key, "\n");
 			}
 		}
 

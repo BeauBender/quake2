@@ -41,7 +41,17 @@ home directory; no shipped binary holds them) and the macOS client's data
 folder code. `tests/unit/test_bspgraph.c` includes the renderers' shared
 BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`
 names that file as a prerequisite of the test object, since Darwin
-builds track no include dependencies. The last line says how many tests ran and how many failed; the
+builds track no include dependencies. In the same way
+`tests/unit/test_sw_draw.c` includes `src/client/refresh/soft/sw_draw.c`,
+and `test_sw_model.c`, `test_gl1_model.c` and `test_gl3_model.c` include
+the model loader of their renderer (`sw_model.c`, `gl1_model.c`,
+`gl3_model.c`), each with the renderer symbols it needs stubbed.
+`test_gl1_model.c` also includes `gl1_warp.c` and `test_gl3_model.c`
+`gl3_warp.c`, which cut a warped face while the map loads, and each of the
+three includes its renderer's `gl1_light.c`, `gl3_light.c` or `sw_light.c`
+for the light point. `test_sw_model.c` also includes what draws a face
+(`sw_poly.c`, `sw_surf.c`, `sw_bsp.c`, `sw_rast.c`, `sw_edge.c` and
+`sw_scan.c`), and draws faces into a small view. The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
 proved nothing never passes. `make clean` removes the build.
@@ -161,7 +171,9 @@ interface: `TEST(name) { ... }` defines and registers a test; `T_CHECK`,
 `T_EQ_INT`, `T_EQ_STR`, `T_EQ_MEM` and `T_EQ_FLT` report a failure and
 go on; `T_REQUIRE` ends the test. `T_EXPECT_DROP(statement)` expects the
 statement to end in `Com_Error(ERR_DROP)`, the way the engine refuses
-bad data, and `t_console()` returns what the engine printed.
+bad data, and `t_console()` returns what the engine printed, up to and
+including the error's text; what the teardown prints after it is not
+kept.
 `t_expect_exit()` runs a function in a child process, for code that
 ends in a fatal error; it returns the child's exit status, and a child
 that runs longer than `t_child_timeout` seconds (10) is killed and
@@ -171,6 +183,9 @@ by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
 `tests/check-unit-sanitizers.sh`, which prints it). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
+`tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
+`tests/unit/test_savegame.c` (FIX450) loads the game module that ships, as the
+engine does, so `make test` builds that first.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
 
@@ -194,9 +209,14 @@ which a test calls first to give the cvars a value.
 `cl_main.c`, under other names for the functions that
 `stub_client_full.c` stubs, so the other tests still run against the
 stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
-commands and is called in a forked child. The file also stubs what the
+commands and is called in a forked child, and `stub_clear_state` set to
+`stub_client_clear_state` makes `CL_ClearState` the real one. The file also stubs what the
 two call that nothing else in the suite defines; of these only
-`Draw_StretchPic` may be called, and records its rectangle. A test sets up
+`Draw_StretchPic` may be called, and records its rectangle, and
+`CL_ClearEffects` and `CL_ClearTEnts`, which the real `CL_ClearState` calls
+and which do nothing.
+`tests/unit/test_cbuf_lines.c` includes the real `cl_keyboard.c` in the same
+way, for the console, the chat and the keys (FIX487). A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1
