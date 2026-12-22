@@ -1232,6 +1232,7 @@ mkdir -p "$G/scripts/pins/scenarios"
 printf 'all:\n' > "$G/Makefile"
 printf 'set cl_lights 1\n' > "$G/scripts/pins/scenarios/world.cfg"
 git -C "$G" init -q > /dev/null 2>&1
+git -C "$G" config maintenance.auto false
 git -C "$G" add Makefile scripts/pins/scenarios/world.cfg
 git -C "$G" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=bench -c user.email=bench@example.invalid \
 	commit -q -m scratch > /dev/null

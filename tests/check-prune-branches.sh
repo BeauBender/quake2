@@ -62,7 +62,9 @@ build()
 {
 	rm -rf "$tmp/origin.git" "$tmp/w"
 	git init -q --bare "$tmp/origin.git"
+	git -C "$tmp/origin.git" config maintenance.auto false
 	git init -q -b main "$tmp/w"
+	git -C "$tmp/w" config maintenance.auto false
 	cd "$tmp/w"
 	git remote add origin "$tmp/origin.git"
 	echo a >a; echo b >b; echo gone >gone
@@ -160,7 +162,7 @@ build
 plan_cases "$script" || :
 
 # No origin/main.
-rm -rf "$tmp/nomain"; git init -q "$tmp/nomain"
+rm -rf "$tmp/nomain"; git init -q "$tmp/nomain" && git -C "$tmp/nomain" config maintenance.auto false
 rc=0; (cd "$tmp/nomain" && sh "$script" plan "$tmp/open" "$tmp/merged") >/dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || bad "plan: no origin/main exits $rc, want 2"
 

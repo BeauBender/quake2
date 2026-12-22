@@ -109,7 +109,7 @@ grep -q 'scale2x: .* to .* s (median' "${tmp:?}/run.log" || bad "the run printed
 ls "$out" | grep -q '\.html$' || bad "no html in the output"
 
 # 2. refusals: nothing is made
-mkdir -p "${tmp:?}/repo" && git -C "${tmp:?}/repo" init -q || exit 1
+mkdir -p "${tmp:?}/repo" && git -C "${tmp:?}/repo" init -q && git -C "${tmp:?}/repo" config maintenance.auto false || exit 1
 for o in "${tmp:?}/repo/sub/out" "$root/upscale-report-out" "${tmp:?}/a/../b"; do
 	if sh "$gen" run --out "$o" --basedir "${tmp:?}/data" --engine-dir "${tmp:?}/eng" \
 		--runs 1 > "${tmp:?}/ref.log" 2>&1; then

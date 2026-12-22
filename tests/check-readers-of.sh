@@ -106,7 +106,7 @@ cases() {
 		cd "$d" || exit 1
 		$scrub
 		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-		git init -q . && git add -A && git -c user.name=t -c user.email=t@t commit -q -m base || exit 1
+		git init -q . && git config maintenance.auto false && git add -A && git -c user.name=t -c user.email=t@t commit -q -m base || exit 1
 		printf '%s\n' 'added_fn() { :; }' 'export NEWVAR_FLAG=1' 'check() { :; }' '	indented_helper() { :; }' 'common_fn() { :; }' > scripts/new.sh
 		printf '%s\n' '-- a/x.md' > scripts/hdr.sh
 		git add -A && git -c user.name=t -c user.email=t@t commit -q -m hdr || exit 1
@@ -142,7 +142,7 @@ decoycase() {
 		cd "${dc:?}" || exit 1
 		scrub
 		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-		git init -q . && printf '%s\n' decoy > a.txt && git add a.txt &&
+		git init -q . && git config maintenance.auto false && printf '%s\n' decoy > a.txt && git add a.txt &&
 			git -c user.name=t -c user.email=t@t commit -q -m decoy
 	) || { echo "(scrub) the decoy repository could not be made"; return; }
 	b=$(scrub; git -C "$dc" rev-parse HEAD && cksum "$dc/.git/index")
@@ -166,7 +166,7 @@ callercase() {
 		cd "${c:?}" || exit 1
 		scrub
 		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-		git init -q . && printf '%s\n' caller > c.txt && git add c.txt &&
+		git init -q . && git config maintenance.auto false && printf '%s\n' caller > c.txt && git add c.txt &&
 			git -c user.name=c -c user.email=c@c commit -q -m caller
 	) || { echo "(caller) the caller repository could not be made"; return; }
 	b=$(scrub; git -C "$c" rev-parse HEAD && git -C "$c" rev-list --count HEAD && cksum "$c/.git/index")

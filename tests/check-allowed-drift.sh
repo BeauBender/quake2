@@ -293,7 +293,7 @@ fi
 # a scratch repository: main moves ahead of the merge base
 R="${T:?}/repo"
 G() { git -C "$R" -c user.name=t -c user.email=t@example.invalid "$@"; }
-git init -q "$R" && mkdir "$R/src" && : > "$R/README.md" && : > "$R/src/a.c" &&
+git init -q "$R" && git -C "$R" config maintenance.auto false && mkdir "$R/src" && : > "$R/README.md" && : > "$R/src/a.c" &&
 	G add . && G commit -q -m base && G tag base || fail "scratch repository"
 drift() { # path, file for the paths outside the list; a failed scratch step returns 1
 	printf 'x\n' >> "$R/$1" || return 1

@@ -346,7 +346,7 @@ EOF
 	chmod +x "$d/bin/make" "$d/bin/sysctl"
 	for _rn in $(words gate_first "$TESTSH"); do fake "$d/tree/tests/$_rn" first 0 0; done
 	fake "$d/tree/tests/check-zz.sh" slow "${1:-0}" "${3:-0}"
-	(cd "$d/tree" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh -c 'git init -q &&
+	(cd "$d/tree" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh -c 'git init -q && git config maintenance.auto false &&
 		git add -A && git -c user.name=gq -c user.email=gq@example.invalid -c commit.gpgsign=false \
 		-c core.hooksPath=/dev/null commit -q -m layout') > /dev/null 2>&1
 	rf=$d/tree/.git/gate-times.jsonl
@@ -693,6 +693,7 @@ c_rreader() {
 	# (every git here, the reader's too, under the same scrub as rlay: an
 	# exported GIT_DIR would point it at the caller's repository)
 	env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$d/r" init -q
+	env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$d/r" config maintenance.auto false
 	_rp='"head":null,"tree":null,"outcome":"'
 	{
 		for _rl in 2026-11-30T23:59:59Z:pass:9000 2026-12-01T00:00:00Z:pass:100 2026-12-01T01:00:00Z:pass:300 \
@@ -730,7 +731,7 @@ gate-times: 2 lines skipped: they do not parse'
 	mkdir "$d/w" "$d/fbin"
 	printf '#!/bin/sh\n[ "$1" != -u ] || exit 1\nexec /bin/date "$@"\n' > "$d/fbin/date"
 	chmod +x "$d/fbin/date"
-	(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git init -q) || { say "rreader: no scratch repository"; return 1; }
+	(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git init -q && git config maintenance.auto false) || { say "rreader: no scratch repository"; return 1; }
 	_rn=$(date +%s)
 	for _rs in empty word colon lead0 future noutc ok ok2; do
 		_rp=$PATH

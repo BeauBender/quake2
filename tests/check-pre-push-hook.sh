@@ -144,7 +144,9 @@ leaks() {
 }
 
 git init -q --template= --bare "$tmp/remote.git"
+git -C "$tmp/remote.git" config maintenance.auto false
 git init -q --template= "$tmp/w"
+git -C "$tmp/w" config maintenance.auto false
 cp "$hook" "$tmp/hooks/pre-push"
 cp tests/check-no-local-identity.sh "$tmp/tests/"
 w() { git -C "$tmp/w" "$@"; }

@@ -2695,7 +2695,7 @@ st_footprint_guards() { # TASK133 rework: every refusal of footprint, where and 
         [ ! -e "$tmp/lo/x-000002-highlight.tga" ] || [ -L "$tmp/lo/x-000002-highlight.tga" ] || st_fail "where wrote an image before it had judged them all ($g)" || return 1
     done
     # --- the output directory: never inside a git work tree, never a dangling link
-    rm -rf "$tmp/gitd"; mkdir -p "$tmp/gitd"; git init -q "$tmp/gitd" >/dev/null 2>&1 || { st_fail "git init failed"; return 1; }
+    rm -rf "$tmp/gitd"; mkdir -p "$tmp/gitd"; git init -q "$tmp/gitd" >/dev/null 2>&1 && git -C "$tmp/gitd" config maintenance.auto false || { st_fail "git init failed"; return 1; }
     rc=0; out=$( (cmd_footprint x --off "$tmp/foff" --on "$tmp/fon" --out "$tmp/gitd/o") 2>&1) || rc=$?
     [ "$rc" != 0 ] && [ ! -e "$tmp/gitd/o" ] && case $out in *"inside a git work tree"*) ;; *) false;; esac || st_fail "footprint --out inside a git work tree must be refused ($rc: $out)" || return 1
     rc=0; out=$( (cmd_where x --off "$tmp/foff" --on "$tmp/fon" --out "$tmp/gitd/o") 2>&1) || rc=$?
@@ -3553,6 +3553,7 @@ st_store_place() { # TASK39 (d): the store is never inside this repository or an
     (PINS_STORE="$tmp/subst2" PINS_DRYRUN=1 cmd_record soft world) >/dev/null 2>&1 && { st_fail "a renderer directory linked into the repository must be refused"; return 1; }
     if command -v git >/dev/null 2>&1; then
         git init -q "$tmp/other-repo"
+        git -C "$tmp/other-repo" config maintenance.auto false
         if (PINS_STORE="$tmp/other-repo/a/b" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "a store inside another git work tree must be refused"; return 1; fi
     fi
     (PINS_STORE="$tmp/not-yet/made" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1 || st_fail "a store outside any repository must be accepted" || return 1
@@ -3597,7 +3598,7 @@ st_engine_id() { # TASK39 (h): the id sees uncommitted source, untracked source 
     command -v git >/dev/null 2>&1 || { echo "       engine_id: no git, skipped"; return 0; }
     local r="$tmp/tree" a b c d
     mkdir -p "$r/src"; printf 'int a;\n' > "$r/src/a.c"; printf 'all:\n' > "$r/Makefile"
-    git -C "$r" init -q; git -C "$r" add src/a.c Makefile
+    git -C "$r" init -q; git -C "$r" config maintenance.auto false; git -C "$r" add src/a.c Makefile
     git -C "$r" -c user.name=pins -c user.email=pins@example.invalid commit -q -m t
     a=$(root="$r" PINS_BIN= engine_sha)
     case $a in *-*) st_fail "a clean tree's id must be the bare commit: $a"; return 1;; esac
@@ -4127,7 +4128,7 @@ st_make_demo_place() { # TASK70: the demo is never written into the game data or
         rm "$p/baseq2/$f"
     done
     command -v git >/dev/null 2>&1 || { echo "       make_demo_place: no git, skipped"; return 0; }
-    mkdir -p "$r/bin" "$r/release"; git -C "$r" init -q; printf '/release/\n' > "$r/.gitignore"; ln -s "$root/src" "$r/src"
+    mkdir -p "$r/bin" "$r/release"; git -C "$r" init -q; git -C "$r" config maintenance.auto false; printf '/release/\n' > "$r/.gitignore"; ln -s "$root/src" "$r/src"
     cp "$tmp/fake-ok" "$r/bin/quake2"; cp "$tmp/fake-ok" "$r/release/quake2"
     rep=$( (root="$r" PINS_BIN="$r/bin/quake2" PINS_DRYRUN=1 cmd_make_demo water) 2>&1 ) && { st_fail "a write directory the repository tracks must be refused"; return 1; }
     case $rep in *"git does not ignore"*) ;; *) st_fail "the refusal must say git does not ignore it: $rep"; return 1;; esac
@@ -4153,7 +4154,7 @@ st_make_demo_case() { # TASK70: a place spelled in another letter case is the sa
     [ ! -e "$c/GDCASE/bin/baseq2" ] || st_fail "nothing may be written beside a binary in the game data" || return 1
     # the repository root spelled in another case
     command -v git >/dev/null 2>&1 || { echo "       make_demo_case: no git, repository case skipped"; return 0; }
-    mkdir -p "$c/RP/bin"; git -C "$c/RP" init -q; printf '/release/\n' > "$c/RP/.gitignore"; ln -s "$root/src" "$c/RP/src"
+    mkdir -p "$c/RP/bin"; git -C "$c/RP" init -q; git -C "$c/RP" config maintenance.auto false; printf '/release/\n' > "$c/RP/.gitignore"; ln -s "$root/src" "$c/RP/src"
     cp "$tmp/fake-ok" "$c/RP/bin/quake2"
     rep=$( (root="$c/rp" PINS_BIN="$c/RP/bin/quake2" PINS_DRYRUN=1 cmd_make_demo water) 2>&1 ) && { st_fail "a tracked write directory under another spelling of the repository must be refused: $rep"; return 1; }
     case $rep in *"git does not ignore"*) ;; *) st_fail "the refusal must say git does not ignore it: $rep"; return 1;; esac
