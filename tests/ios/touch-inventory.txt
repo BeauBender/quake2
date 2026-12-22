@@ -1,0 +1,409 @@
+// The inventory by touch in the iOS simulator: one run for TASK359 (#1470) and TASK364 (#1501). A script of the input
+// probe (in_probe script, doc/050_commands.md) for an iPhone 17 in landscape at in_touch_scale 1: its fingers are at the
+// centres of the zones that Touch_MakeLayout gives a window of 874x402 points with the safe area 62, 0, 750x382.
+//
+// How to run it, with a folder <data> whose baseq2/ holds the game's paks:
+//   mkdir -p <data>/baseq2/players
+//   cp tests/ios/touch-inventory.txt <data>/baseq2/players/
+//   CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE" scripts/ios-sim.sh run --out <dir> --data <data>
+//     --launch "+set vid_renderer metal +set logfile 2 +in_probe script players/touch-inventory.txt"
+// It takes about two minutes after the build and the boot and must end with "run ok, 1 start(s)". <dir> then holds
+// pictures of the game: keep it out of the repository. To read it:
+//   grep -a -e '---- [0-9]' -e 'in_probe: key_dest' -e 'bound to' -e '^mine' -e joy_autobind <dir>/engine.1.log
+// and the frames <dir>/frames.1/q2_0000.tga to q2_0011.tga. "layouts" (0 none, 1 the help computer, 2 the inventory),
+// the gun and "duck" are fields of the "in_probe: key_dest" lines, which are the values below, in this order.
+//
+// step | must show
+//  1 | BTN_BACK "inven", BTN_WEST "invuse", DP_LEFT "invprev", DP_RIGHT "invnext", DP_UP "cmd help",
+//    |   SHOULDR_LEFT "weapprev", BTN_NORTH "weapnext"; joy_autobind is "1" (no controller bound them); layouts 0, v_blast
+//  2 | layouts 2 (with step 3, #1470 criterion 1); frame 1: ^ and v where frame 0 has Prev and Next
+//  3 | layouts 0
+//  4 | layouts 1, and frame 2 shows the help computer (#1470 criterion 2)
+//  5 | layouts 0
+//  6 | v_machn, layouts 0
+//  7 | layouts 2; frame 3: Blaster, Shotgun, Machinegun, Shells, Bullets, Quad Damage, the last one selected
+//  8 | v_shotg, layouts 2: the selection went back two; frame 4: Shotgun selected (#1501 criterion 1, steps 7 to 12)
+//  9 | v_machn, layouts 2: the selection went on one
+// 10 | v_blast, layouts 2: on two, round the end of the list
+// 11 | v_blast, layouts 2; frame 5: Quad Damage selected; frame 6: it has left the list and its timer runs
+// 12 | v_machn, layouts 2: the Quad Damage is used up
+// 13 | layouts 0 and v_machn, then v_shotg, then v_machn: closed, the two buttons change the weapon, with the first
+//    |   start's own bindings (#1470 criterion 3; #1501 criterion 3)
+// 14 | duck 1 layouts 0; duck 0 layouts 2 with the finger still down; duck 0 layouts 2; duck 0 layouts 0
+// 15 | v_blast, then v_bfg, then v_rail: more of #1470 criterion 3, but by a binding that step 14 wrote again
+// 16 | v_bfg
+// 17 | "mine: view", "mine: up", "mine: left shoulder", v_bfg, layouts 0; layouts 2, "mine: left", "mine: right", layouts 0
+//    |   (#1470 criterion 5)
+// 18 | v_bfg, layouts 0; DP_UP "cmd help", DP_RIGHT "invnext", DP_LEFT "invprev", bound by touch; layouts 0, 1, 0
+// 19 | frame 9: the controls mirrored; frame 10: the same with the inventory open, ^ and v there too
+// 20 | layouts 0; layouts 2; v_shotg2; v_chain; layouts 0, and frame 11: the inventory open and no touch controls. The keys
+//    |   have the first start's values, but steps 17 and 18 wrote three of them again: step 1 shows the first start's own
+//    |   (#1501 criterion 2, as far as a virtual pad goes)
+// The fingers and the pad are SDL's, made by the probe: no touch of UIKit's, no real controller, and no device.
+wait 120
+in_probe nokbd 1
+map base1
+wait 240
+echo ---- 1 fresh configuration
+in_probe bound BTN_BACK
+in_probe bound BTN_WEST
+in_probe bound DP_LEFT
+in_probe bound DP_RIGHT
+in_probe bound DP_UP
+in_probe bound SHOULDR_LEFT
+in_probe bound BTN_NORTH
+joy_autobind
+in_probe state
+screenshot tga
+wait 20
+echo ---- 2 inventory: one tap
+in_probe finger down 1 0.3993 0.0547
+wait 6
+in_probe finger up 1 0.3993 0.0547
+wait 40
+in_probe state
+screenshot tga
+wait 20
+echo ---- 3 inventory: a second tap
+in_probe finger down 1 0.3993 0.0547
+wait 6
+in_probe finger up 1 0.3993 0.0547
+wait 40
+in_probe state
+echo ---- 4 help computer: one tap
+in_probe finger down 1 0.6007 0.0547
+wait 6
+in_probe finger up 1 0.6007 0.0547
+wait 40
+in_probe state
+screenshot tga
+wait 20
+echo ---- 5 help computer: a second tap
+in_probe finger down 1 0.6007 0.0547
+wait 6
+in_probe finger up 1 0.6007 0.0547
+wait 40
+in_probe state
+echo ---- 6 three more items: Shotgun, Machinegun, Quad Damage, the last one selected
+give Shotgun
+wait 90
+give Machinegun
+wait 90
+give Quad Damage
+wait 60
+in_probe state
+echo ---- 7 inventory open
+in_probe finger down 1 0.3993 0.0547
+wait 6
+in_probe finger up 1 0.3993 0.0547
+wait 40
+in_probe state
+screenshot tga
+wait 20
+echo ---- 8 back twice, then use: Quad Damage, Machinegun, Shotgun
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 40
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 40
+screenshot tga
+wait 20
+in_probe finger down 1 0.9039 0.6657
+wait 6
+in_probe finger up 1 0.9039 0.6657
+wait 150
+in_probe state
+echo ---- 9 on once, then use: Shotgun, Machinegun
+in_probe finger down 1 0.8510 0.7806
+wait 6
+in_probe finger up 1 0.8510 0.7806
+wait 40
+in_probe finger down 1 0.9039 0.6657
+wait 6
+in_probe finger up 1 0.9039 0.6657
+wait 150
+in_probe state
+echo ---- 10 on twice, then use: Quad Damage, and round to the Blaster
+in_probe finger down 1 0.8510 0.7806
+wait 6
+in_probe finger up 1 0.8510 0.7806
+wait 40
+in_probe finger down 1 0.8510 0.7806
+wait 6
+in_probe finger up 1 0.8510 0.7806
+wait 40
+in_probe finger down 1 0.9039 0.6657
+wait 6
+in_probe finger up 1 0.9039 0.6657
+wait 150
+in_probe state
+echo ---- 11 back once, then use: round to the Quad Damage
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 40
+screenshot tga
+wait 20
+in_probe finger down 1 0.9039 0.6657
+wait 6
+in_probe finger up 1 0.9039 0.6657
+wait 60
+in_probe state
+screenshot tga
+wait 20
+echo ---- 12 it is used up: back once from the Blaster is the Machinegun
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 40
+in_probe finger down 1 0.9039 0.6657
+wait 6
+in_probe finger up 1 0.9039 0.6657
+wait 150
+in_probe state
+echo ---- 13 inventory closed: previous weapon, next weapon
+in_probe finger down 1 0.3993 0.0547
+wait 6
+in_probe finger up 1 0.3993 0.0547
+wait 40
+in_probe state
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 150
+in_probe state
+in_probe finger down 1 0.8510 0.7806
+wait 6
+in_probe finger up 1 0.8510 0.7806
+wait 150
+in_probe state
+echo ---- 14 a finger held on the previous weapon while the inventory opens
+bind SHOULDR_LEFT "+movedown"
+wait 10
+in_probe finger down 2 0.8510 0.6657
+wait 40
+in_probe state
+in_probe finger down 1 0.3993 0.0547
+wait 6
+in_probe finger up 1 0.3993 0.0547
+wait 40
+in_probe state
+in_probe finger up 2 0.8510 0.6657
+wait 40
+in_probe state
+in_probe finger down 1 0.3993 0.0547
+wait 6
+in_probe finger up 1 0.3993 0.0547
+wait 40
+in_probe state
+bind SHOULDR_LEFT "weapprev"
+use Blaster
+wait 150
+echo ---- 15 previous weapon
+give all
+wait 60
+in_probe state
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 150
+in_probe state
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 150
+in_probe state
+echo ---- 16 next weapon
+in_probe finger down 1 0.8510 0.7806
+wait 6
+in_probe finger up 1 0.8510 0.7806
+wait 150
+in_probe state
+echo ---- 17 rebound by the player
+bind BTN_BACK "echo mine: view"
+bind DP_UP "echo mine: up"
+bind SHOULDR_LEFT "echo mine: left shoulder"
+bind DP_LEFT "echo mine: left"
+bind DP_RIGHT "echo mine: right"
+wait 10
+in_probe finger down 1 0.3993 0.0547
+wait 6
+in_probe finger up 1 0.3993 0.0547
+wait 30
+in_probe finger down 1 0.6007 0.0547
+wait 6
+in_probe finger up 1 0.6007 0.0547
+wait 30
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 60
+in_probe state
+inven
+wait 40
+in_probe state
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 30
+in_probe finger down 1 0.8510 0.7806
+wait 6
+in_probe finger up 1 0.8510 0.7806
+wait 30
+inven
+wait 40
+in_probe state
+bind BTN_BACK "inven"
+bind SHOULDR_LEFT "weapprev"
+echo ---- 18 an old configuration: the d-pad unbound, bound again by touch
+unbind DP_UP
+unbind DP_LEFT
+unbind DP_RIGHT
+wait 10
+in_probe finger down 1 0.6007 0.0547
+wait 6
+in_probe finger up 1 0.6007 0.0547
+wait 30
+in_probe finger down 1 0.3993 0.0547
+wait 6
+in_probe finger up 1 0.3993 0.0547
+wait 40
+in_probe finger down 1 0.8510 0.6657
+wait 6
+in_probe finger up 1 0.8510 0.6657
+wait 30
+in_probe finger down 1 0.8510 0.7806
+wait 6
+in_probe finger up 1 0.8510 0.7806
+wait 30
+in_probe finger down 1 0.3993 0.0547
+wait 6
+in_probe finger up 1 0.3993 0.0547
+wait 40
+in_probe state
+menu_buttons
+wait 20
+in_probe finger down 1 0.1490 0.6657
+wait 6
+in_probe finger up 1 0.1490 0.6657
+wait 20
+in_probe finger down 1 0.1490 0.6657
+wait 6
+in_probe finger up 1 0.1490 0.6657
+wait 20
+in_probe finger down 1 0.1490 0.6657
+wait 6
+in_probe finger up 1 0.1490 0.6657
+wait 20
+screenshot tga
+wait 20
+in_probe finger down 1 0.9039 0.7806
+wait 6
+in_probe finger up 1 0.9039 0.7806
+wait 20
+in_probe finger down 1 0.1490 0.6657
+wait 6
+in_probe finger up 1 0.1490 0.6657
+wait 20
+in_probe bound DP_UP
+in_probe finger down 1 0.1490 0.6657
+wait 6
+in_probe finger up 1 0.1490 0.6657
+wait 20
+in_probe finger down 1 0.9039 0.7806
+wait 6
+in_probe finger up 1 0.9039 0.7806
+wait 20
+in_probe finger down 1 0.2018 0.7806
+wait 6
+in_probe finger up 1 0.2018 0.7806
+wait 20
+in_probe bound DP_RIGHT
+in_probe finger down 1 0.1490 0.6657
+wait 6
+in_probe finger up 1 0.1490 0.6657
+wait 20
+in_probe finger down 1 0.9039 0.7806
+wait 6
+in_probe finger up 1 0.9039 0.7806
+wait 20
+in_probe finger down 1 0.0961 0.7806
+wait 6
+in_probe finger up 1 0.0961 0.7806
+wait 20
+in_probe bound DP_LEFT
+screenshot tga
+wait 20
+in_probe finger down 1 0.8510 0.8955
+wait 6
+in_probe finger up 1 0.8510 0.8955
+wait 30
+in_probe state
+in_probe finger down 1 0.6007 0.0547
+wait 6
+in_probe finger up 1 0.6007 0.0547
+wait 40
+in_probe state
+in_probe finger down 1 0.6007 0.0547
+wait 6
+in_probe finger up 1 0.6007 0.0547
+wait 40
+in_probe state
+echo ---- 19 mirrored, the inventory open
+in_touch_swap 1
+wait 20
+screenshot tga
+wait 20
+inven
+wait 40
+screenshot tga
+wait 20
+inven
+wait 40
+in_touch_swap 0
+wait 5
+echo ---- 20 a controller, with the values that the first start binds
+give Machinegun
+wait 150
+joy_autobind 0
+in_probe pad
+wait 400
+in_probe state
+in_probe button back 1
+wait 6
+in_probe button back 0
+wait 40
+in_probe state
+screenshot tga
+wait 20
+in_probe button dpleft 1
+wait 6
+in_probe button dpleft 0
+wait 40
+in_probe button x 1
+wait 6
+in_probe button x 0
+wait 150
+in_probe state
+in_probe button dpright 1
+wait 6
+in_probe button dpright 0
+wait 40
+in_probe button dpright 1
+wait 6
+in_probe button dpright 0
+wait 40
+in_probe button x 1
+wait 6
+in_probe button x 0
+wait 150
+in_probe state
+in_probe button back 1
+wait 6
+in_probe button back 0
+wait 40
+in_probe state
+quit

@@ -99,6 +99,8 @@ Each mutant was applied alone and the file restored. `T` is the table's test, `H
 | the label "Item up" | `T`, `touch_every_form_factor_each_drawn_button_...` |
 | a zone moves by a point when it opens | the two `touch_every_form_factor_...` tests of the zones, both grids of sizes |
 | `DP_LEFT`, or `DP_RIGHT`, left out of the first start | `P` and four more |
+| the look stick dead while the list is open | `H` |
+| behind the menu the list opening takes a tap away; the menu takes a finger on the hidden buttons as theirs | `touch_tap_where_the_game_has_the_added_buttons` |
 
 The line of `IN_TouchSync` is in no unit test (`sdl3.c` is not linked there); the run below is what shows it.
 
@@ -126,6 +128,26 @@ With Blaster, Shotgun, Machinegun and Quad Damage in the list and the last selec
 | a virtual controller, `joy_autobind` 0: View, d-pad left, X; d-pad right twice, X; View | layouts 2, `v_shotg2`, `v_chain`, layouts 0 (the Machinegun was selected) |
 | a `config.cfg` that binds `BTN_BACK` and `DP_RIGHT` alone, then a controller | `^` prints that `DP_LEFT` is unbound, `v` runs the player's own; no binding is added |
 
+On the merge with TASK358 (`054dee29d`) the same steps gave the same values again, in both windows. A run of its own
+there, with the list open: a finger held on `^` while the main menu opens taps nothing when it lifts; one tap each where
+the game has Inv, Help and Prev is a `Menu tap at ...` line and changes nothing, as no item is there; on the "customize
+buttons" page a tap on an item begins the wait for a key, and the d-pad's left then ends it and is bound; and after Back
+the list is still open and `^` and Use raise the Shotgun.
+
 The virtual controller is SDL's, attached by the probe. Not shown: a finger on a device or on the simulator, a real
 controller, tvOS and visionOS beyond the compile, and the Metal renderer's frames. No simulator finished its first
 boot on this host (TASK359).
+
+## To run it on an iOS simulator
+
+`tests/ios/touch-inventory.txt` is the probe's script for an iPhone 17 in landscape, for this card and for TASK359. Its
+first lines hold what each step must show and which criterion it answers. The places of its fingers are the centres of
+`Touch_MakeLayout`'s zones there, so a zone that moves needs new ones. On a Mac whose simulators boot, with a folder
+`<data>` whose `baseq2/` holds the game's paks:
+
+    mkdir -p <data>/baseq2/players
+    cp tests/ios/touch-inventory.txt <data>/baseq2/players/
+    CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE" scripts/ios-sim.sh run --out <dir> --data <data> \
+      --launch "+set vid_renderer metal +set logfile 2 +in_probe script players/touch-inventory.txt"
+
+It must end with "run ok, 1 start(s)"; `<dir>` then holds pictures of the game and stays out of the repository.
