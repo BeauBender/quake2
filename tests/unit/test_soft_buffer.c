@@ -604,7 +604,12 @@ bool SDL_GL_SetAttribute(SDL_GLAttr a, int v) { return true; }
 void SDL_GL_ResetAttributes(void) { }
 void SDL_free(void *p) { free(p); }
 
-/* the renderer's files and models: one tile, a grey palette, no model */
+/* the game's palette and the one colour of the cinematic's: three channels
+   that differ, so a swapped red and blue shows */
+#define GAME_RGB(i, c) ((byte)((c) == 0 ? (i) : (c) == 1 ? 255 - (i) : (i) ^ 0x55))
+static const byte cin_rgb[3] = { 77, 140, 200 };
+
+/* the renderer's files and models: one tile, a palette, no model */
 static byte tile_pixels[64 * 64];
 static image_t tile = { .width = 64, .height = 64, .pixels = { tile_pixels } };
 struct image_s *R_FindPic(const char *name, findimage_t find) { return &tile; }
@@ -629,7 +634,7 @@ GetPCXPalette(byte **map, unsigned *palette)
 
 	for (i = 0; i < 1024; i++)
 	{
-		((byte *)palette)[i] = i / 4;
+		((byte *)palette)[i] = GAME_RGB(i / 4, i % 4);
 	}
 }
 
@@ -638,23 +643,37 @@ GetPCXPalette(byte **map, unsigned *palette)
    the tile's. */
 static int wrong, untiled;
 
-#define CIN_GREY 77                     /* every colour of the cinematic's palette */
+/* A channel in the brightness of now, as Draw_BuildGammaTable has it,
+   with its limits and its shortcut for a gamma of 1.0. */
+static int
+corrected(int c)
+{
+	const float over = Q_min(Q_max(sw_overbrightbits->value, 0.5f), 4.0f);
+	const float g = 2.1 - vid_gamma->value;
+	const int v = (g == 1.0f) ? (int)(c * over) :
+		(int)((255 * pow((c + 0.5) / 255.5, g) + 0.5) * over);
+
+	return Q_min(v, 255);
+}
 
 static void
 end_frame(void)
 {
 	static int colour = 100;
 	const pixel_t *frame = vid_buffer;
-	const float g = 2.1 - vid_gamma->value;
 	Uint32 want[256];
-	int i;
+	int i, c;
 
 	for (i = 0; i < 256; i++)
 	{
-		const int grey = (cl.cinematictime > 0) ? CIN_GREY : i;
-		const int v = (255 * pow((grey + 0.5) / 255.5, g) + 0.5) * sw_overbrightbits->value;
+		want[i] = 0xff;
 
-		want[i] = 0xff000000u | Q_min(v, 255) * 0x010101u;
+		for (c = 0; c < 3; c++)
+		{
+			const int in = (cl.cinematictime > 0) ? cin_rgb[c] : GAME_RGB(i, c);
+
+			want[i] = (want[i] << 8) | corrected(in);
+		}
 	}
 
 	/* the view, in a new colour: the buffers take turns */
@@ -829,7 +848,11 @@ cinematic_palette(void *partial)
 	Cvar_Set("sw_partialrefresh", partial);
 	start_client();
 	cl.cinematictime = 1;
-	memset(cl.cinematicpalette, CIN_GREY, sizeof(cl.cinematicpalette));
+	for (i = 0; i < 256; i++)
+	{
+		memcpy(&cl.cinematicpalette[i * 3], cin_rgb, sizeof(cin_rgb));
+	}
+
 	scr_vrect = (vrect_t){ .width = W, .height = H };
 
 	for (i = 0; i < 10; i++)
@@ -838,8 +861,9 @@ cinematic_palette(void *partial)
 		{
 			case 2: Cvar_Set("r_vsync", "0"); break;
 			case 4: start_renderer(); break;
-			case 6: Cvar_Set("vid_gamma", "1.3"); break;
-			case 8: Cvar_Set("sw_overbrightbits", "1.3"); break;
+			/* a gamma table of 1.0, the renderer's shortcut */
+			case 6: Cvar_Set("vid_gamma", "1.1"); break;
+			case 8: Cvar_Set("sw_overbrightbits", "0.7"); break;
 		}
 
 		SCR_UpdateScreen();
