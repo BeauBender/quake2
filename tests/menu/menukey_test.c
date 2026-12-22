@@ -1391,6 +1391,18 @@ TouchSync(void)
 	Touch_SetPage(&touch, M_PageNumber());
 }
 
+/* as sdl3.c, whose controls are attached once a test has a window */
+touch_rect_t
+IN_TouchSafe(qboolean now)
+{
+	if (now && glass)
+	{
+		TouchSync();
+	}
+
+	return touch.layout.safe;
+}
+
 /* A finger goes down on the glass over a pixel of the menus, before the next frame: the picture begins where the
    insets end. */
 static void
@@ -2149,6 +2161,14 @@ TurnGlass(const held_t *h, qboolean fixed)
 static void
 test_tap_turned(void)
 {
+	/* the outer display of the iPhone Duo (docs/runbook/FIX207.md), and the same window with other insets */
+	static const glass_t unlike = { "", 678, 466, 3, 18, 18, 84, 34 }, moved[] = {
+		{ "a half turn", 678, 466, 3, 84, 18, 18, 34 },
+		{ "x alone", 678, 466, 3, 19, 18, 83, 34 },
+		{ "y alone", 678, 466, 3, 18, 19, 84, 33 },
+		{ "the width alone", 678, 466, 3, 18, 18, 85, 34 },
+		{ "the height alone", 678, 466, 3, 18, 18, 84, 35 }
+	};
 	menuframework_s *const m = &s_multiplayer_menu;
 
 	for (int t = 0; t < NHOLDS * 2 * 2; t++)
@@ -2226,6 +2246,48 @@ test_tap_turned(void)
 		CHECK(!FingerUp(1) && M_GetActiveMenu() == m);
 		CHECK(TapItem(m, 1) && M_GetActiveMenu() != m);
 		M_ForceMenuOff();
+	}
+
+	/* the safe rectangle alone, the window's size and the scale as they were: first a half turn, from one landscape
+	   to the other with the insets changing sides, then each of its four numbers */
+	for (int n = 0; n < (int)ARRLEN(moved) * 2; n++)
+	{
+		const int before = failed;
+		float x, y;
+
+		OnGlass(&unlike);
+		menuscale.value = 2;
+		M_Menu_Multiplayer_f();
+		m->cursor = 1;
+		ItemAt(m, 2, &x, &y);
+		M_Draw();
+		TouchSync();
+		glass = &moved[n / 2];
+		FingerDownNow(1, x, y);
+
+		if (n & 1)
+		{
+			M_Draw();
+		}
+
+		CHECK(!FingerUp(1) && M_GetActiveMenu() == m && m->cursor == 1);
+
+		/* seen there now, it takes a tap, however many frames the finger stays */
+		FingerDown(1, x, y);
+
+		for (int f = 0; f < 5; f++)
+		{
+			M_Draw();
+			TouchSync();
+		}
+
+		CHECK(FingerUp(1) && (M_GetActiveMenu() != m || m->cursor == 2));
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("  a tap, %s, %s\n", glass->name, (n & 1) ? "a frame before the lift" : "no frame");
+		}
 	}
 
 	menuscale.value = SCALE;

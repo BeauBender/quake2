@@ -24,10 +24,10 @@
  * to UIKit's corner-aware insets, so the 2D layer is clear of the rounded
  * corners. Before iOS 26, and on tvOS, visionOS and macOS, it is SDL's.
  * UIKit is asked on every call, on the main thread: nothing is kept that a
- * turn or a fold could leave old. A frame makes up to four calls: the record
+ * turn or a fold could leave old. A frame makes up to five calls: the record
  * of the screen, the renderer's size and its layer at the start of the frame,
- * and the touch controls while they are attached. An event of a touch or of the
- * screen makes one more.
+ * and, while the touch controls are attached, they and a menu that is open. An
+ * event of a touch or of the screen makes one more.
  * Header-only: no module links the other.
  *
  * =======================================================================

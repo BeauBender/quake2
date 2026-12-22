@@ -55,7 +55,10 @@
 #     (the place, pt.x and pt.y, and the window's pixels, pw and ph, by these
 #     names, for either pair the other way round is a wrong place that
 #     compiles);
-#     IN_TouchSync tells the touch layer the mode and M_PageNumber().
+#     IN_TouchSync tells the touch layer the mode and M_PageNumber();
+# 10. FIX458: IN_TouchSafe, which tells the menu where it lies, brings the
+#     layout up to date when asked for the rectangle now, and only then (the
+#     menu asks again from inside IN_TouchSync), and gives the layout's.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -149,7 +152,7 @@ has() {
 
 id='[A-Za-z_][A-Za-z0-9_]*'
 # the functions whose bodies the rules read (rule 0)
-held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync IN_TouchTapped'
+held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync IN_TouchTapped IN_TouchSafe'
 # the guard that compiles the iOS sites in: a different condition (#if 0,
 # #ifdef NEVER_DEFINED) compiles them out
 ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
@@ -320,6 +323,13 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
+	# 10. FIX458: where the menu lies
+	b=$(body "$f" IN_TouchSafe)
+	if ! has "$b" "\{ ?int $id ?, ?$id ?; ?if ?\( ?now ?&& ?touch_joy ?\) ?\{ ?IN_TouchSync ?\( ?IN_TouchWindow ?\( ?\) ?, ?&$id ?, ?&$id ?\) ?; ?\} ?return touch ?\. ?layout ?\. ?safe ?;"; then
+		echo "check-input-sites: IN_TouchSafe does not read the safe rectangle again when asked to, and then alone, and give the layout's"
+		bad=1
+	fi
+
 	return $bad
 }
 
@@ -383,6 +393,10 @@ mutant tap-sizes-read-swapped '/^IN_TouchTapped(/,/^}/s/SDL_GetWindowSizeInPixel
 mutant tap-place-swapped '/^IN_TouchTapped(/,/^}/s/Touch_Tapped(&touch, f->fingerID, &pt.x, &pt.y)/Touch_Tapped(\&touch, f->fingerID, \&pt.y, \&pt.x)/'
 mutant tap-with-no-picture '/^IN_TouchTapped(/,/^}/s/return at->w > 0;/return true;/'
 mutant page-not-told '/^IN_TouchSync(/,/^}/s/Touch_SetPage(&touch, M_PageNumber());/;/'
+mutant safe-not-read-again '/^IN_TouchSafe(/,/^}/s/IN_TouchSync(IN_TouchWindow(), &w, &h);/;/'
+mutant safe-read-for-ever '/^IN_TouchSafe(/,/^}/s/now && touch_joy/touch_joy/'
+mutant safe-without-controls '/^IN_TouchSafe(/,/^}/s/now && touch_joy/now/'
+mutant safe-of-nothing '/^IN_TouchSafe(/,/^}/s/return touch.layout.safe;/return (touch_rect_t){0, 0, 0, 0};/'
 mutant mouse-touch-hint-gone '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/;/'
 mutant mouse-touch-hint-on '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");/'
 mutant pointer-no-release '/^IN_PointerEvent(/,/^}/s/IN_KeyEvent(K_MOUSE1 + i, false, true);/;/'

@@ -37,6 +37,7 @@
 
 #include "../header/client.h"
 #include "../input/header/gyro.h"
+#include "../input/header/input.h"
 #include "../input/header/touch.h"
 #include "../sound/header/local.h"
 #include "../header/upscale.h"
@@ -7496,33 +7497,43 @@ M_Init(void)
 }
 
 /* What the last frame showed of all that decides what a press means: the page, the message box, and the window and
-   the menu scale, by which the rows are placed. */
+   the menu scale, by which the rows are placed, and the safe rectangle, which is where the window's picture lies on
+   the glass. */
 static struct
 {
 	unsigned page, boxes;
 	qboolean box;
 	int width, height;
 	float scale;
+	touch_rect_t safe;
 } m_shown;
 static unsigned m_looks;	/* M_PageNumber's answer */
 
 static qboolean
 M_IsShown(void)
 {
+	const touch_rect_t safe = IN_TouchSafe(false);
+
 	return m_shown.page == m_pagenumber && m_shown.boxes == m_popup.opened &&
 		m_shown.box == Menu_PopupActive(&m_popup) && m_shown.scale == SCR_GetMenuScale() &&
-		m_shown.width == viddef.width && m_shown.height == viddef.height;
+		m_shown.width == viddef.width && m_shown.height == viddef.height &&
+		m_shown.safe.x == safe.x && m_shown.safe.y == safe.y &&
+		m_shown.safe.w == safe.w && m_shown.safe.h == safe.h;
 }
 
 void
 M_Draw(void)
 {
 	menuframework_s *menu;
+	touch_rect_t safe;
 
 	if (cls.key_dest != key_menu)
 	{
 		return;
 	}
+
+	/* where this frame lies: the last finger may have come before a turn */
+	safe = IN_TouchSafe(true);
 
 	if (!M_IsShown())
 	{
@@ -7532,6 +7543,7 @@ M_Draw(void)
 		m_shown.scale = SCR_GetMenuScale();
 		m_shown.width = viddef.width;
 		m_shown.height = viddef.height;
+		m_shown.safe = safe;
 		m_looks++;
 	}
 
@@ -7667,9 +7679,10 @@ M_Tap(float x, float y)
  * of saved games, a warning, a question or a wait for a key begun or ended
  * (M_SetArmed), a message box opened or ended (by its time too, which
  * nothing else tells), a server found, another window or menu scale (the
- * frame after it places the menu again, Menu_FollowWindow). Until a frame
- * has shown the change each answer is a new one, so that no tap acts on
- * what the player has not seen. It only goes up, so no number comes back.
+ * frame after it places the menu again, Menu_FollowWindow), another safe
+ * rectangle (a half turn may move that alone). Until a frame has shown the
+ * change each answer is a new one, so that no tap acts on what the player
+ * has not seen. It only goes up, so no number comes back.
  */
 unsigned
 M_PageNumber(void)
