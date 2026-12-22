@@ -1289,7 +1289,7 @@ Cmd_NameSpan(const char *name)
    must not put it into the player's line (FIX435). A blank is what it is
    to Cmd_TokenizeString: with a signed char, from 0x80 up too. A '$' is
    refused as well: the line would run with a cvar's value there. */
-static qboolean
+qboolean
 Cmd_NameIsWord(const char *name)
 {
 	const char *c;

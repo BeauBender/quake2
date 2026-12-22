@@ -6829,7 +6829,11 @@ PlayerConfig_MenuClose(menuframework_s *m)
 
 		Com_sprintf(skin, sizeof(skin), "%s/%s", mdl, img);
 
-		Cvar_SetBack("skin", skin, s_player_skin_by_server);
+		/* The names are those of files, which a server can send. One
+		   that a line reads as more than a name, with a '$' or a blank,
+		   counts as a server's, whoever picked it (FIX454). */
+		Cvar_SetBack("skin", skin, s_player_skin_by_server ||
+			strpbrk(skin, "$ ") || !Cmd_NameIsWord(mdl));
 	}
 
 	PlayerModelFree();          // free player skins, models and directories

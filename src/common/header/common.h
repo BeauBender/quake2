@@ -526,6 +526,10 @@ size_t Cmd_NameSpan(const char *name);
 /* command: all of it, or up to the first ';', quote or control character */
 /* (FIX435). */
 
+qboolean Cmd_NameIsWord(const char *name);
+
+/* true if a line reads such a name as one word and expands nothing in it */
+
 void Cmd_ExecuteString(char *text);
 
 /* Parses a single line of text into arguments and tries to execute it */
