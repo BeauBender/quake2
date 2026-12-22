@@ -1284,8 +1284,9 @@ ClientEndServerFrame(edict_t *ent)
 	   behind the body position when pushed -- "sinking into plats" */
 	for (i = 0; i < 3; i++)
 	{
-		current_client->ps.pmove.origin[i] = ent->s.origin[i] * 8.0;
-		current_client->ps.pmove.velocity[i] = ent->velocity[i] * 8.0;
+		/* an int first, a short cannot hold a place outside the world */
+		current_client->ps.pmove.origin[i] = (int)(ent->s.origin[i] * 8.0);
+		current_client->ps.pmove.velocity[i] = (int)(ent->velocity[i] * 8.0);
 	}
 
 	/* If the end of unit layout is displayed, don't give
@@ -1392,6 +1393,8 @@ ClientEndServerFrame(edict_t *ent)
 	G_SetClientSound(ent);
 
 	G_SetClientFrame(ent);
+
+	G_BoundView(&ent->client->ps);
 
 	VectorCopy(ent->velocity, ent->client->oldvelocity);
 	VectorCopy(ent->client->ps.viewangles, ent->client->oldviewangles);

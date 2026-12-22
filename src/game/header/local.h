@@ -648,6 +648,7 @@ void G_ResetUses(void);
 void G_UseTargets(edict_t *ent, edict_t *activator);
 qboolean G_BoundAngles(float *angles, int count);
 qboolean G_BoundMotion(edict_t *ent);
+void G_BoundView(player_state_t *ps);
 void G_SetMovedir(vec3_t angles, vec3_t movedir);
 
 void G_InitEdict(edict_t *e);

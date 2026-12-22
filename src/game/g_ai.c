@@ -407,7 +407,7 @@ HuntTarget(edict_t *self)
 	{
 		self->monsterinfo.stand(self);
 	}
-	else
+	else if (self->monsterinfo.run)
 	{
 		self->monsterinfo.run(self);
 	}
@@ -485,8 +485,11 @@ FoundTarget(edict_t *self)
 	combatpoint->targetname = NULL;
 	self->goalentity = self->movetarget = combatpoint;
 
-	/* run for it */
-	self->monsterinfo.run(self);
+	/* run for it, a turret_driver cannot */
+	if (self->monsterinfo.run)
+	{
+		self->monsterinfo.run(self);
+	}
 }
 
 /*
@@ -513,7 +516,8 @@ FindTarget(edict_t *self)
 	qboolean heardit;
 	int r;
 
-	if (!self)
+	/* a trigger can kill and remove a monster in its own step */
+	if (!self || !self->inuse)
 	{
 		return false;
 	}

@@ -963,9 +963,9 @@ SanitizeClientStruct(FILE *f, gclient_t *cl)
 	/* a pointer of the game that saved */
 	cl->chase_target = NULL;
 
-	/* the view, and what it is made of */
-	G_BoundAngles(cl->ps.viewangles, 15);
-	G_BoundAngles(cl->kick_angles, 27);
+	/* the view and what it is made of, each a run of floats */
+	G_BoundView(&cl->ps);
+	G_BoundAngles(cl->kick_angles, &cl->next_drown_time - cl->kick_angles);
 
 	ValidateSelectedItem(cl);
 	cl->ammo_index = GetWeaponAmmoIndex(cl->pers.weapon);
@@ -1337,29 +1337,60 @@ ReadLevelLocals(FILE *f)
 }
 
 /*
- * The game follows the links of a team to
- * their end, so a ring of them has to go.
+ * The game follows the links of a team to their
+ * end, so each has to lead to one of the same team,
+ * and a ring of them has to go. An item moves its
+ * teamchain into its chain when it drops to the
+ * floor, so the two are one way, and never both.
  */
 static void
-CheckChain(FILE *f, const char *what, size_t ofs)
+CheckTeams(FILE *f)
 {
 	int *seen = gi.TagMalloc(game.maxentities * sizeof(*seen), TAG_LEVEL);
+	edict_t *ent, *next;
 	int i;
+
+	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
+	{
+		const edict_t *master = ent->teammaster;
+
+		if (ent->teamchain && ent->chain)
+		{
+			fclose(f);
+			gi.error("Damaged savegame: entity %d has a teamchain and a chain", i);
+		}
+
+		/* A good save can have these: a killtarget
+		   takes an entity out of its team. */
+		if (master ? (!master->inuse || (master->teammaster != master)) : (ent->team != NULL))
+		{
+			ent->teammaster = ent;
+		}
+	}
+
+	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
+	{
+		next = ent->teamchain ? ent->teamchain : ent->chain;
+
+		if (next && (!next->inuse || (next->teammaster != ent->teammaster)))
+		{
+			ent->teamchain = ent->chain = NULL;
+		}
+	}
 
 	for (i = 0; i < globals.num_edicts; i++)
 	{
-		edict_t *ent = &g_edicts[i];
-
-		while (ent && !seen[ent - g_edicts])
+		for (ent = &g_edicts[i]; ent && !seen[ent - g_edicts]; ent = next)
 		{
 			seen[ent - g_edicts] = i + 1;
-			ent = *(edict_t **)((byte *)ent + ofs);
+			next = ent->teamchain ? ent->teamchain : ent->chain;
 		}
 
 		if (ent && (seen[ent - g_edicts] == i + 1))
 		{
 			fclose(f);
-			gi.error("Damaged savegame: the %s of entity %d has no end", what, i);
+			gi.error("Damaged savegame: the %s of entity %d has no end",
+				ent->teamchain ? "teamchain" : "chain", i);
 		}
 	}
 
@@ -1451,8 +1482,7 @@ ReadLevel(const char *filename)
 		gi.linkentity(ent);
 	}
 
-	CheckChain(f, "teamchain", FOFS(teamchain));
-	CheckChain(f, "chain", FOFS(chain));
+	CheckTeams(f);
 
 	fclose(f);
 

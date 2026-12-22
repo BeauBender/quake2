@@ -2639,7 +2639,11 @@ teleporter_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused 
 	other->client->ps.pmove.pm_flags |= PMF_TIME_TELEPORT;
 
 	/* draw the teleport splash at source and on the player */
-	self->owner->s.event = EV_PLAYER_TELEPORT;
+	if (self->owner)
+	{
+		self->owner->s.event = EV_PLAYER_TELEPORT;
+	}
+
 	other->s.event = EV_PLAYER_TELEPORT;
 
 	/* set angles */

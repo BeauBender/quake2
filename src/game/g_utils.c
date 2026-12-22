@@ -449,12 +449,25 @@ G_BoundMotion(edict_t *ent)
 	qboolean changed = G_BoundAngles(ent->s.angles, 3);
 
 	changed |= BoundPosition(ent->s.origin);
+	changed |= BoundPosition(ent->s.old_origin);
 	changed |= BoundPosition(ent->mins);
 	changed |= BoundPosition(ent->maxs);
 	changed |= BoundPosition(ent->velocity);
 	changed |= BoundPosition(ent->avelocity);
 
 	return changed;
+}
+
+/*
+ * What a player sees, from the angles
+ * of the view to those of the weapon
+ */
+void
+G_BoundView(player_state_t *ps)
+{
+	G_BoundAngles(ps->viewangles, (float *)&ps->gunindex - ps->viewangles);
+	G_BoundAngles(ps->blend, 4);
+	G_BoundAngles(&ps->fov, 1);
 }
 
 /*

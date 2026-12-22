@@ -322,9 +322,13 @@ turret_breach_finish_init(edict_t *self)
 	else
 	{
 		self->target_ent = G_PickTarget(self->target);
-		VectorSubtract(self->target_ent->s.origin,
-				self->s.origin, self->move_origin);
-		G_FreeEdict(self->target_ent);
+
+		if (self->target_ent)
+		{
+			VectorSubtract(self->target_ent->s.origin,
+					self->s.origin, self->move_origin);
+			G_FreeEdict(self->target_ent);
+		}
 	}
 
 	self->teammaster->dmg = self->dmg;
@@ -379,6 +383,12 @@ SP_turret_breach(edict_t *self)
 
 	self->blocked = turret_blocked;
 
+	/* the code above wants a team, one of its own will do */
+	if (!self->team)
+	{
+		self->teammaster = self;
+	}
+
 	self->think = turret_breach_finish_init;
 	self->nextthink = level.time + FRAMETIME;
 	gi.linkentity(self);
@@ -402,6 +412,13 @@ SP_turret_base(edict_t *self)
 	self->movetype = MOVETYPE_PUSH;
 	gi.setmodel(self, self->model);
 	self->blocked = turret_blocked;
+
+	/* the code above wants a team, one of its own will do */
+	if (!self->team)
+	{
+		self->teammaster = self;
+	}
+
 	gi.linkentity(self);
 }
 
@@ -421,22 +438,29 @@ turret_driver_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 		return;
 	}
 
-	/* level the gun */
-	self->target_ent->move_angles[0] = 0;
-
-	/* remove the driver from the end of them team chain */
-	for (ent = self->target_ent->teammaster;
-		 ent->teamchain != self;
-		 ent = ent->teamchain)
+	if (self->target_ent && self->target_ent->teammaster)
 	{
+		/* level the gun */
+		self->target_ent->move_angles[0] = 0;
+
+		/* remove the driver from the end of them team chain */
+		for (ent = self->target_ent->teammaster;
+			 ent && (ent->teamchain != self);
+			 ent = ent->teamchain)
+		{
+		}
+
+		if (ent)
+		{
+			ent->teamchain = NULL;
+		}
+
+		self->target_ent->owner = NULL;
+		self->target_ent->teammaster->owner = NULL;
 	}
 
-	ent->teamchain = NULL;
 	self->teammaster = NULL;
 	self->flags &= ~FL_TEAMSLAVE;
-
-	self->target_ent->owner = NULL;
-	self->target_ent->teammaster->owner = NULL;
 
 	infantry_die(self, inflictor, attacker, damage, point);
 }
@@ -454,6 +478,11 @@ turret_driver_think(edict_t *self)
 	}
 
 	self->nextthink = level.time + FRAMETIME;
+
+	if (!self->target_ent)
+	{
+		return;
+	}
 
 	if (self->enemy && (!self->enemy->inuse || (self->enemy->health <= 0)))
 	{
@@ -525,6 +554,16 @@ turret_driver_link(edict_t *self)
 	self->nextthink = level.time + FRAMETIME;
 
 	self->target_ent = G_PickTarget(self->target);
+
+	if (!self->target_ent || !self->target_ent->teammaster)
+	{
+		gi.dprintf("%s at %s needs a turret_breach as its target\n",
+				self->classname, vtos(self->s.origin));
+		level.total_monsters--;
+		G_FreeEdict(self);
+		return;
+	}
+
 	self->target_ent->owner = self;
 	self->target_ent->teammaster->owner = self;
 	VectorCopy(self->target_ent->s.angles, self->s.angles);
@@ -543,12 +582,17 @@ turret_driver_link(edict_t *self)
 
 	/* add the driver to the end of them team chain */
 	for (ent = self->target_ent->teammaster;
-		 ent->teamchain;
+		 ent->teamchain && (ent != self);
 		 ent = ent->teamchain)
 	{
 	}
 
-	ent->teamchain = self;
+	/* a map may have it on the team already */
+	if (ent != self)
+	{
+		ent->teamchain = self;
+	}
+
 	self->teammaster = self->target_ent->teammaster;
 	self->flags |= FL_TEAMSLAVE;
 }

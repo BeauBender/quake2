@@ -685,6 +685,11 @@ Touch_Plat_Center(edict_t *ent, edict_t *other, const cplane_t *plane /* unused 
 
 	ent = ent->enemy; /* now point at the plat, not the trigger */
 
+	if (!ent)
+	{
+		return;
+	}
+
 	if (ent->moveinfo.state == STATE_BOTTOM)
 	{
 		wait_and_change(ent, plat_go_up);
@@ -2215,7 +2220,7 @@ train_wait(edict_t *self)
 		return;
 	}
 
-	if (self->target_ent->pathtarget)
+	if (self->target_ent && self->target_ent->pathtarget)
 	{
 		char *savetarget;
 		edict_t *ent;

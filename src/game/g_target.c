@@ -1063,7 +1063,7 @@ target_lightramp_think(edict_t *self)
 {
 	char style[2];
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}

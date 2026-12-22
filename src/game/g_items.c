@@ -814,7 +814,7 @@ MegaHealth_think(edict_t *self)
 		return;
 	}
 
-	if (self->owner->health > self->owner->max_health)
+	if (self->owner && (self->owner->health > self->owner->max_health))
 	{
 		self->nextthink = level.time + 1;
 		self->owner->health -= 1;

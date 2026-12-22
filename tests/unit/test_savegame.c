@@ -13,12 +13,15 @@
  * ships (TEST_GAME, from the Makefile), plays a coop game on a small map
  * and saves it. Each case changes one value of that save: `load` refuses it
  * with a line, the game ends in the console, and the whole save loads next
- * in the same process. Each load runs in a forked child.
+ * in the same process. Each load runs in a forked child. The last three
+ * tests are about values that are each in range and do not fit together,
+ * out of a save, a map or a link that leads to nothing (FIX472).
  *
  * =======================================================================
  */
 
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -105,6 +108,27 @@ t450_next_level(void)
 	ge->ClientBegin(&ge->edicts[1]);
 }
 
+/* What holds for the values of every game (FIX472): an entity is where the
+   server can say it is, and the noise of a player is their own. */
+static void
+t472_fits(void)
+{
+	const edict_t *ent = ge->edicts, *noise = ge->edicts[1].mynoise;
+	int i, j;
+
+	for (i = 0; i < ge->num_edicts; i++, ent++)
+	{
+		for (j = 0; ent->inuse && (j < 3); j++)
+		{
+			T_CHECK(fabs(ent->s.origin[j]) <= (1 << 27));
+			T_CHECK(fabs(ent->s.angles[j]) <= (1 << 20));
+		}
+	}
+
+	T_CHECK(!noise || ((noise->owner == &ge->edicts[1]) &&
+		(strcmp(noise->classname, "player_noise") == 0)));
+}
+
 /* The player plays a second, dies, and plays on where they respawn, and uses
    the inventory and talks in both lives. */
 static void
@@ -137,10 +161,13 @@ t450_play(void)
 		ge->ClientThink(ent, &cmd);
 		ge->RunFrame();
 	}
+
+	t472_fits();
 }
 
+/* A coop game on the map. */
 static void
-t450_save_child(void *arg)
+t450_start(void)
 {
 	Cvar_FullSet("maxclients", "2", CVAR_SERVERINFO | CVAR_LATCH);
 	Cvar_ForceSet("coop", "1");
@@ -149,6 +176,12 @@ t450_save_child(void *arg)
 	t450_exec("map t450");
 	T_EQ_INT(Com_ServerState(), T450_RUNS);
 	t450_join();
+}
+
+static void
+t450_save_child(void *arg)
+{
+	t450_start();
 	t450_play();
 	t450_exec("save t450ok");
 	printf("t450 end\n");
@@ -360,24 +393,29 @@ t450_module(void)
 	T_CHECK(fclose(out) == 0);
 }
 
+static void
+t450_map(const char *ents)
+{
+	static byte buf[16384];
+	const int len = t272_build_map(buf, ents, 2);
+
+	T_REQUIRE(len <= (int)sizeof(buf));
+	t_write_file("data/baseq2/maps/t450.bsp", buf, len);
+}
+
 /* The map, and the save every case starts from. */
 static void
-t450_save(void)
+t450_save(const char *more)
 {
-	static byte buf[8192];
-	static char ents[4096], out[16384];
+	static char ents[8192], out[16384];
 	char text[MAX_TOKEN_CHARS];
-	int len;
 
 	/* the longest text a map can give an entity */
 	memset(text, 'x', sizeof(text) - 1);
 	text[sizeof(text) - 1] = '\0';
-	snprintf(ents, sizeof(ents), "%s{\n\"classname\" \"info_notnull\"\n\"message\" \"%s\"\n}\n",
-		t450_ents, text);
-	len = t272_build_map(buf, ents, 2);
-	T_REQUIRE(len <= (int)sizeof(buf));
-	t_write_file("data/baseq2/maps/t450.bsp", buf, len);
-
+	snprintf(ents, sizeof(ents), "%s%s{\n\"classname\" \"info_notnull\"\n\"message\" \"%s\"\n}\n",
+		t450_ents, more, text);
+	t450_map(ents);
 	t450_module();
 	T_EQ_INT(t_expect_exit(t450_save_child, NULL, out, sizeof(out)), 0);
 	T_REQUIRE(strstr(out, "t450 end") != NULL);
@@ -392,7 +430,7 @@ TEST(savegame_changed_value_refused)
 	const int lvl = sizeof(int), two = 2;
 	int first, second, last, item;
 
-	t450_save();
+	t450_save("");
 	item = t450_last_item();
 	t450_read("game.ssv");
 
@@ -480,6 +518,342 @@ TEST(savegame_changed_value_refused)
 	memcpy(t450_buf + second, &two, sizeof(two));
 	SAV("no world", first, 1, "entity number");
 #undef SAV
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* a turret with its driver, something to be hurt by the blast of the wall,
+   and a weapon that stays in a coop game, where the player is */
+#define T472_TURRET \
+	"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"t\"\n\"targetname\" \"b\"\n\"target\" \"m\"\n}\n" \
+	"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n\"team\" \"t\"\n}\n" \
+	"{\n\"classname\" \"info_notnull\"\n\"origin\" \"0 0 60\"\n\"targetname\" \"m\"\n}\n"
+#define T472_DRIVER \
+	"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b\"\n}\n"
+
+static const char t472_ents[] = T472_TURRET T472_DRIVER
+	"{\n\"classname\" \"trigger_always\"\n\"target\" \"x\"\n\"delay\" \"4\"\n}\n"
+	"{\n\"classname\" \"func_explosive\"\n\"model\" \"*1\"\n\"targetname\" \"x\"\n\"dmg\" \"200\"\n}\n"
+	"{\n\"classname\" \"item_adrenaline\"\n\"origin\" \"-60 60 32\"\n}\n"
+	"{\n\"classname\" \"weapon_machinegun\"\n\"origin\" \"24 0 32\"\n}\n";
+
+/* the bits of a float, for a field of a save */
+static int
+t472_bits(float f)
+{
+	int v;
+
+	memcpy(&v, &f, sizeof(v));
+	return v;
+}
+
+/* Values of a save that are each in range. */
+TEST(savegame_values_that_do_not_fit)
+{
+	const int lvl = sizeof(int);
+	const float bad[] = {1e30f, -INFINITY, NAN};
+	int i;
+
+	t450_save(t472_ents);
+	t450_read("t450.sav");
+
+#define ENT(name, field, value, what) \
+	do { const int to_ = (value); \
+		t450_change("t450.sav", t450_class(name) + lvl + (int)FOFS(field), to_); \
+		t450_load(name " " #field, to_, (what)); } while (0)
+#define NUMBER(name) t450_int(t450_class(name))
+
+	/* it can be hurt and cannot die */
+	ENT("item_adrenaline", takedamage, DAMAGE_YES, NULL);
+
+	/* the noise of a player that is something else, or not theirs */
+	ENT("player", mynoise, 0, NULL);
+	ENT("player", mynoise, NUMBER("item_adrenaline"), NULL);
+	ENT("player_noise", owner, -1, NULL);
+
+	/* a team that goes on in something else, or in nothing */
+	ENT("func_door", teamchain, 1000, NULL);
+	ENT("func_door", teammaster, 1000, NULL);
+	ENT("func_door", teammaster, NUMBER("light"), NULL);
+	ENT("turret_breach", teammaster, -1, NULL);
+
+	/* the two links of an item that drops to the floor become one */
+	ENT("item_health", teamchain, t450_int(t450_with(FOFS(chain)) + lvl + (int)FOFS(chain)),
+		"a teamchain and a chain");
+	ENT("weapon_shotgun", teamchain, NUMBER("item_health"), "has no end");
+
+	/* an item of no kind */
+	ENT("weapon_machinegun", item, -1, NULL);
+
+	for (i = 0; i < (int)ARRLEN(bad); i++)
+	{
+		const int v = t472_bits(bad[i]);
+
+		ENT("turret_breach", s.angles[YAW], v, NULL);
+		ENT("turret_breach", move_angles[YAW], v, NULL);
+		ENT("turret_breach", avelocity[YAW], v, NULL);
+		ENT("item_adrenaline", s.origin[0], v, NULL);
+		ENT("item_adrenaline", s.old_origin[0], v, NULL);
+		ENT("light", s.angles[ROLL], v, NULL);
+		ENT("player", s.origin[1], v, NULL);
+		ENT("player", maxs[2], v, NULL);
+		ENT("player", velocity[2], v, NULL);
+	}
+#undef NUMBER
+#undef ENT
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+static void
+t472_map_child(void *arg)
+{
+	t450_start();
+	t450_play();
+	printf("t450 end\n");
+}
+
+/* Plays a map of these entities. The game says what, or, when what is NULL,
+   nothing about a circle or a range. */
+static void
+t472_map(const char *name, const char *ents, const char *what)
+{
+	static char text[8192], out[65536];
+	int status;
+
+	snprintf(text, sizeof(text), "{\n\"classname\" \"worldspawn\"\n}\n"
+		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n%s", ents);
+	t450_map(text);
+	status = t_expect_exit(t472_map_child, NULL, out, sizeof(out));
+
+	if ((status != 0) || !strstr(out, "t450 end") || (what ? !strstr(out, what) :
+		(strstr(out, "without an end") || strstr(out, "out of range"))))
+	{
+		t_fail(__FILE__, __LINE__, "%s: exit status %d, %s", name, status,
+			strstr(out, "t450 end") ? "played, with other words" : "not played");
+	}
+}
+
+#define T472_FIRE(target, delay) \
+	"{\n\"classname\" \"trigger_always\"\n\"target\" \"" target "\"\n\"delay\" \"" delay "\"\n}\n"
+#define T472_RELAY(name, target) \
+	"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"" name "\"\n\"target\" \"" target "\"\n}\n"
+
+/* The same out of a map, which the save's reader does not see. */
+TEST(map_values_that_do_not_fit)
+{
+	static char ents[8192];
+	int i, len;
+
+	t450_module();
+
+	t472_map("a circle", T472_FIRE("a", "1") T472_RELAY("a", "b") T472_RELAY("b", "a"),
+		"without an end");
+	t472_map("a circle with two ways", T472_FIRE("a", "1") T472_RELAY("a", "b")
+		T472_RELAY("b", "a") T472_RELAY("b", "a"), "without an end");
+
+	/* 2^30 uses and no circle */
+	len = snprintf(ents, sizeof(ents), "%s", T472_FIRE("a0", "1"));
+
+	for (i = 0; i < 60; i++)
+	{
+		len += snprintf(ents + len, sizeof(ents) - len, "{\n\"classname\" \"trigger_relay\"\n"
+				"\"targetname\" \"a%d\"\n\"target\" \"a%d\"\n}\n", i / 2, i / 2 + 1);
+	}
+
+	t472_map("too many ways", ents, "without an end");
+
+	/* these come back: the counter ends one, a delay the other */
+	t472_map("a circle with a counter", T472_FIRE("a", "1") T472_FIRE("a", "2") T472_RELAY("a", "b")
+		"{\n\"classname\" \"trigger_counter\"\n\"targetname\" \"b\"\n\"target\" \"a\"\n}\n", NULL);
+	t472_map("a circle with a delay", T472_FIRE("a", "1") T472_RELAY("a", "b")
+		"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"b\"\n\"target\" \"a\"\n\"delay\" \"0.2\"\n}\n",
+		NULL);
+
+	t472_map("a turret", T472_TURRET T472_DRIVER, NULL);
+	t472_map("the angle of a turret", "{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n"
+		"\"angles\" \"0 1e30 0\"\n}\n", "out of range");
+	t472_map("a turret of one part, and nothing at its muzzle",
+		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"targetname\" \"b\"\n\"target\" \"m\"\n}\n"
+		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n}\n" T472_DRIVER, NULL);
+	t472_map("a driver on the team of the turret", T472_TURRET
+		"{\n\"classname\" \"turret_driver\"\n\"origin\" \"-200 -200 32\"\n\"target\" \"b\"\n\"team\" \"t\"\n}\n",
+		NULL);
+	t472_map("a driver of nothing", T472_DRIVER, "needs a turret_breach");
+	t472_map("a driver of something else", T472_DRIVER
+		"{\n\"classname\" \"path_corner\"\n\"targetname\" \"b\"\n}\n", "needs a turret_breach");
+
+	t472_map("positions", "{\n\"classname\" \"item_health\"\n\"origin\" \"nan 1e30 -inf\"\n}\n"
+		"{\n\"classname\" \"info_player_coop\"\n\"origin\" \"1e30 0 32\"\n\"angle\" \"1e30\"\n}\n",
+		"out of range");
+	t472_map("a speed", "{\n\"classname\" \"func_rotating\"\n\"model\" \"*1\"\n\"speed\" \"1e30\"\n"
+		"\"spawnflags\" \"1\"\n}\n", NULL);
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+static edict_t *
+t472_find(const char *name)
+{
+	int i;
+
+	for (i = 1; i < ge->num_edicts; i++)
+	{
+		edict_t *ent = &ge->edicts[i];
+
+		if (ent->inuse && ent->classname && (strcmp(ent->classname, name) == 0))
+		{
+			return ent;
+		}
+	}
+
+	printf("t472: no %s\n", name);
+	exit(4);
+}
+
+/* Each link that a save can take away, and what the game does with it then. */
+static void
+t472_links_child(void *arg)
+{
+	edict_t *player, *ent, *noise, *monster;
+	usercmd_t cmd = {0};
+	int i;
+
+	t450_start();
+	player = &ge->edicts[1];
+
+	/* a barrel that says it is a monster: it has no run and no pain */
+	ent = t472_find("misc_explobox");
+	ent->svflags |= SVF_MONSTER;
+	ent->health = ent->max_health = 1000;
+	t472_find("turret_breach")->owner = player;
+	t472_find("turret_breach")->blocked(t472_find("turret_breach"), ent);
+	T_CHECK(ent->health < 1000);
+
+	/* it can be hurt, by a door, and cannot die */
+	ent->die = NULL;
+	ent->health = 1;
+	t472_find("func_door")->blocked(t472_find("func_door"), ent);
+
+	/* a monster hears a noise whose owner a medic took */
+	cmd.msec = 100;
+	cmd.buttons = BUTTON_ATTACK;
+
+	for (i = 0; i < 20; i++)
+	{
+		ge->ClientThink(player, &cmd);
+		ge->RunFrame();
+	}
+
+	monster = t472_find("monster_soldier");
+	noise = t472_find("player_noise");
+
+	for (i = 0; i < 10; i++)
+	{
+		noise->owner = NULL;
+		player->mynoise2->owner = NULL;
+		monster->enemy = NULL;
+		monster->think(monster);
+		cmd.buttons ^= BUTTON_ATTACK;
+		ge->ClientThink(player, &cmd);
+		ge->RunFrame();
+	}
+
+	/* a monster that a trigger took away in its step */
+	monster->enemy = NULL;
+	monster->inuse = false;
+	monster->think(monster);
+	T_CHECK(monster->enemy == NULL);
+	monster->inuse = true;
+
+	/* the noise of a player is the world */
+	player->mynoise = player->mynoise2 = ge->edicts;
+
+	for (i = 0; i < 20; i++)
+	{
+		cmd.buttons ^= BUTTON_ATTACK;
+		ge->ClientThink(player, &cmd);
+		ge->RunFrame();
+	}
+
+	t472_fits();
+
+	/* the driver of no turret */
+	ent = t472_find("turret_driver");
+	ent->target_ent = NULL;
+	ent->think(ent);
+	ent->die(ent, player, player, 10, vec3_origin);
+
+	/* the trigger of a plat */
+	for (ent = ge->edicts; ent->enemy != t472_find("func_plat"); ent++)
+	{
+	}
+
+	ent->enemy = NULL;
+	ent->touch(ent, player, NULL, NULL);
+
+	for (ent = ge->edicts; ent->owner != t472_find("misc_teleporter"); ent++)
+	{
+	}
+
+	ent->owner = NULL;
+	ent->touch(ent, player, NULL, NULL);
+
+	ent = t472_find("target_lightramp");
+	ent->use(ent, player, player);
+	ent->enemy = NULL;
+	ent->think(ent);
+
+	ent = t472_find("func_train");
+	ent->target_ent = NULL;
+	ent->moveinfo.endfunc(ent);
+
+	ent = t472_find("item_health_mega");
+	ent->touch(ent, player, NULL, NULL);
+	ent->owner = NULL;
+	ent->think(ent);
+
+	ent = t472_find("item_adrenaline");
+	ent->item = NULL;
+	ent->touch(ent, player, NULL, NULL);
+
+	/* no item is selected, and the player has none */
+	memset(player->client->pers.inventory, 0, sizeof(player->client->pers.inventory));
+	player->client->pers.selected_item = -1;
+	Cmd_TokenizeString("invprev", false);
+	ge->ClientCommand(player);
+	T_EQ_INT(player->client->pers.selected_item, -1);
+
+	/* the way to no level */
+	ent = t472_find("target_changelevel");
+	ent->map = NULL;
+	ent->use(ent, player, player);
+	ge->RunFrame();
+	printf("t450 end\n");
+}
+
+TEST(game_links_to_nothing)
+{
+	static char ents[8192], out[16384];
+
+	snprintf(ents, sizeof(ents), "%s%s"
+		"{\n\"classname\" \"func_plat\"\n\"model\" \"*1\"\n}\n"
+		"{\n\"classname\" \"misc_teleporter\"\n\"target\" \"d\"\n\"origin\" \"300 300 32\"\n}\n"
+		"{\n\"classname\" \"misc_teleporter_dest\"\n\"targetname\" \"d\"\n\"origin\" \"-300 300 32\"\n}\n"
+		"{\n\"classname\" \"target_lightramp\"\n\"message\" \"az\"\n\"speed\" \"5\"\n\"target\" \"l\"\n"
+		"\"targetname\" \"q\"\n}\n"
+		"{\n\"classname\" \"func_train\"\n\"model\" \"*1\"\n\"target\" \"p\"\n\"spawnflags\" \"1\"\n}\n"
+		"{\n\"classname\" \"item_health_mega\"\n\"origin\" \"-60 200 32\"\n}\n"
+		"{\n\"classname\" \"target_changelevel\"\n\"map\" \"t450\"\n\"targetname\" \"e\"\n}\n",
+		t450_ents, t472_ents);
+	t450_map(ents);
+	t450_module();
+
+	if ((t_expect_exit(t472_links_child, NULL, out, sizeof(out)) != 0) || !strstr(out, "t450 end"))
+	{
+		t_fail(__FILE__, __LINE__, "ended after: %s",
+			(strlen(out) > 400) ? out + strlen(out) - 400 : out);
+	}
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
