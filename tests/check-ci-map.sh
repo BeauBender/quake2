@@ -1291,7 +1291,7 @@ e2e_cases() {
 
 # xcode_cases <script>: the script of the Xcode step (PERF15), its Xcode
 # moved into a scratch directory, with stub tools that say which developer
-# directory they were given
+# directory they were given; the xcrun of a macOS 26.9 fails
 xcode_cases() {
 	local d=$tmp/xcode os app want o st xf=0
 	grep -qE '^XCODE=/Applications/Xcode_26\.[0-9.]+\.app$' "$1" ||
@@ -1300,7 +1300,7 @@ xcode_cases() {
 	mkdir -p "$d/bin" "$d/there.app/Contents/Developer"
 	printf '#!/bin/sh\necho "$STUB_OS"\n' > "$d/bin/sw_vers"
 	printf '#!/bin/sh\necho "Xcode of ${DEVELOPER_DIR:-the image}"\n' > "$d/bin/xcodebuild"
-	printf '#!/bin/sh\necho "sdk of ${DEVELOPER_DIR:-the image}"\n' > "$d/bin/xcrun"
+	printf '#!/bin/sh\necho "sdk of ${DEVELOPER_DIR:-the image}"\n[ "$STUB_OS" != 26.9 ]\n' > "$d/bin/xcrun"
 	chmod +x "$d/bin/"*
 	while read -r os app want; do
 		sed "s|^XCODE=.*|XCODE=$d/$app|" "$1" > "$d/run.sh"
@@ -1311,6 +1311,7 @@ xcode_cases() {
 			named:0:*"stub-image"*"macOS $os"*"Xcode of $d/$app/Contents/Developer"*"sdk of $d/$app/Contents/Developer"*)
 				[ "$(cat "$d/env")" = "DEVELOPER_DIR=$d/$app/Contents/Developer" ] ;;
 			default:0:*"stub-image"*"macOS $os"*"Xcode of the image"*"sdk of the image"*) [ ! -s "$d/env" ] ;;
+			no-sdk:1:*"Xcode of the image"*) [ ! -s "$d/env" ] ;;
 			missing:1:"::error::"*"$d/$app is not on this image"*) [ ! -s "$d/env" ] ;;
 			*) false ;;
 		esac || { echo "case xcode-$want: macOS $os, $app: status $st, printed '$o', left '$(cat "$d/env")' for the next steps"; xf=1; }
@@ -1319,6 +1320,7 @@ xcode_cases() {
 		15.8.3 gone.app missing
 		26.2 there.app default
 		26.2 gone.app default
+		26.9 there.app no-sdk
 	EOF
 	return $xf
 }
@@ -2041,7 +2043,8 @@ refused fail-fast static "fail-fast is not false"
 # PERF15: a job with the second image switched off, the two swapped, a third
 # image, a larger runner; the Xcode step missing, after the build, with a
 # condition; and its script, with the choice not handed on, a missing Xcode
-# let through, the choice made on every image, and an Xcode 16 named
+# let through, the choice made on every image, an xcrun that fails let through,
+# and an Xcode 16 named
 # jobmut <job> <sed command>: a tree copy with that job of macos.yml edited
 jobmut() {
 	local f=$tmp/mut/.github/workflows/macos.yml
@@ -2075,6 +2078,8 @@ mut .github/scripts/macos-xcode.sh '	if [ ! -d "$XCODE/Contents/Developer" ]; th
 refused xcode-gone-passes xcode "case xcode-missing:"
 mut .github/scripts/macos-xcode.sh '15.*)' '*)'
 refused xcode-on-both xcode "case xcode-default:"
+mut .github/scripts/macos-xcode.sh 'sdk=$(xcrun --show-sdk-version)' 'sdk=$(xcrun --show-sdk-version) || :'
+refused xcode-no-sdk-passes xcode "case xcode-no-sdk:"
 mut "" "" ""
 sed 's/Xcode_26/Xcode_16/' .github/scripts/macos-xcode.sh > "$tmp/mut/.github/scripts/macos-xcode.sh"
 refused xcode-too-old xcode "case xcode-name:"

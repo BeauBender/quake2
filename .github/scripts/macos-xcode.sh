@@ -26,4 +26,6 @@ esac
 echo "image: ${ImageOS:-unknown} ${ImageVersion:-}, macOS $os"
 echo "Xcode: ${DEVELOPER_DIR:-the default of the image}"
 xcodebuild -version
-echo "SDK: $(xcrun --show-sdk-version)"
+# on a line of its own: inside the echo, an xcrun that fails would pass
+sdk=$(xcrun --show-sdk-version)
+echo "SDK: $sdk"
