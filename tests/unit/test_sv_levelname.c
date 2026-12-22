@@ -2659,7 +2659,6 @@ TEST(sv_level_comes_up_at_any_moment_of_a_demo)
 
 	t486_write_maps();
 
-
 	for (i = 0; i < (int)(sizeof(t486_lines) / sizeof(t486_lines[0])); i++)
 	{
 		t273_run(t486_level_child, (void *)&t486_lines[i], out, sizeof(out));
