@@ -1944,21 +1944,25 @@ sc_waits_child(void *arg)
 	sc_sent(&text);
 	run_player("rcon t_a $game\n");
 	T_EQ_INT(sc_sent(&text), !sc_waits[row].server);
+	t_console_rearm();
 
-	if (next)
-	{
-		run_player("t_latched\n"); /* map */
-	}
-	else
+	T_EQ_STR(Cvar_VariableString("t_got"), "");
+
+	if (!next)
 	{
 		Com_SetServerState(0);
 		cls.state = ca_connected;
 		CL_Disconnect();
-		T_EQ_STR(Cvar_VariableString("game"), "t_mod");
 		T_CHECK(!Cvar_ServerWrote("game"));
 	}
 
-	T_EQ_STR(Cvar_VariableString("t_got"), "");
+	/* map; after the end, only where the very name still waits */
+	if (next || !Cvar_VariableString("game")[0])
+	{
+		run_player("t_latched\n");
+	}
+
+	T_CHECK(next || !strcmp(Cvar_VariableString("game"), "t_mod"));
 	sc_run_waiting();
 	T_CONSOLE_HAS("execing autoexec.cfg.\n");
 
