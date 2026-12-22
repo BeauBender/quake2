@@ -398,6 +398,7 @@ gs_restart(void)
 	if (gs_refused && Cvar_VariableValue(gs_refused))
 	{
 		Cvar_Set(gs_refused, gs_instead);
+		gs_refused = NULL;	/* once: it takes the old value */
 	}
 	VID_MenuInit();
 	VID_MenuRestarted();
@@ -705,6 +706,26 @@ TEST(vidapply_console_and_server_values_restart_nothing)
 			T_EQ_INT(gs_restarts, 0);
 		}
 	}
+
+	/* nor after the player's own change of the same item has had its restart, the video page still open */
+	gs_open("metal");
+	gs_item(GS_ROPTS, true);
+	gs_step("min. light level", 1);
+	gs_leave();
+	T_EQ_INT(gs_restarts, 1);
+	gs_line(false, "set gl1_minlight 40\n");
+	gs_item(GS_ROPTS, true);
+	gs_leave();
+	gs_leave();
+	T_EQ_INT(gs_restarts, 1);
+
+	for (int i = 0; i < VIDLEAVE_NUM; i++)
+	{
+		/* the player's again: the server's mark is kept by the cvar's name, over the next tests, until the
+		   player writes another value */
+		gs_set(false, VidRules_LeaveCvar(i), "7");
+		gs_set(false, VidRules_LeaveCvar(i), "0");
+	}
 	T_CHECK(VidRules_LeaveCvar(VIDLEAVE_NUM) == NULL && VidRules_LeaveCvar(-1) == NULL);
 	gs_teardown();
 }
@@ -812,7 +833,7 @@ TEST(vidapply_a_refused_value_is_put_back_and_said)
 	cls.key_dest = key_game;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
-	gs_instead = "2";
+	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "2");
 	T_EQ_STR(gs_said, "");
 	cls.key_dest = key_menu;
 	M_Menu_Video_f();
