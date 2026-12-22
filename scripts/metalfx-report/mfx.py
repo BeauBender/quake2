@@ -599,7 +599,7 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
     still holds. A SIGINT or SIGTERM meanwhile only is noted and passes TERM to the supervisor; once
     the log is written, the caller's own handler gets it. Returns the exit status (-n for the signal n),
     or None when ended by this function. Raises RuntimeError for an engine that did not start or ran out
-    of time; an OSError is this side's own, the supervisor's or the log's say. An engine that may still
+    of time; an OSError is this side's own (its supervisor or its log, say). An engine that may still
     run ends the program (bounded.Untold)."""
     env = dict(os.environ)
     env.pop("MTL_DEBUG_LAYER", None)

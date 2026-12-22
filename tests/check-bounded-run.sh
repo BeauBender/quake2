@@ -905,7 +905,7 @@ elif case == "table":  # the rows of outcome_rows, one answer each, from the fak
             a = "untold %s" % (e.result.pgid or "-")
         except OSError as e:
             a = "OSError"
-        print("%s|%s" % (name, a))
+        print("%s|%s" % (name, a), flush=True)
 elif case == "caller":
     try:
         bounded.run([st, d, "0"], timeout=600)
@@ -956,11 +956,33 @@ no supervisor|127||untold -
 EOF
 }
 
+# pywait <pid>: waits for the job at most 60 s; false when it still runs then
+pywait() {
+	_yw_n=0
+	while kill -0 "$1" 2> /dev/null && [ "$_yw_n" -lt 600 ]; do
+		sleep 0.1
+		_yw_n=$((_yw_n + 1))
+	done
+	! kill -0 "$1" 2> /dev/null
+}
+
+# outcome_side <dir> <side> <command> [<args>]: one side's answers in
+# <dir>/<side>; KILLed after 60 s, which its standard error then says
+outcome_side() {
+	_os_f=$1/$2
+	shift 2
+	"$@" < /dev/null > "$_os_f" 2> "$_os_f.err" &
+	_os_c=$!
+	pywait "$_os_c" || { kill -s KILL "$_os_c"; echo "hung (KILLed after 60 s)" >> "$_os_f.err"; }
+	wait "$_os_c" 2> /dev/null
+}
+
 # outcome_table <root> <dir>: each row through bench_bounded (this tree's,
 # frozen by record 0016) and through bounded.run of <root>, under a stand-in
 # supervisor that says the row's events and ends with its status: the groups
 # are only named, nothing signals them. One line: "table: N rows, both sides
-# as the table says", or the rows that are not
+# as the table says", or the rows that are not and the last line of each
+# side's standard error
 outcome_table() {
 	outcome_rows > "$2/rows"
 	cat > "$2/fakesv" << 'EOF'
@@ -971,7 +993,7 @@ case $2 in KILL | TERM) kill -s "$2" $$ ;; esac
 exit "$2"
 EOF
 	chmod +x "$2/fakesv"
-	sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/lib/supervise.sh"
+	outcome_side "$2" shell sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/lib/supervise.sh"
 BENCH_SV=$2/fakesv SV_BIN=$2/fakesv
 bench_lock_record() { rec=$1; [ "$2" = group ] || rec=-; }
 while IFS="|" read -r name status events _; do
@@ -979,11 +1001,12 @@ while IFS="|" read -r name status events _; do
 	bench_bounded 60 "$status" "$events" || r=$?
 	case $BENCH_BOUNDED_HOW in wall) a=timeout ;; untold) a="untold $rec" ;; *) a="$BENCH_BOUNDED_HOW $r" ;; esac
 	printf "%s|%s\n" "$name" "$a"
-done < "$2/rows"' sh "$here" "$2" > "$2/shell" 2> "$2/shell.err"
-	python3 -I "$2/probe.py" "$1" "$2" table "$2/fakesv" < /dev/null > "$2/python" 2> "$2/python.err"
-	awk -F'|' 'FILENAME ~ /shell$/ { s[$1] = $2; next } FILENAME ~ /python$/ { p[$1] = $2; next }
+done < "$2/rows"' sh "$here" "$2"
+	outcome_side "$2" python python3 -I "$2/probe.py" "$1" "$2" table "$2/fakesv"
+	awk -F'|' 'FILENAME ~ /shell.err$/ { se = $0; next } FILENAME ~ /python.err$/ { pe = $0; next }
+FILENAME ~ /shell$/ { s[$1] = $2; next } FILENAME ~ /python$/ { p[$1] = $2; next }
 { n++; w = ($5 == "") ? $4 : $5; if (s[$1] != $4) bad = bad "; " $1 ": the shell says \"" s[$1] "\", not \"" $4 "\""; if (p[$1] != w) bad = bad "; " $1 ": Python says \"" p[$1] "\", not \"" w "\"" }
-END { if (bad == "") printf "py table: %d rows, both sides as the table says\n", n; else printf "py table: %s\n", substr(bad, 3) }' "$2/shell" "$2/python" "$2/rows"
+END { if (bad == "") printf "py table: %d rows, both sides as the table says\n", n; else printf "py table: %s; last on standard error: the shell \"%s\", Python \"%s\"\n", substr(bad, 3), se, pe }' "$2/shell.err" "$2/python.err" "$2/shell" "$2/python" "$2/rows"
 }
 
 # pyverdict <dir>: "child got: <its record>, grandchild got: <its record>, left: <what runs>"
@@ -1023,12 +1046,7 @@ pyprobe_one() {
 		# removed (so the stand-ins, and a wait on them, end), and KILLed if it still runs
 		python3 -I "$_y_d/probe.py" "$1" "$_y_d" "$2" < /dev/null > "$_y_d/log" 2>&1 &
 		_y_c=$!
-		_y_n=0
-		while kill -0 "$_y_c" 2> /dev/null && [ "$_y_n" -lt 600 ]; do
-			sleep 0.1
-			_y_n=$((_y_n + 1))
-		done
-		if kill -0 "$_y_c" 2> /dev/null; then
+		if ! pywait "$_y_c"; then
 			_y_v=$(pyverdict "$_y_d")
 			rm -f "$_y_d/flag"
 			_y_n=0
