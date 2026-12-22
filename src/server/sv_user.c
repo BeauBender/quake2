@@ -562,15 +562,10 @@ SV_Nextserver(void)
 	svs.spawncount++; /* make sure another doesn't sneak in */
 	v = Cvar_VariableString("nextserver");
 
-	if (!v[0])
-	{
-		Cbuf_AddText("killserver\n");
-	}
-	else
-	{
-		Cbuf_AddText((char *)v);
-		Cbuf_AddText("\n");
-	}
+	/* in front of what still waits in the buffer: a level that the player
+	   starts there would come up first, and this would end it (FIX486) */
+	Cbuf_InsertText("\n");
+	Cbuf_InsertText(v[0] ? (char *)v : "killserver");
 
 	Cvar_Set("nextserver", "");
 }

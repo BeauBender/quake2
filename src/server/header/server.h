@@ -214,6 +214,7 @@ extern client_t *sv_client;
 extern edict_t *sv_player;
 
 void SV_FinalMessage(char *message, qboolean reconnect);
+void SV_DropDemoMessages(void);
 void SV_DropClient(client_t *drop);
 
 int SV_ModelIndex(const char *name);

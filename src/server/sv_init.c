@@ -613,6 +613,7 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 	if ((sv.attractloop || (Com_ServerState() == ss_demo)) && !attractloop)
 	{
 		Cbuf_DropServerText();
+		SV_DropDemoMessages();
 	}
 
 	sv.loadgame = loadgame;
