@@ -286,38 +286,92 @@ fb_light_cases(void)
 
 /*
  * Turned faces with the texture along their edges, from a rotated brush.
- * Each is the last lit face of a lump that a light tool wrote with plain
- * float (and with double); a loader that clang built with a fused sum
- * gets larger extents for it, and one that gcc built the same ones.
+ * Each is the last lit face of a lump that a light tool wrote with the
+ * sum in double, as q2tools-220 and ericw-tools do; the loaders' sum, id's
+ * float (Mod_TexRange), gives it larger extents.
  */
 static void
 fb_turned_cases(void)
 {
-	/* 64 x 48 units turned by 60 degrees: the tool has 5 x 5 samples, the loader 5 x 6 */
+	/* 64 x 48 units turned by 20 degrees: the tool has 5 x 4 samples, the loader 5 x 5 */
 	static const float turned[4][3] = {
-		{488, 920, 0}, {520, 975.425598f, 0}, {478.430786f, 999.425598f, 0}, {446.430786f, 944, 0}
+		{-480, 904, 0}, {-419.85968f, 925.889282f, 0}, {-436.276642f, 970.994507f, 0}, {-496.416962f, 949.105225f, 0}
 	};
 	static const float turnedvecs[2][4] = {
-		{0.5f, 0.866025388f, 0, -16.743372f}, {0.866025388f, -0.5f, 0, 37.3796043f}
+		{0.939692616f, 0.342020154f, 0, 253.866241f}, {-0.342020154f, 0.939692616f, 0, -981.651794f}
 	};
-	/* the first axis is larger at both ends: the tool has 2 x 15 samples, the loader 4 x 15 */
+	/* the first axis is larger at both ends: the tool has 5 x 4 samples, the loader 7 x 4 */
 	static const float bothends[4][3] = {
-		{-659, -191, -1588}, {-640.495728f, -183.411072f, -1588},
-		{-681.475891f, -83.4879837f, -1588}, {-699.980164f, -91.0769043f, -1588}
+		{648, 24, 0}, {674.031128f, 82.4669113f, 0}, {630.180969f, 101.990265f, 0}, {604.149841f, 43.5233574f, 0}
 	};
 	static const float bothvecs[2][4] = {
-		{0.740171075f, 0.303556919f, 0, 97.7520981f}, {-0.758892357f, 1.85042763f, 0, 209.32164f}
+		{0.406736642f, 0.91354543f, 0, -237.490433f}, {-0.91354543f, 0.406736642f, 0, 678.215759f}
 	};
 	static const fb_kind_t one = {0, 4, 1, 0, 0};
 	static const fb_kind_t four = {0, 4, MAXLIGHTMAPS, 0, 0};
 
-	fb_build(&one, 1, 3 * 5 * 5);
+	fb_build(&one, 1, 3 * 5 * 4);
 	fb_shape(turned, turnedvecs);
 	fb_built_loads(&one, 1);
 
-	fb_build(&four, 1, 4 * 3 * 2 * 15);
+	fb_build(&four, 1, 4 * 3 * 5 * 4);
 	fb_shape(bothends, bothvecs);
 	fb_built_loads(&four, 1);
+}
+
+/*
+ * A face's light map has no size in the file: the light tool computes it,
+ * and the loader has to come to the same one (FIX475). id's qrad3 summed
+ * in float and rounded each product and each sum, and every stock map is
+ * lit that way. In each of these faces a corner lies on a sample line, so
+ * another way of rounding gives another size.
+ */
+static void
+fb_size_cases(void)
+{
+	static const struct
+	{
+		float corners[4][3];
+		float vecs[2][4];
+		short mins[2], extents[2];
+	} faces[] = {
+		/* turned by 60 degrees, 5 x 5 samples: 5 x 6 when the sum is fused, 6 x 6 in double */
+		{
+			{{488, 920, 0}, {520, 975.425598f, 0}, {478.430786f, 999.425598f, 0}, {446.430786f, 944, 0}},
+			{{0.5f, 0.866025388f, 0, -16.743372f}, {0.866025388f, -0.5f, 0, 37.3796043f}},
+			{1024, -64}, {64, 64}
+		},
+		/* an upright wall, its texture turned by 45 degrees, 5 x 4: a row more before the first when fused */
+		{
+			{{64, -504, 440}, {64, -472, 440}, {64, -472, 472}, {64, -504, 472}},
+			{{0, 0.707106769f, -0.707106769f, 0}, {0, -0.707106769f, -0.707106769f, 0}},
+			{-704, 0}, {64, 48}
+		},
+		/* turned by 20 degrees, 5 x 5: 5 x 4 when fused, in double and in double rounded to float */
+		{
+			{{-480, 904, 0}, {-419.85968f, 925.889282f, 0}, {-436.276642f, 970.994507f, 0}, {-496.416962f, 949.105225f, 0}},
+			{{0.939692616f, 0.342020154f, 0, 253.866241f}, {-0.342020154f, 0.939692616f, 0, -981.651794f}},
+			{112, 32}, {64, 64}
+		},
+	};
+	static const fb_kind_t one = {0, 4, 1, 0, 0};
+	int i;
+
+	for (i = 0; i < (int)ARRLEN(faces); i++)
+	{
+		const msurface_t *surf;
+
+		fb_build(&one, 1, 3 * 6 * 6);
+		fb_shape(faces[i].corners, faces[i].vecs);
+		Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len);
+		Hunk_End();
+		surf = &mod_known[0].surfaces[0];
+		T_EQ_INT(surf->extents[0], faces[i].extents[0]);
+		T_EQ_INT(surf->extents[1], faces[i].extents[1]);
+		T_EQ_INT(surf->texturemins[0], faces[i].mins[0]);
+		T_EQ_INT(surf->texturemins[1], faces[i].mins[1]);
+		fb_free();
+	}
 }
 
 /*
