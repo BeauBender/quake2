@@ -207,9 +207,8 @@ One mutant per check, at the merged head:
 
 ### Pins
 
-One run for the three cards, in one tree at `2dd9e610` (the commits after it change tests and
-documents only): `scripts/pins.sh record` with this tree's renderers, then with `main`'s `sw_draw.c`,
-`sw_model.c`, `gl1_model.c` and `gl3_model.c` in their place (the two builds' `ref_soft` and `ref_gl1` differ,
+One run for FIX40, FIX284 and FIX281, in one tree at `2dd9e610`: `scripts/pins.sh record` with this
+tree's renderers, then with `main`'s `sw_draw.c`, `sw_model.c`, `gl1_model.c` and `gl3_model.c` in their place (the two builds' `ref_soft` and `ref_gl1` differ,
 their `quake2` does not), `PINS_BASEDIR=<datadir>`, a scratch `PINS_STORE`, `PINS_SEED=1` for the `models`,
 `dlights*` and `particles*` scenarios, `PINS_DEMO=idlog.cin PINS_EVERY=7` for `cinematic`. Then
 `compare <renderer> <scenario> --ref <renderer> --ref-id <main's> --cand-id <this> --threshold 0
@@ -226,6 +225,10 @@ Frame 0 of `world` and `models` in `gl1` is not this change: it differs between 
 (in `world` for both builds, in `models` for this tree's), and `main`'s first `world` record has the same
 frame 0 as this tree's second. Four more records of each build, in a fresh store with only `gl1_model.c`
 swapped, are byte-identical on every frame, frame 0 included, eight of eight in each of the two scenarios.
+
+The 14 `soft` scenarios were recorded again for all four cards, FIX462 included, at `3d11ebcf`, with `main` at
+`b97bd315` merged in, against `main`'s `sw_draw.c` and `sw_model.c`: the same table, `failed=0 worst=0
+worst_bad=0` in each and no file different. The `gl1` ones were not: nothing in `gl1` has changed since.
 
 `retro` and `retro-filter` are not run: they need `ref_metal` since FIX362. The pinned scenes draw at whole
 scales only; the fractional ones are the unit tests' (FIX281).
