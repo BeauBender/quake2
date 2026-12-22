@@ -2100,6 +2100,16 @@ ifeq ($(WITH_XDG),yes)
 TEST_CFLAGS += -DUSE_XDG
 endif
 
+# A test that includes a product file whole calls a few of its functions;
+# the linker drops the others, and with them what only they need (the 690
+# game functions of the savegame tables, the SDL calls of the renderer).
+ifeq ($(YQ2_OSTYPE), Darwin)
+TEST_LDFLAGS := -Wl,-dead_strip
+else
+TEST_CFLAGS += -ffunction-sections -fdata-sections
+TEST_LDFLAGS := -Wl,--gc-sections
+endif
+
 TEST_SRCS := $(sort $(wildcard tests/unit/*.c))
 TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SERVER_OBJS_))) \
 	$(TESTDIR)/src/client/cl_cinsize.o \
@@ -2172,10 +2182,17 @@ $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) -o $@
+	${Q}$(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) -o $@
 
 # test_ipfilter.c includes the game's g_svcmds.c whole
 $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
+
+# The same for the tests of FIX437; two of the files they include need
+# SDL's headers (the vendored ones on macOS), and none needs the library.
+$(TESTDIR)/tests/unit/test_game_alloc.o : src/game/savegame/savegame.c
+$(TESTDIR)/tests/unit/test_snd_driver.o : src/client/sound/sdl.c
+$(TESTDIR)/tests/unit/test_soft_buffer.o : $(wildcard src/client/refresh/soft/*.c)
+$(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += $(SDLCFLAGS)
 
 endif
 
