@@ -115,6 +115,8 @@ mkdir -p "${T:?}/bin" "${T:?}/data/baseq2"
 	printf 'if [ -n "${STUB_IOREG_FAIL:-}" ]; then echo "ioreg: cannot read the registry" >&2; exit 1; fi\n'
 	printf '[ -z "${STUB_IOREG_EMPTY:-}" ] || exit 0\n'
 	printf 'echo "+-o Root  <class IORegistryEntry>"\n'
+	# the real one goes on for 80 KB after its root node
+	printf 'awk '"'"'BEGIN { for (i = 0; i < 2000; i++) print "    \\"Filler\\" = 0123456789012345678901234567890123456789" }'"'"'\n'
 	printf 'if [ -n "${STUB_LOCKED:-}" ]; then echo "  \\"CGSSessionScreenIsLocked\\" = Yes"; fi\n'
 } > "${T:?}/bin/ioreg"
 {
@@ -201,6 +203,39 @@ mkcase() {
 		printf 'wall=%s\n' "${4:-40}"
 	} > "${T:?}/$1.case"
 }
+
+# ---- a key read from a long text (FIX441) ------------------------------------
+
+# kv_test <bench root>: bench_kv, q2_word and q2_quiet give their answers, a 0
+# and nothing on the standard error when the line they look for is the first of
+# 300 KB. In both shells below a write to a pipe whose reader has left fails and
+# is reported, rather than ending the writer: one ignores SIGPIPE, the other has
+# an EXIT trap, as bench.sh has (bash 3.2 then catches SIGPIPE itself).
+{
+	printf 'settings=pid=1st'
+	awk 'BEGIN { for (i = 0; i < 6000; i++) printf " fill=0123456789012345678901234567890123456789"; print " pid=2nd" }'
+} > "${T:?}/long.case"
+cat > "${T:?}/kv.body" << 'EOF'
+. "$1/core/common.sh"
+. "$1/core/case.sh"
+. "$1/adapters/quake2.sh"
+BENCH_CASE_FILE=$2
+t=$(bench_case_get settings | tr ' ' '\n')
+v=$(bench_kv "$t" pid) && echo "kv $v"
+v=$(bench_kv "$t" none) && echo "none $v"
+v=$(q2_word pid) && echo "word $v"
+v=$(q2_quiet) && echo "quiet" $v
+EOF
+printf '%s\n' 'kv 1st' 'none ' 'word 1st' 'quiet pre.screen=unlocked pre.engines=0' > "${T:?}/kv.want"
+kv_test() {
+	for _kt in "trap '' PIPE" 'trap : EXIT'; do
+		{ printf '%s\n' "$_kt"; cat "${T:?}/kv.body"; } > "${T:?}/kv.sh"
+		sh "${T:?}/kv.sh" "$1" "${T:?}/long.case" > "${T:?}/kv.out" 2> "${T:?}/kv.err" || { echo "$_kt: exited $?"; return 1; }
+		cmp -s "${T:?}/kv.want" "${T:?}/kv.out" || { echo "$_kt: wrong values: $(cat "${T:?}/kv.out")"; return 1; }
+		[ ! -s "${T:?}/kv.err" ] || { echo "$_kt: wrote on the standard error: $(cat "${T:?}/kv.err")"; return 1; }
+	done
+}
+kv_test "$REAL" > "${T:?}/kv.why" || bad "a key read from a long text: $(cat "${T:?}/kv.why")"
 
 # ---- every quake2 case -----------------------------------------------------
 
