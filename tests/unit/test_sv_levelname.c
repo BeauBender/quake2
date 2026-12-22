@@ -104,6 +104,7 @@ sd_path(char *out, size_t n, const char *rel)
 	snprintf(out, n, "%s/%s", FS_Gamedir(), rel);
 }
 
+/* called in a child too, so no T_REQUIRE */
 static void
 sd_write(const char *rel, const char *text)
 {
@@ -113,7 +114,13 @@ sd_write(const char *rel, const char *text)
 	sd_path(path, sizeof(path), rel);
 	FS_CreatePath(path);
 	f = fopen(path, "wb");
-	T_REQUIRE(f != NULL);
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
 	fputs(text, f);
 	fclose(f);
 }
@@ -1114,7 +1121,12 @@ t434_open_files(void)
 	struct stat st;
 	int n = 0;
 
-	T_REQUIRE(d != NULL);
+	T_CHECK(d != NULL);
+
+	if (!d)
+	{
+		return -1;
+	}
 
 	while ((e = readdir(d)) != NULL)
 	{
@@ -1327,7 +1339,13 @@ t434_write_game(const char *filename, qboolean autosave)
 {
 	FILE *f = fopen(filename, "wb");
 
-	T_REQUIRE(f != NULL);
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
 	fprintf(f, "%.*s", (int)maxclients->value, "cccc");
 	fclose(f);
 }
@@ -1336,8 +1354,15 @@ static void
 t434_read_game(const char *filename)
 {
 	struct stat st;
+	const int none = stat(filename, &st);
 
-	T_REQUIRE(stat(filename, &st) == 0);
+	T_CHECK(!none);
+
+	if (none)
+	{
+		return;
+	}
+
 	printf("t434 read %d of %d\n", (int)maxclients->value, (int)st.st_size);
 }
 
