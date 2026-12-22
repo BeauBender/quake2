@@ -472,6 +472,16 @@ void CL_Quit_f (void);
 
 void CL_Init (void);
 
+/* cl_main.c: tells the jobs that run over many frames why they may end:
+   the renderer starts again, or the game ends */
+typedef enum
+{
+	CL_JOBS_VID_RESTART,
+	CL_JOBS_QUIT
+} cl_jobsend_t;
+
+void CL_JobsEnd (cl_jobsend_t why);
+
 /* Pin harness: values latched from the command line by CL_PinsLatch */
 const char *CL_PinsDir(void);
 const char *CL_PinsScenario(void);
