@@ -6,11 +6,12 @@
 # here even when the case's output, and so its pin, happens to match.
 #
 # The build is the Makefile's own: "make ASAN=1 UBSAN=1 test", in a scratch
-# copy of Makefile, third_party/sdl3.make, src/, tests/unit/ and
-# tests/pins/unit/ and tests/baselines/player-only-commands.txt
-# (third_party/SDL3 is linked, not copied; the suite does not build it), so build/, release/ and debug/ of this checkout, and the
-# objects of "make test", are not touched, and no config.mk of the checkout
-# changes the flags. UPDATE_PINS= TEST_ARGS= on the make command line: it
+# copy of Makefile, third_party/sdl3.make and the directories src/,
+# tests/unit/, tests/pins/unit/ and tests/baselines/, each copied whole so
+# that a new file a unit test reads there needs no edit here
+# (third_party/SDL3 is linked, not copied; the suite does not build it). So
+# build/, release/ and debug/ of this checkout, and the objects of "make
+# test", are not touched, and no config.mk of the checkout changes the flags. UPDATE_PINS= TEST_ARGS= on the make command line: it
 # never rewrites a pin and always runs the whole suite. CFLAGS, CC and the
 # sanitizer runtime options from the caller's environment are dropped.
 #
@@ -74,8 +75,21 @@ cp third_party/sdl3.make "${tree:?}/third_party/"
 ln -s "$PWD/third_party/SDL3" "${tree:?}/third_party/SDL3"
 cp -R tests/unit "${tree:?}/tests/"
 cp -R tests/pins/unit "${tree:?}/tests/pins/"
-mkdir -p "${tree:?}/tests/baselines"
-cp tests/baselines/player-only-commands.txt "${tree:?}/tests/baselines/"
+cp -R tests/baselines "${tree:?}/tests/"
+
+# A string in the unit tests that names a file of the checkout which the tree
+# above lacks would fail its test below with no word of why: name it here.
+missing=$(grep -ohE '"[A-Za-z0-9_.][^"]*/[^"]*"' tests/unit/*.c tests/unit/*.h | tr -d '"' |
+	while IFS= read -r p; do
+		if [ "${p#..}" = "$p" ] && [ -e "$p" ] && [ ! -e "${tree:?}/$p" ]; then
+			printf '%s\n' "$p"
+		fi
+	done)
+if [ -n "$missing" ]; then
+	echo "check-unit-sanitizers: tests/unit names paths that are not in this check's scratch tree (copy their directory above):"
+	printf '%s\n' "$missing"
+	exit 1
+fi
 
 jobs=$(sysctl -n hw.ncpu 2> /dev/null || nproc 2> /dev/null || echo 4)
 case $jobs in '' | *[!0-9]*) jobs=4 ;; esac
