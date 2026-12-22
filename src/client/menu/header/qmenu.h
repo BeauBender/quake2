@@ -111,6 +111,8 @@ typedef struct
 	int cursor;
 	int length;
 	int visible_length;
+
+	qboolean by_server; /* whose the text was, for M_FieldToCvar (FIX454) */
 } menufield_s;
 
 typedef struct

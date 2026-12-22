@@ -39,7 +39,19 @@ cvar_t *Cvar_Get(const char *n, const char *v, int f)
 	return &cvar;
 }
 float Cvar_VariableValue(const char *n) { (void)n; return 0; }
-const char *Cvar_VariableString(const char *n) { (void)n; return ""; }
+/* FIX454: every cvar's text and whose it is, and what a menu wrote back of them */
+static const char *cvar_text = "";
+static qboolean cvar_server;
+static char written[1024];
+const char *Cvar_VariableString(const char *n) { (void)n; return cvar_text; }
+qboolean Cvar_ServerWrote(const char *n) { (void)n; return cvar_server; }
+void
+Cvar_SetBack(const char *n, const char *v, qboolean by_server)
+{
+	size_t len = strlen(written);
+
+	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, by_server ? "server" : "player");
+}
 static int unpaused; /* how often the game was let run again */
 cvar_t *Cvar_Set(const char *n, const char *v) { unpaused += !strcmp(n, "paused") && !strcmp(v, "0"); return &cvar; }
 void Cbuf_AddText(const char *t) { snprintf(command, sizeof(command), "%s", t); }
@@ -59,6 +71,8 @@ FS_FOpenFile(const char *n, fileHandle_t *f, qboolean g)
 	*f = fake_present;
 	return 0;
 }
+strlist_t FS_ListFiles2(const char *n, unsigned h, unsigned c) { (void)n; (void)h; (void)c; return (strlist_t){ 0 }; }
+void StrList_Init(strlist_t *l, int n) { (void)n; memset(l, 0, sizeof(*l)); }
 void FS_FCloseFile(fileHandle_t f) { (void)f; }
 int FS_Read(void *b, int n, fileHandle_t f) { (void)f; memcpy(b, fake_comment, n); return n; }
 int Com_ServerState(void) { return 1; }
@@ -714,6 +728,60 @@ test_names_in_commands(void)
 	maplist.num = modnames.num = s_rules_box.curvalue = 0;
 }
 
+/* FIX454: a menu that writes a cvar's text back when it closes or starts says whose it was when the menu opened,
+   whatever has been written into the cvar since: the console can be over the menu, and a server's line can come */
+static void
+test_text_written_back(void)
+{
+	char map[] = "title\nbase1", model[] = "male", img[] = "grunt", want[64], *maps[] = { map };
+	char *models[] = { model }, *imgs[] = { img };
+
+	for (int server = 0; server < 2; server++)
+	{
+		const char *who = server ? "server" : "player";
+
+		cvar_text = "text";
+		cvar_server = server;
+		written[0] = '\0';
+		M_Menu_AddressBook_f();
+		cvar_server = !server;
+		M_ForceMenuOff();
+
+		for (int i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
+		{
+			snprintf(want, sizeof(want), "adr%d=text %s\n", i, who);
+			CHECK(strstr(written, want) != NULL);
+		}
+
+		cvar_server = server;
+		written[0] = '\0';
+		M_Menu_PlayerConfig_f();
+		cvar_server = !server;
+		s_modelname.data = models;
+		s_skinnames[0].data = imgs;
+		s_modelname.num = s_skinnames[0].num = 1;
+		M_ForceMenuOff();
+		s_modelname.num = s_skinnames[0].num = 0;
+		snprintf(want, sizeof(want), "name=text %s\nskin=male/grunt %s\n", who, who);
+		CHECK(!strcmp(written, want));
+
+		cvar_server = server;
+		written[0] = '\0';
+		maplist.data = maps;
+		maplist.num = 1;
+		M_Menu_StartServer_f();
+		cvar_server = !server;
+		StartServerActionFunc(NULL);
+		maplist.num = 0;
+		snprintf(want, sizeof(want), "hostname=text %s\n", who);
+		CHECK(!strcmp(written, want));
+		M_ForceMenuOff();
+	}
+
+	cvar_text = "";
+	cvar_server = false;
+}
+
 int
 main(void)
 {
@@ -744,6 +812,7 @@ main(void)
 	test_upscale_fetch_line();
 	test_init_keeps_preset_save();
 	test_names_in_commands();
+	test_text_written_back();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
