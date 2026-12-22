@@ -1,0 +1,103 @@
+# TASK361: the Mac app asks for the folder with the game data
+
+Card #1472. An app opened with a double click that found no game data ended
+in the renderer with "Couldn't load pics/colormap.pcx". It now says what is
+missing, offers a folder chooser, remembers the choice and goes on.
+
+## What was built
+
+- `FS_InitFilesystem` (`src/common/filesystem.c`, the macOS client only)
+  looks for `pics/colormap.pcx` once the search path is built and before any
+  config runs. A start that finds it is left as it is.
+- `FS_FindGameData`: without the data, the remembered folder is put on the
+  search path as its last directory, when it holds a readable
+  `baseq2/pak0.pak` and the data is found with it. Else it is taken off
+  again. A broken pak in it is skipped with a line, where it ends the engine
+  at any other place.
+- `FS_AskGameData`: the text and the chooser, again for every folder that is
+  refused. The chosen folder is used at once and written to `datadir.path`.
+- `VID_AskDataDir` (`src/client/vid/vid.c`): the alert (Choose Folder...,
+  Quit) and SDL's folder dialog. Declining is `exit(0)`, not `Sys_Quit`,
+  which writes the console history before it was read and so empties it.
+- `Sys_MissingDataMessage` has a macOS text; the iOS, tvOS and visionOS
+  texts are as they were.
+
+SDL's dialog is modal without a window: `[dialog runModal]` at
+`third_party/SDL3/src/dialog/cocoa/SDL_cocoadialog.m:209`, and the callback
+is called at 217 or 224, before the function returns. The alert may be shown
+before `SDL_Init` (`third_party/SDL3/include/SDL3/SDL_messagebox.h:152`), and
+it makes the `NSApplication` the panel needs
+(`third_party/SDL3/src/video/cocoa/SDL_cocoamessagebox.m:76`).
+
+The remembered folder is not used, and no window opens, with `-datadir` or
+`+set basedir` (whatever is there), `-portable` or `+set dedicated 1`. `q2ded`
+has none of this code.
+
+## When the window opens
+
+Only when `[[NSRunningApplication currentApplication] launchDate]` is not nil
+and the start has no arguments. The launch date "is not available for
+applications that were launched without going through `LaunchServices`"
+(AppKit, `NSRunningApplication.h`). A parent process id of 1 is no such
+signal: a script's child whose shell has ended has it too, and has no launch
+date. `open Quake2.app` with no `--args` is a double click for the
+engine, also from a script.
+
+@STARTS@
+
+## The file, and a server
+
+`datadir.path` lies in the home directory, beside the game directories, and
+holds one line. A file that is empty, longer than a path, relative, or holds
+a control character or a second line is ignored as a whole.
+
+The commands that write a file and that a server's line may run, with the
+names they can make:
+
+| command | name |
+|---|---|
+| `condump` | `<game directory>/<name>.txt`, no `..` |
+| `record`, `serverrecord` | `<game directory>/demos/<name>.dm2`, no `..` |
+| `save`, `load` | `server.ssv`, `game.ssv`, `<map>.sv2`, `<map>.sav` in `<game directory>/save/<name>/`, no `..`, no `/` |
+| `rt_preset` | `<game directory>/presets/rt-<name>.cfg` |
+| `screenshot` | `<game directory>/scrnshot/q2_<number>.tga` |
+| `download` and the server's own downloads | `<game directory>/<path>`, through `CL_DownloadFilter` |
+| `game`, `disconnect`, `quit` | `<game directory>/config.cfg`; `quit` also `console_history.txt` in the home directory |
+| `set logfile`, `set log_stats` | `<game directory>/qconsole.log`; `stats.log` in the working directory |
+| `sv writeip` | `<game>/listip.cfg` in the working directory |
+
+`import_md5`, `upscale_textures`, `setenv` and `in_probe script` are refused
+from a server. None of the names is `datadir.path`, and the game directory is
+a directory below the home directory. The two ways left were closed:
+
+- `set game datadir.path` made a directory of that name when no folder was
+  remembered yet, and none could be saved then. `FS_GameDirValid` refuses the
+  name.
+- `game` can name a directory above the file: an app opened with a double
+  click has `/` as its working directory, so `set game Users` and `exec
+  <account>/.yq2/datadir.path` ran the file's text as a command, and an
+  unknown command goes to the server. `FS_FOpenFile` refuses the name in
+  every directory. (Any other text file at a known path can still be named
+  this way.)
+
+The folder is in no cvar. `path` prints it on the player's console, like every
+other directory of the search path.
+
+`FS_BuildGameSpecificSearchPath("")` set the write directory to the first raw
+path, which is the chosen folder here. With a chosen folder it is now the home
+directory. Without one it is as before: the `-datadir` directory.
+
+## Tests
+
+`tests/unit/test_datadir.c`, nine cases, each in a child with its own home
+directory and with the player's answers in place of the window.
+
+## Not proved
+
+- A person's click: the alert's buttons and the panel's Open and Cancel. No
+  agent may click there. The unit tests cover what follows from each answer,
+  and the real starts cover a folder that is remembered already.
+- A folder that macOS guards (Documents, Desktop, Downloads, an external
+  disk): whether the system asks for access again at the next start.
+- A home directory on an HFS+ volume, whose name comparison ignores some
+  invisible characters that the refusal of the name does not know.

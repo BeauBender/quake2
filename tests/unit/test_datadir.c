@@ -201,6 +201,30 @@ dd_run(void (*fn)(void *))
 
 /* ------------------------------------------------------------------ */
 
+#ifdef __APPLE__
+static void
+new_account_child(void *arg)
+{
+	(void)arg;
+	t_write_file("dd/new_account/.keep", "", 0);
+	setenv("HOME", dd_path("dd/new_account"), 1);
+	unsetenv("XDG_DATA_HOME");
+	is_portable = false;
+	sys_sandbox_home = false;
+	Sys_ForgetHomeDir();
+	T_CHECK(Sys_IsDir(Sys_GetHomeDir()));
+	T_CHECK(FS_WriteDataDir("/q2"));
+	T_EQ_STR(dd_remembered(), "/q2\n");
+}
+
+/* A home with nothing in it, as a new account's: the engine makes its
+   directory there, where it ended before it could say a word. */
+TEST(datadir_new_account)
+{
+	dd_run(new_account_child);
+}
+#endif
+
 static void
 file_child(void *arg)
 {

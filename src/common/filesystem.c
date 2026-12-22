@@ -2656,12 +2656,6 @@ FS_AskGameData(fsAskDataDir_t ask)
 	return false;
 }
 
-#ifndef DEDICATED_ONLY
-// src/client/vid/vid.c
-qboolean VID_OpenedByFinder(void);
-qboolean VID_AskDataDir(const char *text, char *dir, size_t len);
-#endif
-
 #endif // FS_CHOSEN_DATADIR
 
 // --------
