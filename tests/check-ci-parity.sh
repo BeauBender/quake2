@@ -914,7 +914,7 @@ parity() {
 		_pf=1
 	fi
 	# scripts/ci-checks.sh reads the names read here
-	if ! _cl=$(sh "$_r/scripts/ci-checks.sh" --list 2>&1); then
+	if ! _cl=$(env -i PATH="$PATH" sh "$_r/scripts/ci-checks.sh" --list 2>&1); then
 		printf '%s\n' "$_cl" | sed "s|^|$me: scripts/ci-checks.sh --list: |"
 		_pf=1
 	elif [ "$_cl" != "$(list_names "$_ci" ci)" ]; then
