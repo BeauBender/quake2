@@ -2738,6 +2738,16 @@ are not cvars. They belong to the Metal renderers.
   buffer; the frame's drawing is then committed on its own, so its time
   leaves out the wait for a drawable. A measuring aid. Read once.
 
+* **MTL_RT_STAGE_FAIL**: Development (FIX379): makes the native Metal
+  renderer refuse the render-stage pass that `r_rt_stage 1` asks for,
+  once its encoder is made (in the lighting resolve, where the shadows and
+  the ambient occlusion have no pass of their own, when it is asked for),
+  so the compute pass draws in its place. `all` for the four effects, or
+  one of `shadows`, `ao`, `sun` and `water`; anything else, and not set,
+  refuses none. With `r_rt_stage 0` it does nothing. Read when the
+  first ray-traced effect goes on after the renderer's start or a
+  `vid_restart`.
+
 * **MTL_RETRO_TIME**: When set (to anything, even empty) before the
   native Metal renderer draws its first Retro frame (`r_presentation
   2`), it prints one line to standard error for each Retro

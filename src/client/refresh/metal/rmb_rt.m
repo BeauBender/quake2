@@ -1610,8 +1610,8 @@ rmb_rt_stage_pass(const rmb_rtstage_t *s, int i, id<MTLCommandBuffer> cmd, unsig
 
 	re = [cmd renderCommandEncoderWithDescriptor:rp];
 
-	if (rmb_rt_stage_fails(s) ||
-		!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))
+	if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1) ||
+		rmb_rt_stage_fails(s))
 	{
 		[re endEncoding];
 		return nil;

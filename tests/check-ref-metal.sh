@@ -2221,7 +2221,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 		# the pass's own arguments: the scene at 2, 3 and the effect's two (passscene), and each effect's pipeline,
 		# samples and that slot (the sun's: sunpipe, sunout1), and the upsample's end sample (rtsup, watup)
 		passscene) w_f=rmb_rt.m
-			w_line='!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))'
+			w_line='if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1) ||'
 			w_from='2, 3, trans_at, trans_at + 1'; w_to='3, 2, trans_at, trans_at + 1' ;;
 		rtspass) w_f=rmb_rtshadow.m
 			w_line='id<MTLRenderCommandEncoder> re = rmb_rt_stage_pass(&stage, 1, cmd, fno, t_out_lo, nil, samples, first,'
@@ -5190,7 +5190,9 @@ seg 24 "; $build"
 #   3. tests/metal/rmb_light_probe.m, on the GPU with no window: the real back ends trace and resolve a sunlit pixel
 #      at r_hdr 0, 1, 0, 1, above 1 and at most 1 in turn, with every light and pipeline of the format in force;
 #      with mutants of each format site, of the live switch and of the limit, which it must fail. It reads the
-#      metallib section (b) built, so it is skipped where the Metal compiler is missing.
+#      metallib section (b) built, so it is skipped where the Metal compiler is missing. FIX379: with MTL_RT_STAGE_FAIL
+#      it also draws the shadows, the AO, the sun and the water behind a refused render-stage pass, equal to the
+#      compute path's view to the byte; one mutant for each effect drops the dispatch that takes the pass's place.
 # The tables' fields are parted by "~": file, function, (the pinned line,) what the mutant takes out, what it puts in.
 hl_build() { # <dir>: 0 when the test builds against the headers and rm_pure.c of <dir>
 	# shellcheck disable=SC2086 # flags is a word list
@@ -5403,7 +5405,7 @@ hlprobe="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
-	echo "check-ref-metal: the light's GPU probe skipped: no ref_metal.metallib (${skip:-the build failed})"
+	echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback (FIX379): no ref_metal.metallib (${skip:-the build failed})"
 else
 	rc=0
 	hl_probe "" "${tmp:?}/rmb_light_probe" || rc=$?
@@ -5415,7 +5417,7 @@ else
 		bad "tests/metal/rmb_light_probe.m failed"
 	elif grep -q '^rmb_light_probe: skipped: ' "${tmp:?}/probe.out"; then
 		[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe found no Metal device with ray tracing"
-		echo "check-ref-metal: the light's GPU probe skipped: no Metal device with ray tracing"
+		echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback for the shadows, the AO, the sun and the water (FIX379): no Metal device with ray tracing"
 	else
 		hlprobe=$(tail -n 1 "${tmp:?}/probe.out" | sed 's/^rmb_light_probe: //')
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
