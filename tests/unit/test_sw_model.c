@@ -502,7 +502,8 @@ TEST(sw_surface_cache_and_loader_bound_a_face_at_272_units)
  * both axes from -size / 2, with a sky's texture of width by height
  * texels. The model is clipped to the world's tree, or lies in one leaf.
  * Every pixel of the view must have the texel that OpenGL gives it: the
- * texture laid out again and again, without light.
+ * texture laid out again and again, without light. An opaque face shows the
+ * second picture of an animated texture, as the entity's frame says.
  */
 static void
 t_draw_model_sky(int texflags, float size, int width, int height, qboolean clipped)
@@ -514,6 +515,8 @@ t_draw_model_sky(int texflags, float size, int width, int height, qboolean clipp
 	/* the view: x from -8 to 24, y from -8 to 24 */
 	static const float planes[4][4] = {{1, 0, 0, -8}, {-1, 0, 0, -24}, {0, 1, 0, -8}, {0, -1, 0, -24}};
 	pixel_t *texels;
+	static image_t first = {.width = 1, .height = 1, .pixels = {t_colormap}};
+	mtexinfo_t second;
 	entity_t ent = {0};
 	model_t model;
 	int i, u, v, wrong = 0;
@@ -551,6 +554,16 @@ t_draw_model_sky(int texflags, float size, int width, int height, qboolean clipp
 	model.firstmodelsurface = 0;
 	model.nummodelsurfaces = 1;
 	model.surfaces[0].flags |= SURF_PLANEBACK; /* it faces the view */
+
+	if (!texflags)
+	{
+		second = model.texinfo[0];
+		model.texinfo[0].image = &first;
+		model.texinfo[0].next = &second;
+		model.texinfo[0].numframes = 2;
+		ent.frame = 1;
+	}
+
 	R_RotateBmodel(&ent);
 
 	if (clipped)
@@ -635,7 +648,7 @@ TEST(sw_draws_the_sky_box_for_a_translucent_sky_face_of_the_world)
 		memset(view_clipplanes, 0, sizeof(view_clipplanes)); /* they cut nothing off */
 		r_alpha_surfaces = NULL;
 		R_RenderFace(&ent, r_worldmodel, &r_worldmodel->surfaces[0], 0, false);
-		T_CHECK(r_alpha_surfaces == NULL);
+		R_DrawAlphaSurfaces(&ent); /* where a translucent one of this size ended the program */
 		T_CHECK(surface_p > &surfaces[2]);
 
 		for (s = &surfaces[2]; s < surface_p; s++)
@@ -643,7 +656,6 @@ TEST(sw_draws_the_sky_box_for_a_translucent_sky_face_of_the_world)
 			T_CHECK(s->flags & SURF_DRAWSKY);
 		}
 
-		r_alpha_surfaces = NULL;
 		t_end_map();
 	}
 }
@@ -677,15 +689,16 @@ TEST(sw_counts_the_edges_of_a_model_face_before_it_copies_them)
 		t_begin_frame();
 		model = *r_worldmodel;
 		model.firstmodelsurface = 0;
-		model.nummodelsurfaces = 1;
+		model.nummodelsurfaces = 2; /* the one with the edges, and one that is drawn whatever comes before it */
 		model.surfedges = surfedges;
 		model.surfaces[0].firstedge = 0;
 		model.surfaces[0].numedges = counts[i];
 		model.surfaces[0].flags |= SURF_PLANEBACK;
+		model.surfaces[1].flags |= SURF_PLANEBACK;
 		t_console_reset();
 		R_RotateBmodel(&ent);
 		R_DrawSolidClippedSubmodelPolygons(&ent, &model, r_worldmodel->nodes);
-		T_EQ_INT(surface_p - &surfaces[2], counts[i] == 1000);
+		T_EQ_INT(surface_p - &surfaces[2], (counts[i] == 1000) ? 2 : 1);
 		T_EQ_INT(strstr(t_console(), "Out of edges for bmodel") != NULL, counts[i] != 1000);
 		t_end_map();
 	}
