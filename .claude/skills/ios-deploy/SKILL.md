@@ -12,9 +12,26 @@ the data in one command", and in the header of the script.
 
 Run it only when the person asks for it. It changes their device.
 
-On a host that other agents use, run it through the bench lock, which the
-script does not take itself: `scripts/bench/bench.sh lock run build --
-scripts/ios-device.sh deploy`, with the options after it.
+## On a host that other agents use
+
+Hold the bench lock for the build only, never for `deploy`: it can wait for a
+person and copies data for minutes. Run these from the top of the checkout, the
+second only after the first succeeded, with the options of `deploy` after it:
+
+```sh
+scripts/bench/bench.sh lock run build -- make -j8 ios IOS_SDK=iphoneos
+scripts/ios-device.sh deploy --skip build
+```
+
+- `make` reads `IOS_BUNDLE_ID` from `config.mk` itself. When the person gives it
+  with `--bundle-id` or in the environment, add `IOS_BUNDLE_ID=` with the same
+  value to the first command too, or the second refuses the app.
+- The second command signs `build/ios-iphoneos/release/Quake2.app`. When
+  `config.mk` or the environment sets `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT`,
+  `make` puts the app elsewhere and an older one there would be signed: pass the
+  new app's path with `--app`.
+- With `--app` or `IOS_APP` given for an app that was built before, skip the
+  first command.
 
 ## First-time setup
 
