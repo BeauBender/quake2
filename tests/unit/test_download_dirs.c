@@ -2096,6 +2096,13 @@ TEST(download_wait_level_commands)
 		f267_end();
 	}
 
+	/* no file is open: the level is asked for at once, as it always was */
+	f267_start();
+	f267_serverdata(NULL);
+	CL_Reconnect_f();
+	T_EQ_STR(f267_requests(), "new|");
+	f267_end();
+
 	/* a precache that will not go on: the player is in the game */
 	f267_start();
 	f267_level("f267/a.wav", "");
