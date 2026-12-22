@@ -662,7 +662,7 @@ Optimize_DemoEnd(void)
 		Opt_Fail("the demo ended with no frame drawn (its map may be missing, or it is not a playable demo)");
 		return;
 	}
-	if (VidRules_Renderer(VidRules_Running(vid_loaded_renderer, Cvar_VariableString("vid_renderer"))) != VIDREF_METAL)
+	if (VidRules_Renderer(VID_RunningRenderer()) != VIDREF_METAL)
 	{
 		Opt_Fail("the renderer changed");
 		return;
@@ -796,7 +796,7 @@ Opt_Run(const char *name)
 		return;
 	}
 	opt_failsave[0] = '\0';
-	if (VidRules_Renderer(VidRules_Running(vid_loaded_renderer, Cvar_VariableString("vid_renderer"))) != VIDREF_METAL)
+	if (VidRules_Renderer(VID_RunningRenderer()) != VIDREF_METAL)
 	{
 		Opt_Refuse(menu, "the optimizer turns the Metal renderer's settings");
 		return;
