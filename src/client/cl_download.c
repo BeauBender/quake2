@@ -510,6 +510,28 @@ CL_DownloadHasExtension(const char *filename, const char *ext)
 }
 
 /*
+ * True if the name's first directory is save/, where the savegames are.
+ * A volume that folds case opens it by any spelling that folds to it, one
+ * with U+017F (LATIN SMALL LETTER LONG S) included, so a first directory
+ * with a byte outside ASCII counts too: no stock directory has one.
+ */
+static qboolean
+CL_DownloadIntoSave(const char *filename)
+{
+	size_t i, len = strcspn(filename, "/");
+
+	for (i = 0; i < len; i++)
+	{
+		if ((unsigned char)filename[i] >= 0x80)
+		{
+			return true;
+		}
+	}
+
+	return (len == 4) && (Q_strncasecmp(filename, "save", 4) == 0);
+}
+
+/*
  * Returns true if a file is filtered and
  * should not be downloaded, false otherwise.
  */
@@ -550,6 +572,14 @@ CL_DownloadFilter(const char *filename)
 	if (!strchr(filename, '/'))
 	{
 		Com_Printf("Refusing to download a file at the top of a game directory: %s\n", filename);
+		return true;
+	}
+
+	/* a file there would be offered as the player's savegame, and a load
+	   sets cvars from it */
+	if (CL_DownloadIntoSave(filename))
+	{
+		Com_Printf("Refusing to download into the savegame directory: %s\n", filename);
 		return true;
 	}
 

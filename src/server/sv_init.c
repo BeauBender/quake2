@@ -397,7 +397,7 @@ SV_ChooseGamemode(void)
 
 		if (Cvar_VariableValue("singleplayer"))
 		{
-			SV_ClearGamemodeCvar("singleplayer", msg, 0);
+			SV_ClearGamemodeCvar("singleplayer", msg, CVAR_LATCH);
 		}
 
 		choice = "deathmatch";
@@ -407,7 +407,7 @@ SV_ChooseGamemode(void)
 	{
 		if (Cvar_VariableValue("singleplayer"))
 		{
-			SV_ClearGamemodeCvar("singleplayer", msg, 0);
+			SV_ClearGamemodeCvar("singleplayer", msg, CVAR_LATCH);
 		}
 
 		choice = "coop";
@@ -587,6 +587,16 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 	{
 		Com_Error(ERR_DROP, "SV_Map: refused level %s: it has a .. component",
 			levelstring);
+	}
+
+	/* what follows a '+' is queued as gamemap "<it>" (nextserver): a
+	   quote would end the name there and a line break the line, and the
+	   rest would run as a command. A ';' inside the quotes does not
+	   split (Cbuf_Execute) (FIX273) */
+	if (strpbrk(levelstring, "\"\n"))
+	{
+		Com_Error(ERR_DROP,
+			"SV_Map: refused a level name with a quote or a line break");
 	}
 
 	/* a demo's text (its svc_stufftext) ends with the demo, as a

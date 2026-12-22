@@ -405,54 +405,71 @@ SV_WriteServerFile(qboolean autosave)
 	Sys_SetWorkDir(workdir);
 }
 
-static void
-SV_ReadServerFile(void)
+/*
+ * Reads one fixed-size field of server.ssv. False if the file ends
+ * before the field does or if no NUL ends the string in it, neither of
+ * which SV_WriteServerFile writes.
+ */
+static qboolean
+SV_ReadServerField(FILE *f, char *field, size_t size)
 {
-	fileHandle_t f;
-	char name[MAX_OSPATH], string[128];
-	char workdir[MAX_OSPATH];
-	char comment[32];
-	char mapcmd[MAX_SAVE_TOKEN_CHARS];
+	return (fread(field, 1, size, f) == size) && memchr(field, 0, size);
+}
 
-	Com_DPrintf("SV_ReadServerFile()\n");
+/*
+ * Reads a slot's server.ssv: mapcmd gets the map command, and the cvars
+ * are kept for SV_StartSavedGame. Nothing is set yet, so a damaged file,
+ * refused here with a line, leaves everything as it was.
+ */
+static qboolean
+SV_ReadServerFile(FILE *f, char *mapcmd, size_t size)
+{
+	char comment[32], cvarname[LATCH_CVAR_SAVELENGTH], string[128];
+	qboolean ok;
+	int c;
 
-	Com_sprintf(name, sizeof(name), "save/current/server.ssv");
-	FS_FOpenFile(name, &f, true);
+	Cvar_SavedDrop(false); /* a load that ended in an error left them */
 
-	if (!f)
-	{
-		Com_Printf("Couldn't read %s\n", name);
-		return;
-	}
-
-	/* read the comment field */
-	FS_Read(comment, sizeof(comment), f);
-
-	/* read the mapcmd */
-	FS_Read(mapcmd, sizeof(mapcmd), f);
+	ok = SV_ReadServerField(f, comment, sizeof(comment)) &&
+		SV_ReadServerField(f, mapcmd, size);
 
 	/* read all CVAR_LATCH cvars
 	   these will be things like
 	   coop, skill, deathmatch, etc */
-	while (1)
+	while (ok && ((c = fgetc(f)) != EOF))
 	{
-		char cvarname[LATCH_CVAR_SAVELENGTH] = {0};
-		if (!FS_FRead(cvarname, 1, sizeof(cvarname), f))
-		{
-			break;
-		}
+		ungetc(c, f);
+		ok = SV_ReadServerField(f, cvarname, sizeof(cvarname)) &&
+			SV_ReadServerField(f, string, sizeof(string));
 
-		FS_Read(string, sizeof(string), f);
-		Com_DPrintf("Set %s = %s\n", cvarname, string);
-		Cvar_ForceSet(cvarname, string);
+		if (ok)
+		{
+			Com_DPrintf("Set %s = %s\n", cvarname, string);
+			Cvar_SavedAdd(cvarname, string);
+		}
 	}
 
-	FS_FCloseFile(f);
+	if (!ok)
+	{
+		Com_Printf("Can't load the savegame: its server.ssv is damaged.\n");
+		Cvar_SavedDrop(false);
+	}
+
+	return ok;
+}
+
+static void
+SV_StartSavedGame(const char *mapcmd)
+{
+	char name[MAX_OSPATH];
+	char workdir[MAX_OSPATH];
+
+	Cvar_SavedApply();
 
 	/* start a new game fresh with new cvars */
 	SV_InitGame();
 
-	strcpy(svs.mapcmd, mapcmd);
+	Q_strlcpy(svs.mapcmd, mapcmd, sizeof(svs.mapcmd));
 
 	/* read game state */
 	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
@@ -473,10 +490,10 @@ SV_ReadServerFile(void)
 void
 SV_Loadgame_f(void)
 {
-	char name[MAX_OSPATH];
+	char name[MAX_OSPATH], mapcmd[MAX_SAVE_TOKEN_CHARS];
 	FILE *f;
 	char *dir;
-	qboolean isautosave;
+	qboolean isautosave, isread;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -517,18 +534,29 @@ SV_Loadgame_f(void)
 		isautosave = false;
 	}
 
+	/* read before the copy, which replaces save/current */
+	isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd));
 	fclose(f);
 
-	if (!SV_CopySaveGame(Cmd_Argv(1), "current"))
+	if (!isread)
 	{
 		return;
 	}
 
-	SV_ReadServerFile();
+	if (!SV_CopySaveGame(Cmd_Argv(1), "current"))
+	{
+		Cvar_SavedDrop(false);
+		return;
+	}
+
+	SV_StartSavedGame(mapcmd);
 
 	/* go to the map */
 	sv.state = ss_dead; /* don't save current level when changing */
 	SV_Map(false, svs.mapcmd, true, isautosave);
+
+	/* the game has registered its cvars: the rest were never latched */
+	Cvar_SavedDrop(true);
 }
 
 void

@@ -344,6 +344,109 @@ Cvar_GetNew(const char *var_name, const char *var_value, int flags)
 	return Cvar_AddToList(var_name, var_value, flags);
 }
 
+/*
+ * The cvars of the savegame being loaded (FIX103, FIX287). A save holds
+ * the CVAR_LATCH cvars, but its file can name any, and it is read before
+ * the game registers its own (skill, maxentities, a mod's). So the file
+ * sets nothing by itself: a value waits here until its cvar is known to
+ * be latched, at once (Cvar_SavedApply) or when the game registers it
+ * (Cvar_Get), and what is left when the load is done was not a latched
+ * cvar's (Cvar_SavedDrop).
+ */
+typedef struct cvar_saved_s
+{
+	struct cvar_saved_s *next;
+	char *name;
+	char *value;
+} cvar_saved_t;
+
+static cvar_saved_t *cvar_saved;
+
+static cvar_t *Cvar_SetVar(cvar_t *var, const char *value, qboolean force);
+
+static cvar_saved_t **
+Cvar_FindSaved(const char *var_name)
+{
+	cvar_saved_t **s;
+
+	for (s = &cvar_saved; *s && strcmp((*s)->name, var_name); s = &(*s)->next)
+	{
+	}
+
+	return s;
+}
+
+static void
+Cvar_FreeSaved(cvar_saved_t **s)
+{
+	cvar_saved_t *gone = *s;
+
+	*s = gone->next;
+	Z_Free(gone->name);
+	Z_Free(gone->value);
+	Z_Free(gone);
+}
+
+/* var is latched: it takes the value the savegame has for it, if any. */
+static void
+Cvar_SavedTake(cvar_t *var)
+{
+	cvar_saved_t **s = Cvar_FindSaved(var->name);
+
+	if (*s)
+	{
+		Cvar_SetVar(var, (*s)->value, true);
+		Cvar_FreeSaved(s);
+	}
+}
+
+void
+Cvar_SavedAdd(const char *var_name, const char *value)
+{
+	cvar_saved_t **s;
+
+	var_name = Cvar_CheckReplacement(var_name, true);
+	s = Cvar_FindSaved(var_name);
+
+	/* the last value of a name counts */
+	if (!*s)
+	{
+		*s = Z_Malloc(sizeof(**s));
+		(*s)->name = CopyString(var_name);
+	}
+
+	(*s)->value = Cvar_CopyString((*s)->value, value);
+}
+
+void
+Cvar_SavedApply(void)
+{
+	cvar_t *var;
+
+	for (var = cvar_vars; var; var = var->next)
+	{
+		if (var->flags & CVAR_LATCH)
+		{
+			Cvar_SavedTake(var);
+		}
+	}
+}
+
+void
+Cvar_SavedDrop(qboolean report)
+{
+	while (cvar_saved)
+	{
+		if (report)
+		{
+			Com_Printf("server.ssv: skipped %s, not a latched cvar.\n",
+					cvar_saved->name);
+		}
+
+		Cvar_FreeSaved(&cvar_saved);
+	}
+}
+
 cvar_t *
 Cvar_Get(const char *var_name, const char *var_value, int flags)
 {
@@ -389,11 +492,18 @@ Cvar_Get(const char *var_name, const char *var_value, int flags)
 	{
 		var->flags |= flags;
 		var->default_string = Cvar_CopyString(var->default_string, var_value);
-
-		return var;
+	}
+	else
+	{
+		var = Cvar_AddToList(var_name, var_value, flags);
 	}
 
-	return Cvar_AddToList(var_name, var_value, flags);
+	if (flags & CVAR_LATCH)
+	{
+		Cvar_SavedTake(var);
+	}
+
+	return var;
 }
 
 /*
@@ -620,22 +730,36 @@ Cvar_ServerWrote(const char *var_name)
 	return Cvar_FindServerMark(Cvar_CheckReplacement(var_name, false)) != NULL;
 }
 
-static cvar_t *
-Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
+/*
+ * True, with a line, if Cvar_SetVar refuses this value whatever force
+ * says. The four-argument set asks it before it adds a flag, so that a
+ * refused set changes neither the value nor the flags (FIX103).
+ */
+static qboolean
+Cvar_RefusedValue(const cvar_t *var, const char *value)
 {
 	if (Cvar_RefusedFromServer(var->name) ||
 		Cvar_RefusedGameValue(var->name, value))
 	{
-		return var;
+		return true;
 	}
 
-	if (var->flags & (CVAR_USERINFO | CVAR_SERVERINFO))
+	if ((var->flags & (CVAR_USERINFO | CVAR_SERVERINFO)) &&
+		!Cvar_InfoValidate(value))
 	{
-		if (!Cvar_InfoValidate(value))
-		{
-			Com_Printf("invalid info cvar value\n");
-			return var;
-		}
+		Com_Printf("invalid info cvar value\n");
+		return true;
+	}
+
+	return false;
+}
+
+static cvar_t *
+Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
+{
+	if (Cvar_RefusedValue(var, value))
+	{
+		return var;
 	}
 
 	// if $game is the default one ("baseq2"), then use "" instead because
@@ -949,6 +1073,33 @@ Cvar_Set_f(void)
 		if (var && (var->flags & CVAR_NOSET))
 		{
 			Com_Printf("%s is write protected.\n", var->name);
+			return;
+		}
+
+		/* the three argument form's check, for the flag asked for */
+		if ((flags & (CVAR_USERINFO | CVAR_SERVERINFO)) &&
+			!Cvar_InfoValidate(Cmd_Argv(2)))
+		{
+			Com_Printf("invalid info cvar value\n");
+			return;
+		}
+
+		/* Cvar_FullSet would replace the flags, CVAR_LATCH with them,
+		   and set the value at once: a latched cvar takes it through
+		   the latch and gains the flag */
+		if (var && (var->flags & CVAR_LATCH))
+		{
+			if (!Cvar_RefusedValue(var, Cmd_Argv(2)))
+			{
+				Cvar_SetVar(var, Cmd_Argv(2), false);
+				var->flags |= flags;
+
+				if (flags & CVAR_USERINFO)
+				{
+					userinfo_modified = true;
+				}
+			}
+
 			return;
 		}
 
@@ -1358,6 +1509,7 @@ Cvar_FreeList(void)
 
 	cvar_vars = NULL;
 	Cvar_FreeServerMarks();
+	Cvar_SavedDrop(false);
 }
 
 void
