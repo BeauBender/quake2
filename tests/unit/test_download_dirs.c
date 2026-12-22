@@ -1475,6 +1475,72 @@ TEST(download_wait_typed)
 	f267_end();
 }
 
+/* Whichever file of a precache is asked for when the player types a download,
+   that file is there at the end of the same precache, and so is each other:
+   all are asked for once, in their order. */
+TEST(download_wait_displaced)
+{
+	static const char *textures[] = {"f267d/a", "f267d/b"};
+	const char typed[] = "f267d/typed.md2";
+	char models[8], name[MAX_OSPATH];
+	t_text_t names = {0};
+	const char *list;
+	int at, n, count;
+
+	t_text_printf(&names, "models/f267d/a.md2\nmodels/f267d/b.md2\n"
+		"sound/f267d/a.wav\nsound/f267d/b.wav\n");
+	f263_sky(&names, "f267d/s");
+	t_text_printf(&names, "textures/f267d/a.wal\ntextures/f267d/b.wal\n");
+
+	for (at = 0, count = 1; at < count; at++)
+	{
+		f267_start();
+		f263_clear(names.data);
+		f263_connect("f267d/s", textures, 2);
+		allow_download_models = Cvar_Get("allow_download_models", "1", 0);
+		Q_strlcpy(models, allow_download_models->string, sizeof(models));
+		Cvar_Set("allow_download_models", "1");
+		strcpy(cl.configstrings[CS_MODELS + 2], "models/f267d/a.md2");
+		strcpy(cl.configstrings[CS_MODELS + 3], "models/f267d/b.md2");
+		strcpy(cl.configstrings[CS_SOUNDS + 1], "f267d/a.wav");
+		strcpy(cl.configstrings[CS_SOUNDS + 2], "f267d/b.wav");
+		f267_precache();
+
+		for (list = names.data, n = 0; *list; n++)
+		{
+			list = f263_next(list, name);
+			T_EQ_STR(f267_requests(), va("download %s|", name));
+
+			if (n == at)
+			{
+				f267_type(typed);
+				T_EQ_STR(f267_requests(), "");
+			}
+
+			f267_answer(100, "abc");
+		}
+
+		T_EQ_STR(f267_requests(), "begin 7|");
+		count = n;
+
+		for (list = names.data; *list; )
+		{
+			list = f263_next(list, name);
+			f263_holds(name, "abc");
+		}
+
+		T_CHECK(!f262_exists(f262_path(typed)));
+		Cvar_Set("allow_download_models", models);
+		remove(f262_path(typed));
+		remove(f262_path("f267d"));
+		f263_clear(names.data);
+		f267_end();
+	}
+
+	T_EQ_INT(count, 18);
+	t_text_free(&names);
+}
+
 /* the client_connect of a new connection, over the loopback */
 static void
 f267_client_connect(void)
@@ -1544,8 +1610,8 @@ TEST(download_wait_disconnect)
 }
 
 /* Row "a reconnect": the same for the svc_reconnect of a server that ends,
-   also with an answer behind it in the same message. The precache that waited ends
-   with its connection: nothing is asked for in its place on the next. */
+   with an answer behind it in the same message, or with a precache that waits:
+   that ends with its connection, and asks for nothing on the next. */
 TEST(download_wait_reconnect)
 {
 	static byte buf[64];
@@ -1557,12 +1623,15 @@ TEST(download_wait_reconnect)
 		files = f267_open_files();
 		f267_type(F267_A);
 		f267_answer(50, "abc");
-		f267_level("f267/b.wav", "");
-		f267_precache();
 		SZ_Init(&net_message, buf, sizeof(buf));
 		MSG_WriteByte(&net_message, svc_reconnect);
 
-		if (late)
+		if (!late)
+		{
+			f267_level("f267/b.wav", "");
+			f267_precache();
+		}
+		else
 		{
 			MSG_WriteByte(&net_message, svc_download);
 			MSG_WriteShort(&net_message, 3);
