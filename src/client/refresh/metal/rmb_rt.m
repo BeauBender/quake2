@@ -165,9 +165,43 @@ static int times_n;
 /*
  * FIX379: the development switch MTL_RT_STAGE_FAIL, read as the scene
  * opens: "all" or one effect's name (rmb_rtstage_t's fx), whose
- * render-stage pass then refuses with its encoder made; empty: none does.
+ * render-stage pass then refuses with its encoder made; NULL: none does.
  */
-static char stage_fail[16];
+static const char *stage_fail;
+
+/* the value is one of the names, with any blanks after it (the console's setenv ends one with a blank) */
+static void
+rmb_rt_stage_fail_read(void)
+{
+	static const char *const names[] = { "all", "shadows", "ao", "sun", "water" };
+	static int told;
+	const char *f = getenv("MTL_RT_STAGE_FAIL");
+	size_t i;
+
+	stage_fail = NULL;
+
+	if (!f || !f[0])
+	{
+		return;
+	}
+
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+	{
+		const size_t n = strlen(names[i]);
+
+		if (!strncmp(f, names[i], n) && !f[n + strspn(f + n, " \t")])
+		{
+			stage_fail = names[i];
+			return;
+		}
+	}
+
+	if (!told)
+	{
+		told = 1;
+		fprintf(stderr, "ref_metal: MTL_RT_STAGE_FAIL takes all, shadows, ao, sun or water; this value refuses nothing\n");
+	}
+}
 
 static size_t
 rmb_rt_align(size_t n)
@@ -241,11 +275,7 @@ rmb_rt_open(char *err, size_t errlen)
 		atomic_store(&slot_done[i], 0);
 	}
 
-	{
-		const char *f = getenv("MTL_RT_STAGE_FAIL");
-
-		snprintf(stage_fail, sizeof(stage_fail), "%s", f ? f : "");
-	}
+	rmb_rt_stage_fail_read();
 
 	last_frame = 0;
 	times_n = 0;
@@ -1567,11 +1597,11 @@ rmb_rt_stage_begin(rmb_rtstage_t *s)
 	return want;
 }
 
-/* 1 when MTL_RT_STAGE_FAIL names the effect; by its start, for the console's setenv ends a value with a blank */
+/* 1 when MTL_RT_STAGE_FAIL names the effect */
 static int
 rmb_rt_stage_fails(const rmb_rtstage_t *s)
 {
-	return stage_fail[0] && (!strncmp(stage_fail, "all", 3) || !strncmp(stage_fail, s->fx, strlen(s->fx)));
+	return stage_fail && (!strcmp(stage_fail, "all") || !strcmp(stage_fail, s->fx));
 }
 
 int

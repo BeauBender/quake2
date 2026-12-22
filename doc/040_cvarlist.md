@@ -2753,11 +2753,14 @@ are not cvars. They belong to the Metal renderers.
   renderer refuse the render-stage pass that `r_rt_stage 1` asks for,
   once its encoder is made (in the lighting resolve, where the shadows and
   the ambient occlusion have no pass of their own, when it is asked for),
-  so the compute pass draws in its place. `all` for the four effects, or
-  one of `shadows`, `ao`, `sun` and `water`; anything else, and not set,
-  refuses none. With `r_rt_stage 0` it does nothing. Read when the
-  first ray-traced effect goes on after the renderer's start or a
-  `vid_restart`.
+  so the compute pass draws in its place. It takes exactly `all` (the
+  four effects), `shadows`, `ao`, `sun` or `water`, with any blanks after
+  it (the console's `setenv` leaves one). Not set, or empty, it refuses
+  none; any other text refuses none too and is told once on standard
+  error. With `r_rt_stage 0` it refuses nothing. Read each time the
+  ray-tracing scene opens: when the first ray-traced effect goes on, and
+  again when one goes on after the last was turned off (`r_rt_stats`
+  alone keeps the scene open too).
 
 * **MTL_RETRO_TIME**: When set (to anything, even empty) before the
   native Metal renderer draws its first Retro frame (`r_presentation

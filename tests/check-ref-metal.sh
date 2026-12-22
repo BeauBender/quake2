@@ -5395,7 +5395,7 @@ EOF
 cat > "${tmp:?}/hl/sites-rs" <<'EOF'
 rmb_rtsun.m~rmb_rtsun_set_stage~rm_hdr_light_format(rmb_hdr_on())~rm_hdr_light_format(0)
 rmb_rt.m~rmb_rt_stage_format~RMB_RT_SET(s->pipe[i], nil);~(void)i;
-rmb_rt.m~rmb_rt_stage_fails~return stage_fail[0] &&~return !s && stage_fail[0] &&
+rmb_rt.m~rmb_rt_stage_fails~return stage_fail &&~return !s && stage_fail &&
 rmb_rtshadow.m~rmb_rts_trace~if (timed)~if (asked) { return 0; } if (timed)
 rmb_rtao.m~rmb_rtao_trace~if (timed)~if (asked) { return nil; } if (timed)
 rmb_rtsun.m~rmb_rtsun_trace~if (timed)~if (asked) { return nil; } if (timed)
@@ -5427,6 +5427,7 @@ else
 			echo "check-ref-metal: the light's GPU probe's render stage skipped, with its fallback for the shadows, the AO, the sun and the water (FIX379): no ray tracing from a render stage"
 		else
 			[ "$(grep -c '^rmb_light_probe: fallback, ' "${tmp:?}/probe.out")" = 8 ] || bad "the light's GPU probe neither drew the render stage's 8 fallback cases nor said it skipped them (FIX379)"
+			[ "$(grep -c '^ref_metal: MTL_RT_STAGE_FAIL takes all, shadows, ao, sun or water; ' "${tmp:?}/probe.out")" = 1 ] || bad "the light's GPU probe's odd values of MTL_RT_STAGE_FAIL were not told of exactly once (FIX379)"
 			cat "${tmp:?}/hl/sites-rs" >> "${tmp:?}/hl/sites"
 		fi
 		hl_rows=0 hl_gmut=0
