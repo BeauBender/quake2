@@ -101,15 +101,16 @@ machine and no step):
 | 51124942905 | `fast` | 26.3 | 17:38:59 | none | 18:02:39 cancelled |
 | 51124942905 | `ios` | 26.3 | 17:38:59 | none | 18:07:05 cancelled |
 | 51124942905 | `fast2` | 26.3 | 17:38:59 | none | 18:18:02 cancelled |
+| 51124942905, attempt 2 | `ios` | 26.3 | 18:44:58 | 18:57:53 | 19:11:09 [passed](https://github.com/BeauBender/quake2/actions/runs/51124942905/job/157932305245), with its mutants |
 
-So `macos-15` was short of machines too. Three of its jobs got one in hours when `fast2` got none on `macos-latest`;
-four did not. These are too few jobs for a rate, and they do not show that one image is less busy than the other.
+So `macos-15` was short of machines too: four of these eight jobs got none. The other four got one in hours when `fast2`
+got none on `macos-latest`. These are too few jobs for a rate, and they do not show that one image is less busy than the other.
 
 ## What is not shown
 
-- **Open: `fast`, `fast2` and `ios` have not been shown to pass on `macos-15` with Xcode 26.3.** None of the three got a
-  machine there. The first re-run that gets one shows it. If one of them fails there for the image's sake, attempt 3
-  asks `macos-latest` again, and that job goes back to `macos-latest` alone, with the reason here.
+- **Open: `fast` and `fast2` have not been shown to pass on `macos-15` with Xcode 26.3.** The first re-run that gets a
+  machine shows it; read its log for the texts of "An even attempt proves less". If one of them fails there for the
+  image's sake, attempt 3 asks `macos-latest` again, and that job goes back to `macos-latest` alone, with the reason here.
 - That a re-run finds a machine. Both images can be short at once, as they were on 2026-12-22, and an idle image today
   says nothing about tomorrow.
 - A re-run of `macos.yml` itself on `macos-15`: the probes were a workflow of their own, with `DEVELOPER_DIR` set for
@@ -119,7 +120,7 @@ four did not. These are too few jobs for a rate, and they do not show that one i
 ## Tests
 
 `tests/check-ci-map.sh` holds the `runs-on:` line and the place of the step `Xcode` in every macOS job, and runs the
-script on stub tools: the named Xcode there and missing on macOS 15, another macOS, and an `xcrun` that fails. Its mutants: the second image
-switched off and the step missing, each in each job; the images swapped; a third image; a larger runner; the step after
-the build; the step with an `if:`; and five of the script. `tests/check-ci-parity.sh` holds the `runs-on:` line of the
-two jobs that run the checks, with a mutant for each.
+script on stub tools: the named Xcode there and missing on macOS 15, another macOS, and an `xcrun` that fails. Its
+mutants: the second image switched off and the step missing, each in each job; the images swapped; a third image; a
+larger runner; the step after the build; the step with an `if:`; and five of the script. `tests/check-ci-parity.sh`
+holds the `runs-on:` line of the two jobs that run the checks, with a mutant for each.
