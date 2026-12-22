@@ -1211,6 +1211,7 @@ TEST(sv_module_text_counts_as_a_servers)
  * in each of the ways below. The files hold a text that no command writes.
  */
 extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
+void CL_CheckForResend(void);  /* src/client/cl_network.c */
 
 static const char *const t455_files[] = {
 	"save/current/server.ssv", "save/current/game.ssv",
@@ -1471,6 +1472,21 @@ static const char *const t455_cmds[] = {
 
 #define T455_CMDS ((int)(sizeof(t455_cmds) / sizeof(t455_cmds[0])))
 
+static int t455_who;  /* whose line the last t455who was in, or -1 */
+
+static void
+T_455Who_f(void)
+{
+	t455_who = Cbuf_ExecutingServerText();
+}
+
+/* What SV_InitGame does first in the client program, and not in this one. */
+static void
+T_455Drop_f(void)
+{
+	CL_Drop();
+}
+
 static void
 t455_start(void)
 {
@@ -1479,6 +1495,8 @@ t455_start(void)
 	stub_client_cmds();
 	RTPreset_Init();
 	Cmd_AddCommand("bind", T_455Bind_f);
+	Cmd_AddCommand("t455who", T_455Who_f);
+	Cmd_AddCommand("t455drop", T_455Drop_f);
 	/* the client program: only it keeps an autosave */
 	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
 	Cvar_ForceSet("deathmatch", "0");
@@ -1906,6 +1924,138 @@ TEST(sv_text_says_which_server_wrote_it)
 	char out[16384];
 
 	t273_run(t455_owner_child, NULL, out, sizeof(out));
+}
+
+/* One message of the server that the client is connected to: the connect
+   message, a frame, and text. */
+static void
+t455_message(const char *dir, const char *text)
+{
+	static byte buf[2048];
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteByte(&net_message, svc_serverdata);
+	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+	MSG_WriteLong(&net_message, 1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteString(&net_message, dir);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteString(&net_message, "level");
+	MSG_WriteByte(&net_message, svc_frame);
+	MSG_WriteLong(&net_message, 1);
+	MSG_WriteLong(&net_message, -1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteByte(&net_message, svc_playerinfo);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteLong(&net_message, 0);
+	MSG_WriteByte(&net_message, svc_packetentities);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteByte(&net_message, svc_stufftext);
+	MSG_WriteString(&net_message, text);
+	MSG_BeginReading(&net_message);
+	t455_who = -1;
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		CL_ParseServerMessage();
+	}
+
+	t_rearm_abortframe();
+	t455_frame();
+}
+
+/* The level that the player started is up, and no other. */
+static void
+t455_plays(int line, const char *level)
+{
+	if (strcmp(sv.name, level) || !SV_RunsGame())
+	{
+		t_fail(__FILE__, line, "level \"%s\", state %d, want %s", sv.name,
+			Com_ServerState(), level);
+	}
+}
+
+/* The player's own line runs while a message of a server on another computer
+   is read, from the buffer or from a config file of the directory that the
+   message names, and starts a game here. */
+static void
+t455_mid_server_child(void *arg)
+{
+	static const char start[] = "t455drop\nmap t272ok\n";
+	int i;
+
+	t455_start();
+	t_write_file("data/t455srv/autoexec.cfg", start, strlen(start));
+
+	for (i = 0; i < 2; i++)
+	{
+		t455_state(T455_NONE);
+		Q_strlcpy(cls.servername, "192.0.2.1", sizeof(cls.servername));
+
+		if (i == 0)
+		{
+			Cbuf_AddText(start);
+		}
+
+		t455_message(i ? "t455srv" : "", "t455who\ngamemap t455c.pcx\n");
+		t455_plays(__LINE__, "t272ok");
+		T_EQ_INT(t455_who, -1);
+
+		/* CL_ReadPackets drops what still comes in, and the client
+		   joins the game here */
+		T_EQ_INT(cls.state, ca_disconnected);
+		CL_CheckForResend();
+		T_EQ_INT(cls.state, ca_connecting);
+		T_EQ_STR(cls.servername, "localhost");
+	}
+
+	/* a game here, and a client that went back to that server: where the
+	   message comes from says whose it is */
+	t455_state(T455_NONE);
+	Q_strlcpy(cls.servername, "192.0.2.1", sizeof(cls.servername));
+	t455_player("t455drop\nmap t455c.pcx\nreconnect\n");
+	T_EQ_INT(cls.state, ca_connecting);
+	T_EQ_STR(cls.servername, "192.0.2.1");
+	cls.state = ca_connected;
+	t455_sent("t455who\ngamemap t272ok\n");
+	t455_frame();
+	T_EQ_INT(t455_who, TEXT_SERVER);
+	t455_plays(__LINE__, "t455c.pcx");
+	printf("t273 end\n");
+}
+
+TEST(sv_server_message_keeps_its_owner_when_a_game_starts)
+{
+	char out[16384];
+
+	t272_write_map("maps/t272ok.bsp");
+	t273_run(t455_mid_server_child, NULL, out, sizeof(out));
+}
+
+/* The same in a message of a demo. No connection ends there, so the rest of
+   the message is read, as the demo's. The next one is the game's. */
+static void
+t455_mid_demo_child(void *arg)
+{
+	t455_start();
+	t455_state(T455_DEMO);
+	Cbuf_AddText("gamemap t272ok\n");
+	t455_message("", "t455who\ngamemap t455c.pcx\n");
+	T_EQ_INT(t455_who, TEXT_SERVER);
+	t455_plays(__LINE__, "t272ok");
+	t455_sent("t455who\n");
+	t455_frame();
+	T_EQ_INT(t455_who, TEXT_GAME);
+	printf("t273 end\n");
+}
+
+TEST(sv_demo_message_keeps_its_owner_when_a_game_starts)
+{
+	char out[16384];
+
+	t272_write_map("maps/t272ok.bsp");
+	t273_run(t455_mid_demo_child, NULL, out, sizeof(out));
 }
 
 /* The player leaves a demo for a level: the client, which reads what comes

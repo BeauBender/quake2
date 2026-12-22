@@ -1410,6 +1410,13 @@ CL_ParseStartSoundPacket(void)
 void
 CL_ParseServerMessage(void)
 {
+	/* whose text the message holds: the game's that runs here, or another
+	   server's. Asked once, since svc_serverdata can run a line of the
+	   player's that starts a game, and of the address too, since a client
+	   can be connected elsewhere while a game runs here (FIX455) */
+	const qboolean here = SV_RunsGame() &&
+		NET_IsLocalAddress(cls.netchan.remote_address);
+	const qboolean up = (cls.state >= ca_connected);
 	int cmd;
 	char *s;
 	int i;
@@ -1510,10 +1517,7 @@ CL_ParseServerMessage(void)
 					break;
 				}
 
-				/* while a game runs here, the client is connected
-				   to it: a game that starts here ends any other
-				   connection, and connect ends the game (FIX455) */
-				if (SV_RunsGame())
+				if (here)
 				{
 					Cbuf_AddGameText(s);
 				}
@@ -1526,7 +1530,21 @@ CL_ParseServerMessage(void)
 
 			case svc_serverdata:
 				Cbuf_Execute();  /* make sure any stuffed commands are done */
-				CL_ParseServerData();
+
+				if (!up || (cls.state >= ca_connected))
+				{
+					CL_ParseServerData();
+				}
+
+				/* a line in the buffer, or in a config file of the
+				   new game directory, ended this connection, as the
+				   start of a game does: so does the message, or it
+				   would bring the connection back (FIX455) */
+				if (cls.state < ca_connected)
+				{
+					return;
+				}
+
 				break;
 
 			case svc_configstring:
