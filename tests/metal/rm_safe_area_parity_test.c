@@ -86,7 +86,10 @@ static const win_t wins[] = {
 	{ "empty safe rectangle", 1024, 768, 1.0f, 1, 0, 0, 0, 0, 1024, 768 },
 	/* SDL gave no rectangle: the same, and a frame that lags */
 	{ "no safe rectangle", 2000, 1000, 2.0f, 0, 0, 0, 0, 0, 1800, 1000 },
-	{ "no safe rectangle, small frame", 1024, 768, 1.0f, 0, 0, 0, 0, 0, 640, 480 }
+	{ "no safe rectangle, small frame", 1024, 768, 1.0f, 0, 0, 0, 0, 0, 640, 480 },
+	/* FIX399: a height that is no whole number of points, none and empty */
+	{ "probe: ph != h*density", 1000, 701, 2.5f, 0, 0, 0, 0, 0, 700, 500 },
+	{ "probe: ph != h*density, empty rectangle", 1000, 701, 2.5f, 1, 0, 0, 0, 0, 700, 500 }
 };
 
 static const float zones[][4] = {
