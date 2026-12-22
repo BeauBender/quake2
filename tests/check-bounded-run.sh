@@ -29,7 +29,7 @@
 #   mutants each one literal change to a copy of scripts/ must be refused,
 #           in its own file and for its own rule.
 #   pyprobe the same for the Python helper, scripts/lib/bounded.py (a wrapper
-#           of the supervisor, TASK225), and nine mutants of it, each
+#           of the supervisor, TASK225), and ten mutants of it, each
 #           failing its own case (part 4 below).
 #   probe   the disposition probe, the behavioural proof: each caller runs
 #           a stand-in (a child that starts a grandchild; both live while a
