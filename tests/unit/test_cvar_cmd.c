@@ -179,12 +179,13 @@ TEST(cvar_set_flag_keeps_latch)
 /* The four-argument "set" makes the three-argument form's info check
    (FIX103), and a refused value changes neither the value nor the flags,
    latched or not. Mutants: the check on the u and s flags removed (the
-   plain cvar); the Cvar_RefusedValue call removed (the latched one's
-   flags). */
+   plain cvar); the cvar's own flags left out of it (the info cvar); the
+   Cvar_RefusedValue call removed (the latched one's flags). */
 TEST(cvar_set_flag_checks_info_value)
 {
 	static const char *const bad[] = {"a\\b", "a;b"};
 	cvar_t *plain = Cvar_Get("t_setinfo", "ok", CVAR_ARCHIVE);
+	cvar_t *info = Cvar_Get("t_setinfop", "ok", CVAR_SERVERINFO);
 	cvar_t *lat = Cvar_Get("t_setinfol", "ok", CVAR_LATCH | CVAR_SERVERINFO);
 	int i;
 
@@ -198,6 +199,10 @@ TEST(cvar_set_flag_checks_info_value)
 		T_EQ_INT(plain->flags, CVAR_ARCHIVE);
 
 		/* "a" asks for no info flag, but the cvar has one */
+		run(va("set t_setinfop \"%s\" a\n", bad[i]));
+		T_CONSOLE_HAS("invalid info cvar value");
+		T_EQ_STR(info->string, "ok");
+		T_EQ_INT(info->flags, CVAR_SERVERINFO);
 		run(va("set t_setinfol \"%s\" a\n", bad[i]));
 		T_CONSOLE_HAS("invalid info cvar value");
 		T_EQ_STR(lat->string, "ok");
@@ -209,6 +214,7 @@ TEST(cvar_set_flag_checks_info_value)
 	T_CHECK(plain->flags & CVAR_USERINFO);
 
 	plain->flags = 0;
+	info->flags = 0;
 	lat->flags = CVAR_LATCH;
 }
 

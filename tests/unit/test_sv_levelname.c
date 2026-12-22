@@ -38,6 +38,8 @@
 #include "test.h"
 #include "../../src/server/header/server.h"
 
+void CL_Disconnect_f(void);  /* cl_network.c */
+
 /* A game module that spawns nothing and saves nothing. */
 static void
 sd_spawn(const char *mapname, char *entities, const char *spawnpoint)
@@ -572,6 +574,7 @@ static void
 t273_spawn(const char *mapname, char *entities, const char *spawnpoint)
 {
 	Cvar_Get("t273spawn", "1", CVAR_LATCH);
+	printf("t273 spawn %s at \"%s\"\n", mapname, spawnpoint);
 }
 
 /* A server on a level, with that game and a live player. */
@@ -786,6 +789,37 @@ TEST(sv_chain_queues_only_the_next_map)
 	}
 }
 
+static void
+t273_goes_on_child(void *arg)
+{
+	t273_server();
+	t272_exec(va("gamemap %s", (const char *)arg));
+	T_EQ_INT(Com_ServerState(), ss_cinematic);
+	SV_Nextserver();
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	T_EQ_INT(Com_ServerState(), ss_pic);
+	printf("t273 end\n");
+}
+
+/* At the end of the cinematic a valid chain goes on to its next map, at
+   the spawnpoint it names, with the end-of-unit `*` on either part.
+   Green before, by design. Mutant: SV_Map stores no next map. */
+TEST(sv_chain_goes_on_to_the_next_map)
+{
+	char out[16384];
+
+	t273_run(t273_goes_on_child, "*t273a.cin+t273b.pcx$spot", out, sizeof(out));
+	T273_HAS("t273 spawn t273b.pcx at \"spot\"");
+	t273_run(t273_goes_on_child, "t273a.cin+*t273b.pcx", out, sizeof(out));
+	T273_HAS("t273 spawn t273b.pcx at \"\"");
+}
+
 /* What a crafted server.ssv names besides latched cvars: a registered
    cvar without CVAR_LATCH, one the game registers so later, `nextdemo`,
    which SV_Map would queue as the player's text, and a latched info
@@ -817,44 +851,67 @@ TEST(sv_load_sets_only_latched_cvars)
 	T273_HAS("t273 t273mark \"\"");
 	T273_HAS("t273 t273info \"def\"");
 	T273_HAS("t273 t273late \"7\"");
-	T273_HAS("server.ssv: skipped t273secret, not a latched cvar.");
-	T273_HAS("server.ssv: skipped t273plain, not a latched cvar.");
-	T273_HAS("server.ssv: skipped nextdemo, not a latched cvar.");
-	T273_LACKS("skipped t273late");
+	T273_HAS("server.ssv: t273secret is not set: no latched cvar");
+	T273_HAS("server.ssv: t273plain is not set: no latched cvar");
+	T273_HAS("server.ssv: nextdemo is not set: no latched cvar");
+	T273_LACKS("server.ssv: t273late");
 }
 
-/* A load that SV_Map refuses, then arg, which brings up a level. */
+/* `load` of a save with a value for t273client, which this game never
+   registers; then arg; then its registration as a latched cvar, as a
+   mod's ClientBegin makes it on a fresh engine. */
 static void
-t273_refused_child(void *arg)
+t273_wait_child(void *arg)
 {
 	t273_server();
-	t272_exec("load t273ref");
+
+	if (!Cmd_Exists("disconnect"))
+	{
+		Cmd_AddCommand("disconnect", CL_Disconnect_f);
+	}
+
+	t272_exec("load t273wait");
 	t272_exec(arg);
-	printf("t273 state %d\n", (int)Com_ServerState());
-	t273_print("t273spawn");
+	Cvar_Get("t273client", "1", CVAR_LATCH);
+	t273_print("t273client");
 	printf("t273 end\n");
 }
 
-/* A value of a refused load, whose cvar the game registers in the map's
-   spawn, does not wait for the next game, new or loaded. Red before: 5,
-   both times. Mutants: the drop removed from SV_Map (map); from
-   SV_ReadServerFile (load). */
-TEST(sv_load_refused_leaves_no_value)
+/* A value whose cvar is not registered when the load returns waits as
+   long as the loaded game runs, over a level change and a refused load
+   of another save too, and no longer: the next game, however it comes
+   up, does not get it. Red before: 1 in the first two rows. Mutants: the
+   values dropped at the end of SV_Loadgame_f, or by the refused load
+   (first two rows); the drop removed from SV_Map ("map"), from
+   SV_Loadgame_f ("load t273ok"), from SV_Shutdown (the last three). */
+TEST(sv_load_value_waits_for_its_game_only)
 {
-	static const char *const recs[] = {"t273spawn", "5"};
-	static const char *const next[] = {"map t273b.pcx", "load t273ok"};
-	char out[16384];
-	int i;
-
-	t273_write_ssv("t273ref", "../t273", recs, 2, 0);
-	t273_write_ssv("t273ok", "t273b.pcx", NULL, 0, 0);
-
-	for (i = 0; i < 2; i++)
+	static const char *const recs[] = {"t273client", "5"};
+	static const struct
 	{
-		t273_run(t273_refused_child, (void *)next[i], out, sizeof(out));
-		T273_HAS("it has a .. component");
-		T273_HAS(va("t273 state %d\n", (int)ss_pic));
-		T273_HAS("t273 t273spawn \"1\"");
+		const char *cmd, *value;
+	} next[] = {
+		{"gamemap t273c.pcx", "5"},
+		{"load t273cut", "5"},
+		{"map t273b.pcx", "1"},
+		{"load t273ok", "1"},
+		{"load t273ref", "1"},  /* SV_Map refuses it */
+		{"killserver", "1"},
+		{"disconnect", "1"},
+	};
+	char out[16384];
+	size_t i;
+
+	t273_write_ssv("t273wait", "t273b.pcx", recs, 2, 0);
+	t273_write_ssv("t273cut", "t273b.pcx", recs, 2, 1);
+	t273_write_ssv("t273ok", "t273b.pcx", NULL, 0, 0);
+	t273_write_ssv("t273ref", "../t273", recs, 2, 0);
+
+	for (i = 0; i < sizeof(next) / sizeof(next[0]); i++)
+	{
+		t273_run(t273_wait_child, (void *)next[i].cmd, out, sizeof(out));
+		T273_HAS("server.ssv: t273client is not set: no latched cvar has that name yet.");
+		T273_HAS(va("t273 t273client \"%s\"", next[i].value));
 	}
 }
 
@@ -895,10 +952,12 @@ t273_genuine_child(void *arg)
 	Cvar_ForceSet("coop", "0");
 	t273_init();
 	Cvar_Get("t273spawn", "1", CVAR_LATCH);
+	Cvar_Get("t273client", "1", CVAR_LATCH);
 	Cvar_ForceSet("skill", "3");
 	Cvar_ForceSet("t273late", longval);
 	Cvar_ForceSet("t273info", "");
 	Cvar_ForceSet("t273spawn", "5");
+	Cvar_ForceSet("t273client", "6");
 	Q_strlcpy(svs.mapcmd, "*t273b.pcx$spot", sizeof(svs.mapcmd));
 	sd_write("save/current/t273mine.sav", "level\n");
 	t272_exec("save t273rt");
@@ -907,6 +966,7 @@ t273_genuine_child(void *arg)
 	Cvar_ForceSet("t273late", "x");
 	Cvar_ForceSet("t273info", "y");
 	Cvar_ForceSet("t273spawn", "0");
+	Cvar_ForceSet("t273client", "0");
 
 	if (!strcmp(how, "fresh") || !strcmp(how, "config"))
 	{
@@ -914,6 +974,7 @@ t273_genuine_child(void *arg)
 		t273_forget("t273late");
 		t273_forget("t273info");
 		t273_forget("t273spawn");
+		t273_forget("t273client");
 	}
 
 	if (!strcmp(how, "config"))
@@ -938,21 +999,23 @@ t273_genuine_child(void *arg)
 	t273_print("skill");
 	t273_print("t273info");
 	t273_print("t273spawn");
+	Cvar_Get("t273client", "1", CVAR_LATCH);  /* a mod's ClientBegin */
+	t273_print("t273client");
 	printf("t273 end\n");
 }
 
 /* Every latched value comes back, the game's own and the longest the
    writer writes included. Mutants: Cvar_Get does not take the value
    ("fresh", "config"); Cvar_SavedApply does not ("same"); the values
-   dropped before SV_Map (t273spawn); SV_ChooseGamemode takes
-   CVAR_LATCH off singleplayer ("coop", "deathmatch": the load starts a
-   deathmatch).
+   dropped before SV_Map (t273spawn) or after it (t273client);
+   SV_ChooseGamemode takes CVAR_LATCH off singleplayer ("coop",
+   "deathmatch": the load starts a deathmatch).
    Green before the change, by design. */
 TEST(sv_load_genuine_save_restores_latched)
 {
 	static const char *const how[] = {"same", "fresh", "config", "coop",
 		"deathmatch"};
-	char out[16384];
+	char out[16384], *line;
 	int i;
 
 	for (i = 0; i < 5; i++)
@@ -962,6 +1025,12 @@ TEST(sv_load_genuine_save_restores_latched)
 		T273_HAS("t273 skill \"3\"");
 		T273_HAS("t273 t273info \"\"");
 		T273_HAS("t273 t273spawn \"5\"");
-		T273_LACKS("server.ssv: skipped");
+		T273_HAS("t273 t273client \"6\"");
+
+		/* a line for a value that waits, once, and for no other */
+		line = strstr(out, "server.ssv: ");
+		T_EQ_INT(line != NULL, (i == 1) || (i == 2));
+		T_CHECK(!line || (!strncmp(line + 12, "t273client ", 11) &&
+			!strstr(line + 12, "server.ssv: ")));
 	}
 }
