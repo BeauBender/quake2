@@ -526,7 +526,9 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   `dead-records-reread`, `dead-records-untold-pidcount`, `dead-records-untold-group`,
   `dead-records-unknown-line`, `dead-records-start-unknown`). And [FIX493](FIX493.md)'s:
   the case `t_lock_hold_ends` with its helpers `hold_ends`, `hold_mine`, `hold_where`,
-  `hold_look` and `old_hold`, and its mutants `hold-one-look` and `hold-same-text`.
+  `hold_look` and `old_hold`, and its mutants `hold-one-look` and `hold-same-text`. And
+  [FIX301](FIX301.md)'s mutant `bridge-any-token`, with the last part of `t_lock_tokens`
+  (the older tree's holder) that catches it.
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line
@@ -740,6 +742,7 @@ Every place in `scripts/bench/` and in the scripts that call `bench.sh` that rea
 | Call site | Means | Decision |
 |---|---|---|
 | `bench_lock_covers` (`need_lock`'s probe) | the caller holds a lock that holds `<needs>` | the predicate; an older hold returns 0 without the grant, a grant hold asks the grant (changed, B1) |
+| `bench_lock_covers` when the grant was killed and its lock shell lives (FIX301) | the hold's `h.<token>` file is left, unlocked | the first probe asks the grant, which removes the file, and returns 1 (`need_lock`'s `lock run` then passes straight through, taking no grant); after it the older arm returns 0, since `<state>/lock` still names the token and a live holder; exclusion holds through that directory (an outsider waits); when another call has asked the grant since the kill, that grant removed the file, so the first probe returns 0 too; once the file is gone, this tree's own lock shell is taken for an older tree's: with no older tree running, `<state>/bridge.log` gets `met an older tree's holder` lines, and the outsider is told that the holder is in an older tree's lock directory |
 | `bench_lock_record`, its branch after `BENCH_LOCK_OWNED` | the caller holds a lock its records can keep | the predicate (changed, I1) |
 | `bench_lock_record`, `[ -n "${BENCH_LOCK_TOKEN:-}" ] \|\| return 0` | a token to resolve the state directory for | kept: no token, no lock, nothing to record |
 | `bench_lock_record`, `BENCH_LOCK_OWNED = 1` | this process is the lock shell | kept: its own hold, `BENCH_LOCK_MINE` |
