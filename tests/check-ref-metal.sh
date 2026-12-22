@@ -2616,12 +2616,12 @@ seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity m
 # of a mode dropped from the renderer's rm_pres_decide, then from the menu's PresInForce.
 # TASK241: the rules that grey the tuning rows, the scaler and the sliders, and the status text, read the table too.
 # Three tuning rows added to RT-primary's table (pptune) in the renderer's file alone (trow), then in the menu's alone
-# (mtrow), are refused. With those rows, the sun off under Enhanced and no scaler row under Retro (ppedit) in both files
-# the test must pass (follow): the menu follows the table with no change of its own. Over the same edited table the
-# menu's rules by hand, each of which passes with the tree's, are refused: a tuning rule that does not look for the
-# row's own cvar (mown), Retro's scaler (mscaler), Retro's and Ray traced's sliders (mslider) and Enhanced's switches in
-# the status text (mstatus) as they were before. With the tree's table: the tuning rule without the effect's switch
-# (meffect), without the accumulation's four (maccum), without the scale's scaler (mscale)
+# (mtrow), are refused. With those rows, and the sun and the scaler off under Enhanced (ppedit), in both files the test
+# must pass (follow): the menu follows the table with no change of its own. Over the same edited table the menu's rules
+# by hand, each of which passes with the tree's, are refused: a tuning rule that does not look for the row's own cvar
+# (mown), a scaler rule that does not look for its row (mscaler), Retro's and Ray traced's sliders (mslider) and
+# Enhanced's switches in the status text (mstatus) as they were before. With the tree's table: the tuning rule without
+# the effect's switch (meffect), without the accumulation's four (maccum), without the scale's scaler (mscale)
 ppbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$4" "$3" "$1/rm_rtgate.c" \
@@ -2632,7 +2632,7 @@ pp_mutants=0
 pp_follow=0
 pptab=$rm_dir/common/rm_pres_table.h
 pptune='s/{ "r_rt_direct", 1\.0f },/{ "r_rt_direct", 1.0f }, { "r_rt_flatlight", 0.5f }, { "r_rt_temporal", 0.5f }, { "r_metalfx_scale", 0.5f },/'
-ppedit='s/{ "r_rt_sun", 1\.0f },/{ "r_rt_sun", 0.0f },/;s/{ "r_metalfx", 0\.0f },//'
+ppedit='s/{ "r_rt_sun", 1\.0f },/{ "r_rt_sun", 0.0f }, { "r_metalfx", 0.0f },/'
 if ! ppbuild "$rm_dir" src/client/menu/vidrules.c tests/metal/rm_pres_parity_test.c "${tmp:?}/rm_pres_parity_test" \
 	> "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -2665,7 +2665,7 @@ if [ -n "$pp" ]; then
 				[ "$ppm" = mtrow ] && into=vidrules.c
 				sed "$pptune" "$hdr" > "${tmp:?}/ppm/hdr.h" ;;
 			mown) rule='s/if (PresRow(c->cvar, renderer, available, presentation, NULL))/if (0)/' ;;
-			mscaler) rule='s/else if (PresRow("r_metalfx", renderer, available, presentation, &row))/else if ((row = 0.0f, RTRetroInForce(renderer, presentation)))/' ;;
+			mscaler) rule='s/else if (PresRow("r_metalfx", renderer, available, presentation, &row))/else if ((row = 0.0f, 0))/' ;;
 			mslider) rule='s/(c && PresReadsOff(c->effect, renderer, available, presentation))/(c \&\& (c->effect >= 0) \&\& !on \&\& (RTRetroInForce(renderer, presentation) || RTPrimaryInForce(renderer, available, presentation)))/' ;;
 			mstatus) rule='/^VidRules_RTStatus(/,/^}/s/if (v != 0.0f)/if ((v != 0.0f) || (pres == VIDPRES_ENHANCED))/' ;;
 			meffect) rule='s/^	return PresReadsOff(c->effect, renderer, available, presentation);/	return 0;/' ;;

@@ -898,7 +898,13 @@ MetalFXDecidedAsked(const char *renderer, int available, float presentation, int
 	float row;
 	int v = -1;
 
-	if (RTPrimaryInForce(renderer, available, presentation))
+	/* Retro runs no scaler, with a row for it in the table or without (RM_FX_Begin, rm_fxscene.c; FIX474) */
+	if (RTRetroInForce(renderer, presentation))
+	{
+		v = 0;
+		w = "set by the presentation";
+	}
+	else if (RTPrimaryInForce(renderer, available, presentation))
 	{
 		if (!(modemask & VIDMFX_TEMPORAL))
 		{
@@ -916,7 +922,7 @@ MetalFXDecidedAsked(const char *renderer, int available, float presentation, int
 			w = "set by the presentation: temporal";
 		}
 	}
-	/* TASK241: any other mode's is its table's row, as rm_pres_fx reads it (Retro's 0) */
+	/* TASK241: any other mode's is its table's row, as rm_pres_fx reads it */
 	else if (PresRow("r_metalfx", renderer, available, presentation, &row))
 	{
 		v = (int)row;

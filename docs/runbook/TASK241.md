@@ -19,7 +19,9 @@ renderer, and the tuning screen would have left the row live.
 - **`VidRules_TuneOverridden`**: the same for the tuning screen. The accumulation goes by the four effects it acts on,
   and `r_metalfx_scale` by the scaler. The scaler's own row goes by the menu's copy of `rm_pres_fx`
   (`MetalFXDecidedAsked`), asked at the window's own size: Ray traced leaves the scaler to the player there. That copy
-  now reads the table's `r_metalfx` row for every mode but Ray traced, as `rm_pres_fx` does; it had Retro's 0 by hand.
+  now reads an `r_metalfx` row of any other mode too, as `rm_pres_fx` does. Retro's 0 stays a rule of its own: the
+  renderer runs no scaler under Retro whether or not the table has the row (`RM_FX_Begin`, `rm_fxscene.c`), and the
+  settings optimizer counts on it. `tests/menu/optsearch_pres_test.c` (FIX474) refused a draft that took it from the row.
 - **The device's ray tracing** is a new argument of `VidRules_TuneOverridden`, as `VidRules_RTOverridden` has it.
   Without it the rule cannot say whether Enhanced or Ray traced is in force.
 - **`VidRules_RTStatus`** makes its text from the switches that the table reads off and on, and from the scaler.
@@ -48,14 +50,14 @@ what the renderer's own functions give: 23573 checks. Over the parent's rules it
 rows above.
 
 The segment also builds the test with an edited table: three tuning rows more under Ray traced (`r_rt_flatlight`,
-`r_rt_temporal`, `r_metalfx_scale`), the sun off under Enhanced, and no scaler row under Retro.
+`r_rt_temporal`, `r_metalfx_scale`), and the sun and the scaler off under Enhanced.
 
 | Build | Table | Result |
 | --- | --- | --- |
 | `follow`: the rules as they are | edited, both sides | passes |
 | `trow`, `mtrow`: the three tuning rows on one side | renderer's or menu's | refused |
 | `mown`: no look for the row's own cvar | edited, both sides | refused |
-| `mscaler`: Retro's scaler by hand | edited, both sides | refused |
+| `mscaler`: no look for the scaler's row | edited, both sides | refused |
 | `mslider`: Retro's and Ray traced's sliders by hand | edited, both sides | refused |
 | `mstatus`: Enhanced's switches all on in the text | edited, both sides | refused |
 | `meffect`, `maccum`, `mscale`: one term of the tuning rule dropped | the tree's | refused |
@@ -65,7 +67,8 @@ edited table that finds them. The six mutants of TASK237 are still refused.
 
 ## Not covered
 
-- `VidRules_MetalFXOverridden` (the video menu's scaler and scale items) and `VidRules_MetalFXDecidedDn` still ask for
-  Retro by name. Neither is one of the card's three rules.
+- `VidRules_MetalFXOverridden` greys the video menu's own scaler and scale items under Retro alone. A row that turns the
+  scaler off under another mode would grey the scaler item, by `VidRules_MetalFXDecidedDn`, and not the scale item. It
+  is not one of the card's three rules, and no mode has such a row.
 - The tuning screen greys its two HDR rows by `VidRules_Hdr` and does not ask `VidRules_TuneOverridden` for them. A table
   row for `r_hdr` or `r_hdr_peak` would reach the renderer and not that screen. No mode has one.
