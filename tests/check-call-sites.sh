@@ -10,12 +10,12 @@
 #   fix       named in every message
 #   guard     the one preprocessor conditional the body may hold, or "-"; not
 #             "#if 0", which a mutant adds
-#   text      what the body must hold, written without comments: they are
-#             taken out of the body, so a text with a "//" or a "/*" outside a
-#             string is refused. White space does not matter. The first
-#             " ... ", with its spaces, stands for any code without a brace.
-#             The body holds the text once ("i++;" is in "vi++;" too): with a
-#             second copy the row's mutants are not refused.
+#   text      code the body must hold, more than braces and without comments:
+#             the body's are taken out, so a "//" or a "/*" outside a string
+#             is refused. White space does not matter. The first " ... ", with
+#             its spaces, stands for any code without a brace. The body holds
+#             the text once ("i++;" is in "vi++;" too): with a second copy the
+#             row's mutants are not refused.
 # Adding a line to guard is adding a row; its mutants come from the row.
 #
 # Refused: an empty table; a row with a missing field; a row whose file or
@@ -117,7 +117,7 @@ END {
 	a = squeeze(gap ? substr(text, 1, gap - 1) : text)
 	b = squeeze(gap ? substr(text, gap + 5) : "")
 	from = 1
-	while ((at = index(substr(body, from), a)) > 0) {
+	while ((a b) ~ /[^{}]/ && (at = index(substr(body, from), a)) > 0) {
 		p = from + at - 1
 		from = p + 1
 		if (gap) {
@@ -320,14 +320,6 @@ if (0) */'
 # the text is found past an earlier line that only starts like it
 accepted S_VorbisDecoded 'if (!S_VorbisDecoded(info, read_frames)) { x(); }'
 
-# one refused row fails the run, whatever follows it
-m=$((m + 1))
-{ echo 'gone.c@f@X@-@t'; sed -n 1p "${tmpd:?}/table"; } > "${tmpd:?}/two"
-if rows "${tmpd:?}/two" . > /dev/null; then
-	echo "$me: mutant bad-row-first was NOT refused"
-	fail=1
-fi
-
 # unrowed NAME REASON GOT: a refusal that no row of the table makes
 unrowed() {
 	m=$((m + 1))
@@ -340,11 +332,14 @@ unrowed() {
 		;;
 	esac
 }
+# one refused row fails the run, whatever follows it
+{ echo 'gone.c@f@X@-@t'; sed -n 1p "${tmpd:?}/table"; } > "${tmpd:?}/two"
+unrowed bad-row-first "X: gone.c: f: the file is gone" "$(rows "${tmpd:?}/two" . && echo accepted)"
 sed -n '1s/^\([^@]*@[^@]*\)@[^@]*@/\1@@/p' "${tmpd:?}/table" > "${tmpd:?}/two"
 unrowed missing-field "a row is missing a field" "$(rows "${tmpd:?}/two" . && echo accepted)"
 unrowed empty-table "the table is empty" "$(rows /dev/null . && echo accepted)"
-for text in 'CL_StartPrecache(); // x();' 'CL_StartPrecache(); /* x */'; do
-	unrowed comment-in-row "X: src/client/cl_main.c: CL_Precache_f: the body no longer holds" "$(echo "src/client/cl_main.c@CL_Precache_f@X@-@$text" | rows /dev/stdin . && echo accepted)"
+for text in 'CL_StartPrecache(); // x();' 'CL_StartPrecache(); /* x */' ' ' '}'; do
+	unrowed "text '$text'" "X: src/client/cl_main.c: CL_Precache_f: the body no longer holds" "$(echo "src/client/cl_main.c@CL_Precache_f@X@-@$text" | rows /dev/stdin . && echo accepted)"
 done
 
 [ "$fail" = 0 ] || exit 1
