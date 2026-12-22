@@ -5390,32 +5390,41 @@ rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on());~1.0f;
 rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on() && (lt != t_light))~1.0f
 rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
 EOF
+# hl_note <"ran: ...", "ran ..." or "skipped: <why>">: what became of the probe, for the gate
+# (scripts/test.sh, FIX438), which on a GPU that traces rays passes on a line that starts "ran:" alone
+hl_note() { [ ! -f "${GATE_HDR_PROBE:-}" ] || printf '%s\n' "$1" > "$GATE_HDR_PROBE"; }
 hlprobe="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the light's GPU probe skipped: no ref_metal.metallib (${skip:-the build failed})"
+	hl_note "skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
 	rc=0
 	hl_probe "" "${tmp:?}/rmb_light_probe" || rc=$?
 	if [ "$rc" = 99 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m does not compile"
+		hl_note "skipped: tests/metal/rmb_light_probe.m does not compile"
 	elif [ "$rc" != 0 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m failed"
+		hl_note "ran and failed (status $rc)"
 	elif grep -q '^rmb_light_probe: skipped: ' "${tmp:?}/probe.out"; then
 		[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe found no Metal device with ray tracing"
 		echo "check-ref-metal: the light's GPU probe skipped: no Metal device with ray tracing"
+		hl_note "skipped: no Metal device with ray tracing"
 	else
 		hlprobe=$(tail -n 1 "${tmp:?}/probe.out" | sed 's/^rmb_light_probe: //')
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
+		hl_note "ran: $hlprobe"
 		# the render stage's cases ran, or the probe said why not: their two mutants need them
 		hl_rs=1
 		if grep -q '^rmb_light_probe: the render stage skipped: ' "${tmp:?}/probe.out"; then
 			hl_rs=0
 			[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe's render stage cannot run: no ray tracing from a render stage"
 			echo "check-ref-metal: the light's GPU probe's render stage skipped: no ray tracing from a render stage"
+			hl_note "ran without its render stage: $hlprobe"
 		fi
 		hl_rows=0 hl_gmut=0
 		if [ "$mskip" != 1 ]; then

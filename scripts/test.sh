@@ -202,6 +202,21 @@ gate_t0=$(date +%s)
 gate_load0=$(sysctl -n vm.loadavg 2> /dev/null) || gate_load0=
 gate_ctimes=$(mktemp "${TMPDIR:-/tmp}/gate-times.XXXXXX" 2> /dev/null) || gate_ctimes=
 gate_sel= gate_step= gate_passed=
+# The HDR light's GPU probe (FIX438, tests/metal/rmb_light_probe.m) is the one
+# guard of what only the GPU shows, and tests/check-ref-metal.sh passes
+# without it on a host that cannot run it. So that check records in the
+# file GATE_HDR_PROBE names whether the probe ran, and gate_exit says it in
+# one line, on every way out: "test.sh: HDR GPU probe: ran..." or
+# "... skipped: <why>", in the gate's last lines and in its record. Where the
+# GPU traces rays (asked below), a gate without the probe is red.
+unset GATE_HDR_PROBE
+gate_hdrf=$(mktemp "${TMPDIR:-/tmp}/gate-hdr.XXXXXX" 2> /dev/null) || gate_hdrf=
+gate_need=
+gate_hdr_read() {
+	gate_hdr=
+	[ ! -f "${GATE_HDR_PROBE:-}" ] || IFS= read -r gate_hdr < "$GATE_HDR_PROBE" || :
+	[ -n "$gate_hdr" ] || gate_hdr="skipped: tests/check-ref-metal.sh recorded nothing"
+}
 gate_say() {
 	gate_sel="$gate_sel${gate_sel:+
 }$1"
@@ -215,6 +230,11 @@ gate_record() {
 gate_exit() {
 	_gx=$?
 	gate_unwatch # (the lock's EXIT trap did this; this one took its place)
+	# (a reader that is gone must not end the trap before the record)
+	trap '' PIPE
+	gate_hdr_read
+	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2>&1 || :
+	[ -z "$gate_hdrf" ] || rm -f "$gate_hdrf" 2> /dev/null || :
 	if [ -n "$gate_passed" ]; then
 		gate_record pass "$_gx"
 	elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then
@@ -236,6 +256,34 @@ if [ "$(uname -s)" = Darwin ] && command -v xcrun > /dev/null 2>&1 && xcrun -f m
 	CHECK_REF_METAL_REQUIRE=${CHECK_REF_METAL_REQUIRE:-1}
 	CHECK_METAL_SHIM_REQUIRE=${CHECK_METAL_SHIM_REQUIRE:-1}
 	export CHECK_REF_METAL_REQUIRE CHECK_METAL_SHIM_REQUIRE
+fi
+
+# Does this Mac's GPU trace rays (tests/metal/rt_device.m)? gate_need is
+# what the light probe's line must then start with: "ran:" is a whole run,
+# "ran" also one without the render stage, which that GPU lacks. A question
+# with no answer ends the gate: it is not a no. A tree without the light
+# probe has nothing to ask for (check-ref-metal.sh fails without it).
+if [ "$(uname -s)" = Darwin ] && [ -f tests/metal/rmb_light_probe.m ]; then
+	gate_step="tests/metal/rt_device.m"
+	gate_rt=
+	if ${CC:-cc} -fobjc-arc -o "$gate_hdrf" "$gate_step" -framework Foundation -framework Metal -framework CoreGraphics; then
+		gate_rt=$("$gate_hdrf") || gate_rt=
+	fi
+	case $gate_rt in
+		"compute=1 render=1") gate_need=ran: ;;
+		"compute=1 render=0") gate_need=ran ;;
+		"compute=0 render=0") ;;
+		*)
+			echo "test.sh: tests/metal/rt_device.m gives no answer, so whether this Mac's GPU can run the HDR GPU probe is not known" >&2
+			exit 1
+			;;
+	esac
+	gate_step=
+fi
+if [ -n "$gate_hdrf" ]; then
+	: > "$gate_hdrf"
+	GATE_HDR_PROBE=$gate_hdrf
+	export GATE_HDR_PROBE
 fi
 
 # The checks run through scripts/gate-checks.sh (FIX72): GATE_JOBS at a
@@ -524,6 +572,16 @@ gate_sched=$!
 set +m
 wait "$gate_sched"
 trap - HUP INT TERM
+
+gate_step="HDR GPU probe"
+gate_hdr_read
+case $gate_hdr in
+	"$gate_need"*) ;;
+	*)
+		echo "test.sh: FAILED: this Mac's GPU traces rays ($gate_rt), and the HDR GPU probe did not run whole; see check-ref-metal.sh above" >&2
+		exit 1
+		;;
+esac
 
 gate_step="make server game"
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" server game
