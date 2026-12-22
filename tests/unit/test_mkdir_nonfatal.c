@@ -543,7 +543,6 @@ dot_child(void *arg)
 
 	clientcmd_start();
 	RTPreset_Init();
-	SV_InitOperatorCommands();
 	fake.WriteGame = dot_writegame;
 	fake.WriteLevel = dot_writelevel;
 	ge = &fake;
@@ -565,7 +564,8 @@ dot_child(void *arg)
 	Cmd_ExecuteString(stop);
 }
 
-/* removes a path below the write directory, and its directories */
+/* removes a path below the write directory, what else is in its directory,
+   and its directories */
 static void
 dot_clear(const char *rel)
 {
@@ -573,6 +573,9 @@ dot_clear(const char *rel)
 	size_t base = strlen(FS_Gamedir());
 
 	Com_sprintf(path, sizeof(path), "%s/%s", FS_Gamedir(), rel);
+	*strrchr(path, '/') = '\0';
+	T_REQUIRE(strlen(path) > base);
+	Sys_RemoveDir(path);
 
 	while (strlen(path) > base)
 	{
@@ -687,8 +690,6 @@ TEST(dotdir_save)
 	dot_plain("save t264d", "save/t264d/server.ssv");
 
 	FS_BuildGameSpecificSearchPath(DOT_GAME);
-	Sys_Remove(va("%s/save/current/t264.sav", FS_Gamedir()));
-	Sys_Remove(va("%s/save/current/t264.sv2", FS_Gamedir()));
 	dot_clear("save/current/server.ssv");
 	FS_BuildGameSpecificSearchPath("");
 }
@@ -700,7 +701,8 @@ TEST(dotdir_presets_take_no_directory)
 	static const char *const names[] = {
 		"game.dylib/x", "a/x", "a.b", "a\\b.c/x"
 	};
-	dot_run_t run = {NULL, 1};
+	char cmd[64];
+	dot_run_t run = {cmd, 1};
 	char out[4096];
 	size_t i;
 	int status;
@@ -711,7 +713,7 @@ TEST(dotdir_presets_take_no_directory)
 
 	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
 	{
-		run.cmd = va("rt_preset save \"%s\"", names[i]);
+		snprintf(cmd, sizeof(cmd), "rt_preset save \"%s\"", names[i]);
 		status = t_expect_exit(dot_child, &run, out, sizeof(out));
 		survived(status, out, "rt_preset save: refused: ");
 
