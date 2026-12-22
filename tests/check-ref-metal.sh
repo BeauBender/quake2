@@ -5422,10 +5422,11 @@ else
 		hlprobe=$(tail -n 1 "${tmp:?}/probe.out" | sed 's/^rmb_light_probe: //')
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
 		# the render stage's cases ran, or the probe said why not: their mutants need them
-		if grep -q '^rmb_light_probe: the render stage skipped: ' "${tmp:?}/probe.out"; then
+		if grep -q '^rmb_light_probe: the render stage skipped, ' "${tmp:?}/probe.out"; then
 			[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe's render stage cannot run: no ray tracing from a render stage"
 			echo "check-ref-metal: the light's GPU probe's render stage skipped, with its fallback for the shadows, the AO, the sun and the water (FIX379): no ray tracing from a render stage"
 		else
+			[ "$(grep -c '^rmb_light_probe: fallback, ' "${tmp:?}/probe.out")" = 8 ] || bad "the light's GPU probe neither drew the render stage's 8 fallback cases nor said it skipped them (FIX379)"
 			cat "${tmp:?}/hl/sites-rs" >> "${tmp:?}/hl/sites"
 		fi
 		hl_rows=0 hl_gmut=0
