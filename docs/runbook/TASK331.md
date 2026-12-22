@@ -25,7 +25,8 @@ read until the last one was written. The card is done in three slices (#1269); t
   end it the same way, before the renderer goes. A second `upscale_textures` during a run is refused with
   "a run is under way (N of M); upscale_cancel ends it", before any backend is begun.
 - **`quit`.** `upscale_textures` takes an optional last word, `quit`: the engine quits when the run ends, or
-  at once when the command refuses. `scripts/upscale-report/report.py` passes it instead of appending
+  at once when the command refuses (since TASK345 not when a run is under way: [TASK345](TASK345.md), slice B).
+  `scripts/upscale-report/report.py` passes it instead of appending
   `+quit`, which would now quit before the first file; `tests/check-upscale-report.sh`'s fake engine requires
   the word and refuses a `+quit` after it.
 - **A step cut short by an error.** A `Com_Error` longjmps out of a step. The run marks the file it is on

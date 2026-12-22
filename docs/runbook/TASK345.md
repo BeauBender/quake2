@@ -74,7 +74,7 @@ code, in a scratch copy) and green after:
 `CL_UpscaleTextures_f` queued `quit` on every refusal, so `upscale_textures ... quit` during a run ended that run and
 the game. `CL_UpscaleStart` now returns -1 for "a run is under way" and 0 for each other refusal, and only 0 queues
 `quit`. The others are a server or a demo (one begun during a run too: the next step ends that run), a git work tree,
-no palette, and `vt` without its model.
+no palette, `vt` without its model, and a build that is not Apple's (it has no PNG encoder).
 
 What a repeated line does now:
 
@@ -123,8 +123,18 @@ The stops of the game:
 
 The next run does not remove a left-over. It is no source (those end in `.wal` or `.pcx`), and the next run writes the
 texture under its own process id. Only a process that gets the same id again finds the name taken: `O_EXCL` refuses it
-and that texture is counted as failed (`upscale_write_file_never_through_a_link` holds that the file stays). Removing
+and that texture is counted as failed (`upscale_write_file_never_through_a_link` holds that the file stays). A second
+run in the same game session has the same process id, so a left-over of a failed `unlink` makes that texture fail until
+the game is started again. Removing
 it would delete a file the run did not make, so nothing is changed.
 
-For the card: AR-14's second half is dropped, because no `Com_Error` can leave between the open of the temporary file
-and its rename, so an error end has no `.tmp` file to remove.
+It was also run. `upscale_cmd_error_leaves_no_tmp` (`tests/unit/test_upscale_cmd.c`) writes the first of two files,
+then has the encode stand-in raise `Com_Error(ERR_DROP)` in the second, with the real `CL_UpscaleWriteFile`: no
+`*.tmp` is in the output directory after the error or after the next step, which ends the run as `UPSCALE_END_ERROR`.
+The test can fail: a scratch change to `CL_UpscaleWriteOut` that made `<path>.0.tmp` before the encode step
+(`steps->make`) and removed it after turned it red at both `upc_tmp_left() == 0` lines (`got 1, want 0`,
+`yq2test: 35 tests, 1 failed`, `TEST_ARGS=upscale_cmd`). The test raises the error at the encode step only, and does
+not kill the game in a write.
+
+For the card: AR-14's second half is met. It asks to remove a stale `.tmp` file that an error end leaves, and no error
+end leaves one, because no `Com_Error` can leave between the open of the temporary file and its rename.
