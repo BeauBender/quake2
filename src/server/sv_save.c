@@ -686,7 +686,9 @@ SV_Savegame_f(void)
 		return;
 	}
 
-	if (!strcmp(Cmd_Argv(1), "current"))
+	/* in any case: where the volume ignores it, that is the same slot,
+	   which the next level writes over (FIX1) */
+	if (!Q_stricmp(Cmd_Argv(1), "current"))
 	{
 		Com_Printf("Can't save to 'current'\n");
 		return;
