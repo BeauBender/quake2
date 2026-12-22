@@ -3,7 +3,7 @@
 TASK335 (#1273), slice B. One row for each item that the menu code builds (`src/client/menu/menu.c` and
 `src/client/menu/videomenu.c`, with the tables of `src/client/menu/vidrules.c`), as the code stood at the head of
 slice A (79b89be6e); a slice that changes how an item applies updates its row (slice C: "touch controls"; slice D: the video, renderer options and tuning pages;
-slice E: the graphics preset, and the question after "apply").
+slice E: the question after "apply").
 `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
 item without a row or a row without an item; its header says what it can and cannot see.
 Slice B changed no menu behaviour: the "should" column is the card's goal, for the slices that follow.
@@ -189,7 +189,7 @@ Metal reads gl1's cvars by gl1's names (`VidRules_Cvar`).
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
-| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first, once) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | on leaving the page (Metal) | no change |
+| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first, once) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | apply (a `vid_restart` only when a restart value changed) | on leaving the page; still to come |
 | Video | preset actions... | `s_opengl_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
 | Video | renderer | `s_opengl_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | no change |
 | Video | video mode | `s_opengl_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and gl1, gl3, soft's) on `vid_restart` | apply | no change |
@@ -207,7 +207,7 @@ Metal reads gl1's cvars by gl1's names (`VidRules_Cvar`).
 | Video | presentation | `s_opengl_menu/s_pres_list` | `r_presentation` | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Video | performance display | `s_opengl_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | reset to default | `s_opengl_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
-| Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode and fullscreen, where the player changed them), then a restart and the question | `client/vid/vid.c:VID_Restart_f` | at once | no change |
+| Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode and fullscreen, where the player changed them, and the preset), then a restart, and the question after one of the first three | `client/vid/vid.c:VID_Restart_f` | at once | only for the renderer, the mode and fullscreen: the preset still uses it |
 | Video question | no, go back | `s_ask_menu/s_ask_no` | the `vid_renderer`, `r_mode` and `vid_fullscreen` that ran before, then a restart; closing the page or 15 s without an answer do the same | `client/vid/vid.c:VID_Restart_f` | at once | no change |
 | Video question | yes, keep it | `s_ask_menu/s_ask_yes` | - (what "apply" wrote stays, and is saved from now on) | - | at once | no change |
 | Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |

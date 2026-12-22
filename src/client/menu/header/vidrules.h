@@ -117,8 +117,8 @@ const char *VidRules_Cvar(viditem_t item, const char *renderer);
  * NOW: the renderer takes the change in its frame. LEAVE: it reads the
  * value only as it starts, so it restarts by itself when the player leaves
  * the page. APPLY: the change may leave an unusable screen, so it waits for
- * "apply", and is undone unless the player then says yes. VidRules_LeaveCvar gives the cvars that are LEAVE under some
- * renderer, NULL past the last.
+ * "apply", and is undone unless the player then says yes. VidRules_LeaveCvar
+ * gives the cvars that are LEAVE under some renderer, NULL past the last.
  */
 typedef enum
 {
@@ -128,8 +128,6 @@ typedef enum
 } vidapply_t;
 
 #define VIDLEAVE_NUM 5
-/* what VidRules_Applies takes for the graphics preset, which sets several cvars */
-#define VIDAPPLY_PRESET "graphics preset"
 /* the cvars that are APPLY, by number */
 enum { VIDSCREEN_RENDERER, VIDSCREEN_MODE, VIDSCREEN_FULLSCREEN, VIDSCREEN_NUM };
 

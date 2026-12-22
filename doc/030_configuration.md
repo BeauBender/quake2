@@ -97,10 +97,9 @@ the console, by a configuration file or by a server is not asked about.
 
 The first item of Video options, "graphics preset", sets several of the
 Metal renderer's settings together: Performance, Balanced or Quality.
-The chosen preset's values are written when you leave the page, after
-every other change on it, and the renderer then restarts by itself, once,
-if a value marked "restart" below or another change needs it; stepping
-through the presets writes nothing. The item reads Custom while any of the preset's values
+"apply" writes the chosen preset's values, and starts one `vid_restart`
+when a value marked "restart" below, or another item that waits for
+"apply", changed. The item reads Custom while any of the preset's values
 differs, and a preset is never chosen for you: until you choose one,
 nothing is written. Its values (two of them wait for timing on a real
 Mac, and may change):

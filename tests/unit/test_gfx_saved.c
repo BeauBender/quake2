@@ -406,14 +406,13 @@ TEST(gfx_preset_from_server_text_is_not_saved)
 	gs_item("apply", true);
 	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);
 
-	/* the choice and the apply inside the server's line, over another value and over the preset's own: not even written */
+	/* the apply inside the server's line, over another value and over the preset's own */
 	gs_setup();
 	gs_set(true, "r_metalfx_scale", "0.3");
 	gs_set(false, "r_md5", "1");
 	gs_set(true, "r_md5", "0");
 	gs_line(true, "t_gs_apply\n");
-	T_CHECK(gs_menu == NULL);   /* it ran */
-	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.3");
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.5");   /* it ran */
 	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);
 	T_EQ_STR(gs_saved("r_md5"), GS_UNSAVED);
 
@@ -426,8 +425,7 @@ TEST(gfx_preset_from_server_text_is_not_saved)
 	T_CHECK(Key_BindingIsServer('g'));
 	Key_AddBindingText('g', "t_gs_apply\n");
 	Cbuf_Execute();
-	T_CHECK(gs_menu == NULL);
-	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.3");
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.5");
 	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);
 	T_EQ_STR(gs_saved("r_md5"), GS_UNSAVED);
 
@@ -831,6 +829,13 @@ TEST(vidapply_apply_and_preset_restart_once)
 		T_EQ_STR(Cvar_VariableString("r_md5"), VidRules_GfxValue(p, 5, 1));
 	}
 
+	/* chosen, and the page left without "apply" */
+	gs_open("metal");
+	T_CHECK(gs_step("graphics preset", -1));
+	gs_leave();
+	T_EQ_INT(gs_restarts, 0);
+	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "0");
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	gs_teardown();
 }
 
@@ -1095,8 +1100,6 @@ TEST(vidapply_the_documents_say_the_rule)
 		}
 	}
 	gs_audit_says(audit, "s_tune_menu/rt_tune:presentation", "| on leaving the page (Metal) |");
-	T_EQ_INT(VidRules_Applies(VIDAPPLY_PRESET, "metal"), VIDAPPLY_LEAVE);
-	gs_audit_says(audit, "s_opengl_menu/s_gfx_list", "| on leaving the page (Metal) |");
 	for (int i = 0; i < 3; i++)
 	{
 		static const char *const rows[][2] = { { "s_opengl_menu/s_renderer_list", "\n* **vid_renderer**" },
@@ -1687,76 +1690,25 @@ TEST(try_apply_with_nothing_changed)
 	gs_teardown();
 }
 
-/* a preset is written as the page is left, in one restart with everything else, and never while it is only shown */
-TEST(try_a_preset_applies_on_leaving)
+/* "apply" with a preset and a mode: one restart and the question, and a "no" is the mode's alone */
+TEST(try_a_preset_with_apply)
 {
 	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
-	for (int with = 0; with < 4; with++)
-	{
-		gs_move((with == 2) ? 2 : 0);
-		Cvar_Set(VIDGFX_SAVED_CVAR, "");
-		while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && gs_step("graphics preset", -1))
-		{
-			T_EQ_STR(Cvar_VariableString("r_md5"), "1");
-			T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
-			T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") != NULL);
-		}
-		if (with == 1)
-		{
-			gs_step("brightness", 1);
-		}
-		if (with == 3)
-		{
-			gs_line(true, "t_gs_close\n");   /* it is the server that leaves the page */
-			gs_frame();
-			T_EQ_INT(gs_restarts, 0);
-			T_EQ_STR(Cvar_VariableString("r_md5"), "1");
-			T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
-			break;
-		}
-		if (with == 2)
-		{
-			gs_item("apply", true);
-			gs_frame();
-			gs_frame();
-			T_CHECK(gs_asks());
-			gs_item(GS_YES, true);
-		}
-		gs_leave();
-		T_EQ_INT(gs_restarts, 1);
-		T_EQ_STR(Cvar_VariableString("r_md5"), "0");
-		T_EQ_STR(gs_saved("r_metalfx"), "2");
-		T_CHECK(Cvar_VariableString(VIDGFX_SAVED_CVAR)[0]);
-		T_EQ_STR(Cvar_VariableString("vid_gamma"), (with == 1) ? "1.100000" : "1");
-		T_EQ_STR(gs_screen(false), (with == 2) ? gs_moved(2) : GS_OLD);
-		gs_set(false, "vid_gamma", "1");
-
-		/* what the player had is back, and another preset that was only chosen does not follow it */
-		M_Menu_Video_f();
-		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_PERFORMANCE);
-		gs_step("graphics preset", 1);
-		gs_item("preset actions...", true);
-		gs_item("restore my settings", true);
-		gs_force_off();
-		gs_frame();
-		T_EQ_STR(Cvar_VariableString("r_md5"), "1");
-		T_EQ_STR(Cvar_VariableString("r_metalfx"), "1");
-		T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
-		T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
-		T_EQ_INT(gs_restarts, 2);
-	}
-
-	/* the renderer does not start with it: its restart values are back, and the box names it */
-	gs_move(0);
-	while (s_gfx_list.curvalue != VIDGFX_BALANCED && gs_step("graphics preset", -1))
+	gs_move(2);
+	while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && gs_step("graphics preset", -1))
 	{
 	}
-	gs_fails = "metal";
-	gs_fails_with = "r_presentation";
-	gs_leave();
+	T_EQ_STR(Cvar_VariableString("r_md5"), "1");
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_EQ_INT(gs_restarts, 1);
+	T_CHECK(gs_asks());
+	gs_item(GS_NO, true);
+	gs_frame();
 	T_EQ_STR(gs_screen(false), GS_OLD);
-	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
-	T_CHECK(strstr(gs_said, "graphics preset") != NULL);
+	T_EQ_STR(gs_saved("r_md5"), "0");
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_PERFORMANCE);
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	gs_teardown();
 }

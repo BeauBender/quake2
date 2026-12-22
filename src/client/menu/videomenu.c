@@ -526,8 +526,8 @@ static struct { const char *cvar, *label; float want; was_t old; } s_now;	/* a c
 static char s_said[384];	/* what was put back */
 static qboolean s_said_due;	/* and the player has not been told */
 
-/* the lists that wait, for "apply" or for the page to be left, where the player moved them (else -1), and the cursor:
-   kept while VID_MenuInit builds the pages again */
+/* the lists that wait for "apply", where the player moved them (else -1), and the cursor: kept while VID_MenuInit
+   builds the pages again */
 typedef struct { int gfx, renderer, mode, fullscreen, cursor; } choices_t;
 static choices_t s_kept, s_built;	/* s_built: the lists as VID_MenuInit built them */
 static qboolean s_kept_on;
@@ -557,7 +557,8 @@ static struct
 
 static int GfxChosen(void);
 static void GfxRule(void);
-static qboolean GfxLeave(void);
+static void GfxSaveOnce(void);
+static qboolean GfxApply(int p);
 static void PagesRefresh(void);
 
 static choices_t
@@ -678,7 +679,7 @@ LeaveRestart(void)
 static void
 LeavePage(menuframework_s *page)
 {
-	qboolean restart = (page == &s_opengl_menu) && GfxLeave();
+	qboolean restart = false;
 
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
 	{
@@ -951,19 +952,24 @@ VID_MenuHoldScreen(qboolean hold)
 	}
 }
 
-/* "apply": the renderer, the mode and fullscreen, where the player moved the item; everything else is written as it
-   changes or as the page is left */
+/* "apply": the renderer, the mode and fullscreen, where the player moved the item, and the preset, so that its row
+   stands; everything else is written as it changes */
 static void
 ApplyChanges(void *unused)
 {
 	const choices_t c = ChoicesKeep();
 	const int moved[VIDSCREEN_NUM] = { c.renderer, c.mode, c.fullscreen };
 	char want[VIDSCREEN_NUM][64];
-	qboolean any = false;
+	qboolean any = false, restart = false;
 
 	if (s_try.state != TRY_NONE)
 	{
 		return;   /* selected twice before the restart */
+	}
+	if (c.gfx >= 0)
+	{
+		GfxSaveOnce();   /* TASK354: the player's own values first */
+		restart = GfxApply(c.gfx);
 	}
 	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
@@ -1005,12 +1011,15 @@ ApplyChanges(void *unused)
 	}
 	if (!any)
 	{
+		if (restart)
+		{
+			LeaveRestart();
+		}
 		M_ForceMenuOff();
 		return;
 	}
 	s_try.state = TRY_START;
 	Q_strlcpy(s_try.renderer, s_built_renderer, sizeof(s_try.renderer));
-	GfxLeave();
 	VID_MenuInit();   /* the lists wait for nothing any more */
 	LeaveRestart();
 }
@@ -2539,9 +2548,9 @@ OpenRTOptions(void *unused)
 /*
  * The graphics presets (TASK354, vidrules.h): the first item of the video
  * menu, Performance, Balanced, Quality or Custom, and the page of their
- * actions. A preset is written as the page is left (GfxLeave), after every
- * other item, so its row stands; one vid_restart covers it and them, queued
- * only when a value the renderer reads at a restart changed. The player's own values are kept
+ * actions. A preset is written at apply, after every other item, so its
+ * row stands; one vid_restart covers it, queued only when a value the
+ * renderer reads at a restart changed. The player's own values are kept
  * (vid_preset_saved) before the first preset is written, and nothing is
  * written for a player who never chooses one.
  */
@@ -2586,11 +2595,7 @@ GfxRule(void)
 	RTSetRule(&s_gfx_action.generic, item);
 	if (item.enabled)
 	{
-		static char waits[48];
-		const char *note = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable()).text;
-
-		snprintf(waits, sizeof(waits), "%s; on leaving", note);
-		s_gfx_list.generic.statusbar = (GfxChosen() >= 0) ? waits : note;
+		s_gfx_list.generic.statusbar = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable()).text;
 		s_gfx_action.generic.statusbar = "restore, fit to this Mac, Quality files";
 	}
 }
@@ -2669,25 +2674,8 @@ GfxApply(int p)
 		{
 			restart = true;
 		}
-		LeaveMark(&s_gfx_list.generic, VidRules_GfxRow(i)->cvar);
 	}
 	return restart;
-}
-
-/* the preset that the player moved the list to is written, the player's own values kept first; true when it needs a
-   restart. Not in a server's line, which would own what it writes: a page that such a line closes drops the choice. */
-static qboolean
-GfxLeave(void)
-{
-	const int p = GfxChosen();
-
-	if (p < 0 || Cbuf_ExecutingServerText())
-	{
-		return false;
-	}
-	s_gfx_opened = p;
-	GfxSaveOnce();
-	return GfxApply(p);
 }
 
 static void
@@ -2731,7 +2719,7 @@ GfxMenu_Rules(void)
 	}
 	else if (GfxInForce() == VIDGFX_CUSTOM)
 	{
-		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "choose a preset and leave the page first" });
+		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "apply a preset first" });
 	}
 	else
 	{
@@ -2765,7 +2753,6 @@ GfxRestore(void *unused)
 		}
 	}
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
-	s_gfx_list.curvalue = s_gfx_opened;   /* a preset only chosen is not to follow it */
 	if (restart)
 	{
 		LeaveRestart();

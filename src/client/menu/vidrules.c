@@ -222,11 +222,6 @@ VidRules_Applies(const char *cvar, const char *renderer)
 			return VIDAPPLY_APPLY;
 		}
 	}
-	/* none of its rows (gfx_rows) is one of those: the worst is another renderer, which is put back */
-	if (cvar && !strcmp(cvar, VIDAPPLY_PRESET))
-	{
-		return VIDAPPLY_LEAVE;
-	}
 	for (int i = 0; cvar && i < VIDLEAVE_NUM; i++)
 	{
 		if (!strcmp(cvar, leave_rows[i].cvar) && (leave_rows[i].refs & REFBIT(VidRules_Renderer(renderer))))
@@ -2026,9 +2021,9 @@ vidrule_t
 VidRules_GfxPreset(int p, const char *renderer, int available)
 {
 	static const char *notes[VIDGFX_COUNT] = {
-		"stock light, MetalFX at 1/2",
-		"ray traced, MetalFX at 1/2",
-		"ray traced, MetalFX 3/4, MD5",
+		"stock lighting, MetalFX temporal at 1/2",
+		"ray traced, MetalFX temporal at 1/2",
+		"ray traced, MetalFX 3/4, MD5 models",
 	};
 
 	if (p < -1 || p > VIDGFX_CUSTOM)
@@ -2041,7 +2036,7 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	}
 	if (p == -1)
 	{
-		return (vidrule_t){ 1, VidRules_AppliesText(VIDAPPLY_PRESET, renderer) };
+		return (vidrule_t){ 1, "sets several settings; applies at apply" };
 	}
 	if (p == VIDGFX_CUSTOM)
 	{
@@ -2049,7 +2044,7 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	}
 	if (p != VIDGFX_PERFORMANCE && !available)
 	{
-		return (vidrule_t){ 1, "no ray tracing: stock light" };
+		return (vidrule_t){ 1, "stock lighting: no ray tracing here" };
 	}
 	return (vidrule_t){ 1, notes[p] };
 }
