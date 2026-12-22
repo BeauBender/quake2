@@ -3347,6 +3347,12 @@ KeyPresetApplyFunc(void *unused)
 {
 	static keyplan_t fresh;
 
+	/* a press pumped while a server's line runs (skins, precache, a level load) */
+	if (Cbuf_ExecutingServerText())
+	{
+		return;
+	}
+
 	/* a server, or a new game directory's config.cfg, may have bound a key since the list was drawn */
 	KeyPreset_Plan(s_keypreset_shown.preset, &fresh);
 
@@ -3391,6 +3397,12 @@ KeyPresetChooseFunc(void *self)
 {
 	menuframework_s *m = &s_keypreset_confirm_menu;
 
+	/* a press pumped while a server's line runs (skins, precache, a level load) */
+	if (Cbuf_ExecutingServerText())
+	{
+		return;
+	}
+
 	KeyPreset_Plan(((menucommon_s *)self)->localdata[0], &s_keypreset_shown);
 
 	KeyPresetConfirm_Place(m);
@@ -3415,6 +3427,12 @@ KeyPresetChooseFunc(void *self)
 static void
 KeyPresetUndoFunc(void *unused)
 {
+	/* a press pumped while a server's line runs (skins, precache, a level load) */
+	if (Cbuf_ExecutingServerText())
+	{
+		return;
+	}
+
 	if (KeyPresets_Undoable())
 	{
 		KeyPreset_Undo(&s_keypreset_undo);

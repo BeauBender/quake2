@@ -34,6 +34,12 @@ reader src/client/cl_upscale_cmd.c CL_UpscaleTextures_f 1
 reader src/client/input/keypreset.c KeyPreset_Apply 1
 reader src/client/input/keypreset.c KeyPreset_Plan 1
 reader src/client/input/keypreset.c KeyPreset_Undo 1
+# TASK337: a press pumped while a server's line runs is ignored by the presets
+# pages: choosing would list no change, "apply" would say so under the wrong
+# preset's name, and "undo" would drop the undo after the line's "game"
+reader src/client/menu/menu.c KeyPresetApplyFunc 1
+reader src/client/menu/menu.c KeyPresetChooseFunc 1
+reader src/client/menu/menu.c KeyPresetUndoFunc 1
 reader src/client/keybind.c Key_PadDefaultsFill 1
 reader src/client/keybind.c Key_RestoreBinding 1
 reader src/client/keybind.c Key_SetBinding 1
