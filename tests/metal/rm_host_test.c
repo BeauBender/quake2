@@ -39,6 +39,7 @@
 #include <string.h>
 
 #include "../../src/client/refresh/ref_shared.h"
+#include "../../src/client/refresh/files/surfbounds.h"
 #include "../../src/client/refresh/metal/header/rmb.h"
 #include "../../src/client/refresh/metal/header/rmb_drain.h"
 #include "../../src/client/refresh/metal/common/mtl_matrix.h"
@@ -2463,50 +2464,18 @@ test_lm_size(void)
 	CHECK(!rm_lm_size(32768, 0, &s, &t) && !rm_lm_size(1L << 40, 0, &s, &t));
 }
 
-/* The styles of a surface and the bound of its samples against the lighting lump. */
+/* The styles of a surface. */
 static void
-test_lm_samples(void)
+test_lm_nummaps(void)
 {
 	const unsigned char none[4] = { 255, 0, 0, 0 }, two[4] = { 0, 5, 255, 7 }, four[4] = { 0, 1, 2, 3 };
 
 	CHECK(rm_lm_nummaps(none) == 0 && rm_lm_nummaps(two) == 2 && rm_lm_nummaps(four) == 4);
-
-	/* 3 by 2 luxels (extents 32, 16) of two styles: 36 bytes; exact end, one byte short */
-	CHECK(rm_lm_samples_ok(100, 32, 16, 2, 136));
-	CHECK(!rm_lm_samples_ok(100, 32, 16, 2, 135));
-	CHECK(!rm_lm_samples_ok(101, 32, 16, 2, 136));
-	CHECK(rm_lm_samples_ok(136, 32, 16, 0, 136));     /* no style reads nothing */
-	CHECK(!rm_lm_samples_ok(137, 32, 16, 0, 136));    /* but the offset is still inside the lump */
-	CHECK(!rm_lm_samples_ok(-1, 32, 16, 1, 136) && !rm_lm_samples_ok(0, -16, 16, 1, 136));
-	CHECK(!rm_lm_samples_ok(0, 16, -16, 1, 136) && !rm_lm_samples_ok(0, 16, 16, 5, 1 << 20));
-	CHECK(!rm_lm_samples_ok(0, 16, 16, -1, 1 << 20));
-	/* the largest extents of a short, four styles: 50 MB, larger than any lump, and no overflow */
-	CHECK(!rm_lm_samples_ok(0, 32767, 32767, 4, 0x200000L));
-	CHECK(rm_lm_samples_ok(0, 32767, 32767, 4, 2048L * 2048 * 3 * 4));
-	CHECK(!rm_lm_samples_ok(1, 32767, 32767, 4, 2048L * 2048 * 3 * 4));
-
-	/* what the loader does with them (FIX473): the same run of 36 bytes, fitting and one byte short */
-	CHECK(rm_lm_samples(100, 0, 32, 16, 2, 136) == RM_LM_SAMPLES_READ);
-	CHECK(rm_lm_samples(100, 0, 32, 16, 2, 135) == RM_LM_SAMPLES_REFUSED);
-	CHECK(rm_lm_samples(-7, 0, 32, 16, 2, 136) == RM_LM_SAMPLES_REFUSED);
-	CHECK(rm_lm_samples(-1, 0, 32, 16, 2, 136) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(100, SURF_TRANS33, 32, 16, 2, 136) == RM_LM_SAMPLES_READ);
-	CHECK(rm_lm_samples(100, SURF_TRANS33, 32, 16, 2, 135) == RM_LM_SAMPLES_REFUSED);
-	CHECK(rm_lm_samples(100, SURF_TRANS66 | SURF_FLOWING, 32, 16, 2, 135) == RM_LM_SAMPLES_REFUSED);
-	/* a sky surface keeps a run that fits, and a warped one never has one */
-	CHECK(rm_lm_samples(100, SURF_SKY, 32, 16, 2, 136) == RM_LM_SAMPLES_READ);
-	CHECK(rm_lm_samples(100, SURF_SKY, 32, 16, 2, 135) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(0, SURF_SKY | SURF_LIGHT, 1024, 1024, 4, 43263) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(0, SURF_WARP, 32, 16, 1, 136) == RM_LM_SAMPLES_NONE);
-	/* a map without light data: no surface has samples, whatever its offset */
-	CHECK(rm_lm_samples(0, 0, 32, 16, 4, 0) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(12345, 0, 32, 16, 0, 0) == RM_LM_SAMPLES_NONE);
-	CHECK(rm_lm_samples(-7, SURF_TRANS66, 32, 16, 1, 0) == RM_LM_SAMPLES_NONE);
 }
 
 /*
  * gl1's R_RecursiveLightPoint on one surface (gl1_light.c), its four
- * lines with s, t already converted to int: the reference rm_lp_coords
+ * lines with s, t already converted to int: the reference Mod_LightCoords
  * is compared with on inputs where that arithmetic is defined.
  */
 static int
@@ -2521,6 +2490,15 @@ gl1_lp_coords(int s, int t, short smin, short tmin, short sext, short text, int 
 	*dt = t - tmin;
 
 	return !((*ds > sext) || (*dt > text));
+}
+
+/* Mod_LightCoords (files/surfbounds.h) with floats, as rm_light.c gives them */
+static int
+lp_coords(float s, float t, short smin, short tmin, short sext, short text, int *ds, int *dt)
+{
+	const short mins[2] = { smin, tmin }, extents[2] = { sext, text };
+
+	return Mod_LightCoords(s, t, mins, extents, ds, dt);
 }
 
 static unsigned lp_rand_state = 0x2545f491u;
@@ -2553,7 +2531,7 @@ lp_rand_coord(int lo, int hi)
 }
 
 /*
- * The light point's texture coordinates on one surface (rm_lp_coords):
+ * The light point's texture coordinates on one surface (Mod_LightCoords):
  * gl1's result inside, on each of the four edges, within one texture
  * unit outside each edge (truncation toward zero puts -32.5 on -32 but
  * 15.5 on 15) for negative and positive texturemins, and far outside;
@@ -2569,76 +2547,76 @@ test_lp_coords(void)
 	int ds, dt, i, gds, gdt, mismatch, accepted;
 
 	/* inside: texturemins 16, -32, extents 64, 48 */
-	CHECK(rm_lp_coords(40.5f, -20.25f, 16, -32, 64, 48, &ds, &dt) && ds == 24 && dt == 12);
+	CHECK(lp_coords(40.5f, -20.25f, 16, -32, 64, 48, &ds, &dt) && ds == 24 && dt == 12);
 	/* a negative coordinate truncates toward zero: -31.5 is -31, 1 past -32 */
-	CHECK(rm_lp_coords(16, -31.5f, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 1);
+	CHECK(lp_coords(16, -31.5f, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 1);
 
 	/* each edge is inside */
-	CHECK(rm_lp_coords(16, 0, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 32);
-	CHECK(rm_lp_coords(80, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
-	CHECK(rm_lp_coords(20, -32, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
-	CHECK(rm_lp_coords(20, 16, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
-	CHECK(rm_lp_coords(-30000, 0, -30000, 0, 0, 0, &ds, &dt) && ds == 0 && dt == 0);
+	CHECK(lp_coords(16, 0, 16, -32, 64, 48, &ds, &dt) && ds == 0 && dt == 32);
+	CHECK(lp_coords(80, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
+	CHECK(lp_coords(20, -32, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
+	CHECK(lp_coords(20, 16, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
+	CHECK(lp_coords(-30000, 0, -30000, 0, 0, 0, &ds, &dt) && ds == 0 && dt == 0);
 
 	/* lower edge, positive texturemins 16: 15.5 and 15.99 truncate to 15 < 16, refused as gl1 */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(15.5f, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(nextafterf(16, 0), 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(15.5f, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(nextafterf(16, 0), 0, 16, -32, 64, 48, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 	/* lower edge, negative texturemins -32: -32.5 and -32.99 truncate to -32, accepted with dt 0 */
-	CHECK(rm_lp_coords(20, -32.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
-	CHECK(rm_lp_coords(20, nextafterf(-33, 0), 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
-	CHECK(!rm_lp_coords(20, -33, 16, -32, 64, 48, &ds, &dt));
+	CHECK(lp_coords(20, -32.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
+	CHECK(lp_coords(20, nextafterf(-33, 0), 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 0);
+	CHECK(!lp_coords(20, -33, 16, -32, 64, 48, &ds, &dt));
 	/* lower edge, texturemins 0: -0.5 truncates to 0, accepted; -1 refused */
-	CHECK(rm_lp_coords(-0.5f, 5, 0, 0, 16, 16, &ds, &dt) && ds == 0 && dt == 5);
-	CHECK(rm_lp_coords(5, nextafterf(-1, 0), 0, 0, 16, 16, &ds, &dt) && ds == 5 && dt == 0);
-	CHECK(!rm_lp_coords(-1, 5, 0, 0, 16, 16, &ds, &dt) && !rm_lp_coords(5, -1, 0, 0, 16, 16, &ds, &dt));
+	CHECK(lp_coords(-0.5f, 5, 0, 0, 16, 16, &ds, &dt) && ds == 0 && dt == 5);
+	CHECK(lp_coords(5, nextafterf(-1, 0), 0, 0, 16, 16, &ds, &dt) && ds == 5 && dt == 0);
+	CHECK(!lp_coords(-1, 5, 0, 0, 16, 16, &ds, &dt) && !lp_coords(5, -1, 0, 0, 16, 16, &ds, &dt));
 	/* upper edge, positive end 80: 80.5 and 80.99 truncate to 80, ds 64 accepted; 81 refused */
-	CHECK(rm_lp_coords(80.5f, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
-	CHECK(rm_lp_coords(nextafterf(81, 0), 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
-	CHECK(!rm_lp_coords(81, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(lp_coords(80.5f, 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
+	CHECK(lp_coords(nextafterf(81, 0), 0, 16, -32, 64, 48, &ds, &dt) && ds == 64 && dt == 32);
+	CHECK(!lp_coords(81, 0, 16, -32, 64, 48, &ds, &dt));
 	/* upper edge, end 16 from texturemins -32: 16.5 truncates to 16, dt 48 accepted; 17 refused */
-	CHECK(rm_lp_coords(20, 16.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
-	CHECK(!rm_lp_coords(20, 17, 16, -32, 64, 48, &ds, &dt));
+	CHECK(lp_coords(20, 16.5f, 16, -32, 64, 48, &ds, &dt) && ds == 4 && dt == 48);
+	CHECK(!lp_coords(20, 17, 16, -32, 64, 48, &ds, &dt));
 	/* upper edge, negative end -32 (texturemins -64, extent 32): -32.5 is -32, ds 32 accepted; -31.5 is -31, refused */
-	CHECK(rm_lp_coords(-32.5f, 0, -64, 0, 32, 0, &ds, &dt) && ds == 32 && dt == 0);
-	CHECK(!rm_lp_coords(-31.5f, 0, -64, 0, 32, 0, &ds, &dt));
+	CHECK(lp_coords(-32.5f, 0, -64, 0, 32, 0, &ds, &dt) && ds == 32 && dt == 0);
+	CHECK(!lp_coords(-31.5f, 0, -64, 0, 32, 0, &ds, &dt));
 	/* the smallest texturemins: -32768.5 truncates to -32768, accepted; -32769 refused */
-	CHECK(rm_lp_coords(-32768.5f, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 0 && dt == 0);
-	CHECK(!rm_lp_coords(-32769, 0, -32768, 0, 32767, 0, &ds, &dt));
-	CHECK(rm_lp_coords(-1, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 32767 && dt == 0);
+	CHECK(lp_coords(-32768.5f, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 0 && dt == 0);
+	CHECK(!lp_coords(-32769, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(lp_coords(-1, 0, -32768, 0, 32767, 0, &ds, &dt) && ds == 32767 && dt == 0);
 
 	/* far outside each side; ds and dt untouched */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(-1e6f, 0, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(1e6f, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, -1e6f, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(20, 1e6f, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(-1e6f, 0, 16, -32, 64, 48, &ds, &dt) && !lp_coords(1e6f, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, -1e6f, 16, -32, 64, 48, &ds, &dt) && !lp_coords(20, 1e6f, 16, -32, 64, 48, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 
 	/* not finite, in either coordinate */
-	CHECK(!rm_lp_coords(NAN, 0, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(20, NAN, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(-INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, INFINITY, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, -INFINITY, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(NAN, 0, 16, -32, 64, 48, &ds, &dt) && !lp_coords(20, NAN, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(-INFINITY, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, INFINITY, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, -INFINITY, 16, -32, 64, 48, &ds, &dt));
 
 	/* near and past INT_MAX with texturemins -30000, extents 0 (the wrap the security review built) */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(in, 0, -30000, 0, 0, 0, &ds, &dt) && !rm_lp_coords(0, in, 0, -30000, 0, 0, &ds, &dt));
-	CHECK(!rm_lp_coords(5e9f, 0, -30000, 0, 0, 0, &ds, &dt) && !rm_lp_coords(-in, 0, -30000, 0, 0, 0, &ds, &dt));
+	CHECK(!lp_coords(in, 0, -30000, 0, 0, 0, &ds, &dt) && !lp_coords(0, in, 0, -30000, 0, 0, &ds, &dt));
+	CHECK(!lp_coords(5e9f, 0, -30000, 0, 0, 0, &ds, &dt) && !lp_coords(-in, 0, -30000, 0, 0, 0, &ds, &dt));
 	/* 2^31 does not fit an int, -2^31 does (and is below texturemins); either refused */
-	CHECK(!rm_lp_coords(2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
-	CHECK(!rm_lp_coords(-2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
-	CHECK(!rm_lp_coords(0, 2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
-	CHECK(!rm_lp_coords(0, -2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
-	CHECK(!rm_lp_coords(-3e9f, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(!lp_coords(2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(!lp_coords(-2147483648.0f, 0, -32768, 0, 32767, 0, &ds, &dt));
+	CHECK(!lp_coords(0, 2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
+	CHECK(!lp_coords(0, -2147483648.0f, 0, -32768, 0, 32767, &ds, &dt));
+	CHECK(!lp_coords(-3e9f, 0, -32768, 0, 32767, 0, &ds, &dt));
 	/* finite but past any integer type */
-	CHECK(!rm_lp_coords(1e30f, 0, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(-1e30f, 0, 16, -32, 64, 48, &ds, &dt));
-	CHECK(!rm_lp_coords(20, 1e30f, 16, -32, 64, 48, &ds, &dt) && !rm_lp_coords(20, -1e30f, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(1e30f, 0, 16, -32, 64, 48, &ds, &dt) && !lp_coords(-1e30f, 0, 16, -32, 64, 48, &ds, &dt));
+	CHECK(!lp_coords(20, 1e30f, 16, -32, 64, 48, &ds, &dt) && !lp_coords(20, -1e30f, 16, -32, 64, 48, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 
 	/* a negative extent holds no point */
 	ds = dt = 1234;
-	CHECK(!rm_lp_coords(16, 0, 16, 0, -1, 0, &ds, &dt) && !rm_lp_coords(16, 0, 16, 0, 0, -1, &ds, &dt));
+	CHECK(!lp_coords(16, 0, 16, 0, -1, 0, &ds, &dt) && !lp_coords(16, 0, 16, 0, 0, -1, &ds, &dt));
 	CHECK(ds == 1234 && dt == 1234);
 
 	/*
@@ -2661,7 +2639,7 @@ test_lp_coords(void)
 		int r, g;
 
 		ds = dt = gds = gdt = -1;
-		r = rm_lp_coords(s, t, smin, tmin, sext, text, &ds, &dt);
+		r = lp_coords(s, t, smin, tmin, sext, text, &ds, &dt);
 		g = gl1_lp_coords((int)s, (int)t, smin, tmin, sext, text, &gds, &gdt);
 
 		if ((r != g) || (r && ((ds != gds) || (dt != gdt))))
@@ -9239,7 +9217,7 @@ main(void)
 	test_world_line();
 	test_surface_extents();
 	test_lm_size();
-	test_lm_samples();
+	test_lm_nummaps();
 	test_lp_coords();
 	test_dlights();
 	test_lm_alloc();

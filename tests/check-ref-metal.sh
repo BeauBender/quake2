@@ -449,12 +449,13 @@ else
 fi
 seg 1 "${host:-host test}"
 
-# a map's light data from the file to the light maps and the light under an entity (FIX473): rm_model.c whole,
+# a map's light data from the file to the light maps and the light under an entity (FIX473, FIX477): rm_model.c whole,
 # with the sign comparison gl1's loader has too (Mod_LoadLeafs)
 lload=""
 # shellcheck disable=SC2086 # flags is a word list
 if ! cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_lightload_test" \
 	tests/metal/rm_lightload_test.c "$rm_dir/rm_light.c" "$rm_dir/rm_lightmap.c" "$rm_dir/rm_pure.c" \
+	"$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" \
 	"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/models.c \
 	src/client/refresh/files/pvs.c src/client/refresh/files/surf.c src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"

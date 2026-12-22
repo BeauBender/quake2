@@ -757,49 +757,6 @@ void rm_lm_face_rect(int light_s, int light_t, int smax, int tmax, float *out);
 /* The styles of a surface before the first RM_LM_STYLE_END, at most RM_LM_STYLES. */
 int rm_lm_nummaps(const unsigned char *styles);
 
-/*
- * The light samples of a surface: smax * tmax * 3 bytes per style, from
- * byte ofs of a lighting lump of lightlen bytes. 1 when ofs is not
- * negative, both extents are not negative and the whole run of nummaps
- * styles ends inside the lump (computed without overflow); 0 otherwise.
- * Sky and translucent surfaces are read by R_LightPoint with their own
- * extents, which rm_lm_size does not bound, so this takes the extents.
- */
-int rm_lm_samples_ok(long ofs, long extent0, long extent1, int nummaps, long lightlen);
-
-/*
- * What the loader does with the light offset of a surface of texinfo flags
- * texflags (FIX473), lightlen 0 for a map without light data. NONE, no
- * samples, so its lightmap is full bright (rm_lm_styles): a map without
- * light data, whatever ofs says; ofs -1; a warped surface, whose samples
- * are never read; a sky surface whose run does not fit. READ: the run at
- * ofs fits (rm_lm_samples_ok). REFUSED, and the map with it: every other
- * surface.
- */
-typedef enum
-{
-	RM_LM_SAMPLES_REFUSED,
-	RM_LM_SAMPLES_NONE,
-	RM_LM_SAMPLES_READ
-} rm_lm_samples_t;
-
-rm_lm_samples_t rm_lm_samples(long ofs, int texflags, long extent0, long extent1, int nummaps, long lightlen);
-
-/*
- * The light point's texture coordinates s, t on one surface of
- * texturemins smin, tmin and extents sext, text (gl1's
- * R_RecursiveLightPoint, bounded): 0 when s or t is not finite or its
- * truncation does not fit an int (gl1's conversion is undefined there);
- * otherwise gl1's truncation toward zero and its four checks, done in
- * 64-bit so no difference wraps: 1 with *ds, *dt set, 0 .. sext and
- * 0 .. text, exactly when gl1 accepts (a point within one texture unit
- * outside an edge is truncated onto it); 0 and nothing written
- * otherwise: no sample on this surface, the walk goes on. The traced point lies on the
- * node's plane, not on the face, and the texture vectors are bounded
- * only through the face's own vertices, so s and t can be anything.
- */
-int rm_lp_coords(float s, float t, short smin, short tmin, short sext, short text, int *ds, int *dt);
-
 /* MAX_DLIGHTS of ref.h, which this header does not include (rm_light.c and the host test hold them equal) */
 #define RM_MAX_DLIGHTS 32
 

@@ -422,16 +422,28 @@ t_drawn(int i, int ofs, int len)
 	return 1;
 }
 
-/* the light under an entity above luxel s, t of face i */
+/* the light under an entity above luxel s, t of face i, whose texture vectors lie in the plane z = 0 */
 static void
 t_point(int i, int s, int t, vec3_t color)
 {
 	const msurface_t *fa = &r_worldmodel->surfaces[i];
+	const float (*a)[4] = (const float (*)[4])fa->texinfo->vecs;
+	float det = a[0][0] * a[1][1] - a[0][1] * a[1][0], c[2];
 	entity_t e;
+	int k;
+
+	/* half a unit further from 0 than the luxel: the truncation takes that away, and no rounding matters */
+	c[0] = fa->texturemins[0] + s * 16;
+	c[1] = fa->texturemins[1] + t * 16;
+
+	for (k = 0; k < 2; k++)
+	{
+		c[k] += ((c[k] < 0) ? -0.5f : 0.5f) - a[k][3];
+	}
 
 	memset(&e, 0, sizeof(e));
-	e.origin[0] = fa->texturemins[0] + s * 16;
-	e.origin[1] = fa->texturemins[1] + t * 16;
+	e.origin[0] = (c[0] * a[1][1] - c[1] * a[0][1]) / det;
+	e.origin[1] = (c[1] * a[0][0] - c[0] * a[1][0]) / det;
 	e.origin[2] = 24;
 	R_LightPoint(&e, e.origin, color);
 }
@@ -661,9 +673,11 @@ test_turned(void)
 		const int len = maps[i].lightlen;
 		const msurface_t *fa;
 		int smax, tmax, maps_n, size, s, t, m, k, ok = 1;
+		char name[16];
 
 		t_shape = maps[i].shape;
-		CHECK(t_map("turned", &maps[i].f, 1, len));
+		snprintf(name, sizeof(name), "turned%d", i);   /* a map of the same name would not be loaded again */
+		CHECK(t_map(name, &maps[i].f, 1, len));
 		t_shape = NULL;
 
 		if (!r_worldmodel)
