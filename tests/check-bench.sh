@@ -3928,7 +3928,7 @@ t_gate() {
 		bad "gate: the gate waited past its bound of 2 s"
 	fi
 	_t=$(($(date +%s) - _t0))
-	[ "$_t" -ge 2 ] && [ "$_t" -le 20 ] || bad "gate: the bounded wait took $_t s, not about 2"
+	[ "$_t" -ge 2 ] || bad "gate: the bounded wait took $_t s, under its 2"
 	[ "$_st" -eq 1 ] || bad "gate: a set with a run outside the gate was not refused (status $_st)"
 	grep -q 'run 1 was not quiet (quiet.reason=gate)' "${E:?}/err" || bad "gate: the refusal does not name the run and the gate: $(cat "${E:?}/err")"
 	_st=0
@@ -3971,8 +3971,9 @@ t_gate() {
 # snapshots (before, after) and its gpu.gate the gate's reading, then the
 # settle's; the case has gate_hold=0, so the gate passes on its first reading.
 # The put runs with a sleep on PATH that records each nap's length in $E/naps
-# and then naps (FIX126), so a case can read the naps the settle took
-# instead of timing the put on a host that may be loaded.
+# and then naps (FIX126), so a case can read the naps the settle, or the
+# gate (t_gate_poll), took instead of timing the put on a host that may be
+# loaded.
 settle_put() {
 	# settle_put <before,after snapshot values> <gate readings, \n-separated> <extra case lines> [<poll>]
 	fresh settle
@@ -3989,7 +3990,7 @@ settle_put() {
 	: > "${E:?}/naps"
 	_t0=$(date +%s)
 	_st=0
-	# Bounded: a settle wait without its bound would not end.
+	# Bounded: a settle or gate wait without its bound would not end.
 	BENCH_GATE_POLL=${4:-0.05}
 	export BENCH_GATE_POLL
 	start env PATH="${E:?}/napbin:$PATH" sh "$R/bench.sh" baseline put "${E:?}/g.case" "$cA" > /dev/null 2> "${E:?}/err"
@@ -4057,8 +4058,9 @@ t_prewarm() {
 	done
 	_s=$(sed -n 's/^prewarm.seconds=//p' "${_f:-/dev/null}")
 	_n=$(sed -n 's/^prewarm.runs=//p' "${_f:-/dev/null}")
-	[ "${_s:-0}" -ge 2 ] && [ "${_s:-0}" -le 8 ] || bad "prewarm: it ran ${_s:-none} s, not its 2"
-	[ "${_n:-0}" -ge 2 ] || bad "prewarm: ${_n:-no} pieces of 0.3 s in 2 s"
+	[ "${_s:-0}" -ge 2 ] || bad "prewarm: it ran ${_s:-none} s, under its 2"
+	# At most 7 pieces of 0.3 s start in 2 s; a loaded host starts fewer (FIX441).
+	[ "${_n:-0}" -ge 1 ] && [ "${_n:-0}" -le 7 ] || bad "prewarm: ${_n:-no} pieces of 0.3 s in 2 s, not 1 to 7"
 	grep -q '^snap prewarm ' "${STUB:?}/log" || bad "prewarm: no snapshot was read in it"
 	[ "$(awk '{ print $3 }' "${STUB:?}/log" | sort -u | grep -c -v '^none$')" -eq 1 ] && ! grep -q ' none$' "${STUB:?}/log" ||
 		bad "prewarm: the pre-warm and the runs did not run in one lock hold: $(awk '{ print $2, $3 }' "${STUB:?}/log" | sort | uniq -c | tr '\n' '|')"
@@ -4070,9 +4072,7 @@ t_prewarm() {
 	store_setup
 	qcase p 's/^prewarm=.*/prewarm=30/; s/^settings=.*/settings=sleep=0.2 values=1/; s/^runs=.*/runs=1/; s/^warmup=.*/warmup=0/'
 	printf 'none\nnone\n3\n' > "${STUB:?}/thermal"
-	_t0=$(date +%s)
 	B baseline put "${E:?}/p.case" "$cA" > /dev/null 2> "${E:?}/err" || bad "prewarm: the put after a thermal stop failed: $(cat "${E:?}/err")"
-	[ $(($(date +%s) - _t0)) -lt 20 ] || bad "prewarm: a thermal warning did not stop it early"
 	_f=$(runfile p)
 	grep -qx prewarm.stop=thermal "${_f:-/dev/null}" && grep -qx prewarm.runs=2 "${_f:-/dev/null}" || bad "prewarm: the thermal stop is not marked: $(grep '^prewarm' "${_f:-/dev/null}" | tr '\n' ' ')"
 	grep -q 'the pre-warm stopped after .* a thermal warning' "${E:?}/err" || bad "prewarm: the stop is not said"
@@ -4314,28 +4314,18 @@ t_gate_poll() {
 		grep -q 'BENCH_GATE_POLL is a number of seconds, at least 0.01' "${E:?}/err" || bad "gate poll: '$_v': the refusal does not name the setting: $(sed -n 1p "${E:?}/err")"
 	done
 	env BENCH_GATE_POLL=0.01 sh "$R/bench.sh" lock run zzq -- true || bad "gate poll: BENCH_GATE_POLL=0.01 was refused"
-	store_setup
-	qcase g 's/^runs=.*/runs=1/; s/^warmup=.*/warmup=0/'
-	# gate_wait=4 and a stub that stays busy: the gate always naps (FIX111).
-	# With a wait of 1 s the gate broke before its first nap whenever its
-	# first snapshot crossed a whole-second boundary, and the uncut nap never
-	# ran. A busy reading and 4 s leave no boundary that skips the nap: the
-	# uncut nap is 20 s, the cut ones total 4 s. High-resolution time.
-	printf 'gate_wait=4\n' >> "${E:?}/g.case"
-	printf '50\n' > "${STUB:?}/gpu.gate"
-	_t0=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
-	start env BENCH_GATE_POLL=20 sh "$R/bench.sh" baseline put "${E:?}/g.case" "$cA" > /dev/null 2> "${E:?}/err"
-	if wait_gone 12 "$BG"; then collect "$BG" || true; else
-		ended 0 "$BG" || true
-		bad "gate poll: a poll of 20 s was not cut to the gate's wait of 4 s"
-	fi
-	_t=$(perl -MTime::HiRes=time -e 'printf "%.3f", time - $ARGV[0]' "$_t0")
-	case $_t in '' | *[!0-9.]*) bad "gate poll: no elapsed time ($_t)" ;; esac
-	# 4 s of wait plus 6 s for the readings and the put on a loaded host: under
-	# the 12 s wall bound, well under the 20 s uncut nap.
-	perl -e 'exit !($ARGV[0] < 4 + 6)' "$_t" || bad "gate poll: the gate with gate_wait=4 took $_t s, over its wait and one reading"
-	# The gate really napped: at least 2 readings, and it timed out on its wait.
-	[ "$(cat "${STUB:?}/n.gate")" -ge 2 ] && grep -q 'quiet.reason=gate' "${E:?}/err" || bad "gate poll: the gate did not nap and time out"
+	# gate_wait=4 and a GPU that stays busy, so the gate always naps: with a
+	# wait of 1 s its first reading could cross a second and end it (FIX111).
+	# The naps say whether one was cut, not the put's time, which a loaded
+	# host lengthens (FIX441): the uncut nap is 20 s, the cut one at most 4.
+	# The readings say that the gate ended in time: the cut nap is all of the
+	# whole seconds left, so the reading after it finds gate_wait over and a
+	# correct gate cannot take a third.
+	settle_put 0 '50\n' 'gate_wait=4' 20
+	awk '$1 > 4 { exit 1 }' "${E:?}/naps" || bad "gate poll: a poll of 20 s was not cut to the gate's wait of 4 s (naps: $(tr '\n' ' ' < "${E:?}/naps"))"
+	grep -Eqx '[1-4]' "${E:?}/naps" || bad "gate poll: the poll of 20 s took no nap"
+	[ "$(cat "${STUB:?}/n.gate")" -eq 2 ] || bad "gate poll: $(cat "${STUB:?}/n.gate") readings; one before the nap and one after it end a wait of 4 s"
+	[ "$_st" -eq 1 ] && grep -q 'quiet.reason=gate)' "${E:?}/err" || bad "gate poll: the gate did not end at its wait of 4 s (status $_st): $(cat "${E:?}/err")"
 	[ "$fails" -eq 0 ]
 }
 
@@ -4891,6 +4881,7 @@ mutant top-argv core/snap.sh 'ps -A -r -o pcpu= -o ucomm=' 'ps -A -r -o pcpu= -o
 mutant freq-reason-lost core/snap.sh 'if [ -n "$_fw_r" ]; then' 'if false; then' t_freq_reason || mfail=1
 mutant gate-poll-unchecked bench.sh 'bench_die 2 "BENCH_GATE_POLL is a number of seconds, at least 0.01"' ':' t_gate_poll || mfail=1
 mutant gate-nap-uncut core/snap.sh 'then _gt_nap=$_gt_left; fi' 'then :; fi' t_gate_poll || mfail=1
+mutant gate-ends-late core/snap.sh 'if [ $((_gt_now - _gt_t0)) -ge "$_gt_wait" ]; then' 'if [ $((_gt_now - _gt_t0)) -ge "$((_gt_wait + 15))" ]; then' t_gate_poll || mfail=1
 mutant ttl-unchecked bench.sh 'bench_is_uint "${BENCH_QUIET_TTL:-3600}" ||' 'true ||' t_leading_zero || mfail=1
 mutant probe-after-gate core/measure.sh '	bench_freq_init' '	:' t_probe_first || mfail=1
 mutant snap-source-lost core/snap.sh 'if [ -n "${BENCH_SNAP_READER:-}" ]; then echo stub; else echo system; fi' 'echo system' t_store || mfail=1

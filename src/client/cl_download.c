@@ -44,6 +44,9 @@ extern byte *precache_model;
    skip over a texture missing on the server. */
 static qboolean dont_restart_texture_stage;
 
+/* the length of precache_model */
+static int precache_model_len;
+
 static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 
 #define PLAYER_MULT 5
@@ -53,12 +56,18 @@ static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 #define TEXTURE_CNT (ENV_CNT + 13)
 
 /* A precache starts at the models, and no skip left by the map before
-   carries into its sky and texture stages */
+   carries into its sky and texture stages, nor a model kept for its skins */
 void
 CL_StartPrecache(void)
 {
 	precache_check = CS_MODELS;
 	dont_restart_texture_stage = false;
+
+	if (precache_model)
+	{
+		FS_FreeFile(precache_model);
+		precache_model = 0;
+	}
 }
 
 void
@@ -67,6 +76,7 @@ CL_RequestNextDownload(void)
 	unsigned int map_checksum; /* for detecting cheater maps */
 	char fn[MAX_OSPATH];
 	dmdl_t *pheader;
+	int num_skins, ofs_skins;
 
 	if (cls.state != ca_connected)
 	{
@@ -120,7 +130,7 @@ CL_RequestNextDownload(void)
 				/* checking for skins in the model */
 				if (!precache_model)
 				{
-					FS_LoadFile(cl.configstrings[precache_check],
+					precache_model_len = FS_LoadFile(cl.configstrings[precache_check],
 							(void **)&precache_model);
 
 					if (!precache_model)
@@ -129,41 +139,40 @@ CL_RequestNextDownload(void)
 						precache_check++;
 						continue; /* couldn't load it */
 					}
-
-					if (LittleLong(*(unsigned *)precache_model) !=
-						IDALIASHEADER)
-					{
-						/* not an alias model */
-						FS_FreeFile(precache_model);
-						precache_model = 0;
-						precache_model_skin = 0;
-						precache_check++;
-						continue;
-					}
-
-					pheader = (dmdl_t *)precache_model;
-
-					if (LittleLong(pheader->version) != ALIAS_VERSION)
-					{
-						precache_check++;
-						precache_model_skin = 0;
-						continue; /* couldn't load it */
-					}
 				}
 
 				pheader = (dmdl_t *)precache_model;
+				num_skins = 0;
+				ofs_skins = 0;
 
-				while (precache_model_skin - 1 < LittleLong(pheader->num_skins))
+				/* the header, and then the skin names, must lie
+				   inside the file; anything else has no skins */
+				if ((precache_model_len >= (int)sizeof(dmdl_t)) &&
+					(LittleLong(pheader->ident) == IDALIASHEADER) &&
+					(LittleLong(pheader->version) == ALIAS_VERSION))
 				{
-					if (!CL_CheckOrDownloadFile((char *)precache_model +
-								LittleLong(pheader->ofs_skins) +
-								(precache_model_skin - 1) * MAX_SKINNAME))
+					num_skins = LittleLong(pheader->num_skins);
+					ofs_skins = LittleLong(pheader->ofs_skins);
+
+					/* divided, so that nothing can overflow */
+					if ((ofs_skins < 0) ||
+						(num_skins > (precache_model_len - ofs_skins) / MAX_SKINNAME))
 					{
-						precache_model_skin++;
+						num_skins = 0;
+					}
+				}
+
+				while (precache_model_skin - 1 < num_skins)
+				{
+					/* a copy: the download step normalises the name in place */
+					memcpy(fn, precache_model + ofs_skins +
+							(precache_model_skin - 1) * MAX_SKINNAME, MAX_SKINNAME);
+					precache_model_skin++;
+
+					if (memchr(fn, '\0', MAX_SKINNAME) && !CL_CheckOrDownloadFile(fn))
+					{
 						return; /* started a download */
 					}
-
-					precache_model_skin++;
 				}
 
 				if (precache_model)
@@ -510,6 +519,29 @@ CL_DownloadHasExtension(const char *filename, const char *ext)
 }
 
 /*
+ * True if the name's first directory is save/, where the savegames are.
+ * A volume that folds case opens it by any spelling that folds to it, one
+ * with U+017F (LATIN SMALL LETTER LONG S) included, so a first directory
+ * with a byte outside ASCII counts too: no stock directory has one.
+ * CL_Download_f leaves a backslash in the name, so one ends it as well.
+ */
+static qboolean
+CL_DownloadIntoSave(const char *filename)
+{
+	size_t i, len = strcspn(filename, "/\\");
+
+	for (i = 0; i < len; i++)
+	{
+		if ((unsigned char)filename[i] >= 0x80)
+		{
+			return true;
+		}
+	}
+
+	return (len == 4) && (Q_strncasecmp(filename, "save", 4) == 0);
+}
+
+/*
  * Returns true if a file is filtered and
  * should not be downloaded, false otherwise.
  */
@@ -535,9 +567,25 @@ CL_DownloadFilter(const char *filename)
 		NULL,
 	};
 
-	if ((*filename == '.') || (*filename == '/') || strchr(filename, ':') || strstr(filename, ".."))
+	/* The start-server menu puts a map's name into a command, so no name
+	   holds a ';', a quote or a line break, which could end or split it.
+	   Other control characters and DEL are refused with them: no file name
+	   needs one, and the console would print it (FIX435). Asked first, so
+	   that no line below prints one, and this one ends before it. */
+	i = strcspn(filename, "\x7f");
+	i = Q_min(i, Cmd_NameSpan(filename));
+
+	if (filename[i])
 	{
-		Com_Printf("Refusing to download a path containing '..' or ':' or starting with '.' or '/': %s\n", filename);
+		Com_Printf("Refusing to download a name with a ';', a quote or a control character after: %.*s\n",
+				(int)i, filename);
+		return true;
+	}
+
+	if ((*filename == '.') || (*filename == '/') || (*filename == '\\') ||
+		strchr(filename, ':') || strstr(filename, ".."))
+	{
+		Com_Printf("Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\\': %s\n", filename);
 		return true;
 	}
 
@@ -550,6 +598,14 @@ CL_DownloadFilter(const char *filename)
 	if (!strchr(filename, '/'))
 	{
 		Com_Printf("Refusing to download a file at the top of a game directory: %s\n", filename);
+		return true;
+	}
+
+	/* a file there would be offered as the player's savegame, and a load
+	   sets cvars from it */
+	if (CL_DownloadIntoSave(filename))
+	{
+		Com_Printf("Refusing to download into the savegame directory: %s\n", filename);
 		return true;
 	}
 

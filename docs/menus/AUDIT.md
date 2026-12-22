@@ -2,9 +2,10 @@
 
 TASK335 (#1273), slice B. One row for each item that the menu code builds (`src/client/menu/menu.c` and
 `src/client/menu/videomenu.c`, with the tables of `src/client/menu/vidrules.c`), as the code stood at the head of
-slice A (79b89be6e). `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails,
-naming the item, on an item without a row or a row without an item; its header says what it can and cannot see.
-This slice changes no menu behaviour: the "should" column is the card's goal, for the slices that follow.
+slice A (79b89be6e); a slice that changes how an item applies updates its row (slice C: "touch controls").
+`tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
+item without a row or a row without an item; its header says what it can and cannot see.
+Slice B changed no menu behaviour: the "should" column is the card's goal, for the slices that follow.
 
 The columns:
 
@@ -22,7 +23,7 @@ The columns:
   and starts `vid_restart` when the setting needs one); "apply (restart)" (the tuning page's item of that name);
   "console message only" (the item writes the cvar at once, and the menu says "apply required" in its status
   bar, while the change shows only after a restart); "read at start" (the engine reads it once, when the app
-  starts); "at the next map" (a server or game rule read when a map starts).
+  starts; no item is left that way after slice C); "at the next map" (a server or game rule read when a map starts).
 - **should**: what the card asks for: "at once"; "restart by itself" (the renderer restarts on the choice or on
   leaving the page, keeps the game and returns to the page); "apply, old back unless confirmed" (a display mode
   or a renderer); "no change" (already at once, or not a setting).
@@ -47,10 +48,10 @@ The columns:
 | Game | save game | `s_game_menu/s_save_game_action` | opens Save game | - | at once | no change |
 | Game | credits | `s_game_menu/s_credits_action` | opens the credits | - | at once | no change |
 | Game | mods | `s_game_menu/s_mods_action` | opens Mods | - | at once | no change |
-| Load game | (quick save slot) | `s_loadgame_menu/s_loadgame_actions[0]` | `load quick` | `server/sv_cmd.c:SV_Loadgame_f` | at once | no change |
-| Load game | (save slots) | `s_loadgame_menu/s_loadgame_actions[i + 1]` | `load save<n>` | `server/sv_cmd.c:SV_Loadgame_f` | at once | no change |
+| Load game | (quick save slot) | `s_loadgame_menu/s_loadgame_actions[0]` | `load quick`; `<damaged>` and greyed when `load` would refuse its `server.ssv` (FIX434) | `server/sv_cmd.c:SV_Loadgame_f` | at once | no change |
+| Load game | (save slots) | `s_loadgame_menu/s_loadgame_actions[i + 1]` | `load save<n>`; `<damaged>` and greyed as the quick save slot (FIX434) | `server/sv_cmd.c:SV_Loadgame_f` | at once | no change |
 | Save game | (quick save slot) | `s_savegame_menu/s_savegame_actions[0]` | - (refuses: `SaveGameCallback` shows a popup, the slot is reserved for quicksaves, and writes nothing) | - | not a setting | no change |
-| Save game | (save slots) | `s_savegame_menu/s_savegame_actions[i + 1]` | `save save<n>` | `server/sv_cmd.c:SV_Savegame_f` | at once | no change |
+| Save game | (save slots) | `s_savegame_menu/s_savegame_actions[i + 1]` | `save save<n>`, over a `<damaged>` save too (FIX434); the autosave slot on the first page refuses as the quick save slot does | `server/sv_cmd.c:SV_Savegame_f` | at once | no change |
 | Mods | mod | `s_mods_menu/s_mods_list` | (choice held for apply) | - | apply | no change |
 | Mods | apply | `s_mods_menu/s_mods_apply_action` | `game <mod>` | `common/filesystem.c:FS_BuildGameSpecificSearchPath` | at once (the server stops, the demo loop starts) | no change |
 | Multiplayer | join network server | `s_multiplayer_menu/s_join_network_server_action` | opens Join server | - | at once | no change |
@@ -142,7 +143,7 @@ The columns:
 | Gamepad | gyro options | `s_joy_menu/s_joy_gyro_action` | opens Gyro | - | at once | no change |
 | Gamepad | customize buttons | `s_joy_menu/s_joy_customize_buttons_action` | opens Gamepad buttons | - | at once | no change |
 | Gamepad | custom. alt buttons | `s_joy_menu/s_joy_customize_alt_buttons_action` | opens Gamepad alt buttons | - | at once | no change |
-| Gamepad | touch controls | `s_joy_menu/s_joy_touch_box` | `in_touch` | `client/input/sdl3.c:IN_TouchAttach` (once, at start) | read at start | at once (slice C) |
+| Gamepad | touch controls | `s_joy_menu/s_joy_touch_box` | `in_touch` | `client/input/sdl3.c:IN_TouchShown` (each frame and each touch event) | at once | no change |
 | Gamepad | touch size | `s_joy_menu/s_joy_touch_scale_slider` | `in_touch_scale` | `client/input/sdl3.c:IN_TouchSync` (each touch event) | at once | no change |
 | Gamepad | left-handed | `s_joy_menu/s_joy_touch_swap_box` | `in_touch_swap` | `client/input/sdl3.c:IN_TouchSync` (each touch event) | at once | no change |
 | Sticks | layout | `s_sticks_config_menu/s_stk_layout_box` | `joy_layout` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |

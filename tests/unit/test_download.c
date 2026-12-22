@@ -86,6 +86,7 @@ TEST(download_filter)
 		"maps/..",
 		".hidden",
 		"/etc/passwd",
+		"\\maps/q2dm1.bsp",
 		"c:/autoexec.cfg",
 		"maps:stream",
 		"game.dll",
@@ -164,6 +165,13 @@ TEST(download_filter_extension_table)
 		{"foo.wav", true},
 		{"pak9.pa\xe2\x84\xaa", true},
 		{"x", true},
+		/* a character that could end or split a command, or another
+		   control character, refused: the start-server menu puts a
+		   map's name into a command (FIX435) */
+		{"maps/a;b.bsp", true},
+		{"maps/a\nb.bsp", true},
+		{"maps/a\x7f" "b.bsp", true},
+		{"maps/a b-c_d+e.bsp", false},
 		/* ordinary assets and cfg text elsewhere, accepted */
 		{"maps/x.bsp", false},
 		{"sound/x.wav", false},
@@ -223,6 +231,21 @@ TEST(download_filter_extension_table)
 				table[i].name, cls.netchan.message.cursize == 0,
 				(int)table[i].refused);
 		}
+	}
+
+	/* the command above cannot carry a quote, a configstring can */
+	reset_client();
+	T_CHECK(CL_CheckOrDownloadFile("maps/a\"b.bsp"));
+	T_EQ_INT(cls.netchan.message.cursize, 0);
+
+	/* the line for a control character does not print it, also when
+	   another rule refuses the name */
+	for (i = 0; i < 2; i++)
+	{
+		t_console_reset();
+		T_CHECK(CL_CheckOrDownloadFile(i ? "a\nb\x01" : "maps/a\nb\x01.bsp"));
+		T_EQ_STR(t_console(), va("Refusing to download a name with a ';', a quote or a control character after: %s\n",
+			i ? "a" : "maps/a"));
 	}
 }
 
@@ -285,6 +308,51 @@ TEST(download_pak_cfg_never_runs)
 TEST(download_pak_cfg_never_runs_kelvin)
 {
 	pak_cfg_never_runs("pak9.pa\xe2\x84\xaa");
+}
+
+/* A download never lands in a savegame slot, whatever the spelling of
+   the directory a case-folding volume accepts: U+017F, LATIN SMALL
+   LETTER LONG S, folds to "s". Other directories named save, or with a
+   name that starts so, are no slots. A backslash counts as a slash.
+   Mutants: CL_DownloadIntoSave always false; its compare case-sensitive;
+   its test for a byte outside ASCII removed; the backslash taken out of
+   its strcspn, or of the filter's first rule. */
+TEST(download_filter_savegame_directory)
+{
+	static const struct
+	{
+		const char *name;
+		qboolean refused;
+	} table[] = {
+		{"save/save1/server.ssv", true},
+		{"save/current/base1.sav", true},
+		{"save//quick/server.ssv", true},
+		{"save/x.wav", true},
+		{"SAVE/save1/server.ssv", true},
+		{"sAvE/save1/server.ssv", true},
+		{"\xc5\xbf" "ave/save1/server.ssv", true},
+		{"save\\save1/server.ssv", true},
+		{"\\save/save1/server.ssv", true},
+		{"maps/save/x.bsp", false},
+		{"saves/x.wav", false},
+		{"sav/x.wav", false},
+		{"sound/caf\xc3\xa9.wav", false},
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(table) / sizeof(table[0]); i++)
+	{
+		reset_client();
+		Cmd_TokenizeString(va("download \"%s\"", table[i].name), false);
+		CL_Download_f();
+
+		if ((cls.netchan.message.cursize == 0) != table[i].refused)
+		{
+			t_fail(__FILE__, __LINE__, "%s: refused %d, want %d",
+				table[i].name, cls.netchan.message.cursize == 0,
+				(int)table[i].refused);
+		}
+	}
 }
 
 TEST(download_filter_nodownload_list_and_existing)
