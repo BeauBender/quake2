@@ -1300,6 +1300,7 @@ Menu_PointerSpin(menulist_s *l)
 		}
 
 		l->curvalue = next;
+		l->generic.touched = true;
 
 		if (l->generic.callback)
 		{

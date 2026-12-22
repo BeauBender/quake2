@@ -375,6 +375,35 @@ tm_goto(const char *name)
 	return false;
 }
 
+/* its place on the page shown */
+static int
+tm_item(const void *item)
+{
+	const menuframework_s *m = M_GetActiveMenu();
+	int i = 0;
+
+	while (i < m->nitems && m->items[i] != item)
+	{
+		i++;
+	}
+
+	T_REQUIRE(i < m->nitems);
+	return i;
+}
+
+/* a press on the item under the cursor, with its place, as visionOS sends one (IN_MenuPointer) */
+static void
+tm_press(void)
+{
+	const menuframework_s *m = M_GetActiveMenu();
+	const menucommon_s *c = m->items[m->cursor];
+	const float scale = SCR_GetMenuScale();
+
+	M_PointerPos(true, m->x + c->x + (RCOLUMN_OFFSET + 4) * scale, (m->y + c->y + 4) * scale);
+	tm_key(K_MOUSE1);
+	M_PointerPos(false, 0, 0);
+}
+
 static qboolean
 tm_open(const tm_page_t *p)
 {
@@ -866,6 +895,34 @@ TEST(menu_text_over_a_servers)
 	}
 
 	tm_line(false, "unalias t_tm_alias\n");
+	tm_teardown();
+}
+
+/* a list that a pointer's press moved is the player's too, where the menu writes it later: with "apply", or when it
+   closes */
+TEST(menu_a_pointers_press_is_saved)
+{
+	static const tm_page_t video = {"s_opengl_menu", M_Menu_Video_f, {NULL}, "apply"};
+	const char *saved;
+
+	tm_setup();
+	tm_reset("gl1", "0");
+	tm_server("r_anisotropic", "5");
+	T_REQUIRE(tm_open(&video) && tm_goto("vertical sync"));
+	tm_press();
+	tm_leave(&video, true);
+	T_EQ_STR(Cvar_VariableString("r_vsync"), "0");
+	saved = tm_saved("r_vsync", true);
+	T_EQ_STR(saved ? saved : "(no line)", "0");
+	T_CHECK(tm_saved("r_anisotropic", false) == NULL);
+
+	T_REQUIRE(tm_open(&tm_pages[4]));
+	M_GetActiveMenu()->cursor = tm_item(&s_player_skin_box);
+	tm_press();
+	tm_leave(&tm_pages[4], false);
+	T_EQ_STR(Cvar_VariableString("skin"), "male/major");
+	saved = tm_saved("skin", true);
+	T_EQ_STR(saved ? saved : "(no line)", "male/major");
 	tm_teardown();
 }
 

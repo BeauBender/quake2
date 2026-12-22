@@ -94,7 +94,7 @@ typedef struct
 	void (*ownerdraw)(void *self);
 	void (*cursordraw)(void *self);
 
-	qboolean touched; /* a key moved the list or edited the field since the page was built (FIX443) */
+	qboolean touched; /* a key or a pointer moved the list, or a key edited the field, since the page was built (FIX443) */
 } menucommon_s;
 
 typedef struct
