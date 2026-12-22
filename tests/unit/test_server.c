@@ -785,7 +785,8 @@ t446_error_child(void *arg)
 	}
 }
 
-/* One case: its replies are returned, its console and log checked. */
+/* One case, arg being the code of its error (ERR_FATAL 0, ERR_DROP 1,
+   ERR_DISCONNECT 2): its replies are returned, its console and log checked. */
 static const char *
 t446_error(const char *arg, int status, qboolean goes_on)
 {
@@ -822,17 +823,17 @@ t446_error(const char *arg, int status, qboolean goes_on)
 
 TEST(sv_rcon_error_ends_the_redirect)
 {
-	T_EQ_STR(t446_error(va("%i", ERR_DROP), 0, true), T446_REPLY);
-	T_EQ_STR(t446_error(va("%i", ERR_DISCONNECT), 0, true), T446_REPLY);
-	T_EQ_STR(t446_error(va("%i", ERR_FATAL), 1, false), T446_REPLY);
+	T_EQ_STR(t446_error("1", 0, true), T446_REPLY);
+	T_EQ_STR(t446_error("2", 0, true), T446_REPLY);
+	T_EQ_STR(t446_error("0", 1, false), T446_REPLY);
 }
 
 /* The reply itself ends in an error: the server ends, with the text of the
    first error on its console and in its log. */
 TEST(sv_rcon_error_in_the_reply)
 {
-	T_EQ_STR(t446_error(va("%i unsendable", ERR_DROP), 1, false), "_replies:\n");
-	T_EQ_STR(t446_error(va("%i unsendable", ERR_FATAL), 1, false), "_replies:\n");
+	T_EQ_STR(t446_error("1 unsendable", 1, false), "_replies:\n");
+	T_EQ_STR(t446_error("0 unsendable", 1, false), "_replies:\n");
 }
 
 /* A line of a given length behind some other output. */

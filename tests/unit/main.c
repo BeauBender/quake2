@@ -22,6 +22,7 @@
 
 #include <errno.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -59,6 +60,7 @@ static const t_case_t *t_current;
 static int t_current_failures;
 static jmp_buf t_test_jmp;
 static jmp_buf t_runner_abortframe;
+static int t_stdout = -1; /* the real one, while t_mute has it */
 static int t_pins_written;
 
 /* Console capture: rd_buf is the engine's redirect buffer, flushed into cap. */
@@ -110,10 +112,43 @@ t_abort_test(void)
 	longjmp(t_test_jmp, 1);
 }
 
+/* An error ends the capture, so what the engine prints after it goes to
+   stdout: that of an expected error is not shown. */
+void
+t_mute(void)
+{
+	int null;
+
+	if (t_in_child || (t_stdout >= 0) || ((null = open("/dev/null", O_WRONLY)) < 0))
+	{
+		return;
+	}
+
+	fflush(stdout);
+	t_stdout = dup(STDOUT_FILENO);
+	dup2(null, STDOUT_FILENO);
+	close(null);
+}
+
 void
 t_rearm_abortframe(void)
 {
 	memcpy(abortframe, t_runner_abortframe, sizeof(jmp_buf));
+
+	if (t_stdout >= 0)
+	{
+		fflush(stdout);
+		dup2(t_stdout, STDOUT_FILENO);
+		close(t_stdout);
+		t_stdout = -1;
+	}
+
+	/* A child's console is its stdout, where the parent reads it. */
+	if (!t_in_child)
+	{
+		t_console(); /* keeps what the capture holds */
+		t_console_rearm();
+	}
 }
 
 /* ---- text buffers ---- */
@@ -861,6 +896,7 @@ main(int argc, char **argv)
 		if (YQ2_SETJMP(abortframe))
 		{
 			t_fail(t_current->file, 0, "unexpected Com_Error(ERR_DROP); console:\n%s", t_console());
+			t_rearm_abortframe();
 		}
 		else
 		{
@@ -877,6 +913,7 @@ main(int argc, char **argv)
 				   reset the source: the next test's lines are not
 				   the server's (FIX153). */
 				Cbuf_ResetSource();
+				t_rearm_abortframe();
 			}
 		}
 

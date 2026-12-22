@@ -61,10 +61,26 @@ Com_BeginRedirect(int target, char *buffer, int buffersize, void (*flush)(int, c
 	*rd_buffer = 0;
 }
 
+/*
+ * Hands the buffer on and empties it. What the flush itself prints, a
+ * failed send for one, goes to the console: in the buffer it would start
+ * the next flush from inside this one.
+ */
+static void
+Com_FlushRedirect(void)
+{
+	int target = rd_target;
+
+	rd_target = 0;
+	rd_flush(target, rd_buffer);
+	rd_target = target;
+	*rd_buffer = 0;
+}
+
 void
 Com_EndRedirect(void)
 {
-	rd_flush(rd_target, rd_buffer);
+	Com_FlushRedirect();
 
 	rd_target = 0;
 	rd_buffer = NULL;
@@ -96,13 +112,22 @@ Com_VPrintf(int print_level, const char *fmt, va_list argptr)
 
 		if (rd_target)
 		{
-			if ((msgLen + strlen(rd_buffer)) > (rd_buffersize - 1))
+			const char *rest = msg;
+
+			if (*rd_buffer && ((msgLen + strlen(rd_buffer)) > (rd_buffersize - 1)))
 			{
-				rd_flush(rd_target, rd_buffer);
-				*rd_buffer = 0;
+				Com_FlushRedirect();
 			}
 
-			strcat(rd_buffer, msg);
+			/* a line longer than the buffer goes in pieces */
+			while (strlen(rest) > (rd_buffersize - 1))
+			{
+				Q_strlcpy(rd_buffer, rest, rd_buffersize);
+				rest += rd_buffersize - 1;
+				Com_FlushRedirect();
+			}
+
+			strcat(rd_buffer, rest);
 			return;
 		}
 
@@ -241,6 +266,13 @@ Com_MDPrintf(const char *fmt, ...)
 	Com_Printf("%s", msg);
 }
 
+static void
+Com_PrintError(const char *msg)
+{
+	Com_Printf("********************\nERROR: %s\n********************\n",
+			msg);
+}
+
 /*
  * Both client and server can use this, and it will
  * do the apropriate things.
@@ -251,6 +283,7 @@ Com_Error(int code, const char *fmt, ...)
 	va_list argptr;
 	static char msg[MAXPRINTMSG];
 	static qboolean recursive;
+	int redirected;
 
 	if (recursive)
 	{
@@ -279,6 +312,25 @@ Com_Error(int code, const char *fmt, ...)
 	   text. A server line keeps its source only for its run (FIX153). */
 	Cbuf_ResetSource();
 
+	/* The error also ends the command whose output is redirected. The
+	   console and the log get the text first, so they have it if the
+	   reply fails, then the reply ends with it. What is printed from
+	   here on, the teardown included, is no part of the reply. */
+	redirected = rd_target;
+	rd_target = 0;
+
+	if (redirected || (code == ERR_DROP))
+	{
+		Com_PrintError(msg);
+	}
+
+	if (redirected)
+	{
+		rd_target = redirected;
+		Com_PrintError(msg);
+		Com_EndRedirect();
+	}
+
 	if (code == ERR_DISCONNECT)
 	{
 #ifndef DEDICATED_ONLY
@@ -289,8 +341,6 @@ Com_Error(int code, const char *fmt, ...)
 	}
 	else if (code == ERR_DROP)
 	{
-		Com_Printf("********************\nERROR: %s\n********************\n",
-				msg);
 		SV_Shutdown(va("Server crashed: %s\n", msg), false);
 #ifndef DEDICATED_ONLY
 		CL_Drop();
