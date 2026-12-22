@@ -24,6 +24,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK41](../runbook/TASK41.md): `gl1` references and the `soft` against `gl1` thresholds (card P3)
 - [TASK49](../runbook/TASK49.md): The `world` scenario against the software renderer
 - [TASK50](../runbook/TASK50.md): Sky, water and translucent surfaces against the software renderer
+- [FIX464](../runbook/FIX464.md): the Mac app's folder question says to choose a folder that holds only Quake II, and refuses one whose `pak0.pak` is no pack file
 - [TASK51](../runbook/TASK51.md): The `models` scenario against the software renderer
 - [TASK52](../runbook/TASK52.md): Particles against the software renderer
 - [TASK53](../runbook/TASK53.md): Acceleration structures in `ref_metal` (RT1)
