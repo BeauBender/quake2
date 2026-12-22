@@ -624,31 +624,32 @@ test_refused(void)
 }
 
 /*
- * A map whose last lit face has a longer run than its light tool wrote,
- * because the two round alike only by chance: it loads, its light map is
- * what gl1 draws, and every reader of the samples stays in the data and
- * the room behind it (the address sanitizer): the light map, the light
- * under an entity and the exposure fit of the ray-traced direct light, at
- * every luxel. The shapes are those of the unit suite's fb_turned_cases;
- * how many luxels the loader gives one depends on how the compiler rounds
- * the sum, so the upright face at the end is written with 3 by 3 luxels
- * where every loader has 5 by 5. Its mutants: no slack or half of it, and
- * no room, or less than a face reads.
+ * A map whose last lit face is turned. It gets the size that id's light
+ * tool gives it, as in the other renderers (Mod_TexRange, FIX475). A tool
+ * that sums otherwise wrote a shorter run for some: the map loads, its
+ * light map is what gl1 draws, and every reader of the samples stays in
+ * the data and the room behind it (the address sanitizer): the light map,
+ * the light under an entity and the exposure fit of the ray-traced direct
+ * light, at every luxel. The shapes are those of the unit suite's
+ * fb_size_cases and fb_turned_cases; the upright face at the end is
+ * written with 3 by 3 luxels where every loader has 5 by 5. Its mutants:
+ * no slack or half of it, no room or less than a face reads, and the sum
+ * as one expression.
  */
 static void
 test_turned(void)
 {
-	/* 64 by 48 units turned by 60 degrees: 5 by 5 luxels in the file, 5 by 6 where clang fuses the sum */
+	/* 64 by 48 units turned by 60 degrees, lit by id's tool: 5 by 5 luxels in both; 5 by 6 if the sum is fused */
 	static const t_shape_t turned60 = {
 		{{488, 920, 0}, {520, 975.425598f, 0}, {478.430786f, 999.425598f, 0}, {446.430786f, 944, 0}},
 		{{0.5f, 0.866025388f, 0, -16.743372f}, {0.866025388f, -0.5f, 0, 37.3796043f}}
 	};
-	/* larger at both ends of an axis: 2 by 15 in the file, 4 by 15 where clang fuses the sum */
+	/* larger at both ends of an axis: 5 by 10 from ericw-tools or q2tools-220, 7 by 10 here */
 	static const t_shape_t both = {
-		{{-659, -191, 0}, {-640.495728f, -183.411072f, 0}, {-681.475891f, -83.4879837f, 0}, {-699.980164f, -91.0769043f, 0}},
-		{{0.740171075f, 0.303556919f, 0, 97.7520981f}, {-0.758892357f, 1.85042763f, 0, 209.32164f}}
+		{{304, -216, 0}, {353.737335f, -175.723495f, 0}, {273.184326f, -76.2488098f, 0}, {223.446991f, -116.525314f, 0}},
+		{{0.777145982f, 0.629320383f, 0, -100.319176f}, {-0.629320383f, 0.777145982f, 0, 359.176941f}}
 	};
-	/* turned by 20 degrees: 5 by 4 in the file, 5 by 5 where the sum is id's float */
+	/* turned by 20 degrees: 5 by 4 from those two tools, 5 by 5 here */
 	static const t_shape_t turned20 = {
 		{{-480, 904, 0}, {-419.85968f, 925.889282f, 0}, {-436.276642f, 970.994507f, 0}, {-496.416962f, 949.105225f, 0}},
 		{{0.939692616f, 0.342020154f, 0, 253.866241f}, {-0.342020154f, 0.939692616f, 0, -981.651794f}}
@@ -657,13 +658,14 @@ test_turned(void)
 	{
 		const t_shape_t *shape;
 		int lightlen;
+		int smax, tmax;   /* the loader's size, in luxels */
 		t_face_t f;
 	} maps[] = {
-		{ &turned60, 3 * 5 * 5, { 0, 64, 0, { 0, 255, 255, 255 } } },
-		{ &both, 4 * 3 * 2 * 15, { 0, 64, 0, { 0, 1, 2, 3 } } },
-		{ &turned20, 3 * 5 * 4, { 0, 64, 0, { 0, 255, 255, 255 } } },
-		{ NULL, 3 * 3 * 3, { 0, 64, 0, { 0, 255, 255, 255 } } },
-		{ NULL, 4 * 3 * 3 * 3, { 0, 64, 0, { 0, 1, 2, 3 } } },
+		{ &turned60, 3 * 5 * 5, 5, 5, { 0, 64, 0, { 0, 255, 255, 255 } } },
+		{ &both, 3 * 3 * 5 * 10, 7, 10, { 0, 64, 0, { 0, 1, 2, 255 } } },
+		{ &turned20, 3 * 5 * 4, 5, 5, { 0, 64, 0, { 0, 255, 255, 255 } } },
+		{ NULL, 3 * 3 * 3, 5, 5, { 0, 64, 0, { 0, 255, 255, 255 } } },
+		{ NULL, 4 * 3 * 3 * 3, 5, 5, { 0, 64, 0, { 0, 1, 2, 3 } } },
 	};
 	int i;
 
@@ -689,6 +691,7 @@ test_turned(void)
 		maps_n = rm_lm_nummaps(fa->styles);
 		CHECK(t_data(len) && (fa->samples == r_worldmodel->lightdata));
 		CHECK(rm_lm_size(fa->extents[0], fa->extents[1], &smax, &tmax));
+		CHECK((smax == maps[i].smax) && (tmax == maps[i].tmax));
 		size = smax * tmax * 3;
 		CHECK((maps_n > 1) || t_drawn(0, 0, len));
 

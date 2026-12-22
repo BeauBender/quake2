@@ -11,9 +11,10 @@
  * The size of a face's light map in ref_metal (FIX475): the one the light
  * tool wrote, for faces where another way of rounding gives another. The
  * faces are those of fb_size_cases (tests/unit/facebounds.h, for gl1, gl3
- * and soft). rm_model.c does not build for the host, so
- * tests/check-ref-metal.sh copies the real text of its
- * Mod_CalcSurfaceExtents into extents_body.c, which this file includes.
+ * and soft). tests/check-ref-metal.sh copies the real text of
+ * Mod_CalcSurfaceExtents of rm_model.c into extents_body.c, which this
+ * file includes; the whole loader, with two of these faces, is in
+ * rm_lightload_test.c (test_turned).
  *
  * =======================================================================
  */

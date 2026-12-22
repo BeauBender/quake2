@@ -79,9 +79,9 @@ them would lose valid maps, and nothing is read outside the lump and the room in
 
 **Why 32 units.** A light tool and a renderer compute the extents from the same numbers: the smallest texture
 coordinate of the corners is floored to a block of 16 units and the largest is ceiled. They need not round the
-coordinate alike. clang fuses the sum by itself (the `Makefile` turns that off for gcc only), and other tools
-use plain `float`, `double` or x87. Two such values of one corner are far less than a block apart, so each end can
-differ by one block and no more: the renderer's extent is at most 32 units larger than the tool's. That
+coordinate alike. The loaders sum in plain `float` as id's `qrad3` does, since [FIX475](FIX475.md); until then clang
+fused their sum. Today's tools round a wider sum once. Two such values of one corner are far less than a block apart,
+so each end can differ by one block and no more: the renderer's extent is at most 32 units larger than the tool's. That
 happens when a corner is on the edge of a block, so mostly for brushes that were turned with their texture, and
 it matters when the face is the last one of the lump. Such a face is drawn as before the slice, except that the
 samples it reads past the lump are 0 now; they were up to 31 zero bytes and then the map's planes.
@@ -142,10 +142,11 @@ real hunk. To reach soft's drawing takes 33 lines of stubs and a view of 32 by 3
   and, one byte further or one byte shorter, the first that is refused, for 1, 2 and 4 styles, a face of 64 by
   64 units, a face of one row and a `SURF_NODRAW` face; and what is refused far outside (past the lump, `INT_MAX`,
   `-2`, `INT_MIN`).
-- `<gl1|gl3|sw>_model_loads_turned_faces_a_light_tool_rounded_otherwise`: a face of 64 by 48 units turned by 60
-  degrees, 5 by 5 samples for a tool in plain `float` and 5 by 6 for a loader that clang built; and a face that
-  is larger at both ends of one axis, 2 by 15 samples for the tool and 4 by 15 for the loader. Each is the last
-  face of a lump of the tool's size.
+- `<gl1|gl3|sw>_model_loads_turned_faces_a_light_tool_rounded_otherwise`: a face of 64 by 48 units turned by 20
+  degrees, 5 by 4 samples for `ericw-tools` or `q2tools-220` and 5 by 5 for the loader; and a face that is larger at both
+  ends of one axis, 5 by 10 samples for those tools and 7 by 10 for the loader. Each is the last face of a lump of the
+  tool's size. (The slice had two others, which a loader that clang built made larger than id's tool did: 60 degrees, 5 by 5
+  against 5 by 6, and 2 by 15 against 4 by 15. Since FIX475 the loaders give both the tool's size.)
 - `light_run_never_reads_past_the_room_behind_the_lump`: the rule alone, for every extent of a short on one axis
   and seven on the other: the shortest lump that is taken, one byte less, and the most that is read past it,
   which is `MOD_LIGHT_ROOM`.
@@ -195,8 +196,8 @@ all in one unlit map, all:     surface 0 has its light samples at 0, outside the
 all in one lit map, all:       surface 1 has its light samples at 0, outside the 216 bytes of light data
 ```
 
-The turned faces, the first refused byte and the light point against the second form of the rule, at `a8f9eddb`,
-which bounded the run with the renderer's own extents:
+The turned faces (those of the slice, the first one by 60 degrees), the first refused byte and the light point against the
+second form of the rule, at `a8f9eddb`, which bounded the run with the renderer's own extents:
 
 ```
 turned, all three:             surface 0 has its light samples at 0, outside the 75 bytes of light data
@@ -279,6 +280,9 @@ reads in a buffer of the lump and `MOD_LIGHT_ROOM` bytes. The three renderers ga
 - "Refused" is the verdict of `Mod_LightRun`, not whether the map loads: soft refuses a few turned faces of 240 units for
   their size ("Bad surface extents", see the open list), as it did before the slice.
 - It is a model of the tools' formula. No light tool was run.
+- The loaders of this table still had their own sum, which clang fused. With the one they share since
+  [FIX475](FIX475.md), 1,000,000 turned faces for each of four roundings (fused, plain, `double`, `double` rounded to
+  `float`): none refused, no extent more than 32 units larger, and a run at most 720 bytes past the lump.
 
 ## The same picture as before
 
@@ -356,9 +360,11 @@ On `509bde39`, the merge with the lane ahead (FIX40), which still had the first 
   refuses a translucent one that keeps more than 68 points after a plane. That was so before the slice.
 - **A submodel's face in soft**, open: `R_DrawSolidClippedSubmodelPolygons` (`sw_bsp.c`) copies the edges of a face into
   `bedges[1000]` without a count, so one of more than 1000 is written past it. By trace, not run.
-- **The extents themselves**, a card of its own, #1530: a renderer that rounds otherwise than the light tool takes a wrong
-  width or height for a turned face's light map, so its light is skewed. In soft such a face of 240 units can also come
-  out as more than 256, which `CalcSurfaceExtents` refuses ("Bad surface extents"), as it did before the slice.
+- **The extents themselves**, closed by [FIX475](FIX475.md) (#1530) for maps lit as id's were: the renderers compute them as
+  `qrad3` does, which is right for every lit face of the stock maps. For maps from `ericw-tools` and `q2tools-220`, which
+  round otherwise, a turned face can still get a wrong width or height, so its light is skewed: #1539.
+- **A turned face of 240 units in soft**, open, #1535: it can come out as more than 256, which `CalcSurfaceExtents` refuses
+  ("Bad surface extents"), as it did before the slice.
 - **A submodel's sky face in soft**, open: `R_RenderBmodelFace` draws it from the surface cache like any other face, and
   `CalcSurfaceExtents` does not hold a sky face to 256 units, so a wider one seen from close by ends in
   `ERR_FATAL` ("bad cache width", `D_SCAlloc`). A sky face that is translucent too gets there from the world as well. A
