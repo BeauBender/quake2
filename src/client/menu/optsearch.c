@@ -326,6 +326,7 @@ static int
 ScalerDecided(const optinput_t *in, float scale)
 {
 	float v;
+	int fx;
 
 	if (in->presentation == OPT_PRES_RTPRIMARY)
 	{
@@ -337,7 +338,15 @@ ScalerDecided(const optinput_t *in, float scale)
 			return d;
 		}
 	}
-	return Decided(in, OPT_CV_METALFX, &v) ? rm_fx_read(v) : -1;
+	if (!Decided(in, OPT_CV_METALFX, &v))
+	{
+		return -1;
+	}
+	/* a scaler that the device lacks runs as the next below it that it has (rm_fx_supported) */
+	for (fx = rm_fx_read(v); fx > 0 && !VidRules_ScalerModeAvailable(in->metalfx_modes, fx); fx--)
+	{
+	}
+	return fx;
 }
 
 /*
@@ -512,8 +521,9 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	   or no scaler ever, so always full size), and below whether it decides the scaler at every size of the run */
 	const int fx_smallest = ScalerDecided(in, OPT_SMALLEST);
 	const int res_set = Decided(in, OPT_CV_SCALE, NULL) || (fx_smallest == 0);
-	float largest = 1.0f;   /* the largest scale of the run: the presentation's, the ladder's top, else the player's */
-	int fx_set, up_ok, dn_ok, res_tried;
+	/* the largest scale of the run: the presentation's, the top of resolution's ladder, else the player's */
+	float largest = 1.0f;
+	int fx_set, up_ok, dn_ok;
 
 	memset(s, 0, sizeof(*s));
 	s->in = *in;
@@ -538,7 +548,7 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 		s->in.presentation = OPT_PRES_STOCK;
 	}
 	s->best = -1;
-	if (!Decided(in, OPT_CV_SCALE, &largest) && !Ranked(s, OPT_RESOLUTION))
+	if (!Decided(in, OPT_CV_SCALE, &largest) && (res_set || !Ranked(s, OPT_RESOLUTION)))
 	{
 		largest = in->player_scale;
 	}
@@ -595,7 +605,6 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	}
 
 	/* resolution: a scaler on the device, and one chosen, by the presentation too (rule 3 of section 4.1) */
-	res_tried = 0;
 	if (!scalers)
 	{
 		snprintf(s->why[OPT_RESOLUTION], sizeof(s->why[OPT_RESOLUTION]), "no MetalFX scaler on this device");
@@ -607,7 +616,6 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	else if (Ranked(s, OPT_RESOLUTION))
 	{
 		Step(s, OPT_RESOLUTION, OPT_CV_SCALE, 1);
-		res_tried = 1;
 		if (up_ok || dn_ok || in->player_metalfx >= 1.0f || fx_smallest > 0)
 		{
 			Step(s, OPT_RESOLUTION, OPT_CV_SCALE, 0.75f);
@@ -632,7 +640,7 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 			Step(s, OPT_UPSCALE, OPT_CV_METALFX, 1);
 		}
 		/* no scaler is the cheapest step only while the view is drawn at full size (rule 2) */
-		if (res_tried || (!Ranked(s, OPT_RESOLUTION) && in->player_scale == 1.0f))
+		if (largest == 1.0f)
 		{
 			Step(s, OPT_UPSCALE, OPT_CV_METALFX, 0);
 		}

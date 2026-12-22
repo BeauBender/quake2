@@ -11,12 +11,14 @@
  *  - from the result line on, no line names a scaler's value where the
  *    presentation decides the scaler, and the player's r_metalfx is left
  *    as it is;
+ *  - where nothing meets the target, the smallest view was tried, or no
+ *    scaler in a view that stays at full size;
  *  - on a device that traces no rays, where the renderer draws Stock,
  *    the candidates are Stock's.
  *
- * tests/check-video-menu.sh builds it twice: with the shipped table, and
- * with TEST_ROWS and other rows for common/rm_pres_table.h, which the
- * search has to follow with no change of its own.
+ * tests/check-video-menu.sh builds it with the shipped table and with
+ * other rows for common/rm_pres_table.h, which the search has to follow
+ * with no change of its own (TEST_ROWS: the rows of the checks in main).
  */
 
 #include <math.h>
@@ -165,28 +167,34 @@ LineWith(const optsearch_t *s, const char *start)
 	return "";
 }
 
-/* the scaler's priorities: whether the renderer runs the same thing whatever r_metalfx is, at every size of the view in play */
+/* the player's settings with r_metalfx at metalfx and, where it is above 0, r_metalfx_scale at scale */
+static picture_t
+RenderAt(const optinput_t *in, float metalfx, float scale)
+{
+	optcand_t c = { { 0 } };
+
+	c.set[OPT_CV_METALFX] = 1;
+	c.val[OPT_CV_METALFX] = metalfx;
+	c.set[OPT_CV_SCALE] = scale > 0;
+	c.val[OPT_CV_SCALE] = scale;
+	return Render(in, &c);
+}
+
+/* whether the renderer runs the same thing whatever r_metalfx is, at every size in play: the ladder's when sized, else the player's */
 static int
-ScalerFixed(const optinput_t *in, int ranked_res)
+ScalerFixed(const optinput_t *in, int sized)
 {
 	static const float steps[] = { 1.0f, 0.75f, 0.5f, 0.34f };
 
-	for (int i = 0; i < (ranked_res ? 4 : 1); i++)
+	for (int i = 0; i < (sized ? 4 : 1); i++)
 	{
-		optcand_t c = { { 0 } };
-		picture_t p[4];
+		const picture_t off = RenderAt(in, 0, sized ? steps[i] : 0);
 
-		c.set[OPT_CV_METALFX] = 1;
-		if (ranked_res)
+		for (int v = 1; v < 4; v++)
 		{
-			c.set[OPT_CV_SCALE] = 1;
-			c.val[OPT_CV_SCALE] = steps[i];
-		}
-		for (int v = 0; v < 4; v++)
-		{
-			c.val[OPT_CV_METALFX] = (float)v;
-			p[v] = Render(in, &c);
-			if (!SamePicture(&p[v], &p[0]))
+			const picture_t p = RenderAt(in, (float)v, sized ? steps[i] : 0);
+
+			if (!SamePicture(&p, &off))
 			{
 				return 0;
 			}
@@ -203,7 +211,8 @@ OneSearch(const optinput_t *in, int shape)
 	static picture_t p[MAXTRIALS];
 	const int n = Play(&s, in, shape, c);
 	const optcand_t *r;
-	int met, ranked_res = 0;
+	const picture_t smallest = RenderAt(in, 2, 0.34f), players = RenderAt(in, 2, 0);
+	int met, place[OPT_NPRI], sized;
 
 	for (int i = 0; i < n; i++)
 	{
@@ -227,10 +236,16 @@ OneSearch(const optinput_t *in, int shape)
 		}
 	}
 
+	for (int i = 0; i < OPT_NPRI; i++)
+	{
+		place[i] = OPT_NPRI;   /* not ranked */
+	}
 	for (int i = 0; i < in->nrank; i++)
 	{
-		ranked_res |= (in->rank[i] == OPT_RESOLUTION);
+		place[in->rank[i]] = i;
 	}
+	/* whether the run changes the view's size: resolution is ranked, and the renderer draws the size it is given */
+	sized = place[OPT_RESOLUTION] < OPT_NPRI && smallest.v[OPT_CV_SCALE] == 0.34f;
 	for (int i = 0; i < in->nrank; i++)
 	{
 		const int pri = in->rank[i];
@@ -240,13 +255,13 @@ OneSearch(const optinput_t *in, int shape)
 
 		snprintf(start, sizeof(start), "%s: not tried: ", OptSearch_Word(pri));
 		line = LineWith(&s, start);
-		if ((pri == OPT_UPSCALE || pri == OPT_DENOISE) && (in->metalfx_modes & bits) && ScalerFixed(in, ranked_res))
+		if ((pri == OPT_UPSCALE || pri == OPT_DENOISE) && (in->metalfx_modes & bits) && ScalerFixed(in, sized))
 		{
 			CHECK(strstr(line, BY_PRES), "%s has nothing to try and says \"%s\"", OptSearch_Word(pri), line);
 		}
-		if (pri == OPT_RESOLUTION && (in->metalfx_modes & bits) && !(in->metalfx_modes & 4))
+		if (pri == OPT_RESOLUTION && (in->metalfx_modes & bits) && !sized)
 		{
-			CHECK(strstr(line, BY_PRES), "no scaler runs at any size and resolution says \"%s\"", line);
+			CHECK(strstr(line, BY_PRES), "no size is drawn but one and resolution says \"%s\"", line);
 		}
 		if (*line && (in->metalfx_modes & bits) && !(pri == OPT_HDR && in->hdr_why))
 		{
@@ -254,16 +269,23 @@ OneSearch(const optinput_t *in, int shape)
 		}
 	}
 
-	/* the temporal scaler runs below full size whatever the player's r_metalfx is: the sizes are tried, down to the smallest */
-	if (ranked_res && (in->metalfx_modes & 4) && in->presentation == OPT_PRES_RTPRIMARY && shape == 0)
+	/* nothing meets the target, so every priority goes to its cheapest */
+	if (shape == 0)
 	{
 		float least = 1.0f;
+		int off = 0;
 
 		for (int i = 0; i < n; i++)
 		{
 			least = (p[i].v[OPT_CV_SCALE] < least) ? p[i].v[OPT_CV_SCALE] : least;
+			off |= (p[i].fx == RM_FX_OFF);
 		}
-		CHECK(least == 0.34f, "the smallest size tried is %g", (double)least);
+		/* the presentation brings the scaler of a smaller view: the sizes are tried whatever the player's r_metalfx is */
+		CHECK(!sized || least == 0.34f, "the smallest size tried is %g", (double)least);
+		/* a view that stays at full size is cheapest with no scaler, unless denoise holds r_metalfx from above */
+		CHECK(sized || players.v[OPT_CV_SCALE] < 1.0f || ScalerFixed(in, 0) || place[OPT_UPSCALE] == OPT_NPRI ||
+			!(in->metalfx_modes & 6) || ((in->metalfx_modes & 8) && place[OPT_DENOISE] < place[OPT_UPSCALE]) || off,
+			"the view stays at full size and no trial runs without a scaler");
 	}
 
 	r = OptSearch_Result(&s, &met);

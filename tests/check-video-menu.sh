@@ -18,10 +18,10 @@
 # traced no two candidates of a search render the same, and what decides that
 # is the renderer's table, whatever its rows are.
 #
-# Built with ASAN and UBSAN when the compiler has them. Each of the five runs
-# (desktop, iOS, menu.c, the search twice) has a wall bound of VIDEOMENU_CHECK_SECONDS (default
-# 120); a watchdog kills the test it started once the bound has passed and
-# the check fails.
+# Built with ASAN and UBSAN when the compiler has them. Each of the seven
+# runs (desktop, iOS, menu.c, the search with four tables) has a wall bound
+# of VIDEOMENU_CHECK_SECONDS (default 120); a watchdog kills the test it
+# started once the bound has passed and the check fails.
 set -eu
 cd "$(dirname "$0")/.."
 # FIX389: the optimizer's pass rule is OptSearch_Meets, in optsearch.c alone. A comparison of a measure with the
@@ -87,15 +87,19 @@ if ! $cc $sflags $inc $defs -DTEST_IOS=1 -DVID_PLATFORM=VIDPLAT_IOS -Wno-unused-
 fi
 
 # FIX449: the settings optimizer's search under the presentations against the renderer's own rules (rm_rtgate.c and
-# rm_metalfx.c, built for the host as tests/check-ref-metal.sh builds them), with the shipped overlay table and with
-# other rows for it, which the search follows with no change of its own
-printf '%s\n' '#define TEST_ROWS' '#define RM_PRES_RTPRIMARY_ROWS { "r_rt_direct", 1.0f }, { "r_rt_shadows", 0.0f }, \' \
-	'	{ "r_rt_sun", 0.0f }, { "r_rt_ao", 0.0f }, { "r_rt_water", 1.0f }, { "r_rt_water_hits", 0.0f }, \' \
-	'	{ "r_rt_gunshadow", 0.0f }, { "r_hdr", 1.0f }, { "r_metalfx", 2.0f },' \
+# rm_metalfx.c, built for the host as tests/check-ref-metal.sh builds them), once with the shipped overlay table and
+# once with each of these other rows for it, which the search follows with no change of its own: the settings of every
+# kind (with the spatial scaler, which a device may lack), a scaler that is off in a smaller view, and a view kept at
+# full size
+pres_rows='{ "r_rt_direct", 1.0f }, { "r_rt_shadows", 0.0f }, { "r_rt_sun", 0.0f }, { "r_rt_ao", 0.0f }, { "r_rt_water", 1.0f },'
+: > "${tmp:?}/shipped.h"
+printf '%s\n' '#define TEST_ROWS' "#define RM_PRES_RTPRIMARY_ROWS $pres_rows \\" \
+	'	{ "r_rt_water_hits", 0.0f }, { "r_rt_gunshadow", 0.0f }, { "r_hdr", 1.0f }, { "r_metalfx", 1.0f },' \
 	'#define RM_PRES_ENHANCED_ROWS { "r_rt_sun", 1.0f }, { "r_rt_ao_rays", 1.0f }, { "r_metalfx", 1.0f }, \' \
-	'	{ "r_metalfx_scale", 0.5f },' > "${tmp:?}/rows.h"
-: > "${tmp:?}/norows.h"
-for rows in norows rows; do
+	'	{ "r_metalfx_scale", 0.5f },' > "${tmp:?}/many.h"
+echo "#define RM_PRES_RTPRIMARY_ROWS $pres_rows { \"r_metalfx\", 0.0f }," > "${tmp:?}/noscaler.h"
+echo "#define RM_PRES_RTPRIMARY_ROWS $pres_rows { \"r_metalfx\", 2.0f }, { \"r_metalfx_scale\", 1.0f }," > "${tmp:?}/fullsize.h"
+for rows in shipped many noscaler fullsize; do
 	# shellcheck disable=SC2086 # sflags, inc and defs are word lists
 	if ! $cc $sflags $inc $defs -DRM_RTFX_HOST -Itests/metal -include "${tmp:?}/$rows.h" -Wno-unused-parameter \
 		-Wno-sign-compare -Wno-missing-field-initializers -o "${tmp:?}/optsearch_pres_test_$rows" \
@@ -169,7 +173,8 @@ fi
 run_bounded "${tmp:?}/videomenu_test"
 run_bounded "${tmp:?}/videomenu_test_ios"
 run_bounded "${tmp:?}/menukey_test"
-run_bounded "${tmp:?}/optsearch_pres_test_norows"
-run_bounded "${tmp:?}/optsearch_pres_test_rows"
+for rows in shipped many noscaler fullsize; do
+	run_bounded "${tmp:?}/optsearch_pres_test_$rows"
+done
 
 echo "check-video-menu: ok"
