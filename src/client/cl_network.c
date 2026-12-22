@@ -437,12 +437,7 @@ CL_Disconnect(void)
 
 	CL_ClearState();
 
-	/* stop file download */
-	if (cls.download)
-	{
-		fclose(cls.download);
-		cls.download = NULL;
-	}
+	CL_StopDownload();
 
 	cls.state = ca_disconnected;
 
@@ -697,6 +692,9 @@ CL_ConnectionlessPacket(void)
 		Netchan_Setup(NS_CLIENT, &cls.netchan, cl_connect_adr, cls.quakePort);
 		CL_ClearConnectAddress();
 
+		/* what was asked for went with the connection before */
+		CL_DownloadAnswered();
+
 		/* Put client into pause mode when connecting to a local server.
 		   This prevents the world from being forwarded while the client
 		   is connecting, loading assets, etc. It's not 100%, there're
@@ -839,6 +837,8 @@ CL_ReadPackets(void)
 
 		CL_ParseServerMessage();
 	}
+
+	CL_CheckDownloadWait();
 
 	/* check timeout */
 	if ((cls.state >= ca_connected) &&

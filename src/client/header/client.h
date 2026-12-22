@@ -115,6 +115,8 @@ typedef struct
 {
 	int			timeoutcount;
 
+	qboolean	precache_waits; /* for the answer that is out, to ask for its next file */
+
 	int			timedemo_frames;
 	int			timedemo_start;
 
@@ -269,6 +271,9 @@ typedef struct
 	dltype_t	downloadtype;
 	size_t		downloadposition;
 	int			downloadpercent;
+	qboolean	downloadout; /* a request was sent, and its answer has not come: an answer */
+							 /* carries no name, so no other request is sent (cl_download.c) */
+	int			downloadsent; /* realtime of that request */
 
 	/* demo recording info must be here, so it isn't cleared on level change */
 	qboolean	demorecording;
@@ -493,6 +498,9 @@ void CL_PingServers_f (void);
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
 void CL_StartPrecache (void);
+void CL_StopDownload (void);
+void CL_DownloadAnswered (void);
+void CL_CheckDownloadWait (void);
 
 typedef struct
 {

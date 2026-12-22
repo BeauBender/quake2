@@ -203,6 +203,7 @@ dls_play(void)
 
 		Q_strlcat(dls_log, req, sizeof(dls_log));
 		Q_strlcat(dls_log, "\n", sizeof(dls_log));
+		CL_DownloadAnswered();
 		CL_RequestNextDownload();
 	}
 

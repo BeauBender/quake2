@@ -210,7 +210,9 @@ Char_Event(int key)
 
 void M_Menu_Main_f(void) { stub_keys.menus++; }
 
-void CL_ClearState(void) { }
+/* empty, but for a test that sets it to stub_client_clear_state */
+void (*stub_clear_state)(void);
+void CL_ClearState(void) { if (stub_clear_state) stub_clear_state(); }
 void CL_Stop_f(void) { }
 void CL_WriteConfiguration(void) { }
 void CL_WriteDemoMessage(void) { }

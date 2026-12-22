@@ -22,6 +22,11 @@
  * name once, whatever ends its download, and drops none, and that no two
  * names share a temporary file.
  *
+ * The f267_ part (FIX267) holds that no two requests are out at once, so
+ * that each answer goes to the name it was asked for: what a precache, a
+ * typed download, a serverdata or the end of the connection does while a
+ * download is under way.
+ *
  * =======================================================================
  */
 
@@ -37,6 +42,7 @@
 void CL_ParseDownload(void);
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
 
+extern char fs_gamedir[MAX_OSPATH];
 extern int precache_check;
 extern int precache_model_skin;
 extern cvar_t *allow_download;
@@ -1054,4 +1060,684 @@ TEST(download_new_dotted_directory)
 	f263_holds("textures/f263n.wal", "abc");
 
 	f263_clear("f263n/g.dylib/x.md2\ntextures/f263n.wal\n");
+}
+
+/* ---- one request at a time (FIX267) ---- */
+
+void CL_CheckForResend(void);
+void CL_Download_f(void);
+
+#define F267_A "sound/f267/a.wav"
+#define F267_B "sound/f267/b.wav"
+#define F267_NAMES F267_A "\n" F267_B "\n"
+
+static char f267_sounds[8], f267_maps[8];
+
+static int
+f267_open_files(void)
+{
+	int fd, n = 0;
+
+	for (fd = 0; fd < 256; fd++)
+	{
+		n += fcntl(fd, F_GETFD) != -1;
+	}
+
+	return n;
+}
+
+/* A level that needs these sounds and nothing else. */
+static void
+f267_level(const char *first, const char *second)
+{
+	unsigned checksum;
+
+	memset(&cl, 0, sizeof(cl));
+	CM_LoadMap("", true, &checksum);
+	Com_sprintf(cl.configstrings[CS_MAPCHECKSUM], sizeof(cl.configstrings[0]),
+		"%i", (int)checksum);
+	strcpy(cl.configstrings[CS_SOUNDS + 1], first);
+	strcpy(cl.configstrings[CS_SOUNDS + 2], second);
+}
+
+/* connected, with none of the files there, nothing asked for and the real
+   precache command */
+static void
+f267_start(void)
+{
+	f262_base();
+	f263_clear(F267_NAMES);
+	stub_client_connect();
+	SZ_Init(&cls.netchan.message, f262net, sizeof(f262net));
+	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);
+	Cvar_Set("cl_nodownload_list", "");
+	allow_download = Cvar_Get("allow_download", "1", 0);
+	allow_download_maps = Cvar_Get("allow_download_maps", "1", 0);
+	allow_download_sounds = Cvar_Get("allow_download_sounds", "1", 0);
+	Q_strlcpy(f267_maps, allow_download_maps->string, sizeof(f267_maps));
+	Q_strlcpy(f267_sounds, allow_download_sounds->string, sizeof(f267_sounds));
+	Cvar_Set("allow_download", "1");
+	Cvar_Set("allow_download_maps", "0");
+	Cvar_Set("allow_download_sounds", "1");
+	precache_check = 0;
+	stub_client_precache();
+	t_console_reset();
+	f267_level("", "");
+}
+
+static void
+f267_end(void)
+{
+	if (cls.download)
+	{
+		fclose(cls.download);
+		cls.download = NULL;
+	}
+
+	CL_StartPrecache();
+	precache_check = 0;
+	memset(&cls, 0, sizeof(cls));
+	memset(&cl, 0, sizeof(cl));
+	stub_clear_state = NULL;
+	Cmd_RemoveCommand("precache");
+	Cvar_Set("allow_download_maps", f267_maps);
+	Cvar_Set("allow_download_sounds", f267_sounds);
+	f263_clear(F267_NAMES);
+}
+
+/* every request since the last call, a '|' after each */
+static const char *
+f267_requests(void)
+{
+	static char out[512];
+	char *nl;
+
+	out[0] = '\0';
+	MSG_BeginReading(&cls.netchan.message);
+
+	while (MSG_ReadByte(&cls.netchan.message) == clc_stringcmd)
+	{
+		Q_strlcat(out, MSG_ReadString(&cls.netchan.message), sizeof(out));
+		Q_strlcat(out, "|", sizeof(out));
+	}
+
+	SZ_Clear(&cls.netchan.message);
+
+	/* "begin" ends its line */
+	while ((nl = strchr(out, '\n')) != NULL)
+	{
+		memmove(nl, nl + 1, strlen(nl));
+	}
+
+	return out;
+}
+
+static void
+f267_precache(void)
+{
+	char cmd[] = "precache 7";
+
+	Cmd_ExecuteString(cmd);
+}
+
+/* what a player types, and a server can stuff */
+static void
+f267_type(const char *name)
+{
+	Cmd_TokenizeString(va("download %s", name), false);
+	CL_Download_f();
+}
+
+static void
+f267_answer(int percent, const char *data)
+{
+	f262_send(percent < 0 ? -1 : (int)strlen(data), percent < 0 ? 0 : percent, data);
+	CL_ParseDownload();
+}
+
+/* a svc_serverdata, through the real CL_ClearState; with before, the chunk
+   the server put in front of it */
+static void
+f267_serverdata(const char *before)
+{
+	static byte buf[256];
+
+	stub_clear_state = stub_client_clear_state;
+	SZ_Init(&net_message, buf, sizeof(buf));
+
+	if (before)
+	{
+		MSG_WriteByte(&net_message, svc_download);
+		MSG_WriteShort(&net_message, (int)strlen(before));
+		MSG_WriteByte(&net_message, 50);
+		SZ_Write(&net_message, before, (int)strlen(before));
+	}
+
+	MSG_WriteByte(&net_message, svc_serverdata);
+	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+	MSG_WriteLong(&net_message, 1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteString(&net_message, "");
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteString(&net_message, "f267");
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+	T_EQ_INT(cls.state, ca_connected);
+}
+
+/* the frames up to ms after now, with nothing from the server */
+static void
+f267_frames(int ms)
+{
+	cls.realtime += ms;
+	cls.netchan.last_received = cls.realtime;
+	NET_Config(false);
+	CL_ReadPackets();
+}
+
+/* Row "nothing new": the precache says begin at once, once, and the download
+   goes on. */
+TEST(download_wait_nothing_new)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	T_EQ_STR(f267_requests(), "download " F267_A "|nextdl|");
+
+	f267_precache();
+	T_EQ_STR(f267_requests(), "begin 7|");
+	f267_answer(70, "def");
+	T_EQ_STR(f267_requests(), "nextdl|");
+	f267_answer(100, "ghi");
+	T_EQ_STR(f267_requests(), "");
+	f263_holds(F267_A, "abcdefghi");
+	f267_end();
+}
+
+/* The same where the player asks for no files. */
+TEST(download_wait_not_allowed)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	f267_requests();
+	f267_level("f267/b.wav", "");
+	Cvar_Set("allow_download", "0");
+	f267_precache();
+	Cvar_Set("allow_download", "1");
+	T_EQ_STR(f267_requests(), "begin 7|");
+	f267_answer(100, "def");
+	T_EQ_STR(f267_requests(), "");
+	f263_holds(F267_A, "abcdef");
+	f267_end();
+}
+
+/* Row "a demo": its precache has no argument and asks for nothing. */
+TEST(download_wait_demo)
+{
+	char cmd[] = "precache";
+
+	f267_start();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	f267_requests();
+	f267_level("f267/b.wav", "");
+	Cmd_ExecuteString(cmd);
+	T_EQ_STR(f267_requests(), "");
+	f267_answer(100, "def");
+	T_EQ_STR(f267_requests(), "");
+	f263_holds(F267_A, "abcdef");
+	f267_end();
+}
+
+/* Row "a new name": it is asked for when the answer that is out has come,
+   which goes to its own file; that one stays a half file, and is resumed
+   when a precache asks for it. */
+TEST(download_wait_new_name)
+{
+	int files;
+
+	f267_start();
+	files = f267_open_files();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	f267_requests();
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "");
+	T_EQ_STR(cls.downloadname, F267_A);
+
+	f267_answer(70, "def");
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	T_CONSOLE_HAS("Stopped downloading " F267_A);
+	f267_answer(100, "xyz");
+	T_EQ_STR(f267_requests(), "begin 7|");
+	f263_holds(F267_B, "xyz");
+	f263_holds(F267_A, "");
+	f263_holds(F267_A ".tmp", "abcdef");
+
+	f267_level("f267/a.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "download " F267_A " 6|");
+	f267_answer(100, "ghi");
+	T_EQ_STR(f267_requests(), "begin 7|");
+	f263_holds(F267_A, "abcdefghi");
+	T_EQ_INT(f267_open_files(), files);
+	f267_end();
+}
+
+/* The answer that is out ends the download: it is installed, or it is not
+   there. Either way the precache goes on. */
+TEST(download_wait_new_name_at_the_end)
+{
+	int missing;
+
+	for (missing = 0; missing < 2; missing++)
+	{
+		f267_start();
+		f267_type(F267_A);
+		f267_answer(50, "abc");
+		f267_requests();
+		f267_level("f267/b.wav", "");
+		f267_precache();
+		T_EQ_STR(f267_requests(), "");
+		f267_answer(missing ? -1 : 100, "def");
+		T_EQ_STR(f267_requests(), "download " F267_B "|");
+		f267_answer(100, "xyz");
+		T_EQ_STR(f267_requests(), "begin 7|");
+		f263_holds(F267_A, missing ? "" : "abcdef");
+		f263_holds(F267_B, "xyz");
+		f267_end();
+	}
+}
+
+/* The same before the first answer, when no file is open yet; with a half
+   file of the new name, which is resumed as it was. */
+TEST(download_wait_new_name_unopened)
+{
+	int half;
+
+	for (half = 0; half < 2; half++)
+	{
+		int files;
+
+		f267_start();
+		files = f267_open_files();
+
+		if (half)
+		{
+			t_write_file("data/baseq2/" F267_B ".tmp", "xy", 2);
+		}
+
+		f267_level("f267/a.wav", "");
+		f267_precache();
+		T_EQ_STR(f267_requests(), "download " F267_A "|");
+
+		/* the next level's */
+		f267_level("f267/b.wav", "");
+		f267_precache();
+		T_EQ_STR(f267_requests(), "");
+		T_EQ_INT(f267_open_files(), files);
+
+		f267_answer(50, "abc");
+		T_EQ_STR(f267_requests(), half ? "download " F267_B " 2|" : "download " F267_B "|");
+		f267_answer(100, half ? "z" : "xyz");
+		T_EQ_STR(f267_requests(), "begin 7|");
+		f263_holds(F267_B, "xyz");
+		f263_holds(F267_A ".tmp", "abc");
+		T_EQ_INT(f267_open_files(), files);
+		f267_end();
+	}
+}
+
+/* Row "the same name": it is resumed after the answer that is out. */
+TEST(download_wait_same_name)
+{
+	int files;
+
+	f267_start();
+	files = f267_open_files();
+	f267_level("f267/a.wav", "f267/b.wav");
+	f267_precache();
+	f267_answer(50, "abc");
+	T_EQ_STR(f267_requests(), "download " F267_A "|nextdl|");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "");
+	f267_answer(70, "def");
+	T_EQ_STR(f267_requests(), "download " F267_A " 6|");
+	f267_answer(100, "ghi");
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	f267_answer(100, "xyz");
+	T_EQ_STR(f267_requests(), "begin 7|");
+	f263_holds(F267_A, "abcdefghi");
+	f263_holds(F267_B, "xyz");
+	T_EQ_INT(f267_open_files(), files);
+	f267_end();
+}
+
+/* A precache that waits is forgotten by the next one. */
+TEST(download_wait_begin_once)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	f267_level("f267/b.wav", "");
+	f267_requests();
+	f267_precache();
+	strcpy(cl.configstrings[CS_SOUNDS + 1], "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "begin 7|");
+	f267_answer(70, "def");
+	T_EQ_STR(f267_requests(), "nextdl|");
+	f267_answer(100, "ghi");
+	T_EQ_STR(f267_requests(), "");
+	f263_holds(F267_A, "abcdefghi");
+	f267_end();
+}
+
+/* Row "a typed download": refused while an answer is out, before the first
+   one, after it, and for the same name. What is under way ends as it would,
+   and then it can be asked for. */
+TEST(download_wait_typed)
+{
+	int files;
+
+	f267_start();
+	files = f267_open_files();
+	f267_level("f267/a.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "download " F267_A "|");
+	f267_type(F267_B);
+	T_CONSOLE_HAS("Refusing to download " F267_B ": the download before it has not ended.");
+	f267_answer(50, "abc");
+	T_EQ_STR(f267_requests(), "nextdl|");
+	f267_type(F267_B);
+	f267_type(F267_A);
+	T_EQ_STR(f267_requests(), "");
+	T_EQ_STR(cls.downloadname, F267_A);
+	T_EQ_STR(cls.downloadtempname, F267_A ".tmp");
+	f267_answer(100, "def");
+	T_EQ_STR(f267_requests(), "begin 7|");
+	f263_holds(F267_A, "abcdef");
+	f263_holds(F267_B, "");
+
+	f267_type(F267_B);
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	f267_answer(100, "xyz");
+	f263_holds(F267_B, "xyz");
+
+	/* an answer to nothing opens no file and asks for no more */
+	f267_answer(50, "123");
+	T_EQ_STR(f267_requests(), "");
+	T_CHECK(cls.download == NULL);
+	T_EQ_INT(f267_open_files(), files);
+	f267_end();
+}
+
+/* the client_connect of a new connection, over the loopback */
+static void
+f267_client_connect(void)
+{
+	static byte buf[MAX_MSGLEN];
+	sizebuf_t sink;
+	netadr_t from;
+
+	NET_Config(false);
+	SZ_Init(&net_message, buf, sizeof(buf));
+	Q_strlcpy(cls.servername, "localhost", sizeof(cls.servername));
+	cls.state = ca_connecting;
+	cls.connect_time = -99999;
+	CL_CheckForResend();
+	SZ_Init(&sink, f262net, sizeof(f262net));
+
+	while (NET_GetPacket(NS_SERVER, &from, &sink))
+	{
+		SZ_Clear(&sink);
+	}
+
+	memset(&from, 0, sizeof(from));
+	from.type = NA_LOOPBACK;
+	Netchan_OutOfBandPrint(NS_SERVER, from, "client_connect");
+	CL_ReadPackets();
+	T_EQ_INT(cls.state, ca_connected);
+	T_EQ_STR(f267_requests(), "new|");
+}
+
+/* Row "a disconnect": the half file stays and is resumed on the next
+   connection, on which nothing is out: not what the last one left, nor what
+   was typed between the two. */
+TEST(download_wait_disconnect)
+{
+	int typed, files;
+
+	for (typed = 0; typed < 2; typed++)
+	{
+		f267_start();
+		files = f267_open_files();
+		f267_type(F267_A);
+		f267_answer(50, "abc");
+		f267_level("f267/b.wav", "");
+		f267_precache();
+		stub_clear_state = stub_client_clear_state;
+		CL_Disconnect();
+		f262_base();
+		T_EQ_INT(cls.state, ca_disconnected);
+		T_CHECK(cls.download == NULL);
+		T_EQ_INT(f267_open_files(), files);
+
+		if (typed)
+		{
+			f267_type(F267_B);
+		}
+
+		f267_client_connect();
+		f267_level("f267/a.wav", "");
+		f267_precache();
+		T_EQ_STR(f267_requests(), "download " F267_A " 3|");
+		f267_answer(100, "def");
+		T_EQ_STR(f267_requests(), "begin 7|");
+		f263_holds(F267_A, "abcdef");
+		T_EQ_INT(f267_open_files(), files);
+		f267_end();
+	}
+}
+
+/* Row "a reconnect": the same for the svc_reconnect of a server that ends,
+   with an answer behind it in the same message. */
+TEST(download_wait_reconnect)
+{
+	static byte buf[64];
+	int files;
+
+	f267_start();
+	files = f267_open_files();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteByte(&net_message, svc_reconnect);
+	MSG_WriteByte(&net_message, svc_download);
+	MSG_WriteShort(&net_message, 3);
+	MSG_WriteByte(&net_message, 70);
+	SZ_Write(&net_message, "def", 3);
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+	T_EQ_INT(cls.state, ca_connecting);
+	T_CHECK(cls.download == NULL);
+	T_EQ_INT(f267_open_files(), files);
+	f263_holds(F267_A ".tmp", "abc");
+
+	f267_client_connect();
+	f267_level("f267/a.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "download " F267_A " 3|");
+	f267_answer(100, "def");
+	f263_holds(F267_A, "abcdef");
+	T_EQ_INT(f267_open_files(), files);
+	f267_end();
+}
+
+/* A request sent before a serverdata (CL_Reconnect_f sends "new" while no
+   file is open) is answered after it, and after the new precache where the
+   server does not wait for the client in between: the answer goes to its own
+   name. */
+TEST(download_wait_serverdata)
+{
+	int opened;
+
+	for (opened = 0; opened < 2; opened++)
+	{
+		int files;
+
+		f267_start();
+		files = f267_open_files();
+		f267_type(F267_A);
+		f267_requests();
+
+		if (opened)
+		{
+			f267_answer(30, "123");
+			f267_requests();
+		}
+
+		f267_serverdata(NULL);
+		f267_level("f267/b.wav", "");
+		f267_precache();
+		T_EQ_STR(f267_requests(), "");
+		f267_answer(50, "abc");
+		T_EQ_STR(f267_requests(), "download " F267_B "|");
+		f267_answer(100, "xyz");
+		T_EQ_STR(f267_requests(), "begin 7|");
+		f263_holds(F267_B, "xyz");
+		f263_holds(F267_A ".tmp", opened ? "123abc" : "abc");
+		T_EQ_INT(f267_open_files(), files);
+		f267_end();
+	}
+}
+
+/* The chunk and the serverdata in one message: the request for the next
+   chunk is not lost with the rest of what the client had to say, and with no
+   download under way that goes as before. */
+TEST(download_wait_serverdata_keeps_request)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_requests();
+	f267_serverdata("abc");
+	T_EQ_STR(f267_requests(), "nextdl|");
+	f267_answer(100, "def");
+	f263_holds(F267_A, "abcdef");
+
+	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+	MSG_WriteString(&cls.netchan.message, "begin 6");
+	f267_serverdata(NULL);
+	T_EQ_STR(f267_requests(), "");
+	f267_end();
+}
+
+/* A download of the level before ends between the serverdata and the new
+   precache: the stage it was asked for in asks for nothing more. */
+TEST(download_wait_serverdata_ends_stage)
+{
+	int missing;
+
+	for (missing = 0; missing < 2; missing++)
+	{
+		f267_start();
+		f267_level("f267/a.wav", "f267/b.wav");
+		f267_precache();
+		T_EQ_STR(f267_requests(), "download " F267_A "|");
+		f267_serverdata(NULL);
+		f267_answer(missing ? -1 : 100, "abc");
+		T_EQ_STR(f267_requests(), "");
+
+		f267_level("f267/b.wav", "");
+		f267_precache();
+		T_EQ_STR(f267_requests(), "download " F267_B "|");
+		f267_answer(100, "xyz");
+		T_EQ_STR(f267_requests(), "begin 7|");
+		f267_end();
+	}
+}
+
+/* Row "no answer": the precache goes on without its files after 10 seconds,
+   and so do those after it. The answer is not taken for another's when it
+   does come, and then the client asks again. */
+TEST(download_wait_silent)
+{
+	int files;
+
+	f267_start();
+	files = f267_open_files();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	f267_requests();
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	f267_frames(9999);
+	T_EQ_STR(f267_requests(), "");
+	t_console_reset();
+	f267_frames(1);
+	T_EQ_STR(f267_requests(), "begin 7|");
+	T_CONSOLE_HAS("does not answer for " F267_A);
+	T_EQ_INT(f267_open_files(), files);
+	t_console_reset();
+	f267_frames(20000);
+	T_EQ_STR(f267_requests(), "");
+	T_EQ_STR(t_console(), "");
+
+	/* nothing more is asked for, on the next level neither */
+	f267_type(F267_A);
+	T_EQ_STR(f267_requests(), "");
+	f267_serverdata(NULL);
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "begin 7|");
+
+	/* until the answer comes */
+	f267_answer(70, "def");
+	T_EQ_STR(f267_requests(), "");
+	T_EQ_INT(f267_open_files(), files);
+	f263_holds(F267_A ".tmp", "abc");
+	f263_holds(F267_B ".tmp", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	f267_answer(100, "xyz");
+	f263_holds(F267_B, "xyz");
+	f267_end();
+}
+
+/* No precache waits: a silent server ends nothing. */
+TEST(download_wait_silent_typed)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	f267_requests();
+	f267_frames(60000);
+	f267_answer(100, "def");
+	f263_holds(F267_A, "abcdef");
+	f267_end();
+}
+
+/* The game directory changes under an open file: it ends where it was begun,
+   and a half file of the same name in the other directory is not taken for
+   it. */
+TEST(download_wait_game_change)
+{
+	f267_start();
+	t_write_file("data/f267mod/" F267_A ".tmp", "old", 3);
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	Com_sprintf(fs_gamedir, MAX_OSPATH, "%s/data/f267mod", t_tmpdir());
+	f267_answer(100, "def");
+	T_CHECK(f262_exists(va("%s/" F267_A ".tmp", FS_Gamedir())));
+	T_CHECK(!f262_exists(va("%s/" F267_A, FS_Gamedir())));
+	remove(va("%s/" F267_A ".tmp", FS_Gamedir()));
+	remove(va("%s/" F267_A, FS_Gamedir()));
+	rmdir(va("%s/sound/f267", FS_Gamedir()));
+	rmdir(va("%s/sound", FS_Gamedir()));
+	rmdir(FS_Gamedir());
+	Com_sprintf(fs_gamedir, MAX_OSPATH, "%s/data/baseq2", t_tmpdir());
+	f263_holds(F267_A, "abcdef");
+	f267_end();
 }

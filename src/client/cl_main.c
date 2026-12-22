@@ -405,6 +405,8 @@ CL_Quit_f(void)
 	Com_Quit();
 }
 
+int precache_check;
+
 void
 CL_ClearState(void)
 {
@@ -416,7 +418,15 @@ CL_ClearState(void)
 	memset(&cl, 0, sizeof(cl));
 	CL_ClearEntities();
 
-	SZ_Clear(&cls.netchan.message);
+	/* no precache runs until the new level's */
+	precache_check = 0;
+
+	/* the request for a download may still be in here: without it the
+	   answer would never come */
+	if (!cls.downloadout)
+	{
+		SZ_Clear(&cls.netchan.message);
+	}
 }
 
 /*
@@ -523,7 +533,6 @@ CL_Snd_Restart_f(void)
 	OGG_RecoverState();
 }
 
-int precache_check;
 int precache_spawncount;
 int precache_tex;
 int precache_model_skin;

@@ -1462,12 +1462,7 @@ CL_ParseServerMessage(void)
 			case svc_reconnect:
 				Com_Printf("Server disconnected, reconnecting\n");
 
-				if (cls.download)
-				{
-					/* close download */
-					fclose(cls.download);
-					cls.download = NULL;
-				}
+				CL_StopDownload();
 
 				/* the connection ends here without CL_Disconnect:
 				   the server's text must not outlive it (FIX113) */

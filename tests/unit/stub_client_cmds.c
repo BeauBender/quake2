@@ -71,6 +71,15 @@ stub_client_precache(void)
 	Cmd_AddCommand("precache", CL_Precache_f);
 }
 
+/* The real CL_ClearState (FIX267). The entities may be the stub's own array,
+   which is not from the zone. */
+void
+stub_client_clear_state(void)
+{
+	cl_entities = NULL;
+	cmds_CL_ClearState();
+}
+
 /* with a value, so not common: the linker warns about a common one this large */
 char key_lines[NUM_KEY_LINES][MAXCMDLINE] = {{0}};
 int edit_line, key_linepos;
@@ -83,8 +92,9 @@ FILE *log_stats_file;
 
 #define UNREACHED t_fail(__FILE__, __LINE__, "%s is an empty stub and was called", __func__)
 
-void CL_ClearEffects(void) { UNREACHED; }
-void CL_ClearTEnts(void) { UNREACHED; }
+/* the real CL_ClearState calls these two */
+void CL_ClearEffects(void) { }
+void CL_ClearTEnts(void) { }
 const char *CL_PinsReplayPath(void) { UNREACHED; return ""; }
 qboolean CL_PinsReplayRequested(void) { UNREACHED; return false; }
 void CL_RunDLights(void) { UNREACHED; }
