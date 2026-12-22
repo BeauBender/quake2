@@ -47,6 +47,7 @@ void ClientDisconnect(edict_t *ent) {}
 void ClientEndServerFrame(edict_t *ent) {}
 void ClientThink(edict_t *ent, usercmd_t *cmd) {}
 void ClientUserinfoChanged(edict_t *ent, char *userinfo) {}
+qboolean G_BoundMotion(edict_t *ent) { return false; }
 void G_RunEntity(edict_t *ent) {}
 void InitGame(void) {}
 void M_CheckGround(edict_t *ent) {}
