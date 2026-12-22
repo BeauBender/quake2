@@ -122,8 +122,8 @@ less busy than the other.
 - **Open: `fast2` has not been shown to pass on `macos-15` with Xcode 26.3.** The first re-run that gets a machine shows
   it. If it fails there for the image's sake, it goes back to `macos-latest` alone, with the reason here.
 - Other `sed` texts of that kind. What to look for: an `a\`, `i\` or `c\` whose text is the last thing in the script, as
-  `$(...)` leaves it. In `tests/`, `scripts/` and `.github/` only `check-include-edges.sh` has more of them (`1i\`); there
-  the joined line does no harm, and the check passed on `macos-15`.
+  `$(...)` leaves it. In `tests/`, `scripts/` and `.github/` only `check-include-edges.sh` (five `1i\`) and the self-test
+  of `scripts/pins.sh` (one `a\`) have more of them; the checks that run them passed on `macos-15`.
 - That a re-run finds a machine. Both images can be short at once, as they were on 2026-12-22, and an idle image today
   says nothing about tomorrow.
 - A re-run of `macos.yml` itself on `macos-15`: the probes were a workflow of their own, with `DEVELOPER_DIR` set for
