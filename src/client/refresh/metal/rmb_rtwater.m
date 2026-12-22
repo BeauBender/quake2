@@ -1239,7 +1239,7 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
  * dispatch can take its place; -1 when it cannot either.
  */
 static int
-rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int timed, int ws, id<MTLTexture> target,
+rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int ws, id<MTLTexture> target,
 		id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material)
 {
 	const int lo = (prep_div > 1);
@@ -1492,7 +1492,7 @@ rmb_rtw_trace(id<MTLTexture> target, id<MTLTexture> depth, id<MTLTexture> normal
 		 */
 		memset((uint32_t *)counts.contents + slot * RMB_RTW_SLOT, 0, RMB_RTW_SLOT * sizeof(uint32_t));
 
-		rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material) : 0;
+		rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, ws, target, depth, normal, material) : 0;
 
 		if ((rs < 0) || (!rs && !(ws ? rmb_rtw_trace_ws : rmb_rtw_trace_ss)(cmd, fno, slot, timed, target, depth, normal,
 			material)))
