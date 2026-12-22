@@ -169,11 +169,11 @@ Key_SaveBinding(int keynum, keysaved_t *saved)
 
 /* Puts the three slots back as Key_SaveBinding copied them, the owner too:
    a server's binding is the server's again, and what config.cfg saves is
-   the player's text of then. The caller refuses server text. */
+   the player's text of then. Under server text it does nothing. */
 void
 Key_RestoreBinding(int keynum, const keysaved_t *saved)
 {
-	if ((keynum < 0) || (keynum >= K_LAST))
+	if (Cbuf_ExecutingServerText() || (keynum < 0) || (keynum >= K_LAST))
 	{
 		return;
 	}
