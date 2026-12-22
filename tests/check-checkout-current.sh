@@ -98,7 +98,7 @@ selftest()
 	clone()
 	{
 		for c in "$@"; do
-			g clone -q --template= "${tmp:?}/origin.git" "${tmp:?}/$c"
+			g clone -q -c maintenance.auto=false --template= "${tmp:?}/origin.git" "${tmp:?}/$c"
 		done
 	}
 	# run <repo> [NAME=value...]: run the hook on <repo>; it must exit 0
@@ -129,8 +129,10 @@ selftest()
 	# origin: A (a.txt), M (adds .claude/memory/x.md), B (removes it, adds
 	# b.txt and newdir/c.txt).
 	g init -q --bare --template= "${tmp:?}/origin.git"
+	g -C "${tmp:?}/origin.git" config maintenance.auto false
 	g -C "${tmp:?}/origin.git" symbolic-ref HEAD refs/heads/main
 	g init -q --template= "${tmp:?}/seed"
+	g -C "${tmp:?}/seed" config maintenance.auto false
 	g -C "${tmp:?}/seed" symbolic-ref HEAD refs/heads/main
 	g -C "${tmp:?}/seed" remote add origin "${tmp:?}/origin.git"
 	put seed a.txt one
@@ -161,6 +163,7 @@ selftest()
 		fail "selftest: behind: the hook wrote outside the checkout"
 
 	g init -q --template= "${tmp:?}/decoy"
+	g -C "${tmp:?}/decoy" config maintenance.auto false
 	g -C "${tmp:?}/decoy" symbolic-ref HEAD refs/heads/main
 	put decoy a.txt decoy
 	d=$(rev decoy)
