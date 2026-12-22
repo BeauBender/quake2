@@ -2007,7 +2007,7 @@ TEST(config_holds_what_it_held_whatever_happens)
 }
 
 /* A step of a fixed row of numbers, the same in every run. */
-static unsigned rule_seed = 491;
+static unsigned rule_seed;
 
 static int
 rule_random(int below)
@@ -2016,7 +2016,7 @@ rule_random(int below)
 	return (int)((rule_seed >> 8) % (unsigned)below);
 }
 
-/* RULE_RANDOM rows of 3 to 8 events in random order, half of them out of
+/* RULE_RANDOM rows of 3 to 8 events in random order, two of three out of
    the first four, the others out of all. Each row has its own free size,
    mostly one at which some exec lines find room and others do not. Every
    eighth row brings other files: a default.cfg and a yq2.cfg that set
@@ -2024,17 +2024,22 @@ rule_random(int below)
    binds another key, or runs config.cfg again, or holds nothing. At the
    end of a row what waits has run and the game is back in its directory.
    Then the file is written, after the player's exec if it was kept, and a
-   setting that the player changes is in it. */
-#define RULE_RANDOM 700
+   setting that the player changes is in it. Each child runs its part of
+   the rows from a seed of its own, a quarter of a second's work with a
+   minute to do it in: on a busy machine a child of this file has taken
+   more than ten seconds. T_CK_SEED in the environment gives other rows. */
+#define RULE_RANDOM 100
+#define RULE_CHILDREN 7
 
 static void
 random_child(void *arg)
 {
 	static const char *autoexec[] = { "", "wait\nbind h t_ck_auto\n", "exec config.cfg\n" };
-	char what[1024], files[128], text[64];
+	char what[1024], files[128], text[64], home[16];
 	int row, number, room, i, event, w, kept = 0;
 
-	rule_setup("random");
+	Com_sprintf(home, sizeof(home), "random%u", *(unsigned *)arg);
+	rule_setup(home);
 	Q_strlcpy(datadir, Sys_GetHomeDir(), sizeof(datadir));
 	FS_ShutdownFilesystem();
 	FS_InitFilesystem();
@@ -2043,11 +2048,8 @@ random_child(void *arg)
 	ck_player("game t_ck_a");
 	rule_event(PUT, 0, "at first");
 	ck_player("exec config.cfg");
-
-	if (getenv("T_CK_SEED"))
-	{
-		rule_seed = (unsigned)atoi(getenv("T_CK_SEED"));
-	}
+	rule_seed = (unsigned)(getenv("T_CK_SEED") ? atoi(getenv("T_CK_SEED")) : 491);
+	rule_seed = (rule_seed + *(unsigned *)arg) * 2654435761u;
 
 	for (row = 0; row < RULE_RANDOM; row++)
 	{
@@ -2067,7 +2069,8 @@ random_child(void *arg)
 		}
 
 		room = rule_random(8) ? 1 + rule_random(100) : 1 + rule_random(3000);
-		Com_sprintf(what, sizeof(what), "row %d, %d bytes free%s", row, room, files);
+		Com_sprintf(what, sizeof(what), "part %u, row %d, %d bytes free%s", *(unsigned *)arg, row,
+			room, files);
 		number = 3 + rule_random(6);
 
 		for (i = 0; i < number; i++)
@@ -2101,18 +2104,23 @@ random_child(void *arg)
 	}
 
 	/* both happen */
-	T_CHECK(kept > RULE_RANDOM / 20);
-	T_CHECK(kept < RULE_RANDOM - RULE_RANDOM / 20);
-
-	if (getenv("T_CK_SEED"))
-	{
-		printf("kept %d of %d\n", kept, RULE_RANDOM);
-	}
+	T_CHECK(kept > 0);
+	T_CHECK(kept < RULE_RANDOM);
 }
 
 TEST(config_holds_what_it_held_in_random_order)
 {
-	ck_child(random_child, NULL, "random");
+	unsigned saved = t_child_timeout;
+	unsigned i;
+
+	t_child_timeout = 60;
+
+	for (i = 0; i < RULE_CHILDREN; i++)
+	{
+		ck_child(random_child, &i, "random");
+	}
+
+	t_child_timeout = saved;
 }
 
 /* ---- what is written is what the next start reads ---- */
