@@ -111,7 +111,8 @@ The fields, in this order:
   ...`, `harness checks left out ...`, `mutants not run ...`), and last, on
   every outcome, what became of `tests/metal/rmb_light_probe.m`: `test.sh:
   HDR GPU probe: ` and one of `ran: <n> checks, 0 failed`, `ran without its
-  render stage: <n> checks, 0 failed`, `ran and failed (status <n>)`,
+  render stage: <n> checks, 0 failed`, `ran without its fallback cases: <n>
+  checks, 0 failed`, `ran and failed (status <n>)`,
   `skipped: no Metal device with ray tracing`, `skipped: no
   ref_metal.metallib (<why>)`, `skipped: tests/metal/rmb_light_probe.m does
   not compile` or `skipped: tests/check-ref-metal.sh recorded nothing`

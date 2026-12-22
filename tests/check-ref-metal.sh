@@ -2104,7 +2104,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			esac
 			w_from='rmb_rt_stage_begin(&stage);' ;;
 		wattrace) w_f=rmb_rtwater.m
-			w_line='rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material) : 0;'; w_to='rs = 0;' ;;
+			w_line='rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, ws, target, depth, normal, material) : 0;'; w_to='rs = 0;' ;;
 		watslot) w_f=rmb_rtwater.m; w_line='slot_rs[slot] = (stage.ran == RM_RTG_STAGE_RENDER);'; w_to='slot_rs[slot] = 0;' ;;
 		rtsfrag) w_f=rmb_rtshadow.m; w_line='.fs = { @"rm_fragment_resolve_rts_rs", @"rm_fragment_rts_lo_rs" },'
 			w_to='.fs = { @"rm_fragment_rts_lo_rs", @"rm_fragment_resolve_rts_rs" },' ;;
@@ -2221,7 +2221,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 		# the pass's own arguments: the scene at 2, 3 and the effect's two (passscene), and each effect's pipeline,
 		# samples and that slot (the sun's: sunpipe, sunout1), and the upsample's end sample (rtsup, watup)
 		passscene) w_f=rmb_rt.m
-			w_line='if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))'
+			w_line='if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1) ||'
 			w_from='2, 3, trans_at, trans_at + 1'; w_to='3, 2, trans_at, trans_at + 1' ;;
 		rtspass) w_f=rmb_rtshadow.m
 			w_line='id<MTLRenderCommandEncoder> re = rmb_rt_stage_pass(&stage, 1, cmd, fno, t_out_lo, nil, samples, first,'
@@ -2237,9 +2237,9 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			w_to='id<MTLComputeCommandEncoder> ce = rmb_rt_stage_up(cmd, samples, sofs);' ;;
 		rtsclose|aoclose|sunclose|watclose) w_line='rmb_rt_stage_close(&stage);'; w_to=''
 			case $wk in rts*) w_f=rmb_rtshadow.m ;; ao*) w_f=rmb_rtao.m ;; sun*) w_f=rmb_rtsun.m ;; *) w_f=rmb_rtwater.m ;; esac ;;
-		rtsscene) w_f=rmb_rtshadow.m; w_fn=rmb_rts_trace_rs; w_line='if (!rmb_rt_scene_ok(fno))'; w_next='return 0;'
+		rtsscene) w_f=rmb_rtshadow.m; w_fn=rmb_rts_trace_rs; w_line='if (!rmb_rt_stage_scene(&stage, fno))'; w_next='return 0;'
 			w_from=$w_line; w_to='if (0)' ;;
-		aoscene) w_f=rmb_rtao.m; w_line='if (asked && (view.div <= 1) && rmb_rt_scene_ok(fno))'; w_to='if (asked && (view.div <= 1))' ;;
+		aoscene) w_f=rmb_rtao.m; w_line='if (asked && (view.div <= 1) && rmb_rt_stage_scene(&stage, fno))'; w_to='if (asked && (view.div <= 1))' ;;
 		aofollow) w_f=rmb_rtao.m; w_fn=rmb_rtao_trace; w_line='if ((view.div <= 1) && (rmb_rts_ran() == RM_RTG_STAGE_COMPUTE))'
 			w_next='asked = 0;'; w_from=$w_line; w_to='if (0)' ;;
 		# the helper's (rmb_rt.m): what a binding asks is what rmb_rt_scene_ok says (bindok); a closed pass is its
@@ -5190,7 +5190,9 @@ seg 24 "; $build"
 #   3. tests/metal/rmb_light_probe.m, on the GPU with no window: the real back ends trace and resolve a sunlit pixel
 #      at r_hdr 0, 1, 0, 1, above 1 and at most 1 in turn, with every light and pipeline of the format in force;
 #      with mutants of each format site, of the live switch and of the limit, which it must fail. It reads the
-#      metallib section (b) built, so it is skipped where the Metal compiler is missing.
+#      metallib section (b) built, so it is skipped where the Metal compiler is missing. FIX379: with MTL_RT_STAGE_FAIL
+#      it also draws the shadows, the AO, the sun and the water behind a refused render-stage pass, equal to the
+#      compute path's view to the byte; one mutant for each effect drops the dispatch that takes the pass's place.
 # The tables' fields are parted by "~": file, function, (the pinned line,) what the mutant takes out, what it puts in.
 hl_build() { # <dir>: 0 when the test builds against the headers and rm_pure.c of <dir>
 	# shellcheck disable=SC2086 # flags is a word list
@@ -5355,14 +5357,14 @@ done < "${tmp:?}/hl/pins"
 
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
-	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m; do
+	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m; do
 		if [ -n "$1" ] && [ -f "$1/$hl_f" ]; then hl_src="$hl_src $1/$hl_f"; else hl_src="$hl_src $rm_dir/$hl_f"; fi
 	done
 	# shellcheck disable=SC2086 # flags is a word list
 	if ! cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"${1:-$rm_dir}" -I"$rm_dir" -I"$rm_dir/header" -I. \
 		'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$2" tests/metal/rmb_light_probe.m $hl_src "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" \
-		"$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/common/mtl_matrix.c" \
-		"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
+		"$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtwater.c" \
+		"$rm_dir/rm_rtgate.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
 		-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -lm > "${tmp:?}/probe.out" 2>&1; then
 		return 99
 	fi
@@ -5374,8 +5376,6 @@ cat > "${tmp:?}/hl/sites" <<'EOF'
 rmb_rtsun.m~rmb_rtsun_prepare~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
 rmb_rtsun.m~rmb_rtsun_prepare~(t_light.pixelFormat != lf)~(lf == MTLPixelFormatInvalid)
 rmb_rtsun.m~rmb_rtsun_prepare~rm_rtt_hist_reset(&thist);~(void)0;
-rmb_rtsun.m~rmb_rtsun_set_stage~rm_hdr_light_format(rmb_hdr_on())~rm_hdr_light_format(0)
-rmb_rt.m~rmb_rt_stage_format~RMB_RT_SET(s->pipe[i], nil);~(void)i;
 rmb_rtsun.m~rmb_rtsun_set_view~rm_hdr_light_max(rmb_hdr_on())~1.0f
 rmb_rtsun.m~rmb_rtsun_trace~memcpy(dv.sun, view.sun, sizeof(dv.sun));~memcpy(dv.sun, view.sun, 3 * sizeof(float)); dv.sun[3] = 1.0f;
 rmb_rtao.m~rmb_rtao_prepare~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
@@ -5390,14 +5390,27 @@ rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on());~1.0f;
 rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on() && (lt != t_light))~1.0f
 rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
 EOF
+# those only the render stage's cases refuse: the light's format there, and FIX379's: the switch dead, and each
+# effect's compute dispatch dropped where its render-stage pass is refused
+cat > "${tmp:?}/hl/sites-rs" <<'EOF'
+rmb_rtsun.m~rmb_rtsun_set_stage~rm_hdr_light_format(rmb_hdr_on())~rm_hdr_light_format(0)
+rmb_rt.m~rmb_rt_stage_format~RMB_RT_SET(s->pipe[i], nil);~(void)i;
+rmb_rt.m~rmb_rt_stage_fails~return stage_fail &&~return !s && stage_fail &&
+rmb_rtshadow.m~rmb_rts_trace~if (timed)~if (asked) { return 0; } if (timed)
+rmb_rtao.m~rmb_rtao_trace~if (timed)~if (asked) { return nil; } if (timed)
+rmb_rtsun.m~rmb_rtsun_trace~if (timed)~if (asked) { return nil; } if (timed)
+rmb_rtwater.m~rmb_rtw_trace~if ((rs < 0) ||~if ((rs < 0) || (asked && !rs) ||
+EOF
 # hl_note <"ran: ...", "ran ..." or "skipped: <why>">: what became of the probe, for the gate
 # (scripts/test.sh, FIX438), which on a GPU that traces rays passes on a line that starts "ran:" alone
 hl_note() { [ ! -f "${GATE_HDR_PROBE:-}" ] || printf '%s\n' "$1" > "$GATE_HDR_PROBE"; }
+# the note's own words for a probe without its fallback cases: that path needs a broken probe to run (FIX379)
+grep -qx '[[:space:]]*hl_ran="ran without its fallback cases"' tests/check-ref-metal.sh || bad "the gate's note for a probe without its fallback cases is gone (FIX379)"
 hlprobe="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
-	echo "check-ref-metal: the light's GPU probe skipped: no ref_metal.metallib (${skip:-the build failed})"
+	echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback (FIX379): no ref_metal.metallib (${skip:-the build failed})"
 	hl_note "skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
 	rc=0
@@ -5413,24 +5426,31 @@ else
 		hl_note "ran and failed (status $rc)"
 	elif grep -q '^rmb_light_probe: skipped: ' "${tmp:?}/probe.out"; then
 		[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe found no Metal device with ray tracing"
-		echo "check-ref-metal: the light's GPU probe skipped: no Metal device with ray tracing"
+		echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback for the shadows, the AO, the sun and the water (FIX379): no Metal device with ray tracing"
 		hl_note "skipped: no Metal device with ray tracing"
 	else
 		hlprobe=$(tail -n 1 "${tmp:?}/probe.out" | sed 's/^rmb_light_probe: //')
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
-		hl_note "ran: $hlprobe"
-		# the render stage's cases ran, or the probe said why not: their two mutants need them
-		hl_rs=1
-		if grep -q '^rmb_light_probe: the render stage skipped: ' "${tmp:?}/probe.out"; then
-			hl_rs=0
+		# the render stage's cases ran, or the probe said why not: their mutants need them
+		# (and the gate's note starts "ran:" only where FIX379's 8 fallback cases were drawn)
+		hl_ran="ran without its render stage"
+		if grep -q '^rmb_light_probe: the render stage skipped, ' "${tmp:?}/probe.out"; then
 			[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe's render stage cannot run: no ray tracing from a render stage"
-			echo "check-ref-metal: the light's GPU probe's render stage skipped: no ray tracing from a render stage"
-			hl_note "ran without its render stage: $hlprobe"
+			echo "check-ref-metal: the light's GPU probe's render stage skipped, with its fallback for the shadows, the AO, the sun and the water (FIX379): no ray tracing from a render stage"
+		else
+			hl_ran="ran without its fallback cases"
+			if [ "$(grep -c '^rmb_light_probe: fallback, ' "${tmp:?}/probe.out")" = 8 ]; then
+				hl_ran="ran"
+			else
+				bad "the light's GPU probe neither drew the render stage's 8 fallback cases nor said it skipped them (FIX379)"
+			fi
+			[ "$(grep -c '^ref_metal: MTL_RT_STAGE_FAIL takes all, shadows, ao, sun or water; ' "${tmp:?}/probe.out")" = 1 ] || bad "the light's GPU probe's odd values of MTL_RT_STAGE_FAIL were not told of exactly once (FIX379)"
+			cat "${tmp:?}/hl/sites-rs" >> "${tmp:?}/hl/sites"
 		fi
+		hl_note "$hl_ran: $hlprobe"
 		hl_rows=0 hl_gmut=0
 		if [ "$mskip" != 1 ]; then
 		while IFS='~' read -r h_f h_fn h_from h_to; do
-			case $hl_rs$h_fn in 0rmb_rtsun_set_stage|0rmb_rt_stage_format) continue ;; esac
 			hl_rows=$((hl_rows + 1))
 			rm -rf "${tmp:?}/hlm"
 			mkdir "${tmp:?}/hlm"
