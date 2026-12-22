@@ -147,7 +147,7 @@ PlayerNoise_Verify(edict_t *who)
 		n1 = NULL;
 	}
 
-	if (!PlayerNoise_IsOf(n2, who))
+	if (!PlayerNoise_IsOf(n2, who) || (n2 == n1))
 	{
 		n2 = NULL;
 	}
@@ -165,6 +165,12 @@ PlayerNoise_Verify(edict_t *who)
 		}
 
 		if (e->owner && e->owner != who)
+		{
+			continue;
+		}
+
+		/* it is one of the two already */
+		if (e == n1 || e == n2)
 		{
 			continue;
 		}
