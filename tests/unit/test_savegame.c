@@ -288,13 +288,34 @@ t450_load(const char *name, int value, const char *what)
 	}
 }
 
+/* The module, where the engine looks for it. A copy and not a link: another
+   test writes a file of its own to that path. */
+static void
+t450_module(void)
+{
+	static byte buf[65536];
+	FILE *in = fopen(TEST_GAME, "rb");
+	FILE *out = fopen(va("%s/%s", FS_Gamedir(), T450_LIB), "wb");
+	size_t n;
+
+	T_REQUIRE((in != NULL) && (out != NULL));
+
+	while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
+	{
+		T_CHECK(fwrite(buf, 1, n, out) == n);
+	}
+
+	fclose(in);
+	T_CHECK(fclose(out) == 0);
+}
+
 /* The map, and the save every case starts from. */
 static void
 t450_save(void)
 {
 	static byte buf[8192];
 	static char ents[4096], out[16384];
-	char text[MAX_TOKEN_CHARS], path[MAX_OSPATH];
+	char text[MAX_TOKEN_CHARS];
 	int len;
 
 	/* the longest text a map can give an entity */
@@ -306,9 +327,7 @@ t450_save(void)
 	T_REQUIRE(len <= (int)sizeof(buf));
 	t_write_file("data/baseq2/maps/t450.bsp", buf, len);
 
-	T_REQUIRE(realpath(TEST_GAME, path) != NULL);
-	unlink(va("%s/%s", FS_Gamedir(), T450_LIB));
-	T_REQUIRE(symlink(path, va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+	t450_module();
 	T_EQ_INT(t_expect_exit(t450_save_child, NULL, out, sizeof(out)), 0);
 	T_REQUIRE(strstr(out, "t450 end") != NULL);
 }
@@ -410,4 +429,6 @@ TEST(savegame_changed_value_refused)
 	memcpy(t450_buf + second, &two, sizeof(two));
 	SAV("no world", first, 1, "entity number");
 #undef SAV
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
