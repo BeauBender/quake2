@@ -16,7 +16,9 @@
  *    where no effect is on in the whole run;
  *  - from the result line on, no line names a scaler's value where the
  *    presentation or the denoiser decides the scaler, and the player's
- *    r_metalfx is left as it is;
+ *    r_metalfx is left as it is; nor does one name a step that changed
+ *    nothing in the result: the weapon's shadow or denoise with no effect
+ *    on, or the sun on a map without sky;
  *  - "no scaler" is no step in a view that stays smaller, whether by the
  *    player's r_metalfx_scale or by the presentation's row: such a view
  *    would then be drawn at full size;
@@ -317,7 +319,7 @@ OneSearch(const optinput_t *in, int shape)
 	effect = RenderAt(in, 3, 0, rt ? 1 : -1).effect;
 	/* a scaler for a smaller view: one the search may set, the player's, or one the renderer brings */
 	chosen = (place[OPT_UPSCALE] < OPT_NPRI && (in->metalfx_modes & 6)) ||
-		(place[OPT_DENOISE] < OPT_NPRI && (in->metalfx_modes & 8)) ||
+		(place[OPT_DENOISE] < OPT_NPRI && (in->metalfx_modes & 8) && in->rt_available) ||
 		RenderAt(in, in->player_metalfx, 0.34f, rt ? 1 : -1).v[OPT_CV_SCALE] == 0.34f;
 	/* whether the run changes the view's size: resolution is ranked, and the renderer draws the size it is given */
 	sized = place[OPT_RESOLUTION] < OPT_NPRI && smallest.v[OPT_CV_SCALE] == 0.34f && chosen;
@@ -346,7 +348,8 @@ OneSearch(const optinput_t *in, int shape)
 		}
 		if (*line && (in->metalfx_modes & bits) && !(pri == OPT_HDR && in->hdr_why))
 		{
-			CHECK(strstr(line, BY_ANY) || (pri == OPT_RESOLUTION && !(in->metalfx_modes & 6)),
+			CHECK(strstr(line, BY_ANY) || (pri == OPT_RESOLUTION && !(in->metalfx_modes & 6)) ||
+				(!in->rt_available && (pri == OPT_RT || pri == OPT_DENOISE) && strstr(line, "ray tracing is not available")),
 				"a priority the device can run says \"%s\"", line);
 		}
 	}
@@ -401,6 +404,9 @@ OneSearch(const optinput_t *in, int shape)
 
 			after |= !strncmp(line, "result:", 7) || !strncmp(line, "closest:", 8);
 			CHECK(!after || !decided || !strstr(line, "r_metalfx "), "the presentation decides the scaler, and: %s", line);
+			CHECK(!after || ((in->sun_sky || !strstr(line, "r_rt_sun ")) &&
+				(Render(in, r).effect || (!strstr(line, "r_rt_gunshadow ") && !strstr(line, "denoise gave up")))),
+				"the result changed nothing by it, and: %s", line);
 		}
 	}
 }

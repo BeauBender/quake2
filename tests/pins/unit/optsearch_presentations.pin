@@ -41,17 +41,17 @@ r_metalfx 2: denoise gave up step 1 of 1 to meet 16.7 ms
 == presentation 0, ray tracing 1, r_metalfx 2, r_metalfx_scale 1, 3 ranked
 r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_metalfx=3
 r_rt_shadows=1 r_rt_sun=1 r_rt_ao=1 r_rt_water=1 r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_metalfx=2
-r_rt_shadows=0 r_rt_sun=0 r_rt_ao=0 r_rt_water=0 r_rt_gunshadow=0 r_rt_ao_rays=1 r_rt_ao_scale=0.33 r_rt_water_hits=0 r_metalfx=2
-r_rt_shadows=0 r_rt_sun=0 r_rt_ao=0 r_rt_water=0 r_rt_gunshadow=0 r_rt_ao_rays=1 r_rt_ao_scale=0.33 r_rt_water_hits=0 r_metalfx=0
+r_rt_shadows=0 r_rt_sun=0 r_rt_ao=0 r_rt_water=0 r_rt_ao_rays=1 r_rt_ao_scale=0.33 r_rt_water_hits=0 r_metalfx=2
+r_rt_shadows=0 r_rt_sun=0 r_rt_ao=0 r_rt_water=0 r_rt_ao_rays=1 r_rt_ao_scale=0.33 r_rt_water_hits=0 r_metalfx=0
 target: p95 <= 16.7 ms; 10 rounds, 300 s
 trial 1: the first candidate: stat 30.0 ms, mean 24.0 ms, p95 30.0 ms, presented 41.7 fps: misses
 trial 2: r_metalfx 2: stat 26.0 ms, mean 20.8 ms, p95 26.0 ms, presented 48.1 fps: misses
   denoise at its cheapest still misses: it stays there
-trial 3: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 2: stat 24.0 ms, mean 19.2 ms, p95 24.0 ms, presented 52.1 fps: misses
+trial 3: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 2: stat 24.0 ms, mean 19.2 ms, p95 24.0 ms, presented 52.1 fps: misses
   rt at its cheapest still misses: it stays there
-trial 4: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 0: stat 22.0 ms, mean 17.6 ms, p95 22.0 ms, presented 56.8 fps: misses
+trial 4: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 0: stat 22.0 ms, mean 17.6 ms, p95 22.0 ms, presented 56.8 fps: misses
   upscale at its cheapest still misses: it stays there
-closest: 22.0 ms against 16.7 ms (trial 4: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 0)
+closest: 22.0 ms against 16.7 ms (trial 4: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 0)
 limit: every ranked setting is at its cheapest; the cost left is the stock raster at this output size, which the optimizer does not change (a vid_restart setting)
 == presentation 1, ray tracing 1, r_metalfx 0, r_metalfx_scale 0.5, 6 ranked
  r_rt_gunshadow=1 r_rt_ao_rays=2 r_rt_ao_scale=1 r_rt_water_hits=1 r_hdr=1 r_metalfx=3 r_metalfx_scale=1

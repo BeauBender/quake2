@@ -15,7 +15,7 @@ trial 4: r_hdr 0, r_metalfx 0: stat 22.0 ms, mean 17.6 ms, p95 22.0 ms, presente
   hdr at its cheapest still misses: it stays there
 trial 5: r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34: stat 18.0 ms, mean 14.4 ms, p95 18.0 ms, presented 69.4 fps: misses
   resolution at its cheapest still misses: it stays there
-trial 6: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_gunshadow 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34: stat 12.0 ms, mean 9.6 ms, p95 12.0 ms, presented 104.2 fps: meets
+trial 6: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34: stat 12.0 ms, mean 9.6 ms, p95 12.0 ms, presented 104.2 fps: meets
 trial 7: r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34: stat 15.0 ms, mean 12.0 ms, p95 15.0 ms, presented 83.3 fps: meets
 trial 8: r_rt_ao_rays 1, r_rt_water_hits 0, r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34: stat 17.0 ms, mean 13.6 ms, p95 17.0 ms, presented 73.5 fps: misses
 trial 9: r_rt_ao_rays 1, r_rt_ao_scale 0.5, r_rt_water_hits 0, r_hdr 0, r_metalfx 1, r_metalfx_scale 0.34: stat 16.0 ms, mean 12.8 ms, p95 16.0 ms, presented 78.1 fps: meets

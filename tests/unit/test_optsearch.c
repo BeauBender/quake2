@@ -32,6 +32,7 @@ DefaultInput(optinput_t *in)
 	in->presentation = OPT_PRES_STOCK;
 	in->player_metalfx = 0.0f;
 	in->player_scale = 0.0f;
+	in->sun_sky = 1;
 	in->target_ms = 16.7f;
 	in->stat = 95;
 	in->rounds = 10;
@@ -119,6 +120,7 @@ TEST(optsearch_worked_trace)
 	{
 		T_EQ_FLT(c[5].val[cv], 0.0f);
 	}
+	T_EQ_INT(c[5].set[OPT_CV_GUNSHADOW], 0);    /* FIX490: no effect traces a scene, so the weapon's shadow is not read */
 	T_EQ_INT(c[6].pos[OPT_RT], 4);
 	T_EQ_FLT(c[6].val[OPT_CV_AO_SCALE], 0.33f);
 	T_EQ_FLT(c[6].val[OPT_CV_AO], 1.0f);
@@ -433,7 +435,8 @@ TEST(optsearch_presentation_rows_untried)
 
 /*
  * FIX449: what the search tries and says under Stock, Enhanced and Retro, and under Ray traced on a device that traces
- * no rays, where the renderer draws Stock: the pin's text is what the search gave before it read the renderer's table
+ * no rays, where the renderer draws Stock: the pin's text is what the search gave before it read the renderer's table,
+ * but for r_rt_gunshadow, which a candidate with every effect off no longer sets (FIX490)
  */
 TEST(optsearch_other_presentations_unchanged)
 {
@@ -595,6 +598,7 @@ TEST(optsearch_denoiser_holds_the_scaler)
 	/* the sun on a map with no sky is no effect: r_metalfx counts */
 	in.player_rt[2] = 0.0f;
 	in.player_rt[1] = 1.0f;
+	in.sun_sky = 0;
 	Play(&s, &in, stats, 4, c, 16);
 	T_EQ_INT(c[0].set[OPT_CV_METALFX], 1);
 	in.sun_sky = 1;
@@ -682,6 +686,171 @@ TEST(optsearch_no_scaler_step_by_the_players_scale)
 	in.player_scale = (float)HUGE_VAL;
 	OptSearch_Init(&s, &in);
 	T_EQ_INT(s.nsteps[OPT_UPSCALE], 2);
+}
+
+/* FIX490: under Stock rt's last step, the weapon's shadow with no effect on, draws the picture of the step before it: it
+   takes no round, and the report does not name it */
+TEST(optsearch_no_round_for_a_shadow_that_is_not_drawn)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float stats[] = { 30.0f, 12.0f, 18.0f, 18.0f, 18.0f };
+
+	DefaultInput(&in);
+	in.nrank = 1;
+	/* the top; every effect off; then the bisection's positions 4, 6 and 7, and 8 is looked up */
+	T_EQ_INT(Play(&s, &in, stats, 5, c, 16), 5);
+	T_EQ_INT(c[0].set[OPT_CV_GUNSHADOW], 1);
+	T_EQ_INT(c[1].set[OPT_CV_SHADOWS], 1);
+	T_EQ_INT(c[1].set[OPT_CV_GUNSHADOW], 0);
+	T_CHECK(Has(&s, "equals trial 2: looked up, not timed"));
+	T_CHECK(Has(&s, "result: trial 2"));
+	T_CHECK(Has(&s, "r_rt_shadows 0: rt gave up step 8 of 9"));
+	T_CHECK(!Has(&s, "r_rt_gunshadow"));
+
+	/* under Enhanced the effects stay on, and the step is one */
+	in.presentation = OPT_PRES_ENHANCED;
+	Play(&s, &in, stats, 5, c, 16);
+	T_EQ_INT(c[1].set[OPT_CV_GUNSHADOW], 1);
+	T_CHECK(Has(&s, "r_rt_gunshadow 0: rt gave up step 5 of 5"));
+}
+
+/* FIX490: with no effect on there is nothing to denoise: a candidate names the scaler that r_metalfx 3 runs as, denoise
+   takes no round, and it comes back with the effects */
+TEST(optsearch_nothing_to_denoise)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float miss[] = { 30.0f, 28.0f, 26.0f, 24.0f };
+	const float meet[] = { 30.0f, 28.0f, 12.0f, 13.0f, 14.0f };
+	int n;
+
+	/* rt, ranked below, turns the last effect off */
+	DefaultInput(&in);
+	in.nrank = 2;
+	in.rank[0] = OPT_DENOISE;
+	in.rank[1] = OPT_RT;
+	T_EQ_INT(Play(&s, &in, miss, 4, c, 16), 2);
+	T_EQ_FLT(c[0].val[OPT_CV_METALFX], 3.0f);
+	T_EQ_FLT(c[1].val[OPT_CV_METALFX], 2.0f);
+	T_CHECK(Has(&s, "limit: every ranked setting is at its cheapest"));
+	T_CHECK(!Has(&s, "denoise at its cheapest"));
+	in.metalfx_modes = 1 | 2 | 8;
+	Play(&s, &in, miss, 4, c, 16);
+	T_EQ_FLT(c[1].val[OPT_CV_METALFX], 1.0f);
+
+	/* resolution above both meets it: denoise is back at its top, and runs with the first effect that is bought back */
+	in.metalfx_modes = 1 | 2 | 4 | 8;
+	in.nrank = 3;
+	in.rank[0] = OPT_RESOLUTION;
+	in.rank[1] = OPT_DENOISE;
+	in.rank[2] = OPT_RT;
+	n = Play(&s, &in, meet, 5, c, 5);
+	T_EQ_INT(n, 5);
+	T_EQ_FLT(c[3].val[OPT_CV_SCALE], 0.75f);
+	T_EQ_FLT(c[3].val[OPT_CV_SHADOWS], 0.0f);
+	T_EQ_FLT(c[3].val[OPT_CV_METALFX], 2.0f);
+	T_EQ_FLT(c[4].val[OPT_CV_SCALE], 0.75f);
+	T_EQ_FLT(c[4].val[OPT_CV_SHADOWS], 1.0f);
+	T_EQ_FLT(c[4].val[OPT_CV_METALFX], 3.0f);
+	T_CHECK(!Has(&s, "denoise bought back"));
+
+	/* no effect on in the whole run: denoise says so, and the smaller views have the scaler that 3 runs as */
+	in.nrank = 2;
+	T_EQ_INT(Play(&s, &in, miss, 4, c, 16), 2);
+	T_EQ_FLT(c[0].val[OPT_CV_METALFX], 2.0f);
+	T_EQ_FLT(c[1].val[OPT_CV_SCALE], 0.34f);
+	T_EQ_FLT(c[1].val[OPT_CV_METALFX], 2.0f);
+	T_CHECK(Has(&s, "denoise: nothing to denoise, no ray-traced effect is on: r_metalfx 3 runs as 2"));
+}
+
+/* FIX490: a result with every effect off says that nothing was left to denoise, not which step denoise gave up */
+TEST(optsearch_result_with_nothing_to_denoise)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float stats[] = { 30.0f, 12.0f, 18.0f, 18.0f, 18.0f };
+
+	DefaultInput(&in);
+	in.nrank = 2;
+	in.rank[0] = OPT_DENOISE;
+	in.rank[1] = OPT_RT;
+	T_EQ_INT(Play(&s, &in, stats, 5, c, 16), 5);
+	T_CHECK(Has(&s, "result: trial 2, 12.0 ms meets 16.7 ms: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, "
+		"r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 2"));
+	T_CHECK(Has(&s, "denoise: nothing to denoise, as rt turned the last ray-traced effect off"));
+	T_CHECK(!Has(&s, "denoise gave up"));
+}
+
+/* FIX490: on a map without sky the sun draws nothing: no candidate sets it, and its step takes no round */
+TEST(optsearch_no_sun_on_a_map_without_sky)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float stats[] = { 30.0f, 12.0f, 18.0f, 13.0f };
+	int n;
+
+	DefaultInput(&in);
+	in.nrank = 1;
+	in.sun_sky = 0;
+	/* the top; every effect off; position 4; 6 (the water off); 5, and the rest is looked up */
+	n = Play(&s, &in, stats, 4, c, 16);
+	T_EQ_INT(n, 5);
+	for (int i = 0; i < n; i++)
+	{
+		T_EQ_INT(c[i].set[OPT_CV_SUN], 0);
+	}
+	T_CHECK(Has(&s, "r_rt_sun: not tried: the demo's map has no sky"));
+	T_CHECK(!Has(&s, "r_rt_sun 0"));
+
+	/* the presentation's sun is the presentation's */
+	in.presentation = OPT_PRES_ENHANCED;
+	OptSearch_Init(&s, &in);
+	OptSearch_Next(&s, c);
+	T_CHECK(Has(&s, "r_rt_sun: set by the presentation (Enhanced)"));
+	T_CHECK(!Has(&s, "r_rt_sun: not tried"));
+}
+
+/* FIX490: a player's r_metalfx that the device lacks runs as none, so no scaler is chosen */
+TEST(optsearch_players_scaler_that_the_device_lacks)
+{
+	static const struct { int modes; float metalfx; int steps; } t[] = {
+		{ 1 | 4, 1.0f, 1 }, { 1 | 4 | 8, 1.0f, 1 }, { 1 | 8, 1.0f, 1 }, { 1 | 8, 2.0f, 1 },
+		{ 1 | 2, 1.0f, 4 }, { 1 | 2, 2.0f, 4 }, { 1 | 4, 2.0f, 4 }, { 1 | 4, 3.0f, 4 }, { 1 | 8, 3.0f, 4 }
+	};
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float stats[] = { 30.0f, 26.0f, 24.0f };
+
+	DefaultInput(&in);
+	in.nrank = 1;
+	in.rank[0] = OPT_RESOLUTION;
+	in.player_rt[2] = 1.0f;
+	for (int i = 0; i < (int)(sizeof(t) / sizeof(t[0])); i++)
+	{
+		in.metalfx_modes = t[i].modes;
+		in.player_metalfx = t[i].metalfx;
+		OptSearch_Init(&s, &in);
+		OptSearch_Next(&s, c);
+		T_EQ_INT(s.nsteps[OPT_RESOLUTION], t[i].steps);
+		T_EQ_INT(Has(&s, "resolution: the view is drawn at full size because no scaler is chosen"), t[i].steps == 1);
+	}
+
+	/* r_rt_denoiser 2 brings the sizes, and with the last effect off a smaller view brings a scaler that the device has */
+	in.metalfx_modes = 1 | 4 | 8;
+	in.player_metalfx = 1.0f;
+	in.denoiser = 2.0f;
+	in.nrank = 2;
+	in.rank[1] = OPT_RT;
+	Play(&s, &in, stats, 3, c, 16);
+	T_EQ_FLT(c[2].val[OPT_CV_SCALE], 0.34f);
+	T_EQ_INT(c[2].set[OPT_CV_METALFX], 1);
+	T_EQ_FLT(c[2].val[OPT_CV_METALFX], 2.0f);
 }
 
 /* a candidate whose coupled values equal an earlier one is looked up, not timed */
