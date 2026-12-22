@@ -28,6 +28,7 @@
 #endif
 
 #include "header/touch.h"
+#include "../refresh/metal/common/rm_safe_area.h"
 
 /* Button zone to the gamepad button it presses; -1 for none. */
 static const int zone_button[TZ_ALL] = {
@@ -84,6 +85,13 @@ Rect(float x, float y, float w, float h)
 }
 
 /*
+ * A button is at least this many points at the default size (Apple's
+ * interface guidelines, 44 x 44): a short window, an iPhone SE's 375
+ * points, would give 41. The scale applies on top of it.
+ */
+#define TOUCH_MIN_TARGET 44.0f
+
+/*
  * The layout, for landscape: a strip at the top with the menu and the
  * console buttons; below it the move stick on the left half and the
  * look stick up to the buttons; two columns of buttons at the right
@@ -92,7 +100,7 @@ Rect(float x, float y, float w, float h)
 void
 Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 {
-	float u, top, b, p, right, bottom, cx;
+	float u, top, b, p, right, bottom, cx, floor_pt;
 	int i;
 
 	memset(l, 0, sizeof(*l));
@@ -104,8 +112,41 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 	}
 
 	u = safe.w < safe.h ? safe.w : safe.h;
-	top = 0.1f * u * scale;			/* the strip of the small buttons */
-	b = 0.11f * u * scale;			/* a button */
+	/* the floor is for landscape; a portrait rectangle is laid out as it was (TASK240) */
+	floor_pt = safe.w >= safe.h ? TOUCH_MIN_TARGET : 0.0f;
+	top = floor_pt > 0.1f * u ? floor_pt : 0.1f * u;	/* the strip of the small buttons */
+	b = floor_pt > 0.11f * u ? floor_pt : 0.11f * u;	/* a button */
+	top *= scale;
+	b *= scale;
+
+	/*
+	 * The floor and the scale must leave the layout inside the rectangle:
+	 * the strip's two buttons span 2.5 top and are a quarter of the height
+	 * at most; below the strip the right column and the d-pad span 3.1 b
+	 * (2 p + b); and the look zone, 0.5 w - 2 p = 0.5 w - 2.1 b, stays a
+	 * button wide, so b is at most w / 6.2 (landscape only: portrait is
+	 * laid out as it was).
+	 */
+	if (top > 0.25f * safe.h)
+	{
+		top = 0.25f * safe.h;
+	}
+
+	if (top > safe.w / 2.5f)
+	{
+		top = safe.w / 2.5f;
+	}
+
+	if (b > (safe.h - top) / 3.1f)
+	{
+		b = (safe.h - top) / 3.1f;
+	}
+
+	if (floor_pt > 0.0f && b > safe.w / 6.2f)
+	{
+		b = safe.w / 6.2f;
+	}
+
 	p = 1.05f * b;				/* the pitch of the grid */
 	right = safe.x + safe.w;
 	bottom = safe.y + safe.h;
@@ -146,6 +187,13 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 			l->zone[i].x = safe.x + safe.w - (l->zone[i].x - safe.x) - l->zone[i].w;
 		}
 	}
+}
+
+/* Whether the zone can be pressed in the mode now: switched off, the game has the Menu button alone (Touch_SetOn). */
+static int
+ZoneOn(const touch_t *t, int zone)
+{
+	return t->menu || !t->menus_only || zone == TZ_MENU;
 }
 
 static int
@@ -202,6 +250,11 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 	/* a finger down again without a lift starts fresh */
 	Touch_Up(t, id);
 
+	if (t->hidden)
+	{
+		return;
+	}
+
 	/*
 	 * No check of the position here: Inside() is false for a NaN and for
 	 * an infinity (every comparison with a NaN is false, and an infinite x
@@ -223,7 +276,7 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 		/* the buttons first, then the sticks */
 		for (i = TZ_FIRE; i < TZ_COUNT && zone < 0; i++)
 		{
-			if (Inside(t->layout.zone[i], x, y))
+			if (ZoneOn(t, i) && Inside(t->layout.zone[i], x, y))
 			{
 				zone = i;
 			}
@@ -231,7 +284,7 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 
 		for (i = TZ_MOVE; i <= TZ_LOOK && zone < 0; i++)
 		{
-			if (Inside(t->layout.zone[i], x, y))
+			if (ZoneOn(t, i) && Inside(t->layout.zone[i], x, y))
 			{
 				zone = i;
 			}
@@ -386,35 +439,6 @@ Touch_Output(const touch_t *t, int *axes, uint32_t *buttons)
 	}
 }
 
-static const struct
-{
-	const char *key;
-	const char *cmd;
-} default_binds[] = {
-	{ "TRIG_RIGHT", "+attack" },
-	{ "BTN_SOUTH", "+moveup" },
-	{ "BTN_EAST", "+movedown" },
-	{ "BTN_NORTH", "weapnext" },
-	{ "BTN_WEST", "invuse" },
-	{ "SHOULDR_LEFT", "weapprev" },
-	{ "SHOULDR_RIGHT", "weapnext" },
-	{ "BTN_BACK", "inven" },
-	{ "BTN_MISC1", "toggleconsole" }
-};
-
-int
-Touch_DefaultBind(int i, const char **key, const char **cmd)
-{
-	if (i < 0 || i >= (int)(sizeof(default_binds) / sizeof(default_binds[0])))
-	{
-		return 0;
-	}
-
-	*key = default_binds[i].key;
-	*cmd = default_binds[i].cmd;
-	return 1;
-}
-
 void
 Touch_SetMode(touch_t *t, int menu)
 {
@@ -425,6 +449,35 @@ Touch_SetMode(touch_t *t, int menu)
 		Touch_Reset(t);
 		t->menu = menu;
 	}
+}
+
+void
+Touch_SetShown(touch_t *t, int shown)
+{
+	if (!shown)
+	{
+		Touch_Reset(t);
+	}
+
+	t->hidden = !shown;
+}
+
+void
+Touch_SetOn(touch_t *t, int on)
+{
+	const int menus_only = !on;
+
+	if (t->menus_only != menus_only)
+	{
+		Touch_Reset(t);
+		t->menus_only = menus_only;
+	}
+}
+
+int
+Touch_StickKept(int in_use, int touch_axis, int kept)
+{
+	return (in_use && touch_axis == 0) ? 0 : kept;
 }
 
 static float
@@ -554,17 +607,17 @@ static const button_def_t menu_buttons[] = {
 #define NUM_BUTTONS_SHOWN 7
 
 int
-Touch_Drawables(const touch_t *t, int physical, touch_draw_t *out, int max)
+Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 {
 	const button_def_t *set = t->menu ? menu_buttons : game_buttons;
 	int i, n = 0;
 
-	if (physical || !out || !(t->layout.safe.w > 0))
+	if (t->hidden || !out || !(t->layout.safe.w > 0))
 	{
 		return 0;
 	}
 
-	if (!t->menu)
+	if (!t->menu && !t->menus_only)
 	{
 		n = AddStick(t, TZ_MOVE, out, n, max);
 		n = AddStick(t, TZ_LOOK, out, n, max);
@@ -573,6 +626,11 @@ Touch_Drawables(const touch_t *t, int physical, touch_draw_t *out, int max)
 	for (i = 0; i < NUM_BUTTONS_SHOWN; i++)
 	{
 		const touch_finger_t *f = HeldIn(t, set[i].zone);
+
+		if (!ZoneOn(t, set[i].zone))
+		{
+			continue;
+		}
 
 		n = AddDraw(out, n, max, t->layout.zone[set[i].zone], set[i].label, f != NULL && !f->off, TD_BUTTON);
 	}
@@ -599,6 +657,34 @@ Touch_LabelScale(const char *label, float w_px, int max_scale)
 	}
 
 	return s;
+}
+
+touch_rect_t
+Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh)
+{
+	rm_inset_t in;
+	rm_present_t p;
+
+	if (!(density > 0.0f) || pw <= 0 || ph <= 0 || vw <= 0 || vh <= 0)
+	{
+		return Rect(0, 0, 0, 0);
+	}
+
+	/*
+	 * The renderer's rule, one copy (common/rm_safe_area.h): the insets
+	 * from the safe rectangle (none when refused), then the frame 1:1 on
+	 * the rectangle's bottom-left corner, cropped to it. A window pixel
+	 * (px, py) is frame pixel (px - dst_x, py - dst_y + src_y).
+	 */
+	rm_safe_area_insets(safe.x, safe.y, safe.w, safe.h, density, pw, ph, &in);
+
+	if (!rm_safe_area_region(vw, vh, pw, ph, &in, &p))
+	{
+		return Rect(0, 0, 0, 0);
+	}
+
+	return Rect(r.x * density - (float)p.dst_x, r.y * density - (float)(p.dst_y - p.src_y),
+			r.w * density, r.h * density);
 }
 
 int
@@ -654,4 +740,63 @@ Touch_TextInput(int want, int applied, int active, int *asks)
 	}
 
 	return -1;
+}
+
+int
+Touch_Shown(int on, int pad_used, int pad_coming, int keyboard, int in_menu)
+{
+	return pad_used && !pad_coming && (!keyboard || (on && in_menu));
+}
+
+touch_tap_result_t
+Touch_CommandTap(touch_tap_t *t, int supported, int command, int hardware, int down, int bound, uint64_t ms)
+{
+	if (!supported)
+	{
+		return TOUCH_TAP_PASS;
+	}
+
+	if (!command)
+	{
+		/* a chord; a key let go is none */
+		if (down)
+		{
+			t->armed = 0;
+		}
+
+		return TOUCH_TAP_PASS;
+	}
+
+	if (down)
+	{
+		if (t->held)
+		{
+			/* the other Command key, or a repeat */
+			t->armed = 0;
+			return TOUCH_TAP_TAKE;
+		}
+
+		if (bound || !hardware)
+		{
+			return TOUCH_TAP_PASS;
+		}
+
+		t->held = t->armed = 1;
+		t->ms = ms;
+		return TOUCH_TAP_TAKE;
+	}
+
+	if (!t->held)
+	{
+		return TOUCH_TAP_PASS;
+	}
+
+	t->held = 0;
+
+	if (t->armed && hardware && !bound && ms >= t->ms && ms - t->ms <= TOUCH_TAP_MS)
+	{
+		return TOUCH_TAP_ESCAPE;
+	}
+
+	return TOUCH_TAP_TAKE;
 }

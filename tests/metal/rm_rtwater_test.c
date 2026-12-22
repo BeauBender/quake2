@@ -1602,7 +1602,7 @@ test_face_color(void)
 		const float scale = (env == 1) ? 2.0f : 1.0f;
 
 		c = mtl_rtw_face_color(a, l, 0, env, scale, warp, trans, 0);
-		r = mtl_gb_resolve(a, l, MTL_GB_MAT_WORLD, env, scale);
+		r = mtl_gb_resolve(a, l, MTL_GB_MAT_WORLD, env, scale, 1.0f);
 		CHECK(memcmp(&c, &r, sizeof(c)) == 0);
 		c = mtl_rtw_face_color(a, l, MTL_RTW_SF_FLOW, env, scale, warp, trans, 0);
 		CHECK(memcmp(&c, &r, sizeof(c)) == 0);
@@ -1610,7 +1610,7 @@ test_face_color(void)
 
 	/* the warp's colour, as the resolve shades water; the translucent faces' inverse intensity */
 	c = mtl_rtw_face_color(a, l, MTL_RTW_SF_WARP, 0, 1.0f, warp, trans, 0);
-	r = mtl_gb_resolve(a, warp, MTL_GB_MAT_WATER, 0, 1.0f);
+	r = mtl_gb_resolve(a, warp, MTL_GB_MAT_WATER, 0, 1.0f, 1.0f);
 	CHECK(memcmp(&c, &r, sizeof(c)) == 0);
 	c = mtl_rtw_face_color(a, l, MTL_RTW_SF_WARP | MTL_RTW_SF_TRANS, 0, 1.0f, warp, trans, 0);
 	CHECK(memcmp(&c, &r, sizeof(c)) == 0);

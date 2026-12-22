@@ -689,12 +689,16 @@ test_weapon(void)
 		w.width = 1280;
 		w.height = 720;
 		w.znear = 4;
+		w.ext.left = a ? 252 : 0;   /* TASK352: the view gone on into the insets, each side its own */
+		w.ext.top = a ? 12 : 0;
+		w.ext.right = a ? 60 : 0;
+		w.ext.bottom = a ? 102 : 0;
 		w.jx = j ? 0.37f : 0;
 		w.jy = j ? -0.21f : 0;
 		vp.x = 16;
 		vp.y = 8;
-		vp.w = 1280;
-		vp.h = 720;
+		vp.w = 1280 + w.ext.left + w.ext.right;
+		vp.h = 720 + w.ext.top + w.ext.bottom;
 		vp.znear = 0;
 		vp.zfar = 1;
 
@@ -711,6 +715,7 @@ test_weapon(void)
 
 		/* the weapon's own projection, jittered, as R_DrawAliasModel and RM_GB_JitterProj draw it */
 		CHECK(rm_weapon_projection(proj, w.fovy, w.gunfov, w.hand, w.width, w.height, w.znear, 0, 0, 0, 0));
+		rm_proj_extend(proj, w.width, w.height, &w.ext);
 		rm_gb_jitter(proj, w.jx, w.jy, vp.w, vp.h, pj);
 		mtl_mat_mul(mvp, pj, world);
 

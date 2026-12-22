@@ -20,10 +20,12 @@
  * The Metal back end of ref_metal's ray-traced sun and sky shadow (RT4,
  * TASK56; header/rm_rtsun.h): the kernel's pipeline and the development
  * view's, the outputs at the render size (the class, R8Uint, and the
- * light the resolve reads, RGBA16Unorm), the dispatch on the frame's
+ * light the resolve reads, rm_hdr_light_format's), the dispatch on the frame's
  * command buffer after RT5's AO kernel (rmb_gbuf_resolve's hook), the
  * frame's counts and the pass's GPU time, read once the frame completed,
- * in TASK57's shape (rmb_rtao.m). Every object is counted in the ledger
+ * in TASK57's shape (rmb_rtao.m). At r_rt_stage 1 a fragment pass over the
+ * same outputs takes the dispatch's place (TASK25, rm_rtsun_rs.metal).
+ * Every object is counted in the ledger
  * as RM_OBJ_RT.
  *
  * =======================================================================
@@ -38,6 +40,7 @@
 
 #include "header/rm_gbuf.h"
 #include "header/rm_rt.h"
+#include "header/rm_rtgate.h"       /* TASK25: RM_RTG_STAGE_* */
 #include "common/mtl_rtd_math.h"
 #include "header/rm_rtsun.h"
 #include "common/mtl_rtup_math.h"
@@ -61,7 +64,7 @@ static int sun_open;
 static id<MTLComputePipelineState> trace_pipe;
 static id<MTLRenderPipelineState> show_pipe;
 static id<MTLTexture> t_class;          /* the class, R8Uint at the render size */
-static id<MTLTexture> t_light;          /* the light the resolve reads, RGBA16Unorm at the render size */
+static id<MTLTexture> t_light;          /* the light the resolve reads, rm_hdr_light_format's at the render size */
 static id<MTLBuffer> counts;            /* RMB_FRAMES_IN_FLIGHT slots of RMB_RTSUN_COUNTS */
 static id<MTLCounterSampleBuffer> samples;
 
@@ -108,6 +111,18 @@ static id<MTLTexture> t_cls_lo, t_vis_lo;
 static id<MTLComputePipelineState> lo_pipe, tlo_pipe, dlo_pipe, up_pipe;
 static int lo_refused;
 static int scale_reset;
+
+/*
+ * TASK25 slice 2: the render stage (rm_rtsun_rs.metal; FIX364: rmb_rt.m's
+ * rule): the trace as a fragment pass over the textures the kernel writes.
+ * Its pipelines, at divisor 1 and below it, are made together.
+ */
+static rmb_rtstage_t stage = {
+	.fx = "sun",
+	.fs = { @"rm_fragment_rtsun_rs", @"rm_fragment_rtsun_lo_rs" },
+	/* the light's: t_light's (rmb_rtsun_set_stage), here the stock path's */
+	.fmt = { { MTLPixelFormatR8Uint, MTLPixelFormatRGBA16Unorm }, { MTLPixelFormatR8Uint, MTLPixelFormatR32Float } }
+};
 
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
 #define RMB_RTSUN_SET(slot, obj) \
@@ -225,6 +240,7 @@ rmb_rtsun_close(void)
 		RMB_RTSUN_SET(up_pipe, nil);
 	}
 
+	rmb_rt_stage_close(&stage);
 	lo_refused = scale_reset = 0;
 	tview_set = hist_cur = tmp_refused = dn_refused = 0;
 	tmp_bad_w = tmp_bad_h = 0;
@@ -299,7 +315,8 @@ rmb_rtsun_prepare_lo(unsigned long w, unsigned long h, unsigned div)
 					width:tw height:th mipmapped:NO];
 
 			d.storageMode = MTLStorageModePrivate;
-			d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+			/* TASK25: and the render stage's pass draws into them, here and at the render size */
+			d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
 			RMB_RTSUN_SET(t_cls_lo, [rmb_device newTextureWithDescriptor:d]);
 			d.pixelFormat = MTLPixelFormatR32Float;
 			RMB_RTSUN_SET(t_vis_lo, [rmb_device newTextureWithDescriptor:d]);
@@ -322,9 +339,18 @@ rmb_rtsun_prepare_lo(unsigned long w, unsigned long h, unsigned div)
 int
 rmb_rtsun_prepare(unsigned long w, unsigned long h, unsigned div)
 {
+	const MTLPixelFormat lf = (MTLPixelFormat)rm_hdr_light_format(rmb_hdr_on());
+
 	if (!sun_open || !trace_pipe || !counts || (w < 1) || (h < 1) || (w > 0xffffffffUL) || (h > 0xffffffffUL))
 	{
 		return 0;
+	}
+
+	/* HD6: a live r_hdr switch remakes the light and restarts the history */
+	if (t_light && (t_light.pixelFormat != lf))
+	{
+		RMB_RTSUN_SET(t_light, nil);
+		rm_rtt_hist_reset(&thist);
 	}
 
 	/* the outputs at the render size, made again when it changes */
@@ -339,9 +365,9 @@ rmb_rtsun_prepare(unsigned long w, unsigned long h, unsigned div)
 				width:w height:h mipmapped:NO];
 
 		d.storageMode = MTLStorageModePrivate;
-		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
 		RMB_RTSUN_SET(t_class, [rmb_device newTextureWithDescriptor:d]);
-		d.pixelFormat = MTLPixelFormatRGBA16Unorm;
+		d.pixelFormat = lf;
 		RMB_RTSUN_SET(t_light, [rmb_device newTextureWithDescriptor:d]);
 
 		if (!t_class || !t_light)
@@ -467,7 +493,22 @@ rmb_rtsun_set_view(const rm_rtsun_view_t *v)
 	}
 
 	view = *v;
+	view.sun[3] = rm_hdr_light_max(rmb_hdr_on());   /* HD6: the light's limit, t_light's format's */
 	view_set = 1;
+}
+
+int
+rmb_rtsun_set_stage(int render)
+{
+	/* HD6: the pass draws into t_light, whose format follows r_hdr */
+	rmb_rt_stage_format(&stage, 0, 1, (MTLPixelFormat)rm_hdr_light_format(rmb_hdr_on()));
+	return rmb_rt_stage_set(&stage, render, sun_open, 3u);
+}
+
+int
+rmb_rtsun_ran(void)
+{
+	return stage.ran;
 }
 
 /* the counts and times of the slots whose frames completed since the last read */
@@ -599,6 +640,108 @@ rmb_rtsun_encode_lo(id<MTLComputeCommandEncoder> ce, NSUInteger w, NSUInteger h,
 	[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:g];
 }
 
+/* the textures, the view and the slot's counts of the kernels, the traced size's (lo) with them, on ce */
+static void
+rmb_rtsun_bind(id<MTLComputeCommandEncoder> ce, int slot, int lo, id<MTLTexture> depth, id<MTLTexture> normal,
+		id<MTLTexture> material, id<MTLTexture> lm, id<MTLTexture> base)
+{
+	[ce setTexture:depth atIndex:0];
+	[ce setTexture:normal atIndex:1];
+	[ce setTexture:material atIndex:2];
+	[ce setTexture:lm atIndex:3];
+	[ce setTexture:base atIndex:4];
+	[ce setTexture:t_class atIndex:5];
+	[ce setTexture:t_light atIndex:6];
+	[ce setBytes:&view length:sizeof(view) atIndex:0];
+	[ce setBuffer:counts offset:(NSUInteger)slot * RMB_RTSUN_COUNTS * sizeof(uint32_t) atIndex:6];
+
+	if (lo)
+	{
+		[ce setTexture:t_cls_lo atIndex:10];
+		[ce setTexture:t_vis_lo atIndex:11];
+	}
+}
+
+/* frame fno's pass is encoded on cmd: its slot's counts are read once the frame completed */
+static void
+rmb_rtsun_slot_take(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int timed, int lo, NSUInteger w, NSUInteger h)
+{
+	slot_pending[slot] = 1;
+	slot_timed[slot] = timed;
+	slot_frame[slot] = fno;
+	slot_pixels[slot] = (unsigned long)(w * h);
+	slot_div[slot] = lo ? view.div : 1u;
+	slot_tw[slot] = lo ? (unsigned long)t_cls_lo.width : (unsigned long)w;
+	slot_th[slot] = lo ? (unsigned long)t_cls_lo.height : (unsigned long)h;
+	slot_w[slot] = (unsigned long)w;
+	slot_h[slot] = (unsigned long)h;
+	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
+		(void)b;
+		atomic_store(&slot_done[slot], fno);
+	}];
+}
+
+/*
+ * TASK25 slice 2: the view's trace as the render stage's fragment pass: a
+ * full-screen triangle over the textures the kernel writes, with the
+ * kernel's bindings, then below divisor 1 rm_rtsun_up as the compute path
+ * dispatches it. 0 when either could not be encoded.
+ */
+static int
+rmb_rtsun_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int timed, int lo, id<MTLTexture> depth,
+		id<MTLTexture> normal, id<MTLTexture> material, id<MTLTexture> lm, id<MTLTexture> base)
+{
+	const NSUInteger first = (NSUInteger)slot * 2;
+	/* the scene's transmission and count go to slots 7 and 8, which the fragments do not read */
+	id<MTLRenderCommandEncoder> re = rmb_rt_stage_pass(&stage, lo, cmd, fno, lo ? t_cls_lo : t_class,
+			lo ? t_vis_lo : t_light, samples, first, lo ? MTLCounterDontSample : first + 1, 7);
+
+	if (!re)
+	{
+		return 0;
+	}
+
+	if (!rmb_rt_bind_materials_fragment(re, 4, 5))
+	{
+		const uint32_t none = 0;
+
+		[re setFragmentBuffer:counts offset:0 atIndex:4];
+		[re setFragmentBytes:&none length:sizeof(none) atIndex:5];
+	}
+
+	[re setFragmentTexture:depth atIndex:0];
+	[re setFragmentTexture:normal atIndex:1];
+	[re setFragmentTexture:material atIndex:2];
+	[re setFragmentTexture:lm atIndex:3];
+	[re setFragmentTexture:base atIndex:4];
+	[re setFragmentBytes:&view length:sizeof(view) atIndex:0];
+	[re setFragmentBuffer:counts offset:(NSUInteger)slot * RMB_RTSUN_COUNTS * sizeof(uint32_t) atIndex:6];
+	[re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+	rmb_counts.draws++;
+	[re endEncoding];
+
+	if (lo)
+	{
+		id<MTLComputeCommandEncoder> ce = rmb_rt_stage_up(cmd, samples, first + 1);
+
+		if (!ce)
+		{
+			rmb_rt_stage_undo(cmd, counts, (NSUInteger)slot * RMB_RTSUN_COUNTS * sizeof(uint32_t),
+					RMB_RTSUN_COUNTS * sizeof(uint32_t));
+			return 0;
+		}
+
+		rmb_rtsun_bind(ce, slot, lo, depth, normal, material, lm, base);
+		rmb_rtsun_encode_lo(ce, depth.width, depth.height, 0);
+		[ce endEncoding];
+	}
+
+	rmb_rtsun_slot_take(cmd, fno, slot, timed, lo, depth.width, depth.height);
+	stage.ran = RM_RTG_STAGE_RENDER;
+	traced = 1;
+	return 1;
+}
+
 id<MTLTexture>
 rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material, id<MTLTexture> lm,
 		id<MTLTexture> base)
@@ -608,6 +751,7 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 	id<MTLComputeCommandEncoder> ce;
 	const NSUInteger w = depth.width, h = depth.height;
 	const int acc_set = tview_set;  /* RT7: this view accumulates, when everything it needs is at this size */
+	const int asked = rmb_rt_stage_begin(&stage);   /* TASK25: this view's trace on the render stage (rm_rtg_stage_sun) */
 	int slot, timed, lo;
 
 	traced = 0;
@@ -657,6 +801,12 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 		 * mark this one done.
 		 */
 		memset((uint32_t *)counts.contents + slot * RMB_RTSUN_COUNTS, 0, RMB_RTSUN_COUNTS * sizeof(uint32_t));
+		slot_pending[slot] = 0;
+
+		if (asked && rmb_rtsun_trace_rs(cmd, fno, slot, timed, lo, depth, normal, material, lm, base))
+		{
+			return t_light;
+		}
 
 		if (timed)
 		{
@@ -695,21 +845,11 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			[ce setBytes:&none length:sizeof(none) atIndex:5];
 		}
 
-		[ce setTexture:depth atIndex:0];
-		[ce setTexture:normal atIndex:1];
-		[ce setTexture:material atIndex:2];
-		[ce setTexture:lm atIndex:3];
-		[ce setTexture:base atIndex:4];
-		[ce setTexture:t_class atIndex:5];
-		[ce setTexture:t_light atIndex:6];
-		[ce setBytes:&view length:sizeof(view) atIndex:0];
-		[ce setBuffer:counts offset:(NSUInteger)slot * RMB_RTSUN_COUNTS * sizeof(uint32_t) atIndex:6];
+		rmb_rtsun_bind(ce, slot, lo, depth, normal, material, lm, base);
 
 		if (lo)
 		{
 			/* TASK126: the rays at the traced size, then RT7 there and the upsample (rmb_rtsun_encode_lo) */
-			[ce setTexture:t_cls_lo atIndex:10];
-			[ce setTexture:t_vis_lo atIndex:11];
 			[ce dispatchThreads:MTLSizeMake(t_cls_lo.width, t_cls_lo.height, 1)
 					threadsPerThreadgroup:MTLSizeMake(RMB_RTSUN_GROUP, RMB_RTSUN_GROUP, 1)];
 			rmb_rtsun_encode_lo(ce, w, h, acc_set && tmp_pipe);
@@ -771,19 +911,8 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 
 		[ce endEncoding];
 
-		slot_pending[slot] = 1;
-		slot_timed[slot] = timed;
-		slot_frame[slot] = fno;
-		slot_pixels[slot] = (unsigned long)(w * h);
-		slot_div[slot] = lo ? view.div : 1u;
-		slot_tw[slot] = lo ? (unsigned long)t_cls_lo.width : (unsigned long)w;
-		slot_th[slot] = lo ? (unsigned long)t_cls_lo.height : (unsigned long)h;
-		slot_w[slot] = (unsigned long)w;
-		slot_h[slot] = (unsigned long)h;
-		[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
-			(void)b;
-			atomic_store(&slot_done[slot], fno);
-		}];
+		rmb_rtsun_slot_take(cmd, fno, slot, timed, lo, w, h);
+		rmb_rt_stage_dispatched(&stage, asked);
 	}
 
 	traced = 1;

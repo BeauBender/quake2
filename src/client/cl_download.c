@@ -52,6 +52,15 @@ static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 #define ENV_CNT (CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT)
 #define TEXTURE_CNT (ENV_CNT + 13)
 
+/* A precache starts at the models, and no skip left by the map before
+   carries into its sky and texture stages */
+void
+CL_StartPrecache(void)
+{
+	precache_check = CS_MODELS;
+	dont_restart_texture_stage = false;
+}
+
 void
 CL_RequestNextDownload(void)
 {
@@ -747,19 +756,45 @@ CL_ParseDownload(void)
 	/* open the file if not opened yet */
 	if (!cls.download)
 	{
+		size_t there = 0;
+		qboolean made;
+
 		CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
 
-		if (name[0])
-		{
-			FS_CreatePath(name);
-		}
-
-		cls.download = name[0] ? Q_fopen(name, "wb") : NULL;
+		/* a directory that cannot be made fails the download, as an
+		   open that cannot be done does; either leaves no directory
+		   made for it */
+		made = name[0] && FS_CreatePathTryKept(name, &there);
+		cls.download = made ? Q_fopen(name, "wb") : NULL;
 
 		if (!cls.download)
 		{
 			net_message.readcount += size;
-			Com_Printf("Failed to open %s\n", cls.downloadtempname);
+
+			if (made)
+			{
+				FS_RemoveCreatedPath(name, there);
+				Com_Printf("Failed to open %s\n", cls.downloadtempname);
+			}
+			else if (name[0])
+			{
+				Com_Printf("Could not make the directory for %s, download refused.\n",
+						cls.downloadtempname);
+			}
+			else
+			{
+				Com_Printf("Failed to open %s\n", cls.downloadtempname);
+			}
+
+			/* the sky and texture stages already went past this file:
+			   go on from there, or they would ask for it again; a
+			   download outside those stages leaves them alone */
+			if ((cls.state == ca_connected) && (precache_check > ENV_CNT) &&
+				(precache_check <= TEXTURE_CNT + 1))
+			{
+				dont_restart_texture_stage = true;
+			}
+
 			CL_RequestNextDownload();
 			return;
 		}

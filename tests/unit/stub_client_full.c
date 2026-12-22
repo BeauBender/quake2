@@ -168,7 +168,8 @@ qboolean CL_PinsRun(void) { return stub_pins_run ? true : false; }
 stub_keys_t stub_keys;
 
 /* The writer's key names (keybind.c, test_keybind.c): a printable
-   character is itself, as in cl_keyboard.c; the tests bind no other. */
+   character is itself, as in cl_keyboard.c; any other key, a gamepad
+   one say (FIX383), a name config.cfg could write back. */
 char *
 Key_KeynumToString(int keynum)
 {
@@ -181,7 +182,7 @@ Key_KeynumToString(int keynum)
 	}
 	else
 	{
-		snprintf(name, sizeof(name), "<KEY %d>", keynum);
+		snprintf(name, sizeof(name), "KEY%d", keynum);
 	}
 
 	return name;
@@ -206,6 +207,9 @@ Char_Event(int key)
 	stub_keys.chars++;
 	stub_keys.last_char = key;
 }
+
+void M_Menu_Main_f(void) { stub_keys.menus++; }
+
 void CL_ClearState(void) { }
 void CL_Stop_f(void) { }
 void CL_WriteConfiguration(void) { }
@@ -218,6 +222,8 @@ void IN_Update(void) { }
 int IN_TouchOverlay(touch_draw_t *list, int max, float *ppp) { return 0; }
 void M_ForceMenuOff(void) { }
 void M_Draw(void) { }
+int stub_upscale_page;
+qboolean M_UpscalePageShown(void) { return stub_upscale_page; }
 void Con_CheckResize(void) { }
 void Con_ClearNotify(void) { }
 void Con_DrawConsole(float frac) { }
@@ -264,6 +270,11 @@ V_AddEntity(entity_t *ent)
 	{
 		stub_calls.min_ent_frame = ent->frame;
 	}
+
+	if (stub_calls.watch_model && ((const void *)ent->model == stub_calls.watch_model))
+	{
+		stub_calls.watch_hits++;
+	}
 }
 void CL_FixUpGender(void) { }
 void IN_Move(usercmd_t *cmd) { }
@@ -282,7 +293,7 @@ void Draw_Fill(int x, int y, int w, int h, int c) { }
 void Draw_PicScaledCol(int x, int y, const char *p, float f, const float c[3]) { }
 void Draw_TileClear(int x, int y, int w, int h, const char *n) { }
 void DrawAltStringScaled(int x, int y, const char *s, float f) { }
-void DrawStringScaled(int x, int y, const char *s, float f) { }
+void DrawStringScaled(int x, int y, const char *s, float f) { stub_calls.strings++; }
 
 /* ---- sound: the frontend sound.c is linked, the mixer is not ---- */
 
@@ -291,9 +302,29 @@ void OGG_Shutdown(void) { }
 void OGG_Stop(void) { }
 void OGG_PlayTrack(const char *t, qboolean c, qboolean i) { }
 void OGG_LoadAsWav(char *f, wavinfo_t *i, void **b) { }
-qboolean SDL_BackendInit(void) { return false; }
+stub_sound_t stub_sound;
+qboolean SDL_BackendInit(void) { return stub_sound.on ? true : false; }
 void SDL_BackendShutdown(void) { }
-qboolean SDL_Cache(sfx_t *s, wavinfo_t *i, byte *d, short v, int a, int b, int c, int e) { return false; }
+
+qboolean
+SDL_Cache(sfx_t *s, wavinfo_t *i, byte *d, short v, int a, int b, int c, int e)
+{
+	stub_sound.tries++;
+
+	if (!stub_sound.bytes || !S_CacheAdmit(s, stub_sound.bytes))
+	{
+		return false;
+	}
+
+	s->cache = Z_Malloc(sizeof(sfxcache_t));
+	memset(s->cache, 0, sizeof(sfxcache_t));
+	s->cache->bytes = stub_sound.bytes;
+	s->cache->length = 1;
+	s->cache->width = 1;
+	s->cache->loopstart = -1;
+	return true;
+}
+
 void SDL_ClearBuffer(void) { }
 int SDL_DriftBeginofs(float f) { return 0; }
 void SDL_RawSamples(int s, int r, int w, int c, const byte *d, float v) { }

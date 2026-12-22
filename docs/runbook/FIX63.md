@@ -104,3 +104,33 @@ The scenarios draw text at the default scale only; the fractional cases are the 
 - A `scale` of NaN or infinity reaching `(int) scale` is not handled here. `SCR_ClampScale` caps the
   2D scale at the window's size but lets a NaN through (its comparisons are false); whether a NaN
   reaches this function was not traced.
+
+## Re-run at the merged head
+
+Branch `fix63` with `origin/main` (`3a6d03bf6`) merged in (no conflict); `sw_draw.c` still carries the
+fix. Build `client ref_soft` and `make test` (`ASAN_OPTIONS=symbolize=0`): `yq2test: 862 tests, 0 failed`.
+
+Proof: the same harness, rebuilt (`RE_Draw_CharScaled` extracted by `awk` from `origin/main`'s file and
+from the merged head's, `-fsanitize=address,undefined`, 640 x 480 exact `malloc`, 128 x 128 atlas with
+its mips after it in one block). Status, then the first sanitizer line:
+
+| Case (x, y, scale) | origin/main | merged head |
+|---|---|---|
+| 100, 470, 1.9 / 471, 1.5 / 462, 2.5 / 453, 3.9 | 134, `heap-buffer-overflow` WRITE | 0 |
+| 100, 471, 1 and 100, 462, 2 (controls) | 0 | 0 |
+| `INT_MAX`, 100, 1 and 2.5 | 134, `signed integer overflow` | 0 |
+| `INT_MIN`, 100, 1 and 2.5 | 134, `negation of -2147483648` | 0 |
+
+Pins: `scripts/pins.sh record soft <scenario>` with `PINS_BASEDIR` the owner's game data, `BENCH_LOCK=0`,
+`PINS_SEED=1`, a scratch `PINS_STORE`, once with `origin/main`'s `sw_draw.c` in the merged tree (id
+`...-d827447424-...`) and once with the fix; then `compare soft <scenario> --ref soft --threshold 0
+--bad-threshold 0`:
+
+| Scenario | Result |
+|---|---|
+| `world`, `hud2d`, `hud2d-scale8`, `hud2d-sharp`, `models`, `particles`, `skywater` | `frames=23 failed=0 worst=0 worst_bad=0` each |
+| `cinematic` (`PINS_DEMO=idlog.cin PINS_EVERY=7`) | `frames=12 failed=0 worst=0 worst_bad=0` |
+
+`retro` and `retro-filter` are not re-run: they need `ref_metal` since FIX362 and no longer record on
+`soft`. The fractional-scale and integer-limit cases are the harness's, as before; the pin scenarios
+draw text at the default scale only.

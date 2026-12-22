@@ -16,6 +16,8 @@
 # needs no SDL, no engine and no game data.
 set -eu
 cd "$(dirname "$0")/.."
+# a sanitizer's report names no frame, so it never waits for atos (FIX358)
+. tests/lib/sanitize.sh
 
 fail=0
 bad() { echo "check-refrecord: $*"; fail=1; }
@@ -39,7 +41,7 @@ fi
 # shellcheck disable=SC2086 # flags and srcs are word lists
 $cc $flags -o "$tmp/refrecord" $srcs -lm
 mkdir "$tmp/traces"
-if ! ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/refrecord" "$tmp/traces" > "$tmp/out" 2>&1; then
+if ! ASAN_OPTIONS=symbolize=0:detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/refrecord" "$tmp/traces" > "$tmp/out" 2>&1; then
 	cat "$tmp/out"
 	bad "tests/refrecord/refrecord-test.c failed"
 fi

@@ -58,6 +58,20 @@ main(int argc, char **argv)
 	setvbuf(stdout, (char *)NULL, _IOLBF, BUFSIZ);
 	setvbuf(stderr, (char *)NULL, _IOLBF, BUFSIZ);
 
+	/* SDL's dynamic API would forward every SDL call to the library
+	   this variable names. SDL reads it at its first call, so clear it
+	   before anything can call SDL. On iOS, tvOS and visionOS the
+	   dynamic API is compiled out and this does nothing. */
+	unsetenv("SDL3_DYNAMIC_API");
+
+	/* SDL_GetHint falls back to the environment, and SDL passes these
+	   three to SDL_LoadObject: the OpenGL library (cocoa, EGL), the
+	   Vulkan loader and the EGL library. Clear them for the same
+	   reason (FIX406, docs/runbook/FIX406.md). */
+	unsetenv("SDL_OPENGL_LIBRARY");
+	unsetenv("SDL_VULKAN_LIBRARY");
+	unsetenv("SDL_EGL_LIBRARY");
+
 	// register signal handler
 	registerHandler();
 
