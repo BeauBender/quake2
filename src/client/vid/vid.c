@@ -514,7 +514,7 @@ VID_Orientation_f(void)
 /*
  * Restarts the renderer.
  */
-static void
+void
 VID_Restart_f(void)
 {
 	if (restart_state == RESTART_UNDEF)

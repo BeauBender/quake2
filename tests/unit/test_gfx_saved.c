@@ -373,17 +373,21 @@ TEST(gfx_preset_from_server_text_is_not_saved)
 }
 
 /*
- * TASK335 slice D. vid.c is not linked, so vid_restart is a command of the
- * test: it stands for a renderer that starts, which may put another value
- * in a cvar (a refusal), or fail, so that another one runs.
+ * TASK335 slice D. vid.c is not linked: VID_Restart_f here asks for a
+ * restart as vid.c's does, and gs_frame, the frame after, starts the
+ * renderer. That one may put another value in a cvar (a refusal), or fail,
+ * so that another one runs.
  */
+static qboolean gs_asked;
+void VID_Restart_f(void) { gs_asked = true; }
+
 static int gs_restarts;
 static const char *gs_refused, *gs_instead;	/* the cvar the renderer does not take, and the value it puts there */
 static const char *gs_fails;	/* the renderer that does not start while r_msaa_samples is not 0 */
 static menuframework_s gs_main;	/* the page under the video page */
 
 static void
-GsRestart_f(void)
+gs_restart(void)
 {
 	gs_restarts++;
 	if (gs_fails && !strcmp(vid_renderer->string, gs_fails) && Cvar_VariableValue("r_msaa_samples"))
@@ -397,6 +401,18 @@ GsRestart_f(void)
 	}
 	VID_MenuInit();
 	VID_MenuRestarted();
+}
+
+/* the frames up to one that starts no renderer */
+static void
+gs_frame(void)
+{
+	Cbuf_Execute();
+	for (int i = 0; gs_asked && i < 5; i++)
+	{
+		gs_asked = false;
+		gs_restart();
+	}
 }
 
 /* every setting of the pages, and what makes its item live, as a player with none of them changed has them */
@@ -416,10 +432,6 @@ gs_open(const char *renderer)
 {
 	stub_client_cvars();
 	SZ_Clear(&cmd_text);
-	if (!Cmd_Exists("vid_restart"))
-	{
-		Cmd_AddCommand("vid_restart", GsRestart_f);
-	}
 	for (size_t i = 0; i < ARRLEN(gs_cvars); i++)
 	{
 		Cvar_Get(gs_cvars[i][0], gs_cvars[i][1], CVAR_ARCHIVE);
@@ -432,9 +444,10 @@ gs_open(const char *renderer)
 	viddef.width = 1280;
 	viddef.height = 960;
 	gs_refused = gs_fails = NULL;
+	gs_asked = false;
 	gs_menu = NULL;
 	gs_depth = 0;
-	GsRestart_f();
+	gs_restart();
 	M_PushMenu(&gs_main);
 	M_Menu_Video_f();
 	gs_said[0] = '\0';
@@ -460,7 +473,7 @@ gs_leave(void)
 	T_REQUIRE(m != NULL);
 	gs_menu = gs_depth ? gs_under[--gs_depth] : NULL;
 	gs_close(m);
-	Cbuf_Execute();
+	gs_frame();
 }
 
 /* one step of an item; false when it did not move */
@@ -469,7 +482,7 @@ gs_step(const char *item, int dir)
 {
 	const qboolean moved = gs_item(item, false) && Menu_SlideItem(gs_menu, dir);
 
-	Cbuf_Execute();
+	gs_frame();
 	if (gs_menu->draw)
 	{
 		gs_menu->draw(gs_menu);
@@ -643,7 +656,7 @@ TEST(vidapply_two_items_one_restart)
 	gs_open("metal");
 	gs_step("brightness", 1);
 	gs_item(GS_ROPTS, true);
-	Cbuf_Execute();
+	gs_frame();
 	T_EQ_INT(gs_restarts, 0);
 	gs_step("min. light level", 1);
 	gs_leave();
@@ -667,8 +680,8 @@ TEST(vidapply_two_items_one_restart)
 	gs_step("min. light level", 1);
 	gs_close(&s_ropts_menu);
 	gs_close(&s_opengl_menu);
-	T_EQ_INT(cmd_text.cursize, (int)strlen("vid_restart\n"));
-	Cbuf_Execute();
+	T_CHECK(gs_asked);
+	gs_frame();
 	T_EQ_INT(gs_restarts, 1);
 	gs_teardown();
 }
@@ -704,8 +717,8 @@ TEST(vidapply_apply_and_preset_restart_once)
 	gs_step("video mode", 1);
 	gs_item("apply", true);
 	gs_close(&s_opengl_menu);
-	T_EQ_INT(cmd_text.cursize, (int)strlen("vid_restart\n"));
-	Cbuf_Execute();
+	T_CHECK(gs_asked);
+	gs_frame();
 	T_EQ_INT(gs_restarts, 1);
 
 	for (int p = 0; p < VIDGFX_COUNT; p++)
@@ -723,7 +736,7 @@ TEST(vidapply_apply_and_preset_restart_once)
 		T_EQ_STR(Cvar_VariableString("r_md5"), "1");
 		gs_item("apply", true);
 		gs_close(&s_opengl_menu);
-		Cbuf_Execute();
+		gs_frame();
 		T_EQ_INT(gs_restarts, 1);
 		T_EQ_STR(Cvar_VariableString("r_md5"), VidRules_GfxValue(p, 5, 1));
 	}
@@ -784,13 +797,13 @@ TEST(vidapply_a_refused_value_is_put_back_and_said)
 	T_EQ_INT(gs_restarts, 1);
 	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "0");
 	T_CHECK(strstr(gs_said, "multisampling") != NULL);
-	Cbuf_Execute();
+	gs_frame();
 	T_EQ_INT(gs_restarts, 1);
 
 	/* a third one: the old value and the renderer started with it, once; in the game, so the menu says it when opened */
 	gs_open("gl1");
 	Cvar_Set("r_msaa_samples", "2");
-	GsRestart_f();
+	gs_restart();
 	gs_restarts = 0;
 	gs_step("multisampling", 1);
 	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "4");

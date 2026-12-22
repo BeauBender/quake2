@@ -57,8 +57,8 @@ static cvar_t *gl_msaa_samples;
 static menuframework_s s_opengl_menu;
 static menuframework_s s_ropts_menu;
 static menuaction_s s_ropts_action;
-static menuaction_s s_ropts_apply_action;
 
+static menulist_s s_gfx_list;   /* the graphics preset (TASK354) */
 static menulist_s s_renderer_list;
 static menulist_s s_mode_list;
 static menulist_s s_display_list;   /* in the menu on iOS only (VID_PLATFORM) */
@@ -76,7 +76,6 @@ static menulist_s s_mfx_scale_list;
 static menulist_s s_mfx_interp_list;
 static menulist_s s_denoiser_list;
 static menulist_s s_colorspace_list;   /* TASK121: metal_colorspace */
-static int s_colorspace_pending = -1;  /* the choice held while HDR greys the item; -1 none */
 static menulist_s s_hdr_list;          /* TASK196 (HD5): r_hdr, live */
 static menuslider_s s_hdr_peak_slider; /* TASK196 (HD5): r_hdr_peak, live */
 static menulist_s s_rtw_hits_list;   /* TASK158: r_rt_water_hits */
@@ -496,6 +495,224 @@ SetScreenRule(menucommon_s *item, vidscr_t id, const char **names)
 	}
 }
 
+/*
+ * TASK335 slice D: how a change on these pages reaches the renderer.
+ * VidRules_Applies decides it for each cvar. A list writes its cvar through
+ * ItemWrite as it moves, a slider writes its own and calls SliderChanged.
+ * Where the renderer reads the value only as it starts, the item is marked,
+ * and LeavePage, the close hook of its page, restarts the renderer: once
+ * for all of them (LeaveRestart), and only when the value is another one
+ * than the player found and than the renderer runs with. A value that the
+ * renderer does not take is put back, and the menu says so
+ * (VID_MenuRestarted, NowCheck). Only an item marks a value: one that the
+ * console, a configuration file or a server set restarts nothing.
+ */
+typedef struct
+{
+	float opened;	/* as the player found it when the video page opened */
+	float running;	/* as the running renderer started with it */
+	const menucommon_s *item;	/* the item the player changed it with; NULL: none */
+	qboolean waits;	/* the restart that is asked for has it: */
+	float want, old;	/* the player's value, and the one before */
+} leave_t;
+
+static leave_t s_leave[VIDLEAVE_NUM];
+static char s_leave_renderer[32];	/* the renderer that the restart starts again; empty: "apply" chose one, or no restart */
+static qboolean s_video_open;	/* the video page is open, or under the page that is */
+static struct { const char *cvar, *label; float want, old; } s_now;	/* a change for the renderer's next frame */
+static char s_said[192];	/* what was put back */
+static qboolean s_said_due;	/* and the player has not been told */
+
+/* what the lists that wait for "apply" show, and the cursor: kept while VID_MenuInit builds the pages again */
+typedef struct { int gfx, renderer, mode, fullscreen, cursor; } choices_t;
+static choices_t s_kept;
+static qboolean s_kept_on;
+
+static int GfxChosen(void);
+static void GfxRule(void);
+
+static choices_t
+ChoicesKeep(void)
+{
+	return (choices_t){ GfxChosen(), s_renderer_list.curvalue, s_mode_list.curvalue, s_fs_box.curvalue,
+		s_ropts_menu.cursor };
+}
+
+static qboolean
+Differs(float a, float b)
+{
+	return !(fabsf(a - b) < 1e-4f);
+}
+
+/* NULL for a cvar that no renderer reads only as it starts */
+static leave_t *
+LeaveRow(const char *cvar)
+{
+	for (int i = 0; i < VIDLEAVE_NUM; i++)
+	{
+		if (!strcmp(cvar, VidRules_LeaveCvar(i)))
+		{
+			return &s_leave[i];
+		}
+	}
+	return NULL;
+}
+
+static void
+LeaveMark(const menucommon_s *item, const char *cvar)
+{
+	if (VidRules_Applies(cvar, s_built_renderer) == VIDAPPLY_LEAVE)
+	{
+		LeaveRow(cvar)->item = item;
+	}
+}
+
+static void
+SliderChanged(void *self)
+{
+	const menuslider_s *s = (const menuslider_s *)self;
+
+	LeaveMark(&s->generic, s->cvar);
+}
+
+/* the player moved item: its cvar is written here, there and then */
+static void
+ItemWrite(const menucommon_s *item, const char *cvar, float value)
+{
+	if (!cvar)
+	{
+		return;
+	}
+	if (VidRules_Applies(cvar, s_built_renderer) == VIDAPPLY_NOW)
+	{
+		if (!s_now.cvar || strcmp(s_now.cvar, cvar))
+		{
+			s_now.old = Cvar_VariableValue(cvar);
+		}
+		s_now.cvar = cvar;
+		s_now.label = item->name;
+		s_now.want = value;
+	}
+	Cvar_SetValue(cvar, value);
+	LeaveMark(item, cvar);
+}
+
+/* the one place of these pages that restarts the renderer; it starts at the next frame */
+static void
+LeaveRestart(void)
+{
+	for (int i = 0; i < VIDLEAVE_NUM; i++)
+	{
+		leave_t *l = &s_leave[i];
+		const float now = Cvar_VariableValue(VidRules_LeaveCvar(i));
+
+		if (l->item && Differs(now, l->running))
+		{
+			l->waits = true;
+			l->want = now;
+			l->old = l->running;
+		}
+	}
+	Q_strlcpy(s_leave_renderer, strcmp(vid_renderer->string, s_built_renderer) ? "" : s_built_renderer,
+		sizeof(s_leave_renderer));
+	s_kept = ChoicesKeep();
+	s_kept_on = true;
+	VID_Restart_f();
+}
+
+/* the close hook of the video, renderer options and tuning pages: every way out of a page runs it (menu.c) */
+static void
+LeavePage(menuframework_s *page)
+{
+	qboolean restart = false;
+
+	for (int i = 0; i < VIDLEAVE_NUM; i++)
+	{
+		const leave_t *l = &s_leave[i];
+		const float now = Cvar_VariableValue(VidRules_LeaveCvar(i));
+
+		if (l->item && l->item->parent == page && !l->waits && Differs(now, l->opened) && Differs(now, l->running))
+		{
+			restart = true;
+		}
+	}
+	if (restart)
+	{
+		LeaveRestart();
+	}
+	if (page == &s_opengl_menu)
+	{
+		s_video_open = false;
+	}
+}
+
+/* tells the player, in the menu; one in the game reads it when the video page is opened next */
+static void
+SayDue(void)
+{
+	if (s_said_due && cls.key_dest == key_menu)
+	{
+		M_ShowMessage(s_said);
+		s_said_due = false;
+	}
+}
+
+static void
+Say(const char *what, const char *labels)
+{
+	snprintf(s_said, sizeof(s_said), "%s\nThe old setting is back:%s", what, labels);
+	Com_Printf("%s\n", s_said);
+	s_said_due = true;
+}
+
+static void
+ChoicesBack(const choices_t *c)
+{
+	if (c->gfx >= 0)
+	{
+		s_gfx_list.curvalue = c->gfx;
+		GfxRule();
+	}
+	s_renderer_list.curvalue = c->renderer;
+	s_mode_list.curvalue = c->mode;
+	s_fs_box.curvalue = c->fullscreen;
+	s_ropts_menu.cursor = c->cursor;
+}
+
+/* the pages from the cvars as they are now, with what waits for "apply" as it was */
+static void
+PagesRefresh(void)
+{
+	const choices_t c = ChoicesKeep();
+
+	VID_MenuInit();
+	ChoicesBack(&c);
+}
+
+/* the frame after a change: the renderer may have put another value there (gl1 and gl3 what the GPU has of
+   r_anisotropic, R_TextureMode; ref_metal of r_metalfx, rm_fxscene.c) */
+static void
+NowCheck(void)
+{
+	const char *cvar = s_now.cvar;
+
+	s_now.cvar = NULL;
+	if (cvar && Differs(Cvar_VariableValue(cvar), s_now.want))
+	{
+		Cvar_SetValue(cvar, s_now.old);
+		Say("The renderer does not take this.", va("\n%s", s_now.label));
+		PagesRefresh();
+		SayDue();
+	}
+}
+
+static void
+PageDraw(menuframework_s *m)
+{
+	NowCheck();
+	Default_MenuDraw(m);
+}
+
 static int s_mfx_scaler_prev;
 
 /* The scale item's choices: the steps, and "custom" while the cvar holds
@@ -541,16 +758,17 @@ ScaleItemUpdate(int scaler)
 	}
 }
 
-/* Stepping off "custom" removes it: it is shown, never chosen. */
+/* "custom" is shown, never chosen */
 static void
 MetalScaleChanged(void *self)
 {
-	menulist_s *list = (menulist_s *)self;
+	const menulist_s *list = (const menulist_s *)self;
 
 	if (list->curvalue < VidRules_NumScales())
 	{
-		list->itemnames = s_scale_names;
+		ItemWrite(&list->generic, "r_metalfx_scale", VidRules_ScaleValue(list->curvalue));
 	}
+	PagesRefresh();
 }
 
 /*
@@ -560,35 +778,60 @@ MetalScaleChanged(void *self)
 static void
 MetalScalerChanged(void *self)
 {
-	menulist_s *list = (menulist_s *)self;
+	const menulist_s *list = (const menulist_s *)self;
+	const int mode = VidRules_ScalerStep(MetalModeMask(), s_mfx_scaler_prev, list->curvalue);
 
-	list->curvalue = VidRules_ScalerStep(MetalModeMask(), s_mfx_scaler_prev, list->curvalue);
-	s_mfx_scaler_prev = list->curvalue;
-	ScaleItemUpdate(list->curvalue);
+	if (mode != s_mfx_scaler_prev)
+	{
+		ItemWrite(&list->generic, "r_metalfx", mode);
+	}
+	PagesRefresh();
 }
 
-/* A yes/no item writes its cvar when it is not greyed. */
+/* the other lists, by the viditem_t in localdata[0]: the value of a step is its number, but for three */
 static void
-ApplyList(menulist_s *list, viditem_t id)
+ListChanged(void *self)
 {
-	const char *name = VidRules_Cvar(id, s_built_renderer);
+	const menulist_s *list = (const menulist_s *)self;
+	const viditem_t id = (viditem_t)list->generic.localdata[0];
+	const int step = list->curvalue;
 
-	if (!name || (list->generic.flags & QMF_GRAYED))
-	{
-		return;
-	}
-
-	if ((int)(Cvar_VariableValue(name) != 0) != list->curvalue)
-	{
-		Cvar_SetValue(name, list->curvalue);
-	}
+	ItemWrite(&list->generic, VidRules_Cvar(id, s_built_renderer),
+		(id == VIDITEM_AO_SCALE) ? VidRules_AOScaleValue(step) : (id == VIDITEM_AO_RAYS) ? step + 1 :
+		(id == VIDITEM_MSAA && step) ? (1 << step) : step);
+	PagesRefresh();   /* the denoiser decides the scaler's item */
 }
 
-static qboolean PresentationApply(void);
-static int GfxChosen(void);
+static void
+AnisoChanged(void *unused)
+{
+	ItemWrite(&s_af_list.generic, "r_anisotropic", s_af_list.curvalue ? (1 << s_af_list.curvalue) : 0);
+	PagesRefresh();
+}
+
+static void
+VsyncChanged(void *unused)
+{
+	ItemWrite(&s_vsync_list.generic, "r_vsync", s_vsync_list.curvalue);
+}
+
+/* the four scales; "custom" is shown, never chosen. The pages are laid out again for the new one */
+static void
+UiScaleChanged(void *unused)
+{
+	static const char *const scales[] = { "r_hudscale", "r_consolescale", "r_menuscale", "crosshair_scale" };
+
+	for (int i = 0; i < ARRLEN(scales) && s_uiscale_list.curvalue != GetCustomValue(&s_uiscale_list); i++)
+	{
+		ItemWrite(&s_uiscale_list.generic, scales[i], s_uiscale_list.curvalue ? s_uiscale_list.curvalue : -1);
+	}
+	PagesRefresh();
+}
+
 static void GfxSaveOnce(void);
 static qboolean GfxApply(int p);
 
+/* "apply": the renderer, the mode, fullscreen and the preset; everything else is written as it changes */
 static void
 ApplyChanges(void *unused)
 {
@@ -636,23 +879,6 @@ ApplyChanges(void *unused)
 		restart = true;
 	}
 
-	/* UI scaling */
-	if (s_uiscale_list.curvalue == 0)
-	{
-		Cvar_SetValue("r_hudscale", -1);
-	}
-	else if (s_uiscale_list.curvalue < GetCustomValue(&s_uiscale_list))
-	{
-		Cvar_SetValue("r_hudscale", s_uiscale_list.curvalue);
-	}
-
-	if (s_uiscale_list.curvalue != GetCustomValue(&s_uiscale_list))
-	{
-		Cvar_SetValue("r_consolescale", r_hudscale->value);
-		Cvar_SetValue("r_menuscale", r_hudscale->value);
-		Cvar_SetValue("crosshair_scale", r_hudscale->value);
-	}
-
 	/* Restarts automatically; a greyed item is not a setting */
 	if (!(s_fs_box.generic.flags & QMF_GRAYED))
 	{
@@ -668,120 +894,6 @@ ApplyChanges(void *unused)
 		}
 	}
 
-	/* vertical sync */
-	if (!(s_vsync_list.generic.flags & QMF_GRAYED) &&
-		r_vsync->value != s_vsync_list.curvalue)
-	{
-		Cvar_SetValue("r_vsync", s_vsync_list.curvalue);
-		restart = true;
-	}
-
-	/* The ray-traced AO's trace size and rays (TASK157): read from the next frame */
-	if (!(s_ao_scale_list.generic.flags & QMF_GRAYED) &&
-		VidRules_AOScaleIndex(Cvar_VariableValue("r_rt_ao_scale")) != s_ao_scale_list.curvalue)
-	{
-		Cvar_SetValue("r_rt_ao_scale", VidRules_AOScaleValue(s_ao_scale_list.curvalue));
-	}
-
-	if (!(s_ao_rays_list.generic.flags & QMF_GRAYED) &&
-		VidRules_AORaysIndex(Cvar_VariableValue("r_rt_ao_rays")) != s_ao_rays_list.curvalue)
-	{
-		Cvar_SetValue("r_rt_ao_rays", s_ao_rays_list.curvalue + 1);
-	}
-
-	ApplyList(&s_colorlight_list, VIDITEM_COLORLIGHT);
-
-	/* The MetalFX options: the renderer reads them at the restart below
-	   and writes back what the GPU kept. */
-	ApplyList(&s_mfx_interp_list, VIDITEM_MFX_INTERP);
-
-	if (!(s_mfx_scaler_list.generic.flags & QMF_GRAYED))
-	{
-		if (VidRules_ScalerIndex(Cvar_VariableValue("r_metalfx")) != s_mfx_scaler_list.curvalue)
-		{
-			Cvar_SetValue("r_metalfx", s_mfx_scaler_list.curvalue);
-		}
-	}
-
-	/* the Metal layer's colour space (TASK121): read from the next frame */
-	if (!(s_colorspace_list.generic.flags & QMF_GRAYED) &&
-		(Cvar_VariableValue("metal_colorspace") == 1.0f) != (s_colorspace_list.curvalue == 1))
-	{
-		Cvar_SetValue("metal_colorspace", s_colorspace_list.curvalue);
-	}
-
-	/* the water reflections' hit shading (TASK158): its index, written when it changed */
-	if (!(s_rtw_hits_list.generic.flags & QMF_GRAYED) &&
-		(VidRules_WaterHitsIndex(Cvar_VariableValue("r_rt_water_hits")) != s_rtw_hits_list.curvalue))
-	{
-		Cvar_SetValue("r_rt_water_hits", s_rtw_hits_list.curvalue);
-	}
-
-	/* the denoiser of the ray-traced effects (TASK113): its index, written when it changed */
-	if (!(s_denoiser_list.generic.flags & QMF_GRAYED) &&
-		(VidRules_DenoiserIndex(Cvar_VariableValue("r_rt_denoiser")) != s_denoiser_list.curvalue))
-	{
-		Cvar_SetValue("r_rt_denoiser", s_denoiser_list.curvalue);
-	}
-
-	if (!(s_mfx_scale_list.generic.flags & QMF_GRAYED) &&
-		s_mfx_scale_list.curvalue < VidRules_NumScales())
-	{
-		const float want = VidRules_ScaleValue(s_mfx_scale_list.curvalue);
-
-		if (VidRules_ScaleIndex(Cvar_VariableValue("r_metalfx_scale")) !=
-			s_mfx_scale_list.curvalue)
-		{
-			Cvar_SetValue("r_metalfx_scale", want);
-		}
-	}
-
-	/* anisotropic filtering */
-	if (s_af_list.curvalue == 0)
-	{
-		if (gl_anisotropic->value != 0)
-		{
-			Cvar_SetValue("r_anisotropic", 0);
-			restart = true;
-		}
-	}
-	else
-	{
-		if (gl_anisotropic->value != pow(2, s_af_list.curvalue))
-		{
-			Cvar_SetValue("r_anisotropic", pow(2, s_af_list.curvalue));
-			restart = true;
-		}
-	}
-
-	/* multisample anti-aliasing; a greyed item is not a setting */
-	if (s_msaa_list.generic.flags & QMF_GRAYED)
-	{
-		/* nothing to write */
-	}
-	else if (s_msaa_list.curvalue == 0)
-	{
-		if (gl_msaa_samples->value != 0)
-		{
-			Cvar_SetValue("r_msaa_samples", 0);
-			restart = true;
-		}
-	}
-	else
-	{
-		if (gl_msaa_samples->value != pow(2, s_msaa_list.curvalue))
-		{
-			Cvar_SetValue("r_msaa_samples", pow(2, s_msaa_list.curvalue));
-			restart = true;
-		}
-	}
-
-	/* the presentation (TASK183): ref_metal reads it at vid_restart */
-	if (PresentationApply())
-	{
-		restart = true;
-	}
-
 	/* the preset (TASK354) last, so its row is what stands; one restart below covers it */
 	if (gfx >= 0 && GfxApply(gfx))
 	{
@@ -790,27 +902,10 @@ ApplyChanges(void *unused)
 
 	if (restart)
 	{
-		Cbuf_AddText("vid_restart\n");
+		LeaveRestart();
 	}
 
 	M_ForceMenuOff();
-}
-
-static void
-RestartNeededSDL3Msg(void *unused)
-{
-	// gl1 and Metal take vid_gamma at vid_restart.
-	if (CurrentRenderer() == ref_gl1)
-	{
-		Menu_SetStatusBar(&s_opengl_menu, "apply required");
-	}
-}
-
-static void
-RestartNeededForAllMsg(void *unused)
-{
-	Menu_SetStatusBar(&s_opengl_menu, "apply required");
-	Menu_SetStatusBar(&s_ropts_menu, "apply required");
 }
 
 /*
@@ -838,31 +933,12 @@ HdrMenu_Rules(void)
 			s_hdr_peak_note, sizeof(s_hdr_peak_note)));
 	s_hdr_list.curvalue = (Cvar_VariableValue("r_hdr") == 1.0f);
 
-	const int was_grayed = (s_colorspace_list.generic.flags & QMF_GRAYED) != 0;
-
 	SetRule(&s_colorspace_list.generic, VIDITEM_COLORSPACE,
 		metal && VidRules_HdrInForce(Cvar_VariableValue("r_hdr"), Cvar_VariableValue("r_presentation")));
-	if (s_colorspace_list.generic.flags & QMF_GRAYED)
-	{
-		/* keep a pending choice while the item shows n/a */
-		if (!was_grayed)
-		{
-			s_colorspace_pending = s_colorspace_list.curvalue;
-		}
-		s_colorspace_list.itemnames = cs_na_names;
-		s_colorspace_list.curvalue = 0;
-	}
-	else
-	{
-		s_colorspace_list.itemnames = cs_names;
-		if (was_grayed)
-		{
-			/* back from greyed: the choice held while it was, else the cvar */
-			s_colorspace_list.curvalue = (s_colorspace_pending >= 0) ? s_colorspace_pending :
-				(Cvar_VariableValue("metal_colorspace") == 1.0f);
-			s_colorspace_pending = -1;
-		}
-	}
+	const qboolean grayed = (s_colorspace_list.generic.flags & QMF_GRAYED) != 0;
+
+	s_colorspace_list.itemnames = grayed ? cs_na_names : cs_names;
+	s_colorspace_list.curvalue = !grayed && (Cvar_VariableValue("metal_colorspace") == 1.0f);
 }
 
 /* r_hdr from the menu: written at once, so the renderer switches at the next frame */
@@ -886,9 +962,10 @@ HdrPeakChanged(void *unused)
 static void
 OpenRendererOptions(void *unused)
 {
-	HdrMenu_Rules();   /* a change on the tuning screen or the console shows here */
-	s_ropts_menu.draw = Default_MenuDraw;
+	PagesRefresh();   /* a change on the tuning screen or the console shows here */
+	s_ropts_menu.draw = PageDraw;
 	s_ropts_menu.key = Default_MenuKey;
+	s_ropts_menu.close = LeavePage;
 
 	M_PushMenu(&s_ropts_menu);
 }
@@ -974,9 +1051,9 @@ HdrRule(int item, const char *renderer, char *note, size_t len)
 /*
  * The tuning screen (TASK195): vidrules.c's rt_tune rows, each written to
  * its cvar at once (live), then the A/B toggle and the presets, which run
- * the console commands of rtpreset.c (rt_ab, rt_preset), and "apply
- * (restart)", live only after a row that needs vid_restart changed. As
- * the ray-tracing screen, it keeps the view undimmed and every item shown.
+ * the console commands of rtpreset.c (rt_ab, rt_preset). The presentation
+ * alone needs a restart, on leaving (LeavePage). As the ray-tracing
+ * screen, it keeps the view undimmed and every item shown.
  */
 #define TUNE_MAX_ROWS VIDTUNE_MAX_ROWS
 #define TUNE_MAX_STEPS 80
@@ -988,10 +1065,9 @@ static menuslider_s s_tune_sliders[TUNE_MAX_ROWS];
 static menucommon_s *s_tune_items[TUNE_MAX_ROWS];
 static char s_tune_steps[2][TUNE_MAX_STEPS][8];
 static const char *s_tune_step_names[2][TUNE_MAX_STEPS + 1];
-static menuaction_s s_tune_ab, s_tune_stock, s_tune_save, s_tune_load, s_tune_asb, s_tune_restart;
+static menuaction_s s_tune_ab, s_tune_stock, s_tune_save, s_tune_load, s_tune_asb;
 static menufield_s s_tune_name;
 static char s_tune_ab_text[64], s_tune_status[96], s_tune_hdr_note[64];
-static float s_tune_pres_open;
 static int s_tune_rows;
 
 /* the pair r_rt_sun_angles as two numbers, its default when it is not two */
@@ -1151,10 +1227,8 @@ TuneMenu_Rules(void)
 		(vidrule_t){ 1, "sets every tuning value from the preset" });
 	RTSetRule(&s_tune_asb.generic, !metal ? norule : nameerr ? (vidrule_t){ 0, nameerr } :
 		(vidrule_t){ 1, "the preset as B; writes no setting" });
-	RTSetRule(&s_tune_restart.generic, VidRules_TuneRestart(s_built_renderer, pres != s_tune_pres_open));
 
-	Menu_SetStatusBar(&s_tune_menu, (pres != s_tune_pres_open) ?
-		"the presentation waits for apply (restart)" : "Esc: back; each change shows on the next frame");
+	Menu_SetStatusBar(&s_tune_menu, "Esc: back; each change shows on the next frame");
 }
 
 static void
@@ -1201,7 +1275,7 @@ TuneChanged(void *self)
 	}
 	else
 	{
-		Cvar_SetValue(c->cvar, v);
+		ItemWrite(&l->generic, c->cvar, v);
 	}
 
 	TuneMenu_Rules();
@@ -1228,18 +1302,9 @@ static void TuneLoad(void *unused) { TuneCommand("load"); }
 static void TuneAsB(void *unused) { TuneCommand("ab"); }
 
 static void
-TuneRestart(void *unused)
-{
-	if (!(s_tune_restart.generic.flags & QMF_GRAYED))
-	{
-		Cbuf_AddText("vid_restart\n");
-		s_tune_pres_open = Cvar_VariableValue("r_presentation");
-	}
-}
-
-static void
 TuneDraw(menuframework_s *m)
 {
+	NowCheck();
 	TuneMenu_Values();   /* a load or an rt_ab from the console shows at once */
 	TuneMenu_Rules();
 	Default_MenuDraw(m);
@@ -1266,7 +1331,6 @@ TuneMenu_Init(void)
 	s_tune_menu.banner = "m_banner_video";
 	s_tune_menu.keepview = 1;
 	s_tune_rows = 0;
-	s_tune_pres_open = Cvar_VariableValue("r_presentation");
 
 	for (int i = 0; (i < VidRules_TuneNum()) && (i < TUNE_MAX_ROWS); i++)
 	{
@@ -1335,7 +1399,6 @@ TuneMenu_Init(void)
 	TuneAddAction(&s_tune_save, "save preset", (y += 20), TuneSave);
 	TuneAddAction(&s_tune_load, "load preset", (y += 10), TuneLoad);
 	TuneAddAction(&s_tune_asb, "preset as B", (y += 10), TuneAsB);
-	TuneAddAction(&s_tune_restart, "apply (restart)", (y += 20), TuneRestart);
 
 	TuneMenu_Values();
 	TuneMenu_Rules();
@@ -1349,6 +1412,7 @@ OpenTuning(void *unused)
 	TuneMenu_Init();
 	s_tune_menu.draw = TuneDraw;
 	s_tune_menu.key = Default_MenuKey;
+	s_tune_menu.close = LeavePage;
 
 	M_PushMenu(&s_tune_menu);
 }
@@ -1985,6 +2049,16 @@ RTResetDefaults(void *unused)
 	}
 }
 
+/* the screen from the cvars as they are now */
+static void
+RTMenu_Show(void)
+{
+	RTMenu_Values();
+	RTMenu_Rules();
+	Menu_SetStatusBar(&s_rt_menu, VidRules_RTStatus(s_built_renderer, Cvar_VariableValue("r_rt_available") != 0,
+			Cvar_VariableValue("r_presentation")));
+}
+
 static void
 RTMenu_Init(void)
 {
@@ -2066,17 +2140,13 @@ RTMenu_Init(void)
 	s_rt_opt_action.generic.statusbar = "ranks what to give up for a target; nothing is applied without accept";
 	Menu_AddItem(&s_rt_menu, (void *)&s_rt_opt_action);
 
-	RTMenu_Values();
-	RTMenu_Rules();
-
-	Menu_SetStatusBar(&s_rt_menu, VidRules_RTStatus(s_built_renderer, Cvar_VariableValue("r_rt_available") != 0,
-			Cvar_VariableValue("r_presentation")));
+	RTMenu_Show();
 	Menu_Center(&s_rt_menu);
 	/* the items on the left, the view to their right left clear to judge */
 	s_rt_menu.x = (int)(viddef.width * 0.30f);
 }
 
-/* the presentation's status bar: the rule of the mode the list shows */
+/* the presentation's status bar: the rule of the mode the list shows, or that it waits for the page to be left */
 static void
 PresentationRule(void)
 {
@@ -2086,13 +2156,27 @@ PresentationRule(void)
 	RTSetRule(&s_pres_list.generic, item);
 	if (item.enabled)
 	{
-		s_pres_list.generic.statusbar = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail).text;
+		const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail);
+
+		s_pres_list.generic.statusbar = (mode.enabled &&
+			Differs(Cvar_VariableValue(VidRules_Presentation()->cvar), LeaveRow("r_presentation")->running)) ?
+			item.text : mode.text;
 	}
 }
 
+/* a mode that does not apply is shown, never written: the value is then the one the page opened with */
 static void
 PresentationChanged(void *unused)
 {
+	const char *cvar = VidRules_Presentation()->cvar;
+	const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer,
+			Cvar_VariableValue("r_rt_available") != 0);
+
+	ItemWrite(&s_pres_list.generic, cvar, mode.enabled ? s_pres_list.curvalue : LeaveRow(cvar)->opened);
+	if (mode.enabled)
+	{
+		PagesRefresh();
+	}
 	PresentationRule();
 }
 
@@ -2181,24 +2265,6 @@ PerfDisplayInit(int y)
 	s_perf_list.generic.statusbar = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer).text;
 }
 
-/* the presentation at apply: written when it changed to a mode that applies, then a vid_restart */
-static qboolean
-PresentationApply(void)
-{
-	const vidrt_control_t *p = VidRules_Presentation();
-	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
-
-	if ((s_pres_list.generic.flags & QMF_GRAYED) ||
-		!VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail).enabled ||
-		VidRules_PresentationIndex(Cvar_VariableValue(p->cvar)) == s_pres_list.curvalue)
-	{
-		return false;
-	}
-
-	Cvar_SetValue(p->cvar, s_pres_list.curvalue);
-	return true;
-}
-
 static void
 OpenRTOptions(void *unused)
 {
@@ -2218,7 +2284,6 @@ OpenRTOptions(void *unused)
  * (vid_preset_saved) before the first preset is written, and nothing is
  * written for a player who never chooses one.
  */
-static menulist_s s_gfx_list;
 static menuaction_s s_gfx_action;
 static const char *s_gfx_names[VIDGFX_CUSTOM + 2];
 static int s_gfx_opened;   /* what the cvars matched when the menu opened */
@@ -2420,7 +2485,7 @@ GfxRestore(void *unused)
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	if (restart)
 	{
-		Cbuf_AddText("vid_restart\n");
+		LeaveRestart();
 	}
 	M_ForceMenuOff();
 }
@@ -2734,6 +2799,7 @@ VID_MenuInit(void)
 	y += 20;
 
 	s_renderer_list.generic.type = MTYPE_SPINCONTROL;
+	s_renderer_list.generic.statusbar = VidRules_AppliesText("vid_renderer", s_built_renderer);
 	s_renderer_list.generic.name = "renderer";
 	s_renderer_list.generic.x = 0;
 	s_renderer_list.generic.y = y;
@@ -2741,6 +2807,7 @@ VID_MenuInit(void)
 	s_renderer_list.curvalue = Renderer_GetRenderer();
 
 	s_mode_list.generic.type = MTYPE_SPINCONTROL;
+	s_mode_list.generic.statusbar = VidRules_AppliesText("r_mode", s_built_renderer);
 	s_mode_list.generic.name = "video mode";
 	s_mode_list.generic.x = 0;
 	s_mode_list.generic.y = (y += 10);
@@ -2765,7 +2832,8 @@ VID_MenuInit(void)
 	s_brightness_slider.generic.name = "brightness";
 	s_brightness_slider.generic.x = 0;
 	s_brightness_slider.generic.y = (y += 10);
-	s_brightness_slider.generic.callback = RestartNeededSDL3Msg;
+	s_brightness_slider.generic.callback = SliderChanged;
+	s_brightness_slider.generic.statusbar = VidRules_AppliesText("vid_gamma", s_built_renderer);
 	s_brightness_slider.cvar = "vid_gamma";
 	s_brightness_slider.minvalue = 0.1f;
 	s_brightness_slider.maxvalue = 2.0f;
@@ -2779,6 +2847,7 @@ VID_MenuInit(void)
 	s_fov_slider.maxvalue = 120;
 	s_fov_slider.slidestep = 1;
 	s_fov_slider.printformat = "%.0f";
+	s_fov_slider.generic.statusbar = VidRules_AppliesText("fov", s_built_renderer);
 
 	/* The sliders and lists of the renderer. Each is here with every
 	   renderer; where it does not apply it is greyed with its reason
@@ -2792,7 +2861,7 @@ VID_MenuInit(void)
 		s_intensity_slider.generic.name = "color intensity";
 		s_intensity_slider.generic.x = 0;
 		s_intensity_slider.generic.y = (sy += 10);
-		s_intensity_slider.generic.callback = NULL;
+		s_intensity_slider.generic.callback = SliderChanged;
 		s_intensity_slider.cvar = (char *)VidRules_Cvar(VIDITEM_INTENSITY, rname);
 		s_intensity_slider.minvalue = 0.1f;
 		s_intensity_slider.maxvalue = 5.0f;
@@ -2812,7 +2881,6 @@ VID_MenuInit(void)
 		if (ref == VIDREF_GL1 || ref == VIDREF_METAL)
 		{
 			/* gl1's ranges; Metal reads gl1's cvars */
-			s_intensity_slider.generic.callback = RestartNeededForAllMsg;
 			s_intensity_slider.minvalue = 1.0f;
 			s_intensity_slider.maxvalue = 10.0f;
 
@@ -2826,7 +2894,7 @@ VID_MenuInit(void)
 		s_minlight_slider.generic.name = "min. light level";
 		s_minlight_slider.generic.x = 0;
 		s_minlight_slider.generic.y = (sy += 10);
-		s_minlight_slider.generic.callback = RestartNeededForAllMsg;
+		s_minlight_slider.generic.callback = SliderChanged;
 		s_minlight_slider.cvar = (char *)VidRules_Cvar(VIDITEM_MINLIGHT, rname);
 		s_minlight_slider.minvalue = 0;
 		s_minlight_slider.maxvalue = 32;
@@ -2835,6 +2903,8 @@ VID_MenuInit(void)
 
 		/* color light: gl3 */
 		s_colorlight_list.generic.type = MTYPE_SPINCONTROL;
+		s_colorlight_list.generic.callback = ListChanged;
+		s_colorlight_list.generic.localdata[0] = VIDITEM_COLORLIGHT;
 		s_colorlight_list.generic.name = "color light";
 		s_colorlight_list.generic.x = 0;
 		s_colorlight_list.generic.y = (sy += 10);
@@ -2861,6 +2931,8 @@ VID_MenuInit(void)
 	}
 
 	s_uiscale_list.generic.type = MTYPE_SPINCONTROL;
+	s_uiscale_list.generic.callback = UiScaleChanged;
+	s_uiscale_list.generic.statusbar = VidRules_AppliesText("r_hudscale", s_built_renderer);
 	s_uiscale_list.generic.name = "ui scale";
 	s_uiscale_list.generic.x = 0;
 	s_uiscale_list.generic.y = (y += 10);
@@ -2887,6 +2959,7 @@ VID_MenuInit(void)
 	}
 
 	s_fs_box.generic.type = MTYPE_SPINCONTROL;
+	s_fs_box.generic.statusbar = VidRules_AppliesText("vid_fullscreen", s_built_renderer);
 	s_fs_box.generic.name = "fullscreen";
 	s_fs_box.generic.x = 0;
 	s_fs_box.generic.y = (y += 10);
@@ -2908,6 +2981,8 @@ VID_MenuInit(void)
 	}
 
 	s_vsync_list.generic.type = MTYPE_SPINCONTROL;
+	s_vsync_list.generic.callback = VsyncChanged;
+	s_vsync_list.generic.statusbar = VidRules_AppliesText("r_vsync", s_built_renderer);
 	s_vsync_list.generic.name = "vertical sync";
 	s_vsync_list.generic.x = 0;
 	s_vsync_list.generic.y = (y += 10);
@@ -2920,6 +2995,8 @@ VID_MenuInit(void)
 	SetScreenRule(&s_renderer_list.generic, VIDSCR_RENDERER, metal_names);
 
 	s_af_list.generic.type = MTYPE_SPINCONTROL;
+	s_af_list.generic.callback = AnisoChanged;
+	s_af_list.generic.statusbar = VidRules_AppliesText("r_anisotropic", s_built_renderer);
 	s_af_list.generic.name = "aniso filtering";
 	s_af_list.generic.x = 0;
 	s_af_list.generic.y = (y += 10);
@@ -2936,6 +3013,8 @@ VID_MenuInit(void)
 	}
 
 	s_msaa_list.generic.type = MTYPE_SPINCONTROL;
+	s_msaa_list.generic.callback = ListChanged;
+	s_msaa_list.generic.localdata[0] = VIDITEM_MSAA;
 	s_msaa_list.generic.name = "multisampling";
 	s_msaa_list.generic.x = 0;
 	s_msaa_list.generic.y = (y += 10);
@@ -2951,7 +3030,7 @@ VID_MenuInit(void)
 		s_msaa_list.curvalue--;
 	}
 
-	/* ref_metal has no MSAA: greyed with the reason, with a single choice */
+	/* ref_metal and ref_soft have no MSAA: greyed with the reason, with a single choice */
 	s_msaa_list.generic.flags = 0;
 	s_msaa_list.generic.statusbar = NULL;
 	SetRule(&s_msaa_list.generic, VIDITEM_MSAA, 0);
@@ -3014,9 +3093,8 @@ VID_MenuInit(void)
 
 	s_filter_list.curvalue = mode;
 
-	/* The Metal options. The scaler applies from the next frame, after
-	   "apply" here; a mode the GPU lacks is marked and cannot be chosen,
-	   and what the renderer kept after the restart is what shows next. */
+	/* The Metal options. The scaler applies from the next frame; a mode
+	   the GPU lacks is marked and cannot be chosen. */
 	{
 		const int mask = MetalModeMask();
 		float v = Cvar_VariableValue("r_metalfx");
@@ -3062,6 +3140,8 @@ VID_MenuInit(void)
 		s_mfx_scale_list.curvalue = 0;
 
 		s_mfx_interp_list.generic.type = MTYPE_SPINCONTROL;
+		s_mfx_interp_list.generic.callback = ListChanged;
+		s_mfx_interp_list.generic.localdata[0] = VIDITEM_MFX_INTERP;
 		s_mfx_interp_list.generic.name = "frame generation";
 		s_mfx_interp_list.generic.x = 0;
 		s_mfx_interp_list.generic.y = (sy += 10);
@@ -3069,6 +3149,8 @@ VID_MenuInit(void)
 		s_mfx_interp_list.curvalue = (Cvar_VariableValue("r_metalfx_interp") != 0);
 
 		s_denoiser_list.generic.type = MTYPE_SPINCONTROL;
+		s_denoiser_list.generic.callback = ListChanged;
+		s_denoiser_list.generic.localdata[0] = VIDITEM_DENOISER;
 		s_denoiser_list.generic.name = "denoiser";
 		s_denoiser_list.generic.x = 0;
 		s_denoiser_list.generic.y = (sy += 10);
@@ -3076,6 +3158,8 @@ VID_MenuInit(void)
 		s_denoiser_list.curvalue = VidRules_DenoiserIndex(dn);
 
 		s_rtw_hits_list.generic.type = MTYPE_SPINCONTROL;
+		s_rtw_hits_list.generic.callback = ListChanged;
+		s_rtw_hits_list.generic.localdata[0] = VIDITEM_RTW_HITS;
 		s_rtw_hits_list.generic.name = "water reflections";
 		s_rtw_hits_list.generic.x = 0;
 		s_rtw_hits_list.generic.y = (sy += 10);
@@ -3134,6 +3218,8 @@ VID_MenuInit(void)
 				Cvar_VariableValue("r_rt_ao"), &ao_why);
 
 		s_ao_scale_list.generic.type = MTYPE_SPINCONTROL;
+		s_ao_scale_list.generic.callback = ListChanged;
+		s_ao_scale_list.generic.localdata[0] = VIDITEM_AO_SCALE;
 		s_ao_scale_list.generic.name = "AO trace size";
 		s_ao_scale_list.generic.x = 0;
 		s_ao_scale_list.generic.y = (sy += 10);
@@ -3141,6 +3227,8 @@ VID_MenuInit(void)
 		s_ao_scale_list.curvalue = VidRules_AOScaleIndex(Cvar_VariableValue("r_rt_ao_scale"));
 
 		s_ao_rays_list.generic.type = MTYPE_SPINCONTROL;
+		s_ao_rays_list.generic.callback = ListChanged;
+		s_ao_rays_list.generic.localdata[0] = VIDITEM_AO_RAYS;
 		s_ao_rays_list.generic.name = "AO rays";
 		s_ao_rays_list.generic.x = 0;
 		s_ao_rays_list.generic.y = (sy += 10);
@@ -3174,8 +3262,9 @@ VID_MenuInit(void)
 		static const char *cs_names[] = { "untagged", "sRGB", NULL };
 		static const char *cs_na_names[] = { "n/a", NULL };
 
-		s_colorspace_pending = -1;
 		s_colorspace_list.generic.type = MTYPE_SPINCONTROL;
+		s_colorspace_list.generic.callback = ListChanged;
+		s_colorspace_list.generic.localdata[0] = VIDITEM_COLORSPACE;
 		s_colorspace_list.generic.name = "colour space";
 		s_colorspace_list.generic.x = 0;
 		s_colorspace_list.generic.y = (sy += 10);
@@ -3245,13 +3334,6 @@ VID_MenuInit(void)
 	s_defaults_action.generic.y = (y += 10);
 	s_defaults_action.generic.callback = ResetDefaults;
 
-	s_ropts_apply_action.generic.type = MTYPE_ACTION;
-	s_ropts_apply_action.generic.name = "apply";
-	s_ropts_apply_action.generic.x = 0;
-	/* one line, not two, above apply: with the HDR items (HD5) the page fits below the banner at 240 lines */
-	s_ropts_apply_action.generic.y = (sy += 10);
-	s_ropts_apply_action.generic.callback = ApplyChanges;
-
 	s_apply_action.generic.type = MTYPE_ACTION;
 	s_apply_action.generic.name = "apply";
 	s_apply_action.generic.x = 0;
@@ -3306,16 +3388,67 @@ VID_MenuInit(void)
 	Menu_AddItem(&s_ropts_menu, (void *)&s_colorspace_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_hdr_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_hdr_peak_slider);
-	Menu_AddItem(&s_ropts_menu, (void *)&s_ropts_apply_action);
 
 	Menu_SetStatusBar(&s_ropts_menu, "Esc: back to the video menu");
 	Menu_Center(&s_ropts_menu);
 	s_ropts_menu.x -= 8;
 }
 
+/*
+ * A renderer has started, its Init's VID_MenuInit included. Of the changes
+ * that it was restarted for (LeaveRestart), those that it did not take, or
+ * all when another renderer had to be loaded, are put back, with one more
+ * restart where it now runs with something else.
+ */
 void
 VID_MenuRestarted(void)
 {
+	const qboolean failed = s_leave_renderer[0] && strcmp(s_leave_renderer, s_built_renderer);
+	qboolean again = false;
+	char labels[128] = "";
+
+	for (int i = 0; i < VIDLEAVE_NUM; i++)
+	{
+		leave_t *l = &s_leave[i];
+		const char *cvar = VidRules_LeaveCvar(i);
+		const float now = Cvar_VariableValue(cvar);
+
+		if (l->waits && (failed || Differs(now, l->want)))
+		{
+			Q_strlcat(labels, va("\n%s", l->item->name), sizeof(labels));
+			again |= failed || Differs(now, l->old);
+			Cvar_SetValue(cvar, l->old);
+		}
+		l->waits = false;
+		l->item = NULL;
+		l->opened = l->running = Cvar_VariableValue(cvar);
+	}
+
+	if (labels[0])
+	{
+		if (failed)
+		{
+			Cvar_Set("vid_renderer", s_leave_renderer);
+		}
+		Say(failed ? "The renderer did not start with this." : "The renderer does not take this.", labels);
+	}
+	s_leave_renderer[0] = '\0';
+
+	if (s_video_open && s_kept_on)
+	{
+		ChoicesBack(&s_kept);
+	}
+	if (s_rt_menu.nitems)
+	{
+		RTMenu_Show();   /* it may be the page under the one that was left */
+	}
+	if (again)
+	{
+		VID_Restart_f();
+		return;
+	}
+	s_kept_on = false;
+	SayDue();
 }
 
 /*
@@ -3326,8 +3459,20 @@ void
 M_Menu_Video_f(void)
 {
 	VID_MenuInit();
-	s_opengl_menu.draw = Default_MenuDraw;
+	s_opengl_menu.draw = PageDraw;
 	s_opengl_menu.key  = Default_MenuKey;
+	s_opengl_menu.close = LeavePage;
 
+	if (!s_video_open)
+	{
+		for (int i = 0; i < VIDLEAVE_NUM; i++)
+		{
+			s_leave[i].opened = Cvar_VariableValue(VidRules_LeaveCvar(i));
+			s_leave[i].item = NULL;
+		}
+		s_now.cvar = NULL;
+	}
 	M_PushMenu(&s_opengl_menu);
+	s_video_open = (M_GetActiveMenu() == &s_opengl_menu);
+	SayDue();
 }

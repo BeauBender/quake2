@@ -181,22 +181,63 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 	}
 }
 
+/*
+ * What a renderer reads only as it starts, and which: the samples of the
+ * window's framebuffer (GL); the gamma and the intensity table that the
+ * textures are uploaded with (R_InitImages, gl1_image.c and ref_metal's) and
+ * the light table (R_InitLight); the presentation (rm_main.c's RI_Init). An
+ * unknown renderer is taken to be a GL one, as its items are.
+ */
+#define REFBIT(r) (1u << (r))
+static const struct { const char *cvar; unsigned refs; } leave_rows[VIDLEAVE_NUM] = {
+	{ "r_msaa_samples", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_GL3) | REFBIT(VIDREF_UNKNOWN) },
+	{ "vid_gamma", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_METAL) },
+	{ "gl1_intensity", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_METAL) },
+	{ "gl1_minlight", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_METAL) },
+	{ "r_presentation", REFBIT(VIDREF_METAL) },
+};
+
+const char *
+VidRules_LeaveCvar(int i)
+{
+	return (i >= 0 && i < VIDLEAVE_NUM) ? leave_rows[i].cvar : NULL;
+}
+
 vidapply_t
 VidRules_Applies(const char *cvar, const char *renderer)
 {
-	return VIDAPPLY_APPLY;
+	/* what may leave no picture to go on with */
+	static const char *const screen[] = { "vid_renderer", "r_mode", "vid_fullscreen" };
+
+	for (int i = 0; cvar && i < (int)ARRSIZE(screen); i++)
+	{
+		if (!strcmp(cvar, screen[i]))
+		{
+			return VIDAPPLY_APPLY;
+		}
+	}
+	for (int i = 0; cvar && i < VIDLEAVE_NUM; i++)
+	{
+		if (!strcmp(cvar, leave_rows[i].cvar) && (leave_rows[i].refs & REFBIT(VidRules_Renderer(renderer))))
+		{
+			return VIDAPPLY_LEAVE;
+		}
+	}
+	return VIDAPPLY_NOW;
 }
 
 const char *
 VidRules_AppliesText(const char *cvar, const char *renderer)
 {
-	return "applies on apply";
-}
-
-const char *
-VidRules_LeaveCvar(int i)
-{
-	return NULL;
+	switch (VidRules_Applies(cvar, renderer))
+	{
+		case VIDAPPLY_APPLY:
+			return "applies on apply";
+		case VIDAPPLY_LEAVE:
+			return "the renderer restarts when you leave";
+		default:
+			return "applies at once";
+	}
 }
 
 vidrule_t
@@ -204,7 +245,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 {
 	const vidref_t ref = VidRules_Renderer(renderer);
 	const vidref_t r = SettingsOf(ref);
-	vidrule_t ok = { 1, NULL };
+	const vidrule_t ok = { 1, VidRules_AppliesText(VidRules_Cvar(item, renderer), renderer) };
 
 	switch (item)
 	{
@@ -235,6 +276,10 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "no multisampling in the Metal renderer" };
 			}
+			if (ref == VIDREF_SOFT)
+			{
+				return (vidrule_t){ 0, "not used by this renderer" };
+			}
 			return ok;
 
 		case VIDITEM_FILTER:
@@ -253,7 +298,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "not supported on this GPU" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		case VIDITEM_MFX_SCALE:
 			if (ref != VIDREF_METAL)
@@ -268,7 +313,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "needs a scaler" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		case VIDITEM_MFX_INTERP:
 			if (ref != VIDREF_METAL)
@@ -297,7 +342,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "needs the MetalFX denoised scaler" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		case VIDITEM_RTW_HITS:
 			if (ref != VIDREF_METAL)
@@ -322,7 +367,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "needs r_rt_ao 1" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		case VIDITEM_COLORSPACE:
 			if (ref != VIDREF_METAL)
@@ -334,7 +379,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "set by HDR" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		default:
 			return (vidrule_t){ 0, "unknown item" };
@@ -1196,7 +1241,7 @@ VidRules_PresentationMode(int mode, const char *renderer, int available)
 	}
 	if (mode == -1)
 	{
-		return (vidrule_t){ 1, "the look; applies at apply (vid_restart)" };
+		return (vidrule_t){ 1, VidRules_AppliesText("r_presentation", renderer) };
 	}
 	if (mode == VIDPRES_RETRO)
 	{
@@ -1329,7 +1374,7 @@ VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
 	}
 	if (c->restart)
 	{
-		return (vidrule_t){ 1, "the look; shows after apply (restart)" };
+		return (vidrule_t){ 1, VidRules_AppliesText(c->cvar, renderer) };
 	}
 	if (!available)
 	{
@@ -1353,20 +1398,6 @@ VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
 		return (vidrule_t){ 1, "grey for the lightmaps; G-buffer path only" };
 	}
 	return (vidrule_t){ 1, "applies from the next frame" };
-}
-
-vidrule_t
-VidRules_TuneRestart(const char *renderer, int changed)
-{
-	if (VidRules_Renderer(renderer) != VIDREF_METAL)
-	{
-		return (vidrule_t){ 0, "needs the Metal renderer" };
-	}
-	if (!changed)
-	{
-		return (vidrule_t){ 0, "nothing here waits for a restart" };
-	}
-	return (vidrule_t){ 1, "presentation changed: Enter runs vid_restart" };
 }
 
 int

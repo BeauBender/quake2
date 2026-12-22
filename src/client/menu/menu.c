@@ -194,7 +194,7 @@ M_SetArmed(int *flag, int on)
 void
 M_ShowMessage(const char *text)
 {
-	Menu_StartPopup(&m_popup, text, 5000);
+	Menu_StartPopup(&m_popup, text, 0);	/* until a key closes it */
 }
 
 static void
@@ -577,6 +577,7 @@ M_DrawTextBox(int x, int y, int width, int lines)
  */
 
 static menuframework_s s_main;
+static float s_main_scale;	/* the menu scale it is laid out for */
 static menubitmap_s s_plaque;
 static menubitmap_s s_logo;
 static menubitmap_s s_game;
@@ -615,6 +616,8 @@ QuitFunc(void *unused)
 	M_Menu_Quit_f();
 }
 
+static void M_Main_Draw(menuframework_s *m);
+
 static void
 InitMainMenu(void)
 {
@@ -651,6 +654,9 @@ InitMainMenu(void)
 	int tmp = s_main.cursor;
 	memset(&s_main, 0, sizeof( menuframework_s ));
 	s_main.cursor = tmp;
+	s_main.draw = M_Main_Draw;
+	s_main.key  = Default_MenuKey;
+	s_main_scale = scale;
 
 	Draw_GetPicSize(&w, &h, "m_main_plaque");
 
@@ -760,6 +766,12 @@ M_Main_Draw(menuframework_s *m)
 {
 	const menucommon_s *item;
 
+	/* the video page, over this one, may have changed the scale (TASK335) */
+	if (s_main_scale != SCR_GetMenuScale())
+	{
+		InitMainMenu();
+	}
+
 	Menu_Draw(m);
 
 	item = Menu_ItemAtCursor(m);
@@ -769,14 +781,14 @@ M_Main_Draw(menuframework_s *m)
 		M_DrawCursor(item->x - m_cursor_width, item->y,
 			(cls.realtime / 100) % NUM_CURSOR_FRAMES);
 	}
+
+	Menu_DrawPopup(320, 240, &m_popup);
 }
 
 void
 M_Menu_Main_f(void)
 {
 	InitMainMenu();
-	s_main.draw = M_Main_Draw;
-	s_main.key  = Default_MenuKey;
 
 	Menu_AdjustCursor(&s_main, 1);
 

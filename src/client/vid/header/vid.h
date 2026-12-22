@@ -48,6 +48,7 @@ qboolean VID_HasRenderer(const char *renderer);
 void	VID_Init(void);
 void	VID_Shutdown(void);
 void	VID_CheckChanges(void);
+void	VID_Restart_f(void);	/* the renderer starts again at the next frame: vid_restart, and the video menu */
 
 /* pins_replay: a renderer-API trace fed to the loaded renderer */
 qboolean VID_OpenReplay(const char *path);
