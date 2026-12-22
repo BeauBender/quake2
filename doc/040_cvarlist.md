@@ -110,8 +110,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   server started here asks for; empty, the default, refuses every `rcon`. A
   server cannot set it, make it part of what the client tells servers, or
   take its value into a line with `$` or `vstr`; nor can `rcon` in a game
-  hosted from the client. Your config files cannot either while they run
-  again because a server changed the game directory; they can still set it. A copy that you make of it in another cvar has no
+  hosted from the client. While your config files run again because a server
+  changed the game directory, they cannot take its value or send an `rcon`;
+  they can still set it. A copy that you make of it in another cvar has no
   such guard. `password` is not such a secret: it is the password to join a
   game, and the client sends it to every server it connects to.
 

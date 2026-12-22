@@ -13,9 +13,11 @@ text set the cvars `gl3_libgl`, `logfile`, `log_stats`, `nextdemo`,
 `nextserver`, `rcon_address`, `rcon_password`, `s_sdldriver` and
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a
 server's that would hold it is discarded. The refusal is one line in the
-console, and nothing changes. An alias, a key or a cvar's value that a server
+console, and nothing changes. When a player-only command, or a line with the
+password, is refused because of a `$` value in the line, a second line names
+that cvar. An alias, a key or a cvar's value that a server
 wrote counts as the server's text when the player uses it, the name of the game
-directory (`game`, `gamedir`) included, and the refusal then names the cvar; the
+directory (`game`, `gamedir`) included; the
 player's own console, keys, aliases, config files and menus are not refused in
 this way (`import_md5` and `upscale_textures` have further limits, given there).
 Two exceptions. When a server changes the game directory, and when yours comes
@@ -168,7 +170,7 @@ of those a server may run with what each of them does, is in
   the write directory. It also sets the latched cvars that the savegame holds
   (`skill`, for example). The file does not say who chose their values, so one
   that the load changes counts as [a server's](#server-text) and is not saved to
-  `config.cfg`, until you set another value.
+  `config.cfg`, until you set another value at the console.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
