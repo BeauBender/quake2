@@ -73,7 +73,8 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * execs) and for the body of an alias a server line defined, whoever
  * runs it (FIX156), CBUF_PLAYER for everything else, the player's
  * config files a server line's game directory change execs among them
- * (Cbuf_AddPlayerText, FIX156).
+ * (Cbuf_AddPlayerText, FIX156). An rcon command in a game the client
+ * program hosts is a server line too (Cmd_ExecuteServerString, FIX435).
  * Cbuf_DropServerText discards the server's bytes when the connection
  * they came from ends, so a command the server queued behind a
  * "disconnect" cannot run while the client is disconnected. The
@@ -243,10 +244,10 @@ Cmd_ExecutingLine(void)
 
 /*
  * True while Cbuf_Execute runs a line that holds any of the server's
- * bytes (FIX151). A command that refuses a server's use reads this, so
- * it refuses such a line whatever state the line finds: a level change,
- * a killserver or a demo ending before the line runs does not let it
- * through.
+ * bytes (FIX151), or Cmd_ExecuteServerString its line (FIX435). A
+ * command that refuses a server's use reads this, so it refuses such a
+ * line whatever state the line finds: a level change, a killserver or a
+ * demo ending before the line runs does not let it through.
  */
 qboolean
 Cbuf_ExecutingServerText(void)
@@ -1583,6 +1584,24 @@ Cmd_ExecuteString(char *text)
 		cmd_line_depth--;
 	}
 
+	cbuf_source = saved;
+}
+
+/*
+ * Runs one line as a server's text, whatever runs around it (FIX435):
+ * what rcon sends to a game the client program hosts. What the line
+ * queues, defines and writes is the server's too, as with a line from
+ * Cbuf_AddServerText. The line that comes next has its own source, also
+ * when this one ends in Com_Error (Cbuf_ResetSource).
+ */
+void
+Cmd_ExecuteServerString(char *text)
+{
+	byte saved;
+
+	saved = cbuf_source;
+	cbuf_source = CBUF_SERVER;
+	Cmd_ExecuteString(text);
 	cbuf_source = saved;
 }
 

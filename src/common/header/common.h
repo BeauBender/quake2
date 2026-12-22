@@ -515,6 +515,12 @@ void Cmd_ExecuteString(char *text);
 /* Parses a single line of text into arguments and tries to execute it */
 /* as if it was typed at the console */
 
+void Cmd_ExecuteServerString(char *text);
+
+/* The same for a line that counts as a server's */
+/* (Cbuf_ExecutingServerText), and so does what it queues: an rcon */
+/* command in a game the client program hosts (FIX435). */
+
 void Cmd_ForwardToServer(void);
 
 /* adds the current command line as a clc_stringcmd to the client message. */
