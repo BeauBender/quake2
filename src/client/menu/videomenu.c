@@ -1015,8 +1015,8 @@ ApplyChanges(void *unused)
 	LeaveRestart();
 }
 
-/* the restart of "apply": true when the renderer did not start, or did not take what was chosen. The old three are
-   back then, and said, and what else waits for a restart (LeaveRestart) waits for the one that is asked for here. */
+/* the restart of "apply": when the renderer did not start, or did not take what was chosen, the old three are back,
+   and said. True when that needs one more restart: what else waits for one (LeaveRestart) waits for it. */
 static qboolean
 TryRefused(void)
 {
@@ -1040,8 +1040,16 @@ TryRefused(void)
 	Q_strlcpy(s_leave_renderer, s_try.renderer, sizeof(s_leave_renderer));
 	s_leave_servers = s_try.old[VIDSCREEN_RENDERER].servers;
 	Say(other ? "The renderer did not start with this." : "The renderer does not take this.", labels);
-	VID_Restart_f();
-	return true;
+	for (int i = 0; i < VIDSCREEN_NUM; i++)
+	{
+		/* another renderer that did not start left the old one running, as it was */
+		if (strcmp(ScreenNow(i).value, s_ran[i].value))
+		{
+			VID_Restart_f();
+			return true;
+		}
+	}
+	return false;
 }
 
 /*
@@ -3681,8 +3689,7 @@ VID_MenuInit(void)
 void
 VID_MenuRestarted(void)
 {
-	const qboolean failed = s_leave_renderer[0] && strcmp(s_leave_renderer, s_built_renderer);
-	qboolean again = false;
+	qboolean again = false, failed;
 	char labels[128] = "";
 
 	for (int i = 0; i < VIDSCREEN_NUM; i++)
@@ -3693,6 +3700,7 @@ VID_MenuRestarted(void)
 	{
 		return;
 	}
+	failed = s_leave_renderer[0] && strcmp(s_leave_renderer, s_built_renderer);
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
 	{
 		leave_t *l = &s_leave[i];
@@ -3719,7 +3727,7 @@ VID_MenuRestarted(void)
 	}
 	else if (failed)
 	{
-		Say("The renderer did not start.\nAnother one runs now.", "");
+		Say(va("The renderer is another one now:\n%s", s_built_renderer), "");
 	}
 	s_leave_renderer[0] = '\0';
 

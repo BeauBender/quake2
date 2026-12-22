@@ -18,6 +18,7 @@
  * qmenu.c, included whole) on the real cvars and command buffer, up to the
  * lines Cvar_WriteVariables saves. TASK335 slice D is here for the same
  * menu: how each video setting applies, under each renderer (vidapply_*).
+ * Slice E: "apply" tries a renderer, a mode or fullscreen and asks (try_*).
  *
  * =======================================================================
  */
@@ -30,6 +31,8 @@
 #include "stub_client.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/menu/qmenu.c"
+#define M_ForceMenuOff gs_force_off	/* the unit suite's own does nothing */
+void gs_force_off(void);
 #include "../../src/client/menu/videomenu.c"
 
 extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
@@ -45,7 +48,9 @@ gs_write(void)
 
 	snprintf(path, sizeof(path), "%s/gfxsaved.cfg", t_tmpdir());
 	unlink(path);
+	VID_MenuHoldScreen(true);	/* as CL_WriteConfiguration */
 	Cvar_WriteVariables(path);
+	VID_MenuHoldScreen(false);
 	f = fopen(path, "r");
 	T_REQUIRE(f != NULL);
 	gs_buf[0] = '\n';   /* every line starts after one */
@@ -134,14 +139,59 @@ static int gs_depth;
 cvar_t *vid_fullscreen;
 qboolean keydown[K_LAST];
 
+static void
+gs_close(menuframework_s *m)
+{
+	if (m->close)
+	{
+		m->close(m);
+	}
+}
+
+static void
+gs_pop(void)
+{
+	menuframework_s *m = gs_menu;
+
+	gs_close(m);
+	gs_menu = gs_depth ? gs_under[--gs_depth] : NULL;
+}
+
+/* menu.c's: the page on top is closed, one under others is on top again, and any other one is opened */
 void
 M_PushMenu(menuframework_s *m)
 {
+	int i = 0;
+
+	if (m == gs_menu)
+	{
+		gs_pop();
+		return;
+	}
+	while (i < gs_depth && gs_under[i] != m)
+	{
+		i++;
+	}
+	while (i < gs_depth)
+	{
+		gs_pop();
+	}
 	if (m != gs_menu && gs_menu && gs_depth < (int)ARRLEN(gs_under))
 	{
 		gs_under[gs_depth++] = gs_menu;
 	}
 	gs_menu = m;
+}
+
+void
+gs_force_off(void)
+{
+	for (int i = gs_depth; gs_menu && i >= 0; i--)
+	{
+		gs_close((i == gs_depth) ? gs_menu : gs_under[i]);
+	}
+	gs_menu = NULL;
+	gs_depth = 0;
 }
 static char gs_said[256];	/* the last message box */
 void M_ShowMessage(const char *text) { Q_strlcpy(gs_said, text, sizeof(gs_said)); }
@@ -345,13 +395,14 @@ TEST(gfx_preset_from_server_text_is_not_saved)
 	gs_item("apply", true);
 	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);
 
-	/* the apply inside the server's line, over another value and over the preset's own */
+	/* the choice and the apply inside the server's line, over another value and over the preset's own: not even written */
 	gs_setup();
 	gs_set(true, "r_metalfx_scale", "0.3");
 	gs_set(false, "r_md5", "1");
 	gs_set(true, "r_md5", "0");
 	gs_line(true, "t_gs_apply\n");
-	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.5");   /* it ran */
+	T_CHECK(gs_menu == NULL);   /* it ran */
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.3");
 	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);
 	T_EQ_STR(gs_saved("r_md5"), GS_UNSAVED);
 
@@ -364,7 +415,8 @@ TEST(gfx_preset_from_server_text_is_not_saved)
 	T_CHECK(Key_BindingIsServer('g'));
 	Key_AddBindingText('g', "t_gs_apply\n");
 	Cbuf_Execute();
-	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.5");
+	T_CHECK(gs_menu == NULL);
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.3");
 	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);
 	T_EQ_STR(gs_saved("r_md5"), GS_UNSAVED);
 
@@ -383,14 +435,15 @@ void VID_Restart_f(void) { gs_asked = true; }
 
 static int gs_restarts;
 static const char *gs_refused, *gs_instead;	/* the cvar the renderer does not take, and the value it puts there */
-static const char *gs_fails;	/* the renderer that does not start while r_msaa_samples is not 0 */
+static const char *gs_fails;	/* the renderer that does not start while gs_fails_with is not 0 */
+static const char *gs_fails_with;
 static menuframework_s gs_main;	/* the page under the video page */
 
 static void
 gs_restart(void)
 {
 	gs_restarts++;
-	if (gs_fails && !strcmp(vid_renderer->string, gs_fails) && Cvar_VariableValue("r_msaa_samples"))
+	if (gs_fails && !strcmp(vid_renderer->string, gs_fails) && Cvar_VariableValue(gs_fails_with))
 	{
 		Cvar_Set("vid_renderer", "soft");
 	}
@@ -410,6 +463,7 @@ gs_frame(void)
 {
 	Cbuf_Execute();
 	Optimize_Tick();
+	VID_MenuTick();
 	for (int i = 0; gs_asked && i < 5; i++)
 	{
 		gs_asked = false;
@@ -446,7 +500,10 @@ gs_open(const char *renderer)
 	viddef.width = 1280;
 	viddef.height = 960;
 	gs_refused = gs_fails = NULL;
+	gs_fails_with = "r_msaa_samples";
 	gs_asked = false;
+	s_try.state = TRY_NONE;
+	s_said_due = false;
 	gs_menu = NULL;
 	gs_depth = 0;
 	gs_restart();
@@ -456,25 +513,12 @@ gs_open(const char *renderer)
 	gs_restarts = 0;
 }
 
-/* what menu.c runs as page m closes */
-static void
-gs_close(menuframework_s *m)
-{
-	if (m->close)
-	{
-		m->close(m);
-	}
-}
-
 /* the page on top closed, as Esc closes it, and the frame after it */
 static void
 gs_leave(void)
 {
-	menuframework_s *m = gs_menu;
-
-	T_REQUIRE(m != NULL);
-	gs_menu = gs_depth ? gs_under[--gs_depth] : NULL;
-	gs_close(m);
+	T_REQUIRE(gs_menu != NULL);
+	gs_pop();
 	gs_frame();
 }
 
@@ -772,13 +816,6 @@ TEST(vidapply_apply_and_preset_restart_once)
 		T_EQ_STR(Cvar_VariableString("r_md5"), VidRules_GfxValue(p, 5, 1));
 	}
 
-	/* chosen, and the page left without "apply" */
-	gs_open("metal");
-	T_CHECK(gs_step("graphics preset", -1));
-	gs_leave();
-	T_EQ_INT(gs_restarts, 0);
-	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "0");
-	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	gs_teardown();
 }
 
@@ -877,6 +914,7 @@ TEST(vidapply_a_restart_that_fails_is_undone_and_said)
 TEST(vidapply_a_value_refused_at_once_is_put_back_and_said)
 {
 	gs_open("gl1");
+	gs_leave();
 	Cvar_Set("r_anisotropic", "8");
 	M_Menu_Video_f();
 	cls.key_dest = key_menu;
@@ -1088,7 +1126,7 @@ TEST(vidapply_page_opened_again_before_the_restart)
 	gs_open("metal");
 	gs_step("brightness", 1);
 	cls.key_dest = key_menu;
-	gs_close(&s_opengl_menu);
+	gs_pop();
 	M_Menu_Video_f();
 	gs_set(true, "vid_gamma", "3");
 	gs_frame();
@@ -1100,7 +1138,7 @@ TEST(vidapply_page_opened_again_before_the_restart)
 	/* one step on and back there is the change that waits, still put back when the renderer does not take it */
 	gs_open("metal");
 	gs_step("brightness", 1);
-	gs_close(&s_opengl_menu);
+	gs_pop();
 	M_Menu_Video_f();
 	gs_item("brightness", false);
 	Menu_SlideItem(gs_menu, 1);
@@ -1117,7 +1155,7 @@ TEST(vidapply_page_opened_again_before_the_restart)
 	{
 		gs_open("metal");
 		gs_step("brightness", 1);
-		gs_close(&s_opengl_menu);
+		gs_pop();
 		M_Menu_Video_f();
 		gs_item("brightness", false);
 		Menu_SlideItem(gs_menu, steps);
@@ -1128,7 +1166,7 @@ TEST(vidapply_page_opened_again_before_the_restart)
 		gs_frame();
 		T_EQ_INT(gs_restarts, 1);
 		T_EQ_STR(Cvar_VariableString("vid_gamma"), (steps > 0) ? "1.200000" : "1");
-		T_EQ_STR(gs_said, "");
+		T_CHECK((strstr(gs_said, "another one now:\nsoft") != NULL) == (steps < 0));
 	}
 	cls.key_dest = key_game;
 	gs_teardown();
