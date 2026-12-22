@@ -107,6 +107,9 @@ directory. Without one it is as before: the `-datadir` directory.
 
 `tests/unit/test_datadir.c`, ten cases, each in a child with its own home
 directory and with the player's answers in place of the window.
+23 mutants of the new code in `filesystem.c` (each refusal, each condition of
+`FS_FindGameData`, the roll-back, the write directory) each turn one of them
+red.
 
 ## Not proved
 
