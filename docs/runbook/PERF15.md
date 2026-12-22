@@ -18,8 +18,9 @@ automatic re-run of PERF9, and each re-run a person starts, asks the other image
   whole numbers would end somewhere: run 51048857573 needed 9 attempts, and GitHub allows 50 re-runs
   ([re-runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)).
 - Both labels are standard runners (3 CPUs, arm64), free on a public repository
-  ([runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)). A label with
-  `-large` or `-xlarge` is a paid one.
+  ([runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)). The larger ones
+  (`-large`, `-xlarge`) "are not free for public repositories"
+  ([prices](https://docs.github.com/en/billing/reference/actions-runner-pricing)).
 
 A run still cannot repeat without end: PERF9 acts on a first attempt only.
 
@@ -80,5 +81,5 @@ PROBE_RESULT: `fast`, `fast2` and `ios` of run 51124942905.
 `tests/check-ci-map.sh` holds the `runs-on:` line and the place of the step `Xcode` in every macOS job, and runs the
 script on stub tools: the named Xcode there and missing on macOS 15, and another macOS. Its mutants: the second image
 switched off and the step missing, each in each job; the images swapped; a third image; a larger runner; the step after
-the build; the step with an `if:`; and three of the script. `tests/check-ci-parity.sh` holds the `runs-on:` line of the
+the build; the step with an `if:`; and four of the script. `tests/check-ci-parity.sh` holds the `runs-on:` line of the
 two jobs that run the checks, with a mutant for each.

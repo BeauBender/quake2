@@ -28,7 +28,8 @@
 #     fast2, ios], with no include or exclude and fail-fast false, and the step
 #     that runs scripts/ci-checks.sh sets CI_CHECKS_GROUP to the matrix
 #     group. The harness group is the job invariants_macos_harness (PERF4):
-#     named "invariants_macos (harness)", no strategy, its steps those of invariants_macos with CI_CHECKS_GROUP harness, needing
+#     named "invariants_macos (harness)", no strategy, its steps those of
+#     invariants_macos with CI_CHECKS_GROUP harness, needing
 #     harness_select and with the if: below, which skips it only on a pull
 #     request whose harness_select wrote run=false, and with the other
 #     macOS jobs on a push whose same_tree wrote run=false; harness_select
@@ -45,7 +46,8 @@
 #     and macos-15 on an even one, so no other image and no larger or paid
 #     runner; and the step after its checkout is the Xcode step below, with
 #     no if: and no continue-on-error:, whose script is run on stub tools
-#     in (d). macos.yml and cppcheck.yml have the concurrency group below, with
+#     in (d). macos.yml and
+#     cppcheck.yml have the concurrency group below, with
 #     cancel-in-progress true: a push to main shares one group, so a newer
 #     push cancels the older main run; a pull request has a group of its own
 #     number, so only its own newer push cancels it; any other run (the
@@ -2039,7 +2041,7 @@ refused fail-fast static "fail-fast is not false"
 # PERF15: a job with the second image switched off, the two swapped, a third
 # image, a larger runner; the Xcode step missing, after the build, with a
 # condition; and its script, with the choice not handed on, a missing Xcode
-# let through, and the choice made on every image
+# let through, the choice made on every image, and an Xcode 16 named
 # jobmut <job> <sed command>: a tree copy with that job of macos.yml edited
 jobmut() {
 	local f=$tmp/mut/.github/workflows/macos.yml
@@ -2073,6 +2075,9 @@ mut .github/scripts/macos-xcode.sh '	if [ ! -d "$XCODE/Contents/Developer" ]; th
 refused xcode-gone-passes xcode "case xcode-missing:"
 mut .github/scripts/macos-xcode.sh '15.*)' '*)'
 refused xcode-on-both xcode "case xcode-default:"
+mut "" "" ""
+sed 's/Xcode_26/Xcode_16/' .github/scripts/macos-xcode.sh > "$tmp/mut/.github/scripts/macos-xcode.sh"
+refused xcode-too-old xcode "case xcode-name:"
 # (g) the stated policy (TASK287): the ruleset's strictness and each
 # workflow's cancel-in-progress flipped from the header's policy line
 mut .github/rulesets/main-protect.json '        "strict_required_status_checks_policy": false,' '        "strict_required_status_checks_policy": true,'
