@@ -2299,6 +2299,7 @@ TEST(sv_load_keeps_the_game_directory)
  */
 extern int cmd_wait;           /* src/common/cmdparser.c */
 extern char defer_text_buf[];
+extern cvar_t *cl_timeout;
 void CL_ReadPackets(void);     /* src/client/cl_network.c */
 
 #define T486_FRAMES 16  /* two demos of the loop, and the start of the next */
@@ -2420,38 +2421,42 @@ t486_write_demo(const char *rel)
 	fclose(f);
 }
 
+static const t486_line_t *t486_line; /* what the player has yet to give */
+
 static void
-t486_give(const t486_line_t *l)
+t486_give(void)
 {
-	if (l->menu && (cls.state != ca_disconnected))
+	if (t486_line->menu && (cls.state != ca_disconnected))
 	{
 		CL_Disconnect(); /* StartGame, in menu.c */
 	}
 
-	Cbuf_AddText(l->line);
+	Cbuf_AddText(t486_line->line);
+	t486_line = NULL;
 }
 
-/* One frame of the program, with the player's line in it if l is not NULL. */
+/* One frame of the program, in which the player's line comes at that moment.
+   If an error ends the frame first, the line comes in the next. */
 static void
-t486_frame(const t486_line_t *l, t486_when_t when, qboolean drawn)
+t486_frame(t486_when_t when, qboolean drawn)
 {
 	if (cmd_wait > 0)
 	{
-		usleep(17000); /* a "wait" of the line's is over in the next frame */
+		cmd_wait = Sys_Milliseconds() - 17; /* a frame is a "wait" long */
 	}
 
 	if (YQ2_SETJMP(abortframe) == 0)
 	{
-		if (l && (when <= T486_UNREAD))
+		if (t486_line && (when <= T486_UNREAD))
 		{
-			t486_give(l);
+			t486_give();
 		}
 
 		Cbuf_Execute();
 
-		if (l && (when == T486_WAITING))
+		if (t486_line && (when == T486_WAITING))
 		{
-			t486_give(l);
+			t486_give();
 		}
 
 		SV_Frame(100000);
@@ -2461,16 +2466,18 @@ t486_frame(const t486_line_t *l, t486_when_t when, qboolean drawn)
 		{
 			CL_ReadPackets();
 
-			if (l && (when == T486_KEY))
+			if (t486_line && (when == T486_KEY))
 			{
-				t486_give(l);
+				t486_give();
 			}
 
 			Cbuf_Execute();
 
-			if ((cls.state >= ca_connected) && cls.netchan.message.cursize)
+			/* CL_SendCmd, without the moves */
+			if ((cls.state == ca_active) ||
+				((cls.state == ca_connected) && cls.netchan.message.cursize))
 			{
-				Netchan_Transmit(&cls.netchan, 0, NULL); /* CL_SendCmd */
+				Netchan_Transmit(&cls.netchan, 0, NULL);
 			}
 
 			CL_CheckForResend();
@@ -2493,9 +2500,12 @@ t486_start(qboolean single)
 	byte buf[MAX_MSGLEN];
 	sizebuf_t msg;
 
+	t486_line = NULL;
 	SV_Shutdown("", false);
 	stub_client_connect();
 	cls.state = ca_disconnected;
+	cl_timeout = Cvar_Get("t486timeout", "120", 0);
+	Cvar_Set("allow_download", "0"); /* no file is asked for first */
 	SZ_Init(&msg, buf, sizeof(buf));
 
 	while (NET_GetPacket(NS_CLIENT, &from, &msg) || NET_GetPacket(NS_SERVER, &from, &msg))
@@ -2510,103 +2520,10 @@ t486_start(qboolean single)
 	Cbuf_AddText(single ? "demomap t486a.dm2\n" : "d1\n");
 }
 
-/* The collision map is the level's and not the demo's. */
-static qboolean
-t486_map_is_levels(void)
-{
-	return strcmp(CM_EntityString(), T486_DEMOMAP) != 0;
-}
-
+/* The player's level, and the demo's: the same but for a letter. */
 static void
-t486_loop_child(void *arg)
+t486_write_maps(void)
 {
-	const qboolean single = (arg != NULL);
-	int i, k, n, demos;
-	t486_when_t when;
-
-	t455_start();
-	ge->ClientConnect = t486_connect;
-	ge->ClientUserinfoChanged = t486_userinfo;
-	ge->ClientBegin = t486_ent;
-	ge->ClientCommand = t486_ent;
-	ge->ClientDisconnect = t486_ent;
-	ge->ClientThink = t486_think;
-	t486_write_demo("demos/t486a.dm2");
-	t486_write_demo("demos/t486b.dm2");
-	Cbuf_AddText("alias d1 \"demomap t486a.dm2 ; set nextserver d2\"\n"
-		"alias d2 \"demomap t486b.dm2 ; set nextserver d1\"\n"
-		"alias newgame \"map *t455a.cin+t272ok\"\n");
-	t455_frame();
-
-	/* nobody interrupts it: each demo is read to its end, and the next
-	   one starts */
-	t486_start(single);
-	demos = 0;
-
-	for (k = 0; k < T486_FRAMES; k++)
-	{
-		n = cl_serverdata_count;
-		t486_frame(NULL, 0, true);
-		demos += (cl_serverdata_count != n);
-		printf("t486 frame %d state %d client %d %s\n", k, Com_ServerState(), cls.state, sv.name);
-	}
-
-	printf("t486 demos %d\n", demos);
-
-	for (i = 0; i < (int)(sizeof(t486_lines) / sizeof(t486_lines[0])); i++)
-	{
-		const t486_line_t *l = &t486_lines[i];
-
-		for (when = 0; when < T486_MOMENTS; when++)
-		{
-			for (k = 0; k < T486_FRAMES; k++)
-			{
-				qboolean clean = true;
-
-				t486_start(single);
-
-				for (n = 0; n < k; n++)
-				{
-					t486_frame(NULL, 0, (when != T486_UNREAD) || (n != k - 1));
-				}
-
-				for (n = 0; n < 12; n++)
-				{
-					t455_who = -1;
-					t486_frame(n ? NULL : l, when, true);
-
-					if (SV_RunsGame() && (l->state == ss_game) && !t486_map_is_levels())
-					{
-						clean = false;
-					}
-
-					/* nothing that a demo says is the game's */
-					if (t455_who == TEXT_GAME)
-					{
-						t_fail(__FILE__, __LINE__, "\"%s\" at %d.%d: a demo's text is the game's",
-							l->line, k, when);
-					}
-				}
-
-				if ((Com_ServerState() != l->state) || strcmp(sv.name, l->level) ||
-					(cl.servercount != svs.spawncount) || !clean ||
-					(svs.clients[0].state != ((l->state == ss_game) ? cs_spawned : cs_connected)))
-				{
-					t_fail(__FILE__, __LINE__, "\"%s\" at %d.%d: level \"%s\", state %d, client %d%s%s",
-						l->line, k, when, sv.name, Com_ServerState(), cls.state,
-						(cl.servercount != svs.spawncount) ? ", not joined" : "",
-						clean ? "" : ", the demo's collision map");
-				}
-			}
-		}
-	}
-
-	printf("t273 end\n");
-}
-
-TEST(sv_level_comes_up_at_any_moment_of_a_demo)
-{
-	static char out[1 << 20];
 	static byte map[4096];
 	int len, i;
 
@@ -2622,10 +2539,102 @@ TEST(sv_level_comes_up_at_any_moment_of_a_demo)
 	}
 
 	t_write_file("data/baseq2/maps/t486demo.bsp", map, len);
+}
 
-	for (i = 0; i < 2; i++)
+/* The program with a client and the demos, before t486_start. */
+static void
+t486_setup(void)
+{
+	t455_start();
+	ge->ClientConnect = t486_connect;
+	ge->ClientUserinfoChanged = t486_userinfo;
+	ge->ClientBegin = t486_ent;
+	ge->ClientCommand = t486_ent;
+	ge->ClientDisconnect = t486_ent;
+	ge->ClientThink = t486_think;
+	t486_write_demo("demos/t486a.dm2");
+	t486_write_demo("demos/t486b.dm2");
+	Cbuf_AddText("alias d1 \"demomap t486a.dm2 ; set nextserver d2\"\n"
+		"alias d2 \"demomap t486b.dm2 ; set nextserver d1\"\n"
+		"alias newgame \"map *t455a.cin+t272ok\"\n");
+	t455_frame();
+}
+
+/* The line comes at one moment of the demos; the level is up in the end,
+   the client is in it, and at no time was the demo's map or text its own. */
+static void
+t486_moment(const t486_line_t *l, qboolean single, int frame, t486_when_t when)
+{
+	const int joined = (l->state == ss_game) ? cs_spawned : cs_connected;
+	const char *wrong = "";
+	int i;
+
+	t486_start(single);
+
+	for (i = 0; i < frame; i++)
 	{
-		t273_run(t486_loop_child, i ? "" : NULL, out, sizeof(out));
-		printf("%s", strstr(out, "t486 frame 0"));
+		t486_frame(when, (when != T486_UNREAD) || (i != frame - 1));
+	}
+
+	t486_line = l;
+
+	for (i = 0; i < 12; i++)
+	{
+		t455_who = -1;
+		t486_frame(when, true);
+
+		if (t455_who == TEXT_GAME)
+		{
+			wrong = ", a demo's text is the game's";
+		}
+
+		if ((Com_ServerState() == ss_game) && !strcmp(CM_EntityString(), T486_DEMOMAP))
+		{
+			wrong = ", the collision map is the demo's";
+		}
+	}
+
+	if ((Com_ServerState() != l->state) || strcmp(sv.name, l->level) || *wrong ||
+		(cl.servercount != svs.spawncount) || (svs.clients[0].state != joined))
+	{
+		t_fail(__FILE__, __LINE__, "%.7s in %s, frame %d, moment %d: level \"%s\", state %d, client %d%s%s",
+			l->line, single ? "a demo" : "the demo loop", frame, when, sv.name, Com_ServerState(),
+			cls.state, (cl.servercount != svs.spawncount) ? ", not joined" : "", wrong);
 	}
 }
+
+static void
+t486_level_child(void *arg)
+{
+	t486_when_t when;
+	int single, frame;
+
+	t486_setup();
+
+	for (single = 0; single < 2; single++)
+	{
+		for (when = 0; when < T486_MOMENTS; when++)
+		{
+			for (frame = 0; frame < T486_FRAMES; frame++)
+			{
+				t486_moment(arg, single, frame, when);
+			}
+		}
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_level_comes_up_at_any_moment_of_a_demo)
+{
+	static char out[1 << 21];
+	int i;
+
+	t486_write_maps();
+
+	for (i = 0; i < (int)(sizeof(t486_lines) / sizeof(t486_lines[0])); i++)
+	{
+		t273_run(t486_level_child, (void *)&t486_lines[i], out, sizeof(out));
+	}
+}
+

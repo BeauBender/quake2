@@ -1407,6 +1407,16 @@ CL_ParseStartSoundPacket(void)
 			volume, attenuation, ofs);
 }
 
+/*
+ * True while the server that the client is connected to is a game that this
+ * program runs.
+ */
+static qboolean
+CL_GameIsHere(void)
+{
+	return SV_RunsGame() && NET_IsLocalAddress(cls.netchan.remote_address);
+}
+
 void
 CL_ParseServerMessage(void)
 {
@@ -1414,8 +1424,7 @@ CL_ParseServerMessage(void)
 	   server's. Asked once, since svc_serverdata can run a line of the
 	   player's that starts a game, and of the address too, since a client
 	   can be connected elsewhere while a game runs here (FIX455) */
-	const qboolean here = SV_RunsGame() &&
-		NET_IsLocalAddress(cls.netchan.remote_address);
+	const qboolean here = CL_GameIsHere();
 	const qboolean up = (cls.state >= ca_connected);
 	int cmd;
 	char *s;
@@ -1530,6 +1539,14 @@ CL_ParseServerMessage(void)
 
 			case svc_serverdata:
 				Cbuf_Execute();  /* make sure any stuffed commands are done */
+
+				/* a line in the buffer left a demo for a game here: the
+				   rest of the demo's message would load the demo's map
+				   over the level (FIX486) */
+				if (!here && CL_GameIsHere())
+				{
+					return;
+				}
 
 				if (!up || (cls.state >= ca_connected))
 				{
