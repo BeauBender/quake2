@@ -2067,8 +2067,9 @@ endif
 # are linked against the stubs in tests/unit/stub_client.c
 # and stub_client_full.c, and three renderer objects, refresh/files/imgscale.c, refresh/files/surf.c
 # and soft/sw_view.c, which need only shared.c, and the MD5 parser refresh/files/md5.c, which
-# needs only the C library; none of it includes SDL. Needs no SDL and no game
-# data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
+# needs only the C library; none of those includes SDL. Two test files include
+# product files that do: the suite needs SDL's headers (vendored on macOS, from
+# the system elsewhere), no SDL library and no game data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
 # other value is ignored) rewrites the pins under tests/pins/unit/
 # instead of comparing; TEST_ARGS passes options or test-name filters to
 # the runner. scripts/test.sh and scripts/coverage.sh clear both on the
@@ -2105,6 +2106,10 @@ endif
 # functions the savegame tables name, the SDL calls of the renderer).
 ifeq ($(YQ2_OSTYPE), Darwin)
 TEST_LDFLAGS := -Wl,-dead_strip
+# only the sanitizers' runtime asks for these, by name (FIX358)
+ifneq ($(ASAN)$(UBSAN),)
+TEST_LDFLAGS += -Wl,-u,___asan_default_options -Wl,-u,___ubsan_default_options
+endif
 else
 TEST_CFLAGS += -ffunction-sections -fdata-sections
 TEST_LDFLAGS := -Wl,--gc-sections
