@@ -31,6 +31,9 @@
  *   the width has the room; landscape is byte for byte what it was before;
  *   a turn lets go.
  *
+ * - The safe rectangle (FIX399, Touch_SafeRect) is SDL's, or the whole
+ *   window when it has an empty one: the pixels over the density, or the
+ *   whole points with no density or no size in pixels.
  * - The switch, in_touch (TASK335): a change from the menu, the console or
  *   a loaded configuration is there at the next use, lets every finger go,
  *   and leaves the Menu button and the menu mode.
@@ -623,6 +626,41 @@ TEST(touch_an_empty_safe_rectangle_gives_no_zone)
 		}
 
 		T_EQ_INT((int)btn, 0);
+	}
+}
+
+/* FIX399: the rectangle IN_TouchSync lays the zones in. 1001x701 pixels at 2 is no whole number of the 500x350 points. */
+TEST(touch_safe_rect_is_sdls_or_the_whole_window)
+{
+	static const struct
+	{
+		touch_rect_t safe;
+		float density;
+		int pw, ph;
+		touch_rect_t want;
+	} c[] = {
+		/* no rectangle: the pixels over the density */
+		{ { 0, 0, 0, 0 }, 2.0f, 1001, 701, { 0, 0, 500.5f, 350.5f } },
+		/* no density, or no size in pixels: the whole points */
+		{ { 0, 0, 0, 0 }, 0.0f, 1001, 701, { 0, 0, 500, 350 } },
+		{ { 0, 0, 0, 0 }, 2.0f, 0, 701, { 0, 0, 500, 350 } },
+		{ { 0, 0, 0, 0 }, 2.0f, 1001, 0, { 0, 0, 500, 350 } },
+		/* one side empty is no rectangle */
+		{ { 10, 20, 0, 100 }, 2.0f, 1001, 701, { 0, 0, 500.5f, 350.5f } },
+		{ { 10, 20, 100, 0 }, 2.0f, 1001, 701, { 0, 0, 500.5f, 350.5f } },
+		/* SDL's rectangle stays */
+		{ { 10, 20, 300, 200 }, 2.0f, 1001, 701, { 10, 20, 300, 200 } }
+	};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(c) / sizeof(c[0])); i++)
+	{
+		const touch_rect_t r = Touch_SafeRect(c[i].safe, c[i].density, c[i].pw, c[i].ph, 500, 350);
+
+		if (r.x != c[i].want.x || r.y != c[i].want.y || r.w != c[i].want.w || r.h != c[i].want.h)
+		{
+			t_fail(__FILE__, __LINE__, "case %d: got %g %g %gx%g", i, r.x, r.y, r.w, r.h);
+		}
 	}
 }
 
