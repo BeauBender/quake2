@@ -1350,10 +1350,14 @@ bench_lock_run() {
 	# KILL (FIX314): the lock's own grace plus 5, so the supervisor in that
 	# group finishes its stop (TERM, bench_lock_grace, KILL) before the
 	# grant's KILL could end it (at most 999999999, the grant's cap).
+	# --self-stop: after a stop the lock shell bounds the command's stop
+	# itself (the supervisor), and may then keep the lock for a command that
+	# could not be stopped (bench_lock_release), so the grant continues it
+	# when it is stopped but never KILLs it.
 	_ru_gr=$(bench_lock_grace)
 	if [ "$_ru_gr" -ge 999999995 ]; then _ru_gr=999999999; else _ru_gr=$((_ru_gr + 5)); fi
 	if bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"; then
-		exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" --grace "$_ru_gr" \
+		exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" --grace "$_ru_gr" --self-stop \
 			--label "$_ru_label" -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
 	fi
 	_ru_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
@@ -1361,7 +1365,7 @@ bench_lock_run() {
 	rm -f "${_ru_ev:?}"
 	bench_lock_watch "$$" "$_ru_set" "$_ru_left" 0<&7 7<&- 9>&- &
 	exec 7<&-
-	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" --grace "$_ru_gr" \
+	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" --grace "$_ru_gr" --self-stop \
 		--label "$_ru_label" --events 9 -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
 }
 
@@ -1377,6 +1381,12 @@ bench_lock_run() {
 # EXIT trap's release follows. Exits with the command's status, 125 when
 # the supervisor could not empty its group, 127 when it cannot be run.
 bench_lock_held() {
+	# The lock shell is in a background group (FIX314), where a terminal set
+	# to "stty tostop" stops a writer: with TTOU ignored its notes, and its
+	# supervisor's, are written as they were in the caller's group. The
+	# command does not get the ignore: the supervisor sets every signal to
+	# its default, and the pass-through below gives the caller's back.
+	trap '' TTOU
 	_lh_quiet=
 	if [ "${1:-}" = --quiet ]; then
 		_lh_quiet=1
@@ -1397,6 +1407,7 @@ bench_lock_held() {
 		# the hold; the lock shell of that hold removes it.
 		if [ -n "$_lh_quiet" ]; then bench_quiet_mark "$_lh_label" "$$"; fi
 		BENCH_QUIET_MINE=
+		trap - TTOU
 		exec "$@"
 	fi
 	BENCH_LOCK_MINE=$GRANT_TOKEN
