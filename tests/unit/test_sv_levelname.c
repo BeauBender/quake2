@@ -1574,8 +1574,9 @@ t455_own(int way, const char *cmd)
 			break;
 		case T455_CONFIG:
 			/* what runs the player's files at the start, and again when
-			   the game directory changes. At the start itself none of
-			   these commands is there yet, only at the second. */
+			   the game directory changes. This is the second: at the
+			   start they run before SV_Init and CL_Init register these
+			   commands. */
 			sd_write("autoexec.cfg", va("%s\n", cmd));
 
 			if (YQ2_SETJMP(abortframe) == 0)
