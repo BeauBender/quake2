@@ -533,12 +533,12 @@ check() {
 	awk '
 		FILENAME == ARGV[1] && ($1 == "open" || $1 == "command") {
 			if (++lines[$2] > 1) { say("two lines for one command: " $2) }
-			if ($1 == "open") { open[$2] = $3 }
+			if ($1 == "open") { open[$2] = $3 } else { player[$2] = 1 }
 			if ($1 == "open" && NF < 3) { say("open line without a reason: " $2) }
 		}
 		FILENAME == ARGV[2] && $1 == "reg" {
 			reg[$4] = 1
-			if ($3 == "plain" && !($4 in open)) { say("a command in no list: " $4 " (" $2 ")") }
+			if (($3 == "plain") ? !($4 in open) : !($4 in player)) { say("a command in no list: " $4 " (" $2 ")") }
 		}
 		FILENAME == ARGV[3] && $1 == "writer" && $2 == "plain" && ($3 in open) && open[$3] != "writes" {
 			say("writes the environment or a file, and its line does not start with that: " $3 " (" $4 ")")
@@ -683,10 +683,17 @@ mutant upscale-cancel-plain fail src/client/cl_main.c '
 mutant subcommand-dropped fail src/client/input/sdl3.c '
 { sub(/Cmd_AddPlayerSubcommand\("in_probe", "script",/, "Cmd_AddPlayerSubcommand(\"in_probe\", \"scripts\","); print }'
 
-# a player-only command with no baseline line
-mutant extra-command fail src/client/cl_main.c '
+# a player-only command with no baseline line, then two that rule 1 does not
+# read: a call in column 0, and the second call on a line (FIX436)
+mutant extra-command 'a command in no list: t_extra (src/client/cl_main.c)' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddPlayerCommand(\"t_extra\", CL_MD5Import_f, \"x\\n\");" }'
+mutant extra-column-0 'a command in no list: t_col (src/client/cl_main.c)' src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "Cmd_AddPlayerCommand(\"t_col\", CL_MD5Import_f, \"x\\n\");" }'
+mutant extra-second-call 'a command in no list: t_second (src/client/cl_main.c)' src/client/cl_main.c '
+/Cmd_AddPlayerCommand\("import_md5"/ { $0 = $0 " Cmd_AddPlayerCommand(\"t_second\", CL_MD5Import_f, \"x\\n\");" }
+{ print }'
 
 # a registration the check cannot read
 mutant nonliteral fail src/client/cl_main.c '
@@ -887,7 +894,7 @@ scandir "$copy" "${tmpd:?}/scan-mut"
 if check "$copy" "$baseline" "${tmpd:?}/facts-mut" "${tmpd:?}/scan-mut" > "${tmpd:?}/out" 2>&1 ||
 	! grep -qF 'a command in no list: t_mm (src/client/t_new.mm)' "${tmpd:?}/out" ||
 	! grep -qF 'a command in no list: t_cpp (src/client/t_new.cpp)' "${tmpd:?}/out" ||
-	! grep -qF 'not in the baseline: command t_inc' "${tmpd:?}/out"; then
+	! grep -qF 'a command in no list: t_inc (src/client/t_new.inc)' "${tmpd:?}/out"; then
 	echo "check-player-only-commands: selftest: mutant other-files: want t_mm, t_cpp and t_inc refused, got:"
 	cat "${tmpd:?}/out"
 	failed=1
