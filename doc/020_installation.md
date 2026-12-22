@@ -731,6 +731,12 @@ scripts/ios-device.sh deploy --renew-profile
   (`IOS_SIGN_IDENTITY`). macOS may ask for the login password before the key
   is used; after about 3 seconds of waiting the script says that a prompt may
   be on the screen.
+- **The app.** The script signs the app that its own build wrote. It takes
+  the path from the build's output, where `make` names the app (`===> APP`),
+  so it is the right one too when `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT`, in
+  the environment or in *config.mk*, moves the app out of
+  *build/ios-iphoneos/release/*. When the build names no app, the script ends
+  before it signs.
 - **The data.** Copied are *baseq2/\*.pak* (names in lower case) and the
   folders *players/*, *video/* and *music/*. A pak that the device has with
   the same size is left out. Your configuration and saved games on the
@@ -744,7 +750,10 @@ install` copies the data alone. An option goes before the environment, and
 the environment before *config.mk*; `--bundle-id`, `--team` and `--data` are
 the options of the three values above. The script does not print the values.
 `--app DIR` (`IOS_APP`) signs and installs an app that is built already, and
-leaves the build out.
+leaves the build out. With `--skip build` and no `--app` the script takes
+*build/ios-iphoneos/release/Quake2.app*, whatever `DEBUG`, `ASAN`, `UBSAN` and
+`IOS_ROOT` say, and so do `sign`, `install` and `launch`. When `make` put the
+app elsewhere, give that app's path with `--app`.
 
 The first time, the device refuses to start the app until you trust the
 developer: Settings > General > VPN & Device Management. With a free team the
