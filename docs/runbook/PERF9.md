@@ -26,7 +26,8 @@ failed or cancelled job through `gh api`, and decides:
   it must still be at attempt 1, and the listing of runs of the same workflow for
   the same branch and event must contain the run itself and no newer run (a re-run re-enters the concurrency
   group of `macos.yml`, which would cancel that newer run). It then calls
-  `gh run rerun <id> --failed` once, so only the failed jobs run again.
+  `gh run rerun <id> --failed` once, so only the failed jobs run again, on the
+  other image, `macos-15`, which an even attempt asks for (`docs/runbook/PERF15.md`).
 - `skip` otherwise: a job that got a runner or has steps, a job without the
   annotation (or with it at another path or level), a mix, no failed job, a
   later attempt, a newer run ("superseded"), a listing that lacks the run itself (empty or partial), a branch name outside
