@@ -511,7 +511,7 @@ t1_count(const char *out, const char *what)
 	return n;
 }
 
-/* the names a new save can have, and the last one is one letter longer */
+/* names a new save can have; the longest is below */
 static const char *const t1_new[] = {
 	"quick", "my-save_1", "save7", "-", "_",
 	"abcdefghijklmnopqrstuvwxyz0123456789",
