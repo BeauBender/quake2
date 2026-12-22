@@ -715,6 +715,22 @@ Touch_LabelScale(const char *label, float w_px, int max_scale)
 }
 
 touch_rect_t
+Touch_SafeRect(touch_rect_t safe, float density, int pw, int ph, int w, int h)
+{
+	if (safe.w > 0 && safe.h > 0)
+	{
+		return safe;
+	}
+
+	if (density > 0.0f && pw > 0 && ph > 0)
+	{
+		return Rect(0, 0, (float)pw / density, (float)ph / density);
+	}
+
+	return Rect(0, 0, (float)w, (float)h);
+}
+
+touch_rect_t
 Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh)
 {
 	rm_inset_t in;
