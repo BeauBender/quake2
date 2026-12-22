@@ -51,7 +51,7 @@ The columns:
 | Load game | (quick save slot) | `s_loadgame_menu/s_loadgame_actions[0]` | `load quick`; `<damaged>` and greyed when `load` would refuse its `server.ssv` (FIX434) | `server/sv_cmd.c:SV_Loadgame_f` | at once | no change |
 | Load game | (save slots) | `s_loadgame_menu/s_loadgame_actions[i + 1]` | `load save<n>`; `<damaged>` and greyed as the quick save slot (FIX434) | `server/sv_cmd.c:SV_Loadgame_f` | at once | no change |
 | Save game | (quick save slot) | `s_savegame_menu/s_savegame_actions[0]` | - (refuses: `SaveGameCallback` shows a popup, the slot is reserved for quicksaves, and writes nothing) | - | not a setting | no change |
-| Save game | (save slots) | `s_savegame_menu/s_savegame_actions[i + 1]` | `save save<n>`, over a `<damaged>` save too (FIX434) | `server/sv_cmd.c:SV_Savegame_f` | at once | no change |
+| Save game | (save slots) | `s_savegame_menu/s_savegame_actions[i + 1]` | `save save<n>`, over a `<damaged>` save too (FIX434); the autosave slot on the first page refuses as the quick save slot does | `server/sv_cmd.c:SV_Savegame_f` | at once | no change |
 | Mods | mod | `s_mods_menu/s_mods_list` | (choice held for apply) | - | apply | no change |
 | Mods | apply | `s_mods_menu/s_mods_apply_action` | `game <mod>` | `common/filesystem.c:FS_BuildGameSpecificSearchPath` | at once (the server stops, the demo loop starts) | no change |
 | Multiplayer | join network server | `s_multiplayer_menu/s_join_network_server_action` | opens Join server | - | at once | no change |

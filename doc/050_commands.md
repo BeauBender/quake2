@@ -142,8 +142,8 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
   the write directory. A save whose `server.ssv` is damaged is refused and
-  the running game goes on; damage in its other files ends the game, with a
-  message in the console.
+  the running game goes on. If one of its other files is cut short or its
+  `.sv2` is missing, the game ends, with a message in the console.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.

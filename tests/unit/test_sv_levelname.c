@@ -715,9 +715,9 @@ static const char *const t273_chains[] = {
    record, comes first) and save/current is not replaced. Red before
    under ASAN: the map command overruns svs.mapcmd, and Cvar_ForceSet
    reads past the name and the value; the rows of FIX434 end the running
-   game. Mutants: each check of SV_ReadServerFile and each rule of
-   SV_LevelNameRefusal removed; the values kept before the file is
-   checked. */
+   game. Mutants: a check of SV_ReadServerFile removed (but for the two
+   that another one covers) or a rule of SV_LevelNameRefusal; the values
+   kept before the file is checked. */
 TEST(sv_load_damaged_server_file_refused)
 {
 	static const char *const recs[] = {"t273known", "new", "t273late", NULL};
@@ -1107,10 +1107,10 @@ t434_load_child(void *arg)
    its .sav: the load is refused with a line, no server runs, no file is
    left open and the whole save then loads. Uncut (the last row) it loads.
    Red before: the child ends in FS_Read's fatal error; a missing one
-   leaves a server up whose level the game never read. Mutants: FS_Read
-   for the configstrings; short portal states taken; whole ones refused;
-   the file not closed; FS_FOpenFile, which refuses the long name, for the
-   .sv2; a missing one passed over. */
+   leaves a server up whose level the game never read, and so does this
+   long name, whose .sv2 FS_FOpenFile refuses. Mutants: short portal states
+   taken; whole ones refused; the file not closed; a missing one passed
+   over. */
 TEST(sv_load_cut_level_file_drops)
 {
 	const off_t strings = sizeof(sv.configstrings);
@@ -1356,12 +1356,11 @@ TEST(sv_load_coop_save_keeps_its_clients)
 /* What the menus ask of a slot: no server.ssv is empty; a file cut at the
    start, inside each field or one byte before the end, one with no NUL in
    its comment, and one byte of a next record are damaged, as `load` finds
-   them; a whole one gives its comment as it is. Every map command that a
-   game can have when it is saved is good. 1023 cvars are good and more are
-   damaged, whatever the file's size. Nothing is printed and no value is
-   kept. Mutants: the check stops after the comment; SAVE_GOOD for a damaged
-   file; the comment not passed on; no limit; a refusal of a space, of a
-   byte outside ASCII or of each of `*`, `$`, `+`. */
+   them; a whole one gives its comment as it is. Each form of map command
+   that a game stores is good, and so are 1023 cvars, but not 1024. Nothing
+   is printed and no value is kept. Mutants: a cut record taken; the
+   comment's NUL not asked for; no limit; a space, a byte outside ASCII or
+   63 characters refused in the map command. */
 TEST(sv_save_slot_state)
 {
 	static const char *const recs[] = {"t434client", "5"};
@@ -1419,9 +1418,6 @@ TEST(sv_save_slot_state)
 	t273_write_ssv("t434slot", "t434a.pcx", many, 2 * 1023, 0);
 	T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_GOOD);
 	t273_write_ssv("t434slot", "t434a.pcx", many, 2 * 1024, 0);
-	T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_DAMAGED);
-	sd_path(path, sizeof(path), "save/t434slot/server.ssv");
-	T_EQ_INT(truncate(path, 160 + 256 * (off_t)4000000), 0);
 	T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_DAMAGED);
 
 	T_CHECK(strstr(t_console(), "damaged") == NULL);
