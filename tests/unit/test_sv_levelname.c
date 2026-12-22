@@ -2644,15 +2644,16 @@ TEST(sv_level_comes_up_at_any_moment_of_a_demo)
 }
 
 /* What a demo does that nobody interrupts, frame by frame: which one plays,
-   the client's state, and "s" where a text of the demo's ran as such. */
+   the client's state, "m" once the client has the demo's map, and "s" where a
+   text of the demo's ran as such. */
 static void
 t486_alone_child(void *arg)
 {
 	static const char *const want[] = {
-		"a2. a3. a3s a4s a4s b4. b4. b3. b3s b4s b4s a4. a4. a3. a3s a4s ",
-		"a2. a3. a3s a4s a4s -4. -1. -1. -1. -1. -1. -1. -1. -1. -1. -1. ",
+		"a2.. a3.. a3ms a4ms a4ms b4.. b4.. b3.. b3ms b4ms b4ms a4.. a4.. a3.. a3ms a4ms ",
+		"a2.. a3.. a3ms a4ms a4ms -4m. -1m. -1m. -1m. -1m. -1m. -1m. -1m. -1m. -1m. -1m. ",
 	};
-	char got[T486_FRAMES * 4 + 1];
+	char got[T486_FRAMES * 5 + 1];
 	int i, frame;
 
 	t486_setup();
@@ -2665,8 +2666,8 @@ t486_alone_child(void *arg)
 		{
 			t455_who = -1;
 			t486_frame(0, true);
-			snprintf(got + frame * 4, 5, "%c%d%c ", sv.name[0] ? sv.name[4] : '-', cls.state,
-				(t455_who < 0) ? '.' : (t455_who == TEXT_SERVER) ? 's' : '!');
+			snprintf(got + frame * 5, 6, "%c%d%c%c ", sv.name[0] ? sv.name[4] : '-', cls.state,
+				strcmp(CM_EntityString(), T486_DEMOMAP) ? '.' : 'm', (t455_who < 0) ? '.' : (t455_who == TEXT_SERVER) ? 's' : '!');
 		}
 
 		T_EQ_STR(got, want[i]);
