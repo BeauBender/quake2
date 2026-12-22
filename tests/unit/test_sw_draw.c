@@ -20,7 +20,8 @@
  * fractional scale, and a scale that is not finite.
  *
  * The file is included whole; the few renderer symbols it uses are
- * stubbed here (scale2x is the real one, from imgscale.c).
+ * stubbed here (scale2x is the real one, from imgscale.c), R_FindImage
+ * under a name of this object's own, since test_rm_md5load.c has one too.
  *
  * =======================================================================
  */
@@ -29,6 +30,7 @@
 #include <math.h>
 
 #include "test.h"
+#define R_FindImage t_swd_FindImage
 #include "../../src/client/refresh/soft/sw_draw.c"
 
 #define T_BUF_W 64

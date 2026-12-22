@@ -22,8 +22,9 @@
 
 #include "test.h"
 
-/* the names gl1 shares with the software renderer's stubs (test_sw_model.c)
-   are renamed for this object, so that both link */
+/* the names gl1 shares with the other renderers' stubs (test_sw_model.c,
+   test_rm_md5load.c) are renamed for this object, so that all link */
+#define R_FindImage t_gl1_FindImage
 #define r_worldmodel t_gl1_worldmodel
 #define r_viewcluster t_gl1_viewcluster
 #define r_oldviewcluster t_gl1_oldviewcluster
@@ -45,6 +46,15 @@
 model_t *r_worldmodel;
 int r_viewcluster, r_oldviewcluster;
 image_t *r_notexture;
+
+image_t *
+R_FindImage(const char *name, imagetype_t type)
+{
+	(void)name;
+	(void)type;
+
+	return NULL;
+}
 
 void R_FreeUnusedImages(void) {}
 qboolean R_ImageHasFreeSpace(void) { return false; }

@@ -21,6 +21,8 @@
  */
 
 #include "test.h"
+/* test_rm_md5load.c has one of its own */
+#define R_FindImage t_swm_FindImage
 #include "../../src/client/refresh/soft/sw_model.c"
 
 /* the renderer symbols sw_model.c links against; none is reached on the
@@ -31,6 +33,15 @@ static image_t t_notexture;
 image_t *r_notexture_mip = &t_notexture;
 model_t *r_worldmodel;
 int r_viewcluster, r_oldviewcluster;
+
+image_t *
+R_FindImage(const char *name, imagetype_t type)
+{
+	(void)name;
+	(void)type;
+
+	return NULL;
+}
 
 void D_FlushCaches(void) {}
 void R_FreeUnusedImages(void) {}
