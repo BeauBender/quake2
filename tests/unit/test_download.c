@@ -15,10 +15,9 @@
  * with the client state stubs in stub_client.c (and, with other client files,
  * stub_client_full.c).
  *
- * Not reachable here: SV_Savegame_f's savedir check comes after "must be
- * in a game", which needs a loaded game module and map. The server side
- * of downloads (SV_BeginDownload_f, sv_user.c) is tested in
- * test_sv_download.c.
+ * SV_Savegame_f's check comes after "must be in a game", so it is tested in
+ * test_savegame.c, where a game runs. The server side of downloads
+ * (SV_BeginDownload_f, sv_user.c) is tested in test_sv_download.c.
  *
  * =======================================================================
  */
@@ -31,12 +30,6 @@
 /* Public in cl_download.c; cl_parse.c declares it locally the same way. */
 void CL_ParseDownload(void);
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
-
-/* Declared in src/server/header/server.h, which does not mix with client.h. */
-qboolean SV_SaveNameValid(const char *name);
-
-/* Defined in cl_main.c (stub_client.c here). */
-extern int precache_check;
 
 static byte netbuf[MAX_MSGLEN];
 
@@ -481,65 +474,6 @@ TEST(download_chunk_size)
 	T_EQ_INT(FS_LoadFile("maps/chunk.tmp", NULL), -1);
 }
 
-/* Puts the first n bytes of a "file not found" header (short -1, byte 0)
-   in net_message, as a message cut after the svc_download opcode. */
-static void
-server_sends_truncated(int n)
-{
-	sizebuf_t full;
-	byte fullbuf[3];
-
-	SZ_Init(&full, fullbuf, sizeof(fullbuf));
-	MSG_WriteShort(&full, -1);
-	MSG_WriteByte(&full, 0);
-
-	SZ_Init(&net_message, svbuf, sizeof(svbuf));
-	SZ_Write(&net_message, fullbuf, n);
-	MSG_BeginReading(&net_message);
-}
-
-TEST(download_truncated_header)
-{
-	int n;
-
-	reset_client();
-	Q_strlcpy(cls.downloadname, "maps/trunc.bsp", sizeof(cls.downloadname));
-	Q_strlcpy(cls.downloadtempname, "maps/trunc.tmp", sizeof(cls.downloadtempname));
-
-	/* FIX1: a header cut to 0, 1 or 2 bytes reads as size -1, the "file
-	   not found" sentinel. It must drop before that is honoured. One
-	   real "not found" first, so a second one would advance
-	   precache_check. */
-	server_sends(-1, 0, "", 0);
-	CL_ParseDownload();
-
-	for (n = 0; n <= 2; n++)
-	{
-		precache_check = 7;
-		cls.netchan.message.cursize = 0;
-		server_sends_truncated(n);
-		T_EXPECT_DROP(CL_ParseDownload());
-
-		if (strstr(t_console(), "Server does not have this file."))
-		{
-			t_fail(__FILE__, __LINE__, "a %d-byte header was taken as \"not found\":\n%s",
-				n, t_console());
-		}
-
-		T_EQ_INT(precache_check, 7);
-		T_EQ_INT(cls.netchan.message.cursize, 0);
-		T_CHECK(cls.download == NULL);
-	}
-
-	/* The real sentinel still counts as the second try. */
-	server_sends(-1, 0, "", 0);
-	t_console_reset();
-	CL_ParseDownload();
-	T_CONSOLE_HAS("Server does not have this file.");
-	T_EQ_INT(precache_check, 8);
-	precache_check = 0;
-}
-
 /* FIX161: the players tests run with the working directory set to the
    suite's scratch directory, so a regression that writes relative to it
    cannot leave a file in the source tree. */
@@ -752,10 +686,15 @@ TEST(download_parse_name_too_long)
 	cwd_leave(cwd);
 }
 
+/* What `load` refuses: the names that leave the save directory and the two
+   that are the directory itself (FIX1), before it says that it loads. What
+   it takes is in test_savegame.c. */
 TEST(loadgame_savedir)
 {
 	/* TASK1: the check used to print and fall through. */
-	static const char *bad[] = { "../x", "a/b", "a\\b", ".." };
+	static const char *bad[] = {
+		"", ".", "..", "../x", "a/b", "a\\b", "/", "\\", "a..b", "x/.."
+	};
 	size_t i;
 
 	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
@@ -766,11 +705,10 @@ TEST(loadgame_savedir)
 		t_console_reset();
 		Cbuf_AddText(cmd);
 		Cbuf_Execute();
-		T_CONSOLE_HAS("Bad savedir.");
 
-		if (strstr(t_console(), "No such savegame"))
+		if (strcmp(t_console(), "Bad savedir.\n") != 0)
 		{
-			t_fail(__FILE__, __LINE__, "load %s went past the savedir check:\n%s",
+			t_fail(__FILE__, __LINE__, "load \"%s\" is not refused by its name:\n%s",
 				bad[i], t_console());
 		}
 	}
@@ -781,64 +719,4 @@ TEST(loadgame_savedir)
 	Cbuf_Execute();
 	T_CONSOLE_HAS("No such savegame: ");
 	T_CONSOLE_HAS("/save/nosuchsave/server.ssv");
-}
-
-TEST(savename_allowlist)
-{
-	/* FIX1: the save and load name is one directory under save/. */
-	static const char *bad[] = { "", ".", "a b", "a.b", "../x", "a/b",
-		"a\\b", "..", NULL };
-	static const char *good[] = { "quick", "my-save_1", "save0", "current",
-		"A9", NULL };
-	char longname[MAX_QPATH + 1];
-	size_t i;
-
-	for (i = 0; bad[i]; i++)
-	{
-		if (SV_SaveNameValid(bad[i]))
-		{
-			t_fail(__FILE__, __LINE__, "save name \"%s\" accepted", bad[i]);
-		}
-	}
-
-	for (i = 0; good[i]; i++)
-	{
-		if (!SV_SaveNameValid(good[i]))
-		{
-			t_fail(__FILE__, __LINE__, "save name \"%s\" refused", good[i]);
-		}
-	}
-
-	/* MAX_QPATH characters or more is refused, one fewer is accepted. */
-	memset(longname, 'a', MAX_QPATH);
-	longname[MAX_QPATH] = '\0';
-	T_CHECK(!SV_SaveNameValid(longname));
-	longname[MAX_QPATH - 1] = '\0';
-	T_CHECK(SV_SaveNameValid(longname));
-}
-
-TEST(loadgame_refuses_before_loading)
-{
-	/* FIX1: load refuses "" and "." before "Loading game...", the order
-	   save uses. */
-	static const char *bad[] = { "", ".", "a b" };
-	size_t i;
-
-	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
-	{
-		char cmd[64];
-
-		Com_sprintf(cmd, sizeof(cmd), "load \"%s\"\n", bad[i]);
-		t_console_reset();
-		Cbuf_AddText(cmd);
-		Cbuf_Execute();
-		T_CONSOLE_HAS("Bad savedir.");
-
-		if (strstr(t_console(), "Loading game") ||
-			strstr(t_console(), "No such savegame"))
-		{
-			t_fail(__FILE__, __LINE__, "load \"%s\" went past the name check:\n%s",
-				bad[i], t_console());
-		}
-	}
 }

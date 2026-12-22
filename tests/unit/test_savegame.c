@@ -15,6 +15,9 @@
  * with a line, the game ends in the console, and the whole save loads next
  * in the same process. Each load runs in a forked child.
  *
+ * And the names of a savegame (FIX1), in the same game: what `save` and `load`
+ * take.
+ *
  * =======================================================================
  */
 
@@ -71,7 +74,7 @@ static const field_t t450_fields[] = {
 static void
 t450_exec(const char *cmd)
 {
-	static char line[256];
+	static char line[512];
 
 	Q_strlcpy(line, cmd, sizeof(line));
 
@@ -481,5 +484,155 @@ TEST(savegame_changed_value_refused)
 	SAV("no world", first, 1, "entity number");
 #undef SAV
 
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* a name of n letters */
+static const char *
+t1_long(int n)
+{
+	static char name[256];
+
+	memset(name, 'a', n);
+	name[n] = '\0';
+	return name;
+}
+
+static int
+t1_count(const char *out, const char *what)
+{
+	int n;
+
+	for (n = 0; (out = strstr(out, what)) != NULL; n++)
+	{
+		out += strlen(what);
+	}
+
+	return n;
+}
+
+/* the names a new save can have, and the last one is one letter longer */
+static const char *const t1_new[] = {
+	"quick", "my-save_1", "save7", "-", "_",
+	"abcdefghijklmnopqrstuvwxyz0123456789",
+	"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+};
+
+/* the ones it cannot: save/ itself, others that are no slot, what follows
+   and what comes before the letters, the digits, '-' and '_' */
+static const char *const t1_bad[] = {
+	"", ".", "..", "../t1", "t1/b", "t1\\b", "t1..b", "t1 b", "t1.b", "\xc3\xa9",
+	"@", "[", "`", "{", "/", ":", ",", "^", "t1 ", " t1"
+};
+
+/* names an earlier version let `save` write */
+static const char *const t1_old[] = {
+	"before boss", "\xc3\xa9t\xc3\xa9 1", "t1.b", ".t1", " ", "100% *?[a]:'", "$t1;x"
+};
+
+static void
+t1_save(const char *name, qboolean taken)
+{
+	char path[MAX_OSPATH];
+
+	Q_strlcpy(path, t450_path(name, "server.ssv"), sizeof(path));
+	unlink(path);
+	t450_exec(va("save \"%s\"", name));
+
+	if ((access(path, F_OK) == 0) != taken)
+	{
+		t_fail(__FILE__, __LINE__, "save \"%s\": %s", name, taken ? "no save" : "written");
+	}
+}
+
+static void
+t1_save_child(void *arg)
+{
+	size_t i;
+
+	(void)arg;
+	t450_exec("load t450ok");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+
+	for (i = 0; i < ARRLEN(t1_new); i++)
+	{
+		t1_save(t1_new[i], true);
+	}
+
+	for (i = 0; i < ARRLEN(t1_bad); i++)
+	{
+		t1_save(t1_bad[i], false);
+	}
+
+	t1_save(t1_long(MAX_QPATH - 1), true);
+	t1_save(t1_long(MAX_QPATH), false);
+	printf("t1 end\n");
+}
+
+/* `save` takes letters, digits, '_' and '-', and fewer than MAX_QPATH of
+   them. It refuses any other name before it writes anything. */
+TEST(savegame_new_name)
+{
+	static char out[65536];
+
+	t450_save();
+	T_EQ_INT(t_expect_exit(t1_save_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t1 end") != NULL);
+	T_EQ_INT(t1_count(out, "Saving game..."), ARRLEN(t1_new) + 1);
+	T_EQ_INT(t1_count(out, "Done."), ARRLEN(t1_new) + 1);
+	T_EQ_INT(t1_count(out, "Bad savedir."), ARRLEN(t1_bad) + 1);
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+static void
+t1_load(const char *name)
+{
+	char slot[MAX_QPATH * 4];
+
+	/* what `save` did last */
+	Q_strlcpy(slot, name, sizeof(slot));
+	T_CHECK(SV_CopySaveGame("t450ok", slot));
+	t450_exec("killserver");
+	T_EQ_INT(Com_ServerState(), 0);
+	t450_exec(va("load \"%s\"", slot));
+
+	if (Com_ServerState() != T450_RUNS)
+	{
+		t_fail(__FILE__, __LINE__, "load \"%s\": no game", slot);
+	}
+}
+
+static void
+t1_load_child(void *arg)
+{
+	size_t i;
+
+	(void)arg;
+
+	for (i = 0; i < ARRLEN(t1_old); i++)
+	{
+		t1_load(t1_old[i]);
+	}
+
+	t1_load(t1_long(MAX_QPATH));
+	t1_load(t1_long(255));
+
+	if (Com_ServerState() == T450_RUNS)
+	{
+		t450_join();
+		t450_play();
+		printf("t1 end\n");
+	}
+}
+
+/* A save that an earlier version made loads, also under a name that a new
+   save cannot have. */
+TEST(savegame_old_name)
+{
+	static char out[65536];
+
+	t450_save();
+	T_EQ_INT(t_expect_exit(t1_load_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t1 end") != NULL);
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
