@@ -2,7 +2,8 @@
 
 Card #1317. Slice A is AR-11 of [the architecture review of 2026-12-15](../reviews/2026-12-15-window-0b0b6d03.md):
 `scripts/ios-device.sh` restated `scripts/ios-sim.sh`'s rule for which game data goes onto a device or simulator,
-and two copies drift. Slice B, below, is AR-13 and AR-14, both of `upscale_textures`.
+and two copies drift. Slice B, below, is AR-13 and AR-14, both of `upscale_textures`; slice C is AR-08,
+the job seam.
 
 ## Slice A
 
@@ -100,23 +101,23 @@ The file is opened, written and renamed in one function, `CL_UpscaleWriteFile` (
 | --- | --- | --- |
 | 1215 | `CL_UpscaleTempPath` (`snprintf`), `getpid` | before the open: returns 0, no file |
 | 1221 | `open` with `O_CREAT`, `O_EXCL` | on failure returns 0: this call made no file |
-| 1230 | `write`, in a loop | `EINTR` goes on; another error or 0 bytes breaks to 1246 |
-| 1246 | `fsync` | a failure clears `ok` |
-| 1248 | `close` | always reached; a failure clears `ok` |
-| 1253 | `rename` | a failure clears `ok` |
-| 1260 | `unlink(tmp)` when `ok` is 0 | then the one `return`, at 1263 |
+| 1231 | `write`, in a loop | `EINTR` goes on; another error or 0 bytes breaks to 1247 |
+| 1247 | `fsync` | a failure clears `ok` |
+| 1249 | `close` | always reached; a failure clears `ok` |
+| 1254 | `rename` | a failure clears `ok` |
+| 1261 | `unlink(tmp)` when `ok` is 0 | then the one `return`, at 1264 |
 
 From the open on all are system calls, none the engine's own, so none reaches `Com_Error`. The relocations of the compiled
 function name the same calls and nothing else but `__error` (`errno`) and the compiler's stack checks. Once the file is
-open, the one `return` is at 1263. A file's other steps (`CL_UpscaleWriteOut`: the entry, the directory, the git check,
-loading and scaling at 1313) have returned before `steps->write` (1321) opens the file, and its message (1324) comes
+open, the one `return` is at 1264. A file's other steps (`CL_UpscaleWriteOut`: the entry, the directory, the git check,
+loading and scaling at 1314) have returned before `steps->write` (1322) opens the file, and its message (1325) comes
 after, so a `Com_Error` in any of them (a fatal one ends the game, any other the run, with `UPSCALE_END_ERROR`)
 finds no temporary file.
 
 The stops of the game:
 
-- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`, `cl_main.c:1059`) run on the same thread as
-  `CL_UpscaleTick` (`cl_main.c:1070`), at another point of the frame, never inside a write.
+- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`, `cl_main.c:1092`) run on the same thread as
+  `CL_UpscaleTick` (`cl_main.c:1102`, through the seam of slice C), at another point of the frame, never inside a write.
 - `SIGINT` and `SIGTERM` only set `quitnextframe` (`signalhandler.c:122`), which the next frame reads.
 - A crash, a kill or a power cut in the middle of a write leaves `<path>.<process id>.tmp`. So does an `unlink` that
   fails: its answer is not read.
@@ -138,3 +139,67 @@ not kill the game in a write.
 
 For the card: AR-14's second half is met. It asks to remove a stale `.tmp` file that an error end leaves, and no error
 end leaves one, because no `Com_Error` can leave between the open of the temporary file and its rename.
+
+## Slice C: one seam for the two jobs that run over many frames (AR-08)
+
+### The seam
+
+Two functions in `src/client/cl_main.c`, and nothing else; `CL_JobsEnd` and its reason are declared in `header/client.h`.
+
+- `CL_JobsTick(draw)`, called twice by `CL_Frame`: with `false` it ticks the optimizer, with `true` the upscale run. Both
+  points are where they were, since the order matters: the optimizer checks in every connection state and in frames that
+  are not drawn, after the cheat check that may reset `timedemo`; a run scales files only in a drawn frame, after a restart.
+- `CL_JobsEnd(why)`, called by `VID_CheckChanges` (`CL_JOBS_VID_RESTART`) and `CL_Shutdown` (`CL_JOBS_QUIT`): it tells the
+  optimizer (`Optimize_Shutdown`), then the upscale run (`CL_UpscaleShutdown`), each in its own words. Nothing
+  visible depends on the order of these two, and no test holds it.
+
+There is no table and no new file: with two jobs that tick at different points a table has one row for each call it
+replaces, and `cl_main.c` already includes both features' headers, so no include edge is added. `vid.c`'s edge to
+`upscale.h` and its line in `tests/check-include-edges.sh` are gone. `Optimize_DemoEnd` and `Optimize_Frame` stay direct
+calls: a demo's end and a timed frame are the optimizer's own events, not a job's.
+
+A `vid_restart` ends the upscale run, as before. The optimizer is told and does nothing: it goes on until its next tick
+sees `metal_presented` go back, which happens only when the old renderer had presented a frame (as before). It starts no
+renderer itself; a trial changes the B side only.
+
+### A game that ends inside an optimizer run
+
+The fault was real but narrow. A run writes `timedemo`, `r_rt_ab`, `optimize_state`, `metal_presented` and
+`metal_rt_cost`, and no tuning cvar; the renderer writes `r_metalfx` back only where the B side does not cover it
+(`rm_fx_writeback`). None of the five is registered with `CVAR_ARCHIVE`, so with the game's own flags nothing of a trial
+is saved. But `set timedemo 0 a` gives `timedemo` that flag, and then `CL_Shutdown` wrote the run's `timedemo 1` into
+`config.cfg`, so that the next start played every demo as a benchmark.
+
+| How the game ends or drops | Before | Now |
+| --- | --- | --- |
+| `quit`, `SIGTERM`: `CL_Disconnect` first | a trial that plays is ended by `Optimize_DemoEnd`, before the write; between two plays, or inside the play call, the run was still on in `CL_Shutdown` | put back in `CL_Shutdown` |
+| the window's close, a fatal error: `CL_Shutdown` alone | saved as 1 | put back |
+| `ERR_DROP` while a trial plays | `CL_Drop`, `CL_Disconnect`, `Optimize_DemoEnd`: put back before that write | the same |
+| `ERR_DROP` inside the play call | the next `Optimize_Tick` puts it back, after `CL_Disconnect` has written | the same; the write in `CL_Shutdown` corrects the file |
+
+`Optimize_Shutdown` puts the B side and `timedemo` back and says and saves nothing, as these ends did. An upscale run
+that a quit ends is as it was.
+
+**Still open.** `config.cfg` is also written in the middle of a run that goes on: at the disconnect that ends each play,
+at a change of `game`, and when an iOS app goes to the background or is terminated (`sdl3.c`). With an archived
+`timedemo` those files hold 1 until the next write, so a crash, a kill, or iOS ending the app there keeps it.
+
+### Tests and mutants
+
+`make test TEST_ARGS=jobs` (`tests/unit/test_upscale_cmd.c`) runs both real jobs, in forked children, through the real
+`CL_Frame` and `CL_Shutdown`. Red before the seam (`jobs_quit_before_config`): `Optimize_Running() == 0: got 1, want 0`
+and no `set timedemo "0"` in `config.cfg`. `vid.c` needs SDL and is not in the suite: the restart test calls `CL_JobsEnd` as
+`VID_CheckChanges` does, and nothing red follows from deleting that call.
+
+| Mutant | Red |
+| --- | --- |
+| `CL_Frame` without either tick, or with the first one twice; both jobs at the first point; both at the draw, the upscale run first; a busy flag that an error leaves set | `jobs_frame_ticks_each_once` |
+| `CL_Shutdown` without `CL_JobsEnd`, or with it after the write; the optimizer not told; `timedemo` or the B side not put back | `jobs_quit_before_config` |
+| a `vid_restart` that ends the optimizer | `jobs_restart_ends_upscale_only` |
+| the upscale run not told; its two reasons swapped | `jobs_quit_before_config` and `jobs_restart_ends_upscale_only` |
+
+The B side's mutant passed until the test read `r_rt_ab`. After a mutant, delete the test binary as well as the object:
+`make` compares whole seconds and kept the previous mutant's binary.
+
+The two jobs' own guards stay. `stepping` (the upscale run) could move into the seam, which sees an error jump out of a
+tick; `opt_in_play` cannot, since a play is started by a command, outside any tick.
