@@ -591,6 +591,40 @@ back_and_forth(void *arg)
 	}
 }
 
+/* A model's triangle over the right side of the wall, which ends at column
+   928. The first row is its longest, up to column 959, and the next one is
+   40 shorter. The frame after it writes the background there again. */
+static void
+model_corner(void *arg)
+{
+	static void (*const draw[])(const entity_t *, spanpackage_t *) = {
+		R_PolysetDrawSpans8_Opaque, R_PolysetDrawSpans8_66 };
+	static const finalvert_t v[] = { { { .u = 880, .v = 300, .zi = 1000 << SHIFT16XYZ } },
+		{ { .u = 960, .v = 300, .zi = 1000 << SHIFT16XYZ } },
+		{ { .u = 880, .v = 302, .zi = 1000 << SHIFT16XYZ } } };
+	static pixel_t pixels[64 * 256 + 256 * 256];
+	entity_t ent;
+	refdef_t view;
+	const zvalue_t *last;
+	int i;
+
+	(void)arg;
+	vid.height = 720;
+	view = wall_view(&ent);
+	vid_colormap = vid_alphamap = r_affinetridesc.pskin = pixels;
+	last = d_pzbuffer + 300 * 1280 + 959;
+
+	for (i = 0; i < 2; i++)
+	{
+		RE_RenderFrame(&view);
+		d_pdrawspans = draw[i];
+		R_DrawTriangle(&ent, &v[0], &v[1], &v[2]);
+		T_EQ_INT(*last, 1000);
+		RE_RenderFrame(&view);
+		T_CHECK(*last < 0);
+	}
+}
+
 /* The tables of the edges and of the surfaces are too short for the wall in
    one frame, which leaves it out, and long enough in the next. */
 static void
@@ -939,6 +973,13 @@ TEST(soft_depth_follows_a_door)
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(moving_door, NULL, out, sizeof(out)), 0);
+}
+
+TEST(soft_depth_of_a_model_does_not_stay)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(model_corner, NULL, out, sizeof(out)), 0);
 }
 
 TEST(soft_depth_is_kept_when_the_view_stands_still)
