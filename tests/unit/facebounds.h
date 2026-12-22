@@ -647,10 +647,16 @@ static entity_t fb_ent;
 static void
 fb_light_world(void)
 {
-	static lightstyle_t white = {{1, 1, 1}, 3};
+	/* the engine's table is as long (cl_view.c), and soft reads the styles 255 in it, too */
+	static lightstyle_t white[MAX_LIGHTSTYLES];
 	static cvar_t one = {.value = 1};
 
-	r_newrefdef.lightstyles = &white;
+	for (int i = 0; i < MAX_LIGHTSTYLES; i++)
+	{
+		white[i] = (lightstyle_t){{1, 1, 1}, 3};
+	}
+
+	r_newrefdef.lightstyles = white;
 	r_newrefdef.num_dlights = 0;
 	r_modulate = &one;
 
