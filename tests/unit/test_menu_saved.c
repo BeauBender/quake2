@@ -512,7 +512,7 @@ static int tm_nsuite;
 static void
 tm_setup(void)
 {
-	static char map[] = "title\nbase1", *maps[] = {map};
+	static char map[] = "title\nbase1", *maps[] = {map, NULL};
 
 	stub_pins_run = 0;
 	stub_client_cvars();
