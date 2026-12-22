@@ -1505,7 +1505,19 @@ CL_ParseServerMessage(void)
 				/* below ca_connected only after an svc_reconnect
 				   earlier in this message: the connection the text
 				   came from has ended (FIX113) */
-				if (cls.state >= ca_connected)
+				if (cls.state < ca_connected)
+				{
+					break;
+				}
+
+				/* while a game runs here, the client is connected
+				   to it: a game that starts here ends any other
+				   connection, and connect ends the game (FIX455) */
+				if (SV_RunsGame())
+				{
+					Cbuf_AddGameText(s);
+				}
+				else
 				{
 					Cbuf_AddServerText(s);
 				}

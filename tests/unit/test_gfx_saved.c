@@ -165,7 +165,7 @@ gs_set(qboolean server, const char *cvar, const char *value)
 	snprintf(line, sizeof(line), "set %s %s\n", cvar, value);
 	gs_line(server, line);
 	T_EQ_STR(Cvar_VariableString(cvar), value);
-	T_EQ_INT(Cvar_ServerWrote(cvar), server);
+	T_EQ_INT(Cvar_ServerWrote(cvar), server ? TEXT_SERVER : TEXT_PLAYER);
 }
 
 #define GS_UNSAVED "(not saved)"

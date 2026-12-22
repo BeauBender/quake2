@@ -458,6 +458,8 @@ int VidRules_HdrItem(const char *cvar);
    VIDITEM_COLORSPACE takes it as its scaler argument and is greyed "set by HDR" when it is */
 int VidRules_HdrInForce(float hdr, float presentation);
 
+/* what a line with a server's bytes prints in place of rt_preset save (FIX455; Cmd_AddPlayerSubcommand) */
+#define RTPRESET_SERVER_REFUSAL "rt_preset save: refused from a server's or a demo's text\n"
 void RTPreset_Init(void);
 int RTPreset_Save(const char *name);
 int RTPreset_Load(const char *name);

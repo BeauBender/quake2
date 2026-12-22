@@ -253,8 +253,17 @@ TEST(nextserver_stock_attract_loop_advances_past_server_text)
  */
 #define NS_SUFFIX "t_ns2.cin+t_ns.cin"
 
+/* `gamemap` as a server's text could run it before FIX455: the drop in
+   SV_Map is still the one of a rcon command that comes while a demo plays,
+   and of the player's own line behind a demo's. */
+static void
+T_NsMap_f(void)
+{
+	SV_Map(false, Cmd_Argv(1), false, false);
+}
+
 /* The attract loop's demomap plays a cinematic with attractloop set;
-   the demo's own gamemap drops in SV_Map. */
+   the demo's own map change drops in SV_Map. */
 static void
 demo_gamemap_child(void *arg)
 {
@@ -262,7 +271,8 @@ demo_gamemap_child(void *arg)
 	SV_Map(true, "t_ns.cin", false, false);
 	T_EQ_INT(Com_ServerState(), ss_cinematic);
 
-	Cbuf_AddServerText("gamemap " NS_SUFFIX "\n");
+	Cmd_AddCommand("t_ns_map", T_NsMap_f);
+	Cbuf_AddServerText("t_ns_map " NS_SUFFIX "\n");
 	Cbuf_Execute();
 	T_EQ_INT(Com_ServerState(), ss_cinematic);
 	T_EQ_STR(Cvar_VariableString("nextserver"), "");  /* never stored */
@@ -283,7 +293,8 @@ demo_state_child(void *arg)
 	sv.state = ss_demo;
 	Com_SetServerState(ss_demo);
 
-	Cbuf_AddServerText("gamemap " NS_SUFFIX "\n");
+	Cmd_AddCommand("t_ns_map", T_NsMap_f);
+	Cbuf_AddServerText("t_ns_map " NS_SUFFIX "\n");
 	Cbuf_Execute();
 	T_EQ_INT(Com_ServerState(), ss_cinematic);
 	T_EQ_STR(Cvar_VariableString("nextserver"), "");  /* never stored */
@@ -381,7 +392,7 @@ TEST(cbuf_server_line_stays_server_after_drop)
 	Cbuf_AddText("t_ns_kept\n");
 	Cbuf_Execute();
 
-	T_EQ_INT(drop_seen, 1);    /* still the server's line after its drop */
+	T_EQ_INT(drop_seen, TEXT_SERVER);    /* still the server's line after its drop */
 	T_EQ_INT(srv_runs, 0);     /* the server's queued line was dropped */
 	T_EQ_INT(kept_runs, 1);    /* the player's was kept */
 	T_EQ_INT(Cbuf_ExecutingServerText(), 0);

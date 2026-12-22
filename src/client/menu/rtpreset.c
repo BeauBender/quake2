@@ -544,6 +544,7 @@ RTPreset_Init(void)
 
 	Cmd_AddCommand("rt_ab", RTAB_f);
 	Cmd_AddCommand("rt_preset", RTPreset_f);
+	Cmd_AddPlayerSubcommand("rt_preset", "save", RTPRESET_SERVER_REFUSAL);
 }
 
 /* the directory the presets live in, for the unit tests; NULL is <writedir> (FS_Gamedir) */
