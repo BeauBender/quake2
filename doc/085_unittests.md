@@ -195,7 +195,8 @@ stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
 commands and is called in a forked child. The file also stubs what the
 two call that nothing else in the suite defines. In the same way
 `tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
-and `qmenu.c` (FIX426), and stubs the few calls it makes into `menu.c`. A test sets up
+and `qmenu.c` (FIX426), and stubs the few things the two use from the
+rest of the client. A test of the client files sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1
