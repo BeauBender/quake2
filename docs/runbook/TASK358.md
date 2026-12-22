@@ -139,7 +139,7 @@ neighbours do.
 - `tests/menu/menukey_test.c`, `test_tap_*`: the real `touch.c`, `menu.c` and `qmenu.c` from a finger's points to the
   item. The windows are an iPhone 17 and an iPad in landscape and in portrait with their insets, and one with four
   different insets. The test repeats the steps of `IN_TouchTapped`, since `sdl3.c` cannot be linked there.
-- `tests/check-input-sites.sh`, rule 9, holds those steps in `sdl3.c` by its text: 57 mutants refused, 16 of them new.
+- `tests/check-input-sites.sh`, rule 10, holds those steps in `sdl3.c` by its text: 63 mutants refused, 16 of them new.
 
 Two reviews found more, each shown red on the sources before its fix by `menukey_test`:
 
