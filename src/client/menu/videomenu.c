@@ -2436,7 +2436,8 @@ GfxMenu_Rules(void)
 	const int mask = MetalModeMask();
 	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
 
-	/* a save of the preset's word alone: not greyed, for the player's values are kept again once it is empty */
+	/* a save of the preset's word alone: not greyed, for the player's values are kept again once it is empty.
+	   A setting with no kept value stays at the preset's, which the next preset then keeps as the player's */
 	RTSetRule(&s_gfx_restore.generic, !saved[0] ? (vidrule_t){ 0, "nothing saved: no preset applied yet" } :
 		(!strncmp(saved, GFX_APPLIED, strlen(GFX_APPLIED)) && !strchr(saved, ' ')) ?
 		(vidrule_t){ 1, "none of yours kept: empties the save" } :

@@ -604,7 +604,8 @@ TEST(gfx_kept_settings_are_never_a_presets)
 	gs_restore();
 	T_CHECK(GfxInForce() == VIDGFX_PERFORMANCE);
 
-	/* restored: the next preset keeps the player's values again, and the one after it the same ones */
+	/* restored: the next preset keeps what is there as the player's, a preset's value too where none was kept,
+	   and the one after it the same ones */
 	gs_set(false, "r_hdr", "1");
 	gs_apply(VIDGFX_BALANCED);
 	gs_apply(VIDGFX_QUALITY);

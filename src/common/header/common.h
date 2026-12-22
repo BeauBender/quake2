@@ -595,7 +595,9 @@ qboolean Cvar_ServerWrote(const char *var_name);
 const char *Cvar_ServerReplaced(const char *var_name);
 
 /* the value such a server line replaced, the first of them; "" if none */
-/* is known (FIX444): a menu asks it whether the player had the number */
+/* is known (FIX444): a menu asks it whether the player had the number. */
+/* The string is valid until the next write of that cvar: a caller that */
+/* needs it longer copies it. */
 
 char *Cvar_CompleteVariable(char *partial);
 

@@ -760,7 +760,8 @@ Cvar_ServerWrote(const char *var_name)
  * The value the player lost to the server while Cvar_ServerWrote is true:
  * the one that the first server line since then replaced. "" if there is
  * none: no server wrote the cvar, one created it, or the engine wrote it
- * after the server.
+ * after the server. The string is valid until the next write of that cvar:
+ * a caller that needs it longer copies it.
  */
 const char *
 Cvar_ServerReplaced(const char *var_name)
