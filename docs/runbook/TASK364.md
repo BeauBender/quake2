@@ -36,7 +36,9 @@ Not taken:
 - **A tap before the server's answer.** The state is the server's, so for the time of the answer after a tap on Inv the
   two buttons still say Prev and Next, and change the weapon. After the tap that closes it they say `^` and `v` a
   moment longer and move the selection, which the game does with the list closed as well. What is pressed is always
-  what the label drawn says, but for a frame on which the answer arrives.
+  what the label drawn says, but for a frame on which the answer arrives: a finger that lands in it gets the button's
+  new meaning under the old label. A server can make that frame recur, by opening and closing the list again and again.
+  The swap stays within each button's own pair: Prev with `^`, and Next with `v`.
 - **A finger that is held.** When the state changes, a finger on one of the two is let go: the pad sends the release of
   what it pressed, so a `+` command bound there ends, and the finger must lift before it presses again. A finger
   anywhere else is held on.
@@ -44,7 +46,8 @@ Not taken:
   computer or a weapon button taps the menu ([TASK358](TASK358.md)), unless a control of the menus' pad is there. The
   list opening or closing behind the menu takes neither a tap nor a held control away, and a finger that is on one of
   those buttons as a menu opens taps nothing (`touch_tap_where_the_game_has_the_added_buttons`).
-- **Death** clears the bit, so the two are the weapon buttons again.
+- **Death** in a deathmatch shows the scores and closes the list, so the two are the weapon buttons again. In single
+  player and coop the game leaves the list open, on the screen and for the two buttons, until the respawn or the load.
 - **A mod.** The client draws the inventory by the same bit, so a mod that sets it gets the list and `^` and `v`
   together. A menu that a mod draws as a layout (bit 1) leaves the two as they are. Both commands go to the game as
   text. The game module here knows both; it answers a command that it does not know as a chat line, so that is the

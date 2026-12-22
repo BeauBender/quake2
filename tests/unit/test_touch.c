@@ -883,8 +883,8 @@ TEST(touch_a_change_of_mode_lets_every_finger_go)
 /*
  * TASK364: the inventory opens, or closes, under the fingers. The two
  * buttons that then press something else are let go, and their fingers
- * press nothing until they lift; a stick, fire and the other buttons are
- * held on, so opening it does not stop a player who runs.
+ * press nothing until they lift; both sticks, fire and the other buttons
+ * are held on, so opening it does not stop a player who runs and turns.
  */
 TEST(touch_the_inventory_lets_go_of_the_two_buttons_it_changes_alone)
 {
@@ -911,6 +911,8 @@ TEST(touch_the_inventory_lets_go_of_the_two_buttons_it_changes_alone)
 			Touch_Down(&T, 4, cx(TZ_USE), cy(TZ_USE));
 			Touch_Down(&T, 5, cx(TZ_PREVWEAP), cy(TZ_PREVWEAP));
 			Touch_Down(&T, 6, cx(TZ_NEXTWEAP), cy(TZ_NEXTWEAP));
+			Touch_Down(&T, 7, cx(TZ_LOOK), cy(TZ_LOOK));
+			Touch_Motion(&T, 7, cx(TZ_LOOK) + T.layout.radius, cy(TZ_LOOK));
 
 			/* as it was: nothing changes */
 			Touch_SetInven(&T, !open);
@@ -921,7 +923,16 @@ TEST(touch_the_inventory_lets_go_of_the_two_buttons_it_changes_alone)
 			t_out(axes, &btn);
 			T_EQ_INT((int)btn, held);
 			T_EQ_INT(axes[TOUCH_AXIS_LEFTY], -TOUCH_AXIS_MAX);
+			T_EQ_INT(axes[TOUCH_AXIS_RIGHTX], TOUCH_AXIS_MAX);
 			T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
+
+			/* the look stick goes on: back to its middle, and out again */
+			Touch_Motion(&T, 7, cx(TZ_LOOK), cy(TZ_LOOK));
+			t_out(axes, &btn);
+			T_EQ_INT(axes[TOUCH_AXIS_RIGHTX], 0);
+			Touch_Motion(&T, 7, cx(TZ_LOOK), cy(TZ_LOOK) + T.layout.radius);
+			t_out(axes, &btn);
+			T_EQ_INT(axes[TOUCH_AXIS_RIGHTY], TOUCH_AXIS_MAX);
 
 			/* still on the glass, they press nothing */
 			Touch_Motion(&T, 5, cx(TZ_PREVWEAP) + 1.0f, cy(TZ_PREVWEAP));
