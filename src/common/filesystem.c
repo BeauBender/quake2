@@ -268,7 +268,8 @@ FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
 
 	for ( ; (cur = strchr(old + 1, '/')) != NULL; old = cur)
 	{
-		if ((cur - old) == 1)
+		/* an empty component and a "." name no directory of their own */
+		if (((cur - old) == 1) || !strncmp(old, "/./", 3))
 		{
 			continue;
 		}
@@ -462,9 +463,24 @@ FS_RemoveCreatedPath(const char *path, size_t there)
 	/* the file's own name, then the directories */
 	while ((cut = strrchr(dir, '/')) != NULL)
 	{
+		const char *last;
+
 		*cut = '\0';
 
-		if (((size_t)(cut - dir) <= there) || (rmdir(dir) != 0))
+		if ((size_t)(cut - dir) <= there)
+		{
+			return;
+		}
+
+		/* as in FS_MakeDirs: rmdir refuses "a/." */
+		last = strrchr(dir, '/');
+
+		if (last && (!strcmp(last, "/") || !strcmp(last, "/.")))
+		{
+			continue;
+		}
+
+		if (rmdir(dir) != 0)
 		{
 			return;
 		}

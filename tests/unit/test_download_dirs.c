@@ -234,6 +234,14 @@ TEST(download_dir_refused_leaves_none)
 	T_CONSOLE_HAS("Failed to open f262k/new/deeper/x.tmp");
 	T_CHECK(!f262_exists(f262_path("f262k/new")));
 	T_CHECK(f262_exists(f262_path("f262k")));
+
+	/* a "." or nothing between two '/' names no directory (FIX267) */
+	f262_download_no_fd("f262k/new/./x.pcx", "f262k/new/./x.tmp");
+	T_CHECK(!f262_exists(f262_path("f262k/new")));
+	f262_download_no_fd("f262k/./new/mid//deeper/./x.pcx",
+		"f262k/./new/mid//deeper/./x.tmp");
+	T_CHECK(!f262_exists(f262_path("f262k/new")));
+	T_CHECK(f262_exists(f262_path("f262k")));
 }
 
 /* textures/ a link to a directory elsewhere: downloads land in the link's
