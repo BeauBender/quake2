@@ -37,20 +37,22 @@ differently.
 - Renderer: `RI_GetSafeInsets` (`src/client/refresh/metal/rm_sdl.c`) calls `rm_safe_insets` with SDL's integer
   `SDL_Rect` cast to float, `SDL_GetWindowPixelDensity` and the size in pixels; with no window or no rectangle the
   insets stay zero (`memset`).
-- Overlay: `IN_TouchSync` (`src/client/input/sdl3.c`) hands `Touch_SetLayout` the same integer rectangle, but the whole
-  window in points (`SDL_GetWindowSize`) if the call fails or the rectangle is empty, which the vendored SDL does not
-  do: with no safe rectangle it answers the whole window in points, to both sides
-  (`third_party/SDL3/src/video/SDL_video.c:4364-4380`; the fallback is FIX399's guard now). `Touch_ToViddef` then gets
+- Overlay: `IN_TouchSync` (`src/client/input/sdl3.c`) handed `Touch_SetLayout` the same integer rectangle, but, until
+  FIX399, the whole window in points (`SDL_GetWindowSize`) if the call failed or the rectangle was empty, which the
+  vendored SDL does not do: with no safe rectangle it answers the whole window in points, to both sides
+  (`third_party/SDL3/src/video/SDL_video.c:4364-4380`). `Touch_SafeRect` (FIX399's guard) now gives `pw / density` by
+  `ph / density` there, and the whole points only with no density or no size in pixels. `Touch_ToViddef` then gets
   that rectangle, the same density and `SDL_GetWindowSizeInPixels`.
 - `rmb_encode.m` (`rmb_target_size`) only reports the frame size the present is given; it adds no input of its own.
 
 ### What changed (slice b)
 
 Chosen: real per-site inputs, not a comment. The table's safe rectangle is now whole points with a `has_safe` flag
-(the old fractional rows, `11.333`, `20.25`, `3.3`, `270.1`, cannot come out of an `SDL_Rect`); the overlay side takes
-the window in points when there is no usable rectangle, the renderer side takes no inset. Two rows without a
-rectangle hold the fallback. The two coincide only where the window in points times the density is the size in
-pixels, which the new rows' sizes satisfy (the header comment of the test says so).
+(the old fractional rows, `11.333`, `20.25`, `3.3`, `270.1`, cannot come out of an `SDL_Rect`); in slice b the overlay
+side took the window in points when there was no usable rectangle (until FIX399; it now calls `Touch_SafeRect`), and
+the renderer side takes no inset. Two rows without a rectangle held the fallback. The two sides coincided only where
+the window in points times the density is the size in pixels, which those rows' sizes satisfied (the test's header
+comment said so, until FIX399).
 
 Block 10.265 builds through `rsap_build` and, unless `CHECK_REF_METAL_MUTANTS=0`, builds the test over two scratch
 `touch.c` and requires each to be refused: `prefix93` (the `Touch_ToViddef` of the commit before FIX293, `fdbe30c66`,
