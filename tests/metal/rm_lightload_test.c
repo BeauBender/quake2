@@ -357,11 +357,12 @@ t_is(const vec3_t c, float r, float g, float b)
 /* ---- the tests ---- */
 
 /*
- * A map without light data loads whatever its offsets say (0 is what the
- * map compiler leaves), and is drawn as gl1 draws it: every luxel 255
- * whatever r_modulate is and whatever dynamic light touches it, and an
- * entity lit by 1. Its mutant: rm_lm_samples without its "no light data"
- * refuses the map, as the loader did before.
+ * A map without light data loads whatever its offsets say, and is drawn as
+ * gl1 draws it at offset 0, which the map compiler leaves, and at -1 (gl1
+ * reads through any other): every luxel 255 whatever r_modulate is and
+ * whatever dynamic light touches it, and an entity lit by 1. Its mutant:
+ * rm_lm_samples without its "no light data" refuses the map, as the loader
+ * did before.
  */
 static void
 test_no_light(void)
