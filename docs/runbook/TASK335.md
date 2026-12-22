@@ -432,7 +432,6 @@ Known: a "yes" is saved when the game next writes `config.cfg`, as any setting. 
 
 ## Slices still to come
 
-- The graphics preset applies as the page is left. It was built and shown with slice E and taken out for its size: the
-  commit before "TASK335: the graphics preset still waits for "apply"" has it, with its tests.
+- The graphics preset applies as the page is left. It was built with slice E and taken out for its size.
 - `doc/040_cvarlist.md`: when a setting applies, for the settings of the other pages, and for field of view, texture
   filter, performance display and frame generation.
