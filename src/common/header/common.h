@@ -373,15 +373,24 @@ void Cbuf_Init(void);
 void Cbuf_AddText(const char *text);
 
 /* as new commands are generated from the console or keybindings, */
-/* the text is added to the end of the command buffer. */
+/* the text is added to the end of the command buffer. Text that does not */
+/* fit is refused as a whole, with a message. */
+
+void Cbuf_AddLine(const char *text);
+
+/* Cbuf_AddText for the text of one line and its line end: both or neither */
+/* go into a full buffer. A caller that has a line in pieces uses this, */
+/* never one call for each piece. */
 
 void Cbuf_InsertText(char *text);
 
 /* when a command wants to issue other commands immediately, the text is */
 /* inserted at the beginning of the buffer, before any remaining unexecuted */
-/* commands. */
+/* commands. If they do not all fit, the text is refused with a message and */
+/* the commands stay. */
 
 void Cbuf_AddServerText(const char *text);
+void Cbuf_AddServerLine(const char *text);
 void Cbuf_DropServerText(void);
 
 /* svc_stufftext text from a server is added at the end like */

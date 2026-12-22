@@ -289,7 +289,7 @@ callers_child(void *arg)
 	const int rooms = need + callers[c].time + 8;
 	static byte inbuf[MAX_MSGLEN];
 	char want[1024];
-	int room, bad = 0;
+	int room, badrun = 0, badsaid = 0;
 
 	t_console_rearm();
 	NET_Config(false);
@@ -334,17 +334,23 @@ callers_child(void *arg)
 
 		Q_strlcat(want, va("%c[%s]", callers[c].source, NEXT), sizeof(want));
 
-		if ((strcmp(ran, want) || refusals != !fits) && !bad++)
+		if (strcmp(ran, want) && !badrun++)
 		{
-			t_fail(__FILE__, __LINE__, "%s, %d bytes free: ran %s, want %s; %d refusals",
-				callers[c].name, room, ran, want, refusals);
+			t_fail(__FILE__, __LINE__, "%s, %d bytes free: ran %s, want %s",
+				callers[c].name, room, ran, want);
+		}
+
+		if (refusals != !fits && !badsaid++)
+		{
+			t_fail(__FILE__, __LINE__, "%s, %d bytes free: %d messages, want %d",
+				callers[c].name, room, refusals, !fits);
 		}
 	}
 
-	if (bad)
+	if (badrun || badsaid)
 	{
-		t_fail(__FILE__, __LINE__, "%s: wrong at %d of %d amounts of room",
-			callers[c].name, bad, rooms);
+		t_fail(__FILE__, __LINE__, "%s: other text ran at %d and the messages are wrong at %d of %d amounts of room",
+			callers[c].name, badrun, badsaid, rooms);
 	}
 }
 
@@ -369,4 +375,155 @@ TEST(cbuf_lines_whole_or_not_at_all)
 	{
 		ln_child(callers_child, &i, callers[i].name);
 	}
+}
+
+/* What puts a text in front of what waits: the text, with its line end. */
+#define PAD "ppppppppppppppppppppppppppppppppppppppppppppppppp"
+#define BODY "t_cl a; t_cl b; //" PAD
+
+static void
+T_ClInsert_f(void)
+{
+	Cbuf_InsertText(BODY "\n");
+}
+
+static const struct
+{
+	const char *name;
+	const char *line; /* the player's line that does it */
+	const char *said; /* what the message names when it does not fit */
+} inserts[] = {
+	{ "alias", "t_cl_al\n", "t_cl_al\n" },
+	{ "vstr", "vstr t_cl_var\n", "vstr t_cl_var\n" },
+	{ "exec", "exec t_cl.cfg\n", "t_cl.cfg (none of its settings were loaded)\n" },
+	{ "insert", "t_cl_ins\n", BODY "\n" },
+};
+
+/* One of them at every amount of room: its text runs in front of what
+   waits, or nothing of it does and the console names it once. What waits
+   runs both times, and the engine goes on. */
+static void
+inserts_child(void *arg)
+{
+	const int c = *(const int *)arg;
+	const int grows = (int)strlen(BODY "\n") - (int)strlen(inserts[c].line);
+	char kept[128];
+	int room;
+
+	t_console_rearm();
+	t_write_file("data/baseq2/t_cl.cfg", BODY, strlen(BODY));
+	Cvar_Set("t_cl_var", BODY);
+	Cmd_AddCommand("t_cl_ins", T_ClInsert_f);
+	Cbuf_AddText("alias t_cl_al \"" BODY "\"\n");
+	Cbuf_Execute();
+	Com_sprintf(kept, sizeof(kept), "%st_cl kept\n", inserts[c].line);
+
+	for (room = 0; room < grows + 8; room++)
+	{
+		const qboolean fits = room >= grows;
+
+		ln_setup();
+		ln_fill(room + (int)strlen(kept));
+		Cbuf_InsertText(kept);
+		T_EQ_INT(cmd_text.maxsize - cmd_text.cursize, room);
+		t_console_reset();
+		ran[0] = '\0';
+		ln_run();
+		T_EQ_STR(ran, fits ? "P[t_cl a]P[t_cl b]P[t_cl kept]S[t_cl first]S[t_cl last]" :
+			"P[t_cl kept]S[t_cl first]S[t_cl last]");
+		T_EQ_INT(ln_refusals(), !fits);
+
+		if (!fits)
+		{
+			T_CONSOLE_HAS(va(MSG_FULL "%s", inserts[c].said));
+		}
+	}
+}
+
+TEST(cbuf_insert_that_does_not_fit_keeps_what_waits)
+{
+	int i;
+
+	for (i = 0; i < (int)(sizeof(inserts) / sizeof(inserts[0])); i++)
+	{
+		ln_child(inserts_child, &i, inserts[i].name);
+	}
+}
+
+/* The largest file that exec takes: with its line end it fills an empty
+   buffer. One byte more is refused by name, and the next line runs. */
+static void
+exec_child(void *arg)
+{
+	static char file[40000];
+	int over;
+
+	t_console_rearm();
+	memset(file, 'x', sizeof(file));
+	memcpy(file, "t_cl a\n//", 9);
+
+	for (over = 0; over < 2; over++)
+	{
+		ln_setup();
+		t_write_file("data/baseq2/t_cl.cfg", file, cmd_text.maxsize - 1 + over);
+		t_console_reset();
+		ran[0] = '\0';
+		Cbuf_AddText("exec t_cl.cfg\n");
+		ln_run();
+		by_console("t_cl b");
+		ln_run();
+		T_EQ_STR(ran, over ? "P[t_cl b]" : "P[t_cl a]P[t_cl b]");
+		T_EQ_INT(ln_refusals(), over);
+	}
+
+	T_CONSOLE_HAS(MSG_FULL "t_cl.cfg (none of its settings were loaded)\n");
+}
+
+TEST(cbuf_exec_of_a_file_as_large_as_the_buffer)
+{
+	ln_child(exec_child, NULL, "exec");
+}
+
+/* What a level change puts aside comes back in front of what was queued
+   since. A full buffer comes back whole. When both do not fit, what was
+   queued since stays and the console says once that the rest did not run. */
+static void
+defer_child(void *arg)
+{
+	int over;
+
+	t_console_rearm();
+	ln_setup();
+	ln_fill(0);
+	t_console_reset();
+	ran[0] = '\0';
+	Cbuf_CopyToDefer();
+	Cbuf_InsertFromDefer();
+	T_EQ_INT(cmd_text.cursize, cmd_text.maxsize);
+	ln_run();
+	T_EQ_STR(ran, "S[t_cl first]S[t_cl last]");
+	T_EQ_INT(ln_refusals(), 0);
+
+	for (over = -8; over < 8; over++)
+	{
+		ln_setup();
+		Cbuf_AddText("t_cl old\n");
+		ln_fill((int)strlen("t_cl new\n") - over);
+		Cbuf_CopyToDefer();
+		Cbuf_AddText("t_cl new\n");
+		t_console_reset();
+		ran[0] = '\0';
+		Cbuf_InsertFromDefer();
+		ln_run();
+		T_EQ_STR(ran, over > 0 ? "P[t_cl new]" :
+			"S[t_cl first]P[t_cl old]S[t_cl last]P[t_cl new]");
+		T_EQ_INT(ln_refusals(), over > 0);
+	}
+
+	T_CONSOLE_HAS(MSG_FULL "the commands that waited for the level change\n");
+}
+
+TEST(cbuf_defer_in_a_full_buffer)
+{
+	ln_child(defer_child, NULL, "defer");
 }
