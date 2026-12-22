@@ -76,8 +76,8 @@ jobs:
     # to the pull request cancels the wait with the rest of the run.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest # builds nothing (record 0008)
-    # above GATE_WAIT_MINUTES; a job may take 360
-    timeout-minutes: 200
+    # above GATE_WAIT_MINUTES, so that the script ends the wait, not GitHub
+    timeout-minutes: 70
     permissions:
       # actions/checkout; the gated refs are read without a token.
       contents: read
@@ -95,8 +95,10 @@ jobs:
       env:
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-        # A lane that gets no gated ref has its full suite after this.
-        GATE_WAIT_MINUTES: 180
+        # A lane that gets no gated ref has its full suite after this. The
+        # gate takes about 48 minutes on a quiet host. tests/check-ci-map.sh
+        # holds the upper bound.
+        GATE_WAIT_MINUTES: 60
       run: sh .github/scripts/wait-gated.sh
   build_macos_aarch64:
     # The quick verdict (about two minutes): on a pull request it does not

@@ -36,7 +36,8 @@
 #     runs on ubuntu-latest, and its one step select runs
 #     .github/scripts/harness-select.sh, whose cases are in (d). TASK355:
 #     same_tree runs on a push alone and gated on a pull request alone,
-#     each with the script tests/check-full-suite.sh checks; the build job
+#     each with the script tests/check-full-suite.sh checks, and gated
+#     waits at most 60 minutes, less than its timeout; the build job
 #     needs same_tree, the invariants jobs gated too, each macOS job with
 #     the if: below; full_suite_passed has the needs: and the if: below;
 #     codeql.yml runs on a schedule alone. macos.yml and
@@ -611,7 +612,10 @@ err(mac + ": a job runs on macOS with no if: held here: " + macs.join(", ")) unl
 end
 gj = map(jobs["gated"])
 gw = (gj["steps"].is_a?(Array) ? gj["steps"] : []).map { |x| map(map(x)["env"])["GATE_WAIT_MINUTES"] }.compact
-err(mac + ": gated: GATE_WAIT_MINUTES is not under timeout-minutes") unless gw.length == 1 && gw[0].is_a?(Integer) && gw[0] < gj["timeout-minutes"].to_i
+# a lane whose queue pushes no gated ref loses this much on every push
+WAIT_MAX = 60
+err(mac + ": gated: GATE_WAIT_MINUTES is not a number of at most " + WAIT_MAX.to_s) unless gw.length == 1 && gw[0].is_a?(Integer) && gw[0] <= WAIT_MAX
+err(mac + ": gated: GATE_WAIT_MINUTES is not under timeout-minutes") unless gw[0].to_i < gj["timeout-minutes"].to_i
 pj = map(jobs["full_suite_passed"])
 pp = mac + ": full_suite_passed: "
 PIF = "${{ !cancelled() && github.event_name == \x27pull_request\x27 && needs.gated.outputs.head_tree == \x27true\x27 && needs.build_macos_aarch64.result == \x27success\x27 && needs.invariants_macos.result == \x27success\x27 && (needs.invariants_macos_harness.result == \x27success\x27 || (needs.invariants_macos_harness.result == \x27skipped\x27 && needs.harness_select.result == \x27success\x27 && needs.harness_select.outputs.run == \x27false\x27)) }}"
@@ -1950,8 +1954,8 @@ refused harness-name static "it is not named"
 mut .github/workflows/macos.yml '    runs-on: ubuntu-latest' '    runs-on: macos-latest'
 refused select-runner static "harness_select: it does not run on ubuntu-latest"
 # TASK355: a pull request whose suite does not wait, a build job that does,
-# a lookup and a wait on another event, a wait the job cuts short, a passed
-# job that a failed or a skipped suite or another tree reaches, CodeQL on a
+# a lookup and a wait on another event, a wait the job cuts short, a longer
+# wait, a passed job that a failed or a skipped suite or another tree reaches, CodeQL on a
 # push again
 mut .github/workflows/macos.yml '    needs: [same_tree, gated]' '    needs: same_tree'
 refused suite-not-gated static 'invariants_macos: it does not need'
@@ -1961,8 +1965,10 @@ mut .github/workflows/macos.yml "    if: github.event_name == 'push'" "    if: g
 refused lookup-on-pull static "same_tree: its if: is not the event push"
 mut .github/workflows/macos.yml '        if bash .github/scripts/ci-same-tree.sh "$GITHUB_SHA" --workflow macos.yml --job full_suite_passed --branch main; then' '        if bash .github/scripts/ci-same-tree.sh "$GITHUB_SHA" --workflow macos.yml --job gated --branch main; then'
 refused lookup-job static "same_tree: not one step look"
-mut .github/workflows/macos.yml '    timeout-minutes: 200' '    timeout-minutes: 180'
+mut .github/workflows/macos.yml '    timeout-minutes: 70' '    timeout-minutes: 60'
 refused wait-cut static "GATE_WAIT_MINUTES is not under timeout-minutes"
+mut .github/workflows/macos.yml '        GATE_WAIT_MINUTES: 60' '        GATE_WAIT_MINUTES: 61'
+refused wait-raised static "GATE_WAIT_MINUTES is not a number of at most 60"
 mut .github/workflows/macos.yml "      needs.gated.outputs.head_tree == 'true' &&" ''
 refused passed-other-tree static "full_suite_passed: the if: is not"
 mut .github/workflows/macos.yml "      needs.invariants_macos.result == 'success' &&" ''

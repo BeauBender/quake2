@@ -22,20 +22,30 @@ runner.
 2. **The rest of the suite waits for the merge gate.** The `invariants_macos`
    jobs need the job `gated`, which ends when a ref under
    `refs/maxine-agents/gated/` names the pull request's head. The merge queue
-   pushes that ref when its gate has passed the head (its setting
-   `merge.gatedRef`). `gated` reads the refs every minute, since a ref pushed
-   to a head that is already there starts no run.
-3. **The wait always ends in a full suite.** After 180 minutes, for a pull
-   request from a fork, and when the refs cannot be read, `gated` ends and
-   the suite runs. So a lane merged by a queue that pushes no ref gets its
-   suite later, not never. To start it at once, push the ref by hand after the
-   gate: `git push origin <head sha>:refs/maxine-agents/gated/<card id>`.
+   pushes that ref when its gate has passed the head, because
+   `merge.gatedRef` is `true` in `.claude/dev-loop.json`. `gated` reads the
+   refs every minute, since a ref pushed to a head that is already there
+   starts no run.
+3. **The wait always ends in a full suite, after at most 60 minutes.** Then,
+   for a pull request from a fork, and when the refs cannot be read, `gated`
+   ends and the suite runs. The gate takes about 48 minutes on a quiet host.
+   A lane whose gate takes longer has its suite start before the gate ends,
+   as every lane had before this record. A lane merged by a queue that pushes
+   no ref (an older version of the queue) gets its suite an hour late, not
+   never. To start it at once, push the ref by hand after the gate:
+   `git push origin <head sha>:refs/maxine-agents/gated/<card id>`.
 4. **A push to `main` does not repeat it.** The job `same_tree` (Linux) looks
    for a successful pull request run on the pushed tree whose job
    `full_suite_passed` succeeded. If there is one, the macOS jobs are skipped.
    Anything else, an error included, runs them all.
 5. **CodeQL runs nightly only,** both analyses, on `main`'s tip. The nightly
    run of `macos.yml` stays the one that runs every check and every mutant.
+
+The queue reads `merge.gatedRef` from the configuration committed on `main`,
+never from a lane, and once for each lane, after it has fetched `main` and
+before it pushes. So the setting works from the first lane that the queue takes
+up after the merge of TASK355. The merge of TASK355 itself still reads a `main`
+without it: that head gets its ref by hand, or its suite after the wait.
 
 A pull request's jobs test GitHub's merge commit, not the head. So
 `full_suite_passed` runs only when that commit has the head's own tree, which
@@ -64,9 +74,13 @@ job there; on `main` no context is required.
   is caught by the nightly run, within 24 hours, where the push to `main`
   caught it in about 40 minutes. The release rule keeps a tree that the
   nightly run has not verified from being released.
-- The full suite starts after the merge gate instead of beside it, so a lane
-  waits for both in turn.
-- A waiting pull request holds one Linux runner, for at most 180 minutes.
+- The full suite starts after the merge gate, or after 60 minutes, instead of
+  beside the gate, so a lane waits longer from its last push to its merge.
+- A lane whose queue pushes no ref loses up to 60 minutes on each push that is
+  to be merged, although its gate has passed.
+- A head that is pushed again after more than 60 minutes without a passed gate
+  has started a full suite that is then cancelled.
+- A waiting pull request holds one Linux runner, for at most 60 minutes.
 - The skip on `main` trusts everyone with push rights: someone who can write
   to the repository could make a run look like the merged pull request's own.
 - Between the end of `gated` and the creation of the jobs that need it, no
