@@ -192,7 +192,7 @@ reads in a buffer of the lump and `MOD_LIGHT_ROOM` bytes. The three renderers ga
   such as 0.75.
 - No extent differed by more than 32 units. The most read past the lump was 696 bytes, all of them 0, and
   nothing was read past the room.
-- 4,000,000 more faces had random extents up to the largest short, sky or not, with offsets and lumps mostly
+- 3,537,240 more faces had random extents up to the largest short, sky or not, with offsets and lumps mostly
   within 3 bytes of the smallest run: each verdict was that of the rule above, and the most read past the
   lump was 98,256 bytes, the whole room.
 - It is a model of the tools' formula. No light tool was run.
