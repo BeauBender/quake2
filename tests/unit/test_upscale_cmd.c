@@ -123,11 +123,14 @@ CL_UpscaleMetalFXEnd(void)
 {
 }
 
+/* what VideoToolbox says: all zero, not built */
+static upscale_vt_facts_t upc_vt;
+
 void
 CL_UpscaleVTFacts(int factor, upscale_vt_facts_t *facts)
 {
 	(void)factor;
-	memset(facts, 0, sizeof(*facts));
+	*facts = upc_vt;
 }
 
 int
@@ -568,23 +571,73 @@ TEST(upscale_cmd_refused_quits)
 	upc_done();
 }
 
-/* refused while a run is under way, with quit: quit is queued, and
-   running it (CL_Shutdown) ends the run under way as stopped by quit */
-TEST(upscale_cmd_refused_under_way_quits)
+/* the line refused with text: what it queued is quit, once, or nothing */
+static void
+upc_refused(char *line, const char *text, int quits)
 {
-	upc_two("upcbusyq");
 	SZ_Clear(&cmd_text);
+	upc_cmd(line);
+	T_CONSOLE_HAS(text);
+	T_EQ_INT(cmd_text.cursize, quits ? 5 : 0);
+
+	if (quits && (cmd_text.cursize == 5))
+	{
+		T_EQ_MEM(cmd_text.data, "quit\n", 5);
+	}
+
+	SZ_Clear(&cmd_text);
+}
+
+/* the other refusals quit as well: a git work tree, a demo (one begun
+   during a run too, which the next step ends) and vt without its model */
+TEST(upscale_cmd_each_other_refusal_quits)
+{
+	upc_two("upcotherq");
+	t_write_file("upcotherq/.git", "", 0);
+	upc_refused("upscale_textures 2 quit", "refusing to write: ", 1);
+	unlink(va("%s/.git", FS_Gamedir()));
+
+#if defined(__APPLE__) && TARGET_OS_OSX
+	upc_vt.built = upc_vt.os = upc_vt.supported = 1;
+	upc_vt.factor = upc_vt.config = 1;
+	upc_vt.model = UPSCALE_VT_MODEL_DOWNLOAD;
+	upc_refused("upscale_textures 2 vt quit", "; nothing written\n", 1);
+	memset(&upc_vt, 0, sizeof(upc_vt));
+#endif
+
+	cl.attractloop = true;
+	upc_refused("upscale_textures 2 quit", UPSCALE_SERVER_REFUSAL, 1);
+	cl.attractloop = false;
+	upc_cmd("upscale_textures 2");
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
+	cl.attractloop = true;
+	upc_refused("upscale_textures 2 quit", UPSCALE_SERVER_REFUSAL, 1);
+	upc_done();
+}
+
+/* refused while a run is under way (AR-13): no quit is queued, and the
+   run goes on to its end with the quit it was itself started with */
+TEST(upscale_cmd_refused_under_way_goes_on)
+{
+	upc_two("upcbusy");
 	upc_cmd("upscale_textures 2");
 	CL_UpscaleTick();
-	upc_cmd("upscale_textures 2 quit");
-	T_CONSOLE_HAS("upscale_textures: a run is under way (1 of 2); upscale_cancel ends it\n");
+	upc_refused("upscale_textures 2 quit", "upscale_textures: a run is under way (1 of 2); upscale_cancel ends it\n", 0);
 	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
-	T_EQ_INT(cmd_text.cursize, 5);
-	T_EQ_MEM(cmd_text.data, "quit\n", 5);
-	SZ_Clear(&cmd_text);
-	CL_UpscaleShutdown(UPSCALE_END_QUIT);
-	T_CONSOLE_HAS("upscale_textures: stopped by quit after 1 of 2;");
+	upc_steps();
+	T_CONSOLE_HAS("upscale_textures: 2 written");
 	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+
+	upc_two("upcbusyq");
+	upc_cmd("upscale_textures 2 quit");
+	CL_UpscaleTick();
+	upc_refused("upscale_textures 2 quit", "a run is under way (1 of 2)", 0);
+	upc_refused("upscale_textures 2", "a run is under way (1 of 2)", 0);
+	upc_steps();
+	T_CONSOLE_HAS("upscale_textures: 2 written");
+	T_EQ_INT(cmd_text.cursize, 5);
+	SZ_Clear(&cmd_text);
 	upc_done();
 }
 
