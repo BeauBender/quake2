@@ -384,11 +384,12 @@ FS_CreatePathTryKept(const char *path, size_t *there)
  * yet may not have a '.' in its name: it could stand where the engine looks
  * for a file, the game library for one. Every directory is looked at before
  * any is made, so a refusal, a message that names the directory, makes
- * nothing. The write directory's own path is not looked at; a path that is
- * not below it is false.
+ * nothing. A "." alone names no new directory. The write directory's own path
+ * is not looked at; a path that is not below it is false. A download, whose
+ * name is the server's, asks with there (see FS_CreatePathTryKept).
  */
 qboolean
-FS_CreatePathTryNamed(const char *path)
+FS_CreatePathTryNamed(const char *path, size_t *there)
 {
 	char dir[MAX_OSPATH];
 	char *name; /* The component looked at. */
@@ -408,7 +409,7 @@ FS_CreatePathTryNamed(const char *path)
 	{
 		*cur = '\0';
 
-		if (strchr(name, '.') && !Sys_IsDir(dir))
+		if (strchr(name, '.') && strcmp(name, ".") && !Sys_IsDir(dir))
 		{
 			Com_Printf("Refused: there is no directory %s, and a new one may not have a '.' in its name.\n",
 				dir);
@@ -418,7 +419,7 @@ FS_CreatePathTryNamed(const char *path)
 		*cur = '/';
 	}
 
-	return FS_CreatePathTry(path);
+	return FS_CreatePathTryKept(path, there);
 }
 
 /*
