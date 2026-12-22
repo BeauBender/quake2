@@ -1172,7 +1172,7 @@ VidRules_PresentationIndex(float value)
 }
 
 vidrule_t
-VidRules_PresentationMode(int mode, const char *renderer, int available)
+VidRules_PresentationMode(int mode, const char *renderer, int available, int modemask)
 {
 	if (mode < -1 || mode >= VIDPRES_COUNT)
 	{
@@ -1209,7 +1209,7 @@ const char *
 VidRules_RTStatus(const char *renderer, int available, float presentation)
 {
 	if (VidRules_PresentationIndex(presentation) == VIDPRES_ENHANCED &&
-		VidRules_PresentationMode(VIDPRES_ENHANCED, renderer, available).enabled)
+		VidRules_PresentationMode(VIDPRES_ENHANCED, renderer, available, 0).enabled)
 	{
 		return "Enhanced overrides the switches; your own values shown";
 	}

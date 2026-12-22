@@ -1108,45 +1108,45 @@ TEST(vidrules_presentation_modes)
 	for (int avail = 0; avail < 2; avail++)
 	{
 		/* stock always; the item itself on Metal */
-		T_CHECK(VidRules_PresentationMode(VIDPRES_STOCK, "metal", avail).enabled);
-		T_CHECK(VidRules_PresentationMode(-1, "metal", avail).enabled);
+		T_CHECK(VidRules_PresentationMode(VIDPRES_STOCK, "metal", avail, VIDMFX_ALL).enabled);
+		T_CHECK(VidRules_PresentationMode(-1, "metal", avail, VIDMFX_ALL).enabled);
 		/* the later slices' modes wait for the owner's review, whatever the device */
-		T_CHECK(!VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail).enabled);
-		T_EQ_STR(VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail).text, "awaiting review");
-		T_CHECK(!VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", avail).enabled);
+		T_CHECK(!VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail, VIDMFX_ALL).enabled);
+		T_EQ_STR(VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail, VIDMFX_ALL).text, "awaiting review");
+		T_CHECK(!VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", avail, VIDMFX_ALL).enabled);
 
 		/* off Metal every mode but stock, and the item, are greyed with the one reason */
 		for (int r = 1; r < NREFS; r++)
 		{
-			T_CHECK(!VidRules_PresentationMode(-1, refs[r], avail).enabled);
-			T_EQ_STR(VidRules_PresentationMode(-1, refs[r], avail).text, "ref_metal only");
+			T_CHECK(!VidRules_PresentationMode(-1, refs[r], avail, VIDMFX_ALL).enabled);
+			T_EQ_STR(VidRules_PresentationMode(-1, refs[r], avail, VIDMFX_ALL).text, "ref_metal only");
 			for (int m = 0; m < VIDPRES_COUNT; m++)
 			{
-				T_CHECK(!VidRules_PresentationMode(m, refs[r], avail).enabled);
-				T_EQ_STR(VidRules_PresentationMode(m, refs[r], avail).text, "ref_metal only");
+				T_CHECK(!VidRules_PresentationMode(m, refs[r], avail, VIDMFX_ALL).enabled);
+				T_EQ_STR(VidRules_PresentationMode(m, refs[r], avail, VIDMFX_ALL).text, "ref_metal only");
 			}
 		}
 	}
 
 	/* enhanced traces rays: live where the device does, greyed where it does not */
-	T_CHECK(VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 1).enabled);
-	T_CHECK(!VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 0).enabled);
-	T_EQ_STR(VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 0).text, "needs ray tracing");
-	T_EQ_STR(VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 0).text, "needs ray tracing");
-	T_EQ_STR(VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 1).text, "awaiting review");
+	T_CHECK(VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 1, VIDMFX_ALL).enabled);
+	T_CHECK(!VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 0, VIDMFX_ALL).enabled);
+	T_EQ_STR(VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 0, VIDMFX_ALL).text, "needs ray tracing");
+	T_EQ_STR(VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 0, VIDMFX_ALL).text, "needs ray tracing");
+	T_EQ_STR(VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 1, VIDMFX_ALL).text, "awaiting review");
 
 	/* every greyed rule has a reason, and an unknown mode is greyed */
 	for (int m = -1; m <= VIDPRES_COUNT; m++)
 	{
 		for (int r = 0; r < NREFS; r++)
 		{
-			vidrule_t v = VidRules_PresentationMode(m, refs[r], 1);
+			vidrule_t v = VidRules_PresentationMode(m, refs[r], 1, VIDMFX_ALL);
 
 			T_CHECK(v.enabled || (v.text && v.text[0]));
 		}
 	}
-	T_CHECK(!VidRules_PresentationMode(VIDPRES_COUNT, "metal", 1).enabled);
-	T_CHECK(!VidRules_PresentationMode(-2, "metal", 1).enabled);
+	T_CHECK(!VidRules_PresentationMode(VIDPRES_COUNT, "metal", 1, VIDMFX_ALL).enabled);
+	T_CHECK(!VidRules_PresentationMode(-2, "metal", 1, VIDMFX_ALL).enabled);
 
 	T_EQ_INT(VidRules_PresentationIndex(0), 0);
 	T_EQ_INT(VidRules_PresentationIndex(1), 1);

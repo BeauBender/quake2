@@ -225,7 +225,7 @@ int VidRules_PresentationIndex(float value);
  * and Ray traced "needs ray tracing" where the device has none
  * (available, r_rt_available 0). An unknown mode is greyed.
  */
-vidrule_t VidRules_PresentationMode(int mode, const char *renderer, int available);
+vidrule_t VidRules_PresentationMode(int mode, const char *renderer, int available, int modemask);
 
 /*
  * The ray-tracing screen's switches under the presentation in use (the

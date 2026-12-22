@@ -1194,7 +1194,7 @@ TuneChanged(void *self)
 		TuneMenu_Values();
 	}
 	else if (c->restart && !VidRules_PresentationMode(l->curvalue, s_built_renderer,
-				Cvar_VariableValue("r_rt_available") != 0).enabled)
+				Cvar_VariableValue("r_rt_available") != 0, MetalModeMask()).enabled)
 	{
 		/* a mode that does not apply is shown, never chosen */
 		l->curvalue = VidRules_PresentationIndex(Cvar_VariableValue(c->cvar));
@@ -1459,7 +1459,7 @@ OptMenu_Rules(void)
 	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
 	const vidrule_t hdr = HdrRule(VIDHDR_ITEM_ON, s_built_renderer, s_opt_hdr_why, sizeof(s_opt_hdr_why));
 	const vidrule_t pres = VidRules_PresentationMode(
-		VidRules_PresentationIndex(Cvar_VariableValue("r_presentation")), s_built_renderer, avail);
+		VidRules_PresentationIndex(Cvar_VariableValue("r_presentation")), s_built_renderer, avail, MetalModeMask());
 	const char *nameerr = VidRules_PresetNameError(s_opt_name.buffer);
 	float ms;
 	vidopt_in_t in;
@@ -2081,12 +2081,12 @@ static void
 PresentationRule(void)
 {
 	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
-	const vidrule_t item = VidRules_PresentationMode(-1, s_built_renderer, avail);
+	const vidrule_t item = VidRules_PresentationMode(-1, s_built_renderer, avail, MetalModeMask());
 
 	RTSetRule(&s_pres_list.generic, item);
 	if (item.enabled)
 	{
-		s_pres_list.generic.statusbar = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail).text;
+		s_pres_list.generic.statusbar = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail, MetalModeMask()).text;
 	}
 }
 
@@ -2106,7 +2106,7 @@ PresentationInit(int y)
 
 	for (int m = 0; m < VIDPRES_COUNT; m++)
 	{
-		const vidrule_t r = VidRules_PresentationMode(m, s_built_renderer, avail);
+		const vidrule_t r = VidRules_PresentationMode(m, s_built_renderer, avail, MetalModeMask());
 
 		/* every mode shown; one that does not apply carries its reason */
 		if (r.enabled || VidRules_Renderer(s_built_renderer) != VIDREF_METAL)
@@ -2189,7 +2189,7 @@ PresentationApply(void)
 	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
 
 	if ((s_pres_list.generic.flags & QMF_GRAYED) ||
-		!VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail).enabled ||
+		!VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail, MetalModeMask()).enabled ||
 		VidRules_PresentationIndex(Cvar_VariableValue(p->cvar)) == s_pres_list.curvalue)
 	{
 		return false;
