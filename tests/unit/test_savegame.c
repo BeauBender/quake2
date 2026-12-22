@@ -83,6 +83,7 @@ t450_exec(const char *cmd)
 	t_rearm_abortframe();
 }
 
+/* A player connects and enters the level. */
 static void
 t450_join(void)
 {
@@ -406,7 +407,7 @@ TEST(savegame_changed_value_refused)
 	CLIENT("coop selected_item", resp.coop_respawn.selected_item, item + 1, "selected item");
 	CLIENT("coop selected_item", resp.coop_respawn.selected_item, -2, "selected item");
 
-	/* a save may have the first five; the reader sets the last three again */
+	/* these load and are played; the reader sets the last three again */
 	CLIENT("pers.weapon", pers.weapon, -1, NULL);
 	CLIENT("not a weapon", pers.weapon, item, NULL);
 	CLIENT("coop weapon", resp.coop_respawn.weapon, -1, NULL);
