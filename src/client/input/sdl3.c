@@ -1063,23 +1063,27 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 {
 	SDL_Rect r;
 	touch_rect_t safe;
+	int pw = 0, ph = 0;
 
 	if (!win || !SDL_GetWindowSize(win, w, h) || *w <= 0 || *h <= 0)
 	{
 		return false;
 	}
 
-	if (!rm_safe_window(win, &r) || r.w <= 0 || r.h <= 0)
+	/* the vendored SDL fails only for a bad window or no video, and answers the
+	 * whole window when it has no safe rectangle (SDL_video.c:4364-4380), so
+	 * Touch_SafeRect's own fallback is a guard (FIX399) */
+	if (!rm_safe_window(win, &r))
 	{
-		r.x = r.y = 0;
-		r.w = *w;
-		r.h = *h;
+		SDL_zero(r);
 	}
 
 	safe.x = r.x;
 	safe.y = r.y;
 	safe.w = r.w;
 	safe.h = r.h;
+	SDL_GetWindowSizeInPixels(win, &pw, &ph);
+	safe = Touch_SafeRect(safe, SDL_GetWindowPixelDensity(win), pw, ph, *w, *h);
 	Touch_SetLayout(&touch, safe, in_touch_scale->value, in_touch_swap->value != 0);
 	Touch_SetMode(&touch, cls.key_dest != key_game);
 	Touch_SetPage(&touch, M_PageNumber());
@@ -1254,24 +1258,12 @@ IN_MenuPointer(const SDL_MouseButtonEvent *b)
 #endif
 }
 
-/*
- * What the overlay draws now (TASK151): the list, each rectangle already
- * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
- * with the safe rectangle's origin where ref_metal presents viddef), so
- * the pixels a point is are given back as 1. None unless the touch
- * controls are attached and shown (IN_TouchShown).
- */
-int
-IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
+/* the window the controls lie on: the one with the focus, else the first one */
+static SDL_Window *
+IN_TouchWindow(void)
 {
 	SDL_Window *win = SDL_GetKeyboardFocus();
-	int w, h, pw, ph, i, n, count = 0;
-	float density;
-
-	if (!touch_joy || !viddef.width)
-	{
-		return 0;
-	}
+	int count = 0;
 
 	if (!win)
 	{
@@ -1280,6 +1272,44 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 		win = (all && count > 0) ? all[0] : NULL;
 		SDL_free(all);
 	}
+
+	return win;
+}
+
+/* The safe rectangle of the layout, for the menu (input.h), whose M_PageNumber IN_TouchSync asks: not read again there. */
+touch_rect_t
+IN_TouchSafe(qboolean now)
+{
+	int w, h;
+
+	if (now && touch_joy)
+	{
+		IN_TouchSync(IN_TouchWindow(), &w, &h);
+	}
+
+	return touch.layout.safe;
+}
+
+/*
+ * What the overlay draws now (TASK151): the list, each rectangle already
+ * in viddef pixels, over the zone a finger hits (FIX210, FIX293: Touch_ToViddef,
+ * 1:1 on the safe rectangle's bottom-left corner, as ref_metal presents), so
+ * the pixels a point is are given back as 1. None unless the touch
+ * controls are attached and shown (IN_TouchShown).
+ */
+int
+IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
+{
+	SDL_Window *win;
+	int w, h, pw, ph, i, n;
+	float density;
+
+	if (!touch_joy || !viddef.width)
+	{
+		return 0;
+	}
+
+	win = IN_TouchWindow();
 
 	if (!IN_TouchSync(win, &w, &h) || !SDL_GetWindowSizeInPixels(win, &pw, &ph))
 	{

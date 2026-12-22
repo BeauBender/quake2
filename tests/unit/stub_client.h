@@ -26,6 +26,7 @@ typedef struct
 	int chars;        /* Draw_CharScaled calls */
 	int pics;         /* Draw_PicScaled calls */
 	int strings;      /* DrawStringScaled calls */
+	float col_scale;  /* the scale of the last Draw_PicScaledCol */
 	int begins;       /* R_BeginFrame calls */
 	int ends;         /* R_EndFrame calls */
 	int ents;         /* V_AddEntity calls */
@@ -84,11 +85,21 @@ void stub_client_cvars(void);
    For a forked child: the suite's own commands stay as they are. */
 void stub_client_cmds(void);
 
+/* 1, in a forked child: CL_Frame and CL_Shutdown run (test_upscale_cmd.c), the
+   stubs in stub_client_cmds.c that they call do nothing, and CL_Disconnect and
+   a change of game write the real config.cfg (test_optimize.c). */
+extern int stub_whole_client;
+
 /* Adds the real setenv command if it is not there (stub_client_cmds.c). */
 void stub_client_setenv(void);
 
 /* Adds the real precache command (stub_client_cmds.c); the test removes it. */
 void stub_client_precache(void);
+
+/* What CL_ClearState calls: NULL, nothing, but in a test that sets it to
+   the real one, which stub_client_clear_state calls (stub_client_cmds.c). */
+extern void (*stub_clear_state)(void);
+void stub_client_clear_state(void);
 
 /* A client connected to a remote server, for a file that cannot include
    client.h (server.h has its own client_state_t): an IP address with no

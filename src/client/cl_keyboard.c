@@ -941,33 +941,17 @@ Key_Bind_f(void)
 }
 
 /*
- * iOS only (TASK150): a fresh start, with no config.cfg yet, binds the
- * gamepad keys that have no binding (the touch controls and a physical
- * controller both act through them). A binding that is there, from
- * the game's configuration files or the user's, is never replaced, and
- * a start with a config.cfg binds nothing: what was unbound stays so.
- * It runs once per start, not again when a game directory change runs
- * the configs again. Elsewhere this does nothing.
+ * Called after each run of the configuration files. On iOS, tvOS and
+ * visionOS the first call of a start may bind the gamepad keys
+ * (Key_PadDefaultsFirstStart, keybind.c). Elsewhere this does nothing.
  */
 void
 Key_DefaultPadBinds(void)
 {
 #if defined(__APPLE__) && TARGET_OS_IPHONE
-	const int *keys;
-	int nkeys, have_config;
 	static qboolean done;
 
-	/* once per start: a game directory change runs the configs again, the keys are left as they are */
-	if (done)
-	{
-		return;
-	}
-
-	done = true;
-	have_config = FS_LoadFile("config.cfg", NULL) >= 0;
-
-	nkeys = PadMap_TouchKeys(&keys);
-	Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);
+	Key_PadDefaultsFirstStart(&done);
 #endif
 }
 
@@ -1340,12 +1324,12 @@ Key_Event(int key, qboolean down, qboolean special)
 
 		if (!fullscreen->value)
 		{
-			Cvar_Set("vid_fullscreen", "1");
+			Cvar_SetByPlayer("vid_fullscreen", "1");
 			Cbuf_AddText("vid_restart\n");
 		}
 		else
 		{
-			Cvar_Set("vid_fullscreen", "0");
+			Cvar_SetByPlayer("vid_fullscreen", "0");
 			Cbuf_AddText("vid_restart\n");
 		}
 

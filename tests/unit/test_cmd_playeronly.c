@@ -24,6 +24,8 @@
 #include "../../src/client/header/client.h"
 #include "../../src/client/header/upscale.h"
 #include "../../src/client/header/md5import.h"
+#include "../../src/client/menu/header/vidrules.h"
+#include "../../src/client/menu/header/optsearch.h"
 /* both headers name a client_state_t, of which this file uses client.h's */
 #define client_state_t sv_client_state_t
 #include "../../src/server/header/server.h"
@@ -232,20 +234,24 @@ TEST(cmd_playeronly_refused_add_still_marks)
  * src/, is refused from server text with the line it printed before the
  * registry (docs/runbook/TASK284.md), and a sample of other commands
  * still runs from server text. import_md5 is the real command, as
- * CL_InitLocal registers it; upscale_textures and in_probe are stand-ins
- * registered with the same calls and lines as src/ (input/sdl3.c is not
- * in the suite; the real upscale_textures, from cl_upscale_cmd.c, is
+ * CL_InitLocal registers it; upscale_textures, ios_orientation and in_probe
+ * are stand-ins registered with the same calls and lines as src/
+ * (input/sdl3.c and vid/vid.c are not in the suite; the real upscale_textures, from cl_upscale_cmd.c, is
  * refused from a server's line in test_upscale_cmd.c).
  */
 
 /* the lines traced before the change, as the commands printed them;
    vid_preset_saved (TASK354), s_sdldriver (FIX408) and gl3_libgl, logfile
-   and log_stats (FIX435) are later and print the same cvar line */
+   and log_stats (FIX435) are later and print the same cvar line;
+   ios_orientation (FIX207) and optimize (FIX436) are later too, and
+   test_optimize.c runs the real optimize */
 static const struct
 {
 	const char *kind, *name, *arg1, *line;
 } po_before[] = {
 	{ "command", "import_md5", NULL, "import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
+	{ "command", "ios_orientation", NULL, "ios_orientation: refused from a server's or a demo's text\n" },
+	{ "command", "optimize", NULL, OPTIMIZE_SERVER_REFUSAL },
 	{ "command", "setenv", NULL, CL_SETENV_SERVER_REFUSAL },
 	{ "command", "upscale_textures", NULL, "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
 	{ "subcommand", "in_probe", "script", "in_probe: a server may not start a script\n" },
@@ -291,6 +297,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 	FILE *f;
 	char buf[256], kind[64], name[64], arg1[64], line[160];
 	int i, n, entries, seen[PO_BEFORE_N];
+	qboolean stand_opt;
 
 	po_setup();
 	memset(seen, 0, sizeof(seen));
@@ -306,11 +313,21 @@ TEST(cmd_playeronly_baseline_equals_before)
 	}
 
 	Cmd_AddPlayerCommand("upscale_textures", T_Stand_f, UPSCALE_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("ios_orientation", T_Stand_f,
+		"ios_orientation: refused from a server's or a demo's text\n");
 
 	/* the real setenv, when test_cl_setenv.c ran first */
 	if (!Cmd_Exists("setenv"))
 	{
 		Cmd_AddPlayerCommand("setenv", T_Stand_f, CL_SETENV_SERVER_REFUSAL);
+	}
+
+	/* the real optimize, when test_optimize.c ran first */
+	stand_opt = !Cmd_Exists("optimize");
+
+	if (stand_opt)
+	{
+		Cmd_AddPlayerCommand("optimize", T_Stand_f, OPTIMIZE_SERVER_REFUSAL);
 	}
 
 	Cmd_AddCommand("in_probe", T_Stand_f);
@@ -392,7 +409,8 @@ TEST(cmd_playeronly_baseline_equals_before)
 			run_server(line);
 			T_EQ_INT(stand_runs, 1);
 		}
-		else if (strcmp(name, "import_md5") && strcmp(name, "setenv"))
+		else if (strcmp(name, "import_md5") && strcmp(name, "optimize") &&
+			strcmp(name, "setenv"))
 		{
 			Com_sprintf(line, sizeof(line), "%s\n", name);
 			run_player(line);
@@ -431,8 +449,16 @@ TEST(cmd_playeronly_baseline_equals_before)
 	T_CHECK(Cmd_PlayerOnlyRefusal("in_probe", "pad") == NULL);
 
 	Cmd_RemoveCommand("upscale_textures");
+	Cmd_RemoveCommand("ios_orientation");
 	Cmd_RemoveCommand("setenv");
 	Cmd_RemoveCommand("in_probe");
+
+	/* test_optimize.c registers the real one once */
+	if (stand_opt)
+	{
+		Cmd_RemoveCommand("optimize");
+	}
+
 	SZ_Clear(&cmd_text);
 }
 

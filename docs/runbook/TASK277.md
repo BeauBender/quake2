@@ -6,8 +6,9 @@ whether a control is hit where it is drawn.
 
 ## The table (landscape)
 
-Landscape is the orientation the app is locked to (`Info.plist`, `UISupportedInterfaceOrientations`
-holds the two landscapes), and every row is landscape with the long side across. Each row is the app's
+Landscape was the orientation the app was locked to (`Info.plist`, `UISupportedInterfaceOrientations`
+held the two landscapes; [FIX207](FIX207.md) adds portrait, so the same commands now open the app as the
+simulator is held), and every row is landscape with the long side across. Each row is the app's
 own `Screen:` line (and ref_metal's `safe area:` line) on a simulator of that device type, iOS 27.2,
 Xcode 27.2, 2026-11-30, from `scripts/ios-sim.sh run` with the synthetic data and `+set vid_renderer metal
 +exec smoke.cfg`. Insets are in points: left / top / right / bottom.
@@ -102,8 +103,9 @@ Review round 1 (6e8cd98) found two things; both are fixed.
   at scale 1: `touch_the_cap_does_not_bite_on_a_real_device_at_the_default_size` requires the fire and
   menu zones of every table row to equal the floored formula, and the size test still passes.
 
-Portrait: not touched (TASK240, #800). The table is landscape only; the portrait windows of FIX210 and
-TASK240 are where a button may still be below 44 points, and this card does not change them.
+Portrait: not touched by this card. The table is landscape only. [TASK240](TASK240.md) has since given a
+portrait rectangle its own layout, with 44 points at every scale from 341 points of width up, so what this
+section says of portrait, and the portrait test that it names, are of this card's tree.
 
 The ring mutant: `touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners` maps ring
 0 to TZ_MOVE and ring 1 to TZ_LOOK (the order `Touch_Drawables` emits them) and requires each ring

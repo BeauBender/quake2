@@ -711,16 +711,16 @@ TEST(dotdir_other_paths)
 	FS_BuildGameSpecificSearchPath("");
 }
 
-/* The rule is not for save, whose slot is a directory: a new one may have a
-   '.', since nothing below save/ is opened by a fixed name but the files of
-   a savegame (#973). It is made, and it loads. */
+/* No new slot has a '.' in its name (FIX1), so `save` makes no such directory
+   either. One that an earlier version made loads. */
 TEST(dotdir_save)
 {
 	dot_run_t run = {NULL, 0};
-	char out[4096];
+	char out[4096], made[MAX_OSPATH];
 	int status;
 
 	FS_BuildGameSpecificSearchPath(DOT_GAME);
+	Com_sprintf(made, sizeof(made), "%s/save/t264", FS_Gamedir());
 
 	for ( ; run.server < 2; run.server++)
 	{
@@ -730,9 +730,14 @@ TEST(dotdir_save)
 
 		run.cmd = "save t264.d";
 		status = t_expect_exit(dot_child, &run, out, sizeof(out));
+		survived(status, out, "Not saved: a save's name has only ");
+		T_CHECK(strstr(out, "Saving game") == NULL);
+		T_CHECK(!is_dir(va("%s/save/t264.d", FS_Gamedir())));
+
+		run.cmd = "save t264";
+		status = t_expect_exit(dot_child, &run, out, sizeof(out));
 		survived(status, out, "Done.");
-		T_CHECK(is_file(va("%s/save/t264.d/server.ssv", FS_Gamedir())));
-		T_CHECK(is_file(va("%s/save/t264.d/t264.sav", FS_Gamedir())));
+		T_REQUIRE(rename(made, va("%s.d", made)) == 0);
 
 		dot_clear("save/current/server.ssv");
 		run.cmd = "load t264.d";
@@ -781,7 +786,7 @@ TEST(dotdir_presets_take_no_directory)
 
 /* ---- the game directory after start-up (FIX266) ---- */
 
-/* The suite's own binary, a regular file in the binary's directory. With
+/* A regular file in the binary's directory, named as the suite's binary. With
    -portable that directory is the write root, and a game of this name is
    <bindir>/yq2test, which cannot be made. */
 #define T_BINARY_NAME "yq2test"

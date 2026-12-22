@@ -249,8 +249,13 @@ Setting `joy_autobind 1` again does not by itself bring the defaults
 back: nothing is filled while any controller button holds a binding of
 the person's. To get them back, unbind the controller buttons, set
 `joy_autobind 1` and connect the controller again; the unbound buttons
-of the table get their commands. A "restore defaults" entry in the
-controls menu is planned (TASK337).
+of the table get their commands. Or choose "presets & defaults" in the
+controls menu, then "the controller's defaults": it lists every button it
+would change, and writes them when "apply" is chosen. A button that held
+`+joyaltselector` is replaced like any other, and the page says so when
+no other button would hold it: the alternate layer is out of reach until
+a button is bound to it again. The alternate layer's own bindings and the
+paddles are left as they are.
 
 | button (Xbox) | PlayStation | command | action |
 |---|---|---|---|
@@ -285,7 +290,11 @@ controls and a page shown with no controller keep the SDL names
 
 ## Keyboard
 
-The controls menu is to offer two keyboard presets (TASK337); this section
+The controls menu offers two keyboard presets under "presets & defaults"
+(TASK337). Choosing one shows every change first (the key, what it does
+now and what it will do); "apply" writes them and "back" writes nothing.
+"undo the last preset" on the page before puts the keys back, until the
+controls menu is left or the game directory changes. This section
 is their tables, which *src/client/input/keypreset.c* holds and
 *tests/unit/test_keypreset.c* checks row for row. A preset binds keys only
 and sets no cvar; the mouse turns the view by `freelook` and `sensitivity`
@@ -456,8 +465,8 @@ wrote there.
 
 Opened with a double click, the app needs no option: when it finds no game
 data it says so and offers to choose the folder that *baseq2/* is in. A
-folder without *baseq2/pak0.pak* is refused, and Quit or Cancel ends the
-app. The choice is saved in *datadir.path* in the home directory (one line,
+folder is refused when it has no *baseq2/pak0.pak*, or when that file is not
+a pack file, and Quit or Cancel ends the app. The choice is saved in *datadir.path* in the home directory (one line,
 the path; delete the file to forget it) and is used by every later start
 that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
 `-portable` or as a dedicated server. Nothing is written to the chosen
@@ -505,7 +514,9 @@ reached the console, that the simulator's screenshot of the screen
 is that frame pixel for pixel (on the Apple TV and the Apple Vision Pro
 the screen's safe area is; so a stretched, cropped or
 shifted picture fails), and that the app quit through its own quit
-path. It writes the build and the logs to
+path. On an iPhone or iPad the app must also open in portrait, as a new
+simulator is held, and follow a turn to landscape and back with no
+restart of the video. It writes the build and the logs to
 DIR, which must be outside the checkout; the app's data and write
 directory is *Documents/* in its data container (see below). The simulator's
 Metal device reports no Apple GPU family; in the simulator only,
@@ -737,6 +748,12 @@ scripts/ios-device.sh deploy --renew-profile
   (`IOS_SIGN_IDENTITY`). macOS may ask for the login password before the key
   is used; after about 3 seconds of waiting the script says that a prompt may
   be on the screen.
+- **The app.** The script signs the app that its own build wrote. It takes
+  the path from the build's output, where `make` names the app (`===> APP`),
+  so it is the right one too when `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT`, in
+  the environment or in *config.mk*, moves the app out of
+  *build/ios-iphoneos/release/*. When the build names no app, the script ends
+  before it signs.
 - **The data.** Copied are *baseq2/\*.pak* (names in lower case) and the
   folders *players/*, *video/* and *music/*. A pak that the device has with
   the same size is left out. Your configuration and saved games on the
@@ -750,7 +767,10 @@ install` copies the data alone. An option goes before the environment, and
 the environment before *config.mk*; `--bundle-id`, `--team` and `--data` are
 the options of the three values above. The script does not print the values.
 `--app DIR` (`IOS_APP`) signs and installs an app that is built already, and
-leaves the build out.
+leaves the build out. With `--skip build` and no `--app` the script takes
+*build/ios-iphoneos/release/Quake2.app*, whatever `DEBUG`, `ASAN`, `UBSAN` and
+`IOS_ROOT` say, and so do `sign`, `install` and `launch`. When `make` put the
+app elsewhere, give that app's path with `--app`.
 
 The first time, the device refuses to start the app until you trust the
 developer: Settings > General > VPN & Device Management. With a free team the
@@ -907,7 +927,8 @@ the bottom go in as far. The view is never narrower than `fov` across, so
 in a tall window the whole 4:3 view stays in the picture and more shows
 above and below it (*docs/runbook/TASK172.md*). The same path runs on an
 iPad when the home indicator's inset moves after a turn between the two
-landscape orientations.
+landscape orientations, and on an iPhone or iPad turned to portrait and
+back (*docs/runbook/FIX207.md*).
 
 On 2026-12-19 the iPhone Duo simulator with iOS 27.3 was unfolded and then
 folded with the game running, through Xcode 27.3's device tools. The game
@@ -919,6 +940,5 @@ Not supported yet:
 
 * A fold has not been shown on a real device (card
   [#1182](https://github.com/BeauBender/quake2/issues/1182)).
-* The app does not turn to portrait. *Info.plist* lists the two landscape
-  orientations and the view controller allows only the window's own aspect
-  (card [#795](https://github.com/BeauBender/quake2/issues/795)).
+* A turn of a real iPhone or iPad to portrait has not been shown, only the
+  simulator's.

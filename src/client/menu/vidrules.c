@@ -744,6 +744,15 @@ RTPrimaryInForce(const char *renderer, int available, float presentation)
 	return (pres == VIDPRES_RTPRIMARY) && PresInForce(pres, renderer, available);
 }
 
+/* TASK241: whether the presentation in use decides the cvar name, and the value it reads it as in *value (when not NULL) */
+static int
+PresRow(const char *name, const char *renderer, int available, float presentation, float *value)
+{
+	const int pres = VidRules_PresentationIndex(presentation);
+
+	return PresInForce(pres, renderer, available) && rm_pres_row(pres, name, value);
+}
+
 /*
  * TASK183, TASK237: whether the presentation in use decides row i, and
  * the value it reads it as in *value: a row of the mode's table in
@@ -755,9 +764,17 @@ static int
 PresDecides(int i, const char *renderer, int available, float presentation, float *value)
 {
 	const vidrt_control_t *c = VidRules_RTControl(i);
-	const int pres = VidRules_PresentationIndex(presentation);
 
-	return c && PresInForce(pres, renderer, available) && rm_pres_row(pres, c->cvar, value);
+	return c && PresRow(c->cvar, renderer, available, presentation, value);
+}
+
+/* TASK241: whether the presentation in use reads switch i off, so that nothing set on the switch's own rows counts */
+static int
+PresReadsOff(int i, const char *renderer, int available, float presentation)
+{
+	float v;
+
+	return PresDecides(i, renderer, available, presentation, &v) && (v == 0.0f);
 }
 
 int
@@ -818,7 +835,7 @@ VidRules_AOOn(const char *renderer, int available, float presentation, const cha
 	return on;
 }
 
-/* whether Retro reads the effects off, so a switch's tuning rows are no longer the user's to set (TASK197) */
+/* TASK197: whether Retro is run */
 static int
 RTRetroInForce(const char *renderer, float presentation)
 {
@@ -839,26 +856,11 @@ VidRules_RTRow(int i, const char *renderer, int available, float presentation, f
 	}
 	if (VidRules_Renderer(renderer) == VIDREF_METAL && available &&
 		(VidRules_RTOverridden(i, renderer, available, presentation) ||
-		(c && (c->effect >= 0) && RTRetroInForce(renderer, presentation)) ||
-		(c && (c->effect >= 0) && RTPrimaryInForce(renderer, available, presentation) && !on)))
+		(c && PresReadsOff(c->effect, renderer, available, presentation))))
 	{
 		return (vidrule_t){ 0, "set by the presentation" };
 	}
 	return VidRules_RTItem(i, renderer, available, on);
-}
-
-/*
- * TASK197: the tuning rows Retro decides: the scaler (r_metalfx, read as 0)
- * and every row of an effect it reads off.
- */
-int
-VidRules_TuneOverridden(int i, const char *renderer, float presentation)
-{
-	const vidrt_control_t *c = VidRules_TuneControl(i);
-
-	return c && RTRetroInForce(renderer, presentation) &&
-		(!strcmp(c->cvar, "r_metalfx") || !strcmp(c->cvar, "r_metalfx_scale") || (c->effect >= 0) ||
-		(c->effect == VIDTUNE_EFFECT_ACCUM));
 }
 
 /* TASK197: whether Retro reads r_metalfx as 0, so the MetalFX scaler and scale items are not the user's to set */
@@ -893,8 +895,10 @@ MetalFXDecidedAsked(const char *renderer, int available, float presentation, int
 	int show_asked, const char **why)
 {
 	const char *w = NULL;
+	float row;
 	int v = -1;
 
+	/* Retro runs no scaler, with a row for it in the table or without (RM_FX_Begin, rm_fxscene.c; FIX474) */
 	if (RTRetroInForce(renderer, presentation))
 	{
 		v = 0;
@@ -912,11 +916,17 @@ MetalFXDecidedAsked(const char *renderer, int available, float presentation, int
 			v = 0;
 			w = "off: the debug view is drawn unscaled";
 		}
-		else if (!(isfinite(scale) && (scale >= 1.0f)))
+		else if (!rm_fx_full(scale))
 		{
 			v = 2;
 			w = "set by the presentation: temporal";
 		}
+	}
+	/* TASK241: any other mode's is its table's row, as rm_pres_fx reads it */
+	else if (PresRow("r_metalfx", renderer, available, presentation, &row))
+	{
+		v = (int)row;
+		w = "set by the presentation";
 	}
 
 	if (why)
@@ -924,6 +934,54 @@ MetalFXDecidedAsked(const char *renderer, int available, float presentation, int
 		*why = w;
 	}
 	return v;
+}
+
+/*
+ * TASK241: the scaler that the presentation reads whatever the view's size, -1 where the user's counts at one size:
+ * asked at the window's own size, on a GPU with every scaler and with no view, where Ray traced leaves it the user's
+ */
+static int
+ScalerAlways(const char *renderer, int available, float presentation)
+{
+	return MetalFXDecidedAsked(renderer, available, presentation, VIDMFX_ALL, 1.0f, 0, NULL);
+}
+
+/*
+ * TASK197, TASK241: whether the presentation in use decides tuning row i. No mode's rows are named here: the mode's
+ * table (common/rm_pres_table.h) has the row's cvar, or reads off all that the row acts on, which is its effect's
+ * switch, the accumulation's four or the scale's scaler. The scaler's own row goes by its rule above.
+ */
+int
+VidRules_TuneOverridden(int i, const char *renderer, int available, float presentation)
+{
+	const vidrt_control_t *c = VidRules_TuneControl(i);
+	int off = 1;
+
+	if (!c)
+	{
+		return 0;
+	}
+	if (!strcmp(c->cvar, "r_metalfx"))
+	{
+		return ScalerAlways(renderer, available, presentation) >= 0;
+	}
+	if (PresRow(c->cvar, renderer, available, presentation, NULL))
+	{
+		return 1;
+	}
+	if (!strcmp(c->cvar, "r_metalfx_scale"))
+	{
+		return ScalerAlways(renderer, available, presentation) == 0;
+	}
+	if (c->effect == VIDTUNE_EFFECT_ACCUM)
+	{
+		for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+		{
+			off = off && PresReadsOff(k, renderer, available, presentation);
+		}
+		return off;
+	}
+	return PresReadsOff(c->effect, renderer, available, presentation);
 }
 
 int
@@ -1014,14 +1072,13 @@ EffectValue(const char *name, const char *renderer, int available, float present
 	float user)
 {
 	char b[RM_AB_MAXVALUE];
-	const int pres = VidRules_PresentationIndex(presentation);
 	float v = user, row;
 
 	if (ab_spec && ab_spec[0] && rm_ab_lookup(ab_spec, name, b, sizeof(b)))
 	{
 		v = (float)strtod(b, NULL);
 	}
-	if (PresInForce(pres, renderer, available) && rm_pres_row(pres, name, &row))
+	if (PresRow(name, renderer, available, presentation, &row))
 	{
 		v = row;
 	}
@@ -1199,21 +1256,72 @@ VidRules_PresentationMode(int mode, const char *renderer, int available)
 	return (vidrule_t){ 1, "the original look; your own settings" };
 }
 
+/* TASK241: the switches (rt_controls' rows) as the status text names them */
+static const char *const status_names[] = { "shadows", "sun", "AO", "the water", "the gun shadow" };
+
+_Static_assert(ARRSIZE(status_names) == RT_GUNSHADOW + 1, "a switch without its name in the status text");
+
+/* TASK241: the n names as "a, b and c" */
+static void
+StatusList(const char *const *names, int n, char *buf, size_t len)
+{
+	buf[0] = '\0';
+	for (int i = 0; i < n; i++)
+	{
+		const size_t at = strlen(buf);
+
+		snprintf(buf + at, len - at, "%s%s", (i == 0) ? "" : (i == n - 1) ? " and " : ", ", names[i]);
+	}
+}
+
+/* TASK241: what the text names is what the mode's table reads off and on (Enhanced, all on, names none) */
 const char *
 VidRules_RTStatus(const char *renderer, int available, float presentation)
 {
-	if (VidRules_PresentationIndex(presentation) == VIDPRES_ENHANCED &&
-		VidRules_PresentationMode(VIDPRES_ENHANCED, renderer, available).enabled)
+	/* one text for each mode: a caller may hold two */
+	static char text[VIDPRES_COUNT][160];
+	const int pres = VidRules_PresentationIndex(presentation);
+	const char *off[ARRSIZE(status_names) + 1], *on[ARRSIZE(status_names)];
+	char offs[80], ons[80];
+	int noff = 0, non = 0;
+	float v;
+
+	for (int i = 0; i < ARRSIZE(status_names); i++)
 	{
-		return "Enhanced overrides the switches; your own values shown";
+		if (PresDecides(i, renderer, available, presentation, &v))
+		{
+			if (v != 0.0f)
+			{
+				on[non++] = status_names[i];
+			}
+			else
+			{
+				off[noff++] = status_names[i];
+			}
+		}
 	}
-	if (RTRetroInForce(renderer, presentation))
+	if (noff == ARRSIZE(status_names))
 	{
-		return "Retro reads the effects and the scaler as off";
+		off[0] = "the effects";
+		noff = 1;
 	}
-	if (RTPrimaryInForce(renderer, available, presentation))
+	if (ScalerAlways(renderer, available, presentation) == 0)
 	{
-		return "Ray traced reads shadows, sun and AO as off, the water on";
+		off[noff++] = "the scaler";
+	}
+
+	if (noff)
+	{
+		StatusList(off, noff, offs, sizeof(offs));
+		StatusList(on, non, ons, sizeof(ons));
+		snprintf(text[pres], sizeof(text[pres]), "%s reads %s as off%s%s%s", pres_names[pres], offs, non ? ", " : "", ons,
+			non ? " on" : "");
+		return text[pres];
+	}
+	if (non)
+	{
+		snprintf(text[pres], sizeof(text[pres]), "%s overrides the switches; your own values shown", pres_names[pres]);
+		return text[pres];
 	}
 	return "Esc: back; each change shows on the next frame";
 }
@@ -1876,7 +1984,7 @@ static const vidgfx_row_t gfx_rows[] = {
 	{ "r_metalfx_scale",  0,     { "0.5",     "0.5",    "0.75" } },
 	{ "r_rt_denoiser",    0,     { NULL,      "1",      "1" } },
 	/* Performance's 16 is a placeholder: it waits for the timing of TASK354's first acceptance criterion */
-	{ "r_anisotropic",    1,     { "16",      "16",     "16" } },
+	{ "r_anisotropic",    0,     { "16",      "16",     "16" } },
 	{ "r_md5",            1,     { "0",       "1",      "1" } },
 	{ "r_retexturing",    1,     { "0",       "1",      "1" } },
 	{ "r_hdr",            0,     { "0",       "0",      "0" } },

@@ -109,10 +109,7 @@ for t in llvm-cov gcov; do
 	sh scripts/coverage-check.sh --floor-only "$floorfile" "$t" || exit 1
 done
 # A clean tree on every run: stale profiles or .gcda counters would
-# inflate the result, and the directories the engine creates next to the
-# test binary (see t_engine_init in tests/unit/main.c) change which
-# filesystem paths a run takes, so a repeat run would differ from a fresh
-# one. The build is a full one anyway (-B below).
+# inflate the result. The build is a full one anyway (-B below).
 case $outdir in
 	build/coverage) rm -rf "$outdir" ;;
 	*) fail "refusing to clean unexpected directory '$outdir'" ;;

@@ -198,6 +198,7 @@ T_ClBind_f(void)
 static void
 by_server_key(const char *text)
 {
+	/* static: Cmd_AddCommand keeps the pointer */
 	static char cmd[] = "t_cl_bind";
 
 	Cmd_RemoveCommand(cmd);

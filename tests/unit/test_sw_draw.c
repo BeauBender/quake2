@@ -101,10 +101,23 @@ R_Convert32To8bit(const unsigned char *pic_in, pixel_t *pic_out, size_t size,
 	}
 }
 
+/* each pixel three wide and three high: the column of a tripled pixel is
+   enough for what is tested here */
 void
 scale3x(const byte *src, byte *dst, int width, int height)
 {
-	memset(dst, src[0], (size_t)width * height * 9);
+	size_t i, n = (size_t)width * 3;
+	int y;
+
+	for (y = 0; y < height; y++, src += width, dst += n * 3)
+	{
+		for (i = 0; i < n; i++)
+		{
+			dst[i] = src[i / 3];
+		}
+		memcpy(dst + n, dst, n);
+		memcpy(dst + 2 * n, dst, n);
+	}
 }
 
 /* a width x height picture of colour 7, opaque, one mip level */
@@ -924,4 +937,329 @@ TEST(sw_draw_tall_tinted_picture_reads_its_own_rows)
 	RE_Draw_PicScaledCol(4, 64 - T_TALL_ROWS, "pics/t", 1.0f, red);
 	vid_buffer = t_buffer;
 	t_tall_check(T_TALL_ROWS, 1, 64, true);
+}
+
+/*
+ * The columns of a picture stretched down from 32768 or more pixels wide
+ * (FIX470): the 16.16 step (pic_width << 16) / w wrapped an int, so the
+ * columns after the first were read from before the row, or, from 65536
+ * on, from a wrong place inside it. The widest picture a loader lets
+ * through is 2^27 (a .wal of 2^26 x 1, doubled by r_scale8bittextures).
+ * The row is zero but for the columns that are to be read, which hold
+ * 1 to 26, and has guard bytes on both sides.
+ */
+#define T_WIDE_MAX (1 << 27)
+#define T_WIDE_GUARD 40000
+#define T_WIDE_SCREEN 4096
+
+static pixel_t t_screen[T_WIDE_SCREEN + 1];
+
+enum { T_OPAQUE, T_TRANSPARENT, T_TINTED };
+
+/* columns of the last wide picture drawn that show a guard byte */
+static int t_guard_read;
+
+/* the column that column u of a picture drawn w wide shows */
+static size_t
+t_column(int u, int pw, int w)
+{
+	return (size_t)(((uint64_t)u * (((uint64_t)pw << 16) / w)) >> 16);
+}
+
+/* a red tint draws colour c as 0x40 | (c & 31), as in t_tall_setup() */
+static pixel_t
+t_drawn(int u, int path)
+{
+	int c = 1 + u % 26;
+
+	return (pixel_t)((path == T_TINTED) ? (0x40 | c) : c);
+}
+
+/* one row, wider than the other tests' buffer */
+static void
+t_screen_setup(void)
+{
+	memset(t_screen, T_FILL, sizeof(t_screen));
+	vid_buffer = t_screen;
+	vid_buffer_width = T_WIDE_SCREEN;
+	vid_buffer_height = 1;
+}
+
+static void
+t_screen_restore(void)
+{
+	vid_buffer = t_buffer;
+	vid_buffer_width = T_BUF_W;
+	vid_buffer_height = T_BUF_H;
+}
+
+/* how many of the first w columns show the wrong column */
+static int
+t_screen_wrong(int w, int path)
+{
+	int u, wrong = 0;
+
+	for (u = 0; u < w; u++)
+	{
+		wrong += (t_screen[u] != t_drawn(u, path));
+	}
+
+	return wrong + (t_screen[w] != T_FILL);
+}
+
+/* draws a picture pw wide and one row high, w wide on the screen; mem has
+   room for T_WIDE_MAX + 1 pixels between two guards, all zero */
+static int
+t_wide_wrong(byte *mem, int pw, int w, int path)
+{
+	static const float red[3] = {1.0f, 0.0f, 0.0f};
+	byte *row = mem + T_WIDE_GUARD;
+	int i, u, wrong;
+
+	t_setup(16, 16);
+	for (i = 0; i < 256; i++)
+	{
+		memset(d_8to24table + i * 4, (i & 31) * 8 + 4, 4);
+	}
+	for (i = 0; i < 32; i++)
+	{
+		t_16to8[i] = (byte)(0x40 | i);
+	}
+
+	memset(mem, T_TALLGUARD, T_WIDE_GUARD);
+	memset(row + pw, T_TALLGUARD, T_WIDE_GUARD);
+	for (u = 0; u < w; u++)
+	{
+		row[t_column(u, pw, w)] = (byte)(1 + u % 26);
+	}
+
+	/* the asset is as wide as it is drawn, as a hi-res replacement's
+	   can be: the tinted path takes its size from it */
+	t_pic.width = pw;
+	t_pic.height = 1;
+	t_pic.asset_width = w;
+	t_pic.asset_height = 1;
+	t_pic.pixels[0] = row;
+	t_pic.transparent = (path == T_TRANSPARENT);
+
+	t_screen_setup();
+	if (path == T_TINTED)
+	{
+		RE_Draw_PicScaledCol(0, 0, "pics/t", 1.0f, red);
+	}
+	else
+	{
+		RE_Draw_StretchPic(0, 0, w, 1, "pics/t");
+	}
+	t_screen_restore();
+
+	wrong = t_screen_wrong(w, path);
+
+	t_guard_read = 0;
+	for (u = 0; u < w; u++)
+	{
+		t_guard_read += (t_screen[u] ==
+			((path == T_TINTED) ? (0x40 | (T_TALLGUARD & 31)) : T_TALLGUARD));
+	}
+
+	for (u = 0; u < w; u++)
+	{
+		row[t_column(u, pw, w)] = 0;
+	}
+	memset(row + pw, 0, T_WIDE_GUARD);
+
+	return wrong;
+}
+
+/* the widths around each power of two up to the widest, against every
+   screen width up to 64 and a few large ones */
+static void
+t_wide_path(int path)
+{
+	static const int large[] = {320, 1920, 3840, T_WIDE_SCREEN - 1,
+		T_WIDE_SCREEN};
+	byte *mem = calloc((size_t)T_WIDE_MAX + 2 * T_WIDE_GUARD + 1, 1);
+	int bit, d, i, bad = 0;
+
+	T_CHECK(mem != NULL);
+	if (!mem)
+	{
+		return;
+	}
+
+	/* the width that FIX462 showed reading the guard bytes */
+	i = t_wide_wrong(mem, 40000, 64, path);
+	T_EQ_INT(t_guard_read, 0);
+	T_EQ_INT(i, 0);
+
+	for (bit = 15; bit <= 27; bit++)
+	{
+		for (d = -1; d <= 1; d++)
+		{
+			int pw = (1 << bit) + d;
+
+			if (pw > T_WIDE_MAX)
+			{
+				continue;
+			}
+
+			for (i = 1; i <= 64; i++)
+			{
+				bad += (t_wide_wrong(mem, pw, i, path) != 0);
+			}
+			for (i = 0; i < (int)(sizeof(large) / sizeof(large[0])); i++)
+			{
+				bad += (t_wide_wrong(mem, pw, large[i], path) != 0);
+			}
+		}
+	}
+
+	T_EQ_INT(bad, 0);
+	free(mem);
+}
+
+TEST(sw_draw_wide_picture_reads_its_own_columns)
+{
+	t_wide_path(T_OPAQUE);
+}
+
+TEST(sw_draw_wide_transparent_picture_reads_its_own_columns)
+{
+	t_wide_path(T_TRANSPARENT);
+}
+
+TEST(sw_draw_wide_tinted_picture_reads_its_own_columns)
+{
+	t_wide_path(T_TINTED);
+}
+
+/*
+ * The widest cinematic frame: SCR_PlayCinematic holds width times height
+ * to 2^24, so one row of 2^24, which r_retexturing triples.
+ */
+TEST(sw_draw_widest_cinematic_frame_reads_its_own_columns)
+{
+	enum { COLS = 1 << 24, W = 1920, H = 6 };
+	static pixel_t screen[W * H];
+	byte *frame = calloc(COLS, 1);
+	int retex, u, v;
+
+	T_CHECK(frame != NULL);
+	if (!frame)
+	{
+		return;
+	}
+
+	for (retex = 0; retex <= 1; retex++)
+	{
+		int cols = retex ? 3 * COLS : COLS;
+		int wrong = 0;
+
+		t_setup(16, 16);
+		t_retexturing.value = (float)retex;
+		memset(frame, 0, COLS);
+		for (u = 0; u < W; u++)
+		{
+			frame[t_column(u, cols, W) / (retex ? 3 : 1)] =
+				(byte)(1 + u % 26);
+		}
+
+		memset(screen, T_FILL, sizeof(screen));
+		vid_buffer = screen;
+		vid_buffer_width = W;
+		vid_buffer_height = H;
+		RE_Draw_StretchRaw(0, 0, W, H, COLS, 1, frame, 8);
+		t_screen_restore();
+
+		for (v = 0; v < H; v++)
+		{
+			for (u = 0; u < W; u++)
+			{
+				wrong += (screen[v * W + u] != t_drawn(u, T_OPAQUE));
+			}
+		}
+		T_EQ_INT(wrong, 0);
+	}
+
+	free(frame);
+}
+
+/*
+ * RE_Draw_CharScaled() takes the same step from the atlas's width, which
+ * a conchars of the player's own can make 32768 or more. Only the step is
+ * tested: the glyph is at the offset the function computes for any width.
+ */
+TEST(sw_draw_charscaled_wide_atlas_reads_its_own_columns)
+{
+	enum { PW = 40000, GLYPH = (4 << 10) + (1 << 3) };	/* 'A' */
+	static byte atlas[GLYPH + 8 * PW + 8];
+	int s, u, v;
+
+	for (v = 0; v < 8; v++)
+	{
+		for (u = 0; u < 8; u++)
+		{
+			atlas[GLYPH + v * PW + u] = (byte)(10 + u);
+		}
+	}
+
+	for (s = 1; s <= 2; s++)
+	{
+		t_setup(16, 16);
+		t_pic.width = t_pic.asset_width = PW;
+		t_pic.height = t_pic.asset_height = 8;
+		t_pic.pixels[0] = atlas;
+		draw_chars = &t_pic;
+		RE_Draw_CharScaled(0, 0, 'A', (float)s);
+
+		for (v = 0; v < 8 * s; v++)
+		{
+			for (u = 0; u < 8 * s; u++)
+			{
+				T_EQ_INT(t_buffer[v * T_BUF_W + u], 10 + u / s);
+			}
+		}
+	}
+}
+
+/*
+ * Three edges (FIX470, left by the reviews of FIX40): a tinted picture
+ * that ends on the last column is drawn, and so is the one row of a
+ * tinted or a transparent picture whose other rows are above the buffer.
+ */
+TEST(sw_draw_picscaledcol_draws_up_to_the_last_column)
+{
+	static const float tint[3] = {1.0f, 0.5f, 0.5f};
+	const pixel_t *frame = t_guarded + T_GUARD;
+
+	t_guarded_setup();
+	RE_Draw_PicScaledCol(T_BUF_W - 16, 4, "pics/t", 1.0f, tint);
+	vid_buffer = t_buffer;
+
+	T_CHECK(t_guards_intact());
+	T_EQ_INT(frame[4 * T_BUF_W + T_BUF_W - 16], 9);
+	T_EQ_INT(frame[4 * T_BUF_W + T_BUF_W - 1], 9);
+}
+
+TEST(sw_draw_picscaledcol_draws_the_one_row_on_the_screen)
+{
+	const pixel_t *frame = t_guarded + T_GUARD;
+
+	t_tinted_at(-15);
+	T_CHECK(t_guards_intact());
+	T_EQ_INT(frame[0 * T_BUF_W + 4], 9);
+	T_EQ_INT(frame[0 * T_BUF_W + 19], 9);
+	T_EQ_INT(frame[1 * T_BUF_W + 4], T_FILL);
+}
+
+TEST(sw_draw_stretchpic_transparent_draws_the_one_row_on_the_screen)
+{
+	const pixel_t *frame = t_guarded + T_GUARD;
+
+	/* row 15 of the source, which holds 16 */
+	t_transparent_at(-15);
+	T_CHECK(t_guards_intact());
+	T_EQ_INT(frame[0 * T_BUF_W + 4], 16);
+	T_EQ_INT(frame[0 * T_BUF_W + 19], 16);
+	T_EQ_INT(frame[1 * T_BUF_W + 4], T_FILL);
 }

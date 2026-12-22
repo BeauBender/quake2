@@ -148,18 +148,6 @@ rm_rtm_tag_wanted(int flags, int rdflags, int extra_ok, int mode, unsigned *f)
 }
 
 int
-rm_rtm_gunshadow(int gunshadow, int models)
-{
-	return gunshadow && !models;
-}
-
-int
-rm_rtm_wants(int device, int refused, float models, int direct)
-{
-	return device && !refused && (models != 0.0f) && direct;
-}
-
-int
 rm_rtm_tag_verts(rm_avert_t *v, long n, unsigned f, int extra_ok)
 {
 	long i;
