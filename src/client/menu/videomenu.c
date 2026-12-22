@@ -2307,18 +2307,25 @@ GfxSaveOnce(void)
 	}
 }
 
-/* writes value v to row i's cvar when it differs; true when that needs a restart */
+/* writes value v, the preset's or the player's own, to row i's cvar when it differs, or when a server wrote the
+   one there: it is the player's choice now, and saved (FIX426); true when a new value needs a restart */
 static qboolean
 GfxWrite(int i, const char *v)
 {
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
+	qboolean same;
 
-	if (!r || !v || (Cvar_VariableString(r->cvar)[0] && fabs(Cvar_VariableValue(r->cvar) - atof(v)) < 1e-4))
+	if (!r || !v)
 	{
 		return false;
 	}
-	Cvar_Set(r->cvar, v);
-	return r->restart != 0;
+	same = Cvar_VariableString(r->cvar)[0] && fabs(Cvar_VariableValue(r->cvar) - atof(v)) < 1e-4;
+	if (same && !Cvar_ServerWrote(r->cvar))
+	{
+		return false;
+	}
+	Cvar_SetByPlayer(r->cvar, v);
+	return !same && r->restart != 0;
 }
 
 static qboolean
@@ -2401,7 +2408,7 @@ GfxRestore(void *unused)
 	{
 		return;
 	}
-	/* only the table's cvars, only numbers: the text is a cvar a server can set */
+	/* only the table's cvars, only numbers: a server cannot set the text (cvar_playeronly), a player can type any */
 	Q_strlcpy(saved, Cvar_VariableString(VIDGFX_SAVED_CVAR), sizeof(saved));
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{

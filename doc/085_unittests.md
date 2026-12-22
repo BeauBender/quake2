@@ -211,6 +211,10 @@ line from the file. `ASAN_OPTIONS=symbolize=1` asks for the names again. The gat
 every run, in a scratch copy of the tree, through
 `tests/check-unit-sanitizers.sh`.
 
+`tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
+and `qmenu.c` (FIX426), and stubs the few things the two use from the
+rest of the client.
+
 ## Coverage
 
 ```sh
