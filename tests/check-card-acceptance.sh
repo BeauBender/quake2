@@ -44,12 +44,13 @@
 #             neither has a ${{ }} in a run line, both have permissions: {}
 #             at the top, and neither job can write contents;
 #   failure   each gh call fails in turn (the stub fails the N-th call
-#             that matches a glob), in both modes: the PR read, the state
-#             read, the issue read, the body read, the labels read, the
-#             labels re-read after a reopen and each write; and an issue
-#             read that prints neither true nor false. Every one exits
-#             non-zero with the line "card-acceptance: <call> failed"
-#             (FIX203);
+#             that matches a glob, a paged one after its first page), in
+#             both modes: the PR's body read, the state read, the issue
+#             read, the body read, the labels read, the labels re-read
+#             after a reopen and each write; and an issue read that prints
+#             neither true nor false. Every one exits non-zero with the
+#             line "card-acceptance: <call> failed" and makes no further gh
+#             call (FIX203);
 #   mutants   copies of the script with the reopen removed, the unticked
 #             test removed, the dropped reason not required and the state
 #             check removed must each fail a case, and so must copies with
@@ -312,8 +313,9 @@ cat > "$tmp/bin/gh" <<'EOF'
 # Serves $SRV/<n>/{state,body,labels,pr,title}; a pull request with no title
 # file is one gh cannot read (its error goes to stdout, as gh prints it). Logs every call to $SRV/log.
 printf '%s\n' "$*" >> "$SRV/log"
-# FAIL, a glob over the arguments: the FAILN-th call (default 1) that matches
-# it fails as a rate limit or a 5xx would, with no output and status 1.
+# FAIL, a glob over the arguments: the FAILN-th call that matches it fails as
+# gh does on a rate limit or a 5xx: the error's JSON on stdout, status 1. A
+# paged read fails on a later page: gh has printed the first page by then.
 if [ -n "${FAIL:-}" ]; then
 	# shellcheck disable=SC2254 # FAIL is a glob on purpose
 	case "$*" in
@@ -321,7 +323,13 @@ if [ -n "${FAIL:-}" ]; then
 		k=$(cat "$SRV/failn" 2>/dev/null || echo 0)
 		k=$((k + 1))
 		echo "$k" > "$SRV/failn"
-		[ "$k" -ne "${FAILN:-1}" ] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+		if [ "$k" -eq "$FAILN" ]; then
+			n=${3%/labels}
+			[ "$2" != --paginate ] || head -n 1 "$SRV/${n##*/}/labels"
+			echo '{"message":"Server Error"}'
+			echo 'gh: Server Error (HTTP 502)' >&2
+			exit 1
+		fi
 		;;
 	esac
 fi
@@ -395,6 +403,7 @@ touch "$tmp/srv/6/is-pr"
 serve 7 closed state:review "$open_body"
 serve 8 closed state:done "$done_body"
 echo 'HTTP 200 but not a boolean' > "$tmp/srv/8/has"
+serve 9 closed state:done,state:promoted "$open_body"
 
 # run SCRIPT MODE ARGS...: run the script's mode against the stub; sets rc.
 run()
@@ -507,34 +516,46 @@ pr_cases "$script" || true
 
 # ── failure matrix ──────────────────────────────────────────────────────
 # Each gh call fails in turn, in both modes (FIX203, AR-01): the mode must
-# exit non-zero and print the one line "card-acceptance: <name> failed".
-# Rows: ARGS|GLOB|N|NAME, the N-th gh call matching GLOB fails.
+# exit non-zero, print the one line "card-acceptance: <name> failed", and make
+# no further gh call, so a failed read edits no card. Rows: ARGS|GLOB|N|NAME,
+# the N-th gh call matching GLOB fails (0: none; GLOB is still the last call).
+# The first page of card 9's labels does not hold its state:promoted. The
+# title read of the pr mode has its own line: pr_cases, 56. A mutant stops at
+# the first row that refuses it.
 fail_cases()
 {
 	s=$1 r=0
 	while IFS='|' read -r args fail_glob fail_n want; do
 		# shellcheck disable=SC2086 # the words are the arguments
 		run "$s" $args
-		if [ "$rc" = 0 ] || ! grep -Fxq "card-acceptance: $want failed" "$tmp/out"; then
-			[ "$s" = "$script" ] && bad "failure: $args, call '$fail_glob' #$fail_n: exit $rc, $(tr '\n' '|' < "$tmp/out")"
+		last=$(tail -n 1 "$tmp/srv/log")
+		# shellcheck disable=SC2254 # a glob on purpose
+		case $last in
+		$fail_glob) last= ;;
+		esac
+		if [ "$rc" = 0 ] || [ -n "$last" ] || ! grep -Fxq "card-acceptance: $want failed" "$tmp/out"; then
 			r=1
+			[ "$s" = "$script" ] || break
+			bad "failure: $args, call '$fail_glob' #$fail_n: exit $rc${last:+, went on to '$last'}, $(tr '\n' '|' < "$tmp/out")"
 		fi
 	done <<'ROWS'
 closed 2 completed|*--jq .state*|1|the state read of #2
 closed 2 completed|*has(*|1|the issue read of #2
 closed 2 completed|*issues/2 --jq .body*|1|the body read of #2
 closed 2 completed|*/labels*|1|the labels read of #2
+closed 9 completed|*/labels*|1|the labels read of #9
 closed 7 completed|issue comment*|1|the comment on #7
 closed 7 completed|issue reopen*|1|the reopen of #7
 closed 7 completed|issue edit*--add-label*|1|the state:review label on #7
 closed 7 completed|*/labels*|2|the labels re-read of #7
+closed 1 completed|issue edit*--remove-label*|1|the removal of state:done from #1
 pr 51|*pulls/51 --jq .body*|1|the body read of pull request 51
 pr 51|*has(*|1|the issue read of #2
 pr 51|*issues/2 --jq .body*|1|the body read of #2
 pr 51|*/labels*|1|the labels read of #2
 pr 51|*has(*|2|the issue read of #4
 pr 51|*/labels*|2|the labels read of #4
-closed 8 completed|no call|1|the issue read of #8 (neither true nor false)
+closed 8 completed|*has(*|0|the issue read of #8 (neither true nor false)
 ROWS
 	fail_glob='' fail_n=1
 	return $r
@@ -816,6 +837,8 @@ mutant no-labels-reread-status 's/fail "the labels re-read/true "/' fail_cases
 mutant no-comment-status 's/fail "the comment on/true "/' fail_cases
 mutant no-reopen-status 's/fail "the reopen of/true "/' fail_cases
 mutant no-review-label-status 's/fail "the state:review label/true "/' fail_cases
+mutant no-removal-status 's/fail "the removal of/true "/' fail_cases
+mutant no-title-read-status 's/^	if ! gh api \(.*\) ||$/	if ! { gh api \1 || true; } ||/' pr_cases
 
 if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails failure(s)" >&2
