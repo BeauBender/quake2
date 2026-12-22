@@ -41,6 +41,9 @@ void RM_FX_Reset(void);
 /* the world views need the MOTION path for the scaler or the interpolator (rm_gb_path's motion) */
 int RM_FX_WantsMotion(void);
 
+/* FIX234: a map's registration ended: the scaler of a full-screen world view is made now, not in the first view */
+void RM_FX_MapLoaded(void);
+
 /*
  * A world view at out (frame pixels) on a MOTION or GBUFFER path: when a
  * scaler runs, its input size into rw x rh, the viewport the view is

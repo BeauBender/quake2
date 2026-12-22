@@ -270,12 +270,88 @@ RM_FX_WantsMotion(void)
 	return rm_fx_wants_motion(fx_mode, fx_interp);
 }
 
+/* the sizes of the scaler of mode run for a world view at out (frame pixels), r_metalfx_scale's; 0 for none */
+static int
+RM_FX_Sizes(const rm_viewport_t *out, int run, rm_fx_size_t *s)
+{
+	const float scale = rm_fx_scale(RM_Effect(r_metalfx_scale), rm_fx_default_rows(fx_families), (int)out->h,
+			rmb_fx_max_ratio(run));
+
+	return rm_fx_sizes(out, scale, s);
+}
+
+/*
+ * FIX234: the scaler a full-screen world view runs, made at the end of a
+ * map's registration, behind the loading plaque, and not in the map's
+ * first view. Making one costs CPU time that grows with its output: about
+ * 100 to 140 ms for the temporal scaler at 5120x2880, which was the first
+ * view's frame time, and the first frame of a timedemo. Only when the
+ * back end holds no scaler (the first map after the renderer starts, or
+ * after a mode turned off): a held one survives a map change, so a later
+ * map's first view finds it as before, and a predicted mode or size that
+ * the views do not run (viewsize below 100, the denoised scaler while an
+ * effect is wanted but none is traced) would free it here and be made
+ * again there. The mode and the sizes are RM_FX_Begin's, read without
+ * RM_FX_Read, so no cvar is written here; the view's own RM_FX_Read still
+ * runs. RM_Effect(r_metalfx) reads RM_FX_Denoiser, whose fallback line
+ * (r_rt_denoiser asking for a denoiser the device lacks) can print here;
+ * it prints at most once while that value is asked (dn_said), so the
+ * first view does not print it again. The first view finds the scaler of
+ * its mode and sizes and keeps it: its history resets for the map load
+ * (RM_FX_Reset), as it did. A view of another mode or size makes its own
+ * there, as before.
+ */
+void
+RM_FX_MapLoaded(void)
+{
+	rm_viewport_t out;
+	rm_fx_size_t s;
+	int tw = 0, th = 0, rt, run;
+
+	if (!r_metalfx || (RM_PresentationMode() == RM_PRES_RETRO))
+	{
+		return;
+	}
+
+	/* a scaler held from an earlier map is kept for the views to judge, as before FIX234 */
+	if (rmb_fx_held())
+	{
+		return;
+	}
+
+	/* the last frame's target: none before the first frame, and then nothing is made */
+	rmb_target_size(&tw, &th);
+
+	if ((tw < 1) || (th < 1))
+	{
+		return;
+	}
+
+	rt = RM_FX_EffectOn();
+	run = rm_fx_run(rm_fx_view_mode(RM_Effect(r_metalfx), fx_has, rt), rt, fx_has);
+
+	if (run == RM_FX_OFF)
+	{
+		return;
+	}
+
+	/* the client's full-screen view (SCR_CalcVrect at viewsize 100), as R_SetupGL takes it */
+	rm_view_rect(0, 0, vid.width, vid.height, vid.width, vid.height, th, &out);
+
+	if (RM_FX_Sizes(&out, run, &s))
+	{
+		rmb_fx_prepare(run, &s, 0.0f, 0.0f, 1);
+	}
+
+	rmb_fx_unready();   /* made, not prepared: the view prepares it with its own jitter */
+}
+
 int
 RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm_viewport_t *in, float *jitter)
 {
 	rm_fx_size_t s;
 	unsigned reset;
-	float scale, org[3];
+	float org[3];
 	int run;
 
 	fx_view = 0;
@@ -299,10 +375,8 @@ RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm
 	/* TASK113: the denoised scaler needs the G-buffer's normals and albedo, which only a view with an effect traced has */
 	run = rm_fx_run(fx_mode, rm_rtfx_active(), fx_has);
 	fx_ran = run;
-	scale = rm_fx_scale(RM_Effect(r_metalfx_scale), rm_fx_default_rows(fx_families), (int)out->h,
-			rmb_fx_max_ratio(run));
 
-	if (!rm_fx_sizes(out, scale, &s))
+	if (!RM_FX_Sizes(out, run, &s))
 	{
 		return 0;
 	}
