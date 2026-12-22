@@ -858,7 +858,8 @@ the bottom go in as far. The view is never narrower than `fov` across, so
 in a tall window the whole 4:3 view stays in the picture and more shows
 above and below it (*docs/runbook/TASK172.md*). The same path runs on an
 iPad when the home indicator's inset moves after a turn between the two
-landscape orientations.
+landscape orientations, and on an iPhone or iPad turned to portrait and
+back (*docs/runbook/FIX207.md*).
 
 On 2026-12-19 the iPhone Duo simulator with iOS 27.3 was unfolded and then
 folded with the game running, through Xcode 27.3's device tools. The game
@@ -870,9 +871,8 @@ Not supported yet:
 
 * A fold has not been shown on a real device (card
   [#1182](https://github.com/BeauBender/quake2/issues/1182)).
-* The app does not turn to portrait. *Info.plist* lists the two landscape
-  orientations and the view controller allows only the window's own aspect
-  (card [#795](https://github.com/BeauBender/quake2/issues/795)).
+* A turn of a real iPhone or iPad to portrait has not been shown, only the
+  simulator's.
 * The touch controls have one layout, written for landscape. In a portrait
   window the sticks sit at mid-height and the buttons cover the weapon
   (card [#800](https://github.com/BeauBender/quake2/issues/800)).
