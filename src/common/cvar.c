@@ -828,9 +828,14 @@ Cvar_WaitsForGiveBack(const cvar_t *var, const char *value)
 		return false;
 	}
 
-	if (strcmp(value, b->value))
+	/* also when that value waits already: the line did not set the cvar */
+	if (strcmp(value, var->string))
 	{
 		Com_Printf("%s is in use and will be changed afterwards.\n", var->name);
+	}
+
+	if (strcmp(value, b->value))
+	{
 		b->value = Cvar_CopyString(b->value, value);
 		b->server = false;
 	}
