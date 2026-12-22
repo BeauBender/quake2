@@ -22,22 +22,19 @@ ships with releases; `docs/` (this directory) is for working on the code.
   <time>` summarises it (`doc/085_unittests.md`).
 - Platforms: only Apple platforms are built and tested; other platforms are
   unmaintained (`docs/decisions/0008-apple-platforms-only.md`). CI runs the
-  macOS test build, CodeQL and Cppcheck. The Actions analysis runs on every
-  push to `main`; a pull request skips both analyses only when it is
-  documentation only, every changed file being Markdown under `doc/` or
-  `docs/` or at the top level. The C analysis (a macOS runner) runs on a
-  pull request, and on a push of one commit to `main`, only when a changed
-  path is an input of its Build step (`src/`, `third_party/`, the makefiles,
-  `scripts/rt/`, `.github/`, `.gitattributes`) or one the trace in the
-  script's header cannot place; anything unexpected runs both
-  (`.github/scripts/codeql-changes.sh`, tested by
-  `tests/check-codeql-changes.sh`; PERF4). Cppcheck always runs. A newer
+  macOS test build, CodeQL and Cppcheck. The full macOS suite runs once per
+  landed change ([record 0018](decisions/0018-ci-once-per-change.md)): a pull
+  request's invariants jobs wait until the merge gate passed its head
+  (`.github/scripts/wait-gated.sh`), and a push to `main` whose tree a pull
+  request passed runs no macOS job (`.github/scripts/ci-same-tree.sh`; both
+  tested by `tests/check-full-suite.sh`). CodeQL runs on the nightly schedule
+  only, Cppcheck on every pull request and push. A newer
   push to a pull request cancels the older run (`docs/runbook/FIX66.md`).
   The harness group of the invariants (`invariants_macos (harness)`) is a
   job of its own: a pull request whose change selects no harness check
   skips it, so it takes no macOS runner, decided on an `ubuntu-latest`
-  runner by `.github/scripts/harness-select.sh`; a push to `main` and the
-  nightly run always run it.
+  runner by `.github/scripts/harness-select.sh`; the nightly run always runs
+  it, and so does a push to `main` that runs the suite.
 - Card labels: `.github/workflows/card-close-labels.yml` runs when the owner
   closes an issue, by any route (the ship path, `gh issue close`, the web
   UI), and edits it only if it is still closed when the run starts. A card

@@ -10,7 +10,8 @@ on:
       - synchronize
   schedule:
     # Every night on main: every check of tests/ci-checks.txt, the harness
-    # group whole, whatever changed (TASK211).
+    # group whole, whatever changed (TASK211). The one run that always does:
+    # a push to main whose tree a pull request passed runs none (TASK355).
     - cron: '17 9 * * *'
 concurrency:
   # A push to main has one group, so a newer push cancels the main run it
@@ -22,8 +23,86 @@ concurrency:
   cancel-in-progress: true
 # No token permission unless a job names it.
 permissions: {}
+# The full suite runs once per landed change (TASK355,
+# docs/decisions/0018-ci-once-per-change.md):
+#   pull request   the build job and the Linux jobs run on every push. The
+#                  invariants jobs, the rest of the suite, wait for the job
+#                  gated: until the merge gate passed the head, or its wait
+#                  is over. No macOS job of a pull request is skipped, but
+#                  for the harness job by its own selection.
+#   push to main   every macOS job is skipped when the job same_tree finds
+#                  that a pull request passed the suite on the pushed tree;
+#                  else, an error included, all of them run.
+#   nightly        everything runs.
+# tests/check-ci-map.sh holds the needs: and if: lines below.
 jobs:
+  same_tree:
+    # Writes run=false only when .github/scripts/ci-same-tree.sh finds a
+    # trusted pull request run that passed full_suite_passed on the pushed
+    # tree. A failed or a missing answer runs the macOS jobs. Skipped on a
+    # pull request, so no pull request can have run=false.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest # builds nothing (record 0008)
+    # at most 17 calls, each bounded by CI_SAME_TREE_TIMEOUT
+    timeout-minutes: 10
+    permissions:
+      # actions/checkout; the runs and their jobs; the pull request of a
+      # run's branch, and its events.
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+    - name: Check out repository code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Look for a pull request run that passed this tree
+      id: look
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        CI_SAME_TREE_TIMEOUT: 15
+      run: |
+        if bash .github/scripts/ci-same-tree.sh "$GITHUB_SHA" --workflow macos.yml --job full_suite_passed --branch main; then
+          echo run=false >> "$GITHUB_OUTPUT"
+        fi
+  gated:
+    # Ends when the full suite of a pull request may start: the merge gate
+    # passed the head, the wait is over, or anything is unclear. It decides
+    # only when: the jobs that need it run whatever its result. A newer push
+    # to the pull request cancels the wait with the rest of the run.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest # builds nothing (record 0008)
+    # above GATE_WAIT_MINUTES; a job may take 360
+    timeout-minutes: 200
+    permissions:
+      # actions/checkout; the gated refs are read without a token.
+      contents: read
+    outputs:
+      head_tree: ${{ steps.wait.outputs.head_tree }}
+    steps:
+    - name: Check out repository code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # The merge commit and its parents: HEAD^2 is the head.
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Wait for the merge gate
+      id: wait
+      env:
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        # A lane that gets no gated ref has its full suite after this.
+        GATE_WAIT_MINUTES: 180
+      run: sh .github/scripts/wait-gated.sh
   build_macos_aarch64:
+    # The quick verdict (about two minutes): on a pull request it does not
+    # wait for the merge gate.
+    needs: same_tree
+    if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' }}
     runs-on: macos-latest
     permissions:
       # actions/checkout reads the repository. upload-artifact uses the
@@ -102,7 +181,7 @@ jobs:
     #   harness  the slow self-tests of the harness: on a pull request those
     #            whose path globs match a changed path, and all of them in the
     #            cases that the header of tests/ci-map.txt lists; on a push
-    #            and the nightly run, all of them;
+    #            that runs the suite and the nightly run, all of them;
     #   ios      tests/check-ios.sh: the client, game and ref_metal objects
     #            for the iOS simulator and the device, no SDL, no game data,
     #            no signing, no simulator booted.
@@ -112,6 +191,12 @@ jobs:
     # reports as "invariants_macos (harness)", the name a leg of this matrix
     # had. tests/check-ci-map.sh holds the matrix, the harness job, the map
     # and the selector.
+    #
+    # Skipped (TASK355), this matrix job reports once, as "invariants_macos",
+    # not under the names of its groups. That happens on a push to main
+    # alone, where no context is required.
+    needs: [same_tree, gated]
+    if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' }}
     strategy:
       matrix:
         group: [fast, fast2, ios]
@@ -192,13 +277,14 @@ jobs:
     # value, so a skipped run reports under the same name. A job skipped by
     # its if: reports as skipped, which the required check accepts. It is
     # skipped only on a pull request whose selection chose no harness
-    # check: a push to main and the nightly run always run it, and so does
+    # check, and with every macOS job on a push to main whose tree a pull
+    # request passed (TASK355): the nightly run always runs it, and so does
     # a pull request whose harness_select failed or wrote nothing.
     # tests/check-ci-map.sh and tests/check-ci-parity.sh hold this if: and
     # keep the steps those of invariants_macos.
     name: invariants_macos (harness)
-    needs: harness_select
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}
+    needs: [same_tree, gated, harness_select]
+    if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}
     runs-on: macos-latest
     permissions:
       # actions/checkout reads the repository.
@@ -244,3 +330,24 @@ jobs:
         CI_CHECKS_GROUP: harness
       run: |
         scripts/ci-checks.sh
+  full_suite_passed:
+    # The one job ci-same-tree.sh looks for: it succeeds only on a pull
+    # request whose macOS jobs all passed, the harness job skipped by its
+    # selection included, on a merge commit that has the head's own tree.
+    # When main had moved on, the two trees differ, this job is skipped and
+    # the push to main runs the suite.
+    needs: [gated, harness_select, build_macos_aarch64, invariants_macos, invariants_macos_harness]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      needs.gated.outputs.head_tree == 'true' &&
+      needs.build_macos_aarch64.result == 'success' &&
+      needs.invariants_macos.result == 'success' &&
+      (needs.invariants_macos_harness.result == 'success' ||
+      (needs.invariants_macos_harness.result == 'skipped' &&
+      needs.harness_select.result == 'success' &&
+      needs.harness_select.outputs.run == 'false')) }}
+    runs-on: ubuntu-latest # builds nothing (record 0008)
+    permissions: {}
+    steps:
+    - name: Report
+      run: echo "the full suite passed on the tree of the pull request's head"

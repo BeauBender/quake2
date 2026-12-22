@@ -18,7 +18,7 @@
 #
 # <sha>'s tree comes from git when the commit is local, else from the REST
 # commit endpoint. REST only: one page of at most 100 runs, at most 5 runs
-# on the tree looked at, so at most 22 calls, each bounded by
+# on the tree looked at, so at most 17 calls, each bounded by
 # CI_SAME_TREE_TIMEOUT seconds (default 15).
 #
 # Needs bash, gh (GH_TOKEN, GH_REPO), git, grep and timeout(1); a missing
