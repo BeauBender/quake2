@@ -85,9 +85,9 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * (Cmd_Exec_f, FIX491). It is a line of its own for that reason, behind
  * all that the file's last line puts in front of it, and when it is
  * reached the file has been loaded. A line of CBUF_CONFIG_START is the
- * player's, and when it runs the file is not loaded any more: it puts
- * the defaults in force, or is of another file (Cbuf_ForgetConfig). No
- * text can bring such a byte along.
+ * player's, and when it runs the file is not loaded any more: it is of
+ * a load that puts the defaults in force, or of another file
+ * (Cbuf_ForgetConfig). No text can bring such a byte along.
  */
 #define CBUF_PLAYER 0
 #define CBUF_SERVER 1
@@ -250,8 +250,8 @@ Cbuf_AddPlayerText(const char *text)
 }
 
 /*
- * The same for the lines that start a load of the player's config files
- * and put the defaults in force, whenever one of them runs (FIX491).
+ * The same for the lines of a load of the player's config files up to
+ * the exec of config.cfg, whenever one of them runs (FIX491).
  */
 void
 Cbuf_AddConfigStart(const char *text)
@@ -316,7 +316,8 @@ Cbuf_ForgetConfigIn(byte *src, size_t len)
 {
 	size_t i;
 
-	while (len > 0 && src[len - 1] != CBUF_CONFIG_END)
+	while (len > 0 && src[len - 1] != CBUF_CONFIG_END &&
+		   src[len - 1] != CBUF_CONFIG_START)
 	{
 		len--;
 	}
@@ -334,7 +335,8 @@ Cbuf_ForgetConfigIn(byte *src, size_t len)
  * The rest of a config.cfg that still waits is that of another file now:
  * the game directory changes, or the file is asked for again. Its end
  * says nothing, and a line of it that runs behind the end of the new one
- * changes what that one has set.
+ * changes what that one has set. So does what waits in front of a load's
+ * exec lines: the rest of its default.cfg or yq2.cfg, behind a wait.
  */
 void
 Cbuf_ForgetConfig(void)

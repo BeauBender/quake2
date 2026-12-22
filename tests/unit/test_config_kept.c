@@ -409,6 +409,7 @@ wait_child(void *arg)
 	T_EQ_INT(ck_said(), 1);
 	T_CONSOLE_HAS(ck_path("t_ck_b"));
 	T_CONSOLE_HAS("\"exec config.cfg\"");
+	T_CONSOLE_HAS("move the file away");
 	IS_KEPT("not loaded", ck_path("t_ck_b"));
 
 	/* the player loads it, and the engine writes it again */
@@ -423,9 +424,56 @@ wait_child(void *arg)
 	T_EQ_INT(ck_said(), 1);
 }
 
+/* The four exec lines are one load: when a server leaves room for some of
+   them only, none is queued, and the console says so. The defaults never
+   come into force without the player's file behind them. */
+static void
+whole_child(void *arg)
+{
+	static const char defaults[] = "set t_ck 5\n";
+	const char *path;
+	int room;
+
+	ck_setup("whole");
+	path = ck_path("t_ck_b");
+	ck_put_text(va("%sbaseq2/default.cfg", Sys_GetHomeDir()), defaults, sizeof(defaults) - 1);
+
+	for (room = 1; room < 80; room++)
+	{
+		ck_put(path, "7", 2000);
+		ck_player("set t_ck 4");
+		ck_server_fills("t_ck_b", true, room);
+		t_console_reset();
+		ck_run();
+		T_EQ_STR(Cvar_VariableString("game"), "t_ck_b");
+		ck_write();
+
+		/* the lines need one byte more than they have */
+		if (room + strlen("game t_ck_b\nwait\n") <=
+			strlen("exec default.cfg\nexec yq2.cfg\nexec config.cfg\nexec autoexec.cfg\n"))
+		{
+			T_EQ_STR(Cvar_VariableString("t_ck"), "4");
+			T_CONSOLE_HAS(va("No room in the command buffer, not run: the config files of %s\n", FS_Gamedir()));
+			T_CHECK(!strstr(t_console(), "execing"));
+			T_EQ_INT(ck_said(), 1);
+			IS_KEPT(va("%d bytes free", room), path);
+		}
+		else
+		{
+			T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+			T_CHECK(!strstr(t_console(), "No room"));
+			T_EQ_INT(ck_said(), 0);
+			IS_WRITTEN(va("%d bytes free", room), path, "set t_ck \"7\"\n");
+		}
+
+		ck_player("game t_ck_a");
+	}
+}
+
 TEST(config_kept_when_a_server_fills_the_buffer)
 {
 	ck_child(wait_child, NULL, "with a wait");
+	ck_child(whole_child, NULL, "all four lines or none");
 }
 
 /* The four exec lines wait in the buffer, because of a wait or because
@@ -1390,11 +1438,78 @@ gap_child(void *arg)
 	T_CHECK(ck_write_holds(__LINE__, "at the end"));
 }
 
+/* And a load that waits in the middle of its default.cfg, or of its
+   yq2.cfg, when a level change puts the rest aside (the menu's start of a
+   game does). The player loads the file meanwhile. Then the rest comes
+   back: it runs behind a file that was loaded, and a write comes before
+   config.cfg has run again. */
+static void
+aside_child(void *arg)
+{
+	static const char waits[] = "unbindall\nwait\nset t_ck 3\nt_ck_write\n";
+	const char *path = rule_setup(arg);
+
+	ck_put_text(va("%sbaseq2/%s.cfg", Sys_GetHomeDir(), (char *)arg), waits, sizeof(waits) - 1);
+	ck_put(path, "7", 2000);
+	Qcommon_ExecConfigs(false);
+	T_CHECK(cmd_text.cursize > 0);
+	Cbuf_CopyToDefer();
+	cmd_wait = 0;
+	ck_player("exec config.cfg");
+	T_CHECK(ck_write_holds(__LINE__, "loaded by the player"));
+	middle_writes = 0;
+	Cbuf_InsertFromDefer();
+	Cbuf_Execute();
+	T_EQ_INT(middle_writes, 1);
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	T_CHECK(ck_write_holds(__LINE__, "at the end"));
+}
+
+/* And a write that makes the file while a load waits, in a directory that
+   had none: nothing has run, or default.cfg has. The lines of the load
+   that run behind it put other settings in force than those in the new
+   file. */
+static void
+made_child(void *arg)
+{
+	static const char waits[] = "unbindall\nset t_ck 0\nwait\n";
+	static const char yq2[] = "set t_ck 3\nwait\n";
+
+	rule_setup("made");
+	ck_put_text(va("%sbaseq2/default.cfg", Sys_GetHomeDir()), waits, sizeof(waits) - 1);
+	ck_put_text(va("%sbaseq2/yq2.cfg", Sys_GetHomeDir()), yq2, sizeof(yq2) - 1);
+
+	cmd_wait = Sys_Milliseconds() + 100000;
+	FS_BuildGameSpecificSearchPath("t_ck_c");
+	T_CHECK(ck_write_holds(__LINE__, "no file, nothing has run"));
+	cmd_wait = 0;
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t_ck"), "0");
+	T_CHECK(!ck_write_holds(__LINE__, "behind default.cfg"));
+	ck_run();
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	T_CHECK(ck_write_holds(__LINE__, "at the end"));
+
+	FS_BuildGameSpecificSearchPath("t_ck_d");
+	T_EQ_STR(Cvar_VariableString("t_ck"), "0");
+	T_CHECK(ck_write_holds(__LINE__, "no file, behind default.cfg"));
+	cmd_wait = 0;
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t_ck"), "3");
+	T_CHECK(!ck_write_holds(__LINE__, "behind yq2.cfg"));
+	ck_run();
+	T_EQ_STR(Cvar_VariableString("t_ck"), "0");
+	T_CHECK(ck_write_holds(__LINE__, "at the end"));
+}
+
 TEST(config_kept_when_it_was_loaded_before)
 {
 	ck_child(twice_child, NULL, "two changes");
 	ck_child(between_child, NULL, "a wait between them");
 	ck_child(gap_child, NULL, "a write between them");
+	ck_child(aside_child, "default", "a level change in the middle of default.cfg");
+	ck_child(aside_child, "yq2", "a level change in the middle of yq2.cfg");
+	ck_child(made_child, NULL, "a write that makes the file");
 }
 
 /* A file that is put there, or changed, while the game runs. The message

@@ -401,7 +401,8 @@ Qcommon_ConfigMayBeWritten(void)
  */
 void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
-	const char *own = "exec config.cfg\nexec autoexec.cfg\n";
+	const char *start = "exec default.cfg\nexec yq2.cfg\nexec config.cfg\n";
+	const char *rest = "exec autoexec.cfg\n";
 	size_t len;
 
 	/* First of all: the engine can end, or change the directory again,
@@ -416,14 +417,15 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 	   not write one either). */
 	if (CL_PinsRun())
 	{
-		own = "";
+		start = "exec default.cfg\nexec yq2.cfg\n";
+		rest = "";
 	}
 #endif
 
 	/* What waits in the buffer runs before the lines added here. When it
 	   leaves no room for them, as a server can bring about, it runs now
 	   and they come behind it all the same (FIX491). */
-	len = strlen("exec default.cfg\nexec yq2.cfg\n") + strlen(own);
+	len = strlen(start) + strlen(rest);
 
 	if (!Cbuf_Fits(len))
 	{
@@ -432,11 +434,13 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 
 	/* The lines are one load, all of them or none: the two that put the
 	   defaults in force never run without the player's file behind them.
-	   Without the load, config.cfg stays not loaded. */
+	   Up to that one, each line says when it runs that config.cfg is not
+	   loaded, whatever has set the name since. Without the load, the
+	   name stays cleared. */
 	if (Cbuf_Fits(len))
 	{
-		Cbuf_AddConfigStart("exec default.cfg\nexec yq2.cfg\n");
-		Cbuf_AddPlayerText(own);
+		Cbuf_AddConfigStart(start);
+		Cbuf_AddPlayerText(rest);
 	}
 	else
 	{
