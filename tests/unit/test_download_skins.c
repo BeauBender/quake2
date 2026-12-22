@@ -72,12 +72,13 @@ dls_write(const char *name, int len)
 	t_write_file(va("data/%s/models/fix265/%s.md2", dls_dir, name), dls_file, len);
 }
 
-/* what CL_Precache_f does */
+/* what CL_Precache_f does with an argument, but for the spawncount */
 static void
 dls_precache(void)
 {
 	SZ_Clear(&cls.netchan.message);
 	CL_StartPrecache();
+	precache_model = 0;
 	precache_model_skin = 0;
 	CL_RequestNextDownload();
 }
@@ -244,6 +245,18 @@ TEST(download_skins_valid)
 	dls_name(2, "models/fix265/d.pcx");
 	dls_asks(DLS_HEADER + 3 * MAX_SKINNAME, "download models/fix265/c.pcx\n"
 		"download models/fix265/d.pcx\n");
+	dls_done();
+}
+
+/* a skin that is there is passed over, and the walk goes on */
+TEST(download_skins_present)
+{
+	dls_level("dlspresent");
+	dls_model(2, DLS_HEADER);
+	dls_name(0, "models/fix265/have.pcx");
+	dls_name(1, "models/fix265/not.pcx");
+	t_write_file("data/dlspresent/models/fix265/have.pcx", "a", 1);
+	dls_asks(DLS_HEADER + 2 * MAX_SKINNAME, "download models/fix265/not.pcx\n");
 	dls_done();
 }
 
