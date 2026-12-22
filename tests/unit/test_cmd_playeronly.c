@@ -2089,7 +2089,7 @@ sk_count(const char *text, const char *word)
 static void
 sk_setup(void)
 {
-	static const char in[] = "exec t_po.cfg\n";
+	static const char in[] = "t_mine 0\nexec t_po.cfg\n";
 	static const char def[] = "alias t_fal \"t_mine 1;set t_ran 1\"\nbind q \"t_mine 4\"\n";
 	const char *text;
 
@@ -2153,8 +2153,9 @@ sk_sent(void)
 	return all;
 }
 
-/* The ways: a server's text, and what the player does then. */
-static const char *const sk_ways[][2] = {
+/* The ways: a server's text, what the player does then, and what the text of
+   a game that ran here did before. */
+static const char *const sk_ways[][3] = {
 	{ "exec t_po.cfg\n", "" },
 	{ "wait;exec t_po.cfg\n", "" },
 	{ "exec t_in.cfg\n", "" },
@@ -2174,6 +2175,7 @@ static const char *const sk_ways[][2] = {
 	{ "set t_word 0\nexec t_po.cfg\ncmd $t_word\n", "" },
 	{ "set t_word 0 u\nexec t_po.cfg\n", "" },
 	{ "condump t_po\nexec t_po.txt\n", "" },
+	{ "t_fal\n", "", "exec t_def.cfg\n" },
 };
 
 #define SK_WAYS_N ((int)(sizeof(sk_ways) / sizeof(sk_ways[0])))
@@ -2188,6 +2190,7 @@ sk_way_child(void *arg)
 	stub_client_cmds();
 	Con_Print("t_mine: 1\nset t_ran 1\n");
 	run_server("set t_svar 0\n");
+	Cbuf_AddGameText(sk_ways[i][2] ? sk_ways[i][2] : "");
 	run_server(sk_ways[i][0]);
 	sk_player(sk_ways[i][1]);
 
@@ -2222,12 +2225,15 @@ TEST(cmd_send_no_line_of_the_players_for_a_server)
 static void
 sk_config_child(void *arg)
 {
-	static const char file[] = "cmd t_mine 1\nwait;say t_mine 2;t_mine 3;set t_ran 1\n";
+	static const char file[] = "cmd t_mine 1\nwait;say t_mine 2;t_mine 3;cmd t_mine $game 4\n"
+		"cmd t_mine $t_gvar\nset t_ran 1\n";
 	const int way = *(const int *)arg;
 	const char *text;
 
 	sk_setup();
 	Cmd_AddCommand("t_latched", T_ScLatched_f);
+	Cbuf_AddGameText("set t_gvar 5\n");
+	Cbuf_Execute();
 	sc_run_configs(way, file);
 	T_EQ_STR(Cvar_VariableString("t_ran"), "1");
 	text = sk_sent();
@@ -2269,32 +2275,33 @@ static const struct
 	{ "", "bind p t_al\n", SK_PLAYER, "\4t_mine 1 \4say t_mine 2 " },
 	{ "", "t_al\n", SK_PLAYER, "\4t_mine 1 \4say t_mine 2 " },
 	{ "", "vstr t_var\n", SK_PLAYER, "\4t_mine 1 " },
-	{ "", "exec t_in.cfg\n", SK_PLAYER, "\4t_mine 1 \4say t_mine 2 \4t_mine 3 "
+	{ "", "exec t_in.cfg\n", SK_PLAYER, "\4t_mine 0 \4t_mine 1 \4say t_mine 2 \4t_mine 3 "
 		"\4download maps/t_mine.bsp \4t_word t_mine t_mine" },
 	/* with what a server left: a value in the line, an alias, a file it ran */
 	{ "set t_svar 7\n", "t_mine $t_svar\n", SK_PLAYER, "\4t_mine 7 " },
-	{ "alias t_sal \"t_srv 1\"\n", "t_sal\n", SK_PLAYER, "\4t_srv 1 " },
+	{ "alias t_sal \"t_theirs 1\"\n", "t_sal\n", SK_PLAYER, "\4t_theirs 1 " },
 	{ "exec t_def.cfg\n", "t_fal\n", SK_PLAYER, "\4t_mine 1 " },
 	{ "exec t_def.cfg\n", "bind p t_fal\n", SK_PLAYER, "\4t_mine 1 " },
 	{ "exec t_def.cfg\n", "q", SK_PLAYER, "\4t_mine 4 " },
 	/* the server's own words */
-	{ "", "t_srv 1;say t_srv  2;cmd t_srv 3\n", SK_SERVER, "\4t_srv 1 \4say t_srv  2 \4t_srv 3 " },
-	{ "", "wait;t_srv 1\n", SK_SERVER, "\4t_srv 1 " },
-	{ "", "alias t_sal \"t_srv 1\"\nt_sal\n", SK_SERVER, "\4t_srv 1 " },
-	{ "", "set t_svar \"t_srv 1\"\nvstr t_svar\n$t_svar\n", SK_SERVER, "\4t_srv 1 \4t_srv 1 " },
-	{ "bind p \"t_srv 1\"\n", "p", SK_PLAYER, "\4t_srv 1 " },
-	{ "alias t_sal \"t_srv 1\"\nbind p t_sal\n", "p", SK_PLAYER, "\4t_srv 1 " },
-	{ "", "download maps/t_srv.bsp\n", SK_SERVER, "\4download maps/t_srv.bsp " },
-	{ "", "packet localhost t_srv\n", SK_SERVER, "t_srv" },
-	{ "", "exec t_po.cfg\nt_srv 1\n", SK_SERVER, "\4t_srv 1 " },
-	{ "", "t_al;t_srv 1\n", SK_SERVER, "\4t_srv 1 " },
-	/* its alias of the very words that the player's has, written after it */
+	{ "", "t_theirs 1;say t_theirs  2;cmd t_theirs 3\n", SK_SERVER, "\4t_theirs 1 \4say t_theirs  2 \4t_theirs 3 " },
+	{ "", "wait;t_theirs 1\n", SK_SERVER, "\4t_theirs 1 " },
+	{ "", "alias t_sal \"t_theirs 1\"\nt_sal\n", SK_SERVER, "\4t_theirs 1 " },
+	{ "", "set t_svar \"t_theirs 1\"\nvstr t_svar\n$t_svar\n", SK_SERVER, "\4t_theirs 1 \4t_theirs 1 " },
+	{ "bind p \"t_theirs 1\"\n", "p", SK_PLAYER, "\4t_theirs 1 " },
+	{ "alias t_sal \"t_theirs 1\"\nbind p t_sal\n", "p", SK_PLAYER, "\4t_theirs 1 " },
+	{ "", "download maps/t_theirs.bsp\n", SK_SERVER, "\4download maps/t_theirs.bsp " },
+	{ "", "packet localhost t_theirs\n", SK_SERVER, "t_theirs" },
+	{ "", "exec t_po.cfg\nt_theirs 1\n", SK_SERVER, "\4t_theirs 1 " },
+	{ "", "t_al;t_theirs 1\n", SK_SERVER, "\4t_theirs 1 " },
+	/* its alias of the very words that the player's has, written after and before */
 	{ "alias t_al \"t_mine 1;say t_mine 2;set t_ran 1\"\n", "t_al\n", SK_SERVER,
 		"\4t_mine 1 \4say t_mine 2 " },
+	{ "alias t_fal \"t_mine 1;set t_ran 1\"\nexec t_def.cfg\n", "t_fal\n", SK_SERVER, "\4t_mine 1 " },
 	/* the value of a setting that it names: open on purpose */
-	{ "", "t_srv $hostname\n", SK_SERVER, "\4t_srv noname " },
+	{ "", "t_theirs $hostname\n", SK_SERVER, "\4t_theirs noname " },
 	/* the game that runs here is the player's own program (FIX455) */
-	{ "", "t_al\nvstr t_var\nt_srv 1\n", SK_GAME, "\4t_mine 1 \4say t_mine 2 \4t_mine 1 \4t_srv 1 " },
+	{ "", "t_al\nvstr t_var\nt_theirs 1\n", SK_GAME, "\4t_mine 1 \4say t_mine 2 \4t_mine 1 \4t_theirs 1 " },
 	{ "", "exec t_def.cfg\nt_fal\n", SK_GAME, "\4t_mine 1 " },
 };
 
@@ -2349,10 +2356,31 @@ TEST(cmd_send_the_players_own_and_the_servers_own)
 PO_CHILD(cmd_send_no_typed_words_behind_a_servers)
 {
 	sk_setup();
-	run_server("wait;t_srv ");
+	run_server("wait;t_theirs ");
 	run_player("t_mine\n");
 	sc_run_waiting();
-	T_CHECK(strstr(sk_sent(), "t_srv t_mine") == NULL);
+	T_CHECK(strstr(sk_sent(), "t_theirs t_mine") == NULL);
+}
+
+/* A file that a server's line runs does the rest as before: what it sets, also
+   without "set", defines and binds. What waits of it goes with the connection. */
+PO_CHILD(cmd_send_a_file_still_does_the_rest)
+{
+	static const char file[] = "set t_own 1\nt_own 2\nhostname t_host\nalias t_fal t_plain\n"
+		"bind q t_plain\nt_fal\nwait;set t_own 3\n";
+
+	sk_setup();
+	t_write_file("data/baseq2/t_po.cfg", file, strlen(file));
+	run_server("exec t_po.cfg\n");
+	T_EQ_STR(Cvar_VariableString("t_own"), "2");
+	T_EQ_STR(Cvar_VariableString("hostname"), "t_host");
+	T_EQ_INT(plain_runs, 1);
+	Cbuf_DropServerText();
+	sc_run_waiting();
+	po_press('q');
+	T_EQ_INT(plain_runs, 2);
+	T_EQ_STR(Cvar_VariableString("t_own"), "2");
+	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 0);
 }
 
 /* One line in the console for a file, whatever its length, and one more for
