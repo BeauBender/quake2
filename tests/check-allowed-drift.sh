@@ -45,6 +45,9 @@
 # Usage: tests/check-allowed-drift.sh (from any directory)
 
 SELF=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+# no inherited repository variable may point a git call elsewhere
+# shellcheck disable=SC2046 # the names have no blank
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 cd "$(git rev-parse --show-toplevel)" || exit 1
 CFG=${ALLOWED_DRIFT_CONFIG:-.claude/dev-loop.json}
 T=$(mktemp -d "${TMPDIR:-/tmp}/allowed-drift.XXXXXX") || exit 1
@@ -291,9 +294,6 @@ else
 	echo "ok: part (d) runs this check's copy of the matcher (no lib/doc-only.sh under CLAUDE_PLUGIN_ROOT)"
 fi
 # a scratch repository: main moves ahead of the merge base
-# no inherited repository variable may point the scratch calls elsewhere
-# shellcheck disable=SC2046 # the names have no blank
-unset $(git rev-parse --local-env-vars)
 R="${T:?}/repo"
 G() { git -C "$R" -c user.name=t -c user.email=t@example.invalid "$@"; }
 git init -q "$R" && git -C "$R" config maintenance.auto false && mkdir "$R/src" && : > "$R/README.md" && : > "$R/src/a.c" &&
