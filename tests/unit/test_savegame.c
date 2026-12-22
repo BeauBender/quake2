@@ -21,6 +21,7 @@
  * =======================================================================
  */
 
+#include <dlfcn.h>
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
@@ -1194,6 +1195,74 @@ TEST(game_links_to_nothing)
 	{
 		t_fail(__FILE__, __LINE__, "ended after: %s",
 			(strlen(out) > 400) ? out + strlen(out) - 400 : out);
+	}
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* a use that ends the game, as gi.error does from inside one */
+static void
+t472_drop(edict_t *self, edict_t *other, edict_t *activator)
+{
+	Com_Error(ERR_DROP, "t472");
+}
+
+static void
+t472_fire(edict_t *relay)
+{
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		relay->use(relay, &ge->edicts[1], &ge->edicts[1]);
+	}
+
+	t_rearm_abortframe();
+}
+
+static void
+t472_uses_child(void *arg)
+{
+	edict_t *relay;
+	int i;
+
+	/* the module stays in memory, as it does where it is a part of the engine */
+	T_CHECK(dlopen(va("%s/%s", FS_Gamedir(), T450_LIB), RTLD_NOW) != NULL);
+
+	for (i = 0; i < 3; i++)
+	{
+		t450_start();
+		t472_find("target_explosion")->use = t472_drop;
+		t472_fire(t472_find("trigger_relay"));
+		T_EQ_INT(Com_ServerState(), 0);
+	}
+
+	/* more uses than one may hold, each on its own */
+	t450_start();
+	relay = t472_find("trigger_relay");
+
+	for (i = 0; i < 1100; i++)
+	{
+		t472_fire(relay);
+	}
+
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	printf("t450 end\n");
+}
+
+/* An error inside a use ends the game, and the next one counts from zero. */
+TEST(game_after_an_error_in_a_use)
+{
+	static char out[65536];
+
+	t450_map("{\n\"classname\" \"worldspawn\"\n}\n"
+		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n"
+		"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"a\"\n\"target\" \"b\"\n}\n"
+		"{\n\"classname\" \"target_explosion\"\n\"targetname\" \"b\"\n\"origin\" \"500 0 32\"\n}\n");
+	t450_module();
+
+	if ((t_expect_exit(t472_uses_child, NULL, out, sizeof(out)) != 0) || !strstr(out, "t450 end") ||
+		strstr(out, "without an end"))
+	{
+		t_fail(__FILE__, __LINE__, "%s", (strlen(out) > 400) ? out + strlen(out) - 400 : out);
 	}
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
