@@ -439,9 +439,16 @@ SV_ChooseGamemode(void)
 	return gamemode;
 }
 
+/*
+ * oneclient: this is the game of a save that names one client. Every other
+ * coop game or deathmatch has 2 clients or more, but older engines took 1.5:
+ * the save of such a game holds one client, which has to be read as one, and
+ * so does the next save of that game (FIX434).
+ */
 void
-SV_InitGame(void)
+SV_InitGame(qboolean oneclient)
 {
+	const int fewest = oneclient ? 1 : 2;
 	int i, gamemode;
 	char idmaster[32];
 
@@ -467,10 +474,19 @@ SV_InitGame(void)
 
 	gamemode = SV_ChooseGamemode();
 
+	/* the clients are allocated for the value and the loops compare an
+	   index with it, so it is whole before either: 3.5 is 3, as the game
+	   module reads it, and what is below 1, nan too, is 0 (FIX434) */
+	if (maxclients->value != floorf(maxclients->value))
+	{
+		Cvar_FullSet("maxclients", va("%i", (maxclients->value > 1) ?
+			(int)maxclients->value : 0), CVAR_SERVERINFO | CVAR_LATCH);
+	}
+
 	/* init clients */
 	if (gamemode == GAMEMODE_DM)
 	{
-		if (maxclients->value <= 1)
+		if (maxclients->value < fewest)
 		{
 			Cvar_FullSet("maxclients", "8", CVAR_SERVERINFO | CVAR_LATCH);
 		}
@@ -481,7 +497,7 @@ SV_InitGame(void)
 	}
 	else if (gamemode == GAMEMODE_COOP)
 	{
-		if ((maxclients->value <= 1) || (maxclients->value > 4))
+		if ((maxclients->value < fewest) || (maxclients->value > 4))
 		{
 			Cvar_FullSet("maxclients", "4", CVAR_SERVERINFO | CVAR_LATCH);
 		}
@@ -498,21 +514,7 @@ SV_InitGame(void)
 	svs.client_entities = Z_Malloc( sizeof(entity_state_t) * svs.num_client_entities);
 
 	/* init network stuff */
-	if (dedicated->value)
-	{
-		if (gamemode == GAMEMODE_SP)
-		{
-			NET_Config(true);
-		}
-		else
-		{
-			NET_Config((maxclients->value > 1));
-		}
-	}
-	else
-	{
-		NET_Config((maxclients->value > 1));
-	}
+	NET_Config(dedicated->value || (gamemode != GAMEMODE_SP));
 
 	/* heartbeats will always be sent to the id master */
 	svs.last_heartbeat = -99999; /* send immediately */
@@ -554,6 +556,45 @@ SV_LevelNameEscapes(const char *name)
 }
 
 /*
+ * What SV_Map refuses in a level string before anything changes, as a map
+ * that does not load is refused, or NULL. `load` and the menus ask it of
+ * a save's map command too (FIX434).
+ */
+const char *
+SV_LevelNameRefusal(const char *levelstring)
+{
+	/* strchr also matches the terminator: nothing, or nothing before the
+	   '$' or '+' */
+	if (strchr("$+", levelstring[levelstring[0] == '*']))
+	{
+		return "a level with no name";
+	}
+
+	/* a name that does not fit or would leave save/current (FIX272) */
+	if (strlen(levelstring) >= MAX_QPATH)
+	{
+		return va("a level name of %d characters: too long",
+			(int)strlen(levelstring));
+	}
+
+	if (SV_LevelNameEscapes(levelstring))
+	{
+		return va("level %s: it has a .. component", levelstring);
+	}
+
+	/* what follows a '+' is queued as gamemap "<it>" (nextserver): a
+	   quote would end the name there and a line break the line, and the
+	   rest would run as a command. A ';' inside the quotes does not
+	   split (Cbuf_Execute) (FIX273) */
+	if (strpbrk(levelstring, "\"\n"))
+	{
+		return "a level name with a quote or a line break";
+	}
+
+	return NULL;
+}
+
+/*
  * the full syntax is:
  *
  * map [*]<map>$<startspot>+<nextserver>
@@ -572,31 +613,14 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 	char *ch;
 	size_t l;
 	char spawnpoint[MAX_QPATH];
-	const char *ext;
+	const char *ext, *refusal;
 
-	/* every route (map, gamemap, demomap, load) ends here: refuse a name
-	   that does not fit or would leave save/current, before anything
-	   changes, as a map that does not load is refused (FIX272) */
-	if (strlen(levelstring) >= sizeof(level))
-	{
-		Com_Error(ERR_DROP, "SV_Map: refused a level name of %d characters: too long",
-			(int)strlen(levelstring));
-	}
+	/* every route (map, gamemap, demomap, load) ends here */
+	refusal = SV_LevelNameRefusal(levelstring);
 
-	if (SV_LevelNameEscapes(levelstring))
+	if (refusal)
 	{
-		Com_Error(ERR_DROP, "SV_Map: refused level %s: it has a .. component",
-			levelstring);
-	}
-
-	/* what follows a '+' is queued as gamemap "<it>" (nextserver): a
-	   quote would end the name there and a line break the line, and the
-	   rest would run as a command. A ';' inside the quotes does not
-	   split (Cbuf_Execute) (FIX273) */
-	if (strpbrk(levelstring, "\"\n"))
-	{
-		Com_Error(ERR_DROP,
-			"SV_Map: refused a level name with a quote or a line break");
+		Com_Error(ERR_DROP, "SV_Map: refused %s", refusal);
 	}
 
 	/* a demo's text (its svc_stufftext) ends with the demo, as a
@@ -621,7 +645,7 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 	if ((sv.state == ss_dead) && !sv.loadgame)
 	{
 		Cvar_SavedDrop(); /* what waits is the old game's */
-		SV_InitGame(); /* the game is just starting */
+		SV_InitGame(false); /* the game is just starting */
 	}
 
 	strcpy(level, levelstring);
