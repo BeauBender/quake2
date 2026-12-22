@@ -999,3 +999,74 @@ TEST(keybind_pad_defaults_first_start_keeps_bound_key)
 
 	kb_teardown();
 }
+
+/*
+ * TASK337: a key's three slots saved and put back: the binding in effect,
+ * the player's own (what config.cfg saves) and the owner. A key never
+ * bound (NULL, which Key_Event tells from "") is never bound again.
+ */
+TEST(keybind_save_and_restore_a_key)
+{
+	keysaved_t saved = { 0 }, none = { 0 };
+	char out[4096];
+
+	kb_setup();
+	Key_SaveBinding('w', &none);
+	T_CHECK(none.inuse == NULL && none.player == NULL && !none.server);
+	T_EQ_STR(Key_PlayerBinding('w'), "");
+
+	player_line("bind w \"t_kb_probe\"\n");
+	server_line("bind w \"say hi\"\n");
+	T_EQ_STR(Key_PlayerBinding('w'), "t_kb_probe");
+	Key_SaveBinding('w', &saved);
+	T_EQ_STR(saved.inuse, "say hi");
+	T_EQ_STR(saved.player, "t_kb_probe");
+	T_CHECK(saved.server);
+
+	player_line("bind w \"+forward\"\n");
+	T_EQ_STR(saved.inuse, "say hi");
+	Key_RestoreBinding('w', &saved);
+	T_EQ_STR(keybindings['w'], "say hi");
+	T_CHECK(Key_BindingIsServer('w'));
+	kb_written(out, sizeof(out));
+	T_EQ_STR(out, "bind w \"t_kb_probe\"\n");
+
+	Key_RestoreBinding('w', &none);
+	T_CHECK(keybindings['w'] == NULL && !Key_BindingIsServer('w'));
+	T_EQ_STR(Key_PlayerBinding('w'), "");
+
+	/* a key outside the tables has none, and puts nothing anywhere */
+	Key_SaveBinding(K_LAST, &saved);
+	T_CHECK(saved.inuse == NULL && saved.player == NULL && !saved.server);
+	Key_RestoreBinding(-1, &saved);
+	Key_RestoreBinding(K_LAST, &saved);
+	T_EQ_STR(Key_PlayerBinding(-1), "");
+	T_EQ_STR(Key_PlayerBinding(K_LAST), "");
+
+	Key_SaveBinding('w', &saved);
+	Key_FreeSaved(&saved);
+	T_CHECK(saved.inuse == NULL && saved.player == NULL && !saved.server);
+	kb_teardown();
+}
+
+/* PADDEF_RESTORE, which the player asked for: a key given gets its
+   default over the player's binding and a server's, a key with no default
+   and a key not given stay. */
+TEST(keybind_pad_defaults_restore)
+{
+	static const int keys[] = { K_BTN_SOUTH, K_BTN_EAST, K_PADDLE_RIGHT_1 };
+
+	kb_setup();
+	kb_pad_bind(false, K_BTN_SOUTH, "t_kb_probe");
+	kb_pad_bind(true, K_BTN_EAST, "say hi");
+	kb_pad_bind(false, K_PADDLE_RIGHT_1, "t_kb_probe");
+	kb_pad_bind(false, K_BTN_WEST, "t_kb_probe");
+
+	Key_PadDefaultsWrite(keys, 3, PADDEF_RESTORE, true);
+	T_EQ_STR(Key_PlayerBinding(K_BTN_SOUTH), "+moveup");
+	T_EQ_STR(keybindings[K_BTN_EAST], "+movedown");
+	T_CHECK(!Key_BindingIsServer(K_BTN_EAST));
+	T_EQ_STR(keybindings[K_PADDLE_RIGHT_1], "t_kb_probe");
+	T_EQ_STR(keybindings[K_BTN_WEST], "t_kb_probe");
+	kb_teardown();
+}

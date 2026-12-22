@@ -44,8 +44,10 @@
 # run of every check would show it.
 #
 # The rubric (TASK257, docs/runbook/TASK257.md): a check runs where its
-# record says it pays. A push to main and the nightly run (macos.yml) run
-# every check with every mutant, the backstop of every tier below.
+# record says it pays. The nightly run (macos.yml) runs every check with
+# every mutant, the backstop of every tier below; so does a push to main,
+# unless pull requests already passed the suite on what it brings (TASK355,
+# docs/decisions/0018-ci-once-per-change.md): then it runs none.
 #  1. Every gate: the fast and fast2 groups (the invariants, check-ref-metal, the
 #     savegame, cvar, doc and pin checks), and check-ios (the ios group: its
 #     own job in CI; the rubric's path trigger for it is not made here). Their
@@ -60,14 +62,15 @@
 #     a "harness" glob matches (check-require-guards' globs reach every path
 #     but the product ones), and their mutants only when a "mutants" glob
 #     does: the check's own file or a file its mutants edit or read.
-#  4. Main push and nightly only: those mutants when no "mutants" glob
-#     matched.
+#  4. Nightly, and a main push that runs the suite, only: those mutants
+#     when no "mutants" glob matched.
 #  5. Everything, mutants included: a change to scripts/lib/supervise*,
 #     scripts/bench/core/lock.sh or scripts/gate-checks.sh ("full"), as to
 #     the selector, its lists (but for added lines, above) and .github/, and
 #     on any doubt.
 # Accepted risk: a guard that rotted with no edit to a file its mutants read
-# is caught by main's push run or the nightly run, not before the merge.
+# is caught by the next complete nightly run, normally within about a day,
+# not before the merge.
 
 ios check-ios.sh
 
@@ -320,7 +323,6 @@ fast check-card-close-labels.sh
 fast check-checkout-current.sh
 fast2 check-ci-map.sh
 fast check-ci-parity.sh
-fast check-codeql-changes.sh
 fast check-compat-names.sh
 fast check-coverage-floor.sh
 fast check-create-path-callers.sh
@@ -329,6 +331,7 @@ fast check-cvar-docs.sh
 fast check-doc-links.sh
 fast check-doc-names.sh
 fast check-evidence.sh
+fast check-full-suite.sh
 fast check-gate-quick.sh
 fast check-grant.sh
 # its 33 mutants change scripts/lib/grant.c (tests/check-ci-map.sh reads them
