@@ -2975,6 +2975,28 @@ TEST(download_wait_serverdata_packet)
 	}
 }
 
+/* the last command in the client's queue, which stays there */
+static const char *
+f267_peek(void)
+{
+	static char out[256];
+	int i = cls.netchan.message.cursize - 1;
+
+	out[0] = '\0';
+
+	while ((i > 0) && cls.netchan.message.data[i - 1])
+	{
+		i--;
+	}
+
+	if (i > 0)
+	{
+		Q_strlcpy(out, (char *)cls.netchan.message.data + i, sizeof(out));
+	}
+
+	return out;
+}
+
 static void
 f267_lose(netsrc_t side)
 {
@@ -3083,7 +3105,7 @@ f267_change(int optimize, int order)
 	T_CHECK((order != 4) == !strstr(t_console(), "The server does not answer for a download."));
 
 	/* the server still had that file open when the level's was asked for;
-	   asked for again, it comes from its start */
+	   asked for again, it goes on from its half */
 	T_EQ_INT(open, half[order] > 0);
 	f267_type(ls_names[0]);
 
@@ -3134,10 +3156,79 @@ TEST(download_level_never_answered)
 	f267_strings(4);
 }
 
+/* The server says "changing", loads the map and says "reconnect" (SV_Map). A
+   download typed in between is read after the load, so its first chunk and
+   "reconnect" come in one packet (apart); or both commands come in one, to a
+   player who is in the game, with the file open or not. No precache runs
+   that would ask for the level when the file ends, so the commands are not
+   left out: the player gets in, and the half file is gone on from. */
+TEST(download_level_changing_before_the_load)
+{
+	int apart, opened, open, len;
+
+	for (apart = 0; apart < 2; apart++)
+	{
+		for (opened = 0; opened < 2; opened++)
+		{
+			f267_join(0);
+			ls_level();
+			ls_send();
+			f267_play(&open, "first");
+			f267_read();
+			f267_send();
+			ls_read();
+			cls.state = ca_active; /* the first frame of the level */
+			remove(f262_path(ls_names[1]));
+			f267_type(ls_names[0]);
+			f267_send(); /* on its way */
+
+			if (opened)
+			{
+				ls_read();
+				ls_send();
+				f267_read();
+				T_CHECK(cls.download != NULL);
+				f267_send();
+			}
+
+			if (apart)
+			{
+				ls_changing();
+				ls_send();
+				f267_read();
+				T_EQ_INT(cls.state, ca_connected);
+			}
+
+			ls_level();
+			ls_read(); /* the request, after the load */
+			f267_play(&open, "second");
+			T_CHECK(ls_begun());
+			T_EQ_INT(f267_length(1, ""), ls_sizes[1]);
+			len = f267_length(0, ".tmp");
+			T_CHECK((len > 0) && (len < ls_sizes[0]));
+
+			/* typed again, it goes on from its half */
+			f267_type(ls_names[0]);
+			T_CHECK(strstr(f267_peek(), va("download %s %d", ls_names[0], len)) != NULL);
+
+			for (len = 0; (len < 100) && (f267_length(0, "") < 0); len++)
+			{
+				f267_send();
+				ls_read();
+				ls_send();
+				f267_read();
+			}
+
+			T_EQ_INT(f267_length(0, ""), ls_sizes[0]);
+			f267_leave();
+		}
+	}
+}
+
 /* Reads, sends and losses on both sides, level changes, typed downloads and
-   sleeps in any order, but for a second change while the client asks for the
-   level: two such exchanges at once can be too much for the server's queue,
-   download or not. Whenever the client begins a level it has all of it, and no
+   sleeps in any order, "changing" with "reconnect" or before it, but for a
+   second change while the client asks for the level: two such exchanges at
+   once can be too much for the server's queue, download or not. Whenever the client begins a level it has all of it, and no
    file has another's data. */
 TEST(download_level_any_order)
 {
@@ -3184,9 +3275,21 @@ TEST(download_level_any_order)
 			{
 				f267_sleep(20000);
 			}
-			else if (begun ? !f267_random(&dice, 4) : ls_ignored())
+			else if (begun && (what & 1))
+			{
+				/* the map loads, and the client may read this first */
+				ls_changing();
+			}
+			else if (begun && !f267_random(&dice, 4))
 			{
 				ls_level();
+			}
+
+			/* whatever it was doing when the level changed, it asks for it */
+			if (ls_ignored())
+			{
+				t_fail(__FILE__, __LINE__, "sv_optimize_mp_loadtime %d, step %d: "
+					"the client does not ask for the level", optimize, step);
 			}
 
 			held += cl.held_request[0] != 0;

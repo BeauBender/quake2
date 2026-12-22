@@ -33,6 +33,7 @@ static edict_t ls_edicts[4];
 static game_export_t ls_ge;
 static client_t *ls_client;
 static int ls_quiet; /* ls_send calls since the client asked for the level */
+static qboolean ls_told; /* "changing" went out, and the level is not loaded yet */
 
 static server_t saved_sv;
 static client_t *saved_clients, *saved_client;
@@ -117,6 +118,8 @@ ls_start(int optimize)
 	SZ_Init(&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
 	sv.state = ss_game;
 	ls_client->state = cs_spawned;
+	ls_told = false;
+	ls_quiet = 0;
 }
 
 void
@@ -148,6 +151,16 @@ ls_stop(void)
 
 	remove(va("%s/f267sv", FS_Gamedir()));
 	remove(va("%s/sound/f267x", FS_Gamedir()));
+}
+
+void
+ls_changing(void)
+{
+	if (!ls_told)
+	{
+		ls_told = true;
+		SV_BroadcastCommand("changing\n");
+	}
 }
 
 void
@@ -203,7 +216,8 @@ ls_level(void)
 
 	ls_client->state = cs_connected;
 	ls_client->lastframe = -1;
-	SV_BroadcastCommand("changing\n");
+	ls_changing();
+	ls_told = false;
 	SV_BroadcastCommand("reconnect\n");
 }
 
@@ -283,7 +297,7 @@ ls_begun(void)
 int
 ls_ignored(void)
 {
-	return ls_quiet > 100;
+	return ls_quiet > 1000;
 }
 
 int

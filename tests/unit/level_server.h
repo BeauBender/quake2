@@ -32,15 +32,19 @@ void ls_start(int optimize);
 void ls_stop(void);
 
 /* a level change, as SV_Map does it: 59 models, 119 sounds, a status bar of
-   382 characters, 100 baselines */
+   382 characters, 100 baselines. SV_Map says "changing" before it loads the
+   map and "reconnect" after it: ls_changing is the first by itself, for a
+   test that has the client read it before the second, and ls_level the load
+   and the second, with the first in the same message if it did not go yet. */
+void ls_changing(void);
 void ls_level(void);
 
 void ls_read(void); /* the packets that came, as SV_ReadPackets does */
 void ls_send(void); /* what is due to the client, but no frame of the game */
 
 int ls_begun(void);    /* the client has begun the level */
-int ls_ignored(void);  /* it has not asked for the level, or for more of it: with
-                          a file open it ignores a level change */
+int ls_ignored(void);  /* it has not asked for the level, or for more of it, in
+                          1000 sends: nothing will bring it in */
 int ls_has_open(void); /* a download is not at its end */
 const char *ls_string(int i);
 const entity_state_t *ls_baseline(int i);
