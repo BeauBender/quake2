@@ -2691,7 +2691,7 @@ TEST(download_level_never_answered)
 
 /* Reads, sends and losses on both sides, level changes and typed downloads in
    any order, but for a second change while the client asks for the level: two
-   such exchanges at once are too much for the server's queue, download or not. Whenever the client begins a level it has all of it, and no file
+   such exchanges at once can be too much for the server's queue, download or not. Whenever the client begins a level it has all of it, and no file
    has another's data. */
 TEST(download_level_any_order)
 {
