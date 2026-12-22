@@ -51,7 +51,11 @@ until someone with access to the alerts removes that.
 - `tests/check-release-tag.sh` makes its good answer from `macos.yml` itself. A
   change that adds, renames or drops a job without the same change of the list
   fails that check on the pull request.
-- To release a commit from before such a change, run the script of that commit.
+- To release a commit from before such a change, check that commit out and run
+  its own script. A name with a tab or a line end in it is still one line of
+  the comparison, so one job cannot stand for two.
+- A green `codeql` says that the analysis ran and was uploaded, not that it found
+  nothing. The procedure has a step for the open alerts.
 - **A second attempt that passed is a pass.** GitHub gives the latest result of
   each job, all of them on the same commit. Four of the twelve nights up
   to 2026-12-21 lost a job that no runner took, and without this rule each such
@@ -70,8 +74,17 @@ the clone or on `origin`, a name that is not a tag name or that a shell would
 read, and every failed lookup. An answer of `gh` that is empty, cut off, an error,
 or that has fewer jobs than it says is a failed lookup. Each refusal ends with exit
 1 and a line that names the newest releasable commit, says that there is none, or
-says that a lookup failed and it is not known. It looks at the newest 100
-scheduled runs, about three months.
+says that a lookup failed and it is not known. That line names only a commit that
+the script would accept: a night whose commit is not on `origin/main` as the clone
+has it is passed over, and the line says so, since `git fetch origin` may be all it
+needs. It looks at the newest 100 scheduled runs, about three months.
+
+It asks the remote `origin` for everything. `gh` alone would choose the remote
+`upstream`, which `FORK.md` tells people to add, or what `GH_REPO` or `GH_HOST`
+names, and would then find no nightly run on any commit. A `GIT_DIR` of the caller
+would have put the tag into another clone. So the script sets `GH_REPO` from
+`origin` and drops `GH_HOST` and the `GIT_*` variables that
+`scripts/dedupe-runbook-index.sh` drops.
 
 The script guards those who use it. It cannot stop `git tag` and `git push` by
 hand; only a tag ruleset on GitHub could, which is a setting of the owner's.
@@ -95,7 +108,8 @@ release-tag: refused: nightly run 50874559558 on fa3c68452851c5110bf8eaa0c2df67d
 release-tag: no commit is releasable: none of the newest 100 nightly runs is a full pass
 ```
 
-Both ended with exit 1. No commit is releasable yet, because no nightly run had a
+Both ended with exit 1. With `GH_REPO` or `GH_HOST` set to another place the answer
+for fa3c68452 was the same, later that day. No commit is releasable yet, because no nightly run had a
 CodeQL job. The first one can be that of the first nightly run after this card has
 landed.
 
@@ -118,7 +132,7 @@ commit only after the first full night: run it then on that run's commit.
 ## The self-test
 
 `tests/check-release-tag.sh` runs the script in a scratch clone against a stub `gh`
-that applies the script's own `--jq` programs: 41 cases, then 39 mutants, each
-refused by the case it names, in about 20 seconds. Before `codeql` was a job of
+that applies the script's own `--jq` programs: 51 cases, then 51 mutants, each
+refused by the case it names, in about 30 seconds. Before `codeql` was a job of
 `macos.yml` the good case was red: "wanted codeql (actions, none, ubuntu-latest):
 success; wanted codeql (c-cpp, manual, macos-latest): success".

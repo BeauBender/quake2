@@ -16,7 +16,7 @@
 set -u
 LC_ALL=C
 export LC_ALL
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GH_REPO
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GH_REPO GH_HOST
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
@@ -39,8 +39,10 @@ bad()
 }
 
 # the stub: gh api ENDPOINT --jq PROGRAM answers with fix/runs.json or
-# fix/jobs-ID.json; without the file it fails, as on a 404
-mkdir -p "$tmp/bin" "$tmp/fix" "$tmp/good" "$tmp/repo/scripts" || exit 1
+# fix/jobs-ID.json; without the file it fails, as on a 404. It chooses the
+# repository as gh does: $GH_REPO, else the remote upstream before origin. Any
+# but that of origin has the answers in other/, where run 13 is on c4
+mkdir -p "$tmp/bin" "$tmp/fix" "$tmp/good" "$tmp/other" "$tmp/repo/scripts" || exit 1
 cat > "$tmp/bin/gh" <<'END'
 #!/bin/sh
 [ "$1" = api ] && [ "$3" = --jq ] || exit 1
@@ -50,7 +52,10 @@ workflows/macos.yml/runs\?event=schedule\&per_page=100) f=runs ;;
 runs/*/jobs\?per_page=100) f=${e#runs/} f=jobs-${f%%/*} ;;
 *) echo "gh: unexpected endpoint $2" >&2; exit 1 ;;
 esac
-jq -r "$4" "$T/fix/$f.json"
+origin=$(git remote get-url origin)
+[ "${GH_REPO:-$(git remote get-url upstream)}" = "$origin" ] && d=fix || d=other
+[ -z "${GH_HOST:-}" ] || d=other
+jq -r "$4" "$T/$d/$f.json"
 END
 chmod +x "$tmp/bin/gh"
 T=$tmp
@@ -58,7 +63,9 @@ PATH=$tmp/bin:$PATH
 export T PATH
 
 # the scratch clone: c1 to c4 on main, c4 newer than the last nightly run,
-# and the head of a pull request on c3. The origin has the tag v0.
+# and the head of a pull request on c3. The origin has the tag v0. The clone
+# has the remote upstream too, as FORK.md says. second.git is another clone of
+# the origin, for the case git-dir.
 git init -q --bare "$tmp/origin" && git -C "$tmp/origin" config maintenance.auto false || exit 1
 git init -q "$tmp/repo" && cd "$tmp/repo" && git config maintenance.auto false || exit 1
 empty=$(git mktree < /dev/null)
@@ -69,7 +76,9 @@ c4=$(git commit-tree -m 4 -p "$c3" "$empty")
 pull=$(git commit-tree -m pull -p "$c3" "$empty")
 [ "${#pull}" -eq 40 ] && git remote add origin "$tmp/origin" &&
 	git push -q origin "$c4:refs/heads/main" "$pull:refs/heads/lane" "$c1:refs/tags/v0" &&
-	git fetch -q --no-tags origin || exit 1
+	git fetch -q --no-tags origin && git remote add upstream "$tmp/upstream" || exit 1
+git init -q --bare "$tmp/second.git" && git -C "$tmp/second.git" config maintenance.auto false &&
+	git -C "$tmp/second.git" remote add origin "$tmp/origin" && git -C "$tmp/second.git" fetch -q --no-tags origin || exit 1
 
 # the good answers: run 13 on c3 and run 12 on c2, the jobs of both as
 # macos.yml reports them on its schedule, and an older run that failed
@@ -86,12 +95,14 @@ cp "$tmp/good/jobs-13.json" "$tmp/good/jobs-12.json" || exit 1
 jq -n --arg c1 "$c1" --arg c2 "$c2" --arg c3 "$c3" '
 	def run($i; $c; $r): {id: $i, event: "schedule", head_sha: $c, conclusion: $r, run_attempt: 1};
 	{total_count: 3, workflow_runs: [run(13; $c3; "success"), run(12; $c2; "success"), run(11; $c1; "failure")]}' > "$tmp/good/runs.json" || exit 1
+cp "$tmp/good/"*.json "$tmp/other/" && jq --arg c4 "$c4" '.workflow_runs[0].head_sha = $c4' "$tmp/good/runs.json" > "$tmp/other/runs.json" || exit 1
 
 # tag_case NAME EXIT TEXT... -- [FILE JQ]...: the script on the good answers,
 # each named file edited by its JQ ("-": the file is missing, "empty": it has
 # no byte, "cut": its second half is lost), prints every TEXT. TAG and SHA are
-# its arguments, OPT an option before them. MADE is what the tag v1 is
-# afterwards: nothing, but for the case that makes it
+# its arguments, OPT an option before them, and VAR a NAME=VALUE that only the
+# script gets in its environment. MADE is what the tag v1 is afterwards:
+# nothing, but for the cases that make it
 tag_case()
 {
 	local name=$1 want=$2 rc=0 o f texts=() t
@@ -117,7 +128,7 @@ tag_case()
 	done
 	cp "$script" scripts/release-tag.sh
 	# shellcheck disable=SC2086 # OPT is one word or none
-	o=$(cd / && bash "$tmp/repo/scripts/release-tag.sh" ${OPT:-} "${TAG-v1}" "${SHA-$c3}" 2>&1) || rc=$?
+	o=$(cd / && env ${VAR:+"$VAR"} bash "$tmp/repo/scripts/release-tag.sh" ${OPT:-} "${TAG-v1}" "${SHA-$c3}" 2>&1) || rc=$?
 	why="case $name: exit $rc: $o"
 	[ "$rc" = "$want" ] || return 1
 	for t in "${texts[@]}"; do
@@ -149,6 +160,18 @@ one()
 	case $1 in
 	good) tag_case "$1" 0 "$c3 is releasable: nightly run 13, attempt 1" "git tag -a v1 -m v1 $c3" -- ;;
 	create) OPT=--create MADE="refs/tags/v1 tag $c3" tag_case "$1" 0 "nothing is pushed" -- ;;
+	# another repository answers for the remote upstream, for GH_REPO and for
+	# GH_HOST, and a GIT_DIR names another clone
+	other-remote) tag_case "$1" 0 "$c3 is releasable: nightly run 13," -- ;;
+	other-remote-run) SHA=$c4 no "$1" "no nightly run on $c4 passed" -- ;;
+	gh-repo) VAR=GH_REPO=o/other tag_case "$1" 0 "$c3 is releasable: nightly run 13," -- ;;
+	gh-host) VAR=GH_HOST=other.invalid tag_case "$1" 0 "$c3 is releasable: nightly run 13," -- ;;
+	no-origin) git config --rename-section remote.origin remote.gone
+		tag_case "$1" 1 "refused: this clone has no remote origin" "the newest releasable commit is not known" --
+		set -- $?
+		git config --rename-section remote.gone remote.origin
+		return "$1" ;;
+	git-dir) VAR=GIT_DIR=$tmp/second.git OPT=--create MADE="refs/tags/v1 tag $c3" tag_case "$1" 0 "nothing is pushed" -- ;;
 	# a job that no runner took, run again by ci-capacity-rerun.yml
 	attempt-2) tag_case "$1" 0 "nightly run 13, attempt 2" -- runs "$run.run_attempt = 2" ;;
 	# another night on the same commit failed
@@ -156,8 +179,8 @@ one()
 	no-nightly) SHA=$c4 no "$1" "no nightly run on $c4 passed" -- ;;
 	# the head of a pull request and a commit git does not have, each with a
 	# scheduled run that passed
-	pull-head) SHA=$pull tag_case "$1" 1 "refused: $pull is not on main" -- runs "$run.head_sha = \"$pull\"" ;;
-	unknown) SHA=${c3%????}0000 tag_case "$1" 1 "0000 is not on main" -- runs "$run.head_sha = \"${c3%????}0000\"" ;;
+	pull-head) SHA=$pull tag_case "$1" 1 "refused: $pull is not on main" "$new2" -- runs "$run.head_sha = \"$pull\"" ;;
+	unknown) SHA=${c3%????}0000 tag_case "$1" 1 "0000 is not on main" "$new2" -- runs "$run.head_sha = \"${c3%????}0000\"" ;;
 	pull-run) tag_case "$1" 1 "no nightly run on $c3 passed" "$new2" -- runs "$run.event = \"pull_request\"" ;;
 	push-run) tag_case "$1" 1 "no nightly run on $c3 passed" "$new2" -- runs "$run.event = \"push\"" ;;
 	hand-run) tag_case "$1" 1 "no nightly run on $c3 passed" "$new2" -- runs "$run.event = \"workflow_dispatch\"" ;;
@@ -172,8 +195,14 @@ one()
 	job-missing) part "$1" "wanted invariants_macos (ios): success" "$ios empty else . end) | .total_count = (.jobs | length)" ;;
 	job-added) part "$1" "got new: success" '.jobs += [{name: "new", conclusion: "success"}] | .total_count += 1' ;;
 	job-twice) part "$1" "got gated: skipped" '.jobs += [{name: "gated", conclusion: "skipped"}] | .total_count += 1' ;;
+	# one job whose name holds the lines of two, and one with a tab before it
+	job-name-line) part "$1" "got codeql (actions, none, ubuntu-latest): success?codeql (c-cpp, manual, macos-latest): success" '.jobs |= map(select(.name | startswith("codeql (c-cpp") | not) | if .name | startswith("codeql") then .name += ": success\ncodeql (c-cpp, manual, macos-latest)" else . end) | .total_count = (.jobs | length)' ;;
+	job-name-tab) part "$1" "got ?invariants_macos (ios): success" "$ios .name |= \"\\t\\(.)\" else . end)" ;;
 	no-codeql) part "$1" "wanted codeql (" '.jobs |= map(select(.name | startswith("codeql") | not)) | .total_count = (.jobs | length)' ;;
 	none) tag_case "$1" 1 "no commit is releasable" -- runs '.workflow_runs[].conclusion = "failure"' ;;
+	# the newest nights are not on main as the clone has it
+	newest-off-main) SHA=$c4 tag_case "$1" 1 "no nightly run on $c4 passed" "$new2; nightly run 13 is on $pull, which is not on main as this clone has it (git fetch origin)" -- runs "$run.head_sha = \"$pull\"" ;;
+	none-on-main) SHA=$c4 tag_case "$1" 1 "no commit is releasable" "; nightly run 13 is on $pull, which is not on main as this clone has it (git fetch origin)" -- runs ".workflow_runs[].head_sha = \"$pull\"" ;;
 	none-ever) tag_case "$1" 1 "no commit is releasable" -- runs '.workflow_runs = [] | .total_count = 0' ;;
 	# the answers of gh: the run list, the jobs of the run, and those of a
 	# newer run on another commit, without which the newest is not known
@@ -198,16 +227,16 @@ one()
 	esac
 }
 script=$SCRIPT
-for c in good create attempt-2 other-night no-nightly pull-head unknown pull-run push-run hand-run \
-	run-failed run-cancelled run-going job-skipped job-cancelled job-failed job-waits job-renamed job-missing job-added job-twice no-codeql \
-	none none-ever runs-- runs-empty runs-cut jobs-- jobs-empty jobs-cut jobs-page newest-unread \
+for c in good create other-remote other-remote-run gh-repo gh-host no-origin git-dir attempt-2 other-night no-nightly pull-head unknown pull-run push-run hand-run \
+	run-failed run-cancelled run-going job-skipped job-cancelled job-failed job-waits job-renamed job-missing job-added job-twice job-name-line job-name-tab no-codeql \
+	none none-ever newest-off-main none-on-main runs-- runs-empty runs-cut jobs-- jobs-empty jobs-cut jobs-page newest-unread \
 	sha-short sha-branch tag-here tag-origin origin-gone tag-option tag-shell tag-dots usage; do
 	one "$c" || bad "$why"
 done
 
 # ── the mutants ─────────────────────────────────────────────────────────
 # mutant CASE OLD NEW: the script with the one text OLD made NEW fails the case
-mutants=0
+mutants=0 plain=$cases
 mutant()
 {
 	local s
@@ -228,7 +257,17 @@ if [ "$fails" -eq 0 ]; then
 	mutant create 'git tag -a "$tag" -m "$tag" "$sha"' 'git tag "$tag" "$sha"'
 	mutant attempt-2 ' and .conclusion == "success")' ' and .conclusion == "success" and .run_attempt == 1)'
 	mutant no-nightly '[ "$on" = "$sha" ]' true
-	mutant pull-head 'git merge-base --is-ancestor "$sha" refs/remotes/origin/main 2> /dev/null' true
+	mutant other-remote 'export GH_REPO' ''
+	mutant other-remote-run 'export GH_REPO' ''
+	mutant gh-repo 'GH_REPO=$(git remote get-url origin)' 'GH_REPO=${GH_REPO:-$(git remote get-url origin)}'
+	mutant gh-host 'GIT_CONFIG_COUNT GH_HOST' GIT_CONFIG_COUNT
+	mutant no-origin ' || refuse "this clone has no remote origin"' ''
+	mutant git-dir 'unset GIT_DIR ' 'unset '
+	mutant pull-head 'on_main "$sha"' true
+	mutant newest-off-main '! on_main "$on"' false
+	mutant none-on-main '! on_main "$on"' false
+	mutant newest-off-main '(nightly run %s)%s' '(nightly run %s)%.0s'
+	mutant none-on-main 'is a full pass%s' 'is a full pass%.0s'
 	mutant pull-head 'refs/remotes/origin/main 2>' 'refs/remotes/origin/lane 2>'
 	mutant push-run '.event == "schedule" and ' ''
 	mutant pull-run '.event == "schedule"' '.event != "push"'
@@ -237,13 +276,15 @@ if [ "$fails" -eq 0 ]; then
 	for c in job-skipped job-cancelled job-failed job-waits job-renamed job-missing job-added job-twice no-codeql; do
 		mutant "$c" '	[ "$got" != "$jobs" ] || return 0' '	return 0'
 	done
-	mutant job-skipped '"\(.name): \(.conclusion)"' '"\(.name): \(if .name | startswith("inv") then "success" else .conclusion end)"'
+	mutant job-skipped ': \(.conclusion)"' ': \(if .name | startswith("inv") then "success" else .conclusion end)"'
+	mutant job-name-line ' | gsub("[\t\n\r]"; "?")' ''
+	mutant job-name-tab '"[\t\n\r]"' '"[\n\r]"'
 	mutant job-added '[ "$got" != "$jobs" ]' '[ -n "$(comm -13 <(echo "$got") <(echo "$jobs"))" ]'
 	mutant job-missing '[ "$got" != "$jobs" ]' '[ -n "$(comm -23 <(echo "$got") <(echo "$jobs"))" ]'
 	mutant job-twice '| sort[]' '| unique[]'
 	mutant runs-empty '[ "${out%%$'"'\\n'"'*}" = answer ]' true
 	mutant jobs-page ' < /dev/null) || return 1' ' < /dev/null)'
-	mutant runs-cut "{ runs='' unread=1; refuse" "{ runs=''; refuse"
+	mutant runs-cut "runs='' unread=1" "runs='' unread=0"
 	mutant jobs-page 'if .total_count == (.jobs | length)' 'if true'
 	mutant newest-unread '		[ "$unread" = 0 ] || break' ''
 	mutant no-nightly '			exit 1' '			exit 0'
@@ -257,4 +298,4 @@ if [ "$fails" -eq 0 ]; then
 	mutant tag-dots 'git check-ref-format "refs/tags/$tag"' true
 fi
 [ "$fails" -eq 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
-echo "$me: ok ($cases cases, $mutants mutants refused)"
+echo "$me: ok ($plain cases, $mutants mutants refused)"

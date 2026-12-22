@@ -79,10 +79,14 @@ request or a push covered.
 1. `git fetch origin`, then `scripts/release-tag.sh TAG SHA` with the full
    commit id. It makes nothing. On a releasable commit it prints the
    `git tag` command. On any other it says why not, and names the newest
-   commit that is releasable, if there is one.
-2. `scripts/release-tag.sh --create TAG SHA` makes the annotated tag in your
+   commit that is releasable, if there is one. When it prints an attempt above
+   1, jobs of that run were run again and passed: that counts, but look at
+   what failed in the first attempt.
+2. Look at the open code scanning alerts of `main`. The script says that
+   CodeQL ran, not that it found nothing.
+3. `scripts/release-tag.sh --create TAG SHA` makes the annotated tag in your
    clone.
-3. `git push origin refs/tags/TAG` publishes it. The script never pushes.
+4. `git push origin refs/tags/TAG` publishes it. The script never pushes.
    Make a GitHub release only from a tag that is there already
    (`gh release create TAG --verify-tag`), since GitHub otherwise makes the
    tag itself, on the tip of `main`.
@@ -91,4 +95,6 @@ GitHub chooses the commit of a nightly run: the tip of `main` when the run
 starts, which can be many hours after its planned time. To release a newer
 commit, wait for the next night. When a nightly run lost a job because no
 runner took it, "Re-run failed jobs" on that run is enough: it runs on the
-same commit.
+same commit. After a job was added or renamed on `main`, the script there
+refuses the nights before that change: check out the night's own commit and run
+the script of that commit, which judges its night.
