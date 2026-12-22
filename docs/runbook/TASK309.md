@@ -38,8 +38,10 @@ differently.
   `SDL_Rect` cast to float, `SDL_GetWindowPixelDensity` and the size in pixels; with no window or no rectangle the
   insets stay zero (`memset`).
 - Overlay: `IN_TouchSync` (`src/client/input/sdl3.c`) hands `Touch_SetLayout` the same integer rectangle, but the whole
-  window in points (`SDL_GetWindowSize`) when SDL has none or an empty one; `Touch_ToViddef` then gets that rectangle,
-  the same density and `SDL_GetWindowSizeInPixels`.
+  window in points (`SDL_GetWindowSize`) if the call fails or the rectangle is empty, which the vendored SDL does not
+  do: with no safe rectangle it answers the whole window in points, to both sides
+  (`third_party/SDL3/src/video/SDL_video.c:4364-4380`; the fallback is FIX399's guard now). `Touch_ToViddef` then gets
+  that rectangle, the same density and `SDL_GetWindowSizeInPixels`.
 - `rmb_encode.m` (`rmb_target_size`) only reports the frame size the present is given; it adds no input of its own.
 
 ### What changed (slice b)

@@ -1072,6 +1072,9 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 		return false;
 	}
 
+	/* the vendored SDL fails only for a bad window or no video, and answers the
+	 * whole window when it has no safe rectangle (SDL_video.c:4364-4380), so
+	 * Touch_SafeRect's own fallback is a guard (FIX399) */
 	if (!rm_safe_window(win, &r))
 	{
 		SDL_zero(r);

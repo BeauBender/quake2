@@ -211,10 +211,12 @@ touch_rect_t Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, in
 
 /*
  * The safe rectangle the overlay is placed by, in points: safe, or, when it
- * is empty (SDL has none), the whole window of pw by ph pixels, which
- * Touch_ToViddef meets with no inset, as the renderer does (FIX399).
- * pw / density is not always the window's whole points w by h, which are
- * taken only when there is no size in pixels.
+ * is empty, the whole window of pw by ph pixels, which Touch_ToViddef meets
+ * with no inset, as the renderer does (FIX399). A guard: the vendored SDL
+ * answers the whole window when it has no safe rectangle
+ * (third_party/SDL3/src/video/SDL_video.c:4364-4380). pw / density is not
+ * always the window's whole points w by h, which are taken only when there is
+ * no density or no size in pixels.
  */
 touch_rect_t Touch_SafeRect(touch_rect_t safe, float density, int pw, int ph, int w, int h);
 
