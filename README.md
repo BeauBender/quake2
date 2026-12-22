@@ -288,8 +288,8 @@ Those include `check-ios.sh`, which compiles the iOS simulator objects and,
 when the iPhone SDK is present, the device objects; `check-tvos.sh` and
 `check-visionos.sh`, which compile the tvOS and visionOS simulator objects
 when the runner image has those SDKs and otherwise report skipped; and
-`check-unit-sanitizers.sh`. CodeQL compiles `ref_metal` without its shaders,
-and Cppcheck analyses the source on a Linux runner.
+`check-unit-sanitizers.sh`. CodeQL, nightly, compiles `ref_metal` without its
+shaders, and Cppcheck analyses the source on a Linux runner.
 
 Built only locally, never in CI: the linked app bundles (`tests/check-ios.sh
 --full` builds the iOS simulator bundle with `make ios` and, with the iPhone

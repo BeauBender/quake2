@@ -71,6 +71,15 @@ void IN_KeyEvent(int key, qboolean down, qboolean special);
 void IN_CharEvent(int key);
 
 /*
+ * The touch pad's Menu button (TASK335): Esc. With the touch controls off
+ * (on 0) it is all a finger has in the game, so while a layout is up, which
+ * Esc puts away and the server may keep, every second press opens the menu,
+ * and the one before it is Esc and counts as any key, which ends an
+ * intermission.
+ */
+void IN_TouchMenuKey(qboolean on, qboolean down);
+
+/*
  * The touch overlay (TASK151): what to draw now, at most max entries, each
  * rectangle in viddef pixels over the zone a finger hits (FIX210), and a
  * scale for them, 1. 0 when the touch controls are off or hidden

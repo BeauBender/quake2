@@ -108,6 +108,26 @@ M_IsGame(const char *gamename)
 	return false;
 }
 
+/* The name of a map or a mod, read from a directory or from maps.lst, goes
+   into a line of command text only if the line stays one command: a volume
+   may give back a ';' that was not written (FIX435). Else a popup says so. */
+static qboolean
+M_NameFitsCommand(const char *name)
+{
+	if (!name[Cmd_NameSpan(name)])
+	{
+		return true;
+	}
+
+	Menu_StartPopup(&m_popup,
+		"This name holds a ';', a quote\n"
+		"or a control character: rename\n"
+		"it to start it from here.",
+		3000);
+
+	return false;
+}
+
 static void
 M_Banner(const char *name)
 {
@@ -2346,7 +2366,7 @@ Joy_MenuInit(void)
 	s_joy_touch_box.generic.callback = TouchControlsFunc;
 	s_joy_touch_box.itemnames = yesno_names;
 	s_joy_touch_box.curvalue = (Cvar_VariableValue("in_touch") != 0);
-	s_joy_touch_box.generic.statusbar = "read at start";
+	s_joy_touch_box.generic.statusbar = "off keeps the buttons for the menus";
 	Menu_AddItem(&s_joy_menu, (void *)&s_joy_touch_box);
 
 	s_joy_touch_scale_slider.generic.type = MTYPE_SLIDER;
@@ -3937,6 +3957,11 @@ ModsApplyActionFunc(void *unused)
 		return;
 	}
 
+	if (!M_NameFitsCommand(modnames.data[i]))
+	{
+		return;
+	}
+
 	if (Com_ServerState())
 	{
 		// equivalent to "killserver" cmd, but avoids cvar latching below
@@ -4999,6 +5024,11 @@ StartServerActionFunc(void *self)
 	}
 
 	startmap++;
+
+	if (!M_NameFitsCommand(startmap))
+	{
+		return;
+	}
 
 	maxclients = (float)strtod(s_maxclients_field.buffer, (char **)NULL);
 	timelimit = (float)strtod(s_timelimit_field.buffer, (char **)NULL);

@@ -491,6 +491,12 @@ S_LoadSound(sfx_t *s)
 		return sc;
 	}
 
+	/* there was no room for it, do not read it at every play */
+	if (s->refused)
+	{
+		return NULL;
+	}
+
 	/* load it */
 	if (s->truename)
 	{
@@ -570,7 +576,7 @@ S_LoadSound(sfx_t *s)
 	}
 
 	FS_FreeFile(data);
-	return sc;
+	return s->cache;
 }
 
 /*
@@ -650,6 +656,7 @@ S_FindOrCreateSfx(const char *name)
 	strcpy(sfx->name, name);
 	sfx->registration_sequence = s_registration_sequence;
 	sfx->is_silenced_muzzle_flash = false;
+	sfx->refused = false;
 
 	return sfx;
 }
@@ -678,6 +685,7 @@ S_AliasName(const char *aliasname, const char *truename)
 	}
 
 	sfx->cache = NULL;
+	sfx->refused = false;
 	Q_strlcpy(sfx->name, aliasname, sizeof(sfx->name));
 	sfx->registration_sequence = s_registration_sequence;
 	sfx->truename = Z_Malloc(strlen(truename) + 1);
@@ -715,6 +723,12 @@ S_RegisterSound(const char *name)
 	if (!sfx)
 	{
 		return NULL;
+	}
+
+	/* a sound of an earlier map is tried again */
+	if (sfx->registration_sequence != s_registration_sequence)
+	{
+		sfx->refused = false;
 	}
 
 	sfx->registration_sequence = s_registration_sequence;
@@ -850,6 +864,28 @@ S_HasFreeSpace(void)
 	return (num_sfx + used) < MAX_SFX;
 }
 
+static void S_FreePlaysound(playsound_t *ps);
+
+/*
+ * Frees the pending playsounds
+ * of a sound
+ */
+static void
+S_DropPlaysounds(const sfx_t *sfx)
+{
+	playsound_t *ps, *next;
+
+	for (ps = s_pendingplays.next; ps != &s_pendingplays; ps = next)
+	{
+		next = ps->next;
+
+		if (ps->sfx == sfx)
+		{
+			S_FreePlaysound(ps);
+		}
+	}
+}
+
 /*
  * Called after registering of
  * sound has ended
@@ -857,42 +893,59 @@ S_HasFreeSpace(void)
 void
 S_EndRegistration(void)
 {
-	int i;
+	int i, j;
 	sfx_t *sfx;
+	const qboolean has_free_space = S_HasFreeSpace();
 
-	if (!S_HasFreeSpace())
+	/* free the cache of every sound not from this registration
+	   sequence, so that none of them counts against the bound of the
+	   sound cache */
+	for (i = 0, sfx = known_sfx; i < num_sfx; i++, sfx++)
 	{
-		/* free any sounds not from this registration sequence */
-		for (i = 0, sfx = known_sfx; i < num_sfx; i++, sfx++)
+		if (!sfx->name[0])
 		{
-			if (!sfx->name[0])
+			continue;
+		}
+
+		if (sfx->registration_sequence != s_registration_sequence)
+		{
+			/* it is possible to have a leftover from a server that
+			   didn't finish loading */
+			S_CacheFree(sfx);
+			sfx->refused = false;
+
+			/* a menu sound may still play, its channel has a
+			   position in the samples just freed */
+			for (j = 0; j < MAX_CHANNELS; j++)
 			{
-				continue;
+				if (channels[j].sfx == sfx)
+				{
+					memset(&channels[j], 0, sizeof(channels[j]));
+				}
 			}
 
-			if (sfx->registration_sequence != s_registration_sequence)
+			if (!has_free_space)
 			{
-				/* it is possible to have a leftover */
-				if (sfx->cache)
-				{
-					Z_Free(sfx->cache); /* from a server that didn't finish loading */
-				}
+				/* the entry is free for another sound now */
+				S_DropPlaysounds(sfx);
 
 				if (sfx->truename)
 				{
 					Z_Free(sfx->truename);
+					sfx->truename = NULL;
 				}
 
-				sfx->cache = NULL;
 				sfx->name[0] = 0;
 			}
 		}
 	}
 
-	/* load everything in */
+	/* load everything of this registration in, a sound of an earlier
+	   one is loaded when it is played */
 	for (i = 0, sfx = known_sfx; i < num_sfx; i++, sfx++)
 	{
-		if (!sfx->name[0])
+		if (!sfx->name[0] ||
+			(sfx->registration_sequence != s_registration_sequence))
 		{
 			continue;
 		}
@@ -1689,10 +1742,7 @@ S_Shutdown(void)
 		}
 
 
-		if (sfx->cache)
-		{
-			Z_Free(sfx->cache);
-		}
+		S_CacheFree(sfx);
 
 		if (sfx->truename)
 		{

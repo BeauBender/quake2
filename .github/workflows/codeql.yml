@@ -1,77 +1,16 @@
 name: "CodeQL"
 run-name: CodeQL
 on:
-  push:
-    branches:
-      - 'main'
-  pull_request:
-    types:
-      - opened
-      - synchronize
-concurrency:
-  # A pull request has one group, and a newer push to it cancels the run it
-  # supersedes. A push to main has one group too (TASK211), so a newer push
-  # cancels the main run it supersedes and no pull request run; the newer
-  # run analyses a tree that holds the older one's commits. Any other run
-  # has a group of its own run id. tests/check-ci-map.sh holds this line.
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  schedule:
+    # Every night on main, and nowhere else (TASK355,
+    # docs/decisions/0018-ci-once-per-change.md): the c-cpp analysis takes a
+    # macOS runner. tests/check-ci-map.sh holds this trigger.
+    - cron: '47 9 * * *'
 # No token permission unless a job names it.
 permissions: {}
 jobs:
-  changes:
-    name: Changes
-    runs-on: ubuntu-latest
-    permissions:
-      # actions/checkout reads the repository. security-events: read, on
-      # this job only (FIX322), lets the script list main's code scanning
-      # analyses (GET /repos/{owner}/{repo}/code-scanning/analyses, which
-      # asks for security_events read and nothing else).
-      contents: read
-      security-events: read
-    outputs:
-      analyze: ${{ steps.diff.outputs.analyze }}
-      matrix: ${{ steps.diff.outputs.matrix }}
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        # The pull request checkout is a merge commit: HEAD^1 is the base.
-        # A push to main is the squash commit: HEAD^1 is main before it.
-        # The c-cpp base of a push is the commit of main's last analysis
-        # (FIX322), which can lie far back, so a push needs the whole
-        # history; a treeless fetch keeps it cheap (a diff reads trees).
-        # Strings: in an expression 0 is falsy, so a bare 0 here gives 2.
-        fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
-        filter: ${{ github.event_name == 'push' && 'blob:none' || '' }}
-        # The script reads only git; it needs no token after the checkout.
-        persist-credentials: false
-    - name: Which analyses the change needs
-      id: diff
-      # The actions analysis, as before: every push to main analyses, and
-      # a pull request skips both analyses only when every changed path is
-      # Markdown under doc/ or docs/ or at the top level. The c-cpp
-      # analysis (PERF4), on a pull request and on a push of one commit to
-      # main, runs only when a changed path is an input of the Build step
-      # below or one the script's trace cannot place (its header lists
-      # them). Anything unexpected analyses. The script prints counts only,
-      # never a file name.
-      env:
-        # The commit main was at before the push (github.event.before): the
-        # c-cpp analysis is left out of a push only when it is HEAD^1.
-        CODEQL_PUSH_BEFORE: ${{ github.event.before }}
-        # For gh api (FIX322): the job's token, security-events: read, on a
-        # push only; a pull request needs no gh and gets none.
-        GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
-      run: bash .github/scripts/codeql-changes.sh
   analyze:
     name: Analyze
-    # Runs unless the changes job said false: a failed or missing decision
-    # analyses. A skipped matrix job may report under its unexpanded name
-    # (plain "Analyze"), not the names of its matrix jobs, so read the real
-    # check names from a run before making any of them required.
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.analyze != 'false' }}
     runs-on: ${{ matrix.runner }}
     permissions:
       # analyze uploads its SARIF to code scanning; actions/checkout reads
@@ -83,11 +22,14 @@ jobs:
 
     strategy:
       fail-fast: false
-      # The legs the changes job chose (PERF4): actions, and c-cpp unless no
-      # Build input changed. Each leg is the one this matrix listed before,
-      # so the check names and the code scanning configurations are the
-      # same. With no decision (a failed changes job) both legs run.
-      matrix: ${{ fromJSON(needs.changes.outputs.matrix || '{"include":[{"language":"actions","build-mode":"none","runner":"ubuntu-latest"},{"language":"c-cpp","build-mode":"manual","runner":"macos-latest"}]}') }}
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+            runner: ubuntu-latest
+          - language: c-cpp
+            build-mode: manual
+            runner: macos-latest
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,32 +56,3 @@ jobs:
       uses: github/codeql-action/analyze@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
       with:
         category: "/language:${{ matrix.language }}"
-  cppcheck:
-    name: Cppcheck
-    runs-on: ubuntu-latest
-    container:
-      image: public.ecr.aws/docker/library/debian@sha256:2d46f43b677a047cfab870549eea0d83d0a9bea2f55b3f481efc901043916c2a # debian:testing
-    permissions:
-      # actions/checkout reads the repository; upload-sarif uploads to
-      # code scanning. The repository is public, so actions: read is not
-      # needed.
-      contents: read
-      security-events: write
-    steps:
-    - name: Install build dependencies
-      run: |
-        apt update
-        apt install -y cppcheck
-    - name: Check out repository code
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Run Cppcheck
-      run: |
-        cppcheck -j 4 --enable=all --output-format=sarif \
-          --output-file=cppcheck_results.sarif --inconclusive --library=posix \
-          --check-level=exhaustive \
-          --suppress=missingIncludeSystem \
-          -DYQ2OSTYPE=\"Linux\" src
-    - name: Upload SARIF to GitHub Code Scanning
-      uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
-      with:
-        sarif_file: cppcheck_results.sarif
