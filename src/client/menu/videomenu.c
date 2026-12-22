@@ -258,23 +258,25 @@ ResetDefaults(void *unused)
 #define AUTO_MODE_NAME   "[Auto      ]"
 
 static renderer_type
-CurrentRendererByCvar(void)
+CurrentRenderer(void)
 {
-	if (Q_stricmp(vid_renderer->string, "gl3") == 0)
+	const char *name = VidRules_Running(vid_loaded_renderer, vid_renderer->string);
+
+	if (Q_stricmp(name, "gl3") == 0)
 	{
 		return ref_gl3;
 	}
-	if (Q_stricmp(vid_renderer->string, "gl1") == 0)
+	if (Q_stricmp(name, "gl1") == 0)
 	{
 		return ref_gl1;
 	}
-	if (Q_stricmp(vid_renderer->string, "soft") == 0)
+	if (Q_stricmp(name, "soft") == 0)
 	{
 		return ref_soft;
 	}
 #ifdef __APPLE__
 	// Metal reads gl1's cvars by gl1's names: gl1's settings apply.
-	if (Q_stricmp(vid_renderer->string, "metal") == 0)
+	if (Q_stricmp(name, "metal") == 0)
 	{
 		return ref_gl1;
 	}
@@ -295,7 +297,7 @@ static const int gl_filter_list_len = ARRLEN(gl_filter_list);
 static void
 ApplyFilter(void* unused)
 {
-	switch (CurrentRendererByCvar())
+	switch (CurrentRenderer())
 	{
 		case ref_gl3:
 		case ref_gl1:
@@ -332,9 +334,9 @@ MetalModeMask(void)
 }
 
 /*
- * The renderer the menu was built for: every item's greying, value and
- * cvar name belong to it. "apply" writes the renderer's own cvar first, so
- * vid_renderer no longer names it by then.
+ * The renderer the menu was built for, the one that runs (VidRules_Running):
+ * every item's greying, value and cvar name belong to it. vid_renderer may
+ * name another: "apply" writes it first, and a static build never does.
  */
 static char s_built_renderer[32];
 
@@ -798,7 +800,7 @@ static void
 RestartNeededSDL3Msg(void *unused)
 {
 	// gl1 and Metal take vid_gamma at vid_restart.
-	if (CurrentRendererByCvar() == ref_gl1)
+	if (CurrentRenderer() == ref_gl1)
 	{
 		Menu_SetStatusBar(&s_opengl_menu, "apply required");
 	}
@@ -2563,7 +2565,8 @@ VID_MenuInit(void)
 		vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
 	}
 
-	Q_strlcpy(s_built_renderer, vid_renderer->string, sizeof(s_built_renderer));
+	Q_strlcpy(s_built_renderer, VidRules_Running(vid_loaded_renderer, vid_renderer->string),
+			sizeof(s_built_renderer));
 
 	// Renderer selection box.
 	// MAXRENDERERS + Custom + NULL.
@@ -2589,7 +2592,7 @@ VID_MenuInit(void)
 	resolutions[NUMMODES + 1] = CUSTOM_MODE_NAME;
 	resolutions[NUMMODES + 2] = NULL;
 
-	const renderer_type current_renderer = CurrentRendererByCvar();
+	const renderer_type current_renderer = CurrentRenderer();
 
 	static const char *uiscale_names[] = {
 		"auto",

@@ -14,8 +14,9 @@
  *
  * =======================================================================
  *
- * The keyboard presets (TASK337): WASD with mouse look and classic
- * Quake II, as tables. The classic one follows default.cfg as the engine
+ * The binding presets (TASK337): WASD with mouse look and classic
+ * Quake II, as tables, and the plan, the apply and the undo of those and
+ * of the controller's defaults. The classic table follows default.cfg as the engine
  * binds it (read with bindlist after +unbindall +exec default.cfg; the
  * probe is in docs/runbook/TASK337.md); that file is game data and is not
  * copied here. doc/020_installation.md shows both tables.
@@ -166,4 +167,173 @@ KeyPreset_Target(int preset, int key)
 	}
 
 	return NULL;
+}
+
+/* The movement and look commands of the controls menu's Keys page
+   (bindnames in menu/menu.c), the only ones a preset clears. */
+static const char *const move_cmds[] = {
+	"+forward", "+back", "+left", "+right", "+speed", "+moveleft",
+	"+moveright", "+strafe", "+lookup", "+lookdown", "centerview",
+	"+mlook", "+klook", "+moveup", "+movedown"
+};
+
+/* Whether cmd is one of them and the preset gives it to a key. */
+static qboolean
+Moves(int preset, const char *cmd)
+{
+	const char *to;
+	int i, key;
+
+	for (i = 0; i < NUM(move_cmds) && strcmp(cmd, move_cmds[i]); i++)
+	{
+	}
+
+	if (i == NUM(move_cmds))
+	{
+		return false;
+	}
+
+	for (key = 0; key < K_LAST; key++)
+	{
+		to = KeyPreset_Target(preset, key);
+
+		if (to && !strcmp(to, cmd))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * What the preset makes of key: its command, "" to clear it, or NULL when
+ * the key stays as it is. A key the table names is taken back from a
+ * server, which otherwise keeps running its own binding there.
+ */
+static const char *
+Change(int preset, int key)
+{
+	const char *has = Key_PlayerBinding(key);
+	const char *to = KeyPreset_Target(preset, key);
+
+	if (to)
+	{
+		return strcmp(has, to) || Key_BindingIsServer(key) ? to : NULL;
+	}
+
+	/* the controller's _ALT layer and its paddles are the player's own */
+	if (!KeyPreset_InScope(preset, key) || key >= K_JOY_FIRST_BTN_ALT ||
+		(key >= K_PADDLE_RIGHT_1 && key <= K_PADDLE_LEFT_2))
+	{
+		return NULL;
+	}
+
+	return Moves(preset, has) ? "" : NULL;
+}
+
+int
+KeyPreset_Plan(int preset, keyplan_t *plan)
+{
+	int key;
+
+	if (Cbuf_ExecutingServerText())
+	{
+		return 0;
+	}
+
+	KeyPreset_FreePlan(plan);
+	plan->preset = preset;
+
+	for (key = 0; key < K_LAST; key++)
+	{
+		const char *to = Change(preset, key);
+
+		if (to)
+		{
+			keychange_t *c = &plan->changes[plan->num++];
+
+			c->key = key;
+			c->to = to;
+			Key_SaveBinding(key, &c->was);
+		}
+	}
+
+	return plan->num;
+}
+
+int
+KeyPreset_Apply(keyplan_t *plan)
+{
+	keychange_t *c;
+
+	if (Cbuf_ExecutingServerText() || plan->applied)
+	{
+		return 0;
+	}
+
+	/* a binding of the player's that the plan does not list is not lost */
+	for (c = plan->changes; c < plan->changes + plan->num; c++)
+	{
+		if (strcmp(Key_PlayerBinding(c->key), c->was.player ? c->was.player : ""))
+		{
+			return 0;
+		}
+	}
+
+	for (c = plan->changes; c < plan->changes + plan->num; c++)
+	{
+		/* again: a server may have bound the key since the plan */
+		Key_SaveBinding(c->key, &c->was);
+
+		if (plan->preset == KEYPRESET_PAD && c->to[0])
+		{
+			Key_PadDefaultsWrite(&c->key, 1, PADDEF_RESTORE, false);
+		}
+		else
+		{
+			Key_SetBinding(c->key, c->to);
+		}
+	}
+
+	plan->applied = plan->num > 0;
+	return plan->num;
+}
+
+int
+KeyPreset_Undo(keyplan_t *plan)
+{
+	const keychange_t *c;
+	int n = 0;
+
+	if (Cbuf_ExecutingServerText() || !plan->applied)
+	{
+		return 0;
+	}
+
+	for (c = plan->changes; c < plan->changes + plan->num; c++)
+	{
+		/* what the player's own text has bound since the apply stays */
+		if (!strcmp(Key_PlayerBinding(c->key), c->to))
+		{
+			Key_RestoreBinding(c->key, &c->was);
+			n++;
+		}
+	}
+
+	KeyPreset_FreePlan(plan);
+	return n;
+}
+
+void
+KeyPreset_FreePlan(keyplan_t *plan)
+{
+	int i;
+
+	for (i = 0; i < plan->num; i++)
+	{
+		Key_FreeSaved(&plan->changes[i].was);
+	}
+
+	memset(plan, 0, sizeof(*plan));
 }
