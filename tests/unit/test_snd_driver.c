@@ -8,7 +8,6 @@
  *
  * =======================================================================
  *
- * The game module's IP filter (src/game/g_svcmds.c, FIX30 and FIX16):
  * The sound backend's choice of audio driver (FIX437, holding FIX407):
  * SDL_BackendInit and SDL_BackendShutdown of src/client/sound/sdl.c,
  * included whole and called in the order S_Shutdown and S_Init call them
@@ -37,7 +36,8 @@
 
 #include "../../src/client/sound/sdl.c"
 
-static char d_hint[64];                 /* the hint, "" when there is none */
+static char d_hint[64];                 /* the hint's value */
+static bool d_set;                      /* there is a hint, even an empty one */
 static char d_asked[64];                /* the driver the last start asked for */
 static const char *d_env;               /* SDL_AUDIO_DRIVER in the environment */
 static bool d_up;                       /* the audio subsystem runs */
@@ -53,6 +53,7 @@ SDL_SetHintWithPriority(const char *name, const char *value, SDL_HintPriority pr
 	}
 
 	Q_strlcpy(d_hint, value, sizeof(d_hint));
+	d_set = true;
 	return true;
 }
 
@@ -60,7 +61,7 @@ bool
 SDL_ResetHint(const char *name)
 {
 	T_EQ_STR(name, "SDL_AUDIO_DRIVER");
-	d_hint[0] = '\0';
+	d_set = false;
 	return true;
 }
 
@@ -74,7 +75,7 @@ bool
 SDL_Init(SDL_InitFlags flags)
 {
 	T_EQ_INT(flags, SDL_INIT_AUDIO);
-	Q_strlcpy(d_asked, d_hint[0] ? d_hint : (d_env ? d_env : "SDL's own"), sizeof(d_asked));
+	Q_strlcpy(d_asked, d_set ? d_hint : (d_env ? d_env : "SDL's own"), sizeof(d_asked));
 	d_up = true;
 	return true;
 }

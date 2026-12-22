@@ -8,7 +8,6 @@
  *
  * =======================================================================
  *
- * The game module's IP filter (src/game/g_svcmds.c, FIX30 and FIX16):
  * The game's edict allocation (FIX437, holding FIX288): InitAllocations of
  * src/game/savegame/savegame.c, included whole, with a stand-in for the
  * engine's allocator that records the size and hands out nothing, so no
