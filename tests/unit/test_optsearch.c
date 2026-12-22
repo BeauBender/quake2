@@ -542,6 +542,148 @@ TEST(optsearch_ray_traced_scaler)
 	T_CHECK(Has(&s, "upscale: not tried: set by the presentation"));
 }
 
+/* FIX474: while Ray traced traces the models the renderer does not read r_rt_gunshadow: no step, and never set */
+TEST(optsearch_ray_traced_gun_shadow)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+
+	DefaultInput(&in);
+	in.presentation = OPT_PRES_RTPRIMARY;
+	in.nrank = 1;
+	in.direct_models = 1.0f;
+	T_EQ_INT(Play(&s, &in, trace, 10, c, 16), 2);   /* the water's hits, on and off */
+	T_EQ_INT(c[0].set[OPT_CV_GUNSHADOW] | c[1].set[OPT_CV_GUNSHADOW], 0);
+	T_CHECK(Has(&s, "r_rt_gunshadow: set by the presentation (Ray traced)"));
+
+	in.direct_models = 0.0f;
+	Play(&s, &in, trace, 10, c, 16);
+	T_EQ_INT(c[0].set[OPT_CV_GUNSHADOW], 1);
+	in.direct_models = 1.0f;
+	in.presentation = OPT_PRES_ENHANCED;
+	Play(&s, &in, trace, 10, c, 16);
+	T_EQ_INT(c[0].set[OPT_CV_GUNSHADOW], 1);
+}
+
+/* FIX474: r_rt_denoiser 2 runs the denoised scaler while an effect is on, whatever r_metalfx is */
+TEST(optsearch_denoiser_holds_the_scaler)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float stats[] = { 30.0f, 12.0f, 18.0f, 18.0f };
+	int n;
+
+	DefaultInput(&in);
+	in.denoiser = 2.0f;
+	in.player_rt[2] = 1.0f;
+	in.nrank = 3;
+	in.rank[0] = OPT_RESOLUTION;
+	in.rank[1] = OPT_UPSCALE;
+	in.rank[2] = OPT_DENOISE;
+	/* the player's AO stays on: the sizes are tried, the scaler is not, and no candidate sets it */
+	n = Play(&s, &in, stats, 4, c, 16);
+	T_EQ_INT(n, 4);
+	for (int i = 0; i < n; i++)
+	{
+		T_EQ_INT(c[i].set[OPT_CV_METALFX], 0);
+	}
+	T_CHECK(Has(&s, "upscale: not tried: set by the denoiser"));
+	T_CHECK(Has(&s, "denoise: not tried: set by the denoiser"));
+
+	/* the sun on a map with no sky is no effect: r_metalfx counts */
+	in.player_rt[2] = 0.0f;
+	in.player_rt[1] = 1.0f;
+	Play(&s, &in, stats, 4, c, 16);
+	T_EQ_INT(c[0].set[OPT_CV_METALFX], 1);
+	in.sun_sky = 1;
+	Play(&s, &in, stats, 4, c, 16);
+	T_EQ_INT(c[0].set[OPT_CV_METALFX], 0);
+
+	/* rt ranked under Stock: once it has turned the last effect off, upscale stands at its cheapest, and is bought back */
+	in.rank[0] = OPT_RT;
+	in.nrank = 2;
+	in.player_scale = 1.0f;
+	{
+		const float off[] = { 30.0f, 12.0f, 20.0f, 20.0f, 20.0f, 14.0f, 14.0f, 14.0f };
+
+		n = Play(&s, &in, off, 8, c, 16);
+	}
+	T_EQ_INT(c[0].set[OPT_CV_METALFX], 0);
+	T_EQ_INT(c[1].pos[OPT_RT], 9);
+	T_EQ_FLT(c[1].val[OPT_CV_METALFX], 0.0f);
+	T_EQ_FLT(c[n - 1].val[OPT_CV_METALFX], 2.0f);
+	T_CHECK(Has(&s, "r_metalfx: set by the denoiser (r_rt_denoiser 2) while a ray-traced effect is on"));
+	T_CHECK(Has(&s, "upscale bought back to position 0"));
+
+	/* a result with an effect on names the denoiser, not a step */
+	{
+		const float on[] = { 30.0f, 12.0f, 12.0f, 12.0f, 12.0f, 12.0f };
+
+		Play(&s, &in, on, 6, c, 16);
+	}
+	T_CHECK(Has(&s, "upscale: set by the denoiser (r_rt_denoiser 2)"));
+	T_CHECK(!Has(&s, "upscale gave up"));
+}
+
+/* FIX474: a smaller view brings the first scaler that the device has, not one it lacks */
+TEST(optsearch_smaller_view_without_the_spatial_scaler)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float stats[] = { 30.0f, 26.0f, 12.0f };
+
+	DefaultInput(&in);
+	in.nrank = 2;
+	in.rank[0] = OPT_RESOLUTION;
+	in.rank[1] = OPT_UPSCALE;
+	in.metalfx_modes = 1 | 4;
+	Play(&s, &in, stats, 3, c, 16);
+	T_EQ_FLT(c[2].val[OPT_CV_SCALE], 0.34f);
+	T_EQ_FLT(c[2].val[OPT_CV_METALFX], 2.0f);
+	T_CHECK(Has(&s, "r_metalfx 2: forced on by resolution 0.34"));
+
+	/* the denoised one alone: it runs with an effect on, and without one the view stays at full size */
+	in.rank[1] = OPT_DENOISE;
+	in.metalfx_modes = 1 | 8;
+	in.player_rt[0] = 1.0f;
+	Play(&s, &in, stats, 3, c, 16);
+	T_EQ_FLT(c[2].val[OPT_CV_SCALE], 0.34f);
+	T_EQ_FLT(c[2].val[OPT_CV_METALFX], 3.0f);
+	in.player_rt[0] = 0.0f;
+	Play(&s, &in, stats, 3, c, 16);
+	T_EQ_INT(s.nsteps[OPT_RESOLUTION], 1);
+	T_CHECK(Has(&s, "resolution: the view is drawn at full size because the device's one scaler needs a ray-traced effect"));
+}
+
+/* "no scaler" is upscale's last step only in a view of the full size, which a scale above 1 is too (FIX474) */
+TEST(optsearch_no_scaler_step_by_the_players_scale)
+{
+	static const struct { float scale; int steps; } t[] = { { 1.0f, 3 }, { 1.5f, 3 }, { 0.5f, 2 }, { 0.0f, 2 } };
+	static optsearch_t s;
+	optinput_t in;
+
+	DefaultInput(&in);
+	in.nrank = 1;
+	in.rank[0] = OPT_UPSCALE;
+	for (int i = 0; i < 4; i++)
+	{
+		in.player_scale = t[i].scale;
+		for (in.presentation = OPT_PRES_STOCK; in.presentation <= OPT_PRES_ENHANCED; in.presentation++)
+		{
+			OptSearch_Init(&s, &in);
+			T_EQ_INT(s.nsteps[OPT_UPSCALE], t[i].steps);
+		}
+	}
+	/* not a number is the default size, as the renderer reads it */
+	in.presentation = OPT_PRES_STOCK;
+	in.player_scale = (float)HUGE_VAL;
+	OptSearch_Init(&s, &in);
+	T_EQ_INT(s.nsteps[OPT_UPSCALE], 2);
+}
+
 /* a candidate whose coupled values equal an earlier one is looked up, not timed */
 TEST(optsearch_coupled_lookup)
 {

@@ -15,6 +15,9 @@
  *  - from the result line on, no line names a scaler's value where the
  *    presentation or the denoiser decides the scaler, and the player's
  *    r_metalfx is left as it is;
+ *  - "no scaler" is no step in a view that stays smaller, whether by the
+ *    player's r_metalfx_scale or by the presentation's row: such a view
+ *    would then be drawn at full size;
  *  - where nothing meets the target, the smallest view was tried, or no
  *    scaler in a view that stays at full size;
  *  - on a device that traces no rays, where the renderer draws Stock,
@@ -38,6 +41,11 @@
 #include "src/client/refresh/metal/header/rm_metalfx.h"
 #include "src/client/refresh/metal/header/rm_rt.h"
 #include "src/client/refresh/metal/header/rm_rtgate.h"
+
+/* the presentations whose rows the table changes, one bit each: the others are the shipped table's run */
+#ifndef TEST_LOOKS
+#define TEST_LOOKS 15
+#endif
 
 #define OUT_H 2160        /* an output above the default internal size, as the menu assumes */
 #define MAXTRIALS 40
@@ -158,14 +166,15 @@ ByDenoiser(const optinput_t *in)
 }
 
 /*
- * Stock with every effect off: the search still turns r_rt_gunshadow off last, for a weapon that no effect traces
- * (gun), and, where the denoiser decides nothing, names r_metalfx 3 where the scaler below it runs (rm_fx_run). It did
- * both before FIX474, whose card keeps every other search as it was.
+ * Stock with every effect off (p): the search still turns r_rt_gunshadow off last, for a weapon that no effect traces
+ * (gun: that is the difference), and, where the denoiser decides nothing, names r_metalfx 3 where the scaler below it
+ * runs, as rm_fx_run has it (three: it is about that 3). It did both before FIX474, whose card keeps every other search
+ * as it was.
  */
 static int
-Known(const optinput_t *in, const picture_t *p, int gun)
+Known(const optinput_t *in, const picture_t *p, int gun, int three)
 {
-	const int known = ModeOf(in) == RM_PRES_STOCK && in->rt_available && !p->effect && (gun || !ByDenoiser(in));
+	const int known = ModeOf(in) == RM_PRES_STOCK && in->rt_available && !p->effect && (gun || (three && !ByDenoiser(in)));
 
 	knowns += known;
 	return known;
@@ -285,7 +294,8 @@ OneSearch(const optinput_t *in, int shape)
 		p[i] = Render(in, &c[i]);
 		for (int j = 0; j < i; j++)
 		{
-			CHECK(!SamePicture(&p[i], &p[j]) || Known(in, &p[i], c[i].val[OPT_CV_GUNSHADOW] != c[j].val[OPT_CV_GUNSHADOW]),
+			CHECK(!SamePicture(&p[i], &p[j]) || Known(in, &p[i], c[i].val[OPT_CV_GUNSHADOW] != c[j].val[OPT_CV_GUNSHADOW],
+				(c[i].val[OPT_CV_METALFX] == 3) != (c[j].val[OPT_CV_METALFX] == 3)),
 				"trials %d and %d render the same", j + 1, i + 1);
 		}
 		for (int cv = 0; cv < OPT_NCV; cv++)
@@ -298,7 +308,8 @@ OneSearch(const optinput_t *in, int shape)
 			{
 				continue;
 			}
-			CHECK(!c[i].set[cv] || p[i].v[cv] == c[i].val[cv] || Known(in, &p[i], cv == OPT_CV_GUNSHADOW),
+			CHECK(!c[i].set[cv] || p[i].v[cv] == c[i].val[cv] || Known(in, &p[i], cv == OPT_CV_GUNSHADOW,
+				cv == OPT_CV_METALFX && c[i].val[cv] == 3),
 				"trial %d sets %s %g, which runs as %g", i + 1, OptSearch_CvarName(cv), (double)c[i].val[cv],
 				(double)p[i].v[cv]);
 		}
@@ -333,7 +344,7 @@ OneSearch(const optinput_t *in, int shape)
 		line = LineWith(&s, start);
 		if ((pri == OPT_UPSCALE || pri == OPT_DENOISE) && (in->metalfx_modes & bits) && ScalerFixed(in, sized, rt))
 		{
-			CHECK(strstr(line, BY_ANY) || Known(in, &smallest, 0), "%s has nothing to try and says \"%s\"", OptSearch_Word(pri), line);
+			CHECK(strstr(line, BY_ANY) || Known(in, &smallest, 0, pri == OPT_DENOISE), "%s has nothing to try and says \"%s\"", OptSearch_Word(pri), line);
 		}
 		if (pri == OPT_RESOLUTION && (in->metalfx_modes & bits) && !sized && chosen && (in->metalfx_modes & 6))
 		{
@@ -344,6 +355,12 @@ OneSearch(const optinput_t *in, int shape)
 			CHECK(strstr(line, BY_ANY) || (pri == OPT_RESOLUTION && !(in->metalfx_modes & 6)),
 				"a priority the device can run says \"%s\"", line);
 		}
+	}
+
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(sized || players.v[OPT_CV_SCALE] == 1.0f || !(in->metalfx_modes & 6) || !c[i].set[OPT_CV_METALFX] ||
+			c[i].val[OPT_CV_METALFX] > 0, "trial %d turns the scaler off in a view that is smaller with one", i + 1);
 	}
 
 	/* nothing meets the target, so every priority goes to its cheapest */
@@ -380,7 +397,7 @@ OneSearch(const optinput_t *in, int shape)
 		a = Render(in, &other);
 		other.val[OPT_CV_METALFX] = 3;
 		b = Render(in, &other);
-		decided = SamePicture(&a, &b) && !Known(in, &a, 0);
+		decided = SamePicture(&a, &b) && !Known(in, &a, 0, r->set[OPT_CV_METALFX] && s.nsteps[OPT_DENOISE]);
 		CHECK(!decided || !r->set[OPT_CV_METALFX], "the result writes r_metalfx %g, which the presentation decides",
 			(double)r->val[OPT_CV_METALFX]);
 		for (int i = 0; i < OptSearch_NumLines(&s); i++)
@@ -412,8 +429,14 @@ Grid(int presentation, float denoiser, float models, float effects)
 	{
 		const int *sr = scaler_ranks[k % 16];
 		const int rt = k / 16 % 3;               /* rt ranked first, last or not at all; hdr beside it */
+		const int modes = 1 | ((k / 48 % 8) << 1);
 		optinput_t in;
 
+		/* without the denoised scaler r_rt_denoiser 2 runs as 1, the other grid's: one such device is enough */
+		if (denoiser >= 2 && !(modes & 8) && modes != 7)
+		{
+			continue;
+		}
 		memset(&in, 0, sizeof(in));
 		if (rt == 0)
 		{
@@ -429,7 +452,7 @@ Grid(int presentation, float denoiser, float models, float effects)
 			in.rank[in.nrank++] = OPT_RT;
 		}
 		in.rt_available = 1;
-		in.metalfx_modes = 1 | ((k / 48 % 8) << 1);
+		in.metalfx_modes = modes;
 		in.presentation = presentation;
 		in.player_metalfx = (k / 384 % 2) ? 3.0f : 0.0f;
 		in.player_scale = scales[k / 768 % 4];
@@ -450,7 +473,7 @@ Grid(int presentation, float denoiser, float models, float effects)
 
 		/* a device that traces no rays draws Stock (Retro excepted): the same candidates as under Stock */
 		in.rt_available = 0;
-		if (ModeOf(&in) == RM_PRES_STOCK)
+		if (ModeOf(&in) == RM_PRES_STOCK && presentation != OPT_PRES_STOCK && denoiser < 2)
 		{
 			static optsearch_t s;
 			static optcand_t a[MAXTRIALS], b[MAXTRIALS];
@@ -467,20 +490,21 @@ Grid(int presentation, float denoiser, float models, float effects)
 int
 main(void)
 {
-	for (int models = 0; models < 2; models++)
+	for (int pres = OPT_PRES_STOCK; pres <= OPT_PRES_RTPRIMARY; pres++)
 	{
-		Grid(OPT_PRES_RTPRIMARY, 1, (float)models, 0);
-		Grid(OPT_PRES_RTPRIMARY, 2, (float)models, 0);
+		if (TEST_LOOKS & (1 << pres))
+		{
+			Grid(pres, 1, 1, 0);
+			Grid(pres, 2, 1, 0);
+		}
 	}
-	for (int effects = 0; effects < 2; effects++)
+	if (TEST_LOOKS & (1 << OPT_PRES_STOCK))
 	{
-		Grid(OPT_PRES_STOCK, 1, 1, (float)effects);
-		Grid(OPT_PRES_STOCK, 2, 1, (float)effects);
+		/* the player's own effects on, and Ray traced with the models at gl1's light */
+		Grid(OPT_PRES_STOCK, 1, 1, 1);
+		Grid(OPT_PRES_STOCK, 2, 1, 1);
+		Grid(OPT_PRES_RTPRIMARY, 1, 0, 0);
 	}
-	Grid(OPT_PRES_ENHANCED, 1, 1, 0);
-	Grid(OPT_PRES_ENHANCED, 2, 1, 0);
-	Grid(OPT_PRES_RETRO, 1, 1, 1);
-	Grid(OPT_PRES_RETRO, 2, 1, 1);
 #ifdef TEST_ROWS
 	{
 		static optsearch_t s;
