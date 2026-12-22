@@ -661,12 +661,43 @@ launch)
 		exec 7> "$st/app.end"
 		exit 0
 	fi
+	# smoke.cfg's loop (FIX207): the app's window turned to 8x16 and back, and its quit, each when the
+	# script asks, until the script terminates it; noturn: it stays, turnrestart: by a vid_restart,
+	# turnstale: its drawable stays, turnback: the second turn leaves another bottom inset
+	if [ -n "$smoke" ]; then
+		echo "$4: $$"
+		echo "Metal API Validation Enabled"
+		said=
+		while [ -d "$st" ] && [ ! -e "$st/terminates" ]; do
+			sleep 0.1
+			next=$(cat "$c/smoke_next.cfg" 2>/dev/null)
+			[ "$next" != "$said" ] || continue
+			said=$next
+			case $next in
+			smoke_landscape) w="8x16 pixels, insets left 0 top 2 right 0 bottom 2" d=8x12 ;;
+			smoke_portrait)
+				w="16x8 pixels, insets left 2 top 0 right 2 bottom 1" d=12x7
+				[ "$sc" != turnback ] || w="16x8 pixels, insets left 2 top 0 right 2 bottom 5" d=12x3 ;;
+			*)
+				ending >> "$c/qconsole.log"
+				break ;;
+			esac
+			[ "$sc" != turnstale ] || d=12x7
+			{
+				echo "Orientation: asking for mask 1"
+				[ "$sc" != turnrestart ] || echo "----- refresher initialization -----"
+				[ "$sc" = noturn ] || printf '%s\n' "ref_metal: safe area: window $w" "Drawable size: $d (live)"
+			} >> "$c/qconsole.log"
+		done
+		# a launch client that ignores TERM and outlives the app
+		[ "$sc" = launchterm ] && hang 60
+		exit 0
+	fi
 	# a run with --background (IOS_SIM_BACKGROUND_AFTER is set) keeps the app alive through the background
 	life=1
 	[ -n "${IOS_SIM_BACKGROUND_AFTER-}" ] && life=4
 	[ "$sc" = bgshot ] && life=5
 	case $sc in toggleok|toggledark|togglerle|togglehdr) life=20 ;; esac
-	[ -z "$smoke" ] || life=60
 	sleep "$life.$$" &
 	p=$!
 	echo $p > "$st/app.pid"
@@ -688,32 +719,6 @@ launch)
 	# alertnoecho: the alert's text is in qconsole.log but never on the app's stdout
 	[ "$sc" = alertnoecho ] && printf '%s\n' "------- sound initialization -------" "sound sampling rate: 44100" "$dash" "$dash"
 	[ -z "$alert" ] || printf "%s$eol" "------- sound initialization -------" "sound sampling rate: 44100" "$dash" "$dash" "$alert"
-	# smoke.cfg's loop (FIX207): the app's window turned to 8x16 and back, and its quit, each when the
-	# script asks; noturn: it stays, turnrestart: by a vid_restart, turnstale: its drawable stays,
-	# turnback: the second turn leaves another bottom inset
-	said=
-	while [ -n "$smoke" ]; do
-		sleep 0.1
-		next=$(cat "$c/smoke_next.cfg" 2>/dev/null)
-		[ "$next" != "$said" ] || continue
-		said=$next
-		case $next in
-		smoke_landscape) w="8x16 pixels, insets left 0 top 2 right 0 bottom 2" d=8x12 ;;
-		smoke_portrait)
-			w="16x8 pixels, insets left 2 top 0 right 2 bottom 1" d=12x7
-			[ "$sc" != turnback ] || w="16x8 pixels, insets left 2 top 0 right 2 bottom 5" d=12x3 ;;
-		*)
-			ending >> "$c/qconsole.log"
-			kill "$p" # bounded-run: allowed: selftest: the fake app ends the sleep it started
-			break ;;
-		esac
-		[ "$sc" != turnstale ] || d=12x7
-		{
-			echo "Orientation: asking for mask 1"
-			[ "$sc" != turnrestart ] || echo "----- refresher initialization -----"
-			[ "$sc" = noturn ] || printf '%s\n' "ref_metal: safe area: window $w" "Drawable size: $d (live)"
-		} >> "$c/qconsole.log"
-	done
 	wait "$p"
 	# Sys_Quit's last line, on the app's stdout, after the missing-data alert, and nothing of the engine's
 	# after it; alertcrash crashed in the shutdown before it; alertdashmore printed a Com_Printf dash line
@@ -724,8 +729,6 @@ launch)
 	alertcrash) echo "Received signal 11, exiting..." ;;
 	alertdashmore) printf '%s\n' "$dash" "Shutting down the input." "Received signal 11, exiting..." ;;
 	esac
-	# a launch client that ignores TERM and outlives the app
-	[ "$sc" = launchterm ] && { hang 60; }
 	exit 0 ;;
 get_app_container)
 	[ "$sc" = nocontainer ] && { echo "fake xcrun: no such container" >&2; exit 1; }
