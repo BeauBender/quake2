@@ -26,13 +26,12 @@
  */
 
 #include "test.h"
-/* test_rm_md5load.c and test_sw_draw.c have one of their own */
+/* test_rm_md5load.c, test_sw_draw.c and test_gl1_model.c have one of their own */
 #define R_FindImage t_swm_FindImage
 #define vid_buffer_width t_swm_buffer_width
+#define r_origin t_swm_origin
 #include "../../src/client/refresh/soft/sw_model.c"
 #include "../../src/client/refresh/soft/sw_light.c"
-/* the address sanitizer does not watch a variable that the compiler left in the common section */
-extern vec5_t r_clip_verts[2][MAXCLIPVERTS] __attribute__((nocommon));
 #include "../../src/client/refresh/soft/sw_poly.c"
 #define FB_WORLD r_worldmodel
 #define FB_LIGHTPOINT R_LightPoint
