@@ -35,7 +35,8 @@
 #     outside-repository guard (a relative path, a . or .. segment, a git
 #     ceiling, a failing git; a host without git uses the .git walk); a
 #     baseline put under lock run --quiet whose run was not quiet stores
-#     nothing (the refusal case); the bridge to an older tree's mkdir lock
+#     nothing (the refusal case); a stranger's drift waits for another
+#     hold's timing (FIX301); the bridge to an older tree's mkdir lock
 #     (t_lock_bridge, t_lock_bridge_zero, t_lock_bridge_status,
 #     t_lock_bridge_log; FIX324: lock status shows <state>/lock's older
 #     holder, with the recorded commands that may still run and no rm -rf
@@ -99,7 +100,8 @@
 # test it targets: the records' rules (the release keeping its
 # records directory, a record's written= ignored or not written, a start
 # time or written= in the local zone), the lock on the grant (a caller's
-# GRANT_TOKEN kept, a pass-through taken as a hold, --quiet without
+# GRANT_TOKEN kept, any token taken as the older holder's own, every caller
+# taken as covered (FIX301), a pass-through taken as a hold, --quiet without
 # timing, BENCH_LOCK_CPU not passed, a bad --needs word passed on, the
 # status label read from its last match, the waiting line or a lock.log
 # row not written, the grant's --dir ending in /, not_quiet that says
@@ -1255,8 +1257,8 @@ t_lock_tokens() {
 		wait_gone 10 "${_ip#*:}" || bad "tokens: the $_kind-token waiter did not give up"
 		_st=0
 		collect "${_ip#*:}" || _st=$?
-		[ "$_st" -eq 75 ] || bad "tokens: a $_kind token: wanted exit 75, got $_st"
 		[ ! -s "${E:?}/int.$_kind.out" ] || bad "tokens: a $_kind token ran its command under someone else's lock"
+		[ "$_st" -eq 75 ] || bad "tokens: a $_kind token: wanted exit 75, got $_st"
 		grep -q 'waiting for the lock (needs cpu) held by holder-h (pid ' "${E:?}/int.$_kind.err" || bad "tokens: the $_kind-token waiter did not name the holder: $(cat "${E:?}/int.$_kind.err")"
 		grep -q '^grant: the wait bound passed$' "${E:?}/int.$_kind.err" || bad "tokens: the $_kind-token waiter did not say its wait ran out"
 	done
@@ -2151,9 +2153,10 @@ wait_said() {
 		_n=$((_n + 1))
 	done
 }
-# holder <label>: a holder that keeps the lock until $E/release exists.
+# holder <label> [<needs>]: a holder that keeps the lock until $E/release
+# exists.
 holder() {
-	start sh "$R/bench.sh" lock run "$1" -- sh "$E/hold.sh" "$E/release" "$E/log" "$1" > "${E:?}/$1.out" 2>&1
+	start sh "$R/bench.sh" lock run ${2:+--needs "$2"} "$1" -- sh "$E/hold.sh" "$E/release" "$E/log" "$1" > "${E:?}/$1.out" 2>&1
 	HOLDER=$BG
 	wait_held 5 "$1" || bad "queue: the holder $1 never held the lock"
 }
@@ -4257,6 +4260,31 @@ t_drift_quiet() {
 	[ "$fails" -eq 0 ]
 }
 
+# A stranger (no BENCH_LOCK_TOKEN) is not covered by another hold's timing:
+# its drift waits for that hold, then runs (FIX301). The loop's cap only
+# ends a hang; nothing here asserts a time.
+t_drift_waits() {
+	fresh driftw
+	store_setup
+	env BENCH_NULL_VALUES=10,12,11 sh "$R/bench.sh" baseline put null-sleep "$cA" > /dev/null || bad "driftw: put failed"
+	qfix
+	holder holderT timing
+	start env BENCH_LOCK_WAIT=120 BENCH_NULL_VALUES=10,12,11 sh "$R/bench.sh" drift null-sleep "$cA" > "${E:?}/out" 2> "${E:?}/err"
+	_w=$BG
+	# The drift's own end stops the wait: a drift that never waits says nothing.
+	_n=0
+	while ! wait_said 1 "${E:?}/err" && ! wait_gone 0 "$_w" && [ "$_n" -lt 60 ]; do _n=$((_n + 1)); done
+	_wl=no
+	grep -q '^bench: waiting for the lock (needs timing) held by holderT ' "${E:?}/err" && _wl=yes
+	: > "${E:?}/release"
+	finish driftw "$HOLDER" 0
+	_st=0
+	if ended 60 "$_w" "driftw: the stranger's drift did not end"; then collect "$_w" || _st=$?; fi
+	[ "$_wl" = yes ] || bad "drift: a stranger's drift did not wait while another hold had timing (status $_st): $(cat "${E:?}/out" "${E:?}/err" | tr '\n' '|' | cut -c1-600)"
+	[ "$_st" -eq 0 ] || bad "drift: the stranger's drift exited $_st after the hold ended: $(tr '\n' '|' < "${E:?}/err" | cut -c1-600)"
+	[ "$fails" -eq 0 ]
+}
+
 # BENCH_GATE_POLL is refused before anything runs unless it is a number of
 # at least 0.01 s, and a nap is cut to the gate's time left (TASK166 review
 # round 1).
@@ -4498,7 +4526,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -4626,6 +4654,8 @@ mutant release-hold-kept core/lock.sh '		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/nu
 # hold pass through a live one), and a pass-through taken as a hold of its
 # own (a second granted row).
 mutant grant-token-kept core/lock.sh '		unset GRANT_TOKEN' '		:' t_lock_tokens || mfail=1
+# FIX301: the token test of the older arm takes any token as the caller's own
+mutant bridge-any-token core/lock.sh '		if [ "$_ob_t" = "${BENCH_LOCK_TOKEN:-}" ]; then' '		if [ -n "${BENCH_LOCK_TOKEN:-}" ]; then' t_lock_tokens || mfail=1
 mutant passthrough-as-hold core/lock.sh 'if [ -n "${BENCH_LOCK_TOKEN:-}" ] && [ "$GRANT_TOKEN" = "$BENCH_LOCK_TOKEN" ]; then' 'if false; then' t_lock_tokens || mfail=1
 # What lock run asks for: --quiet without timing, BENCH_LOCK_CPU not
 # passed (no 78 for another count), a word that is none of the five passed
@@ -4808,6 +4838,8 @@ mutant gate-no-bound core/snap.sh 'if [ $((_gt_now - _gt_t0)) -ge "$_gt_wait" ];
 mutant gate-no-reading core/snap.sh "'BEGIN { exit !(g <= lg && c <= lc) }'" "'BEGIN { exit 0 }'" t_gate || mfail=1
 mutant foreign-gpu-ignored core/snap.sh "'BEGIN { exit !(g > l) }'" "'BEGIN { exit 1 }'" t_gate || mfail=1
 mutant put-not-quiet bench.sh 'if not_quiet "${BENCH_TMP:?}/new" new; then' 'if false; then' t_gate || mfail=1
+# FIX301: every caller covered, a stranger's drift runs beside a timing hold
+mutant covers-any-caller core/lock.sh '	bench_lock_caller_holds || return 1' '	:' t_drift_waits || mfail=1
 mutant drift-not-quiet bench.sh 'if not_quiet "${BENCH_TMP:?}/new" re-measured; then' 'if false; then' t_drift_quiet || mfail=1
 mutant compare-flag-unknown bench.sh "do printf '%s" "do : '%s" t_gate || mfail=1
 mutant prewarm-not-run core/measure.sh '[ "$_pw_left" -gt 0 ] || break' 'break' t_prewarm || mfail=1
