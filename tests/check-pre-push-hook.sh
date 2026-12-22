@@ -788,14 +788,35 @@ _rc=0
 	{ note "a temporary directory with a colon: not refused"; redact < "$tmp/out"; }
 leaks "a temporary directory with a colon"
 rmdir "$tmp/hooktmp/zzq:x"
-# The ref names do not fit in a file (`ulimit -f 1`, a stand-in for a full
-# disk): refused, not judged by the part that was written.
-printf 'refs/heads/zzqmain %s %s %s\n' "$m2" "$long-$syn" "$zero" > "$tmp/in"
-_rc=0
-(cd "$tmp/w" && trap '' XFSZ && ulimit -f 1 && sh "$hook" origin x) < "$tmp/in" > "$tmp/out" 2>&1 || _rc=$?
-{ [ "$_rc" -ne 0 ] && grep -q '^pre-push: refused: cannot write the names of ref number 1 ' "$tmp/out"; } ||
-	{ note "ref names that cannot be written: not refused"; redact < "$tmp/out"; }
-leaks "ref names that cannot be written"
+# only <label> <shell> <file size limit> <text>: the hook refuses $tmp/in with
+# that line and prints nothing else. A pipe takes the output: no limit cuts it.
+only() {
+	_rc=0
+	_o=$( (cd "$tmp/w" && trap '' XFSZ && ulimit -f "$3" && "$2" "$hook" origin x) < "$tmp/in" 2>&1) || _rc=$?
+	printf '%s\n' "$_o" > "$tmp/out"
+	{ [ "$_rc" -ne 0 ] && [ "$_o" = "pre-push: refused: $4" ]; } ||
+		{ note "$1 ($2): not refused with its one line alone"; redact < "$tmp/out" | cut -c1-120; }
+	leaks "$1 ($2)"
+}
+# The ref names do not fit in a file (`ulimit -f`, a stand-in for a full disk
+# with no room or room for one block): refused, not judged by the part that was
+# written. A short name is in the case because bash 3.2 kept one and printed it
+# with the refusal (FIX441). Then a names file that cannot be read: a `mktemp`
+# that leaves one of mode 200.
+p1100=$(printf '%1100s' '' | tr ' ' p)
+for _sh in sh bash dash; do
+	command -v "$_sh" > /dev/null 2>&1 || continue
+	for _c in "0 zzq" "0 $p1100" "1 $p1100" "0 $long" "1 $long"; do
+		_n=${_c#* }-$syn
+		printf 'refs/heads/zzq-%s %s %s %s\n' "$syn" "$m2" "$_n" "$zero" > "$tmp/in"
+		only "a remote name of ${#_n} characters, ulimit -f ${_c%% *}" "$_sh" "${_c%% *}" 'cannot write the names of ref number 1 to a temporary file'
+	done
+	printf 'refs/heads/zzqmain %s refs/heads/zzqmain %s\n' "$m2" "$m1" > "$tmp/in"
+	printf '#!/bin/sh\nd=$(/usr/bin/mktemp "$@") && : > "$d/names" && chmod 200 "$d/names" && echo "$d"\n' > "$tmp/bin/mktemp"
+	chmod +x "$tmp/bin/mktemp"
+	only "a names file that cannot be read" "$_sh" 9999 'the ref name check failed internally (ref number 1)'
+	rm -f "$tmp/bin/mktemp"
+done
 # The real names' tools missing or printing nothing (the test-only
 # YQ2_IDENTITY_TEST_TOOL puts a path below /dev/null, or /usr/bin/true, in
 # place of one): refused, one case each.
