@@ -53,7 +53,7 @@ trap 'exit 1' HUP INT TERM
 
 fail()
 {
-	echo "$me: $*" >&2
+	printf '%s\n' "$me: $*" >&2
 	exit 1
 }
 
@@ -389,6 +389,7 @@ command -v jq > /dev/null 2>&1 || fail "jq is needed to read $settings the way C
 deny_pin=tests/pins/settings-deny.txt
 [ -f "$deny_pin" ] || fail "$deny_pin is missing"
 hooks_pin=tests/pins/settings-hooks.json
+[ -f "$hooks_pin" ] || fail "$hooks_pin is missing"
 # pin_ok <file> <key> <pin>: status 0 when permissions.<key>, as jq decodes
 # it, is exactly the rules in <pin>.
 pin_ok()
@@ -443,6 +444,7 @@ for name, keys in (("top", top), ("permissions", top.get("permissions", {}))):
 command -v python3 > /dev/null 2>&1 || fail "python3 is needed to parse $settings strictly"
 # check_settings <file>: every check of the settings file, on <file>. The
 # self-cases below run it on bad copies, one for each line of it.
+checked=
 check_settings()
 {
 	why=$(json_ok "$1" 2>&1) || fail "$1 is refused: $why"
@@ -545,12 +547,13 @@ jq . "$settings" > "${tmp:?}/live.json"
 changed deny '.permissions.deny += ["x"]' "permissions.deny in"
 changed allow '.permissions.allow += ["x"]' "permissions.allow in"
 # The hooks: all of them under an unknown key; a new event, its hook of
-# another type; a hook less; a changed type; and a hook more, spelled with a
-# blank before a colon, which jq does not write.
+# another type; a hook less; a changed type; a changed timeout; and a hook
+# more, spelled with a blank before a colon, which jq does not write.
 changed wrap '.hooks |= {x: .}' "the hooks in"
 changed event '.hooks.x = [{hooks: [{type: "http", url: "x"}]}]' "the hooks in"
 changed gone 'del(first(.hooks[][].hooks[]))' "the hooks in"
 changed type 'first(.hooks[][].hooks[]).type += "x"' "the hooks in"
+changed timeout 'first(.hooks[][].hooks[] | select(.timeout)).timeout += 1' "the hooks in"
 jq 'first(.hooks[][].hooks) += [{selftest: 1}]' "$settings" > "${tmp:?}/more.json"
 at_anchor "${tmp:?}/more.json" '"type": "command", "command" : "x",' "${tmp:?}/blank.json" '            "selftest": 1'
 refused blank "the hooks in"

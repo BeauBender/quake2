@@ -23,7 +23,6 @@ tests/check-bench.sh sleep 57 # 2 are the waits of that clean-up (FIX354), the e
 tests/check-bounded-run.sh date+%s 6
 tests/check-bounded-run.sh sleep 51
 tests/check-bounded-run.sh timeout 4
-tests/check-checkout-current.sh timeout 1 # a word in a message, not the command
 tests/check-gate-parallel.sh date+%s 14
 tests/check-gate-parallel.sh ps 23
 tests/check-gate-parallel.sh sleep 31
