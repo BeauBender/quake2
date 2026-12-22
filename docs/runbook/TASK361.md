@@ -84,7 +84,8 @@ names they can make:
 
 `import_md5`, `upscale_textures`, `setenv` and `in_probe script` are refused
 from a server. None of the names is `datadir.path`, and the game directory is
-a directory below the home directory. The two ways left were closed:
+a directory below the home directory. Two ways to the file were left, and
+were closed:
 
 - `set game datadir.path` made a directory of that name when no folder was
   remembered yet, and none could be saved then. `FS_GameDirValid` refuses the
@@ -96,8 +97,12 @@ a directory below the home directory. The two ways left were closed:
   every directory. (Any other text file at a known path can still be named
   this way.)
 
-The folder is in no cvar. `path` prints it on the player's console, like every
-other directory of the search path.
+The folder is in no cvar. But its name is console text, like that of every
+directory of the search path (`path`, the lines at the start), and console
+text is not kept from a server. So a server cannot read or change the file,
+and can still learn the folder's name, as it can the home directory's and a
+`-datadir` directory's without this change. That is open: it needs a rule for
+console text, not one for this folder.
 
 `FS_BuildGameSpecificSearchPath("")` set the write directory to the first raw
 path, which is the chosen folder here. With a chosen folder it is now the home
