@@ -774,6 +774,14 @@ Cvar_NoteWriter(const cvar_t *var, qboolean changed)
 
 	found = Cvar_FindServerMark(var->name);
 
+	/* a server's write over the player's waiting value, of the very text
+	   that is in force and the player's: nothing of a server's is left */
+	if (writer == WRITER_SERVER && !found && var->latched_string &&
+		!strcmp(var->latched_string, var->string))
+	{
+		return;
+	}
+
 	if (writer == WRITER_PLAYER)
 	{
 		/* latched, it waits, and the live value is still the server's */
@@ -1101,8 +1109,9 @@ Cvar_SetBack(const char *var_name, const char *value, qboolean by_server)
 /*
  * The player's own game directory again when a connection ends, by
  * whoever's line or message (CL_Disconnect). userGivenGame is only ever
- * the player's, so the name is no longer a server's, but the config
- * files that run again are held: a server is why they do (FIX454).
+ * the player's, so the name is no longer a server's. Where the one in
+ * force was, a server is why the config files run again, and they are
+ * held (FIX454); else the player chose both, the one that waited too.
  * While a demo or a game runs here the player's name waits latched, and
  * the one in force is a server's until Cvar_GetLatchedVars takes the other.
  */
@@ -1122,7 +1131,16 @@ Cvar_RestoreGame(void)
 	   line with the player's there would lead away from it later. */
 	game->flags &= ~archive;
 	cvar_writer = WRITER_PLAYER;
-	Cbuf_SetCvarHeld("game", userGivenGame);
+
+	if (mark)
+	{
+		Cbuf_SetCvarHeld("game", userGivenGame);
+	}
+	else
+	{
+		Cvar_Set("game", userGivenGame);
+	}
+
 	cvar_writer = WRITER_LINE;
 	game->flags |= archive;
 
