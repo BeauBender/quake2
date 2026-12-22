@@ -72,7 +72,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   name: a value with a path separator (`/` or `\`), `:`, `..`, `$`, a control
   byte, or 64 or more characters is refused with a message and the old
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
-  Latched, and advertised in the server info.
+  Latched, and advertised in the server info. When a connection ends, the
+  client returns to the directory that you chose, whatever a server set.
 
 * **logfile**: Writes the console output to `qconsole.log` in the game
   directory. `0` writes none, `1` (the default) buffers it, `2` writes
@@ -106,7 +107,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   server started here asks for; empty, the default, refuses every `rcon`. A
   server cannot set it, make it part of what the client tells servers, or
   take its value into a line with `$` or `vstr`; nor can `rcon` in a game
-  hosted from the client. A copy that you make of it in another cvar has no
+  hosted from the client. Your config files cannot either while they run
+  again because a server changed the game directory; they can still set it. A copy that you make of it in another cvar has no
   such guard. `password` is not such a secret: it is the password to join a
   game, and the client sends it to every server it connects to.
 

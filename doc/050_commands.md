@@ -14,9 +14,13 @@ text set the cvars `gl3_libgl`, `logfile`, `log_stats`, `nextdemo`,
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a
 server's that would hold it is discarded. The refusal is one line in the
 console, and nothing changes. An alias, a key or a cvar's value that a server
-wrote counts as the server's text when the player uses it; the player's own
-console, keys, aliases, config files and menus are not refused in this way
-(`import_md5` and `upscale_textures` have further limits, given there). One exception: a key
+wrote counts as the server's text when the player uses it, the name of the game
+directory (`game`, `gamedir`) included, and the refusal then names the cvar; the
+player's own console, keys, aliases, config files and menus are not refused in
+this way (`import_md5` and `upscale_textures` have further limits, given there).
+Two exceptions. When a server changes the game directory, and when yours comes
+back after that, the config files run again: `rcon` and the value of
+`rcon_password` are refused in them then, and the rest runs as yours. And a key
 that the client reads while a server's or a demo's line still runs, as during
 the `precache` that loads a level's sounds, counts as that line's. It is
 refused, and works when it is pressed again. The list of these commands, and
@@ -194,7 +198,8 @@ of those a server may run with what each of them does, is in
 * **rcon <command>**: Runs a command on a server: the one the client is <a id="rcon"></a>
   connected to, or without a connection the one `rcon_address` names. It
   sends `rcon_password` there, unencrypted, so only the player may give it:
-  the text of a server or a demo [is refused](#server-text).
+  the text of a server or a demo [is refused](#server-text), and so is an
+  `rcon` in your config files while a server is why they run again.
   The server takes it when `rcon_password` is the same on both sides and
   not empty, and sends the output back. On a dedicated server (`q2ded`,
   or the client program with `dedicated 1`) the command runs as if typed
