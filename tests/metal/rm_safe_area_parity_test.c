@@ -15,12 +15,12 @@
  *    integer SDL_Rect, cast to float, with the density and the size in pixels;
  *    when the window or the rectangle is not there, it takes no inset;
  *  - the overlay (input/sdl3.c: IN_TouchSync, then Touch_ToViddef) gets the
- *    same integer rectangle, but when SDL has none, or it is empty, it takes the
- *    whole window in points (SDL_GetWindowSize) as the safe rectangle, which
- *    the renderer meets with no inset. They coincide only where the window
- *    in points times the density is its size in pixels; the table's "window
- *    points" column holds that, and the rows without a rectangle are the
- *    fallback.
+ *    same integer rectangle, all 0 when SDL has none, and Touch_SafeRect,
+ *    which IN_TouchSync calls, turns an empty one into the whole window as
+ *    pw / density by ph / density, which the renderer meets with no inset.
+ *    The window in whole points, (int)(pw / density), is its other argument:
+ *    in the "probe" rows it times the density falls short of the size in
+ *    pixels (FIX399).
  */
 
 #include <limits.h>
@@ -190,20 +190,18 @@ main(void)
 		touch_rect_t safe;
 		const float dens = W->density;
 
-		/* the overlay's rectangle (IN_TouchSync): SDL's, or the window in points when it has none or an empty one */
-		if (W->has_safe && W->sw > 0 && W->sh > 0)
+		/* the overlay's rectangle (IN_TouchSync): SDL's, all 0 when it has none, through Touch_SafeRect */
+		memset(&safe, 0, sizeof(safe));
+
+		if (W->has_safe)
 		{
 			safe.x = (float)W->sx;
 			safe.y = (float)W->sy;
 			safe.w = (float)W->sw;
 			safe.h = (float)W->sh;
 		}
-		else
-		{
-			safe.x = safe.y = 0;
-			safe.w = (float)(int)((float)W->pw / dens);
-			safe.h = (float)(int)((float)W->ph / dens);
-		}
+
+		safe = Touch_SafeRect(safe, dens, W->pw, W->ph, (int)((float)W->pw / dens), (int)((float)W->ph / dens));
 
 		/* the renderer (RI_GetSafeInsets): the insets of SDL's integer rectangle cast to float, none when there is none or it is refused */
 		memset(&in, 0, sizeof(in));

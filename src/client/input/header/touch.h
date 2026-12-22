@@ -200,6 +200,15 @@ int Touch_LabelScale(const char *label, float w_px, int max_scale);
  */
 touch_rect_t Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh);
 
+/*
+ * The safe rectangle the overlay is placed by, in points: safe, or, when it
+ * is empty (SDL has none), the whole window of pw by ph pixels, which
+ * Touch_ToViddef meets with no inset, as the renderer does (FIX399).
+ * pw / density is not always the window's whole points w by h, which are
+ * taken only when there is no size in pixels.
+ */
+touch_rect_t Touch_SafeRect(touch_rect_t safe, float density, int pw, int ph, int w, int h);
+
 /* The touch layer exists on this platform (iOS): elsewhere in_touch does nothing. */
 int Touch_Supported(void);
 
