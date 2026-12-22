@@ -26,13 +26,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "header/local.h"
 #include "../files/surfbounds.h"
 
-/*
- * A face of extent 0 has one row of samples, and CalcSurfaceExtents raises
- * the extent to 16, so two rows are read: up to 17 samples of 3 bytes past
- * the face's run for every style, since no lit face is over 256 units.
- */
-#define SW_LIGHT_ROOM (17 * 3 * MAXLIGHTMAPS)
-
 static void Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen);
 
 static YQ2_ALIGNAS_TYPE(int) byte	mod_novis[MAX_MAP_LEAFS/8];
@@ -359,12 +352,11 @@ Mod_LoadSubmodels (model_t *loadmodel, byte *mod_base, lump_t *l)
 ================
 CalcSurfaceExtents
 
-Fills in s->texturemins[] and s->extents[], and lightextents[] with the
-extents a light tool writes samples for: those from before the clamp
+Fills in s->texturemins[] and s->extents[]
 ================
 */
 static void
-CalcSurfaceExtents (model_t *loadmodel, msurface_t *s, int lightextents[2])
+CalcSurfaceExtents (model_t *loadmodel, msurface_t *s)
 {
 	float	mins[2], maxs[2], val;
 	int		i;
@@ -411,7 +403,6 @@ CalcSurfaceExtents (model_t *loadmodel, msurface_t *s, int lightextents[2])
 
 		s->texturemins[i] = bmins[i] * 16;
 		s->extents[i] = (bmaxs[i] - bmins[i]) * 16;
-		lightextents[i] = s->extents[i];
 		if (s->extents[i] < 16)
 			s->extents[i] = 16;	// take at least one cache block
 		if ( !(tex->flags & (SURF_WARP|SURF_SKY)) && s->extents[i] > 256)
@@ -451,7 +442,6 @@ Mod_LoadFaces (model_t *loadmodel, byte *mod_base, lump_t *l)
 	for ( surfnum=0 ; surfnum<count ; surfnum++, in++, out++)
 	{
 		int planenum, side, ti;
-		int lightextents[2];
 		modlight_t light;
 
 		out->firstedge = LittleLong(in->firstedge);
@@ -482,7 +472,7 @@ Mod_LoadFaces (model_t *loadmodel, byte *mod_base, lump_t *l)
 		}
 		out->texinfo = loadmodel->texinfo + ti;
 
-		CalcSurfaceExtents (loadmodel, out, lightextents);
+		CalcSurfaceExtents (loadmodel, out);
 
 		// lighting is saved as its with 24 bit color
 		for (i=0 ; i<MAXLIGHTMAPS ; i++)
@@ -492,18 +482,8 @@ Mod_LoadFaces (model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		i = LittleLong(in->lightofs);
 
-		/*
-		 * The run of every style a face reads must lie inside the lighting
-		 * lump (FIX17, D12). What a clamped extent reads past the run is in
-		 * SW_LIGHT_ROOM, but for a sky face, which may be of any size.
-		 */
-		if (out->texinfo->flags & SURF_SKY)
-		{
-			lightextents[0] = out->extents[0];
-			lightextents[1] = out->extents[1];
-		}
-
-		light = Mod_LightRun(i, out->texinfo->flags, lightextents[0], lightextents[1],
+		/* no face may read samples outside the lighting lump and the room behind it (FIX17, D12) */
+		light = Mod_LightRun(i, out->texinfo->flags, out->extents[0], out->extents[1],
 				out->styles, MAXLIGHTMAPS, loadmodel->lightlen);
 
 		if (light == MOD_LIGHT_OUTSIDE)
@@ -708,7 +688,7 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 		int size = header->lumps[LUMP_LIGHTING].filelen;
 		size = (size + 31) & ~31;
 		/* save color data */
-		hunkSize += size + ((SW_LIGHT_ROOM + 31) & ~31);
+		hunkSize += size + ((MOD_LIGHT_ROOM + 31) & ~31);
 	}
 
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_PLANES], sizeof(dplane_t), sizeof(cplane_t)*2, 6);
@@ -735,7 +715,7 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 		mod_base, &header->lumps[LUMP_SURFEDGES], 24);
 	Mod_LoadLighting (&mod->lightdata, mod_base, &header->lumps[LUMP_LIGHTING]);
 	mod->lightlen = header->lumps[LUMP_LIGHTING].filelen;
-	Hunk_Alloc (SW_LIGHT_ROOM);	// zeroed, and right behind the lump
+	Hunk_Alloc (MOD_LIGHT_ROOM);	// zeroed, and right behind the lump
 	Mod_LoadPlanes (mod->name, &mod->planes, &mod->numplanes,
 		mod_base, &header->lumps[LUMP_PLANES], 6);
 	Mod_LoadTexinfo (mod->name, &mod->texinfo, &mod->numtexinfo,

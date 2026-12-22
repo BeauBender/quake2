@@ -252,6 +252,8 @@ GL3_LightPoint(entity_t *currententity, vec3_t p, vec3_t color)
 	// TODO: don't just aggregate the color, but also save position of brightest+nearest light
 	//       for shadow position and maybe lighting on model?
 
+	/* a face without samples sets no colour */
+	VectorCopy(vec3_origin, pointcolor);
 	r = RecursiveLightPoint(gl3_worldmodel->nodes, p, end);
 
 	if (r == -1)

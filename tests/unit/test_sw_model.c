@@ -15,10 +15,10 @@
  * it is looked up, and takes no slot.
  *
  * And its Mod_LoadBrushModel against a face whose light samples leave the
- * lighting lump (FIX17).
+ * lighting lump, and its R_LightPoint over a face without samples (FIX17).
  *
- * The file is included whole; the renderer symbols it uses are stubbed
- * below (none of them is reached on the paths tested).
+ * The file is included whole, and sw_light.c; the renderer symbols they use
+ * are stubbed below (none of them matters on the paths tested).
  *
  * =======================================================================
  */
@@ -27,6 +27,9 @@
 /* test_rm_md5load.c has one of its own */
 #define R_FindImage t_swm_FindImage
 #include "../../src/client/refresh/soft/sw_model.c"
+#include "../../src/client/refresh/soft/sw_light.c"
+#define FB_WORLD r_worldmodel
+#define FB_LIGHTPOINT R_LightPoint
 #include "facebounds.h"
 
 /* the renderer symbols sw_model.c links against; none is reached on the
@@ -52,6 +55,11 @@ void R_FreeUnusedImages(void) {}
 qboolean R_ImageHasFreeSpace(void) { return false; }
 void R_InitSkyBox(model_t *loadmodel) { (void)loadmodel; }
 void R_NewMap(void) {}
+
+/* and sw_light.c (r_newrefdef and r_modulate are test_gl1_model.c's) */
+cvar_t *r_fullbright, *r_colorlight;
+int r_framecount;
+qboolean r_outoflights;
 
 /* no file is found: the name is past the length check, nothing more */
 static int
@@ -133,7 +141,17 @@ TEST(sw_model_loads_a_map_that_was_never_lit)
 
 TEST(sw_model_loads_a_sky_face_without_samples)
 {
-	fb_sky_cases(-1);
+	fb_sky_cases();
+}
+
+TEST(sw_model_loads_turned_faces_a_light_tool_rounded_otherwise)
+{
+	fb_turned_cases();
+}
+
+TEST(sw_light_point_over_a_face_without_samples_is_black)
+{
+	fb_light_point_cases();
 }
 
 TEST(sw_model_loads_a_narrow_face_at_the_end_of_the_lump)
@@ -149,4 +167,10 @@ TEST(sw_model_loads_all_unlit_faces_of_a_map_that_was_never_lit)
 TEST(sw_model_loads_sky_and_narrow_faces_in_one_lit_map)
 {
 	fb_mixed_lit_cases();
+}
+
+/* the rule is one for the three renderers, so this is run once */
+TEST(light_run_never_reads_past_the_room_behind_the_lump)
+{
+	fb_room_cases();
 }

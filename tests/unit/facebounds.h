@@ -15,7 +15,8 @@
  * and FB_FACES faces, all of one kind or of a few kinds in turn. A kind
  * is 16 x 16 units unless it says otherwise, so 2 x 2 light samples of 3
  * bytes, 12 bytes a style. A bad value must be an ERR_DROP refusal, and a
- * map that a compiler writes must load. With that many faces a hunk sized
+ * map that a compiler writes must load. The light point over a face
+ * without samples has its case here too. With that many faces a hunk sized
  * without them is too small, and the load would end the program
  * (Sys_Error) in place of refusing the map.
  *
@@ -123,6 +124,16 @@ fb_build(const fb_kind_t *kinds, int numkinds, int lightlen)
 	fb_lump(LUMP_MODELS, &model, sizeof(model));
 }
 
+/* the map just built gets another face for its one kind, with these corners and texture axes */
+static void
+fb_shape(const float corners[4][3], const float vecs[2][4])
+{
+	const dheader_t *h = (const dheader_t *)fb_map;
+
+	memcpy(fb_map + h->lumps[LUMP_VERTEXES].fileofs, corners, 4 * sizeof(corners[0]));
+	memcpy(((texinfo_t *)(fb_map + h->lumps[LUMP_TEXINFO].fileofs))->vecs, vecs, 2 * sizeof(vecs[0]));
+}
+
 /* the slot is the world's, the only one a brush model may take; it is left empty */
 static void
 fb_free(void)
@@ -137,8 +148,9 @@ fb_free(void)
 
 /*
  * what a renderer reads of a face with samples, one sample more than the
- * extents for each axis, is the lighting lump and, behind it, zeroes up
- * to the planes, the next thing on the hunk
+ * blocks of its extents on each axis, is the lighting lump and, behind
+ * it, the MOD_LIGHT_ROOM zeroes before the planes, the next thing on the
+ * hunk
  */
 static void
 fb_reads_only_light(const msurface_t *surf)
@@ -149,20 +161,23 @@ fb_reads_only_light(const msurface_t *surf)
 	const byte *p;
 
 	T_CHECK(end <= planes);
+	p = mod_known[0].lightdata + mod_known[0].lightlen;
+	T_CHECK(planes - p >= MOD_LIGHT_ROOM);
 
-	for (p = mod_known[0].lightdata + mod_known[0].lightlen; p < end && p < planes; p++)
+	while (p < planes && *p == 0)
 	{
-		T_EQ_INT(*p, 0);
+		p++;
 	}
+
+	T_CHECK(p == planes);
 }
 
-/* the map loads, and the samples of its faces are where their kind says */
+/* the map just built loads, and the samples of its faces are where their kind says */
 static void
-fb_loads_kinds(const fb_kind_t *kinds, int numkinds, int lightlen)
+fb_built_loads(const fb_kind_t *kinds, int numkinds)
 {
 	int i;
 
-	fb_build(kinds, numkinds, lightlen);
 	Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len);
 	Hunk_End();
 	T_EQ_INT(mod_known[0].numsurfaces, FB_FACES);
@@ -188,6 +203,13 @@ fb_loads_kinds(const fb_kind_t *kinds, int numkinds, int lightlen)
 	}
 
 	fb_free();
+}
+
+static void
+fb_loads_kinds(const fb_kind_t *kinds, int numkinds, int lightlen)
+{
+	fb_build(kinds, numkinds, lightlen);
+	fb_built_loads(kinds, numkinds);
 }
 
 /* the same for a map of one kind of 16 x 16 units */
@@ -217,13 +239,19 @@ fb_refused(int texflags, int numedges, int nstyles, int lightofs, int lightlen, 
 	fb_refused_kinds(&kind, 1, lightlen, why);
 }
 
-/* D12: every style's samples lie inside the lighting lump */
+/*
+ * D12: the samples are read inside the lighting lump and the room behind
+ * it. A light tool may have taken each extent for up to 32 units less, so
+ * a 16 x 16 face is refused where not even 1 sample a style is left.
+ */
 static void
 fb_light_cases(void)
 {
 	static const char why[] = "light samples";
-	/* 256 x 0 units: 17 samples a style, 51 bytes */
-	static const fb_kind_t narrow = {0, 4, 4, 1, -1, 256, 0};
+	/* 64 x 64 units: 5 x 5 samples, written as 3 x 3 at least */
+	static const fb_kind_t square = {0, 4, 1, 0, 0, 64, 64};
+	/* 256 x 0 units: 17 x 1 samples, written as 15 x 1 at least */
+	static const fb_kind_t narrow = {0, 4, MAXLIGHTMAPS, 0, 0, 256, 0};
 
 	fb_loads(0, 4, 1, -1, 12, -1);
 	fb_loads(0, 4, 1, 0, 12, 0);
@@ -235,16 +263,95 @@ fb_light_cases(void)
 	/* a warped face's samples are never read */
 	fb_loads(SURF_WARP, 4, 1, 0x40000000, 12, -1);
 
-	fb_refused(0, 4, 1, 1, 12, why);
+	/* the last run that is taken, and the first that is not */
+	fb_loads(0, 4, 1, 9, 12, 9);
+	fb_refused(0, 4, 1, 10, 12, why);
+	fb_loads(0, 4, 1, 0, 3, 0);
+	fb_refused(0, 4, 1, 0, 2, why);
+	fb_loads(0, 4, 2, 0, 6, 0);
+	fb_refused(0, 4, 2, 0, 5, why);
+	fb_loads(0, 4, MAXLIGHTMAPS, 0, 12, 0);
+	fb_refused(0, 4, MAXLIGHTMAPS, 0, 11, why);
+	fb_loads_kinds(&square, 1, 27);
+	fb_refused_kinds(&square, 1, 26, why);
+	fb_loads_kinds(&narrow, 1, 180);
+	fb_refused_kinds(&narrow, 1, 179, why);
+	fb_refused(SURF_NODRAW, 4, 1, 0, 2, why);
+
 	fb_refused(0, 4, 1, 13, 12, why);
 	fb_refused(0, 4, 1, INT_MAX, 12, why);
 	fb_refused(0, 4, 1, -2, 12, why);
 	fb_refused(0, 4, 1, INT_MIN, 12, why);
-	fb_refused(0, 4, 1, 0, 11, why);
-	fb_refused(0, 4, 2, 0, 23, why);
-	fb_refused(0, 4, MAXLIGHTMAPS, 0, 47, why);
-	fb_refused(SURF_NODRAW, 4, 1, 0, 11, why);
-	fb_refused_kinds(&narrow, 1, 204, why);
+}
+
+/*
+ * Turned faces with the texture along their edges, from a rotated brush.
+ * Each is the last lit face of a lump that a light tool wrote with plain
+ * float (and with double); a loader that clang built with a fused sum
+ * gets larger extents for it, and one that gcc built the same ones.
+ */
+static void
+fb_turned_cases(void)
+{
+	/* 64 x 48 units turned by 60 degrees: the tool has 5 x 5 samples, the loader 5 x 6 */
+	static const float turned[4][3] = {
+		{488, 920, 0}, {520, 975.425598f, 0}, {478.430786f, 999.425598f, 0}, {446.430786f, 944, 0}
+	};
+	static const float turnedvecs[2][4] = {
+		{0.5f, 0.866025388f, 0, -16.743372f}, {0.866025388f, -0.5f, 0, 37.3796043f}
+	};
+	/* the first axis is larger at both ends: the tool has 2 x 15 samples, the loader 4 x 15 */
+	static const float bothends[4][3] = {
+		{-659, -191, -1588}, {-640.495728f, -183.411072f, -1588},
+		{-681.475891f, -83.4879837f, -1588}, {-699.980164f, -91.0769043f, -1588}
+	};
+	static const float bothvecs[2][4] = {
+		{0.740171075f, 0.303556919f, 0, 97.7520981f}, {-0.758892357f, 1.85042763f, 0, 209.32164f}
+	};
+	static const fb_kind_t one = {0, 4, 1, 0, 0};
+	static const fb_kind_t four = {0, 4, MAXLIGHTMAPS, 0, 0};
+
+	fb_build(&one, 1, 3 * 5 * 5);
+	fb_shape(turned, turnedvecs);
+	fb_built_loads(&one, 1);
+
+	fb_build(&four, 1, 4 * 3 * 2 * 15);
+	fb_shape(bothends, bothvecs);
+	fb_built_loads(&four, 1);
+}
+
+/*
+ * The rule and the room behind the lump go together: with the shortest
+ * lump that Mod_LightRun takes, no face reads more than MOD_LIGHT_ROOM
+ * past it, and the largest one reads all of it.
+ */
+static inline void
+fb_room_cases(void)
+{
+	static const byte styles[4];
+	static const int others[] = {0, 16, 32, 48, 256, 272, 32752};
+	int e0, i, bad = 0, most = 0;
+
+	for (e0 = 0; e0 <= 32752; e0 += 16)
+	{
+		for (i = 0; i < (int)ARRLEN(others); i++)
+		{
+			int n = e0 / 16 + 1, m = others[i] / 16 + 1;
+			int least = 12 * (n > 3 ? n - 2 : 1) * (m > 3 ? m - 2 : 1);
+			int past = 12 * n * m - least;
+
+			bad += Mod_LightRun(0, 0, e0, others[i], styles, 4, least) != MOD_LIGHT_SAMPLES;
+			bad += Mod_LightRun(0, 0, e0, others[i], styles, 4, least - 1) != MOD_LIGHT_OUTSIDE;
+			most = past > most ? past : most;
+		}
+	}
+
+	T_EQ_INT(bad, 0);
+	T_EQ_INT(most, MOD_LIGHT_ROOM);
+
+	/* an extent that left the short is no extent */
+	T_EQ_INT(Mod_LightRun(0, 0, -16, 16, styles, 4, 48), MOD_LIGHT_OUTSIDE);
+	T_EQ_INT(Mod_LightRun(0, 0, 16, -16, styles, 4, 48), MOD_LIGHT_OUTSIDE);
 }
 
 /* a map no light tool has seen: no lighting lump, and qbsp3 leaves offset 0 and four styles 0 */
@@ -261,12 +368,10 @@ fb_unlit_map_cases(void)
 
 /*
  * qrad3 leaves a sky face as qbsp3 wrote it, and qbsp3 cuts no sky face;
- * the light tool of ericw-tools lights it. onerow is where a sky face of
- * one row has its samples, when the lump holds that row and no more: 0,
- * or -1 in a renderer that would read two rows.
+ * the light tool of ericw-tools lights it.
  */
 static void
-fb_sky_cases(int onerow)
+fb_sky_cases(void)
 {
 	/* the lit face's 12 bytes are the lump; four styles of 65 x 65 samples are not there */
 	static const fb_kind_t unlit[] = {
@@ -278,12 +383,17 @@ fb_sky_cases(int onerow)
 		{0, 4, 1, 0, 0},
 		{SURF_SKY, 4, 1, 12, 12},
 	};
-	const fb_kind_t narrow = {SURF_SKY, 4, 1, 0, onerow, 2048, 0};
+	/* 2048 x 0 units: 129 samples, written as 127 at least */
+	static const fb_kind_t narrow = {SURF_SKY, 4, 1, 0, 0, 2048, 0};
+	static const fb_kind_t narrowunlit = {SURF_SKY, 4, 1, 0, -1, 2048, 0};
 
 	fb_loads_kinds(unlit, 2, 12);
 	fb_loads_kinds(lit, 2, 24);
 	fb_loads_kinds(&narrow, 1, 3 * 129);
-	fb_loads(SURF_SKY, 4, 1, 1, 12, -1);
+	fb_loads_kinds(&narrow, 1, 3 * 127);
+	fb_loads_kinds(&narrowunlit, 1, 3 * 127 - 1);
+	fb_loads(SURF_SKY, 4, 1, 9, 12, 9);
+	fb_loads(SURF_SKY, 4, 1, 10, 12, -1);
 	fb_loads(SURF_SKY, 4, 1, -2, 12, -1);
 	fb_loads(SURF_SKY, 4, 1, INT_MAX, 12, -1);
 }
@@ -326,6 +436,48 @@ fb_mixed_lit_cases(void)
 
 	fb_loads_kinds(lit, 4, 12 + 204);
 }
+
+/*
+ * A light point over the lit faces of a map, and then over the same faces
+ * without samples: it is black there and not the colour of the point
+ * before it. FB_WORLD and FB_LIGHTPOINT are the renderer's r_worldmodel
+ * and R_LightPoint, and its light file is included too.
+ */
+#ifdef FB_LIGHTPOINT
+static void
+fb_light_point_cases(void)
+{
+	static const fb_kind_t lit = {0, 4, 1, 0, 0};
+	static lightstyle_t white = {{1, 1, 1}, 3};
+	static cvar_t one = {.value = 1};
+	static entity_t ent;
+	vec3_t p = {8, 8, 8}, color;
+	int i;
+
+	r_newrefdef.lightstyles = &white;
+	r_newrefdef.num_dlights = 0;
+	r_modulate = &one;
+
+	fb_build(&lit, 1, 12);
+	Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len);
+	Hunk_End();
+	FB_WORLD = &mod_known[0];
+
+	FB_LIGHTPOINT(&ent, p, color);
+	T_CHECK(color[0] > 0.6f && color[1] > 0.6f && color[2] > 0.6f);
+
+	for (i = 0; i < FB_FACES; i++)
+	{
+		mod_known[0].surfaces[i].samples = NULL;
+	}
+
+	FB_LIGHTPOINT(&ent, p, color);
+	T_CHECK(color[0] == 0 && color[1] == 0 && color[2] == 0);
+
+	FB_WORLD = NULL;
+	fb_free();
+}
+#endif
 
 /* D10: gl1 and gl3 cut a warped face of 60 edges at most, and copy them into an array of 64 first */
 static inline void

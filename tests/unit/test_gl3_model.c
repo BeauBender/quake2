@@ -18,9 +18,12 @@
  * lighting lump and a warped face of too many edges (FIX17): the edges
  * were copied into a fixed array before they were counted.
  *
- * The file is included whole, and gl3_warp.c, which cuts the warped faces;
- * the renderer symbols they use are stubbed below (none of them matters on
- * the paths tested).
+ * And its GL3_LightPoint over a face without samples (FIX17): it gave the
+ * colour of the light point before it.
+ *
+ * The file is included whole, and gl3_warp.c, which cuts the warped faces,
+ * and gl3_light.c; the renderer symbols they use are stubbed below (none of
+ * them matters on the paths tested).
  *
  * =======================================================================
  */
@@ -33,14 +36,19 @@
 #define skyclip t_gl3_skyclip
 #define st_to_vec t_gl3_st_to_vec
 #define vec_to_st t_gl3_vec_to_st
+#define lightspot t_gl3_lightspot
+#define r_dlightframecount t_gl3_dlightframecount
 /* the matrix functions gl3_main.c gives the renderer */
 #define HANDMADE_MATH_IMPLEMENTATION
 
 #include "../../src/client/refresh/gl3/gl3_model.c"
 #include "../../src/client/refresh/gl3/gl3_warp.c"
+#include "../../src/client/refresh/gl3/gl3_light.c"
+#define FB_WORLD gl3_worldmodel
+#define FB_LIGHTPOINT GL3_LightPoint
 #include "facebounds.h"
 
-/* the renderer symbols the two files link against; none matters on the
+/* the renderer symbols the three files link against; none matters on the
    paths tested */
 gl3model_t *gl3_worldmodel;
 gl3image_t *gl3_notexture;
@@ -81,6 +89,11 @@ void GL3_SetDrawCmdTransMatrix(gl3drawCmd_t *drawCmd, hmm_mat4 mat)
 	(void)drawCmd;
 	(void)mat;
 }
+
+/* and gl3_light.c (r_modulate is test_gl1_model.c's) */
+gl3lightmapstate_t gl3_lms;
+int gl3_framecount;
+void GL3_UpdateUBOLights(void) {}
 
 /* no file is found: the name is past the length check, nothing more */
 static int
@@ -162,7 +175,17 @@ TEST(gl3_model_loads_a_map_that_was_never_lit)
 
 TEST(gl3_model_loads_a_sky_face_without_samples)
 {
-	fb_sky_cases(0);
+	fb_sky_cases();
+}
+
+TEST(gl3_model_loads_turned_faces_a_light_tool_rounded_otherwise)
+{
+	fb_turned_cases();
+}
+
+TEST(gl3_light_point_over_a_face_without_samples_is_black)
+{
+	fb_light_point_cases();
 }
 
 TEST(gl3_model_loads_a_narrow_face_at_the_end_of_the_lump)

@@ -18,9 +18,12 @@
  * lighting lump and a warped face of too many edges (FIX17): the edges
  * were copied into a fixed array before they were counted.
  *
- * The file is included whole, and gl1_warp.c, which cuts the warped faces;
- * the renderer symbols they use are stubbed below (none of them matters on
- * the paths tested).
+ * And its R_LightPoint over a face without samples (FIX17): it gave the
+ * colour of the light point before it.
+ *
+ * The file is included whole, and gl1_warp.c, which cuts the warped faces,
+ * and gl1_light.c; the renderer symbols they use are stubbed below (none of
+ * them matters on the paths tested).
  *
  * =======================================================================
  */
@@ -43,12 +46,19 @@
 #define Mod_Modellist_f t_gl1_Mod_Modellist_f
 #define Mod_Free t_gl1_Mod_Free
 #define registration_sequence t_gl1_registration_sequence
+#define R_LightPoint t_gl1_LightPoint
+#define R_PushDlights t_gl1_PushDlights
+#define R_BuildLightMap t_gl1_BuildLightMap
+#define r_framecount t_gl1_framecount
 
 #include "../../src/client/refresh/gl1/gl1_model.c"
 #include "../../src/client/refresh/gl1/gl1_warp.c"
+#include "../../src/client/refresh/gl1/gl1_light.c"
+#define FB_WORLD r_worldmodel
+#define FB_LIGHTPOINT R_LightPoint
 #include "facebounds.h"
 
-/* the renderer symbols the two files link against; none matters on the
+/* the renderer symbols the three files link against; none matters on the
    paths tested */
 model_t *r_worldmodel;
 int r_viewcluster, r_oldviewcluster;
@@ -106,6 +116,28 @@ void glRotatef(GLfloat a, GLfloat x, GLfloat y, GLfloat z) { (void)a; (void)x; (
 void glTranslatef(GLfloat x, GLfloat y, GLfloat z) { (void)x; (void)y; (void)z; }
 void glTexCoordPointer(GLint n, GLenum t, GLsizei s, const GLvoid *p) { (void)n; (void)t; (void)s; (void)p; }
 void glVertexPointer(GLint n, GLenum t, GLsizei s, const GLvoid *p) { (void)n; (void)t; (void)s; (void)p; }
+
+/* and gl1_light.c; r_modulate is here for test_gl3_model.c and test_sw_model.c too */
+cvar_t *r_modulate, *gl1_flashblend;
+int r_framecount;
+vec3_t vpn, vright, vup;
+byte gammatable[256];
+glstate_t gl_state;
+void R_ApplyGLBuffer(void) {}
+void R_UpdateGLBuffer(buffered_draw_t type, int colortex, int lighttex, int flags, float alpha)
+{
+	(void)type;
+	(void)colortex;
+	(void)lighttex;
+	(void)flags;
+	(void)alpha;
+}
+void glBlendFunc(GLenum s, GLenum d) { (void)s; (void)d; }
+void glColor4f(GLfloat r, GLfloat g, GLfloat b, GLfloat a) { (void)r; (void)g; (void)b; (void)a; }
+void glDepthMask(GLboolean on) { (void)on; }
+void glDisable(GLenum cap) { (void)cap; }
+void glEnable(GLenum cap) { (void)cap; }
+void glShadeModel(GLenum mode) { (void)mode; }
 
 /* no file is found: the name is past the length check, nothing more */
 static int
@@ -187,7 +219,17 @@ TEST(gl1_model_loads_a_map_that_was_never_lit)
 
 TEST(gl1_model_loads_a_sky_face_without_samples)
 {
-	fb_sky_cases(0);
+	fb_sky_cases();
+}
+
+TEST(gl1_model_loads_turned_faces_a_light_tool_rounded_otherwise)
+{
+	fb_turned_cases();
+}
+
+TEST(gl1_light_point_over_a_face_without_samples_is_black)
+{
+	fb_light_point_cases();
 }
 
 TEST(gl1_model_loads_a_narrow_face_at_the_end_of_the_lump)

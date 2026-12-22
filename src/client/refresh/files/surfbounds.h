@@ -43,10 +43,10 @@ Mod_LightStyles(const unsigned char *styles, int maxstyles)
 }
 
 /*
- * 1 when the samples a face reads lie inside the lighting lump: from the
- * byte offset ofs, nstyles runs of 3 * smax * tmax bytes, smax and tmax
- * from the extents (the size R_BuildLightMap and R_LightPoint read).
- * lightlen is the lump's length.
+ * 1 when a face's samples lie inside the lighting lump: from the byte
+ * offset ofs, nstyles runs of 3 * smax * tmax bytes, smax and tmax from
+ * the extents (the size R_BuildLightMap and R_LightPoint read). lightlen
+ * is the lump's length.
  */
 static inline int
 Mod_LightSamplesOk(long ofs, long extent0, long extent1, int nstyles, long lightlen)
@@ -65,16 +65,60 @@ Mod_LightSamplesOk(long ofs, long extent0, long extent1, int nstyles, long light
 	return per * nstyles <= (long long)(lightlen - ofs);
 }
 
+/*
+ * A light tool and a renderer compute a face's extents from the same
+ * numbers, but they need not round alike: float with the sum fused (clang
+ * does that by itself), plain float, double, x87. Two such values of one
+ * corner are far less than a block of 16 units apart, so if a corner is
+ * on the edge of a block, one of the two may count the block beyond that
+ * edge. That can happen at both ends of an axis: the renderer's extent is
+ * up to 32 units larger than the one the samples were written for.
+ */
+#define MOD_LIGHT_SLACK 32
+
+/*
+ * What a renderer keeps behind the light data, all of it 0, for the
+ * samples of such a face that it reads past the lump's end. A side of n
+ * samples was written with n - 2, or with 1 where that is less, so for a
+ * face of n by m samples a style can lack
+ *
+ *   n * m - (n - 2) * (m - 2) = 2 * n + 2 * m - 4
+ *
+ * samples (less when n or m is under 3; an extent that soft raises from 0
+ * to 16 is n = 2, written with 1). The extents are shorts, so n and m are
+ * at most 2048. That is 8188 samples of 3 bytes for each of 4 styles, for
+ * a sky face of any size; a face that a compiler cut to 240 units has
+ * 18 by 18 samples for 16 by 16 at most, 816 bytes.
+ */
+#define MOD_LIGHT_ROOM ((2 * 2048 + 2 * 2048 - 4) * 3 * 4)
+
+/* the smallest extent the samples of a face can have been written for; a negative one stays negative */
+static inline long
+Mod_LeastExtent(long extent)
+{
+	if (extent < 0)
+	{
+		return extent;
+	}
+
+	return (extent > MOD_LIGHT_SLACK) ? extent - MOD_LIGHT_SLACK : 0;
+}
+
 typedef enum
 {
 	MOD_LIGHT_NONE,    /* the face gets no samples */
 	MOD_LIGHT_SAMPLES, /* its samples are at its offset */
-	MOD_LIGHT_OUTSIDE  /* they would be read outside the lump: refuse the map */
+	MOD_LIGHT_OUTSIDE  /* no light tool wrote them there: refuse the map */
 } modlight_t;
 
 /*
- * What a face's light offset ofs is worth. A compiler that does not light
- * a face need not mark it with -1, so these are no fault of the map:
+ * What a face's light offset ofs is worth, with the extents the renderer
+ * keeps. A face has its samples when the smallest run that a light tool
+ * can have written for it lies inside the lump; what the renderer reads
+ * is then inside the lump and the MOD_LIGHT_ROOM bytes behind it.
+ *
+ * A compiler that does not light a face need not mark it with -1, so
+ * these are no fault of the map:
  *
  * - a map without a light pass has no lump, and qbsp3 leaves the offset 0
  *   and four styles 0;
@@ -93,7 +137,8 @@ Mod_LightRun(long ofs, int texflags, long extent0, long extent1,
 		return MOD_LIGHT_NONE;
 	}
 
-	if (Mod_LightSamplesOk(ofs, extent0, extent1, Mod_LightStyles(styles, maxstyles), lightlen))
+	if (Mod_LightSamplesOk(ofs, Mod_LeastExtent(extent0), Mod_LeastExtent(extent1),
+			Mod_LightStyles(styles, maxstyles), lightlen))
 	{
 		return MOD_LIGHT_SAMPLES;
 	}

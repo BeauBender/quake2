@@ -380,7 +380,7 @@ Mod_LoadFaces(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		i = LittleLong(in->lightofs);
 
-		/* the run of every style a face reads must lie inside the lighting lump (FIX17, D12) */
+		/* no face may read samples outside the lighting lump and the room behind it (FIX17, D12) */
 		light = Mod_LightRun(i, out->texinfo->flags, out->extents[0], out->extents[1],
 				out->styles, MAX_LIGHTMAPS_PER_SURFACE, loadmodel->lightlen);
 
@@ -569,6 +569,7 @@ Mod_LoadBrushModel(gl3model_t *mod, void *buffer, int modfilelen)
 	if(surfEdgeCount < MAX_MAP_SURFEDGES) // else it errors out later anyway
 		hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_SURFEDGES], sizeof(int), sizeof(int), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LIGHTING], 1, 1, 0);
+	hunkSize += (MOD_LIGHT_ROOM + 31) & ~31;
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_PLANES], sizeof(dplane_t), sizeof(cplane_t)*2, 0);
 	hunkSize += calcTexinfoAndFacesSize(mod_base, &header->lumps[LUMP_FACES], &header->lumps[LUMP_TEXINFO]);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LEAFFACES], sizeof(short), sizeof(msurface_t *), 0); // yes, out is indeed a pointer!
@@ -589,6 +590,7 @@ Mod_LoadBrushModel(gl3model_t *mod, void *buffer, int modfilelen)
 		mod_base, &header->lumps[LUMP_SURFEDGES], 0);
 	Mod_LoadLighting(&mod->lightdata, mod_base, &header->lumps[LUMP_LIGHTING]);
 	mod->lightlen = header->lumps[LUMP_LIGHTING].filelen;
+	Hunk_Alloc(MOD_LIGHT_ROOM); /* zeroed, and right behind the lump */
 	Mod_LoadPlanes (mod->name, &mod->planes, &mod->numplanes,
 		mod_base, &header->lumps[LUMP_PLANES], 0);
 	Mod_LoadTexinfo (mod->name, &mod->texinfo, &mod->numtexinfo,

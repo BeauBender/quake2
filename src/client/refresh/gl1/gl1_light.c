@@ -308,6 +308,8 @@ R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color)
 	end[1] = p[1];
 	end[2] = p[2] - 2048;
 
+	/* a face without samples sets no colour */
+	VectorCopy(vec3_origin, pointcolor);
 	r = R_RecursiveLightPoint(r_worldmodel->nodes, p, end);
 
 	if (r == -1)
