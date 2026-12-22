@@ -16,7 +16,7 @@
  *
  * Each test runs over bases[], as if the clock were 64 bits wide: an
  * effect starts at a base and must be there exactly as long as it is
- * near 0. Below 2^31 ms the old expression is compared too.
+ * near 0. Where the old expression must agree, it is compared too.
  *
  * =======================================================================
  */
@@ -240,6 +240,30 @@ TEST(cl_fxtime_dlights)
 		CL_ColorFlash(vec3_origin, 0, 150, 1, 1, 1);
 		CL_ColorFlash(vec3_origin, 0, 150, 1, 1, 1);
 		T_EQ_INT(lights(bases[i] + P31 + 351), 2);
+	}
+}
+
+/* A light with a key that ended is taken again by the same entity, as by
+   each shot of a player: it is there for its time, and ends again. */
+TEST(cl_fxtime_dlights_key)
+{
+	int i, n;
+
+	FOR_BASES(i)
+	{
+		fresh(bases[i]);
+
+		for (n = 0; n < 3; n++)
+		{
+			long long t = bases[i] + n * 1000;
+
+			set_time(t);
+			CL_ColorFlash(vec3_origin, 7, 150, 1, 1, 1);
+			T_EQ_INT(lights(t), 1);
+			T_EQ_INT(lights(t + 133), 1);
+			T_EQ_INT(lights(t + 134), 0);
+			T_EQ_INT(lights(t + 900), 0);
+		}
 	}
 }
 
@@ -562,10 +586,10 @@ old_drift(float timeofs)
    step with the server. The offset starts 0.1 s ahead of the mixer and
    comes 10 samples nearer at each sound, down to 0, across 2^31 ms too.
    At 2^32 ms the server's time starts at 0 again, a jump: the sound is
-   back within the 0.3 s window at once. At 44.1 kHz, where the old expression
-   is defined, the two are never more than 128 samples (2.9 ms) apart,
-   the rounding of its float. The 8 samples are the float of the sum
-   that S_DriftBeginofs returns. */
+   back within the 0.3 s window at once. At 44.1 kHz, where the old
+   expression is defined, the two stay within 128 samples (2.9 ms) from
+   these start times; from others the rounding of its float reaches 287.
+   The 8 samples are the float of the sum that S_DriftBeginofs returns. */
 TEST(cl_fxtime_sound_offset)
 {
 	static const int rates[] = {11025, 44100, 48000, 192000};
