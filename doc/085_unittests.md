@@ -317,7 +317,9 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   kept while it has a member); 143 a stop by TERM, HUP, Ctrl-C or Ctrl-\;
   and, from the grant, 69 a nested call that needs more than its holder
   holds, 70 the grant's state cannot be used, 78 `BENCH_LOCK_CPU` differs
-  from the count the state records.
+  from the count the state records, 127 the grant refused to run a command
+  whose process group it cannot watch (it says so; 127 is also a command
+  that cannot be run).
 - `host` prints the host token (`h-` and 12 hex digits) and the class
   line (CPU, GPU, OS version, physical or VM). Both come from system facts
   only and hold no host name, user name or home path, so they may be

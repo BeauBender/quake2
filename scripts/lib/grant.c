@@ -122,7 +122,11 @@
  * units at once (the kernel), and its watcher KILLs cmd's group: a
  * process the grant starts in that group, which holds the read end of a
  * pipe whose write end only the grant holds and KILLs the group, itself
- * with it, when it sees that end close (watch_group). The watcher holds
+ * with it, when it sees that end close (watch_group). One time is left
+ * out: while this program stops the group, once cmd has exited, its TERM
+ * ends the watcher too, so a KILL of the grant between that TERM and the
+ * KILL that follows the --grace leaves a member that ignores TERM running
+ * with the units free. The watcher holds
  * nothing else of the grant: it closes every descriptor it was forked
  * with (the units, the holder file, the events, stdio) but that read end
  * and the write end of a second pipe, go, then joins the group, then
@@ -135,7 +139,9 @@
  * 127 without running, so cmd never runs with no watcher. Being in
  * a group of its own, cmd is not in the terminal's foreground group: a
  * terminal's INT or QUIT reaches it only as the stop this program sends
- * on, and a read from the terminal stops it (SIGTTIN) and leaves it stopped. A
+ * on, a TSTP (Ctrl-Z) stops this program alone, at any moment of the
+ * start too, and a read from the terminal stops cmd (SIGTTIN) and leaves
+ * it stopped, but not the watcher, which no terminal stops. A
  * stop is not an end (XNU's waitid reports one even when only WEXITED is
  * asked; it is taken with WSTOPPED and the wait goes on): this program
  * waits on, bounded only by its caller's TERM, and kills nothing.
@@ -155,17 +161,23 @@
  * cmd alone TERM stays unblocked, since it is how this program stops cmd
  * (a TERM blocked there would keep it waiting), while a passed-through
  * cmd, which this program never stops, gets the mask exactly as it came.
- * A signal it never changed (an ignored TTOU or QUIT, say) is never
- * touched, and goes through exec as it came.
+ * A signal it never changed (an ignored USR1, say) is never touched, and
+ * goes through exec as it came. TSTP, TTIN and TTOU it changes in cmd's
+ * child alone: ignored once the child is in its own group, which drops a
+ * terminal's stop that came while it was still in the caller's (the CONT
+ * goes to that group alone, and would never reach cmd), and given back
+ * with the rest.
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
  * the wait bound passed (for the units or for the guard); 78 when --cpu
  * names another count than the holds of cpu units running now, or than
  * an older tree's call that waits for cpu units (it ends when they end);
- * 127 when cmd
- * cannot be run, or its group cannot be watched. INT, TERM, HUP and QUIT (each unless it was ignored) are
- * sent on to cmd as TERM once it runs; before that they end this program.
+ * 127 when cmd cannot be run, or its group cannot be watched. INT, TERM,
+ * HUP and QUIT (each unless it was ignored) are sent on to cmd as TERM
+ * once it is forked; before that they end this program. One sent to the
+ * caller's group while cmd is still in it may also end cmd itself, before
+ * its exec, so the status there is 143 or that signal's own.
  * From the reap of cmd to the clear of its pid they are blocked, so none
  * is sent on to a freed pid. When TERM was
  * ignored on entry, cmd keeps that ignore (no handler is put over it), so
@@ -772,29 +784,25 @@ stop_group(pid_t pgid)
  * closes every descriptor of this process but a and b, from the list in
  * /dev/fd (its own descriptor for the list kept until the end), so the
  * cost is the descriptors open, not the size of the table; the whole
- * table when /dev/fd cannot be listed (FIX314)
+ * table when /dev/fd cannot be listed to its end (FIX314)
  */
 static void
 keep_only(int a, int b)
 {
-	DIR *d;
+	DIR *d = opendir("/dev/fd");
 	struct dirent *e;
-	int fd, max;
+	int fd, max, listed = 0;
 
-	if ((d = opendir("/dev/fd")) == NULL)
+	while (d != NULL)
 	{
-		max = getdtablesize();
-		for (fd = 0; fd < max; fd++)
+		errno = 0;
+		if ((e = readdir(d)) == NULL)
 		{
-			if (fd != a && fd != b)
-			{
-				close(fd);
-			}
+			/* the end of the list, or an error */
+			listed = errno == 0;
+			closedir(d);
+			break;
 		}
-		return;
-	}
-	while ((e = readdir(d)) != NULL)
-	{
 		if (e->d_name[0] < '0' || e->d_name[0] > '9')
 		{
 			continue;
@@ -805,7 +813,14 @@ keep_only(int a, int b)
 			close(fd);
 		}
 	}
-	closedir(d);
+	max = listed ? 0 : getdtablesize();
+	for (fd = 0; fd < max; fd++)
+	{
+		if (fd != a && fd != b)
+		{
+			close(fd);
+		}
+	}
 }
 
 /*
@@ -821,22 +836,28 @@ keep_only(int a, int b)
  * cmd waits, before its exec, for one byte on the pipe go, and only the
  * watcher sends it: first the watcher closes every descriptor it has but
  * the read end and go (none of the units, the holder file, the events or
- * the caller's output stay open in it), then it joins the group, sets
- * every signal to its default with nothing blocked (so the TERM of the
- * group's stop ends it with the rest), and only then sends the byte and
- * closes go. So cmd never runs before the watcher is in its group and
- * holds nothing of the grant, at any load. A watcher that cannot be
- * started, or cannot join the group, sends nothing; cmd then reads the
- * end of go (this program closes its own end once the watcher is forked)
- * and exits 127 without running. Called with every signal blocked.
+ * the caller's output stay open in it), then it joins the group, opens
+ * TERM alone, at its default (so the TERM of the group's stop ends it
+ * with the rest), and only then sends the byte and closes go. So cmd
+ * never runs before the watcher is in its group and holds nothing of the
+ * grant, at any load. A watcher that cannot be started, or cannot join
+ * the group, sends nothing; cmd then reads the end of go (this program
+ * closes its own end once the watcher is forked) and exits 127 without
+ * running. Called with every signal blocked, and in the watcher every one
+ * but TERM stays so: no stop but SIGSTOP stops it (a terminal's TSTP, or
+ * the TTIN or TTOU that a background read or write sends the whole group),
+ * and the HUP the kernel sends an orphaned group with a stopped member
+ * does not end it before it KILLs the group. A TERM that came while it was
+ * still in the caller's group was for this program, which sends it on:
+ * the watcher drops it (an ignore discards a pending signal).
  */
 static void
 watch_group(pid_t pgid, int go)
 {
-	int p[2], s;
+	int p[2];
 	pid_t w;
 	char c = 'g';
-	sigset_t none;
+	sigset_t term;
 
 	if (pgid <= 1 || pipe(p) != 0)
 	{
@@ -855,15 +876,11 @@ watch_group(pid_t pgid, int go)
 		{
 			_exit(0);
 		}
-		for (s = 1; s < NSIG; s++)
-		{
-			if (s != SIGKILL && s != SIGSTOP)
-			{
-				signal(s, SIG_DFL);
-			}
-		}
-		sigemptyset(&none);
-		sigprocmask(SIG_SETMASK, &none, NULL);
+		signal(SIGTERM, SIG_IGN);
+		signal(SIGTERM, SIG_DFL);
+		sigemptyset(&term);
+		sigaddset(&term, SIGTERM);
+		sigprocmask(SIG_UNBLOCK, &term, NULL);
 		while (write(go, &c, 1) < 0 && errno == EINTR)
 		{
 		}
@@ -1582,6 +1599,15 @@ main(int argc, char **argv)
 	if (!g_stop && go[0] >= 0 && (pid = fork()) == 0)
 	{
 		setpgid(0, 0);
+		/*
+		 * a terminal's stop that came while cmd was still in the caller's
+		 * group stopped this program too, and its CONT goes to that group
+		 * alone: dropped here (an ignore discards a pending signal), and
+		 * signals_for_cmd gives the caller's disposition back
+		 */
+		signal_set(SIGTSTP, SIG_IGN);
+		signal_set(SIGTTIN, SIG_IGN);
+		signal_set(SIGTTOU, SIG_IGN);
 		/* the watcher's byte, with every signal still blocked; its end (no byte): no watcher, cmd does not run */
 		close(go[1]);
 		while ((gn = read(go[0], &gc, 1)) < 0 && errno == EINTR)

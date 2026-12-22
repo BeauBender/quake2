@@ -95,8 +95,9 @@
 #                               its command's status
 #               int-kept        an inherited ignore on INT is kept for the
 #                               command; a default INT stays default
-#               ttou-kept       the same for TTOU, which the grant never
-#                               changes (the gate ignores it: FIX313)
+#               ttou-kept       the same for TTOU, which the grant changes
+#                               only in the command's child (the gate
+#                               ignores it: FIX313)
 #               hup-kept        the same for HUP (nohup), and a holder
 #                               started with HUP ignored catches no HUP
 #               quit-kept       the same for QUIT
@@ -162,9 +163,11 @@
 #                               in an error: the watcher closes the table
 #               watcher-stopped TTIN, TTOU and TSTP to the command's group
 #                               (what a terminal sends the group of a
-#                               background read or write), then a KILL to
-#                               the grant: the watcher still KILLs the
-#                               group, though its command ignores HUP
+#                               background read or write) do not stop the
+#                               watcher (a copy of the grant whose watcher
+#                               sends them), and a KILL to the grant then
+#                               ends the group, though its command ignores
+#                               HUP
 #               start-stop      a terminal's stop to the caller's group that
 #                               lands in the command, or in the watcher,
 #                               before it has left that group (a copy of the
@@ -1175,56 +1178,58 @@ c_watcher_missing() {
 	[ "$_lst" -eq 127 ] || bad "a grant that refused its command for want of a watcher exited $_lst, want 127"
 }
 
-# widen <sed expression>: builds $cd/w from the source of the grant under
+# widen <sed expression>: builds $cd/w.bin from the source of the grant under
 # test (GS, with its flags GF), changed in one line, so that what a case
 # needs to happen inside a window of the start always happens there
 widen() {
 	sed "$1" "$GS" > "${cd:?}/w.c" || fail "$cname: sed failed"
 	[ "$(diff "$GS" "${cd:?}/w.c" | grep -c '^>')" -eq 1 ] || fail "$cname: its pattern no longer fits grant.c"
 	# shellcheck disable=SC2086 # the flag lists
-	cc -O1 $W $GF -o "${cd:?}/w" "${cd:?}/w.c" > "${cd:?}/w.cc" 2>&1 || { cat "${cd:?}/w.cc"; fail "$cname: its copy of grant.c does not build"; }
+	cc -O1 $W $GF -o "${cd:?}/w.bin" "${cd:?}/w.c" > "${cd:?}/w.cc" 2>&1 || { cat "${cd:?}/w.cc"; fail "$cname: its copy of grant.c does not build"; }
 }
 
 # the watcher's list of descriptors (/dev/fd) ends in an error, not at its
 # end (FIX314): it closes the whole table, and watcher-drops holds as ever
 c_watcher_readdir() {
 	widen 's/(e = readdir(d))/(errno = EIO, e = NULL)/'
-	G=${cd:?}/w
+	G=${cd:?}/w.bin
 	c_watcher_drops
 }
 
 # a stop of the command's group by the terminal (FIX314): a background
 # read or write sends TTIN or TTOU to the whole group, the watcher
-# included, whatever the reader's own disposition. The case sends them, and
-# TSTP, to the group, whose command ignores them, and HUP, and holds a lock;
-# then it KILLs the grant. A watcher that they stopped would be ended by the
-# HUP the kernel sends an orphaned group with a stopped member, before it
-# KILLs the group, and the command would keep its lock.
+# included, whatever the reader's own disposition. The command ignores
+# them, TSTP and HUP, and holds a lock. The watcher of the grant under test
+# here then sends the three to its group itself, on a line from the case: a
+# process that a signal of its own stops is stopped before its kill
+# returns, so it says "sent" only if none of them stopped it. (Sent from
+# outside, they could still be on their way at the KILL below.) A KILL to
+# the grant must then end the group as ever: a stopped watcher would be
+# ended there by the HUP the kernel sends an orphaned group with a stopped
+# member, and the command would keep its lock.
 c_watcher_stopped() {
-	mkfifo "${cd:?}/up" "${cd:?}/w" || fail "cannot make the fifos of the watcher-stopped case"
-	exec 7<> "${cd:?}/up"
+	mkfifo "${cd:?}/up" "${cd:?}/cue" "${cd:?}/w" || fail "cannot make the fifos of the watcher-stopped case"
+	exec 7<> "${cd:?}/up" 9<> "${cd:?}/cue"
+	widen 's/^		close(go);$/		close(go); go = open(getenv("Q"), O_RDWR); read(go, \&c, 1); kill(0, SIGTTIN); kill(0, SIGTTOU); kill(0, SIGTSTP); dprintf(open(getenv("U"), O_WRONLY), "sent\\n");/'
+	G=${cd:?}/w.bin
 	escaped=1
-	job 1 display /bin/sh -c 'trap "" HUP TSTP TTIN TTOU; echo $$ > "$2"; exec "$0" "$1" 0<> "$3" > "$2"' \
-		"$LH" "${cd:?}/held" "${cd:?}/up" "${cd:?}/c1"
+	Q=${cd:?}/cue U=${cd:?}/up job 1 display /bin/sh -c 'trap "" HUP TSTP TTIN TTOU; exec "$0" "$1" 0<> "$2" > "$3"' \
+		"$LH" "${cd:?}/held" "${cd:?}/c1" "${cd:?}/up"
 	ev 1 "granted display" "a display job was not granted"
-	IFS= read -r -t "$BOUND" _c <&7 || bad "the display job's command did not say its pid"
-	case $_c in '' | 0 | 1 | *[!0-9]*) bad "the display job's command said '$_c', not its pid" ;; esac
 	line7 held "the display job's command did not take its lock"
-	for _s in TTIN TTOU TSTP; do
-		kill -s "$_s" -- "-$_c" || bad "cannot send $_s to the display job's command group"
-	done
+	printf 'x' >&9
+	line7 sent "a terminal's stop of the command's group stopped the watcher"
 	kill -s KILL "${pids[1]}"
 	wait "${pids[1]}" 2> /dev/null
 	pids[1]=
 	exec 7<> "${cd:?}/w"
 	"$LH" "${cd:?}/held" < /dev/null > "${cd:?}/w" &
 	pids[2]=$!
-	_l=
-	IFS= read -r -t "$BOUND" _l <&7
-	[ "$_l" = held ] || bad "a terminal's stop of the command's group, then a KILL to the grant, left the command running (it still held its lock after ${BOUND} s)"
+	line7 held "a KILL to the grant after a terminal's stop of its command's group left the command running"
 	wait "${pids[2]}" 2> /dev/null
 	pids[2]=
 	escaped=
+	exec 9<&-
 }
 
 # a terminal's stop (Ctrl-Z, or a background read or write of another
@@ -1244,7 +1249,7 @@ c_start_stop() {
 		watcher) widen "s/^		if (setpgid(0, pgid) != 0)\$/		if ($_k, setpgid(0, pgid) != 0)/" ;;
 		esac
 		_st=0
-		_o=$("$LH" fg "$BOUND" "${cd:?}/w" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- /bin/sh -c 'echo ran' < /dev/null) || _st=$?
+		_o=$("$LH" fg "$BOUND" "${cd:?}/w.bin" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- /bin/sh -c 'echo ran' < /dev/null) || _st=$?
 		[ "$_st" -eq 0 ] && [ "$_o" = ran ] ||
 			bad "a terminal's stop that reached the $_w before it left the caller's group: once continued, the grant did not run its command and end (it exited $_st and said '$_o', want 0 and 'ran'; 99 is no end within ${BOUND} s)"
 	done
@@ -1260,7 +1265,7 @@ c_start_end() {
 	widen 's/^		if (setpgid(0, pgid) != 0)$/		if (kill(0, atoi(getenv("S"))), setpgid(0, pgid) != 0)/'
 	for _s in 1 2 3 15; do
 		_st=0
-		S=$_s "$LH" fg "$BOUND" "${cd:?}/w" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- /bin/sh -c 'read x' <&7 2> "${cd:?}/err" || _st=$?
+		S=$_s "$LH" fg "$BOUND" "${cd:?}/w.bin" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- /bin/sh -c 'read x' <&7 2> "${cd:?}/err" || _st=$?
 		[ "$_st" -eq 143 ] ||
 			bad "signal $_s to the caller's group before the watcher left it: the grant exited $_st, want 143, its command's TERM (it said '$(cat "${cd:?}/err")'; 99 is no end within ${BOUND} s)"
 	done
@@ -1633,6 +1638,22 @@ if [ -z "$mskip" ]; then
 		's/^		if (fd != a \&\& fd != b \&\& fd != dirfd(d))$/		if (fd == -1)/'
 	mutant no-go-wait watcher-missing "a command ran without its watcher" \
 		's/^		while ((gn = read(go\[0\], \&gc, 1)) < 0 \&\& errno == EINTR)$/		while ((gn = sizeof(gc)) < 0 \&\& errno == EINTR)/'
+	mutant unwatched-zero watcher-missing "a grant that refused its command for want of a watcher exited 0, want 127" \
+		's/^			_exit(127);$/			_exit(0);/'
+	mutant readdir-error watcher-readdir "the display unit was still held after the holder was ended with KILL and its command's group stopped" \
+		's/^			listed = errno == 0;$/			listed = 1;/'
+	mutant watcher-stoppable watcher-stopped "a terminal's stop of the command's group stopped the watcher" \
+		's/^		sigaddset(&term, SIGTERM);$/		sigfillset(\&term);/'
+	mutant watcher-stops start-stop "a terminal's stop that reached the watcher before it left the caller's group" \
+		's/^		sigaddset(&term, SIGTERM);$/		sigfillset(\&term);/'
+	mutant command-stops start-stop "a terminal's stop that reached the command before it left the caller's group" \
+		's/^		signal_set(SIGTSTP, SIG_IGN);$/		(void)0;/'
+	mutant stop-ignore-leaks passthrough-signals "a command the grant started did not get its caller's signal state" \
+		's/^		signal_set(SIGTSTP, SIG_IGN);$/		signal(SIGTSTP, SIG_IGN);/'
+	mutant watcher-ends start-end "signal 1 to the caller's group before the watcher left it: the grant exited 127" \
+		's/^		sigaddset(&term, SIGTERM);$/		sigfillset(\&term);/'
+	mutant watcher-term-kept start-end "signal 15 to the caller's group before the watcher left it: the grant exited 127" \
+		's/^		signal(SIGTERM, SIG_IGN);$/		(void)0;/'
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi
