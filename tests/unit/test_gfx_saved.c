@@ -721,6 +721,7 @@ TEST(gfx_restore_greyed_does_nothing)
 	/* a save made while the page is open: the item is greyed until the page is drawn anew */
 	Cvar_Set(VIDGFX_SAVED_CVAR, "r_md5=0");
 	gs_item("restore my settings", true);
+	s_gfx_restore.generic.callback(&s_gfx_restore);   /* the item's own refusal, behind Menu_SelectItem's */
 	T_EQ_INT(gs_restarts(), 0);
 	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "r_md5=0");
 	T_EQ_STR(Cvar_VariableString("r_md5"), "1");
