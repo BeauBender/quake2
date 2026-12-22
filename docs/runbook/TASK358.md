@@ -1,0 +1,135 @@
+# TASK358: on iPhone and iPad a tap on a menu item selects it
+
+Until now a finger in a menu worked only the d-pad, OK and Back drawn over it; one on an item did nothing.
+A tap on an item is now a press at that place, the press a pinch already is on visionOS
+([TASK335](TASK335.md)). `S` below is `third_party/SDL3/src`.
+
+## The way of a tap
+
+1. `Touch_Down` (`src/client/input/touch.c`): in the menu mode a finger that lands on no control is kept as a
+   press, with the place where it went down.
+2. `Touch_Motion`: further than 10 points (`TOUCH_TAP_SLOP`) from that place it is a press no more, wherever it
+   lifts. There is no time limit.
+3. `IN_TouchTapped` (`src/client/input/sdl3.c`), on `SDL_EVENT_FINGER_UP` only: brings the layout, the mode and the
+   page up to date, asks `Touch_Tapped`, and turns the place into viddef pixels with `Touch_ToViddef`, the same
+   conversion the controls are drawn with. So the item is the one drawn there, whatever the insets.
+4. `M_Tap` (`src/client/menu/menu.c`): `M_PointerKey` at that place. The place is an argument, not a state, so the
+   next click, gamepad A or Enter does what it did before.
+
+SDL gives a lifted finger the coordinates of its last motion (`S/events/SDL_touch.c`, the up branch of
+`SDL_SendTouch`), so the motion events alone tell the distance. A touch that the system takes away is
+`SDL_EVENT_FINGER_CANCELED` (`S/video/uikit/SDL_uikitview.m`, `touchesCancelled`) and is never asked about.
+
+`developer 1` logs each one: `Menu tap at X Y of WxH (x y points).`
+
+## What makes a finger no tap
+
+| what happens while it is down | how |
+|---|---|
+| a menu opens over the game, or the last one closes | `Touch_SetMode` lets every finger go |
+| another menu, the next page of saved games, the delete question, a wait for a key | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
+| the safe rectangle moves or changes its size | `Touch_SetLayout`: the picture moved under the finger |
+| the controls are hidden (a controller is connected) | `Touch_SetShown` lets every finger go |
+| the console or a message is up when it lifts | `IN_TouchTapped`: a menu only |
+
+A finger that was down before is not taken up again: it has to lift first.
+
+## What a tap does
+
+| on | effect |
+|---|---|
+| an item | Enter on it; a greyed one takes the cursor and refuses, as it refuses Enter |
+| a slider | one step towards the finger |
+| a list | the next choice, after the last the first; it shows one value, so there is no side to tap |
+| a text field | it becomes the current item, and the on-screen keyboard comes as it does with the pad |
+| no item | nothing |
+| the saved game about to be deleted | yes; anywhere else is no |
+| a screen that waits for a key | the wait ends, nothing is bound |
+| the d-pad, OK, Back, the console button | what they did; never the item under them |
+
+**A wait for a key.** The tap is passed on as Esc, wherever it is. On the two controller pages every button of the
+touch pad would itself be bound, OK and Back too, so with touch alone there was no way out of a wait begun by
+mistake. On the two keyboard pages OK and Back already end it. The mouse button, which is what a click gives there,
+would have bound `MOUSE1`. The tap that begins the wait cannot end it, and nor can a finger that was down before.
+
+**Quit** is greyed on iOS, so a tap on it takes the cursor and no more. The credits, the quit question, a cinematic
+and the console have no items; there a tap does nothing, as before.
+
+**The on-screen keyboard** covers the lower part and moves nothing. SDL moves the view only when a text input area is
+set (`S/video/uikit/SDL_uikitviewcontroller.m`, `updateKeyboard`), and the engine sets none. The touch coordinates and
+the safe area stay as they are, and a tap above the keyboard hits what is drawn there.
+
+## Where a tap works
+
+- Wherever the controls of a menu are shown: touch alone, and with a hardware keyboard. With `in_touch 0` too, as
+  the pad, OK and Back stay there (with a hardware keyboard and `in_touch 0` they are hidden, and a tap does nothing).
+- Not with a physical controller: the controls are hidden and no finger is followed ([TASK330](TASK330.md)).
+- Not with a Pencil: SDL makes a mouse button of its press and then a finger event as well (`S/events/SDL_pen.c`). The
+  button is Enter on the current item, as before; both would act twice.
+- iPhone and iPad only. Elsewhere there is no touch pad (`Touch_Supported`), and `IN_TouchTapped` returns first.
+
+A row of a menu is 10 menu pixels high, about 10 points on an iPhone. `r_menuscale` makes it larger.
+
+## Proof
+
+Host tests only; no simulator and no device has run it (below).
+
+| tests | red, e8b189c7a (stubs that do nothing) | with the change, 737badb8f |
+|---|---|---|
+| `make test TEST_ARGS=touch` | `84 tests, 5 failed` | `84 tests, 0 failed` |
+| `tests/check-video-menu.sh`, `menukey_test` | `1196 checks, 572 failed` | `1197 checks, 0 failed` |
+
+One of the five red unit tests is no tap's: the third row of the portrait buttons against the strip, an assertion
+added to TASK240's grid test, missed at 40 x 41 points by rounding alone. It allows 0.01 points now, as its
+neighbours do.
+
+- `tests/unit/test_touch.c`, `touch_tap_*`: the recogniser by itself, in every window shape of the file.
+- `tests/menu/menukey_test.c`, `test_tap_*`: the real `touch.c`, `menu.c` and `qmenu.c` from a finger's points to the
+  item. The windows are an iPhone 17 and an iPad in landscape and in portrait with their insets, and one with four
+  different insets. The test repeats the steps of `IN_TouchTapped`, since `sdl3.c` cannot be linked there.
+- `tests/check-input-sites.sh`, rule 9, holds those steps in `sdl3.c` by its text: 54 mutants refused, 13 of them new.
+
+Mutants, each built in a scratch copy and run with the `touch_tap_*` tests and `menukey_test`: 14 of `touch.c`, all
+killed. They are the distance (exactly 10 points too far, not looked at, across alone, down alone, a way that is no
+number taken as short, measured from the last place), a tap in the game, a place that is no number, and a press kept
+by a reset, a moved safe rectangle, a new page and a lift, the new page letting go of the held controls too, and the
+page not remembered.
+
+## What was not run
+
+Real taps in the simulator. New iOS 27.2 devices did not finish booting on the build host on 2026-12-21: `simctl
+bootstatus` stayed at "Waiting on Data Migration", plugin `com.apple.addressbook.migrator`. The one attempt here, an
+iPhone 17, was stopped after 300 s, before the app was installed. The iPad was not tried. The app itself was built
+for the simulator by that run.
+
+So nothing here has shown the event path of `sdl3.c` running: SDL's finger events, the window's real safe area, the
+on-screen keyboard over a text field. No portrait run is possible before #795.
+
+To do it, on an iPhone 17 and on an iPad Air 11-inch (M3), in landscape:
+
+    CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE" IOS_SIM_TYPE="iPhone 17" IOS_SIM_RUN_SECONDS=900 \
+      scripts/ios-sim.sh run --out DIR --data DATA \
+      --launch "+set developer 1 +set in_touch 1 +in_probe script watch.txt"
+
+`DATA/baseq2` holds the paks. `watch.txt`, in one of them, is `menu_main`, `wait 60`, then some 500 times `menu_probe
+state`, `sensitivity`, `crosshair`, `cl_run`, `wait 30`, and `quit`. The taps come from an XCUITest that attaches to
+`org.yquake2.quake2` on the device the script names, or from a hand on the Simulator's window. On the iPad use
+`+set in_touch 0` and make `in_probe nokbd 1` the first line of `watch.txt`: the simulator lists a keyboard of its own,
+which hides the pad while `in_touch` is 0.
+
+Each tap that counts must log one `Menu tap at ...` line, and the next `menu_probe:` line must show:
+
+| tap | must show |
+|---|---|
+| each of the five items of the main menu, Back in between | the item's page; for quit, which is greyed, the cursor on it |
+| beside the items | a `Menu tap` line, the same screen and cursor |
+| the pad's down key | no `Menu tap` line, the cursor one further |
+| options, "mouse speed": right of the knob twice, then left of it | `sensitivity` up, up, down by one step |
+| options, "crosshair", twice | `crosshair` one choice further each time |
+| a drag of 40 points from "always run" | no `Menu tap` line, `cl_run` as before |
+| "always run", held still for 1.5 s | one tap, `cl_run` changed |
+| "customize controls", an item, then another item | `bind mode`, then none, and `bindlist` as before |
+| multiplayer, "join network server", "address book", the third field, then the first | the cursor on them, the on-screen keyboard up, and no new `Screen:` line with other insets |
+
+On a device, besides: a finger held on the move stick while someone presses the menu button, then lifted, selects
+nothing; and with a controller connected a tap does nothing.
