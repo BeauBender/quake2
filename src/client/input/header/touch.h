@@ -113,6 +113,7 @@ typedef struct
 	touch_finger_t finger[TOUCH_MAX_FINGERS];
 	int menu;	/* the menu mode: a menu, the console or a message is up */
 	int hidden;	/* the controls are not shown (Touch_SetShown) */
+	int menus_only;	/* the controls are switched off (Touch_SetOn) */
 } touch_t;
 
 /*
@@ -152,6 +153,14 @@ void Touch_SetMode(touch_t *t, int menu);
  * they are shown again it presses nothing until it is lifted.
  */
 void Touch_SetShown(touch_t *t, int shown);
+
+/*
+ * The switch, in_touch (TASK335). Off leaves what the menus need, so that
+ * a person with no other input can turn it on again: the Menu button in the
+ * game, which then opens the menu under any layout too (IN_TouchMenuKey,
+ * input.h), and the whole menu mode. A change lets every finger go.
+ */
+void Touch_SetOn(touch_t *t, int on);
 
 /*
  * The value the game keeps for a stick axis (what IN_Update stored from the
@@ -237,14 +246,16 @@ int Touch_TextInput(int want, int applied, int active, int *asks);
 
 /*
  * Whether the on-screen controls are shown (TASK330): drawn, and a finger
- * presses them. They are while touch is the only input. pad_used: the
+ * presses them. They are while touch is the only input. on: the switch
+ * (Touch_SetOn says what is left when it is off). pad_used: the
  * touch pad is the controller the engine uses, no physical one;
  * pad_coming: a physical one was connected and takes over in a moment;
  * keyboard: a hardware keyboard is connected; in_menu: a menu is up, where
- * a keyboard leaves them, so that the menus can still be touched. What
- * counts is what is connected, never what was used last.
+ * a keyboard leaves them, so that the menus can still be touched, but not
+ * when they are switched off: the keyboard works the menu. What counts is
+ * what is connected, never what was used last.
  */
-int Touch_Shown(int pad_used, int pad_coming, int keyboard, int in_menu);
+int Touch_Shown(int on, int pad_used, int pad_coming, int keyboard, int in_menu);
 
 /*
  * A hardware keyboard on iOS (TASK278). A key counts as a hardware one
