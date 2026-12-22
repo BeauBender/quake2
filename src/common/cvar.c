@@ -413,8 +413,13 @@ Cvar_SavedTake(cvar_t *var)
 
 	if (*s)
 	{
+		/* the save was read from the game directory in use, so game stays
+		   the name of that one: the write builds no search path. One that
+		   waits latched goes, as any other cvar's does (FIX479) */
+		const qboolean game = !strcmp(var->name, "game");
+
 		cvar_writer = WRITER_SERVER;
-		Cvar_SetVar(var, (*s)->value, true);
+		Cvar_SetVar(var, game ? var->string : (*s)->value, true);
 		cvar_writer = WRITER_LINE; /* a refused write noted no writer */
 		Cvar_FreeSaved(s);
 	}

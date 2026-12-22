@@ -175,7 +175,7 @@ of those a server may run with what each of them does, is in
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
   the write directory. It also sets the latched cvars that the savegame holds
-  (`skill`, for example). The file does not say who chose their values, so one
+  (`skill`, for example), but not `game`: the game directory in use stays. The file does not say who chose their values, so one
   that the load changes counts as [a server's](#server-text) and is not saved to
   `config.cfg`, until you set another value at the console.
 

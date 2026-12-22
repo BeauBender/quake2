@@ -1746,3 +1746,96 @@ TEST(sv_level_after_a_demo_sends_no_more_of_it)
 	t272_write_map("maps/t272ok.bsp");
 	t273_run(t455_demo_left_child, NULL, out, sizeof(out));
 }
+
+/*
+ * A savegame does not change the game directory (FIX479): a load reads the
+ * files of the one in use, so the name in the save has nothing to add to it.
+ */
+typedef struct
+{
+	const char *own;     /* the player's game directory */
+	const char *server;  /* the one a server named, or NULL */
+	const char *waits;   /* one that waits for the next game, or NULL */
+	const char *saved;   /* the one in the save */
+} t479_row_t;
+
+/* The setting and the directory in use are both dir's. */
+static void
+t479_in_use(int line, const char *dir)
+{
+	const char *name = strrchr(FS_Gamedir(), '/') + 1;
+
+	if (strcmp(Cvar_VariableString("game"), dir) ||
+		strcmp(name, dir[0] ? dir : BASEDIRNAME))
+	{
+		t_fail(__FILE__, line, "game \"%s\", directory %s, want \"%s\"",
+			Cvar_VariableString("game"), name, dir);
+	}
+}
+
+static void
+t479_child(void *arg)
+{
+	const t479_row_t *r = arg;
+	const char *fields[4] = { "game", r->saved, "skill", "2" };
+
+	t455_start();
+	SV_Shutdown("", false);
+	Com_SetServerState(ss_dead);
+	t455_player(va("game \"%s\"\n", r->own));
+	Q_strlcpy(userGivenGame, r->own, sizeof(userGivenGame));
+
+	if (r->server)
+	{
+		stub_client_connect();
+		cls.netchan.remote_address.type = NA_IP;
+		Cvar_SetByServer("game", r->server);
+	}
+
+	t479_in_use(__LINE__, r->server ? r->server : r->own);
+	t273_write_ssv("t479", "t273b.pcx", fields, 4, 0);
+
+	if (r->waits)
+	{
+		Com_SetServerState(ss_game);
+		Cvar_Set("game", r->waits);
+		t479_in_use(__LINE__, r->own);
+	}
+
+	t272_exec("load t479");
+	T_EQ_INT(Com_ServerState(), ss_pic);
+	T_EQ_STR(Cvar_VariableString("skill"), "2");
+	t479_in_use(__LINE__, r->server ? r->server : r->own);
+
+	/* the player's own is in use when it all ends */
+	SV_Shutdown("", false);
+	Com_SetServerState(ss_dead);
+	CL_Disconnect();
+	t455_frame();
+	t479_in_use(__LINE__, r->own);
+	printf("t273 end\n");
+}
+
+TEST(sv_load_keeps_the_game_directory)
+{
+	static const t479_row_t rows[] = {
+		{ "t479own", NULL, NULL, "t479own" },
+		{ "", NULL, NULL, "" },
+		{ "t479own", NULL, NULL, "t479old" },
+		{ "t479own", NULL, NULL, "" },
+		{ "", NULL, NULL, "t479old" },
+		{ "t479own", NULL, "t479late", "t479own" },
+		{ "t479own", NULL, "t479late", "t479old" },
+		{ "t479own", "t479srv", NULL, "t479srv" },
+		{ "t479own", "t479srv", NULL, "t479own" },
+		{ "t479own", "t479srv", NULL, "t479old" },
+		{ "", "t479srv", NULL, "" },
+	};
+	char out[16384];
+	int i;
+
+	for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
+	{
+		t273_run(t479_child, (void *)&rows[i], out, sizeof(out));
+	}
+}
