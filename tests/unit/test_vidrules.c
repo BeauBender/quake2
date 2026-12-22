@@ -1167,18 +1167,22 @@ TEST(vidrules_rt_status_names_the_presentation)
 	/* TASK197: Retro says what it reads off, on any device, and only on Metal */
 	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 2), "Retro") != NULL);
 	T_CHECK(strstr(VidRules_RTStatus("gl1", 1, 2), "Retro") == NULL);
+	/* TASK241: the texts, made from the mode's table, are the ones that were written by hand; enh is still Enhanced's */
+	T_EQ_STR(VidRules_RTStatus("metal", 1, 2), "Retro reads the effects and the scaler as off");
+	T_EQ_STR(VidRules_RTStatus("metal", 1, 3), "Ray traced reads shadows, sun and AO as off, the water on");
+	T_EQ_STR(enh, "Enhanced overrides the switches; your own values shown");
 	T_CHECK(VidRules_RTOverridden(4, "metal", 0, 2) && !VidRules_RTOverridden(4, "metal", 1, 1));
 	T_CHECK(!VidRules_RTOverridden(5, "metal", 1, 2) && !VidRules_RTOverridden(0, "gl1", 1, 2));
 	T_CHECK(!VidRules_RTEffective(0, "metal", 1, 2, 1.0f) && VidRules_RTEffective(0, "metal", 1, 1, 0.0f));
 	T_REQUIRE(tune_row("r_metalfx") >= 0 && tune_row("r_rt_flatlight") >= 0 && tune_row("r_rt_temporal") >= 0);
 	/* every row fits the screen (vidrules.c also asserts it at compile time) */
 	T_CHECK(VidRules_TuneNum() <= VIDTUNE_MAX_ROWS);
-	T_CHECK(VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 2) &&
-		!VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 1));
-	T_CHECK(!VidRules_TuneOverridden(tune_row("r_rt_flatlight"), "metal", 2));   /* flat light stays the user's */
+	T_CHECK(VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 1, 2) &&
+		!VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 1, 1));
+	T_CHECK(!VidRules_TuneOverridden(tune_row("r_rt_flatlight"), "metal", 1, 2));   /* flat light stays the user's */
 	/* TASK59 slice 2b: Retro reads the effects the accumulation acts on off, so its row is the mode's */
-	T_CHECK(VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 2) &&
-		!VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 1));
+	T_CHECK(VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 1, 2) &&
+		!VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 1, 1));
 }
 
 /*
