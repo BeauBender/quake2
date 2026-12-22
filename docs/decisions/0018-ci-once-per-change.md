@@ -145,11 +145,11 @@ there; on `main` no context is required.
 - The skip on `main` trusts everyone with push rights: someone who can write
   to the repository could make a run look like the merged pull request's own.
 - Between the end of `gated` and the creation of the jobs that need it, no
-  check of the head is pending. In nine earlier runs that gap, measured on
-  the harness job and the job it needs, was 0 seconds eight times and 1 second
-  once. No rule on the server covers it today (above). A merge in that moment
-  has no passed run for its change, so `main` runs the suite, and if the next
-  push cancels that suite, the next push runs it.
+  check of the head is pending. In six earlier runs that gap, measured on the
+  harness job and the job it needs, was 0 seconds five times and 1 second once.
+  No rule on the server covers it today (above). A merge in that moment has no
+  passed run for its change, so `main` runs the suite, and if the next push
+  cancels that suite, the next push runs it.
 
 ## How to reverse it
 

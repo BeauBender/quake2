@@ -183,15 +183,16 @@ jq -n --arg lane "$lane1" --arg ahead "$ahead1" '{lane: $lane, ahead: $ahead} | 
 # edited by its JQ ("-": the file is missing, "text": it is not JSON)
 same_case()
 {
-	local name=$1 want=$2 text=$3 rc=0 o
+	local name=$1 want=$2 text=$3 rc=0 o f
 	shift 3
 	cases=$((cases + 1))
 	cp "$tmp/good/"*.json "$tmp/fix/" || return 1
 	while [ $# -ge 2 ]; do
+		f=$tmp/fix/$1.json
 		case $2 in
-		-) rm "$tmp/fix/$1.json" ;;
-		text) echo '<html>' > "$tmp/fix/$1.json" ;;
-		*) jq "$2" "$tmp/fix/$1.json" > "$tmp/fix/new" && mv "$tmp/fix/new" "$tmp/fix/$1.json" || { why="case $name: its edit of $1 failed"; return 1; } ;;
+		-) rm "$f" ;;
+		text) echo '<html>' > "$f" ;;
+		*) jq "$2" "$f" > "$tmp/fix/new" && mv "$tmp/fix/new" "$f" || { why="case $name: its edit of $1 failed"; return 1; } ;;
 		esac
 		shift 2
 	done
@@ -234,7 +235,7 @@ one_same()
 	bad-time) same_case "$1" 1 "$pr" runs "$run.created_at = \"9\"" ;;
 	# a branch name that would end the query's head=
 	bad-lane) same_case "$1" 1 "$pr" runs "$run.head_branch = \"lane&x\"" pulls '.["lane&x"] = .lane | .["lane&x"][0].head.ref = "lane&x"' ;;
-	# four runs of a fork, then the good one
+	# three and four runs of a fork, then the good one
 	fourth-run) same_case "$1" 0 "since $c2," runs ".all.workflow_runs |= [range(3) as \$i | .[0] | .head_repository = null] + ." ;;
 	fifth-run) same_case "$1" 1 "more than 4 pull request runs" runs ".all.workflow_runs |= [range(4) as \$i | .[0] | .head_repository = null] + ." ;;
 	# what the run tested: the base was the branch ahead, which landed as c2;
