@@ -15,7 +15,8 @@
 # Adding a line to guard is adding a row; its mutants come from the row.
 #
 # Refused: an empty table; a row with a missing field; a row whose file or
-# function is gone, or whose function is defined twice; a body without the text (removed, commented out, its result ignored);
+# function is gone, or whose function is defined twice; a body without the
+# text (removed, commented out, its result ignored);
 # "if (0)" or "if (false)" anywhere in the body; and any "#if", "#ifdef",
 # "#ifndef", "#elif" or "#else" in the body other than the row's guard
 # ("#if 0" among them).
@@ -106,7 +107,7 @@ END {
 	}
 	if (match(body, /if\((0|false)\)/))
 		die("the body holds if (" substr(body, RSTART + 3, RLENGTH - 4) ")")
-	text = squeeze(ENVIRON["TEXT"])
+	text = squeeze(strip(ENVIRON["TEXT"]))
 	gap = index(text, "...")
 	a = gap ? substr(text, 1, gap - 1) : text
 	b = gap ? substr(text, gap + 3) : ""
@@ -183,7 +184,6 @@ edit() {
 		gsub(/\(/, "( /* a comment */\n\t\t")
 		gsub(/,/, ",\n\t\t")
 	}
-	mode == "reflow" { $0 = $0 "\r" }
 	{ print }
 	NR == b && mode == "if0" { print "\t}" }
 	NR == b && mode == "hashif0" { print "#endif" }
@@ -263,6 +263,10 @@ while IFS=@ read -r file func fix guard text; do
 		echo "$me: a reflowed $fix $func was refused"
 		fail=1
 	fi
+	# nor does a CR at every line end
+	fresh
+	awk '{ print $0 "\r" }' "$file" > "$mut/$file"
+	row "$mut" || { echo "$me: a CR copy of $fix $func was refused"; fail=1; }
 done < "${tmpd:?}/table"
 
 # hand-made mutants, for what a row cannot make by itself
@@ -285,7 +289,7 @@ hand decoded-no-return S_VorbisDecoded '/S_VorbisDecoded(/,/return;/s/return;/;/
 # the refusal made to return only on an "else": braces inside "..."
 hand decoded-return-in-else S_VorbisDecoded '/S_VorbisDecoded(/,/return;/s/return;/} else { return;/'
 # an empty "#else" added before the row's own "#endif"
-hand statusbar-else-branch Draw_Fill '/^Menu_DrawStatusBar(/,/^}/s/^#endif$/#else\
+hand statusbar-else-branch Menu_DrawStatusBar '/^Menu_DrawStatusBar(/,/^}/s/^#endif$/#else\
 #endif/' "a preprocessor conditional"
 # only "//" refuses one commented-out line, only the body's end a moved site
 hand decoded-line-commented S_VorbisDecoded 's/if (!S_VorbisDecoded(/\/\/ &/'
@@ -335,7 +339,7 @@ unrowed() {
 		;;
 	esac
 }
-sed -n '1s/@FIX105@/@@/p' "${tmpd:?}/table" > "${tmpd:?}/two"
+sed -n '1s/^\([^@]*@[^@]*\)@[^@]*@/\1@@/p' "${tmpd:?}/table" > "${tmpd:?}/two"
 unrowed missing-field "a row is missing a field" "$(rows "${tmpd:?}/two" . && echo accepted)"
 unrowed empty-table "the table is empty" "$(rows /dev/null . && echo accepted)"
 
