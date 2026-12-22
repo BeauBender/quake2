@@ -2618,6 +2618,34 @@ for _lpm in term read stderr; do
 		echo "$me: ok   lock keep $_lpm: the lock is kept until a read of the record says the group is gone"
 	fi
 done
+# the mutants, one per change: the signals ignored only once a record was
+# read as live; the release left to the EXIT trap (with a point there to hold
+# it at, since a signal's exit in that trap skips the release); a failed read taken for a group that is gone; a note
+# written by the shell itself, which its failed write ends or spoils
+for _lm in \
+	"term^release-signal-late^scripts/bench/core/lock.sh^	trap '' INT TERM HUP^	:" \
+	'term^release-in-exit-trap^scripts/bench/core/lock.sh^	bench_lock_release
+	exit "$_lh_st"^	trap "cat x/untold.0 2> /dev/null || :; bench_on_exit" EXIT
+	exit "$_lh_st"' \
+	'read^record-unread-gone^scripts/bench/core/lock.sh^			if [ -f "$_lu_f" ]; then BENCH_LOCK_UNTOLD=^			if false; then BENCH_LOCK_UNTOLD=' \
+	"stderr^note-in-shell^scripts/bench/core/common.sh^	(printf 'bench: %s\\n' \"\$*\" >&2) || :^	printf 'bench: %s\\n' \"\$*\" >&2 || :"; do
+	_lmc=${_lm%%^*} _lmr=${_lm#*^}
+	_lmn=${_lmr%%^*} _lmr=${_lmr#*^}
+	_lmf=${_lmr%%^*} _lmr=${_lmr#*^}
+	if sv_stage "$W/stage-$_lmn" "$_lmf" "${_lmr%%^*}" "${_lmr#*^}"; then
+		sv_lockkeep "$W/stage-$_lmn" "$_lmc"
+		case $lp_why in
+		"the lock was freed while the command's group ran"*) echo "$me: mutant $_lmn: refused by lock keep $_lmc ($lp_why)" ;;
+		*)
+			echo "$me: FAIL: mutant $_lmn passed the lock keep $_lmc case: ${lp_why:-held}"
+			fails="$fails $_lmn"
+			;;
+		esac
+	elif [ -z "$sv_skip" ]; then
+		echo "$me: FAIL: mutant $_lmn does not apply"
+		fails="$fails $_lmn"
+	fi
+done
 
 # An id with a leading zero is no process group (review round 2, security
 # N1, correctness N1): kill -0 -- -00 is the caller's own group and
