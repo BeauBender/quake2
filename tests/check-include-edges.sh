@@ -200,7 +200,7 @@ check() {
 	done
 	# no listed edge is stale
 	listed allow | awk -F'|' '{ print $1 "|" $2 }' | while IFS= read -r k; do
-		printf '%s\n' "$e" | grep -qxF "$k" || echo "the allowlist names an edge no file has: $k"
+		printf '%s\n' "$e" | grep -cxF "$k" > /dev/null || echo "the allowlist names an edge no file has: $k"
 	done
 	# the calls
 	for f in "$1"/src/client/cl_*.c; do
@@ -209,7 +209,7 @@ check() {
 		menuonly "$1" | while IFS= read -r sym; do
 			[ -n "$sym" ] || continue
 			# comments out: each /* */ on a line, the end of a comment a "*" line closes (its code stays), then a line that starts a comment or continues one (a "*" and a blank, "/" or the end)
-			if sed -E 's#/\*([^*]|\*+[^*/])*\*+/##g; s#^[[:space:]]*(\*([^*]|\*+[^*/])*)?\*+/##; /^[[:space:]]*\/\*/d; /^[[:space:]]*\*([[:space:]/]|$)/d' "$f" | grep -Eq "(^|[^A-Za-z0-9_])$sym[[:space:]]*\("; then
+			if sed -E 's#/\*([^*]|\*+[^*/])*\*+/##g; s#^[[:space:]]*(\*([^*]|\*+[^*/])*)?\*+/##; /^[[:space:]]*\/\*/d; /^[[:space:]]*\*([[:space:]/]|$)/d' "$f" | grep -cE "(^|[^A-Za-z0-9_])$sym[[:space:]]*\(" > /dev/null; then
 				listed call | awk -F'|' -v k="$n|$sym" '$1 "|" $2 == k { found = 1 } END { exit !found }' ||
 					echo "$n calls $sym, which only a menu header declares: list it with its reason, or go through header/client.h"
 			fi
