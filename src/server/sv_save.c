@@ -532,8 +532,8 @@ SV_Loadgame_f(void)
 		isautosave = false;
 	}
 
-	/* checked before the copy, which replaces save/current; the cvars
-	   are kept only then, as the running game's end here with it */
+	/* checked before the copy, which replaces save/current; what still
+	   waits for the running game goes only when that game does */
 	isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd), false) &&
 		SV_CopySaveGame(Cmd_Argv(1), "current");
 

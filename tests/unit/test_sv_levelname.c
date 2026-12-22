@@ -880,11 +880,11 @@ t273_wait_child(void *arg)
 /* A value whose cvar is not registered when the load returns waits as
    long as the loaded game runs, over a level change and the refused load
    of a damaged save too, and no longer: the next game, however it comes
-   up, does not get it. Red before: 1 in the first two rows, and 5 after
-   the load that SV_Map refuses. Mutants: the values dropped at the end of
-   SV_Loadgame_f (first two rows), or before it checks the file (the
-   second); the drop removed from SV_Map ("map"), from SV_Loadgame_f
-   ("load t273ok"), from SV_Shutdown (the last three). */
+   up, does not get it. Red before: the next game has the 5. Mutants: the
+   values dropped at the end of SV_Loadgame_f (first two rows), or before
+   it checks the file (the second); the drop removed from SV_Map ("map"),
+   from SV_Loadgame_f ("load t273ok"), from SV_Shutdown (the last
+   three). */
 TEST(sv_load_value_waits_for_its_game_only)
 {
 	static const char *const recs[] = {"t273client", "5"};
@@ -1012,7 +1012,7 @@ t273_genuine_child(void *arg)
    after it (t273client); Cvar_SavedReport names a value twice;
    SV_ChooseGamemode takes CVAR_LATCH off singleplayer ("coop",
    "deathmatch": the load starts a deathmatch).
-   Green before the change, by design. */
+   Before the change the values came back too; only the line is new. */
 TEST(sv_load_genuine_save_restores_latched)
 {
 	static const char *const how[] = {"same", "fresh", "config", "coop",

@@ -620,7 +620,7 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 
 	if ((sv.state == ss_dead) && !sv.loadgame)
 	{
-		Cvar_SavedDrop(); /* a loaded game's end with it */
+		Cvar_SavedDrop(); /* what waits is the old game's */
 		SV_InitGame(); /* the game is just starting */
 	}
 
