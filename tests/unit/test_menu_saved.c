@@ -779,6 +779,21 @@ TEST(menu_apply_saves_the_item_that_moved)
 	/* and a line of a server's own takes a value back */
 	tm_server("r_vsync", "2");
 	T_CHECK(tm_saved("r_vsync", true) == NULL);
+
+	/* a server writes the renderer while the page shows the one it wrote before: "apply" puts that back, unsaved */
+	T_REQUIRE(tm_open(&video));
+	tm_server("vid_renderer", "soft");
+	tm_leave(&video, true);
+	T_EQ_STR(Cvar_VariableString("vid_renderer"), "gl1");
+	T_CHECK(tm_saved("vid_renderer", true) == NULL);
+
+	/* the software renderer's filter, from off to on; the walk goes the other way */
+	tm_reset("soft", "0");
+	tm_server("sw_texture_filtering", "0");
+	T_REQUIRE(tm_open(&video) && tm_goto("texture filter"));
+	tm_key(K_RIGHTARROW);
+	tm_leave(&video, false);
+	T_EQ_STR(tm_saved("sw_texture_filtering", true), "1");
 	tm_teardown();
 }
 

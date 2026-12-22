@@ -200,8 +200,11 @@ directory (FIX454). The file also stubs what the
 two call that nothing else in the suite defines; of these only
 `Draw_StretchPic` may be called, and records its rectangle. In the same way
 `tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
-and `qmenu.c` (FIX426), and stubs the few things the two use from the
-rest of the client. A test of the client files sets up
+and `qmenu.c` (FIX426), and `tests/unit/test_menu_saved.c` the other menus,
+`menu.c` (FIX443); both stub the few things these use from the
+rest of the client. The second reads `docs/menus/AUDIT.md`, so a new menu
+item that writes a cvar needs its row there and a key of the test that
+reaches it. A test of the client files sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1

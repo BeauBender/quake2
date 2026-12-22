@@ -95,8 +95,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   in the server info.
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
-  A name, skin, address or host name that a server wrote is not saved when
-  you edit it in its menu, until you set another value at the console.
+  A name, address or host name that a server wrote is saved once you edit it
+  in its menu, unless the text would still do something in a line of commands:
+  a `$` or a `;` in it, or a command, an alias or a cvar as its first word.
+  Empty the field and type the text yourself to keep such a one.
 
 * **paused**: Set to `1` to pause the game in a single-player game,
   `0` to resume.
