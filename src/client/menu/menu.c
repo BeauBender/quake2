@@ -7500,6 +7500,18 @@ M_Keydown(int key)
 	}
 }
 
+void
+M_Tap(float x, float y)
+{
+	(void)x; (void)y;
+}
+
+int
+M_PageNumber(void)
+{
+	return 0;
+}
+
 /*
  * True when the menu on top has a text field under its cursor, so that
  * typed text goes to it (the on-screen keyboard of iOS, TASK150).

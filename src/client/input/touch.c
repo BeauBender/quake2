@@ -529,6 +529,19 @@ Touch_SetOn(touch_t *t, int on)
 	}
 }
 
+void
+Touch_SetPage(touch_t *t, int page)
+{
+	t->page = page;
+}
+
+int
+Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y)
+{
+	(void)t; (void)id; (void)x; (void)y;
+	return 0;
+}
+
 int
 Touch_StickKept(int in_use, int touch_axis, int kept)
 {

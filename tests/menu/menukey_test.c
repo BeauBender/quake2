@@ -2,7 +2,8 @@
  * Host test of what a press at a place means to src/client/menu/menu.c
  * while its cursor must not move (M_PointerKey, TASK175 slice 2c-3): the
  * real menu.c and qmenu.c, driven through M_PointerPos and M_Keydown as
- * sdl3.c drives them on visionOS. menu.c is included, for its screens are
+ * sdl3.c drives them on visionOS, and through touch.c and M_Tap as it drives
+ * them on iPhone and iPad (TASK358). menu.c is included, for its screens are
  * static. No SDL, no engine, no game data: menukey_stubs.c has the rest.
  * Run by tests/check-video-menu.sh.
  */
@@ -11,6 +12,7 @@
 #include <stdio.h>
 
 #include "src/client/menu/menu.c"
+#include "src/client/input/header/touch.h"
 
 #define SCALE 2
 
@@ -38,7 +40,21 @@ cvar_t *Cvar_Get(const char *n, const char *v, int f)
 	saved_archived |= !strcmp(n, "vid_preset_saved") && (f & CVAR_ARCHIVE);
 	return &cvar;
 }
-float Cvar_VariableValue(const char *n) { (void)n; return 0; }
+static float speed; /* sensitivity, the slider "mouse speed" */
+float Cvar_VariableValue(const char *n) { return !strcmp(n, "sensitivity") ? speed : 0; }
+static int set_calls; /* how often a value was set, and the last one */
+static char set_name[64];
+static float set_value;
+cvar_t *Cvar_SetValue(const char *n, float v)
+{
+	set_calls++;
+	snprintf(set_name, sizeof(set_name), "%s", n);
+	set_value = v;
+	speed = !strcmp(n, "sensitivity") ? v : speed;
+	return &cvar;
+}
+static int video_shown;
+void M_Menu_Video_f(void) { video_shown++; }
 const char *Cvar_VariableString(const char *n) { (void)n; return ""; }
 static int unpaused; /* how often the game was let run again */
 cvar_t *Cvar_Set(const char *n, const char *v) { unpaused += !strcmp(n, "paused") && !strcmp(v, "0"); return &cvar; }
@@ -169,12 +185,22 @@ static int failed, checks;
 		} \
 	} while (0)
 
-/* A mouse button as IN_MenuPointer and IN_KeyEvent send it: its place, then its key. */
+/* TASK358: a press is a finger's tap */
+static qboolean by_finger;
+
+/* A mouse button as IN_MenuPointer and IN_KeyEvent send it: its place, then its key. Or a tap. */
 static void
 PressAt(float x, float y)
 {
+	if (by_finger)
+	{
+		M_Tap(x, y);
+		return;
+	}
+
 	M_PointerPos(true, x, y);
 	M_Keydown(K_MOUSE1);
+	M_PointerPos(false, 0, 0);
 }
 
 /* on item i of the menu, 20 pixels into its name */
@@ -682,6 +708,482 @@ test_init_keeps_preset_save(void)
 	CHECK(saved_archived);
 }
 
+/* ---- TASK358: a finger's tap, on iPhone and iPad ---- */
+
+/* A window: its size in points, the pixels a point, its insets. The menus are drawn in the rest of it. */
+typedef struct
+{
+	const char *name;
+	float w, h, density, left, top, right, bottom;
+} glass_t;
+
+static const glass_t glasses[] = {
+	{ "iPhone 17, landscape", 874, 402, 3, 62, 0, 62, 20 },
+	{ "iPad mini, landscape", 1158, 756, 2, 0, 0, 0, 20 },
+	{ "iPhone 17, portrait", 402, 874, 3, 0, 62, 0, 34 },
+	{ "iPad (A16), portrait", 820, 1180, 2, 0, 32, 0, 20 },
+	/* made up: an inset at every side, no two alike */
+	{ "insets left 84, top 18, right 30, bottom 34", 900, 500, 2, 84, 18, 30, 34 }
+};
+#define NGLASSES ((int)ARRLEN(glasses))
+
+static const glass_t *glass;
+static touch_t touch;
+
+static touch_rect_t
+GlassSafe(void)
+{
+	return (touch_rect_t){ glass->left, glass->top, glass->w - glass->left - glass->right,
+		glass->h - glass->top - glass->bottom };
+}
+
+/* the window, and no finger on it */
+static void
+OnGlass(const glass_t *g)
+{
+	glass = g;
+	memset(&touch, 0, sizeof(touch));
+	viddef.width = (int)(GlassSafe().w * g->density);
+	viddef.height = (int)(GlassSafe().h * g->density);
+}
+
+/* as IN_TouchSync */
+static void
+TouchSync(void)
+{
+	Touch_SetLayout(&touch, GlassSafe(), 1, 0);
+	Touch_SetMode(&touch, cls.key_dest != key_game);
+	Touch_SetPage(&touch, M_PageNumber());
+}
+
+/* A finger goes down on the glass over a pixel of the menus: the picture begins where the insets end. */
+static void
+FingerDown(int id, float x, float y)
+{
+	TouchSync();
+	Touch_Down(&touch, id, glass->left + x / glass->density, glass->top + y / glass->density);
+}
+
+/* It lifts, as IN_TouchEvent hands it on; whether it was a tap. */
+static qboolean
+FingerUp(int id)
+{
+	touch_rect_t at = { 0, 0, 1, 1 };
+	qboolean tap;
+
+	TouchSync();
+	tap = Touch_Tapped(&touch, id, &at.x, &at.y);
+	Touch_Up(&touch, id);
+
+	if (tap)
+	{
+		at = Touch_ToViddef(at, touch.layout.safe, glass->density, (int)(glass->w * glass->density),
+				(int)(glass->h * glass->density), viddef.width, viddef.height);
+		M_Tap(at.x, at.y);
+	}
+
+	return tap;
+}
+
+/* where item i is drawn: the middle of a picture, the last letter of a name, the first one of a value or a field */
+static void
+ItemAt(const menuframework_s *m, int i, float *x, float *y)
+{
+	const menucommon_s *c = m->items[i];
+
+	if (c->type == MTYPE_BITMAP)
+	{
+		*x = (c->x + ((const menubitmap_s *)c)->width / 2) * SCALE;
+		*y = (c->y + ((const menubitmap_s *)c)->height / 2) * SCALE;
+		return;
+	}
+
+	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * SCALE + 4 * SCALE;
+	*y = (m->y + c->y + 4) * SCALE;
+}
+
+static qboolean
+TapItem(const menuframework_s *m, int i)
+{
+	float x, y;
+
+	ItemAt(m, i, &x, &y);
+	FingerDown(1, x, y);
+	return FingerUp(1);
+}
+
+/* each item of the main menu opens its page, whichever was the current one, and beside them all nothing does */
+static void
+test_tap_main_menu(void)
+{
+	static menuframework_s *const pages[] = { &s_game_menu, &s_multiplayer_menu, &s_options_menu, NULL, &s_quit_menu };
+
+	for (int g = 0; g < NGLASSES; g++)
+	{
+		const int before = failed;
+
+		OnGlass(&glasses[g]);
+
+		for (int i = 2; i < 7; i++)
+		{
+			for (int from = 2; from < 7; from++)
+			{
+				M_Menu_Main_f();
+				CHECK(s_main.nitems == 7);
+				s_main.cursor = from;
+				video_shown = 0;
+				CHECK(TapItem(&s_main, i) && s_main.cursor == i);
+				CHECK(video_shown == (i == 5));
+				CHECK(M_GetActiveMenu() == ((i == 5) ? &s_main : pages[i - 2]));
+				M_ForceMenuOff();
+			}
+		}
+
+		M_Menu_Main_f();
+		s_main.cursor = 3;
+		FingerDown(1, viddef.width / 2.0f, 2);
+		CHECK(FingerUp(1) && M_GetActiveMenu() == &s_main && s_main.cursor == 3);
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("on: %s\n", glass->name);
+		}
+	}
+}
+
+/* every item of a page of sliders, lists and actions, and of a page of fields, is the one under the finger */
+static void
+test_tap_takes_the_item_drawn_there(void)
+{
+	for (int g = 0; g < NGLASSES; g++)
+	{
+		const int before = failed;
+
+		OnGlass(&glasses[g]);
+
+		/* the actions of the options menu open pages: up to them */
+		for (int i = 0; i < 11; i++)
+		{
+			M_Menu_Options_f();
+			s_options_menu.cursor = i ? 0 : 5;
+			CHECK(TapItem(&s_options_menu, i) && s_options_menu.cursor == i);
+			CHECK(M_GetActiveMenu() == &s_options_menu);
+			M_ForceMenuOff();
+		}
+
+		/* a field is made the current one, which brings the keyboard (Touch_WantText) */
+		for (int i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
+		{
+			M_Menu_AddressBook_f();
+			s_addressbook_menu.cursor = i ? 0 : 5;
+			CHECK(TapItem(&s_addressbook_menu, i) && s_addressbook_menu.cursor == i);
+			CHECK(M_TextFieldActive() && M_GetActiveMenu() == &s_addressbook_menu);
+			M_ForceMenuOff();
+		}
+
+		if (failed != before)
+		{
+			printf("on: %s\n", glass->name);
+		}
+	}
+}
+
+/* a slider goes one step towards the tap, a list to its next choice and round */
+static void
+test_tap_slider_and_list(void)
+{
+	const int slider = 4, list = 9; /* "mouse speed", "crosshair" */
+	float x, y;
+
+	OnGlass(&glasses[0]);
+	M_Menu_Options_f();
+	CHECK(s_options_menu.items[slider] == &s_options_sensitivity_slider);
+	CHECK(s_options_menu.items[list] == &s_options_crosshair_box);
+	ItemAt(&s_options_menu, slider, &x, &y);
+	x = s_options_menu.x + RCOLUMN_OFFSET * SCALE;
+
+	speed = 3;
+	set_calls = 0;
+	FingerDown(1, x + 150, y);
+	CHECK(FingerUp(1) && set_calls == 1 && !strcmp(set_name, "sensitivity") && speed == 3.5f);
+	FingerDown(1, x + 10, y);
+	CHECK(FingerUp(1) && set_calls == 2 && speed == 3);
+
+	/* on its name: the current item, no step */
+	s_options_menu.cursor = 0;
+	CHECK(TapItem(&s_options_menu, slider) && set_calls == 2 && s_options_menu.cursor == slider);
+
+	for (int i = 1; i <= 4; i++)
+	{
+		set_calls = 0;
+		CHECK(TapItem(&s_options_menu, list) && set_calls == 1);
+		CHECK(!strcmp(set_name, "crosshair") && set_value == i % 4);
+	}
+
+	M_ForceMenuOff();
+}
+
+/* the d-pad, OK, Back and the console button are no items, also where an item is drawn under them */
+static void
+test_tap_on_a_control(void)
+{
+	for (int g = 0; g < NGLASSES; g++)
+	{
+		OnGlass(&glasses[g]);
+		M_Menu_Main_f();
+		s_main.cursor = 3;
+		TouchSync();
+
+		for (int z = TZ_CONSOLE; z < TZ_ALL; z++)
+		{
+			const touch_rect_t r = touch.layout.zone[z];
+
+			/* the whole screen is one item */
+			s_options.generic.x = s_options.generic.y = 0;
+			s_options.width = viddef.width;
+			s_options.height = viddef.height;
+			TouchSync();
+			Touch_Down(&touch, 1, r.x + r.w / 2, r.y + r.h / 2);
+			CHECK(!FingerUp(1) && M_GetActiveMenu() == &s_main && s_main.cursor == 3);
+		}
+
+		M_ForceMenuOff();
+	}
+}
+
+/* nothing keeps the last tap's place: a click, a gamepad's button and Enter act on the current item */
+static void
+test_tap_keeps_no_place(void)
+{
+	static const int keys[] = { K_MOUSE1, K_BTN_SOUTH, K_ENTER };
+
+	OnGlass(&glasses[0]);
+
+	for (int k = 0; k < (int)ARRLEN(keys); k++)
+	{
+		M_Menu_Main_f();
+		CHECK(TapItem(&s_main, 2) && M_GetActiveMenu() == &s_game_menu);
+		M_Keydown(K_ESCAPE);
+		CHECK(M_GetActiveMenu() == &s_main);
+		s_main.cursor = 3;
+		M_Keydown(keys[k]);
+		CHECK(M_GetActiveMenu() == &s_multiplayer_menu);
+		M_ForceMenuOff();
+	}
+}
+
+/* a binding screen that waits for a key: a tap ends the wait, wherever it is, and binds nothing */
+static void
+test_tap_binding(menuframework_s *m, void (*open)(void))
+{
+	OnGlass(&glasses[0]);
+
+	for (int at = -1; at < m->nitems || at < 1; at++)
+	{
+		float x = -1, y = -1;
+
+		open();
+		m->cursor = 0;
+		CHECK(TapItem(m, 1) && menukeyitem_bind && m->cursor == 1);
+
+		if (at >= 0)
+		{
+			ItemAt(m, at, &x, &y);
+		}
+
+		command[0] = '\0';
+		set_calls = 0;
+		M_Tap(x, y);
+		CHECK(!menukeyitem_bind && !command[0] && !set_calls && m->cursor == 1 && M_GetActiveMenu() == m);
+		M_ForceMenuOff();
+	}
+}
+
+/* a greyed item takes the cursor, so its reason shows, and does nothing */
+static void
+test_tap_greyed(void)
+{
+	OnGlass(&glasses[0]);
+	up_running = 1;
+	UpscaleTexturesFunc(NULL);
+	s_upscale_menu.draw(&s_upscale_menu);
+
+	for (int i = 0; i < s_upscale_menu.nitems; i++)
+	{
+		if (((menucommon_s *)s_upscale_menu.items[i])->flags & QMF_GRAYED)
+		{
+			s_upscale_menu.cursor = i ? 0 : 1;
+			command[0] = '\0';
+			CHECK(TapItem(&s_upscale_menu, i) && s_upscale_menu.cursor == i);
+			CHECK(M_GetActiveMenu() == &s_upscale_menu && !command[0]);
+		}
+	}
+
+	up_running = 0;
+	M_ForceMenuOff();
+}
+
+/* the credits, the quit question and the console have no items: a tap does nothing there */
+static void
+test_tap_no_items(void)
+{
+	OnGlass(&glasses[0]);
+	M_Menu_Main_f();
+	M_Menu_Quit_f();
+	CHECK(TapItem(&s_main, 3) && M_GetActiveMenu() == &s_quit_menu && cls.key_dest == key_menu);
+	M_ForceMenuOff();
+
+	M_Menu_Main_f();
+	M_PushMenu(&s_credits);
+	s_credits.key = M_Credits_Key;
+	CHECK(TapItem(&s_main, 3) && M_GetActiveMenu() == &s_credits);
+	M_ForceMenuOff();
+
+	M_Menu_Main_f();
+	s_main.cursor = 3;
+	cls.key_dest = key_console;
+	CHECK(TapItem(&s_main, 4) && M_GetActiveMenu() == &s_main && s_main.cursor == 3);
+	M_ForceMenuOff();
+	M_Tap(viddef.width / 2.0f, viddef.height / 2.0f);
+	CHECK(!M_GetActiveMenu() && cls.key_dest == key_game);
+}
+
+/* a finger that was down before the page, or before what a press means there changed, acts on nothing */
+static void
+test_tap_from_before(void)
+{
+	float x, y;
+
+	OnGlass(&glasses[0]);
+
+	/* a stick held as the menu opened, at the place of an item */
+	M_Menu_Main_f();
+	ItemAt(&s_main, 4, &x, &y);
+	M_ForceMenuOff();
+	FingerDown(1, x, y);
+	M_Menu_Main_f();
+	CHECK(!FingerUp(1) && M_GetActiveMenu() == &s_main);
+
+	/* another page over this one, and this one again */
+	FingerDown(1, x, y);
+	s_main.cursor = 3;
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_multiplayer_menu && !FingerUp(1) && M_GetActiveMenu() == &s_multiplayer_menu);
+	M_Keydown(K_ESCAPE);
+	FingerDown(1, x, y);
+	M_Keydown(K_ENTER);
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &s_main && !FingerUp(1) && M_GetActiveMenu() == &s_main);
+
+	/* closed and opened again */
+	FingerDown(1, x, y);
+	M_ForceMenuOff();
+	M_Menu_Main_f();
+	CHECK(!FingerUp(1) && M_GetActiveMenu() == &s_main);
+
+	/* the cursor moved by a key: the page is the same */
+	FingerDown(1, x, y);
+	M_Keydown(K_DOWNARROW);
+	CHECK(FingerUp(1) && M_GetActiveMenu() == &s_options_menu);
+	M_ForceMenuOff();
+
+	/* the next page of saved games */
+	fake_present = fake_named = true;
+	M_Menu_LoadGame_f();
+	ItemAt(&s_loadgame_menu, 4, &x, &y);
+	command[0] = '\0';
+	FingerDown(1, x, y);
+	M_Keydown(K_RIGHTARROW);
+	CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == &s_loadgame_menu);
+
+	/* "are you sure you want to delete?", asked while the finger is on that entry */
+	s_loadgame_menu.cursor = 4;
+	removed[0] = '\0';
+	FingerDown(1, x, y);
+	M_Keydown(K_DEL);
+	CHECK(menukeyitem_delete && !FingerUp(1) && menukeyitem_delete && !removed[0]);
+
+	/* and a tap on the entry after it is yes */
+	FingerDown(1, x, y);
+	CHECK(FingerUp(1) && !menukeyitem_delete && removed[0]);
+	M_ForceMenuOff();
+	fake_present = fake_named = false;
+	m_loadsave_page = 0;
+
+	/* the wait for a key, begun while the finger is down, goes on */
+	M_Menu_Keys_f();
+	ItemAt(&s_keys_menu, 4, &x, &y);
+	FingerDown(1, x, y);
+	M_Keydown(K_ENTER);
+	CHECK(menukeyitem_bind && !FingerUp(1) && menukeyitem_bind);
+	M_Keydown(K_ESCAPE);
+	M_ForceMenuOff();
+}
+
+/* two fingers: a tap beside a held control, and two taps, of which one opens a page */
+static void
+test_tap_two_fingers(void)
+{
+	float x, y, x2, y2;
+	touch_rect_t ok;
+
+	OnGlass(&glasses[0]);
+	M_Menu_Main_f();
+	TouchSync();
+	ok = touch.layout.zone[TZM_OK];
+	Touch_Down(&touch, 7, ok.x + 5, ok.y + 5);
+	CHECK(TapItem(&s_main, 4) && M_GetActiveMenu() == &s_options_menu);
+	CHECK(!FingerUp(7));
+
+	/* the first page's second finger does nothing on the next page */
+	M_Keydown(K_ESCAPE);
+	ItemAt(&s_main, 4, &x, &y);
+	ItemAt(&s_main, 3, &x2, &y2);
+	FingerDown(1, x, y);
+	FingerDown(2, x2, y2);
+	CHECK(FingerUp(1) && !FingerUp(2) && M_GetActiveMenu() == &s_options_menu);
+
+	/* two on one page: one press each */
+	ItemAt(&s_options_menu, 9, &x, &y);
+	ItemAt(&s_options_menu, 5, &x2, &y2);
+	set_calls = 0;
+	FingerDown(1, x, y);
+	FingerDown(2, x2, y2);
+	CHECK(FingerUp(1) && set_calls == 1 && !strcmp(set_name, "crosshair"));
+	CHECK(FingerUp(2) && set_calls == 2 && !strcmp(set_name, "cl_run"));
+	CHECK(!FingerUp(1) && !FingerUp(2) && set_calls == 2);
+	M_ForceMenuOff();
+}
+
+static void
+test_taps(void)
+{
+	const viddef_t was = viddef;
+
+	cl_run = m_pitch = lookstrafe = freelook = crosshair = &cvar;
+	test_tap_main_menu();
+	test_tap_takes_the_item_drawn_there();
+	test_tap_slider_and_list();
+	test_tap_on_a_control();
+	test_tap_keeps_no_place();
+	test_tap_binding(&s_keys_menu, M_Menu_Keys_f);
+	test_tap_binding(&s_multiplayer_keys_menu, M_Menu_Multiplayer_Keys_f);
+	test_tap_binding(&s_controller_buttons_menu, M_Menu_ControllerButtons_f);
+	test_tap_binding(&s_controller_alt_buttons_menu, M_Menu_ControllerAltButtons_f);
+	test_tap_greyed();
+	test_tap_no_items();
+	test_tap_from_before();
+	test_tap_two_fingers();
+	viddef = was;
+
+	by_finger = true;
+	test_delete_question(&s_loadgame_menu, M_Menu_LoadGame_f);
+	test_delete_question(&s_savegame_menu, M_Menu_SaveGame_f);
+	test_popup();
+	by_finger = false;
+}
+
 int
 main(void)
 {
@@ -711,6 +1213,7 @@ main(void)
 	test_upscale_pages();
 	test_upscale_fetch_line();
 	test_init_keeps_preset_save();
+	test_taps();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
