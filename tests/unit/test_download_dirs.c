@@ -2133,6 +2133,31 @@ TEST(download_wait_level_commands)
 	f267_end();
 }
 
+/* Not closed, and written down as it is (the runbook's seventh costly row): the
+   server has the client ask for the strings, and sends its precache before it
+   has answered what was asked before them. The request is given up after 10
+   seconds, the precache takes it for one that gets no answer, and the answer
+   that comes after all goes into the file asked for then. An answer names no
+   request, so no rule of the client's can tell the two apart. */
+TEST(download_wait_late_answer_behind_the_precache)
+{
+	f267_start();
+	f267_type(F267_A);
+	f267_answer(50, "abc");
+	f267_requests();
+	f267_serverdata(NULL);
+	f267_forward("configstrings 1 0");
+	f267_frames(10000);
+	T_EQ_STR(f267_requests(), "configstrings 1 0|");
+	f267_level("f267/b.wav", "");
+	f267_precache();
+	T_EQ_STR(f267_requests(), "download " F267_B "|");
+	f267_answer(100, "def"); /* A's last chunk */
+	f263_holds(F267_B, "def");
+	f263_holds(F267_A ".tmp", "abc");
+	f267_end();
+}
+
 /* one frame after ms of sleep, which sends and reads no packet */
 static void
 f267_sleep(int ms)
@@ -3311,14 +3336,15 @@ TEST(download_level_changing_before_the_load)
 }
 
 /* Reads, sends and losses on both sides, level changes, typed downloads and
-   sleeps in any order, "changing" with "reconnect" or before it, but for a
-   second change while the client asks for the level: two such exchanges at
-   once can be too much for the server's queue, download or not. Whenever the client begins a level it has all of it, and no
+   sleeps in any order, "changing" with "reconnect" or before it, also while a
+   file of the level comes in, but for a second change while the client asks
+   for the level's strings: two such exchanges at once can be too much for the
+   server's queue, download or not. Whenever the client begins a level it has all of it, and no
    file has another's data. */
 TEST(download_level_any_order)
 {
 	f267_server_t dice = {0};
-	int optimize, step, begun, held = 0, levels = 0, whole = 0;
+	int optimize, step, begun, held = 0, levels = 0, whole = 0, kept = 0;
 	netadr_t from;
 
 	dice.seed = 267;
@@ -3360,13 +3386,20 @@ TEST(download_level_any_order)
 			{
 				f267_sleep(20000);
 			}
-			else if (begun && (what & 1))
+			else if (!begun && !(precache_check && cls.download))
+			{
+				/* the client asks for the level, and has no file of it open */
+			}
+			else if (what & 1)
 			{
 				/* the map loads, and the client may read this first */
 				ls_changing();
 			}
-			else if (begun && !f267_random(&dice, 4))
+			else if (!f267_random(&dice, 4))
 			{
+				/* also while a file of the level comes in: the commands are
+				   left out, and the precache asks for the new level */
+				kept += CL_DownloadKeepsLevel();
 				ls_level();
 			}
 
@@ -3404,4 +3437,5 @@ TEST(download_level_any_order)
 	T_CHECK(levels > 100);
 	T_CHECK(whole > 100);
 	T_CHECK(held > 10);
+	T_CHECK(kept > 10);
 }
