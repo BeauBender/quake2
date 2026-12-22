@@ -498,20 +498,20 @@ TEST(sw_surface_cache_and_loader_bound_a_face_at_272_units)
 }
 
 /*
- * A sky face of an entity's model is drawn (FIX480): size units wide on
- * both axes from -size / 2, with a sky's texture of width by height
- * texels. The model is clipped to the world's tree, or lies in one leaf.
+ * A sky face of an entity's model is drawn (FIX480): from a to b units on
+ * both axes, with a sky's texture of width by height texels, whose texel
+ * number offset (a multiple of 64) lies on the origin. The model is
+ * clipped to the world's tree, or lies in one leaf.
  * Every pixel of the view must have the texel that OpenGL gives it: the
  * texture laid out again and again, without light. An opaque face shows the
  * second picture of an animated texture, as the entity's frame says.
  */
 static void
-t_draw_model_sky(int texflags, float size, int width, int height, qboolean clipped)
+t_draw_model_sky(int texflags, float a, float b, float offset, int width, int height, qboolean clipped)
 {
 	const fb_kind_t kind = {SURF_SKY | texflags, 4, 1, -1, -1};
-	const float a = -size / 2, b = size / 2;
 	const float corners[4][3] = {{a, a, 0}, {a, b, 0}, {b, b, 0}, {b, a, 0}};
-	static const float vecs[2][4] = {{1, 0, 0, 0.5f}, {0, 1, 0, 0.5f}};
+	const float vecs[2][4] = {{1, 0, 0, offset + 0.5f}, {0, 1, 0, offset + 0.5f}};
 	/* the view: x from -8 to 24, y from -8 to 24 */
 	static const float planes[4][4] = {{1, 0, 0, -8}, {-1, 0, 0, -24}, {0, 1, 0, -8}, {0, -1, 0, -24}};
 	pixel_t *texels;
@@ -602,31 +602,41 @@ t_draw_model_sky(int texflags, float size, int width, int height, qboolean clipp
 
 TEST(sw_draws_a_wide_sky_face_of_a_model)
 {
-	t_draw_model_sky(0, 512, 32, 32, true);
-	t_draw_model_sky(0, 512, 64, 64, false);
-	t_draw_model_sky(0, 16384, 32, 32, true);
+	t_draw_model_sky(0, -256, 256, 0, 32, 32, true);
+	t_draw_model_sky(0, -256, 256, 0, 64, 64, false);
+	t_draw_model_sky(0, -8192, 8192, 0, 32, 32, true);
 }
 
 TEST(sw_draws_a_wide_translucent_sky_face_of_a_model)
 {
-	t_draw_model_sky(SURF_TRANS33, 512, 32, 32, true);
-	t_draw_model_sky(SURF_TRANS66, 512, 64, 64, false);
+	t_draw_model_sky(SURF_TRANS33, -256, 256, 0, 32, 32, true);
+	t_draw_model_sky(SURF_TRANS66, -256, 256, 0, 64, 64, false);
 }
 
 TEST(sw_draws_a_small_sky_face_of_a_model_as_a_wide_one)
 {
-	t_draw_model_sky(0, 15, 32, 32, true);
-	t_draw_model_sky(0, 15, 32, 32, false);
-	t_draw_model_sky(SURF_TRANS33, 15, 32, 32, false);
+	t_draw_model_sky(0, -7.5f, 7.5f, 0, 32, 32, true);
+	t_draw_model_sky(0, -7.5f, 7.5f, 0, 32, 32, false);
+	t_draw_model_sky(SURF_TRANS33, -7.5f, 7.5f, 0, 32, 32, false);
+}
+
+/* a door far from the origin, or with small texels: the texture of its face starts anywhere a short can say */
+TEST(sw_draws_a_sky_face_of_a_model_whose_texture_starts_far_out)
+{
+	t_draw_model_sky(0, -248, 256, -14336, 32, 32, true);
+	t_draw_model_sky(0, -216, 256, 14336, 64, 64, false);
+	t_draw_model_sky(0, -32000, 600, 16000, 32, 32, true);
+	t_draw_model_sky(SURF_TRANS33, -248, 256, -14336, 32, 32, true);
+	t_draw_model_sky(SURF_TRANS33, -248, 256, 14336, 32, 32, false);
 }
 
 /* r_fixsurfsky is about the light under an entity, and marks the face as one of the sky box */
 TEST(sw_draws_a_sky_face_of_a_model_with_r_fixsurfsky)
 {
 	t_fixsurfsky.value = 1;
-	t_draw_model_sky(0, 512, 32, 32, true);
-	t_draw_model_sky(0, 512, 32, 32, false);
-	t_draw_model_sky(SURF_TRANS33, 512, 32, 32, true);
+	t_draw_model_sky(0, -256, 256, 0, 32, 32, true);
+	t_draw_model_sky(0, -256, 256, 0, 32, 32, false);
+	t_draw_model_sky(SURF_TRANS33, -256, 256, 0, 32, 32, true);
 	t_fixsurfsky.value = 0;
 }
 

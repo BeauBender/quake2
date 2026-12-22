@@ -854,13 +854,24 @@ D_TurbulentSurf
 static void
 D_TurbulentSurf(surf_t *s)
 {
-	// the texture goes on without an end, so any range from a multiple of 64 will do
-	static const short texturemins[2] = {-8192, -8192}, extents[2] = {16384, 16384};
+	// the texture is laid out again and again: the range holds the face and begins at a multiple of 64
+	short texturemins[2] = {-8192, -8192}, extents[2] = {16384, 16384};
 
 	pface = s->msurf;
 	miplevel = 0;
 	if (pface->texinfo->flags & SURF_SKY)
+	{
+		int i;
+
 		cacheblock = D_SkyTexels (R_TextureAnimation (s->entity, pface->texinfo));
+
+		// the loader left the sizes of a sky face as they are, up to the ends of a short
+		for (i=0 ; i<2 ; i++)
+		{
+			texturemins[i] = pface->texturemins[i] & ~63;
+			extents[i] = 32704;	// leaves room for the waves of a warped one
+		}
+	}
 	else
 		cacheblock = pface->texinfo->image->pixels[0];
 	cachewidth = 64;
