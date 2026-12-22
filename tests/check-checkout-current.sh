@@ -493,6 +493,13 @@ for f in two none; do
 	*) fail "selftest: $f.json: expected \"selftest anchor not found\", got: $out" ;;
 	esac
 done
+# differs <name>: <name>.json is not the live file as data (its spelling
+# aside); a case on a copy that is would test nothing.
+differs()
+{
+	! jq -es '.[0] == .[1]' "$settings" "${tmp:?}/$1.json" > /dev/null 2>&1 ||
+		fail "selftest: $1.json equals $settings as data, so its case is empty"
+}
 # A second key after the real one is refused, for each list: an empty
 # array; one element with newlines in it; an object of strings. The last
 # two decode, element by element and quoted, to the pinned rules' lines, so a
@@ -515,6 +522,7 @@ for key in deny allow; do
 	jq -e --arg k "$key" '.permissions[$k] | type == "object"' "${tmp:?}/obj$key.json" > /dev/null ||
 		fail "selftest: obj$key.json is not an object $key"
 	for c in dup smug obj; do
+		differs "$c$key"
 		! pin_ok "${tmp:?}/$c$key.json" "$key" "$p" || fail "selftest: a duplicate $key key ($c) was accepted"
 	done
 done
@@ -523,6 +531,7 @@ done
 # reason, fails here.
 refused()
 {
+	differs "$1"
 	out=$( (check_settings "${tmp:?}/$1.json") 2>&1) && fail "selftest: $1.json was accepted"
 	case $out in
 	*"$2"*) ;;
@@ -535,28 +544,49 @@ added()
 	at_anchor "$settings" "$2" "${tmp:?}/$1.json" "${4:-}"
 	refused "$1" "$3"
 }
-sed 's/"timeout": 60 /"timeout": 61 /' "$settings" > "${tmp:?}/hooks.json"
-refused hooks "the hooks in"
-sed 's/(git push --no-verify:/(git push --no-verifi:/' "$settings" > "${tmp:?}/deny.json"
-refused deny "permissions.deny in"
-sed 's/(git status:/(git stash:/' "$settings" > "${tmp:?}/allow.json"
-refused allow "permissions.allow in"
-# Python's own message, with the line and the column.
-{ cat "$settings" && echo x; } > "${tmp:?}/syntax.json"
-refused syntax "line $(($(wc -l < "$settings") + 1)) column 1 (char "
+# changed <name> <filter> <words>: refused, on a copy jq makes of $settings,
+# whatever its lists and hooks hold.
+changed()
+{
+	jq "$2" "$settings" > "${tmp:?}/$1.json" || fail "selftest: jq failed on $1"
+	refused "$1" "$3"
+}
+# The live file as jq writes it passes, so each copy jq makes below is
+# refused for its change, not for its layout.
+jq . "$settings" > "${tmp:?}/live.json"
+( check_settings "${tmp:?}/live.json" )
+changed deny '.permissions.deny += ["x"]' "permissions.deny in"
+changed allow '.permissions.allow += ["x"]' "permissions.allow in"
+# The hooks: all of them under an unknown key; a new event, its hook of
+# another type; a hook less; a changed type; and a hook more, spelled with a
+# blank before a colon, which jq does not write.
+changed wrap '.hooks |= {x: .}' "the hooks in"
+changed event '.hooks.x = [{hooks: [{type: "http", url: "x"}]}]' "the hooks in"
+changed gone 'del(first(.hooks[][].hooks[]))' "the hooks in"
+changed type 'first(.hooks[][].hooks[]).type += "x"' "the hooks in"
+jq 'first(.hooks[][].hooks) += [{x: 1}]' "$settings" > "${tmp:?}/more.json"
+at_anchor "${tmp:?}/more.json" '"type": "command", "command" : "x",' "${tmp:?}/blank.json" '            "x": 1'
+refused blank "the hooks in"
+# A top level or a permissions that is no object, and Python's own message
+# for a syntax error, with the line and the column.
+echo '[]' > "${tmp:?}/list.json"
+refused list "is refused: the top level is not an object"
+changed null '.permissions = null' "is refused: permissions is not an object"
+printf '{\nx\n' > "${tmp:?}/syntax.json"
+refused syntax "line 2 column 1 (char 2)"
 # A bare NaN, Infinity or -Infinity, which jq reads as a number.
 for v in NaN Infinity -Infinity; do
 	added const "    , \"x\": $v" "not JSON: $v"
 done
 # A key outside known_keys, in permissions and at the top level.
-added bypass '    , "defaultMode": "bypassPermissions"' '"permissions.defaultMode" is not in known_keys'
-added newperm '    , "x": 1' '"permissions.x" is not in known_keys'
-added nohooks '  , "disableAllHooks": true' '"top.disableAllHooks" is not in known_keys' '}'
-added newtop '  , "x": 1' '"top.x" is not in known_keys' '}'
-# A key given twice, whichever value a reader takes. The awk above does not
-# see the empty "hooks", which would drop every hook.
+changed bypass '.permissions.defaultMode = "bypassPermissions"' '"permissions.defaultMode" is not in known_keys'
+changed newperm '.permissions.x = 1' '"permissions.x" is not in known_keys'
+changed nohooks '.disableAllHooks = true' '"top.disableAllHooks" is not in known_keys'
+changed newtop '.x = 1' '"top.x" is not in known_keys'
+# A key given twice, whichever value a reader takes.
 refused dupallow 'the key "allow" is given twice'
 added dupmode '    , "defaultMode": "bypassPermissions", "defaultMode": "default"' 'the key "defaultMode" is given twice'
 added dupperm '  , "permissions": {"defaultMode": "bypassPermissions"}' 'the key "permissions" is given twice' '}'
 added duphooks '  , "hooks": {}' 'the key "hooks" is given twice' '}'
+[ "${checked:-}" = "$settings" ] || fail "check_settings did not run on $settings"
 echo "$me: ok"
