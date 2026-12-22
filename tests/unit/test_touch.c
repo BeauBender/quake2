@@ -1761,9 +1761,9 @@ static const form_t forms[] = {
 #define NFORMS ((int)(sizeof(forms) / sizeof(forms[0])))
 
 /*
- * Portrait (TASK240): the windows FIX207 measured (its runbook), and rows
- * made up where the layout's limits bite. Where the insets are not
- * measured the row has none and says so.
+ * Portrait (TASK240): device windows (the TASK240 runbook says where each
+ * comes from), and rows made up where the layout's limits bite. Where the
+ * insets are not measured the row has none and says so.
  */
 static const form_t portrait_forms[] = {
 	{ "iPhone 17 portrait", 402, 874, 3, 0, 62, 0, 34 },
