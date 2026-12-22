@@ -406,12 +406,12 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 #define MAX_SPEED (1 << 20) /* across the world in a frame is less */
 
 static qboolean
-BoundVector(vec3_t v, float max)
+BoundNumbers(float *v, int count, float max)
 {
 	qboolean changed = false;
 	int i;
 
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < count; i++)
 	{
 		if (!(fabs(v[i]) <= max))
 		{
@@ -426,7 +426,7 @@ BoundVector(vec3_t v, float max)
 qboolean
 G_BoundPosition(vec3_t pos)
 {
-	return BoundVector(pos, MAX_POSITION);
+	return BoundNumbers(pos, 3, MAX_POSITION);
 }
 
 qboolean
@@ -461,7 +461,9 @@ G_BoundMotion(edict_t *ent)
 	changed |= G_BoundPosition(ent->s.old_origin);
 	changed |= G_BoundPosition(ent->mins);
 	changed |= G_BoundPosition(ent->maxs);
-	changed |= BoundVector(ent->velocity, MAX_SPEED);
+	changed |= BoundNumbers(ent->velocity, 3, MAX_SPEED);
+	changed |= BoundNumbers(ent->avelocity, 3, MAX_SPEED);
+	changed |= BoundNumbers(&ent->gravity, 1, MAX_SPEED);
 
 	return changed;
 }
