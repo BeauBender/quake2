@@ -21,6 +21,7 @@
  * =======================================================================
  */
 
+#include <ctype.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -513,7 +514,7 @@ t1_count(const char *out, const char *what)
 
 /* names a new save can have; the longest is below */
 static const char *const t1_new[] = {
-	"quick", "my-save_1", "save7", "-", "_",
+	"quick", "my-save_1", "save7", "-", "_", "current1",
 	"abcdefghijklmnopqrstuvwxyz0123456789",
 	"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 };
@@ -545,6 +546,23 @@ t1_save(const char *name, qboolean taken)
 	}
 }
 
+/* spelling i of T1_SPELLINGS: a letter is a capital where i has its bit */
+#define T1_SPELLINGS (1 << 7)
+
+static const char *
+t1_current(int i)
+{
+	static char name[] = "current";
+	int k;
+
+	for (k = 0; k < 7; k++)
+	{
+		name[k] = (i & (1 << k)) ? toupper(name[k]) : tolower(name[k]);
+	}
+
+	return name;
+}
+
 static void
 t1_save_child(void *arg)
 {
@@ -564,13 +582,20 @@ t1_save_child(void *arg)
 		t1_save(t1_bad[i], false);
 	}
 
+	for (i = 0; i < T1_SPELLINGS; i++)
+	{
+		t1_save(t1_current(i), false);
+	}
+
 	t1_save(t1_long(MAX_QPATH - 1), true);
 	t1_save(t1_long(MAX_QPATH), false);
 	printf("t1 end\n");
 }
 
 /* `save` takes letters, digits, '_' and '-', and fewer than MAX_QPATH of
-   them. It refuses any other name before it writes anything. */
+   them. It refuses any other name before it writes anything, and `current` in
+   every spelling with a line of its own: where the volume ignores case, each
+   is the slot that the next level writes over. */
 TEST(savegame_new_name)
 {
 	static char out[65536];
@@ -581,6 +606,7 @@ TEST(savegame_new_name)
 	T_EQ_INT(t1_count(out, "Saving game..."), ARRLEN(t1_new) + 1);
 	T_EQ_INT(t1_count(out, "Done."), ARRLEN(t1_new) + 1);
 	T_EQ_INT(t1_count(out, "Bad savedir."), ARRLEN(t1_bad) + 1);
+	T_EQ_INT(t1_count(out, "Can't save to 'current'"), T1_SPELLINGS);
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
