@@ -2696,7 +2696,7 @@ sv_lockkeep() {
 		if [ -z "$lp_why" ]; then
 			while lp_next && [ "$PROC_LINE" = record-read ] && kill -0 -- "-$_pg" 2> /dev/null; do :; done
 			if ! lp_named "$1" "$2" || [ "$PROC_LINE" != record-read ]; then
-				lp_why="the lock was not kept, and the record named, after the command's end: $PROC_LINE; $_pl"
+				lp_why="the lock was not kept, with its record named, until a person acted: $PROC_LINE; $_pl"
 			fi
 		fi
 		# the way out: a listing again (the group is gone then), or no record
@@ -2748,24 +2748,37 @@ for _lpm in term read stderr hand awk unreadable unlisted; do
 	*) echo "$me: ok   lock keep $_lpm: lock status names what keeps the lock, and the lock is kept until a person acts" ;;
 	esac
 done
-# the mutants, one per change: the signals ignored only once a record was
-# read as live; the release left to the EXIT trap (with a point there to hold
-# it at, since a signal's exit in that trap skips the release); a failed read taken for a group that is gone; a note
-# written by the shell itself, which its failed write ends or spoils
+# the mutants, one per rule: the release as it was, the hold given up before
+# the wait and no signal ignored; the release left to the EXIT trap (with a
+# point there to hold it at, since a signal's exit in that trap skips the
+# release); a command that fails ends the release; a failed read taken for a
+# command that is gone; a record's keys read by an awk that may fail; a
+# directory that cannot be listed taken for an empty one; a note written by
+# the shell itself, which its failed write ends or spoils
 for _lm in \
-	"term^release-signal-late^scripts/bench/core/lock.sh^	trap '' INT TERM HUP^	:" \
+	"term^release-signal-late^scripts/bench/core/lock.sh^	trap '' INT TERM HUP
+	set +e^	BENCH_LOCK_OWNED=
+	set +e" \
 	'term^release-in-exit-trap^scripts/bench/core/lock.sh^	bench_lock_release
 	exit "$_lh_st"^	trap "cat x/untold.0 2> /dev/null || :; bench_on_exit" EXIT
 	exit "$_lh_st"' \
-	'read^record-unread-gone^scripts/bench/core/lock.sh^			if [ -f "$_lu_f" ]; then BENCH_LOCK_UNTOLD=^			if false; then BENCH_LOCK_UNTOLD=' \
+	"hand^release-errexit^scripts/bench/core/lock.sh^	trap '' INT TERM HUP
+	set +e^	trap '' INT TERM HUP" \
+	'read^record-unread-gone^scripts/bench/core/lock.sh^			case $_lu_p in 0* | 1 | *[!0-9]*) continue ;; esac^			continue' \
+	'awk^record-by-awk^scripts/bench/core/lock.sh^		bench_lock_kv "$_lu_h" hand^		_kv_v=$(bench_kv "$_lu_h" hand)' \
+	'unlisted^unlisted-empty^scripts/bench/core/lock.sh^ || _lu_l=untold.0^ || _lu_l=' \
 	"stderr^note-in-shell^scripts/bench/core/common.sh^	(printf 'bench: %s\\n' \"\$*\" >&2) || :^	printf 'bench: %s\\n' \"\$*\" >&2 || :"; do
 	_lmc=${_lm%%^*} _lmr=${_lm#*^}
 	_lmn=${_lmr%%^*} _lmr=${_lmr#*^}
 	_lmf=${_lmr%%^*} _lmr=${_lmr#*^}
+	# as above: root is refused no listing
+	if [ "$_lmc" = unlisted ] && [ "$(id -u)" -eq 0 ]; then continue; fi
 	if sv_stage "$W/stage-$_lmn" "$_lmf" "${_lmr%%^*}" "${_lmr#*^}"; then
 		sv_lockkeep "$W/stage-$_lmn" "$_lmc"
+		# a release that reads the record twice and then ends may still hold
+		# the lock when lock status is asked; the next line is then its exit
 		case $lp_why in
-		"the lock was freed while the command's group ran"*) echo "$me: mutant $_lmn: refused by lock keep $_lmc ($lp_why)" ;;
+		"the lock was freed while"* | "the lock was not kept, with its record named"*) echo "$me: mutant $_lmn: refused by lock keep $_lmc ($lp_why)" ;;
 		*)
 			echo "$me: FAIL: mutant $_lmn passed the lock keep $_lmc case: ${lp_why:-held}"
 			fails="$fails $_lmn"
@@ -2776,6 +2789,74 @@ for _lm in \
 		fails="$fails $_lmn"
 	fi
 done
+# lock keep fork: a fork that fails ends bash whatever the script says. The
+# copy lowers the lock shell's own process limit to 1 before the release's
+# first read, and gives it back when the EXIT trap starts the release again.
+# Its mutant gives the hold up before the wait, so that release does nothing.
+# Both need an edit, so both go with the mutants; root has no such limit.
+_lpi='	if [ -z "${_rl_inj:-}" ]; then _rl_inj=1; ulimit -S -u 1; else ulimit -S -u hard; fi
+	bench_lock_hold "${BENCH_LOCK_MINE:-}" || :'
+if [ "$(id -u)" -ne 0 ]; then
+	if sv_stage "$W/stage-fork" scripts/bench/core/lock.sh '	bench_lock_hold "${BENCH_LOCK_MINE:-}" || :' "$_lpi"; then
+		nsvmut=$((nsvmut - 1)) # the case, no mutant
+		sv_lockkeep "$W/stage-fork" fork
+		if [ -n "$lp_why" ]; then
+			echo "$me: FAIL: lock keep fork: $lp_why"
+			fails="$fails lock-keep-fork"
+		else
+			echo "$me: ok   lock keep fork: a fork that fails once starts the release again, and the lock is kept"
+		fi
+	elif [ -z "$sv_skip" ]; then
+		echo "$me: FAIL: lock keep fork does not apply"
+		fails="$fails lock-keep-fork"
+	fi
+	if sv_stage "$W/stage-hold-given-up-first" scripts/bench/core/lock.sh '	bench_lock_hold "${BENCH_LOCK_MINE:-}" || :' "	BENCH_LOCK_OWNED=
+$_lpi"; then
+		sv_lockkeep "$W/stage-hold-given-up-first" fork
+		case $lp_why in
+		"the lock was freed while"*) echo "$me: mutant hold-given-up-first: refused by lock keep fork ($lp_why)" ;;
+		*)
+			echo "$me: FAIL: mutant hold-given-up-first passed the lock keep fork case: ${lp_why:-held}"
+			fails="$fails hold-given-up-first"
+			;;
+		esac
+	elif [ -z "$sv_skip" ]; then
+		echo "$me: FAIL: mutant hold-given-up-first does not apply"
+		fails="$fails hold-given-up-first"
+	fi
+fi
+# A record that is read but names no valid id (empty, or no number) is live
+# by the id in its name, as one whose read fails (review round 1, security
+# N1). 424242 is above every pid, so nothing else can hold it.
+# sv_noid <root> sets _nb to what was read as gone (empty: nothing was).
+sv_noid() {
+	_nb=
+	for _nv in '' 'pid=' 'pid=424242 ' 'pid=x' 'group=424242'; do
+		_nd=$W/noid-$(basename "$1")
+		rm -rf "${_nd:?}"
+		mkdir -p "${_nd:?}/held" || return 1
+		printf '%s' "$_nv" > "${_nd:?}/held/untold.424242"
+		_no=$(sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"
+BENCH_LOCK_HOLD=$2/held; r=0; bench_lock_untold_live || r=$?; echo "$r [$BENCH_LOCK_UNTOLD] [$BENCH_LOCK_UNREAD]"' sh "$1" "$_nd" 2>&1)
+		[ "$_no" = "0 [424242] [424242]" ] || _nb="${_nb:+$_nb | }[$_nv]: $_no"
+	done
+}
+sv_noid "$here"
+if [ -n "$_nb" ]; then
+	echo "$me: FAIL: lock record with no id: $_nb"
+	fails="$fails lock-record-no-id"
+else
+	echo "$me: ok   lock record with no id: it is live by the id in its name, and marked as not read"
+fi
+if [ -d "$W/stage-record-unread-gone" ] && [ -z "$mskip" ]; then
+	sv_noid "$W/stage-record-unread-gone"
+	if [ -n "$_nb" ]; then
+		echo "$me: mutant record-unread-gone: refused by lock record with no id too"
+	else
+		echo "$me: FAIL: mutant record-unread-gone passed the lock record with no id case"
+		fails="$fails record-unread-gone-no-id"
+	fi
+fi
 
 # An id with a leading zero is no process group (review round 2, security
 # N1, correctness N1): kill -0 -- -00 is the caller's own group and
@@ -2820,7 +2901,9 @@ if [ -n "$_zb" ]; then
 else
 	echo "$me: ok   lock zero ids: 00, 01, 007, -1, 0, 1 and x name no group in a record: not live, no kill names a group or sends a signal"
 fi
-if sv_stage "$W/stage-zero" scripts/bench/core/lock.sh "		'' | 0* | 1 | *[!0-9]*) continue ;;" "		'' | 1 | *[!0-9]*) continue ;;"; then
+if sv_stage "$W/stage-zero" scripts/bench/core/lock.sh "		'' | 0* | 1 | *[!0-9]*)
+			_lu_p=" "		'' | 1 | *[!0-9]*)
+			_lu_p="; then
 	sv_zeros "$W/stage-zero"
 	case $_zb in
 	'') echo "$me: FAIL: mutant untold-zero-accepted passed the lock zero ids case"; fails="$fails untold-zero-accepted" ;;
