@@ -1149,28 +1149,28 @@ TEST(sv_load_cut_level_file_drops)
 	}
 }
 
-/* what maxclients becomes in the save of a coop game, in a new coop game
-   and in a deathmatch */
+/* what maxclients becomes in the game of a save that names it, and in any
+   other game: a new one, or that of a save that does not name it */
 static const struct
 {
 	const char *value;
-	int save, coop, dm;
+	int coopsave, coop, dmsave, dm;
 } t434_counts[] = {
-	{"3.5", 3, 3, 3},
-	{"2.999", 2, 2, 2},
-	{"1.5", 1, 4, 8},
-	{"0.5", 4, 4, 8},
-	{"-1", 4, 4, 8},
-	{"-1.5", 4, 4, 8},
-	{"nan", 4, 4, 8},
-	{"inf", 4, 4, 256},
-	{"-inf", 4, 4, 8},
-	{"1e9", 4, 4, 256},
-	{"255.5", 4, 4, 255},
-	{"256.5", 4, 4, 256},
-	{"", 4, 4, 8},
-	{"word", 4, 4, 8},
-	{"1", 1, 4, 8},
+	{"3.5", 3, 3, 3, 3},
+	{"2.999", 2, 2, 2, 2},
+	{"1.5", 1, 4, 1, 8},
+	{"0.5", 4, 4, 8, 8},
+	{"-1", 4, 4, 8, 8},
+	{"-1.5", 4, 4, 8, 8},
+	{"nan", 4, 4, 8, 8},
+	{"inf", 4, 4, 256, 256},
+	{"-inf", 4, 4, 8, 8},
+	{"1e9", 4, 4, 256, 256},
+	{"255.5", 4, 4, 255, 255},
+	{"256.5", 4, 4, 256, 256},
+	{"", 4, 4, 8, 8},
+	{"word", 4, 4, 8, 8},
+	{"1", 1, 4, 1, 8},
 };
 
 /* The server that is up: its clients are allocated, counted by its loops
@@ -1198,12 +1198,13 @@ t434_same(const char *value, int want)
 
 /* arg: 'c' for coop or 'd' for a deathmatch, then where the value comes
    from: 's' a save (the slots the parent wrote), 'c' the console while a
-   server runs, 'l' the command line, before SV_Init registers the cvar */
+   server runs, 'l' the command line, before SV_Init registers the cvar,
+   'n' the console, for the load of a save that names no maxclients */
 static void
 t434_count_child(void *arg)
 {
 	const char *how = arg;
-	const int dm = how[0] == 'd';
+	const int dm = how[0] == 'd', save = how[1] == 's';
 	int i;
 
 	t273_server();
@@ -1213,7 +1214,7 @@ t434_count_child(void *arg)
 
 	for (i = 0; i < (int)(sizeof(t434_counts) / sizeof(t434_counts[0])); i++)
 	{
-		if (how[1] == 's')
+		if (save)
 		{
 			t272_exec(va("load t434n%d", i));
 		}
@@ -1227,11 +1228,12 @@ t434_count_child(void *arg)
 
 			t272_exec(va("set maxclients \"%s\"", t434_counts[i].value));
 			maxclients = Cvar_Get("maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH);
-			t272_exec("map t434a.pcx");
+			t272_exec((how[1] == 'n') ? "load t434nomax" : "map t434a.pcx");
 		}
 
-		t434_same(t434_counts[i].value, dm ? t434_counts[i].dm :
-			(how[1] == 's') ? t434_counts[i].save : t434_counts[i].coop);
+		t434_same(t434_counts[i].value, dm ?
+			(save ? t434_counts[i].dmsave : t434_counts[i].dm) :
+			(save ? t434_counts[i].coopsave : t434_counts[i].coop));
 	}
 
 	/* every whole number stays, up to the limit of the game */
@@ -1251,7 +1253,7 @@ t434_count_child(void *arg)
    nan left as it is; what is below 1 made 1 (0.5 from a save). */
 TEST(sv_maxclients_is_one_whole_number)
 {
-	static const char *const how[] = {"cs", "cc", "cl", "ds", "dc", "dl"};
+	static const char *const how[] = {"cs", "cc", "cl", "cn", "ds", "dc", "dl", "dn"};
 	static char out[1 << 20];
 	size_t i;
 
@@ -1263,6 +1265,8 @@ TEST(sv_maxclients_is_one_whole_number)
 		snprintf(slot, sizeof(slot), "t434n%d", (int)i);
 		t273_write_ssv(slot, "t434a.pcx", recs, 2, 0);
 	}
+
+	t273_write_ssv("t434nomax", "t434a.pcx", NULL, 0, 0);
 
 	for (i = 0; i < sizeof(how) / sizeof(how[0]); i++)
 	{
@@ -1351,6 +1355,109 @@ TEST(sv_load_coop_save_keeps_its_clients)
 		line = strstr(out, want);
 		T_CHECK(line && strstr(line + 1, want));
 	}
+}
+
+static void
+t434_nocount_child(void *arg)
+{
+	t273_server();
+	Cvar_Get("coop", "0", CVAR_SERVERINFO | CVAR_LATCH);
+	Cvar_ForceSet("coop", "0");
+	Cvar_ForceSet("deathmatch", "0");
+	Cvar_ForceSet("singleplayer", "1");
+	Cvar_ForceSet("maxclients", "1");
+	t272_exec("load t434nocnt");
+	T_EQ_INT(svs.gamemode, GAMEMODE_COOP);
+	t434_same("(not in the save)", 4);
+	printf("t273 end\n");
+}
+
+/* A coop save that names no maxclients, or a value that the cvar refuses,
+   has the 4 clients of a new game in a program that was in single player.
+   Red before: it had the 1 of the program. Mutants: 1 taken from any save;
+   from any save that names maxclients. */
+TEST(sv_load_coop_save_without_maxclients)
+{
+	static const char *const recs[] = {"coop", "1", "singleplayer", "0", "maxclients", "4;"};
+	char out[16384];
+	int n;
+
+	for (n = 4; n <= 6; n += 2)
+	{
+		t273_write_ssv("t434nocnt", "t434a.pcx", recs, n, 0);
+		t273_run(t434_nocount_child, NULL, out, sizeof(out));
+	}
+}
+
+/* The autosave that a listen server writes at each gamemap, in a deathmatch
+   of one client: 1.5 is what an older engine left in the cvar of its game. */
+static void
+t434_dm_child(void *arg)
+{
+	int i;
+
+	t273_server();
+	t273_ge->WriteGame = t434_write_game;
+	t273_ge->ReadGame = t434_read_game;
+	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
+	Cvar_ForceSet("coop", "0");
+	Cvar_ForceSet("deathmatch", "1");
+	Cvar_ForceSet("singleplayer", "0");
+	t272_exec("map t434a.pcx");
+	Cvar_ForceSet("maxclients", "1.5");
+
+	for (i = 0; i < 2; i++)
+	{
+		t272_exec("gamemap t434a.pcx");
+		t272_exec("set maxclients 3");
+		t272_exec("load save0");
+		T_EQ_INT(svs.gamemode, GAMEMODE_DM);
+		t434_same("1.5", 1);
+	}
+
+	t272_exec("map t434a.pcx");
+	t434_same("a new game", 8);
+	printf("t273 end\n");
+}
+
+/* That autosave loads with the one client it holds, and so does the autosave
+   of the loaded game; the next new game has 8. Red before: the game reads 8
+   clients where there is 1. Mutant: 1 raised to 8 for a save too. */
+TEST(sv_load_deathmatch_autosave_keeps_its_client)
+{
+	static const char want[] = "t434 read 1 of 1\n";
+	char out[16384], *line;
+
+	t273_run(t434_dm_child, NULL, out, sizeof(out));
+	line = strstr(out, want);
+	T_CHECK(line && strstr(line + 1, want));
+}
+
+static void
+t434_nested_child(void *arg)
+{
+	t273_server();
+	Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	Cvar_Set("game", "t434mod");
+	t272_exec("load t434a");
+	printf("t434 mapcmd %.20s\nt273 end\n", svs.mapcmd);
+}
+
+/* A `load` starts the level of the file it checked, whatever slot a command
+   reads while the game starts. Red before: the refused file's map ran.
+   Mutant: the map command read from serverfile once the game has started. */
+TEST(sv_load_keeps_its_map_command)
+{
+	char out[16384];
+
+	/* a refused slot, and a config that loads it when the game changes */
+	FS_BuildGameSpecificSearchPath("t434mod");
+	t273_write_ssv("t434b", "other.pcx", NULL, 0, 1);
+	sd_write("autoexec.cfg", "load t434b\n");
+	FS_BuildGameSpecificSearchPath("");
+	t273_write_ssv("t434a", "wanted.pcx", NULL, 0, 0);
+	t273_run(t434_nested_child, NULL, out, sizeof(out));
+	T273_HAS("t434 mapcmd wanted.pcx");
 }
 
 /* What the menus ask of a slot: no server.ssv is empty; a file cut at the
