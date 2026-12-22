@@ -175,10 +175,18 @@ not_searched() { # file
 git ls-files -- tests scripts > "${T:?}/files" || fail "cannot list tests/ and scripts/"
 echo Makefile >> "${T:?}/files"
 grep -q '^tests/check-' "${T:?}/files" || fail "the listing of tests/ and scripts/ is empty or names no tests/check- file"
-: > "${T:?}/searched"
-while IFS= read -r f; do
-	not_searched "$f" > /dev/null || printf '%s\n' "$f" >> "${T:?}/searched"
-done < "${T:?}/files"
+# searched_files <list>: the files of <list> that part (b) searches. A listed
+# file that is not in the work tree is left out: under the pre-commit hook of
+# "git commit -a" the listing reads the default index, which still holds a
+# file the commit deletes
+searched_files() {
+	local f
+	while IFS= read -r f; do
+		[ -f "$f" ] || continue
+		not_searched "$f" > /dev/null || printf '%s\n' "$f"
+	done < "$1"
+}
+searched_files "${T:?}/files" > "${T:?}/searched"
 search "${T:?}/matched" "${T:?}/searched" > "${T:?}/named" || fail "the search of tests/, scripts/ and the Makefile failed"
 ls tests/check-*.sh | grep -vxF -e tests/check-doc-links.sh -e tests/check-allowed-drift.sh > "${T:?}/checks"
 while IFS=$'\t' read -r p c; do
@@ -232,6 +240,10 @@ done
 # check uses for a path from the top of the repository, and one that names
 # docs/README.md, which is no use of README.md
 mkdir "${T:?}/plant" && printf 'README.md\n' > "${T:?}/plant/paths" || fail "scratch checks"
+printf '%s\n' Makefile scripts/deleted-by-this-commit.sh > "${T:?}/plant/listed"
+[ "$(searched_files "${T:?}/plant/listed")" = Makefile ] ||
+	fail "a listed file that is not in the work tree is searched"
+echo "ok: a listed file that is not in the work tree is left out"
 plant() { # check name, line of its text, expected: named or not
 	printf '%s\n' "$2" > "${T:?}/plant/$1"
 	printf '%s\n' "${T:?}/plant/$1" > "${T:?}/plant/list"
