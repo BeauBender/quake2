@@ -109,10 +109,11 @@ renderer does not start with the preset, the values from before are back
 and a message says so. With another renderer, video mode or fullscreen
 chosen too, "apply" writes them all in one restart; it asks about those
 three alone, and "no, go back" keeps the preset. "reset to default", and a
-server that closes the page, drop a preset that is not written yet. The
-item reads Custom while any of the preset's values differs, and a preset
-is never chosen for you: until you choose one, nothing is written. Its
-values (two of them wait for timing on a real Mac, and may change):
+command from a server that closes the page, drop a preset that is not
+written yet. The item reads Custom while any of the preset's values
+differs, and a preset is never chosen for you: until you choose one,
+nothing is written. Its values (two of them wait for timing on a real
+Mac, and may change):
 
 | | Performance | Balanced | Quality |
 | --- | --- | --- | --- |

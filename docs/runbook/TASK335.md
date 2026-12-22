@@ -484,6 +484,7 @@ take the picture away (slice E, "Found first").
   page is open, on top or under another, builds it again with them.
 - A page that a server's line closes, or opens from the video page, drops the choice: else the server would choose the
   moment, while the player steps through the presets. The cost is that a player whose server closes the menu picks again.
+  A connection that ends is no line (`svc_disconnect`, a lost one): the page is left as by any way out.
 - `Cvar_SetByPlayer` gives the value to the player also in a line of the player's: a key bound to `menu_video` leaves the
   page inside one, and a value that a server had written, the same as the preset's, stayed the server's and unsaved. In a
   server's line it is `Cvar_Set`, as before ([FIX426](FIX426.md) has the reasons).

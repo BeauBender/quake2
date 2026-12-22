@@ -679,9 +679,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   presets' settings, kept by the video menu just before it first writes
   a preset, as its page is left (TASK354), as `<cvar>=<value>` words. It
   exists from the start of the client and is saved with the configuration;
-  it is empty (the default) when nothing is kept. A server's line may not set it (it
-  is player-only, as `nextserver` and `nextdemo` are), and a table value
-  a server wrote is left out of the save. Video options,
+  it is empty (the default) when nothing is kept. A server's line may not
+  set it (it is player-only, as `nextserver` and `nextdemo` are), and a
+  table value a server wrote is left out of the save. Video options,
   "preset actions...", "restore my settings" writes them back, reading
   only the presets' cvars and only numbers, and empties it; so does a
   first preset that the renderer does not start with. The
