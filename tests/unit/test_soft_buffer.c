@@ -359,16 +359,15 @@ stand(refdef_t *view)
 static void
 changed_rectangle(void *arg)
 {
-	static const refdef_t next[] = {
-		{ .width = 1280, .height = 720, .fov_x = 90 },          /* viewsize 100 */
-		{ .x = 64, .y = 36, .width = 1152, .height = 648, .fov_x = 90 },
-		{ .x = 128, .y = 36, .width = 1152, .height = 648, .fov_x = 90 },
-		{ .x = 128, .y = 72, .width = 1152, .height = 648, .fov_x = 90 },
-		{ .x = 128, .y = 72, .width = 1152, .height = 640, .fov_x = 90 },
-		{ .x = 128, .y = 72, .width = 1152, .height = 640, .fov_x = 40 },
-		/* drawn from 0,0 and warped into its place */
-		{ .x = 64, .y = 36, .width = 1152, .height = 648, .fov_x = 90, .rdflags = RDF_UNDERWATER },
-		{ .x = 64, .y = 36, .width = 1152, .height = 648, .fov_x = 90 },
+	static const int next[][6] = {
+		{ 0, 0, 1280, 720, 90 },                /* viewsize 90 to 100 */
+		{ 64, 36, 1152, 648, 90 },
+		{ 128, 36, 1152, 648, 90 },
+		{ 128, 72, 1152, 648, 90 },
+		{ 128, 72, 1152, 640, 90 },
+		{ 128, 72, 1152, 640, 40 },
+		{ 64, 36, 1152, 648, 90, RDF_UNDERWATER },      /* drawn from 0,0, then warped into its place */
+		{ 64, 36, 1152, 648, 90 },
 	};
 	refdef_t view = small_view;
 	int i;
@@ -379,16 +378,20 @@ changed_rectangle(void *arg)
 
 	for (i = 0; i < (int)(sizeof(next) / sizeof(next[0])); i++)
 	{
-		view = next[i];
-		view.fov_y = 59;
-		VectorCopy(small_view.vieworg, view.vieworg);
+		view.x = next[i][0];
+		view.y = next[i][1];
+		view.width = next[i][2];
+		view.height = next[i][3];
+		view.fov_x = next[i][4];
+		view.rdflags = next[i][5];
 		T_EQ_INT(kept(&view), 0);
 		T_EQ_INT(fastmoving, false);
 		stand(&view);
 	}
 }
 
-/* Movement and turning under a unit a frame, along one axis and all three. */
+/* Movement and turning under a unit a frame, along one axis and all three:
+   no frame keeps values from more than a unit or a degree away. */
 static void
 slow_view(void *arg)
 {
@@ -398,7 +401,7 @@ slow_view(void *arg)
 		{ { 0.01f, 0, 0.01f }, { 0, 0.01f, 0 } },
 	};
 	refdef_t view = { .width = 656, .height = 48, .fov_x = 90, .fov_y = 8 };
-	vec3_t org, angles, old;
+	vec3_t moved = { 0 }, turned = { 0 };   /* since every value was written */
 	int i, frame, n, whole;
 
 	(void)arg;
@@ -407,34 +410,28 @@ slow_view(void *arg)
 	for (i = 0; i < (int)(sizeof(steps) / sizeof(steps[0])); i++)
 	{
 		stand(&view);
-		/* where the view was when every value was written */
-		VectorCopy(view.vieworg, org);
-		VectorCopy(view.viewangles, angles);
 
 		for (frame = whole = 0; frame < 1000 && !t_failures(); frame++)
 		{
 			VectorAdd(view.vieworg, steps[i][0], view.vieworg);
 			VectorAdd(view.viewangles, steps[i][1], view.viewangles);
+			VectorAdd(moved, steps[i][0], moved);
+			VectorAdd(turned, steps[i][1], turned);
 			n = kept(&view);
 			T_EQ_INT(fastmoving, false);
+			T_CHECK(n == 0 || (n == 656 * 48 && VectorLength(moved) <= 1 && VectorLength(turned) <= 1));
 
 			if (n == 0)
 			{
-				VectorCopy(view.vieworg, org);
-				VectorCopy(view.viewangles, angles);
+				VectorClear(moved);
+				VectorClear(turned);
 				whole++;
-				continue;
 			}
-
-			T_EQ_INT(n, 656 * 48);
-			VectorSubtract(view.vieworg, org, old);
-			T_CHECK(VectorLength(old) <= 1);
-			VectorSubtract(view.viewangles, angles, old);
-			T_CHECK(VectorLength(old) <= 1);
 		}
 
-		/* and not in every frame */
-		T_CHECK(whole <= 500);
+		T_CHECK(whole <= 500);          /* and not in every frame */
+		VectorClear(moved);
+		VectorClear(turned);
 	}
 }
 
@@ -450,28 +447,27 @@ jumping_view(void *arg)
 	begin_world(1280, 720);
 	stand(&view);
 
-	view.vieworg[0] += 512;
-	T_EQ_INT(kept(&view), 0);
-	T_EQ_INT(kept(&view), SMALL);
-
-	view.viewangles[YAW] += 90;
-	T_EQ_INT(kept(&view), 0);
-	T_EQ_INT(kept(&view), SMALL);
-
-	/* the model's view from its own place, then from the world's */
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < 5; i++)
 	{
-		model.rdflags = RDF_NOWORLDMODEL;
-		RE_RenderFrame(&model);
-		RE_RenderFrame(&model);
+		switch (i)
+		{
+			case 0: view.vieworg[0] += 512; break;
+			case 1: view.viewangles[YAW] += 90; break;
+			case 2: break;                  /* a model view from its own place */
+			case 3: model = view; break;    /* and from the world's */
+			case 4: R_NewMap(); break;
+		}
+
+		if (i == 2 || i == 3)
+		{
+			model.rdflags = RDF_NOWORLDMODEL;
+			RE_RenderFrame(&model);
+			RE_RenderFrame(&model);
+		}
+
 		T_EQ_INT(kept(&view), 0);
 		T_EQ_INT(kept(&view), SMALL);
-		model = view;
 	}
-
-	R_NewMap();
-	T_EQ_INT(kept(&view), 0);
-	T_EQ_INT(kept(&view), SMALL);
 }
 
 /* A brush model of one face, 64 units high and wide, across the view of
@@ -480,8 +476,11 @@ static mvertex_t wall_vertexes[] = { { { 0, 32, -32 } }, { { 0, 32, 32 } }, { { 
 static medge_t wall_edges[] = { { { 0 } }, { { 0, 1 } }, { { 1, 2 } }, { { 2, 3 } }, { { 3, 0 } } };
 static int wall_surfedges[] = { 1, 2, 3, 4 };
 static cplane_t wall_plane = { .normal = { -1, 0, 0 } };
-static mtexinfo_t wall_tex;
-static msurface_t wall_surface = { .plane = &wall_plane, .numedges = 4, .texinfo = &wall_tex };
+static byte wall_pixels[64 * 64];
+static image_t wall_image = { .pixels = { wall_pixels } };
+static mtexinfo_t wall_tex = { .image = &wall_image };
+static msurface_t wall_surface = { .plane = &wall_plane, .flags = SURF_DRAWTURB, .numedges = 4,
+	.texinfo = &wall_tex };
 static model_t wall = { .type = mod_brush, .mins = { -1, -32, -32 }, .maxs = { 1, 32, 32 },
 	.nummodelsurfaces = 1, .surfaces = &wall_surface, .surfedges = wall_surfedges,
 	.edges = wall_edges, .vertexes = wall_vertexes };
@@ -494,11 +493,8 @@ wall_view(entity_t *ent)
 	refdef_t view = small_view;
 
 	begin_world(1280, 720);
-	r_drawentities = sw_drawflat = &on;
-	memset(ent, 0, sizeof(*ent));
-	ent->model = &wall;
-	VectorCopy(view.vieworg, ent->origin);
-	ent->origin[0] += 64;
+	r_drawentities = &on;
+	*ent = (entity_t){ .model = &wall, .origin = { 72, 8, 8 } };
 	view.entities = ent;
 	view.num_entities = 1;
 	return view;
@@ -511,9 +507,6 @@ distance(refdef_t *view)
 {
 	int z;
 
-	/* the flat drawing reads the background's depth and sets none */
-	surfaces[1].d_ziorigin = -0.9f;
-	surfaces[1].d_zistepu = surfaces[1].d_zistepv = 0;
 	RE_RenderFrame(view);
 	z = d_pzbuffer[(view->y + view->height / 2) * vid_buffer_width + view->x + view->width / 2];
 	return (z > 0) ? (int)(32768.0f / z + 0.5f) : 0;
@@ -542,7 +535,7 @@ short_tables(void *arg)
 
 /* What a view that stands still writes from the third frame on: the rows
    that a particle covered in the frame before, as before FIX465. The wall
-   stands still too. */
+   stands still too. A buffer up to 640 wide keeps nothing, as before. */
 static void
 still_view(void *arg)
 {
@@ -557,14 +550,16 @@ still_view(void *arg)
 
 	for (i = 0; i < 8; i++)
 	{
-		surfaces[1].d_ziorigin = -0.9f;
-		surfaces[1].d_zistepu = surfaces[1].d_zistepv = 0;
 		n = SMALL - kept(&view);
+		T_CHECK(i == 1 || n == ((i == 0) ? SMALL : 6 * 1152));
+	}
 
-		if (i != 1)
-		{
-			T_EQ_INT(n, (i == 0) ? SMALL : 6 * 1152);
-		}
+	view = (refdef_t){ .width = 640, .height = 48, .fov_x = 90, .fov_y = 9 };
+	begin_world(640, 48);
+
+	for (i = 0; i < 3; i++)
+	{
+		T_EQ_INT(kept(&view), 0);
 	}
 }
 
