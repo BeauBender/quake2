@@ -75,6 +75,14 @@ typedef struct _tag_menuframework
 
 	/* 1: the 3D view behind this page is drawn undimmed (TASK194's ray-tracing screen) */
 	int keepview;
+
+	/* places the menu, and its items that move with the menu scale, for viddef and the menu scale as
+	   they are now, and changes nothing else. NULL: Menu_Center, and x a part of the window's width */
+	void (*layout)(struct _tag_menuframework *m);
+
+	/* the window and the menu scale it is placed for (Menu_Center, Menu_Layout); 0: not placed */
+	int placed_width, placed_height;
+	float placed_scale;
 } menuframework_s;
 
 typedef struct
@@ -155,6 +163,8 @@ qboolean Field_Key(menufield_s *field, int key);
 void Menu_AddItem(menuframework_s *menu, void *item);
 void Menu_AdjustCursor(menuframework_s *menu, int dir);
 void Menu_Center(menuframework_s *menu);
+void Menu_Layout(menuframework_s *menu);
+void Menu_FollowWindow(menuframework_s *menu);
 void Menu_Draw(menuframework_s *menu);
 void *Menu_ItemAtCursor(menuframework_s *m);
 qboolean Menu_SelectItem(menuframework_s *s);
