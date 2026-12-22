@@ -513,7 +513,7 @@ is caught:
 | `gfxleave_a_choice_outlives_a_restart` | lost in a restart, or by `menu_video` from under a page |
 | `gfxleave_a_preset_that_fails_is_put_back_and_said` | nothing back; the server's value back as the player's; the player's own line undone; the server's line kept; the save left full, or emptied though an earlier preset had filled it; not after a "no"; still after a "yes"; the preset's page offers what is gone |
 | `gfxleave_two_before_the_restart` | the first preset comes back, not what ran |
-| `gfxleave_apply_asks_about_the_three_alone` | "apply" forgets it; a "no", or a mode that fails, takes it along |
+| `gfxleave_apply_asks_about_the_three_alone` | "apply" forgets it; a "no", or a mode that fails, takes it along, also the old mode after a "no" (the Metal condition in `GfxRefused`) |
 | `vidapply_restart_keeps_the_choices_for_apply` | a renderer chosen and not applied is lost when the old one needs a second restart |
 
 `tests/check-ref-metal.sh` counts the menu's reads of renderer cvars. The two new ones, a row's string kept to be put

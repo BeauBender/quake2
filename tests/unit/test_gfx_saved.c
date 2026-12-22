@@ -2775,6 +2775,23 @@ TEST(gfxleave_apply_asks_about_the_three_alone)
 	T_EQ_STR(gs_screen(false), GS_OLD);
 	T_CHECK(strstr(gs_said, "video mode") && !strstr(gs_said, "graphics preset"));
 	gs_in_force(VIDGFX_BALANCED);
+
+	/* once Metal runs with the preset it waits for nothing: when Metal then fails with the old mode, after the "no",
+	   that is not the preset's doing */
+	gs_custom(2);
+	gs_choose(VIDGFX_BALANCED);
+	gs_out(4);
+	gs_frame();
+	T_CHECK(gs_asks());
+	T_EQ_INT(s_gfx_try.waits, 0);
+	gs_fails = "metal";
+	gs_fails_with = "r_mode";
+	gs_fails_at = 6;
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_CHECK(strcmp(vid_loaded_renderer, "metal") != 0);
+	T_CHECK(strstr(gs_said, "another one now") && !strstr(gs_said, "graphics preset"));
+	gs_in_force(VIDGFX_BALANCED);
 	gs_custom_end();
 }
 
