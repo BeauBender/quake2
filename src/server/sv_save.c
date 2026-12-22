@@ -529,19 +529,8 @@ SV_StartSavedGame(qboolean oneclient)
 }
 
 /*
- * What `load` takes: one directory below save/, so not "" and ".", which are
- * save/ itself. Earlier versions let `save` write any such name, and those
- * saves still load (FIX1).
- */
-static qboolean
-SV_LoadNameValid(const char *name)
-{
-	return name[0] && strcmp(name, ".") && !strstr(name, "..") &&
-		!strchr(name, '/') && !strchr(name, '\\');
-}
-
-/*
  * What `save` takes: letters, digits, '_' and '-', fewer than MAX_QPATH.
+ * Earlier versions took more, and `load` still does (FIX1).
  */
 static qboolean
 SV_SaveNameValid(const char *name)
@@ -590,7 +579,7 @@ SV_Loadgame_f(void)
 
 	dir = Cmd_Argv(1);
 
-	if (!SV_LoadNameValid(dir))
+	if (strstr(dir, "..") || strstr(dir, "/") || strstr(dir, "\\"))
 	{
 		Com_Printf("Bad savedir.\n");
 		return;
@@ -705,7 +694,8 @@ SV_Savegame_f(void)
 
 	if (!SV_SaveNameValid(dir))
 	{
-		Com_Printf("Bad savedir.\n");
+		Com_Printf("Not saved: a save's name has only letters, digits, "
+				"'_' and '-', at most %i.\n", MAX_QPATH - 1);
 		return;
 	}
 
