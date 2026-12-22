@@ -748,8 +748,9 @@ EOF
 # callers (each Python caller, under a stand-in supervisor that dies the same
 # way, stops at that start with a message that names the command and the
 # group, and so does timed_run when it ended the engine itself and the
-# supervisor then says 126; and probe_options skips each of two options, with the reason, when
-# the engine is not there), table (the Python side of outcome_table),
+# supervisor then says 126; and probe_options skips each of two options, with
+# the reason, when the engine is not there), table (the Python side of
+# outcome_table),
 # caller (bounded.run with a long timeout, for the shell to signal this
 # process; its finally block prints "finally ran", so the line tells a
 # caller's signal that unwinds through it, as run() makes a TERM or HUP
@@ -1156,7 +1157,8 @@ pyjudge() {
 }
 
 # pymutant <name> <expected case> <old> <new> [only | <cases> [<file>]]: a
-# copy of the helper, or of <file> under scripts/, with one change; the probe must fail <expected case> on it.
+# copy of the helper, or of <file> under scripts/, with one change; the probe
+# must fail <expected case> on it.
 # With "only", every case runs and <expected case> must be the one it fails;
 # with <cases>, only those run (a mutant that hangs costs each case 60 s).
 pymutant() {
