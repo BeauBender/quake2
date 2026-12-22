@@ -26,7 +26,8 @@
  *
  * - SCR_UpdateScreen and SCR_DrawCinematic over this renderer, started by
  *   RE_Init, with its context made by GLimp_InitGraphics (FIX466): the
- *   border, the first frame and a cinematic's palette after a rebuild.
+ *   border, the first frame and a cinematic's palette after a rebuild, and
+ *   the border and that palette when the brightness changes (FIX476).
  *
  * No window, no SDL library and no game data: what these functions do not
  * call is left out of the test binary by the linker (TEST_LDFLAGS).
@@ -553,7 +554,7 @@ static Uint32 sdl_pixels[W * H];        /* what the texture is written through *
 static int sdl_rows;                    /* the rows given out by SDL_LockTexture */
 
 bool SDL_LockTexture(SDL_Texture *t, const SDL_Rect *r, void **pixels, int *pitch)
-{ *pixels = sdl_pixels; *pitch = W * 4; sdl_rows += r ? r->h : H; return true; }
+{ *pixels = sdl_pixels + (r ? r->y * W : 0); *pitch = W * 4; sdl_rows += r ? r->h : H; return true; }
 void SDL_UnlockTexture(SDL_Texture *t) { }
 SDL_Texture *SDL_CreateTexture(SDL_Renderer *r, SDL_PixelFormat f, SDL_TextureAccess a, int w, int h) { return THING(SDL_Texture); }
 void SDL_DestroyTexture(SDL_Texture *t) { }
@@ -570,7 +571,8 @@ SDL_PropertiesID SDL_CreateProperties(void) { return 1; }
 void SDL_DestroyProperties(SDL_PropertiesID p) { }
 bool SDL_SetNumberProperty(SDL_PropertiesID p, const char *name, Sint64 v) { return true; }
 bool SDL_SetStringProperty(SDL_PropertiesID p, const char *name, const char *v) { return true; }
-bool SDL_SetHint(const char *name, const char *v) { return true; }
+bool SDL_SetHint(const char *name, const char *v)
+{ T_CHECK(strcmp(name, SDL_HINT_AUDIO_DRIVER) != 0); return true; }     /* sdl.c's needs the override priority */
 SDL_Window *SDL_CreateWindowWithProperties(SDL_PropertiesID p) { return THING(SDL_Window); }
 void SDL_DestroyWindow(SDL_Window *w) { }
 SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *w) { return 0; }
@@ -631,27 +633,51 @@ GetPCXPalette(byte **map, unsigned *palette)
 	}
 }
 
-/* The border's pixels that are not the tile's, as each frame ends, and the
-   palette the frame is shown with. */
-static int untiled;
-static unsigned char shown[1024];
+/* Of the pixels each frame shows: how many are not the frame's own in the
+   palette and the brightness of now, and how many around the view are not
+   the tile's. */
+static int off, untiled;
+
+#define CIN_GREY 77                     /* every colour of the cinematic's palette */
 
 static void
 end_frame(void)
 {
+	static int colour = 100;
+	const pixel_t *frame = vid_buffer;
+	const float g = 2.1 - vid_gamma->value;
+	Uint32 want[256];
 	int i;
 
-	for (untiled = i = 0; i < W * H; i++)
+	for (i = 0; i < 256; i++)
+	{
+		const int grey = (cl.cinematictime > 0) ? CIN_GREY : i;
+		const int v = (255 * pow((grey + 0.5) / 255.5, g) + 0.5) * sw_overbrightbits->value;
+
+		want[i] = 0xff000000u | Q_min(v, 255) * 0x010101u;
+	}
+
+	/* a cinematic, or the view, in a new colour: the buffers take turns */
+	if (cl.cinematictime > 0)
+	{
+		RE_Draw_Fill(0, 0, W, H, colour++);
+	}
+	else
+	{
+		RE_Draw_Fill(scr_vrect.x, scr_vrect.y, scr_vrect.width, scr_vrect.height, colour++);
+	}
+
+	sdl_rows = 0;
+	RE_EndFrame();
+
+	for (off = untiled = i = 0; i < W * H; i++)
 	{
 		const int x = i % W - scr_vrect.x, y = i / W - scr_vrect.y;
 
+		off += sdl_pixels[i] != want[frame[i]];
 		untiled += (x < 0 || x >= scr_vrect.width || y < 0 || y >= scr_vrect.height) &&
-			vid_buffer[i] != tile_pixels[0];
+			sdl_pixels[i] != want[tile_pixels[0]];
 	}
-
-	memcpy(shown, sw_state.currentpalette, sizeof(shown));
-	VID_WholeDamageBuffer();        /* as with a view drawn: the buffers take turns */
-	RE_EndFrame();
 }
 
 static int tiled;                       /* calls of the tile drawing */
@@ -775,25 +801,68 @@ first_frame(void *arg)
 	}
 }
 
-/* A 256-colour cinematic plays while r_vsync changes. */
+/* The brightness changes in a game with a border around the view. */
 static void
-cinematic_palette(void *arg)
+brighter_view(void *partial)
 {
-	unsigned char before[1024];
+	int i;
 
-	(void)arg;
+	Cvar_Set("sw_partialrefresh", partial);
 	start_client();
-	SCR_UpdateScreen();
-	memcpy(before, shown, sizeof(before));
+
+	for (i = 0; i < 24; i++)
+	{
+		if (i == 8)
+		{
+			Cvar_Set("vid_gamma", "1.3");
+		}
+		else if (i == 16)
+		{
+			Cvar_Set("sw_overbrightbits", "2");
+		}
+
+		tiled = 0;
+		SCR_UpdateScreen();
+		T_EQ_INT(untiled, 0);
+		T_EQ_INT(off, 0);
+		/* no border is drawn for it, and only its own frame goes over whole */
+		T_EQ_INT(tiled, (i < 3) ? 4 : 0);
+		T_EQ_INT(sdl_rows, (sw_partialrefresh->value && i % 8) ? scr_vrect.height : H);
+	}
+}
+
+/* A 256-colour cinematic plays through an r_vsync change, a start of the
+   renderer and both changes of the brightness; the game follows it. */
+static void
+cinematic_palette(void *partial)
+{
+	int i;
+
+	Cvar_Set("sw_partialrefresh", partial);
+	start_client();
 	cl.cinematictime = 1;
-	memset(cl.cinematicpalette, 77, sizeof(cl.cinematicpalette));
+	memset(cl.cinematicpalette, CIN_GREY, sizeof(cl.cinematicpalette));
+
+	for (i = 0; i < 10; i++)
+	{
+		switch (i)
+		{
+			case 2: Cvar_Set("r_vsync", "0"); break;
+			case 4: start_renderer(); break;
+			case 6: Cvar_Set("vid_gamma", "1.3"); break;
+			case 8: Cvar_Set("sw_overbrightbits", "2"); break;
+		}
+
+		SCR_UpdateScreen();
+		T_EQ_INT(r_vsync->modified, false);
+		T_EQ_INT(off, 0);
+	}
+
+	cl.cinematictime = 0;
 	SCR_UpdateScreen();
-	T_CHECK(memcmp(shown, before, sizeof(before)) != 0);
-	memcpy(before, shown, sizeof(before));
-	Cvar_Set("r_vsync", "0");
+	Cvar_Set("vid_gamma", "1");
 	SCR_UpdateScreen();
-	T_EQ_INT(r_vsync->modified, false);
-	T_CHECK(memcmp(shown, before, sizeof(before)) == 0);
+	T_EQ_INT(off, 0);
 }
 
 TEST(soft_border_is_drawn_after_a_rebuild)
@@ -810,9 +879,18 @@ TEST(soft_first_frame_fills_a_new_texture)
 	T_EQ_INT(t_expect_exit(first_frame, NULL, out, sizeof(out)), 0);
 }
 
-TEST(soft_cinematic_keeps_its_palette_after_a_rebuild)
+TEST(soft_border_stays_when_the_brightness_changes)
 {
 	char out[4096];
 
-	T_EQ_INT(t_expect_exit(cinematic_palette, NULL, out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(brighter_view, "0", out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(brighter_view, "1", out, sizeof(out)), 0);
+}
+
+TEST(soft_cinematic_keeps_its_palette)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(cinematic_palette, "0", out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(cinematic_palette, "1", out, sizeof(out)), 0);
 }
