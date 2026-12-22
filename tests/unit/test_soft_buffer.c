@@ -9,7 +9,7 @@
  * =======================================================================
  *
  * The software renderer's own functions over its own tables and frame
- * (FIX437, holding FIX62 and FIX63). The files of src/client/refresh/soft
+ * (FIX437, holding FIX62, FIX63 and FIX282). The files of src/client/refresh/soft
  * are included whole, so each test calls the function the game runs:
  *
  * - SWimp_CreateRender at 480x640 and 640x480, then the code that indexes
@@ -17,6 +17,8 @@
  *   R_EmitEdge, R_ScanEdges and D_WarpScreen. Every request it makes of
  *   malloc ends at a page that cannot be touched, so one element past a
  *   table ends the test, with or without a sanitizer.
+ * - SWimp_CreateRender a second time at the same size, then D_WarpScreen
+ *   over the new tables.
  * - RE_Draw_CharScaled at the edges of a small frame, against a plain
  *   drawing without a clip, with guard rows before and after the frame.
  *
@@ -124,13 +126,11 @@ wave(int i)
 	return AMP2 + sin(i * 3.14159 * 2 / CYCLE) * AMP2;
 }
 
+/* the buffers for an underwater view of w by h */
 static void
-underwater_frame(void *arg)
+underwater_view(int w, int h)
 {
-	const int w = ((const int *)arg)[0], h = ((const int *)arg)[1];
 	static cvar_t off, on = { .value = 1 };
-	static const int phases[] = { 0, CYCLE - 1 };
-	int u, v, i, bad = 0;
 
 	r_farsee = sw_surfcacheoverride = r_fullbright = sw_mipcap = &off;
 	sw_draworder = sw_clearcolor = &off;
@@ -148,31 +148,14 @@ underwater_frame(void *arg)
 	r_refdef.xOrigin = XCENTERING;
 	r_refdef.yOrigin = YCENTERING;
 	R_SetupFrame();
+}
 
-	/* R_EdgeDrawing's steps around two faces: the left half of every
-	   row, and the right half of the last row alone, so an edge enters
-	   and leaves at the first and at the last row */
-	R_BeginEdgeFrame();
-	edge_p = r_edges;
-	surface_p = &surfaces[2];
-	/* D_BackgroundSurf's depth: the flat drawing reads it and sets none */
-	surfaces[1].d_ziorigin = -0.9f;
-	surfaces[1].d_zistepu = surfaces[1].d_zistepv = 0;
-	face(-1, -1, xcenter, h);
-	face(xcenter, h - 1.25f, w, h);
-	R_ScanEdges(NULL, surface_p);
-
-	for (v = 0; v < h; v++)
-	{
-		for (u = 0; u < w; u++)
-		{
-			const int want = (u < w / 2) ? 1 : (v == h - 1) ? 2 : 0;
-
-			bad += r_warpbuffer[v * w + u] != want;
-		}
-	}
-
-	T_EQ_INT(bad, 0);
+/* a pattern in r_warpbuffer, warped into vid_buffer and compared */
+static void
+warped_picture(int w, int h)
+{
+	static const int phases[] = { 0, CYCLE - 1 };
+	int u, v, i, bad = 0;
 
 	for (i = 0; i < w * h; i++)
 	{
@@ -199,6 +182,55 @@ underwater_frame(void *arg)
 	}
 
 	T_EQ_INT(bad, 0);
+}
+
+static void
+underwater_frame(void *arg)
+{
+	const int w = ((const int *)arg)[0], h = ((const int *)arg)[1];
+	int u, v, bad = 0;
+
+	underwater_view(w, h);
+
+	/* R_EdgeDrawing's steps around two faces: the left half of every
+	   row, and the right half of the last row alone, so an edge enters
+	   and leaves at the first and at the last row */
+	R_BeginEdgeFrame();
+	edge_p = r_edges;
+	surface_p = &surfaces[2];
+	/* D_BackgroundSurf's depth: the flat drawing reads it and sets none */
+	surfaces[1].d_ziorigin = -0.9f;
+	surfaces[1].d_zistepu = surfaces[1].d_zistepv = 0;
+	face(-1, -1, xcenter, h);
+	face(xcenter, h - 1.25f, w, h);
+	R_ScanEdges(NULL, surface_p);
+
+	for (v = 0; v < h; v++)
+	{
+		for (u = 0; u < w; u++)
+		{
+			const int want = (u < w / 2) ? 1 : (v == h - 1) ? 2 : 0;
+
+			bad += r_warpbuffer[v * w + u] != want;
+		}
+	}
+
+	T_EQ_INT(bad, 0);
+
+	warped_picture(w, h);
+}
+
+/* A context rebuild at the size last warped (FIX282). fence_malloc gives
+   every table of the second set new pages, filled with 0x7f, so none is
+   right unless D_WarpScreen fills it again. */
+static void
+rebuilt_view(void *arg)
+{
+	(void)arg;
+	underwater_view(640, 480);
+	warped_picture(640, 480);
+	SWimp_CreateRender(640, 480);
+	warped_picture(640, 480);
 }
 
 TEST(soft_tables_hold_every_row_and_column)
@@ -406,4 +438,11 @@ TEST(soft_char_stays_in_the_frame)
 #ifndef T_UBSAN
 	T_EQ_INT(t_expect_exit(char_wide, NULL, out, sizeof(out)), 0);
 #endif
+}
+
+TEST(soft_warp_tables_are_filled_after_a_rebuild)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(rebuilt_view, NULL, out, sizeof(out)), 0);
 }
