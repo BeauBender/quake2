@@ -1488,7 +1488,8 @@ TEST(sv_load_keeps_its_map_command)
 	t273_run(t434_nested_child, NULL, out, sizeof(out));
 	T273_HAS("t434 mapcmd wanted.pcx");
 
-	/* this directory is beside the binary and outlives the run */
+	/* the mod's directory lasts for the whole run, and a later change to
+	   t434mod would run this file */
 	T_EQ_INT(unlink(path), 0);
 }
 
