@@ -706,6 +706,7 @@ start_client(void)
 static void
 border_view(void *arg)
 {
+	static const char *const others[] = { "gl1", "gl3", "metal" };
 	int i;
 
 	(void)arg;
@@ -727,6 +728,16 @@ border_view(void *arg)
 		T_EQ_INT(untiled, 0);
 		/* the frame of a new context and the two after it, no other */
 		T_EQ_INT(tiled, (i % 8 < 3) ? 4 : 0);
+	}
+
+	/* under another renderer's name every frame has the whole border */
+	for (i = 0; i < 9; i++)
+	{
+		Cvar_Set(vid_renderer->name, others[i / 3]);
+		tiled = 0;
+		SCR_UpdateScreen();
+		T_EQ_INT(untiled, 0);
+		T_EQ_INT(tiled, 4);
 	}
 }
 
