@@ -37,6 +37,7 @@
 
 #include "../../common/header/common.h"
 #include "header/ref.h"
+#include "../header/screen.h"
 
 #include <SDL3/SDL.h>
 
@@ -1269,6 +1270,8 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 
 	/* No cursor */
 	SDL_ShowCursor();
+
+	SCR_ContextRebuilt();
 
 	initSuccessful = true;
 

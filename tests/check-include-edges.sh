@@ -106,6 +106,7 @@ root=${1:-.}
 #allow src/client/sound/sound.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/sound/wave.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/vid/glimp_sdl3.c | src/client/refresh/metal/common/rm_safe_window.h | the one reader of SDL's safe area with the corner insets, shared with the Metal renderer so that all its readers agree
+#allow src/client/vid/glimp_sdl3.c | src/client/header/screen.h | GLimp_InitGraphics tells the screen code that the renderer has a new context (FIX466)
 #allow src/client/vid/vid.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/vid/vid.c | src/client/header/keyboard.h | the key names and numbers, shared by the input and video layers
 # The calls of a menu-only M_* function from a cl_*.c: #call <file> | <symbol> | <reason>

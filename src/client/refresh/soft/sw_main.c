@@ -1515,8 +1515,6 @@ static rserr_t	SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen
 static void
 RE_BeginFrame(float camera_separation)
 {
-	/* pallete without changes */
-	palette_changed = false;
 	/* run without speed optimization */
 	fastmoving = false;
 	/* texture could redraw */
@@ -2442,6 +2440,9 @@ RE_FlushFrame(int vmin, int vmax)
 		RE_CopyFrame(pixels, pitch / sizeof(Uint32), &rect);
 
 		SDL_UnlockTexture(texture);
+
+		/* only now: a new context sets it before the first RE_BeginFrame */
+		palette_changed = false;
 	}
 
 	SDL_RenderTexture(renderer, texture, NULL, NULL);
