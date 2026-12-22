@@ -14,7 +14,7 @@ After the client stopped acting on `dlserver=` (TASK3), the server still registe
 ## Effect on players and server owners
 
 - Other clients that still download over HTTP no longer get the server's address from this server.
-- The engine never wrote the cvar to `config.cfg` (it had no archive flag).
+- The engine never wrote the cvar to `config.cfg` by itself (it had no archive flag). It did, and still does, when the player asks for it: `set sv_downloadserver <address> a`.
 - A `set sv_downloadserver ...` line, in a config or as `+set` on the command line, makes an ordinary cvar that nothing reads.
 - The name without `set` is no longer a cvar once the server has started: `+sv_downloadserver ...`, a later config or rcon gets the answer for an unknown command (the client prints it or forwards it to a server; `q2ded` says nothing). Startup configs run before the server registered it, so nothing changes there.
 

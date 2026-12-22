@@ -1031,6 +1031,8 @@ fix8_connect_reply(t_text_t *pin)
 	ge = saved_ge;
 	svs.clients = saved_clients;
 	sv_client = saved_sv_client;
+	Cvar_FullSet("maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH);
+	Cvar_Set("sv_downloadserver", "");
 }
 
 TEST(sv_connect_reply_has_no_dlserver)
