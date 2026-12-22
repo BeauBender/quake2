@@ -2,7 +2,7 @@
 
 Card #1317. Slice A is AR-11 of [the architecture review of 2026-12-15](../reviews/2026-12-15-window-0b0b6d03.md):
 `scripts/ios-device.sh` restated `scripts/ios-sim.sh`'s rule for which game data goes onto a device or simulator,
-and two copies drift.
+and two copies drift. Slice B, below, is AR-13 and AR-14, both of `upscale_textures`.
 
 ## Slice A
 
@@ -66,3 +66,64 @@ code, in a scratch copy) and green after:
   `<data>/baseq2/..`). Red, ios-sim `run-data-newline`: `FAIL run-data-newline: the smoke failed (1)`, after
   `cp: <container>/Documents/baseq2/..: File exists` and `ios-sim: cannot copy .. into <container>/Documents/baseq2`
   (macOS `cp` refused to copy the data folder over `Documents`, so the run failed instead).
+
+## Slice B: the quit word and the temporary file of upscale_textures
+
+### AR-13: a start refused because a run is under way does not quit
+
+`CL_UpscaleTextures_f` queued `quit` on every refusal, so `upscale_textures ... quit` during a run ended that run and
+the game. `CL_UpscaleStart` now returns -1 for "a run is under way" and 0 for each other refusal, and only 0 queues
+`quit`. The others are a server or a demo (one begun during a run too: the next step ends that run), a git work tree,
+no palette, and `vt` without its model.
+
+What a repeated line does now:
+
+- **A script's or the player's.** Refused with "a run is under way (N of M)" each time; nothing is queued and the
+  run is not touched, its `quit` included. A run started with `quit` quits once, at its own end; one started without
+  it leaves the game open, whatever the later lines asked. So a script that starts a run without `quit` and then
+  repeats the line with `quit` no longer ends the game: `quit` belongs on the line that starts the run.
+- **A server's or a demo's.** Refused by `Cmd_ExecuteString` before the command reads it, as before
+  (`upscale_cmd_server_line_refused`).
+
+`upscale_cmd_refused_under_way_goes_on` replaces `upscale_cmd_refused_under_way_quits`, which held the old behaviour.
+Red on the old code, once for each of its two runs: `cmd_text.cursize == quits ? 5 : 0: got 5, want 0`,
+`yq2test: 34 tests, 1 failed` (`TEST_ARGS=upscale_cmd`). `upscale_cmd_each_other_refusal_quits` is new and was green
+before too; with `upscale_cmd_refused_quits` (no palette) it reaches each other refusal a macOS build has. Five
+mutants, each killed by one of those two tests: each of the four other refusals returning -1, and the call site
+asking `CL_UpscaleRunning()` in place of the -1.
+
+### AR-14: no error leaves between the open and the rename
+
+The file is opened, written and renamed in one function, `CL_UpscaleWriteFile` (`src/client/cl_upscale.c`). Its calls:
+
+| Line | Call | How it can leave |
+| --- | --- | --- |
+| 1215 | `CL_UpscaleTempPath` (`snprintf`), `getpid` | before the open: returns 0, no file |
+| 1221 | `open` with `O_CREAT`, `O_EXCL` | on failure returns 0: this call made no file |
+| 1230 | `write`, in a loop | `EINTR` goes on; another error or 0 bytes breaks to 1246 |
+| 1246 | `fsync` | a failure clears `ok` |
+| 1248 | `close` | always reached; a failure clears `ok` |
+| 1253 | `rename` | a failure clears `ok` |
+| 1260 | `unlink(tmp)` when `ok` is 0 | then the one `return`, at 1263 |
+
+All are system or C library calls; none is the engine's, so none reaches `Com_Error`. The relocations of the compiled
+function name the same calls and nothing else but `__error` (`errno`) and the compiler's stack checks. Once the file is
+open, the one `return` is at 1263. A file's other steps (`CL_UpscaleWriteOut`: the entry, the directory, the git check,
+loading and scaling at 1313) have returned before `steps->write` (1321) opens the file, and its message (1324) comes
+after, so a `Com_Error` in any of them, which ends the run with `UPSCALE_END_ERROR`, finds no temporary file.
+
+The stops of the game:
+
+- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`, `cl_main.c:1059`) run on the same thread as
+  `CL_UpscaleTick` (`cl_main.c:1070`), at another point of the frame, never inside a write.
+- `SIGINT` and `SIGTERM` only set `quitnextframe` (`signalhandler.c:122`), which the next frame reads.
+- A crash, a kill or a power cut in the middle of a write leaves `<path>.<process id>.tmp`. So does an `unlink` that
+  fails: its answer is not read.
+
+The next run does not remove a left-over. It is no source (those end in `.wal` or `.pcx`), and the next run writes the
+texture under its own process id. Only a process that gets the same id again finds the name taken: `O_EXCL` refuses it
+and that texture is counted as failed (`upscale_write_file_never_through_a_link` holds that the file stays). Removing
+it would delete a file the run did not make, so nothing is changed.
+
+For the card: AR-14's second half is dropped, because no `Com_Error` can leave between the open of the temporary file
+and its rename, so an error end has no `.tmp` file to remove.
