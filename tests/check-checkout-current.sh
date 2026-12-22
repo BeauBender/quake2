@@ -551,8 +551,8 @@ changed wrap '.hooks |= {x: .}' "the hooks in"
 changed event '.hooks.x = [{hooks: [{type: "http", url: "x"}]}]' "the hooks in"
 changed gone 'del(first(.hooks[][].hooks[]))' "the hooks in"
 changed type 'first(.hooks[][].hooks[]).type += "x"' "the hooks in"
-jq 'first(.hooks[][].hooks) += [{x: 1}]' "$settings" > "${tmp:?}/more.json"
-at_anchor "${tmp:?}/more.json" '"type": "command", "command" : "x",' "${tmp:?}/blank.json" '            "x": 1'
+jq 'first(.hooks[][].hooks) += [{selftest: 1}]' "$settings" > "${tmp:?}/more.json"
+at_anchor "${tmp:?}/more.json" '"type": "command", "command" : "x",' "${tmp:?}/blank.json" '            "selftest": 1'
 refused blank "the hooks in"
 # A top level or a permissions that is no object, and Python's own message
 # for a syntax error, with the line and the column.
