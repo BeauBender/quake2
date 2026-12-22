@@ -48,6 +48,7 @@ typedef struct cmdalias_s
 	char name[MAX_ALIAS_NAME];
 	char *value;
 	byte source; /* a server line wrote value (FIX156): its CBUF_*, or CBUF_PLAYER */
+	qboolean sent; /* value is a server's own words (FIX456) */
 } cmdalias_t;
 
 char retval[256];
@@ -83,6 +84,11 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * player's text in every place that asks (FIX156), but for the player's
  * secrets, which Cmd_SecretRefused keeps out of it. What a held line
  * queues is held too. The highest number counts for a line of several.
+ * CBUF_FILE is a server's text in every place that asks, but not its own
+ * words: a line of the player's, out of a file, an alias, a cvar or the
+ * console, that a server's line made run (Cbuf_SourceWith, FIX456). Its words
+ * do not go to a server, and no more do those of a held line
+ * (Cmd_SendRefused).
  * Cbuf_DropServerText discards the server's bytes when the connection
  * they came from ends, so a command the server queued behind a
  * "disconnect" cannot run while the client is disconnected. The
@@ -92,10 +98,18 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
 #define CBUF_HELD 1
 #define CBUF_GAME 2
 #define CBUF_SERVER 3
+#define CBUF_FILE 4
 
 static byte cmd_text_src[sizeof(cmd_text_buf)];
 static byte defer_text_src[sizeof(defer_text_buf)];
 static byte cbuf_source = CBUF_PLAYER;
+
+/* The line that runs is a server's own words, whatever value it expanded:
+   so is the alias that it defines (FIX456). */
+static qboolean cmd_line_sent;
+
+/* Cmd_SendRefused has said its line for the text that a server made run */
+static qboolean cmd_unsent_told;
 
 /* How many Cmd_ExecuteString calls are running: a cvar write outside
    any of them is the engine's own, and keeps whose value it was
@@ -210,6 +224,7 @@ Cbuf_AddConfigText(const char *text)
 	saved = cbuf_source;
 	cbuf_source = (saved != CBUF_PLAYER || Cvar_ServerWrote("game")) ?
 		CBUF_HELD : CBUF_PLAYER;
+	cmd_unsent_told = false;
 	Cbuf_AddText(text);
 	cbuf_source = saved;
 }
@@ -316,8 +331,43 @@ Cmd_ExecutingLine(void)
 int
 Cbuf_ExecutingServerText(void)
 {
-	return (cbuf_source == CBUF_SERVER) ? TEXT_SERVER :
+	return (cbuf_source >= CBUF_SERVER) ? TEXT_SERVER :
 		(cbuf_source == CBUF_GAME) ? TEXT_GAME : TEXT_PLAYER;
+}
+
+/*
+ * True while a line of the player's runs because of a server: out of a config
+ * file that runs again (CBUF_HELD), or named by a server's line (CBUF_FILE).
+ */
+qboolean
+Cbuf_ExecutingLineForServer(void)
+{
+	return cbuf_source == CBUF_HELD || cbuf_source == CBUF_FILE;
+}
+
+/*
+ * The CBUF_* of text that the running line names, or with a $ value takes in:
+ * the higher of the line's own and of owner's, the text's. Where a server made
+ * the line run and the text is not all a server's own words (sent), it is
+ * CBUF_FILE (FIX456).
+ */
+static byte
+Cbuf_SourceWith(byte owner, qboolean sent)
+{
+	const byte source = Q_max(cbuf_source, owner);
+
+	if (sent || source < CBUF_GAME ||
+		(cbuf_source != CBUF_HELD && cbuf_source != CBUF_SERVER))
+	{
+		return source;
+	}
+
+	if (cbuf_source == CBUF_SERVER)
+	{
+		cmd_unsent_told = false;
+	}
+
+	return CBUF_FILE;
 }
 
 /* The CBUF_* of a cvar's value: whose line it makes, by $ or vstr. */
@@ -436,6 +486,7 @@ Cbuf_Execute(void)
 	char line[1024];
 	int quotes;
 	byte saved, linesrc;
+	qboolean mixed;
 
 	if(cmd_wait > 0)
 	{
@@ -495,6 +546,7 @@ Cbuf_Execute(void)
 		   lines take the current source, which made the player's own
 		   config files the server's there. */
 		linesrc = CBUF_PLAYER;
+		mixed = false;
 
 		for (j = 0; j < i; j++)
 		{
@@ -502,6 +554,15 @@ Cbuf_Execute(void)
 			{
 				linesrc = cmd_text_src[j];
 			}
+
+			mixed |= (cmd_text_src[j] != cmd_text_src[0]);
+		}
+
+		if (mixed && linesrc == CBUF_SERVER)
+		{
+			/* the player's words behind a server's (FIX456) */
+			linesrc = CBUF_FILE;
+			cmd_unsent_told = false;
 		}
 
 		/* delete the text from the command buffer and move remaining
@@ -651,6 +712,7 @@ Cmd_Exec_f(void)
 {
 	char *f;
 	int len;
+	byte saved;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -671,7 +733,10 @@ Cmd_Exec_f(void)
 	f[len] = '\n'; // make sure last line has a newline
 	f[len+1] = '\0';
 
+	saved = cbuf_source;
+	cbuf_source = Cbuf_SourceWith(CBUF_PLAYER, false);
 	Cbuf_InsertText(f);
+	cbuf_source = saved;
 
 	FS_FreeFile(f);
 }
@@ -715,6 +780,31 @@ Cmd_SecretRefused(void)
 }
 
 /*
+ * True, with a line, if the words of the line that runs do not go into a
+ * message to a server: they are the player's, and a server made the line run
+ * (FIX456). Whatever sends words of its line asks this. what is the command
+ * that was not sent. The line is printed once for a file, and once for the
+ * config files that run again.
+ */
+qboolean
+Cmd_SendRefused(const char *what)
+{
+	if (!Cbuf_ExecutingLineForServer())
+	{
+		return false;
+	}
+
+	if (!cmd_unsent_told)
+	{
+		cmd_unsent_told = true;
+		Com_Printf("\"%s\" was not sent to the server: the line is yours, and a server made it run. Others with it are not named.\n",
+				what);
+	}
+
+	return true;
+}
+
+/*
  * Inserts the current value of a variable as command text
  *
  * A value a server line wrote is the server's (FIX158): it is queued
@@ -726,7 +816,7 @@ static void
 Cmd_Vstr_f(void)
 {
 	const char	*v;
-	byte saved;
+	byte saved, owner;
 
 	if (Cmd_Argc() != 2) {
 		Com_Printf("vstr <variablename> : execute a variable command\n");
@@ -741,7 +831,8 @@ Cmd_Vstr_f(void)
 	v = Cvar_VariableString(Cmd_Argv(1));
 
 	saved = cbuf_source;
-	cbuf_source = Q_max(saved, Cbuf_ValueSource(Cmd_Argv(1)));
+	owner = Cbuf_ValueSource(Cmd_Argv(1));
+	cbuf_source = Cbuf_SourceWith(owner, owner == CBUF_SERVER);
 	Cbuf_InsertText(va("%s\n", v));
 	cbuf_source = saved;
 }
@@ -775,6 +866,8 @@ Cmd_Echo_f(void)
  * was, so a server that runs the player's own configuration again does
  * not take over the player's aliases. But the game that runs here makes
  * another server's alias its own so (FIX455).
+ * The body is a server's own words if its line wrote it, or one that wrote
+ * the very same (FIX456).
  */
 static void
 Cmd_Alias_f(void)
@@ -784,6 +877,7 @@ Cmd_Alias_f(void)
 	int i, c;
 	char *s;
 	byte source;
+	qboolean sent;
 
 	if (Cmd_Argc() == 1)
 	{
@@ -841,13 +935,15 @@ Cmd_Alias_f(void)
 
 	/* the player's text makes it the player's; the server's makes it
 	   the server's unless the body is the one already there */
-	source = Cbuf_ExecutingServerText() ? cbuf_source : CBUF_PLAYER;
+	source = Cbuf_ExecutingServerText() ? Q_min(cbuf_source, CBUF_SERVER) : CBUF_PLAYER;
+	sent = cmd_line_sent;
 
 	if (a->value)
 	{
-		if (source && !strcmp(a->value, cmd))
+		if (!strcmp(a->value, cmd))
 		{
 			source = Q_min(source, a->source);
+			sent |= a->sent;
 		}
 
 		Z_Free(a->value);
@@ -855,6 +951,7 @@ Cmd_Alias_f(void)
 
 	a->value = CopyString(cmd);
 	a->source = source;
+	a->sent = sent;
 }
 
 int
@@ -1667,8 +1764,10 @@ Cmd_ExecuteLine(char *text)
 
 	/* a line that expanded a value a server line wrote is the
 	   server's for its run, and so is what it queues and writes
-	   (FIX158). Cmd_ExecuteString restores the source after it. */
-	cbuf_source = Q_max(cbuf_source, cmd_macro_source);
+	   (FIX158). Cmd_ExecuteString restores the source after it. A
+	   server's own line may take the value of any setting. */
+	cmd_line_sent = (cbuf_source == CBUF_SERVER);
+	cbuf_source = Cbuf_SourceWith(cmd_macro_source, cmd_line_sent);
 
 	/* execute the command line */
 	if (!Cmd_Argc())
@@ -1737,7 +1836,7 @@ Cmd_ExecuteLine(char *text)
 			   server line that names it still queues server text
 			   (FIX156). The text behind it keeps its own source. */
 			saved = cbuf_source;
-			cbuf_source = Q_max(saved, a->source);
+			cbuf_source = Cbuf_SourceWith(a->source, a->sent);
 			Cbuf_InsertText(a->value);
 			cbuf_source = saved;
 			return;

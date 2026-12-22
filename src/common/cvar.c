@@ -630,6 +630,7 @@ typedef struct cvar_serverdefault_s
 	struct cvar_serverdefault_s *next;
 	char *name;
 	char *value; /* the value that created the cvar */
+	qboolean sent; /* by a server's own line, not one of a file (FIX456) */
 } cvar_serverdefault_t;
 
 static cvar_serverdefault_t *cvar_serverdefaults;
@@ -741,6 +742,7 @@ Cvar_NoteCreated(const cvar_t *var)
 	d = Z_Malloc(sizeof(*d));
 	d->name = CopyString(var->name);
 	d->value = CopyString(var->default_string);
+	d->sent = !Cbuf_ExecutingLineForServer();
 	d->next = cvar_serverdefaults;
 	cvar_serverdefaults = d;
 }
@@ -1253,6 +1255,7 @@ Cvar_GetLatchedVars(void)
 qboolean
 Cvar_Command(void)
 {
+	const cvar_serverdefault_t *d;
 	cvar_t *v;
 
 	/* check variables */
@@ -1268,6 +1271,17 @@ Cvar_Command(void)
 	{
 		Com_Printf("\"%s\" is \"%s\"\n", v->name, v->string);
 		return true;
+	}
+
+	/* a line of the player's that a server made run does not become the
+	   value of a cvar that a server's line created: that server could read it
+	   with $. The line is an unknown command, as without that cvar
+	   (FIX456). */
+	d = Cvar_FindServerDefault(v->name);
+
+	if (d && d->sent && Cbuf_ExecutingLineForServer())
+	{
+		return false;
 	}
 
 	/* Another evil hack: The user has just changed 'game' trough

@@ -428,6 +428,11 @@ int Cbuf_ExecutingServerText(void);
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
 
+qboolean Cbuf_ExecutingLineForServer(void);
+
+/* true while a line of the player's, out of a file, an alias, a cvar or */
+/* the console, runs because a server's text had it run (FIX456). */
+
 void Cbuf_ResetSource(void);
 
 /* called by Com_Error before its teardown: the error ends the line, */
@@ -559,6 +564,12 @@ void Cmd_ExecuteServerString(char *text);
 /* The same for a line that counts as a server's */
 /* (Cbuf_ExecutingServerText), and so does what it queues: an rcon */
 /* command in a game the client program hosts (FIX435). */
+
+qboolean Cmd_SendRefused(const char *what);
+
+/* true, with a line in the console, if the words of the line that runs may */
+/* not go into a message (Cbuf_ExecutingLineForServer, FIX456): a command */
+/* that sends them asks it first. what is the command that is not sent. */
 
 void Cmd_ForwardToServer(void);
 

@@ -125,6 +125,11 @@ Cmd_ForwardToServer(void)
 		return;
 	}
 
+	if (Cmd_SendRefused(cmd))
+	{
+		return;
+	}
+
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 
 	SZ_Print(&cls.netchan.message, cmd);
@@ -146,7 +151,7 @@ CL_ForwardToServer_f(void)
 	}
 
 	/* don't forward the first argument */
-	if (Cmd_Argc() > 1)
+	if (Cmd_Argc() > 1 && !Cmd_SendRefused(Cmd_Argv(1)))
 	{
 		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 		SZ_Print(&cls.netchan.message, Cmd_Args());
@@ -477,6 +482,11 @@ CL_Packet_f(void)
 	if (Cmd_Argc() != 3)
 	{
 		Com_Printf("packet <destination> <contents>\n");
+		return;
+	}
+
+	if (Cmd_SendRefused(Cmd_Argv(0)))
+	{
 		return;
 	}
 
