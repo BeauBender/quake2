@@ -144,15 +144,28 @@ SamePicture(const picture_t *a, const picture_t *b)
 	return 1;
 }
 
+/* whether r_rt_denoiser 2 decides the scaler somewhere in the run: with an effect on, the player's or rt's first step's */
+static int
+ByDenoiser(const optinput_t *in)
+{
+	int on = ModeOf(in) != RM_PRES_STOCK || in->player_rt[0] || in->player_rt[1] || in->player_rt[2] || in->player_rt[3];
+
+	for (int i = 0; i < in->nrank; i++)
+	{
+		on |= (in->rank[i] == OPT_RT);
+	}
+	return on && rm_dn_run(in->denoiser, (unsigned)in->metalfx_modes) == RM_DN_METALFX;
+}
+
 /*
- * Stock with every effect off, under r_rt_denoiser 0 or 1: the search still turns r_rt_gunshadow off last, for a
- * weapon that no effect traces, and names r_metalfx 3 where the scaler below it runs (rm_fx_run). It did both before
- * FIX474, whose card keeps every other search as it was.
+ * Stock with every effect off: the search still turns r_rt_gunshadow off last, for a weapon that no effect traces
+ * (gun), and, where the denoiser decides nothing, names r_metalfx 3 where the scaler below it runs (rm_fx_run). It did
+ * both before FIX474, whose card keeps every other search as it was.
  */
 static int
 Known(const optinput_t *in, const picture_t *p, int gun)
 {
-	const int known = ModeOf(in) == RM_PRES_STOCK && in->rt_available && !p->effect && (gun || in->denoiser < 2);
+	const int known = ModeOf(in) == RM_PRES_STOCK && in->rt_available && !p->effect && (gun || !ByDenoiser(in));
 
 	knowns += known;
 	return known;
@@ -320,7 +333,7 @@ OneSearch(const optinput_t *in, int shape)
 		line = LineWith(&s, start);
 		if ((pri == OPT_UPSCALE || pri == OPT_DENOISE) && (in->metalfx_modes & bits) && ScalerFixed(in, sized, rt))
 		{
-			CHECK(strstr(line, BY_ANY), "%s has nothing to try and says \"%s\"", OptSearch_Word(pri), line);
+			CHECK(strstr(line, BY_ANY) || Known(in, &smallest, 0), "%s has nothing to try and says \"%s\"", OptSearch_Word(pri), line);
 		}
 		if (pri == OPT_RESOLUTION && (in->metalfx_modes & bits) && !sized && chosen && (in->metalfx_modes & 6))
 		{
@@ -349,7 +362,7 @@ OneSearch(const optinput_t *in, int shape)
 		/* a view that stays at full size is cheapest with no scaler, unless denoise holds r_metalfx from above */
 		CHECK(sized || players.v[OPT_CV_SCALE] < 1.0f || ScalerFixed(in, 0, rt) || place[OPT_UPSCALE] == OPT_NPRI ||
 			!(in->metalfx_modes & 6) || off ||
-			(in->denoiser < 2 && (in->metalfx_modes & 8) && place[OPT_DENOISE] < place[OPT_UPSCALE]),
+			(!ByDenoiser(in) && (in->metalfx_modes & 8) && place[OPT_DENOISE] < place[OPT_UPSCALE]),
 			"the view stays at full size and no trial runs without a scaler");
 	}
 
@@ -367,7 +380,7 @@ OneSearch(const optinput_t *in, int shape)
 		a = Render(in, &other);
 		other.val[OPT_CV_METALFX] = 3;
 		b = Render(in, &other);
-		decided = SamePicture(&a, &b);
+		decided = SamePicture(&a, &b) && !Known(in, &a, 0);
 		CHECK(!decided || !r->set[OPT_CV_METALFX], "the result writes r_metalfx %g, which the presentation decides",
 			(double)r->val[OPT_CV_METALFX]);
 		for (int i = 0; i < OptSearch_NumLines(&s); i++)
@@ -435,13 +448,14 @@ Grid(int presentation, float denoiser, float models, float effects)
 			(double)in.player_metalfx, (double)in.player_scale, k / 3072);
 		OneSearch(&in, k / 3072);
 
-		/* a device that traces no rays draws Stock: the same candidates as under Stock */
+		/* a device that traces no rays draws Stock (Retro excepted): the same candidates as under Stock */
+		in.rt_available = 0;
+		if (ModeOf(&in) == RM_PRES_STOCK)
 		{
 			static optsearch_t s;
 			static optcand_t a[MAXTRIALS], b[MAXTRIALS];
 			int na, nb;
 
-			in.rt_available = 0;
 			na = Play(&s, &in, k / 3072, a);
 			in.presentation = OPT_PRES_STOCK;
 			nb = Play(&s, &in, k / 3072, b);

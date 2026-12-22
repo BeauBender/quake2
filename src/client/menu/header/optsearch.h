@@ -118,6 +118,7 @@ typedef struct
 typedef struct
 {
 	optinput_t in;
+	float scale;              /* the view's scale where resolution has no step: the presentation's, else the player's */
 	int nsteps[OPT_NPRI];     /* 0: not tried */
 	float steps[OPT_NPRI][OPT_MAXSTEPS][OPT_NCV];   /* the values each position sets */
 	int stepset[OPT_NPRI][OPT_NCV];
