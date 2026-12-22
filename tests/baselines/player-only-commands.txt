@@ -39,11 +39,13 @@ reader src/client/input/keypreset.c KeyPreset_Plan 1
 reader src/client/input/keypreset.c KeyPreset_Undo 1
 reader src/client/keybind.c Key_PadDefaultsFill 1
 reader src/client/keybind.c Key_SetBinding 1
+reader src/client/menu/videomenu.c GfxLeave 1
 reader src/common/cmdparser.c Cmd_Alias_f 1
 reader src/common/cmdparser.c Cmd_ExecuteLine 1
 reader src/common/cvar.c Cvar_NoteCreated 1
 reader src/common/cvar.c Cvar_NoteWriter 1
 reader src/common/cvar.c Cvar_RefusedFromServer 1
+reader src/common/cvar.c Cvar_SetByPlayer 1
 
 # Open by design (FIX414): the writers the derivation finds today, none of
 # which this card changes. Each reason is what the handler does, not an

@@ -1009,15 +1009,16 @@ Cvar_PutBack(const char *var_name, const char *value, qboolean servers)
  * player's choice. Here the value becomes the player's, also when the
  * server had written the same one. The caller passes a value of its own
  * or the player's, never one a server may have written.
- * Inside a line it is only Cvar_Set: no key was pressed, and the line's
- * source, a server's say, owns what it writes. A write that was refused,
- * or that waits latched, leaves the old value in the cvar, and so its
- * mark too.
+ * So it does in a line of the player's, a key bound to menu_video say,
+ * which leaves the page (TASK368). Inside a server's line it is only
+ * Cvar_Set: no key was pressed, and the server owns what its line writes.
+ * A write that was refused, or that waits latched, leaves the old value in
+ * the cvar, and so its mark too.
  */
 void
 Cvar_SetByPlayer(const char *var_name, const char *value)
 {
-	if (Cmd_ExecutingLine())
+	if (Cbuf_ExecutingServerText())
 	{
 		Cvar_Set(var_name, value);
 	}

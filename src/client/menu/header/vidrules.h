@@ -717,6 +717,7 @@ int Optimize_Choose(int choice);
 #define VIDGFX_COUNT 3          /* the presets; VIDGFX_CUSTOM is the menu's fourth entry */
 #define VIDGFX_SAVED_CVAR "vid_preset_saved"
 #define VIDGFX_VALUELEN 16
+#define VIDGFX_ROWS 8           /* the table's */
 
 typedef struct
 {

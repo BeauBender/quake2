@@ -100,9 +100,17 @@ by a configuration file or by a server is not asked about.
 
 The first item of Video options, "graphics preset", sets several of the
 Metal renderer's settings together: Performance, Balanced or Quality.
-"apply" writes the chosen preset's values, and starts one `vid_restart`
-when a value marked "restart" below, or another item that waits for
-"apply", changed. The item reads Custom while any of the preset's values
+Stepping through the presets writes nothing. The one shown is written as
+you leave the page, after every other change on it, or as you open
+"renderer options...", "ray tracing..." or "preset actions..." from it. The
+renderer then restarts by itself, once, if a value marked "restart" below
+or another change on the page needs it, and the game goes on. If the
+renderer does not start with the preset, the values from before are back
+and a message says so. With another renderer, video mode or fullscreen
+chosen too, "apply" writes them all in one restart; it asks about those
+three alone, and "no, go back" keeps the preset. "reset to default", and a
+server that closes the page, drop a preset that is not written yet. The
+item reads Custom while any of the preset's values
 differs, and a preset is never chosen for you: until you choose one,
 nothing is written. Its values (two of them wait for timing on a real
 Mac, and may change):
@@ -125,7 +133,7 @@ Quality use the stock lighting (`r_presentation 0`), and the item says
 so; nothing is greyed for speed. Under another renderer the item is
 greyed with its reason.
 
-Before the first preset is applied, your own values of these settings
+Before the first preset is written, your own values of these settings
 are kept in `vid_preset_saved`. "preset actions..." holds "restore my
 settings", which writes them back (and a `vid_restart` if one is
 needed) and empties the save, so the next preset keeps your values

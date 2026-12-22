@@ -902,10 +902,11 @@ TEST(vidapply_restart_keeps_the_choices_for_apply)
 
 	gs_step("vertical sync", 1);
 	gs_menu->cursor = at;
-	gs_item(GS_ROPTS, true);
 	T_EQ_INT(gs_restarts, 0);
-	gs_step("min. light level", 1);
+	gs_item(GS_ROPTS, true);
+	gs_frame();
 	T_EQ_INT(gs_restarts, 1);
+	gs_step("min. light level", 1);
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
 	T_CHECK(gfx != VIDGFX_CUSTOM && s_gfx_list.curvalue == gfx);
@@ -1274,8 +1275,9 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	T_EQ_STR(gs_saved("r_presentation"), "0");
 	gs_line(true, "set vid_renderer soft\n");
 	gs_frame();
-	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
-	T_EQ_STR(gs_saved("r_presentation"), "0");
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");	/* the preset is put back too, and this is the server's again */
+	T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
+	gs_set(false, "r_presentation", "0");
 	gs_line(false, "set vid_renderer gl3\n");
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 
@@ -2434,20 +2436,23 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	T_EQ_STR(gs_saved("r_retexturing"), "0");
 	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
 
-	/* kept with "yes" under Software: what Metal does later is no longer the preset's */
-	gs_custom(1);
+	/* kept with a "yes" under another renderer: when that one does not start later, it is not the preset's doing */
+	gs_custom(0);
 	gs_choose(VIDGFX_BALANCED);
-	gs_fails = NULL;
-	gs_item("apply", true);
-	gs_frame();
+	for (int i = 0; i < 3; i++)
+	{
+		gs_step("renderer", -1);
+	}
+	gs_out(4);
 	gs_frame();
 	gs_item(GS_YES, true);
 	gs_frame();
+	T_EQ_STR(vid_loaded_renderer, "gl1");
 	gs_step("brightness", 1);
-	gs_fails = "soft";
+	gs_fails = "gl1";
 	gs_fails_with = "vid_renderer";
-	VID_Restart_f();
-	gs_frame();
+	gs_leave();
+	T_CHECK(strstr(gs_said, "brightness") && !strstr(gs_said, "graphics preset"));
 	gs_in_force(VIDGFX_BALANCED);
 	gs_custom_end();
 }

@@ -2134,7 +2134,7 @@ TEST(vidrules_gfx_no_ray_tracing_is_stock_with_the_reason)
 		if (p != VIDGFX_PERFORMANCE)
 		{
 			T_REQUIRE(r.text != NULL);
-			T_CHECK(strstr(r.text, "stock lighting") != NULL);
+			T_CHECK(strstr(r.text, "stock light") != NULL);
 			T_CHECK(strstr(r.text, "no ray tracing") != NULL);
 			T_CHECK(strstr(VidRules_GfxPreset(p, "metal", 1).text, "no ray tracing") == NULL);
 		}

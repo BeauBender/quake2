@@ -1675,6 +1675,27 @@ test_video_left(void)
 		M_ForceMenuOff();
 		CHECK(restarts == 1);
 
+		/* TASK368: a preset, written as the page is left, or as a page is opened from it */
+		for (int page = 0; page < 2; page++)
+		{
+			num_video_set = restarts = 0;
+			M_Menu_Main_f();
+			OpenVideoPage((const char *const[]){ NULL });
+			VID_MenuRestarted();
+			Slide("graphics preset", K_LEFTARROW);
+			CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+			if (page)
+			{
+				Slide("preset actions...", K_ENTER);
+				CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+			}
+			LeaveBy(way);
+			CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+			VID_MenuRestarted();
+			M_ForceMenuOff();
+			CHECK(restarts == 1);
+		}
+
 		if (failed != before)
 		{
 			printf("on: way out %d\n", way);
@@ -1712,6 +1733,10 @@ test_video_question(void)
 		Video_Open();	/* closes it */
 		Video_Open();
 		restarts = 0;
+		if (way & 1)
+		{
+			Slide("graphics preset", K_LEFTARROW);
+		}
 		Slide("video mode", K_RIGHTARROW);
 		CHECK(Cvar_VariableValue("r_mode") == 6);
 		Slide("apply", K_ENTER);
@@ -1731,6 +1756,7 @@ test_video_question(void)
 			*c &= 0x7f;	/* the box's letters are the other font's */
 		}
 		CHECK(strstr(drawn, "15 s") && strstr(drawn, "yes, keep it"));
+		CHECK((strstr(drawn, "The graphics preset stays.") != NULL) == (way & 1));
 		cls.realtime += 14999;
 		VID_MenuTick();
 		M_Draw();
@@ -1767,6 +1793,7 @@ test_video_question(void)
 		CHECK(M_GetActiveMenu() != ask && restarts == (yes ? 1 : 2));
 		M_ForceMenuOff();
 		CHECK(Cvar_VariableValue("r_mode") == (yes ? tried : 6));
+		CHECK(Cvar_VariableValue("r_md5") == !(way & 1));
 
 		if (failed != before)
 		{
@@ -1815,7 +1842,18 @@ test_video_question_no_room(void)
 	CHECK(!Menu_PopupActive(&m_popup));
 	M_Keydown(K_ESCAPE);
 	CHECK(M_GetActiveMenu() == &others[ARRLEN(others) - 1] && restarts == 2);
+
+	/* nor for a page opened from it, which then takes no key: the preset is in force all the same, with one restart */
+	Video_Open();
+	VID_MenuRestarted();
+	restarts = 0;
+	Slide("graphics preset", K_LEFTARROW);
+	Slide("preset actions...", K_ENTER);
+	CHECK(m_menudepth == MAX_MENU_DEPTH && !M_GetActiveMenu());
+	CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+	VID_MenuRestarted();
 	M_ForceMenuOff();
+	CHECK(restarts == 1);
 	video_real = false;
 	num_video_set = 0;
 }

@@ -1923,7 +1923,7 @@ VidRules_OptimizeCursor(const vidoptres_in_t *in)
  * player's). r_retexturing is "upscaled textures": it loads the PNGs
  * upscale_textures writes, where they are.
  */
-static const vidgfx_row_t gfx_rows[] = {
+static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
 	/* cvar               restart  Performance  Balanced  Quality */
 	{ "r_presentation",   1,     { "0",       "3",      "3" } },
 	{ "r_metalfx",        0,     { "2",       "2",      "2" } },
@@ -2021,9 +2021,9 @@ vidrule_t
 VidRules_GfxPreset(int p, const char *renderer, int available)
 {
 	static const char *notes[VIDGFX_COUNT] = {
-		"stock lighting, MetalFX temporal at 1/2",
-		"ray traced, MetalFX temporal at 1/2",
-		"ray traced, MetalFX 3/4, MD5 models",
+		"stock light, MetalFX at 1/2",
+		"ray traced, MetalFX at 1/2",
+		"ray traced, MetalFX 3/4, MD5",
 	};
 
 	if (p < -1 || p > VIDGFX_CUSTOM)
@@ -2036,7 +2036,7 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	}
 	if (p == -1)
 	{
-		return (vidrule_t){ 1, "sets several settings; applies at apply" };
+		return (vidrule_t){ 1, "sets several settings as you leave" };
 	}
 	if (p == VIDGFX_CUSTOM)
 	{
@@ -2044,7 +2044,7 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	}
 	if (p != VIDGFX_PERFORMANCE && !available)
 	{
-		return (vidrule_t){ 1, "stock lighting: no ray tracing here" };
+		return (vidrule_t){ 1, "no ray tracing: stock light" };
 	}
 	return (vidrule_t){ 1, notes[p] };
 }
