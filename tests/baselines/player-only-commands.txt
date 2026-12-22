@@ -56,8 +56,8 @@ reader src/common/cvar.c Cvar_RefusedFromServer 1
 
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.
-open condump writes the console text to <name>.txt below the game directory, and itself sends it nowhere; the name is checked by FS_SafeRelativeName [FIX456]
-open load writes save/current anew from a savegame of the player's, sets the latched cvars saved in it, such as skill, coop and maxclients, and starts it in place of the game and the connection [FIX455]
+open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName [FIX456]
+open load writes save/current anew from a savegame of the player's, sets the latched cvars saved in it, such as skill, coop and maxclients, and starts it in place of the game and the connection, open to the network with maxclients above 1 [FIX455]
 open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName
 open rt_preset writes (save) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab) [FIX455]
 open save writes a savegame of the game that runs here into save/current and the slot it names; refused when no game runs here [FIX455]
@@ -71,10 +71,10 @@ open stop ends the recording of record: writes its end marker and closes the fil
 open sv hands the line to the game module; the stock game's addip and removeip change its list of filtered addresses, and writeip writes listip.cfg
 
 # The connection and the game. A server can end its own connection in any case;
-# some of these go further: they start a level on the player's computer, replace
-# the autosave or end the program. Ending a connection writes config.cfg, closes
-# a recording and a download, stops the music, and sets game back to the
-# player's.
+# some of these go further: they start a level on the player's computer (open to
+# the network with maxclients above 1), replace the autosave or end the program.
+# Ending a connection writes config.cfg, closes a recording and a download, stops
+# the music, and sets game back to the player's.
 open changing shows the loading plaque, stops the sounds and the music, and waits for the next level, unless a download runs
 open connect ends the game and the connection, and connects to the address it names
 open demomap ends the game and the connection, and plays the demo or cinematic, shows the picture or starts the level it names
@@ -84,7 +84,7 @@ open killserver ends the game or demo of the server that runs here, with its con
 open map writes a new save/current in place of the old, and the same over the autosave, save0 (a dedicated server only empties save/current); ends the game and a connection to another server, and starts the level, demo, cinematic or picture it names [FIX455]
 open precache loads the level the server named, or first asks the server for the files that are missing, which are written as those of download
 open quit ends the program, on a dedicated server too; the client writes config.cfg and the console history
-open reconnect ends the connection and connects again to the same server, unless a download runs; stops the sounds
+open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a download runs
 
 # What is sent to a server.
 open cmd sends the rest of the line to the server the client is connected to
@@ -128,7 +128,11 @@ open status prints the level and the players
 
 # Command text and cvars. What a server's line queues or defines stays the
 # server's; a cvar with a cvar line above is refused. A line that names no
-# command, alias or cvar goes to the server the client is connected to.
+# command, alias or cvar goes to the server the client is connected to. A
+# setting that a server's line changed is left out of config.cfg, so the
+# player's saved value is lost. Changing game while no game or demo runs here,
+# as set, toggle and reset can, writes config.cfg, makes the new game's
+# directory, runs its configs, and starts the renderer and the sound again.
 open alias defines an alias, in place of one of that name, or prints them all
 open cmdlist prints the names of the commands
 open cvarlist prints the cvars
@@ -201,7 +205,7 @@ open sizedown lowers viewsize
 open sizeup raises viewsize
 open sky draws the sky it names
 open timerefresh draws the view 128 times all around, or 128000 times with an argument, and prints the time; the game stands still meanwhile
-open togglechat opens or closes the console over the game
+open togglechat opens or closes the console over the game; closing it lets the player's own paused game go on
 open toggleconsole opens or closes the console, which pauses the player's own game or lets it go on, with its music; closes the menu; ends a demo of the attract loop, or starts that loop when there is no connection
 open viewpos prints the position and angles of the view
 open gun_model draws another model as the weapon, to test it
@@ -209,11 +213,11 @@ open gun_next draws the next frame of the weapon, to test it, and prints its num
 open gun_prev draws the frame of the weapon before, to test it, and prints its number
 open ios_orientation asks iOS to turn the screen to an orientation
 open rt_ab flips the renderer between the player's settings and the B side, or makes the defaults the B side (stock); sets none of them
-open vid_restart starts the renderer again, the one vid_renderer names or else the first that loads; ends an upscale_textures run and stops the sounds
+open vid_restart starts the renderer again, the one vid_renderer names or else the next that loads, and ends the program if none does; ends an upscale_textures run and stops the sounds
 
 # Menus. Opening one chooses nothing in it; the player's keys do. It pauses the
 # player's own game and its music. The command of the menu that is on top closes
-# it.
+# it. Closing the address book or the player setup stores what its fields hold.
 open menu_addressbook opens the address book menu
 open menu_altbuttons opens the controller's second buttons menu
 open menu_buttons opens the controller buttons menu
