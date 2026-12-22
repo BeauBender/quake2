@@ -45,6 +45,7 @@
 #include <unistd.h>
 
 #include "../../src/client/refresh/files/models.c"
+#include "placedmap.h"
 
 /* Each renderer supplies this; the node loader never calls it. */
 struct image_s *
@@ -926,12 +927,6 @@ TEST(bspcheck_lump_past_file_end)
 	len = g_build();
 	C_REFUSED(len - 4, 0, "is not inside the");
 
-	/* a lump at an offset that is not 4-aligned */
-	c_default();
-	len = g_build();
-	((dheader_t *)gbuf)->lumps[LUMP_PLANES].fileofs += 2;
-	C_REFUSED(len, 0, "lump 1 (");
-
 	/* a header cut short */
 	C_REFUSED((int)sizeof(dheader_t) - 1, 0, "too short for a BSP header");
 }
@@ -1215,12 +1210,14 @@ TEST(bspcheck_lump_ranges)
 	c_header_lump(LUMP_ENTITIES, len - 4, 5);
 	C_REFUSED(len, 0, "lump 0 (");
 
-	/* a misaligned offset is refused even for an empty lump, or for 1 byte at 3 */
+	/* an offset need not be a multiple of 4 (FIX496), and one byte past the end is refused at any */
 	c_default();
 	len = g_build();
-	c_header_lump(LUMP_ENTITIES, 162, 0);
+	c_header_lump(LUMP_ENTITIES, len - 3, 3);
+	T_EQ_INT(c_check(len), 5);
+	c_header_lump(LUMP_ENTITIES, len - 3, 4);
 	C_REFUSED(len, 0, "lump 0 (");
-	c_header_lump(LUMP_ENTITIES, 3, 1);
+	c_header_lump(LUMP_ENTITIES, len + 1, 0);
 	C_REFUSED(len, 0, "lump 0 (");
 }
 
@@ -2281,4 +2278,133 @@ TEST(md2_skins_clamped_do_not_overlap)
 	T_CHECK(b_skin_calls == MAX_MD2SKINS);
 	Hunk_End();
 	Hunk_Free(model);
+}
+
+/*
+ * The lumps of a map may start anywhere in the file (FIX496): the
+ * collision model reads the same numbers from it, wherever they are.
+ */
+
+extern int numtexinfo;
+extern mapsurface_t map_surfaces[];
+
+/* what the collision model has of its map, a line a record, with portal 1 closed and open */
+static void
+p_world(char *text)
+{
+	static const vec3_t points[] = {{-10, 5, 5}, {10, 5, 5}, {10, -5, 5}, {10, -5, -5}, {40, -5, -5}};
+	vec3_t zero = {0, 0, 0}, half = {0.5f, 0.5f, 0.5f};
+	int i, k, count = CM_NumInlineModels();
+
+	text[0] = '\0';
+	pm_add(text, "%d models, %d clusters, %d texinfos\n", count, CM_NumClusters(), numtexinfo);
+	pm_add(text, "%s", CM_EntityString());
+
+	for (i = 1; i < count; i++)
+	{
+		const cmodel_t *m = CM_InlineModel(va("*%d", i));
+
+		pm_add(text, "model %d", m->headnode);
+		pm_floats(text, m->mins, 3);
+		pm_floats(text, m->maxs, 3);
+		pm_floats(text, m->origin, 3);
+		pm_add(text, "\n");
+	}
+
+	for (i = 0; i < numtexinfo; i++)
+	{
+		pm_add(text, "texinfo %s %s %d %d\n", map_surfaces[i].c.name, map_surfaces[i].rname,
+			map_surfaces[i].c.flags, map_surfaces[i].c.value);
+	}
+
+	for (i = 0; i < (int)ARRLEN(pm_leafs); i++)
+	{
+		pm_add(text, "leaf %d %d %d\n", CM_LeafContents(i), CM_LeafCluster(i), CM_LeafArea(i));
+	}
+
+	for (i = 0; i < CM_NumClusters(); i++)
+	{
+		pm_add(text, "sees %02x", CM_ClusterPVS(i)[0]);
+		pm_add(text, " hears %02x\n", CM_ClusterPHS(i)[0]);
+	}
+
+	for (i = 0; i < (int)ARRLEN(points); i++)
+	{
+		pm_add(text, "point %d %d %d\n", CM_PointLeafnum(points[i]), CM_PointContents(points[i], 0),
+			CM_PointContents(points[i], 2));
+
+		for (k = 0; k < (int)ARRLEN(points); k++)
+		{
+			int head = (i + k) % 2 * 2;
+			trace_t tr = CM_BoxTrace(points[i], points[k], k % 2 ? zero : half, half, head, MASK_ALL);
+
+			pm_add(text, "trace %d %d %d %s %d", tr.allsolid, tr.startsolid, tr.contents,
+				tr.surface ? tr.surface->name : "-", tr.plane.type);
+			pm_floats(text, &tr.fraction, 1);
+			pm_floats(text, tr.plane.normal, 3);
+			pm_floats(text, &tr.plane.dist, 1);
+			pm_add(text, "\n");
+		}
+	}
+
+	pm_add(text, "areas %d", CM_AreasConnected(1, 2));
+	CM_SetAreaPortalState(1, true);
+	pm_add(text, " %d %d\n", CM_AreasConnected(1, 2), CM_AreasConnected(0, 1));
+}
+
+TEST(cmplace_lumps_start_anywhere)
+{
+	static char want[PM_TEXT], got[PM_TEXT];
+	int step, len;
+
+	for (step = 0; step < PM_STEPS; step++)
+	{
+		byte *map = pm_map(step, &len);
+		unsigned checksum, filesum = LittleLong(Com_BlockChecksum(map, len));
+		char name[MAX_QPATH], rel[MAX_OSPATH];
+		const char *line;
+
+		Com_sprintf(name, sizeof(name), "maps/t_place%d.bsp", step);
+		Com_sprintf(rel, sizeof(rel), "data/baseq2/%s", name);
+		t_write_file(rel, map, len);
+		free(map);
+		T_REQUIRE(CM_LoadMap(name, false, &checksum) != NULL);
+		T_CHECK(checksum == filesum);	/* the sum of the file as it is */
+		p_world(step ? got : want);
+		line = step ? pm_differs(got, want) : NULL;
+
+		if (line)
+		{
+			t_fail(__FILE__, __LINE__, "step %d gives \"%s\"", step, line);
+			return;
+		}
+	}
+}
+
+/*
+ * What the loaders read in place has no address that is wrong for it: the
+ * compiler takes each as a record at any address. The sizes are the file's.
+ */
+TEST(bspcheck_records_have_no_alignment)
+{
+#define P_RECORD(TYPE, SIZE) \
+	do { \
+		T_EQ_INT(_Alignof(TYPE), 1); \
+		T_EQ_INT(sizeof(TYPE), (SIZE)); \
+	} while (0)
+
+	P_RECORD(dmodel_t, 48);
+	P_RECORD(dvertex_t, 12);
+	P_RECORD(dplane_t, 20);
+	P_RECORD(dnode_t, 28);
+	P_RECORD(texinfo_t, 76);
+	P_RECORD(dedge_t, 4);
+	P_RECORD(dface_t, 20);
+	P_RECORD(dleaf_t, 28);
+	P_RECORD(dbrushside_t, 4);
+	P_RECORD(dbrush_t, 12);
+	P_RECORD(dvis_t, 68);
+	P_RECORD(dareaportal_t, 8);
+	P_RECORD(darea_t, 8);
+#undef P_RECORD
 }

@@ -251,6 +251,11 @@ TEST(sw_model_forname_accepts_a_name_one_shorter_than_the_slot)
 	ri.FS_FreeFile = release;
 }
 
+TEST(sw_model_loads_a_map_whose_lumps_start_anywhere)
+{
+	fb_placed_cases();
+}
+
 TEST(sw_model_refuses_light_samples_outside_the_lump)
 {
 	fb_light_cases();

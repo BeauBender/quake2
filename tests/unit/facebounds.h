@@ -29,6 +29,9 @@
 #include <limits.h>
 #include <math.h>
 
+#define PM_WORLD
+#include "placedmap.h"
+
 enum { FB_FACES = 64, FB_SURFEDGES = 160, FB_LIGHT = 512, FB_KINDS = 4 };
 
 /* a kind of face */
@@ -244,6 +247,37 @@ fb_refused(int texflags, int numedges, int nstyles, int lightofs, int lightlen, 
 	const fb_kind_t kind = {texflags, numedges, nstyles, lightofs, -1};
 
 	fb_refused_kinds(&kind, 1, lightlen, why);
+}
+
+/*
+ * A map whose lumps start at any remainder of 4 loads, gives the world of
+ * the same map with every lump at a multiple of 4, and takes as much of the
+ * hunk for it (FIX496)
+ */
+static void
+fb_placed_cases(void)
+{
+	static char want[PM_TEXT], got[PM_TEXT];
+	int step, len;
+
+	for (step = 0; step < PM_STEPS; step++)
+	{
+		byte *map = pm_map(step, &len);
+		const char *line;
+
+		Mod_LoadBrushModel(&mod_known[0], map, len);
+		mod_known[0].extradatasize = Hunk_End();
+		free(map);
+		pm_world(step ? got : want, &mod_known[0]);
+		fb_free();
+		line = step ? pm_differs(got, want) : NULL;
+
+		if (line)
+		{
+			t_fail(__FILE__, __LINE__, "step %d gives \"%s\"", step, line);
+			return;
+		}
+	}
 }
 
 /*
