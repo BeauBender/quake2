@@ -467,6 +467,15 @@ SV_InitGame(void)
 
 	gamemode = SV_ChooseGamemode();
 
+	/* the clients are allocated for the value and the loops compare an
+	   index with it, so it is whole before either: 3.5 is 3, as the game
+	   module reads it, and what is below 1, nan too, is 1 (FIX434) */
+	if (maxclients->value != floorf(maxclients->value))
+	{
+		Cvar_FullSet("maxclients", (maxclients->value > 1) ?
+			va("%i", (int)maxclients->value) : "1", CVAR_SERVERINFO | CVAR_LATCH);
+	}
+
 	/* init clients */
 	if (gamemode == GAMEMODE_DM)
 	{

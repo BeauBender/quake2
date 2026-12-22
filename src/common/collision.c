@@ -271,13 +271,20 @@ CM_WritePortalState(FILE *f)
 
 /*
  * Reads the portal state from a savegame file
- * and recalculates the area connections
+ * and recalculates the area connections; false,
+ * without that, if the file ends too early
  */
-void
+qboolean
 CM_ReadPortalState(fileHandle_t f)
 {
-	FS_Read(portalopen, sizeof(portalopen), f);
+	if (FS_FRead(portalopen, sizeof(portalopen), 1, f) != sizeof(portalopen))
+	{
+		return false;
+	}
+
 	FloodAreaConnections();
+
+	return true;
 }
 
 /*

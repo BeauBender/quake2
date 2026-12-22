@@ -30,7 +30,7 @@
 
 #include "header/server.h"
 
-void CM_ReadPortalState(fileHandle_t f);
+qboolean CM_ReadPortalState(fileHandle_t f);
 
 /*
  * Delete save/<XXX>/
@@ -258,12 +258,17 @@ SV_WriteLevelFile(void)
 	Sys_SetWorkDir(workdir);
 }
 
-static void
+/* False if the file ends before the configstrings do. */
+static qboolean
 SV_ReadConfigStrings(fileHandle_t f)
 {
 	int i;
 
-	FS_Read(sv.configstrings, sizeof(sv.configstrings), f);
+	if (FS_FRead(sv.configstrings, sizeof(sv.configstrings), 1, f) !=
+		sizeof(sv.configstrings))
+	{
+		return false;
+	}
 
 	/* ensure the configstrings are null terminated */
 	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
@@ -274,6 +279,8 @@ SV_ReadConfigStrings(fileHandle_t f)
 			sv.configstrings[i][sizeof(sv.configstrings[i]) - 1] = '\0';
 		}
 	}
+
+	return true;
 }
 
 void
@@ -282,6 +289,7 @@ SV_ReadLevelFile(void)
 	char name[MAX_OSPATH];
 	char workdir[MAX_OSPATH];
 	fileHandle_t f;
+	qboolean isread;
 
 	Com_DPrintf("SV_ReadLevelFile()\n");
 
@@ -294,9 +302,14 @@ SV_ReadLevelFile(void)
 		return;
 	}
 
-	SV_ReadConfigStrings(f);
-	CM_ReadPortalState(f);
+	isread = SV_ReadConfigStrings(f) && CM_ReadPortalState(f);
 	FS_FCloseFile(f);
+
+	/* the level is half loaded: the game ends, not the engine (FIX434) */
+	if (!isread)
+	{
+		Com_Error(ERR_DROP, "Can't load the level: %s is damaged", name);
+	}
 
 	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
 	Sys_GetWorkDir(workdir, sizeof(workdir));
@@ -321,7 +334,7 @@ SV_WriteServerFile(qboolean autosave)
 	cvar_t *var;
 	char name[MAX_OSPATH], string[128];
 	char workdir[MAX_OSPATH];
-	char comment[32];
+	char comment[SAVE_COMMENT_CHARS];
 	time_t aclock;
 	struct tm *newtime;
 
@@ -417,20 +430,21 @@ SV_ReadServerField(FILE *f, char *field, size_t size)
 }
 
 /*
- * Reads a slot's server.ssv: mapcmd gets the map command, and with keep
- * the cvars are kept for SV_StartSavedGame. Without it nothing changes: a
- * damaged file is refused with a line and leaves everything as it was.
+ * Reads a slot's server.ssv, false if it is damaged: comment and mapcmd
+ * get the menus' line and the map command, and with keep the cvars are
+ * kept for SV_StartSavedGame. Without it nothing changes.
  */
 static qboolean
-SV_ReadServerFile(FILE *f, char *mapcmd, size_t size, qboolean keep)
+SV_ReadServerFile(FILE *f, char comment[SAVE_COMMENT_CHARS],
+		char mapcmd[MAX_SAVE_TOKEN_CHARS], qboolean keep)
 {
-	char comment[32], cvarname[LATCH_CVAR_SAVELENGTH], string[128];
+	char cvarname[LATCH_CVAR_SAVELENGTH], string[128];
 	qboolean ok;
 	int c;
 
 	rewind(f);
-	ok = SV_ReadServerField(f, comment, sizeof(comment)) &&
-		SV_ReadServerField(f, mapcmd, size);
+	ok = SV_ReadServerField(f, comment, SAVE_COMMENT_CHARS) &&
+		SV_ReadServerField(f, mapcmd, MAX_SAVE_TOKEN_CHARS);
 
 	/* read all CVAR_LATCH cvars
 	   these will be things like
@@ -448,12 +462,44 @@ SV_ReadServerFile(FILE *f, char *mapcmd, size_t size, qboolean keep)
 		}
 	}
 
-	if (!ok)
+	return ok;
+}
+
+static FILE *
+SV_OpenServerFile(const char *slot, char *name, size_t size)
+{
+	Com_sprintf(name, size, "%s/save/%s/server.ssv", FS_Gamedir(), slot);
+
+	return Q_fopen(name, "rb");
+}
+
+/*
+ * What `load <slot>` would find, so that a menu marks the save it would
+ * refuse. comment gets the slot's line: that of the save, or a mark.
+ */
+savestate_t
+SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS])
+{
+	char name[MAX_OSPATH], mapcmd[MAX_SAVE_TOKEN_CHARS];
+	FILE *f = SV_OpenServerFile(slot, name, sizeof(name));
+	qboolean isread;
+
+	if (!f)
 	{
-		Com_Printf("Can't load the savegame: its server.ssv is damaged.\n");
+		Q_strlcpy(comment, "<empty>", SAVE_COMMENT_CHARS);
+		return SAVE_EMPTY;
 	}
 
-	return ok;
+	isread = SV_ReadServerFile(f, comment, mapcmd, false);
+	fclose(f);
+
+	if (!isread)
+	{
+		Q_strlcpy(comment, "<damaged>", SAVE_COMMENT_CHARS);
+		return SAVE_DAMAGED;
+	}
+
+	return SAVE_GOOD;
 }
 
 static void
@@ -489,9 +535,10 @@ void
 SV_Loadgame_f(void)
 {
 	char name[MAX_OSPATH], mapcmd[MAX_SAVE_TOKEN_CHARS];
+	char comment[SAVE_COMMENT_CHARS];
 	FILE *f;
 	char *dir;
-	qboolean isautosave, isread;
+	qboolean isautosave, isread, iscopied;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -510,9 +557,7 @@ SV_Loadgame_f(void)
 	}
 
 	/* make sure the server.ssv file exists */
-	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv",
-				FS_Gamedir(), Cmd_Argv(1));
-	f = Q_fopen(name, "rb");
+	f = SV_OpenServerFile(Cmd_Argv(1), name, sizeof(name));
 
 	if (!f)
 	{
@@ -534,18 +579,29 @@ SV_Loadgame_f(void)
 
 	/* checked before the copy, which replaces save/current; what still
 	   waits for the running game goes only when that game does */
-	isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd), false) &&
-		SV_CopySaveGame(Cmd_Argv(1), "current");
+	isread = SV_ReadServerFile(f, comment, mapcmd, false);
+	iscopied = isread && SV_CopySaveGame(Cmd_Argv(1), "current");
 
-	if (isread)
+	if (iscopied)
 	{
 		Cvar_SavedDrop();
-		isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd), true);
+		isread = SV_ReadServerFile(f, comment, mapcmd, true);
+
+		if (!isread)
+		{
+			/* what it kept is not for the game that runs on */
+			Cvar_SavedDrop();
+		}
 	}
 
 	fclose(f);
 
 	if (!isread)
+	{
+		Com_Printf("Can't load the savegame: its server.ssv is damaged.\n");
+	}
+
+	if (!isread || !iscopied)
 	{
 		return;
 	}
