@@ -583,12 +583,14 @@ plat_blocked(edict_t *self, edict_t *other)
 
 	if (!(other->svflags & SVF_MONSTER) && (!other->client))
 	{
+		const unsigned was = G_TimesFreed(other);
+
 		/* give it a chance to go away on its own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,
 				vec3_origin, 100000, 1, 0, MOD_CRUSH);
 
 		/* if it's still there, nuke it */
-		if (other->inuse)
+		if (G_TimesFreed(other) == was)
 		{
 			/* Hack for entity without its origin near the model */
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
@@ -1078,6 +1080,8 @@ button_return(edict_t *self)
 void
 button_wait(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
@@ -1087,10 +1091,11 @@ button_wait(edict_t *self)
 	self->s.effects &= ~EF_ANIM01;
 	self->s.effects |= EF_ANIM23;
 
+	was = G_TimesFreed(self);
 	G_UseTargets(self, self->activator);
 
 	/* its targets can remove it */
-	if (!self->inuse)
+	if (G_TimesFreed(self) != was)
 	{
 		return;
 	}
@@ -1420,6 +1425,8 @@ door_go_down(edict_t *self)
 void
 door_go_up(edict_t *self, edict_t *activator)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
@@ -1464,8 +1471,14 @@ door_go_up(edict_t *self, edict_t *activator)
 		AngleMove_Calc(self, door_hit_top);
 	}
 
+	was = G_TimesFreed(self);
 	G_UseTargets(self, activator);
-	door_use_areaportals(self, true);
+
+	/* its targets can remove it */
+	if (G_TimesFreed(self) == was)
+	{
+		door_use_areaportals(self, true);
+	}
 }
 
 void
@@ -1667,12 +1680,14 @@ door_blocked(edict_t *self, edict_t *other)
 
 	if (!(other->svflags & SVF_MONSTER) && (!other->client))
 	{
+		const unsigned was = G_TimesFreed(other);
+
 		/* give it a chance to go away on it's own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,
 				vec3_origin, 100000, 1, 0, MOD_CRUSH);
 
 		/* if it's still there, nuke it */
-		if (other->inuse)
+		if (G_TimesFreed(other) == was)
 		{
 			/* Hack for entitiy without their origin near the model */
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
@@ -2188,12 +2203,14 @@ train_blocked(edict_t *self, edict_t *other)
 
 	if (!(other->svflags & SVF_MONSTER) && (!other->client))
 	{
+		const unsigned was = G_TimesFreed(other);
+
 		/* give it a chance to go away on it's own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,
 				vec3_origin, 100000, 1, 0, MOD_CRUSH);
 
 		/* if it's still there, nuke it */
-		if (other->inuse)
+		if (G_TimesFreed(other) == was)
 		{
 			/* Hack for entity without an origin near the model */
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
@@ -2222,29 +2239,35 @@ train_blocked(edict_t *self, edict_t *other)
 void
 train_wait(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
+
 	if (self->target_ent && self->target_ent->pathtarget)
 	{
 		char *savetarget;
 		edict_t *ent;
+		unsigned ent_was;
 
 		ent = self->target_ent;
+		ent_was = G_TimesFreed(ent);
 		savetarget = ent->target;
 		ent->target = ent->pathtarget;
 		G_UseTargets(ent, self->activator);
 
 		/* its targets can remove the corner */
-		if (ent->inuse)
+		if (G_TimesFreed(ent) == ent_was)
 		{
 			ent->target = savetarget;
 		}
 
 		/* make sure we didn't get killed by a killtarget */
-		if (!self->inuse)
+		if (G_TimesFreed(self) != was)
 		{
 			return;
 		}
@@ -2260,6 +2283,13 @@ train_wait(edict_t *self)
 		else if (self->spawnflags & TRAIN_TOGGLE)
 		{
 			train_next(self);
+
+			/* it can be at the next corner already, with its targets */
+			if (G_TimesFreed(self) != was)
+			{
+				return;
+			}
+
 			self->spawnflags &= ~TRAIN_START_ON;
 			VectorClear(self->velocity);
 			self->nextthink = 0;
@@ -2285,20 +2315,30 @@ train_wait(edict_t *self)
 
 /*
  * If the train is there already, it stops there
- * at once, and what the corner uses can remove it
+ * at once, and what the corner uses can remove it.
+ * With no wait it goes on from within here, and stays
+ * for good if all the corners lie in one place.
  */
 static void
 TrainGo(edict_t *self, const edict_t *corner)
 {
+	const unsigned was = G_TimesFreed(self);
+	use_t use;
 	vec3_t dest;
+
+	if (!G_OpenUse(&use, corner, "the corners of a train lead to each other"))
+	{
+		return;
+	}
 
 	VectorSubtract(corner->s.origin, self->mins, dest);
 	self->moveinfo.state = STATE_TOP;
 	VectorCopy(self->s.origin, self->moveinfo.start_origin);
 	VectorCopy(dest, self->moveinfo.end_origin);
 	Move_Calc(self, dest, train_wait);
+	G_CloseUse(&use);
 
-	if (self->inuse)
+	if (G_TimesFreed(self) == was)
 	{
 		self->spawnflags |= TRAIN_START_ON;
 	}
@@ -2627,15 +2667,18 @@ SP_trigger_elevator(edict_t *self)
 void
 func_timer_think(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	G_UseTargets(self, self->activator);
 
 	/* its targets can remove it */
-	if (!self->inuse)
+	if (G_TimesFreed(self) != was)
 	{
 		return;
 	}
@@ -2746,6 +2789,8 @@ SP_func_conveyor(edict_t *self)
 	{
 		return;
 	}
+
+	G_BoundNumbers(&self->speed, 1, MAX_SPEED);
 
 	if (!self->speed)
 	{
@@ -2916,12 +2961,14 @@ door_secret_blocked(edict_t *self, edict_t *other)
 
 	if (!(other->svflags & SVF_MONSTER) && (!other->client))
 	{
+		const unsigned was = G_TimesFreed(other);
+
 		/* give it a chance to go away on it's own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,
 				vec3_origin, 100000, 1, 0, MOD_CRUSH);
 
 		/* if it's still there, nuke it */
-		if (other->inuse)
+		if (G_TimesFreed(other) == was)
 		{
 			/* Hack for entities without their origin near the model */
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
@@ -3054,12 +3101,21 @@ SP_func_door_secret(edict_t *ent)
 void
 use_killbox(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	KillBox(self);
+
+	/* the targets of what dies can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	/* Hack to make sure that really everything is killed */
 	self->count--;

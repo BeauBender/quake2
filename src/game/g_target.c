@@ -285,6 +285,8 @@ SP_target_help(edict_t *ent)
 void
 use_target_secret(edict_t *ent, edict_t *other /* unused */, edict_t *activator /* acticator */)
 {
+	unsigned was;
+
 	if (!ent)
 	{
 		return;
@@ -294,8 +296,14 @@ use_target_secret(edict_t *ent, edict_t *other /* unused */, edict_t *activator 
 
 	level.found_secrets++;
 
+	was = G_TimesFreed(ent);
 	G_UseTargets(ent, activator);
-	G_FreeEdict(ent);
+
+	/* its targets can remove it */
+	if (G_TimesFreed(ent) == was)
+	{
+		G_FreeEdict(ent);
+	}
 }
 
 void
@@ -341,6 +349,8 @@ SP_target_secret(edict_t *ent)
 void
 use_target_goal(edict_t *ent, edict_t *other /* unused */, edict_t *activator /* unused */)
 {
+	unsigned was;
+
 	if (!ent)
 	{
 		return;
@@ -355,8 +365,14 @@ use_target_goal(edict_t *ent, edict_t *other /* unused */, edict_t *activator /*
 		gi.configstring(CS_CDTRACK, "0");
 	}
 
+	was = G_TimesFreed(ent);
 	G_UseTargets(ent, activator);
-	G_FreeEdict(ent);
+
+	/* its targets can remove it */
+	if (G_TimesFreed(ent) == was)
+	{
+		G_FreeEdict(ent);
+	}
 }
 
 void
@@ -398,6 +414,7 @@ SP_target_goal(edict_t *ent)
 void
 target_explosion_explode(edict_t *self)
 {
+	unsigned was;
 	float save;
 
 	if (!self)
@@ -410,15 +427,21 @@ target_explosion_explode(edict_t *self)
 	gi.WritePosition(self->s.origin);
 	gi.multicast(self->s.origin, MULTICAST_PHS);
 
+	was = G_TimesFreed(self);
 	T_RadiusDamage(self, self->activator, self->dmg, NULL,
 			self->dmg + 40, MOD_EXPLOSIVE);
+
+	/* the targets of what dies can remove it, and so can its own */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	save = self->delay;
 	self->delay = 0;
 	G_UseTargets(self, self->activator);
 
-	/* its targets can remove it */
-	if (self->inuse)
+	if (G_TimesFreed(self) == was)
 	{
 		self->delay = save;
 	}
@@ -634,13 +657,17 @@ use_target_spawner(edict_t *self, edict_t *other /* unused */, edict_t *activato
 	VectorCopy(self->s.angles, ent->s.angles);
 	ED_CallSpawn(ent);
 	gi.unlinkentity(ent);
-	KillBox(ent);
-	gi.linkentity(ent);
 
+	/* the speed first: what dies next can remove the spawner, or what it
+	   brought. Behind it only the link is left: the engine links no empty
+	   slot, and something new there is linked once more */
 	if (self->speed)
 	{
 		VectorCopy(self->movedir, ent->velocity);
 	}
+
+	KillBox(ent);
+	gi.linkentity(ent);
 }
 
 void
@@ -691,6 +718,7 @@ use_target_blaster(edict_t *self, edict_t *other /* unused */, edict_t *activato
 		return;
 	}
 
+	G_BoundNumbers(&self->speed, 1, MAX_SPEED);
 	fire_blaster(self, self->s.origin, self->movedir, self->dmg,
 			self->speed, EF_BLASTER, MOD_TARGET_BLASTER);
 	gi.sound(self, CHAN_VOICE, self->noise_index, 1, ATTN_NORM, 0);
@@ -734,14 +762,22 @@ void
 trigger_crosslevel_trigger_use(edict_t *self, edict_t *other /* unused */,
 		edict_t *activator)
 {
+	unsigned was;
+
 	if (!self || !activator)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	game.serverflags |= self->spawnflags;
 	G_UseTargets (self, activator);
-	G_FreeEdict(self);
+
+	/* its targets can remove it */
+	if (G_TimesFreed(self) == was)
+	{
+		G_FreeEdict(self);
+	}
 }
 
 void
@@ -811,17 +847,21 @@ void
 target_laser_think(edict_t *self)
 {
 	edict_t *ignore;
+	beam_t beam = {0};
 	vec3_t start;
 	vec3_t end;
 	trace_t tr;
 	vec3_t point;
 	vec3_t last_movedir;
 	int count;
+	unsigned was;
 
 	if (!self)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(self);
 
 	if (self->spawnflags & 0x80000000)
 	{
@@ -854,7 +894,7 @@ target_laser_think(edict_t *self)
 		tr = gi.trace(start, NULL, NULL, end, ignore,
 				CONTENTS_SOLID | CONTENTS_MONSTER | CONTENTS_DEADMONSTER);
 
-		if (!tr.ent)
+		if (!tr.ent || !G_BeamGoesOn(&beam, tr.ent))
 		{
 			break;
 		}
@@ -872,6 +912,12 @@ target_laser_think(edict_t *self)
 					1,
 					DAMAGE_ENERGY,
 					MOD_TARGET_LASER);
+
+			/* the targets of what dies can remove it */
+			if (G_TimesFreed(self) != was)
+			{
+				return;
+			}
 		}
 
 		/* if we hit something that's not a monster
@@ -1067,14 +1113,29 @@ void
 target_lightramp_think(edict_t *self)
 {
 	char style[2];
+	double letter;
 
 	if (!self || !self->enemy)
 	{
 		return;
 	}
 
-	style[0] = 'a' + self->movedir[0] +
-			   (level.time - self->timestamp) / FRAMETIME * self->movedir[2];
+	letter = 'a' + self->movedir[0] +
+			 (level.time - self->timestamp) / FRAMETIME * self->movedir[2];
+
+	/* A ramp down to 'a' comes out a little below it at its end,
+	   and that is sent as it always was. A speed that is no multiple
+	   of a frame goes further, and a savegame can hold any number. */
+	if (!(letter >= 'a' - 1))
+	{
+		letter = 'a';
+	}
+	else if (letter > 'z')
+	{
+		letter = 'z';
+	}
+
+	style[0] = letter;
 	style[1] = 0;
 	gi.configstring(CS_LIGHTS + self->enemy->style, style);
 
@@ -1084,7 +1145,7 @@ target_lightramp_think(edict_t *self)
 	}
 	else if (self->spawnflags & 1)
 	{
-		char temp;
+		float temp;
 
 		temp = self->movedir[0];
 		self->movedir[0] = self->movedir[1];
