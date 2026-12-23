@@ -57,7 +57,7 @@ extern cvar_t *allow_download_sounds;
 #define F262_TEXTURE_CNT (F262_ENV_CNT + 13)
 
 static byte f262net[MAX_MSGLEN];
-static byte f262sv[64];
+static byte f262sv[MAX_MSGLEN];
 
 /* the write directory is <tmp>/data/baseq2: a test before may have left
    a mod active */
@@ -86,6 +86,7 @@ f262_reset(const char *name, const char *tmpname)
 	Cvar_Set("cl_nodownload_list", "");
 	Q_strlcpy(cls.downloadname, name, sizeof(cls.downloadname));
 	Q_strlcpy(cls.downloadtempname, tmpname, sizeof(cls.downloadtempname));
+	Q_strlcpy(cls.downloaddir, FS_Gamedir(), sizeof(cls.downloaddir));
 }
 
 /* one svc_download payload, as CL_ParseServerMessage leaves it */
@@ -2493,27 +2494,141 @@ TEST(download_wait_silent_typed)
 	f267_end();
 }
 
-/* The game directory changes under an open file: it ends where it was begun,
-   and a half file of the same name in the other directory is not taken for
-   it. */
-TEST(download_wait_game_change)
+/* Whether the game directory changes before the first part, which is the whole
+   file or half of it, between two, or after a half file was resumed: the
+   download ends, a half file of the same name in the other directory is not
+   taken for it, and the next one, which goes there, works (FIX514). */
+static void
+f267_game_change(void *arg)
 {
+	const int way = *(int *)arg / 2;
+	char line[] = "game f267mod";
+	static const char stopped[] = "Stopped downloading " F267_A ": the game directory changed.\n";
+	const char *said;
+
 	f267_start();
 	t_write_file("data/f267mod/" F267_A ".tmp", "old", 3);
-	f267_type(F267_A);
-	f267_answer(50, "abc");
-	Com_sprintf(fs_gamedir, MAX_OSPATH, "%s/data/f267mod", t_tmpdir());
-	f267_answer(100, "def");
-	T_CHECK(f262_exists(va("%s/" F267_A ".tmp", FS_Gamedir())));
-	T_CHECK(!f262_exists(va("%s/" F267_A, FS_Gamedir())));
-	remove(va("%s/" F267_A ".tmp", FS_Gamedir()));
-	remove(va("%s/" F267_A, FS_Gamedir()));
-	rmdir(va("%s/sound/f267", FS_Gamedir()));
-	rmdir(va("%s/sound", FS_Gamedir()));
-	rmdir(FS_Gamedir());
-	Com_sprintf(fs_gamedir, MAX_OSPATH, "%s/data/baseq2", t_tmpdir());
-	f263_holds(F267_A, "abcdef");
-	f267_end();
+
+	if (way == 3)
+	{
+		t_write_file("data/baseq2/" F267_A ".tmp", "abc", 3);
+		f267_level("f267/a.wav", "f267/b.wav");
+		f267_precache();
+	}
+	else
+	{
+		f267_type(F267_A);
+	}
+
+	if (way == 2)
+	{
+		f267_answer(50, "abc");
+	}
+
+	f267_requests();
+	(*(int *)arg & 1 ? Cmd_ExecuteServerString : Cmd_ExecuteString)(line);
+	T_EQ_STR(FS_Gamedir(), va("%s/data/f267mod", t_tmpdir()));
+	t_console_reset();
+	f267_answer(way == 1 ? 50 : 100, "def");
+	said = strstr(t_console(), stopped);
+	T_CHECK(said && !strstr(said + 1, "Stopped") && !cls.download);
+	T_EQ_STR(f267_requests(), way == 3 ? "download " F267_B "|" : "");
+
+	if (way != 3)
+	{
+		f267_type(F267_B);
+	}
+
+	f267_answer(100, "next");
+	f263_holds("../f267mod/" F267_B, "next");
+	f263_holds("../f267mod/" F267_A ".tmp", "old");
+	f263_holds("../f267mod/" F267_A, "");
+	f263_holds(F267_A ".tmp", way < 2 ? "" : "abc");
+	f263_holds(F267_A, "");
+	f263_clear(F267_NAMES "../f267mod/" F267_A "\n../f267mod/" F267_B "\n");
+}
+
+TEST(download_wait_game_change)
+{
+	char out[4096];
+	int i;
+
+	for (i = 0; i < 8; i++)
+	{
+		T_EQ_INT(t_expect_exit(f267_game_change, &i, out, sizeof(out)), 0);
+	}
+}
+
+/* Each ending that a precache asks for comes and is used (FIX514): it reads the
+   map for the textures and the model for its skin, and the others are found
+   where the loaders look. */
+static void
+f514_endings(void *unused)
+{
+	static const char *textures[] = {"f514/t"};
+	struct { dmdl_t header; char skin[MAX_SKINNAME]; } model = {
+		{IDALIASHEADER, ALIAS_VERSION}, "models/f514/skin.pcx"};
+	char name[MAX_OSPATH], seen[MAX_OSPATH] = "", *map;
+	unsigned checksum;
+	t_text_t asked = {0};
+	void *got;
+	int n, len, maplen;
+
+	f263_connect("f514", textures, 1);
+	maplen = FS_LoadFile(cl.configstrings[CS_MODELS + 1], (void **)&map);
+	remove(f262_path(cl.configstrings[CS_MODELS + 1]));
+	CM_LoadMap("", true, &checksum); /* the one that was read is forgotten */
+	model.header.num_skins = 1;
+	model.header.ofs_skins = sizeof(dmdl_t);
+	allow_download_players = allow_download_models = allow_download_sounds = allow_download;
+	strcpy(cl.configstrings[CS_MODELS + 2], "models/f514/m.md2");
+	strcpy(cl.configstrings[CS_MODELS + 3], "sprites/f514.sp2");
+	strcpy(cl.configstrings[CS_SOUNDS + 1], "f514.wav");
+	strcpy(cl.configstrings[CS_IMAGES + 1], "f514");
+	strcpy(cl.configstrings[CS_PLAYERSKINS], "n\\f514/k");
+	f263_precache();
+
+	for (n = 0; n < 40; n++)
+	{
+		const char *ext, *data = name;
+
+		Q_strlcpy(name, f262_request(), sizeof(name));
+
+		if (strncmp(name, "download ", 9))
+		{
+			break;
+		}
+
+		memmove(name, name + 9, strlen(name + 9) + 1);
+		t_text_printf(&asked, "%s\n", name);
+		ext = strrchr(name, '.');
+		len = (int)strlen(name);
+
+		if (!strcmp(ext, ".bsp") || !strcmp(ext, ".md2"))
+		{
+			data = (ext[1] == 'b') ? map : (char *)&model;
+			len = (ext[1] == 'b') ? maplen : (int)sizeof(model);
+		}
+
+		f262_send(len, 100, data);
+		CL_ParseDownload();
+		T_REQUIRE(FS_LoadFile(name, &got) == len);
+		T_EQ_MEM(got, data, len);
+		FS_FreeFile(got);
+		Q_strlcat(seen, strstr(seen, ext) ? "" : ext, sizeof(seen));
+	}
+
+	T_CHECK(!strncmp(name, "begin ", 6));
+	T_EQ_STR(seen, ".bsp.md2.pcx.sp2.wav.tga.wal");
+	T_CHECK(strstr(asked.data, "models/f514/skin.pcx\n") && strstr(asked.data, "textures/f514/t.wal\n"));
+	f263_clear(asked.data);
+}
+
+TEST(download_each_ending_is_used)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(f514_endings, NULL, out, sizeof(out)), 0);
 }
 
 /* The three files of the server below, 12 bytes each, sent 3 at a time. */

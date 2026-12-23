@@ -130,6 +130,7 @@ fsPackTypes_t fs_packtypes[] = {
 char datadir[MAX_OSPATH];
 char fs_gamedir[MAX_OSPATH];
 qboolean file_from_protected_pak;
+qboolean file_from_server;
 
 cvar_t *fs_basedir;
 cvar_t *fs_cddir;
@@ -739,6 +740,49 @@ FS_TrackNameValid(const char *track)
 }
 
 /*
+ * Whether a server sent what the open file holds, since the program started
+ * (FIX514): exec runs its lines as a server's then. With mark it does so now.
+ * What counts is the file, by what the system calls it (Sys_FileId), and no
+ * name. One record for each such file is kept until the program ends. Where
+ * the system does not say which file it is, none is marked, which is false,
+ * and none is the player's once another one was.
+ */
+qboolean
+FS_ServerFile(FILE *f, qboolean mark)
+{
+	static struct serverfile_s
+	{
+		struct serverfile_s *next;
+		unsigned long long id[2];
+	} *files;
+	struct serverfile_s *file;
+	unsigned long long id[2];
+
+	if (!Sys_FileId(f, id))
+	{
+		return !mark && files;
+	}
+
+	for (file = files; file; file = file->next)
+	{
+		if (!memcmp(file->id, id, sizeof(id)))
+		{
+			return true;
+		}
+	}
+
+	if (mark)
+	{
+		file = Z_Malloc(sizeof(*file));
+		memcpy(file->id, id, sizeof(id));
+		file->next = files;
+		files = file;
+	}
+
+	return mark;
+}
+
+/*
  * Finds the file in the search path. Returns filesize and an open FILE *. Used
  * for streaming data out of either a pak file or a seperate file.
  */
@@ -844,6 +888,7 @@ FS_FOpenFile(const char *rawname, fileHandle_t *f, qboolean gamedir_only)
 	}
 
 	file_from_protected_pak = false;
+	file_from_server = false;
 	handle = FS_HandleForFile(name, f);
 	Q_strlcpy(handle->name, name, sizeof(handle->name));
 	handle->mode = FS_READ;
@@ -937,6 +982,8 @@ FS_FOpenFile(const char *rawname, fileHandle_t *f, qboolean gamedir_only)
 					Com_Printf("%s: '%s' (found in '%s').\n",
 						__func__, handle->name, search->path);
 				}
+
+				file_from_server = FS_ServerFile(handle->file, false);
 
 				return FS_FileLength(handle->file);
 			}

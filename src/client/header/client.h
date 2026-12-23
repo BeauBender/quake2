@@ -320,6 +320,7 @@ typedef struct
 	FILE		*download; /* file transfer from server */
 	char		downloadtempname[MAX_OSPATH];
 	char		downloadname[MAX_OSPATH];
+	char		downloaddir[MAX_OSPATH]; /* FS_Gamedir() when it was asked for */
 	int			downloadnumber;
 	dltype_t	downloadtype;
 	int			downloadpercent;

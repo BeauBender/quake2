@@ -4159,7 +4159,7 @@ PO_CHILD(cmd_write_no_console_text_runs_as_the_players)
 
 void CL_ParseDownload(void);
 
-#define DL_NAME "cfg/t_run.txt"
+#define DL_NAME "t_sent/run.txt"
 #define DL_SENT "execing " DL_NAME ", which a server sent: its lines count as a server's.\n"
 
 static void
@@ -4267,7 +4267,7 @@ TEST(cmd_exec_of_a_download_runs_as_the_servers)
 /* It is the file that counts, not its name, and however it came. */
 PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 {
-	static const char *const names[] = { "./" DL_NAME, "cfg//t_run.txt", "/cfg/./t_run.txt", "CFG/T_Run.TXT", DL_NAME };
+	static const char *const names[] = { "./" DL_NAME, "t_sent//run.txt", "/t_sent/./run.txt", "T_Sent/Run.TXT", DL_NAME };
 	static const struct { dpackheader_t header; dpackfile_t file; char text[5]; } pak = {
 		{ IDPAKHEADER, 12, 64 }, { DL_NAME, 76, 5 }, { 't', '_', 'p', 'o', '\n' } };
 	const char *file = va("%s/data/t_dl/" DL_NAME, t_tmpdir());
@@ -4312,9 +4312,9 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 
 	/* the text of config.cfg from a server loads no settings of the player's */
 	t_write_file("data/t_dl/config.cfg", "t_po", 4);
-	run_player("download cfg/t_same.txt\n");
+	run_player("download t_sent/same.txt\n");
 	dl_part(100, "t_po");
-	T_CHECK(!dl_runs("cfg/t_same.txt") && !Qcommon_ConfigMayBeWritten());
+	T_CHECK(!dl_runs("t_sent/same.txt") && !Qcommon_ConfigMayBeWritten());
 	T_CHECK(dl_runs("config.cfg") && Qcommon_ConfigMayBeWritten());
 
 	/* where the system does not say which file it is, none is left */
