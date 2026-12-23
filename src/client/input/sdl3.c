@@ -3634,7 +3634,9 @@ IN_WriteJoyPreset(void (*set)(const char *var_name, float value))
 	if (first_init) return;
 
 	set("joy_yawspeed", joy_presets[i].yawspeed);
-	set("joy_pitchspeed", joy_presets[i].pitchspeed * Q_signf(joy_pitchspeed->value));
+	/* the item shows no sign, so a server's goes, as with "pitch speed" (FIX443) */
+	set("joy_pitchspeed", joy_presets[i].pitchspeed *
+		((set == Cvar_SetValueByPlayer && Cvar_ServerWrote("joy_pitchspeed")) ? 1.0f : Q_signf(joy_pitchspeed->value)));
 	set("joy_extra_yawspeed", joy_presets[i].extra_yawspeed);
 	set("joy_extra_pitchspeed", joy_presets[i].extra_pitchspeed);
 	set("joy_ramp_time", joy_presets[i].ramp_time);
