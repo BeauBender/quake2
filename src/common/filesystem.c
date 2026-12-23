@@ -395,6 +395,50 @@ FS_CreatePathTryKept(const char *path, size_t *there)
 }
 
 /*
+ * FS_CreatePathTry for a path below the write directory that a console
+ * argument names: condump and record, which a server's text runs too.
+ * The one place of the rule (FIX264) that a directory which is not there
+ * yet may not have a '.' in its name: it could stand where the engine looks
+ * for a file, the game library for one. Every directory is looked at before
+ * any is made, so a refusal, a message that names the directory, makes
+ * nothing. The write directory's own path is not looked at; a path that is
+ * not below it is false.
+ */
+qboolean
+FS_CreatePathTryNamed(const char *path)
+{
+	char dir[MAX_OSPATH];
+	char *name; /* The component looked at. */
+	char *cur; /* Its '/'. */
+	size_t base = strlen(fs_gamedir);
+
+	if ((path == NULL) || (strncmp(path, fs_gamedir, base) != 0) ||
+		(path[base] != '/'))
+	{
+		return false;
+	}
+
+	/* FS_CreatePathTry refuses a path that does not fit */
+	Q_strlcpy(dir, path, sizeof(dir));
+
+	for (name = dir + base + 1; (cur = strchr(name, '/')) != NULL; name = cur + 1)
+	{
+		*cur = '\0';
+
+		if (strchr(name, '.') && !Sys_IsDir(dir))
+		{
+			Com_Printf("Refused: there is no directory %s, and a new one may not have a '.' in its name.\n",
+				dir);
+			return false;
+		}
+
+		*cur = '/';
+	}
+
+	return FS_CreatePathTry(path);
+}
+
+/*
  * FS_CreatePathTry for the build of the search path, at the start and again
  * when the game cvar changes, which a server can do (FS_GameDirValid checks
  * the name first). After start-up a game directory that cannot be made takes

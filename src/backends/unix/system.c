@@ -592,6 +592,7 @@ Sys_GetGameAPI(void *parms)
 
 	while (1)
 	{
+		struct stat st;
 		FILE *fp;
 
 		path = FS_NextPath(path);
@@ -601,7 +602,22 @@ Sys_GetGameAPI(void *parms)
 			return NULL;     /* couldn't find one anywhere */
 		}
 
+		/* FS_NextPath starts with the write directory, which is in
+		   the search path as well: look into it once */
+		if ((path != FS_Gamedir()) && !strcmp(path, FS_Gamedir()))
+		{
+			continue;
+		}
+
 		snprintf(name, MAX_OSPATH, "%s/%s", path, gamename);
+
+		/* only a regular file, or a link to one, can be the library:
+		   fopen() takes a directory and waits on a fifo (FIX264) */
+		if ((stat(name, &st) == 0) && !S_ISREG(st.st_mode))
+		{
+			Com_Printf("Skipping %s: not a regular file\n", name);
+			continue;
+		}
 
 		/* skip it if it just doesn't exist */
 		fp = fopen(name, "rb");

@@ -534,8 +534,9 @@ TEST(sv_valid_level_names_kept)
 #define T273_LIB "game.so"
 #endif
 
-/* the path dlopen answers with this binary, in a t273 child only */
-static char t273_lib[MAX_OSPATH];
+/* the path dlopen answers with this binary, in a child only; that and
+   the game are test_gamelib.c's too */
+char t273_lib[MAX_OSPATH];
 
 __attribute__((visibility("default"))) void *
 dlopen(const char *path, int mode)
@@ -550,7 +551,7 @@ dlopen(const char *path, int mode)
 	return real((path && t273_lib[0] && !strcmp(path, t273_lib)) ? NULL : path, mode);
 }
 
-static game_export_t *t273_ge;
+game_export_t *t273_ge;
 
 __attribute__((visibility("default"))) void *GetGameAPI(const void *import);
 
