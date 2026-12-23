@@ -658,7 +658,9 @@ use_target_spawner(edict_t *self, edict_t *other /* unused */, edict_t *activato
 	ED_CallSpawn(ent);
 	gi.unlinkentity(ent);
 
-	/* what dies next can remove either of them */
+	/* the speed first: what dies next can remove the spawner, or what it
+	   brought. Behind it only the link is left: the engine links no empty
+	   slot, and something new there is linked once more */
 	if (self->speed)
 	{
 		VectorCopy(self->movedir, ent->velocity);

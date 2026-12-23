@@ -239,6 +239,7 @@ t450_start(void)
    moves. Its function for that is not exported, but the module's own table of
    names has it. */
 #define T488_SEED 4
+#define T488_MOVES 279 /* what game_monsters_without_an_enemy finds with it, at least */
 
 static void
 t488_seed(void)
@@ -3712,7 +3713,8 @@ TEST(game_monsters_without_an_enemy)
 		"monster_supertank", "monster_tank", "monster_tank_commander",
 		"monster_boss3_stand", "monster_commander_body" /* no moves, only for the save */
 	};
-	int i;
+	const char *at;
+	int i, n, moves = 0;
 
 	t450_module();
 
@@ -3725,7 +3727,15 @@ TEST(game_monsters_without_an_enemy)
 				"{\n\"classname\" \"target_spawner\"\n\"origin\" \"300 -300 60\"\n}\n",
 				monsters[i]), t488_monster_child, (void *)monsters[i]);
 		T_CHECK((i >= (int)ARRLEN(monsters) - 2) || !strstr(t472_out, "t488 0 moves"));
+
+		for (at = t472_out; (at = strstr(at, "t488 ")) != NULL; at += 5)
+		{
+			moves += (sscanf(at, "t488 %d moves,", &n) == 1) ? n : 0;
+		}
 	}
+
+	/* in all classes together: a change with which the search finds fewer is seen here */
+	T_CHECK(moves >= T488_MOVES);
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
