@@ -2320,6 +2320,7 @@ t488_die(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, const
 		new->groundentity = ge->edicts;
 		new->monsterinfo.aiflags |= AI_HOLD_FRAME;
 		new->monsterinfo.search_time = 1;
+		new->wait = 1;
 		new->touch = t488_swap;
 		new->think = t488_too_late;
 		new->nextthink = FRAMETIME;
@@ -3002,7 +3003,50 @@ t488_by_late_use(edict_t *self)
 static void
 t488_by_touch(edict_t *self)
 {
+	t488.player->movetarget = self;
 	self->touch(self, t488.player, NULL, NULL);
+}
+
+/* The corner goes, and who came there goes on behind it, with no stop. */
+static void
+t488_by_corner(edict_t *self)
+{
+	t488_by_touch(self);
+	T_CHECK(t488.player->movetarget == t472_named("late"));
+	T_CHECK(t488.player->monsterinfo.pausetime == 0);
+}
+
+/* Who comes to a corner goes. */
+static void
+t488_by_arrival(edict_t *self)
+{
+	edict_t *corner = t472_named("corner");
+
+	self->movetarget = corner;
+	corner->touch(corner, self, NULL, NULL);
+}
+
+/* A bomb falls, and is there. */
+static void
+t488_by_bomb(edict_t *self)
+{
+	self->use(self, t488.player, t488.player);
+	self->touch(self, ge->edicts, NULL, NULL);
+}
+
+static void
+t488_by_barrel(edict_t *self)
+{
+	self->die(self, t488.player, t488.player, 10, self->s.origin);
+	self->think(self);
+}
+
+/* The last second of a clock. */
+static void
+t488_by_clock(edict_t *self)
+{
+	self->health = self->count;
+	self->think(self);
 }
 
 static void
@@ -3169,6 +3213,8 @@ TEST(game_what_goes_on_after_a_use_or_a_hit)
 #define T488_BOX T488_NAMED("misc_explobox", "\"origin\" \"-300 -200 32\"\n")
 #define T488_DOOR(class) T488_BOX "{\n\"classname\" \"" class "\"\n\"targetname\" \"door\"\n\"model\" \"*1\"\n}\n"
 #define T488_SWIMS(class) T488_NAMED(class, "\"origin\" \"-300 -200 32\"\n")
+#define T488_BRUSH(class, flags) \
+	T488_NAMED(class, "\"model\" \"*1\"\n\"origin\" \"-300 200 90\"\n\"spawnflags\" \"" flags "\"\n")
 	static const t488_gone_t maps[] = {
 		{"a secret", T488_TARGETS("target_secret", ""), "target_secret", t488_by_use},
 		{"a goal", T488_TARGETS("target_goal", ""), "target_goal", t488_by_use},
@@ -3190,6 +3236,22 @@ TEST(game_what_goes_on_after_a_use_or_a_hit)
 		{"a fish on land", T488_SWIMS("monster_flipper"), "monster_flipper", t488_by_hurt},
 		{"in lava", T488_SWIMS("monster_soldier"), "monster_soldier", t488_by_hurt, CONTENTS_LAVA},
 		{"in slime", T488_SWIMS("monster_soldier"), "monster_soldier", t488_by_hurt, CONTENTS_SLIME},
+		{"a corner", T488_NAMED("path_corner", "\"target\" \"late\"\n\"pathtarget\" \"swap\"\n\"wait\" \"5\"\n"),
+			"monster_soldier", t488_by_corner},
+		{"at a corner", T488_BOX "{\n\"classname\" \"path_corner\"\n\"targetname\" \"corner\"\n"
+			"\"target\" \"late\"\n\"pathtarget\" \"swap\"\n}\n", "misc_explobox", t488_by_arrival},
+		{"a point of combat", T488_NAMED("point_combat", "\"pathtarget\" \"swap\"\n"), "point_combat", t488_by_touch},
+		{"a wall that appears", T488_BRUSH("func_wall", "1"), "monster_soldier", t488_by_use},
+		{"something that falls", T488_BRUSH("func_object", "1"), "monster_soldier", t488_by_use},
+		{"a wall to blow up", T488_BRUSH("func_explosive", "1"), "monster_soldier", t488_by_use},
+		{"the blast of a wall", T488_BRUSH("func_explosive", "0\"\n\"dmg\" \"100"), "monster_soldier", t488_by_use},
+		{"a wall that is blown up", T488_TARGETS("func_explosive", "\"model\" \"*1\"\n"), "monster_soldier", t488_by_use},
+		{"a barrel", T488_NAMED("misc_explobox", "\"origin\" \"-300 100 32\"\n"), "misc_explobox", t488_by_barrel},
+		{"a bomb", T488_TARGETS("misc_viper_bomb", ""), "misc_viper_bomb", t488_by_bomb},
+		{"the blast of a bomb", T488_NAMED("misc_viper_bomb", "\"origin\" \"-300 200 90\"\n\"dmg\" \"100\"\n"),
+			"misc_viper_bomb", t488_by_bomb},
+		{"a clock", T488_NAMED("func_clock", "\"target\" \"late\"\n\"pathtarget\" \"swap\"\n"
+			"\"spawnflags\" \"1\"\n\"count\" \"9\"\n"), "monster_soldier", t488_by_clock},
 	};
 	int i, k;
 
