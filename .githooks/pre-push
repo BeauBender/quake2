@@ -126,8 +126,12 @@ zero=0000000000000000000000000000000000000000
 nl='
 '
 
+# Only die and report write to the caller's standard error (3). The shell's and
+# the tools' own errors can name a temporary file, whose path in TMPDIR may hold
+# the home directory, so they go nowhere (FIX469).
+exec 3>&2 2> /dev/null
 die() {
-	echo "pre-push: $*" >&2
+	echo "pre-push: $*" >&3
 	exit 1
 }
 
@@ -335,7 +339,7 @@ scanobj() {
 
 # report <n> <what>: one refusal line.
 report() {
-	echo "pre-push: refused: ref number $1: $2" >&2
+	echo "pre-push: refused: ref number $1: $2" >&3
 	fail=1
 }
 
@@ -452,14 +456,14 @@ filescan() {
 	done < "$td/hits"
 }
 
-td=$(mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXX") || die "refused: cannot create a temporary directory"
+td=$(mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXX") || die "refused: cannot create a temporary directory: check that TMPDIR is a folder you can write to, with free space"
 objf=$td/obj
 objt=$td/obj.txt
 # A shell error must still refuse; bash 3.2 loses the status in an EXIT
 # trap, so only the normal end of the script may exit 0.
 trap 'rm -rf "${td:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
-mkdir "$td/objects" || die "refused: cannot create a temporary directory"
-: > "$td/table" || die "refused: cannot create a temporary file"
+mkdir "$td/objects" || die "refused: cannot create a temporary directory: check that TMPDIR is a folder you can write to, with free space"
+true > "$td/table" || die "refused: cannot create a temporary file"
 fail=0
 n=0
 while read -r lref lsha rref rsha || [ -n "${lref:-}" ]; do
@@ -475,8 +479,7 @@ while read -r lref lsha rref rsha || [ -n "${lref:-}" ]; do
 	# so without one the refusal would print the names.
 	(printf '%s\n%s\n' "$lref" "$rref") 2> /dev/null > "$td/names" ||
 		die "refused: cannot write the names of ref number $n to a temporary file"
-	# 2> comes first: the shell's own error for a file it cannot read has its path.
-	hit=$(scan name 2> /dev/null < "$td/names") || die "refused: the ref name check failed internally (ref number $n)"
+	hit=$(scan name < "$td/names") || die "refused: the ref name check failed internally (ref number $n)"
 	case $hit in
 	'') ;;
 	local*) report "$n" "the local ref name contains this machine's ${hit#* } identity; rename the branch"; continue ;;

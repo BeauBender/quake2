@@ -817,7 +817,40 @@ for _sh in sh bash dash; do
 	printf '#!/bin/sh\nd=$(/usr/bin/mktemp "$@") && : > "$d/names" && chmod 200 "$d/names" && echo "$d"\n' > "$tmp/bin/mktemp"
 	chmod +x "$tmp/bin/mktemp"
 	only "a names file that cannot be read" "$_sh" 9999 'the ref name check failed internally (ref number 1)'
-	rm -f "$tmp/bin/mktemp"
+	# Each of the hook's temporary files in turn cannot be opened: a `mktemp`
+	# that leaves a directory in its place (a file in that of the directory
+	# "objects"); first, one that fails (FIX469).
+	printf 'refs/heads/zzqf4 %s refs/heads/zzqf4 %s\n' "$filebad" "$zero" > "$tmp/in"
+	_t="cannot create a temporary directory: check that TMPDIR is a folder you can write to, with free space"
+	_c="cannot scan commit $(printf '%.10s' "$filebad") (ref number 1)"
+	while read -r _f _w; do
+		case $_f in
+		mktemp) _m='rmdir "$d"; exec /usr/bin/mktemp -d "$2/x.XXXXXX"' ;;
+		objects) _m=': > "$d/objects"' ;;
+		*) _m="mkdir \"\$d/$_f\"" ;;
+		esac
+		# (the file scan's own mktemp is left alone)
+		printf '#!/bin/sh\nd=$(/usr/bin/mktemp "$@") || exit\ncase $* in *pre-push*) %s ;; esac\necho "$d"\n' "$_m" > "${tmp:?}/bin/mktemp"
+		only "a temporary file that cannot be opened, $_f" "$_sh" 9999 "$_w"
+	done << EOF
+mktemp $_t
+objects $_t
+table cannot create a temporary file
+names cannot write the names of ref number 1 to a temporary file
+obj $_c
+obj.txt $_c
+objs cannot list the new objects of ref number 1
+types cannot read the new objects of ref number 1
+blobs cannot list the new blobs of ref number 1
+commits cannot write a temporary file
+paths.z cannot list the paths of ref number 1
+paths cannot list the paths of ref number 1
+info cannot write a temporary file
+index cannot build the index of the file scan
+check the file scan (tests/check-no-local-identity.sh) could not run
+hits cannot read the result of the file scan
+EOF
+	rm -f "${tmp:?}/bin/mktemp"
 done
 # The real names' tools missing or printing nothing (the test-only
 # YQ2_IDENTITY_TEST_TOOL puts a path below /dev/null, or /usr/bin/true, in

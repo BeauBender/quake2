@@ -208,9 +208,10 @@ mkcase() {
 
 # ---- a key read from a long text (FIX441) ------------------------------------
 
-# kv_test <bench root>: bench_kv, q2_word and q2_quiet give their answers, a 0
-# and nothing on the standard error when the line they look for is the first of
-# a text longer than a pipe holds (64 KB). In both shells below a write to a pipe
+# kv_test <bench root>: bench_kv, q2_word, q2_quiet, null_setting and bench_therm
+# give their answers, a 0 and nothing on the standard error when the line they
+# look for is one of the first two of a text longer than a pipe holds (64 KB;
+# FIX441, the last two FIX469). In both shells below a write to a pipe
 # whose reader has left fails and is reported, rather than ending the writer: one
 # ignores SIGPIPE, the other has an EXIT trap, as bench.sh has (bash 3.2 then
 # catches SIGPIPE itself).
@@ -228,8 +229,16 @@ v=$(bench_kv "$t" pid) && echo "kv $v"
 v=$(bench_kv "$t" none) && echo "none $v"
 v=$(q2_word pid) && echo "word $v"
 v=$(q2_quiet) && echo "quiet" $v
+. "$1/adapters/null.sh"
+. "$1/core/snap.sh"
+v=$(null_setting pid) && echo "null $v"
+t="Note: No thermal warning level has been recorded
+Performance Warning Level = 2
+$t"
+v=$(bench_therm thermal "$t") && echo "thermal $v"
+v=$(bench_therm performance "$t") && echo "perf $v"
 EOF
-printf '%s\n' 'kv 1st' 'none ' 'word 1st' 'quiet pre.screen=unlocked pre.engines=0' > "${T:?}/kv.want"
+printf '%s\n' 'kv 1st' 'none ' 'word 1st' 'quiet pre.screen=unlocked pre.engines=0' 'null 1st' 'thermal none' 'perf 2' > "${T:?}/kv.want"
 kv_test() {
 	for _kt in "trap '' PIPE" 'trap : EXIT'; do
 		{ printf '%s\n' "$_kt"; cat "${T:?}/kv.body"; } > "${T:?}/kv.sh"
@@ -239,9 +248,10 @@ kv_test() {
 	done
 }
 kv_test "$REAL" > "${T:?}/kv.why" || bad "a key read from a long text: $(cat "${T:?}/kv.why")"
-# a mutant for each of the three: the awk leaves at the match again, and the match by a grep -q
+# a mutant for each of the six: the awk leaves at the match again, and the match by a grep -q
 cp -R "$REAL" "${T:?}/kvm"
 for mu in 'core/common.sh@s/n = 1 }/exit }/' 'adapters/quake2.sh@s/n = 1 }/exit }/' \
+	'adapters/null.sh@s/n = 1 }/exit }/' 'core/snap.sh@s/print "none"; n = 1 }/print "none"; exit }/' 'core/snap.sh@s/print $i; n = 1; break/print $i; exit/' \
 	'adapters/quake2.sh@s/^	case $1 in \*"$2"\*) return 0 ;; esac$/	printf "%s\\n" "$1" | grep -qF -e "$2" \&\& return 0/'; do
 	_mf=${mu%%@*}
 	sed "${mu#*@}" "$REAL/$_mf" > "${T:?}/kvm/$_mf"
