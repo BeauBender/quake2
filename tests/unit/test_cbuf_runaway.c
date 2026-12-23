@@ -13,8 +13,9 @@
  *
  * Each case runs in a child with a time limit. A loop is counted by its own
  * text (t_round), and the child gives up behind a number of rounds that no
- * limit allows: without a limit the test is red at once, and neither the
- * suite nor the stack of the computer has to end the loop.
+ * limit allows, or at half of the main thread's stack: without a limit the
+ * test is red at once, and neither the suite nor a full stack has to end
+ * the loop.
  *
  * =======================================================================
  */
@@ -63,7 +64,16 @@ static size_t stack_used;
 static int marks[MARKS];
 
 static void
-T_Round_f(void)
+rw_gives_up(int after)
+{
+	printf("not stopped after %d rounds, %d KB of stack\n", after, (int)(stack_used >> 10));
+	fflush(stdout);
+	_exit(7);
+}
+
+/* Every text of a loop runs t_round or t_mark, so none fills the stack. */
+static void
+rw_look_at_stack(void)
 {
 	char *here = __builtin_frame_address(0);
 
@@ -72,11 +82,20 @@ T_Round_f(void)
 		stack_used = stack_top - here;
 	}
 
+	if (stack_used > (4 << 20))
+	{
+		rw_gives_up(rounds);
+	}
+}
+
+static void
+T_Round_f(void)
+{
+	rw_look_at_stack();
+
 	if (++rounds > round_cap)
 	{
-		printf("not stopped after %d rounds, %d KB of stack\n", round_cap, (int)(stack_used >> 10));
-		fflush(stdout);
-		_exit(7);
+		rw_gives_up(round_cap);
 	}
 }
 
@@ -84,6 +103,7 @@ T_Round_f(void)
 static void
 T_Mark_f(void)
 {
+	rw_look_at_stack();
 	marks[(int)strtol(Cmd_Argv(1), NULL, 10) % MARKS]++;
 }
 
