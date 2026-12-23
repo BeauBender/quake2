@@ -201,7 +201,9 @@ reported as `T_EXIT_TIMEOUT`, so a hang cannot stall the gate. A check
 that fails inside the child fails the test, and so does a child killed
 by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
-`tests/check-unit-sanitizers.sh`, which prints it). `t_pin(name, text)` compares against a pin.
+`tests/check-unit-sanitizers.sh`, which prints it). A child ends where it
+fails: a `T_REQUIRE` or a `Com_Error(ERR_DROP)` that nothing in it catches
+never goes back into the runner (FIX468). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
 `tests/unit/test_savegame.c` (FIX450, FIX472) loads the game module that ships, as the
@@ -211,14 +213,16 @@ engine does, so `make test` builds that first.
 Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
 the software renderer's `src/client/refresh/soft/*.c` (its tables and its scaled
 character), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
-(`maxentities`), and `tests/unit/test_snd_driver.c` the sound backend
-`src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls. They
-read SDL's headers (on macOS the vendored ones) and link no SDL. Such a test needs
+(`maxentities` and `maxclients`), and `tests/unit/test_snd_driver.c` the sound backend
+`src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls.
+`test_soft_buffer.c` and `test_snd_driver.c` read SDL's headers (on macOS the
+vendored ones); `test_game_alloc.c` does not. None of them links SDL. Such a test needs
 no stub for what it does not call: the linker drops unused functions from the test
 binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
 something that is kept uses it. A function that is only looked up by name at run
 time (`dlsym`, a runtime's hook) is dropped too: add it to `TEST_ROOTS` in the
-`Makefile`, with a comment that says who asks for it.
+`Makefile`, with a comment that says who asks for it. A change of the link's
+flags or roots links the binary again (`yq2test.link` beside it holds the line).
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the

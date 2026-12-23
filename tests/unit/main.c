@@ -403,6 +403,19 @@ t_expect_exit(void (*fn)(void *), void *arg, char *out, size_t outlen)
 			exit(3);
 		}
 
+		/* A failed child ends here. t_rearm_abortframe puts the runner's
+		   frame back, so that has to be the one above: else an error after
+		   it would go back into the runner, which would run the rest of the
+		   suite in the child, over the scratch directory that the parent's
+		   tests use (FIX468). The same for a T_REQUIRE. */
+		memcpy(t_runner_abortframe, abortframe, sizeof(jmp_buf));
+
+		if (setjmp(t_test_jmp))
+		{
+			fflush(stdout);
+			exit(1);
+		}
+
 		fn(arg);
 		fflush(stdout);
 		exit(0);

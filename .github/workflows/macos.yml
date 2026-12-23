@@ -166,7 +166,7 @@ jobs:
         tests/check-static-modules.sh --full
     - name: Unit tests
       run: |
-        # tests/unit against the q2ded objects; no SDL, no game data.
+        # tests/unit against the q2ded objects; no SDL library, no game data.
         make -j3 test
     - name: Coverage
       run: |
