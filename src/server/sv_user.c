@@ -561,6 +561,7 @@ SV_Nextserver(void)
 	}
 
 	svs.spawncount++; /* make sure another doesn't sneak in */
+	sv.nextserver = true;
 	v = Cvar_VariableString("nextserver");
 
 	/* in front of what still waits in the buffer: a level that the player
@@ -583,6 +584,13 @@ SV_Nextserver_f(void)
 	{
 		Com_DPrintf("Nextserver() from wrong level, from %s\n", sv_client->name);
 		return; /* leftover from last server */
+	}
+
+	/* a client can guess the next count: a second line would go in front of
+	   the first one and stop the server before the level starts (FIX486) */
+	if (sv.nextserver)
+	{
+		return;
 	}
 
 	Com_DPrintf("Nextserver() from %s\n", sv_client->name);

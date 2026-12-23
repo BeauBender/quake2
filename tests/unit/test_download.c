@@ -269,7 +269,7 @@ pak_cfg_never_runs(const char *name)
 	pak[86] = 12;
 	pak[90] = 18;
 
-	/* a pak left by an earlier run would be mounted below */
+	/* a pak that a test before left there would be mounted below */
 	FS_BuildGameSpecificSearchPath("t_f159");
 	Sys_Remove(va("%s/%s", FS_Gamedir(), name));
 	FS_BuildGameSpecificSearchPath("t_f159");

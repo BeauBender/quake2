@@ -1288,7 +1288,8 @@ Cvar_SetValue(const char *var_name, float value)
  * line (servers) or not. A server's counts as another server's, as with
  * Cvar_SetBack (FIX455). Unlike Cvar_Set also inside a line, whose source is
  * not the writer (TASK335). A write that was refused, or that waits latched,
- * changes no owner.
+ * changes no owner. So it is not for a latched cvar: a server's value that has
+ * to wait counts as the player's once the cvar takes it.
  */
 void
 Cvar_PutBack(const char *var_name, const char *value, qboolean servers)
@@ -1851,20 +1852,20 @@ Cvar_ResetVar(cvar_t *var)
 	Cvar_SetVar(var, var->default_string, false);
 
 	/* a default a server line created is the server's value: the
-	   reset leaves the cvar the server's (FIX168). A reset that
-	   changed nothing changed no owner. */
+	   reset leaves the cvar the server's (FIX168), and another server's
+	   also where the game that runs here resets it: the text is not its
+	   own (FIX455). A reset that changed nothing changed no owner. */
 	d = Cvar_FindServerDefault(var->name);
 
 	/* only while the default is still the one the server's line created:
 	   Cvar_Get replaces it when the engine registers the cvar later */
-	if (changed && d && !strcmp(d->value, var->default_string) &&
-			!Cvar_FindServerMark(var->name))
+	if (changed && d && !strcmp(d->value, var->default_string))
 	{
 		was = var->latched_string ? var->latched_string : var->string;
 
 		if (!strcmp(was, var->default_string))
 		{
-			Cvar_AddServerMark(var->name, TEXT_SERVER, "");
+			Cvar_SetServerMark(var->name, TEXT_SERVER, "");
 		}
 	}
 }

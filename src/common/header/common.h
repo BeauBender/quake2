@@ -414,13 +414,16 @@ void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
 
-void Cbuf_AddConfigText(const char *text, qboolean start);
+qboolean Cbuf_ConfigBegins(void);
+void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
 
 /* The same for the exec of the player's own config files */
 /* (Qcommon_ExecConfigs). When they run because of a server, their lines */
-/* neither send rcon nor hold a secret's value (FIX454). start is for the */
-/* lines of a load up to the exec of config.cfg: when one runs, config.cfg */
-/* is not loaded any more (Qcommon_ConfigNotLoaded, FIX491). */
+/* neither send rcon nor hold a secret's value (FIX454): held is the answer */
+/* of Cbuf_ConfigBegins, asked once for each load, before the text that */
+/* waits runs. start is for the lines of a load up to the exec of */
+/* config.cfg: when one runs, config.cfg is not loaded any more */
+/* (Qcommon_ConfigNotLoaded, FIX491). */
 
 void Cbuf_SetCvarHeld(const char *var_name, const char *value);
 
@@ -702,10 +705,11 @@ qboolean Cvar_IsSecret(const char *var_name);
 
 int Cvar_ServerWrote(const char *var_name);
 
-/* true if a server's line or message wrote the value the cvar holds and */
-/* neither the player's text nor Cvar_SetByPlayer has written it since */
-/* (FIX158): vstr queues it as server text, and a line that expands it */
-/* with $ is the server's. */
+/* not TEXT_PLAYER if a server's line or message wrote the value the cvar */
+/* holds and neither the player's text nor Cvar_SetByPlayer has written it */
+/* since: TEXT_GAME or TEXT_SERVER, whose it is (FIX158, FIX455). vstr */
+/* queues it as that server's text, and a line that expands it with $ is */
+/* that server's. */
 /* This is the one place that says so; gamedir goes with game (FIX454). */
 
 const char *Cvar_ServerReplaced(const char *var_name);
