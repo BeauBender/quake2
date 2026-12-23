@@ -94,8 +94,6 @@ static int opt_have_report;
 static char opt_demo[OPT_MAXDEMO];
 static char opt_name[VIDPRESET_MAXNAME + 1];
 static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run published, "" until one has */
-static char opt_timedemo[16];
-static qboolean opt_timedemo_server; /* a server wrote it: put back as the server's (FIX454) */
 static float opt_warmup;
 static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
@@ -324,7 +322,7 @@ Opt_End(int outcome, const char *why)
 static void
 Opt_Stop(void)
 {
-	Cvar_SetBack("timedemo", opt_timedemo, opt_timedemo_server);
+	Cvar_GiveBack("timedemo");
 	opt_pending = 0;
 	opt_yours = 0;
 	Opt_SetState(OPT_STATE_NONE);
@@ -485,9 +483,10 @@ Opt_Check(long long us)
 		Opt_Fail("timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)");
 		return 0;
 	}
-	/* the renderer's count of presented frames starts again from 0 at a vid_restart */
+	/* the renderer's count of presented frames starts again from 0 at a vid_restart. One before the run's first
+	   counted frame is none of its frames: the menu's pages may ask for it as they close (videomenu.c) */
 	pres = Cvar_VariableValue("metal_presented");
-	if (pres < opt_pres_last)
+	if (pres < opt_pres_last && (opt_nframes || opt_probe_frames))
 	{
 		Opt_Fail("the renderer changed (a vid_restart in the run)");
 		return 0;
@@ -566,6 +565,17 @@ Optimize_Frame(void)
 	{
 		Optimize_FrameAt(Opt_Now());
 	}
+}
+
+void
+Optimize_Shutdown(int quit)
+{
+	if (!quit || !Optimize_Running())
+	{
+		return;
+	}
+	RTPreset_SetState(&opt_saved);
+	Opt_Stop();
 }
 
 /* the probe's cost hints, metal_rt_cost "shadows=<ms> sun=<ms> ao=<ms> water=<ms>" */
@@ -693,6 +703,8 @@ Optimize_DemoEnd(void)
 
 		opt_probe_frames = opt_nframes;
 		Opt_ReadHints();
+		/* the renderer's answer for the map it drew last, the demo's */
+		opt_in.sun_sky = !Cvar_VariableString("r_rt_sun_sky")[0] || (Cvar_VariableValue("r_rt_sun_sky") != 0);
 		opt_in.probe_seconds = (float)(t_end - opt_frames[0]) / 1000000.0f;
 		/* the player's settings next: side A on B, as no candidate publishes it (TASK338) */
 		opt_yours = 1;
@@ -754,6 +766,13 @@ Opt_Inputs(void)
 	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
 	opt_in.player_metalfx = OptSearch_PlayerScaler(Cvar_VariableValue("r_metalfx"));
 	opt_in.player_scale = Cvar_VariableValue("r_metalfx_scale");
+	for (int i = 0; i < 4; i++)
+	{
+		opt_in.player_rt[i] = Cvar_VariableValue(OptSearch_CvarName(OPT_CV_SHADOWS + i));
+	}
+	opt_in.direct_models = Cvar_VariableValue("r_rt_direct_models");
+	opt_in.denoiser = Cvar_VariableValue("r_rt_denoiser");
+	opt_in.sun_sky = 1;   /* the probe's map says (Optimize_DemoEnd) */
 	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, headroom[0] ? (float)atof(headroom) : -1.0f,
 		(float)opt_in.presentation, Cvar_VariableValue("r_hdr"));
 	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;
@@ -847,9 +866,7 @@ Opt_Run(const char *name)
 	RTPreset_GetState(&opt_saved);
 	opt_have_saved = 1;
 	RTPreset_Save(OPT_BEFORE);
-	Q_strlcpy(opt_timedemo, Cvar_VariableString("timedemo"), sizeof(opt_timedemo));
-	opt_timedemo_server = Cvar_ServerWrote("timedemo");
-	Cvar_Set("timedemo", "1");
+	Cvar_Borrow("timedemo", "1");   /* config.cfg keeps the player's, whenever it is written (FIX483) */
 	opt_have_report = 0;
 	opt_probe_frames = 0;
 	opt_run_start = Opt_Now();   /* the time cap counts from here, whether or not a frame is drawn */
@@ -935,6 +952,10 @@ Optimize_Init(void)
 	/* the client's: the console may not set it */
 	Cvar_Get("optimize_state", "0", CVAR_NOSET);
 	Opt_SetState(OPT_STATE_NONE);
+	/* a run's reports, no settings: never saved, whoever archives one (FIX483) */
+	Cvar_Borrow("optimize_state", NULL);
+	Cvar_Borrow("metal_presented", NULL);
+	Cvar_Borrow("metal_rt_cost", NULL);
 	opt_pending = 0;
 	opt_have_saved = 0;
 	opt_result[0] = '\0';

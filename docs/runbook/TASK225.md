@@ -61,9 +61,13 @@ its line is read only by the drain. The mutants `engine-drain-dropped` and
   open of a FIFO no one writes until the deadline stops it, where it held
   `stop()` at its CONT and polled `alive()`. The cases of the deleted code
   (`recycled`, `reaped`, `spawnwin`, `nostart`, `pshang`) and their mutants
-  go, and so does the `PARTIAL_DELAY` proof knob. The four pymutants
-  `run-unbounded`, `grace-stretched`, `partial-unread` and `signal-unmapped`
-  each fail their own case.
+  go, and so does the `PARTIAL_DELAY` proof knob. The ten pymutants each fail
+  their own case: `run-unbounded`, `grace-stretched`, `partial-unread` and
+  `signal-unmapped`, then `own124-timeout`, `own126-untold`, `int-unmapped`,
+  `missing-unraised` and `escaped-unbounded` (added in Review round 1, with the
+  cases `exit124`, `exit126`, `int`, `missing` and `escaped`) and
+  `caller-term-unhandled` (restored in Review round 2). [FIX440](FIX440.md)
+  added seven more.
 
 ## Times
 
@@ -226,7 +230,8 @@ security reviews found notes only.
   first-use build has the same unbounded wait as the shell callers of
   `sv_path`. Spec N3 (the `PARTIAL_DELAY` text in the FIX321 runbook) and the
   `CLAUDE.md` line that still lists `bounded.py` among the frozen primitives
-  are left for after the merge: both are outside the touch set.
+  are left for after the merge: both are outside the touch set. Both were made
+  later, by [DOCS2](DOCS2.md).
 
 ### The checks on round 2's final commit
 

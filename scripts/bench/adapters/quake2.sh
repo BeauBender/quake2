@@ -197,7 +197,14 @@ q2_say() {
 
 # q2_word <name>: the value of <name>= in the case's settings, empty if unset.
 q2_word() {
-	bench_case_get settings | tr ' ' '\n' | awk -v k="$1=" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }'
+	bench_case_get settings | tr ' ' '\n' | awk -v k="$1=" '!n && index($0, k) == 1 { print substr($0, length(k) + 1); n = 1 }'
+}
+
+# q2_has <text> <words>: whether <text> holds <words>. No pipe: printf into a
+# grep -q that leaves early reports a broken pipe (bench_kv, FIX441).
+q2_has() {
+	case $1 in *"$2"*) return 0 ;; esac
+	return 1
 }
 
 # q2_safe <text>: only A-Z a-z 0-9 _ . / -, not empty, no "..".
@@ -464,11 +471,11 @@ q2_quiet() {
 	else
 		_qz_st=0
 		_qz_o=$(ioreg -n Root -d1 2> /dev/null) || _qz_st=$?
-		if [ "$_qz_st" -ne 0 ] || ! printf '%s\n' "$_qz_o" | grep -q -F -e '+-o Root'; then
+		if [ "$_qz_st" -ne 0 ] || ! q2_has "$_qz_o" '+-o Root'; then
 			q2_say "cannot tell whether the screen is locked (ioreg exited $_qz_st without listing the registry root)"
 			echo pre.screen=unknown
 			_qz_bad=1
-		elif printf '%s\n' "$_qz_o" | grep -q CGSSessionScreenIsLocked; then
+		elif q2_has "$_qz_o" CGSSessionScreenIsLocked; then
 			q2_say "the screen is locked"
 			echo pre.screen=locked
 			_qz_bad=1

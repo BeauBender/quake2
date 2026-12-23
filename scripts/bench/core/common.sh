@@ -14,9 +14,12 @@ bench_die() {
 	exit "$_bd_st"
 }
 
-# bench_note <message...>: one line on standard error.
+# bench_note <message...>: one line on standard error. A line that cannot be
+# written (its reader is gone) is no error, and is written in a subshell:
+# bash 3.2 keeps what a failed printf left and puts it into the next $(...),
+# where the lock's release then read no pid in a record (FIX329).
 bench_note() {
-	printf 'bench: %s\n' "$*" >&2
+	(printf 'bench: %s\n' "$*" >&2) || :
 }
 
 # bench_is_name <text>: a case, adapter or repository name: 1 to 64 of
@@ -75,9 +78,13 @@ bench_tmp() {
 	fi
 }
 
-# bench_kv <text> <key>: the value of the first "<key>=" line of <text>.
+# bench_kv <text> <key>: the value of the first "<key>=" line of <text>. The
+# reader goes on to the end of the text: a reader that leaves first makes the
+# printf print "write error: Broken pipe" where SIGPIPE does not end it, which
+# is so in bench.sh (bash 3.2 catches SIGPIPE in a shell with an EXIT trap) and
+# where SIGPIPE is ignored (FIX441).
 bench_kv() {
-	printf '%s\n' "$1" | awk -v k="$2=" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }'
+	printf '%s\n' "$1" | awk -v k="$2=" '!n && index($0, k) == 1 { print substr($0, length(k) + 1); n = 1 }'
 }
 
 # bench_file_kv <file> <key>: the value of the first "<key>=" line of <file>.

@@ -307,7 +307,7 @@ TEST(rtpreset_scale_row)
 	T_EQ_STR(VidRules_TuneControl(last)->cvar, "r_metalfx_scale");
 	T_EQ_INT(VidRules_TuneItem(last, "metal", 0, 0).enabled, 1);
 	T_EQ_INT(VidRules_TuneItem(last, "soft", 1, 1).enabled, 0);
-	T_CHECK(VidRules_TuneOverridden(last, "metal", 2) && !VidRules_TuneOverridden(last, "metal", 0));
+	T_CHECK(VidRules_TuneOverridden(last, "metal", 0, 2) && !VidRules_TuneOverridden(last, "metal", 0, 0));
 	FreshTable(1);
 	Cvar_Get("r_rt_ab", "", 0);
 	Cvar_Set("r_metalfx_scale", "0.75");
