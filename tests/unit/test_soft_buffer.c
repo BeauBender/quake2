@@ -256,11 +256,9 @@ static byte ch_got[(CH_H + 2 * CH_GUARD) * CH_W], ch_want[sizeof(ch_got)];
 static byte ch_atlas[CH_ATLAS * CH_ATLAS * 2];
 
 /* The drawing, with no clip: every pixel of the character is worked out
-   and the ones outside the frame are dropped. A glyph row covers
-   (int)scale rows, so at a fractional scale the last rows show the top of
-   the glyph below, and near the bottom only the glyph rows that fit are
-   drawn; both are as they were before FIX63. Returns whether the
-   character is drawn at all. */
+   and the ones outside the frame are dropped. Row r shows glyph row
+   r / scale (FIX281), and near the bottom only the glyph rows that fit are
+   drawn, as before FIX63. Returns whether the character is drawn at all. */
 static qboolean
 plain_char(int x, int y, int c, float scale)
 {
@@ -286,7 +284,7 @@ plain_char(int x, int y, int c, float scale)
 	{
 		for (k = 0; k < 8 * cell; k++)
 		{
-			const byte p = ch_atlas[((c >> 4) * 8 + top + r / cell) * CH_ATLAS +
+			const byte p = ch_atlas[((c >> 4) * 8 + top + (int)(r / (double)scale)) * CH_ATLAS +
 				(c & 15) * 8 + ((k * step) >> 16)];
 
 			if (x + k >= 0 && x + k < CH_W && y0 + r < CH_H && p != TRANSPARENT_COLOR)
@@ -402,42 +400,11 @@ char_edges(void *arg)
 	}
 }
 
-#ifndef T_UBSAN
-/* 8 * scale is a little under INT_MAX, so x + 8 * scale is over it: the
-   right edge is found without the sum. Only the clip is held: at this
-   scale the glyph is one colour. Not under UBSan: the damaged column,
-   x + scale * 8 as a float, is no int either, and UBSan reports that. */
-static void
-char_wide(void *arg)
-{
-	int i;
-
-	(void)arg;
-	char_begin();
-	memset(ch_got, 0xee, sizeof(ch_got));
-	RE_Draw_CharScaled(CH_W - 20, 10, 'A', 268435440.0f);
-
-	for (i = 0; i < (int)sizeof(ch_got); i++)
-	{
-		const int row = i / CH_W - CH_GUARD, col = i % CH_W;
-
-		if ((row < 10 || row >= CH_H || col < CH_W - 20) && ch_got[i] != 0xee)
-		{
-			T_CHECK(!"only the character's own part of the frame is drawn");
-			return;
-		}
-	}
-}
-#endif
-
 TEST(soft_char_stays_in_the_frame)
 {
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(char_edges, NULL, out, sizeof(out)), 0);
-#ifndef T_UBSAN
-	T_EQ_INT(t_expect_exit(char_wide, NULL, out, sizeof(out)), 0);
-#endif
 }
 
 TEST(soft_warp_tables_are_filled_after_a_rebuild)

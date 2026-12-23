@@ -261,6 +261,21 @@ sg_fwrite(const void *src, size_t n, FILE *f)
 	}
 }
 
+/*
+ * A savegame can come from anywhere. A length or an
+ * index that this game never writes ends the game in
+ * the console, before anything uses it.
+ */
+static void
+CheckRange(FILE *f, const char *what, int value, int min, int max)
+{
+	if ((value < min) || (value > max))
+	{
+		fclose(f);
+		gi.error("Damaged savegame: %s is %d, not %d to %d", what, value, min, max);
+	}
+}
+
 const field_t *
 FindSpawntempField(const char *key)
 {
@@ -347,6 +362,8 @@ InitAllocations(void)
 void
 InitGame(void)
 {
+	G_ResetUses();
+
 	gi.dprintf("Game is starting up.\n");
 	gi.dprintf("Game is %s built on %s.\n", GAMEVERSION, BUILD_DATE);
 
@@ -752,28 +769,7 @@ WriteStruct(FILE *f, const void *base, void *temp, const structdef_t *sd)
 static void
 ReadStringToBuf(FILE *f, int len, char *out, size_t out_sz)
 {
-	*out = 0;
-
-	if (!len)
-	{
-		return;
-	}
-
-	if (len < 0)
-	{
-		fclose(f);
-		gi.error("%s: string length < 0", __func__);
-		return;
-	}
-
-	if (len >= (int)out_sz)
-	{
-		fclose(f);
-		gi.error("%s: string is too long for buffer: %i > %i ",
-				__func__, len, (int)out_sz);
-		return;
-	}
-
+	CheckRange(f, "name length", len, 1, (int)out_sz - 1);
 	sg_fread(out, len, f);
 	out[len] = 0;
 }
@@ -789,12 +785,9 @@ ReadString(FILE *f, int len, int tag)
 		return NULL;
 	}
 
-	if (len < 0)
-	{
-		fclose(f);
-		gi.error("%s: string length < 0", __func__);
-		return NULL;
-	}
+	/* a text is a token of the map's entities or
+	   of a command, or shorter, and its NUL */
+	CheckRange(f, "text length", len, 1, MAX_TOKEN_CHARS);
 
 	s = gi.TagMalloc(len + 1, tag);
 	if (!s)
@@ -826,8 +819,18 @@ ReadFunction(FILE *f, int len, const functionList_t *fnl)
 	fn = FindFunctionByName(funcStr, fnl);
 	if (!fn)
 	{
+		/* The game calls most of them without a check. It has one
+		   for sight, and the saves of engines before May 2023
+		   have a makron_sight there, which is gone. */
+		if (fnl != &fnlist_mi_sight)
+		{
+			fclose(f);
+			gi.error("Damaged savegame: function %s not found in %s",
+				funcStr, fnl ? fnl->name : "unknown list");
+		}
+
 		gi.dprintf("%s: function %s not found in %s\n",
-			__func__, funcStr, fnl ? fnl->name : "unknown list");
+			__func__, funcStr, fnl->name);
 	}
 
 	return fn;
@@ -849,8 +852,8 @@ ReadMmove(FILE *f, int len)
 	mm = FindMmoveByName(mmoveStr);
 	if (!mm)
 	{
-		gi.dprintf("%s: mmove %s not found\n",
-			__func__, mmoveStr);
+		fclose(f);
+		gi.error("Damaged savegame: mmove %s not found", mmoveStr);
 	}
 
 	return mm;
@@ -887,19 +890,12 @@ ReadField(FILE *f, const field_t *field, void *base, const fptrList_t *fpl)
 			break;
 		case F_EDICT:
 			index = *(int *)p;
-
-			if ((index < 0) || (index >= game.maxentities))
-			{
-				*(edict_t **)p = NULL;
-			}
-			else
-			{
-				*(edict_t **)p = &g_edicts[index];
-			}
-
+			CheckRange(f, field->name, index, -1, game.maxentities - 1);
+			*(edict_t **)p = (index < 0) ? NULL : &g_edicts[index];
 			break;
 		case F_ITEM:
 			index = *(int *)p;
+			CheckRange(f, field->name, index, -1, itemlist_len - 1);
 			*(gitem_t **)p = GetItemByIndex(index);
 			break;
 		case F_FUNCTION:
@@ -950,17 +946,29 @@ WriteClient(FILE *f, const gclient_t *client)
  * Read the client struct from a file
  */
 static void
-SanitizeClientStruct(gclient_t *cl)
+SanitizeClientStruct(FILE *f, gclient_t *cl)
 {
 	client_persistant_t *p;
 
 	p = &cl->pers;
 	p->userinfo[sizeof(p->userinfo) - 1] = 0;
 	p->netname[sizeof(p->netname) - 1] = 0;
+	CheckRange(f, "the selected item", p->selected_item, -1, itemlist_len - 1);
 
 	p = &cl->resp.coop_respawn;
 	p->userinfo[sizeof(p->userinfo) - 1] = 0;
 	p->netname[sizeof(p->netname) - 1] = 0;
+	CheckRange(f, "the selected item", p->selected_item, -1, itemlist_len - 1);
+
+	/* a pointer of the game that saved */
+	cl->chase_target = NULL;
+
+	/* the view and what it is made of, each a run of floats */
+	G_BoundView(&cl->ps);
+	G_BoundAngles(cl->kick_angles, &cl->next_drown_time - cl->kick_angles);
+
+	/* the four timers, in frames: up to 155 days in one level */
+	G_BoundNumbers(&cl->quad_framenum, 4, 1 << 27);
 
 	ValidateSelectedItem(cl);
 	cl->ammo_index = GetWeaponAmmoIndex(cl->pers.weapon);
@@ -971,12 +979,13 @@ static void
 ReadClient(FILE *f, gclient_t *client, short save_ver)
 {
 	ReadStruct(f, client, &sd_client, save_ver);
-	SanitizeClientStruct(client);
 
 	if (save_ver < 3)
 	{
 		InitClientResp(client);
 	}
+
+	SanitizeClientStruct(f, client);
 }
 
 /* ========================================================= */
@@ -1304,7 +1313,7 @@ WriteLevel(const char *filename)
  * Called by ReadLevel.
  */
 static void
-SanitizeLevelStruct(void)
+SanitizeLevelStruct(FILE *f)
 {
 	/* ensure inline strings are null terminated */
 	level.level_name[sizeof(level.level_name) - 1] = 0;
@@ -1313,14 +1322,95 @@ SanitizeLevelStruct(void)
 
 	level.pic_health = gi.imageindex("i_health");
 
-	level.body_que %= BODY_QUEUE_SIZE;
+	G_BoundPosition(level.intermission_origin);
+	G_BoundAngles(level.intermission_angle, 3);
+
+	CheckRange(f, "the body queue's slot", level.body_que, 0, BODY_QUEUE_SIZE - 1);
+
+	/* AI_SetSightClient counts from it to the
+	   next client, until it is back */
+	if (level.sight_client)
+	{
+		CheckRange(f, "sight_client", level.sight_client - g_edicts, 1, game.maxclients);
+	}
 }
 
 static void
 ReadLevelLocals(FILE *f)
 {
 	ReadStruct(f, &level, &sd_level, 0);
-	SanitizeLevelStruct();
+	SanitizeLevelStruct(f);
+}
+
+/*
+ * What the game teams, and what is a team of one
+ * without a team: a door and a part of a turret.
+ */
+static qboolean
+NeedsMaster(const edict_t *ent)
+{
+	return ent->team || (ent->blocked == door_blocked) || (ent->blocked == turret_blocked);
+}
+
+/*
+ * The game follows the links of a team to their
+ * end, so each has to lead to one of the same team,
+ * and a ring of them has to go. An item moves its
+ * teamchain into its chain when it drops to the
+ * floor, so the two are one way, and never both.
+ */
+static void
+CheckTeams(FILE *f)
+{
+	int *seen = gi.TagMalloc(game.maxentities * sizeof(*seen), TAG_LEVEL);
+	edict_t *ent, *next;
+	int i;
+
+	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
+	{
+		const edict_t *master = ent->teammaster;
+
+		if (ent->teamchain && ent->chain)
+		{
+			fclose(f);
+			gi.error("Damaged savegame: entity %d has a teamchain and a chain", i);
+		}
+
+		/* A good save can have these: a killtarget
+		   takes an entity out of its team. */
+		if (master ? (!master->inuse || (master->teammaster != master)) : NeedsMaster(ent))
+		{
+			ent->teammaster = ent;
+		}
+	}
+
+	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
+	{
+		next = ent->teamchain ? ent->teamchain : ent->chain;
+
+		if (next && (!next->inuse || (next->teammaster != ent->teammaster)))
+		{
+			ent->teamchain = ent->chain = NULL;
+		}
+	}
+
+	for (i = 0; i < globals.num_edicts; i++)
+	{
+		for (ent = &g_edicts[i]; ent && !seen[ent - g_edicts]; ent = next)
+		{
+			seen[ent - g_edicts] = i + 1;
+			next = ent->teamchain ? ent->teamchain : ent->chain;
+		}
+
+		if (ent && (seen[ent - g_edicts] == i + 1))
+		{
+			fclose(f);
+			gi.error("Damaged savegame: the %s of entity %d has no end",
+				ent->teamchain ? "teamchain" : "chain", i);
+		}
+	}
+
+	gi.TagFree(seen);
 }
 
 /*
@@ -1335,7 +1425,7 @@ ReadLevelLocals(FILE *f)
 void
 ReadLevel(const char *filename)
 {
-	int entnum;
+	int entnum, last;
 	FILE *f;
 	int i;
 	edict_t *ent;
@@ -1370,20 +1460,18 @@ ReadLevel(const char *filename)
 	ReadLevelLocals(f);
 
 	/* load all the entities */
-	while (1)
+	for (last = -1; ; last = entnum)
 	{
 		sg_fread(&entnum, sizeof(entnum), f);
 
-		if ((entnum < -1) || (entnum >= game.maxentities))
-		{
-			fclose(f);
-			gi.error("%s: entnum out of bounds: %d", __func__, entnum);
-		}
-
-		if (entnum == -1)
+		if ((entnum == -1) && (last >= 0))
 		{
 			break;
 		}
+
+		/* the world, then each other one once, in their order */
+		CheckRange(f, "the entity number", entnum, last + 1,
+				(last < 0) ? 0 : game.maxentities - 1);
 
 		if (entnum >= globals.num_edicts)
 		{
@@ -1403,10 +1491,14 @@ ReadLevel(const char *filename)
 			ent->classname = "noclass";
 		}
 
+		G_BoundMotion(ent);
+
 		/* let the server rebuild world links for this ent */
 		memset(&ent->area, 0, sizeof(ent->area));
 		gi.linkentity(ent);
 	}
+
+	CheckTeams(f);
 
 	fclose(f);
 

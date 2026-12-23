@@ -322,7 +322,7 @@ LerpAngle(float a2, float a1, float frac)
 float
 anglemod(float a)
 {
-	a = (360.0 / 65536) * ((int)(a * (65536 / 360.0)) & 65535);
+	a = (360.0 / 65536) * ((long long)(a * (65536 / 360.0)) & 65535);
 	return a;
 }
 

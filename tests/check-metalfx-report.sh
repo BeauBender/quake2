@@ -185,6 +185,7 @@ sh "$root/scripts/pins/build-tool.sh" "$tmp/framediff" "$root/scripts/pins/frame
 mkdir "$tmp/repo" "$tmp/plain" "$tmp/fakegit" "$tmp/real" "$tmp/ro" "$tmp/stubfail" "$tmp/stubtrue" "$tmp/scen" "$tmp/out" \
     "$tmp/makefail" "$tmp/maketrue" "$tmp/quietup" "$tmp/basedir" "$tmp/basedir/baseq2"
 git -C "$tmp/repo" init -q || { bad "git init failed"; exit 1; }
+git -C "$tmp/repo" config maintenance.auto false
 mkdir "$tmp/fakegit/.git"
 ln -s "$tmp/real" "$tmp/link"
 mkdir "$tmp/plain/dest"; ln -s "$tmp/plain/dest" "$tmp/plain/lnk"
@@ -672,7 +673,7 @@ limit" "$out"
     mkeng "$w/loose" "$tmp/eng-cfg"
     if on build-stale build-commit build-family e2e-run e2e-restored e2e-leak e2e-status e2e-quality e2e-crop e2e-index rdir-exists crops-stale; then
     mkeng "$w/ft/release" "$tmp/eng-cfg"; mkdir -p "$w/ft/src"; touch "$w/ft/Makefile"
-    git -C "$w/ft" init -q && git -C "$w/ft" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x || ko build-commit "fixture"
+    git -C "$w/ft" init -q && git -C "$w/ft" config maintenance.auto false && git -C "$w/ft" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x || ko build-commit "fixture"
     want=$(git -C "$w/ft" rev-parse --short=8 HEAD)
     out=$(PATH="$tmp/makefail:$PATH" e2e "$w/ft/release/quake2" "$w/oa" 2>&1); want_rc build-stale 3 $?
     want_has build-stale "out of date" "$out"

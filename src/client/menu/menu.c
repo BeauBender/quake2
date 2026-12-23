@@ -37,6 +37,7 @@
 
 #include "../header/client.h"
 #include "../input/header/gyro.h"
+#include "../input/header/input.h"
 #include "../input/header/touch.h"
 #include "../sound/header/local.h"
 #include "../header/upscale.h"
@@ -84,6 +85,8 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
+static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
+								   M_SetArmed and each server found */
 
 static menupopup_s m_popup;
 
@@ -104,6 +107,26 @@ M_IsGame(const char *gamename)
 	{
 		return true;
 	}
+
+	return false;
+}
+
+/* The name of a map or a mod, read from a directory or from maps.lst, goes
+   into a line of command text only if the line stays one command: a volume
+   may give back a ';' that was not written (FIX435). Else a popup says so. */
+static qboolean
+M_NameFitsCommand(const char *name)
+{
+	if (!name[Cmd_NameSpan(name)])
+	{
+		return true;
+	}
+
+	Menu_StartPopup(&m_popup,
+		"This name holds a ';', a quote\n"
+		"or a control character: rename\n"
+		"it to start it from here.",
+		3000);
 
 	return false;
 }
@@ -152,10 +175,29 @@ M_ForceMenuOff(void)
 	Cvar_Set("paused", "0");
 }
 
+/*
+ * Sets or clears a flag by which the next select, or the next key, does
+ * another thing than the one before: a warning that the next select
+ * confirms, a question, a wait for a key. Each such flag of the menus is
+ * changed here and nowhere else (tests/check-menu-audit.sh), for that is a
+ * new page to a finger: one that was down before is not the answer.
+ */
+void
+M_SetArmed(int *flag, int on)
+{
+	if (*flag != on)
+	{
+		*flag = on;
+		m_pagenumber++;
+	}
+}
+
 static void
 M_PopMenu(qboolean silent)
 {
 	menuframework_s *menu;
+
+	m_pagenumber++;
 
 	if (m_menudepth <= 0)
 	{
@@ -275,6 +317,7 @@ M_PushMenu(menuframework_s* menu)
 
 	m_layers[m_menudepth] = menu;
 	m_menudepth++;
+	m_pagenumber++;
 
 	m_entersound = true;
 
@@ -568,66 +611,67 @@ QuitFunc(void *unused)
 }
 
 static void
-InitMainMenu(void)
+MainMenu_Layout(menuframework_s *m)
 {
-	float scale = SCR_GetMenuScale();
-	int i = 0;
-	int x = 0;
-	int y = 0;
-	int w = 0;
-	int h = 0;
+	menubitmap_s *const items[] = {&s_game, &s_multiplayer, &s_options, &s_video, &s_quit};
+	const int nitems = sizeof(items) / sizeof(items[0]);
+	const float scale = SCR_GetMenuScale();
 	int widest = -1;
+	int x, y, w, h, i;
 
-	char * names[] = {
-		"m_main_game",
-		"m_main_multiplayer",
-		"m_main_options",
-		"m_main_video",
-		"m_main_quit",
-		NULL
-	};
-
-	for (i = 0; names[i] != 0; i++)
+	for (i = 0; i < nitems; i++)
 	{
-		Draw_GetPicSize(&w, &h, names[i]);
-
-		if (w > widest)
+		if (items[i]->width > widest)
 		{
-			widest = w;
+			widest = items[i]->width;
 		}
 	}
 
 	x = (viddef.width / scale - widest + 70) / 2;
 	y = (viddef.height / (2 * scale) - 110);
 
+	Draw_GetPicSize(&w, &h, "m_main_plaque");
+	s_plaque.generic.x = (x - (m_cursor_width + 5) - w);
+	s_plaque.generic.y = y;
+	s_logo.generic.x = (x - (m_cursor_width + 5) - w);
+	s_logo.generic.y = y + h + 5;
+	y += 10;
+
+	for (i = 0; i < nitems; i++)
+	{
+		items[i]->generic.x = x;
+		items[i]->generic.y = y;
+		y += items[i]->height + 8;
+	}
+
+	Menu_Center(m);
+}
+
+static void
+InitMainMenu(void)
+{
+	int w = 0;
+	int h = 0;
+
 	int tmp = s_main.cursor;
 	memset(&s_main, 0, sizeof( menuframework_s ));
 	s_main.cursor = tmp;
-
-	Draw_GetPicSize(&w, &h, "m_main_plaque");
+	s_main.layout = MainMenu_Layout;
 
 	s_plaque.generic.type = MTYPE_BITMAP;
 	s_plaque.generic.flags = QMF_LEFT_JUSTIFY | QMF_INACTIVE;
-	s_plaque.generic.x = (x - (m_cursor_width + 5) - w);
-	s_plaque.generic.y = y;
 	s_plaque.generic.name = "m_main_plaque";
 	s_plaque.generic.callback = NULL;
 	s_plaque.focuspic = 0;
 
 	s_logo.generic.type = MTYPE_BITMAP;
 	s_logo.generic.flags = QMF_LEFT_JUSTIFY | QMF_INACTIVE;
-	s_logo.generic.x = (x - (m_cursor_width + 5) - w);
-	s_logo.generic.y = y + h + 5;
 	s_logo.generic.name = "m_main_logo";
 	s_logo.generic.callback = NULL;
 	s_logo.focuspic = 0;
 
-	y += 10;
-
 	s_game.generic.type = MTYPE_BITMAP;
 	s_game.generic.flags = QMF_LEFT_JUSTIFY | QMF_HIGHLIGHT_IF_FOCUS;
-	s_game.generic.x = x;
-	s_game.generic.y = y;
 	s_game.generic.name = "m_main_game";
 	s_game.generic.callback = GameFunc;
 	s_game.focuspic = "m_main_game_sel";
@@ -635,12 +679,9 @@ InitMainMenu(void)
 	Draw_GetPicSize(&w, &h, ( char * )s_game.generic.name);
 	s_game.width = w;
 	s_game.height = h;
-	y += h + 8;
 
 	s_multiplayer.generic.type = MTYPE_BITMAP;
 	s_multiplayer.generic.flags = QMF_LEFT_JUSTIFY | QMF_HIGHLIGHT_IF_FOCUS;
-	s_multiplayer.generic.x = x;
-	s_multiplayer.generic.y = y;
 	s_multiplayer.generic.name = "m_main_multiplayer";
 	s_multiplayer.generic.callback = MultiplayerFunc;
 	s_multiplayer.focuspic = "m_main_multiplayer_sel";
@@ -648,12 +689,9 @@ InitMainMenu(void)
 	Draw_GetPicSize(&w, &h, ( char * )s_multiplayer.generic.name);
 	s_multiplayer.width = w;
 	s_multiplayer.height = h;
-	y += h + 8;
 
 	s_options.generic.type = MTYPE_BITMAP;
 	s_options.generic.flags = QMF_LEFT_JUSTIFY | QMF_HIGHLIGHT_IF_FOCUS;
-	s_options.generic.x = x;
-	s_options.generic.y = y;
 	s_options.generic.name = "m_main_options";
 	s_options.generic.callback = OptionsFunc;
 	s_options.focuspic = "m_main_options_sel";
@@ -661,12 +699,9 @@ InitMainMenu(void)
 	Draw_GetPicSize(&w, &h, ( char * )s_options.generic.name);
 	s_options.width = w;
 	s_options.height = h;
-	y += h + 8;
 
 	s_video.generic.type = MTYPE_BITMAP;
 	s_video.generic.flags = QMF_LEFT_JUSTIFY | QMF_HIGHLIGHT_IF_FOCUS;
-	s_video.generic.x = x;
-	s_video.generic.y = y;
 	s_video.generic.name = "m_main_video";
 	s_video.generic.callback = VideoFunc;
 	s_video.focuspic = "m_main_video_sel";
@@ -674,12 +709,9 @@ InitMainMenu(void)
 	Draw_GetPicSize(&w, &h, ( char * )s_video.generic.name);
 	s_video.width = w;
 	s_video.height = h;
-	y += h + 8;
 
 	s_quit.generic.type = MTYPE_BITMAP;
 	s_quit.generic.flags = QMF_LEFT_JUSTIFY | QMF_HIGHLIGHT_IF_FOCUS;
-	s_quit.generic.x = x;
-	s_quit.generic.y = y;
 	s_quit.generic.name = "m_main_quit";
 	s_quit.generic.callback = QuitFunc;
 	s_quit.focuspic = "m_main_quit_sel";
@@ -703,7 +735,7 @@ InitMainMenu(void)
 	Menu_AddItem(&s_main, (void *)&s_video);
 	Menu_AddItem(&s_main, (void *)&s_quit);
 
-	Menu_Center(&s_main);
+	Menu_Layout(&s_main);
 }
 
 
@@ -778,12 +810,19 @@ StartNetworkServerFunc(void *unused)
 }
 
 static void
+Multiplayer_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = (int)(viddef.width * 0.50f) - 64 * scale;
+	Menu_Center(m);
+}
+
+static void
 Multiplayer_MenuInit(void)
 {
-	float scale = SCR_GetMenuScale();
-
-	s_multiplayer_menu.x = (int)(viddef.width * 0.50f) - 64 * scale;
 	s_multiplayer_menu.nitems = 0;
+	s_multiplayer_menu.layout = Multiplayer_Layout;
 	s_multiplayer_menu.banner = "m_banner_multiplayer";
 
 	s_join_network_server_action.generic.type = MTYPE_ACTION;
@@ -821,7 +860,7 @@ Multiplayer_MenuInit(void)
 
 	Menu_SetStatusBar(&s_multiplayer_menu, NULL);
 
-	Menu_Center(&s_multiplayer_menu);
+	Menu_Layout(&s_multiplayer_menu);
 }
 
 static void
@@ -1028,7 +1067,7 @@ KeyBindingFunc(void *self)
 		M_UnbindCommand(bindnames[a->generic.localdata[0]][0], KEYS_KEYBOARD_MOUSE);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_keys_menu, "press a key or button for this action");
 }
@@ -1077,7 +1116,7 @@ Keys_MenuKey(menuframework_s *m, int key)
 		}
 
 		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1174,7 +1213,7 @@ MultiplayerKeyBindingFunc(void *self)
 		M_UnbindCommand(multiplayer_key_bindnames[a->generic.localdata[0]][0], KEYS_ALL);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_multiplayer_keys_menu, "press a key or button for this action");
 }
@@ -1223,7 +1262,7 @@ MultiplayerKeys_MenuKey(menuframework_s *m, int key)
 		}
 
 		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1365,7 +1404,7 @@ ControllerButtonBindingFunc(void *self)
 		M_UnbindCommand(controller_bindnames[a->generic.localdata[0]][0], KEYS_CONTROLLER);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_controller_buttons_menu, "press a button for this action");
 }
@@ -1414,7 +1453,7 @@ ControllerButtons_MenuKey(menuframework_s *m, int key)
 		}
 
 		GamepadMenu_StatusPrompt(m);
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1532,7 +1571,7 @@ ControllerAltButtonBindingFunc(void *self)
 		M_UnbindCommand(controller_alt_bindnames[a->generic.localdata[0]][0], KEYS_CONTROLLER_ALT);
 	}
 
-	menukeyitem_bind = true;
+	M_SetArmed(&menukeyitem_bind, true);
 
 	Menu_SetStatusBar(&s_controller_alt_buttons_menu, "press a button for this action");
 }
@@ -1582,7 +1621,7 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 		}
 
 		GamepadMenu_StatusPrompt(m);
-		menukeyitem_bind = false;
+		M_SetArmed(&menukeyitem_bind, false);
 		return menu_out_sound;
 	}
 
@@ -1632,6 +1671,18 @@ StickLayoutFunc(void *unused)
 }
 
 static void
+Stick_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = (int)(viddef.width * 0.50f);
+	s_stk_title_text[0].generic.x = 48 * scale;
+	s_stk_title_text[1].generic.x = 48 * scale;
+	s_stk_title_text[2].generic.x = 48 * scale;
+	Menu_Center(m);
+}
+
+static void
 Stick_MenuInit(void)
 {
 	static const char *stick_layouts[] =
@@ -1655,10 +1706,9 @@ Stick_MenuInit(void)
 	};
 
 	unsigned short int y = 0, i;
-	float scale = SCR_GetMenuScale();
 
-	s_sticks_config_menu.x = (int)(viddef.width * 0.50f);
 	s_sticks_config_menu.nitems = 0;
+	s_sticks_config_menu.layout = Stick_Layout;
 
 	s_stk_layout_box.generic.type = MTYPE_SPINCONTROL;
 	s_stk_layout_box.generic.x = 0;
@@ -1709,7 +1759,6 @@ Stick_MenuInit(void)
 	for (i = 0; i < 2; i++)
 	{
 		s_stk_title_text[i].generic.type = MTYPE_SEPARATOR;
-		s_stk_title_text[i].generic.x = 48 * scale;
 
 		s_stk_expo_slider[i].generic.type = MTYPE_SLIDER;
 		s_stk_expo_slider[i].generic.x = 0;
@@ -1728,7 +1777,6 @@ Stick_MenuInit(void)
 	}
 
 	s_stk_title_text[2].generic.type = MTYPE_SEPARATOR;
-	s_stk_title_text[2].generic.x = 48 * scale;
 	s_stk_title_text[2].generic.y = (y += 22);
 	s_stk_title_text[2].generic.name = "both sticks";
 
@@ -1753,7 +1801,7 @@ Stick_MenuInit(void)
 	Menu_AddItem(&s_sticks_config_menu, (void *)&s_stk_title_text[2]);
 	Menu_AddItem(&s_sticks_config_menu, (void *)&s_stk_threshold_slider);
 
-	Menu_Center(&s_sticks_config_menu);
+	Menu_Layout(&s_sticks_config_menu);
 }
 
 static void
@@ -1861,6 +1909,17 @@ GyroAcceThreshFunc(void *unused)
 }
 
 static void
+Gyro_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = (int)(viddef.width * 0.50f);
+	s_calibrating_text[0].generic.x = 48 * scale + 32;
+	s_calibrating_text[1].generic.x = 48 * scale + 32;
+	Menu_Center(m);
+}
+
+static void
 Gyro_MenuInit(void)
 {
 	static const char *gyro_modes[] =
@@ -1896,10 +1955,9 @@ Gyro_MenuInit(void)
 	};
 
 	unsigned short int y = 0;
-	float scale = SCR_GetMenuScale();
 
-	s_gyro_menu.x = (int)(viddef.width * 0.50f);
 	s_gyro_menu.nitems = 0;
+	s_gyro_menu.layout = Gyro_Layout;
 
 	s_gyro_mode_box.generic.type = MTYPE_SPINCONTROL;
 	s_gyro_mode_box.generic.x = 0;
@@ -2014,12 +2072,10 @@ Gyro_MenuInit(void)
 	}
 
 	s_calibrating_text[0].generic.type = MTYPE_SEPARATOR;
-	s_calibrating_text[0].generic.x = 48 * scale + 32;
 	s_calibrating_text[0].generic.y = (y += 20);
 	s_calibrating_text[0].generic.name = "place the gamepad on a flat,";
 
 	s_calibrating_text[1].generic.type = MTYPE_SEPARATOR;
-	s_calibrating_text[1].generic.x = 48 * scale + 32;
 	s_calibrating_text[1].generic.y = (y += 10);
 	s_calibrating_text[1].generic.name = "stable surface to...";
 
@@ -2059,7 +2115,7 @@ Gyro_MenuInit(void)
 		Menu_SetStatusBar(&s_gyro_menu, "Calibration required");
 	}
 
-	Menu_Center(&s_gyro_menu);
+	Menu_Layout(&s_gyro_menu);
 }
 
 static void
@@ -2734,6 +2790,7 @@ UpscaleProgress_MenuDraw(menuframework_s *m)
 	}
 
 	/* the screen's overlay (SCR_DrawUpscale) stands aside for this page */
+	m->x = viddef.width / 2;
 	m->y = UpscaleDrawLines(text, y) + 10;
 	Default_MenuDraw(m);
 }
@@ -2775,7 +2832,6 @@ UpscaleStartFunc(void *unused)
 	CL_UpscaleFromMenu();
 	Cbuf_AddText(cmd);
 
-	s_upscale_progress_menu.x = viddef.width / 2;
 	s_upscale_progress_menu.nitems = 0;
 	s_upscale_progress_menu.cursor = 0;
 	s_upscale_cancel_action.generic.type = MTYPE_ACTION;
@@ -3066,6 +3122,15 @@ M_Menu_UpscaleTextures_f(void)
 }
 
 static void
+Options_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = viddef.width / 2;
+	m->y = viddef.height / (2 * scale) - 58;
+}
+
+static void
 Options_MenuInit(void)
 {
 	static const char *ogg_shuffle_items[] =
@@ -3113,14 +3178,13 @@ Options_MenuInit(void)
 		NULL
 	};
 
-	float scale = SCR_GetMenuScale();
 	unsigned short int y = 0;
 
 	/* configure controls menu and menu items */
-	s_options_menu.x = viddef.width / 2;
-	s_options_menu.y = viddef.height / (2 * scale) - 58;
 	s_options_menu.banner = "m_banner_options";
 	s_options_menu.nitems = 0;
+	s_options_menu.layout = Options_Layout;
+	Menu_Layout(&s_options_menu);
 
 	s_options_sfxvolume_slider.generic.type = MTYPE_SLIDER;
 	s_options_sfxvolume_slider.generic.x = 0;
@@ -3937,6 +4001,11 @@ ModsApplyActionFunc(void *unused)
 		return;
 	}
 
+	if (!M_NameFitsCommand(modnames.data[i]))
+	{
+		return;
+	}
+
 	if (Com_ServerState())
 	{
 		// equivalent to "killserver" cmd, but avoids cvar latching below
@@ -4242,7 +4311,7 @@ LoadSave_DropQuestion(menuframework_s *m)
 {
 	(void)m;
 
-	menukeyitem_delete = false;
+	M_SetArmed(&menukeyitem_delete, false);
 	Menu_SetStatusBar(&s_loadgame_menu, m_loadsave_statusbar);
 	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
 }
@@ -4260,14 +4329,14 @@ PromptDeleteSaveFunc(menuframework_s *m)
 	{
 		if (m_quicksavestate != SAVE_EMPTY)
 		{
-			menukeyitem_delete = true;
+			M_SetArmed(&menukeyitem_delete, true);
 		}
 	}
 	else
 	{
 		if (m_savestates[item->localdata[0] - m_loadsave_page * MAX_SAVESLOTS] != SAVE_EMPTY)
 		{
-			menukeyitem_delete = true;
+			M_SetArmed(&menukeyitem_delete, true);
 		}
 	}
 
@@ -4281,7 +4350,7 @@ static qboolean
 ExecDeleteSaveFunc(menuframework_s *m, int menu_key)
 {
 	menucommon_s *item = Menu_ItemAtCursor(m);
-	menukeyitem_delete = false;
+	M_SetArmed(&menukeyitem_delete, false);
 
 	if (menu_key == K_ENTER || menu_key == 'y' || menu_key == 'Y')
 	{
@@ -4345,6 +4414,7 @@ LoadSave_AdjustPage(int dir)
 	int i;
 
 	m_loadsave_page += dir;
+	m_pagenumber++;
 
 	if (m_loadsave_page >= MAX_SAVEPAGES)
 	{
@@ -4393,15 +4463,23 @@ LoadGameCallback(void *self)
 }
 
 static void
+LoadGame_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = viddef.width / 2 - (120 * scale);
+	m->y = viddef.height / (2 * scale) - 58;
+}
+
+static void
 LoadGame_MenuInit(void)
 {
 	int i;
-	float scale = SCR_GetMenuScale();
 
-	s_loadgame_menu.x = viddef.width / 2 - (120 * scale);
-	s_loadgame_menu.y = viddef.height / (2 * scale) - 58;
 	s_loadgame_menu.banner = "m_banner_load_game";
 	s_loadgame_menu.nitems = 0;
+	s_loadgame_menu.layout = LoadGame_Layout;
+	Menu_Layout(&s_loadgame_menu);
 
 	m_loadsave_owner = &s_loadgame_menu;
 	Create_Savestrings();
@@ -4569,15 +4647,23 @@ SaveGameCallback(void *self)
 }
 
 static void
+SaveGame_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = viddef.width / 2 - (120 * scale);
+	m->y = viddef.height / (2 * scale) - 58;
+}
+
+static void
 SaveGame_MenuInit(void)
 {
 	int i;
-	float scale = SCR_GetMenuScale();
 
-	s_savegame_menu.x = viddef.width / 2 - (120 * scale);
-	s_savegame_menu.y = viddef.height / (2 * scale) - 58;
 	s_savegame_menu.banner = "m_banner_save_game";
 	s_savegame_menu.nitems = 0;
+	s_savegame_menu.layout = SaveGame_Layout;
+	Menu_Layout(&s_savegame_menu);
 
 	m_loadsave_owner = &s_savegame_menu;
 	Create_Savestrings();
@@ -4750,6 +4836,14 @@ M_AddToServerList(netadr_t adr, char *info)
 	Q_strlcpy(local_server_netadr_strings[m_num_servers], s,
 			sizeof(local_server_netadr_strings[m_num_servers]));
 	m_num_servers++;
+
+	/* a row that did nothing now joins it, which ends the game; under a
+	   message box a press closes the box, whatever the row, and no other
+	   page has these rows */
+	if (M_GetActiveMenu() == &s_joinserver_menu && !Menu_PopupActive(&m_popup))
+	{
+		m_pagenumber++;
+	}
 }
 
 static void
@@ -4816,13 +4910,22 @@ SearchLocalGamesFunc(void *self)
 }
 
 static void
+JoinServer_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = (int)(viddef.width * 0.50f) - 120 * scale;
+	s_joinserver_server_title.generic.x = 80 * scale;
+	Menu_Center(m);
+}
+
+static void
 JoinServer_MenuInit(void)
 {
 	int i;
-	float scale = SCR_GetMenuScale();
 
-	s_joinserver_menu.x = (int)(viddef.width * 0.50f) - 120 * scale;
 	s_joinserver_menu.nitems = 0;
+	s_joinserver_menu.layout = JoinServer_Layout;
 	s_joinserver_menu.banner = "m_banner_join_server";
 
 	s_joinserver_address_book_action.generic.type = MTYPE_ACTION;
@@ -4851,7 +4954,6 @@ JoinServer_MenuInit(void)
 	s_joinserver_server_title.generic.type = MTYPE_SEPARATOR;
 	s_joinserver_server_title.generic.name = "connect to...";
 	s_joinserver_server_title.generic.y = 30;
-	s_joinserver_server_title.generic.x = 80 * scale;
 
 	for (i = 0; i < MAX_LOCAL_SERVERS; i++)
 	{
@@ -4874,7 +4976,7 @@ JoinServer_MenuInit(void)
 		Menu_AddItem(&s_joinserver_menu, &s_joinserver_server_actions[i]);
 	}
 
-	Menu_Center(&s_joinserver_menu);
+	Menu_Layout(&s_joinserver_menu);
 
 	SearchLocalGames();
 }
@@ -4982,6 +5084,11 @@ StartServerActionFunc(void *self)
 	}
 
 	startmap++;
+
+	if (!M_NameFitsCommand(startmap))
+	{
+		return;
+	}
 
 	maxclients = (float)strtod(s_maxclients_field.buffer, (char **)NULL);
 	timelimit = (float)strtod(s_timelimit_field.buffer, (char **)NULL);
@@ -5149,6 +5256,17 @@ MapsInFolder(strlist_t *maps)
 }
 
 static void
+StartServer_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = (int)(viddef.width * 0.50f);
+	s_startserver_dmoptions_action.generic.x = 24 * scale;
+	s_startserver_start_action.generic.x = 24 * scale;
+	Menu_Center(m);
+}
+
+static void
 StartServer_MenuInit(void)
 {
 	int y;
@@ -5166,8 +5284,6 @@ StartServer_MenuInit(void)
 		"tag",
 		NULL
 	};
-
-	float scale = SCR_GetMenuScale();
 
 	/* initialize list of maps once, reuse it afterwards (=> it isn't freed unless the game dir is changed) */
 	if (!maplist.num)
@@ -5187,9 +5303,9 @@ StartServer_MenuInit(void)
 	}
 
 	/* initialize the menu stuff */
-	s_startserver_menu.x = (int)(viddef.width * 0.50f);
 	s_startserver_menu.banner = "m_banner_start_server";
 	s_startserver_menu.nitems = 0;
+	s_startserver_menu.layout = StartServer_Layout;
 
 	y = 18;
 	s_startmap_list.generic.type = MTYPE_SPINCONTROL;
@@ -5288,7 +5404,6 @@ StartServer_MenuInit(void)
 	s_startserver_dmoptions_action.generic.type = MTYPE_ACTION;
 	s_startserver_dmoptions_action.generic.name = " deathmatch flags";
 	s_startserver_dmoptions_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_startserver_dmoptions_action.generic.x = 24 * scale;
 	s_startserver_dmoptions_action.generic.y = y;
 	s_startserver_dmoptions_action.generic.statusbar = NULL;
 	s_startserver_dmoptions_action.generic.callback = DMOptionsFunc;
@@ -5297,7 +5412,6 @@ StartServer_MenuInit(void)
 	s_startserver_start_action.generic.type = MTYPE_ACTION;
 	s_startserver_start_action.generic.name = " begin";
 	s_startserver_start_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_startserver_start_action.generic.x = 24 * scale;
 	s_startserver_start_action.generic.y = y;
 	s_startserver_start_action.generic.callback = StartServerActionFunc;
 
@@ -5319,7 +5433,7 @@ StartServer_MenuInit(void)
 	Menu_AddItem(&s_startserver_menu, &s_startserver_dmoptions_action);
 	Menu_AddItem(&s_startserver_menu, &s_startserver_start_action);
 
-	Menu_Center(&s_startserver_menu);
+	Menu_Layout(&s_startserver_menu);
 
 	/* call this now to set proper inital state */
 	RulesChangeFunc(NULL);
@@ -5853,6 +5967,16 @@ DownloadCallback(void *self)
 }
 
 static void
+DownloadOptions_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = (int)(viddef.width * 0.50f);
+	s_download_title.generic.x = 48 * scale;
+	Menu_Center(m);
+}
+
+static void
 DownloadOptions_MenuInit(void)
 {
 	static const char *yes_no_names[] =
@@ -5860,14 +5984,12 @@ DownloadOptions_MenuInit(void)
 		"no", "yes", NULL
 	};
 	unsigned short int y = 0;
-	float scale = SCR_GetMenuScale();
 
-	s_downloadoptions_menu.x = (int)(viddef.width * 0.50f);
 	s_downloadoptions_menu.nitems = 0;
+	s_downloadoptions_menu.layout = DownloadOptions_Layout;
 
 	s_download_title.generic.type = MTYPE_SEPARATOR;
 	s_download_title.generic.name = "Download Options";
-	s_download_title.generic.x = 48 * scale;
 	s_download_title.generic.y = y;
 
 	s_allow_download_box.generic.type = MTYPE_SPINCONTROL;
@@ -5924,7 +6046,7 @@ DownloadOptions_MenuInit(void)
 	Menu_AddItem(&s_downloadoptions_menu, &s_allow_download_models_box);
 	Menu_AddItem(&s_downloadoptions_menu, &s_allow_download_sounds_box);
 
-	Menu_Center(&s_downloadoptions_menu);
+	Menu_Layout(&s_downloadoptions_menu);
 
 	/* skip over title */
 	if (s_downloadoptions_menu.cursor == 0)
@@ -5951,15 +6073,23 @@ static menuframework_s s_addressbook_menu;
 static menufield_s s_addressbook_fields[NUM_ADDRESSBOOK_ENTRIES];
 
 static void
+AddressBook_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = viddef.width / 2 - (142 * scale);
+	m->y = viddef.height / (2 * scale) - 58;
+}
+
+static void
 AddressBook_MenuInit(void)
 {
 	int i;
-	float scale = SCR_GetMenuScale();
 
-	s_addressbook_menu.x = viddef.width / 2 - (142 * scale);
-	s_addressbook_menu.y = viddef.height / (2 * scale) - 58;
 	s_addressbook_menu.banner = "m_banner_addressbook";
 	s_addressbook_menu.nitems = 0;
+	s_addressbook_menu.layout = AddressBook_Layout;
+	Menu_Layout(&s_addressbook_menu);
 
 	for (i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
 	{
@@ -6467,6 +6597,26 @@ CurrentRateIndex(void)
 	return i;
 }
 
+static void
+PlayerConfig_Layout(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+
+	m->x = viddef.width / 2 - 95 * scale;
+	m->y = viddef.height / (2 * scale) - 97;
+	s_player_icon_bitmap.generic.x = ((viddef.width / scale - 95) / 2) - 87;
+	s_player_icon_bitmap.generic.y = ((viddef.height / (2 * scale))) - 72;
+	s_player_model_title.generic.x = -8 * scale;
+	s_player_model_box.generic.x = -56 * scale;
+	s_player_skin_title.generic.x = -16 * scale;
+	s_player_skin_box.generic.x = -56 * scale;
+	s_player_hand_title.generic.x = 32 * scale;
+	s_player_handedness_box.generic.x = -56 * scale;
+	s_player_rate_title.generic.x = 56 * scale;
+	s_player_rate_box.generic.x = -56 * scale;
+	s_player_download_action.generic.x = -24 * scale;
+}
+
 static qboolean
 PlayerConfig_MenuInit(void)
 {
@@ -6478,7 +6628,6 @@ PlayerConfig_MenuInit(void)
 	const char *imgname;
 	char *slash;
 	int mdlindex, imgindex;
-	float scale = SCR_GetMenuScale();
 
 	if (!PlayerConfig_ScanDirectories())
 	{
@@ -6517,9 +6666,9 @@ PlayerConfig_MenuInit(void)
 		Cvar_SetValue("hand", 0);
 	}
 
-	s_player_config_menu.x = viddef.width / 2 - 95 * scale;
-	s_player_config_menu.y = viddef.height / (2 * scale) - 97;
 	s_player_config_menu.nitems = 0;
+	s_player_config_menu.layout = PlayerConfig_Layout;
+	Menu_Layout(&s_player_config_menu);
 
 	s_player_name_field.generic.type = MTYPE_FIELD;
 	s_player_name_field.generic.name = "name";
@@ -6530,19 +6679,15 @@ PlayerConfig_MenuInit(void)
 
 	s_player_icon_bitmap.generic.type = MTYPE_BITMAP;
 	s_player_icon_bitmap.generic.flags = QMF_INACTIVE;
-	s_player_icon_bitmap.generic.x = ((viddef.width / scale - 95) / 2) - 87;
-	s_player_icon_bitmap.generic.y = ((viddef.height / (2 * scale))) - 72;
 	s_player_icon_bitmap.generic.name = player_icon_path;
 	s_player_icon_bitmap.generic.callback = NULL;
 	s_player_icon_bitmap.focuspic = 0;
 
 	s_player_model_title.generic.type = MTYPE_SEPARATOR;
 	s_player_model_title.generic.name = "model";
-	s_player_model_title.generic.x = -8 * scale;
 	s_player_model_title.generic.y = 60;
 
 	s_player_model_box.generic.type = MTYPE_SPINCONTROL;
-	s_player_model_box.generic.x = -56 * scale;
 	s_player_model_box.generic.y = 70;
 	s_player_model_box.generic.callback = ModelCallback;
 	s_player_model_box.generic.cursor_offset = -48;
@@ -6551,11 +6696,9 @@ PlayerConfig_MenuInit(void)
 
 	s_player_skin_title.generic.type = MTYPE_SEPARATOR;
 	s_player_skin_title.generic.name = "skin";
-	s_player_skin_title.generic.x = -16 * scale;
 	s_player_skin_title.generic.y = 84;
 
 	s_player_skin_box.generic.type = MTYPE_SPINCONTROL;
-	s_player_skin_box.generic.x = -56 * scale;
 	s_player_skin_box.generic.y = 94;
 	s_player_skin_box.generic.name = NULL;
 	s_player_skin_box.generic.callback = SkinCallback;
@@ -6568,11 +6711,9 @@ PlayerConfig_MenuInit(void)
 
 	s_player_hand_title.generic.type = MTYPE_SEPARATOR;
 	s_player_hand_title.generic.name = "handedness";
-	s_player_hand_title.generic.x = 32 * scale;
 	s_player_hand_title.generic.y = 108;
 
 	s_player_handedness_box.generic.type = MTYPE_SPINCONTROL;
-	s_player_handedness_box.generic.x = -56 * scale;
 	s_player_handedness_box.generic.y = 118;
 	s_player_handedness_box.generic.name = NULL;
 	s_player_handedness_box.generic.cursor_offset = -48;
@@ -6582,11 +6723,9 @@ PlayerConfig_MenuInit(void)
 
 	s_player_rate_title.generic.type = MTYPE_SEPARATOR;
 	s_player_rate_title.generic.name = "connect speed";
-	s_player_rate_title.generic.x = 56 * scale;
 	s_player_rate_title.generic.y = 156;
 
 	s_player_rate_box.generic.type = MTYPE_SPINCONTROL;
-	s_player_rate_box.generic.x = -56 * scale;
 	s_player_rate_box.generic.y = 166;
 	s_player_rate_box.generic.name = NULL;
 	s_player_rate_box.generic.cursor_offset = -48;
@@ -6597,7 +6736,6 @@ PlayerConfig_MenuInit(void)
 	s_player_download_action.generic.type = MTYPE_ACTION;
 	s_player_download_action.generic.name = "download options";
 	s_player_download_action.generic.flags = QMF_LEFT_JUSTIFY;
-	s_player_download_action.generic.x = -24 * scale;
 	s_player_download_action.generic.y = 186;
 	s_player_download_action.generic.statusbar = NULL;
 	s_player_download_action.generic.callback = DownloadOptionsFunc;
@@ -7371,14 +7509,55 @@ M_Init(void)
 	}
 }
 
+/* What the last frame showed of all that decides what a press means: the page, the message box, and the window and
+   the menu scale, by which the rows are placed, and the safe rectangle, which is where the window's picture lies on
+   the glass. */
+static struct
+{
+	unsigned page, boxes;
+	qboolean box;
+	int width, height;
+	float scale;
+	touch_rect_t safe;
+} m_shown;
+static unsigned m_looks;	/* M_PageNumber's answer */
+
+static qboolean
+M_IsShown(void)
+{
+	const touch_rect_t safe = IN_TouchSafe(false);
+
+	return m_shown.page == m_pagenumber && m_shown.boxes == m_popup.opened &&
+		m_shown.box == Menu_PopupActive(&m_popup) && m_shown.scale == SCR_GetMenuScale() &&
+		m_shown.width == viddef.width && m_shown.height == viddef.height &&
+		m_shown.safe.x == safe.x && m_shown.safe.y == safe.y &&
+		m_shown.safe.w == safe.w && m_shown.safe.h == safe.h;
+}
+
 void
 M_Draw(void)
 {
 	menuframework_s *menu;
+	touch_rect_t safe;
 
 	if (cls.key_dest != key_menu)
 	{
 		return;
+	}
+
+	/* where this frame lies: the last finger may have come before a turn */
+	safe = IN_TouchSafe(true);
+
+	if (!M_IsShown())
+	{
+		m_shown.page = m_pagenumber;
+		m_shown.boxes = m_popup.opened;
+		m_shown.box = Menu_PopupActive(&m_popup);
+		m_shown.scale = SCR_GetMenuScale();
+		m_shown.width = viddef.width;
+		m_shown.height = viddef.height;
+		m_shown.safe = safe;
+		m_looks++;
 	}
 
 	/* repaint everything next frame */
@@ -7400,6 +7579,7 @@ M_Draw(void)
 
 	if (menu && menu->draw)
 	{
+		Menu_FollowWindow(menu);
 		menu->draw(menu);
 	}
 
@@ -7429,8 +7609,9 @@ M_PointerPos(qboolean known, float x, float y)
 	m_pointer_y = y;
 }
 
+/* a press at x, y; key is what a screen that waits for a key gets */
 static const char *
-M_PointerKey(menuframework_s *menu, int key)
+M_PointerKey(menuframework_s *menu, int key, float x, float y)
 {
 	/* a binding screen that waits for a key: the button is the answer */
 	if (menukeyitem_bind && menu->cursordraw == KeyCursorDrawFunc)
@@ -7448,12 +7629,12 @@ M_PointerKey(menuframework_s *menu, int key)
 	   on it is yes, anywhere else no, and the cursor never moves off it */
 	if (menukeyitem_delete && (menu == &s_loadgame_menu || menu == &s_savegame_menu))
 	{
-		const int hit = Menu_HitTest(menu, m_pointer_x, m_pointer_y, SCR_GetMenuScale());
+		const int hit = Menu_HitTest(menu, x, y, SCR_GetMenuScale());
 
 		return menu->key(menu, (hit >= 0 && hit == menu->cursor) ? K_ENTER : K_ESCAPE);
 	}
 
-	return Menu_PointerPress(menu, m_pointer_x, m_pointer_y);
+	return Menu_PointerPress(menu, x, y);
 }
 
 void
@@ -7469,7 +7650,7 @@ M_Keydown(int key)
 
 		if (m_pointer && key >= K_MOUSE1 && key <= K_MOUSE5)
 		{
-			s = M_PointerKey(menu, key);
+			s = M_PointerKey(menu, key, m_pointer_x, m_pointer_y);
 		}
 		else
 		{
@@ -7481,6 +7662,50 @@ M_Keydown(int key)
 			S_StartLocalSound(s);
 		}
 	}
+}
+
+/*
+ * A finger's tap (iPhone and iPad, IN_TouchEvent in sdl3.c), in viddef
+ * pixels: a press at that place. It is no key: a binding screen that waits
+ * for one is left as Esc leaves it, with nothing bound. Its place is not
+ * kept, so the next button is Enter on the current item, as ever.
+ */
+void
+M_Tap(float x, float y)
+{
+	menuframework_s *menu = M_GetActiveMenu();
+
+	if (cls.key_dest == key_menu && menu && menu->key)
+	{
+		const char *s = M_PointerKey(menu, K_ESCAPE, x, y);
+
+		if (s)
+		{
+			S_StartLocalSound(s);
+		}
+	}
+}
+
+/*
+ * A number that is another one when what a tap means may have changed since
+ * a finger went down (Touch_SetPage): a menu opened or closed, another page
+ * of saved games, a warning, a question or a wait for a key begun or ended
+ * (M_SetArmed), a message box opened or ended (by its time too, which
+ * nothing else tells), a server found, another window or menu scale (the
+ * frame after it places the menu again, Menu_FollowWindow), another safe
+ * rectangle (a half turn may move that alone). Until a frame has shown the
+ * change each answer is a new one, so that no tap acts on what the player
+ * has not seen. It only goes up, so no number comes back.
+ */
+unsigned
+M_PageNumber(void)
+{
+	if (!M_IsShown())
+	{
+		m_looks++;
+	}
+
+	return m_looks;
 }
 
 /*

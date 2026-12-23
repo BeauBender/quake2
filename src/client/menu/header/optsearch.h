@@ -60,7 +60,7 @@ typedef enum
 	OPT_NCV
 } optcv_t;
 
-/* the presentation in force (r_presentation), as the search reads its overlay */
+/* the presentation asked for (r_presentation), the values of common/rm_pres_table.h, which says what each one decides */
 #define OPT_PRES_STOCK 0
 #define OPT_PRES_ENHANCED 1
 #define OPT_PRES_RETRO 2
@@ -82,6 +82,11 @@ typedef struct
 	int presentation;         /* OPT_PRES_* */
 	float player_metalfx;     /* the player's r_metalfx and r_metalfx_scale (A), read only */
 	float player_scale;
+	float player_rt[4];       /* the player's r_rt_shadows, r_rt_sun, r_rt_ao and r_rt_water (A), read only */
+	float direct_models;      /* the player's r_rt_direct_models (A): while Ray traced traces the models, r_rt_gunshadow
+	                             is not read (common/rm_gun_reader.h) */
+	float denoiser;           /* the player's r_rt_denoiser (A): 2 runs the denoised scaler while an effect is on */
+	int sun_sky;              /* r_rt_sun_sky: the demo's map has sky, so r_rt_sun is an effect there */
 	float target_ms;          /* the statistic a trial must not exceed */
 	int stat;                 /* OPT_STAT_MEAN or a percentile */
 	int rounds;               /* the most timed trials */
@@ -113,6 +118,7 @@ typedef struct
 typedef struct
 {
 	optinput_t in;
+	float scale;              /* the view's scale where resolution has no step: the presentation's, else the player's */
 	int nsteps[OPT_NPRI];     /* 0: not tried */
 	float steps[OPT_NPRI][OPT_MAXSTEPS][OPT_NCV];   /* the values each position sets */
 	int stepset[OPT_NPRI][OPT_NCV];
@@ -199,6 +205,8 @@ void OptSearch_Describe(const optsearch_t *s, const optcand_t *c, char *buf, siz
  * played, else why not (as CL_DownloadFilter refuses: "..", a leading
  * '.' or '/', ':', '\', and any character a console line could split on).
  */
+/* what a line with a server's bytes prints in place of any optimize command (FIX436; Cmd_AddPlayerCommand) */
+#define OPTIMIZE_SERVER_REFUSAL "optimize: refused from a server's or a demo's text\n"
 void Optimize_Init(void);
 void Optimize_Frame(void);
 void Optimize_Tick(void);

@@ -1920,7 +1920,8 @@ CMod_LoadEntityString(const lump_t *l, const char *name)
 		int bufLen = -1;
 
 		nameLen = strlen(name);
-		if (strcmp(name + nameLen - 4, ".bsp") || nameLen > (MAX_QPATH - 1))
+		if ((nameLen < 4) || (nameLen > (MAX_QPATH - 1)) ||
+			strcmp(name + nameLen - 4, ".bsp"))
 		{
 			Com_Printf("%s: unsupported map format '%s'\n", __func__, name);
 		}

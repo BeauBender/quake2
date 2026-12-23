@@ -459,6 +459,21 @@ BecomeExplosion2(edict_t *self)
 /* ===================================================== */
 
 /*
+ * What a corner or a point of combat stops is
+ * a monster, but a savegame can hold anything
+ */
+static void
+StopAt(edict_t *other, float pausetime)
+{
+	other->monsterinfo.pausetime = pausetime;
+
+	if (other->monsterinfo.stand)
+	{
+		other->monsterinfo.stand(other);
+	}
+}
+
+/*
  * QUAKED path_corner (.5 .3 0) (-8 -8 -8) (8 8 8) TELEPORT
  * Target: next path corner
  * Pathtarget: gets used when an entity that has
@@ -470,6 +485,7 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 {
 	vec3_t v;
 	edict_t *next;
+	char *target;
 
 	if (!self || !other)
 	{
@@ -486,19 +502,30 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 		return;
 	}
 
+	target = self->target;
+
 	if (self->pathtarget)
 	{
-		char *savetarget;
-
-		savetarget = self->target;
 		self->target = self->pathtarget;
 		G_UseTargets(self, other);
-		self->target = savetarget;
+
+		/* its targets can remove the corner,
+		   and the way still goes on behind it */
+		if (self->inuse)
+		{
+			self->target = target;
+		}
+
+		/* or who came here */
+		if (!other->inuse)
+		{
+			return;
+		}
 	}
 
-	if (self->target)
+	if (target)
 	{
-		next = G_PickTarget(self->target);
+		next = G_PickTarget(target);
 	}
 	else
 	{
@@ -519,15 +546,13 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 
 	if (self->wait)
 	{
-		other->monsterinfo.pausetime = level.time + self->wait;
-		other->monsterinfo.stand(other);
+		StopAt(other, level.time + self->wait);
 		return;
 	}
 
 	if (!other->movetarget)
 	{
-		other->monsterinfo.pausetime = level.time + 100000000;
-		other->monsterinfo.stand(other);
+		StopAt(other, level.time + 100000000);
 	}
 	else
 	{
@@ -610,9 +635,8 @@ point_combat_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unuse
 	}
 	else if ((self->spawnflags & 1) && !(other->flags & (FL_SWIM | FL_FLY)))
 	{
-		other->monsterinfo.pausetime = level.time + 100000000;
 		other->monsterinfo.aiflags |= AI_STAND_GROUND;
-		other->monsterinfo.stand(other);
+		StopAt(other, level.time + 100000000);
 	}
 
 	if (other->movetarget == self)
@@ -1089,7 +1113,7 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 			count = 8;
 		}
 
-		while (count--)
+		while (count-- > 0)
 		{
 			chunkorigin[0] = origin[0] + crandom() * size[0];
 			chunkorigin[1] = origin[1] + crandom() * size[1];
@@ -1106,7 +1130,7 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 		count = 16;
 	}
 
-	while (count--)
+	while (count-- > 0)
 	{
 		chunkorigin[0] = origin[0] + crandom() * size[0];
 		chunkorigin[1] = origin[1] + crandom() * size[1];
@@ -1933,6 +1957,12 @@ misc_viper_bomb_touch(edict_t *self, edict_t *other /* unused */, const cplane_t
 
 	G_UseTargets(self, self->activator);
 
+	/* its targets can remove it */
+	if (!self->inuse)
+	{
+		return;
+	}
+
 	self->s.origin[2] = self->absmin[2] + 1;
 	T_RadiusDamage(self, self, self->dmg, NULL, self->dmg + 40, MOD_BOMB);
 	BecomeExplosion2(self);
@@ -1985,11 +2015,15 @@ misc_viper_bomb_use(edict_t *self, edict_t *other /* unused */, edict_t *activat
 	self->touch = misc_viper_bomb_touch;
 	self->activator = activator;
 
-	viper = G_Find(NULL, FOFS(classname), "misc_viper");
-	VectorScale(viper->moveinfo.dir, viper->moveinfo.speed, self->velocity);
-
 	self->timestamp = level.time;
-	VectorCopy(viper->moveinfo.dir, self->moveinfo.dir);
+
+	viper = G_Find(NULL, FOFS(classname), "misc_viper");
+
+	if (viper)
+	{
+		VectorScale(viper->moveinfo.dir, viper->moveinfo.speed, self->velocity);
+		VectorCopy(viper->moveinfo.dir, self->moveinfo.dir);
+	}
 }
 
 void
@@ -2503,6 +2537,13 @@ func_clock_think(edict_t *self)
 			self->target = self->pathtarget;
 			self->message = NULL;
 			G_UseTargets(self, self->activator);
+
+			/* its targets can remove it */
+			if (!self->inuse)
+			{
+				return;
+			}
+
 			self->target = savetarget;
 			self->message = savemessage;
 		}
@@ -2639,7 +2680,11 @@ teleporter_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused 
 	other->client->ps.pmove.pm_flags |= PMF_TIME_TELEPORT;
 
 	/* draw the teleport splash at source and on the player */
-	self->owner->s.event = EV_PLAYER_TELEPORT;
+	if (self->owner)
+	{
+		self->owner->s.event = EV_PLAYER_TELEPORT;
+	}
+
 	other->s.event = EV_PLAYER_TELEPORT;
 
 	/* set angles */

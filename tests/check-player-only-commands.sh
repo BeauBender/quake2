@@ -4,12 +4,14 @@
 #
 # A server's svc_stufftext text enters the command buffer through
 # Cbuf_AddServerText (src/client/cl_parse.c), and Cbuf_ExecutingServerText()
-# is true while a line holding any of it runs. A command that a server may
+# is true while a line holding any of it runs, and while rcon runs a command
+# in a game the client program hosts (Cmd_ExecuteServerString, FIX435).
+# A command that a server may
 # not run is registered with Cmd_AddPlayerCommand (or one first argument of
 # it with Cmd_AddPlayerSubcommand), and Cmd_ExecuteLine refuses it in one
 # place; a cvar a server line may not write is an entry of cvar_playeronly[]
-# in src/common/cvar.c. This check reads every .c, .h and .m file under src/,
-# with comments removed, and fails when:
+# in src/common/cvar.c. This check reads every .c, .h, .m, .mm, .inc and .cpp
+# file under src/, with comments removed, and fails when:
 #
 #  1. the registrations (command, subcommand and cvar lines) differ from the
 #     baseline: a command dropped from the registry, or added without a
@@ -28,12 +30,23 @@
 #     declaration and definition (column 0, "(void)"): a call split over
 #     lines, a macro or a function pointer, which 3 could not count.
 #
-#  5. a command whose handler writes the environment or a file is neither
-#     player-only nor an "open" line of the baseline (FIX414), or an
-#     "open" line names a command that is no longer such a writer. The
-#     derivation is deliberately plain: every Cmd_AddCommand and
-#     Cmd_AddPlayerCommand line in src/ outside src/game (a name literal and
-#     a handler name on one line) names a handler; the handler is the
+#  5. a command is not decided (FIX436): each one registered in src/ outside
+#     src/game, in the engine or in a renderer, has one line of the baseline,
+#     "command" (player-only) or "open <name> <reason>". It fails on a command
+#     in no list, with its name and file, on a line for a command that nobody
+#     registers, on a second line and on an open line with no reason. The
+#     names come from the calls of Cmd_AddCommand, Cmd_AddPlayerCommand and
+#     Cmd_AddFunction, which those two wrap, so every other use of the three
+#     names in the files read (a name from a table or a macro, a pointer, a
+#     call without its name and handler on one line, a third wrapper) fails
+#     too: write one literal line for each command. A limit: the preprocessor
+#     is not run, so a registration inside #if 0 counts as one, and its line
+#     is not reported as gone.
+#
+#     A reason is a reviewer's reading of the handler. A second guard asks one
+#     thing of it: when the check finds that the handler of an open command
+#     writes the environment or a file, the reason starts with "writes"
+#     (FIX414). The handler is the
 #     definition of that name in its own file, else in its own directory,
 #     else the only one in src/, and the check fails when it finds none or
 #     several. A handler writes when its body, or the body of a function of
@@ -47,21 +60,31 @@
 #     A mode counts as a read only when the mode argument itself is a literal
 #     "r" or "rb" that closes the call, so a conditional or an "a" before a
 #     later "r" is a write. A function-like macro of the file is a
-#     function of it. What it cannot see, the limits: a write behind a
-#     function of another file (cross-file), behind a function pointer
-#     (screenshot, through ri.Vid_WriteScreenshot; disconnect and quit write
-#     the configuration through cl_network.c and cl_main.c), a command
-#     registered through a wrapper macro (the registration line must name
-#     the command and its handler), and a handler or helper in another file.
-#     Also not seen: rename, remove and unlink, which change files without
-#     opening one, and an object-like macro that stands for a writer.
-#     A new writer is a decision: Cmd_AddPlayerCommand, or an "open" line of
-#     the baseline with the reason; an "open" line with no reason fails.
+#     function of it.
+#
+#     What this guard cannot see: a write behind a function of another file,
+#     the usual layout here (optimize, in optimize.c, wrote its presets in
+#     rtpreset.c and passed), or behind a function pointer (screenshot);
+#     rename, remove and unlink, which change files without opening one; an
+#     object-like macro that stands for a writer; and a handler that ends the
+#     game or changes a setting. Those are the reviewer's, with the list.
+#
+#  6. VID_HasRenderer (src/client/vid/vid.c), which VID_LoadRenderer asks
+#     before it opens a library, does not return false for a name that is
+#     not a single file name (FS_GameDirValid) before it builds the path
+#     (FIX435): a server may write vid_renderer, and vid.c is not in the
+#     unit-test suite.
+#
+#  7. a function of src/client/menu/menu.c queues Cbuf_AddText(va())
+#     or Cbuf_AddLine(va()) with a
+#     name (%s) in it that M_NameFitsCommand did not pass before, in the same
+#     function: a map or a mod whose name would be a second command (FIX435).
 #
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
-# the check to pass again (the revert proof); one mutant, a comment that
-# names the call, must pass. The number of mutants is printed.
+# the check to pass again (the revert proof). Four harmless ones must pass: a
+# comment that names the call, and three handlers that only read a file. The
+# number of mutants is printed.
 #
 # Usage: tests/check-player-only-commands.sh
 set -eu
@@ -84,7 +107,8 @@ trap 'exit 1' INT TERM
 #   def FILE FN                  a function (or a function-like macro) defined
 #   wr FILE FN WHY               its own body writes
 #   calls FILE FN T1 T2 ...      the functions of FILE it calls
-#   reg FILE KIND NAME HANDLER   a Cmd_AddCommand or Cmd_AddPlayerCommand line
+#   reg FILE KIND NAME HANDLER   a Cmd_AddCommand, Cmd_AddPlayerCommand or
+#                                Cmd_AddFunction line
 #   ferr FILE LINE MESSAGE       a registration it cannot read
 extract_awk='
 function strip(line,    n, i, c, d, q, code) {
@@ -220,17 +244,27 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 	}
 	if (code ~ /\\[ \t]*$/) { cont = 1 } else { cont = 0; mac = "" }
 	if (code ~ /^}/) { fn = "" }
-	# a registration: the name and the handler on the call own line
-	if (code ~ /(^|[^A-Za-z0-9_])Cmd_Add(Player)?Command[ \t]*\(/ && code ~ /^[ \t]/) {
-		kind = (code ~ /Cmd_AddPlayerCommand/) ? "player" : "plain"
-		if (match(code, /Cmd_Add(Player)?Command[ \t]*\([ \t]*"[^"]*"[ \t]*,[ \t]*[A-Za-z_0-9]+/)) {
-			s = substr(code, RSTART, RLENGTH)
-			h = s; sub(/^.*,[ \t]*/, "", h)
-			nm = s; sub(/^[^"]*"/, "", nm); sub(/".*$/, "", nm)
-			print "reg " file " " kind " " nm " " h
-		} else {
-			print "ferr " file " " FNR " a command registration without a literal name and a handler name"
-		}
+	# a registration: the name and the handler on the call own line. What is
+	# left of the three names after those, but for a declaration, the
+	# renderers own pointer and the two calls that wrap Cmd_AddFunction, is
+	# one that the check cannot read
+	rest = code
+	if (fn ~ /^Cmd_Add(Player)?Command$/ && file == "src/common/cmdparser.c") {
+		sub(/^\tCmd_AddFunction\(cmd_name, function\);$/, "", rest)
+	}
+	while (match(rest, /Cmd_Add((Player)?Command|Function)[ \t]*\([ \t]*"[^"]*"[ \t]*,[ \t]*[A-Za-z_0-9]+/)) {
+		s = substr(rest, RSTART, RLENGTH)
+		rest = substr(rest, 1, RSTART - 1) substr(rest, RSTART + RLENGTH)
+		kind = (s ~ /^Cmd_AddPlayerCommand/) ? "player" : "plain"
+		h = s; sub(/^.*,[ \t]*/, "", h)
+		nm = s; sub(/^[^"]*"/, "", nm); sub(/".*$/, "", nm)
+		print "reg " file " " kind " " nm " " h
+	}
+	gsub(/"[^"]*"/, "", rest)
+	if (rest ~ /Cmd_Add((Player)?Command|Function)([^A-Za-z0-9_]|$)/ &&
+		rest !~ /Cmd_Add((Player)?Command|Function)\)?[ \t]*\(const char \*/ &&
+		rest !~ /^\tri\.Cmd_AddCommand = Cmd_AddCommand;/) {
+		print "ferr " file " " FNR " a command registration without a literal name and a handler name"
 	}
 }
 END { if (file != "") { flush() } }
@@ -294,9 +328,17 @@ END {
 }
 '
 
+# sources: the files under src/ that hold code, but for the headers
+sources() {
+	find src -type f \( -name '*.c' -o -name '*.m' -o -name '*.mm' -o -name '*.inc' -o -name '*.cpp' \)
+}
+
 # facts ROOT OUT: the facts of every source file under ROOT/src outside src/game
 facts() {
-	(cd "$1" && find src -type f \( -name '*.c' -o -name '*.m' \) ! -path 'src/game/*' | sort) > "${tmpd:?}/wfiles"
+	(cd "$1" && {
+		sources | grep -v '^src/game/'
+		find src -type f -name '*.h' ! -path 'src/game/*' -exec grep -l -E 'Cmd_Add((Player)?Command|Function)' {} +
+	} | sort) > "${tmpd:?}/wfiles"
 
 	if ! grep -qx 'src/client/cl_main.c' "${tmpd:?}/wfiles"; then
 		echo "ferr $1 0 no client sources to read the registrations from" > "$2"
@@ -445,7 +487,7 @@ scandir() {
 	# only the files that name the call, a registration or the cvar
 	# table are read character by character; the registry's own file
 	# always names them, so an empty list is an error, never a pass
-	(cd "$1" && find src -type f \( -name '*.c' -o -name '*.h' -o -name '*.m' \) | sort |
+	(cd "$1" && { sources; find src -type f -name '*.h'; } | sort |
 		xargs grep -l -E 'Cbuf_ExecutingServerText|Cmd_AddPlayer|cvar_playeronly' |
 		sort) > "${tmpd:?}/files" || true
 
@@ -486,19 +528,55 @@ check() {
 	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v '^open ' | sort -u > "${tmpd:?}/want"
 	rc=0
 
-	# 5: every writer is player-only or open by design, and nothing open is stale
+	# 5: every command has one line, and a writer that is open says so
 	writers "$3" > "${tmpd:?}/wfound"
 	grep '^error ' "${tmpd:?}/wfound" && rc=1
-	# an open line carries its reason
-	if grep '^open ' "$2" | awk 'NF < 3 { print "  open line without a reason: " $2; bad = 1 } END { exit bad }'; then :; else rc=1; fi
-	grep '^open ' "$2" | awk '{ print $2 }' | sort -u > "${tmpd:?}/wopen"
-	grep '^writer plain ' "${tmpd:?}/wfound" | awk '{ print $3 }' | sort -u > "${tmpd:?}/wplain"
-	comm -13 "${tmpd:?}/wopen" "${tmpd:?}/wplain" |
-		sed 's/^/  writes the environment or a file, and is neither player-only nor an open line: /'
-	comm -13 "${tmpd:?}/wopen" "${tmpd:?}/wplain" | grep -q . && rc=1
-	comm -23 "${tmpd:?}/wopen" "${tmpd:?}/wplain" |
-		sed 's/^/  open line for a command that is not a plain-registered writer: /'
-	comm -23 "${tmpd:?}/wopen" "${tmpd:?}/wplain" | grep -q . && rc=1
+	awk '
+		FILENAME == ARGV[1] && ($1 == "open" || $1 == "command") {
+			if (++lines[$2] > 1) { say("two lines for one command: " $2) }
+			if ($1 == "open") { open[$2] = $3 } else { player[$2] = 1 }
+			if ($1 == "open" && NF < 3) { say("open line without a reason: " $2) }
+		}
+		FILENAME == ARGV[2] && $1 == "reg" {
+			reg[$4] = 1
+			if (($3 == "plain") ? !($4 in open) : !($4 in player)) { say("a command in no list: " $4 " (" $2 ")") }
+		}
+		FILENAME == ARGV[3] && $1 == "writer" && $2 == "plain" && ($3 in open) && open[$3] != "writes" {
+			say("writes the environment or a file, and its line does not start with that: " $3 " (" $4 ")")
+		}
+		function say(m) { print "  " m; bad = 1 }
+		END {
+			for (n in open) { if (!(n in reg)) { say("open line for a command that is gone: " n) } }
+			exit bad
+		}' "$2" "$3" "${tmpd:?}/wfound" || rc=1
+
+	# 6: the renderer name a server may write is a file name, not a path: the
+	# refusal is the if and, in its braces, a return false and nothing else
+	if ! awk '/^VID_HasRenderer\(/ { fn = 1 }
+		fn && step == 1 && /^\t\{$/ { step = 2; next }
+		fn && step == 2 && /^\t\treturn false;$/ { step = 3; next }
+		fn && step == 3 && /^\t\}$/ { held = 1 }
+		fn { step = 0 }
+		fn && /^\tif \(!FS_GameDirValid\(renderer\)\)$/ { step = 1 }
+		fn && /VID_GetRendererLibPath\(/ { exit }
+		END { exit !held }' "$1/src/client/vid/vid.c"; then
+		echo "  VID_HasRenderer builds a path from a name FS_GameDirValid did not pass"
+		rc=1
+	fi
+
+	# 7: in menu.c a name goes into a command after the if, with a return in its
+	# braces and nothing else, that asked about that very name
+	if ! awk '/^[A-Za-z]/ { held = "" }
+		step == 1 && /^\t\{$/ { step = 2; next }
+		step == 2 && /^\t\treturn;$/ { step = 3; next }
+		step == 3 && /^\t\}$/ { held = name }
+		{ step = 0 }
+		/^\tif \(!M_NameFitsCommand\(.*\)\)$/ { name = $0; gsub(/^.*Command\(|\)\)$/, "", name); step = 1 }
+		/Cbuf_Add(Text|Line)\(va\(.*%s/ && (held == "" || !index($0, held)) { print "  " $0; bad = 1 }
+		END { exit bad }' "$1/src/client/menu/menu.c"; then
+		echo "  menu.c puts a name into a command that M_NameFitsCommand did not pass"
+		rc=1
+	fi
 
 	if grep '^error ' "${tmpd:?}/found"; then
 		rc=1
@@ -519,7 +597,7 @@ facts . "${tmpd:?}/facts-base"
 scandir . "${tmpd:?}/scan-base"
 
 if ! check . "$baseline" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base"; then
-	echo "check-player-only-commands: FAIL: src/ and $baseline differ (see TASK284: a command that refuses server text is registered with Cmd_AddPlayerCommand; FIX414: a command that writes the environment or a file is player-only or an open line)"
+	echo "check-player-only-commands: FAIL: src/ and $baseline differ (see TASK284: a command that refuses server text is registered with Cmd_AddPlayerCommand; FIX436: every other command has an open line with what it does)"
 	exit 1
 fi
 
@@ -531,7 +609,9 @@ mutants=0
 failed=0
 
 # mutant NAME EXPECT FILE AWKPROG: apply AWKPROG to FILE in the copy; EXPECT
-# is fail or pass; then restore FILE and require a pass
+# is pass, fail, or the text of the line that refuses it; then restore FILE and
+# require a pass. A command t_... that the mutant registers has an open line
+# whose reason names no write, so that what refuses it is the rule under test.
 mutant() {
 	name=$1 expect=$2 file=$3 prog=$4
 	mutants=$((mutants + 1))
@@ -548,8 +628,15 @@ mutant() {
 	cp -R "${tmpd:?}/scan-base" "${tmpd:?}/scan-mut"
 	rescan "$copy" "${tmpd:?}/scan-mut" "$file"
 
-	if check "$copy" "$baseline" "${tmpd:?}/facts-mut" "${tmpd:?}/scan-mut" > "${tmpd:?}/out" 2>&1; then
+	{
+		cat "$baseline"
+		sed -n 's/.*Cmd_AddCommand("\(t_[a-z]*\)".*/open \1 a mutant/p' "${copy:?}/$file"
+	} > "${tmpd:?}/base-mut"
+
+	if check "$copy" "${tmpd:?}/base-mut" "${tmpd:?}/facts-mut" "${tmpd:?}/scan-mut" > "${tmpd:?}/out" 2>&1; then
 		got=pass
+	elif [ "$expect" != pass ] && grep -qF -- "$expect" "${tmpd:?}/out"; then
+		got=$expect
 	else
 		got=fail
 	fi
@@ -597,10 +684,17 @@ mutant upscale-cancel-plain fail src/client/cl_main.c '
 mutant subcommand-dropped fail src/client/input/sdl3.c '
 { sub(/Cmd_AddPlayerSubcommand\("in_probe", "script",/, "Cmd_AddPlayerSubcommand(\"in_probe\", \"scripts\","); print }'
 
-# a player-only command with no baseline line
-mutant extra-command fail src/client/cl_main.c '
+# a player-only command with no baseline line, then two that rule 1 does not
+# read: a call in column 0, and the second call on a line (FIX436)
+mutant extra-command 'a command in no list: t_extra (src/client/cl_main.c)' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddPlayerCommand(\"t_extra\", CL_MD5Import_f, \"x\\n\");" }'
+mutant extra-column-0 'a command in no list: t_col (src/client/cl_main.c)' src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "Cmd_AddPlayerCommand(\"t_col\", CL_MD5Import_f, \"x\\n\");" }'
+mutant extra-second-call 'a command in no list: t_second (src/client/cl_main.c)' src/client/cl_main.c '
+/Cmd_AddPlayerCommand\("import_md5"/ { $0 = $0 " Cmd_AddPlayerCommand(\"t_second\", CL_MD5Import_f, \"x\\n\");" }
+{ print }'
 
 # a registration the check cannot read
 mutant nonliteral fail src/client/cl_main.c '
@@ -610,6 +704,27 @@ mutant nonliteral fail src/client/cl_main.c '
 # nextdemo dropped from the cvar table
 mutant cvar-dropped fail src/common/cvar.c '
 !/^\t"nextdemo",$/ { print }'
+
+# gl3_libgl dropped from the cvar table (FIX435)
+mutant libgl-dropped fail src/common/cvar.c '
+!/^\t"gl3_libgl",/ { print }'
+
+# the renderer name no longer held to a file name (FIX435)
+mutant renderer-any-name fail src/client/vid/vid.c '
+{ sub(/if \(!FS_GameDirValid\(renderer\)\)/, "if (!renderer[0])"); print }'
+
+# the renderer name asked, and then let through (FIX435)
+mutant renderer-refusal-true fail src/client/vid/vid.c '
+/if \(!FS_GameDirValid\(renderer\)\)/ { want = 1 }
+want && /return false;/ { sub(/false/, "true"); want = 0 }
+{ print }'
+
+# a menu that no longer asks about the name, the start-server one, then the
+# Mods one (FIX435)
+mutant map-any-name fail src/client/menu/menu.c '
+{ sub(/if \(!M_NameFitsCommand\(startmap\)\)/, "if (!startmap[0])"); print }'
+mutant mod-any-name fail src/client/menu/menu.c '
+{ sub(/if \(!M_NameFitsCommand\(modnames.data\[i\]\)\)/, "if (!modnames.data[i][0])"); print }'
 
 # the registry no longer asks the source in Cmd_ExecuteLine
 mutant registry-gone fail src/common/cmdparser.c '
@@ -639,23 +754,23 @@ END { print "#define T_SRV Cbuf_ExecutingServerText"; print "static int"; print 
 
 # a new handler that sets the environment, registered with the plain call
 # (FIX414)
-mutant env-writer-plain fail src/client/cl_main.c '
+mutant env-writer-plain 'does not start with that: t_env ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_env\", T_Env_f);" }
 END { print "static void"; print "T_Env_f(void)"; print "{"; print "\tputenv(\"T_A=b\");"; print "}" }'
 
 # setenv itself back on the plain call
-mutant setenv-plain fail src/client/cl_main.c '
+mutant setenv-plain 'a command in no list: setenv (src/client/cl_main.c)' src/client/cl_main.c '
 { sub(/Cmd_AddPlayerCommand\("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL\)/, "Cmd_AddCommand(\"setenv\", CL_Setenv_f)"); print }'
 
 # a handler that opens a file for writing, one helper away in its own file
-mutant file-writer-plain fail src/client/cl_main.c '
+mutant file-writer-plain 'does not start with that: t_file ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_file\", T_File_f);" }
 END { print "static void"; print "T_Open_(void)"; print "{"; print "\tFILE *f = Q_fopen(\"x\", \"w\");"; print "\tfclose(f);"; print "}"; print "static void"; print "T_File_f(void)"; print "{"; print "\tT_Open_();"; print "}" }'
 
 # a handler the check cannot find fails closed
-mutant handler-unknown fail src/client/cl_main.c '
+mutant handler-unknown 'the handler T_Nowhere_f of t_none is defined nowhere' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_none\", T_Nowhere_f);" }'
 
@@ -671,25 +786,25 @@ mutant comment-only pass src/client/keybind.c '
 END { print "/* Cbuf_ExecutingServerText() */"; print "// Cbuf_ExecutingServerText()" }'
 
 # a handler that opens a file for writing with open(2) (FIX414, review round 1)
-mutant open-writer-plain fail src/client/cl_main.c '
+mutant open-writer-plain 'does not start with that: t_open ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_open\", T_Open_f);" }
 END { print "static void"; print "T_Open_f(void)"; print "{"; print "\topen(\"x\", O_WRONLY | O_CREAT | O_TRUNC, 0644);"; print "}" }'
 
 # a write behind a function-like macro of the same file
-mutant macro-writer-plain fail src/client/cl_main.c '
+mutant macro-writer-plain 'does not start with that: t_macro ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_macro\", T_Macro_f);" }
 END { print "#define T_WRITE(p) Q_fopen((p), \"w\")"; print "static void"; print "T_Macro_f(void)"; print "{"; print "\tT_WRITE(\"x\");"; print "}" }'
 
 # a mode that is a conditional is no read, even with a "rb" literal in it
-mutant mode-ternary fail src/client/cl_main.c '
+mutant mode-ternary 'does not start with that: t_tern ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_tern\", T_Tern_f);" }
 END { print "static void"; print "T_Tern_f(void)"; print "{"; print "\tFILE *f = Q_fopen(\"x\", Cmd_Argc() - 2 ? \"w\" : \"rb\");"; print "\tfclose(f);"; print "}" }'
 
 # an append, with a later "r" literal on the same line
-mutant mode-append-later-r fail src/client/cl_main.c '
+mutant mode-append-later-r 'does not start with that: t_app ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_app\", T_App_f);" }
 END { print "static void"; print "T_App_f(void)"; print "{"; print "\tFILE *f;"; print "\tif ((f = fopen(\"x\", \"a\")) && strcmp(Cmd_Argv(1), \"r\"))"; print "\t\tfclose(f);"; print "}" }'
@@ -701,23 +816,23 @@ mutant macro-reader pass src/client/cl_main.c '
 END { print "#define T_READ(p) Q_fopen((p), \"rb\")"; print "static void"; print "T_MRead_f(void)"; print "{"; print "\tT_READ(\"x\");"; print "}" }'
 
 # open with a flags variable is a write, the check fails closed (FIX414, round 2)
-mutant open-flags-var fail src/client/cl_main.c '
+mutant open-flags-var 'does not start with that: t_ofv ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_ofv\", T_Ofv_f);" }
 END { print "static void"; print "T_Ofv_f(void)"; print "{"; print "\tint fl = O_WRONLY | O_CREAT;"; print "\topen(\"x\", fl, 0644);"; print "}" }'
 
 # creat, freopen and openat are writers
-mutant creat-plain fail src/client/cl_main.c '
+mutant creat-plain 'does not start with that: t_creat ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_creat\", T_Creat_f);" }
 END { print "static void"; print "T_Creat_f(void)"; print "{"; print "\tcreat(\"x\", 0644);"; print "}" }'
 
-mutant freopen-plain fail src/client/cl_main.c '
+mutant freopen-plain 'does not start with that: t_freo ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_freo\", T_Freo_f);" }
 END { print "static void"; print "T_Freo_f(void)"; print "{"; print "\tfreopen(\"x\", \"w\", stdout);"; print "}" }'
 
-mutant openat-plain fail src/client/cl_main.c '
+mutant openat-plain 'does not start with that: t_opat ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_opat\", T_Opat_f);" }
 END { print "static void"; print "T_Opat_f(void)"; print "{"; print "\topenat(AT_FDCWD, \"x\", O_WRONLY | O_CREAT, 0644);"; print "}" }'
@@ -729,36 +844,88 @@ mutant open-readonly pass src/client/cl_main.c '
 END { print "static void"; print "T_Ord_f(void)"; print "{"; print "\topen(\"x\", O_RDONLY | O_NOFOLLOW);"; print "}" }'
 
 # a flags argument that continues on the next line is a write (FIX414, round 3)
-mutant split-flags fail src/client/cl_main.c '
+mutant split-flags 'does not start with that: t_spf ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_spf\", T_Spf_f);" }
 END { print "static void"; print "T_Spf_f(void)"; print "{"; print "\topen(\"x\", O_RDONLY"; print "\t\t| O_WRONLY | O_CREAT | O_TRUNC, 0644);"; print "}" }'
 
 # a comma inside the path literal does not end the first argument
-mutant open-path-comma fail src/client/cl_main.c '
+mutant open-path-comma 'does not start with that: t_opc ' src/client/cl_main.c '
 { print }
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_opc\", T_Opc_f);" }
 END { print "static void"; print "T_Opc_f(void)"; print "{"; print "\topen(\"a, O_RDONLY)\", O_WRONLY | O_CREAT, 0644);"; print "}" }'
 
-# an open line for a command that is no plain-registered writer is stale (FIX414, round 2)
-mutants=$((mutants + 1))
-{ cat "$baseline"; echo "open t_stale a command that no longer writes"; } > "${tmpd:?}/stale"
-if check . "${tmpd:?}/stale" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base" > "${tmpd:?}/out" 2>&1; then
-	echo "check-player-only-commands: selftest: a stale open line passed"
-	failed=1
-fi
+# optimize open again (FIX436)
+mutant optimize-plain 'a command in no list: optimize (src/client/menu/optimize.c)' src/client/menu/optimize.c '
+{ sub(/Cmd_AddPlayerCommand\("optimize", Optimize_f, OPTIMIZE_SERVER_REFUSAL\)/, "Cmd_AddCommand(\"optimize\", Optimize_f)"); print }'
 
-# an open line with no reason is no decision (FIX414, review round 1)
+# a new command that nobody listed, in the client and in a renderer (FIX436)
+mutant new-command 'a command in no list: new (src/client/cl_main.c)' src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"new\", CL_Skins_f);" }'
+mutant new-renderer-command 'a command in no list: new (src/client/refresh/metal/rm_main.c)' src/client/refresh/metal/rm_main.c '
+{ print }
+/ri.Cmd_AddCommand\("screenshot"/ { print "\tri.Cmd_AddCommand(\"new\", R_ScreenShot);" }'
+
+# names out of a table, and a registration behind a macro (FIX436)
+mutant table-names 'a command registration without a literal name' src/client/cl_main.c '
+{ print }
+/Cmd_AddPlayerCommand\("import_md5"/ { print "\tfor (i = 0; i < 2; i++) { Cmd_AddCommand(t_cmds[i].name, t_cmds[i].fn); }" }'
+mutant macro-registration 'a command registration without a literal name' src/client/cl_main.c '
+{ print }
+END { print "#define T_ADD(n) Cmd_AddCommand(n, CL_Skins_f)" }'
+
+# a command linked in by Cmd_AddFunction itself, and a third function that
+# wraps it: only the two registering functions may hand it a variable (FIX436)
+mutant direct-registration 'a command in no list: new (src/common/cmdparser.c)' src/common/cmdparser.c '
+{ print }
+/Cmd_AddCommand\("wait"/ { print "\tCmd_AddFunction(\"new\", Cmd_Wait_f);" }'
+mutant new-wrapper 'a command registration without a literal name' src/common/cmdparser.c '
+{ print }
+END { print "void"; print "T_Add(const char *cmd_name, xcommand_t function)"; print "{"; print "\tCmd_AddFunction(cmd_name, function);"; print "}" }'
+
+# registrations in the kinds of file that src/ has none of today: read by the
+# file lists, so both scans run whole (FIX436)
 mutants=$((mutants + 1))
-awk '$1 == "open" && $2 == "condump" { print "open condump"; next } { print }' "$baseline" > "${tmpd:?}/noreason"
-if check . "${tmpd:?}/noreason" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base" > "${tmpd:?}/out" 2>&1; then
-	echo "check-player-only-commands: selftest: an open line without a reason passed"
+echo '	Cmd_AddCommand("t_mm", T_f);' > "${copy:?}/src/client/t_new.mm"
+echo '	Cmd_AddCommand("t_cpp", T_f);' > "${copy:?}/src/client/t_new.cpp"
+echo '	Cmd_AddPlayerCommand("t_inc", T_f, "no");' > "${copy:?}/src/client/t_new.inc"
+facts "$copy" "${tmpd:?}/facts-mut"
+scandir "$copy" "${tmpd:?}/scan-mut"
+if check "$copy" "$baseline" "${tmpd:?}/facts-mut" "${tmpd:?}/scan-mut" > "${tmpd:?}/out" 2>&1 ||
+	! grep -qF 'a command in no list: t_mm (src/client/t_new.mm)' "${tmpd:?}/out" ||
+	! grep -qF 'a command in no list: t_cpp (src/client/t_new.cpp)' "${tmpd:?}/out" ||
+	! grep -qF 'a command in no list: t_inc (src/client/t_new.inc)' "${tmpd:?}/out"; then
+	echo "check-player-only-commands: selftest: mutant other-files: want t_mm, t_cpp and t_inc refused, got:"
+	cat "${tmpd:?}/out"
 	failed=1
 fi
+rm -f "${copy:?}/src/client/t_new.mm" "${copy:?}/src/client/t_new.cpp" "${copy:?}/src/client/t_new.inc"
+
+# baseline NAME LINE AWKPROG: the baseline changed by AWKPROG is refused with LINE
+baseline() {
+	mutants=$((mutants + 1))
+	awk "$3" "$baseline" > "${tmpd:?}/base-mut"
+	if check . "${tmpd:?}/base-mut" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base" > "${tmpd:?}/out" 2>&1 ||
+		! grep -qF -- "$2" "${tmpd:?}/out"; then
+		echo "check-player-only-commands: selftest: baseline $1: want \"$2\", got:"
+		cat "${tmpd:?}/out"
+		failed=1
+	fi
+}
+
+baseline stale-line 'open line for a command that is gone: t_stale' '
+{ print } END { print "open t_stale prints" }'
+baseline no-reason 'open line without a reason: condump' '
+$1 == "open" && $2 == "condump" { print "open condump"; next } { print }'
+baseline no-line 'a command in no list: echo (src/common/cmdparser.c)' '
+!($1 == "open" && $2 == "echo") { print }'
+baseline two-lines 'two lines for one command: optimize' '
+{ print } END { print "open optimize prints" }'
 
 if [ "$failed" -ne 0 ]; then
 	echo "check-player-only-commands: FAIL: selftest"
 	exit 1
 fi
 
-echo "check-player-only-commands: ok ($(grep -c '^command \|^subcommand \|^cvar ' "$baseline") registrations, $(grep -c '^reader ' "$baseline") readers, $(grep -c '^open ' "$baseline") open writers, $mutants mutants)"
+echo "check-player-only-commands: ok ($(grep -c '^command \|^subcommand \|^cvar ' "$baseline") registrations, $(grep -c '^reader ' "$baseline") readers, $(grep -c '^open ' "$baseline") open commands, $mutants mutants)"

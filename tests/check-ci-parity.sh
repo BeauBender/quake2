@@ -22,8 +22,8 @@
 #     "|| true", no env prefix, no comment); a run that names it with
 #     anything else is refused. No such step has an if or a
 #     continue-on-error key, and no such job has either, but for the two
-#     if: lines of tests/check-ci-map.sh: on invariants_macos (TASK355:
-#     skipped only on a push to main whose changes pull requests passed), and
+#     if: lines of tests/check-ci-map.sh: on invariants_macos (TASK355,
+#     TASK365: skipped only when pull request runs passed what it would test), and
 #     on the job invariants_macos_harness whose step sets CI_CHECKS_GROUP
 #     harness (PERF4: skipped then, and on a pull request whose selection
 #     chose no harness check). The matrix of
@@ -32,7 +32,9 @@
 #     one of those jobs (PERF13). Every
 #     actions/checkout step of the job has fetch-depth 0 (tests/check-cvar-
 #     docs.sh reads the upstream base commit and fails on a shallow clone)
-#     and persist-credentials false. CHECK_IOS_REQUIRE is 1 in the step's
+#     and persist-credentials false. Each of those jobs has the runs-on: line
+#     of tests/check-ci-map.sh (PERF15; TASK356: the first image at every
+#     attempt of the schedule). CHECK_IOS_REQUIRE is 1 in the step's
 #     env, or, when the step does not set it, in the job's. No ruby on PATH,
 #     a ruby that cannot load yaml, or a file it cannot parse is a failure,
 #     here and in CI alike.
@@ -819,11 +821,14 @@ elsif hits.length > 2
 elsif hits.map { |h| h[0] }.uniq.length != hits.length
   err("two steps of one job run " + RUN)
 end
-# The job-level if: each of the two jobs has: skipped on a push to main whose
-# changes pull requests passed (TASK355) and, the harness job alone, on a pull
+# The job-level if: each of the two jobs has: skipped when pull request runs
+# passed what it would test (TASK355, TASK365) and, the harness job alone, on a pull
 # request whose selection chose no harness check (PERF4)
 MIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 }}"
 HIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"
+# The image of a macOS job: macos-latest on an odd attempt, macos-15 on an
+# even one (PERF15), but macos-latest at every attempt of the schedule (TASK356)
+RUNS = "${{ github.event_name != \x27schedule\x27 && (" + %w[2 4 6 8 0].map { |d| "endsWith(github.run_attempt, \x27" + d + "\x27)" }.join(" || ") + ") && \x27macos-15\x27 || \x27macos-latest\x27 }}"
 # The groups of the two-word lines "<group> <check>"; a harness line has three
 grp = File.readlines(ARGV[1]).map { |l| l.sub(/#.*/m, "").split }.select { |f| f.length == 2 && f[1].start_with?("check-") }.map(&:first).uniq.sort
 hits.length <= 2 && hits.each do |jn, job, st|
@@ -839,6 +844,7 @@ hits.length <= 2 && hits.each do |jn, job, st|
     hok ||= jn == "invariants_macos" && jif == MIF
     err(p + "runs " + RUN + " under a job-level if: (a condition can skip it)") unless hok
   end
+  err(p + "runs " + RUN + " with a runs-on: that is not the one of tests/check-ci-map.sh") unless job["runs-on"] == RUNS
   err(p + "runs " + RUN + " with a job-level continue-on-error: (its failure would not fail the run)") if has(job, "continue-on-error")
   err(p + "the step that runs " + RUN + " has an if: (a condition can skip it)") if has(st, "if")
   err(p + "the step that runs " + RUN + " has continue-on-error: (its failure would not fail the job)") if has(st, "continue-on-error")
@@ -1145,6 +1151,17 @@ if [ "$fail" = 0 ]; then
 	mainif="    if: \${{ !cancelled() && needs.same_tree.outputs.run != 'false' }}"
 	swapjob "$tmp/jobif/$wf" '  invariants_macos:' "$mainif" '    if: false'
 	refused jobif "under a job-level if:"
+
+	# PERF15: a re-run that asks for the first image again, in either job
+	for j in invariants_macos invariants_macos_harness; do
+		copy "$tmp/image-$j"
+		sed "/^  $j:\$/,/^    steps:\$/s/'macos-15'/'macos-latest'/" "$wf" > "$tmp/image-$j/$wf"
+		refused "image-$j" "job $j: runs scripts/ci-checks.sh with a runs-on: that is not"
+	done
+	# TASK356: a nightly run that asks for the second image on an even attempt
+	copy "$tmp/image-nightly"
+	sed "/^  invariants_macos:\$/,/^    steps:\$/s/github.event_name != 'schedule' && //" "$wf" > "$tmp/image-nightly/$wf"
+	refused image-nightly "job invariants_macos: runs scripts/ci-checks.sh with a runs-on: that is not"
 
 	copy "$tmp/jobcoe"
 	after "$tmp/jobcoe/$wf" '  invariants_macos:' '    continue-on-error: true'
