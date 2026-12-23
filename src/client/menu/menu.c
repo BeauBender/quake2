@@ -3478,7 +3478,7 @@ KeyPresetApplyFunc(void *unused)
 {
 	static keyplan_t fresh;
 
-	/* a press pumped while a server's line runs (skins, precache, a level load) */
+	/* a guard: no press is in a server's line (Cbuf_BeginKey) */
 	if (Cbuf_ExecutingServerText())
 	{
 		return;
@@ -3529,7 +3529,7 @@ KeyPresetChooseFunc(void *self)
 {
 	menuframework_s *m = &s_keypreset_confirm_menu;
 
-	/* a press pumped while a server's line runs (skins, precache, a level load) */
+	/* a guard: no press is in a server's line (Cbuf_BeginKey) */
 	if (Cbuf_ExecutingServerText())
 	{
 		return;
@@ -3560,7 +3560,7 @@ KeyPresetChooseFunc(void *self)
 static void
 KeyPresetUndoFunc(void *unused)
 {
-	/* a press pumped while a server's line runs (skins, precache, a level load) */
+	/* a guard: no press is in a server's line (Cbuf_BeginKey) */
 	if (Cbuf_ExecutingServerText())
 	{
 		return;
@@ -8204,7 +8204,8 @@ M_Keydown(int key)
  * A finger's tap (iPhone and iPad, IN_TouchEvent in sdl3.c), in viddef
  * pixels: a press at that place. It is no key: a binding screen that waits
  * for one is left as Esc leaves it, with nothing bound. Its place is not
- * kept, so the next button is Enter on the current item, as ever.
+ * kept, so the next button is Enter on the current item, as ever. It is the
+ * player's, whatever line runs, as a key is (IN_KeyEvent).
  */
 void
 M_Tap(float x, float y)
@@ -8213,7 +8214,10 @@ M_Tap(float x, float y)
 
 	if (cls.key_dest == key_menu && menu && menu->key)
 	{
+		const cbufline_t line = Cbuf_BeginKey();
 		const char *s = M_PointerKey(menu, K_ESCAPE, x, y);
+
+		Cbuf_EndKey(line);
 
 		if (s)
 		{
@@ -8255,14 +8259,19 @@ M_Covered(void)
  * now (Touch_PressedOn): it does nothing, but for Back while the loading
  * picture stands, which may be two minutes. With touch alone Back is the way
  * out of the menu there. It comes as Esc and not as the pad's button, which a
- * wait for a key would bind: Esc selects nothing in any menu.
+ * wait for a key would bind: Esc selects nothing in any menu. It does not go
+ * through IN_KeyEvent, where Esc does nothing under the picture (Key_Event),
+ * so it asks and marks here what that does.
  */
 void
 M_UnseenPress(int key)
 {
-	if (cls.disable_screen && Key_GetMenuKey(key) == K_ESCAPE)
+	if (IN_InputOpen() && cls.disable_screen && Key_GetMenuKey(key) == K_ESCAPE)
 	{
+		const cbufline_t line = Cbuf_BeginKey();
+
 		M_Keydown(K_ESCAPE);
+		Cbuf_EndKey(line);
 	}
 }
 

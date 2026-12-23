@@ -193,6 +193,10 @@ const char *FS_Gamedir(void) { return gamedir; }
 cvar_t *cl_run = &cvar, *crosshair = &cvar, *freelook = &cvar, *lookstrafe = &cvar, *m_pitch = &cvar;
 static qboolean as_server;
 qboolean Cbuf_ExecutingServerText(void) { return as_server; }
+/* cmdparser.c's, which tests/unit/test_menu_saved.c has: what the player does is in no line, and the line goes on after it */
+cbufline_t Cbuf_BeginKey(void) { const cbufline_t line = { as_server, 0 }; as_server = false; return line; }
+void Cbuf_EndKey(cbufline_t line) { as_server = line.source; }
+qboolean IN_InputOpen(void) { return true; }
 static long zone_bytes, zone_blocks;
 
 void *
@@ -4110,7 +4114,7 @@ test_pad_before_the_question(void)
 static void
 test_pad_from_the_game(void)
 {
-	static const int zones[] = { TZ_JUMP, TZ_CROUCH, TZ_USE, TZ_NEXTWEAP, TZ_PREVWEAP, TZ_HELP, TZ_INVEN, TZ_MOVE };
+	static const int zones[] = { TZ_JUMP, TZ_CROUCH, TZ_USE, TZ_NEXTWEAP, TZ_PREVWEAP, TZ_HELP, TZ_INVEN, TZ_CONSOLE, TZ_MOVE };
 
 	OnGlass(&glasses[0]);
 
@@ -4993,6 +4997,46 @@ test_loading_picture(int cinematic)
 	fake_state = SAVE_EMPTY;
 }
 
+/* The client reads the fingers inside a server's "precache" as well (CL_RegisterSounds), and what they press is the
+   player's there: the graphics preset is written as Back leaves its page, and a tap on "apply" applies */
+static void
+test_touch_in_a_servers_line(void)
+{
+	float x, y;
+
+	OnGlass(&glasses[0]);
+	num_video_set = restarts = 0;
+	OpenVideoPage((const char *const[]){ NULL });
+	VID_MenuRestarted();
+	Slide("graphics preset", K_LEFTARROW);
+	CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+	PadRests();
+	SCR_BeginLoadingPlaque();
+	FingerDownOnNow(2, TZM_BACK);
+	FrameAfter(16);
+	as_server = true;
+	PadEvents();
+	CHECK(as_server && !M_GetActiveMenu() && restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+	as_server = false;
+	SCR_EndLoadingPlaque();
+	VID_MenuRestarted();
+	PadRests();
+	video_real = false;
+	num_video_set = 0;
+
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	kp_open(KEYPRESET_WASD);
+	ItemAt(&s_keypreset_confirm_menu, 2, &x, &y);
+	FingerDown(1, x, y);
+	as_server = true;
+	CHECK(FingerUp(1) && as_server);
+	as_server = false;
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+	M_ForceMenuOff();
+	Key_FreeBindings();
+}
+
 static void
 test_taps(void)
 {
@@ -5032,6 +5076,7 @@ test_taps(void)
 	test_back_under_the_loading_picture();
 	test_loading_picture(0);
 	test_loading_picture(1);
+	test_touch_in_a_servers_line();
 	test_video_left();
 	test_video_question();
 	test_video_question_no_room();
