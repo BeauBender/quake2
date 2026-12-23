@@ -71,7 +71,7 @@ Key_SetBinding(int keynum, const char *binding)
 		return;
 	}
 
-	server = Cbuf_ExecutingServerText();
+	server = Cmd_TextOwner();
 
 	if (!server)
 	{

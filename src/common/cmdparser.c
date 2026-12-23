@@ -46,7 +46,7 @@ typedef struct cmdalias_s
 	struct cmdalias_s *next;
 	char name[MAX_ALIAS_NAME];
 	char *value;
-	byte source; /* whose line wrote value (FIX156): a TEXT_* */
+	byte source; /* whose line wrote value (Cmd_TextOwner): a TEXT_* */
 	qboolean sent; /* value is a server's own words (FIX456) */
 } cmdalias_t;
 
@@ -214,10 +214,24 @@ long long cbuf_test_usec; /* added to the clock, so that no test has to wait */
 
 /* Set by Cmd_MacroExpandString when the line it expands takes a value
    a server line wrote: the line is then the server's (FIX158), of the
-   highest CBUF_* among its values. The name is that of the first cvar that
-   has this one, for a refusal (Cmd_NameServerValue). */
+   highest CBUF_* among its values. The name is for a refusal
+   (Cmd_NameServerValue): that of the first cvar with a server's own words, or
+   if none has any, of the first that has this source. */
 static byte cmd_macro_source;
 static char cmd_macro_name[64];
+
+/*
+ * Which bytes of the line are out of the value of a cvar with a server's own
+ * words (FIX512), and what an argument is made of. An empty value marks the
+ * byte behind it.
+ */
+#define ARG_SERVERS 1 /* holds such a byte */
+#define ARG_BLANK 2   /* behind blanks with such a byte, or behind an empty value */
+#define ARG_OTHER 4   /* holds a byte that is none */
+
+static byte cmd_line_servers[MAX_STRING_CHARS];
+static byte cmd_argv_whose[MAX_STRING_TOKENS];
+static qboolean cmd_line_other; /* the line holds a character that is none */
 
 /*
  * Causes execution of the remainder of the command buffer to be delayed
@@ -520,6 +534,24 @@ Cbuf_SourceWith(byte owner, qboolean own)
 }
 
 /*
+ * True, with a line, if a text that an alias or a key kept is not run
+ * (Cmd_TextOwner). what and name say where it stands.
+ */
+static qboolean
+Cbuf_TextRefused(int owner, const char *what, const char *name)
+{
+	if (owner != TEXT_NOT_RUN)
+	{
+		return false;
+	}
+
+	Com_Printf("Not run: a value that counts as a server's names a command in the %s %s.\n",
+			what, name);
+
+	return true;
+}
+
+/*
  * Cbuf_AddLine for the binding of key, a server's text if a server bound
  * it, the one that whose says, a TEXT_*. A refusal names the key and not
  * the text, which can hold a password (FIX491).
@@ -528,6 +560,11 @@ void
 Cbuf_AddBindingLine(const char *text, int whose, const char *key)
 {
 	byte saved;
+
+	if (Cbuf_TextRefused(whose, "binding of", key))
+	{
+		return;
+	}
 
 	if (!Cbuf_Fits(strlen(text) + 1))
 	{
@@ -1327,6 +1364,95 @@ Cmd_Echo_f(void)
 	Com_Printf("\n");
 }
 
+/* Whether the word is a command that keeps the rest of its line, behind a
+   name, as a text that runs later */
+static qboolean
+Cmd_KeepsText(const char *word, size_t len)
+{
+	return (len == 5 && !Q_strncasecmp(word, "alias", len)) ||
+		(len == 4 && !Q_strncasecmp(word, "bind", len));
+}
+
+/*
+ * Whether a value with a server's own words names a command in the text that
+ * the running alias or bind line keeps, and something else stands in the text
+ * from there on (FIX512). The text is cut at blanks and at ;, as when it runs.
+ * An alias or a bind in it keeps a text again.
+ */
+static qboolean
+Cmd_ServerNamesInText(void)
+{
+	enum { COMMAND, NAME, ARGUMENT } word = COMMAND;
+	qboolean named = false;
+	const char *s;
+	size_t len;
+	int i;
+
+	if (!Cmd_KeepsText(Cmd_Argv(0), strlen(Cmd_Argv(0))))
+	{
+		return false;
+	}
+
+	for (i = 2; i < cmd_argc; i++)
+	{
+		s = cmd_argv[i];
+
+		if ((cmd_argv_whose[i] & ARG_SERVERS) && strchr(s, ';'))
+		{
+			named = true;
+		}
+
+		do
+		{
+			if (word == COMMAND && (cmd_argv_whose[i] & (ARG_SERVERS | ARG_BLANK)))
+			{
+				named = true;
+			}
+
+			for (len = 0; s[len] > ' ' && s[len] != ';'; len++)
+			{
+			}
+
+			if (!len)
+			{
+				word = (*s == ';') ? COMMAND : word;
+				len = (*s != 0);
+			}
+			else if (word == COMMAND)
+			{
+				word = Cmd_KeepsText(s, len) ? NAME : ARGUMENT;
+			}
+			else if (word == NAME)
+			{
+				word = COMMAND;
+			}
+
+			s += len;
+		}
+		while (*s);
+
+		if (named && (cmd_argv_whose[i] & ARG_OTHER))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * Whose the text is that the running line has an alias or a key keep:
+ * Cbuf_ExecutingServerText, or TEXT_NOT_RUN if a server's value names a command
+ * in it. A server's own line may do that: no word in it is the player's.
+ */
+int
+Cmd_TextOwner(void)
+{
+	const int owner = Cbuf_ExecutingServerText();
+
+	return (owner == TEXT_BOTH && Cmd_ServerNamesInText()) ? TEXT_NOT_RUN : owner;
+}
+
 /*
  * Creates a new command that executes
  * a command string (possibly ; seperated)
@@ -1410,7 +1536,7 @@ Cmd_Alias_f(void)
 
 	/* the player's text makes it the player's; the server's makes it
 	   the server's unless the body is the one already there */
-	source = Cbuf_ExecutingServerText();
+	source = Cmd_TextOwner();
 	sent = (Cbuf_LineOwner() == CBUF_SERVER);
 
 	if (a->value)
@@ -1460,7 +1586,7 @@ Cmd_MacroExpandString(char *text)
 {
 	size_t len, cur;
 	int i, count;
-	qboolean inquote, secret;
+	qboolean inquote, secret, servers;
 	char *scan;
 	static char expanded[MAX_STRING_CHARS];
 	char temporary[MAX_STRING_CHARS];
@@ -1517,8 +1643,12 @@ Cmd_MacroExpandString(char *text)
 
 		if (source > cmd_macro_source)
 		{
+			if (!(cmd_macro_source & CBUF_SERVER))
+			{
+				Q_strlcpy(cmd_macro_name, token, sizeof(cmd_macro_name));
+			}
+
 			cmd_macro_source = source;
-			Q_strlcpy(cmd_macro_name, token, sizeof(cmd_macro_name));
 		}
 
 		secret |= Cvar_IsSecret(token);
@@ -1533,6 +1663,14 @@ Cmd_MacroExpandString(char *text)
 					MAX_STRING_CHARS);
 			return NULL;
 		}
+
+		/* what a server's value brings in with a $ of its own is the
+		   server's choice too */
+		servers = (source & CBUF_SERVER) || cmd_line_servers[i];
+		memmove(cmd_line_servers + i + j, cmd_line_servers + (start - scan),
+				strlen(start) + 1);
+		memset(cmd_line_servers + i, servers, j);
+		cmd_line_servers[i] |= servers;
 
 		memcpy(temporary, scan, i);
 		memcpy(temporary + i, token, j);
@@ -1563,7 +1701,34 @@ Cmd_MacroExpandString(char *text)
 		return NULL;
 	}
 
+	for (i = 0; scan[i]; i++)
+	{
+		cmd_line_other |= scan[i] > ' ' && !cmd_line_servers[i];
+	}
+
 	return scan;
+}
+
+/* The ARG_* of the argument that ends in front of line[end]: the one before it
+   ended in front of line[i] */
+static byte
+Cmd_WhoseArg(const char *line, size_t i, size_t end)
+{
+	byte whose = 0;
+
+	for ( ; i < end; i++)
+	{
+		if (line[i] > ' ')
+		{
+			whose |= cmd_line_servers[i] ? ARG_SERVERS : ARG_OTHER;
+		}
+		else if (cmd_line_servers[i])
+		{
+			whose |= ARG_BLANK;
+		}
+	}
+
+	return whose;
 }
 
 /*
@@ -1574,7 +1739,7 @@ void
 Cmd_TokenizeString(char *text, qboolean macroExpand)
 {
 	int i;
-	const char *com_token;
+	const char *com_token, *line, *front;
 
 	/* clear the args from the last string */
 	for (i = 0; i < cmd_argc; i++)
@@ -1585,6 +1750,8 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 	cmd_argc = 0;
 	cmd_args[0] = 0;
 	cmd_macro_source = CBUF_PLAYER;
+	memset(cmd_line_servers, 0, sizeof(cmd_line_servers));
+	cmd_line_other = false;
 
 	/* macro expand the text */
 	if (macroExpand)
@@ -1597,8 +1764,12 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 		return;
 	}
 
+	line = text;
+
 	while (1)
 	{
+		front = text;
+
 		/* skip whitespace up to a /n */
 		while (*text && *text <= ' ' && *text != '\n')
 		{
@@ -1652,6 +1823,8 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 		{
 			cmd_argv[cmd_argc] = Z_Malloc(strlen(com_token) + 1);
 			strcpy(cmd_argv[cmd_argc], com_token);
+			cmd_argv_whose[cmd_argc] = (cmd_macro_source & CBUF_SERVER) ?
+				Cmd_WhoseArg(line, front - line, text - line) : 0;
 			cmd_argc++;
 		}
 	}
@@ -2307,6 +2480,17 @@ Cmd_ExecuteLine(char *text)
 		return; /* no tokens */
 	}
 
+	/* a server's value names the command, whole or in part: it would choose
+	   what is done with the rest of the line, and learn it (FIX512). Not in
+	   its own line, and a value alone does what vstr does. */
+	if (Cbuf_LineOwner() == CBUF_BOTH && cmd_line_other &&
+		(cmd_argv_whose[0] & (ARG_SERVERS | ARG_BLANK)))
+	{
+		Com_Printf("Not run: the value of %s counts as a server's, and it names the command of this line.\n",
+				cmd_macro_name);
+		return;
+	}
+
 	if(Cmd_Argc() > 1 && Q_strcasecmp(cmd_argv[0], "exec") == 0 && Q_strcasecmp(cmd_argv[1], "yq2.cfg") == 0)
 	{
 		/* exec yq2.cfg is done directly after exec default.cfg, see Qcommon_Init() */
@@ -2357,6 +2541,11 @@ Cmd_ExecuteLine(char *text)
 	{
 		if (!Q_strcasecmp(cmd_argv[0], a->name))
 		{
+			if (Cbuf_TextRefused(a->source, "alias", a->name))
+			{
+				return;
+			}
+
 			/* a server's body is queued as the server's, whoever
 			   names it; a player's as the line that names it, so a
 			   server line that names it still queues server text

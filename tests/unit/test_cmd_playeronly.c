@@ -3167,6 +3167,7 @@ sf_setup(void)
 
 	sk_setup();
 	t_write_file("data/baseq2/t_first.cfg", first, strlen(first));
+	run_player("bind p \"\"\nbind q \"\"\n");
 	run_server("set t_svar \"set t_got\"\n");
 }
 
@@ -3206,7 +3207,7 @@ TEST(cmd_send_no_words_behind_a_servers_command)
 }
 
 /* The same in the config files that run again, because of a server or of the
-   player: the directory's name is the value */
+   player */
 static void
 sf_config_child(void *arg)
 {
@@ -3215,6 +3216,7 @@ sf_config_child(void *arg)
 	const char *text;
 
 	sf_setup();
+	Cmd_AddCommand("t_latched", T_ScLatched_f);
 	sc_run_configs(way, file);
 	T_EQ_STR(Cvar_VariableString("t_ran"), "1");
 	cls.state = ca_active;
