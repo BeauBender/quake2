@@ -1684,7 +1684,9 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 		{
 			char cmd[1024];
 
-			if (key < K_JOY_FIRST_BTN_ALT)	// else the modifier is held, and Key_Event has done it
+			// else Key_Event has done it. The modifier does not tell: also while it is held, a button
+			// that has a binding, and whose alternate has none, comes as itself
+			if (key < K_JOY_FIRST_BTN_ALT)
 			{
 				key = key + (K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN);   // change input to its ALT mode
 			}

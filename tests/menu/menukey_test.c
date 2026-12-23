@@ -5141,6 +5141,24 @@ test_pad_and_the_alternate_set(void)
 		}
 	}
 
+	/* in the console and in a chat message the set counts too; the message takes the press itself, so only the release has
+	   its line */
+	Key_SetBinding(K_BTN_EAST, "+movedown");
+	Key_SetBinding(K_BTN_EAST_ALT, "+attack");
+
+	for (int n = 0; n < 2; n++)
+	{
+		M_ForceMenuOff();
+		cls.key_dest = n ? key_message : key_console;
+		bound[0] = '\0';
+		effects = 0;
+		ButtonEvent(K_BTN_EAST, true);
+		CHECK(keydown[K_BTN_EAST_ALT] && !keydown[K_BTN_EAST] && effects == n);
+		ButtonEvent(K_BTN_EAST, false);
+		CHECK(!strcmp(bound, va(n ? "-attack %d;" : "+attack %d;-attack %d;", K_BTN_EAST_ALT, K_BTN_EAST_ALT)));
+		CHECK(!keydown[K_BTN_EAST_ALT] && joy_altselector_pressed);
+	}
+
 	/* a controller's release goes by the selector alone, as before */
 	M_ForceMenuOff();
 	Confirm(0, false, 0);
@@ -5165,21 +5183,23 @@ test_pad_and_the_alternate_set(void)
 /*
  * In a wait for a button on the page of the alternate ones a button is bound
  * as its alternate, once: also where the selector is held and Key_Event has
- * made it that one before. On the page of the first ones the selector counts
- * for a controller alone. Each button of a controller, and each of the pad's.
+ * made it that one before, which it has not where the button alone has a
+ * binding. On the page of the first ones the selector counts for a controller
+ * alone. Each button of a controller, and each of the pad's.
  */
 static void
 test_wait_for_an_alternate_button(void)
 {
+	static const char *const taken_names[] = { "none", "the first alone", "both" };
 	const int alternate = K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN;
 
 	OnGlass(&glasses[0]);
 
-	for (int n = 0; n < alternate * 2 * 2 * 2 * 2; n++)
+	for (int n = 0; n < alternate * 3 * 2 * 2 * 2; n++)
 	{
-		const int i = n / 16, button = K_JOY_FIRST_BTN + i, before = failed;
-		const qboolean by_touch = n & 1, selected = (n & 2) != 0, taken = (n & 4) != 0, first_page = (n & 8) != 0;
-		const qboolean second = !first_page || (selected && !by_touch);
+		const int i = n / 24, taken = n / 8 % 3, button = K_JOY_FIRST_BTN + i, before = failed;
+		const qboolean by_touch = n & 1, selected = (n & 2) != 0, first_page = (n & 4) != 0;
+		const qboolean second = !first_page || (selected && !by_touch && taken != 1);
 
 		Key_FreeBindings();
 		Key_MarkAllUp();
@@ -5188,6 +5208,10 @@ test_wait_for_an_alternate_button(void)
 		if (taken)
 		{
 			Key_SetBinding(button, "+moveup");
+		}
+
+		if (taken == 2)
+		{
 			Key_SetBinding(button + alternate, "+attack");
 		}
 
@@ -5206,8 +5230,8 @@ test_wait_for_an_alternate_button(void)
 
 		if (failed != before)
 		{
-			printf("  %s of %s, the alternate set %s, %s, on the %s page\n", gamepadbtns[i], by_touch ? "the touch pad" :
-				"a controller", selected ? "selected" : "not selected", taken ? "both bound" : "none bound",
+			printf("  %s of %s, the alternate set %s, %s bound, on the %s page\n", gamepadbtns[i], by_touch ? "the touch pad" :
+				"a controller", selected ? "selected" : "not selected", taken_names[taken],
 				first_page ? "first" : "second");
 		}
 	}
