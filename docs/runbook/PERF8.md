@@ -262,12 +262,18 @@ cannot be listed or taken. Twenty mutants of the file itself drop one rule each.
 
 ### The same cases and mutants
 
-The names of the old run and of a whole run of the new check were compared: 55 cases and 127
-mutants in both. The 128th mutant, `edits-dropped`, which compares the list of the files, is in both
-too; the old check did not count it, and the ok line does now. `t_workers` and its 20 mutants came
-after that comparison: the check now has 56 cases and 148 mutants, and the last whole run names the
-same 128, each refused by the same test, and the 20. For each of the 127 the test
-that refuses it is the same. The first failure the test said, with pids, times, tokens and paths
+The slice was built, compared and reviewed on a base that had FIX492 and FIX301, and it lands ahead
+of both. On that base the names of the old run and of a whole run of the new check were compared: 55
+cases and 127 mutants in both. The 128th mutant, `edits-dropped`, which compares the list of the
+files, is in both too; the old check did not count it, and the ok line does now. `t_workers` and its
+20 mutants came after that comparison, which made 56 cases and 148 mutants.
+
+The version that lands has 55 cases and 145 mutants. It leaves out the case `t_drift_waits` and the
+mutants `bridge-any-token` and `covers-any-caller` of FIX301, and the mutant `other-not-asked` of
+FIX492 with its records `eperm0` to `eperm3`. The lanes behind it add theirs, in the shape of parts.
+Its whole run names the other 125 mutants, each refused by the same test, and the 20.
+
+For each of the 127 the test that refuses it is the same as before the slice. The first failure the test said, with pids, times, tokens and paths
 left out, is the same text for 122 of them. Four differ in what the message
 quotes: a path that is longer now (`novalid`, `crc-no-range`), the shell's word for a TERM
 (`settle-no-bound`), and which of two holds `lock status` lists first (`status-held-as-waiting`).
@@ -314,7 +320,11 @@ and other work (load 9 to 18):
 | after, half an hour later, no stamps | 375 s | 446 s |
 | with `t_workers` and its first 15 mutants, on a busier host | 668 s | 467 s |
 | with 18 of its mutants (load 12 to 16) | 593 s | 468 s |
-| the version that lands, 56 cases and 148 mutants (load 8 to 13) | 416 s | 465 s |
+| the version reviewed, with FIX492 and FIX301, 56 cases and 148 mutants (load 8 to 13) | 416 s | 465 s |
+| the version that lands (`b10df8701`), 55 cases and 145 mutants (load 8 to 11) | 398 s | 448 s |
+
+Every row but the last, and the table of the mutants below, are with the cases and mutants of FIX492
+and FIX301. The check as it was on the base that this version lands on was not timed.
 
 The 668 s are the host's load and not the new test. The version before it and that one, started
 together on the same host (load 28 to 35), took 1,216 s and 1,259 s of wall time and 453 s and 471 s
