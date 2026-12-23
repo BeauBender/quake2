@@ -2169,22 +2169,29 @@ RW_CHILD(server_has_too_long_config_files_loaded)
 	}
 
 	rw_file("a/autoexec.cfg", text);
-	Cbuf_AddServerText("game a\n");
-	rw_to_end(1);
-	T_CHECK(rounds >= STARTS && rounds <= 2 * STARTS);
-	T_EQ_INT(rw_said(STOPPED), 1);
-
 	rw_file("t_mine/autoexec.cfg", text);
-	Com_SetServerState(2); /* ss_game: any nonzero state latches */
-	CL_Disconnect();
-	Com_SetServerState(0);
-	T_EQ_STR(Cvar_VariableString("game"), "a");
-	rw_forget();
-	Cbuf_AddText("t_latched\n");
-	rw_to_end(1);
-	T_EQ_STR(Cvar_VariableString("game"), "t_mine");
-	T_CHECK(rounds > STARTS / 2 && rounds < STARTS);
-	T_EQ_INT(rw_said(STOPPED), 1);
+
+	/* the player starts that game, or the one that runs here does */
+	for (i = 0; i < 2; i++)
+	{
+		cls.state = ca_connected;
+		rw_forget();
+		Cbuf_AddServerText("game a\n");
+		rw_to_end(1);
+		T_CHECK(rounds >= STARTS && rounds <= 2 * STARTS);
+		T_EQ_INT(rw_said(STOPPED), 1);
+
+		Com_SetServerState(2); /* ss_game: any nonzero state latches */
+		CL_Disconnect();
+		Com_SetServerState(0);
+		T_EQ_STR(Cvar_VariableString("game"), "a");
+		rw_forget();
+		(i ? Cbuf_AddGameText : Cbuf_AddText)("t_latched\n");
+		rw_to_end(1);
+		T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+		T_CHECK(rounds > STARTS / 2 && rounds < STARTS);
+		T_EQ_INT(rw_said(STOPPED), 1);
+	}
 }
 
 /* The player's text has started as much as it may, and no more, in front of a
