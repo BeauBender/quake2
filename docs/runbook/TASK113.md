@@ -165,9 +165,9 @@ them, read, not measured: nothing here judged an image.
 ### The video menu
 
 `VidRules_Item(VIDITEM_DENOISER, ...)` (`vidrules.c`) is on where the device traces rays and
-`r_metalfx_modes` has the denoised bit, with "applies on apply"; greyed with "needs ray tracing"
+`r_metalfx_modes` has the denoised bit, with "applies at once" (since TASK335's slice D); greyed with "needs ray tracing"
 without the first and "needs the MetalFX denoised scaler" without the second (disable, never
-hide). The menu now writes `r_rt_denoiser` on apply (`videomenu.c`), as it does for
+hide). The menu now writes `r_rt_denoiser` (`videomenu.c`; as the item moves, since TASK335's slice D), as it does for
 `r_rt_water_hits`; before, the item had no write. `tests/unit/test_vidrules.c`
 (`vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler`) holds it for every renderer
 and mode mask. The stale comment that no code creates `r_rt_denoiser` is gone.

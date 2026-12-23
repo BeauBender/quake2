@@ -309,8 +309,8 @@ A build with `-DYQ2_INPUT_PROBE`, a 640x480 window, the licensed data, keys by `
 Not shown: *presentation* in the app (greyed without ray tracing; unit tests only); an optimizer run started after a
 change of the brightness (unit tests only); OpenGL (it does not start here; unit tests only); a hosted game with a second
 player; fullscreen; that vertical sync changes the pace of the frames (the cvar and the call only); the runs above are
-from before the review's corrections (a change undone, a server's old value, the page opened again, the optimizer),
-which only the unit tests show.
+from before the review's corrections (a change undone, a server's old value, the page opened again, the optimizer) and
+from before the join with FIX444, FIX207 and FIX458; only the unit tests and `tests/check-video-menu.sh` show those.
 
 Open, iOS and a Mac with ray tracing: start as `docs/runbook/TASK364.md` says with this script, and count the
 "refresher initialization" lines after each mark. It must give one after `leave`, none after `at once`, and
@@ -381,7 +381,7 @@ set since, and restarted the renderer also when nothing had changed.
 ### What changed
 
 - "apply" writes the items that the player moved (`ChoicesKeep` tells them from the others), and with none moved, or moved
-  to what runs, restarts nothing. Else the values that ran, each with its writer, are kept (`s_try`), and after the
+  to what runs, restarts nothing, but for the preset that the player applied last ([FIX444](FIX444.md)). Else the values that ran, each with its writer, are kept (`s_try`), and after the
   restart a page asks (`AskOpen`): "no, go back", where the cursor is, "yes, keep it", and the seconds left, 15.
 - The close hook of that page is the "no", so whatever closes it brings the old three back with one restart; only its
   "yes" is a yes. `VID_MenuTick`, each frame in `CL_Frame`, closes it at the end of the time, by `cls.realtime`, which goes
@@ -425,6 +425,8 @@ mend; and the pages with the real `menu.c` in `test_video_question` and `test_vi
 | `try_a_server_does_not_answer` | a restart gives more time; the server's value stays; the writer is not put back, or is always the player |
 | `try_the_players_own_line_stands` | "apply" writes the page and not the change; the player's line is undone by a "no" |
 | `try_apply_with_nothing_changed` | the fullscreen window keeps the mode shown |
+| `try_apply_twice_in_one_frame` | a second "apply" before the restart closes the page |
+| `gfx_apply_restarts_for_the_preset_applied_last` | the restart for a value of the preset that was written away and back is not asked for |
 | `try_leftovers_of_slice_d` | put back inside a line; the preset's old name after HDR; the other renderer not said |
 | `try_the_client_runs_it` | the frame does not run the time (`cl_main.c` is read as text) |
 | `test_video_question` | the cursor starts on "yes"; keys, pad, finger, the time under a page and a box over it |
@@ -451,10 +453,12 @@ while the engine itself stands still. A program that is killed writes no `config
 
 Known: a "yes" is saved when the game next writes `config.cfg`, as any setting. The console opened over the question is
 a "no". `r_mode` set in the console and not run yet runs with the next "apply" that restarts the renderer (with nothing
-changed none does), and a "no" then brings back the mode that ran, unless a server had set that one. A "yes" after a
+changed only the one for the preset does, and the mode then runs without a question), and a "no" then brings back the mode that ran, unless a server had set that one. A "yes" after a
 server's line wrote another value than the one tried leaves the server's, which is not saved. If the engine fell back to
 a window meanwhile, a "yes" saves that window (`vid_fullscreen` 0). When only the renderer was moved and the new one
-refuses the mode, the box names "video mode" alone, though the renderer went back too. A mode that is refused can also
+refuses the mode, the box names "video mode" alone, though the renderer went back too. Where the game directory changes
+while the question waits and the menu stays open, `config.cfg`, just written with the old three, can bring them back before
+the answer: either answer then gives the old settings, and a "no" costs one restart that changes nothing. A mode that is refused can also
 turn `vid_rate` to -1 (`GLimp_InitGraphics`) and halve `r_msaa_samples` or turn it to 0 (there, and in the mode setting
 of both OpenGL renderers): that code is older, and the two do not come back with the old mode (read, not run). Software
 that was kept, or that waits for its answer, is itself the renderer that ran before: when it does not start again in a
@@ -566,7 +570,7 @@ As slice D: a build with `-DYQ2_INPUT_PROBE`, a 640x480 window, `base1`, Metal, 
 tracing and without the temporal scaler; restarts counted as "refresher initialization" lines. All of it was run again
 after the review's first mends, with the screen locked: the values and the cursor are from the console and `menu_probe`,
 the pages' look from `screenshot` frames. What is later has unit tests only: a preset with no restart of its own goes back
-with the item that asked for one, and the join with [FIX444](FIX444.md) (below). In these runs *aniso filtering* still
+with the item that asked for one, and the join with the lanes ahead, [FIX444](FIX444.md) among them (below). In these runs *aniso filtering* still
 counted as a value that needs a restart.
 
 - Three steps to Performance and one of brightness: no cvar of the preset written. Escape: one restart, all in force, the
@@ -599,14 +603,15 @@ start, as in slice D. With eight pages open the last takes no key (older): a pag
 
 ### With FIX444
 
-- `GfxLeave` writes each row by FIX444's `GfxWrite`: a preset restarts the renderer only for a value marked "restart" that
-  it does not run, so *aniso filtering* and the MetalFX values alone restart nothing.
+- `GfxLeave` writes each row by FIX444's `GfxWrite`: a preset restarts the renderer only when it changes a value marked
+  "restart", or when one was written since the renderer started, also back to what it was (FIX444 says why). So *aniso
+  filtering* and the MetalFX values alone restart nothing.
 - "apply" with a preset still restarts for an `r_mode` typed since the renderer started. Leaving the page does not.
 - `vid_preset_saved` names the preset, so it changes with each one, also where the player's own values stay as an earlier
   preset kept them: the whole text is put back, not only emptied.
-- "apply" with no preset chosen takes back what a server wrote over the preset in force (`GfxReclaim`). That preset is also
-  one that was written in this visit, for a page that was opened; when the renderer did not start with it, it is the one
-  before (`s_gfx_found`). `gfx_apply_reclaims_a_respelled_value` is red without either.
+- "apply" with no preset chosen takes back a value of the preset that the player applied last where a server wrote the same
+  number over it (`GfxReclaim`), if that preset was in force as the page was opened or was written in this visit. When the
+  renderer did not start with it, it is the one before (`s_gfx_found`). `gfx_apply_reclaims_a_respelled_value` is red without either.
 
 ## Slices still to come
 
