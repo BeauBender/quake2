@@ -2200,6 +2200,7 @@ static const char *const sk_ways[][4] = {
 	{ "", "alias t_gal t_mine 1 $t_svar;set t_ran 1\n", NULL, "t_gal\n" },
 	{ "set t_word 0\nexec t_po.cfg\ncmd $t_word\n", "" },
 	{ "set t_word 0 u\nexec t_po.cfg\n", "" },
+	{ "wait;set t_word 0 //", "t_typed\n", NULL, "exec t_po.cfg\ncmd $t_word\n" },
 	{ "t_fal\n", "", "exec t_def.cfg\n" },
 	/* an alias that the player's own use of the file's alias or key defines,
 	   also one that holds a value of the server's */
@@ -2226,6 +2227,7 @@ sk_way_child(void *arg)
 	Cbuf_AddGameText(sk_ways[i][2] ? sk_ways[i][2] : "");
 	run_server(sk_ways[i][0]);
 	sk_player(sk_ways[i][1]);
+	sc_run_waiting();
 	run_server(sk_ways[i][3] ? sk_ways[i][3] : "");
 	sc_run_waiting();
 	T_EQ_STR(Cvar_VariableString("t_ran"), "1");
@@ -2336,6 +2338,7 @@ static const struct
 	{ "", "packet localhost t_theirs\n", SK_SERVER, "t_theirs" },
 	{ "", "exec t_po.cfg\nt_theirs 1\n", SK_SERVER, "\4t_theirs 1 " },
 	{ "", "t_al;t_theirs 1\n", SK_SERVER, "\4t_theirs 1 " },
+	{ "", "alias t_mine \"t_theirs 1\"\nexec t_po.cfg\n", SK_SERVER, "\4t_theirs 1 " },
 	/* its alias of the very words that the player's has, written after and before */
 	{ "alias t_al \"t_mine 1;say t_mine 2;set t_ran 1\"\n", "t_al\n", SK_SERVER,
 		"\4t_mine 1 \4say t_mine 2 " },

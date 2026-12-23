@@ -353,8 +353,8 @@ Cbuf_ExecutingLineForServer(void)
  * The CBUF_* of text that the running line names: a file, an alias, a cvar's
  * value. owner is whose it is, a TEXT_*, and own says that it is a server's
  * own words. Where the player or the game here runs the line, the higher of
- * the two counts. Where a server made the line run, the text is that server's
- * own, or it is marked CBUF_MADE (FIX456).
+ * the two counts. Where a server made the line run, the text is a server's
+ * own words, or it is marked CBUF_MADE (FIX456).
  */
 static byte
 Cbuf_SourceWith(byte owner, qboolean own)
@@ -367,8 +367,7 @@ Cbuf_SourceWith(byte owner, qboolean own)
 
 	if (own)
 	{
-		/* in a file of the player's its words are not sent either */
-		return (cbuf_source & CBUF_MADE) ? (CBUF_BOTH | CBUF_MADE) : CBUF_SERVER;
+		return CBUF_SERVER;
 	}
 
 	if (!Cbuf_ExecutingLineForServer())
@@ -703,6 +702,45 @@ Cbuf_AddLateCommands(void)
 	return has_args;
 }
 
+/* Behind a refusal: the cvar that made a line of the player's the
+   server's, by name and never its value. Another value from the player
+   gives the line back. */
+static void
+Cmd_NameServerValue(void)
+{
+	if (cmd_macro_source)
+	{
+		Com_Printf("The line counts as a server's: a server wrote the value of %s.\n",
+				cmd_macro_name);
+	}
+}
+
+/*
+ * True, with a line, if exec does not run a file of this name: one that does
+ * not end in .cfg, named by a line with a server's own words in it (FIX456).
+ * A server can have any other file written, with words of its choice: a text
+ * of condump or the log, which also hold what the console printed, and a
+ * download. None of these is a .cfg. A name in the player's own words is not
+ * refused, also where a server made the line run, nor one in the text of the
+ * game that runs here.
+ */
+static qboolean
+Cmd_ExecRefused(const char *name)
+{
+	const size_t len = strlen(name);
+
+	if (!(Cbuf_ExecutingServerText() & TEXT_SERVER) ||
+		(len >= 4 && !Q_strcasecmp(name + len - 4, ".cfg")))
+	{
+		return false;
+	}
+
+	Com_Printf("exec: a server may only run a file whose name ends in .cfg.\n");
+	Cmd_NameServerValue();
+
+	return true;
+}
+
 /*
  * Execute a script file
  */
@@ -716,6 +754,11 @@ Cmd_Exec_f(void)
 	if (Cmd_Argc() != 2)
 	{
 		Com_Printf("exec <filename> : execute a script file\n");
+		return;
+	}
+
+	if (Cmd_ExecRefused(Cmd_Argv(1)))
+	{
 		return;
 	}
 
@@ -738,19 +781,6 @@ Cmd_Exec_f(void)
 	cbuf_source = saved;
 
 	FS_FreeFile(f);
-}
-
-/* Behind a refusal: the cvar that made a line of the player's the
-   server's, by name and never its value. Another value from the player
-   gives the line back. */
-static void
-Cmd_NameServerValue(void)
-{
-	if (cmd_macro_source)
-	{
-		Com_Printf("The line counts as a server's: a server wrote the value of %s.\n",
-				cmd_macro_name);
-	}
 }
 
 /*
