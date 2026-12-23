@@ -1462,14 +1462,16 @@ Cvar_RestoreGame(void)
 	cvar_writer = WRITER_LINE;
 	game->flags |= archive;
 
-	/* a write that changed nothing noted no writer */
+	/* A write that changed nothing noted no writer. A line of the config files
+	   that ran within the write can have changed the name again: that one has
+	   the owner of the line (FIX456). */
 	mark = Cvar_FindServerMark("game");
 
 	if (mark && game->latched_string && strcmp(game->string, game->latched_string))
 	{
 		(*mark)->waits = true;
 	}
-	else
+	else if (!strcmp(game->string, strcmp(userGivenGame, BASEDIRNAME) ? userGivenGame : ""))
 	{
 		Cvar_ClearServerMark("game");
 	}

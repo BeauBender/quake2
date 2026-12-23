@@ -439,7 +439,8 @@ enum
 	TEXT_LINE = 3,   /* a server's, but the words are the player's: a file of */
 	                 /* theirs that a server had run wrote it (FIX456) */
 	TEXT_SERVER = 4, /* a server's on another computer, or a demo's */
-	TEXT_BOTH = TEXT_LINE | TEXT_SERVER /* words of the two in one line */
+	TEXT_BOTH = TEXT_LINE | TEXT_SERVER /* words of the two in one line, or */
+	                 /* the running game's in a value that was put back */
 };
 
 int Cbuf_ExecutingServerText(void);
@@ -722,7 +723,8 @@ int Cvar_ServerWrote(const char *var_name);
 
 /* not TEXT_PLAYER if a server's line or message wrote the value the cvar */
 /* holds and neither the player's text nor Cvar_SetByPlayer has written it */
-/* since: TEXT_GAME or TEXT_SERVER, whose it is (FIX158, FIX455). vstr */
+/* since: whose it is, TEXT_GAME, TEXT_LINE, TEXT_SERVER or TEXT_BOTH */
+/* (FIX158, FIX455, FIX456). vstr */
 /* queues it as that server's text, and a line that expands it with $ is */
 /* that server's. */
 /* This is the one place that says so; gamedir goes with game (FIX454). */

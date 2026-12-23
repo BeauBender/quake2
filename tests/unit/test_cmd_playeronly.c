@@ -2266,6 +2266,34 @@ PO_CHILD(cmd_secret_config_files_do_the_rest)
 	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
 }
 
+/* The player's directory comes back at the end of a connection, and a line of
+   their config file there names another one by a server's value: that one is no
+   choice of the player's, and at the next end the files are held again. */
+PO_CHILD(cmd_secret_directory_of_a_servers_value_while_the_players_comes_back)
+{
+	const char *text;
+
+	po_host(0);
+	Com_SetServerState(0);
+	run_player("set rcon_address localhost\n");
+	run_server("set t_svar t_first\n");
+	po_server_names("t_mod");
+	sc_config("game $t_svar\n");
+	cls.state = ca_connected;
+	CL_Disconnect();
+	T_EQ_STR(Cvar_VariableString("game"), "t_first");
+	T_EQ_INT(Cvar_ServerWrote("game"), TEXT_BOTH);
+
+	sc_config("rcon t_a\n");
+	sc_sent(&text);
+	cls.state = ca_connected;
+	CL_Disconnect();
+	T_EQ_STR(Cvar_VariableString("game"), "");
+	T_EQ_INT(Cvar_ServerWrote("game"), TEXT_PLAYER);
+	T_EQ_INT(sc_sent(&text), 0);
+	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+}
+
 /* The player's game directory waits for the next game, and then a message or
    a line names one while a game or a demo runs here: the next level of the
    player's own game does. Where it names the directory in force, or the one
@@ -3046,7 +3074,7 @@ enum { SW_NAMES = 4, SW_OPEN = 512 };
 typedef struct { char who; qboolean first, dropped; } sw_text_t;
 
 static sw_text_t sw_open[SW_OPEN], sw_aside[SW_OPEN];
-static int sw_n, sw_aside_n;
+static int sw_n, sw_aside_n, sw_changes;
 static char sw_dir[MAX_QPATH];
 static char sw_dir_who = 'C';     /* why the directory is what it is: H a server, C the player, U not known */
 static char sw_next_who = 'H';    /* the same for the next change */
@@ -3088,7 +3116,8 @@ sw_look_at_dir(void)
 	}
 }
 
-/* t_in <who> [1]: a config file (C) is held (H) in a directory of a server's */
+/* t_in <who> [1]: X is a file that a line runs, F when it is open. A config file
+   (C) is held (H) in a directory of a server's */
 static void
 T_SwIn_f(void)
 {
@@ -3104,9 +3133,14 @@ T_SwIn_f(void)
 	/* and so is each file that a load reads there (FIX454) */
 	sw_look_at_dir();
 
-	if (who == 'C' || (who == 'F' && i >= 0 && strchr("CHU", sw_open[i].who)))
+	if (who == 'X' && (i < 0 || !strchr("CHU", sw_open[i].who)))
 	{
-		who = sw_dir_who;
+		who = 'F';
+	}
+	else if (who == 'C' || who == 'X')
+	{
+		/* one that a server began is held to its end, wherever it reads */
+		who = (sw_dir_who == 'C' && Cbuf_ExecutingLineForServer()) ? 'U' : sw_dir_who;
 	}
 
 	if (sw_n == SW_OPEN)
@@ -3182,19 +3216,32 @@ T_SwSay_f(void)
 	SZ_Clear(&cls.netchan.message);
 	sw_said[sent]++;
 
-	if (sent != (wrote == 'S' || !sw_among("SH")) && (sent || !sw_among("U")))
+	/* a value of the game's that was put back counts as another server's
+	   (FIX455), so what it names may stay here too */
+	if (sent != (wrote == 'S' || !sw_among("SH")) && (sent || !sw_among("UG")))
 	{
 		sw_fail(sent ? "sent" : "not sent");
 	}
 }
 
-/* t_dir 1 in front of a line that changes the directory, t_dir behind it */
+/* t_game <name>: the line changes the directory. Not without end: two config
+   files can name the directory of the other. */
 static void
-T_SwDir_f(void)
+T_SwGame_f(void)
 {
+	char name[MAX_QPATH];
+
+	if (++sw_changes > 4)
+	{
+		return;
+	}
+
+	Q_strlcpy(name, Cmd_Argv(1), sizeof(name));
 	sw_look_at_dir();
-	sw_next_who = (Cmd_Argc() < 2 || sw_among("SGH")) ? 'H' :
-		(Cbuf_ExecutingServerText() || sw_among("U")) ? 'U' : 'C';
+	sw_next_who = sw_among("SGH") ? 'H' : (Cbuf_ExecutingServerText() || sw_among("U")) ? 'U' : 'C';
+	Cmd_ExecuteString(va("game %s", name));
+	sw_look_at_dir();
+	sw_next_who = 'H';
 }
 
 /* One command by who. It names what has a higher number than from alone, so no
@@ -3242,9 +3289,9 @@ sw_command(char who, int from, qboolean quoted)
 			Com_sprintf(text, 256, "bind q t_say %c $t_w%d", who, sw_rand(SW_NAMES));
 			break;
 		case 11:
-			if (!sw_rand(4))
+			if (sw_rand(2))
 			{
-				Com_sprintf(text, 256, "t_dir 1;game %s;t_dir", sw_rand(2) ? "t_first" : "t_own");
+				Com_sprintf(text, 256, "t_game %s", sw_rand(2) ? "t_first" : "t_own");
 				break;
 			}
 
@@ -3274,11 +3321,13 @@ sw_text(char who, const char *first, int from, char end, const char *rest)
 	static char text[2048];
 	int i;
 
-	Com_sprintf(text, sizeof(text), "t_in %c%s%c", who, first, end);
+	/* a load often waits before its last file */
+	Com_sprintf(text, sizeof(text), "t_in %c%s%c%s", who, first, end,
+		(who == 'C' && sw_rand(2)) ? "wait\nexec t_f0.cfg\n" : "");
 
 	for (i = 1 + sw_rand(4); i > 0; i--)
 	{
-		Q_strlcat(text, sw_command((who == 'C') ? 'F' : who, from, false), sizeof(text));
+		Q_strlcat(text, sw_command(strchr("CX", who) ? 'F' : who, from, false), sizeof(text));
 		Q_strlcat(text, (char[]){ end, '\0' }, sizeof(text));
 	}
 
@@ -3322,7 +3371,7 @@ sw_files(qboolean gone)
 			}
 			else
 			{
-				const char *text = (j < SW_NAMES) ? sw_text('F', "", j, '\n', "\n") :
+				const char *text = (j < SW_NAMES) ? sw_text('X', "", j, '\n', "\n") :
 					sw_text('C', " 1", -1, '\n', "\n");
 
 				t_write_file(path, text, strlen(text));
@@ -3402,7 +3451,7 @@ sw_child(void *arg)
 	Cmd_AddCommand("t_in", T_SwIn_f);
 	Cmd_AddCommand("t_out", T_SwOut_f);
 	Cmd_AddCommand("t_say", T_SwSay_f);
-	Cmd_AddCommand("t_dir", T_SwDir_f);
+	Cmd_AddCommand("t_game", T_SwGame_f);
 	Cmd_AddCommand("t_module", T_SwModule_f);
 	sw_files(false);
 	Q_strlcpy(sw_dir, Cvar_VariableString("game"), sizeof(sw_dir));
@@ -3421,6 +3470,7 @@ sw_child(void *arg)
 		const int step = sw_rand(20);
 
 		sw_look_at_dir();
+		sw_changes = 0;
 
 		if (strlen(sw_log) > sizeof(sw_log) / 2)
 		{
@@ -3487,7 +3537,13 @@ sw_child(void *arg)
 			sw_n += sw_aside_n;
 			aside = false;
 		}
-		else if (step == 14)
+		else if (step == 17)
+		{
+			text = sw_rand(2) ? "t_in P 1;t_game t_first;t_out\n" : "t_in P 1;t_game t_own;t_out\n";
+			sw_note('P', text);
+			Cbuf_AddText(text);
+		}
+		else if (step == 14 || step == 18)
 		{
 			text = "a message names t_mod";
 			sw_note('X', text);
@@ -3530,7 +3586,15 @@ sw_child(void *arg)
 			Cbuf_Execute();
 		}
 
-		sw_saved();
+		if (cmd_text.cursize == 0 && sw_n > 0)
+		{
+			sw_fail("a text was lost");
+		}
+
+		if (!(i % 4))
+		{
+			sw_saved();
+		}
 
 		if (t_failures() > failed)
 		{
