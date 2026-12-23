@@ -139,7 +139,9 @@ two were merged with `report --dir ... --dir ... --html` into one report
   `native` 2208 fps, `fx1-s34` 3937 fps). GPU frame time is about
   0.08 to 0.10 ms in nearly every row, `native` included, with
   occasional rows near 0.03 ms; the difference from `native` in GPU time
-  is therefore small and not something to read from a locked run.
+  is therefore small and not something to read from a locked run. These
+  times were read with the last command buffer alone, see
+  [TASK267](TASK267.md): they leave out the frame's other buffers.
 - `plan`: the largest engine command line is 105 (limit 128), a record
   of `rt-water` with `fx1-s50-interp`; the timed runs use 32.
 
