@@ -395,6 +395,7 @@ fast check-sdl-dynapi.sh
 fast check-static-modules.sh
 fast check-stop-invariants.sh
 fast check-supervise.sh
+fast check-text-only.sh
 fast check-title-fit.sh
 fast check-tool-builds.sh
 fast2 check-tvos.sh

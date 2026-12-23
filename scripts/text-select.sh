@@ -24,11 +24,11 @@
 # merge.allowedDrift in .claude/dev-loop.json, whose readers
 # tests/check-allowed-drift.sh looks for in every script, test and the
 # Makefile. A shell case pattern: "*" matches "/" too.
-# $checks is every check that reads such a text, and the quick checks that hold
-# the names and modes of all files. tests/check-text-only.sh looks for a reader
-# that is missing here. One reader is left out: tests/check-identity-env.sh
-# (minutes) scans all files as tests/check-no-local-identity.sh does, which is
-# here, but also for made-up names, and those all hold "zzq".
+# $checks is every check whose result a text can change: by what it holds, or
+# by its name and mode alone. tests/check-allowed-drift.sh fails on a reader
+# that is missing here. One is left out: tests/check-identity-env.sh (minutes)
+# scans all files as tests/check-no-local-identity.sh does, which is here, but
+# also for made-up names, and those all hold "zzq".
 set -uf
 LC_ALL=C
 export LC_ALL
@@ -53,7 +53,6 @@ check-runbook-dedupe.sh
 check-runbook-headings.sh
 check-runbook-index.sh
 check-stop-invariants.sh
-check-text-only.sh
 check-unittest-doc.sh'
 
 full() {
