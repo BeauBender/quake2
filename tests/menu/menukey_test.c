@@ -2183,11 +2183,42 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 	return n;
 }
 
-/* FIX467: no letter of a preset's confirm page lies under the "Con" button of the touch controls */
-static void
-test_keypreset_under_con(void)
+/* letters of the page on top that lie under a drawn control, its outline too (SCR_DrawTouch draws one 2 pixels
+   outside), or off the screen */
+static int
+kp_under_controls(void)
 {
-	static const glass_t phones[] = {
+	touch_draw_t list[TOUCH_MAX_DRAW];
+	const float s = SCR_GetMenuScale();
+	float ppp;
+	int i, c, n, bad = 0;
+
+	kp_draw();
+	n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
+	CHECK(n == 7);	/* a menu's: the d-pad, OK, Back and "Con" */
+
+	for (i = 0; drawn[i]; i++)
+	{
+		bad += (drawn[i] != ' ') && (drawn_y[i] + 8 * s > viddef.height);
+
+		for (c = 0; c < n; c++)
+		{
+			const touch_rect_t *r = &list[c].r;
+
+			bad += (drawn[i] != ' ') && (drawn_x[i] < r->x + r->w + 2) && (drawn_x[i] + 8 * s > r->x - 2) &&
+				(drawn_y[i] < r->y + r->h + 2) && (drawn_y[i] + 8 * s > r->y - 2);
+		}
+	}
+
+	return bad;
+}
+
+/* FIX467: no letter of a preset's confirm page lies under a control that the touch layer draws */
+static void
+test_keypreset_under_controls(void)
+{
+	/* beside the windows of the taps' tests */
+	static const glass_t more[] = {
 		{ "iPhone SE, portrait", 375, 667, 2, 0, 20, 0, 0 },
 		{ "iPhone SE, landscape", 667, 375, 2, 0, 0, 0, 0 },
 		{ "iPhone 13 mini, portrait", 375, 812, 3, 0, 50, 0, 34 },
@@ -2195,53 +2226,46 @@ test_keypreset_under_con(void)
 		{ "iPhone Duo outer, portrait", 466, 678, 3, 3, 3, 84, 34 },
 		{ "iPhone Duo outer, landscape", 678, 466, 3, 84, 0, 0, 34 },
 		{ "iPhone Duo inner, portrait", 669, 951, 3, 0, 47, 0, 20 },
-		{ "iPhone Duo inner, landscape", 951, 669, 3, 47, 0, 32, 20 },
-		{ "iPad (A16), portrait", 820, 1180, 2, 0, 32, 0, 20 },
-		{ "iPad mini, landscape", 1158, 756, 2, 0, 0, 0, 20 }
+		{ "iPhone Duo inner, landscape", 951, 669, 3, 47, 0, 32, 20 }
 	};
 	const int height = viddef.height, width = viddef.width;
 	const float menu = menuscale.value;
 
-	for (int g = 0; g < (int)ARRLEN(phones) * 2; g++)
+	for (int g = 0; g < NGLASSES + (int)ARRLEN(more); g++)
 	{
-		const int preset = (g & 1) ? KEYPRESET_PAD : KEYPRESET_WASD;
-		touch_draw_t list[TOUCH_MAX_DRAW];
-		float ppp, s;
-		int n, i, con, under = 0, low = 0;
+		const glass_t *w = (g < NGLASSES) ? &glasses[g] : &more[g - NGLASSES];
 
-		Key_FreeBindings();
-		Key_SetBinding(K_BTN_SOUTH, "+joyaltselector");	/* a third line above the list */
-		OnGlass(&phones[g / 2]);
-		menuscale.value = -1;	/* the window's own scale */
-		s = SCR_GetMenuScale();
-		kp_open(preset);
-		kp_draw();
-
-		n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
-
-		for (con = 0; con < n && strcmp(list[con].label, "Con"); con++)
+		for (int preset = KEYPRESET_WASD; preset <= KEYPRESET_PAD; preset++)
 		{
+			int under = 0;
+
+			Key_FreeBindings();
+			Key_SetBinding(K_BTN_SOUTH, "+joyaltselector");	/* a third line above the list */
+			OnGlass(w);
+			menuscale.value = -1;	/* the window's own scale */
+			kp_open(preset);
+
+			/* every screenful, with the cursor on each item, for its status bar */
+			for (int top = 0; top < s_keypreset_shown.num; top++)
+			{
+				s_keypreset_top = top;
+
+				for (int item = 0; item < s_keypreset_confirm_menu.nitems; item++)
+				{
+					s_keypreset_confirm_menu.cursor = item;
+					under += kp_under_controls();
+				}
+			}
+
+			CHECK(s_keypreset_shown.num && !under);
+
+			if (under)
+			{
+				printf("  %s, preset %d: %d letters under a control\n", w->name, preset, under);
+			}
+
+			M_ForceMenuOff();
 		}
-
-		CHECK(con < n);
-
-		for (i = 0; drawn[i]; i++)
-		{
-			const touch_rect_t *r = &list[con].r;
-
-			under += (drawn_x[i] < r->x + r->w) && (drawn_x[i] + 8 * s > r->x) &&
-				(drawn_y[i] < r->y + r->h) && (drawn_y[i] + 8 * s > r->y);
-			low += drawn_y[i] + 8 * s > viddef.height;
-		}
-
-		CHECK(i && !under && !low);
-
-		if (under || low)
-		{
-			printf("  %s, preset %d: %d letters under \"Con\", %d below the screen\n", phones[g / 2].name, preset, under, low);
-		}
-
-		M_ForceMenuOff();
 	}
 
 	/* no touch controls, as on a Mac: the first line stays where it was */
@@ -3634,7 +3658,7 @@ main(void)
 	test_keypreset_restart();
 	test_keypreset_server_text();
 	test_keypreset_first_row();
-	test_keypreset_under_con();
+	test_keypreset_under_controls();
 	test_pinch_unshown();
 	test_names_in_commands();
 	test_turn_with_a_menu_open();
