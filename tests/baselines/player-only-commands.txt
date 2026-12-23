@@ -12,7 +12,8 @@
 #                              mark    records who wrote something
 #                              defer   does it later
 #                              refuse  does not do it
-#                            A line without a kind or a reason fails. Any
+#                            A line without a kind or a reason fails, and
+#                            so does a second line for one function. Any
 #                            other reader, or another call in one of these,
 #                            fails: a command's or a cvar's refusal belongs
 #                            in the registry.

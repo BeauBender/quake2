@@ -22,10 +22,10 @@
 #     of the baseline, or calls it more times than its line counts: a
 #     refusal written inline, outside the registry. A reader line also
 #     carries a kind (mark, defer or refuse) and a reason, and fails
-#     without either (FIX415); the check does not read the function to
-#     see that the kind is true. A function is named
-#     by the first name( on a line that starts at column 0, a definition
-#     on one line included, and ends at a } in column 0;
+#     without either, or as a second line for one function (FIX415); the
+#     check does not read the function to see that the kind is true. A
+#     function is named by the first name( on a line that starts at column 0,
+#     a definition on one line included, and ends at a } in column 0;
 #  4. the name Cbuf_ExecutingServerText appears, with or without a (, in
 #     any form other than a call with its ( and ) on one line or its own
 #     declaration and definition (column 0, "(void)"): a call split over
@@ -567,9 +567,14 @@ check() {
 			{ print }' | sort -u > "${tmpd:?}/want"
 	rc=0
 
-	# a reader line says what the reader does with server text (FIX415)
+	# a reader line says what the reader does with server text, and it is the
+	# only one of that function (FIX415)
 	awk '$1 == "reader" && ($5 !~ /^(mark|defer|refuse)$/ || NF < 6) {
 		print "  reader line without a kind (mark, defer or refuse) and a reason: " $0
+		bad = 1
+	}
+	$1 == "reader" && seen[$2, $3]++ {
+		print "  two reader lines for one function: " $2 " " $3
 		bad = 1
 	}
 	END { exit bad }' "$2" || rc=1
@@ -1042,6 +1047,8 @@ baseline no-line 'a command in no list: echo (src/common/cmdparser.c)' '
 !($1 == "open" && $2 == "echo") { print }'
 baseline two-lines 'two lines for one command: optimize' '
 { print } END { print "open optimize prints" }'
+baseline two-readers 'two reader lines for one function: src/client/keybind.c Key_SetBinding' '
+{ print } $1 == "reader" && $3 == "Key_SetBinding" { $5 = "refuse"; print }'
 
 if [ "$failed" -ne 0 ]; then
 	echo "check-player-only-commands: FAIL: selftest"
