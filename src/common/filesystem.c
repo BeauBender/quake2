@@ -118,10 +118,8 @@ fsSearchPath_t *fs_baseSearchPaths = NULL;
    cannot be made is a message, no longer the end of the engine (FIX266) */
 static qboolean fs_started = false;
 
-/* The first raw path is the folder the player chose (TASK361). */
-static qboolean fs_chosenDataDir = false;
-
-/* That folder is being tried: a broken pak is left out, not fatal. */
+/* The folder the player chose is being tried (TASK361): a broken pak is
+   left out, not fatal. */
 static qboolean fs_tryingDataDir = false;
 
 /* Pack formats / suffixes. */
@@ -285,7 +283,8 @@ FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
 
 	for ( ; (cur = strchr(old + 1, '/')) != NULL; old = cur)
 	{
-		if ((cur - old) == 1)
+		/* an empty component and a "." name no directory of their own */
+		if (((cur - old) == 1) || !strncmp(old, "/./", 3))
 		{
 			continue;
 		}
@@ -479,9 +478,24 @@ FS_RemoveCreatedPath(const char *path, size_t there)
 	/* the file's own name, then the directories */
 	while ((cut = strrchr(dir, '/')) != NULL)
 	{
+		const char *last;
+
 		*cut = '\0';
 
-		if (((size_t)(cut - dir) <= there) || (rmdir(dir) != 0))
+		if ((size_t)(cut - dir) <= there)
+		{
+			return;
+		}
+
+		/* as in FS_MakeDirs: rmdir refuses "a/." */
+		last = strrchr(dir, '/');
+
+		if (last && (!strcmp(last, "/") || !strcmp(last, "/.")))
+		{
+			continue;
+		}
+
+		if (rmdir(dir) != 0)
 		{
 			return;
 		}
@@ -2180,7 +2194,8 @@ FS_BuildGenericSearchPath(void)
 extern qboolean menu_startdemoloop;
 
 // Functions
-void CL_WriteConfiguration(void);
+qboolean CL_WriteConfiguration(void);
+void CL_ConfigNotice(void);
 #endif
 
 /*
@@ -2278,12 +2293,12 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		Cvar_FullSet("game", "", CVAR_LATCH | CVAR_SERVERINFO);
 
 		// fs_gamedir must be reset to the last
-		// dir of the generic search path.
+		// dir of the generic search path: the engine
+		// wrote there at its start, and the next start
+		// reads it first (FIX491).
 		search = fs_rawPath;
 
-		/* Never the folder the player chose: nothing is written
-		   there. The last raw path is the home directory. */
-		while (fs_chosenDataDir && search->next != NULL)
+		while (search->next != NULL)
 		{
 			search = search->next;
 		}
@@ -2337,6 +2352,8 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 	Qcommon_ExecConfigs(false);
 
 #ifndef DEDICATED_ONLY
+	CL_ConfigNotice();
+
 	// This function is called whenever the game cvar changes =>
 	// the player wants to switch to another mod. In that case the
 	// list of music tracks needs to be loaded again (=> tracks
@@ -2602,9 +2619,38 @@ FS_RebuildGenericSearchPath(void)
 }
 
 /*
- * Puts dir on the search path, behind every other directory, when it holds
- * a readable baseq2/pak0.pak and the game's data is found with it. Else the
- * search path is what it was.
+ * True when baseq2/pak0.pak of dir is on the search path as a pack: a file
+ * of that name that is no pack file was left out (FS_LoadPAK).
+ */
+static qboolean
+FS_DataDirMounted(const char *dir)
+{
+	char real[MAX_OSPATH], pak[MAX_OSPATH];
+	fsSearchPath_t *search;
+
+	/* a raw path is kept with its links resolved (FS_AddDirToRawPath) */
+	if (!Sys_Realpath(dir, real, sizeof(real)))
+	{
+		return false;
+	}
+
+	Com_sprintf(pak, sizeof(pak), "%s/%s/pak0.pak", real, BASEDIRNAME);
+
+	for (search = fs_searchPaths; search; search = search->next)
+	{
+		if (search->pack && strcmp(search->pack->name, pak) == 0)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * Puts dir on the search path, behind every other directory, when its
+ * baseq2/pak0.pak is a pack file and the game's data is found with it. Else
+ * the search path is what it was.
  */
 static qboolean
 FS_UseDataDir(const char *dir)
@@ -2628,14 +2674,9 @@ FS_UseDataDir(const char *dir)
 	fs_tryingDataDir = true;
 	FS_AddDirToRawPath(dir, false, false);
 	FS_RebuildGenericSearchPath();
-	found = FS_HasGameData();
+	found = FS_DataDirMounted(dir) && FS_HasGameData();
 
-	if (found)
-	{
-		/* not when it was on the list before, as the home directory is */
-		fs_chosenDataDir = (fs_rawPath != before);
-	}
-	else
+	if (!found)
 	{
 		fs_rawPath = FS_FreeRawPaths(fs_rawPath, before);
 		FS_RebuildGenericSearchPath();
@@ -2791,5 +2832,4 @@ FS_ShutdownFilesystem(void)
 
 	fs_baseSearchPaths = NULL;
 	fs_started = false;
-	fs_chosenDataDir = false;
 }

@@ -72,10 +72,17 @@ runs. It counts only while that list is on top, and not under a box, where a tap
 
 **The menu scale**, which a server's line can change too, moves the rows under a finger.
 
+**A turn** moves them as well, in the frame after it ([FIX207](FIX207.md)). A finger that was down before loses its tap
+with the safe rectangle. One that comes down between the turn and that frame has not seen the menu where it is about to
+be: `M_PageNumber` compares the window's size too, which the scale alone does not tell when `r_menuscale` is set, and
+the safe rectangle, which a half turn can move alone (`test_tap_turned`, [FIX458](FIX458.md)).
+
 **Looked at and left**, since a press there loses nothing of the player's: a list shows one value and never opens, and
 no page with items scrolls; a field in edit keeps its text; the rows of the upscale pages that go live or grey open a
-page or fetch the model, and "cancel" turns into "back" when a run ends; the video menu is built again after "reset" with
-the same rows, and the optimizer's rows that go live with a result write settings, or a preset, only.
+page or fetch the model, and "cancel" turns into "back" when a run ends, and moves, alone on its page, when the text
+above it takes another number of lines; the video menu is built again after "reset" with the same rows, and the
+optimizer's rows that go live with a result, or move when its text takes another number of lines, write settings, or a
+preset, only.
 
 ## What a tap does
 
@@ -132,7 +139,7 @@ neighbours do.
 - `tests/menu/menukey_test.c`, `test_tap_*`: the real `touch.c`, `menu.c` and `qmenu.c` from a finger's points to the
   item. The windows are an iPhone 17 and an iPad in landscape and in portrait with their insets, and one with four
   different insets. The test repeats the steps of `IN_TouchTapped`, since `sdl3.c` cannot be linked there.
-- `tests/check-input-sites.sh`, rule 9, holds those steps in `sdl3.c` by its text: 57 mutants refused, 16 of them new.
+- `tests/check-input-sites.sh`, rule 10, holds those steps in `sdl3.c` by its text: 63 mutants refused, 16 of them new.
 
 Two reviews found more, each shown red on the sources before its fix by `menukey_test`:
 
@@ -173,7 +180,7 @@ iPhone 17, was stopped after 300 s, before the app was installed. The iPad was n
 for the simulator by that run.
 
 So nothing here has shown the event path of `sdl3.c` running: SDL's finger events, the window's real safe area, the
-on-screen keyboard over a text field. No portrait run is possible before #795.
+on-screen keyboard over a text field. The app opens in portrait since [FIX207](FIX207.md); no tap was run there either.
 
 To do it, on an iPhone 17 and on an iPad Air 11-inch (M3), in landscape:
 

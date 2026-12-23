@@ -341,8 +341,7 @@ the same for *presentation*, item 15, or 16 on iOS.
     wait 120
     in_probe state
 
-Left as it was: "apply" with nothing changed still restarts the renderer on macOS; the preset table still counts
-`r_anisotropic` as a value that needs a restart, so a preset keeps its way of applying; "reset to default" only builds the
+Left as it was: "apply" with nothing changed still restarts the renderer on macOS; "reset to default" only builds the
 page again from the cvars, so it now drops no more than the renderer, mode, fullscreen and preset not yet applied.
 
 ## Slice E (TASK366, #1554): "apply" asks, and goes back by itself
@@ -457,6 +456,23 @@ went back too. A mode that is refused can also turn `vid_rate` to -1 (`GLimp_Ini
 do not come back with the old mode (read, not run). Software that was kept, or that waits for its answer, is itself the
 renderer that ran before: when it does not start again in a restart, the game ends; while the question waits, `config.cfg`
 has the old three then. An old renderer that does not start again after a "no" gives way to the next one, and a box says so.
+
+### With FIX444
+
+[FIX444](FIX444.md) made a preset ask for a restart only when one is needed. Both hold:
+
+- With a preset, "apply" asks for one when a value marked "restart" is not the one that runs; a slider that waits has its
+  restart as "apply" closes the page (`LeavePage`), so `s_slider_waits` is gone.
+- FIX444's restart for an `r_mode` typed in the console since the renderer started, with a preset, stays, and asks no
+  question, for the item was not moved. It compares with what slice E keeps of the running renderer (`s_ran`), so
+  `s_mode_runs` is gone, and a mode that a server wrote does not count: `gfx_restart_for_a_mode_typed_after_the_start` is
+  red when it does. The restart that every "apply" asked for on a Mac went with slice E.
+- The pages are built again after each change (`PagesRefresh`) with `VideoMenu_Init`, not `VID_MenuInit`: that one is the
+  renderer's start, and would clear the marks of the restart values it does not run. `make test TEST_ARGS=gfx_restart`
+  kills the other call.
+- An item writes at once, so moving one of a preset's own ends the preset before "apply" is chosen. `s_gfx_found` keeps the
+  one that was in force when the page was opened, and "apply" still makes the player's again what a server wrote over it
+  with the same number (`GfxReclaim`). Without it `gfx_apply_reclaims_a_respelled_value` is red.
 
 ## Slices still to come
 

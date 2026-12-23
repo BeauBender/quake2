@@ -373,15 +373,28 @@ void Cbuf_Init(void);
 void Cbuf_AddText(const char *text);
 
 /* as new commands are generated from the console or keybindings, */
-/* the text is added to the end of the command buffer. */
+/* the text is added to the end of the command buffer. Text that does not */
+/* fit is refused as a whole, with a message. */
+
+void Cbuf_AddLine(const char *text);
+
+/* Cbuf_AddText for the text of one line and its line end: both or neither */
+/* go into a full buffer. A caller that has a line in pieces uses this, */
+/* never one call for each piece. */
 
 void Cbuf_InsertText(char *text);
 
 /* when a command wants to issue other commands immediately, the text is */
 /* inserted at the beginning of the buffer, before any remaining unexecuted */
-/* commands. */
+/* commands. If they do not all fit, the text is refused with a message and */
+/* the commands stay. */
+
+qboolean Cbuf_Fits(size_t len);
+
+/* whether that many bytes can be added at the end */
 
 void Cbuf_AddServerText(const char *text);
+void Cbuf_AddBindingLine(const char *text, qboolean server, const char *key);
 void Cbuf_DropServerText(void);
 
 /* svc_stufftext text from a server is added at the end like */
@@ -396,13 +409,22 @@ void Cbuf_AddPlayerText(const char *text);
 
 qboolean Cbuf_ExecutingServerText(void);
 
-/* true while Cbuf_Execute runs a line that holds any of the server's */
-/* bytes: a command that refuses a server's use refuses it then. */
-/* A line's source is its own bytes', also in a Cbuf_Execute nested */
-/* inside a server line (FIX156). */
+/* true while Cbuf_Execute runs a line of the server's bytes: a command */
+/* that refuses a server's use refuses it then. No line holds bytes of */
+/* both (FIX461), and a line's source is its own bytes', also in a */
+/* Cbuf_Execute nested inside a server line (FIX156). */
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
+
+void Cbuf_AddConfigStart(const char *text);
+
+/* Cbuf_AddPlayerText for the lines of a load up to the exec of config.cfg: */
+/* when one runs, config.cfg is not loaded any more (Qcommon_ConfigNotLoaded). */
+
+void Cbuf_ForgetConfig(void);
+
+/* what waits of a config.cfg is no longer that of the game directory */
 
 void Cbuf_ResetSource(void);
 
@@ -552,6 +574,9 @@ extern cvar_t *cvar_vars;
 
 cvar_t *Cvar_Get(const char *var_name, const char *value, int flags);
 
+/* the variable, NULL if there is none: registers nothing */
+cvar_t *Cvar_FindVar(const char *var_name);
+
 /* creates the variable if it doesn't exist, or returns the existing one */
 /* if it exists, the value will not be changed, but flags will be ORed in */
 /* that allows variables to be unarchived without needing bitflags */
@@ -593,6 +618,24 @@ qboolean Cvar_ServerWrote(const char *var_name);
 /* player's text has not written it since (FIX158): vstr queues it */
 /* as server text, and a line that expands it with $ is the server's. */
 
+const char *Cvar_ServerReplaced(const char *var_name);
+
+/* the value such a server line replaced, the first of them; "" if none */
+/* is known (FIX444): a menu asks it whether the player had the number. */
+/* The string is valid until the next write of that cvar: a caller that */
+/* needs it longer copies it. */
+
+void Cvar_Borrow(const char *var_name, const char *value);
+void Cvar_GiveBack(const char *var_name);
+
+/* sets a registered cvar for the engine's use (FIX483). Until GiveBack, */
+/* the configuration has the value from before, and the player's text sets */
+/* that one; a server's text and the engine still set the cvar itself. */
+/* With a value, only for a plain cvar: not one that is CVAR_NOSET or */
+/* CVAR_LATCH, or that a server's line created. */
+/* A NULL value sets nothing and is for good: the cvar holds what the */
+/* engine reports, no setting, and is never saved. */
+
 char *Cvar_CompleteVariable(char *partial);
 
 /* attempts to match a partial variable name for command line completion */
@@ -621,7 +664,8 @@ qboolean Cvar_Command(void);
 void Cvar_WriteVariables(const char *path);
 
 /* appends lines containing "set variable value" for all variables */
-/* with the archive flag set to true. */
+/* with the archive flag set to true, but not what a server wrote, and */
+/* not the value Cvar_Borrow set. */
 
 void Cvar_Init(void);
 
@@ -966,6 +1010,11 @@ extern int time_after_ref;
 
 void Qcommon_Init(int argc, char **argv);
 void Qcommon_ExecConfigs(qboolean addEarlyCmds);
+void Qcommon_ConfigNotLoaded(void);
+qboolean Qcommon_ConfigAsked(const char *text);
+void Qcommon_ConfigLoaded(void);
+void Qcommon_ConfigWritten(void);
+qboolean Qcommon_ConfigMayBeWritten(void);
 const char* Qcommon_GetInitialGame(void);
 void Qcommon_Shutdown(void);
 
@@ -1030,6 +1079,8 @@ extern qboolean sys_sandbox_home;
 /* Unix backend only, for tests/unit: forget the cached home directory.
    Built only into the unit-test objects. */
 void Sys_ForgetHomeDir(void);
+/* For tests/unit: what Sys_GetBinaryDir returns, when it is set. */
+extern const char *sys_test_binary_dir;
 #endif
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);
