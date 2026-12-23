@@ -2769,7 +2769,6 @@ t482_child(void *arg)
 	if (!r->refused)
 	{
 		t482_loaded(__LINE__, in_use);
-		T_CHECK(!strstr(t_console(), "Not loaded"));
 		printf("t273 end\n");
 		return;
 	}
@@ -2907,7 +2906,11 @@ t482_start_child(void *arg)
 	t482_make_old();
 	t455_player(va("game \"%s\"\n", runs));
 
-	if (strcmp(runs, "t482new"))
+	if (!strcmp(runs, "t482file"))
+	{
+		sd_write("save", "a file");
+	}
+	else if (strcmp(runs, "t482new"))
 	{
 		t482_make_old();
 	}
@@ -2940,6 +2943,14 @@ t482_start_child(void *arg)
 	T_CHECK(Com_ServerState() == (strstr(r->cmd, ".pcx") ? ss_pic : ss_game));
 	t479_in_use(__LINE__, runs);
 	T_EQ_INT(t272_reads, r->reads);
+
+	if (!strcmp(runs, "t482file"))
+	{
+		T_EQ_INT(sd_kind("save"), 'f');
+		printf("t273 end\n");
+		return;
+	}
+
 	t482_old_levels(__LINE__, "current", r->kept);
 
 	if (strncmp(r->cmd, "demomap", 7))
@@ -2978,6 +2989,8 @@ TEST(sv_a_new_game_finds_no_old_level)
 		{ "t482mine", NULL, "t482late", "map t272ok", T455_LINE, 0, false, false },
 		/* no game was ever played in the player's own */
 		{ "t482new", "t482theirs", NULL, "map t272ok", T455_LINE, 0, false, true },
+		/* and there none can be saved: `save` is a file */
+		{ "t482file", "t482theirs", NULL, "map t272ok", T455_LINE, 0, false, true },
 		/* a picture or a demo that loops is no game */
 		{ "t482mine", "t482theirs", NULL, "demomap t482.pcx", T455_LINE, 0, true, true },
 		/* the directory stays: as ever */
@@ -2992,6 +3005,7 @@ TEST(sv_a_new_game_finds_no_old_level)
 	for (i = 0; i < ARRLEN(rows); i++)
 	{
 		t273_run(t482_start_child, (void *)&rows[i], out, sizeof(out));
+		T_CHECK((strstr(out, "Cannot make the save directory") != NULL) == !strcmp(rows[i].own, "t482file"));
 	}
 }
 

@@ -661,8 +661,15 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 		   one would read its levels (FIX482). */
 		if (!attractloop && strcmp(dir, FS_Gamedir()))
 		{
-			FS_CreatePathTry(va("%s/save/current/", FS_Gamedir()));
-			SV_WipeSavegame("current");
+			if (!FS_CreatePathTry(va("%s/save/current/", FS_Gamedir())))
+			{
+				/* the game has begun, and goes on */
+				Com_Printf("Cannot make the save directory: nothing is saved.\n");
+			}
+			else
+			{
+				SV_WipeSavegame("current");
+			}
 		}
 	}
 
