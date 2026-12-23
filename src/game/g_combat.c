@@ -122,6 +122,8 @@ static void
 Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		int damage, vec3_t point)
 {
+	unsigned was;
+
 	if (!targ || !inflictor || !attacker)
 	{
 		return;
@@ -168,10 +170,11 @@ Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	if ((targ->svflags & SVF_MONSTER) && (targ->deadflag != DEAD_DEAD))
 	{
 		targ->touch = NULL;
+		was = G_TimesFreed(targ);
 		monster_death_use(targ);
 
 		/* the blast of its own deathtarget can take it away */
-		if (!targ->inuse)
+		if (G_TimesFreed(targ) != was)
 		{
 			return;
 		}

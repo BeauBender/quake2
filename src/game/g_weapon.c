@@ -77,6 +77,7 @@ fire_hit(edict_t *self, vec3_t aim, int damage, int kick)
 	vec3_t point;
 	float range;
 	vec3_t dir;
+	unsigned was;
 
 	if (!self)
 	{
@@ -144,11 +145,12 @@ fire_hit(edict_t *self, vec3_t aim, int damage, int kick)
 	VectorSubtract(point, self->enemy->s.origin, dir);
 
 	/* do the damage */
+	was = G_TimesFreed(self);
 	T_Damage(tr.ent, self, self, dir, point, vec3_origin, damage,
 			kick / 2, DAMAGE_NO_KNOCKBACK, MOD_HIT);
 
 	/* the targets of what dies can remove it */
-	if (!self->inuse)
+	if (G_TimesFreed(self) != was)
 	{
 		return false;
 	}
@@ -362,6 +364,7 @@ void
 fire_shotgun(edict_t *self, vec3_t start, vec3_t aimdir, int damage,
 		int kick, int hspread, int vspread, int count, int mod)
 {
+	unsigned was;
 	int i;
 
 	if (!self)
@@ -369,7 +372,10 @@ fire_shotgun(edict_t *self, vec3_t start, vec3_t aimdir, int damage,
 		return;
 	}
 
-	for (i = 0; i < count; i++)
+	was = G_TimesFreed(self);
+
+	/* the targets of what dies can remove who fires */
+	for (i = 0; (i < count) && (G_TimesFreed(self) == was); i++)
 	{
 		fire_lead(self, start, aimdir, damage, kick, TE_SHOTGUN,
 				hspread, vspread, mod);
@@ -883,12 +889,14 @@ fire_rail(edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick)
 	beam_t beam = {0};
 	int mask;
 	qboolean water;
+	unsigned was;
 
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	VectorMA(start, 8192, aimdir, end);
 	VectorCopy(start, from);
 	ignore = self;
@@ -925,6 +933,12 @@ fire_rail(edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick)
 
 				T_Damage(tr.ent, self, self, aimdir, tr.endpos, tr.plane.normal,
 						damage, kick, 0, MOD_RAILGUN);
+
+				/* the targets of what dies can remove who fires */
+				if (G_TimesFreed(self) != was)
+				{
+					return;
+				}
 			}
 			else
 			{

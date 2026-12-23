@@ -507,6 +507,7 @@ M_SetEffects(edict_t *ent)
 void
 M_MoveFrame(edict_t *self)
 {
+	unsigned was;
 	mmove_t *move;
 	int index;
 
@@ -515,6 +516,7 @@ M_MoveFrame(edict_t *self)
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	move = self->monsterinfo.currentmove;
 	self->nextthink = level.time + FRAMETIME;
 
@@ -545,6 +547,11 @@ M_MoveFrame(edict_t *self)
 			if (move->endfunc)
 			{
 				move->endfunc(self);
+
+				if (G_TimesFreed(self) != was)
+				{
+					return;
+				}
 
 				/* regrab move, endfunc is very likely to change it */
 				move = self->monsterinfo.currentmove;
@@ -592,9 +599,8 @@ M_MoveFrame(edict_t *self)
 		}
 	}
 
-	/* a trigger can kill and remove a monster in its own
-	   step, and something else can be in its place */
-	if (!self->inuse || !self->monsterinfo.currentmove)
+	/* a trigger can kill and remove a monster in its own step */
+	if (G_TimesFreed(self) != was)
 	{
 		return;
 	}
@@ -608,12 +614,20 @@ M_MoveFrame(edict_t *self)
 void
 monster_think(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	M_MoveFrame(self);
+
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	if (self->linkcount != self->monsterinfo.linkcount)
 	{
@@ -667,13 +681,21 @@ monster_use(edict_t *self, edict_t *other /* unused */, edict_t *activator)
 void
 monster_triggered_spawn(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	self->s.origin[2] += 1;
 	KillBox(self);
+
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	self->solid = SOLID_BBOX;
 	self->movetype = MOVETYPE_STEP;
@@ -966,10 +988,14 @@ monster_start_go(edict_t *self)
 void
 walkmonster_start_go(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(self);
 
 	if (!(self->spawnflags & 2) && (level.time < 1))
 	{
@@ -983,6 +1009,11 @@ walkmonster_start_go(edict_t *self)
 						vtos(self->s.origin));
 			}
 		}
+	}
+
+	if (G_TimesFreed(self) != was)
+	{
+		return;
 	}
 
 	if (!self->yaw_speed)
@@ -1020,14 +1051,23 @@ walkmonster_start(edict_t *self)
 void
 flymonster_start_go(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
+
 	if (!M_walkmove(self, 0, 0))
 	{
 		gi.dprintf("%s in solid at %s\n", self->classname, vtos(self->s.origin));
+	}
+
+	if (G_TimesFreed(self) != was)
+	{
+		return;
 	}
 
 	if (!self->yaw_speed)

@@ -162,13 +162,21 @@ boss2_firebullet_left(edict_t *self)
 void
 Boss2MachineGun(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	boss2_firebullet_left(self);
-	boss2_firebullet_right(self);
+
+	/* the targets of what dies can remove it */
+	if (G_TimesFreed(self) == was)
+	{
+		boss2_firebullet_right(self);
+	}
 }
 
 static mframe_t boss2_frames_stand[] = {

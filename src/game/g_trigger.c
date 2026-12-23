@@ -74,6 +74,8 @@ multi_wait(edict_t *ent)
 void
 multi_trigger(edict_t *ent)
 {
+	unsigned was;
+
 	if (!ent)
 	{
 		return;
@@ -84,10 +86,11 @@ multi_trigger(edict_t *ent)
 		return; /* already been triggered */
 	}
 
+	was = G_TimesFreed(ent);
 	G_UseTargets(ent, ent->activator);
 
 	/* its targets can remove it */
-	if (!ent->inuse)
+	if (G_TimesFreed(ent) != was)
 	{
 		return;
 	}

@@ -24,6 +24,8 @@
  * =======================================================================
  */
 
+#include <limits.h>
+
 #include "header/local.h"
 
 #define MAXCHOICES 8
@@ -344,9 +346,9 @@ G_ResetUses(void)
 	open_uses = NULL;
 }
 
-/* false if there is no end to it: the caller goes no further */
+/* false if there is no end to what it does: the caller goes no further */
 qboolean
-G_OpenUse(use_t *use, const edict_t *ent)
+G_OpenUse(use_t *use, const edict_t *ent, const char *what)
 {
 	const use_t *u;
 	int nested = 0;
@@ -372,8 +374,8 @@ G_OpenUse(use_t *use, const edict_t *ent)
 	if ((++num_uses > MAX_USES) || (nested > MAX_NESTED_USES))
 	{
 		num_uses = MAX_USES + 1;
-		gi.dprintf("%s \"%s\": its targets use each other without an end\n",
-				ent->classname, ent->targetname ? ent->targetname : "");
+		gi.dprintf("%s \"%s\": %s without an end\n",
+				ent->classname, ent->targetname ? ent->targetname : "", what);
 		return false;
 	}
 
@@ -394,7 +396,7 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 {
 	use_t use;
 
-	if (!ent || !G_OpenUse(&use, ent))
+	if (!ent || !G_OpenUse(&use, ent, "its targets use each other"))
 	{
 		return;
 	}
@@ -416,7 +418,13 @@ BeamArmor(const edict_t *ent)
  * Two that overlap send it back and forth until one of them is
  * dead: false if it comes back and has hurt neither, nor what
  * armor they have. To be asked before the hit does its damage.
+ *
+ * A savegame can hold something that is hurt and never dies,
+ * so there is a last hit, too. No two of the game need as many:
+ * the makron has the most, 3000 and 2000 more until it is gone.
  */
+#define MAX_BEAM_HITS 16384
+
 qboolean
 G_BeamGoesOn(beam_t *beam, const edict_t *hit)
 {
@@ -427,7 +435,7 @@ G_BeamGoesOn(beam_t *beam, const edict_t *hit)
 		beam->hit[0] = beam->hit[1] = NULL;
 	}
 
-	if (hit == beam->hit[1])
+	if ((hit == beam->hit[1]) || (++beam->num_hits > MAX_BEAM_HITS))
 	{
 		return false;
 	}
@@ -788,6 +796,22 @@ G_Spawn(void)
 }
 
 /*
+ * How often each slot was freed. Whoever goes on with something
+ * after a call that can remove it, its step into a trigger say,
+ * asks before and after: another number means that it is gone.
+ * What is in the slot cannot tell, there can be something new,
+ * of the same class even. Nothing else empties a slot in the
+ * middle of a frame: a player stays, and so does the body of one.
+ */
+static unsigned times_freed[GAME_MAX_ENTITIES];
+
+unsigned
+G_TimesFreed(const edict_t *ent)
+{
+	return times_freed[ent - g_edicts];
+}
+
+/*
  * Marks the edict as free
  */
 void
@@ -815,6 +839,7 @@ G_FreeEdict(edict_t *ed)
 		}
 	}
 
+	times_freed[ed - g_edicts]++;
 	memset(ed, 0, sizeof(*ed));
 	ed->classname = "freed";
 	ed->freetime = level.time;
@@ -824,6 +849,7 @@ G_FreeEdict(edict_t *ed)
 void
 G_TouchTriggers(edict_t *ent)
 {
+	unsigned was;
 	int i, num;
 	edict_t *touch[MAX_EDICTS], *hit;
 
@@ -840,13 +866,14 @@ G_TouchTriggers(edict_t *ent)
 
 	num = gi.BoxEdicts(ent->absmin, ent->absmax, touch,
 			MAX_EDICTS, AREA_TRIGGERS);
+	was = G_TimesFreed(ent);
 
 	/* be careful, it is possible to have an entity in this
 	   list removed before we get to it (killtriggered) */
 	for (i = 0; i < num; i++)
 	{
 		/* and so can what touches them */
-		if (!ent->inuse)
+		if (G_TimesFreed(ent) != was)
 		{
 			return;
 		}
@@ -918,12 +945,15 @@ G_TouchSolids(edict_t *ent)
 qboolean
 KillBox(edict_t *ent)
 {
+	unsigned was;
 	trace_t tr;
 
 	if (!ent)
 	{
 		return false;
 	}
+
+	was = G_TimesFreed(ent);
 
 	while (1)
 	{
@@ -939,8 +969,9 @@ KillBox(edict_t *ent)
 		T_Damage(tr.ent, ent, ent, vec3_origin, ent->s.origin, vec3_origin,
 				100000, 0, DAMAGE_NO_PROTECTION, MOD_TELEFRAG);
 
-		/* if we didn't kill it, fail */
-		if (tr.ent->solid)
+		/* if we didn't kill it, fail, and
+		   if its targets removed who did it */
+		if (tr.ent->solid || (G_TimesFreed(ent) != was))
 		{
 			return false;
 		}

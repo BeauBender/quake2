@@ -109,6 +109,7 @@ ai_move(edict_t *self, float dist)
 void
 ai_stand(edict_t *self, float dist)
 {
+	unsigned was;
 	vec3_t v;
 
 	if (!self)
@@ -118,10 +119,11 @@ ai_stand(edict_t *self, float dist)
 
 	if (dist)
 	{
+		was = G_TimesFreed(self);
 		M_walkmove(self, self->s.angles[YAW], dist);
 
-		/* a trigger can remove it, and something else can be in its place */
-		if (!self->inuse || !self->monsterinfo.stand)
+		/* a trigger can remove it */
+		if (G_TimesFreed(self) != was)
 		{
 			return;
 		}
@@ -185,12 +187,20 @@ ai_stand(edict_t *self, float dist)
 void
 ai_walk(edict_t *self, float dist)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	M_MoveToGoal(self, dist);
+
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	/* check for noticing a player */
 	if (FindTarget(self))
@@ -522,9 +532,8 @@ FindTarget(edict_t *self)
 	qboolean heardit;
 	int r;
 
-	/* a trigger can kill and remove a monster in its own
-	   step, and something else can be in its place */
-	if (!self || !self->inuse || !self->monsterinfo.stand)
+	/* a trigger can kill and remove a monster in its own step */
+	if (!self || !self->inuse)
 	{
 		return false;
 	}
@@ -1138,11 +1147,14 @@ ai_run(edict_t *self, float dist)
 	vec3_t v_forward, v_right;
 	float left, center, right;
 	vec3_t left_target, right_target;
+	unsigned was;
 
 	if (!self)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(self);
 
 	/* if we're going to a combat point, just proceed */
 	if (self->monsterinfo.aiflags & AI_COMBAT_POINT)
@@ -1174,7 +1186,7 @@ ai_run(edict_t *self, float dist)
 
 		M_MoveToGoal(self, dist);
 
-		if (!FindTarget(self))
+		if ((G_TimesFreed(self) != was) || !FindTarget(self))
 		{
 			return;
 		}
@@ -1195,8 +1207,7 @@ ai_run(edict_t *self, float dist)
 	{
 		M_MoveToGoal(self, dist);
 
-		/* it is gone, or something else is in its place */
-		if (!self->enemy)
+		if (G_TimesFreed(self) != was)
 		{
 			return;
 		}
@@ -1211,7 +1222,12 @@ ai_run(edict_t *self, float dist)
 		(level.time > (self->monsterinfo.search_time + 20)))
 	{
 		M_MoveToGoal(self, dist);
-		self->monsterinfo.search_time = 0;
+
+		if (G_TimesFreed(self) == was)
+		{
+			self->monsterinfo.search_time = 0;
+		}
+
 		return;
 	}
 
@@ -1351,5 +1367,8 @@ ai_run(edict_t *self, float dist)
 
 	G_FreeEdict(tempgoal);
 
-	self->goalentity = save;
+	if (G_TimesFreed(self) == was)
+	{
+		self->goalentity = save;
+	}
 }

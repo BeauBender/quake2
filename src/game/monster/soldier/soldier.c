@@ -597,6 +597,7 @@ soldier_fire(edict_t *self, int flash_number)
 	vec3_t end;
 	float r, u;
 	int flash_index;
+	unsigned was;
 
 	if (!self)
 	{
@@ -660,9 +661,16 @@ soldier_fire(edict_t *self, int flash_number)
 			self->monsterinfo.pausetime = level.time + (3 + randk() % 8) * FRAMETIME;
 		}
 
+		was = G_TimesFreed(self);
 		monster_fire_bullet(self, start, aim, 2, 4,
 				DEFAULT_BULLET_HSPREAD, DEFAULT_BULLET_VSPREAD,
 				flash_index);
+
+		/* the targets of what dies can remove it */
+		if (G_TimesFreed(self) != was)
+		{
+			return;
+		}
 
 		if (level.time >= self->monsterinfo.pausetime)
 		{

@@ -713,13 +713,21 @@ jorg_firebullet_left(edict_t *self)
 void
 jorg_firebullet(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	jorg_firebullet_left(self);
-	jorg_firebullet_right(self);
+
+	/* the targets of what dies can remove it */
+	if (G_TimesFreed(self) == was)
+	{
+		jorg_firebullet_right(self);
+	}
 }
 
 void

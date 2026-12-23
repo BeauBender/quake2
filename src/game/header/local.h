@@ -651,15 +651,16 @@ typedef struct use_s
 	const struct use_s *outer;
 } use_t;
 
-/* the last two that a beam went through */
+/* the last two that a beam went through, and the number of all */
 typedef struct
 {
 	const edict_t *hit[2];
 	int health, armor; /* of the last one, before it was hit */
+	int num_hits;
 } beam_t;
 
 void G_ResetUses(void);
-qboolean G_OpenUse(use_t *use, const edict_t *ent);
+qboolean G_OpenUse(use_t *use, const edict_t *ent, const char *what);
 void G_CloseUse(const use_t *use);
 void G_UseTargets(edict_t *ent, edict_t *activator);
 qboolean G_BeamGoesOn(beam_t *beam, const edict_t *hit);
@@ -671,10 +672,12 @@ qboolean G_BoundMotion(edict_t *ent);
 void G_BoundView(player_state_t *ps);
 void G_SetMovedir(vec3_t angles, vec3_t movedir);
 
+#define GAME_MAX_ENTITIES (SHRT_MAX + 1) /* see InitAllocations */
 void G_InitEdict(edict_t *e);
 edict_t *G_SpawnOptional(void);
 edict_t *G_Spawn(void);
 void G_FreeEdict(edict_t *e);
+unsigned G_TimesFreed(const edict_t *ent);
 
 void G_TouchTriggers(edict_t *ent);
 void G_TouchSolids(edict_t *ent);

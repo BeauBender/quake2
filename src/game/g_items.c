@@ -1398,8 +1398,9 @@ droptofloor(edict_t *ent)
 	vec3_t dest;
 	const float *v;
 
-	/* a savegame can name this for something that is no item */
-	if (!ent || !ent->item)
+	/* a savegame can name this for something that is no item,
+	   or carries one, and not every item has a model */
+	if (!ent || !ent->item || (!ent->model && !ent->item->world_model))
 	{
 		return;
 	}

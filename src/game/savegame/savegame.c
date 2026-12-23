@@ -313,8 +313,7 @@ FindSpawnfield(const char *key)
    src/client/header/client.h, both SHRT_MAX, so the limit is
    SHRT_MAX + 1 edicts. Numbers above 1023 are sent and received (only
    the per-frame visible count is capped, in cl_parse.c). The game
-   cannot see server.h, hence the local constant. */
-#define GAME_MAX_ENTITIES (SHRT_MAX + 1)
+   cannot see server.h, hence GAME_MAX_ENTITIES in local.h. */
 
 static void
 InitAllocations(void)

@@ -1078,6 +1078,8 @@ button_return(edict_t *self)
 void
 button_wait(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
@@ -1087,10 +1089,11 @@ button_wait(edict_t *self)
 	self->s.effects &= ~EF_ANIM01;
 	self->s.effects |= EF_ANIM23;
 
+	was = G_TimesFreed(self);
 	G_UseTargets(self, self->activator);
 
 	/* its targets can remove it */
-	if (!self->inuse)
+	if (G_TimesFreed(self) != was)
 	{
 		return;
 	}
@@ -2231,20 +2234,23 @@ train_wait(edict_t *self)
 	{
 		char *savetarget;
 		edict_t *ent;
+		unsigned was, ent_was;
 
 		ent = self->target_ent;
+		was = G_TimesFreed(self);
+		ent_was = G_TimesFreed(ent);
 		savetarget = ent->target;
 		ent->target = ent->pathtarget;
 		G_UseTargets(ent, self->activator);
 
 		/* its targets can remove the corner */
-		if (ent->inuse)
+		if (G_TimesFreed(ent) == ent_was)
 		{
 			ent->target = savetarget;
 		}
 
 		/* make sure we didn't get killed by a killtarget */
-		if (!self->inuse)
+		if (G_TimesFreed(self) != was)
 		{
 			return;
 		}
@@ -2292,10 +2298,11 @@ train_wait(edict_t *self)
 static void
 TrainGo(edict_t *self, const edict_t *corner)
 {
+	const unsigned was = G_TimesFreed(self);
 	use_t use;
 	vec3_t dest;
 
-	if (!G_OpenUse(&use, corner))
+	if (!G_OpenUse(&use, corner, "the corners of a train lead to each other"))
 	{
 		return;
 	}
@@ -2307,7 +2314,7 @@ TrainGo(edict_t *self, const edict_t *corner)
 	Move_Calc(self, dest, train_wait);
 	G_CloseUse(&use);
 
-	if (self->inuse)
+	if (G_TimesFreed(self) == was)
 	{
 		self->spawnflags |= TRAIN_START_ON;
 	}
@@ -2636,15 +2643,18 @@ SP_trigger_elevator(edict_t *self)
 void
 func_timer_think(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	G_UseTargets(self, self->activator);
 
 	/* its targets can remove it */
-	if (!self->inuse)
+	if (G_TimesFreed(self) != was)
 	{
 		return;
 	}

@@ -819,11 +819,14 @@ target_laser_think(edict_t *self)
 	vec3_t point;
 	vec3_t last_movedir;
 	int count;
+	unsigned was;
 
 	if (!self)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(self);
 
 	if (self->spawnflags & 0x80000000)
 	{
@@ -874,6 +877,12 @@ target_laser_think(edict_t *self)
 					1,
 					DAMAGE_ENERGY,
 					MOD_TARGET_LASER);
+
+			/* the targets of what dies can remove it */
+			if (G_TimesFreed(self) != was)
+			{
+				return;
+			}
 		}
 
 		/* if we hit something that's not a monster

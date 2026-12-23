@@ -228,12 +228,14 @@ SV_FlyMove(edict_t *ent, float time, int mask)
 	vec3_t end;
 	float time_left;
 	int blocked;
+	unsigned was;
 
 	if (!ent)
 	{
 		return 0;
 	}
 
+	was = G_TimesFreed(ent);
 	numbumps = 4;
 
 	blocked = 0;
@@ -295,7 +297,7 @@ SV_FlyMove(edict_t *ent, float time, int mask)
 		/* run the impact function */
 		SV_Impact(ent, &trace);
 
-		if (!ent->inuse)
+		if (G_TimesFreed(ent) != was)
 		{
 			break; /* removed by the impact function */
 		}
@@ -1124,11 +1126,14 @@ SV_Physics_Step(edict_t *ent)
 	int mask;
 	vec3_t oldorig;
 	trace_t tr;
+	unsigned was;
 
 	if (!ent)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(ent);
 
 	/* airborn monsters should always check for ground */
 	if (!ent->groundentity)
@@ -1252,6 +1257,11 @@ SV_Physics_Step(edict_t *ent)
 		VectorCopy(ent->s.origin, oldorig);
 		SV_FlyMove(ent, FRAMETIME, mask);
 
+		if (G_TimesFreed(ent) != was)
+		{
+			return;
+		}
+
 		/* Evil hack to work around dead parasites (and maybe other monster)
 		   falling through the worldmodel into the void. We copy the current
 		   origin (see above) and after the SV_FlyMove() was performend we
@@ -1270,7 +1280,7 @@ SV_Physics_Step(edict_t *ent)
 		gi.linkentity(ent);
 		G_TouchTriggers(ent);
 
-		if (!ent->inuse)
+		if (G_TimesFreed(ent) != was)
 		{
 			return;
 		}
