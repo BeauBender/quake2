@@ -2364,6 +2364,11 @@ sv_reuse() {
 os.setpgid(0, 0)
 os.execvp(sys.argv[1], sys.argv[1:])' sh -c 'echo up; read x < "$0"' "$_rd/hold" < /dev/null > "$_rd/fifo" 2> /dev/null &
 	_rg=$!
+	# the case holds the hold FIFO open for writing (fd 7) from here until
+	# its cleanup, as sv_lock126 does: the "go" stays in the pipe until the
+	# group's read opens and takes it, so a read that opens late does not
+	# lose it, and the wait below cannot block once it is written (FIX256)
+	exec 7<> "$_rd/hold"
 	if ! proc_await up; then
 		gr_why="the group did not start"
 	else
@@ -2375,10 +2380,9 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh -c 'echo up; read x < "$0"' "$_rd/hold"
 		[ "$_ro" = "1 []" ] || gr_why="a record written before its group started holds the lock: $_ro"
 		[ "$_rn" = "0 [$_rg]" ] || gr_why="${gr_why:+$gr_why; }a record written after its group started does not hold the lock: $_rn"
 	fi
-	exec 7<> "$_rd/hold"
 	echo go >&7
-	exec 7>&-
 	wait "$_rg" 2> /dev/null
+	exec 7>&-
 	proc_close
 }
 sv_reuse "$here"
@@ -2705,6 +2709,7 @@ sv_lockkill() {
 	env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_BOUNDED_TAP="$_kd/fifo" BENCH_STOP_GRACE=1 BENCH_LOCK_TOKEN="$_kt" sh -c 'sh "$@" & echo "lock-run pid=$!"; wait "$!"; echo "lock-shell-exit $?"' \
 		sh "$1/scripts/bench/bench.sh" lock run lk -- sh -c "$_kc" "$_kd/fifo" "$_kd/hold" < /dev/null > "$_kd/fifo" 2>&1 &
 	_kp=$!
+	exec 7<> "$_kd/hold" # held open until the cleanup (FIX256, sv_reuse)
 	# the command's pid, and the line that names its group ("spawned" from
 	# the tap), in either order
 	_kn= _kq=
@@ -2765,9 +2770,7 @@ sv_lockkill() {
 		sv_lockheld "$1"
 	fi
 	# the command ends; the lock shell then frees the lock
-	exec 7<> "$_kd/hold"
 	echo go >&7
-	exec 7>&-
 	if [ -z "$lk_why" ]; then
 		if proc_await command-ended; then _kg=; else lk_why="the command did not end"; fi
 	fi
@@ -2792,6 +2795,7 @@ sv_lockkill() {
 		lk_end
 	fi
 	wait "$_kp" 2> /dev/null
+	exec 7>&-
 	_kg= _kr= _kx= _kp=
 	proc_close
 	PROC_BOUND=$_kb
@@ -2931,6 +2935,7 @@ sv_lockleft() {
 	env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_BOUNDED_TAP="$_kd/fifo" BENCH_STOP_GRACE=1 sh -c 'sh "$@" & echo "lock-run pid=$!"; wait "$!"; echo "lock-shell-exit $?"' \
 		sh "$1/scripts/bench/bench.sh" lock run ll -- sh -c "$_kc" "$_kd/fifo" "$_kd/hold" < /dev/null > "$_kd/fifo" 2>&1 &
 	_kp=$!
+	exec 7<> "$_kd/hold" # held open until the cleanup (FIX256, sv_reuse)
 	_kn= _kq= _k2=
 	while { [ -z "$_kg" ] || [ -z "$_kn" ] || [ -z "$_kr" ]; } && proc_await '*'; do
 		case $PROC_LINE in
@@ -3015,9 +3020,7 @@ sv_lockleft() {
 		[ -n "$lk_why" ] || kill -0 -- "-$_kg" 2> /dev/null || lk_why="the group $_kg was gone at the second lock run's waiting line"
 	fi
 	# the first command ends; only then may the second's start
-	exec 7<> "$_kd/hold"
 	echo go >&7
-	exec 7>&-
 	_ko= _kz=
 	while [ -n "$_k2" ] && [ -z "$_kz" ] && proc_await '*'; do
 		case $PROC_LINE in
@@ -3048,6 +3051,7 @@ stale="*" untold=none rm -rf '"*) ;;
 		lk_end
 	fi
 	wait "$_kp" 2> /dev/null
+	exec 7>&-
 	if [ -n "$_k2" ]; then wait "$_k2" 2> /dev/null; fi
 	_kg= _kr= _kx= _kp=
 	proc_close
