@@ -1886,8 +1886,8 @@ for mu in 'adapters/quake2.sh@s/q2_metallib_target "\$_qr_home"/q2_metallib_targ
 	fi
 done
 # the presets.sh mutants (TASK354), <sed>@<what>@<the fault the tests must say>: the word not asked for, a case
-# that is not there found after the lock, the set going on past a refusal, a baseline measured again, a hold for each case, and the middle run
-# taken for the median
+# that is not there found after the lock, the set going on past a refusal, a baseline measured again, a hold for
+# each case, and the middle run taken for the median
 for mu in 's/\[ "\${1:-}" != --take-screen \] || //@the word not asked for@without --take-screen: status' \
 	'/^for c; do bench case /d@the names not checked first@a usage error ran something' \
 	's/ >\&2; break; }/ >\&2; }/@the set going on past a refusal@the table up to the refused case' \

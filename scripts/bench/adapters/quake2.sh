@@ -183,8 +183,9 @@
 #                                lines and after_frame= frames (r_rt_stats 2)
 #   fullscreen, drawable_w, drawable_h
 #                                the window the engine made: vid_fullscreen
-#                                of its last "Setting mode" line (0 after a
-#                                fall back to a window) and its last
+#                                of its last "Setting mode" line (0 after the
+#                                renderer's own fall back to a window, still
+#                                1 after the client's) and its last
 #                                "Drawable size" line. A case with
 #                                fullscreen=1 whose mode line does not say 1,
 #                                or whose drawable is smaller than size=, is
@@ -868,8 +869,8 @@ q2_check_log() {
 		return 1
 	fi
 	# the window the case asked for is the one the engine made: its last "Setting mode" line says
-	# vid_fullscreen (0 after a fall back to a window); a case that asks for full screen and finds
-	# none, or a 0, is refused rather than measured windowed
+	# vid_fullscreen (0 after the renderer's own fall back to a window); a case that asks for full
+	# screen and finds none, or a 0, is refused rather than measured windowed
 	_ql_fs=$(sed -n 's/.*Setting mode -\{0,1\}[0-9]*: [0-9]*x[0-9]* (vid_fullscreen \([0-9]*\)).*/\1/p' "$1" | sed -n '$p')
 	_ql_want=$(q2_word fullscreen)
 	if [ "${_ql_want:-0}" = 1 ] && [ "${_ql_fs:-0}" != 1 ]; then
@@ -1117,7 +1118,7 @@ q2_run() {
 	if [ "$_qr_kind" = prewarm ] || [ "$(q2_word game_mode)" != 1 ]; then return 0; fi
 	_qr_gm=$(bench_file_kv "${BENCH_TMP:?}/pre" pre.game_mode)
 	[ "$_qr_gm" = on ] || {
-		q2_say "the case asks for Game Mode (game_mode=1) and the run had pre.game_mode=${_qr_gm:-none}: the game did not have the screen to itself, or was not in front, so the run is refused"
+		q2_say "the case asks for Game Mode (game_mode=1) and the run had pre.game_mode=${_qr_gm:-none}, so it is refused: macOS gives Game Mode only to a game that is full screen and in front"
 		return 1
 	}
 }
