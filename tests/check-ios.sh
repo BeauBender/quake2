@@ -880,6 +880,12 @@ open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))' scripts/ios-d
 }
 cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 [ "$mskip" = 1 ] || accepted "device: one case" devcase deploy-ok
+[ "$mskip" = 1 ] || accepted "device: a case that needs another's folder" devcase deploy-int-hang
+refused "device: an unknown case" "no case is named no-such-case" devcase no-such-case
+# a cut whose rule would write to /Quake2.app: refused before the first case. The case asked for runs no make
+sed 's/^IOS_APP := $(IOS_ROOT)/IOS_APP := $(IOS_OUT)/' Makefile > "${tmp:?}/dev/Makefile"
+refused "device: the scratch Makefile" "would not write to" devcase no-command
+cp Makefile "${tmp:?}/dev/"
 # shellcheck disable=SC2016 # the script's text, not this one's variables
 {
 	dev_refused sign-after-killed-codesign "it exited 1" '	unsign=1
@@ -899,6 +905,19 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	cp scripts/lib/ios-data.sh "${tmp:?}/dev/scripts/lib/ios-data.sh"
 	dev_refused deploy-skip-all "it exited" 'if skipped "$1"; then' 'if false; then'
 	dev_refused deploy-debug-env "its output does not hold" '*) app=$repo/$built ;;' '*) ;;'
+	dev_refused deploy-named-not-there "it exited 0" '|| die "the app that the build names is not there: nothing is signed"' '|| app=$repo/build/ios-iphoneos/release/Quake2.app'
+	dev_refused deploy-root-names-id "its output does not hold" '*/Quake2.app|Quake2.app) appn=Quake2.app' '*/Quake2.app|Quake2.app) appn=${app#"$repo"/}'
+	dev_refused deploy-app-names-team "its output does not hold" 'name_app #' 'appn=${app#"$repo"/} #'
+	dev_refused deploy-fails-names-team "its output does not hold" '		hide_paths' '		:'
+	dev_refused deploy-refused-names-team "it printed the identity" "rest=\${rest%%', not \"'*}" ':'
+	dev_refused deploy-profile-not-copied "it printed the identity" 'embedded.mobileprovision" 2> /dev/null ||' 'embedded.mobileprovision" ||'
+	dev_refused deploy-paths "a line is not the one expected" '*..*.[chm]|*..*.metal) m="<path>/${m##*/}" ;;' ''
+	dev_refused deploy-paths "it printed the identity" '*..*.[chm]|*..*.metal) m="<path>/${m##*/}" ;;' '*..*.[chm]|*..*.metal) ;;'
+	dev_refused deploy-paths "a line is not the one expected" "*..*) m='<path>' ;;" ''
+	dev_refused deploy-paths "a line is not the one expected" '*.[chm]|*.metal|*.o|' '*.o|'
+	dev_refused deploy-paths "it printed the identity" "'<app>'|'<app>'/*)" "'<app>'*)"
+	dev_refused deploy-paths "it printed the identity" '"$appn"|"$appn"/*)' '"$appn"*)'
+	dev_refused deploy-renew-no-template "it printed a path in the scratch root" '"${tmp:?}/profile-app" 2> /dev/null' '"${tmp:?}/profile-app"'
 	dev_refused deploy-build-fails "it printed the identity" ' || hide "$IOS_BUNDLE_ID" '"'<bundle identifier>'" ''
 	dev_refused deploy-copy-fails "the data folder is not printed" "do hide \"\$v\" '<data>'; done" 'do :; done'
 	dev_refused deploy-data-spellings "a spelling of the data folder is printed" 'for v in "$data_p" "${data_p// /%20}" "$data"' 'for v in "$data"'

@@ -178,6 +178,7 @@ mutants check-bounded-run.sh scripts/bench/adapters/quake2.sh
 mutants check-bounded-run.sh scripts/ios-device.sh
 mutants check-bounded-run.sh scripts/ios-sim.sh
 mutants check-bounded-run.sh scripts/lib/ios-data.sh
+mutants check-bounded-run.sh scripts/lib/rt-device.sh
 mutants check-bounded-run.sh scripts/metalfx-report/mfx.py
 mutants check-bounded-run.sh scripts/pins.sh
 mutants check-bounded-run.sh scripts/pins/evidence.py
