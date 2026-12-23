@@ -76,6 +76,9 @@ typedef struct _tag_menuframework
 	/* 1: the 3D view behind this page is drawn undimmed (TASK194's ray-tracing screen) */
 	int keepview;
 
+	/* a server's line brought this page up, or the one it was opened from, and no frame has shown it since (M_PushMenu) */
+	qboolean unseen;
+
 	/* places the menu, and its items that move with the menu scale, for viddef and the menu scale as
 	   they are now, and changes nothing else. NULL: Menu_Center, and x a part of the window's width */
 	void (*layout)(struct _tag_menuframework *m);

@@ -231,6 +231,17 @@ M_ShowMessage(const char *text)
 	Menu_StartPopup(&m_popup, text, 0);	/* until a key closes it */
 }
 
+/*
+ * True while a server's line runs, or one of the player's that a server had
+ * run: what it does to the menus is not the player's doing, whose keys are
+ * meant for what they saw before (menuframework_s.unseen, FIX523).
+ */
+static qboolean
+M_InServersLine(void)
+{
+	return Cbuf_ExecutingServerText() || Cbuf_ExecutingLineForServer();
+}
+
 static void
 M_PopMenu(qboolean silent)
 {
@@ -252,6 +263,11 @@ M_PopMenu(qboolean silent)
 	}
 
 	m_menudepth--;
+
+	if (m_menudepth && M_InServersLine())
+	{
+		m_layers[m_menudepth - 1]->unseen = true;
+	}
 
 	if (silent)
 	{
@@ -354,6 +370,8 @@ M_PushMenu(menuframework_s* menu)
 		return;
 	}
 
+	/* the key that opens a page from one that the player has not seen was not meant for that */
+	menu->unseen = M_InServersLine() || (m_menudepth && m_layers[m_menudepth - 1]->unseen);
 	m_layers[m_menudepth] = menu;
 	m_menudepth++;
 	m_pagenumber++;
@@ -5127,6 +5145,9 @@ M_Menu_LoadGame_f(void)
 	s_loadgame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_loadgame_menu);
+
+	/* the last frame showed the games of another directory: no key before the next */
+	s_loadgame_menu.unseen |= strcmp(m_loadsave_shown, FS_Gamedir()) != 0;
 }
 
 /*
@@ -5281,9 +5302,10 @@ SaveGame_MenuKey(menuframework_s *m, int key)
  * Both are drawn and get their keys here. The game directory can change with
  * the menu open, by a server's text or message, a function key or a new
  * level, and a slot holds another game then (FIX517). So a key acts only in
- * the directory whose games a frame showed last, also if a server's text has
- * opened the menu anew since, and a line that it queues does not run in
- * another one.
+ * the directory whose games a frame showed last, and a line that it queues
+ * does not run in another one. A menu that a server's line brought up, or that
+ * opened in another directory than that one, takes no key but Esc until a
+ * frame has shown it (FIX523).
  */
 
 static void
@@ -5327,7 +5349,7 @@ LoadSave_MenuKey(menuframework_s *m, int key)
 		return page(m, key);
 	}
 
-	if (strcmp(m_loadsave_shown, FS_Gamedir()))
+	if (m->unseen || strcmp(m_loadsave_shown, FS_Gamedir()))
 	{
 		return NULL;
 	}
@@ -5360,6 +5382,7 @@ M_Menu_SaveGame_f(void)
 	s_savegame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_savegame_menu);
+	s_savegame_menu.unseen |= strcmp(m_loadsave_shown, FS_Gamedir()) != 0;	/* as above */
 }
 
 /*
@@ -8179,6 +8202,7 @@ M_Draw(void)
 	{
 		Menu_FollowWindow(menu);
 		menu->draw(menu);
+		menu->unseen = false;
 	}
 
 	/* delay playing the enter sound until after the

@@ -194,6 +194,7 @@ const char *FS_Gamedir(void) { return gamedir; }
 cvar_t *cl_run = &cvar, *crosshair = &cvar, *freelook = &cvar, *lookstrafe = &cvar, *m_pitch = &cvar;
 static qboolean as_server;
 qboolean Cbuf_ExecutingServerText(void) { return as_server; }
+qboolean Cbuf_ExecutingLineForServer(void) { return false; }
 /* cmdparser.c's, which tests/unit/test_menu_saved.c has: what the player does is in no line, and the line goes on after it */
 cbufline_t Cbuf_BeginKey(void) { const cbufline_t line = { as_server, 0 }; as_server = false; return line; }
 void Cbuf_EndKey(cbufline_t line) { as_server = line.source; }
