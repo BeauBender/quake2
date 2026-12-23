@@ -177,13 +177,18 @@ static int cmd_line_depth;
  * How much text the lines of one run of the buffer may start, in bytes
  * (FIX507): a run is a Cbuf_Execute that is not called within another. Text
  * that starts itself again reaches it, whatever the way, and a config that
- * ends by itself does not: it is 32 times the whole buffer. A short text
+ * ends by itself hardly ever does: it is 32 times the whole buffer. A short text
  * counts as CBUF_START_LEAST, so one run starts 4096 texts at most, and a
  * short file as CBUF_START_FILE: it is looked for and read. A change of the
  * game directory counts as CBUF_START_GAME: it reads a lot, and the config
  * files run in a call of their own, on the stack. A server's counts as
  * CBUF_START_SERVERGAME. What a server wrote or made run has a count of its
  * own, so a server cannot use up the player's.
+ *
+ * That is a bound of text. A loop behind a slow command would take minutes to
+ * reach it, so there is one of time too: when a count has CBUF_START_TIMED
+ * texts, it may start more for CBUF_START_USEC. The first ones have no such
+ * bound, as few texts are no loop, however slow they are.
  * The numbers are explained in docs/runbook/FIX507.md.
  */
 #define CBUF_START_LIMIT 0x100000
@@ -191,13 +196,21 @@ static int cmd_line_depth;
 #define CBUF_START_FILE 1024
 #define CBUF_START_GAME 0x10000
 #define CBUF_START_SERVERGAME 0x40000
+#define CBUF_START_TIMED 16
+#define CBUF_START_USEC 10000000
 
 /* so many Cbuf_Execute calls run within one another; what is queued in the
    last one waits for the one before it */
 #define CBUF_MAX_NESTED 32
 
 static int cbuf_started[2]; /* the player's and a server's bytes in this run */
+static int cbuf_texts[2];   /* their texts, up to CBUF_START_TIMED */
+static long long cbuf_timed[2]; /* when the last of those was started */
 static int cbuf_nested;     /* how many Cbuf_Execute calls are running */
+
+#ifdef YQ2_UNIT_TESTS
+long long cbuf_test_usec; /* added to the clock, so that no test has to wait */
+#endif
 
 /* Set by Cmd_MacroExpandString when the line it expands takes a value
    a server line wrote: the line is then the server's (FIX158), of the
@@ -267,6 +280,26 @@ Cbuf_RunEnds(void)
 	return cbuf_started[0] > CBUF_START_LIMIT;
 }
 
+/* Whether a count has started text for too long. A clock that goes back
+   only gives it more time: the bound of text holds without one. */
+static qboolean
+Cbuf_TooSlow(qboolean server)
+{
+	long long now = Sys_Microseconds();
+
+#ifdef YQ2_UNIT_TESTS
+	now += cbuf_test_usec;
+#endif
+
+	if (cbuf_texts[server] < CBUF_START_TIMED)
+	{
+		cbuf_texts[server]++;
+		cbuf_timed[server] = now;
+	}
+
+	return now - cbuf_timed[server] > CBUF_START_USEC;
+}
+
 /*
  * Whether the line that runs may start text of len bytes, which gets the
  * mark cbuf_source. Everything that lets text run text asks this, and it is
@@ -299,6 +332,11 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
 
 	*started += Q_max((int)len, CBUF_START_LEAST);
 
+	if (Cbuf_TooSlow(server))
+	{
+		*started = CBUF_START_LIMIT + 1;
+	}
+
 	if (*started <= CBUF_START_LIMIT)
 	{
 		return true;
@@ -322,8 +360,9 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
 
 /*
  * The same for a line that changes the game directory to dir. It is asked
- * before the change, so that the config files of the directory that is in
- * force have run.
+ * before the change, so the directory that is in force stays. Its config files
+ * have run up to the line that names dir: what still waits of them is dropped
+ * with the player's other text.
  */
 qboolean
 Cbuf_MayChangeGame(const char *dir)
@@ -822,6 +861,7 @@ Cbuf_Execute(void)
 	char line[1024];
 	int quotes;
 	byte saved, linesrc;
+	qboolean server;
 
 	if (cbuf_nested && (Cbuf_RunEnds() || cbuf_nested >= CBUF_MAX_NESTED))
 	{
@@ -843,6 +883,7 @@ Cbuf_Execute(void)
 	{
 		/* a new run: what waits was started by none of its lines */
 		cbuf_started[0] = cbuf_started[1] = 0;
+		cbuf_texts[0] = cbuf_texts[1] = 0;
 
 		for (i = 0; i < cmd_text.cursize; i++)
 		{
@@ -937,8 +978,23 @@ Cbuf_Execute(void)
 		   config files the server's there. */
 		saved = cbuf_source;
 		cbuf_source = linesrc & ~(CBUF_CONFIG | CBUF_STARTED);
+		server = (Cbuf_LineOwner() >= CBUF_GAME);
+
+		/* the time that a server's line takes is none of the player's
+		   (FIX507): not for the player's files that it has run again,
+		   and not for what comes behind it */
+		if (server)
+		{
+			cbuf_texts[0] = 0;
+		}
+
 		Cmd_ExecuteString(line);
 		cbuf_source = saved;
+
+		if (server)
+		{
+			cbuf_texts[0] = 0;
+		}
 
 		if (cmd_wait > 0 || Cbuf_RunEnds())
 		{

@@ -29,6 +29,7 @@ extern sizebuf_t cmd_text;             /* src/common/cmdparser.c */
 extern int cmd_wait;                   /* src/common/cmdparser.c */
 extern qboolean no_paks;               /* test_config_kept.c */
 extern char userGivenGame[MAX_QPATH];  /* src/common/frame.c */
+extern long long cbuf_test_usec;       /* src/common/cmdparser.c */
 
 #define STOPPED "Stopped at \""
 #define NO_ROOM "No room in the command buffer, not run: "
@@ -39,6 +40,8 @@ extern char userGivenGame[MAX_QPATH];  /* src/common/frame.c */
 #define GAMES 15
 #define SERVER_GAMES 4
 #define SERVER_GAME_STARTS (STARTS / SERVER_GAMES) /* one is as many texts */
+#define TIMED 16         /* so many texts have all the time they need */
+#define SLOW_ROUNDS (TIMED + 3) /* of three seconds each: ten are the limit */
 
 #define MARKS 8
 
@@ -144,6 +147,19 @@ T_Key_f(void)
 	Cbuf_EndKey(line);
 }
 
+/* t_slow <ms>: a command that takes so long. No test waits for it. */
+static void
+T_Slow_f(void)
+{
+	cbuf_test_usec += strtol(Cmd_Argv(1), NULL, 10) * 1000LL;
+}
+
+static void
+T_Real_f(void)
+{
+	usleep(1000);
+}
+
 static void
 T_Drop_f(void)
 {
@@ -175,6 +191,7 @@ rw_setup(int cap)
 	Cmd_AddCommand("t_insert", T_Insert_f);
 	Cmd_AddCommand("t_key", T_Key_f);
 	Cmd_AddCommand("t_drop", T_Drop_f);
+	Cmd_AddCommand("t_slow", T_Slow_f);
 	stack_top = __builtin_frame_address(0);
 	round_cap = cap;
 	rw_forget();
@@ -297,7 +314,8 @@ typedef struct
 {
 	int way[2];         /* the first runs the second, and that the first */
 	qboolean twice;     /* and each of them the other one twice */
-	const char *wait;   /* stands before the call of the other one */
+	const char *wait;   /* stands before the call of the other one: a wait,
+	                       or a slow command */
 	int owner;          /* whose the text is that starts it: a TEXT_* */
 } loop_t;
 
@@ -391,7 +409,7 @@ rw_loop_child(void *arg)
 	const loop_t *l = arg;
 	int frames;
 
-	rw_setup(rw_changes_game(l) ? 100 : STARTS);
+	rw_setup((rw_changes_game(l) || l->wait[0]) ? 100 : STARTS);
 	rw_define_loop(l);
 	rw_forget();
 	rw_start(l);
@@ -415,6 +433,8 @@ rw_loop_child(void *arg)
 		T_CHECK(theirs <= 1 && own <= 1 && theirs + own >= 1);
 		T_CHECK(l->owner != TEXT_PLAYER || !theirs);
 		T_CHECK(rounds > 1);
+		/* each of the two counts ends its own part of a slow loop */
+		T_CHECK(!l->wait[0] || rounds <= (theirs + own) * (SLOW_ROUNDS + 1));
 	}
 
 	T_EQ_INT(marks[1], 1);
@@ -422,12 +442,12 @@ rw_loop_child(void *arg)
 }
 
 static void
-rw_every_loop(int owner)
+rw_every_loop(int owner, const char *slow)
 {
-	loop_t l = {{0}, false, "", owner};
+	loop_t l = {{0}, false, slow, owner};
 	int twice;
 
-	for (twice = 0; twice < 2; twice++)
+	for (twice = 0; twice < (slow[0] ? 1 : 2); twice++)
 	{
 		l.twice = twice;
 
@@ -443,9 +463,14 @@ rw_every_loop(int owner)
 }
 
 /* Each way with itself and with each other one, both ways round */
-TEST(runaway_of_the_player_ends) { rw_every_loop(TEXT_PLAYER); }
-TEST(runaway_of_a_server_ends) { rw_every_loop(TEXT_SERVER); }
-TEST(runaway_of_the_game_that_runs_here_ends) { rw_every_loop(TEXT_GAME); }
+TEST(runaway_of_the_player_ends) { rw_every_loop(TEXT_PLAYER, ""); }
+TEST(runaway_of_a_server_ends) { rw_every_loop(TEXT_SERVER, ""); }
+TEST(runaway_of_the_game_that_runs_here_ends) { rw_every_loop(TEXT_GAME, ""); }
+
+/* The same behind a slow command: it ends after seconds, not after 4096 of
+   those commands. */
+TEST(runaway_of_slow_text_of_the_player_ends) { rw_every_loop(TEXT_PLAYER, "t_slow 3000;"); }
+TEST(runaway_of_slow_text_of_a_server_ends) { rw_every_loop(TEXT_SERVER, "t_slow 3000;"); }
 
 /* A command that queues its own name, behind what waits or in front of it */
 static void
@@ -881,6 +906,164 @@ RW_CHILD(runaway_not_a_file_without_room)
 	T_EQ_INT(marks[5], 1);
 	T_EQ_INT(rw_said(NO_ROOM "t_huge.cfg"), 1);
 	T_EQ_INT(rw_said(STOPPED), 0);
+}
+
+/* A slow computer cuts no config short that ends by itself: up to 16 texts
+   may take as long as they need, and any number of them ten seconds. */
+RW_CHILD(runaway_not_a_slow_config)
+{
+	int server, i;
+
+	rw_setup(1 << 30);
+	rw_file("baseq2/t_minute.cfg", "t_round\nt_slow 60000\n");
+
+	for (i = 1; i <= GAMES; i++)
+	{
+		rw_file(TXT("t_s%d/autoexec.cfg", i), TXT("t_round\nt_slow 600\n%s t_s%d\n",
+			(i < GAMES) ? "game" : "echo", i + 1));
+	}
+
+	for (server = 0; server < 2; server++)
+	{
+		rw_run("alias t_m \"t_round;t_slow 60000\"\nalias t \"t_round;t_slow 2\"\n", server);
+
+		/* 16 of a minute each, and what stands behind the last one */
+		rw_forget();
+		rw_add("t_m\nexec t_minute.cfg\nt_m\nt_m\nt_m\nt_m\nt_m\nt_m\n"
+			"t_m\nt_m\nt_m\nt_m\nt_m\nt_m\nt_m\nt_m\nt_mark 1\n", server);
+		rw_to_end(1);
+		T_EQ_INT(rounds, TIMED);
+		T_EQ_INT(marks[1], 1);
+		T_EQ_INT(rw_said(STOPPED), 0);
+
+		/* 4000 in eight seconds */
+		rw_forget();
+
+		for (i = 0; i < 4000; i++)
+		{
+			rw_add("t\n", server);
+		}
+
+		rw_to_end(1);
+		T_EQ_INT(rounds, 4000);
+		T_EQ_INT(rw_said(STOPPED), 0);
+	}
+
+	/* as many directories as there can be, in nine seconds */
+	rw_forget();
+	rw_run("game t_s1\n", false);
+	T_EQ_INT(rounds, GAMES);
+	T_EQ_INT(rw_said(STOPPED), 0);
+}
+
+/* The bound of time, and the clock: the real one counts, one that goes back
+   stops nothing, and the loop behind it still ends. */
+RW_CHILD(runaway_limit_of_time)
+{
+	static const int slow[] = {9000, 11000};
+	char text[256] = "";
+	int more, server, i;
+
+	rw_setup(1 << 30);
+
+	for (i = 0; i < TIMED; i++)
+	{
+		Q_strlcat(text, "t\n", sizeof(text));
+	}
+
+	for (server = 0; server < 2; server++)
+	{
+		rw_run("alias t t_round\nalias t_back \"t_round;t_slow -1000\"\n"
+			"alias t_loop \"t_round;t_slow -1000;t_loop\"\n", server);
+
+		for (more = 0; more < 2; more++)
+		{
+			rw_forget();
+			rw_add(text, server);
+			rw_add(TXT("t_slow %d\nt\n", slow[more]), server);
+			rw_to_end(1);
+			T_EQ_INT(rounds, TIMED + !more);
+			T_EQ_INT(rw_said(STOPPED), more);
+		}
+
+		rw_forget();
+		rw_add(text, server);
+
+		for (i = 0; i < 1000; i++)
+		{
+			rw_add("t_back\n", server);
+		}
+
+		rw_to_end(1);
+		T_EQ_INT(rounds, TIMED + 1000);
+		T_EQ_INT(rw_said(STOPPED), 0);
+		rw_forget();
+		rw_run("t_loop\n", server);
+		T_EQ_INT(rounds, STARTS);
+		T_EQ_INT(rw_said(STOPPED), 1);
+	}
+
+	/* the last 50 ms of the ten seconds pass by themselves */
+	Cmd_AddCommand("t_real", T_Real_f);
+	rw_run("alias t_loop \"t_round;t_real;t_loop\"\n", false);
+	rw_forget();
+	Cbuf_AddText(text);
+	Cbuf_AddText("t_slow 9950\nt_loop\n");
+	rw_to_end(1);
+	T_CHECK(rounds > TIMED && rounds <= TIMED + 51);
+	T_EQ_INT(rw_said(STOPPED), 1);
+}
+
+/* The player's text does not pay for the time of a server's: not of its loop,
+   not of a slow line, nor of the player's files that it had run again. */
+RW_CHILD(runaway_time_of_a_server_is_not_the_players)
+{
+	char text[256] = "";
+	int i;
+
+	rw_setup(1 << 30);
+	rw_run("alias t t_round\nalias t_own \"t_theirs;t_slow 3000;t_own\"\n", false);
+	rw_run("alias t_srv \"t_slow 3000;t_srv\"\nalias t_theirs t_round\n", true);
+
+	for (i = 0; i < TIMED + 4; i++)
+	{
+		Q_strlcat(text, "t\n", sizeof(text));
+	}
+
+	rw_forget();
+	Cbuf_AddText(text);
+	Cbuf_AddServerText("t_srv\n");
+	Cbuf_AddText("t\nt_mark 1\n");
+	Cbuf_AddServerText("t_slow 60000\n");
+	Cbuf_AddText("t\nt_mark 5\n");
+	rw_to_end(1);
+	T_EQ_INT(rounds, TIMED + 4 + 2);
+	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(marks[5], 1);
+	T_EQ_INT(rw_said(STOPPED), 1);
+	T_EQ_INT(rw_said("a server's"), 1);
+
+	/* nine seconds of the player's, of the files, and again of the player's */
+	rw_file("t_rwslow/autoexec.cfg", TXT("%st_slow 9000\nt\nt_mark 6\n", text));
+	rw_forget();
+	Cbuf_AddText(text);
+	Cbuf_AddText("t_slow 9000\n");
+	Cbuf_AddServerText("game t_rwslow\n");
+	Cbuf_AddText("t_slow 9000\nt\nt_mark 1\n");
+	rw_to_end(1);
+	T_EQ_STR(Cvar_VariableString("game"), "t_rwslow");
+	T_EQ_INT(marks[6], 1);
+	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(rounds, 2 * (TIMED + 4 + 1));
+	T_EQ_INT(rw_said(STOPPED), 0);
+
+	/* and yet the player's loop that names a server's alias in each round
+	   ends: first the alias is refused, then the loop */
+	rw_forget();
+	rw_run("t_own\n", false);
+	T_CHECK(rounds > TIMED && rounds <= SLOW_ROUNDS + 1);
+	T_EQ_INT(rw_said(STOPPED), 2);
+	T_EQ_INT(rw_said("a server's"), 1);
 }
 
 /* ------------------------------------------------------------------ */
