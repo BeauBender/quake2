@@ -76,9 +76,12 @@
 #     them after a line changed joy_sensitivity;
 # 14. FIX505: IN_Update leaves a button press of the touch pad, by its joystick's
 #     id and of no other controller, in a menu alone, when Touch_PressedOn says
-#     that the finger went down on another page than M_PageNumber() gives now;
-#     the release goes on. An axis of the touch pad is at rest in a menu, for
-#     it has none there, and every other controller's is as it came.
+#     that the finger went down on another page than M_PageNumber() gives now:
+#     M_UnseenPress gets its key, which lets Back through under the loading
+#     picture, and the press goes no further; the release goes on. It is asked
+#     right after the Start button. An axis of the touch pad is at rest in a
+#     menu, for it has none there, and every other controller's is as it came,
+#     read once, right before the triggers.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -381,11 +384,11 @@ check() { # file: prints a line per broken rule, returns 1 if any
 
 	# 14. FIX505: the touch pad's press is for what the menu showed when the finger went down
 	b=$(body "$f" IN_Update)
-	if ! has "$b" "if ?\( ?$id ?\. ?type ?== ?SDL_EVENT_GAMEPAD_BUTTON_DOWN ?&& ?$id ?\. ?gbutton ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?&& ?! ?Touch_PressedOn ?\( ?&touch ?, ?$id ?, ?M_PageNumber ?\( ?\) ?\) ?\) ?\{ ?break ?; ?\} ?IN_KeyEvent ?\("; then
-		echo "check-input-sites: IN_Update does not leave a press of the touch pad that began on another page of the menu, and that alone"
+	if ! has "$b" "BUTTON_DOWN ?\) ?; ?break ?; ?\} ?if ?\( ?$id ?\. ?type ?== ?SDL_EVENT_GAMEPAD_BUTTON_DOWN ?&& ?$id ?\. ?gbutton ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?&& ?! ?Touch_PressedOn ?\( ?&touch ?, ?$id ?, ?M_PageNumber ?\( ?\) ?\) ?\) ?\{ ?M_UnseenPress ?\( ?K_JOY_FIRST_BTN ?\+ ?$id ?\) ?; ?break ?; ?\} ?IN_KeyEvent ?\("; then
+		echo "check-input-sites: IN_Update does not leave a press of the touch pad that began on another page of the menu, and that alone, right after the Start button and to M_UnseenPress"
 		bad=1
 	fi
-	if ! has "$b" "const qboolean gone ?= ?$id ?\. ?gaxis ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?; ?int axis_value ?= ?gone ?\? ?0 ?: ?$id ?\. ?gaxis ?\. ?value ?;"; then
+	if ! has "$b" "const qboolean gone ?= ?$id ?\. ?gaxis ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?; ?int axis_value ?= ?gone ?\? ?0 ?: ?$id ?\. ?gaxis ?\. ?value ?; ?switch ?\("; then
 		echo "check-input-sites: IN_Update does not take an axis of the touch pad, and of it alone, as at rest in a menu"
 		bad=1
 	fi
@@ -497,9 +500,16 @@ mutant pad-press-of-another-controller '/^IN_Update(/,/^}/s/event.gbutton.which 
 mutant pad-press-in-the-game '/^IN_Update(/,/^}/s/cls.key_dest == key_menu && !Touch_PressedOn/!Touch_PressedOn/'
 mutant pad-press-with-its-release '/^IN_Update(/,/^}/s/if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/if (event.gbutton.which/'
 mutant pad-press-of-the-old-page '/^IN_Update(/,/^}/s/Touch_PressedOn(&touch, btn, M_PageNumber())/Touch_PressedOn(\&touch, btn, touch.page)/'
-mutant pad-press-goes-on '/^IN_Update(/,/^}/{/!Touch_PressedOn(/{n;n;s/break;/;/;};}'
+mutant pad-press-goes-on '/^IN_Update(/,/^}/{/!Touch_PressedOn(/{n;n;n;s/break;/;/;};}'
+mutant pad-press-back-not-told '/^IN_Update(/,/^}/s/M_UnseenPress(K_JOY_FIRST_BTN + btn);/;/'
+mutant pad-press-told-as-the-button '/^IN_Update(/,/^}/s/M_UnseenPress(K_JOY_FIRST_BTN + btn);/M_UnseenPress(btn);/'
+mutant pad-press-never-asked '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1if (false) &/'
+mutant pad-press-sent-before '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1if (touch_in_use) { IN_KeyEvent(K_JOY_FIRST_BTN + btn, event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, true); break; } &/'
+mutant pad-press-page-written-before '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1touch.pressed_on[btn] = M_PageNumber(); &/'
+mutant pad-press-of-a-local-id '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1const SDL_JoystickID touch_joy_id = 0; &/'
 mutant pad-stick-in-a-menu '/^IN_Update(/,/^}/s/gone ? 0 : event.gaxis.value/event.gaxis.value/'
 mutant pad-stick-of-any-controller '/^IN_Update(/,/^}/s/event.gaxis.which == touch_joy_id && cls/cls/'
+mutant pad-stick-read-again '/^IN_Update(/,/^}/s/^\(.*gone ? 0 : event.gaxis.value;\)$/\1 axis_value = event.gaxis.value;/'
 mutant pad-stick-in-the-game '/^IN_Update(/,/^}/s/event.gaxis.which == touch_joy_id && cls.key_dest == key_menu/event.gaxis.which == touch_joy_id/'
 # the fallback before FIX399, whole, then each half of it alone
 safe_old='s/if (!rm_safe_window(win, &r))/if (!rm_safe_window(win, \&r) || r.w <= 0 || r.h <= 0)/;s/SDL_zero(r);/r.x = r.y = 0; r.w = *w; r.h = *h;/'
