@@ -1136,93 +1136,55 @@ ifeq ($(MACOS_APP_MODE),1)
 REFMETAL_MATH_FLAGS += $(MACOS_MIN_FLAGS)
 endif
 
-$(BINDIR)/ref_metal.metallib : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
+# The shader files, in the order in which the library links them. The compiler
+# writes which headers each one reaches (REFMETAL_DEPS), so none is listed.
+REFMETAL_AIRS_ := \
+	src/client/refresh/metal/rm_shaders.air \
+	src/client/refresh/metal/rm_rt.air \
+	src/client/refresh/metal/rm_gbuf.air \
+	src/client/refresh/metal/rm_rtshadow.air \
+	src/client/refresh/metal/rm_rtshadow_temporal.air \
+	src/client/refresh/metal/rm_rtshadow_lo.air \
+	src/client/refresh/metal/rm_rtshadow_rs.air \
+	src/client/refresh/metal/rm_rtao_rs.air \
+	src/client/refresh/metal/rm_rtao.air \
+	src/client/refresh/metal/rm_rtsun.air \
+	src/client/refresh/metal/rm_rtsun_lo.air \
+	src/client/refresh/metal/rm_rtsun_rs.air \
+	src/client/refresh/metal/rm_rtdenoise.air \
+	src/client/refresh/metal/rm_rtwdenoise.air \
+	src/client/refresh/metal/rm_rtwater.air \
+	src/client/refresh/metal/rm_rtwater_lo.air \
+	src/client/refresh/metal/rm_rtwater_rs.air \
+	src/client/refresh/metal/rm_rtdir.air \
+	src/client/refresh/metal/rm_rtptemporal.air \
+	src/client/refresh/metal/rm_rtpdenoise.air \
+	src/client/refresh/metal/rm_rtmodel.air \
+	src/client/refresh/metal/rm_rtmtemporal.air
+REFMETAL_AIRS := $(patsubst %,$(BUILDDIR)/ref_metal/%,$(REFMETAL_AIRS_))
+
+$(REFMETAL_AIRS) : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
 
 $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode:
 	${Q}mkdir -p $(@D)
 	${Q}rm -f $(BUILDDIR)/ref_metal.math-*.mode
 	${Q}touch $@
 
-$(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
-		src/client/refresh/metal/rm_rt.metal \
-		src/client/refresh/metal/rm_gbuf.metal \
-		src/client/refresh/metal/rm_rtshadow.metal \
-		src/client/refresh/metal/rm_rtshadow_temporal.metal \
-		src/client/refresh/metal/rm_rtshadow_lo.metal \
-		src/client/refresh/metal/rm_rtshadow_rs.metal \
-		src/client/refresh/metal/rm_rtshadow_rs_count.h \
-		src/client/refresh/metal/rm_rtao.metal \
-		src/client/refresh/metal/rm_rtao_rs.metal \
-		src/client/refresh/metal/rm_rtsun.metal \
-		src/client/refresh/metal/rm_rtsun_lo.metal \
-		src/client/refresh/metal/rm_rtsun_rs.metal \
-		src/client/refresh/metal/rm_rtdenoise.metal \
-		src/client/refresh/metal/rm_rtwdenoise.metal \
-		src/client/refresh/metal/rm_rtwater.metal \
-		src/client/refresh/metal/rm_rtwater_lo.metal \
-		src/client/refresh/metal/rm_rtwater_rs.metal \
-		src/client/refresh/metal/rm_rtdir.metal \
-		src/client/refresh/metal/rm_rtptemporal.metal \
-		src/client/refresh/metal/rm_rtpdenoise.metal \
-		src/client/refresh/metal/rm_rtmodel.metal \
-		src/client/refresh/metal/rm_rtmtemporal.metal \
-		src/client/refresh/metal/common/mtl_shader_math.h \
-		src/client/refresh/metal/common/mtl_gbuf_math.h \
-		src/client/refresh/metal/common/mtl_rts_math.h \
-		src/client/refresh/metal/common/mtl_rtao_math.h \
-		src/client/refresh/metal/common/mtl_rtt_math.h \
-		src/client/refresh/metal/common/mtl_rtd_math.h \
-		src/client/refresh/metal/common/mtl_rtp_math.h \
-		src/client/refresh/metal/common/mtl_rtpd_math.h \
-		src/client/refresh/metal/common/mtl_rtsun_math.h \
-		src/client/refresh/metal/common/mtl_rtup_math.h \
-		src/client/refresh/metal/common/mtl_rtw_math.h \
-		src/client/refresh/metal/common/mtl_rtdir_math.h \
-		src/client/refresh/metal/common/mtl_rtsky_math.h \
-		src/client/refresh/metal/common/mtl_rtm_math.h \
-		src/client/refresh/metal/common/mtl_rtmt_math.h \
-		src/client/refresh/metal/common/mtl_retro_math.h \
-		src/client/refresh/metal/common/mtl_hdr_math.h \
-		src/client/refresh/metal/common/mtl_iq_math.h \
-		src/client/refresh/metal/common/rm_rts_stages.h \
-		src/client/refresh/metal/common/rm_rtao_stages.h
+$(BINDIR)/ref_metal.metallib : $(REFMETAL_AIRS)
+	@echo "===> METALLIB $@"
+	${Q}mkdir -p $(@D)
+	${Q}xcrun -sdk $(METAL_SDK) metallib $(REFMETAL_AIRS) -o $@
+
+# x.air.d, since x.d is that of x.c. The compiler's own module map goes out of
+# it: it lies in the toolchain's mount point, and without that path every
+# shader would be out of date.
+$(BUILDDIR)/ref_metal/%.air: %.metal
 	@echo "===> METAL $<"
 	${Q}command -v xcrun >/dev/null 2>&1 || { echo "ref_metal needs xcrun and the Xcode Metal toolchain" >&2; exit 1; }
 	${Q}xcrun -f metal >/dev/null 2>&1 || { echo "ref_metal needs the Metal compiler (xcrun metal); install the Xcode Metal toolchain" >&2; exit 1; }
-	${Q}mkdir -p $(BUILDDIR)/ref_metal $(@D)
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c $< -o $(BUILDDIR)/ref_metal/rm_shaders.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rt.metal -o $(BUILDDIR)/ref_metal/rm_rt.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_gbuf.metal -o $(BUILDDIR)/ref_metal/rm_gbuf.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_temporal.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtao.metal -o $(BUILDDIR)/ref_metal/rm_rtao.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtao_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtao_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun.metal -o $(BUILDDIR)/ref_metal/rm_rtsun.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtwdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater.metal -o $(BUILDDIR)/ref_metal/rm_rtwater.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdir.metal -o $(BUILDDIR)/ref_metal/rm_rtdir.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtptemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtptemporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtpdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtpdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtmodel.metal -o $(BUILDDIR)/ref_metal/rm_rtmodel.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtmtemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtmtemporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metallib $(BUILDDIR)/ref_metal/rm_shaders.air $(BUILDDIR)/ref_metal/rm_rt.air \
-		$(BUILDDIR)/ref_metal/rm_gbuf.air $(BUILDDIR)/ref_metal/rm_rtshadow.air \
-		$(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air \
-		$(BUILDDIR)/ref_metal/rm_rtshadow_rs.air $(BUILDDIR)/ref_metal/rm_rtao_rs.air \
-		$(BUILDDIR)/ref_metal/rm_rtao.air $(BUILDDIR)/ref_metal/rm_rtsun.air $(BUILDDIR)/ref_metal/rm_rtsun_lo.air \
-		$(BUILDDIR)/ref_metal/rm_rtsun_rs.air $(BUILDDIR)/ref_metal/rm_rtdenoise.air \
-		$(BUILDDIR)/ref_metal/rm_rtwdenoise.air $(BUILDDIR)/ref_metal/rm_rtwater.air $(BUILDDIR)/ref_metal/rm_rtwater_lo.air \
-		$(BUILDDIR)/ref_metal/rm_rtwater_rs.air \
-		$(BUILDDIR)/ref_metal/rm_rtdir.air $(BUILDDIR)/ref_metal/rm_rtptemporal.air \
-		$(BUILDDIR)/ref_metal/rm_rtpdenoise.air $(BUILDDIR)/ref_metal/rm_rtmodel.air \
-		$(BUILDDIR)/ref_metal/rm_rtmtemporal.air -o $@
+	${Q}mkdir -p $(@D)
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -MMD -MP -MF $@.d -c $< -o $@
+	${Q}sed '/\.modulemap/d' $@.d > $@.d.tmp && mv $@.d.tmp $@.d
 
 # Header dependencies: CFLAGS carries -MMD (see above), and
 # the Apple clang this target needs writes them for C and Objective-C
@@ -1756,7 +1718,7 @@ GAME_DEPS= $(GAME_OBJS:.o=.d)
 REFGL1_DEPS= $(REFGL1_OBJS:.o=.d)
 REFGL3_DEPS= $(REFGL3_OBJS:.o=.d)
 REFSOFT_DEPS= $(REFSOFT_OBJS:.o=.d)
-REFMETAL_DEPS= $(REFMETAL_OBJS:.o=.d)
+REFMETAL_DEPS= $(REFMETAL_OBJS:.o=.d) $(REFMETAL_AIRS:=.d)
 SERVER_DEPS= $(SERVER_OBJS:.o=.d)
 
 # Suck header dependencies in.

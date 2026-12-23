@@ -15,7 +15,8 @@ make test
 ```
 
 This builds `build/release/test/yq2test` (or `build/debug/test/` with
-`DEBUG=1`) and runs it. The test binary links the same objects as the
+`DEBUG=1`) and runs it. The test binary links the objects that `TEST_OBJS` in
+the `Makefile` lists: the same objects as the
 dedicated server `q2ded`, built with the same flags (but for `cmdparser.c` and
 `sv_save.c`, which are built as for the client, without `DEDICATED_ONLY`, so that
 a line it does not know goes to the server, FIX456, and `load` asks what the end
@@ -412,7 +413,15 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   are `BENCH_LOCK_CPU` cpu units (default 1, so two `cpu` jobs do not run
   at once; every call on a state names the same count, else 78). A second caller waits in the foreground,
   saying once what it needs and who holds the lock, at most
-  `BENCH_LOCK_WAIT` seconds (default 3600), then exits 75. `lock status`
+  `BENCH_LOCK_WAIT` seconds (default 3600), then exits 75. Within the same
+  bound it waits, saying which, while a process group still runs that an
+  earlier hold recorded before its `lock run` or its lock shell was ended
+  by KILL (FIX425; `lock status` shows that hold as `stale=<token> ...`,
+  and the `lock run` that waits as `lock=held`, with its command not
+  started). The one such group it does not wait for is the group it was
+  itself called from, its own or an ancestor's: the command of a hold that
+  was ended by KILL can still call `lock run`.
+  `lock status`
   shows each holder (its label, pid, needs and since) and each waiter in
   the order they are served. While the bridge to an older tree's mkdir
   lock lasts (FIX324, record 0017), it also shows an older tree's holder
@@ -473,12 +482,16 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   `lock run` exits with the command's own status, except: 75 the wait ran
   out; 125 the supervisor could not empty the command's group (the lock is
   kept while it has a member); 143 a stop by TERM, HUP, Ctrl-C or Ctrl-\
-  (or that signal's own status, when it lands during the start); 137 a
-  stop of a `lock run` that was started with TERM ignored: the grant KILLs
-  the lock shell, which frees the lock (the header of
-  `scripts/lib/grant.c`);
+  (or that signal's own status, when it lands during the start; a signal
+  that was ignored when `lock run` started does nothing); 137 a HUP, a
+  Ctrl-C or a Ctrl-\ to a `lock run` that was started with TERM ignored
+  (a TERM does nothing then): the grant KILLs the lock shell, which frees
+  the lock (the header of `scripts/lib/grant.c`);
   and, from the grant, 69 a nested call that needs more than its holder
-  holds, 70 the grant's state cannot be used, 78 `BENCH_LOCK_CPU` differs
+  holds, 70 the grant's state cannot be used (or `<state>/held` or the hold's
+  directory in it is a link, or the lock state cannot take
+  the record of the command's process group, or the hold lost `<state>/lock`
+  before its command started: it is not started), 78 `BENCH_LOCK_CPU` differs
   from the count the state records, 127 the grant refused to run a command
   whose process group it cannot watch (it says so; 127 is also a command
   that cannot be run).

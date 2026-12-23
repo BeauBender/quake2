@@ -23,7 +23,8 @@
 # among it; and the same for a button of the touch pad (FIX505), also where the
 # pad is another one than the last frame drew, with no item under the middle of
 # the pad, behind a message box that has just ended by its time, or under the
-# loading picture, where Back alone goes on, and selects nothing in any menu.
+# loading picture. Back alone goes on, and selects nothing in any menu; it and OK
+# do what they are named, whatever "joy_confirm" says and with the alternate set of buttons selected (FIX513).
 # And that visionOS's pinch, through sdl3.c's IN_MenuPointer, does nothing on a
 # page no frame has shown (FIX467).
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with
@@ -148,13 +149,24 @@ layouts=$(sed -n 's/.*[.>]layout = \([A-Za-z_0-9]*\);.*/\1/p' src/client/menu/*.
 		/^}/ { on = 0 }
 		{ type = $0 }' src/client/cl_screen.c
 } > "${tmp:?}/menukey_scale.c"
-# FIX467: visionOS's way of a pinch into the menus, sdl3.c's IN_MenuPointer alone, with its platform guard taken for
-# true; the test includes it and stands in for what it asks of SDL
-awk '/^IN_MenuPointer\(/ { print type; on = 1 }
+# FIX467: visionOS's way of a pinch into the menus, sdl3.c's IN_MenuPointer, with its platform guard taken for true; and
+# FIX513: which of a controller's two buttons is Enter, IN_GamepadConfirm_Changed. The test includes them and stands in
+# for what they ask of SDL
+awk '/^IN_(MenuPointer|GamepadConfirm_Changed)\(/ { print type; on = 1 }
 	on { print }
 	/^}/ { on = 0 }
 	{ type = $0 }' src/client/input/sdl3.c |
 	sed 's/^#if .*TARGET_OS_VISION$/#if 1/' > "${tmp:?}/menukey_pointer.inc"
+# FIX513: and what IN_Update does with a quit, the last case of its events
+awk '/^\t\t\tcase SDL_EVENT_QUIT :/ { on = 1; next }
+	on && /^\t\t}/ { exit }
+	on { print }' src/client/input/sdl3.c > "${tmp:?}/menukey_quit.inc"
+# FIX513: and what becomes of a button before a menu gets it, where the alternate set of a controller's buttons is selected
+awk '/^Key_(Event|MarkAllUp)\(/ { print type; on = 1 }
+	on { print }
+	/^}/ { on = 0 }
+	{ type = $0 }' src/client/cl_keyboard.c > "${tmp:?}/menukey_event.inc"
+awk '/^static char \*gamepadbtns\[\] =/, /^};/' src/client/cl_keyboard.c > "${tmp:?}/menukey_names.inc"
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
 	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&

@@ -319,7 +319,7 @@ static cvar_t *in_touch_swap;
 static touch_t touch;
 static SDL_JoystickID touch_joy_id;	// the virtual joystick, 0 when not attached
 static SDL_Joystick *touch_joy;		// our handle on it, to set its axes and buttons
-static qboolean touch_in_use;		// it is the controller in use
+qboolean touch_in_use;			// it is the controller in use
 
 // What was last handed to the virtual joystick
 static int touch_sent_axes[TOUCH_NUM_AXES];
@@ -702,7 +702,10 @@ IN_GamepadLabels_Changed(void)
 
 /*
  * Sets which gamepad button works as "confirm", and which
- * works as "cancel", in menus.
+ * works as "cancel", in menus. The touch pad's are drawn as "OK" and
+ * "Back" (Touch_Drawables) and are that whatever joy_confirm says
+ * (FIX513): it is the one controller that is open while it is in use,
+ * so no other one's button comes then.
  */
 static void
 IN_GamepadConfirm_Changed(void)
@@ -711,9 +714,9 @@ IN_GamepadConfirm_Changed(void)
 	joy_confirm->modified = false;
 	japanese_confirm = false;
 
-	if ( (requested < 0 && controller &&
+	if ( !touch_in_use && ((requested < 0 && controller &&
 		SDL_GetGamepadButtonLabel(controller, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B)
-		|| requested == 1 )
+		|| requested == 1) )
 	{
 		japanese_confirm = true;
 	}
@@ -1749,8 +1752,9 @@ IN_Update(void)
 					break;
 				}
 
-				/* the touch pad's button is for what the menu showed when the finger went down (FIX505); under the
-				   loading picture Back leaves the menu all the same */
+				/* the touch pad's button is for what the menu showed when the finger went down (FIX505); Back goes back
+				   all the same, but for one that would end a run of the upscaler, unless the loading picture is over
+				   the menu (FIX513) */
 				if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which == touch_joy_id &&
 					cls.key_dest == key_menu && !Touch_PressedOn(&touch, btn, M_PageNumber()))
 				{
@@ -1932,10 +1936,16 @@ IN_Update(void)
 				break;
 
 			case SDL_EVENT_QUIT :
-				/* as "quit" does in a game: a page writes on closing what it still holds (TASK368) */
+			{
+				/* as "quit" does in a game: a page writes on closing what it still holds (TASK368), which is the
+				   player's, also where a server's line runs, whose "precache" reads the events too (FIX513) */
+				const cbufline_t line = Cbuf_BeginKey();
+
 				M_ForceMenuOff();
+				Cbuf_EndKey(line);
 				Com_Quit();
 				break;
+			}
 		}
 	}
 
