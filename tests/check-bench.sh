@@ -26,9 +26,10 @@
 #     lock is free, on TERM and on INT to the lock shell's group (Ctrl-C),
 #     a grandchild and a command that catches TERM included, with the
 #     lock's grace floor; a TERM in the supervisor's fork window, before
-#     its pid is stored; a stopped command (a STOP to its group, and stty
-#     on a pty from script when there is one) ended by a TERM to the lock
-#     shell, with the lock freed (TASK221 slice 3: no longer told apart);
+#     its pid is stored; a command that stays stopped (a STOP to its
+#     group, and stty on a pty from script when there is one) said, its
+#     group stopped and the lock freed with 74, with no signal to the lock
+#     shell, and one that is continued at once left to run (FIX239);
 #     a lock shell that writes to a terminal set to tostop starts its
 #     command (t_lock_tostop, FIX314);
 #     work a command leaves running on a normal exit stopped before the
@@ -94,7 +95,7 @@
 #     its one lock hold with the runs, its thermal stop and drift's
 #     pre-warm, the quiet marker's fields, a live one left alone by a nested
 #     call, and its removal on every exit
-#     (0, another status, TERM to a stopped command's lock shell, TERM
+#     (0, another status, a stopped command's 74, TERM
 #     and HUP to the lock shell, an outer hold, a measurement), the new case keys, the
 #     frequency probe's arithmetic and failures on synthetic dumps, and the
 #     host's own snapshot reader printing the stub's keys; and, from the
@@ -126,7 +127,9 @@
 # weighted, the host's reader with a key of its own, a top line read from
 # comm, the probe's own reason lost, BENCH_GATE_POLL or BENCH_QUIET_TTL
 # unchecked, a gate nap not cut, the probe built after the gate, the
-# snapshot's reader not named, a stub reader not printed by drift; and
+# snapshot's reader not named, a stub reader not printed by drift, the
+# supervisor never taking a stop as seen, lock run without --stopped
+# (FIX239); and
 # 28 to this test itself: its fixture gc.sh with its standard error left
 # open, six to the clean-up of what a case leaves running (FIX354), a process
 # of another user that ended not told from one that runs (FIX492), and 20 to
@@ -165,7 +168,7 @@ REAL=$(pwd -P)/scripts/bench
 # scripts/bench, or under scripts/lib as ../lib/<file>. The mutant helper
 # records each file it is given, and the end of the run fails when the
 # recorded set is not this one, so the list cannot drift from the mutants.
-MUTANT_EDITS="../lib/grant.c bench.sh core/common.sh core/freq.c core/host.sh core/lock.sh core/measure.sh core/snap.sh core/stats.sh core/store.sh ../lib/supervise.sh"
+MUTANT_EDITS="../lib/grant.c ../lib/supervise.c bench.sh core/common.sh core/freq.c core/host.sh core/lock.sh core/measure.sh core/snap.sh core/stats.sh core/store.sh ../lib/supervise.sh"
 if [ "${1:-}" = --mutant-inputs ]; then
 	[ "$#" -eq 1 ] || { echo "$me: --mutant-inputs takes no other argument" >&2; exit 2; }
 	{
@@ -1784,11 +1787,12 @@ t_lock_stop() {
 	else
 		echo "$me: SIGINT is ignored where this check runs, so the INT tests are skipped"
 	fi
-	# A command that stops (a STOP to its group here) is no longer told
-	# apart (TASK221 slice 3: 74 is gone with the shell watch): it holds the
-	# lock until a signal stops the lock shell, whose supervisor sends the
-	# group TERM and CONT, so the stop ends it and frees the lock, never a
-	# wait without end once the lock shell is signalled.
+	# A command that stays stopped (a STOP to its group here; at a
+	# terminal, one that touches it from the background, below) is said,
+	# its group is stopped, and the lock is freed with 74, never a wait
+	# without end (FIX239: the supervisor's --stopped). No signal goes to
+	# the lock shell. The supervisor gives the command every signal at its
+	# default, whatever this check inherits.
 	start env BENCH_STOP_GRACE=0 sh "$R/bench.sh" lock run stopped -- sh "${E:?}/gc.sh" "${E:?}/gc.stop" "${E:?}/log" stopped > "${E:?}/stopped.out" 2>&1
 	_h=$BG
 	wait_held 30 stopped || bad "stop: the stopped command's holder never showed"
@@ -1799,12 +1803,19 @@ t_lock_stop() {
 	'' | *[!0-9]*) bad "stop: no process group read for the stopped command's grandchild" ;;
 	*) kill -s STOP -- "-$_c" ;;
 	esac
-	kill -TERM "$_h"
 	_st=0
-	if ended 30 "$_h" "stop: lock run still waits on a stopped command after a TERM"; then collect "$_h" || _st=$?; fi
-	[ "$_st" -eq 143 ] || bad "stop: wanted exit 143 from a stopped command's lock shell on TERM, got $_st"
+	if ended 30 "$_h" "stop: lock run still waits on a stopped command"; then collect "$_h" || _st=$?; fi
+	[ "$_st" -eq 74 ] || bad "stop: wanted exit 74 from a stopped command, got $_st"
+	grep -q '^bench: the command stayed stopped' "${E:?}/stopped.out" || bad "stop: a stopped command was not said"
 	[ "$(B lock status)" = lock=free ] || bad "stop: a stopped command's lock was not released"
 	outlived "$(cat "${E:?}/gc.stop")" "stop: the stopped command's grandchild outlived the lock"
+	# One that is continued at once (0.3 s, within the lock's 2 s) is left
+	# alone: it goes on and exits with its own status. (That one still
+	# running when the 2 s end is left alone is check-supervise's
+	# stopped-continued, on the test clock.)
+	_st=0
+	B lock run cont -- sh -c '(sleep 0.3; kill -CONT $$) & kill -STOP $$; exit 7' > "${E:?}/cont.out" 2>&1 || _st=$?
+	[ "$_st" -eq 7 ] || bad "stop: a command continued at once exited $_st, not its own 7: $(tr '\n' ' ' < "${E:?}/cont.out")"
 	# A command that exits and leaves work running in its group: the work is
 	# stopped before the lock is free. Its line is looked for below.
 	_st=0
@@ -1825,22 +1836,17 @@ t_lock_stop() {
 	start sh -c 'st=0; env BENCH_STATE="$1/state" BENCH_STOP_GRACE=0 sh "$2/bench.sh" lock run left2 -- sh "$4" "$3" "$1/pid" "$1/log" > "$1/out" 2>&1 || st=$?; echo "$st" > "$1/st"; date +%s > "$1/end"' x "${E:?}/l2" "$R" "${E:?}/stubborn.sh" "${E:?}/leave.sh"
 	# At a terminal (a pty from script, when there is one): a command that
 	# touches it from its background process group is stopped by the
-	# terminal and holds the lock (TASK221 slice 3: no longer said, nor
-	# ended with 74) until a TERM to the lock shell, which ends it and frees
-	# the lock.
+	# terminal, said, and stopped with its group, and the lock freed with
+	# 74 (FIX239).
 	if script -q /dev/null true < /dev/null > /dev/null 2>&1; then
 		printf '%s\n' 'st=0; sh "$1/bench.sh" lock run tty -- sh -c "stty -echo < /dev/tty; echo after-stty" > "$2/tty.out" 2>&1 || st=$?; echo "$st" > "$2/tty.st"' > "${E:?}/tty.sh"
 		start env BENCH_STOP_GRACE=0 script -q /dev/null sh "${E:?}/tty.sh" "$R" "${E:?}" < /dev/null > /dev/null 2>&1
 		_h=$BG
-		wait_held 30 tty || bad "stop: the terminal command's holder never showed"
-		_tp=$(B lock status 2> /dev/null | sed -n 's/^lock=held .* pid=\([0-9]*\) child=.*/\1/p') || _tp=
-		case $_tp in
-		'' | *[!0-9]*) bad "stop: no lock shell read for the terminal command" ;;
-		*) kill -TERM "$_tp" ;;
-		esac
-		ended 30 "$_h" "stop: a command that touched the terminal held the lock after a TERM" || true
+		ended 30 "$_h" "stop: a command that touched the terminal held the lock" || true
 		wait_file 30 "${E:?}/tty.st" || bad "stop: the terminal test never ended"
-		[ "$(cat "${E:?}/tty.st" 2> /dev/null)" = 143 ] || bad "stop: a command that touched the terminal: wanted 143 on TERM, got $(cat "${E:?}/tty.st" 2> /dev/null)"
+		[ "$(cat "${E:?}/tty.st" 2> /dev/null)" = 74 ] || bad "stop: a command that touched the terminal: wanted 74, got $(cat "${E:?}/tty.st" 2> /dev/null)"
+		grep -q '^bench: the command stayed stopped' "${E:?}/tty.out" || bad "stop: a command that touched the terminal was not said"
+		if grep -q after-stty "${E:?}/tty.out"; then bad "stop: a command that touched the terminal went on"; fi
 		[ "$(B lock status)" = lock=free ] || bad "stop: a command that touched the terminal left the lock held"
 	else
 		[ "${CHECK_BENCH_TTY_REQUIRE:-0}" != 1 ] || { bad "stop: CHECK_BENCH_TTY_REQUIRE=1 and there is no working script(1) for the terminal test"; return 1; }
@@ -4736,32 +4742,15 @@ t_quiet_marker() {
 	grep -qx session=none "${E:?}/seen" || bad "marker: a session id with a space was kept"
 	[ ! -e "$_q" ] || bad "marker: left after the command exited 3"
 	B lock run zzq -- sh -c '[ ! -e "$1" ]' x "$_q" || bad "marker: written without --quiet"
-	# A stopped command (no longer 74, TASK221 slice 3: it holds the lock
-	# until a signal stops the lock shell): the marker stays while it is
-	# stopped, and a TERM to the lock shell ends it and removes the marker.
-	# Then TERM or HUP to the lock shell of a running one.
+	# A stopped command (74, FIX239): the marker goes with the lock. Then
+	# TERM or HUP to the lock shell of a running one.
 	start env BENCH_STOP_GRACE=0 sh "$R/bench.sh" lock run --quiet zzqstop -- sh -c 'echo $$ > "$1"; kill -STOP $$' x "${E:?}/qstop.pid" > /dev/null 2>&1
 	_h=$BG
 	wait_file 30 "${E:?}/qstop.pid" || bad "marker: the stopped command never started"
 	_sp=$(cat "${E:?}/qstop.pid" 2> /dev/null) || _sp=
-	_n=0
-	while :; do
-		case $(ps -o stat= -p "${_sp:-0}" 2> /dev/null) in
-		T*) break ;;
-		esac
-		[ "$_n" -lt 300 ] || {
-			bad "marker: the command never stopped"
-			break
-		}
-		sleep 0.1
-		_n=$((_n + 1))
-	done
-	[ -s "$_q" ] || bad "marker: not there while the command is stopped"
-	kill -TERM "$_h"
 	_st=0
-	if ended 30 "$_h" "marker: lock run still waits on a stopped command after a TERM"; then collect "$_h" || _st=$?; fi
-	[ "$_st" -eq 143 ] || bad "marker: wanted exit 143 from a stopped command's lock shell on TERM, got $_st"
-	[ ! -e "$_q" ] || bad "marker: left after a TERM to a stopped command's lock shell"
+	if ended 30 "$_h" "marker: lock run still waits on a stopped command"; then collect "$_h" || _st=$?; fi
+	[ "$_st" -eq 74 ] && [ ! -e "$_q" ] || bad "marker: left after a stopped command (status $_st)"
 	[ "$(B lock status)" = lock=free ] || bad "marker: a stopped command's lock was not released"
 	outlived "$_sp" "marker: the stopped command outlived its lock shell"
 	for _sig in TERM HUP; do
@@ -5802,6 +5791,11 @@ mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, 
 # There the lock shell inherits the ignore, and the mutant is made, so a
 # stale pattern still fails, and not run (FIX393, docs/runbook/FIX393.md).
 [ -n "$INT_OK" ] || _mwhy='SIGINT is ignored where this check runs'
+# FIX239: a command that stays stopped frees the lock with 74: the
+# supervisor never looking at a stop, and lock run without --stopped. Under
+# either the stopped command holds the lock, and t_lock_stop's bound fails it.
+mutant sv-ignores-stop ../lib/supervise.c '				sv_restopped = sv_phase == PH_RUN' '				sv_restopped = 0' t_lock_stop || mfail=1
+mutant lock-no-stopped core/lock.sh '	BENCH_BOUNDED_STOPPED=$BENCH_LOCK_STOPPED' '	BENCH_BOUNDED_STOPPED=' t_lock_stop || mfail=1
 mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
 # FIX499: the ignore of the signals gone, in the release and in bench.sh's
 # EXIT trap.
