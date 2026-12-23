@@ -122,7 +122,8 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * CBUF_STARTED is added to what a line queues while it runs (FIX507). It says
  * nothing of whose the text is: it is what is dropped when text that starts
  * itself again is stopped (Cbuf_MayStart). What still waits when the next run
- * of the buffer begins has it no more.
+ * of the buffer begins has it no more. As many lines of a load as waited before
+ * the run have none (Cbuf_AddConfigText, FIX516).
  *
  * So a mark is one owner, CBUF_PLAYER to CBUF_BOTH, in the bits of
  * CBUF_OWNER, and the flags beside it, CBUF_MADE, CBUF_CONFIG_*, CBUF_LOAD
