@@ -214,7 +214,9 @@ no stub for what it does not call: the linker drops unused functions from the te
 binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
 something that is kept uses it. A function that is only looked up by name at run
 time (`dlsym`, a runtime's hook) is dropped too: add it to `TEST_ROOTS` in the
-`Makefile`, with a comment that says who asks for it.
+`Makefile`, with a comment that says who asks for it. When another test includes the
+same product file and the link then fails on names defined twice, `TEST_PRIVATE` in the
+`Makefile` makes the names of one test's object its own.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the

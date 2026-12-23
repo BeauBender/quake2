@@ -2015,11 +2015,15 @@ misc_viper_bomb_use(edict_t *self, edict_t *other /* unused */, edict_t *activat
 	self->touch = misc_viper_bomb_touch;
 	self->activator = activator;
 
-	viper = G_Find(NULL, FOFS(classname), "misc_viper");
-	VectorScale(viper->moveinfo.dir, viper->moveinfo.speed, self->velocity);
-
 	self->timestamp = level.time;
-	VectorCopy(viper->moveinfo.dir, self->moveinfo.dir);
+
+	viper = G_Find(NULL, FOFS(classname), "misc_viper");
+
+	if (viper)
+	{
+		VectorScale(viper->moveinfo.dir, viper->moveinfo.speed, self->velocity);
+		VectorCopy(viper->moveinfo.dir, self->moveinfo.dir);
+	}
 }
 
 void
