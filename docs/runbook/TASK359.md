@@ -50,14 +50,15 @@ width; the previous weapon touches no stick zone and is two rows above fire (lan
 
 The first start does not run again, so a `config.cfg` written before this card has no binding for `DP_UP`, unless the
 player or the first physical controller made one, and the help computer's button prints "DP_UP (258) is unbound, hit F4
-to set." The inventory and the previous weapon work, since those keys were bound before. Three ways to bind it; without
+to set." The inventory and the previous weapon work, since those keys were bound before. Four ways to bind it; without
 a controller none happens by itself:
 
 - by touch: controls menu, "customize gamepad", "customize buttons", "help computer", OK, then the d-pad's up;
 - `bind DP_UP "cmd help"` in the console;
+- controls menu, "presets & defaults", "the controller's defaults", "apply" ([TASK337](TASK337.md)): it writes the whole
+  default table, so a button that the player bound to something else changes too; the page lists each one first;
 - the first physical controller that is connected fills it (`joy_autobind`), if no button was bound to something else.
 
-The "restore defaults" of the binding presets ([TASK337](TASK337.md)) will write it too, but no menu offers it yet.
 Nothing was added to bind it silently: a start cannot tell a key that was never bound from one the player unbound.
 
 ## The inventory by touch
@@ -128,6 +129,6 @@ In that build's frames at scale 1, in both windows, mirrored and not, the button
 puts them, and the open inventory and help computer leave the strip free. The strip's left half can lie over the
 console's notify lines when one is longer than about 30 characters; the menu button already did.
 
-Not shown: a finger on a device or on the simulator, the Metal renderer's frames of the three buttons, and any iPhone
-window in portrait, which no build of this tree reaches ([#795](https://github.com/BeauBender/quake2/issues/795)). The
-app asks for the whole screen (`UIRequiresFullScreen`), so the Split View rows of the tests are made up.
+Not shown: a finger on a device or on the simulator, the Metal renderer's frames of the three buttons, and the three
+in the portrait window of an iPhone, in which the app opens since [FIX207](FIX207.md). The app asks for the whole
+screen (`UIRequiresFullScreen`), so the Split View rows of the tests are made up.
