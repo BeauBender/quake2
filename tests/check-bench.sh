@@ -3759,6 +3759,11 @@ metric=ms n=3 median=11 p90=12 min=10 max=12"
 	B baseline get null-sleep "$cA" > "${E:?}/get" || bad "store: baseline get found nothing"
 	[ "$(sed -n 1p "${E:?}/get")" = "baseline=present case=null-sleep inputs=$IA host=$TOK runs=3" ] || bad "store: get printed: $(sed -n 1p "${E:?}/get")"
 	grep -qx 'metric=ms n=3 median=11 p90=12 min=10 max=12' "${E:?}/get" || bad "store: get gave other statistics"
+	B baseline runs null-sleep "$cA" > "${E:?}/runs" || bad "store: baseline runs found nothing"
+	for _k in 1 2 3; do printf '%s\n' "${_d:?}"/set-1/r-*-"$_k".run; done | cmp -s - "${E:?}/runs" || bad "store: baseline runs printed: $(cat "${E:?}/runs")"
+	_st=0
+	B baseline runs null-sleep "$cC" > "${E:?}/runs" 2>&1 || _st=$?
+	[ "$_st" -eq 1 ] && [ ! -s "${E:?}/runs" ] || bad "store: baseline runs with no baseline: status $_st: $(cat "${E:?}/runs")"
 	B baseline get null-sleep "$cB" > /dev/null || bad "store: the documentation-only commit does not share the baseline"
 	_st=0
 	B baseline get null-sleep "$cC" > "${E:?}/get" || _st=$?

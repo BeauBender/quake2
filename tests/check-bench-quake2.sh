@@ -1537,7 +1537,7 @@ presets_test() { # <bench root>: says the first fault; 1 when there is one
 		printf 'adapter=ps\nruns=3\nmetric=fps\nabs_tol=1\nrel_tol=0\nprewarm=0\ngate_hold=0\n' > "$G/scripts/bench/cases/preset-5k-$_pc.case"
 	done
 	_pw='100 50 80 12.50 6 8 1000'
-	_ps=0; ps_run HEAD || _ps=$?
+	_ps=0; ps_run HEAD a || _ps=$?
 	[ "$_ps" -eq 2 ] && grep -q 'whole screen' "${T:?}/ps.err" || { echo "without --take-screen: status $_ps: $(cat "${T:?}/ps.err")"; return 1; }
 	_ps=0; ps_run --take-screen HEAD a zzq || _ps=$?
 	[ "$_ps" -eq 2 ] || { echo "a case that is not there: status $_ps"; return 1; }
@@ -1888,7 +1888,7 @@ done
 # the presets.sh mutants (TASK354), <sed>@<what>@<the fault the tests must say>: the word not asked for, a case
 # that is not there found after the lock, the set going on past a refusal, a baseline measured again, a hold for each case, and the middle run
 # taken for the median
-for mu in 's/\[ "\${1:-}" = --take-screen \] \&\& //@the word not asked for@without --take-screen: status' \
+for mu in 's/\[ "\${1:-}" != --take-screen \] || //@the word not asked for@without --take-screen: status' \
 	'/^for c; do bench case /d@the names not checked first@a usage error ran something' \
 	's/ >\&2; break; }/ >\&2; }/@the set going on past a refusal@the table up to the refused case' \
 	's/ \&\& continue$/ || :/@a baseline measured again@the rest of the set: status 1' \

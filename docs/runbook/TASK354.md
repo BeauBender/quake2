@@ -1,9 +1,9 @@
 # TASK354: three graphics presets in one menu item
 
 Card: #1423. The code half: the item, its table, its actions and the docs.
-The timing half (the card's first acceptance criterion) and the owner's look
-at a frame of each preset come later, on the M6 with the screen unlocked
-and the Mac quiet; this runbook gets their numbers then.
+The timing half: one command that times the presets, and the figures of its
+first run, on the M6 on 2026-12-23. The owner's look at a frame of each
+preset comes later.
 
 ## What was built
 
@@ -57,9 +57,136 @@ checks the banner and the screen's bottom on both builds.
 - `tests/check-menu-audit.sh`, `tests/check-cvar-docs.sh`,
   `tests/check-include-edges.sh`: ok.
 
+## The command
+
+```sh
+export BENCH_Q2_BASEDIR=/path/to/quake2     # holds baseq2/
+scripts/bench/presets.sh --take-screen HEAD
+```
+
+It runs the nine `scripts/bench/cases/preset-5k-*.case` files, or the ones
+named after the commit, inside one hold of the bench lock and prints one
+table. It needs:
+
+- a bare-metal Mac with ray tracing and MetalFX's temporal scaler, a display
+  that can show 5120x2880, the screen unlocked, and nobody at the keyboard:
+  it takes the whole screen for about an hour (an estimate: the run below
+  took 32 minutes with its ray-traced runs cut at 60 seconds);
+- game data in one folder: the `pak` files, the textures that
+  `upscale_textures` writes and the re-release's MD5 models. A Balanced or
+  Quality case without the last two runs all the same, on the stock ones.
+  Nothing refuses that, so look for "drawn from its MD5" in a run's log
+  (`BENCH_Q2_LOGS` keeps the logs).
+
+It is a script of its own, not a verb of `bench.sh`: what it adds is the
+screen it takes, for how long, which cases, and the columns of a game's
+table, and `bench.sh` may name none of these. The lock, the store and every
+refusal are `bench.sh`'s, asked through its commands (`baseline runs` is new:
+it prints the run files of a baseline).
+
+## What a run must show to count
+
+The rules are in the quake2 adapter, so they hold for every case:
+
+- **Game Mode**, for a case with `game_mode=1` (the preset cases have it): a
+  run whose `pre.game_mode` is not `on` is refused. On 2026-12-23 the engine's
+  own line said full screen while the game was in a window.
+- **A drawable no smaller than the case's size**, for a case with
+  `fullscreen=1`. `SetMode_impl` (`rm_main.c`) prints "Setting mode ...
+  (vid_fullscreen 1)" before it asks for the window, and
+  `GLimp_InitGraphics` (`glimp_sdl3.c`) falls back to a window of 640x480
+  and returns success, with no second mode line.
+- **A demo that ended**: the timedemo line must come before the TERM.
+  `CL_Disconnect` (`cl_network.c`) prints the same line when a TERM ends the
+  engine in the middle of the demo, for the frames played so far, and the
+  adapter took it for the demo's.
+
+## The figures of 2026-12-23
+
+One Apple M6, macOS 27.3.1, 5120x2880 full screen with Game Mode on, engine
+`1cbcc8f48`, `demo1.dm2` (688 frames), three runs of each case, every run
+quiet and without a thermal warning. The values are those of runs 1, 2 and 3.
+
+| Case | fps | Frames of the demo | GPU ms a frame, median | GPU ms, p95 | GPU MHz | CPU MHz (`pacc0`) |
+|---|---|---|---|---|---|---|
+| `stock` | 772.2 / 855.7 / 754.4 | 688 / 688 / 688 | 1.3206 / 1.2575 / 1.3137 | 3.1986 / 4.8695 / 4.348 | 1150 / 1249 / 1216 | 4749 / 4177 / 4211 |
+| `stock-a16` | 780.0 / 827.9 / 757.7 | 688 / 688 / 688 | 1.3847 / 1.2952 / 1.3305 | 3.0378 / 3.4317 / 4.4891 | 1303 / 1294 / 1238 | 4148 / 4199 / 4242 |
+| `performance` | 113.6 / 122.6 / 116.9 | 688 / 688 / 688 | 5.8564 / 6.2071 / 6.7499 | 6.6507 / 6.983 / 7.2923 | 1643 / 1646 / 1635 | 4191 / 4701 / 4741 |
+| `performance-a0` | 124.4 / 124.1 / 124.2 | 688 / 688 / 688 | 6.115 / 6.1957 / 6.1504 | 6.844 / 6.8911 / 6.8206 | 1640 / 1641 / 1644 | 4478 / 4447 / 4505 |
+| `performance-spatial` | 298.4 / 299.1 / 296.0 | 688 / 688 / 688 | 6.4302 / 6.4297 / 6.5037 | 7.8969 / 7.7594 / 8.1871 | 1518 / 1516 / 1504 | 4343 / 4331 / 4331 |
+| `balanced` | 9.4 / 9.4 / 9.4 | 543 / 542 / 552 | 105.983 / 106.131 / 105.957 | 126.375 / 126.242 / 126.052 | 1726 / 1727 / 1727 | 4549 / 4503 / 4519 |
+| `quality-0.67` | 5.9 / 5.8 / 5.9 | 339 / 344 / 339 | 160.909 / 161.08 / 161.006 | 212.516 / 211.366 / 212.044 | 1727 / 1726 / 1726 | 4519 / 4461 / 4480 |
+| `quality-0.75` | 4.9 / 5.0 / 5.0 | 290 / 286 / 286 | 197.307 / 197.114 / 197.152 | 236.171 / 232.219 / 233.387 | 1727 / 1726 / 1727 | 4488 / 4468 / 4462 |
+| `quality-1` | 2.8 / 2.8 / 2.8 | 165 / 165 / 165 | 348.409 / 348.6215 / 348.4115 | 373.682 / 373.966 / 371.832 | 1726 / 1726 / 1726 | 4421 / 4407 / 4415 |
+
+The table is read from the run files, with `S` the store of that run:
+
+```sh
+for c in stock stock-a16 performance performance-a0 performance-spatial balanced quality-0.67 quality-0.75 quality-1; do
+	awk -F= -v c="$c" '{ v[$1] = v[$1] " / " $2 } END {
+		n = split("metric.fps metric.td_frames metric.gpu_frame_ms metric.gpu_frame_ms_p95 freq.gpu.mhz freq.pacc0.mhz", k, " ")
+		printf "| `%s` |", c; for (i = 1; i <= n; i++) printf " %s |", substr(v[k[i]], 4); print "" }' \
+		"${S:?}"/*/*/"preset-5k-$c"/*/set-1/r-*.run
+done
+```
+
+**The four ray-traced cases rest on part of the demo.** Their runs were sent
+TERM after 60 seconds, with 542 to 552 of the 688 frames played for Balanced,
+339 to 344 at 0.67, 286 to 290 at 0.75 and 165 at full size. So the four are
+not figures of the same frames, and the part they lack is not cheaper: in
+Balanced's first run the GPU time was 91 ms a frame over the first hundred
+frames and 121 ms over the fifth. Over the first hundred frames alone, the
+same part for all four, it was 91, 158, 196 and 343 ms (run 1, from the
+`gpu_ms` lines of the logs). The cases now give those runs 600 seconds, which
+is only a bound, since the engine quits when the demo ends, and the adapter
+refuses a run that is cut short. The changed settings give every case a new
+hash, so the next run of the command measures all nine again, and the
+figures above are not its baselines.
+
+What they say, at 5120x2880 on this one M6:
+
+- **The temporal scaler costs more than it saves for the stock look.** The
+  stock look draws a frame in 1.3 ms at full size; the Performance preset,
+  which draws at half size and scales up, takes 8.6 ms, and 3.4 ms with the
+  spatial scaler. The GPU ran below its top clock in the stock cases
+  (1150 to 1303 MHz, of 1735), which can only make the stock look slower than
+  it could be. Compare the frame rates here, not the GPU times: a frame's GPU
+  time runs from the start to the end of its command buffers
+  (`rmb_device.m`), and in the spatial case it is longer (6.4 ms) than the
+  frame itself (3.4 ms), so it overlaps with the frames beside it.
+- **Anisotropy 16 costs nothing that shows.** Without a scaler the runs with
+  and without it overlap. With the temporal scaler the median rate is 117
+  frames a second with it and 124 without, but its three runs spread over 9
+  frames a second, and the GPU times differ by 0.06 ms.
+- **The Ray traced look does not reach a playable rate at any of the scales**:
+  9 frames a second at half size, 6 at 0.67, 5 at 0.75 and 3 at full size.
+  The GPU ran at its top clock, and its time a frame is nearly the whole
+  frame, so the GPU is the limit.
+
+So the card's table of settings is not confirmed for Balanced and Quality,
+and the scaler in Performance does the opposite of its purpose here. This
+change sets no new values. To measure for them, each as a case beside these:
+
+- the look's cost by effect: Ray traced with each effect off in turn, at one
+  scale;
+- lower scales than 0.5;
+- a smaller output size, 2560x1440 pixels (`hidpi=0`), for the stock look,
+  Performance and Balanced;
+- the same on the other machines that the presets are for.
+
+## The bench tests
+
+`tests/check-bench-quake2.sh`: red first on the adapter as it was (a run
+without Game Mode, a timedemo line at the TERM and a fall back to a window
+were each accepted, and `game_mode` was an unknown setting), then green, with
+a mutant for each rule and for each property of `presets.sh`. The run files'
+listing is in `tests/check-bench.sh` (`t_store`).
+
 ## Open
 
-- The timing of the three presets and the owner's look at their frames.
+- The timing of Balanced and Quality over the whole demo, and values for the
+  presets that hold a playable rate.
+- The owner's look at a frame of each preset.
 - The video menu's presentation item still greys Ray traced "awaiting
   review"; a preset writes `r_presentation 3` regardless, as the card's
   table asks (the owner accepted the Ray traced look on #540). Changing
