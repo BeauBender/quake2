@@ -4800,6 +4800,7 @@ static savestate_t m_savestates[MAX_SAVESLOTS];
 static int m_loadsave_page;
 static char m_loadsave_statusbar[32];
 static char m_loadsave_dir[MAX_OSPATH];	/* FS_Gamedir() as the names were read */
+static char m_loadsave_shown[MAX_OSPATH];	/* and as a frame last showed them; until one has, as the engine started */
 
 static menuframework_s s_loadgame_menu;
 static menuaction_s s_loadgame_actions[MAX_SAVESLOTS + 1]; // One for quick
@@ -5279,9 +5280,10 @@ SaveGame_MenuKey(menuframework_s *m, int key)
  *
  * Both are drawn and get their keys here. The game directory can change with
  * the menu open, by a server's text or message, a function key or a new
- * level, and a slot holds another game then (FIX517). So a key does nothing
- * to a game until a frame has shown those of the directory in use, and a
- * line that it queues does not run in another one.
+ * level, and a slot holds another game then (FIX517). So a key acts only in
+ * the directory whose games a frame showed last, also if a server's text has
+ * opened the menu anew since, and a line that it queues does not run in
+ * another one.
  */
 
 static void
@@ -5307,6 +5309,7 @@ LoadSave_MenuDraw(menuframework_s *m)
 		m_pagenumber++;
 	}
 
+	Q_strlcpy(m_loadsave_shown, m_loadsave_dir, sizeof(m_loadsave_shown));
 	Default_MenuDraw(m);
 }
 
@@ -5324,7 +5327,7 @@ LoadSave_MenuKey(menuframework_s *m, int key)
 		return page(m, key);
 	}
 
-	if (strcmp(m_loadsave_dir, FS_Gamedir()))
+	if (strcmp(m_loadsave_shown, FS_Gamedir()))
 	{
 		return NULL;
 	}
@@ -8062,6 +8065,9 @@ M_Init(void)
 	Cmd_AddCommand("menu_altbuttons", M_Menu_ControllerAltButtons_f);
 	Cmd_AddCommand("menu_sticks", M_Menu_Stick_f);
 	Cmd_AddCommand("menu_quit", M_Menu_Quit_f);
+
+	/* a page of saved games takes a key before its first frame here (LoadSave_MenuKey) */
+	Q_strlcpy(m_loadsave_shown, FS_Gamedir(), sizeof(m_loadsave_shown));
 
 	/* initialize the server address book cvars (adr0, adr1, ...)
 	 * so the entries are not lost if you don't open the address book */

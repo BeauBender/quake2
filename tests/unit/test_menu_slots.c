@@ -464,9 +464,11 @@ sl_done(int line, sl_act_t act, int d, const char *what)
 	}
 }
 
-/* one change of the directory at one moment of one choice on a page */
+/* One change of the directory at one moment of one choice on a page. With
+   again its command comes twice behind the change, which closes the page and
+   opens it in the other directory: a server's text can do that. */
 static void
-sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from)
+sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from, qboolean again)
 {
 	const int to = !from;
 	char what[256];
@@ -480,7 +482,8 @@ sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from)
 
 	snprintf(what, sizeof(what), "%s, %s %s (%s to %s)", page, sl_ways[way], sl_whens[when],
 		from ? "mod" : "own", to ? "mod" : "own");
-	snprintf(what + strlen(what), sizeof(what) - strlen(what), ", %s", sl_acts[act]);
+	snprintf(what + strlen(what), sizeof(what) - strlen(what), ", %s%s", sl_acts[act],
+		again ? ", the page opened again" : "");
 	sl_begin(way, from);
 	sl_open(page, SL_SAVE1);
 	state = Com_ServerState();
@@ -517,7 +520,18 @@ sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from)
 		}
 
 		sl_change(way, to, false);
+
+		if (again && (way == SL_SERVER || way == SL_MESSAGE))
+		{
+			Cbuf_AddServerText(va("%s\n%s\n", page, page));
+		}
+		else if (again)
+		{
+			Cbuf_AddText(va("%s\n%s\n", page, page));
+		}
+
 		sl_run();
+		T_CHECK(way == SL_END || M_GetActiveMenu() != NULL);
 	}
 
 	if (sl_dir() != to)
@@ -549,7 +563,8 @@ sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from)
 		/* no frame has shown the other saves yet */
 		if (when == SL_ASKED)
 		{
-			sl_key('y');
+			/* the "yes", and a choice where no question is open */
+			sl_key(K_ENTER);
 		}
 		else
 		{
@@ -607,20 +622,41 @@ sl_changes_child(void *arg)
 {
 	sl_start();
 
-	for (int i = 0; i < SL_WHENS * SL_WAYS * 2; i++)
+	/* the first page of all opens in another directory than that of the start */
+	sl_begin(SL_PLAYER, 1);
+	sl_line("menu_loadgame\n");
+	T_REQUIRE(M_GetActiveMenu() != NULL);
+	M_GetActiveMenu()->cursor = SL_SAVE1;
+	sl_act(SL_DELETE);
+	sl_act(SL_LOAD);
+	sl_run();
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
+	tm_Draw();
+	sl_act(SL_DELETE);
+	sl_done(__LINE__, SL_DELETE, 1, "the first page, after a frame");
+
+	for (int i = 0; i < 2 * SL_WHENS * SL_WAYS * 2; i++)
 	{
-		const sl_when_t when = i / (SL_WAYS * 2);
+		const sl_when_t when = i / (SL_WAYS * 2) % SL_WHENS;
 		const sl_way_t way = i / 2 % SL_WAYS;
+		const qboolean again = i >= SL_WHENS * SL_WAYS * 2;
+
+		if (again && (when == SL_QUEUED || way == SL_END))
+		{
+			/* no page is open then */
+			continue;
+		}
 
 		if (when != SL_QUEUED)
 		{
 			/* the delete is done with the key, so nothing of it waits */
-			sl_case("menu_loadgame", SL_DELETE, way, when, i & 1);
+			sl_case("menu_loadgame", SL_DELETE, way, when, i & 1, again);
 		}
 
 		if (when != SL_ASKED)
 		{
-			sl_case("menu_loadgame", SL_LOAD, way, when, i & 1);
+			sl_case("menu_loadgame", SL_LOAD, way, when, i & 1, again);
 		}
 
 		if (way == SL_LEVEL)
@@ -628,12 +664,12 @@ sl_changes_child(void *arg)
 			/* the page for saving opens in a game of the player's alone */
 			if (when != SL_QUEUED)
 			{
-				sl_case("menu_savegame", SL_DELETE, way, when, i & 1);
+				sl_case("menu_savegame", SL_DELETE, way, when, i & 1, again);
 			}
 
 			if (when != SL_ASKED)
 			{
-				sl_case("menu_savegame", SL_SAVE, way, when, i & 1);
+				sl_case("menu_savegame", SL_SAVE, way, when, i & 1, again);
 			}
 		}
 	}
@@ -671,7 +707,8 @@ sl_test(void (*fn)(void *))
 
 /* The directory changes with the page open, in each way that there is, in
    front of the choice, between the question and the "yes", and before the
-   queued line of the choice has run: nothing is deleted, loaded or written
+   queued line of the choice has run, and the page can be closed and opened
+   again behind the change, or be the first to open: nothing is deleted, loaded or written
    over in either directory. The next frame shows the games of the new one,
    and there the same keys work. */
 TEST(menu_slots_of_another_directory_are_left_alone)
@@ -679,10 +716,32 @@ TEST(menu_slots_of_another_directory_are_left_alone)
 	sl_test(sl_changes_child);
 }
 
+/* the page opens and its keys come with no frame in between, as from a player who is quicker than one */
+static void
+sl_at_once(int line, const char *page, sl_act_t act, int d)
+{
+	sl_line(va("%s\n", page));
+	T_REQUIRE(M_GetActiveMenu() != NULL);
+	M_GetActiveMenu()->cursor = SL_SAVE1;
+	sl_act(act);
+	sl_run();
+	sl_done(line, act, d, page);
+	M_ForceMenuOff();
+	sl_make();
+}
+
 static void
 sl_no_change_child(void *arg)
 {
 	sl_start();
+
+	/* before the first frame of either page */
+	sl_begin(SL_PLAYER, 0);
+	sl_at_once(__LINE__, "menu_loadgame", SL_DELETE, 0);
+	sl_at_once(__LINE__, "menu_loadgame", SL_LOAD, 0);
+	sl_begin(SL_LEVEL, 0);
+	sl_at_once(__LINE__, "menu_savegame", SL_DELETE, 0);
+	sl_at_once(__LINE__, "menu_savegame", SL_SAVE, 0);
 
 	for (int d = 0; d < 2; d++)
 	{
@@ -729,6 +788,11 @@ sl_no_change_child(void *arg)
 			T_EQ_STR(sl_changed(d), "");
 			sl_run();
 			sl_done(__LINE__, act, d, page);
+
+			/* one that was on the screen before */
+			sl_begin(save ? SL_LEVEL : SL_PLAYER, d);
+			sl_at_once(__LINE__, page, SL_DELETE, d);
+			sl_at_once(__LINE__, page, act, d);
 			T_EQ_INT(sl_dir(), d);
 		}
 	}

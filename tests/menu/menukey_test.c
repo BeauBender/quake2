@@ -5234,6 +5234,8 @@ main(void)
 	viddef.height = 360 * SCALE;
 	cls.realtime = 5000;
 
+	/* first, as in the client: the pages of saved games take keys in the game directory of M_Init (FIX517) */
+	test_init_keeps_preset_save();
 	test_place_or_enter();
 	test_optimizer_over_main();
 	test_binding();
@@ -5255,7 +5257,6 @@ main(void)
 	test_push_again();
 	test_upscale_pages();
 	test_upscale_fetch_line();
-	test_init_keeps_preset_save();
 	test_keypresets();
 	test_keypreset_leaving(0);
 	test_keypreset_leaving(1);
