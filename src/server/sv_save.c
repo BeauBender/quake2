@@ -30,7 +30,7 @@
 
 #include "header/server.h"
 
-void CM_ReadPortalState(fileHandle_t f);
+qboolean CM_ReadPortalState(FILE *f);
 
 /*
  * Delete save/<XXX>/
@@ -259,11 +259,13 @@ SV_WriteLevelFile(void)
 }
 
 static void
-SV_ReadConfigStrings(fileHandle_t f)
+SV_ReadConfigStrings(FILE *f)
 {
 	int i;
 
-	FS_Read(sv.configstrings, sizeof(sv.configstrings), f);
+	/* a file that ends here has no portal states either, which
+	   CM_ReadPortalState finds */
+	fread(sv.configstrings, 1, sizeof(sv.configstrings), f);
 
 	/* ensure the configstrings are null terminated */
 	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
@@ -281,22 +283,30 @@ SV_ReadLevelFile(void)
 {
 	char name[MAX_OSPATH];
 	char workdir[MAX_OSPATH];
-	fileHandle_t f;
+	const char *bad = "missing";
+	FILE *f;
 
 	Com_DPrintf("SV_ReadLevelFile()\n");
 
-	Com_sprintf(name, sizeof(name), "save/current/%s.sv2", sv.name);
-	FS_FOpenFile(name, &f, true);
+	/* opened as it is written: FS_FOpenFile refuses the path of a level
+	   with a long name */
+	Com_sprintf(name, sizeof(name), "%s/save/current/%s.sv2",
+				FS_Gamedir(), sv.name);
+	f = Q_fopen(name, "rb");
 
-	if (!f)
+	if (f)
 	{
-		Com_Printf("Failed to open %s\n", name);
-		return;
+		SV_ReadConfigStrings(f);
+		bad = CM_ReadPortalState(f) ? NULL : "damaged";
+		fclose(f);
 	}
 
-	SV_ReadConfigStrings(f);
-	CM_ReadPortalState(f);
-	FS_FCloseFile(f);
+	/* the level is half loaded: the game ends, not the engine (FIX434) */
+	if (bad)
+	{
+		Com_Error(ERR_DROP, "Can't load the level: save/current/%s.sv2 is %s",
+				sv.name, bad);
+	}
 
 	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
 	Sys_GetWorkDir(workdir, sizeof(workdir));
@@ -321,7 +331,7 @@ SV_WriteServerFile(qboolean autosave)
 	cvar_t *var;
 	char name[MAX_OSPATH], string[128];
 	char workdir[MAX_OSPATH];
-	char comment[32];
+	char comment[SAVE_COMMENT_CHARS];
 	time_t aclock;
 	struct tm *newtime;
 
@@ -406,58 +416,93 @@ SV_WriteServerFile(qboolean autosave)
 }
 
 /*
- * Reads one fixed-size field of server.ssv. False if the file ends
- * before the field does or if no NUL ends the string in it, neither of
- * which SV_WriteServerFile writes.
+ * More latched cvars than a game has: the engine and the stock game have
+ * 12, a file of 3232 bytes. It bounds what a slot costs the menus and
+ * `load`, whatever the size of its file (FIX434).
  */
-static qboolean
-SV_ReadServerField(FILE *f, char *field, size_t size)
+#define MAX_SAVE_CVARS 1024
+
+/* the last server.ssv read, as SV_WriteServerFile lays it out */
+static struct
 {
-	return (fread(field, 1, size, f) == size) && memchr(field, 0, size);
-}
+	char comment[SAVE_COMMENT_CHARS];
+	char mapcmd[MAX_SAVE_TOKEN_CHARS];
+	struct
+	{
+		char name[LATCH_CVAR_SAVELENGTH];
+		char value[128];
+	} cvars[MAX_SAVE_CVARS];
+} serverfile;
+
+static int num_serverfile_cvars;
+
+#define SV_ENDS(field) (memchr((field), 0, sizeof(field)) != NULL)
 
 /*
- * Reads a slot's server.ssv: mapcmd gets the map command, and with keep
- * the cvars are kept for SV_StartSavedGame. Without it nothing changes: a
- * damaged file is refused with a line and leaves everything as it was.
+ * Reads a slot's server.ssv into serverfile, once, and changes nothing
+ * else. It is damaged if SV_WriteServerFile does not write such a file or
+ * if SV_Map would refuse its map command.
  */
-static qboolean
-SV_ReadServerFile(FILE *f, char *mapcmd, size_t size, qboolean keep)
+static savestate_t
+SV_ReadServerFile(const char *slot)
 {
-	char comment[32], cvarname[LATCH_CVAR_SAVELENGTH], string[128];
-	qboolean ok;
-	int c;
+	const size_t head = sizeof(serverfile) - sizeof(serverfile.cvars);
+	char name[MAX_OSPATH];
+	size_t size;
+	FILE *f;
+	int i;
 
-	rewind(f);
-	ok = SV_ReadServerField(f, comment, sizeof(comment)) &&
-		SV_ReadServerField(f, mapcmd, size);
+	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), slot);
+	f = Q_fopen(name, "rb");
 
-	/* read all CVAR_LATCH cvars
-	   these will be things like
-	   coop, skill, deathmatch, etc */
-	while (ok && ((c = fgetc(f)) != EOF))
+	if (!f)
 	{
-		ungetc(c, f);
-		ok = SV_ReadServerField(f, cvarname, sizeof(cvarname)) &&
-			SV_ReadServerField(f, string, sizeof(string));
+		return SAVE_EMPTY;
+	}
 
-		if (ok && keep)
+	size = fread(&serverfile, 1, sizeof(serverfile), f);
+	fclose(f);
+
+	/* one that fills the buffer can be longer still */
+	if ((size < head) || (size == sizeof(serverfile)) ||
+		((size - head) % sizeof(serverfile.cvars[0])) ||
+		!SV_ENDS(serverfile.comment) || !SV_ENDS(serverfile.mapcmd) ||
+		SV_LevelNameRefusal(serverfile.mapcmd))
+	{
+		return SAVE_DAMAGED;
+	}
+
+	num_serverfile_cvars = (size - head) / sizeof(serverfile.cvars[0]);
+
+	for (i = 0; i < num_serverfile_cvars; i++)
+	{
+		if (!serverfile.cvars[i].name[0] || !SV_ENDS(serverfile.cvars[i].name) ||
+			!SV_ENDS(serverfile.cvars[i].value))
 		{
-			Com_DPrintf("Set %s = %s\n", cvarname, string);
-			Cvar_SavedAdd(cvarname, string);
+			return SAVE_DAMAGED;
 		}
 	}
 
-	if (!ok)
-	{
-		Com_Printf("Can't load the savegame: its server.ssv is damaged.\n");
-	}
+	return SAVE_GOOD;
+}
 
-	return ok;
+/*
+ * What `load <slot>` would find, so that a menu marks the save it would
+ * refuse. comment gets the slot's line: that of the save, or a mark.
+ */
+savestate_t
+SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS])
+{
+	const savestate_t state = SV_ReadServerFile(slot);
+
+	Q_strlcpy(comment, (state == SAVE_GOOD) ? serverfile.comment :
+		(state == SAVE_DAMAGED) ? "<damaged>" : "<empty>", SAVE_COMMENT_CHARS);
+
+	return state;
 }
 
 static void
-SV_StartSavedGame(const char *mapcmd)
+SV_StartSavedGame(qboolean oneclient)
 {
 	char name[MAX_OSPATH];
 	char workdir[MAX_OSPATH];
@@ -465,9 +510,7 @@ SV_StartSavedGame(const char *mapcmd)
 	Cvar_SavedApply();
 
 	/* start a new game fresh with new cvars */
-	SV_InitGame();
-
-	Q_strlcpy(svs.mapcmd, mapcmd, sizeof(svs.mapcmd));
+	SV_InitGame(oneclient);
 
 	/* read game state */
 	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
@@ -485,21 +528,54 @@ SV_StartSavedGame(const char *mapcmd)
 	Sys_SetWorkDir(workdir);
 }
 
+/*
+ * What `save` takes: letters, digits, '_' and '-', fewer than MAX_QPATH.
+ * Earlier versions took more, and `load` still does (FIX1).
+ */
+static qboolean
+SV_SaveNameValid(const char *name)
+{
+	size_t i;
+
+	if (!name[0])
+	{
+		return false;
+	}
+
+	for (i = 0; name[i]; i++)
+	{
+		const char c = name[i];
+
+		if (i >= MAX_QPATH - 1)
+		{
+			return false;
+		}
+
+		if (!(((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
+			  ((c >= '0') && (c <= '9')) || (c == '_') || (c == '-')))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void
 SV_Loadgame_f(void)
 {
-	char name[MAX_OSPATH], mapcmd[MAX_SAVE_TOKEN_CHARS];
-	FILE *f;
+	char mapcmd[MAX_SAVE_TOKEN_CHARS];
+	savestate_t state;
 	char *dir;
-	qboolean isautosave, isread;
+	qboolean isautosave;
+	double count = 0;
+	int i;
 
 	if (Cmd_Argc() != 2)
 	{
 		Com_Printf("USAGE: loadgame <directory>\n");
 		return;
 	}
-
-	Com_Printf("Loading game...\n");
 
 	dir = Cmd_Argv(1);
 
@@ -509,14 +585,14 @@ SV_Loadgame_f(void)
 		return;
 	}
 
-	/* make sure the server.ssv file exists */
-	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv",
-				FS_Gamedir(), Cmd_Argv(1));
-	f = Q_fopen(name, "rb");
+	Com_Printf("Loading game...\n");
 
-	if (!f)
+	/* make sure the server.ssv file exists */
+	state = SV_ReadServerFile(dir);
+
+	if (state == SAVE_EMPTY)
 	{
-		Com_Printf("No such savegame: %s\n", name);
+		Com_Printf("No such savegame: %s/save/%s/server.ssv\n", FS_Gamedir(), dir);
 		return;
 	}
 
@@ -532,27 +608,43 @@ SV_Loadgame_f(void)
 		isautosave = false;
 	}
 
-	/* checked before the copy, which replaces save/current; what still
+	/* refused before the copy, which replaces save/current; what still
 	   waits for the running game goes only when that game does */
-	isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd), false) &&
-		SV_CopySaveGame(Cmd_Argv(1), "current");
-
-	if (isread)
+	if (state == SAVE_DAMAGED)
 	{
-		Cvar_SavedDrop();
-		isread = SV_ReadServerFile(f, mapcmd, sizeof(mapcmd), true);
+		Com_Printf("Can't load the savegame: its server.ssv is damaged.\n");
+		return;
 	}
 
-	fclose(f);
-
-	if (!isread)
+	if (!SV_CopySaveGame(dir, "current"))
 	{
 		return;
 	}
 
-	SV_StartSavedGame(mapcmd);
+	/* set all CVAR_LATCH cvars
+	   these will be things like
+	   coop, skill, deathmatch, etc */
+	Cvar_SavedDrop();
+
+	for (i = 0; i < num_serverfile_cvars; i++)
+	{
+		Com_DPrintf("Set %s = %s\n", serverfile.cvars[i].name, serverfile.cvars[i].value);
+		Cvar_SavedAdd(serverfile.cvars[i].name, serverfile.cvars[i].value);
+
+		if (!strcmp(serverfile.cvars[i].name, "maxclients"))
+		{
+			count = strtod(serverfile.cvars[i].value, NULL);
+		}
+	}
+
+	/* the last use of serverfile: the start of the game can change `game`,
+	   which runs configs, and one of them can read another slot */
+	Q_strlcpy(mapcmd, serverfile.mapcmd, sizeof(mapcmd));
+
+	SV_StartSavedGame((count >= 1) && (count < 2));
 
 	/* go to the map */
+	Q_strlcpy(svs.mapcmd, mapcmd, sizeof(svs.mapcmd));
 	sv.state = ss_dead; /* don't save current level when changing */
 	SV_Map(false, svs.mapcmd, true, isautosave);
 
@@ -583,7 +675,9 @@ SV_Savegame_f(void)
 		return;
 	}
 
-	if (!strcmp(Cmd_Argv(1), "current"))
+	/* in any case: where the volume ignores it, that is the same slot,
+	   which the next level writes over (FIX1) */
+	if (!Q_stricmp(Cmd_Argv(1), "current"))
 	{
 		Com_Printf("Can't save to 'current'\n");
 		return;
@@ -598,9 +692,10 @@ SV_Savegame_f(void)
 
 	dir = Cmd_Argv(1);
 
-	if (strstr(dir, "..") || strstr(dir, "/") || strstr(dir, "\\"))
+	if (!SV_SaveNameValid(dir))
 	{
-		Com_Printf("Bad savedir.\n");
+		Com_Printf("Not saved: a save's name has only letters, digits, "
+				"'_' and '-', at most %i.\n", MAX_QPATH - 1);
 		return;
 	}
 

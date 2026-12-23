@@ -134,6 +134,7 @@ typedef struct model_s
 	int vislen; /* bytes of vis, for the bounded PVS */
 
 	byte *lightdata;
+	int lightlen; /* bytes of lightdata, for the bound on a face's lightofs */
 
 	/* for alias models and skins */
 	image_t *skins[MAX_MD2SKINS];

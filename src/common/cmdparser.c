@@ -82,16 +82,31 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * a server changed the game directory (Cbuf_AddConfigText, FIX454): the
  * player's text in every place that asks (FIX156), but for the player's
  * secrets, which Cmd_SecretRefused keeps out of it. What a held line
- * queues is held too. The highest number counts for a line of several.
+ * queues is held too.
  * Cbuf_DropServerText discards the server's bytes when the connection
  * they came from ends, so a command the server queued behind a
  * "disconnect" cannot run while the client is disconnected. The
- * player's bytes, held or not, are kept.
+ * player's bytes, held or not, are kept. Cbuf_Execute ends a line where
+ * the source changes, so every line has one source (FIX461).
+ *
+ * CBUF_CONFIG_END and CBUF_CONFIG_START are added to CBUF_PLAYER or
+ * CBUF_HELD (FIX491). They say where in a load of the player's config.cfg
+ * the byte stands, and nothing of whose it is: Cbuf_Execute takes them off
+ * the line that it runs, so what that line queues has none.
+ * The line end behind the player's config.cfg is CBUF_CONFIG_END
+ * (Cmd_Exec_f). It is a line of its own for that reason, behind all that
+ * the file's last line puts in front of it, and when it is reached the
+ * file has been loaded. When a line of CBUF_CONFIG_START runs the file is
+ * not loaded any more: it is of a load that puts the defaults in force, or
+ * of another file (Cbuf_ForgetConfig). No text can bring such a byte along.
  */
 #define CBUF_PLAYER 0
 #define CBUF_HELD 1
 #define CBUF_GAME 2
 #define CBUF_SERVER 3
+#define CBUF_CONFIG_END 16
+#define CBUF_CONFIG_START 32
+#define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
 
 static byte cmd_text_src[sizeof(cmd_text_buf)];
 static byte defer_text_src[sizeof(defer_text_buf)];
@@ -126,8 +141,34 @@ Cbuf_Init(void)
 	SZ_Init(&cmd_text, cmd_text_buf, sizeof(cmd_text_buf));
 }
 
+/* What the player reads when a text is refused; the name of what did not
+   run follows. What waits in the buffer is never given up for it. */
+#define CBUF_NO_ROOM "No room in the command buffer, not run: "
+
+/* names a refused text by the start of its first line */
+static void
+Cbuf_Refuse(const char *text)
+{
+	int len;
+
+	len = (int)strcspn(text, "\r\n");
+
+	Com_Printf(CBUF_NO_ROOM "%.*s\n", len > 100 ? 100 : len, text);
+}
+
 /*
- * Adds command text at the end of the buffer
+ * Whether len bytes can be added at the end of the buffer.
+ */
+qboolean
+Cbuf_Fits(size_t len)
+{
+	return cmd_text.cursize + len < cmd_text.maxsize;
+}
+
+/*
+ * Adds command text at the end of the buffer, all of it or nothing. A
+ * line that is made of several pieces goes through Cbuf_AddLine: added
+ * one by one, some of them could fit and others not.
  */
 void
 Cbuf_AddText(const char *text)
@@ -136,14 +177,31 @@ Cbuf_AddText(const char *text)
 
 	l = strlen(text);
 
-	if (cmd_text.cursize + l >= cmd_text.maxsize)
+	if (!Cbuf_Fits(l))
 	{
-		Com_Printf("%s: overflow\n", __func__);
+		Cbuf_Refuse(text);
 		return;
 	}
 
 	memset(cmd_text_src + cmd_text.cursize, cbuf_source, l);
 	SZ_Write(&cmd_text, text, strlen(text));
+}
+
+/*
+ * Adds text and a line end, both or neither: without its line end the
+ * text would be one line with whatever is added next (FIX487).
+ */
+void
+Cbuf_AddLine(const char *text)
+{
+	if (!Cbuf_Fits(strlen(text) + 1))
+	{
+		Cbuf_Refuse(text);
+		return;
+	}
+
+	Cbuf_AddText(text);
+	Cbuf_AddText("\n");
 }
 
 /*
@@ -176,6 +234,36 @@ Cbuf_AddGameText(const char *text)
 	cbuf_source = saved;
 }
 
+/* The CBUF_* of a TEXT_*: of a value or a binding. */
+static byte
+Cbuf_SourceOf(int whose)
+{
+	return (whose == TEXT_SERVER) ? CBUF_SERVER :
+		(whose == TEXT_GAME) ? CBUF_GAME : CBUF_PLAYER;
+}
+
+/*
+ * Cbuf_AddLine for the binding of key, a server's text if a server bound
+ * it, the one that whose says, a TEXT_*. A refusal names the key and not
+ * the text, which can hold a password (FIX491).
+ */
+void
+Cbuf_AddBindingLine(const char *text, int whose, const char *key)
+{
+	byte saved;
+
+	if (!Cbuf_Fits(strlen(text) + 1))
+	{
+		Com_Printf(CBUF_NO_ROOM "the binding of %s\n", key);
+		return;
+	}
+
+	saved = cbuf_source;
+	cbuf_source = Q_max(saved, Cbuf_SourceOf(whose));
+	Cbuf_AddLine(text);
+	cbuf_source = saved;
+}
+
 /*
  * Adds the player's own text at the end of the buffer, marked as the
  * player's even while a server line runs: the settings optimizer's own
@@ -193,23 +281,30 @@ Cbuf_AddPlayerText(const char *text)
 }
 
 /*
- * Adds the exec of one of the player's config files at the end of the
- * buffer (Qcommon_ExecConfigs). It is the player's text, whichever line
- * changed the game directory (FIX156): the files are the player's, not
- * the server's bytes, so the binds in them stay the player's and
- * config.cfg saves them back unchanged. When a server is why they run,
- * the text is held (FIX454): a server's message or line named the
- * directory, or the player's own comes back after that
- * (Cvar_RestoreGame).
+ * Adds the exec of the player's config files at the end of the buffer
+ * (Qcommon_ExecConfigs). It is the player's text, whichever line changed
+ * the game directory (FIX156): the files are the player's, not the
+ * server's bytes, so the binds in them stay the player's and config.cfg
+ * saves them back unchanged. When a server is why they run, the text is
+ * held (FIX454): a server's message or line named the directory, or the
+ * player's own comes back after that (Cvar_RestoreGame).
+ * start is for the lines of a load up to the exec of config.cfg, whenever
+ * one of them runs (CBUF_CONFIG_START, FIX491).
  */
 void
-Cbuf_AddConfigText(const char *text)
+Cbuf_AddConfigText(const char *text, qboolean start)
 {
 	byte saved;
 
 	saved = cbuf_source;
 	cbuf_source = (saved != CBUF_PLAYER || Cvar_ServerWrote("game")) ?
 		CBUF_HELD : CBUF_PLAYER;
+
+	if (start)
+	{
+		cbuf_source |= CBUF_CONFIG_START;
+	}
+
 	Cbuf_AddText(text);
 	cbuf_source = saved;
 }
@@ -241,7 +336,7 @@ Cbuf_StripServer(byte *buf, byte *src, int len)
 
 	for (i = 0; i < len; i++)
 	{
-		if (src[i] < CBUF_GAME)
+		if ((src[i] & ~CBUF_CONFIG) < CBUF_GAME)
 		{
 			buf[kept] = buf[i];
 			src[kept] = src[i];
@@ -275,6 +370,40 @@ Cbuf_DropServerText(void)
 	len = Cbuf_StripServer((byte *)defer_text_buf, defer_text_src,
 			strlen(defer_text_buf));
 	defer_text_buf[len] = 0;
+}
+
+static void
+Cbuf_ForgetConfigIn(byte *src, size_t len)
+{
+	size_t i;
+
+	while (len > 0 && !(src[len - 1] & CBUF_CONFIG))
+	{
+		len--;
+	}
+
+	for (i = 0; i < len; i++)
+	{
+		if ((src[i] & ~CBUF_CONFIG) < CBUF_GAME)
+		{
+			/* held or not, as it was */
+			src[i] = (src[i] & ~CBUF_CONFIG) | CBUF_CONFIG_START;
+		}
+	}
+}
+
+/*
+ * The rest of a config.cfg that still waits is that of another file now:
+ * the game directory changes, or the file is asked for again. Its end
+ * says nothing, and a line of it that runs behind the end of the new one
+ * changes what that one has set. So does what waits in front of a load's
+ * exec lines: the rest of its default.cfg or yq2.cfg, behind a wait.
+ */
+void
+Cbuf_ForgetConfig(void)
+{
+	Cbuf_ForgetConfigIn(cmd_text_src, cmd_text.cursize);
+	Cbuf_ForgetConfigIn(defer_text_src, strlen(defer_text_buf));
 }
 
 /*
@@ -336,8 +465,8 @@ Cmd_ExecutingLine(void)
 }
 
 /*
- * True while Cbuf_Execute runs a line that holds any of the server's
- * bytes (FIX151), or Cmd_ExecuteServerString its line (FIX435). A
+ * True while Cbuf_Execute runs a line of the server's bytes (FIX151,
+ * FIX461), or Cmd_ExecuteServerString its line (FIX435). A
  * command that refuses a server's use reads this, so it refuses such a
  * line whatever state the line finds: a level change, a killserver or a
  * demo ending before the line runs does not let it through.
@@ -355,49 +484,45 @@ Cbuf_ExecutingServerText(void)
 static byte
 Cbuf_ValueSource(const char *var_name)
 {
-	const int owner = Cvar_ServerWrote(var_name);
+	return Cbuf_SourceOf(Cvar_ServerWrote(var_name));
+}
 
-	return (owner == TEXT_SERVER) ? CBUF_SERVER :
-		(owner == TEXT_GAME) ? CBUF_GAME : CBUF_PLAYER;
+/*
+ * Puts text in front of what waits in the buffer. Returns false, with
+ * the buffer as it was, when both do not fit (FIX487): the caller then
+ * says what did not run.
+ */
+static qboolean
+Cbuf_Insert(const char *text)
+{
+	size_t l;
+
+	l = strlen(text);
+
+	if (l > (size_t)(cmd_text.maxsize - cmd_text.cursize))
+	{
+		return false;
+	}
+
+	/* the text, and where each byte came from */
+	memmove(cmd_text.data + l, cmd_text.data, cmd_text.cursize);
+	memmove(cmd_text_src + l, cmd_text_src, cmd_text.cursize);
+	memcpy(cmd_text.data, text, l);
+	memset(cmd_text_src, cbuf_source, l);
+	cmd_text.cursize += l;
+
+	return true;
 }
 
 /*
  * Adds command text immediately after the current command
- * Adds a \n to the text
  */
 void
 Cbuf_InsertText(char *text)
 {
-	char *temp;
-	int templen;
-	int at;
-
-	/* copy off any commands still remaining in the exec buffer */
-	templen = cmd_text.cursize;
-
-	if (templen)
+	if (!Cbuf_Insert(text))
 	{
-		/* the text, then where each byte came from */
-		temp = Z_Malloc(templen * 2);
-		memcpy(temp, cmd_text.data, templen);
-		memcpy(temp + templen, cmd_text_src, templen);
-		SZ_Clear(&cmd_text);
-	}
-	else
-	{
-		temp = NULL;
-	}
-
-	/* add the entire text of the file */
-	Cbuf_AddText(text);
-
-	/* add the copied off data */
-	if (templen)
-	{
-		at = cmd_text.cursize;
-		SZ_Write(&cmd_text, temp, templen);
-		memcpy(cmd_text_src + at, temp + templen, templen);
-		Z_Free(temp);
+		Cbuf_Refuse(text);
 	}
 }
 
@@ -413,20 +538,14 @@ Cbuf_CopyToDefer(void)
 void
 Cbuf_InsertFromDefer(void)
 {
-	int len, before;
-
-	len = strlen(defer_text_buf);
-	before = cmd_text.cursize;
-
-	Cbuf_InsertText(defer_text_buf);
-
-	/* the deferred text keeps where it came from. Cbuf_InsertText put
-	   it at the start only if the buffer grew by exactly its length:
-	   when Cbuf_AddText refuses it as an overflow, the buffer keeps its
-	   old size and its own tags are already right. */
-	if (cmd_text.cursize == before + len)
+	if (Cbuf_Insert(defer_text_buf))
 	{
-		memcpy(cmd_text_src, defer_text_src, len);
+		/* the deferred text keeps where it came from */
+		memcpy(cmd_text_src, defer_text_src, strlen(defer_text_buf));
+	}
+	else
+	{
+		Com_Printf(CBUF_NO_ROOM "the commands that waited for the level change\n");
 	}
 
 	defer_text_buf[0] = 0;
@@ -454,7 +573,7 @@ Cbuf_ExecuteText(int exec_when, char *text)
 void
 Cbuf_Execute(void)
 {
-	int i, j;
+	int i;
 	char *text;
 	char line[1024];
 	int quotes;
@@ -475,13 +594,22 @@ Cbuf_Execute(void)
 
 	while (cmd_text.cursize)
 	{
-		/* find a \n or ; line break */
+		/* find a \n or ; line break, or the end of the text of this
+		   source: a server's text and the player's never make one
+		   line, so neither's quotes, comment or missing \n change how
+		   the other's is read (FIX461) */
 		text = (char *)cmd_text.data;
+		linesrc = cmd_text_src[0];
 
 		quotes = 0;
 
 		for (i = 0; i < cmd_text.cursize; i++)
 		{
+			if (cmd_text_src[i] != linesrc)
+			{
+				break;
+			}
+
 			if (text[i] == '"')
 			{
 				quotes++;
@@ -509,24 +637,6 @@ Cbuf_Execute(void)
 			line[i] = 0;
 		}
 
-		/* a line with any server byte in it is the server's, and so is
-		   what it queues while it runs. Its source is its own bytes',
-		   in a Cbuf_Execute nested inside a server line too: the
-		   player's text there (queued before that line, or through
-		   Cbuf_AddConfigText, as the configs a game directory change
-		   execs) runs as the player's (FIX156). FIX113 had the nested
-		   lines take the current source, which made the player's own
-		   config files the server's there. */
-		linesrc = CBUF_PLAYER;
-
-		for (j = 0; j < i; j++)
-		{
-			if (cmd_text_src[j] > linesrc)
-			{
-				linesrc = cmd_text_src[j];
-			}
-		}
-
 		/* delete the text from the command buffer and move remaining
 		   commands down this is necessary because commands (exec,
 		   alias) can insert data at the beginning of the text buffer */
@@ -536,15 +646,37 @@ Cbuf_Execute(void)
 		}
 		else
 		{
-			i++;
+			/* the \n or ; goes with its line, the first byte of the
+			   other source's text does not */
+			if (cmd_text_src[i] == linesrc)
+			{
+				i++;
+			}
+
 			cmd_text.cursize -= i;
 			memmove(text, text + i, cmd_text.cursize);
 			memmove(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
 		}
 
-		/* execute the command line */
+		if (linesrc & CBUF_CONFIG_END)
+		{
+			Qcommon_ConfigLoaded();
+		}
+		else if (linesrc & CBUF_CONFIG_START)
+		{
+			Qcommon_ConfigNotLoaded();
+		}
+
+		/* execute the command line. Its source is its own bytes', and
+		   so is that of what it queues while it runs, in a
+		   Cbuf_Execute nested inside a server line too: the player's
+		   text there (queued before that line, or through
+		   Cbuf_AddConfigText, as the configs a game directory change
+		   execs) runs as the player's (FIX156). FIX113 had the nested
+		   lines take the current source, which made the player's own
+		   config files the server's there. */
 		saved = cbuf_source;
-		cbuf_source = linesrc;
+		cbuf_source = linesrc & ~CBUF_CONFIG;
 		Cmd_ExecuteString(line);
 		cbuf_source = saved;
 
@@ -652,8 +784,7 @@ Cbuf_AddLateCommands(void)
 			c = text[j];
 			text[j] = 0;
 
-			Cbuf_AddText(text + i);
-			Cbuf_AddText("\n");
+			Cbuf_AddLine(text + i);
 
 			has_args = true;
 			text[j] = c;
@@ -674,6 +805,7 @@ Cmd_Exec_f(void)
 {
 	char *f;
 	int len;
+	qboolean own;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -694,7 +826,19 @@ Cmd_Exec_f(void)
 	f[len] = '\n'; // make sure last line has a newline
 	f[len+1] = '\0';
 
-	Cbuf_InsertText(f);
+	/* A server's exec loads nothing of the player's: the binds and cvars
+	   it sets are the server's, and are not saved. */
+	own = !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
+
+	if (!Cbuf_Insert(f))
+	{
+		Com_Printf(CBUF_NO_ROOM "%s (none of its settings were loaded)\n",
+				Cmd_Argv(1));
+	}
+	else if (own)
+	{
+		cmd_text_src[strlen(f) - 1] |= CBUF_CONFIG_END;
+	}
 
 	FS_FreeFile(f);
 }
@@ -707,7 +851,7 @@ Cmd_NameServerValue(void)
 {
 	if (cmd_macro_source)
 	{
-		Com_Printf("The line counts as a server's: a server wrote the value of %s.\n",
+		Com_Printf("The line counts as a server's: the value of %s counts as one.\n",
 				cmd_macro_name);
 	}
 }
@@ -765,7 +909,12 @@ Cmd_Vstr_f(void)
 
 	saved = cbuf_source;
 	cbuf_source = Q_max(saved, Cbuf_ValueSource(Cmd_Argv(1)));
-	Cbuf_InsertText(va("%s\n", v));
+
+	if (!Cbuf_Insert(va("%s\n", v)))
+	{
+		Com_Printf(CBUF_NO_ROOM "vstr %s\n", Cmd_Argv(1));
+	}
+
 	cbuf_source = saved;
 }
 
@@ -1459,7 +1608,6 @@ Cmd_CompleteCommand(const char *partial)
 	cmdalias_t *a;
 	cvar_t *cvar;
 	const char **pmatch;
-	qboolean diff = false;
 
 	len = strlen(partial);
 
@@ -1564,29 +1712,16 @@ Cmd_CompleteCommand(const char *partial)
 				Com_Printf("  %s\n", pmatch[o]);
 			}
 
-			strcpy(retval, "");
-			p = 0;
-
-			while (!diff && p < 256)
+			/* the common part, as much of it as fits (FIX451). In a
+			   sorted list what the first name shares with the last,
+			   all names share. */
+			for (p = 0; (p < (int)sizeof(retval) - 1) && pmatch[0][p] &&
+				(pmatch[0][p] == pmatch[i - 1][p]); p++)
 			{
 				retval[p] = pmatch[0][p];
-
-				for (o = 0; o < i; o++)
-				{
-					if (p > strlen(pmatch[o]))
-					{
-						continue;
-					}
-
-					if (retval[p] != pmatch[o][p])
-					{
-						retval[p] = 0;
-						diff = true;
-					}
-				}
-
-				p++;
 			}
+
+			retval[p] = '\0';
 		}
 
 		/* remove list */
@@ -1826,7 +1961,12 @@ Cmd_ExecuteLine(char *text)
 			   (FIX156). The text behind it keeps its own source. */
 			saved = cbuf_source;
 			cbuf_source = Q_max(saved, a->source);
-			Cbuf_InsertText(a->value);
+
+			if (!Cbuf_Insert(a->value))
+			{
+				Com_Printf(CBUF_NO_ROOM "%s\n", a->name);
+			}
+
 			cbuf_source = saved;
 			return;
 		}

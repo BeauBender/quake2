@@ -17,7 +17,8 @@
  *
  * Below them, what a savegame's server.ssv may set (FIX273, FIX103,
  * FIX287): the map command, which reaches the same SV_Map, and the
- * CVAR_LATCH cvars.
+ * CVAR_LATCH cvars. Then a save that is cut or odd (FIX434): its .sv2, its
+ * server.ssv as the menus ask for it, and its player count.
  *
  * And whose text may start a level, load or save (FIX455): the player's and
  * that of the game that runs here, not that of a server on another computer
@@ -33,9 +34,11 @@
 #define _GNU_SOURCE     /* RTLD_NEXT */
 #endif
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -110,6 +113,7 @@ sd_path(char *out, size_t n, const char *rel)
 	snprintf(out, n, "%s/%s", FS_Gamedir(), rel);
 }
 
+/* called in a child too, so no T_REQUIRE */
 static void
 sd_write(const char *rel, const char *text)
 {
@@ -119,7 +123,13 @@ sd_write(const char *rel, const char *text)
 	sd_path(path, sizeof(path), rel);
 	FS_CreatePath(path);
 	f = fopen(path, "wb");
-	T_REQUIRE(f != NULL);
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
 	fputs(text, f);
 	fclose(f);
 }
@@ -158,9 +168,13 @@ sd_run(void (*fn)(void *), void *arg, char *out, size_t n)
 #define T272_ENTS "{\n\"classname\" \"worldspawn\"\n}\n"
 
 /* The smallest loadable map (as in test_cl_demoprep.c), built into buf
-   (4096 bytes); returns its size. */
-static int
-t272_build_map(byte *buf)
+   (4096 bytes, of which the map without ents takes under 1024); returns its
+   size. It is open where the axis is positive and solid elsewhere.
+   test_savegame.c builds its map here too. */
+int t272_build_map(byte *buf, const char *ents, int axis);
+
+int
+t272_build_map(byte *buf, const char *ents, int axis)
 {
 	dheader_t *h = (dheader_t *)buf;
 	dplane_t plane;
@@ -185,8 +199,8 @@ t272_build_map(byte *buf)
 	memset(&side, 0, sizeof(side));
 	memset(&area, 0, sizeof(area));
 
-	plane.normal[0] = 1;
-	plane.type = PLANE_X;
+	plane.normal[axis] = 1;
+	plane.type = axis;
 	node.children[0] = -2;
 	node.children[1] = -1;
 	Q_strlcpy(tex.texture, "e1u1/floor1_1", sizeof(tex.texture));
@@ -215,7 +229,7 @@ t272_build_map(byte *buf)
 		ofs += ((LEN) + 3) & ~3; \
 	} while (0)
 
-	LUMP(LUMP_ENTITIES, T272_ENTS, (int)strlen(T272_ENTS) + 1);
+	LUMP(LUMP_ENTITIES, ents, (int)strlen(ents) + 1);
 	LUMP(LUMP_PLANES, &plane, (int)sizeof(plane));
 	LUMP(LUMP_NODES, &node, (int)sizeof(node));
 	LUMP(LUMP_TEXINFO, &tex, (int)sizeof(tex));
@@ -231,13 +245,30 @@ t272_build_map(byte *buf)
 	return ofs;
 }
 
+/* The clients' message buffers, as a connection sets them up, so that the
+   game can print to its players. For test_savegame.c, which cannot include
+   server.h beside the game's local.h. */
+void t272_client_buffer(void);
+
+void
+t272_client_buffer(void)
+{
+	netadr_t adr = {0};
+	int i;
+
+	for (i = 0; i < maxclients->value; i++)
+	{
+		Netchan_Setup(NS_SERVER, &svs.clients[i].netchan, adr, 0);
+	}
+}
+
 /* That map at data/baseq2/<rel>. */
 static void
 t272_write_map(const char *rel)
 {
 	static byte buf[4096];
 	char path[MAX_OSPATH];
-	int len = t272_build_map(buf);
+	int len = t272_build_map(buf, T272_ENTS, 0);
 
 	snprintf(path, sizeof(path), "data/baseq2/%s", rel);
 	t_write_file(path, buf, len);
@@ -351,7 +382,7 @@ static void
 t272_write_pak(const char *rel, const char *name)
 {
 	static byte buf[12 + 4096 + 64];
-	int len = t272_build_map(buf + 12);
+	int len = t272_build_map(buf + 12, T272_ENTS, 0);
 	byte *d = buf + 12 + len;
 	char path[MAX_OSPATH];
 	int v[3], i;
@@ -540,8 +571,9 @@ TEST(sv_valid_level_names_kept)
 #define T273_LIB "game.so"
 #endif
 
-/* the path dlopen answers with this binary, in a t273 child only */
-static char t273_lib[MAX_OSPATH];
+/* the path dlopen answers with this binary, in a child only; that and
+   the game are test_gamelib.c's too */
+char t273_lib[MAX_OSPATH];
 
 __attribute__((visibility("default"))) void *
 dlopen(const char *path, int mode)
@@ -556,7 +588,7 @@ dlopen(const char *path, int mode)
 	return real((path && t273_lib[0] && !strcmp(path, t273_lib)) ? NULL : path, mode);
 }
 
-static game_export_t *t273_ge;
+game_export_t *t273_ge;
 
 __attribute__((visibility("default"))) void *GetGameAPI(const void *import);
 
@@ -622,6 +654,8 @@ static void
 t273_load_child(void *arg)
 {
 	t273_server();
+	Cvar_Set("nextserver", ""); /* both exist since the first SV_Map */
+	Cvar_Set("nextdemo", "");
 	Cvar_Get("t273known", "old", CVAR_LATCH);
 	Cvar_Get("t273secret", "mine", 0);
 	t272_exec(va("load %s", (const char *)arg));
@@ -712,19 +746,28 @@ t273_write_ssv(const char *slot, const char *mapcmd,
 	fclose(f);
 }
 
+static const char *const t273_chains[] = {
+	"t273a.cin+t273b.pcx\";set t273mark 1;\"",
+	"t273a.cin+t273b.pcx\nset t273mark 1\n",
+};
+
 /* A server.ssv the engine never writes: a map command, a cvar's name or
-   its value with no NUL in its bytes, or a file cut inside a field. The
-   load is refused with a message, the running game stays up, no cvar is
-   set (t273known, a good record, comes first) and save/current is not
-   replaced. Red before under ASAN: the map command overruns svs.mapcmd,
-   and Cvar_ForceSet reads past the name and the value. Mutants: the
-   memchr removed from SV_ReadServerField; its size compare removed; the
-   values kept by the pass that only checks the file. */
+   its value with no NUL in its bytes, a file cut inside a field, and
+   (FIX434) a cvar with no name, no map command, or one that SV_Map
+   refuses. The menus show it as damaged. The load is refused with a
+   message, the running game stays up, no cvar is set (t273known, a good
+   record, comes first) and save/current is not replaced. Red before
+   under ASAN: the map command overruns svs.mapcmd, and Cvar_ForceSet
+   reads past the name and the value; the rows of FIX434 end the running
+   game. Mutants: a check of SV_ReadServerFile removed (but for the two
+   that another one covers) or a rule of SV_LevelNameRefusal; the values
+   kept before the file is checked. */
 TEST(sv_load_damaged_server_file_refused)
 {
 	static const char *const recs[] = {"t273known", "new", "t273late", NULL};
 	static const char *const noname[] = {"t273known", "new", NULL, "7"};
 	static const char *const good[] = {"t273known", "new", "t273late", "7"};
+	static const char *const zeros[] = {"t273known", "new", "", ""};
 	const struct
 	{
 		const char *mapcmd;
@@ -738,8 +781,17 @@ TEST(sv_load_damaged_server_file_refused)
 		{"t273a.pcx", good, 3, 1},
 		{"t273a.pcx", good, 3, 0},
 		{"t273a.pcx", good, 0, 1},
+		{"t273a.pcx", zeros, 4, 0},
+		{"", good, 4, 0},
+		{"*", good, 4, 0},
+		{"$spot", good, 4, 0},
+		{"+t273a.pcx", good, 4, 0},
+		{"../t273", good, 4, 0},
+		{t273_chains[0], good, 4, 0},
+		{t273_chains[1], good, 4, 0},
+		{"t434-a-name-of-64-characters-is-one-more-than-a-level-can-ha.pcx", good, 4, 0},
 	};
-	char out[16384], slot[] = "t273bad";
+	char out[16384], slot[] = "t273bad", comment[SAVE_COMMENT_CHARS];
 	size_t i;
 
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
@@ -747,6 +799,7 @@ TEST(sv_load_damaged_server_file_refused)
 		sd_write("save/current/t273mine.sav", "level\n");
 		t273_write_ssv(slot, cases[i].mapcmd, cases[i].fields, cases[i].n,
 			cases[i].cut);
+		T_EQ_INT(SV_SaveSlotState(slot, comment), SAVE_DAMAGED);
 		t273_run(t273_load_child, slot, out, sizeof(out));
 		T273_HAS("server.ssv is damaged");
 		T273_HAS(va("t273 state %d\n", (int)ss_game));
@@ -755,11 +808,6 @@ TEST(sv_load_damaged_server_file_refused)
 		T_EQ_INT(sd_kind("save/current/t273mine.sav"), 'f');
 	}
 }
-
-static const char *const t273_chains[] = {
-	"t273a.cin+t273b.pcx\";set t273mark 1;\"",
-	"t273a.cin+t273b.pcx\nset t273mark 1\n",
-};
 
 /* SV_Map itself, on a running server. */
 static void
@@ -779,10 +827,9 @@ t273_map_child(void *arg)
 }
 
 /* A `+` chain whose rest has a quote or a line break, from a savegame
-   and into SV_Map: refused, and at the end of the cinematic no second
-   command runs. Red before: the cinematic comes up and t273mark is 1.
-   Mutants: the quote, then the line break, dropped from SV_Map's
-   refusal. */
+   and into SV_Map: refused, and no second command runs. Red before: the
+   cinematic comes up, and at its end t273mark is 1. Mutants: the quote,
+   then the line break, dropped from SV_LevelNameRefusal. */
 TEST(sv_chain_queues_only_the_next_map)
 {
 	char out[16384], slot[] = "t273chain";
@@ -792,7 +839,7 @@ TEST(sv_chain_queues_only_the_next_map)
 	{
 		t273_write_ssv(slot, t273_chains[i], NULL, 0, 0);
 		t273_run(t273_load_child, slot, out, sizeof(out));
-		T273_HAS("refused a level name with a quote or a line break");
+		T273_HAS("server.ssv is damaged");
 		T273_HAS("t273 t273mark \"\"");
 
 		t273_run(t273_map_child, (void *)t273_chains[i], out, sizeof(out));
@@ -833,13 +880,13 @@ TEST(sv_chain_goes_on_to_the_next_map)
 }
 
 /* What a crafted server.ssv names besides latched cvars: a registered
-   cvar without CVAR_LATCH, one the game registers so later, `nextdemo`,
-   which SV_Map would queue as the player's text, and a latched info
-   cvar's value that no info string may hold. None is set, and the
-   console names each; the good records around them are. Red before: all
-   are set, and t273mark is 1 at the end of the cinematic. Mutants:
-   Cvar_SavedApply takes every registered cvar; Cvar_Get takes the value
-   without CVAR_LATCH; Cvar_SavedTake writes past Cvar_SetVar. */
+   cvar without CVAR_LATCH, one the game registers so later, `nextserver`
+   and `nextdemo`, which hold text that runs as the player's, and a
+   latched info cvar's value that no info string may hold. None is set,
+   and the console names each; the good records around them are. Red
+   before: all are set, and t273mark is 1 at the end of the cinematic.
+   Mutants: Cvar_SavedApply takes every registered cvar; Cvar_Get takes
+   the value without CVAR_LATCH; Cvar_SavedTake writes past Cvar_SetVar. */
 TEST(sv_load_sets_only_latched_cvars)
 {
 	static const char *const recs[] = {
@@ -847,13 +894,14 @@ TEST(sv_load_sets_only_latched_cvars)
 		"t273secret", "theirs",
 		"t273plain", "16",
 		"nextdemo", "set t273mark 1",
+		"nextserver", "set t273mark 2",
 		"t273info", "a;b",
 		"t273late", "6",
 		"t273late", "7",
 	};
 	char out[16384], slot[] = "t273set";
 
-	t273_write_ssv(slot, "t273a.cin", recs, 14, 0);
+	t273_write_ssv(slot, "t273a.cin", recs, 16, 0);
 	t273_run(t273_load_child, slot, out, sizeof(out));
 	T273_HAS(va("t273 state %d\n", (int)ss_cinematic));
 	T273_HAS("t273 t273known \"new\"");
@@ -866,6 +914,7 @@ TEST(sv_load_sets_only_latched_cvars)
 	T273_HAS("server.ssv: t273secret is not set: no latched cvar");
 	T273_HAS("server.ssv: t273plain is not set: no latched cvar");
 	T273_HAS("server.ssv: nextdemo is not set: no latched cvar");
+	T273_HAS("server.ssv: nextserver is not set: no latched cvar");
 	T273_LACKS("server.ssv: t273late");
 }
 
@@ -893,8 +942,8 @@ t273_wait_child(void *arg)
    long as the loaded game runs, over a level change and the refused load
    of a damaged save too, and no longer: the next game, however it comes
    up, does not get it. Red before: the next game has the 5. Mutants: the
-   values dropped at the end of SV_Loadgame_f (first two rows), or before
-   it checks the file (the second); the drop removed from SV_Map ("map"),
+   values dropped at the end of SV_Loadgame_f (first three rows), or before
+   it checks the file (the next two); the drop removed from SV_Map ("map"),
    from SV_Loadgame_f ("load t273ok"), from SV_Shutdown (the last
    three). */
 TEST(sv_load_value_waits_for_its_game_only)
@@ -906,9 +955,9 @@ TEST(sv_load_value_waits_for_its_game_only)
 	} next[] = {
 		{"gamemap t273c.pcx", "5"},
 		{"load t273cut", "5"},
+		{"load t273ref", "5"},  /* SV_Map would refuse it */
 		{"map t273b.pcx", "1"},
 		{"load t273ok", "1"},
-		{"load t273ref", "1"},  /* SV_Map refuses it */
 		{"killserver", "1"},
 		{"disconnect", "1"},
 	};
@@ -925,6 +974,54 @@ TEST(sv_load_value_waits_for_its_game_only)
 		t273_run(t273_wait_child, (void *)next[i].cmd, out, sizeof(out));
 		T273_HAS("server.ssv: t273client is not set: no latched cvar has that name yet.");
 		T273_HAS(va("t273 t273client \"%s\"", next[i].value));
+	}
+}
+
+/* A game over, `game` changed while it ran, then arg: the new game starts
+   with the other mod, whose autoexec.cfg runs then. */
+static void
+t453_child(void *arg)
+{
+	t273_server();
+	t272_exec("set game t453mod");
+	t272_exec("killserver");
+	T_EQ_STR(Cvar_VariableString("game"), "");
+	t272_exec(arg);
+	T_EQ_STR(Cvar_VariableString("game"), "t453mod");
+	T_EQ_STR(Cvar_VariableString("t453ran"), "t453ot.dm2");
+	printf("t453 state %d name %s\n", (int)Com_ServerState(), sv.name);
+	t273_print("nextserver");
+	printf("t273 end\n");
+}
+
+/* The name that starts is the one SV_Map checked, though the mod's configs
+   run commands before the game is up (FIX453). Red before under ASAN=1:
+   demomap's name is the command's own argument, which the first command of
+   the configs frees; map and gamemap pass a copy and are green before, by
+   design. Mutant: the copy made after SV_InitGame, as before. */
+TEST(sv_map_keeps_the_checked_name)
+{
+	static const struct
+	{
+		const char *cmd, *name, *next;
+		int state;
+	} cases[] = {
+		{"demomap t453up.dm2", "t453up.dm2", "", ss_demo},
+		{"demomap t453up.dm2+t273b.pcx", "t453up.dm2", "gamemap \"t273b.pcx\"", ss_demo},
+		{"map t453up.pcx", "t453up.pcx", "", ss_pic},
+		{"gamemap t453up.cin+t273b.pcx", "t453up.cin", "gamemap \"t273b.pcx\"", ss_cinematic},
+	};
+	static const char cfg[] = "set t453ran t453no.dm2\nset t453ran t453ot.dm2\n";
+	char out[16384];
+	size_t i;
+
+	t_write_file("data/t453mod/autoexec.cfg", cfg, strlen(cfg));
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		t273_run(t453_child, (void *)cases[i].cmd, out, sizeof(out));
+		T273_HAS(va("t453 state %d name %s\n", cases[i].state, cases[i].name));
+		T273_HAS(va("t273 nextserver \"%s\"", cases[i].next));
 	}
 }
 
@@ -1000,7 +1097,7 @@ t273_genuine_child(void *arg)
 	{
 		Cvar_FullSet("dedicated", "1", CVAR_NOSET);
 		Cvar_ForceSet(how, "1");
-		SV_InitGame();
+		SV_InitGame(false);
 		T_CHECK(svs.gamemode != GAMEMODE_SP);
 	}
 
@@ -1481,6 +1578,13 @@ T_455Who_f(void)
 	t455_who = Cbuf_ExecutingServerText();
 }
 
+/* A key pressed while the line runs, whatever it is bound to. */
+static void
+T_455Press_f(void)
+{
+	Key_AddBindingText('x', "t455who\n");
+}
+
 /* What SV_InitGame does first in the client program, and not in this one. */
 static void
 T_455Drop_f(void)
@@ -1498,6 +1602,7 @@ t455_start(void)
 	Cmd_AddCommand("bind", T_455Bind_f);
 	Cmd_AddCommand("t455who", T_455Who_f);
 	Cmd_AddCommand("t455drop", T_455Drop_f);
+	Cmd_AddCommand("t455press", T_455Press_f);
 	/* the client program: only it keeps an autosave */
 	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
 	Cvar_ForceSet("deathmatch", "0");
@@ -1937,7 +2042,9 @@ TEST(sv_text_says_which_server_wrote_it)
 }
 
 /* What the game here wrote, the player's line: the game's. With anything of
-   another server's in it, before or behind, it is that server's. */
+   another server's in it, before or behind, it is that server's. Two texts in
+   the buffer are two lines, each with its own owner, with no line end between
+   them too (FIX461). */
 static void
 t455_strictest_child(void *arg)
 {
@@ -1977,6 +2084,23 @@ t455_strictest_child(void *arg)
 		T_EQ_INT(t455_who, rows[i].who);
 	}
 
+	for (i = 0; i < 2; i++)
+	{
+		t455_who = -1;
+		(i ? Cbuf_AddServerText : Cbuf_AddGameText)("t455who \"");
+		(i ? Cbuf_AddGameText : Cbuf_AddServerText)("t455none\n");
+		t455_frame();
+		T_EQ_INT(t455_who, -1); /* the quote is open, the line is discarded */
+		(i ? Cbuf_AddServerText : Cbuf_AddGameText)("t455who ");
+		(i ? Cbuf_AddGameText : Cbuf_AddServerText)("t455none\n");
+		t455_frame();
+		T_EQ_INT(t455_who, i ? TEXT_SERVER : TEXT_GAME);
+		(i ? Cbuf_AddServerText : Cbuf_AddGameText)("t455none ");
+		(i ? Cbuf_AddGameText : Cbuf_AddServerText)("t455who\n");
+		t455_frame();
+		T_EQ_INT(t455_who, i ? TEXT_GAME : TEXT_SERVER);
+	}
+
 	printf("t455 refused\n");
 	t455_player("map t272ok $t455gn $t455sn\n");
 
@@ -1984,6 +2108,16 @@ t455_strictest_child(void *arg)
 	t455_state(T455_GAME);
 	t455_player("t455ga\n");
 	T_EQ_INT(Com_ServerState(), ss_pic);
+
+	/* a key that the game bound, pressed in another server's line */
+	t455_sent("bind x t455who\n");
+	t455_frame();
+	t455_key('x');
+	T_EQ_INT(t455_who, TEXT_GAME);
+	t455_state(T455_NONE);
+	t455_sent("t455press\n");
+	t455_frame();
+	T_EQ_INT(t455_who, TEXT_SERVER);
 
 	/* the same body from the game here: the alias is the game's, and it
 	   stays so when another server sends it again */
@@ -2015,8 +2149,8 @@ TEST(sv_line_belongs_to_the_strictest_owner_in_it)
 	/* the refusal names the cvar that it is for */
 	refused = strstr(out, "t455 refused");
 	T_REQUIRE(refused != NULL);
-	T_CHECK(strstr(refused, "a server wrote the value of t455sn.") != NULL);
-	T_CHECK(strstr(refused, "a server wrote the value of t455gn.") == NULL);
+	T_CHECK(strstr(refused, "the value of t455sn counts as one.") != NULL);
+	T_CHECK(strstr(refused, "the value of t455gn") == NULL);
 }
 
 /* A key that the client reads inside a line, as inside a server's precache
@@ -2127,14 +2261,16 @@ TEST(sv_key_during_a_servers_line_keeps_its_own_owner)
 	t273_run(t455_key_child, NULL, out, sizeof(out));
 }
 
-/* One message of the server that the client is connected to: the connect
+/* One message of the server that the client is connected to: text, the connect
    message, a frame, and text. */
 static void
-t455_message(const char *dir, const char *text)
+t455_message(char *first, const char *dir, const char *text)
 {
 	static byte buf[2048];
 
 	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteByte(&net_message, svc_stufftext);
+	MSG_WriteString(&net_message, first);
 	MSG_WriteByte(&net_message, svc_serverdata);
 	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
 	MSG_WriteLong(&net_message, 1);
@@ -2199,7 +2335,7 @@ t455_mid_server_child(void *arg)
 			Cbuf_AddText(start);
 		}
 
-		t455_message(i ? "t455srv" : "", "t455who\ngamemap t455c.pcx\n");
+		t455_message("", i ? "t455srv" : "", "t455who\ngamemap t455c.pcx\n");
 		t455_plays(__LINE__, "t272ok");
 		T_EQ_INT(t455_who, -1);
 
@@ -2234,20 +2370,27 @@ TEST(sv_server_message_keeps_its_owner_when_a_game_starts)
 	t273_run(t455_mid_server_child, NULL, out, sizeof(out));
 }
 
-/* The same in a message of a demo. No connection ends there, so the rest of
-   the message is read, as the demo's. The next one is the game's. */
+/* The same in a message of a demo. No connection ends there, but the message
+   does (FIX486). The next one is the game's. A demo whose own text ends its
+   server leaves nothing either: no text, and no game directory. */
 static void
 t455_mid_demo_child(void *arg)
 {
 	t455_start();
 	t455_state(T455_DEMO);
 	Cbuf_AddText("gamemap t272ok\n");
-	t455_message("", "t455who\ngamemap t455c.pcx\n");
-	T_EQ_INT(t455_who, TEXT_SERVER);
+	t455_message("", "", "t455who\ngamemap t455c.pcx\n");
+	T_EQ_INT(t455_who, -1);
 	t455_plays(__LINE__, "t272ok");
 	t455_sent("t455who\n");
 	t455_frame();
 	T_EQ_INT(t455_who, TEXT_GAME);
+
+	t455_state(T455_DEMO);
+	t455_message("killserver\n", "t455srv", "t455who\n");
+	T_EQ_INT(Com_ServerState(), ss_dead);
+	T_EQ_INT(t455_who, -1);
+	T_EQ_STR(Cvar_VariableString("game"), "");
 	printf("t273 end\n");
 }
 
@@ -2399,4 +2542,1014 @@ TEST(sv_load_keeps_the_game_directory)
 	{
 		t273_run(t479_child, (void *)&rows[i], out, sizeof(out));
 	}
+}
+
+/*
+ * A level that the player starts comes up at any moment of a demo (FIX486).
+ * The client and the server of this program talk over the loopback here, in
+ * the order of Qcommon_Frame and CL_Frame, while the stock demo loop plays.
+ */
+extern int cmd_wait;           /* src/common/cmdparser.c */
+extern char defer_text_buf[];
+extern cvar_t *cl_timeout;
+extern cvar_t *zombietime;
+void CL_ReadPackets(void);     /* src/client/cl_network.c */
+
+#define T486_FRAMES 16  /* two demos of the loop, and the start of the next */
+#define T486_DEMOMAP "{\n\"classname\" \"worldspawm\"\n}\n"  /* T272_ENTS but a letter */
+
+/* When in a frame the player's line comes. The frame's first run of the
+   buffer is before the server's part of it, and the second is the client's,
+   behind the messages that it reads and the keys. */
+typedef enum
+{
+	T486_FIRST,     /* the first run has it: what waited has waited enough */
+	T486_WAITING,   /* it waits behind the first run, for the second */
+	T486_KEY,       /* a key, the console or a menu, in the second run */
+	T486_MOMENTS
+} t486_when_t;
+
+typedef struct
+{
+	const char *line;
+	qboolean menu;  /* the menus' "new game" ends the connection first */
+} t486_line_t;
+
+static const t486_line_t t486_lines[] = {
+	{ "map t272ok\n", false },
+	{ "gamemap t272ok\n", false },
+	{ "load save1\n", false },
+	{ "newgame\n", false },
+	{ "loading ; killserver ; wait ; newgame\n", true },
+};
+
+static qboolean
+t486_connect(edict_t *ent, char *userinfo)
+{
+	return true;
+}
+
+static void
+t486_userinfo(edict_t *ent, char *userinfo)
+{
+}
+
+static void
+t486_ent(edict_t *ent)
+{
+}
+
+static void
+t486_think(edict_t *ent, usercmd_t *cmd)
+{
+}
+
+/* One message of a demo file, or its end marker. */
+static void
+t486_chunk(FILE *f, const sizebuf_t *msg)
+{
+	int n = LittleLong(msg ? msg->cursize : -1);
+
+	T_EQ_INT(fwrite(&n, 1, 4, f), 4);
+
+	if (msg)
+	{
+		T_EQ_INT(fwrite(msg->data, 1, msg->cursize, f), msg->cursize);
+	}
+}
+
+/* A demo of a level that is not the player's: the connect message, as
+   CL_Record_f writes it but for the first text, and two frames. */
+static void
+t486_write_demo(const char *rel)
+{
+	byte buf[MAX_MSGLEN];
+	char path[MAX_OSPATH];
+	sizebuf_t msg;
+	FILE *f;
+	int i;
+
+	sd_write(rel, "");
+	sd_path(path, sizeof(path), rel);
+	f = fopen(path, "wb");
+	T_REQUIRE(f != NULL);
+	SZ_Init(&msg, buf, sizeof(buf));
+	MSG_WriteByte(&msg, svc_stufftext); /* no recorded one starts so */
+	MSG_WriteString(&msg, "t455who\n");
+	MSG_WriteByte(&msg, svc_serverdata);
+	MSG_WriteLong(&msg, PROTOCOL_VERSION);
+	MSG_WriteLong(&msg, 0x10000 + 1);
+	MSG_WriteByte(&msg, 1);
+	MSG_WriteString(&msg, "");
+	MSG_WriteShort(&msg, 0);
+	MSG_WriteString(&msg, "a demo's level");
+	MSG_WriteByte(&msg, svc_configstring);
+	MSG_WriteShort(&msg, CS_MODELS + 1);
+	MSG_WriteString(&msg, "maps/t486demo.bsp");
+	MSG_WriteByte(&msg, svc_stufftext);
+	MSG_WriteString(&msg, "precache\n");
+	t486_chunk(f, &msg);
+
+	for (i = 1; i < 3; i++)
+	{
+		SZ_Clear(&msg);
+		MSG_WriteByte(&msg, svc_frame);
+		MSG_WriteLong(&msg, i);
+		MSG_WriteLong(&msg, -1);
+		MSG_WriteByte(&msg, 0);
+		MSG_WriteByte(&msg, 0);
+		MSG_WriteByte(&msg, svc_playerinfo);
+		MSG_WriteShort(&msg, 0);
+		MSG_WriteLong(&msg, 0);
+		MSG_WriteByte(&msg, svc_packetentities);
+		MSG_WriteShort(&msg, 0);
+		MSG_WriteByte(&msg, svc_stufftext);
+		MSG_WriteString(&msg, "t455who\n");
+		t486_chunk(f, &msg);
+	}
+
+	t486_chunk(f, NULL);
+	fclose(f);
+}
+
+static const t486_line_t *t486_line; /* what the player has yet to give */
+
+static void
+t486_give(void)
+{
+	if (t486_line->menu && (cls.state != ca_disconnected))
+	{
+		CL_Disconnect(); /* StartGame, in menu.c */
+	}
+
+	Cbuf_AddText(t486_line->line);
+	t486_line = NULL;
+}
+
+/* One frame of the program, in which the player's line comes at that moment.
+   If an error ends the frame first, the line comes in the next. */
+static void
+t486_frame(t486_when_t when)
+{
+	if (cmd_wait > 0)
+	{
+		cmd_wait = Sys_Milliseconds() - 17; /* a frame is a "wait" long */
+	}
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		if (t486_line && (when == T486_FIRST))
+		{
+			t486_give();
+		}
+
+		Cbuf_Execute();
+
+		if (t486_line && (when == T486_WAITING))
+		{
+			t486_give();
+		}
+
+		SV_Frame(100000);
+		/* the 3 s that a client waits before it asks again for a
+		   connection are over in every frame */
+		cls.realtime = Sys_Milliseconds();
+		cls.connect_time = cls.realtime - 3000;
+
+		CL_ReadPackets();
+
+		if (t486_line && (when == T486_KEY))
+		{
+			t486_give();
+		}
+
+		Cbuf_Execute();
+
+		/* CL_SendCmd, without the moves, and without the second that
+		   a client with nothing to say waits */
+		if (cls.state >= ca_connected)
+		{
+			if (cl.playernum == -1)
+			{
+				/* a cinematic, over at once: SCR_FinishCinematic */
+				MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+				MSG_WriteString(&cls.netchan.message, va("nextserver %i\n", cl.servercount));
+				cl.playernum = 0;
+			}
+
+			Netchan_Transmit(&cls.netchan, 0, NULL);
+		}
+
+		CL_CheckForResend();
+	}
+	else
+	{
+		CL_Drop(); /* Com_Error in the client program */
+	}
+
+	t_rearm_abortframe();
+}
+
+/* The program as it starts, and what plays there. */
+static void
+t486_start(const char *plays)
+{
+	netadr_t from;
+	byte buf[MAX_MSGLEN];
+	sizebuf_t msg;
+
+	t486_line = NULL;
+	SV_Shutdown("", false);
+	stub_client_connect();
+	cls.state = ca_disconnected;
+	cl_timeout = Cvar_Get("t486timeout", "120", 0);
+	zombietime = Cvar_Get("t486zombie", "0", 0); /* nor the 2 s of the server */
+	Cvar_Set("allow_download", "0"); /* no file is asked for first */
+	SZ_Init(&msg, buf, sizeof(buf));
+
+	while (NET_GetPacket(NS_CLIENT, &from, &msg) || NET_GetPacket(NS_SERVER, &from, &msg))
+	{
+	}
+
+	SZ_Clear(&cmd_text);
+	defer_text_buf[0] = 0;
+	cmd_wait = 0;
+	Cvar_Set("nextserver", "");
+	t273_write_ssv("save1", "t272ok", NULL, 0, 0);
+	Cbuf_AddText(va("%s\n", plays));
+}
+
+/* The player's level, and the demo's: the same but for a letter. */
+static void
+t486_write_maps(void)
+{
+	static byte map[4096];
+	int len = t272_build_map(map, T486_DEMOMAP, 0);
+
+	t272_write_map("maps/t272ok.bsp");
+	t272_write_map("maps/t486next.bsp");
+	t_write_file("data/baseq2/maps/t486demo.bsp", map, len);
+}
+
+/* The program with a client and the demos, before t486_start. */
+static void
+t486_setup(void)
+{
+	t455_start();
+	ge->ClientConnect = t486_connect;
+	ge->ClientUserinfoChanged = t486_userinfo;
+	ge->ClientBegin = t486_ent;
+	ge->ClientCommand = t486_ent;
+	ge->ClientDisconnect = t486_ent;
+	ge->ClientThink = t486_think;
+	t486_write_demo("demos/t486a.dm2");
+	t486_write_demo("demos/t486b.dm2");
+	Cbuf_AddText("alias d1 \"demomap t486a.dm2 ; set nextserver d2\"\n"
+		"alias d2 \"demomap t486b.dm2 ; set nextserver d1\"\n"
+		"alias newgame \"map *t455a.cin+t272ok\"\n");
+	t455_frame();
+}
+
+/* The demo loop, a demo with no next one, whose end stops the server, a
+   level, whose connect message can be interrupted as well, and a cinematic
+   with a demo or a level behind it. */
+static const char *const t486_plays[] = {
+	"d1", "demomap t486a.dm2", "map t272ok",
+	"demomap t455a.cin ; set nextserver d2", "map *t455a.cin+t486next"
+};
+
+#define T486_PLAYS ((int)(sizeof(t486_plays) / sizeof(t486_plays[0])))
+
+/* The line comes at one moment of what plays. In the end the level is up,
+   behind its cinematic for a new game, and the client is in it, and at no time
+   was the demo's map or text its own. */
+static void
+t486_moment(const t486_line_t *l, const char *plays, int frame, t486_when_t when)
+{
+	const char *wrong = "";
+	int i;
+
+	t486_start(plays);
+
+	for (i = 0; i < frame; i++)
+	{
+		t486_frame(when);
+	}
+
+	t486_line = l;
+
+	for (i = 0; i < T486_FRAMES; i++)
+	{
+		t455_who = -1;
+		t486_frame(when);
+
+		if (t455_who == TEXT_GAME)
+		{
+			wrong = ", a demo's text is the game's";
+		}
+
+		if ((Com_ServerState() == ss_game) && !strcmp(CM_EntityString(), T486_DEMOMAP))
+		{
+			wrong = ", the collision map is the demo's";
+		}
+	}
+
+	if ((Com_ServerState() != ss_game) || strcmp(sv.name, "t272ok") || *wrong ||
+		(cl.servercount != svs.spawncount) || (svs.clients[0].state != cs_spawned))
+	{
+		t_fail(__FILE__, __LINE__, "%.7s in \"%s\", frame %d, moment %d: level \"%s\", state %d, client %d%s%s",
+			l->line, plays, frame, when, sv.name, Com_ServerState(),
+			cls.state, (cl.servercount != svs.spawncount) ? ", not joined" : "", wrong);
+	}
+}
+
+static void
+t486_level_child(void *arg)
+{
+	t486_when_t when;
+	int i, frame;
+
+	t486_setup();
+
+	for (i = 0; i < T486_PLAYS; i++)
+	{
+		for (when = 0; when < T486_MOMENTS; when++)
+		{
+			for (frame = 0; frame < T486_FRAMES; frame++)
+			{
+				t486_moment(arg, t486_plays[i], frame, when);
+			}
+		}
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_level_comes_up_at_any_moment_of_a_demo)
+{
+	static char out[1 << 21];
+	int i;
+
+	t486_write_maps();
+
+	for (i = 0; i < (int)(sizeof(t486_lines) / sizeof(t486_lines[0])); i++)
+	{
+		t273_run(t486_level_child, (void *)&t486_lines[i], out, sizeof(out));
+	}
+}
+
+/* The player's lines fill the buffer, so that the line of the next server does
+   not fit in front of them. It is lost, as it was behind them, and the level
+   still comes up. */
+static void
+t486_full_child(void *arg)
+{
+	static char text[32768];
+	const t486_line_t full = { text, false };
+	int i, frame;
+
+	memset(text, ' ', sizeof(text) - 1);
+	memcpy(text, "gamemap t272ok\n", 15);
+	t486_setup();
+
+	for (i = 0; i < T486_PLAYS; i++)
+	{
+		for (frame = 0; frame < T486_FRAMES; frame++)
+		{
+			t486_moment(&full, t486_plays[i], frame, T486_WAITING);
+		}
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_level_comes_up_from_a_full_buffer)
+{
+	static char out[1 << 21];
+
+	t486_write_maps();
+	t273_run(t486_full_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "No room in the command buffer, not run: ") != NULL);
+}
+
+/* What a demo does that nobody interrupts, frame by frame: which one plays,
+   the client's state, "m" once the client has the demo's map, and "s" where a
+   text of the demo's ran as such. */
+static void
+t486_alone_child(void *arg)
+{
+	static const char *const want[] = {
+		"a2.. a3.. a3ms a4ms a4ms b4.. b4.. b3.. b3ms b4ms b4ms a4.. a4.. a3.. a3ms a4ms ",
+		"a2.. a3.. a3ms a4ms a4ms -4m. -1m. -1m. -1m. -1m. -1m. -1m. -1m. -1m. -1m. -1m. ",
+	};
+	char got[T486_FRAMES * 5 + 1];
+	int i, frame;
+
+	t486_setup();
+
+	for (i = 0; i < 2; i++)
+	{
+		t486_start(t486_plays[i]);
+
+		for (frame = 0; frame < T486_FRAMES; frame++)
+		{
+			t455_who = -1;
+			t486_frame(T486_FIRST);
+			snprintf(got + frame * 5, 6, "%c%d%c%c ", sv.name[0] ? sv.name[4] : '-', cls.state,
+				strcmp(CM_EntityString(), T486_DEMOMAP) ? '.' : 'm', (t455_who < 0) ? '.' : (t455_who == TEXT_SERVER) ? 's' : '!');
+		}
+
+		T_EQ_STR(got, want[i]);
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_demo_that_nobody_interrupts_plays_as_before)
+{
+	char out[16384];
+
+	t486_write_maps();
+	t273_run(t486_alone_child, NULL, out, sizeof(out));
+}
+
+/* The last message of a server, twice to each client, byte for byte, and what
+   is in net_message then stays there. */
+static void
+t486_final_child(void *arg)
+{
+	static const struct
+	{
+		qboolean reconnect;
+		const char *bytes;
+		int len;
+	} rows[] = {
+		{ true, "\x0a\x02t486 bye\n\0\x08", 13 },
+		{ false, "\x0a\x02t486 bye\n\0\x07", 13 },
+	};
+	byte buf[MAX_MSGLEN];
+	netadr_t from;
+	sizebuf_t msg;
+	int i, n;
+
+	t455_start();
+
+	for (i = 0; i < 2; i++)
+	{
+		t486_start("");
+		t273_server();
+		svs.num_client_entities = UPDATE_BACKUP * 64; /* one client */
+		memset(&from, 0, sizeof(from));
+		from.type = NA_LOOPBACK;
+		svs.clients[0].state = cs_connected;
+		Netchan_Setup(NS_SERVER, &svs.clients[0].netchan, from, 0);
+		SZ_Init(&net_message, net_message_buffer, MAX_MSGLEN);
+		MSG_WriteString(&net_message, "under read");
+		SV_FinalMessage("t486 bye\n", rows[i].reconnect);
+		T_EQ_INT(net_message.cursize, 11);
+		T_EQ_STR((char *)net_message.data, "under read");
+		SZ_Init(&msg, buf, sizeof(buf));
+
+		for (n = 0; NET_GetPacket(NS_CLIENT, &from, &msg); n++)
+		{
+			T_EQ_INT(msg.cursize, 8 + rows[i].len);
+			T_CHECK(!memcmp(msg.data + 8, rows[i].bytes, rows[i].len));
+		}
+
+		T_EQ_INT(n, 2);
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_final_message_leaves_the_one_under_read)
+{
+	char out[16384];
+
+	t273_run(t486_final_child, NULL, out, sizeof(out));
+}
+
+/*
+ * A cut or odd save never ends the engine (FIX434).
+ */
+
+/* a level name whose save/current/<name>.sv2 is longer than MAX_QPATH */
+#define T434_LVL "t434lvl-as-long-as-a-level-name-can-be-xxxxxxxxxxxxxxx"
+
+static void
+t434_read_level(const char *filename)
+{
+	printf("t434 level %s \"%s\"\n", filename, sv.configstrings[CS_LIGHTS]);
+}
+
+/* the engine's own save of a level, whose .sav the fake game does not write */
+static void
+t434_save_child(void *arg)
+{
+	t273_server();
+	Cvar_ForceSet("singleplayer", "1");
+	Cvar_ForceSet("deathmatch", "0");
+	Cvar_ForceSet("coop", "0");
+	Q_strlcpy(sv.name, T434_LVL, sizeof(sv.name));
+	Q_strlcpy(sv.configstrings[CS_LIGHTS], "t434cs", sizeof(sv.configstrings[0]));
+	Q_strlcpy(svs.mapcmd, T434_LVL, sizeof(svs.mapcmd));
+	sd_write("save/current/" T434_LVL ".sav", "level\n");
+	t272_exec("save t434ok");
+	printf("t273 end\n");
+}
+
+/* The open descriptors that are not sockets: a load opens each server socket
+   that is not open yet, as when another process had the port. */
+static int
+t434_open_files(void)
+{
+	DIR *d = opendir("/dev/fd");
+	struct dirent *e;
+	struct stat st;
+	int n = 0;
+
+	T_CHECK(d != NULL);
+
+	if (!d)
+	{
+		return -1;
+	}
+
+	while ((e = readdir(d)) != NULL)
+	{
+		if ((e->d_name[0] != '.') && (fstat(atoi(e->d_name), &st) == 0) &&
+			!S_ISSOCK(st.st_mode))
+		{
+			n++;
+		}
+	}
+
+	closedir(d);
+	return n;
+}
+
+/* `load t434cut`, then a load of the whole save */
+static void
+t434_load_child(void *arg)
+{
+	int before;
+
+	t273_server();
+	t273_ge->ReadLevel = t434_read_level;
+	NET_Config(true); /* its sockets stay open */
+	before = t434_open_files();
+	t272_exec("load t434cut");
+	printf("t434 state %d\n", (int)Com_ServerState());
+	T_EQ_INT(t434_open_files(), before);
+	t272_exec("load t434ok");
+	printf("t434 then %d\n", (int)Com_ServerState());
+	printf("t273 end\n");
+}
+
+/* A level's .sv2 cut at the start, inside the configstrings, at their end,
+   inside the portal states or one byte before the end, or not there beside
+   its .sav: the load is refused with a line, no server runs, no file is
+   left open and the whole save then loads. Uncut (the last row) it loads.
+   Red before: the .sv2 of its 54-character level is not opened and a
+   server runs; with a short name each cut ends the child with 1, "FS_Read:
+   0 bytes read"; with the .sv2 missing, a server runs. Mutants: short
+   portal states taken; whole ones refused; the file not closed; a missing
+   one passed over. */
+TEST(sv_load_cut_level_file_drops)
+{
+	const off_t strings = sizeof(sv.configstrings);
+	char out[16384], ok[] = "t434ok", cut[] = "t434cut", path[MAX_OSPATH];
+	char comment[SAVE_COMMENT_CHARS];
+	struct stat st;
+	size_t i;
+
+	/* the save writes over a damaged one */
+	t272_write_map("maps/" T434_LVL ".bsp");
+	t273_write_ssv(ok, T434_LVL, NULL, 0, 1);
+	T_EQ_INT(SV_SaveSlotState(ok, comment), SAVE_DAMAGED);
+	t273_run(t434_save_child, NULL, out, sizeof(out));
+	T_EQ_INT(SV_SaveSlotState(ok, comment), SAVE_GOOD);
+
+	sd_path(path, sizeof(path), "save/t434ok/" T434_LVL ".sv2");
+	T_REQUIRE((stat(path, &st) == 0) && (st.st_size > strings));
+	sd_path(path, sizeof(path), "save/t434cut/" T434_LVL ".sv2");
+
+	/* -1: the file is removed */
+	const off_t sizes[] = {-1, 0, strings / 2, strings, strings + 1,
+		st.st_size - 1, st.st_size};
+
+	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+	{
+		const int whole = sizes[i] == st.st_size;
+
+		T_CHECK(SV_CopySaveGame(ok, cut));
+		T_EQ_INT((sizes[i] < 0) ? unlink(path) : truncate(path, sizes[i]), 0);
+		t273_run(t434_load_child, NULL, out, sizeof(out));
+		T_EQ_INT(strstr(out, "Can't load the level: ") == NULL, whole);
+		T_EQ_INT(strstr(out, ".sv2 is missing") != NULL, sizes[i] < 0);
+		T273_HAS(va("t434 state %d\n", whole ? (int)ss_game : (int)ss_dead));
+		T273_HAS("t434 level " T434_LVL ".sav \"t434cs\"");
+		T273_HAS(va("t434 then %d\n", (int)ss_game));
+	}
+}
+
+/* what maxclients becomes in the game of a save that names it, and in any
+   other game: a new one, or that of a save that does not name it */
+static const struct
+{
+	const char *value;
+	int coopsave, coop, dmsave, dm;
+} t434_counts[] = {
+	{"3.5", 3, 3, 3, 3},
+	{"2.999", 2, 2, 2, 2},
+	{"1.5", 1, 4, 1, 8},
+	{"0.5", 4, 4, 8, 8},
+	{"-1", 4, 4, 8, 8},
+	{"-1.5", 4, 4, 8, 8},
+	{"nan", 4, 4, 8, 8},
+	{"inf", 4, 4, 256, 256},
+	{"-inf", 4, 4, 8, 8},
+	{"1e9", 4, 4, 256, 256},
+	{"255.5", 4, 4, 255, 255},
+	{"256.5", 4, 4, 256, 256},
+	{"", 4, 4, 8, 8},
+	{"word", 4, 4, 8, 8},
+	{"1", 1, 4, 1, 8},
+};
+
+/* The server that is up: its clients are allocated, counted by its loops
+   and shown to players as the same whole number, want. */
+static void
+t434_same(const char *value, int want)
+{
+	int i, loops = 0;
+
+	for (i = 0; i < maxclients->value; i++)
+	{
+		loops++;
+	}
+
+	if ((loops != want) || (maxclients->value != want) ||
+		(Z_BlockSize(svs.clients) != want * sizeof(client_t)) ||
+		(svs.num_client_entities != want * UPDATE_BACKUP * 64) ||
+		strcmp(Cvar_VariableString("maxclients"), va("%i", want)))
+	{
+		t_fail(__FILE__, __LINE__, "maxclients \"%s\": %d in the loops, %g clients allocated, \"%s\" shown, not %d",
+			value, loops, (double)Z_BlockSize(svs.clients) / sizeof(client_t),
+			Cvar_VariableString("maxclients"), want);
+	}
+}
+
+/* arg: 'c' for coop or 'd' for a deathmatch, then where the value comes
+   from: 's' a save (the slots the parent wrote), 'c' the console while a
+   server runs, 'l' the command line, before SV_Init registers the cvar,
+   'n' the console, for the load of a save that names no maxclients */
+static void
+t434_count_child(void *arg)
+{
+	const char *how = arg;
+	const int dm = how[0] == 'd', save = how[1] == 's';
+	int i;
+
+	t273_server();
+	Cvar_ForceSet("coop", dm ? "0" : "1");
+	Cvar_ForceSet("deathmatch", dm ? "1" : "0");
+	Cvar_ForceSet("singleplayer", "0");
+
+	for (i = 0; i < (int)(sizeof(t434_counts) / sizeof(t434_counts[0])); i++)
+	{
+		if (save)
+		{
+			t272_exec(va("load t434n%d", i));
+		}
+		else
+		{
+			if (how[1] == 'l')
+			{
+				SV_Shutdown("", false);
+				t273_forget("maxclients");
+			}
+
+			t272_exec(va("set maxclients \"%s\"", t434_counts[i].value));
+			maxclients = Cvar_Get("maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH);
+			t272_exec((how[1] == 'n') ? "load t434nomax" : "map t434a.pcx");
+		}
+
+		t434_same(t434_counts[i].value, dm ?
+			(save ? t434_counts[i].dmsave : t434_counts[i].dm) :
+			(save ? t434_counts[i].coopsave : t434_counts[i].coop));
+	}
+
+	/* every whole number stays, up to the limit of the game */
+	for (i = 2; (how[1] == 'c') && (i <= (dm ? MAX_CLIENTS : 4)); i++)
+	{
+		t272_exec(va("set maxclients %d", i));
+		t272_exec("map t434a.pcx");
+		t434_same("a whole number", i);
+	}
+
+	printf("t273 end\n");
+}
+
+/* Red before: 3.5 allocates 3.5 clients and the loops reach a fourth, and
+   nan ends the engine. Mutants: the value not made whole; made whole after
+   the limits are applied (1.5 becomes 1); rounded to the nearest (3.5 is 4);
+   nan left as it is; what is below 1 made 1 (0.5 from a save); 1 taken
+   from a save that does not name it, or raised in one that does. */
+TEST(sv_maxclients_is_one_whole_number)
+{
+	static const char *const how[] = {"cs", "cc", "cl", "cn", "ds", "dc", "dl", "dn"};
+	static char out[1 << 20];
+	size_t i;
+
+	for (i = 0; i < sizeof(t434_counts) / sizeof(t434_counts[0]); i++)
+	{
+		const char *const recs[] = {"maxclients", t434_counts[i].value};
+		char slot[16];
+
+		snprintf(slot, sizeof(slot), "t434n%d", (int)i);
+		t273_write_ssv(slot, "t434a.pcx", recs, 2, 0);
+	}
+
+	t273_write_ssv("t434nomax", "t434a.pcx", NULL, 0, 0);
+
+	for (i = 0; i < sizeof(how) / sizeof(how[0]); i++)
+	{
+		t273_run(t434_count_child, (void *)how[i], out, sizeof(out));
+	}
+}
+
+/* a game that saves a byte for each client it has, as the stock game a
+   client, and has to find as many again */
+static void
+t434_write_game(const char *filename, qboolean autosave)
+{
+	FILE *f = fopen(filename, "wb");
+
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
+	fprintf(f, "%.*s", (int)maxclients->value, "cccc");
+	fclose(f);
+}
+
+static void
+t434_read_game(const char *filename)
+{
+	struct stat st;
+	const int none = stat(filename, &st);
+
+	T_CHECK(!none);
+
+	if (none)
+	{
+		return;
+	}
+
+	printf("t434 read %d of %d\n", (int)maxclients->value, (int)st.st_size);
+}
+
+/* A coop game of arg players that the engine saves, loads, saves again and
+   loads again. 1.5 is what an older engine left in the cvar of its game. */
+static void
+t434_coop_child(void *arg)
+{
+	int i, fd, type, sockets = 0;
+	socklen_t len = sizeof(type);
+
+	t273_server();
+	t273_ge->WriteGame = t434_write_game;
+	t273_ge->ReadGame = t434_read_game;
+	Cvar_ForceSet("coop", "1");
+	Cvar_ForceSet("deathmatch", "0");
+	Cvar_ForceSet("singleplayer", "0");
+	Cvar_ForceSet("maxclients", arg);
+	t272_exec("map " T434_LVL);
+	Cvar_ForceSet("maxclients", arg);
+
+	for (i = 0; i < 2; i++)
+	{
+		t272_exec("save t434coop");
+		Cvar_ForceSet("maxclients", "3");
+		t272_exec("load t434coop");
+		T_EQ_INT(Com_ServerState(), ss_game);
+		T_EQ_INT(svs.gamemode, GAMEMODE_COOP);
+		t434_same(arg, atoi(arg));
+	}
+
+	/* players can still join */
+	for (fd = 3; fd < 64; fd++)
+	{
+		sockets += !getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) && (type == SOCK_DGRAM);
+	}
+
+	T_CHECK(sockets > 0);
+	printf("t273 end\n");
+}
+
+/* The engine's own saves of coop games load with the clients they hold, one
+   for the 1.5 of an older engine, and so do the saves of the loaded games.
+   Red before: the game reads 4 clients where there is 1. Mutants: 1 raised
+   to 4 for a save too; only a fraction kept at 1 (the second save); the
+   network closed for one client. */
+TEST(sv_load_coop_save_keeps_its_clients)
+{
+	static const char *const players[] = {"2", "3", "4", "1.5"};
+	char out[16384], want[32], *line;
+	size_t i;
+
+	t272_write_map("maps/" T434_LVL ".bsp");
+
+	for (i = 0; i < sizeof(players) / sizeof(players[0]); i++)
+	{
+		const int n = atoi(players[i]);
+
+		snprintf(want, sizeof(want), "t434 read %d of %d\n", n, n);
+		t273_run(t434_coop_child, (void *)players[i], out, sizeof(out));
+		line = strstr(out, want);
+		T_CHECK(line && strstr(line + 1, want));
+	}
+}
+
+static void
+t434_nocount_child(void *arg)
+{
+	t273_server();
+	Cvar_Get("coop", "0", CVAR_SERVERINFO | CVAR_LATCH);
+	Cvar_ForceSet("coop", "0");
+	Cvar_ForceSet("deathmatch", "0");
+	Cvar_ForceSet("singleplayer", "1");
+	Cvar_ForceSet("maxclients", "1");
+	t272_exec("load t434nocnt");
+	T_EQ_INT(svs.gamemode, GAMEMODE_COOP);
+	t434_same("(not in the save)", 4);
+	printf("t273 end\n");
+}
+
+/* A coop save that names no maxclients, or a value that the cvar refuses,
+   has the 4 clients of a new game in a program that was in single player.
+   Red before: it had the 1 of the program. Mutants: 1 taken from any save;
+   from any save that names maxclients. */
+TEST(sv_load_coop_save_without_maxclients)
+{
+	static const char *const recs[] = {"coop", "1", "singleplayer", "0", "maxclients", "4;"};
+	char out[16384];
+	int n;
+
+	for (n = 4; n <= 6; n += 2)
+	{
+		t273_write_ssv("t434nocnt", "t434a.pcx", recs, n, 0);
+		t273_run(t434_nocount_child, NULL, out, sizeof(out));
+	}
+}
+
+/* The autosave that a listen server writes at each gamemap, in a deathmatch
+   of one client: 1.5 is what an older engine left in the cvar of its game. */
+static void
+t434_dm_child(void *arg)
+{
+	int i;
+
+	t273_server();
+	t273_ge->WriteGame = t434_write_game;
+	t273_ge->ReadGame = t434_read_game;
+	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
+	Cvar_ForceSet("coop", "0");
+	Cvar_ForceSet("deathmatch", "1");
+	Cvar_ForceSet("singleplayer", "0");
+	t272_exec("map t434a.pcx");
+	Cvar_ForceSet("maxclients", "1.5");
+
+	for (i = 0; i < 2; i++)
+	{
+		t272_exec("gamemap t434a.pcx");
+		t272_exec("set maxclients 3");
+		t272_exec("load save0");
+		T_EQ_INT(svs.gamemode, GAMEMODE_DM);
+		t434_same("1.5", 1);
+	}
+
+	t272_exec("map t434a.pcx");
+	t434_same("a new game", 8);
+	printf("t273 end\n");
+}
+
+/* That autosave loads with the one client it holds, and so does the autosave
+   of the loaded game; the next new game has 8. Red before: the game reads 8
+   clients where there is 1. Mutant: 1 raised to 8 for a save too. */
+TEST(sv_load_deathmatch_autosave_keeps_its_client)
+{
+	static const char want[] = "t434 read 1 of 1\n";
+	char out[16384], *line;
+
+	t273_run(t434_dm_child, NULL, out, sizeof(out));
+	line = strstr(out, want);
+	T_CHECK(line && strstr(line + 1, want));
+}
+
+static void
+t434_nested_child(void *arg)
+{
+	t273_server();
+	Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	Cvar_Set("game", "t434mod");
+	t272_exec("load t434a");
+	printf("t434 mapcmd %.20s\nt273 end\n", svs.mapcmd);
+}
+
+/* A `load` starts the level of the file it checked, whatever slot a command
+   reads while the game starts. Red before: the refused file's map ran.
+   Mutant: the map command read from serverfile once the game has started. */
+TEST(sv_load_keeps_its_map_command)
+{
+	char out[16384], path[MAX_OSPATH];
+
+	/* a refused slot, and a config that loads it when the game changes */
+	FS_BuildGameSpecificSearchPath("t434mod");
+	t273_write_ssv("t434b", "other.pcx", NULL, 0, 1);
+	sd_write("autoexec.cfg", "load t434b\n");
+	sd_path(path, sizeof(path), "autoexec.cfg");
+	FS_BuildGameSpecificSearchPath("");
+	t273_write_ssv("t434a", "wanted.pcx", NULL, 0, 0);
+	t273_run(t434_nested_child, NULL, out, sizeof(out));
+	T273_HAS("t434 mapcmd wanted.pcx");
+
+	/* the mod's directory lasts for the whole run, and a later change to
+	   t434mod would run this file */
+	T_EQ_INT(unlink(path), 0);
+}
+
+/* What the menus ask of a slot: no server.ssv is empty; a file cut at the
+   start, inside each field or one byte before the end, one with no NUL in
+   its comment, and one byte of a next record are damaged, as `load` finds
+   them; a whole one gives its comment as it is. Each form of map command
+   that a game stores is good, and so are 1023 cvars, but not 1024. Nothing
+   is printed and no value is kept. Mutants: a cut record taken; the
+   comment's NUL not asked for; no limit; a space, a byte outside ASCII or
+   63 characters refused in the map command. */
+TEST(sv_save_slot_state)
+{
+	static const char *const recs[] = {"t434client", "5"};
+	const int whole = SAVE_COMMENT_CHARS + MAX_SAVE_TOKEN_CHARS +
+		LATCH_CVAR_SAVELENGTH + 128;
+	const int cuts[] = {0, 1, 128, 129, 128 + LATCH_CVAR_SAVELENGTH - 1,
+		whole - SAVE_COMMENT_CHARS, whole - SAVE_COMMENT_CHARS + 1, whole};
+	static const char *const maps[] = {"base1", "*base1", "base2$base1",
+		"eou1_.cin+*bunk1$start", "victory.pcx", "demo1.dm2", "my map",
+		"gel\303\244nde", "dir/a..b",
+		"t434-a-name-of-63-characters-is-the-longest-a-level-can-hav.pcx"};
+	static const char *many[2 * 1024];
+	char comment[SAVE_COMMENT_CHARS], path[MAX_OSPATH];
+	size_t i;
+	FILE *f;
+
+	memset(comment, 'x', sizeof(comment));
+	T_EQ_INT(SV_SaveSlotState("t434none", comment), SAVE_EMPTY);
+	T_EQ_STR(comment, "<empty>");
+
+	for (i = 0; i < sizeof(cuts) / sizeof(cuts[0]); i++)
+	{
+		t273_write_ssv("t434slot", "t434a.pcx", recs, 2, cuts[i]);
+		memset(comment, 'x', sizeof(comment));
+		T_EQ_INT(SV_SaveSlotState("t434slot", comment), i ? SAVE_DAMAGED : SAVE_GOOD);
+		T_EQ_STR(comment, i ? "<damaged>" : "t273");
+	}
+
+	/* the longest comment, then the same bytes with no NUL after them */
+	t273_write_ssv("t434slot", "t434a.pcx", recs, 2, 0);
+	sd_path(path, sizeof(path), "save/t434slot/server.ssv");
+	f = fopen(path, "r+b");
+	T_REQUIRE(f != NULL);
+	fputs("ENTERING 2345678901234567890123", f);
+	fclose(f);
+	T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_GOOD);
+	T_EQ_STR(comment, "ENTERING 2345678901234567890123");
+	f = fopen(path, "r+b");
+	T_REQUIRE(f != NULL);
+	fputs("ENTERING 23456789012345678901234", f);
+	fclose(f);
+	T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_DAMAGED);
+
+	for (i = 0; i < sizeof(maps) / sizeof(maps[0]); i++)
+	{
+		t273_write_ssv("t434slot", maps[i], recs, 2, 0);
+		T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_GOOD);
+	}
+
+	for (i = 0; i < 2 * 1024; i++)
+	{
+		many[i] = "x";
+	}
+
+	t273_write_ssv("t434slot", "t434a.pcx", many, 2 * 1023, 0);
+	T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_GOOD);
+	t273_write_ssv("t434slot", "t434a.pcx", many, 2 * 1024, 0);
+	T_EQ_INT(SV_SaveSlotState("t434slot", comment), SAVE_DAMAGED);
+
+	T_CHECK(strstr(t_console(), "damaged") == NULL);
+	T_EQ_STR(Cvar_Get("t434client", "1", CVAR_LATCH)->string, "1");
 }

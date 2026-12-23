@@ -166,6 +166,66 @@ TEST(cvar_player_set_runs_as_player)
 	cs_teardown();
 }
 
+/* Cvar_ServerReplaced (FIX444): the value before the first of the server's lines, whichever way they write it. */
+TEST(cvar_server_replaced_is_the_value_before_its_first_line)
+{
+	cs_setup();
+	Com_SetServerState(ss_dead);
+
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_none"), "");
+	player_line("set t_cs_r 1\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("set t_cs_r 1\n");           /* changes nothing */
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("set t_cs_r 2\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "1");
+	server_line("set t_cs_r 3\nset t_cs_r 4 a\ntoggle t_cs_r 5 6\nt_cs_r 7\nset t_cs_r 1\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "1");
+
+	/* the player's value again, and the next line of the server's */
+	player_line("set t_cs_r 8\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("set t_cs_r 9 a\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "8");
+	Cvar_SetByPlayer("t_cs_r", "9");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("inc t_cs_r\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "9");
+
+	/* the engine's write, a menu's say: what the next line replaces is not the value kept */
+	Cvar_Set("t_cs_r", "11");
+	T_CHECK(Cvar_ServerWrote("t_cs_r"));
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	server_line("set t_cs_r 9\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "");
+	player_line("set t_cs_r 8\n");
+	server_line("set t_cs_r 9\n");
+	Cvar_Set("t_cs_r", "9");                 /* changes nothing */
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_r"), "8");
+
+	/* one that the server creates replaces nothing, also after the player's reset to its value */
+	server_line("set t_cs_new 5\nset t_cs_new2 5 a\n");
+	T_CHECK(Cvar_ServerWrote("t_cs_new") && Cvar_ServerWrote("t_cs_new2"));
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_new"), "");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_new2"), "");
+	player_line("set t_cs_new 6\nreset t_cs_new\n");
+	T_CHECK(Cvar_ServerWrote("t_cs_new"));
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_new"), "");
+
+	/* a latched one: the value it held, or the one that waited */
+	Cvar_Get("t_cs_l", "0", CVAR_LATCH);
+	server_line("set t_cs_l 1\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_l"), "0");
+	player_line("set t_cs_l 2\n");
+	Com_SetServerState(ss_cinematic);
+	player_line("set t_cs_l 3\n");
+	server_line("set t_cs_l 4\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_l"), "2");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_l"), "3");
+
+	cs_teardown();
+}
+
 /* Cvar_SetByPlayer, the menu's write (FIX426): the value is the
    player's from C too, outside any line, the server's own value
    included. A write that leaves the server's value in the cvar, because
@@ -196,6 +256,35 @@ TEST(cvar_set_by_player_takes_only_its_own_value)
 
 	Cvar_SetByPlayer("t_cs_info", "6");
 	T_CHECK(!Cvar_ServerWrote("t_cs_info"));
+
+	cs_teardown();
+}
+
+static void
+T_CsByPlayer_f(void)
+{
+	Cvar_SetByPlayer("t_cs_menu", Cmd_Argv(1));
+}
+
+/* In a line the line's owner has the value: a server's stays the
+   server's, the same value and another. */
+TEST(cvar_set_by_player_in_a_line)
+{
+	cs_setup();
+
+	if (!Cmd_Exists("t_cs_by_player"))
+	{
+		Cmd_AddCommand("t_cs_by_player", T_CsByPlayer_f);
+	}
+
+	server_line("set t_cs_menu 1\n");
+	server_line("t_cs_by_player 1\n");
+	T_CHECK(Cvar_ServerWrote("t_cs_menu"));
+	server_line("t_cs_by_player 2\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_menu"), "2");
+	T_CHECK(Cvar_ServerWrote("t_cs_menu"));
+	player_line("t_cs_by_player 2\n");
+	T_CHECK(!Cvar_ServerWrote("t_cs_menu"));
 
 	cs_teardown();
 }
@@ -624,6 +713,7 @@ TEST(cvar_latched_live_value_keeps_its_owner)
 	Com_SetServerState(ss_cinematic);
 	player_line("set t_cs_live B\n");
 	server_line("set t_cs_live C\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_live"), "B"); /* what the player lost, not what A was written over */
 	Cvar_GetLatchedVars();
 	T_EQ_STR(Cvar_VariableString("t_cs_live"), "C");
 	T_CHECK(Cvar_ServerWrote("t_cs_live"));
@@ -640,6 +730,76 @@ TEST(cvar_latched_live_value_keeps_its_owner)
 	Cvar_GetLatchedVars();
 	T_EQ_STR(Cvar_VariableString("t_cs_live"), "B");
 	T_CHECK(!Cvar_ServerWrote("t_cs_live"));
+	cs_teardown();
+}
+
+static void
+T_CsModule_f(void)
+{
+	Cvar_SetByGame("t_cs_lent", "t_cs_probe", false);
+}
+
+/* FIX454 on FIX483: a text that the game module writes counts as a server's
+   while the engine has borrowed the cvar too. It is the cvar's then, as a
+   server's line is, and does not wait as the player's. */
+TEST(cvar_borrowed_takes_no_module_text_as_the_players)
+{
+	cs_setup();
+	Cvar_Get("t_cs_lent", "0", CVAR_ARCHIVE);
+	player_line("set t_cs_lent 2\n");
+	Cvar_Borrow("t_cs_lent", "1");
+	Cmd_AddCommand("t_cs_module", T_CsModule_f);
+	player_line("t_cs_module\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_lent"), "t_cs_probe");
+	T_CHECK(Cvar_ServerWrote("t_cs_lent"));
+	Cvar_GiveBack("t_cs_lent");
+	T_EQ_STR(Cvar_VariableString("t_cs_lent"), "2");
+	T_CHECK(!Cvar_ServerWrote("t_cs_lent"));
+	Cmd_RemoveCommand("t_cs_module");
+	cs_teardown();
+}
+
+/* FIX455: the mark says which server's text it was. A borrowed value goes back
+   with that; what a menu puts back counts as another server's. */
+TEST(cvar_put_back_says_which_server)
+{
+	cs_setup();
+	Cvar_Get("t_cs_which", "0", 0);
+	Cbuf_AddGameText("set t_cs_which A\n");
+	Cbuf_Execute();
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_GAME);
+	Cvar_Borrow("t_cs_which", "1");
+	Cvar_GiveBack("t_cs_which");
+	T_EQ_STR(Cvar_VariableString("t_cs_which"), "A");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_GAME);
+
+	Cvar_PutBack("t_cs_which", "A", true);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_SERVER);
+	Cvar_PutBack("t_cs_which", "A", false);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_PLAYER);
+	Cvar_PutBack("t_cs_which", "B", true);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_SERVER);
+	cs_teardown();
+}
+
+/* A module's text over the player's that waits, the very one that is in force
+   and the player's: nothing of the module's is left, as with a server's line. */
+TEST(cvar_module_text_over_a_waiting_one)
+{
+	cs_setup();
+	Cvar_Get("t_cs_wait", "", CVAR_LATCH);
+	Com_SetServerState(ss_dead);
+	player_line("set t_cs_wait A\n");
+	Com_SetServerState(ss_cinematic);
+	player_line("set t_cs_wait B\n");
+	Cvar_SetByGame("t_cs_wait", "A", false);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_wait"), TEXT_PLAYER);
+	Cvar_GetLatchedVars();
+	T_EQ_STR(Cvar_VariableString("t_cs_wait"), "A");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_wait"), TEXT_PLAYER);
+	player_line("set t_cs_wait B\n");
+	Cvar_SetByGame("t_cs_wait", "C", false);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_wait"), TEXT_GAME);
 	cs_teardown();
 }
 
@@ -973,4 +1133,17 @@ TEST(cvar_rv168_stale_server_default)
 	write_cfg(path);
 	T_CHECK(file_has(path, "set t_cs30 \"E\""));
 	cs_teardown();
+}
+
+/* FIX483: a cvar that is borrowed already stays as it is, so the value
+   that waits is the player's and not the first borrower's. */
+TEST(cvar_borrow_twice_keeps_the_players_value)
+{
+	const cvar_t *v = Cvar_Get("t_cs40", "mine", 0);
+
+	Cvar_Borrow("t_cs40", "first");
+	Cvar_Borrow("t_cs40", "second");
+	T_EQ_STR(v->string, "first");
+	Cvar_GiveBack("t_cs40");
+	T_EQ_STR(v->string, "mine");
 }

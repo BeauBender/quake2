@@ -43,6 +43,9 @@
 
 extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
 extern char fs_gamedir[MAX_OSPATH];
+extern qboolean stub_real_menus;   /* test_gfx_saved.c: the video menu's pages are in the stack of menu.c above */
+void stub_video_starts(void);
+void stub_video_restarts(void);
 
 /* what sdl3.c, vid.c, cl_view.c and the upscaler give menu.c */
 int Touch_Supported(void) { return 1; }
@@ -59,8 +62,6 @@ void IN_ApplyJoyPreset(void) { }
 qboolean IN_MatchJoyPreset(void) { return true; }
 qboolean IN_NumpadIsOn(void) { return false; }
 qboolean IsCalibrationZero(void) { return false; }
-const char *Key_KeynumToString_Joy(int key) { return "joy"; }
-void Key_MarkAllUp(void) { }
 void StartCalibration(void) { }
 
 typedef struct
@@ -96,6 +97,8 @@ static const char *const tm_other[] = {
 	"s_controller_alt_buttons_menu/",   /* bindings: tests/unit/test_keybind.c */
 	"s_opengl_menu/s_gfx_list",         /* gfx_preset_over_a_server_value_is_saved */
 	"s_opengl_menu/s_apply_action", "s_ropts_menu/s_ropts_apply_action",   /* the walk ends with it */
+	"s_ask_menu/",                      /* the walk answers it with a "yes" (tm_leave) */
+	"s_loadgame_menu/",                 /* the command load */
 	"s_joy_menu/s_joy_preset_box",      /* writes what sdl3.c says, as the slider in its place does */
 	"s_upscale_menu/",                  /* the command upscale_textures */
 	"s_opengl_menu/s_display_list",     /* iOS only, greyed: writes nothing */
@@ -323,8 +326,9 @@ tm_reset(const char *renderer, const char *hdr)
 		Q_strlcpy(tm_cvars[i].was, base, sizeof(tm_cvars[i].was));
 	}
 
-	Q_strlcpy(vid_loaded_renderer, renderer, sizeof(vid_loaded_renderer));
 	Cvar_Set("vid_preset_saved", "");
+	stub_video_starts();
+	T_EQ_STR(vid_loaded_renderer, renderer);
 }
 
 /* value into name as the text of the game that runs here writes it (FIX455), whatever it held */
@@ -480,6 +484,14 @@ tm_leave(const tm_page_t *p, qboolean commit)
 		{
 			tm_key(K_ENTER);   /* "run" asks twice */
 		}
+
+		stub_video_restarts();
+
+		if (tm_goto("yes, keep it"))
+		{
+			stub_video_restarts();   /* the question's first frame; it takes no key before that */
+			tm_key(K_ENTER);   /* a renderer, a mode or fullscreen (TASK335) */
+		}
 	}
 
 	for (int i = 0; i < 16 && m_menudepth; i++)
@@ -488,6 +500,7 @@ tm_leave(const tm_page_t *p, qboolean commit)
 	}
 
 	T_REQUIRE(m_menudepth == 0);
+	stub_video_restarts();
 	SZ_Clear(&cmd_text);
 }
 
@@ -589,6 +602,7 @@ tm_setup(void)
 	static char map[] = "title\nbase1", *maps[] = {map, NULL};
 
 	stub_pins_run = 0;
+	stub_real_menus = true;
 	stub_client_cvars();
 	tm_audit();
 	tm_skins(true);
@@ -650,6 +664,7 @@ tm_teardown(void)
 {
 	maplist.data = NULL;
 	maplist.num = 0;
+	stub_real_menus = false;
 	vid_loaded_renderer[0] = '\0';
 	tm_loading = TEXT_PLAYER;
 
@@ -825,8 +840,9 @@ TEST(menu_opened_and_left_saves_nothing_of_a_servers)
 	tm_teardown();
 }
 
-/* "apply" after one item moved: that one is saved, and what the page rounds of the others is not */
-TEST(menu_apply_saves_the_item_that_moved)
+/* an item writes as it moves: that one is saved, with no "apply", and what the page shows rounded of the others is as a
+   server wrote it, after "apply" too */
+TEST(menu_an_item_writes_itself_alone)
 {
 	static const tm_page_t video = {"s_opengl_menu", M_Menu_Video_f, {NULL}, "apply"};
 
@@ -840,9 +856,9 @@ TEST(menu_apply_saves_the_item_that_moved)
 	tm_saved("", true);
 	T_EQ_STR(Cvar_VariableString("r_vsync"), "0");
 	T_EQ_STR(tm_saved("r_vsync", false), "0");
-	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "5");
 	T_CHECK(tm_saved("r_anisotropic", false) == NULL);
-	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "4");
+	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "5");
 	T_CHECK(tm_saved("r_msaa_samples", false) == NULL);
 
 	/* the item moved and moved back: the player chose what it shows */
@@ -850,17 +866,17 @@ TEST(menu_apply_saves_the_item_that_moved)
 	tm_key(K_RIGHTARROW);
 	tm_key(K_LEFTARROW);
 	tm_leave(&video, false);
-	T_CHECK(tm_saved("r_anisotropic", true) == NULL);   /* no "apply" */
+	T_EQ_STR(tm_saved("r_anisotropic", true), "4");
 
 	/* and a line of a server's own takes a value back */
 	tm_server("r_vsync", "2");
 	T_CHECK(tm_saved("r_vsync", true) == NULL);
 
-	/* a server writes the renderer while the page shows the one it wrote before: "apply" puts that back, unsaved */
+	/* a server writes the renderer while the page shows the one it wrote before: "apply" leaves it, unsaved */
 	T_REQUIRE(tm_open(&video));
 	tm_server("vid_renderer", "soft");
 	tm_leave(&video, true);
-	T_EQ_STR(Cvar_VariableString("vid_renderer"), "gl1");
+	T_EQ_STR(Cvar_VariableString("vid_renderer"), "soft");
 	T_CHECK(tm_saved("vid_renderer", true) == NULL);
 
 	/* the software renderer's filter, from off to on; the walk goes the other way */
@@ -958,7 +974,7 @@ TEST(menu_over_the_running_games_values)
 		{3, "yaw sensitivity", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000", TEXT_PLAYER},
 		{0, "invert mouse", "m_pitch", "5000", K_RIGHTARROW, "-1", TEXT_PLAYER},
 		{8, "vertical sync", "r_vsync", "1", K_LEFTARROW, "0", TEXT_PLAYER},
-		{8, "vertical sync", "r_anisotropic", "5", K_LEFTARROW, NULL, TEXT_GAME},   /* rounded by "apply" */
+		{8, "vertical sync", "r_anisotropic", "5", K_LEFTARROW, NULL, TEXT_GAME},   /* shown rounded, not moved */
 		{4, NULL, "name", "abc", 'd', "abcd", TEXT_PLAYER},
 		{4, NULL, "name", "map a", 'b', NULL, TEXT_SERVER},
 		{4, NULL, "name", "map a", 0, NULL, TEXT_GAME},

@@ -66,6 +66,10 @@
 #       MACOS_BUNDLE_ID and MACOS_MIN it runs, and a quote in either is
 #       refused (both go into the sed that fills Info.plist). The tvOS
 #       and visionOS templates carry the game keys too (the iOS one, in (d)).
+#   (s) FIX207: the built glimp_sdl3.o, the simulator's and the device's,
+#       names SDL_ORIENTATIONS and holds its whole value, the plist's three
+#       orientations (assert_hint): SDL's view controller refuses a turn
+#       the hint does not name, whatever the plist lists.
 # --full (by hand): additionally "make ios" (the
 # vendored SDL3 for the simulator, the link, the bundle, the ad hoc
 # signature; METAL_SHADERS from the environment, default yes) and:
@@ -250,16 +254,25 @@ assert_plist() # <Info.plist> [iPhoneOS]
 	done
 	cat=$(plutil -extract LSApplicationCategoryType raw -o - "$1" 2>/dev/null) || cat="(none)"
 	[ "$cat" = public.app-category.action-games ] || { echo "$1: LSApplicationCategoryType is $cat, not public.app-category.action-games"; rc=1; }
-	# TASK147: ProMotion phones present above 60 Hz, and the screen is held in landscape, either way up
+	# TASK147: ProMotion phones present above 60 Hz. FIX207: the screen turns between portrait and landscape, either way up
 	fr=$(plutil -extract CADisableMinimumFrameDurationOnPhone raw -o - "$1" 2>/dev/null) || fr="(none)"
 	[ "$fr" = true ] || { echo "$1: CADisableMinimumFrameDurationOnPhone is $fr, not true"; rc=1; }
 	ori=$(plutil -extract UISupportedInterfaceOrientations xml1 -o - "$1" 2>/dev/null | grep -o '<string>[^<]*</string>' | sed -e 's/<string>//' -e 's/<\/string>//' | sort | tr '\n' ' ') || ori=
-	[ "$ori" = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight " ] || { echo "$1: UISupportedInterfaceOrientations are '$ori', not landscape left and right only"; rc=1; }
+	[ "$ori" = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait " ] || { echo "$1: UISupportedInterfaceOrientations are '$ori', not landscape left and right and portrait"; rc=1; }
 	if grep -E '@[A-Z_]+@' "$1" >/dev/null; then
 		echo "$1 holds a template key: $(grep -E -o '@[A-Z_]+@' "$1" | sort -u | tr '\n' ' ')"
 		rc=1
 	fi
 	return $rc
+}
+
+# assert_hint <glimp_sdl3.o>: the orientation hint's name and its whole value are among the object's
+# string literals (FIX207)
+assert_hint()
+{
+	xcrun otool -X -v -s __TEXT __cstring "$1" > "${tmp:?}/cstr" 2>&1 || { echo "$1: otool cannot read its string literals"; return 1; }
+	grep -F -x -e SDL_ORIENTATIONS "${tmp:?}/cstr" >/dev/null || { echo "$1: the orientation hint is not set"; return 1; }
+	grep -F -x -e "LandscapeLeft LandscapeRight Portrait" "${tmp:?}/cstr" >/dev/null || { echo "$1: the orientation hint is not LandscapeLeft LandscapeRight Portrait"; return 1; }
 }
 
 # the commands of a macOS build name no iOS target or SDK: no word that
@@ -647,15 +660,18 @@ make -n > "${m:?}/default.make" 2>&1 || bad "make -n failed: $(tail -n 1 "${m:?}
 if grep -F Quake2.app "${m:?}/default.make" >/dev/null; then
 	bad "the default make mentions Quake2.app"
 fi
-cp "${m:?}/good.app/Info.plist" "${m:?}/portrait.plist"
-plutil -insert UISupportedInterfaceOrientations.2 -string UIInterfaceOrientationPortrait "${m:?}/portrait.plist"
-refused "Info.plist offering portrait" "not landscape left and right only" assert_plist "${m:?}/portrait.plist"
+cp "${m:?}/good.app/Info.plist" "${m:?}/noportrait.plist"
+plutil -remove UISupportedInterfaceOrientations.2 "${m:?}/noportrait.plist"
+refused "Info.plist without portrait" "not landscape left and right and portrait" assert_plist "${m:?}/noportrait.plist"
+cp "${m:?}/good.app/Info.plist" "${m:?}/upsidedown.plist"
+plutil -insert UISupportedInterfaceOrientations.3 -string UIInterfaceOrientationPortraitUpsideDown "${m:?}/upsidedown.plist"
+refused "Info.plist offering portrait upside down" "not landscape left and right and portrait" assert_plist "${m:?}/upsidedown.plist"
 cp "${m:?}/good.app/Info.plist" "${m:?}/oneside.plist"
 plutil -remove UISupportedInterfaceOrientations.1 "${m:?}/oneside.plist"
-refused "Info.plist offering one landscape only" "not landscape left and right only" assert_plist "${m:?}/oneside.plist"
+refused "Info.plist offering one landscape only" "not landscape left and right and portrait" assert_plist "${m:?}/oneside.plist"
 cp "${m:?}/good.app/Info.plist" "${m:?}/noori.plist"
 plutil -remove UISupportedInterfaceOrientations "${m:?}/noori.plist"
-refused "Info.plist with no orientations" "not landscape left and right only" assert_plist "${m:?}/noori.plist"
+refused "Info.plist with no orientations" "not landscape left and right and portrait" assert_plist "${m:?}/noori.plist"
 accepted "Info.plist filled in" assert_plist "${m:?}/good.app/Info.plist"
 # (e)
 printf '%s\n' "cc -c -O2 -target $target -isysroot $sdk src/x.c -o build/x.o" > "${m:?}/ioscmds.txt"
@@ -709,6 +725,19 @@ accepted "main.o of SDL_main.h's shape" assert_sdl_main "${m:?}/sdlmain.o"
 refused "simulator rm_main.o without the floor line" "does not check the apple5 floor" assert_floor "${m:?}/two.o" sim
 refused "device rm_main.o without the floor refusal" "no apple5 floor refusal" assert_floor "${m:?}/two.o" device
 accepted "simulator rm_main.o" assert_floor "${m:?}/skip.o" sim
+# (s): the literals of a CreateSDLWindow that sets the hint to <value>
+hint_obj() # <name> <value>
+{
+	printf 'const char *n(void) { return "SDL_ORIENTATIONS"; }\nconst char *v(void) { return "%s"; }\n' "$2" > "${m:?}/$1.c"
+	cc_ios -c "${m:?}/$1.c" -o "${m:?}/$1.o" > "${m:?}/cc.out" 2>&1 || bad "$1.c does not compile: $(head -n 1 "${m:?}/cc.out")"
+}
+hint_obj hint-good "LandscapeLeft LandscapeRight Portrait"
+hint_obj hint-landscape "LandscapeLeft LandscapeRight"
+hint_obj hint-upsidedown "LandscapeLeft LandscapeRight Portrait PortraitUpsideDown"
+refused "glimp_sdl3.o with no orientation hint" "the orientation hint is not set" assert_hint "${m:?}/two.o"
+refused "orientation hint without Portrait" "the orientation hint is not LandscapeLeft LandscapeRight Portrait" assert_hint "${m:?}/hint-landscape.o"
+refused "orientation hint with PortraitUpsideDown" "the orientation hint is not LandscapeLeft LandscapeRight Portrait" assert_hint "${m:?}/hint-upsidedown.o"
+accepted "orientation hint" assert_hint "${m:?}/hint-good.o"
 if [ -n "$dsdk" ]; then
 	refused "device rm_main.o with the simulator's guard" "the simulator's guard leaks" assert_floor "${m:?}/leak.o" device
 	accepted "device rm_main.o" assert_floor "${m:?}/floor.o" device
@@ -835,6 +864,7 @@ mkdir -p "${tmp:?}/dev/scripts/bench/core" "${tmp:?}/dev/stuff/ios"
 cp -R scripts/lib "${tmp:?}/dev/scripts/"
 cp scripts/bench/core/common.sh "${tmp:?}/dev/scripts/bench/core/"
 cp -R stuff/ios/profile-app "${tmp:?}/dev/stuff/ios/"
+cp Makefile "${tmp:?}/dev/" # the self-test takes the rules for the app's folder from it
 # the resolved scratch directory: behind a link (/var) a path that a mutant
 # prints is named by another message of the self-test
 devtmp=$(cd "${tmp:?}" && pwd -P)
@@ -868,6 +898,7 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	refused "device: deploy-ok" "FAIL deploy-ok: its calls are not the expected ones" devcase deploy-ok
 	cp scripts/lib/ios-data.sh "${tmp:?}/dev/scripts/lib/ios-data.sh"
 	dev_refused deploy-skip-all "it exited" 'if skipped "$1"; then' 'if false; then'
+	dev_refused deploy-debug-env "its output does not hold" '*) app=$repo/$built ;;' '*) ;;'
 	dev_refused deploy-build-fails "it printed the identity" ' || hide "$IOS_BUNDLE_ID" '"'<bundle identifier>'" ''
 	dev_refused deploy-copy-fails "the data folder is not printed" "do hide \"\$v\" '<data>'; done" 'do :; done'
 	dev_refused deploy-data-spellings "a spelling of the data folder is printed" 'for v in "$data_p" "${data_p// /%20}" "$data"' 'for v in "$data"'
@@ -945,6 +976,9 @@ out=$(assert_macos_cmds "${tmp:?}/macos.n") || bad "$out"
 out=$(assert_same_compiles "${tmp:?}/objects.n" "${tmp:?}/ios.n") || bad "$out"
 # (k)
 out=$(assert_sdl_main "$root/obj-metal/client/src/backends/unix/main.o") || bad "$out"
+# (s): the simulator's object; the device's under (o)
+glimp=obj-metal/client/src/client/vid/glimp_sdl3.o
+out=$(assert_hint "$root/$glimp") || bad "$out"
 # (l): the simulator's object; the device's under (o)
 out=$(assert_floor "$root/obj-metal/ref_metal/src/client/refresh/metal/rm_main.o" sim) || bad "$out"
 
@@ -980,6 +1014,7 @@ if [ -n "$dsdk" ]; then
 	out=$(assert_plist "$devroot/Info.plist" iPhoneOS) || bad "$out"
 	out=$(assert_same_compiles "${tmp:?}/devobjects.n" "${tmp:?}/devios.n") || bad "$out"
 	out=$(assert_floor "$devroot/obj-metal/ref_metal/src/client/refresh/metal/rm_main.o" device) || bad "$out"
+	out=$(assert_hint "$devroot/$glimp") || bad "$out"
 fi
 
 if [ "$full" = 1 ]; then

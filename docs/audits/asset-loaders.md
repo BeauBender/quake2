@@ -157,7 +157,7 @@ area flood.
 | `CM_LoadMap` | file length | header copy `header = *(dheader_t *)buf` | `if (length < (int)sizeof(dheader_t))` | ok |
 | `CM_LoadMap` | `header.version` | format gate | `if (header.version != BSPVERSION)` | ok |
 | `CMod_CheckLumps` | every `lumps[i].fileofs`, `.filelen` | base pointer `cmod_base + l->fileofs` and lump length in every loader | `l->fileofs < 0 \|\| l->filelen < 0 \|\| (long long)l->fileofs + (long long)l->filelen > (long long)length` | ok |
-| all `CMod_Load*` | `fileofs` alignment | `in = (void *)(cmod_base + l->fileofs)` cast to `int`/`float` structs | none; an odd offset gives misaligned loads | hardening (UB, harmless on x86 and arm64, flagged by UBSAN) |
+| all `CMod_Load*` | `fileofs` alignment | `in = (void *)(cmod_base + l->fileofs)` cast to `int`/`float` structs | none needed since FIX496: the records are packed types (`files.h`), read at any address | ok (FIX496; formerly UB, harmless on x86 and arm64, flagged by UBSAN) |
 | `CMod_LoadSubmodels` | model count | `map_cmodels[i]` writes | `l->filelen % sizeof(*in)`, `count < 1`, `count > MAX_MAP_MODELS` | ok |
 | `CMod_LoadSubmodels` | `headnode` | start node of every trace and leaf query on a submodel | `CMod_CheckReferences`: `m->headnode >= numnodes \|\| (m->headnode < 0 && (-1 - m->headnode) >= numleafs)` | ok |
 | `CMod_LoadSubmodels` | `firstface`, `numfaces` | not used by collision | n/a | ok |
@@ -311,7 +311,7 @@ Since FIX118 the renderers no longer depend on that order for the lumps.
 Every renderer's `Mod_LoadBrushModel` (gl1, gl3, soft and metal) refuses a
 file shorter than the header, then runs the shared checks in
 `src/client/refresh/files/models.c` before it reads a lump: `Mod_CheckLumps`
-(every lump inside the file and 4-aligned, the node, plane, vertex, edge,
+(every lump inside the file, the node, plane, vertex, edge,
 surfedge and leaf-face counts and the lighting inside the limits, the texinfo
 names terminated and their `nexttexinfo` chains bounded), `Mod_CheckVis` (the
 cluster count and every PVS and PHS offset inside the lump),
@@ -331,7 +331,10 @@ over its `MAX_MAP_*` limit (as well as the out-of-range offsets, chains, faces
 and edges above, which they read past before). ref_metal already refused all of
 them, through its own `RM_Check*` functions, which these shared checks replace.
 Every map in the stock paks, the two mission packs' and CTF's passes all four
-checks (`docs/runbook/FIX118.md`).
+checks (`docs/runbook/FIX118.md`). Since FIX496 a lump may start at any offset
+again: the loaders read its records as packed types, so none of them, the
+collision model's included, reads a number from an address that is wrong for
+it, and the rule on the offset is gone (`docs/runbook/FIX496.md`).
 
 | Function | Field | Use | Check (quoted) or absence | Verdict |
 |---|---|---|---|---|
@@ -345,16 +348,16 @@ checks (`docs/runbook/FIX118.md`).
 | `Mod_CalcLumpHunkSize`, all `Mod_Load*` | lump length modulo record size | record count | `if (l->filelen % sizeof(*in))` ("funny lump size") | ok |
 | `Mod_LoadVertexes`, `Mod_LoadEdges`, `Mod_LoadSurfedges`, `Mod_LoadPlanes` | counts | array fills through `Hunk_Alloc((count + extra) * size)` | the allocation is sized from the count; there is no upper limit such as `MAX_MAP_SURFEDGES` (the comment "else it errors out later anyway" is not backed by a check; the hunk runs out and `Sys_Error`s) | ok for memory |
 | `Mod_LoadPlanes` | `type` (int, stored in `byte`) | `p[plane->type]` when `< 3` | truncation to `byte` | ok-by-construction |
-| `Mod_LoadEdges` | `v[0]`, `v[1]` (unsigned short) | `vertexes[edge.v[k]]` in every face walker below | none against `numvertexes` | **defect D11** |
+| `Mod_LoadEdges` | `v[0]`, `v[1]` (unsigned short) | `vertexes[edge.v[k]]` in every face walker below | none against `numvertexes` | **defect D11, fixed by FIX118** (`Mod_CheckFaceEdges`) |
 | `Mod_LoadTexinfo` | `texture[32]` | `GetTexImage` builds `textures/%s.wal` with `Com_sprintf`; `Com_Printf("%s")` on failure | destination bounded; an unterminated name reads on into the next records, at worst to the pad byte `FS_LoadFile` appends | hardening |
-| `Mod_LoadTexinfo` | `nexttexinfo` | `out->next = *texinfo + next`, then the frame count walk `for (step = out->next; step && step != out; step = step->next)`, later `R_TextureAnimation` | `if (next > 0)` only; no upper bound, and a chain that loops without coming back to its start never ends | **defect D13** |
-| `Mod_LoadFaces` | `numedges` (short) | gl1/gl3 `LM_BuildPolygonFromSurface` sizes `Hunk_Alloc(sizeof(glpoly_t) + (lnumverts - 4) * ...)`; loop bound in every face walker | soft: `if (out->numedges < 3)`; gl1/gl3: none, so a negative count gives a negative `Hunk_Alloc` size, which passes the overflow test and moves the hunk cursor backwards (later allocations overlap earlier ones) | **defect D11** |
-| `Mod_LoadFaces` | `numedges` of a `SURF_WARP` face | gl1 `R_SubdivideSurface`, gl3 `GL3_SubdivideSurface` copy every edge vertex into `vec3_t verts[64]` on the stack | the only limit, `if (numverts > MAX_SUBDIVIDE_VERTS)` (60), is in `R_SubdividePolygon`, called after the copy; `calcTexinfoAndFacesSize` sees `numverts > 60` but only returns 0 for the hunk estimate | **defect D10** (stack buffer overflow write of vertex coordinates from the file) |
-| `Mod_LoadFaces` | `firstedge` (int) with `numedges` | `surfedges[firstedge + i]` in `Mod_CalcSurfaceExtents`, `LM_BuildPolygonFromSurface`, `R_SubdivideSurface`; soft `R_RenderFace`, `R_RenderBmodelFace`, `R_DrawSolidClippedSubmodelPolygons`, `R_BuildPolygonFromSurface` (`sw_poly.c`) | none against `numsurfedges` | **defect D11** |
-| same walkers | each surfedge value `e` | `edges[e]` or `edges[-e]` | none against `numedges`; `e == INT_MIN` negates to itself | **defect D11** |
-| `Mod_CalcSurfaceExtents` | vertex positions, texinfo vectors | `extents[]`, `texturemins[]`, lightmap size | soft: `extents < 16` raised to 16, `extents > 256` refused ("Bad surface extents") for lit faces; gl1/gl3: no limit, but `LM_AllocBlock` fails for a lightmap wider than the block (then `ERR_FATAL`) and `R_BuildLightMap` tests `size > (sizeof(s_blocklights) >> 4)`; a gl1/gl3 face with no edges leaves mins at 999999, so both extents are negative, `smax * tmax` is positive and `LM_AllocBlock` accepts it with `*x` past the block | soft ok; gl1/gl3 large extents ok, the no-edge case folded into D11 |
+| `Mod_LoadTexinfo` | `nexttexinfo` | `out->next = *texinfo + next`, then the frame count walk `for (step = out->next; step && step != out; step = step->next)`, later `R_TextureAnimation` | `if (next > 0)` only; no upper bound, and a chain that loops without coming back to its start never ends | **defect D13, fixed by FIX118** (`Mod_CheckLumps` refuses both) |
+| `Mod_LoadFaces` | `numedges` (short) | gl1/gl3 `LM_BuildPolygonFromSurface` sizes `Hunk_Alloc(sizeof(glpoly_t) + (lnumverts - 4) * ...)`; loop bound in every face walker | soft: `if (out->numedges < 3)`; gl1/gl3: none, so a negative count gives a negative `Hunk_Alloc` size, which passes the overflow test and moves the hunk cursor backwards (later allocations overlap earlier ones) | **defect D11, fixed by FIX118** (`Mod_CheckFaceEdges` refuses fewer than 3 edges) |
+| `Mod_LoadFaces` | `numedges` of a `SURF_WARP` face | gl1 `R_SubdivideSurface`, gl3 `GL3_SubdivideSurface` copy every edge vertex into `vec3_t verts[64]` on the stack | the only limit, `if (numverts > MAX_SUBDIVIDE_VERTS)` (60), is in `R_SubdividePolygon`, called after the copy; `calcTexinfoAndFacesSize` sees `numverts > 60` but only returns 0 for the hunk estimate | **defect D10, fixed by FIX17** (stack buffer overflow write of vertex coordinates from the file; more than 60 edges are refused before the copy, the arrays for the two sides of a cut hold what 60 vertices give, and soft bounds the edges of a translucent face; what stays open is in `docs/runbook/FIX17.md`) |
+| `Mod_LoadFaces` | `firstedge` (int) with `numedges` | `surfedges[firstedge + i]` in `Mod_CalcSurfaceExtents`, `LM_BuildPolygonFromSurface`, `R_SubdivideSurface`; soft `R_RenderFace`, `R_RenderBmodelFace`, `R_DrawSolidClippedSubmodelPolygons`, `R_BuildPolygonFromSurface` (`sw_poly.c`) | none against `numsurfedges` | **defect D11, fixed by FIX118** (`Mod_CheckFaceEdges`) |
+| same walkers | each surfedge value `e` | `edges[e]` or `edges[-e]` | none against `numedges`; `e == INT_MIN` negates to itself | **defect D11, fixed by FIX118** (`Mod_CheckFaceEdges`) |
+| `Mod_CalcSurfaceExtents` | vertex positions, texinfo vectors | `extents[]`, `texturemins[]`, lightmap size | soft: `extents < 16` raised to 16, `extents > 272` refused ("Bad surface extents", 256 until FIX480) for lit faces; gl1/gl3: no limit, but `LM_AllocBlock` fails for a lightmap wider than the block (then `ERR_FATAL`) and `R_BuildLightMap` tests `size > (sizeof(s_blocklights) >> 4)`; a gl1/gl3 face with no edges leaves mins at 999999, so both extents are negative, `smax * tmax` is positive and `LM_AllocBlock` accepts it with `*x` past the block | soft ok; gl1/gl3 large extents ok, the no-edge case folded into D11 (fixed by FIX118). Since FIX475 the sum is one for all four renderers (`Mod_TexRange`, `files/surfbounds.h`), and in gl1, gl3 and soft (`Mod_SurfaceExtents`) a face without a finite range on an axis (an infinity or a coordinate beyond 1e9 in any corner, or NaN in all of them) gets extent 0 on it, where a float out of range was converted to `int`; a NaN corner among others is passed over |
 | `Mod_LoadFaces` | `styles[4]` (byte) | `r_newrefdef.lightstyles[style]` (256 entries) | byte range; 255 ends the list | ok-by-construction |
-| `Mod_LoadFaces` | `lightofs` | `samples = lightdata + i`; `R_BuildLightMap` (gl1, soft) and `GL3_BuildLightMap` read `smax * tmax * 3` bytes per style; `R_LightPoint` / `GL3_LightPoint` read at `3 * (dt * smax + ds)` | only `-1` is special; no test against the lighting lump length, nor for other negative values | **defect D12** (heap over-read; the bytes become lightmap texels, so they are shown on screen) |
+| `Mod_LoadFaces` | `lightofs` | `samples = lightdata + i`; `R_BuildLightMap` (gl1, soft) and `GL3_BuildLightMap` read `smax * tmax * 3` bytes per style; `R_LightPoint` / `GL3_LightPoint` read at `3 * (dt * smax + ds)` | only `-1` is special; no test against the lighting lump length, nor for other negative values | **defect D12, fixed by FIX17** (heap over-read; the bytes become lightmap texels, so they are shown on screen; `Mod_LightRun` refuses a map whose lit face has its samples outside the lump, up to the rounding of a light tool, for which zeroes are kept behind the lump, and `Mod_LightCoords` keeps a light point inside the face's samples) |
 | `Mod_LoadFaces` | `planenum`, `texinfo` | `planes + planenum`, `texinfo + ti` | `planenum < 0 \|\| planenum >= loadmodel->numplanes`; `(ti < 0) \|\| (ti >= loadmodel->numtexinfo)` | ok |
 | `Mod_LoadMarksurfaces` | each face index (short) | `surfaces + j`; soft `R_RecursiveWorldNode` writes `(*mark)->visframe` | gl1/gl3: `(j < 0) \|\| (j >= loadmodel->numsurfaces)`; soft tested only `j >= loadmodel->numsurfaces` | gl1/gl3 ok; soft **defect D15, fixed in this branch** (a write before the surfaces array) |
 | `Mod_LoadLeafs` | `firstleafface`, `numleaffaces` | `firstmarksurface` and the mark loops | `(firstleafface + out->nummarksurfaces) > loadmodel->nummarksurfaces` (both widened to unsigned) | ok |
@@ -362,8 +365,8 @@ checks (`docs/runbook/FIX118.md`).
 | `Mod_LoadLeafs` | `area` (short) | `areabits[area >> 3]` in `R_AreaVisible` (`files/surf.c`); `areabits` is the client's 32-byte `frame_t.areabits` | none | carded as FIX3 item 1 / FIX10 item 1; the client's `CM_LoadMap` runs `CMod_CheckAreas` on the same file before any renderer registers the map (FIX3), so a leaf area outside the area lump is refused first; the renderer-side check of `area` against `areabits` (32 bytes) is owned by no card yet (FIX280) |
 | `Mod_LoadVisibility` | `numclusters` | swap loop over `out->bitofs[i]` for `i < numclusters` in a `Hunk_Alloc(l->filelen)` block | none against the lump length: reads, and writes back, past the allocation | carded as FIX3 item 3 (its collision check of `numclusters` against the lump length closes this through the call order) |
 | `Mod_ClusterPVS` | `bitofs[cluster][DVIS_PVS]` | `(byte *)model->vis + bitofs` as the input of `Mod_DecompressVis` | none | carded as FIX3 item 3 (same reason) |
-| `Mod_ClusterPVS` | `numclusters` | `row = (numclusters + 7) >> 3` passed to `Mod_DecompressVis` | none; even after FIX3 item 3, `numclusters` can reach `MAX_MAP_VISIBILITY / 8` (131072), a 16384-byte row | **defect D8** |
-| `Mod_DecompressVis` | run bytes | writes into `static byte decompressed[MAX_MAP_LEAFS / 8]` (8192 bytes) | `while (out - decompressed < row)` only, no bound against the buffer; a zero run is written whole, so even a legal 8192-byte row can overshoot by 254 bytes; the input is never bounded by the lump | **defect D8** (global buffer overflow write; non-zero bytes are copied from the file verbatim) |
+| `Mod_ClusterPVS` | `numclusters` | `row = (numclusters + 7) >> 3` passed to `Mod_DecompressVis` | none; even after FIX3 item 3, `numclusters` can reach `MAX_MAP_VISIBILITY / 8` (131072), a 16384-byte row | **defect D8, fixed by FIX134** (and `Mod_CheckVis`, FIX118, refuses more than 65536 clusters) |
+| `Mod_DecompressVis` | run bytes | writes into `static byte decompressed[MAX_MAP_LEAFS / 8]` (8192 bytes) | `while (out - decompressed < row)` only, no bound against the buffer; a zero run is written whole, so even a legal 8192-byte row can overshoot by 254 bytes; the input is never bounded by the lump | **defect D8, fixed by FIX134** (the decoder stops at the row, the buffer and the end of the lump; it was a global buffer overflow write; non-zero bytes were copied from the file verbatim) |
 | `R_MarkLeaves` (gl1, gl3) | `numleafs` | `memcpy(fatvis, vis, (numleafs + 7) / 8)` and an `int` OR loop into an 8192-byte stack array | none in the renderer; collision limits leafs to 65536, exactly the array | ok-by-construction (collision-first order) |
 | `Mod_LoadNodes` | `planenum`, `children[2]` | `planes + planenum`, child pointers | `planenum < 0 \|\| planenum >= numplanes`; a child `>= *numnodes` or a leaf `>= numleafs` is refused | ok for range |
 | `Mod_LoadNodes` | child graph | `Mod_SetParent`, `Mod_NumberLeafs` (recursive), `Mod_PointInLeaf` (loop) | a cycle recurses until the stack is gone, or loops forever | carded as FIX3 item 4; **fixed by FIX43** (`Mod_CheckNodeTree` refuses the graph before `Mod_SetParent`, and the collision check refuses it first) |
@@ -408,6 +411,11 @@ ERROR: AddressSanitizer: stack-buffer-overflow ... WRITE of size 4
 Address ... is located in stack of thread T0 at offset 800 in frame
     #0 in R_SubdivideSurface gl1_warp.c:246
 ```
+
+Since then the unit suite has these proofs, on the engine's own code and with
+maps made in memory: `tests/unit/test_pvs.c` (D8), `tests/unit/test_bspgraph.c`
+(D9, D11, D13), and `tests/unit/facebounds.h` in `test_gl1_model.c`,
+`test_gl3_model.c` and `test_sw_model.c` (D10, D12).
 
 D11, D12 and D14 are static traces, high confidence: each is an array index
 taken from the file with no comparison anywhere between the read and the use.
@@ -802,10 +810,10 @@ table, which is compile-time data.
   and OGG decoders are third-party code slated for removal; only the repo code
   around their calls is audited. A fuzzing pass on the stb internals belongs
   with the removal cards, not here.
-- **Misaligned loads.** Several loaders cast `cmod_base + fileofs` or
-  `mod_base + fileofs` to typed structs without an alignment check. This is
+- **Misaligned loads.** The loaders cast `cmod_base + fileofs` or
+  `mod_base + fileofs` to typed structs without an alignment check. This was
   undefined behaviour that UBSAN flags but is harmless on x86-64 and arm64;
-  listed as hardening, not carded.
+  for maps it is gone since FIX496, whose structs are packed.
 - **Unterminated fixed-size name fields** (`texinfo.texture[32]`, MD2/SP2 skin
   names, surface names) read to the next NUL. `FS_LoadFile` appends one zero
   byte past the buffer, which bounds the worst case; listed as hardening.
@@ -819,8 +827,8 @@ table, which is compile-time data.
   `Get*Info` dimensions (FIX19), and the WAV sample width other than 1 or 2
   (FIX20). The short pak header read goes with FIX22, which already checks
   every other `FS_LoadPAK` read. The `LoadM32` row is a defect (D27), not
-  hardening. The remaining hardening rows (misaligned loads, unterminated
-  names, `..` in a read path) are not carded for the reasons given in the
+  hardening. The remaining hardening rows (misaligned loads outside
+  maps, unterminated names, `..` in a read path) are not carded for the reasons given in the
   bullets above; the renderer's reliance on `CMod_CheckLumps` running first
   is not carded because `CM_LoadMap` always runs first on the client and
   FIX17 adds the renderer's own index checks where they matter.
@@ -840,12 +848,12 @@ reachability in [Where each asset can come from](#where-each-asset-can-come-from
 | D5 | `filesystem.c` `FS_LoadPAK` | a bare header asks for a ~2 GB `malloc` plus ~2.4 GB `calloc`; failure is `ERR_FATAL` | medium | high — **fixed by FIX22** | fixed |
 | D6 | `filesystem.c` `FS_FOpenFile`/`FS_LoadFile2` | pack entry `offset`/`size` never bounded by the file; negative size leaks the handle, oversize size `ERR_FATAL`s | medium | high — **fixed by FIX22** | fixed |
 | D7 | renderer `Mod_ForName` | 1-2 byte model file read up to 2 bytes past the `length + 1` allocation at the format switch | low | high | FIX17 |
-| D8 | renderer `Mod_ClusterPVS`/`Mod_DecompressVis` | the output is bounded only by `row`, never by the buffer: `numclusters` can give a row of up to 16384 bytes and a zero run is written whole, so the `static decompressed[8192]` overflows on write (the vis offsets are FIX3 item 3) | high | high (ASAN) | FIX17 |
+| D8 | renderer `Mod_ClusterPVS`/`Mod_DecompressVis` | the output is bounded only by `row`, never by the buffer: `numclusters` can give a row of up to 16384 bytes and a zero run is written whole, so the `static decompressed[8192]` overflows on write (the vis offsets are FIX3 item 3) | high | high (ASAN) — **fixed by FIX134** | fixed |
 | D9 | renderer `Mod_NumberLeafs` | a node DAG (shared children, no cycle) walks a leaf 2^n times, overrunning two `int[MAX_MAP_LEAFS]` stack arrays | high | high (ASAN) — **fixed by FIX43** | fixed |
-| D10 | gl1/gl3 `R_SubdivideSurface` | a `SURF_WARP` face with >64 edges overruns `vec3_t verts[64]` on the stack before the vertex-count check | high | high (ASAN) | FIX17 |
-| D11 | renderer faces/edges | `numedges`/`firstedge`/surfedge/`edge.v[]` indices unbounded against `numsurfedges`/`numedges`/`numvertexes`; negative `numedges` gives a negative `Hunk_Alloc` | high | high (static) | FIX17 |
-| D12 | renderer `Mod_LoadFaces` | `lightofs` only tested for `-1`; any other value offsets `lightdata` and is read and uploaded as lightmap texels | medium | high (static) | FIX17 |
-| D13 | renderer `Mod_LoadTexinfo` | `nexttexinfo` unbounded; a chain that loops hangs the frame-count walk, a large value reads a wild pointer | medium | high (ASAN) | FIX17 |
+| D10 | gl1/gl3 `R_SubdivideSurface` | a `SURF_WARP` face with >64 edges overruns `vec3_t verts[64]` on the stack before the vertex-count check | high | high (ASAN) — **fixed by FIX17** | fixed |
+| D11 | renderer faces/edges | `numedges`/`firstedge`/surfedge/`edge.v[]` indices unbounded against `numsurfedges`/`numedges`/`numvertexes`; negative `numedges` gives a negative `Hunk_Alloc` | high | high (static) — **fixed by FIX118** | fixed |
+| D12 | renderer `Mod_LoadFaces` | `lightofs` only tested for `-1`; any other value offsets `lightdata` and is read and uploaded as lightmap texels | medium | high (static) — **fixed by FIX17** | fixed |
+| D13 | renderer `Mod_LoadTexinfo` | `nexttexinfo` unbounded; a chain that loops hangs the frame-count walk, a large value reads a wild pointer | medium | high (ASAN) — **fixed by FIX118** | fixed |
 | D14 | renderer nodes/submodels | node `firstface`/`numfaces`, submodel `headnode`/`firstface` unbounded against `numsurfaces`/`numnodes`; stray surface pointer is written into a texture chain | high | high (static) | FIX17 |
 | D15 | soft `Mod_LoadMarksurfaces` | a negative leaf-face index wrote `visframe` before the surfaces array | medium | high — **fixed in this branch** | fixed |
 | D16 | MD2 `lightnormalindex` | a vertex normal index 162..255 reads up to ~1 KB past the 162-row `r_avertexnormals` table | low | high (static) | FIX18 |
@@ -974,7 +982,8 @@ epic and locked; each issue holds the goal, rationale, scope and acceptance
 criteria. Acceptance in every card names the fix plus an engine-free
 regression check: a crafted in-memory file passed to the real loader through a
 host-side harness under ASAN, the same shape used to prove several findings
-here (no harness is committed).
+here (no harness was committed with the audit; the unit suite has the renderer
+BSP loaders' cases since, see [above](#renderer-bsp)).
 
 | Card | Issue | Defects covered | Severity |
 |---|---|---|---|

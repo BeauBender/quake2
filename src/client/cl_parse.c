@@ -960,6 +960,7 @@ CL_ParseServerData(void)
 
 	/* wipe the client_state_t struct */
 	CL_ClearState();
+	CL_DownloadServerData();
 	cls.state = ca_connected;
 
 	/* parse protocol version number */
@@ -1026,6 +1027,7 @@ CL_ParseServerData(void)
 
 		/* need to prep refresh at next oportunity */
 		cl.refresh_prepped = false;
+		cl.precache_due = true;
 	}
 }
 
@@ -1195,6 +1197,38 @@ CL_ParseClientinfo(int player)
 	ci = &cl.clientinfo[player];
 
 	CL_LoadClientinfo(ci, s);
+}
+
+/*
+ * The map's name the renderer takes, "maps/<name>.bsp" without the two
+ * ends. False, with mapname untouched, when configstring is not of that
+ * form with at least one character for <name>, or the name does not fit.
+ * As the filesystem does, this takes the two ends in any case and ignores
+ * one leading slash, but the cut stays at the fifth byte of configstring:
+ * "/maps/x.bsp" gives "/x".
+ */
+qboolean
+CL_MapName(const char *configstring, char *mapname, size_t size)
+{
+	const char *path = configstring + (configstring[0] == '/');
+	size_t len = strlen(path);
+
+	if ((len <= strlen("maps/.bsp")) || Q_strncasecmp(path, "maps/", 5) ||
+		Q_stricmp(path + len - 4, ".bsp"))
+	{
+		return false;
+	}
+
+	len = strlen(configstring) - strlen("maps/.bsp");
+
+	if (len >= size)
+	{
+		return false;
+	}
+
+	memcpy(mapname, configstring + 5, len);
+	mapname[len] = '\0';
+	return true;
 }
 
 static void
@@ -1412,10 +1446,12 @@ CL_ParseServerMessage(void)
 {
 	/* whose text the message holds: the game's that runs here, or another
 	   server's. Asked once, since svc_serverdata can run a line of the
-	   player's that starts a game, and of the address too, since a client
-	   can be connected elsewhere while a game runs here (FIX455) */
-	const qboolean here = SV_RunsGame() &&
-		NET_IsLocalAddress(cls.netchan.remote_address);
+	   player's that starts a game (a demo's message is left then, FIX486),
+	   and of the address too, since a client can be connected elsewhere
+	   while a game runs here (FIX455) */
+	const qboolean local = NET_IsLocalAddress(cls.netchan.remote_address);
+	const qboolean here = SV_RunsGame() && local;
+	const qboolean demo = Com_ServerState() && !SV_RunsGame() && local;
 	const qboolean up = (cls.state >= ca_connected);
 	int cmd;
 	char *s;
@@ -1469,12 +1505,7 @@ CL_ParseServerMessage(void)
 			case svc_reconnect:
 				Com_Printf("Server disconnected, reconnecting\n");
 
-				if (cls.download)
-				{
-					/* close download */
-					fclose(cls.download);
-					cls.download = NULL;
-				}
+				CL_StopDownload();
 
 				/* the connection ends here without CL_Disconnect:
 				   the server's text must not outlive it (FIX113) */
@@ -1530,6 +1561,15 @@ CL_ParseServerMessage(void)
 
 			case svc_serverdata:
 				Cbuf_Execute();  /* make sure any stuffed commands are done */
+
+				/* a line in the buffer ended the demo, for a game here
+				   or for none: the rest of the demo's message would load
+				   its map over the level, and its text would outlive it
+				   (FIX486) */
+				if (demo && (SV_RunsGame() || !Com_ServerState()))
+				{
+					return;
+				}
 
 				if (!up || (cls.state >= ca_connected))
 				{
