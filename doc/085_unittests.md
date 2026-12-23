@@ -480,14 +480,19 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   Being in the background of the terminal, the command gets `/dev/null`
   as standard input when that is a terminal, and a command that uses the
   terminal (reads it, sets it with `stty`, or writes to it under
-  `stty tostop`) is stopped by it and stays stopped, holding the lock,
-  until a signal (TERM or HUP) to `lock run` ends it and frees the lock,
-  so run anything that prompts without the lock. A command run under the
+  `stty tostop`) is stopped by it. A command that stays stopped for 2 s,
+  by the terminal or by a stop signal to it (STOP, TSTP, TTIN, TTOU), no
+  longer holds the lock: `lock run` says so, stops the command's whole
+  group as on a signal (TERM and CONT, then KILL), and exits 74 with the
+  lock freed; one that is continued within the 2 s runs on (FIX239). So
+  run anything that prompts without the lock. A Ctrl-Z at the terminal
+  does not stop the command: it stops `lock run` alone, the command runs
+  on under the lock, and `fg` waits for it again. A command run under the
   lock gets `BENCH_LOCK_TOKEN`, so a `bench.sh` it starts runs straight
   through when it needs no more than its holder holds, and is refused at
   once (69) when it needs more, instead of waiting for itself.
   `lock run` exits with the command's own status, except: 75 the wait ran
-  out; 125 the supervisor could not empty the command's group (the lock is
+  out; 74 the command stayed stopped; 125 the supervisor could not empty the command's group (the lock is
   kept while it has a member); 143 a stop by TERM, HUP, Ctrl-C or Ctrl-\
   (or that signal's own status, when it lands during the start; one that
   lands once the release of the lock has begun is dropped, and the status
