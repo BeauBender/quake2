@@ -312,16 +312,30 @@ TEST(cbuf_executing_server_text_only_inside_a_server_line)
 	T_EQ_INT(src_seen, 0);
 }
 
-/* A line with any server byte in it is the server's. */
-TEST(cbuf_executing_server_text_for_a_mixed_line)
+/* A server's text without a line end and the player's behind it are two
+   lines, each with its own source (FIX461). */
+TEST(cbuf_executing_server_text_on_both_sides_of_a_change)
 {
 	src_setup();
-	Cbuf_AddServerText("t_s");
-	Cbuf_AddText("rc\n");
+	Cbuf_AddServerText("t_src ");
+	Cbuf_AddText("t_src\n");
+	Cbuf_Execute();
+	T_EQ_INT(src_runs, 2);
+	T_EQ_INT(src_server, 1);
+	T_EQ_INT(src_seen, 0);
+	T_EQ_INT(Cbuf_ExecutingServerText(), 0);
+}
+
+/* A line the server sends in several svc_stufftext is still one line. */
+TEST(cbuf_server_line_in_three_stufftexts_runs_once)
+{
+	src_setup();
+	stufftext("t_s");
+	stufftext("rc \"a; ");
+	stufftext("t_src\"\n");
 	Cbuf_Execute();
 	T_EQ_INT(src_runs, 1);
-	T_EQ_INT(src_seen, 1);
-	T_EQ_INT(Cbuf_ExecutingServerText(), 0);
+	T_EQ_INT(src_server, 1);
 }
 
 /* t_src_player [nested]: queues t_src as the player's text, as

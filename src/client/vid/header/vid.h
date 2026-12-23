@@ -114,6 +114,8 @@ void GLimp_RequestOrientation(int bits);
 qboolean GLimp_RelativeMouseWanted(const char *driver, qboolean have_mouse, qboolean grab);
 qboolean GLimp_RelativeMouseReport(qboolean ok, qboolean *reported);
 
+/* The pointer's rules, up to GLimp_ButtonChanged below, are in input/pointer.c, which no renderer links. */
+
 /* Whether the mouse is grabbed (in_grab, vid_fullscreen, windowed_mouse); own_screen: an iPhone or iPad (FIX374). */
 qboolean GLimp_GrabWanted(qboolean own_screen, float fullscreen, float in_grab, float windowed_mouse);
 

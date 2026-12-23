@@ -2111,6 +2111,23 @@ SCR_GetDefaultScale(void)
 	return i;
 }
 
+/*
+ * The scale that a cvar asks for: below 0 the one of the window. A value that
+ * is no number, or infinite, is the smallest one: a config or a server can set
+ * it, and no comparison in SCR_ClampScale holds a NaN, which the menu, the HUD
+ * and the console would then cast to an int.
+ */
+static float
+SCR_CvarScale(const cvar_t *cvar)
+{
+	if (!isfinite(cvar->value))
+	{
+		return 1;
+	}
+
+	return (cvar->value < 0) ? SCR_GetDefaultScale() : SCR_ClampScale(cvar->value);
+}
+
 void
 SCR_DrawCrosshair(void)
 {
@@ -2132,14 +2149,7 @@ SCR_DrawCrosshair(void)
 		return;
 	}
 
-	if (crosshair_scale->value < 0)
-	{
-		scale = SCR_GetDefaultScale();
-	}
-	else
-	{
-		scale = SCR_ClampScale(crosshair_scale->value);
-	}
+	scale = SCR_CvarScale(crosshair_scale);
 
 	float color[3];
 	color[0] = crosshair_color_r->value;
@@ -2160,17 +2170,13 @@ SCR_GetHUDScale(void)
 	{
 		scale = 1;
 	}
-	else if (r_hudscale->value < 0)
-	{
-		scale = SCR_GetDefaultScale();
-	}
 	else if (r_hudscale->value == 0) /* HACK: allow scale 0 to hide the HUD */
 	{
 		scale = 0;
 	}
 	else
 	{
-		scale = SCR_ClampScale(r_hudscale->value);
+		scale = SCR_CvarScale(r_hudscale);
 	}
 
 	return scale;
@@ -2185,13 +2191,9 @@ SCR_GetConsoleScale(void)
 	{
 		scale = 1;
 	}
-	else if (r_consolescale->value < 0)
-	{
-		scale = SCR_GetDefaultScale();
-	}
 	else
 	{
-		scale = SCR_ClampScale(r_consolescale->value);
+		scale = SCR_CvarScale(r_consolescale);
 	}
 
 	return scale;
@@ -2206,13 +2208,9 @@ SCR_GetMenuScale(void)
 	{
 		scale = 1;
 	}
-	else if (r_menuscale->value < 0)
-	{
-		scale = SCR_GetDefaultScale();
-	}
 	else
 	{
-		scale = SCR_ClampScale(r_menuscale->value);
+		scale = SCR_CvarScale(r_menuscale);
 	}
 
 	return scale;

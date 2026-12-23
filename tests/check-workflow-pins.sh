@@ -350,7 +350,7 @@ selftest()
 	pinstep="      uses: actions/checkout@$sha"
 	pincomp="    - uses: actions/checkout@$sha"
 
-	# Actions, in the forms of macos.yml and codeql.yml on main and of
+	# Actions, in the forms of macos.yml on main and of
 	# GitHub's workflow syntax reference.
 	step sha '    - name: Check out repository code' "$pinstep"
 	expect accept "uses: actions/checkout@<40 hex>" sha

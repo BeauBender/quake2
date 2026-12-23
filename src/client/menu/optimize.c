@@ -31,6 +31,9 @@
  * the benchmark closes every menu. Optimize_Choose is the screen's keep,
  * flip and go back; only keep writes a setting.
  *
+ * The command is the player's alone (Cmd_AddPlayerCommand, FIX436): a line
+ * with a server's bytes in it, the demo's own text included, is refused.
+ *
  * optimize_demo and optimize_rank are untrusted (a server may set client
  * cvars): the demo name is checked as a download path is and goes to the
  * playback as an argument, never into a console line.
@@ -91,7 +94,6 @@ static int opt_have_report;
 static char opt_demo[OPT_MAXDEMO];
 static char opt_name[VIDPRESET_MAXNAME + 1];
 static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run published, "" until one has */
-static char opt_timedemo[16];
 static float opt_warmup;
 static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
@@ -320,7 +322,7 @@ Opt_End(int outcome, const char *why)
 static void
 Opt_Stop(void)
 {
-	Cvar_Set("timedemo", opt_timedemo);
+	Cvar_GiveBack("timedemo");
 	opt_pending = 0;
 	opt_yours = 0;
 	Opt_SetState(OPT_STATE_NONE);
@@ -437,8 +439,9 @@ Opt_Begin(int state, const optcand_t *c, int now)
 		Opt_PlayQueued();
 		return;
 	}
-	/* a constant line: the demo's name is never in it */
-	Cbuf_AddText("optimize _play\n");
+	/* a constant line: the demo's name is never in it. It is the command's own, so the player's also when a
+	   line of the demo's text ended the connection (its connect after the demo's end marker). */
+	Cbuf_AddPlayerText("optimize _play\n");
 }
 
 static void
@@ -567,6 +570,17 @@ Optimize_Frame(void)
 	}
 }
 
+void
+Optimize_Shutdown(int quit)
+{
+	if (!quit || !Optimize_Running())
+	{
+		return;
+	}
+	RTPreset_SetState(&opt_saved);
+	Opt_Stop();
+}
+
 /* the probe's cost hints, metal_rt_cost "shadows=<ms> sun=<ms> ao=<ms> water=<ms>" */
 static void
 Opt_ReadHints(void)
@@ -692,6 +706,8 @@ Optimize_DemoEnd(void)
 
 		opt_probe_frames = opt_nframes;
 		Opt_ReadHints();
+		/* the renderer's answer for the map it drew last, the demo's */
+		opt_in.sun_sky = !Cvar_VariableString("r_rt_sun_sky")[0] || (Cvar_VariableValue("r_rt_sun_sky") != 0);
 		opt_in.probe_seconds = (float)(t_end - opt_frames[0]) / 1000000.0f;
 		/* the player's settings next: side A on B, as no candidate publishes it (TASK338) */
 		opt_yours = 1;
@@ -753,6 +769,13 @@ Opt_Inputs(void)
 	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
 	opt_in.player_metalfx = OptSearch_PlayerScaler(Cvar_VariableValue("r_metalfx"));
 	opt_in.player_scale = Cvar_VariableValue("r_metalfx_scale");
+	for (int i = 0; i < 4; i++)
+	{
+		opt_in.player_rt[i] = Cvar_VariableValue(OptSearch_CvarName(OPT_CV_SHADOWS + i));
+	}
+	opt_in.direct_models = Cvar_VariableValue("r_rt_direct_models");
+	opt_in.denoiser = Cvar_VariableValue("r_rt_denoiser");
+	opt_in.sun_sky = 1;   /* the probe's map says (Optimize_DemoEnd) */
 	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, headroom[0] ? (float)atof(headroom) : -1.0f,
 		(float)opt_in.presentation, Cvar_VariableValue("r_hdr"));
 	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;
@@ -846,8 +869,7 @@ Opt_Run(const char *name)
 	RTPreset_GetState(&opt_saved);
 	opt_have_saved = 1;
 	RTPreset_Save(OPT_BEFORE);
-	Q_strlcpy(opt_timedemo, Cvar_VariableString("timedemo"), sizeof(opt_timedemo));
-	Cvar_Set("timedemo", "1");
+	Cvar_Borrow("timedemo", "1");   /* config.cfg keeps the player's, whenever it is written (FIX483) */
 	opt_have_report = 0;
 	opt_probe_frames = 0;
 	opt_run_start = Opt_Now();   /* the time cap counts from here, whether or not a frame is drawn */
@@ -933,6 +955,10 @@ Optimize_Init(void)
 	/* the client's: the console may not set it */
 	Cvar_Get("optimize_state", "0", CVAR_NOSET);
 	Opt_SetState(OPT_STATE_NONE);
+	/* a run's reports, no settings: never saved, whoever archives one (FIX483) */
+	Cvar_Borrow("optimize_state", NULL);
+	Cvar_Borrow("metal_presented", NULL);
+	Cvar_Borrow("metal_rt_cost", NULL);
 	opt_pending = 0;
 	opt_have_saved = 0;
 	opt_result[0] = '\0';
@@ -944,7 +970,7 @@ Optimize_Init(void)
 
 	if (!added)
 	{
-		Cmd_AddCommand("optimize", Optimize_f);
+		Cmd_AddPlayerCommand("optimize", Optimize_f, OPTIMIZE_SERVER_REFUSAL);
 		added = true;
 	}
 }

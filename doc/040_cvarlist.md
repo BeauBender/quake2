@@ -508,7 +508,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   crosshair. The value given is the scale factor, a factor of `1` means
   no scaling. Values greater `1` make the objects bigger, values lower 1
   smaller. The special value `-1` (default) sets the optimal scaling
-  factor for the current resolution. All four are set by "ui scale" in
+  factor for the current resolution. A value that is not a finite number
+  (`nan`, `inf`, `-inf`) counts as `1`. All four are set by "ui scale" in
   the video menu.
   In the menu it applies at once.
 
@@ -523,8 +524,11 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   pixels wide. Set *r_mode* to `-1` to use the custom resolution.
 
 * **iOS, iPadOS and the screen's own size**: On iPhone and iPad the
-  window is always the whole screen, in landscape (either way up), at
-  the screen's own pixels. The 3D view fills the screen: it goes on
+  window is always the whole screen, in portrait or in landscape (either
+  way up) as the device is held, at the screen's own pixels. An iPad held
+  upright but upside down is not followed. With iOS's portrait orientation
+  lock on, iOS keeps the app in portrait. The 3D view
+  fills the screen: it goes on
   under the rounded corners, the sensor housing and the home indicator.
   The HUD, the crosshair, the console, the menus and the touch controls
   lie inside the safe area, clear of them, and the part of the view in
@@ -544,7 +548,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   have no effect: the engine sets the first two itself when it starts
   the video, and the video menu shows the mode, fullscreen, display,
   vertical sync and renderer items greyed with their reasons. A change
-  of the safe area, as in a turn between the two landscape positions,
+  of the window's size or of the safe area, as in a turn of the device,
   is followed on the next frame, with no restart of the video.
 
 * **r_farsee**: Normally Quake II renders only up to 4096 units. If set
@@ -567,7 +571,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **r_anisotropic**: Anisotropic filtering. Possible values are
   dependent on the GPU driver, most of them support `1`, `2`, `4`, `8`
   and `16`. Anisotropic filtering gives a huge improvement to texture
-  quality by a negligible performance impact.
+  quality by a negligible performance impact. Every renderer takes
+  a change without `vid_restart`.
   In the menu it applies at once.
 
 * **r_msaa_samples**: Full scene anti aliasing samples. The number of
@@ -683,9 +688,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   set it (it is player-only, as `nextserver` and `nextdemo` are), and a
   table value a server wrote is left out of the save. Video options,
   "preset actions...", "restore my settings" writes them back, reading
-  only the presets' cvars and only numbers, and empties it; so does a
-  first preset that the renderer does not start with. The
-  presets, the first item of Video options (Metal renderer only), set:
+  only the presets' cvars and only numbers, and empties it. The first
+  word, `preset=<number>`, is the preset applied last (`0` Performance,
+  `1` Balanced, `2` Quality); it is there alone when a server had written
+  every setting. After a preset that the renderer does not start with it
+  is as it was before that one. The presets, the first item of Video
+  options (Metal renderer only, see
+  [Graphics presets](030_configuration.md#graphics-presets)), set:
 
   | | Performance | Balanced | Quality |
   | --- | --- | --- | --- |
@@ -693,14 +702,16 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   | `r_metalfx` | `2` (temporal) | `2` | `2` |
   | `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
   | `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
-  | `r_anisotropic` (restart) | `16` (until timed) | `16` | `16` |
+  | `r_anisotropic` | `16` (until timed) | `16` | `16` |
   | `r_md5` (restart) | `0` | `1` | `1` |
   | `r_retexturing` (restart) | `0` | `1` | `1` |
   | `r_hdr` | `0` | `0` | `0` |
 
-  "Not set": Performance leaves the denoiser as it is. Without ray
-  tracing Balanced and Quality write `r_presentation 0`. The two values
-  marked "until timed" are placeholders until the presets are timed.
+  "(restart)": the renderer takes the setting at a `vid_restart`, the
+  others in the next frames. "Not set": Performance leaves the denoiser
+  as it is. Without ray tracing Balanced and Quality write
+  `r_presentation 0`. The two values marked "until timed" are
+  placeholders until the presets are timed.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
@@ -2418,7 +2429,7 @@ is.
   run, `1` a timed play (a trial, or the play of the player's own
   settings after the probe), `2` the probe (the first, untimed play). The
   console cannot set it. The Metal renderer reads it and changes nothing
-  while it is `0`.
+  while it is `0`. Not saved.
 
 * **optimize_target**: The settings optimizer's target, a frame rate
   (`60`, the default) or a frame time with an `ms` suffix (`12ms`). A
@@ -2464,8 +2475,8 @@ is.
   is filled. To get the defaults back,
   unbind the controller buttons (`unbind` each, or delete their `bind`
   lines from `config.cfg`), set `joy_autobind 1` and connect the
-  controller again. A "restore defaults" entry in the controls menu is
-  planned (TASK337). The iOS touch controls do not count as a
+  controller again. Or choose "presets & defaults" in the controls menu,
+  then "the controller's defaults". The iOS touch controls do not count as a
   controller.
 
 * **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As

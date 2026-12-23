@@ -601,7 +601,7 @@ TEST(cbuf_overflow_and_long_lines)
 	big[sizeof(big) - 1] = '\0';
 	t_console_reset();
 	Cbuf_AddText(big);
-	T_CONSOLE_HAS("Cbuf_AddText: overflow");
+	T_CONSOLE_HAS("No room in the command buffer, not run: xxx");
 	T_EQ_STR(run(""), "");
 
 	/* A macro expansion that grows past MAX_STRING_CHARS is discarded. */

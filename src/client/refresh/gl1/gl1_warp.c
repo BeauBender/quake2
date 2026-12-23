@@ -24,13 +24,15 @@
  * =======================================================================
  */
 
+#include <float.h>
+
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 #define TURBSCALE (256.0 / (2 * M_PI))
 #define SUBDIVIDE_SIZE 64
 #define ON_EPSILON 0.1 /* point on plane side epsilon */
 #define MAX_CLIP_VERTS 64
-#define MAX_SUBDIVIDE_VERTS 60
 
 float skyrotate;
 vec3_t skyaxis;
@@ -91,8 +93,9 @@ R_BoundPoly(int numverts, float *verts, vec3_t mins, vec3_t maxs)
 	int i, j;
 	float *v;
 
-	mins[0] = mins[1] = mins[2] = 9999;
-	maxs[0] = maxs[1] = maxs[2] = -9999;
+	/* with 9999 here a polygon wholly beyond that was cut at the same place without end */
+	mins[0] = mins[1] = mins[2] = FLT_MAX;
+	maxs[0] = maxs[1] = maxs[2] = -FLT_MAX;
 	v = verts;
 
 	for (i = 0; i < numverts; i++)
@@ -119,7 +122,7 @@ R_SubdividePolygon(int numverts, float *verts)
 	vec3_t mins, maxs;
 	float m;
 	float *v;
-	vec3_t front[64], back[64];
+	vec3_t front[MOD_MAX_WARP_SPLIT], back[MOD_MAX_WARP_SPLIT];
 	int f, b;
 	float dist[64];
 	float frac;
@@ -128,7 +131,8 @@ R_SubdividePolygon(int numverts, float *verts)
 	vec3_t total;
 	float total_s, total_t;
 
-	if (numverts > MAX_SUBDIVIDE_VERTS)
+	/* a face has no more edges, but a side of a cut can have up to MOD_MAX_WARP_SPLIT */
+	if (numverts > MOD_MAX_WARP_EDGES)
 	{
 		Com_Error(ERR_DROP, "%s: numverts = %i", __func__, numverts);
 	}
@@ -251,6 +255,12 @@ R_SubdivideSurface(model_t *loadmodel, msurface_t *fa)
 	float *vec;
 
 	warpface = fa;
+
+	/* the edges are copied into verts[64]: refuse the polygon before the copy, as R_SubdividePolygon would after it */
+	if (!Mod_WarpEdgesOk(fa->numedges))
+	{
+		Com_Error(ERR_DROP, "warp face with %d edges, at most %d", fa->numedges, MOD_MAX_WARP_EDGES);
+	}
 
 	/* convert edges back to a normal polygon */
 	numverts = 0;
