@@ -28,6 +28,7 @@ scripts/ci-select.sh|2|git cat-file blob ...|tests/ci-map.txt and tests/ci-check
 scripts/dedupe-runbook-index.sh|2|docs/runbook|tests/check-runbook-dedupe.sh runs it, in the short check
 scripts/dedupe-runbook-index.sh|1|git cat-file blob "$sha:$index"|the same
 scripts/ios-device.sh|2|cp -R "$sroot/$app" "${d:?}/Quake2.app"|scratch
+scripts/ios-device.sh|1|cp -R ../person.app/. ...|a message
 scripts/ios-device.sh|1|cp -R stuff/ios/profile-app ...|a message
 scripts/ios-device.sh|1|find a destination ...|a message
 scripts/ios-sim.sh|1|cp -R "${a#IOS_BUNDLE_DATA=}/." "$r/Quake2.app/"|a stand-in of make, on the data of a self-test
