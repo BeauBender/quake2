@@ -178,8 +178,9 @@ int Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y);
 
 /*
  * The page on the screen, a number that is another one when a tap would mean
- * something else. A change leaves no tap of a finger that is down, and
- * holds on to the controls that are pressed.
+ * something else, or the pad is another one than was drawn (M_PageNumber).
+ * A change leaves no tap of a finger that is down, and holds on to the
+ * controls that are pressed.
  */
 void Touch_SetPage(touch_t *t, unsigned page);
 

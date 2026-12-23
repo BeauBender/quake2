@@ -434,6 +434,7 @@ mutant_jump_touch(edict_t *self, edict_t *other,
 			vec3_t point;
 			vec3_t normal;
 			int damage;
+			const unsigned was = G_TimesFreed(self);
 
 			VectorCopy(self->velocity, normal);
 			VectorNormalize(normal);
@@ -441,6 +442,12 @@ mutant_jump_touch(edict_t *self, edict_t *other,
 			damage = 40 + 10 * random();
 			T_Damage(other, self, self, self->velocity, point,
 					normal, damage, damage, 0, MOD_UNKNOWN);
+
+			/* the targets of what dies can remove it */
+			if (G_TimesFreed(self) != was)
+			{
+				return;
+			}
 		}
 	}
 

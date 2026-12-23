@@ -486,6 +486,7 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 	vec3_t v;
 	edict_t *next;
 	char *target;
+	float wait;
 
 	if (!self || !other)
 	{
@@ -503,21 +504,29 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 	}
 
 	target = self->target;
+	wait = self->wait;
 
 	if (self->pathtarget)
 	{
+		const unsigned was = G_TimesFreed(self);
+		const unsigned was_other = G_TimesFreed(other);
+
 		self->target = self->pathtarget;
 		G_UseTargets(self, other);
 
-		/* its targets can remove the corner,
-		   and the way still goes on behind it */
-		if (self->inuse)
+		/* its targets can remove the corner, and the
+		   way still goes on behind it, with no stop */
+		if (G_TimesFreed(self) == was)
 		{
 			self->target = target;
 		}
+		else
+		{
+			wait = 0;
+		}
 
 		/* or who came here */
-		if (!other->inuse)
+		if (G_TimesFreed(other) != was_other)
 		{
 			return;
 		}
@@ -544,9 +553,9 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 
 	other->goalentity = other->movetarget = next;
 
-	if (self->wait)
+	if (wait)
 	{
-		StopAt(other, level.time + self->wait);
+		StopAt(other, level.time + wait);
 		return;
 	}
 
@@ -649,6 +658,7 @@ point_combat_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unuse
 
 	if (self->pathtarget)
 	{
+		const unsigned was = G_TimesFreed(self);
 		char *savetarget;
 
 		savetarget = self->target;
@@ -672,7 +682,12 @@ point_combat_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unuse
 		}
 
 		G_UseTargets(self, activator);
-		self->target = savetarget;
+
+		/* its targets can remove it */
+		if (G_TimesFreed(self) == was)
+		{
+			self->target = savetarget;
+		}
 	}
 }
 
@@ -850,6 +865,8 @@ SP_light(edict_t *self)
 void
 func_wall_use(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
@@ -859,7 +876,14 @@ func_wall_use(edict_t *self, edict_t *other /* unused */, edict_t *activator /* 
 	{
 		self->solid = SOLID_BSP;
 		self->svflags &= ~SVF_NOCLIENT;
+		was = G_TimesFreed(self);
 		KillBox(self);
+
+		/* who dies there can remove it */
+		if (G_TimesFreed(self) != was)
+		{
+			return;
+		}
 	}
 	else
 	{
@@ -981,6 +1005,8 @@ func_object_release(edict_t *self)
 void
 func_object_use(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
@@ -989,7 +1015,15 @@ func_object_use(edict_t *self, edict_t *other /* unused */, edict_t *activator /
 	self->solid = SOLID_BSP;
 	self->svflags &= ~SVF_NOCLIENT;
 	self->use = NULL;
+	was = G_TimesFreed(self);
 	KillBox(self);
+
+	/* who dies there can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	func_object_release(self);
 }
 
@@ -1070,6 +1104,7 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 	vec3_t size;
 	int count;
 	int mass;
+	unsigned was;
 
 	if (!self || !inflictor || !attacker)
 	{
@@ -1083,10 +1118,18 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 
 	self->takedamage = DAMAGE_NO;
 
+	was = G_TimesFreed(self);
+
 	if (self->dmg)
 	{
 		T_RadiusDamage(self, attacker, self->dmg, NULL,
 				self->dmg + 40, MOD_EXPLOSIVE);
+
+		/* who dies in it can remove it */
+		if (G_TimesFreed(self) != was)
+		{
+			return;
+		}
 	}
 
 	VectorSubtract(self->s.origin, inflictor->s.origin, self->velocity);
@@ -1140,6 +1183,12 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 
 	G_UseTargets(self, attacker);
 
+	/* and so can its targets */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	if (self->dmg)
 	{
 		BecomeExplosion1(self);
@@ -1159,10 +1208,20 @@ func_explosive_use(edict_t *self, edict_t *other, edict_t *activator)
 void
 func_explosive_spawn(edict_t *self, edict_t *other, edict_t *activator)
 {
+	unsigned was;
+
 	self->solid = SOLID_BSP;
 	self->svflags &= ~SVF_NOCLIENT;
 	self->use = NULL;
+	was = G_TimesFreed(self);
 	KillBox(self);
+
+	/* who dies there can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	gi.linkentity(self);
 }
 
@@ -1260,6 +1319,7 @@ barrel_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused */, 
 void
 barrel_explode(edict_t *self)
 {
+	unsigned was;
 	vec3_t org;
 	float spd;
 	vec3_t save;
@@ -1269,8 +1329,16 @@ barrel_explode(edict_t *self)
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	T_RadiusDamage(self, self->activator, self->dmg, NULL,
 			self->dmg + 40, MOD_BARREL);
+
+	/* who dies in it can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	VectorCopy(self->s.origin, save);
 	VectorMA(self->absmin, 0.5, self->size, self->s.origin);
 
@@ -1950,21 +2018,31 @@ void
 misc_viper_bomb_touch(edict_t *self, edict_t *other /* unused */, const cplane_t *plane /* unused */,
 		const csurface_t *surf /* unused */)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	G_UseTargets(self, self->activator);
 
 	/* its targets can remove it */
-	if (!self->inuse)
+	if (G_TimesFreed(self) != was)
 	{
 		return;
 	}
 
 	self->s.origin[2] = self->absmin[2] + 1;
 	T_RadiusDamage(self, self, self->dmg, NULL, self->dmg + 40, MOD_BOMB);
+
+	/* and so can who dies in it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	BecomeExplosion2(self);
 }
 
@@ -2529,6 +2607,7 @@ func_clock_think(edict_t *self)
 	{
 		if (self->pathtarget)
 		{
+			const unsigned was = G_TimesFreed(self);
 			char *savetarget;
 			char *savemessage;
 
@@ -2539,7 +2618,7 @@ func_clock_think(edict_t *self)
 			G_UseTargets(self, self->activator);
 
 			/* its targets can remove it */
-			if (!self->inuse)
+			if (G_TimesFreed(self) != was)
 			{
 				return;
 			}

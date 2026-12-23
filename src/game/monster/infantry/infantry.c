@@ -695,12 +695,21 @@ infantry_cock_gun(edict_t *self)
 void
 infantry_fire(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	InfantryMachineGun(self);
+
+	/* the targets of what dies can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	if (level.time >= self->monsterinfo.pausetime)
 	{

@@ -3308,6 +3308,28 @@ KeyPreset_LosesAlt(const keyplan_t *p)
 	return loses;
 }
 
+/* The page's first row: under the touch controls' "Con" button, which is drawn
+   over the top of a menu, where the button is drawn; 16 where it is not */
+static int
+KeyPreset_TextTop(void)
+{
+	touch_draw_t list[TOUCH_MAX_DRAW];
+	const float scale = SCR_GetMenuScale();
+	float ppp = 1.0f;
+	const int n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
+	int i, y = 16;
+
+	for (i = 0; i < n; i++)
+	{
+		if (list[i].label && !strcmp(list[i].label, "Con"))
+		{
+			y = Q_max(y, (int)ceilf((list[i].r.y + list[i].r.h) * ppp / scale) + 2);
+		}
+	}
+
+	return y;
+}
+
 /* The page's text from change top on: the heading, then each change as the
    key, what it does now and what it will do, as many as have room above
    the items (one at least, its binding cut until it has). Of a key a server
@@ -3319,7 +3341,7 @@ KeyPreset_Layout(int top, qboolean draw)
 	const keyplan_t *p = &s_keypreset_shown;
 	const int bottom = s_keypreset_confirm_menu.y - 10;
 	char line[512];
-	int i, y = 16, range;
+	int i, y = KeyPreset_TextTop(), range;
 
 	Com_sprintf(line, sizeof(line), (p->num == 1) ? "%s: %d change, none made yet" :
 		p->num ? "%s: %d changes, none made yet" :
@@ -3456,7 +3478,7 @@ KeyPresetApplyFunc(void *unused)
 {
 	static keyplan_t fresh;
 
-	/* a press pumped while a server's line runs (skins, precache, a level load) */
+	/* a guard: no press is in a server's line (Cbuf_BeginKey) */
 	if (Cbuf_ExecutingServerText())
 	{
 		return;
@@ -3507,7 +3529,7 @@ KeyPresetChooseFunc(void *self)
 {
 	menuframework_s *m = &s_keypreset_confirm_menu;
 
-	/* a press pumped while a server's line runs (skins, precache, a level load) */
+	/* a guard: no press is in a server's line (Cbuf_BeginKey) */
 	if (Cbuf_ExecutingServerText())
 	{
 		return;
@@ -3538,7 +3560,7 @@ KeyPresetChooseFunc(void *self)
 static void
 KeyPresetUndoFunc(void *unused)
 {
-	/* a press pumped while a server's line runs (skins, precache, a level load) */
+	/* a guard: no press is in a server's line (Cbuf_BeginKey) */
 	if (Cbuf_ExecutingServerText())
 	{
 		return;
@@ -3595,6 +3617,7 @@ KeyPresetsFunc(void *unused)
 	s_keypresets_undo_action.generic.flags |= QMF_LEFT_JUSTIFY;
 	Menu_AddItem(&s_keypresets_menu, (void *)&s_keypresets_undo_action);
 	KeyPresets_Undoable();
+	s_keypresets_menu.cursor = 0;	/* not the row it was left on */
 	Menu_SetStatusBar(&s_keypresets_menu, NULL);
 	s_keypresets_menu.layout = KeyPresets_Layout;
 	Menu_Layout(&s_keypresets_menu);
@@ -8004,37 +8027,39 @@ M_Init(void)
 	}
 }
 
-/* What the last frame showed of all that decides what a press means: the page, the message box, and the window and
-   the menu scale, by which the rows are placed, and the safe rectangle, which is where the window's picture lies on
-   the glass. */
+/* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
+   menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
+   window's picture lies on the glass, and the keys of the touch pad, with whether they are drawn. */
 static struct
 {
+	unsigned look;	/* its number */
 	unsigned page, boxes;
 	qboolean box;
 	int width, height;
 	float scale;
-	touch_rect_t safe;
+	touch_layout_t pad;
+	int pad_hidden;
 } m_shown;
-static unsigned m_looks;	/* M_PageNumber's answer */
+static unsigned m_looks;	/* the last number given to a look (M_PageNumber) */
 
 static qboolean
 M_IsShown(void)
 {
-	const touch_rect_t safe = IN_TouchSafe(false);
+	const touch_t *t = IN_TouchState(false);
 
+	/* the layout is floats alone, made anew from the same numbers each time (Touch_MakeLayout) */
 	return m_shown.page == m_pagenumber && m_shown.boxes == m_popup.opened &&
 		m_shown.box == Menu_PopupActive(&m_popup) && m_shown.scale == SCR_GetMenuScale() &&
 		m_shown.width == viddef.width && m_shown.height == viddef.height &&
-		m_shown.safe.x == safe.x && m_shown.safe.y == safe.y &&
-		m_shown.safe.w == safe.w && m_shown.safe.h == safe.h;
+		m_shown.pad_hidden == t->hidden && !memcmp(&m_shown.pad, &t->layout, sizeof(m_shown.pad));
 }
 
 void
 M_Draw(void)
 {
 	const qboolean went = m_shown.box && m_popup.string && !Menu_PopupActive(&m_popup);
+	const touch_t *t;
 	menuframework_s *menu;
-	touch_rect_t safe;
 
 	if (cls.key_dest != key_menu)
 	{
@@ -8042,7 +8067,7 @@ M_Draw(void)
 	}
 
 	/* where this frame lies: the last finger may have come before a turn */
-	safe = IN_TouchSafe(true);
+	t = IN_TouchState(true);
 
 	if (went && !m_boxwait)
 	{
@@ -8058,8 +8083,9 @@ M_Draw(void)
 		m_shown.scale = SCR_GetMenuScale();
 		m_shown.width = viddef.width;
 		m_shown.height = viddef.height;
-		m_shown.safe = safe;
-		m_looks++;
+		m_shown.pad = t->layout;
+		m_shown.pad_hidden = t->hidden;
+		m_shown.look = ++m_looks;
 	}
 
 	/* repaint everything next frame */
@@ -8100,15 +8126,23 @@ M_Draw(void)
  * Set only where the platform gives a press a place to be taken at its word
  * (visionOS, IN_MenuPointer in sdl3.c); without it a button is Enter.
  */
-static qboolean m_pointer;
+static qboolean m_pointer, m_pointer_unseen;
 static float m_pointer_x, m_pointer_y;
 
 void
 M_PointerPos(qboolean known, float x, float y)
 {
 	m_pointer = known;
+	m_pointer_unseen = false;
 	m_pointer_x = x;
 	m_pointer_y = y;
+}
+
+/* the press just placed is on a page that no frame has shown: it does nothing */
+void
+M_PointerUnseen(void)
+{
+	m_pointer_unseen = true;
 }
 
 /* a press at x, y; key is what a screen that waits for a key gets */
@@ -8152,7 +8186,7 @@ M_Keydown(int key)
 
 		if (m_pointer && key >= K_MOUSE1 && key <= K_MOUSE5)
 		{
-			s = M_PointerKey(menu, key, m_pointer_x, m_pointer_y);
+			s = m_pointer_unseen ? NULL : M_PointerKey(menu, key, m_pointer_x, m_pointer_y);
 		}
 		else
 		{
@@ -8170,7 +8204,8 @@ M_Keydown(int key)
  * A finger's tap (iPhone and iPad, IN_TouchEvent in sdl3.c), in viddef
  * pixels: a press at that place. It is no key: a binding screen that waits
  * for one is left as Esc leaves it, with nothing bound. Its place is not
- * kept, so the next button is Enter on the current item, as ever.
+ * kept, so the next button is Enter on the current item, as ever. It is the
+ * player's, whatever line runs, as a key is (IN_KeyEvent).
  */
 void
 M_Tap(float x, float y)
@@ -8179,7 +8214,10 @@ M_Tap(float x, float y)
 
 	if (cls.key_dest == key_menu && menu && menu->key)
 	{
+		const cbufline_t line = Cbuf_BeginKey();
 		const char *s = M_PointerKey(menu, K_ESCAPE, x, y);
+
+		Cbuf_EndKey(line);
 
 		if (s)
 		{
@@ -8196,21 +8234,18 @@ M_Tap(float x, float y)
  * nothing else tells), a server found, another list of a key preset to
  * confirm, another window or menu scale (the frame after it places the menu
  * again, Menu_FollowWindow), another safe rectangle (a half turn may move
- * that alone), the loading picture over it all (M_Covered). Until a frame has
- * shown the change each answer is a new one, so that no tap acts on what the
- * player has not seen, and no button of the touch pad either
- * (Touch_PressedOn), but for Back under the loading picture (M_UnseenPress).
- * It only goes up, so no number comes back.
+ * that alone), another size or side of the touch pad, the loading picture over
+ * it all (M_Covered). Until a frame has shown the change each answer is a new
+ * one, so that no tap acts on what the player has not seen, and no button of
+ * the touch pad either (Touch_PressedOn), but for the Menu button
+ * (IN_TouchMenuKey) and for Back under the loading picture (M_UnseenPress).
+ * What is as the last frame showed it has that frame's number, also when it
+ * was something else in between; no other number comes twice.
  */
 unsigned
 M_PageNumber(void)
 {
-	if (!M_IsShown())
-	{
-		m_looks++;
-	}
-
-	return m_looks;
+	return M_IsShown() ? m_shown.look : ++m_looks;
 }
 
 void
@@ -8224,14 +8259,19 @@ M_Covered(void)
  * now (Touch_PressedOn): it does nothing, but for Back while the loading
  * picture stands, which may be two minutes. With touch alone Back is the way
  * out of the menu there. It comes as Esc and not as the pad's button, which a
- * wait for a key would bind: Esc selects nothing in any menu.
+ * wait for a key would bind: Esc selects nothing in any menu. It does not go
+ * through IN_KeyEvent, where Esc does nothing under the picture (Key_Event),
+ * so it asks and marks here what that does.
  */
 void
 M_UnseenPress(int key)
 {
-	if (cls.disable_screen && Key_GetMenuKey(key) == K_ESCAPE)
+	if (IN_InputOpen() && cls.disable_screen && Key_GetMenuKey(key) == K_ESCAPE)
 	{
+		const cbufline_t line = Cbuf_BeginKey();
+
 		M_Keydown(K_ESCAPE);
+		Cbuf_EndKey(line);
 	}
 }
 

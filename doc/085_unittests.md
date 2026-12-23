@@ -66,7 +66,10 @@ for the light point. `test_sw_model.c` also includes what draws a face
 that set a texture's filter noted (FIX444). The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
-proved nothing never passes. `make clean` removes the build.
+proved nothing never passes. `make clean` removes the build. Run it
+between builds with `ASAN=1`, `UBSAN=1` and `DEBUG=1`: they share the
+directory `build/debug/`, and a change of flags alone compiles no object
+again.
 
 Options for the runner go into `TEST_ARGS`:
 
@@ -83,6 +86,34 @@ must pass. The gate calls `make test UPDATE_PINS= TEST_ARGS=`, so
 neither variable set in the environment reaches it: the gate always
 runs every test and only ever compares against the pins, it never
 rewrites them. `scripts/coverage.sh` does the same.
+
+### The short check of a change of text
+
+One kind of change gets a short check in place of the full gate (PERF16,
+[runbook](../docs/runbook/PERF16.md)): when every path that differs from the
+merge base with `origin/main`, committed or not, is a text that no build, unit
+test or harness test reads, `scripts/test.sh` runs only the checks that read a
+text. It leaves out every other check, the build of `q2ded` and the game
+module, and this suite, and it says so in one line that names the checks it
+runs. `scripts/text-select.sh` holds both lists: which files are such texts
+(`README.md` and most of the Markdown under `doc/` and `docs/`) and which
+checks read them. The gate runs the copy of that file at the merge base, so a
+change cannot call itself a text.
+
+Everything else gets the full gate: any other path beside the texts, a file
+that is deleted or renamed, a link or an executable, no change at all, and
+`GATE_ALL=1`. `CLAUDE.md`, `doc/040_cvarlist.md` and `doc/050_commands.md` are
+no such texts, since checks compare them with the source.
+
+CI does the like for a pull request into `main` and for the push that lands it:
+one macOS job runs those checks but two, no job builds anything or runs this
+suite, and the required checks still report. The two are
+`tests/check-no-local-identity.sh` and `tests/check-identity-env.sh`, which look
+for the names of the host that commits and run in the local gate alone
+(`tests/ci-local-only.txt`). A pull request into another branch gets the full
+suite. So does a text that lands behind a commit whose push run did not pass,
+unless that run was cancelled or still going on its first attempt and a pull
+request tested the change. The nightly run always runs everything.
 
 ### The gate's record
 
@@ -108,7 +139,8 @@ The fields, in this order:
 - `ts`: when the line was written, UTC, `YYYY-MM-DDTHH:MM:SSZ`.
 - `head`, `tree`: the commit and its tree that the gate ran on (`null`
   outside a commit). Uncommitted changes are not in them.
-- `outcome`: `pass`, `fail`, or `signal`. `signal` means that a signal
+- `outcome`: `pass`, `fail`, `signal`, or `short`, a pass of the short check
+  above (a red one is a `fail`). `signal` means that a signal
   ended the run: TERM, INT or HUP through the gate's stop path (while the
   checks run), one at a moment with no trap of its own (the selection, the
   makes), or one that killed the scheduler or a make.
@@ -126,14 +158,16 @@ The fields, in this order:
   gave no answer to that question). Empty on a pass. On a signal, the checks
   that had failed before it, if any.
 - `selection`: the selection lines the gate printed (`every check runs:
-  ...`, `harness checks left out ...`, `mutants not run ...`), and last, on
+  ...`, `harness checks left out ...`, `mutants not run ...`, or `the short
+  check: ...` alone), and last, on
   every outcome, what became of `tests/metal/rmb_light_probe.m`: `test.sh:
   HDR GPU probe: ` and one of `ran: <n> checks, 0 failed`, `ran without its
   render stage: <n> checks, 0 failed`, `ran and failed (status <n>)`,
   `skipped: no Metal device with ray tracing`, `skipped: no
   ref_metal.metallib (<why>)`, `skipped: tests/metal/rmb_light_probe.m does
-  not compile` or `skipped: tests/check-ref-metal.sh recorded nothing`
-  (docs/runbook/FIX438.md says when). The gate prints that line at its end,
+  not compile`, `skipped: tests/check-ref-metal.sh recorded nothing` or, for
+  the short check, `not part of the short check`
+  (docs/runbook/FIX438.md says when the others). The gate prints that line at its end,
   too; the record holds it even when standard output is closed.
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
   them, or `null` when unset.
@@ -208,24 +242,29 @@ children, since a busy machine can be slower than ten seconds. A check
 that fails inside the child fails the test, and so does a child killed
 by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
-`tests/check-unit-sanitizers.sh`, which prints it). `t_pin(name, text)` compares against a pin.
+`tests/check-unit-sanitizers.sh`, which prints it). A child ends where it
+fails: a `T_REQUIRE` or a `Com_Error(ERR_DROP)` that nothing in it catches
+never goes back into the runner (FIX468). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
-`tests/unit/test_savegame.c` (FIX450, FIX472) loads the game module that ships, as the
+`tests/unit/test_savegame.c` (FIX450, FIX472, FIX488) loads the game module that ships, as the
 engine does, so `make test` builds that first.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
 Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
 the software renderer's `src/client/refresh/soft/*.c` (its tables and its scaled
 character), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
-(`maxentities`), and `tests/unit/test_snd_driver.c` the sound backend
-`src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls. They
-read SDL's headers (on macOS the vendored ones) and link no SDL. Such a test needs
+(`maxentities` and `maxclients`), and `tests/unit/test_snd_driver.c` the sound backend
+`src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls.
+`test_soft_buffer.c` and `test_snd_driver.c` read SDL's headers (on macOS the
+vendored ones); `test_game_alloc.c` does not. None of them links SDL. Such a test needs
 no stub for what it does not call: the linker drops unused functions from the test
 binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
 something that is kept uses it. A function that is only looked up by name at run
 time (`dlsym`, a runtime's hook) is dropped too: add it to `TEST_ROOTS` in the
-`Makefile`, with a comment that says who asks for it. When another test includes the
+`Makefile`, with a comment that says who asks for it. A change of the link's
+flags or roots links the binary again (`yq2test.link` beside it holds the line).
+When another test includes the
 same product file and the link then fails on names defined twice, `TEST_PRIVATE` in the
 `Makefile` makes the names of one test's object its own.
 

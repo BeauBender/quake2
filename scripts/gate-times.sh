@@ -8,14 +8,15 @@
 # Usage: scripts/gate-times.sh --since <time>
 #   <time> is YYYY-MM-DD (midnight UTC) or YYYY-MM-DDTHH:MM:SSZ (UTC). For
 #   the runs whose ts is at or after it, prints the count, the median and the
-#   maximum wall seconds of each outcome (pass, fail, signal), then how many
+#   maximum wall seconds of each outcome (pass, fail, signal, and short, a pass
+#   of the short check of a change of text, PERF16), then how many
 #   lines it skipped because they do not parse. A malformed or missing
 #   <time> is refused with status 2 and nothing on standard output; a record
 #   path that is not a regular file, status 1. No record yet: 0 runs.
 #
 # scripts/gate-times.sh record <outcome> <status> <t0> <load0> <checks> <step> <selection>
 #   The writer, run by scripts/test.sh once per run (its EXIT trap):
-#   <outcome> pass, fail or signal; <status> the gate's exit status (empty:
+#   <outcome> pass, fail, signal or short; <status> the gate's exit status (empty:
 #   unknown); <t0> its start, in epoch seconds;
 #   <load0> sysctl -n vm.loadavg at start; <checks> the scheduler's
 #   per-check lines ("ok|fail <seconds> <name>", scripts/gate-checks.sh,
@@ -60,7 +61,7 @@ gt_file() {
 
 gt_record() {
 	[ $# -eq 7 ] || gt_warn "record takes 7 arguments, not $#"
-	case $1 in pass | fail | signal) ;; *) gt_warn "no such outcome" ;; esac
+	case $1 in pass | fail | signal | short) ;; *) gt_warn "no such outcome" ;; esac
 	gt_file || gt_warn "no git directory here"
 	gt_top=$(git rev-parse --show-toplevel 2> /dev/null) && [ -n "$gt_top" ] &&
 		[ "$(cd "$gt_top" 2> /dev/null && pwd -P)" = "$(pwd -P)" ] ||
@@ -194,7 +195,7 @@ gt_read() {
 	gt_in=$gt_f
 	[ -e "$gt_f" ] || gt_in=/dev/null
 	awk -v since="$gt_s" '
-		/^[{]"v":1,"ts":"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z","head":(null|"[0-9a-f]*"),"tree":(null|"[0-9a-f]*"),"outcome":"(pass|fail|signal)","status":(null|[0-9]+),"wall_s":[0-9]+,/ {
+		/^[{]"v":1,"ts":"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z","head":(null|"[0-9a-f]*"),"tree":(null|"[0-9a-f]*"),"outcome":"(pass|fail|signal|short)","status":(null|[0-9]+),"wall_s":[0-9]+,/ {
 			if (substr($0, 14, 20) < since) next
 			o = substr($0, index($0, ",\"outcome\":\"") + 12)
 			o = substr(o, 1, index(o, "\"") - 1)
@@ -210,8 +211,8 @@ gt_read() {
 		{ bad++; next }
 		END {
 			printf "gate-times: since %s: %d runs\n", since, runs
-			split("pass fail signal", os, " ")
-			for (j = 1; j <= 3; j++) {
+			split("pass fail signal short", os, " ")
+			for (j = 1; j <= 4; j++) {
 				o = os[j]
 				c = n[o] + 0
 				if (c == 0) { printf "%s: 0 runs\n", o; continue }

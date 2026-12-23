@@ -643,7 +643,7 @@ jorgBFG(edict_t *self)
 	vec3_t dir;
 	vec3_t vec;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -666,7 +666,7 @@ jorg_firebullet_right(edict_t *self)
 	vec3_t forward, right, target;
 	vec3_t start;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -691,7 +691,7 @@ jorg_firebullet_left(edict_t *self)
 	vec3_t forward, right, target;
 	vec3_t start;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -713,13 +713,21 @@ jorg_firebullet_left(edict_t *self)
 void
 jorg_firebullet(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	jorg_firebullet_left(self);
-	jorg_firebullet_right(self);
+
+	/* the targets of what dies can remove it */
+	if (G_TimesFreed(self) == was)
+	{
+		jorg_firebullet_right(self);
+	}
 }
 
 void
@@ -776,7 +784,7 @@ Jorg_CheckAttack(edict_t *self)
 	int enemy_range;
 	float enemy_yaw;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return false;
 	}

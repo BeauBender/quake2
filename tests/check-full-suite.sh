@@ -16,7 +16,10 @@
 #     run's merge commit, and then it writes that run's id. A run that
 #     relied on another counts only through the run it names. Each condition
 #     broken alone, each lookup failed or timed out alone, and each bad
-#     argument exits 1.
+#     argument exits 1. A change of texts only (PERF16) exits 1 too, and
+#     writes text=true: on a pull request into main, and on a push whose
+#     commit before has the push run that a skip needs. The first parent's
+#     scripts/text-select.sh judges it, and every doubt writes nothing.
 # Then each mutant of the two scripts must fail the case it names.
 #
 # The needs: and if: lines that use the answers are held by
@@ -190,7 +193,8 @@ jq -n --arg lane "$lane1" --arg ahead "$ahead1" '{lane: $lane, ahead: $ahead} | 
 # same_case NAME EXIT TEXT [FILE JQ]...: the good answers, each named file
 # edited by its JQ ("-": the file is missing, "text": it is not JSON). PULL
 # is the pull request that asks; RELIES the run id the script must write, and
-# without one it must write nothing
+# without one it must write nothing, but text=true with TEXTS. AT is the
+# directory it runs in, one that is no checkout without it
 same_case()
 {
 	local name=$1 want=$2 text=$3 rc=0 o f
@@ -207,9 +211,9 @@ same_case()
 		shift 2
 	done
 	: > "$tmp/output"
-	o=$(cd "$tmp/none" && GIT_CEILING_DIRECTORIES="$tmp" GH_REPO=o/r GITHUB_OUTPUT="$tmp/output" bash "$script" "${SHA:-$c1}" \
+	o=$(cd "${AT:-$tmp/none}" && GIT_CEILING_DIRECTORIES="$tmp" GH_REPO=o/r GITHUB_OUTPUT="$tmp/output" bash "$script" "${SHA:-$c1}" \
 		--workflow "${WF:-macos.yml}" --job full_suite_passed --branch "${BR:-main}" ${PULL:+--pull "$PULL"} 2>&1) || rc=$?
-	if [ "$rc" = "$want" ] && [ "$(cat "$tmp/output")" = "${RELIES:+relies_on=$RELIES}" ]; then
+	if [ "$rc" = "$want" ] && [ "$(cat "$tmp/output")" = "${RELIES:+relies_on=$RELIES}${TEXTS:+text=true}" ]; then
 		case $o in *"$text"*) return 0 ;; esac
 	fi
 	why="case $name: exit $rc, wrote '$(cat "$tmp/output")': $o"
@@ -233,6 +237,39 @@ rely_case()
 	shift 3
 	# shellcheck disable=SC2086 # the edits hold no blank
 	same_case "$name" "$want" "$text" pulls ".lane[0].head.sha = \"$lane2\"" $with9 "$@"
+}
+# text_repo KIND: a checkout, $tmp/texts, whose commit changes a text of its
+# first parent, and what KIND says beside it. With PULL it is the merge of that
+# commit into a main that has moved on, in a file that is no text
+text_repo()
+{
+	rm -rf "${tmp:?}/texts" && mkdir -p "$tmp/texts/scripts" "$tmp/texts/src" && cd "$tmp/texts" &&
+		git init -q -b main && git config maintenance.auto false && cp "$top/scripts/text-select.sh" scripts/ &&
+		echo a | tee README.md NOTES.md > src/a.c || return 1
+	case $1 in
+	no-select) rm scripts/text-select.sh ;;
+	silent) echo : > scripts/text-select.sh ;;
+	esac
+	git add . && git commit -q -m base && git checkout -q -b lane && echo b >> README.md || return 1
+	case $1 in
+	code) echo b >> src/a.c ;;
+	own) echo b >> src/a.c && echo 'echo check-doc-links.sh' > scripts/text-select.sh ;;
+	gone) rm README.md ;;
+	renamed) mkdir -p docs/analysis && git mv src/a.c docs/analysis/a.md ;;
+	esac
+	git commit -q -a -m lane || return 1
+	[ -z "${PULL:-}" ] || [ "$1" = no-merge ] ||
+		{ git checkout -q main && echo c >> NOTES.md && git commit -q -a -m moved && git merge -q --no-ff -m merge lane; } || return 1
+	[ "$1" != shallow ] || git rev-parse HEAD > .git/shallow
+}
+# text_case NAME EXIT TEXT KIND [FILE JQ]...: that commit is pushed on c2, or
+# asks as a pull request. No run has its tree
+text_case()
+{
+	local name=$1 want=$2 text=$3 at
+	(text_repo "$4") > /dev/null 2>&1 && at=$(git -C "$tmp/texts" rev-parse HEAD) || { why="case $name: no repository"; return 1; }
+	shift 4
+	AT=$tmp/texts SHA=${SHA:-$at} same_case "$name" "$want" "$text" commits ".[\"$at\"] = .[\"$part\"]" "$@"
 }
 one_same()
 {
@@ -337,6 +374,22 @@ one_same()
 	pull-gone-*) pull_case "$1" 1 "failed (exit" "${1#pull-gone-}" - ;;
 	pull-late) LATE=event=pull_request pull_case "$1" 1 "the run lookup of macos.yml timed out" ;;
 	bad-pull) PULL=x pull_case "$1" 1 "--pull is not a number" ;;
+	# a change of texts only (PERF16): the short check, never "passed"
+	text) TEXTS=1 text_case "$1" 1 "of texts only, and every other one since $c2," text ;;
+	text-tested) text_case "$1" 0 "since $c2," text commits "map_values(if .tree.sha == \"$t9\" then .tree.sha = \"$t1\" else . end)" ;;
+	text-code | text-own | text-gone | text-renamed | text-no-select | text-silent | text-shallow) text_case "$1" 1 "$none" "${1#text-}" ;;
+	text-other-head) SHA=$part text_case "$1" 1 "$none" text ;;
+	# the push run of the commit before: red, none, and cancelled by this one,
+	# with a change that a pull request tested and with one that none did
+	text-before-failed) text_case "$1" 1 "did not pass" text pushes "$push[0].conclusion = \"failure\"" ;;
+	text-before-none) text_case "$1" 1 "did not pass" text pushes "$push = []" ;;
+	text-before-stopped) TEXTS=1 text_case "$1" 1 "since $c3, whose push run passed, was tested by pull request runs 8" text pushes "$stop" ;;
+	text-before-stopped-new) text_case "$1" 1 "$c2: $none" text pushes "$stop" runs "$no8" ;;
+	# a pull request of texts makes no lookup; into another branch it asks for
+	# a run, as any other does
+	pull-text) TEXTS=1 PULL=5 text_case "$1" 1 "of texts only" text commits - runs - ;;
+	pull-text-into-lane) PULL=5 BR=ahead text_case "$1" 1 "$none" text ;;
+	pull-text-code | pull-text-own | pull-text-no-merge) PULL=5 text_case "$1" 1 "$none" "${1#pull-text-}" ;;
 	bad-sha) SHA=main same_case "$1" 1 "SHA is not" ;;
 	bad-workflow) WF=../macos.yml same_case "$1" 1 "not a workflow file" ;;
 	bad-branch) BR=a..b same_case "$1" 1 "not a branch name" ;;
@@ -371,6 +424,9 @@ for c in same tree-differs no-runs run-failed run-going run-of-push fork fork-go
 	pull pull-into-lane pull-again pull-from-other pull-from-other-moved pull-tree-differs \
 	pull-selection-differs pull-workflow-differs pull-run-failed pull-run-cancelled pull-run-going pull-fork \
 	pull-job-left-out pull-two-pulls pull-other-base \
+	text text-tested text-code text-own text-gone text-renamed text-no-select text-silent text-shallow text-other-head \
+	text-before-failed text-before-none text-before-stopped text-before-stopped-new \
+	pull-text pull-text-into-lane pull-text-code pull-text-own pull-text-no-merge \
 	pull-gone-commits pull-gone-runs pull-gone-jobs pull-gone-pulls pull-gone-artifacts pull-late bad-pull bad-sha bad-workflow bad-branch \
 	gone-c1 gone-c2 gone-merge gone-base no-parent gone-runs gone-pushes gone-jobs gone-pulls gone-artifacts \
 	text-commits text-runs text-pushes text-jobs text-pulls text-artifacts \
@@ -456,6 +512,19 @@ if [ "$fails" -eq 0 ]; then
 	mutant same pull-other-base '[ "$base" = "$branch" ] && ' ''
 	mutant same pull-gone-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 	mutant same text-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
+	# a change of texts only (PERF16)
+	mutant same text $'"$1"\n\texit 1' $'"$1"\n\texit 0'
+	mutant same text-tested 'tested "${now% *}" "${was% *}" || {' '{'
+	mutant same text-code ' || names=' ' || names=any'
+	mutant same text-own 'git show HEAD^1:scripts' 'git show HEAD:scripts'
+	mutant same text-renamed 'diff --no-renames --no-relative' 'diff --no-relative'
+	mutant same text-silent '[ -n "$names" ]' true
+	mutant same text-other-head ' && [ "$(git rev-parse -q --verify HEAD)" = "$sha" ]' ''
+	mutant same text-before-failed 'text=used; }' 'short ""; }'
+	mutant same text-before-stopped-new '"$text:$at" = "yes:$sha"' '"$text" != no'
+	mutant same pull-text '-z HEAD^1 HEAD' '-z HEAD^2 HEAD'
+	mutant same pull-text-into-lane '[ "$branch" = main ] && ' ''
+	mutant same pull-text-no-merge '[ "$pull" = none ] || git rev-parse' 'true || git rev-parse'
 fi
 [ "$fails" -eq 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
 echo "$me: ok ($cases cases, $mutants mutants refused)"

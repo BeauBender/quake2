@@ -193,6 +193,10 @@ const char *FS_Gamedir(void) { return gamedir; }
 cvar_t *cl_run = &cvar, *crosshair = &cvar, *freelook = &cvar, *lookstrafe = &cvar, *m_pitch = &cvar;
 static qboolean as_server;
 qboolean Cbuf_ExecutingServerText(void) { return as_server; }
+/* cmdparser.c's, which tests/unit/test_menu_saved.c has: what the player does is in no line, and the line goes on after it */
+cbufline_t Cbuf_BeginKey(void) { const cbufline_t line = { as_server, 0 }; as_server = false; return line; }
+void Cbuf_EndKey(cbufline_t line) { as_server = line.source; }
+qboolean IN_InputOpen(void) { return true; }
 static long zone_bytes, zone_blocks;
 
 void *
@@ -1548,6 +1552,7 @@ kp_open(int preset)
 	{
 	}
 
+	s_options_menu.cursor = 0;	/* another row: a press gets there by its place alone */
 	kp_choose(i, kp_how);
 	CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.nitems == 4);
 	kp_choose(preset, kp_how);
@@ -2040,6 +2045,61 @@ test_keypreset_server_text(void)
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
+/* FIX467: "presets & defaults" opens its page on the first row, wherever the page was left */
+static void
+test_keypreset_first_row(void)
+{
+	int left, i;
+
+	Key_FreeBindings();
+
+	for (left = 1; left < 4; left++)
+	{
+		M_ForceMenuOff();
+		M_Menu_Options_f();
+
+		for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+		{
+		}
+
+		kp_choose(i, 0);
+
+		/* back from a preset's list, the page stays on that preset */
+		kp_choose(KEYPRESET_CLASSIC, 0);
+		M_Keydown(K_ESCAPE);
+		CHECK(s_keypresets_menu.cursor == KEYPRESET_CLASSIC);
+
+		/* left on a later row; then another page of the controls menu */
+		s_keypresets_menu.cursor = left;
+		M_Keydown(K_ESCAPE);
+
+		for (i = 0; s_options_menu.items[i] != &s_options_customize_options_action; i++)
+		{
+		}
+
+		kp_choose(i, 0);
+		M_Keydown(K_ESCAPE);
+
+		for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+		{
+		}
+
+		kp_choose(i, 0);
+		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == 0);
+
+		/* and after every menu closed at once: a map change, a disconnect */
+		s_keypresets_menu.cursor = left;
+		M_ForceMenuOff();
+		M_Menu_Options_f();
+		kp_choose(i, 0);
+		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == 0);
+	}
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
 /* FIX435: a map's or a mod's name goes into a command as it is, or not at all: then the menu stays, with a popup */
 static void
 test_names_in_commands(void)
@@ -2093,6 +2153,7 @@ static const glass_t glasses[] = {
 
 static const glass_t *glass;
 static touch_t touch;
+static qboolean no_touch_controls;	/* a platform that draws none */
 
 static touch_rect_t
 GlassSafe(void)
@@ -2113,26 +2174,152 @@ OnGlass(const glass_t *g)
 
 static float touch_size = 1;	/* "touch size", in_touch_scale */
 static qboolean touch_swapped;	/* "left-handed", in_touch_swap */
+static qboolean touch_hidden;	/* the pad is not drawn, as with a hardware keyboard and in_touch 0 (Touch_Shown) */
 
-/* as IN_TouchSync */
+/* as IN_TouchShown and IN_TouchSync */
 static void
 TouchSync(void)
 {
+	Touch_SetShown(&touch, !touch_hidden);
 	Touch_SetLayout(&touch, GlassSafe(), touch_size, touch_swapped);
 	Touch_SetMode(&touch, cls.key_dest != key_game);
 	Touch_SetPage(&touch, M_PageNumber());
 }
 
 /* as sdl3.c, whose controls are attached once a test has a window */
-touch_rect_t
-IN_TouchSafe(qboolean now)
+const touch_t *
+IN_TouchState(qboolean now)
 {
-	if (now && glass)
+	if (now && glass && !no_touch_controls)
 	{
 		TouchSync();
 	}
 
-	return touch.layout.safe;
+	return &touch;
+}
+
+/* as sdl3.c: the controls that are drawn, in the menu's pixels; none until a test has a window */
+int
+IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
+{
+	int i, n;
+
+	if (!glass)
+	{
+		return 0;
+	}
+
+	TouchSync();
+	n = Touch_Drawables(&touch, list, max);
+
+	for (i = 0; i < n; i++)
+	{
+		list[i].r = Touch_ToViddef(list[i].r, GlassSafe(), glass->density, (int)(glass->w * glass->density),
+			(int)(glass->h * glass->density), viddef.width, viddef.height);
+	}
+
+	*pixels_per_point = 1.0f;
+	return n;
+}
+
+/* letters of the page on top that lie under a drawn control, its outline too (SCR_DrawTouch draws one 2 pixels
+   outside), or off the screen */
+static int
+kp_under_controls(void)
+{
+	touch_draw_t list[TOUCH_MAX_DRAW];
+	const float s = SCR_GetMenuScale();
+	float ppp;
+	int i, c, n, bad = 0;
+
+	kp_draw();
+	CHECK(strstr(drawn, "changes ") != NULL);	/* the list is there: an empty page has no letter anywhere */
+	n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
+	CHECK(n == 7);	/* a menu's: the d-pad, OK, Back and "Con" */
+
+	for (i = 0; drawn[i]; i++)
+	{
+		bad += (drawn[i] != ' ') && (drawn_y[i] + 8 * s > viddef.height);
+
+		for (c = 0; c < n; c++)
+		{
+			const touch_rect_t *r = &list[c].r;
+
+			bad += (drawn[i] != ' ') && (drawn_x[i] < r->x + r->w + 2) && (drawn_x[i] + 8 * s > r->x - 2) &&
+				(drawn_y[i] < r->y + r->h + 2) && (drawn_y[i] + 8 * s > r->y - 2);
+		}
+	}
+
+	return bad;
+}
+
+/* FIX467: no letter of a preset's confirm page lies under a control that the touch layer draws */
+static void
+test_keypreset_under_controls(void)
+{
+	/* beside the windows of the taps' tests */
+	static const glass_t more[] = {
+		{ "iPhone SE, portrait", 375, 667, 2, 0, 20, 0, 0 },
+		{ "iPhone SE, landscape", 667, 375, 2, 0, 0, 0, 0 },
+		{ "iPhone 13 mini, portrait", 375, 812, 3, 0, 50, 0, 34 },
+		{ "iPhone 13 mini, landscape", 812, 375, 3, 50, 0, 50, 21 },
+		{ "iPhone Duo outer, portrait", 466, 678, 3, 3, 3, 84, 34 },
+		{ "iPhone Duo outer, landscape", 678, 466, 3, 84, 0, 0, 34 },
+		{ "iPhone Duo inner, portrait", 669, 951, 3, 0, 47, 0, 20 },
+		{ "iPhone Duo inner, landscape", 951, 669, 3, 47, 0, 32, 20 }
+	};
+	const int height = viddef.height, width = viddef.width;
+	const float menu = menuscale.value;
+
+	for (int g = 0; g < NGLASSES + (int)ARRLEN(more); g++)
+	{
+		const glass_t *w = (g < NGLASSES) ? &glasses[g] : &more[g - NGLASSES];
+
+		for (int preset = KEYPRESET_WASD; preset <= KEYPRESET_PAD; preset++)
+		{
+			int under = 0;
+
+			Key_FreeBindings();
+			Key_SetBinding(K_BTN_SOUTH, "+joyaltselector");	/* a third line above the list */
+			OnGlass(w);
+			menuscale.value = -1;	/* the window's own scale */
+			kp_open(preset);
+
+			/* every screenful, with the cursor on each item, for its status bar */
+			for (int top = 0; top < s_keypreset_shown.num; top++)
+			{
+				s_keypreset_top = top;
+
+				for (int item = 0; item < s_keypreset_confirm_menu.nitems; item++)
+				{
+					s_keypreset_confirm_menu.cursor = item;
+					under += kp_under_controls();
+				}
+			}
+
+			CHECK(s_keypreset_shown.num && !under);
+
+			if (under)
+			{
+				printf("  %s, preset %d: %d letters under a control\n", w->name, preset, under);
+			}
+
+			M_ForceMenuOff();
+		}
+	}
+
+	/* no touch controls, as on a Mac: the first line stays where it was */
+	glass = NULL;
+	viddef.height = height;
+	viddef.width = width;
+	menuscale.value = menu;
+	Key_FreeBindings();
+	kp_open(KEYPRESET_WASD);
+	kp_draw();
+	CHECK(drawn_y[0] == 16 * SCALE);
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
 /* A finger goes down on the glass over a pixel of the menus, before the next frame: the picture begins where the
@@ -2218,6 +2405,106 @@ ItemAt(const menuframework_s *m, int i, float *x, float *y)
 
 	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * scale + 4 * scale;
 	*y = (m->y + c->y + 4) * scale;
+}
+
+/* ---- FIX467: visionOS, where a pinch is the left button at the place that was looked at ---- */
+
+/* what sdl3.c's IN_MenuPointer asks of SDL and of the touch layer; the function itself is cut out of sdl3.c by
+   tests/check-video-menu.sh, as its visionOS build compiles it */
+typedef struct SDL_Window SDL_Window;
+typedef struct { unsigned windowID, which; int down; float x, y; } SDL_MouseButtonEvent;
+#define SDL_TOUCH_MOUSEID ((unsigned)-1)
+
+static SDL_Window *SDL_GetWindowFromID(unsigned id) { return NULL; }
+static int SDL_GetWindowRelativeMouseMode(SDL_Window *win) { return 0; }
+static float SDL_GetWindowPixelDensity(SDL_Window *win) { return glass->density; }
+
+static int
+SDL_GetWindowSizeInPixels(SDL_Window *win, int *w, int *h)
+{
+	*w = (int)(glass->w * glass->density);
+	*h = (int)(glass->h * glass->density);
+	return 1;
+}
+
+void
+Com_DPrintf(const char *fmt, ...)
+{
+}
+
+static int
+IN_TouchSync(SDL_Window *win, int *w, int *h)
+{
+	TouchSync();
+	return 1;
+}
+
+#include "menukey_pointer.inc"
+
+/* a pinch on item i of the menu on top, with the events of one pump: the place, then the key, down and up */
+static void
+Pinch(int i)
+{
+	SDL_MouseButtonEvent b = { 0, SDL_TOUCH_MOUSEID, 1, 0, 0 };
+	float x, y;
+
+	ItemAt(M_GetActiveMenu(), i, &x, &y);
+	b.x = glass->left + x / glass->density;
+	b.y = glass->top + y / glass->density;
+	IN_MenuPointer(&b);
+	M_Keydown(K_MOUSE1);
+	b.down = 0;
+	IN_MenuPointer(&b);
+}
+
+static void
+test_pinch_unshown(void)
+{
+	/* made up: a window with no insets */
+	static const glass_t window = { "visionOS", 1280, 720, 2, 0, 0, 0, 0 };
+	const int height = viddef.height, width = viddef.width;
+	int i;
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	OnGlass(&window);
+	no_touch_controls = true;	/* as visionOS: only a pinch reads the window */
+	M_Menu_Options_f();
+	M_Draw();
+
+	for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+	{
+	}
+
+	Pinch(i);	/* the first of all: the window's rectangle is news, the page is not */
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+
+	Pinch(KEYPRESET_WASD);	/* no frame has shown the presets */
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	M_Draw();
+	SCR_BeginLoadingPlaque();	/* nor through the loading picture (FIX505) */
+	Pinch(KEYPRESET_WASD);
+	SCR_EndLoadingPlaque();
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	M_Draw();
+	Pinch(KEYPRESET_WASD);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
+
+	Pinch(2);	/* "apply", on a list no frame has shown: nothing is written */
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && !Key_PlayerBinding('w')[0]);
+	M_Draw();
+	Pinch(2);
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+
+	M_ForceMenuOff();
+	M_PointerPos(false, 0, 0);
+	no_touch_controls = false;
+	glass = NULL;
+	viddef.height = height;
+	viddef.width = width;
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
 static qboolean
@@ -3165,6 +3452,54 @@ test_tap_scale_changed(void)
 	M_ForceMenuOff();
 }
 
+/* a turn at one menu scale: the save page moves with the window, and a finger that lands before a frame has shown it at
+   its new place, on the row that is about to be there, saves nothing */
+static void
+test_tap_turned_same_scale(void)
+{
+	static const int ways[][2] = { { 0, 2 }, { 2, 0 }, { 1, 3 }, { 3, 1 } };
+	menuframework_s *const m = &s_savegame_menu;
+
+	fake_state = SAVE_GOOD;
+
+	for (size_t w = 0; w < ARRLEN(ways); w++)
+	{
+		const glass_t *const to = &glasses[ways[w][1]];
+		const int before = failed;
+		float x, y;
+
+		OnGlass(to);
+		M_Menu_SaveGame_f();
+		M_Draw();
+		ItemAt(m, 6, &x, &y);
+		M_ForceMenuOff();
+
+		OnGlass(&glasses[ways[w][0]]);
+		M_Menu_SaveGame_f();
+		m->cursor = 1;
+		M_Draw();
+		TouchSync();
+		command[0] = '\0';
+		glass = to;
+		viddef.width = (int)(GlassSafe().w * glass->density);
+		viddef.height = (int)(GlassSafe().h * glass->density);
+		FingerDownNow(1, x, y);
+		M_Draw();
+		CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == m && m->cursor == 1);
+
+		/* and one that lands after that frame does */
+		CHECK(TapItem(m, 6) && !strcmp(command, "save save5\n") && !M_GetActiveMenu());
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("  a tap, %s, turned to %s\n", glasses[ways[w][0]].name, to->name);
+		}
+	}
+
+	fake_state = SAVE_EMPTY;
+}
+
 /* FIX458: a menu scale that is no number, or infinite, as a config or a server can set it, is 1: the menu stands as
    it does then, and a tap selects the item under it */
 static void
@@ -3467,6 +3802,9 @@ SCR_UpdateScreen(void)
 	{
 		M_Draw();
 	}
+
+	/* the last step of each frame is the touch overlay, which brings the touch layer up to date (IN_TouchOverlay) */
+	TouchSync();
 }
 
 /* a press of a button of the touch pad, as IN_Update has it */
@@ -3781,12 +4119,22 @@ test_pad_before_the_question(void)
 static void
 test_pad_from_the_game(void)
 {
-	static const int zones[] = { TZ_JUMP, TZ_CROUCH, TZ_USE, TZ_NEXTWEAP, TZ_PREVWEAP, TZ_HELP, TZ_INVEN, TZ_MOVE };
+	static const int zones[] = { TZ_JUMP, TZ_CROUCH, TZ_USE, TZ_NEXTWEAP, TZ_PREVWEAP, TZ_HELP, TZ_INVEN, TZ_CONSOLE, TZ_MOVE };
 
 	OnGlass(&glasses[0]);
 
-	for (int late = 0; late < 2; late++)
+	for (int n = 0; n < 2 * 2; n++)
 	{
+		const int late = n & 1;
+
+		/* the d-pad has been used in this menu: with the inventory open two of the game's buttons are its left and right */
+		M_Menu_Options_f();
+		PadRests();
+		FingerDownOnNow(2, TZM_LEFT);
+		FingerDownOnNow(3, TZM_RIGHT);
+		PadRests();
+		M_ForceMenuOff();
+
 		for (size_t z = 0; z < ARRLEN(zones); z++)
 		{
 			for (int side = 0; side < (zones[z] == TZ_MOVE ? 4 : 1); side++)
@@ -3797,6 +4145,7 @@ test_pad_from_the_game(void)
 				set_calls = 0;
 				speed = 3;
 				CHECK(cls.key_dest == key_game);
+				Touch_SetInven(&touch, n / 2);
 				FingerDownOnNow(3, zones[z]);
 				Touch_Motion(&touch, 3, r->x + r->w / 2 + ((zones[z] == TZ_MOVE) ? (float[]){ -90, 90, 0, 0 }[side] : 0),
 					r->y + r->h / 2 + ((zones[z] == TZ_MOVE) ? (float[]){ 0, 0, -90, 90 }[side] : 0));
@@ -3826,6 +4175,7 @@ test_pad_from_the_game(void)
 		}
 	}
 
+	Touch_SetInven(&touch, 0);
 	PadRests();
 
 	/* a key in the turn that opens it selects */
@@ -3837,6 +4187,103 @@ test_pad_from_the_game(void)
 		CHECK(M_GetActiveMenu() == &s_options_menu);
 		M_ForceMenuOff();
 	}
+}
+
+/*
+ * "touch size" and "left-handed", which a server's line can write as well,
+ * and whether the pad is there at all: another pad than the last frame drew.
+ * A finger on a key as it was drawn, or as it is now, does nothing, whether
+ * the next frame draws the pad as before or as it is now. Once a frame has
+ * drawn the pad the same press is taken.
+ */
+static void
+test_pad_not_as_drawn(void)
+{
+	typedef struct { float size; qboolean swapped, hidden; } pad_t;
+	static const pad_t pads[][2] = {
+		{ { 1, false, false }, { 1, true, false } },
+		{ { 1, true, false }, { 1, false, false } },
+		{ { 1, false, false }, { 2, false, false } },
+		{ { 2, false, false }, { 1, false, false } },
+		{ { 0.5f, true, false }, { 2, true, false } },
+		{ { 2, true, false }, { 0.5f, true, false } },
+		{ { 1, false, true }, { 1, false, false } }
+	};
+	int keys = 0, rows = 0;
+
+	fake_state = SAVE_GOOD;
+
+	for (int n = 0; n < NGLASSES * (int)ARRLEN(pads) * 2 * 2 * 2 * 6; n++)
+	{
+		const int p = n / (2 * 2 * 2 * 6), zone = TZM_UP + n % 6, before = failed;
+		const pad_t *const drawn = &pads[p % ARRLEN(pads)][0], *const now = &pads[p % ARRLEN(pads)][1];
+		const qboolean load = n / 6 % 2, as_drawn = n / 12 % 2, back = n / 24 % 2;
+		menuframework_s *const m = load ? &s_loadgame_menu : &s_savegame_menu;
+		touch_layout_t l;
+		float x, y;
+
+		OnGlass(&glasses[p / ARRLEN(pads)]);
+		touch_size = drawn->size;
+		touch_swapped = drawn->swapped;
+		touch_hidden = drawn->hidden;
+		(load ? M_Menu_LoadGame_f : M_Menu_SaveGame_f)();
+		PadRests();
+		m->cursor = 4;
+		command[0] = '\0';
+
+		/* the turn behind that frame: the pad is another one, and the finger lands */
+		Touch_MakeLayout(&l, GlassSafe(), as_drawn ? drawn->size : now->size, as_drawn ? drawn->swapped : now->swapped);
+		x = l.zone[zone].x + l.zone[zone].w / 2;
+		y = l.zone[zone].y + l.zone[zone].h / 2;
+		touch_size = now->size;
+		touch_swapped = now->swapped;
+		touch_hidden = now->hidden;
+		TouchSync();
+		Touch_Down(&touch, 2, x, y);
+		Touch_Output(&touch, pad_set.axes, &pad_set.buttons);
+		keys += pad_set.buttons != 0;
+		rows += !pad_set.buttons && Menu_HitTest(m, (x - glass->left) * glass->density, (y - glass->top) * glass->density,
+			SCR_GetMenuScale()) >= 0;
+
+		if (back)
+		{
+			/* the rest of that line runs before the frame */
+			touch_size = drawn->size;
+			touch_swapped = drawn->swapped;
+			touch_hidden = drawn->hidden;
+		}
+
+		SCR_UpdateScreen();
+		cls.realtime += 16;
+		PadEvents();
+		CHECK(!FingerUp(2) && M_GetActiveMenu() == m && m->cursor == 4 && !command[0]);
+		PadRests();
+
+		/* drawn now, it is the player's */
+		if (!touch_hidden)
+		{
+			CHECK(M_GetActiveMenu() == m);
+			TapOK();
+			CHECK(!strcmp(command, load ? "load save3\n" : "save save3\n") && !M_GetActiveMenu());
+		}
+
+		M_ForceMenuOff();
+		PadRests();
+
+		if (failed != before)
+		{
+			printf("  %s, %s: size %.1f%s%s drawn, then %.1f%s%s: a finger on zone %d %s, %s\n", glass->name,
+				load ? "load" : "save", drawn->size, drawn->swapped ? " left-handed" : "", drawn->hidden ? " hidden" : "",
+				now->size, now->swapped ? " left-handed" : "", now->hidden ? " hidden" : "", zone,
+				as_drawn ? "as drawn" : "as it is now", back ? "and back for the frame" : "which the frame draws");
+		}
+	}
+
+	/* many of them were on a key, and some, where a key had been drawn, on a row */
+	CHECK(keys > 0 && rows > 0);
+	touch_size = 1;
+	touch_swapped = touch_hidden = false;
+	fake_state = SAVE_EMPTY;
 }
 
 /* a page whose one item is as large as the screen, drawn once */
@@ -4555,6 +5002,46 @@ test_loading_picture(int cinematic)
 	fake_state = SAVE_EMPTY;
 }
 
+/* The client reads the fingers inside a server's "precache" as well (CL_RegisterSounds), and what they press is the
+   player's there: the graphics preset is written as Back leaves its page, and a tap on "apply" applies */
+static void
+test_touch_in_a_servers_line(void)
+{
+	float x, y;
+
+	OnGlass(&glasses[0]);
+	num_video_set = restarts = 0;
+	OpenVideoPage((const char *const[]){ NULL });
+	VID_MenuRestarted();
+	Slide("graphics preset", K_LEFTARROW);
+	CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+	PadRests();
+	SCR_BeginLoadingPlaque();
+	FingerDownOnNow(2, TZM_BACK);
+	FrameAfter(16);
+	as_server = true;
+	PadEvents();
+	CHECK(as_server && !M_GetActiveMenu() && restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+	as_server = false;
+	SCR_EndLoadingPlaque();
+	VID_MenuRestarted();
+	PadRests();
+	video_real = false;
+	num_video_set = 0;
+
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	kp_open(KEYPRESET_WASD);
+	ItemAt(&s_keypreset_confirm_menu, 2, &x, &y);
+	FingerDown(1, x, y);
+	as_server = true;
+	CHECK(FingerUp(1) && as_server);
+	as_server = false;
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+	M_ForceMenuOff();
+	Key_FreeBindings();
+}
+
 static void
 test_taps(void)
 {
@@ -4579,6 +5066,7 @@ test_taps(void)
 	test_tap_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
+	test_tap_turned_same_scale();
 	test_tap_turned();
 	test_tap_scale_not_finite();
 	test_tap_two_fingers();
@@ -4587,11 +5075,13 @@ test_taps(void)
 	test_pad_before_the_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
 	test_pad_before_the_question();
 	test_pad_from_the_game();
+	test_pad_not_as_drawn();
 	test_tap_between_the_keys();
 	test_box_went_by_itself();
 	test_back_under_the_loading_picture();
 	test_loading_picture(0);
 	test_loading_picture(1);
+	test_touch_in_a_servers_line();
 	test_video_left();
 	test_video_question();
 	test_video_question_no_room();
@@ -4737,6 +5227,9 @@ main(void)
 	test_keypreset_room();
 	test_keypreset_restart();
 	test_keypreset_server_text();
+	test_keypreset_first_row();
+	test_keypreset_under_controls();
+	test_pinch_unshown();
 	test_names_in_commands();
 	test_turn_with_a_menu_open();
 	test_places_of_the_items();

@@ -11,7 +11,9 @@
 #     "NAME(" line, so a decoy copy above the real one is refused;
 #  1. TASK330: IN_TouchEvent, IN_TouchOverlay and IN_TouchSend each call
 #     IN_TouchShown() before they use the controls (Touch_Down,
-#     Touch_Drawables, Touch_Output);
+#     Touch_Drawables, Touch_Output); FIX505: IN_TouchEvent right before
+#     IN_TouchSync, whose number for the menu's look is also of whether the
+#     pad is shown;
 #  2. FIX374: IN_TouchAttach sets SDL_HINT_MOUSE_TOUCH_EVENTS to "0";
 #  3. FIX374: IN_PointerEvent goes on only for SDL_EVENT_MOUSE_REMOVED and
 #     SDL_EVENT_WINDOW_FOCUS_LOST, and then releases every held button
@@ -62,10 +64,11 @@
 #     (the place, pt.x and pt.y, and the window's pixels, pw and ph, by these
 #     names, for either pair the other way round is a wrong place that
 #     compiles);
-#     IN_TouchSync tells the touch layer the mode and M_PageNumber();
-# 11. FIX458: IN_TouchSafe, which tells the menu where it lies, brings the
-#     layout up to date when asked for the rectangle now, and only then (the
-#     menu asks again from inside IN_TouchSync), and gives the layout's;
+#     IN_TouchSync tells the touch layer the mode and M_PageNumber(), once;
+# 11. FIX458, FIX505: IN_TouchState, which tells the menu where it and the
+#     touch pad lie, brings the shown state and the layout up to date when
+#     asked for them now, and only then (the menu asks again from inside
+#     IN_TouchSync), and gives the touch layer's state;
 # 12. FIX457: IN_Update writes the four results of the gyro calibration with
 #     Cvar_SetValueByPlayer, between Cbuf_BeginKey() and Cbuf_EndKey(): the
 #     countdown may end while a server's line runs;
@@ -79,9 +82,14 @@
 #     that the finger went down on another page than M_PageNumber() gives now:
 #     M_UnseenPress gets its key, which lets Back through under the loading
 #     picture, and the press goes no further; the release goes on. It is asked
-#     right after the Start button. An axis of the touch pad is at rest in a
-#     menu, for it has none there, and every other controller's is as it came,
-#     read once, right before the triggers.
+#     right after the Start button, for the button of the event (btn, by this
+#     name, for another number is a wrong button that compiles), and right
+#     before the one call that sends a button on. An axis of the touch pad is
+#     at rest in a menu, for it has none there, and every other controller's
+#     is as it came, read right before the triggers and never again but for
+#     the IMU's own event. A press or a key sent elsewhere in the file is not
+#     looked for, nor a macro over one of these names, nor a value kept from an
+#     earlier event.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -175,7 +183,7 @@ has() {
 
 id='[A-Za-z_][A-Za-z0-9_]*'
 # the functions whose bodies the rules read (rule 0)
-held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync IN_TouchTapped IN_TouchSafe IN_WriteJoyPreset IN_ApplyJoyPreset'
+held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync IN_TouchTapped IN_TouchState IN_WriteJoyPreset IN_ApplyJoyPreset'
 # the guard that compiles the iOS sites in: a different condition (#if 0,
 # #ifdef NEVER_DEFINED) compiles them out
 ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
@@ -214,6 +222,11 @@ check() { # file: prints a line per broken rule, returns 1 if any
 			bad=1
 		fi
 	done
+
+	if ! has "$(body "$f" IN_TouchEvent)" "IN_TouchShown ?\( ?\) ?; ?if ?\( ?! ?IN_TouchSync ?\("; then
+		echo "check-input-sites: IN_TouchEvent does not call IN_TouchShown() right before IN_TouchSync"
+		bad=1
+	fi
 
 	# 2. a click is not a touch as well
 	b=$(body "$f" IN_TouchAttach)
@@ -331,11 +344,13 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		echo "check-input-sites: IN_TouchSync does not give Touch_SetLayout SDL's safe rectangle, or 0, through Touch_SafeRect"
 		bad=1
 	fi
-	n=$(body "$f" IN_TouchSync | grep -o 'Touch_SetLayout *(' | grep -c .) || true
-	if [ "$n" != 1 ]; then
-		echo "check-input-sites: IN_TouchSync calls Touch_SetLayout $n times, not once"
-		bad=1
-	fi
+	for fn in Touch_SetLayout Touch_SetPage; do
+		n=$(body "$f" IN_TouchSync | grep -o "$fn *(" | grep -c .) || true
+		if [ "$n" != 1 ]; then
+			echo "check-input-sites: IN_TouchSync calls $fn $n times, not once"
+			bad=1
+		fi
+	done
 
 	# 10. TASK358: a finger's tap in a menu
 	b=$(body "$f" IN_TouchEvent)
@@ -358,10 +373,10 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
-	# 11. FIX458: where the menu lies
-	b=$(body "$f" IN_TouchSafe)
-	if ! has "$b" "\{ ?int $id ?, ?$id ?; ?if ?\( ?now ?&& ?touch_joy ?\) ?\{ ?IN_TouchSync ?\( ?IN_TouchWindow ?\( ?\) ?, ?&$id ?, ?&$id ?\) ?; ?\} ?return touch ?\. ?layout ?\. ?safe ?;"; then
-		echo "check-input-sites: IN_TouchSafe does not read the safe rectangle again when asked to, and then alone, and give the layout's"
+	# 11. FIX458, FIX505: where the menu and the touch pad lie
+	b=$(body "$f" IN_TouchState)
+	if ! has "$b" "\{ ?int $id ?, ?$id ?; ?if ?\( ?now ?&& ?touch_joy ?\) ?\{ ?IN_TouchShown ?\( ?\) ?; ?IN_TouchSync ?\( ?IN_TouchWindow ?\( ?\) ?, ?&$id ?, ?&$id ?\) ?; ?\} ?return ?&touch ?;"; then
+		echo "check-input-sites: IN_TouchState does not read the shown state and the layout again when asked to, and then alone, and give the touch layer's state"
 		bad=1
 	fi
 
@@ -384,12 +399,17 @@ check() { # file: prints a line per broken rule, returns 1 if any
 
 	# 14. FIX505: the touch pad's press is for what the menu showed when the finger went down
 	b=$(body "$f" IN_Update)
-	if ! has "$b" "BUTTON_DOWN ?\) ?; ?break ?; ?\} ?if ?\( ?$id ?\. ?type ?== ?SDL_EVENT_GAMEPAD_BUTTON_DOWN ?&& ?$id ?\. ?gbutton ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?&& ?! ?Touch_PressedOn ?\( ?&touch ?, ?$id ?, ?M_PageNumber ?\( ?\) ?\) ?\) ?\{ ?M_UnseenPress ?\( ?K_JOY_FIRST_BTN ?\+ ?$id ?\) ?; ?break ?; ?\} ?IN_KeyEvent ?\("; then
-		echo "check-input-sites: IN_Update does not leave a press of the touch pad that began on another page of the menu, and that alone, right after the Start button and to M_UnseenPress"
+	if ! has "$b" "BUTTON_DOWN ?\) ?; ?break ?; ?\} ?if ?\( ?$id ?\. ?type ?== ?SDL_EVENT_GAMEPAD_BUTTON_DOWN ?&& ?$id ?\. ?gbutton ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?&& ?! ?Touch_PressedOn ?\( ?&touch ?, ?btn ?, ?M_PageNumber ?\( ?\) ?\) ?\) ?\{ ?M_UnseenPress ?\( ?K_JOY_FIRST_BTN ?\+ ?btn ?\) ?; ?break ?; ?\} ?IN_KeyEvent ?\( ?\( ?btn ?=="; then
+		echo "check-input-sites: IN_Update does not leave a press of the touch pad that began on another page of the menu, and that alone, right between the Start button and the call that sends a button on, and to M_UnseenPress"
 		bad=1
 	fi
 	if ! has "$b" "const qboolean gone ?= ?$id ?\. ?gaxis ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?; ?int axis_value ?= ?gone ?\? ?0 ?: ?$id ?\. ?gaxis ?\. ?value ?; ?switch ?\("; then
 		echo "check-input-sites: IN_Update does not take an axis of the touch pad, and of it alone, as at rest in a menu"
+		bad=1
+	fi
+	n=$(printf '%s' "$b" | grep -oE "gaxis ?\. ?value" | grep -c .) || true
+	if [ "$n" != 2 ]; then
+		echo "check-input-sites: IN_Update reads the raw value of an axis $n times, not once for a controller and once for the IMU"
 		bad=1
 	fi
 
@@ -429,6 +449,8 @@ accept() { # name, sed script: an equivalent form, the copy must pass
 # input, say) is checked against the rules alone.
 if [ -z "${1:-}" ]; then
 mutant shown-event-gone '/^IN_TouchEvent(/,/^}/s/IN_TouchShown();//'
+mutant shown-event-late '/^IN_TouchEvent(/,/^}/{s/^\tIN_TouchShown();$/\t;/;s/^\tif (type == SDL_EVENT_FINGER_DOWN)$/\tIN_TouchShown();\
+&/;}'
 mutant shown-overlay-gone '/^IN_TouchOverlay(/,/^}/s/IN_TouchShown();//'
 mutant shown-send-gone '/^IN_TouchSend(/,/^}/s/IN_TouchShown();//'
 mutant shown-overlay-late '/^IN_TouchOverlay(/,/^}/{s/^\tIN_TouchShown();$/\t;/;s/^\(\t.*Touch_Drawables(.*\)$/\1 IN_TouchShown();/;}'
@@ -456,10 +478,12 @@ mutant tap-sizes-read-swapped '/^IN_TouchTapped(/,/^}/s/SDL_GetWindowSizeInPixel
 mutant tap-place-swapped '/^IN_TouchTapped(/,/^}/s/Touch_Tapped(&touch, f->fingerID, &pt.x, &pt.y)/Touch_Tapped(\&touch, f->fingerID, \&pt.y, \&pt.x)/'
 mutant tap-with-no-picture '/^IN_TouchTapped(/,/^}/s/return at->w > 0;/return true;/'
 mutant page-not-told '/^IN_TouchSync(/,/^}/s/Touch_SetPage(&touch, M_PageNumber());/;/'
-mutant safe-not-read-again '/^IN_TouchSafe(/,/^}/s/IN_TouchSync(IN_TouchWindow(), &w, &h);/;/'
-mutant safe-read-for-ever '/^IN_TouchSafe(/,/^}/s/now && touch_joy/touch_joy/'
-mutant safe-without-controls '/^IN_TouchSafe(/,/^}/s/now && touch_joy/now/'
-mutant safe-of-nothing '/^IN_TouchSafe(/,/^}/s/return touch.layout.safe;/return (touch_rect_t){0, 0, 0, 0};/'
+mutant page-told-twice '/^IN_TouchSync(/,/^}/s/Touch_SetPage(&touch, M_PageNumber());/& Touch_SetPage(\&touch, 0);/'
+mutant state-not-read-again '/^IN_TouchState(/,/^}/s/IN_TouchSync(IN_TouchWindow(), &w, &h);/;/'
+mutant state-shown-not-asked '/^IN_TouchState(/,/^}/s/IN_TouchShown();/;/'
+mutant state-read-for-ever '/^IN_TouchState(/,/^}/s/now && touch_joy/touch_joy/'
+mutant state-without-controls '/^IN_TouchState(/,/^}/s/now && touch_joy/now/'
+mutant state-of-nothing '/^IN_TouchState(/,/^}/s/return &touch;/static const touch_t none; return \&none;/'
 mutant mouse-touch-hint-gone '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/;/'
 mutant mouse-touch-hint-on '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");/'
 mutant pointer-no-release '/^IN_PointerEvent(/,/^}/s/IN_KeyEvent(K_MOUSE1 + i, false, true);/;/'
@@ -503,6 +527,9 @@ mutant pad-press-of-the-old-page '/^IN_Update(/,/^}/s/Touch_PressedOn(&touch, bt
 mutant pad-press-goes-on '/^IN_Update(/,/^}/{/!Touch_PressedOn(/{n;n;n;s/break;/;/;};}'
 mutant pad-press-back-not-told '/^IN_Update(/,/^}/s/M_UnseenPress(K_JOY_FIRST_BTN + btn);/;/'
 mutant pad-press-told-as-the-button '/^IN_Update(/,/^}/s/M_UnseenPress(K_JOY_FIRST_BTN + btn);/M_UnseenPress(btn);/'
+mutant pad-press-of-another-button '/^IN_Update(/,/^}/s/Touch_PressedOn(&touch, btn, /Touch_PressedOn(\&touch, key, /'
+mutant pad-press-told-as-another-button '/^IN_Update(/,/^}/s/M_UnseenPress(K_JOY_FIRST_BTN + btn);/M_UnseenPress(K_JOY_FIRST_BTN + key);/'
+mutant pad-press-sent-behind '/^IN_Update(/,/^}/s/^\(\t*\)IN_KeyEvent( (btn == SDL_GAMEPAD_BUTTON_START)/\1IN_KeyEvent(K_JOY_FIRST_BTN + btn, true, true); &/'
 mutant pad-press-never-asked '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1if (false) &/'
 mutant pad-press-sent-before '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1if (touch_in_use) { IN_KeyEvent(K_JOY_FIRST_BTN + btn, event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, true); break; } &/'
 mutant pad-press-page-written-before '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1touch.pressed_on[btn] = M_PageNumber(); &/'
@@ -510,6 +537,9 @@ mutant pad-press-of-a-local-id '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SD
 mutant pad-stick-in-a-menu '/^IN_Update(/,/^}/s/gone ? 0 : event.gaxis.value/event.gaxis.value/'
 mutant pad-stick-of-any-controller '/^IN_Update(/,/^}/s/event.gaxis.which == touch_joy_id && cls/cls/'
 mutant pad-stick-read-again '/^IN_Update(/,/^}/s/^\(.*gone ? 0 : event.gaxis.value;\)$/\1 axis_value = event.gaxis.value;/'
+mutant pad-stick-read-late '/^IN_Update(/,/^}/s/^\t*\/\/ Virtual keys to navigate menus with left stick$/axis_value = event.gaxis.value;/'
+mutant pad-stick-read-raw '/^IN_Update(/,/^}/s/&left_stick\[0\], axis_value/\&left_stick[0], event.gaxis.value/'
+mutant pad-trigger-read-raw '/^IN_Update(/,/^}/s/&right_trigger, axis_value/\&right_trigger, event.gaxis.value/'
 mutant pad-stick-in-the-game '/^IN_Update(/,/^}/s/event.gaxis.which == touch_joy_id && cls.key_dest == key_menu/event.gaxis.which == touch_joy_id/'
 # the fallback before FIX399, whole, then each half of it alone
 safe_old='s/if (!rm_safe_window(win, &r))/if (!rm_safe_window(win, \&r) || r.w <= 0 || r.h <= 0)/;s/SDL_zero(r);/r.x = r.y = 0; r.w = *w; r.h = *h;/'

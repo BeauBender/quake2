@@ -62,7 +62,7 @@ id with rows, `Target` one row short, `Count` one short.
 
 ### What was not shown
 
-- Nothing runs the tables yet: the plan, the apply, the undo and the menu are slices 2 and 3.
+- Slice 1 ran the tables nowhere: the plan, the apply and the undo came with slice 2, the menu with slice 3.
 
 ## Slice 2: the plan, the apply and the undo
 
@@ -92,7 +92,7 @@ The readings are those of INFORM29 (#1300), whose default stood after its 72 hou
   change the player's binding, so that key is put back. The test is of the text: a key the new directory binds to the
   preset's command, or leaves unbound where the preset cleared it, counts as the apply's and gets the old binding back.
   So does a key the player bound by hand since to the same text. The menu therefore drops the undo when the game
-  directory changes (slice 3).
+  directory changes.
 - Under server text the three do nothing. They are functions the menu calls, not commands, so no registration can
   refuse for them: each is a `reader` line of `tests/baselines/player-only-commands.txt`, as `Key_PadDefaultsFill` is.
 - The controller's defaults are written by `Key_PadDefaultsWrite`, the one writer (TASK342), with a third rule,
@@ -112,7 +112,7 @@ through `Key_SetBinding`, `Key_ClearForPlayer` and `Key_WriteBindingLines`:
 So the skip is for the keys a preset has no business with, and for a writer that nobody asked (the autobind, FIX383,
 whose rule is unchanged). In each row the player's saved binding is lost only if the list shows it, and nothing the
 server wrote reaches `config.cfg`, since only the player's text is saved. Where the two texts of a change are equal,
-the server owned the key: `was.server` says so, for slice 3 to word.
+the server owned the key: `was.server` says so, and the menu words it.
 
 ### Red, then green, of slice 2
 
@@ -132,7 +132,7 @@ plan written, the save at the apply, the two frees, each slot of the restore, an
 
 - `Key_WriteBindings` itself is in `cl_keyboard.c`, which the suite does not link: the tests read the lines of
   `Key_WriteBindingLines`, which it calls for every bind line.
-- Nothing in the engine calls the three yet; the menu is slice 3. Restoring the controller's defaults replaces a
+- Slice 2 gave the three no caller; the menu of slice 3 calls them. Restoring the controller's defaults replaces a
   `+joyaltselector` on a button the table names (it is in the list), which leaves the `_ALT` layer bound and out of
   reach until the player binds the selector again.
 
@@ -158,9 +158,17 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
   Back, Escape and `M_ForceMenuOff` (a map change, a disconnect) all drop it; `KeyPresets_Undoable` frees it when
   `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason, "nothing to
   undo".
-- A choice, "apply" and "undo" pressed while a server's line runs (`skins`, `precache` and a level load pump the
-  input) are ignored: the page, the list, its note, the cursor and the held undo stay, and the same press works later,
-  except an "undo" after that line changed the game directory: the next draw drops the undo.
+- So after the `game` cvar changed the directory there is no undo: the next draw of the presets page, or press of
+  "undo", drops it, and changing back does not bring it back. The preset is not taken back. `config.cfg` of the old
+  directory, written at the change, holds it, and the keys keep it except where the new directory's configs bind
+  them. A directory changed and changed back before such a draw or press keeps the undo.
+- "undo" also brings back a binding a server had set on a key when the preset was applied: the server's text is in
+  effect again, still marked as the server's, and `config.cfg` saves the player's own binding of that key, as before
+  the apply.
+- A choice, "apply" and "undo" in a server's line are ignored: the page, the list, its note, the cursor and the held undo
+  stay, and the same press works later, except an "undo" after that line changed the game directory: the next draw drops
+  the undo. No press comes there any more: one read while such a line runs (`skins`, `precache` and a level load pump the
+  input) is the player's and acts, a key or a button since FIX457 ([FIX443](FIX443.md)), a tap since [FIX505](FIX505.md).
 - A server that holds back a new directory's `config.cfg` with `wait` can make an undo outlive the change of
   directory: an "apply" in that window records the new directory with the old bindings. That is accepted, since the
   player must press both "apply" and "undo", and what comes back is what the keys held at the apply: the player's old

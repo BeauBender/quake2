@@ -532,7 +532,7 @@ makronBFG(edict_t *self)
 	vec3_t dir;
 	vec3_t vec;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -635,7 +635,7 @@ mmove_t makron_move_attack5 =
 void
 MakronSaveloc(edict_t *self)
 {
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -1004,7 +1004,7 @@ Makron_CheckAttack(edict_t *self)
 	int enemy_range;
 	float enemy_yaw;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return false;
 	}

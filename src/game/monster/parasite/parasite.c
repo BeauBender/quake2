@@ -514,7 +514,7 @@ parasite_drain_attack(edict_t *self)
 	trace_t tr;
 	int damage;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
