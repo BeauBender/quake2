@@ -642,7 +642,10 @@ it (137) and, since [FIX314](FIX314.md), stops the lock shell's group before it 
 set, so the supervisor finishes its stop of the command's group (TERM, the grace, KILL)
 first and no next grant overlaps it. A KILL of the grant (the lock run's pid): the set is
 free at once. Since FIX314 the grant's watcher then KILLs the lock shell and its
-supervisor, nothing is released, and the command, in a group of its own, runs on. When a
+supervisor, nothing is released, and the command, in a group of its own, runs on; since
+[FIX425](FIX425.md) its group is on record from before its start, and the lock shell of
+the next `lock run` waits while that group, or any group in a KILLed hold's records, has
+a member. When a
 TERM to the lock shell's group has ended the watcher before, the lock shell lives on,
 finishes its stop of the command (KILL after the grace) and then releases (its lock.log
 row, the quiet marker, its records). Where no lock shell is left to release, the hold's
