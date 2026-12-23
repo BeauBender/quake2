@@ -14,8 +14,7 @@
 # with stand-ins for the compiler, make and llvm's tools: its status is that of
 # the floor check, it stops before make on a malformed floor file, and it
 # notices an llvm-cov that fails. Nothing is built. The mutants at the end each
-# change one line of one of the three files, and the case they name must then
-# fail.
+# change one of the three files, and the case they name must then fail.
 #
 # Usage: tests/check-coverage-floor.sh
 set -eu

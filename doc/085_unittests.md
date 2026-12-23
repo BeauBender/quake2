@@ -359,19 +359,33 @@ The total must not fall below the floor recorded in
 `scripts/coverage-floor`. A line `<tool> <directory> N` (for example
 `llvm-cov src/common 77`) adds a floor for the top-level directory row of
 that name, and `src/client/cl_download.c` and `src/client/cl_parse.c`,
-which read what a server sends, have a row and a floor of their own. A
-row with no line is not checked, and a line naming a directory or file
-the run did not measure fails, so a typo cannot disable a floor.
+which read most of what a server sends, have a row and a floor of their
+own. A row with no line is not checked, and a line naming a directory or
+file the run did not measure fails, so a typo cannot disable a floor.
 
 The floors compare the covered lines, not the printed percent: 806 of
-4243 lines print as 19.00% and are below a floor of 19. When the
-measurement is one point or more above a floor, the script prints
-`RATCHET` and the line to write in `scripts/coverage-floor`. At two
-points or more it also fails: a change that adds that many tests raises
-the floor itself. To do so, replace each line that the output names and
-commit; the output holds the lines of every floor to raise, so one run is
-enough. Only the `gcov` floor, which nobody has measured yet, never fails
-for being too low.
+4243 lines print as 19.00% and are below a floor of 19. The floor to
+write is the measured percent rounded down, or one less when the
+measurement is fewer than ten lines above that (in a file of less than
+2000 lines, less than half a percent): two runs of the same sources can
+differ by a few lines. When it is higher than the floor in
+`scripts/coverage-floor`, the script prints `RATCHET` and the line to
+write there. At two points or more above a floor it also fails, and the
+change that crosses the two points raises the floor, also when earlier
+changes brought most of the gain. In `cl_download.c` two points are 15
+lines, in `cl_parse.c` 23. To raise the floors, replace each line that
+the output names and commit; the output holds the lines of every floor to
+raise, so one run is enough. Only the `gcov` floor, which nobody has
+measured yet, never fails for being too low.
+
+Below a floor the script prints `below its floor of N%` and fails. If the
+change lost tests, bring them back; if it adds code that no test runs,
+add tests. A change that links another source file into the suite counts
+all lines of that file and can fall below a floor with no test lost: only
+then lower each floor that the output names, in the same change, to the
+measured percent rounded down (or one less, by the rule above), and say so
+in the commit message. CI runs this check (the step Coverage);
+`scripts/test.sh` does not.
 
 The script validates the whole floor file, for both tools, before the
 instrumented build starts, so a malformed file fails at once. A row of
