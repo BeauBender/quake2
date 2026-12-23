@@ -57,19 +57,24 @@ the search path: a name with a `..` between slashes is refused. The game that yo
 host in this program is not held to this: a file or an alias of yours that its
 text names is sent to it.
 
-A line of yours in which the value of a cvar that a server wrote decides the
-command, `$mode hello` where a server has set `mode`, does not run at all: the
-server would choose what is done with the words behind the value, and could read
-them. That is also so where the value is empty in front of the command, or goes on
-in your first word (`say$mode hello`). The console says `Not run: the value of mode
-counts as a server's, and it decides the command of this line.` It runs again when
-you give the cvar another value. An `alias` or a `bind` that puts such a value into
-its text (`alias hi $mode hello`) is made, but the alias or the key does not run if
-the value names a command there, whole or in part, holds a `;`, or is empty in front
-of a command or of the name of the alias or the key; a line in the console names it,
-until you write it anew with a command of your own. `$mode` with nothing else in the
-line runs, as `vstr mode` does, and so does a line whose command is a word or a value
-of your own, with a server's value further back (`say $mode hello`).
+A line of yours does not run where a server's value decides a command in it and
+something that this command would get is somebody else's: the server would choose
+what is done with it, and could read it. A server's value is the value of a cvar
+that a server wrote, alone or together with words of yours; only a value that it
+wrote alone is the server's alone, and everything else in a line is somebody
+else's. A value decides the command of a line where it stands in front of the first
+word, in it, or touches its end, also when it is empty: `$mode hello` and
+`say$mode hello`, where a server has set `mode`. In a line of `alias` or `bind`,
+which keep a text that runs later, a server's value may stand only as a plain
+argument of its own: behind a command of the text, with a blank or the end of the
+line on each side, and with none of `;`, `"`, `$` or a control character in it, as
+in `alias hi say $mode hello`. Any other decides a command there, as in
+`alias hi $mode hello` and `alias hi echo pre$mode`, and no alias or key is made.
+The console says `Not run: the value of mode counts as a server's, and it decides a
+command in this line.` The line runs again when you give the cvar a value yourself.
+`$mode` with nothing else in the line runs, as `vstr mode` does, and so does a line
+whose command is a word or a value of your own, with a server's value further back
+(`say $mode hello`).
 
 * **alias <name> <commands>**: Makes a new command of others, separated by
   `;`, which are put in quotes together: `alias zoomin "fov 40; sensitivity 1"`.

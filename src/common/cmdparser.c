@@ -236,7 +236,7 @@ static char cmd_macro_name[64];
 static const char *cmd_line; /* the line, valid while its command runs */
 static size_t cmd_argv_end[2]; /* where its first two arguments end in it */
 static byte cmd_line_marks[MAX_STRING_CHARS];
-static qboolean cmd_line_other; /* a byte that is somebody else's left the line, or may have */
+static qboolean cmd_line_other; /* holds a value of both, or a word that a server's $ took */
 static qboolean cmd_line_loose; /* a server's value is no plain argument of its own */
 
 /*
