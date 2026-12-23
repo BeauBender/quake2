@@ -16,6 +16,8 @@
 #   dropped   its text holds "dropped:" followed by a reason that is not empty.
 # Anything else, an unticked box or a plain item with no marker among them,
 # has none. The markers are matched in any letter case.
+# A body with no such heading but with a task item outside fenced code, ticked
+# or not, is refused too: its criteria stand where they are not read (FIX509).
 #
 # A pull request's title becomes the subject of the squash commit on main (of a
 # pull request with one commit, that commit's own subject does), so it must say
@@ -40,7 +42,9 @@
 #                                      reason when it does not
 #   card-acceptance.sh check FILE      print "line N: text" for each criterion
 #                                      of the card body in FILE with no
-#                                      verdict; exit 0 when there is none, 1
+#                                      verdict, or one line when it has task
+#                                      boxes and no acceptance section; exit
+#                                      0 when there is none, 1
 #                                      when there is one, 2 on a usage error
 #   card-acceptance.sh refs FILE [REPO]
 #                                      print the issue numbers that the pull-
@@ -73,6 +77,8 @@ me=card-acceptance
 # "|" between phrases) and the least number of characters after the id.
 stock='swarm lane|work in progress'
 title_min=15
+# What a card with task boxes and no acceptance section is told (FIX509).
+nosec='no acceptance section: this card has task boxes; expected a heading "Acceptance" or "Acceptance criteria" (level 2 to 4)'
 
 usage()
 {
@@ -136,10 +142,17 @@ title()
 	}' >&2
 }
 
-# unverdicted FILE: the "line N: text" lines of the criteria with no verdict.
+# unverdicted FILE: the "line N: text" lines of the criteria with no verdict,
+# and the line $nosec for task boxes with no acceptance section.
 unverdicted()
 {
-	awk '
+	awk -v nosec="$nosec" '
+	function heading(s) {
+		if (s !~ /^(##|###|####)[ \t]/) return 0
+		s = tolower(s)
+		sub(/^#+[ \t]+/, "", s)
+		return s ~ /^acceptance( criteria)?[ \t]*:?[ \t]*$/
+	}
 	function lead(s) { match(s, /^[ \t]*/); return RLENGTH }
 	function flush() {
 		if (open && !ok(text))
@@ -157,6 +170,20 @@ unverdicted()
 		sub(/\r$/, "")
 		line = $0
 	}
+	# The whole body, fences followed everywhere: is there a heading, a box?
+	# (```code``` on one line opens no fence; the whole run of a longer one,
+	# ````, is the mark that closes it, on a line with nothing after it.)
+	{
+		if (code != "") {
+			if (line ~ ("^[ \t]*" code substr(code, 1, 1) "*[ \t]*$")) code = ""
+		} else if (line ~ /^[ \t]*(```+[^`]*$|~~~)/) {
+			code = substr(line, lead(line) + 1)
+			match(code, /^(`+|~+)/)
+			code = substr(code, 1, RLENGTH)
+		}
+		else if (heading(line)) named = 1
+		else if (line ~ /^[ \t]*[-*+][ \t]+\[[ xX]\]([ \t]|$)/) box = 1
+	}
 	fence != "" {
 		if (line ~ ("^[ \t]*" fence)) fence = ""
 		next
@@ -167,9 +194,7 @@ unverdicted()
 	}
 	/^(#|##|###|####)[ \t]/ {
 		flush()
-		h = tolower(line)
-		sub(/^#+[ \t]+/, "", h)
-		insec = (line ~ /^(##|###|####)[ \t]/ && h ~ /^acceptance( criteria)?[ \t]*:?[ \t]*$/)
+		insec = heading(line)
 		next
 	}
 	/^---[ \t]*$/ { flush(); insec = 0; next }
@@ -189,7 +214,10 @@ unverdicted()
 		if (open && (ind >= 2 || item)) { text = text " " rest; next }
 		flush()
 	}
-	END { flush() }
+	END {
+		flush()
+		if (box && !named) print nosec
+	}
 	' "$1"
 }
 
@@ -318,6 +346,14 @@ closed)
 		echo
 		echo "(.github/workflows/card-acceptance.yml, docs/decisions/0015-acceptance-verdicts.md)"
 	} > "$tmp/comment"
+	# Boxes under another heading: no tick helps, the heading has to change.
+	if grep -Fxq "$nosec" "$tmp/missing"; then
+		{
+			echo "Reopened: this card was closed as completed, but its task boxes stand under no acceptance heading."
+			quote "$tmp/missing"
+			echo "Name the heading of its criteria \"## Acceptance criteria\", give each one a verdict (docs/decisions/0015-acceptance-verdicts.md), then close it again."
+		} > "$tmp/comment"
+	fi
 	gh issue comment "$n" --body-file "$tmp/comment" </dev/null ||
 		fail "the comment on #$n"
 	gh issue reopen "$n" </dev/null ||
