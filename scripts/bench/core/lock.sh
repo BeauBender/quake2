@@ -433,7 +433,7 @@ bench_lock_release() {
 		# running command) frees the lock as before and leaves the record,
 		# and so the directory: the next lock shell waits for that group
 		# (bench_lock_left).
-		bench_lock_untold_live cmd || rm -f "${BENCH_LOCK_HOLD:?}"/cmd.*
+		bench_lock_cmd_gone || :
 		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/null || true
 	fi
 	bench_lock_old_free
@@ -1240,6 +1240,9 @@ bench_lock_left() {
 		_lf_k=${_lf_d##*/}
 		[ "$_lf_k" != "${BENCH_LOCK_MINE:-}" ] && bench_lock_hold "$_lf_k" || continue
 		for _lf_x in untold cmd; do
+			# no record of this kind: no process is started to learn so
+			set -- "${_lf_d:?}/$_lf_x".[0-9]*
+			[ -e "$1" ] || [ -h "$1" ] || continue
 			bench_lock_untold_live "$_lf_x" || continue
 			for _lf_i in $BENCH_LOCK_UNTOLD; do
 				case " $BENCH_LOCK_HAND " in *" $_lf_i "*) continue ;; esac
@@ -1249,14 +1252,31 @@ bench_lock_left() {
 				BENCH_LOCK_LEFT="${BENCH_LOCK_LEFT:+$BENCH_LOCK_LEFT }$_lf_i"
 			done
 		done
-		set -- "${_lf_d:?}"/cmd.*
-		if [ -e "$1" ] || [ -h "$1" ]; then
-			bench_lock_untold_live cmd || rm -f "${_lf_d:?}"/cmd.*
-			rmdir "${_lf_d:?}" 2> /dev/null || :
-		fi
+		if bench_lock_cmd_gone; then rmdir "${_lf_d:?}" 2> /dev/null || :; fi
 	done
 	BENCH_LOCK_HOLD=
 	[ -n "$BENCH_LOCK_LEFT" ]
+}
+
+# bench_lock_cmd_gone (FIX425): removes the cmd.* entries of the records
+# directory BENCH_LOCK_HOLD once none of its cmd.<pgid> records is live
+# (bench_lock_untold_live cmd); false when it has no such entry. The names
+# are listed before that check and only those are removed, never a second
+# listing (review round 1, security I1): a record that bench_lock_command
+# renames into place after the check was not among them and stays, and the
+# temporary file it was, when that is removed first, makes that rename fail,
+# so that command is not started (its 70). An entry that is a directory,
+# which no writer makes, is left as it is, and lock status then shows the
+# records directory for a person.
+bench_lock_cmd_gone() {
+	set -- "${BENCH_LOCK_HOLD:?}"/cmd.*
+	[ -e "$1" ] || [ -h "$1" ] || return 1
+	if bench_lock_untold_live cmd; then return 0; fi
+	for _cg_f in "$@"; do
+		if [ -d "$_cg_f" ] && [ ! -h "$_cg_f" ]; then continue; fi
+		rm -f "$_cg_f"
+	done
+	return 0
 }
 
 # bench_lock_command -- <command...> (FIX425): the internal command "bench.sh
@@ -1283,6 +1303,20 @@ bench_lock_command() {
 		! mv -f "$_lc_t" "${BENCH_LOCK_HOLD:?}/cmd.$$" 2> /dev/null; then
 		if [ -n "$_lc_t" ]; then rm -f "$_lc_t"; fi
 		bench_die 70 "cannot record the command's process group in the lock state: the command is not started"
+	fi
+	# Only the hold that has <state>/lock starts its command (review round
+	# 1, spec I1). The lock shell took <state>/lock, with its token in the
+	# holder file, before it started this; when it was ended by KILL since,
+	# the next lock shell takes <state>/lock (the holder file is then its
+	# own) before it reads the records. So the record above is written
+	# before the holder is read here, and that lock shell writes its holder
+	# before it reads the records: either it finds this record, and waits
+	# for this group, or this finds its holder, and starts nothing.
+	_lc_h=$(bench_lock_old_holder) || _lc_h=
+	if [ "$(bench_kv "$_lc_h" token)" != "$BENCH_LOCK_TOKEN" ]; then
+		rm -f "${BENCH_LOCK_HOLD:?}/cmd.$$"
+		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/null || :
+		bench_die 70 "the hold of this command no longer has the lock (the holder in <state>/lock is not its own): the command is not started"
 	fi
 	command -v -- "$1" > /dev/null 2>&1 || bench_die 127 "cannot run the command: no $1 that can be run"
 	exec "$@"
@@ -1841,8 +1875,16 @@ EOR
 		if [ -z "$_ls_u" ]; then
 			set -- "$_ls_d"/untold.*
 			if [ ! -e "$1" ] && [ ! -h "$1" ]; then
-				set -- "$_ls_d"/cmd.*
-				[ ! -e "$1" ] && [ ! -h "$1" ] || continue
+				# (a cmd.* entry that is a directory is never removed: shown)
+				_ls_k=
+				for _ls_x in "$_ls_d"/cmd.*; do
+					if [ -h "$_ls_x" ] || [ -f "$_ls_x" ]; then
+						_ls_k=${_ls_k:-1}
+					elif [ -e "$_ls_x" ]; then
+						_ls_k=0
+					fi
+				done
+				[ "$_ls_k" != 1 ] || continue
 			fi
 		fi
 		_ls_u=$(printf '%s' "${_ls_u:-none}" | tr ' ' ,)

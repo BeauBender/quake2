@@ -3083,6 +3083,114 @@ elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant left-unread does not apply"
 	fails="$fails left-unread"
 fi
+# The two orders that a KILL can leave between the wrapper of the KILLed
+# hold's command ("bench.sh lock command", which has not started the command
+# yet) and the next lock shell (FIX425, review round 1). Nothing is KILLed
+# and nothing waits: each order is put by hand in a state of the case's own.
+# sv_leftorder <root> <mode> sets lk_why (empty: it held):
+#   listed  the next lock shell's bench_lock_left finds only the wrapper's
+#           temporary file, and the wrapper renames it into place while that
+#           lock shell checks (a stand-in ls does the rename once it has
+#           listed): the record must stay, since only the names that were
+#           listed before the check are removed
+#   holder  the next lock shell has taken <state>/lock first, so its holder
+#           file is another hold's: lock command exits 70, its command is not
+#           started and its record is gone; the same with no holder at all
+#           (a token that names no hold); with its own token in the holder
+#           file it starts the command (0)
+sv_leftorder() {
+	_kd=$W/sv-lo-$2-$(basename "$1")
+	lk_why=
+	rm -rf "${_kd:?}"
+	mkdir -p "${_kd:?}/tmp" "${_kd:?}/state/held/aaaaaaaaaaaaaaaa" || { lk_why="cannot set up the case"; return 1; }
+	if [ "$2" = listed ]; then
+		printf 'pid=4000000\nstart=-\nwritten=1\ntoken=aaaaaaaaaaaaaaaa\ngroup=4000000\n' > "$_kd/state/held/aaaaaaaaaaaaaaaa/cmd.tmp.abcdef"
+		_ks=0
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" sh -c 'BENCH_ROOT=$1/scripts/bench
+. "$BENCH_ROOT/core/common.sh"
+. "$BENCH_ROOT/core/lock.sh"
+ls() {
+	command ls "$@" || return
+	if [ -f "$BENCH_STATE/held/aaaaaaaaaaaaaaaa/cmd.tmp.abcdef" ]; then
+		mv "$BENCH_STATE/held/aaaaaaaaaaaaaaaa/cmd.tmp.abcdef" "$BENCH_STATE/held/aaaaaaaaaaaaaaaa/cmd.4000000"
+		echo renamed >> "$BENCH_STATE/order"
+	fi
+}
+bench_lock_init
+BENCH_LOCK_MINE=bbbbbbbbbbbbbbbb
+bench_lock_left
+echo "left $?" >> "$BENCH_STATE/order"' sh "$1" > "$_kd/out" 2>&1 || _ks=$?
+		if [ "$_ks" -ne 0 ] || [ "$(tr '\n' ' ' < "$_kd/state/order" 2> /dev/null)" != 'renamed left 1 ' ]; then
+			lk_why="the order was not put (status $_ks: $(tr '\n' ' ' < "$_kd/state/order" 2> /dev/null): $(tr '\n' '|' < "$_kd/out" | cut -c1-200))"
+		elif [ ! -f "$_kd/state/held/aaaaaaaaaaaaaaaa/cmd.4000000" ]; then
+			lk_why="a record renamed into place after the listing was removed with the names of a second listing"
+		fi
+		return 0
+	fi
+	for _kz in other none own; do
+		rm -rf "${_kd:?}/state/lock" "${_kd:?}/ran"
+		case $_kz in
+		other) mkdir "$_kd/state/lock" && printf 'label=x\npid=1\nchild=1\nstart=x\ntoken=bbbbbbbbbbbbbbbb\n' > "$_kd/state/lock/holder" ;;
+		own) mkdir "$_kd/state/lock" && printf 'label=x\npid=1\nchild=1\nstart=x\ntoken=aaaaaaaaaaaaaaaa\n' > "$_kd/state/lock/holder" ;;
+		esac
+		_ks=0
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_TOKEN=aaaaaaaaaaaaaaaa sh "$1/scripts/bench/bench.sh" lock command -- sh -c 'echo started > "$0"' "$_kd/ran" < /dev/null > "$_kd/out" 2>&1 || _ks=$?
+		case $_kz:$_ks in
+		own:0)
+			[ -e "$_kd/ran" ] || lk_why="lock command under its own holder exited 0 and did not run its command"
+			;;
+		own:*) lk_why="lock command under its own holder exited $_ks, not 0: $(tr '\n' '|' < "$_kd/out" | cut -c1-200)" ;;
+		*)
+			if [ "$_ks" -ne 70 ] || [ -e "$_kd/ran" ]; then
+				lk_why="lock command exited $_ks, not 70, with the holder of <state>/lock not its own ($_kz)$([ ! -e "$_kd/ran" ] || echo ', and ran its command')"
+			elif [ -d "$_kd/state/held/aaaaaaaaaaaaaaaa" ]; then
+				lk_why="lock command left its record behind at its 70 ($_kz)"
+			fi
+			;;
+		esac
+		[ -z "$lk_why" ] || break
+	done
+	rm -rf "${_kd:?}/state/lock"
+}
+for _lm in listed holder; do
+	sv_leftorder "$here" "$_lm"
+	if [ -n "$lk_why" ]; then
+		echo "$me: FAIL: lock left $_lm: $lk_why"
+		fails="$fails lock-left-$_lm"
+	elif [ "$_lm" = listed ]; then
+		echo "$me: ok   lock left listed: a command's record that is renamed into place while the next lock shell checks the listed names stays"
+	else
+		echo "$me: ok   lock left holder: lock command starts its command only while the holder in <state>/lock is its own hold's (70 otherwise, and with no holder)"
+	fi
+done
+# their mutants: the names are listed again for the removal, and lock
+# command no longer reads the holder
+if sv_stage "$W/stage-left-relisted" scripts/bench/core/lock.sh '	for _cg_f in "$@"; do' '	for _cg_f in "${BENCH_LOCK_HOLD:?}"/cmd.*; do'; then
+	sv_leftorder "$W/stage-left-relisted" listed
+	case $lk_why in
+	'a record renamed into place after the listing was removed '*) echo "$me: mutant left-relisted: refused by lock left listed ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant left-relisted passed the lock left listed case: ${lk_why:-held}"
+		fails="$fails left-relisted"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant left-relisted does not apply"
+	fails="$fails left-relisted"
+fi
+if sv_stage "$W/stage-holder-unread" scripts/bench/core/lock.sh '	if [ "$(bench_kv "$_lc_h" token)" != "$BENCH_LOCK_TOKEN" ]; then' '	if false; then'; then
+	sv_leftorder "$W/stage-holder-unread" holder
+	case $lk_why in
+	'lock command exited 0, not 70, with the holder of <state>/lock not its own (other), and ran its command') echo "$me: mutant holder-unread: refused by lock left holder ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant holder-unread passed the lock left holder case: ${lk_why:-held}"
+		fails="$fails holder-unread"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant holder-unread does not apply"
+	fails="$fails holder-unread"
+fi
 # The release that keeps the lock for a recorded command ends only when a
 # read of the record says that the command is gone (FIX329,
 # docs/runbook/FIX329.md).
