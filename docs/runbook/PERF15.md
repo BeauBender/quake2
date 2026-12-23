@@ -162,9 +162,10 @@ do not show that one image is less busy than the other.
 ## Tests
 
 `tests/check-ci-map.sh` holds the `runs-on:` line and the place of the step `Xcode` in the three jobs, and the
-`runs-on:` line and the runners of `codeql`. It runs the script on stub tools: the named Xcode there and missing on
+`runs-on:` line and the matrix of `codeql`. It runs the script on stub tools: the named Xcode there and missing on
 macOS 15, another macOS, and an `xcrun` that fails. Its mutants: the second image switched off and the step missing,
-each in each job; the images swapped; a third image; a larger runner, for `codeql` in its matrix and in its `runs-on:`
-too; the second image for the nightly run; the step after the build; the step with an `if:`; and five of the script.
+each in each job; the images swapped; a third image; a larger runner; the second image for the nightly run; for
+`codeql` a larger runner in its matrix and in its `runs-on:`, a self-hosted one there, an axis beside `include:` and the
+two languages swapped; the step after the build; the step with an `if:`; and five of the script.
 `tests/check-ci-parity.sh` holds the `runs-on:` line of the two jobs that run the checks, with a mutant for each and
 one for the nightly run.
