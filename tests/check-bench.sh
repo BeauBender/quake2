@@ -701,10 +701,19 @@ reap_lint() {
 	(" " $0 " ") ~ /[^A-Za-z0-9_\/-]reap[^A-Za-z0-9_-]/ { print FILENAME ":" FNR ": " $0 }
 	' "$1"
 }
-# wait_held <seconds> <label>: the lock shows <label> (the holder's line,
-# the first: a waiter's line has a label too).
+# last_look [<pid>]: for a wait on what only <pid> can bring: sets _wd once
+# it has gone, and then the wait looks once more and ends.
+last_look() {
+	[ -n "${1:-}" ] || return 0
+	_wr=0
+	pid_running "$1" || _wr=$?
+	[ "$_wr" -ne 1 ] || _wd=1
+}
+# wait_held <seconds> <label> [<pid>]: the lock shows <label> (the holder's
+# line, the first: a waiter's line has a label too), that of the lock run
+# <pid>.
 wait_held() {
-	_n=0
+	_n=0 _wd=
 	while :; do
 		case $(B lock status 2> /dev/null) in
 		"lock=held label=$2 "*)
@@ -712,7 +721,8 @@ wait_held() {
 			return 0
 			;;
 		esac
-		[ "$_n" -lt $(($1 * 10)) ] || return 1
+		[ -z "$_wd" ] && [ "$_n" -lt $(($1 * 10)) ] || return 1
+		last_look "${3:-}"
 		sleep 0.1
 		_n=$((_n + 1))
 	done
@@ -1243,7 +1253,7 @@ t_lock_exclusion() {
 	fresh excl
 	start sh "$R/bench.sh" lock run first -- sh -c 'echo first-start >> "$1"; sleep 2; echo first-end >> "$1"' x "${E:?}/log" > "${E:?}/first.out" 2>&1
 	_a=$BG
-	wait_held 5 first || bad "exclusion: the first holder never showed in lock status"
+	wait_held 5 first "$_a" || bad "exclusion: the first holder never showed in lock status"
 	start sh "$R/bench.sh" lock run second -- sh -c 'echo second-start >> "$1"; echo second-end >> "$1"' x "${E:?}/log" > "${E:?}/second.out" 2>&1
 	_b=$BG
 	wait_gone 15 "$_a" || bad "exclusion: the first holder did not finish"
@@ -2257,7 +2267,7 @@ wait_said() {
 holder() {
 	start sh "$R/bench.sh" lock run ${2:+--needs "$2"} "$1" -- sh "$E/hold.sh" "$E/release" "$E/log" "$1" > "${E:?}/$1.out" 2>&1
 	HOLDER=$BG
-	wait_held 5 "$1" || bad "queue: the holder $1 never held the lock"
+	wait_held 5 "$1" "$HOLDER" || bad "queue: the holder $1 never held the lock"
 }
 # finish <test> <pid> <status> [<seconds>]: waits for <pid> (at most
 # <seconds>, 30 by default, then reaps it), wants <status>. False, the
@@ -2816,17 +2826,12 @@ printf "%s\n" "$v"' sh "$R" "${E:?}/kills.$_zv" "$_dp" "$_zv" 2>&1) || _zo="fail
 }
 
 # wait_line <seconds> <ERE> [<pid>]: a line of lock status matches <ERE>.
-# With <pid>, the process the line is of: once it has gone, one more look is
-# the last, since the line cannot come any more.
+# With <pid>, the lock run the line is of (last_look).
 wait_line() {
 	_n=0 _wd=
 	until B lock status 2> /dev/null | grep -Eq "$2"; do
 		[ -z "$_wd" ] && [ "$_n" -lt $(($1 * 10)) ] || return 1
-		if [ -n "${3:-}" ]; then
-			_wr=0
-			pid_running "$3" || _wr=$?
-			[ "$_wr" -ne 1 ] || _wd=1
-		fi
+		last_look "${3:-}"
 		sleep 0.1
 		_n=$((_n + 1))
 	done
@@ -3726,7 +3731,9 @@ t_inputs() {
 # where the core's caller sends the bounded command's standard error away
 # (host.sh, snap.sh): the reason was lost there (the hold of #758).
 t_sv_path() {
-	fresh svpath
+	parts sv_path digest reason
+}
+sv_path_digest() {
 	fast_profiler
 	mkdir "${E:?}/nosha"
 	for _d in /bin /usr/bin /usr/sbin /sbin; do
@@ -3770,13 +3777,17 @@ t_sv_path() {
 	if [ "$(uname -s)" != Darwin ]; then
 		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "t_sv_path: CHECK_BENCH_REQUIRE=1 and this is not macOS"; return 1; }
 		echo "$me: t_sv_path: the bounded host and snapshot parts skipped: not macOS"
-		[ "$fails" -eq 0 ]
 		return
 	fi
 	_st=0
 	env PATH="${E:?}/nosha" SUPERVISE_CACHE="${E:?}/svcache" sh "$R/bench.sh" host --facts > "${E:?}/host.out" 2> "${E:?}/host.err" || _st=$?
 	[ "$_st" -eq 0 ] || bad "sv path: with no shasum, host exited $_st: $(tr '\n' ' ' < "${E:?}/host.err")"
 	grep -qx 'gpu=Zzq GPU' "${E:?}/host.out" || bad "sv path: with no shasum, host did not read the GPU through the bounded path: $(tr '\n' ' ' < "${E:?}/host.out")"
+}
+# sv_path_reason [<call>]: each call, or that one
+sv_path_reason() {
+	[ "$(uname -s)" = Darwin ] || return 0 # sv_path_digest says so
+	fast_profiler
 	# A refused supervisor (a cache that is not an absolute path): exit 2,
 	# and both lines said, at each core call that sends the bounded
 	# command's standard error away.
@@ -3792,7 +3803,9 @@ t_sv_path() {
 		rm -f "${E:?}/$_n/top"
 	done
 	rm -f "${E:?}/neither/ioreg"
-	for _c in host system reader freqinit freqdump freqwindow notop neither; do
+	_rk='host system reader freqinit freqdump freqwindow notop neither'
+	for _c in ${1:-$_rk}; do
+		case " $_rk " in *" $_c "*) ;; *) no_proof "sv path: no call $_c" ;; esac
 		_pa=$PATH
 		case $_c in notop | neither) _pa=${E:?}/$_c ;; esac
 		_st=0
@@ -3821,7 +3834,6 @@ t_sv_path() {
 			grep -qx 'bench: cannot build the process supervisor' "${E:?}/r.err" ||
 			bad "sv path: $_c with a refused supervisor did not say why: [$(tr '\n' '|' < "${E:?}/r.err")]"
 	done
-	[ "$fails" -eq 0 ]
 }
 
 t_case() {
@@ -3888,10 +3900,16 @@ t_stats() {
 store_setup() {
 	cd "${repo:?}" || exit 1
 	fast_profiler
+	# the real tree gives the same four to every case: asked once (PERF8)
+	if [ "$R" = "$REAL" ] && [ -f "${tmp:?}/setup" ]; then
+		read -r TOK IA IC CH < "${tmp:?}/setup"
+		return 0
+	fi
 	TOK=$(B host | sed -n 1p)
 	IA=$(B inputs "$cA" null-sleep)
 	IC=$(B inputs "$cC" null-sleep)
 	CH=$(B case null-sleep | sed -n '1s/.* hash=//p')
+	[ "$R" != "$REAL" ] || printf '%s\n' "$TOK $IA $IC $CH" > "${tmp:?}/setup"
 }
 
 t_store() {
@@ -4826,7 +4844,8 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+# (the two longest first: a worker is not left alone with one at the end)
+all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -5028,6 +5047,14 @@ mutant_run() {
 	echo "$me: mutant $1: caught by $5 ($({ grep "^$me: " "${tmp:?}/mutant.$1.out" || cat "${tmp:?}/mutant.$1.out"; } | sed -n "1s/^$me: //;1p"))"
 }
 mfail=0
+# The mutants that end only at a wait's bound (20 to 40 s) first, for the
+# same reason as the two longest cases; what each is stands below, with the
+# others of its test.
+mutant settle-no-bound core/snap.sh '[ "$_st_left" -gt 0 ] || return 0' ':' t_settle:stays || mfail=1
+mutant prewarm-no-thermal-stop core/measure.sh 'if [ -n "$_pw_w" ]; then' 'if false; then' t_prewarm:thermal || mfail=1
+mutant gate-no-bound core/snap.sh 'if [ $((_gt_now - _gt_t0)) -ge "$_gt_wait" ]; then' 'if false; then' t_gate:bound || mfail=1
+mutant gate-ends-late core/snap.sh 'if [ $((_gt_now - _gt_t0)) -ge "$_gt_wait" ]; then' 'if [ $((_gt_now - _gt_t0)) -ge "$((_gt_wait + 15))" ]; then' t_gate_poll || mfail=1
+mutant gate-nap-uncut core/snap.sh 'then _gt_nap=$_gt_left; fi' 'then :; fi' t_gate_poll || mfail=1
 # The test's own fixture (FIX83): gc.sh with its standard error left open
 # prints the job notice of a grandchild that TERM ends before it.
 gc_notice() {
@@ -5280,7 +5307,6 @@ mutant written-local core/lock.sh "$(printf '\t\t')TZ=UTC0" "$(printf '\t\t'):" 
 mutant leading-zero-accepted core/common.sh "'' | *[!0-9]* | 0?*) return 1 ;;" "'' | *[!0-9]*) return 1 ;;" t_leading_zero || mfail=1
 # TASK166: the quiet evidence.
 mutant gate-no-hold core/snap.sh '[ $((_gt_now - _gt_since)) -lt "$_gt_hold" ] || break' 'break' t_gate:wait || mfail=1
-mutant gate-no-bound core/snap.sh 'if [ $((_gt_now - _gt_t0)) -ge "$_gt_wait" ]; then' 'if false; then' t_gate:bound || mfail=1
 mutant gate-no-reading core/snap.sh "'BEGIN { exit !(g <= lg && c <= lc) }'" "'BEGIN { exit 0 }'" t_gate:wait || mfail=1
 mutant foreign-gpu-ignored core/snap.sh "'BEGIN { exit !(g > l) }'" "'BEGIN { exit 1 }'" t_gate:foreign || mfail=1
 mutant put-not-quiet bench.sh 'if not_quiet "${BENCH_TMP:?}/new" new; then' 'if false; then' t_gate:bound || mfail=1
@@ -5289,7 +5315,6 @@ mutant covers-any-caller core/lock.sh '	bench_lock_caller_holds || return 1' '	:
 mutant drift-not-quiet bench.sh 'if not_quiet "${BENCH_TMP:?}/new" re-measured; then' 'if false; then' t_drift_quiet || mfail=1
 mutant compare-flag-unknown bench.sh "do printf '%s" "do : '%s" t_gate:flag || mfail=1
 mutant prewarm-not-run core/measure.sh '[ "$_pw_left" -gt 0 ] || break' 'break' t_prewarm:length || mfail=1
-mutant prewarm-no-thermal-stop core/measure.sh 'if [ -n "$_pw_w" ]; then' 'if false; then' t_prewarm:thermal || mfail=1
 mutant drift-no-prewarm bench.sh '	bench_prewarm' '	:' t_prewarm:length || mfail=1
 mutant no-snapshot core/measure.sh "sed 's/^/snap.before./'" ": sed 's/^/snap.before./'" t_store || mfail=1
 mutant no-freq core/measure.sh 'bench_freq_window "${BENCH_TMP:?}/freq.before"' ': "${BENCH_TMP:?}/freq.before"' t_store || mfail=1
@@ -5301,14 +5326,11 @@ mutant snap-key-drift core/snap.sh "'lowpower=%s" "'lowpwr=%s" t_snap_system || 
 mutant top-argv core/snap.sh 'ps -A -r -o pcpu= -o ucomm=' 'ps -A -r -o pcpu= -o comm=' t_snap_argv || mfail=1
 mutant freq-reason-lost core/snap.sh 'if [ -n "$_fw_r" ]; then' 'if false; then' t_freq_reason || mfail=1
 mutant gate-poll-unchecked bench.sh 'bench_die 2 "BENCH_GATE_POLL is a number of seconds, at least 0.01"' ':' t_gate_poll || mfail=1
-mutant gate-nap-uncut core/snap.sh 'then _gt_nap=$_gt_left; fi' 'then :; fi' t_gate_poll || mfail=1
-mutant gate-ends-late core/snap.sh 'if [ $((_gt_now - _gt_t0)) -ge "$_gt_wait" ]; then' 'if [ $((_gt_now - _gt_t0)) -ge "$((_gt_wait + 15))" ]; then' t_gate_poll || mfail=1
 mutant ttl-unchecked bench.sh 'bench_is_uint "${BENCH_QUIET_TTL:-3600}" ||' 'true ||' t_leading_zero || mfail=1
 mutant probe-after-gate core/measure.sh '	bench_freq_init' '	:' t_probe_first || mfail=1
 mutant snap-source-lost core/snap.sh 'if [ -n "${BENCH_SNAP_READER:-}" ]; then echo stub; else echo system; fi' 'echo system' t_store || mfail=1
 mutant source-stub-lost bench.sh '{ st = 1 }' '{ st = 0 }' t_drift || mfail=1
 mutant settle-no-poll core/snap.sh 'bench_snap gate "${BENCH_TMP:?}/settle"' ': > "${BENCH_TMP:?}/settle"' t_settle:fall || mfail=1
-mutant settle-no-bound core/snap.sh '[ "$_st_left" -gt 0 ] || return 0' ':' t_settle:stays || mfail=1
 mutant settle-not-flagged core/snap.sh '[ "$BENCH_SETTLE" != unsettled ] ||' 'true ||' t_settle:stays || mfail=1
 mutant settle-nap-uncut core/snap.sh 'then _st_nap=$_st_left; fi' 'then :; fi' t_settle:nap || mfail=1
 mutant settle-zero-polls core/measure.sh '	bench_settle "${BENCH_TMP:?}/snap.after"' '	BENCH_SETTLE=0' t_settle:stays || mfail=1
@@ -5320,22 +5342,22 @@ mutant digit-cap-crc core/common.sh '! bench_is_uint_max "$_bh_a" 10' '! bench_i
 mutant lock-grace-unclamped core/lock.sh '	if [ "$_lg_g" -ge 500000000 ]; then' '	if false; then' t_digit_cap || mfail=1
 # The TASK221 slice 2 hold (#758): a refused supervisor's reason is said
 # where the bounded command's standard error is sent away.
-mutant sv-reason-host core/host.sh '		bench_sv' '		:' t_sv_path || mfail=1
+mutant sv-reason-host core/host.sh '		bench_sv' '		:' t_sv_path:reason=host || mfail=1
 # Each snap.sh call site alone (review round 5): the line before its
 # bounded call.
-mutant_next 'bench_bounded 15 top' sv-reason-top core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
-mutant_next 'bench_bounded 15 ioreg' sv-reason-ioreg core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
-mutant_next 'bench_bounded 30 "$BENCH_SNAP_READER"' sv-reason-reader core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
-mutant_next 'bench_bounded 120 cc' sv-reason-freqinit core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
-mutant_next '"$BENCH_FREQ_BIN" dump' sv-reason-freqdump core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
-mutant_next '"$BENCH_FREQ_BIN" delta' sv-reason-freqwindow core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
+mutant_next 'bench_bounded 15 top' sv-reason-top core/snap.sh 'bench_sv' ':' t_sv_path:reason=system || mfail=1
+mutant_next 'bench_bounded 15 ioreg' sv-reason-ioreg core/snap.sh 'bench_sv' ':' t_sv_path:reason=notop || mfail=1
+mutant_next 'bench_bounded 30 "$BENCH_SNAP_READER"' sv-reason-reader core/snap.sh 'bench_sv' ':' t_sv_path:reason=reader || mfail=1
+mutant_next 'bench_bounded 120 cc' sv-reason-freqinit core/snap.sh 'bench_sv' ':' t_sv_path:reason=freqinit || mfail=1
+mutant_next '"$BENCH_FREQ_BIN" dump' sv-reason-freqdump core/snap.sh 'bench_sv' ':' t_sv_path:reason=freqdump || mfail=1
+mutant_next '"$BENCH_FREQ_BIN" delta' sv-reason-freqwindow core/snap.sh 'bench_sv' ':' t_sv_path:reason=freqwindow || mfail=1
 # Review round 5: the cksum key's refusal never matching, and the cksum key
 # taken with shasum on PATH.
-mutant novalid ../lib/supervise.sh 'if ! sv_crc "$_sv_a" || ! sv_crc "$_sv_b"; then' 'if false; then' t_sv_path || mfail=1
-mutant alwayscrc ../lib/supervise.sh 'if command -v shasum > /dev/null 2>&1; then' 'if false; then' t_sv_path || mfail=1
+mutant novalid ../lib/supervise.sh 'if ! sv_crc "$_sv_a" || ! sv_crc "$_sv_b"; then' 'if false; then' t_sv_path:digest || mfail=1
+mutant alwayscrc ../lib/supervise.sh 'if command -v shasum > /dev/null 2>&1; then' 'if false; then' t_sv_path:digest || mfail=1
 # Review round 5: each CRC's range unchecked, so a 10-digit value above
 # 4294967295 names a 9-hex half.
-mutant crc-no-range ../lib/supervise.sh '[ "${#1}" -le 10 ] && [ "$1" -le 4294967295 ]' '[ "${#1}" -le 10 ]' t_sv_path || mfail=1
+mutant crc-no-range ../lib/supervise.sh '[ "${#1}" -le 10 ] && [ "$1" -le 4294967295 ]' '[ "${#1}" -le 10 ]' t_sv_path:digest || mfail=1
 # Last: it writes into the throwaway repository's work tree.
 mutant store-in-repo core/store.sh 'bench_outside_repo "$BENCH_STORE_ROOT" "the store (BENCH_STORE)"' ':' t_store_guard || mfail=1
 items_end
