@@ -28,9 +28,13 @@
 #include "test.h"
 #include "../../src/client/cl_upscale_cmd.c"
 #include "../../src/client/header/md5import.h"
+#include "../../src/client/menu/header/vidrules.h"
+#include "../../src/client/menu/header/optsearch.h"
 #include "stub_client.h"
 
 void CL_ParseDownload(void);
+
+extern char vid_loaded_renderer[32];	/* vid.c's, a stub here */
 
 /* filesystem.c's write directory */
 extern char fs_gamedir[MAX_OSPATH];
@@ -40,6 +44,9 @@ extern sizebuf_t cmd_text;
 
 /* the PNG stub's answer */
 static int upc_encode_fails;
+
+/* 1: the stub ends in a Com_Error(ERR_DROP), a file's step cut short */
+static int upc_encode_error;
 
 /* 1: the stub's PNG is as long as a real one of pixels that do not
    compress (upc_png_stored), not 4 bytes */
@@ -83,6 +90,11 @@ IMGDEC_EncodePNG(const unsigned char *rgba, size_t width, size_t height,
 
 	(void)rgba;
 
+	if (upc_encode_error)
+	{
+		Com_Error(ERR_DROP, "stub: encode");
+	}
+
 	*out = upc_encode_fails ? NULL : calloc(1, len);
 
 	if (!*out)
@@ -123,11 +135,14 @@ CL_UpscaleMetalFXEnd(void)
 {
 }
 
+/* what VideoToolbox says: all zero, not built */
+static upscale_vt_facts_t upc_vt;
+
 void
 CL_UpscaleVTFacts(int factor, upscale_vt_facts_t *facts)
 {
 	(void)factor;
-	memset(facts, 0, sizeof(*facts));
+	*facts = upc_vt;
 }
 
 int
@@ -177,6 +192,7 @@ upc_game(const char *dir)
 	memset(&cls, 0, sizeof(cls));
 	memset(&cl, 0, sizeof(cl));
 	upc_encode_fails = 0;
+	upc_encode_error = 0;
 	upc_encode_stored = 0;
 	t_write_file(va("%s/.keep", dir), "", 0);
 	snprintf(fs_gamedir, MAX_OSPATH, "%s/%s", t_tmpdir(), dir);
@@ -189,6 +205,7 @@ upc_done(void)
 	CL_UpscaleShutdown(UPSCALE_END_QUIT);
 	upscale_step_ms = UPSCALE_STEP_MS;
 	upc_encode_fails = 0;
+	upc_encode_error = 0;
 	upc_encode_stored = 0;
 	unlink(va("%s/data/baseq2/textures/fix257/sub/a.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/b.wal", t_tmpdir()));
@@ -567,23 +584,93 @@ TEST(upscale_cmd_refused_quits)
 	upc_done();
 }
 
-/* refused while a run is under way, with quit: quit is queued, and
-   running it (CL_Shutdown) ends the run under way as stopped by quit */
-TEST(upscale_cmd_refused_under_way_quits)
+/* the line refused with text: what it queued is quit, once, or nothing */
+static void
+upc_refused(char *line, const char *text, int quits)
 {
-	upc_two("upcbusyq");
 	SZ_Clear(&cmd_text);
+	upc_cmd(line);
+	T_CONSOLE_HAS(text);
+	T_EQ_INT(cmd_text.cursize, quits ? 5 : 0);
+
+	if (quits && (cmd_text.cursize == 5))
+	{
+		T_EQ_MEM(cmd_text.data, "quit\n", 5);
+	}
+
+	SZ_Clear(&cmd_text);
+}
+
+/* the other refusals quit as well: a git work tree, a demo (one begun
+   during a run too, which the next step ends) and vt without its model */
+TEST(upscale_cmd_each_other_refusal_quits)
+{
+	upc_two("upcotherq");
+	t_write_file("upcotherq/.git", "", 0);
+	upc_refused("upscale_textures 2 quit", "refusing to write: ", 1);
+	unlink(va("%s/.git", FS_Gamedir()));
+
+#if defined(__APPLE__) && TARGET_OS_OSX
+	upc_vt.built = upc_vt.os = upc_vt.supported = 1;
+	upc_vt.factor = upc_vt.config = 1;
+	upc_vt.model = UPSCALE_VT_MODEL_DOWNLOAD;
+	upc_refused("upscale_textures 2 vt quit", "; nothing written\n", 1);
+	memset(&upc_vt, 0, sizeof(upc_vt));
+#endif
+
+	cl.attractloop = true;
+	upc_refused("upscale_textures 2 quit", UPSCALE_SERVER_REFUSAL, 1);
+	cl.attractloop = false;
+	upc_cmd("upscale_textures 2");
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
+	cl.attractloop = true;
+	upc_refused("upscale_textures 2 quit", UPSCALE_SERVER_REFUSAL, 1);
+	cl.attractloop = false;
+	upc_done();
+}
+
+/* refused while a run is under way (AR-13): no quit is queued, and the
+   run goes on to its end with the quit it was itself started with */
+TEST(upscale_cmd_refused_under_way_goes_on)
+{
+	upc_two("upcbusy");
 	upc_cmd("upscale_textures 2");
 	CL_UpscaleTick();
-	upc_cmd("upscale_textures 2 quit");
-	T_CONSOLE_HAS("upscale_textures: a run is under way (1 of 2); upscale_cancel ends it\n");
+	upc_refused("upscale_textures 2 quit", "upscale_textures: a run is under way (1 of 2); upscale_cancel ends it\n", 0);
 	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
-	T_EQ_INT(cmd_text.cursize, 5);
-	T_EQ_MEM(cmd_text.data, "quit\n", 5);
-	SZ_Clear(&cmd_text);
-	CL_UpscaleShutdown(UPSCALE_END_QUIT);
-	T_CONSOLE_HAS("upscale_textures: stopped by quit after 1 of 2;");
+	upc_steps();
+	T_CONSOLE_HAS("upscale_textures: 2 written");
 	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+
+	upc_two("upcbusyq");
+	upc_cmd("upscale_textures 2 quit");
+	CL_UpscaleTick();
+	upc_refused("upscale_textures 2 quit", "a run is under way (1 of 2)", 0);
+	upc_refused("upscale_textures 2", "a run is under way (1 of 2)", 0);
+	upc_steps();
+	T_CONSOLE_HAS("upscale_textures: 2 written");
+	T_EQ_INT(cmd_text.cursize, 5);
+	SZ_Clear(&cmd_text);
+	upc_done();
+}
+
+/* an error in the middle of a file (AR-14) ends the run and leaves no
+   temporary file */
+TEST(upscale_cmd_error_leaves_no_tmp)
+{
+	upc_two("upcerr");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	T_EQ_INT(upc_kind(UPC_OUT), 'f');
+	upc_encode_error = 1;
+	T_EXPECT_DROP(CL_UpscaleTick());
+	upc_encode_error = 0;
+	T_EQ_INT(upc_tmp_left(), 0);
+	CL_UpscaleTick();
+	T_EQ_INT(upscale_run.how, UPSCALE_END_ERROR);
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_EQ_INT(upc_tmp_left(), 0);
 	upc_done();
 }
 
@@ -1141,6 +1228,162 @@ TEST(upscale_cmd_plan_counts_refused)
 	T_CHECK(plan.bytes >= upscale_run.n.bytes);
 
 	upc_done();
+}
+
+/* ---- the job seam (AR-08): this run and the settings optimizer (TASK203)
+   together, in forked children, on the real CL_Frame and CL_Shutdown ---- */
+
+static int jobs_ticks;   /* the optimizer's ticks: each reads its clock once */
+static int jobs_pos;     /* the files the upscale run had done at the last */
+static int jobs_error;   /* the optimizer's next tick raises an error */
+
+static long long
+jobs_clock(void)
+{
+	if (jobs_error)
+	{
+		jobs_error = 0;
+		Com_Error(ERR_DROP, "stub: tick");
+	}
+
+	jobs_ticks++;
+	jobs_pos = upscale_run.pos;
+
+	return 1000000;
+}
+
+static void jobs_play(const char *demo) { (void)demo; }
+static int jobs_exists(const char *demo) { (void)demo; return 1; }
+
+/* at the console, both runs begun; the player keeps timedemo in config.cfg */
+static void
+jobs_start(void)
+{
+	stub_whole_client = 1;
+	stub_client_cvars();
+	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
+	Cvar_FullSet("timedemo", "0", CVAR_ARCHIVE);
+	host_speeds = Cvar_Get("host_speeds", "0", 0);
+	log_stats = Cvar_Get("log_stats", "0", 0);
+	upc_two("upcjobs");
+	cls.state = ca_disconnected;
+	cls.disable_screen = Sys_Milliseconds();   /* since when: after two minutes the client would end it */
+	cl_entities = NULL;   /* the stub's table, which CL_Shutdown would free */
+	Q_strlcpy(vid_loaded_renderer, "metal", sizeof(vid_loaded_renderer));
+	Optimize_SetHooks(jobs_play, jobs_exists);
+	Optimize_SetClock(jobs_clock);
+	Optimize_Init();
+	Cmd_ExecuteString("optimize run");
+	upc_cmd("upscale_textures 2 force");
+	T_CHECK(Optimize_Running() && CL_UpscaleRunning());
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+	jobs_ticks = 0;
+}
+
+/* fn in a child, which exits 0 and prints want */
+static void
+jobs_run(void (*fn)(void *), const char *want)
+{
+	char out[8192];
+	int status = t_expect_exit(fn, NULL, out, sizeof(out));
+
+	if ((status != 0) || !strstr(out, want))
+	{
+		t_fail(__FILE__, __LINE__, "exit %d, without \"%s\":\n%s", status, want, out);
+	}
+
+	upc_done();
+}
+
+static void
+jobs_frame(int packet, int render, int ticks, int files)
+{
+	CL_Frame(0, 0, 0, packet, render);
+	T_EQ_INT(jobs_ticks, ticks);
+	T_EQ_INT(upscale_run.pos, files);
+}
+
+/* a frame ticks the optimizer once, drawn or not, then in a drawn one the
+   upscale run once; an error in one's tick cuts that frame, not the other */
+static void
+jobs_frames_child(void *arg)
+{
+	(void)arg;
+	jobs_start();
+	jobs_frame(true, false, 1, 0);
+	jobs_frame(false, true, 2, 1);
+	T_EQ_INT(jobs_pos, 0);
+
+	jobs_error = 1;
+	T_EXPECT_DROP(CL_Frame(0, 0, 0, false, true));
+	T_EQ_INT(upscale_run.pos, 1);
+
+	/* the upscale run's step is reached again, and raises one itself */
+	upc_encode_error = 1;
+	T_EXPECT_DROP(CL_Frame(0, 0, 0, false, true));
+	T_EQ_INT(jobs_ticks, 3);
+	T_CHECK(CL_UpscaleRunning());
+
+	jobs_frame(false, true, 4, 1);
+	T_EQ_INT(upscale_run.how, UPSCALE_END_ERROR);
+	T_EQ_INT(Optimize_Running(), 1);
+}
+
+TEST(jobs_frame_ticks_each_once)
+{
+	jobs_run(jobs_frames_child, "upscale_textures: stopped by an error after 1 of 2;");
+}
+
+/* a vid_restart, as VID_CheckChanges tells it, ends the upscale run alone */
+static void
+jobs_restart_child(void *arg)
+{
+	(void)arg;
+	jobs_start();
+	CL_JobsEnd(CL_JOBS_VID_RESTART);
+	T_CHECK(!CL_UpscaleRunning());
+	T_EQ_INT(upscale_run.how, UPSCALE_END_VID_RESTART);
+	T_EQ_INT(Optimize_Running(), 1);
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+}
+
+TEST(jobs_restart_ends_upscale_only)
+{
+	jobs_run(jobs_restart_child, "upscale_textures: stopped by vid_restart after 0 of 2;");
+}
+
+/* the game ends in the middle of both runs: each is ended before config.cfg
+   is written, which has the player's own timedemo */
+static void
+jobs_quit_child(void *arg)
+{
+	char cfg[65536];
+	size_t len = 0;
+	FILE *f;
+
+	(void)arg;
+	jobs_start();
+	CL_Shutdown();
+	T_EQ_INT(upscale_run.how, UPSCALE_END_QUIT);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");   /* no trial on the B side */
+	f = fopen(va("%s/config.cfg", FS_Gamedir()), "r");
+	T_CHECK(f != NULL);
+
+	if (f)
+	{
+		len = fread(cfg, 1, sizeof(cfg) - 1, f);
+		fclose(f);
+	}
+
+	cfg[len] = '\0';
+	T_CHECK(strstr(cfg, "set timedemo \"0\"\n") != NULL);
+	T_CHECK(strstr(cfg, "set timedemo \"1\"\n") == NULL);
+}
+
+TEST(jobs_quit_before_config)
+{
+	jobs_run(jobs_quit_child, "upscale_textures: stopped by quit after 0 of 2;");
 }
 #endif
 
