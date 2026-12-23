@@ -4151,10 +4151,17 @@ static void
 NothingElseActs(qboolean loading)
 {
 	menuframework_s *const m = M_GetActiveMenu();
-	const int cursor = m->cursor, depth = m_menudepth, armed = menukeyitem_bind + 2 * menukeyitem_delete;
-	const int written_before = num_video_set;
+	const int cursor = m ? m->cursor : 0, depth = m_menudepth, armed = menukeyitem_bind + 2 * menukeyitem_delete;
+	const int video_writes = num_video_set;
 	const qboolean box = Menu_PopupActive(&m_popup);
 	float x = viddef.width / 2, y = viddef.height / 2;
+
+	CHECK(m);
+
+	if (!m)
+	{
+		return;
+	}
 
 	effects = set_calls = 0;
 
@@ -4175,7 +4182,7 @@ NothingElseActs(qboolean loading)
 	CHECK(!FingerUp(1));
 	CHECK(cls.disable_screen && M_GetActiveMenu() == m && m->cursor == cursor && m_menudepth == depth);
 	CHECK(armed == menukeyitem_bind + 2 * menukeyitem_delete && box == Menu_PopupActive(&m_popup));
-	CHECK(!effects && num_video_set == written_before && !command[0] && !removed[0]);
+	CHECK(!effects && num_video_set == video_writes && !command[0] && !removed[0]);
 }
 
 static void
@@ -4307,20 +4314,15 @@ test_back_under_the_loading_picture(void)
 		CHECK(up_cancels == (stays && m == &s_upscale_progress_menu) && !up_running);
 
 		/* and so on, out of every menu under it, to the game, where the console button is */
-		while (M_GetActiveMenu())
+		for (int step = 0; step < MAX_MENU_DEPTH && M_GetActiveMenu(); step++)
 		{
 			NothingElseActs(loading);
 			depth = m_menudepth;
 			PressAndLift(Leaves(), loading);
 			CHECK(m_menudepth == depth - 1);
-
-			if (m_menudepth >= depth)
-			{
-				break;
-			}
 		}
 
-		CHECK(cls.key_dest == key_game && cls.disable_screen && !command[0] && !removed[0]);
+		CHECK(!M_GetActiveMenu() && cls.key_dest == key_game && cls.disable_screen && !command[0] && !removed[0]);
 		SCR_EndLoadingPlaque();
 		PadRests();
 		walked++;
