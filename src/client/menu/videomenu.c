@@ -682,7 +682,6 @@ ItemWrite(const menucommon_s *item, const char *cvar, float value)
 		if (!s_now.cvar || strcmp(s_now.cvar, cvar))
 		{
 			s_now.old = Was(cvar);
-			s_now.took = false;
 		}
 		s_now.took |= servers;
 		s_now.cvar = cvar;
@@ -1247,7 +1246,7 @@ VID_MenuTick(void)
 	{
 		const char *cvar = VidRules_LeaveCvar(i);
 
-		s_leave[i].took = s_leave[i].took && !Cvar_ServerWrote(cvar) && !Differs(Cvar_VariableValue(cvar), s_leave[i].set);
+		s_leave[i].took = s_leave[i].took && !Differs(Cvar_VariableValue(cvar), s_leave[i].set);
 	}
 	s_now.took = s_now.cvar && s_now.took && !Differs(Cvar_VariableValue(s_now.cvar), s_now.want);
 	if (s_try.state != TRY_ASK)
@@ -3985,7 +3984,7 @@ VID_MenuRestarted(void)
 			Q_strlcat(labels, va("\n%s", l->item->name), sizeof(labels));
 			again |= failed || Differs(now, l->running.value);
 		}
-		l->waits = l->took = false;
+		l->waits = false;
 		l->item = NULL;
 		l->opened = l->running = Was(cvar);
 	}

@@ -83,7 +83,7 @@ static const tm_page_t tm_pages[] = {
 	{"s_addressbook_menu", M_Menu_AddressBook_f},
 	{"s_startserver_menu", M_Menu_StartServer_f, {NULL}, " begin"},
 	{"s_opengl_menu", M_Menu_Video_f, {NULL}, "apply", true},
-	{"s_ropts_menu", M_Menu_Video_f, {"renderer options..."}, "apply", true},
+	{"s_ropts_menu", M_Menu_Video_f, {"renderer options..."}, NULL, true},
 	{"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, NULL, true},
 	{"s_tune_menu", M_Menu_Video_f, {"ray tracing...", "tuning..."}, NULL, true},
 	{"s_opt_menu", M_Menu_Video_f, {"ray tracing...", "optimizer..."}, "run", true},
@@ -96,7 +96,7 @@ static const char *const tm_other[] = {
 	"s_keys_menu/", "s_multiplayer_keys_menu/", "s_controller_buttons_menu/",
 	"s_controller_alt_buttons_menu/",   /* bindings: tests/unit/test_keybind.c */
 	"s_opengl_menu/s_gfx_list",         /* gfx_preset_over_a_server_value_is_saved */
-	"s_opengl_menu/s_apply_action", "s_ropts_menu/s_ropts_apply_action",   /* the walk ends with it */
+	"s_opengl_menu/s_apply_action",     /* the walk ends with it */
 	"s_ask_menu/",                      /* the walk answers it with a "yes" (tm_leave) */
 	"s_loadgame_menu/",                 /* the command load */
 	"s_joy_menu/s_joy_preset_box",      /* writes what sdl3.c says, as the slider in its place does */

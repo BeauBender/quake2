@@ -1434,6 +1434,8 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_line(false, "set r_presentation 3\n");
 	gs_step("presentation", 1);	/* Retro, awaiting review */
 	T_EQ_STR(gs_saved("r_presentation"), "3");
+	gs_step("presentation", 1);	/* and the one after it */
+	T_EQ_STR(gs_saved("r_presentation"), "3");
 	gs_set(false, "r_presentation", "0");
 
 	/* the renderer itself */
@@ -1443,6 +1445,101 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_line(false, "set vid_renderer soft\n");
 	gs_frame();
 	T_EQ_STR(gs_saved("vid_renderer"), "soft");
+	gs_teardown();
+}
+
+static void gs_choose(int p);
+
+/* the player moves an item over a server's value (FIX443): theirs at once; not taken, it is the server's again, but for a
+   line of the player's in between, and for the server's own number once they chose it */
+TEST(vidapply_an_item_over_a_servers_value_and_back)
+{
+	static const struct { const char *moves, *line, *runs; float fails; const char *left, *saved; } rows[] = {
+		{ "+", NULL, "4", 4, "2", GS_UNSAVED },
+		{ "++", NULL, "8", 8, "2", GS_UNSAVED },
+		{ "+", "set r_msaa_samples 8\n", "8", 8, "8", "8" },
+		{ "+-", NULL, "2", 0, "2", "2" },	/* no restart */
+		{ "+-+", NULL, "4", 4, "2", "2" },
+		{ "+-|+", NULL, "4", 4, "2", "2" },	/* the page left and opened again */
+	};
+
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		gs_server_runs("gl3", "r_msaa_samples", "2");
+		for (const char *m = rows[i].moves; *m; m++)
+		{
+			if (*m == '|')
+			{
+				gs_leave();
+				M_Menu_Video_f();
+				continue;
+			}
+			gs_step("multisampling", (*m == '+') ? 1 : -1);
+			T_EQ_STR(gs_saved("r_msaa_samples"), Cvar_VariableString("r_msaa_samples"));
+		}
+		if (rows[i].line)
+		{
+			gs_line(false, rows[i].line);
+		}
+		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), rows[i].runs);
+		gs_restarts = 0;
+		gs_fails = rows[i].fails ? "gl3" : NULL;
+		gs_fails_at = rows[i].fails;
+		gs_leave();
+		T_EQ_INT(gs_restarts > 0, rows[i].fails > 0);
+		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), rows[i].left);
+		T_EQ_STR(gs_saved("r_msaa_samples"), rows[i].saved);
+	}
+
+	/* at once: the renderer's frame has less, and the page puts back what was there before the first step */
+	gs_server_runs("gl1", "r_anisotropic", "4");
+	for (int twice = 0; twice < 2; twice++)
+	{
+		gs_item("aniso filtering", false);
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		T_CHECK(!twice || Menu_SlideItem(gs_menu, 1));
+		T_EQ_STR(gs_saved("r_anisotropic"), twice ? "16" : "8");
+		VID_MenuTick();
+		Cvar_Set("r_anisotropic", "2");
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+		T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+	}
+
+	/* a presentation that does not apply, after one that does: the server's is back, or, once the player chose the server's
+	   number, theirs */
+	for (int chosen = 0; chosen < 2; chosen++)
+	{
+		gs_server_runs("metal", "r_presentation", "0");
+		for (int i = 0; i <= chosen; i++)
+		{
+			gs_step("presentation", i ? -1 : 1);
+			T_EQ_STR(gs_saved("r_presentation"), i ? "0" : "1");
+		}
+		while (s_pres_list.curvalue < 2 && gs_step("presentation", 1))
+		{
+		}
+		T_EQ_INT(s_pres_list.curvalue, 2);
+		T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+		T_EQ_STR(gs_saved("r_presentation"), chosen ? "0" : GS_UNSAVED);
+	}
+
+	/* the item, then a preset with a third value, and the renderer does not start: the server's, not the item's */
+	gs_server_runs("metal", "r_presentation", "1");
+	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
+	gs_step("presentation", -1);
+	gs_choose(VIDGFX_QUALITY);
+	gs_fails = "metal";
+	gs_fails_with = "r_presentation";
+	gs_fails_at = 3;
+	gs_restarts = 0;
+	gs_leave();
+	T_EQ_INT(gs_restarts, 2);
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");
+	T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
+	gs_set(false, "r_presentation", "0");
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	gs_teardown();
 }
 

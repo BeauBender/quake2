@@ -237,8 +237,10 @@ else, a server's line say, writes the cvar before the check. New for a player: 1
 and is now the old value, with the box. Not so yet: what "apply" wrote (slice E), where another renderer or the last mode
 is taken with a line in the console only; and a vertical sync that the driver refuses, which no renderer reports.
 
-An old value that a server wrote is not put back once the cvar is the player's again ("restore my settings", a line of
-their own): it would be saved as theirs (`PutBack`; FIX158). The player's value then stays, and no box says anything of it.
+The old value goes back with its writer (`PutBack`), so a server's is not saved as the player's (FIX158). It is not put
+back at all where the cvar was the player's again before the item moved, or is since, by "restore my settings" or a line of
+their own: that value stays, and no box says anything of it. The item itself takes the cvar from the server
+([FIX443](FIX443.md)): what it writes is the player's, and saved.
 A preset that the renderer does not start with is put back, each value with its writer (slice F).
 
 The software renderer made its window again for `r_vsync`, and in fullscreen could leave the change out. It now calls
@@ -266,7 +268,7 @@ The software renderer made its window again for `r_vsync`, and in fullscreen cou
 
 ### Tests and their mutants
 
-`make test TEST_ARGS=vidapply` runs the real menu code: 16 tests, 15 red before the code they hold;
+`make test TEST_ARGS=vidapply` runs the real menu code: 16 tests of this card, 15 red before the code they hold;
 `apply_and_preset_restart_once` holds what stays. Each mutant was built and run, and each is killed:
 
 - `each_item_under_each_renderer`: the brightness taken as at once for Metal; anisotropy taken as waiting; a restart at
@@ -276,7 +278,7 @@ The software renderer made its window again for `r_vsync`, and in fullscreen cou
 - `page_opened_again_before_the_restart`: the row that waits cleared, or its opened value; an undone item that still
   waits; a later value not wanted.
 - `a_server_value_never_becomes_the_players`: put back always, or never; each of the four places that put back without
-  asking.
+  asking. `an_item_over_a_servers_value_and_back` ([FIX443](FIX443.md)) has the item that took the cvar from a server.
 - `an_optimizer_run_outlives_the_restart` (both ways to start one) and `optimize_restart_before_the_first_frame`
   (`test_optimize.c`): the run ended by every restart, by none, or by none before the first frame of each play.
 - `console_and_server_values_restart_nothing`: the player's mark not asked; a mark that outlives its restart.
@@ -588,8 +590,7 @@ moved after a preset, leaving by the menu key or the console, "renderer options.
 preset chosen, a preset over a server's values or closed by a server, a server that ends the connection with the page
 open, a controller (`menukey_test`), fullscreen, iOS.
 
-Known: after an item was moved over the preset, "fit to this Mac" asks for a preset first, since the row is none's. The
-item's value over a server's is in force and not saved, as whenever an item of the page is moved ([FIX426](FIX426.md)).
+Known: after an item was moved over the preset, "fit to this Mac" asks for a preset first, since the row is none's.
 On a device without the temporal scaler Metal turns `r_metalfx` 2 to 1 in its next frame, as it did after "apply":
 the item then reads Custom, and "fit to this Mac" is greyed with "choose a preset first" though one was chosen; nothing is
 put back for it. A preset whose values are in force when the page opens or is built again is not written, so where a
