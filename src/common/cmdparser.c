@@ -31,7 +31,6 @@
 #include "header/common.h"
 
 #define MAX_ALIAS_NAME 32
-#define ALIAS_LOOP_COUNT 16
 
 typedef struct cmd_function_s
 {
@@ -47,12 +46,11 @@ typedef struct cmdalias_s
 	struct cmdalias_s *next;
 	char name[MAX_ALIAS_NAME];
 	char *value;
-	byte source; /* whose line wrote value (FIX156): a TEXT_* */
+	byte source; /* whose line wrote value (Cmd_TextOwner): a TEXT_* */
 	qboolean sent; /* value is a server's own words (FIX456) */
 } cmdalias_t;
 
 char retval[256];
-int alias_count; /* for detecting runaway loops */
 cmdalias_t *cmd_alias;
 int cmd_wait;
 static int cmd_argc;
@@ -116,16 +114,23 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * not loaded any more: it is of a load that puts the defaults in force, or
  * of another file (Cbuf_ForgetConfig). No text can bring such a byte along.
  *
+ * CBUF_STARTED is added to what a line queues while it runs (FIX507). It says
+ * nothing of whose the text is: it is what is dropped when text that starts
+ * itself again is stopped (Cbuf_MayStart). What still waits when the next run
+ * of the buffer begins has it no more.
+ *
  * CBUF_SLOT is added in the lines that a menu's page of saved games queues
  * (Cbuf_BeginSlots, FIX517). Such a line names a slot of the game directory
  * in use, whose games the page shows, and goes when the directory changes
  * (Cbuf_DropSlots). What the line queues when it runs has none.
  *
  * So a mark is one owner, CBUF_PLAYER to CBUF_BOTH, in the bits of
- * CBUF_OWNER, and the flags beside it, CBUF_MADE, CBUF_CONFIG_*, CBUF_LOAD
- * and CBUF_SLOT. The owner is a TEXT_* of common.h, but for CBUF_HELD. Whoever
- * compares owners takes the flags off first (Cbuf_LineOwner): the higher of
- * two is the one that may do less. The table is in docs/runbook/FIX456.md.
+ * CBUF_OWNER, and the flags beside it, CBUF_MADE, CBUF_CONFIG_*, CBUF_LOAD,
+ * CBUF_STARTED and CBUF_SLOT. The owner is a TEXT_* of common.h, but for
+ * CBUF_HELD. Whoever compares owners takes the flags off first
+ * (Cbuf_LineOwner): the higher of two is the one that may do less. The table
+ * is in docs/runbook/FIX456.md. A mark is a cbufmark_t, also where it is saved:
+ * a byte has no room for CBUF_SLOT.
  */
 #define CBUF_PLAYER TEXT_PLAYER
 #define CBUF_HELD 1
@@ -139,7 +144,8 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
 #define CBUF_CONFIG_START 32
 #define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
 #define CBUF_LOAD 64
-#define CBUF_SLOT 128
+#define CBUF_STARTED 128
+#define CBUF_SLOT 256
 
 YQ2_STATIC_ASSERT(CBUF_PLAYER < CBUF_HELD && CBUF_HELD < CBUF_GAME &&
 		CBUF_GAME < CBUF_LINE && CBUF_LINE < CBUF_SERVER,
@@ -148,12 +154,13 @@ YQ2_STATIC_ASSERT(CBUF_BOTH == (CBUF_LINE | CBUF_SERVER) &&
 		(CBUF_GAME | CBUF_LINE) == CBUF_LINE && !(CBUF_LINE & CBUF_SERVER),
 		"CBUF_LINE or CBUF_BOTH is added to an owner with |");
 YQ2_STATIC_ASSERT(CBUF_BOTH <= CBUF_OWNER &&
-		(CBUF_OWNER ^ CBUF_MADE ^ CBUF_CONFIG ^ CBUF_LOAD ^ CBUF_SLOT) == 255,
+		(CBUF_OWNER ^ CBUF_MADE ^ CBUF_CONFIG ^ CBUF_LOAD ^ CBUF_STARTED ^
+		CBUF_SLOT) == 511 && (cbufmark_t)511 == 511,
 		"an owner holds no flag, and no two flags share a bit");
 
-static byte cmd_text_src[sizeof(cmd_text_buf)];
-static byte defer_text_src[sizeof(defer_text_buf)];
-static byte cbuf_source = CBUF_PLAYER;
+static cbufmark_t cmd_text_src[sizeof(cmd_text_buf)];
+static cbufmark_t defer_text_src[sizeof(defer_text_buf)];
+static cbufmark_t cbuf_source = CBUF_PLAYER;
 
 /* Cmd_SendRefused has said its line for the text that a server made run */
 static qboolean cmd_unsent_told;
@@ -174,12 +181,73 @@ Cbuf_LineOwner(void)
    (Cmd_ExecutingLine, FIX158). */
 static int cmd_line_depth;
 
+/*
+ * How much text the lines of one run of the buffer may start, in bytes
+ * (FIX507): a run is a Cbuf_Execute that is not called within another. Text
+ * that starts itself again reaches it, whatever the way, and a config that
+ * ends by itself hardly ever does: it is 32 times the whole buffer. A short text
+ * counts as CBUF_START_LEAST, so one run starts 4096 texts at most, and a
+ * short file as CBUF_START_FILE: it is looked for and read. A change of the
+ * game directory counts as CBUF_START_GAME: it reads a lot, and the config
+ * files run in a call of their own, on the stack. A server's counts as
+ * CBUF_START_SERVERGAME. What a server wrote or made run has a count of its
+ * own, for all runs of a frame (Cbuf_NewFrame), so a server cannot use up the
+ * player's. The files of a directory whose name waited for a level count as the
+ * player's alone, whoever starts the level: a line of the player's, or of the
+ * game that runs here.
+ *
+ * That is a bound of text. A loop behind a slow command would take minutes to
+ * reach it, so there is one of time too: when a count has CBUF_START_TIMED
+ * texts, it may start more for CBUF_START_USEC. The first ones have no such
+ * bound, as few texts are no loop, however slow they are.
+ * The numbers are explained in docs/runbook/FIX507.md.
+ */
+#define CBUF_START_LIMIT 0x100000
+#define CBUF_START_LEAST 256
+#define CBUF_START_FILE 1024
+#define CBUF_START_GAME 0x10000
+#define CBUF_START_SERVERGAME 0x40000
+#define CBUF_START_TIMED 16
+#define CBUF_START_USEC 10000000
+
+/* so many Cbuf_Execute calls run within one another; what is queued in the
+   last one waits for the one before it */
+#define CBUF_MAX_NESTED 32
+
+static int cbuf_started[2]; /* the player's bytes in this run, a server's in this frame */
+static int cbuf_texts[2];   /* their texts, up to CBUF_START_TIMED */
+static long long cbuf_timed[2]; /* when the last of those was started */
+static long long cbuf_ended; /* when the last run ended */
+static int cbuf_nested;     /* how many Cbuf_Execute calls are running */
+
+#ifdef YQ2_UNIT_TESTS
+long long cbuf_test_usec; /* added to the clock, so that no test has to wait */
+#endif
+
 /* Set by Cmd_MacroExpandString when the line it expands takes a value
    a server line wrote: the line is then the server's (FIX158), of the
-   highest CBUF_* among its values. The name is that of the first cvar that
-   has this one, for a refusal (Cmd_NameServerValue). */
+   highest CBUF_* among its values. The name is for a refusal
+   (Cmd_NameServerValue): that of the first cvar with a server's own words, or
+   if none has any, of the first that has this source. */
 static byte cmd_macro_source;
 static char cmd_macro_name[64];
+
+/*
+ * Which bytes of the line are out of the value of a cvar with a server's own
+ * words (FIX512), and which stand behind such a value that is empty; and what
+ * an argument is made of.
+ */
+#define LINE_SERVERS 1
+#define LINE_EMPTY 2
+
+#define ARG_SERVERS 1 /* holds a byte of a server's */
+#define ARG_BLANK 2   /* behind blanks of a server's, or behind an empty value */
+#define ARG_OTHER 4   /* holds a byte that is no server's */
+
+static byte cmd_line_servers[MAX_STRING_CHARS];
+static byte cmd_argv_whose[MAX_STRING_TOKENS];
+static qboolean cmd_line_other; /* the line holds a character that is no server's */
+static qboolean cmd_line_taken; /* or held one, in a name that a server's $ took */
 
 /*
  * Causes execution of the remainder of the command buffer to be delayed
@@ -213,6 +281,168 @@ Cbuf_Refuse(const char *text)
 	Com_Printf(CBUF_NO_ROOM "%.*s\n", len > 100 ? 100 : len, text);
 }
 
+/* Removes the bytes that have all of flags and an owner of at least owner,
+   keeping the order of the rest. Returns the new length. */
+static int
+Cbuf_Strip(byte *buf, cbufmark_t *src, int len, cbufmark_t flags, byte owner)
+{
+	int i, kept;
+
+	kept = 0;
+
+	for (i = 0; i < len; i++)
+	{
+		if ((src[i] & flags) != flags || (src[i] & CBUF_OWNER) < owner)
+		{
+			buf[kept] = buf[i];
+			src[kept] = src[i];
+			kept++;
+		}
+	}
+
+	return kept;
+}
+
+/* The player's text was stopped: the run of the buffer ends, as at a wait */
+static qboolean
+Cbuf_RunEnds(void)
+{
+	return cbuf_started[0] > CBUF_START_LIMIT;
+}
+
+static long long
+Cbuf_Clock(void)
+{
+#ifdef YQ2_UNIT_TESTS
+	return Sys_Microseconds() + cbuf_test_usec;
+#else
+	return Sys_Microseconds();
+#endif
+}
+
+/* Whether a count has started text for too long. A clock that goes back
+   only gives it more time: the bound of text holds without one. */
+static qboolean
+Cbuf_TooSlow(qboolean server)
+{
+	const long long now = Cbuf_Clock();
+
+	if (cbuf_texts[server] < CBUF_START_TIMED)
+	{
+		cbuf_texts[server]++;
+		cbuf_timed[server] = now;
+	}
+
+	return now - cbuf_timed[server] > CBUF_START_USEC;
+}
+
+/*
+ * Whether the line that runs may start text of len bytes, which gets the
+ * mark cbuf_source. Everything that lets text run text asks this, and it is
+ * what ends a text that starts itself again (FIX507): behind so many bytes,
+ * or behind so many seconds. With the first no the console says which command
+ * it was, cmd and arg, never the text itself.
+ *
+ * The player's text: what lines have queued in this run is dropped, and the
+ * run ends. What waited before it stays and runs in the next frame, with a
+ * new count.
+ * A server's: only a server's text is dropped, and nothing of a server's is
+ * started for the rest of the frame. The run goes on: the player's config files
+ * that a server had run again are not dropped, and they cannot begin the
+ * same again in the next frame.
+ */
+static qboolean
+Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
+{
+	const qboolean server = (Cbuf_LineOwner() >= CBUF_GAME);
+	int *started = &cbuf_started[server];
+
+	if (!cbuf_nested || !cmd_line_depth)
+	{
+		return true; /* no line of the buffer runs */
+	}
+
+	if (*started > CBUF_START_LIMIT)
+	{
+		return false;
+	}
+
+	*started += Q_max((int)len, CBUF_START_LEAST);
+
+	if (Cbuf_TooSlow(server))
+	{
+		*started = CBUF_START_LIMIT + 1;
+	}
+
+	if (*started <= CBUF_START_LIMIT)
+	{
+		return true;
+	}
+
+	Com_Printf("Stopped at \"%s%s%s\"%s: too much text started by other text in one frame. What it queued is dropped. A loop needs a \"wait\".\n",
+			cmd, arg[0] ? " " : "", arg, server ? ", a server's" : "");
+
+	if (!server)
+	{
+		/* what is dropped can be of a file that a config.cfg runs, whose
+		   own end waited behind a wait and stays (FIX491) */
+		Cbuf_ForgetConfig();
+	}
+
+	cmd_text.cursize = Cbuf_Strip(cmd_text.data, cmd_text_src,
+			cmd_text.cursize, CBUF_STARTED, server ? CBUF_GAME : CBUF_PLAYER);
+
+	return false;
+}
+
+/*
+ * The same for a line that changes the game directory to dir. It is asked
+ * before the change, so the directory that is in force stays. Its config files
+ * have run up to the line that names dir: what still waits of them is dropped
+ * with the player's other text.
+ *
+ * A server cannot have the player's files run again and again until the
+ * player's count is used up: for what the server's count took here, the
+ * player's gets four times as much back, a whole limit for each change. The
+ * server's takes no more than its limit, so that is four limits at most, and
+ * nothing where nothing was counted.
+ */
+qboolean
+Cbuf_MayChangeGame(const char *dir)
+{
+	const int before = cbuf_started[1];
+
+	if (!Cbuf_MayStart("game", dir, (Cbuf_LineOwner() >= CBUF_GAME) ?
+			CBUF_START_SERVERGAME : CBUF_START_GAME))
+	{
+		return false;
+	}
+
+	cbuf_started[0] -= (cbuf_started[1] - before) *
+		(CBUF_START_LIMIT / CBUF_START_SERVERGAME);
+
+	return true;
+}
+
+/* The mark of the text that is queued now */
+static cbufmark_t
+Cbuf_QueuedAs(void)
+{
+	return cbuf_source | (cmd_line_depth ? CBUF_STARTED : 0);
+}
+
+/* gives len bytes of the buffer, from src on, that mark */
+static void
+Cbuf_MarkQueued(cbufmark_t *src, size_t len)
+{
+	const cbufmark_t mark = Cbuf_QueuedAs();
+
+	while (len > 0)
+	{
+		src[--len] = mark;
+	}
+}
+
 /*
  * Whether len bytes can be added at the end of the buffer.
  */
@@ -240,7 +470,12 @@ Cbuf_AddText(const char *text)
 		return;
 	}
 
-	memset(cmd_text_src + cmd_text.cursize, cbuf_source, l);
+	if (!Cbuf_MayStart(Cmd_Argv(0), "", l))
+	{
+		return;
+	}
+
+	Cbuf_MarkQueued(cmd_text_src + cmd_text.cursize, l);
 	SZ_Write(&cmd_text, text, strlen(text));
 }
 
@@ -262,13 +497,28 @@ Cbuf_AddLine(const char *text)
 }
 
 /*
+ * Cbuf_AddText for the engine's own commands behind a change that has
+ * happened: they run also when the text whose line made the change is
+ * stopped (Cbuf_MayStart).
+ */
+void
+Cbuf_AddKeptText(const char *text)
+{
+	const int depth = cmd_line_depth;
+
+	cmd_line_depth = 0;
+	Cbuf_AddText(text);
+	cmd_line_depth = depth;
+}
+
+/*
  * Adds text a server sent (svc_stufftext) at the end of the buffer.
  * Cbuf_DropServerText discards it when the connection ends.
  */
 void
 Cbuf_AddServerText(const char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = CBUF_SERVER;
@@ -281,7 +531,7 @@ Cbuf_AddServerText(const char *text)
  * runs: the higher owner counts, and text that comes in a line which a server
  * made run is not sent either (FIX456).
  */
-static byte
+static cbufmark_t
 Cbuf_SourceOfGame(void)
 {
 	return (cbuf_source & CBUF_MADE) | Q_max(Cbuf_LineOwner(), CBUF_GAME);
@@ -294,7 +544,7 @@ Cbuf_SourceOfGame(void)
 void
 Cbuf_AddGameText(const char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = Cbuf_SourceOfGame();
@@ -309,7 +559,7 @@ Cbuf_AddGameText(const char *text)
  * higher of the two counts. Where a server made the line run, the text is a
  * server's own words, or it is marked CBUF_MADE (FIX456).
  */
-static byte
+static cbufmark_t
 Cbuf_SourceWith(byte owner, qboolean own)
 {
 	const byte line = Cbuf_LineOwner();
@@ -334,6 +584,24 @@ Cbuf_SourceWith(byte owner, qboolean own)
 }
 
 /*
+ * True, with a line, if a text that an alias or a key kept is not run
+ * (Cmd_TextOwner). what and name say where it stands.
+ */
+static qboolean
+Cbuf_TextRefused(int owner, const char *what, const char *name)
+{
+	if (owner != TEXT_NOT_RUN)
+	{
+		return false;
+	}
+
+	Com_Printf("Not run: a value that counts as a server's decides what the %s %s runs.\n",
+			what, name);
+
+	return true;
+}
+
+/*
  * Cbuf_AddLine for the binding of key, a server's text if a server bound
  * it, the one that whose says, a TEXT_*. A refusal names the key and not
  * the text, which can hold a password (FIX491).
@@ -341,7 +609,12 @@ Cbuf_SourceWith(byte owner, qboolean own)
 void
 Cbuf_AddBindingLine(const char *text, int whose, const char *key)
 {
-	byte saved;
+	cbufmark_t saved;
+
+	if (Cbuf_TextRefused(whose, "binding of", key))
+	{
+		return;
+	}
 
 	if (!Cbuf_Fits(strlen(text) + 1))
 	{
@@ -363,7 +636,7 @@ Cbuf_AddBindingLine(const char *text, int whose, const char *key)
 void
 Cbuf_AddPlayerText(const char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = CBUF_PLAYER;
@@ -402,7 +675,7 @@ Cbuf_ConfigBegins(void)
 void
 Cbuf_AddConfigText(const char *text, qboolean start, qboolean held)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = CBUF_LOAD | (held ? CBUF_HELD : CBUF_PLAYER);
@@ -425,34 +698,12 @@ Cbuf_AddConfigText(const char *text, qboolean start, qboolean held)
 void
 Cbuf_SetCvarHeld(const char *var_name, const char *value)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = CBUF_HELD;
 	Cvar_Set(var_name, value);
 	cbuf_source = saved;
-}
-
-/* Removes the server's bytes from buf, keeping the order of the rest.
-   Returns the new length. */
-static int
-Cbuf_StripServer(byte *buf, byte *src, int len)
-{
-	int i, kept;
-
-	kept = 0;
-
-	for (i = 0; i < len; i++)
-	{
-		if ((src[i] & CBUF_OWNER) < CBUF_GAME)
-		{
-			buf[kept] = buf[i];
-			src[kept] = src[i];
-			kept++;
-		}
-	}
-
-	return kept;
 }
 
 /*
@@ -472,17 +723,17 @@ Cbuf_DropServerText(void)
 {
 	int len;
 
-	cmd_text.cursize = Cbuf_StripServer(cmd_text.data, cmd_text_src,
-			cmd_text.cursize);
+	cmd_text.cursize = Cbuf_Strip(cmd_text.data, cmd_text_src,
+			cmd_text.cursize, 0, CBUF_GAME);
 
-	len = Cbuf_StripServer((byte *)defer_text_buf, defer_text_src,
-			strlen(defer_text_buf));
+	len = Cbuf_Strip((byte *)defer_text_buf, defer_text_src,
+			strlen(defer_text_buf), 0, CBUF_GAME);
 	defer_text_buf[len] = 0;
 }
 
 /* the bytes of CBUF_SLOT become empty lines; true if there were some */
 static qboolean
-Cbuf_DropSlotsIn(byte *buf, byte *src, size_t len)
+Cbuf_DropSlotsIn(byte *buf, cbufmark_t *src, size_t len)
 {
 	qboolean found = false;
 	size_t i;
@@ -520,7 +771,7 @@ Cbuf_DropSlots(void)
 }
 
 static void
-Cbuf_ForgetConfigIn(byte *src, size_t len)
+Cbuf_ForgetConfigIn(cbufmark_t *src, size_t len)
 {
 	size_t i;
 
@@ -559,13 +810,20 @@ Cbuf_ForgetConfig(void)
  * restore the source. Without it the teardown's text (the configs
  * CL_Disconnect execs) and the next frame's lines would be the
  * server's. The error ends every line that runs, so none is running
- * after it (Cmd_ExecutingLine).
+ * after it (Cmd_ExecutingLine), and no Cbuf_Execute is.
  */
 void
 Cbuf_ResetSource(void)
 {
+	/* the run ends here, too: its time is a server's up to now (FIX507) */
+	if (cbuf_nested && cbuf_texts[1])
+	{
+		cbuf_ended = Cbuf_Clock();
+	}
+
 	cbuf_source = CBUF_PLAYER;
 	cmd_line_depth = 0;
+	cbuf_nested = 0;
 }
 
 /*
@@ -670,9 +928,10 @@ Cbuf_Insert(const char *text)
 
 	/* the text, and where each byte came from */
 	memmove(cmd_text.data + l, cmd_text.data, cmd_text.cursize);
-	memmove(cmd_text_src + l, cmd_text_src, cmd_text.cursize);
+	memmove(cmd_text_src + l, cmd_text_src,
+			cmd_text.cursize * sizeof(*cmd_text_src));
 	memcpy(cmd_text.data, text, l);
-	memset(cmd_text_src, cbuf_source, l);
+	Cbuf_MarkQueued(cmd_text_src, l);
 	cmd_text.cursize += l;
 
 	return true;
@@ -684,7 +943,7 @@ Cbuf_Insert(const char *text)
 void
 Cbuf_InsertText(char *text)
 {
-	if (!Cbuf_Insert(text))
+	if (Cbuf_MayStart(Cmd_Argv(0), "", strlen(text)) && !Cbuf_Insert(text))
 	{
 		Cbuf_Refuse(text);
 	}
@@ -694,7 +953,8 @@ void
 Cbuf_CopyToDefer(void)
 {
 	memcpy(defer_text_buf, cmd_text_buf, cmd_text.cursize);
-	memcpy(defer_text_src, cmd_text_src, cmd_text.cursize);
+	memcpy(defer_text_src, cmd_text_src,
+			cmd_text.cursize * sizeof(*cmd_text_src));
 	defer_text_buf[cmd_text.cursize] = 0;
 	cmd_text.cursize = 0;
 }
@@ -705,7 +965,8 @@ Cbuf_InsertFromDefer(void)
 	if (Cbuf_Insert(defer_text_buf))
 	{
 		/* the deferred text keeps where it came from */
-		memcpy(cmd_text_src, defer_text_src, strlen(defer_text_buf));
+		memcpy(cmd_text_src, defer_text_src,
+				strlen(defer_text_buf) * sizeof(*cmd_text_src));
 	}
 	else
 	{
@@ -734,6 +995,18 @@ Cbuf_ExecuteText(int exec_when, char *text)
 	}
 }
 
+/*
+ * A frame begins (Qcommon_Mainloop). A server's text has one count and one
+ * time for all runs of the buffer in it: the server's connect message begins
+ * one too, and a server can send many of them (FIX507).
+ */
+void
+Cbuf_NewFrame(void)
+{
+	cbuf_started[1] = 0;
+	cbuf_texts[1] = 0;
+}
+
 void
 Cbuf_Execute(void)
 {
@@ -741,7 +1014,12 @@ Cbuf_Execute(void)
 	char *text;
 	char line[1024];
 	int quotes;
-	byte saved, linesrc;
+	cbufmark_t saved, linesrc;
+
+	if (cbuf_nested && (Cbuf_RunEnds() || cbuf_nested >= CBUF_MAX_NESTED))
+	{
+		return;
+	}
 
 	if(cmd_wait > 0)
 	{
@@ -754,7 +1032,25 @@ Cbuf_Execute(void)
 		cmd_wait = 0;
 	}
 
-	alias_count = 0; /* don't allow infinite alias loops */
+	if (!cbuf_nested)
+	{
+		/* a new run: what waits was started by none of its lines */
+		cbuf_started[0] = 0;
+		cbuf_texts[0] = 0;
+
+		/* the time since the last run is not that of a server's text */
+		if (cbuf_texts[1])
+		{
+			cbuf_timed[1] += Cbuf_Clock() - cbuf_ended;
+		}
+
+		for (i = 0; i < cmd_text.cursize; i++)
+		{
+			cmd_text_src[i] &= ~CBUF_STARTED;
+		}
+	}
+
+	cbuf_nested++;
 
 	while (cmd_text.cursize)
 	{
@@ -819,7 +1115,8 @@ Cbuf_Execute(void)
 
 			cmd_text.cursize -= i;
 			memmove(text, text + i, cmd_text.cursize);
-			memmove(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
+			memmove(cmd_text_src, cmd_text_src + i,
+					cmd_text.cursize * sizeof(*cmd_text_src));
 		}
 
 		if (linesrc & CBUF_CONFIG_END)
@@ -840,16 +1137,37 @@ Cbuf_Execute(void)
 		   lines take the current source, which made the player's own
 		   config files the server's there. */
 		saved = cbuf_source;
-		cbuf_source = linesrc & ~(CBUF_CONFIG | CBUF_SLOT);
+		cbuf_source = linesrc & ~(CBUF_CONFIG | CBUF_STARTED | CBUF_SLOT);
+
+		/* the time that a server's line takes is none of the player's
+		   (FIX507): not for what comes behind it, and not for the
+		   player's files that it has run again */
+		if (Cbuf_LineOwner() >= CBUF_GAME)
+		{
+			cbuf_texts[0] = 0;
+		}
+
 		Cmd_ExecuteString(line);
 		cbuf_source = saved;
 
-		if (cmd_wait > 0)
+		if (cmd_wait > 0 || Cbuf_RunEnds())
 		{
 			/* skip out while text still remains in buffer,
 			   leaving it for after we're done waiting */
 			break;
 		}
+	}
+
+	/* Com_Error, the one caller of Cbuf_ResetSource, does not come back here;
+	   a test's line does */
+	if (cbuf_nested > 0)
+	{
+		cbuf_nested--;
+	}
+
+	if (cbuf_texts[1])
+	{
+		cbuf_ended = Cbuf_Clock();
 	}
 }
 
@@ -1008,8 +1326,8 @@ Cmd_Exec_f(void)
 {
 	char *f;
 	int len;
-	byte saved;
-	qboolean own;
+	cbufmark_t saved;
+	qboolean own, may;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -1030,15 +1348,6 @@ Cmd_Exec_f(void)
 		return;
 	}
 
-	Com_Printf("execing %s.\n", Cmd_Argv(1));
-
-	f[len] = '\n'; // make sure last line has a newline
-	f[len+1] = '\0';
-
-	/* A server's exec loads nothing of the player's: the binds and cvars
-	   it sets are the server's, and are not saved. */
-	own = !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
-
 	saved = cbuf_source;
 
 	/* A file that a load reads. The load can have waited since a time when
@@ -1052,15 +1361,31 @@ Cmd_Exec_f(void)
 	}
 
 	cbuf_source = Cbuf_SourceWith(TEXT_PLAYER, false);
+	/* a larger file finds no room: it is refused below, and does not use up
+	   what the lines behind it may start */
+	may = Cbuf_MayStart("exec", Cmd_Argv(1),
+			Q_max(Q_min(len, cmd_text.maxsize), CBUF_START_FILE));
 
-	if (!Cbuf_Insert(f))
+	if (may)
 	{
-		Com_Printf(CBUF_NO_ROOM "%s (none of its settings were loaded)\n",
-				Cmd_Argv(1));
-	}
-	else if (own)
-	{
-		cmd_text_src[strlen(f) - 1] |= CBUF_CONFIG_END;
+		Com_Printf("execing %s.\n", Cmd_Argv(1));
+
+		f[len] = '\n'; // make sure last line has a newline
+		f[len+1] = '\0';
+
+		/* A server's exec loads nothing of the player's: the binds and cvars
+		   it sets are the server's, and are not saved. */
+		own = !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
+
+		if (!Cbuf_Insert(f))
+		{
+			Com_Printf(CBUF_NO_ROOM "%s (none of its settings were loaded)\n",
+					Cmd_Argv(1));
+		}
+		else if (own)
+		{
+			cmd_text_src[strlen(f) - 1] |= CBUF_CONFIG_END;
+		}
 	}
 
 	cbuf_source = saved;
@@ -1130,7 +1455,8 @@ static void
 Cmd_Vstr_f(void)
 {
 	const char	*v;
-	byte saved, owner;
+	cbufmark_t saved;
+	byte owner;
 
 	if (Cmd_Argc() != 2) {
 		Com_Printf("vstr <variablename> : execute a variable command\n");
@@ -1148,7 +1474,7 @@ Cmd_Vstr_f(void)
 	owner = Cvar_ServerWrote(Cmd_Argv(1));
 	cbuf_source = Cbuf_SourceWith(owner, owner == TEXT_SERVER);
 
-	if (!Cbuf_Insert(va("%s\n", v)))
+	if (Cbuf_MayStart("vstr", Cmd_Argv(1), strlen(v)) && !Cbuf_Insert(va("%s\n", v)))
 	{
 		Com_Printf(CBUF_NO_ROOM "vstr %s\n", Cmd_Argv(1));
 	}
@@ -1170,6 +1496,94 @@ Cmd_Echo_f(void)
 	}
 
 	Com_Printf("\n");
+}
+
+/* Whether the word is a command that keeps the rest of its line, behind a
+   name, as a text that runs later */
+static qboolean
+Cmd_KeepsText(const char *word, size_t len)
+{
+	return (len == 5 && !Q_strncasecmp(word, "alias", len)) ||
+		(len == 4 && !Q_strncasecmp(word, "bind", len));
+}
+
+/*
+ * Whether a value with a server's own words decides a command in the text that
+ * the running alias or bind line keeps, and something else stands in the text
+ * from there on (FIX512). The text is cut at blanks and at ;, as when it runs:
+ * what the tokenizer takes for a blank is one here. An alias or a bind in it
+ * keeps a text again. An empty value in front of a name makes the next word the
+ * name, and the one behind it the command.
+ */
+static qboolean
+Cmd_ServerNamesInText(void)
+{
+	enum { COMMAND, NAME, ARGUMENT } word = COMMAND;
+	qboolean named = (cmd_argv_whose[1] & ARG_BLANK) != 0;
+	const char *s;
+	size_t len;
+	int i;
+
+	for (i = 2; i < cmd_argc; i++)
+	{
+		s = cmd_argv[i];
+
+		/* also one at the end of the value, which cuts the player's text */
+		if ((cmd_argv_whose[i] & ARG_SERVERS) && strchr(s, ';'))
+		{
+			named = true;
+		}
+
+		do
+		{
+			if ((word == COMMAND && (cmd_argv_whose[i] & ARG_SERVERS)) ||
+				(word != ARGUMENT && s == cmd_argv[i] && (cmd_argv_whose[i] & ARG_BLANK)))
+			{
+				named = true;
+			}
+
+			for (len = 0; s[len] > ' ' && s[len] != ';'; len++)
+			{
+			}
+
+			if (!len)
+			{
+				word = (*s == ';') ? COMMAND : word;
+				len = (*s != 0);
+			}
+			else if (word == COMMAND)
+			{
+				word = Cmd_KeepsText(s, len) ? NAME : ARGUMENT;
+			}
+			else if (word == NAME)
+			{
+				word = COMMAND;
+			}
+
+			s += len;
+		}
+		while (*s);
+
+		if (named && (cmd_line_taken || (cmd_argv_whose[i] & ARG_OTHER)))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * For alias and bind: whose the text is that the running line has them keep.
+ * Cbuf_ExecutingServerText, or TEXT_NOT_RUN if a server's value decides a command
+ * in it. A server's own line may do that: no word in it is the player's.
+ */
+int
+Cmd_TextOwner(void)
+{
+	const int owner = Cbuf_ExecutingServerText();
+
+	return (owner == TEXT_BOTH && Cmd_ServerNamesInText()) ? TEXT_NOT_RUN : owner;
 }
 
 /*
@@ -1255,7 +1669,7 @@ Cmd_Alias_f(void)
 
 	/* the player's text makes it the player's; the server's makes it
 	   the server's unless the body is the one already there */
-	source = Cbuf_ExecutingServerText();
+	source = Cmd_TextOwner();
 	sent = (Cbuf_LineOwner() == CBUF_SERVER);
 
 	if (a->value)
@@ -1300,12 +1714,31 @@ Cmd_Args(void)
 	return cmd_args;
 }
 
+/* Whether line[i] to line[end] hold a character that is no server's. Any that
+   is no blank counts, also one that the tokenizer takes for a blank (from 0x80
+   up where char is signed, and those below ' '): between two arguments it goes
+   out as it is (Cmd_Args). */
+static qboolean
+Cmd_HoldsOther(const char *line, size_t i, size_t end)
+{
+	for ( ; i < end; i++)
+	{
+		if (!strchr(" \t\r\n", line[i]) && !(cmd_line_servers[i] & LINE_SERVERS))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 static char *
 Cmd_MacroExpandString(char *text)
 {
 	size_t len, cur;
 	int i, count;
 	qboolean inquote, secret;
+	byte whose, front;
 	char *scan;
 	static char expanded[MAX_STRING_CHARS];
 	char temporary[MAX_STRING_CHARS];
@@ -1362,8 +1795,12 @@ Cmd_MacroExpandString(char *text)
 
 		if (source > cmd_macro_source)
 		{
+			if (!(cmd_macro_source & CBUF_SERVER))
+			{
+				Q_strlcpy(cmd_macro_name, token, sizeof(cmd_macro_name));
+			}
+
 			cmd_macro_source = source;
-			Q_strlcpy(cmd_macro_name, token, sizeof(cmd_macro_name));
 		}
 
 		secret |= Cvar_IsSecret(token);
@@ -1378,6 +1815,20 @@ Cmd_MacroExpandString(char *text)
 					MAX_STRING_CHARS);
 			return NULL;
 		}
+
+		/* what a server's value brings in with a $ of its own is the
+		   server's choice too. Where that $ takes a word behind the value
+		   for the name, what comes of it tells the server the word: it has
+		   set cvars of such names. */
+		whose = cmd_line_servers[i] & LINE_SERVERS;
+		cmd_line_taken |= whose && Cmd_HoldsOther(scan, i, start - scan);
+		whose |= (source & CBUF_SERVER) ? LINE_SERVERS : 0;
+		front = (whose && !j) ? LINE_EMPTY : (cmd_line_servers[i] & LINE_EMPTY);
+
+		memmove(cmd_line_servers + i + j, cmd_line_servers + (start - scan),
+				strlen(start) + 1);
+		memset(cmd_line_servers + i, whose, j);
+		cmd_line_servers[i] |= front;
 
 		memcpy(temporary, scan, i);
 		memcpy(temporary + i, token, j);
@@ -1408,7 +1859,37 @@ Cmd_MacroExpandString(char *text)
 		return NULL;
 	}
 
+	cmd_line_other = cmd_line_taken || Cmd_HoldsOther(scan, 0, strlen(scan));
+
 	return scan;
+}
+
+/* The ARG_* of the argument that ends in front of line[end]: the one before it
+   ended in front of line[i]. What the tokenizer takes for a blank is none of
+   an argument's characters. */
+static byte
+Cmd_WhoseArg(const char *line, size_t i, size_t end)
+{
+	byte whose = 0;
+
+	for ( ; i < end; i++)
+	{
+		if ((cmd_line_servers[i] & LINE_EMPTY) && !(whose & (ARG_SERVERS | ARG_OTHER)))
+		{
+			whose |= ARG_BLANK;
+		}
+
+		if (line[i] > ' ')
+		{
+			whose |= (cmd_line_servers[i] & LINE_SERVERS) ? ARG_SERVERS : ARG_OTHER;
+		}
+		else if (cmd_line_servers[i] & LINE_SERVERS)
+		{
+			whose |= ARG_BLANK;
+		}
+	}
+
+	return whose;
 }
 
 /*
@@ -1419,7 +1900,7 @@ void
 Cmd_TokenizeString(char *text, qboolean macroExpand)
 {
 	int i;
-	const char *com_token;
+	const char *com_token, *line, *front;
 
 	/* clear the args from the last string */
 	for (i = 0; i < cmd_argc; i++)
@@ -1430,6 +1911,8 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 	cmd_argc = 0;
 	cmd_args[0] = 0;
 	cmd_macro_source = CBUF_PLAYER;
+	memset(cmd_line_servers, 0, sizeof(cmd_line_servers));
+	cmd_line_other = cmd_line_taken = false;
 
 	/* macro expand the text */
 	if (macroExpand)
@@ -1442,8 +1925,12 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 		return;
 	}
 
+	line = text;
+
 	while (1)
 	{
+		front = text;
+
 		/* skip whitespace up to a /n */
 		while (*text && *text <= ' ' && *text != '\n')
 		{
@@ -1497,6 +1984,8 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 		{
 			cmd_argv[cmd_argc] = Z_Malloc(strlen(com_token) + 1);
 			strcpy(cmd_argv[cmd_argc], com_token);
+			cmd_argv_whose[cmd_argc] = (cmd_macro_source & CBUF_SERVER) ?
+				Cmd_WhoseArg(line, front - line, text - line) : 0;
 			cmd_argc++;
 		}
 	}
@@ -2129,7 +2618,7 @@ Cmd_ExecuteLine(char *text)
 {
 	cmd_function_t *cmd;
 	cmdalias_t *a;
-	byte saved;
+	cbufmark_t saved;
 
 	Cmd_TokenizeString(text, true);
 
@@ -2150,6 +2639,18 @@ Cmd_ExecuteLine(char *text)
 	if (!Cmd_Argc())
 	{
 		return; /* no tokens */
+	}
+
+	/* a server's value names the command, whole or in part, or is empty in
+	   front of it: the server would choose what is done with the rest of the
+	   line, and learn it (FIX512). Not in its own line, and a value alone does
+	   what vstr does. */
+	if (Cbuf_LineOwner() == CBUF_BOTH && cmd_line_other &&
+		(cmd_argv_whose[0] & (ARG_SERVERS | ARG_BLANK)))
+	{
+		Com_Printf("Not run: the value of %s counts as a server's, and it decides the command of this line.\n",
+				cmd_macro_name);
+		return;
 	}
 
 	if(Cmd_Argc() > 1 && Q_strcasecmp(cmd_argv[0], "exec") == 0 && Q_strcasecmp(cmd_argv[1], "yq2.cfg") == 0)
@@ -2202,9 +2703,8 @@ Cmd_ExecuteLine(char *text)
 	{
 		if (!Q_strcasecmp(cmd_argv[0], a->name))
 		{
-			if (++alias_count == ALIAS_LOOP_COUNT)
+			if (Cbuf_TextRefused(a->source, "alias", a->name))
 			{
-				Com_Printf("ALIAS_LOOP_COUNT\n");
 				return;
 			}
 
@@ -2215,7 +2715,7 @@ Cmd_ExecuteLine(char *text)
 			saved = cbuf_source;
 			cbuf_source = Cbuf_SourceWith(a->source, a->sent);
 
-			if (!Cbuf_Insert(a->value))
+			if (Cbuf_MayStart(a->name, "", strlen(a->value)) && !Cbuf_Insert(a->value))
 			{
 				Com_Printf(CBUF_NO_ROOM "%s\n", a->name);
 			}
@@ -2246,7 +2746,7 @@ Cmd_ExecuteLine(char *text)
 void
 Cmd_ExecuteString(char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cmd_line_depth++;
@@ -2272,7 +2772,7 @@ Cmd_ExecuteString(char *text)
 void
 Cmd_ExecuteServerString(char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = Cbuf_SourceOfGame();

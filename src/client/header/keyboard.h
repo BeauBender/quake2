@@ -297,6 +297,7 @@ void Key_PadAutoBind(qboolean physical);
 void Key_PadAutoBindPending(qboolean pad, qboolean physical);
 /* keybind.c: who wrote each binding (FIX156) */
 qboolean Key_BindingIsServer(int keynum);
+void Key_BindingNotRun(int keynum);
 void Key_ClearForPlayer(int keynum);
 /* the player's own binding of a key, what config.cfg saves, "" for none.
    It is the live slot, valid until the key is bound again; copy it first:

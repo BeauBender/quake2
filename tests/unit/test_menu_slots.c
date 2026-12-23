@@ -273,6 +273,9 @@ sl_run(void)
 {
 	for (int i = 0; i < 2; i++)
 	{
+		/* what a server's text may start is counted for each frame (FIX507) */
+		Cbuf_NewFrame();
+
 		if (YQ2_SETJMP(abortframe) == 0)
 		{
 			cmd_wait = 0;

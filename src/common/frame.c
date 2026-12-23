@@ -203,6 +203,8 @@ Qcommon_Mainloop(void)
 		// Save global time for network- and input code.
 		curtime = (int)(newtime / 1000ll);
 
+		Cbuf_NewFrame();
+
 #if defined(__APPLE__) && defined(__OBJC__)
 		/* The macOS client (its C files are compiled as
 		   Objective-C there) has no Cocoa run loop of its own
