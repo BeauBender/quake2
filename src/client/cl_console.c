@@ -178,21 +178,21 @@ Con_Dump_f(void)
 
 	Com_sprintf(name, sizeof(name), "%s/%s.txt", FS_Gamedir(), Cmd_Argv(1));
 
-	Com_Printf("Dumped console text to %s.\n", name);
-
 	if (!FS_CreatePathTryNamed(name, NULL))
 	{
 		Com_Printf("ERROR: couldn't make the directory.\n");
 		return;
 	}
 
-	f = Q_fopen(name, "w");
+	f = Q_fopen(name, Cmd_WriteMode("w"));
 
 	if (!f)
 	{
-		Com_Printf("ERROR: couldn't open.\n");
+		Cmd_WriteFailed();
 		return;
 	}
+
+	Com_Printf("Dumped console text to %s.\n", name);
 
 	/* skip empty lines */
 	for (l = con.current - con.totallines + 1; l <= con.current; l++)
