@@ -6,7 +6,7 @@ Card: PERF8 (#1156). It asks for shards of `check-ci-map`, `check-bench` and
 ("Slice 3" below). The cases and the mutants
 are the same, but for what slices 2 and 3 add: one case and one mutant in `check-ci-map`, in
 `check-ref-metal` the self-check of `cco`, and in `check-bench` the tests of its new runner, one
-case and 15 mutants. The shards are not made, and the card stays open.
+case and 18 mutants. The shards are not made, and the card stays open.
 
 ## Why not shards first
 
@@ -235,24 +235,32 @@ review found it. Now:
   check's output, so it is there also when the run is cut off.
 - A worker that was killed made no clean-up. The check ends the shell of its case, which goes on
   without it, and what is on the worker's cleanup list (TERM, then KILL), names each pid and fails.
+  It takes a process for such a shell only when it is in the check's process group and its command
+  line is the worker's from the first word to the directory. The words anywhere in the arguments,
+  as first written, also fitted the shell of someone who watched that worker by its command line.
+- make starts a worker with `exec`, so the worker is its own child. With a shell between the two, a
+  TERM to the group ended that shell and then make, and the check took its workers, which were
+  still cleaning up, for killed ones: its KILL came before theirs, and a command that ignores TERM
+  stayed. The second review found both.
 
 A process that a case leaves and nothing recorded is named and not ended, as before (FIX354). It is
 found by the scratch directory in its arguments, so one without it is still not seen, but it holds
 up nothing any more.
 
 The case `t_workers` gives the runner short lists: a case that fails, a name used twice, a worker
-with another list, a process that is left and a worker that is killed; and without a worker a part
+with another list, a process that is left, a worker that is killed beside two bystanders, and a TERM
+to the group while a case holds a command that ignores it; and without a worker a part
 with no function, a part that fails by its status, a mutant that its part passes, and an item that
-cannot be listed or taken. Fifteen mutants of the file itself drop one rule each. The case takes
-6 s, its mutants 19 s together.
+cannot be listed or taken. Eighteen mutants of the file itself drop one rule each. The case took
+12 s and its mutants 56 s added up, spread over the workers (load 17).
 
 ### The same cases and mutants
 
 The names of the old run and of a whole run of the new check were compared: 55 cases and 127
 mutants in both. The 128th mutant, `edits-dropped`, which compares the list of the files, is in both
-too; the old check did not count it, and the ok line does now. `t_workers` and its 15 mutants came
-after that comparison: the check now has 56 cases and 143 mutants, and the last whole run names the
-same 128, each refused by the same test, and the 15. For each of the 127 the test
+too; the old check did not count it, and the ok line does now. `t_workers` and its 18 mutants came
+after that comparison: the check now has 56 cases and 146 mutants, and the last whole run names the
+same 128, each refused by the same test, and the 18. For each of the 127 the test
 that refuses it is the same. The first failure the test said, with pids, times, tokens and paths
 left out, is the same text for 122 of them. Four differ in what the message
 quotes: a path that is longer now (`novalid`, `crc-no-range`), the shell's word for a TERM
@@ -277,10 +285,14 @@ for 150 s and more:
 
 The 153 s are two looks for what is left, the worker's and the check's, of 30 s each in name: they
 count 300 looks, and a look takes longer on a busy host. The killed worker was tried again after the
-last change of the clean-up: 2 s. A TERM to the check's process group in the
-cases, as the gate sends it, ended the check with 143 in under 3 s, with no process and no directory
-left (the first version; the review saw 4 s among the mutants). A TERM to the check's main shell
-alone waits for the end of the phase, where it waited for the end of one case.
+last change of the clean-up: 2 s.
+
+Signals to the check's process group, as the gate sends them, while two workers each held a command
+that ignores TERM (a copy with those two cases, load 13 to 19): INT ended the check with 130 after
+3.6 s, twice; TERM with 143 after 3.7 s; TERM with one of the workers killed just before with 143
+after 5.8 to 6.6 s, three times. No process and no directory was left in any. The gate sends KILL
+after 10 s. A TERM to the check's main shell alone waits for the end of the phase, where it waited
+for the end of one case.
 
 ### Times
 
