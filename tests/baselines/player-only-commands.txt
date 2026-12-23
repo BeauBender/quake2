@@ -91,11 +91,11 @@ reader src/client/keybind.c Key_PadDefaultsFill 1 refuse server text gets no def
 reader src/client/keybind.c Key_RestoreBinding 1 refuse server text puts no saved binding back
 reader src/client/keybind.c Key_SetBinding 1 mark records that a server line bound the key
 reader src/client/menu/videomenu.c GfxLeave 1 refuse a graphics preset waiting on the page that a server's line closes is dropped, not written
+reader src/common/cmdparser.c Cmd_Alias_f 1 mark records that a server line defined the alias
 reader src/common/cmdparser.c Cmd_ExecRefused 1 refuse a line with a server's own words in it runs no file whose name does not end in .cfg (FIX456)
 reader src/common/cmdparser.c Cmd_Exec_f 1 mark a server's exec is not recorded as loading the player's own configuration
 reader src/common/cmdparser.c Cmd_ExecuteLine 1 refuse the registry: a player-only command does not run from server text, a local one only from that of the game that runs here
 reader src/common/cmdparser.c Cmd_SecretRefused 1 refuse a server's line takes in no secret of the player's, and rcon sends none from it (FIX454)
-reader src/common/cmdparser.c Cmd_TextOwner 1 mark records whose the text of an alias is, and for alias and bind whether a server's value decides a command in it, which is then not run (FIX512)
 reader src/common/cvar.c Cvar_Command 1 mark a game directory that a server line sets is not recorded as the player's choice
 reader src/common/cvar.c Cvar_RefusedFromServer 1 refuse the registry: server text does not set a listed cvar
 reader src/common/cvar.c Cvar_SetByPlayer 1 mark a value set while server text runs is not recorded as the player's choice

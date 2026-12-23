@@ -87,18 +87,6 @@ Key_SetBinding(int keynum, const char *binding)
 	keybindserver[keynum] = server;
 }
 
-/* For bind, behind Key_SetBinding: a server's value decides a command in the
-   text of the key (Cmd_TextOwner), so a press does not run it. The player's own
-   binding stays theirs. */
-void
-Key_BindingNotRun(int keynum)
-{
-	if ((keynum >= 0) && (keynum < K_LAST) && keybindserver[keynum])
-	{
-		keybindserver[keynum] = TEXT_NOT_RUN;
-	}
-}
-
 /* True if a press of keynum queues its binding as the server's text;
    a key outside the tables is never the player's. */
 qboolean
