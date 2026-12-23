@@ -1808,9 +1808,11 @@ t_lock_stop() {
 	[ "$(B lock status)" = lock=free ] || bad "stop: a stopped command's lock was not released"
 	outlived "$(cat "${E:?}/gc.stop")" "stop: the stopped command's grandchild outlived the lock"
 	# One that is continued at once (0.3 s, within the lock's 2 s) is left
-	# alone: it runs past the end of that time and exits with its own status.
+	# alone: it goes on and exits with its own status. (That one still
+	# running when the 2 s end is left alone is check-supervise's
+	# stopped-continued, on the test clock.)
 	_st=0
-	B lock run cont -- sh -c '(sleep 0.3; kill -CONT $$) & kill -STOP $$; sleep 3; exit 7' > "${E:?}/cont.out" 2>&1 || _st=$?
+	B lock run cont -- sh -c '(sleep 0.3; kill -CONT $$) & kill -STOP $$; exit 7' > "${E:?}/cont.out" 2>&1 || _st=$?
 	[ "$_st" -eq 7 ] || bad "stop: a command continued at once exited $_st, not its own 7: $(tr '\n' ' ' < "${E:?}/cont.out")"
 	# A command that exits and leaves work running in its group: the work is
 	# stopped before the lock is free. Its line is looked for below.
