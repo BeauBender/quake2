@@ -98,10 +98,11 @@ another one runs and a message says so. Until you say yes `config.cfg` holds
 the old ones, so a game that ends meanwhile starts with them. A renderer
 that does not start, and a mode or fullscreen that it does not take, are
 undone without a question, and a message names them. "apply" writes only the
-items you changed, and with none changed it restarts nothing. "fullscreen
-window" has the size of the desktop, so it sets the video mode to `-2` too,
-and that stays if you later go back to a window. A value set in the console,
-by a configuration file or by a server is not asked about.
+items you changed, and with none changed it restarts nothing, unless a
+graphics preset that you applied needs it (see below). "fullscreen window"
+has the size of the desktop, so it sets the video mode to `-2` too, and that
+stays if you later go back to a window. A value set in the console, by a
+configuration file or by a server is not asked about.
 
 ### Graphics presets
 
