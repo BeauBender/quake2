@@ -31,6 +31,9 @@
  * the benchmark closes every menu. Optimize_Choose is the screen's keep,
  * flip and go back; only keep writes a setting.
  *
+ * The command is the player's alone (Cmd_AddPlayerCommand, FIX436): a line
+ * with a server's bytes in it, the demo's own text included, is refused.
+ *
  * optimize_demo and optimize_rank are untrusted (a server may set client
  * cvars): the demo name is checked as a download path is and goes to the
  * playback as an argument, never into a console line.
@@ -91,7 +94,6 @@ static int opt_have_report;
 static char opt_demo[OPT_MAXDEMO];
 static char opt_name[VIDPRESET_MAXNAME + 1];
 static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run published, "" until one has */
-static char opt_timedemo[16];
 static float opt_warmup;
 static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
@@ -320,7 +322,7 @@ Opt_End(int outcome, const char *why)
 static void
 Opt_Stop(void)
 {
-	Cvar_Set("timedemo", opt_timedemo);
+	Cvar_GiveBack("timedemo");
 	opt_pending = 0;
 	opt_yours = 0;
 	Opt_SetState(OPT_STATE_NONE);
@@ -382,10 +384,7 @@ Opt_KeepRows(void)
 	opt_rows = 0;
 	for (int i = 0; i < VidRules_PresetNum() && i < RTPRESET_MAXROWS; i++)
 	{
-		const char *def;
-		const char *v = Cvar_VariableString(VidRules_PresetCvar(i, &def));
-
-		Q_strlcpy(opt_rowa[i], (v[0] && RTPreset_ValueOk(v)) ? v : def, sizeof(opt_rowa[i]));
+		Q_strlcpy(opt_rowa[i], RTPreset_RowValue(i), sizeof(opt_rowa[i]));
 		Q_strlcpy(opt_rowb[i], st.bvals[i], sizeof(opt_rowb[i]));
 		opt_rows++;
 	}
@@ -437,8 +436,9 @@ Opt_Begin(int state, const optcand_t *c, int now)
 		Opt_PlayQueued();
 		return;
 	}
-	/* a constant line: the demo's name is never in it */
-	Cbuf_AddText("optimize _play\n");
+	/* a constant line: the demo's name is never in it. It is the command's own, so the player's also when a
+	   line of the demo's text ended the connection (its connect after the demo's end marker). */
+	Cbuf_AddPlayerText("optimize _play\n");
 }
 
 static void
@@ -483,9 +483,10 @@ Opt_Check(long long us)
 		Opt_Fail("timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)");
 		return 0;
 	}
-	/* the renderer's count of presented frames starts again from 0 at a vid_restart */
+	/* the renderer's count of presented frames starts again from 0 at a vid_restart. One before the run's first
+	   counted frame is none of its frames: the menu's pages may ask for it as they close (videomenu.c) */
 	pres = Cvar_VariableValue("metal_presented");
-	if (pres < opt_pres_last)
+	if (pres < opt_pres_last && (opt_nframes || opt_probe_frames))
 	{
 		Opt_Fail("the renderer changed (a vid_restart in the run)");
 		return 0;
@@ -564,6 +565,17 @@ Optimize_Frame(void)
 	{
 		Optimize_FrameAt(Opt_Now());
 	}
+}
+
+void
+Optimize_Shutdown(int quit)
+{
+	if (!quit || !Optimize_Running())
+	{
+		return;
+	}
+	RTPreset_SetState(&opt_saved);
+	Opt_Stop();
 }
 
 /* the probe's cost hints, metal_rt_cost "shadows=<ms> sun=<ms> ao=<ms> water=<ms>" */
@@ -854,8 +866,7 @@ Opt_Run(const char *name)
 	RTPreset_GetState(&opt_saved);
 	opt_have_saved = 1;
 	RTPreset_Save(OPT_BEFORE);
-	Q_strlcpy(opt_timedemo, Cvar_VariableString("timedemo"), sizeof(opt_timedemo));
-	Cvar_Set("timedemo", "1");
+	Cvar_Borrow("timedemo", "1");   /* config.cfg keeps the player's, whenever it is written (FIX483) */
 	opt_have_report = 0;
 	opt_probe_frames = 0;
 	opt_run_start = Opt_Now();   /* the time cap counts from here, whether or not a frame is drawn */
@@ -941,6 +952,10 @@ Optimize_Init(void)
 	/* the client's: the console may not set it */
 	Cvar_Get("optimize_state", "0", CVAR_NOSET);
 	Opt_SetState(OPT_STATE_NONE);
+	/* a run's reports, no settings: never saved, whoever archives one (FIX483) */
+	Cvar_Borrow("optimize_state", NULL);
+	Cvar_Borrow("metal_presented", NULL);
+	Cvar_Borrow("metal_rt_cost", NULL);
 	opt_pending = 0;
 	opt_have_saved = 0;
 	opt_result[0] = '\0';
@@ -952,7 +967,7 @@ Optimize_Init(void)
 
 	if (!added)
 	{
-		Cmd_AddCommand("optimize", Optimize_f);
+		Cmd_AddPlayerCommand("optimize", Optimize_f, OPTIMIZE_SERVER_REFUSAL);
 		added = true;
 	}
 }

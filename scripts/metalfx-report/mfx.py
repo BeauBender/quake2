@@ -597,8 +597,10 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
     the log matches it: TERM to the supervisor, which stops its process group (TERM first, KILL after
     ENGINE_GRACE). The console is read until the supervisor exits, then once more for what the pty
     still holds. A SIGINT or SIGTERM meanwhile only is noted and passes TERM to the supervisor; once
-    the log is written, the caller's own handler gets it. Returns the exit status, or None when ended
-    by this function."""
+    the log is written, the caller's own handler gets it. Returns the exit status (-n for the signal n),
+    or None when ended by this function. Raises RuntimeError for an engine that did not start or ran out
+    of time; an OSError is this side's own (its supervisor or its log, say). An engine that may still
+    run ends the program (bounded.Untold)."""
     env = dict(os.environ)
     env.pop("MTL_DEBUG_LAYER", None)
     if debug:
@@ -608,7 +610,7 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
     # buffered and the timedemo line would appear only at exit.
     master, slave = pty.openpty()
     buf = bytearray()
-    status, why = None, None
+    why = None
     p = None
     got = []
 
@@ -624,7 +626,11 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
                 buf.extend(os.read(master, 65536))
             except OSError:
                 pass  # the engine closed its side
-        return p.exit_fd in r and not os.read(p.exit_fd, 4096)
+        if p.exit_fd not in r:
+            return False
+        said = os.read(p.exit_fd, 4096)
+        p.events.extend(said)
+        return not said
 
     old = {}
     try:
@@ -650,7 +656,7 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
             if why is None and matched_at is not None and time.time() - matched_at > 0.8:
                 why = "ended"
                 p.send_signal(signal.SIGTERM)
-        status = p.wait()
+        p.wait()
     finally:
         try:
             if p is not None and p.returncode is None:  # an error left the read: the engine is stopped still
@@ -680,9 +686,13 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
                 signal.signal(s, h)
             if got:
                 signal.raise_signal(got[0])  # the caller's own handler, once the log is written
-    if status == bounded.TIMEOUT_STATUS and why is None:
+    try:
+        r = bounded.result(p)
+    except OSError as e:
+        raise RuntimeError("the engine did not start: %s (%s)" % (e, log))
+    if r.how == "timeout" and why is None:
         raise RuntimeError("engine run timed out after %ds (%s)" % (timeout, log))
-    return None if why else status
+    return None if why else r.returncode
 
 
 def read_log(log):

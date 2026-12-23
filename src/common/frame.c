@@ -222,26 +222,236 @@ Qcommon_Mainloop(void)
 }
 
 /*
+ * The rule (FIX491): the engine writes config.cfg only when, since the
+ * file was last asked for, put there or changed, every line of it has
+ * run, or when there is no file. A load asks for it twice: when it is
+ * queued, and when it starts to run and puts the defaults in force. An
+ * empty file is none, and what the engine wrote needs no load.
+ *
+ * config_loaded is the game directory whose file is loaded, config_sum
+ * is what that file held. Two things set the name: the end of the file
+ * in the command buffer, and a write that has happened. A load clears
+ * it, both times, and so does the player's own exec of the file. A file
+ * that somebody else put there or changed has another sum.
+ */
+static char config_loaded[MAX_OSPATH];
+static unsigned config_sum;
+static qboolean config_said; /* the console said that the file is kept */
+
+/*
+ * Whether the config.cfg of the game directory holds just text. That is
+ * what exec has read: a file, up to a zero byte if it has one, and a line
+ * end (Cmd_Exec_f). One zero byte behind the last line hides nothing. The
+ * file is another one than exec's when it cannot be opened, or when a pak
+ * has one in front of it.
+ */
+static qboolean
+Qcommon_ConfigIs(const char *text)
+{
+	char path[MAX_OSPATH];
+	qboolean is;
+	FILE *f;
+	int c = 0;
+
+	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
+	f = Q_fopen(path, "rb");
+
+	if (!f)
+	{
+		return false;
+	}
+
+	while (*text && (c = getc(f)) == (byte)*text)
+	{
+		text++;
+	}
+
+	if (*text)
+	{
+		is = (c == EOF) && !strcmp(text, "\n");
+	}
+	else
+	{
+		is = (c == '\n') && (getc(f) == '\0') && (getc(f) == EOF);
+	}
+
+	/* a read that fails gives EOF too */
+	is = is && !ferror(f);
+	fclose(f);
+
+	return is;
+}
+
+/*
+ * A sum of what the config.cfg of the game directory holds (FNV-1a). A
+ * read that fails ends early, and gives another one.
+ */
+static unsigned
+Qcommon_ConfigSum(void)
+{
+	char path[MAX_OSPATH];
+	unsigned sum = 2166136261u;
+	FILE *f;
+	int c;
+
+	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
+	f = Q_fopen(path, "rb");
+
+	if (f)
+	{
+		while ((c = getc(f)) != EOF)
+		{
+			sum = (sum ^ c) * 16777619u;
+		}
+
+		fclose(f);
+	}
+
+	return sum;
+}
+
+/*
+ * From here on the engine's settings are not those of config.cfg.
+ */
+void
+Qcommon_ConfigNotLoaded(void)
+{
+	config_loaded[0] = '\0';
+}
+
+/*
+ * The player's exec has read text. True when that is the config.cfg of
+ * the game directory, which counts as loaded when all of it has run, and
+ * not before, whether or not there is room for it.
+ */
+qboolean
+Qcommon_ConfigAsked(const char *text)
+{
+	/* before the comparison: what changes behind it is found */
+	unsigned sum = Qcommon_ConfigSum();
+
+	if (!Qcommon_ConfigIs(text))
+	{
+		return false;
+	}
+
+	Qcommon_ConfigNotLoaded();
+	Cbuf_ForgetConfig();
+	config_sum = sum;
+
+	return true;
+}
+
+/*
+ * Cbuf_Execute has reached the end of the game directory's config.cfg.
+ */
+void
+Qcommon_ConfigLoaded(void)
+{
+	Q_strlcpy(config_loaded, FS_Gamedir(), sizeof(config_loaded));
+	config_said = false;
+}
+
+/*
+ * The engine has written its settings to config.cfg.
+ */
+void
+Qcommon_ConfigWritten(void)
+{
+	config_sum = Qcommon_ConfigSum();
+	Qcommon_ConfigLoaded();
+}
+
+/*
+ * False while the game directory has a config.cfg that was not loaded
+ * whole, or was changed since, whatever the reason was: a write would
+ * replace the player's settings by others. The console says so once,
+ * until the file is loaded or another load is queued. An empty file has
+ * nothing to lose. Asking changes nothing but that.
+ */
+qboolean
+Qcommon_ConfigMayBeWritten(void)
+{
+	char path[MAX_OSPATH];
+
+	Com_sprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
+
+	if (!Sys_IsFile(path) || Qcommon_ConfigIs("\n") ||
+		(!strcmp(config_loaded, FS_Gamedir()) && Qcommon_ConfigSum() == config_sum))
+	{
+		return true;
+	}
+
+	if (!config_said)
+	{
+		config_said = true;
+		Com_Printf("%s holds settings that this session has not loaded. The file is kept as it is, and this session's settings are not saved. To use the file's settings, type \"exec config.cfg\" in the console. To save this session's instead, move the file away.\n",
+				path);
+	}
+
+	return false;
+}
+
+/*
  * The player's own config files run as the player's text, whichever
  * line changed the game directory: a server line's `game <dir>` too
  * (FIX156). They are the player's files, not the server's bytes, and so
  * the binds in them stay the player's and the next config.cfg write
- * leaves that directory's config.cfg as it was.
+ * leaves that directory's config.cfg as it was. But when they run because
+ * of a server, no line of them sends rcon or holds the value of
+ * rcon_password (Cbuf_ConfigBegins, FIX454).
  */
 void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
-	Cbuf_AddPlayerText("exec default.cfg\n");
-	Cbuf_AddPlayerText("exec yq2.cfg\n");
+	const char *start = "exec default.cfg\nexec yq2.cfg\nexec config.cfg\n";
+	const char *rest = "exec autoexec.cfg\n";
+	const qboolean held = Cbuf_ConfigBegins();
+	size_t len;
+
+	/* First of all: the engine can end, or change the directory again,
+	   while the files load and while what waits in front of them runs. */
+	Qcommon_ConfigNotLoaded();
+	config_said = false;
+	Cbuf_ForgetConfig();
 
 #ifndef DEDICATED_ONLY
 	/* Pin harness: a pin run depends on its scenario and command line
 	   only, never on a saved configuration (CL_WriteConfiguration does
 	   not write one either). */
-	if (!CL_PinsRun())
-#endif
+	if (CL_PinsRun())
 	{
-		Cbuf_AddPlayerText("exec config.cfg\n");
-		Cbuf_AddPlayerText("exec autoexec.cfg\n");
+		start = "exec default.cfg\nexec yq2.cfg\n";
+		rest = "";
+	}
+#endif
+
+	/* What waits in the buffer runs before the lines added here. When it
+	   leaves no room for them, as a server can bring about, it runs now
+	   and they come behind it all the same (FIX491). Whose load it is was
+	   asked before that (FIX454). */
+	len = strlen(start) + strlen(rest);
+
+	if (!Cbuf_Fits(len))
+	{
+		Cbuf_Execute();
+	}
+
+	/* The lines are one load, queued all of them or none: the two that
+	   put the defaults in force never run without the exec of the
+	   player's file behind them, which can still be refused by itself.
+	   Up to that one, each line says when it runs that config.cfg is not
+	   loaded, whatever has set the name since. Without the load, the
+	   name stays as it is: cleared, unless a line that ran just now has
+	   loaded the file by itself. */
+	if (Cbuf_Fits(len))
+	{
+		Cbuf_AddConfigText(start, true, held);
+		Cbuf_AddConfigText(rest, false, held);
+	}
+	else
+	{
+		Com_Printf("No room in the command buffer, not run: the config files of %s\n",
+				FS_Gamedir());
 	}
 
 	if (gameStartUp)

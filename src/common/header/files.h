@@ -298,6 +298,12 @@ typedef struct
 	lump_t lumps[HEADER_LUMPS];
 } dheader_t;
 
+/* The records of the lumps. A lump may start at any offset of the file, and
+ * the loaders read its records where they are: packed, a record is one the
+ * compiler reads at any address (FIX496). None has a gap to lose, so the
+ * sizes are the ones on disk. */
+#pragma pack(push, 1)
+
 typedef struct
 {
 	float mins[3], maxs[3];
@@ -405,6 +411,11 @@ typedef struct
 	unsigned short v[2]; /* vertex numbers */
 } dedge_t;
 
+typedef struct
+{
+	int edge; /* negative for the edge from its second vertex to its first */
+} dsurfedge_t;
+
 #define MAXLIGHTMAPS 4
 typedef struct
 {
@@ -436,6 +447,16 @@ typedef struct
 	unsigned short firstleafbrush;
 	unsigned short numleafbrushes;
 } dleaf_t;
+
+typedef struct
+{
+	short face;
+} dleafface_t;
+
+typedef struct
+{
+	unsigned short brush;
+} dleafbrush_t;
 
 typedef struct
 {
@@ -478,6 +499,8 @@ typedef struct
 	int numareaportals;
 	int firstareaportal;
 } darea_t;
+
+#pragma pack(pop)
 
 #endif
 

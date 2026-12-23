@@ -19,18 +19,21 @@
 #       included. atos is a stand-in, first in PATH, that says it was called
 #       and returns, so nothing here can hang and Developer mode does not
 #       matter. The same program with symbolize=1 must call it: that shows the
-#       stand-in is found.
+#       stand-in is found;
+#   (c) the file of (a), sourced, gives a child MallocNanoZone=0, without
+#       which a sanitizer build prints a line of malloc's on some systems
+#       (FIX506).
 # Mutants: a script without the source line, one with it at the end, one whose
 # options lack the word, one that says symbolize=1 after it, two that unset
 # the options, two that run through env -i, and a new one that builds and
-# echoes on one line.
+# echoes on one line, and the file of (a) without its MallocNanoZone export.
 # What (a) cannot see: docs/runbook/FIX366.md.
 #
 # Usage: tests/check-sanitizer-options.sh
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C
-unset ASAN_OPTIONS UBSAN_OPTIONS
+unset ASAN_OPTIONS UBSAN_OPTIONS MallocNanoZone
 
 fail=0
 bad() { echo "check-sanitizer-options: $*"; fail=1; }
@@ -104,6 +107,15 @@ refused "unset with braces" "does not set it" "${tmp:?}/m8.sh"
 refused "a run through env with a quoted -i" "gives env an option" "${tmp:?}/m9.sh"
 sed 's/symbolize=0:/&symbolize=1:/' tests/check-refrecord.sh > "${tmp:?}/m7.sh"
 refused "symbolize=1 after the word" "turns symbolize on" "${tmp:?}/m7.sh"
+
+# (c)
+nano_off() # <file>: sourced, it gives a child MallocNanoZone=0
+{
+	[ "$(. "$1"; sh -c 'printf %s "${MallocNanoZone-}"')" = 0 ]
+}
+nano_off tests/lib/sanitize.sh || bad "tests/lib/sanitize.sh does not export MallocNanoZone=0"
+grep -v '^export MallocNanoZone=0$' tests/lib/sanitize.sh > "${tmp:?}/m10.sh"
+! nano_off "${tmp:?}/m10.sh" || bad "the mutant (no MallocNanoZone export) was accepted"
 
 # (b)
 ran="not macOS, the programs were not run"

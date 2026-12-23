@@ -14,9 +14,12 @@ bench_die() {
 	exit "$_bd_st"
 }
 
-# bench_note <message...>: one line on standard error.
+# bench_note <message...>: one line on standard error. A line that cannot be
+# written (its reader is gone) is no error, and is written in a subshell:
+# bash 3.2 keeps what a failed printf left and puts it into the next $(...),
+# where the lock's release then read no pid in a record (FIX329).
 bench_note() {
-	printf 'bench: %s\n' "$*" >&2
+	(printf 'bench: %s\n' "$*" >&2) || :
 }
 
 # bench_is_name <text>: a case, adapter or repository name: 1 to 64 of

@@ -33,7 +33,9 @@
  */
 
 #include "test.h"
+#include "stub_client.h"
 #include "../../src/client/header/client.h"
+#include "../../src/client/input/header/input.h"
 #include "../../src/client/input/header/keypreset.h"
 
 void Z_Stats_f(void);           /* src/common/zone.c */
@@ -729,6 +731,41 @@ TEST(keypreset_server_key_set)
 	kp_written(out, sizeof(out));
 	T_CHECK(strstr(out, "bind w \"+forward\"\n") != NULL);
 	T_CHECK(strstr(out, "bind x \"centerview\"\n") != NULL);
+	T_CHECK(strstr(out, "say server") == NULL);
+	kp_teardown();
+}
+
+static void
+kp_key_applies(int key)
+{
+	(void)key;
+	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
+	KeyPreset_Apply(&kp_plan);
+}
+
+static void
+kp_Key_f(void)
+{
+	IN_KeyEvent(K_ENTER, true, true);
+}
+
+/* A menu applies the preset on a key that the client reads while a
+   server's line runs: the player's, as at any other time (FIX457). */
+TEST(keypreset_applied_during_a_servers_line)
+{
+	char out[8192];
+
+	kp_setup();
+	kp_server_bind('w', "say server");
+	Cmd_AddCommand("t_kp_key", kp_Key_f);
+	stub_key_does = kp_key_applies;
+	kp_server_line("t_kp_key\n");
+	stub_key_does = NULL;
+	Cmd_RemoveCommand("t_kp_key");
+	T_EQ_STR(keybindings['w'], "+forward");
+	T_CHECK(!Key_BindingIsServer('w'));
+	kp_written(out, sizeof(out));
+	T_CHECK(strstr(out, "bind w \"+forward\"\n") != NULL);
 	T_CHECK(strstr(out, "say server") == NULL);
 	kp_teardown();
 }

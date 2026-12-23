@@ -205,3 +205,157 @@ TEST(ingate_in_a_pin_run_the_menu_button_is_dropped)
 
 	t_in_game(0);
 }
+
+/*
+ * FIX457: a key that is read while a server's line runs is the player's. The client reads the keyboard between
+ * two sounds of a server's "precache" (CL_RegisterSounds, IN_Update); t_ig_load stands in for that line. What
+ * Key_Event does with the key is ig_key: it queues the binding (keybind.c's own function), a line typed at the
+ * console, or writes a setting as a menu item does.
+ */
+static enum { IG_BINDING, IG_CONSOLE, IG_MENU, IG_ERROR } ig_does;
+static int ig_ran, ig_char;
+static const char *ig_typed;
+
+static void IgOnly_f(void) { ig_ran++; }
+static void IgBind_f(void) { Key_SetBinding('g', Cmd_Argv(1)); }   /* "bind", which cl_keyboard.c has */
+
+static void
+ig_key(int key)
+{
+	switch (ig_does)
+	{
+		case IG_BINDING:
+			Key_AddBindingText(key, keybindings[key]);
+			Key_AddBindingText(key, "\n");
+			break;
+		case IG_CONSOLE:
+			Cbuf_AddText(ig_typed);
+			break;
+		case IG_MENU:
+			Cvar_SetByPlayer("t_ig_menu", "2");
+			Cvar_Set("t_ig_carried", "2");
+			break;
+		case IG_ERROR:
+			Com_Error(ERR_DROP, "in a key");
+	}
+}
+
+/* the line that loads: the keyboard is read, and then the line goes on as whose it was */
+static void
+IgLoad_f(void)
+{
+	stub_key_does = ig_key;
+
+	if (ig_char)
+	{
+		IN_CharEvent('g');
+	}
+	else
+	{
+		IN_KeyEvent('g', true, false);
+	}
+
+	stub_key_does = NULL;
+	Cvar_Set("t_ig_after", ig_char ? "2" : "3");
+}
+
+static void
+ig_line(qboolean server, const char *text)
+{
+	(server ? Cbuf_AddServerText : Cbuf_AddText)(text);
+	Cbuf_Execute();
+}
+
+static void
+ig_setup(void)
+{
+	stub_pins_run = 0;
+	ig_ran = 0;
+
+	if (!Cmd_Exists("t_ig_load"))
+	{
+		Cmd_AddCommand("t_ig_load", IgLoad_f);
+		Cmd_AddCommand("t_ig_bind", IgBind_f);
+		Cmd_AddPlayerCommand("t_ig_only", IgOnly_f, "t_ig_only: refused.\n");
+	}
+
+	Cvar_Get("t_ig_menu", "0", CVAR_ARCHIVE);
+	Cvar_Get("t_ig_carried", "0", CVAR_ARCHIVE);
+	Cvar_Get("t_ig_after", "0", CVAR_ARCHIVE);
+	ig_line(false, "t_ig_bind; alias t_ig_alias; set t_ig_menu 0; set t_ig_carried 0; set t_ig_after 0\n");
+}
+
+TEST(ingate_a_key_during_a_servers_line_is_the_players)
+{
+	for (ig_char = 0; ig_char < 2; ig_char++)
+	{
+		/* a binding: a command that is for the player only runs */
+		ig_setup();
+		ig_does = IG_BINDING;
+		Key_SetBinding('g', "t_ig_only");
+		ig_line(true, "t_ig_load\n");
+		T_EQ_INT(ig_ran, 1);
+
+		/* the rest of the line that loads is that server's still */
+		T_EQ_INT(Cvar_ServerWrote("t_ig_after"), TEXT_SERVER);
+
+		/* a line typed at the console */
+		ig_setup();
+		ig_does = IG_CONSOLE;
+		ig_typed = "t_ig_only\n";
+		ig_line(true, "t_ig_load\n");
+		T_EQ_INT(ig_ran, 1);
+
+		/* a menu item: what the player chose is theirs, and what the item only carries along is not */
+		ig_setup();
+		ig_does = IG_MENU;
+		ig_line(true, "set t_ig_menu 1\n");
+		ig_line(true, "set t_ig_carried 1\n");
+		ig_line(true, "t_ig_load\n");
+		T_EQ_STR(Cvar_VariableString("t_ig_menu"), "2");
+		T_CHECK(!Cvar_ServerWrote("t_ig_menu"));
+		T_CHECK(Cvar_ServerWrote("t_ig_carried"));
+	}
+
+	ig_char = 0;
+}
+
+/* what a server wrote is the server's, also when the player's key uses it then */
+TEST(ingate_a_key_during_a_servers_line_leaves_the_servers_text)
+{
+	/* a binding of a server's */
+	ig_setup();
+	ig_does = IG_BINDING;
+	ig_line(true, "t_ig_bind t_ig_only\n");
+	ig_line(true, "t_ig_load\n");
+	T_EQ_INT(ig_ran, 0);
+	Key_ClearForPlayer('g');
+
+	/* an alias and a value of a server's, in the player's binding */
+	ig_setup();
+	ig_line(true, "alias t_ig_alias t_ig_only\n");
+	Key_SetBinding('g', "t_ig_alias");
+	ig_line(true, "t_ig_load\n");
+	T_EQ_INT(ig_ran, 0);
+
+	ig_setup();
+	ig_line(true, "set t_ig_carried t_ig_only\n");
+	Key_SetBinding('g', "vstr t_ig_carried");
+	ig_line(true, "t_ig_load\n");
+	T_EQ_INT(ig_ran, 0);
+	Key_SetBinding('g', "$t_ig_carried");
+	ig_line(true, "t_ig_load\n");
+	T_EQ_INT(ig_ran, 0);
+
+	/* an error in what the key does ends the server's line too: the next line is the player's, one of its own */
+	ig_setup();
+	ig_does = IG_ERROR;
+	T_EXPECT_DROP(ig_line(true, "t_ig_load\n"));
+	stub_key_does = NULL;
+	T_CHECK(!Cbuf_ExecutingServerText() && !Cmd_ExecutingLine());
+	ig_line(false, "t_ig_only\n");
+	T_EQ_INT(ig_ran, 1);
+	ig_line(true, "t_ig_only\n");
+	T_EQ_INT(ig_ran, 1);
+	ig_line(false, "t_ig_bind; alias t_ig_alias\n");
+}

@@ -425,7 +425,7 @@ static void
 Mod_LoadMarksurfaces(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 {
 	int i, j, count;
-	short *in;
+	dleafface_t *in;
 	msurface_t **out;
 
 	in = (void *)(mod_base + l->fileofs);
@@ -444,7 +444,7 @@ Mod_LoadMarksurfaces(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 
 	for (i = 0; i < count; i++)
 	{
-		j = LittleShort(in[i]);
+		j = LittleShort(in[i].face);
 
 		if ((j < 0) || (j >= loadmodel->numsurfaces))
 		{

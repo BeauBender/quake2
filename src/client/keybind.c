@@ -38,9 +38,9 @@
 char *keybindings[K_LAST];
 /* the player's own last binding of each key: what config.cfg saves */
 static char *keybindplayer[K_LAST];
-/* if true, a server line wrote keybindings[] for this key: a press
-   queues it as server text */
-static qboolean keybindserver[K_LAST];
+/* not TEXT_PLAYER if a server line wrote keybindings[] for this key: a
+   press queues it as the text of that server */
+static int keybindserver[K_LAST];
 
 /* Replaces *slot by a copy of binding (which may be *slot itself). */
 static void
@@ -62,7 +62,7 @@ Key_SetBody(char **slot, const char *binding)
 void
 Key_SetBinding(int keynum, const char *binding)
 {
-	qboolean server;
+	int server;
 
 	/* a key number outside the tables, for example a server's
 	   `bind "<0x80>" x` where char is signed, binds nothing */
@@ -80,7 +80,7 @@ Key_SetBinding(int keynum, const char *binding)
 	else if (!strcmp(binding, keybindplayer[keynum] ? keybindplayer[keynum] : ""))
 	{
 		/* the player's own binding: the key is the player's again */
-		server = false;
+		server = TEXT_PLAYER;
 	}
 
 	Key_SetBody(&keybindings[keynum], binding);
@@ -117,7 +117,7 @@ Key_ClearForPlayer(int keynum)
 	{
 		Key_SetBody(&keybindings[keynum],
 				keybindplayer[keynum] ? keybindplayer[keynum] : "");
-		keybindserver[keynum] = false;
+		keybindserver[keynum] = TEXT_PLAYER;
 		return;
 	}
 
@@ -169,11 +169,11 @@ Key_SaveBinding(int keynum, keysaved_t *saved)
 
 /* Puts the three slots back as Key_SaveBinding copied them, the owner too:
    a server's binding is the server's again, and what config.cfg saves is
-   the player's text of then. The caller refuses server text. */
+   the player's text of then. Under server text it does nothing. */
 void
 Key_RestoreBinding(int keynum, const keysaved_t *saved)
 {
-	if ((keynum < 0) || (keynum >= K_LAST))
+	if (Cbuf_ExecutingServerText() || (keynum < 0) || (keynum >= K_LAST))
 	{
 		return;
 	}
@@ -188,11 +188,13 @@ Key_FreeSaved(keysaved_t *saved)
 {
 	Key_CopyBody(&saved->inuse, NULL);
 	Key_CopyBody(&saved->player, NULL);
-	saved->server = false;
+	saved->server = TEXT_PLAYER;
 }
 
-/* Queues text from key's binding as one line, as the server's if a server
-   wrote it; a key outside the tables has no binding and queues nothing. */
+/* Queues text from key's binding as one line, as the text of whoever wrote
+   it, a TEXT_*: the server's if a server did, and with whose words it holds
+   (FIX456); a key outside the tables has no binding and queues nothing. In
+   a full buffer the console names the key, never the text. */
 void
 Key_AddBindingText(int key, const char *text)
 {
@@ -201,14 +203,7 @@ Key_AddBindingText(int key, const char *text)
 		return;
 	}
 
-	if (keybindserver[key])
-	{
-		Cbuf_AddServerLine(text);
-	}
-	else
-	{
-		Cbuf_AddLine(text);
-	}
+	Cbuf_AddBindingLine(text, keybindserver[key], Key_KeynumToString(key));
 }
 
 /* unbindall: every bound key gets the empty binding; from the player's
@@ -286,7 +281,7 @@ Key_FreeBindings(void)
 			keybindplayer[i] = NULL;
 		}
 
-		keybindserver[i] = false;
+		keybindserver[i] = TEXT_PLAYER;
 	}
 }
 

@@ -525,7 +525,8 @@ TEST(mkdir_record_directory_held_by_a_file)
 typedef struct
 {
 	const char *cmd;
-	int server; /* run it as a server's text, not from the console */
+	int server; /* run it as a server's text, not from the console: 1 for
+	               one on another computer, 2 for the game here (FIX455) */
 } dot_run_t;
 
 static void
@@ -576,7 +577,11 @@ dot_child(void *arg)
 	Q_strlcpy(svs.mapcmd, "t264", sizeof(svs.mapcmd));
 	sv.state = ss_game;
 
-	if (run->server)
+	if (run->server == 2)
+	{
+		Cbuf_AddGameText(va("%s\n", run->cmd));
+	}
+	else if (run->server)
 	{
 		Cbuf_AddServerText(va("%s\n", run->cmd));
 	}
@@ -711,18 +716,19 @@ TEST(dotdir_other_paths)
 	FS_BuildGameSpecificSearchPath("");
 }
 
-/* The rule is not for save, whose slot is a directory: a new one may have a
-   '.', since nothing below save/ is opened by a fixed name but the files of
-   a savegame (#973). It is made, and it loads. */
+/* No new slot has a '.' in its name (FIX1), so `save` makes no such directory
+   either. One that an earlier version made loads. From the console and as the
+   text of the game here: another server's may do neither (FIX455). */
 TEST(dotdir_save)
 {
 	dot_run_t run = {NULL, 0};
-	char out[4096];
+	char out[4096], made[MAX_OSPATH];
 	int status;
 
 	FS_BuildGameSpecificSearchPath(DOT_GAME);
+	Com_sprintf(made, sizeof(made), "%s/save/t264", FS_Gamedir());
 
-	for ( ; run.server < 2; run.server++)
+	for ( ; run.server < 4; run.server += 2)
 	{
 		dot_clear("save/t264.d/server.ssv");
 		/* what a map leaves */
@@ -730,9 +736,14 @@ TEST(dotdir_save)
 
 		run.cmd = "save t264.d";
 		status = t_expect_exit(dot_child, &run, out, sizeof(out));
+		survived(status, out, "Not saved: a save's name has only ");
+		T_CHECK(strstr(out, "Saving game") == NULL);
+		T_CHECK(!is_dir(va("%s/save/t264.d", FS_Gamedir())));
+
+		run.cmd = "save t264";
+		status = t_expect_exit(dot_child, &run, out, sizeof(out));
 		survived(status, out, "Done.");
-		T_CHECK(is_file(va("%s/save/t264.d/server.ssv", FS_Gamedir())));
-		T_CHECK(is_file(va("%s/save/t264.d/t264.sav", FS_Gamedir())));
+		T_REQUIRE(rename(made, va("%s.d", made)) == 0);
 
 		dot_clear("save/current/server.ssv");
 		run.cmd = "load t264.d";
@@ -748,14 +759,15 @@ TEST(dotdir_save)
 }
 
 /* The name of a preset takes neither a '/' nor a '.', so rt_preset save,
-   the optimizer's saves and the menus' make no directory but presets/. */
+   the optimizer's saves and the menus' make no directory but presets/. No
+   server's text may use rt_preset save (FIX455). */
 TEST(dotdir_presets_take_no_directory)
 {
 	static const char *const names[] = {
 		"game.dylib/x", "a/x", "a.b", "a\\b.c/x"
 	};
 	char cmd[64];
-	dot_run_t run = {cmd, 1};
+	dot_run_t run = {cmd, 0};
 	char out[4096];
 	size_t i;
 	int status;
@@ -781,16 +793,19 @@ TEST(dotdir_presets_take_no_directory)
 
 /* ---- the game directory after start-up (FIX266) ---- */
 
-/* The suite's own binary, a regular file in the binary's directory. The
-   suite runs as with -portable, so that directory is the write root and
-   a game of this name is <bindir>/yq2test, which cannot be made. */
+/* A regular file in the binary's directory, named as the suite's binary. With
+   -portable that directory is the write root, and a game of this name is
+   <bindir>/yq2test, which cannot be made. */
 #define T_BINARY_NAME "yq2test"
+
+/* A file in the write root of the suite */
+#define T_FILE_NAME "t_266file"
 
 static void
 gamedir_child(void *arg)
 {
 	(void)arg;
-	FS_BuildGameSpecificSearchPath(T_BINARY_NAME);
+	FS_BuildGameSpecificSearchPath(T_FILE_NAME);
 	printf("gamedir: went on, writing to %s, gamedir cvar %s\n",
 		FS_Gamedir(), Cvar_VariableString("gamedir"));
 }
@@ -802,30 +817,32 @@ gamedir_child(void *arg)
 TEST(mkdir_gamedir_held_by_a_file_after_startup)
 {
 	char out[4096];
-	char bin[MAX_OSPATH];
+	char file[MAX_OSPATH];
 	char want[MAX_OSPATH + 64];
 	int status;
 
-	Com_sprintf(bin, sizeof(bin), "%s%s", Sys_GetBinaryDir(), T_BINARY_NAME);
-	T_REQUIRE(is_file(bin));
+	t_write_file("data/" T_FILE_NAME, "x", 1);
+	Com_sprintf(file, sizeof(file), "%s/data/%s", t_tmpdir(), T_FILE_NAME);
 
 	status = t_expect_exit(gamedir_child, NULL, out, sizeof(out));
 	survived(status, out, "Couldn't make the game directory ");
 	Com_sprintf(want, sizeof(want), "writing to %s, gamedir cvar %s\n",
-		bin, T_BINARY_NAME);
+		file, T_FILE_NAME);
 
 	if (!strstr(out, want))
 	{
 		t_fail(__FILE__, __LINE__, "child lacks \"%s\"; it said:\n%s", want, out);
 	}
 
-	T_CHECK(is_file(bin));
+	T_CHECK(is_file(file));
+	remove(file);
 }
 
 static void
 startup_child(void *arg)
 {
 	(void)arg;
+	T_CHECK(is_file(va("%s%s", Sys_GetBinaryDir(), T_BINARY_NAME)));
 	FS_ShutdownFilesystem();
 	Cvar_FullSet("game", T_BINARY_NAME, CVAR_LATCH | CVAR_SERVERINFO);
 	FS_InitFilesystem();

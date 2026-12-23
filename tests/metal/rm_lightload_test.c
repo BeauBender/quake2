@@ -15,8 +15,9 @@
  * faces side by side on the plane z = 0, or one face of any shape, one
  * node, two leaves. The engine, the images and the back end are stubs, and
  * every Hunk_Alloc is an allocation of its own, so that the address
- * sanitizer sees a read outside the light data and the room behind it. Run
- * by tests/check-ref-metal.sh.
+ * sanitizer sees a read outside the light data and the room behind it. And
+ * a map whose lumps start anywhere in the file (FIX496). Run by
+ * tests/check-ref-metal.sh.
  *
  * =======================================================================
  */
@@ -27,6 +28,8 @@
 
 #include "../../src/client/refresh/metal/rm_model.c"
 #include "../../src/client/refresh/metal/header/rm_rtdir.h"
+#define PM_WORLD
+#include "../unit/placedmap.h"
 
 static int checks, failures;
 
@@ -960,6 +963,47 @@ test_again(void)
 	CHECK(t_map("nolight", &f, 1, 0) && t_data(0) && t_bright(0));
 }
 
+/*
+ * A map whose lumps start at any remainder of 4 loads, and gives the world
+ * of the same map with every lump at a multiple of 4 (FIX496)
+ */
+static void
+test_placed(void)
+{
+	static char want[PM_TEXT], got[PM_TEXT];
+	int step;
+
+	for (step = 0; step < PM_STEPS; step++)
+	{
+		byte *map = pm_map(step, &t_len);
+		const char *line;
+		char name[16];
+
+		memcpy(t_file, map, t_len);
+		free(map);
+		snprintf(name, sizeof(name), "placed%d", step);
+
+		if (setjmp(t_drop))
+		{
+			printf("step %d refused: %s\n", step, t_why);
+			CHECK(!"a map whose lumps start anywhere loads");
+			return;
+		}
+
+		RI_BeginRegistration(name);
+		RI_EndRegistration();
+		pm_world(step ? got : want, r_worldmodel);
+		line = step ? pm_differs(got, want) : NULL;
+
+		if (line)
+		{
+			printf("step %d gives \"%s\"\n", step, line);
+		}
+
+		CHECK(!line);
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -995,6 +1039,7 @@ main(int argc, char **argv)
 	test_largest();
 	test_point();
 	test_again();
+	test_placed();
 	Mod_FreeAll();
 
 	printf("rm_lightload_test: %d checks, %d failed\n", checks, failures);

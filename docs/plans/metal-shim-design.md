@@ -514,8 +514,10 @@ Section 9 supersedes this: TASK82 chose `gl_polyblend 0` in the scenario and `hu
   `glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT)` answers 16, Metal's
   limit; `glTexParameteri` takes 1 and up (below 1 is
   `GL_INVALID_VALUE`, above 16 is clamped) into bits 8-11 of the sampler
-  key and `maxAnisotropy`. gl1 sets it only when `r_anisotropic` is not 0
-  (the default is 0), so the pins do not exercise it.
+  key and `maxAnisotropy`. gl1 sets it at an upload only when
+  `r_anisotropic` is not 0, and on the loaded textures (`R_TextureMode`)
+  as 1 below 1. The default is 0, so the level stays 1 and the pins do not
+  exercise another one.
 - **The vertex ring.** One shared 8 MB buffer per frame in flight
   (three), bump-allocated at 256 bytes (`mgl_ring_alloc` in
   `mgl_raster.c`, host-tested); the slot advances only when a frame takes

@@ -125,6 +125,11 @@ Cmd_ForwardToServer(void)
 		return;
 	}
 
+	if (Cmd_SendRefused(cmd))
+	{
+		return;
+	}
+
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 
 	SZ_Print(&cls.netchan.message, cmd);
@@ -146,7 +151,8 @@ CL_ForwardToServer_f(void)
 	}
 
 	/* don't forward the first argument */
-	if ((Cmd_Argc() > 1) && !CL_HoldRequest(Cmd_Args()))
+	if ((Cmd_Argc() > 1) && !Cmd_SendRefused(Cmd_Argv(1)) &&
+		!CL_HoldRequest(Cmd_Args()))
 	{
 		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 		SZ_Print(&cls.netchan.message, Cmd_Args());
@@ -370,7 +376,7 @@ CL_Rcon_f(void)
 	NET_SendPacket(NS_CLIENT, strlen(message) + 1, message, to);
 }
 
-void CL_WriteConfiguration(void);
+qboolean CL_WriteConfiguration(void);
 
 /*
  * Goes from a connected state to full screen
@@ -447,7 +453,7 @@ CL_Disconnect(void)
 	CL_WriteConfiguration();
 
 	// we disconnected, so revert to default game/mod (might have been different mod on MP server)
-	Cvar_Set("game", userGivenGame);
+	Cvar_RestoreGame();
 }
 
 void
@@ -472,6 +478,11 @@ CL_Packet_f(void)
 	if (Cmd_Argc() != 3)
 	{
 		Com_Printf("packet <destination> <contents>\n");
+		return;
+	}
+
+	if (Cmd_SendRefused(Cmd_Argv(0)))
+	{
 		return;
 	}
 

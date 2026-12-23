@@ -152,7 +152,8 @@ console text, not one for this folder.
 
 `FS_BuildGameSpecificSearchPath("")` set the write directory to the first raw
 path, which is the chosen folder here. With a chosen folder it is now the home
-directory. Without one it is as before: the `-datadir` directory.
+directory. Since [FIX491](FIX491.md) it is that without one too, where it was
+the `-datadir` directory.
 
 ## Tests
 

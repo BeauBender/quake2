@@ -3,8 +3,8 @@
 The one place in the Python under scripts/ that bounds a command. It runs the command under the
 process supervisor, scripts/lib/supervise.c (built on first use by supervise.sh beside this file,
 decision 0016): the supervisor starts it as the leader of a process group of its own, owns its reap,
-and on the deadline, a TERM, INT or HUP it is sent, or the exit of this process sends TERM and CONT to
-the group, KILL after the grace to what is left, and exits as timeout(1) does.
+and on the deadline, a TERM, INT, HUP or QUIT it is sent, or the exit of this process sends TERM (or
+that signal) and CONT to the group, KILL after the grace to what is left, and exits as timeout(1) does.
 tests/check-bounded-run.sh refuses a KILL and a subprocess call with a timeout= anywhere else in
 scripts/, and its disposition probe (pyprobe) runs this file. Standard library only; Python 3.9 (the
 macOS python3).
@@ -18,18 +18,33 @@ macOS python3).
                                     subprocess.run's shape: spawn, the output read until the supervisor
                                     exits and then for at most AFTER_KILL seconds more, and on any
                                     exception (a Ctrl-C, a SIGTERM or SIGHUP) stop()
+  result(p) -> Result               the same answer for a caller that reads a spawn() itself: it has read
+                                    p.exit_fd to its end into p.events, and waited for p
 
 Result.how is "exit" (the command exited by itself), "signal" (a signal ended it; Result.signal is
-its number), "timeout" (the supervisor stopped it when its time ran out; the output is what it
-wrote) or "untold" (the supervisor stopped it for no deadline and could not empty its group, its
-status 126: the command may still run). A stop because of the caller's own signal is no Result: the
-exception goes on once the supervisor has stopped the group. The supervisor's status is told from
-the command's by its events, as bench_bounded_ours (scripts/bench/core/common.sh) tells them: 124
-is the deadline's only with a "deadline" event, 125 is the supervisor's only with no "spawned" event
-(the command did not start: OSError, FileNotFoundError when the program is not found, as Popen
-raises it), and 126 is the supervisor's only with no "reaped" event. Any other status is the
-command's own, read from "reaped status=": the command's own 124 or 126 is an exit, and its status
-128+n the signal n (an exit of 128+n by itself is told apart from that by nothing).
+its number) or "timeout" (the supervisor stopped it when its time ran out; the output is what it
+wrote). A command that may still run is no Result: run() and result() raise Untold, a SystemExit, so
+that a caller which does not know it ends there, with the command and its process group named, and
+starts no next run beside it. A stop because of the caller's own signal is no Result either: the
+exception goes on once the supervisor has stopped the group.
+
+The supervisor's status is told from the command's by its events, with the rule of bench_bounded_ours
+and bench_bounded_lost (scripts/bench/core/common.sh); one table in tests/check-bounded-run.sh holds
+both sides to it (FIX440). A supervisor that a signal n ended has the status 128+n, as in a shell. In
+this order:
+  125 with no "spawned" event   the command did not start: OSError, FileNotFoundError when the program
+                                is not found, as Popen raises it
+  124 with a "deadline" event   "timeout"
+  no "reaped" event, and a "spawned" one or a status of 126 or 127
+                                "untold": the supervisor could not empty the group, at the deadline too,
+                                or it was KILLed or died after the start and nothing watches the command
+  any other status              the command's own: 128+n is the signal n (an exit of 128+n by itself is
+                                told apart from that by nothing), and its own 124, 125 or 126 an exit
+Popen gives 0 for a status that it could not read, as in a process that ignores SIGCHLD. So for a 0 the
+status is first told from the events: 125 with no "spawned" event, 124 with "deadline" and "reaped",
+else the one of "reaped".
+So a supervisor KILLed before its "spawned" event reads as a command that signal ended: nothing was
+started, but for the moment between the start and that event, which neither side can see.
 
 What it does not reach: a process that moved itself into another group or session (setsid); the
 supervisor names it (escaped) and never signals it. A pipe such a process holds open ends the read
@@ -39,6 +54,7 @@ import errno
 import locale
 import os
 import select
+import shlex
 import shutil
 import signal
 import subprocess
@@ -76,7 +92,7 @@ def spawn(cmd, grace=GRACE, timeout=None, **kw):
     """Popen of the supervisor on cmd (Popen keywords as Popen takes them), with --grace <grace>, and
     --timeout <timeout> when given. The command starts in a process group of its own; the supervisor
     stays in this process's. p.exit_fd reads the supervisor's events, and its end of file says the
-    supervisor has exited; stop() closes it."""
+    supervisor has exited; stop() closes it. Who reads it adds what it reads to p.events, for result()."""
     kw.pop("start_new_session", None)
     pass_fds = tuple(kw.pop("pass_fds", ()))
     a = [supervisor(), "--grace", _secs(grace), "--after-kill", _secs(AFTER_KILL)]
@@ -91,6 +107,7 @@ def spawn(cmd, grace=GRACE, timeout=None, **kw):
     finally:
         os.close(w)
     p.exit_fd = r
+    p.events, p.cmd, p.kw = bytearray(), list(cmd), kw
     return p
 
 
@@ -112,11 +129,25 @@ def _close_exit(p):
 
 
 class Result:
-    """What run() gives: returncode, stdout, stderr, how ("exit", "signal", "timeout" or "untold"), signal."""
+    """What run() gives: returncode, stdout, stderr, how ("exit", "signal", "timeout", or "untold" in an
+    Untold), signal, and pgid, the command's process group as the supervisor named it, or None."""
 
-    def __init__(self, returncode, stdout, stderr, how):
+    def __init__(self, returncode, stdout, stderr, how, pgid=None):
         self.returncode, self.stdout, self.stderr, self.how = returncode, stdout, stderr, how
         self.signal = -returncode if how == "signal" else None
+        self.pgid = pgid
+
+
+class Untold(SystemExit):
+    """The command's end is not known: it may still run, with nothing to stop it. A SystemExit, which no
+    handler of a failed run takes (except Exception, OSError, RuntimeError): uncaught, it ends the
+    program with status 1 and its message on standard error. result is the Result, its output not decoded."""
+
+    def __init__(self, result, cmd):
+        super().__init__("stopped here: a command may still run, %s: %s (its process supervisor ended with status %d)" % (
+            "process group %d" % result.pgid if result.pgid else "its process group not named",
+            shlex.join(os.fsdecode(a) for a in cmd), result.returncode))
+        self.result = result
 
 
 def _raise_exit(signum, frame):
@@ -125,10 +156,9 @@ def _raise_exit(signum, frame):
 
 def _collect(p):
     """The output of p's pipes (bytes, or None for one that is not a pipe), read until the supervisor
-    exits (p.exit_fd at its end) and then for at most AFTER_KILL seconds, until each pipe's end, and
-    the supervisor's events, a list of the words of each line."""
+    exits (p.exit_fd at its end) and then for at most AFTER_KILL seconds, until each pipe's end; the
+    supervisor's events go to p.events."""
     pipes = {f.fileno(): bytearray() for f in (p.stdout, p.stderr) if f is not None}
-    events = bytearray()
     fds = list(pipes) + [p.exit_fd]
     end = None
     while fds:
@@ -140,13 +170,12 @@ def _collect(p):
             if fd in pipes:
                 pipes[fd].extend(data)
             else:
-                events.extend(data)
+                p.events.extend(data)
             if not data:
                 fds.remove(fd)
                 if fd == p.exit_fd:
                     end = time.monotonic() + AFTER_KILL
-    out = tuple(bytes(pipes[f.fileno()]) if f is not None else None for f in (p.stdout, p.stderr))
-    return out, [line.split() for line in events.decode("ascii", "replace").splitlines()]
+    return tuple(bytes(pipes[f.fileno()]) if f is not None else None for f in (p.stdout, p.stderr))
 
 
 def _said(events, name):
@@ -154,15 +183,14 @@ def _said(events, name):
     return any(w[:1] == [name] for w in events)
 
 
-def _status(events, name):
-    """The status= of the supervisor's last <name> event, or None."""
-    st = None
+def _group(events):
+    """The pgid= of the supervisor's last "spawned" event, or None when it names none that can be a
+    command's group (bench_bounded_untold's rule: digits, no leading zero, not 1)."""
+    g = ""
     for w in events:
-        if w[:1] == [name]:
-            for x in w[1:]:
-                if x.startswith("status=") and x[7:].isdigit():
-                    st = int(x[7:])
-    return st
+        if w[:1] == ["spawned"]:
+            g = ([x[5:] for x in w[1:] if x.startswith("pgid=")] or [g])[-1]
+    return int(g) if g.isdigit() and g[0] != "0" and g != "1" else None
 
 
 def _not_started(cmd, kw):
@@ -180,20 +208,40 @@ def _not_started(cmd, kw):
     raise OSError("the process supervisor could not run %s (status 125)" % prog)
 
 
+def _lost_status(events):
+    """The supervisor's status by its events alone; 0 when they do not tell it."""
+    if not _said(events, "spawned"):
+        return 125
+    st = [int(x[7:]) for w in events if w[:1] == ["reaped"] for x in w if x[:7] == "status=" and x[7:].isdigit()]
+    if st and _said(events, "deadline"):
+        return TIMEOUT_STATUS
+    return st[-1] if st else 0
+
+
 def _outcome(rc, events, cmd, kw):
-    """(returncode, how) of the supervisor's status rc and its events (see the module's text)."""
-    if rc == 125 and not _said(events, "spawned"):
+    """(returncode, how) of the supervisor's status rc (Popen's) and its events: the module's rule."""
+    if rc == 0:  # or a status that Popen could not read
+        rc = _lost_status(events)
+    st = 128 - rc if rc < 0 else rc
+    if st == 125 and not _said(events, "spawned"):
         _not_started(cmd, kw)
-    if rc == TIMEOUT_STATUS and _said(events, "deadline"):
+    if st == TIMEOUT_STATUS and _said(events, "deadline"):
         return rc, "timeout"
-    if rc == 126 and not _said(events, "reaped"):
-        return rc, "timeout" if _said(events, "deadline") else "untold"
-    st = _status(events, "reaped")
-    if st is not None:
-        rc = st
-    if rc > 128 and rc - 128 < signal.NSIG:
-        return 128 - rc, "signal"
+    if not _said(events, "reaped") and (_said(events, "spawned") or st in (126, 127)):
+        return rc, "untold"
+    if st > 128 and st - 128 < signal.NSIG:
+        return 128 - st, "signal"
     return rc, "exit"
+
+
+def result(p, stdout=None, stderr=None):
+    """The Result of a spawn() that has ended, its events in p.events; Untold when the command may still run."""
+    events = [line.split() for line in p.events.decode("ascii", "replace").splitlines()]
+    rc, how = _outcome(p.returncode, events, p.cmd, p.kw)
+    r = Result(rc, stdout, stderr, how, _group(events))
+    if how == "untold":
+        raise Untold(r, p.cmd)
+    return r
 
 
 def run(cmd, timeout=None, grace=GRACE, **kw):
@@ -202,7 +250,7 @@ def run(cmd, timeout=None, grace=GRACE, **kw):
     KeyboardInterrupt and a SystemExit included, the supervisor is stopped (stop) and the exception
     goes on. While it runs, a SIGTERM or SIGHUP whose handler is the default raises
     SystemExit(128 + the signal), so the caller's own signal stops the group too; a handler the caller
-    set is left as it is."""
+    set is left as it is. A command that may still run raises Untold."""
     if kw.pop("capture_output", False):
         kw["stdout"] = kw["stderr"] = subprocess.PIPE
     text, newlines = kw.pop("text", None), kw.pop("universal_newlines", None)
@@ -218,7 +266,7 @@ def run(cmd, timeout=None, grace=GRACE, **kw):
     p = None
     try:
         p = spawn(cmd, grace, timeout, **kw)
-        out, events = _collect(p)
+        out = _collect(p)
         p.wait()
         _close_exit(p)
     except BaseException:
@@ -231,9 +279,9 @@ def run(cmd, timeout=None, grace=GRACE, **kw):
                 f.close()
         for s, h in old.items():
             signal.signal(s, h)
+    r = result(p, *out)  # before the decoding, whose failure must not hide an untold command
     if text:
         enc = encoding or locale.getpreferredencoding(False)
-        out = tuple(None if o is None else o.decode(enc, errors or "strict").replace("\r\n", "\n").replace("\r", "\n")
-                    for o in out)
-    rc, how = _outcome(p.returncode, events, cmd, kw)
-    return Result(rc, out[0], out[1], how)
+        r.stdout, r.stderr = (None if o is None else o.decode(enc, errors or "strict").replace("\r\n", "\n").replace("\r", "\n")
+                              for o in out)
+    return r
