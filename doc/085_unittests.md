@@ -249,8 +249,8 @@ engine does, so `make test` builds that first.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter; the `cmd_write_` tests of `tests/unit/test_cmd_playeronly.c` run its `ServerCommand` (FIX500).
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
 Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
-the software renderer's `src/client/refresh/soft/*.c` (its tables and its scaled
-character), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
+the software renderer's `src/client/refresh/soft/*.c` (its tables, its depth
+buffer and its scaled character), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
 (`maxentities` and `maxclients`), and `tests/unit/test_snd_driver.c` the sound backend
 `src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls.
 `test_soft_buffer.c` and `test_snd_driver.c` read SDL's headers (on macOS the
