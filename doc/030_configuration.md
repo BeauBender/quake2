@@ -86,7 +86,9 @@ effect is on, so denoising is not tried and AI upscaling only once the
 search has turned every effect off; the report then says "set by the
 denoiser". A setting that would draw nothing is not tried either, and your
 own value of it stays: the sun on a map with too little sky, and the gun
-shadow once the search has turned every ray-traced effect off.
+shadow once the search has turned every ray-traced effect off. The rays
+and the size of the ambient occlusion, and the hits of the water
+reflections, are yours again once the search has turned that effect off.
 
 
 ### Graphics presets

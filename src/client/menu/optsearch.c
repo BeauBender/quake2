@@ -313,6 +313,19 @@ Step(optsearch_t *s, int p, int cv, float v)
 	s->nsteps[p]++;
 }
 
+/* the cvar that step k of ladder p turns */
+static int
+StepCvar(const optsearch_t *s, int p, int k)
+{
+	int cv = 0;
+
+	while (cv < OPT_NCV - 1 && s->steps[p][k][cv] == s->steps[p][k - 1][cv])
+	{
+		cv++;
+	}
+	return cv;
+}
+
 /*
  * FIX474: whether the renderer reads r_rt_gunshadow: while Ray traced traces the models it keeps the weapon out of the
  * traced scene, whatever the cvar is. The rule is the renderer's own (common/rm_gun_reader.h).
@@ -365,10 +378,32 @@ EffectOn(const optsearch_t *s, int at)
 }
 
 /*
- * FIX490: what the renderer runs of cvar cv at v, effect being whether a ray-traced effect is on beside it; OPT_UNREAD
- * for nothing. It is the one answer to whether two candidates draw the same picture. The sun is no effect on a map
- * with too little sky (RM_RTSun_SkyOk), the weapon is in no scene while no effect traces one (RM_RT_Frame), and a
- * scaler that the device lacks, or the denoised one with no effect on, runs as the next below it (rm_fx_run).
+ * FIX490: whether the effect that reads cvar cv is on with rt at position at: the AO for its rays and its size, the
+ * water for its hits, and for every other cvar any effect at all (any, EffectOn's answer there). A search that sets a
+ * cost setting has rt's ladder, whose top turns on each effect that the presentation does not decide
+ */
+static int
+ReaderOn(const optsearch_t *s, int cv, int at, int any)
+{
+	const int sw = (cv == OPT_CV_WATER_HITS) ? OPT_CV_WATER : (cv == OPT_CV_AO_RAYS || cv == OPT_CV_AO_SCALE) ?
+		OPT_CV_AO : -1;
+	float v;
+
+	if (sw < 0)
+	{
+		return any;
+	}
+	v = s->steps[OPT_RT][at][sw];
+	Decided(&s->in, sw, &v);
+	return v != 0;
+}
+
+/*
+ * FIX490: what the renderer runs of cvar cv at v, effect being whether an effect that reads it is on (ReaderOn);
+ * OPT_UNREAD for nothing. It is the one answer to whether two candidates draw the same picture. The sun is no effect on
+ * a map with too little sky (RM_RTSun_SkyOk), the weapon is in no scene while no effect traces one (RM_RT_Frame), the
+ * AO and the water read their cost settings while they trace (RM_RTAO_View, RM_RTW_View), and a scaler that the device
+ * lacks, or the denoised one with no effect on, runs as the next below it (rm_fx_run).
  */
 static float
 Runs(const optinput_t *in, int cv, float v, int effect)
@@ -380,6 +415,9 @@ Runs(const optinput_t *in, int cv, float v, int effect)
 		case OPT_CV_SUN:
 			return in->sun_sky ? v : OPT_UNREAD;
 		case OPT_CV_GUNSHADOW:
+		case OPT_CV_AO_RAYS:
+		case OPT_CV_AO_SCALE:
+		case OPT_CV_WATER_HITS:
 			return effect ? v : OPT_UNREAD;
 		case OPT_CV_METALFX:
 			fx = rm_fx_read(v);
@@ -477,7 +515,7 @@ BuildRT(optsearch_t *s)
 	for (int cv = OPT_CV_AO_RAYS; cv <= OPT_CV_WATER_HITS; cv++)
 	{
 		/* a cost setting of an effect that the presentation turns off turns nothing */
-		if (fixed[(cv == OPT_CV_WATER_HITS) ? OPT_CV_WATER : OPT_CV_AO] != 0 && !Decided(&s->in, cv, NULL))
+		if (ReaderOn(s, cv, 0, 1) && !Decided(&s->in, cv, NULL))
 		{
 			s->steps[OPT_RT][0][cv] = (cv == OPT_CV_AO_RAYS) ? 2 : 1;
 			s->stepset[OPT_RT][cv] = 1;
@@ -772,7 +810,8 @@ Build(const optsearch_t *s, const int pos[OPT_NPRI], optcand_t *c, int *forced)
 		}
 		for (int cv = 0; cv < OPT_NCV; cv++)
 		{
-			const float v = s->stepset[p][cv] ? Runs(&s->in, cv, s->steps[p][pos[p]][cv], effect) : OPT_UNREAD;
+			const float v = s->stepset[p][cv] ? Runs(&s->in, cv, s->steps[p][pos[p]][cv],
+				ReaderOn(s, cv, pos[OPT_RT], effect)) : OPT_UNREAD;
 
 			/* FIX490: what the renderer runs nothing of stays the player's */
 			if (v != OPT_UNREAD)
@@ -1180,12 +1219,9 @@ End(optsearch_t *s, const optreplay_t *r)
 		for (int k = 1; k <= c->pos[p] && k < s->nsteps[p]; k++)
 		{
 			char held[64] = "";
-			int before[OPT_NPRI];
 
-			/* FIX490: a step that changed nothing is not one that was given up */
-			memcpy(before, c->pos, sizeof(before));
-			before[p] = k - 1;
-			if (Unseen(s, p, before, k))
+			/* FIX490: nothing was given up in a setting that the result leaves the player's */
+			if (!c->set[StepCvar(s, p, k)])
 			{
 				continue;
 			}

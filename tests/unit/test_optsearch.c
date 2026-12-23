@@ -436,7 +436,7 @@ TEST(optsearch_presentation_rows_untried)
 /*
  * FIX449: what the search tries and says under Stock, Enhanced and Retro, and under Ray traced on a device that traces
  * no rays, where the renderer draws Stock: the pin's text is what the search gave before it read the renderer's table,
- * but for r_rt_gunshadow, which a candidate with every effect off no longer sets (FIX490)
+ * but for r_rt_gunshadow and the cost settings, which a candidate with every effect off no longer sets (FIX490)
  */
 TEST(optsearch_other_presentations_unchanged)
 {
@@ -797,9 +797,68 @@ TEST(optsearch_result_with_nothing_to_denoise)
 	in.rank[1] = OPT_RT;
 	T_EQ_INT(Play(&s, &in, stats, 5, c, 16), 5);
 	T_CHECK(Has(&s, "result: trial 2, 12.0 ms meets 16.7 ms: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, "
-		"r_rt_ao_rays 1, r_rt_ao_scale 0.33, r_rt_water_hits 0, r_metalfx 2"));
+		"r_metalfx 2"));
 	T_CHECK(Has(&s, "denoise: nothing to denoise, as rt turned the last ray-traced effect off"));
 	T_CHECK(!Has(&s, "denoise gave up"));
+}
+
+/* FIX490: a candidate that turns the AO or the water off leaves its cost settings the player's, since nothing reads them,
+   and the report names none that the result leaves so */
+TEST(optsearch_no_cost_setting_of_an_effect_that_is_off)
+{
+	static optsearch_t s;
+	optinput_t in;
+	optcand_t c[16];
+	const float miss[] = { 30.0f, 28.0f };
+	const float stats[] = { 30.0f, 12.0f, 18.0f, 18.0f, 13.0f };
+	const float ao_off[] = { 30.0f, 12.0f, 18.0f, 13.0f, 13.0f };
+
+	/* nothing meets: the top, then every effect off */
+	DefaultInput(&in);
+	in.nrank = 1;
+	T_EQ_INT(Play(&s, &in, miss, 2, c, 16), 2);
+	for (int cv = OPT_CV_AO_RAYS; cv <= OPT_CV_WATER_HITS; cv++)
+	{
+		T_EQ_INT(c[0].set[cv], 1);
+		T_EQ_INT(c[1].set[cv], 0);
+	}
+	T_CHECK(Has(&s, "(trial 2: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0)"));
+
+	/* the AO off and the water still on (position 5): the water's hits are the result's, the AO's settings are not */
+	T_EQ_INT(Play(&s, &in, ao_off, 5, c, 16), 5);
+	T_EQ_INT(c[2].pos[OPT_RT], 4);
+	T_EQ_INT(c[2].set[OPT_CV_AO_RAYS], 1);
+	T_EQ_FLT(c[2].val[OPT_CV_AO_SCALE], 0.33f);
+	T_EQ_INT(c[4].pos[OPT_RT], 5);
+	T_EQ_FLT(c[4].val[OPT_CV_AO], 0.0f);
+	T_EQ_INT(c[4].set[OPT_CV_AO_RAYS], 0);
+	T_EQ_INT(c[4].set[OPT_CV_AO_SCALE], 0);
+	T_EQ_INT(c[4].set[OPT_CV_WATER_HITS], 1);
+	T_CHECK(Has(&s, "result: trial 5, 13.0 ms meets 16.7 ms: r_rt_ao 0, r_rt_water_hits 0"));
+	T_CHECK(Has(&s, "r_rt_water_hits 0: rt gave up step 1 of 9"));
+	T_CHECK(Has(&s, "r_rt_ao 0: rt gave up step 5 of 9"));
+	T_CHECK(!Has(&s, "rt gave up step 2 of 9"));
+	T_CHECK(!Has(&s, "rt gave up step 3 of 9"));
+	T_CHECK(!Has(&s, "rt gave up step 4 of 9"));
+
+	/* the water off too: none is left */
+	T_EQ_INT(Play(&s, &in, stats, 5, c, 16), 5);
+	T_EQ_INT(c[4].set[OPT_CV_WATER_HITS], 0);
+	T_CHECK(!Has(&s, "rt gave up step 1 of 9"));
+
+	/* Ray traced turns the AO off and the water on: rt's one step is the water's, and it stays */
+	in.presentation = OPT_PRES_RTPRIMARY;
+	Play(&s, &in, miss, 2, c, 16);
+	T_EQ_INT(c[1].set[OPT_CV_AO_RAYS], 0);
+	T_EQ_INT(c[1].set[OPT_CV_WATER_HITS], 1);
+	T_EQ_FLT(c[1].val[OPT_CV_WATER_HITS], 0.0f);
+
+	/* Enhanced has both on throughout */
+	in.presentation = OPT_PRES_ENHANCED;
+	Play(&s, &in, miss, 2, c, 16);
+	T_EQ_FLT(c[1].val[OPT_CV_AO_RAYS], 1.0f);
+	T_EQ_FLT(c[1].val[OPT_CV_AO_SCALE], 0.33f);
+	T_EQ_FLT(c[1].val[OPT_CV_WATER_HITS], 0.0f);
 }
 
 /* FIX490: on a map with too little sky the sun draws nothing: no candidate sets it, and its step takes no round */

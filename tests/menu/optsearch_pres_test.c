@@ -10,17 +10,18 @@
  * and with an r_metalfx that the device may lack; and over every order of
  * the ranked settings (EveryRank):
  *  - no two candidates of one search render the same;
- *  - every value a candidate sets is the value the renderer runs;
+ *  - every value a candidate sets is the value the renderer runs, and
+ *    none is one that nothing reads there;
  *  - a ranked priority with no step has the device's reason or "set by
  *    the presentation" (or the denoiser), and has it where all its steps
  *    render the same; denoise says that it has nothing to denoise exactly
  *    where no effect is on in the whole run;
- *  - from the result line on, no line names a scaler's value where the
- *    presentation or the denoiser decides the scaler, and the player's
- *    r_metalfx is left as it is; nor does one name a step that changed
- *    nothing in the result: the weapon's shadow or denoise with no effect
- *    on, or the sun on a map without sky; and one says that rt turned the
- *    last effect off only where rt did;
+ *  - from the result line on, no line names a setting that the result
+ *    leaves the player's: the scaler where the presentation or the
+ *    denoiser decides it, the weapon's shadow with no effect on, the sun
+ *    on a map without sky, a cost setting of an effect that is off (the
+ *    "limit" line names what the presentation decides); and one says
+ *    that rt turned the last effect off only where rt did;
  *  - "no scaler" is no step in a view that stays smaller, whether by the
  *    player's r_metalfx_scale or by the presentation's row: such a view
  *    would then be drawn at full size; and no smaller view is tried where
@@ -53,6 +54,7 @@
 #define OUT_H 2160        /* an output above the default internal size, as the menu assumes */
 #define MAXTRIALS 40
 #define PLAYERS (-7.0f)   /* the player's value of a cvar the search does not set: one, whatever it is */
+#define UNREAD (-9.0f)    /* a cvar that nothing reads in the picture, whatever it is */
 #define BY_PRES "set by the presentation"
 #define BY_ANY "set by the "      /* the presentation or the denoiser */
 
@@ -116,22 +118,22 @@ Render(const optinput_t *in, const optcand_t *c)
 		/* the four effects' wanted functions, which rm_rtfx_wanted asks; the sun's also asks the map for its sky */
 		p.effect |= (cv <= OPT_CV_WATER) && rm_rt_wanted(p.v[cv], in->rt_available) && (cv != OPT_CV_SUN || in->sun_sky);
 	}
-	/* an effect that is off reads none of its cost settings */
+	/* RM_RTAO_View and RM_RTW_View: an effect that is off reads none of its cost settings */
 	if (p.v[OPT_CV_AO] == 0)
 	{
-		p.v[OPT_CV_AO_RAYS] = p.v[OPT_CV_AO_SCALE] = 0;
+		p.v[OPT_CV_AO_RAYS] = p.v[OPT_CV_AO_SCALE] = UNREAD;
 	}
 	if (p.v[OPT_CV_WATER] == 0)
 	{
-		p.v[OPT_CV_WATER_HITS] = 0;
+		p.v[OPT_CV_WATER_HITS] = UNREAD;
 	}
 	/* RM_RTSun_Frame: no sun on a map without sky */
 	if (!in->sun_sky)
 	{
-		p.v[OPT_CV_SUN] = 0;
+		p.v[OPT_CV_SUN] = UNREAD;
 	}
 	/* RM_RT_Frame: the weapon is in the scene the effects trace; with none there is no scene */
-	p.v[OPT_CV_GUNSHADOW] = (float)(p.effect && rm_rtm_gunshadow(p.v[OPT_CV_GUNSHADOW] != 0, models));
+	p.v[OPT_CV_GUNSHADOW] = p.effect ? (float)rm_rtm_gunshadow(p.v[OPT_CV_GUNSHADOW] != 0, models) : UNREAD;
 
 	/* RM_PresBelow, RM_Effect and RM_FX_Read */
 	scale = rm_fx_scale(rm_pres_value(mode, "r_metalfx_scale", scale), RM_FX_ROWS_APPLE9, OUT_H, RM_FX_RATIO_MAX);
@@ -292,17 +294,9 @@ OneSearch(const optinput_t *in, int shape)
 		}
 		for (int cv = 0; cv < OPT_NCV; cv++)
 		{
-			const int sw = (cv == OPT_CV_WATER_HITS) ? OPT_CV_WATER : (cv == OPT_CV_AO_RAYS || cv == OPT_CV_AO_SCALE) ?
-				OPT_CV_AO : -1;
-
-			/* the candidate itself turned the setting's effect off: it had run before */
-			if (sw >= 0 && c[i].set[sw] && c[i].val[sw] == 0)
-			{
-				continue;
-			}
-			CHECK(!c[i].set[cv] || (p[i].v[cv] == c[i].val[cv] && (cv != OPT_CV_GUNSHADOW || p[i].effect)),
-				"trial %d sets %s %g, which runs as %g", i + 1, OptSearch_CvarName(cv), (double)c[i].val[cv],
-				(double)p[i].v[cv]);
+			CHECK(!c[i].set[cv] || p[i].v[cv] == c[i].val[cv], "trial %d sets %s %g, which runs as %g%s", i + 1,
+				OptSearch_CvarName(cv), (double)c[i].val[cv], (double)p[i].v[cv],
+				(p[i].v[cv] == UNREAD) ? " (nothing reads it)" : "");
 		}
 	}
 
@@ -410,11 +404,24 @@ OneSearch(const optinput_t *in, int shape)
 
 			after |= !strncmp(line, "result:", 7) || !strncmp(line, "closest:", 8);
 			CHECK(!after || !decided || !strstr(line, "r_metalfx "), "the presentation decides the scaler, and: %s", line);
-			/* the "limit" line names what the presentation decides, drawn or not */
-			CHECK(!after || !strncmp(line, "limit:", 6) || ((in->sun_sky || !strstr(line, "r_rt_sun ")) &&
-				(lit || (!strstr(line, "r_rt_gunshadow ") && !strstr(line, "denoise gave up")))),
-				"the result changed nothing by it, and: %s", line);
-			if (after && strstr(line, "as rt turned the last"))
+			/* the "limit" line names what else the presentation decides */
+			if (!after || !strncmp(line, "limit:", 6))
+			{
+				continue;
+			}
+			CHECK(lit || !strstr(line, "denoise gave up"), "the result denoises nothing, and: %s", line);
+			for (const char *at = line; (at = strstr(at, "r_")) != NULL; at++)
+			{
+				int cv = 0;
+
+				while (cv < OPT_NCV && (strncmp(at, OptSearch_CvarName(cv), strlen(OptSearch_CvarName(cv))) ||
+					at[strlen(OptSearch_CvarName(cv))] != ' '))
+				{
+					cv++;
+				}
+				CHECK(cv == OPT_NCV || r->set[cv], "the result has no %s, and: %s", OptSearch_CvarName(cv), line);
+			}
+			if (strstr(line, "as rt turned the last"))
 			{
 				CHECK(rt && effect && !lit, "rt turned no effect off, and: %s", line);
 			}

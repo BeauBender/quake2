@@ -248,8 +248,10 @@ they may be stock, with nothing to give up; they stay as A, unchanged.
   can place it. A step that turns off what is not drawn takes no round
   (FIX490): the gun shadow's under Stock, where the last effect is off by
   then and nothing is traced, and the sun's on a map with too little sky
-  (`r_rt_sun_sky` 0). No candidate sets what is not drawn: the player's
-  value stays.
+  (`r_rt_sun_sky` 0). No candidate sets what is not drawn or not read: the
+  player's value stays. So a candidate with `r_rt_ao` at `0` names neither
+  `r_rt_ao_rays` nor `r_rt_ao_scale`, and one with `r_rt_water` at `0`
+  does not name `r_rt_water_hits`.
 - **`hdr`**: `r_hdr` `1`, then `0`.
 - **`resolution`**: `r_metalfx_scale` `1`, `0.75`, `0.5`, `0.34`. The
   renderer keeps any value between the scaler's largest ratio and `1`
@@ -385,7 +387,7 @@ measurements.
 | 3 | `upscale` to its cheapest; `resolution` is at `1`, so `0` is allowed | `r_metalfx 0` | 24.0 | miss, stays |
 | 4 | `hdr` to its cheapest | `r_hdr 0` | 22.0 | miss, stays |
 | 5 | `resolution` to its cheapest; `upscale` stands at `0`, so the coupling forces `1` | `r_metalfx_scale 0.34`, `r_metalfx 1` | 18.0 | miss, stays |
-| 6 | `rt` to its cheapest (position 9) | the four effects `0`, cost cvars at their cheapest; `r_rt_gunshadow` is not set, since nothing is traced | 12.0 | meets |
+| 6 | `rt` to its cheapest (position 9) | the four effects `0`; the cost cvars and `r_rt_gunshadow` are not set, since nothing is traced | 12.0 | meets |
 | 7 | bisect `rt`, position 4 | `r_rt_ao_scale 0.33` and the cheaper cost steps | 15.0 | meets |
 | 8 | bisect `rt`, position 2 | `r_rt_ao_rays 1` | 17.0 | miss |
 | 9 | bisect `rt`, position 3 | `r_rt_ao_scale 0.5` | 16.0 | meets |
