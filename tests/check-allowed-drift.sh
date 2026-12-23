@@ -164,8 +164,8 @@ while IFS= read -r p; do
 	done
 done < "${T:?}/tracked" >> "${T:?}/matched"
 # search PATHS CHECKS: "path<TAB>check" for each check that names a path. A hit
-# counts when nothing, "./", "$var/", "${var}/", "$(cmd)/" or, for
-# "${var:-path}", ":-" stands before it.
+# counts when nothing, "$var/", "${var}/", "$(cmd)/", "%s/" or, for
+# "${var:-path}", ":-" stands before it, with any "./", "../", "//" and "x/../".
 search() { # file of paths, file of checks
 	/usr/bin/python3 -I -c '
 import sys
@@ -176,11 +176,20 @@ def use(l, i):
         j -= 1
     run = l[j:i]
     before = l[j - 1] if j > 0 else ""
-    if run == "" or run == "./" or run == "-" and before == ":":
-        return True
-    if before == "$" and run.endswith("/") and "/" not in run[:-1]:
-        return True
-    return before in ("}", ")", "\"", "\x27") and run == "/"
+    if run.startswith("-") and before == ":":
+        run, before = run[1:], ""
+    if run and not run.endswith("/"):
+        return False
+    # "", "." and ".." go; ".." takes a plain name before it along, never the variable or the %s
+    var, names = before in ("$", "%"), []
+    for n in run.split("/"):
+        if n == ".." and len(names) > var:
+            names.pop()
+        elif n not in ("", ".", ".."):
+            names.append(n)
+    if var:
+        return len(names) == 1 and (before == "$" or names == ["s"])
+    return not names and (not run.startswith("/") or before in ("}", ")", "\"", "\x27"))
 paths = open(sys.argv[1]).read().split("\n")[:-1]
 tops = {p.partition("/")[0] + p.partition("/")[1] for p in paths}
 for c in open(sys.argv[2]).read().split("\n")[:-1]:
@@ -302,18 +311,19 @@ done
 # the search itself, on scratch checks that name README.md in each spelling a
 # check uses for a path from the top of the repository, and one that names
 # docs/README.md, which is no use of README.md
-mkdir "${T:?}/plant" && printf 'README.md\n' > "${T:?}/plant/paths" || fail "scratch checks"
+mkdir "${T:?}/plant" || fail "scratch checks"
 printf '%s\n' Makefile scripts/deleted-by-this-commit.sh > "${T:?}/plant/listed"
 [ "$(searched_files "${T:?}/plant/listed")" = Makefile ] ||
 	fail "a listed file that is not in the work tree is searched"
 echo "ok: a listed file that is not in the work tree is left out"
-plant() { # check name, line of its text, expected: named or not
+plant() { # check name, line of its text, expected: named or not [, the path: README.md]
+	printf '%s\n' "${4:-README.md}" > "${T:?}/plant/paths"
 	printf '%s\n' "$2" > "${T:?}/plant/$1"
 	printf '%s\n' "${T:?}/plant/$1" > "${T:?}/plant/list"
 	local got
 	got=$(search "${T:?}/plant/paths" "${T:?}/plant/list")
 	case "$3 $got" in
-	"named README.md	"*) echo "ok: the search names $1" ;;
+	"named ${4:-README.md}	"*) echo "ok: the search names $1" ;;
 	"not ") echo "ok: the search leaves $1 alone" ;;
 	*) fail "the search of $1 ($2) gave '$got', expected $3" ;;
 	esac
@@ -324,6 +334,15 @@ plant check-brace.sh 'cat "${root}/README.md"' named
 plant check-subst.sh 'cat "$(git rev-parse --show-toplevel)/README.md"' named
 plant check-dot.sh 'cat ./README.md' named
 plant check-default.sh 'f=${1:-README.md}' named
+plant check-up.sh 'cat "$here/../README.md"' named
+plant check-up-subst.sh 'cat "$(dirname "$0")/../README.md"' named
+plant check-up-bare.sh 'cat ../README.md' named
+plant check-up-down.sh 'cat "$root/tests/../README.md"' named
+plant check-slashes.sh 'cat "$root//docs/runbook/INDEX.md"' named docs/runbook/INDEX.md
+plant check-dot-in.sh 'cat "$root/./docs/README.md"' named docs/README.md
+plant check-format.c 'snprintf(b, n, "%s/doc/085_unittests.md", root);' named doc/085_unittests.md
+plant check-other.sh 'cat "$root/tests/README.md" src/../tests/README.md' not
+plant check-up-docs.sh 'cat "$here/../docs/README.md"' not
 plant check-docs.sh 'cat docs/README.md' not
 plant check-var-docs.sh 'cat "$here/docs/README.md"' not
 
@@ -351,7 +370,7 @@ n=0
 while IFS= read -r l; do
 	n=$((n + 1))
 	printf '%s\n' "${l#? }" > "${T:?}/lp/$n.sh"
-	case $l in *'os.'* | *'open('* | *'["'*) mv "${T:?}/lp/$n.sh" "${T:?}/lp/$n.py"; f=$T/lp/$n.py ;; *) f=$T/lp/$n.sh ;; esac
+	case $l in *python3*) f=$T/lp/$n.sh ;; *'os.'* | *'open('* | *'["'*) mv "${T:?}/lp/$n.sh" "${T:?}/lp/$n.py"; f=$T/lp/$n.py ;; *) f=$T/lp/$n.sh ;; esac
 	printf '%s\n' "$f" >> "${T:?}/lp/list"
 	printf '%s|%s\n' "$f" "$l" >> "${T:?}/lp/lines"
 done << 'END'
@@ -393,6 +412,19 @@ done << 'END'
 + g ls-files | xargs cat
 + git grep -n foo
 + git diff "$base" HEAD
++ git grep -n foo -- ':!third_party'
++ git ls-files -z -- ':^src' | xargs -0 grep foo
++ git ls-files -- ':(exclude)src' ':(top,exclude)tests'
++ git grep -n foo -- :/
++ find . -type f -not -name '*.c' -exec grep foo {} +
++ find . -name '*.c' -o -type f
++ /usr/bin/grep -rn foo .
++ /usr/bin/find "$root" -type f
++ /bin/ls -R "$root"
++ /usr/bin/python3 -I -c 'import subprocess; print(subprocess.check_output(["git", "ls-files"]))'
++ /usr/bin/python3 -I -c 'import pathlib; print([p for p in pathlib.Path(".").iterdir()])'
++ for f in os.listdir(): pass
++ for f in os.scandir(): pass
 - grep -rn foo src "$top/tests"
 - grep -n foo "$f"
 - find "$top/src" -type f
@@ -402,6 +434,9 @@ done << 'END'
 - cat "$top"/src/*.c
 - for f in tests/check-*.sh; do sh "$f"; done
 - git -C "$d" diff --name-only -- src Makefile
+- git grep -n foo -- src ':!src/game'
+- find . \( -name '*.c' -o -name '*.h' \) -type f
+- /usr/bin/grep -rn foo src
 - x=$docs; y=${doc}
 - doc = open(p).read()
 - /* the docs say so */

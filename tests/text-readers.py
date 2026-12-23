@@ -20,10 +20,10 @@ NAME = r"[A-Za-z0-9_./*?\[\]!-]"
 FOLDER = re.compile(r"(?<![A-Za-z0-9_$.])(?<!\$\{)(?<![^:]-)(?<!^-)docs?(?:/" + NAME + r"*|(?![A-Za-z0-9_.=(-]))")
 GLOB = re.compile(r"(?<![A-Za-z0-9_/.])" + NAME + r"*\*" + NAME + r"*\.md\b")
 # a command of the shell; a function that runs git is known by git's own words
-CMD = re.compile(r"(?<![\w./$-])(?:git|[ef]?grep|rg|find|cp|tar|rsync|ditto|pax|cpio|zip|ls|for|cat|sed|awk|xargs)(?=\s)")
+CMD = re.compile(r"(?<![\w./$-])(?:(?:/usr)?/bin/)?(?:git|[ef]?grep|rg|find|cp|tar|rsync|ditto|pax|cpio|zip|ls|for|cat|sed|awk|xargs)(?=\s)")
 WRAP = re.compile(r"(?<![\w./$-])(?!git\b)[A-Za-z_]\w*(?=\s+(?:ls-files|ls-tree|read-tree|checkout-index|archive)\b)")
 CALL = re.compile(r"\b(?:os\.(?:walk|listdir|scandir)|copytree|i?r?glob|iterdir|f?opendir|scandir|nftw|fts_open|Dir\.(?:glob|children|entries))"
-                  r"\(([^)]+)\)")
+                  r"\(([^)]+)\)|(?:\bos\.(?:listdir|scandir)|\.iterdir)\(\)")
 GIT = "grep ls-files archive ls-tree clone worktree checkout-index read-tree diff log show cat-file".split()
 
 
@@ -106,9 +106,12 @@ def reads(cmd, ws):
             if w[0] in "!(\\" or w[0] == "-" and w not in ("-L", "-P", "-H", "-x", "-X", "-E", "-s"):
                 break
             t += [k] if w[0] != "-" else []
-        pats = [re.sub(r"[\"']", "", y) for x, y in zip(a, a[1:]) if x in ("-name", "-iname")]
-        named = pats and "!" not in a and "-prune" not in a and not any(
-            "$" in p or fnmatch.filter(names, p) for p in pats)
+        # each side of an "-o" has a -name, and no such name is a text's
+        a = [re.sub(r"[\"'\\]", "", w) for w in a]
+        named = not {"!", "-not", "-prune"} & set(a)
+        for side in re.split(r" -or? ", " ".join(a)):
+            pats = re.findall(r"-i?name (\S+)", side)
+            named = named and pats and not any("$" in p or fnmatch.filter(names, p) for p in pats)
         return not named and (not t or any(wide(k) for k in t))
     if cmd in ("cp", "ls"):
         ops = ops[:-1] if cmd == "cp" else ops
@@ -132,6 +135,8 @@ def reads(cmd, ws):
         spec = [k for _, k in ws[a.index("--") + 1:]]
     else:
         spec = [k.split(":", 1)[1] for _, k in ws if ":" in k] if a[0] in ("show", "cat-file") else []
+    # ":(top)x" is x, and what is left out (":!x") is no place that is searched
+    spec = [re.sub(r"^:(?:\([^)]*\)|/)", "", k) for k in spec if not re.match(r":(?:[!^]|\([^)]*exclude)", k)]
     return not spec or any(wide(k) for k in spec)
 
 
@@ -150,18 +155,18 @@ def hits():
                     continue
                 yield f, h
             for m in CALL.finditer(l):
-                if not re.search(r"[\"'][^\"']*[A-Za-z]", m.group(1)):
+                if not re.search(r"[\"'][^\"']*[A-Za-z]", m.group(1) or ""):
                     yield f, m.group(0)
             if c:
                 continue
-            m = py and re.search(r"\[[\"'](\w+)[\"'],(.*)", l)
-            if m:
-                # ["git", "ls-files"] as the command it runs
-                l = m.group(1) + " " + re.sub(r"[\"',\[\]()]+", " ", m.group(2))
-            for m in list(CMD.finditer(l)) + list(WRAP.finditer(l) if re.search("ls-|read-|index|arch", l) else ()):
-                ws = words(l, m.end())
-                if reads(m.group(0), ws):
-                    yield f, " ".join([m.group(0)] + [w for w, _ in ws])
+            # ["git", "ls-files"] as the command it runs, also in the Python of a shell script
+            m = re.search(r"\[[\"']([\w/]+)[\"'],(.*)", l) if "[" in l else None
+            p = m.group(1) + " " + re.sub(r"[\"',\[\]()]+", " ", m.group(2)) if m else ""
+            for l in (p,) if py and p else (l, p):
+                for m in list(CMD.finditer(l)) + list(WRAP.finditer(l) if re.search("ls-|read-|index|arch", l) else ()):
+                    ws = words(l, m.end())
+                    if reads(m.group(0).split("/")[-1], ws):
+                        yield f, " ".join([m.group(0)] + [w for w, _ in ws])
 
 
 tracked = set(open(sys.argv[1]).read().split("\n"))
