@@ -915,6 +915,22 @@ middle_error_child(void *arg)
 	IS_WRITTEN("an error, later", path, "bind g \"t_ck_bound 7\"\n");
 }
 
+/* Text that starts itself again takes the rest of the file along when it is
+   stopped (FIX507), so the file was not loaded whole, now or later. */
+static void
+middle_runaway_child(void *arg)
+{
+	const char *path = middle_setup("alias t_ck_loop \"t_ck_loop;t_ck_loop\"\nt_ck_loop");
+
+	ck_player("game t_ck_b");
+	T_CONSOLE_HAS("Stopped at \"t_ck_loop\"");
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	ck_run();
+	ck_write();
+	IS_KEPT("a runaway alias", path);
+	T_EQ_INT(ck_said(), 1);
+}
+
 /* A file that the file runs, in the middle and as its last line. */
 static void
 middle_exec_child(void *arg)
@@ -988,6 +1004,7 @@ TEST(config_kept_until_its_last_line_has_run)
 	ck_child(middle_error_child, NULL, "error");
 	ck_child(middle_exec_child, NULL, "exec");
 	ck_child(middle_wait_child, NULL, "wait");
+	ck_child(middle_runaway_child, NULL, "runaway");
 }
 
 static int server_lines;
