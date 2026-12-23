@@ -702,7 +702,10 @@ IN_GamepadLabels_Changed(void)
 
 /*
  * Sets which gamepad button works as "confirm", and which
- * works as "cancel", in menus.
+ * works as "cancel", in menus. The touch pad's are drawn as "OK" and
+ * "Back" (Touch_Drawables) and are that whatever joy_confirm says
+ * (FIX513): it is the one controller that is open while it is in use,
+ * so no other one's button comes then.
  */
 static void
 IN_GamepadConfirm_Changed(void)
@@ -711,9 +714,9 @@ IN_GamepadConfirm_Changed(void)
 	joy_confirm->modified = false;
 	japanese_confirm = false;
 
-	if ( (requested < 0 && controller &&
+	if ( !touch_in_use && ((requested < 0 && controller &&
 		SDL_GetGamepadButtonLabel(controller, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B)
-		|| requested == 1 )
+		|| requested == 1) )
 	{
 		japanese_confirm = true;
 	}

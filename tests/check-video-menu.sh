@@ -148,9 +148,10 @@ layouts=$(sed -n 's/.*[.>]layout = \([A-Za-z_0-9]*\);.*/\1/p' src/client/menu/*.
 		/^}/ { on = 0 }
 		{ type = $0 }' src/client/cl_screen.c
 } > "${tmp:?}/menukey_scale.c"
-# FIX467: visionOS's way of a pinch into the menus, sdl3.c's IN_MenuPointer alone, with its platform guard taken for
-# true; the test includes it and stands in for what it asks of SDL
-awk '/^IN_MenuPointer\(/ { print type; on = 1 }
+# FIX467: visionOS's way of a pinch into the menus, sdl3.c's IN_MenuPointer, with its platform guard taken for true; and
+# FIX513: which of a controller's two buttons is Enter, IN_GamepadConfirm_Changed. The test includes them and stands in
+# for what they ask of SDL
+awk '/^IN_(MenuPointer|GamepadConfirm_Changed)\(/ { print type; on = 1 }
 	on { print }
 	/^}/ { on = 0 }
 	{ type = $0 }' src/client/input/sdl3.c |
