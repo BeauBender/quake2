@@ -1945,6 +1945,7 @@ TEST(cmd_secret_config_files_stay_held)
  *   R      what waits runs, a frame for each wait
  *   D, I   a level change puts aside what waits, and brings it back
  *   G, L   a game runs here, and the next one takes the latched values
+ *   N      the same as L, in a line of that game's own
  *   E      the end of the connection
  *   S      the load of the start
  *   0      what was sent up to here does not count
@@ -2006,6 +2007,10 @@ static const struct
 		{ ">game t_deep\n", "R" }, "deep in " },
 	{ "the player's own exec on the server",
 		{ "=t_mod", "R", "0", ">exec autoexec.cfg\n" }, "mod " },
+	/* the text of the game that runs here is a server's (FIX455) */
+#define SC_GAMES 20
+	{ "the player's choice, which a line of the game here takes into force",
+		{ "G", ">game t_mod\n", "N", "R" }, "" },
 #define SC_MOMENTS_N ((int)(sizeof(sc_moments) / sizeof(sc_moments[0])))
 };
 
@@ -2106,6 +2111,10 @@ sc_moment_step(const char *step)
 			Com_SetServerState(0);
 			Cvar_GetLatchedVars();
 			break;
+		case 'N':
+			Cbuf_AddGameText("t_latched\n");
+			Cbuf_Execute();
+			break;
 		case 'E':
 			cls.state = ca_connected;
 			CL_Disconnect();
@@ -2140,6 +2149,7 @@ sc_moment_child(void *arg)
 	Com_SetServerState(0);
 	Cmd_AddCommand("t_po_error", T_PoError_f);
 	Cmd_AddCommand("t_frame", T_ScFrame_f);
+	Cmd_AddCommand("t_latched", T_ScLatched_f);
 	run_player("set rcon_address localhost\n"); /* a send without a connection shows */
 	sc_moment_step("0");
 	t_console_rearm();
@@ -2199,7 +2209,8 @@ sc_moments_run(int from, int to)
    load reads. */
 TEST(cmd_secret_config_files_in_a_full_buffer) { sc_moments_run(SC_FULL, SC_WAITING); }
 TEST(cmd_secret_config_files_of_a_load_that_waited) { sc_moments_run(SC_WAITING, SC_PLAYERS); }
-TEST(cmd_secret_config_files_of_the_players_own_load) { sc_moments_run(SC_PLAYERS, SC_MOMENTS_N); }
+TEST(cmd_secret_config_files_of_the_players_own_load) { sc_moments_run(SC_PLAYERS, SC_GAMES); }
+TEST(cmd_secret_config_files_in_the_games_line) { sc_moments_run(SC_GAMES, SC_MOMENTS_N); }
 
 /* The other lines of those files are the player's as before, whatever a
    server did: what they set is saved, what they define sends the player's
