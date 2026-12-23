@@ -1105,7 +1105,9 @@ Cvar_RefusedValue(const cvar_t *var, const char *value)
 }
 
 /*
- * False, with a line, if the write was refused. Then it has changed nothing
+ * False if the write was refused, with a line, but for a server's change of the
+ * game directory behind the one line that a frame has for it (Cbuf_MayStart), or
+ * by a message (Cvar_SetByServer). Then it has changed nothing
  * and run no line, and the caller changes nothing that goes with the value:
  * a flag (FIX103), the player's own game directory (FIX507).
  */
@@ -1159,10 +1161,12 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 				Cvar_NoteWriter(var, was);
 				Z_Free(latched);
 			}
-			else if (!strcmp(var->name, "game") && cvar_writer == WRITER_LINE &&
-				!Cbuf_MayChangeGame(value))
+			else if (!strcmp(var->name, "game") &&
+				(cvar_writer == WRITER_LINE || cvar_writer == WRITER_SERVER) &&
+				!Cbuf_MayChangeGame(value, cvar_writer == WRITER_SERVER))
 			{
-				/* config files that name each other's directory (FIX507) */
+				/* config files that name each other's directory (FIX507),
+				   or a server that does not stop naming one (FIX516) */
 				return false;
 			}
 			else
@@ -1392,14 +1396,26 @@ Cvar_SetValueByPlayer(const char *var_name, float value)
 
 /*
  * Cvar_Set for a value that is a server's although no line of a server's
- * writes it (FIX454): the game directory of its connect message, or a
- * value of a server's that the engine had put aside. As with a line, a
- * write that changes nothing changes no owner.
+ * writes it (FIX454): the game directory of its connect message. As with a
+ * line, a write that changes nothing changes no owner. False if the server has
+ * changed the directory too often in this frame (Cbuf_MayChangeGame, FIX516).
+ * A value that no cvar of its kind takes is refused with a line, as ever.
  */
-void
+qboolean
 Cvar_SetByServer(const char *var_name, const char *value)
 {
-	Cvar_SetBack(var_name, value, TEXT_SERVER);
+	cvar_t *var = Cvar_FindVar(var_name);
+	qboolean may = true;
+
+	if (var && !Cvar_RefusedValue(var, value))
+	{
+		cvar_writer = WRITER_SERVER;
+		cvar_writer_owner = TEXT_SERVER;
+		may = Cvar_SetVar(var, value, false);
+		cvar_writer = WRITER_LINE; /* a refused write noted no writer */
+	}
+
+	return may;
 }
 
 /*

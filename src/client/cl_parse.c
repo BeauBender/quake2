@@ -998,7 +998,12 @@ CL_ParseServerData(void)
 		  strcmp(fs_gamedirvar->string, str))) ||
 		(!*str && (fs_gamedirvar->string && !*fs_gamedirvar->string)))
 	{
-		Cvar_SetByServer("game", str);
+		if (!Cvar_SetByServer("game", str))
+		{
+			/* each change loads the player's config files (FIX516) */
+			Com_Error(ERR_DROP, "Server changed the game directory too often in one frame, last to %s", str);
+			return;
+		}
 	}
 
 	/* parse player entity number */

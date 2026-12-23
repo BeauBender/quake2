@@ -407,7 +407,7 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
 	const char *start = "exec default.cfg\nexec yq2.cfg\nexec config.cfg\n";
 	const char *rest = "exec autoexec.cfg\n";
-	const qboolean held = Cbuf_ConfigBegins();
+	const int held = Cbuf_ConfigBegins();
 	size_t len;
 
 	/* First of all: the engine can end, or change the directory again,

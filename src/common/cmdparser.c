@@ -103,6 +103,11 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * of whose the text is: an exec in such a line asks whether a server is why
  * the game directory is the one it reads from now (Cmd_Exec_f, FIX454).
  *
+ * CBUF_MADE beside CBUF_LOAD says that the line is one of the exec lines of the
+ * load itself, and not of a file (FIX516). Such lines name no directory: when
+ * another load is queued, those of the one before it go. The line runs without
+ * it (Cbuf_Execute).
+ *
  * CBUF_CONFIG_END and CBUF_CONFIG_START are added to CBUF_PLAYER or
  * CBUF_HELD (FIX491). They say where in a load of the player's config.cfg
  * the byte stands, and nothing of whose it is: Cbuf_Execute takes them off
@@ -181,10 +186,10 @@ static int cmd_line_depth;
  * counts as CBUF_START_LEAST, so one run starts 4096 texts at most, and a
  * short file as CBUF_START_FILE: it is looked for and read. A change of the
  * game directory counts as CBUF_START_GAME: it reads a lot, and the config
- * files run in a call of their own, on the stack. A server's counts as
- * CBUF_START_SERVERGAME. What a server wrote or made run has a count of its
- * own, for all runs of a frame (Cbuf_NewFrame), so a server cannot use up the
- * player's. The files of a directory whose name waited for a level count as the
+ * files run in a call of their own, on the stack. A server's, by its text or
+ * by a message (FIX516), counts as CBUF_START_SERVERGAME. What a server wrote
+ * or made run has a count of its own, for all runs of a frame (Cbuf_NewFrame),
+ * so a server cannot use up the player's. The files of a directory whose name waited for a level count as the
  * player's alone, whoever starts the level: a line of the player's, or of the
  * game that runs here.
  *
@@ -211,6 +216,14 @@ static int cbuf_texts[2];   /* their texts, up to CBUF_START_TIMED */
 static long long cbuf_timed[2]; /* when the last of those was started */
 static long long cbuf_ended; /* when the last run ended */
 static int cbuf_nested;     /* how many Cbuf_Execute calls are running */
+static byte cbuf_last;      /* the owner of the last line that began */
+
+/* A load of the player's config files that a server is why of has a limit of its
+   own (FIX516): not the player's text beside it, nor the rest of an older load,
+   takes from it, or it from them. cbuf_change_own is for the change of the game
+   directory that comes now, cbuf_load_own for the load that waits. */
+static qboolean cbuf_change_own;
+static qboolean cbuf_load_own;
 
 #ifdef YQ2_UNIT_TESTS
 long long cbuf_test_usec; /* added to the clock, so that no test has to wait */
@@ -318,8 +331,8 @@ Cbuf_TooSlow(qboolean server)
  * it was, cmd and arg, never the text itself.
  *
  * The player's text: what lines have queued in this run is dropped, and the
- * run ends. What waited before it stays and runs in the next frame, with a
- * new count.
+ * run ends. What waited before it stays and runs in the next run of the buffer,
+ * which can be in the same frame, with a new count.
  * A server's: only a server's text is dropped, and nothing of a server's is
  * started for the rest of the frame. The run goes on: the player's config files
  * that a server had run again are not dropped, and they cannot begin the
@@ -375,25 +388,35 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
  * have run up to the line that names dir: what still waits of them is dropped
  * with the player's other text.
  *
+ * message: it is no line, but a server's message (FIX516). It takes from the
+ * count of that server's text, and with a no the caller ends the connection
+ * and says why.
+ *
  * A server cannot have the player's files run again and again until the
- * player's count is used up: for what the server's count took here, the
- * player's gets four times as much back, a whole limit for each change. The
- * server's takes no more than its limit, so that is four limits at most, and
- * nothing where nothing was counted.
+ * player's count is used up: where its own count took something here, the load
+ * of the files has a limit of its own.
  */
 qboolean
-Cbuf_MayChangeGame(const char *dir)
+Cbuf_MayChangeGame(const char *dir, qboolean message)
 {
 	const int before = cbuf_started[1];
 
-	if (!Cbuf_MayStart("game", dir, (Cbuf_LineOwner() >= CBUF_GAME) ?
+	if (message)
+	{
+		if (before + CBUF_START_SERVERGAME > CBUF_START_LIMIT)
+		{
+			return false;
+		}
+
+		cbuf_started[1] += CBUF_START_SERVERGAME;
+	}
+	else if (!Cbuf_MayStart("game", dir, (Cbuf_LineOwner() >= CBUF_GAME) ?
 			CBUF_START_SERVERGAME : CBUF_START_GAME))
 	{
 		return false;
 	}
 
-	cbuf_started[0] -= (cbuf_started[1] - before) *
-		(CBUF_START_LIMIT / CBUF_START_SERVERGAME);
+	cbuf_change_own = (cbuf_started[1] > before);
 
 	return true;
 }
@@ -589,16 +612,20 @@ Cbuf_AddPlayerText(const char *text)
  * or line named the directory, or the player's own comes back after that
  * (Cvar_RestoreGame). Asked before the text that waits runs, which can end
  * the connection: no server names the directory then.
- * The answer holds for the directory until the next load begins, so an older
- * load that still waits goes by it as well (Cmd_Exec_f).
+ * The answer holds for the directory until the next load begins, so what still
+ * waits of an older load goes by it as well (Cmd_Exec_f).
+ * 2 if this load has a limit of its own, too (cbuf_change_own).
  */
-qboolean
+int
 Cbuf_ConfigBegins(void)
 {
+	const qboolean own = cbuf_change_own;
+
+	cbuf_change_own = false;
 	cbuf_dir_held = Cbuf_LineOwner() != CBUF_PLAYER ||
 		Cvar_ServerWrote("game");
 
-	return cbuf_dir_held;
+	return cbuf_dir_held ? 1 + own : 0;
 }
 
 /*
@@ -610,29 +637,47 @@ Cbuf_ConfigBegins(void)
  * held (FIX454): held is what Cbuf_ConfigBegins said of this load.
  * start is for the lines of a load up to the exec of config.cfg, whenever
  * one of them runs (CBUF_CONFIG_START, FIX491).
+ * What still waits of an older load goes, but for the text of its files: its
+ * lines would load the files of the same directory, the one that is in force
+ * when they run, and this load does that behind them (FIX516).
+ * A load with a limit of its own takes nothing from the player's.
  */
 void
-Cbuf_AddConfigText(const char *text, qboolean start, qboolean held)
+Cbuf_AddConfigText(const char *text, qboolean start, int held)
 {
+	const int depth = cmd_line_depth;
 	byte saved;
 
 	saved = cbuf_source;
-	cbuf_source = CBUF_LOAD | (held ? CBUF_HELD : CBUF_PLAYER);
+	cbuf_source = CBUF_LOAD | CBUF_MADE | (held ? CBUF_HELD : CBUF_PLAYER);
 	cmd_unsent_told = false;
 
 	if (start)
 	{
 		cbuf_source |= CBUF_CONFIG_START;
+		cbuf_load_own = (held > 1);
+		cmd_text.cursize = Cbuf_Strip(cmd_text.data, cmd_text_src,
+				cmd_text.cursize, CBUF_LOAD | CBUF_MADE, CBUF_PLAYER);
+	}
+
+	if (held > 1 && !Cbuf_RunEnds())
+	{
+		/* not counted, but queued by the line that runs, if one does. Behind
+		   a stop of the player's text it is refused as any other text */
+		cbuf_source = Cbuf_QueuedAs();
+		cmd_line_depth = 0;
 	}
 
 	Cbuf_AddText(text);
+	cmd_line_depth = depth;
 	cbuf_source = saved;
 }
 
 /*
  * Cvar_Set from the engine, in a server's line too: the value is the
  * player's, but a server is why it is written now, so the config files
- * that the write may run are held (Cbuf_AddConfigText, FIX454).
+ * that the write may run are held (Cbuf_AddConfigText, FIX454), and have a
+ * limit of their own (FIX516).
  */
 void
 Cbuf_SetCvarHeld(const char *var_name, const char *value)
@@ -641,7 +686,9 @@ Cbuf_SetCvarHeld(const char *var_name, const char *value)
 
 	saved = cbuf_source;
 	cbuf_source = CBUF_HELD;
+	cbuf_change_own = true;
 	Cvar_Set(var_name, value);
+	cbuf_change_own = false;
 	cbuf_source = saved;
 }
 
@@ -880,8 +927,7 @@ Cbuf_ExecuteText(int exec_when, char *text)
 
 /*
  * A frame begins (Qcommon_Mainloop). A server's text has one count and one
- * time for all runs of the buffer in it: the server's connect message begins
- * one too, and a server can send many of them (FIX507).
+ * time for all runs of the buffer in it (FIX507).
  */
 void
 Cbuf_NewFrame(void)
@@ -1021,12 +1067,27 @@ Cbuf_Execute(void)
 		saved = cbuf_source;
 		cbuf_source = linesrc & ~(CBUF_CONFIG | CBUF_STARTED);
 
+		if (linesrc & CBUF_LOAD)
+		{
+			cbuf_source &= ~CBUF_MADE;
+		}
+
 		/* the time that a server's line takes is none of the player's
-		   (FIX507): not for what comes behind it, and not for the
-		   player's files that it has run again */
-		if (Cbuf_LineOwner() >= CBUF_GAME)
+		   (FIX507), nor is that of the player's files that it has run
+		   again: not for the player's text beside them */
+		if (Cbuf_LineOwner() >= CBUF_GAME || Cbuf_LineOwner() != cbuf_last)
 		{
 			cbuf_texts[0] = 0;
+		}
+
+		cbuf_last = Cbuf_LineOwner();
+
+		/* the first line of a load with a limit of its own (FIX516) */
+		if ((linesrc & CBUF_LOAD) && (linesrc & CBUF_MADE) && cbuf_load_own)
+		{
+			cbuf_load_own = false;
+			cbuf_texts[0] = 0;
+			cbuf_started[0] -= CBUF_START_LIMIT;
 		}
 
 		Cmd_ExecuteString(line);
