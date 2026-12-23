@@ -58,6 +58,8 @@ src/client/vid/vid.c@VID_LoadRenderer@FIX435@#ifndef STATIC_MODULES;#ifndef STAT
 src/common/filesystem.c@FS_InitFilesystem@TASK361@#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY);#ifndef DEDICATED_ONLY@FS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);
 src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, STATIC_RENDERER_NAME, sizeof(vid_loaded_renderer));
 src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, vid_renderer->string, sizeof(vid_loaded_renderer));
+src/client/cl_console.c@Con_DrawConsole@FIX432@-@Con_BackKeep43(con_backaspect->value, VID_RunningRenderer());
+src/client/menu/videomenu.c@GfxWrite@FIX426@-@Cvar_SetByPlayer(r->cvar, v);
 EOF
 
 # the analysis of one row: prints what is wrong and exits 1, or prints the
