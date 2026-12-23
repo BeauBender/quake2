@@ -71,7 +71,8 @@ rw_gives_up(int after)
 	_exit(7);
 }
 
-/* Every text of a loop runs t_round or t_mark, so none fills the stack. */
+/* A loop runs t_round or t_mark in each round, so this ends one that would
+   fill the stack. */
 static void
 rw_look_at_stack(void)
 {
@@ -1047,6 +1048,8 @@ rw_walk_child(void *arg)
 				{
 					Q_strlcat(body, ";", sizeof(body));
 					Q_strlcat(body, rw_call(rw_rand(WAYS), rw_rand(2), false), sizeof(body));
+					/* a change of the directory runs what waits here first */
+					Q_strlcat(body, ";t_mark 7", sizeof(body));
 				}
 
 				rw_define(way, k, body, rw_rand(2));
