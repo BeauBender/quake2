@@ -200,6 +200,7 @@ mkdir -p "${T:?}/make"
 printf '#!/bin/sh\necho make >> "$REC"\n' > "${T:?}/make/make"
 cat > "${T:?}/sched" << 'END'
 #!/bin/sh
+echo "$2" > "$REC.first"
 shift 2
 for t; do echo "${t#tests/}"; done >> "$REC"
 echo "handed ${GATE_PRE_PUSH_IN_IDENTITY_ENV:--} pre-push ${CHECK_IDENTITY_ENV_PRE_PUSH:--} ${GATE_QUICK:+quick}" > "$REC.env"
@@ -239,6 +240,8 @@ gate_case() {
 	red) want=$CHECKS end=fail ;;
 	*) want=$CHECKS ;;
 	esac
+	# (the scheduler refuses a name in its first list that it is not given)
+	for c in $([ "$2" = full ] || cat "${T:?}/rec.first"); do grep -qxF "$c" <<< "$CHECKS" || echo "$1: $c is to be first and is not in the short check"; done
 	[ "$(cat "${T:?}/rec.env")" = "$env" ] || echo "$1: the scheduler got '$(cat "${T:?}/rec.env")', not '$env'"
 	[ "$2" = full ] || ! grep -q bench "${T:?}/rec" || echo "$1: ran check-bench.sh"
 	[ "$(grep -v bench "${T:?}/rec")" = "$want" ] || echo "$1: ran $(tr '\n' ' ' < "${T:?}/rec")"
