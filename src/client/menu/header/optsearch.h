@@ -80,9 +80,9 @@ typedef struct
 	int metalfx_modes;        /* r_metalfx_modes: bit 2 spatial, 4 temporal, 8 denoised */
 	const char *hdr_why;      /* NULL: "HDR" is enabled; else VidRules_Hdr's reason */
 	int presentation;         /* OPT_PRES_* */
-	float player_metalfx;     /* the player's r_metalfx and r_metalfx_scale (A), read only */
-	float player_scale;
-	float player_rt[4];       /* the player's r_rt_shadows, r_rt_sun, r_rt_ao and r_rt_water (A), read only */
+	float player_metalfx;     /* r_metalfx as B starts: the player's, the default over a server's (FIX510), read only */
+	float player_scale;       /* r_metalfx_scale, the same */
+	float player_rt[4];       /* r_rt_shadows, r_rt_sun, r_rt_ao and r_rt_water, the same */
 	float direct_models;      /* the player's r_rt_direct_models (A): while Ray traced traces the models, r_rt_gunshadow
 	                             is not read (common/rm_gun_reader.h) */
 	float denoiser;           /* the player's r_rt_denoiser (A): 2 runs the denoised scaler while an effect is on */

@@ -1474,8 +1474,8 @@ SearchedRun(const char *rank, const char *line, char *log, size_t len)
 
 /*
  * FIX510: the search counts on what the B side draws. That side holds the default of a row that a server wrote, or whose
- * value a preset may not hold (RTPreset_RowValue): the run over such a row is the run over its default, each play and
- * each line of the report.
+ * value a preset may not hold (RTPreset_RowValue): the run over such a row is the run over its default, each play after
+ * the probe's and each line of the report.
  */
 TEST(optimize_searches_what_the_b_side_draws)
 {
