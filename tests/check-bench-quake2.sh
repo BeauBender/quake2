@@ -70,7 +70,8 @@
 #   - a run that was not what its case asked for (TASK354): with game_mode=1
 #     a run whose pre.game_mode is not on is refused, and says so; a timedemo
 #     line the engine printed at the TERM, for a demo that did not end, is
-#     not the demo's; a full screen case whose drawable is smaller than its
+#     not the demo's, nor is one of fewer frames than the case's frames=; a
+#     full screen case whose drawable is smaller than its
 #     size fell back to a window; a mutant for each rule;
 #   - scripts/bench/presets.sh (TASK354), on the real bench.sh with an adapter
 #     of its own: refused without --take-screen and for a case that is not
@@ -337,6 +338,9 @@ refuse_set dotdot "$ok_set cvar.r_x=a..b" 'cvar.r_x has a value'
 refuse_set seed "$ok_set seed=01" 'seed has a value'
 refuse_set demo "$ok_set demo=../x.dm2" 'demo has a value'
 refuse_set word "$ok_set novalue" 'is name=value'
+for d in 0 -1 6x 1.5; do refuse_set "frames=$d" "$ok_set frames=$d" 'frames has a value'; done
+refuse_set frames-own "$ok_set frames=688 pace=own" 'frames= needs pace=timedemo'
+refuse_set game_mode-bundle "$ok_set fullscreen=1 game_mode=1" 'game_mode=1 needs bundle=1'
 refuse_set wall "$ok_set" 'leaves less than 20 s' 24
 mkcase gpu "$ok_set env.MTL_GPU_TIME=1"
 q2h "${T:?}/gpu.case" q2_check_settings 2> "${T:?}/good.err" || bad "env.MTL_GPU_TIME=1 refused: $(cat "${T:?}/good.err")"
@@ -619,6 +623,19 @@ fi
 # one that ended first is the demo's, though the engine ran on to its TERM and printed another
 printf 'Loading library: ref_metal.dylib\n689 frames, 12.3 seconds: 56.0 fps\nbench: quake2: TERM after 60 s\n9 frames, 9.0 seconds: 1.0 fps\n' > "${T:?}/td.log"
 q2h "${T:?}/tdrun.case" q2_check_log "${T:?}/td.log" 2> "${T:?}/run.err" || bad "a demo that ended before the TERM was refused: $(cat "${T:?}/run.err")"
+# frames= (TASK354): Quit in the menu and a dropped connection end a demo with that line too, before the TERM.
+# Fewer frames than the case's are refused, more are not (engines differ by one), a pre-warm piece is not asked
+mkcase tdlen 'renderer=metal size=640x480 vsync=0 seconds=1 pace=timedemo frames=688'
+for d in 543:1 688:0 689:0 543:0:prewarm; do
+	IFS=: read -r _dn _dw _dk <<- EOF
+		$d
+	EOF
+	printf 'Loading library: ref_metal.dylib\nclientssky  %s frames, 57.8 seconds: 9.4 fps\n' "$_dn" > "${T:?}/td.log"
+	_dr=0
+	q2h "${T:?}/tdlen.case" q2_check_log "${T:?}/td.log" "${_dk:-timed}" 2> "${T:?}/run.err" || _dr=1
+	[ "$_dr" -eq "$_dw" ] || bad "frames=688, ${_dk:-timed}, a demo of $_dn frames: status $_dr, not $_dw: $(cat "${T:?}/run.err")"
+	[ "$_dw" -eq 0 ] || grep -q 'ended after 543 frames, and the case says that the demo has 688' "${T:?}/run.err" || bad "the frames missing are not said: $(cat "${T:?}/run.err")"
+done
 # fullscreen=1: the engine's last mode line must say vid_fullscreen 1; a window, or no line, is refused
 mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1'
 run_fake "${T:?}/fsrun.case" FAKE_FS=1 > /dev/null || bad "a full screen run whose engine made a full screen window failed: $(cat "${T:?}/run.err")"
@@ -1646,6 +1663,7 @@ done
 for mu in 's/\[ "\${2:-}" != prewarm \] \&\& \[ "\$(q2_word pace)" != own \] \&\&/false \&\&/@the timedemo refusal dropped' \
 	's/{ exit } # past the TERM/{ next }/@the TERM line passed over' \
 	's/\[ "\${_ql_dr%x\*}" -lt .*; then$/false; then/@the drawable size not compared' \
+	's/\[ "\${_ql_td:-0}" -lt "\$_ql_n" \]/false/@the frames of the demo not compared' \
 	's/\[ -z "\$_qr_want" \] || \[ "\$_qr_h" != "\$_qr_want" \]/false/@the demo hash not compared'; do
 	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
 	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
@@ -1659,6 +1677,12 @@ for mu in 's/\[ "\${2:-}" != prewarm \] \&\& \[ "\$(q2_word pace)" != own \] \&\
 	*TERM*)
 		_mrc=0
 		run_fake "${T:?}/tdrun.case" FAKE_TD=late > /dev/null 2>&1 || _mrc=$?
+		[ "$_mrc" -ne 0 ] || _mc=1
+		;;
+	*_ql_td*)
+		_mrc=0
+		printf 'Loading library: ref_metal.dylib\n543 frames, 57.8 seconds: 9.4 fps\n' > "${T:?}/td.log"
+		q2h "${T:?}/tdlen.case" q2_check_log "${T:?}/td.log" 2> /dev/null || _mrc=$?
 		[ "$_mrc" -ne 0 ] || _mc=1
 		;;
 	*drawable*)
