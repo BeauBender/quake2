@@ -29,7 +29,7 @@ the last motion's (`S/events/SDL_touch.c:457-459`). A touch that the system take
 | what happens while it is down | how |
 |---|---|
 | a menu opens over the game, or the last one closes | `Touch_SetMode` lets every finger go |
-| another menu, the next page of saved games, a warning, the delete question, a wait for a key, a message box that opens or ends, a server found, another `r_menuscale` | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
+| another menu, the next page of saved games, a warning, the delete question, a wait for a key, a message box that opens or ends, a server found, another `r_menuscale`, a window that turned at the same one, another size or side of the touch pad | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
 | one of these has happened, and no frame has shown it yet | the same: each answer of `M_PageNumber` is a new one until `M_Draw` |
 | the loading picture stands over the menu, or did and no frame has shown the menu since | the same ([FIX505](FIX505.md)) |
 | the safe rectangle moves or changes its size | `Touch_SetLayout`: the picture moved under the finger |
@@ -38,7 +38,7 @@ the last motion's (`S/events/SDL_touch.c:457-459`). A touch that the system take
 
 A finger that was down before is not taken up again: it has to lift first. The buttons of the touch pad have the same
 rule since [FIX505](FIX505.md): the press of a held one reaches the menu only on the page that it began on, but for Back
-under the loading picture.
+under the loading picture and the Menu button, which is Esc.
 
 **A warning, a question, a wait for a key.** In these places a select changes what the next select or key does, and
 no page opens. Each keeps that in a flag, and `M_SetArmed` (`menu.c`) alone changes such a flag, which counts as a new

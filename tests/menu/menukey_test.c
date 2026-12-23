@@ -3838,8 +3838,18 @@ test_pad_from_the_game(void)
 
 	OnGlass(&glasses[0]);
 
-	for (int late = 0; late < 2; late++)
+	for (int n = 0; n < 2 * 2; n++)
 	{
+		const int late = n & 1;
+
+		/* the d-pad has been used in this menu: with the inventory open two of the game's buttons are its left and right */
+		M_Menu_Options_f();
+		PadRests();
+		FingerDownOnNow(2, TZM_LEFT);
+		FingerDownOnNow(3, TZM_RIGHT);
+		PadRests();
+		M_ForceMenuOff();
+
 		for (size_t z = 0; z < ARRLEN(zones); z++)
 		{
 			for (int side = 0; side < (zones[z] == TZ_MOVE ? 4 : 1); side++)
@@ -3850,6 +3860,7 @@ test_pad_from_the_game(void)
 				set_calls = 0;
 				speed = 3;
 				CHECK(cls.key_dest == key_game);
+				Touch_SetInven(&touch, n / 2);
 				FingerDownOnNow(3, zones[z]);
 				Touch_Motion(&touch, 3, r->x + r->w / 2 + ((zones[z] == TZ_MOVE) ? (float[]){ -90, 90, 0, 0 }[side] : 0),
 					r->y + r->h / 2 + ((zones[z] == TZ_MOVE) ? (float[]){ 0, 0, -90, 90 }[side] : 0));
@@ -3879,6 +3890,7 @@ test_pad_from_the_game(void)
 		}
 	}
 
+	Touch_SetInven(&touch, 0);
 	PadRests();
 
 	/* a key in the turn that opens it selects */
