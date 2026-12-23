@@ -1753,7 +1753,7 @@ IN_Update(void)
 				}
 
 				/* the touch pad's button is for what the menu showed when the finger went down (FIX505); Back goes back
-				   all the same (FIX513) */
+				   all the same, but for one that would end a run of the upscaler (FIX513) */
 				if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which == touch_joy_id &&
 					cls.key_dest == key_menu && !Touch_PressedOn(&touch, btn, M_PageNumber()))
 				{
