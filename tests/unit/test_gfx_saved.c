@@ -1493,27 +1493,31 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 
 	/* moved with the video mode, and no window is made with either: before "apply" is refused with a second restart, the
 	   renderer has written numbers of its own over both. A server's value is the server's again, a player's theirs. */
-	for (int own = 0; own < 2; own++)
+	for (int own = 0; own < 4; own++)
 	{
-		gs_server_runs("gl3", "r_msaa_samples", "2");
+		const qboolean gamma = own > 1;	/* the second row of the page's settings, as the first */
+		const char *cvar = gamma ? "vid_gamma" : "r_msaa_samples", *was = gamma ? "1.500000" : "2";
+
+		gs_server_runs(gamma ? "metal" : "gl3", cvar, was);
 		gs_leave();
-		gs_line(false, own ? "set r_mode 10\nset r_msaa_samples 9\nset r_msaa_samples 2\n" : "set r_mode 10\n");
+		gs_line(false, "set r_mode 10\n");
+		gs_line(false, (own & 1) ? va("set %s 9\nset %s %s\n", cvar, cvar, was) : "\n");
 		gs_restart();
 		M_Menu_Video_f();
-		gs_step("multisampling", 1);
-		gs_step("multisampling", 1);
+		gs_step(gamma ? "brightness" : "multisampling", 1);
+		gs_step(gamma ? "brightness" : "multisampling", 1);
 		gs_step("video mode", 1);
-		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "8");
+		T_EQ_STR(Cvar_VariableString(cvar), gamma ? "1.700000" : "8");
 		gs_no_window = true;
-		gs_refused = "r_msaa_samples";
+		gs_refused = cvar;
 		gs_instead = "0";
 		gs_restarts = 0;
 		gs_item("apply", true);
 		gs_frame();
 		T_EQ_INT(gs_restarts, 3);
 		T_EQ_STR(Cvar_VariableString("r_mode"), "10");
-		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "2");
-		T_EQ_STR(gs_saved("r_msaa_samples"), own ? "2" : GS_UNSAVED);
+		T_EQ_STR(Cvar_VariableString(cvar), was);
+		T_EQ_STR(gs_saved(cvar), (own & 1) ? was : GS_UNSAVED);
 	}
 
 	/* at once: the renderer's frame has less, and the page puts back what was there before the first step */
@@ -2255,6 +2259,24 @@ TEST(try_apply_with_nothing_changed)
 	gs_frame();
 	gs_frame();
 	T_EQ_STR(gs_screen(false), "metal -2 2 ");
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(false), GS_OLD);
+	gs_teardown();
+}
+
+/* selected twice before the restart: the second one does nothing, and the page stays open for the question */
+TEST(try_apply_twice_in_one_frame)
+{
+	gs_move(2);
+	gs_item("apply", true);
+	gs_item("apply", true);
+	T_CHECK(gs_menu == &s_opengl_menu);
+	gs_frame();
+	gs_frame();
+	T_EQ_INT(gs_restarts, 1);
+	T_CHECK(gs_asks());
+	T_EQ_STR(gs_screen(false), gs_moved(2));
 	gs_item(GS_NO, true);
 	gs_frame();
 	T_EQ_STR(gs_screen(false), GS_OLD);
@@ -3408,6 +3430,22 @@ TEST(gfx_kept_settings_are_never_a_presets)
 	T_EQ_STR(s_gfx_restore.generic.statusbar, "brings back your values from before");
 	T_EQ_STR(gs_saved("r_hdr"), "1");
 	T_EQ_STR(gs_saved("r_md5"), "0");
+	gs_teardown();
+}
+
+/* "apply" with no preset chosen: a value marked "restart" was written away and back since the renderer started. One
+   restart, for the preset that the player applied last alone (FIX444) */
+TEST(gfx_apply_restarts_for_the_preset_applied_last)
+{
+	for (int applied = 0; applied < 2; applied++)
+	{
+		gs_running(VIDGFX_BALANCED);
+		Cvar_Set(VIDGFX_SAVED_CVAR, applied ? "preset=1" : "");
+		gs_set(false, "r_md5", "0");
+		gs_set(false, "r_md5", "1");
+		gs_apply(VIDGFX_CUSTOM);
+		T_EQ_INT(gs_wants(), applied);
+	}
 	gs_teardown();
 }
 

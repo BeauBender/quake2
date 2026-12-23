@@ -1125,6 +1125,7 @@ TEST(menu_a_key_mends_a_servers_number)
 		/* the other half of a pair stays, but for one that is no number or that Metal does not take */
 		{11, "sun elevation", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
 		{11, "sun azimuth", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "55 50"},
+		{11, "sun azimuth", "r_rt_sun_angles", "10", K_RIGHTARROW, "55 50"},	/* not two numbers */
 		{11, "sun elevation", "r_rt_sun_angles", "10 -inf", K_RIGHTARROW, "15 45"},
 		{11, "sun azimuth", "r_rt_sun_angles", "inf 20", K_LEFTARROW, "55 15"},
 		{11, "sun elevation", "r_rt_sun_angles", "10 777", K_RIGHTARROW, "15 45"},

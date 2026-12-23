@@ -258,7 +258,11 @@ t272_client_buffer(void)
 
 	for (i = 0; i < maxclients->value; i++)
 	{
-		Netchan_Setup(NS_SERVER, &svs.clients[i].netchan, adr, 0);
+		client_t *cl = &svs.clients[i];
+
+		Netchan_Setup(NS_SERVER, &cl->netchan, adr, 0);
+		SZ_Init(&cl->datagram, cl->datagram_buf, sizeof(cl->datagram_buf));
+		cl->datagram.allowoverflow = true;
 	}
 }
 
