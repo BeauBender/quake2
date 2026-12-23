@@ -868,12 +868,13 @@ down before the page was shown, or before a warning that the item ends the
 game was, does nothing either, on an item or on the d-pad, OK or Back. While
 a message box is up a tap closes it and does nothing else, and a finger that
 was down when it opened or went does nothing. After a box has gone by itself
-the menu takes no touch for a quarter of a second, and none while the
-loading picture is over it. While a key is waited for in the controls menus
-a tap ends the wait and binds nothing. When a saved game is about to be
-deleted, a tap on it is yes and one anywhere else is no. A tap with a Pencil
-acts as Enter on the current item, not on the one touched. The rows of a
-menu are small on a phone; `r_menuscale` makes them larger.
+the menu takes no touch for a quarter of a second, and none but Back while
+the loading picture is over it. While a key is waited for in the controls
+menus a tap ends the wait and binds nothing. When a saved game is about to
+be deleted, a tap on it is yes and one anywhere else is no. A tap with a
+Pencil acts as Enter on the current item, not on the one touched, and
+nothing of this holds it back. The rows of a menu are small on a phone;
+`r_menuscale` makes them larger.
 
 The size and the side of the controls are the "touch size" and "left-handed"
 items of the controller page of the controls menu. Elsewhere `in_touch` does

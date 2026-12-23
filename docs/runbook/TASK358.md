@@ -37,7 +37,8 @@ the last motion's (`S/events/SDL_touch.c:457-459`). A touch that the system take
 | the console or a chat message is up when it lifts | `IN_TouchTapped`: a menu only |
 
 A finger that was down before is not taken up again: it has to lift first. The buttons of the touch pad have the same
-rule since [FIX505](FIX505.md): the press of a held one reaches the menu only on the page that it began on.
+rule since [FIX505](FIX505.md): the press of a held one reaches the menu only on the page that it began on, but for Back
+under the loading picture.
 
 **A warning, a question, a wait for a key.** In these places a select changes what the next select or key does, and
 no page opens. Each keeps that in a flag, and `M_SetArmed` (`menu.c`) alone changes such a flag, which counts as a new
