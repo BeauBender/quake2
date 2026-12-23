@@ -2654,6 +2654,12 @@ static const char *const sk_ways[][4] = {
 	   is not defined any more: FIX512, the rows of sf_ways) */
 	{ "exec t_class.cfg\n", "t_d\n", NULL, "t_e\n" },
 	{ "exec t_class.cfg\n", "r", NULL, "t_e\n" },
+	/* an alias that a line of both makes, the player's words in a value with a
+	   server's empty one: it is of both, also when an alias of both makes it,
+	   and no server's own (FIX456; the review of FIX512) */
+	{ "set t_flag \"\"\n", "set t_own \"alias t_e t_mine 9;set t_ran 1\" $t_flag\nvstr t_own\n", NULL, "t_e\n" },
+	{ "set t_flag \"\"\n", "set t_own \"alias t_g alias t_e t_mine 9;set t_ran 1\" $t_flag\nvstr t_own\nt_g\n", NULL,
+		"t_e\n" },
 	/* the value of a setting that the file wrote, run as a line */
 	{ "exec t_class.cfg\nvstr t_fval\n", "" },
 	{ "exec t_class.cfg\nvstr t_fboth\n", "" },
@@ -2995,6 +3001,9 @@ static const struct
 	{ false, SK_SERVER, "exec $t_svar\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "", "", "" },
 	{ false, SK_SERVER, "alias t_f \"exec $t_svar\"\n", "set t_svar t_x.txt\nexec t_v.cfg\nt_f\n", "", "", "" },
 	{ false, SK_SERVER, "alias t_f \"exec $t_svar\"\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "t_f\n", "", "" },
+	/* an alias of the file's whose whole text is the server's value: of both */
+	{ false, SK_SERVER, "alias t_f $t_svar\n", "set t_svar \"exec t_x.txt\"\nexec t_v.cfg\nt_f\n", "", "", "" },
+	{ false, SK_SERVER, "alias t_f $t_svar\n", "set t_svar \"exec t_x.txt\"\nexec t_v.cfg\n", "t_f\n", "", "" },
 	{ false, SK_SERVER, "bind p \"exec $t_svar\"\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "p", "", "" },
 	{ false, SK_SERVER, "reset t_svar\n", "set t_svar \"exec t_x.txt\"\nset t_svar 0\nexec t_v.cfg\nvstr t_svar\n", "", "", "" },
 	{ false, SK_HELD, "exec $t_svar\n", "set t_svar t_x.txt\n", "", "", "" },
@@ -3240,6 +3249,12 @@ static const struct
 	{ "set t_svar \"\"\n", "alias t_own t_mine $t_svar \"8;t_mine 9\"\n", "t_own\n", "", SF_LINE },
 	{ "set t_svar 7\n", "alias t_own alias t_new t_mine $t_svar 8\n", "t_own\nt_new\n", "", SF_LINE },
 	{ "set t_svar 7\n", "bind p say $t_svar t_mine\n", "p", "", SF_LINE },
+	{ "", "BIND p $t_svar t_mine\n", "p", SF_READ, SF_LINE },
+	/* an empty value where the name stands: the player's word would be the
+	   name of an alias, which a guess finds, or of a key */
+	{ "set t_svar \"\"\n", "alias $t_svar t_mine\n", "", "", SF_LINE },
+	{ "set t_svar \"\"\n", "alias t_m$t_svar\n", "", "", SF_LINE },
+	{ "set t_svar \"\"\n", "bind $t_svar p\n", "", "", SF_LINE },
 	/* the same from a file's alias and key that the player uses (rows of
 	   sk_ways before: the alias was made, and refused when the server ran it) */
 	{ "set t_svar 7\nexec t_class.cfg\n", "t_g\n", "", "t_e\n", SF_LINE },
@@ -3429,6 +3444,8 @@ static const struct
 	{ "set t_svar \"t_theirs 1\"\n", SK_PLAYER, "$t_svar\n", "", "\4t_theirs 1 " },
 	{ "set t_svar \"t_theirs 1\"\n", SK_PLAYER, "bind p $t_svar $t_svar\n", "p", "\4t_theirs 1 t_theirs 1 " },
 	{ "set t_svar \"t_theirs 1\"\n", SK_PLAYER, "alias t_own $t_svar\n", "t_own\n", "\4t_theirs 1 " },
+	/* a name that is the server's alone, with its text */
+	{ "set t_svar \"t_own t_theirs 1\"\n", SK_PLAYER, "alias $t_svar\n", "t_own\n", "\4t_theirs 1 " },
 	{ "set t_svar \"t_theirs 1;t_theirs 2\"\n", SK_PLAYER, "alias t_own $t_svar\n", "t_own\n",
 		"\4t_theirs 1 \4t_theirs 2 " },
 	{ "set t_svar \"t_theirs $t_pl\"\n", SK_PLAYER, "set t_pl 1\n$t_svar\n", "", "\4t_theirs 1 " },

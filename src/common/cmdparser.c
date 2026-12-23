@@ -2418,7 +2418,10 @@ Cmd_IsComplete(const char *command)
  * its end, also an empty value, and anything in the line is somebody else's.
  * And yes in a line of alias or bind, wherever the value stands, if the text
  * behind the name holds anything of somebody else's: the text runs later,
- * when nothing tells the value from the words any more. In quotes the $name
+ * when nothing tells the value from the words any more. A value of both
+ * counts as that anywhere in such a line, in the name too. So does a name
+ * that is not the server's alone with a value in front of it, in it or at its
+ * end: the server would choose which word is the name. In quotes the $name
  * stays in the text, and the line that runs then is asked.
  */
 static qboolean
@@ -2438,6 +2441,17 @@ Cmd_ServerDecides(const char *line)
 	if (Q_strcasecmp(cmd_argv[0], "alias") && Q_strcasecmp(cmd_argv[0], "bind"))
 	{
 		return false;
+	}
+
+	/* a value in front of the name, in it or at its end, an empty one too:
+	   what is not the server's alone would be the name */
+	for ( ; cmd_argc > 1 && i <= cmd_argv_end[1]; i++)
+	{
+		if ((cmd_line_marks[i] & LINE_BEGINS) &&
+			Cmd_HoldsOther(line, cmd_argv_end[0], cmd_argv_end[1]))
+		{
+			return true;
+		}
 	}
 
 	return cmd_line_other ||
