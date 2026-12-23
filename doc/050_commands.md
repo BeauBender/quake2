@@ -56,6 +56,23 @@ with a `..` between slashes is refused. The game that you host in this program i
 not held to this: a file or an alias of yours that its text names is sent to it.
 
 
+* **alias <name> <commands>**: Makes a new command of others, separated by
+  `;`, which are put in quotes together: `alias zoomin "fov 40; sensitivity 1"`.
+  Without arguments, lists the aliases. <a id="started-text"></a>An alias may
+  run itself again if it holds a `wait`: such a loop runs once a frame for as
+  long as the game does. Without a `wait` it would never end, so what the
+  commands of one frame can start is limited, whether by an alias, `vstr`,
+  `exec` or a change of the `game` directory: 1 MiB of text, where a short text
+  counts as 256 bytes, a short file as 1 KiB and a change of the directory as
+  64 KiB. That is 4096 aliases, 1024 files or 15 changes of the directory in
+  one frame. At the limit the console says `Stopped at "<command>": too much
+  text started by other text in one frame.`, all that the commands of that
+  frame had queued is dropped, the rest of a config file too, and the game goes
+  on. What you type afterwards runs. What a server sends
+  or makes run is counted by itself, the change of the directory as 256 KiB,
+  and the line says `a server's`: then only its text is dropped, not that of
+  your config files.
+
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
   to bind several weapons on one key. The list is provided as a list of
   weapon classnames separated by whitespaces. A weapon in the list is
@@ -74,7 +91,8 @@ not held to this: a file or an alias of yours that its text names is sent to it.
   The command buffer holds 32 KiB. If the file and the commands
   that wait do not fit in it, none of the file runs and the console says
   `No room in the command buffer, not run: <file> (none of its settings
-  were loaded)`. Any other command, alias or chat message of yours that
+  were loaded)`. A file may run other files, and those again others; how much
+  that can be in one frame says [alias](#started-text). Any other command, alias or chat message of yours that
   does not fit is refused as a whole too, with a line that names it (a
   key's binding by its key). Only a game module that sends one command in
   several parts can lose a part.
@@ -485,9 +503,11 @@ not held to this: a file or an alias of yours that its text names is sent to it.
 
 * **viewpos**: Show player position.
 
-* **vstr**: Inserts the current value of a variable as command text.
+* **vstr**: Inserts the current value of a variable as command text. How
+  much text can be started in one frame says [alias](#started-text).
 
 * **wait**: Stops the rest of the command buffer for about one frame
   (16 ms, whatever the frame rate), so the commands before it in a bind
   or an exec'd file run in one frame and the ones after it in the next.
-  Any argument is ignored.
+  Any argument is ignored. A command that starts itself again needs one
+  ([alias](#started-text)).

@@ -267,7 +267,10 @@ the real key code of these two files in a child with a home directory of
 its own, so that `config.cfg` is written and loaded as in the game. It
 defines `fopen` for the whole suite, so that a test can have the reads of
 one file fail, and gives `CL_Disconnect` the real writer through
-`stub_write_configuration` (FIX491). A test sets up
+`stub_write_configuration` (FIX491).
+`tests/unit/test_cbuf_runaway.c` runs text that starts itself again in a
+child with a time limit and a limit of rounds (FIX507): a new way for text to
+run text gets its row there. A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1
