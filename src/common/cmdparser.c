@@ -1404,7 +1404,8 @@ Cmd_ServerNamesInText(void)
 
 		do
 		{
-			if (word == COMMAND && (cmd_argv_whose[i] & (ARG_SERVERS | ARG_BLANK)))
+			if (word == COMMAND && (cmd_argv_whose[i] &
+				(ARG_SERVERS | ((s == cmd_argv[i]) ? ARG_BLANK : 0))))
 			{
 				named = true;
 			}

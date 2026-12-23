@@ -3262,6 +3262,8 @@ static const struct
 	{ "set t_svar 7\n", SK_PLAYER, "alias t_own say $t_svar t_mine\n", "t_own\n", "\4say 7 t_mine " },
 	{ "set t_svar 7\n", SK_PLAYER, "alias t_own \"t_mine 1;t_mine\" $t_svar \"8;t_mine 9\"\n", "t_own\n",
 		"\4t_mine 1 \4t_mine 7 8 \4t_mine 9 " },
+	{ "set t_svar \"\"\n", SK_PLAYER, "alias t_own t_mine $t_svar \"8;t_mine 9\"\n", "t_own\n",
+		"\4t_mine 8 \4t_mine 9 " },
 	{ "set t_svar 7\n", SK_PLAYER, "alias \"t own\" t_mine $t_svar 8\nalias t_own alias t_new t_mine $t_svar 8\n",
 		"t_own\nt_new\n", "\4t_mine 7 8 " },
 	{ "set t_svar 7\n", SK_PLAYER, "bind p say $t_svar t_mine\n", "p", "\4say 7 t_mine " },

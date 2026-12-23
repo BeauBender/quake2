@@ -403,6 +403,42 @@ TEST(cbuf_lines_whole_or_not_at_all)
 	}
 }
 
+/* The real bind, with a server's value in the text that the key keeps: the
+   player's command runs, the server's does not, and the console names the key
+   (FIX512). The other ways are in test_cmd_playeronly.c. */
+static void
+bind_child(void *arg)
+{
+	t_console_rearm();
+	ln_setup();
+	Cmd_RemoveCommand("bind");
+	Cmd_AddCommand("bind", Key_Bind_f);
+	Cbuf_AddServerText("set t_cl_sv t_cl\n");
+	Cbuf_AddText("bind g t_cl $t_cl_sv mine\nbind h $t_cl_sv mine\n");
+	Cbuf_Execute();
+	T_EQ_STR(keybindings['h'], "t_cl mine");
+
+	ran[0] = '\0';
+	Key_AddBindingText('g', keybindings['g']);
+	Key_AddBindingText('h', keybindings['h']);
+	Cbuf_Execute();
+	T_EQ_STR(ran, "S[t_cl t_cl mine]");
+	T_CONSOLE_HAS("Not run: a value that counts as a server's names a command in the binding of h.\n");
+
+	/* the player's own words over it */
+	Cbuf_AddText("bind h t_cl mine\n");
+	Cbuf_Execute();
+	ran[0] = '\0';
+	Key_AddBindingText('h', keybindings['h']);
+	Cbuf_Execute();
+	T_EQ_STR(ran, "P[t_cl mine]");
+}
+
+TEST(cbuf_key_whose_command_is_a_servers_value)
+{
+	ln_child(bind_child, NULL, "bind");
+}
+
 /* What puts a text in front of what waits: the text, with its line end. */
 #define PAD "ppppppppppppppppppppppppppppppppppppppppppppppppp"
 #define BODY "t_cl a; t_cl b; //" PAD
