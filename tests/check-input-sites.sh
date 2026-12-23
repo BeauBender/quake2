@@ -80,8 +80,8 @@
 # 14. FIX505: IN_Update leaves a button press of the touch pad, by its joystick's
 #     id and of no other controller, in a menu alone, when Touch_PressedOn says
 #     that the finger went down on another page than M_PageNumber() gives now:
-#     M_UnseenPress gets its key, which lets Back through under the loading
-#     picture, and the press goes no further; the release goes on. It is asked
+#     M_UnseenPress gets its key, which lets Back through (FIX513), and the
+#     press goes no further; the release goes on. It is asked
 #     right after the Start button, for the button of the event (btn, by this
 #     name, for another number is a wrong button that compiles), and right
 #     before the one call that sends a button on. An axis of the touch pad is

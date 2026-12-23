@@ -3879,11 +3879,19 @@ PadEvents(void)
 	pad_told = pad_set;
 }
 
+static qboolean look_changes;	/* FIX513: each frame shows the menu at another scale than the one before, as a line may have it */
+
 /* the end of a turn, the frame after it, and the time to the next turn */
 static void
 FrameAfter(int ms)
 {
 	Touch_Output(&touch, pad_set.axes, &pad_set.buttons);
+
+	if (look_changes)
+	{
+		menuscale.value = (menuscale.value == SCALE) ? SCALE - 1 : SCALE;
+	}
+
 	SCR_UpdateScreen();
 	cls.realtime += ms;
 }
@@ -3973,7 +3981,8 @@ test_pad_before_the_page(void)
 				m->cursor = 4;
 				command[0] = '\0';
 				TapWithControl(order, zone, x, y);
-				CHECK(M_GetActiveMenu() == m && m->cursor == 4 && !command[0]);
+				/* Back goes back from the page that has come (FIX513) */
+				CHECK(M_GetActiveMenu() == ((zone == TZM_BACK) ? &s_game_menu : m) && m->cursor == 4 && !command[0]);
 
 				/* a press on the page as a frame has shown it is taken, in the next turn */
 				if (zone == TZM_OK)
@@ -4095,7 +4104,7 @@ test_pad_before_the_question(void)
 		CHECK(!menukeyitem_delete && removed[0] && !command[0]);
 		M_ForceMenuOff();
 
-		/* each button of the pad would be bound: OK, and Back in the other two rounds */
+		/* each button of the pad would be bound: OK, and Back in the other two rounds, which ends the wait (FIX513) */
 		M_Menu_ControllerButtons_f();
 		PadRests();
 		FingerDownOnNow(2, (n & 2) ? TZM_BACK : TZM_OK);
@@ -4111,7 +4120,7 @@ test_pad_before_the_question(void)
 		PadEvents();
 		FrameAfter(16);
 		PadEvents();
-		CHECK(menukeyitem_bind && !command[0] && M_GetActiveMenu() == &s_controller_buttons_menu);
+		CHECK(menukeyitem_bind == !(n & 2) && !command[0] && M_GetActiveMenu() == &s_controller_buttons_menu);
 		M_Keydown(K_ESCAPE);
 		M_ForceMenuOff();
 
@@ -4141,7 +4150,8 @@ test_pad_before_the_question(void)
 	fake_named = false;
 }
 
-/* a menu that opens over the game: what a finger pressed there does nothing in it */
+/* a menu that opens over the game: what a finger pressed there does nothing in it, but for "Duck", which is Back's button
+   and closes it (FIX513) */
 static void
 test_pad_from_the_game(void)
 {
@@ -4195,7 +4205,8 @@ test_pad_from_the_game(void)
 				PadEvents();
 				FrameAfter(16);
 				PadEvents();
-				CHECK(M_GetActiveMenu() == &s_options_menu && s_options_menu.cursor == 4 && !set_calls);
+				CHECK(M_GetActiveMenu() == ((zones[z] == TZ_CROUCH) ? NULL : &s_options_menu));
+				CHECK(s_options_menu.cursor == 4 && !set_calls);
 				M_ForceMenuOff();
 			}
 		}
@@ -4219,7 +4230,8 @@ test_pad_from_the_game(void)
  * "touch size" and "left-handed", which a server's line can write as well,
  * and whether the pad is there at all: another pad than the last frame drew.
  * A finger on a key as it was drawn, or as it is now, does nothing, whether
- * the next frame draws the pad as before or as it is now. Once a frame has
+ * the next frame draws the pad as before or as it is now, but on Back as it
+ * is now, which goes back (FIX513). Once a frame has
  * drawn the pad the same press is taken.
  */
 static void
@@ -4235,7 +4247,7 @@ test_pad_not_as_drawn(void)
 		{ { 2, true, false }, { 0.5f, true, false } },
 		{ { 1, false, true }, { 1, false, false } }
 	};
-	int keys = 0, rows = 0;
+	int keys = 0, backs = 0, rows = 0;
 
 	fake_state = SAVE_GOOD;
 
@@ -4246,6 +4258,7 @@ test_pad_not_as_drawn(void)
 		const qboolean load = n / 6 % 2, as_drawn = n / 12 % 2, back = n / 24 % 2;
 		menuframework_s *const m = load ? &s_loadgame_menu : &s_savegame_menu;
 		touch_layout_t l;
+		qboolean leaves;
 		float x, y;
 
 		OnGlass(&glasses[p / ARRLEN(pads)]);
@@ -4268,6 +4281,8 @@ test_pad_not_as_drawn(void)
 		Touch_Down(&touch, 2, x, y);
 		Touch_Output(&touch, pad_set.axes, &pad_set.buttons);
 		keys += pad_set.buttons != 0;
+		leaves = pad_set.buttons == 1u << TOUCH_BTN_EAST;
+		backs += leaves;
 		rows += !pad_set.buttons && Menu_HitTest(m, (x - glass->left) * glass->density, (y - glass->top) * glass->density,
 			SCR_GetMenuScale()) >= 0;
 
@@ -4282,11 +4297,11 @@ test_pad_not_as_drawn(void)
 		SCR_UpdateScreen();
 		cls.realtime += 16;
 		PadEvents();
-		CHECK(!FingerUp(2) && M_GetActiveMenu() == m && m->cursor == 4 && !command[0]);
+		CHECK(!FingerUp(2) && M_GetActiveMenu() == (leaves ? NULL : m) && m->cursor == 4 && !command[0]);
 		PadRests();
 
 		/* drawn now, it is the player's */
-		if (!touch_hidden)
+		if (!touch_hidden && !leaves)
 		{
 			CHECK(M_GetActiveMenu() == m);
 			TapOK();
@@ -4306,7 +4321,7 @@ test_pad_not_as_drawn(void)
 	}
 
 	/* many of them were on a key, and some, where a key had been drawn, on a row */
-	CHECK(keys > 0 && rows > 0);
+	CHECK(keys > backs && backs > 0 && rows > 0);
 	touch_size = 1;
 	touch_swapped = touch_hidden = false;
 	fake_state = SAVE_EMPTY;
@@ -4510,6 +4525,18 @@ test_box_went_by_itself(void)
 
 		CHECK(FingerUp(1) == (waited && !by_pad));
 		CHECK(waited ? !strcmp(command, "save save5\n") : (!command[0] && M_GetActiveMenu() == m));
+
+		/* Back goes on in that time (FIX513) */
+		if (!waited)
+		{
+			PadRests();
+			FingerDownOnNow(2, TZM_BACK);
+			FrameAfter(16);
+			PadEvents();
+			CHECK(!command[0] && !M_GetActiveMenu());
+			PadRests();
+		}
+
 		M_ForceMenuOff();
 
 		if (failed != before)
@@ -4893,14 +4920,15 @@ test_pad_does_what_it_is_named(void)
 	fake_named = false;
 }
 
-/* under the loading picture: the pad but for Back, and a tap on the current item, leave everything as it is */
+/* under the loading picture, or where each frame shows another look: the pad but for Back, and a tap on the current
+   item, leave everything as it is */
 static void
 NothingElseActs(qboolean loading)
 {
 	menuframework_s *const m = M_GetActiveMenu();
 	const int cursor = m ? m->cursor : 0, depth = m_menudepth, armed = menukeyitem_bind + 2 * menukeyitem_delete;
 	const int video_writes = num_video_set;
-	const qboolean box = Menu_PopupActive(&m_popup);
+	const qboolean box = Menu_PopupActive(&m_popup), picture = !look_changes;
 	float x = viddef.width / 2, y = viddef.height / 2;
 
 	CHECK(m);
@@ -4926,8 +4954,9 @@ NothingElseActs(qboolean loading)
 	}
 
 	FingerDownNow(1, x, y);
+	FrameAfter(16);
 	CHECK(!FingerUp(1));
-	CHECK(cls.disable_screen && M_GetActiveMenu() == m && m->cursor == cursor && m_menudepth == depth);
+	CHECK(picture == (cls.disable_screen != 0) && M_GetActiveMenu() == m && m->cursor == cursor && m_menudepth == depth);
 	CHECK(armed == menukeyitem_bind + 2 * menukeyitem_delete && box == Menu_PopupActive(&m_popup));
 	CHECK(!effects && num_video_set == video_writes && !command[0] && !removed[0]);
 }
@@ -4990,16 +5019,26 @@ OpenUpscaleRun(void)
 	up_running = 1;
 }
 
+/* a run goes on while its page is closed */
+static void
+OpenMainInUpscaleRun(void)
+{
+	up_running = 1;
+	M_Menu_Main_f();
+}
+
 /*
  * The loading picture stands until the level is there, for two minutes, or
  * for as long as a server says "loading", and Back is the only way out of a
- * menu for a player with touch alone. What it does in each menu that a
- * command opens, and in each state of one: it goes one step back, and selects
- * nothing, binds nothing and deletes nothing. The connection may be gone by
- * then.
+ * menu for a player with touch alone. So it is where each frame shows another
+ * look of the menu than the one before (FIX513). What it does in each menu
+ * that a command opens, and in each state of one: it goes one step back, and
+ * selects nothing, binds nothing and deletes nothing. The connection may be
+ * gone by then. A run of the upscaler it ends under the picture alone, for
+ * that is more than a step back: elsewhere it waits for the run's end.
  */
 static void
-test_back_under_the_loading_picture(void)
+test_back_on_an_unshown_look(void)
 {
 	/* the states in which the first press ends something and the page stays, then those in which it leaves it */
 	static const struct { const char *name; void (*open)(void); qboolean stays; } states[] = {
@@ -5008,6 +5047,7 @@ test_back_under_the_loading_picture(void)
 		{ "a wait for a button", WaitButtons, true }, { "a wait for a second button", WaitAltButtons, true },
 		{ "textures being upscaled", OpenUpscaleRun, true },
 		{ "the warning of \"run\"", OpenRunWarning, false }, { "the warning of \"fit to this Mac\"", OpenFitWarning, false },
+		{ "the main menu while textures are upscaled", OpenMainInUpscaleRun, false },
 	};
 	const int nstates = (int)ARRLEN(states);
 	int walked = 0;
@@ -5016,23 +5056,25 @@ test_back_under_the_loading_picture(void)
 	fake_state = SAVE_GOOD;
 	fake_named = true;
 
-	for (int n = 0; n < (nstates + ncommands) * 2 * 2; n++)
+	for (int n = 0; n < (nstates + ncommands) * 3 * 2; n++)
 	{
-		const int i = n / 4 - nstates, before = failed;
-		const qboolean loading = n & 1;
-		const char *const name = (i < 0) ? states[n / 4].name : commands[i].name;
+		const int state = n / 6, i = state - nstates, before = failed;
+		const qboolean picture = n % 3 < 2, loading = n % 3 == 1;
+		const char *const name = (i < 0) ? states[state].name : commands[i].name;
 		const qboolean question = !strcmp(name, "menu_ (video, question)");	/* whose no puts the old mode back */
 		menuframework_s *m;
-		qboolean stays;
+		qboolean stays, runs, ends;
 		int depth, video_writes;
 
-		Confirm((n & 2) != 0, true, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
+		Confirm(n / 3 % 2, true, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
 		cls.state = ca_active;
 		M_ForceMenuOff();
 		num_video_set = up_running = up_cancels = 0;
-		((i < 0) ? states[n / 4].open : commands[i].open)();
+		((i < 0) ? states[state].open : commands[i].open)();
 		m = M_GetActiveMenu();
-		stays = (i < 0) ? states[n / 4].stays : menukeyitem_bind;
+		stays = (i < 0) ? states[state].stays : menukeyitem_bind;
+		runs = up_running;
+		ends = runs && stays && picture;
 
 		if (!m)
 		{
@@ -5043,8 +5085,14 @@ test_back_under_the_loading_picture(void)
 
 		PadRests();
 		command[0] = removed[0] = '\0';
-		SCR_BeginLoadingPlaque();
-		cls.state = loading ? ca_active : ca_disconnected;
+		look_changes = !picture;
+
+		if (picture)
+		{
+			SCR_BeginLoadingPlaque();
+			cls.state = loading ? ca_active : ca_disconnected;
+		}
+
 		FrameAfter(16);
 
 		/* this one's box, "Searching for local servers", has an end */
@@ -5062,7 +5110,8 @@ test_back_under_the_loading_picture(void)
 		CHECK(m_menudepth == depth - !stays && !menukeyitem_bind && !menukeyitem_delete && !Menu_PopupActive(&m_popup));
 		CHECK(!stays || M_GetActiveMenu() == m);
 		CHECK(!command[0] && !removed[0] && !set_calls && (question || num_video_set == video_writes));
-		CHECK(up_cancels == (stays && m == &s_upscale_progress_menu) && !up_running);
+		CHECK(up_cancels == ends && up_running == (runs && !ends));
+		up_running = 0;
 
 		/* and so on, out of every menu under it, to the game, where the console button is */
 		for (int step = 0; step < MAX_MENU_DEPTH && M_GetActiveMenu(); step++)
@@ -5073,19 +5122,22 @@ test_back_under_the_loading_picture(void)
 			CHECK(m_menudepth == depth - 1);
 		}
 
-		CHECK(!M_GetActiveMenu() && cls.key_dest == key_game && cls.disable_screen && !command[0] && !removed[0]);
+		CHECK(!M_GetActiveMenu() && cls.key_dest == key_game && !command[0] && !removed[0]);
+		CHECK(picture == (cls.disable_screen != 0));
 		SCR_EndLoadingPlaque();
+		look_changes = false;
+		menuscale.value = SCALE;
 		PadRests();
 		walked++;
 
 		if (failed != before)
 		{
-			printf("  Back under the loading picture, %s, joy_confirm %d%s\n", name, (int)confirm.value,
-				loading ? ", \"loading\" in every turn" : "");
+			printf("  Back %s, %s, joy_confirm %d%s\n", picture ? "under the loading picture" : "where each frame has another look",
+				name, (int)confirm.value, loading ? ", \"loading\" in every turn" : "");
 		}
 	}
 
-	printf("menukey_test: Back under the loading picture, %d walks\n", walked);
+	printf("menukey_test: Back on a look that no frame had shown, %d walks\n", walked);
 	M_ForceMenuOff();
 	Confirm(0, true, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
 	video_real = false;
@@ -5407,7 +5459,7 @@ test_taps(void)
 	test_tap_between_the_keys();
 	test_pad_does_what_it_is_named();
 	test_box_went_by_itself();
-	test_back_under_the_loading_picture();
+	test_back_on_an_unshown_look();
 	test_loading_picture(0);
 	test_loading_picture(1);
 	test_touch_in_a_servers_line();

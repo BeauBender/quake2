@@ -188,7 +188,7 @@ void Touch_SetPage(touch_t *t, unsigned page);
  * Whether a button (TOUCH_BTN_*) was last pressed on this page. The event of
  * a press reaches the menu a turn of IN_Update later than the finger does: it
  * is no answer to a page that came in between (FIX505). Where the answer is
- * no, M_UnseenPress lets Back through under the loading picture.
+ * no, M_UnseenPress lets Back through.
  */
 int Touch_PressedOn(const touch_t *t, int button, unsigned page);
 

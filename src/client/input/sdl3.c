@@ -1752,8 +1752,8 @@ IN_Update(void)
 					break;
 				}
 
-				/* the touch pad's button is for what the menu showed when the finger went down (FIX505); under the
-				   loading picture Back leaves the menu all the same */
+				/* the touch pad's button is for what the menu showed when the finger went down (FIX505); Back goes back
+				   all the same (FIX513) */
 				if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which == touch_joy_id &&
 					cls.key_dest == key_menu && !Touch_PressedOn(&touch, btn, M_PageNumber()))
 				{

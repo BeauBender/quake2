@@ -23,7 +23,8 @@
 # among it; and the same for a button of the touch pad (FIX505), also where the
 # pad is another one than the last frame drew, with no item under the middle of
 # the pad, behind a message box that has just ended by its time, or under the
-# loading picture, where Back alone goes on, and selects nothing in any menu.
+# loading picture. Back alone goes on, and selects nothing in any menu; it and OK
+# do what they are named, whatever "joy_confirm" says (FIX513).
 # And that visionOS's pinch, through sdl3.c's IN_MenuPointer, does nothing on a
 # page no frame has shown (FIX467).
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with

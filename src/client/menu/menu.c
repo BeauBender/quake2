@@ -8241,7 +8241,7 @@ M_Tap(float x, float y)
  * it all (M_Covered). Until a frame has shown the change each answer is a new
  * one, so that no tap acts on what the player has not seen, and no button of
  * the touch pad either (Touch_PressedOn), but for the Menu button
- * (IN_TouchMenuKey) and for Back under the loading picture (M_UnseenPress).
+ * (IN_TouchMenuKey) and for Back (M_UnseenPress).
  * What is as the last frame showed it, with no page opened or left and no
  * flag changed since, has that frame's number, also when a size or a side was
  * something else in between; no other number comes twice.
@@ -8260,17 +8260,21 @@ M_Covered(void)
 
 /*
  * A press of a button of the touch pad that is none for the look of the menu
- * now (Touch_PressedOn): it does nothing, but for Back while the loading
- * picture stands, which may be two minutes. With touch alone Back is the way
- * out of the menu there. It comes as Esc and not as the pad's button, which a
- * wait for a key would bind: Esc selects nothing in any menu. It does not go
- * through IN_KeyEvent, where Esc does nothing under the picture (Key_Event),
- * so it asks and marks here what that does.
+ * now (Touch_PressedOn): it does nothing, but for Back. With touch alone Back
+ * is the way out of the menu where no look counts as shown: the loading
+ * picture may stand for two minutes, and a menu may look different in every
+ * frame (FIX513). It comes as Esc and not as the pad's button, which a wait
+ * for a key would bind: Esc selects nothing in any menu. A run of the upscaler
+ * it would end, which is more than a step back: it does that under the picture
+ * alone. It does not go through IN_KeyEvent, where Esc does nothing under the
+ * picture (Key_Event), so it asks and marks here what that does.
  */
 void
 M_UnseenPress(int key)
 {
-	if (IN_InputOpen() && cls.disable_screen && Key_GetMenuKey(key) == K_ESCAPE)
+	const qboolean ends_run = M_UpscalePageShown() && CL_UpscaleRunning();
+
+	if (IN_InputOpen() && Key_GetMenuKey(key) == K_ESCAPE && (cls.disable_screen || !ends_run))
 	{
 		const cbufline_t line = Cbuf_BeginKey();
 
