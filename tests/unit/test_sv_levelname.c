@@ -1577,6 +1577,13 @@ T_455Who_f(void)
 	t455_who = Cbuf_ExecutingServerText();
 }
 
+/* A key pressed while the line runs, whatever it is bound to. */
+static void
+T_455Press_f(void)
+{
+	Key_AddBindingText('x', "t455who\n");
+}
+
 /* What SV_InitGame does first in the client program, and not in this one. */
 static void
 T_455Drop_f(void)
@@ -1594,6 +1601,7 @@ t455_start(void)
 	Cmd_AddCommand("bind", T_455Bind_f);
 	Cmd_AddCommand("t455who", T_455Who_f);
 	Cmd_AddCommand("t455drop", T_455Drop_f);
+	Cmd_AddCommand("t455press", T_455Press_f);
 	/* the client program: only it keeps an autosave */
 	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
 	Cvar_ForceSet("deathmatch", "0");
@@ -2033,7 +2041,9 @@ TEST(sv_text_says_which_server_wrote_it)
 }
 
 /* What the game here wrote, the player's line: the game's. With anything of
-   another server's in it, before or behind, it is that server's. */
+   another server's in it, before or behind, it is that server's. Two texts in
+   the buffer are two lines, each with its own owner, with no line end between
+   them too (FIX461). */
 static void
 t455_strictest_child(void *arg)
 {
@@ -2073,6 +2083,23 @@ t455_strictest_child(void *arg)
 		T_EQ_INT(t455_who, rows[i].who);
 	}
 
+	for (i = 0; i < 2; i++)
+	{
+		t455_who = -1;
+		(i ? Cbuf_AddServerText : Cbuf_AddGameText)("t455who \"");
+		(i ? Cbuf_AddGameText : Cbuf_AddServerText)("t455none\n");
+		t455_frame();
+		T_EQ_INT(t455_who, -1); /* the quote is open, the line is discarded */
+		(i ? Cbuf_AddServerText : Cbuf_AddGameText)("t455who ");
+		(i ? Cbuf_AddGameText : Cbuf_AddServerText)("t455none\n");
+		t455_frame();
+		T_EQ_INT(t455_who, i ? TEXT_SERVER : TEXT_GAME);
+		(i ? Cbuf_AddServerText : Cbuf_AddGameText)("t455none ");
+		(i ? Cbuf_AddGameText : Cbuf_AddServerText)("t455who\n");
+		t455_frame();
+		T_EQ_INT(t455_who, i ? TEXT_GAME : TEXT_SERVER);
+	}
+
 	printf("t455 refused\n");
 	t455_player("map t272ok $t455gn $t455sn\n");
 
@@ -2080,6 +2107,16 @@ t455_strictest_child(void *arg)
 	t455_state(T455_GAME);
 	t455_player("t455ga\n");
 	T_EQ_INT(Com_ServerState(), ss_pic);
+
+	/* a key that the game bound, pressed in another server's line */
+	t455_sent("bind x t455who\n");
+	t455_frame();
+	t455_key('x');
+	T_EQ_INT(t455_who, TEXT_GAME);
+	t455_state(T455_NONE);
+	t455_sent("t455press\n");
+	t455_frame();
+	T_EQ_INT(t455_who, TEXT_SERVER);
 
 	/* the same body from the game here: the alias is the game's, and it
 	   stays so when another server sends it again */
