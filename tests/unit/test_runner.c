@@ -138,23 +138,28 @@ require_fails(void *arg)
 /* A child that fails ends there: it never goes back into the runner, where
    it would run the rest of the suite over the parent's scratch directory
    and leave that for the parent's tests (FIX468). Red before: each child
-   runs the tests after this one and ends with the runner's status. */
+   says "not ok" for this test, as the runner does, and runs the tests after
+   it. */
 TEST(runner_failed_child_ends_there)
 {
 	static char out[1 << 16];
 	int before = t_failures();
-	int dropped, drop_added, required, require_added;
+	int dropped, drop_added, drop_back, required, require_added, require_back;
 
 	dropped = t_expect_exit(drop_after_a_rearm, NULL, out, sizeof(out));
 	drop_added = t_failures() - before;
+	drop_back = strstr(out, "not ok ") != NULL;
 	required = t_expect_exit(require_fails, NULL, out, sizeof(out));
 	require_added = t_failures() - before - drop_added;
+	require_back = strstr(out, "not ok ") != NULL;
 
 	/* the failure of the second child is the expected one */
 	t_set_failures(before);
 
 	T_EQ_INT(dropped, 3);
 	T_EQ_INT(drop_added, 0);
+	T_EQ_INT(drop_back, 0);
 	T_EQ_INT(required, 1);
 	T_EQ_INT(require_added, 1);
+	T_EQ_INT(require_back, 0);
 }

@@ -63,7 +63,10 @@ for the light point. `test_sw_model.c` also includes what draws a face
 that set a texture's filter noted (FIX444). The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
-proved nothing never passes. `make clean` removes the build.
+proved nothing never passes. `make clean` removes the build. Run it
+between builds with `ASAN=1`, `UBSAN=1` and `DEBUG=1`: they share the
+directory `build/debug/`, and a change of flags alone compiles no object
+again.
 
 Options for the runner go into `TEST_ARGS`:
 

@@ -113,7 +113,8 @@ sd_path(char *out, size_t n, const char *rel)
 	snprintf(out, n, "%s/%s", FS_Gamedir(), rel);
 }
 
-/* called in a child too, so no T_REQUIRE */
+/* That file with this text. One that cannot be made fails the test, which
+   goes on. */
 static void
 sd_write(const char *rel, const char *text)
 {
