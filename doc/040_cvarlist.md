@@ -258,9 +258,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   reasons these cannot be overridden: '.dll', '.dylib', '.lib', '.so' and
   '.a' to prevent downloading of libraries which could be injected into
   the Portmanbeau Quake II process. A name ending in '.cfg' is refused too
-  (any case), so that a downloaded script is never run as commands by
-  `exec`, at the next start or on every `game` change as `config.cfg` or
-  `autoexec.cfg`. A name ending in '.pak' is refused as well: the
+  (any case), so that a downloaded script is never run as commands
+  at the next start or on every `game` change as `config.cfg` or
+  `autoexec.cfg`. A text with another ending is taken: if you run it with
+  `exec`, its lines count as the server's. A name ending in '.pak' is refused as well: the
   filesystem mounts such a container ahead of the loose files of its
   directory, so a `config.cfg` or `autoexec.cfg` inside it would be run
   the same way. A name with no '/' (a file at the top of a game
