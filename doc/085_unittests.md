@@ -38,8 +38,12 @@ software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `main()` is replaced by the
 test runner. The test objects also define `YQ2_UNIT_TESTS`, which builds
 the hooks only a test calls (`Sys_ForgetHomeDir`, which clears the cached
-home directory; no shipped binary holds them) and the macOS client's data
-folder code. `tests/unit/test_bspgraph.c` includes the renderers' shared
+home directory, and `sys_test_binary_dir`, with which the runner gives each
+run a binary directory of its own, `<scratch>/bin/`; no shipped binary holds
+them) and the macOS client's data folder code. Two runs may run at once and
+another program may hold UDP port 27910, so a test writes nothing beside the
+real binary and does not depend on that port being free.
+`tests/unit/test_bspgraph.c` includes the renderers' shared
 BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`
 names that file as a prerequisite of the test object, since Darwin
 builds track no include dependencies. In the same way

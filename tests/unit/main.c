@@ -738,6 +738,15 @@ t_engine_init(void)
 	   (FS_BuildRawPath always adds it), never the user's home: the
 	   same switch as the -portable command line option. */
 	is_portable = true;
+
+	/* The binary's directory is <tmp>/bin/, so two runs of one build do
+	   not meet in it (FIX460). The empty file stands for the binary. */
+	static char bindir[MAX_OSPATH];
+
+	t_write_file("bin/yq2test", "", 0);
+	snprintf(bindir, sizeof(bindir), "%s/bin/", t_tmp);
+	sys_test_binary_dir = bindir;
+
 	t_write_file("data/baseq2/.keep", "", 0);
 	snprintf(datadir, sizeof(datadir), "%s/data", t_tmp);
 	FS_InitFilesystem();
@@ -745,15 +754,8 @@ t_engine_init(void)
 	/* The generic search path leaves fs_gamedir at the last raw path
 	   (the binary's directory); resetting to baseq2 points it at the
 	   first, <tmp>/data/baseq2, so that what the engine writes while
-	   baseq2 is the game lands in the scratch directory. Not everything
-	   stays there: FS_BuildRawPath always puts the binary's own
-	   directory on the search path, and the engine creates
-	   <bindir>/baseq2/scrnshot at start-up and, when a test switches to
-	   a mod, <bindir>/<mod>/scrnshot (fs_gamedir is <bindir>/<mod> while
-	   the mod is active). No source change can avoid that, so these
-	   empty directories are left under build/; the tests write no file
-	   while a mod is active. scripts/coverage.sh starts from an empty
-	   build/coverage so that they cannot make two runs differ. */
+	   baseq2 is the game lands there. While a mod is active fs_gamedir
+	   is <tmp>/bin/<mod>. */
 	FS_BuildGameSpecificSearchPath("");
 
 	developer = Cvar_Get("developer", "0", 0);
