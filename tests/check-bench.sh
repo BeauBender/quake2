@@ -838,6 +838,7 @@ gitc() {
 	git -C "${repo:?}" -c user.name=zzq -c user.email=zzq@example.invalid -c commit.gpgsign=false "$@"
 }
 git -c init.defaultBranch=main init -q "${repo:?}"
+git -C "${repo:?}" config maintenance.auto false
 mkdir "${repo:?}/src" "${repo:?}/docs"
 printf 'all:\n' > "${repo:?}/Makefile"
 printf 'int a;\n' > "${repo:?}/src/a.c"
