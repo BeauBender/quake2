@@ -436,7 +436,8 @@ mutant g-zombie-holds supervise_group.h signal-term "a group whose processes had
 	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 0;/' -Wno-unused-parameter
 # guard: a stop of a group id of 0 or 1 or of the caller's own group signals
 # nothing. kill(2) is a stand-in here, so what drops the guard signals
-# nothing either.
+# nothing either; that the header calls the stand-in is shown first, with
+# another group and the signal 0, and no other id is tried when it does not.
 cat > "$tmp/guard.c" << 'EOC'
 #include <signal.h>
 #include <stdio.h>
@@ -457,11 +458,16 @@ no_kill(pid_t to, int sig)
 int
 main(void)
 {
-	printf("signalled:");
+	printf("signalled");
+	sg_group(7, 0);
+	if (calls != 1)
+	{
+		printf(" with something other than kill\n");
+		return 2;
+	}
 	sg_stop(0, SIGTERM);
 	sg_stop(1, SIGTERM);
 	sg_stop(getpgrp(), SIGTERM);
-	sg_group(7, SIGKILL);
 	printf("\n");
 	return calls != 1;
 }
@@ -479,7 +485,9 @@ for g in 'pgid <= 1' 'pgid == getpgrp()'; do
 		fail "guard mutant $g: cannot make its copy"
 	_gk=$(diff "$lib/supervise_group.h" "$tmp/m-guard/supervise_group.h" | grep -c '^>') || _gk=0
 	[ "$_gk" -eq 1 ] || fail "guard mutant $g changes $_gk lines, not 1: its pattern no longer fits supervise_group.h"
-	guarded "$tmp/m-guard" && fail "guard mutant $g survived"
+	_gs=0
+	guarded "$tmp/m-guard" || _gs=$?
+	[ "$_gs" -eq 1 ] || { cat "$tmp/guard.out" >&2; fail "guard mutant $g gave $_gs, not 1"; }
 	echo "check-supervise: with no \"$g\" a stop would have $(cat "$tmp/guard.out")"
 done
 # The fake's mutant (FIX225): the handlers and the channel set after the
