@@ -91,6 +91,8 @@ for set in $sets; do
 	grep -vxF -e "-include \$($set)" Makefile > "$S/Makefile.mut"
 	if included "$S/Makefile.mut" "$set"; then
 		bad "mutant: a Makefile without -include \$($set) passed"
+	else
+		ok "mutant: a Makefile without -include \$($set) is found"
 	fi
 done
 
@@ -149,7 +151,7 @@ fi
 # The shaders whose compile lines lack -MMD -MP under the Makefile $1, one per
 # word; the dry run stays in shaders.n
 metal_missing() {
-	mk "$1" -n -B METAL_SHADERS=yes ref_metal > "$T/shaders.n" 2>&1
+	mk "$1" -n -B METAL_SHADERS=yes ref_metal > "$T/shaders.n" 2> "$T/obj.err"
 	for f in src/client/refresh/metal/*.metal; do
 		grep -F -e " -c $f " "$T/shaders.n" | grep -q -e ' -MMD -MP ' || printf '%s ' "$f"
 	done

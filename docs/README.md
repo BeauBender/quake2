@@ -60,7 +60,7 @@ ships with releases; `docs/` (this directory) is for working on the code.
 | `card-close-labels.yml` | An issue that the owner closes | Sets the labels of a closed card (see "Card labels" above) |
 | `ci-capacity-rerun.yml` | A finished run of `macos.yml` | Runs the failed jobs once more when no hosted runner took them ([PERF9](runbook/PERF9.md)) |
 | `cppcheck.yml` | A pull request that is opened or pushed to, a push to `main` | Cppcheck |
-| `macos.yml` | The same, and every night | Build, unit tests, coverage and invariants on macOS; CodeQL at night only ([record 0018](decisions/0018-ci-once-per-change.md)) |
+| `macos.yml` | A pull request that is opened or pushed to, a push to `main`, and every night | Build, unit tests, coverage and invariants on macOS; CodeQL at night only ([record 0018](decisions/0018-ci-once-per-change.md)) |
 | `prune-branches.yml` | Every Monday, and the owner by hand | Prints which remote branches have their work on `main`; deletes them only when the owner starts it by hand with `apply` set |
 
 ## Source (`src/`)
