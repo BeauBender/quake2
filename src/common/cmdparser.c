@@ -1040,7 +1040,8 @@ Cbuf_Execute(void)
 		}
 	}
 
-	/* a line can have reset the source, and come back (Cbuf_ResetSource) */
+	/* Com_Error, the one caller of Cbuf_ResetSource, does not come back here;
+	   a test's line does */
 	if (cbuf_nested > 0)
 	{
 		cbuf_nested--;

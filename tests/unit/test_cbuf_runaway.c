@@ -830,7 +830,7 @@ RW_CHILD(runaway_limit_of_bytes)
 	}
 }
 
-/* t_long: queues itself, 512 bytes long */
+/* t_long, t_lins: queue themselves, 512 bytes long, at the end and in front */
 static void
 T_Long_f(void)
 {
@@ -838,15 +838,24 @@ T_Long_f(void)
 	Cbuf_AddText(TXT("t_long %504s\n", ""));
 }
 
+static void
+T_LongInsert_f(void)
+{
+	T_Round_f();
+	Cbuf_InsertText(TXT("t_lins %504s\n", ""));
+}
+
 /* The length counts of every text, not of a file's alone: of an alias, of a
    value and of what a command queues (512 bytes each, 2048 of them). */
 RW_CHILD(runaway_limit_of_bytes_of_every_text)
 {
 	static const char *const calls[] = {"t_big\n", "vstr t_bigv\n"};
+	static const char *const own[] = {"t_long\n", "t_lins\n"};
 	int way, more, i;
 
 	rw_setup(1 << 30);
 	Cmd_AddCommand("t_long", T_Long_f);
+	Cmd_AddCommand("t_lins", T_LongInsert_f);
 	rw_run(TXT("alias t_big \"t_round %503s\"\nset t_bigv \"t_round %504s\"\n", "", ""), false);
 
 	for (way = 0; way < 2; way++)
@@ -866,10 +875,13 @@ RW_CHILD(runaway_limit_of_bytes_of_every_text)
 		}
 	}
 
-	rw_forget();
-	rw_run("t_long\n", false);
-	T_EQ_INT(rounds, 2049);
-	T_EQ_INT(rw_said(STOPPED), 1);
+	for (way = 0; way < 2; way++)
+	{
+		rw_forget();
+		rw_run(own[way], false);
+		T_EQ_INT(rounds, 2049);
+		T_EQ_INT(rw_said(STOPPED), 1);
+	}
 }
 
 /* The largest number of game directories that name the next one, one more,
@@ -990,10 +1002,11 @@ RW_CHILD(runaway_not_any_latched_cvar)
 	T_EQ_INT(rw_said(STOPPED), 0);
 }
 
-/* Whatever the config files and a server do, half of the smallest stack that
-   the engine runs on (1 MB) holds it, with the sanitizers too: loops of the
-   player's files that a server starts as often as it may. The Cbuf_Execute
-   calls within one another are 32 at most, each no larger than the first. */
+/* Whatever the config files and a server do in one run, half of the smallest
+   stack that the engine runs on (1 MB) holds it, with the sanitizers too:
+   loops of the player's files that a server starts as often as it may. The
+   Cbuf_Execute calls within one another are 32 at most, each no larger than
+   the first. */
 RW_CHILD(runaway_takes_little_stack)
 {
 	loop_t l = {{GAME, GAME}, false, "", TEXT_SERVER};
