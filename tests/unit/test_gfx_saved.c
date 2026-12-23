@@ -3056,6 +3056,49 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	gs_custom_end();
 }
 
+/* value into cvar as the text of the game that runs here writes it */
+static void
+gs_game(const char *cvar, const char *value)
+{
+	gs_line(false, va("set %s 9\n", cvar));
+	Cbuf_AddGameText(va("set %s %s\n", cvar, value));
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString(cvar), value);
+	T_EQ_INT(Cvar_ServerWrote(cvar), TEXT_GAME);
+}
+
+/* a value of the running game's that the player's choice replaced, and that a "no" or a renderer that does not start
+   brings back: words of both, not another server's own, which that server could have sent (FIX456) */
+TEST(gfxleave_the_running_games_value_comes_back_as_no_servers_own)
+{
+	gs_move(0);
+	gs_game("r_mode", "8");
+	gs_restart();
+	gs_step("video mode", 1);
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_CHECK(gs_asks());
+	T_EQ_INT(Cvar_ServerWrote("r_mode"), TEXT_PLAYER);
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(false), "metal 8 0 ");
+	T_EQ_INT(Cvar_ServerWrote("r_mode"), TEXT_BOTH);
+	T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
+
+	gs_custom(0);
+	gs_game("r_metalfx_scale", "0.3");
+	gs_choose(VIDGFX_BALANCED);
+	gs_fails = "metal";
+	gs_fails_with = "r_presentation";
+	gs_leave();
+	T_CHECK(strstr(gs_said, "did not start") != NULL);
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.3");
+	T_EQ_INT(Cvar_ServerWrote("r_metalfx_scale"), TEXT_BOTH);
+	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);
+	gs_custom_end();
+}
+
 /* two presets before the restart comes: one restart, and what ran before the first is what comes back */
 TEST(gfxleave_two_before_the_restart)
 {
