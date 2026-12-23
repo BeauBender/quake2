@@ -7,6 +7,8 @@
 #
 # One entry per line: <check>|<fixed text of the skip line>|<reason>
 check-bench.sh|SIGINT is ignored where this check runs, so the INT tests are skipped|SIGINT is ignored by the caller (the merge gate starts the gate so); skipping the INT tests is the intended behaviour there
+check-bench.sh|if [ "$WORKER" = cases ]; then|not a skip (PERF8): the file empties WORKER at its top and only its own --worker argument sets it; the branch runs the cases, each with a status that the check reads, and ends the worker
+check-bench.sh|if [ -z "$WORKER" ]; then|not a skip (PERF8): the same variable; the branch is the whole check, every case and every mutant by its workers, and ends it
 check-gate-parallel.sh|SIGINT is ignored where this check runs, so $1 is skipped|SIGINT is ignored by the caller (the merge gate starts the gate so); skipping the SIGINT cases is the intended behaviour there, and the self-test counts them
 check-gate-parallel.sh|skipped as SIGINT is ignored here)|the ok line's count of the SIGINT cases above, not a skip of its own
 check-checkout-current.sh|selftest: case: skipped, the scratch volume is case-sensitive|the case-folding case needs a case-insensitive volume; a case-sensitive one cannot show it, and the rest of the self-test runs

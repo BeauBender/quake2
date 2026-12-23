@@ -87,7 +87,7 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
 static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
-								   M_SetArmed and each server found */
+								   M_SetArmed, each server found and each new list to confirm */
 
 static menupopup_s m_popup;
 
@@ -130,6 +130,30 @@ M_NameFitsCommand(const char *name)
 		3000);
 
 	return false;
+}
+
+/*
+ * A field that shows a cvar's text and writes it back later: when the menu
+ * closes, by whatever line or message, or when it starts a game. The text
+ * that a server wrote stays the server's then, and the player's the player's,
+ * whoever has written the cvar while the menu was open (FIX454). A text that
+ * the player edited is theirs (FIX443), but for one that still holds a part
+ * of the server's and would do something in a line: they may not have seen
+ * what it does. Emptied and typed anew, any text but the server's own is
+ * theirs: that one typed again changes nothing, and so no owner.
+ */
+static void
+M_FieldFromCvar(menufield_s *f, const char *var_name, int len, int vislen)
+{
+	Field_InitState(f, Cvar_VariableString(var_name), len, vislen);
+	f->by_server = Cvar_ServerWrote(var_name);
+}
+
+static void
+M_FieldToCvar(const menufield_s *f, const char *var_name)
+{
+	Cvar_SetBack(var_name, f->buffer,
+		(f->generic.touched && Cmd_TextIsPlain(f->buffer)) ? TEXT_PLAYER : f->by_server);
 }
 
 static void
@@ -191,6 +215,12 @@ M_SetArmed(int *flag, int on)
 		*flag = on;
 		m_pagenumber++;
 	}
+}
+
+void
+M_ShowMessage(const char *text)
+{
+	Menu_StartPopup(&m_popup, text, 0);	/* until a key closes it */
 }
 
 static void
@@ -754,6 +784,8 @@ M_Main_Draw(menuframework_s *m)
 		M_DrawCursor(item->x - m_cursor_width, item->y,
 			(cls.realtime / 100) % NUM_CURSOR_FRAMES);
 	}
+
+	Menu_DrawPopup(320, 240, &m_popup);
 }
 
 void
@@ -1668,7 +1700,7 @@ extern qboolean show_gyro;
 static void
 StickLayoutFunc(void *unused)
 {
-	Cvar_SetValue("joy_layout", (int)s_stk_layout_box.curvalue);
+	Cvar_SetValueByPlayer("joy_layout", (int)s_stk_layout_box.curvalue);
 }
 
 static void
@@ -1869,13 +1901,13 @@ CalibrationFinishedCallback(void)
 static void
 GyroModeFunc(void *unused)
 {
-	Cvar_SetValue("gyro_mode", (int)s_gyro_mode_box.curvalue);
+	Cvar_SetValueByPlayer("gyro_mode", (int)s_gyro_mode_box.curvalue);
 }
 
 static void
 GyroSpaceFunc(void *unused)
 {
-	Cvar_SetValue("gyro_space", s_gyro_space_box.curvalue);
+	Cvar_SetValueByPlayer("gyro_space", s_gyro_space_box.curvalue);
 
 	// Force the menu to refresh.
 	M_PopMenu(true);
@@ -1885,13 +1917,13 @@ GyroSpaceFunc(void *unused)
 static void
 GyroLocalRollFunc(void *unused)
 {
-	Cvar_SetValue("gyro_local_roll", s_gyro_local_roll_box.curvalue);
+	Cvar_SetValueByPlayer("gyro_local_roll", s_gyro_local_roll_box.curvalue);
 }
 
 static void
 GyroAccelerationFunc(void *unused)
 {
-	Cvar_SetValue("gyro_acceleration", s_gyro_acceleration_box.curvalue);
+	Cvar_SetValueByPlayer("gyro_acceleration", s_gyro_acceleration_box.curvalue);
 
 	// Force the menu to refresh.
 	M_PopMenu(true);
@@ -1903,10 +1935,16 @@ GyroAcceThreshFunc(void *unused)
 {
 	// Make sure the accel upper threshold is always greater than or equal to
 	// the accel lower threshold.
-	const float min_value = Cvar_VariableValue("gyro_accel_lower_thresh");
-	float value = Cvar_VariableValue("gyro_accel_upper_thresh");
-	value = ClampCvar(min_value, GYRO_MAX_ACCEL_THRESH, value);
-	Cvar_SetValue("gyro_accel_upper_thresh", value);
+	const float min_value = ClampCvar(GYRO_MIN_ACCEL_THRESH, GYRO_MAX_ACCEL_THRESH,
+		Cvar_VariableValue("gyro_accel_lower_thresh"));
+	const float value = Cvar_VariableValue("gyro_accel_upper_thresh");
+
+	// The slider has written the one the player moved. The other goes with it.
+	if (value < min_value || value > GYRO_MAX_ACCEL_THRESH)
+	{
+		Cvar_SetValueByPlayer("gyro_accel_upper_thresh",
+			ClampCvar(min_value, GYRO_MAX_ACCEL_THRESH, value));
+	}
 }
 
 static void
@@ -2170,7 +2208,7 @@ JoyPresetFunc(void *unused)
 static void
 JoyAdvancedFunc(void *unused)
 {
-	Cvar_SetValue("joy_advanced", s_joy_advanced_box.curvalue);
+	Cvar_SetValueByPlayer("joy_advanced", s_joy_advanced_box.curvalue);
 	RefreshJoyMenuFunc(NULL);
 }
 
@@ -2201,21 +2239,33 @@ ConfigGyroFunc(void *unused)
 static void
 TouchControlsFunc(void *unused)
 {
-	Cvar_SetValue("in_touch", s_joy_touch_box.curvalue);
+	Cvar_SetValueByPlayer("in_touch", s_joy_touch_box.curvalue);
 }
 
 static void
 TouchSwapFunc(void *unused)
 {
-	Cvar_SetValue("in_touch_swap", s_joy_touch_swap_box.curvalue);
+	Cvar_SetValueByPlayer("in_touch_swap", s_joy_touch_swap_box.curvalue);
+}
+
+/*
+ * "invert mouse" and "invert pitch" are the sign of a speed. Its size stays the player's own; a server's, which the
+ * item does not show and which may be 0 or no number, gives way to the default's (FIX443). A speed of the player's
+ * that has no sign, 0 say, stays too, and the item says "no" again.
+ */
+static void
+InvertSpeed(menulist_s *l, const cvar_t *speed)
+{
+	const float v = fabsf(Cvar_ServerWrote(speed->name) ? (float)atof(speed->default_string) : speed->value);
+
+	Cvar_SetValueByPlayer(speed->name, l->curvalue ? -v : v);
+	l->curvalue = (speed->value < 0);
 }
 
 static void
 InvertJoyPitchFunc(void *unused)
 {
-	float v = fabsf(Cvar_VariableValue("joy_pitchspeed"));
-
-	Cvar_SetValue("joy_pitchspeed", s_joy_invertpitch_box.curvalue ? -v : v);
+	InvertSpeed(&s_joy_invertpitch_box, joy_pitchspeed);
 }
 
 static void
@@ -2477,7 +2527,7 @@ static menuaction_s s_options_upscale_action;
 static void
 CrosshairFunc(void *unused)
 {
-	Cvar_SetValue("crosshair", (float)s_options_crosshair_box.curvalue);
+	Cvar_SetValueByPlayer("crosshair", (float)s_options_crosshair_box.curvalue);
 }
 
 static void
@@ -2502,9 +2552,9 @@ CrosshairColorFunc(void *unused)
 		idx = 0;
 	}
 
-	Cvar_SetValue("crosshair_color_r", color_values[idx][0]);
-	Cvar_SetValue("crosshair_color_g", color_values[idx][1]);
-	Cvar_SetValue("crosshair_color_b", color_values[idx][2]);
+	Cvar_SetValueByPlayer("crosshair_color_r", color_values[idx][0]);
+	Cvar_SetValueByPlayer("crosshair_color_g", color_values[idx][1]);
+	Cvar_SetValueByPlayer("crosshair_color_b", color_values[idx][2]);
 }
 
 static void
@@ -2522,19 +2572,19 @@ CustomizeJoyFunc(void *unused)
 static void
 AlwaysRunFunc(void *unused)
 {
-	Cvar_SetValue("cl_run", s_options_alwaysrun_box.curvalue);
+	Cvar_SetValueByPlayer("cl_run", s_options_alwaysrun_box.curvalue);
 }
 
 static void
 FreeLookFunc(void *unused)
 {
-	Cvar_SetValue("freelook", s_options_freelook_box.curvalue);
+	Cvar_SetValueByPlayer("freelook", s_options_freelook_box.curvalue);
 }
 
 static void
 ControlsSetMenuItemValues(void)
 {
-	s_options_oggshuffle_box.curvalue = Cvar_VariableValue("ogg_shuffle");
+	s_options_oggshuffle_box.curvalue = ClampCvar(0, 3, Cvar_VariableValue("ogg_shuffle"));
 	s_options_oggenable_box.curvalue = (Cvar_VariableValue("ogg_enable") != 0);
 	s_options_alwaysrun_box.curvalue = (cl_run->value != 0);
 	s_options_invertmouse_box.curvalue = (m_pitch->value < 0);
@@ -2593,27 +2643,25 @@ ControlsResetDefaultsFunc(void *unused)
 static void
 InvertMouseFunc(void *unused)
 {
-	float v = fabsf(m_pitch->value);
-
-	Cvar_SetValue("m_pitch", s_options_invertmouse_box.curvalue ? -v : v);
+	InvertSpeed(&s_options_invertmouse_box, m_pitch);
 }
 
 static void
 LookstrafeFunc(void *unused)
 {
-	Cvar_SetValue("lookstrafe", s_options_lookstrafe_box.curvalue);
+	Cvar_SetValueByPlayer("lookstrafe", s_options_lookstrafe_box.curvalue);
 }
 
 static void
 OGGShuffleFunc(void *unused)
 {
-	Cvar_SetValue("ogg_shuffle", s_options_oggshuffle_box.curvalue);
+	Cvar_SetValueByPlayer("ogg_shuffle", s_options_oggshuffle_box.curvalue);
 }
 
 static void
 EnableOGGMusic(void *unused)
 {
-	Cvar_SetValue("ogg_enable", s_options_oggenable_box.curvalue);
+	Cvar_SetValueByPlayer("ogg_enable", s_options_oggenable_box.curvalue);
 
 	if (s_options_oggenable_box.curvalue)
 	{
@@ -3424,6 +3472,7 @@ KeyPresetApplyFunc(void *unused)
 	KeyPreset_FreePlan(&s_keypreset_shown);
 	s_keypreset_shown = fresh;
 	memset(&fresh, 0, sizeof(fresh));
+	m_pagenumber++;	/* a finger that was down before does not confirm the new list */
 	KeyPreset_Reset(KEYPRESET_SAY_NEW_LIST);
 }
 
@@ -5540,7 +5589,7 @@ StartServerActionFunc(void *self)
 	Cvar_SetValue("maxclients", ClampCvar(0, maxclients, maxclients));
 	Cvar_SetValue("timelimit", ClampCvar(0, timelimit, timelimit));
 	Cvar_SetValue("fraglimit", ClampCvar(0, fraglimit, fraglimit));
-	Cvar_Set("hostname", s_hostname_field.buffer);
+	M_FieldToCvar(&s_hostname_field, "hostname");
 
 	Cvar_SetValue("singleplayer", 0);
 
@@ -5832,8 +5881,7 @@ StartServer_MenuInit(void)
 	s_hostname_field.generic.x = 0;
 	s_hostname_field.generic.y = y;
 	s_hostname_field.generic.statusbar = NULL;
-	Field_InitState(&s_hostname_field,
-		Cvar_VariableString("hostname"), 12, 12);
+	M_FieldFromCvar(&s_hostname_field, "hostname", 12, 12);
 
 	y += 18;
 	s_startserver_dmoptions_action.generic.type = MTYPE_ACTION;
@@ -6381,23 +6429,23 @@ DownloadCallback(void *self)
 
 	if (f == &s_allow_download_box)
 	{
-		Cvar_SetValue("allow_download", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download", (float)f->curvalue);
 	}
 	else if (f == &s_allow_download_maps_box)
 	{
-		Cvar_SetValue("allow_download_maps", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download_maps", (float)f->curvalue);
 	}
 	else if (f == &s_allow_download_models_box)
 	{
-		Cvar_SetValue("allow_download_models", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download_models", (float)f->curvalue);
 	}
 	else if (f == &s_allow_download_players_box)
 	{
-		Cvar_SetValue("allow_download_players", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download_players", (float)f->curvalue);
 	}
 	else if (f == &s_allow_download_sounds_box)
 	{
-		Cvar_SetValue("allow_download_sounds", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download_sounds", (float)f->curvalue);
 	}
 }
 
@@ -6529,12 +6577,11 @@ AddressBook_MenuInit(void)
 	for (i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
 	{
 		menufield_s *f;
-		const cvar_t *adr;
 		char buffer[20];
 
 		Com_sprintf(buffer, sizeof(buffer), "adr%d", i);
 
-		adr = Cvar_Get(buffer, "", CVAR_ARCHIVE);
+		Cvar_Get(buffer, "", CVAR_ARCHIVE);
 
 		f = &s_addressbook_fields[i];
 
@@ -6544,7 +6591,7 @@ AddressBook_MenuInit(void)
 		f->generic.x = 0;
 		f->generic.y = i * 18 + 0;
 		f->generic.localdata[0] = i;
-		Field_InitState(f, adr->string, 60, 30);
+		M_FieldFromCvar(f, buffer, 60, 30);
 
 		Menu_AddItem(&s_addressbook_menu, f);
 	}
@@ -6560,7 +6607,7 @@ AddressBook_MenuClose(menuframework_s *m)
 		char buffer[20];
 
 		Com_sprintf(buffer, sizeof(buffer), "adr%d", index);
-		Cvar_Set(buffer, s_addressbook_fields[index].buffer);
+		M_FieldToCvar(&s_addressbook_fields[index], buffer);
 	}
 }
 
@@ -6581,6 +6628,7 @@ M_Menu_AddressBook_f(void)
 
 static menuframework_s s_player_config_menu;
 static menufield_s s_player_name_field;
+static int s_player_skin_by_server; /* whose the skin was when the menu opened, a TEXT_* */
 static menubitmap_s s_player_icon_bitmap;
 static menulist_s s_player_model_box;
 static menulist_s s_player_skin_box;
@@ -6645,7 +6693,7 @@ DownloadOptionsFunc(void *self)
 static void
 HandednessCallback(void *unused)
 {
-	Cvar_SetValue("hand", (float)s_player_handedness_box.curvalue);
+	Cvar_SetValueByPlayer("hand", (float)s_player_handedness_box.curvalue);
 }
 
 static void
@@ -6655,7 +6703,7 @@ RateCallback(void *self)
 
 	if (r->curvalue >= 0 && r->curvalue != ARRLEN(rate_tbl))
 	{
-		Cvar_SetValue("rate", rate_tbl[r->curvalue]);
+		Cvar_SetValueByPlayer("rate", rate_tbl[r->curvalue]);
 	}
 }
 
@@ -7055,8 +7103,6 @@ PlayerConfig_Layout(menuframework_s *m)
 static qboolean
 PlayerConfig_MenuInit(void)
 {
-	extern cvar_t *name;
-	const extern cvar_t *skin;
 	cvar_t *hand = Cvar_Get( "hand", "0", CVAR_USERINFO | CVAR_ARCHIVE );
 	static const char *handedness[] = { "right", "left", "center", NULL};
 	char mdlname[MAX_QPATH];
@@ -7070,7 +7116,8 @@ PlayerConfig_MenuInit(void)
 			"No player models\nwere found", 3000);
 	}
 
-	Q_strlcpy(mdlname, skin->string, sizeof(mdlname));
+	Q_strlcpy(mdlname, Cvar_VariableString("skin"), sizeof(mdlname));
+	s_player_skin_by_server = Cvar_ServerWrote("skin");
 
 	slash = Q_strchrs(mdlname, "/\\");
 	if (slash)
@@ -7110,7 +7157,7 @@ PlayerConfig_MenuInit(void)
 	s_player_name_field.generic.callback = NULL;
 	s_player_name_field.generic.x = 0;
 	s_player_name_field.generic.y = 0;
-	Field_InitState(&s_player_name_field, name->string, 20, 20);
+	M_FieldFromCvar(&s_player_name_field, "name", 20, 20);
 
 	s_player_icon_bitmap.generic.type = MTYPE_BITMAP;
 	s_player_icon_bitmap.generic.flags = QMF_INACTIVE;
@@ -7327,11 +7374,9 @@ PlayerConfig_MenuDraw(menuframework_s *m)
 static void
 PlayerConfig_MenuClose(menuframework_s *m)
 {
-	const char* name;
 	const char *mdl, *img;
 
-	name = s_player_name_field.buffer;
-	Cvar_Set("name", name);
+	M_FieldToCvar(&s_player_name_field, "name");
 
 	SelectedModelSkin(&mdl, &img);
 	if (mdl && img)
@@ -7340,7 +7385,19 @@ PlayerConfig_MenuClose(menuframework_s *m)
 
 		Com_sprintf(skin, sizeof(skin), "%s/%s", mdl, img);
 
-		Cvar_Set("skin", skin);
+		/* The names are those of files, which a server can send. The
+		   value counts as a server's, whoever picked it, if the model's
+		   name is no single word to a line, or if the image's holds a
+		   '$', a ';' or a line break: a ';' ends a line too. A blank in
+		   the image's name does not matter: the model's name and the '/'
+		   stand before it, so what follows it is never a line's first
+		   word (FIX454). A skin that a server set stays the server's
+		   until the player picks one (FIX443). */
+		const int whose = (s_player_model_box.generic.touched ||
+				s_player_skin_box.generic.touched) ? TEXT_PLAYER : s_player_skin_by_server;
+
+		Cvar_SetBack("skin", skin, (!whose &&
+				(!Cmd_NameIsWord(mdl) || strpbrk(img, "$;\n\r"))) ? TEXT_SERVER : whose);
 	}
 
 	PlayerModelFree();          // free player skins, models and directories
@@ -8126,11 +8183,12 @@ M_Tap(float x, float y)
  * a finger went down (Touch_SetPage): a menu opened or closed, another page
  * of saved games, a warning, a question or a wait for a key begun or ended
  * (M_SetArmed), a message box opened or ended (by its time too, which
- * nothing else tells), a server found, another window or menu scale (the
- * frame after it places the menu again, Menu_FollowWindow), another safe
- * rectangle (a half turn may move that alone). Until a frame has shown the
- * change each answer is a new one, so that no tap acts on what the player
- * has not seen. It only goes up, so no number comes back.
+ * nothing else tells), a server found, another list of a key preset to
+ * confirm, another window or menu scale (the frame after it places the menu
+ * again, Menu_FollowWindow), another safe rectangle (a half turn may move
+ * that alone). Until a frame has shown the change each answer is a new one,
+ * so that no tap acts on what the player has not seen. It only goes up, so
+ * no number comes back.
  */
 unsigned
 M_PageNumber(void)

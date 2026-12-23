@@ -274,7 +274,7 @@ c_red() {
 	cp "$_rt" "$d/tree/scripts/test.sh"
 	cp "${REDSCHED:-$SCHED}" "$d/tree/scripts/gate-checks.sh"
 	cp scripts/bench/core/common.sh "$d/tree/scripts/bench/core/common.sh"
-	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/tree/scripts/lib/"
+	cp scripts/lib/supervise.sh scripts/lib/supervise.c scripts/lib/supervise_group.h "$d/tree/scripts/lib/"
 	chmod +x "$d/tree/scripts/test.sh" "$d/tree/scripts/gate-checks.sh"
 	printf '#!/bin/sh\necho "make $*" >> "$GQ_EVENTS"\nexit 0\n' > "$d/bin/make"
 	chmod +x "$d/bin/make"
@@ -310,7 +310,7 @@ c_nested() {
 	cp "${CIS:-$top/scripts/ci-checks.sh}" "$d/tree/scripts/ci-checks.sh"
 	cp "$SCHED" "$d/tree/scripts/gate-checks.sh"
 	cp scripts/bench/core/common.sh "$d/tree/scripts/bench/core/common.sh"
-	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/tree/scripts/lib/"
+	cp scripts/lib/supervise.sh scripts/lib/supervise.c scripts/lib/supervise_group.h "$d/tree/scripts/lib/"
 	chmod +x "$d/tree/scripts/ci-checks.sh" "$d/tree/scripts/gate-checks.sh"
 	printf 'check-ci-map.sh\ncheck-b.sh\n' > "$d/tree/tests/ci-checks.txt"
 	fake "$d/tree/tests/check-ci-map.sh" slow 0 0
@@ -351,7 +351,7 @@ rlay() {
 	cp "${RSCHED:-$SCHED}" "$d/tree/scripts/gate-checks.sh"
 	cp "${RECW:-$RECWRITER}" "$d/tree/scripts/gate-times.sh"
 	cp scripts/bench/core/common.sh "$d/tree/scripts/bench/core/common.sh"
-	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/tree/scripts/lib/"
+	cp scripts/lib/supervise.sh scripts/lib/supervise.c scripts/lib/supervise_group.h "$d/tree/scripts/lib/"
 	chmod +x "$d/tree/scripts/test.sh" "$d/tree/scripts/gate-checks.sh"
 	case ${2:-0} in term) _rlm='kill -s TERM $$; exit 1' ;; *) _rlm="exit ${2:-0}" ;; esac
 	printf '#!/bin/sh\necho "make $*" >> "$GQ_EVENTS"\ncase "$*" in *" server game") %s ;; esac\nexit 0\n' "$_rlm" > "$d/bin/make"
@@ -952,7 +952,7 @@ mutants=0
 # a scheduler's copy runs beside the primitive and the supervisor it sources
 mkdir -p "$tmp/sv/bench/core" "$tmp/sv/lib"
 cp scripts/bench/core/common.sh "$tmp/sv/bench/core/common.sh"
-cp scripts/lib/supervise.sh scripts/lib/supervise.c "$tmp/sv/lib/"
+cp scripts/lib/supervise.sh scripts/lib/supervise.c scripts/lib/supervise_group.h "$tmp/sv/lib/"
 # mutant <name> <case> <var> <file> <old> <new>: the case, run with <var>
 # naming the mutated copy of <file>, must fail
 mutant() {

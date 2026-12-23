@@ -124,7 +124,9 @@
 #                               as UTF-8, shows as '?' in --status
 #               seq-hardlink    a hard link planted as seq is refused (70),
 #                               and the file it links to is left alone
-#             and that of FIX314:
+#             and that of FIX314 (the rule by which the group is stopped
+#             and is gone, which the supervisor shares, has its cases and
+#             its mutants in tests/check-supervise.sh, TASK372):
 #               escapee         a timing job whose command leaves a process
 #                               behind it (which ignores TERM and holds a
 #                               lock) frees its grant only once that
@@ -196,8 +198,9 @@
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
 #   helper    scripts/lib/grant.sh builds the grant into a scratch tool
-#             cache, finds it there again, and refuses a cache that group
-#             or others may write.
+#             cache, finds it there again, builds another when the shared
+#             header changed, and refuses a cache that group or others may
+#             write.
 #   shape     no case waits on time: this file holds no sleep and no ps.
 #
 # Every case synchronises on the grant's own event lines (--events, a fifo
@@ -1209,7 +1212,7 @@ widen() {
 	sed "$1" "$GS" > "${cd:?}/w.c" || fail "$cname: sed failed"
 	[ "$(diff "$GS" "${cd:?}/w.c" | grep -c '^>')" -eq 1 ] || fail "$cname: its pattern no longer fits grant.c"
 	# shellcheck disable=SC2086 # the flag lists
-	cc -O1 $W $GF -o "${cd:?}/w.bin" "${cd:?}/w.c" > "${cd:?}/w.cc" 2>&1 || { cat "${cd:?}/w.cc"; fail "$cname: its copy of grant.c does not build"; }
+	cc -O1 $W $GF -I "${src%/*}" -o "${cd:?}/w.bin" "${cd:?}/w.c" > "${cd:?}/w.cc" 2>&1 || { cat "${cd:?}/w.cc"; fail "$cname: its copy of grant.c does not build"; }
 }
 
 # the watcher's list of descriptors (/dev/fd) ends in an error, not at its
@@ -1729,7 +1732,7 @@ mutant() {
 	_md=$(diff "$src" "$tmp/m-$_mn.c" | grep -c '^>') || _md=0
 	[ "$_md" -eq 1 ] || fail "mutant $_mn changes $_md lines, not 1: its pattern no longer fits grant.c"
 	# shellcheck disable=SC2086
-	cc -O1 $W -o "$tmp/m-$_mn" "$tmp/m-$_mn.c" > "$tmp/m-$_mn.cc" 2>&1 ||
+	cc -O1 $W -I "${src%/*}" -o "$tmp/m-$_mn" "$tmp/m-$_mn.c" > "$tmp/m-$_mn.cc" 2>&1 ||
 		{ cat "$tmp/m-$_mn.cc" >&2; fail "mutant $_mn does not build"; }
 	_ob=$BOUND
 	BOUND=${CHECK_GRANT_MUTANT_BOUND:-10}
@@ -1775,7 +1778,7 @@ if [ -z "$mskip" ]; then
 	mutant no-guard burst "a grant in a burst of 16 exited" \
 		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (1)/' 4
 	mutant no-deadline wait-bound "a display job with --wait 1 did not time out behind a display holder" \
-		's/^		if (now_ms() >= deadline)$/		if (0)/'
+		's/^		if (sg_now() >= deadline)$/		if (0)/'
 	mutant blocking-guard guard-bound "a job with --wait 1 did not time out while the guard was held" \
 		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (flock(g_guard, LOCK_EX) == 0)/'
 	mutant cpu-permanent cpu-mismatch "a call with --cpu 2 on an idle state that last counted 4 did not run" \
@@ -1825,7 +1828,7 @@ if [ -z "$mskip" ]; then
 	mutant reset-all-quit quit-kept "an inherited ignore on QUIT was not kept for the command" \
 		's/^		if (sigismember(&g_changed, i) == 1)$/		if (i != SIGKILL \&\& i != SIGSTOP \&\& (g_entry[i].sa_handler = SIG_DFL) == SIG_DFL)/'
 	mutant hup-caught hup-kept "a call started with HUP ignored put a handler over it" \
-		's/^	signal_stop(SIGHUP);$/	signal_set(SIGHUP, on_stop);/'
+		's/^		signal_stop(sg_forward\[k\]);$/		if (sg_forward[k] == SIGHUP) signal_set(SIGHUP, on_stop); else signal_stop(sg_forward[k]);/'
 	mutant passthrough-raw passthrough-signals "a passed-through command did not get its caller's signal state" \
 		'/ev("passthrough/,/execvp/s/^			signals_for_cmd(0);$/			(void)0;/'
 	mutant spawn-raw passthrough-signals "a command the grant started did not get its caller's signal state" \
@@ -1839,7 +1842,7 @@ if [ -z "$mskip" ]; then
 	mutant dir-dot dir-dot "a state directory ending in . or .. was not refused" \
 		's/^	if (strcmp(strrchr(g_dir, .\/.) + 1, ".") == 0 || .*$/	if (0)/'
 	mutant term-kept term-blocked "a call started with TERM blocked did not pass TERM on to its command" \
-		's/^	sigaddset(&unblk, SIGTERM);$/	(void)0;/'
+		's/^		sigaddset(&unblk, sg_forward\[i\]);$/		if (sg_forward[i] != SIGTERM) sigaddset(\&unblk, sg_forward[i]);/'
 	mutant cmd-term-blocked term-blocked "a call started with TERM blocked did not pass TERM on to its command" \
 		's/^		sigdelset(&mask, SIGTERM);$/		(void)0;/'
 	mutant stop-term term-ignored "a HUP to a call started with TERM ignored did not end its command" \
@@ -1860,7 +1863,7 @@ if [ -z "$mskip" ]; then
 	# the command (FIX314): the second job may then find the lock free, and
 	# the grant's status (131, not 143) is what is left to tell
 	mutant quit-unhandled quit-group "a QUIT to the caller's group" \
-		's/^	signal_stop(SIGQUIT);$/	(void)0;/'
+		's/^		signal_stop(sg_forward\[k\]);$/		if (sg_forward[k] != SIGQUIT) signal_stop(sg_forward[k]);/'
 	mutant no-watcher kill-group "a KILL to the grant alone left its command's group running" \
 		's/^		kill(-pgid, SIGKILL);$/		(void)0;/'
 	mutant watcher-keeps watcher-drops "the display unit was still held after the holder was ended with KILL and its command's group stopped" \
@@ -1893,13 +1896,13 @@ if [ -z "$mskip" ]; then
 	mutant cont-command stop-stopped "a stopped command that handles TERM did not run its handler: the grant exited 137, want 3" \
 		's/^			if (kp\[i\].kp_proc.p_stat == SSTOP)$/			if (kp[i].kp_proc.p_pid == pgid)/'
 	mutant no-stop-kill stop-again "a command stopped again after its CONT was not ended: its unit was not free" \
-		's/^	if (now_ms() >= end \&\& !g_self_stop)$/	if (0 \&\& !g_self_stop)/'
+		's/^	if (!killed \&\& !g_self_stop \&\& over(W_GRACE, end))$/	if (0 \&\& !g_self_stop \&\& over(W_GRACE, end))/'
 	mutant no-stop-tick stop-ignored "a running command that goes on after a TERM was not ended: its unit was not free" \
 		's/^		tick(1); \/\* the stop.s own \*\/$/		(void)0;/'
 	mutant cont-running stop-ignored "a command that was not stopped was sent a signal besides the TERM" \
 		's/^			if (kp\[i\].kp_proc.p_stat == SSTOP)$/			if (1)/'
 	mutant self-stop-killed self-stop "a command under --self-stop was ended by the grant" \
-		's/^	if (now_ms() >= end \&\& !g_self_stop)$/	if (now_ms() >= end)/'
+		's/^	if (!killed \&\& !g_self_stop \&\& over(W_GRACE, end))$/	if (!killed \&\& over(W_GRACE, end))/'
 	mutant unrun-stops tostop-unrun "a command that cannot be run, on a terminal set to tostop: the grant did not say so and exit 127" \
 		's/^		signal(SIGTTOU, SIG_IGN);$/		(void)0;/'
 else
@@ -1920,6 +1923,18 @@ part=helper
 	gr_path > "$tmp/gr.out" 2> "$tmp/gr.err" && fail "grant.sh took a tool cache that others may write"
 	chmod 700 "$tmp/cache"
 	grep -q '^grant: the tool cache is refused' "$tmp/gr.err" || fail "grant.sh refused the cache without saying why"
+	# the shared header is part of the source: another one, another binary; a
+	# line moved from its start to the end of grant.c, another again; none, a refusal
+	mkdir "$tmp/other" && cp "$src" "$tmp/other/" &&
+		{ echo '/* another */' && cat "${src%/*}/supervise_group.h"; } > "$tmp/other/supervise_group.h" ||
+		fail "cannot copy the grant's source"
+	GR_SRC_DIR=$tmp/other
+	_o=$(gr_path) && [ "$_o" != "$_g" ] || fail "grant.sh built no new binary for a changed supervise_group.h"
+	cp "${src%/*}/supervise_group.h" "$tmp/other/" && echo '/* another */' >> "$tmp/other/${src##*/}" || fail "cannot copy the grant's source"
+	[ "$(gr_path)" != "$_o" ] || fail "grant.sh built no new binary for a line moved from supervise_group.h to grant.c"
+	rm -f "${tmp:?}/other/supervise_group.h"
+	gr_path > /dev/null 2>&1 && fail "grant.sh took a source with no supervise_group.h beside it"
+	:
 ) || exit 1
 echo "check-grant: scripts/lib/grant.sh builds the grant once, finds it again, and refuses a tool cache others may write"
 

@@ -451,8 +451,8 @@ GI_FreeTags(int tag)
  * out of a map or a savegame, which must not add a command. A text is
  * refused whole if Cbuf_Execute (cmdparser.c) would split it, at a '\n'
  * before the last character or a ';' outside quotes (FIX160), or if it
- * has an unmatched '"', which would turn round the quotes of the text
- * queued next (FIX274). If the refused text has no line end, the game's
+ * has an unmatched '"', which without a line end would turn round the
+ * quotes of the text queued next (FIX274). If the refused text has no line end, the game's
  * next texts in the same server frame are the rest of its line: they are
  * refused too, up to and including the one with the line end.
  */
@@ -495,6 +495,22 @@ SV_GameAddCommandString(const char *text)
 	/* what an earlier call queued of the line ends here */
 	Cbuf_AddText("\n");
 	sv.refusedline = ((p > text) && (p[-1] == '\n')) ? 0 : sv.framenum + 1;
+}
+
+/*
+ * The module's cvar_set and cvar_forceset: what it writes may be the text
+ * of a level (Cvar_SetByGame, FIX454).
+ */
+static cvar_t *
+PF_CvarSet(const char *var_name, const char *value)
+{
+	return Cvar_SetByGame(var_name, value, false);
+}
+
+static cvar_t *
+PF_CvarForceSet(const char *var_name, const char *value)
+{
+	return Cvar_SetByGame(var_name, value, true);
 }
 
 void
@@ -552,8 +568,8 @@ SV_InitGameProgs(void)
 	import.FreeTags = GI_FreeTags;
 
 	import.cvar = Cvar_Get;
-	import.cvar_set = Cvar_Set;
-	import.cvar_forceset = Cvar_ForceSet;
+	import.cvar_set = PF_CvarSet;
+	import.cvar_forceset = PF_CvarForceSet;
 
 	import.argc = Cmd_Argc;
 	import.argv = Cmd_Argv;

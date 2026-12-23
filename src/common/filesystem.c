@@ -1830,6 +1830,14 @@ FS_Dir_f(void)
 
 	wildcard = (Cmd_Argc() > 1) ? Cmd_Argv(1) : "*.*";
 
+	/* a server's line may give dir: like FS_FOpenFile it stays below
+	   the search paths, whoever asks (FIX456) */
+	if (FS_NameEscapes(wildcard))
+	{
+		Com_Printf("dir: refusing a name with a '..' component.\n");
+		return;
+	}
+
 	for (path = FS_NextPath(NULL); path; path = FS_NextPath(path))
 	{
 		strlist_t dirs;
@@ -2200,7 +2208,7 @@ void CL_ConfigNotice(void);
 
 /*
  * Returns true if name can be a game directory: a single file
- * name, without path separators, ':', '..' or control bytes, and
+ * name, without path separators, ':', '..', '$' or control bytes, and
  * shorter than MAX_QPATH, the size of the buffers it is kept in
  * (userGivenGame, cl.gamedir). The empty string is valid and means
  * baseq2.
@@ -2218,7 +2226,9 @@ FS_GameDirValid(const char *name)
 
 	for (c = (const unsigned char *)name; *c; c++)
 	{
-		if (*c < ' ' || *c == 0x7f || *c == '/' || *c == '\\' || *c == ':')
+		/* a '$' has a meaning in a line of command text, and a server
+		   gives the name (FIX454) */
+		if (*c < ' ' || *c == 0x7f || *c == '/' || *c == '\\' || *c == ':' || *c == '$')
 		{
 			return false;
 		}
@@ -2788,6 +2798,11 @@ FS_InitFilesystem(void)
 	fs_basedir = Cvar_Get("basedir", ".", CVAR_NOSET);
 	fs_cddir = Cvar_Get("cddir", "", CVAR_NOSET);
 	fs_gamedirvar = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	/* the engine's copy of game (FS_BuildGameSpecificSearchPath): without
+	   a mod too it is there from the start, so no line can make it one of
+	   its own, whose value would count as game's (Cvar_ServerWrote,
+	   FIX454). Empty, it is in no info string. */
+	Cvar_Get("gamedir", "", CVAR_SERVERINFO | CVAR_NOSET);
 	fs_debug = Cvar_Get("fs_debug", "0", 0);
 
 	// Deprecation warning, can be removed at a later time.

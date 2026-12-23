@@ -64,6 +64,12 @@ and #723.
    TERM, a grace period, then KILL to the group, forwards INT, TERM and HUP,
    and exits as `timeout(1)` does. Harness shell does not `trap` for a child,
    `kill` a child, or `wait` on a child pid outside the supervisor's wrapper.
+
+   *Amended 2026-12-23 (TASK372).* The supervisor forwards QUIT too. How a
+   command's group is stopped and when it is gone is one rule in
+   `scripts/lib/supervise_group.h`, which `supervise.c` and the lock's grant
+   (`scripts/lib/grant.c`, record 0017) both include; `supervise.c` and that
+   header need nothing else of this repository.
 2. **The shells.** The bench core supports `/bin/bash` 3.2 (also as `sh`) as
    its caller shell. Dash and the paths for a shell without job control are
    dropped. The dash cases and paths stay until the migration card that

@@ -442,6 +442,7 @@ static void SWimp_CreateRender(int width, int height);
 static int RE_InitContext(void *win);
 static void RE_GetDrawableSize(int* width, int* height);
 static qboolean RE_SetMode(void);
+static void RE_SetVsync(void);
 
 /*
 ===============
@@ -1519,9 +1520,10 @@ RE_BeginFrame(float camera_separation)
 	/* texture could redraw */
 	texture_high_color = false;
 
-	while (r_vsync->modified)
+	if (r_vsync->modified)
 	{
-		RE_SetMode();
+		RE_SetVsync();
+		r_vsync->modified = false;
 	}
 
 	/*
@@ -2021,6 +2023,29 @@ RE_SetMetalLayerOpaque(SDL_Renderer *r, qboolean opaque)
 #endif
 
 /*
+ * r_vsync, for the renderer that is running: SDL_SetRenderVSync "toggle[s]
+ * VSync of the given renderer" (SDL_render.h), so a change needs neither a
+ * new window nor a new renderer.
+ */
+static void
+RE_SetVsync(void)
+{
+	SDL_SetRenderVSync(renderer, r_vsync->value ? 1 : 0);
+
+#ifdef __APPLE__
+	/* macOS shows every frame of a large window with an opaque
+	   CAMetalLayer at the display's refresh, whatever
+	   displaySyncEnabled says: with r_vsync 0 a window from about
+	   1720x700 points up ran at 60 fps on a 60 Hz display. A layer
+	   that is not opaque is composited like a small one and is not
+	   capped. Every pixel drawn here has alpha 255, so the picture
+	   is the same. With r_vsync 1 the layer stays opaque, as SDL
+	   makes it. */
+	RE_SetMetalLayerOpaque(renderer, r_vsync->value ? true : false);
+#endif
+}
+
+/*
  * True when the buffer takes the drawable's size (the window's pixels),
  * false when it keeps the mode's size in vid. The client decides viddef
  * in GLimp_InitGraphics() with the same function, GLimp_DrawableInPixels()
@@ -2063,15 +2088,7 @@ RE_InitContext(void *win)
 	snprintf(title, sizeof(title), DISPLAYNAME " %s - Soft Render", YQ2VERSION);
 	SDL_SetWindowTitle(window, title);
 
-	if (r_vsync->value)
-	{
-		renderer = SDL_CreateRenderer(window, NULL);
-		SDL_SetRenderVSync(renderer, 1);
-	}
-	else
-	{
-		renderer = SDL_CreateRenderer(window, NULL);
-	}
+	renderer = SDL_CreateRenderer(window, NULL);
 
 	if (!renderer)
 	{
@@ -2079,17 +2096,7 @@ RE_InitContext(void *win)
 		return false;
 	}
 
-#ifdef __APPLE__
-	/* macOS shows every frame of a large window with an opaque
-	   CAMetalLayer at the display's refresh, whatever
-	   displaySyncEnabled says: with r_vsync 0 a window from about
-	   1720x700 points up ran at 60 fps on a 60 Hz display. A layer
-	   that is not opaque is composited like a small one and is not
-	   capped. Every pixel drawn here has alpha 255, so the picture
-	   is the same. With r_vsync 1 the layer stays opaque, as SDL
-	   makes it. */
-	RE_SetMetalLayerOpaque(renderer, r_vsync->value ? true : false);
-#endif
+	RE_SetVsync();
 
 	/* Select the color for drawing. It is set to opaque black here. */
 	SDL_SetRenderDrawColor(renderer, 0, 0, 0, SDL_ALPHA_OPAQUE);
