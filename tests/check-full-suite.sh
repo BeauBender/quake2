@@ -374,7 +374,7 @@ one_same()
 	pull-late) LATE=event=pull_request pull_case "$1" 1 "the run lookup of macos.yml timed out" ;;
 	bad-pull) PULL=x pull_case "$1" 1 "--pull is not a number" ;;
 	# a change of texts only (PERF16): the short check, never "passed"
-	text) TEXTS=1 text_case "$1" 1 "run the text checks alone: the change is of texts only, on $c2," text ;;
+	text) TEXTS=1 text_case "$1" 1 "of texts only, and every other one since $c2," text ;;
 	text-tested) text_case "$1" 0 "since $c2," text commits "map_values(if .tree.sha == \"$t9\" then .tree.sha = \"$t1\" else . end)" ;;
 	text-code | text-own | text-gone | text-no-select | text-silent | text-shallow) text_case "$1" 1 "$none" "${1#text-}" ;;
 	text-other-head) SHA=$part text_case "$1" 1 "$none" text ;;
@@ -382,7 +382,7 @@ one_same()
 	# with a change that a pull request tested and with one that none did
 	text-before-failed) text_case "$1" 1 "did not pass" text pushes "$push[0].conclusion = \"failure\"" ;;
 	text-before-none) text_case "$1" 1 "did not pass" text pushes "$push = []" ;;
-	text-before-stopped) TEXTS=1 text_case "$1" 1 "of texts only, on $c3," text pushes "$stop" ;;
+	text-before-stopped) TEXTS=1 text_case "$1" 1 "since $c3, whose push run passed, was tested by pull request runs 8" text pushes "$stop" ;;
 	text-before-stopped-new) text_case "$1" 1 "$c2: $none" text pushes "$stop" runs "$no8" ;;
 	# a pull request of texts makes no lookup; into another branch it asks for
 	# a run, as any other does
@@ -511,6 +511,18 @@ if [ "$fails" -eq 0 ]; then
 	mutant same pull-other-base '[ "$base" = "$branch" ] && ' ''
 	mutant same pull-gone-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 	mutant same text-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
+	# a change of texts only (PERF16)
+	mutant same text $'"$1"\n\texit 1' $'"$1"\n\texit 0'
+	mutant same text-tested 'tested "${now% *}" "${was% *}" || {' '{'
+	mutant same text-code ' || names=' ' || names=any'
+	mutant same text-own 'git show HEAD^1:scripts' 'git show HEAD:scripts'
+	mutant same text-silent '[ -n "$names" ]' true
+	mutant same text-other-head ' && [ "$(git rev-parse -q --verify HEAD)" = "$sha" ]' ''
+	mutant same text-before-failed 'text=used; }' 'short ""; }'
+	mutant same text-before-stopped-new '"$text:$at" = "yes:$sha"' '"$text" != no'
+	mutant same pull-text '-z HEAD^1 HEAD' '-z HEAD^2 HEAD'
+	mutant same pull-text-into-lane '[ "$branch" = main ] && ' ''
+	mutant same pull-text-no-merge '[ "$pull" = none ] || git rev-parse' 'true || git rev-parse'
 fi
 [ "$fails" -eq 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
 echo "$me: ok ($cases cases, $mutants mutants refused)"
