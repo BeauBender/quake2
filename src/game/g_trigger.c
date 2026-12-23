@@ -86,6 +86,12 @@ multi_trigger(edict_t *ent)
 
 	G_UseTargets(ent, ent->activator);
 
+	/* its targets can remove it */
+	if (!ent->inuse)
+	{
+		return;
+	}
+
 	if (ent->wait > 0)
 	{
 		ent->think = multi_wait;

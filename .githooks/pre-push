@@ -225,7 +225,8 @@ _me="$(git config user.name 2>/dev/null)$nl$(git config user.email 2>/dev/null |
 add_user() { # $1 = value
 	_pub=0
 	_skip=0
-	if printf '%s\n' "$_me" | grep -qiwF -e "$1"; then _pub=1; fi
+	# -c, not -q: it reads to the end, so the write into the pipe cannot fail.
+	if printf '%s\n' "$_me" | grep -ciwF -e "$1" > /dev/null; then _pub=1; fi
 	if owner_is . "$1" && home_is "${HOME:-}" "$1"; then _skip=1; fi
 	add_word user "$1" "$_pub$_skip"
 }
@@ -467,7 +468,15 @@ while read -r lref lsha rref rsha || [ -n "${lref:-}" ]; do
 	# Deleting a ref publishes nothing.
 	[ "$lsha" = "$zero" ] && continue
 
-	hit=$(printf '%s\n%s\n' "$lref" "$rref" | scan name) || die "refused: the ref name check failed internally (ref number $n)"
+	# A file, not a pipe: scan stops at the first match, and the write into a
+	# pipe nobody reads would print an error, with this hook's path, beside the
+	# refusal (FIX441). Keep the subshell, and the redirections outside it: after
+	# a failed write bash 3.2's printf holds the text for the shell's next output,
+	# so without one the refusal would print the names.
+	(printf '%s\n%s\n' "$lref" "$rref") 2> /dev/null > "$td/names" ||
+		die "refused: cannot write the names of ref number $n to a temporary file"
+	# 2> comes first: the shell's own error for a file it cannot read has its path.
+	hit=$(scan name 2> /dev/null < "$td/names") || die "refused: the ref name check failed internally (ref number $n)"
 	case $hit in
 	'') ;;
 	local*) report "$n" "the local ref name contains this machine's ${hit#* } identity; rename the branch"; continue ;;

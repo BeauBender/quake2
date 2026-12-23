@@ -271,13 +271,20 @@ CM_WritePortalState(FILE *f)
 
 /*
  * Reads the portal state from a savegame file
- * and recalculates the area connections
+ * and recalculates the area connections; false,
+ * without that, if the file ends too early
  */
-void
-CM_ReadPortalState(fileHandle_t f)
+qboolean
+CM_ReadPortalState(FILE *f)
 {
-	FS_Read(portalopen, sizeof(portalopen), f);
+	if (fread(portalopen, 1, sizeof(portalopen), f) != sizeof(portalopen))
+	{
+		return false;
+	}
+
 	FloodAreaConnections();
+
+	return true;
 }
 
 /*
@@ -1913,7 +1920,8 @@ CMod_LoadEntityString(const lump_t *l, const char *name)
 		int bufLen = -1;
 
 		nameLen = strlen(name);
-		if (strcmp(name + nameLen - 4, ".bsp") || nameLen > (MAX_QPATH - 1))
+		if ((nameLen < 4) || (nameLen > (MAX_QPATH - 1)) ||
+			strcmp(name + nameLen - 4, ".bsp"))
 		{
 			Com_Printf("%s: unsupported map format '%s'\n", __func__, name);
 		}

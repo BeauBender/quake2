@@ -22,7 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 extern polydesc_t r_polydesc;
 
-extern vec5_t	r_clip_verts[2][MAXWORKINGVERTS+2];
+extern vec5_t	r_clip_verts[2][MAXCLIPVERTS];
 
 /*
 ** R_DrawSprite

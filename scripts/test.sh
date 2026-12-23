@@ -202,6 +202,22 @@ gate_t0=$(date +%s)
 gate_load0=$(sysctl -n vm.loadavg 2> /dev/null) || gate_load0=
 gate_ctimes=$(mktemp "${TMPDIR:-/tmp}/gate-times.XXXXXX" 2> /dev/null) || gate_ctimes=
 gate_sel= gate_step= gate_passed=
+# The HDR light's GPU probe (FIX438, tests/metal/rmb_light_probe.m) is the one
+# guard of what only the GPU shows, and tests/check-ref-metal.sh passes
+# without it on a host that cannot run it. So that check records in the
+# file GATE_HDR_PROBE names whether the probe ran, and gate_exit says it in
+# one line, on every way out: "test.sh: HDR GPU probe: ran..." or
+# "... skipped: <why>", in the gate's last lines and in its record. Where the
+# GPU traces rays (asked below), a gate without the probe is red. That file
+# and the program that asks are in a directory only this account can write.
+unset GATE_HDR_PROBE
+gate_hdrd=$(mktemp -d "${TMPDIR:-/tmp}/gate-hdr.XXXXXX" 2> /dev/null) || gate_hdrd=
+gate_need=
+gate_hdr_read() {
+	gate_hdr=
+	[ ! -f "${GATE_HDR_PROBE:-}" ] || IFS= read -r gate_hdr < "$GATE_HDR_PROBE" || :
+	[ -n "$gate_hdr" ] || gate_hdr="skipped: tests/check-ref-metal.sh recorded nothing"
+}
 gate_say() {
 	gate_sel="$gate_sel${gate_sel:+
 }$1"
@@ -215,6 +231,9 @@ gate_record() {
 gate_exit() {
 	_gx=$?
 	gate_unwatch # (the lock's EXIT trap did this; this one took its place)
+	trap '' PIPE # (a reader that is gone must not change the status: the print below)
+	gate_hdr_read
+	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2> /dev/null || :
 	if [ -n "$gate_passed" ]; then
 		gate_record pass "$_gx"
 	elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then
@@ -224,6 +243,11 @@ gate_exit() {
 	else
 		gate_record fail "$_gx"
 	fi
+	# (both after the record, since on a pipe that nobody reads each can wait:
+	# the print, and the removal, if it is the first child after a stop: there
+	# the shell reports the command the signal killed on its standard error)
+	[ -z "$gate_hdrd" ] || rm -rf "$gate_hdrd" 2> /dev/null || :
+	echo "test.sh: HDR GPU probe: $gate_hdr" || :
 }
 trap gate_exit EXIT
 
@@ -231,11 +255,43 @@ trap gate_exit EXIT
 # the Metal compiler (xcrun -f metal, the test both checks use),
 # tests/check-ref-metal.sh and tests/check-metal-shim.sh fail rather than
 # skip their builds. A host without it still runs them, each saying that its
-# build is skipped. A value already in the environment is kept.
+# build is skipped (a gate whose GPU traces rays is then red all the same:
+# the light probe below needs that build). A value already in the
+# environment is kept.
 if [ "$(uname -s)" = Darwin ] && command -v xcrun > /dev/null 2>&1 && xcrun -f metal > /dev/null 2>&1; then
 	CHECK_REF_METAL_REQUIRE=${CHECK_REF_METAL_REQUIRE:-1}
 	CHECK_METAL_SHIM_REQUIRE=${CHECK_METAL_SHIM_REQUIRE:-1}
 	export CHECK_REF_METAL_REQUIRE CHECK_METAL_SHIM_REQUIRE
+fi
+
+# Does this Mac's GPU trace rays (tests/metal/rt_device.m)? gate_need is
+# what the light probe's line must then start with: "ran:" is a whole run,
+# "ran" also one without the render stage, which that GPU lacks. A question
+# with no answer ends the gate: it is not a no. A tree without the light
+# probe has nothing to ask for (check-ref-metal.sh fails without that source,
+# but only where it built ref_metal.metallib: with no Metal compiler it skips
+# the probe and passes).
+if [ "$(uname -s)" = Darwin ] && [ -f tests/metal/rmb_light_probe.m ]; then
+	gate_step="tests/metal/rt_device.m"
+	gate_rt=
+	if [ -n "$gate_hdrd" ] && ${CC:-cc} -fobjc-arc -o "$gate_hdrd/rt_device" "$gate_step" -framework Foundation -framework Metal -framework CoreGraphics; then
+		gate_rt=$("$gate_hdrd/rt_device") || gate_rt=
+	fi
+	case $gate_rt in
+		"compute=1 render=1") gate_need=ran: ;;
+		"compute=1 render=0") gate_need=ran ;;
+		"compute=0 render=0") ;;
+		*)
+			echo "test.sh: tests/metal/rt_device.m gives no answer, so whether this Mac's GPU can run the HDR GPU probe is not known" >&2
+			exit 1
+			;;
+	esac
+	gate_step=
+fi
+if [ -n "$gate_hdrd" ]; then
+	GATE_HDR_PROBE=$gate_hdrd/probe
+	: > "$GATE_HDR_PROBE"
+	export GATE_HDR_PROBE
 fi
 
 # The checks run through scripts/gate-checks.sh (FIX72): GATE_JOBS at a
@@ -344,7 +400,7 @@ gate_list() {
 # tree's difference; --cc adds what a merge changed beyond its parents),
 # the index and the work tree; gate_untracked adds the untracked files, only
 # where a path is there already (FIX337: with none, the list stays empty and
-# the selector runs every harness check, as a push to main does; an untracked
+# the selector runs every harness check, as the nightly run does; an untracked
 # doc must not turn "no change" into "no harness check")
 gate_paths() {
 	git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z "$1" HEAD -- &&
@@ -447,7 +503,7 @@ else
 	gate_say "test.sh: no harness check is left out: the change reaches every one"
 fi
 if [ -n "$gate_mrun" ]; then
-	gate_say "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; a push to main, the nightly run and GATE_ALL=1 run them): $gate_mrun"
+	gate_say "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; the nightly run, a push to main that runs the suite, and GATE_ALL=1 run them): $gate_mrun"
 fi
 # The scheduler runs in the background so that a SIGHUP, SIGINT or SIGTERM
 # to this script is acted on at once (a trap waits for a command in the
@@ -524,6 +580,16 @@ gate_sched=$!
 set +m
 wait "$gate_sched"
 trap - HUP INT TERM
+
+gate_step="HDR GPU probe"
+gate_hdr_read
+case $gate_hdr in
+	"$gate_need"*) ;;
+	*)
+		echo "test.sh: FAILED: this Mac's GPU traces rays ($gate_rt), and the HDR GPU probe did not run whole; see check-ref-metal.sh above" >&2
+		exit 1
+		;;
+esac
 
 gate_step="make server game"
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" server game

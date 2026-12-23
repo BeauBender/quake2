@@ -39,10 +39,26 @@ extern int precache_model_skin;
 
 extern byte *precache_model;
 
-/* Another quirk: Don't restart texture downloading from the beginning,
-   instead continue after the last requested texture. This is used to
-   skip over a texture missing on the server. */
-static qboolean dont_restart_texture_stage;
+/* The names this precache has asked for. Each is asked for once, whatever
+   ends its download. */
+typedef struct asked_s
+{
+	struct asked_s *next;
+	char name[];
+} asked_t;
+
+static asked_t *precache_asked;
+
+/* the length of precache_model */
+static int precache_model_len;
+
+/* The file cls.download was opened on, and what it is renamed to. A change of
+   the game directory meanwhile does not move them. */
+static char download_path[MAX_OSPATH];
+static char download_final[MAX_OSPATH];
+
+/* a level goes on after so long without an answer */
+#define DOWNLOAD_WAIT_MS 10000
 
 static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 
@@ -52,13 +68,222 @@ static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 #define ENV_CNT (CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT)
 #define TEXTURE_CNT (ENV_CNT + 13)
 
-/* A precache starts at the models, and no skip left by the map before
-   carries into its sky and texture stages */
+/*
+ * The one place that sends a request, "download" or "nextdl". While its
+ * answer is out no other is sent: the callers ask cls.downloadout first.
+ */
+static void
+CL_SendDownload(const char *request)
+{
+	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+	MSG_WriteString(&cls.netchan.message, request);
+	cls.downloadout = true;
+	cls.downloadqueued = true;
+	cls.downloadsent = cls.realtime;
+}
+
+/*
+ * Called after each packet. Netchan_Transmit takes all of the queue along
+ * or nothing.
+ */
+void
+CL_DownloadSent(void)
+{
+	if (!cls.netchan.message.cursize)
+	{
+		cls.downloadqueued = false;
+	}
+}
+
+static void
+CL_SendHeldRequest(void)
+{
+	if (cl.held_request[0])
+	{
+		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+		MSG_WriteString(&cls.netchan.message, cl.held_request);
+		cl.held_request[0] = '\0';
+		cl.strings_asked = cl.precache_due;
+	}
+}
+
+/*
+ * The answer came, or none will. What was held for it is sent. A precache
+ * that waits for it goes on with CL_RequestNextDownload, which the caller
+ * calls when it is done with the answer.
+ */
+void
+CL_DownloadAnswered(void)
+{
+	cls.downloadout = false;
+	cls.downloadqueued = false;
+	CL_SendHeldRequest();
+}
+
+/*
+ * The download goes no further. What there is of its file stays, for the
+ * next request of that name to resume. An answer that is still out finds
+ * no name, and goes nowhere.
+ */
+void
+CL_StopDownload(void)
+{
+	if (cls.download)
+	{
+		fclose(cls.download);
+		cls.download = NULL;
+	}
+
+	cls.downloadname[0] = '\0';
+	cls.downloadpercent = 0;
+}
+
+/*
+ * A new connection. What was asked for went with the one before, and so did
+ * the level that was on its way: svc_reconnect leaves cl as it was.
+ */
+void
+CL_DownloadConnected(void)
+{
+	precache_check = 0;
+	cl.precache_due = false;
+	cl.precache_waits = false;
+	cl.strings_asked = false;
+	cl.held_request[0] = '\0';
+	CL_StopDownload();
+	CL_DownloadAnswered();
+}
+
+qboolean
+CL_DownloadSilent(void)
+{
+	return cls.downloadout && (cls.realtime - cls.downloadsent >= DOWNLOAD_WAIT_MS);
+}
+
+/*
+ * True while the server's "changing" and "reconnect" are left out, so that
+ * a file of the level is not stopped: a precache runs or is due, and it asks
+ * for the level when it is done. Its "begin", or the request for the strings
+ * before it, has the old level's number, which the server answers with the
+ * new level. With no precache nothing would ask, so the commands run, and
+ * the serverdata stops the download.
+ */
+qboolean
+CL_DownloadKeepsLevel(void)
+{
+	return cls.download && !CL_DownloadSilent() &&
+		(cls.state == ca_connected) && (precache_check || cl.precache_due);
+}
+
+/*
+ * A serverdata was read, and the queue erased. A request that was in it is
+ * taken back. One that was sent is still answered.
+ */
+void
+CL_DownloadServerData(void)
+{
+	if (cls.downloadqueued)
+	{
+		Com_Printf("Stopped downloading %s: the files of this level go first.\n",
+				cls.downloadname);
+		CL_StopDownload();
+		CL_DownloadAnswered();
+	}
+}
+
+static void
+CL_GiveUpDownload(void)
+{
+	Com_Printf("The server does not answer for a download. Going on without it.\n");
+	CL_StopDownload();
+}
+
+/*
+ * True when the request, which the server's text wants sent, has to wait.
+ * The server writes the level's configstrings behind what it has queued,
+ * and leaves out for good one that finds no room there. So they are not
+ * asked for while a chunk can be in that queue.
+ */
+qboolean
+CL_HoldRequest(const char *request)
+{
+	if (strncmp(request, "configstrings ", 14) || !cl.precache_due ||
+		cl.strings_asked || cl.held_request[0])
+	{
+		return false;
+	}
+
+	if (cls.downloadout && !CL_DownloadSilent())
+	{
+		Q_strlcpy(cl.held_request, request, sizeof(cl.held_request));
+		return true;
+	}
+
+	if (cls.downloadout)
+	{
+		CL_GiveUpDownload();
+	}
+
+	cl.strings_asked = true;
+	return false;
+}
+
+/*
+ * Called when the packets were read. A level does not wait for ever on a
+ * server that does not answer. The answer may still come, so nothing more is
+ * asked for until it does, or cannot any more (CL_StartPrecache).
+ */
+void
+CL_CheckDownloadWait(void)
+{
+	if ((cl.precache_waits || cl.held_request[0]) &&
+		(cls.state >= ca_connected) && CL_DownloadSilent())
+	{
+		CL_GiveUpDownload();
+		CL_SendHeldRequest();
+		CL_RequestNextDownload();
+	}
+}
+
+/* back to the models, with no model kept for its skins */
+static void
+CL_RewindPrecache(void)
+{
+	precache_check = CS_MODELS;
+	precache_model_skin = 0;
+	cl.precache_waits = false;
+
+	if (precache_model)
+	{
+		FS_FreeFile(precache_model);
+		precache_model = 0;
+	}
+}
+
+/* A precache starts at the models, with nothing left of the one before: no
+   name it asked for, nor a model kept for its skins */
 void
 CL_StartPrecache(void)
 {
-	precache_check = CS_MODELS;
-	dont_restart_texture_stage = false;
+	CL_RewindPrecache();
+
+	/* The server reads what it is sent in order, and answers in that order.
+	   A request that is out when the strings are asked for was given up, and
+	   it was sent before them. The precache ends their exchange, so what has
+	   no answer now never gets one. */
+	if (cl.strings_asked)
+	{
+		cl.strings_asked = false;
+		CL_DownloadAnswered();
+	}
+
+	while (precache_asked)
+	{
+		asked_t *next = precache_asked->next;
+
+		Z_Free(precache_asked);
+		precache_asked = next;
+	}
 }
 
 void
@@ -67,10 +292,22 @@ CL_RequestNextDownload(void)
 	unsigned int map_checksum; /* for detecting cheater maps */
 	char fn[MAX_OSPATH];
 	dmdl_t *pheader;
+	int num_skins, ofs_skins;
 
-	if (cls.state != ca_connected)
+	/* precache_check is 0 when no precache runs: before the first of a level
+	   (CL_ClearState), and once "begin" was sent */
+	if ((cls.state != ca_connected) || !precache_check)
 	{
+		/* it is over for a player who is in, or not connected any more */
+		precache_check = 0;
+		cl.precache_waits = false;
 		return;
+	}
+
+	/* the stages went past the file they could not ask for */
+	if (cl.precache_waits)
+	{
+		CL_RewindPrecache();
 	}
 
 	if (!allow_download->value && (precache_check < ENV_CNT))
@@ -120,7 +357,7 @@ CL_RequestNextDownload(void)
 				/* checking for skins in the model */
 				if (!precache_model)
 				{
-					FS_LoadFile(cl.configstrings[precache_check],
+					precache_model_len = FS_LoadFile(cl.configstrings[precache_check],
 							(void **)&precache_model);
 
 					if (!precache_model)
@@ -129,41 +366,40 @@ CL_RequestNextDownload(void)
 						precache_check++;
 						continue; /* couldn't load it */
 					}
-
-					if (LittleLong(*(unsigned *)precache_model) !=
-						IDALIASHEADER)
-					{
-						/* not an alias model */
-						FS_FreeFile(precache_model);
-						precache_model = 0;
-						precache_model_skin = 0;
-						precache_check++;
-						continue;
-					}
-
-					pheader = (dmdl_t *)precache_model;
-
-					if (LittleLong(pheader->version) != ALIAS_VERSION)
-					{
-						precache_check++;
-						precache_model_skin = 0;
-						continue; /* couldn't load it */
-					}
 				}
 
 				pheader = (dmdl_t *)precache_model;
+				num_skins = 0;
+				ofs_skins = 0;
 
-				while (precache_model_skin - 1 < LittleLong(pheader->num_skins))
+				/* the header, and then the skin names, must lie
+				   inside the file; anything else has no skins */
+				if ((precache_model_len >= (int)sizeof(dmdl_t)) &&
+					(LittleLong(pheader->ident) == IDALIASHEADER) &&
+					(LittleLong(pheader->version) == ALIAS_VERSION))
 				{
-					if (!CL_CheckOrDownloadFile((char *)precache_model +
-								LittleLong(pheader->ofs_skins) +
-								(precache_model_skin - 1) * MAX_SKINNAME))
+					num_skins = LittleLong(pheader->num_skins);
+					ofs_skins = LittleLong(pheader->ofs_skins);
+
+					/* divided, so that nothing can overflow */
+					if ((ofs_skins < 0) ||
+						(num_skins > (precache_model_len - ofs_skins) / MAX_SKINNAME))
 					{
-						precache_model_skin++;
+						num_skins = 0;
+					}
+				}
+
+				while (precache_model_skin - 1 < num_skins)
+				{
+					/* a copy: the download step normalises the name in place */
+					memcpy(fn, precache_model + ofs_skins +
+							(precache_model_skin - 1) * MAX_SKINNAME, MAX_SKINNAME);
+					precache_model_skin++;
+
+					if (memchr(fn, '\0', MAX_SKINNAME) && !CL_CheckOrDownloadFile(fn))
+					{
 						return; /* started a download */
 					}
-
-					precache_model_skin++;
 				}
 
 				if (precache_model)
@@ -354,8 +590,9 @@ CL_RequestNextDownload(void)
 	}
 
 
-	/* precache phase completed */
-	if (!dont_restart_texture_stage)
+	/* precache phase completed; the last player slot ends at ENV_CNT, and
+	   the stages below go on where the last call left them */
+	if (precache_check <= ENV_CNT)
 	{
 		precache_check = ENV_CNT + 1;
 	}
@@ -426,11 +663,9 @@ CL_RequestNextDownload(void)
 			}
 		}
 
-		precache_check = TEXTURE_CNT + 999;
 	}
 
-	/* This map is done, start over for next map. */
-	dont_restart_texture_stage = false;
+	precache_check = 0;
 
 	CL_RegisterSounds();
 	CL_PrepRefresh();
@@ -552,16 +787,31 @@ CL_DownloadFilter(const char *filename)
 		/* a container the filesystem mounts (fs_packtypes): its
 		   autoexec.cfg or config.cfg would be run as commands */
 		".pak",
-		/* the temp name of a download is the name without its
-		   extension plus ".tmp": no final name may collide with one */
+		/* the temp name of a download is its name plus ".tmp": no
+		   final name may collide with one */
 		".tmp",
 		NULL,
 	};
 
+	/* The start-server menu puts a map's name into a command, so no name
+	   holds a ';', a quote or a line break, which could end or split it.
+	   Other control characters and DEL are refused with them: no file name
+	   needs one, and the console would print it (FIX435). Asked first, so
+	   that no line below prints one, and this one ends before it. */
+	i = strcspn(filename, "\x7f");
+	i = Q_min(i, Cmd_NameSpan(filename));
+
+	if (filename[i])
+	{
+		Com_Printf("Refusing to download a name with a ';', a quote or a control character after: %.*s\n",
+				(int)i, filename);
+		return true;
+	}
+
 	if ((*filename == '.') || (*filename == '/') || (*filename == '\\') ||
 		strchr(filename, ':') || strstr(filename, ".."))
 	{
-		Com_Printf("Refusing to download a path containing '..' or ':' or starting with '.' or '/': %s\n", filename);
+		Com_Printf("Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\\': %s\n", filename);
 		return true;
 	}
 
@@ -619,8 +869,56 @@ CL_DownloadFilter(const char *filename)
 }
 
 /*
- * Returns true if the file exists, otherwise it attempts
- * to start a download from the server.
+ * Takes the name as the one that is downloaded, with path the file it is
+ * written to: a temporary one, and only renamed to the real name when done,
+ * so if interrupted a runt file wont be left. It is the whole name plus
+ * ".tmp", so no two names share one. False, with a message, when that does
+ * not fit; the names in cls are then left as they were, and so they are while
+ * an answer is out, which is for them.
+ */
+static qboolean
+CL_SetDownloadName(const char *filename, char *path, int pathlen)
+{
+	char temp[MAX_OSPATH];
+
+	path[0] = '\0';
+	Q_strlcpy(temp, filename, sizeof(temp));
+
+	if (Q_strlcat(temp, ".tmp", sizeof(temp)) < sizeof(temp))
+	{
+		CL_DownloadFileName(path, pathlen, temp);
+	}
+
+	if (!path[0])
+	{
+		Com_Printf("Refusing to download a name that is too long: %s\n", filename);
+		return false;
+	}
+
+	if (!cls.downloadout)
+	{
+		Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
+		Q_strlcpy(cls.downloadtempname, temp, sizeof(cls.downloadtempname));
+	}
+
+	return true;
+}
+
+/*
+ * The file of the download, open on path
+ */
+static void
+CL_DownloadOpened(FILE *fp, const char *path)
+{
+	cls.download = fp;
+	Q_strlcpy(download_path, path, sizeof(download_path));
+	CL_DownloadFileName(download_final, sizeof(download_final), cls.downloadname);
+}
+
+/*
+ * Returns true if the file exists, or if this precache has asked
+ * for it before, otherwise it attempts to start a download from
+ * the server, or has the precache wait until it can.
  */
 qboolean
 CL_CheckOrDownloadFile(const char *filename)
@@ -628,6 +926,7 @@ CL_CheckOrDownloadFile(const char *filename)
 	FILE *fp;
 	char name[MAX_OSPATH];
 	char *ptr;
+	asked_t *asked;
 
 	/* fix backslashes - this is mostly für UNIX comaptiblity */
 	while ((ptr = (char *)strchr(filename, '\\')))
@@ -640,25 +939,33 @@ CL_CheckOrDownloadFile(const char *filename)
 		return true;
 	}
 
-	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
+	for (asked = precache_asked; asked; asked = asked->next)
+	{
+		if (!strcmp(asked->name, filename))
+		{
+			return true;
+		}
+	}
 
-	/* download to a temp name, and only rename
-	   to the real name when done, so if interrupted
-	   a runt file wont be left */
-	COM_StripExtension(cls.downloadname, cls.downloadtempname);
-	Q_strlcat(cls.downloadtempname, ".tmp", sizeof(cls.downloadtempname));
+	if (!CL_SetDownloadName(filename, name, sizeof(name)))
+	{
+		return true;
+	}
+
+	if (cls.downloadout)
+	{
+		cl.precache_waits = !CL_DownloadSilent();
+		return !cl.precache_waits;
+	}
+
+	asked = Z_Malloc(sizeof(*asked) + strlen(filename) + 1);
+	strcpy(asked->name, filename);
+	asked->next = precache_asked;
+	precache_asked = asked;
 
 	/* check to see if we already have a tmp for this
 	   file, if so, try to resume and open the file if
 	   not opened yet */
-	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
-
-	if (!name[0])
-	{
-		Com_Printf("Refusing to download a name that is too long: %s\n", filename);
-		return true;
-	}
-
 	fp = Q_fopen(name, "r+b");
 
 	if (fp)
@@ -668,18 +975,16 @@ CL_CheckOrDownloadFile(const char *filename)
 		fseek(fp, 0, SEEK_END);
 		len = ftell(fp);
 
-		cls.download = fp;
+		CL_DownloadOpened(fp, name);
 
 		/* give the server an offset to start the download */
 		Com_Printf("Resuming %s\n", cls.downloadname);
-		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
-		MSG_WriteString(&cls.netchan.message, va("download %s %i", cls.downloadname, len));
+		CL_SendDownload(va("download %s %i", cls.downloadname, len));
 	}
 	else
 	{
 		Com_Printf("Downloading %s\n", cls.downloadname);
-		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
-		MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
+		CL_SendDownload(va("download %s", cls.downloadname));
 	}
 
 	cls.downloadnumber++;
@@ -710,25 +1015,36 @@ CL_Download_f(void)
 		return;
 	}
 
-	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
-	Com_Printf("Downloading %s\n", cls.downloadname);
-
-	/* download to a temp name, and only rename
-	   to the real name when done, so if interrupted
-	   a runt file wont be left */
-	COM_StripExtension(cls.downloadname, cls.downloadtempname);
-	Q_strlcat(cls.downloadtempname, ".tmp", sizeof(cls.downloadtempname));
-
-	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
-
-	if (!name[0])
+	if (cl.precache_due)
 	{
-		Com_Printf("Refusing to download a name that is too long: %s\n", filename);
+		Com_Printf("Refusing to download %s: the level is not there yet.\n",
+				filename);
 		return;
 	}
 
-	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
-	MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
+	if (CL_DownloadSilent())
+	{
+		Com_Printf("Refusing to download %s: the server has not answered for "
+				"the download before it. \"reconnect\" ends that one.\n",
+				filename);
+		return;
+	}
+
+	if (cls.downloadout)
+	{
+		Com_Printf("Refusing to download %s: the download before it has not ended.\n",
+				filename);
+		return;
+	}
+
+	/* last: a name is there only with its request */
+	if (!CL_SetDownloadName(filename, name, sizeof(name)))
+	{
+		return;
+	}
+
+	Com_Printf("Downloading %s\n", cls.downloadname);
+	CL_SendDownload(va("download %s", cls.downloadname));
 
 	cls.downloadnumber++;
 }
@@ -741,35 +1057,16 @@ CL_ParseDownload(void)
 {
 	char name[MAX_OSPATH];
 	int r, percent, size;
-	static qboolean second_try;
 
 	/* read the data */
 	size = MSG_ReadShort(&net_message);
 	percent = MSG_ReadByte(&net_message);
+	CL_DownloadAnswered();
 
 	if (size == -1)
 	{
 		Com_Printf("Server does not have this file.\n");
-
-		if (cls.download)
-		{
-			/* if here, we tried to resume a
-			 * file but the server said no */
-			fclose(cls.download);
-			cls.download = NULL;
-		}
-
-		if (second_try)
-		{
-			precache_check++;
-			dont_restart_texture_stage = true;
-			second_try = false;
-		}
-		else
-		{
-			second_try = true;
-		}
-
+		CL_StopDownload();
 		CL_RequestNextDownload();
 		return;
 	}
@@ -783,23 +1080,30 @@ CL_ParseDownload(void)
 		return;
 	}
 
-	second_try = false;
+	/* nothing is asked for, or no longer */
+	if (!cls.downloadname[0])
+	{
+		net_message.readcount += size;
+		CL_RequestNextDownload();
+		return;
+	}
 
 	/* open the file if not opened yet */
 	if (!cls.download)
 	{
 		size_t there = 0;
 		qboolean made;
+		FILE *fp;
 
 		CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
 
 		/* a directory that cannot be made fails the download, as an
 		   open that cannot be done does; either leaves no directory
 		   made for it */
-		made = name[0] && FS_CreatePathTryKept(name, &there);
-		cls.download = made ? Q_fopen(name, "wb") : NULL;
+		made = name[0] && FS_CreatePathTryNamed(name, &there);
+		fp = made ? Q_fopen(name, "wb") : NULL;
 
-		if (!cls.download)
+		if (!fp)
 		{
 			net_message.readcount += size;
 
@@ -818,61 +1122,52 @@ CL_ParseDownload(void)
 				Com_Printf("Failed to open %s\n", cls.downloadtempname);
 			}
 
-			/* the sky and texture stages already went past this file:
-			   go on from there, or they would ask for it again; a
-			   download outside those stages leaves them alone */
-			if ((cls.state == ca_connected) && (precache_check > ENV_CNT) &&
-				(precache_check <= TEXTURE_CNT + 1))
-			{
-				dont_restart_texture_stage = true;
-			}
-
+			CL_StopDownload();
 			CL_RequestNextDownload();
 			return;
 		}
+
+		CL_DownloadOpened(fp, name);
 	}
 
 	fwrite(net_message.data + net_message.readcount, 1, size, cls.download);
 	net_message.readcount += size;
 
-	if (percent != 100)
+	if ((percent != 100) && (cl.precache_waits || cl.precache_due))
+	{
+		/* what came stays, as after a disconnect */
+		Com_Printf("Stopped downloading %s: the files of this level go first.\n",
+				cls.downloadname);
+		CL_StopDownload();
+		CL_RequestNextDownload();
+	}
+	else if (percent != 100)
 	{
 		/* request next block */
 		cls.downloadpercent = percent;
 
-		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
-		SZ_Print(&cls.netchan.message, "nextdl");
+		CL_SendDownload("nextdl");
 		cls.forcePacket = true;
 	}
 	else
 	{
-		char oldn[MAX_OSPATH];
-		char newn[MAX_OSPATH];
 		FILE *fp;
 
 		fclose(cls.download);
+		cls.download = NULL;
 
 		/* rename the temp file to its final name */
-		CL_DownloadFileName(oldn, sizeof(oldn), cls.downloadtempname);
-		CL_DownloadFileName(newn, sizeof(newn), cls.downloadname);
-
-		if (!oldn[0] || !newn[0])
+		if (!download_final[0])
 		{
 			Com_Printf("failed to rename: name too long.\n");
-
-			/* the temp name may have fitted when the final one did not */
-			if (oldn[0])
-			{
-				Sys_Remove(oldn);
-			}
-
+			Sys_Remove(download_path);
 			fp = NULL;
 			r = 1;
 		}
 		else
 		{
 			/* never replace an existing file */
-			fp = Q_fopen(newn, "rb");
+			fp = Q_fopen(download_final, "rb");
 			r = 0;
 		}
 
@@ -884,20 +1179,20 @@ CL_ParseDownload(void)
 		{
 			fclose(fp);
 			Com_Printf("%s already exists, not replacing it.\n", cls.downloadname);
-			Sys_Remove(oldn);
+			Sys_Remove(download_path);
 		}
 		else
 		{
-			r = Sys_Rename(oldn, newn);
+			r = Sys_Rename(download_path, download_final);
 
 			if (r)
 			{
 				Com_Printf("failed to rename.\n");
+				Sys_Remove(download_path);
 			}
 		}
 
-		cls.download = NULL;
-		cls.downloadpercent = 0;
+		CL_StopDownload();
 
 		/* get another file if needed */
 		CL_RequestNextDownload();

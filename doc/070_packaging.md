@@ -65,3 +65,48 @@ Portmanbeau Quake II has support for an alternative startup config. That
 config overrides some global values with sane defaults. It may be a good
 idea to install it. Copy yq2.cfg to the baseq2/ subdirectory in the
 gamedata directory.
+
+
+## Making a release
+
+A release tag goes only on a commit of `main` that the nightly run of
+`.github/workflows/macos.yml` verified: one scheduled run on that exact
+commit that ran, without a selection, every check of `tests/ci-checks.txt` and
+both CodeQL analyses, with no job failed, skipped, cancelled or missing. The
+head of a pull request is never releasable, nor is a commit of `main` that
+only the runs of a pull request or a push covered.
+
+No night covers everything, whichever attempt passed. Its runner is a virtual
+machine without ray tracing, where checks leave parts out and still pass,
+above all the light's GPU probe of `tests/check-ref-metal.sh` with its mutants
+and the real VideoToolbox scaling of `tests/check-upscale-vt.sh`, and the
+checks of `tests/ci-local-only.txt` never run there. Step 2 covers these.
+
+1. `git fetch origin`, then `scripts/release-tag.sh TAG SHA` with the full
+   commit id. It makes nothing. On a releasable commit it prints the
+   `git tag` command. On any other it says why not, and names the newest
+   commit that is releasable, if there is one. When it prints an attempt above
+   1, jobs of that run were run again and passed: that counts, but look at
+   what failed in the first attempt.
+2. Run the whole gate on that commit, on a Mac that is not a virtual machine
+   and has ray tracing, the Metal compiler and the model of VideoToolbox's
+   scaler (*docs/runbook/FIX261.md*):
+   `GATE_ALL=1 CHECK_REF_METAL_DEVICE_REQUIRE=1 UPSCALE_VT_REQUIRE=1 scripts/test.sh`.
+   Without the two `_REQUIRE` variables the probe and the scaling can be left
+   out there too, and the gate still passes.
+3. Look at the open code scanning alerts of `main`. The script says that
+   CodeQL ran, not that it found nothing.
+4. `scripts/release-tag.sh --create TAG SHA` makes the annotated tag in your
+   clone.
+5. `git push origin refs/tags/TAG` publishes it. The script never pushes.
+   Make a GitHub release only from a tag that is there already
+   (`gh release create TAG --verify-tag`), since GitHub otherwise makes the
+   tag itself, on the tip of `main`.
+
+GitHub chooses the commit of a nightly run: the tip of `main` when the run
+starts, which can be many hours after its planned time. To release a newer
+commit, wait for the next night. When a nightly run lost a job because no
+runner took it, "Re-run failed jobs" on that run is enough: it runs on the
+same commit. After a job was added or renamed on `main`, the script there
+refuses the nights before that change: check out the night's own commit and run
+the script of that commit, which judges its night.

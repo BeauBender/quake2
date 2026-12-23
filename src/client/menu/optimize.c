@@ -31,6 +31,9 @@
  * the benchmark closes every menu. Optimize_Choose is the screen's keep,
  * flip and go back; only keep writes a setting.
  *
+ * The command is the player's alone (Cmd_AddPlayerCommand, FIX436): a line
+ * with a server's bytes in it, the demo's own text included, is refused.
+ *
  * optimize_demo and optimize_rank are untrusted (a server may set client
  * cvars): the demo name is checked as a download path is and goes to the
  * playback as an argument, never into a console line.
@@ -437,8 +440,9 @@ Opt_Begin(int state, const optcand_t *c, int now)
 		Opt_PlayQueued();
 		return;
 	}
-	/* a constant line: the demo's name is never in it */
-	Cbuf_AddText("optimize _play\n");
+	/* a constant line: the demo's name is never in it. It is the command's own, so the player's also when a
+	   line of the demo's text ended the connection (its connect after the demo's end marker). */
+	Cbuf_AddPlayerText("optimize _play\n");
 }
 
 static void
@@ -662,7 +666,7 @@ Optimize_DemoEnd(void)
 		Opt_Fail("the demo ended with no frame drawn (its map may be missing, or it is not a playable demo)");
 		return;
 	}
-	if (VidRules_Renderer(VidRules_Running(vid_loaded_renderer, Cvar_VariableString("vid_renderer"))) != VIDREF_METAL)
+	if (VidRules_Renderer(VID_RunningRenderer()) != VIDREF_METAL)
 	{
 		Opt_Fail("the renderer changed");
 		return;
@@ -691,6 +695,8 @@ Optimize_DemoEnd(void)
 
 		opt_probe_frames = opt_nframes;
 		Opt_ReadHints();
+		/* the renderer's answer for the map it drew last, the demo's */
+		opt_in.sun_sky = !Cvar_VariableString("r_rt_sun_sky")[0] || (Cvar_VariableValue("r_rt_sun_sky") != 0);
 		opt_in.probe_seconds = (float)(t_end - opt_frames[0]) / 1000000.0f;
 		/* the player's settings next: side A on B, as no candidate publishes it (TASK338) */
 		opt_yours = 1;
@@ -752,6 +758,13 @@ Opt_Inputs(void)
 	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
 	opt_in.player_metalfx = OptSearch_PlayerScaler(Cvar_VariableValue("r_metalfx"));
 	opt_in.player_scale = Cvar_VariableValue("r_metalfx_scale");
+	for (int i = 0; i < 4; i++)
+	{
+		opt_in.player_rt[i] = Cvar_VariableValue(OptSearch_CvarName(OPT_CV_SHADOWS + i));
+	}
+	opt_in.direct_models = Cvar_VariableValue("r_rt_direct_models");
+	opt_in.denoiser = Cvar_VariableValue("r_rt_denoiser");
+	opt_in.sun_sky = 1;   /* the probe's map says (Optimize_DemoEnd) */
 	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, headroom[0] ? (float)atof(headroom) : -1.0f,
 		(float)opt_in.presentation, Cvar_VariableValue("r_hdr"));
 	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;
@@ -796,7 +809,7 @@ Opt_Run(const char *name)
 		return;
 	}
 	opt_failsave[0] = '\0';
-	if (VidRules_Renderer(VidRules_Running(vid_loaded_renderer, Cvar_VariableString("vid_renderer"))) != VIDREF_METAL)
+	if (VidRules_Renderer(VID_RunningRenderer()) != VIDREF_METAL)
 	{
 		Opt_Refuse(menu, "the optimizer turns the Metal renderer's settings");
 		return;
@@ -943,7 +956,7 @@ Optimize_Init(void)
 
 	if (!added)
 	{
-		Cmd_AddCommand("optimize", Optimize_f);
+		Cmd_AddPlayerCommand("optimize", Optimize_f, OPTIMIZE_SERVER_REFUSAL);
 		added = true;
 	}
 }

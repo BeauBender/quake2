@@ -2986,10 +2986,10 @@ Rep_RenderFrame(void)
  * A 2D rectangle the renderers can be handed: a positive size no larger
  * than the frame the trace was recorded at (its width and height equal
  * the target's, checked at open), and wholly inside it. The GL renderers
- * clip every 2D draw themselves, but ref_soft writes its frame buffer
- * without checking several edges (Draw_CharScaled indexes it by x alone
- * and checks the bottom with the integer scale; the tinted path of
- * Draw_PicScaledCol never checks the top), so wholly inside is the rule.
+ * clip every 2D draw themselves, and ref_soft clips or refuses at each
+ * edge (RE_Draw_CharScaled, RE_Draw_StretchPicImplementation and
+ * RE_Draw_PicScaledCol in soft/sw_draw.c). The rule here is stricter, so
+ * that a damaged trace does not depend on those checks: wholly inside.
  * With top, the rectangle may instead overlap the top edge (y < 0, but
  * some row inside), for the kinds whose ref_soft entry point clips that
  * edge itself and which the live client draws there (the console sliding
@@ -3206,19 +3206,17 @@ Rep_Check(refrec_type_t type, uint32_t at)
 
 			/* fall through: the rectangle */
 		case REC_PICSCALED:
-			/* wholly inside: the tinted path of RE_Draw_PicScaledCol never checks the top */
+			/* wholly inside, though ref_soft clips both at the top (see Rep_InFrame) */
 			return Rep_Scale(f[0]) && Rep_PicRect(c->name, f[0], &w, &h) &&
 				Rep_InFrame(n[0], n[1], w, h, false) ? REP_FORWARD : REP_DROP;
 
 		case REC_STRETCHPIC:
 			/*
 			 * The top may overlap: RE_Draw_StretchPicImplementation
-			 * (soft/sw_draw.c:176-183 refuses the sides and the bottom,
-			 * 189-196 skips the rows above the top), and its transparent
-			 * same-size path, which ignores the skip, writes h <= height
-			 * rows from row 0. The console background slides in from
-			 * above the top (cl_console.c, Draw_StretchPic at
-			 * -viddef.height + lines).
+			 * (soft/sw_draw.c) refuses the sides and the bottom and skips
+			 * the rows above the top in each of its loops. The console
+			 * background slides in from above the top (cl_console.c,
+			 * Draw_StretchPic at -viddef.height + lines).
 			 */
 			return Rep_InFrame(n[0], n[1], n[2], n[3], true) ? REP_FORWARD : REP_DROP;
 
