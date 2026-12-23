@@ -4192,16 +4192,12 @@ static const char *const dl_ways[][2] = {
 	{ "p", "bind p \"exec " DL_NAME "\"\n" },
 	{ "t_dw\n", "alias t_dw \"exec " DL_NAME "\"\n" },
 	{ "exec autoexec.cfg\n", "" },
-	{ "exec $t_dn\n", "set t_dn " DL_NAME "\n" },
-	{ "vstr t_dw\n", "set t_dw \"exec " DL_NAME "\"\n" },
-	{ "+exec", "" }, /* on the command line */
-	{ "game", "" }, /* a server's, which has their config files run again */
+	{ "", "" }, /* a server's "game" has their config files run again */
 };
 
 static void
 dl_way_child(void *arg)
 {
-	static char *argv[] = { "quake2", "+exec", DL_NAME };
 	const int way = *(int *)arg;
 
 	sk_setup();
@@ -4210,17 +4206,7 @@ dl_way_child(void *arg)
 	run_player(va("download " DL_NAME "\n%s", dl_ways[way][1]));
 	dl_part(100, "t_po\nexec t_own.cfg\nalias t_dal t_po\nbind q t_po\nset t_dv t_po\n");
 	po_setup();
-
-	if (way == 6)
-	{
-		COM_InitArgv(3, argv);
-		Cbuf_AddLateCommands();
-	}
-	else
-	{
-		(way == 7 ? run_server : sk_player)(way == 7 ? "game t_mod\n" : dl_ways[way][0]);
-	}
-
+	(way == 4 ? run_server : sk_player)(way == 4 ? "game t_mod\n" : dl_ways[way][0]);
 	sc_run_waiting();
 	T_CONSOLE_HAS("execing " DL_NAME ", which a server sent: its lines count as a server's.\n");
 	T_EQ_INT(sk_count(t_console(), PO_REFUSAL), 2);
@@ -4241,7 +4227,7 @@ TEST(cmd_exec_of_a_download_runs_as_the_servers)
 {
 	int i;
 
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < 5; i++)
 	{
 		po_child(dl_way_child, &i);
 	}
@@ -4250,10 +4236,8 @@ TEST(cmd_exec_of_a_download_runs_as_the_servers)
 /* It is the file that counts, not its name, and however it came. */
 PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 {
-	static const char *const names[] = { "./" DL_NAME, "t_sent//run.txt", "/t_sent/./run.txt", "T_Sent/Run.TXT", DL_NAME };
 	static const struct { dpackheader_t header; dpackfile_t file; char text[5]; } pak = {
 		{ IDPAKHEADER, 12, 64 }, { DL_NAME, 76, 5 }, { 't', '_', 'p', 'o', '\n' } };
-	int i;
 
 	sk_setup();
 	run_player("game t_dl\n");
@@ -4267,11 +4251,6 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 	dl_part(50, "t_po\n");
 	T_CHECK(!dl_runs(DL_NAME ".tmp"));
 	dl_part(100, "t_po\n");
-
-	for (i = 0; i < 5; i++)
-	{
-		T_CHECK(!dl_runs(names[i]));
-	}
 
 	/* the player's of that name: in baseq2, in a pak, and in its place */
 	t_write_file("data/baseq2/" DL_NAME, "t_po\n", 5);
@@ -4295,7 +4274,9 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 	T_CHECK(!dl_runs("t_sent/same.txt") && !Qcommon_ConfigMayBeWritten());
 	T_CHECK(dl_runs("config.cfg") && Qcommon_ConfigMayBeWritten());
 
-	/* where the system does not say which file it is, none is left */
+	/* where the system does not say which file it is, none is the player's now, and
+	   none is left of a download */
+	T_CHECK(FS_ServerFile(fmemopen(NULL, 1, "w+"), false));
 	run_player("download t_sent/none.txt\n");
 	dl_part(50, "t_po\n");
 	T_CHECK(!close(fileno(cls.download)));

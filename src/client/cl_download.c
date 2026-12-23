@@ -1078,22 +1078,19 @@ CL_ParseDownload(void)
 		return;
 	}
 
+	/* It goes where it was asked for or nowhere: the look for a file that is
+	   there already was made for that directory (FIX514) */
+	if (cls.downloadname[0] && strcmp(cls.downloaddir, FS_Gamedir()))
+	{
+		Com_Printf("Stopped downloading %s: the game directory changed.\n",
+				cls.downloadname);
+		CL_StopDownload();
+	}
+
 	/* nothing is asked for, or no longer */
 	if (!cls.downloadname[0])
 	{
 		net_message.readcount += size;
-		CL_RequestNextDownload();
-		return;
-	}
-
-	/* It goes where it was asked for or nowhere: the look for a file that is
-	   there already was made for that directory (FIX514) */
-	if (strcmp(cls.downloaddir, FS_Gamedir()))
-	{
-		Com_Printf("Stopped downloading %s: the game directory changed.\n",
-				cls.downloadname);
-		net_message.readcount += size;
-		CL_StopDownload();
 		CL_RequestNextDownload();
 		return;
 	}
