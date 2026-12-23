@@ -5142,6 +5142,7 @@ test_pad_and_the_alternate_set(void)
 	}
 
 	/* a controller's release goes by the selector alone, as before */
+	M_ForceMenuOff();
 	Confirm(0, false, 0);
 	joy_altselector_pressed = false;
 	bound[0] = '\0';
