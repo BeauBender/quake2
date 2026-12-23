@@ -5,8 +5,8 @@ Words only (#1468). The rule is stated once, in
 `docs/runbook/` row of the repository map points to.
 
 No check refuses a heading that recounts a review, and
-`tests/check-runbook-headings.sh` is unchanged. The runbooks on main are not
-rewritten, so a new check needs a baseline of the headings they have today.
+`tests/check-runbook-headings.sh` is unchanged. Runbooks already on main stay
+as they are, so a new check needs a baseline of the headings they have today.
 
 ## Measured
 
