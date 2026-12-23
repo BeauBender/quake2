@@ -151,8 +151,9 @@ else
 	find "$outdir/src" -name '*.gcno' | LC_ALL=C sort | while IFS= read -r gcno; do
 		obj=${gcno%.gcno}
 		src=${obj#"$outdir"/}.c
-		LC_ALL=C "$gcov" -n -o "$(dirname "$gcno")" "$src" 2>/dev/null |
-			awk -v want="$src" -v root="$PWD/" -v q="'" '
+		# To a file first, as above. The fail ends the loop, and set -e the run.
+		LC_ALL=C "$gcov" -n -o "$(dirname "$gcno")" "$src" 2>/dev/null > "$outdir/profiles/gcov.txt" || fail "gcov failed for $src"
+		awk -v want="$src" -v root="$PWD/" -v q="'" '
 				/^File / {
 					f = substr($0, 6); gsub(q, "", f)
 					if (index(f, root) == 1) f = substr(f, length(root) + 1)
@@ -164,7 +165,7 @@ else
 					hit = int(pct * n / 100 + 0.5)
 					print f, n, n - hit
 					f = ""
-				}' >> "$summary"
+				}' "$outdir/profiles/gcov.txt" >> "$summary"
 	done
 fi
 

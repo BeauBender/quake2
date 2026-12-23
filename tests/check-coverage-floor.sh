@@ -11,10 +11,12 @@
 # The reports come out of coverage.sh's own report function, run on the small
 # summaries below, so a change of the format in one script fails here until
 # the other one follows. The cases of a whole run start coverage.sh itself,
-# with stand-ins for the compiler, make and llvm's tools: its status is that of
-# the floor check, it stops before make on a malformed floor file, and it
-# notices an llvm-cov that fails. Nothing is built. The mutants at the end each
-# change one of the three files, and the case they name must then fail.
+# with stand-ins for the compiler, make, llvm's tools and gcov: its status is
+# that of the floor check, it stops before make on a malformed floor file, it
+# notices a suite, an llvm-profdata, an llvm-cov or a gcov that fails, and it
+# leaves out no .c file of src/ that llvm-cov measured. Nothing is built. The
+# mutants at the end each change one of the three files, and the case they name
+# must then fail.
 #
 # Usage: tests/check-coverage-floor.sh
 set -eu
@@ -35,13 +37,22 @@ stand_in() {
 	chmod +x "$prog"
 }
 mkdir "${T:?}/bin"
+# The one that $STOP names fails, llvm-cov and gcov after the first file. The
+# files that they measure are the lines of $SENT: a name, its lines, the covered.
 stand_in cc 'echo "clang version 21.0.0"'
+stand_in gcc 'echo "gcc version 15.2.0"'
 stand_in xcrun 'echo "$2"'
-stand_in make ': > made'
-stand_in llvm-profdata ':'
-# src/common 508 of 1000 lines and src/server 200 of 400, or it fails between
-stand_in llvm-cov 'lcov() { printf "SF:$PWD/src/%s\nLF:%d\nLH:%d\nend_of_record\n" "$@"; }' \
-	'lcov common/a.c 1000 508' '[ -z "$STOP" ] || exit 1' 'lcov server/c.c 400 200'
+stand_in make ': > made' \
+	'while read -r f n hit; do o=build/coverage/${f%.c}.gcno; mkdir -p "${o%/*}"; : > "$o"; done < "$SENT"' \
+	'[ "$STOP" != make ] || exit 2'
+stand_in llvm-profdata '[ "$STOP" != llvm-profdata ] || exit 1'
+stand_in llvm-cov 'case " $* " in *" -ignore-filename-regex=(^|/)tests/ "*) ;; *) exit 1 ;; esac' \
+	'while read -r f n hit; do printf "SF:$PWD/$f\nLF:$n\nLH:$hit\nend_of_record\n"' \
+	'[ "$STOP" != llvm-cov ] || exit 1; done < "$SENT"'
+stand_in gcov '[ "$STOP" != gcov ] || [ "$4" = src/common/a.c ] || exit 1' \
+	'awk -v f="$4" -v q="\047" '"'"'$1 == f { printf "File %s%s%s\nLines executed:%.2f%% of %d\n", q, f, q, 100 * $3 / $2, $2 }'"'"' "$SENT"'
+printf '%s\n' 'src/common/a.c 1000 508' 'src/server/c.c 400 200' > "${T:?}/two"
+find src -name '*.c' | sed 's/$/ 2 1/' > "${T:?}/all"
 
 # wanted <name>: does this case run? A mutant runs only the case it names.
 wanted() {
@@ -74,19 +85,20 @@ check() {
 	judge "$got" "$want" "$text"
 }
 
-# whole <name> <status> <output, a glob> <"", or 1: llvm-cov fails> <floor
-# line>...: coverage.sh itself, in a tree of its own, in a locale with a
-# decimal comma where the system has it. The file "made" says that make ran.
+# whole <name> <status> <output, a glob> <compiler> <"", or the tool that fails>
+# <the files measured: two or all> <floor line>...: coverage.sh itself, in a tree
+# of its own, in a locale with a decimal comma where the system has it. The file
+# "made" says that make ran.
 whole() {
 	wanted "$1" || return 0
-	want=$2 text=$3 stop=$4
-	shift 4
+	want=$2 text=$3 comp=$4 stop=$5 sent=$6
+	shift 6
 	rm -rf "${T:?}/tree"
 	mkdir -p "${T:?}/tree/scripts"
 	cp "$dir/coverage.sh" "$dir/coverage-check.sh" "${T:?}/tree/scripts/"
 	printf '%s\n' "$@" > "${T:?}/tree/scripts/coverage-floor"
 	got=0
-	STOP=$stop CC=cc PATH=${T:?}/bin:$PATH LC_ALL=de_DE.UTF-8 \
+	STOP=$stop SENT=${T:?}/$sent CC=$comp PATH=${T:?}/bin:$PATH LC_ALL=de_DE.UTF-8 \
 		sh "${T:?}/tree/scripts/coverage.sh" > "${T:?}/out" 2>&1 || got=$?
 	judge "$got" "$want" "$text"
 }
@@ -261,11 +273,21 @@ cases() {
 	done
 
 	# coverage.sh as a whole: 50.57% in total
-	whole "a whole run" 0 '*coverage: ok (total 50.57%, llvm-cov)' '' 'llvm-cov 50' 'llvm-cov src/server 49' 'gcov 25'
-	whole "a whole run below a floor" 1 '*src/server covers 200 of 400 lines (50.00%), below its floor of 51%*' '' \
-		'llvm-cov 50' 'llvm-cov src/server 51' 'gcov 25'
-	whole "an llvm-cov that fails" 1 '*coverage: llvm-cov export failed' 1 'llvm-cov 50' 'gcov 25'
-	whole "a malformed floor file" 1 "*the 'gcov' floor must be*" '' 'llvm-cov 50' 'gcov x'
+	whole "a whole run" 0 '*coverage: ok (total 50.57%, llvm-cov)' cc '' two 'llvm-cov 50' 'llvm-cov src/server 49' 'gcov 25'
+	whole "a whole run with gcc" 0 '*coverage: ok (total 50.57%, gcov)' gcc '' two 'llvm-cov 99' 'gcov 50'
+	whole "a whole run below a floor" 1 '*src/server covers 200 of 400 lines (50.00%), below its floor of 51%*' \
+		cc '' two 'llvm-cov 50' 'llvm-cov src/server 51' 'gcov 25'
+	whole "every source file measured" 0 '*coverage: ok (total 50.00%, llvm-cov)' cc '' all 'llvm-cov 50' 'gcov 25'
+	if wanted "every source file measured"; then
+		# 1 line of 2 covered is 1 missed too, so the two files are the same
+		diff "${T:?}/all" "${T:?}/tree/build/coverage/profiles/files.txt" >> "${T:?}/out" 2>&1 ||
+			failed "coverage.sh left out a file that llvm-cov measured"
+	fi
+	whole "a suite that fails" 2 '*' cc make two 'llvm-cov 50' 'gcov 25'
+	whole "an llvm-profdata that fails" 1 '*' cc llvm-profdata two 'llvm-cov 50' 'gcov 25'
+	whole "an llvm-cov that fails" 1 '*coverage: llvm-cov export failed' cc llvm-cov two 'llvm-cov 50' 'gcov 25'
+	whole "a gcov that fails" 1 '*coverage: gcov failed for src/server/c.c' gcc gcov two 'llvm-cov 50' 'gcov 25'
+	whole "a malformed floor file" 1 "*the 'gcov' floor must be*" cc '' two 'llvm-cov 50' 'gcov x'
 	if wanted "a malformed floor file"; then
 		[ ! -e "${T:?}/tree/made" ] || failed "make ran before the floor file was read"
 	fi
@@ -332,10 +354,17 @@ mutant "a whole run below a floor" coverage.sh '$d'
 mutant "a whole run below a floor" coverage.sh '$s/$/ || true/'
 mutant "a whole run below a floor" coverage.sh '$s/.*/sh scripts\/coverage-check.sh --floor-only "$floorfile" "$tool"/'
 mutant "a whole run below a floor" coverage.sh '$s/"$tool"/gcov/'
+mutant "a suite that fails" coverage.sh 's/ TEST_ARGS= test$/& || true/'
+mutant "a suite that fails" coverage.sh 's/^set -eu$/set -u/'
+mutant "an llvm-profdata that fails" coverage.sh 's/"$profdata" merge .*/& || true/'
 mutant "an llvm-cov that fails" coverage.sh 's/ || fail "llvm-cov export failed"/ || true/'
+mutant "a gcov that fails" coverage.sh 's/ || fail "gcov failed for $src"/ || true/'
 mutant "a malformed floor file" coverage.sh 's/"$t" || exit 1$/"$t" || true/'
 mutant "a malformed floor file" coverage.sh 's/^for t in llvm-cov gcov; do$/for t in llvm-cov; do/'
 mutant "a malformed floor file" coverage.sh '/^for t in/,/^done$/{H;d;};/^export LC_ALL$/G'
+# coverage.sh leaves files out of the measurement
+mutant "a whole run" coverage.sh 's/(^|\/)tests\//(^|\/)(tests|sv_)\//'
+mutant "every source file measured" coverage.sh 's/if (f ~ /if (f !~ "cl_temp" \&\& f ~ /'
 # coverage.sh in the caller's locale, where the system has that of whole()
 [ "$(LC_ALL=de_DE.UTF-8 awk 'BEGIN { printf "%.1f", 0.5 }')" != 0,5 ] || mutant "a whole run" coverage.sh '/^LC_ALL=C$/d'
 [ "$mbad" -eq 0 ] || exit 1
