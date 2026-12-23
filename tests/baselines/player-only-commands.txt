@@ -36,8 +36,7 @@
 #                            at the end is an open one that is to end what the
 #                            command, alone or with another, can cost the
 #                            player: FIX500 (#1569) a file that a console dump
-#                            or a demo replaces, FIX482 (#1537) a setting that
-#                            the engine derives from one a server changed.
+#                            or a demo replaces.
 # write <file> <function> <calls> <whose>
 #                            (FIX454) a function that writes a cvar <calls>
 #                            times with a value that is no constant (a number
@@ -214,8 +213,8 @@ open status prints the level and the players
 # command, alias or cvar goes to the server the client is connected to. A
 # setting that a server's line changed is left out of config.cfg, so the
 # player's saved value is lost. What the engine derives from such a setting on a
-# later frame is saved as the player's: the stick speeds from joy_sensitivity,
-# gender from skin [FIX482]. Changing game while no game or demo runs here, as
+# later frame is saved as the player's: gender from skin. The stick speeds from
+# joy_sensitivity are not, since FIX482. Changing game while no game or demo runs here, as
 # set, toggle and reset can, writes config.cfg, makes the new game's directory,
 # runs its configs, and starts the renderer and the sound again.
 open alias defines an alias, in place of one of that name, or prints them all
