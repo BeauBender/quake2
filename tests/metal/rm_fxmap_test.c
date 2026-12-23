@@ -419,13 +419,13 @@ row(const world_t *w, int active)
 }
 
 /*
- * every presentation, r_metalfx, denoiser, effect alone, none and all, map, screen above and at the default rows,
- * either stale state
+ * every presentation, r_metalfx, denoiser, set of effects (none, each alone, the two that need something of the map,
+ * all), map, screen above and at the default rows, either stale state
  */
 static void
 test_first_view(void)
 {
-	static const int rows[][2] = { { 5120, 2880 }, { 1920, 1080 } }, sets[] = { 0, SHADOWS, AO, SUN, WATER, DIRECT, ALL };
+	static const int rows[][2] = { { 5120, 2880 }, { 1920, 1080 } }, sets[] = { 0, SHADOWS, AO, SUN, WATER, DIRECT, SUN | WATER, ALL };
 	int pres, fx, dn, scr, stale;
 	size_t e, w;
 
@@ -498,8 +498,7 @@ test_stopped(void)
 			*c[i].refused = 1;
 		}
 
-		/* RT-primary without water: the direct light alone */
-		row(&worlds[2], 0);
+		row(&worlds[(c[i].set == DIRECT) ? 2 : 0], 0);   /* RT-primary without water: the direct light alone */
 		CHECK(held == RM_FX_TEMPORAL);
 	}
 }

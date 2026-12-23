@@ -5120,12 +5120,12 @@ else
 		heldany~rm_fxscene.c~RM_FX_MapLoaded~(run == rmb_fx_held())~rmb_fx_held()~(map change 3 to no-water)
 		nobelow~rm_main.c~RM_PresFirstView~RM_PresBelow(&fd);~~ row: .*(pres 3
 		halfsize~rm_main.c~RM_PresFirstView~fd.height = vid.height;~fd.height = vid.height / 2;~ row: .*(pres
-		wanted~rm_fxscene.c~RM_FX_MapLoaded~RM_RT_MapLoaded() && rm_rtfx_will(&view)~rt~effects 8 map bare
+		wanted~rm_fxscene.c~RM_FX_MapLoaded~rm_rtfx_will(&view)~(rt || rm_rtfx_will(&view))~effects 8 map bare
 		scene~rm_fxscene.c~RM_FX_MapLoaded~RM_RT_MapLoaded() && ~~effects 1 map refused
-		dynamic~rm_rtshadowscene.c~RM_RTS_Will~gl1_dynamic->value~1~(gl1_dynamic)
+		dynamic~rm_rtshadowscene.c~RM_RTS_Will~gl1_dynamic->value~gl1_dynamic->value + 1~(gl1_dynamic)
 		aobright~rm_rtaoscene.c~RM_RTAO_Will~r_fullbright->value~0~(r_fullbright ao)
-		sky~rm_rtsunscene.c~RM_RTSun_Will~RM_RTSun_SkyOk()~1~effects 4 map no-sky
-		water~rm_rtwaterscene.c~RM_RTW_Will~rmb_rt_map_water()~1~effects 8 map no-water
+		sky~rm_rtsunscene.c~RM_RTSun_Will~RM_RTSun_SkyOk()~(RM_RTSun_SkyOk() || 1)~effects 12 map bare
+		water~rm_rtwaterscene.c~RM_RTW_Will~rmb_rt_map_water()~rmb_rt_map_water() + 1~effects 8 map no-water
 		norts~rm_rtshadowscene.c~RM_RTS_Will~ && !rts_refused~~(refused shadows)
 		noao~rm_rtaoscene.c~RM_RTAO_Will~ && !ao_refused~~(refused ao)
 		nosun~rm_rtsunscene.c~RM_RTSun_Will~ && !sun_refused~~(refused sun)
