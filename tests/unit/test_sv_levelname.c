@@ -2541,11 +2541,12 @@ TEST(sv_level_after_a_demo_sends_no_more_of_it)
 /*
  * A savegame does not change the game directory (FIX479): a load reads the
  * files of the one in use, so the name in the save has nothing to add to it.
+ * Over one that a server named there is no load
+ * (sv_load_on_a_server_reads_one_directory).
  */
 typedef struct
 {
 	const char *own;     /* the player's game directory */
-	const char *server;  /* the one a server named, or NULL */
 	const char *waits;   /* one that waits for the next game, or NULL */
 	const char *saved;   /* the one in the save */
 } t479_row_t;
@@ -2576,14 +2577,7 @@ t479_child(void *arg)
 	t455_player(va("game \"%s\"\n", r->own));
 	Q_strlcpy(userGivenGame, r->own, sizeof(userGivenGame));
 
-	if (r->server)
-	{
-		stub_client_connect();
-		cls.netchan.remote_address.type = NA_IP;
-		Cvar_SetByServer("game", r->server);
-	}
-
-	t479_in_use(__LINE__, r->server ? r->server : r->own);
+	t479_in_use(__LINE__, r->own);
 	t273_write_ssv("t479", "t273b.pcx", fields, 4, 0);
 
 	if (r->waits)
@@ -2596,7 +2590,7 @@ t479_child(void *arg)
 	t272_exec("load t479");
 	T_EQ_INT(Com_ServerState(), ss_pic);
 	T_EQ_STR(Cvar_VariableString("skill"), "2");
-	t479_in_use(__LINE__, r->server ? r->server : r->own);
+	t479_in_use(__LINE__, r->own);
 
 	/* the player's own is in use when it all ends */
 	SV_Shutdown("", false);
@@ -2610,17 +2604,13 @@ t479_child(void *arg)
 TEST(sv_load_keeps_the_game_directory)
 {
 	static const t479_row_t rows[] = {
-		{ "t479own", NULL, NULL, "t479own" },
-		{ "", NULL, NULL, "" },
-		{ "t479own", NULL, NULL, "t479old" },
-		{ "t479own", NULL, NULL, "" },
-		{ "", NULL, NULL, "t479old" },
-		{ "t479own", NULL, "t479late", "t479own" },
-		{ "t479own", NULL, "t479late", "t479old" },
-		{ "t479own", "t479srv", NULL, "t479srv" },
-		{ "t479own", "t479srv", NULL, "t479own" },
-		{ "t479own", "t479srv", NULL, "t479old" },
-		{ "", "t479srv", NULL, "" },
+		{ "t479own", NULL, "t479own" },
+		{ "", NULL, "" },
+		{ "t479own", NULL, "t479old" },
+		{ "t479own", NULL, "" },
+		{ "", NULL, "t479old" },
+		{ "t479own", "t479late", "t479own" },
+		{ "t479own", "t479late", "t479old" },
 	};
 	char out[16384];
 	int i;

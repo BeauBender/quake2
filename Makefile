@@ -2216,6 +2216,9 @@ $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 # goes to the server (Cmd_ForwardToServer), which q2ded has no part of (FIX456)
 $(TESTDIR)/src/common/cmdparser.o: TEST_CFLAGS += -UDEDICATED_ONLY
 
+# So is `load`, which asks what the end of the connection changes (FIX482)
+$(TESTDIR)/src/server/sv_save.o: TEST_CFLAGS += -UDEDICATED_ONLY
+
 # test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
 $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
 $(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)
