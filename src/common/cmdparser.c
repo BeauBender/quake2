@@ -70,7 +70,8 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * Where each byte of cmd_text_buf and defer_text_buf came from (FIX113):
  * CBUF_SERVER for text a server sent with svc_stufftext, for text a
  * server line queues while it runs and for the body of an alias a server
- * line defined, whoever runs it (FIX156), CBUF_PLAYER for everything else.
+ * line defined or a file a server sent, whoever runs it (FIX156, FIX514),
+ * CBUF_PLAYER for everything else.
  * CBUF_GAME is a server's text as well, for every place that asks
  * (Cbuf_ExecutingServerText), but of the game that this program runs: what
  * its module sends the client that plays here, and an rcon command in it
@@ -1367,7 +1368,7 @@ Cmd_Exec_f(void)
 	char *f;
 	int len;
 	byte saved;
-	qboolean own, may;
+	qboolean own, may, sent;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -1388,6 +1389,9 @@ Cmd_Exec_f(void)
 		return;
 	}
 
+	/* A server's own words, whoever runs them (FIX514) */
+	sent = file_from_server;
+
 	saved = cbuf_source;
 
 	/* A file that a load reads. The load can have waited since a time when
@@ -1400,7 +1404,7 @@ Cmd_Exec_f(void)
 		cbuf_source |= (Cbuf_LineOwner() < CBUF_GAME) ? CBUF_HELD : CBUF_MADE;
 	}
 
-	cbuf_source = Cbuf_SourceWith(TEXT_PLAYER, false);
+	cbuf_source = Cbuf_SourceWith(sent ? TEXT_SERVER : TEXT_PLAYER, sent);
 	/* a larger file finds no room: it is refused below, and does not use up
 	   what the lines behind it may start */
 	may = Cbuf_MayStart("exec", Cmd_Argv(1),
@@ -1408,14 +1412,15 @@ Cmd_Exec_f(void)
 
 	if (may)
 	{
-		Com_Printf("execing %s.\n", Cmd_Argv(1));
+		Com_Printf(sent ? "execing %s, which a server sent: its lines count as a server's.\n" :
+				"execing %s.\n", Cmd_Argv(1));
 
 		f[len] = '\n'; // make sure last line has a newline
 		f[len+1] = '\0';
 
 		/* A server's exec loads nothing of the player's: the binds and cvars
 		   it sets are the server's, and are not saved. */
-		own = !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
+		own = !sent && !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
 
 		if (!Cbuf_Insert(f))
 		{
