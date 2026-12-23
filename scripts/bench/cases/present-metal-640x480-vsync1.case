@@ -6,10 +6,11 @@
 # window (from metal_rate_start, 1 s, after the first frame), reported as the
 # metric presented_rate beside fps, and the frames that found every present
 # slot held as held.
+# TASK354: seconds=22 lets the demo end at 60 Hz (11.5 s); at 6 the TERM cut it at 250 to 370 of its frames.
 adapter=quake2
 description=FIX51 presents: metal, 640x480 windowed, r_vsync 1, timedemo of demo1.dm2
 targets=client game ref_metal
-settings=renderer=metal size=640x480 fullscreen=0 vsync=1 pace=timedemo seconds=6 cvar.metal_stats=1
+settings=renderer=metal size=640x480 fullscreen=0 vsync=1 pace=timedemo seconds=22 cvar.metal_stats=1
 requires=physical-gpu display-hz>=60
 runs=3
 warmup=1

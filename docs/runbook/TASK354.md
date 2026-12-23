@@ -101,6 +101,15 @@ The rules are in the quake2 adapter, so they hold for every case:
   engine in the middle of the demo, for the frames played so far, and the
   adapter took it for the demo's.
 
+The last rule reaches cases of other cards. The six `present-*-vsync1` cases
+gave the demo 6 seconds, and at 60 Hz it needs 11.5: their stored runs have
+250 to 369 of its 689 frames. They give it 22 seconds now, which is a new
+case hash, so their stored baselines (60 frames a second, the display's
+rate) are measured again when next needed. In the stored timed runs of the
+other timedemo cases the demo ended. An engine from before FIX227 (2026-11-28) wrote
+its log in blocks, so its timedemo line can follow the TERM line though the
+demo had ended: a timedemo case refuses such a commit.
+
 ## The figures of 2026-12-23
 
 One Apple M6, macOS 27.3.1, 5120x2880 full screen with Game Mode on, engine
