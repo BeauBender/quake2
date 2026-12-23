@@ -199,13 +199,15 @@
 #   token=<the hold> hand=<id>
 # Nothing tells when such a command is gone, so it holds the lock until a
 # person removes the record (rm -f <state>/held/<token>/untold.<id>); the
-# lock shell's release waits for that. Each line that shows a hand record
-# names it as one, with that rm -f, its path in single quotes
+# lock shell's release waits for that. What is at a record's name and is no
+# regular file (a FIFO, a link, a directory) is not opened and holds it in
+# the same way (FIX499; a directory's removal is rm -rf). Each line that
+# shows a hand record names it as one, with that rm, its path in single quotes
 # (bench_lock_hand_rm), since the record's own line can be lost (a caller
 # that sends its standard error to /dev/null, as snap.sh and host.sh do;
 # review round 3): the line bench_lock_record prints, the release's keep
 # note, and lock status ("hand=<ids>" on the lock line, then
-# "hand=<id> rm -f '<path>'" for each).
+# "hand=<id> rm -f '<path>'", or rm -rf, for each).
 
 BENCH_STATE_DIR=
 BENCH_LOCK_GRANT=
@@ -342,8 +344,12 @@ bench_quiet_mark() {
 # bench_quiet_release [owned]: removes the marker when it is the one this
 # process wrote, or, in the lock shell, one that names this process's hold
 # ("owned": the lock shell's release, which has cleared BENCH_LOCK_OWNED).
+# One that is not a regular file is no marker of this harness's: it is left
+# and not opened, since the release takes no signal and an open of a FIFO
+# blocks (FIX499).
 bench_quiet_release() {
 	[ -n "${BENCH_STATE_DIR:-}" ] || return 0
+	if [ ! -f "${BENCH_STATE_DIR:?}/quiet" ] || [ -h "${BENCH_STATE_DIR:?}/quiet" ]; then return 0; fi
 	_qx_h=$(cat "${BENCH_STATE_DIR:?}/quiet" 2> /dev/null) || return 0
 	if { [ -n "$BENCH_QUIET_MINE" ] && [ "$(bench_kv "$_qx_h" token)" = "$BENCH_QUIET_MINE" ]; } ||
 		{ { [ "${BENCH_LOCK_OWNED:-}" = 1 ] || [ "${1:-}" = owned ]; } && [ "$(bench_kv "$_qx_h" hold)" = "$BENCH_LOCK_MINE" ]; }; then
@@ -401,8 +407,13 @@ bench_lock_release() {
 }
 
 # bench_lock_log <text>: appends "<UTC> <text>" to <state>/lock.log; a
-# failed write is no error.
+# failed write is no error. A lock.log that is there and is not a regular
+# file is left, and the row said instead (FIX499, as bench_lock_old_met).
 bench_lock_log() {
+	if [ -h "${BENCH_LOCK_LOG:?}" ] || { [ -e "$BENCH_LOCK_LOG" ] && [ ! -f "$BENCH_LOCK_LOG" ]; }; then
+		bench_note "not logged: <state>/lock.log is not a regular file (a link, a FIFO or another type): $1"
+		return 0
+	fi
 	printf '%s %s\n' "$(bench_utc)" "$1" >> "${BENCH_LOCK_LOG:?}" 2> /dev/null || true
 }
 
@@ -1064,13 +1075,16 @@ BENCH_LOCK_HAND=
 BENCH_LOCK_UNREAD=
 
 # bench_lock_hand_rm <id>: the command that removes the hand record <id>
-# by hand, its path in single quotes, a ' in it written '\'' (review round
-# 3, security N2), so a copied line cannot break; in the release, where a
-# failed command ends nothing, the path as it is when the sed fails
+# by hand (rm -rf for a directory at its name, FIX499), its path in single
+# quotes, a ' in it written '\'' (review round 3, security N2), so a copied
+# line cannot break; in the release, where a failed command ends nothing,
+# the path as it is when the sed fails
 bench_lock_hand_rm() {
-	_lh_p=$(printf '%s' "${BENCH_LOCK_HOLD:?}/untold.$1" | sed "s/'/'\\\\''/g")
-	[ -n "$_lh_p" ] || _lh_p=${BENCH_LOCK_HOLD:?}/untold.$1
-	printf "rm -f '%s'" "$_lh_p"
+	_lh_f=${BENCH_LOCK_HOLD:?}/untold.$1 _lh_o=-f
+	if [ -d "$_lh_f" ] && [ ! -h "$_lh_f" ]; then _lh_o=-rf; fi
+	_lh_p=$(printf '%s' "$_lh_f" | sed "s/'/'\\\\''/g")
+	[ -n "$_lh_p" ] || _lh_p=$_lh_f
+	printf "rm %s '%s'" "$_lh_o" "$_lh_p"
 }
 
 # bench_lock_hand_note: names each hand record in BENCH_LOCK_HAND (set by
@@ -1106,7 +1120,9 @@ $2="}
 # a member and no later group has its id, a hand record, or a record of an
 # older harness (neither group= nor hand=) whose pid answers kill -0. Sets
 # BENCH_LOCK_UNTOLD to those pids, one blank apart, and BENCH_LOCK_HAND to
-# the hand records among them. Only regular files are read, never a link.
+# the hand records among them. Only regular files are read, never a link:
+# what is there of another type is not opened and is live as a hand record is
+# (FIX499: fail closed).
 # Only what a record says makes it gone (FIX329): one whose read fails (its
 # cat was killed, or could not run), or that names no valid id, counts as
 # live by the id in its name, in BENCH_LOCK_UNTOLD and BENCH_LOCK_UNREAD (the
@@ -1128,10 +1144,14 @@ bench_lock_untold_live() {
 			break
 			;;
 		esac
-		if [ ! -f "$_lu_f" ] || [ -h "$_lu_f" ]; then continue; fi
-		_lu_h=$(cat "$_lu_f" 2> /dev/null) || _lu_h=
-		bench_lock_kv "$_lu_h" pid
-		_lu_p=$_kv_v
+		if [ -h "$_lu_f" ] || { [ -e "$_lu_f" ] && [ ! -f "$_lu_f" ]; }; then
+			_lu_p=${_lu_f##*/untold.}
+			_lu_h=hand=$_lu_p
+		else
+			_lu_h=$(cat "$_lu_f" 2> /dev/null) || _lu_h=
+			bench_lock_kv "$_lu_h" pid
+			_lu_p=$_kv_v
+		fi
 		# a leading zero is no id: kill -0 -- -01 is kill(-1, 0) (review
 		# round 2, security N1)
 		case $_lu_p in
@@ -1597,7 +1617,8 @@ bench_lock_status_bridge() {
 # "lock=held label=<label> pid=<the grant> child=<the lock shell>
 # alive=yes since=<UTC> needs=<a,b>", with " untold=<pids>" and
 # " hand=<ids>" for the hold's live records and a line "hand=<id> rm -f
-# '<path>'" for each hand record, and "unread=<id> rm -f '<path>'" for each
+# '<path>'" (rm -rf for a directory) for each hand record, and "unread=<id>
+# rm -f '<path>'" for each
 # record that could not be read ("unread=<id> runs" while a group of that id
 # has a member); then a line for each live waiter, in the
 # order they get the lock: "waiter=<n> label=<label> pid=<pid>
