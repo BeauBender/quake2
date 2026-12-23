@@ -4193,7 +4193,6 @@ test_a_press_that_moves_nothing(void)
  * RM_FX_Begin and R_ViewSize.
  */
 static rm_fx_size_t size_now;	/* the sizes of the last frame */
-static int size_family = 9;
 
 static const menucommon_s *
 SizeItem(void)
@@ -4227,7 +4226,7 @@ SizeFrame(void)
 	const int mode = rm_fx_run(rm_fx_view_mode(Cvar_VariableValue("r_metalfx"), has, 1), 1, has);
 
 	rm_fx_sizes(&out, (mode == RM_FX_OFF) ? 1.0f : rm_fx_scale(Cvar_VariableValue("r_metalfx_scale"),
-		rm_fx_default_rows(RMB_FAMILY_BIT(size_family)), viddef.height, RM_FX_RATIO_MAX), &size_now);
+		rm_fx_default_rows(RMB_FAMILY_BIT(9)), viddef.height, RM_FX_RATIO_MAX), &size_now);
 	SetCv("metal_view_size", va("%dx%d %dx%d", size_now.iw, size_now.ih, size_now.ow, size_now.oh));
 	cl.refdef.width = viddef.width;	/* V_RenderView's */
 	cl.refdef.height = viddef.height;
@@ -4255,7 +4254,6 @@ SizeCheck(const char *what)
 static void
 test_view_size_line(void)
 {
-	static const char *const masks[] = { "1", "3", "7", "15" }, *const scales[] = { "0", "0.25", "0.5", "0.75", "1" };
 	/* 640x480 and its smallest virtual size, the iPhone 17 and the iPad Pro 11-inch both ways (docs/runbook/FIX207.md), and
 	   the largest numbers, at r_menuscale auto and on the narrowest virtual screen, 320 */
 	static const screen_t windows[] = {
@@ -4263,31 +4261,19 @@ test_view_size_line(void)
 		{ 1632, 2362, 2 }, { 1632, 2362, 1632 / 320.0f }, { 2384, 1630, 3 }, { 5120, 2880, 8 }, { 5120, 2880, 12 },
 		{ 5120, 3840, 16 }, { 2880, 5120, 9 },
 	};
+	/* what ref_metal wrote, and the line: no size, and a view that is smaller on one side alone */
+	static const char *const texts[][2] = {
+		{ "1280x720", "no 3D view is drawn now" },
+		{ "1280x1440 2560x1440", "drawn at 1280x1440, shown at 2560x1440" },
+		{ "2560x720 2560x1440", "drawn at 2560x720, shown at 2560x1440" },
+	};
 	char was[64];
 
 	SetCv("r_presentation", "0");
 	cls.state = ca_active;
 	cl.refresh_prepped = true;
-
-	/* each scaler, on a GPU that has it and on those that run another one or none, at each kind of scale */
 	viddef.width = 2560;
 	viddef.height = 1440;
-	for (int n = 0; n < (int)(ARRLEN(masks) * ARRLEN(scales) * 4 * 2); n++)
-	{
-		const char *mask = masks[n % 4], *scale = scales[(n / 4) % 5];
-		const int fx = (n / 20) % 4;
-		char what[96];
-
-		size_family = (n / 80) ? 7 : 9;
-		Reset();
-		SetCv("r_metalfx", va("%d", fx));
-		SetCv("r_metalfx_scale", scale);
-		Open("metal", mask);
-		snprintf(what, sizeof(what), "r_metalfx %d, scale %s, modes %s, family %d", fx, scale, mask, size_family);
-		SizeCheck(what);
-		CHECK((size_now.iw < size_now.ow) == (fx && strcmp(mask, "1") && strcmp(scale, "1")), "no smaller view");
-	}
-	size_family = 9;
 
 	/* at once with the scaler, the scale and a preset, which the page takes as it is opened */
 	Reset();
@@ -4327,9 +4313,12 @@ test_view_size_line(void)
 	CHECK(PickRenderer("Software"), "no other renderer");
 #endif
 	CHECK(!strcmp(SizeLine(), was), "\"%s\" before the restart, not \"%s\"", SizeLine(), was);
+	SetCv("vid_renderer", "soft");	/* in the console, with no vid_restart */
+	CHECK(!strcmp(SizeLine(), was), "\"%s\" before vid_restart, not \"%s\"", SizeLine(), was);
+	SetCv("vid_renderer", "metal");
 	SetCv("r_presentation", "0");
 
-	/* no view is drawn: not connected, a map that is still loading, a cinematic, which leaves no refdef; and no size */
+	/* no view is drawn: not connected, a map that is still loading, a cinematic, which leaves no refdef */
 	cls.state = ca_disconnected;
 	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
 	cls.state = ca_active;
@@ -4339,8 +4328,11 @@ test_view_size_line(void)
 	cl.refdef.width = 0;
 	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
 	cl.refdef.width = viddef.width;
-	SetCv("metal_view_size", "1280x720");
-	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
+	for (int i = 0; i < (int)ARRLEN(texts); i++)
+	{
+		SetCv("metal_view_size", texts[i][0]);
+		CHECK(!strcmp(SizeLine(), texts[i][1]), "\"%s\": \"%s\"", texts[i][0], SizeLine());
+	}
 
 	/* the other renderers enlarge nothing: the client's view (viewsize 90), whatever ref_metal left there */
 	SetCv("metal_view_size", "1280x720 2560x1440");

@@ -61,7 +61,7 @@ src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STAT
 src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, vid_renderer->string, sizeof(vid_loaded_renderer));
 src/client/cl_console.c@Con_DrawConsole@FIX432@-@int keep43 = Con_BackKeep43(con_backaspect->value, VID_RunningRenderer()); Con_BackRect(viddef.width, viddef.height, lines, keep43,
 src/client/refresh/metal/rm_main.c@R_SetupGL@TASK375@-@&r_view.vp); ... &r_view.ext); r_view_out = r_view.vp;
-src/client/refresh/metal/rm_main.c@RI_RenderFrame@TASK375@-@if (!(fd->rdflags & RDF_NOWORLDMODEL)) { R_ViewSize(&r_view.vp, &r_view_out); }
+src/client/refresh/metal/rm_main.c@RI_RenderFrame@TASK375@-@RM_MD5_ViewEnd(); if (!(fd->rdflags & RDF_NOWORLDMODEL)) { R_ViewSize(&r_view.vp, &r_view_out); }
 EOF
 
 # the analysis of one row: prints what is wrong and exits 1, or prints the

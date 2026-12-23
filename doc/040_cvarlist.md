@@ -1098,6 +1098,9 @@ it is shown at, in pixels: "drawn at 1280x720, shown at 2560x1440", or
 renderers too. The sizes are those of the frame behind the menu, so a change
 of the scale or the scaler shows at once, and one that waits for a restart
 shows after it. Without a map there is no 3D view, and the line says so.
+With the debug cvar `r_norefresh 1` the line keeps the last view's size. On a
+Mac with an `r_mode` below the window's pixels the frame itself is enlarged
+again on its way to the screen, and the line does not say so.
 
 * **r_hdr**: The Metal renderer's high dynamic range output. `0` (the
   default) draws as before, in 8 bits, byte for byte. `1` draws the
@@ -1287,8 +1290,10 @@ shows after it. Without a map there is no 3D view, and the line says so.
   `1280x720 2560x1440`. The second is the view's rectangle in the frame,
   which `r_mode` and `viewsize` set; the two are the same where the view is
   not enlarged, and with a scaler they are the input and the output of its
-  `metal_stats` line. The line of the video menu's renderer options is made
-  from it. A value written to it is replaced as the next view is drawn.
+  `metal_stats` line. On a Mac with an `r_mode` below the window's pixels the
+  frame is enlarged again on its way to the screen, which is not in it. The
+  line of the video menu's renderer options is made from it. A value written
+  to it is replaced as the next view is drawn; `r_norefresh 1` draws none.
   Empty before the first map; not saved. Not set under other renderers.
 
 * **r_presentation**: The Metal renderer's presentation, the look of the

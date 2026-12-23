@@ -59,7 +59,8 @@ iPad the frame is the screen's own pixels.
   page, over sizes from the same rules; the scaler, the scale and each preset
   by key; a presentation and a renderer that wait; the other renderers; no
   view.
-- `tests/check-call-sites.sh` holds the two lines that apply it.
+- `tests/check-call-sites.sh` holds the two lines that apply it, the second one
+  in its place after the view is drawn.
 
 The line's width, from the menu test, in pixels from the left edge:
 
