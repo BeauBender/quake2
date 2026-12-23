@@ -94,7 +94,7 @@ write_pak(const char *relpath, const pakentry_t *e, int n)
 }
 
 /* A mod is a directory that holds a pak: a directory named like one, which
-   a server's condump can make, is none (FIX435). */
+   a server's condump could make, is none (FIX435). */
 TEST(fs_list_mods_counts_pak_files_only)
 {
 	strlist_t mods;

@@ -919,9 +919,9 @@ Cmd_NameServerValue(void)
 /*
  * True, with a line, if exec does not run a file of this name: one that does
  * not end in .cfg, named by a line with a server's own words in it (FIX456).
- * A server can have any other file written, with words of its choice: a text
- * of condump or the log, which also hold what the console printed, and a
- * download. None of these is a .cfg. A name in the player's own words is not
+ * A server's words can be in any other file: the player's console dump and the
+ * log, which hold what the console printed, and a download, which is all its
+ * own. None of these is a .cfg. A name in the player's own words is not
  * refused, also where a server made the line run, nor one in the text of the
  * game that runs here.
  */
@@ -1061,9 +1061,9 @@ Cmd_SendRefused(const char *what)
 }
 
 /*
- * The mode for the Q_fopen of condump, record and serverrecord: mode, "w" or
- * "wb", which replaces a file that is there, and with an "x" behind it in a
- * line that holds a server's text, which may not (FIX500). The open then makes
+ * The mode for the Q_fopen of record and serverrecord: mode, "wb", which
+ * replaces a file that is there, and with an "x" behind it in a line that
+ * holds a server's text, which may not (FIX500). The open then makes
  * the file or fails (C11 7.21.5.3, O_EXCL), so the volume says which names are
  * the same, and a link counts as a file, also one to nothing. On Windows, no
  * target (record 0008), Microsoft documents the "x" of _wfopen from Visual

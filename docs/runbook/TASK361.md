@@ -113,8 +113,10 @@ listing of the data folder did not change.
 holds one line. A file that is empty, longer than a path, relative, or holds
 a control character or a second line is ignored as a whole.
 
-The commands that write a file and that a server's line may run, with the
-names they can make:
+The commands that write a file and that a server's line could run on the day of
+this card, with the names they can make (`tests/baselines/player-only-commands.txt`
+has today's list, without `condump`, [FIX511](FIX511.md), and `sv writeip`,
+[FIX500](FIX500.md), and more):
 
 | command | name |
 |---|---|
