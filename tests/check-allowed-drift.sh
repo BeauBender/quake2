@@ -182,6 +182,7 @@ not_searched() { # file
 	tests/check-doc-links.sh) echo "reads every *.md; a known reader (docs/runbook/FIX377.md)" ;;
 	tests/check-allowed-drift.sh) echo "this check: its globs, mutants and scratch paths" ;;
 	scripts/text-select.sh) echo "its globs, which tests/check-text-only.sh holds to this list" ;;
+	tests/check-text-only.sh) echo "scratch repositories, and mutants of those globs" ;;
 	scripts/pins/scenarios/README.md) echo "prose: a path it names is a link, which check-doc-links.sh reads" ;;
 	*) return 1 ;;
 	esac
@@ -218,6 +219,7 @@ whole_tree_reason() { # check
 	tests/check-no-local-identity.sh) reads "$1"; echo "scan of every blob for the host and account names, blob by blob" ;;
 	tests/check-no-tracked-memory.sh) reads "$1"; echo "index paths and modes only" ;;
 	tests/check-runbook-index.sh) reads "$1"; echo "file names only, for the union-merge attribute" ;;
+	tests/check-text-only.sh) echo "file names only, for a glob that matches none" ;;
 	tests/check-ci-map.sh | tests/check-pre-commit-hook.sh) echo "a scratch repository or the text of a mutant" ;;
 	*) return 1 ;;
 	esac
