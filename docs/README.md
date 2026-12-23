@@ -51,6 +51,18 @@ ships with releases; `docs/` (this directory) is for working on the code.
   lint and runs its whole run block against a stub `gh`, offline
   ([FIX108](runbook/FIX108.md)).
 
+## Workflows (`.github/workflows/`)
+
+| Workflow | What starts it | What it does |
+|---|---|---|
+| `card-acceptance-pr.yml` | A pull request that is opened, edited, pushed to or reopened | Red until every criterion of the card it closes has a verdict ([record 0015](decisions/0015-acceptance-verdicts.md)) |
+| `card-acceptance.yml` | An issue that is closed | Reopens a card closed as completed that has a criterion without a verdict (record 0015) |
+| `card-close-labels.yml` | An issue that the owner closes | Sets the labels of a closed card (see "Card labels" above) |
+| `ci-capacity-rerun.yml` | A finished run of `macos.yml` | Runs the failed jobs once more when no hosted runner took them ([PERF9](runbook/PERF9.md)) |
+| `cppcheck.yml` | A pull request that is opened or pushed to, a push to `main` | Cppcheck |
+| `macos.yml` | The same, and every night | Build, unit tests, coverage and invariants on macOS; CodeQL at night only ([record 0018](decisions/0018-ci-once-per-change.md)) |
+| `prune-branches.yml` | Every Monday, and the owner by hand | Prints which remote branches have their work on `main`; deletes them only when the owner starts it by hand with `apply` set |
+
 ## Source (`src/`)
 
 | Path | What it is |
