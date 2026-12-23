@@ -143,7 +143,11 @@
  * ends the watcher too: this program's own, while it stops the group once
  * cmd has exited, or one that cmd or another process sends to the group
  * (cmd's own "kill 0", say). A KILL of the grant after it leaves a member
- * that ignores TERM running with the units free (#1456). The watcher holds
+ * that ignores TERM running with the units free. This program does not
+ * close that; the lock does, for its own command (FIX425, #1443): its
+ * process group is on record before it starts, and the next lock run waits
+ * while that group has a member, unless it was itself called from that
+ * group (scripts/bench/core/lock.sh). The watcher holds
  * nothing else of the grant: it closes every descriptor it was forked
  * with (the units, the holder file, the events, stdio) but that read end
  * and the write end of a second pipe, go, then joins the group, then
@@ -225,7 +229,7 @@
  * ignored on entry, cmd keeps that ignore (no handler is put over it), so
  * a stop (INT, HUP or QUIT) is sent on to cmd as KILL instead, the one signal it
  * cannot ignore, under --self-stop too: a stop always ends cmd, and the
- * status is then 137.
+ * status is then 137 unless cmd had already ended (its own status then).
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
  * busy" (the first decision that did not grant: an earlier waiter, or a
