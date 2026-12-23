@@ -163,11 +163,6 @@ rw_child(void (*fn)(void *), void *arg, const char *name)
 	static char out[1 << 16];
 	const int status = t_expect_exit(fn, arg, out, sizeof(out));
 
-	if (getenv("RW_PRINT"))
-	{
-		printf("%s", out);
-	}
-
 	if (status != 0)
 	{
 		const size_t len = strlen(out);
@@ -401,14 +396,6 @@ rw_loop_child(void *arg)
 
 	T_EQ_INT(marks[1], 1);
 	rw_next_command_runs();
-
-	if (getenv("RW_PRINT"))
-	{
-		const char *said = strstr(t_console(), STOPPED);
-
-		fprintf(stderr, "%-18s %-18s %d %d rounds %4d stack %4d KB frames %d: %.60s\n", way_name[l->way[0]],
-			way_name[l->way[1]], l->twice, l->owner, rounds, (int)(stack_used >> 10), frames, said ? said : "-\n");
-	}
 }
 
 static void
@@ -665,15 +652,22 @@ TEST(runaway_limit_of_game_directories)
 	}
 }
 
-/* Whatever the config files and a server do, a quarter of the smallest
-   stack that the engine runs on (1 MB) holds it: loops of the player's
-   files that a server starts as often as it may. */
+/* Whatever the config files and a server do, half of the smallest stack that
+   the engine runs on (1 MB) holds it, with the sanitizers too: loops of the
+   player's files that a server starts as often as it may. The Cbuf_Execute
+   calls within one another are 32 at most, each no larger than the first. */
 RW_CHILD(runaway_takes_little_stack)
 {
 	loop_t l = {{GAME, GAME}, false, "", TEXT_SERVER};
+	size_t one;
 	int i;
 
 	rw_setup(1000);
+	rw_file("t_rwone/autoexec.cfg", "t_round\n");
+	Cbuf_AddText("game t_rwone\n");
+	rw_to_end(1);
+	one = stack_used;
+	T_CHECK(one > 1024);
 	rw_define_loop(&l);
 	rw_forget();
 
@@ -684,18 +678,9 @@ RW_CHILD(runaway_takes_little_stack)
 
 	rw_to_end(2);
 	T_CHECK(rounds > 32);
-#if defined(__has_feature)
-#if !__has_feature(address_sanitizer)
-	T_CHECK(stack_used < (256 << 10));
-#endif
-#endif
-	T_CHECK(stack_used < (2 << 20));
+	T_CHECK(stack_used < 32 * one);
+	T_CHECK(stack_used < (512 << 10));
 	rw_next_command_runs();
-
-	if (getenv("RW_PRINT"))
-	{
-		printf("largest stack %d KB in %d rounds\n", (int)(stack_used >> 10), rounds);
-	}
 }
 
 /* ------------------------------------------------------------------ */
@@ -788,13 +773,13 @@ RW_CHILD(runaway_count_of_a_server_is_not_the_players)
 
 	rw_setup(1 << 30);
 	rw_run("alias t_mine t_round\n", false);
-	rw_player_files("t_own", 3500);
-	rw_player_files("t_two", 3500);
+	rw_player_files("t_rwown", 3500);
+	rw_player_files("t_rwtwo", 3500);
 
 	/* the limit takes the change of the directory into account */
 	for (over = 0; over < 2; over++)
 	{
-		rw_run("game t_two\n", false);
+		rw_run("game t_rwtwo\n", false);
 		rw_run("alias t t_mark 7\n", true);
 		rw_forget();
 		text[0] = '\0';
@@ -805,9 +790,9 @@ RW_CHILD(runaway_count_of_a_server_is_not_the_players)
 		}
 
 		Cbuf_AddServerText(text);
-		Cbuf_AddServerText("game t_own\nt\nt\n");
+		Cbuf_AddServerText("game t_rwown\nt\nt\n");
 		rw_to_end(1);
-		T_EQ_STR(Cvar_VariableString("game"), over ? "t_two" : "t_own");
+		T_EQ_STR(Cvar_VariableString("game"), over ? "t_rwtwo" : "t_rwown");
 		T_EQ_INT(rounds, over ? 0 : 3500);
 		T_EQ_INT(marks[1], !over);
 		T_EQ_INT(marks[6], !over);
@@ -819,12 +804,12 @@ RW_CHILD(runaway_count_of_a_server_is_not_the_players)
 	   of the one that is in force have run whole, the last of all */
 	for (over = 0; over < 40; over += 13)
 	{
-		rw_run("game t_two\n", false);
+		rw_run("game t_rwtwo\n", false);
 		rw_forget();
 
 		for (i = 0; i < SERVER_GAMES + over; i++)
 		{
-			Cbuf_AddServerText((i & 1) ? "game t_two\n" : "game t_own\n");
+			Cbuf_AddServerText((i & 1) ? "game t_rwtwo\n" : "game t_rwown\n");
 		}
 
 		rw_to_end(1);
@@ -840,8 +825,8 @@ RW_CHILD(runaway_count_of_a_server_is_not_the_players)
 RW_CHILD(runaway_of_a_server_leaves_the_players_files)
 {
 	static const char *const bodies[] = {
-		"t_word", "t_word;t_word", "game t_wrd;game t_wre", "exec t_part.cfg;t_word",
-		"game t_wrd;game t_wre;t_word", NULL
+		"t_round;t_word", "t_round;t_word;t_word", "t_round;game t_wrd;game t_wre",
+		"exec t_part.cfg;t_word", "t_round;game t_wrd;game t_wre;t_word", NULL
 	};
 	int i;
 
@@ -855,6 +840,7 @@ RW_CHILD(runaway_of_a_server_leaves_the_players_files)
 		rw_run("alias t_word t_round\ngame t_wre\n", false);
 		rw_run(TXT("alias t_word \"%s\"\n", bodies[i]), true);
 		rw_forget();
+		round_cap = strstr(bodies[i], "game") ? 500 : STARTS;
 		Cbuf_AddServerText("game t_wrd\n");
 		rw_to_end(1);
 		T_EQ_INT(rw_said(STOPPED), 1);
@@ -899,16 +885,16 @@ RW_CHILD(runaway_drops_only_what_it_queued)
 	{
 		rw_run("game t_drq\n", false);
 		/* short, so that all it queues has room */
-		rw_run("alias t \"u;t;v\"\n", server);
+		rw_run("alias t \"u;t;v\"\nalias t_g \"game t_drp\"\n", server);
 		rw_forget();
 		ran_u = ran_v = 0;
-		rw_add("t_key\ngame t_drp\nt\nt_mark 1\n", server);
+		rw_add("t_key\nt_g\nt\nt_mark 1\n", server);
 		Cbuf_AddText("t_mark 5\n");
 		rw_to_end(2);
 		T_EQ_INT(rw_said(STOPPED), 1);
-		/* the change of the directory counts too, and in the player's
-		   count so do the two texts that load the config files */
-		T_EQ_INT(ran_u, STARTS - (server ? SERVER_GAME_STARTS : 256 + 2));
+		/* t_g and the change of the directory count too, and in the
+		   player's count so do the two texts that load the config files */
+		T_EQ_INT(ran_u, STARTS - (server ? SERVER_GAME_STARTS : 256 + 2) - 1);
 		T_EQ_INT(ran_v, 0);
 		T_EQ_INT(marks[1], 1);
 		T_EQ_INT(marks[4], 1);
@@ -919,6 +905,59 @@ RW_CHILD(runaway_drops_only_what_it_queued)
 		T_EQ_INT(marks[6], server);
 	}
 
+}
+
+/* The rest of a file that a wait stopped in the frame before waits as well
+   as any other text: a loop that starts in this frame has not queued it. */
+RW_CHILD(runaway_keeps_what_a_wait_left)
+{
+	rw_setup(1 << 30);
+	rw_file("baseq2/t_rest.cfg", "wait\nt_a0\nt_mark 1\n");
+	rw_run("alias t_a0 \"t_round;t_a0\"\n", false);
+	rw_forget();
+	Cbuf_AddText("exec t_rest.cfg\n");
+	rw_to_end(3);
+	T_EQ_INT(rw_said(STOPPED), 1);
+	T_EQ_INT(rounds, STARTS);
+	T_EQ_INT(marks[1], 1);
+}
+
+/* A command that runs the buffer twice, as a change of the game directory
+   can, and goes on: the player types, and the engine leaves a server. */
+static void
+T_Nest_f(void)
+{
+	Cbuf_InsertText("t_a0\n");
+	Cbuf_Execute();
+	Cbuf_Execute();
+	T_Key_f();
+	Cvar_RestoreGame();
+}
+
+RW_CHILD(runaway_stopped_within_a_command)
+{
+	rw_setup(1 << 30);
+	Cmd_AddCommand("t_nest", T_Nest_f);
+	rw_run("game t_rwmine\nalias t_a0 \"t_round;t_a0\"\nalias t_ok \"t_mark 1\"\n", false);
+	rw_run("game t_rwtheirs\n", true);
+	rw_forget();
+	Cbuf_AddText("t_nest\nt_ok\n");
+	rw_frame();
+	T_EQ_INT(rw_said(STOPPED), 1);
+	/* what stands behind the command waits for the next frame */
+	T_EQ_INT(marks[1] + marks[4], 0);
+	T_EQ_STR(Cvar_VariableString("game"), "t_rwmine");
+
+	/* outside of the buffer's lines the count of that run says nothing */
+	Cvar_Set("game", "t_rwother");
+	T_EQ_STR(Cvar_VariableString("game"), "t_rwother");
+	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(marks[4], 1);
+	rw_run("t_a0\n", false);
+	marks[1] = 0;
+	Cmd_ExecuteString("t_ok");
+	rw_frame();
+	T_EQ_INT(marks[1], 1);
 }
 
 /* An error ends the lines that run, and the Cbuf_Execute calls with them. */
@@ -990,17 +1029,7 @@ rw_walk_child(void *arg)
 					Q_strlcat(body, rw_call(rw_rand(WAYS), rw_rand(2), false), sizeof(body));
 				}
 
-				rw_forget();
-				rw_add((way == ALIAS) ? TXT("alias t_a%d \"%s\"\n", k, body) :
-					(way == VSTR) ? TXT("set t_v%d \"%s\"\n", k, body) :
-					(way == MACRO) ? TXT("set t_m%d \"%s\"\n", k, body) : "\n", rw_rand(2));
-
-				if (way == EXEC || way == GAME)
-				{
-					rw_define(way, k, body, rw_rand(2));
-				}
-
-				rw_to_end(8);
+				rw_define(way, k, body, rw_rand(2));
 			}
 		}
 
@@ -1019,11 +1048,7 @@ rw_walk_child(void *arg)
 		}
 
 		/* a change of the directory is two commands */
-		if (rw_to_end(9) >= 9)
-		{
-			printf("walk %d does not end\n", walk);
-		}
-
+		rw_to_end(9);
 		T_CHECK(stack_used < (2 << 20));
 		rw_next_command_runs();
 	}
@@ -1031,12 +1056,15 @@ rw_walk_child(void *arg)
 
 TEST(runaway_random_text_ends)
 {
+	const unsigned saved = t_child_timeout;
 	int from;
 
 	t_child_timeout = 60;
 
-	for (from = 0; from < (getenv("RW_WALKS") ? atoi(getenv("RW_WALKS")) : 60); from += WALKS)
+	for (from = 0; from < 60; from += WALKS)
 	{
 		rw_child(rw_walk_child, &from, TXT("from walk %d", from));
 	}
+
+	t_child_timeout = saved;
 }

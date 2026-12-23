@@ -121,9 +121,10 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  *
  * So a mark is one owner, CBUF_PLAYER to CBUF_BOTH, in the bits of
  * CBUF_OWNER, and the flags beside it, CBUF_MADE, CBUF_CONFIG_*, CBUF_LOAD
- * and CBUF_STARTED. The owner is a TEXT_* of common.h, but for CBUF_HELD. Whoever
- * compares owners takes the flags off first (Cbuf_LineOwner): the higher of
- * two is the one that may do less. The table is in docs/runbook/FIX456.md.
+ * and CBUF_STARTED. The owner is a TEXT_* of common.h, but for CBUF_HELD.
+ * Whoever compares owners takes the flags off first (Cbuf_LineOwner): the
+ * higher of two is the one that may do less. The table is in
+ * docs/runbook/FIX456.md.
  */
 #define CBUF_PLAYER TEXT_PLAYER
 #define CBUF_HELD 1
@@ -320,7 +321,7 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
 qboolean
 Cbuf_MayChangeGame(const char *dir)
 {
-	return Cbuf_MayStart("game", dir, Cbuf_ExecutingServerText() ?
+	return Cbuf_MayStart("game", dir, (Cbuf_LineOwner() >= CBUF_GAME) ?
 			CBUF_START_SERVERGAME : CBUF_START_GAME);
 }
 
@@ -527,7 +528,7 @@ Cbuf_ConfigBegins(void)
 	/* a server cannot have the player's files run again and again until the
 	   player's count is used up: each time brings a whole one along, and a
 	   server has room for four at most (FIX507) */
-	if (Cbuf_ExecutingServerText() && !Cbuf_RunEnds())
+	if (Cbuf_LineOwner() >= CBUF_GAME)
 	{
 		cbuf_started[0] -= CBUF_START_LIMIT;
 	}
