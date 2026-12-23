@@ -423,6 +423,13 @@ def main(argv):
         m.outpath.LOCK_HELD = True  # the shared state lock_self sets (scripts/lib/outpath.py, TASK289)
         print(free + " / " + " ".join(str(m.lock_stop_wait(e)) for e in envs))
         return 0
+    if cmd == "gpu-frames":
+        # gpu-frames LOG: each frame's GPU time (tests/check-bench-quake2.sh compares them with the adapter's)
+        try:
+            print("frames", *m.gpu_frames(a[0]))
+        except RuntimeError as e:
+            print("refused:", e)
+        return 0
     if cmd == "group-timeout":
         # group-timeout TREE SECONDS: sh_group on TREE/scripts/pins.sh record past its timeout; the
         # TimeoutExpired comes back once the command's group is stopped
