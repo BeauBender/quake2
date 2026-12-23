@@ -447,16 +447,17 @@ Not shown: fullscreen (never on this shared screen; unit tests only); a controll
 Apple's software renderer, after which the script did not go on for two minutes and the program was killed. No time can end
 while the engine itself stands still. A program that is killed writes no `config.cfg`: the file stays as it was.
 
-Known: a "yes" is saved when the game next writes `config.cfg`, as any setting. The console opened over the question is a
-"no". `r_mode` set in the console and not run yet runs with the next "apply", and a "no" then brings back the mode that
-ran, unless a server had set that one. A "yes" after a server's line wrote another value than the one tried leaves the
-server's, which is not saved. If the engine fell back to a window meanwhile, a "yes" saves that window (`vid_fullscreen`
-0). When only the renderer was moved and the new one refuses the mode, the box names "video mode" alone, though the renderer
-went back too. A mode that is refused can also turn `vid_rate` to -1 (`GLimp_InitGraphics`) and halve
-`r_msaa_samples` or turn it to 0 (there, and in the mode setting of both OpenGL renderers): that code is older, and the two
-do not come back with the old mode (read, not run). Software that was kept, or that waits for its answer, is itself the
-renderer that ran before: when it does not start again in a restart, the game ends; while the question waits, `config.cfg`
-has the old three then. An old renderer that does not start again after a "no" gives way to the next one, and a box says so.
+Known: a "yes" is saved when the game next writes `config.cfg`, as any setting. The console opened over the question is
+a "no". `r_mode` set in the console and not run yet runs with the next "apply" that restarts the renderer (with nothing
+changed none does), and a "no" then brings back the mode that ran, unless a server had set that one. A "yes" after a
+server's line wrote another value than the one tried leaves the server's, which is not saved. If the engine fell back to
+a window meanwhile, a "yes" saves that window (`vid_fullscreen` 0). When only the renderer was moved and the new one
+refuses the mode, the box names "video mode" alone, though the renderer went back too. A mode that is refused can also
+turn `vid_rate` to -1 (`GLimp_InitGraphics`) and halve `r_msaa_samples` or turn it to 0 (there, and in the mode setting
+of both OpenGL renderers): that code is older, and the two do not come back with the old mode (read, not run). Software
+that was kept, or that waits for its answer, is itself the renderer that ran before: when it does not start again in a
+restart, the game ends; while the question waits, `config.cfg` has the old three then. An old renderer that does not
+start again after a "no" gives way to the next one, and a box says so.
 
 ### With FIX444
 
