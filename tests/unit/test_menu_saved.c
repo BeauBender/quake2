@@ -594,13 +594,17 @@ tm_skins(qboolean there)
 	}
 }
 
+/* also test_menu_slots.c's */
+void tm_setup(void);
+void tm_teardown(void);
+
 /* what the suite has in every cvar, and its pointers to four of them, come back after a test of this file */
 static cvar_t **const tm_pointers[] = {&cl_run, &crosshair, &vid_fullscreen, &vid_renderer};
 static cvar_t *tm_kept[ARRLEN(tm_pointers)];
 static struct { cvar_t *var; char *value; int flags; } tm_suite[2048];
 static int tm_nsuite;
 
-static void
+void
 tm_setup(void)
 {
 	static char map[] = "title\nbase1", *maps[] = {map, NULL};
@@ -663,7 +667,7 @@ tm_setup(void)
 	Cmd_AddCommand("t_tm_off", tm_Off_f);
 }
 
-static void
+void
 tm_teardown(void)
 {
 	maplist.data = NULL;

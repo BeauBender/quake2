@@ -350,7 +350,8 @@ Its tests set `stub_real_menus`, so that the video menu of
 It reads `docs/menus/AUDIT.md`, so a new menu item that writes a cvar
 needs its row there and a key of the test that reaches it.
 `tests/unit/test_menu_slots.c` opens that menu's pages of saved games over
-two game directories on the disk (FIX517).
+two game directories on the disk (FIX517), and every page that has a
+command as a server's line does (FIX523).
 `tests/unit/test_vidrules.c` reads the table of the graphics presets in
 `doc/040_cvarlist.md` and compares it with the code's.
 

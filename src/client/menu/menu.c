@@ -86,6 +86,8 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
+static qboolean m_unseen[MAX_MENU_DEPTH];	/* of each layer: a server's line brought it up, and no frame has shown
+											   it since (M_Keydown, FIX523) */
 static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
 								   M_SetArmed, each server found, each new list to confirm and each loading
 								   picture */
@@ -234,7 +236,7 @@ M_ShowMessage(const char *text)
 /*
  * True while a server's line runs, or one of the player's that a server had
  * run: what it does to the menus is not the player's doing, whose keys are
- * meant for what they saw before (menuframework_s.unseen, FIX523).
+ * meant for what they saw before (m_unseen).
  */
 static qboolean
 M_InServersLine(void)
@@ -266,7 +268,7 @@ M_PopMenu(qboolean silent)
 
 	if (m_menudepth && M_InServersLine())
 	{
-		m_layers[m_menudepth - 1]->unseen = true;
+		m_unseen[m_menudepth - 1] = true;
 	}
 
 	if (silent)
@@ -370,8 +372,7 @@ M_PushMenu(menuframework_s* menu)
 		return;
 	}
 
-	/* the key that opens a page from one that the player has not seen was not meant for that */
-	menu->unseen = M_InServersLine() || (m_menudepth && m_layers[m_menudepth - 1]->unseen);
+	m_unseen[m_menudepth] = M_InServersLine();
 	m_layers[m_menudepth] = menu;
 	m_menudepth++;
 	m_pagenumber++;
@@ -4855,14 +4856,6 @@ LoadSave_DropQuestion(menuframework_s *m)
 	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
 }
 
-/* the last frame showed the games of another directory: no key before the next one, also if that one is back by then */
-static void
-LoadSave_Open(menuframework_s *m)
-{
-	M_PushMenu(m);
-	m->unseen |= strcmp(m_loadsave_shown, FS_Gamedir()) != 0;
-}
-
 static void
 PromptDeleteSaveFunc(menuframework_s *m)
 {
@@ -5152,7 +5145,7 @@ M_Menu_LoadGame_f(void)
 	s_loadgame_menu.key  = LoadSave_MenuKey;
 	s_loadgame_menu.close = LoadSave_DropQuestion;
 
-	LoadSave_Open(&s_loadgame_menu);
+	M_PushMenu(&s_loadgame_menu);
 }
 
 /*
@@ -5307,10 +5300,9 @@ SaveGame_MenuKey(menuframework_s *m, int key)
  * Both are drawn and get their keys here. The game directory can change with
  * the menu open, by a server's text or message, a function key or a new
  * level, and a slot holds another game then (FIX517). So a key acts only in
- * the directory whose games a frame showed last, and a line that it queues
- * does not run in another one. A menu that a server's line brought up, or that
- * opened in another directory than that one, takes no key but Esc until a
- * frame has shown it (FIX523).
+ * the directory whose games a frame showed last, also if a server's text has
+ * opened the menu anew since, and a line that it queues does not run in
+ * another one.
  */
 
 static void
@@ -5354,7 +5346,8 @@ LoadSave_MenuKey(menuframework_s *m, int key)
 		return page(m, key);
 	}
 
-	if (m->unseen || strcmp(m_loadsave_shown, FS_Gamedir()))
+	/* the names are of another one if the page opened there and this one came back */
+	if (strcmp(m_loadsave_shown, FS_Gamedir()) || strcmp(m_loadsave_dir, FS_Gamedir()))
 	{
 		return NULL;
 	}
@@ -5386,7 +5379,7 @@ M_Menu_SaveGame_f(void)
 	s_savegame_menu.key  = LoadSave_MenuKey;
 	s_savegame_menu.close = LoadSave_DropQuestion;
 
-	LoadSave_Open(&s_savegame_menu);
+	M_PushMenu(&s_savegame_menu);
 }
 
 /*
@@ -8205,8 +8198,8 @@ M_Draw(void)
 	if (menu && menu->draw)
 	{
 		Menu_FollowWindow(menu);
+		m_unseen[m_menudepth - 1] = false;
 		menu->draw(menu);
-		menu->unseen = false;
 	}
 
 	/* delay playing the enter sound until after the
@@ -8271,12 +8264,28 @@ M_PointerKey(menuframework_s *menu, int key, float x, float y)
 	return Menu_PointerPress(menu, x, y);
 }
 
+/*
+ * Each key, button, typed letter and mouse press in a menu comes here, and a
+ * finger's tap to M_Tap. A page that the player has not seen, because a
+ * server's line brought it up, takes none of them but Esc before a frame has
+ * shown it: they were meant for something else (FIX523).
+ */
 void
 M_Keydown(int key)
 {
 	menuframework_s *menu;
 
 	menu = M_GetActiveMenu();
+
+	if (menu && m_unseen[m_menudepth - 1])
+	{
+		if (Key_GetMenuKey(key) != K_ESCAPE)
+		{
+			return;
+		}
+
+		key = K_ESCAPE;	/* and not a button, which a wait for a key would bind */
+	}
 
 	if (menu && menu->key)
 	{
@@ -8310,7 +8319,7 @@ M_Tap(float x, float y)
 {
 	menuframework_s *menu = M_GetActiveMenu();
 
-	if (cls.key_dest == key_menu && menu && menu->key)
+	if (cls.key_dest == key_menu && menu && menu->key && !m_unseen[m_menudepth - 1])
 	{
 		const cbufline_t line = Cbuf_BeginKey();
 		const char *s = M_PointerKey(menu, K_ESCAPE, x, y);
