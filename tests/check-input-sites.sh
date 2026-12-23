@@ -11,7 +11,9 @@
 #     "NAME(" line, so a decoy copy above the real one is refused;
 #  1. TASK330: IN_TouchEvent, IN_TouchOverlay and IN_TouchSend each call
 #     IN_TouchShown() before they use the controls (Touch_Down,
-#     Touch_Drawables, Touch_Output);
+#     Touch_Drawables, Touch_Output); FIX505: IN_TouchEvent right before
+#     IN_TouchSync, whose number for the menu's look is also of whether the
+#     pad is shown;
 #  2. FIX374: IN_TouchAttach sets SDL_HINT_MOUSE_TOUCH_EVENTS to "0";
 #  3. FIX374: IN_PointerEvent goes on only for SDL_EVENT_MOUSE_REMOVED and
 #     SDL_EVENT_WINDOW_FOCUS_LOST, and then releases every held button
@@ -85,8 +87,9 @@
 #     before the one call that sends a button on. An axis of the touch pad is
 #     at rest in a menu, for it has none there, and every other controller's
 #     is as it came, read right before the triggers and never again but for
-#     the IMU's own event. A press or a key sent elsewhere in IN_Update is not
-#     looked for, nor is a value kept from an earlier event.
+#     the IMU's own event. A press or a key sent elsewhere in the file is not
+#     looked for, nor a macro over one of these names, nor a value kept from an
+#     earlier event.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -219,6 +222,11 @@ check() { # file: prints a line per broken rule, returns 1 if any
 			bad=1
 		fi
 	done
+
+	if ! has "$(body "$f" IN_TouchEvent)" "IN_TouchShown ?\( ?\) ?; ?if ?\( ?! ?IN_TouchSync ?\("; then
+		echo "check-input-sites: IN_TouchEvent does not call IN_TouchShown() right before IN_TouchSync"
+		bad=1
+	fi
 
 	# 2. a click is not a touch as well
 	b=$(body "$f" IN_TouchAttach)
@@ -441,6 +449,8 @@ accept() { # name, sed script: an equivalent form, the copy must pass
 # input, say) is checked against the rules alone.
 if [ -z "${1:-}" ]; then
 mutant shown-event-gone '/^IN_TouchEvent(/,/^}/s/IN_TouchShown();//'
+mutant shown-event-late '/^IN_TouchEvent(/,/^}/{s/^\tIN_TouchShown();$/\t;/;s/^\tif (type == SDL_EVENT_FINGER_DOWN)$/\tIN_TouchShown();\
+&/;}'
 mutant shown-overlay-gone '/^IN_TouchOverlay(/,/^}/s/IN_TouchShown();//'
 mutant shown-send-gone '/^IN_TouchSend(/,/^}/s/IN_TouchShown();//'
 mutant shown-overlay-late '/^IN_TouchOverlay(/,/^}/{s/^\tIN_TouchShown();$/\t;/;s/^\(\t.*Touch_Drawables(.*\)$/\1 IN_TouchShown();/;}'
