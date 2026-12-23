@@ -3194,6 +3194,7 @@ static const struct
 		"t_own\n", "", SF_LINE },
 	{ "set t_svar \"7 $\"\n", "alias t_own say hi $t_svar t_mine\n", "t_own\n", "", SF_LINE },
 	{ "set t_svar \"1;\"\n", "alias t_own t_mine $t_svar\n", "t_own\n", "", SF_LINE },
+	{ "set t_svar \"7\x01\"\n", "alias t_own echo t_mine $t_svar\n", "t_own\n", "", SF_LINE },
 	/* a value that touches a word of the text, or a quote of the player's,
 	   which a blank at its end would turn into the start of an argument */
 	{ "set t_svar \"x \"\n", "alias t_own echo $\"t_svar\"\";t_mine \"1\n", "t_own\n", "", SF_LINE },
@@ -3226,6 +3227,8 @@ static const struct
 	{ "set t_flag \"\"\n", "set t_own t_mine $t_flag\nbind p $t_svar $t_own\n", "p", SF_READ, SF_LINE },
 	{ "set t_flag \"\"\n", "set t_own t_mine $t_flag\nbind p \"$t_svar $t_own\"\n", "p", SF_READ, SF_LINE },
 	{ "set t_svar say\n", "set t_own t_mine$t_svar\n$t_svar $t_own\n", "", "", SF_LINE },
+	{ "set t_mine t_known\nset t_svar say\nset t_flag \"\"\n", "set t_own \"$\" $t_flag\n$t_svar $t_own t_mine\n", "", "",
+		SF_LINE },
 	{ "set t_flag \"\"\n", "set t_own t_mine $t_flag\n$t_own hello\n", "", "", SF_NOT_RUN("t_own") },
 	{ "set t_flag \"\"\n", "set t_own t_mine $t_flag\n$t_own\n", "", "", SF_NOT_RUN("t_own") },
 	/* the line that is not run leaves the alias and the key what they were */
@@ -3511,14 +3514,17 @@ TEST(cmd_send_after_an_error_in_a_line_with_a_servers_value)
  * So it may reach nothing, whatever the values are: no message, no packet, not
  * the userinfo, and no cvar, alias or key that the server named. One cvar of
  * the player's holds it, t_b2, with the owner TEXT_BOTH, and is named in such
- * statements alone. The test knows no more of the code than that.
+ * statements alone. The server has a cvar of the word's name, as of any likely
+ * name, with the value SR_TELL: that value reaches nothing either, and stays
+ * what it is. The test knows no more of the code than that.
  *
  * YQ2_FIX512_SEED and YQ2_FIX512_CASES give another seed and count. A failure
  * prints the seed, the case, and the lines as they are typed, with \xNN for a
  * byte that has no letter.
  */
 #define SR_WORD "t_hush"
-#define SR_CASES 2500
+#define SR_TELL "t_tell"
+#define SR_CASES 3000
 
 /* how a line gives the cvar %s the value, a server's line; with a server's
    empty value behind it, a line of the player's makes it a value of both */
@@ -3688,7 +3694,7 @@ sr_reached(const char *sent)
 {
 	const cvar_t *var;
 
-	if (strstr(sent, SR_WORD))
+	if (strstr(sent, SR_WORD) || strstr(sent, SR_TELL))
 	{
 		return va("sent \"%s\"", sr_typed(sent));
 	}
@@ -3705,8 +3711,9 @@ sr_reached(const char *sent)
 
 	for (var = cvar_vars; var; var = var->next)
 	{
-		if (strcmp(var->name, "t_b2") && (strstr(var->name, SR_WORD) || strstr(var->string, SR_WORD) ||
-			(var->latched_string && strstr(var->latched_string, SR_WORD))))
+		if (!strcmp(var->name, SR_WORD) ? strcmp(var->string, SR_TELL) != 0 :
+			strcmp(var->name, "t_b2") && (strstr(var->name, SR_WORD) || strstr(var->string, SR_WORD) ||
+			strstr(var->string, SR_TELL) || (var->latched_string && strstr(var->latched_string, SR_WORD))))
 		{
 			return va("the cvar %s", sr_typed(var->name));
 		}
@@ -3747,7 +3754,8 @@ PO_CHILD(cmd_send_no_private_word_whatever_a_servers_values_are)
 		Cbuf_NewFrame();
 		run_player("alias t_a1 \"\"\nalias t_a2 \"\"\nalias t_sa \"\"\nbind p \"\"\nbind q \"\"\nset t_p1 pub\n"
 			"set t_b1 0\n");
-		Q_strlcpy(server, "set t_got 0\nset t_e \"\"\nset t_s1 0\nset t_s2 0\n", sizeof(server));
+		Q_strlcpy(server, "set t_got 0\nset t_e \"\"\nset t_s1 0\nset t_s2 0\nset " SR_WORD " " SR_TELL "\n",
+			sizeof(server));
 		Q_strlcat(server, va(sr_pick(sr_values, SR_VALUES_N), "t_s1"), sizeof(server));
 		Q_strlcat(server, "\n", sizeof(server));
 		Q_strlcat(server, va(sr_pick(sr_values, SR_VALUES_N), "t_s2"), sizeof(server));
