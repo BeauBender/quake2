@@ -100,7 +100,7 @@ one on purpose, to show that it would be found.
 | `eperm-member` | a refused TERM is said, and nothing is freed while a member runs |
 | `kill-member` | a member outlives the KILL: `group-left` and a line; the supervisor exits 126; the grant holds the timing unit, KILLs again, then frees it |
 | `kill-leader` | the same for the command itself, after a stop; a member that then outlives the KILL too is not said again |
-| `leader-unread` | the same, and the process table cannot be read by the time the member is left: a second line says that, with the grant's pid |
+| `leader-unread` | the same, and the process table cannot be read by the time the member is left: a second line says that, with the grant's pid; in the supervisor this row shows no more than `kill-leader`, and `unread` shows its rule for an unreadable member |
 | `fork-late` | a process forked after the listing is seen |
 | `stopped-member` | a member stopped between the stop's signal and its CONT goes on |
 | `unlisted` | a group that cannot be listed is taken to run, and the line says that the process table cannot be read |

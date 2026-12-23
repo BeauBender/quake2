@@ -394,7 +394,8 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   until it is gone, or, when no group was named, until the record is
   removed by hand with the `rm -f` line it prints. A process of the lock
   shell's own group (its helpers, not the command) that not even a KILL
-  ends keeps the lock too: `lock run` says so once, naming the group, and
+  ends keeps the lock too: `lock run` says so once (once more if only then
+  the process table cannot be read), naming the group, and
   does not return, or act on a TERM, until that process is gone (what
   `lock status` and `lock.log` show meanwhile:
   [runbook](../docs/runbook/TASK372.md)). Where the process table cannot
