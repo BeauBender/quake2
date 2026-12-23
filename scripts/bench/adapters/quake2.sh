@@ -909,10 +909,13 @@ q2_check_log() {
 		q2_say "the timedemo ended after $_ql_td frames, and the case says that the demo has $_ql_n (frames=): the engine left it early, so a frame time would be over part of the demo"
 		return 1
 	fi
-	# the window the case asked for is the one the engine made: its last "Setting mode" line says
-	# vid_fullscreen (0 after the renderer's own fall back to a window); a case that asks for full
-	# screen and finds none, or a 0, is refused rather than measured windowed
-	_ql_fs=$(sed -n 's/.*Setting mode -\{0,1\}[0-9]*: [0-9]*x[0-9]* (vid_fullscreen \([0-9]*\)).*/\1/p' "$1" | sed -n '$p')
+	# the window the case asked for is the one the engine made: its last "Setting mode" line, read as
+	# adapter_metrics reads it (the first one on a log line), says vid_fullscreen (0 after the
+	# renderer's own fall back to a window); a case that asks for full screen and finds none, or a 0,
+	# is refused rather than measured windowed
+	_ql_fs=$(awk '{ i = index($0, "Setting mode "); s = i ? substr($0, i) : "" }
+		s ~ /^Setting mode -?[0-9]+: [0-9]+x[0-9]+ \(vid_fullscreen [0-9]+\)/ { split(s, f, " "); v = f[6] + 0 }
+		END { if (v != "") print v }' "$1")
 	_ql_want=$(q2_word fullscreen)
 	if [ "${_ql_want:-0}" = 1 ] && [ "${_ql_fs:-0}" != 1 ]; then
 		q2_say "the case asks for full screen (vid_fullscreen 1) and the engine's window was not: its last mode line says vid_fullscreen ${_ql_fs:-nothing}"
@@ -1206,7 +1209,9 @@ adapter_metrics() {
 	# console text does not always end in a newline before the next print,
 	# and the shim writes to standard error, unbuffered, between them.
 	_qm_after=$(q2_word after_frame)
-	awk -v skip="${_qm_skip:-0}" -v after="${_qm_after:-0}" -v d="$_qm_d" '
+	# the one reader of the gpu_ms lines (gpu_ms_frame, gpu_ms_why; TASK267)
+	_qm_gpu=$(cat "${BENCH_SV_DIR:?}/gpu_ms.awk") || return 1
+	awk -v skip="${_qm_skip:-0}" -v after="${_qm_after:-0}" -v d="$_qm_d" "$_qm_gpu"'
 		function num(s) { return s ~ /^[0-9]+(\.[0-9]+)?$/ }
 		# a pass line of b fields, then the traced size (6 more) and the RT7 rejections of TASK246 (6, or 4 with no share)
 		function fits(n, b,   e) {
@@ -1261,17 +1266,11 @@ adapter_metrics() {
 			n = split(s, f, " ")
 			if (++ra > skip + 0 && f[5] + 0 > after + 0 && fits(n, 25) && num(f[24])) print f[24] > (d "/rtao_ms")
 		}
-		# the GPU time of a frame (MTL_GPU_TIME): the gpu_ms lines to the one that ends "frame", the frames past
-		# skip and before the timedemo line (the engine draws on after the demo; those frames are not the demo)
-		{ s = from("ref_metal: gpu_ms ") }
-		!td && s ~ /^ref_metal: gpu_ms [0-9]+(\.[0-9]+)?( frame)?$/ {
-			split(s, f, " ")
-			g += f[3]
-			if (f[4] == "frame") {
-				if (++gf > skip + 0) print g > (d "/gpu_frame_ms")
-				gt[gf] = g
-				g = 0
-			}
+		# the GPU time of a frame (MTL_GPU_TIME; scripts/lib/gpu_ms.awk), the frames past skip and before
+		# the timedemo line (the engine draws on after the demo; those frames are not the demo)
+		!td && (g = gpu_ms_frame($0)) >= 0 {
+			if (++gf > skip + 0) print g > (d "/gpu_frame_ms")
+			gt[gf] = g
 		}
 		# the temporal, model and water passes (r_rt_stats 2): a "-" is a pass that was not timed
 		{ s = from("ref_metal: rt direct temporal: frame ") }
@@ -1309,6 +1308,8 @@ adapter_metrics() {
 		{ s = from("Drawable size: ") }
 		s ~ /^Drawable size: [0-9]+x[0-9]+$/ { split(s, f, " "); split(f[3], z, "x"); dw = z[1]; dh = z[2] }
 		END {
+			# a gpu_ms line that was not read counts in no frame: said, and the numbers stay those of the rest
+			if (gpu_ms_why() != "") print "quake2: " gpu_ms_why() > "/dev/stderr"
 			# the frames with and without the shadow pass, only for a log that has shadow lines at all
 			if (sl)
 				for (k = skip + 1; k <= gf; k++)
