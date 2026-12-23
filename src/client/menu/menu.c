@@ -3252,6 +3252,28 @@ KeyPreset_LosesAlt(const keyplan_t *p)
 	return loses;
 }
 
+/* The page's first row: under the touch controls' "Con" button, which is drawn
+   over the top of a menu, where the button is drawn; 16 where it is not */
+static int
+KeyPreset_TextTop(void)
+{
+	touch_draw_t list[TOUCH_MAX_DRAW];
+	const float scale = SCR_GetMenuScale();
+	float ppp = 1.0f;
+	const int n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
+	int i, y = 16;
+
+	for (i = 0; i < n; i++)
+	{
+		if (list[i].label && !strcmp(list[i].label, "Con"))
+		{
+			y = Q_max(y, (int)ceilf((list[i].r.y + list[i].r.h) * ppp / scale) + 2);
+		}
+	}
+
+	return y;
+}
+
 /* The page's text from change top on: the heading, then each change as the
    key, what it does now and what it will do, as many as have room above
    the items (one at least, its binding cut until it has). Of a key a server
@@ -3263,7 +3285,7 @@ KeyPreset_Layout(int top, qboolean draw)
 	const keyplan_t *p = &s_keypreset_shown;
 	const int bottom = s_keypreset_confirm_menu.y - 10;
 	char line[512];
-	int i, y = 16, range;
+	int i, y = KeyPreset_TextTop(), range;
 
 	Com_sprintf(line, sizeof(line), (p->num == 1) ? "%s: %d change, none made yet" :
 		p->num ? "%s: %d changes, none made yet" :

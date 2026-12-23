@@ -2123,6 +2123,105 @@ IN_TouchSafe(qboolean now)
 	return touch.layout.safe;
 }
 
+/* as sdl3.c: the controls that are drawn, in the menu's pixels; none until a test has a window */
+int
+IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
+{
+	int i, n;
+
+	if (!glass)
+	{
+		return 0;
+	}
+
+	TouchSync();
+	n = Touch_Drawables(&touch, list, max);
+
+	for (i = 0; i < n; i++)
+	{
+		list[i].r = Touch_ToViddef(list[i].r, GlassSafe(), glass->density, (int)(glass->w * glass->density),
+			(int)(glass->h * glass->density), viddef.width, viddef.height);
+	}
+
+	*pixels_per_point = 1.0f;
+	return n;
+}
+
+/* FIX467: no letter of a preset's confirm page lies under the "Con" button of the touch controls */
+static void
+test_keypreset_under_con(void)
+{
+	static const glass_t phones[] = {
+		{ "iPhone SE, portrait", 375, 667, 2, 0, 20, 0, 0 },
+		{ "iPhone SE, landscape", 667, 375, 2, 0, 0, 0, 0 },
+		{ "iPhone 13 mini, portrait", 375, 812, 3, 0, 50, 0, 34 },
+		{ "iPhone 13 mini, landscape", 812, 375, 3, 50, 0, 50, 21 },
+		{ "iPhone Duo outer, portrait", 466, 678, 3, 3, 3, 84, 34 },
+		{ "iPhone Duo outer, landscape", 678, 466, 3, 84, 0, 0, 34 },
+		{ "iPhone Duo inner, portrait", 669, 951, 3, 0, 47, 0, 20 },
+		{ "iPhone Duo inner, landscape", 951, 669, 3, 47, 0, 32, 20 },
+		{ "iPad (A16), portrait", 820, 1180, 2, 0, 32, 0, 20 },
+		{ "iPad mini, landscape", 1158, 756, 2, 0, 0, 0, 20 }
+	};
+	const int height = viddef.height, width = viddef.width;
+	const float menu = menuscale.value;
+
+	for (int g = 0; g < (int)ARRLEN(phones) * 2; g++)
+	{
+		const int preset = (g & 1) ? KEYPRESET_PAD : KEYPRESET_WASD;
+		touch_draw_t list[TOUCH_MAX_DRAW];
+		float ppp, s;
+		int n, i, con, under = 0, low = 0;
+
+		Key_FreeBindings();
+		Key_SetBinding(K_BTN_SOUTH, "+joyaltselector");	/* a third line above the list */
+		OnGlass(&phones[g / 2]);
+		menuscale.value = -1;	/* the window's own scale */
+		s = SCR_GetMenuScale();
+		kp_open(preset);
+		kp_draw();
+
+		n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
+
+		for (con = 0; con < n && strcmp(list[con].label, "Con"); con++)
+		{
+		}
+
+		CHECK(con < n);
+
+		for (i = 0; drawn[i]; i++)
+		{
+			const touch_rect_t *r = &list[con].r;
+
+			under += (drawn_x[i] < r->x + r->w) && (drawn_x[i] + 8 * s > r->x) &&
+				(drawn_y[i] < r->y + r->h) && (drawn_y[i] + 8 * s > r->y);
+			low += drawn_y[i] + 8 * s > viddef.height;
+		}
+
+		CHECK(i && !under && !low);
+
+		if (under || low)
+		{
+			printf("  %s, preset %d: %d letters under \"Con\", %d below the screen\n", phones[g / 2].name, preset, under, low);
+		}
+
+		M_ForceMenuOff();
+	}
+
+	/* no touch controls, as on a Mac: the first line stays where it was */
+	glass = NULL;
+	viddef.height = height;
+	viddef.width = width;
+	menuscale.value = menu;
+	Key_FreeBindings();
+	kp_open(KEYPRESET_WASD);
+	kp_draw();
+	CHECK(drawn_y[0] == 16 * SCALE);
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
 /* A finger goes down on the glass over a pixel of the menus, before the next frame: the picture begins where the
    insets end. */
 static void
@@ -3127,6 +3226,7 @@ main(void)
 	test_keypreset_restart();
 	test_keypreset_server_text();
 	test_keypreset_first_row();
+	test_keypreset_under_con();
 	test_names_in_commands();
 	test_turn_with_a_menu_open();
 	test_places_of_the_items();
