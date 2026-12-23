@@ -449,7 +449,7 @@ TankBlaster(edict_t *self)
 	vec3_t dir;
 	int flash_number;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -493,7 +493,7 @@ TankRocket(edict_t *self)
 	vec3_t vec;
 	int flash_number;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -863,7 +863,7 @@ tank_refire_rocket(edict_t *self)
 	/* Only on hard or nightmare */
 	if (skill->value >= SKILL_HARD)
 	{
-		if (self->enemy->health > 0)
+		if (self->enemy && (self->enemy->health > 0))
 		{
 			if (visible(self, self->enemy))
 			{
@@ -898,7 +898,7 @@ tank_attack(edict_t *self)
 	float range;
 	float r;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}

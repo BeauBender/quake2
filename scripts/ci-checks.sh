@@ -30,6 +30,13 @@
 # check runs, as before. --select prints the names the group would run and
 # runs nothing, for tests/check-ci-map.sh.
 #
+# CI_CHECKS_TEXT=true, set by the workflow for a change of texts only (PERF16,
+# .github/scripts/ci-same-tree.sh): fast runs the checks that
+# scripts/text-select.sh names, but for those of tests/ci-local-only.txt, and
+# any other group runs none. The list is that of the change's base, since no
+# script is a text. A list that fails, is empty or names a stranger makes fast
+# run every check of tests/ci-checks.txt.
+#
 # The mutants (TASK257, TASK310): for that pull request, in any group, once
 # its checks were chosen from the change, the selector's mutants mode names
 # the checks, harness, fast, fast2 or ios, whose mutants no changed path reaches
@@ -115,6 +122,11 @@ case $group in
 	"" | fast | fast2 | harness | ios) ;;
 	*) echo "$me: CI_CHECKS_GROUP is fast, fast2, harness or ios, or unset" >&2; exit 2 ;;
 esac
+text=
+case ${CI_CHECKS_TEXT-}:$group in
+	true:fast) text=1 ;;
+	true:?*) set --; group= ;;
+esac
 if [ -n "$group" ]; then
 	set -f
 	# the candidates by name, kept for the fallback
@@ -137,9 +149,15 @@ if [ -n "$group" ]; then
 	ok=1
 	# (--base: a change that only adds lines to the two lists is judged by the
 	# base's map, as in scripts/test.sh; PERF5)
-	if bash scripts/ci-select.sh tests/ci-map.txt "$group" "$changed" ${base:+--base "$base"} "$@" > "$tmp/sel"; then
+	if [ -n "$text" ]; then
+		set -- scripts/text-select.sh --checks
+	else
+		set -- scripts/ci-select.sh tests/ci-map.txt "$group" "$changed" ${base:+--base "$base"} "$@"
+	fi
+	if bash "$@" > "$tmp/sel"; then
 		set --
 		while IFS= read -r n || [ -n "$n" ]; do
+			[ -z "$text" ] || ! grep -q "^$n:" tests/ci-local-only.txt || continue
 			case $cands in *" $n "*) ;; *) ok=0; break ;; esac
 			case " $* " in *" tests/$n "*) ok=0; break ;; esac
 			set -- "$@" "tests/$n"
@@ -197,7 +215,7 @@ if [ -n "$mutants" ]; then
 	exit 0
 fi
 if [ $# -eq 0 ]; then
-	echo "$me: harness: no harness check reads a path this change touches"
+	echo "$me: no check of this group reads a path this change touches"
 	exit 0
 fi
 # The long checks start first, longest first by run 45683223193 and, for the
