@@ -3731,7 +3731,7 @@ test_pad_before_the_question(void)
 		CHECK(!menukeyitem_delete && removed[0] && !command[0]);
 		M_ForceMenuOff();
 
-		/* each button of the pad would be bound: OK, and Back */
+		/* each button of the pad would be bound: OK, and Back in the other two rounds */
 		M_Menu_ControllerButtons_f();
 		PadRests();
 		FingerDownOnNow(2, (n & 2) ? TZM_BACK : TZM_OK);
@@ -3859,7 +3859,8 @@ WholeScreenItem(void)
 static void
 test_tap_between_the_keys(void)
 {
-	/* the smallest and the largest window of tests/unit/test_touch.c, each way round, besides those above */
+	/* the smallest and the largest device of tests/unit/test_touch.c, besides those above: the one wide and tall, the
+	   other wide and in a window of two thirds */
 	static const glass_t ends[] = {
 		{ "iPhone SE (3rd generation), landscape", 667, 375, 2, 0, 0, 0, 0 },
 		{ "iPhone SE (3rd generation), portrait", 375, 667, 2, 0, 0, 0, 0 },
@@ -4093,7 +4094,9 @@ test_box_went_by_itself(void)
 	CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
 	FrameAfter(2001);
 	FrameAfter(16);
-	CHECK(m_boxwait);
+	ItemAt(m, 6, &x, &y);
+	FingerDownNow(1, x, y);
+	CHECK(!FingerUp(1));
 	M_ForceMenuOff();
 	M_Menu_Main_f();
 	FrameAfter(16);
@@ -4104,6 +4107,23 @@ test_box_went_by_itself(void)
 	M_ForceMenuOff();
 	cls.realtime += 251;
 
+	/* and one that stays open has the time again after its next box */
+	M_Menu_SaveGame_f();
+	PadRests();
+	command[0] = '\0';
+
+	for (int box = 0; box < 2; box++)
+	{
+		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+		FrameAfter(2001);
+		FrameAfter(16);
+		ItemAt(m, 6, &x, &y);
+		FingerDownNow(1, x, y);
+		CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == m);
+		FrameAfter(251);
+	}
+
+	M_ForceMenuOff();
 	fake_state = SAVE_EMPTY;
 
 	/* after 24.8 days the time is below 0: with no box there is still nothing to wait for */
@@ -4244,11 +4264,12 @@ OpenUpscaleRun(void)
 }
 
 /*
- * Security I1 of the review: the loading picture stands until the level is
- * there, for two minutes, or for as long as a server says "loading", and Back
- * is the only way out of a menu for a player with touch alone. What it does
- * in each menu that a command opens, and in each state of one: it goes one
- * step back, and selects nothing, binds nothing and deletes nothing.
+ * The loading picture stands until the level is there, for two minutes, or
+ * for as long as a server says "loading", and Back is the only way out of a
+ * menu for a player with touch alone. What it does in each menu that a
+ * command opens, and in each state of one: it goes one step back, and selects
+ * nothing, binds nothing and deletes nothing. The connection may be gone by
+ * then.
  */
 static void
 test_back_under_the_loading_picture(void)
@@ -4273,9 +4294,10 @@ test_back_under_the_loading_picture(void)
 		const int i = n / 4 - nstates, before = failed;
 		const qboolean loading = n & 1;
 		const char *const name = (i < 0) ? states[n / 4].name : commands[i].name;
+		const qboolean question = !strcmp(name, "menu_ (video, question)");	/* whose no puts the old mode back */
 		menuframework_s *m;
 		qboolean stays;
-		int depth;
+		int depth, video_writes;
 
 		japanese_confirm = (n & 2) != 0;
 		cls.state = ca_active;
@@ -4295,6 +4317,7 @@ test_back_under_the_loading_picture(void)
 		PadRests();
 		command[0] = removed[0] = '\0';
 		SCR_BeginLoadingPlaque();
+		cls.state = loading ? ca_active : ca_disconnected;
 		FrameAfter(16);
 
 		/* this one's box, "Searching for local servers", has an end */
@@ -4307,10 +4330,11 @@ test_back_under_the_loading_picture(void)
 
 		NothingElseActs(loading);
 		depth = m_menudepth;
+		video_writes = num_video_set;
 		PressAndLift(Leaves(), loading);
 		CHECK(m_menudepth == depth - !stays && !menukeyitem_bind && !menukeyitem_delete && !Menu_PopupActive(&m_popup));
 		CHECK(!stays || M_GetActiveMenu() == m);
-		CHECK(!command[0] && !removed[0] && !set_calls);
+		CHECK(!command[0] && !removed[0] && !set_calls && (question || num_video_set == video_writes));
 		CHECK(up_cancels == (stays && m == &s_upscale_progress_menu) && !up_running);
 
 		/* and so on, out of every menu under it, to the game, where the console button is */
@@ -4490,7 +4514,7 @@ test_loading_picture(int cinematic)
 		}
 		else
 		{
-			/* 121 s: one line's picture has gone, and the menu is on the screen again */
+			/* 122 s: one line's picture has gone, and the menu is on the screen again */
 			for (int s = 0; s < (later ? 122 : 0); s++)
 			{
 				FrameAfter(1000);
@@ -4521,7 +4545,7 @@ test_loading_picture(int cinematic)
 		if (failed != before)
 		{
 			printf("  Back under the loading picture%s, joy_confirm %d%s%s\n", held ? ", held before" : "", japanese_confirm,
-				every ? ", \"loading\" in every turn" : "", later ? ", after 121 s" : "");
+				every ? ", \"loading\" in every turn" : "", later ? ", after 122 s" : "");
 		}
 	}
 

@@ -22,7 +22,8 @@
 # would select, the warnings of videomenu.c's two items that end the game
 # among it; and the same for a button of the touch pad (FIX505), with no item
 # under the middle of the pad, behind a message box that has just ended by its
-# time, or under the loading picture.
+# time, or under the loading picture, where Back alone goes on, and selects
+# nothing in any menu.
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with
 # the Metal renderer's own presentation, scaler, denoiser and weapon's shadow
 # rules (FIX449, FIX474): no two candidates of a search render the same, and
