@@ -19,9 +19,11 @@
  * the stubs' own.
  *
  * The functions stubbed below are called by parts of the two files that
- * no test runs; each fails the running test when it is called. Only
- * Draw_StretchPic, the console's background, records its rectangle, and
- * CL_ClearEffects and CL_ClearTEnts do nothing, for the real CL_ClearState.
+ * no test runs but those of the job seam, which set stub_whole_client for
+ * CL_Frame and CL_Shutdown; each fails any other test that calls it. Three
+ * fail none: Draw_StretchPic, the console's background, records its
+ * rectangle, and CL_ClearEffects and CL_ClearTEnts do nothing, for the real
+ * CL_ClearState.
  *
  * =======================================================================
  */
@@ -93,7 +95,10 @@ char vid_loaded_renderer[32];
 cvar_t *cin_force43, *host_speeds, *log_stats;
 FILE *log_stats_file;
 
-#define UNREACHED t_fail(__FILE__, __LINE__, "%s is an empty stub and was called", __func__)
+int stub_whole_client;
+
+#define UNREACHED do { if (!stub_whole_client) { \
+	t_fail(__FILE__, __LINE__, "%s is an empty stub and was called", __func__); } } while (0)
 
 /* the real CL_ClearState calls these two */
 void CL_ClearEffects(void) { }
