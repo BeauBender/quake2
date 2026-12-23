@@ -2848,6 +2848,8 @@ c_stopped_end(struct run *r)
 	{
 		return 1;
 	}
+	/* one batch more: what the batch of the stop left to do at the next one is done by now */
+	probe_or_end(r);
 	if (at(r, "stopped") >= 0 || at(r, "term-sent") >= 0)
 	{
 		return fail(r, "a stopped leader was ended before the --stopped time (events: %s)", r->log);
