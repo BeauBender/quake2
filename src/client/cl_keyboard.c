@@ -938,6 +938,11 @@ Key_Bind_f(void)
 	}
 
 	Key_SetBinding(b, cmd);
+
+	if (Cmd_TextOwner() == TEXT_NOT_RUN)
+	{
+		Key_BindingNotRun(b);
+	}
 }
 
 /*

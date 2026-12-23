@@ -2489,6 +2489,35 @@ TEST(sv_demo_message_keeps_its_owner_when_a_game_starts)
 	t273_run(t455_mid_demo_child, NULL, out, sizeof(out));
 }
 
+/* A demo plays here, and the client went back to a server on another computer.
+   The player's line starts a game while that server's message is read: the
+   message is not the demo's, so it is read on (FIX486). */
+static void
+t486_remote_child(void *arg)
+{
+	t455_start();
+	t455_state(T455_NONE);
+	Q_strlcpy(cls.servername, "192.0.2.1", sizeof(cls.servername));
+	t455_player("t455drop\ndemomap t455d.dm2\nreconnect\n");
+	T_EQ_INT(Com_ServerState(), ss_demo);
+	T_EQ_INT(cls.state, ca_connecting);
+	T_EQ_STR(cls.servername, "192.0.2.1");
+	cls.state = ca_connected;
+	Cbuf_AddText("map t272ok\n");
+	t455_message("", "", "t455who\n");
+	t455_plays(__LINE__, "t272ok");
+	T_EQ_INT(t455_who, TEXT_SERVER);
+	printf("t273 end\n");
+}
+
+TEST(sv_remote_message_is_read_on_when_a_demo_here_ends)
+{
+	char out[16384];
+
+	t272_write_map("maps/t272ok.bsp");
+	t273_run(t486_remote_child, NULL, out, sizeof(out));
+}
+
 /* The player leaves a demo for a level: the client, which reads what comes
    next as the text of a game that runs here, gets no more of the demo. */
 static void
@@ -3701,6 +3730,7 @@ TEST(sv_final_message_leaves_the_one_under_read)
  * wants to see is one that a changed client can guess.
  */
 #define T486_DEMOFRAMES 5 /* of the server: the last one reads the end marker */
+#define T486_DEMOOPENS 1  /* the frame that opens the file, behind the requests, and reads its first message */
 
 static int t486_progress, t486_games;
 
@@ -3727,8 +3757,9 @@ t486_write_game(const char *filename, qboolean autosave)
 	}
 }
 
-/* The request of client i, 0 for the host's own, as the server reads it. A
-   client that is not there yet comes for it, and leaves. */
+/* The request of client i, 0 for the host's own, as the server reads it: not
+   while a demo's file is open (SV_ReadPackets). A client that is not there yet
+   comes for it, and leaves. */
 static void
 t486_ask(int i, int count)
 {
@@ -3741,7 +3772,12 @@ t486_ask(int i, int count)
 	MSG_WriteString(&net_message, va("nextserver %i\n", count));
 	MSG_BeginReading(&net_message);
 	cl->state = cs_connected;
-	SV_ExecuteClientMessage(cl);
+
+	if (!(sv.demofile && (sv.state == ss_demo)))
+	{
+		SV_ExecuteClientMessage(cl);
+	}
+
 	cl->state = was;
 	SZ_Init(&net_message, net_message_buffer, MAX_MSGLEN);
 }
@@ -3794,9 +3830,10 @@ t486_requests(void)
 
 /* A coop game with progress goes on to what "next" names. The players of
    "asks" want the end of each cinematic and picture there before the buffer
-   runs, and that of a demo in its server's frame "at". */
+   runs, and that of a demo in its server's frame "at". "end" is how the
+   server saw a demo's file end. */
 static void
-t486_stage(const char *next, const char *asks, int at)
+t486_stage(const char *next, const char *asks, int at, int end)
 {
 	int i, demo = 0;
 
@@ -3829,8 +3866,7 @@ t486_stage(const char *next, const char *asks, int at)
 		}
 	}
 
-	/* only in the last frame was the demo's own end read, beside the request */
-	T_EQ_INT(SV_DemoEnd(), (at == T486_DEMOFRAMES - 1) ? DEMOEND_MARKER : DEMOEND_NONE);
+	T_EQ_INT(SV_DemoEnd(), end);
 
 	if (strcmp(sv.name, "t486next") || (Com_ServerState() != ss_game) ||
 		(t486_games != 1) || (t486_progress != 7) ||
@@ -3847,6 +3883,7 @@ t486_stage(const char *next, const char *asks, int at)
 static void
 t486_once_child(void *arg)
 {
+	const byte end[4] = { 255, 255, 255, 255 };
 	/* what the host's level goes on to */
 	static const char *const next[] = {
 		"gamemap *t455a.cin+t486next",
@@ -3862,6 +3899,7 @@ t486_once_child(void *arg)
 	Cvar_FullSet("port", "-1", CVAR_NOSET);
 
 	t486_setup();
+	t_write_file("data/baseq2/demos/t486end.dm2", end, sizeof(end));
 	ge->Init = t486_init;
 	ge->WriteGame = t486_write_game;
 	t455_set_mode("coop");
@@ -3871,13 +3909,21 @@ t486_once_child(void *arg)
 	{
 		for (n = 0; n < (int)(sizeof(next) / sizeof(next[0])); n++)
 		{
-			t486_stage(next[n], asks[a], 0);
+			t486_stage(next[n], asks[a], 0, DEMOEND_NONE);
 		}
 
-		/* a request in each frame of a demo, also in the one in which it ends */
+		/* a request in each frame of a demo: one that comes behind the opening of its file is not read, and the demo
+		   plays to its end */
 		for (at = 0; at < T486_DEMOFRAMES; at++)
 		{
-			t486_stage("gamemap t486a.dm2+t486next", asks[a], at);
+			t486_stage("gamemap t486a.dm2+t486next", asks[a], at, (at > T486_DEMOOPENS) ? DEMOEND_MARKER : DEMOEND_NONE);
+		}
+
+		/* and in both frames of one that holds its end marker alone: the frame that opens the file reads the request
+		   first, and then the end */
+		for (at = 0; at <= T486_DEMOOPENS; at++)
+		{
+			t486_stage("gamemap t486end.dm2+t486next", asks[a], at, (at == T486_DEMOOPENS) ? DEMOEND_MARKER : DEMOEND_NONE);
 		}
 	}
 
@@ -4415,4 +4461,261 @@ TEST(sv_save_slot_state)
 
 	T_CHECK(strstr(t_console(), "damaged") == NULL);
 	T_EQ_STR(Cvar_Get("t434client", "1", CVAR_LATCH)->string, "1");
+}
+
+/*
+ * A game directory whose name waits for the next level (FIX507). The start of
+ * a level takes it (Cvar_GetLatchedVars), and the config files run within
+ * that. No line changes the directory there, so what counts is the text of
+ * the load alone, and the time: files that name each other's directory and
+ * start a level each end after seconds too.
+ */
+extern long long cbuf_test_usec; /* src/common/cmdparser.c */
+extern qboolean no_paks;         /* test_config_kept.c */
+
+static int t507_loads, t507_typed, t507_cap = 100;
+static qboolean t507_no_clock; /* it stands still, however busy the computer is */
+
+static void
+T507_Load_f(void)
+{
+	if (t507_no_clock)
+	{
+		cbuf_test_usec = -Sys_Microseconds();
+		t_console_reset(); /* hundreds of loads say a lot */
+	}
+	else
+	{
+		cbuf_test_usec += 1000000;
+	}
+
+	if (++t507_loads > t507_cap)
+	{
+		printf("not stopped after %d loads\n", t507_cap);
+		fflush(stdout);
+		_exit(7);
+	}
+}
+
+static void
+T507_Typed_f(void)
+{
+	t507_typed++;
+}
+
+static void
+t507_setup(void)
+{
+	t273_server();
+	no_paks = true;
+	Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	Cmd_AddCommand("t507_load", T507_Load_f);
+	Cmd_AddCommand("t507_typed", T507_Typed_f);
+}
+
+static void
+t507_child(void *unused)
+{
+	static const char files[] = "t507_load\nmap t507.pcx\nset game t507%c\nmap t507.pcx\n";
+	const char *text;
+
+	t507_setup();
+	text = va(files, 'b');
+	t_write_file("data/t507a/autoexec.cfg", text, strlen(text));
+	text = va(files, 'a');
+	t_write_file("data/t507b/autoexec.cfg", text, strlen(text));
+	Cbuf_AddText("map t507.pcx\nset game t507a\nmap t507.pcx\n");
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
+}
+
+TEST(sv_level_starts_that_change_the_directory_end)
+{
+	char out[1 << 16];
+	const char *said;
+	int loads = 0;
+
+	t273_run(t507_child, NULL, out, sizeof(out));
+	T273_HAS("too much text started by other text in one frame");
+	T273_HAS(", typed 1\n");
+	said = strstr(out, "t507 loads ");
+	T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
+	T_CHECK(loads > 1 && loads < 40);
+}
+
+static void
+t507_shows_child(void *arg)
+{
+	t507_setup();
+	Cbuf_AddText(va("alias t507_l \"t507_load;%s;t507_l\"\nt507_l\n", (const char *)arg));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
+}
+
+/* An alias that starts a picture, a demo or a cinematic and names itself:
+   nothing waits for those, so it ends in the frame. */
+TEST(sv_level_starts_of_pictures_demos_and_cinematics_end)
+{
+	static const char *const starts[] = {
+		"map t507.pcx", "map t507.cin", "map t507.dm2", "demomap t507.dm2",
+		"demomap t507.cin", "gamemap t507.cin", "gamemap t507.dm2", "gamemap t507.pcx"
+	};
+	const byte end[4] = { 255, 255, 255, 255 };
+	char out[1 << 16];
+	size_t i;
+
+	/* one that is not there ends the `map` with an error (FIX482) */
+	t_write_file("data/baseq2/demos/t507.dm2", end, sizeof(end));
+
+	for (i = 0; i < ARRLEN(starts); i++)
+	{
+		const char *said;
+		int loads = 0;
+
+		t273_run(t507_shows_child, (void *)starts[i], out, sizeof(out));
+		T273_HAS("too much text started by other text in one frame");
+		T273_HAS(", typed 1\n");
+		said = strstr(out, "t507 loads ");
+		T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
+		T_CHECK(loads > 1 && loads < 40);
+	}
+}
+
+/* A command that queues an alias, as a game module's can */
+static void
+T507_Next_f(void)
+{
+	Cbuf_AddText("t507_w\n");
+}
+
+/* The game of t273_server, without its lines: this one starts often. */
+static void
+t507_init(void)
+{
+	Cvar_Get("skill", "1", CVAR_LATCH);
+}
+
+static void
+t507_spawn(const char *mapname, char *entities, const char *spawnpoint)
+{
+}
+
+static void
+t507_loop_child(void *unused)
+{
+	static const char load[] = "t507_load\n";
+
+	t507_setup();
+	ge->Init = t507_init;
+	ge->SpawnEntities = t507_spawn;
+	Cmd_AddCommand("t507_next", T507_Next_f);
+	t_console_rearm();
+	t507_no_clock = true;
+	t507_cap = 3000;
+	t_write_file("data/t507a/autoexec.cfg", load, strlen(load));
+	t_write_file("data/t507b/autoexec.cfg", load, strlen(load));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_AddText("map t507.pcx\n");
+		Cbuf_Execute();
+		Cbuf_AddGameText("alias t507_w \"map t507.pcx;set game t507b;map t507.pcx;"
+			"map t507.pcx;set game t507a;map t507.pcx;t507_next\"\nt507_w\n");
+		Cbuf_Execute();
+		printf("t507 waits %d\n", cmd_text.cursize);
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("%s\nt507 loads %d, typed %d\nt273 end\n", t_console(), t507_loads, t507_typed);
+}
+
+/* The same loop in the text of the game that runs here, which may start a
+   level: the bound of text ends it, without any clock. */
+TEST(sv_level_starts_of_the_running_games_text_end)
+{
+	const unsigned saved = t_child_timeout;
+	char out[1 << 16];
+	const char *said;
+	int loads = 0;
+
+	t_child_timeout = 60;
+	t273_run(t507_loop_child, NULL, out, sizeof(out));
+	t_child_timeout = saved;
+	T273_HAS("Stopped at \"");
+	T273_HAS("too much text started by other text in one frame");
+	T273_HAS("t507 waits 0\n");
+	T273_HAS(", typed 1\n");
+	said = strstr(out, "t507 loads ");
+	T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
+	T_CHECK(loads > 100 && loads < 1000);
+}
+
+static void
+t507_levels_child(void *arg)
+{
+	const qboolean game = *(const qboolean *)arg;
+	int i;
+
+	t507_setup();
+	Cbuf_AddText("alias t507_l \"t507_load;map t272ok;t507_l\"\n");
+	Cbuf_Execute();
+
+	if (game)
+	{
+		Cbuf_AddGameText("t507_l\n");
+	}
+	else
+	{
+		Cbuf_AddText("t507_l\n");
+	}
+
+	/* a second for each start, and more of them than one frame has seconds */
+	for (i = 1; i <= 40 && YQ2_SETJMP(abortframe) == 0; i++)
+	{
+		Cbuf_NewFrame();
+		Cbuf_Execute();
+		T_EQ_INT(cmd_text.cursize, 0);
+		T_EQ_INT(t507_loads, i);
+		T_EQ_INT(Com_ServerState(), ss_game);
+		Cbuf_InsertFromDefer(); /* the level runs: SV_Begin_f */
+	}
+
+	t_rearm_abortframe();
+	T_CHECK(cmd_text.cursize > 0);
+	printf("t507 levels %d\nt273 end\n", t507_loads);
+}
+
+/* A loop that starts a level (a .bsp) in each round gives up the frame: it
+   goes on, one round for each start. */
+TEST(sv_level_loop_goes_on)
+{
+	static char out[1 << 16];
+	qboolean game;
+
+	t272_write_map("maps/t272ok.bsp");
+
+	for (game = false; game <= true; game++)
+	{
+		t273_run(t507_levels_child, &game, out, sizeof(out));
+		T273_HAS("t507 levels 40\n");
+		T273_LACKS("too much text");
+	}
 }

@@ -34,7 +34,6 @@
 -speed
 -strafe
 -use
-alias
 bind
 bindlist
 centerview

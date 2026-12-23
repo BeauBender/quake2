@@ -199,7 +199,7 @@ TEST(gamedir_refusal_line_sanitized)
 
 /* A refused four-argument set adds no flag (FIX103), or a server's
    `set game "../x" a` would archive `game` into config.cfg. Mutant: the
-   Cvar_RefusedValue call in Cvar_Set_f removed. */
+   answer of Cvar_SetVar not looked at in Cvar_Set_f. */
 TEST(gamedir_refused_set_keeps_flags)
 {
 	cvar_t *g;

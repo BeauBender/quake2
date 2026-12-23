@@ -32,6 +32,7 @@
 
 /* the stubs of the client that other tests count on keep these names */
 #define M_AddToServerList tm_AddToServerList
+#define M_Covered tm_Covered
 #define M_Draw tm_Draw
 #define M_Free tm_Free
 #define M_Init tm_Init
@@ -1036,6 +1037,21 @@ TEST(menu_over_the_running_games_values)
 		}
 	}
 
+	/* a skin whose image has a name that a line takes apart, in the file's own spelling when the page is left: the
+	   game's still, and not another server's own words, which that server could have sent (FIX456) */
+	t_write_file("data/baseq2/players/male/a$b.pcx", "", 0);
+	t_write_file("data/baseq2/players/male/a$b_i.pcx", "", 0);
+	tm_reset("gl1", "0");
+	tm_loading = TEXT_PLAYER;
+	tm_game("skin", "male/A$B");
+	T_REQUIRE(tm_open(&tm_pages[4]));
+	tm_leave(&tm_pages[4], false);
+	remove(va("%s/data/baseq2/players/male/a$b.pcx", t_tmpdir()));
+	remove(va("%s/data/baseq2/players/male/a$b_i.pcx", t_tmpdir()));
+	T_EQ_STR(Cvar_VariableString("skin"), "male/a$b");
+	T_EQ_INT(Cvar_ServerWrote("skin"), TEXT_BOTH);
+	T_CHECK(tm_saved("skin", true) == NULL);
+
 	tm_teardown();
 }
 
@@ -1089,6 +1105,59 @@ TEST(menu_a_pointers_press_is_saved)
 	saved = tm_saved("skin", true);
 	T_EQ_STR(saved ? saved : "(no line)", "male/major");
 	tm_teardown();
+}
+
+/* whose line ran as the page closed, or as its item was selected; -1 for neither */
+static int tm_whose;
+static float tm_x, tm_y;
+static void tm_whose_line(void *unused) { tm_whose = Cbuf_ExecutingServerText(); }
+static void tm_whose_close(menuframework_s *m) { tm_whose_line(m); }
+static void tm_Back_f(void) { M_UnseenPress(K_BTN_EAST); tm_now = Cbuf_ExecutingServerText(); }
+static void tm_Tap_f(void) { M_Tap(tm_x, tm_y); tm_now = Cbuf_ExecutingServerText(); }
+
+/* FIX505: what the touch controls press past IN_KeyEvent is the player's too, whatever line runs, and the line goes on
+   as whose it was: Back under the loading picture, which a pin run drops, and a tap */
+TEST(menu_a_touch_in_a_servers_line_is_the_players)
+{
+	static menuframework_s page;
+	static menuaction_s item;
+
+	Cmd_AddCommand("t_tm_back", tm_Back_f);
+	Cmd_AddCommand("t_tm_tap", tm_Tap_f);
+	page.key = Default_MenuKey;
+	page.close = tm_whose_close;
+
+	for (int pins = 0; pins < 2; pins++)
+	{
+		M_ForceMenuOff();
+		M_PushMenu(&page);
+		cls.disable_screen = 1;
+		tm_whose = -1;
+		stub_pins_run = pins;
+		tm_line(true, "t_tm_back\n");
+		stub_pins_run = 0;
+		T_EQ_INT(tm_whose, pins ? -1 : TEXT_PLAYER);
+		T_EQ_INT(tm_now, TEXT_SERVER);
+	}
+
+	cls.disable_screen = 0;
+	M_ForceMenuOff();
+	item.generic.type = MTYPE_ACTION;
+	item.generic.flags = QMF_LEFT_JUSTIFY;
+	item.generic.name = "an item";
+	item.generic.callback = tm_whose_line;
+	Menu_AddItem(&page, &item);
+	M_PushMenu(&page);
+	tm_x = page.x + (LCOLUMN_OFFSET + 4) * SCR_GetMenuScale();
+	tm_y = (page.y + 4) * SCR_GetMenuScale();
+	tm_whose = -1;
+	tm_line(true, "t_tm_tap\n");
+	T_EQ_INT(tm_whose, TEXT_PLAYER);
+	T_EQ_INT(tm_now, TEXT_SERVER);
+
+	M_ForceMenuOff();
+	Cmd_RemoveCommand("t_tm_back");
+	Cmd_RemoveCommand("t_tm_tap");
 }
 
 /*
@@ -1326,6 +1395,14 @@ TEST(menu_the_optimizers_target_keeps_its_owner)
 		T_EQ_STR(saved ? saved : "(no line)", rows[i].saved ? rows[i].saved : "(no line)");
 	}
 
+	/* the running game's comes back as words of both, not as another server's own (FIX456) */
+	tm_reset("metal", "0");
+	tm_game("optimize_target", "30");
+	T_REQUIRE(tm_open(p));
+	tm_line(false, "set optimize_target 45\n");
+	tm_leave(p, true);
+	T_EQ_STR(Cvar_VariableString("optimize_target"), "30");
+	T_EQ_INT(Cvar_ServerWrote("optimize_target"), TEXT_BOTH);
 	tm_teardown();
 }
 

@@ -368,7 +368,7 @@ typedef struct cvar_saved_s
 
 static cvar_saved_t *cvar_saved;
 
-static cvar_t *Cvar_SetVar(cvar_t *var, const char *value, qboolean force);
+static qboolean Cvar_SetVar(cvar_t *var, const char *value, qboolean force);
 
 /*
  * Whose the next write is, if it changes the value: of the line that runs,
@@ -1095,8 +1095,7 @@ Cvar_WaitsForGiveBack(const cvar_t *var, const char *value)
 
 /*
  * True, with a line, if Cvar_SetVar refuses this value whatever force
- * says. The four-argument set asks it before it adds a flag, so that a
- * refused set changes neither the value nor the flags (FIX103).
+ * says.
  */
 static qboolean
 Cvar_RefusedValue(const cvar_t *var, const char *value)
@@ -1117,12 +1116,22 @@ Cvar_RefusedValue(const cvar_t *var, const char *value)
 	return false;
 }
 
-static cvar_t *
+/*
+ * False, with a line, if the write was refused. Then it has changed nothing
+ * and run no line, and the caller changes nothing that goes with the value:
+ * a flag (FIX103), the player's own game directory (FIX507).
+ */
+static qboolean
 Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 {
-	if (Cvar_RefusedValue(var, value) || Cvar_WaitsForGiveBack(var, value))
+	if (Cvar_RefusedValue(var, value))
 	{
-		return var;
+		return false;
+	}
+
+	if (Cvar_WaitsForGiveBack(var, value))
+	{
+		return true;
 	}
 
 	// if $game is the default one ("baseq2"), then use "" instead because
@@ -1137,7 +1146,7 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 		if (var->flags & CVAR_NOSET)
 		{
 			Com_Printf("%s is write protected.\n", var->name);
-			return var;
+			return false;
 		}
 
 		if (var->flags & CVAR_LATCH)
@@ -1149,7 +1158,7 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 			if (strcmp(value, was) == 0)
 			{
 				Cvar_NoteWriter(var, NULL);
-				return var;
+				return true;
 			}
 
 			/* the latched value is the one the cvar takes next: a
@@ -1161,6 +1170,12 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 				var->latched_string = CopyString(value);
 				Cvar_NoteWriter(var, was);
 				Z_Free(latched);
+			}
+			else if (!strcmp(var->name, "game") && cvar_writer == WRITER_LINE &&
+				!Cbuf_MayChangeGame(value))
+			{
+				/* config files that name each other's directory (FIX507) */
+				return false;
 			}
 			else
 			{
@@ -1176,7 +1191,7 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 				}
 			}
 
-			return var;
+			return true;
 		}
 	}
 	else
@@ -1191,7 +1206,7 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 	if (!strcmp(value, var->string))
 	{
 		Cvar_NoteWriter(var, NULL);
-		return var;
+		return true;
 	}
 
 	Cvar_NoteWriter(var, var->string);
@@ -1205,7 +1220,7 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 	var->string = Cvar_CopyString(var->string, value);
 	var->value = strtod(var->string, (char **)NULL);
 
-	return var;
+	return true;
 }
 
 static cvar_t *
@@ -1218,7 +1233,8 @@ Cvar_Set2(const char *var_name, const char *value, qboolean force)
 
 	if (var)
 	{
-		return Cvar_SetVar(var, value, force);
+		Cvar_SetVar(var, value, force);
+		return var;
 	}
 
 	/* a refused write still returns a cvar, created empty */
@@ -1591,6 +1607,7 @@ qboolean
 Cvar_Command(void)
 {
 	const cvar_serverdefault_t *d;
+	char given[MAX_QPATH];
 	cvar_t *v;
 
 	/* check variables */
@@ -1625,14 +1642,21 @@ Cvar_Command(void)
 	/* Another evil hack: The user has just changed 'game' trough
 	   the console. We reset userGivenGame to that value, otherwise
 	   we would revert to the initialy given game at disconnect. A
-	   server's line is not the user (Cvar_RestoreGame). */
+	   server's line is not the user (Cvar_RestoreGame). It is set before
+	   the change, whose config files can name another one. */
+	Q_strlcpy(given, userGivenGame, sizeof(given));
+
 	if (strcmp(v->name, "game") == 0 && !Cbuf_ExecutingServerText() &&
 		FS_GameDirValid(Cmd_Argv(1)))
 	{
 		Q_strlcpy(userGivenGame, Cmd_Argv(1), sizeof(userGivenGame));
 	}
 
-	Cvar_SetVar(v, Cmd_Argv(1), false);
+	if (!Cvar_SetVar(v, Cmd_Argv(1), false))
+	{
+		Q_strlcpy(userGivenGame, given, sizeof(userGivenGame));
+	}
+
 	return true;
 }
 
@@ -1703,17 +1727,13 @@ Cvar_Set_f(void)
 		   the latch and gains the flag */
 		if (var && (var->flags & CVAR_LATCH))
 		{
-			if (!Cvar_RefusedValue(var, Cmd_Argv(2)))
+			/* the name of the game directory changes back when the
+			   connection ends, and a server's flag would stay on
+			   the player's (Cvar_RestoreGame, FIX454) */
+			if (Cvar_SetVar(var, Cmd_Argv(2), false) &&
+				(strcmp(var->name, "game") || !Cbuf_ExecutingServerText()))
 			{
-				Cvar_SetVar(var, Cmd_Argv(2), false);
-
-				/* the name of the game directory changes back when the
-				   connection ends, and a server's flag would stay on
-				   the player's (Cvar_RestoreGame, FIX454) */
-				if (strcmp(var->name, "game") || !Cbuf_ExecutingServerText())
-				{
-					var->flags |= flags;
-				}
+				var->flags |= flags;
 			}
 
 			return;

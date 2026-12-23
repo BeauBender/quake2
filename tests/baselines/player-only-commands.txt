@@ -78,23 +78,23 @@ reader src/client/cl_keyboard.c Key_PadAutoBindPending 1 defer the waiting defau
 reader src/client/input/keypreset.c KeyPreset_Apply 1 refuse server text applies no key preset
 reader src/client/input/keypreset.c KeyPreset_Plan 1 refuse server text gets no list of the changes a key preset would make
 reader src/client/input/keypreset.c KeyPreset_Undo 1 refuse server text undoes no key preset
-# TASK337: a tap (M_Tap) read while a server's line runs is ignored by the
-# presets pages: choosing would list no change, "apply" would say so under the
-# wrong preset's name, and "undo" would drop the undo after the line's "game".
-# A key, a mouse or controller button and a character are the player's whatever
-# line runs, and act (IN_KeyEvent and IN_CharEvent, FIX457)
-reader src/client/menu/menu.c KeyPresetApplyFunc 1 refuse a tap read while a server's line runs applies no preset; a key or a button is the player's, and applies it (FIX457)
-reader src/client/menu/menu.c KeyPresetChooseFunc 1 refuse a tap read while a server's line runs opens no confirm page; a key or a button is the player's, and opens it (FIX457)
-reader src/client/menu/menu.c KeyPresetUndoFunc 1 refuse a tap read while a server's line runs undoes no preset; a key or a button is the player's, and undoes it (FIX457)
+# TASK337: guards of the presets pages: in a server's line choosing would list
+# no change, "apply" would say so under the wrong preset's name, and "undo"
+# would drop the undo after the line's "game". No press comes there: a key, a
+# button and a character are the player's whatever line runs, and act
+# (IN_KeyEvent and IN_CharEvent, FIX457), and so is a tap (M_Tap, FIX505)
+reader src/client/menu/menu.c KeyPresetApplyFunc 1 refuse a guard: a server's line applies no preset; a key, a button or a tap read while one runs is the player's, and applies it (FIX457, FIX505)
+reader src/client/menu/menu.c KeyPresetChooseFunc 1 refuse a guard: a server's line opens no confirm page; a key, a button or a tap read while one runs is the player's, and opens it (FIX457, FIX505)
+reader src/client/menu/menu.c KeyPresetUndoFunc 1 refuse a guard: a server's line undoes no preset; a key, a button or a tap read while one runs is the player's, and undoes it (FIX457, FIX505)
 reader src/client/keybind.c Key_PadDefaultsFill 1 refuse server text gets no default controller mapping written
 reader src/client/keybind.c Key_RestoreBinding 1 refuse server text puts no saved binding back
 reader src/client/keybind.c Key_SetBinding 1 mark records that a server line bound the key
 reader src/client/menu/videomenu.c GfxLeave 1 refuse a graphics preset waiting on the page that a server's line closes is dropped, not written
-reader src/common/cmdparser.c Cmd_Alias_f 1 mark records that a server line defined the alias
 reader src/common/cmdparser.c Cmd_ExecRefused 1 refuse a line with a server's own words in it runs no file whose name does not end in .cfg (FIX456)
 reader src/common/cmdparser.c Cmd_Exec_f 1 mark a server's exec is not recorded as loading the player's own configuration
 reader src/common/cmdparser.c Cmd_ExecuteLine 1 refuse the registry: a player-only command does not run from server text, a local one only from that of the game that runs here
 reader src/common/cmdparser.c Cmd_SecretRefused 1 refuse a server's line takes in no secret of the player's, and rcon sends none from it (FIX454)
+reader src/common/cmdparser.c Cmd_TextOwner 1 mark records whose the text of an alias is, and for alias and bind whether a server's value decides a command in it, which is then not run (FIX512)
 reader src/common/cvar.c Cvar_Command 1 mark a game directory that a server line sets is not recorded as the player's choice
 reader src/common/cvar.c Cvar_RefusedFromServer 1 refuse the registry: server text does not set a listed cvar
 reader src/common/cvar.c Cvar_SetByPlayer 1 mark a value set while server text runs is not recorded as the player's choice
