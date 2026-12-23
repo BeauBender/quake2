@@ -62,7 +62,7 @@
 #     (the place, pt.x and pt.y, and the window's pixels, pw and ph, by these
 #     names, for either pair the other way round is a wrong place that
 #     compiles);
-#     IN_TouchSync tells the touch layer the mode and M_PageNumber();
+#     IN_TouchSync tells the touch layer the mode and M_PageNumber(), once;
 # 11. FIX458, FIX505: IN_TouchState, which tells the menu where it and the
 #     touch pad lie, brings the shown state and the layout up to date when
 #     asked for them now, and only then (the menu asks again from inside
@@ -80,9 +80,13 @@
 #     that the finger went down on another page than M_PageNumber() gives now:
 #     M_UnseenPress gets its key, which lets Back through under the loading
 #     picture, and the press goes no further; the release goes on. It is asked
-#     right after the Start button. An axis of the touch pad is at rest in a
-#     menu, for it has none there, and every other controller's is as it came,
-#     read once, right before the triggers.
+#     right after the Start button, for the button of the event (btn, by this
+#     name, for another number is a wrong button that compiles), and right
+#     before the one call that sends a button on. An axis of the touch pad is
+#     at rest in a menu, for it has none there, and every other controller's
+#     is as it came, read right before the triggers and never again but for
+#     the IMU's own event. A press or a key sent elsewhere in IN_Update is not
+#     looked for, nor is a value kept from an earlier event.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -332,11 +336,13 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		echo "check-input-sites: IN_TouchSync does not give Touch_SetLayout SDL's safe rectangle, or 0, through Touch_SafeRect"
 		bad=1
 	fi
-	n=$(body "$f" IN_TouchSync | grep -o 'Touch_SetLayout *(' | grep -c .) || true
-	if [ "$n" != 1 ]; then
-		echo "check-input-sites: IN_TouchSync calls Touch_SetLayout $n times, not once"
-		bad=1
-	fi
+	for fn in Touch_SetLayout Touch_SetPage; do
+		n=$(body "$f" IN_TouchSync | grep -o "$fn *(" | grep -c .) || true
+		if [ "$n" != 1 ]; then
+			echo "check-input-sites: IN_TouchSync calls $fn $n times, not once"
+			bad=1
+		fi
+	done
 
 	# 10. TASK358: a finger's tap in a menu
 	b=$(body "$f" IN_TouchEvent)
@@ -385,12 +391,17 @@ check() { # file: prints a line per broken rule, returns 1 if any
 
 	# 14. FIX505: the touch pad's press is for what the menu showed when the finger went down
 	b=$(body "$f" IN_Update)
-	if ! has "$b" "BUTTON_DOWN ?\) ?; ?break ?; ?\} ?if ?\( ?$id ?\. ?type ?== ?SDL_EVENT_GAMEPAD_BUTTON_DOWN ?&& ?$id ?\. ?gbutton ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?&& ?! ?Touch_PressedOn ?\( ?&touch ?, ?$id ?, ?M_PageNumber ?\( ?\) ?\) ?\) ?\{ ?M_UnseenPress ?\( ?K_JOY_FIRST_BTN ?\+ ?$id ?\) ?; ?break ?; ?\} ?IN_KeyEvent ?\("; then
-		echo "check-input-sites: IN_Update does not leave a press of the touch pad that began on another page of the menu, and that alone, right after the Start button and to M_UnseenPress"
+	if ! has "$b" "BUTTON_DOWN ?\) ?; ?break ?; ?\} ?if ?\( ?$id ?\. ?type ?== ?SDL_EVENT_GAMEPAD_BUTTON_DOWN ?&& ?$id ?\. ?gbutton ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?&& ?! ?Touch_PressedOn ?\( ?&touch ?, ?btn ?, ?M_PageNumber ?\( ?\) ?\) ?\) ?\{ ?M_UnseenPress ?\( ?K_JOY_FIRST_BTN ?\+ ?btn ?\) ?; ?break ?; ?\} ?IN_KeyEvent ?\( ?\( ?btn ?=="; then
+		echo "check-input-sites: IN_Update does not leave a press of the touch pad that began on another page of the menu, and that alone, right between the Start button and the call that sends a button on, and to M_UnseenPress"
 		bad=1
 	fi
 	if ! has "$b" "const qboolean gone ?= ?$id ?\. ?gaxis ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?; ?int axis_value ?= ?gone ?\? ?0 ?: ?$id ?\. ?gaxis ?\. ?value ?; ?switch ?\("; then
 		echo "check-input-sites: IN_Update does not take an axis of the touch pad, and of it alone, as at rest in a menu"
+		bad=1
+	fi
+	n=$(printf '%s' "$b" | grep -oE "gaxis ?\. ?value" | grep -c .) || true
+	if [ "$n" != 2 ]; then
+		echo "check-input-sites: IN_Update reads the raw value of an axis $n times, not once for a controller and once for the IMU"
 		bad=1
 	fi
 
@@ -457,6 +468,7 @@ mutant tap-sizes-read-swapped '/^IN_TouchTapped(/,/^}/s/SDL_GetWindowSizeInPixel
 mutant tap-place-swapped '/^IN_TouchTapped(/,/^}/s/Touch_Tapped(&touch, f->fingerID, &pt.x, &pt.y)/Touch_Tapped(\&touch, f->fingerID, \&pt.y, \&pt.x)/'
 mutant tap-with-no-picture '/^IN_TouchTapped(/,/^}/s/return at->w > 0;/return true;/'
 mutant page-not-told '/^IN_TouchSync(/,/^}/s/Touch_SetPage(&touch, M_PageNumber());/;/'
+mutant page-told-twice '/^IN_TouchSync(/,/^}/s/Touch_SetPage(&touch, M_PageNumber());/& Touch_SetPage(\&touch, 0);/'
 mutant state-not-read-again '/^IN_TouchState(/,/^}/s/IN_TouchSync(IN_TouchWindow(), &w, &h);/;/'
 mutant state-shown-not-asked '/^IN_TouchState(/,/^}/s/IN_TouchShown();/;/'
 mutant state-read-for-ever '/^IN_TouchState(/,/^}/s/now && touch_joy/touch_joy/'
@@ -505,6 +517,9 @@ mutant pad-press-of-the-old-page '/^IN_Update(/,/^}/s/Touch_PressedOn(&touch, bt
 mutant pad-press-goes-on '/^IN_Update(/,/^}/{/!Touch_PressedOn(/{n;n;n;s/break;/;/;};}'
 mutant pad-press-back-not-told '/^IN_Update(/,/^}/s/M_UnseenPress(K_JOY_FIRST_BTN + btn);/;/'
 mutant pad-press-told-as-the-button '/^IN_Update(/,/^}/s/M_UnseenPress(K_JOY_FIRST_BTN + btn);/M_UnseenPress(btn);/'
+mutant pad-press-of-another-button '/^IN_Update(/,/^}/s/Touch_PressedOn(&touch, btn, /Touch_PressedOn(\&touch, key, /'
+mutant pad-press-told-as-another-button '/^IN_Update(/,/^}/s/M_UnseenPress(K_JOY_FIRST_BTN + btn);/M_UnseenPress(K_JOY_FIRST_BTN + key);/'
+mutant pad-press-sent-behind '/^IN_Update(/,/^}/s/^\(\t*\)IN_KeyEvent( (btn == SDL_GAMEPAD_BUTTON_START)/\1IN_KeyEvent(K_JOY_FIRST_BTN + btn, true, true); &/'
 mutant pad-press-never-asked '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1if (false) &/'
 mutant pad-press-sent-before '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1if (touch_in_use) { IN_KeyEvent(K_JOY_FIRST_BTN + btn, event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, true); break; } &/'
 mutant pad-press-page-written-before '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/\1touch.pressed_on[btn] = M_PageNumber(); &/'
@@ -512,6 +527,9 @@ mutant pad-press-of-a-local-id '/^IN_Update(/,/^}/s/^\(\t*\)if (event.type == SD
 mutant pad-stick-in-a-menu '/^IN_Update(/,/^}/s/gone ? 0 : event.gaxis.value/event.gaxis.value/'
 mutant pad-stick-of-any-controller '/^IN_Update(/,/^}/s/event.gaxis.which == touch_joy_id && cls/cls/'
 mutant pad-stick-read-again '/^IN_Update(/,/^}/s/^\(.*gone ? 0 : event.gaxis.value;\)$/\1 axis_value = event.gaxis.value;/'
+mutant pad-stick-read-late '/^IN_Update(/,/^}/s/^\t*\/\/ Virtual keys to navigate menus with left stick$/axis_value = event.gaxis.value;/'
+mutant pad-stick-read-raw '/^IN_Update(/,/^}/s/&left_stick\[0\], axis_value/\&left_stick[0], event.gaxis.value/'
+mutant pad-trigger-read-raw '/^IN_Update(/,/^}/s/&right_trigger, axis_value/\&right_trigger, event.gaxis.value/'
 mutant pad-stick-in-the-game '/^IN_Update(/,/^}/s/event.gaxis.which == touch_joy_id && cls.key_dest == key_menu/event.gaxis.which == touch_joy_id/'
 # the fallback before FIX399, whole, then each half of it alone
 safe_old='s/if (!rm_safe_window(win, &r))/if (!rm_safe_window(win, \&r) || r.w <= 0 || r.h <= 0)/;s/SDL_zero(r);/r.x = r.y = 0; r.w = *w; r.h = *h;/'
