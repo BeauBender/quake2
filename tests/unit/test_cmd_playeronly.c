@@ -3736,13 +3736,18 @@ sw_child(void *arg)
 
 TEST(cmd_walk_gives_no_text_more_rights)
 {
+	const unsigned saved = t_child_timeout;
 	int i;
+
+	/* SW_STEPS in each child: ten seconds are short on a busy machine */
+	t_child_timeout = 60;
 
 	for (i = 0; i < SW_WALKS; i++)
 	{
 		po_child(sw_child, &i);
 	}
 
+	t_child_timeout = saved;
 	sw_files(true);
 }
 

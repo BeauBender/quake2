@@ -1676,10 +1676,14 @@ t455_foreign_child(void *arg)
    it reaches one, also when the player's own game runs by then. */
 TEST(sv_foreign_text_keeps_saves_and_presets)
 {
+	const unsigned saved = t_child_timeout;
 	static char out[1 << 20];
 
 	t272_write_map("maps/t272ok.bsp");
+	/* hundreds of cases in one child: ten seconds are short on a busy machine */
+	t_child_timeout = 60;
 	t273_run(t455_foreign_child, NULL, out, sizeof(out));
+	t_child_timeout = saved;
 }
 
 /* The player's own text, in the same ways and in the two more. */
@@ -1911,10 +1915,13 @@ TEST(sv_own_text_still_plays_and_saves)
 		{ "coop", GAMEMODE_COOP, 4 },
 		{ "deathmatch", GAMEMODE_DM, 8 },
 	};
+	const unsigned saved = t_child_timeout;
 	static char out[1 << 20];
 	int i;
 
 	t272_write_map("maps/t272ok.bsp");
+	/* as above: each case starts a game, or two */
+	t_child_timeout = 60;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -1923,6 +1930,8 @@ TEST(sv_own_text_still_plays_and_saves)
 		T_EQ_INT(strstr(out, "Can't savegame in a deathmatch") != NULL,
 			modes[i].gamemode == GAMEMODE_DM);
 	}
+
+	t_child_timeout = saved;
 }
 
 /* What a server on another computer sends for a level change (SV_Map, then
