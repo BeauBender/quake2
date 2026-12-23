@@ -246,10 +246,20 @@ va(const char *f, ...)
 	return b;
 }
 
+/* the names of a controller's buttons, cut out of cl_keyboard.c (FIX513), and which was asked for behind their end */
+#include "menukey_names.inc"
+static int no_name;
+
 /* the two longest names of cl_keyboard.c's keynames, for two keys of one action */
 char *
 Key_KeynumToString(int k)
 {
+	if (k >= K_JOY_FIRST_BTN)
+	{
+		no_name = (k - K_JOY_FIRST_BTN < (int)ARRLEN(gamepadbtns)) ? no_name : k;
+		return no_name ? "behind the end" : gamepadbtns[k - K_JOY_FIRST_BTN];
+	}
+
 	return (k == 'a') ? "SC_THOUSANDSSEPARATOR" : (k == 'b') ? "SC_DECIMALSEPARATOR" : (k == K_MOUSE1) ? "MOUSE1" :
 		(k == 'w') ? "w" : (k == K_UPARROW) ? "UPARROW" : "key";
 }
@@ -5132,6 +5142,58 @@ test_pad_and_the_alternate_set(void)
 	fake_named = false;
 }
 
+/*
+ * In a wait for a button on the page of the alternate ones a button is bound
+ * as its alternate, once: also where the selector is held and Key_Event has
+ * made it that one before. Each button of a controller, and each of the pad's.
+ */
+static void
+test_wait_for_an_alternate_button(void)
+{
+	const int alternate = K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN;
+
+	OnGlass(&glasses[0]);
+
+	for (int n = 0; n < alternate * 2 * 2 * 2; n++)
+	{
+		const int button = K_JOY_FIRST_BTN + n / 8, before = failed;
+		const qboolean by_touch = n & 1, selected = (n & 2) != 0, taken = (n & 4) != 0;
+
+		Key_FreeBindings();
+		Key_MarkAllUp();
+		Confirm(0, by_touch, 0);
+
+		if (taken)
+		{
+			Key_SetBinding(button, "+moveup");
+			Key_SetBinding(button + alternate, "+attack");
+		}
+
+		OpenFor(M_Menu_ControllerAltButtons_f, 2);
+		M_Keydown(K_ENTER);
+		CHECK(menukeyitem_bind);
+		command[0] = '\0';
+		no_name = 0;
+		joy_altselector_pressed = selected;
+		ButtonEvent(button, true);
+		CHECK(!no_name && !menukeyitem_bind);
+		CHECK(!strcmp(command, va("bind \"%s\" \"%s\"\n", gamepadbtns[n / 8 + alternate], controller_alt_bindnames[2][0])));
+		ButtonEvent(button, false);
+		joy_altselector_pressed = false;
+
+		if (failed != before)
+		{
+			printf("  %s of %s, the alternate set %s, %s\n", gamepadbtns[n / 8], by_touch ? "the touch pad" : "a controller",
+				selected ? "selected" : "not selected", taken ? "both bound" : "none bound");
+		}
+	}
+
+	no_name = 0;
+	Key_FreeBindings();
+	M_ForceMenuOff();
+	Confirm(0, true, 0);
+}
+
 /* under the loading picture, or where each frame shows another look: the pad but for Back, and a tap on the current
    item, leave everything as it is */
 static void
@@ -5671,6 +5733,7 @@ test_taps(void)
 	test_tap_between_the_keys();
 	test_pad_does_what_it_is_named();
 	test_pad_and_the_alternate_set();
+	test_wait_for_an_alternate_button();
 	test_box_went_by_itself();
 	test_back_on_an_unshown_look();
 	test_loading_picture(0);

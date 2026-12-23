@@ -166,6 +166,7 @@ awk '/^Key_(Event|MarkAllUp)\(/ { print type; on = 1 }
 	on { print }
 	/^}/ { on = 0 }
 	{ type = $0 }' src/client/cl_keyboard.c > "${tmp:?}/menukey_event.inc"
+awk '/^static char \*gamepadbtns\[\] =/, /^};/' src/client/cl_keyboard.c > "${tmp:?}/menukey_names.inc"
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
 	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&
