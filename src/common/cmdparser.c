@@ -220,7 +220,9 @@ long long cbuf_test_usec; /* added to the clock, so that no test has to wait */
    a server line wrote: the line is then the server's (FIX158), of the
    highest CBUF_* among its values. The name is for a refusal
    (Cmd_NameServerValue): that of the first cvar with a server's own words, or
-   if none has any, of the first that has this source. */
+   if none has any, of the first that has this source. The highest owner has
+   the server's bit if any of them has: no owner from TEXT_SERVER up to
+   CBUF_OWNER is without it. */
 static byte cmd_macro_source;
 static char cmd_macro_name[64];
 
@@ -237,7 +239,6 @@ static const char *cmd_line; /* the line, valid while its command runs */
 static size_t cmd_argv_end[2]; /* where its first two arguments end in it */
 static byte cmd_line_marks[MAX_STRING_CHARS];
 static qboolean cmd_line_other; /* holds a value of both, or a word that a server's $ took */
-static qboolean cmd_line_loose; /* a server's value is no plain argument of its own */
 
 /*
  * Causes execution of the remainder of the command buffer to be delayed
@@ -1567,15 +1568,6 @@ Cmd_MarkValue(const char *line, size_t i, size_t end, const char *value,
 	{
 		begins = LINE_BEGINS;
 		cmd_line_other |= (source != TEXT_SERVER) && value[strspn(value, " \t\r\n")];
-
-		/* touches a character, or changes how a text is cut when it runs */
-		cmd_line_loose |= (i && line[i - 1] > ' ') || line[end] > ' ' ||
-			strpbrk(value, ";\"$");
-
-		for (k = 0; k < len; k++)
-		{
-			cmd_line_loose |= (byte)value[k] < ' ';
-		}
 	}
 
 	memmove(cmd_line_marks + i + len, cmd_line_marks + end, strlen(line + end) + 1);
@@ -1720,7 +1712,7 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 	cmd_args[0] = 0;
 	cmd_macro_source = CBUF_PLAYER;
 	memset(cmd_line_marks, 0, sizeof(cmd_line_marks));
-	cmd_line_other = cmd_line_loose = false;
+	cmd_line_other = false;
 
 	/* macro expand the text */
 	if (macroExpand)
@@ -2417,69 +2409,39 @@ Cmd_IsComplete(const char *command)
 	return false;
 }
 
-/* Whether the word is a command that keeps the rest of its line, behind a
-   name, as a text that runs later */
-static qboolean
-Cmd_KeepsText(const char *word, size_t len)
-{
-	return (len == 5 && !Q_strncasecmp(word, "alias", len)) ||
-		(len == 4 && !Q_strncasecmp(word, "bind", len));
-}
-
 /*
  * The one question of FIX512, asked of the expanded line of the player's
- * before it runs: does a server's value decide a command in it, while what that
- * command gets holds something of somebody else's? The server would choose
- * what is done with it, and learn it.
+ * before it runs, when a server's value stands in it: would the server choose
+ * what is done with something of somebody else's, and learn it?
  *
- * A value decides the command of the line where it begins in front of the
- * first word, in it or at its end, also an empty value. alias and bind keep the
- * rest of their line, behind a name, as a text that runs later
- * (Cmd_KeepsText). There a value decides as well: in front of the name, in it
- * or at its end; the same for each command of the text, which stands at its
- * start, behind a ; and behind an alias or a bind in it with its name; and
- * wherever it is no plain argument of its own (cmd_line_loose), since such a
- * value changes how the text is cut when it runs. The words of the text end
- * where they will then: at what the tokenizer takes for a blank, at a ; and
- * at a quote, which the kept text has no more.
+ * Yes where a server's value begins in front of the first word, in it or at
+ * its end, also an empty value, and anything in the line is somebody else's.
+ * And yes in a line of alias or bind, wherever the value stands, if the text
+ * behind the name holds anything of somebody else's: the text runs later,
+ * when nothing tells the value from the words any more. In quotes the $name
+ * stays in the text, and the line that runs then is asked.
  */
 static qboolean
 Cmd_ServerDecides(const char *line)
 {
-	enum { COMMAND, NAME, ARGUMENT } word = COMMAND;
-	const qboolean keeps = Cmd_KeepsText(cmd_argv[0], strlen(cmd_argv[0]));
 	const size_t len = strlen(line);
-	const size_t text = !keeps ? 0 : (cmd_argc > 1) ? cmd_argv_end[1] : len;
-	qboolean decides = keeps && cmd_line_loose;
-	size_t i, start;
+	size_t i;
 
-	for (i = 0; i <= (text ? text : cmd_argv_end[0]); i++)
+	for (i = 0; i <= cmd_argv_end[0]; i++)
 	{
-		decides |= (cmd_line_marks[i] & LINE_BEGINS) != 0;
+		if (cmd_line_marks[i] & LINE_BEGINS)
+		{
+			return cmd_line_other || Cmd_HoldsOther(line, 0, len);
+		}
 	}
 
-	for (i = start = text; keeps && i <= len; i++)
+	if (Q_strcasecmp(cmd_argv[0], "alias") && Q_strcasecmp(cmd_argv[0], "bind"))
 	{
-		const char c = line[i];
-
-		decides |= (word != ARGUMENT) && (cmd_line_marks[i] & LINE_BEGINS);
-
-		if (c > ' ' && c != ';' && c != '"')
-		{
-			continue;
-		}
-
-		if (i > start && word != ARGUMENT)
-		{
-			word = (word == NAME) ? COMMAND :
-				Cmd_KeepsText(line + start, i - start) ? NAME : ARGUMENT;
-		}
-
-		word = (c == ';') ? COMMAND : word;
-		start = i + 1;
+		return false;
 	}
 
-	return decides && (cmd_line_other || Cmd_HoldsOther(line, text, len));
+	return cmd_line_other ||
+		Cmd_HoldsOther(line, (cmd_argc > 1) ? cmd_argv_end[1] : len, len);
 }
 
 /* ugly hack to suppress warnings from default.cfg in Key_Bind_f() */
@@ -2519,7 +2481,7 @@ Cmd_ExecuteLine(char *text)
 	if ((cmd_macro_source & CBUF_SERVER) && Cbuf_LineOwner() != CBUF_SERVER &&
 		Cmd_ServerDecides(cmd_line))
 	{
-		Com_Printf("Not run: the value of %s counts as a server's, and it decides a command in this line.\n",
+		Com_Printf("Not run: the value of %s counts as a server's, and it stands in this line's command, or beside other words in a line of alias or bind.\n",
 				cmd_macro_name);
 		return;
 	}

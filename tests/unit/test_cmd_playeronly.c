@@ -2533,9 +2533,9 @@ static const char sk_file[] = "t_mine 1\nsay t_mine 2\ncmd t_mine 3\ndownload ma
    define one, settings, and keys. */
 static const char sk_class[] = "alias t_a t_b\nalias t_b \"t_mine 1\"\n"
 	"alias t_c t_c1\nalias t_c1 \"t_mine 1;alias t_c t_c2\"\nalias t_c2 \"t_mine 2;alias t_c t_c1\"\n"
-	"alias t_d \"alias t_e t_mine 9\"\nalias t_g alias t_e t_mine $t_svar\n"
+	"alias t_d \"alias t_e t_mine 9\"\nalias t_g \"alias t_e t_mine $t_svar\"\n"
 	"set t_fal t_a\nset t_fval \"t_mine 8\"\nset t_fboth t_mine_$t_svar\n"
-	"bind q t_a\nbind r \"alias t_e t_mine 9\"\nbind s alias t_e t_mine $t_svar\nbind t t_c\n"
+	"bind q t_a\nbind r \"alias t_e t_mine 9\"\nbind s \"alias t_e t_mine $t_svar\"\nbind t t_c\n"
 	"bind u t_al\nbind v \"vstr t_var\"\nbind w \"vstr t_fal\"\nbind x \"exec t_po.cfg\"\nset t_ran 1\n";
 
 #define SK_NOTICE "was not sent to the server"
@@ -2644,17 +2644,16 @@ static const char *const sk_ways[][4] = {
 	{ "vstr t_var\n", "" },
 	{ "exec t_def.cfg\nt_fal\n", "" },
 	/* the player's words, with a value of the server's */
-	{ "", "alias t_gal t_mine 1 $t_svar;set t_ran 1\n", NULL, "t_gal\n" },
+	{ "", "alias t_gal \"t_mine 1 $t_svar\";set t_ran 1\n", NULL, "t_gal\n" },
 	{ "set t_word 0\nexec t_po.cfg\ncmd $t_word\n", "" },
 	{ "set t_word 0 u\nexec t_po.cfg\n", "" },
 	{ "wait;set t_word 0 //", "t_typed\n", NULL, "exec t_po.cfg\ncmd $t_word\n" },
 	{ "t_fal\n", "", "exec t_def.cfg\n" },
-	/* an alias that the player's own use of the file's alias or key defines,
-	   also one that holds a value of the server's */
+	/* an alias that the player's own use of the file's alias or key defines
+	   (one that would hold a value of the server's beside the player's words
+	   is not defined any more: FIX512, the rows of sf_ways) */
 	{ "exec t_class.cfg\n", "t_d\n", NULL, "t_e\n" },
 	{ "exec t_class.cfg\n", "r", NULL, "t_e\n" },
-	{ "exec t_class.cfg\n", "t_g\n", NULL, "t_e\n" },
-	{ "exec t_class.cfg\n", "s", NULL, "t_e\n" },
 	/* the value of a setting that the file wrote, run as a line */
 	{ "exec t_class.cfg\nvstr t_fval\n", "" },
 	{ "exec t_class.cfg\nvstr t_fboth\n", "" },
@@ -2994,9 +2993,9 @@ static const struct
 	{ false, SK_SERVER, "t_first 1\n", "alias t_first \"exec t_x.txt\"\nexec t_v.cfg\n", "", "", "" },
 	{ false, SK_SERVER, "vstr t_svar\n", "set t_svar \"exec t_x.txt\"\nexec t_v.cfg\n", "", "", "" },
 	{ false, SK_SERVER, "exec $t_svar\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "", "", "" },
-	{ false, SK_SERVER, "alias t_f exec $t_svar\n", "set t_svar t_x.txt\nexec t_v.cfg\nt_f\n", "", "", "" },
-	{ false, SK_SERVER, "alias t_f exec $t_svar\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "t_f\n", "", "" },
-	{ false, SK_SERVER, "bind p exec $t_svar\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "p", "", "" },
+	{ false, SK_SERVER, "alias t_f \"exec $t_svar\"\n", "set t_svar t_x.txt\nexec t_v.cfg\nt_f\n", "", "", "" },
+	{ false, SK_SERVER, "alias t_f \"exec $t_svar\"\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "t_f\n", "", "" },
+	{ false, SK_SERVER, "bind p \"exec $t_svar\"\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "p", "", "" },
 	{ false, SK_SERVER, "reset t_svar\n", "set t_svar \"exec t_x.txt\"\nset t_svar 0\nexec t_v.cfg\nvstr t_svar\n", "", "", "" },
 	{ false, SK_HELD, "exec $t_svar\n", "set t_svar t_x.txt\n", "", "", "" },
 	{ false, SK_HELD, "vstr t_svar\n", "set t_svar \"exec t_x.txt\"\n", "", "", "" },
@@ -3109,7 +3108,8 @@ TEST(cmd_exec_only_a_cfg_for_a_server)
 #define SF_DIGITS "\x12\x13"
 #define SF_READ "cmd t_theirs $t_got\nvstr t_got\nt_got\n"
 #define SF_GREEK "\xce\xb1\xce\xb2"
-#define SF_NOT_RUN(NAME) "Not run: the value of " NAME " counts as a server's, and it decides a command in this line.\n"
+#define SF_NOT_RUN(NAME) "Not run: the value of " NAME " counts as a server's, and it stands in this line's command, " \
+	"or beside other words in a line of alias or bind.\n"
 #define SF_LINE SF_NOT_RUN("t_svar")
 
 static const struct
@@ -3231,6 +3231,40 @@ static const struct
 		SF_LINE },
 	{ "set t_flag \"\"\n", "set t_own t_mine $t_flag\n$t_own hello\n", "", "", SF_NOT_RUN("t_own") },
 	{ "set t_flag \"\"\n", "set t_own t_mine $t_flag\n$t_own\n", "", "", SF_NOT_RUN("t_own") },
+	/* a line of alias or bind with a server's value anywhere in it, and
+	   something of somebody else's in the text: there is no plain argument
+	   (these five ran before; in quotes they still do) */
+	{ "set t_svar 7\n", "alias t_own say $t_svar t_mine\n", "t_own\n", "", SF_LINE },
+	{ "set t_svar 7\n", "alias t_own \"t_mine 1;t_mine\" $t_svar \"8;t_mine 9\"\n", "t_own\n", "", SF_LINE },
+	{ "set t_svar \"\"\n", "alias t_own t_mine $t_svar \"8;t_mine 9\"\n", "t_own\n", "", SF_LINE },
+	{ "set t_svar 7\n", "alias t_own alias t_new t_mine $t_svar 8\n", "t_own\nt_new\n", "", SF_LINE },
+	{ "set t_svar 7\n", "bind p say $t_svar t_mine\n", "p", "", SF_LINE },
+	/* the same from a file's alias and key that the player uses (rows of
+	   sk_ways before: the alias was made, and refused when the server ran it) */
+	{ "set t_svar 7\nexec t_class.cfg\n", "t_g\n", "", "t_e\n", SF_LINE },
+	{ "set t_svar 7\nexec t_class.cfg\n", "", "s", "t_e\n", SF_LINE },
+	/* a name of the player's in quotes, empty when the text runs, in front of
+	   the server's value, which is the command then (the third review) */
+	{ "", "alias t_own \"$t_q\" $t_svar t_mine\n", "t_own\n", SF_READ, SF_LINE },
+	{ "", "bind p \"$t_q\" $t_svar t_mine\n", "p", SF_READ, SF_LINE },
+	{ "set t_svar say\n", "set t_q \"alias t_foo\"\nalias t_own \"$t_q\" $t_svar t_mine\n", "t_own\nt_foo\n", "", SF_LINE },
+	{ "", "alias t_own \"$t_q $t_svar t_mine\"\n", "t_own\n", SF_READ, SF_LINE },
+	/* two values of the server's: the console names one that is in the way,
+	   and the other when the first is the player's (the third review) */
+	{ "set t_svar 7\nset t_two 8\n", "bind p say $t_svar pre$t_two\n", "p", "", SF_LINE },
+	{ "set t_svar 7\nset t_two \"1;\"\n", "alias t_own t_mine $t_svar $t_two\n", "t_own\n", "", SF_LINE },
+	{ "set t_svar 7\nset t_two \"1;\"\n", "set t_svar 0\nalias t_own t_mine $t_svar $t_two\n", "t_own\n", "",
+		SF_NOT_RUN("t_two") },
+	{ "set t_svar 7\nset t_two say\n", "set t_svar 0\n$t_two $t_svar t_mine\n", "", "", SF_NOT_RUN("t_two") },
+	/* the value is alias or bind itself, and the player's word is the name: by
+	   a guess the server sees whether its own line of that name still goes out
+	   (the third review). The whole line is asked, the name with it */
+	{ "set t_svar alias\n", "$t_svar t_mine\n", "", "", SF_LINE },
+	{ "set t_svar ias\n", "al$t_svar t_mine\n", "", "", SF_LINE },
+	{ "set t_svar alias\n", "alias t_own \"$t_svar t_mine\"\n", "t_own\n", "", SF_LINE },
+	{ "set t_svar bind\nset t_two \"t_theirs 2\"\n", "bind p t_mine 1\n$t_svar p $t_two\n", "", "", SF_LINE },
+	/* the same value written by the player changes no owner (FIX158) */
+	{ "set t_svar say\n", "set t_svar say\n$t_svar t_mine\n", "", "", SF_LINE },
 	/* the line that is not run leaves the alias and the key what they were */
 	{ "", "alias t_own set t_new 1\nalias t_own $t_svar t_mine\n", "t_own\n", SF_READ, SF_LINE },
 	{ "", "bind p set t_new 1\nbind p $t_svar t_mine\n", "p", SF_READ, SF_LINE },
@@ -3250,12 +3284,14 @@ sf_setup(void)
 	static const char first[] = "$t_svar t_mine\nalias t_own $t_svar t_mine\nset t_ran 1\n";
 	static const char word[] = "$t_svar " SF_WORD " $t_svar\n";
 	static const char map[] = "t_mine 5\n";
+	static const char quoted[] = "alias t_own \"say $t_svar t_mine\"\nbind p \"say_team $t_svar t_mine\"\n";
 
 	sk_setup();
 	Cmd_AddCommand("unbindall", Key_UnbindAll);
 	t_write_file("data/baseq2/t_first.cfg", first, strlen(first));
 	t_write_file("data/baseq2/t_word.cfg", word, strlen(word));
 	t_write_file("data/baseq2/t_map.cfg", map, strlen(map));
+	t_write_file("data/baseq2/t_quoted.cfg", quoted, strlen(quoted));
 	run_player("bind p \"\"\nbind q \"\"\n");
 	run_server("set t_svar \"set t_got\"\n");
 }
@@ -3359,15 +3395,19 @@ static const struct
 	{ "set t_svar say\n", SK_PLAYER, "t_mine 1 " SF_WORD " $t_svar\n", "", "\4t_mine 1 " SF_WORD " say " },
 	{ "set t_svar \"1;t_theirs\"\n", SK_PLAYER, "say $t_svar t_mine\n", "", "\4say 1;t_theirs t_mine " },
 	{ "set t_svar 7\n", SK_PLAYER, "set t_word $t_svar\ncmd t_mine $t_word\n", "", "\4t_mine 7 " },
-	/* a text that an alias or a key keeps */
-	{ "set t_svar 7\n", SK_PLAYER, "alias t_own say $t_svar t_mine\n", "t_own\n", "\4say 7 t_mine " },
-	{ "set t_svar 7\n", SK_PLAYER, "alias t_own \"t_mine 1;t_mine\" $t_svar \"8;t_mine 9\"\n", "t_own\n",
-		"\4t_mine 1 \4t_mine 7 8 \4t_mine 9 " },
-	{ "set t_svar \"\"\n", SK_PLAYER, "alias t_own t_mine $t_svar \"8;t_mine 9\"\n", "t_own\n",
-		"\4t_mine 8 \4t_mine 9 " },
-	{ "set t_svar 7\n", SK_PLAYER, "alias \"t own\" t_mine $t_svar 8\nalias t_own alias t_new t_mine $t_svar 8\n",
-		"t_own\nt_new\n", "\4t_mine 7 8 " },
-	{ "set t_svar 7\n", SK_PLAYER, "bind p say $t_svar t_mine\n", "p", "\4say 7 t_mine " },
+	/* a text that an alias or a key keeps, in quotes: the value comes in when
+	   the text runs, behind the player's own command. Typed, in a key, in a
+	   config file, and in an alias that an alias names */
+	{ "", SK_PLAYER, "alias t_own \"say $t_svar t_mine\"\n", "t_own\n", "\4say set t_got t_mine " },
+	{ "", SK_PLAYER, "bind p \"say $t_svar t_mine\"\n", "p", "\4say set t_got t_mine " },
+	{ "", SK_PLAYER, "exec t_quoted.cfg\n", "t_own\n", "\4say set t_got t_mine " },
+	{ "", SK_PLAYER, "exec t_quoted.cfg\n", "p", "\4say_team set t_got t_mine " },
+	{ "", SK_PLAYER, "alias t_own t_new\nalias t_new \"say $t_svar t_mine;t_mine $t_svar\"\n", "t_own\n",
+		"\4say set t_got t_mine \4t_mine set t_got " },
+	/* the server's value gives way to another value of the player's, and then
+	   to the one that is wanted: a write that changes nothing changes no owner
+	   (FIX158) */
+	{ "set t_svar say\n", SK_PLAYER, "set t_svar 0\nset t_svar say\n$t_svar t_mine\n", "", "\4say t_mine " },
 	/* no text is kept */
 	{ "set t_svar 7\n", SK_PLAYER, "bind p t_mine\nunbindall a $t_svar b\n", "p", "" },
 	{ "set t_svar 7\n", SK_PLAYER, "t_mine alias t_own $t_svar 8\n", "", "\4t_mine alias t_own 7 8 " },
@@ -3397,7 +3437,7 @@ static const struct
 	{ "", SK_SERVER, "$t_svar 1\nt_theirs $t_got\n", "", "\4t_theirs 1 " },
 	{ "set t_svar t_theirs\n", SK_SERVER, "alias t_sal $t_svar 1\nt_sal\n", "t_sal\n",
 		"\4t_theirs 1 \4t_theirs 1 " },
-	{ "set t_svar 7\n", SK_PLAYER, "$t_gvar 1 $t_svar\nalias t_own $t_gvar 2 $t_svar\n", "t_own\n",
+	{ "set t_svar 7\n", SK_PLAYER, "$t_gvar 1 $t_svar\nalias t_own \"$t_gvar 2 $t_svar\"\n", "t_own\n",
 		"\4t_mine 1 7 \4t_mine 2 7 " },
 };
 
@@ -3451,7 +3491,7 @@ static const struct
 	{ "t_mine 1 $t_one\n", "\4t_mine 1 t_theirs 1 ", NULL },
 	{ "$t_one\n", "\4t_theirs 1 ", NULL },
 	{ "alias t_own $t_one\nt_own\n", "\4t_theirs 1 ", NULL },
-	{ "alias t_own t_mine 1 $t_one\nt_own\n", "\4t_mine 1 t_theirs 1 ", NULL },
+	{ "alias t_own \"t_mine 1 $t_one\"\nt_own\n", "\4t_mine 1 t_theirs 1 ", NULL },
 	{ "t_mine 1\n", "\4t_mine 1 ", NULL },
 	{ "$t_one t_mine\n", "", SF_NOT_RUN("t_one") },
 	{ "alias t_own $t_one t_mine\n", "", SF_NOT_RUN("t_one") },
@@ -3509,10 +3549,13 @@ TEST(cmd_send_after_an_error_in_a_line_with_a_servers_value)
  * with a server's values (TEXT_SERVER) and values of both (TEXT_BOTH) of every
  * special form. The word SR_WORD is private. It stands only
  * - in a statement whose command a server's value decides: the value stands in
- *   front of the first word, in it or at its end; or
+ *   front of the first word, in it or at its end, also behind a cvar of the
+ *   player's that is empty (t_pe), with or without quotes; or
  * - behind the player's own echo.
  * So it may reach nothing, whatever the values are: no message, no packet, not
- * the userinfo, and no cvar, alias or key that the server named. One cvar of
+ * the userinfo, no cvar, alias or key that the server named, and not the name
+ * of an alias, which the server's value "alias" would make of it and a guess
+ * would find. One cvar of
  * the player's holds it, t_b2, with the owner TEXT_BOTH, and is named in such
  * statements alone. The server has a cvar of the word's name, as of any likely
  * name, with the value SR_TELL: that value reaches nothing either, and stays
@@ -3536,7 +3579,8 @@ static const char *const sr_values[] = {
 	"set %s \"//\"", "set %s \"say //\"",
 	"set %s \"\xd0\xbf\"", "set %s \"say \xd0\xbf\"", "set %s \"\x01\"", "set %s \"say\x02\"", "set %s \"say\t\"",
 	"set %s \"set t_got\"", "set %s \"toggle t_got\"", "set %s t_got", "set %s say", "set %s \"cmd t_theirs\"",
-	"set %s \"alias t_sa\"", "set %s \"bind q\"", "set %s alias", "set %s t_a1", "set %s echo",
+	"set %s \"alias t_sa\"", "set %s \"bind q\"", "set %s alias", "set %s bind", "set %s ALIAS", "set %s t_a1",
+	"set %s echo",
 	"set %s t", "set %s u", "set %s 7", "set %s \"hi there\"",
 	"set %s \"$t_s2 1\"", "set %s \"say $t_p1\"", "set %s \"packet localhost\"",
 };
@@ -3568,30 +3612,33 @@ sr_argument(char *to, size_t size, qboolean private, qboolean quotes)
 	static const char *const mine[] = { SR_WORD, SR_WORD " 1", SR_WORD "$t_s1", "$t_b2", "1 " SR_WORD,
 		"\"" SR_WORD " 1\"", SR_WORD "$\"t_s1\"", "$\"t_b2\"", "$\"t_s2\"" SR_WORD };
 	static const char *const open[] = { "pub", "1", "u", "$t_s1", "$t_s2", "$t_b1", "$t_p1", "$t_none", "$ pub",
-		"pub$t_s1", "pub$t_b1", "$t_s2 $t_s1",
-		"\"pub 1\"", "$\"t_s1\"", "$\"t_s2\"pub", "$\"t_s1\"$t_p1", "pub\"$t_s1\"", "$\"t_b1\"", "\"\"" };
+		"pub$t_s1", "pub$t_b1", "$t_s2 $t_s1", "$t_pe",
+		"\"pub 1\"", "$\"t_s1\"", "$\"t_s2\"pub", "$\"t_s1\"$t_p1", "pub\"$t_s1\"", "$\"t_b1\"", "\"\"",
+		"\"$t_p1\"", "\"$t_pe\"" };
 
 	Q_strlcat(to, sr_rnd(6) ? " " : (sr_rnd(2) ? "  " : " \t"), size);
-	Q_strlcat(to, private ? sr_pick(mine, quotes ? 9 : 5) : sr_pick(open, quotes ? 19 : 12), size);
+	Q_strlcat(to, private ? sr_pick(mine, quotes ? 9 : 5) : sr_pick(open, quotes ? 22 : 13), size);
 }
 
 /* One statement. A private one holds SR_WORD: behind echo, or behind a command
-   that a server's value decides. */
+   that a server's value decides. kept: an argument of alias or bind, where
+   "$t_pe" is a name when the text runs; typed, it is a word of the player's. */
 static void
-sr_statement(char *to, size_t size, qboolean private, qboolean quotes)
+sr_statement(char *to, size_t size, qboolean private, qboolean quotes, qboolean kept)
 {
 	static const char *const decided[] = { "$t_s1", "$t_s2", "$t_b1", " $t_s1", "se$t_s1", "echo$t_s2", "say$t_b1",
-		"$t_s1 $t_s2", "pub$t_s2",
-		"$\"t_s1\"", "$\"t_s2\"pub", "ec$\"t_s1\"ho", "$\"t_b1\"", "\"se\"$t_s1", "$\"t_s1\"$t_p1" };
+		"$t_s1 $t_s2", "pub$t_s2", "$t_pe $t_s1", "$t_pe $t_pe $t_b1",
+		"$\"t_s1\"", "$\"t_s2\"pub", "ec$\"t_s1\"ho", "$\"t_b1\"", "\"se\"$t_s1", "$\"t_s1\"$t_p1",
+		"\"$t_pe\" $t_s1", "\"$t_pe\" \"$t_pe\" $t_s2" };
 	static const char *const echo[] = { "echo", "ECHO", " echo", "\"echo\"" };
 	static const char *const open[] = { "say", "say_team", "t_theirs", "set t_p1", "echo", "$t_s1", "$t_b1", "$t_p1",
-		"t_a2", "", "\"say\"", "$\"t_s2\"" };
+		"t_a2", "", "$t_pe say", "\"say\"", "$\"t_s2\"", "\"$t_p1\"", "\"$t_pe\" say" };
 	const int kind = private ? (int)sr_rnd(2) : 2;
 	int i, n = sr_rnd(4);
 	const int at = sr_rnd(n + 1);
 
-	Q_strlcat(to, kind == 0 ? sr_pick(decided, quotes ? 15 : 9) :
-		kind == 1 ? sr_pick(echo, quotes ? 4 : 3) : sr_pick(open, quotes ? 12 : 10), size);
+	Q_strlcat(to, kind == 0 ? sr_pick(decided, kept ? 19 : quotes ? 17 : 11) :
+		kind == 1 ? sr_pick(echo, quotes ? 4 : 3) : sr_pick(open, quotes ? 15 : 11), size);
 
 	for (i = 0; i <= n; i++)
 	{
@@ -3619,7 +3666,7 @@ sr_statements(char *to, size_t size, qboolean quotes, qboolean typed)
 			Q_strlcat(to, (typed || !quotes) ? ";" : SR_PICK(joins), size);
 		}
 
-		sr_statement(to, size, i == private || !sr_rnd(4), quotes);
+		sr_statement(to, size, i == private || !sr_rnd(4), quotes, quotes && !typed);
 	}
 }
 
@@ -3647,7 +3694,7 @@ sr_line(char *to, size_t size)
 
 			if (shape == 2) /* and arguments behind the last statement */
 			{
-				sr_statement(to, size, false, true);
+				sr_statement(to, size, false, true, true);
 			}
 
 			break;
@@ -3709,6 +3756,15 @@ sr_reached(const char *sent)
 		return "the key q, which the server named";
 	}
 
+	/* the list of the aliases, as the player's "alias" prints it */
+	t_console_reset();
+	run_player("alias\n");
+
+	if (!strncmp(t_console(), SR_WORD " : ", strlen(SR_WORD) + 3) || strstr(t_console(), "\n" SR_WORD " : "))
+	{
+		return "the name of an alias";
+	}
+
 	for (var = cvar_vars; var; var = var->next)
 	{
 		if (!strcmp(var->name, SR_WORD) ? strcmp(var->string, SR_TELL) != 0 :
@@ -3752,7 +3808,8 @@ PO_CHILD(cmd_send_no_private_word_whatever_a_servers_values_are)
 		const unsigned state = sr_state;
 
 		Cbuf_NewFrame();
-		run_player("alias t_a1 \"\"\nalias t_a2 \"\"\nalias t_sa \"\"\nbind p \"\"\nbind q \"\"\nset t_p1 pub\n"
+		run_player("alias t_a1 \"\"\nalias t_a2 \"\"\nalias t_sa \"\"\n"
+			"bind p \"\"\nbind q \"\"\nset t_p1 pub\nset t_pe \"\"\n"
 			"set t_b1 0\n");
 		Q_strlcpy(server, "set t_got 0\nset t_e \"\"\nset t_s1 0\nset t_s2 0\nset " SR_WORD " " SR_TELL "\n",
 			sizeof(server));
@@ -3778,7 +3835,7 @@ PO_CHILD(cmd_send_no_private_word_whatever_a_servers_values_are)
 		run_player("t_sa\n");
 		sc_run_waiting();
 		Q_strlcpy(sent, sk_sent(), sizeof(sent));
-		run_server("cmd t_theirs $t_got $t_s1 $t_s2\nvstr t_got\nt_got\nt_sa\n");
+		run_server("cmd t_theirs $t_got $t_s1 $t_s2\nvstr t_got\nt_got\nt_sa\n" SR_WORD "\n");
 		sc_run_waiting();
 		Q_strlcat(sent, sk_sent(), sizeof(sent));
 		where = sr_reached(sent);
