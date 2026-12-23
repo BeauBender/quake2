@@ -34,6 +34,7 @@
 #include "header/qmenu.h"
 #include "header/vidrules.h"
 #include "../header/perfdisplay.h"
+#include "header/optimize.h"
 #include "header/optsearch.h"
 
 extern void M_ForceMenuOff(void);
@@ -2275,9 +2276,9 @@ OptMenu_Init(void)
 	s_opt_note[0] = '\0';
 
 	/* registered as optimize.c does: saved with the configuration */
-	Cvar_Get("optimize_rank", "rt resolution hdr upscale denoise presentation", CVAR_ARCHIVE);
-	Cvar_Get("optimize_target", "60", CVAR_ARCHIVE);
-	Cvar_Get("optimize_state", "0", CVAR_NOSET);
+	Cvar_Get("optimize_rank", OPTIMIZE_RANK_DEFAULT, OPTIMIZE_RANK_FLAGS);
+	Cvar_Get("optimize_target", OPTIMIZE_TARGET_DEFAULT, OPTIMIZE_TARGET_FLAGS);
+	Cvar_Get("optimize_state", OPTIMIZE_STATE_DEFAULT, OPTIMIZE_STATE_FLAGS);
 
 	for (int p = 0; p < VIDOPT_NPRI; p++)
 	{
