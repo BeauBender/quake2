@@ -311,7 +311,7 @@ po_find(const char *kind, const char *name, const char *arg1)
 TEST(cmd_playeronly_baseline_equals_before)
 {
 	FILE *f;
-	char buf[256], kind[64], name[64], arg1[64], line[160];
+	char buf[1024], kind[64], name[64], arg1[64], line[160];
 	int i, n, entries, seen[PO_BEFORE_N];
 	qboolean stand_opt;
 
@@ -1012,7 +1012,7 @@ PO_CHILD(cmd_playeronly_rcon_peer)
    the sender is told. The commands are stand-ins, registered by name. */
 PO_CHILD(cmd_playeronly_rcon_registry)
 {
-	char buf[256], kind[64], name[64], arg1[64];
+	char buf[1024], kind[64], name[64], arg1[64];
 	static byte replybuf[MAX_MSGLEN];
 	sizebuf_t reply;
 	netadr_t from;
