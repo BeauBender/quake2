@@ -234,7 +234,10 @@ from `HEAD^1` as well and hands it the paths of `HEAD^1..HEAD`. When the answer 
 
 `gated` is skipped, so nothing waits for the merge gate. The matrix cannot be skipped: it would report once, as
 `invariants_macos`, and three required contexts would be missing. The build job was a matrix of one leg for its name alone.
-It now has the name itself, so it keeps it when it is skipped, for a tree that already passed too.
+It now has the name itself, so it keeps it when it is skipped, for a tree that already passed too. That a skip passes is
+GitHub's rule: "A job that is skipped will report its status as "Success". It will not prevent a pull request from
+merging, even if it is a required check."
+([conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions))
 
 No job is new and none has another name, so `scripts/release-tag.sh` reads the nightly run as before. That run has no
 `same_tree`, so it never sees `text=true`: every job, every check, every mutant.
@@ -242,8 +245,11 @@ No job is new and none has another name, so `scripts/release-tag.sh` reads the n
 **When it is the full suite.** `same_tree` writes nothing on every doubt of the selector (above), on no answer, an error
 or an empty list, without `HEAD^1`, for a pull request whose checkout is no merge commit, and on a later attempt of
 `same_tree`: "Re-run all jobs" runs the suite, as before. A re-run of the failed jobs keeps the answer of the first
-attempt and asks for the other image. If the list cannot be read in the macOS job, that job runs every check. The other
-jobs run the scripts of the merge commit, which are those of the base: no script is a text.
+attempt and asks for the other image: "Jobs that aren't included keep their outputs from the previous attempt, which the
+newly run jobs can use."
+([re-runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs))
+If the list cannot be read in the macOS job, that job runs every check. The other jobs run the scripts of the merge
+commit, which are those of the base: no script is a text.
 
 **What it costs.** In run 51233597618 the eleven checks took 133 s of check time, two at a time, so about 80 s, and the
 job needs about 10 s around them. The macOS jobs that a text no longer starts took 65 minutes there (`fast` 29, `fast2`
@@ -273,6 +279,10 @@ first attempt and a pull request tested that change, and so on back: the rule of
    full suite (`text-before-stopped-new`). If the next push cancels that suite, the text was tested by nobody, and the
    next push runs it.
 
+One more order gets code to `main` behind a short check, but not past the push run. A text lane still holds code that has
+landed, `main` then reverts that code, which starts no run on the pull request, and the merge brings the code back. The
+push run finds code in the change and runs the full suite.
+
 **Its price.** Only the pushed change itself may be a text, not one behind it. So a change that lands while the push run
 of a text still goes cancels it and gets the full suite. Of the 23 texts of the replay, three had another merge
 within ten minutes. A text before it in the line could be judged too, in a work tree of its own; that is left out until
@@ -280,7 +290,7 @@ it happens often.
 
 ### The tests
 
-- `tests/check-full-suite.sh`: 18 cases of a change of texts and 11 mutants of `ci-same-tree.sh`.
+- `tests/check-full-suite.sh`: 19 cases of a change of texts and 12 mutants of `ci-same-tree.sh`.
 - `tests/check-ci-map.sh`: the needs, conditions, runners, names and steps of the jobs, with 15 mutants; the choice of
   `scripts/ci-checks.sh` under each shell of the two runners, with 3. `tests/check-ci-parity.sh` holds the same lines of
   the jobs that run checks.

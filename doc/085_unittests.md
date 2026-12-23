@@ -97,11 +97,15 @@ that is deleted or renamed, a link or an executable, no change at all, and
 `GATE_ALL=1`. `CLAUDE.md`, `doc/040_cvarlist.md` and `doc/050_commands.md` are
 no such texts, since checks compare them with the source.
 
-CI does the same for a pull request into `main` and for the push that lands it:
-one macOS job runs those checks, no job builds anything or runs this suite, and
-the required checks still report. A pull request into another branch gets the
-full suite, and so does a text that lands on `main` behind a change that no
-suite has passed on. The nightly run always runs everything.
+CI does the like for a pull request into `main` and for the push that lands it:
+one macOS job runs those checks but two, no job builds anything or runs this
+suite, and the required checks still report. The two are
+`tests/check-no-local-identity.sh` and `tests/check-identity-env.sh`, which look
+for the names of the host that commits and run in the local gate alone
+(`tests/ci-local-only.txt`). A pull request into another branch gets the full
+suite. So does a text that lands behind a commit whose push run did not pass,
+unless that run was cancelled or still going on its first attempt and a pull
+request tested the change. The nightly run always runs everything.
 
 ### The gate's record
 

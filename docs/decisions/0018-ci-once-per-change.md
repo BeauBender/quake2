@@ -216,7 +216,13 @@ requires none of these contexts.
 
 For a change of texts only (decision 8) all five report, on the pull request and
 on the push: the build and the harness job skipped, `fast` with its result, and
-`fast2` and `ios` as passed, on a Linux runner, with no check run.
+`fast2` and `ios` as passed, on a Linux runner, with no check run. A push whose
+tree already passed is the exception: it is the column "known tree", with no
+macOS job.
+
+The build now reports under its required name whenever it is skipped, also in a
+run that was cancelled early. So the three names of the matrix, which are
+missing after a skip, are what keeps such a run from counting as passed.
 
 So nothing on the server blocks a merge while a context is missing. What holds
 a merge back is the client: `gated` is itself a check in progress, so a merge

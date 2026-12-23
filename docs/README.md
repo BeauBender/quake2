@@ -25,7 +25,8 @@ ships with releases; `docs/` (this directory) is for working on the code.
   macOS test build, CodeQL and Cppcheck. The full macOS suite runs once per
   landed change ([record 0018](decisions/0018-ci-once-per-change.md)): a pull
   request's invariants jobs wait until the merge gate passed its head, or 60
-  minutes have passed (`.github/scripts/wait-gated.sh`), and a push to `main`
+  minutes have passed (`.github/scripts/wait-gated.sh`; a change of texts only
+  does not wait, and takes one short macOS job, `docs/runbook/PERF16.md`), and a push to `main`
   runs no macOS job when pull requests passed the suite on every change since the last commit
   whose push run passed, nor does a pull request whose tree and base an earlier
   run passed (`.github/scripts/ci-same-tree.sh`; both scripts tested by
