@@ -8004,37 +8004,39 @@ M_Init(void)
 	}
 }
 
-/* What the last frame showed of all that decides what a press means: the page, the message box, and the window and
-   the menu scale, by which the rows are placed, and the safe rectangle, which is where the window's picture lies on
-   the glass. */
+/* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
+   menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
+   window's picture lies on the glass, and the keys of the touch pad, with whether they are drawn. */
 static struct
 {
+	unsigned look;	/* its number */
 	unsigned page, boxes;
 	qboolean box;
 	int width, height;
 	float scale;
-	touch_rect_t safe;
+	touch_layout_t pad;
+	int pad_hidden;
 } m_shown;
-static unsigned m_looks;	/* M_PageNumber's answer */
+static unsigned m_looks;	/* the last number given to a look (M_PageNumber) */
 
 static qboolean
 M_IsShown(void)
 {
-	const touch_rect_t safe = IN_TouchSafe(false);
+	const touch_t *t = IN_TouchState(false);
 
+	/* the layout is floats alone, made anew from the same numbers each time (Touch_MakeLayout) */
 	return m_shown.page == m_pagenumber && m_shown.boxes == m_popup.opened &&
 		m_shown.box == Menu_PopupActive(&m_popup) && m_shown.scale == SCR_GetMenuScale() &&
 		m_shown.width == viddef.width && m_shown.height == viddef.height &&
-		m_shown.safe.x == safe.x && m_shown.safe.y == safe.y &&
-		m_shown.safe.w == safe.w && m_shown.safe.h == safe.h;
+		m_shown.pad_hidden == t->hidden && !memcmp(&m_shown.pad, &t->layout, sizeof(m_shown.pad));
 }
 
 void
 M_Draw(void)
 {
 	const qboolean went = m_shown.box && m_popup.string && !Menu_PopupActive(&m_popup);
+	const touch_t *t;
 	menuframework_s *menu;
-	touch_rect_t safe;
 
 	if (cls.key_dest != key_menu)
 	{
@@ -8042,7 +8044,7 @@ M_Draw(void)
 	}
 
 	/* where this frame lies: the last finger may have come before a turn */
-	safe = IN_TouchSafe(true);
+	t = IN_TouchState(true);
 
 	if (went && !m_boxwait)
 	{
@@ -8058,8 +8060,9 @@ M_Draw(void)
 		m_shown.scale = SCR_GetMenuScale();
 		m_shown.width = viddef.width;
 		m_shown.height = viddef.height;
-		m_shown.safe = safe;
-		m_looks++;
+		m_shown.pad = t->layout;
+		m_shown.pad_hidden = t->hidden;
+		m_shown.look = ++m_looks;
 	}
 
 	/* repaint everything next frame */
@@ -8196,21 +8199,18 @@ M_Tap(float x, float y)
  * nothing else tells), a server found, another list of a key preset to
  * confirm, another window or menu scale (the frame after it places the menu
  * again, Menu_FollowWindow), another safe rectangle (a half turn may move
- * that alone), the loading picture over it all (M_Covered). Until a frame has
- * shown the change each answer is a new one, so that no tap acts on what the
- * player has not seen, and no button of the touch pad either
- * (Touch_PressedOn), but for Back under the loading picture (M_UnseenPress).
- * It only goes up, so no number comes back.
+ * that alone), another size or side of the touch pad, the loading picture over
+ * it all (M_Covered). Until a frame has shown the change each answer is a new
+ * one, so that no tap acts on what the player has not seen, and no button of
+ * the touch pad either (Touch_PressedOn), but for the Menu button
+ * (IN_TouchMenuKey) and for Back under the loading picture (M_UnseenPress).
+ * What is as the last frame showed it has that frame's number, also when it
+ * was something else in between; no other number comes twice.
  */
 unsigned
 M_PageNumber(void)
 {
-	if (!M_IsShown())
-	{
-		m_looks++;
-	}
-
-	return m_looks;
+	return M_IsShown() ? m_shown.look : ++m_looks;
 }
 
 void

@@ -1279,18 +1279,19 @@ IN_TouchWindow(void)
 	return win;
 }
 
-/* The safe rectangle of the layout, for the menu (input.h), whose M_PageNumber IN_TouchSync asks: not read again there. */
-touch_rect_t
-IN_TouchSafe(qboolean now)
+/* The touch layer's state, for the menu (input.h), whose M_PageNumber IN_TouchSync asks: not read again there. */
+const touch_t *
+IN_TouchState(qboolean now)
 {
 	int w, h;
 
 	if (now && touch_joy)
 	{
+		IN_TouchShown();
 		IN_TouchSync(IN_TouchWindow(), &w, &h);
 	}
 
-	return touch.layout.safe;
+	return &touch;
 }
 
 /*

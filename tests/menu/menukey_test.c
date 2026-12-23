@@ -2113,26 +2113,28 @@ OnGlass(const glass_t *g)
 
 static float touch_size = 1;	/* "touch size", in_touch_scale */
 static qboolean touch_swapped;	/* "left-handed", in_touch_swap */
+static qboolean touch_hidden;	/* the pad is not drawn, as with a hardware keyboard and in_touch 0 (Touch_Shown) */
 
-/* as IN_TouchSync */
+/* as IN_TouchShown and IN_TouchSync */
 static void
 TouchSync(void)
 {
+	Touch_SetShown(&touch, !touch_hidden);
 	Touch_SetLayout(&touch, GlassSafe(), touch_size, touch_swapped);
 	Touch_SetMode(&touch, cls.key_dest != key_game);
 	Touch_SetPage(&touch, M_PageNumber());
 }
 
 /* as sdl3.c, whose controls are attached once a test has a window */
-touch_rect_t
-IN_TouchSafe(qboolean now)
+const touch_t *
+IN_TouchState(qboolean now)
 {
 	if (now && glass)
 	{
 		TouchSync();
 	}
 
-	return touch.layout.safe;
+	return &touch;
 }
 
 /* A finger goes down on the glass over a pixel of the menus, before the next frame: the picture begins where the
@@ -3165,6 +3167,54 @@ test_tap_scale_changed(void)
 	M_ForceMenuOff();
 }
 
+/* a turn at one menu scale: the save page moves with the window, and a finger that lands before a frame has shown it at
+   its new place, on the row that is about to be there, saves nothing */
+static void
+test_tap_turned_same_scale(void)
+{
+	static const int ways[][2] = { { 0, 2 }, { 2, 0 }, { 1, 3 }, { 3, 1 } };
+	menuframework_s *const m = &s_savegame_menu;
+
+	fake_state = SAVE_GOOD;
+
+	for (size_t w = 0; w < ARRLEN(ways); w++)
+	{
+		const glass_t *const to = &glasses[ways[w][1]];
+		const int before = failed;
+		float x, y;
+
+		OnGlass(to);
+		M_Menu_SaveGame_f();
+		M_Draw();
+		ItemAt(m, 6, &x, &y);
+		M_ForceMenuOff();
+
+		OnGlass(&glasses[ways[w][0]]);
+		M_Menu_SaveGame_f();
+		m->cursor = 1;
+		M_Draw();
+		TouchSync();
+		command[0] = '\0';
+		glass = to;
+		viddef.width = (int)(GlassSafe().w * glass->density);
+		viddef.height = (int)(GlassSafe().h * glass->density);
+		FingerDownNow(1, x, y);
+		M_Draw();
+		CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == m && m->cursor == 1);
+
+		/* and one that lands after that frame does */
+		CHECK(TapItem(m, 6) && !strcmp(command, "save save5\n") && !M_GetActiveMenu());
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("  a tap, %s, turned to %s\n", glasses[ways[w][0]].name, to->name);
+		}
+	}
+
+	fake_state = SAVE_EMPTY;
+}
+
 /* FIX458: a menu scale that is no number, or infinite, as a config or a server can set it, is 1: the menu stands as
    it does then, and a tap selects the item under it */
 static void
@@ -3467,6 +3517,9 @@ SCR_UpdateScreen(void)
 	{
 		M_Draw();
 	}
+
+	/* the last step of each frame is the touch overlay, which brings the touch layer up to date (IN_TouchOverlay) */
+	TouchSync();
 }
 
 /* a press of a button of the touch pad, as IN_Update has it */
@@ -3837,6 +3890,103 @@ test_pad_from_the_game(void)
 		CHECK(M_GetActiveMenu() == &s_options_menu);
 		M_ForceMenuOff();
 	}
+}
+
+/*
+ * "touch size" and "left-handed", which a server's line can write as well,
+ * and whether the pad is there at all: another pad than the last frame drew.
+ * A finger on a key as it was drawn, or as it is now, does nothing, whether
+ * the next frame draws the pad as before or as it is now. Once a frame has
+ * drawn the pad the same press is taken.
+ */
+static void
+test_pad_not_as_drawn(void)
+{
+	typedef struct { float size; qboolean swapped, hidden; } pad_t;
+	static const pad_t pads[][2] = {
+		{ { 1, false, false }, { 1, true, false } },
+		{ { 1, true, false }, { 1, false, false } },
+		{ { 1, false, false }, { 2, false, false } },
+		{ { 2, false, false }, { 1, false, false } },
+		{ { 0.5f, true, false }, { 2, true, false } },
+		{ { 2, true, false }, { 0.5f, true, false } },
+		{ { 1, false, true }, { 1, false, false } }
+	};
+	int keys = 0, rows = 0;
+
+	fake_state = SAVE_GOOD;
+
+	for (int n = 0; n < NGLASSES * (int)ARRLEN(pads) * 2 * 2 * 2 * 6; n++)
+	{
+		const int p = n / (2 * 2 * 2 * 6), zone = TZM_UP + n % 6, before = failed;
+		const pad_t *const drawn = &pads[p % ARRLEN(pads)][0], *const now = &pads[p % ARRLEN(pads)][1];
+		const qboolean load = n / 6 % 2, as_drawn = n / 12 % 2, back = n / 24 % 2;
+		menuframework_s *const m = load ? &s_loadgame_menu : &s_savegame_menu;
+		touch_layout_t l;
+		float x, y;
+
+		OnGlass(&glasses[p / ARRLEN(pads)]);
+		touch_size = drawn->size;
+		touch_swapped = drawn->swapped;
+		touch_hidden = drawn->hidden;
+		(load ? M_Menu_LoadGame_f : M_Menu_SaveGame_f)();
+		PadRests();
+		m->cursor = 4;
+		command[0] = '\0';
+
+		/* the turn behind that frame: the pad is another one, and the finger lands */
+		Touch_MakeLayout(&l, GlassSafe(), as_drawn ? drawn->size : now->size, as_drawn ? drawn->swapped : now->swapped);
+		x = l.zone[zone].x + l.zone[zone].w / 2;
+		y = l.zone[zone].y + l.zone[zone].h / 2;
+		touch_size = now->size;
+		touch_swapped = now->swapped;
+		touch_hidden = now->hidden;
+		TouchSync();
+		Touch_Down(&touch, 2, x, y);
+		Touch_Output(&touch, pad_set.axes, &pad_set.buttons);
+		keys += pad_set.buttons != 0;
+		rows += !pad_set.buttons && Menu_HitTest(m, (x - glass->left) * glass->density, (y - glass->top) * glass->density,
+			SCR_GetMenuScale()) >= 0;
+
+		if (back)
+		{
+			/* the rest of that line runs before the frame */
+			touch_size = drawn->size;
+			touch_swapped = drawn->swapped;
+			touch_hidden = drawn->hidden;
+		}
+
+		SCR_UpdateScreen();
+		cls.realtime += 16;
+		PadEvents();
+		CHECK(!FingerUp(2) && M_GetActiveMenu() == m && m->cursor == 4 && !command[0]);
+		PadRests();
+
+		/* drawn now, it is the player's */
+		if (!touch_hidden)
+		{
+			CHECK(M_GetActiveMenu() == m);
+			TapOK();
+			CHECK(!strcmp(command, load ? "load save3\n" : "save save3\n") && !M_GetActiveMenu());
+		}
+
+		M_ForceMenuOff();
+		PadRests();
+
+		if (failed != before)
+		{
+			printf("  %s, %s: size %.1f%s%s drawn, then %.1f%s%s: a finger on zone %d %s, %s\n", glass->name,
+				load ? "load" : "save", drawn->size, drawn->swapped ? " left-handed" : "", drawn->hidden ? " hidden" : "",
+				now->size, now->swapped ? " left-handed" : "", now->hidden ? " hidden" : "", zone,
+				as_drawn ? "as drawn" : "as it is now", back ? "and back for the frame" : "which the frame draws");
+		}
+	}
+
+	/* many of them were on a key, and some, where a key had been drawn, on a row */
+	CHECK(keys > 0 && rows > 0);
+	touch_size = 1;
+	touch_swapped = touch_hidden = false;
+	fake_state = SAVE_EMPTY;
 }
 
 /* a page whose one item is as large as the screen, drawn once */
@@ -4579,6 +4729,7 @@ test_taps(void)
 	test_tap_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
+	test_tap_turned_same_scale();
 	test_tap_turned();
 	test_tap_scale_not_finite();
 	test_tap_two_fingers();
@@ -4587,6 +4738,7 @@ test_taps(void)
 	test_pad_before_the_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
 	test_pad_before_the_question();
 	test_pad_from_the_game();
+	test_pad_not_as_drawn();
 	test_tap_between_the_keys();
 	test_box_went_by_itself();
 	test_back_under_the_loading_picture();
