@@ -564,17 +564,13 @@ workers_left() {
 	_ok=
 	for _wk in worker_shells worker_listed; do
 		for _sg in TERM KILL; do
-			_wz=0
-			while _wv=$("$_wk" | tr '\n' ' ') && [ -n "$_wv" ]; do
-				if [ "$_wz" -eq 0 ]; then
-					echo "$me: at its end: a worker did not clean up; $_sg to what it left: pid $_wv"
-					# shellcheck disable=SC2086 # a list of pids
-					kill -s "$_sg" $_wv 2> /dev/null || :
-				fi
-				[ "$_wz" -lt $((CASE_WAIT * 5)) ] || break
-				sleep 0.2
-				_wz=$((_wz + 1))
-			done
+			_wv=$("$_wk" | tr '\n' ' ')
+			[ -n "$_wv" ] || break
+			echo "$me: at its end: a worker did not clean up; $_sg to what it left: pid $_wv"
+			# shellcheck disable=SC2086 # a list of pids
+			kill -s "$_sg" $_wv 2> /dev/null || :
+			_wz=$CASE_WAIT
+			for _wp in $_wv; do wait_gone "$_wz" "$_wp" || _wz=0; done
 		done
 	done
 }
@@ -4942,13 +4938,14 @@ w_left() {
 	case ${MAKEFLAGS:-} in *jobserver*) : > "${WDIR:?}/slots" ;; esac
 	if (: >&4) 2> /dev/null; then : > "${WDIR:?}/fd4"; fi
 }
-# w_killed: its worker is killed; the case and the process it started go on
+# w_killed: its worker is killed; the case and the process it started go on,
+# each waiting for a writer that never comes
 w_killed() {
-	printf '%s\n' 'n=0' 'while [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done' > "${tmp:?}/loop.sh"
-	start sh "${tmp:?}/loop.sh"
+	mkfifo "${tmp:?}/never"
+	start sh -c 'read -r x < "$1"; :' x "${tmp:?}/never"
 	echo "$BG $(exec sh -c 'echo "$PPID"')" > "${WDIR:?}/went-on"
 	kill -s KILL "$$"
-	. "${tmp:?}/loop.sh"
+	read -r x < "${tmp:?}/never"
 }
 # a test of two parts, the second of which fails by its status alone
 w_two() { parts w_two good bad; }
