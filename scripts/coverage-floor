@@ -1,8 +1,10 @@
-# Line-coverage floor (percent of lines) for scripts/coverage.sh, one line
-# per coverage tool, because llvm-cov and gcov count lines differently.
-# The script fails below the floor and prints the value to record when the
-# total has risen by a whole percent; raise the floor in the same change.
-# Values are whole percent, rounded down from the measured value.
+# Line-coverage floor (percent of lines) for scripts/coverage.sh, per
+# coverage tool, because llvm-cov and gcov count lines differently.
+# Values are whole percent, rounded down from the measured value. The script
+# compares the covered lines with them, not the rounded percent it prints:
+# it fails below a floor, prints the line to write here from one point above
+# one, and fails two points or more above an llvm-cov floor: the change that
+# adds the tests raises the floor.
 #
 # Format (TASK304), one entry a line, "<tool>" being llvm-cov or gcov:
 #   <tool> N               the floor of the TOTAL; exactly one per tool
@@ -12,29 +14,25 @@
 #                          so client lines cannot hide a loss there. A tool
 #                          with no line for a directory does not check it;
 #                          a line naming a directory the run did not
-#                          measure fails (typo guard). Raise a line when
-#                          the run prints RATCHET for it.
-# A directory floor holds for its tool only; gcov directory floors are
-# omitted because gcov is not measured on this host (see below).
-# Per-directory llvm-cov (TASK304, Apple clang, macOS arm64): src/common
-# 61.59% of 8778 lines, src/server 19.00% of 4243 lines, total 55.52%.
+#                          measure fails (typo guard).
 #
-# llvm-cov: measured 33.21% with Apple clang 21 on macOS arm64 (TASK29),
-# from an empty build/coverage (the script cleans it on every run).
-# Re-measured after the client parser tests (TASK66): 33.73% of 18771 lines;
-# that total now includes six client files (cl_download, cl_entities,
-# cl_network, cl_parse, cl_screen, sound/sound.c), so a loss under
-# src/common or src/server can be offset by client lines.
+# llvm-cov: measured on 2026-12-23 (FIX305) with Apple clang 21 on macOS
+# arm64: total 61.38% of 63296 lines, src/client 58.36% of 46301, src/common
+# 77.68% of 9902, src/server 70.92% of 4412. The total is every .c file of
+# src/ that the unit-test binary links: those three directories, and 1408
+# lines of src/backends and 1273 of src/game, which have no floor of their
+# own. A file it does not link is not counted, and one it links anew counts
+# with all its lines, so the total can fall with no test lost.
 # gcov: NOT measured. TASK29 was written on a host without gcc, and the
 # Linux CI job was removed (record 0008), so this floor is now measured
-# only when scripts/coverage.sh is run by hand on a host with gcc. 25 is a conservative lower
-# bound chosen below the llvm-cov measurement (gcov counts lines a little
-# differently, but not by eight points). A run on a host with gcc measures
-# it: a gcov run of scripts/coverage.sh prints
-# "TOTAL NN.NN% of N lines" and, when that is a whole percent or more
-# above this floor, "set the 'gcov' line in scripts/coverage-floor to N".
-# Raise the line below to that N then.
-llvm-cov 33
-llvm-cov src/common 61
-llvm-cov src/server 19
+# only when scripts/coverage.sh is run by hand on a host with gcc. 25 is a
+# conservative lower bound chosen below the llvm-cov measurement of then,
+# 33.21% (gcov counts lines a little differently, but not by eight points),
+# so any gain over it is only printed. A run on a host with gcc prints the
+# line to write here; with a measured floor, let the two-point rule of
+# scripts/coverage-check.sh hold for gcov too, and add directory floors.
+llvm-cov 61
+llvm-cov src/client 58
+llvm-cov src/common 77
+llvm-cov src/server 70
 gcov 25

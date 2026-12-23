@@ -2,15 +2,15 @@
 # The floor check of scripts/coverage.sh, split out so tests/check-coverage-floor.sh
 # can run it on sample files. Usage: coverage-check.sh <floorfile> <tool> <report>
 # <report> is the report scripts/coverage.sh prints (the "by top-level
-# directory" rows end in "/**"; the last line is "TOTAL <pct>% of <n> lines").
+# directory" rows end in "/**"; the last row is "TOTAL").
 # With --floor-only (usage: coverage-check.sh --floor-only <floorfile> <tool>)
 # only the floor file is validated and no report is read, so scripts/coverage.sh
 # can reject a malformed floor file before its full instrumented build.
-# Exit 1 on a floor below which the measurement fell or on a malformed floor
-# file; the floor file format is documented in scripts/coverage-floor.
+# Exit 1 on a floor below which the measurement fell, on an llvm-cov floor two
+# points or more below the measurement, on a report row that coverage.sh does
+# not print and on a malformed floor file; the floor file format is documented
+# in scripts/coverage-floor.
 set -eu
-# The directory loop splits a word list; a floor line must never glob.
-set -f
 floor_only=0
 if [ "${1:-}" = --floor-only ]; then
 	floor_only=1
@@ -49,40 +49,54 @@ dupe=$(awk -v t="$tool" '$1 == t && NF == 3 { if (seen[$2]++) { print $2; exit }
 
 [ "$floor_only" -eq 0 ] || exit 0
 
-total=$(awk '/^TOTAL/ { sub(/%/, "", $2); print $2 }' "$report")
-[ -n "$total" ] || fail "no TOTAL line in $report"
-
-# Per-directory floors (a directory with no line is not checked). The
-# directory must be a top-level row of the report: a typo fails closed.
-rc=0
-dirs=$(awk -v t="$tool" '$1 == t && NF == 3 { print $2 ":" $3 }' "$floorfile")
-for entry in $dirs; do
-	d=${entry%:*}
-	f=${entry##*:}
-	m=$(awk -v d="$d/**" '$1 == d { sub(/%$/, "", $4); print $4 }' "$report")
-	if [ -z "$m" ]; then
-		echo "coverage: FAIL: $floorfile names the directory '$d' ($tool), which this run did not measure" >&2
-		rc=1
-	elif awk -v t="$m" -v f="$f" 'BEGIN { exit !(t + 0 < f + 0) }'; then
-		echo "coverage: FAIL: $d $m% is below the floor of $f% ($tool) in $floorfile" >&2
-		rc=1
-	elif awk -v t="$m" -v f="$f" 'BEGIN { exit !(int(t + 0) > f + 0) }'; then
-		echo "coverage: RATCHET: $d measured $m% ($tool) is at least one whole percent above the floor of $f%"
-		echo "coverage:   set the '$tool $d' line in $floorfile to $(awk -v t="$m" 'BEGIN { print int(t + 0) }')"
-	fi
-done
-
-if awk -v t="$total" -v f="$floor" 'BEGIN { exit !(t + 0 < f + 0) }'; then
-	echo "coverage: FAIL: total $total% is below the floor of $floor% ($tool) in $floorfile" >&2
-	exit 1
-fi
-[ "$rc" -eq 0 ] || exit 1
-
-# The same on every platform and for both tools: CI logs show this line,
-# and on Linux it is the only way to learn the gcov value.
-if awk -v t="$total" -v f="$floor" 'BEGIN { exit !(int(t + 0) > f + 0) }'; then
-	echo "coverage: RATCHET: measured total $total% ($tool) is at least one whole percent above the floor of $floor%"
-	echo "coverage:   set the '$tool' line in $floorfile to $(awk -v t="$total" 'BEGIN { print int(t + 0) }')"
-fi
-
-echo "coverage: ok ($total% >= floor $floor%, $tool)"
+# Read the floor file, valid by now, and then the report. The floors compare
+# the lines, not the printed percent, which is rounded: 806 of 4243 lines
+# print as 19.00% and are below 19%.
+awk -v tool="$tool" -v floorfile="$floorfile" '
+	function fail(text) {
+		print "coverage: FAIL: " text > "/dev/stderr"
+		failed = 1
+	}
+	NR == FNR {
+		if ($1 == tool) {
+			row[++n] = NF == 2 ? "TOTAL" : $2 "/**"
+			floor[n] = $NF
+		}
+		next
+	}
+	FNR == 1 && /^  directory +lines +covered +percent$/ { next }
+	/^  by top-level directory:$/ { next }
+	# Any other line is a row: a name that no row had before, its lines,
+	# the covered ones, and the percent that these two give.
+	NF != 4 || $1 in lines || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ ||
+	$2 + 0 == 0 || $3 + 0 > $2 + 0 || $4 != sprintf("%.2f%%", 100 * $3 / $2) {
+		fail("malformed report row \047" $0 "\047 (want a new directory, its lines, the covered ones and their percent, as scripts/coverage.sh prints them)")
+		exit
+	}
+	{ lines[$1] = $2; covered[$1] = $3; percent[$1] = $4 }
+	END {
+		if (failed) exit 1
+		for (i = 1; i <= n; i++) {
+			r = row[i]; f = floor[i]
+			name = r; sub(/\/\*\*$/, "", name)
+			if (!(r in lines)) {
+				fail(floorfile " has a floor for \047" name "\047 (" tool "), which this run did not measure")
+				continue
+			}
+			l = lines[r]; c = covered[r]
+			is = name " covers " c " of " l " lines (" percent[r] ")"
+			if (100 * c < f * l)
+				fail(is ", below its floor of " f "% (" tool ") in " floorfile)
+			if (100 * c < (f + 1) * l) continue
+			line = tool (name == "TOTAL" ? " " : " " name " ")
+			todo = "\ncoverage:   in " floorfile " replace \047" line f "\047 with \047" line int(100 * c / l) "\047"
+			# The gcov floor is a guess (the floor file says why), so a
+			# gain over it says nothing about the change that is measured.
+			if (tool == "llvm-cov" && 100 * c >= (f + 2) * l)
+				fail("RATCHET: " is ", two points or more above its floor of " f "%: raise the floor in this change" todo)
+			else
+				print "coverage: RATCHET: " is ", a point or more above its floor of " f "%" todo
+		}
+		if (failed) exit 1
+		print "coverage: ok (total " percent["TOTAL"] ", " tool ")"
+	}' "$floorfile" "$report"

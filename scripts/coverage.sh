@@ -17,8 +17,10 @@
 # "gcov N"), because the two count lines differently, and optional
 # per-directory lines ("llvm-cov src/common N"). scripts/coverage-check.sh
 # exits 1 when the total or a listed directory is below its floor for the
-# tool in use (or a listed directory was not measured), and prints the new
-# value to record when one has risen by a whole percent or more.
+# tool in use, when a listed directory was not measured, when a row of the
+# report is not one printed here, and, for llvm-cov, when the total or a
+# listed directory is two points or more above its floor. From one point
+# up it prints the floor line to write.
 #
 # Usage: scripts/coverage.sh            (from anywhere)
 #        CC=gcc scripts/coverage.sh     (pick the compiler, as for make)
@@ -161,8 +163,9 @@ fi
 
 [ -s "$summary" ] || fail "no coverage data was produced"
 
-echo
-echo "Line coverage of the code linked into the unit-test binary ($tool):"
+# The report on a summary file. tests/check-coverage-floor.sh takes this
+# function out of the script and runs it on summaries of its own.
+report() {
 awk '
 	function dir(p) { sub(/\/[^\/]*$/, "", p); return p }
 	function top(p,  a) { split(p, a, "/"); return a[1] "/" a[2] }
@@ -190,7 +193,12 @@ awk '
 				if (tk[j] < tk[i]) { s = tk[i]; tk[i] = tk[j]; tk[j] = s }
 		for (i = 0; i < n; i++)
 			printf "  %-28s %8d %8d %7.2f%%\n", tk[i] "/**", tl[tk[i]], tl[tk[i]] - tm[tk[i]], pct(tl[tk[i]], tm[tk[i]])
-		printf "TOTAL %.2f%% of %d lines\n", pct(all, allm), all
-	}' "$summary" | tee "$outdir/profiles/report.txt"
+		printf "  %-28s %8d %8d %7.2f%%\n", "TOTAL", all, all - allm, pct(all, allm)
+	}' "$1"
+}
+
+echo
+echo "Line coverage of the code linked into the unit-test binary ($tool):"
+report "$summary" | tee "$outdir/profiles/report.txt"
 
 sh scripts/coverage-check.sh "$floorfile" "$tool" "$outdir/profiles/report.txt"
