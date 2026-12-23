@@ -1641,11 +1641,49 @@ TEST(game_after_an_error_in_a_use)
 /* The way into the map of t472_coop, "" from the console. */
 static const char *t472_way = "";
 
+/* The player of t472_coop who joins when the others have played, or 0. */
+static int t494_late;
+
+static void
+t494_join(int player, char *starts, size_t size)
+{
+	char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
+	edict_t *ent = &ge->edicts[player];
+
+	T_CHECK(ge->ClientConnect(ent, userinfo));
+	ge->ClientBegin(ent);
+	Q_strlcat(starts, va("%s%.0f", *starts ? ", " : "", ent->s.origin[0]), size);
+}
+
+/* Those who have joined play ten frames. */
+static void
+t494_play(int players)
+{
+	usercmd_t cmd = {0};
+	int i;
+
+	cmd.msec = 100;
+
+	for (i = 0; i < 10 * players; i++)
+	{
+		edict_t *ent = &ge->edicts[1 + i % players];
+
+		if (ent->inuse)
+		{
+			ge->ClientThink(ent, &cmd);
+		}
+
+		if ((i % players) == 0)
+		{
+			ge->RunFrame();
+		}
+	}
+}
+
 static void
 t472_coop_child(void *arg)
 {
 	const int *players = arg;
-	usercmd_t cmd = {0};
 	char starts[64] = "";
 	int i;
 
@@ -1659,30 +1697,24 @@ t472_coop_child(void *arg)
 
 	for (i = 1; i <= *players; i++)
 	{
-		char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
-
-		T_CHECK(ge->ClientConnect(&ge->edicts[i], userinfo));
-		ge->ClientBegin(&ge->edicts[i]);
-		Q_strlcat(starts, va("%s%.0f", (i == 1) ? "" : ", ", ge->edicts[i].s.origin[0]), sizeof(starts));
-	}
-
-	printf("t472 starts %s.\n", starts);
-	cmd.msec = 100;
-
-	for (i = 0; i < 10 * *players; i++)
-	{
-		ge->ClientThink(&ge->edicts[1 + i % *players], &cmd);
-
-		if ((i % *players) == 0)
+		if (i != t494_late)
 		{
-			ge->RunFrame();
+			t494_join(i, starts, sizeof(starts));
 		}
 	}
 
+	if (t494_late)
+	{
+		t494_play(*players);
+		t494_join(t494_late, starts, sizeof(starts));
+	}
+
+	printf("t472 starts %s.\n", starts);
+	t494_play(*players);
 	printf("t450 end\n");
 }
 
-/* Where the players of a coop game start, by x. */
+/* Where the players of a coop game start, by x, in the order in which they join. */
 static void
 t472_coop(const char *name, int players, const char *ents, const char *want)
 {
@@ -1735,6 +1767,20 @@ TEST(game_coop_starts)
 	t472_coop("one of their own", 2, T494_NEAR, "0, 500");
 	t472_coop("one of their own", 3, T494_NEAR, "0, 500, 400");
 	t472_coop("one of their own", 4, T494_NEAR, "0, 500, 400, 300");
+
+	/* the names of some fit: those are given out first, and not again */
+	t472_coop("the first name fits", 4, T472_START("", "500") T472_START("a", "400")
+		T472_START("a", "300"), "0, 500, 400, 300");
+	t472_coop("the second name fits", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("a", "300"), "0, 400, 500, 300");
+	t472_coop("the third name fits", 4, T472_START("a", "500") T472_START("a", "400")
+		T472_START("", "300"), "0, 300, 500, 400");
+	t472_coop("two names fit", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("", "300"), "0, 400, 300, 500");
+	t494_late = 3;
+	t472_coop("the third player joins last", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("a", "300"), "0, 400, 300, 500");
+	t494_late = 0;
 
 	t472_way = "$b";
 	t472_coop("the names fit the way in", 4, T494_PLAYER_B T494_NEAR T472_START("b", "700")
