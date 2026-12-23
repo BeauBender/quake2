@@ -84,6 +84,34 @@ neither variable set in the environment reaches it: the gate always
 runs every test and only ever compares against the pins, it never
 rewrites them. `scripts/coverage.sh` does the same.
 
+### The short check of a change of text
+
+One kind of change gets a short check in place of the full gate (PERF16,
+[runbook](../docs/runbook/PERF16.md)): when every path that differs from the
+merge base with `origin/main`, committed or not, is a text that no build, unit
+test or harness test reads, `scripts/test.sh` runs only the checks that read a
+text. It leaves out every other check, the build of `q2ded` and the game
+module, and this suite, and it says so in one line that names the checks it
+runs. `scripts/text-select.sh` holds both lists: which files are such texts
+(`README.md` and most of the Markdown under `doc/` and `docs/`) and which
+checks read them. The gate runs the copy of that file at the merge base, so a
+change cannot call itself a text.
+
+Everything else gets the full gate: any other path beside the texts, a file
+that is deleted or renamed, a link or an executable, no change at all, and
+`GATE_ALL=1`. `CLAUDE.md`, `doc/040_cvarlist.md` and `doc/050_commands.md` are
+no such texts, since checks compare them with the source.
+
+CI does the like for a pull request into `main` and for the push that lands it:
+one macOS job runs those checks but two, no job builds anything or runs this
+suite, and the required checks still report. The two are
+`tests/check-no-local-identity.sh` and `tests/check-identity-env.sh`, which look
+for the names of the host that commits and run in the local gate alone
+(`tests/ci-local-only.txt`). A pull request into another branch gets the full
+suite. So does a text that lands behind a commit whose push run did not pass,
+unless that run was cancelled or still going on its first attempt and a pull
+request tested the change. The nightly run always runs everything.
+
 ### The gate's record
 
 Every run of `scripts/test.sh` appends one JSON line to
@@ -108,7 +136,8 @@ The fields, in this order:
 - `ts`: when the line was written, UTC, `YYYY-MM-DDTHH:MM:SSZ`.
 - `head`, `tree`: the commit and its tree that the gate ran on (`null`
   outside a commit). Uncommitted changes are not in them.
-- `outcome`: `pass`, `fail`, or `signal`. `signal` means that a signal
+- `outcome`: `pass`, `fail`, `signal`, or `short`, a pass of the short check
+  above (a red one is a `fail`). `signal` means that a signal
   ended the run: TERM, INT or HUP through the gate's stop path (while the
   checks run), one at a moment with no trap of its own (the selection, the
   makes), or one that killed the scheduler or a make.
@@ -126,14 +155,16 @@ The fields, in this order:
   gave no answer to that question). Empty on a pass. On a signal, the checks
   that had failed before it, if any.
 - `selection`: the selection lines the gate printed (`every check runs:
-  ...`, `harness checks left out ...`, `mutants not run ...`), and last, on
+  ...`, `harness checks left out ...`, `mutants not run ...`, or `the short
+  check: ...` alone), and last, on
   every outcome, what became of `tests/metal/rmb_light_probe.m`: `test.sh:
   HDR GPU probe: ` and one of `ran: <n> checks, 0 failed`, `ran without its
   render stage: <n> checks, 0 failed`, `ran and failed (status <n>)`,
   `skipped: no Metal device with ray tracing`, `skipped: no
   ref_metal.metallib (<why>)`, `skipped: tests/metal/rmb_light_probe.m does
-  not compile` or `skipped: tests/check-ref-metal.sh recorded nothing`
-  (docs/runbook/FIX438.md says when). The gate prints that line at its end,
+  not compile`, `skipped: tests/check-ref-metal.sh recorded nothing` or, for
+  the short check, `not part of the short check`
+  (docs/runbook/FIX438.md says when the others). The gate prints that line at its end,
   too; the record holds it even when standard output is closed.
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
   them, or `null` when unset.

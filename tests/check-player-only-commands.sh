@@ -20,13 +20,12 @@
 #     literal on the call's own line, so the check cannot read it;
 #  3. a function calls Cbuf_ExecutingServerText() and is not a reader line
 #     of the baseline, or calls it more times than its line counts: a
-#     refusal written inline, outside the registry. The reader lines are
-#     the registry itself, the one refusal of a secret's value in a line
-#     (Cmd_SecretRefused, FIX454), the refusal of a file that does not end in
-#     .cfg (Cmd_ExecRefused, FIX456) and the provenance marks that refuse nothing
-#     (an alias, a bind, a cvar's value a server wrote). A function is named
-#     by the first name( on a line that starts at column 0, a definition
-#     on one line included, and ends at a } in column 0;
+#     refusal written inline, outside the registry. A reader line also
+#     carries a kind (mark, defer or refuse) and a reason, and fails
+#     without either, or as a second line for one function (FIX415); the
+#     check does not read the function to see that the kind is true. A
+#     function is named by the first name( on a line that starts at column 0,
+#     a definition on one line included, and ends at a } in column 0;
 #  4. the name Cbuf_ExecutingServerText appears, with or without a (, in
 #     any form other than a call with its ( and ) on one line or its own
 #     declaration and definition (column 0, "(void)"): a call split over
@@ -561,9 +560,24 @@ scanread() {
 # prints why; FACTS are the writer facts of ROOT, SCANDIR its scan
 check() {
 	scanread "$4" > "${tmpd:?}/found"
+	# a reader line's kind and reason are words for people: src/ says the rest
 	grep -v '^#' "$2" | grep -v '^[[:space:]]*$' | grep -v -E '^(open|write) ' |
-		awk '$1 == "local" { print $1, $2; next } { print }' | sort -u > "${tmpd:?}/want"
+		awk '$1 == "local" { print $1, $2; next }
+			$1 == "reader" { print $1, $2, $3, $4; next }
+			{ print }' | sort -u > "${tmpd:?}/want"
 	rc=0
+
+	# a reader line says what the reader does with server text, and it is the
+	# only one of that function (FIX415)
+	awk '$1 == "reader" && ($5 !~ /^(mark|defer|refuse)$/ || NF < 6) {
+		print "  reader line without a kind (mark, defer or refuse) and a reason: " $0
+		bad = 1
+	}
+	$1 == "reader" && seen[$2, $3]++ {
+		print "  two reader lines for one function: " $2 " " $3
+		bad = 1
+	}
+	END { exit bad }' "$2" || rc=1
 
 	# 5: every command has one line, and a writer that is open says so; 8: every
 	# write of a cvar with a value from elsewhere has one that says whose it is
@@ -920,6 +934,28 @@ mutant open-path-comma 'does not start with that: t_opc ' src/client/cl_main.c '
 /Cmd_AddPlayerCommand\("import_md5"/ { print "\tCmd_AddCommand(\"t_opc\", T_Opc_f);" }
 END { print "static void"; print "T_Opc_f(void)"; print "{"; print "\topen(\"a, O_RDONLY)\", O_WRONLY | O_CREAT, 0644);"; print "}" }'
 
+# a reader line says what the reader does: a kind and a reason (FIX415)
+# unsaid NAME AWKPROG: the baseline changed by AWKPROG is refused for it
+unsaid() {
+	mutants=$((mutants + 1))
+	awk "$2" "$baseline" > "${tmpd:?}/unsaid"
+
+	if cmp -s "$baseline" "${tmpd:?}/unsaid"; then
+		echo "check-player-only-commands: selftest: mutant $1 changed nothing"
+		failed=1
+	fi
+
+	if check . "${tmpd:?}/unsaid" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base" > "${tmpd:?}/out" 2>&1 ||
+		! grep -q 'reader line without a kind' "${tmpd:?}/out"; then
+		echo "check-player-only-commands: selftest: mutant $1 was not refused"
+		failed=1
+	fi
+}
+
+unsaid reader-no-kind '$3 == "Key_SetBinding" { $5 = "" } { print }'
+unsaid reader-no-reason '$3 == "Key_SetBinding" { print $1, $2, $3, $4, $5; next } { print }'
+unsaid reader-unknown-kind '$3 == "Key_SetBinding" { $5 = "notes" } { print }'
+
 # optimize open again (FIX436)
 mutant optimize-plain 'a command in no list: optimize (src/client/menu/optimize.c)' src/client/menu/optimize.c '
 { sub(/Cmd_AddPlayerCommand\("optimize", Optimize_f, OPTIMIZE_SERVER_REFUSAL\)/, "Cmd_AddCommand(\"optimize\", Optimize_f)"); print }'
@@ -1011,6 +1047,8 @@ baseline no-line 'a command in no list: echo (src/common/cmdparser.c)' '
 !($1 == "open" && $2 == "echo") { print }'
 baseline two-lines 'two lines for one command: optimize' '
 { print } END { print "open optimize prints" }'
+baseline two-readers 'two reader lines for one function: src/client/keybind.c Key_SetBinding' '
+{ print } $1 == "reader" && $3 == "Key_SetBinding" { $5 = "refuse"; print }'
 
 if [ "$failed" -ne 0 ]; then
 	echo "check-player-only-commands: FAIL: selftest"

@@ -81,6 +81,7 @@ check-sdl-dynapi.sh
 check-static-modules.sh
 check-stop-invariants.sh
 check-supervise.sh
+check-text-only.sh
 check-title-fit.sh
 check-tool-builds.sh
 check-tvos.sh
