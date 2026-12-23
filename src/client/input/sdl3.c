@@ -1289,8 +1289,8 @@ IN_TouchSafe(qboolean now)
 
 /*
  * What the overlay draws now (TASK151): the list, each rectangle already
- * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
- * with the safe rectangle's origin where ref_metal presents viddef), so
+ * in viddef pixels, over the zone a finger hits (FIX210, FIX293: Touch_ToViddef,
+ * 1:1 on the safe rectangle's bottom-left corner, as ref_metal presents), so
  * the pixels a point is are given back as 1. None unless the touch
  * controls are attached and shown (IN_TouchShown).
  */
