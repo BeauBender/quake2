@@ -151,9 +151,10 @@ What they say, at 5120x2880 on this one M6:
   spatial scaler. The GPU ran below its top clock in the stock cases
   (1150 to 1303 MHz, of 1735), which can only make the stock look slower than
   it could be. Compare the frame rates here, not the GPU times: a frame's GPU
-  time runs from the start to the end of its command buffers
-  (`rmb_device.m`), and in the spatial case it is longer (6.4 ms) than the
-  frame itself (3.4 ms), so it overlaps with the frames beside it.
+  time is the sum over its command buffers, and buffers that run at the same
+  time count twice, so in the spatial case it is longer (6.4 ms) than the
+  frame itself (3.4 ms). In Performance the frame is longer than its GPU time
+  (6.2 ms); these runs do not say what the rest is.
 - **Anisotropy 16 costs nothing that shows.** Without a scaler the runs with
   and without it overlap. With the temporal scaler the median rate is 117
   frames a second with it and 124 without, but its three runs spread over 9
