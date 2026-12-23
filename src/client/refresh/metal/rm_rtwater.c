@@ -32,6 +32,7 @@
 
 #include "header/rm_rtwater.h"
 #include "header/rm_rtshadow.h"
+#include "common/rm_show_reader.h"
 
 int
 rm_rtw_on(float on, int device_rt, unsigned long water_tris)
@@ -70,12 +71,7 @@ rm_rtw_reflect(float v)
 int
 rm_rtw_show(float v)
 {
-	if (!isfinite(v) || !(v > 0))
-	{
-		return 0;
-	}
-
-	return (v >= RM_RTW_SHOW_MAX) ? RM_RTW_SHOW_MAX : (int)v;
+	return rm_show_read(v, RM_RTW_SHOW_MAX);
 }
 
 int

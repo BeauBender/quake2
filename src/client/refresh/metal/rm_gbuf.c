@@ -30,6 +30,7 @@
 
 #include "header/rm_gbuf.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the forward marks (MTL_IQ_FWD_*) */
+#include "common/rm_show_reader.h"
 
 /* the 162 light normals, as rm_pure.c's table of gl1's r_avertexnormals */
 static const float rm_gb_anorms[RM_NUMVERTEXNORMALS][3] = {
@@ -229,12 +230,7 @@ rm_gb_point_scale(rm_points_t *s, float k)
 int
 rm_gb_show(float v)
 {
-	if (!isfinite(v) || !(v > 0.0f))
-	{
-		return 0;
-	}
-
-	return (v < (float)RM_GB_SHOW_MAX) ? (int)v : RM_GB_SHOW_MAX;
+	return rm_show_read(v, RM_GB_SHOW_MAX);
 }
 
 unsigned
