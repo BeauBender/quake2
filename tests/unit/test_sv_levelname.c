@@ -3905,11 +3905,13 @@ t507_child(void *unused)
 TEST(sv_level_starts_that_change_the_directory_end)
 {
 	char out[1 << 16];
+	const char *said;
 	int loads = 0;
 
 	t273_run(t507_child, NULL, out, sizeof(out));
 	T273_HAS("too much text started by other text in one frame");
 	T273_HAS(", typed 1\n");
-	sscanf(strstr(out, "t507 loads "), "t507 loads %d", &loads);
+	said = strstr(out, "t507 loads ");
+	T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
 	T_CHECK(loads > 1 && loads < 40);
 }

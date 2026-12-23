@@ -60,12 +60,18 @@ not held to this: a file or an alias of yours that its text names is sent to it.
   `;`, which are put in quotes together: `alias zoomin "fov 40; sensitivity 1"`.
   Without arguments, lists the aliases. <a id="started-text"></a>An alias may
   run itself again if it holds a `wait`: such a loop runs once a frame for as
-  long as the game does. Without a `wait` it would never end, so what the
+  long as the game does, and while it runs nothing that you type and no key's
+  command has its turn. Without a `wait` it would never end, so what the
   commands of one frame can start is limited, whether by an alias, `vstr`,
   `exec` or a change of the `game` directory: 1 MiB of text, where a short text
   counts as 256 bytes, a short file as 1 KiB and a change of the directory as
-  64 KiB. That is 4096 aliases, 1024 files or 15 changes of the directory in
-  one frame. At the limit the console says `Stopped at "<command>": too much
+  64 KiB. That is at most 4096 aliases, 1024 files or 15 changes of the
+  directory in one frame, and fewer with long files, since each file that runs
+  counts too. A directory that waits for the next level, because a game runs,
+  counts by its config files alone. The time is limited as well: behind the
+  first 16 aliases, files and changes of a frame, others are started for ten
+  seconds only, so that a loop with a slow command (`snd_restart`) ends too. At
+  either limit the console says `Stopped at "<command>": too much
   text started by other text in one frame.`, all that the commands of that
   frame had queued is dropped, the rest of a config file too, and the game goes
   on. What you type afterwards runs. What a server sends

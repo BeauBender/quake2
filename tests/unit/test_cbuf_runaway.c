@@ -502,8 +502,9 @@ TEST(runaway_of_a_command_that_queues_itself_ends)
 /* ------------------------------------------------------------------ */
 
 /* A loop with a wait is the player's to have: it runs once a frame, in each
-   spelling, for ever. No count goes from one frame into the next one: the
-   loops of a second count start more than the limit in all. */
+   spelling, for ever, also behind a slow command. No count goes from one
+   frame into the next one, neither of texts nor of time: the loops of a
+   second count start more than the limit in all. */
 static void
 rw_wait_child(void *arg)
 {
@@ -530,7 +531,7 @@ rw_wait_child(void *arg)
 TEST(runaway_with_a_wait_goes_on)
 {
 	static const int owners[] = {TEXT_PLAYER, TEXT_SERVER};
-	loop_t l = {{0}, false, "wait;", 0};
+	loop_t l = {{0}, false, "t_slow 1000;wait;", 0};
 	int i;
 
 	for (i = 0; i < 2; i++)
