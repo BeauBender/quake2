@@ -2084,6 +2084,7 @@ static const glass_t glasses[] = {
 
 static const glass_t *glass;
 static touch_t touch;
+static qboolean no_touch_controls;	/* a platform that draws none */
 
 static touch_rect_t
 GlassSafe(void)
@@ -2115,7 +2116,7 @@ TouchSync(void)
 touch_rect_t
 IN_TouchSafe(qboolean now)
 {
-	if (now && glass)
+	if (now && glass && !no_touch_controls)
 	{
 		TouchSync();
 	}
@@ -2288,6 +2289,101 @@ ItemAt(const menuframework_s *m, int i, float *x, float *y)
 
 	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * scale + 4 * scale;
 	*y = (m->y + c->y + 4) * scale;
+}
+
+/* ---- FIX467: visionOS, where a pinch is the left button at the place that was looked at ---- */
+
+/* what sdl3.c's IN_MenuPointer asks of SDL and of the touch layer; the function itself is cut out of sdl3.c by
+   tests/check-video-menu.sh, as its visionOS build compiles it */
+typedef struct SDL_Window SDL_Window;
+typedef struct { unsigned windowID, which; int down; float x, y; } SDL_MouseButtonEvent;
+#define SDL_TOUCH_MOUSEID ((unsigned)-1)
+
+static SDL_Window *SDL_GetWindowFromID(unsigned id) { return NULL; }
+static int SDL_GetWindowRelativeMouseMode(SDL_Window *win) { return 0; }
+static float SDL_GetWindowPixelDensity(SDL_Window *win) { return glass->density; }
+
+static int
+SDL_GetWindowSizeInPixels(SDL_Window *win, int *w, int *h)
+{
+	*w = (int)(glass->w * glass->density);
+	*h = (int)(glass->h * glass->density);
+	return 1;
+}
+
+void
+Com_DPrintf(const char *fmt, ...)
+{
+}
+
+static int
+IN_TouchSync(SDL_Window *win, int *w, int *h)
+{
+	TouchSync();
+	return 1;
+}
+
+#include "menukey_pointer.inc"
+
+/* a pinch on item i of the menu on top, with the events of one pump: the place, then the key, down and up */
+static void
+Pinch(int i)
+{
+	SDL_MouseButtonEvent b = { 0, SDL_TOUCH_MOUSEID, 1, 0, 0 };
+	float x, y;
+
+	ItemAt(M_GetActiveMenu(), i, &x, &y);
+	b.x = glass->left + x / glass->density;
+	b.y = glass->top + y / glass->density;
+	IN_MenuPointer(&b);
+	M_Keydown(K_MOUSE1);
+	b.down = 0;
+	IN_MenuPointer(&b);
+}
+
+static void
+test_pinch_unshown(void)
+{
+	/* made up: a window with no insets */
+	static const glass_t window = { "visionOS", 1280, 720, 2, 0, 0, 0, 0 };
+	const int height = viddef.height, width = viddef.width;
+	int i;
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	OnGlass(&window);
+	no_touch_controls = true;	/* as visionOS: only a pinch reads the window */
+	M_Menu_Options_f();
+	M_Draw();
+
+	for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+	{
+	}
+
+	Pinch(i);	/* the first of all: the window's rectangle is news, the page is not */
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+
+	Pinch(KEYPRESET_WASD);	/* no frame has shown the presets */
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	M_Draw();
+	Pinch(KEYPRESET_WASD);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
+
+	Pinch(2);	/* "apply", on a list no frame has shown: nothing is written */
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && !Key_PlayerBinding('w')[0]);
+	M_Draw();
+	Pinch(2);
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+
+	M_ForceMenuOff();
+	M_PointerPos(false, 0, 0);
+	no_touch_controls = false;
+	glass = NULL;
+	viddef.height = height;
+	viddef.width = width;
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
 static qboolean
@@ -3227,6 +3323,7 @@ main(void)
 	test_keypreset_server_text();
 	test_keypreset_first_row();
 	test_keypreset_under_con();
+	test_pinch_unshown();
 	test_names_in_commands();
 	test_turn_with_a_menu_open();
 	test_places_of_the_items();

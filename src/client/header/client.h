@@ -657,6 +657,7 @@ void M_Init (void);
 void M_Free (void);
 void M_Keydown (int key);
 void M_PointerPos (qboolean known, float x, float y);
+void M_PointerUnseen (void);
 void M_Tap (float x, float y);
 unsigned M_PageNumber (void);
 qboolean M_TextFieldActive (void);

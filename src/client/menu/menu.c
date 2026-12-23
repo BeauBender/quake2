@@ -8056,15 +8056,23 @@ M_Draw(void)
  * Set only where the platform gives a press a place to be taken at its word
  * (visionOS, IN_MenuPointer in sdl3.c); without it a button is Enter.
  */
-static qboolean m_pointer;
+static qboolean m_pointer, m_pointer_unseen;
 static float m_pointer_x, m_pointer_y;
 
 void
 M_PointerPos(qboolean known, float x, float y)
 {
 	m_pointer = known;
+	m_pointer_unseen = false;
 	m_pointer_x = x;
 	m_pointer_y = y;
+}
+
+/* the press just placed is on a page that no frame has shown: it does nothing */
+void
+M_PointerUnseen(void)
+{
+	m_pointer_unseen = true;
 }
 
 /* a press at x, y; key is what a screen that waits for a key gets */
@@ -8108,7 +8116,7 @@ M_Keydown(int key)
 
 		if (m_pointer && key >= K_MOUSE1 && key <= K_MOUSE5)
 		{
-			s = M_PointerKey(menu, key, m_pointer_x, m_pointer_y);
+			s = m_pointer_unseen ? NULL : M_PointerKey(menu, key, m_pointer_x, m_pointer_y);
 		}
 		else
 		{
