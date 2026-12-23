@@ -1398,7 +1398,8 @@ droptofloor(edict_t *ent)
 	vec3_t dest;
 	const float *v;
 
-	if (!ent)
+	/* a savegame can name this for something that is no item */
+	if (!ent || !ent->item)
 	{
 		return;
 	}

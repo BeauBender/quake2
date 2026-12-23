@@ -19,8 +19,9 @@
  * long game, which are as they were, about an error in the middle of a use
  * and about where the players of a coop game start (FIX472). Behind them are
  * those of FIX488: trains, beams and light ramps of a map that had no end or
- * no range, a monster of a save without a function, one without an enemy, and
- * saves of every monster in every state, none of which is refused.
+ * no range, a monster of a save without a function, a function of something
+ * else in a save, a monster without an enemy, and saves of every monster in
+ * every state, none of which is refused.
  *
  * =======================================================================
  */
@@ -1994,20 +1995,21 @@ TEST(map_ramps_of_a_light)
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
-/* The save t450bad: the whole one, and the name of a function is not in it. */
+/* The save t450bad: the whole one, with another name for a function, or none. */
 static void
-t488_leave_out(int at, size_t ofs)
+t488_rename(int at, size_t ofs, const char *name)
 {
 	const int field = at + (int)sizeof(int) + (int)ofs, len = t450_int(field), text = t450_text(at, ofs);
-	const int none = 0;
+	const int size = name ? (int)strlen(name) + 1 : 0;
 	FILE *f;
 
 	T_REQUIRE((len > 0) && SV_CopySaveGame("t450ok", "t450bad"));
 	f = fopen(t450_path("t450bad", "t450.sav"), "wb");
 	T_REQUIRE(f != NULL);
 	fwrite(t450_buf, field, 1, f);
-	fwrite(&none, sizeof(none), 1, f);
-	fwrite(t450_buf + field + sizeof(none), text - field - sizeof(none), 1, f);
+	fwrite(&size, sizeof(size), 1, f);
+	fwrite(t450_buf + field + sizeof(size), text - field - sizeof(size), 1, f);
+	fwrite(name, 1, size, f);
 	fwrite(t450_buf + text + len, t450_size - text - len, 1, f);
 	T_CHECK(fclose(f) == 0);
 }
@@ -2026,14 +2028,14 @@ TEST(savegame_monster_without_a_function)
 
 	for (i = 0; i < (int)ARRLEN(needs); i++)
 	{
-		t488_leave_out(t450_class("monster_soldier"), needs[i]);
+		t488_rename(t450_class("monster_soldier"), needs[i], NULL);
 		t450_load("a function left out of a soldier", i, "has no stand, walk, run or checkattack");
 	}
 
 	/* nobody needs these */
-	t488_leave_out(t450_class("monster_soldier"), FOFS(monsterinfo.sight));
+	t488_rename(t450_class("monster_soldier"), FOFS(monsterinfo.sight), NULL);
 	t450_load("a soldier without a sight", 0, NULL);
-	t488_leave_out(t450_class("monster_soldier"), FOFS(monsterinfo.dodge));
+	t488_rename(t450_class("monster_soldier"), FOFS(monsterinfo.dodge), NULL);
 	t450_load("a soldier without a dodge", 0, NULL);
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
@@ -2579,6 +2581,14 @@ t488_states_child(void *arg)
 	ge->edicts[1].flags |= FL_GODMODE | FL_NOTARGET;
 	t488_again(class, "at the start");
 	t488_frames(10);
+
+	/* each of them has started, but for those that wait for a use */
+	for (i = t488_next(class, 0); i; i = t488_next(class, i))
+	{
+		ent = &ge->edicts[i];
+		T_CHECK(!ent->monsterinfo.run || ent->targetname || (ent->nextthink > 0));
+	}
+
 	t488_again(class, "standing");
 
 	/* one that comes later, before its first think, and one that a use lets out */
@@ -2669,5 +2679,123 @@ TEST(savegame_monsters_in_every_state)
 		t488_run(monsters[i], ents, t488_states_child, (void *)monsters[i]);
 	}
 
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* The soldier of the save t450bad dies. */
+static void
+t488_dies_child(void *arg)
+{
+	edict_t *ent;
+
+	t450_exec("load t450bad");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	t450_join();
+	ent = t472_find("monster_soldier");
+	ent->health = 0;
+	ent->die(ent, &ge->edicts[1], &ge->edicts[1], 10, ent->s.origin);
+	t488_frames(30);
+	printf("t450 end\n");
+}
+
+/* A save made by hand names a function of something else for a field (FIX488). */
+TEST(savegame_function_of_something_else)
+{
+	static const char *const thinks[] = {
+		"droptofloor", "walkmonster_start_go", "flymonster_start_go", "swimmonster_start_go",
+		"monster_triggered_spawn"
+	};
+	char out[16384];
+	int i;
+
+	t450_save("{\n\"classname\" \"target_laser\"\n\"origin\" \"300 300 40\"\n\"angle\" \"-1\"\n"
+		"\"spawnflags\" \"1\"\n\"health\" \"50\"\n}\n");
+	t450_read("t450.sav");
+
+	for (i = 0; i < (int)ARRLEN(thinks); i++)
+	{
+		t488_rename(t450_class("target_laser"), FOFS(think), thinks[i]);
+		t450_load(thinks[i], i, NULL);
+	}
+
+	t488_rename(t450_class("monster_soldier"), FOFS(die), "player_die");
+	T_EQ_INT(t_expect_exit(t488_dies_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t450 end") != NULL);
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+static const struct
+{
+	const char *speed;
+	int belt, bolt; /* what comes of it */
+} t488_speeds[] = {
+	{"200", 200, 200}, {"-150.7", -150, -150}, {"0", 100, 1000}, {"1e30", 1 << 20, 1 << 20},
+	{"-1e30", -(1 << 20), -(1 << 20)}, {"inf", 1 << 20, 1 << 20}, {"-inf", -(1 << 20), -(1 << 20)}, {"nan", 100, 0}
+};
+
+/* A bolt of the blaster flies along x at this speed. */
+static void
+t488_bolt(const char *name, int speed)
+{
+	edict_t *bolt, *ent = t472_named(name);
+
+	ent->use(ent, ent, ent);
+	bolt = t472_find("bolt");
+
+	if (bolt->velocity[0] != speed)
+	{
+		t_fail(__FILE__, __LINE__, "%s: a speed of %g, want %d", name, bolt->velocity[0], speed);
+	}
+
+	SV_UnlinkEdict(bolt);
+	memset(bolt, 0, sizeof(*bolt));
+}
+
+static void
+t488_speed_child(void *arg)
+{
+	static const float bad[] = {1e30f, -INFINITY, NAN};
+	const edict_t *belt;
+	int i;
+
+	t450_start();
+
+	for (i = 0; i < (int)ARRLEN(t488_speeds); i++)
+	{
+		belt = t472_named(va("belt%d", i));
+		T_EQ_INT(belt->count, t488_speeds[i].belt);
+		t488_bolt(va("bolt%d", i), t488_speeds[i].bolt);
+	}
+
+	/* what a save can hold */
+	for (i = 0; i < (int)ARRLEN(bad); i++)
+	{
+		t472_named(va("bolt%d", i))->speed = bad[i];
+	}
+
+	t488_again("target_blaster", "with another speed");
+	t488_bolt("bolt0", 1 << 20);
+	t488_bolt("bolt1", -(1 << 20));
+	t488_bolt("bolt2", 0);
+	printf("t450 end\n");
+}
+
+/* The speed of a belt and of a bolt is a whole number, whatever the map says (FIX488). */
+TEST(map_speeds_of_belts_and_bolts)
+{
+	static char ents[8192];
+	int i, len = 0;
+
+	t450_module();
+
+	for (i = 0; i < (int)ARRLEN(t488_speeds); i++)
+	{
+		len += snprintf(ents + len, sizeof(ents) - len, "{\n\"classname\" \"func_conveyor\"\n\"model\" \"*1\"\n"
+				"\"targetname\" \"belt%d\"\n\"speed\" \"%s\"\n}\n{\n\"classname\" \"target_blaster\"\n"
+				"\"origin\" \"-300 0 100\"\n\"targetname\" \"bolt%d\"\n\"speed\" \"%s\"\n}\n",
+				i, t488_speeds[i].speed, i, t488_speeds[i].speed);
+	}
+
+	t488_run("speeds", ents, t488_speed_child, NULL);
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }

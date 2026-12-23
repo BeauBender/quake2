@@ -2756,6 +2756,8 @@ SP_func_conveyor(edict_t *self)
 		return;
 	}
 
+	G_BoundNumbers(&self->speed, 1, MAX_SPEED);
+
 	if (!self->speed)
 	{
 		self->speed = 100;

@@ -738,7 +738,8 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 {
 	int n;
 
-	if (!self || !inflictor || !attacker)
+	/* a savegame can name this for something that is no player */
+	if (!self || !self->client || !inflictor || !attacker)
 	{
 		return;
 	}

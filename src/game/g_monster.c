@@ -863,6 +863,13 @@ monster_start_go(edict_t *self)
 		return;
 	}
 
+	/* a savegame can name this for something that is no monster;
+	   what has a walk has all the others, or CheckMonsters refuses it */
+	if (!self->monsterinfo.walk)
+	{
+		return;
+	}
+
 	/* check for target to combat_point and change to combattarget */
 	if (self->target)
 	{

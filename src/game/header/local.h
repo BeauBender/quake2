@@ -663,6 +663,7 @@ qboolean G_OpenUse(use_t *use, const edict_t *ent);
 void G_CloseUse(const use_t *use);
 void G_UseTargets(edict_t *ent, edict_t *activator);
 qboolean G_BeamGoesOn(beam_t *beam, const edict_t *hit);
+#define MAX_SPEED (1 << 20) /* across the world in a frame is less */
 qboolean G_BoundNumbers(float *v, int count, float max);
 qboolean G_BoundPosition(vec3_t pos);
 qboolean G_BoundAngles(float *angles, int count);

@@ -456,7 +456,6 @@ G_BeamGoesOn(beam_t *beam, const edict_t *hit)
 #define MAX_POSITION (1 << 30)
 #define MAX_TURNED 2147483648.0f /* the angles of an entity */
 #define MAX_ANGLE (1 << 20) /* all others, and what is counted down */
-#define MAX_SPEED (1 << 20) /* across the world in a frame is less */
 
 qboolean
 G_BoundNumbers(float *v, int count, float max)
