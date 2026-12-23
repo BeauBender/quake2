@@ -15,9 +15,10 @@
 #   helper    sv_path builds the binary on first use into the tool cache
 #             (SUPERVISE_CACHE here, a scratch directory), keyed by the
 #             hash of the source and its header; a second call builds
-#             nothing, a changed header builds another binary, and a source
-#             that does not build, or has no header beside it, is a failure
-#             with no path printed.
+#             nothing, a changed header builds another binary, a line moved
+#             from the header to the source too, and a source that does not
+#             build, or has no header beside it, is a failure with no path
+#             printed.
 #   refusals  a parent of the cache writable by others (refused unless
 #             sticky), an allow ACL on the cache or the binary (refused),
 #             and a cache named through a symbolic link (the path printed
@@ -33,9 +34,10 @@
 #             could leave it: the hello must mean the fake is ready. Then
 #             the cases of the shared rule (INT, TERM, HUP and QUIT, a
 #             refused signal, a member and a command that outlive the KILL,
-#             a late fork) against the grant: its test build, with both
-#             fakes, and its release build, each grant with a state
-#             directory of its own.
+#             a late fork, a stopped member, a group that cannot be listed or
+#             read) against the grant: its test build, with both fakes, and
+#             its release build, each grant with a state directory of its
+#             own.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
 #   mutants   one-line changes to a copy of supervise.c, of grant.c or of
 #             the shared header, each built as the test build of the
@@ -44,6 +46,12 @@
 #             (the runner's FAIL line names both). Then one line of a copy of
 #             fake.c moved, built as the held fake: late-arm, which sets
 #             the handlers after the hello, must fail int-ignored.
+#   guard     a stop of a group id of 0 or 1, or of the caller's own group,
+#             signals nothing: a program of a few lines over the header, with
+#             a stand-in for kill(2), and a mutant for each half of the test.
+#   left      none of the processes that the runners started still runs, each
+#             known by its pid and its start time; first, that a process left
+#             on purpose is found, and ended.
 #   shape     no case waits on time: the test programs and this file hold
 #             no sleep call or sleep command and no ps.
 #
@@ -74,7 +82,12 @@ for f in "$src" "$gsrc" "$lib/supervise_group.h" "$helper" "$tdir/supervise_test
 	[ -f "$f" ] || fail "${f#"$root"/} is missing"
 done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-supervise.XXXXXX") || fail "cannot make a temporary directory"
-trap 'rm -rf "${tmp:?}"' EXIT
+# at the end, however it comes: what the runners started and did not end is ended by its pid
+at_exit() {
+	if [ -s "$tmp/pids" ]; then "$tmp/runner" --bound 5 --left "$tmp/pids" > "$tmp/left" || cat "$tmp/left" >&2; fi
+	rm -rf "${tmp:?}"
+}
+trap at_exit EXIT
 # its physical path: sv_path prints the physical path of the binary
 rtmp=$(cd "$tmp" && pwd -P) || fail "cannot read the temporary directory's physical path"
 
@@ -161,12 +174,17 @@ echo "check-supervise: builds clean with $W"
 	) || exit 1
 	[ -z "$(ls "$tmp/cwd")" ] || { echo "a relative cache path made a directory" >&2; exit 1; }
 	SUPERVISE_CACHE=$tmp/cache
-	# another header beside the same source: another binary; and none: a failure
+	# another header beside the same source: another binary; the same line at
+	# the end of the source and not at the start of the header: another again;
+	# and no header: a failure
 	mkdir -p "$tmp/other" || exit 1
-	cp "$helper" "$src" "$lib/supervise_group.h" "$tmp/other/" && echo '/* another */' >> "$tmp/other/supervise_group.h" || exit 1
 	SV_SRC_DIR=$tmp/other
+	cp "$helper" "$src" "$tmp/other/" && { echo '/* another */' && cat "$lib/supervise_group.h"; } > "$tmp/other/supervise_group.h" || exit 1
 	q=$(sv_path) || exit 1
 	[ "$q" != "$p" ] || { echo "a changed supervise_group.h built no new binary" >&2; exit 1; }
+	cp "$lib/supervise_group.h" "$tmp/other/" && echo '/* another */' >> "$tmp/other/supervise.c" || exit 1
+	i1=$(sv_path) || exit 1
+	[ "$i1" != "$q" ] || { echo "a line moved from supervise_group.h to supervise.c built no new binary" >&2; exit 1; }
 	rm -f "${tmp:?}/other/supervise_group.h"
 	refused "a source with no supervise_group.h beside it" || exit 1
 	# a source that does not build: the helper's copy beside a broken one
@@ -266,18 +284,19 @@ hmutant() {
 hmutant parents-ok parent-0777 's/^	_sp_d=\$1$/	return 0/'
 hmutant acl-unread acl-cache 's/^	\[ "\${_sv_n:-0}" -eq 1 \]$/	:/'
 
-# cases
+# cases: each process that a runner starts is added to $tmp/pids (left, below)
+run() { "$tmp/runner" --pids "$tmp/pids" "$@"; }
 for sh in /bin/bash /bin/sh; do
-	"$tmp/runner" "$tmp/supervise-test" "$tmp/fake" "$sh" || fail "a case failed with $sh as the caller"
+	run "$tmp/supervise-test" "$tmp/fake" "$sh" || fail "a case failed with $sh as the caller"
 done
-"$tmp/runner" --no-clock "$tmp/supervise" "$tmp/fake" /bin/bash || fail "a case failed against the release build"
-"$tmp/runner" "$tmp/supervise-cap" "$tmp/fake" /bin/bash || fail "a case failed against the build with a watch table of 8"
-"$tmp/runner" "$tmp/supervise-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the held fake"
+run --no-clock "$tmp/supervise" "$tmp/fake" /bin/bash || fail "a case failed against the release build"
+run "$tmp/supervise-cap" "$tmp/fake" /bin/bash || fail "a case failed against the build with a watch table of 8"
+run "$tmp/supervise-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the held fake"
 # the shared rule's cases against the grant
-mkdir "$tmp/g-test" "$tmp/g-hold" "$tmp/g-rel" "$tmp/g-san" "$tmp/g-mut" || fail "cannot make the grants' directories"
-"$tmp/runner" --grant "$rtmp/g-test" "$tmp/grant-test" "$tmp/fake" /bin/bash || fail "a case failed against the grant"
-"$tmp/runner" --grant "$rtmp/g-hold" "$tmp/grant-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the grant with the held fake"
-"$tmp/runner" --no-clock --grant "$rtmp/g-rel" "$tmp/grant" "$tmp/fake" /bin/bash || fail "a case failed against the grant's release build"
+mkdir "$tmp/g-test" "$tmp/g-hold" "$tmp/g-rel" "$tmp/g-san" || fail "cannot make the grants' directories"
+run --grant "$rtmp/g-test" "$tmp/grant-test" "$tmp/fake" /bin/bash || fail "a case failed against the grant"
+run --grant "$rtmp/g-hold" "$tmp/grant-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the grant with the held fake"
+run --no-clock --grant "$rtmp/g-rel" "$tmp/grant" "$tmp/fake" /bin/bash || fail "a case failed against the grant's release build"
 
 # sanitizer
 # shellcheck disable=SC2086
@@ -291,24 +310,21 @@ mkdir "$tmp/g-test" "$tmp/g-hold" "$tmp/g-rel" "$tmp/g-san" "$tmp/g-mut" || fail
 	fail "the sanitizer build failed"
 }
 ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
-	"$tmp/runner-san" "$tmp/supervise-san" "$tmp/fake-san" /bin/bash ||
+	"$tmp/runner-san" --pids "$tmp/pids" "$tmp/supervise-san" "$tmp/fake-san" /bin/bash ||
 	fail "a case failed under -fsanitize=address,undefined"
 ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
-	"$tmp/runner-san" --grant "$rtmp/g-san" "$tmp/grant-san" "$tmp/fake-san" /bin/bash ||
+	"$tmp/runner-san" --pids "$tmp/pids" --grant "$rtmp/g-san" "$tmp/grant-san" "$tmp/fake-san" /bin/bash ||
 	fail "a case of the grant failed under -fsanitize=address,undefined"
 echo "check-supervise: the cases pass under -fsanitize=address,undefined"
 
 # mutants: <name> <file> <case> <reason> <sed expression> [cc flags]; each
 # expression must change exactly one line of the file of scripts/lib. The
-# program is the grant for grant.c and for a name that starts with "g-", the
-# supervisor for the others. MB, when set, is the bound of a mutant whose
-# case never ends: the runner's own line then is its reason.
-MB=
+# program is the grant for a name that starts with "g-", the supervisor for
+# the others.
 mutant() {
 	_mn=$1 _mf=$2 _mc=$3 _mr=$4 _ms=$5 _mo=${6:-}
-	_md=$tmp/m-$_mn _mp=supervise _mw=" (/bin/bash)"
+	_md=$tmp/m-$_mn _mp=supervise
 	case $_mn in g-*) _mp=grant ;; esac
-	[ -z "$MB" ] || _mw=
 	mkdir "$_md" && cp "$src" "$gsrc" "$lib/supervise_group.h" "$_md/" && sed "$_ms" "$lib/$_mf" > "$_md/$_mf" ||
 		fail "mutant $_mn: cannot make its copy"
 	_mk=$(diff "$lib/$_mf" "$_md/$_mf" | grep -c '^>') || _mk=0
@@ -319,9 +335,9 @@ mutant() {
 	set -- "$_md/bin" "$tmp/fake" /bin/bash "$_mc"
 	[ "$_mp" = supervise ] || set -- --grant "$rtmp/m-$_mn" "$@"
 	_mst=0
-	"$tmp/runner" ${MB:+--bound "$MB"} "$@" > "$_md/out" 2>&1 || _mst=$?
+	run "$@" > "$_md/out" 2>&1 || _mst=$?
 	[ "$_mst" -ne 0 ] || { cat "$_md/out" >&2; fail "mutant $_mn survived case $_mc"; }
-	grep -F "FAIL $_mc$_mw: $_mr" "$_md/out" > /dev/null ||
+	grep -F "FAIL $_mc (/bin/bash): $_mr" "$_md/out" > /dev/null ||
 		{ cat "$_md/out" >&2; fail "mutant $_mn failed case $_mc, but not for its reason ($_mr)"; }
 	echo "check-supervise: mutant $_mn fails $_mc: $_mr"
 }
@@ -386,11 +402,22 @@ mutant wexit-live supervise_group.h eperm-live "a refused signal to a group that
 	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 1;/' -Wno-unused-parameter
 mutant recheck-once supervise_group.h eperm-exiting "a refused signal to a group whose members had exited within the bound was said" \
 	's/^	long long end = sg_now() + SG_RECHECK_MS;$/	long long end = sg_now();/'
-# TASK372, the grant: a refused signal taken for the end of the group; a
-# member that outlived the KILL let go, not said, and not KILLed again; a
-# command that outlived it let go; a group whose listing has all ended taken
-# as gone at once; and a zombie taken to run, with which the grant never
-# ends (so its case ends at the runner's bound)
+# TASK372, both programs: a stop with no CONT; a group that cannot be listed
+# (for the supervisor as before TASK372: proc_listpgrppids gives 0 then, not
+# -1), and a process that cannot be read, taken to have ended
+for g in "" g-; do
+	mutant "${g}no-cont" supervise_group.h stopped-member "a stopped member was not continued by the stop" \
+		's/^	sg_group(pgid, SIGCONT);$/	(void)0;/'
+	mutant "${g}unlisted-gone" supervise_group.h unlisted "a group that cannot be listed was taken to have ended" \
+		's/^	return sg_blind ? -1 : n;$/	return n;/'
+	mutant "${g}unread-gone" supervise_group.h unread "a process that cannot be read was taken to have ended" \
+		's/^				left++;$/				(void)0;/'
+done
+# and the grant: a refused signal taken for the end of the group; a member
+# that outlived the KILL let go, not said, and not KILLed again; a command
+# that outlived it let go; a member that outlived the KILL after the command
+# did said again; a group whose listing has all ended taken as gone at once;
+# and a zombie taken to run, with which the grant never ends by itself
 mutant g-eperm-gone grant.c eperm-member "a refused signal was taken for the end of the group: a member still ran" \
 	's/^	sg_stop(pgid, SIGTERM);$/	if (sg_send(-pgid, SIGTERM) != 0) return;/' -Wno-unused-function
 mutant g-left-freed grant.c kill-member "the units were freed while a process that outlived the KILL ran" \
@@ -399,14 +426,62 @@ mutant g-left-unsaid grant.c kill-member "what outlived the KILL was not said" \
 	's/^	survived(pgid, left);$/	return;/'
 mutant g-one-kill grant.c kill-member "a member that outlived the KILL was not KILLed again" \
 	's/^		(void)sg_send(-pgid, SIGKILL);$/		(void)0;/'
-mutant g-leader-freed grant.c kill-leader "what outlived the KILL was not said" \
+mutant g-said-twice grant.c kill-leader "what outlived the KILL was said twice for one hold" \
+	's/^	if (g_said)$/	if (0)/'
+mutant g-leader-freed grant.c kill-leader "the program ended beside what outlived the KILL" \
 	's/^		survived(pid, 1);$/		exit(0);/'
 mutant g-one-listing supervise_group.h fork-late "a process forked after the listing still ran" \
 	's/^			more |= j == nended;$/			more |= 0;/'
-MB=2
-mutant g-zombie-holds supervise_group.h signal-term "not done within its bound" \
+mutant g-zombie-holds supervise_group.h signal-term "a group whose processes had all ended was taken to run" \
 	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 0;/' -Wno-unused-parameter
-MB=
+# guard: a stop of a group id of 0 or 1 or of the caller's own group signals
+# nothing. kill(2) is a stand-in here, so what drops the guard signals
+# nothing either.
+cat > "$tmp/guard.c" << 'EOC'
+#include <signal.h>
+#include <stdio.h>
+#include <sys/types.h>
+static int calls;
+static int
+no_kill(pid_t to, int sig)
+{
+	(void)sig;
+	printf(" %s", to == 0 ? "0" : to == -1 ? "every process" : to == -7 ? "the group 7" : "its own group");
+	calls++;
+	return 0;
+}
+#define kill no_kill
+#define SG_SAY printf
+#define SG_EMIT printf
+#include "supervise_group.h"
+int
+main(void)
+{
+	printf("signalled:");
+	sg_stop(0, SIGTERM);
+	sg_stop(1, SIGTERM);
+	sg_stop(getpgrp(), SIGTERM);
+	sg_group(7, SIGKILL);
+	printf("\n");
+	return calls != 1;
+}
+EOC
+# guarded <directory of supervise_group.h>: builds and runs it
+guarded() {
+	# shellcheck disable=SC2086
+	cc -O1 $W -Wno-unused-function -Wno-unused-const-variable -I "$1" -o "$tmp/guard" "$tmp/guard.c" > "$tmp/guard.log" 2>&1 ||
+		{ cat "$tmp/guard.log" >&2; fail "the guard's program does not build"; }
+	"$tmp/guard" > "$tmp/guard.out"
+}
+guarded "$lib" || { cat "$tmp/guard.out" >&2; fail "a stop of a group id of 0, 1 or its own signalled something"; }
+for g in 'pgid <= 1' 'pgid == getpgrp()'; do
+	mkdir -p "$tmp/m-guard" && sed "s/^	if ($g || /	if (/;s/ || $g || sg_send/ || sg_send/" "$lib/supervise_group.h" > "$tmp/m-guard/supervise_group.h" ||
+		fail "guard mutant $g: cannot make its copy"
+	_gk=$(diff "$lib/supervise_group.h" "$tmp/m-guard/supervise_group.h" | grep -c '^>') || _gk=0
+	[ "$_gk" -eq 1 ] || fail "guard mutant $g changes $_gk lines, not 1: its pattern no longer fits supervise_group.h"
+	guarded "$tmp/m-guard" && fail "guard mutant $g survived"
+	echo "check-supervise: with no \"$g\" a stop would have $(cat "$tmp/guard.out")"
+done
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate
@@ -421,11 +496,29 @@ _fd=$(diff "$tdir/fake.c" "$tmp/fm-late-arm.c" | grep -c '^<') || _fd=0
 cc -O1 $W -DFAKE_HOLD -o "$tmp/fm-late-arm" "$tmp/fm-late-arm.c" > "$tmp/fm-late-arm.cc" 2>&1 ||
 	{ cat "$tmp/fm-late-arm.cc" >&2; fail "fake mutant late-arm does not build"; }
 _fst=0
-"$tmp/runner" "$tmp/supervise-test" "$tmp/fm-late-arm" /bin/bash int-ignored > "$tmp/fm-late-arm.out" 2>&1 || _fst=$?
+run "$tmp/supervise-test" "$tmp/fm-late-arm" /bin/bash int-ignored > "$tmp/fm-late-arm.out" 2>&1 || _fst=$?
 [ "$_fst" -ne 0 ] || { cat "$tmp/fm-late-arm.out" >&2; fail "fake mutant late-arm survived case int-ignored"; }
 grep -F "FAIL int-ignored (/bin/bash): $_fr" "$tmp/fm-late-arm.out" > /dev/null ||
 	{ cat "$tmp/fm-late-arm.out" >&2; fail "fake mutant late-arm failed case int-ignored, but not for its reason ($_fr)"; }
 echo "check-supervise: fake mutant late-arm fails int-ignored: $_fr"
+
+# left: no process that a runner started is left, each known by its pid and
+# its start time. That this can fail is shown first, with a runner that
+# KILLs no process at the end of a case that failed, and the grant that a
+# zombie holds, which nothing else ends: --left says that one, and ends it.
+sed 's/^			(void)kill(r->pr\[i\]\.pid, SIGKILL);$/			(void)0;/' "$tdir/supervise_test.c" > "$tmp/leaves.c" || fail "the runner that leaves: sed failed"
+_lk=$(diff "$tdir/supervise_test.c" "$tmp/leaves.c" | grep -c '^>') || _lk=0
+[ "$_lk" -eq 1 ] || fail "the runner that leaves changes $_lk lines, not 1: its pattern no longer fits supervise_test.c"
+# shellcheck disable=SC2086
+cc -O1 $W -o "$tmp/leaves" "$tmp/leaves.c" > "$tmp/leaves.cc" 2>&1 || { cat "$tmp/leaves.cc" >&2; fail "the runner that leaves does not build"; }
+"$tmp/leaves" --pids "$tmp/pids" --bound 1 --grant "$rtmp/m-g-zombie-holds" "$tmp/m-g-zombie-holds/bin" "$tmp/fake" /bin/bash signal-term > "$tmp/leaves.out" 2>&1 &&
+	{ cat "$tmp/leaves.out" >&2; fail "the runner that leaves passed a mutant"; }
+"$tmp/runner" --bound 1 --left "$tmp/pids" > "$tmp/left.out" && { cat "$tmp/leaves.out" "$tmp/left.out" >&2; fail "a process that a case left was not found"; }
+[ "$(grep -c '^left: the process [0-9]* still runs$' "$tmp/left.out")" -eq 1 ] && [ "$(wc -l < "$tmp/left.out")" -eq 1 ] ||
+	{ cat "$tmp/left.out" >&2; fail "not one process left, but these"; }
+echo "check-supervise: a process that a case leaves is found and ended"
+"$tmp/runner" --bound 10 --left "$tmp/pids" > "$tmp/left.out" || { cat "$tmp/left.out" >&2; fail "the cases left a process running"; }
+sed 's/^/check-supervise: /' "$tmp/left.out"
 
 # shape: no wait on time in the cases. The words are put together so that
 # this line does not match itself.

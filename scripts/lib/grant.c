@@ -124,12 +124,15 @@
  * followed.
  *
  * A member that outlives the KILL (record 0017, section 3, rule 4) keeps
- * the units held: this program says so once ("group-left", and a line on
+ * the units held: this program says so ("group-left", and a line on
  * standard error with the group's id), sends the KILL again every
  * GRANT_TICK_MS, and frees the units and ends once the group is gone,
  * however long that takes. A stop sent to it meanwhile changes nothing; a
- * KILL of it frees the units at once, as ever. The same line and event come
- * for a cmd that outlives the KILL of its own stop, below.
+ * KILL of it frees the units at once, as ever. Where the process table
+ * cannot be read, nothing shows that the group is gone, so only that KILL
+ * ends the hold, and the line says so and gives this program's pid. The
+ * same line and event come for a cmd that outlives the KILL of its own
+ * stop, below. They come once for a hold, for the first of the two.
  *
  * A grant ended by KILL frees its units at once (the kernel), and its
  * watcher KILLs cmd's group: a
@@ -888,11 +891,22 @@ over(int w, long long end)
 	return sg_now() >= end;
 }
 
-/* the line and the event for what outlived a KILL (the units stay held) */
+/* what outlived a KILL has been said for this hold */
+static int g_said;
+
+/* the line and the event for what outlived a KILL (the units stay held), once for a hold: cmd's own KILL, or its group's */
 static void
 survived(pid_t pgid, int left)
 {
-	sg_survived(pgid, left, GRANT_GRACE_MS, "it may still run, so the units stay held until it is gone");
+	char only_kill[128];
+
+	if (g_said)
+	{
+		return;
+	}
+	g_said = 1;
+	snprintf(only_kill, sizeof(only_kill), "it may still run, and the units stay held until a KILL of this grant (pid %d)", (int)getpid());
+	sg_survived(pgid, left, GRANT_GRACE_MS, sg_blind ? only_kill : "it may still run, so the units stay held until it is gone");
 }
 
 /*
@@ -908,7 +922,7 @@ static void
 stop_step(pid_t pid)
 {
 	static long long end, after;
-	static int killed, said;
+	static int killed;
 
 	clock_read();
 	if (end == 0)
@@ -926,9 +940,8 @@ stop_step(pid_t pid)
 		return;
 	}
 	(void)sg_send(pid, SIGKILL);
-	if (!said && over(W_AFTER, after))
+	if (!g_said && over(W_AFTER, after))
 	{
-		said = 1;
 		survived(pid, 1);
 	}
 }

@@ -54,13 +54,12 @@
  * the grace and A the after-kill wait (a byte that comes before its timer
  * is set is kept for it), and P answers "probe" once everything the kernel
  * posted before it has been handled; a probe only observes, so a batch of
- * probes alone does not count the group again. The bytes H, S, E, R and K,
- * which hold a listing, a stop or a re-check, refuse a signal and withhold a
- * KILL, are the shared header's. With SUPERVISE_TEST_PARENT_HOLD, a
- * descriptor, it says "parent-hold pid=Q" between its read of the caller's
- * pid and the watch, and waits there for a byte (the case parent-race).
- * SV_MAXPIDS, the size of the watch table (4096), can be set smaller for a
- * test. Built on first use by
+ * probes alone does not count the group again. The other bytes, which hold a
+ * step of a stop or make one fail, are the shared header's. With
+ * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
+ * between its read of the caller's pid and the watch, and waits there for a
+ * byte (the case parent-race). SV_MAXPIDS, the size of the watch table
+ * (4096), can be set smaller for a test. Built on first use by
  * scripts/lib/supervise.sh; tested by tests/check-supervise.sh.
  */
 
@@ -416,7 +415,8 @@ sv_track(pid_t pid)
  * listed. A watched process whose exit has not been read is counted even
  * when it no longer answers, since it may have forked after the listing.
  * A listed process that could not be watched and does not count is put in
- * sv_fail. A list that fills the buffer counts one more.
+ * sv_fail. A list that fills the buffer counts one more, and a listing
+ * that fails counts one.
  */
 static pid_t sv_fail[SV_MAXPIDS];
 static int sv_nfail;
@@ -429,7 +429,7 @@ sv_scan(void)
 	pid_t g;
 
 	sv_nfail = 0;
-	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));
+	n = sg_list(sv_leader, list, sizeof(list));
 	if (n < 0)
 	{
 		return 1;

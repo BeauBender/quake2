@@ -23,13 +23,14 @@
  *   gone      sg_left: no member of the group can still run its program. A
  *             zombie (it only waits to be reaped) and a process past the
  *             start of its exit cannot; a process that cannot be read, or a
- *             group that cannot be listed, is taken to run. A process that
- *             is still being torn down is waited for within the bounds of
- *             the stop, and holds nothing past them: no signal ends it, and
- *             it may stay so.
- *   left      sg_survived: a member outlived the KILL. It is said and
- *             emitted, and what the program holds for the command stays
- *             held.
+ *             group that cannot be listed (sg_list), is taken to run. A
+ *             process that is still being torn down is waited for within
+ *             the bounds of the stop, and holds nothing past them: no
+ *             signal ends it, and it may stay so.
+ *   left      sg_survived: a member outlived the KILL, or nothing tells that
+ *             it did not (the line then says that the process table cannot
+ *             be read). It is said and emitted, and what the program holds
+ *             for the command stays held.
  *
  * A caller keeps the group's leader unreaped until the group is gone, so
  * the group's id names no other group meanwhile, and it never passes a
@@ -52,13 +53,15 @@
  *
  * The test build (-DSUPERVISE_TEST) takes these bytes of the test clock
  * (sg_clock) in both programs: H makes the next listing of the group say
- * "held" and wait for the byte L; S makes the next stop say "held-stop"
- * between its signal and its CONT and wait for L; R makes the next re-check
- * of a refused group say "held-recheck" after its first read and wait for
- * L; E makes the next signal to the group sent as ever but taken as refused
- * with EPERM; K withholds each KILL of a stop, taken as sent, until the
- * next K. With the test clock the re-check's time passes at once, a poll at
- * a time, so no case waits on time.
+ * "held" and wait for the byte L (never a re-check's listing); S makes the
+ * next stop say "held-stop" between its signal and its CONT and wait for L;
+ * R makes the next re-check of a refused group say "held-recheck" after its
+ * first read and wait for L; E makes the next signal to the group sent as
+ * ever but taken as refused with EPERM. Until the same byte comes again, K
+ * withholds each KILL of a stop, taken as sent, N makes every listing of the
+ * group fail, and U every read of a member (sg_read). With the test clock
+ * the re-check's time passes at once, a poll at a time, so no case waits on
+ * time.
  */
 #ifndef SUPERVISE_GROUP_H
 #define SUPERVISE_GROUP_H
@@ -109,6 +112,8 @@ static int sg_stops;
 static int sg_rechecks;
 static int sg_eperms;
 static int sg_nokill;
+static int sg_nolist;
+static int sg_noread;
 
 /* sg_byte: a byte of the test clock that both programs take; 0 for another */
 static int
@@ -121,6 +126,8 @@ sg_byte(char c)
 		case 'R': sg_rechecks++; return 1;
 		case 'E': sg_eperms++; return 1;
 		case 'K': sg_nokill = !sg_nokill; return 1;
+		case 'N': sg_nolist = !sg_nolist; return 1;
+		case 'U': sg_noread = !sg_noread; return 1;
 		default: return 0;
 	}
 }
@@ -225,6 +232,45 @@ sg_note(char *desc, size_t size, size_t *used, const char *fmt, ...)
 	*used += (size_t)m;
 }
 
+/* the last look at the group could not list it, or could not read a member of it */
+static int sg_blind;
+
+/* sg_list: the processes of the group into list, and how many; -1 when they cannot be listed, for which the system gives 0 and errno */
+static int
+sg_list(pid_t pgid, pid_t *list, size_t size)
+{
+	int n;
+
+	errno = 0;
+	n = proc_listpgrppids(pgid, list, (int)size);
+#ifdef SUPERVISE_TEST
+	if (sg_nolist)
+	{
+		n = 0;
+		errno = EPERM;
+	}
+#endif
+	sg_blind = n < 0 || (n == 0 && errno != 0);
+	return sg_blind ? -1 : n;
+}
+
+/* sg_read: the kernel's entry of the process pid into kp: 1, 0 when there is none, -1 when it cannot be read */
+static int
+sg_read(pid_t pid, struct kinfo_proc *kp)
+{
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, pid };
+	size_t len = sizeof(*kp);
+
+#ifdef SUPERVISE_TEST
+	if (sg_noread)
+	{
+		return -1;
+	}
+#endif
+	memset(kp, 0, sizeof(*kp));
+	return pid <= 0 || sysctl(mib, 4, kp, &len, NULL, 0) < 0 ? -1 : len != 0;
+}
+
 /*
  * sg_left: the members of the group, its leader included, that can still
  * run their program, as the kernel's process table says; 0 when the group
@@ -238,46 +284,48 @@ sg_note(char *desc, size_t size, size_t *used, const char *fmt, ...)
  * was read as ended before that listing was made; else the group is listed
  * again, which shows the child.
  *
- * *torn, when asked for, gets the members past the start of their exit that
- * are no zombies yet: they run no more of their program, but the kernel
- * still frees what they had. desc gets each member as last read: its pid
- * and its p_stat, P_WEXIT and p_flag, or "gone" or "unread".
+ * *torn, which only a wait for the group asks for, gets the members past
+ * the start of their exit that are no zombies yet: they run no more of
+ * their program, but the kernel still frees what they had. desc gets each
+ * member as last read: its pid and its p_stat, P_WEXIT and p_flag, or
+ * "gone" or "unread".
  */
 static int
 sg_left(pid_t pgid, int *torn, char *desc, size_t size)
 {
 	static pid_t list[SG_MAXPIDS], ended[SG_MAXPIDS];
-	int n, i, j, left, down, more, look, nended = 0, mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, 0 };
+	int n, i, j, got, left, down, more, look, nended = 0;
 	struct kinfo_proc kp;
-	size_t len, used;
+	size_t used;
 
 	for (look = 0; look < SG_LOOKS; look++)
 	{
 		desc[0] = '\0';
 		used = 0;
 		left = down = more = 0;
-		errno = 0;
-		n = proc_listpgrppids(pgid, list, (int)sizeof(list));
-		if (n < 0 || (n == 0 && errno != 0) || n >= SG_MAXPIDS)
+		n = sg_list(pgid, list, sizeof(list));
+		if (n < 0 || n >= SG_MAXPIDS)
 		{
-			sg_note(desc, size, &used, " no listing: %s", n >= SG_MAXPIDS ? "too many" : strerror(errno));
+			sg_note(desc, size, &used, " no listing: %s", n < 0 ? strerror(errno) : "too many");
 			return 1;
 		}
 #ifdef SUPERVISE_TEST
-		sg_hold(&sg_holds, "held");
+		if (torn != NULL)
+		{
+			sg_hold(&sg_holds, "held");
+		}
 #endif
 		for (i = 0; i < n; i++)
 		{
-			mib[3] = list[i];
-			len = sizeof(kp);
-			memset(&kp, 0, sizeof(kp));
-			if (list[i] <= 0 || sysctl(mib, 4, &kp, &len, NULL, 0) < 0)
+			got = sg_read(list[i], &kp);
+			if (got < 0)
 			{
 				sg_note(desc, size, &used, " %d unread", (int)list[i]);
+				sg_blind = 1;
 				left++;
 				continue;
 			}
-			if (len == 0)
+			if (got == 0)
 			{
 				sg_note(desc, size, &used, " %d gone", (int)list[i]);
 			}
@@ -407,12 +455,16 @@ sg_stop(pid_t pgid, int sig)
 	sg_group(pgid, SIGCONT);
 }
 
-/* sg_survived: left members of the group outlived the KILL by ms: the event and the line; then says what follows */
+/*
+ * sg_survived: left members of the group outlived the KILL by ms, as far as
+ * can be told: the event and the line; then says what follows
+ */
 static void
 sg_survived(pid_t pgid, int left, long long ms, const char *then)
 {
 	SG_EMIT("group-left count=%d", left);
-	SG_SAY("%d process%s of the group %d left %lld ms after the KILL: %s", left, left == 1 ? "" : "es", (int)pgid, ms, then);
+	SG_SAY("%d process%s of the group %d left %lld ms after the KILL: %s%s", left, left == 1 ? "" : "es", (int)pgid, ms,
+		sg_blind ? "the process table cannot be read, so " : "", then);
 }
 
 #endif
