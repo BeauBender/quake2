@@ -607,6 +607,29 @@ t472_bits(float f)
 	return v;
 }
 
+/* The whole save in the slot t450bad, but the entity at `at` thinks with the
+   function of this name next. */
+static void
+t472_think(int at, const char *name)
+{
+	const int field = at + (int)sizeof(int) + (int)FOFS(think);
+	const int text = t450_text(at, FOFS(think));
+	const int whole = t450_int(field), rest = text + whole;
+	const int len = (int)strlen(name) + 1;
+	FILE *f;
+
+	T_REQUIRE(whole > 0);
+	T_REQUIRE(SV_CopySaveGame("t450ok", "t450bad"));
+	f = fopen(t450_path("t450bad", "t450.sav"), "wb");
+	T_REQUIRE(f != NULL);
+	memcpy(t450_buf + field, &len, sizeof(len));
+	T_CHECK(fwrite(t450_buf, text, 1, f) == 1);
+	T_CHECK(fwrite(name, len, 1, f) == 1);
+	T_CHECK(fwrite(t450_buf + rest, t450_size - rest, 1, f) == 1);
+	memcpy(t450_buf + field, &whole, sizeof(whole));
+	fclose(f);
+}
+
 /* Values of a save that are each in range. */
 TEST(savegame_values_that_do_not_fit)
 {
@@ -722,12 +745,21 @@ TEST(savegame_values_that_do_not_fit)
 	ENT("func_train", movetarget, t450_int(t472_name("last")), NULL);
 	ENT("func_train", movetarget, t450_int(t472_name("hold")), NULL);
 
-	/* what is on no team is its own master */
-	t450_save(T472_LONE);
+	/* what is on no team is its own master; and an item that was dropped
+	   less than a second before the save, which has an owner and the bit
+	   that a turret shoots at */
+	t450_save(T472_LONE
+		"{\n\"classname\" \"misc_insane\"\n\"origin\" \"-200 200 32\"\n\"spawnflags\" \"16\"\n"
+		"\"item\" \"item_silencer\"\n}\n"
+		"{\n\"classname\" \"target_explosion\"\n\"origin\" \"-200 200 40\"\n\"targetname\" \"k\"\n"
+		"\"dmg\" \"200\"\n}\n"
+		"{\n\"classname\" \"trigger_always\"\n\"target\" \"k\"\n\"delay\" \"2.6\"\n}\n");
 	t450_read("t450.sav");
 	ENT("turret_breach", teammaster, -1, NULL);
 	ENT("turret_base", teammaster, -1, NULL);
 	ENT("func_door_rotating", teammaster, -1, NULL);
+	t472_think(t450_class("item_silencer"), "turret_breach_finish_init");
+	t450_load("item_silencer's think", 0, NULL);
 #undef ENT
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
