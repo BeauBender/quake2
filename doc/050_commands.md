@@ -31,7 +31,8 @@ player's own console, keys, aliases, config files and menus are not refused in
 this way (`import_md5` and `upscale_textures` have further limits, given
 there). One exception. When a server changes the game directory, and when
 yours comes back after that, the config files run again: `rcon` and the value
-of `rcon_password` are refused in them then, and the rest runs as yours.
+of `rcon_password` are refused in them then, no line of them is sent to a
+server (below), and the rest runs as yours.
 The list of these commands, and of those a server may run with what each of
 them does, is in
 `tests/baselines/player-only-commands.txt` in the source.

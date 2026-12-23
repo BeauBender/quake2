@@ -2292,6 +2292,17 @@ PO_CHILD(cmd_secret_directory_of_a_servers_value_while_the_players_comes_back)
 	T_EQ_INT(Cvar_ServerWrote("game"), TEXT_PLAYER);
 	T_EQ_INT(sc_sent(&text), 0);
 	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+
+	/* baseq2, which is "" in the cvar: a server gave it, the player gives it
+	   again, and at the end nothing changes but the owner */
+	run_player("game t_own\n");
+	run_server("game baseq2\n");
+	run_player("game baseq2\n");
+	T_EQ_STR(Cvar_VariableString("game"), "");
+	T_EQ_INT(Cvar_ServerWrote("game"), TEXT_SERVER);
+	cls.state = ca_connected;
+	CL_Disconnect();
+	T_EQ_INT(Cvar_ServerWrote("game"), TEXT_PLAYER);
 }
 
 /* The player's game directory waits for the next game, and then a message or
@@ -3525,16 +3536,17 @@ sw_child(void *arg)
 			sw_n = 0;
 			aside = true;
 		}
-		else if (step == 13 && aside)
+		else if (step == 13 && aside && !sw_n)
 		{
-			/* it runs before what waits, unless there is no room */
+			/* it runs before what waits, unless there is no room. Not within a
+			   text that is open: a key's line does not say where it begins */
 			text = "brought back";
 			len = cmd_text.cursize;
 			sw_note('X', text);
 			Cbuf_InsertFromDefer();
-			sw_aside_n = (cmd_text.cursize > len && sw_n + sw_aside_n <= SW_OPEN) ? sw_aside_n : 0;
-			memcpy(sw_open + sw_n, sw_aside, sw_aside_n * sizeof(sw_open[0]));
-			sw_n += sw_aside_n;
+			sw_n = (cmd_text.cursize > len) ? sw_aside_n : 0;
+			memcpy(sw_open, sw_aside, sizeof(sw_open));
+			sw_aside_n = 0;
 			aside = false;
 		}
 		else if (step == 17)
