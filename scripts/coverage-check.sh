@@ -10,7 +10,8 @@
 # Exit 1 on a floor below which the measurement fell, on an llvm-cov floor two
 # points or more below the measurement, on a report row that coverage.sh does
 # not print and on a malformed floor file; the floor file format is documented
-# in scripts/coverage-floor.
+# in scripts/coverage-floor, and what an author does then in
+# doc/085_unittests.md, "Coverage".
 set -eu
 floor_only=0
 if [ "${1:-}" = --floor-only ]; then
@@ -86,11 +87,19 @@ awk -v tool="$tool" -v floorfile="$floorfile" '
 			}
 			l = lines[r]; c = covered[r]
 			is = name " covers " c " of " l " lines (" percent[r] ")"
-			if (100 * c < f * l)
+			if (100 * c < f * l) {
 				fail(is ", below its floor of " f "% (" tool ") in " floorfile)
-			if (100 * c < (f + 1) * l) continue
+				below = 1
+			}
+			# The floor to write: the measured percent rounded down, or one
+			# less when it is fewer than ten lines, and less than half a
+			# percent, above that. Two runs of the same sources can differ by
+			# a few lines, and the next one must pass the new floor too.
+			to = int(100 * c / l)
+			if (100 * c - to * l < (l < 2000 ? l / 2 : 1000)) to--
+			if (to <= f) continue
 			line = tool (name == "TOTAL" ? " " : " " name " ")
-			todo = "\ncoverage:   in " floorfile " replace \047" line f "\047 with \047" line int(100 * c / l) "\047"
+			todo = "\ncoverage:   in " floorfile " replace \047" line f "\047 with \047" line to "\047"
 			# The gcov floor is a guess (the floor file says why), so a
 			# gain over it says nothing about the change that is measured.
 			if (tool == "llvm-cov" && 100 * c >= (f + 2) * l)
@@ -98,6 +107,7 @@ awk -v tool="$tool" -v floorfile="$floorfile" '
 			else
 				print "coverage: RATCHET: " is ", a point or more above its floor of " f "%" todo
 		}
+		if (below) print "coverage: what to do below a floor: doc/085_unittests.md, \"Coverage\"" > "/dev/stderr"
 		if (failed) exit 1
 		print "coverage: ok (total " percent["TOTAL"] ", " tool ")"
 	}' "$floorfile" "$report"

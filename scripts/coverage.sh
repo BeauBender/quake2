@@ -1,6 +1,6 @@
 #!/bin/sh
 # Line coverage of the engine code the unit-test suite links (tests/unit,
-# see doc/085_unittests.md), with a floor that only ratchets up.
+# see doc/085_unittests.md), with the floors of scripts/coverage-floor.
 #
 # Builds an instrumented copy of the test binary under build/coverage
 # (make COVERAGE=1), runs the suite, and prints line coverage per source
@@ -19,8 +19,8 @@
 # exits 1 when the total or a listed directory is below its floor for the
 # tool in use, when a listed directory was not measured, when a row of the
 # report is not one printed here, and, for llvm-cov, when the total or a
-# listed directory is two points or more above its floor. From one point
-# up it prints the floor line to write.
+# listed directory is two points or more above its floor. It prints the line
+# to write when a higher floor holds the measurement.
 #
 # Usage: scripts/coverage.sh            (from anywhere)
 #        CC=gcc scripts/coverage.sh     (pick the compiler, as for make)
@@ -125,17 +125,24 @@ mkdir -p "$outdir/profiles"
 LLVM_PROFILE_FILE="$PWD/$outdir/profiles/yq2test-%m.profraw" \
 	make -B -j"$jobs" COVERAGE=1 CC="$cc" UPDATE_PINS= TEST_ARGS= test
 
+# From here on the awks read and print percents. In a locale with a decimal
+# comma macOS's awk takes gcov's 95.87 for 95.
+LC_ALL=C
+export LC_ALL
+
 # Per-file "<path> <lines> <missed>" for engine sources (not tests/).
 summary="$outdir/profiles/files.txt"
 if [ "$tool" = llvm-cov ]; then
 	"$profdata" merge -sparse -o "$outdir/profiles/merged.profdata" "$outdir"/profiles/*.profraw
+	# To a file first: behind a pipe a failure of llvm-cov would be lost, and
+	# the files it did not get to would only be missing from the report.
 	"$llvmcov" export -format=lcov -summary-only "$outdir/yq2test" \
 		-instr-profile="$outdir/profiles/merged.profdata" \
-		-ignore-filename-regex='(^|/)tests/' |
-		awk -v root="$PWD/" '
-			/^SF:/ { f = substr($0, 4); if (index(f, root) == 1) f = substr(f, length(root) + 1) }
-			/^LF:/ { n = substr($0, 4) }
-			/^LH:/ { if (f ~ /^src\/.*\.c$/) print f, n, n - substr($0, 4) }' > "$summary"
+		-ignore-filename-regex='(^|/)tests/' > "$outdir/profiles/lcov.txt" || fail "llvm-cov export failed"
+	awk -v root="$PWD/" '
+		/^SF:/ { f = substr($0, 4); if (index(f, root) == 1) f = substr(f, length(root) + 1) }
+		/^LF:/ { n = substr($0, 4) }
+		/^LH:/ { if (f ~ /^src\/.*\.c$/) print f, n, n - substr($0, 4) }' "$outdir/profiles/lcov.txt" > "$summary"
 else
 	# One gcov run per object, over the .gcno notes files: an object whose
 	# code never ran still counts (gcov reports it at 0%). LC_ALL=C: gcov's
@@ -175,8 +182,9 @@ awk '
 		tl[t] += $2; tm[t] += $3
 		all += $2; allm += $3
 	}
-	# The parsers of what a server sends have a row, and a floor, of their
-	# own: src/client/** is too large to show that one lost its tests.
+	# The two files that read most of what a server sends have a row, and a
+	# floor, of their own: the floor of src/client/** may lag by more than all
+	# the covered lines of one.
 	$1 ~ /^src\/client\/cl_(download|parse)\.c$/ { own[++o] = $1; ol[o] = $2; om[o] = $3 }
 	function pct(l, m) { return l ? 100 * (l - m) / l : 0 }
 	END {

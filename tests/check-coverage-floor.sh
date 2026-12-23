@@ -4,20 +4,45 @@
 # percent; fails below a floor, on an llvm-cov floor two points or more below
 # the measurement, on a floor line for a directory the run did not measure, on
 # a report row that is not as coverage.sh prints it and on a malformed floor
-# file; and scripts/coverage-floor holds the directories that read what a
+# file; the floors it says to write pass, also when the next run differs by a
+# few lines; and scripts/coverage-floor holds the directories that read what a
 # server or a client sends, and cl_download.c and cl_parse.c themselves.
 #
 # The reports come out of coverage.sh's own report function, run on the small
 # summaries below, so a change of the format in one script fails here until
-# the other one follows. Nothing is built. The mutants at the end each change
-# one line of one of the three files, and the case they name must then fail.
+# the other one follows. The cases of a whole run start coverage.sh itself,
+# with stand-ins for the compiler, make and llvm's tools: its status is that of
+# the floor check, it stops before make on a malformed floor file, and it
+# notices an llvm-cov that fails. Nothing is built. The mutants at the end each
+# change one line of one of the three files, and the case they name must then
+# fail.
 #
 # Usage: tests/check-coverage-floor.sh
 set -eu
 cd "$(dirname "$0")/.."
+# awk prints a decimal comma in some locales, and the cases hold a point.
+LC_ALL=C
+export LC_ALL
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/cov-floor.XXXXXX")
-trap 'rm -rf "${T:?}"' EXIT INT TERM
+trap 'rm -rf "${T:?}"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# stand_in <name> <line>...: a program for the cases that run coverage.sh whole
+stand_in() {
+	prog=${T:?}/bin/$1
+	shift
+	printf '%s\n' '#!/bin/sh' "$@" > "$prog"
+	chmod +x "$prog"
+}
+mkdir "${T:?}/bin"
+stand_in cc 'echo "clang version 21.0.0"'
+stand_in xcrun 'echo "$2"'
+stand_in make ': > made'
+stand_in llvm-profdata ':'
+# src/common 508 of 1000 lines and src/server 200 of 400, or it fails between
+stand_in llvm-cov 'lcov() { printf "SF:$PWD/src/%s\nLF:%d\nLH:%d\nend_of_record\n" "$@"; }' \
+	'lcov common/a.c 1000 508' '[ -z "$STOP" ] || exit 1' 'lcov server/c.c 400 200'
 
 # wanted <name>: does this case run? A mutant runs only the case it names.
 wanted() {
@@ -31,6 +56,15 @@ failed() {
 	bad=1
 }
 
+# judge <status> <status wanted> <output, a glob>
+judge() {
+	[ "$1" = "$2" ] || { failed "exit $1, want $2"; return 0; }
+	case $(cat "${T:?}/out") in
+		$3) ;;
+		*) failed "the output is not '$3'" ;;
+	esac
+}
+
 # check <status> <output, a glob> <argument of coverage-check.sh>...
 check() {
 	want=$1
@@ -38,11 +72,41 @@ check() {
 	shift 2
 	got=0
 	sh "$dir/coverage-check.sh" "$@" > "${T:?}/out" 2>&1 || got=$?
-	[ "$got" = "$want" ] || { failed "exit $got, want $want"; return 0; }
-	case $(cat "${T:?}/out") in
-		$text) ;;
-		*) failed "the output is not '$text'" ;;
-	esac
+	judge "$got" "$want" "$text"
+}
+
+# whole <name> <status> <output, a glob> <"", or 1: llvm-cov fails> <floor
+# line>...: coverage.sh itself, in a tree of its own, in a locale with a
+# decimal comma where the system has it. The file "made" says that make ran.
+whole() {
+	wanted "$1" || return 0
+	want=$2 text=$3 stop=$4
+	shift 4
+	rm -rf "${T:?}/tree"
+	mkdir -p "${T:?}/tree/scripts"
+	cp "$dir/coverage.sh" "$dir/coverage-check.sh" "${T:?}/tree/scripts/"
+	printf '%s\n' "$@" > "${T:?}/tree/scripts/coverage-floor"
+	got=0
+	STOP=$stop CC=cc PATH=${T:?}/bin:$PATH LC_ALL=de_DE.UTF-8 \
+		sh "${T:?}/tree/scripts/coverage.sh" > "${T:?}/out" 2>&1 || got=$?
+	judge "$got" "$want" "$text"
+}
+
+# rows <lines>: a report with a row for each count of covered lines of a file
+# of 7, 750 and 2000 lines, each row with <lines> more: at most 3 of 750.
+rows() {
+	awk -v more="$1" 'BEGIN {
+		n = split("7 750 2000", size)
+		for (i = 1; i <= n; i++) {
+			l = size[i]
+			d = l == 7 ? 0 : l == 750 && more > 3 ? 3 : l == 750 && more < -3 ? -3 : more
+			for (c = 0; c <= l; c++) {
+				k = c + d < 0 ? 0 : c + d > l ? l : c + d
+				printf "  src/%d/%d.c %d %d %.2f%%\n", l, c, l, k, 100 * k / l
+			}
+		}
+		print "  TOTAL 1 1 100.00%"
+	}'
 }
 
 # run <name> <status> <output, a glob> <tool> <report> <floor line>...
@@ -94,23 +158,27 @@ cases() {
 	{ sed -n '/^report() {$/,/^}$/p' "$dir/coverage.sh"; echo 'report "$1"'; } > "${T:?}/report.sh"
 	# src/common 508 of 1000 lines, src/server 200 of 400, total 708 of 1400
 	sample good 'src/common/a.c 600 300' 'src/common/shared/b.c 400 192' 'src/server/c.c 400 200'
-	# cl_parse.c 100 of 200 lines, in 1000 of 1900 of src/client
-	sample files 'src/client/cl_parse.c 200 100' 'src/client/cl_main.c 1700 800'
-	# 18.996% and 19.000%, both printed as 19.00%
+	# cl_parse.c 110 of 200 lines, cl_download.c 90 of 100, src/client 1100 of 2000
+	sample files 'src/client/cl_parse.c 200 90' 'src/client/cl_download.c 100 10' 'src/client/cl_main.c 1700 800'
+	# 18.996% and 19.000%, both printed as 19.00%, and 9 and 10 lines more
 	sample under 'src/server/c.c 4243 3437'
 	sample exact 'src/server/c.c 4300 3483'
+	sample nine 'src/server/c.c 4300 3474'
+	sample ten 'src/server/c.c 4300 3473'
 	: > "${T:?}/empty"
 	grep -v TOTAL "${T:?}/good" > "${T:?}/cut" || true
 
 	run "old one-line file" 0 'coverage: ok*' llvm-cov good 'llvm-cov 50' 'gcov 25'
-	run "total below floor" 1 '*TOTAL covers 708 of 1400 lines (50.57%), below its floor of 51%*' llvm-cov good 'llvm-cov 51'
+	run "total below floor" 1 '*TOTAL covers 708 of 1400 lines (50.57%), below its floor of 51%*: doc/085_unittests.md, "Coverage"' \
+		llvm-cov good 'llvm-cov 51'
 	run "directory at floor" 0 'coverage: ok*' llvm-cov good 'llvm-cov 50' 'llvm-cov src/server 50'
 	run "directory below floor" 1 '*src/common covers 508 of 1000 lines (50.80%), below its floor of 51%*' \
 		llvm-cov good 'llvm-cov 50' 'llvm-cov src/common 51'
 
-	run "file below floor" 1 '*src/client/cl_parse.c covers 100 of 200 lines (50.00%), below its floor of 51%*' \
-		llvm-cov files 'llvm-cov 52' 'llvm-cov src/client 52' 'llvm-cov src/client/cl_parse.c 51'
-	run "file at floor" 0 'coverage: ok*' llvm-cov files 'llvm-cov 52' 'llvm-cov src/client/cl_parse.c 50'
+	run "file below floor" 1 '*src/client/cl_parse.c covers 110 of 200 lines (55.00%), below its floor of 56%*' \
+		llvm-cov files 'llvm-cov 55' 'llvm-cov src/client 55' 'llvm-cov src/client/cl_parse.c 56'
+	run "files at floor" 0 'coverage: ok*' \
+		llvm-cov files 'llvm-cov 55' 'llvm-cov src/client/cl_download.c 90' 'llvm-cov src/client/cl_parse.c 55'
 
 	# The lines, not the printed percent
 	run "18.996% is below 19%" 1 '*src/server covers 806 of 4243 lines (19.00%), below its floor of 19%*' \
@@ -119,20 +187,40 @@ cases() {
 		llvm-cov under 'llvm-cov 19'
 	run "19.000% is not below 19%" 0 'coverage: ok*' llvm-cov exact 'llvm-cov 19' 'llvm-cov src/server 19'
 
-	# One point prints the line to write, rounded down; two points fail
+	# The line to write is printed from one point and ten lines above a floor,
+	# or in a small file one point and a half; two points fail
 	run "total one point above" 0 "*RATCHET: TOTAL*replace 'llvm-cov 49' with 'llvm-cov 50'*coverage: ok*" \
 		llvm-cov good 'llvm-cov 49'
 	run "directory 1.996 points above" 0 \
 		"*RATCHET: src/server*replace 'llvm-cov src/server 17' with 'llvm-cov src/server 18'*coverage: ok*" \
 		llvm-cov under 'llvm-cov 18' 'llvm-cov src/server 17'
-	run "total two points above" 1 "*FAIL: RATCHET: TOTAL*replace 'llvm-cov 17' with 'llvm-cov 19'" \
+	run "one point and ten lines above" 0 \
+		"*RATCHET: src/server*replace 'llvm-cov src/server 18' with 'llvm-cov src/server 19'*coverage: ok*" \
+		llvm-cov ten 'llvm-cov 19' 'llvm-cov src/server 18'
+	run "one point and nine lines above" 0 'coverage: ok*' llvm-cov nine 'llvm-cov 18' 'llvm-cov src/server 18'
+	run "one point above" 0 'coverage: ok*' llvm-cov exact 'llvm-cov 18' 'llvm-cov src/server 18'
+	run "total two points above" 1 "*FAIL: RATCHET: TOTAL*replace 'llvm-cov 17' with 'llvm-cov 18'" \
 		llvm-cov exact 'llvm-cov 17'
 	run "directory two points above" 1 \
-		"*FAIL: RATCHET: src/server*replace 'llvm-cov src/server 48' with 'llvm-cov src/server 50'" \
+		"*FAIL: RATCHET: src/server*replace 'llvm-cov src/server 48' with 'llvm-cov src/server 49'" \
 		llvm-cov good 'llvm-cov 50' 'llvm-cov src/server 48'
 	run "every line to write in one run" 1 \
-		"*with 'llvm-cov 50'*with 'llvm-cov src/common 50'*with 'llvm-cov src/server 50'" \
+		"*with 'llvm-cov 50'*with 'llvm-cov src/common 50'*with 'llvm-cov src/server 49'" \
 		llvm-cov good 'llvm-cov 0' 'llvm-cov src/common 0' 'llvm-cov src/server 0'
+	if wanted "the lines to write pass"; then
+		rows 0 > "${T:?}/rows"
+		awk 'BEGIN { print "llvm-cov 99" } $1 != "TOTAL" { print "llvm-cov", $1, 0 }' "${T:?}/rows" > "${T:?}/floor"
+		check 1 '*' "${T:?}/floor" llvm-cov "${T:?}/rows"
+		sed -n "s/.* replace '.*' with '\(.*\)'\$/\1/p" "${T:?}/out" > "${T:?}/written"
+		awk 'NR == FNR { to[$2] = $0; next } { print ($2 in to ? to[$2] : $0) }' "${T:?}/written" "${T:?}/floor" > "${T:?}/floors"
+		# with nothing more to write for the same run
+		check 0 'coverage: ok*' "${T:?}/floors" llvm-cov "${T:?}/rows"
+		# and still when 10 lines of 2000, or 3 of 750, come or go
+		for more in -10 -3 3 10; do
+			rows "$more" > "${T:?}/rows"
+			check 0 '*coverage: ok*' "${T:?}/floors" llvm-cov "${T:?}/rows"
+		done
+	fi
 	run "gcov above floor only prints" 0 "*RATCHET: TOTAL*replace 'gcov 25' with 'gcov 50'*coverage: ok*" \
 		gcov good 'llvm-cov 99' 'gcov 25'
 
@@ -172,9 +260,15 @@ cases() {
 			grep -qE "^llvm-cov $d [0-9]+\$" "$dir/coverage-floor" || failed "no 'llvm-cov $d N' line in coverage-floor"
 		fi
 	done
-	if wanted "the floor file is read before the build"; then
-		awk '/--floor-only "\$floorfile"/ { f = 1 } /^\tmake -B / { exit !f } END { exit !f }' "$dir/coverage.sh" ||
-			failed "coverage.sh does not validate the floor file before make"
+
+	# coverage.sh as a whole: 50.57% in total
+	whole "a whole run" 0 '*coverage: ok (total 50.57%, llvm-cov)' '' 'llvm-cov 50' 'llvm-cov src/server 49' 'gcov 25'
+	whole "a whole run below a floor" 1 '*src/server covers 200 of 400 lines (50.00%), below its floor of 51%*' '' \
+		'llvm-cov 50' 'llvm-cov src/server 51' 'gcov 25'
+	whole "an llvm-cov that fails" 1 '*coverage: llvm-cov export failed' 1 'llvm-cov 50' 'gcov 25'
+	whole "a malformed floor file" 1 "*the 'gcov' floor must be*" '' 'llvm-cov 50' 'gcov x'
+	if wanted "a malformed floor file"; then
+		[ ! -e "${T:?}/tree/made" ] || failed "make ran before the floor file was read"
 	fi
 	[ "$bad" -eq 0 ]
 }
@@ -207,9 +301,10 @@ mutant "total two points above" $c 's/fail("RATCHET: " \(.*\) todo)$/print("RATC
 mutant "old one-line file" coverage.sh 's/%8d %7\.2f%%\\n", tk/%8d 7 %7.2f%%\\n", tk/'
 mutant "old one-line file" coverage.sh 's/%7\.2f%%\\n", "TOTAL"/%7.1f%%\\n", "TOTAL"/'
 mutant "old one-line file" coverage.sh 's/printf .*"TOTAL", .*/printf "TOTAL %.2f%% of %d lines\\n", pct(all, allm), all/'
-mutant "the floor file is read before the build" coverage.sh '/--floor-only "/d'
-mutant "file at floor" coverage.sh '/own\[i\], ol\[i\]/d'
-mutant "file at floor" $c 's/$2 ~ [^ ]* ? $2 : $2/$2/'
+mutant "files at floor" coverage.sh '/own\[i\], ol\[i\]/d'
+mutant "files at floor" coverage.sh 's/cl_(download|parse)/cl_(parse)/'
+mutant "files at floor" coverage.sh 's/ol\[i\] - om\[i\], pct(ol\[i\], om\[i\])/om[i], pct(ol[i], ol[i] - om[i])/'
+mutant "files at floor" $c 's/$2 ~ [^ ]* ? $2 : $2/$2/'
 mutant "a floor for src/client/cl_parse.c" coverage-floor '/cl_parse\.c [0-9]/d'
 # The other conditions on a row
 mutant "a directory twice" $c 's/ || $1 in lines//'
@@ -219,12 +314,30 @@ mutant "no lines" $c 's/$2 + 0 == 0 || //'
 mutant "covered above lines" $c 's/$3 + 0 > $2 + 0 || //'
 mutant "an extra column" $c 's/" $0 "/a row/'
 mutant "unknown directory (floor 0)" $c 's/if (!(r in lines)) {/if (0) {/'
+mutant "total below floor" $c 's/if (below) print/if (0) print/'
 # The ratchet: one point, two points, for a directory, unrounded, not for gcov
-mutant "total one point above" $c 's/(f + 1) \* l/(f + 2) * l/'
+mutant "total one point above" $c 's/if (to <= f) continue/if (to <= f + 1) continue/'
 mutant "directory two points above" $c 's/>= (f + 2) \* l/> (f + 2) * l/'
 mutant "directory two points above" $c 's/tool == "llvm-cov" &&/name == "TOTAL" \&\&/'
 mutant "directory 1.996 points above" $c 's/100 \* c >= (f + 2) \* l/percent[r] + 0 >= f + 2/'
-mutant "directory 1.996 points above" $c 's/int(100 \* c \/ l)/int(percent[r])/'
 mutant "gcov above floor only prints" $c 's/tool == "llvm-cov" && //'
+# The floor to write: ten lines, half a percent of a small file, one less
+mutant "one point and ten lines above" $c 's/ - to \* l < (/ - to * l <= (/'
+mutant "one point and ten lines above" $c 's/(l < 2000 ? l \/ 2 : 1000)/l \/ 2/'
+mutant "one point and nine lines above" $c 's/: 1000)/: 900)/'
+mutant "the lines to write pass" $c 's/(l < 2000 ? l \/ 2 : 1000)/1000/'
+mutant "the lines to write pass" $c 's/ to--$/ to++/'
+# coverage.sh drops the status of the floor check or of llvm-cov, checks the
+# file alone or the other tool, or reads the file too late or not for gcov
+mutant "a whole run below a floor" coverage.sh '$d'
+mutant "a whole run below a floor" coverage.sh '$s/$/ || true/'
+mutant "a whole run below a floor" coverage.sh '$s/.*/sh scripts\/coverage-check.sh --floor-only "$floorfile" "$tool"/'
+mutant "a whole run below a floor" coverage.sh '$s/"$tool"/gcov/'
+mutant "an llvm-cov that fails" coverage.sh 's/ || fail "llvm-cov export failed"/ || true/'
+mutant "a malformed floor file" coverage.sh 's/"$t" || exit 1$/"$t" || true/'
+mutant "a malformed floor file" coverage.sh 's/^for t in llvm-cov gcov; do$/for t in llvm-cov; do/'
+mutant "a malformed floor file" coverage.sh '/^for t in/,/^done$/{H;d;};/^export LC_ALL$/G'
+# coverage.sh in the caller's locale, where the system has that of whole()
+[ "$(LC_ALL=de_DE.UTF-8 awk 'BEGIN { printf "%.1f", 0.5 }')" != 0,5 ] || mutant "a whole run" coverage.sh '/^LC_ALL=C$/d'
 [ "$mbad" -eq 0 ] || exit 1
 echo "check-coverage-floor: ok"
