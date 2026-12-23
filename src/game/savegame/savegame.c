@@ -1414,30 +1414,6 @@ CheckTeams(FILE *f)
 }
 
 /*
- * The moves of a monster lead to each of these, and
- * nobody asks there. It has all four since it was
- * spawned; the driver of a turret has only a stand.
- */
-static void
-CheckMonsters(FILE *f)
-{
-	const edict_t *ent;
-	int i;
-
-	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
-	{
-		const monsterinfo_t *info = &ent->monsterinfo;
-
-		if (((ent->think == monster_think) || info->walk || info->run || info->checkattack) &&
-			(!info->stand || !info->walk || !info->run || !info->checkattack))
-		{
-			fclose(f);
-			gi.error("Damaged savegame: the monster %d has no stand, walk, run or checkattack", i);
-		}
-	}
-}
-
-/*
  * Reads a level back into the memory.
  * SpawnEntities were already called
  * in the same way when the level was
@@ -1523,7 +1499,6 @@ ReadLevel(const char *filename)
 	}
 
 	CheckTeams(f);
-	CheckMonsters(f);
 
 	fclose(f);
 

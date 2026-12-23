@@ -1075,29 +1075,14 @@ void
 target_lightramp_think(edict_t *self)
 {
 	char style[2];
-	double letter;
 
 	if (!self || !self->enemy)
 	{
 		return;
 	}
 
-	letter = 'a' + self->movedir[0] +
-			 (level.time - self->timestamp) / FRAMETIME * self->movedir[2];
-
-	/* A ramp down to 'a' comes out a little below it at its end,
-	   and that is sent as it always was. A speed that is no multiple
-	   of a frame goes further, and a savegame can hold any number. */
-	if (!(letter >= 'a' - 1))
-	{
-		letter = 'a';
-	}
-	else if (letter > 'z')
-	{
-		letter = 'z';
-	}
-
-	style[0] = letter;
+	style[0] = 'a' + self->movedir[0] +
+			   (level.time - self->timestamp) / FRAMETIME * self->movedir[2];
 	style[1] = 0;
 	gi.configstring(CS_LIGHTS + self->enemy->style, style);
 
@@ -1107,7 +1092,7 @@ target_lightramp_think(edict_t *self)
 	}
 	else if (self->spawnflags & 1)
 	{
-		float temp;
+		char temp;
 
 		temp = self->movedir[0];
 		self->movedir[0] = self->movedir[1];

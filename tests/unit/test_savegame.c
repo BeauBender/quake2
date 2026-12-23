@@ -18,8 +18,8 @@
  * out of a save, a map or a link that leads to nothing, about those of a
  * long game, which are as they were, about an error in the middle of a use
  * and about where the players of a coop game start (FIX472). Behind them are
- * those of FIX488: trains, beams and light ramps of a map that had no end or
- * no range, a monster of a save without a function, and one without an enemy.
+ * those of FIX488: trains and beams of a map that had no end, and a monster
+ * without an enemy.
  *
  * =======================================================================
  */
@@ -34,7 +34,6 @@
 #include "test.h"
 #include "../../src/game/header/local.h"
 #include "../../src/game/savegame/savegame.h"
-#include "level_server.h"
 
 extern game_export_t *ge; /* sv_game.c */
 qboolean SV_CopySaveGame(char *src, char *dst); /* sv_save.c */
@@ -1892,134 +1891,6 @@ TEST(map_beams_through_two_in_one_place)
 		t488_run(maps[i].name, maps[i].ents, t488_beam_child, (void *)&maps[i].does);
 	}
 
-	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
-}
-
-/* The brightness of the light is from a to z, or the one below a: a ramp
-   down to a has always come out there at its end. */
-static void
-t488_letter(const char *name)
-{
-	const char *is = ls_string(CS_LIGHTS + 33);
-
-	if ((strlen(is) != 1) || (is[0] < 'a' - 1) || (is[0] > 'z'))
-	{
-		t_fail(__FILE__, __LINE__, "%s: \"%s\"", name, is);
-	}
-}
-
-/* One ramp for each case, and one light. */
-static void
-t488_ramp_child(void *arg)
-{
-	static const float bad[] = {1e30f, -1e30f, INFINITY, -INFINITY, NAN, 300, -300};
-	edict_t *ramp, *player;
-	char sent[31] = "";
-	int i, k, frame;
-
-	t450_start();
-	player = &ge->edicts[1];
-
-	/* what a map can ask for */
-	for (i = 0; (ramp = t472_named(va("r%d", i))) != NULL; i++)
-	{
-		for (k = 0; k < 2; k++)
-		{
-			ramp->use(ramp, player, player);
-
-			for (frame = 0; frame < 30; frame++)
-			{
-				sent[frame] = ls_string(CS_LIGHTS + 33)[0];
-				t488_letter(ramp->targetname);
-				ge->RunFrame();
-			}
-
-			if (i == 0)
-			{
-				T_EQ_STR(sent, k ? "mlkkjiihhggfeeddcbbaa`````````" : "aabbcddeefgghhijjkklmmmmmmmmmm");
-			}
-		}
-	}
-
-	T_EQ_INT(i, 5);
-
-	/* what a save can hold */
-	ramp = t472_named("r0");
-
-	for (i = 0; i < (int)ARRLEN(bad) * 4; i++)
-	{
-		ramp->movedir[0] = 3;
-		ramp->movedir[1] = 9;
-		ramp->movedir[2] = 0.3f;
-		ramp->use(ramp, player, player);
-		*((i % 4) == 3 ? &ramp->timestamp : &ramp->movedir[i % 4]) = bad[i / 4];
-
-		for (frame = 0; frame < 30; frame++)
-		{
-			ge->RunFrame();
-			t488_letter(va("%d", i));
-		}
-	}
-
-	printf("t450 end\n");
-}
-
-#define T488_RAMP(name, letters, more) \
-	"{\n\"classname\" \"target_lightramp\"\n\"targetname\" \"" name "\"\n\"target\" \"l\"\n" \
-	"\"spawnflags\" \"1\"\n\"message\" \"" letters "\"\n" more "}\n"
-
-/* What a ramp makes of its numbers is a letter (FIX488). */
-TEST(map_ramps_of_a_light)
-{
-	t450_module();
-	t488_run("ramps", "{\n\"classname\" \"light\"\n\"targetname\" \"l\"\n\"style\" \"33\"\n}\n"
-		T488_RAMP("r0", "am", "\"speed\" \"2\"\n") T488_RAMP("r1", "bq", "")
-		T488_RAMP("r2", "az", "\"speed\" \"0.25\"\n") T488_RAMP("r3", "za", "\"speed\" \"0.25\"\n")
-		T488_RAMP("r4", "az", "\"speed\" \"-1\"\n"), t488_ramp_child, NULL);
-	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
-}
-
-/* The save t450bad: the whole one, and the name of a function is not in it. */
-static void
-t488_leave_out(int at, size_t ofs)
-{
-	const int field = at + (int)sizeof(int) + (int)ofs, len = t450_int(field), text = t450_text(at, ofs);
-	const int none = 0;
-	FILE *f;
-
-	T_REQUIRE((len > 0) && SV_CopySaveGame("t450ok", "t450bad"));
-	f = fopen(t450_path("t450bad", "t450.sav"), "wb");
-	T_REQUIRE(f != NULL);
-	fwrite(t450_buf, field, 1, f);
-	fwrite(&none, sizeof(none), 1, f);
-	fwrite(t450_buf + field + sizeof(none), text - field - sizeof(none), 1, f);
-	fwrite(t450_buf + text + len, t450_size - text - len, 1, f);
-	T_CHECK(fclose(f) == 0);
-}
-
-/* A monster of a save has all that its moves lead to (FIX488). The whole save,
-   which each case loads too, has a driver of a turret: it has only a stand. */
-TEST(savegame_monster_without_a_function)
-{
-	static const size_t needs[] = {
-		FOFS(monsterinfo.stand), FOFS(monsterinfo.walk), FOFS(monsterinfo.run), FOFS(monsterinfo.checkattack)
-	};
-	int i;
-
-	t450_save(t472_ents);
-	t450_read("t450.sav");
-
-	for (i = 0; i < (int)ARRLEN(needs); i++)
-	{
-		t488_leave_out(t450_class("monster_soldier"), needs[i]);
-		t450_load("a function left out of a soldier", i, "has no stand, walk, run or checkattack");
-	}
-
-	/* nobody needs these */
-	t488_leave_out(t450_class("monster_soldier"), FOFS(monsterinfo.sight));
-	t450_load("a soldier without a sight", 0, NULL);
-	t488_leave_out(t450_class("monster_soldier"), FOFS(monsterinfo.dodge));
-	t450_load("a soldier without a dodge", 0, NULL);
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
