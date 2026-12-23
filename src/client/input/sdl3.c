@@ -3707,14 +3707,16 @@ IN_ApplyJoyPreset(void)
 }
 
 /*
- * The preset that the five speeds match, for the menu's slider, which shows joy_sensitivity. The player's own number
- * follows the player's own speeds alone: with a server's the page shows "custom" (FIX482).
+ * The preset that the five speeds match, for the menu's slider, which shows joy_sensitivity: a server's number too,
+ * while its preset is in force. The number follows the player's own speeds alone, and is the player's then: where a
+ * server named the speeds themselves the page shows "custom" (FIX482).
  */
 #define EQF(a, b) (fabsf((a) - (b)) < 1.0e-6f)
 qboolean
 IN_MatchJoyPreset(void)
 {
 	static const int num_presets = ARRLEN(joy_presets);
+	const float number = joy_sensitivity->value;
 
 	for (int i = 0; i < num_presets; i++)
 	{
@@ -3724,7 +3726,7 @@ IN_MatchJoyPreset(void)
 			&& EQF(joy_presets[i].extra_pitchspeed, joy_extra_pitchspeed->value)
 			&& EQF(joy_presets[i].ramp_time, joy_ramp_time->value))
 		{
-			if (joy_sensitivity->value == i || Cvar_ServerWrote("joy_sensitivity"))
+			if (number == i || (Cvar_ServerWrote("joy_sensitivity") && lroundf(Q_clamp(number, 0, num_presets - 1)) == i))
 			{
 				return true;
 			}
@@ -3737,7 +3739,7 @@ IN_MatchJoyPreset(void)
 				}
 			}
 
-			Cvar_SetValueFrom("joy_sensitivity", i, "joy_sensitivity");
+			Cvar_PutBack("joy_sensitivity", va("%d", i), TEXT_PLAYER);
 			joy_sensitivity->modified = false;
 			joy_own_sensitivity = i;
 			return true;
