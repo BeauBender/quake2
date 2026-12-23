@@ -2211,10 +2211,10 @@ RW_CHILD(runaway_leaves_the_load_that_waited)
 {
 	static const struct
 	{
-		const char *yq2;   /* a/yq2.cfg */
-		const char *typed; /* and a server's message names a then, or: */
-		int aliases;       /* so many in the next run, and the game b */
-		const char *game;
+		const char *yq2;   /* a/yq2.cfg. If it is empty, a message names a */
+		const char *typed; /* in the run before that */
+		int aliases;       /* so many texts in front of a "game b" behind it */
+		const char *game;  /* in force at the end, with its files loaded */
 	} rows[] = {
 		{ "wait\nt_loop\n", "game a\n", 0, "a" },
 		{ "wait\ngame b\nt_loop\n", "game a\n", 0, "b" },
