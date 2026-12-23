@@ -2484,6 +2484,35 @@ TEST(sv_demo_message_keeps_its_owner_when_a_game_starts)
 	t273_run(t455_mid_demo_child, NULL, out, sizeof(out));
 }
 
+/* A demo plays here, and the client went back to a server on another computer.
+   The player's line starts a game while that server's message is read: the
+   message is not the demo's, so it is read on (FIX486). */
+static void
+t486_remote_child(void *arg)
+{
+	t455_start();
+	t455_state(T455_NONE);
+	Q_strlcpy(cls.servername, "192.0.2.1", sizeof(cls.servername));
+	t455_player("t455drop\ndemomap t455d.dm2\nreconnect\n");
+	T_EQ_INT(Com_ServerState(), ss_demo);
+	T_EQ_INT(cls.state, ca_connecting);
+	T_EQ_STR(cls.servername, "192.0.2.1");
+	cls.state = ca_connected;
+	Cbuf_AddText("map t272ok\n");
+	t455_message("", "", "t455who\n");
+	t455_plays(__LINE__, "t272ok");
+	T_EQ_INT(t455_who, TEXT_SERVER);
+	printf("t273 end\n");
+}
+
+TEST(sv_remote_message_is_read_on_when_a_demo_here_ends)
+{
+	char out[16384];
+
+	t272_write_map("maps/t272ok.bsp");
+	t273_run(t486_remote_child, NULL, out, sizeof(out));
+}
+
 /* The player leaves a demo for a level: the client, which reads what comes
    next as the text of a game that runs here, gets no more of the demo. */
 static void
