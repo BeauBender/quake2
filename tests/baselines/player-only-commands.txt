@@ -214,10 +214,11 @@ open status prints the level and the players
 # command, alias or cvar goes to the server the client is connected to. A
 # setting that a server's line changed is left out of config.cfg, so the
 # player's saved value is lost. What the engine derives from such a setting on a
-# later frame is saved as the player's: gender from skin. The stick speeds from
-# joy_sensitivity are not, since FIX482. Changing game while no game or demo runs here, as
-# set, toggle and reset can, writes config.cfg, makes the new game's directory,
-# runs its configs, and starts the renderer and the sound again.
+# later frame, the stick speeds from joy_sensitivity and gender from skin, is a
+# server's too, and the player's saved value stays (FIX482). Changing game while
+# no game or demo runs here, as set, toggle and reset can, writes config.cfg,
+# makes the new game's directory, runs its configs, and starts the renderer and
+# the sound again.
 open alias defines an alias, in place of one of that name, or prints them all
 open cmdlist prints the names of the commands
 open cvarlist prints the cvars

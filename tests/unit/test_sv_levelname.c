@@ -2906,7 +2906,12 @@ t482_start_child(void *arg)
 	t455_player(va("game \"%s\"\n", in_use));
 	t482_make_old();
 	t455_player(va("game \"%s\"\n", runs));
-	t482_make_old();
+
+	if (strcmp(runs, "t482new"))
+	{
+		t482_make_old();
+	}
+
 	t455_player(va("game \"%s\"\n", r->own));
 	Q_strlcpy(userGivenGame, r->own, sizeof(userGivenGame));
 
@@ -2971,6 +2976,8 @@ TEST(sv_a_new_game_finds_no_old_level)
 		{ "t482mine", "t482theirs", NULL, "gamemap t272ok", T455_LINE, 0, false, true },
 		{ "t482mine", "t482theirs", NULL, "map t482.pcx", T455_LINE, 0, false, true },
 		{ "t482mine", NULL, "t482late", "map t272ok", T455_LINE, 0, false, false },
+		/* no game was ever played in the player's own */
+		{ "t482new", "t482theirs", NULL, "map t272ok", T455_LINE, 0, false, true },
 		/* a picture or a demo that loops is no game */
 		{ "t482mine", "t482theirs", NULL, "demomap t482.pcx", T455_LINE, 0, true, true },
 		/* the directory stays: as ever */
