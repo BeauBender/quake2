@@ -48,6 +48,7 @@ qboolean VID_HasRenderer(const char *renderer);
 void	VID_Init(void);
 void	VID_Shutdown(void);
 void	VID_CheckChanges(void);
+void	VID_Restart_f(void);	/* the renderer starts again at the next frame: vid_restart, and the video menu */
 
 /* pins_replay: a renderer-API trace fed to the loaded renderer */
 qboolean VID_OpenReplay(const char *path);
@@ -55,6 +56,10 @@ int VID_ReplayFrame(void);
 void VID_CloseReplay(void);
 
 void	VID_MenuInit(void);
+/* a renderer was loaded, after its Init: what the video menu waited for (TASK335) */
+void	VID_MenuRestarted(void);
+void	VID_MenuTick(void);
+void	VID_MenuHoldScreen(qboolean hold);
 void	VID_MenuDraw(void);
 const char *VID_MenuKey(int);
 
@@ -108,6 +113,8 @@ void GLimp_RequestOrientation(int bits);
 /* Relative mouse mode requests: none to turn it on without a mouse on uikit; a failure is reported once per run of failures. */
 qboolean GLimp_RelativeMouseWanted(const char *driver, qboolean have_mouse, qboolean grab);
 qboolean GLimp_RelativeMouseReport(qboolean ok, qboolean *reported);
+
+/* The pointer's rules, up to GLimp_ButtonChanged below, are in input/pointer.c, which no renderer links. */
 
 /* Whether the mouse is grabbed (in_grab, vid_fullscreen, windowed_mouse); own_screen: an iPhone or iPad (FIX374). */
 qboolean GLimp_GrabWanted(qboolean own_screen, float fullscreen, float in_grab, float windowed_mouse);

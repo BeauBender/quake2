@@ -23,7 +23,8 @@
 # set is granted: the lock shell. It writes a lock.log row (granted, with
 # the label, the needs and the seconds waited), the quiet marker with
 # --quiet, and runs the command under the process supervisor; its release
-# (the EXIT trap) waits for the hold's live records, removes the quiet
+# (once the command is over; the EXIT trap's when a signal or an error
+# ends the shell first) waits for the hold's live records, removes the quiet
 # marker and the records directory, and writes the freed row (the label
 # and the seconds held). The grant frees the set once the lock shell is
 # reaped. Its status is the lock shell's: the command's own, 75 when the
@@ -51,17 +52,33 @@
 # shell of a pass-through writes the quiet marker with --quiet (only when
 # no live one is there) and becomes the command.
 #
-# Signals: the grant sends INT (unless ignored), TERM and HUP on to the
-# lock shell as TERM, and exits with the lock shell's status (143); a
-# signal to the process group (a terminal's Ctrl-C) reaches the lock shell
-# too, which then takes its own INT or the grant's TERM first: 130 or 143. The lock shell's INT, TERM and HUP traps
+# Signals: the grant runs the lock shell in a process group of its own
+# (FIX314), so a signal to the caller's process group (a terminal's Ctrl-C
+# or Ctrl-\) reaches only the grant. The grant sends INT and QUIT (each
+# unless ignored), TERM and HUP on to the lock shell as TERM, and exits
+# with the lock shell's status: 143 (a stop that reaches the grant's child
+# before it leaves the caller's group gives that signal's own, 130 say: the
+# header of grant.c). A lock shell that is stopped then is continued, and
+# not KILLed however long its own stop takes (--self-stop); but a stop of a
+# lock run that was started with TERM ignored is a KILL of the lock shell
+# (137), which frees the lock without the release below (the header of
+# grant.c, the stop of cmd). A signal that comes once the release has
+# begun is ignored: the command is over, and the status is its own (or
+# 125), not 143. The lock shell's INT, TERM and HUP traps
 # stop the command (bench_stop_group: TERM to the supervisor, which sends
 # the group TERM and CONT, KILL after bench_lock_grace) and wait for the
-# supervisor's "reaped" event before the release. A KILL of the lock shell
-# frees the grant at once: the supervisor sees its parent go and stops the
-# group, and that stop can overlap the next grant. A KILL of the grant
-# alone (the lock run's pid) frees the grant at once too, and the lock
-# shell runs its command on. Record 0016 rests the lock's guarantee on
+# supervisor's "reaped" event before the release. The supervisor is in the
+# lock shell's group. A KILL of the lock shell: the grant stops that group
+# before it frees the units (TERM, its --grace of bench_lock_grace plus 5,
+# then KILL), so the supervisor, which takes the TERM (or sees its parent
+# go), finishes its own stop of the command's group (KILL after
+# bench_lock_grace) first. A KILL of the grant alone (the lock run's pid,
+# or a KILL to the caller's group, which the lock shell has left) frees the
+# grant at once, and the grant's watcher, a member of the lock shell's
+# group, KILLs that group: the lock shell and its supervisor end, and the
+# command, in a group of its own, runs on. A TERM to that group ends the
+# watcher first, whoever sent it, and a KILL of the grant after that does
+# not reach a member that ignores TERM (the header of grant.c). Record 0016 rests the lock's guarantee on
 # each run's quiet evidence, so the overlap costs at most a measurement
 # that refuses itself (docs/runbook/TASK258.md).
 #
@@ -165,6 +182,13 @@
 # INT, TERM and HUP ignored, before it frees the lock and its quiet
 # marker; lock status shows them. A record from an older harness, with neither
 # group= nor hand=, holds the lock while its pid answers kill -0.
+#
+# A record that cannot be read, or that names no valid id, tells nothing of
+# its command (FIX329), so it holds the lock, by the id in its name, until a
+# later read or a person: lock status adds "unread=<id> runs" while a group
+# of that id has a member, else "unread=<id> rm -f '<path>'", to be run once
+# the command has ended. A records directory that cannot be
+# listed holds it too, shown as untold=unlisted.
 #
 # A hand record (TASK221, review round 2) is written for a bounded command
 # whose supervisor could not empty its group (its 126) but named no group
@@ -342,21 +366,26 @@ bench_lock_release() {
 		bench_lock_old_free
 		return 0
 	fi
-	BENCH_LOCK_OWNED=
 	# A command under the lock that could not be stopped may still run
 	# (FIX184): the lock stays held, and said, until no record of this
 	# hold is live. This release is the records' only waiter (TASK258
 	# slice 3b-1): no signal ends the wait, and a KILL of this shell
-	# frees the grant, which reads no record.
+	# frees the grant, which reads no record. So nothing else may end this
+	# shell before the wait is over (FIX329): no signal (its trap exits) and
+	# no command that fails (set -e). What still can, a fork that fails, runs
+	# the EXIT trap, whose release starts again, since the hold is given up
+	# only after the wait.
+	trap '' INT TERM HUP
+	set +e
 	bench_lock_hold "${BENCH_LOCK_MINE:-}" || :
 	if bench_lock_untold_live; then
-		trap '' INT TERM HUP
 		_rl_n=
 		if [ -n "$BENCH_LOCK_HAND" ]; then _rl_n="; $(bench_lock_hand_note)"; fi
-		bench_note "keeping the lock while recorded pid $BENCH_LOCK_UNTOLD may run: a command under it that could not be stopped$_rl_n"
+		bench_note "keeping the lock while recorded pid $BENCH_LOCK_UNTOLD may run: a command under it that could not be stopped$_rl_n${BENCH_LOCK_UNREAD:+; the record of $BENCH_LOCK_UNREAD could not be read: lock status shows its removal once its group is gone}"
 		while bench_lock_untold_live; do bench_nap 1; done
 		bench_note "the recorded commands have ended, or their pids are no longer theirs; freeing the lock"
 	fi
+	BENCH_LOCK_OWNED=
 	# The quiet marker goes after that wait, with the lock (FIX184, round
 	# 1): other sessions hold their work while the command may still run.
 	bench_quiet_release owned
@@ -682,22 +711,39 @@ bench_lock_old_who() {
 
 # bench_lock_old_where: where the holder in BENCH_LOCK_OLDH holds
 # <state>/lock, for the lock shell's give-up line (FIX324): as a lock shell
-# of this tree (its token names a live grant hold), or as an older tree's.
+# of this tree (its token names a live grant hold), or as an older tree's
+# (bench_lock_old_elder); neither for one that has gone meanwhile (FIX493).
 bench_lock_old_where() {
 	if bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then
 		echo "the bridge's lock directory, <state>/lock, as a lock shell of this tree"
-	else
+	elif bench_lock_old_elder; then
 		echo "an older tree's lock directory, <state>/lock,"
+	else
+		echo "<state>/lock"
 	fi
 }
 
+# bench_lock_old_elder (FIX493): the holder just read into BENCH_LOCK_OLDH
+# is an older tree's: its token names no live grant hold
+# (bench_lock_token_held) and, read again after that, the holder there has
+# the same token. A lock shell's release frees <state>/lock before its
+# grant's hold ends, so a hold of this tree that ended between the read and
+# the test has gone by then, or another holder has its place. Not so for a
+# lock shell ended by KILL: it frees nothing, and its holder is still taken
+# for an older tree's. The token names the hold and the text does not: an
+# older tree writes its holder file again, with the same token, once its
+# command has a pid. With no holder file read there is no second look: an
+# older tree's may just have come.
+bench_lock_old_elder() {
+	! bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)" || return 1
+	[ -z "$BENCH_LOCK_OLDH" ] || [ "$(bench_kv "$(bench_lock_old_holder)" token)" = "$(bench_kv "$BENCH_LOCK_OLDH" token)" ]
+}
+
 # bench_lock_old_other: <state>/lock is busy (bench_lock_old_busy) with
-# an older tree's holder: its token names no live grant hold
-# (bench_lock_token_held). A lock shell's holder is waited for in the
-# grant's own queue.
+# an older tree's holder (bench_lock_old_elder). A lock shell's holder is
+# waited for in the grant's own queue.
 bench_lock_old_other() {
-	bench_lock_old_busy || return 1
-	! bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"
+	bench_lock_old_busy && bench_lock_old_elder
 }
 
 # bench_lock_old_mine: <state>/lock holds a live holder of an older
@@ -711,7 +757,7 @@ bench_lock_old_other() {
 # bench_lock_caller_holds.
 bench_lock_old_mine() {
 	bench_lock_old_busy || :
-	[ -n "$BENCH_LOCK_OLDOWN" ] && ! bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 1
+	[ -n "$BENCH_LOCK_OLDOWN" ] && bench_lock_old_elder || return 1
 	bench_lock_old_met # under that hold: met it
 	return 0
 }
@@ -730,9 +776,9 @@ bench_lock_caller_holds() {
 # bench_lock_old_met: the bridge's removal trigger (FIX324, record 0017).
 # Called when <state>/lock has just been found busy (bench_lock_old_busy),
 # or held by the caller's own older hold (bench_lock_old_mine, review round
-# 1): when its holder is an older tree's (a holder file whose token names no
-# live grant hold, or a pre-3b-1 tree's records there; a directory with
-# neither has no holder to tell), appends one line "<UTC> met an older
+# 1), with an older tree's holder (bench_lock_old_elder): when there is one
+# (a holder file with a token, or a pre-3b-1 tree's records; a directory
+# with neither has no holder to tell), appends one line "<UTC> met an older
 # tree's holder in <state>/lock" to <state>/bridge.log, once per process.
 # The line names no holder, host or account; lock status shows the last
 # date. A failed write is no error. It appends only while bridge.log is
@@ -742,12 +788,7 @@ bench_lock_caller_holds() {
 # standard error.
 bench_lock_old_met() {
 	[ -z "$BENCH_LOCK_OLDMET" ] || return 0
-	_om_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
-	if [ -z "$_om_t" ]; then
-		bench_lock_old_records || return 0
-	elif bench_lock_token_held "$_om_t"; then
-		return 0
-	fi
+	[ -n "$(bench_kv "$BENCH_LOCK_OLDH" token)" ] || bench_lock_old_records || return 0
 	BENCH_LOCK_OLDMET=1
 	_om_f=${BENCH_STATE_DIR:?}/bridge.log
 	if [ -h "$_om_f" ] || { [ -e "$_om_f" ] && [ ! -f "$_om_f" ]; }; then
@@ -820,7 +861,7 @@ bench_lock_old_take() {
 			# reclaim cannot finish: the give-up line says so (FIX336 review
 			# round 1, correctness I2)
 			BENCH_LOCK_OLDKEEP="a reclaim that cannot finish (a reclaim guard <state>/reclaim.$(printf '%s' "${_ot_t:-noholder}" | LC_ALL=C tr -c 'A-Za-z0-9-' '?') left, or an entry in <state>/lock that rmdir cannot remove)"
-		else
+		elif bench_lock_old_elder; then
 			bench_lock_old_met
 		fi
 		_ot_miss=0
@@ -1020,12 +1061,15 @@ bench_lock_untold_reused() {
 
 BENCH_LOCK_UNTOLD=
 BENCH_LOCK_HAND=
+BENCH_LOCK_UNREAD=
 
 # bench_lock_hand_rm <id>: the command that removes the hand record <id>
 # by hand, its path in single quotes, a ' in it written '\'' (review round
-# 3, security N2), so a copied line cannot break
+# 3, security N2), so a copied line cannot break; in the release, where a
+# failed command ends nothing, the path as it is when the sed fails
 bench_lock_hand_rm() {
 	_lh_p=$(printf '%s' "${BENCH_LOCK_HOLD:?}/untold.$1" | sed "s/'/'\\\\''/g")
+	[ -n "$_lh_p" ] || _lh_p=${BENCH_LOCK_HOLD:?}/untold.$1
 	printf "rm -f '%s'" "$_lh_p"
 }
 
@@ -1040,35 +1084,77 @@ bench_lock_hand_note() {
 	printf '%s' "$_ln_o"
 }
 
+# bench_lock_kv <text> <key>: sets _kv_v to the value of the first "<key>="
+# line of <text>, as bench_kv prints it, with no process that could fail
+bench_lock_kv() {
+	_kv_v="
+$1"
+	case $_kv_v in
+	*"
+$2="*)
+		_kv_v=${_kv_v#*"
+$2="}
+		_kv_v=${_kv_v%%"
+"*}
+		;;
+	*) _kv_v= ;;
+	esac
+}
+
 # bench_lock_untold_live: a command recorded in the records directory
 # BENCH_LOCK_HOLD (bench_lock_record) may still run: a group record whose group still has
 # a member and no later group has its id, a hand record, or a record of an
 # older harness (neither group= nor hand=) whose pid answers kill -0. Sets
 # BENCH_LOCK_UNTOLD to those pids, one blank apart, and BENCH_LOCK_HAND to
 # the hand records among them. Only regular files are read, never a link.
+# Only what a record says makes it gone (FIX329): one whose read fails (its
+# cat was killed, or could not run), or that names no valid id, counts as
+# live by the id in its name, in BENCH_LOCK_UNTOLD and BENCH_LOCK_UNREAD (the
+# writer renames whole records into place, so none is ever half written);
+# and a directory that cannot be listed, or whose listing names a record
+# that the shell's pattern does not find, counts as the live record
+# "unlisted". The directory is there only once a record was written.
 bench_lock_untold_live() {
 	BENCH_LOCK_UNTOLD=
 	BENCH_LOCK_HAND=
-	[ -n "${BENCH_LOCK_HOLD:-}" ] || return 1
+	BENCH_LOCK_UNREAD=
+	if [ -z "${BENCH_LOCK_HOLD:-}" ] || [ ! -d "${BENCH_LOCK_HOLD:?}" ]; then return 1; fi
+	_lu_l=$(ls "${BENCH_LOCK_HOLD:?}" 2> /dev/null) || _lu_l=untold.0
+	case $_lu_l in *untold.[0-9]*) ;; *) return 1 ;; esac
 	for _lu_f in "${BENCH_LOCK_HOLD:?}"/untold.[0-9]*; do
+		case $_lu_f in
+		*'/untold.[0-9]*')
+			BENCH_LOCK_UNTOLD=unlisted
+			break
+			;;
+		esac
 		if [ ! -f "$_lu_f" ] || [ -h "$_lu_f" ]; then continue; fi
-		_lu_h=$(cat "$_lu_f" 2> /dev/null) || continue
-		_lu_p=$(bench_kv "$_lu_h" pid)
+		_lu_h=$(cat "$_lu_f" 2> /dev/null) || _lu_h=
+		bench_lock_kv "$_lu_h" pid
+		_lu_p=$_kv_v
 		# a leading zero is no id: kill -0 -- -01 is kill(-1, 0) (review
 		# round 2, security N1)
 		case $_lu_p in
-		'' | 0* | 1 | *[!0-9]*) continue ;;
+		'' | 0* | 1 | *[!0-9]*)
+			_lu_p=${_lu_f##*/untold.}
+			case $_lu_p in 0* | 1 | *[!0-9]*) continue ;; esac
+			BENCH_LOCK_UNTOLD="${BENCH_LOCK_UNTOLD:+$BENCH_LOCK_UNTOLD }$_lu_p"
+			BENCH_LOCK_UNREAD="${BENCH_LOCK_UNREAD:+$BENCH_LOCK_UNREAD }$_lu_p"
+			continue
+			;;
 		esac
 		# a hand record (TASK221, review round 2): no group to watch, so it
 		# is live until it is removed by hand
-		if [ "$(bench_kv "$_lu_h" hand)" = "$_lu_p" ]; then
+		bench_lock_kv "$_lu_h" hand
+		if [ "$_kv_v" = "$_lu_p" ]; then
 			BENCH_LOCK_UNTOLD="${BENCH_LOCK_UNTOLD:+$BENCH_LOCK_UNTOLD }$_lu_p"
 			BENCH_LOCK_HAND="${BENCH_LOCK_HAND:+$BENCH_LOCK_HAND }$_lu_p"
 			continue
 		fi
 		# a group record (TASK221): no process takes a group's id while the
 		# group has a member, so no ps is asked
-		if [ "$(bench_kv "$_lu_h" group)" = "$_lu_p" ]; then
+		bench_lock_kv "$_lu_h" group
+		if [ "$_kv_v" = "$_lu_p" ]; then
 			kill -0 -- "-$_lu_p" 2> /dev/null || continue # bounded-run: allowed: the lock: a recorded group still has a member; it signals none
 			# a later group under the same id: its leader started after the
 			# record was written (security I2, round 1)
@@ -1340,8 +1426,19 @@ bench_lock_run() {
 	# A nested call (the hold its token names is here) never waits: the
 	# grant passes it through or refuses it at once, so it has no watcher,
 	# which would outlive its command by a nap.
+	# The grant's grace between its TERM to the lock shell's group and its
+	# KILL (FIX314): the lock's own grace plus 5, so the supervisor in that
+	# group finishes its stop (TERM, bench_lock_grace, KILL) before the
+	# grant's KILL could end it (at most 999999999, the grant's cap).
+	# --self-stop: after a stop the lock shell bounds the command's stop
+	# itself (the supervisor), and may then keep the lock for a command that
+	# could not be stopped (bench_lock_release), so the grant continues it
+	# when it is stopped but does not KILL it for passing this grace (a
+	# caller that ignored TERM still gets its stop as a KILL: Signals, above).
+	_ru_gr=$(bench_lock_grace)
+	if [ "$_ru_gr" -ge 999999995 ]; then _ru_gr=999999999; else _ru_gr=$((_ru_gr + 5)); fi
 	if bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"; then
-		exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" \
+		exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" --grace "$_ru_gr" --self-stop \
 			--label "$_ru_label" -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
 	fi
 	_ru_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
@@ -1349,7 +1446,7 @@ bench_lock_run() {
 	rm -f "${_ru_ev:?}"
 	bench_lock_watch "$$" "$_ru_set" "$_ru_left" 0<&7 7<&- 9>&- &
 	exec 7<&-
-	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" \
+	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" --grace "$_ru_gr" --self-stop \
 		--label "$_ru_label" --events 9 -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
 }
 
@@ -1361,10 +1458,16 @@ bench_lock_run() {
 # marker with --quiet, when no live one is there, and becomes the command.
 # Otherwise it holds the lock: it exports BENCH_LOCK_TOKEN, writes the
 # lock.log row "granted", the quiet marker with --quiet, and runs the
-# command under the supervisor (bench_bounded_run, no wall time); the
-# EXIT trap's release follows. Exits with the command's status, 125 when
+# command under the supervisor (bench_bounded_run, no wall time), then the
+# release (bench_lock_release). Exits with the command's status, 125 when
 # the supervisor could not empty its group, 127 when it cannot be run.
 bench_lock_held() {
+	# The lock shell is in a background group (FIX314), where a terminal set
+	# to "stty tostop" stops a writer: with TTOU ignored its notes, and its
+	# supervisor's, are written as they were in the caller's group. The
+	# command does not get the ignore: the supervisor sets every signal to
+	# its default, and the pass-through below gives the caller's back.
+	trap '' TTOU
 	_lh_quiet=
 	if [ "${1:-}" = --quiet ]; then
 		_lh_quiet=1
@@ -1385,6 +1488,7 @@ bench_lock_held() {
 		# the hold; the lock shell of that hold removes it.
 		if [ -n "$_lh_quiet" ]; then bench_quiet_mark "$_lh_label" "$$"; fi
 		BENCH_QUIET_MINE=
+		trap - TTOU
 		exec "$@"
 	fi
 	BENCH_LOCK_MINE=$GRANT_TOKEN
@@ -1409,8 +1513,8 @@ bench_lock_held() {
 	if [ -n "$_lh_quiet" ]; then bench_quiet_mark "$_lh_label" "$$"; fi
 	# Under the supervisor (bench_bounded_run, no wall time), in a process
 	# group of its own. The lock shell waits for the supervisor with the
-	# wait builtin (sv_wait), so a TERM to the lock shell (the grant's, or
-	# one to its process group: Ctrl-C) runs bench.sh's trap at once, which
+	# wait builtin (sv_wait), so a TERM to the lock shell (the grant's, which
+	# is how a terminal's Ctrl-C reaches it, FIX314) runs bench.sh's trap at once, which
 	# stops the supervisor (bench_stop_group) and waits for it. A 126 is
 	# recorded (bench_bounded_untold) and exits 125, and the release keeps
 	# the lock while the group has a member.
@@ -1419,6 +1523,10 @@ bench_lock_held() {
 	_lh_st=0
 	BENCH_BOUNDED_QUIT= BENCH_BOUNDED_UNTIL=
 	bench_bounded_run "" "$(bench_lock_grace)" "$_lh_in" - "$@" || _lh_st=$?
+	# before the EXIT trap, in which an exit (a signal's, a failed fork's)
+	# ends this shell with no release; the EXIT trap then finds it done, or
+	# does it again when it was cut short
+	bench_lock_release
 	exit "$_lh_st"
 }
 
@@ -1489,7 +1597,9 @@ bench_lock_status_bridge() {
 # "lock=held label=<label> pid=<the grant> child=<the lock shell>
 # alive=yes since=<UTC> needs=<a,b>", with " untold=<pids>" and
 # " hand=<ids>" for the hold's live records and a line "hand=<id> rm -f
-# '<path>'" for each hand record; then a line for each live waiter, in the
+# '<path>'" for each hand record, and "unread=<id> rm -f '<path>'" for each
+# record that could not be read ("unread=<id> runs" while a group of that id
+# has a member); then a line for each live waiter, in the
 # order they get the lock: "waiter=<n> label=<label> pid=<pid>
 # since=<UTC> needs=<a,b>"; then, while cpu units are held, "cpu=<the
 # count in force> held=<units held>" (FIX323); then, for each records
@@ -1538,15 +1648,21 @@ bench_lock_status() {
 			# any, and the hand records among them: "hand=<ids>" on the lock
 			# line, then a line "hand=<id> rm -f '<path>'" for each (review
 			# round 3)
-			_ls_u= _ls_x=
+			_ls_u= _ls_x= _ls_z=
 			if bench_lock_hold "$_ls_a" && bench_lock_untold_live; then
 				_ls_u=" untold=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,)"
 				_ls_x=$BENCH_LOCK_HAND
+				_ls_z=$BENCH_LOCK_UNREAD
 			fi
 			if [ -n "$_ls_x" ]; then _ls_u="$_ls_u hand=$(printf '%s' "$_ls_x" | tr ' ' ,)"; fi
 			printf 'lock=%s label=%s pid=%s child=%s alive=yes since=%s needs=%s%s\n' \
 				"$_ls_w" "$_ls_l" "$_ls_p" "$_ls_c" "$(bench_lock_utc "$_ls_s")" "$_ls_n" "$_ls_u"
 			for _ls_y in $_ls_x; do printf 'hand=%s %s\n' "$_ls_y" "$(bench_lock_hand_rm "$_ls_y")"; done
+			for _ls_y in $_ls_z; do
+				_ls_m=runs
+				kill -0 -- "-$_ls_y" 2> /dev/null || _ls_m=$(bench_lock_hand_rm "$_ls_y") # bounded-run: allowed: lock status: the group of a record that could not be read still has a member; it signals none
+				printf 'unread=%s %s\n' "$_ls_y" "$_ls_m"
+			done
 			;;
 		waiter)
 			[ -n "$_ls_h" ] || echo lock=free

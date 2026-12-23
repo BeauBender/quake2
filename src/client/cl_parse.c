@@ -960,6 +960,7 @@ CL_ParseServerData(void)
 
 	/* wipe the client_state_t struct */
 	CL_ClearState();
+	CL_DownloadServerData();
 	cls.state = ca_connected;
 
 	/* parse protocol version number */
@@ -1026,6 +1027,7 @@ CL_ParseServerData(void)
 
 		/* need to prep refresh at next oportunity */
 		cl.refresh_prepped = false;
+		cl.precache_due = true;
 	}
 }
 
@@ -1195,6 +1197,38 @@ CL_ParseClientinfo(int player)
 	ci = &cl.clientinfo[player];
 
 	CL_LoadClientinfo(ci, s);
+}
+
+/*
+ * The map's name the renderer takes, "maps/<name>.bsp" without the two
+ * ends. False, with mapname untouched, when configstring is not of that
+ * form with at least one character for <name>, or the name does not fit.
+ * As the filesystem does, this takes the two ends in any case and ignores
+ * one leading slash, but the cut stays at the fifth byte of configstring:
+ * "/maps/x.bsp" gives "/x".
+ */
+qboolean
+CL_MapName(const char *configstring, char *mapname, size_t size)
+{
+	const char *path = configstring + (configstring[0] == '/');
+	size_t len = strlen(path);
+
+	if ((len <= strlen("maps/.bsp")) || Q_strncasecmp(path, "maps/", 5) ||
+		Q_stricmp(path + len - 4, ".bsp"))
+	{
+		return false;
+	}
+
+	len = strlen(configstring) - strlen("maps/.bsp");
+
+	if (len >= size)
+	{
+		return false;
+	}
+
+	memcpy(mapname, configstring + 5, len);
+	mapname[len] = '\0';
+	return true;
 }
 
 static void
@@ -1469,12 +1503,7 @@ CL_ParseServerMessage(void)
 			case svc_reconnect:
 				Com_Printf("Server disconnected, reconnecting\n");
 
-				if (cls.download)
-				{
-					/* close download */
-					fclose(cls.download);
-					cls.download = NULL;
-				}
+				CL_StopDownload();
 
 				/* the connection ends here without CL_Disconnect:
 				   the server's text must not outlive it (FIX113) */

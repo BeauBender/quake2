@@ -75,6 +75,14 @@ typedef struct _tag_menuframework
 
 	/* 1: the 3D view behind this page is drawn undimmed (TASK194's ray-tracing screen) */
 	int keepview;
+
+	/* places the menu, and its items that move with the menu scale, for viddef and the menu scale as
+	   they are now, and changes nothing else. NULL: Menu_Center, and x a part of the window's width */
+	void (*layout)(struct _tag_menuframework *m);
+
+	/* the window and the menu scale it is placed for (Menu_Center, Menu_Layout); 0: not placed */
+	int placed_width, placed_height;
+	float placed_scale;
 } menuframework_s;
 
 typedef struct
@@ -149,6 +157,10 @@ typedef struct
 void M_PushMenu(menuframework_s* menu);
 /* the menu on top, NULL for none: whether M_PushMenu pushed (it refuses a full stack) */
 menuframework_s *M_GetActiveMenu(void);
+/* changes a flag by which the next select does another thing than the last one; no other code does */
+void M_SetArmed(int *flag, int on);
+/* a message box over the open page, for videomenu.c; the text is not copied */
+void M_ShowMessage(const char *text);
 
 void Field_InitState(menufield_s *f, const char *s, int len, int vislen);
 void Field_ResetCursor(menuframework_s *m);
@@ -157,6 +169,8 @@ qboolean Field_Key(menufield_s *field, int key);
 void Menu_AddItem(menuframework_s *menu, void *item);
 void Menu_AdjustCursor(menuframework_s *menu, int dir);
 void Menu_Center(menuframework_s *menu);
+void Menu_Layout(menuframework_s *menu);
+void Menu_FollowWindow(menuframework_s *menu);
 void Menu_Draw(menuframework_s *menu);
 void *Menu_ItemAtCursor(menuframework_s *m);
 qboolean Menu_SelectItem(menuframework_s *s);
@@ -182,6 +196,7 @@ typedef struct
 {
 	const char *string;
 	int endtime;
+	unsigned opened;	/* how often one was opened */
 } menupopup_s;
 
 void Menu_DrawTextBox(int x, int y, int width, int lines);

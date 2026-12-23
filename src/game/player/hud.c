@@ -40,9 +40,9 @@ MoveClientToIntermission(edict_t *ent)
 	}
 
 	VectorCopy(level.intermission_origin, ent->s.origin);
-	ent->client->ps.pmove.origin[0] = level.intermission_origin[0] * 8;
-	ent->client->ps.pmove.origin[1] = level.intermission_origin[1] * 8;
-	ent->client->ps.pmove.origin[2] = level.intermission_origin[2] * 8;
+	ent->client->ps.pmove.origin[0] = COORD2SHORT(level.intermission_origin[0]);
+	ent->client->ps.pmove.origin[1] = COORD2SHORT(level.intermission_origin[1]);
+	ent->client->ps.pmove.origin[2] = COORD2SHORT(level.intermission_origin[2]);
 	VectorCopy(level.intermission_angle, ent->client->ps.viewangles);
 	ent->client->ps.pmove.pm_type = PM_FREEZE;
 	ent->client->ps.gunindex = 0;
@@ -82,7 +82,7 @@ BeginIntermission(const edict_t *targ)
 	int i;
 	edict_t *ent;
 
-	if (!targ)
+	if (!targ || !targ->map)
 	{
 		return;
 	}
@@ -507,26 +507,26 @@ G_SetStats(edict_t *ent)
 	{
 		ent->client->ps.stats[STAT_TIMER_ICON] = gi.imageindex("p_quad");
 		ent->client->ps.stats[STAT_TIMER] =
-			(ent->client->quad_framenum - level.framenum) / 10;
+			(int)((ent->client->quad_framenum - level.framenum) / 10);
 	}
 	else if (ent->client->invincible_framenum > level.framenum)
 	{
 		ent->client->ps.stats[STAT_TIMER_ICON] = gi.imageindex(
 				"p_invulnerability");
 		ent->client->ps.stats[STAT_TIMER] =
-			(ent->client->invincible_framenum - level.framenum) / 10;
+			(int)((ent->client->invincible_framenum - level.framenum) / 10);
 	}
 	else if (ent->client->enviro_framenum > level.framenum)
 	{
 		ent->client->ps.stats[STAT_TIMER_ICON] = gi.imageindex("p_envirosuit");
 		ent->client->ps.stats[STAT_TIMER] =
-			(ent->client->enviro_framenum - level.framenum) / 10;
+			(int)((ent->client->enviro_framenum - level.framenum) / 10);
 	}
 	else if (ent->client->breather_framenum > level.framenum)
 	{
 		ent->client->ps.stats[STAT_TIMER_ICON] = gi.imageindex("p_rebreather");
 		ent->client->ps.stats[STAT_TIMER] =
-			(ent->client->breather_framenum - level.framenum) / 10;
+			(int)((ent->client->breather_framenum - level.framenum) / 10);
 	}
 	else
 	{

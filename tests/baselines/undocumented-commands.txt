@@ -42,7 +42,6 @@ changing
 clear
 cmd
 cmdlist
-condump
 connect
 currentmap
 cvarlist
@@ -50,7 +49,6 @@ dec
 demomap
 dir
 disconnect
-download
 drop
 dumpuser
 echo
@@ -115,7 +113,6 @@ prog
 quit
 r_listmodes
 reconnect
-record
 reset
 resetall
 say

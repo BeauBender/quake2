@@ -105,14 +105,18 @@ void t_console_rearm(void);
  * which this macro arms exactly as Qcommon_Frame does. Like Qcommon_Frame
  * it leaves the command buffer's source alone: Com_Error resets it
  * itself (FIX153). Fails the test when STMT returns normally.
- * The ERR_DROP message is in t_console() afterwards.
+ * The ERR_DROP message is in t_console() afterwards. What the engine prints
+ * after it, while it tears down, is not: Com_Error ends the capture as it
+ * ends any redirect (FIX446), and t_rearm_abortframe starts it again.
  */
 extern jmp_buf abortframe;
+void t_mute(void);
 void t_rearm_abortframe(void);
 
 #define T_EXPECT_DROP(STMT) \
 	do { \
 		t_console_reset(); \
+		t_mute(); \
 		if (YQ2_SETJMP(abortframe) == 0) \
 		{ \
 			STMT; \

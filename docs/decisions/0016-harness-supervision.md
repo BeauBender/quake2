@@ -98,6 +98,11 @@ and #723.
    is the mkdir bridge (retired by TASK316, #1125; #760 is re-planned as the
    grant's slice).
 
+   *Amended 2026-12-22.* Since #762 `scripts/lib/bounded.py` is a wrapper of
+   the supervisor, `scripts/lib/supervise.c`, and is no longer frozen. The
+   freeze now covers only the lock's identity code in
+   `scripts/bench/core/lock.sh`.
+
 ## The migration cards
 
 | Card | What it does |

@@ -514,6 +514,7 @@ selftest() {
 	cp "$h/gitconfig" "$h/xdg/git/config"
 	cp "$h/gitconfig" "$h/.gitconfig"
 	git -C "$h/decoy" init -q --template= . || die "self-test: cannot make the decoy repository"
+	git -C "$h/decoy" config maintenance.auto false
 	probe_ok=1
 	(
 		export HOME=$h XDG_CONFIG_HOME=$h/xdg GIT_CONFIG_GLOBAL=$h/gitconfig GIT_CONFIG_SYSTEM=$h/gitconfig
@@ -521,6 +522,7 @@ selftest() {
 		isolate_git
 		mkdir "$st/probe" && cd "$st/probe" || exit 1
 		git init -q . || exit 1
+		git config maintenance.auto false || exit 1
 		[ "$(git rev-parse --git-dir)" = .git ] || exit 1
 		: > f
 		git add f || exit 1
@@ -587,7 +589,7 @@ EOF
 	cp "$here/check-cvar-docs.sh" "$fx/tests/check-cvar-docs.sh"
 	(
 		cd "$fx" || exit 1
-		git init -q --template= . &&
+		git init -q --template= . && git config maintenance.auto false &&
 			git add -A &&
 			git -c user.name=st -c user.email=st@invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null \
 				commit -q -m base
@@ -858,6 +860,7 @@ EOF
 	# in the fixture, not in the decoy
 	mkdir "$st/decoy"
 	git -C "$st/decoy" init -q --template= .
+	git -C "$st/decoy" config maintenance.auto false
 	CASE_ARGS=--verify-upstream CASE_ENV="GIT_DIR=$st/decoy/.git GIT_WORK_TREE=$st/decoy GIT_INDEX_FILE=$st/decoy/.git/idx CVARDOCS_SELFTEST=$st CVARDOCS_ROOT=@D@ CVARDOCS_BASE=$sha" case_run verify-upstream-with-a-decoy-GIT_DIR accepted "check-cvar-docs: upstream names ok" s_none
 	# git failing is not "no match": a git that finds the commit and then
 	# exits 3 on the archive stops the check
