@@ -951,33 +951,39 @@ sl_unseen_child(void *arg)
 
 	/* the directory changes there and back: with the page left open, or opened
 	   anew by the player or by the server in between, which waits for a frame */
-	for (int i = 0; i < 2 * 3 * (int)ARRLEN(rows); i++)
+	for (int i = 0; i < 2 * 3 * 2 * (int)ARRLEN(rows); i++)
 	{
-		const int d = i & 1, who = i / 2 % 3, row = i / 6;
-		const char *text;
+		const int d = i & 1, who = i / 2 % 3, save = i / 6 % 2, row = i / 12;
+		const char *page = save ? "menu_savegame" : "menu_loadgame";
 
-		sl_begin(SL_PLAYER, d);
-		sl_open("menu_loadgame", row);
-		text = va("game \"%s\"\n%sgame \"%s\"\n", sl_dirs[!d], who ? "menu_loadgame\nmenu_loadgame\n" : "", sl_dirs[d]);
+		sl_begin(save ? SL_LEVEL : SL_PLAYER, d);
+		sl_open(page, row);
+		cls.state = (save || who == 1) ? cls.state : ca_connected;
 
-		if (who == 1)
+		for (int back = 0; back < 2; back++)
 		{
-			Cbuf_AddText(text);
-		}
-		else
-		{
-			cls.state = ca_connected;
-			Cbuf_AddServerText(text);
+			sl_change(save ? SL_LEVEL : who == 1 ? SL_PLAYER : SL_SERVER, back ? d : !d, false);
+
+			if (who && !back)
+			{
+				(who == 1 ? Cbuf_AddText : Cbuf_AddServerText)(va("%s\n%s\n", page, page));
+			}
+
+			sl_run();
+			T_EQ_INT(sl_dir(), back ? d : !d);
 		}
 
-		sl_run();
-		T_EQ_INT(sl_dir(), d);
+		if (save)
+		{
+			/* what the levels' starts did */
+			sl_note();
+		}
 
 		if (who)
 		{
 			sl_act(SL_DELETE);
 
-			if (!sl_waits(__LINE__, va("there and back to %d, row %d, opened by %d", d, row, who)))
+			if (!sl_waits(__LINE__, va("%s, there and back to %d, row %d, opened by %d", page, d, row, who)))
 			{
 				continue;
 			}

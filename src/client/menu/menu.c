@@ -4855,6 +4855,14 @@ LoadSave_DropQuestion(menuframework_s *m)
 	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
 }
 
+/* the last frame showed the games of another directory: no key before the next one, also if that one is back by then */
+static void
+LoadSave_Open(menuframework_s *m)
+{
+	M_PushMenu(m);
+	m->unseen |= strcmp(m_loadsave_shown, FS_Gamedir()) != 0;
+}
+
 static void
 PromptDeleteSaveFunc(menuframework_s *m)
 {
@@ -5144,10 +5152,7 @@ M_Menu_LoadGame_f(void)
 	s_loadgame_menu.key  = LoadSave_MenuKey;
 	s_loadgame_menu.close = LoadSave_DropQuestion;
 
-	M_PushMenu(&s_loadgame_menu);
-
-	/* the last frame showed the games of another directory: no key before the next */
-	s_loadgame_menu.unseen |= strcmp(m_loadsave_shown, FS_Gamedir()) != 0;
+	LoadSave_Open(&s_loadgame_menu);
 }
 
 /*
@@ -5381,8 +5386,7 @@ M_Menu_SaveGame_f(void)
 	s_savegame_menu.key  = LoadSave_MenuKey;
 	s_savegame_menu.close = LoadSave_DropQuestion;
 
-	M_PushMenu(&s_savegame_menu);
-	s_savegame_menu.unseen |= strcmp(m_loadsave_shown, FS_Gamedir()) != 0;	/* as above */
+	LoadSave_Open(&s_savegame_menu);
 }
 
 /*
