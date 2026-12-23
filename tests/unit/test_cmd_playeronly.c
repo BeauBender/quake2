@@ -2544,6 +2544,8 @@ static const char *const sk_ways[][4] = {
 	   made, and of one that the player made */
 	{ "exec t_class.cfg\nset t_fval 0\nreset t_fval\nvstr t_fval\n", "" },
 	{ "set t_var 0\nreset t_var\nvstr t_var\n", "" },
+	/* the words of the game that ran here, which the player's reset puts back */
+	{ "", "set t_gvar 0\nreset t_gvar\n", "set t_gvar \"t_mine 1;set t_ran 1\"\n", "vstr t_gvar\n" },
 };
 
 #define SK_WAYS_N ((int)(sizeof(sk_ways) / sizeof(sk_ways[0])))
@@ -3024,6 +3026,531 @@ PO_CHILD(cmd_send_refusal_once_per_file)
 	run_server("exec t_def.cfg\nt_fal\n");
 	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 0);
 	T_CONSOLE_HAS("Unknown command \"t_mine\"\n");
+}
+
+/*
+ * A random walk over all marks of the buffer. Every text says itself whose it
+ * is: t_in and a letter in front, t_out behind, and t_say with the letter of
+ * who wrote the line. P is the player, F a file of theirs, G the game that runs
+ * here, S a server on another computer. The model knows no mark: it keeps the
+ * letters of the texts that are open, from the one that began (a digit behind
+ * the letter), and asks what t_say may do: no more than the strictest of them.
+ */
+#define SW_WALKS 24
+#define SW_STEPS 150
+
+void kbd_Key_WriteBindings(FILE *f);     /* the client's, of cl_keyboard.c */
+
+enum { SW_NAMES = 4, SW_OPEN = 512 };
+
+typedef struct { char who; qboolean first, dropped; } sw_text_t;
+
+static sw_text_t sw_open[SW_OPEN], sw_aside[SW_OPEN];
+static int sw_n, sw_aside_n;
+static char sw_dir[MAX_QPATH];
+static char sw_dir_who = 'C';     /* why the directory is what it is: H a server, C the player, U not known */
+static char sw_next_who = 'H';    /* the same for the next change */
+static unsigned sw_seed;
+static char sw_log[1 << 16];
+static int sw_said[2];            /* how often t_say was not sent, and was */
+
+static int
+sw_rand(int n)
+{
+	sw_seed = sw_seed * 1103515245u + 12345u;
+	return (int)((sw_seed >> 16) % (unsigned)n);
+}
+
+static void
+sw_note(char who, const char *text)
+{
+	const size_t len = strlen(sw_log);
+
+	snprintf(sw_log + len, sizeof(sw_log) - len, "\n%c %s", who, text);
+}
+
+static void
+sw_fail(const char *what)
+{
+	const size_t len = strlen(sw_log);
+
+	t_fail(__FILE__, __LINE__, "%s in \"%s %s\"; the last steps: %s", what, Cmd_Argv(0),
+		Cmd_Args(), sw_log + (len > 1500 ? len - 1500 : 0));
+}
+
+static void
+sw_look_at_dir(void)
+{
+	if (strcmp(sw_dir, Cvar_VariableString("game")))
+	{
+		Q_strlcpy(sw_dir, Cvar_VariableString("game"), sizeof(sw_dir));
+		sw_dir_who = sw_next_who;
+	}
+}
+
+/* t_in <who> [1]: a config file (C) is held (H) in a directory of a server's */
+static void
+T_SwIn_f(void)
+{
+	char who = Cmd_Argv(1)[0];
+	const qboolean first = Cmd_Argc() > 2;
+	int i = sw_n - 1;
+
+	while (i > 0 && !sw_open[i].first)
+	{
+		i--;
+	}
+
+	/* and so is each file that a load reads there (FIX454) */
+	sw_look_at_dir();
+
+	if (who == 'C' || (who == 'F' && i >= 0 && strchr("CHU", sw_open[i].who)))
+	{
+		who = sw_dir_who;
+	}
+
+	if (sw_n == SW_OPEN)
+	{
+		sw_fail("too deep");
+		exit(1);
+	}
+
+	sw_open[sw_n].who = who;
+	sw_open[sw_n].first = first;
+	sw_open[sw_n++].dropped = Cbuf_ExecutingServerText() != TEXT_PLAYER;
+}
+
+static void
+T_SwOut_f(void)
+{
+	if (--sw_n < 0)
+	{
+		sw_fail("no text is open");
+		exit(1);
+	}
+}
+
+/* whether one of the letters is among those of the texts that are open */
+static qboolean
+sw_among(const char *letters)
+{
+	int i;
+
+	for (i = sw_n - 1; i >= 0; i--)
+	{
+		if (strchr(letters, sw_open[i].who))
+		{
+			return true;
+		}
+
+		if (sw_open[i].first)
+		{
+			break;
+		}
+	}
+
+	return false;
+}
+
+/* t_say <who wrote the line> [the value of a cvar] */
+static void
+T_SwSay_f(void)
+{
+	const int whose = Cbuf_ExecutingServerText();
+	const char wrote = Cmd_Argv(1)[0];
+	const qboolean servers = strchr(Cmd_Args(), 'S') != NULL;
+	const qboolean theirs = servers || sw_among("S");
+	const qboolean games = sw_among("G") || strchr(Cmd_Args(), 'G') != NULL;
+	qboolean sent;
+
+	/* what the player's own text alone may do, or the running game's */
+	if ((theirs && whose < TEXT_LINE) || (games && whose == TEXT_PLAYER))
+	{
+		sw_fail("runs with too many rights");
+	}
+
+	/* with a server's own words exec takes a .cfg alone */
+	if (servers && !(whose & TEXT_SERVER))
+	{
+		sw_fail("a server's words are the player's");
+	}
+
+	cls.state = ca_active;
+	SZ_Clear(&cls.netchan.message);
+	Cmd_ForwardToServer();
+	sent = cls.netchan.message.cursize > 0;
+	SZ_Clear(&cls.netchan.message);
+	sw_said[sent]++;
+
+	if (sent != (wrote == 'S' || !sw_among("SH")) && (sent || !sw_among("U")))
+	{
+		sw_fail(sent ? "sent" : "not sent");
+	}
+}
+
+/* t_dir 1 in front of a line that changes the directory, t_dir behind it */
+static void
+T_SwDir_f(void)
+{
+	sw_look_at_dir();
+	sw_next_who = (Cmd_Argc() < 2 || sw_among("SGH")) ? 'H' :
+		(Cbuf_ExecutingServerText() || sw_among("U")) ? 'U' : 'C';
+}
+
+/* One command by who. It names what has a higher number than from alone, so no
+   text runs itself. In a text in quotes there is no other one. */
+static const char *
+sw_command(char who, int from, qboolean quoted)
+{
+	const int n = from + 1 + sw_rand(SW_NAMES), to = from + 1 + sw_rand(SW_NAMES);
+	static char out[8][256];
+	static int turn;
+	char *text = out[turn++ % 8];
+
+	switch (sw_rand((n < SW_NAMES) ? (quoted ? 13 : 17) : 3))
+	{
+		default:
+			Com_sprintf(text, 256, "t_say %c", who);
+			break;
+		case 1:
+			Com_sprintf(text, 256, "t_say %c $t_w%d", who, sw_rand(SW_NAMES));
+			break;
+		case 2:
+			return "wait";
+		case 3:
+			Com_sprintf(text, 256, "t_a%d", n);
+			break;
+		case 4:
+			Com_sprintf(text, 256, "vstr t_v%d", n);
+			break;
+		case 5:
+			Com_sprintf(text, 256, "exec t_f%d.cfg", n);
+			break;
+		case 6:
+			Com_sprintf(text, 256, "alias t_a%d t_say %c $t_w%d", n, who, sw_rand(SW_NAMES));
+			break;
+		case 7:
+			Com_sprintf(text, 256, "set t_w%d %c", sw_rand(SW_NAMES), who);
+			break;
+		case 8:
+			Com_sprintf(text, 256, "t_w%d %c", sw_rand(SW_NAMES), who);
+			break;
+		case 9:
+			Com_sprintf(text, 256, "reset t_%c%d", "vw"[sw_rand(2)], sw_rand(SW_NAMES));
+			break;
+		case 10:
+			Com_sprintf(text, 256, "bind q t_say %c $t_w%d", who, sw_rand(SW_NAMES));
+			break;
+		case 11:
+			if (!sw_rand(4))
+			{
+				Com_sprintf(text, 256, "t_dir 1;game %s;t_dir", sw_rand(2) ? "t_first" : "t_own");
+				break;
+			}
+
+			Com_sprintf(text, 256, "t_say %c", who);
+			break;
+		case 12:
+			return "t_module";
+		case 13:
+			Com_sprintf(text, 256, "alias t_a%d \"t_in %c;%s;t_out\"", n, who, sw_command(who, n, true));
+			break;
+		case 14:
+		case 15:
+			Com_sprintf(text, 256, "set t_v%d \"t_in %c;%s;t_out\"", n, who, sw_command(who, n, true));
+			break;
+		case 16:
+			Com_sprintf(text, 256, "bind %c \"t_in %c 1;%s;t_out\"", "qr"[to & 1], who, sw_command(who, -1, true));
+			break;
+	}
+
+	return text;
+}
+
+/* a whole text by who; rest is what stands behind it */
+static const char *
+sw_text(char who, const char *first, int from, char end, const char *rest)
+{
+	static char text[2048];
+	int i;
+
+	Com_sprintf(text, sizeof(text), "t_in %c%s%c", who, first, end);
+
+	for (i = 1 + sw_rand(4); i > 0; i--)
+	{
+		Q_strlcat(text, sw_command((who == 'C') ? 'F' : who, from, false), sizeof(text));
+		Q_strlcat(text, (char[]){ end, '\0' }, sizeof(text));
+	}
+
+	Q_strlcat(text, "t_out", sizeof(text));
+	Q_strlcat(text, rest, sizeof(text));
+	return text;
+}
+
+/* t_module: the running game's module queues a text while a line runs. In a line
+   of a server's own words it is that server's (FIX455). */
+static void
+T_SwModule_f(void)
+{
+	if (sw_n > 0 && sw_open[sw_n - 1].who == 'S')
+	{
+		return;
+	}
+
+	Cbuf_AddGameText(sw_among("S") ? "t_in S 1;t_say G;t_out\n" : "t_in G 1;t_say G;t_out\n");
+}
+
+/* The files: in every directory the same names with other lines */
+static const char *const sw_dirs[] = { "baseq2", "t_first", "t_own", "t_mod" };
+
+static void
+sw_files(qboolean gone)
+{
+	int i, j;
+
+	for (i = 0; i < (int)(sizeof(sw_dirs) / sizeof(sw_dirs[0])); i++)
+	{
+		for (j = 0; j <= SW_NAMES; j++)
+		{
+			char path[MAX_QPATH];
+
+			Com_sprintf(path, sizeof(path), (j < SW_NAMES) ? "data/%s/t_f%d.cfg" : "data/%s/autoexec.cfg", sw_dirs[i], j);
+
+			if (gone)
+			{
+				remove(va("%s/%s", t_tmpdir(), path));
+			}
+			else
+			{
+				const char *text = (j < SW_NAMES) ? sw_text('F', "", j, '\n', "\n") :
+					sw_text('C', " 1", -1, '\n', "\n");
+
+				t_write_file(path, text, strlen(text));
+			}
+		}
+
+		/* what the client saves in a directory that it leaves */
+		remove(va("%s/data/%s/config.cfg", t_tmpdir(), sw_dirs[i]));
+	}
+}
+
+/* The end of a connection takes what is no line of the player's alone */
+static int
+sw_dropped(sw_text_t *open, int n)
+{
+	qboolean gone = false;
+	int i, kept = 0;
+
+	for (i = 0; i < n; i++)
+	{
+		gone = open[i].dropped || (gone && !open[i].first);
+
+		if (!gone)
+		{
+			open[kept++] = open[i];
+		}
+	}
+
+	return kept;
+}
+
+/* what the player's config file would hold: no word of a server's, or of the
+   game that runs here */
+static void
+sw_saved(void)
+{
+	char path[MAX_OSPATH];
+	static char text[65536];
+	const char *line, *end;
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/data/t_sw_out.cfg", t_tmpdir());
+	remove(path);
+	Cvar_WriteVariables(path);
+	f = fopen(path, "a+");
+	T_CHECK(f != NULL);
+	kbd_Key_WriteBindings(f);
+	rewind(f);
+	text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
+	fclose(f);
+	remove(path);
+
+	for (line = text; (end = strchr(line, '\n')) != NULL; line = end + 1)
+	{
+		if ((!strncmp(line, "set t_v", 7) || !strncmp(line, "set t_w", 7) || !strncmp(line, "bind ", 5)) &&
+			(memchr(line, 'S', end - line) || memchr(line, 'G', end - line)) && strncmp(line, "bind MOUSE", 10))
+		{
+			sw_fail(va("saved: %.*s", (int)(end - line), line));
+		}
+	}
+}
+
+/* arg: the seed */
+static void
+sw_child(void *arg)
+{
+	static char fill[32768], kept[256];
+	qboolean aside = false;
+	const int failed = t_failures();
+	int i, j, len, kept_whose = TEXT_PLAYER, kept_name = 0;
+
+	sw_seed = 77 + 7919 * *(const int *)arg;
+	sk_setup();
+	stub_client_cmds();
+	Cmd_RemoveCommand("bind");
+	Key_Init(); /* the real one, and what writes the keys */
+	Cmd_AddCommand("t_in", T_SwIn_f);
+	Cmd_AddCommand("t_out", T_SwOut_f);
+	Cmd_AddCommand("t_say", T_SwSay_f);
+	Cmd_AddCommand("t_dir", T_SwDir_f);
+	Cmd_AddCommand("t_module", T_SwModule_f);
+	sw_files(false);
+	Q_strlcpy(sw_dir, Cvar_VariableString("game"), sizeof(sw_dir));
+
+	/* half of the cvars are the player's, and saved; the others are made by
+	   whoever sets them first */
+	for (i = 0; i < SW_NAMES; i += 2)
+	{
+		Cvar_Get(va("t_w%d", i), "P", CVAR_ARCHIVE);
+		Cvar_Get(va("t_v%d", i), "t_in P;t_say P;t_out", CVAR_ARCHIVE);
+	}
+
+	for (i = 0; i < SW_STEPS; i++)
+	{
+		const char *text = "";
+		const int step = sw_rand(20);
+
+		sw_look_at_dir();
+
+		if (strlen(sw_log) > sizeof(sw_log) / 2)
+		{
+			sw_log[0] = '\0';
+		}
+
+		if (step < 9)
+		{
+			const char who = "PSGPSGPSS"[step];
+
+			text = sw_text(who, " 1", -1, ';', "\n");
+			sw_note(who, text);
+			(who == 'S' ? Cbuf_AddServerText : who == 'G' ? Cbuf_AddGameText : Cbuf_AddText)(text);
+		}
+		else if (step == 9 && Cbuf_Fits(2100))
+		{
+			/* a line that a server does not end, and the player's behind it */
+			text = sw_text('S', " 1", -1, ';', ";t_say S ");
+			sw_note('U', text);
+			Cbuf_AddServerText(text);
+			Cbuf_AddText("t_in P 1;t_say P;t_out\n");
+		}
+		else if (step == 10)
+		{
+			text = sw_rand(2) ? "q" : "r";
+			sw_note('K', text);
+
+			if (keybindings[(int)text[0]])
+			{
+				po_press(text[0]);
+			}
+		}
+		else if (step == 11 && cmd_text.cursize + 200 < cmd_text.maxsize)
+		{
+			/* a comment, which leaves little room */
+			text = "full";
+			len = cmd_text.maxsize - cmd_text.cursize - 10 - sw_rand(150);
+			memset(fill, '/', len);
+			fill[len - 1] = '\n';
+			fill[len] = '\0';
+			sw_note('X', text);
+			Cbuf_AddServerText(fill);
+		}
+		else if (step == 12 && !aside)
+		{
+			/* a level change */
+			text = "put aside";
+			sw_note('X', text);
+			Cbuf_CopyToDefer();
+			memcpy(sw_aside, sw_open, sizeof(sw_open));
+			sw_aside_n = sw_n;
+			sw_n = 0;
+			aside = true;
+		}
+		else if (step == 13 && aside)
+		{
+			/* it runs before what waits, unless there is no room */
+			text = "brought back";
+			len = cmd_text.cursize;
+			sw_note('X', text);
+			Cbuf_InsertFromDefer();
+			sw_aside_n = (cmd_text.cursize > len && sw_n + sw_aside_n <= SW_OPEN) ? sw_aside_n : 0;
+			memcpy(sw_open + sw_n, sw_aside, sw_aside_n * sizeof(sw_open[0]));
+			sw_n += sw_aside_n;
+			aside = false;
+		}
+		else if (step == 14)
+		{
+			text = "a message names t_mod";
+			sw_note('X', text);
+			po_server_names("t_mod");
+		}
+		else if (step == 15)
+		{
+			text = "the end";
+			cls.state = ca_connected;
+			sw_n = sw_dropped(sw_open, sw_n);
+			sw_aside_n = sw_dropped(sw_aside, sw_aside_n);
+			sw_note('X', text);
+			CL_Disconnect();
+		}
+		else if (step == 16)
+		{
+			/* a menu or the engine reads a value, and writes it back later */
+			text = kept[0] ? "put back" : "read";
+
+			sw_note('M', text);
+
+			if (kept[0])
+			{
+				(sw_rand(2) ? Cvar_SetBack : Cvar_PutBack)(va("t_v%d", kept_name), kept, kept_whose);
+				kept[0] = '\0';
+			}
+			else
+			{
+				kept_name = sw_rand(SW_NAMES);
+				Q_strlcpy(kept, Cvar_VariableString(va("t_v%d", kept_name)), sizeof(kept));
+				kept_whose = Cvar_ServerWrote(va("t_v%d", kept_name));
+			}
+		}
+
+		cls.state = ca_active;
+
+		for (j = sw_rand(3); j >= 0; j--)
+		{
+			cmd_wait = 0;
+			Cbuf_Execute();
+		}
+
+		sw_saved();
+
+		if (t_failures() > failed)
+		{
+			break;
+		}
+	}
+
+	T_CHECK(sw_said[0] > 0 && sw_said[1] > 0);
+}
+
+TEST(cmd_walk_gives_no_text_more_rights)
+{
+	int i;
+
+	for (i = 0; i < SW_WALKS; i++)
+	{
+		po_child(sw_child, &i);
+	}
+
+	sw_files(true);
 }
 
 /* a text that begins with a name only the player may use is not plain, also before anything has registered the name:

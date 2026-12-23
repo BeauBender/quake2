@@ -760,7 +760,8 @@ TEST(cvar_borrowed_takes_no_module_text_as_the_players)
 }
 
 /* FIX455: the mark says which server's text it was. A borrowed value goes back
-   with that; what a menu puts back counts as another server's. */
+   with that; what a menu puts back counts as another server's, but as none of
+   its own words (FIX456). */
 TEST(cvar_put_back_says_which_server)
 {
 	cs_setup();
@@ -774,7 +775,7 @@ TEST(cvar_put_back_says_which_server)
 	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_GAME);
 
 	Cvar_PutBack("t_cs_which", "A", TEXT_GAME);
-	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_SERVER);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_BOTH);
 	Cvar_PutBack("t_cs_which", "A", TEXT_PLAYER);
 	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_PLAYER);
 	Cvar_PutBack("t_cs_which", "B", TEXT_SERVER);
@@ -825,13 +826,14 @@ TEST(cvar_two_values_have_one_mark)
 	server_line("set t_cs_two theirs\nreset t_cs_two\n");
 	T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_LINE);
 
-	/* the game's that runs here and another server's: that server's (FIX455) */
+	/* the game's that runs here and another server's: that server's (FIX455),
+	   but not its own words alone */
 	Com_SetServerState(ss_dead);
 	server_line("set t_cs_two_g theirs\n");
 	Com_SetServerState(ss_cinematic);
 	Cbuf_AddGameText("set t_cs_two_g game\n");
 	Cbuf_Execute();
-	T_EQ_INT(Cvar_ServerWrote("t_cs_two_g"), TEXT_SERVER);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_two_g"), TEXT_BOTH);
 	Com_SetServerState(ss_dead);
 	cs_teardown();
 }
@@ -946,9 +948,9 @@ TEST(cvar_set_back_keeps_the_owner)
 		{ TEXT_SERVER, NULL, NULL, TEXT_SERVER },
 		{ TEXT_SERVER, NULL, "set t_cs_back own\n", TEXT_SERVER },
 		{ TEXT_SERVER, "set t_cs_back theirs\n", NULL, TEXT_SERVER },
-		/* the game's that runs here counts as another server's (FIX455), and
-		   the player's words in a value stay theirs (FIX456) */
-		{ TEXT_GAME, NULL, NULL, TEXT_SERVER },
+		/* the game's that runs here counts as another server's (FIX455), but as
+		   none of its own words, and the player's in a value stay theirs (FIX456) */
+		{ TEXT_GAME, NULL, NULL, TEXT_BOTH },
 		{ TEXT_LINE, NULL, "set t_cs_back own\n", TEXT_LINE },
 		{ TEXT_LINE, "set t_cs_back theirs\n", NULL, TEXT_LINE },
 		{ TEXT_BOTH, "set t_cs_back theirs\n", NULL, TEXT_BOTH },

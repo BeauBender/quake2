@@ -2007,7 +2007,7 @@ t455_owner_child(void *arg)
 	SV_InitGameProgs();
 	t455_sent("set t455l 3\nset t455n 3\n");
 	t455_frame();
-	T_EQ_INT(Cvar_ServerWrote("t455l"), TEXT_SERVER); /* 2, and 3 waits */
+	T_EQ_INT(Cvar_ServerWrote("t455l"), TEXT_BOTH); /* 2, and 3 waits */
 	T_EQ_INT(Cvar_ServerWrote("t455n"), TEXT_GAME);
 
 	/* a reset to a default that a server's line made does not know which
@@ -2017,7 +2017,7 @@ t455_owner_child(void *arg)
 	T_EQ_INT(Cvar_ServerWrote("t455r"), TEXT_GAME);
 	t455_player("set t455r 2\nreset t455r\n");
 	T_EQ_STR(Cvar_VariableString("t455r"), "1");
-	T_EQ_INT(Cvar_ServerWrote("t455r"), TEXT_SERVER);
+	T_EQ_INT(Cvar_ServerWrote("t455r"), TEXT_BOTH);
 
 	/* it ends with the game, as any server's text does */
 	t455_sent("set t455d 1\n");

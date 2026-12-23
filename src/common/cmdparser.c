@@ -100,10 +100,10 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * the source changes, so every line has one source (FIX461).
  *
  * CBUF_LOAD is added in the lines of a load of the player's config files
- * (Cbuf_AddConfigText), and what they queue has it too, whosever that is.
- * It says nothing of whose the text is: an exec in such a line asks
- * whether a server is why the game directory is the one it reads from now
- * (Cmd_Exec_f, FIX454).
+ * (Cbuf_AddConfigText), and what they queue has it too, but for what a server
+ * on another computer made run: no file is sent there anyway. It says nothing
+ * of whose the text is: an exec in such a line asks whether a server is why
+ * the game directory is the one it reads from now (Cmd_Exec_f, FIX454).
  *
  * CBUF_CONFIG_END and CBUF_CONFIG_START are added to CBUF_PLAYER or
  * CBUF_HELD (FIX491). They say where in a load of the player's config.cfg
@@ -306,17 +306,17 @@ Cbuf_AddGameText(const char *text)
 static byte
 Cbuf_SourceWith(byte owner, qboolean own)
 {
-	const byte line = Cbuf_LineOwner(), load = cbuf_source & CBUF_LOAD;
+	const byte line = Cbuf_LineOwner();
 
 	if (line < CBUF_SERVER && !(cbuf_source & CBUF_MADE) &&
 		(line != CBUF_HELD || owner == TEXT_PLAYER))
 	{
-		return Q_max(line, owner) | load;
+		return Q_max(line, owner) | (cbuf_source & CBUF_LOAD);
 	}
 
 	if (own)
 	{
-		return CBUF_SERVER | load;
+		return CBUF_SERVER;
 	}
 
 	if (!Cbuf_ExecutingLineForServer())
@@ -324,7 +324,7 @@ Cbuf_SourceWith(byte owner, qboolean own)
 		cmd_unsent_told = false;
 	}
 
-	return owner | CBUF_LINE | CBUF_MADE | load;
+	return owner | CBUF_LINE | CBUF_MADE;
 }
 
 /*

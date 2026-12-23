@@ -986,10 +986,10 @@ TEST(menu_over_the_running_games_values)
 		{8, "vertical sync", "r_vsync", "1", K_LEFTARROW, "0", TEXT_PLAYER},
 		{8, "vertical sync", "r_anisotropic", "5", K_LEFTARROW, NULL, TEXT_GAME},   /* shown rounded, not moved */
 		{4, NULL, "name", "abc", 'd', "abcd", TEXT_PLAYER},
-		{4, NULL, "name", "map a", 'b', NULL, TEXT_SERVER},
+		{4, NULL, "name", "map a", 'b', NULL, TEXT_BOTH},
 		{4, NULL, "name", "map a", 0, NULL, TEXT_GAME},
 		{4, NULL, "skin", "male/major", 0, NULL, TEXT_GAME},
-		{4, NULL, "skin", "nobody/nothing", 0, NULL, TEXT_SERVER},   /* the page shows another one */
+		{4, NULL, "skin", "nobody/nothing", 0, NULL, TEXT_BOTH},   /* the page shows another one */
 	};
 
 	static const int loading[] = { TEXT_PLAYER, TEXT_GAME, TEXT_BOTH };

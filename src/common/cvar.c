@@ -708,22 +708,24 @@ Cvar_FreeServerMark(cvar_servermark_t *m)
 }
 
 /* The owner of a value that the engine writes back: that of the game that
-   runs here becomes another server's, which may do less (FIX455). The
-   player's words in it stay theirs (FIX456). */
+   runs here becomes a server's, which may do less (FIX455), but not one of
+   that server's own words, which it may have sent. The player's words in it
+   stay theirs (FIX456). */
 static int
 Cvar_KeptOwner(int owner)
 {
-	return (owner == TEXT_GAME) ? TEXT_SERVER : owner;
+	return (owner == TEXT_GAME) ? TEXT_BOTH : owner;
 }
 
 /* The owner of a mark that stands for two values, one of each: another
-   server's counts, and that the other holds the player's words (FIX456). */
+   server's counts, and that the other holds the player's words or those of
+   the game that runs here (FIX456). */
 static int
 Cvar_OwnerOfTwo(int a, int b)
 {
 	const int owner = Q_max(a, b);
 
-	return ((owner & TEXT_SERVER) && Q_min(a, b) == TEXT_LINE) ?
+	return ((owner & TEXT_SERVER) && a != b && Q_min(a, b) != TEXT_PLAYER) ?
 		TEXT_BOTH : owner;
 }
 
