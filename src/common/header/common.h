@@ -483,11 +483,9 @@ void Cbuf_ResetSource(void);
 /* called by Com_Error before its teardown: the error ends the line, */
 /* and the next line is the player's unless it holds the server's bytes. */
 
-typedef unsigned short cbufmark_t; /* the CBUF_* of a line (cmdparser.c) */
-
 typedef struct
 {
-	cbufmark_t source;
+	byte source;
 	int depth;
 } cbufline_t;
 

@@ -929,3 +929,90 @@ TEST(menu_slots_of_a_key_in_a_line)
 	T_CHECK(strstr(out, "Stopped at \"t517_loop\"") != NULL);
 	T_CHECK(strstr(out, "ERROR: t517") != NULL);
 }
+
+/* a load of the player's from the page, which waits */
+static void
+sl_load_waits(void)
+{
+	static const char own[] = "set t517_c 1\nwait\nset t517_c 2\n", mod[] = "set t517_m 1\n";
+
+	sl_begin(SL_PLAYER, 0);
+	t_write_file("data/baseq2/config.cfg", own, sizeof(own) - 1);
+	t_write_file("data/t517mod/config.cfg", mod, sizeof(mod) - 1);
+	sl_line("exec config.cfg\n");
+	T_CHECK(Qcommon_ConfigMayBeWritten());
+	sl_open("menu_loadgame", SL_SAVE1);
+	Cbuf_AddText("set t517_h 1\n");
+	sl_act(SL_LOAD);
+}
+
+static void
+sl_config_child(void *arg)
+{
+	sl_start();
+
+	/* the line of the page runs: what was loaded stays loaded, and what was not does not become it */
+	for (int i = 0; i < 2; i++)
+	{
+		sl_load_waits();
+
+		if (i)
+		{
+			Qcommon_ConfigNotLoaded();
+		}
+
+		sl_run();
+		sl_done(__LINE__, SL_LOAD, 0, "a load behind a config.cfg");
+		T_EQ_INT(Qcommon_ConfigMayBeWritten(), !i);
+	}
+
+	/* the file is loaded again in front of it: what waits before the line is none of a load's */
+	sl_load_waits();
+	Cbuf_InsertText("exec config.cfg\n");
+	sl_run();
+	sl_done(__LINE__, SL_LOAD, 0, "a config.cfg in front of a load");
+	T_CHECK(Qcommon_ConfigMayBeWritten());
+
+	/* a level began, so the line is in front of the rest of a file, which is
+	   loaded again; and then the directory changes */
+	sl_load_waits();
+	Cbuf_CopyToDefer();
+	Cbuf_AddText("exec config.cfg\n");
+	cmd_wait = 0;
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t517_c"), "1");
+	Cbuf_InsertFromDefer();
+	Cbuf_InsertText(va("exec config.cfg; game \"%s\"\n", sl_dirs[1]));
+	sl_run();
+	T_EQ_INT(sl_dir(), 1);
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
+
+	/* another file is loaded in front of the rest of this one, which has the
+	   mark of a load then; the directory changes, and the rest still runs */
+	sl_load_waits();
+	Cbuf_InsertText("exec config.cfg\n");
+	cmd_wait = 0;
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t517_c"), "1");
+	t_write_file("data/baseq2/config.cfg", "set t517_c 3\n", 13);
+	Cbuf_InsertText(va("exec config.cfg; game \"%s\"\n", sl_dirs[1]));
+	sl_run();
+	T_EQ_INT(sl_dir(), 1);
+	T_EQ_STR(Cvar_VariableString("t517_c"), "2");
+	T_EQ_STR(Cvar_VariableString("t517_m"), "1");
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
+
+	Sys_Remove(va("%s/config.cfg", FS_Gamedir()));
+	Sys_Remove(va("%s/%s/config.cfg", sl_root, BASEDIRNAME));
+	printf("slots end\n");
+}
+
+/* The mark of the page's line is made of the two of a config.cfg's load
+   (CBUF_SLOT). Neither is taken for the other: such a line loads and forgets
+   no config.cfg, and a line of a load is not dropped with it (FIX491). */
+TEST(menu_slots_are_no_config)
+{
+	sl_test(sl_config_child);
+}
