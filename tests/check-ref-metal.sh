@@ -59,7 +59,7 @@
 #     (rm_main.c), of each effect's _Will and of what they call, over the
 #     real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a recording back end,
 #     under every presentation, r_metalfx, effect and kind of map, with
-#     fourteen mutants, and eleven wiring pins, a mutant each (the
+#     fourteen mutants, and sixteen wiring pins, a mutant each (the
 #     registration's call, the lines the test's first view models, and the
 #     back end's two that keep a scaler and free it),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
@@ -2084,7 +2084,8 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
 	rtsget aoget sunget watget rtsmask aomask sunmask watmask aojoinset ringopen ringhold \
-	md5drawn md5map fxmapload fxsizes fxbelow fxrts fxao fxsun fxwater fxdir fxscene fxkeep fxfree; do
+	md5drawn md5map fxmapload fxsizes fxbelow fxrts fxao fxsun fxwater fxdir fxscene fxkeep fxfree \
+	fxrtsact fxaoact fxsunact fxwateract fxdiract; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -2367,7 +2368,15 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 		fxfree) w_f=rmb_metalfx.m; w_fn=rmb_fx_prepare
 			w_line='const int was_refused = rm_fx_refused(&fx_refusal, mode, s);'; w_next='rmb_fx_free();'
 			w_from=$w_line; w_to="$w_line if (was_refused)" ;;
+		# FIX519: and each says it is active wherever its pass is open, right after the block that ends with "}": the
+		# mutant keeps the line and puts a test of the view before it
+		fxrtsact) w_f=rm_rtshadowscene.c; w_fn=RM_RTS_Frame; w_next='rts_active = rts_opened;' ;;
+		fxaoact) w_f=rm_rtaoscene.c; w_fn=RM_RTAO_Frame; w_next='ao_active = ao_opened;' ;;
+		fxsunact) w_f=rm_rtsunscene.c; w_fn=RM_RTSun_Frame; w_next='sun_active = sun_opened;' ;;
+		fxwateract) w_f=rm_rtwaterscene.c; w_fn=RM_RTW_Frame; w_next='rtw_active = rtw_opened;' ;;
+		fxdiract) w_f=rm_rtdirscene.c; w_fn=RM_RTDir_Frame; w_next='dir_active = dir_opened;' ;;
 	esac
+	case $wk in fx*act) w_line='}'; w_from=$w_next; w_to="if (fd->num_dlights)\n$w_next" ;; esac
 	[ -n "$w_from" ] || w_from=$w_line
 	# a pin of a function has its mutant made in that function alone (FIX364)
 	if [ -n "$w_fn" ]; then
@@ -2493,7 +2502,7 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 132 ] && [ "$wire_mut" -eq 132 ] || bad "the stage's wiring: $wire_pins of 132 lines pinned, $wire_mut of 132 mutants refused"
+[ "$wire_pins" -eq 137 ] && [ "$wire_mut" -eq 137 ] || bad "the stage's wiring: $wire_pins of 137 lines pinned, $wire_mut of 137 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
