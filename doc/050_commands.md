@@ -15,7 +15,7 @@ texts only that of the game you run in this program may give those, as a mod
 does for a level change, and so may an `rcon` command to it; the text of a
 server you joined and of a demo may not. Such a server changes the level and
 reconnects you with commands that it still may give (`changing`, `reconnect`,
-`precache`). Nor may that text set the cvars `gl3_libgl`, `logfile`,
+`precache`). None of these texts may set the cvars `gl3_libgl`, `logfile`,
 `log_stats`, `nextdemo`, `nextserver`, `rcon_address`, `rcon_password`,
 `s_sdldriver` and `vid_preset_saved`, or take the value of `rcon_password`: a
 line of a server's that would hold it is discarded. The refusal is one line in
