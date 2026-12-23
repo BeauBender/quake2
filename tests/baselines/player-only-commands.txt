@@ -137,7 +137,7 @@ write src/common/filesystem.c FS_BuildGameSpecificSearchPath 1 as game, whose co
 write src/server/sv_game.c PF_CvarForceSet 1 the game module's: a server's where it is no number, by Cvar_SetByGame
 write src/server/sv_game.c PF_CvarSet 1 the same
 write src/server/sv_init.c SV_InitGame 1 a whole number
-write src/server/sv_init.c SV_Map 3 one quoted gamemap, or nextdemo, which no server writes
+write src/server/sv_init.c SV_StartMap 3 one quoted gamemap, or nextdemo, which no server writes
 write src/server/sv_init.c SV_SpawnServer 1 the name of the level, which holds no $ and no quote
 
 # Files. A name with ".." is refused by each; a file or save of that name is
