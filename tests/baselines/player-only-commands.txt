@@ -50,6 +50,7 @@
 # register it with Cmd_AddPlayerCommand (the renderers cannot call it, see
 # ref.h), make its line a command line, and name it at the top of
 # doc/050_commands.md.
+command condump
 command import_md5
 command in_probe
 command ios_orientation
@@ -96,7 +97,7 @@ reader src/common/cmdparser.c Cmd_ExecRefused 1 refuse a line with a server's ow
 reader src/common/cmdparser.c Cmd_Exec_f 1 mark a server's exec is not recorded as loading the player's own configuration
 reader src/common/cmdparser.c Cmd_ExecuteLine 1 refuse the registry: a player-only command does not run from server text, a local one only from that of the game that runs here
 reader src/common/cmdparser.c Cmd_SecretRefused 1 refuse a server's line takes in no secret of the player's, and rcon sends none from it (FIX454)
-reader src/common/cmdparser.c Cmd_WriteMode 1 refuse in a server's line condump, record and serverrecord replace no file that is there (FIX500)
+reader src/common/cmdparser.c Cmd_WriteMode 1 refuse in a server's line record and serverrecord replace no file that is there (FIX500)
 reader src/common/cvar.c Cvar_Command 1 mark a game directory that a server line sets is not recorded as the player's choice
 reader src/common/cvar.c Cvar_RefusedFromServer 1 refuse the registry: server text does not set a listed cvar
 reader src/common/cvar.c Cvar_SetByPlayer 1 mark a value set while server text runs is not recorded as the player's choice
@@ -142,11 +143,11 @@ write src/server/sv_init.c SV_InitGame 1 a whole number
 write src/server/sv_init.c SV_StartMap 3 one quoted gamemap, or nextdemo, which no server writes
 write src/server/sv_init.c SV_SpawnServer 1 the name of the level, which holds no $ and no quote
 
-# Files. A name with ".." is refused by each. A file of that name is replaced
-# in the player's own line; in a server's, a demo's or one that a game running in
-# the client program sent or got by rcon, condump, record and serverrecord leave it
-# as it is, and a line says so (Cmd_WriteMode, FIX500).
-open condump writes the console text to <name>.txt below the game directory, and replaces no file that is there; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name; a server's own words cannot run that file (exec)
+# Files. A name with ".." is refused by each. record and serverrecord replace a
+# file of that name in the player's own line, and gi.AddCommandString outside every
+# line counts as that. In a server's or a demo's text, in the text that the game
+# which runs here sends the player, and in an rcon command to that game they leave
+# it as it is, and a line says so (Cmd_WriteMode, FIX500).
 open record writes a demo, demos/<name>.dm2 below the game directory, and replaces no file that is there; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name
 open rt_preset writes (save, which is the player's alone) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab)
 open serverrecord writes a demo of the server that runs here, demos/<name>.dm2, and replaces no file that is there; the name may hold no slash
