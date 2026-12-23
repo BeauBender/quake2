@@ -2506,8 +2506,10 @@ is.
   then "the controller's defaults", then "apply". The iOS touch controls do not count as a
   controller.
 
-* **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As
-  with the previous one, `-1` autodetects.
+* **joy_confirm**: Style of a controller's *confirm* and *cancel* buttons
+  in menus. As with the previous one, `-1` autodetects. The touch controls
+  of an iPhone or iPad do not follow it: there the button named "OK"
+  confirms and the one named "Back" cancels.
   - `-1`: *Autodetect*, sets to `1` if Nintendo gamepad, `0` otherwise
   - `0`: *Standard style* - SOUTH to confirm, EAST to cancel
   - `1`: *Japanese style* - EAST to confirm, SOUTH to cancel

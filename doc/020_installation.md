@@ -849,8 +849,9 @@ the selected item; a weapon is chosen in the list too. In a menu, the
 console or a chat message the screen shows a d-pad at the lower left and
 OK and Back at the lower right instead: they press the d-pad and the
 confirm and back buttons of the virtual gamepad, which the menus read as
-they read a controller. The console button is there too; it raises the
-on-screen keyboard, which is shown only while text is typed.
+they read a controller, but for `joy_confirm`: OK always selects and Back
+always goes back. The console button is there too; it raises the on-screen
+keyboard, which is shown only while text is typed.
 
 A start changes no binding of a *config.cfg* that exists. If it was written
 before a first start bound the d-pad's left and right, `^` and `v` print
@@ -865,11 +866,14 @@ first), and makes a text field the current one. A tap beside the items does
 nothing, and neither does one between the four keys of the d-pad, or a
 finger that moves more than 10 points before it lifts. A finger that was
 down before the page was shown, or before a warning that the item ends the
-game was, does nothing either, on an item or on the d-pad, OK or Back. While
+game was, does nothing either, on an item or on the d-pad or OK. Nor does one
+that lands just as the d-pad and the buttons change their size or side. While
 a message box is up a tap closes it and does nothing else, and a finger that
 was down when it opened or went does nothing. After a box has gone by itself
-the menu takes no touch for a quarter of a second, and none but Back (with
-`joy_confirm` `1`, OK) while the loading picture is over it. While a key is
+the menu takes no touch for a quarter of a second, and none while the loading
+picture is over it. Back alone goes one step back in each of these cases, but
+for one that would cancel textures being upscaled, which is held back as the
+others are unless the loading picture is over the menu. While a key is
 waited for in the controls menus a tap ends the wait and binds nothing. When
 a saved game is about to be deleted, a tap on it is yes and one anywhere
 else is no. A tap with a Pencil acts as Enter on the current item, not on
