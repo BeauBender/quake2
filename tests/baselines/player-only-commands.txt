@@ -133,6 +133,7 @@ write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 1 a number
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 1 a number
 write src/client/refresh/metal/rm_main.c RI_EndFrame 2 numbers
 write src/client/refresh/metal/rm_main.c R_HdrHeadroomReport 1 a number
+write src/client/refresh/metal/rm_main.c R_ViewSize 1 four numbers, the sizes of the view, each frame that they differ
 write src/client/vid/vid.c VID_CheckChanges 1 a fixed name
 write src/client/vid/vid.c VID_ReplaySetCvar 1 the trace file's, in a pin run, which has no connection and saves nothing
 write src/common/cmdparser.c Cbuf_SetCvarHeld 1 the player's: Cvar_RestoreGame
