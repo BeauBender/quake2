@@ -2527,14 +2527,21 @@ f267_game_change(void *arg)
 	f267_requests();
 	(*(int *)arg & 1 ? Cmd_ExecuteServerString : Cmd_ExecuteString)(line);
 	T_EQ_STR(FS_Gamedir(), va("%s/data/f267mod", t_tmpdir()));
+
+	if (way == 1) /* a level names its file before the answer comes */
+	{
+		f267_level("f267/b.wav", "");
+		f267_precache();
+	}
+
 	t_console_rearm();
 	t_console_reset();
 	f267_answer(way == 1 ? 50 : 100, "def");
 	said = strstr(t_console(), "Stopped downloading " F267_A ": the game directory changed.\n");
 	T_CHECK(said && !strstr(said + 1, "Stopped") && !cls.download);
-	T_EQ_STR(f267_requests(), way == 3 ? "download " F267_B "|" : "");
+	T_EQ_STR(f267_requests(), way & 1 ? "download " F267_B "|" : "");
 
-	if (way != 3)
+	if (!(way & 1))
 	{
 		f267_type(F267_B);
 	}

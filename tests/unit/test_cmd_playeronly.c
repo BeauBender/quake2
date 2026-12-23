@@ -4280,7 +4280,7 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 	T_CHECK(dl_runs(DL_NAME));
 	t_write_file("data/t_dl/t_own.pak", &pak, 81);
 	run_player("game t_dl\n");
-	T_CHECK(dl_runs(DL_NAME));
+	T_CHECK(!link(DL_NAME, "t_link") && !dl_runs("t_link") && dl_runs(DL_NAME));
 	remove("t_own.pak");
 	run_player("game \"\"\ngame t_dl\n");
 	t_write_file("data/t_dl/" DL_NAME, "t_po\n", 5); /* the same file, written anew */
