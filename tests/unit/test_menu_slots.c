@@ -653,7 +653,7 @@ sl_changes_child(void *arg)
 	printf("slots end\n");
 }
 
-static void
+static const char *
 sl_test(void (*fn)(void *))
 {
 	static byte map[4096];
@@ -665,6 +665,8 @@ sl_test(void (*fn)(void *))
 	T_EQ_INT(t_expect_exit(fn, NULL, out, sizeof(out)), 0);
 	T_CHECK(strstr(out, "slots end") != NULL);
 	Sys_Remove(va("%s/data/baseq2/" SL_LIB, t_tmpdir()));
+
+	return out;
 }
 
 /* The directory changes with the page open, in each way that there is, in
@@ -756,21 +758,37 @@ sl_buffer_child(void *arg)
 
 	sl_start();
 
-	/* a load that waits for a level to begin, with other text around it */
-	sl_begin(SL_PLAYER, 0);
-	Cbuf_AddText("set t517_a 1\n");
-	sl_open("menu_loadgame", SL_SAVE1);
-	Cbuf_AddText("set t517_b 1\n");
-	sl_act(SL_LOAD);
-	Cbuf_AddText("set t517_c 1\n");
-	Cbuf_CopyToDefer();
-	sl_line(va("game \"%s\"\n", sl_dirs[1]));
-	T_EQ_INT(sl_dir(), 1);
-	T_EQ_STR(sl_changed(0), "");
-	T_EQ_STR(sl_changed(1), "");
-	T_EQ_STR(Cvar_VariableString("t517_a"), "1");
-	T_EQ_STR(Cvar_VariableString("t517_b"), "1");
-	T_EQ_STR(Cvar_VariableString("t517_c"), "1");
+	/* A load that waits for a level to begin, and the directory changes in that
+	   time, or once the level has begun; with other text around it. The one in
+	   front is the longer, so that no half of the marks is enough. */
+	for (int i = 0; i < 2; i++)
+	{
+		sl_begin(SL_PLAYER, 0);
+		sl_open("menu_loadgame", SL_SAVE1);
+		Cbuf_AddText(i ? "set t517_a a_second_word_that_is_longer_than_all_the_rest\n" :
+			"set t517_a a_first_word_that_is_longer_than_all_the_rest\n");
+		sl_act(SL_LOAD);
+		Cbuf_AddText(i ? "set t517_b 2\n" : "set t517_b 1\n");
+
+		Cbuf_CopyToDefer();
+
+		if (i)
+		{
+			Cbuf_InsertFromDefer();
+			Cbuf_InsertText(va("game \"%s\"\n", sl_dirs[1]));
+		}
+		else
+		{
+			Cbuf_AddText(va("game \"%s\"\n", sl_dirs[1]));
+		}
+
+		sl_run();
+		T_EQ_INT(sl_dir(), 1);
+		T_EQ_STR(sl_changed(0), "");
+		T_EQ_STR(sl_changed(1), "");
+		T_CHECK(!strncmp(Cvar_VariableString("t517_a"), i ? "a_second_" : "a_first_", 8));
+		T_EQ_STR(Cvar_VariableString("t517_b"), i ? "2" : "1");
+	}
 
 	/* the mark is the line's, not that of what it queues */
 	sl_begin(SL_PLAYER, 0);
@@ -795,4 +813,119 @@ sl_buffer_child(void *arg)
 TEST(menu_slots_leave_the_other_lines)
 {
 	sl_test(sl_buffer_child);
+}
+
+/* the player's keys for a load, in the middle of a line: the client reads them in a server's "precache" */
+static void
+sl_keys(void)
+{
+	sl_act(SL_LOAD);
+}
+
+static void
+sl_error(void)
+{
+	Com_Error(ERR_DROP, "t517");
+}
+
+/* how a load gets into the buffer, and what then happens to the run */
+static const struct { const char *name, *text; qboolean server; } sl_runs[] = {
+	{"a key in a server's line", "t517_keys\n", true},
+	{"a key in the player's line", "t517_keys\n", false},
+	{"a run that is stopped", "t517_keys; t517_loop\n", false},
+	{"a run that ends in an error", "t517_keys; t517_error\n", false},
+	{"a server's line that ends in an error", "t517_keys; t517_error\n", true},
+};
+
+static void
+sl_runs_child(void *arg)
+{
+	sl_start();
+	Cmd_AddCommand("t517_keys", sl_keys);
+	Cmd_AddCommand("t517_error", sl_error);
+	sl_line("alias t517_loop t517_loop\n");
+
+	for (int i = 0; i < 2 * (int)ARRLEN(sl_runs); i++)
+	{
+		char what[128];
+
+		snprintf(what, sizeof(what), "%s, %s", sl_runs[i / 2].name,
+			(i & 1) ? "then another directory" : "and no change");
+		sl_begin(SL_PLAYER, 0);
+		sl_open("menu_loadgame", SL_SAVE1);
+		Cbuf_NewFrame();
+
+		if (sl_runs[i / 2].server)
+		{
+			Cbuf_AddServerText(sl_runs[i / 2].text);
+		}
+		else
+		{
+			Cbuf_AddText(sl_runs[i / 2].text);
+		}
+
+		/* the line alone: a `wait` holds back what the key queued */
+		Cbuf_AddText("wait\n");
+
+		if (YQ2_SETJMP(abortframe) == 0)
+		{
+			Cbuf_Execute();
+		}
+
+		t_rearm_abortframe();
+		T_CHECK(M_GetActiveMenu() == NULL);
+
+		if (sl_changed(0)[0])
+		{
+			t_fail(__FILE__, __LINE__, "%s: the load did not wait", what);
+		}
+
+		/* in front of the load */
+		if (i & 1)
+		{
+			Cbuf_InsertText(va("game \"%s\"\n", sl_dirs[1]));
+		}
+
+		sl_run();
+		T_EQ_INT(sl_dir(), i & 1);
+
+		if (!(i & 1))
+		{
+			sl_done(__LINE__, SL_LOAD, 0, what);
+		}
+		else if (sl_changed(0)[0] || sl_changed(1)[0])
+		{
+			t_fail(__FILE__, __LINE__, "%s: changed \"%s\" and \"%s\"", what, sl_changed(0), sl_changed(1));
+		}
+	}
+
+	/* an error in the key itself: the next text has no mark of it */
+	sl_begin(SL_PLAYER, 0);
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_BeginSlots();
+		sl_error();
+	}
+
+	t_rearm_abortframe();
+	sl_line(va("game \"%s\"; set t517_f 1\n", sl_dirs[1]));
+	T_EQ_INT(sl_dir(), 1);
+	Cbuf_AddText("set t517_g 1\n");
+	Cbuf_DropSlots();
+	sl_run();
+	T_EQ_STR(Cvar_VariableString("t517_f"), "1");
+	T_EQ_STR(Cvar_VariableString("t517_g"), "1");
+	printf("slots end\n");
+}
+
+/* What a key on the page queues is the player's, whatever line runs then, and
+   is no text that this line started (FIX507): it is done if the run is
+   stopped or ends in an error, but not in another directory. */
+TEST(menu_slots_of_a_key_in_a_line)
+{
+	const char *out = sl_test(sl_runs_child);
+
+	T_CHECK(strstr(out, "Stopped at \"t517_loop\"") != NULL);
+	T_CHECK(strstr(out, "ERROR: t517") != NULL);
 }
