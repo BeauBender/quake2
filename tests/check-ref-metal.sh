@@ -4116,7 +4116,7 @@ else
 				sm_pat="seam: rm_rtao.c:rm_newer_show and rm_rtao.c:rm_new_show have one body: *" ;;
 			one) sm_show rm_new_show '	if (!isfinite(x) || !(x > 0)) { return 0; }
 	return (x >= RM_NEW_SHOW_MAX) ? RM_NEW_SHOW_MAX : (int)x;'
-				sm_pat="seam: * have one body: *" ;;
+				sm_pat="seam: common/rm_show_reader.h:rm_show_read and rm_rtao.c:rm_new_show have one body: *" ;;
 			max) sm_show rm_new_show '	return rm_show_read(x, RM_RTAO_SHOW_MAX);'
 				sm_pat="seam: rm_rtao.c:rm_new_show and rm_rtao.c:rm_rtao_show have one body: *" ;;
 			strchr) sm_ab "buf[0] = *strchr(ab_spec, '|');" ;;
