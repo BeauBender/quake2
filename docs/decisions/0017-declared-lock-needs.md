@@ -118,6 +118,14 @@ An entry point that runs several declared jobs in one hold (the gate,
    in its group holds the grant until it ends. After a stop the job itself
    has the same `--grace` to end before a KILL, except under `--self-stop`
    (`lock run`), where the lock shell bounds the stop.
+   *Amended 2026-12-23 (TASK372).* When a member of the group outlives that
+   KILL (or cannot be signalled: EPERM is no proof that the group is gone),
+   the grant says so once, stays with its units held, KILLs the group again
+   at every tick, and frees the units and exits with the job's own status
+   once no member is left that can still run. A grant that ended instead
+   would free the units beside a live process. The hold has no bound of its
+   own, but it always has an end: the last member's exit, or a person's KILL
+   of the grant.
 5. **Quiet.** A `timing` grant writes the quiet marker as `lock run
    --quiet` does, and the per-run `quiet=` flag and the refusal of a set
    that was not quiet stay as they are. The quiet check's thresholds are

@@ -124,7 +124,9 @@
 #                               as UTF-8, shows as '?' in --status
 #               seq-hardlink    a hard link planted as seq is refused (70),
 #                               and the file it links to is left alone
-#             and that of FIX314:
+#             and that of FIX314 (the rule by which the group is stopped
+#             and is gone, which the supervisor shares, has its cases and
+#             its mutants in tests/check-supervise.sh, TASK372):
 #               escapee         a timing job whose command leaves a process
 #                               behind it (which ignores TERM and holds a
 #                               lock) frees its grant only once that
@@ -196,8 +198,9 @@
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
 #   helper    scripts/lib/grant.sh builds the grant into a scratch tool
-#             cache, finds it there again, and refuses a cache that group
-#             or others may write.
+#             cache, finds it there again, builds another when the shared
+#             header changed, and refuses a cache that group or others may
+#             write.
 #   shape     no case waits on time: this file holds no sleep and no ps.
 #
 # Every case synchronises on the grant's own event lines (--events, a fifo
@@ -1920,6 +1923,14 @@ part=helper
 	gr_path > "$tmp/gr.out" 2> "$tmp/gr.err" && fail "grant.sh took a tool cache that others may write"
 	chmod 700 "$tmp/cache"
 	grep -q '^grant: the tool cache is refused' "$tmp/gr.err" || fail "grant.sh refused the cache without saying why"
+	# the shared header is part of the source: another one, another binary; none, a refusal
+	mkdir "$tmp/other" && cp "$src" "${src%/*}/supervise_group.h" "$tmp/other/" && echo '/* another */' >> "$tmp/other/supervise_group.h" ||
+		fail "cannot copy the grant's source"
+	GR_SRC_DIR=$tmp/other
+	_o=$(gr_path) && [ "$_o" != "$_g" ] || fail "grant.sh built no new binary for a changed supervise_group.h"
+	rm -f "${tmp:?}/other/supervise_group.h"
+	gr_path > /dev/null 2>&1 && fail "grant.sh took a source with no supervise_group.h beside it"
+	:
 ) || exit 1
 echo "check-grant: scripts/lib/grant.sh builds the grant once, finds it again, and refuses a tool cache others may write"
 

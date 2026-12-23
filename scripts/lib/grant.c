@@ -109,19 +109,19 @@
  * units are freed, by the rule that supervise_group.h beside this file
  * keeps for this program and the supervisor (TASK372): TERM and CONT to the
  * group, up to --grace S seconds (1 to 999999999, default 2) for it to be
- * gone, then KILL to the group and up to GRANT_GRACE_MS again. A caller whose command runs a supervisor of
- * its own in the group gives a --grace longer than that supervisor's, so
- * the KILL does not end the supervisor before its own stop is done (the
- * lock passes its grace plus 5). After a stop the same --grace bounds cmd
- * itself (below, the stop of cmd). cmd is waited for without being reaped
- * (waitid, WNOWAIT) and reaped only after the stop, so while the group is
- * stopped its id is still held by cmd and cannot name another group. The
- * group is gone when no member of it can still run, as the kernel's process
- * table says; a refused signal (EPERM) is no proof of it, and a zombie that
- * waits to be reaped (cmd, say) holds nothing. A
- * group id of 0 or 1, or the grant's own group, is never signalled. A
- * process that leaves the group
- * (setsid, setpgid) is not followed.
+ * gone, then KILL to the group and up to GRANT_GRACE_MS again. A caller
+ * whose command runs a supervisor of its own in the group gives a --grace
+ * longer than that supervisor's, so the KILL does not end the supervisor
+ * before its own stop is done (the lock passes its grace plus 5). After a
+ * stop the same --grace bounds cmd itself (below, the stop of cmd). cmd is
+ * waited for without being reaped (waitid, WNOWAIT) and reaped only after
+ * the stop, so while the group is stopped its id is still held by cmd and
+ * cannot name another group. The group is gone when no member of it can
+ * still run, as the kernel's process table says; a refused signal (EPERM)
+ * is no proof of it, and a zombie that waits to be reaped (cmd, say) holds
+ * nothing. A group id of 0 or 1, or the grant's own group, is never
+ * signalled. A process that leaves the group (setsid, setpgid) is not
+ * followed.
  *
  * A member that outlives the KILL (record 0017, section 3, rule 4) keeps
  * the units held: this program says so once ("group-left", and a line on
@@ -131,8 +131,8 @@
  * KILL of it frees the units at once, as ever. The same line and event come
  * for a cmd that outlives the KILL of its own stop, below.
  *
- * A grant ended by KILL frees its
- * units at once (the kernel), and its watcher KILLs cmd's group: a
+ * A grant ended by KILL frees its units at once (the kernel), and its
+ * watcher KILLs cmd's group: a
  * process the grant starts in that group, which holds the read end of a
  * pipe whose write end only the grant holds and KILLs the group, itself
  * with it, when it sees that end close (watch_group). A TERM to the group

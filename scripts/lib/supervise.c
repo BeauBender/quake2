@@ -45,8 +45,8 @@
  * "group-left count=K" and
  * "reaped status=S". On standard error it writes only its own lines, each
  * starting "supervise: " (a control byte in an argument it names is
- * written as \ooo), and never a job notice: it exits with a status
- * and is never ended by INT, TERM, HUP or QUIT. A closed standard descriptor is
+ * written as \ooo), and never a job notice: it exits with a status and is
+ * never ended by INT, TERM, HUP or QUIT. A closed standard descriptor is
  * opened on /dev/null first, for this program and the command.
  *
  * The test build (-DSUPERVISE_TEST) reads the timers from the descriptor
@@ -56,11 +56,11 @@
  * posted before it has been handled; a probe only observes, so a batch of
  * probes alone does not count the group again. The bytes H, S, E, R and K,
  * which hold a listing, a stop or a re-check, refuse a signal and withhold a
- * KILL, are the shared header's. With
- * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
- * between its read of the caller's pid and the watch, and waits there for
- * a byte (the case parent-race). SV_MAXPIDS, the size of the
- * watch table (4096), can be set smaller for a test. Built on first use by
+ * KILL, are the shared header's. With SUPERVISE_TEST_PARENT_HOLD, a
+ * descriptor, it says "parent-hold pid=Q" between its read of the caller's
+ * pid and the watch, and waits there for a byte (the case parent-race).
+ * SV_MAXPIDS, the size of the watch table (4096), can be set smaller for a
+ * test. Built on first use by
  * scripts/lib/supervise.sh; tested by tests/check-supervise.sh.
  */
 
