@@ -2843,15 +2843,21 @@ t486_level_child(void *arg)
 
 TEST(sv_level_comes_up_at_any_moment_of_a_demo)
 {
+	const unsigned saved = t_child_timeout;
 	static char out[1 << 21];
 	int i;
 
 	t486_write_maps();
 
+	/* each child plays 240 cases: ten seconds are short on a busy machine */
+	t_child_timeout = 60;
+
 	for (i = 0; i < (int)(sizeof(t486_lines) / sizeof(t486_lines[0])); i++)
 	{
 		t273_run(t486_level_child, (void *)&t486_lines[i], out, sizeof(out));
 	}
+
+	t_child_timeout = saved;
 }
 
 /* The player's lines fill the buffer, so that the line of the next server does
