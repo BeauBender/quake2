@@ -255,6 +255,7 @@ text_repo()
 	code) echo b >> src/a.c ;;
 	own) echo b >> src/a.c && echo 'echo check-doc-links.sh' > scripts/text-select.sh ;;
 	gone) rm README.md ;;
+	renamed) mkdir -p docs/analysis && git mv src/a.c docs/analysis/a.md ;;
 	esac
 	git commit -q -a -m lane || return 1
 	[ -z "${PULL:-}" ] || [ "$1" = no-merge ] ||
@@ -376,7 +377,7 @@ one_same()
 	# a change of texts only (PERF16): the short check, never "passed"
 	text) TEXTS=1 text_case "$1" 1 "of texts only, and every other one since $c2," text ;;
 	text-tested) text_case "$1" 0 "since $c2," text commits "map_values(if .tree.sha == \"$t9\" then .tree.sha = \"$t1\" else . end)" ;;
-	text-code | text-own | text-gone | text-no-select | text-silent | text-shallow) text_case "$1" 1 "$none" "${1#text-}" ;;
+	text-code | text-own | text-gone | text-renamed | text-no-select | text-silent | text-shallow) text_case "$1" 1 "$none" "${1#text-}" ;;
 	text-other-head) SHA=$part text_case "$1" 1 "$none" text ;;
 	# the push run of the commit before: red, none, and cancelled by this one,
 	# with a change that a pull request tested and with one that none did
@@ -423,7 +424,7 @@ for c in same tree-differs no-runs run-failed run-going run-of-push fork fork-go
 	pull pull-into-lane pull-again pull-from-other pull-from-other-moved pull-tree-differs \
 	pull-selection-differs pull-workflow-differs pull-run-failed pull-run-cancelled pull-run-going pull-fork \
 	pull-job-left-out pull-two-pulls pull-other-base \
-	text text-tested text-code text-own text-gone text-no-select text-silent text-shallow text-other-head \
+	text text-tested text-code text-own text-gone text-renamed text-no-select text-silent text-shallow text-other-head \
 	text-before-failed text-before-none text-before-stopped text-before-stopped-new \
 	pull-text pull-text-into-lane pull-text-code pull-text-own pull-text-no-merge \
 	pull-gone-commits pull-gone-runs pull-gone-jobs pull-gone-pulls pull-gone-artifacts pull-late bad-pull bad-sha bad-workflow bad-branch \
@@ -516,6 +517,7 @@ if [ "$fails" -eq 0 ]; then
 	mutant same text-tested 'tested "${now% *}" "${was% *}" || {' '{'
 	mutant same text-code ' || names=' ' || names=any'
 	mutant same text-own 'git show HEAD^1:scripts' 'git show HEAD:scripts'
+	mutant same text-renamed 'diff --no-renames --no-relative' 'diff --no-relative'
 	mutant same text-silent '[ -n "$names" ]' true
 	mutant same text-other-head ' && [ "$(git rev-parse -q --verify HEAD)" = "$sha" ]' ''
 	mutant same text-before-failed 'text=used; }' 'short ""; }'
