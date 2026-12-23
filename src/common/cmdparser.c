@@ -183,7 +183,10 @@ static int cmd_line_depth;
  * game directory counts as CBUF_START_GAME: it reads a lot, and the config
  * files run in a call of their own, on the stack. A server's counts as
  * CBUF_START_SERVERGAME. What a server wrote or made run has a count of its
- * own, so a server cannot use up the player's.
+ * own, for all runs of a frame (Cbuf_NewFrame), so a server cannot use up the
+ * player's. The files of a directory whose name waited for a level count as the
+ * player's alone, whoever starts the level: a line of the player's, or of the
+ * game that runs here.
  *
  * That is a bound of text. A loop behind a slow command would take minutes to
  * reach it, so there is one of time too: when a count has CBUF_START_TIMED
@@ -307,13 +310,6 @@ Cbuf_TooSlow(qboolean server)
 	return now - cbuf_timed[server] > CBUF_START_USEC;
 }
 
-/* Whether a line of the buffer runs: what no such line starts is not counted */
-static qboolean
-Cbuf_LineCounts(void)
-{
-	return cbuf_nested && cmd_line_depth;
-}
-
 /*
  * Whether the line that runs may start text of len bytes, which gets the
  * mark cbuf_source. Everything that lets text run text asks this, and it is
@@ -335,9 +331,9 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
 	const qboolean server = (Cbuf_LineOwner() >= CBUF_GAME);
 	int *started = &cbuf_started[server];
 
-	if (!Cbuf_LineCounts())
+	if (!cbuf_nested || !cmd_line_depth)
 	{
-		return true;
+		return true; /* no line of the buffer runs */
 	}
 
 	if (*started > CBUF_START_LIMIT)
@@ -380,24 +376,24 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
  * with the player's other text.
  *
  * A server cannot have the player's files run again and again until the
- * player's count is used up: with each change that a server's count took, the
- * player's gets a whole limit more. So it gets no more than four, as many as
- * fit into the server's.
+ * player's count is used up: for what the server's count took here, the
+ * player's gets four times as much back, a whole limit for each change. The
+ * server's takes no more than its limit, so that is four limits at most, and
+ * nothing where nothing was counted.
  */
 qboolean
 Cbuf_MayChangeGame(const char *dir)
 {
-	const qboolean server = (Cbuf_LineOwner() >= CBUF_GAME);
+	const int before = cbuf_started[1];
 
-	if (!Cbuf_MayStart("game", dir, server ? CBUF_START_SERVERGAME : CBUF_START_GAME))
+	if (!Cbuf_MayStart("game", dir, (Cbuf_LineOwner() >= CBUF_GAME) ?
+			CBUF_START_SERVERGAME : CBUF_START_GAME))
 	{
 		return false;
 	}
 
-	if (server && Cbuf_LineCounts())
-	{
-		cbuf_started[0] -= CBUF_START_LIMIT;
-	}
+	cbuf_started[0] -= (cbuf_started[1] - before) *
+		(CBUF_START_LIMIT / CBUF_START_SERVERGAME);
 
 	return true;
 }
