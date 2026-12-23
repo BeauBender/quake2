@@ -2040,6 +2040,71 @@ TEST(sv_text_says_which_server_wrote_it)
 	t273_run(t455_owner_child, NULL, out, sizeof(out));
 }
 
+/* A cvar that another server's line created has that server's text as its
+   default. A reset in the text of the game that runs here puts it back, and
+   it is that server's all the same, whoever had written the cvar in between
+   and whatever the player then does with it. */
+static void
+t455_reset_child(void *arg)
+{
+	static const int between[] = { TEXT_SERVER, TEXT_PLAYER, TEXT_GAME };
+	static const char text[] = "gamemap t455c.pcx; t455who";
+	const char *lost;
+	char name[16];
+	int i;
+
+	t455_start();
+
+	for (i = 0; i < 6; i++)
+	{
+		Com_sprintf(name, sizeof(name), "t455o%d", i);
+		t455_make_files();
+		t455_state(T455_NONE);
+		t455_sent(va("set %s \"%s\"\nset %s 2\n", name, text, name));
+		t455_frame();
+		t455_state(T455_GAME);
+
+		if (between[i / 2] == TEXT_PLAYER)
+		{
+			t455_player(va("set %s 3\n", name));
+		}
+		else if (between[i / 2] == TEXT_GAME)
+		{
+			t455_sent(va("set %s 3\n", name));
+			t455_frame();
+		}
+
+		T_EQ_INT(Cvar_ServerWrote(name), between[i / 2]);
+		t455_sent((i & 1) ? "resetall\n" : va("reset %s\n", name));
+		t455_frame();
+		T_EQ_STR(Cvar_VariableString(name), text);
+		T_EQ_INT(Cvar_ServerWrote(name), TEXT_SERVER);
+
+		t455_who = -1;
+		t455_player(va("vstr %s\n", name));
+		T_EQ_INT(t455_who, TEXT_SERVER);
+		T_EQ_INT(Com_ServerState(), ss_game);
+
+		if ((lost = t455_lost()) != NULL)
+		{
+			t_fail(__FILE__, __LINE__, "row %d: %s is not the player's any more", i, lost);
+		}
+
+		/* the player's own value is the player's */
+		t455_player(va("set %s 4\n", name));
+		T_EQ_INT(Cvar_ServerWrote(name), TEXT_PLAYER);
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_games_reset_keeps_another_servers_text)
+{
+	static char out[1 << 16];
+
+	t273_run(t455_reset_child, NULL, out, sizeof(out));
+}
+
 /* What the game here wrote, the player's line: the game's. With anything of
    another server's in it, before or behind, it is that server's. Two texts in
    the buffer are two lines, each with its own owner, with no line end between
