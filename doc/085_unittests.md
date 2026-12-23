@@ -382,7 +382,12 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   the same way after 1 to 2 s. A group that could not be stopped is
   recorded in `<state>/held/<token>/`, and `lock run` keeps the lock
   until it is gone, or, when no group was named, until the record is
-  removed by hand with the `rm -f` line it prints. A `kill -9` of
+  removed by hand with the `rm -f` line it prints. A process of the lock
+  shell's own group (its helpers, not the command) that not even a KILL
+  ends keeps the lock too: `lock run` says so once, naming the group, and
+  does not return, or act on a TERM, until that process is gone. Where the
+  process table cannot be read, only a `kill -9` of `lock run` ends that,
+  and its line says so. A `kill -9` of
   `lock run` itself, or of its process group, frees the lock at once and
   ends the lock shell and its supervisor (the grant's watcher, which the
   lock shell waits for before it starts and which holds none of the

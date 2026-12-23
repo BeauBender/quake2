@@ -125,7 +125,9 @@ An entry point that runs several declared jobs in one hold (the gate,
    once no member is left that can still run. A grant that ended instead
    would free the units beside a live process. The hold has no bound of its
    own, but it always has an end: the last member's exit, or a person's KILL
-   of the grant.
+   of the grant. Where the process table cannot be read at all, nothing
+   shows that exit, so there it is only the KILL, and the grant's line says
+   so.
 5. **Quiet.** A `timing` grant writes the quiet marker as `lock run
    --quiet` does, and the per-run `quiet=` flag and the refusal of a set
    that was not quiet stay as they are. The quiet check's thresholds are
