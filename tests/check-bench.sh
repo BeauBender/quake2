@@ -118,12 +118,13 @@
 # comm, the probe's own reason lost, BENCH_GATE_POLL or BENCH_QUIET_TTL
 # unchecked, a gate nap not cut, the probe built after the gate, the
 # snapshot's reader not named, a stub reader not printed by drift; and
-# 23 to this test itself: its fixture gc.sh with its standard error left
+# 26 to this test itself: its fixture gc.sh with its standard error left
 # open, six to the clean-up of what a case leaves running (FIX354), a process
-# of another user that ended not told from one that runs (FIX492), and 15 to
+# of another user that ended not told from one that runs (FIX492), and 18 to
 # its runner (t_workers: a failed item, a name used twice, another list, a
 # worker that ended early or found a process left, a process that make would
-# wait for, what a killed worker left, a part that is not there or fails by
+# wait for, what a killed worker left, a process that is not the check's
+# ended with it, a worker not waited for, a part that is not there or fails by
 # its status, a mutant judged by its part alone, an item not listed or taken).
 #
 # The cases, then the mutants, run in up to three workers, each this file
@@ -366,13 +367,15 @@ if [ "$WORKER" = probe ]; then WORKER=cases END_LOOK=1; fi
 # scripts/gate-checks.sh), so the clean-up has to be through well before
 # that: these waits, also for one that has begun (left_over's _lo_s).
 stop_soon() {
-	CASE_WAIT=2 CASE_LOOK=1 END_LOOK=1 _lo_s=1
+	CASE_WAIT=2 CASE_LOOK=1 END_LOOK=1 _lo_s=1 _wb=0 STOPPING=1
 }
+STOPPING=
 # on_signal: from here a signal ends this shell through its EXIT trap, with
 # those waits. The trap runs once the command in the foreground has ended:
 # for a worker that is the case or the mutant, for the check's main shell the
 # make of the whole phase. The gate signals the group, so each cleans up
-# first; a signal to the main shell alone waits for the end of the phase.
+# first, and make ends when its workers have; a signal to the main shell
+# alone waits for the end of the phase.
 on_signal() {
 	trap 'stop_soon; STOPPED=129; exit 129' HUP
 	trap 'stop_soon; STOPPED=130; exit 130' INT
@@ -445,31 +448,47 @@ case_mark_files() {
 # is none; 2 when ps does not list this shell, so it cannot tell. The
 # directory is matched as "/<name mktemp gave>/<path>/": a program may have
 # resolved what stands before it, no other check has that name, and ps is
-# read before awk, whose arguments hold it, starts.
+# read before awk, whose arguments hold it, starts. With LEFT_OF, the start of
+# a worker's command line, only the shells of this check's workers and of
+# their cases count: in its process group, and with the command line make gave
+# the worker, from its first word to the directory. One that only quotes that
+# line is someone else's.
+LEFT_OF=
 left_over() {
 	_lo_s=$1
 	shift
 	_lo_n=0
 	while :; do
-		_lo_p=$(ps -axww -o pid=,stat=,args= 2> /dev/null) || _lo_p=
+		_lo_p=$(ps -axww -o pid=,pgid=,stat=,args= 2> /dev/null) || _lo_p=
 		_lo_st=0
-		LEFT=$(printf '%s\n' "$_lo_p" | awk -v self="$$" -v d="/${tmp##*/}/" -v w="$*" -v t="$tmp" -v b="$REAL" -v c="${REAL%/scripts/bench}" '
+		LEFT=$(printf '%s\n' "$_lo_p" | awk -v self="$$" -v d="/${tmp##*/}/" -v w="$*" -v t="$tmp" -v b="$REAL" -v c="${REAL%/scripts/bench}" -v of="$LEFT_OF" '
 			function mask(s, p, r,   i) {
 				while ((i = index(s, p)) > 0) s = substr(s, 1, i - 1) r substr(s, i + length(p))
 				return s
 			}
-			$1 == self { seen = 1; next }
-			$2 ~ /^Z/ { next }
+			function worker(s) {
+				s = s " "
+				return index(s, of " cases " t "/cases ") == 1 || index(s, of " mutants " t "/mutants ") == 1 || index(s, of " probe " t "/probe ") == 1
+			}
+			$1 == self { seen = 1; group = $2; next }
+			$3 ~ /^Z/ { next }
 			{
 				n = split(w, a, " ")
 				hit = n == 0 && index($0, d)
 				for (i = 1; i <= n; i++) if (index($0, d a[i] "/")) hit = 1
 				if (!hit) next
-				p = $1
-				sub(/^[ \t]*[0-9]+[ \t]+[^ \t]+[ \t]+/, "")
-				print "pid " p ": " substr(mask(mask(mask($0, t, "<tmp>"), b, "<bench>"), c, "<repo>"), 1, 200)
+				p[++k] = $1
+				g[k] = $2
+				sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+[^ \t]+[ \t]+/, "")
+				l[k] = $0
 			}
-			END { if (!seen) exit 2 }') || _lo_st=2
+			END {
+				if (!seen) exit 2
+				for (i = 1; i <= k; i++) {
+					if (of != "" && (g[i] != group || !worker(l[i]))) continue
+					print "pid " p[i] ": " substr(mask(mask(mask(l[i], t, "<tmp>"), b, "<bench>"), c, "<repo>"), 1, 200)
+				}
+			}') || _lo_st=2
 		[ "$_lo_st" -eq 0 ] && [ -z "$LEFT" ] && return 1
 		[ "$_lo_n" -lt $((_lo_s * 10)) ] || return "$_lo_st"
 		sleep 0.1
@@ -537,16 +556,17 @@ case_end() {
 
 # worker_lists: the cleanup lists of the workers that did not clean up.
 # worker_shells, worker_listed: the pids of what those left: their own shells
-# and those of their cases (left_over finds them by the directory in their
-# arguments), and what is on the lists
+# and those of their cases (LEFT_OF), and what is on the lists, while it is
+# the process recorded there. Both run in a shell of their own.
 worker_lists() {
 	for _wq in cases mutants probe; do
 		for _wp in "${tmp:?}/$_wq"/checkbench.*/pids; do [ ! -f "$_wp" ] || printf '%s\n' "$_wp"; done
 	done
 }
 worker_shells() {
+	LEFT_OF="sh tests/${0##*/} --worker"
 	left_over 0 || :
-	printf '%s\n' "$LEFT" | sed -n 's/^pid \([0-9]*\): .* --worker .*/\1/p'
+	printf '%s\n' "$LEFT" | sed -n 's/^pid \([0-9]*\): .*/\1/p'
 }
 worker_listed() {
 	worker_lists | while IFS= read -r _wp; do
@@ -556,21 +576,30 @@ worker_listed() {
 	done
 }
 # workers_left: a worker that was killed made no clean-up, so its scratch
-# directory is still there; the shell of its case goes on without it. That is
-# ended here, then what the worker had listed: TERM, and KILL CASE_WAIT
-# seconds later, each named, and the check fails.
+# directory is still there; the shell of its case goes on without it. That and
+# what the worker had listed are ended here, TERM and then KILL, each named,
+# and the check fails. A shell that gets TERM cleans up after its case, 5 s at
+# most (stop_soon: CASE_WAIT twice and CASE_LOOK), so its KILL comes after
+# CASE_WAIT, 12 s; when a signal ends this run it gets none, since it had the
+# signal too. The worst case is then a worker that was killed and a TERM: make
+# waits 6 s for the others (those 5 s and END_LOOK), then CASE_WAIT 2 s here
+# and END_LOOK 1 s, 9 s in all: less than the gate's 10 s before its KILL.
 workers_left() {
 	[ -n "$(worker_lists)" ] || return 0
 	_ok=
-	for _wk in worker_shells worker_listed; do
-		for _sg in TERM KILL; do
-			_wv=$("$_wk" | tr '\n' ' ')
-			[ -n "$_wv" ] || break
-			echo "$me: at its end: a worker did not clean up; $_sg to what it left: pid $_wv"
-			# shellcheck disable=SC2086 # a list of pids
-			kill -s "$_sg" $_wv 2> /dev/null || :
-			_wz=$CASE_WAIT
-			for _wp in $_wv; do wait_gone "$_wz" "$_wp" || _wz=0; done
+	echo "$me: at its end: a worker did not clean up"
+	_wb=$CASE_WAIT
+	for _sg in TERM KILL; do
+		_wv=$({ [ "$_sg" = KILL ] && [ -n "$STOPPING" ] || worker_shells; worker_listed; } | sort -u | tr '\n' ' ')
+		[ -n "$_wv" ] || return 0
+		echo "$me: at its end: $_sg to what a worker left: pid $_wv"
+		# shellcheck disable=SC2086 # a list of pids
+		kill -s "$_sg" $_wv 2> /dev/null || :
+		for _wp in $_wv; do
+			until wait_gone 0 "$_wp" || [ "$_wb" -le 0 ]; do
+				_wb=$((_wb - 1))
+				wait_gone 1 "$_wp" || :
+			done
 		done
 	done
 }
@@ -4947,6 +4976,21 @@ w_killed() {
 	kill -s KILL "$$"
 	read -r x < "${tmp:?}/never"
 }
+# w_deaf: holds a command in a group of its own that ignores TERM
+w_deaf() {
+	fresh deaf
+	grandchild "${E:?}"
+	case_start
+	set -m
+	sh "${E:?}/stubborn.sh" "${E:?}/plant.pid" "${E:?}/log" &
+	_pj=$!
+	set +m
+	wait_file 10 "${E:?}/plant.pid" || return 1
+	echo "$_pj $(pid_id "$_pj")" > "${WDIR:?}/deaf"
+	wait "$_pj"
+}
+# w_as <name> <fifo>: a process with <name> as the start of its arguments
+w_as() { exec -a "$1" cat "$2"; }
 # a test of two parts, the second of which fails by its status alone
 w_two() { parts w_two good bad; }
 w_two_good() { :; }
@@ -4972,7 +5016,7 @@ w_named() {
 	*) bad "workers: $2 is not named: it failed for:$_wr and said: $_wo" ;;
 	esac
 }
-t_workers() { parts t_workers list left killed alone; }
+t_workers() { parts t_workers list left killed term alone; }
 t_workers_list() {
 	w_run 2 w_ok w_bad w_ok w_drop
 	w_named w_bad "an item that failed"
@@ -4986,8 +5030,10 @@ t_workers_left() {
 	_wx=
 	[ ! -e "$W/probe/left-ended" ] || _wx=1
 	_p=$(cat "$W/probe/left")
-	record "$_p"
-	ended 0 "$_p" || :
+	if [ -z "$_wx" ]; then # else its pid may be another process's by now
+		record "$_p"
+		ended 0 "$_p" || :
+	fi
 	[ -z "$_wx" ] || bad "workers: a process that was left held up the check until its own end, by make's pipe of job slots"
 	[ ! -e "$W/probe/slots" ] || bad "workers: make has a pipe of job slots, which a process that is left can hold"
 	[ ! -e "$W/probe/fd4" ] || bad "workers: a worker got a descriptor from outside"
@@ -5000,6 +5046,16 @@ t_workers_killed() {
 	read -r _p _q < "$W/probe/went-on" || bad "workers: the case of the killed worker did not start: $_wo"
 	record "$_p"
 	record "$_q"
+	# two bystanders that are no worker of this check: one only quotes the
+	# command line of one, the other has it, in another process group
+	_bc="sh tests/${0##*/} --worker probe $W/probe"
+	mkfifo "${E:?}/never"
+	start sh -c 'read -r x < "$1"; :' x "${E:?}/never" "$_bc"
+	_by=$BG
+	set -m
+	start w_as "$_bc" "${E:?}/never"
+	set +m
+	_by="$_by $BG"
 	_st=0
 	(
 		tmp=$W CASE_WAIT=5 END_LOOK=1 _ok=1
@@ -5010,11 +5066,54 @@ t_workers_killed() {
 	for _pp in "$_p" "$_q"; do
 		if pid_running "$_pp"; then _wx="$_wx pid $_pp still ran;"; fi
 		ended 0 "$_pp" || :
-		grep -q "at its end: a worker did not clean up; TERM to what it left: pid .*$_pp " "${E:?}/end" || _wx="$_wx pid $_pp was not named;"
+		grep -q "at its end: TERM to what a worker left: pid .*$_pp " "${E:?}/end" || _wx="$_wx pid $_pp was not named;"
 	done
+	_wy=
+	for _pp in $_by; do
+		pid_running "$_pp" || _wy="$_wy pid $_pp"
+		{ ended 0 "$_pp" && collect "$_pp"; } 2> /dev/null || :
+	done
+	[ -z "$_wy" ] || bad "workers: the clean-up after a killed worker ended a process that is none of this check's:$_wy; it said: $(cat "${E:?}/end")"
 	[ -z "$_wx" ] && [ "$_st" -eq 1 ] || bad "workers: what a killed worker left was not ended, named and a failure (status $_st):$_wx $(cat "${E:?}/end" 2> /dev/null)"
 	w_named w_killed "the item of a killed worker"
 	w_named a-worker-ended-early "a worker that ended early"
+}
+# TERM to the check's group, as the gate sends it, while a case holds a
+# command that ignores it: the check ends once its worker has cleaned up
+t_workers_term() {
+	W=$(mktemp -d "${E:?}/nest.XXXXXX")
+	set -m
+	(
+		set +m
+		tmp=$W NWORK=1 _ok=1
+		: > "${tmp:?}/pids"
+		trap cleanup EXIT
+		on_signal
+		workers probe w_deaf
+	) > "${E:?}/said" 2>&1 &
+	_h=$!
+	set +m
+	record "$_h"
+	_p= _pi= _wx=
+	wait_file 30 "$W/probe/deaf" && read -r _p _pi < "$W/probe/deaf" || _wx=" its case did not start;"
+	kill -s TERM -- "-$_h"
+	if ! wait_gone 10 "$_h"; then
+		_wx="$_wx it still ran after 10 s;"
+		kill -s KILL -- "-$_h"
+		wait_gone 5 "$_h" || :
+	fi
+	_st=0
+	collect "$_h" 2> /dev/null || _st=$?
+	if pid_same "$_p" "$_pi"; then
+		kill -s KILL "$_p" 2> /dev/null || :
+		_wx="$_wx the command of its case, pid $_p, still ran;"
+	fi
+	[ ! -e "$W" ] || _wx="$_wx its scratch directory is left;"
+	_wo=$(tr '\n' ' ' < "${E:?}/said")
+	case $_wo in
+	*"a worker did not clean up"*) bad "workers: after TERM the check did not wait for the clean-up of its worker:$_wx it said: $_wo" ;;
+	esac
+	[ -z "$_wx" ] && [ "$_st" -eq 143 ] || bad "workers: after TERM (status $_st):$_wx it said: $_wo"
 }
 # what needs no worker: a part, a mutant's test and an item
 t_workers_alone() {
@@ -5089,7 +5188,9 @@ items_end() {
 # killed worker left. With a number after -j, make 3.81 hands every process
 # the write end of its pipe of job slots, and reads that pipe to its end
 # before it ends itself. With none it makes no pipe; there is one target for
-# each worker. Nor does a worker get any other descriptor from outside.
+# each worker. Nor does a worker get any other descriptor from outside. The
+# exec makes the worker make's own child: a shell between the two would end at
+# a TERM to the group, and make with it, while the worker still cleans up.
 WORKER_JOBS=-j
 WORKER_FDS='3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-'
 NWORK=$(getconf _NPROCESSORS_ONLN 2> /dev/null) || NWORK=
@@ -5108,7 +5209,7 @@ workers() {
 		_wl="$_wl w$_wn"
 		_wn=$((_wn + 1))
 	done
-	printf '.PHONY: all%s\nall:%s\n%s:\n\t@sh "$$CB_SELF" --worker "$$CB_PHASE" "$$CB_DIR" $$CB_CASES < /dev/null %s\n' "$_wl" "$_wl" "$_wl" "$WORKER_FDS" > "${WDIR:?}/workers.mk"
+	printf '.PHONY: all%s\nall:%s\n%s:\n\t@exec sh "$$CB_SELF" --worker "$$CB_PHASE" "$$CB_DIR" $$CB_CASES < /dev/null %s\n' "$_wl" "$_wl" "$_wl" "$WORKER_FDS" > "${WDIR:?}/workers.mk"
 	nitem=0 _ws=0
 	(
 		unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES
@@ -5342,6 +5443,12 @@ jobs_counted() { WORKER_JOBS=-j3; }
 fds_kept() { WORKER_FDS=; }
 pipe_kept() { jobs_counted; fds_kept; }
 left_unended() { workers_left() { :; }; }
+wide_match() {
+	worker_shells() {
+		left_over 0 || :
+		printf '%s\n' "$LEFT" | sed -n 's/^pid \([0-9]*\): .* --worker .*/\1/p'
+	}
+}
 self_mutant runner-status-unread workers '[ "$(cat "${WDIR:?}/$_wi/status" 2> /dev/null)" = 0 ] ||' ': ||' t_workers:list 'an item that failed is not named' || mfail=1
 self_mutant runner-twice-unseen workers 'FAILED="$FAILED $_wd(twice)"' ':' t_workers:list 'a name used twice is not named' || mfail=1
 self_mutant runner-lists-uncompared workers 'cmp -s "${WDIR:?}/list" "$_wf" ||' ': ||' t_workers:list 'a worker with another list is not named' || mfail=1
@@ -5351,6 +5458,9 @@ own_mutant runner-pipe-kept pipe_kept t_workers:left 'pipe of job slots' || mfai
 own_mutant runner-jobs-counted jobs_counted t_workers:left 'pipe of job slots' || mfail=1
 own_mutant runner-fds-kept fds_kept t_workers:left 'a descriptor from outside' || mfail=1
 own_mutant runner-left-unended left_unended t_workers:killed 'what a killed worker left' || mfail=1
+self_mutant runner-no-exec workers '@exec sh' '@sh' t_workers:term 'did not wait for the clean-up of its worker' || mfail=1
+own_mutant runner-wide-match wide_match t_workers:killed "ended a process that is none of this check's" || mfail=1
+self_mutant runner-any-group left_over 'g[i] != group ||' '' t_workers:killed "ended a process that is none of this check's" || mfail=1
 self_mutant part-missing-unsaid parts 'command -v "${_pt}_$_pn" > /dev/null ||' ': ||' t_workers:alone 'a part with no function' || mfail=1
 self_mutant part-status-unread parts '${_pa:+"$_pa"} &&' '${_pa:+"$_pa"};' t_workers:alone "a part's own status is not read" || mfail=1
 self_mutant part-only mutant_test '	"${1%%:*}"' '	:' t_workers:alone 'is not refused by its whole test' || mfail=1
