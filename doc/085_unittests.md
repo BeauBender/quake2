@@ -254,7 +254,8 @@ engine does, so `make test` builds that first.
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
 Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
 the software renderer's `src/client/refresh/soft/*.c` (its tables, its depth
-buffer, its scaled character and, under `cl_screen.c`, its frames after a start), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
+buffer (the `soft_depth_` cases: which values a frame writes again), its
+scaled character and, under `cl_screen.c`, its frames after a start), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
 (`maxentities` and `maxclients`), and `tests/unit/test_snd_driver.c` the sound backend
 `src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls.
 `test_soft_buffer.c` and `test_snd_driver.c` read SDL's headers (on macOS the
