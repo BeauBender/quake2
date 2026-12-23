@@ -1491,6 +1491,31 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 		T_EQ_STR(gs_saved("r_msaa_samples"), rows[i].saved);
 	}
 
+	/* moved with the video mode, and no window is made with either: before "apply" is refused with a second restart, the
+	   renderer has written numbers of its own over both. A server's value is the server's again, a player's theirs. */
+	for (int own = 0; own < 2; own++)
+	{
+		gs_server_runs("gl3", "r_msaa_samples", "2");
+		gs_leave();
+		gs_line(false, own ? "set r_mode 10\nset r_msaa_samples 9\nset r_msaa_samples 2\n" : "set r_mode 10\n");
+		gs_restart();
+		M_Menu_Video_f();
+		gs_step("multisampling", 1);
+		gs_step("multisampling", 1);
+		gs_step("video mode", 1);
+		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "8");
+		gs_no_window = true;
+		gs_refused = "r_msaa_samples";
+		gs_instead = "0";
+		gs_restarts = 0;
+		gs_item("apply", true);
+		gs_frame();
+		T_EQ_INT(gs_restarts, 3);
+		T_EQ_STR(Cvar_VariableString("r_mode"), "10");
+		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "2");
+		T_EQ_STR(gs_saved("r_msaa_samples"), own ? "2" : GS_UNSAVED);
+	}
+
 	/* at once: the renderer's frame has less, and the page puts back what was there before the first step */
 	gs_server_runs("gl1", "r_anisotropic", "4");
 	for (int twice = 0; twice < 2; twice++)
