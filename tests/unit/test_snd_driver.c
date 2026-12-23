@@ -28,7 +28,6 @@
 #define SDL_BackendShutdown Real_BackendShutdown
 #define SDL_Cache Real_Cache
 #define SDL_ClearBuffer Real_ClearBuffer
-#define SDL_DriftBeginofs Real_DriftBeginofs
 #define SDL_RawSamples Real_RawSamples
 #define SDL_SoundInfo Real_SoundInfo
 #define SDL_Spatialize Real_Spatialize
