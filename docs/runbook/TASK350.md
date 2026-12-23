@@ -62,8 +62,9 @@ writer calls back into this function, so the two orders do the same.
   that changes a name in that body is left to review, as before.
 - A platform's `#if` inside the moved body (`Key_PadDefaultsFirstStart`): the suite compiles it for macOS only, rule 7
   reads `cl_keyboard.c` alone, and the iOS check compiles the file without running it. So no check sees it.
-- `(void)(nkeys++, 0);` after the count reads one number behind the nine keys. That number is no controller button
-  in the build tried, so the same nine keys are bound and only the address sanitizer reports it.
+- `(void)(nkeys++, 0);` after the count reads one number behind the keys (nine then, twelve since
+  [TASK364](TASK364.md)). That number was no controller button in the build tried, so the same keys were bound and only
+  the address sanitizer reports it.
 - That `Qcommon_ExecConfigs` (`src/common/frame.c`) calls `Key_DefaultPadBinds`: no check held it before, and
   none does now.
 - Another caller of `Key_PadDefaultsFirstStart`, with a flag of its own: rule 8 holds who calls the writer, not

@@ -329,6 +329,12 @@ typedef struct
 } t_route_t;
 
 static void
+T_DtDemoMap_f(void)
+{
+	SV_Map(true, Cmd_Argv(1), false, false);
+}
+
+static void
 route_child(void *arg)
 {
 	const t_route_t *c = arg;
@@ -372,7 +378,9 @@ route_child(void *arg)
 
 	if (c->route == ROUTE_DEMOMAP)
 	{
-		Cbuf_AddServerText("demomap t_route.pcx\nt_dt_gated\n");
+		/* demomap itself refuses a demo's text (FIX455) */
+		Cmd_AddCommand("t_dt_demomap", T_DtDemoMap_f);
+		Cbuf_AddServerText("t_dt_demomap t_route.pcx\nt_dt_gated\n");
 		Cbuf_Execute();
 	}
 	else if (c->route == ROUTE_LEVEL)
@@ -465,6 +473,11 @@ full_buffer_child(void *arg)
 	text[cmd_text.maxsize - half] = 0;
 	Cbuf_InsertText(text);
 	T_EQ_INT(cmd_text.cursize, cmd_text.maxsize);
+
+	/* one byte more is refused, and the buffer stays as it is (FIX486) */
+	Cbuf_InsertText("b");
+	T_EQ_INT(cmd_text.cursize, cmd_text.maxsize);
+	T_EQ_INT(cmd_text.data[0], 'a');
 
 	Cbuf_CopyToDefer();
 	T_EQ_INT(cmd_text.cursize, 0);

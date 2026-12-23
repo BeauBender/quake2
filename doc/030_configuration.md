@@ -87,20 +87,53 @@ search has turned every effect off; the report then says "set by the
 denoiser".
 
 
+### Another renderer, video mode or fullscreen
+
+These three can leave you without a picture, so Video options changes them
+only at "apply", which restarts the renderer and then asks whether to keep
+what you see. "yes, keep it" keeps it. "no, go back", Escape, or no answer
+for 15 seconds brings back the renderer, video mode and fullscreen that ran
+before, with one more restart. If the old renderer does not start again,
+another one runs and a message says so. Until you say yes `config.cfg` holds
+the old ones, so a game that ends meanwhile starts with them. A renderer
+that does not start, and a mode or fullscreen that it does not take, are
+undone without a question, and a message names them. "apply" writes only the
+items you changed, and with none changed it restarts nothing, unless a
+graphics preset that you applied needs it (see below). "fullscreen window"
+has the size of the desktop, so it sets the video mode to `-2` too, and that
+stays if you later go back to a window. A value set in the console, by a
+configuration file or by a server is not asked about.
+
 ### Graphics presets
 
 The first item of Video options, "graphics preset", sets several of the
 Metal renderer's settings together: Performance, Balanced or Quality.
 The table of their values is in [the cvar list](040_cvarlist.md), at
-`vid_preset_saved`. "apply" writes the chosen preset's values after
-every other item of the page, and starts one `vid_restart` only when it
-is needed: for a value marked "restart" in the table that changed, or
-that was written (in the console, by a server) since the renderer
-started, so that the renderer may still run another one, for an `r_mode`
-that is not the one it started with, or for another item of the page
-that you changed. A new custom size (`r_customwidth`, `r_customheight`)
-or `vid_fullscreen` typed in the console may not be noticed: type
-`vid_restart`. The other values show in the next frames. The item reads
+`vid_preset_saved`. Stepping through the presets writes nothing. The one
+shown is written as you leave the page, or as you open "renderer
+options...", "ray tracing..." or "preset actions..." from it. An item of
+the page that you move after you picked the preset, "aniso filtering" or
+"presentation", keeps your value: the rest of the preset is in force, and
+the preset's item then reads Custom.
+
+The renderer then restarts by itself, once and only when it is needed, and
+the game goes on: for a value marked "restart" in the table that changed,
+or that was written (in the console, by a server) since the renderer
+started, so that the renderer may still run another one, or for another
+item that you changed and that needs one. The other values show in the
+next frames. If the renderer does not start with the preset, the values
+from before are back and a message says so.
+
+With another renderer, video mode or fullscreen chosen too, "apply" writes
+them all in one restart; it asks about those three alone, and "no, go
+back" keeps the preset. "apply" with a preset also restarts for an
+`r_mode` that you typed in the console since the renderer started. A new
+custom size (`r_customwidth`, `r_customheight`), `vid_renderer` or
+`vid_fullscreen` typed in the console may not be noticed: type
+`vid_restart`.
+
+"reset to default", and a command from a server that closes the page but
+not the connection, drop a preset that is not written yet. The item reads
 Custom while any of the preset's values differs, and a preset is never
 chosen for you: until you choose one, nothing is written.
 
@@ -111,7 +144,7 @@ Quality use the stock lighting (`r_presentation 0`), and the item says
 so; nothing is greyed for speed. Under another renderer the item is
 greyed with its reason.
 
-Before the first preset is applied, your own values of these settings
+Before the first preset is written, your own values of these settings
 are kept in `vid_preset_saved`. "preset actions..." holds "restore my
 settings", which writes them back (and a `vid_restart` if one is needed)
 and empties the save, so the next preset keeps your values again. A

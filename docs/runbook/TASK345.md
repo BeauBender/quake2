@@ -117,8 +117,8 @@ finds no temporary file.
 
 The stops of the game:
 
-- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`, `cl_main.c:1092`) run on the same thread as
-  `CL_UpscaleTick` (`cl_main.c:1102`, through the seam of slice C), at another point of the frame, never inside a write.
+- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`, `cl_main.c:1097`) run on the same thread as
+  `CL_UpscaleTick` (`cl_main.c:1107`, through the seam of slice C), at another point of the frame, never inside a write.
 - `SIGINT` and `SIGTERM` only set `quitnextframe` (`signalhandler.c:122`), which the next frame reads.
 - A crash, a kill or a power cut in the middle of a write leaves `<path>.<process id>.tmp`. So does an `unlink` that
   fails: its answer is not read.
@@ -160,8 +160,9 @@ replaces, and `cl_main.c` already includes both features' headers, so no include
 calls: a demo's end and a timed frame are the optimizer's own events, not a job's.
 
 A `vid_restart` ends the upscale run, as before. The optimizer is told and does nothing: it goes on until its next tick
-sees `metal_presented` go back, which happens only when the old renderer had presented a frame (as before). It starts no
-renderer itself; a trial changes the B side only.
+sees `metal_presented` go back, which happens only when the old renderer had presented a frame (as before), and since
+[TASK335](TASK335.md)'s slice D only once the run has counted its first frame. It starts no renderer itself; a trial
+changes the B side only.
 
 ### A game that ends inside an optimizer run
 

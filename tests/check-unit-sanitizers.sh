@@ -58,7 +58,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES CFLAGS LDFLAGS CC ASAN_OPTIONS UBSAN_OPTIONS LSAN_OPTIONS
+unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES CFLAGS LDFLAGS CC LD ASAN_OPTIONS UBSAN_OPTIONS LSAN_OPTIONS
 
 for t in make cc nm; do
 	if ! command -v "$t" > /dev/null 2>&1; then
@@ -78,9 +78,11 @@ ln -s "$PWD/third_party/SDL3" "${tree:?}/third_party/SDL3"
 cp -R tests/unit "${tree:?}/tests/"
 cp -R tests/pins/unit "${tree:?}/tests/pins/"
 cp -R tests/baselines "${tree:?}/tests/"
-# the document whose table vidrules_gfx_presets_are_the_documented_table compares with the code's (FIX444)
-mkdir -p "${tree:?}/doc"
+# the documents that vidrules_gfx_presets_are_the_documented_table (FIX444) and
+# vidapply_the_documents_say_the_rule (TASK335) compare with the code
+mkdir -p "${tree:?}/doc" "${tree:?}/docs/menus"
 cp doc/040_cvarlist.md "${tree:?}/doc/"
+cp docs/menus/AUDIT.md "${tree:?}/docs/menus/"
 
 # A string in the unit tests that names a file of the checkout which the tree
 # above lacks would fail its test below with no word of why: name it here.
