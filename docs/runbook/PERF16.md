@@ -17,8 +17,11 @@ two builds. It prints
     test.sh: the gate passed in <n> s: the short check of a change of text only
 
 and ends with status 0, which is all that the loop's gate runner reads before it writes its stamp. The gate's record
-(`gate-times.jsonl`) holds the first line. On no, on a missing or failing script and on a name that is no check, the
-gate is the full one. `GATE_ALL=1` is the full one always.
+(`gate-times.jsonl`) holds the first line, and its outcome is `short`, not `pass`: `scripts/gate-times.sh --since`
+counts the short passes on a line of their own, so they do not pull down the median of the full gate. A short check
+that ends red is a `fail`. No other script here reads the record. On no, on a missing or failing script, on a name that
+is no check and in a shell that ignores `GLOBIGNORE` (dash), the gate is the full one, with its two builds.
+`GATE_ALL=1` is the full one always.
 
 The rules come from the merge base, not from the change. So a lane that changes the lists, a check or the script itself
 gets the full gate, and the first lane that can be short is one that starts after this change has landed.
@@ -35,7 +38,9 @@ These are eleven globs of `merge.allowedDrift` in `.claude/dev-loop.json`, and `
 that is not there. Two entries of that list count as no text: `.claude/memory/*` and the images.
 
 Each path must also be a plain file of mode 100644 at the merge base (or new), in `HEAD`, in the index and in the work
-tree. A deletion is no text, so a rename is none. Every doubt is a no.
+tree. A deletion is no text, so a rename is none. A file that steers an agent or a tool is none at any depth:
+`CLAUDE.md` and `AGENTS.md` in any letter case, and a path with a name that starts with a dot (`.claude/`, `.github/`).
+Every doubt is a no.
 
 ## Who reads a text
 
@@ -47,15 +52,21 @@ tree. A deletion is no text, so a rename is none. Every doubt is a no.
 | `docs/README.md` | `tests/check-license-entries.sh`: one of its mutants wants no copyright line there | yes |
 | `docs/runbook/*.md` | `tests/check-runbook-headings.sh`, `tests/check-runbook-index.sh`, `tests/check-runbook-dedupe.sh` | yes |
 | every tracked file, from the index | `tests/check-removed-deps.sh`, `tests/check-no-local-identity.sh` | yes |
+| the same, in a hostile environment and with made-up names | `tests/check-identity-env.sh` | yes, without its run of `check-pre-push-hook.sh`, see below |
 | a copy of `HEAD` | `tests/check-stop-invariants.sh`, which runs the Stop hook's checks on it | yes |
 | names and modes of all files | `tests/check-allowed-drift.sh`, `tests/check-no-tracked-memory.sh` | yes |
-| every tracked file, from the index | `tests/check-identity-env.sh` (161 to 658 s) | no, see below |
 | `README.md` and nine files of `doc/` | `.github/workflows/macos.yml`, which copies them into the test build | no: only a missing file changes the result, and a deletion is no text |
 
-`tests/check-identity-env.sh` runs `tests/check-no-local-identity.sh` on the index again, in a hostile environment.
-What a text can change there is what the plain run finds too, but for the check's own made-up names. Those all begin
-with the same three letters (the word that the last `grep` in `scripts/text-select.sh` looks for), so a file that holds
-these letters is no text.
+`tests/check-identity-env.sh` took 161 to 658 s in the full gate, for two reasons that have nothing to do with a text:
+
+- It runs `tests/check-pre-push-hook.sh`, which works on scratch repositories alone. The short check sets
+  `CHECK_IDENTITY_ENV_PRE_PUSH=0`, which leaves that run out. The full gate unsets the variable, and the check ignores it
+  when `check-pre-push-hook.sh` left its cases to it (`GATE_PRE_PUSH_IN_IDENTITY_ENV=1`), so these cases never get lost.
+- Each of its ten cases ran the self-test of `tests/check-no-local-identity.sh` (11 s) before the scan (1 s). The cases
+  are about the scan, so they now pass `--no-selftest`. The first run, under the hostile environment, has the self-test
+  as before. This makes the full gate shorter too.
+
+What is left took 20 s alone, with a load of 28 from other work.
 
 Files that look like texts and are none, because a test reads them:
 
@@ -73,11 +84,17 @@ The `Makefile` names neither folder, and `src/` names them in comments alone.
 ## How we know that no reader is missing
 
 1. **By name.** `tests/check-allowed-drift.sh` searches every file under `tests/` and `scripts/` and the `Makefile` for
-   each such path ([FIX377](FIX377.md)). It now also sees a default value (`${2:-doc/085_unittests.md}`), which hid
-   `check-unittest-doc.sh` from it.
-2. **By folder or glob.** The same check now fails on any looser spelling that it does not list with a reason: the
-   folder alone, a file of it that is not there, `*.md`, and `git archive`, `ls-tree`, `clone` and `worktree`. It also
-   fails when a check it knows as a reader is missing from `scripts/text-select.sh`.
+   each such path ([FIX377](FIX377.md)), and now the hooks and workflows too: `.githooks/`, `.claude/hooks/`, `.github/`,
+   `stuff/` and `third_party/sdl3.make`. It also sees a default value (`${2:-doc/085_unittests.md}`), which hid
+   `check-unittest-doc.sh` from it, and `root + "/README.md"`.
+2. **By folder or command.** In those files, but for the checks of the short check, `tests/text-readers.py` finds each
+   looser spelling: a folder behind any prefix (`doc`, `"$top/docs/runbook"`, `"$root"/docs`, `$(cmd)/docs`,
+   `${X:-docs}`, `root + "/docs"`), a file of it that is not there, a glob that matches `x.md`, and a command that
+   walks, copies or lists a tree or reads a repository (`grep -r`, `find`, `cp -R`, `tar`, `ls -R`, a `for` or `cat`
+   over `"$x"/*`, `os.walk`, `opendir`, `git grep`, `git ls-files`, `git archive`, `git diff`), unless each operand
+   names a place that has no text. Each present hit is a line of `tests/text-readers.txt`, with how often it is there
+   and why it reads no text, so a new one turns the check red until somebody writes its line. The check also fails when
+   one that it knows as a reader, itself among them, is missing from `scripts/text-select.sh`.
 3. **By what a run opens.** In a scratch clone the access time of every text was set back before each check
    and read after it (`core.trustctime` off, so that git itself reopens nothing). 82 of the 95 checks ran so. Those that
    opened a text were `check-doc-links`, `check-doc-names`, `check-license-entries`, `check-removed-deps`,
@@ -85,8 +102,8 @@ The `Makefile` names neither folder, and `src/` names them in comments alone.
    the index and of a copy of `HEAD` open none, so for them the search above is the proof. This found
    `check-license-entries.sh`, whose read `check-allowed-drift.sh` had listed as the text of a mutant. Not traced, since
    they take minutes each: the six harness checks (`tests/ci-map.txt` says for each what it reads), `check-ci-map`,
-   `check-ci-parity`, `check-identity-env`, `check-ios`, `check-pins`, `check-scenario-parsers`, and
-   the new `check-text-only`. `check-bench-quake2` was cut off after 15 minutes, and
+   `check-ci-parity`, `check-identity-env` (now in the short check), `check-ios`, `check-pins`,
+   `check-scenario-parsers`, and the new `check-text-only`. `check-bench-quake2` was cut off after 15 minutes, and
    `check-ref-metal` ran without its mutants. Four ended red there, so what they do after the failure may be untraced:
    `check-gate-quick`, `check-grant`, `check-pins-latch` and `check-unit-sanitizers`. The trace ran on the commit that this
    change starts from.
@@ -94,29 +111,42 @@ The `Makefile` names neither folder, and `src/` names them in comments alone.
 `scripts/readers-of.sh` alone is not enough. It finds a file's name or its folder in a check's text, so it misses a
 reader of `*.md`, a reader of the index and a script that a check runs.
 
-What stays a matter of review: a path built at run time in a check that no trace covers, and a check that is listed
-with the wrong reason. The full gate of any other lane and the nightly run still run every check on every text.
+What `tests/check-allowed-drift.sh` does not see, and a reviewer must (its header has the same list):
+
+- a path put together at run time from words that are each no folder and no file of the documentation (`"do" + "cs"`, a
+  name read from a data file);
+- another case of a name (`DOCS/`), which a case-folding volume accepts;
+- a tool or a call that `text-readers.py` does not know (`perl`, a program of its own), and a command split over lines
+  with no backslash;
+- a file outside the searched ones: `src/`, `third_party/` but `sdl3.make`;
+- a wrong reason in a list, and a second meaning of a line that is listed (a function whose argument becomes the top
+  directory).
+
+The full gate of any other lane and the nightly run still run every check on every text.
 
 ## The tests
 
-`tests/check-text-only.sh`, 68 cases and mutants, about 30 s on a busy host:
+`tests/check-text-only.sh`, 79 cases and mutants, about a minute on a busy host:
 
-- 29 cases of the script, each a scratch repository. Two are a yes: texts edited and added, and texts staged, unstaged
+- 26 cases of the script, each a scratch repository. Two are a yes: texts edited and added, and texts staged, unstaged
   and untracked. The others are a no: another path (committed, uncommitted, untracked, set back by a later commit, moved
-  into `docs/`), 24 paths that never count, a deletion (also from the index alone), a rename, a link and an executable
-  on each side, a conflict, an odd name, the three letters, no path, a list cut off, and a base, a list or a git that
-  fails.
-- 10 runs of `scripts/test.sh` with a stub scheduler and a stub `make`: short, red, `GATE_ALL=1`, another path, an
-  untracked file, no change, a lane that edits the script so that it says yes, and a script at the merge base that is
-  missing, silent or names a stranger.
-- 29 mutants, one or more for each rule, each refused by the case named with it.
+  into `docs/`), 30 paths that never count, a deletion (also from the index alone), a rename, a link and an executable
+  on each side, a conflict, an odd name, no path, a list cut off, and a base, a list or a git that fails.
+- 11 runs of `scripts/test.sh` with a stub scheduler and a stub `make`: short, red, `GATE_ALL=1`, another path, an
+  untracked file, no change, a lane that edits the script so that it says yes, a script at the merge base that is
+  missing, silent or names a stranger, and a text under `/bin/dash`, which gets every check and both builds. Each also
+  looks at the outcome in the record and at what the scheduler is told about `check-pre-push-hook.sh`.
+- 3 runs of `tests/check-identity-env.sh` with stubs of the checks it runs: told to leave the hook's check out, told so
+  although its cases were handed over, and not told.
+- 39 mutants, one or more for each rule, each refused by the case named with it.
 
 `scripts/test.sh` sets `gate_passed=short` where a full pass sets `gate_passed=1`. Any value means passed. It is another
 word because `tests/check-gate-quick.sh` has a mutant that drops `gate_passed=1` and must find it once; the mutant for
 the short pass is in `tests/check-text-only.sh`.
 
-`tests/check-allowed-drift.sh` has two new mutants (a reader that the short check does not run, a looser spelling
-that is not listed) and eight new scratch lines.
+`tests/check-allowed-drift.sh` has four new mutants (a reader that the short check does not run, the check itself
+missing there, a looser spelling that is not listed, one listed with a wrong count) and 50 scratch lines for the looser
+search: 38 that it must find, among them each spelling that the first review planted, and 12 that it must leave alone.
 
 ## A run
 
@@ -145,8 +175,9 @@ The short check still waits for the host lock, like every gate.
 
 ## The replay
 
-Of the 228 changes merged to `main` from 2026-12-01 to 2026-12-22, 23 would have been short. The script ran on each in
-a checkout of the merged commit, against its parent.
+Of the 230 changes merged to `main` from 2026-12-01 to 2026-12-22 (UTC), 23 would have been short. They are
+`git rev-list --first-parent 020fde2974c1^..1f96d57ae`. The script ran on each in a checkout of the merged commit,
+against its parent.
 
 | What they changed | Pull requests |
 | --- | --- |
@@ -155,8 +186,8 @@ a checkout of the merged commit, against its parent.
 | `README.md`, once with `docs/README.md` and a runbook | #1127, #1204, #1283, #1425 |
 | decisions, plans, `docs/README.md`, `doc/085_unittests.md`, runbooks | #1059, #1126, #1325 |
 
-No check that the short check leaves out reads one of these files, but for `check-identity-env.sh` as told above. Two
-others changed only `doc/`, `docs/` and `README.md` and stay full: #1131 (`doc/040_cvarlist.md`) and #1140 (an image).
+No check that the short check leaves out reads one of these files. Two others changed only `doc/`, `docs/` and
+`README.md` and stay full: #1131 (`doc/040_cvarlist.md`) and #1140 (an image).
 
 Red checks in their history that the short check would have left out:
 
