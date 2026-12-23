@@ -90,6 +90,9 @@ export LC_ALL=C
 for _v in $(env | sed -n 's/^\([A-Za-z0-9_]*_REQUIRE\)=.*/\1/p'); do
 	unset "$_v"
 done
+# the gate's file for the light's GPU probe (FIX438): the runs of
+# check-ref-metal.sh here fake their host, and only the gate's own run counts
+unset GATE_HDR_PROBE
 
 wall=${REQUIRE_GUARDS_WALL:-600}
 case $wall in
@@ -130,7 +133,7 @@ printf '%s\n' \
 # guard line of its check.
 printf '%s\n' \
 	'check-ios.sh|CHECK_IOS_REQUIRE|the device parts: the guard is reached only after the simulator build of the client, game and ref_metal objects, minutes of compiling (forced once in docs/runbook/FIX115.md)' \
-	'check-ref-metal.sh|CHECK_REF_METAL_DEVICE_REQUIRE|the colour-space probe without a Metal device needs a host that has none; neither CI nor the gate sets it' \
+	'check-ref-metal.sh|CHECK_REF_METAL_DEVICE_REQUIRE|the colour-space probe without a Metal device needs a host that has none; neither CI nor the gate sets it: the gate judges the light probe by what it records (GATE_HDR_PROBE, tests/check-gate-quick.sh rhdr)' \
 	'check-ref-metal.sh|CHECK_REF_METAL_REQUIRE|the light probe without a ref_metal.metallib: the guard is reached only after every pin and the build, minutes of work' \
 	'check-upscale-metalfx.sh|UPSCALE_METALFX_REQUIRE|the no-Metal-device guard needs a host that has none; neither CI nor the gate sets it' \
 	'check-image-decoder.sh|CHECK_IMAGE_DECODER_REQUIRE|the not-Darwin guard: a uname that says Linux also changes the build flags and libraries of the check, so its host test does not build before the guard is reached; the no-leaks(1) guard beside it is forced here' \
