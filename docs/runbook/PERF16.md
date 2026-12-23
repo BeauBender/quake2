@@ -150,28 +150,32 @@ search: 38 that it must find, among them each spelling that the first review pla
 
 ## A run
 
-`scripts/test.sh` in a scratch clone whose `origin/main` is this change, on a commit that adds one line to
-`docs/runbook/TASK211.md`, on a host with 6 cores and a load of 26 from other work:
+`scripts/test.sh` in a scratch clone whose `origin/main` is this change (163d8e3b9), on a commit that adds one line to
+`docs/runbook/TASK211.md`, on a host with 6 cores and a load of 22 to 24 from other work:
 
-    gate: check-allowed-drift.sh: ok, 78 s
-    gate: check-doc-links.sh: ok, 10 s
-    gate: check-no-tracked-memory.sh: ok, 5 s
-    gate: check-removed-deps.sh: ok, 7 s
+    gate: check-allowed-drift.sh: ok, 101 s
+    gate: check-doc-links.sh: ok, 16 s
+    gate: check-doc-names.sh: ok, 49 s
+    gate: check-identity-env.sh: ok, 63 s
+    gate: check-license-entries.sh: ok, 9 s
+    gate: check-no-local-identity.sh: ok, 25 s
+    gate: check-no-tracked-memory.sh: ok, 12 s
+    gate: check-removed-deps.sh: ok, 6 s
     gate: check-runbook-dedupe.sh: ok, 9 s
-    gate: check-runbook-headings.sh: ok, 10 s
-    gate: check-runbook-index.sh: ok, 49 s
-    gate: check-unittest-doc.sh: ok, 9 s
-    gate: check-doc-names.sh: ok, 15 s
-    gate: check-license-entries.sh: ok, 5 s
-    gate: check-no-local-identity.sh: ok, 13 s
-    gate: check-stop-invariants.sh: ok, 62 s
-    gate: checks: all 12 passed in 145 s, 3 at a time
-    test.sh: the gate passed in 147 s: the short check of a change of text only
+    gate: check-runbook-headings.sh: ok, 9 s
+    gate: check-runbook-index.sh: ok, 105 s
+    gate: check-stop-invariants.sh: ok, 163 s
+    gate: check-unittest-doc.sh: ok, 10 s
+    gate: checks: all 13 passed in 198 s, 3 at a time
+    test.sh: the gate passed in 205 s: the short check of a change of text only
 
-The run was made with `BENCH_LOCK=0`, so no wait is in it. The clone before it lacked this runbook, which
-`doc/085_unittests.md` links to, and `check-doc-links` ended the short check red.
+The whole run took 136 s of processor time (76 user, 60 system), so 205 s is the time on a host that has four times
+the work it can do. No run on a host with no other work was made.
 
-The short check still waits for the host lock, like every gate.
+The same run with a load of 34 to 35 ended red after 280 s: `check-stop-invariants.sh` runs the Stop hook, which gives
+its checks 40 s of wall time, and one did not finish. That limit is the same in the full gate. Both runs were made with
+`BENCH_LOCK=0`, beside a full gate and other lanes. Without it the short check waits for the host lock, like every gate,
+so no other gate runs beside it.
 
 ## The replay
 
