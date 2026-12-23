@@ -1932,9 +1932,11 @@ TEST(gender_of_a_servers_skin_is_not_saved)
 		T_EQ_STR(gender->string, automatic[0] == '1' ? servers[(n / 4) % ARRLEN(servers)].gender : own);
 		tg_saved(__LINE__, NULL, own);
 
-		/* one that follows from a server's skin decides no command over words of the player's (FIX512) */
+		/* one that follows from a server's skin decides no command over words of the player's, and one from the running
+		   game's, which counts as words of both, none at all (FIX512) */
 		T_EQ_INT(tg_line("$gender my words\n"), !changed);
-		T_EQ_INT(tg_line("$gender\n"), 1);
+		T_EQ_INT(tg_line("$gender\n"), !changed || n % 4);
+		T_EQ_INT(tg_line("vstr gender\n"), 1);
 
 		if (n % 4 == 2)
 		{
