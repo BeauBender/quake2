@@ -44,10 +44,12 @@
 #     needs same_tree, the invariants jobs gated too, each macOS job with
 #     the if: below; full_suite_passed has the needs: and the if: below
 #     and the step name that ci-same-tree.sh reads;
-#     codeql runs on the schedule alone (TASK356), its C analysis on
-#     macos-latest at every attempt. PERF15: every other macOS job of
-#     macos.yml has the one runs-on: below, macos-latest on an odd attempt
-#     and macos-15 on an even one, so no other image and no larger or paid
+#     codeql runs on the schedule alone (TASK356), on the runners of its
+#     matrix, its C analysis on macos-latest at every attempt. PERF15: every
+#     other macOS job of macos.yml has the one runs-on: below, macos-latest
+#     on an odd attempt and macos-15 on an even one, but macos-latest at
+#     every attempt of the schedule (TASK356: a night that passed left
+#     nothing out for macos-15), so no other image and no larger or paid
 #     runner; and the step after its checkout is the Xcode step below, with
 #     no if: and no continue-on-error:, whose script is run on stub tools
 #     in (d). macos.yml and
@@ -611,14 +613,16 @@ end
 macs = jobs.select { |_, j| !map(j)["runs-on"].to_s.start_with?("ubuntu-") }.keys
 err(mac + ": a job runs on macOS with no if: held here: " + macs.join(", ")) unless macs.sort == %w[build_macos_aarch64 codeql invariants_macos invariants_macos_harness]
 err(mac + ": codeql: it runs on something else than the schedule") unless map(jobs["codeql"])["if"] == "github.event_name == \x27schedule\x27"
+err(mac + ": codeql: its runs-on: is not the runner of its matrix") unless map(jobs["codeql"])["runs-on"] == "${{ matrix.runner }}"
 err(mac + ": codeql: its runners are not ubuntu-latest and macos-latest") unless map(map(map(jobs["codeql"])["strategy"])["matrix"])["include"].to_a.map { |x| map(x)["runner"] } == %w[ubuntu-latest macos-latest]
-# the image of a macOS job of the suite, by the attempt, and its Xcode (PERF15)
-RUNS = "${{ (" + %w[2 4 6 8 0].map { |d| "endsWith(github.run_attempt, \x27" + d + "\x27)" }.join(" || ") + ") && \x27macos-15\x27 || \x27macos-latest\x27 }}"
+# the image of a macOS job of the suite, by the event (TASK356) and the
+# attempt, and its Xcode (PERF15)
+RUNS = "${{ github.event_name != \x27schedule\x27 && (" + %w[2 4 6 8 0].map { |d| "endsWith(github.run_attempt, \x27" + d + "\x27)" }.join(" || ") + ") && \x27macos-15\x27 || \x27macos-latest\x27 }}"
 XCODE = { "name" => "Xcode", "run" => "sh .github/scripts/macos-xcode.sh" }
 (macs - %w[codeql]).each do |n|
   j = map(jobs[n])
   js = j["steps"].is_a?(Array) ? j["steps"] : []
-  err(mac + ": " + n + ": its runs-on: is not the one of tests/check-ci-map.sh (macos-latest on an odd attempt, macos-15 on an even one)") unless j["runs-on"] == RUNS
+  err(mac + ": " + n + ": its runs-on: is not the one of tests/check-ci-map.sh (macos-latest on an odd attempt and for the schedule, macos-15 on an even one)") unless j["runs-on"] == RUNS
   err(mac + ": " + n + ": its first two steps are not the checkout and the step " + XCODE.inspect) unless map(js[0])["uses"].to_s.start_with?("actions/checkout@") && js[1] == XCODE
 end
 LOOK = "if git show HEAD^1:.github/scripts/ci-same-tree.sh > \"$RUNNER_TEMP/look.sh\" &&\n  bash \"$RUNNER_TEMP/look.sh\" \"$GITHUB_SHA\" --workflow macos.yml --job full_suite_passed --branch \"${GITHUB_BASE_REF:-main}\" ${PULL:+--pull \"$PULL\"}; then\n  echo run=false >> \"$GITHUB_OUTPUT\"\nfi"
@@ -2064,10 +2068,11 @@ refused group-env static "CI_CHECKS_GROUP is not"
 mut .github/workflows/macos.yml '      fail-fast: false # a failing group stops no other' '      fail-fast: true'
 refused fail-fast static "fail-fast is not false"
 # PERF15: a job with the second image switched off, the two swapped, a third
-# image, a larger runner; the Xcode step missing, after the build, with a
-# condition; and its script, with the choice not handed on, a missing Xcode
-# let through, the choice made on every image, an xcrun that fails let through,
-# and an Xcode 16 named
+# image, a larger runner (for codeql in its matrix and in its runs-on:), the
+# second image for the schedule too (TASK356); the Xcode step missing, after
+# the build, with a condition; and its script, with the choice not handed on,
+# a missing Xcode let through, the choice made on every image, an xcrun that
+# fails let through, and an Xcode 16 named
 # jobmut <job> <sed command>: a tree copy with that job of macos.yml edited
 jobmut() {
 	local f=$tmp/mut/.github/workflows/macos.yml
@@ -2091,6 +2096,10 @@ jobmut build_macos_aarch64 "s/'macos-latest'/'macos-latest-xlarge'/"
 refused image-larger static "build_macos_aarch64: its runs-on: is not"
 jobmut codeql 's/runner: macos-latest/runner: macos-latest-xlarge/'
 refused image-codeql static "codeql: its runners are not"
+jobmut codeql 's/^    runs-on: .*/    runs-on: macos-latest-xlarge/'
+refused image-codeql-runs-on static "codeql: its runs-on: is not"
+jobmut invariants_macos "s/github.event_name != 'schedule' && //"
+refused image-nightly static "invariants_macos: its runs-on: is not"
 jobmut build_macos_aarch64 's/^    - name: Xcode$/    - run: make -j3\
 &/'
 refused xcode-after-build static "build_macos_aarch64: its first two steps are not"
