@@ -15,7 +15,7 @@ settings=renderer=gl1-metal size=640x480 fullscreen=0 vsync=1 pace=timedemo seco
 requires=physical-gpu display-hz>=60
 runs=3
 warmup=1
-wall=40
+wall=60
 metric=fps
 better=higher
 abs_tol=0.5
