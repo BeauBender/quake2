@@ -37,6 +37,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <netinet/in.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -3846,4 +3847,278 @@ TEST(sv_save_slot_state)
 
 	T_CHECK(strstr(t_console(), "damaged") == NULL);
 	T_EQ_STR(Cvar_Get("t434client", "1", CVAR_LATCH)->string, "1");
+}
+
+/*
+ * An rcon whose command ends or changes the level (FIX502), as a packet that
+ * SV_Frame reads, with another packet behind it. What its sender gets and what
+ * the console then shows make up what the console shows when the same words are
+ * typed there, the player is told, and the same runs afterwards. The sender is
+ * on the network, or on the loopback as the host's own client is.
+ */
+extern int ip_sockets[2];      /* src/backends/unix/network.c */
+
+typedef enum { T502_TYPED, T502_NET, T502_LOOP } t502_from_t;
+
+/* where the output is; an error's text is in both places, and in the last case
+   the console has only what the sender has not */
+typedef enum { T502_SENDER, T502_CONSOLE, T502_ERROR, T502_BOTH } t502_whose_t;
+
+static const struct
+{
+	const char *cmd[2];    /* each in a packet of its own */
+	const char *mode;
+	qboolean hosted;       /* by a client program */
+	int state;             /* what runs then, */
+	qboolean open;         /* its sockets */
+	const char *told;      /* and what the player gets */
+	int replies;
+	t502_whose_t net, loop;
+} t502_rows[] = {
+	{ { "killserver" }, "deathmatch", false, ss_dead, false, "Server was killed.", 1, T502_SENDER, T502_SENDER },
+	{ { "killserver" }, "coop", true, ss_dead, false, "Server was killed.", 1, T502_SENDER, T502_SENDER },
+	{ { "t502two" }, "deathmatch", false, ss_dead, false, "Server was killed.", 1, T502_CONSOLE, T502_CONSOLE },
+	{ { "quit" }, "deathmatch", false, ss_dead, true, "Server quit", 0, T502_CONSOLE, T502_CONSOLE },
+	{ { "set game t502end", "map t272ok" }, "deathmatch", false, ss_dead, true, "Server restarted", 1, T502_BOTH, T502_BOTH },
+	{ { "connect 127.0.0.1" }, "coop", true, ss_dead, true, "Server quit", 1, T502_SENDER, T502_SENDER },
+	{ { "gamemap ../t502" }, "deathmatch", false, ss_dead, true, "Server crashed", 1, T502_ERROR, T502_ERROR },
+	{ { "map t272ok" }, "deathmatch", false, ss_game, true, "Server restarted", 1, T502_SENDER, T502_SENDER },
+	{ { "map t502none" }, "deathmatch", false, ss_game, true, NULL, 1, T502_SENDER, T502_SENDER },
+	{ { "gamemap t455c.pcx" }, "deathmatch", false, ss_pic, true, "reconnect", 1, T502_SENDER, T502_SENDER },
+	{ { "demomap t455a.cin" }, "deathmatch", false, ss_cinematic, true, "reconnect", 1, T502_SENDER, T502_SENDER },
+	{ { "load save1" }, "coop", false, ss_game, true, "Server restarted", 1, T502_SENDER, T502_SENDER },
+	{ { "set game t502mod", "map t272ok" }, "deathmatch", false, ss_game, true, "Server restarted", 2, T502_SENDER, T502_SENDER },
+	/* one player's game has no sockets, and the host's own client needs none */
+	{ { "set coop 0", "map t272ok" }, "coop", true, ss_game, false, "Server restarted", 2, T502_BOTH, T502_SENDER },
+};
+
+static int t502_row, t502_replies;
+static int t502_sock; /* the player's, and the sender's on the network */
+static t502_from_t t502_from;
+static qboolean t502_told, t502_reported;
+static char t502_reply[8192];
+
+/* what the stock game says there, too */
+static void
+t502_shutdown(void)
+{
+	Com_Printf("t_shutdown\n");
+}
+
+static void
+t502_frame(void)
+{
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		SV_Frame(100000);
+	}
+
+	t_rearm_abortframe();
+}
+
+/* Reads what has come: on the network it is all there when a packet of the
+   test's to itself is. */
+static void
+t502_receive(void)
+{
+	const char *told = t502_rows[t502_row].told;
+	struct sockaddr_in self;
+	socklen_t len = sizeof(self);
+	byte buf[MAX_MSGLEN];
+	qboolean end = false;
+	netadr_t from;
+	sizebuf_t msg;
+
+	t502_reply[0] = '\0';
+	t502_replies = 0;
+	t502_told = false;
+	SZ_Init(&msg, buf, sizeof(buf));
+	getsockname(t502_sock, (struct sockaddr *)&self, &len);
+	sendto(t502_sock, "end", 3, 0, (struct sockaddr *)&self, len);
+
+	while (!end || NET_GetPacket(NS_CLIENT, &from, &msg))
+	{
+		if (!end)
+		{
+			msg.cursize = recv(t502_sock, buf, sizeof(buf), 0);
+			T_REQUIRE(msg.cursize > 0);
+			end = (msg.cursize == 3);
+		}
+
+		if ((msg.cursize >= 10) && !memcmp(buf, "\xff\xff\xff\xffprint\n", 10))
+		{
+			t502_replies++;
+			Q_strlcat(t502_reply, va("%.*s", msg.cursize - 10, buf + 10), sizeof(t502_reply));
+		}
+		else if (told && memmem(buf, msg.cursize, told, strlen(told)))
+		{
+			t502_told = true;
+		}
+	}
+}
+
+static void
+t502_send(t502_from_t from, const char *data, int len)
+{
+	struct sockaddr_in server;
+	socklen_t size = sizeof(server);
+	netadr_t loop = {0};
+
+	if (from == T502_LOOP)
+	{
+		NET_SendPacket(NS_CLIENT, len, (void *)data, loop);
+		return;
+	}
+
+	getsockname(ip_sockets[NS_SERVER], (struct sockaddr *)&server, &size);
+	T_EQ_INT(sendto(t502_sock, data, len, 0, (struct sockaddr *)&server, size), len);
+}
+
+/* Runs at the end of the program, too: quit. */
+static void
+t502_report(void)
+{
+	if (!t502_reported)
+	{
+		t502_reported = true;
+		t502_receive();
+		printf("t502 reply\n%st502 state %d %d %d %d\n", t502_reply, Com_ServerState(),
+			ip_sockets[NS_SERVER] != 0, t502_told, t502_replies);
+	}
+}
+
+static void
+t502_child(void *arg)
+{
+	const struct timeval wait = { 5, 0 };
+	struct sockaddr_in here = {0};
+	socklen_t len = sizeof(here);
+	netadr_t player = {0};
+	const char *cmd;
+	int i;
+
+	t486_setup();
+	ge->Shutdown = t502_shutdown;
+	ge->Init = sd_void;
+	ge->SpawnEntities = sd_spawn;
+	Cvar_FullSet("ip", "127.0.0.1", CVAR_NOSET);
+	Cvar_FullSet("port", "-1", CVAR_NOSET); /* any */
+	Cvar_FullSet("dedicated", t502_rows[t502_row].hosted ? "0" : "1", CVAR_NOSET);
+	Cvar_ForceSet("maxclients", "2");
+	Cvar_Set("timedemo", "1"); /* a frame does not wait, and runs the game */
+	Cvar_Set("rcon_password", "t_word");
+	t455_set_mode(t502_rows[t502_row].mode);
+	t486_start("alias t502two \"echo one;killserver;echo two\"\nmap t272ok");
+	t502_frame();
+
+	t502_sock = socket(AF_INET, SOCK_DGRAM, 0);
+	here.sin_family = AF_INET;
+	here.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	T_EQ_INT(bind(t502_sock, (struct sockaddr *)&here, sizeof(here)), 0);
+	getsockname(t502_sock, (struct sockaddr *)&here, &len);
+	setsockopt(t502_sock, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait));
+
+	player.type = NA_IP;
+	memcpy(player.ip, &here.sin_addr, sizeof(here.sin_addr));
+	player.port = here.sin_port;
+	Netchan_Setup(NS_SERVER, &svs.clients[0].netchan, player, 1);
+	svs.clients[0].state = cs_connected;
+	atexit(t502_report);
+	printf("t502 begin\n");
+
+	for (i = 0; (i < 2) && (cmd = t502_rows[t502_row].cmd[i]) != NULL; i++)
+	{
+		if (t502_from == T502_TYPED)
+		{
+			Cbuf_AddText(va("%s\n", cmd));
+			continue;
+		}
+
+		cmd = va("\xff\xff\xff\xffrcon t_word %s", cmd);
+		t502_send(t502_from, cmd, strlen(cmd));
+	}
+
+	if (t502_from != T502_TYPED)
+	{
+		t502_send(t502_from, "\0\0\0\0\0\0\0\0\0\0", 10); /* of no player */
+		t502_receive(); /* nothing yet, but now the server has them */
+	}
+
+	t502_frame();
+	t502_frame();
+	t502_report();
+
+	/* a map starts a level, and the rcon to it is answered */
+	t455_set_mode("coop");
+	t272_exec("map t272ok");
+	T_EQ_INT(Com_ServerState(), ss_game);
+	t502_send(T502_NET, "\xff\xff\xff\xffrcon t_word echo t_again", 28);
+	t502_receive();
+	t502_frame();
+	t502_receive();
+	T_EQ_STR(t502_reply, "t_again \n");
+}
+
+/* What is between two marks of the output, without two lines that a typed
+   command has not: who sent the rcon, and that its text, a server's in a
+   client program, does not write nextserver and nextdemo. */
+static void
+t502_part(char *part, size_t size, const char *out, const char *from, const char *till)
+{
+	const char *at = strstr(out, from), *end = strstr(out, till);
+	size_t len;
+
+	part[0] = '\0';
+
+	for (at = at ? at + strlen(from) : end; at < end; at += len)
+	{
+		len = strcspn(at, "\n") + 1;
+
+		if (strncmp(at, "Rcon from ", 10) && strncmp(at, "nextserver may", 14) &&
+			strncmp(at, "nextdemo may", 12))
+		{
+			Q_strlcat(part, va("%.*s", (int)len, at), size);
+		}
+	}
+}
+
+TEST(sv_rcon_that_ends_or_changes_the_level)
+{
+	static char out[65536], typed[8192], console[8192], reply[8192], all[16384];
+	int status;
+
+	t486_write_maps();
+	t_write_file("data/t502mod/autoexec.cfg", "echo t_mod\n", 11);
+	t_write_file("data/t502end/autoexec.cfg", "echo t_mod\nquit\n", 16);
+
+	for (t502_row = 0; t502_row < (int)(sizeof(t502_rows) / sizeof(t502_rows[0])); t502_row++)
+	{
+		for (t502_from = T502_TYPED; t502_from <= T502_LOOP; t502_from++)
+		{
+			const t502_whose_t whose = (t502_from == T502_NET) ? t502_rows[t502_row].net : t502_rows[t502_row].loop;
+
+			sd_write(T273_LIB, "x");
+			status = t_expect_exit(t502_child, NULL, out, sizeof(out));
+			t502_part(console, sizeof(console), out, "t502 begin\n", "t502 reply\n");
+			t502_part(reply, sizeof(reply), out, "t502 reply\n", "t502 state ");
+
+			if (t502_from == T502_TYPED)
+			{
+				strcpy(typed, console);
+			}
+
+			snprintf(all, sizeof(all), "%s%s", (whose == T502_ERROR) ? "" : reply, console);
+
+			if ((status != 0) || strcmp(all, typed) || !strstr(out, va("t502 state %d %d %d %d\n",
+					t502_rows[t502_row].state, t502_rows[t502_row].open, t502_rows[t502_row].told != NULL,
+					(t502_from == T502_TYPED) ? 0 : t502_rows[t502_row].replies)) ||
+				((t502_from != T502_TYPED) && ((!reply[0] != (whose == T502_CONSOLE)) ||
+					(!console[0] != (whose == T502_SENDER)))))
+			{
+				t_fail(__FILE__, __LINE__, "\"%s\" from %d, typed there it prints\n%sin:\n%s",
+					t502_rows[t502_row].cmd[0], t502_from, typed, out);
+			}
+		}
+	}
 }
