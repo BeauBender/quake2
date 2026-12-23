@@ -15,7 +15,8 @@ make test
 ```
 
 This builds `build/release/test/yq2test` (or `build/debug/test/` with
-`DEBUG=1`) and runs it. The test binary links the same objects as the
+`DEBUG=1`) and runs it. The test binary links the objects that `TEST_OBJS` in
+the `Makefile` lists: the same objects as the
 dedicated server `q2ded`, built with the same flags (but for `cmdparser.c` and
 `sv_save.c`, which are built as for the client, without `DEDICATED_ONLY`, so that
 a line it does not know goes to the server, FIX456, and `load` asks what the end
