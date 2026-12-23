@@ -4523,8 +4523,9 @@ t507_setup(void)
 	Cmd_AddCommand("t507_typed", T507_Typed_f);
 }
 
+/* arg: whether a server on another computer names the first directory (FIX516) */
 static void
-t507_child(void *unused)
+t507_child(void *arg)
 {
 	static const char files[] = "t507_load\nmap t507.pcx\nset game t507%c\nmap t507.pcx\n";
 	const char *text;
@@ -4534,7 +4535,49 @@ t507_child(void *unused)
 	t_write_file("data/t507a/autoexec.cfg", text, strlen(text));
 	text = va(files, 'a');
 	t_write_file("data/t507b/autoexec.cfg", text, strlen(text));
-	Cbuf_AddText("map t507.pcx\nset game t507a\nmap t507.pcx\n");
+
+	if (*(const qboolean *)arg)
+	{
+		Com_SetServerState(0); /* no game runs here yet */
+		Cbuf_AddServerText("game t507a\n");
+	}
+	else
+	{
+		Cbuf_AddText("map t507.pcx\nset game t507a\nmap t507.pcx\n");
+	}
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
+}
+
+/* A command that queues an alias, as a game module's can */
+static void
+T507_Next_f(void)
+{
+	Cbuf_AddText("t507_w\n");
+}
+
+/* The player's loop, which names directories by a server's values: the files are
+   loaded because of a server, and take turns with the player's lines. */
+static void
+t516_values_child(void *unused)
+{
+	static const char load[] = "t507_load\n";
+
+	t507_setup();
+	Cmd_AddCommand("t507_next", T507_Next_f);
+	t_write_file("data/t507a/autoexec.cfg", load, strlen(load));
+	t_write_file("data/t507b/autoexec.cfg", load, strlen(load));
+	Cbuf_AddServerText("set t_va t507a\nset t_vb t507b\n");
+	Cbuf_AddText("alias t507_w \"map t507.pcx;set game $t_va;map t507.pcx;"
+		"map t507.pcx;set game $t_vb;map t507.pcx;t507_next\"\nt507_w\n");
 
 	if (YQ2_SETJMP(abortframe) == 0)
 	{
@@ -4549,16 +4592,30 @@ t507_child(void *unused)
 
 TEST(sv_level_starts_that_change_the_directory_end)
 {
-	char out[1 << 16];
-	const char *said;
-	int loads = 0;
+	static const qboolean server[] = {false, true};
+	int way;
 
-	t273_run(t507_child, NULL, out, sizeof(out));
-	T273_HAS("too much text started by other text in one frame");
-	T273_HAS(", typed 1\n");
-	said = strstr(out, "t507 loads ");
-	T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
-	T_CHECK(loads > 1 && loads < 40);
+	for (way = 0; way < 3; way++)
+	{
+		char out[1 << 16];
+		const char *said;
+		int loads = 0;
+
+		if (way < 2)
+		{
+			t273_run(t507_child, (void *)&server[way], out, sizeof(out));
+		}
+		else
+		{
+			t273_run(t516_values_child, NULL, out, sizeof(out));
+		}
+
+		T273_HAS("too much text started by other text in one frame");
+		T273_HAS(", typed 1\n");
+		said = strstr(out, "t507 loads ");
+		T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
+		T_CHECK(loads > 1 && loads < 40);
+	}
 }
 
 static void
@@ -4605,13 +4662,6 @@ TEST(sv_level_starts_of_pictures_demos_and_cinematics_end)
 		T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
 		T_CHECK(loads > 1 && loads < 40);
 	}
-}
-
-/* A command that queues an alias, as a game module's can */
-static void
-T507_Next_f(void)
-{
-	Cbuf_AddText("t507_w\n");
 }
 
 /* The game of t273_server, without its lines: this one starts often. */

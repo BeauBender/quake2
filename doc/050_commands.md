@@ -89,7 +89,8 @@ before.
   Without arguments, lists the aliases. <a id="started-text"></a>An alias may
   run itself again if it holds a `wait`: such a loop runs once a frame for as
   long as the game does, and while it runs nothing that you type and no key's
-  command has its turn. Without a `wait` it would never end, so what the
+  command has its turn, unless the loop changes the game directory. Without a
+  `wait` it would never end, so what the
   commands of one frame can start is limited, whether by an alias, `vstr`,
   `exec` or a change of the `game` directory: 1 MiB of text, where a short text
   counts as 256 bytes, a short file as 1 KiB and a change of the directory as
@@ -103,10 +104,14 @@ before.
   either limit the console says `Stopped at "<command>": too much
   text started by other text in one frame.`, all that the commands of that
   frame had queued is dropped, the rest of a config file too, and the game goes
-  on. What you type afterwards runs. What a server sends
-  or makes run is counted by itself, the change of the directory as 256 KiB,
-  and the line says `a server's`: then only its text is dropped, not that of
-  your config files.
+  on. What you type afterwards runs. What a server, or the game that you host
+  in this program, sends or makes run is counted by itself, over the whole
+  frame, the change of the directory as 256 KiB, which is four changes at most,
+  and the line says `a server's`: then only its text is dropped, and with it the
+  rest of a file of yours that the server itself ran with `exec`. Your config
+  files that run again because the server changed the directory are kept. A
+  server that names a directory in its connect message uses up the same count,
+  and one more than the four ends the connection, with a line that says so.
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
   to bind several weapons on one key. The list is provided as a list of

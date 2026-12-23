@@ -834,12 +834,14 @@ TEST(cmd_playeronly_completion_is_one_word)
 	}
 }
 
-/* The connect message of a server that names its game directory. */
+/* The connect message of a server that names its game directory, in a frame of
+   its own. */
 static void
 po_server_names(const char *game)
 {
 	static byte buf[MAX_MSGLEN];
 
+	Cbuf_NewFrame();
 	SZ_Init(&net_message, buf, sizeof(buf));
 	MSG_WriteByte(&net_message, svc_serverdata);
 	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
@@ -2008,9 +2010,9 @@ static const struct
 	{ "a message names one for the next game",
 		{ ">game t_first\nwait\n", "G", "=t_mod", "R" }, "first " },
 	{ "the player's game after a message",
-		{ "-game t_first\nwait\ngame t_own\n", "T", "R1", "=t_mod", "R" }, "own own " },
+		{ "-game t_first\nwait\ngame t_own\n", "T", "R1", "=t_mod", "R" }, "own " },
 	{ "the player's game",
-		{ "-game t_first\nwait\ngame t_own\n", "R" }, "own own " },
+		{ "-game t_first\nwait\ngame t_own\n", "R" }, "own " }, /* the load that waited is one with it (FIX516) */
 	{ "a game line in the player's file",
 		{ ">game t_go\n", "R" }, "own " },
 	{ "an exec in the player's file",
