@@ -399,12 +399,13 @@ Qcommon_ConfigMayBeWritten(void)
  * the binds in them stay the player's and the next config.cfg write
  * leaves that directory's config.cfg as it was. But when they run because
  * of a server, no line of them sends rcon or holds the value of
- * rcon_password (Cbuf_AddConfigText, FIX454).
+ * rcon_password (Cbuf_ConfigBegins, FIX454).
  */
 void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
 	const char *start = "exec default.cfg\nexec yq2.cfg\nexec config.cfg\n";
 	const char *rest = "exec autoexec.cfg\n";
+	const qboolean held = Cbuf_ConfigBegins();
 	size_t len;
 
 	/* First of all: the engine can end, or change the directory again,
@@ -426,7 +427,8 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 
 	/* What waits in the buffer runs before the lines added here. When it
 	   leaves no room for them, as a server can bring about, it runs now
-	   and they come behind it all the same (FIX491). */
+	   and they come behind it all the same (FIX491). Whose load it is was
+	   asked before that (FIX454). */
 	len = strlen(start) + strlen(rest);
 
 	if (!Cbuf_Fits(len))
@@ -443,8 +445,8 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 	   loaded the file by itself. */
 	if (Cbuf_Fits(len))
 	{
-		Cbuf_AddConfigText(start, true);
-		Cbuf_AddConfigText(rest, false);
+		Cbuf_AddConfigText(start, true, held);
+		Cbuf_AddConfigText(rest, false, held);
 	}
 	else
 	{
