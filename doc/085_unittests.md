@@ -244,7 +244,7 @@ fails: a `T_REQUIRE` or a `Com_Error(ERR_DROP)` that nothing in it catches
 never goes back into the runner (FIX468). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
-`tests/unit/test_savegame.c` (FIX450, FIX472, FIX488) loads the game module that ships, as the
+`tests/unit/test_savegame.c` (FIX1, FIX450, FIX472, FIX488) loads the game module that ships, as the
 engine does, so `make test` builds that first.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
@@ -461,9 +461,9 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   out; 125 the supervisor could not empty the command's group (the lock is
   kept while it has a member); 143 a stop by TERM, HUP, Ctrl-C or Ctrl-\
   (or that signal's own status, when it lands during the start); 137 a
-  stop of a `lock run` that was started with TERM ignored: the grant KILLs
-  the lock shell, which frees the lock (the header of
-  `scripts/lib/grant.c`);
+  stop by HUP, Ctrl-C or Ctrl-\ of a `lock run` that was started with TERM
+  ignored, to which a TERM does nothing: the grant KILLs the lock shell,
+  which frees the lock (the header of `scripts/lib/grant.c`);
   and, from the grant, 69 a nested call that needs more than its holder
   holds, 70 the grant's state cannot be used, 78 `BENCH_LOCK_CPU` differs
   from the count the state records, 127 the grant refused to run a command

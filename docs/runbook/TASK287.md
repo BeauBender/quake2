@@ -11,11 +11,11 @@ The check compares two values with it:
 - `required_status_checks.strict_required_status_checks_policy` of
   `.github/rulesets/main-protect.json` must equal `strict=`.
 
-The stated policy is today's value, `cancel=true strict=false`, until the
-INFORM card for the policy (AR-08 item 5) resolves. No workflow and no ruleset
-file changed with this card. If the owner's decision (or its 72-hour default)
-picks another value, one change edits the header line, the workflow or the
-ruleset, and the check together; an edit to only one of them is refused.
+The stated policy is today's value, `cancel=true strict=false`, until the INFORM
+card for the policy (AR-08 item 5) resolves. No workflow and no ruleset file
+changed with this card. If the owner's decision picks another value, one change
+edits the header line, the workflow or the ruleset, and the check together; an
+edit to only one of them is refused.
 
 Three mutants hold it: the ruleset's strictness flipped to `true`, and
 `cancel-in-progress` flipped to `false` in `macos.yml` and in `codeql.yml`.
