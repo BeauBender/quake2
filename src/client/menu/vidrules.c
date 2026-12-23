@@ -22,6 +22,7 @@
 #include "../refresh/metal/common/rm_ab_value.h"
 #include "../refresh/metal/common/rm_ao_reader.h"
 #include "../refresh/metal/common/rm_dn_reader.h"
+#include "../refresh/metal/common/rm_fx_fallback.h"
 #include "../refresh/metal/common/rm_fx_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
 
@@ -794,9 +795,10 @@ VidRules_RTItem(int i, const char *renderer, int available, int effect_on)
  * which is r_presentation's value) is the one the renderer runs, as its
  * rm_pres_decide has it: on Metal, and for a mode that needs ray tracing
  * (rm_pres_needs_rt: Enhanced and Ray traced) only where the device
- * traces rays. Retro runs on every device. Ray traced's menu item is greyed
- * "awaiting review" but the console sets it and the renderer runs it
- * (decision 0014), so this is not VidRules_PresentationMode's rule.
+ * traces rays. Retro runs on every device. The menu greys Retro "awaiting
+ * review" and Ray traced where there is no temporal scaler, but the console
+ * sets both and the renderer runs them (decision 0014), so this is not
+ * VidRules_PresentationMode's rule.
  */
 static int
 PresInForce(int pres, const char *renderer, int available)
@@ -1292,7 +1294,7 @@ VidRules_PresentationIndex(float value)
 }
 
 vidrule_t
-VidRules_PresentationMode(int mode, const char *renderer, int available)
+VidRules_PresentationMode(int mode, const char *renderer, int available, int modemask)
 {
 	if (mode < -1 || mode >= VIDPRES_COUNT)
 	{
@@ -1316,7 +1318,12 @@ VidRules_PresentationMode(int mode, const char *renderer, int available)
 	}
 	if (mode == VIDPRES_RTPRIMARY)
 	{
-		return (vidrule_t){ 0, "awaiting review" };
+		/* a mask of 0 is not published yet: a published one holds VIDMFX_OFF */
+		if (modemask && !(modemask & VIDMFX_TEMPORAL))
+		{
+			return (vidrule_t){ 0, "needs the MetalFX temporal scaler" };
+		}
+		return (vidrule_t){ 1, "traced light in place of the lightmap" };
 	}
 	if (mode == VIDPRES_ENHANCED)
 	{
@@ -2066,7 +2073,7 @@ VidRules_GfxName(int p)
 }
 
 const char *
-VidRules_GfxValue(int p, int i, int available)
+VidRules_GfxValue(int p, int i, int available, int modemask)
 {
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
 
@@ -2074,10 +2081,18 @@ VidRules_GfxValue(int p, int i, int available)
 	{
 		return NULL;
 	}
-	/* capability is the only limit (decision 0014): no ray tracing, stock lighting */
-	if (!available && !strcmp(r->cvar, "r_presentation") && r->value[p] && atoi(r->value[p]) == VIDPRES_RTPRIMARY)
+	/* capability is the only limit (decision 0014): a look its own item refuses here is stock lighting (TASK193) */
+	if (!strcmp(r->cvar, "r_presentation") && r->value[p] &&
+		!VidRules_PresentationMode(atoi(r->value[p]), "metal", available, modemask).enabled)
 	{
 		return "0";
+	}
+	/* the scaler this GPU runs for the one asked (FIX439): the renderer writes nothing back; a mask of 0 is not known */
+	if (modemask && !strcmp(r->cvar, "r_metalfx") && r->value[p])
+	{
+		static const char *const modes[] = { "0", "1", "2", "3" };
+
+		return modes[rm_fx_fallback(rm_fx_read((float)atof(r->value[p])), (unsigned)modemask)];
 	}
 	return r->value[p];
 }
@@ -2097,7 +2112,7 @@ GfxNumber(const char *s, double *v)
 }
 
 int
-VidRules_GfxMatch(const char *const *values, int available)
+VidRules_GfxMatch(const char *const *values, int available, int modemask)
 {
 	for (int p = 0; p < VIDGFX_COUNT; p++)
 	{
@@ -2105,7 +2120,7 @@ VidRules_GfxMatch(const char *const *values, int available)
 
 		for (i = 0; i < ARRSIZE(gfx_rows); i++)
 		{
-			const char *want = VidRules_GfxValue(p, i, available);
+			const char *want = VidRules_GfxValue(p, i, available, modemask);
 			double a, b;
 
 			if (!want)
@@ -2126,12 +2141,17 @@ VidRules_GfxMatch(const char *const *values, int available)
 }
 
 vidrule_t
-VidRules_GfxPreset(int p, const char *renderer, int available)
+VidRules_GfxPreset(int p, const char *renderer, int available, int modemask)
 {
 	static const char *notes[VIDGFX_COUNT] = {
 		"stock light, MetalFX at 1/2",
 		"ray traced, MetalFX at 1/2",
 		"ray traced, MetalFX 3/4, MD5",
+	};
+	/* without the temporal scaler no preset is ray traced (VidRules_PresentationMode) and the spatial one runs */
+	static const char *spatial[2][VIDGFX_COUNT] = {
+		{ "stock light, spatial at 1/2", "no ray tracing, spatial 1/2", "no ray tracing, spatial 3/4" },
+		{ "stock light, spatial at 1/2", "stock light, spatial at 1/2", "stock light, spatial at 3/4" },
 	};
 
 	if (p < -1 || p > VIDGFX_CUSTOM)
@@ -2149,6 +2169,11 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	if (p == VIDGFX_CUSTOM)
 	{
 		return (vidrule_t){ 1, "your own settings" };
+	}
+	if (modemask && !(modemask & VIDMFX_TEMPORAL))
+	{
+		return (vidrule_t){ 1, (modemask & VIDMFX_SPATIAL) ? spatial[available != 0][p] :
+			(p != VIDGFX_PERFORMANCE && !available) ? "no ray tracing, no MetalFX" : "stock light, no MetalFX" };
 	}
 	if (p != VIDGFX_PERFORMANCE && !available)
 	{
