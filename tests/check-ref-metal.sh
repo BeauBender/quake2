@@ -4068,11 +4068,12 @@ seg 11 ", effect table ${rtfx:-host test}"
 # entries swapped; the water's frame entry NULL; the post walk emptied; the resolve walk going on past
 # the first yes (the AO's resolve called after the shadows' drew); the wanted walk going on past the first yes
 # FIX362: the walk of the stage lines emptied, and the water's left out of it
+# FIX519: the direct light left out of the walk that asks whether a frame will trace a view
 fxh_mutants=0
 if [ -n "$rtfx" ]; then
 	mkdir "${tmp:?}/fxm"
 	if [ "$mskip" != 1 ]; then
-	for fxm in order tablesw gatesw surf forward aoswap wframe postempty resolvego wantedgo drawnempty wdrawn; do
+	for fxm in order tablesw gatesw surf forward aoswap wframe dirwill postempty resolvego wantedgo drawnempty wdrawn; do
 		cp "$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtgate.c" "${tmp:?}/fxm/"
 		case $fxm in
 			order) sed 's/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_AO, RM_RTFX_SUN, RM_RTFX_WATER/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_SUN, RM_RTFX_AO, RM_RTFX_WATER/' \
@@ -4086,6 +4087,7 @@ if [ -n "$rtfx" ]; then
 			aoswap) sed 's/FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), FX(rmb_rtao_fx_show), NULL,/FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), NULL, FX(rmb_rtao_fx_show),/' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			wframe) sed 's/FX(RM_RTW_Frame)/NULL/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
+			dirwill) sed 's/FX(RM_RTDir_Will)/NULL/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			postempty) awk '/^rm_rtfx_post\(/ { f = 1 } { print } f && /^\tint k;$/ { print "\n\treturn;"; f = 0 }' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			drawnempty) awk '/^rm_rtfx_drawn\(/ { f = 1 } { print } f && /^\tint k;$/ { print "\n\treturn;"; f = 0 }' \
