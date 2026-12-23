@@ -27,7 +27,8 @@
  * other and no module API changes. No Metal, no SDL, no engine state.
  * tests/metal/rm_rtgate_test.c holds rm_ab_value to this copy,
  * tests/metal/rm_reader_parity_test.c the menu to the renderer, and
- * tests/check-ref-metal.sh refuses a split by hand in the menu (FIX419).
+ * tests/check-ref-metal.sh refuses the usual splits by hand under
+ * src/client/menu/ (FIX419; its segment 10.291 names them).
  *
  * =======================================================================
  */

@@ -24,7 +24,9 @@
  * VidRules_ShowRead) into asked or not. Header-only: static inline code
  * compiled into each module on its own, so neither links a symbol of the
  * other and no module API changes. No Metal, no SDL, no engine state.
- * tests/check-ref-metal.sh refuses a second copy.
+ * In the renderer's directory tests/check-ref-metal.sh refuses an rm_*_show
+ * function with this body; tests/metal/rm_reader_parity_test.c holds the
+ * menu's answers to the renderer's.
  *
  * =======================================================================
  */
