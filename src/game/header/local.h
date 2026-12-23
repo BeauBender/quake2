@@ -656,6 +656,7 @@ typedef struct
 {
 	const edict_t *hit[2];
 	int health, armor; /* of the last one, before it was hit */
+	unsigned was; /* its G_TimesFreed */
 	int num_hits;
 } beam_t;
 

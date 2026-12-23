@@ -2118,6 +2118,7 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 {
 	gclient_t *client;
 	edict_t *other;
+	unsigned was[MAXTOUCH];
 	int i, j;
 
 	if (!ent || !ucmd)
@@ -2246,6 +2247,11 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 
 		gi.linkentity(ent);
 
+		for (i = 0; i < pm.numtouch; i++)
+		{
+			was[i] = G_TimesFreed(pm.touchents[i]);
+		}
+
 		if (ent->movetype != MOVETYPE_NOCLIP)
 		{
 			G_TouchTriggers(ent);
@@ -2269,7 +2275,8 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 				continue; /* duplicated */
 			}
 
-			if (!other->touch)
+			/* another touch can remove it */
+			if (!other->touch || (G_TimesFreed(other) != was[i]))
 			{
 				continue;
 			}

@@ -144,6 +144,7 @@ static void
 SV_Impact(edict_t *e1, trace_t *trace)
 {
 	edict_t *e2;
+	unsigned was1, was2;
 
 	if (!e1 || !trace)
 	{
@@ -151,10 +152,20 @@ SV_Impact(edict_t *e1, trace_t *trace)
 	}
 
 	e2 = trace->ent;
+	was1 = G_TimesFreed(e1);
+	was2 = G_TimesFreed(e2);
 
 	if (e1->touch && (e1->solid != SOLID_NOT))
 	{
 		e1->touch(e1, e2, &trace->plane, trace->surface);
+	}
+
+	/* either can be gone now. An empty slot is still named to the
+	   second one: a grenade that a rocket hits makes its sound.
+	   What is new in it did not meet anybody */
+	if ((G_TimesFreed(e2) != was2) || ((G_TimesFreed(e1) != was1) && e1->inuse))
+	{
+		return;
 	}
 
 	if (e2->touch && (e2->solid != SOLID_NOT))

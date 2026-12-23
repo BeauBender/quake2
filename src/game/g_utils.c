@@ -418,7 +418,8 @@ BeamArmor(const edict_t *ent)
  * A beam goes on behind what it hits, and passes over only that.
  * Two that overlap send it back and forth until one of them is
  * dead: false if it comes back and has hurt neither, nor what
- * armor they have. To be asked before the hit does its damage.
+ * armor they have. What a hit removed was hurt. To be asked
+ * before the hit does its damage.
  *
  * A savegame can hold something that is hurt and never dies,
  * so there is a last hit, too. No two of the game need as many:
@@ -431,7 +432,8 @@ G_BeamGoesOn(beam_t *beam, const edict_t *hit)
 {
 	const edict_t *last = beam->hit[0];
 
-	if (last && ((last->health < beam->health) || (BeamArmor(last) < beam->armor)))
+	if (last && ((last->health < beam->health) || (BeamArmor(last) < beam->armor) ||
+		(G_TimesFreed(last) != beam->was)))
 	{
 		beam->hit[0] = beam->hit[1] = NULL;
 	}
@@ -445,6 +447,7 @@ G_BeamGoesOn(beam_t *beam, const edict_t *hit)
 	beam->hit[0] = hit;
 	beam->health = hit->health;
 	beam->armor = BeamArmor(hit);
+	beam->was = G_TimesFreed(hit);
 	return true;
 }
 
@@ -850,7 +853,7 @@ G_FreeEdict(edict_t *ed)
 void
 G_TouchTriggers(edict_t *ent)
 {
-	unsigned was;
+	unsigned was, was_hit[MAX_EDICTS];
 	int i, num;
 	edict_t *touch[MAX_EDICTS], *hit;
 
@@ -869,6 +872,11 @@ G_TouchTriggers(edict_t *ent)
 			MAX_EDICTS, AREA_TRIGGERS);
 	was = G_TimesFreed(ent);
 
+	for (i = 0; i < num; i++)
+	{
+		was_hit[i] = G_TimesFreed(touch[i]);
+	}
+
 	/* be careful, it is possible to have an entity in this
 	   list removed before we get to it (killtriggered) */
 	for (i = 0; i < num; i++)
@@ -881,7 +889,7 @@ G_TouchTriggers(edict_t *ent)
 
 		hit = touch[i];
 
-		if (!hit->inuse)
+		if (!hit->inuse || (G_TimesFreed(hit) != was_hit[i]))
 		{
 			continue;
 		}
