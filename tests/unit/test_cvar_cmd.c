@@ -176,6 +176,22 @@ TEST(cvar_set_flag_keeps_latch)
 	}
 }
 
+/* The same of a cvar that the engine has borrowed (FIX483): the value waits
+   for Cvar_GiveBack, which is no refusal, so the flag is added. Mutant:
+   Cvar_SetVar answers false there (FIX507). */
+TEST(cvar_set_flag_of_a_borrowed_latch)
+{
+	cvar_t *v = Cvar_Get("t_setlent", "d", CVAR_LATCH);
+
+	Cvar_Borrow("t_setlent", "b");
+	run("set t_setlent v a\n");
+	T_EQ_STR(v->string, "b");
+	T_EQ_INT(v->flags, CVAR_LATCH | CVAR_ARCHIVE);
+	Cvar_GiveBack("t_setlent");
+	T_EQ_STR(v->string, "v");
+	v->flags = CVAR_LATCH;
+}
+
 /* The four-argument "set" makes the three-argument form's info check
    (FIX103), and a refused value changes neither the value nor the flags.
    Mutants: the check removed; the cvar's own flags left out of it (the

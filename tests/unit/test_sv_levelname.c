@@ -3982,6 +3982,48 @@ TEST(sv_level_starts_that_change_the_directory_end)
 	T_CHECK(loads > 1 && loads < 40);
 }
 
+static void
+t507_shows_child(void *arg)
+{
+	t507_setup();
+	Cbuf_AddText(va("alias t507_l \"t507_load;%s;t507_l\"\nt507_l\n", (const char *)arg));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
+}
+
+/* An alias that starts a picture, a demo or a cinematic and names itself:
+   nothing waits for those, so it ends in the frame. */
+TEST(sv_level_starts_of_pictures_demos_and_cinematics_end)
+{
+	static const char *const starts[] = {
+		"map t507.pcx", "map t507.cin", "map t507.dm2", "demomap t507.dm2",
+		"demomap t507.cin", "gamemap t507.cin", "gamemap t507.dm2", "gamemap t507.pcx"
+	};
+	char out[1 << 16];
+	size_t i;
+
+	for (i = 0; i < ARRLEN(starts); i++)
+	{
+		const char *said;
+		int loads = 0;
+
+		t273_run(t507_shows_child, (void *)starts[i], out, sizeof(out));
+		T273_HAS("too much text started by other text in one frame");
+		T273_HAS(", typed 1\n");
+		said = strstr(out, "t507 loads ");
+		T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
+		T_CHECK(loads > 1 && loads < 40);
+	}
+}
+
 /* A command that queues an alias, as a game module's can */
 static void
 T507_Next_f(void)
