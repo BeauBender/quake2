@@ -52,8 +52,9 @@ page, begun or ended:
 
 Without it a second finger that was down before "ENDS the game" was shown confirmed it, even from beside the item, as
 the longer name grew under it. `tests/check-menu-audit.sh` fails on such a flag that is changed another way; its
-header says what it cannot see. The quit question, the start of an upscale run and the optimizer's result are pages of
-their own, which count anyway.
+header says what it cannot see. The quit question and the start of an upscale run are pages of their own, and so is
+the optimizer's result after a run that ended with one; where the screen was open already and the run fails, its rows
+move with no new page, and only "back" is live.
 
 "fit to this Mac" now takes its warning back when another item becomes the current one, as "run" always did. A tap
 comes back to it from anywhere, and would have ended the game with no warning on the screen. Someone who leaves it and

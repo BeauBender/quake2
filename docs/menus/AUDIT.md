@@ -195,7 +195,7 @@ The columns:
 the page or on "apply"; the test `vidapply_the_documents_say_the_rule` compares the "applied today" cells with it.
 An "apply" with none of them changed restarts nothing, except for a preset whose restart values the renderer does not
 run, or one chosen after an `r_mode` typed in the console (FIX444). A preset written as the page is left restarts the
-renderer, too, only for a value that it does not run. Metal reads gl1's cvars by gl1's names (`VidRules_Cvar`).
+renderer, too, only when it changes one of them, or when one was written since the renderer started. Metal reads gl1's cvars by gl1's names (`VidRules_Cvar`).
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|

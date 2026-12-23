@@ -246,7 +246,7 @@ not held to this: a file or an alias of yours that its text names is sent to it.
   quotes. A name with `..`, `/` or `\` is refused with `Bad savedir.` An
   empty name (`""`) and `.` are the save that an earlier version wrote
   straight into `save/`. A save whose `server.ssv` is damaged is refused and
-  the running game goes on. If another of its files is cut short, if
+  the running game goes on. A cut exactly between two settings is not noticed. If another of its files is cut short, if
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
   missing, the game ends with a message in the console when that file is
@@ -479,7 +479,7 @@ not held to this: a file or an alias of yours that its text names is sent to it.
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
   it. The Video menu restarts the renderer in the same way: at "apply"
   (the renderer, the mode or fullscreen), again when they are not kept,
-  and by itself, once, when a page is left on which such a cvar was
+  at "restore my settings" when it needs one, and by itself, once, when a page is left on which such a cvar was
   changed, or when the video page is left, or a page is opened from it,
   with a graphics preset chosen that needs it.
 

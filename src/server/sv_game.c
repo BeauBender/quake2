@@ -451,8 +451,8 @@ GI_FreeTags(int tag)
  * out of a map or a savegame, which must not add a command. A text is
  * refused whole if Cbuf_Execute (cmdparser.c) would split it, at a '\n'
  * before the last character or a ';' outside quotes (FIX160), or if it
- * has an unmatched '"', which would turn round the quotes of the text
- * queued next (FIX274). If the refused text has no line end, the game's
+ * has an unmatched '"', which without a line end would turn round the
+ * quotes of the text queued next (FIX274). If the refused text has no line end, the game's
  * next texts in the same server frame are the rest of its line: they are
  * refused too, up to and including the one with the line end.
  */

@@ -735,7 +735,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   others in the next frames. "Not set": Performance leaves the denoiser
   as it is. Without ray tracing Balanced and Quality write
   `r_presentation 0`. The two values marked "until timed" are
-  placeholders until the presets are timed.
+  placeholders until the presets are timed. In the video menu a preset is
+  written as the page is left, or as a page is opened from it.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
