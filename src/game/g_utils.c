@@ -211,15 +211,10 @@ Think_Delay(edict_t *ent)
  * Search for (string)targetname in all entities that
  * match (string)self.target and call their .use function
  */
-void
-G_UseTargets(edict_t *ent, edict_t *activator)
+static void
+FireTargets(edict_t *ent, edict_t *activator)
 {
 	edict_t *t;
-
-	if (!ent)
-	{
-		return;
-	}
 
 	/* check for a delay */
 	if (ent->delay)
@@ -326,6 +321,178 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 			}
 		}
 	}
+}
+
+/*
+ * The uses that have not come back yet, the last one first.
+ * Targets that use each other in a circle, with no delay
+ * between them, would never come back. An entity may use its
+ * targets again from within, a trigger_counter ends that, but
+ * not without an end, and one use sets off no more of them
+ * than there can be entities.
+ */
+#define MAX_NESTED_USES 16
+#define MAX_USES MAX_EDICTS
+
+typedef struct use_s
+{
+	const edict_t *ent;
+	const struct use_s *outer;
+} use_t;
+
+static const use_t *open_uses;
+static int num_uses;
+
+/* an error leaves the uses without a way back */
+void
+G_ResetUses(void)
+{
+	open_uses = NULL;
+}
+
+void
+G_UseTargets(edict_t *ent, edict_t *activator)
+{
+	const use_t use = {ent, open_uses};
+	const use_t *u;
+	int nested = 0;
+
+	if (!ent)
+	{
+		return;
+	}
+
+	if (!open_uses)
+	{
+		num_uses = 0;
+	}
+
+	if (num_uses > MAX_USES)
+	{
+		return; /* on the way back from a circle */
+	}
+
+	for (u = open_uses; u; u = u->outer)
+	{
+		if (u->ent == ent)
+		{
+			nested++;
+		}
+	}
+
+	if ((++num_uses > MAX_USES) || (nested > MAX_NESTED_USES))
+	{
+		num_uses = MAX_USES + 1;
+		gi.dprintf("%s \"%s\": its targets use each other without an end\n",
+				ent->classname, ent->targetname ? ent->targetname : "");
+		return;
+	}
+
+	open_uses = &use;
+	FireTargets(ent, activator);
+	open_uses = use.outer;
+}
+
+/*
+ * A savegame and a map can hold any float, and the physics
+ * can make one that is no number. These keep a position and
+ * an angle so small that all who read them can take them.
+ * They return true if they had to change something.
+ *
+ * No game gets to the first two by playing. What falls out of
+ * the world, at 2080 units a second, needs 6 days. What turns
+ * at 600 degrees a second, the most in a stock map, needs 20,
+ * and goes no further than 2^30: a float has no room for the step
+ * there. But what a monster dropped got any angle up to 2^31 until
+ * February 2020, and is in the saves of that time. Past it, the
+ * first that overflows is MSG_WriteAngle, at 2^31.5.
+ */
+#define MAX_POSITION (1 << 30)
+#define MAX_TURNED 2147483648.0f /* the angles of an entity */
+#define MAX_ANGLE (1 << 20) /* all others, and what is counted down */
+#define MAX_SPEED (1 << 20) /* across the world in a frame is less */
+
+qboolean
+G_BoundNumbers(float *v, int count, float max)
+{
+	qboolean changed = false;
+	int i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (!(fabs(v[i]) <= max))
+		{
+			v[i] = isnan(v[i]) ? 0 : (v[i] < 0) ? -max : max;
+			changed = true;
+		}
+	}
+
+	return changed;
+}
+
+qboolean
+G_BoundPosition(vec3_t pos)
+{
+	return G_BoundNumbers(pos, 3, MAX_POSITION);
+}
+
+static qboolean
+BoundTurns(float *angles, int count, float max)
+{
+	qboolean changed = false;
+	int i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (!(fabs(angles[i]) <= max))
+		{
+			angles[i] = isfinite(angles[i]) ? fmodf(angles[i], 360) : 0;
+			changed = true;
+		}
+	}
+
+	return changed;
+}
+
+qboolean
+G_BoundAngles(float *angles, int count)
+{
+	return BoundTurns(angles, count, MAX_ANGLE);
+}
+
+/*
+ * Where an entity is, its size, and how it moves
+ */
+qboolean
+G_BoundMotion(edict_t *ent)
+{
+	qboolean changed = BoundTurns(ent->s.angles, 3, MAX_TURNED);
+
+	changed |= G_BoundAngles(&ent->yaw_speed, 1);
+	changed |= G_BoundAngles(&ent->ideal_yaw, 1);
+	changed |= G_BoundPosition(ent->s.origin);
+	changed |= G_BoundPosition(ent->s.old_origin);
+	changed |= G_BoundPosition(ent->mins);
+	changed |= G_BoundPosition(ent->maxs);
+	changed |= G_BoundPosition(ent->move_origin);
+	changed |= G_BoundPosition(ent->movedir);
+	changed |= G_BoundNumbers(ent->velocity, 3, MAX_SPEED);
+	changed |= G_BoundNumbers(ent->avelocity, 3, MAX_SPEED);
+	changed |= G_BoundNumbers(&ent->gravity, 1, MAX_SPEED);
+
+	return changed;
+}
+
+/*
+ * What a player sees, from the angles
+ * of the view to those of the weapon
+ */
+void
+G_BoundView(player_state_t *ps)
+{
+	G_BoundAngles(ps->viewangles, (float *)&ps->gunindex - ps->viewangles);
+	G_BoundAngles(ps->blend, 4);
+	G_BoundAngles(&ps->fov, 1);
 }
 
 /*
@@ -633,6 +800,12 @@ G_TouchTriggers(edict_t *ent)
 	   list removed before we get to it (killtriggered) */
 	for (i = 0; i < num; i++)
 	{
+		/* and so can what touches them */
+		if (!ent->inuse)
+		{
+			return;
+		}
+
 		hit = touch[i];
 
 		if (!hit->inuse)

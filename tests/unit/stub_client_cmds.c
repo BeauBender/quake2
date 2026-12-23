@@ -19,9 +19,11 @@
  * the stubs' own.
  *
  * The functions stubbed below are called by parts of the two files that
- * no test runs; each fails the running test when it is called. Only
- * Draw_StretchPic, the console's background, records its rectangle, and
- * CL_ClearEffects and CL_ClearTEnts do nothing, for the real CL_ClearState.
+ * no test runs but those of the job seam, which set stub_whole_client for
+ * CL_Frame and CL_Shutdown; each fails any other test that calls it. Three
+ * fail none: Draw_StretchPic, the console's background, records its
+ * rectangle, and CL_ClearEffects and CL_ClearTEnts do nothing, for the real
+ * CL_ClearState.
  *
  * =======================================================================
  */
@@ -93,7 +95,16 @@ char vid_loaded_renderer[32];
 cvar_t *cin_force43, *host_speeds, *log_stats;
 FILE *log_stats_file;
 
-#define UNREACHED t_fail(__FILE__, __LINE__, "%s is an empty stub and was called", __func__)
+int stub_whole_client;
+
+/* the real one, of cl_keyboard.c (test_cbuf_lines.c), for the real
+   CL_WriteConfiguration of test_config_kept.c, whose children call the real
+   Key_Init first; those that set stub_whole_client do not, and save no keys */
+void kbd_Key_WriteBindings(FILE *f);
+void Key_WriteBindings(FILE *f) { if (!stub_whole_client) { kbd_Key_WriteBindings(f); } }
+
+#define UNREACHED do { if (!stub_whole_client) { \
+	t_fail(__FILE__, __LINE__, "%s is an empty stub and was called", __func__); } } while (0)
 
 /* the real CL_ClearState calls these two */
 void CL_ClearEffects(void) { }
@@ -113,7 +124,6 @@ Draw_StretchPic(int x, int y, int w, int h, const char *n)
 void IN_Init(void) { UNREACHED; }
 void IN_Shutdown(void) { UNREACHED; }
 void Key_ReadConsoleHistory(void) { UNREACHED; }
-void Key_WriteBindings(FILE *f) { UNREACHED; }
 void Key_WriteConsoleHistory(void) { UNREACHED; }
 void M_AddToServerList(netadr_t adr, char *info) { UNREACHED; }
 void M_Free(void) { UNREACHED; }

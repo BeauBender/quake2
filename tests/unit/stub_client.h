@@ -75,12 +75,20 @@ typedef struct
 
 extern stub_sound_t stub_sound;
 
+/* What CL_Disconnect's CL_WriteConfiguration does: nothing without one. */
+extern qboolean (*stub_write_configuration)(void);
+
 /* Creates the cvar pointers cl_*.c read without checking for NULL. */
 void stub_client_cvars(void);
 
 /* Adds the real condump, record and stop commands (stub_client_cmds.c).
    For a forked child: the suite's own commands stay as they are. */
 void stub_client_cmds(void);
+
+/* 1, in a forked child: CL_Frame and CL_Shutdown run (test_upscale_cmd.c), the
+   stubs in stub_client_cmds.c that they call do nothing, and CL_Disconnect and
+   a change of game write the real config.cfg (test_optimize.c). */
+extern int stub_whole_client;
 
 /* Adds the real setenv command if it is not there (stub_client_cmds.c). */
 void stub_client_setenv(void);

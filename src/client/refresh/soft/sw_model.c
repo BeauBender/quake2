@@ -560,7 +560,7 @@ static void
 Mod_LoadMarksurfaces (model_t *loadmodel, byte *mod_base, lump_t *l)
 {
 	int		i, count;
-	short		*in;
+	dleafface_t	*in;
 	msurface_t **out;
 
 	in = (void *)(mod_base + l->fileofs);
@@ -580,7 +580,7 @@ Mod_LoadMarksurfaces (model_t *loadmodel, byte *mod_base, lump_t *l)
 	for ( i=0 ; i<count ; i++)
 	{
 		int j;
-		j = LittleShort(in[i]);
+		j = LittleShort(in[i].face);
 		if ((j < 0) || (j >= loadmodel->numsurfaces))
 		{
 			Com_Error(ERR_DROP, "%s: bad surface number", __func__);

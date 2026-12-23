@@ -2,7 +2,9 @@
 
 Card #1317. Slice A is AR-11 of [the architecture review of 2026-12-15](../reviews/2026-12-15-window-0b0b6d03.md):
 `scripts/ios-device.sh` restated `scripts/ios-sim.sh`'s rule for which game data goes onto a device or simulator,
-and two copies drift.
+and two copies drift. Slice B, below, is AR-13 and AR-14, both of `upscale_textures`; slice C is AR-08,
+the job seam; slice D is AR-12 and AR-16, the device deploy in the agent text; slice E is AR-09, the pointer's
+rules out of the renderers.
 
 ## Slice A
 
@@ -66,3 +68,216 @@ code, in a scratch copy) and green after:
   `<data>/baseq2/..`). Red, ios-sim `run-data-newline`: `FAIL run-data-newline: the smoke failed (1)`, after
   `cp: <container>/Documents/baseq2/..: File exists` and `ios-sim: cannot copy .. into <container>/Documents/baseq2`
   (macOS `cp` refused to copy the data folder over `Documents`, so the run failed instead).
+
+## Slice B: the quit word and the temporary file of upscale_textures
+
+### AR-13: a start refused because a run is under way does not quit
+
+`CL_UpscaleTextures_f` queued `quit` on every refusal, so `upscale_textures ... quit` during a run ended that run and
+the game. `CL_UpscaleStart` now returns -1 for "a run is under way" and 0 for each other refusal, and only 0 queues
+`quit`. The others are a server or a demo (one begun during a run too: the next step ends that run), a git work tree,
+no palette, `vt` without its model, and a build that is not Apple's (it has no PNG encoder).
+
+What a repeated line does now:
+
+- **A script's or the player's.** Refused with "a run is under way (N of M)" each time; nothing is queued and the
+  run is not touched, its `quit` included. A run started with `quit` quits once, at its own end; one started without
+  it leaves the game open, whatever the later lines asked. So a script that starts a run without `quit` and then
+  repeats the line with `quit` no longer ends the game: `quit` belongs on the line that starts the run.
+- **A server's or a demo's.** Refused by `Cmd_ExecuteString` before the command reads it, as before
+  (`upscale_cmd_server_line_refused`).
+
+`upscale_cmd_refused_under_way_goes_on` replaces `upscale_cmd_refused_under_way_quits`, which held the old behaviour.
+Red on the old code, once for each of its two runs: `cmd_text.cursize == quits ? 5 : 0: got 5, want 0`,
+`yq2test: 34 tests, 1 failed` (`TEST_ARGS=upscale_cmd`). `upscale_cmd_each_other_refusal_quits` is new and was green
+before too; with `upscale_cmd_refused_quits` (no palette) it reaches each other refusal a macOS build has. Five
+mutants, each killed by one of those two tests: each of the four other refusals returning -1, and the call site
+asking `CL_UpscaleRunning()` in place of the -1.
+
+### AR-14: no error leaves between the open and the rename
+
+The file is opened, written and renamed in one function, `CL_UpscaleWriteFile` (`src/client/cl_upscale.c`). Its calls:
+
+| Line | Call | How it can leave |
+| --- | --- | --- |
+| 1215 | `CL_UpscaleTempPath` (`snprintf`), `getpid` | before the open: returns 0, no file |
+| 1221 | `open` with `O_CREAT`, `O_EXCL` | on failure returns 0: this call made no file |
+| 1231 | `write`, in a loop | `EINTR` goes on; another error or 0 bytes breaks to 1247 |
+| 1247 | `fsync` | a failure clears `ok` |
+| 1249 | `close` | always reached; a failure clears `ok` |
+| 1254 | `rename` | a failure clears `ok` |
+| 1261 | `unlink(tmp)` when `ok` is 0 | then the one `return`, at 1264 |
+
+From the open on all are system calls, none the engine's own, so none reaches `Com_Error`. The relocations of the compiled
+function name the same calls and nothing else but `__error` (`errno`) and the compiler's stack checks. Once the file is
+open, the one `return` is at 1264. A file's other steps (`CL_UpscaleWriteOut`: the entry, the directory, the git check,
+loading and scaling at 1314) have returned before `steps->write` (1322) opens the file, and its message (1325) comes
+after, so a `Com_Error` in any of them (a fatal one ends the game, any other the run, with `UPSCALE_END_ERROR`)
+finds no temporary file.
+
+The stops of the game:
+
+- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`, `cl_main.c:1097`) run on the same thread as
+  `CL_UpscaleTick` (`cl_main.c:1107`, through the seam of slice C), at another point of the frame, never inside a write.
+- `SIGINT` and `SIGTERM` only set `quitnextframe` (`signalhandler.c:122`), which the next frame reads.
+- A crash, a kill or a power cut in the middle of a write leaves `<path>.<process id>.tmp`. So does an `unlink` that
+  fails: its answer is not read.
+
+The next run does not remove a left-over. It is no source (those end in `.wal` or `.pcx`), and the next run writes the
+texture under its own process id. Only a process that gets the same id again finds the name taken: `O_EXCL` refuses it
+and that texture is counted as failed (`upscale_write_file_never_through_a_link` holds that the file stays). A second
+run in the same game session has the same process id, so a left-over of a failed `unlink` makes that texture fail until
+the game is started again. Removing
+it would delete a file the run did not make, so nothing is changed.
+
+It was also run. `upscale_cmd_error_leaves_no_tmp` (`tests/unit/test_upscale_cmd.c`) writes the first of two files,
+then has the encode stand-in raise `Com_Error(ERR_DROP)` in the second, with the real `CL_UpscaleWriteFile`: no
+`*.tmp` is in the output directory after the error or after the next step, which ends the run as `UPSCALE_END_ERROR`.
+The test can fail: a scratch change to `CL_UpscaleWriteOut` that made `<path>.0.tmp` before the encode step
+(`steps->make`) and removed it after turned it red at both `upc_tmp_left() == 0` lines (`got 1, want 0`,
+`yq2test: 35 tests, 1 failed`, `TEST_ARGS=upscale_cmd`). The test raises the error at the encode step only, and does
+not kill the game in a write.
+
+For the card: AR-14's second half is met. It asks to remove a stale `.tmp` file that an error end leaves, and no error
+end leaves one, because no `Com_Error` can leave between the open of the temporary file and its rename.
+
+## Slice C: one seam for the two jobs that run over many frames (AR-08)
+
+### The seam
+
+Two functions in `src/client/cl_main.c`, and nothing else; `CL_JobsEnd` and its reason are declared in `header/client.h`.
+
+- `CL_JobsTick(draw)`, called twice by `CL_Frame`: with `false` it ticks the optimizer, with `true` the upscale run. Both
+  points are where they were, since the order matters: the optimizer checks in every connection state and in frames that
+  are not drawn, after the cheat check that may reset `timedemo`; a run scales files only in a drawn frame, after a restart.
+- `CL_JobsEnd(why)`, called by `VID_CheckChanges` (`CL_JOBS_VID_RESTART`) and `CL_Shutdown` (`CL_JOBS_QUIT`): it tells the
+  optimizer (`Optimize_Shutdown`), then the upscale run (`CL_UpscaleShutdown`), each in its own words. Nothing
+  visible depends on the order of these two, and no test holds it.
+
+There is no table and no new file: with two jobs that tick at different points a table has one row for each call it
+replaces, and `cl_main.c` already includes both features' headers, so no include edge is added. `vid.c`'s edge to
+`upscale.h` and its line in `tests/check-include-edges.sh` are gone. `Optimize_DemoEnd` and `Optimize_Frame` stay direct
+calls: a demo's end and a timed frame are the optimizer's own events, not a job's.
+
+A `vid_restart` ends the upscale run, as before. The optimizer is told and does nothing: it goes on until its next tick
+sees `metal_presented` go back, which happens only when the old renderer had presented a frame (as before). It starts no
+renderer itself; a trial changes the B side only.
+
+### A game that ends inside an optimizer run
+
+The fault was real but narrow. A run writes `timedemo`, `r_rt_ab`, `optimize_state`, `metal_presented` and
+`metal_rt_cost`, and no tuning cvar; the renderer writes `r_metalfx` back only where the B side does not cover it
+(`rm_fx_writeback`). None of the five is registered with `CVAR_ARCHIVE`, so with the game's own flags nothing of a trial
+is saved. But `set timedemo 0 a` gives `timedemo` that flag, and then `CL_Shutdown` wrote the run's `timedemo 1` into
+`config.cfg`, so the next start would play every demo as a benchmark (read, not run).
+
+| How the game ends or drops | Before | Now |
+| --- | --- | --- |
+| `quit`, `SIGTERM`: `CL_Disconnect` first | a trial that plays is ended by `Optimize_DemoEnd`, before the write; between two plays the run was still on in `CL_Shutdown`: saved as 1 | put back in `CL_Shutdown` |
+| the window's close, a fatal error: `CL_Shutdown` alone | saved as 1 | put back |
+| `ERR_DROP` while a trial plays | `CL_Drop`, `CL_Disconnect`, `Optimize_DemoEnd`: put back before that write | the same |
+| `ERR_DROP` inside the play call | the next `Optimize_Tick` puts it back, after `CL_Disconnect` has written | the same; the write in `CL_Shutdown` corrects the file |
+
+`Optimize_Shutdown` puts the B side and `timedemo` back and says and saves nothing, as these ends did. An upscale run
+that a quit ends is as it was.
+
+`config.cfg` is also written in the middle of a run that goes on: at the disconnect that ends each play, at a change
+of `game`, and when an iOS app goes to the background or is terminated (`sdl3.c`). This slice left the run's
+`timedemo` in those files. [FIX483](FIX483.md) closed that, for every write and every cvar of a run, and with it a
+server's `timedemo` that a run made the player's.
+
+### Tests and mutants
+
+`make test TEST_ARGS=jobs` (`tests/unit/test_upscale_cmd.c`) runs both real jobs, in forked children, through the real
+`CL_Frame` and `CL_Shutdown`. Red before the seam (`jobs_quit_before_config`): `Optimize_Running() == 0: got 1, want 0`
+and no `set timedemo "0"` in `config.cfg`. `vid.c` needs SDL and is not in the suite: the restart test calls `CL_JobsEnd` as
+`VID_CheckChanges` does, and nothing red follows from deleting that call.
+
+| Mutant | Red |
+| --- | --- |
+| `CL_Frame` without either tick, or with the first one twice; both jobs at the first point; both at the draw, the upscale run first; a busy flag that an error leaves set | `jobs_frame_ticks_each_once` |
+| `CL_Shutdown` without `CL_JobsEnd`; the optimizer not told; the B side not put back | `jobs_quit_before_config` |
+| a `vid_restart` that ends the optimizer | `jobs_restart_ends_upscale_only` |
+| the upscale run not told; its two reasons swapped | `jobs_quit_before_config` and `jobs_restart_ends_upscale_only` |
+
+Two more were red here until FIX483 and leave this test green now, since `config.cfg` is right without them:
+`CL_JobsEnd` after the write in `CL_Shutdown`, and `timedemo` not put back, which the `optimize_` tests hold.
+
+The B side's mutant passed until the test read `r_rt_ab`. After a mutant, delete the test binary as well as the object:
+`make` compares whole seconds and kept the previous mutant's binary.
+
+The two jobs' own guards stay. `stepping` (the upscale run) could move into the seam, which sees an error jump out of a
+tick; `opt_in_play` cannot, since a play is started by a command, outside any tick.
+
+## Slice D: the device deploy in the skill and in `CLAUDE.md`
+
+AR-12 and AR-16 of the same review.
+
+### What was wrong
+
+The `ios-deploy` skill told an agent on a shared Mac to run the whole of `scripts/ios-device.sh deploy` under the
+build lock. The deploy waits for a person (a keychain prompt, a new profile) and copies data for minutes, and no other
+agent could build in that time. `CLAUDE.md`'s Build block did not name the device path.
+
+### What the skill says now
+
+The lock is held for `make -j8 ios IOS_SDK=iphoneos` only, then `scripts/ios-device.sh deploy --skip build` runs
+without it, after `&&`: after a failed build or lock wait it would sign an older app. On a Mac that no other agent
+uses, the one command stays. No other tracked text gives the old advice: the other hits of
+`git grep -n 'lock run build' -- '*.md' '*.sh'` run `make` under the lock, or record a past run or finding.
+
+From the script: its build step is `make -C <checkout> -j<n> ios IOS_SDK=iphoneos IOS_BUNDLE_ID=<id>`, where `<id>`
+is `--bundle-id`, else the environment, else `config.mk`. It signs `build/ios-iphoneos/release/Quake2.app`
+(`--app` or `IOS_APP` for another) and refuses an app with another bundle identifier. So:
+
+- `make` reads `config.mk`, and its value goes over the environment's: an identifier from `--bundle-id` always has to
+  be on the `make` command line too, one from the environment only when `config.mk` sets another.
+- With `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT` set, `make` writes the app elsewhere, so the skill says to pass `--app`.
+  The one-command deploy looked in the same release path. This slice left that gap; [FIX485](FIX485.md) closed it.
+- In the one command, the script refuses a missing identifier, data folder, device or profile before it builds; in
+  two, after. The skill says to check the identifier, the data folder and the device first.
+
+`CLAUDE.md` names `make ios IOS_SDK=iphoneos` and `scripts/ios-device.sh deploy`, that the deploy is run only when the
+person asks, and that on a shared host the `ios-deploy` skill applies.
+
+### Checked and not run
+
+Dry runs only (`make -n ios IOS_SDK=iphoneos`): with a scratch `CONFIG_FILE` that sets `IOS_BUNDLE_ID` and another
+value in the environment, the plist takes the file's; with the value on the command line, that one; with `DEBUG=1`
+the app is under `build/ios-iphoneos/debug/`. No device was used, nothing was built for a device, and neither
+`deploy` command was run.
+
+## Slice E: the pointer's rules are not in the renderers (AR-09)
+
+FIX374 put `GLimp_GrabWanted`, `GLimp_PointerChanged`, `GLimp_LookMove` and `GLimp_ButtonChanged` into
+`src/client/vid/glimp_hidpi.c`, which `ref_soft`, `ref_gl1` and `ref_metal` link.
+
+### The experiment
+
+At c1a37f32c, before any change: `scripts/bench/bench.sh lock run build -- make -j4 ref_soft`, then
+`nm -m release/ref_soft.dylib` for the four names:
+
+```
+000000000002349c (__TEXT,__text) non-external (was a private external) _GLimp_ButtonChanged
+0000000000023344 (__TEXT,__text) non-external (was a private external) _GLimp_GrabWanted
+00000000000233dc (__TEXT,__text) non-external (was a private external) _GLimp_LookMove
+000000000002338c (__TEXT,__text) non-external (was a private external) _GLimp_PointerChanged
+```
+
+So the code was in the library and was not exported (`nm -gU` lists `_GetRefAPI` alone): dead code in the
+renderer, not a second interface.
+
+### What moved
+
+The four functions and their comments moved to `src/client/input/pointer.c`, byte for byte (a `diff` of the old
+tail of `glimp_hidpi.c` with the new file's). The client and the unit suite link it. No renderer does, and the
+iOS, tvOS, visionOS and static builds take the client's one list. The names are unchanged, and the declarations
+and `glimp_look_t` stay in `vid/header/vid.h`, which both callers already include through `header/client.h`. The one
+new include edge is `input/pointer.c` to `header/client.h`, as in `ingate.c` and `padmap.c`. The tests stay in
+`tests/unit/test_hidpi.c`.
+
+### Built and read
+
+Built after the move: `client` and `ref_soft`. The same `nm` finds none of the four names in
+`release/ref_soft.dylib`; `release/quake2` has all four. `ref_gl1` and `ref_metal` were not built: their object
+lists in the `Makefile` were read, and neither names `pointer.o`. No game was started, so the mouse was not tried.

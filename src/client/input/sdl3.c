@@ -902,7 +902,7 @@ qboolean IN_NumpadIsOn()
 /* ------------------------------------------------------------------ */
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
-void CL_WriteConfiguration(void);
+qboolean CL_WriteConfiguration(void);
 
 /*
  * iOS sends the app to the background without asking and may end the
@@ -938,8 +938,11 @@ IN_AppEventWatch(void *userdata, SDL_Event *event)
 			if (!written)
 			{
 				written = true;
-				CL_WriteConfiguration();
-				Com_Printf("App: the configuration is written.\n");
+
+				if (CL_WriteConfiguration())
+				{
+					Com_Printf("App: the configuration is written.\n");
+				}
 			}
 
 			break;
@@ -1289,8 +1292,8 @@ IN_TouchSafe(qboolean now)
 
 /*
  * What the overlay draws now (TASK151): the list, each rectangle already
- * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
- * with the safe rectangle's origin where ref_metal presents viddef), so
+ * in viddef pixels, over the zone a finger hits (FIX210, FIX293: Touch_ToViddef,
+ * 1:1 on the safe rectangle's bottom-left corner, as ref_metal presents), so
  * the pixels a point is are given back as 1. None unless the touch
  * controls are attached and shown (IN_TouchShown).
  */

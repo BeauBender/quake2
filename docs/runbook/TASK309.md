@@ -58,3 +58,14 @@ Block 10.265 builds through `rsap_build` and, unless `CHECK_REF_METAL_MUTANTS=0`
 `touch.c` and requires each to be refused: `prefix93` (the `Touch_ToViddef` of the commit before FIX293, `fdbe30c66`,
 pasted over the current one) and `offbyone` (the overlay's copy of `rm_safe_area.h` rounds `px + 1.5f`; the
 renderer's copy is untouched). The tree is not edited. The summary line gains `, 2 mutants refused`.
+
+## TASK309 slice c: the headers state that the overlay's placement rule holds only over ref_metal's picture
+
+AR-12 of the card (#1078), and the two review notes of #1459. Comments and documents only.
+
+- `touch.h` (`Touch_ToViddef`) and `rm_safe_area.h` state the precondition: iOS and visionOS, the builds that call
+  `Touch_ToViddef`, come from the Makefile's iOS block, which sets `override STATIC_RENDERER := metal`.
+- Words, not `#error` or a `_Static_assert`: the override leaves no iOS build to refuse.
+- `sdl3.c`, the comment of `IN_TouchOverlay`: `viddef` is presented on the safe rectangle's bottom-left corner,
+  not at its origin. That is `ref_metal`'s place, which the overlay follows since FIX293.
+- The parity test's comments name `rm_safe_window`, which both call sites use; the index row separates the slices.
