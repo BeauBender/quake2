@@ -2509,6 +2509,107 @@ RW_CHILD(server_names_a_directory_while_files_wait)
 	T_EQ_STR(Cvar_VariableString("t_from"), "b");
 }
 
+/* A saved game that is chosen on the menu's page while files wait (FIX517): the
+   key's line runs once in the directory that was in use then, also behind a
+   change that is refused and behind a stop, and not in another one. It is no
+   line of the load beside it, which another load replaces or a stop leaves. */
+static void
+rw_choose_slot(void)
+{
+	const cbufline_t key = Cbuf_BeginKey();
+	const cbufline_t slots = Cbuf_BeginSlots();
+
+	Cbuf_AddLine("t_mark 4");
+	Cbuf_EndKey(slots);
+	Cbuf_EndKey(key);
+}
+
+RW_CHILD(server_names_directories_and_a_saved_game_is_chosen)
+{
+	static const struct
+	{
+		const char *names[SERVER_GAMES + 1]; /* by messages in front of the key */
+		const char *line, *message; /* behind it, by a server's line or message */
+		qboolean loop;              /* and a loop of the player's */
+		const char *game;           /* in force at the end */
+		int runs;                   /* the key's line */
+	} rows[] = {
+		{{"a", "b", "a"}, "b", NULL, false, "b", 0},
+		{{"a", "b", "a", "b"}, "a", NULL, false, "b", 1},
+		{{"a", "b", "a", "b"}, NULL, "a", false, "t_mine", 0},
+		{{"a", "t_mine", "a", "t_mine"}, NULL, "a", false, "t_mine", 1},
+		{{"a"}, NULL, NULL, true, "a", 1},
+		{{"a"}, NULL, "b", true, "b", 0},
+	};
+	int r, i;
+
+	for (r = 0; r < (int)ARRLEN(rows); r++)
+	{
+		const int *loads = &marks[!strcmp(rows[r].game, "a") ? 1 :
+			!strcmp(rows[r].game, "b") ? 5 : 6];
+
+		rw_dirs_setup();
+		rw_run("alias t_loop t_loop\n", false);
+
+		if (rows[r].loop)
+		{
+			rw_wait_begins(); /* the load waits when the key comes */
+		}
+
+		rw_begin_message();
+
+		for (i = 0; rows[r].names[i]; i++)
+		{
+			rw_name(rows[r].names[i]);
+		}
+
+		rw_parse();
+
+		if (rows[r].line)
+		{
+			Cbuf_AddServerText(TXT("game %s\n", rows[r].line));
+		}
+
+		rw_choose_slot();
+		marks[1] = marks[5] = marks[6] = 0;
+
+		if (rows[r].message)
+		{
+			/* the message runs what waits first, if it may (CL_ParseServerMessage) */
+			cmd_wait = Sys_Milliseconds() + 60000;
+			rw_begin_message();
+			rw_name(rows[r].message);
+
+			if (rows[r].loop)
+			{
+				rw_parse();
+			}
+			else
+			{
+				rw_parse_drops(rows[r].message);
+			}
+		}
+
+		if (rows[r].loop)
+		{
+			Cbuf_InsertText("t_loop\n");
+			rw_frame();
+			T_EQ_INT(rw_said(STOPPED), 1);
+			T_EQ_INT(marks[4], 0);
+		}
+
+		cmd_wait = 0;
+		Cbuf_Execute(); /* in the same frame */
+		T_EQ_INT(cmd_text.cursize, 0);
+		T_EQ_STR(Cvar_VariableString("game"), rows[r].game);
+		T_EQ_INT(marks[4], rows[r].runs);
+		T_EQ_INT(rw_said("no game loaded or saved from the menu"), !rows[r].runs);
+		T_EQ_INT(*loads, (r == 1 || r == 3) ? 0 : 1);
+		T_EQ_INT(marks[1] + marks[5] + marks[6], *loads);
+		rw_next_command_runs();
+	}
+}
+
 /* The text of the game that runs here is a server's in this too: a slow line
    of it takes none of the player's time, and its loop is dropped. */
 RW_CHILD(runaway_of_the_running_game_as_a_servers)
