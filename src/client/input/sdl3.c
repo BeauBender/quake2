@@ -1225,6 +1225,9 @@ IN_MenuPointer(const SDL_MouseButtonEvent *b)
 	SDL_Window *win = SDL_GetWindowFromID(b->windowID);
 	touch_rect_t at = {b->x, b->y, 1, 1};
 	int w, h, pw, ph;
+	/* a pinch acts as it goes down, so, as a tap, it does nothing on a page no frame has shown: each answer of
+	   M_PageNumber is another one until then. Asked before IN_TouchSync, whose rectangle is news to the menu */
+	const qboolean unseen = M_PageNumber() != M_PageNumber();
 
 	/* a connected mouse that is grabbed points at nothing: Enter, as ever */
 	if (b->which != SDL_TOUCH_MOUSEID && SDL_GetWindowRelativeMouseMode(win))
@@ -1256,6 +1259,11 @@ IN_MenuPointer(const SDL_MouseButtonEvent *b)
 	}
 
 	M_PointerPos(true, at.x, at.y);
+
+	if (unseen)
+	{
+		M_PointerUnseen();
+	}
 #else
 	(void)b;
 #endif

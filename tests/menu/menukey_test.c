@@ -1548,6 +1548,7 @@ kp_open(int preset)
 	{
 	}
 
+	s_options_menu.cursor = 0;	/* another row: a press gets there by its place alone */
 	kp_choose(i, kp_how);
 	CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.nitems == 4);
 	kp_choose(preset, kp_how);
@@ -2040,6 +2041,61 @@ test_keypreset_server_text(void)
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
+/* FIX467: "presets & defaults" opens its page on the first row, wherever the page was left */
+static void
+test_keypreset_first_row(void)
+{
+	int left, i;
+
+	Key_FreeBindings();
+
+	for (left = 1; left < 4; left++)
+	{
+		M_ForceMenuOff();
+		M_Menu_Options_f();
+
+		for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+		{
+		}
+
+		kp_choose(i, 0);
+
+		/* back from a preset's list, the page stays on that preset */
+		kp_choose(KEYPRESET_CLASSIC, 0);
+		M_Keydown(K_ESCAPE);
+		CHECK(s_keypresets_menu.cursor == KEYPRESET_CLASSIC);
+
+		/* left on a later row; then another page of the controls menu */
+		s_keypresets_menu.cursor = left;
+		M_Keydown(K_ESCAPE);
+
+		for (i = 0; s_options_menu.items[i] != &s_options_customize_options_action; i++)
+		{
+		}
+
+		kp_choose(i, 0);
+		M_Keydown(K_ESCAPE);
+
+		for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+		{
+		}
+
+		kp_choose(i, 0);
+		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == 0);
+
+		/* and after every menu closed at once: a map change, a disconnect */
+		s_keypresets_menu.cursor = left;
+		M_ForceMenuOff();
+		M_Menu_Options_f();
+		kp_choose(i, 0);
+		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == 0);
+	}
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
 /* FIX435: a map's or a mod's name goes into a command as it is, or not at all: then the menu stays, with a popup */
 static void
 test_names_in_commands(void)
@@ -2093,6 +2149,7 @@ static const glass_t glasses[] = {
 
 static const glass_t *glass;
 static touch_t touch;
+static qboolean no_touch_controls;	/* a platform that draws none */
 
 static touch_rect_t
 GlassSafe(void)
@@ -2129,12 +2186,136 @@ TouchSync(void)
 const touch_t *
 IN_TouchState(qboolean now)
 {
-	if (now && glass)
+	if (now && glass && !no_touch_controls)
 	{
 		TouchSync();
 	}
 
 	return &touch;
+}
+
+/* as sdl3.c: the controls that are drawn, in the menu's pixels; none until a test has a window */
+int
+IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
+{
+	int i, n;
+
+	if (!glass)
+	{
+		return 0;
+	}
+
+	TouchSync();
+	n = Touch_Drawables(&touch, list, max);
+
+	for (i = 0; i < n; i++)
+	{
+		list[i].r = Touch_ToViddef(list[i].r, GlassSafe(), glass->density, (int)(glass->w * glass->density),
+			(int)(glass->h * glass->density), viddef.width, viddef.height);
+	}
+
+	*pixels_per_point = 1.0f;
+	return n;
+}
+
+/* letters of the page on top that lie under a drawn control, its outline too (SCR_DrawTouch draws one 2 pixels
+   outside), or off the screen */
+static int
+kp_under_controls(void)
+{
+	touch_draw_t list[TOUCH_MAX_DRAW];
+	const float s = SCR_GetMenuScale();
+	float ppp;
+	int i, c, n, bad = 0;
+
+	kp_draw();
+	CHECK(strstr(drawn, "changes ") != NULL);	/* the list is there: an empty page has no letter anywhere */
+	n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
+	CHECK(n == 7);	/* a menu's: the d-pad, OK, Back and "Con" */
+
+	for (i = 0; drawn[i]; i++)
+	{
+		bad += (drawn[i] != ' ') && (drawn_y[i] + 8 * s > viddef.height);
+
+		for (c = 0; c < n; c++)
+		{
+			const touch_rect_t *r = &list[c].r;
+
+			bad += (drawn[i] != ' ') && (drawn_x[i] < r->x + r->w + 2) && (drawn_x[i] + 8 * s > r->x - 2) &&
+				(drawn_y[i] < r->y + r->h + 2) && (drawn_y[i] + 8 * s > r->y - 2);
+		}
+	}
+
+	return bad;
+}
+
+/* FIX467: no letter of a preset's confirm page lies under a control that the touch layer draws */
+static void
+test_keypreset_under_controls(void)
+{
+	/* beside the windows of the taps' tests */
+	static const glass_t more[] = {
+		{ "iPhone SE, portrait", 375, 667, 2, 0, 20, 0, 0 },
+		{ "iPhone SE, landscape", 667, 375, 2, 0, 0, 0, 0 },
+		{ "iPhone 13 mini, portrait", 375, 812, 3, 0, 50, 0, 34 },
+		{ "iPhone 13 mini, landscape", 812, 375, 3, 50, 0, 50, 21 },
+		{ "iPhone Duo outer, portrait", 466, 678, 3, 3, 3, 84, 34 },
+		{ "iPhone Duo outer, landscape", 678, 466, 3, 84, 0, 0, 34 },
+		{ "iPhone Duo inner, portrait", 669, 951, 3, 0, 47, 0, 20 },
+		{ "iPhone Duo inner, landscape", 951, 669, 3, 47, 0, 32, 20 }
+	};
+	const int height = viddef.height, width = viddef.width;
+	const float menu = menuscale.value;
+
+	for (int g = 0; g < NGLASSES + (int)ARRLEN(more); g++)
+	{
+		const glass_t *w = (g < NGLASSES) ? &glasses[g] : &more[g - NGLASSES];
+
+		for (int preset = KEYPRESET_WASD; preset <= KEYPRESET_PAD; preset++)
+		{
+			int under = 0;
+
+			Key_FreeBindings();
+			Key_SetBinding(K_BTN_SOUTH, "+joyaltselector");	/* a third line above the list */
+			OnGlass(w);
+			menuscale.value = -1;	/* the window's own scale */
+			kp_open(preset);
+
+			/* every screenful, with the cursor on each item, for its status bar */
+			for (int top = 0; top < s_keypreset_shown.num; top++)
+			{
+				s_keypreset_top = top;
+
+				for (int item = 0; item < s_keypreset_confirm_menu.nitems; item++)
+				{
+					s_keypreset_confirm_menu.cursor = item;
+					under += kp_under_controls();
+				}
+			}
+
+			CHECK(s_keypreset_shown.num && !under);
+
+			if (under)
+			{
+				printf("  %s, preset %d: %d letters under a control\n", w->name, preset, under);
+			}
+
+			M_ForceMenuOff();
+		}
+	}
+
+	/* no touch controls, as on a Mac: the first line stays where it was */
+	glass = NULL;
+	viddef.height = height;
+	viddef.width = width;
+	menuscale.value = menu;
+	Key_FreeBindings();
+	kp_open(KEYPRESET_WASD);
+	kp_draw();
+	CHECK(drawn_y[0] == 16 * SCALE);
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
 /* A finger goes down on the glass over a pixel of the menus, before the next frame: the picture begins where the
@@ -2220,6 +2401,101 @@ ItemAt(const menuframework_s *m, int i, float *x, float *y)
 
 	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * scale + 4 * scale;
 	*y = (m->y + c->y + 4) * scale;
+}
+
+/* ---- FIX467: visionOS, where a pinch is the left button at the place that was looked at ---- */
+
+/* what sdl3.c's IN_MenuPointer asks of SDL and of the touch layer; the function itself is cut out of sdl3.c by
+   tests/check-video-menu.sh, as its visionOS build compiles it */
+typedef struct SDL_Window SDL_Window;
+typedef struct { unsigned windowID, which; int down; float x, y; } SDL_MouseButtonEvent;
+#define SDL_TOUCH_MOUSEID ((unsigned)-1)
+
+static SDL_Window *SDL_GetWindowFromID(unsigned id) { return NULL; }
+static int SDL_GetWindowRelativeMouseMode(SDL_Window *win) { return 0; }
+static float SDL_GetWindowPixelDensity(SDL_Window *win) { return glass->density; }
+
+static int
+SDL_GetWindowSizeInPixels(SDL_Window *win, int *w, int *h)
+{
+	*w = (int)(glass->w * glass->density);
+	*h = (int)(glass->h * glass->density);
+	return 1;
+}
+
+void
+Com_DPrintf(const char *fmt, ...)
+{
+}
+
+static int
+IN_TouchSync(SDL_Window *win, int *w, int *h)
+{
+	TouchSync();
+	return 1;
+}
+
+#include "menukey_pointer.inc"
+
+/* a pinch on item i of the menu on top, with the events of one pump: the place, then the key, down and up */
+static void
+Pinch(int i)
+{
+	SDL_MouseButtonEvent b = { 0, SDL_TOUCH_MOUSEID, 1, 0, 0 };
+	float x, y;
+
+	ItemAt(M_GetActiveMenu(), i, &x, &y);
+	b.x = glass->left + x / glass->density;
+	b.y = glass->top + y / glass->density;
+	IN_MenuPointer(&b);
+	M_Keydown(K_MOUSE1);
+	b.down = 0;
+	IN_MenuPointer(&b);
+}
+
+static void
+test_pinch_unshown(void)
+{
+	/* made up: a window with no insets */
+	static const glass_t window = { "visionOS", 1280, 720, 2, 0, 0, 0, 0 };
+	const int height = viddef.height, width = viddef.width;
+	int i;
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	OnGlass(&window);
+	no_touch_controls = true;	/* as visionOS: only a pinch reads the window */
+	M_Menu_Options_f();
+	M_Draw();
+
+	for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+	{
+	}
+
+	Pinch(i);	/* the first of all: the window's rectangle is news, the page is not */
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+
+	Pinch(KEYPRESET_WASD);	/* no frame has shown the presets */
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	M_Draw();
+	Pinch(KEYPRESET_WASD);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
+
+	Pinch(2);	/* "apply", on a list no frame has shown: nothing is written */
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && !Key_PlayerBinding('w')[0]);
+	M_Draw();
+	Pinch(2);
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+
+	M_ForceMenuOff();
+	M_PointerPos(false, 0, 0);
+	no_touch_controls = false;
+	glass = NULL;
+	viddef.height = height;
+	viddef.width = width;
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
 static qboolean
@@ -4901,6 +5177,9 @@ main(void)
 	test_keypreset_room();
 	test_keypreset_restart();
 	test_keypreset_server_text();
+	test_keypreset_first_row();
+	test_keypreset_under_controls();
+	test_pinch_unshown();
 	test_names_in_commands();
 	test_turn_with_a_menu_open();
 	test_places_of_the_items();

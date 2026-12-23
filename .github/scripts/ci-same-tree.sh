@@ -37,6 +37,17 @@
 # parse error and a timeout included. Either way it prints one line that
 # says why.
 #
+# A change of texts only (PERF16, docs/runbook/PERF16.md) exits 1 too, since no
+# suite passed on its tree, but writes text=true to $GITHUB_OUTPUT: the jobs
+# then run the checks that read a text and nothing else. The first parent's
+# scripts/text-select.sh judges what <sha>, the checkout, changes against that
+# parent, and
+#   - a pull request must be one into main. On another branch, the base may
+#     bring code that no suite passed on, and nothing runs again when the pull
+#     request is set to main;
+#   - on a push, 2 must hold too. So a push run that passed always means that
+#     every change up to its commit had a full suite or was of texts only.
+#
 # A run that relied on another one tested nothing itself. The job <name> says
 # in the name of its step which run ran the suite, "The suite ran in run ID",
 # its own run or the other. Such a run leads only to the run it names, and 1
@@ -53,10 +64,12 @@
 # at, over all commits, so at most 4 commits and 31 calls, each bounded by
 # CI_SAME_TREE_TIMEOUT seconds (default 15). The usual push takes 9 calls, or
 # 11 when the landed head's run relied on another; a pull request takes 3
-# when no run tested its tree, 8 when one did, and at most 23.
+# when no run tested its tree, 8 when one did, at most 23, and none when it
+# is of texts only.
 #
 # Needs bash, gh (GH_TOKEN, GH_REPO), grep and timeout(1); a missing
-# one is a failed lookup, so the suite runs.
+# one is a failed lookup, so the suite runs. A change of texts also needs git,
+# mktemp and the checkout of <sha> with its parents, or it is none.
 # Tested by tests/check-full-suite.sh.
 # Usage: ci-same-tree.sh SHA --workflow FILE --job NAME --branch BRANCH [--pull NUMBER]
 set -u
@@ -68,6 +81,14 @@ tab=$(printf '\t')
 run_suite()
 {
 	printf '%s: run the suite: %s\n' "$me" "$*"
+	exit 1
+}
+
+# short WHY: a change of texts only. Never exit 0: no suite passed here
+short()
+{
+	printf 'text=true\n' >> "${GITHUB_OUTPUT:-/dev/stdout}" || run_suite "GITHUB_OUTPUT cannot be written"
+	printf '%s: run the text checks alone: the change is of texts only%s\n' "$me" "$1"
 	exit 1
 }
 
@@ -108,6 +129,22 @@ case $pull in none) ;; '' | *[!0-9]*) run_suite "--pull is not a number" ;; esac
 
 secs=${CI_SAME_TREE_TIMEOUT:-15}
 case $secs in '' | *[!0-9]* | 0) secs=15 ;; esac
+
+# texts: whether the checkout is <sha>, on or into main, and the first
+# parent's scripts/text-select.sh finds only texts in what it changes there
+texts()
+{
+	local d names=
+	[ "$branch" = main ] && [ "$(git rev-parse -q --verify HEAD)" = "$sha" ] || return 1
+	# only a merge commit has the base of a pull request as its first parent
+	[ "$pull" = none ] || git rev-parse -q --verify 'HEAD^2^{commit}' > /dev/null || return 1
+	d=$(mktemp -d "${TMPDIR:-/tmp}/ci-texts.XXXXXX") || return 1
+	git show HEAD^1:scripts/text-select.sh > "$d/select.sh" &&
+		git diff --no-renames --no-relative --name-only -z HEAD^1 HEAD > "$d/changed" &&
+		names=$(bash "$d/select.sh" HEAD^1 "$d/changed") || names=
+	rm -rf "${d:?}"
+	[ -n "$names" ]
+}
 
 # api ENDPOINT JQ WHAT: one bounded REST page filtered by gh's own jq; on
 # any failure the suite runs. Called in $( ), so the caller exits too.
@@ -216,6 +253,10 @@ tested()
 	return 1
 }
 
+text=no
+! texts || text=yes
+[ "$text" = no ] || [ "$pull" = none ] || short ""
+
 runs=$(api "repos/{owner}/{repo}/actions/workflows/$wf/runs?event=pull_request&status=success&per_page=100" \
 	'.workflow_runs[]? | select(.event == "pull_request" and .status == "completed" and .conclusion == "success")
 	| [.id, .head_commit.tree_id // "-", (if (.head_repository.full_name // "") != "" and .head_repository.full_name == .repository.full_name then .repository.full_name else "-" end), .head_branch // "-", .head_sha // "-", .created_at // "-"] | map(tostring | gsub("[\t\n\r]"; "?")) | join("\t")' \
@@ -226,7 +267,8 @@ now=$(commit_of "$at") || exit 1
 while :; do
 	before=${now#* }
 	was=$(commit_of "$before") || exit 1
-	tested "${now% *}" "${was% *}" || run_suite "$at: $why"
+	# the pushed change alone may be of texts, not one behind it
+	tested "${now% *}" "${was% *}" || { [ "$text:$at" = "yes:$sha" ] && text=used; } || run_suite "$at: $why"
 	if [ "$pull" != none ]; then
 		printf 'relies_on=%s\n' "${ran# }" >> "${GITHUB_OUTPUT:-/dev/stdout}" || run_suite "GITHUB_OUTPUT cannot be written"
 		printf '%s: run%s of %s passed job %s on the tree and the base of %s\n' "$me" "$ran" "$wf" "$job" "$at"
@@ -244,4 +286,5 @@ while :; do
 	esac
 	at=$before now=$was
 done
+[ "$text" != used ] || short ", and every other one since $before, whose push run passed, was tested${ran:+ by pull request runs$ran}"
 printf '%s: pull request runs%s of %s passed job %s on every change since %s, whose push run passed\n' "$me" "$ran" "$wf" "$job" "$before"
