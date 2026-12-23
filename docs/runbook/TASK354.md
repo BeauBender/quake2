@@ -14,9 +14,9 @@ and the Mac quiet; this runbook gets their numbers then.
 - The rules, pure, in `vidrules.c` (`VidRules_GfxValue`, `VidRules_GfxMatch`,
   `VidRules_GfxPreset`, `VidRules_GfxSaveText`, `VidRules_GfxSavedValue`):
   without ray tracing (`r_rt_available 0`) Balanced and Quality write
-  `r_presentation 0` and the item's status says "stock lighting: no ray
-  tracing here" (decision 0014: nothing greyed for speed). Off Metal the
-  item is greyed with its reason.
+  `r_presentation 0` and the item's status says "no ray tracing: stock
+  light" (decision 0014: nothing greyed for speed). Off Metal the item is
+  greyed with its reason.
 - The menu (`src/client/menu/videomenu.c`): "graphics preset" is the first
   item of the video page, "preset actions..." the second. "apply" writes
   the chosen preset last (`GfxApply`; until TASK368: now `GfxLeave`, as the
