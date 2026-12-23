@@ -97,13 +97,13 @@ tests/check-pre-commit-hook.sh|2|git -C "$tmp/...|scratch repositories
 tests/check-pre-push-hook.sh|1|doc/x.md|a scratch repository
 tests/check-pre-push-hook.sh|2|w ls-tree ...|a scratch repository
 tests/check-readers-of.sh|5|docs/runbook...|a scratch repository
-tests/check-ref-metal.sh|5|cp -R "$rm_dir" ...|src/client/refresh/metal
+tests/check-ref-metal.sh|6|cp -R "$rm_dir" ...|src/client/refresh/metal
 tests/check-ref-metal.sh|2|find "$d" -type ...|src/client/refresh/metal
 tests/check-ref-metal.sh|2|find failed ...|a message
 tests/check-ref-metal.sh|1|grep -rlF 'SDL_GetWindowSafeArea(' "$1"|src/, and scratch
 tests/check-ref-metal.sh|1|grep -rqw 'rm_rtt_wblur' "$rm_dir"|src/client/refresh/metal
 tests/check-ref-metal.sh|1|os.listdir(readers)|src/client/refresh/metal/common
-tests/check-ref-metal.sh|2|os.walk(top)|src/client/menu, and src/client/refresh/metal
+tests/check-ref-metal.sh|3|os.walk(top)|src/client/menu, and src/client/refresh/metal
 tests/check-require-guards.sh|1|for _e in "$root"/* "$root"/.[!.]*|links to the whole tree, for one other check in it: each is judged by its own lines
 tests/check-require-guards.sh|1|git archive "$real_git"|a stand-in of git that has no archive
 tests/check-static-modules.sh|1|docs/decisions/0008|a message
