@@ -361,9 +361,15 @@ SV_SpawnServer(char *server, char *spawnpoint, server_state_t serverstate,
 
 	/* what an older game left in save/current goes only now: the level
 	   has loaded, in the directory that the game runs in. A start that
-	   failed before this has changed no file (FIX482). */
+	   failed before this has changed no file (FIX482). A demo that is
+	   not there would end it only as the client joins. */
 	if (anew)
 	{
+		if ((serverstate == ss_demo) && !FS_FileExists(va("demos/%s", sv.name)))
+		{
+			Com_Error(ERR_DROP, "Couldn't open demos/%s\n", sv.name);
+		}
+
 		if (FS_CreatePathTry(va("%s/save/current/", FS_Gamedir())))
 		{
 			SV_WipeSavegame("current");

@@ -2952,6 +2952,25 @@ t482_old_levels(int line, const char *slot, qboolean there)
 	}
 }
 
+/* the game's own files are there, and of the old one's what r says */
+static void
+t482_new_game(const t482_start_t *r)
+{
+	t482_old_levels(__LINE__, "current", r->kept);
+
+	if (strncmp(r->cmd, "demomap", 7))
+	{
+		T_EQ_INT(sd_kind("save/current/server.ssv"), 'f');
+		T_EQ_INT(sd_kind("save/save0/server.ssv"), 'f');
+		T_EQ_INT(sd_kind("save/current/game.ssv") == 'f', r->kept);
+	}
+
+	if (!r->kept)
+	{
+		t482_old_levels(__LINE__, "save0", false);
+	}
+}
+
 static void
 t482_start_child(void *arg)
 {
@@ -3011,22 +3030,10 @@ t482_start_child(void *arg)
 	if (!strcmp(runs, "t482file"))
 	{
 		T_EQ_INT(sd_kind("save"), 'f');
-		printf("t273 end\n");
-		return;
 	}
-
-	t482_old_levels(__LINE__, "current", r->kept);
-
-	if (strncmp(r->cmd, "demomap", 7))
+	else
 	{
-		T_EQ_INT(sd_kind("save/current/server.ssv"), 'f');
-		T_EQ_INT(sd_kind("save/save0/server.ssv"), 'f');
-		T_EQ_INT(sd_kind("save/current/game.ssv") == 'f', r->kept);
-	}
-
-	if (!r->kept)
-	{
-		t482_old_levels(__LINE__, "save0", false);
+		t482_new_game(r);
 	}
 
 	if (r->server || r->waits)
@@ -3165,9 +3172,12 @@ TEST(sv_a_map_that_starts_no_game_changes_no_file)
 		/* the game refuses the level, or the engine the name */
 		{ "t482theirs", NULL, "map t482bad", T455_LINE, "t482: no such entity" },
 		{ "t482theirs", NULL, "map ../t482.pcx", T455_LINE, "it has a .. component" },
+		{ "t482theirs", NULL, "map t482wrong.dm2", T455_LINE, "Couldn't open demos/" },
+		{ "t482theirs", NULL, "gamemap t482wrong.dm2", T455_LINE, "Couldn't open demos/" },
 		/* the directory stays */
 		{ NULL, NULL, "gamemap *t482wrong", T455_LINE, cant },
 		{ NULL, NULL, "gamemap t482wrong", T455_LINE, cant },
+		{ NULL, NULL, "map t482wrong.dm2", T455_LINE, "Couldn't open demos/" },
 	};
 	static byte map[4096];
 	const int len = t272_build_map(map, T272_ENTS, 0);
