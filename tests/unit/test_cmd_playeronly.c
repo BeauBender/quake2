@@ -2330,6 +2330,15 @@ PO_CHILD(cmd_secret_config_files_do_the_rest)
 	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
 }
 
+/* The connection ends, by no line or by one that calls it. */
+static void
+T_ScEnd_f(void)
+{
+	Com_SetServerState(0);
+	cls.state = ca_connected;
+	CL_Disconnect();
+}
+
 /* The player's directory comes back at the end of a connection, and a line of
    their config file there names another one by a server's value: that one is no
    choice of the player's, and at the next end the files are held again. */
@@ -2367,6 +2376,21 @@ PO_CHILD(cmd_secret_directory_of_a_servers_value_while_the_players_comes_back)
 	cls.state = ca_connected;
 	CL_Disconnect();
 	T_EQ_INT(Cvar_ServerWrote("game"), TEXT_PLAYER);
+
+	/* the player's own spelling of it, in which the filesystem finds the same
+	   directory: where a server's line ends the connection the name stays the
+	   player's, and at the next end their files run with their full rights */
+	Cmd_AddCommand("t_end", T_ScEnd_f);
+	run_player("game BaseQ2\n");
+	run_server("t_end\n");
+	T_EQ_STR(Cvar_VariableString("game"), "");
+	T_EQ_INT(Cvar_ServerWrote("game"), TEXT_PLAYER);
+	sc_config("rcon t_a\n");
+	sc_sent(&text);
+	cls.state = ca_connected;
+	CL_Disconnect();
+	T_EQ_INT(sc_sent(&text), 1);
+	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
 }
 
 /* The player's game directory waits for the next game, and then a message or
@@ -2394,14 +2418,6 @@ static const struct
 };
 
 #define SC_WAITS_N ((int)(sizeof(sc_waits) / sizeof(sc_waits[0])))
-
-static void
-T_ScEnd_f(void)
-{
-	Com_SetServerState(0);
-	cls.state = ca_connected;
-	CL_Disconnect();
-}
 
 /* arg: the row, and what comes: the end of the connection, by no line or by
    a server's, or the next game */
@@ -2687,19 +2703,56 @@ TEST(cmd_send_no_line_of_the_players_for_a_server)
 	}
 }
 
+/* A latched value that a savegame puts back, at once or when the game registers
+   the cvar: the file does not say whose it was, and it may be the player's. */
+static void
+sk_saved_child(void *arg)
+{
+	const qboolean later = (arg != NULL);
+	const char *text;
+
+	sk_setup();
+
+	if (!later)
+	{
+		Cvar_Get("t_lval", "", CVAR_LATCH);
+	}
+
+	Cvar_SavedAdd("t_lval", "t_mine 1;set t_ran 1");
+	later ? (void)Cvar_Get("t_lval", "", CVAR_LATCH) : Cvar_SavedApply();
+	T_EQ_INT(Cvar_ServerWrote("t_lval"), TEXT_BOTH);
+	run_server("vstr t_lval\n");
+	T_EQ_STR(Cvar_VariableString("t_ran"), "1");
+	text = sk_sent();
+	T_CHECK(!strstr(text, "t_mine"));
+	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 1);
+
+	/* the server's own words over it are its own again */
+	run_server("set t_lval \"t_mine 2\"\nvstr t_lval\n");
+	T_CHECK(strstr(sk_sent(), "t_mine") != NULL);
+}
+
+TEST(cmd_send_no_value_of_a_savegame_for_a_server)
+{
+	int later = 1;
+
+	po_child(sk_saved_child, NULL);
+	po_child(sk_saved_child, &later);
+}
+
 /* The config files that run again: the eight ways of FIX454 because of a
    server, and the five because of the player. */
 static void
 sk_config_child(void *arg)
 {
 	static const char file[] = "cmd t_mine 1\nwait;say t_mine 2;t_mine 3;cmd t_mine $game 4\n"
-		"cmd t_mine $t_gvar\nt_fal\nset t_ran 1\n";
+		"cmd t_mine $t_gvar\nt_fal\nt_gal\nset t_ran 1\n";
 	const int way = *(const int *)arg;
 	const char *text;
 
 	sk_setup();
 	Cmd_AddCommand("t_latched", T_ScLatched_f);
-	Cbuf_AddGameText("set t_gvar 5\n");
+	Cbuf_AddGameText("set t_gvar 5\nalias t_gal \"t_mine 6\"\n");
 	Cbuf_Execute();
 	run_server("exec t_def.cfg\n"); /* its alias t_fal is no server's own words */
 	sc_run_configs(way, file);

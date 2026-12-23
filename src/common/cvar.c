@@ -443,7 +443,9 @@ Cvar_FreeSaved(cvar_saved_t **s)
 
 /* var is latched: it takes the value the savegame has for it, if any. The
    file does not say whose the value was, and it may have been a server's,
-   so one that changes the cvar counts as a server's (FIX454). */
+   so one that changes the cvar counts as a server's (FIX454). It may be the
+   player's words as well, which no server's line sends: words of both
+   (FIX456). */
 static void
 Cvar_SavedTake(cvar_t *var)
 {
@@ -457,7 +459,7 @@ Cvar_SavedTake(cvar_t *var)
 		const qboolean game = !strcmp(var->name, "game");
 
 		cvar_writer = WRITER_SERVER;
-		cvar_writer_owner = TEXT_SERVER;
+		cvar_writer_owner = TEXT_BOTH;
 		Cvar_SetVar(var, game ? var->string : (*s)->value, true);
 		cvar_writer = WRITER_LINE; /* a refused write noted no writer */
 		Cvar_FreeSaved(s);
@@ -1471,7 +1473,7 @@ Cvar_RestoreGame(void)
 	{
 		(*mark)->waits = true;
 	}
-	else if (!strcmp(game->string, strcmp(userGivenGame, BASEDIRNAME) ? userGivenGame : ""))
+	else if (!strcmp(game->string, Q_stricmp(userGivenGame, BASEDIRNAME) ? userGivenGame : ""))
 	{
 		Cvar_ClearServerMark("game");
 	}
