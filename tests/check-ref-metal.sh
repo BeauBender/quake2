@@ -3681,12 +3681,15 @@ SPLIT = re.compile(r'\b(?:(?:Q_)?(?:str|mem)\w*|sscanf)\s*\(')
 BARS = {'rtpreset.c': 1}   # RTP_ValueOk refuses the '|' in a value; also the proof that the files are read
 
 
-def seam(top, menudir, stats):
+def under(top, ends):
+	"""the files under top with one of these endings, by their path from it"""
+	return sorted(os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top) for f in fs if f.endswith(ends))
+
+
+def seam(metal, menudir, stats):
 	seen, nshow = {}, 0
-	for p, f in ((os.path.relpath(os.path.join(d, f), top), f) for d, _, fs in sorted(os.walk(top)) for f in sorted(fs)):
-		if not f.endswith(('.c', '.h', '.m')):
-			continue
-		for name, pars, body in scan(tokens(strip(read(os.path.join(top, p)), True)[0]))[0]:
+	for p in under(metal, ('.c', '.h', '.m')):
+		for name, pars, body in scan(tokens(strip(read(os.path.join(metal, p)), True)[0]))[0]:
 			shared = p == 'common/rm_show_reader.h' and name == 'rm_show_read'
 			if not shared and (p.startswith('common/') or not re.match(r'rm_\w+_show$', name) or 'float' not in pars[1]):
 				continue
@@ -3701,7 +3704,7 @@ def seam(top, menudir, stats):
 					'maximum' % (p, name, seen[text]))
 			seen.setdefault(text, '%s:%s' % (p, name))
 	hits, nmenu, nvia = {}, 0, 0
-	for p in sorted(os.path.relpath(os.path.join(d, f), menudir) for d, _, fs in os.walk(menudir) for f in fs if f.endswith(('.c', '.h'))):
+	for p in under(menudir, ('.c', '.h')):
 		t = strip(read(os.path.join(menudir, p)), False)[0]
 		nmenu += 1
 		nvia += len(re.findall(r'\brm_ab_\w+\s*\(', t))
@@ -4116,7 +4119,7 @@ else
 				sm_pat="seam: rm_rtao.c:rm_newer_show and rm_rtao.c:rm_new_show have one body: *" ;;
 			one) sm_show rm_new_show '	if (!isfinite(x) || !(x > 0)) { return 0; }
 	return (x >= RM_NEW_SHOW_MAX) ? RM_NEW_SHOW_MAX : (int)x;'
-				sm_pat="seam: common/rm_show_reader.h:rm_show_read and rm_rtao.c:rm_new_show have one body: *" ;;
+				sm_pat="seam: rm_rtao.c:rm_new_show and common/rm_show_reader.h:rm_show_read have one body: *" ;;
 			max) sm_show rm_new_show '	return rm_show_read(x, RM_RTAO_SHOW_MAX);'
 				sm_pat="seam: rm_rtao.c:rm_new_show and rm_rtao.c:rm_rtao_show have one body: *" ;;
 			strchr) sm_ab "buf[0] = *strchr(ab_spec, '|');" ;;
