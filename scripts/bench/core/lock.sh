@@ -355,11 +355,13 @@ bench_lock_hold() {
 BENCH_QUIET_MINE=
 
 # bench_quiet_live <file>: the marker <file> is there, unexpired, and its
-# writer is alive.
+# writer is alive. One that is not a regular file is no marker, and is not
+# opened (bench_quiet_release).
 bench_quiet_live() {
+	if [ ! -f "$1" ] || [ -h "$1" ]; then return 1; fi
 	_ql_h=$(cat "$1" 2> /dev/null) || return 1
 	_ql_e=$(bench_kv "$_ql_h" expires)
-	bench_is_uint "${_ql_e:-x}" || return 1
+	bench_is_uint_max "${_ql_e:-x}" 10 || return 1
 	[ "$_ql_e" -gt "$(date +%s)" ] || return 1
 	bench_pid_alive "$(bench_kv "$_ql_h" pid)"
 }
