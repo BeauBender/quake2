@@ -327,7 +327,8 @@ ApplyFilter(void* unused)
  * The modes of MetalFX the GPU has, r_metalfx_modes. A cvar a user or a
  * server can write, read again each time the menu opens, and only
  * advisory: it greys items, the renderer decides what it runs. A value
- * that is not a mask counts as none.
+ * that is not a mask counts as none (0, which no renderer publishes:
+ * the presentation and the presets read it as not known).
  */
 static int
 MetalModeMask(void)
@@ -1653,6 +1654,22 @@ TuneChanged(void *self)
 			return;
 		}
 	}
+	else if (c->restart)
+	{
+		/* a presentation that does not apply is stepped over, never chosen: Ray traced is past Retro (TASK193) */
+		const int was = TuneIndex(c, Cvar_VariableValue(c->cvar)), dir = (l->curvalue < was) ? -1 : 1;
+
+		while (l->curvalue >= 0 && l->curvalue < VIDPRES_COUNT && !VidRules_PresentationMode(l->curvalue,
+				s_built_renderer, Cvar_VariableValue("r_rt_available") != 0, MetalModeMask()).enabled)
+		{
+			l->curvalue += dir;
+		}
+		if (l->curvalue < 0 || l->curvalue >= VIDPRES_COUNT)
+		{
+			l->curvalue = was;
+			return;
+		}
+	}
 	v = c->min + c->step * (float)l->curvalue;
 	if (c->part == 1 || c->part == 2)
 	{
@@ -1669,12 +1686,6 @@ TuneChanged(void *self)
 		}
 		/* TASK190 slice 3: Ray traced's scaler row reads off while a view it draws is chosen, and shows it */
 		TuneMenu_Values();
-	}
-	else if (c->restart && !VidRules_PresentationMode(l->curvalue, s_built_renderer,
-				Cvar_VariableValue("r_rt_available") != 0).enabled)
-	{
-		/* a mode that does not apply is shown, never chosen */
-		l->curvalue = VidRules_PresentationIndex(Cvar_VariableValue(c->cvar));
 	}
 	else
 	{
@@ -1926,7 +1937,7 @@ OptMenu_Rules(void)
 	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
 	const vidrule_t hdr = HdrRule(VIDHDR_ITEM_ON, s_built_renderer, s_opt_hdr_why, sizeof(s_opt_hdr_why));
 	const vidrule_t pres = VidRules_PresentationMode(
-		VidRules_PresentationIndex(Cvar_VariableValue("r_presentation")), s_built_renderer, avail);
+		VidRules_PresentationIndex(Cvar_VariableValue("r_presentation")), s_built_renderer, avail, MetalModeMask());
 	const char *nameerr = VidRules_PresetNameError(s_opt_name.buffer);
 	float ms;
 	vidopt_in_t in;
@@ -2562,12 +2573,13 @@ static void
 PresentationRule(void)
 {
 	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
-	const vidrule_t item = VidRules_PresentationMode(-1, s_built_renderer, avail);
+	const vidrule_t item = VidRules_PresentationMode(-1, s_built_renderer, avail, MetalModeMask());
 
 	RTSetRule(&s_pres_list.generic, item);
 	if (item.enabled)
 	{
-		const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail);
+		const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail,
+				MetalModeMask());
 
 		s_pres_list.generic.statusbar = (mode.enabled &&
 			Differs(Cvar_VariableValue(VidRules_Presentation()->cvar), LeaveRow("r_presentation")->running.value)) ?
@@ -2581,7 +2593,7 @@ PresentationChanged(void *unused)
 {
 	const char *cvar = VidRules_Presentation()->cvar;
 	const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer,
-			Cvar_VariableValue("r_rt_available") != 0);
+			Cvar_VariableValue("r_rt_available") != 0, MetalModeMask());
 
 	if (mode.enabled)
 	{
@@ -2610,7 +2622,7 @@ PresentationInit(int y)
 
 	for (int m = 0; m < VIDPRES_COUNT; m++)
 	{
-		const vidrule_t r = VidRules_PresentationMode(m, s_built_renderer, avail);
+		const vidrule_t r = VidRules_PresentationMode(m, s_built_renderer, avail, MetalModeMask());
 
 		/* every mode shown; one that does not apply carries its reason */
 		if (r.enabled || VidRules_Renderer(s_built_renderer) != VIDREF_METAL)
@@ -2736,20 +2748,21 @@ GfxInForce(void)
 	{
 		vals[i] = Cvar_VariableString(VidRules_GfxRow(i)->cvar);
 	}
-	return (n <= 32) ? VidRules_GfxMatch(vals, GfxAvailable()) : VIDGFX_CUSTOM;
+	return (n <= 32) ? VidRules_GfxMatch(vals, GfxAvailable(), MetalModeMask()) : VIDGFX_CUSTOM;
 }
 
 static void
 GfxRule(void)
 {
-	const vidrule_t item = VidRules_GfxPreset(-1, s_built_renderer, GfxAvailable());
+	const vidrule_t item = VidRules_GfxPreset(-1, s_built_renderer, GfxAvailable(), MetalModeMask());
 
 	RTSetRule(&s_gfx_list.generic, item);
 	RTSetRule(&s_gfx_action.generic, item);
 	if (item.enabled)
 	{
 		static char waits[48];
-		const char *note = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable()).text;
+		const char *note = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable(),
+				MetalModeMask()).text;
 
 		snprintf(waits, sizeof(waits), "%s; on leaving", note);
 		s_gfx_list.generic.statusbar = (GfxChosen() >= 0) ? waits : note;
@@ -2891,7 +2904,7 @@ GfxLeave(void)
 	s_gfx_found = p;
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(p, i, GfxAvailable());
+		const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(p, i, GfxAvailable(), MetalModeMask());
 
 		if (first)
 		{
@@ -2979,7 +2992,7 @@ GfxReclaim(void)
 	}
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		restart |= GfxWrite(i, VidRules_GfxValue(s_gfx_found, i, GfxAvailable()), true);
+		restart |= GfxWrite(i, VidRules_GfxValue(s_gfx_found, i, GfxAvailable(), MetalModeMask()), true);
 	}
 	return restart;
 }
