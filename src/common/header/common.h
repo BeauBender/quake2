@@ -389,8 +389,12 @@ void Cbuf_InsertText(char *text);
 /* commands. If they do not all fit, the text is refused with a message and */
 /* the commands stay. */
 
+qboolean Cbuf_Fits(size_t len);
+
+/* whether that many bytes can be added at the end */
+
 void Cbuf_AddServerText(const char *text);
-void Cbuf_AddServerLine(const char *text);
+void Cbuf_AddBindingLine(const char *text, qboolean server, const char *key);
 void Cbuf_DropServerText(void);
 
 /* svc_stufftext text from a server is added at the end like */
@@ -412,6 +416,15 @@ qboolean Cbuf_ExecutingServerText(void);
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
+
+void Cbuf_AddConfigStart(const char *text);
+
+/* Cbuf_AddPlayerText for the lines of a load up to the exec of config.cfg: */
+/* when one runs, config.cfg is not loaded any more (Qcommon_ConfigNotLoaded). */
+
+void Cbuf_ForgetConfig(void);
+
+/* what waits of a config.cfg is no longer that of the game directory */
 
 void Cbuf_ResetSource(void);
 
@@ -561,6 +574,9 @@ extern cvar_t *cvar_vars;
 
 cvar_t *Cvar_Get(const char *var_name, const char *value, int flags);
 
+/* the variable, NULL if there is none: registers nothing */
+cvar_t *Cvar_FindVar(const char *var_name);
+
 /* creates the variable if it doesn't exist, or returns the existing one */
 /* if it exists, the value will not be changed, but flags will be ORed in */
 /* that allows variables to be unarchived without needing bitflags */
@@ -584,6 +600,10 @@ void Cvar_SetByPlayer(const char *var_name, const char *value);
 /* Cvar_Set for a value the player chose in a menu: it is the player's */
 /* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
+void Cvar_PutBack(const char *var_name, const char *value, qboolean servers);
+
+/* the value the cvar had before, and its writer: a server's line, or not */
+
 float Cvar_VariableValue(const char *var_name);
 
 /* returns 0 if not defined or non numeric */
@@ -597,6 +617,13 @@ qboolean Cvar_ServerWrote(const char *var_name);
 /* true if a server line wrote the value the cvar holds and the */
 /* player's text has not written it since (FIX158): vstr queues it */
 /* as server text, and a line that expands it with $ is the server's. */
+
+const char *Cvar_ServerReplaced(const char *var_name);
+
+/* the value such a server line replaced, the first of them; "" if none */
+/* is known (FIX444): a menu asks it whether the player had the number. */
+/* The string is valid until the next write of that cvar: a caller that */
+/* needs it longer copies it. */
 
 void Cvar_Borrow(const char *var_name, const char *value);
 void Cvar_GiveBack(const char *var_name);
@@ -983,6 +1010,11 @@ extern int time_after_ref;
 
 void Qcommon_Init(int argc, char **argv);
 void Qcommon_ExecConfigs(qboolean addEarlyCmds);
+void Qcommon_ConfigNotLoaded(void);
+qboolean Qcommon_ConfigAsked(const char *text);
+void Qcommon_ConfigLoaded(void);
+void Qcommon_ConfigWritten(void);
+qboolean Qcommon_ConfigMayBeWritten(void);
 const char* Qcommon_GetInitialGame(void);
 void Qcommon_Shutdown(void);
 

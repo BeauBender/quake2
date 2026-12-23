@@ -193,6 +193,12 @@ M_SetArmed(int *flag, int on)
 	}
 }
 
+void
+M_ShowMessage(const char *text)
+{
+	Menu_StartPopup(&m_popup, text, 0);	/* until a key closes it */
+}
+
 static void
 M_PopMenu(qboolean silent)
 {
@@ -754,6 +760,8 @@ M_Main_Draw(menuframework_s *m)
 		M_DrawCursor(item->x - m_cursor_width, item->y,
 			(cls.realtime / 100) % NUM_CURSOR_FRAMES);
 	}
+
+	Menu_DrawPopup(320, 240, &m_popup);
 }
 
 void

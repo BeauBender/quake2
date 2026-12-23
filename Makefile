@@ -2189,8 +2189,10 @@ $(TESTDIR)/tests/unit/test_sw_draw.o : src/client/refresh/soft/sw_draw.c
 $(TESTDIR)/tests/unit/test_sw_model.o : src/client/refresh/soft/sw_model.c
 $(TESTDIR)/tests/unit/test_gl1_model.o : src/client/refresh/gl1/gl1_model.c
 $(TESTDIR)/tests/unit/test_gl3_model.o : src/client/refresh/gl3/gl3_model.c
+$(TESTDIR)/tests/unit/test_gl1_image.o : src/client/refresh/gl1/gl1_image.c
+$(TESTDIR)/tests/unit/test_gl3_image.o : src/client/refresh/gl3/gl3_image.c
 # glad.h, which gl3's local.h includes, wants KHR/khrplatform.h from glad's own include directory
-$(TESTDIR)/tests/unit/test_gl3_model.o : TEST_CFLAGS += -Isrc/client/refresh/gl3/glad/include
+$(TESTDIR)/tests/unit/test_gl3_model.o $(TESTDIR)/tests/unit/test_gl3_image.o : TEST_CFLAGS += -Isrc/client/refresh/gl3/glad/include
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)
@@ -2206,6 +2208,13 @@ $(TESTDIR)/tests/unit/test_cl_time.o: src/client/cl_effects.c src/client/cl_ligh
 # define are the ones of the other stubs, not a second definition
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
+
+# test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
+$(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
+$(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)
+$(TESTDIR)/vid_checkchanges.inc: src/client/vid/vid.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^VID_CheckChanges(void)/,/^}/p' $< > $@
 
 # test_cbuf_lines.c includes cl_keyboard.c whole; its variables are the
 # ones of the client stubs, as above

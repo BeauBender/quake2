@@ -127,7 +127,6 @@ r_fullbright
 r_lightlevel
 r_lightmap
 r_lockpvs
-r_mode
 r_modulate
 r_norefresh
 r_novis
@@ -165,7 +164,6 @@ sndchannels
 spectator
 spectator_password
 sv_airaccelerate
-sv_downloadserver
 sv_enforcetime
 sv_entfile
 sv_gravity

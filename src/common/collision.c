@@ -1634,7 +1634,7 @@ CMod_LoadLeafBrushes(const char *name, lump_t *l)
 {
 	int i;
 	unsigned short *out;
-	unsigned short *in;
+	dleafbrush_t *in;
 	int count;
 
 	in = (void *)(cmod_base + l->fileofs);
@@ -1662,7 +1662,7 @@ CMod_LoadLeafBrushes(const char *name, lump_t *l)
 
 	for (i = 0; i < count; i++, in++, out++)
 	{
-		*out = LittleShort(*in);
+		*out = LittleShort(in->brush);
 	}
 }
 

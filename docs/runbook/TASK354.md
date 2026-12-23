@@ -19,10 +19,13 @@ and the Mac quiet; this runbook gets their numbers then.
   item is greyed with its reason.
 - The menu (`src/client/menu/videomenu.c`): "graphics preset" is the first
   item of the video page, "preset actions..." the second. "apply" writes
-  the chosen preset last (`GfxApply`), so its row stands, and the page's
-  one `vid_restart` is queued for it only when a restart value changed.
+  the chosen preset (`GfxApply`) after every item of its row, which since
+  slice D of [TASK335](TASK335.md) write as they move, so its row stands.
+  Only the renderer, the video mode and fullscreen, which are in no row,
+  come behind it. The page's one `vid_restart` is queued for it only when
+  the renderer does not run a restart value ([FIX444](FIX444.md)).
   The player's own values go to `vid_preset_saved` once, before the first
-  preset is written (`GfxSaveOnce`); a player who never moves the item
+  preset is written (`GfxSave`); a player who never moves the item
   gets no write. `M_Init` registers `vid_preset_saved` archived, so the
   save is written again at every quit. A server's line may not set it
   (`cvar_playeronly`), and a table value a server wrote is left out of

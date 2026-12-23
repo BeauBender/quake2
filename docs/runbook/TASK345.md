@@ -160,8 +160,9 @@ replaces, and `cl_main.c` already includes both features' headers, so no include
 calls: a demo's end and a timed frame are the optimizer's own events, not a job's.
 
 A `vid_restart` ends the upscale run, as before. The optimizer is told and does nothing: it goes on until its next tick
-sees `metal_presented` go back, which happens only when the old renderer had presented a frame (as before). It starts no
-renderer itself; a trial changes the B side only.
+sees `metal_presented` go back, which happens only when the old renderer had presented a frame (as before), and since
+[TASK335](TASK335.md)'s slice D only once the run has counted its first frame. It starts no renderer itself; a trial
+changes the B side only.
 
 ### A game that ends inside an optimizer run
 

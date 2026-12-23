@@ -261,6 +261,7 @@ static const struct
 	const char *line; /* what goes into the buffer, without its line end */
 	char source;      /* whose text it is: 'P' or 'S' */
 	int time;         /* bytes that the time behind the line can take */
+	const char *said; /* what the message names in place of the text */
 } callers[] = {
 	{ "console", by_console, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
 	{ "console, slash", by_console, "/t_cl " QUOTED, "t_cl " QUOTED, 'P' },
@@ -269,10 +270,10 @@ static const struct
 	{ "chat of one letter", by_chat, "x", "say \"x\"", 'P' },
 	{ "team chat", by_team_chat, "c; t_cl_po; d", "say_team " QUOTED, 'P' },
 	{ "team chat that is a command", by_team_chat, "t_cl_po", "say_team \"t_cl_po\"", 'P' },
-	{ "key", by_key, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
-	{ "key of a server", by_server_key, NULL, "t_cl " QUOTED, 'S' },
-	{ "button", by_key, "+t_cl", "+t_cl 103", 'P', 11 },
-	{ "button released", by_key_release, "+t_cl", "-t_cl 103", 'P', 11 },
+	{ "key", by_key, "t_cl " QUOTED, "t_cl " QUOTED, 'P', 0, "the binding of g" },
+	{ "key of a server", by_server_key, NULL, "t_cl " QUOTED, 'S', 0, "the binding of h" },
+	{ "button", by_key, "+t_cl", "+t_cl 103", 'P', 11, "the binding of g" },
+	{ "button released", by_key_release, "+t_cl", "-t_cl 103", 'P', 11, "the binding of g" },
 	{ "cmd packet", by_cmd_packet, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
 	{ "nextserver", by_nextserver, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
 	{ "command line", by_command_line, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
@@ -290,7 +291,7 @@ callers_child(void *arg)
 	const int rooms = need + callers[c].time + 8;
 	static byte inbuf[MAX_MSGLEN];
 	char want[1024];
-	int room, badrun = 0, badsaid = 0;
+	int room, badrun = 0, badsaid = 0, badname = 0;
 
 	t_console_rearm();
 	NET_Config(false);
@@ -309,6 +310,15 @@ callers_child(void *arg)
 		t_console_reset();
 		callers[c].queue(callers[c].text);
 		refusals = ln_refusals();
+
+		/* a binding can hold a password: only its key is named (FIX491) */
+		if (refusals && callers[c].said &&
+			strcmp(strstr(t_console(), MSG_FULL), va(MSG_FULL "%s\n", callers[c].said)) && !badname++)
+		{
+			t_fail(__FILE__, __LINE__, "%s, %d bytes free: the console names %s, want %s",
+				callers[c].name, room, t_console(), callers[c].said);
+		}
+
 		fits = (room > need) && (room > need + callers[c].time || !refusals);
 
 		ran[0] = '\0';

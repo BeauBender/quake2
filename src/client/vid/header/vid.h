@@ -48,6 +48,7 @@ qboolean VID_HasRenderer(const char *renderer);
 void	VID_Init(void);
 void	VID_Shutdown(void);
 void	VID_CheckChanges(void);
+void	VID_Restart_f(void);	/* the renderer starts again at the next frame: vid_restart, and the video menu */
 
 /* pins_replay: a renderer-API trace fed to the loaded renderer */
 qboolean VID_OpenReplay(const char *path);
@@ -55,6 +56,10 @@ int VID_ReplayFrame(void);
 void VID_CloseReplay(void);
 
 void	VID_MenuInit(void);
+/* a renderer was loaded, after its Init: what the video menu waited for (TASK335) */
+void	VID_MenuRestarted(void);
+void	VID_MenuTick(void);
+void	VID_MenuHoldScreen(qboolean hold);
 void	VID_MenuDraw(void);
 const char *VID_MenuKey(int);
 
