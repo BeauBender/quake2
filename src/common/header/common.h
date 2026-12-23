@@ -451,11 +451,9 @@ enum
 	TEXT_LINE = 3,   /* a server's, but the words are the player's: a file of */
 	                 /* theirs that a server had run wrote it (FIX456) */
 	TEXT_SERVER = 4, /* a server's on another computer, or a demo's */
-	TEXT_BOTH = TEXT_LINE | TEXT_SERVER, /* words of the two in one line, or */
+	TEXT_BOTH = TEXT_LINE | TEXT_SERVER /* words of the two in one line, or */
 	                 /* the running game's in a value that was put back, or */
 	                 /* a latched value that a savegame put back */
-	TEXT_NOT_RUN = TEXT_BOTH | 8 /* of an alias or a key alone: words of the */
-	                 /* two, and a server's decide a command (FIX512) */
 };
 
 int Cbuf_ExecutingServerText(void);
@@ -639,11 +637,6 @@ qboolean Cmd_SendRefused(const char *what);
 /* true, with a line in the console, if the words of the line that runs may */
 /* not go into a message (Cbuf_ExecutingLineForServer, FIX456): a command */
 /* that sends them asks it first. what is the command that is not sent. */
-
-int Cmd_TextOwner(void);
-
-/* For alias and bind alone, a TEXT_*: whose the text is that the line that */
-/* runs has them keep. One that is TEXT_NOT_RUN is refused where it would run. */
 
 void Cmd_ForwardToServer(void);
 
