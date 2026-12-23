@@ -713,6 +713,7 @@ TEST(cvar_latched_live_value_keeps_its_owner)
 	Com_SetServerState(ss_cinematic);
 	player_line("set t_cs_live B\n");
 	server_line("set t_cs_live C\n");
+	T_EQ_STR(Cvar_ServerReplaced("t_cs_live"), "B"); /* what the player lost, not what A was written over */
 	Cvar_GetLatchedVars();
 	T_EQ_STR(Cvar_VariableString("t_cs_live"), "C");
 	T_CHECK(Cvar_ServerWrote("t_cs_live"));
@@ -729,6 +730,32 @@ TEST(cvar_latched_live_value_keeps_its_owner)
 	Cvar_GetLatchedVars();
 	T_EQ_STR(Cvar_VariableString("t_cs_live"), "B");
 	T_CHECK(!Cvar_ServerWrote("t_cs_live"));
+	cs_teardown();
+}
+
+static void
+T_CsModule_f(void)
+{
+	Cvar_SetByGame("t_cs_lent", "t_cs_probe", false);
+}
+
+/* FIX454 on FIX483: a text that the game module writes counts as a server's
+   while the engine has borrowed the cvar too. It is the cvar's then, as a
+   server's line is, and does not wait as the player's. */
+TEST(cvar_borrowed_takes_no_module_text_as_the_players)
+{
+	cs_setup();
+	Cvar_Get("t_cs_lent", "0", CVAR_ARCHIVE);
+	player_line("set t_cs_lent 2\n");
+	Cvar_Borrow("t_cs_lent", "1");
+	Cmd_AddCommand("t_cs_module", T_CsModule_f);
+	player_line("t_cs_module\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_lent"), "t_cs_probe");
+	T_CHECK(Cvar_ServerWrote("t_cs_lent"));
+	Cvar_GiveBack("t_cs_lent");
+	T_EQ_STR(Cvar_VariableString("t_cs_lent"), "2");
+	T_CHECK(!Cvar_ServerWrote("t_cs_lent"));
+	Cmd_RemoveCommand("t_cs_module");
 	cs_teardown();
 }
 

@@ -1849,6 +1849,50 @@ sc_config_ways(int from, int to)
 TEST(cmd_secret_config_files_because_of_a_server) { sc_config_ways(0, SC_WAYS_SERVER); }
 TEST(cmd_secret_config_files_because_of_the_player) { sc_config_ways(SC_WAYS_SERVER, SC_WAYS_N); }
 
+/* arg: one of the four files of a load (FIX491), whose rest waits */
+static void
+sc_waiting_child(void *arg)
+{
+	const char *text;
+
+	po_host(0);
+	Com_SetServerState(0);
+	run_player("set rcon_address localhost\n");
+	sc_sent(&text);
+	stand_runs = 0;
+	t_console_rearm();
+	run_server("game t_mod\n");
+	T_CONSOLE_HAS(va("execing %s.\n", (const char *)arg));
+	T_CHECK(cmd_text.cursize > 0);
+	T_CHECK(!strstr(t_console(), "Config files that run again"));
+
+	/* config.cfg is asked for again: what waits is another file's now, and
+	   still one that runs because of a server */
+	Cbuf_ForgetConfig();
+	sc_run_waiting();
+	sc_nothing("a server's game", arg);
+	T_CONSOLE_HAS("Config files that run again because of a server");
+}
+
+/* Each file of a load is held, whichever mark its lines have, and stays held
+   when its rest is given the mark of another file. */
+TEST(cmd_secret_config_files_stay_held)
+{
+	static const char *const files[] = {"default.cfg", "yq2.cfg", "config.cfg", "autoexec.cfg"};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(files) / sizeof(files[0])); i++)
+	{
+		const char *path = va("data/baseq2/%s", files[i]);
+		char full[MAX_OSPATH];
+
+		snprintf(full, sizeof(full), "%s/%s", t_tmpdir(), path);
+		t_write_file(path, "wait; rcon t_a\n", 15);
+		po_child(sc_waiting_child, (void *)files[i]);
+		remove(full);
+	}
+}
+
 /* The other lines of those files are the player's as before, whatever a
    server did: what they set is saved, what they define sends the player's
    rcon later, and a player-only command runs. */
