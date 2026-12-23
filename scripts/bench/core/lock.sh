@@ -20,9 +20,15 @@
 #
 # lock run becomes (exec) the grant, so the lock run's pid is the grant's,
 # and the grant runs the internal command "bench.sh lock held" once the
-# set is granted: the lock shell. It writes a lock.log row (granted, with
+# set is granted: the lock shell. Before anything else it waits while a
+# process group that an earlier hold recorded still has a member (a hold
+# ended by KILL: Signals, below; FIX425), within what is left of the wait,
+# then 75. It writes a lock.log row (granted, with
 # the label, the needs and the seconds waited), the quiet marker with
-# --quiet, and runs the command under the process supervisor; its release
+# --quiet, and runs the command under the process supervisor, which starts
+# it as "bench.sh lock command": that records the command's process group
+# in the hold's records directory and then becomes the command (70 when the
+# record cannot be written: the command is not started); its release
 # (once the command is over; the EXIT trap's when a signal or an error
 # ends the shell first) waits for the hold's live records, removes the quiet
 # marker and the records directory, and writes the freed row (the label
@@ -54,14 +60,16 @@
 #
 # Signals: the grant runs the lock shell in a process group of its own
 # (FIX314), so a signal to the caller's process group (a terminal's Ctrl-C
-# or Ctrl-\) reaches only the grant. The grant sends INT and QUIT (each
-# unless ignored), TERM and HUP on to the lock shell as TERM, and exits
+# or Ctrl-\) reaches only the grant. The grant sends INT, QUIT, TERM and
+# HUP on to the lock shell as TERM (each unless it was ignored when lock
+# run started: the grant keeps that ignore, and the signal does nothing), and exits
 # with the lock shell's status: 143 (a stop that reaches the grant's child
 # before it leaves the caller's group gives that signal's own, 130 say: the
 # header of grant.c). A lock shell that is stopped then is continued, and
-# not KILLed however long its own stop takes (--self-stop); but a stop of a
-# lock run that was started with TERM ignored is a KILL of the lock shell
-# (137), which frees the lock without the release below (the header of
+# not KILLed however long its own stop takes (--self-stop); but a HUP, a
+# Ctrl-C or a Ctrl-\ to a lock run that was started with TERM ignored (a
+# TERM does nothing then) is a KILL of the lock shell (137, unless it had
+# already ended), which frees the lock without the release below (the header of
 # grant.c, the stop of cmd). A signal that comes once the release has
 # begun is ignored: the command is over, and the status is its own (or
 # 125), not 143. The lock shell's INT, TERM and HUP traps
@@ -78,9 +86,18 @@
 # group, KILLs that group: the lock shell and its supervisor end, and the
 # command, in a group of its own, runs on. A TERM to that group ends the
 # watcher first, whoever sent it, and a KILL of the grant after that does
-# not reach a member that ignores TERM (the header of grant.c). Record 0016 rests the lock's guarantee on
-# each run's quiet evidence, so the overlap costs at most a measurement
-# that refuses itself (docs/runbook/TASK258.md).
+# not reach a member that ignores TERM (the header of grant.c).
+# No command of this tree starts beside one that such a KILL left running
+# (FIX425, docs/runbook/FIX425.md): the command's group is on record from
+# before its start (cmd.<pgid>, below), a KILLed lock shell removes no
+# record, and the next lock shell waits while a recorded group of an
+# earlier hold has a member (bench_lock_left), saying "waiting for the lock
+# ... while process group <id> still runs", then 75. That holds for a KILL
+# of the lock shell in its release too, while it waits for a record. A tree
+# from before FIX425 reads no record of another hold and starts its command;
+# for that, record 0016 rests the lock's guarantee on each run's quiet
+# evidence, so the overlap costs at most a measurement that refuses itself
+# (docs/runbook/TASK258.md).
 #
 # The command: the lock shell runs it under the process supervisor
 # (scripts/lib/supervise.c, through bench_bounded_run), with no wall time:
@@ -161,8 +178,20 @@
 #
 # The records directory of a hold is <state>/held/<token> (TASK258 slice
 # 3b-1), <token> the hold's BENCH_LOCK_TOKEN, made mode 0700 by the first
-# record; <state>/held is made by bench_lock_init, mode 0700. Only the
-# hold's own release and lock status read it; the release removes it.
+# record; <state>/held is made by bench_lock_init, mode 0700. The hold's
+# own release and lock status read it, and the release removes it; the
+# directory of a hold that was ended by KILL stays, and each later lock
+# shell reads it before its command starts (bench_lock_left, FIX425) until
+# a person removes it (lock status's stale= line).
+#
+# The command's own record (FIX425) is <state>/held/<token>/cmd.<pgid>,
+# with a group record's lines (below), written by the command's process
+# itself before it becomes the command (bench_lock_command), so no KILL
+# leaves a running command without one. It is live by a group record's
+# rules. The release waits for it like any record and removes it; lock
+# status shows it only for a stale directory, among its untold= ids. A tree
+# from before FIX425 neither writes nor reads the name: its release and its
+# lock status read untold.* alone.
 #
 # A group record (TASK221) is written under the group's id <pgid>, as
 # <state>/held/<token>/untold.<pgid>:

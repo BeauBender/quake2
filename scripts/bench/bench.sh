@@ -36,7 +36,8 @@
 # run under the lock otherwise exits with its own status. lock run's
 # WORDS (a blank apart) name the resources it holds: timing, display,
 # simulator, cpu, exclusive; none asks for cpu, and --quiet adds timing.
-# lock held is lock run's own command (core/lock.sh).
+# lock held is lock run's own command, and lock command the lock shell's
+# (core/lock.sh).
 #
 # Environment: BENCH_STATE (lock state directory), BENCH_STORE (result
 # store), BENCH_LOCK_WAIT (seconds, default 3600), BENCH_LOCK_CPU (the
