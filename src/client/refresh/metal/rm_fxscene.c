@@ -292,11 +292,13 @@ RM_FX_Sizes(const rm_viewport_t *out, int run, rm_fx_size_t *s)
  * kind the view would free (FIX519: the maps differ in what an effect
  * needs), so it is freed here and the view's made: never two at once.
  * The mode and the sizes are RM_FX_Begin's, read without
- * RM_FX_Read, so no cvar is written here; the view's own RM_FX_Read still
- * runs. RM_Effect(r_metalfx) reads RM_FX_Denoiser, whose fallback line
- * (r_rt_denoiser asking for a denoiser the device lacks) can print here;
- * it prints at most once while that value is asked (dn_said), so the
- * first view does not print it again. The first view finds the scaler of
+ * RM_FX_Read, so no cvar of the scaler's is written here (the sun's
+ * r_rt_sun_sky may be: RM_Effect(r_metalfx) asks RM_RTSun_SkyOk); the
+ * view's own RM_FX_Read still runs. RM_Effect(r_metalfx) also reads
+ * RM_FX_Denoiser, whose fallback line (r_rt_denoiser asking for a
+ * denoiser the device lacks) can print here; it prints at most once while
+ * that value is asked (dn_said), so the first view does not print it
+ * again. The first view finds the scaler of
  * its mode and sizes and keeps it: its history resets for the map load
  * (RM_FX_Reset), as it did. A view of another mode or size makes its own
  * there, as before. FIX245: r_metalfx and the rectangle are read as that
