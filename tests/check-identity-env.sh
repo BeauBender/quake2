@@ -154,12 +154,13 @@ gate() { # $1 = label, $2 = wanted status, $3 = text the output must hold, [$4 =
 	# real name a hit in the tree, whatever the case tests.
 	# $chk: the check to run, tests/check-no-local-identity.sh unless the
 	# owner-handle host fixture below names its copy. That copy runs with the
-	# git environment unset, so it scans its own repository.
+	# git environment unset, so it scans its own repository. Its self-test,
+	# most of its time, ran in the loop above.
 	rc=0
 	if [ -n "${chk:-}" ]; then
-		( unset $(git rev-parse --local-env-vars); PATH="$tmp/bin:$PATH" HOME="${4:-$hhome}" "$chk" ) > "$tmp/out" 2>&1 || rc=$?
+		( unset $(git rev-parse --local-env-vars); PATH="$tmp/bin:$PATH" HOME="${4:-$hhome}" "$chk" --no-selftest ) > "$tmp/out" 2>&1 || rc=$?
 	else
-		PATH="$tmp/bin:$PATH" HOME="${4:-$hhome}" tests/check-no-local-identity.sh > "$tmp/out" 2>&1 || rc=$?
+		PATH="$tmp/bin:$PATH" HOME="${4:-$hhome}" tests/check-no-local-identity.sh --no-selftest > "$tmp/out" 2>&1 || rc=$?
 	fi
 	if [ "$rc" -ne "$2" ] || ! grep -q "$3" "$tmp/out"; then
 		echo "$me: FAIL: $1: status $rc, wanted $2 and \"$3\"; its output:"
