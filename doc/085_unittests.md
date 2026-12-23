@@ -422,7 +422,8 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   conditions for removing the bridge (meetings only, not every use: see
   record 0017). `<state>/lock.log` (`<state>` is
   `BENCH_STATE`) gets one line when a hold is granted (label, needs,
-  seconds waited) and one when it is freed (label, seconds held). The
+  seconds waited) and one when it is freed (label, seconds held), or, when
+  that path is a link or no regular file, standard error gets them. The
   command runs in its own process group: on Ctrl-C, Ctrl-\, TERM or HUP
   (`lock run` then exits 143 for each; one that lands while the lock
   shell is being started may give that signal's own status, 130 for
@@ -434,7 +435,7 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   the same way after 1 to 2 s. A group that could not be stopped is
   recorded in `<state>/held/<token>/`, and `lock run` keeps the lock
   until it is gone, or, when no group was named, until the record is
-  removed by hand with the `rm -f` line it prints. A process of the lock
+  removed by hand with the `rm` line it prints. A process of the lock
   shell's own group (its helpers, not the command) that not even a KILL
   ends keeps the lock too: `lock run` says so once (once more if only then
   the process table cannot be read), naming the group, and
@@ -463,7 +464,9 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   `lock run` exits with the command's own status, except: 75 the wait ran
   out; 125 the supervisor could not empty the command's group (the lock is
   kept while it has a member); 143 a stop by TERM, HUP, Ctrl-C or Ctrl-\
-  (or that signal's own status, when it lands during the start); 137 a
+  (or that signal's own status, when it lands during the start; one that
+  lands once the release of the lock has begun is dropped, and the status
+  is the command's own); 137 a
   stop of a `lock run` that was started with TERM ignored: the grant KILLs
   the lock shell, which frees the lock (the header of
   `scripts/lib/grant.c`);
