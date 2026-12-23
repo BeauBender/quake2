@@ -10,9 +10,12 @@
  * other member of its group is left, so its pid, and so the group's id,
  * cannot go to another process while anything of the group runs. One
  * kqueue watches the leader and every member it can see (EVFILT_PROC,
- * NOTE_EXIT and NOTE_FORK), the deadline (EVFILT_TIMER) and INT, TERM and
- * HUP (EVFILT_SIGNAL; the three are blocked here). The members are listed
- * with proc_listpgrppids, never with ps.
+ * NOTE_EXIT and NOTE_FORK), the deadline (EVFILT_TIMER) and INT, TERM, HUP
+ * and QUIT (EVFILT_SIGNAL; the four are blocked here). The members are
+ * listed with proc_listpgrppids, never with ps. Which signals stop a group,
+ * how it is stopped and when it is gone are in supervise_group.h beside
+ * this file, shared with the heavy-job lock's grant (TASK372). The two files
+ * need nothing else of this repository.
  *
  * A stop sends TERM (or the forwarded signal) and CONT to the group, waits
  * --grace seconds (10) for it to empty, sends KILL to what is left and
@@ -43,7 +46,7 @@
  * "reaped status=S". On standard error it writes only its own lines, each
  * starting "supervise: " (a control byte in an argument it names is
  * written as \ooo), and never a job notice: it exits with a status
- * and is never ended by INT, TERM or HUP. A closed standard descriptor is
+ * and is never ended by INT, TERM, HUP or QUIT. A closed standard descriptor is
  * opened on /dev/null first, for this program and the command.
  *
  * The test build (-DSUPERVISE_TEST) reads the timers from the descriptor
@@ -51,14 +54,9 @@
  * the grace and A the after-kill wait (a byte that comes before its timer
  * is set is kept for it), and P answers "probe" once everything the kernel
  * posted before it has been handled; a probe only observes, so a batch of
- * probes alone does not count the group again. H makes the next listing of
- * the group say "held" and wait for the byte L; S makes the next stop say
- * "held-stop" between its signal and its CONT and wait for L there; E
- * makes the next signal to the group sent as ever but taken as refused
- * with EPERM (the case eperm-live). R makes the next re-check of a refused
- * group say "held-recheck" after its first read and wait for L there (the
- * case eperm-exiting). With the test clock the re-check's 100 ms pass at
- * once, a poll at a time, so no case waits on time. With
+ * probes alone does not count the group again. The bytes H, S, E, R and K,
+ * which hold a listing, a stop or a re-check, refuse a signal and withhold a
+ * KILL, are the shared header's. With
  * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
  * between its read of the caller's pid and the watch, and waits there for
  * a byte (the case parent-race). SV_MAXPIDS, the size of the
@@ -69,7 +67,6 @@
 #include <sys/types.h>
 #include <sys/event.h>
 #include <sys/proc_info.h>
-#include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -83,6 +80,16 @@
 #include <time.h>
 #include <unistd.h>
 
+static void sv_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void sv_emit(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#ifdef SUPERVISE_TEST
+static void sv_byte(char c);
+#endif
+#define SG_SAY sv_say
+#define SG_EMIT sv_emit
+#define SG_BYTE sv_byte
+#include "supervise_group.h"
+
 extern char **environ;
 
 #ifndef SV_MAXPIDS
@@ -92,8 +99,6 @@ extern char **environ;
 
 enum { T_DEADLINE, T_GRACE, T_AFTER, T_COUNT };
 enum { PH_RUN, PH_GRACE, PH_AFTER };
-
-static const int sv_watch[] = { SIGINT, SIGTERM, SIGHUP };
 
 static char sv_label[65] = "supervise";
 static int sv_events = -1;
@@ -118,16 +123,9 @@ static unsigned char sv_named[SV_MAXPIDS];
 static int sv_nknown;
 
 #ifdef SUPERVISE_TEST
-static int sv_clock = -1;
 static int sv_armed[T_COUNT];
 static int sv_pending[T_COUNT];
 static int sv_probes;
-static int sv_holds;
-static int sv_stops;
-static int sv_eperms;
-static int sv_rechecks;
-static void sv_byte(char c);
-static void sv_hold(int *count, const char *event);
 #endif
 
 static int
@@ -173,7 +171,7 @@ sv_vline(char *line, size_t size, size_t used, const char *fmt, va_list ap)
  * control byte of the message written as \ooo, so an argument cannot end
  * the line and start one that is not this program's
  */
-static void __attribute__((format(printf, 1, 2)))
+static void
 sv_say(const char *fmt, ...)
 {
 	char msg[400], line[512];
@@ -205,7 +203,7 @@ sv_say(const char *fmt, ...)
 }
 
 /* sv_emit: one event line on --events; a reader that went away ends the events, not the run */
-static void __attribute__((format(printf, 1, 2)))
+static void
 sv_emit(const char *fmt, ...)
 {
 	char line[256];
@@ -222,18 +220,6 @@ sv_emit(const char *fmt, ...)
 	if (sv_write_all(sv_events, line, (size_t)n) < 0)
 	{
 		sv_events = -1;
-	}
-}
-
-static const char *
-sv_signame(int sig)
-{
-	switch (sig)
-	{
-		case SIGINT: return "INT";
-		case SIGTERM: return "TERM";
-		case SIGHUP: return "HUP";
-		default: return "?";
 	}
 }
 
@@ -449,7 +435,7 @@ sv_scan(void)
 		return 1;
 	}
 #ifdef SUPERVISE_TEST
-	sv_hold(&sv_holds, "held");
+	sg_hold(&sg_holds, "held");
 #endif
 	for (i = 0; i < n && i < SV_MAXPIDS; i++)
 	{
@@ -494,215 +480,13 @@ sv_scan(void)
 	return live;
 }
 
-/* sv_exiting: the process kp describes runs no more of its program: a zombie, or past the start of its exit */
-static int
-sv_exiting(const struct kinfo_proc *kp)
-{
-	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag & P_WEXIT) != 0;
-}
-
-/* sv_note: text appended to desc, while it fits; "..." once it does not */
-static void __attribute__((format(printf, 4, 5)))
-sv_note(char *desc, size_t size, size_t *used, const char *fmt, ...)
-{
-	va_list ap;
-	int m;
-
-	if (*used + 4 >= size)
-	{
-		return;
-	}
-	va_start(ap, fmt);
-	m = vsnprintf(desc + *used, size - *used, fmt, ap);
-	va_end(ap);
-	if (m < 0 || *used + (size_t)m + 4 >= size)
-	{
-		(void)snprintf(desc + *used, size - *used, " ...");
-		*used = size;
-		return;
-	}
-	*used += (size_t)m;
-}
-
-/*
- * sv_zombies: every member of the group, the leader included, is a zombie,
- * exiting (P_WEXIT) or gone, as the kernel's process table says. A process
- * it cannot read, or a listing it cannot make, is taken to run.
- * proc_pidinfo cannot tell: it fails alike for a zombie and for a process
- * of another user. desc gets each member as read: its pid and its p_stat,
- * P_WEXIT and p_flag, or "gone" or "unread".
- */
-static int
-sv_zombies(char *desc, size_t size)
-{
-	static pid_t list[SV_MAXPIDS];
-	int n, i, all = 1, mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, 0 };
-	struct kinfo_proc kp;
-	size_t len, used = 0;
-
-	desc[0] = '\0';
-	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));
-	if (n < 0 || n >= SV_MAXPIDS)
-	{
-		if (n < 0)
-		{
-			sv_note(desc, size, &used, " no listing: %s", strerror(errno));
-		}
-		else
-		{
-			sv_note(desc, size, &used, " too many to list");
-		}
-		return 0;
-	}
-	for (i = 0; i < n; i++)
-	{
-		mib[3] = list[i];
-		len = sizeof(kp);
-		memset(&kp, 0, sizeof(kp));
-		if (list[i] <= 0 || sysctl(mib, 4, &kp, &len, NULL, 0) < 0)
-		{
-			sv_note(desc, size, &used, " %d unread", (int)list[i]);
-			all = 0;
-			continue;
-		}
-		if (len == 0)
-		{
-			sv_note(desc, size, &used, " %d gone", (int)list[i]);
-			continue;
-		}
-		sv_note(desc, size, &used, " %d stat=%d wexit=%d flag=%#x", (int)list[i], (int)kp.kp_proc.p_stat,
-			(kp.kp_proc.p_flag & P_WEXIT) != 0, (unsigned)kp.kp_proc.p_flag);
-		if (!sv_exiting(&kp))
-		{
-			all = 0;
-		}
-	}
-	return all;
-}
-
-/* sv_now: a monotonic time in ms; in the test build with the test clock, the time sv_pause has passed */
-#ifdef SUPERVISE_TEST
-static long long sv_vnow;
-#endif
-
-static long long
-sv_now(void)
-{
-	struct timespec ts;
-
-#ifdef SUPERVISE_TEST
-	if (sv_clock != -1)
-	{
-		return sv_vnow;
-	}
-#endif
-	if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
-	{
-		return 0;
-	}
-	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-/* sv_pause: ms to pass; with the test clock, passed at once */
-static void
-sv_pause(long long ms)
-{
-	struct timespec ts = { (time_t)(ms / 1000), (long)(ms % 1000) * 1000000 };
-
-#ifdef SUPERVISE_TEST
-	if (sv_clock != -1)
-	{
-		sv_vnow += ms;
-		return;
-	}
-#endif
-	while (nanosleep(&ts, &ts) < 0 && errno == EINTR)
-	{
-	}
-}
-
-/*
- * sv_recheck: after a group signal refused with EPERM, the group read again
- * every SV_POLL_MS for at most SV_RECHECK_MS: 1 as soon as every member is
- * a zombie, exiting or gone; 0 when one still runs at the end, desc holding
- * the members as last read. Only this error path waits, so a stop that is
- * not refused takes no longer.
- */
-#define SV_RECHECK_MS 100
-#define SV_POLL_MS 5
-
-static int
-sv_recheck(char *desc, size_t size)
-{
-	long long end = sv_now() + SV_RECHECK_MS;
-
-	for (;;)
-	{
-		if (sv_zombies(desc, size))
-		{
-			return 1;
-		}
-#ifdef SUPERVISE_TEST
-		sv_hold(&sv_rechecks, "held-recheck");
-#endif
-		if (sv_now() >= end)
-		{
-			return 0;
-		}
-		sv_pause(SV_POLL_MS);
-	}
-}
-
-/* sv_group: sig to the group, with the event that says so */
-static void
-sv_group(int sig, const char *event)
-{
-	int r = sig != 0 ? kill(-sv_leader, sig) : 0;
-
-#ifdef SUPERVISE_TEST
-	if (sig != 0 && sv_eperms > 0)
-	{
-		/* the byte E: the signal is sent, and its result taken as a refusal */
-		sv_eperms--;
-		r = -1;
-		errno = EPERM;
-	}
-#endif
-	if (r < 0 && errno != ESRCH)
-	{
-		char desc[320];
-		int e = errno;
-
-		/*
-		 * macOS answers EPERM for a group whose members are all zombies
-		 * (the unreaped leader alone, or a stop's TERM that ended every
-		 * member before its CONT), and, seen on a CI runner, for one whose
-		 * members are still being torn down: once nothing of it runs,
-		 * within the re-check's bound, nothing is said. Else the line
-		 * names each member as last read.
-		 */
-		if (e != EPERM || !sv_recheck(desc, sizeof(desc)))
-		{
-			if (e != EPERM)
-			{
-				(void)sv_zombies(desc, sizeof(desc));
-			}
-			sv_say("cannot signal the group %d: %s (members:%s)", (int)sv_leader, strerror(e), desc);
-		}
-	}
-	if (event != NULL)
-	{
-		sv_emit("%s", event);
-	}
-}
-
 static void
 sv_arm(int t)
 {
 	struct kevent ev;
 
 #ifdef SUPERVISE_TEST
-	if (sv_clock >= 0)
+	if (sg_clock >= 0)
 	{
 		if (sv_pending[t] > 0)
 		{
@@ -783,12 +567,8 @@ static void
 sv_stop(int sig)
 {
 	sv_phase = PH_GRACE;
-	sv_group(sig, NULL);
-#ifdef SUPERVISE_TEST
-	sv_hold(&sv_stops, "held-stop");
-#endif
-	sv_group(SIGCONT, NULL);
-	sv_emit("term-sent name=%s", sv_signame(sig));
+	sg_stop(sv_leader, sig);
+	sv_emit("term-sent name=%s", sg_signame(sig));
 	sv_arm(T_GRACE);
 }
 
@@ -883,7 +663,8 @@ sv_step(void)
 	{
 		sv_fired[T_GRACE] = 0;
 		sv_emit("grace-end");
-		sv_group(SIGKILL, "kill-sent");
+		sg_group(sv_leader, SIGKILL);
+		sv_emit("kill-sent");
 		sv_phase = PH_AFTER;
 		sv_arm(T_AFTER);
 	}
@@ -895,9 +676,7 @@ sv_step(void)
 			return sv_finish();
 		}
 		live += !sv_exited;
-		sv_emit("group-left count=%d", live);
-		sv_say("%d process%s of the group %d left %lld ms after the KILL: it may still run",
-			live, live == 1 ? "" : "es", (int)sv_leader, sv_ms[T_AFTER]);
+		sg_survived(sv_leader, live, sv_ms[T_AFTER], "it may still run");
 		return 126;
 	}
 	return -1;
@@ -912,7 +691,7 @@ sv_tick(void)
 	ssize_t n, i;
 	struct kevent ev;
 
-	n = read(sv_clock, buf, sizeof(buf));
+	n = read(sg_clock, buf, sizeof(buf));
 	if (n < 0)
 	{
 		if (errno == EINTR || errno == EAGAIN)
@@ -923,9 +702,9 @@ sv_tick(void)
 	}
 	if (n == 0)
 	{
-		EV_SET(&ev, sv_clock, EVFILT_READ, EV_DELETE, 0, 0, NULL);
+		EV_SET(&ev, sg_clock, EVFILT_READ, EV_DELETE, 0, 0, NULL);
 		(void)kevent(sv_kq, &ev, 1, NULL, 0, NULL);
-		sv_clock = -2;
+		sg_clock = -2;
 		sv_woke = 1;
 		return;
 	}
@@ -948,23 +727,11 @@ sv_byte(char c)
 		return;
 	}
 	sv_woke = 1;
-	if (c == 'H')
+	if (sg_byte(c))
 	{
-		sv_holds++;
+		return;
 	}
-	else if (c == 'S')
-	{
-		sv_stops++;
-	}
-	else if (c == 'E')
-	{
-		sv_eperms++;
-	}
-	else if (c == 'R')
-	{
-		sv_rechecks++;
-	}
-	else if (t >= 0 && sv_armed[t])
+	if (t >= 0 && sv_armed[t])
 	{
 		sv_armed[t] = 0;
 		sv_fired[t] = 1;
@@ -975,50 +742,18 @@ sv_byte(char c)
 	}
 }
 
-/*
- * sv_hold: after an H, the next listing of the group says "held" and waits
- * for the byte L, so a test can change the group between the listing and
- * the count (after an S, the next stop says "held-stop" between its signal
- * and its CONT); the other bytes that come first are taken as they come
- */
-static void
-sv_hold(int *count, const char *event)
-{
-	char c;
-	ssize_t n;
-
-	if (*count == 0 || sv_clock < 0)
-	{
-		return;
-	}
-	(*count)--;
-	sv_emit("%s", event);
-	for (;;)
-	{
-		n = read(sv_clock, &c, 1);
-		if (n < 0 && errno == EINTR)
-		{
-			continue;
-		}
-		if (n <= 0 || c == 'L')
-		{
-			return;
-		}
-		sv_byte(c);
-	}
-}
 #endif
 
-/* sv_signal: INT, TERM or HUP to this program; the first one, while the command runs, starts a stop */
+/* sv_signal: one of sg_forward to this program; the first one, while the command runs, starts a stop */
 static void
 sv_signal(int sig)
 {
 	if (sv_ignored[sig])
 	{
-		sv_emit("ignored name=%s", sv_signame(sig));
+		sv_emit("ignored name=%s", sg_signame(sig));
 		return;
 	}
-	sv_emit("signal name=%s", sv_signame(sig));
+	sv_emit("signal name=%s", sg_signame(sig));
 	if (sv_phase == PH_RUN && !sv_exited && sv_why == 0)
 	{
 		sv_why = 128 + sig;
@@ -1093,7 +828,7 @@ sv_batch(const struct kevent *evs, int n)
 				}
 			}
 #ifdef SUPERVISE_TEST
-			else if (pass == 2 && e->filter == EVFILT_READ && (int)e->ident == sv_clock)
+			else if (pass == 2 && e->filter == EVFILT_READ && (int)e->ident == sg_clock)
 			{
 				sv_tick();
 			}
@@ -1221,14 +956,12 @@ main(int argc, char **argv)
 	 * signal falls between the block and the watch
 	 */
 	sigemptyset(&block);
-	sigaddset(&block, SIGINT);
-	sigaddset(&block, SIGTERM);
-	sigaddset(&block, SIGHUP);
-	for (i = 0; i < (int)(sizeof(sv_watch) / sizeof(sv_watch[0])); i++)
+	for (i = 0; i < SG_NFORWARD; i++)
 	{
-		if (sigaction(sv_watch[i], NULL, &sa) == 0 && sa.sa_handler == SIG_IGN)
+		sigaddset(&block, sg_forward[i]);
+		if (sigaction(sg_forward[i], NULL, &sa) == 0 && sa.sa_handler == SIG_IGN)
 		{
-			sv_ignored[sv_watch[i]] = 1;
+			sv_ignored[sg_forward[i]] = 1;
 		}
 	}
 	/*
@@ -1249,12 +982,12 @@ main(int argc, char **argv)
 		sv_say("cannot make a kqueue: %s", strerror(errno));
 		return 125;
 	}
-	for (i = 0; i < (int)(sizeof(sv_watch) / sizeof(sv_watch[0])); i++)
+	for (i = 0; i < SG_NFORWARD; i++)
 	{
-		EV_SET(&ev, sv_watch[i], EVFILT_SIGNAL, EV_ADD, 0, 0, NULL);
+		EV_SET(&ev, sg_forward[i], EVFILT_SIGNAL, EV_ADD, 0, 0, NULL);
 		if (kevent(sv_kq, &ev, 1, NULL, 0, NULL) < 0)
 		{
-			sv_say("cannot watch %s: %s", sv_signame(sv_watch[i]), strerror(errno));
+			sv_say("cannot watch %s: %s", sg_signame(sg_forward[i]), strerror(errno));
 			return 125;
 		}
 	}
@@ -1301,11 +1034,11 @@ main(int argc, char **argv)
 #ifdef SUPERVISE_TEST
 	if (getenv("SUPERVISE_TEST_CLOCK_FD") != NULL)
 	{
-		if ((sv_clock = sv_fd(getenv("SUPERVISE_TEST_CLOCK_FD"))) < 0)
+		if ((sg_clock = sv_fd(getenv("SUPERVISE_TEST_CLOCK_FD"))) < 0)
 		{
 			return sv_usage("SUPERVISE_TEST_CLOCK_FD is no open descriptor above 2");
 		}
-		EV_SET(&ev, sv_clock, EVFILT_READ, EV_ADD, 0, 0, NULL);
+		EV_SET(&ev, sg_clock, EVFILT_READ, EV_ADD, 0, 0, NULL);
 		if (kevent(sv_kq, &ev, 1, NULL, 0, NULL) < 0)
 		{
 			sv_say("cannot watch the test clock: %s", strerror(errno));
@@ -1342,9 +1075,9 @@ main(int argc, char **argv)
 		err = posix_spawn_file_actions_addclose(&fa, sv_events);
 	}
 #ifdef SUPERVISE_TEST
-	if (err == 0 && sv_clock >= 0)
+	if (err == 0 && sg_clock >= 0)
 	{
-		err = posix_spawn_file_actions_addclose(&fa, sv_clock);
+		err = posix_spawn_file_actions_addclose(&fa, sg_clock);
 	}
 #endif
 	if (err != 0)
@@ -1380,11 +1113,11 @@ main(int argc, char **argv)
 		sv_arm(T_DEADLINE);
 	}
 	/* a stop signal pending at entry was never posted to the kqueue */
-	for (i = 0; i < (int)(sizeof(sv_watch) / sizeof(sv_watch[0])); i++)
+	for (i = 0; i < SG_NFORWARD; i++)
 	{
-		if (sigismember(&pend, sv_watch[i]) == 1)
+		if (sigismember(&pend, sg_forward[i]) == 1)
 		{
-			sv_signal(sv_watch[i]);
+			sv_signal(sg_forward[i]);
 		}
 	}
 
