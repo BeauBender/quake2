@@ -780,6 +780,12 @@ test_ab_header(void)
 	CHECK(rm_ab_value("x|r_rt_ao=1", "r_rt_ao", val, sizeof(val)) == 0 &&
 		rm_ab_lookup("x|r_rt_ao=1", "r_rt_ao", val, sizeof(val)) == 0);
 	CHECK(rm_ab_value("x|a;b=1;", "b", val, sizeof(val)) == 0 && rm_ab_lookup("x|a;b=1;", "b", val, sizeof(val)) == 0);
+
+	/* FIX419: the split of the label, the first '|', which the menu's A/B row (videomenu.c: TuneSide) reads too */
+	CHECK(!rm_ab_bar(NULL) && !rm_ab_bar("") && !rm_ab_bar("x r_rt_ao=1;"));
+	snprintf(spec, sizeof(spec), "B: t|r_rt_ao=1;|");
+	CHECK(rm_ab_bar(spec) == spec + 4);
+	CHECK(rm_ab_bar(spec + 4) == spec + 4);   /* an empty label */
 }
 
 /* TASK195: a value is the user's own unless the presentation decides it or the B side holds it */
