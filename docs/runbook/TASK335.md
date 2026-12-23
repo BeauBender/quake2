@@ -537,7 +537,9 @@ back and compared with what the preset wrote, apply no rule of the renderer and 
 ### Shown on macOS
 
 As slice D: a build with `-DYQ2_INPUT_PROBE`, a 640x480 window, `base1`, Metal, keys by `in_probe`, on a Mac without ray
-tracing and without the temporal scaler; restarts counted as "refresher initialization" lines.
+tracing and without the temporal scaler; restarts counted as "refresher initialization" lines. All of it was run again
+after the review's mends, on the code as it is now, with the screen locked: the values and the cursor are from the console
+and `menu_probe`, the pages' look from `screenshot` frames.
 
 - Three steps to Performance and one of brightness: no cvar of the preset written. Escape: one restart, all in force, the
   game goes on.
@@ -549,9 +551,15 @@ tracing and without the temporal scaler; restarts counted as "refresher initiali
 - Metal's library moved away, Performance, Escape: Software ran, the values from before were back, the save was empty, and
   the box named "graphics preset" when the page was opened next.
 - Performance, then `quit` with the page open: `config.cfg` has it.
+- Quality, then *aniso filtering* from off to 4x, Escape: one restart, `r_anisotropic` 4 and Quality's other values, and
+  the list reads Custom. Then Performance, Escape: `r_anisotropic` 16. Balanced, *aniso filtering* to 8x, a `vid_restart`,
+  Escape: `r_anisotropic` 8 and Balanced's other values, in `config.cfg` too.
+- Performance, then the window closed with the page open: `config.cfg` has it; with the old `sdl3.c` it did not. No hand
+  closed the window: a copy of the build pushed `SDL_EVENT_QUIT`, the event that the button and Cmd+Q end in.
 
-Not shown in the app, unit tests only: the Ray traced presentation (this Mac's Balanced is stock light), a preset over a
-server's values or closed by a server, a controller (`menukey_test`), fullscreen, iOS.
+Not shown in the app, unit tests only: the Ray traced presentation (this Mac's Balanced is stock light), *presentation*
+moved after a preset, a preset over a server's values or closed by a server, a server that ends the connection with the
+page open, a controller (`menukey_test`), fullscreen, iOS.
 
 Known: after an item was moved over the preset, "fit to this Mac" asks for a preset first, since the row is none's. The
 item's value over a server's is in force and not saved, as whenever an item of the page is moved ([FIX426](FIX426.md)).
