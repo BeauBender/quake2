@@ -276,7 +276,8 @@ for 150 s and more:
 | the worker killed under its case | no word for 190 s, until the process ended | both pids ended and named, after 6 s |
 
 The 153 s are two looks for what is left, the worker's and the check's, of 30 s each in name: they
-count 300 looks, and a look takes longer on a busy host. A TERM to the check's process group in the
+count 300 looks, and a look takes longer on a busy host. The killed worker was tried again after the
+last change of the clean-up: 2 s. A TERM to the check's process group in the
 cases, as the gate sends it, ended the check with 143 in under 3 s, with no process and no directory
 left (the first version; the review saw 4 s among the mutants). A TERM to the check's main shell
 alone waits for the end of the phase, where it waited for the end of one case.
@@ -291,10 +292,12 @@ and other work (load 9 to 18):
 | before | 1,840 s | 695 s |
 | after | 444 s | 445 s |
 | after, half an hour later, no stamps | 375 s | 446 s |
-| with `t_workers` and its mutants, beside a gate (load 16 to 24) | 636 s | 472 s |
+| with `t_workers` and its mutants, on a busier host | 668 s | 467 s |
 
-The last row is no measure of the wall time: the host was busier than for the others. Its processor
-time is 26 s more, of which `t_workers` and its mutants are some 20 s.
+The last row is the host's load and not the new test. The version before it and that one, started
+together on the same host (load 28 to 35), took 1,216 s and 1,259 s of wall time and 453 s and 471 s
+of processor time. The 182 items that both have took 3,475 s and 3,534 s added up; `t_workers` and
+its mutants add 100 s to that, a third of it in wall time.
 
 Added up over the items of the first two runs, the cases took 507 s (490 s before) and the mutants 795 s (1,348 s). So of
 the 1,396 s saved, some 540 s are waits and work that are gone, and the rest is the three workers
