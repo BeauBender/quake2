@@ -100,6 +100,20 @@ static menupopup_s m_popup;
 #define BOX_WENT_MS 250
 static int m_boxwait;	/* cls.realtime at the end of that, 0 for none */
 
+/* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
+   menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
+   window's picture lies on the glass, and the keys of the touch pad, with whether they are drawn. */
+static struct
+{
+	unsigned look;	/* its number */
+	unsigned page, boxes;
+	qboolean box;
+	int width, height;
+	float scale;
+	touch_layout_t pad;
+	int pad_hidden;
+} m_shown;
+
 menuframework_s *
 M_GetActiveMenu(void)
 {
@@ -197,8 +211,10 @@ M_ForceMenuOff(void)
 		}
 	}
 
-	/* one whose time is over too, and the quarter of a second after it: the next menu waits for neither (M_Draw) */
+	/* one whose time is over too, that the last frame showed it, and the quarter of a second after it: the next menu
+	   waits for none of them (M_Draw) */
 	Menu_ClosePopup(&m_popup);
+	m_shown.box = false;
 	m_boxwait = 0;
 
 	m_menudepth = 0;
@@ -8027,19 +8043,6 @@ M_Init(void)
 	}
 }
 
-/* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
-   menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
-   window's picture lies on the glass, and the keys of the touch pad, with whether they are drawn. */
-static struct
-{
-	unsigned look;	/* its number */
-	unsigned page, boxes;
-	qboolean box;
-	int width, height;
-	float scale;
-	touch_layout_t pad;
-	int pad_hidden;
-} m_shown;
 static unsigned m_looks;	/* the last number given to a look (M_PageNumber) */
 
 static qboolean
@@ -8239,8 +8242,9 @@ M_Tap(float x, float y)
  * one, so that no tap acts on what the player has not seen, and no button of
  * the touch pad either (Touch_PressedOn), but for the Menu button
  * (IN_TouchMenuKey) and for Back under the loading picture (M_UnseenPress).
- * What is as the last frame showed it has that frame's number, also when it
- * was something else in between; no other number comes twice.
+ * What is as the last frame showed it, with no page opened or left and no
+ * flag changed since, has that frame's number, also when a size or a side was
+ * something else in between; no other number comes twice.
  */
 unsigned
 M_PageNumber(void)

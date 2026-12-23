@@ -4580,6 +4580,45 @@ test_box_went_by_itself(void)
 	M_ForceMenuOff();
 	cls.realtime += 251;
 
+	/* nor does a box that comes and ends with no frame that shows it bring the time to the next menu, where the one before
+	   closed with a box on the screen: one of a page that opens under the loading picture, and one with no menu open */
+	for (int no_menu = 0; no_menu < 2; no_menu++)
+	{
+		const int before = failed;
+
+		M_Menu_SaveGame_f();
+		PadRests();
+		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+		FrameAfter(16);
+
+		if (no_menu)
+		{
+			M_ForceMenuOff();
+			CalibrationFinishedCallback();
+			FrameAfter(1901);
+			M_Menu_Main_f();
+		}
+		else
+		{
+			SCR_BeginLoadingPlaque();
+			M_ForceMenuOff();
+			M_Menu_JoinServer_f();
+			FrameAfter(2001);
+			SCR_EndLoadingPlaque();
+		}
+
+		CHECK(M_GetActiveMenu() && m_popup.string && !Menu_PopupActive(&m_popup));
+		FrameAfter(16);
+		CHECK(M_PageNumber() == M_PageNumber());
+		M_ForceMenuOff();
+		cls.realtime += 251;
+
+		if (failed != before)
+		{
+			printf("  a box that no frame showed, %s\n", no_menu ? "with no menu open" : "under the loading picture");
+		}
+	}
+
 	/* and one that stays open has the time again after its next box */
 	M_Menu_SaveGame_f();
 	PadRests();
