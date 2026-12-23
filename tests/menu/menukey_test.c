@@ -28,6 +28,7 @@ viddef_t viddef;
 client_static_t cls;
 client_state_t cl;
 qboolean keydown[K_LAST];
+int key_repeats[K_LAST], anykeydown, abort_cinematic;
 int num_cl_weaponmodels;
 char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 qboolean japanese_confirm;
@@ -199,7 +200,8 @@ cbufline_t Cbuf_BeginKey(void) { const cbufline_t line = { as_server, 0 }; as_se
 void Cbuf_EndKey(cbufline_t line) { as_server = line.source; }
 /* what waits is tests/unit/test_menu_slots.c's (FIX517) */
 cbufline_t Cbuf_BeginSlots(void) { return (cbufline_t){ as_server, 0 }; }
-qboolean IN_InputOpen(void) { return true; }
+static qboolean input_closed;	/* a pin run, which drops every press */
+qboolean IN_InputOpen(void) { return !input_closed; }
 static long zone_bytes, zone_blocks;
 
 void *
@@ -248,10 +250,20 @@ va(const char *f, ...)
 	return b;
 }
 
+/* the names of a controller's buttons, cut out of cl_keyboard.c (FIX513), and which was asked for behind their end */
+#include "menukey_names.inc"
+static int no_name;
+
 /* the two longest names of cl_keyboard.c's keynames, for two keys of one action */
 char *
 Key_KeynumToString(int k)
 {
+	if (k >= K_JOY_FIRST_BTN)
+	{
+		no_name = (k - K_JOY_FIRST_BTN < (int)ARRLEN(gamepadbtns)) ? no_name : k;
+		return no_name ? "behind the end" : gamepadbtns[k - K_JOY_FIRST_BTN];
+	}
+
 	return (k == 'a') ? "SC_THOUSANDSSEPARATOR" : (k == 'b') ? "SC_DECIMALSEPARATOR" : (k == K_MOUSE1) ? "MOUSE1" :
 		(k == 'w') ? "w" : (k == K_UPARROW) ? "UPARROW" : "key";
 }
@@ -2442,7 +2454,33 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 	return 1;
 }
 
+/* FIX513: the same of IN_GamepadConfirm_Changed, which makes Enter and Esc of a controller's two buttons: the controller
+   in use, whether that is the touch pad, and what SDL says is printed on a controller's lower button */
+enum { SDL_GAMEPAD_BUTTON_SOUTH };
+enum { SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN, SDL_GAMEPAD_BUTTON_LABEL_A, SDL_GAMEPAD_BUTTON_LABEL_B, SDL_GAMEPAD_BUTTON_LABEL_X,
+	SDL_GAMEPAD_BUTTON_LABEL_Y, SDL_GAMEPAD_BUTTON_LABEL_CROSS, SDL_GAMEPAD_BUTTON_LABEL_CIRCLE,
+	SDL_GAMEPAD_BUTTON_LABEL_SQUARE, SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE, NLABELS };
+static int controller_label, *controller = &controller_label;
+qboolean touch_in_use;
+static cvar_t confirm = { .name = "joy_confirm", .string = "" }, *joy_confirm = &confirm;
+
+static int
+SDL_GetGamepadButtonLabel(const int *label, int button)
+{
+	return *label;
+}
+
 #include "menukey_pointer.inc"
+
+/* "joy_confirm" is written, with the touch pad in use or a controller whose lower button is named so */
+static void
+Confirm(int setting, qboolean by_touch, int label)
+{
+	confirm.value = setting;
+	touch_in_use = by_touch;
+	controller_label = label;
+	IN_GamepadConfirm_Changed();
+}
 
 /* a pinch on item i of the menu on top, with the events of one pump: the place, then the key, down and up */
 static void
@@ -3845,6 +3883,41 @@ SCR_UpdateScreen(void)
 	TouchSync();
 }
 
+/* cl_keyboard.c's Key_Event and Key_MarkAllUp (FIX513, check-video-menu.sh cuts them out), with what they ask of the
+   rest of that file: no button of a controller is in the two tables */
+qboolean joy_altselector_pressed;
+static qboolean consolekeys[K_LAST], menubound[K_LAST];
+static qboolean IsInConsole(void) { return cls.key_dest == key_console; }
+static void Key_Message(int key) { (void)key; effects++; }
+static void Key_Console(int key) { (void)key; effects++; }
+void Con_ToggleConsole_f(void) { effects++; }
+/* what a button's bindings ran, with the key that each names and not the time behind it */
+static char bound[256];
+
+void
+Cbuf_AddBindingLine(const char *text, int whose, const char *key)
+{
+	const size_t len = strlen(bound);
+
+	(void)whose;
+	(void)key;
+	snprintf(bound + len, sizeof(bound) - len, "%.*s;", (int)(strrchr(text, ' ') - text), text);
+}
+#include "menukey_event.inc"
+
+/* a press or a release of a button of the controller in use, which the touch pad may be, as IN_KeyEvent hands it on */
+static void
+ButtonEvent(int key, qboolean down)
+{
+	if (IN_InputOpen())
+	{
+		const cbufline_t line = Cbuf_BeginKey();
+
+		Key_Event(key, down, true);
+		Cbuf_EndKey(line);
+	}
+}
+
 /* a press of a button of the touch pad, as IN_Update has it */
 static void
 PadButton(int button)
@@ -3853,9 +3926,9 @@ PadButton(int button)
 	{
 		M_UnseenPress(K_JOY_FIRST_BTN + button);
 	}
-	else if (cls.key_dest == key_menu)
+	else
 	{
-		M_Keydown(K_JOY_FIRST_BTN + button);
+		ButtonEvent(K_JOY_FIRST_BTN + button, true);
 	}
 }
 
@@ -3886,16 +3959,28 @@ PadEvents(void)
 		{
 			PadButton(b);
 		}
+		else if (pad_told.buttons & ~pad_set.buttons & (1u << b))
+		{
+			ButtonEvent(K_JOY_FIRST_BTN + b, false);
+		}
 	}
 
 	pad_told = pad_set;
 }
+
+static qboolean look_changes;	/* FIX513: each frame shows the menu at another scale than the one before, as a line may have it */
 
 /* the end of a turn, the frame after it, and the time to the next turn */
 static void
 FrameAfter(int ms)
 {
 	Touch_Output(&touch, pad_set.axes, &pad_set.buttons);
+
+	if (look_changes)
+	{
+		menuscale.value = (menuscale.value == SCALE) ? SCALE - 1 : SCALE;
+	}
+
 	SCR_UpdateScreen();
 	cls.realtime += ms;
 }
@@ -3985,7 +4070,8 @@ test_pad_before_the_page(void)
 				m->cursor = 4;
 				command[0] = '\0';
 				TapWithControl(order, zone, x, y);
-				CHECK(M_GetActiveMenu() == m && m->cursor == 4 && !command[0]);
+				/* Back goes back from the page that has come (FIX513) */
+				CHECK(M_GetActiveMenu() == ((zone == TZM_BACK) ? &s_game_menu : m) && m->cursor == 4 && !command[0]);
 
 				/* a press on the page as a frame has shown it is taken, in the next turn */
 				if (zone == TZM_OK)
@@ -4107,7 +4193,7 @@ test_pad_before_the_question(void)
 		CHECK(!menukeyitem_delete && removed[0] && !command[0]);
 		M_ForceMenuOff();
 
-		/* each button of the pad would be bound: OK, and Back in the other two rounds */
+		/* each button of the pad would be bound: OK, and Back in the other two rounds, which ends the wait (FIX513) */
 		M_Menu_ControllerButtons_f();
 		PadRests();
 		FingerDownOnNow(2, (n & 2) ? TZM_BACK : TZM_OK);
@@ -4123,7 +4209,7 @@ test_pad_before_the_question(void)
 		PadEvents();
 		FrameAfter(16);
 		PadEvents();
-		CHECK(menukeyitem_bind && !command[0] && M_GetActiveMenu() == &s_controller_buttons_menu);
+		CHECK(menukeyitem_bind == !(n & 2) && !command[0] && M_GetActiveMenu() == &s_controller_buttons_menu);
 		M_Keydown(K_ESCAPE);
 		M_ForceMenuOff();
 
@@ -4153,7 +4239,8 @@ test_pad_before_the_question(void)
 	fake_named = false;
 }
 
-/* a menu that opens over the game: what a finger pressed there does nothing in it */
+/* a menu that opens over the game: what a finger pressed there does nothing in it, but for "Duck", which is Back's button
+   and closes it (FIX513) */
 static void
 test_pad_from_the_game(void)
 {
@@ -4207,7 +4294,8 @@ test_pad_from_the_game(void)
 				PadEvents();
 				FrameAfter(16);
 				PadEvents();
-				CHECK(M_GetActiveMenu() == &s_options_menu && s_options_menu.cursor == 4 && !set_calls);
+				CHECK(M_GetActiveMenu() == ((zones[z] == TZ_CROUCH) ? NULL : &s_options_menu));
+				CHECK(s_options_menu.cursor == 4 && !set_calls);
 				M_ForceMenuOff();
 			}
 		}
@@ -4231,7 +4319,8 @@ test_pad_from_the_game(void)
  * "touch size" and "left-handed", which a server's line can write as well,
  * and whether the pad is there at all: another pad than the last frame drew.
  * A finger on a key as it was drawn, or as it is now, does nothing, whether
- * the next frame draws the pad as before or as it is now. Once a frame has
+ * the next frame draws the pad as before or as it is now, but on Back as it
+ * is now, which goes back (FIX513). Once a frame has
  * drawn the pad the same press is taken.
  */
 static void
@@ -4247,7 +4336,7 @@ test_pad_not_as_drawn(void)
 		{ { 2, true, false }, { 0.5f, true, false } },
 		{ { 1, false, true }, { 1, false, false } }
 	};
-	int keys = 0, rows = 0;
+	int keys = 0, backs = 0, rows = 0;
 
 	fake_state = SAVE_GOOD;
 
@@ -4258,6 +4347,7 @@ test_pad_not_as_drawn(void)
 		const qboolean load = n / 6 % 2, as_drawn = n / 12 % 2, back = n / 24 % 2;
 		menuframework_s *const m = load ? &s_loadgame_menu : &s_savegame_menu;
 		touch_layout_t l;
+		qboolean leaves;
 		float x, y;
 
 		OnGlass(&glasses[p / ARRLEN(pads)]);
@@ -4280,6 +4370,8 @@ test_pad_not_as_drawn(void)
 		Touch_Down(&touch, 2, x, y);
 		Touch_Output(&touch, pad_set.axes, &pad_set.buttons);
 		keys += pad_set.buttons != 0;
+		leaves = pad_set.buttons == 1u << TOUCH_BTN_EAST;
+		backs += leaves;
 		rows += !pad_set.buttons && Menu_HitTest(m, (x - glass->left) * glass->density, (y - glass->top) * glass->density,
 			SCR_GetMenuScale()) >= 0;
 
@@ -4294,11 +4386,11 @@ test_pad_not_as_drawn(void)
 		SCR_UpdateScreen();
 		cls.realtime += 16;
 		PadEvents();
-		CHECK(!FingerUp(2) && M_GetActiveMenu() == m && m->cursor == 4 && !command[0]);
+		CHECK(!FingerUp(2) && M_GetActiveMenu() == (leaves ? NULL : m) && m->cursor == 4 && !command[0]);
 		PadRests();
 
 		/* drawn now, it is the player's */
-		if (!touch_hidden)
+		if (!touch_hidden && !leaves)
 		{
 			CHECK(M_GetActiveMenu() == m);
 			TapOK();
@@ -4318,7 +4410,7 @@ test_pad_not_as_drawn(void)
 	}
 
 	/* many of them were on a key, and some, where a key had been drawn, on a row */
-	CHECK(keys > 0 && rows > 0);
+	CHECK(keys > backs && backs > 0 && rows > 0);
 	touch_size = 1;
 	touch_swapped = touch_hidden = false;
 	fake_state = SAVE_EMPTY;
@@ -4522,6 +4614,18 @@ test_box_went_by_itself(void)
 
 		CHECK(FingerUp(1) == (waited && !by_pad));
 		CHECK(waited ? !strcmp(command, "save save5\n") : (!command[0] && M_GetActiveMenu() == m));
+
+		/* Back goes on in that time (FIX513) */
+		if (!waited)
+		{
+			PadRests();
+			FingerDownOnNow(2, TZM_BACK);
+			FrameAfter(16);
+			PadEvents();
+			CHECK(!command[0] && !M_GetActiveMenu());
+			PadRests();
+		}
+
 		M_ForceMenuOff();
 
 		if (failed != before)
@@ -4592,6 +4696,45 @@ test_box_went_by_itself(void)
 	M_ForceMenuOff();
 	cls.realtime += 251;
 
+	/* nor does a box that comes and ends with no frame that shows it bring the time to the next menu, where the one before
+	   closed with a box on the screen: one of a page that opens under the loading picture, and one with no menu open */
+	for (int no_menu = 0; no_menu < 2; no_menu++)
+	{
+		const int before = failed;
+
+		M_Menu_SaveGame_f();
+		PadRests();
+		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+		FrameAfter(16);
+
+		if (no_menu)
+		{
+			M_ForceMenuOff();
+			CalibrationFinishedCallback();
+			FrameAfter(1901);
+			M_Menu_Main_f();
+		}
+		else
+		{
+			SCR_BeginLoadingPlaque();
+			M_ForceMenuOff();
+			M_Menu_JoinServer_f();
+			FrameAfter(2001);
+			SCR_EndLoadingPlaque();
+		}
+
+		CHECK(M_GetActiveMenu() && m_popup.string && !Menu_PopupActive(&m_popup));
+		FrameAfter(16);
+		CHECK(M_PageNumber() == M_PageNumber());
+		M_ForceMenuOff();
+		cls.realtime += 251;
+
+		if (failed != before)
+		{
+			printf("  a box that no frame showed, %s\n", no_menu ? "with no menu open" : "under the loading picture");
+		}
+	}
+
 	/* and one that stays open has the time again after its next box */
 	M_Menu_SaveGame_f();
 	PadRests();
@@ -4644,21 +4787,508 @@ PressAndLift(int zone, qboolean loading)
 	PadEvents();
 }
 
-/* the control whose key leaves a menu: with "joy_confirm 1" the pad's Back is Enter, and its OK is Esc */
-static int
-Leaves(void)
+/* ---- FIX513: the touch pad's buttons do what they are named ---- */
+
+/* a finger goes down on the control that is drawn with this name */
+static void
+FingerDownNamed(int id, const char *name)
 {
-	return japanese_confirm ? TZM_OK : TZM_BACK;
+	touch_draw_t list[TOUCH_MAX_DRAW];
+	int n, found = 0;
+
+	TouchSync();
+	n = Touch_Drawables(&touch, list, TOUCH_MAX_DRAW);
+
+	for (int i = 0; i < n; i++)
+	{
+		if (list[i].label && !strcmp(list[i].label, name))
+		{
+			Touch_Down(&touch, id, list[i].r.x + list[i].r.w / 2, list[i].r.y + list[i].r.h / 2);
+			found++;
+		}
+	}
+
+	CHECK(found == 1);
 }
 
-/* under the loading picture: the pad but for that control, and a tap on the current item, leave everything as it is */
+/* where a press has led */
+typedef struct
+{
+	const menuframework_s *menu;
+	int depth, cursor, dest, armed, box, set, video;
+	char command[256], removed[256];
+} led_t;
+
+static led_t
+Led(void)
+{
+	led_t l;
+
+	memset(&l, 0, sizeof(l));
+	l.menu = M_GetActiveMenu();
+	l.depth = m_menudepth;
+	l.cursor = l.menu ? l.menu->cursor : -1;
+	l.dest = cls.key_dest;
+	l.armed = menukeyitem_bind + 2 * menukeyitem_delete;
+	l.box = Menu_PopupActive(&m_popup);
+	l.set = set_calls;
+	l.video = num_video_set;
+	snprintf(l.command, sizeof(l.command), "%s", command);
+	snprintf(l.removed, sizeof(l.removed), "%s", removed);
+	return l;
+}
+
+/* a page as its command opens it, drawn, with the cursor on this item (-1: where it is) */
+static menuframework_s *
+OpenFor(void (*open)(void), int cursor)
+{
+	menuframework_s *m;
+
+	M_ForceMenuOff();
+	menukeyitem_bind = false;
+	open();
+	Menu_ClosePopup(&m_popup);	/* two pages open with one, which takes either key */
+	PadRests();
+	m = M_GetActiveMenu();
+
+	if (m && cursor >= 0)
+	{
+		m->cursor = cursor;
+	}
+
+	num_video_set = set_calls = 0;
+	command[0] = removed[0] = '\0';
+	return m;
+}
+
+static void
+OpenVideo(void)
+{
+	OpenVideoPage((const char *const[]){ NULL });
+}
+
+/*
+ * The button drawn as "OK" selects and the one drawn as "Back" goes back, as
+ * the keyboard's Enter and Esc do, in each menu that a command opens, with
+ * each "joy_confirm", also one that is written between the finger and its
+ * press: that is no new look. A controller's two buttons go by the setting.
+ * In a wait for a key each of the four is the answer, as itself.
+ */
+static void
+test_pad_does_what_it_is_named(void)
+{
+	static const int settings[] = { 0, 1, -1, 2, -7, 1000000 };
+	static void (*const waits[])(void) = { M_Menu_Keys_f, M_Menu_Multiplayer_Keys_f, M_Menu_ControllerButtons_f,
+		M_Menu_ControllerAltButtons_f };
+	int menus = 0, presses = 0;
+
+	OnGlass(&glasses[0]);
+	fake_state = SAVE_GOOD;
+	fake_named = true;
+
+	for (int i = 0; i < ncommands; i++)
+	{
+		/* the video menu's command is a stub here */
+		void (*const open)(void) = strcmp(commands[i].name, "menu_video") ? commands[i].open : OpenVideo;
+		menuframework_s *const m = OpenFor(open, -1);
+		/* on the page that confirms a preset it is on "go back" */
+		const int cursor = !m ? -1 : (m == &s_keypreset_confirm_menu) ? 1 : m->cursor, before = failed;
+		led_t key[2];
+
+		CHECK(m);
+
+		/* a wait is below */
+		if (!m || menukeyitem_bind)
+		{
+			continue;
+		}
+
+		for (int back = 0; back < 2; back++)
+		{
+			OpenFor(open, cursor);
+			M_Keydown(back ? K_ESCAPE : K_ENTER);
+			key[back] = Led();
+		}
+
+		/* they tell the two apart, but where the page's one item is "back" */
+		CHECK(memcmp(&key[0], &key[1], sizeof(key[0])) || m == &s_upscale_progress_menu);
+		menus++;
+
+		for (int n = 0; n < (int)ARRLEN(settings) * NLABELS * 2 * 2 * 2; n++)
+		{
+			const int back = n & 1, label = n / 8 % NLABELS, s = n / 8 / NLABELS, wrong = failed;
+			const qboolean controller_used = (n & 2) != 0, late = (n & 4) != 0;
+			const qboolean swapped = settings[s] == 1 || (settings[s] < 0 && label == SDL_GAMEPAD_BUTTON_LABEL_B);
+			led_t led;
+
+			Confirm(settings[late ? (s + 1) % ARRLEN(settings) : s], !controller_used, label);
+			OpenFor(open, cursor);
+
+			if (controller_used)
+			{
+				Confirm(settings[s], false, label);
+				M_Keydown((back != swapped) ? K_BTN_EAST : K_BTN_SOUTH);
+			}
+			else
+			{
+				FingerDownNamed(2, back ? "Back" : "OK");
+				FrameAfter(0);
+				Confirm(settings[s], true, label);
+				PadEvents();
+			}
+
+			led = Led();
+			CHECK(!memcmp(&led, &key[back], sizeof(led)));
+			PadRests();
+			presses++;
+
+			if (failed != wrong && failed == before + 1)
+			{
+				printf("  %s, %s, joy_confirm %d%s, lower button %d%s\n", commands[i].name, back ? "back" : "select",
+					settings[s], late ? " since the finger is down" : "", label, controller_used ? ", a controller's" : "");
+			}
+		}
+	}
+
+	CHECK(menus == ncommands - 1);
+	printf("menukey_test: the names of the touch pad, %d menus, %d presses\n", menus, presses);
+
+	for (int n = 0; n < (int)ARRLEN(waits) * (int)ARRLEN(settings) * 2 * 2; n++)
+	{
+		const int page = n / 4 / ARRLEN(settings), setting = settings[n / 4 % ARRLEN(settings)];
+		const int key = (n & 1) ? K_BTN_EAST : K_BTN_SOUTH;
+		led_t by_key, led;
+
+		for (int by_touch = 0; by_touch < 2; by_touch++)
+		{
+			Confirm(setting, by_touch, (n & 2) ? SDL_GAMEPAD_BUTTON_LABEL_B : SDL_GAMEPAD_BUTTON_LABEL_A);
+			OpenFor(waits[page], 2);
+			M_Keydown(K_ENTER);
+			CHECK(menukeyitem_bind);
+			FrameAfter(16);
+			command[0] = '\0';
+
+			if (by_touch)
+			{
+				FingerDownNamed(2, (n & 1) ? "Back" : "OK");
+				FrameAfter(0);
+				PadEvents();
+				led = Led();
+			}
+			else
+			{
+				M_Keydown(key);
+				by_key = Led();
+			}
+
+			PadRests();
+		}
+
+		/* the page of the keyboard's keys takes no button; the others bind the one that was pressed */
+		CHECK(!memcmp(&led, &by_key, sizeof(led)) && !led.armed && led.menu);
+		CHECK(page ? strstr(led.command, va("\"%s\"", Key_KeynumToString(key + ((page == 3) ? K_JOY_FIRST_BTN_ALT -
+			K_JOY_FIRST_BTN : 0)))) != NULL : !led.command[0]);
+	}
+
+	/* and the line under the two pages of the buttons names them so, also after a swap between the pad and a controller while
+	   the page is open; a wait for a button keeps its own */
+	for (int n = 0; n < (int)ARRLEN(settings) * 2 * 2 * 2; n++)
+	{
+		const int setting = settings[n / 8];
+		const qboolean swap = (n & 2) != 0, by_touch = (n & 4) != 0;
+		const qboolean swapped = !by_touch && (setting == 1 || setting < 0);
+		menuframework_s *m;
+
+		Confirm(setting, swap ? !by_touch : by_touch, SDL_GAMEPAD_BUTTON_LABEL_B);
+		m = OpenFor(waits[2 + n % 2], 2);
+
+		if (swap)
+		{
+			Confirm(setting, by_touch, SDL_GAMEPAD_BUTTON_LABEL_B);
+			FrameAfter(16);
+		}
+
+		CHECK(m->statusbar && !strcmp(m->statusbar, va("%s assigns, %s clears, %s exits",
+			Key_KeynumToString_Joy(swapped ? K_BTN_EAST : K_BTN_SOUTH), Key_KeynumToString_Joy(K_BTN_NORTH),
+			Key_KeynumToString_Joy(swapped ? K_BTN_SOUTH : K_BTN_EAST))));
+		M_Keydown(K_ENTER);
+		FrameAfter(16);
+		CHECK(menukeyitem_bind && !strcmp(m->statusbar, "press a button for this action"));
+	}
+
+	M_ForceMenuOff();
+	Confirm(0, true, 0);
+	video_real = false;
+	num_video_set = 0;
+	fake_state = SAVE_EMPTY;
+	fake_named = false;
+}
+
+/*
+ * The same while the alternate set of a controller's buttons is selected
+ * (+joyaltselector), whatever is bound to a button there: in each menu that a
+ * command opens OK, Back and the d-pad do what Enter, Esc and the arrow keys
+ * do, and the d-pad a second time. A controller's button is that of the set.
+ */
+static void
+test_pad_and_the_alternate_set(void)
+{
+	static const struct { const char *name; int zone, button, key; } pad[] = {
+		{ "OK", TZM_OK, K_BTN_SOUTH, K_ENTER }, { "Back", TZM_BACK, K_BTN_EAST, K_ESCAPE },
+		{ "Up", TZM_UP, K_DPAD_UP, K_UPARROW }, { "Down", TZM_DOWN, K_DPAD_DOWN, K_DOWNARROW },
+		{ "Left", TZM_LEFT, K_DPAD_LEFT, K_LEFTARROW }, { "Right", TZM_RIGHT, K_DPAD_RIGHT, K_RIGHTARROW },
+	};
+	/* the button and its alternate; with the first bound alone the selector leaves it as it is */
+	static const char *const binds[][2] = { { NULL, "+attack" }, { "+moveup", "+attack" }, { NULL, NULL }, { "+moveup", NULL } };
+	const int alternate = K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN;
+	int menus = 0, presses = 0, acts = 0;
+
+	OnGlass(&glasses[0]);
+	fake_state = SAVE_GOOD;
+	fake_named = true;
+
+	for (int i = 0; i < ncommands; i++)
+	{
+		void (*const open)(void) = strcmp(commands[i].name, "menu_video") ? commands[i].open : OpenVideo;
+		menuframework_s *const m = OpenFor(open, -1);
+		const int cursor = !m ? -1 : (m == &s_keypreset_confirm_menu) ? 1 : m->cursor;
+
+		if (!m || menukeyitem_bind)
+		{
+			continue;
+		}
+
+		menus++;
+
+		for (int n = 0; n < (int)ARRLEN(pad) * (int)ARRLEN(binds) * 2; n++)
+		{
+			const int b = n % ARRLEN(pad), button = pad[b].button, before = failed;
+			const char *const *const bind = binds[n / ARRLEN(pad) % ARRLEN(binds)];
+			const qboolean controller_used = n >= (int)(ARRLEN(pad) * ARRLEN(binds));
+			const int key = !controller_used ? pad[b].key : (bind[1] || !bind[0]) ? button + alternate : button;
+			led_t as_opened, want, led;
+
+			Key_FreeBindings();
+			Confirm(0, !controller_used, 0);
+
+			for (int set = 0; set < 2; set++)
+			{
+				if (bind[set])
+				{
+					Key_SetBinding(button + set * alternate, bind[set]);
+				}
+			}
+
+			OpenFor(open, cursor);
+			as_opened = Led();
+
+			for (int press = 0; press < 1 + (b > 1); press++)
+			{
+				M_Keydown(key);
+				want = Led();
+				PadRests();
+			}
+
+			OpenFor(open, cursor);
+			joy_altselector_pressed = true;
+
+			for (int press = 0; press < 1 + (b > 1); press++)
+			{
+				if (controller_used)
+				{
+					ButtonEvent(button, true);
+					led = Led();
+					ButtonEvent(button, false);
+				}
+				else
+				{
+					FingerDownOnNow(2, pad[b].zone);
+					FrameAfter(0);
+					PadEvents();
+					led = Led();
+				}
+
+				PadRests();
+			}
+
+			CHECK(!memcmp(&led, &want, sizeof(led)));
+			CHECK(joy_altselector_pressed && !keydown[button] && !keydown[button + alternate]);
+			joy_altselector_pressed = false;
+			presses++;
+			acts += !controller_used && memcmp(&want, &as_opened, sizeof(want));
+
+			if (failed != before)
+			{
+				printf("  %s, %s%s, bound to \"%s\" and \"%s\"\n", commands[i].name, pad[b].name,
+					controller_used ? " of a controller" : "", bind[0] ? bind[0] : "", bind[1] ? bind[1] : "");
+			}
+		}
+	}
+
+	CHECK(menus == ncommands - 1);
+	printf("menukey_test: the alternate set selected, %d menus, %d presses, %d of the touch pad's do something\n", menus,
+		presses, acts);
+
+	/* in the game the set counts, and each press has its release, also with a menu in between: for "Duck", which is Back,
+	   and "Fire" */
+	for (int n = 0; n < 2 * 2 * 2; n++)
+	{
+		const int button = (n & 1) ? K_TRIG_RIGHT : K_BTN_EAST, second = button + alternate, before = failed;
+		const qboolean by_menu = (n & 2) != 0, late = n / 4;
+		const int key = late ? button : second;
+
+		M_ForceMenuOff();
+		Confirm(0, true, 0);
+		Key_FreeBindings();
+		Key_SetBinding(button, "+movedown");
+		Key_SetBinding(second, "+attack");
+		bound[0] = '\0';
+
+		/* pressed with the set selected, or before it is */
+		joy_altselector_pressed = !late;
+		ButtonEvent(button, true);
+		joy_altselector_pressed = true;
+
+		if (by_menu)
+		{
+			M_Menu_Main_f();
+		}
+
+		ButtonEvent(button, false);
+		CHECK(!strcmp(bound, va(late ? "+movedown %d;-movedown %d;" : "+attack %d;-attack %d;", key, key)));
+		CHECK(!keydown[button] && !keydown[second]);
+
+		/* the next press in a menu counts at once, and the one after it in the game */
+		if (!by_menu)
+		{
+			M_Menu_Main_f();
+		}
+
+		ButtonEvent(K_BTN_EAST, true);
+		CHECK(!M_GetActiveMenu() && cls.key_dest == key_game);
+		ButtonEvent(K_BTN_EAST, false);
+		bound[0] = '\0';
+		ButtonEvent(button, true);
+		ButtonEvent(button, false);
+		CHECK(!strcmp(bound, va("+attack %d;-attack %d;", second, second)) && joy_altselector_pressed);
+
+		if (failed != before)
+		{
+			printf("  \"%s\", %s the set, lifted in %s\n", (n & 1) ? "Fire" : "Duck", late ? "pressed before" : "pressed in",
+				by_menu ? "a menu" : "the game");
+		}
+	}
+
+	/* in the console and in a chat message the set counts too; the message takes the press itself, so only the release has
+	   its line */
+	Key_SetBinding(K_BTN_EAST, "+movedown");
+	Key_SetBinding(K_BTN_EAST_ALT, "+attack");
+
+	for (int n = 0; n < 2; n++)
+	{
+		M_ForceMenuOff();
+		cls.key_dest = n ? key_message : key_console;
+		bound[0] = '\0';
+		effects = 0;
+		ButtonEvent(K_BTN_EAST, true);
+		CHECK(keydown[K_BTN_EAST_ALT] && !keydown[K_BTN_EAST] && effects == n);
+		ButtonEvent(K_BTN_EAST, false);
+		CHECK(!strcmp(bound, va(n ? "-attack %d;" : "+attack %d;-attack %d;", K_BTN_EAST_ALT, K_BTN_EAST_ALT)));
+		CHECK(!keydown[K_BTN_EAST_ALT] && joy_altselector_pressed);
+	}
+
+	/* a controller's release goes by the selector alone, as before */
+	M_ForceMenuOff();
+	Confirm(0, false, 0);
+	joy_altselector_pressed = false;
+	bound[0] = '\0';
+	ButtonEvent(K_TRIG_RIGHT, true);
+	joy_altselector_pressed = true;
+	ButtonEvent(K_TRIG_RIGHT, false);
+	CHECK(!strcmp(bound, va("+movedown %d;-attack %d;", K_TRIG_RIGHT, K_TRIG_RIGHT_ALT)));
+
+	joy_altselector_pressed = false;
+	Key_MarkAllUp();
+	Key_FreeBindings();
+	M_ForceMenuOff();
+	Confirm(0, true, 0);
+	video_real = false;
+	num_video_set = 0;
+	fake_state = SAVE_EMPTY;
+	fake_named = false;
+}
+
+/*
+ * In a wait for a button on the page of the alternate ones a button is bound
+ * as its alternate, once: also where the selector is held and Key_Event has
+ * made it that one before, which it has not where the button alone has a
+ * binding. On the page of the first ones the selector counts for a controller
+ * alone. Each button of a controller, and each of the pad's.
+ */
+static void
+test_wait_for_an_alternate_button(void)
+{
+	static const char *const taken_names[] = { "none", "the first alone", "both" };
+	const int alternate = K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN;
+
+	OnGlass(&glasses[0]);
+
+	for (int n = 0; n < alternate * 3 * 2 * 2 * 2; n++)
+	{
+		const int i = n / 24, taken = n / 8 % 3, button = K_JOY_FIRST_BTN + i, before = failed;
+		const qboolean by_touch = n & 1, selected = (n & 2) != 0, first_page = (n & 4) != 0;
+		const qboolean second = !first_page || (selected && !by_touch && taken != 1);
+
+		Key_FreeBindings();
+		Key_MarkAllUp();
+		Confirm(0, by_touch, 0);
+
+		if (taken)
+		{
+			Key_SetBinding(button, "+moveup");
+		}
+
+		if (taken == 2)
+		{
+			Key_SetBinding(button + alternate, "+attack");
+		}
+
+		OpenFor(first_page ? M_Menu_ControllerButtons_f : M_Menu_ControllerAltButtons_f, 2);
+		M_Keydown(K_ENTER);
+		CHECK(menukeyitem_bind);
+		command[0] = '\0';
+		no_name = 0;
+		joy_altselector_pressed = selected;
+		ButtonEvent(button, true);
+		CHECK(!no_name && !menukeyitem_bind);
+		CHECK(!strcmp(command, va("bind \"%s\" \"%s\"\n", gamepadbtns[i + second * alternate],
+			(first_page ? controller_bindnames : controller_alt_bindnames)[2][0])));
+		ButtonEvent(button, false);
+		joy_altselector_pressed = false;
+
+		if (failed != before)
+		{
+			printf("  %s of %s, the alternate set %s, %s bound, on the %s page\n", gamepadbtns[i], by_touch ? "the touch pad" :
+				"a controller", selected ? "selected" : "not selected", taken_names[taken],
+				first_page ? "first" : "second");
+		}
+	}
+
+	no_name = 0;
+	Key_FreeBindings();
+	M_ForceMenuOff();
+	Confirm(0, true, 0);
+}
+
+/* under the loading picture, or where each frame shows another look: the pad but for Back, and a tap on the current
+   item, leave everything as it is */
 static void
 NothingElseActs(qboolean loading)
 {
 	menuframework_s *const m = M_GetActiveMenu();
 	const int cursor = m ? m->cursor : 0, depth = m_menudepth, armed = menukeyitem_bind + 2 * menukeyitem_delete;
 	const int video_writes = num_video_set;
-	const qboolean box = Menu_PopupActive(&m_popup);
+	const qboolean box = Menu_PopupActive(&m_popup), picture = !look_changes;
 	float x = viddef.width / 2, y = viddef.height / 2;
 
 	CHECK(m);
@@ -4672,7 +5302,7 @@ NothingElseActs(qboolean loading)
 
 	for (int zone = TZM_UP; zone <= TZM_BACK; zone++)
 	{
-		if (zone != Leaves())
+		if (zone != TZM_BACK)
 		{
 			PressAndLift(zone, loading);
 		}
@@ -4684,8 +5314,9 @@ NothingElseActs(qboolean loading)
 	}
 
 	FingerDownNow(1, x, y);
+	FrameAfter(16);
 	CHECK(!FingerUp(1));
-	CHECK(cls.disable_screen && M_GetActiveMenu() == m && m->cursor == cursor && m_menudepth == depth);
+	CHECK(picture == (cls.disable_screen != 0) && M_GetActiveMenu() == m && m->cursor == cursor && m_menudepth == depth);
 	CHECK(armed == menukeyitem_bind + 2 * menukeyitem_delete && box == Menu_PopupActive(&m_popup));
 	CHECK(!effects && num_video_set == video_writes && !command[0] && !removed[0]);
 }
@@ -4748,16 +5379,26 @@ OpenUpscaleRun(void)
 	up_running = 1;
 }
 
+/* a run goes on while its page is closed */
+static void
+OpenMainInUpscaleRun(void)
+{
+	up_running = 1;
+	M_Menu_Main_f();
+}
+
 /*
  * The loading picture stands until the level is there, for two minutes, or
  * for as long as a server says "loading", and Back is the only way out of a
- * menu for a player with touch alone. What it does in each menu that a
- * command opens, and in each state of one: it goes one step back, and selects
- * nothing, binds nothing and deletes nothing. The connection may be gone by
- * then.
+ * menu for a player with touch alone. So it is where each frame shows another
+ * look of the menu than the one before (FIX513). What it does in each menu
+ * that a command opens, and in each state of one: it goes one step back, and
+ * selects nothing, binds nothing and deletes nothing. The connection may be
+ * gone by then. A run of the upscaler it ends under the picture alone, for
+ * that is more than a step back: elsewhere it waits for the run's end.
  */
 static void
-test_back_under_the_loading_picture(void)
+test_back_on_an_unshown_look(void)
 {
 	/* the states in which the first press ends something and the page stays, then those in which it leaves it */
 	static const struct { const char *name; void (*open)(void); qboolean stays; } states[] = {
@@ -4766,6 +5407,7 @@ test_back_under_the_loading_picture(void)
 		{ "a wait for a button", WaitButtons, true }, { "a wait for a second button", WaitAltButtons, true },
 		{ "textures being upscaled", OpenUpscaleRun, true },
 		{ "the warning of \"run\"", OpenRunWarning, false }, { "the warning of \"fit to this Mac\"", OpenFitWarning, false },
+		{ "the main menu while textures are upscaled", OpenMainInUpscaleRun, false },
 	};
 	const int nstates = (int)ARRLEN(states);
 	int walked = 0;
@@ -4774,23 +5416,25 @@ test_back_under_the_loading_picture(void)
 	fake_state = SAVE_GOOD;
 	fake_named = true;
 
-	for (int n = 0; n < (nstates + ncommands) * 2 * 2; n++)
+	for (int n = 0; n < (nstates + ncommands) * 3 * 2; n++)
 	{
-		const int i = n / 4 - nstates, before = failed;
-		const qboolean loading = n & 1;
-		const char *const name = (i < 0) ? states[n / 4].name : commands[i].name;
+		const int state = n / 6, i = state - nstates, before = failed;
+		const qboolean picture = n % 3 < 2, loading = n % 3 == 1;
+		const char *const name = (i < 0) ? states[state].name : commands[i].name;
 		const qboolean question = !strcmp(name, "menu_ (video, question)");	/* whose no puts the old mode back */
 		menuframework_s *m;
-		qboolean stays;
+		qboolean stays, runs, ends;
 		int depth, video_writes;
 
-		japanese_confirm = (n & 2) != 0;
+		Confirm(n / 3 % 2, true, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
 		cls.state = ca_active;
 		M_ForceMenuOff();
 		num_video_set = up_running = up_cancels = 0;
-		((i < 0) ? states[n / 4].open : commands[i].open)();
+		((i < 0) ? states[state].open : commands[i].open)();
 		m = M_GetActiveMenu();
-		stays = (i < 0) ? states[n / 4].stays : menukeyitem_bind;
+		stays = (i < 0) ? states[state].stays : menukeyitem_bind;
+		runs = up_running;
+		ends = runs && stays && picture;
 
 		if (!m)
 		{
@@ -4801,51 +5445,68 @@ test_back_under_the_loading_picture(void)
 
 		PadRests();
 		command[0] = removed[0] = '\0';
-		SCR_BeginLoadingPlaque();
-		cls.state = loading ? ca_active : ca_disconnected;
+		look_changes = !picture;
+
+		if (picture)
+		{
+			SCR_BeginLoadingPlaque();
+			cls.state = loading ? ca_active : ca_disconnected;
+		}
+
 		FrameAfter(16);
 
 		/* this one's box, "Searching for local servers", has an end */
 		if (!stays && Menu_PopupActive(&m_popup))
 		{
 			NothingElseActs(loading);
-			PressAndLift(Leaves(), loading);
+			PressAndLift(TZM_BACK, loading);
 			CHECK(M_GetActiveMenu() == m && !Menu_PopupActive(&m_popup));
 		}
 
 		NothingElseActs(loading);
 		depth = m_menudepth;
 		video_writes = num_video_set;
-		PressAndLift(Leaves(), loading);
+
+		/* a pin run drops Back as it drops every press */
+		input_closed = true;
+		PressAndLift(TZM_BACK, loading);
+		input_closed = false;
+		CHECK(M_GetActiveMenu() == m && m_menudepth == depth && up_running == runs && !up_cancels);
+		CHECK((menukeyitem_bind || menukeyitem_delete || Menu_PopupActive(&m_popup)) == (stays && !runs));
+		PressAndLift(TZM_BACK, loading);
 		CHECK(m_menudepth == depth - !stays && !menukeyitem_bind && !menukeyitem_delete && !Menu_PopupActive(&m_popup));
 		CHECK(!stays || M_GetActiveMenu() == m);
 		CHECK(!command[0] && !removed[0] && !set_calls && (question || num_video_set == video_writes));
-		CHECK(up_cancels == (stays && m == &s_upscale_progress_menu) && !up_running);
+		CHECK(up_cancels == ends && up_running == (runs && !ends));
+		up_running = 0;
 
 		/* and so on, out of every menu under it, to the game, where the console button is */
 		for (int step = 0; step < MAX_MENU_DEPTH && M_GetActiveMenu(); step++)
 		{
 			NothingElseActs(loading);
 			depth = m_menudepth;
-			PressAndLift(Leaves(), loading);
+			PressAndLift(TZM_BACK, loading);
 			CHECK(m_menudepth == depth - 1);
 		}
 
-		CHECK(!M_GetActiveMenu() && cls.key_dest == key_game && cls.disable_screen && !command[0] && !removed[0]);
+		CHECK(!M_GetActiveMenu() && cls.key_dest == key_game && !command[0] && !removed[0]);
+		CHECK(picture == (cls.disable_screen != 0));
 		SCR_EndLoadingPlaque();
+		look_changes = false;
+		menuscale.value = SCALE;
 		PadRests();
 		walked++;
 
 		if (failed != before)
 		{
-			printf("  Back under the loading picture, %s, joy_confirm %d%s\n", name, japanese_confirm,
-				loading ? ", \"loading\" in every turn" : "");
+			printf("  Back %s, %s, joy_confirm %d%s\n", picture ? "under the loading picture" : "where each frame has another look",
+				name, (int)confirm.value, loading ? ", \"loading\" in every turn" : "");
 		}
 	}
 
-	printf("menukey_test: Back under the loading picture, %d walks\n", walked);
+	printf("menukey_test: Back on a look that no frame had shown, %d walks\n", walked);
 	M_ForceMenuOff();
-	japanese_confirm = false;
+	Confirm(0, true, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
 	video_real = false;
 	num_video_set = 0;
 	cls.state = ca_uninitialized;
@@ -4969,13 +5630,13 @@ test_loading_picture(int cinematic)
 	}
 
 	/* Back leaves the menu, under one line "loading" and with one in every turn, at once and when that has lasted longer
-	   than one picture stands; also a press that began before the picture came. With "joy_confirm 1" OK does, not Back */
+	   than one picture stands; also a press that began before the picture came; whatever "joy_confirm" says (FIX513) */
 	for (int n = 0; n < 2 * 2 * 2 * 2; n++)
 	{
 		const qboolean every = n & 1, held = (n & 2) != 0, later = (n & 4) != 0;
 		const int before = failed;
 
-		japanese_confirm = n / 8;
+		Confirm(n / 8, true, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
 		cl.cinematictime = cinematic;
 		M_Menu_Main_f();
 		M_Menu_SaveGame_f();
@@ -4985,7 +5646,7 @@ test_loading_picture(int cinematic)
 
 		if (held)
 		{
-			FingerDownOnNow(2, Leaves());
+			FingerDownOnNow(2, TZM_BACK);
 		}
 
 		SCR_BeginLoadingPlaque();
@@ -5017,11 +5678,11 @@ test_loading_picture(int cinematic)
 				NothingElseActs(every);
 			}
 
-			PressAndLift(Leaves(), every);
+			PressAndLift(TZM_BACK, every);
 		}
 
 		CHECK(M_GetActiveMenu() == &s_main && !command[0]);
-		PressAndLift(Leaves(), every);
+		PressAndLift(TZM_BACK, every);
 		CHECK(!M_GetActiveMenu() && cls.key_dest == key_game && !command[0]);
 		SCR_EndLoadingPlaque();
 		M_ForceMenuOff();
@@ -5029,12 +5690,12 @@ test_loading_picture(int cinematic)
 
 		if (failed != before)
 		{
-			printf("  Back under the loading picture%s, joy_confirm %d%s%s\n", held ? ", held before" : "", japanese_confirm,
+			printf("  Back under the loading picture%s, joy_confirm %d%s%s\n", held ? ", held before" : "", (int)confirm.value,
 				every ? ", \"loading\" in every turn" : "", later ? ", after 122 s" : "");
 		}
 	}
 
-	japanese_confirm = false;
+	Confirm(0, true, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
 	cls.state = ca_uninitialized;
 	cl.cinematictime = 0;
 	fake_state = SAVE_EMPTY;
@@ -5080,6 +5741,54 @@ test_touch_in_a_servers_line(void)
 	Key_FreeBindings();
 }
 
+/* what IN_Update does with a quit, cut out of sdl3.c by tests/check-video-menu.sh; the end of the engine is a count here */
+static int quits;
+
+static void
+QuitEvent(void)
+{
+#define Com_Quit() quits++
+	switch (0)
+	{
+		case 0:
+#include "menukey_quit.inc"
+	}
+#undef Com_Quit
+}
+
+/* FIX513: a quit, Cmd+Q say, is the player's as well where it is read in such a line: it writes the graphics preset that
+   the player had chosen, as each way out of the page does. A server's line that closes the page does not */
+static void
+test_quit_in_a_servers_line(void)
+{
+	for (int way = 0; way < 3; way++)
+	{
+		quits = num_video_set = restarts = 0;
+		OpenVideoPage((const char *const[]){ NULL });
+		VID_MenuRestarted();
+		Slide("graphics preset", K_LEFTARROW);
+		CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+		as_server = way > 0;
+
+		if (way < 2)
+		{
+			QuitEvent();
+		}
+		else
+		{
+			M_ForceMenuOff();
+		}
+
+		CHECK(quits == (way < 2) && as_server == (way > 0) && !M_GetActiveMenu());
+		CHECK(Cvar_VariableValue("r_md5") == (way == 2));
+		as_server = false;
+		VID_MenuRestarted();
+		video_real = false;
+	}
+
+	num_video_set = 0;
+}
+
 static void
 test_taps(void)
 {
@@ -5115,11 +5824,15 @@ test_taps(void)
 	test_pad_from_the_game();
 	test_pad_not_as_drawn();
 	test_tap_between_the_keys();
+	test_pad_does_what_it_is_named();
+	test_pad_and_the_alternate_set();
+	test_wait_for_an_alternate_button();
 	test_box_went_by_itself();
-	test_back_under_the_loading_picture();
+	test_back_on_an_unshown_look();
 	test_loading_picture(0);
 	test_loading_picture(1);
 	test_touch_in_a_servers_line();
+	test_quit_in_a_servers_line();
 	test_video_left();
 	test_video_question();
 	test_video_question_no_room();

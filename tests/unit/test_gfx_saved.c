@@ -262,6 +262,7 @@ gs_show(const char *text)
 menuframework_s *gs_active(void) { return stub_real_menus ? M_GetActiveMenu() : gs_menu; }
 void M_Keydown(int key) { }   /* cl_keyboard.c's above */
 qboolean joy_altselector_pressed;
+qboolean touch_in_use;
 gamepad_labels_t joy_current_lbls;
 void IN_GetClipboardText(char *out, size_t n) { out[0] = '\0'; }
 int IN_SetClipboardText(const char *s) { return 0; }
@@ -459,6 +460,8 @@ static void GsBind_f(void) { Key_SetBinding('g', "t_gs_apply"); }
 
 static void GsClose_f(void) { gs_force_off(); }
 static void GsDrop_f(void) { Cbuf_ResetSource(); gs_force_off(); }
+/* as sdl3.c does with a quit */
+static void GsQuit_f(void) { const cbufline_t line = Cbuf_BeginKey(); gs_force_off(); Cbuf_EndKey(line); }
 static void GsDraw_f(void) { gs_menu->draw(gs_menu); }
 static void GsActions_f(void) { gs_item("preset actions...", true); }
 
@@ -472,6 +475,7 @@ gs_commands(void)
 		Cmd_AddCommand("t_gs_bind", GsBind_f);
 		Cmd_AddCommand("t_gs_close", GsClose_f);
 		Cmd_AddCommand("t_gs_drop", GsDrop_f);
+		Cmd_AddCommand("t_gs_quit", GsQuit_f);
 		Cmd_AddCommand("t_gs_draw", GsDraw_f);
 		Cmd_AddCommand("t_gs_actions", GsActions_f);
 	}
@@ -3224,7 +3228,8 @@ TEST(gfxleave_apply_asks_about_the_three_alone)
 }
 
 /* The window's close button, as "quit" does, closes the menu before the engine ends and writes the configuration, with
-   no frame between: the preset is saved. sdl3.c is not linked here, so its order is read as text. */
+   no frame between: the preset is saved, also where the client reads the quit while a server's line runs (FIX513).
+   sdl3.c is not linked here, so its order is read as text, and tests/menu/menukey_test.c runs its lines. */
 TEST(gfxleave_the_window_closed_keeps_it)
 {
 	const char *text = gs_file("src/client/input/sdl3.c"), *at, *off, *quit;
@@ -3236,13 +3241,16 @@ TEST(gfxleave_the_window_closed_keeps_it)
 	quit = strstr(at, "\t\t\t\tCom_Quit();\n");
 	T_CHECK(off && quit && off < quit && quit < strstr(at, "break;"));
 
-	gs_custom(2);
-	gs_choose(VIDGFX_QUALITY);
-	gs_force_off();
-	gs_in_force(VIDGFX_QUALITY);
-	T_EQ_STR(gs_screen(true), GS_OLD);
-	T_EQ_INT(gs_restarts, 0);
-	gs_custom_end();
+	for (int server = 0; server < 2; server++)
+	{
+		gs_custom(2);
+		gs_choose(VIDGFX_QUALITY);
+		gs_line(server, "t_gs_quit\n");
+		gs_in_force(VIDGFX_QUALITY);
+		T_EQ_STR(gs_screen(true), GS_OLD);
+		T_EQ_INT(gs_restarts, 0);
+		gs_custom_end();
+	}
 }
 
 /* cl_main.c is not linked here: each frame gives the question its time, and the configuration is written around it */

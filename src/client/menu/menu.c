@@ -100,6 +100,20 @@ static menupopup_s m_popup;
 #define BOX_WENT_MS 250
 static int m_boxwait;	/* cls.realtime at the end of that, 0 for none */
 
+/* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
+   menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
+   window's picture lies on the glass, and the keys of the touch pad, with whether they are drawn. */
+static struct
+{
+	unsigned look;	/* its number */
+	unsigned page, boxes;
+	qboolean box;
+	int width, height;
+	float scale;
+	touch_layout_t pad;
+	int pad_hidden;
+} m_shown;
+
 menuframework_s *
 M_GetActiveMenu(void)
 {
@@ -197,8 +211,10 @@ M_ForceMenuOff(void)
 		}
 	}
 
-	/* one whose time is over too, and the quarter of a second after it: the next menu waits for neither (M_Draw) */
+	/* one whose time is over too, that the last frame showed it, and the quarter of a second after it: the next menu
+	   waits for none of them (M_Draw) */
 	Menu_ClosePopup(&m_popup);
+	m_shown.box = false;
 	m_boxwait = 0;
 
 	m_menudepth = 0;
@@ -1360,6 +1376,19 @@ GamepadMenu_StatusPrompt(menuframework_s *m)
 	Menu_SetStatusBar(m, m_gamepadbind_statusbar);
 }
 
+/* the line is made again for each frame: the touch pad and a controller may
+   have changed places since the page was opened (FIX513) */
+static void
+GamepadMenu_Draw(menuframework_s *m)
+{
+	if (!menukeyitem_bind)
+	{
+		GamepadMenu_StatusPrompt(m);
+	}
+
+	Default_MenuDraw(m);
+}
+
 char *controller_bindnames[][2] =
 {
 	{"+attack", "attack"},
@@ -1517,7 +1546,7 @@ static void
 M_Menu_ControllerButtons_f(void)
 {
 	ControllerButtons_MenuInit();
-	s_controller_buttons_menu.draw = Default_MenuDraw;
+	s_controller_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_buttons_menu.key  = ControllerButtons_MenuKey;
 
 	M_PushMenu(&s_controller_buttons_menu);
@@ -1654,7 +1683,13 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 		if (key >= K_JOY_FIRST_BTN && (keybindings[key] == NULL || strcmp(keybindings[key], "+joyaltselector") != 0))
 		{
 			char cmd[1024];
-			key = key + (K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN);   // change input to its ALT mode
+
+			// else Key_Event has done it. The modifier does not tell: also while it is held, a button
+			// that has a binding, and whose alternate has none, comes as itself
+			if (key < K_JOY_FIRST_BTN_ALT)
+			{
+				key = key + (K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN);   // change input to its ALT mode
+			}
 
 			Com_sprintf(cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n",
 					Key_KeynumToString(key), controller_alt_bindnames[item->generic.localdata[0]][0]);
@@ -1685,7 +1720,7 @@ static void
 M_Menu_ControllerAltButtons_f(void)
 {
 	ControllerAltButtons_MenuInit();
-	s_controller_alt_buttons_menu.draw = Default_MenuDraw;
+	s_controller_alt_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_alt_buttons_menu.key  = ControllerAltButtons_MenuKey;
 
 	M_PushMenu(&s_controller_alt_buttons_menu);
@@ -8097,19 +8132,6 @@ M_Init(void)
 	}
 }
 
-/* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
-   menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
-   window's picture lies on the glass, and the keys of the touch pad, with whether they are drawn. */
-static struct
-{
-	unsigned look;	/* its number */
-	unsigned page, boxes;
-	qboolean box;
-	int width, height;
-	float scale;
-	touch_layout_t pad;
-	int pad_hidden;
-} m_shown;
 static unsigned m_looks;	/* the last number given to a look (M_PageNumber) */
 
 static qboolean
@@ -8308,9 +8330,10 @@ M_Tap(float x, float y)
  * it all (M_Covered). Until a frame has shown the change each answer is a new
  * one, so that no tap acts on what the player has not seen, and no button of
  * the touch pad either (Touch_PressedOn), but for the Menu button
- * (IN_TouchMenuKey) and for Back under the loading picture (M_UnseenPress).
- * What is as the last frame showed it has that frame's number, also when it
- * was something else in between; no other number comes twice.
+ * (IN_TouchMenuKey) and for Back (M_UnseenPress).
+ * What is as the last frame showed it, with no page opened or left and no
+ * flag changed since, has that frame's number, also when a size or a side was
+ * something else in between; no other number comes twice.
  */
 unsigned
 M_PageNumber(void)
@@ -8326,17 +8349,21 @@ M_Covered(void)
 
 /*
  * A press of a button of the touch pad that is none for the look of the menu
- * now (Touch_PressedOn): it does nothing, but for Back while the loading
- * picture stands, which may be two minutes. With touch alone Back is the way
- * out of the menu there. It comes as Esc and not as the pad's button, which a
- * wait for a key would bind: Esc selects nothing in any menu. It does not go
- * through IN_KeyEvent, where Esc does nothing under the picture (Key_Event),
- * so it asks and marks here what that does.
+ * now (Touch_PressedOn): it does nothing, but for Back. With touch alone Back
+ * is the way out of the menu where no look counts as shown: the loading
+ * picture may stand for two minutes, and a menu may look different in every
+ * frame (FIX513). It comes as Esc and not as the pad's button, which a wait
+ * for a key would bind: Esc selects nothing in any menu. A run of the upscaler
+ * it would end, which is more than a step back: it does that under the picture
+ * alone. It does not go through IN_KeyEvent, where Esc does nothing under the
+ * picture (Key_Event), so it asks and marks here what that does.
  */
 void
 M_UnseenPress(int key)
 {
-	if (IN_InputOpen() && cls.disable_screen && Key_GetMenuKey(key) == K_ESCAPE)
+	const qboolean ends_run = M_UpscalePageShown() && CL_UpscaleRunning();
+
+	if (IN_InputOpen() && Key_GetMenuKey(key) == K_ESCAPE && (cls.disable_screen || !ends_run))
 	{
 		const cbufline_t line = Cbuf_BeginKey();
 
