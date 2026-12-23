@@ -16,7 +16,11 @@
 #     refused, another count the grant's 78) and a label shown whole;
 #     re-entry through BENCH_LOCK_TOKEN alone (a forged, stale or empty
 #     token, or a caller's GRANT_TOKEN, waits like anyone), a nested call
-#     needing more refused with 69; release on EXIT, TERM and HUP; the stop of the command's whole process group, before the
+#     needing more refused with 69; release on EXIT, TERM and HUP, whole
+#     when a signal comes during it, as is the clean-up of any other
+#     bench.sh command (t_lock_release_signal), and never
+#     blocked by a FIFO where it opens a file (t_lock_release_fifo); the
+#     stop of the command's whole process group, before the
 #     lock is free, on TERM and on INT to the lock shell's group (Ctrl-C),
 #     a grandchild and a command that catches TERM included, with the
 #     lock's grace floor; a TERM in the supervisor's fork window, before
@@ -47,12 +51,13 @@
 #     reclaimed, and each meeting with an older holder, a pass-through
 #     under its hold included, is logged and shown, with a FIFO or a link
 #     at <state>/bridge.log neither read nor written);
-#   - what it starts itself (FIX354): t_lock_stop ends every process it
-#     started when it ends, also early (t_lock_stop_end plants one that TERM
-#     does not end) and when the gate stops the check (t_stopped, within
-#     the gate's 10 s), and neither it nor the whole check leaves a process
-#     with the scratch directory in its arguments: one that is left is a
-#     failure that names its pid (t_end_look);
+#   - what it starts itself (FIX354): a case that calls case_start ends
+#     every process it started when it ends, also early (t_lock_stop_end
+#     plants one in t_lock_stop that TERM does not end) and when the gate
+#     stops the check (t_stopped, within the gate's 10 s), and neither it
+#     nor the whole check leaves a process with the scratch directory in its
+#     arguments: one that is left is a failure that names its pid
+#     (t_end_look);
 #   - the wall-time bound: it stops a grandchild, bounds a command that
 #     ignores TERM, stops the work a command leaves running, ends a
 #     stopped command and its group with 124 (HOW=wall) at its wall
@@ -339,8 +344,8 @@ listed_same() {
 }
 
 # ---- What a case leaves running (FIX354). -----------------------------
-# A case that calls case_start first (t_lock_stop) ends every process it
-# started when its subshell ends, also when it fails early or a mutant
+# A case that calls case_start ends every process it started when its
+# subshell ends, also when it fails early or a mutant
 # makes it: case_end, its EXIT trap. CASE_PIDS is its own list, in the
 # shell and not in a file, so it outlives the scratch directory: a word
 # "<pid>@<start time>" for each pid the case recorded (record, and a pid
@@ -361,14 +366,19 @@ CASE_SIGS='TERM KILL'
 CASE_WAIT=12
 CASE_LOOK=5
 END_LOOK=30
+# how often both look: LOOKS times a second, with a nap of LOOK_NAP between
+LOOKS=10
+LOOK_NAP=0.1
 # a worker of t_workers' short lists: one of the cases, that looks 1 s
 if [ "$WORKER" = probe ]; then WORKER=cases END_LOOK=1; fi
 # stop_soon: a signal ends this run, or comes while it already ends. The
 # gate sends the check's group TERM and KILL 10 s later (gate_grace in
 # scripts/gate-checks.sh), so the clean-up has to be through well before
-# that: these waits, also for one that has begun (left_over's _lo_s).
+# that: these waits, also for one that has begun (left_over's _lo_s). Two
+# looks a second then: each is a ps of every process, and on a busy host ten
+# of them took three seconds (FIX499).
 stop_soon() {
-	CASE_WAIT=2 CASE_LOOK=1 END_LOOK=1 _lo_s=1 _wb=0 STOPPING=1
+	CASE_WAIT=2 CASE_LOOK=1 END_LOOK=1 LOOKS=2 LOOK_NAP=0.5 _lo_s=1 _wb=0 STOPPING=1
 }
 STOPPING=
 # on_signal: from here a signal ends this shell through its EXIT trap, with
@@ -499,8 +509,8 @@ left_over() {
 				}
 			}') || _lo_st=2
 		[ "$_lo_st" -eq 0 ] && [ -z "$LEFT" ] && return 1
-		[ "$_lo_n" -lt $((_lo_s * 10)) ] || return "$_lo_st"
-		sleep 0.1
+		[ "$_lo_n" -lt $((_lo_s * LOOKS)) ] || return "$_lo_st"
+		sleep "$LOOK_NAP"
 		_lo_n=$((_lo_n + 1))
 	done
 }
@@ -534,8 +544,8 @@ case_start() {
 case_gone() {
 	_cg=0
 	while ! case_walk || [ -n "$CASE_LIVE" ]; do
-		[ "$_cg" -lt $((CASE_WAIT * 10)) ] || return 1
-		sleep 0.1
+		[ "$_cg" -lt $((CASE_WAIT * LOOKS)) ] || return 1
+		sleep "$LOOK_NAP"
 		_cg=$((_cg + 1))
 	done
 	return 0
@@ -625,7 +635,8 @@ cleanup() {
 	# here, since nothing recorded it. A lock shell that TERM reached just
 	# now may give its command 20 s.
 	left_none "$END_LOOK" "at its end" || _ok=
-	rm -rf "${tmp:?}"
+	# (a signal may have come while a test had a mode taken away)
+	rm -rf "${tmp:?}" 2> /dev/null || { chmod -R u+rwx "${tmp:?}" && rm -rf "${tmp:?}"; }
 	[ "${_ok:-}" = 1 ] || exit "${STOPPED:-1}"
 }
 trap cleanup EXIT
@@ -1493,9 +1504,14 @@ t_lock_tokens() {
 }
 
 # grandchild <dir>: writes <dir>/gc.sh, a command whose grandchild writes
-# its pid to $1, then "$3-late" to the log $2 after $4 seconds (1.5); and
+# its pid to $1, then "$3-late" to the log $2: after $4 seconds, or, with no
+# $4, as soon as the lock it runs under is free and never before, so it
+# still runs whenever a signal is sent, however slow the host (FIX499); and
 # <dir>/stubborn.sh, a command that catches TERM, says so in $2 and goes on
-# (its pid in $1).
+# (its pid in $1). Each of these two loops ends by itself, with no line,
+# after 600 naps, 60 s at least and longer than any one wait of a case, so
+# a KILL of the check, or a supervisor that cannot stop it, leaves neither
+# for ever.
 # gc.sh's shells print nothing: its first line, GC_QUIET, sends their
 # standard error to /dev/null. A shell prints a job notice ("<script>: line
 # 1: <pid> Terminated: 15 <command>") for a foreground child that a signal
@@ -1510,13 +1526,14 @@ grandchild() {
 	{
 		printf '%s\n' "$GC_QUIET"
 		cat << 'EOF'
-sh -c 'echo $$ > "$1"; sleep "${4:-1.5}"; echo "$3-late" >> "$2"' gc "$@"
+sh -c 'echo $$ > "$1"; if [ -n "${4:-}" ]; then sleep "$4"; else _n=0; while [ -f "$BENCH_STATE/grant/h.$BENCH_LOCK_TOKEN" ]; do [ "$_n" -lt 600 ] || exit 0; sleep 0.1; _n=$((_n + 1)); done; fi; echo "$3-late" >> "$2"' gc "$@"
 EOF
 	} > "${1:?}/gc.sh"
 	cat > "${1:?}/stubborn.sh" << 'EOF'
 trap 'echo got-term >> "$2"' TERM
 echo $$ > "$1"
-while :; do sleep 0.1; done
+_n=0
+while [ "$_n" -lt 600 ]; do sleep 0.1; _n=$((_n + 1)); done
 EOF
 }
 
@@ -1625,7 +1642,7 @@ except subprocess.TimeoutExpired:
 	[ "$fails" -eq 0 ]
 }
 
-# stop_plant: a command of the case that ends neither by itself nor on TERM
+# stop_plant: a command of the case that ends neither soon nor on TERM
 # and runs below a shell that ends on TERM; then the case ends early. The
 # command is known by its pid file (written once it catches TERM) alone,
 # and $E/plant holds both with their identity for t_lock_stop_end.
@@ -1658,11 +1675,11 @@ t_lock_stop() {
 	# The fixture prints no job notice itself, so the check at the end sees
 	# the lock shell's lines alone: its grandchild ends by TERM while gc.sh
 	# lives on (the order a TERM to the group can take under load), under
-	# the lock and into one file, as below. gc.sh then exits with 143, and
-	# its leftover sleep is stopped by the lock.
-	start sh "$R/bench.sh" lock run quiet -- sh "${E:?}/gc.sh" "${E:?}/gc.quiet" "${E:?}/log" quiet 3 > "${E:?}/quiet.out" 2>&1
+	# the lock and into one file, as below. gc.sh then exits with 143; its
+	# leftover sleep of 0.1 s ends by itself or is stopped by the lock.
+	start sh "$R/bench.sh" lock run quiet -- sh "${E:?}/gc.sh" "${E:?}/gc.quiet" "${E:?}/log" quiet > "${E:?}/quiet.out" 2>&1
 	_h=$BG
-	wait_file 5 "${E:?}/gc.quiet" || bad "stop: the quiet probe's grandchild never started"
+	wait_file 30 "${E:?}/gc.quiet" || bad "stop: the quiet probe's grandchild never started"
 	# the pid read with its start time, and signalled only while it still
 	# has it (FIX171)
 	_gq=$(cat "${E:?}/gc.quiet" 2> /dev/null) || _gq=
@@ -1679,7 +1696,7 @@ t_lock_stop() {
 	# the lock is free.
 	start sh "$R/bench.sh" lock run gc -- sh "${E:?}/gc.sh" "${E:?}/gc.term" "${E:?}/log" term > "${E:?}/term.out" 2>&1
 	_h=$BG
-	wait_file 5 "${E:?}/gc.term" || bad "stop: the grandchild never started"
+	wait_file 30 "${E:?}/gc.term" || bad "stop: the grandchild never started"
 	kill -TERM "$_h"
 	_st=0
 	if ended 15 "$_h" "stop: the lock shell did not exit on TERM"; then collect "$_h" || _st=$?; fi
@@ -1693,20 +1710,23 @@ t_lock_stop() {
 	# is checked after them.
 	mkdir "${E:?}/s2"
 	start sh -c 'st=0; env BENCH_STATE="$1/state" BENCH_STOP_GRACE=0 sh "$2/bench.sh" lock run stubborn -- sh "$3" "$1/pid" "$1/log" > "$1/out" 2>&1 || st=$?; echo "$st" > "$1/st"; date +%s > "$1/end"' x "${E:?}/s2" "$R" "${E:?}/stubborn.sh"
-	wait_file 5 "${E:?}/s2/pid" || bad "stop: the stubborn command never started"
+	wait_file 30 "${E:?}/s2/pid" || bad "stop: the stubborn command never started"
 	_sl=$(env BENCH_STATE="${E:?}/s2/state" sh "$R/bench.sh" lock status | sed -n 's/^lock=held .* pid=\([0-9]*\) child=.*/\1/p')
 	record "$_sl"
 	_sli=$(pid_id "$_sl") || _sli=
 	# The TERM goes only while the lock shell still has the identity read
 	# with it (FIX171): run with that identity replaced (decoy), the site
-	# sends nothing; the last run, own, sends it. The grace floor is timed
-	# from that TERM, not from before the decoy runs.
+	# sends nothing; the last run, own, sends it. Two clocks: the grace
+	# floor is timed from _t0, just before that TERM, and the upper bound
+	# from _ts, after it, so neither counts the time the site takes against
+	# the lock.
 	for _how in other none nops own; do
 		[ "$_how" != own ] || _t0=$(date +%s)
 		decoy "$_how" "$_sli"
 		{ pid_same "$_sl" "$_id" && kill -TERM "$_sl"; } || [ "$_how" != own ] || bad "stop: the stubborn command's lock shell is not running, or is not the process read (FIX171)"
 		decoy_end "$_how" "stop: the TERM to the stubborn command's lock shell"
 	done
+	_ts=$(date +%s)
 	# Ctrl-C at a terminal: INT to the lock run's process group, which
 	# holds the grant (the lock run's pid) but not the lock shell, which
 	# runs in a group of its own (FIX314).
@@ -1717,7 +1737,7 @@ t_lock_stop() {
 		set +m
 		settle "$_h"
 		record "$_h"
-		wait_file 5 "${E:?}/gc.int" || bad "stop: the grandchild never started (INT)"
+		wait_file 30 "${E:?}/gc.int" || bad "stop: the grandchild never started (INT)"
 		kill -s INT -- "-$_h"
 		_st=0
 		if ended 15 "$_h" "stop: the lock shell did not exit on INT to its group"; then collect "$_h" 2> /dev/null || _st=$?; fi
@@ -1740,7 +1760,7 @@ t_lock_stop() {
 		set +m
 		settle "$_h"
 		record "$_h"
-		wait_file 5 "${E:?}/gc.lsint" || bad "stop: the grandchild never started (INT to the lock shell)"
+		wait_file 30 "${E:?}/gc.lsint" || bad "stop: the grandchild never started (INT to the lock shell)"
 		_ls=$(B lock status | sed -n 's/^lock=held label=lsint .* child=\([0-9]*\) .*/\1/p')
 		case $_ls in
 		'' | 0* | *[!0-9]*) bad "stop: lock status named no lock shell for lsint" ;;
@@ -1765,10 +1785,10 @@ t_lock_stop() {
 	# lock until a signal stops the lock shell, whose supervisor sends the
 	# group TERM and CONT, so the stop ends it and frees the lock, never a
 	# wait without end once the lock shell is signalled.
-	start env BENCH_STOP_GRACE=0 sh "$R/bench.sh" lock run stopped -- sh "${E:?}/gc.sh" "${E:?}/gc.stop" "${E:?}/log" stopped 30 > "${E:?}/stopped.out" 2>&1
+	start env BENCH_STOP_GRACE=0 sh "$R/bench.sh" lock run stopped -- sh "${E:?}/gc.sh" "${E:?}/gc.stop" "${E:?}/log" stopped > "${E:?}/stopped.out" 2>&1
 	_h=$BG
-	wait_held 5 stopped || bad "stop: the stopped command's holder never showed"
-	wait_file 5 "${E:?}/gc.stop" || bad "stop: the stopped command's grandchild never started"
+	wait_held 30 stopped || bad "stop: the stopped command's holder never showed"
+	wait_file 30 "${E:?}/gc.stop" || bad "stop: the stopped command's grandchild never started"
 	_gs=$(cat "${E:?}/gc.stop" 2> /dev/null) || _gs=
 	_c=$(ps -o pgid= -p "$_gs" 2> /dev/null | tr -d ' ') || _c=
 	case $_c in
@@ -1781,15 +1801,13 @@ t_lock_stop() {
 	[ "$_st" -eq 143 ] || bad "stop: wanted exit 143 from a stopped command's lock shell on TERM, got $_st"
 	[ "$(B lock status)" = lock=free ] || bad "stop: a stopped command's lock was not released"
 	outlived "$(cat "${E:?}/gc.stop")" "stop: the stopped command's grandchild outlived the lock"
-	# A command that exits and leaves work running in its group (its line
-	# due after 3 s, past the 1 to 2 s it is given): the work is stopped
-	# before the lock is free. Checked below, once it would have written.
+	# A command that exits and leaves work running in its group: the work is
+	# stopped before the lock is free. Its line is looked for below.
 	_st=0
-	B lock run left -- sh -c 'sh "$1" "$2" "$3" left 3 & echo left-end >> "$3"' x "${E:?}/gc.sh" "${E:?}/gc.left" "${E:?}/log" 2> "${E:?}/left.err" || _st=$?
+	B lock run left -- sh -c 'sh "$1" "$2" "$3" left & echo left-end >> "$3"' x "${E:?}/gc.sh" "${E:?}/gc.left" "${E:?}/log" 2> "${E:?}/left.err" || _st=$?
 	[ "$_st" -eq 0 ] || bad "stop: a command that left work running exited $_st"
 	[ "$(B lock status)" = lock=free ] || bad "stop: the lock was not released after a command that left work running"
 	grep -q '^bench: stopped what the command left running' "${E:?}/left.err" || bad "stop: the work a command left running was not said"
-	_tl=$(date +%s)
 	# A command that exits and leaves one that catches TERM running in its
 	# group: the leftover gets TERM at once (the supervisor's stop at the
 	# leader's exit, TASK221 slice 3; it was given 1 to 2 s first) and the
@@ -1810,7 +1828,7 @@ t_lock_stop() {
 		printf '%s\n' 'st=0; sh "$1/bench.sh" lock run tty -- sh -c "stty -echo < /dev/tty; echo after-stty" > "$2/tty.out" 2>&1 || st=$?; echo "$st" > "$2/tty.st"' > "${E:?}/tty.sh"
 		start env BENCH_STOP_GRACE=0 script -q /dev/null sh "${E:?}/tty.sh" "$R" "${E:?}" < /dev/null > /dev/null 2>&1
 		_h=$BG
-		wait_held 5 tty || bad "stop: the terminal command's holder never showed"
+		wait_held 30 tty || bad "stop: the terminal command's holder never showed"
 		_tp=$(B lock status 2> /dev/null | sed -n 's/^lock=held .* pid=\([0-9]*\) child=.*/\1/p') || _tp=
 		case $_tp in
 		'' | *[!0-9]*) bad "stop: no lock shell read for the terminal command" ;;
@@ -1830,7 +1848,7 @@ t_lock_stop() {
 	_t1=$(cat "${E:?}/s2/end" 2> /dev/null || echo 0)
 	[ "$(cat "${E:?}/s2/st" 2> /dev/null)" = 143 ] || bad "stop: wanted exit 143 from the stubborn command's lock shell, got $(cat "${E:?}/s2/st" 2> /dev/null)"
 	[ $((_t1 - _t0)) -ge 4 ] || bad "stop: with BENCH_STOP_GRACE=0 the lock shell killed its command after $((_t1 - _t0)) s, under its floor of 5 s"
-	[ $((_t1 - _t0)) -le 9 ] || bad "stop: a command that ignores TERM was stopped after $((_t1 - _t0)) s, not within the grace floor of 5 s and a margin"
+	[ $((_t1 - _ts)) -le 9 ] || bad "stop: a command that ignores TERM was stopped after $((_t1 - _ts)) s, not within the grace floor of 5 s and a margin"
 	[ "$(env BENCH_STATE="${E:?}/s2/state" sh "$R/bench.sh" lock status)" = lock=free ] || bad "stop: the stubborn command's lock was not released"
 	grep -q got-term "${E:?}/s2/log" || bad "stop: the stubborn command never got TERM"
 	outlived "$(cat "${E:?}/s2/pid")" "stop: the stubborn command outlived the lock"
@@ -1847,8 +1865,8 @@ t_lock_stop() {
 		cat "${E:?}/foreign"
 		bad "stop: the lock shell printed a line that is not its own (a job notice), above"
 	fi
-	# By now each grandchild would have written its line.
-	while [ "$(date +%s)" -le $((_tl + 3)) ]; do sleep 0.2; done
+	# A grandchild that still ran once its lock was free has written its line
+	# by now: the last of those locks was freed before the 5 s of l2 began.
 	if grep -q 'late$' "${E:?}/log"; then bad "stop: something wrote after the lock was free: $(grep 'late$' "${E:?}/log" | tr '\n' ' ')"; fi
 	outlived "$(cat "${E:?}/gc.left" 2> /dev/null)" "stop: the work a command left running outlived the lock"
 	[ "$fails" -eq 0 ]
@@ -1889,16 +1907,146 @@ t_lock_tostop() {
 	[ "$fails" -eq 0 ]
 }
 
+# t_lock_release_signal (FIX499): a signal to the lock shell while it
+# releases (run), and to the group of another bench.sh command, as a Ctrl-C
+# sends it, while that removes its temporary directory (case). A cat and an rm
+# on the PATH of this one command hold it where it reads the quiet marker,
+# before it has removed anything, or where it removes the directory: they
+# make the file here, then nap until the case has made the file go, at most
+# 120 times (60 s at least), so a KILL of the check does not leave them for
+# ever. The case makes go only once it has sent the signal, so within those
+# naps the signal comes first however slow the host. A command that never gets
+# there makes no here: the case is then red after 30 s, and makes go all the
+# same. The record that the run leaves names a group that has gone.
+t_lock_release_signal() {
+	fresh relsig
+	case_start
+	for _sg in TERM HUP INT; do
+		if [ "$_sg" = INT ] && [ -z "$INT_OK" ]; then
+			echo "$me: SIGINT is ignored where this check runs, so the INT part of t_lock_release_signal is skipped"
+			continue
+		fi
+		for _sc in run case; do
+			fresh "relsig-$_sg-$_sc"
+			mkdir "${E:?}/bin" "${E:?}/tmp"
+			for _sb in cat rm; do
+				printf '#!/bin/sh\ncase "$*" in\n*/state/quiet | -rf\\ */tmp/bench.*) echo 1 > "%s/here"; n=0; while [ ! -e "%s/go" ] && [ "$n" -lt 120 ]; do sleep 0.5; n=$((n + 1)); done ;;\nesac\nexec "%s" "$@"\n' "${E:?}" "${E:?}" "$(command -v "$_sb")" > "${E:?}/bin/$_sb"
+				chmod +x "${E:?}/bin/$_sb"
+			done
+			_w=0
+			set -- case null-sleep
+			if [ "$_sc" = run ]; then
+				_w=7
+				set -- lock run --quiet rs -- sh -c 'cd "$1/held" && mkdir "$BENCH_LOCK_TOKEN" && printf "pid=999999\ngroup=999999\n" > "$BENCH_LOCK_TOKEN/untold.999999"; exit 7' x "${E:?}/state"
+			fi
+			set -m
+			env PATH="${E:?}/bin:$PATH" TMPDIR="${E:?}/tmp" sh "$R/bench.sh" "$@" > "${E:?}/out" 2>&1 &
+			_h=$!
+			set +m
+			settle "$_h"
+			record "$_h"
+			_st=0 _msg= _sp=-$_h
+			if wait_file 30 "${E:?}/here"; then
+				[ "$_sc" != run ] || _sp=$(sed -n 's/^pid=//p' "${E:?}/state/quiet")
+				kill -s "$_sg" -- "$_sp" || _msg="the signal was not sent"
+			else
+				_msg="it never got to the file it was to be held at: $(tr '\n' '|' < "${E:?}/out")"
+			fi
+			: > "${E:?}/go"
+			[ -z "$_msg" ] || bad "relsig: $_sc: $_sg: $_msg"
+			if ended 30 "$_h" "relsig: $_sc: $_sg: it did not end"; then collect "$_h" 2> /dev/null || _st=$?; fi
+			[ "$_st" -eq "$_w" ] || bad "relsig: $_sc: $_sg in the clean-up: wanted the command's status $_w, got $_st"
+			[ "$_sc" != run ] || [ "$(grep -c ' freed label=rs ' "${E:?}/state/lock.log")" -eq 1 ] || bad "relsig: $_sc: $_sg in the clean-up: no freed row"
+			_l=$(cd "${E:?}" && ls -d state/quiet state/lock state/held/* tmp/bench.* 2> /dev/null | tr '\n' ' ')
+			[ -z "$_l" ] || bad "relsig: $_sc: $_sg in the clean-up left $_l"
+		done
+	done
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_release_fifo (FIX499): the release, which takes no signal, blocks on
+# no file: lock status and a lock run each leave a FIFO at <state>/quiet or
+# <state>/lock.log and end by themselves (bounded and freed as in
+# t_lock_bridge_log); a link at each is not followed; a FIFO, a directory or a
+# link (to a record of a group that has gone, or to a directory) at a
+# record's name keeps the lock until the command that the note names has run
+# (rm -f, or rm -rf for the directory).
+t_lock_release_fifo() {
+	fresh relfifo
+	case_start # a signal waits for the part, whose shell ends what it started
+	parts release_fifo open link record
+}
+# release_fifo_open [<file>]: a FIFO at each of the two files, or at that one
+release_fifo_open() {
+	case_start
+	for _ff in ${1:-quiet lock.log}; do
+		for _fk in status run; do
+			fresh "relfifo-$_ff-$_fk"
+			mkdir "${E:?}/state" && mkfifo "${E:?}/state/$_ff" || bad "release-fifo: cannot make a FIFO"
+			_w=0 _msg=
+			set -- status
+			if [ "$_fk" = run ]; then _w=7 && set -- run rf -- sh -c 'exit 7'; fi
+			start sh "$R/bench.sh" lock "$@" > "${E:?}/out" 2>&1
+			_h=$BG
+			wait_gone 15 "$_h" || _msg="lock $_fk hung on a FIFO at <state>/$_ff"
+			[ -p "${E:?}/state/$_ff" ] || _msg="${_msg:+$_msg; }lock $_fk did not leave the FIFO at <state>/$_ff"
+			bridge_unfifo "${E:?}/state/$_ff"
+			finish release-fifo "$_h" "$_w"
+			[ -z "$_msg" ] || bad "release-fifo: $_msg"
+		done
+	done
+	[ "$_ff" != lock.log ] || grep -q '^bench: not logged: <state>/lock.log is not a regular file.*: freed label=rf ' "${E:?}/out" || bad "release-fifo: the lock run did not say that its freed row is not in lock.log: $(tr '\n' '|' < "${E:?}/out")"
+}
+release_fifo_link() {
+	case_start
+	fresh relfifo-link
+	B lock run --quiet rl -- sh -c 'cd "$1" && for f in quiet lock.log; do mv "$f" "../$f" && ln -s "../$f" "$f"; done' x "${E:?}/state" 2> /dev/null || bad "release-fifo: the lock run with the links failed"
+	[ -h "${E:?}/state/quiet" ] || bad "release-fifo: the release read the quiet marker through a link"
+	[ "$(grep -c . "${E:?}/lock.log")" -eq 1 ] || bad "release-fifo: the release wrote to lock.log through a link"
+}
+# release_fifo_record [<kind>]: each of the four at a record's name, or that one
+release_fifo_record() {
+	case_start
+	for _mk in ${1:-fifo directory link dirlink}; do
+		fresh relfifo-record
+		_fk=f
+		case $_mk in
+		fifo) _mk=mkfifo ;;
+		directory) _mk=mkdir _fk=rf ;;
+		link) _mk='ln -s ../../../gone' ;;
+		dirlink) _mk='ln -s ..' ;;
+		*) no_proof "release-fifo: no record of the kind $_mk" ;;
+		esac
+		printf 'pid=999999\ngroup=999999\n' > "${E:?}/gone"
+		start sh "$R/bench.sh" lock run rr -- sh -c 'cd "$1/held" && mkdir "$BENCH_LOCK_TOKEN" && $2 "$BENCH_LOCK_TOKEN/untold.999999"; exit 7' x "${E:?}/state" "$_mk" > "${E:?}/out" 2>&1
+		_h=$BG
+		wait_file 15 "${E:?}/out" || : # the release's note, the first line there
+		_rm=$(sed -n "s|^bench: keeping the lock while recorded pid 999999 .*: \\(rm -$_fk '[^']*/untold\\.999999'\\)\$|\\1|p" "${E:?}/out")
+		[ -n "$_rm" ] && sh -c "$_rm" || bad "release-fifo: a $_mk at a record's name did not keep the lock, said with the rm -$_fk that removes it: $(tr '\n' '|' < "${E:?}/out")"
+		finish release-fifo "$_h" 7
+		[ "$(B lock status)" = lock=free ] || bad "release-fifo: the lock was not free once the named command had removed what $_mk made at a record's name"
+	done
+}
+
 # t_lock_stop_end (FIX354): t_lock_stop ends what it started when it ends
 # early. It runs with stop_plant, which ends it with 3: the planted command
 # must be gone, and the case must have found nothing left. Nothing here is
-# timed: the command is recorded after it catches TERM and never ends by
-# itself. What is found running is ended here, by the pid and the start
+# timed: the command is recorded after it catches TERM and ends by itself
+# only after a minute. What is found running is ended here, by the pid and the start
 # time stop_plant wrote down, before anything is said, so a mutant of the
 # clean-up leaves nothing either.
+# stop_plant_end: ends the plant on a signal too, which a mutant of case_end
+# leaves: by its pid file, there before stop_plant has written plant, then by
+# that.
+stop_plant_end() {
+	_sp=$(cat "${tmp:?}/stop/plant.pid" 2> /dev/null) || _sp=
+	case $(ps -ww -o args= -p "${_sp:-0}" 2> /dev/null) in
+	*"/${tmp##*/}/stop/plant.pid "*) kill -s KILL "$_sp" ;;
+	esac
+	while read -r _sp _si; do if pid_same "$_sp" "$_si"; then kill -s KILL "$_sp"; fi; done < "${tmp:?}/stop/plant"
+}
 t_lock_stop_end() {
-	# a signal ends the plant too, which a mutant of case_end leaves
-	trap 'while read -r _sp _si; do if pid_same "$_sp" "$_si"; then kill -s KILL "$_sp"; fi; done < "${tmp:?}/stop/plant"' EXIT
+	trap stop_plant_end EXIT
 	on_signal
 	_se=0
 	(STOP_PLANT=1 && t_lock_stop) > "${tmp:?}/stop-end.out" 2>&1 || _se=$?
@@ -1951,7 +2099,7 @@ t_stopped() {
 	set +m
 	record "$_h"
 	wait_file 15 "${E:?}/plant" || bad "stopped: the planted command never started: $(cat "${E:?}/out")"
-	kill -s TERM -- "-$_h"
+	pid_running "$_h" && kill -s TERM -- "-$_h"
 	_sr=
 	if ! wait_gone 10 "$_h"; then
 		kill -s KILL -- "-$_h"
@@ -2241,6 +2389,13 @@ t_core_id() {
 			bench_lock_untold_live || nok "record: $_how: a live record was not taken as live"
 			unset -f ps
 		done
+		# That group record in a directory that can be listed but not searched
+		# (mode 600): it is held as one that cannot be read, not as a hand
+		# record, whose removal is offered while the group runs (FIX499).
+		chmod 600 "${BENCH_LOCK_HOLD:?}"
+		bench_lock_untold_live || :
+		chmod 700 "${BENCH_LOCK_HOLD:?}"
+		[ "$BENCH_LOCK_UNREAD/$BENCH_LOCK_HAND" = "$_d/" ] || [ "$(id -u)" -eq 0 ] || nok "record: in a directory that cannot be searched: unread=[$BENCH_LOCK_UNREAD] hand=[$BENCH_LOCK_HAND], not unread=[$_d]"
 		# lock status names a live grant's live records: a grant of this
 		# test's own (label stale), its token read from its holder file.
 		bench_grant
@@ -3137,7 +3292,8 @@ t_lock_bridge_status() {
 # bridge_unfifo <fifo>: frees every process an open of <fifo> blocks, a
 # reader or a writer: moves it out of its name, opens it for reading and
 # writing (which does not block) five times, a tenth of a second each,
-# then removes it.
+# then removes it. t_lock_release_fifo uses it too, so it stays when the
+# bridge goes.
 bridge_unfifo() {
 	_uf=${E:?}/fifo.gone
 	mv -f "$1" "${_uf:?}" 2> /dev/null || return 0
@@ -5054,6 +5210,7 @@ t_workers_left() {
 	[ "$_wr" = " the-workers'-make " ] || bad "workers: a worker that found a process left did not fail the phase: it failed for:$_wr"
 }
 t_workers_killed() {
+	case_start # a signal to the real check ends what is started here
 	w_run 2 w_killed w_ok
 	_p= _q=
 	read -r _p _q < "$W/probe/went-on" || bad "workers: the case of the killed worker did not start: $_wo"
@@ -5161,7 +5318,7 @@ t_workers_alone() {
 
 # ---- The real tree. ---------------------------------------------------
 # (the two longest first: a worker is not left alone with one at the end)
-all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
+all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -5413,8 +5570,8 @@ gc_notice() {
 }
 item gc-notice gc_notice || mfail=1
 # FIX354: the clean-up of t_lock_stop, of this file too: dropped, without
-# its KILL, the scan for what is left seeing nothing, the long waits kept
-# after a signal, a signal on an older walk's word, and the scan not made.
+# its KILL, the scan for what is left seeing nothing, a signal on an older
+# walk's word, and the scan not made.
 # own_mutant <name> <function that makes it> <test> <text of the failure>
 # [<text the same line holds too>]
 own_mutant() {
@@ -5439,13 +5596,11 @@ own_run() {
 end_dropped() { CASE_SIGS=; }
 end_no_kill() { CASE_SIGS=TERM; }
 scan_blind() { left_over() { return 1; }; }
-long_waits() { stop_soon() { :; }; }
 stale_walk() { case_live() { case_walk || :; }; }
 look_dropped() { left_none() { :; }; }
 other_unasked() { other_lives() { return 0; }; }
 own_mutant end-dropped end_dropped t_lock_stop_end 'still runs with the scratch path in its arguments: pid' || mfail=1
 own_mutant end-no-kill end_no_kill t_lock_stop_end 'still runs with the scratch path in its arguments: pid' || mfail=1
-own_mutant long-waits long_waits t_stopped 'still ran; the scratch directory is left;' || mfail=1
 own_mutant stale-walk stale_walk t_end_look "on an older walk's word" || mfail=1
 own_mutant look-dropped look_dropped t_end_look "the check's cleanup did not fail" || mfail=1
 own_mutant scan-blind scan_blind t_lock_stop_end 'the scan for what is left does not see pid' || mfail=1
@@ -5463,6 +5618,9 @@ self_edit() {
 	lit "${tmp:?}/self.sh" "$_so" "$_sw" || { echo "$me: $_sf does not hold the text to change"; return 1; }
 	. "${tmp:?}/self.sh"
 }
+# FIX354: the long waits kept after a signal, by the check that t_stopped
+# stops alone: this one's own clean-up has the gate's 10 s too (FIX499).
+self_mutant long-waits stop_soon '	CASE_WAIT=2' '	case $tmp in *-sub) return 0 ;; esac; CASE_WAIT=2' t_stopped 'still ran; the scratch directory is left;' || mfail=1
 jobs_counted() { WORKER_JOBS=-j3; }
 fds_kept() { WORKER_FDS=; }
 pipe_kept() { jobs_counted; fds_kept; }
@@ -5544,6 +5702,22 @@ mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, 
 # stale pattern still fails, and not run (FIX393, docs/runbook/FIX393.md).
 [ -n "$INT_OK" ] || _mwhy='SIGINT is ignored where this check runs'
 mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+# FIX499: the ignore of the signals gone, in the release and in bench.sh's
+# EXIT trap.
+mutant release-signalled core/lock.sh "	trap '' INT TERM HUP" '	:' t_lock_release_signal || mfail=1
+mutant_next '	bench_lock_release' exit-signalled bench.sh "	trap '' INT TERM HUP" '	:' t_lock_release_signal || mfail=1
+# FIX499 review round 1: the marker, lock.log or a record opened whatever
+# its type (a FIFO hangs the release).
+mutant release-marker-any core/lock.sh '	if [ ! -f "${BENCH_STATE_DIR:?}/quiet" ] || [ -h "${BENCH_STATE_DIR:?}/quiet" ]; then return 0; fi' '	:' t_lock_release_fifo:open=quiet || mfail=1
+mutant release-log-any core/lock.sh '	if [ -h "${BENCH_LOCK_LOG:?}" ] || { [ -e "$BENCH_LOCK_LOG" ] && [ ! -f "$BENCH_LOCK_LOG" ]; }; then' '	if false; then' t_lock_release_fifo:open=lock.log || mfail=1
+mutant release-record-any core/lock.sh '[ -e "$_lu_f" ] && [ ! -f "$_lu_f" ]' 'false' t_lock_release_fifo:record=fifo || mfail=1
+# A link there read, and frees the lock by what it names; a record that
+# cannot be seen taken for a hand record; a directory's removal without -r,
+# which removes nothing, and a link's with it.
+mutant release-record-link core/lock.sh '		if [ -h "$_lu_f" ] || {' '		if {' t_lock_release_fifo:record=link || mfail=1
+mutant record-unseen-hand core/lock.sh '[ -e "$_lu_f" ] && [ ! -f "$_lu_f" ]' '[ ! -f "$_lu_f" ]' t_core_id || mfail=1
+mutant hand-rm-directory core/lock.sh '	if [ -d "$_lh_f" ] && [ ! -h "$_lh_f" ]; then _lh_o=-rf; fi' '	:' t_lock_release_fifo:record=directory || mfail=1
+mutant hand-rm-link core/lock.sh '	if [ -d "$_lh_f" ] && [ ! -h "$_lh_f" ]; then' '	if [ -d "$_lh_f" ]; then' t_lock_release_fifo:record=dirlink || mfail=1
 # The bridge's leading-zero guard (review round 1, security I1): an older
 # holder's child= of 00 or 01 taken for a process group, so it is live for
 # ever. It needs no older tree, so it runs everywhere.
