@@ -3080,7 +3080,7 @@ TEST(cmd_exec_only_a_cfg_for_a_server)
 
 /*
  * FIX512: a line of the player's in which the value of a cvar that a server
- * wrote names the command does not run, when the player wrote anything else in
+ * wrote decides the command does not run, when the player wrote anything else in
  * it: the server would choose what is done with those words, and learn them
  * now or with its next line. The word t_mine is the player's again, and so are
  * SF_WORD, of letters that the tokenizer takes for blanks, and SF_DIGITS, of the
@@ -3310,6 +3310,7 @@ static const struct
 		"\4t_mine t_mine " },
 	{ "", SK_PLAYER, "alias t_own set t_got t_mine\nalias t_own $t_svar t_mine\n", "t_own\nt_mine $t_got\n",
 		"\4t_mine t_mine " },
+	{ "", SK_PLAYER, "bind p set t_got t_mine\nbind p $t_svar t_mine\n", "p", "" },
 	/* a value of the player's: also one that a server wrote again, that a file
 	   of theirs wrote for a server, or that took the place of a server's */
 	{ "", SK_PLAYER, "set t_pl \"t_mine 1\"\n$t_pl 2 $t_flag\n", "", "\4t_mine 1 2 " },

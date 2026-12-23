@@ -57,17 +57,19 @@ the search path: a name with a `..` between slashes is refused. The game that yo
 host in this program is not held to this: a file or an alias of yours that its
 text names is sent to it.
 
-A line of yours in which the value of a cvar that a server wrote names the
+A line of yours in which the value of a cvar that a server wrote decides the
 command, `$mode hello` where a server has set `mode`, does not run at all: the
 server would choose what is done with the words behind the value, and could read
-them. The console says `Not run: the value of mode counts as a server's, and it
-names the command of this line.` It runs again when you give the cvar another
-value. If such a value names a command in the text of an `alias` or a `bind` when
-you make it (`alias hi $mode hello`), the alias or the key is made, but does not
-run, with a line that names it, until you write it anew with a command of your
-own. `$mode` with nothing else in the line runs, as `vstr mode` does, and so does
-a line whose command is a word or a value of your own, with a server's value
-further back (`say $mode hello`).
+them. That is also so where the value is empty in front of the command, or goes on
+in your first word (`say$mode hello`). The console says `Not run: the value of mode
+counts as a server's, and it decides the command of this line.` It runs again when
+you give the cvar another value. An `alias` or a `bind` that puts such a value into
+its text (`alias hi $mode hello`) is made, but the alias or the key does not run if
+the value names a command there, whole or in part, holds a `;`, or is empty in front
+of a command or of the name of the alias or the key; a line in the console names it,
+until you write it anew with a command of your own. `$mode` with nothing else in the
+line runs, as `vstr mode` does, and so does a line whose command is a word or a value
+of your own, with a server's value further back (`say $mode hello`).
 
 * **alias <name> <commands>**: Makes a new command of others, separated by
   `;`, which are put in quotes together: `alias zoomin "fov 40; sensitivity 1"`.

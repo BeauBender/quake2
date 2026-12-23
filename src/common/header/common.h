@@ -455,7 +455,7 @@ enum
 	                 /* the running game's in a value that was put back, or */
 	                 /* a latched value that a savegame put back */
 	TEXT_NOT_RUN = TEXT_BOTH | 8 /* of an alias or a key alone: words of the */
-	                 /* two, and a server's name a command (FIX512) */
+	                 /* two, and a server's decide a command (FIX512) */
 };
 
 int Cbuf_ExecutingServerText(void);
@@ -642,8 +642,8 @@ qboolean Cmd_SendRefused(const char *what);
 
 int Cmd_TextOwner(void);
 
-/* a TEXT_*: whose the text is that the line that runs has an alias or a key */
-/* keep. One that is TEXT_NOT_RUN is refused where it would run. */
+/* For alias and bind alone, a TEXT_*: whose the text is that the line that */
+/* runs has them keep. One that is TEXT_NOT_RUN is refused where it would run. */
 
 void Cmd_ForwardToServer(void);
 
