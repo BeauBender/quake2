@@ -1376,6 +1376,274 @@ TEST(optimize_keep_of_a_servers_own_number)
 	Restore();
 }
 
+/* FIX510: every row of the presets that the search reads as the player's (Opt_Settings), with a value that is not its
+   default, "0" for each */
+static const struct
+{
+	const char *cvar, *value;
+} searched[] = {
+	{ "r_metalfx", "2" },
+	{ "r_metalfx_scale", "1" },
+	{ "r_rt_shadows", "1" },
+	{ "r_rt_sun", "1" },
+	{ "r_rt_ao", "1" },
+	{ "r_rt_water", "1" },
+	{ "r_hdr", "1" },
+};
+
+static const char *const searched_ranks[] = {
+	"resolution", "upscale", "denoise", "hdr", "rt", "rt resolution hdr upscale denoise presentation"
+};
+
+/* those rows at their defaults, the player's, whoever wrote them last */
+static void
+SearchedReset(void)
+{
+	for (int i = 0; i < (int)ARRLEN(searched); i++)
+	{
+		Cvar_SetByPlayer(searched[i].cvar, "0");
+	}
+}
+
+/* what Frames holds the tuning cvars to: as they are now */
+static void
+KeepBefore(void)
+{
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		snprintf(before[i], sizeof(before[i]), "%s", Cvar_VariableString(VidRules_PresetCvar(i, NULL)));
+	}
+}
+
+/* the look that the renderer draws in SearchedRun: whatever r_metalfx is, Retro (2) has no scaler and no smaller view,
+   and Ray traced (3) has its own scaler */
+static int searched_look;
+
+/*
+ * A run in which no trial meets the target, as text: the B side of each play after the probe's, and the report. line,
+ * when not NULL, is the player's, one command or more, run while the probe plays (no va() text, which the run uses). A
+ * trial of a smaller view has a scaler on the B side, where the look leaves it that, or it is drawn at full size.
+ */
+static void
+SearchedRun(const char *rank, const char *line, char *log, size_t len)
+{
+	size_t at = 0;
+	int guard = 0;
+
+	KeepBefore();
+	fast_when = "no candidate is fast";
+	Cvar_Set("optimize_warmup", "0");
+	Cvar_Set("optimize_rank", rank);
+	Cmd_ExecuteString("optimize run");
+	T_EQ_STR(Cvar_VariableString("optimize_state"), "2");
+
+	if (line)
+	{
+		Cbuf_AddPlayerText(line);
+		Cbuf_AddPlayerText("\n");
+		Cbuf_Execute();
+		KeepBefore();
+	}
+
+	Demo(20);   /* the probe */
+
+	while (Optimize_Running() && guard++ < 20 && at < len)
+	{
+		const char *b = Cvar_VariableString("r_rt_ab");
+		const char *scale = strstr(b, "r_metalfx_scale=");
+		const float v = scale ? (float)atof(strchr(scale, '=') + 1) : 0;
+
+		if (guard > 1 && searched_look < 2 && strstr(rank, "resolution") && v < 1 && strstr(b, "r_metalfx=0;"))
+		{
+			t_fail(__FILE__, __LINE__, "rank %s: no scaler draws the smaller view of %s", rank, b);
+		}
+
+		at += (size_t)snprintf(log + at, len - at, "%s\n", b);
+		Demo(20);
+	}
+
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CHECK(guard > 1);   /* the player's settings and a trial at least */
+	t_console_reset();
+	Cmd_ExecuteString("optimize report");
+	at += (at < len) ? (size_t)snprintf(log + at, len - at, "%s", t_console()) : 0;
+	T_CHECK(at < len);
+	t_console_reset();
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+}
+
+/*
+ * FIX510: the search counts on what the B side draws. That side holds the default of a row that a server wrote, or whose
+ * value a preset may not hold (RTPreset_RowValue): the run over such a row is the run over its default, each play after
+ * the probe's and each line of the report.
+ */
+TEST(optimize_searches_what_the_b_side_draws)
+{
+	static char want[32768], got[32768];
+
+	Fresh();
+
+	for (int r = 0; r < (int)ARRLEN(searched_ranks); r++)
+	{
+		SearchedReset();
+		SearchedRun(searched_ranks[r], NULL, want, sizeof(want));
+
+		for (int i = 0; i < 2 * (int)ARRLEN(searched); i++)
+		{
+			const char *cvar = searched[i / 2].cvar;
+			const char *value = searched[i / 2].value;
+
+			SearchedReset();
+
+			if (i & 1)
+			{
+				Cvar_SetByPlayer(cvar, va("%s;", value));
+			}
+			else
+			{
+				Cmd_ExecuteServerString(va("set %s %s", cvar, value));
+			}
+
+			OPT_REQUIRE(Cvar_VariableValue(cvar) == (float)atof(value));
+			SearchedRun(searched_ranks[r], NULL, got, sizeof(got));
+
+			if (strcmp(got, want))
+			{
+				t_fail(__FILE__, __LINE__, "rank %s, %s %s %s: the run is not the one over the default:\n%s\nwant:\n%s",
+					searched_ranks[r], cvar, value, (i & 1) ? "with a ';'" : "of a server's", got, want);
+			}
+		}
+	}
+
+	SearchedReset();
+	Restore();
+}
+
+/*
+ * FIX510: the game that the benchmark ends may have been the server's, and the player's config files, which run again
+ * then, put the player's own values back while the probe plays: the search takes these, as the trials do.
+ */
+TEST(optimize_searches_the_values_back_after_the_probe)
+{
+	static char want[32768], got[32768];
+
+	Fresh();
+
+	for (int r = 0; r < (int)ARRLEN(searched_ranks); r++)
+	{
+		for (int i = 0; i < (int)ARRLEN(searched); i++)
+		{
+			const char *line = va("set %s %s", searched[i].cvar, searched[i].value);
+			char own[64];
+
+			Q_strlcpy(own, line, sizeof(own));
+			SearchedReset();
+			Cmd_ExecuteString(own);
+			SearchedRun(searched_ranks[r], NULL, want, sizeof(want));
+			SearchedReset();
+			Cmd_ExecuteServerString(va("set %s 0.5", searched[i].cvar));
+			OPT_REQUIRE(Cvar_ServerWrote(searched[i].cvar));
+			SearchedRun(searched_ranks[r], own, got, sizeof(got));
+
+			if (strcmp(got, want))
+			{
+				t_fail(__FILE__, __LINE__, "rank %s, %s: the run is not the one over the player's value:\n%s\nwant:\n%s",
+					searched_ranks[r], own, got, want);
+			}
+		}
+	}
+
+	SearchedReset();
+	Restore();
+}
+
+static void
+RendererRestart(void)
+{
+	Optimize_Shutdown(0);   /* CL_JobsEnd, right before the renderer starts again */
+}
+
+/*
+ * FIX510: the renderer takes r_presentation as it starts, so one that is written while the probe plays is not drawn, and
+ * the run is the one over the look before it. Where the renderer started again after that write, as it does after the
+ * player's config files, the run is the one over the new look, whatever is written later.
+ */
+TEST(optimize_searches_the_look_that_is_drawn)
+{
+	static char stock[32768], other[32768], got[32768];
+	char line[128];
+
+	Fresh();
+	Cvar_Get("r_presentation", "0", 0);
+	Cmd_AddCommand("t_opt_restart", RendererRestart);
+
+	for (int r = 0; r < (int)ARRLEN(searched_ranks); r++)
+	{
+		for (int look = 1; look < 4; look++)
+		{
+			SearchedReset();
+			Cvar_Set("r_presentation", "0");
+			SearchedRun(searched_ranks[r], NULL, stock, sizeof(stock));
+			snprintf(line, sizeof(line), "set r_presentation %d", look);
+			SearchedRun(searched_ranks[r], line, got, sizeof(got));
+			T_EQ_STR(got, stock);
+			searched_look = look;
+			Cvar_Set("r_presentation", va("%d", look));
+			SearchedRun(searched_ranks[r], NULL, other, sizeof(other));
+			Cvar_Set("r_presentation", "0");
+			snprintf(line, sizeof(line), "set r_presentation %d; t_opt_restart; set r_presentation 0", look);
+			SearchedRun(searched_ranks[r], line, got, sizeof(got));
+			T_EQ_STR(got, other);
+			searched_look = 0;
+		}
+	}
+
+	/* the last rank, all of them, under Ray traced is another run than under Stock */
+	T_CHECK(strcmp(stock, other) != 0);
+	Cmd_RemoveCommand("t_opt_restart");
+	Cvar_Set("r_presentation", "0");
+	SearchedReset();
+	Restore();
+}
+
+/*
+ * FIX510: the renderer writes what the device and the display can do into three cvars, and a demo's text can write over
+ * them with no frame after it that puts them back: the search keeps the answers that the run started with.
+ */
+TEST(optimize_searches_with_the_renderers_answers)
+{
+	static const struct
+	{
+		const char *cvar, *own, *text;
+	} answers[] = {
+		{ "r_rt_available", "1", "0" },
+		{ "r_metalfx_modes", "15", "1" },
+		{ "r_hdr_headroom", "2", "1" },
+	};
+	static char want[32768], got[32768];
+	char line[128];
+
+	Fresh();
+
+	for (int r = 0; r < (int)ARRLEN(searched_ranks); r++)
+	{
+		SearchedReset();
+		SearchedRun(searched_ranks[r], NULL, want, sizeof(want));
+
+		for (int i = 0; i < (int)ARRLEN(answers); i++)
+		{
+			snprintf(line, sizeof(line), "set %s %s", answers[i].cvar, answers[i].text);
+			SearchedRun(searched_ranks[r], line, got, sizeof(got));
+			T_EQ_STR(Cvar_VariableString(answers[i].cvar), answers[i].text);
+			T_EQ_STR(got, want);
+			Cvar_Set(answers[i].cvar, answers[i].own);
+		}
+	}
+
+	SearchedReset();
+	Restore();
+}
+
 /* TASK332 review: a value a preset may not hold is no change: before is the default there, as on B */
 TEST(optimize_rows_before_read_as_b_reads_them)
 {
