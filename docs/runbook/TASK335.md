@@ -478,6 +478,9 @@ take the picture away (slice E, "Found first").
   save, "renderer options..." and "ray tracing..." show its values. So opening one writes it too, with its restart there
   and then (`GfxForPage`). What the player changes on that page stands, and leaving both restarts nothing more for the
   preset. So the preset's restart is over before "upscale textures..." can start a run, which a restart would end.
+  There is at most one restart each time that a page is opened from the video page or that one is left, and one more, to
+  go back, for a preset that the renderer does not start with. A visit in which another preset is picked between two
+  such moments has one for each.
 - "apply" writes the preset with the three and restarts once; the question is about the three, and says "The graphics
   preset stays.".
 - Moved away and back, the list is where it opened, and nothing is written.
@@ -504,17 +507,20 @@ take the picture away (slice E, "Found first").
 
 ### Tests
 
-`make test TEST_ARGS=gfxleave` (10 tests, `tests/unit/test_gfx_saved.c`), and the real pages in `test_video_left`,
+`make test TEST_ARGS=gfxleave` (11 tests, `tests/unit/test_gfx_saved.c`), and the real pages in `test_video_left`,
 `test_video_question` and `test_video_question_no_room` (`tests/menu/menukey_test.c`). Run one by one on slice E's code,
-five are red. `back_is_no_change`, `a_servers_line_applies_nothing` and `apply_asks_about_the_three_alone` pass there,
-since a preset left alone wrote nothing and "apply" already took it: they hold what must stay. Each fault was put in and
-is caught:
+five of the first eight are red. `back_is_no_change`, `a_servers_line_applies_nothing` and
+`apply_asks_about_the_three_alone` passed there, since a preset left alone wrote nothing and "apply" already took it: they
+hold what must stay. The review added three: `an_item_moved_after_it_stands` and `the_window_closed_keeps_it`, red on the
+code before their mends, and `one_restart_each_time`, which holds a count that was so. Each fault was put in and is
+caught:
 
 | test | the faults it catches |
 | --- | --- |
 | `gfxleave_in_force_by_every_way_out` | the hook does not write it; one of the three pages does not; no save; a server's equal value stays the server's in the player's line; the status bar does not say when |
 | `gfxleave_a_page_builds_on_it` | the page shows the old values; no restart; an item moved in the same frame, before the preset, counts as refused |
 | `gfxleave_an_item_moved_after_it_stands` | the preset over the item; the mark kept over a new pick, lost in a restart, not set for a presentation that does not apply, or gone as the item is moved back; the list still waits after the preset is written; an earlier preset's equal value goes back |
+| `gfxleave_one_restart_each_time` | a restart too many as a page over the video page is left; no second one to go back |
 | `gfxleave_back_is_no_change` | written though nothing changed |
 | `gfxleave_a_servers_line_applies_nothing` | written in a server's line, or later; `Com_Error` closes the menu before it resets the source, so that the page is not left as by any way out |
 | `gfxleave_a_choice_outlives_a_restart` | lost in a restart, or by `menu_video` from under a page |

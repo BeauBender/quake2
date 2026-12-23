@@ -2294,6 +2294,46 @@ TEST(gfxleave_a_page_builds_on_it)
 	gs_custom_end();
 }
 
+/* the restarts of one visit: at most one each time that a page is opened from the video page or that one is left, so as
+   many as there are other presets picked in between, and one more for each that Metal does not start with, to go back */
+TEST(gfxleave_one_restart_each_time)
+{
+	static const int picks[] = { VIDGFX_BALANCED, VIDGFX_PERFORMANCE, VIDGFX_QUALITY, VIDGFX_PERFORMANCE };
+
+	for (int fail = 0; fail < 2; fail++)
+	{
+		gs_custom(0);
+		gs_fails = fail ? "metal" : NULL;
+		gs_fails_with = "r_presentation";	/* not Performance's */
+		for (int n = 0; n < 4; n++)
+		{
+			const qboolean back = fail && picks[n] != VIDGFX_PERFORMANCE;
+			const int then = gs_restarts + (back ? 2 : 1);
+
+			gs_choose(picks[n]);
+			if (n == 3)
+			{
+				gs_step("brightness", 1);
+			}
+			gs_out((n < 3) ? GS_PAGES + n : 0);
+			T_EQ_INT(gs_restarts, then);
+			gs_frame();
+			if (n < 3)
+			{
+				gs_leave();
+				T_CHECK(gs_menu == &s_opengl_menu);
+			}
+			T_EQ_INT(gs_restarts, then);
+			if (!back)
+			{
+				gs_in_force(picks[n]);
+			}
+		}
+		T_EQ_INT(gs_restarts, fail ? 6 : 4);
+	}
+	gs_custom_end();
+}
+
 /* preset p's row, but for cvar, which has the player's value; the configuration has the same */
 static void
 gs_in_force_but(int p, const char *cvar, const char *value)
