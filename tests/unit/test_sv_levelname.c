@@ -4011,20 +4011,77 @@ t516_values_child(void *unused)
 	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
 }
 
+/* CL_Connect_f, without the network */
+static void
+T516_Connect_f(void)
+{
+	if (Com_ServerState())
+	{
+		SV_Shutdown("Server quit\n", false);
+	}
+
+	CL_Disconnect();
+	cls.state = ca_connecting;
+}
+
+/* A loop of the player's with the end of a connection in each round: a level
+   start takes the name of a server's value, which no count of a server's has,
+   and the way back to the player's own directory loads its files. *arg: who
+   repeats it, a command that queues it (0), the files of that directory (1),
+   or the alias itself (2). */
+static void
+t516_ends_child(void *arg)
+{
+	static const char load[] = "t507_load\n";
+	static const char round[] =
+		"map t507.pcx;set game $t_va;map t507.pcx;t516_connect;t516_connect";
+	const int way = *(const int *)arg;
+	const char *text;
+
+	t507_setup();
+	stub_client_connect();
+	Com_SetServerState(0);
+	Cmd_AddCommand("t507_next", T507_Next_f);
+	Cmd_AddCommand("t516_connect", T516_Connect_f);
+	t_write_file("data/t507a/autoexec.cfg", load, strlen(load));
+	text = va("%s%s\n", load, (way == 1) ? round : "");
+	t_write_file("data/t507h/autoexec.cfg", text, strlen(text));
+	Cbuf_AddServerText("set t_va t507a\n");
+	Cbuf_AddText(va("alias t507_w \"%s%s\"\ngame t507h\n", round,
+		(way == 0) ? ";t507_next" : ";t507_w"));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		Cbuf_AddText((way == 1) ? "" : "t507_w\n");
+		Cbuf_Execute();
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
+}
+
 TEST(sv_level_starts_that_change_the_directory_end)
 {
 	static const qboolean server[] = {false, true};
+	static const int ends[] = {0, 1, 2};
 	int way;
 
-	for (way = 0; way < 3; way++)
+	for (way = 0; way < 6; way++)
 	{
-		char out[1 << 16];
+		static char out[1 << 21];
 		const char *said;
 		int loads = 0;
 
 		if (way < 2)
 		{
 			t273_run(t507_child, (void *)&server[way], out, sizeof(out));
+		}
+		else if (way > 2)
+		{
+			t273_run(t516_ends_child, (void *)&ends[way - 3], out, sizeof(out));
 		}
 		else
 		{
@@ -4035,7 +4092,8 @@ TEST(sv_level_starts_that_change_the_directory_end)
 		T273_HAS(", typed 1\n");
 		said = strstr(out, "t507 loads ");
 		T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
-		T_CHECK(loads > 1 && loads < 40);
+		/* an alias that names itself stands in front of the files that wait */
+		T_CHECK(loads >= ((way == 5) ? 1 : 2) && loads < 40);
 	}
 }
 

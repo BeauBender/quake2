@@ -3150,7 +3150,7 @@ PO_CHILD(cmd_send_a_file_still_does_the_rest)
 static void
 T_SkConfig_f(void)
 {
-	Cbuf_AddConfigText("t_mine 1\nt_mine 2\n", false, Cbuf_ConfigBegins());
+	Cbuf_AddConfigText("", "t_mine 1\nt_mine 2\n", Cbuf_ConfigBegins());
 }
 
 /* One line in the console for a file, whatever its length, and one more for

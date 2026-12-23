@@ -428,7 +428,7 @@ qboolean Cbuf_MayChangeGame(const char *dir, qboolean message);
 /* same count of that server's, and a no has no line (FIX516). */
 
 int Cbuf_ConfigBegins(void);
-void Cbuf_AddConfigText(const char *text, qboolean start, int held);
+void Cbuf_AddConfigText(const char *start, const char *rest, int held);
 
 /* The same for the exec of the player's own config files */
 /* (Qcommon_ExecConfigs). When they run because of a server, their lines */

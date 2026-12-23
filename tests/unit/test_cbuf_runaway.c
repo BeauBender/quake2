@@ -563,6 +563,40 @@ TEST(runaway_with_a_wait_goes_on)
 	}
 }
 
+/* What the player types has no turn while an alias names itself behind a wait,
+   also where it changes the game directory: its next round goes in front. It
+   has one where the loop goes on in the config files of the directory. */
+RW_CHILD(runaway_with_a_wait_and_typed_text)
+{
+	static const char *const loops[] = {
+		"alias t_l \"t_round;game a;wait;game b;wait;t_l\"\nt_l\n",
+		"alias t_l \"t_round;game a;game b;wait;t_l\"\nt_l\n",
+		"alias t_l \"wait;t_round;game a;game b;t_l\"\nt_l\n",
+		"game a\n"
+	};
+	int i, frame;
+
+	for (i = 0; i < 4; i++)
+	{
+		rw_setup(1 << 30);
+		rw_file("a/autoexec.cfg", (i == 3) ? "t_round\nwait\ngame b\n" : "");
+		rw_file("b/autoexec.cfg", (i == 3) ? "t_round\nwait\ngame a\n" : "");
+		rw_run("game \"\"\n", false);
+		Cbuf_AddText(loops[i]);
+		Cbuf_AddText("t_mark 7\n");
+
+		for (frame = 0; frame < 50; frame++)
+		{
+			rw_frame();
+		}
+
+		T_EQ_INT(marks[7], i == 3);
+		T_CHECK(rounds >= 25); /* and the loop goes on */
+		T_CHECK(cmd_text.cursize > 0);
+		T_EQ_INT(rw_said(STOPPED), 0);
+	}
+}
+
 /* 3000 aliases in each frame, and a wait */
 RW_CHILD(runaway_count_is_of_one_frame)
 {
@@ -2006,6 +2040,14 @@ rw_wait_lasts(void)
 	cmd_wait = Sys_Milliseconds() + 60000;
 }
 
+static void
+rw_wait_begins(void)
+{
+	Cbuf_AddText("wait\n");
+	rw_frame();
+	rw_wait_lasts();
+}
+
 /* Config files of the player's that run whole when they are loaded alone do so
    when a server has them loaded, slow ones too, and so does the player's text
    beside them. */
@@ -2088,6 +2130,180 @@ RW_CHILD(server_has_slow_config_files_loaded)
 	T_EQ_INT(rw_said(STOPPED), 0);
 }
 
+/* A connection ends within a line, as in CL_Connect_f */
+static void
+T_Leave_f(void)
+{
+	cls.state = ca_connecting;
+	CL_Disconnect();
+}
+
+static void
+T_Latched_f(void)
+{
+	Cvar_GetLatchedVars();
+}
+
+/* t_state <n>: of the game that runs here; any but 0 has a directory wait */
+static void
+T_State_f(void)
+{
+	Com_SetServerState(strtol(Cmd_Argv(1), NULL, 10));
+}
+
+static const char *leave_steps[2 * (SERVER_GAMES + 2)];
+static int leave_step;
+
+/* Queues the next step: behind the files that are loaded now */
+static void
+T_Step_f(void)
+{
+	if (leave_step < (int)ARRLEN(leave_steps) && leave_steps[leave_step])
+	{
+		Cbuf_AddText(leave_steps[leave_step++]);
+	}
+}
+
+/* The way back to the player's directory has such a limit behind each change that
+   a server has in a frame, and behind one of a frame before: slow text of the
+   player's stands in front of each, in one run. One more counts as the player's
+   text, as a loop can go that way. */
+RW_CHILD(server_has_files_loaded_at_each_end_of_a_connection)
+{
+	const char *leave;
+	int ends, i;
+
+	for (ends = SERVER_GAMES + 1; ends <= SERVER_GAMES + 2; ends++)
+	{
+		rw_dirs_setup();
+		Cmd_AddCommand("t_leave", T_Leave_f);
+		Cmd_AddCommand("t_latched", T_Latched_f);
+		Cmd_AddCommand("t_state", T_State_f);
+		Cmd_AddCommand("t_step", T_Step_f);
+		rw_file("t_mine/autoexec.cfg", rw_slow_text(6));
+		rw_run("alias t t_round\n", false);
+		rw_run("set t_va a\nset t_vb b\ngame a\n", true);
+		leave = TXT("%st_leave\nt_step\n", rw_slow_text(7));
+
+		for (i = 0; i < SERVER_GAMES + 2; i++)
+		{
+			leave_steps[2 * i] = (i >= ends) ? NULL : leave;
+			leave_steps[2 * i + 1] = (i + 1 >= ends) ? NULL :
+				(i == SERVER_GAMES) ? "t_state 2\ngame $t_va\nt_state 0\nt_latched\nt_step\n" :
+				(i & 1) ? "game $t_va\nt_step\n" : "game $t_vb\nt_step\n";
+		}
+
+		rw_forget();
+		leave_step = 0;
+		Cbuf_AddText("t_step\n");
+		rw_to_end(1);
+		T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+		T_EQ_INT(marks[7], ends);
+		T_EQ_INT(marks[6], SERVER_GAMES + 1);
+		T_EQ_INT(rw_said(STOPPED), ends - (SERVER_GAMES + 1));
+	}
+}
+
+/* A load that waits since an older run is replaced by a newer one, and the
+   player's text behind that is stopped: the directory in force has its files
+   loaded all the same, as a load waited before this run began. */
+RW_CHILD(runaway_leaves_the_load_that_waited)
+{
+	static const struct
+	{
+		const char *yq2;   /* a/yq2.cfg */
+		const char *typed; /* and a server's message names a then, or: */
+		int aliases;       /* so many in the next run, and the game b */
+		const char *game;
+	} rows[] = {
+		{ "wait\nt_loop\n", "game a\n", 0, "a" },
+		{ "wait\ngame b\nt_loop\n", "game a\n", 0, "b" },
+		{ "", "wait\ngame b\nt_loop\n", 0, "b" },
+		{ "", "wait\nt_leave\nt_loop\n", 0, "t_mine" },
+		/* two runs with a loop in each */
+		{ "", "wait\nt_loop\ngame b\nt_loop\n", 0, "b" },
+		/* the stop comes as the first and as the last line of the load is queued */
+		{ "wait\n", "game a\n", STARTS - STARTS / 16, "b" },
+		{ "wait\n", "game a\n", STARTS - STARTS / 16 - 1, "b" },
+	};
+	size_t r;
+	int i;
+
+	for (r = 0; r < ARRLEN(rows); r++)
+	{
+		const char *game = rows[r].game;
+
+		rw_dirs_setup();
+		Cmd_AddCommand("t_leave", T_Leave_f);
+		rw_file("a/yq2.cfg", rows[r].yq2);
+		rw_run("set t_from none\nalias t_loop t_loop\nalias t t_round\n", false);
+		rw_forget();
+		Cbuf_AddText(rows[r].typed);
+		rw_frame();
+		rw_wait_lasts();
+
+		if (!rows[r].yq2[0])
+		{
+			rw_begin_message();
+			rw_name("a");
+			rw_parse();
+		}
+
+		if (rows[r].aliases)
+		{
+			Cbuf_InsertText("game b\n");
+		}
+
+		for (i = 0; i < rows[r].aliases; i++)
+		{
+			Cbuf_InsertText("t\n");
+		}
+
+		T_EQ_STR(Cvar_VariableString("t_from"), "none");
+		rw_to_end(6);
+		T_CHECK(rw_said(STOPPED) == 1 + (r == 4));
+		T_EQ_STR(Cvar_VariableString("game"), game);
+		T_EQ_STR(Cvar_VariableString("t_from"), game);
+		T_EQ_INT(marks[1], !strcmp(game, "a"));
+		T_EQ_INT(marks[5], !strcmp(game, "b"));
+		T_EQ_INT(marks[6], !strcmp(game, "t_mine"));
+		rw_next_command_runs();
+	}
+}
+
+/* Files that name each other's directory, while such a load waits: what stays of
+   it is no more than what waited, so the loop is not there again in each frame. */
+RW_CHILD(runaway_does_not_begin_again_with_the_load_that_waited)
+{
+	static const char *const files[] = {"default.cfg", "yq2.cfg", "config.cfg", "autoexec.cfg"};
+	int which, i;
+
+	for (which = 1; which < 1 << ARRLEN(files); which++)
+	{
+		rw_dirs_setup();
+		rw_wait_begins();
+
+		for (i = 0; i < (int)ARRLEN(files); i++)
+		{
+			const qboolean names = (which & (1 << i)) != 0;
+
+			rw_file(TXT("a/%s", files[i]), names ? "t_round\ngame b\n" : "");
+			rw_file(TXT("b/%s", files[i]), names ? "t_round\ngame a\n" : "");
+		}
+
+		rw_begin_message();
+		rw_name("a");
+		rw_parse();
+		rounds = 0;
+		rw_to_end(ARRLEN(files) + 1);
+		T_CHECK(rounds > GAMES);
+		T_CHECK(rw_said(STOPPED) >= 1 && rw_said(STOPPED) <= (int)ARRLEN(files) + 1);
+		rw_file("a/default.cfg", "");
+		rw_file("b/default.cfg", "");
+		rw_next_command_runs();
+	}
+}
+
 /* The same for the count of texts: 3500 aliases of the player's wait, and 3500
    are in the files that a message, a server's line and the end of the
    connection have loaded. */
@@ -2108,9 +2324,9 @@ RW_CHILD(server_has_long_config_files_loaded)
 
 	strcat(text, "t_mark 5\n");
 
-	for (way = 0; way < 3; way++)
+	for (way = 0; way < 4; way++)
 	{
-		rw_run((way < 2) ? "game t_mine\n" : "game a\n", way == 2);
+		rw_run((way != 2) ? "game t_mine\n" : "game a\n", way == 2);
 		rw_forget();
 
 		if (way == 1)
@@ -2118,12 +2334,12 @@ RW_CHILD(server_has_long_config_files_loaded)
 			Cbuf_AddServerText("game a\n");
 		}
 
-		Cbuf_AddText("wait\n");
+		Cbuf_AddText((way == 3) ? "wait\nt_drop\n" : "wait\n");
 		Cbuf_AddText(text);
 		rw_frame();
 		rw_wait_lasts();
 
-		if (way == 0)
+		if (way == 0 || way == 3)
 		{
 			rw_begin_message();
 			rw_name("a");
@@ -2135,20 +2351,20 @@ RW_CHILD(server_has_long_config_files_loaded)
 		}
 
 		T_EQ_INT(rounds, 0);
+
+		if (way == 3)
+		{
+			T_EXPECT_DROP(rw_frame()); /* the load waits over an error, too */
+		}
+
 		rw_to_end(1);
-		T_EQ_STR(Cvar_VariableString("game"), (way < 2) ? "a" : "t_mine");
+		T_EQ_STR(Cvar_VariableString("game"), (way != 2) ? "a" : "t_mine");
 		T_EQ_INT(rounds, 2 * 3500);
 		T_EQ_INT(marks[5], 1);
 		T_EQ_INT(marks[1], 1);
 		T_EQ_INT(marks[6], 1);
 		T_EQ_INT(rw_said(STOPPED), 0);
 	}
-}
-
-static void
-T_Latched_f(void)
-{
-	Cvar_GetLatchedVars();
 }
 
 /* Such files have a limit more, and not one for each line of the load. Files

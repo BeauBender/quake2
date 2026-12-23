@@ -447,8 +447,7 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 	   loaded the file by itself. */
 	if (Cbuf_Fits(len))
 	{
-		Cbuf_AddConfigText(start, true, held);
-		Cbuf_AddConfigText(rest, false, held);
+		Cbuf_AddConfigText(start, rest, held);
 	}
 	else
 	{
