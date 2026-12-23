@@ -931,6 +931,38 @@ middle_runaway_child(void *arg)
 	T_EQ_INT(ck_said(), 1);
 }
 
+/* The loop is in another file, which the rest of config.cfg behind a wait
+   runs. That rest waited before the loop began and stays, its end too, and
+   yet settings are missing. A server's loop takes no line of the player's. */
+static void
+middle_runaway_wait_child(void *arg)
+{
+	static const char more[] = "alias t_ck_loop \"t_ck_loop;t_ck_loop\"\nt_ck_loop\nset t_ck 8";
+	const char *path = middle_setup("wait\nexec t_ck_more.cfg");
+
+	t_write_file("ck/middle/data/t_ck_b/t_ck_more.cfg", more, sizeof(more) - 1);
+	ck_player("game t_ck_b");
+	ck_run();
+	T_CONSOLE_HAS("Stopped at \"t_ck_loop\"");
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	ck_write();
+	IS_KEPT("a runaway alias behind a wait", path);
+	T_EQ_INT(ck_said(), 1);
+}
+
+static void
+middle_runaway_server_child(void *arg)
+{
+	const char *path = middle_setup("wait\nt_ck_theirs");
+
+	Cbuf_AddServerText("alias t_ck_theirs t_ck_theirs\n");
+	ck_player("game t_ck_b");
+	ck_run();
+	T_CONSOLE_HAS("Stopped at \"t_ck_theirs\", a server's");
+	ck_write();
+	IS_WRITTEN("a server's runaway alias behind a wait", path, "bind g \"t_ck_bound 7\"\n");
+}
+
 /* A file that the file runs, in the middle and as its last line. */
 static void
 middle_exec_child(void *arg)
@@ -1005,6 +1037,8 @@ TEST(config_kept_until_its_last_line_has_run)
 	ck_child(middle_exec_child, NULL, "exec");
 	ck_child(middle_wait_child, NULL, "wait");
 	ck_child(middle_runaway_child, NULL, "runaway");
+	ck_child(middle_runaway_wait_child, NULL, "runaway behind a wait");
+	ck_child(middle_runaway_server_child, NULL, "a server's runaway");
 }
 
 static int server_lines;

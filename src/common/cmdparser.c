@@ -307,6 +307,13 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
 	Com_Printf("Stopped at \"%s%s%s\"%s: too much text started by other text in one frame. What it queued is dropped. A loop needs a \"wait\".\n",
 			cmd, arg[0] ? " " : "", arg, server ? ", a server's" : "");
 
+	if (!server)
+	{
+		/* what is dropped can be of a file that a config.cfg runs, whose
+		   own end waited behind a wait and stays (FIX491) */
+		Cbuf_ForgetConfig();
+	}
+
 	cmd_text.cursize = Cbuf_Strip(cmd_text.data, cmd_text_src,
 			cmd_text.cursize, CBUF_STARTED, server ? CBUF_GAME : CBUF_PLAYER);
 

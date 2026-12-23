@@ -28,6 +28,7 @@
 extern sizebuf_t cmd_text;             /* src/common/cmdparser.c */
 extern int cmd_wait;                   /* src/common/cmdparser.c */
 extern qboolean no_paks;               /* test_config_kept.c */
+extern char userGivenGame[MAX_QPATH];  /* src/common/frame.c */
 
 #define STOPPED "Stopped at \""
 #define NO_ROOM "No room in the command buffer, not run: "
@@ -672,6 +673,74 @@ TEST(runaway_limit_of_game_directories)
 	{
 		rw_child(rw_games_child, &n, TXT("%d directories", n));
 	}
+}
+
+/* A name that was refused takes no effect later. The player's own directory
+   is the last one that was not, also when a connection ends. */
+RW_CHILD(runaway_refused_directory_is_not_the_players)
+{
+	const cvar_t *game;
+	int i;
+
+	rw_setup(100);
+	game = Cvar_Get("game", "", 0);
+
+	/* a chain, one longer than the limit */
+	for (i = 1; i <= GAMES + 1; i++)
+	{
+		rw_file(TXT("t_n%d/autoexec.cfg", i), TXT("t_round\ngame t_n%d\n", i + 1));
+	}
+
+	rw_run("game t_n1\n", false);
+	T_EQ_INT(rw_said(STOPPED), 1);
+	T_EQ_STR(userGivenGame, "t_n15");
+	Cvar_RestoreGame();
+	T_EQ_STR(game->string, "t_n15");
+	T_EQ_INT(rounds, GAMES);
+
+	/* two that name each other: the loop does not begin again */
+	rw_file("t_p1/autoexec.cfg", "t_round\ngame t_p2\n");
+	rw_file("t_p2/autoexec.cfg", "t_round\ngame t_p1\n");
+	rw_forget();
+	rw_run("game t_p1\n", false);
+	T_EQ_STR(userGivenGame, "t_p1");
+	Cvar_RestoreGame();
+	T_EQ_STR(game->string, "t_p1");
+	T_EQ_INT(rounds, GAMES);
+	T_EQ_INT(rw_said(STOPPED), 1);
+
+	/* nor does it leave a flag, which would put a name in config.cfg that
+	   the player did not ask to keep */
+	rw_file("t_n15/autoexec.cfg", "set game t_n16 a\n");
+	rw_forget();
+	rw_run("game t_n1\n", false);
+	T_EQ_INT(rw_said(STOPPED), 1);
+	T_EQ_STR(game->string, "t_n15");
+	T_CHECK(!(game->flags & CVAR_ARCHIVE));
+	rw_forget();
+	rw_run("set game t_kept a\n", false);
+	T_EQ_STR(game->string, "t_kept");
+	T_CHECK(game->flags & CVAR_ARCHIVE);
+	T_CHECK(game->flags & CVAR_LATCH);
+}
+
+/* A cvar that waits for the next game, as the game directory does, reads no
+   files when it changes: it does not count as a directory. */
+RW_CHILD(runaway_not_any_latched_cvar)
+{
+	int i;
+
+	rw_setup(1 << 30);
+	Cvar_Get("t_latch", "", CVAR_LATCH);
+
+	for (i = 0; i < 40; i++)
+	{
+		Cbuf_AddText(TXT("set t_latch %d\n", i));
+	}
+
+	rw_to_end(1);
+	T_EQ_STR(Cvar_VariableString("t_latch"), "39");
+	T_EQ_INT(rw_said(STOPPED), 0);
 }
 
 /* Whatever the config files and a server do, half of the smallest stack that
