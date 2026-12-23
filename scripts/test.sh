@@ -503,8 +503,6 @@ for gate_t in $gate_serial; do
 done
 gate_serial=$gate_keep
 gate_keep=
-# (the three longest of the short check)
-[ -z "$gate_text" ] || gate_first="check-stop-invariants.sh check-allowed-drift.sh check-runbook-index.sh"
 for gate_t in $gate_first; do
 	case " $gate_skip " in *" $gate_t "*) ;; *) gate_keep="$gate_keep${gate_keep:+ }$gate_t" ;; esac
 done
