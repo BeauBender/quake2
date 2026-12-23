@@ -341,8 +341,9 @@ the same for *presentation*, item 15, or 16 on iOS.
     wait 120
     in_probe state
 
-Left as it was: "apply" with nothing changed still restarts the renderer on macOS; "reset to default" only builds the
-page again from the cvars, so it now drops no more than the renderer, mode, fullscreen and preset not yet applied.
+Left as it was: "apply" with nothing changed still restarts the renderer on macOS (until slice E); "reset to default" only
+builds the page again from the cvars, so it now drops no more than the renderer, mode, fullscreen and preset not yet
+applied.
 
 ## Slice E (TASK366, #1554): "apply" asks, and goes back by itself
 
