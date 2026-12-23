@@ -119,6 +119,12 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * not loaded any more: it is of a load that puts the defaults in force, or
  * of another file (Cbuf_ForgetConfig). No text can bring such a byte along.
  *
+ * The two together are CBUF_SLOT, which has nothing to do with a config.cfg
+ * (FIX517): the mark of the lines that a menu's page of saved games queues
+ * (Cbuf_BeginSlots). Such a line names a slot of the game directory in use,
+ * whose games the page shows, and goes when the directory changes
+ * (Cbuf_DropSlots). So whoever asks for one of the two compares both bits.
+ *
  * CBUF_STARTED is added to what a line queues while it runs (FIX507). It says
  * nothing of whose the text is: it is what is dropped when text that starts
  * itself again is stopped (Cbuf_MayStart). What still waits when the next run
@@ -143,6 +149,7 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
 #define CBUF_CONFIG_END 16
 #define CBUF_CONFIG_START 32
 #define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
+#define CBUF_SLOT CBUF_CONFIG
 #define CBUF_LOAD 64
 #define CBUF_STARTED 128
 
@@ -237,10 +244,27 @@ long long cbuf_test_usec; /* added to the clock, so that no test has to wait */
 
 /* Set by Cmd_MacroExpandString when the line it expands takes a value
    a server line wrote: the line is then the server's (FIX158), of the
-   highest CBUF_* among its values. The name is that of the first cvar that
-   has this one, for a refusal (Cmd_NameServerValue). */
+   highest CBUF_* among its values. The name is for a refusal
+   (Cmd_NameServerValue): that of the first cvar with a server's own words, or
+   if none has any, of the first that has this source. The highest owner has
+   the server's bit if any of them has: no owner from TEXT_SERVER up to
+   CBUF_OWNER is without it. */
 static byte cmd_macro_source;
 static char cmd_macro_name[64];
+
+/*
+ * What Cmd_ServerDecides asks of the line that was expanded last (FIX512). A
+ * server's value is one whose owner has the server's bit, TEXT_SERVER or
+ * TEXT_BOTH. Only the bytes of a TEXT_SERVER value are the server's alone:
+ * every other byte of the line that is no blank is somebody else's.
+ */
+#define LINE_SERVERS 1 /* the byte is the server's alone */
+#define LINE_BEGINS 2  /* a server's value begins in front of the byte, an empty one too */
+
+static const char *cmd_line; /* the line, valid while its command runs */
+static size_t cmd_argv_end[2]; /* where its first two arguments end in it */
+static byte cmd_line_marks[MAX_STRING_CHARS];
+static qboolean cmd_line_other; /* holds a value of both, or a word that a server's $ took */
 
 /*
  * Causes execution of the remainder of the command buffer to be delayed
@@ -763,19 +787,64 @@ Cbuf_DropServerText(void)
 	defer_text_buf[len] = 0;
 }
 
+static qboolean
+Cbuf_IsSlot(byte mark)
+{
+	return (mark & CBUF_CONFIG) == CBUF_SLOT;
+}
+
+/* the lines of CBUF_SLOT become empty ones; true if there were some */
+static qboolean
+Cbuf_DropSlotsIn(byte *buf, byte *src, size_t len)
+{
+	qboolean found = false;
+	size_t i;
+
+	for (i = 0; i < len; i++)
+	{
+		if (Cbuf_IsSlot(src[i]))
+		{
+			buf[i] = '\n';
+			src[i] &= ~CBUF_SLOT;
+			found = true;
+		}
+	}
+
+	return found;
+}
+
+/*
+ * The game directory has changed (FS_BuildGameSpecificSearchPath): what
+ * waits to load or to save a game of the old one, by its slot, would do it
+ * to another game now (FIX517).
+ */
+void
+Cbuf_DropSlots(void)
+{
+	const qboolean waits = Cbuf_DropSlotsIn(cmd_text.data, cmd_text_src,
+			cmd_text.cursize);
+	const qboolean deferred = Cbuf_DropSlotsIn((byte *)defer_text_buf,
+			defer_text_src, strlen(defer_text_buf));
+
+	if (waits || deferred)
+	{
+		Com_Printf("The game directory has changed: no game loaded or saved from the menu.\n");
+	}
+}
+
 static void
 Cbuf_ForgetConfigIn(byte *src, size_t len)
 {
 	size_t i;
 
-	while (len > 0 && !(src[len - 1] & CBUF_CONFIG))
+	while (len > 0 && (!(src[len - 1] & CBUF_CONFIG) || Cbuf_IsSlot(src[len - 1])))
 	{
 		len--;
 	}
 
 	for (i = 0; i < len; i++)
 	{
-		if ((src[i] & CBUF_OWNER) < CBUF_GAME)
+		if ((src[i] & CBUF_OWNER) < CBUF_GAME && !Cbuf_IsSlot(src[i]))
 		{
 			/* held or not, as it was */
 			src[i] = (src[i] & ~CBUF_CONFIG) | CBUF_CONFIG_START;
@@ -848,6 +917,20 @@ Cbuf_EndKey(cbufline_t line)
 {
 	cbuf_source = line.source;
 	cmd_line_depth = line.depth;
+}
+
+/*
+ * What is queued from here to Cbuf_EndKey names a saved game by its slot in
+ * the game directory in use, and does not run in another one (CBUF_SLOT).
+ */
+cbufline_t
+Cbuf_BeginSlots(void)
+{
+	const cbufline_t line = {cbuf_source, cmd_line_depth};
+
+	cbuf_source |= CBUF_SLOT;
+
+	return line;
 }
 
 /*
@@ -1095,11 +1178,11 @@ Cbuf_Execute(void)
 			memmove(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
 		}
 
-		if (linesrc & CBUF_CONFIG_END)
+		if ((linesrc & CBUF_CONFIG) == CBUF_CONFIG_END)
 		{
 			Qcommon_ConfigLoaded();
 		}
-		else if (linesrc & CBUF_CONFIG_START)
+		else if ((linesrc & CBUF_CONFIG) == CBUF_CONFIG_START)
 		{
 			Qcommon_ConfigNotLoaded();
 		}
@@ -1623,6 +1706,57 @@ Cmd_Args(void)
 	return cmd_args;
 }
 
+/* Whether line[i] to line[end] hold a character that is somebody else's. Any
+   that is no blank counts, also one that the tokenizer takes for a blank (from
+   0x80 up where char is signed, and those below ' '): between two arguments it
+   goes out as it is (Cmd_Args). */
+static qboolean
+Cmd_HoldsOther(const char *line, size_t i, size_t end)
+{
+	for ( ; i < end; i++)
+	{
+		if (!strchr(" \t\r\n", line[i]) && !(cmd_line_marks[i] & LINE_SERVERS))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * The value of a cvar goes into the line at line[i], for the $ and the name
+ * that stand up to line[end]: len bytes, of the owner source. Moves the marks
+ * with the text, and notes what the line cannot show later.
+ */
+static void
+Cmd_MarkValue(const char *line, size_t i, size_t end, const char *value,
+		size_t len, byte source)
+{
+	const byte servers = cmd_line_marks[i] & LINE_SERVERS;
+	byte begins = 0;
+	size_t k;
+
+	for (k = i; k < end; k++)
+	{
+		begins |= cmd_line_marks[k] & LINE_BEGINS;
+	}
+
+	/* a $ of the server's took a word for the name of a cvar: what comes of
+	   it tells the server the word, since it has set cvars of such names */
+	cmd_line_other |= servers && Cmd_HoldsOther(line, i, end);
+
+	if (source & TEXT_SERVER)
+	{
+		begins = LINE_BEGINS;
+		cmd_line_other |= (source != TEXT_SERVER) && value[strspn(value, " \t\r\n")];
+	}
+
+	memmove(cmd_line_marks + i + len, cmd_line_marks + end, strlen(line + end) + 1);
+	memset(cmd_line_marks + i, servers | (source == TEXT_SERVER ? LINE_SERVERS : 0), len);
+	cmd_line_marks[i] |= begins;
+}
+
 static char *
 Cmd_MacroExpandString(char *text)
 {
@@ -1685,8 +1819,12 @@ Cmd_MacroExpandString(char *text)
 
 		if (source > cmd_macro_source)
 		{
+			if (!(cmd_macro_source & CBUF_SERVER))
+			{
+				Q_strlcpy(cmd_macro_name, token, sizeof(cmd_macro_name));
+			}
+
 			cmd_macro_source = source;
-			Q_strlcpy(cmd_macro_name, token, sizeof(cmd_macro_name));
 		}
 
 		secret |= Cvar_IsSecret(token);
@@ -1701,6 +1839,8 @@ Cmd_MacroExpandString(char *text)
 					MAX_STRING_CHARS);
 			return NULL;
 		}
+
+		Cmd_MarkValue(scan, i, start - scan, token, j, source);
 
 		memcpy(temporary, scan, i);
 		memcpy(temporary + i, token, j);
@@ -1753,6 +1893,8 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 	cmd_argc = 0;
 	cmd_args[0] = 0;
 	cmd_macro_source = CBUF_PLAYER;
+	memset(cmd_line_marks, 0, sizeof(cmd_line_marks));
+	cmd_line_other = false;
 
 	/* macro expand the text */
 	if (macroExpand)
@@ -1764,6 +1906,8 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 	{
 		return;
 	}
+
+	cmd_line = text;
 
 	while (1)
 	{
@@ -1820,6 +1964,12 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 		{
 			cmd_argv[cmd_argc] = Z_Malloc(strlen(com_token) + 1);
 			strcpy(cmd_argv[cmd_argc], com_token);
+
+			if (cmd_argc < 2)
+			{
+				cmd_argv_end[cmd_argc] = text - cmd_line;
+			}
+
 			cmd_argc++;
 		}
 	}
@@ -2441,6 +2591,55 @@ Cmd_IsComplete(const char *command)
 	return false;
 }
 
+/*
+ * The one question of FIX512, asked of the expanded line of the player's
+ * before it runs, when a server's value stands in it: would the server choose
+ * what is done with something of somebody else's, and learn it?
+ *
+ * Yes where a server's value begins in front of the first word, in it or at
+ * its end, also an empty value, and anything in the line is somebody else's.
+ * And yes in a line of alias or bind, wherever the value stands, if the text
+ * behind the name holds anything of somebody else's: the text runs later,
+ * when nothing tells the value from the words any more. A value of both
+ * counts as that anywhere in such a line, in the name too. So does a name
+ * that is not the server's alone with a value in front of it, in it or at its
+ * end: the server would choose which word is the name. In quotes the $name
+ * stays in the text, and the line that runs then is asked.
+ */
+static qboolean
+Cmd_ServerDecides(const char *line)
+{
+	const size_t len = strlen(line);
+	size_t i;
+
+	for (i = 0; i <= cmd_argv_end[0]; i++)
+	{
+		if (cmd_line_marks[i] & LINE_BEGINS)
+		{
+			return cmd_line_other || Cmd_HoldsOther(line, 0, len);
+		}
+	}
+
+	if (Q_strcasecmp(cmd_argv[0], "alias") && Q_strcasecmp(cmd_argv[0], "bind"))
+	{
+		return false;
+	}
+
+	/* a value in front of the name, in it or at its end, an empty one too:
+	   what is not the server's alone would be the name */
+	for ( ; cmd_argc > 1 && i <= cmd_argv_end[1]; i++)
+	{
+		if ((cmd_line_marks[i] & LINE_BEGINS) &&
+			Cmd_HoldsOther(line, cmd_argv_end[0], cmd_argv_end[1]))
+		{
+			return true;
+		}
+	}
+
+	return cmd_line_other ||
+		Cmd_HoldsOther(line, (cmd_argc > 1) ? cmd_argv_end[1] : len, len);
+}
+
 /* ugly hack to suppress warnings from default.cfg in Key_Bind_f() */
 qboolean doneWithDefaultCfg;
 
@@ -2473,6 +2672,14 @@ Cmd_ExecuteLine(char *text)
 	if (!Cmd_Argc())
 	{
 		return; /* no tokens */
+	}
+
+	if ((cmd_macro_source & CBUF_SERVER) && Cbuf_LineOwner() != CBUF_SERVER &&
+		Cmd_ServerDecides(cmd_line))
+	{
+		Com_Printf("Not run: the value of %s counts as a server's, and it stands in this line's command, or beside other words in a line of alias or bind.\n",
+				cmd_macro_name);
+		return;
 	}
 
 	if(Cmd_Argc() > 1 && Q_strcasecmp(cmd_argv[0], "exec") == 0 && Q_strcasecmp(cmd_argv[1], "yq2.cfg") == 0)

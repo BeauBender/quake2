@@ -472,6 +472,10 @@ CL_FixUpGender(void)
 
 	if (gender_auto->value)
 	{
+		/* a server's skin gives no gender of the player's, nor does a
+		   gender_auto that a server turned on (FIX482) */
+		const char *from = Cvar_StricterOf("gender_auto", "skin");
+
 		if (gender->modified)
 		{
 			/* was set directly, don't override the user */
@@ -488,15 +492,15 @@ CL_FixUpGender(void)
 
 		if ((Q_stricmp(sk, "male") == 0) || (Q_stricmp(sk, "cyborg") == 0))
 		{
-			Cvar_Set("gender", "male");
+			Cvar_SetFrom("gender", "male", from);
 		}
 		else if ((Q_stricmp(sk, "female") == 0) || (Q_stricmp(sk, "crackhor") == 0))
 		{
-			Cvar_Set("gender", "female");
+			Cvar_SetFrom("gender", "female", from);
 		}
 		else
 		{
-			Cvar_Set("gender", "none");
+			Cvar_SetFrom("gender", "none", from);
 		}
 
 		gender->modified = false;
