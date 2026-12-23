@@ -3183,6 +3183,40 @@ test_video_left(void)
 	num_video_set = 0;
 }
 
+/*
+ * FIX504: with menu.c's own keys, what selects on a keyboard, a gamepad and a
+ * mouse with no place writes nothing on a list or a slider, and closes a
+ * message box there as on any item. videomenu_test.c presses every item.
+ */
+static void
+test_video_select_moves_nothing(void)
+{
+	static const int keys[] = { K_ENTER, K_KP_ENTER, K_BTN_SOUTH, K_MOUSE1 };
+	static const char *const names[] = { "ui scale", "brightness" };
+
+	OnGlass(&glasses[0]);
+
+	for (int n = 0; n < (int)ARRLEN(keys) * (int)ARRLEN(names); n++)
+	{
+		const char *const name = names[n % ARRLEN(names)];
+		const int key = keys[n / ARRLEN(names)];
+
+		num_video_set = restarts = 0;
+		OpenVideoPage((const char *const[]){ NULL });
+		VID_MenuRestarted();
+		M_ShowMessage("a box");
+		Slide(name, key);
+		CHECK(!Menu_PopupActive(&m_popup) && !num_video_set);
+		Slide(name, key);
+		Slide(name, K_LEFTARROW);
+		CHECK(num_video_set == ((n & 1) ? 1 : 4));	/* only that */
+		M_ForceMenuOff();
+		VID_MenuRestarted();
+	}
+	video_real = false;
+	num_video_set = 0;
+}
+
 /* the question after "apply" with another mode than the one that ran, 6 */
 static void
 OpenQuestion(void)
@@ -3714,6 +3748,7 @@ test_taps(void)
 	test_tap_scale_not_finite();
 	test_tap_two_fingers();
 	test_video_left();
+	test_video_select_moves_nothing();
 	test_video_question();
 	test_video_question_no_room();
 	test_main_menu_under_video();

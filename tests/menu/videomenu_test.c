@@ -174,7 +174,8 @@ qboolean Cmd_ExecutingLine(void) { return false; }
 qboolean Cbuf_ExecutingServerText(void) { return false; }
 static int restarts;	/* the restarts of the renderer asked for */
 void VID_Restart_f(void) { restarts++; }
-void M_ShowMessage(const char *t) { (void)t; }
+static int messages;
+void M_ShowMessage(const char *t) { (void)t; messages++; }
 static char cbuf_last[128];	/* TASK195: the last command queued */
 void Cbuf_AddText(const char *t) { if (t) { snprintf(cbuf_last, sizeof(cbuf_last), "%s", t); } }
 void Com_Printf(const char *f, ...) { (void)f; }
@@ -269,7 +270,21 @@ void M_PushMenu(menuframework_s *m) { if (!push_refused) { menu = m; } }
 menuframework_s *M_GetActiveMenu(void) { return menu; }
 void M_ForceMenuOff(void);
 void M_SetArmed(int *flag, int on) { *flag = on; }   /* menu.c's; menukey_test.c has the real one */
-const char *Default_MenuKey(menuframework_s *m, int k) { (void)m; (void)k; return NULL; }
+/* menu.c's two, for a list and a slider: the keys and buttons that select, and one step (FIX504); menukey_test.c has
+   the real ones */
+int
+Key_GetMenuKey(int k)
+{
+	return (k == K_KP_ENTER || k == K_BTN_SOUTH || (k >= K_MOUSE1 && k <= K_MOUSE5)) ? K_ENTER :
+		(k == K_DPAD_LEFT) ? K_LEFTARROW : (k == K_DPAD_RIGHT) ? K_RIGHTARROW : k;
+}
+const char *
+Default_MenuKey(menuframework_s *m, int k)
+{
+	k = Key_GetMenuKey(k);
+	return ((k == K_ENTER) ? Menu_SelectItem(m) : (k == K_LEFTARROW) ? Menu_SlideItem(m, -1) :
+		(k == K_RIGHTARROW) ? Menu_SlideItem(m, 1) : false) ? menu_move_sound : NULL;
+}
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
 void M_Menu_Video_f(void);
 void M_Menu_OptimizeResult_f(void);
@@ -3785,6 +3800,307 @@ test_turn_with_a_screen_open(void)
 	test_scale = 1;
 }
 
+/*
+ * FIX504: a press that does not move a list, a toggle or a slider writes no
+ * cvar, restarts nothing and says nothing, also as the page is left. Every one
+ * that the video, renderer options and tuning pages hold is found in the
+ * page's own table, and the cvars of a list by what its steps write, so a new
+ * item needs no line here. Each of its cvars is put between two of its steps,
+ * and past the last one, before the page is opened and while it is open. A
+ * greyed item takes no press, so each must be live in one of the walks.
+ */
+#define NM_PRESSES 10
+static const int nm_keys[NM_PRESSES] = { K_ENTER, K_KP_ENTER, K_BTN_SOUTH, K_MOUSE1, K_LEFTARROW, K_RIGHTARROW,
+	K_DPAD_LEFT, K_DPAD_RIGHT };	/* then a pointer or a finger (Menu_PointerPress) on its name and on its value */
+#define NM_SELECTS 4	/* the first ones, which move nothing */
+typedef struct { int n; char s[sizeof(pool) / sizeof(pool[0])][600]; } nmcvars_t;
+static nmcvars_t nm_base, nm_was;
+static const char *nm_modes;	/* r_metalfx_modes */
+static char nm_values[64][2][64];	/* a cvar and a value of it */
+static int nm_nvalues;
+
+static void
+NmKeep(nmcvars_t *k)
+{
+	k->n = npool;
+	for (int i = 0; i < npool; i++)
+	{
+		snprintf(k->s[i], sizeof(k->s[0]), "%s", pool[i].string);
+		writes[i] = 0;
+	}
+}
+
+/* the page with every cvar as in nm_base */
+static menuframework_s *
+NmOpen(const char *renderer, int page)
+{
+	EndTry();	/* a restart that the press before asked for is over */
+	for (int i = 0; i < nm_base.n; i++)
+	{
+		if (strcmp(pool[i].string, nm_base.s[i]))
+		{
+			SetCv(pool[i].name, nm_base.s[i]);
+		}
+	}
+	Open(renderer, nm_modes);
+	if (page == PAGE_TUNE)
+	{
+		Cursor("ray tracing...");
+		Menu_SelectItem(menu);
+		menu->cursor = menu->nitems - 2;	/* "tuning..." */
+		Menu_SelectItem(menu);
+		return menu;
+	}
+	return (page == PAGE_VIDEO) ? main_menu : sub_menu;
+}
+
+static void
+NmClose(menuframework_s *m)
+{
+	if (m != main_menu && m != sub_menu)
+	{
+		m->close(m);
+	}
+	M_ForceMenuOff();
+}
+
+/* a + t * (b - a), of a number or a pair; a text that is neither is no choice's */
+static void
+NmBetween(const char *cv, const char *a, const char *b, float t)
+{
+	float x[2], y[2];
+	const int n = sscanf(a, "%f %f", &x[0], &x[1]);
+	char *v = nm_values[nm_nvalues][1];
+
+	CHECK(nm_nvalues < 63, "too many values");
+	snprintf(nm_values[nm_nvalues][0], sizeof(nm_values[0][0]), "%s", cv);
+	if (n < 1 || sscanf(b, "%f %f", &y[0], &y[1]) != n)
+	{
+		snprintf(v, sizeof(nm_values[0][1]), "%.60sx", b);
+	}
+	else if (n == 1)
+	{
+		snprintf(v, sizeof(nm_values[0][1]), "%g", x[0] + t * (y[0] - x[0]));
+	}
+	else
+	{
+		snprintf(v, sizeof(nm_values[0][1]), "%g %g", x[0] + t * (y[0] - x[0]), x[1] + t * (y[1] - x[1]));
+	}
+	nm_nvalues += (nm_nvalues < 63);
+}
+
+/* nm_values from the steps of item i, the first one as it is */
+static void
+NmValues(const char *renderer, int page, int i)
+{
+	static char first[128][2][64], last[128][2][64];
+	int steps[128] = { 0 };
+	menuframework_s *m = NmOpen(renderer, page);
+	const menucommon_s *c = m->items[i];
+
+	nm_nvalues = 1;
+	menu = m;
+	m->cursor = i;
+	if (c->type == MTYPE_SLIDER && ((const menuslider_s *)c)->cvar)
+	{
+		const menuslider_s *s = (const menuslider_s *)c;
+		const float step = s->slidestep ? s->slidestep : 0.1f;
+		char a[32], b[32];
+
+		snprintf(a, sizeof(a), "%g", s->maxvalue - step);
+		snprintf(b, sizeof(b), "%g", s->maxvalue);
+		NmBetween(s->cvar, a, b, 0.5f);
+		NmBetween(s->cvar, a, b, 2);
+	}
+	else if (c->type == MTYPE_SPINCONTROL)
+	{
+		const menulist_s *l = (const menulist_s *)c;
+
+		for (int n = 0; n < 100 && Menu_SlideItem(m, -1); n++)
+		{
+		}
+		NmKeep(&nm_was);
+		for (int n = 0, at = -1; n < 100 && l->curvalue != at && (at = l->curvalue, Menu_SlideItem(m, 1)); n++)
+		{
+			for (int k = 0; k < npool; k++)
+			{
+				if (writes[k] && !(c->flags & QMF_GRAYED))
+				{
+					snprintf(last[k][0], sizeof(last[0][0]), "%s", steps[k] ? last[k][1] : k < nm_was.n ? nm_was.s[k] : "0");
+					snprintf(last[k][1], sizeof(last[0][0]), "%s", pool[k].string);
+					if (!steps[k]++)
+					{
+						memcpy(first[k], last[k], sizeof(first[0]));
+					}
+				}
+				writes[k] = 0;
+			}
+		}
+		for (int k = 0; k < npool; k++)
+		{
+			if (steps[k])
+			{
+				NmBetween(pool[k].name, first[k][0], first[k][1], 0.5f);
+				NmBetween(pool[k].name, last[k][0], last[k][1], 0.5f);
+				NmBetween(pool[k].name, last[k][0], last[k][1], 2);
+			}
+		}
+	}
+	NmClose(m);
+}
+
+/* what the item shows: a list's choice, a slider's value */
+static const char *
+NmShown(const menucommon_s *c)
+{
+	static char text[2][64];
+	static int k;
+	const menulist_s *l = (const menulist_s *)c;
+	const menuslider_s *s = (const menuslider_s *)c;
+
+	k ^= 1;
+	snprintf(text[k], sizeof(text[0]), "%s", (c->type == MTYPE_SPINCONTROL) ? l->itemnames[l->curvalue] :
+		s->cvar ? Str(s->cvar) : "");
+	return text[k];
+}
+
+static void
+test_a_press_that_moves_nothing(void)
+{
+	/* Metal without the third scaler, which the tuning page's scaler steps over, then with what "denoiser" and
+	   "HDR peak" need */
+	static const char *const renderers[] = { "gl1", "gl3", "soft", "metal", "metal" };
+	static const int pages[] = { PAGE_VIDEO, PAGE_RENDERER, PAGE_TUNE };
+	static const char *const never[] = {	/* live in no walk */
+		"frame generation",	/* it is not built yet (VidRules_Item) */
+#ifdef TEST_IOS
+		"video mode", "fullscreen", "display", "vertical sync", "renderer",	/* test_screen_items has the reasons */
+#endif
+	};
+	static struct { const char *name; int page; qboolean pressed; } items[3 * MAXMENUITEMS];
+	int live = 0, compared = 0, nitems = 0;
+
+	OpenPage(PAGE_TUNE);
+	SetCv("r_metalfx", "1");
+	SetCv("r_rt_denoiser", "1");
+	SetCv("r_rt_ao", "1");
+	SetCv("r_rt_sun", "1");
+	SetCv("r_rt_water", "1");
+	SetCv("r_hdr", "0");
+	NmKeep(&nm_base);
+
+	for (int r = 0; r < (int)ARRLEN(renderers); r++)
+	{
+		nm_modes = (r < 4) ? "3" : "15";
+		snprintf(nm_base.s[FindIndex("r_hdr")], sizeof(nm_base.s[0]), "%d", r == 4);
+		for (int p = (r < 3) ? 1 : 2; p >= 0; p--)	/* the tuning page is Metal's */
+		{
+			const int n_page = NmOpen(renderers[r], pages[p])->nitems;
+
+			for (int i = 0; i < n_page; i++)
+			{
+				const menucommon_s *c = NmOpen(renderers[r], pages[p])->items[i];
+				int at = 0;
+
+				if (c->type != MTYPE_SPINCONTROL && c->type != MTYPE_SLIDER)
+				{
+					continue;
+				}
+				live += !(c->flags & QMF_GRAYED);
+				while (at < nitems && (items[at].page != pages[p] || strcmp(items[at].name, c->name)))
+				{
+					at++;
+				}
+				nitems += (at == nitems);
+				items[at].name = c->name;
+				items[at].page = pages[p];
+				NmValues(renderers[r], pages[p], i);
+				for (int n = 0; n < nm_nvalues * 2 * NM_PRESSES; n++)
+				{
+					const int press = n % NM_PRESSES, open = (n / NM_PRESSES) & 1, v = n / NM_PRESSES / 2;
+					const char *const cv = nm_values[v][0], *before, *after;
+					menuframework_s *m;
+					char kept[600];
+
+					if (v && !open)
+					{
+						snprintf(kept, sizeof(kept), "%s", nm_base.s[FindIndex(cv)]);
+						snprintf(nm_base.s[FindIndex(cv)], sizeof(nm_base.s[0]), "%s", nm_values[v][1]);
+					}
+					m = NmOpen(renderers[r], pages[p]);
+					if (v && !open)
+					{
+						snprintf(nm_base.s[FindIndex(cv)], sizeof(nm_base.s[0]), "%s", kept);
+					}
+					else if (v)
+					{
+						SetCv(cv, nm_values[v][1]);
+					}
+					menu = m;
+					m->cursor = i;
+					m->draw(m);
+					NmKeep(&nm_was);
+					restarts = messages = 0;
+					before = NmShown(c);
+					items[at].pressed |= press < NM_SELECTS && !(c->flags & QMF_GRAYED);
+					if (press < NM_PRESSES - 2)
+					{
+						m->key(m, nm_keys[press]);
+					}
+					else
+					{
+						Menu_PointerPress(m, m->x + c->x + ((press & 1) ? 20 : -12), m->y + c->y + 4);
+					}
+					m->draw(m);
+					after = NmShown(c);
+					CHECK(press >= NM_SELECTS || !strcmp(before, after), "%s, %s, \"%s\": Enter moves it from %s to %s",
+						renderers[r], page_names[pages[p]], c->name, before, after);
+					NmClose(m);
+					if (strcmp(before, after))
+					{
+						continue;
+					}
+					compared++;
+					CHECK(!restarts && !messages, "%s, %s, \"%s\" at %s, %s %s, press %d: %d restarts, %d messages",
+						renderers[r], page_names[pages[p]], c->name, before, cv, nm_values[v][1], press, restarts, messages);
+					for (int k = 0; k < npool; k++)
+					{
+						CHECK(!writes[k] && (k >= nm_was.n || !strcmp(pool[k].string, nm_was.s[k])),
+							"%s, %s, \"%s\" at %s, %s %s, press %d: %s from %s to %s", renderers[r], page_names[pages[p]],
+							c->name, before, cv, nm_values[v][1], press, pool[k].name, nm_was.s[k], pool[k].string);
+					}
+				}
+			}
+		}
+	}
+	for (int i = 0; i < nitems; i++)
+	{
+		qboolean greyed = false;
+
+		for (int n = 0; n < (int)ARRLEN(never); n++)
+		{
+			greyed |= !strcmp(items[i].name, never[n]);
+		}
+		CHECK(items[i].pressed == !greyed, "%s, \"%s\": %s", page_names[items[i].page], items[i].name,
+			greyed ? "it is live now" : "Enter was never pressed while it was live");
+	}
+	/* the smaller numbers of the two builds */
+	CHECK(nitems >= 39 && live >= 86 && compared >= 5907, "%d items, %d live, %d presses", nitems, live, compared);
+	printf("videomenu_test: presses that move nothing: %d items, %d times live, %d presses\n", nitems, live, compared);
+
+	/* nor is one on the preset's list a newer choice than the item moved after it */
+	NmOpen("metal", PAGE_VIDEO);
+	SetCv("r_anisotropic", "16");	/* every preset's */
+	SetCv(VIDGFX_SAVED_CVAR, "");
+	M_Menu_Video_f();
+	CHECK(Slide("graphics preset", -1) && Slide("aniso filtering", -1), "they do not move");
+	Cursor("graphics preset");
+	menu->key(menu, K_ENTER);
+	NmClose(menu);
+	CHECK(Str(VIDGFX_SAVED_CVAR)[0] && !strcmp(Str("r_anisotropic"), "8"), "r_anisotropic %s, saved %s",
+		Str("r_anisotropic"), Str(VIDGFX_SAVED_CVAR));
+}
+
 int
 main(void)
 {
@@ -3829,6 +4145,7 @@ main(void)
 	test_pointer_cycles_every_spin_control();
 	test_tuning_scaler_keys();
 	test_turn_with_a_screen_open();
+	test_a_press_that_moves_nothing();
 
 	printf("videomenu_test: %d checks, %d failed\n", checks, failed);
 
