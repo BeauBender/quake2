@@ -1000,6 +1000,24 @@ TEST(map_values_that_do_not_fit)
 	t472_run("two drivers on a team of their own, and the second one dies",
 		T472_GUN("t", "b") T472_SEAT("-200 -200 32", "c", "x")
 		T472_GUN("u", "c") T472_SEAT("-200 200 32", "b", "x"), NULL, t472_two_drivers_child);
+	/* what stood between a driver and its turret is gone before they are
+	   linked: the muzzle of a breach in front of them, or a part that a
+	   timer removes, in the first frame, or the driver is linked already */
+	t472_map("a driver whose team lost a muzzle",
+		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"x\"\n\"target\" \"n\"\n}\n"
+		T472_SEAT("-200 -200 32", "b", "t")
+		"{\n\"classname\" \"info_notnull\"\n\"targetname\" \"n\"\n\"team\" \"t\"\n}\n" T472_TURRET, NULL);
+	t472_map("a driver whose team lost a base",
+		"{\n\"classname\" \"func_timer\"\n\"spawnflags\" \"1\"\n\"pausetime\" \"-1\"\n\"wait\" \"0.1\"\n"
+		"\"killtarget\" \"k\"\n}\n" T472_SEAT("-200 -200 32", "b", "t")
+		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n\"team\" \"t\"\n\"targetname\" \"k\"\n}\n"
+		T472_TURRET, NULL);
+	t472_map("a breach that is its own muzzle",
+		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"t\"\n"
+		"\"targetname\" \"b\"\n\"target\" \"b\"\n}\n"
+		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n\"team\" \"t\"\n}\n" T472_DRIVER, NULL);
+	t472_map("a bomb without its ship", T472_FIRE("a", "1")
+		"{\n\"classname\" \"misc_viper_bomb\"\n\"origin\" \"-300 0 100\"\n\"targetname\" \"a\"\n}\n", NULL);
 	t472_map("a driver of itself",
 		"{\n\"classname\" \"turret_driver\"\n\"targetname\" \"b\"\n\"target\" \"b\"\n\"team\" \"x\"\n}\n",
 		"needs a turret_breach");

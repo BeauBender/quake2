@@ -323,7 +323,7 @@ turret_breach_finish_init(edict_t *self)
 	{
 		self->target_ent = G_PickTarget(self->target);
 
-		if (self->target_ent)
+		if (self->target_ent && (self->target_ent != self))
 		{
 			VectorSubtract(self->target_ent->s.origin,
 					self->s.origin, self->move_origin);
@@ -599,6 +599,18 @@ turret_driver_link(edict_t *self)
 	LeaveTeam(self);
 
 	self->target_ent = G_PickTarget(self->target);
+
+	/* what stood between them on the team can be gone,
+	   then the turret still has the driver as its master */
+	if (self->target_ent && (self->target_ent->teammaster == self))
+	{
+		for (ent = self->target_ent; ent; ent = ent->teamchain)
+		{
+			ent->teammaster = self->target_ent;
+		}
+
+		self->target_ent->flags &= ~FL_TEAMSLAVE;
+	}
 
 	if (!self->target_ent || !self->target_ent->teammaster)
 	{
