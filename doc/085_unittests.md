@@ -95,8 +95,13 @@ change cannot call itself a text.
 Everything else gets the full gate: any other path beside the texts, a file
 that is deleted or renamed, a link or an executable, no change at all, and
 `GATE_ALL=1`. `CLAUDE.md`, `doc/040_cvarlist.md` and `doc/050_commands.md` are
-no such texts, since checks compare them with the source. CI still runs all its
-jobs on a change of text.
+no such texts, since checks compare them with the source.
+
+CI does the same for a pull request into `main` and for the push that lands it:
+one macOS job runs those checks, no job builds anything or runs this suite, and
+the required checks still report. A pull request into another branch gets the
+full suite, and so does a text that lands on `main` behind a change that no
+suite has passed on. The nightly run always runs everything.
 
 ### The gate's record
 

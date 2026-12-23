@@ -54,8 +54,8 @@ nothing is pushed to `task365`: a new commit there is another base.
    end within a few minutes. In
    `gh api repos/{owner}/{repo}/actions/runs/<P2>/jobs --jq '.jobs[] | [.name, .conclusion, ([.steps[].name] | join(", "))] | @tsv'`:
    `same_tree`, `harness_select` and `full_suite_passed` are `success`; `gated`,
-   `build_macos_aarch64`, `invariants_macos` and `invariants_macos (harness)`
-   are `skipped`; the step of `full_suite_passed` is "The suite ran in run P1".
+   `build_macos_aarch64 (macos)`, `invariants_macos` and
+   `invariants_macos (harness)` are `skipped`; the step of `full_suite_passed` is "The suite ran in run P1".
    The log of `same_tree` ends with "run P1 of macos.yml passed job
    full_suite_passed on the tree and the base of ...".
 5. `gh pr checks <number>` shows nothing pending once Cppcheck has ended.

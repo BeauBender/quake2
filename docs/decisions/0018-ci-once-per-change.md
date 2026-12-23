@@ -4,7 +4,8 @@ Status: accepted. The owner approved the policy on 2026-12-20 (TASK355,
 #1440). The bound of the wait in decision 3 and the rule of decision 4 were
 set in that card on 2026-12-21. Decision 6, the lookup for a pull request, is
 TASK365 (#1504), 2026-12-22. Decision 7, releases, is TASK356 (#1441), of the
-same day, on the owner's word of 2026-12-20.
+same day, on the owner's word of 2026-12-20. Decision 8, texts, is PERF16
+(#1572), on the owner's word of 2026-12-22.
 Amends [record 0008](0008-apple-platforms-only.md) in two of its decisions. In
 decision 2, a pull request no longer runs CodeQL, and Cppcheck is no longer a
 job of `codeql.yml` but the workflow `cppcheck.yml`, still on a Linux runner.
@@ -73,6 +74,14 @@ runner.
    full.** `scripts/release-tag.sh` refuses every other commit and names the
    newest one that is releasable. The rule is in "Making a release" in
    `doc/070_packaging.md`.
+8. **A change of texts only gets the checks that read a text, in one macOS
+   job.** That holds for a pull request into `main` and for the push that
+   lands it, when `scripts/text-select.sh` of the commit before finds nothing
+   but texts in the change. `full_suite_passed` is skipped then, since no suite
+   ran, and on `main` the push run of the commit before must have passed, or
+   its change must have been tested, as in decision 4. So a push run that
+   passed means that every change up to its commit had a full suite or was of
+   texts only (`docs/runbook/PERF16.md`).
 
 The queue reads `merge.gatedRef` from the configuration committed on `main`,
 never from a lane, and once for each lane, after it has fetched `main` and
@@ -201,9 +210,13 @@ requires none of these contexts.
 
 | Context | Push the gate has not passed | Gated head | Head whose tree already passed | Push to `main`, known tree | Push to `main`, new tree |
 |---|---|---|---|---|---|
-| `build_macos_aarch64 (macos)` | its result | its result | skipped, as `build_macos_aarch64` | skipped, as `build_macos_aarch64` | its result |
+| `build_macos_aarch64 (macos)` | its result | its result | skipped, same name | skipped, same name | its result |
 | `invariants_macos (fast)`, `(fast2)`, `(ios)` | missing while `gated` waits, then the result | its result | skipped, once, as `invariants_macos` | skipped, once, as `invariants_macos` | its result |
 | `invariants_macos (harness)` | missing while `gated` waits, then as on a gated head | its result, or skipped when the change selects no harness check | skipped, same name | skipped, same name | its result |
+
+For a change of texts only (decision 8) all five report, on the pull request and
+on the push: the build and the harness job skipped, `fast` with its result, and
+`fast2` and `ios` as passed, on a Linux runner, with no check run.
 
 So nothing on the server blocks a merge while a context is missing. What holds
 a merge back is the client: `gated` is itself a check in progress, so a merge
@@ -211,8 +224,8 @@ queue or a merge guard that reads the checks of the head sees them pending. A
 merge by hand during the wait is not refused.
 
 A matrix job skipped by its `if:` reports once, under the job's plain name, so
-on a head whose tree already passed the contexts with a group or `(macos)` in
-their name do not exist. The rules of `main` require none of them. If the
+on a head whose tree already passed the contexts `(fast)`, `(fast2)` and `(ios)`
+do not exist. The rules of `main` require none of them. If the
 committed file were applied as it is, such a pull request would wait for them
 for ever: decision 6 would have to go first, or the file would have to require
 one context that every pull request run reports. `full_suite_passed` is not that
@@ -267,6 +280,7 @@ success or not at all.
 
 Give `gated` a `GATE_WAIT_MINUTES` of 0 to start the suite on every push again.
 Let `same_tree` run on a push alone to end decision 6, and remove its call of
-`ci-same-tree.sh` to run the suite on every push to `main` too.
+`ci-same-tree.sh` to run the suite on every push to `main` too. Take the output
+`text` from `same_tree` to end decision 8.
 `tests/check-ci-map.sh` holds the shape of the jobs and
 `tests/check-full-suite.sh` the two scripts.

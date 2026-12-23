@@ -1,9 +1,8 @@
-# PERF16: a change of text only gets a short check in the local gate
+# PERF16: a change of text only gets a short check in the local gate and in CI
 
 A change that touches only documents took the whole gate, about an hour on a host that runs one gate at a time. The
 owner decided on 2026-12-22 (#1067, option b) that such a change runs the text checks and every other check that reads
-one of its files, and nothing else. This is the local half of the card (#1572). CI is as before; "What is left: CI"
-below has its plan.
+one of its files, and nothing else (#1572). The local gate came first; "CI" below is the second half.
 
 ## What the gate does now
 
@@ -137,8 +136,7 @@ a reviewer must (its header has the same list):
   directory), and a new hit that takes the place of a listed one with the same words.
 
 A reader that is missed so is found a day late. The nightly run runs every check that the short check leaves out on
-every text of `main`, and a text that turns one red shows there. Until the slice for CI lands, the jobs of the pull
-request run them too, all but the harness checks. Neither finds a reader that stays green.
+every text of `main`, and a text that turns one red shows there. It does not find a reader that stays green.
 
 ## The tests
 
@@ -221,20 +219,83 @@ Red checks in their history that the short check would have left out:
   job runs harness checks only, and none of them reads a runbook (`tests/ci-map.txt`, the `product` lines).
 - The other runs that did not pass were cancelled, or a job of them got no runner.
 
-## What is left: CI
+## CI
 
-A pull request of texts still starts every macOS job. The plan, for a slice of its own:
+A pull request of texts only, and the push to `main` that lands it, take one macOS job of about a minute and a half.
 
-- The job `same_tree` runs `git show HEAD^1:scripts/text-select.sh` on the paths of `HEAD^1..HEAD`, as it already does
-  with `ci-same-tree.sh`, and writes `text=true` on a yes. It is a Linux job; the script needs only bash, git and grep.
-- `scripts/ci-checks.sh` gets a group `text`: the names that the script prints, less those of
-  `tests/ci-local-only.txt`, and every check when the script says no.
-- With `text=true`, `gated` is skipped and `invariants_macos (fast)` runs that group on macOS. The build job and the
-  other groups take a Linux runner, skip their steps and pass. So each context of
-  `.github/rulesets/main-protect.json` reports under its own name, which a matrix job skipped by its `if:` does not.
-- `full_suite_passed` must not pass then: no suite ran on that tree.
-- On a push to `main`, `text=true` also needs the push run of the commit before to have passed. Otherwise a text that
-  lands behind a cancelled run would hide a change that nothing tested from the next push
-  ([record 0018](../decisions/0018-ci-once-per-change.md), decision 4).
-- No job may be added: `scripts/release-tag.sh` refuses a nightly run with another list of jobs. The nightly run
-  makes no selection.
+`.github/scripts/ci-same-tree.sh`, which the Linux job `same_tree` reads from `HEAD^1`, takes `scripts/text-select.sh`
+from `HEAD^1` as well and hands it the paths of `HEAD^1..HEAD`. When the answer is yes it writes `text=true`. Then
+
+| Required context | What it is |
+| --- | --- |
+| `invariants_macos (fast)` | the macOS job: the checks that `scripts/text-select.sh` names, less the two of `tests/ci-local-only.txt`, eleven |
+| `invariants_macos (fast2)`, `invariants_macos (ios)` | the same matrix on a Linux runner: a checkout, and `scripts/ci-checks.sh`, which runs no check and passes |
+| `build_macos_aarch64 (macos)`, `invariants_macos (harness)` | skipped, which GitHub counts as passed |
+
+`gated` is skipped, so nothing waits for the merge gate. The matrix cannot be skipped: it would report once, as
+`invariants_macos`, and three required contexts would be missing. The build job was a matrix of one leg for its name alone.
+It now has the name itself, so it keeps it when it is skipped, for a tree that already passed too.
+
+No job is new and none has another name, so `scripts/release-tag.sh` reads the nightly run as before. That run has no
+`same_tree`, so it never sees `text=true`: every job, every check, every mutant.
+
+**When it is the full suite.** `same_tree` writes nothing on every doubt of the selector (above), on no answer, an error
+or an empty list, without `HEAD^1`, for a pull request whose checkout is no merge commit, and on a later attempt of
+`same_tree`: "Re-run all jobs" runs the suite, as before. A re-run of the failed jobs keeps the answer of the first
+attempt and asks for the other image. If the list cannot be read in the macOS job, that job runs every check. The other
+jobs run the scripts of the merge commit, which are those of the base: no script is a text.
+
+**What it costs.** In run 51233597618 the eleven checks took 133 s of check time, two at a time, so about 80 s, and the
+job needs about 10 s around them. The macOS jobs that a text no longer starts took 65 minutes there (`fast` 29, `fast2`
+20, `ios` 14, the build 2). This is a calculation: no text has gone through it yet.
+
+### A full suite is never claimed where none ran
+
+`full_suite_passed` is skipped for a change of texts: it wants `head_tree` from `gated` and a build that passed, and both
+are skipped. `ci-same-tree.sh` exits 1, so `run=false` is not written either. A later lookup reads a run of a text as
+"no one job `full_suite_passed` that passed", so it proves nothing about its tree.
+
+A push run of `main` that passed now means: every change up to its commit had a full suite, or was of texts only. A text
+that lands gets the short check only if the push run of the commit before passed, or was cancelled or still runs on its
+first attempt and a pull request tested that change, and so on back: the rule of
+[record 0018](../decisions/0018-ci-once-per-change.md), decision 4. The three orders:
+
+1. **A text pull request into `main`.** The short check runs on the pull request. After the merge the push run asks again,
+   for the change that landed: texts only, and the push run before passed. Short again. The next change of code finds a
+   push run that passed, and needs a full suite of its own tree against this one (`text`, `pull-text`).
+2. **A text pull request stacked on code whose suite has not passed.** Its base is not `main`, so it gets the full suite,
+   as before. With the short check it would be green, setting its base to `main` starts no run, and a merge would land the
+   code below it with no suite. The full suite ran on a tree that holds that code (`pull-text-into-lane`). Merged into the
+   lane below instead, it starts that lane's own run, which has code in its change.
+3. **A text that lands behind a push run that was cancelled or is red.** Red, no run, or a second attempt that did not
+   pass: the full suite runs, on a tree that holds the untested code (`text-before-failed`, `text-before-none`). Cancelled
+   by this push: short only if a pull request tested that code on its own tree and base (`text-before-stopped`), else the
+   full suite (`text-before-stopped-new`). If the next push cancels that suite, the text was tested by nobody, and the
+   next push runs it.
+
+**Its price.** Only the pushed change itself may be a text, not one behind it. So a change that lands while the push run
+of a text still goes cancels it and gets the full suite. Of the 23 texts of the replay, three had another merge
+within ten minutes. A text before it in the line could be judged too, in a work tree of its own; that is left out until
+it happens often.
+
+### The tests
+
+- `tests/check-full-suite.sh`: 18 cases of a change of texts and 11 mutants of `ci-same-tree.sh`.
+- `tests/check-ci-map.sh`: the needs, conditions, runners, names and steps of the jobs, with 11 mutants; the choice of
+  `scripts/ci-checks.sh` under each shell of the two runners, with 3. `tests/check-ci-parity.sh` holds the same lines of
+  the jobs that run checks.
+
+The conditions of the workflow were also evaluated by a scratch script for ten kinds of run (a text, its re-run, a push
+behind a green and behind a red run, code, a known tree, all jobs again, a failed `same_tree`, the schedule twice). Each
+required context is there in all but the known tree, where the three of the matrix were missing before too.
+
+### What only a real run shows
+
+That GitHub names a skipped job without a matrix as its `name:` says is known from `invariants_macos (harness)`. Not seen
+yet: a leg of the matrix on Linux beside one on macOS, and what the merge queue makes of a run whose `gated` is skipped.
+For the first pull request of texts, look at
+
+1. the log of `same_tree`: "run the text checks alone: the change is of texts only";
+2. `gh pr checks`: the five contexts above, none pending; `full_suite_passed` and `gated` skipped;
+3. the log of `invariants_macos (fast)`: "gate: checks: all 11 passed", and the time;
+4. after the merge, the same three on the push to `main`, and that the next change of code still finds its own run.

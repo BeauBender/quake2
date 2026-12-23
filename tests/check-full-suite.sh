@@ -243,7 +243,7 @@ rely_case()
 # commit into a main that has moved on, in a file that is no text
 text_repo()
 {
-	rm -rf "${tmp:?}/texts" "${tmp:?}/deep" && mkdir -p "$tmp/texts/scripts" "$tmp/texts/src" && cd "$tmp/texts" &&
+	rm -rf "${tmp:?}/texts" && mkdir -p "$tmp/texts/scripts" "$tmp/texts/src" && cd "$tmp/texts" &&
 		git init -q -b main && git config maintenance.auto false && cp "$top/scripts/text-select.sh" scripts/ &&
 		echo a | tee README.md NOTES.md > src/a.c || return 1
 	case $1 in
@@ -259,7 +259,7 @@ text_repo()
 	git commit -q -a -m lane || return 1
 	[ -z "${PULL:-}" ] || [ "$1" = no-merge ] ||
 		{ git checkout -q main && echo c >> NOTES.md && git commit -q -a -m moved && git merge -q --no-ff -m merge lane; } || return 1
-	[ "$1" != shallow ] || { mv "$tmp/texts" "$tmp/deep" && git clone -q --depth 1 "file://$tmp/deep" "$tmp/texts"; }
+	[ "$1" != shallow ] || git rev-parse HEAD > .git/shallow
 }
 # text_case NAME EXIT TEXT KIND [FILE JQ]...: that commit is pushed on c2, or
 # asks as a pull request. No run has its tree
