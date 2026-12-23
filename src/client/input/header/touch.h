@@ -51,6 +51,7 @@
 #define TOUCH_BTN_NORTH 3
 #define TOUCH_BTN_BACK 4
 #define TOUCH_BTN_START 6
+#define TOUCH_BTN_LEFT_SHOULDER 9
 #define TOUCH_BTN_DPAD_UP 11
 #define TOUCH_BTN_DPAD_DOWN 12
 #define TOUCH_BTN_DPAD_LEFT 13
@@ -75,7 +76,10 @@ typedef enum
 	TZ_JUMP,	/* south */
 	TZ_CROUCH,	/* east */
 	TZ_NEXTWEAP,	/* north */
+	TZ_PREVWEAP,	/* left shoulder */
 	TZ_USE,		/* west */
+	TZ_INVEN,	/* back, the view button */
+	TZ_HELP,	/* dpad up */
 	TZ_MENU,	/* start */
 	TZ_CONSOLE,	/* misc1, in both modes */
 	TZ_COUNT,	/* the zones of the game mode */
@@ -124,6 +128,7 @@ typedef struct
 	int menu;	/* the menu mode: a menu, the console or a message is up */
 	int hidden;	/* the controls are not shown (Touch_SetShown) */
 	int menus_only;	/* the controls are switched off (Touch_SetOn) */
+	int inven;	/* the game has the inventory open (Touch_SetInven) */
 } touch_t;
 
 /*
@@ -175,6 +180,15 @@ int Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y);
  * holds on to the controls that are pressed.
  */
 void Touch_SetPage(touch_t *t, unsigned page);
+
+/*
+ * Whether the game has the inventory open (TASK364). While it has, the
+ * previous and the next weapon's button move the selection in its list
+ * instead, up (d-pad left, invprev) and down (d-pad right, invnext); no
+ * zone moves. A change lets go of a finger on one of those two, which must
+ * lift before it acts again, and of no other.
+ */
+void Touch_SetInven(touch_t *t, int open);
 
 /*
  * Shows or hides the controls (Touch_Shown). Hiding lets every finger go,

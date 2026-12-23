@@ -196,7 +196,7 @@ cp "$top/scripts/bench/core/common.sh" "${tmp:?}/bench/core/common.sh"
 # and its process supervisor from lib/ (TASK221), built once here into the
 # tool cache, which every run then shares (a case may set HOME elsewhere)
 mkdir "${tmp:?}/lib"
-cp "$top/scripts/lib/supervise.sh" "$top/scripts/lib/supervise.c" "${tmp:?}/lib/"
+cp "$top/scripts/lib/supervise.sh" "$top/scripts/lib/supervise.c" "$top/scripts/lib/supervise_group.h" "${tmp:?}/lib/"
 _gsv=$(. "$top/scripts/lib/supervise.sh" && sv_path) || { printf '%s\n' "$me: cannot build the process supervisor"; exit 1; }
 SUPERVISE_CACHE=$(dirname "$_gsv")
 export SUPERVISE_CACHE
@@ -882,7 +882,7 @@ gtree() {
 	mkdir -p "${_gtd:?}/tree/scripts/bench/core"
 	cp "$(dirname "$SCHED")/bench/core/common.sh" "$_gtd/tree/scripts/bench/core/common.sh"
 	mkdir "${_gtd:?}/tree/scripts/lib"
-	cp "$(dirname "$SCHED")/lib/supervise.sh" "$(dirname "$SCHED")/lib/supervise.c" "$_gtd/tree/scripts/lib/"
+	cp "$(dirname "$SCHED")/lib/supervise.sh" "$(dirname "$SCHED")/lib/supervise.c" "$(dirname "$SCHED")/lib/supervise_group.h" "$_gtd/tree/scripts/lib/"
 	chmod +x "$_gtd/tree/scripts/test.sh" "$_gtd/tree/scripts/gate-checks.sh"
 	spec "$_gtd" a "$@"
 	for _tn in $(sed -n -e 's/^gate_first="\(.*\)"$/\1/p' -e 's/^gate_serial="\(.*\)"$/\1/p' "$_gtf") check-z.sh; do
@@ -1966,28 +1966,27 @@ mutant term-passes interrupt1 "trap 'exit 143' TERM" "trap 'exit 0' TERM"
 mutant hup-passes interrupt1 "trap 'exit 129' HUP" "trap 'exit 0' HUP"
 
 # mutants of the bounded-run primitive the scheduler sources (FIX186):
-# cmutant <name> <case> <old> <new>, the scheduler as it is beside it
-# cmutant <name> <case> <old> <new>: the scheduler with a supervisor built
-# from scripts/lib/supervise.c with <old> replaced, in a tool cache of its
-# own, must fail <case> (TASK221: the stop's TERM, CONT and KILL are the
-# supervisor's)
+# cmutant <name> <case> <file> <old> <new>: the scheduler as it is, with a
+# supervisor whose <file> of scripts/lib (supervise.c or the header it
+# includes) has <old> replaced, in a tool cache of its own, must fail <case>
+# (TASK221: the stop's TERM, CONT and KILL are the supervisor's)
 cmutant() {
 	_cm=$tmp/cm-$1
 	mkdir -p "${_cm:?}/bench/core" "${_cm:?}/lib" "${_cm:?}/cache"
 	cp "$real" "$_cm/gate-checks.sh"
 	cp "$top/scripts/bench/core/common.sh" "$_cm/bench/core/common.sh"
-	cp "$top/scripts/lib/supervise.sh" "$_cm/lib/supervise.sh"
-	lit "$top/scripts/lib/supervise.c" "$3" "$4" > "$_cm/lib/supervise.c" ||
-		{ bad "mutant $1 does not apply to scripts/lib/supervise.c"; return 0; }
+	cp "$top/scripts/lib/supervise.sh" "$top/scripts/lib/supervise.c" "$top/scripts/lib/supervise_group.h" "$_cm/lib/"
+	lit "$top/scripts/lib/$3" "$4" "$5" > "$_cm/lib/$3" ||
+		{ bad "mutant $1 does not apply to scripts/lib/$3"; return 0; }
 	chmod 700 "$_cm/cache"
 	SCHED=$_cm/gate-checks.sh quiet=1 SUPERVISE_CACHE=$_cm/cache
 	if "c_$2"; then bad "mutant $1 was not caught by case $2"; else mutants=$((mutants + 1)); fi
 	SCHED=$real quiet=0 SUPERVISE_CACHE=$(dirname "$_gsv")
 }
-cmutant group-kill-dropped interrupt 'kill(-sv_leader, sig) :' 'kill(sv_leader, sig) :'
-cmutant no-kill-after-grace interrupt '		sv_group(SIGKILL, "kill-sent");' '		sv_group(0, "kill-sent");'
-cmutant no-kill-after-grace-stop stop '		sv_group(SIGKILL, "kill-sent");' '		sv_group(0, "kill-sent");'
-cmutant no-cont stop '	sv_group(SIGCONT, NULL);' '	(void)0;'
+cmutant group-kill-dropped interrupt supervise_group.h '	r = kill(to, sig);' '	r = kill(to < 0 ? -to : to, sig);'
+cmutant no-kill-after-grace interrupt supervise.c '		sg_group(sv_leader, SIGKILL);' '		(void)0;'
+cmutant no-kill-after-grace-stop stop supervise.c '		sg_group(sv_leader, SIGKILL);' '		(void)0;'
+cmutant no-cont stop supervise_group.h '	sg_group(pgid, SIGCONT);' '	(void)0;'
 # gate_drop (FIX186, slice 2): absent-entry guard dropped, an absent entry
 # doubles the list. (Its drop-emptied mutant went with TASK221: the reap
 # waits no grace any more, so no signal can come in one.)
@@ -2043,7 +2042,7 @@ smut() {
 	mkdir -p "${_sm:?}/scripts/bench/core"
 	cp "$top/scripts/bench/core/common.sh" "$_sm/scripts/bench/core/common.sh"
 	mkdir -p "${_sm:?}/tests/lib" "${_sm:?}/scripts/lib"
-	cp "$top/scripts/lib/supervise.sh" "$top/scripts/lib/supervise.c" "$_sm/scripts/lib/"
+	cp "$top/scripts/lib/supervise.sh" "$top/scripts/lib/supervise.c" "$top/scripts/lib/supervise_group.h" "$_sm/scripts/lib/"
 	cp "$top/tests/lib/proc.sh" "$_sm/tests/lib/proc.sh"
 	lit "$top/tests/check-gate-parallel.sh" "$3" "$4" "smut " > "$_sm/tests/check-gate-parallel.sh" ||
 		{ bad "mutant $1 does not apply to this self-test"; return 0; }

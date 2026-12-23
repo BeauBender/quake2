@@ -181,12 +181,77 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 	}
 }
 
+/*
+ * What a renderer reads only as it starts, and which: the samples of the
+ * window's framebuffer (GL); the gamma and the intensity table that the
+ * textures are uploaded with (R_InitImages, gl1_image.c and ref_metal's) and
+ * the light table (R_InitLight); the presentation (rm_main.c's RI_Init). An
+ * unknown renderer is taken to be a GL one, as its items are.
+ */
+#define REFBIT(r) (1u << (r))
+static const struct { const char *cvar; unsigned refs; } leave_rows[VIDLEAVE_NUM] = {
+	{ "r_msaa_samples", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_GL3) | REFBIT(VIDREF_UNKNOWN) },
+	{ "vid_gamma", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_METAL) },
+	{ "gl1_intensity", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_METAL) },
+	{ "gl1_minlight", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_METAL) },
+	{ "r_presentation", REFBIT(VIDREF_METAL) },
+};
+
+const char *
+VidRules_LeaveCvar(int i)
+{
+	return (i >= 0 && i < VIDLEAVE_NUM) ? leave_rows[i].cvar : NULL;
+}
+
+/* what may leave no picture to go on with */
+const char *
+VidRules_ScreenCvar(int i)
+{
+	static const char *const screen[VIDSCREEN_NUM] = { "vid_renderer", "r_mode", "vid_fullscreen" };
+
+	return (i >= 0 && i < VIDSCREEN_NUM) ? screen[i] : NULL;
+}
+
+vidapply_t
+VidRules_Applies(const char *cvar, const char *renderer)
+{
+	for (int i = 0; cvar && i < VIDSCREEN_NUM; i++)
+	{
+		if (!strcmp(cvar, VidRules_ScreenCvar(i)))
+		{
+			return VIDAPPLY_APPLY;
+		}
+	}
+	for (int i = 0; cvar && i < VIDLEAVE_NUM; i++)
+	{
+		if (!strcmp(cvar, leave_rows[i].cvar) && (leave_rows[i].refs & REFBIT(VidRules_Renderer(renderer))))
+		{
+			return VIDAPPLY_LEAVE;
+		}
+	}
+	return VIDAPPLY_NOW;
+}
+
+const char *
+VidRules_AppliesText(const char *cvar, const char *renderer)
+{
+	switch (VidRules_Applies(cvar, renderer))
+	{
+		case VIDAPPLY_APPLY:
+			return "applies on apply";
+		case VIDAPPLY_LEAVE:
+			return "the renderer restarts when you leave";
+		default:
+			return "applies at once";
+	}
+}
+
 vidrule_t
 VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 {
 	const vidref_t ref = VidRules_Renderer(renderer);
 	const vidref_t r = SettingsOf(ref);
-	vidrule_t ok = { 1, NULL };
+	const vidrule_t ok = { 1, VidRules_AppliesText(VidRules_Cvar(item, renderer), renderer) };
 
 	switch (item)
 	{
@@ -217,6 +282,10 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "no multisampling in the Metal renderer" };
 			}
+			if (ref == VIDREF_SOFT)
+			{
+				return (vidrule_t){ 0, "not used by this renderer" };
+			}
 			return ok;
 
 		case VIDITEM_FILTER:
@@ -235,7 +304,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "not supported on this GPU" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		case VIDITEM_MFX_SCALE:
 			if (ref != VIDREF_METAL)
@@ -250,7 +319,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "needs a scaler" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		case VIDITEM_MFX_INTERP:
 			if (ref != VIDREF_METAL)
@@ -279,7 +348,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "needs the MetalFX denoised scaler" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		case VIDITEM_RTW_HITS:
 			if (ref != VIDREF_METAL)
@@ -304,7 +373,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "needs r_rt_ao 1" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		case VIDITEM_COLORSPACE:
 			if (ref != VIDREF_METAL)
@@ -316,7 +385,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "set by HDR" };
 			}
-			return (vidrule_t){ 1, "applies on apply" };
+			return ok;
 
 		default:
 			return (vidrule_t){ 0, "unknown item" };
@@ -1235,7 +1304,7 @@ VidRules_PresentationMode(int mode, const char *renderer, int available)
 	}
 	if (mode == -1)
 	{
-		return (vidrule_t){ 1, "the look; applies at apply (vid_restart)" };
+		return (vidrule_t){ 1, VidRules_AppliesText("r_presentation", renderer) };
 	}
 	if (mode == VIDPRES_RETRO)
 	{
@@ -1419,7 +1488,7 @@ VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
 	}
 	if (c->restart)
 	{
-		return (vidrule_t){ 1, "the look; shows after apply (restart)" };
+		return (vidrule_t){ 1, VidRules_AppliesText(c->cvar, renderer) };
 	}
 	if (!available)
 	{
@@ -1443,20 +1512,6 @@ VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
 		return (vidrule_t){ 1, "grey for the lightmaps; G-buffer path only" };
 	}
 	return (vidrule_t){ 1, "applies from the next frame" };
-}
-
-vidrule_t
-VidRules_TuneRestart(const char *renderer, int changed)
-{
-	if (VidRules_Renderer(renderer) != VIDREF_METAL)
-	{
-		return (vidrule_t){ 0, "needs the Metal renderer" };
-	}
-	if (!changed)
-	{
-		return (vidrule_t){ 0, "nothing here waits for a restart" };
-	}
-	return (vidrule_t){ 1, "presentation changed: Enter runs vid_restart" };
 }
 
 int
@@ -1976,7 +2031,7 @@ VidRules_OptimizeCursor(const vidoptres_in_t *in)
  * player's). r_retexturing is "upscaled textures": it loads the PNGs
  * upscale_textures writes, where they are.
  */
-static const vidgfx_row_t gfx_rows[] = {
+static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
 	/* cvar               restart  Performance  Balanced  Quality */
 	{ "r_presentation",   1,     { "0",       "3",      "3" } },
 	{ "r_metalfx",        0,     { "2",       "2",      "2" } },
@@ -2074,9 +2129,9 @@ vidrule_t
 VidRules_GfxPreset(int p, const char *renderer, int available)
 {
 	static const char *notes[VIDGFX_COUNT] = {
-		"stock lighting, MetalFX temporal at 1/2",
-		"ray traced, MetalFX temporal at 1/2",
-		"ray traced, MetalFX 3/4, MD5 models",
+		"stock light, MetalFX at 1/2",
+		"ray traced, MetalFX at 1/2",
+		"ray traced, MetalFX 3/4, MD5",
 	};
 
 	if (p < -1 || p > VIDGFX_CUSTOM)
@@ -2089,7 +2144,7 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	}
 	if (p == -1)
 	{
-		return (vidrule_t){ 1, "sets several settings; applies at apply" };
+		return (vidrule_t){ 1, "sets several settings as you leave" };
 	}
 	if (p == VIDGFX_CUSTOM)
 	{
@@ -2097,7 +2152,7 @@ VidRules_GfxPreset(int p, const char *renderer, int available)
 	}
 	if (p != VIDGFX_PERFORMANCE && !available)
 	{
-		return (vidrule_t){ 1, "stock lighting: no ray tracing here" };
+		return (vidrule_t){ 1, "no ray tracing: stock light" };
 	}
 	return (vidrule_t){ 1, notes[p] };
 }

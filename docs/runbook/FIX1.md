@@ -74,9 +74,10 @@ the next `load` wrote over it, and the player had no save.
 | `+load` on the command line | any without a space, see below | the new rule | the old names |
 | the text of a server, or of a demo (`src/client/cl_parse.c:1539`) | any | the new rule, and only while this process runs the game (`sv_save.c:660`) | the old names |
 
-The last row is as the card says it: `src/server/sv_cmd.c:807` registers both
-with `Cmd_AddCommand`, and `tests/baselines/player-only-commands.txt` lists both
-as `open`. FIX461, on a later lane, changes where a line of the command buffer
+The last row is as the card says it: `src/server/sv_cmd.c:807` registered both
+with `Cmd_AddCommand`, and `tests/baselines/player-only-commands.txt` listed both
+as `open`. Since [FIX455](FIX455.md) both are `local`: only the text of the game
+that this process runs may give them. FIX461, on a later lane, changes where a line of the command buffer
 ends, not who may run these two.
 
 The buffers on the way: a token has 1023 bytes at most (`COM_Parse`), and each

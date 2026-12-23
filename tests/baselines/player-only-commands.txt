@@ -16,6 +16,13 @@
 #                            other reader, or another call in one of these,
 #                            fails: a command's or a cvar's refusal belongs
 #                            in the registry.
+# local <name> <reason>      Cmd_AddLocalCommand("<name>", ...) (FIX455): the
+#                            text of the game that this program runs may run
+#                            it, rcon to that game included; the text of a
+#                            server on another computer and of a demo may not.
+#                            It starts a level here, or loads or saves a game,
+#                            so it writes the player's saved games. The reason
+#                            is an open line's.
 # open <name> <reason>       (FIX436) a command a server's line may run, by
 #                            decision, with what the handler does. It is not
 #                            an endorsement. The reason of a handler that the
@@ -23,22 +30,36 @@
 #                            starts with "writes" (FIX414). A card in brackets
 #                            at the end is an open one that is to end what the
 #                            command, alone or with another, can cost the
-#                            player: FIX454 (#1503) the rcon password, FIX455
-#                            (#1505) saves and presets, FIX456 (#1506) what the
-#                            console and the player's files say.
+#                            player: FIX500 (#1569) a file that a console dump
+#                            or a demo replaces, FIX482 (#1537) a setting that
+#                            the engine derives from one a server changed.
+# write <file> <function> <calls> <whose>
+#                            (FIX454) a function that writes a cvar <calls>
+#                            times with a value that is no constant (a number
+#                            by Cvar_SetValue is not counted), and whose
+#                            the value is afterwards. The writes of
+#                            src/common/cvar.c itself are in the table of
+#                            docs/runbook/FIX454.md.
 #
-# Every command registered in src/ outside src/game has one command line or
-# one open line here. Making an open one player-only is a card of its own:
+# Every command registered in src/ outside src/game has one command, local or
+# open line here. Making an open one player-only is a card of its own:
 # register it with Cmd_AddPlayerCommand (the renderers cannot call it, see
 # ref.h), make its line a command line, and name it at the top of
 # doc/050_commands.md.
 command import_md5
+command in_probe
 command ios_orientation
 command optimize
+command rcon
 command setenv
 command upscale_cancel
 command upscale_textures
-subcommand in_probe script
+subcommand rt_preset save
+local demomap ends the game and the connection, and plays the demo or cinematic, shows the picture or starts the level it names
+local gamemap writes the level it leaves to save/current, or empties that for a new unit, and replaces the autosave, save0 (not on a dedicated server); ends a connection to another server, and starts the level, demo, cinematic or picture it names
+local load writes save/current anew from a save of the player's, sets the latched cvars in it, such as skill, coop and maxclients, and starts it in place of the game and the connection, open to the network in coop and deathmatch (one client too)
+local map writes a new save/current in place of the old, and the same over the autosave, save0 (a dedicated server only empties save/current); ends the game and a connection to another server, and starts the level, demo, cinematic or picture it names
+local save writes a savegame of the game that runs here into save/current and the slot it names; refused when no game runs here
 cvar nextdemo
 cvar nextserver
 cvar vid_preset_saved
@@ -46,6 +67,8 @@ cvar s_sdldriver
 cvar gl3_libgl
 cvar logfile
 cvar log_stats
+cvar rcon_password
+cvar rcon_address
 reader src/client/cl_keyboard.c Key_PadAutoBind 1 defer a controller opened while server text runs gets its default mapping later
 reader src/client/cl_keyboard.c Key_PadAutoBindPending 1 defer the waiting default mapping goes on waiting while server text runs
 reader src/client/input/keypreset.c KeyPreset_Apply 1 refuse server text applies no key preset
@@ -60,22 +83,62 @@ reader src/client/menu/menu.c KeyPresetUndoFunc 1 refuse a press read while a se
 reader src/client/keybind.c Key_PadDefaultsFill 1 refuse server text gets no default controller mapping written
 reader src/client/keybind.c Key_RestoreBinding 1 refuse server text puts no saved binding back
 reader src/client/keybind.c Key_SetBinding 1 mark records that a server line bound the key
+reader src/client/menu/videomenu.c GfxLeave 1 refuse a graphics preset waiting on the page that a server's line closes is dropped, not written
 reader src/common/cmdparser.c Cmd_Alias_f 1 mark records that a server line defined the alias
+reader src/common/cmdparser.c Cmd_ExecRefused 1 refuse a line with a server's own words in it runs no file whose name does not end in .cfg (FIX456)
 reader src/common/cmdparser.c Cmd_Exec_f 1 mark a server's exec is not recorded as loading the player's own configuration
-reader src/common/cmdparser.c Cmd_ExecuteLine 1 refuse the registry: a player-only command does not run from server text
-reader src/common/cvar.c Cvar_NoteCreated 1 mark records that a server line created the cvar, so its default is the server's
-reader src/common/cvar.c Cvar_NoteWriter 1 mark records whether a server line wrote the value of a cvar
+reader src/common/cmdparser.c Cmd_ExecuteLine 1 refuse the registry: a player-only command does not run from server text, a local one only from that of the game that runs here
+reader src/common/cmdparser.c Cmd_SecretRefused 1 refuse a server's line takes in no secret of the player's, and rcon sends none from it (FIX454)
+reader src/common/cvar.c Cvar_Command 1 mark a game directory that a server line sets is not recorded as the player's choice
 reader src/common/cvar.c Cvar_RefusedFromServer 1 refuse the registry: server text does not set a listed cvar
-reader src/common/cvar.c Cvar_WaitsForGiveBack 1 defer the player's write of a borrowed cvar waits until it is given back; a server line's does not
+reader src/common/cvar.c Cvar_SetByPlayer 1 mark a value set while server text runs is not recorded as the player's choice
+reader src/common/cvar.c Cvar_Set_f 1 refuse server text puts no flag on the cvar game; the value goes in (FIX454)
+reader src/common/cvar.c Cvar_Writer 1 mark says whether the write that comes now is a server's, for the mark on the value; Cvar_WaitsForGiveBack asks it too, and makes the player's write of a borrowed cvar wait
+reader src/common/cvar.c Cvar_WriterOwner 1 mark says which server's the write that comes now is, for the mark on the value (FIX455)
+
+# The engine's own writes. "carried" is Cvar_SetBack or Cvar_PutBack: the
+# owner the value had when the engine read it.
+write src/client/cl_main.c CL_FixCvarCheats 1 fixed values
+write src/client/cl_parse.c CL_ParseServerData 1 the server's, by Cvar_SetByServer
+write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field, the player's once they edited it, if it does nothing in a line (Cmd_TextIsPlain, FIX443)
+write src/client/menu/menu.c PlayerConfig_MenuClose 1 carried: the skin that was shown, or the player's once they picked one (FIX443); a server's where the model's name is no single word, or the image's holds a $, a ; or a line break
+write src/client/menu/rtpreset.c RTP_Publish 1 the player's or a default: RTPreset_RowValue leaves a server's out
+write src/client/menu/rtpreset.c RTPreset_Load 1 the preset file's, which holds no server's value
+write src/client/menu/rtpreset.c RTPreset_LoadSet 1 the player's, "keep": the optimizer's own, or a row of the B side
+write src/client/menu/videomenu.c ApplyChanges 1 the player's choice in a list: a fixed name or a number
+write src/client/menu/videomenu.c ApplyFilter 1 the player's: a fixed name
+write src/client/menu/videomenu.c AskAnswer 1 the player's: the same choice, which they keep
+write src/client/menu/videomenu.c GfxRefused 2 carried: the settings from before the preset, and vid_preset_saved, which holds none of a server's
+write src/client/menu/videomenu.c GfxSave 1 the player's: a server's values are left out
+write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number
+write src/client/menu/videomenu.c OptRun 2 a number, with or without "ms": the player's if they edited it, else carried (FIX443)
+write src/client/menu/videomenu.c OptWriteRank 1 the player's: fixed words
+write src/client/menu/videomenu.c PutBack 1 carried: the number that an item's value took the place of (FIX443)
+write src/client/menu/videomenu.c RTResetDefaults 1 the player's: fixed values
+write src/client/menu/videomenu.c ScreenBack 1 carried: the renderer, the mode and fullscreen from before the try
+write src/client/menu/videomenu.c TuneChanged 1 the player's: two numbers, the other one as it was, or the default's where Metal does not take it
+write src/client/menu/videomenu.c VID_MenuHoldScreen 1 carried: the same three, around the write of config.cfg
+write src/client/menu/videomenu.c VID_MenuRestarted 1 the renderer that ran before; one that a server named only over a server's
+write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 1 a number
+write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 1 a number
+write src/client/refresh/metal/rm_main.c RI_EndFrame 2 numbers
+write src/client/refresh/metal/rm_main.c R_HdrHeadroomReport 1 a number
+write src/client/vid/vid.c VID_CheckChanges 1 a fixed name
+write src/client/vid/vid.c VID_ReplaySetCvar 1 the trace file's, in a pin run, which has no connection and saves nothing
+write src/common/cmdparser.c Cbuf_SetCvarHeld 1 the player's: Cvar_RestoreGame
+write src/common/filesystem.c FS_BuildGameSpecificSearchPath 1 as game, whose copy gamedir is
+write src/server/sv_game.c PF_CvarForceSet 1 the game module's: a server's where it is no number, by Cvar_SetByGame
+write src/server/sv_game.c PF_CvarSet 1 the same
+write src/server/sv_init.c SV_InitGame 1 a whole number
+write src/server/sv_init.c SV_Map 3 one quoted gamemap, or nextdemo, which no server writes
+write src/server/sv_init.c SV_SpawnServer 1 the name of the level, which holds no $ and no quote
 
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.
-open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name [FIX456]
-open load writes save/current anew from a save of the player's, sets the latched cvars in it, such as skill, coop and maxclients, and starts it in place of the game and the connection, open to the network in coop and deathmatch (one client too) [FIX455]
-open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name
-open rt_preset writes (save) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab) [FIX455]
-open save writes a savegame of the game that runs here into save/current and the slot it names; refused when no game runs here [FIX455]
-open serverrecord writes a demo of the server that runs here, demos/<name>.dm2; the name may hold no slash
+open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name; a server's own words cannot run that file (exec) [FIX500]
+open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name [FIX500]
+open rt_preset writes (save, which is the player's alone) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab)
+open serverrecord writes a demo of the server that runs here, demos/<name>.dm2; the name may hold no slash [FIX500]
 
 # Files, by code in another file, which the check cannot follow.
 open download asks the server for one file, which is written below the game directory; CL_DownloadFilter checks the name, and CL_ParseDownload replaces no file that is there but the .tmp it writes first
@@ -89,22 +152,21 @@ open sv hands the line to the game module; the stock game's addip and removeip c
 # the network in coop and deathmatch), replace the autosave or end the program.
 # Ending a connection writes config.cfg, closes a recording and a download, stops
 # the music, and sets game back to the player's.
-open changing shows the loading plaque, stops the sounds and the music, and waits for the next level; does nothing while a file downloads on the way into a level
+open changing shows the loading plaque, stops the sounds and the music, and waits for the next level; does nothing while a file downloads on the way into a level, unless the server has not answered for 10 seconds
 open connect ends the game and the connection, and connects to the address it names
-open demomap ends the game and the connection, and plays the demo or cinematic, shows the picture or starts the level it names
 open disconnect ends the game and the connection
-open gamemap writes the level it leaves to save/current, or empties that for a new unit, and replaces the autosave, save0 (not on a dedicated server); ends a connection to another server, and starts the level, demo, cinematic or picture it names [FIX455]
 open killserver ends the game or demo of the server that runs here, with its connections and a recording of serverrecord
-open map writes a new save/current in place of the old, and the same over the autosave, save0 (a dedicated server only empties save/current); ends the game and a connection to another server, and starts the level, demo, cinematic or picture it names [FIX455]
 open precache loads the level the server named, or first asks the server for the files that are missing, which are written as those of download
 open quit ends the program, on a dedicated server too; the client writes config.cfg and the console history
-open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a file downloads on the way into a level
+open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a file downloads on the way into a level, unless the server has not answered for 10 seconds
 
-# What is sent to a server.
+# What is sent to a server. Not from a line of the player's that a server made
+# run, out of a file, an alias, a cvar or the console: cmd, download, packet and
+# the line that nobody knows ask Cmd_SendRefused first (FIX456). What the player
+# runs is sent, also the alias or the key that such a file made.
 open cmd sends the rest of the line to the server the client is connected to
 open packet sends one datagram with the text to the address it names
 open pingservers asks the local network and the address book's servers for their info
-open rcon sends the line with rcon_password to the connected server, else to rcon_address [FIX454]
 open cycleweap has no handler: the line is sent to the server
 open drop has no handler: the line is sent to the server
 open give has no handler: the line is sent to the server
@@ -144,15 +206,17 @@ open status prints the level and the players
 # server's; a cvar with a cvar line above is refused. A line that names no
 # command, alias or cvar goes to the server the client is connected to. A
 # setting that a server's line changed is left out of config.cfg, so the
-# player's saved value is lost. Changing game while no game or demo runs here,
-# as set, toggle and reset can, writes config.cfg, makes the new game's
-# directory, runs its configs, and starts the renderer and the sound again.
+# player's saved value is lost. What the engine derives from such a setting on a
+# later frame is saved as the player's: the stick speeds from joy_sensitivity,
+# gender from skin [FIX482]. Changing game while no game or demo runs here, as
+# set, toggle and reset can, writes config.cfg, makes the new game's directory,
+# runs its configs, and starts the renderer and the sound again.
 open alias defines an alias, in place of one of that name, or prints them all
 open cmdlist prints the names of the commands
 open cvarlist prints the cvars
 open dec lowers the number in a cvar
 open echo prints the rest of the line
-open exec queues the lines of a file of the search path; those that name no command, alias or cvar go to the server the client is connected to [FIX456]
+open exec queues the lines of a file of the search path; a server's own words run only a name that ends in .cfg (Cmd_ExecRefused), and none of the file's lines goes to a server (Cmd_SendRefused)
 open inc raises the number in a cvar
 open reset sets a cvar to its default
 open resetall sets every cvar that can be set, but game, to its default
@@ -231,6 +295,9 @@ open vid_restart starts the renderer again, the one vid_renderer names or else t
 # Menus. Opening one chooses nothing in it; the player's input does. It pauses the
 # player's own game and its music. The command of the menu that is on top closes
 # it. Closing the address book or the player setup stores what its fields hold.
+# A page that a server's line closes drops a graphics preset not written yet; a
+# disconnect ends the line first, so the preset the list stands on is written
+# (TASK368).
 open menu_addressbook opens the address book menu
 open menu_altbuttons opens the controller's second buttons menu
 open menu_buttons opens the controller buttons menu
@@ -265,7 +332,7 @@ open stopsound stops every sound
 
 # Prints.
 open currentmap prints the file name of the level
-open dir prints the names of files, outside the search path too [FIX456]
+open dir prints the names of files below the search path; a name with a ".." component is refused
 open gl_strings prints what the OpenGL driver says of itself
 open imagelist prints the loaded images; in every renderer
 open link keeps, replaces or drops a pair of names that only path prints; no file is looked up by it
@@ -281,5 +348,4 @@ open vid_listmodes prints the video modes
 open z_stats prints the memory in use
 
 # Only in a build with YQ2_INPUT_PROBE, for tests.
-open in_probe makes up input: a controller, keys, typed text and touches. It counts as the player's own, so it can do all that the player's hands can, player-only commands included; only its script is player-only
 open menu_probe prints the open menu, or walks through every menu with made-up keys and then ends the program

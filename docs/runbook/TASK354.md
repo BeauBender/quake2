@@ -14,14 +14,17 @@ and the Mac quiet; this runbook gets their numbers then.
 - The rules, pure, in `vidrules.c` (`VidRules_GfxValue`, `VidRules_GfxMatch`,
   `VidRules_GfxPreset`, `VidRules_GfxSaveText`, `VidRules_GfxSavedValue`):
   without ray tracing (`r_rt_available 0`) Balanced and Quality write
-  `r_presentation 0` and the item's status says "stock lighting: no ray
-  tracing here" (decision 0014: nothing greyed for speed). Off Metal the
-  item is greyed with its reason.
+  `r_presentation 0` and the item's status says "no ray tracing: stock
+  light" (decision 0014: nothing greyed for speed). Off Metal the item is
+  greyed with its reason.
 - The menu (`src/client/menu/videomenu.c`): "graphics preset" is the first
   item of the video page, "preset actions..." the second. "apply" writes
-  the chosen preset last (`GfxApply`), so its row stands, and the page's
-  one `vid_restart` is queued for it only when the renderer does not run
-  a restart value ([FIX444](FIX444.md)).
+  the chosen preset (`GfxApply`; until TASK368: now `GfxLeave`, as the page
+  is left, and not over an item moved after it) after every item of its row,
+  which since slice D of [TASK335](TASK335.md) write as they move, so its row
+  stands. The renderer, the video mode and fullscreen, which are in no row,
+  wait for "apply". The page's one `vid_restart` is asked for it only when
+  the renderer does not run a restart value ([FIX444](FIX444.md)).
   The player's own values go to `vid_preset_saved` once, before the first
   preset is written (`GfxSave`); a player who never moves the item
   gets no write. `M_Init` registers `vid_preset_saved` archived, so the

@@ -10,8 +10,10 @@
 # there. The binary lives in the tool cache, $SUPERVISE_CACHE, else
 # $XDG_CACHE_HOME/quake2-tools, else
 # $HOME/.cache/quake2-tools, under a name keyed by the SHA-256 of the
-# compiler's version line, the flags and the source: a changed source or
-# compiler builds a new binary, and an unchanged one is never built again.
+# compiler's version line, the flags and the source (supervise.c, a line
+# that no C holds, and the header it includes, supervise_group.h, TASK372):
+# a changed source or compiler builds a new binary, and an unchanged one is
+# never built again.
 # With no shasum on PATH the key is two POSIX cksum CRCs of the same text
 # (as scripts/bench's hash falls back), under the name supervise-crc-<key>.
 #
@@ -107,7 +109,8 @@ sv_crc() {
 # sv_path: the supervisor's path, built on first use
 sv_path() {
 	_sv_src=$SV_SRC_DIR/supervise.c
-	if [ -z "$SV_SRC_DIR" ] || [ ! -f "$_sv_src" ]; then
+	_sv_inc=$SV_SRC_DIR/supervise_group.h
+	if [ -z "$SV_SRC_DIR" ] || [ ! -f "$_sv_src" ] || [ ! -f "$_sv_inc" ]; then
 		echo "supervise: no source beside scripts/lib/supervise.sh" >&2
 		return 1
 	fi
@@ -124,7 +127,7 @@ sv_path() {
 	if command -v shasum > /dev/null 2>&1; then
 		_sv_key=$( {
 			printf '%s\n%s\n' "$_sv_cc" "$SV_CFLAGS"
-			cat "$_sv_src"
+			cat "$_sv_src" && printf '\n== supervise_group.h\n' && cat "$_sv_inc"
 		} | shasum -a 256) || _sv_key=
 		_sv_key=${_sv_key%% *}
 		case $_sv_key in
@@ -143,11 +146,11 @@ sv_path() {
 		# (the two are not independent), and it is a 32-bit check
 		_sv_a=$( {
 			printf '%s\n%s\n' "$_sv_cc" "$SV_CFLAGS"
-			cat "$_sv_src"
+			cat "$_sv_src" && printf '\n== supervise_group.h\n' && cat "$_sv_inc"
 		} | cksum) || _sv_a=
 		_sv_b=$( {
 			printf 'supervise\n%s\n%s\n' "$_sv_cc" "$SV_CFLAGS"
-			cat "$_sv_src"
+			cat "$_sv_src" && printf '\n== supervise_group.h\n' && cat "$_sv_inc"
 		} | cksum) || _sv_b=
 		_sv_a=${_sv_a%% *}
 		_sv_b=${_sv_b%% *}
