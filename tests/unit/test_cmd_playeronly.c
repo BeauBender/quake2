@@ -1942,6 +1942,286 @@ TEST(cmd_secret_config_files_stay_held)
 	}
 }
 
+/*
+ * A load is four exec lines, and each finds its file when it runs. What can
+ * come between the queueing of a load and its last line, in steps:
+ *   >text  the player's text, run at once
+ *   -text  the player's text, which waits
+ *   +text  a server's text, which waits
+ *   =name  the connect message that names the game directory
+ *   ~name  the same, and a line that runs in it ends in an error
+ *   F      a server's text fills the buffer
+ *   T      the time of the last wait is over
+ *   R      what waits runs, a frame for each wait
+ *   D, I   a level change puts aside what waits, and brings it back
+ *   G, L   a game runs here, and the next one takes the latched values
+ *   N      the same as L, in a line of that game's own
+ *   E      the end of the connection
+ *   S      the load of the start
+ *   0      what was sent up to here does not count
+ * and then the rcon lines that were sent, by the word in the file. Every
+ * file of t_mod has one, and the autoexec.cfg of the other directories.
+ * A message runs what waits before it names the directory. In front of a
+ * full buffer t_frame is a wait that ends between the two.
+ */
+static const struct
+{
+	const char *what;
+	const char *steps[8];
+	const char *sent;
+} sc_moments[] = {
+	/* the load of a message, in a full buffer: what waits runs first */
+#define SC_FULL 0
+	{ "a server's line ends the connection before the load is queued",
+		{ ">game t_first\n", "R", "0", "+t_frame\nconnect localhost\n", "F", "=t_mod", "R" }, "" },
+	{ "the player's line changes the game before the load is queued",
+		{ "-t_frame\ngame t_own\n", "F", "=t_mod", "R" }, "own " },
+	/* a load of the player's that waits */
+#define SC_WAITING 2
+	{ "a message names another directory",
+		{ ">game t_first\nwait\n", "=t_mod", "R" }, "" },
+	{ "the same, and the load runs before that of the message is queued",
+		{ "-game t_first\nt_frame\nt_frame\n", "R1", "F", "T", "=t_mod", "R" }, "" },
+	{ "the same, and that of the message finds no room",
+		{ ">game t_first\nwait\n", "F", "=t_mod", "R" }, "" },
+	{ "the same, and a line that runs first ends in an error",
+		{ "-game t_first\nt_frame\nt_frame\n", "+t_po_error\n", "R1", "F", "T", "~t_mod", "R" }, "" },
+	{ "the same over a level change",
+		{ ">game t_first\nwait\n", "D", "=t_mod", "I", "R" }, "" },
+	{ "the same at the start",
+		{ "S", "=t_mod", "R" }, "" },
+	{ "a message names another one, and the next game takes it",
+		{ ">game t_first\nwait\n", "G", "=t_mod", "L", "R" }, "" },
+	{ "a message names another, and the connection ends",
+		{ ">game t_first\nwait\n", "=t_mod", "E", "R" }, "" },
+	{ "a server's connect brings back the directory before",
+		{ ">game t_first\n", "R", "0", "-set game t_own\nwait\n", "+connect localhost\n", "R" }, "" },
+	{ "the same before the load is queued",
+		{ ">game t_first\n", "R", "0", "-set game t_own\n", "+connect localhost\n", "F", "R" }, "" },
+	{ "an exec in the player's file, after a message; what was read is the player's",
+		{ ">game t_deep\n", "=t_mod", "R" }, "deep " },
+	/* the player's: no server is why the directory is the one it is, or it is
+	   no load. The load of a message stays held */
+#define SC_PLAYERS 13
+	{ "a message names the player's own directory",
+		{ ">game t_first\nwait\n", "=t_first", "R" }, "first " },
+	{ "a message names one for the next game",
+		{ ">game t_first\nwait\n", "G", "=t_mod", "R" }, "first " },
+	{ "the player's game after a message",
+		{ "-game t_first\nwait\ngame t_own\n", "T", "R1", "=t_mod", "R" }, "own own " },
+	{ "the player's game",
+		{ "-game t_first\nwait\ngame t_own\n", "R" }, "own own " },
+	{ "a game line in the player's file",
+		{ ">game t_go\n", "R" }, "own " },
+	{ "an exec in the player's file",
+		{ ">game t_deep\n", "R" }, "deep in " },
+	{ "the player's own exec on the server",
+		{ "=t_mod", "R", "0", ">exec autoexec.cfg\n" }, "mod " },
+	/* the text of the game that runs here is a server's (FIX455) */
+#define SC_GAMES 20
+	{ "the player's choice, which a line of the game here takes into force",
+		{ "G", ">game t_mod\n", "N", "R" }, "" },
+#define SC_MOMENTS_N ((int)(sizeof(sc_moments) / sizeof(sc_moments[0])))
+};
+
+static char sc_moment_sent[256];
+
+/* a wait that is over when the buffer runs again */
+static void
+T_ScFrame_f(void)
+{
+	do
+	{
+		cmd_wait = Sys_Milliseconds() - 17;
+	}
+	while (cmd_wait <= 0);
+}
+
+/* adds the words of the rcon lines that were sent; the loopback holds four */
+static void
+sc_moment_look(void)
+{
+	static const char start[] = "rcon " PO_RCON " ";
+	static byte buf[MAX_MSGLEN];
+	netadr_t from;
+	sizebuf_t msg;
+
+	while (1)
+	{
+		memset(buf, 0, sizeof(buf));
+		SZ_Init(&msg, buf, sizeof(buf) - 1);
+
+		if (!NET_GetPacket(NS_SERVER, &from, &msg))
+		{
+			break;
+		}
+
+		if (!strncmp((char *)buf + 4, start, strlen(start)))
+		{
+			Q_strlcat(sc_moment_sent, (char *)buf + 4 + strlen(start), sizeof(sc_moment_sent));
+		}
+	}
+}
+
+static void
+sc_moment_step(const char *step)
+{
+	static char fill[32768];
+	int i, len;
+
+	switch (step[0])
+	{
+		case '>':
+			run_player(step + 1);
+			break;
+		case '-':
+			Cbuf_AddText(step + 1);
+			break;
+		case '+':
+			Cbuf_AddServerText(step + 1);
+			break;
+		case '=':
+			po_server_names(step + 1);
+			break;
+		case '~':
+			T_EXPECT_DROP(po_server_names(step + 1));
+			t_console_rearm();
+			break;
+		case 'F':
+			/* a comment, which leaves 8 bytes */
+			len = cmd_text.maxsize - cmd_text.cursize - 9;
+			memset(fill, '/', len);
+			fill[len - 1] = '\n';
+			fill[len] = '\0';
+			Cbuf_AddServerText(fill);
+			T_CHECK(!Cbuf_Fits(9));
+			break;
+		case 'T':
+			cmd_wait = 0;
+			return;
+		case 'R':
+			for (i = 0; i < (step[1] ? 1 : 6); i++)
+			{
+				cmd_wait = 0;
+				Cbuf_Execute();
+				sc_moment_look();
+			}
+
+			break;
+		case 'D':
+			Cbuf_CopyToDefer();
+			break;
+		case 'I':
+			Cbuf_InsertFromDefer();
+			break;
+		case 'G':
+			Com_SetServerState(ss_game);
+			break;
+		case 'L':
+			Com_SetServerState(0);
+			Cvar_GetLatchedVars();
+			break;
+		case 'N':
+			Cbuf_AddGameText("t_latched\n");
+			Cbuf_Execute();
+			break;
+		case 'E':
+			cls.state = ca_connected;
+			CL_Disconnect();
+			break;
+		case 'S':
+			Cbuf_AddText("wait\n");
+			Qcommon_ExecConfigs(true);
+			break;
+		case '0':
+			sc_moment_look();
+			sc_moment_sent[0] = '\0';
+			break;
+	}
+
+	sc_moment_look();
+
+	/* a wait lasts until a step ends it, however slow the machine is */
+	if (cmd_wait)
+	{
+		cmd_wait = Sys_Milliseconds() + 1000000;
+	}
+}
+
+/* arg: the row */
+static void
+sc_moment_child(void *arg)
+{
+	const int row = *(const int *)arg;
+	int i;
+
+	po_host(0);
+	Com_SetServerState(0);
+	Cmd_AddCommand("t_po_error", T_PoError_f);
+	Cmd_AddCommand("t_frame", T_ScFrame_f);
+	Cmd_AddCommand("t_latched", T_ScLatched_f);
+	run_player("set rcon_address localhost\n"); /* a send without a connection shows */
+	sc_moment_step("0");
+	t_console_rearm();
+
+	for (i = 0; i < 8 && sc_moments[row].steps[i]; i++)
+	{
+		sc_moment_step(sc_moments[row].steps[i]);
+	}
+
+	T_EQ_INT(cmd_text.cursize, 0);
+
+	if (strcmp(sc_moment_sent, sc_moments[row].sent))
+	{
+		t_fail(__FILE__, __LINE__, "%s: sent \"%s\", not \"%s\"", sc_moments[row].what,
+			sc_moment_sent, sc_moments[row].sent);
+	}
+
+	/* the files were read all the same */
+	if (!sc_moments[row].sent[0])
+	{
+		T_CONSOLE_HAS("Config files that run again because of a server");
+	}
+}
+
+static void
+sc_moments_run(int from, int to)
+{
+	static const char *const files[][2] = {
+		{ "t_mod/default.cfg", "rcon mod\n" }, { "t_mod/yq2.cfg", "rcon mod\n" },
+		{ "t_mod/config.cfg", "rcon mod\n" }, { "t_mod/autoexec.cfg", "rcon mod\n" },
+		{ "t_mod/t_in.cfg", "rcon mod\n" },
+		{ "t_first/autoexec.cfg", "rcon first\n" }, { "t_own/autoexec.cfg", "rcon own\n" },
+		{ "t_deep/autoexec.cfg", "wait\nrcon deep\nexec t_in.cfg\n" }, { "t_deep/t_in.cfg", "rcon in\n" },
+		{ "t_go/autoexec.cfg", "game t_own\n" },
+	};
+	const int n = (int)(sizeof(files) / sizeof(files[0]));
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		t_write_file(va("data/%s", files[i][0]), files[i][1], strlen(files[i][1]));
+	}
+
+	for (i = from; i < to; i++)
+	{
+		po_child(sc_moment_child, &i);
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		remove(va("%s/data/%s", t_tmpdir(), files[i][0]));
+	}
+}
+
+/* Whether a server is why the player's files are read is asked when a load
+   begins, before the text that waits runs, and again for each file that a
+   load reads. */
+TEST(cmd_secret_config_files_in_a_full_buffer) { sc_moments_run(SC_FULL, SC_WAITING); }
+TEST(cmd_secret_config_files_of_a_load_that_waited) { sc_moments_run(SC_WAITING, SC_PLAYERS); }
+TEST(cmd_secret_config_files_of_the_players_own_load) { sc_moments_run(SC_PLAYERS, SC_GAMES); }
+TEST(cmd_secret_config_files_in_the_games_line) { sc_moments_run(SC_GAMES, SC_MOMENTS_N); }
+
 /* The other lines of those files are the player's as before, whatever a
    server did: what they set is saved, what they define sends the player's
    rcon later, and a player-only command runs. */
@@ -2639,7 +2919,7 @@ PO_CHILD(cmd_send_a_file_still_does_the_rest)
 static void
 T_SkConfig_f(void)
 {
-	Cbuf_AddConfigText("t_mine 1\nt_mine 2\n", false);
+	Cbuf_AddConfigText("t_mine 1\nt_mine 2\n", false, Cbuf_ConfigBegins());
 }
 
 /* One line in the console for a file, whatever its length, and one more for

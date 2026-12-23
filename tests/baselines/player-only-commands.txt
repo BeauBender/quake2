@@ -35,7 +35,8 @@
 #                            player; none is at present.
 # write <file> <function> <calls> <whose>
 #                            (FIX454) a function that writes a cvar <calls>
-#                            times with a value that is no constant, and whose
+#                            times with a value that is no constant (a number
+#                            by Cvar_SetValue is not counted), and whose
 #                            the value is afterwards. The writes of
 #                            src/common/cvar.c itself are in the table of
 #                            docs/runbook/FIX454.md.
@@ -111,12 +112,12 @@ write src/client/menu/videomenu.c AskAnswer 1 the player's: the same choice, whi
 write src/client/menu/videomenu.c GfxRefused 2 carried: the settings from before the preset, and vid_preset_saved, which holds none of a server's
 write src/client/menu/videomenu.c GfxSave 1 the player's: a server's values are left out
 write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number
-write src/client/menu/videomenu.c OptRun 2 a number, with or without "ms", the player's if they edited it (FIX443)
+write src/client/menu/videomenu.c OptRun 2 a number, with or without "ms": the player's if they edited it, else carried (FIX443)
 write src/client/menu/videomenu.c OptWriteRank 1 the player's: fixed words
 write src/client/menu/videomenu.c PutBack 1 carried: the number that an item's value took the place of (FIX443)
 write src/client/menu/videomenu.c RTResetDefaults 1 the player's: fixed values
 write src/client/menu/videomenu.c ScreenBack 1 carried: the renderer, the mode and fullscreen from before the try
-write src/client/menu/videomenu.c TuneChanged 1 the player's: two numbers, the other one as it was, or the default's where it was none
+write src/client/menu/videomenu.c TuneChanged 1 the player's: two numbers, the other one as it was, or the default's where Metal does not take it
 write src/client/menu/videomenu.c VID_MenuHoldScreen 1 carried: the same three, around the write of config.cfg
 write src/client/menu/videomenu.c VID_MenuRestarted 1 the renderer that ran before; one that a server named only over a server's
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 1 a number

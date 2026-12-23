@@ -117,8 +117,8 @@ finds no temporary file.
 
 The stops of the game:
 
-- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`, `cl_main.c:1092`) run on the same thread as
-  `CL_UpscaleTick` (`cl_main.c:1102`, through the seam of slice C), at another point of the frame, never inside a write.
+- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`, `cl_main.c:1097`) run on the same thread as
+  `CL_UpscaleTick` (`cl_main.c:1107`, through the seam of slice C), at another point of the frame, never inside a write.
 - `SIGINT` and `SIGTERM` only set `quitnextframe` (`signalhandler.c:122`), which the next frame reads.
 - A crash, a kill or a power cut in the middle of a write leaves `<path>.<process id>.tmp`. So does an `unlink` that
   fails: its answer is not read.

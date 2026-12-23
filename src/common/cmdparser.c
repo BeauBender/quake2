@@ -99,6 +99,12 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * player's bytes, held or not, are kept. Cbuf_Execute ends a line where
  * the source changes, so every line has one source (FIX461).
  *
+ * CBUF_LOAD is added in the lines of a load of the player's config files
+ * (Cbuf_AddConfigText), and what they queue has it too, whosever that is.
+ * It says nothing of whose the text is: an exec in such a line asks
+ * whether a server is why the game directory is the one it reads from now
+ * (Cmd_Exec_f, FIX454).
+ *
  * CBUF_CONFIG_END and CBUF_CONFIG_START are added to CBUF_PLAYER or
  * CBUF_HELD (FIX491). They say where in a load of the player's config.cfg
  * the byte stands, and nothing of whose it is: Cbuf_Execute takes them off
@@ -109,6 +115,12 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * file has been loaded. When a line of CBUF_CONFIG_START runs the file is
  * not loaded any more: it is of a load that puts the defaults in force, or
  * of another file (Cbuf_ForgetConfig). No text can bring such a byte along.
+ *
+ * So a mark is one owner, CBUF_PLAYER to CBUF_BOTH, in the bits of
+ * CBUF_OWNER, and the flags beside it, CBUF_MADE, CBUF_CONFIG_* and
+ * CBUF_LOAD. The owner is a TEXT_* of common.h, but for CBUF_HELD. Whoever
+ * compares owners takes the flags off first (Cbuf_LineOwner): the higher of
+ * two is the one that may do less. The table is in docs/runbook/FIX456.md.
  */
 #define CBUF_PLAYER TEXT_PLAYER
 #define CBUF_HELD 1
@@ -116,10 +128,22 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
 #define CBUF_LINE TEXT_LINE
 #define CBUF_SERVER TEXT_SERVER
 #define CBUF_BOTH TEXT_BOTH
+#define CBUF_OWNER 7
 #define CBUF_MADE 8
 #define CBUF_CONFIG_END 16
 #define CBUF_CONFIG_START 32
 #define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
+#define CBUF_LOAD 64
+
+YQ2_STATIC_ASSERT(CBUF_PLAYER < CBUF_HELD && CBUF_HELD < CBUF_GAME &&
+		CBUF_GAME < CBUF_LINE && CBUF_LINE < CBUF_SERVER,
+		"the higher of two owners may do less");
+YQ2_STATIC_ASSERT(CBUF_BOTH == (CBUF_LINE | CBUF_SERVER) &&
+		(CBUF_GAME | CBUF_LINE) == CBUF_LINE && !(CBUF_LINE & CBUF_SERVER),
+		"CBUF_LINE or CBUF_BOTH is added to an owner with |");
+YQ2_STATIC_ASSERT(CBUF_BOTH <= CBUF_OWNER &&
+		(CBUF_OWNER ^ CBUF_MADE ^ CBUF_CONFIG ^ CBUF_LOAD) == 127,
+		"an owner holds no flag, and no two flags share a bit");
 
 static byte cmd_text_src[sizeof(cmd_text_buf)];
 static byte defer_text_src[sizeof(defer_text_buf)];
@@ -127,6 +151,17 @@ static byte cbuf_source = CBUF_PLAYER;
 
 /* Cmd_SendRefused has said its line for the text that a server made run */
 static qboolean cmd_unsent_told;
+
+/* Whether a server is why the game directory is the one that it is: the
+   last answer of Cbuf_ConfigBegins. */
+static qboolean cbuf_dir_held;
+
+/* Whose the line that runs is, without the flags of its mark */
+static byte
+Cbuf_LineOwner(void)
+{
+	return cbuf_source & CBUF_OWNER;
+}
 
 /* How many Cmd_ExecuteString calls are running: a cvar write outside
    any of them is the engine's own, and keeps whose value it was
@@ -236,6 +271,17 @@ Cbuf_AddServerText(const char *text)
 }
 
 /*
+ * The CBUF_* of the text of the game that runs here, while another line
+ * runs: the higher owner counts, and text that comes in a line which a server
+ * made run is not sent either (FIX456).
+ */
+static byte
+Cbuf_SourceOfGame(void)
+{
+	return (cbuf_source & CBUF_MADE) | Q_max(Cbuf_LineOwner(), CBUF_GAME);
+}
+
+/*
  * The same for text of the game that this program runs (CBUF_GAME). In a
  * line of another server's it stays that server's.
  */
@@ -245,7 +291,7 @@ Cbuf_AddGameText(const char *text)
 	byte saved;
 
 	saved = cbuf_source;
-	cbuf_source = Q_max(saved, CBUF_GAME);
+	cbuf_source = Cbuf_SourceOfGame();
 	Cbuf_AddText(text);
 	cbuf_source = saved;
 }
@@ -260,15 +306,17 @@ Cbuf_AddGameText(const char *text)
 static byte
 Cbuf_SourceWith(byte owner, qboolean own)
 {
-	if (cbuf_source < CBUF_SERVER &&
-		(cbuf_source != CBUF_HELD || owner == TEXT_PLAYER))
+	const byte line = Cbuf_LineOwner(), load = cbuf_source & CBUF_LOAD;
+
+	if (line < CBUF_SERVER && !(cbuf_source & CBUF_MADE) &&
+		(line != CBUF_HELD || owner == TEXT_PLAYER))
 	{
-		return Q_max(cbuf_source, owner);
+		return Q_max(line, owner) | load;
 	}
 
 	if (own)
 	{
-		return CBUF_SERVER;
+		return CBUF_SERVER | load;
 	}
 
 	if (!Cbuf_ExecutingLineForServer())
@@ -276,7 +324,7 @@ Cbuf_SourceWith(byte owner, qboolean own)
 		cmd_unsent_told = false;
 	}
 
-	return owner | CBUF_LINE | CBUF_MADE;
+	return owner | CBUF_LINE | CBUF_MADE | load;
 }
 
 /*
@@ -318,24 +366,40 @@ Cbuf_AddPlayerText(const char *text)
 }
 
 /*
+ * The game directory has changed, and a load of the player's config files
+ * begins (Qcommon_ExecConfigs). True if a server is why (FIX454): its message
+ * or line named the directory, or the player's own comes back after that
+ * (Cvar_RestoreGame). Asked before the text that waits runs, which can end
+ * the connection: no server names the directory then.
+ * The answer holds for the directory until the next load begins, so an older
+ * load that still waits goes by it as well (Cmd_Exec_f).
+ */
+qboolean
+Cbuf_ConfigBegins(void)
+{
+	cbuf_dir_held = Cbuf_LineOwner() != CBUF_PLAYER ||
+		Cvar_ServerWrote("game");
+
+	return cbuf_dir_held;
+}
+
+/*
  * Adds the exec of the player's config files at the end of the buffer
  * (Qcommon_ExecConfigs). It is the player's text, whichever line changed
  * the game directory (FIX156): the files are the player's, not the
  * server's bytes, so the binds in them stay the player's and config.cfg
  * saves them back unchanged. When a server is why they run, the text is
- * held (FIX454): a server's message or line named the directory, or the
- * player's own comes back after that (Cvar_RestoreGame).
+ * held (FIX454): held is what Cbuf_ConfigBegins said of this load.
  * start is for the lines of a load up to the exec of config.cfg, whenever
  * one of them runs (CBUF_CONFIG_START, FIX491).
  */
 void
-Cbuf_AddConfigText(const char *text, qboolean start)
+Cbuf_AddConfigText(const char *text, qboolean start, qboolean held)
 {
 	byte saved;
 
 	saved = cbuf_source;
-	cbuf_source = (saved != CBUF_PLAYER || Cvar_ServerWrote("game")) ?
-		CBUF_HELD : CBUF_PLAYER;
+	cbuf_source = CBUF_LOAD | (held ? CBUF_HELD : CBUF_PLAYER);
 	cmd_unsent_told = false;
 
 	if (start)
@@ -374,7 +438,7 @@ Cbuf_StripServer(byte *buf, byte *src, int len)
 
 	for (i = 0; i < len; i++)
 	{
-		if ((src[i] & ~CBUF_CONFIG) < CBUF_GAME)
+		if ((src[i] & CBUF_OWNER) < CBUF_GAME)
 		{
 			buf[kept] = buf[i];
 			src[kept] = src[i];
@@ -422,7 +486,7 @@ Cbuf_ForgetConfigIn(byte *src, size_t len)
 
 	for (i = 0; i < len; i++)
 	{
-		if ((src[i] & ~CBUF_CONFIG) < CBUF_GAME)
+		if ((src[i] & CBUF_OWNER) < CBUF_GAME)
 		{
 			/* held or not, as it was */
 			src[i] = (src[i] & ~CBUF_CONFIG) | CBUF_CONFIG_START;
@@ -515,7 +579,7 @@ Cmd_ExecutingLine(void)
 int
 Cbuf_ExecutingServerText(void)
 {
-	return (cbuf_source == CBUF_HELD) ? TEXT_PLAYER : (cbuf_source & ~CBUF_MADE);
+	return (Cbuf_LineOwner() == CBUF_HELD) ? TEXT_PLAYER : Cbuf_LineOwner();
 }
 
 /*
@@ -525,7 +589,7 @@ Cbuf_ExecutingServerText(void)
 qboolean
 Cbuf_ExecutingLineForServer(void)
 {
-	return cbuf_source == CBUF_HELD || (cbuf_source & CBUF_MADE);
+	return Cbuf_LineOwner() == CBUF_HELD || (cbuf_source & CBUF_MADE);
 }
 
 /*
@@ -917,7 +981,18 @@ Cmd_Exec_f(void)
 	own = !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
 
 	saved = cbuf_source;
-	cbuf_source = Cbuf_SourceWith(CBUF_PLAYER, false);
+
+	/* A file that a load reads. The load can have waited since a time when
+	   the directory was another one: where a server is why it changed, the
+	   file is held, whatever the load was queued as (FIX454), and one that
+	   the line names by a server's value or alias is one that a server made
+	   run. */
+	if ((cbuf_source & CBUF_LOAD) && cbuf_dir_held)
+	{
+		cbuf_source |= (Cbuf_LineOwner() < CBUF_GAME) ? CBUF_HELD : CBUF_MADE;
+	}
+
+	cbuf_source = Cbuf_SourceWith(TEXT_PLAYER, false);
 
 	if (!Cbuf_Insert(f))
 	{
@@ -950,7 +1025,7 @@ Cmd_SecretRefused(void)
 		return true;
 	}
 
-	if (cbuf_source == CBUF_HELD)
+	if (Cbuf_LineOwner() == CBUF_HELD)
 	{
 		Com_Printf("Config files that run again because of a server may not use the player's password, discarded.\n");
 		return true;
@@ -1122,7 +1197,7 @@ Cmd_Alias_f(void)
 	/* the player's text makes it the player's; the server's makes it
 	   the server's unless the body is the one already there */
 	source = Cbuf_ExecutingServerText();
-	sent = (cbuf_source == CBUF_SERVER);
+	sent = (Cbuf_LineOwner() == CBUF_SERVER);
 
 	if (a->value)
 	{
@@ -2003,15 +2078,13 @@ Cmd_ExecuteLine(char *text)
 	   server's for its run, and so is what it queues and writes
 	   (FIX158). Cmd_ExecuteString restores the source after it. A
 	   server's own line may take the value of any setting (FIX456). */
-	if (cmd_macro_source && cbuf_source != CBUF_SERVER)
+	if (cmd_macro_source && Cbuf_LineOwner() != CBUF_SERVER)
 	{
-		if (cbuf_source == CBUF_HELD)
-		{
-			cbuf_source = CBUF_LINE | CBUF_MADE;
-		}
+		const byte made = (Cbuf_LineOwner() == CBUF_HELD) ? CBUF_MADE : 0;
+		const byte owner = made ? CBUF_LINE : Cbuf_LineOwner();
 
-		cbuf_source = (cmd_macro_source & CBUF_SERVER) ?
-			(cbuf_source | CBUF_BOTH) : Q_max(cbuf_source, cmd_macro_source);
+		cbuf_source = (cbuf_source & ~CBUF_OWNER) | made |
+			((cmd_macro_source & CBUF_SERVER) ? CBUF_BOTH : Q_max(owner, cmd_macro_source));
 	}
 
 	/* execute the command line */
@@ -2143,7 +2216,7 @@ Cmd_ExecuteServerString(char *text)
 	byte saved;
 
 	saved = cbuf_source;
-	cbuf_source = Q_max(saved, CBUF_GAME);
+	cbuf_source = Cbuf_SourceOfGame();
 	Cmd_ExecuteString(text);
 	cbuf_source = saved;
 }

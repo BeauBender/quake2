@@ -1122,12 +1122,19 @@ TEST(menu_a_key_mends_a_servers_number)
 		{8, "vertical sync", "r_vsync", "nan", K_LEFTARROW, "0"},
 		{8, "fullscreen", "vid_fullscreen", "nan", K_RIGHTARROW, "1"},
 		{8, "aniso filtering", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
-		/* the other half of a pair stays, but for one that is no number */
+		/* the other half of a pair stays, but for one that is no number or that Metal does not take */
 		{11, "sun elevation", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
 		{11, "sun azimuth", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "55 50"},
 		{11, "sun elevation", "r_rt_sun_angles", "10 -inf", K_RIGHTARROW, "15 45"},
 		{11, "sun azimuth", "r_rt_sun_angles", "inf 20", K_LEFTARROW, "55 15"},
-		{11, "sun elevation", "r_rt_sun_angles", "10 777", K_RIGHTARROW, "15 777"},
+		{11, "sun elevation", "r_rt_sun_angles", "10 777", K_RIGHTARROW, "15 45"},
+		{11, "sun elevation", "r_rt_sun_angles", "10 360", K_RIGHTARROW, "15 45"},
+		{11, "sun elevation", "r_rt_sun_angles", "10 -5", K_RIGHTARROW, "15 45"},
+		{11, "sun elevation", "r_rt_sun_angles", "10 0", K_RIGHTARROW, "15 0"},
+		{11, "sun azimuth", "r_rt_sun_angles", "95 20", K_RIGHTARROW, "55 25"},
+		{11, "sun azimuth", "r_rt_sun_angles", "-5 20", K_RIGHTARROW, "55 25"},
+		{11, "sun azimuth", "r_rt_sun_angles", "90 20", K_RIGHTARROW, "90 25"},
+		{11, "sun azimuth", "r_rt_sun_angles", "0 20", K_RIGHTARROW, "0 25"},
 		/* no other scaler on this GPU: the key changed nothing, and the one it has not stays the server's */
 		{11, "scaler", "r_metalfx", "2", K_RIGHTARROW, NULL},
 		{11, "scaler", "r_metalfx", "2", K_LEFTARROW, "1"},
@@ -1278,6 +1285,43 @@ TEST(menu_no_key_saves_a_servers_odd_number)
 	}
 
 	T_CHECK(saves > 500);
+	tm_teardown();
+}
+
+/* the optimizer's target, left alone: "run" writes back what the page opened with, as whose it was then, whoever has
+   written the cvar while the page was open */
+TEST(menu_the_optimizers_target_keeps_its_owner)
+{
+	static const struct { qboolean servers; const char *opened; qboolean by; const char *since, *saved; } rows[] = {
+		{true, "30", false, "45", NULL},
+		{true, "30", true, NULL, NULL},
+		{false, "60", true, "30", "60"},
+		{false, "60", false, "45", "60"},
+	};
+	const tm_page_t *p = &tm_pages[ARRLEN(tm_pages) - 1];
+
+	tm_setup();
+
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		const char *saved;
+
+		tm_reset("metal", "0");
+		tm_line(false, "set optimize_target 1\n");
+		tm_line(rows[i].servers, va("set optimize_target %s\n", rows[i].opened));
+		T_REQUIRE(tm_open(p));
+
+		if (rows[i].since)
+		{
+			tm_line(rows[i].by, va("set optimize_target %s\n", rows[i].since));
+		}
+
+		tm_leave(p, true);
+		T_EQ_STR(Cvar_VariableString("optimize_target"), rows[i].opened);
+		saved = tm_saved("optimize_target", true);
+		T_EQ_STR(saved ? saved : "(no line)", rows[i].saved ? rows[i].saved : "(no line)");
+	}
+
 	tm_teardown();
 }
 

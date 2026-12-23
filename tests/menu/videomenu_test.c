@@ -169,6 +169,7 @@ const char *Cvar_ServerReplaced(const char *n) { (void)n; return ""; }
 void Cvar_SetByPlayer(const char *n, const char *v) { Cvar_Set(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
 void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
+void Cvar_SetBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
 qboolean Cmd_ExecutingLine(void) { return false; }
 qboolean Cbuf_ExecutingServerText(void) { return false; }
 static int restarts;	/* the restarts of the renderer asked for */

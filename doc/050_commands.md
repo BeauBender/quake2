@@ -16,7 +16,8 @@ does for a level change, and so may an `rcon` command to it; the text of a
 server you joined and of a demo may not. Such text runs no file but one whose
 name ends in `.cfg`: `exec` refuses any other name from it, with one line in
 the console. Such a server changes the level and reconnects you with commands
-that it still may give (`changing`, `reconnect`, `precache`). Nor may that text set the cvars `gl3_libgl`, `logfile`,
+that it still may give (`changing`, `reconnect`, `precache`). None of these
+texts may set the cvars `gl3_libgl`, `logfile`,
 `log_stats`, `nextdemo`, `nextserver`, `rcon_address`, `rcon_password`,
 `s_sdldriver` and `vid_preset_saved`, or take the value of `rcon_password`: a
 line of a server's that would hold it is discarded. The refusal is one line in

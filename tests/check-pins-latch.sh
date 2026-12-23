@@ -113,13 +113,25 @@ expect_run 1 +set pins_dir /s +set pins_replay /t/trace.q2r
 expect_run 1 +set pins_replay /t/trace.q2r
 expect_run 1 +set pins_dir /s +set pins_replay /t/../trace.q2r
 # and those guards test that predicate, not the capture interval alone
-for g in 'src/common/frame.c:if (!CL_PinsRun())' \
-	'src/client/cl_main.c:if ((cls.state == ca_uninitialized) || CL_PinsRun())' \
-	'src/common/clientserver.c:if ((code == ERR_DROP) && CL_PinsRun())' \
+for g in 'src/common/clientserver.c:if ((code == ERR_DROP) && CL_PinsRun())' \
 	'src/client/vid/vid.c:if (CL_PinsRun())' \
 	'src/client/cl_entities.c:if (cl_timedemo->value && CL_PinsRun()'; do
 	f=${g%%:*}
 	grep -qF "${g#*:}" "$f" || bad "$f: the pin-run guard does not test CL_PinsRun()"
+done
+# config.cfg's two guards, and the writer's question to the second: each is a
+# line of its own function (FIX491), since the same text can stand elsewhere
+for g in 'src/common/frame.c:Qcommon_ExecConfigs:if (CL_PinsRun())' \
+	'src/client/cl_main.c:CL_ConfigMayBeWritten:return (cls.state != ca_uninitialized) && !CL_PinsRun() &&' \
+	'src/client/cl_main.c:CL_WriteConfiguration:if (!CL_ConfigMayBeWritten())'; do
+	f=${g%%:*}
+	g=${g#*:}
+	awk -v fn="${g%%:*}" -v want="${g#*:}" '
+		$0 ~ "^(void )?" fn "\\(" && !/;/ { on = 1; next }
+		/^}/ { on = 0 }
+		{ sub(/^[ \t]+/, "") }
+		on && $0 == want { n = 1 }
+		END { exit !n }' "$f" || bad "$f: ${g%%:*} has no line '${g#*:}': a pin run would read or write config.cfg"
 done
 n=$(grep -rn 'CL_PinsCapture() *\(<=\|>\) *0' src | grep -v '^src/client/cl_main.c:.*quitting' || true)
 [ -z "$n" ] || bad "a pin-run guard tests CL_PinsCapture() alone (use CL_PinsRun()): $n"

@@ -1445,9 +1445,10 @@ TuneReadPair(const vidrt_control_t *c, float *a, float *b)
 
 	sscanf(c->def, "%f %f", &def_a, &def_b);
 
-	/* a half that is no finite number is the default's, shown and written back with the other one (FIX443) */
-	*a = (pair && isfinite(*a)) ? *a : def_a;
-	*b = (pair && isfinite(*b)) ? *b : def_b;
+	/* a half that Metal does not take (rm_rtsun_angles_in), or no number, is the default's, shown and written back
+	   with the other one (FIX443) */
+	*a = (pair && 0.0f <= *a && *a <= 90.0f) ? *a : def_a;
+	*b = (pair && 0.0f <= *b && *b < 360.0f) ? *b : def_b;
 }
 
 static int
@@ -1996,7 +1997,7 @@ OptRun(void *unused)
 	}
 	else
 	{
-		Cvar_Set("optimize_target", s_opt_target.buffer);
+		Cvar_SetBack("optimize_target", s_opt_target.buffer, s_opt_target.by_server);
 	}
 	Com_sprintf(cmd, sizeof(cmd), "optimize run %s\n", s_opt_name.buffer);
 	Optimize_FromMenu();   /* its end opens the result screen (TASK332) */
@@ -2295,6 +2296,7 @@ OptMenu_Init(void)
 
 	OptAddField(&s_opt_target, VidRules_OptimizeLabel(VIDOPT_TARGET), Cvar_VariableString("optimize_target"), 12,
 		(y += 20));
+	s_opt_target.by_server = Cvar_ServerWrote("optimize_target");
 	OptAddField(&s_opt_name, VidRules_OptimizeLabel(VIDOPT_NAME), "optimized", VIDPRESET_MAXNAME, (y += 10));
 	OptAddAction(&s_opt_run, s_opt_run_text, (y += 20), OptRun);
 	OptAddAction(&s_opt_cancel, VidRules_OptimizeLabel(VIDOPT_CANCEL), (y += 10), OptCancel);
@@ -3971,6 +3973,11 @@ VID_MenuRestarted(void)
 	}
 	if (s_try.state == TRY_START && TryRefused())
 	{
+		/* what this renderer put in the place of an item's value is no line's (VID_MenuTick) */
+		for (int i = 0; i < VIDLEAVE_NUM; i++)
+		{
+			s_leave[i].set = Cvar_VariableValue(VidRules_LeaveCvar(i));
+		}
 		return;
 	}
 	failed = s_leave_renderer[0] && strcmp(s_leave_renderer, s_built_renderer);

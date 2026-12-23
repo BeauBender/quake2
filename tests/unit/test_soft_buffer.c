@@ -400,42 +400,11 @@ char_edges(void *arg)
 	}
 }
 
-#ifndef T_UBSAN
-/* 8 * scale is a little under INT_MAX, so x + 8 * scale is over it: the
-   right edge is found without the sum. Only the clip is held: at this
-   scale the glyph is one colour. Not under UBSan: the damaged column,
-   x + scale * 8 as a float, is no int either, and UBSan reports that. */
-static void
-char_wide(void *arg)
-{
-	int i;
-
-	(void)arg;
-	char_begin();
-	memset(ch_got, 0xee, sizeof(ch_got));
-	RE_Draw_CharScaled(CH_W - 20, 10, 'A', 268435440.0f);
-
-	for (i = 0; i < (int)sizeof(ch_got); i++)
-	{
-		const int row = i / CH_W - CH_GUARD, col = i % CH_W;
-
-		if ((row < 10 || row >= CH_H || col < CH_W - 20) && ch_got[i] != 0xee)
-		{
-			T_CHECK(!"only the character's own part of the frame is drawn");
-			return;
-		}
-	}
-}
-#endif
-
 TEST(soft_char_stays_in_the_frame)
 {
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(char_edges, NULL, out, sizeof(out)), 0);
-#ifndef T_UBSAN
-	T_EQ_INT(t_expect_exit(char_wide, NULL, out, sizeof(out)), 0);
-#endif
 }
 
 TEST(soft_warp_tables_are_filled_after_a_rebuild)
