@@ -929,8 +929,10 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 /*
  * Not TEXT_PLAYER if a server's line or message wrote the value var_name
  * holds now, and neither the player's text nor Cvar_SetByPlayer has written
- * it since: TEXT_GAME for the game that runs here, TEXT_LINE for a file of
- * the player's that a server had run (FIX456), else TEXT_SERVER (FIX455).
+ * it since: TEXT_GAME for the game that runs here, TEXT_LINE for the
+ * player's words, out of a file that a server had run or a default that its
+ * line put back, TEXT_BOTH for words of the two (FIX456), else TEXT_SERVER
+ * (FIX455).
  * This is the one place that answers it, for $ and vstr too. gamedir is the
  * engine's copy of game (FS_BuildGameSpecificSearchPath) and goes with it
  * (FIX454).
@@ -1535,10 +1537,12 @@ Cvar_Command(void)
 	   value of a cvar that a server on another computer created, by a line
 	   with words of its own: it could read it with $. The line is an unknown
 	   command, as without that cvar. A cvar that a file of the player's
-	   created, or the game that runs here, is set (FIX456). */
+	   created, or the game that runs here, is set, and one that the program
+	   has registered since with another default (FIX456). */
 	d = Cvar_FindServerDefault(v->name);
 
-	if (d && (d->owner & TEXT_SERVER) && Cbuf_ExecutingLineForServer())
+	if (d && !strcmp(d->value, v->default_string) && (d->owner & TEXT_SERVER) &&
+		Cbuf_ExecutingLineForServer())
 	{
 		return false;
 	}
@@ -1879,27 +1883,44 @@ Cvar_ResetVar(cvar_t *var)
 {
 	const cvar_serverdefault_t *d;
 	const char *was = var->latched_string ? var->latched_string : var->string;
-	qboolean changed = strcmp(was, var->default_string) != 0;
+	const qboolean changed = strcmp(was, var->default_string) != 0;
+	const int before = Cvar_ServerWrote(var->name);
+	int owner;
 
 	Cvar_SetVar(var, var->default_string, false);
+	was = var->latched_string ? var->latched_string : var->string;
+
+	/* A reset that changed nothing changed no owner. */
+	if (!changed || strcmp(was, var->default_string))
+	{
+		return;
+	}
+
+	d = Cvar_FindServerDefault(var->name);
 
 	/* a default a server line created is the server's value: the
 	   reset leaves the cvar the server's (FIX168), and another server's
 	   also where the game that runs here resets it: the text is not its
-	   own (FIX455). A reset that changed nothing changed no owner. */
-	d = Cvar_FindServerDefault(var->name);
-
-	/* only while the default is still the one the server's line created:
-	   Cvar_Get replaces it when the engine registers the cvar later */
-	if (changed && d && !strcmp(d->value, var->default_string))
+	   own (FIX455). Only while the default is still the one the server's
+	   line created: Cvar_Get replaces it when the engine registers the
+	   cvar later */
+	if (d && !strcmp(d->value, var->default_string))
 	{
-		was = var->latched_string ? var->latched_string : var->string;
-
-		if (!strcmp(was, var->default_string))
-		{
-			Cvar_SetServerMark(var->name, Cvar_KeptOwner(d->owner), "");
-		}
+		owner = Cvar_KeptOwner(d->owner);
 	}
+	/* any other is the player's or the program's: a server that puts it
+	   back wrote none of its words (FIX456) */
+	else if (Cvar_WriterOwner() == TEXT_SERVER)
+	{
+		owner = TEXT_LINE;
+	}
+	else
+	{
+		return;
+	}
+
+	Cvar_SetServerMark(var->name, var->latched_string ?
+			Cvar_OwnerOfTwo(before, owner) : owner, "");
 }
 
 static void

@@ -2540,6 +2540,10 @@ static const char *const sk_ways[][4] = {
 	{ "exec t_class.cfg\nvstr t_fval\n", "" },
 	{ "exec t_class.cfg\nvstr t_fboth\n", "" },
 	{ "exec t_class.cfg\n", "set t_fval 0\nreset t_fval\n", NULL, "vstr t_fval\n" },
+	/* and a default that the server's own line puts back: of a cvar that a file
+	   made, and of one that the player made */
+	{ "exec t_class.cfg\nset t_fval 0\nreset t_fval\nvstr t_fval\n", "" },
+	{ "set t_var 0\nreset t_var\nvstr t_var\n", "" },
 };
 
 #define SK_WAYS_N ((int)(sizeof(sk_ways) / sizeof(sk_ways[0])))
@@ -2584,7 +2588,7 @@ static void
 sk_config_child(void *arg)
 {
 	static const char file[] = "cmd t_mine 1\nwait;say t_mine 2;t_mine 3;cmd t_mine $game 4\n"
-		"cmd t_mine $t_gvar\nset t_ran 1\n";
+		"cmd t_mine $t_gvar\nt_fal\nset t_ran 1\n";
 	const int way = *(const int *)arg;
 	const char *text;
 
@@ -2592,6 +2596,7 @@ sk_config_child(void *arg)
 	Cmd_AddCommand("t_latched", T_ScLatched_f);
 	Cbuf_AddGameText("set t_gvar 5\n");
 	Cbuf_Execute();
+	run_server("exec t_def.cfg\n"); /* its alias t_fal is no server's own words */
 	sc_run_configs(way, file);
 	T_EQ_STR(Cvar_VariableString("t_ran"), "1");
 	text = sk_sent();
@@ -2614,6 +2619,66 @@ TEST(cmd_send_config_files_only_for_the_player)
 	}
 
 	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+}
+
+/* The player's load of the config files that waits while a server names another
+   directory: what it reads there is not sent, whoever wrote the words with which
+   its line names the file, and is where the directory stays the player's (FIX454).
+   arg: the line, and whether the message names another one */
+static const char *const sk_loads[] = {
+	"exec t_x.cfg", "exec $t_gvar", "exec $t_fval", "exec $t_svar", "vstr t_gcmd", "t_gal", "t_fal", "t_sal",
+};
+
+#define SK_LOADS_N ((int)(sizeof(sk_loads) / sizeof(sk_loads[0])))
+
+static void
+sk_load_child(void *arg)
+{
+	static const char x[] = "cmd t_mine 1\nsay t_mine 2\nt_mine 3\nset t_ran 1\n";
+	static const char def[] = "set t_fval t_x.cfg\nalias t_fal \"exec t_x.cfg\"\n";
+	const char *line = sk_loads[*(const int *)arg / 2], *text;
+	const qboolean theirs = *(const int *)arg % 2;
+
+	sk_setup();
+	t_write_file("data/baseq2/t_def.cfg", def, strlen(def));
+	t_write_file("data/t_first/autoexec.cfg", va("wait\n%s\n", line), strlen(line) + 6);
+	t_write_file("data/t_first/t_x.cfg", x, strlen(x));
+	t_write_file("data/t_mod/t_x.cfg", x, strlen(x));
+	t_write_file("data/t_mod/autoexec.cfg", "cmd t_mine 4\n", 13);
+	run_server("exec t_def.cfg\nset t_svar t_x.cfg\nalias t_sal \"exec t_x.cfg\"\n");
+	Cbuf_AddGameText("set t_gvar t_x.cfg\nset t_gcmd \"exec t_x.cfg\"\nalias t_gal \"exec t_x.cfg\"\n");
+	Cbuf_Execute();
+	run_player("game t_first\n");
+	T_CHECK(cmd_text.cursize > 0);
+	po_server_names(theirs ? "t_mod" : "t_first");
+	sc_run_waiting();
+	T_EQ_STR(Cvar_VariableString("t_ran"), "1");
+	text = sk_sent();
+
+	/* a file that a server's own words name is not sent in either */
+	if (!strstr(text, "t_mine") != (theirs || strstr(line, "t_s")))
+	{
+		t_fail(__FILE__, __LINE__, "\"%s\" in %s: sent \"%s\", console \"%s\"", line,
+			theirs ? "a server's directory" : "the player's", text, t_console());
+	}
+}
+
+TEST(cmd_send_no_file_of_a_load_in_a_servers_directory)
+{
+	static const char *const files[] = {
+		"t_first/autoexec.cfg", "t_first/t_x.cfg", "t_mod/t_x.cfg", "t_mod/autoexec.cfg",
+	};
+	int i;
+
+	for (i = 0; i < SK_LOADS_N * 2; i++)
+	{
+		po_child(sk_load_child, &i);
+	}
+
+	for (i = 0; i < (int)(sizeof(files) / sizeof(files[0])); i++)
+	{
+		remove(va("%s/data/%s", t_tmpdir(), files[i]));
+	}
 }
 
 /* What still goes, byte for byte: \x04 is clc_stringcmd, and a blank stands
@@ -2774,6 +2839,7 @@ static const struct
 	{ false, SK_SERVER, "alias t_f exec $t_svar\n", "set t_svar t_x.txt\nexec t_v.cfg\nt_f\n", "", "", "" },
 	{ false, SK_SERVER, "alias t_f exec $t_svar\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "t_f\n", "", "" },
 	{ false, SK_SERVER, "bind p exec $t_svar\n", "set t_svar t_x.txt\nexec t_v.cfg\n", "p", "", "" },
+	{ false, SK_SERVER, "reset t_svar\n", "set t_svar \"exec t_x.txt\"\nset t_svar 0\nexec t_v.cfg\nvstr t_svar\n", "", "", "" },
 	{ false, SK_HELD, "exec $t_svar\n", "set t_svar t_x.txt\n", "", "", "" },
 	{ false, SK_HELD, "vstr t_svar\n", "set t_svar \"exec t_x.txt\"\n", "", "", "" },
 	{ false, SK_HELD, "t_first 1\n", "alias t_first \"exec t_x.txt\"\n", "", "", "" },
@@ -2909,6 +2975,11 @@ PO_CHILD(cmd_send_a_file_still_does_the_rest)
 	run_player("t_make\n");
 	run_server("exec t_in.cfg\n");
 	T_EQ_STR(Cvar_VariableString("t_lown"), "2");
+	run_server("set t_reg 1\n");
+	Cvar_Get("t_reg", "5", 0); /* the program registers it since, with a default of its own */
+	t_write_file("data/baseq2/t_in.cfg", "t_reg 2\n", 8);
+	run_server("exec t_in.cfg\n");
+	T_EQ_STR(Cvar_VariableString("t_reg"), "2");
 	sk_player("t_only\nvstr t_line\n");
 	sk_player("r");
 	T_EQ_INT(po_runs, 0);

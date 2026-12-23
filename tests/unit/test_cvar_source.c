@@ -812,6 +812,19 @@ TEST(cvar_two_values_have_one_mark)
 		T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_BOTH);
 	}
 
+	/* the default, which no server made, put back by a server's line over its
+	   own value that is in force */
+	Com_SetServerState(ss_dead);
+	server_line("set t_cs_two theirs\n");
+	Com_SetServerState(ss_cinematic);
+	server_line("reset t_cs_two\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_two"), "theirs");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_BOTH);
+	Com_SetServerState(ss_dead);
+	Cvar_GetLatchedVars();
+	server_line("set t_cs_two theirs\nreset t_cs_two\n");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_LINE);
+
 	/* the game's that runs here and another server's: that server's (FIX455) */
 	Com_SetServerState(ss_dead);
 	server_line("set t_cs_two_g theirs\n");
