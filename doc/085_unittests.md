@@ -79,6 +79,25 @@ neither variable set in the environment reaches it: the gate always
 runs every test and only ever compares against the pins, it never
 rewrites them. `scripts/coverage.sh` does the same.
 
+### The short check of a change of text
+
+One kind of change gets a short check in place of the full gate (PERF16,
+[runbook](../docs/runbook/PERF16.md)): when every path that differs from the
+merge base with `origin/main`, committed or not, is a text that no build, unit
+test or harness test reads, `scripts/test.sh` runs only the checks that read a
+text. It leaves out every other check, the build of `q2ded` and the game
+module, and this suite, and it says so in one line that names the checks it
+runs. `scripts/text-select.sh` holds both lists: which files are such texts
+(`README.md` and most of the Markdown under `doc/` and `docs/`) and which
+checks read them. The gate runs the copy of that file at the merge base, so a
+change cannot call itself a text.
+
+Everything else gets the full gate: any other path beside the texts, a file
+that is deleted or renamed, a link or an executable, no change at all, and
+`GATE_ALL=1`. `CLAUDE.md`, `doc/040_cvarlist.md` and `doc/050_commands.md` are
+no such texts, since checks compare them with the source. CI still runs all its
+jobs on a change of text.
+
 ### The gate's record
 
 Every run of `scripts/test.sh` appends one JSON line to

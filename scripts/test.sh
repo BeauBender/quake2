@@ -609,7 +609,7 @@ trap - HUP INT TERM
 if [ -n "$gate_text" ]; then
 	gate_step=
 	echo "test.sh: the gate passed in $(($(date +%s) - gate_t0)) s: the short check of a change of text only"
-	gate_passed=1
+	gate_passed=short
 	exit 0
 fi
 

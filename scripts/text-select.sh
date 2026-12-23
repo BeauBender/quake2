@@ -46,6 +46,7 @@ doc/[1-9]*.md'
 checks='check-allowed-drift.sh
 check-doc-links.sh
 check-doc-names.sh
+check-license-entries.sh
 check-no-local-identity.sh
 check-no-tracked-memory.sh
 check-removed-deps.sh

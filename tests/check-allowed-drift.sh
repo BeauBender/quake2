@@ -43,7 +43,10 @@
 # The known readers of an allowed path's content are check-doc-links.sh (every
 # *.md), check-removed-deps.sh (the package-manager scan),
 # check-doc-names.sh (a glob read of docs/plans/*.md, plus docs/README.md and
-# doc/085_unittests.md) and check-no-local-identity.sh (every blob); see docs/runbook/FIX377.md, "Readers
+# doc/085_unittests.md), check-unittest-doc.sh (doc/085_unittests.md),
+# check-license-entries.sh (docs/README.md, in a mutant),
+# check-stop-invariants.sh (a copy of HEAD) and
+# check-no-local-identity.sh (every blob); see docs/runbook/FIX377.md, "Readers
 # of an allowed path", which also lists the helpers that read a path the list
 # leaves out.
 # ALLOWED_DRIFT_CONFIG names another config file (used by the mutants).
@@ -83,7 +86,7 @@ exempt() { # path check
 	"scripts/card-acceptance.sh docs/decisions/0015-acceptance-verdicts.md" | \
 		"scripts/metalfx-report/mfx.py docs/plans/bench-harness.md" | \
 		"scripts/upscale-report/report.py docs/plans/high-resolution.md") return 0 ;;
-	"tests/check-license-entries.sh docs/README.md" | "tests/check-image-decoder-selftest.sh docs/runbook/FIX201.md" | \
+	"tests/check-image-decoder-selftest.sh docs/runbook/FIX201.md" | \
 		"tests/check-metal-struct-copies.sh docs/runbook/TASK328.md" | "tests/check-require-guards.sh docs/runbook/FIX115.md" | \
 		"tests/check-ref-metal.sh docs/plans/hdr-output.md" | "tests/check-ref-metal.sh docs/runbook/FIX367.md" | \
 		"tests/check-wallclock-selftests.sh docs/decisions/0016-harness-supervision.md") return 0 ;;
@@ -91,9 +94,11 @@ exempt() { # path check
 	"tests/check-runbook-dedupe.sh docs/runbook/INDEX.md" | \
 		"tests/check-runbook-index.sh docs/plans/metal-port-harness.md") reads "$2"; return 0 ;;
 	"scripts/dedupe-runbook-index.sh docs/runbook/INDEX.md") reads tests/check-runbook-dedupe.sh; return 0 ;;
-	# a real read, accepted by TASK313 (docs/runbook/TASK313.md, "Allowed drift"): the names and exit codes the docs state
+	# real reads. TASK313 (docs/runbook/TASK313.md, "Allowed drift"): the names and exit codes the docs state. PERF16 found
+	# the other two: the files the unit test document names, and a mutant that wants no copyright line in docs/README.md
 	"tests/check-doc-names.sh doc/085_unittests.md" | "tests/check-doc-names.sh docs/README.md" | \
-		"tests/check-unittest-doc.sh doc/085_unittests.md") reads "$2"; return 0 ;;
+		"tests/check-unittest-doc.sh doc/085_unittests.md" | \
+		"tests/check-license-entries.sh docs/README.md") reads "$2"; return 0 ;;
 	esac
 	return 1
 }
