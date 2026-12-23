@@ -310,6 +310,10 @@ bench_lock_init() {
 	if [ ! -d "${BENCH_LOCK_HELD:?}" ]; then
 		mkdir -m 700 "${BENCH_LOCK_HELD:?}" 2> /dev/null || [ -d "${BENCH_LOCK_HELD:?}" ] || bench_die 2 "cannot make the lock's records directory"
 	fi
+	# never a link (FIX425 review round 2, security N2): records are removed
+	# there by name, and a link would have that done elsewhere; the grant
+	# refuses its own directory the same way (70)
+	[ ! -h "${BENCH_LOCK_HELD:?}" ] || bench_die 70 "the lock's records directory, <state>/held, is a link: remove it"
 }
 
 # bench_lock_hold <token>: sets BENCH_LOCK_HOLD to the records directory
@@ -1243,6 +1247,14 @@ bench_lock_untold_live() {
 # once none of them is live, then the directory when nothing is left in it
 # (one that still holds an untold.* record, and one that never held a cmd.*
 # record, stay for a person, as before).
+# One group is left out (review round 2, correctness I1): the process group
+# of an ancestor of this lock shell (bench_lock_ancestry). A command that
+# outlived the KILL of its hold and then calls lock run, itself or through
+# a child in a group of its own, would else wait for its own group for the
+# whole wait, holding <state>/lock, and get 75. Only that id is left out,
+# not its directory, whose other records still count. The key is the
+# ancestry, never the BENCH_LOCK_TOKEN the caller inherited: a process
+# outside the group can carry that variable.
 bench_lock_left() {
 	BENCH_LOCK_LEFT=
 	for _lf_d in "${BENCH_LOCK_HELD:?}"/*; do
@@ -1259,6 +1271,9 @@ bench_lock_left() {
 				case $_lf_i in *[!0-9]*) continue ;; esac
 				case " $BENCH_LOCK_LEFT " in *" $_lf_i "*) continue ;; esac
 				kill -0 -- "-$_lf_i" 2> /dev/null || continue # bounded-run: allowed: the lock: a group that an earlier hold recorded still has a member; it signals none
+				# not the group this lock shell was itself called from
+				bench_lock_ancestry
+				case " $BENCH_LOCK_ANC " in *" $_lf_i "*) continue ;; esac
 				BENCH_LOCK_LEFT="${BENCH_LOCK_LEFT:+$BENCH_LOCK_LEFT }$_lf_i"
 			done
 		done
@@ -1266,6 +1281,30 @@ bench_lock_left() {
 	done
 	BENCH_LOCK_HOLD=
 	[ -n "$BENCH_LOCK_LEFT" ]
+}
+
+# bench_lock_ancestry: sets BENCH_LOCK_ANC, once per process and only when
+# bench_lock_left has found a live recorded group, to the process group ids
+# of this process's parent (the grant, for the lock shell, which is in the
+# group of lock run's caller) and of each of its ancestors up to pid 1, one
+# blank apart, from one snapshot of the process table. Empty, so nothing is
+# left out and the lock shell waits, when ps gives no answer or the chain
+# reaches a pid that the snapshot does not hold.
+BENCH_LOCK_ANC=
+BENCH_LOCK_ANCREAD=
+bench_lock_ancestry() {
+	[ -z "$BENCH_LOCK_ANCREAD" ] || return 0
+	BENCH_LOCK_ANCREAD=1
+	BENCH_LOCK_ANC=$(ps -A -o pid= -o ppid= -o pgid= 2> /dev/null | awk -v p="$PPID" '
+		{ pp[$1] = $2; pg[$1] = $3 }
+		END {
+			while (p != 1 && p != 0) {
+				if (!(p in pp) || ++n > 4096) exit 1
+				out = out " " pg[p]
+				p = pp[p]
+			}
+			print out
+		}') || BENCH_LOCK_ANC=
 }
 
 # bench_lock_cmd_gone (FIX425): removes the cmd.* entries of the records
@@ -1277,10 +1316,19 @@ bench_lock_left() {
 # temporary file it was, when that is removed first, makes that rename fail,
 # so that command is not started (its 70). An entry that is a directory,
 # which no writer makes, is left as it is, and lock status then shows the
-# records directory for a person.
+# records directory for a person. Only the names its writer makes are
+# listed, cmd.<digits...> and cmd.tmp.* (review round 2, security N2): any
+# other cmd.* name is left, and shown the same way.
 bench_lock_cmd_gone() {
-	set -- "${BENCH_LOCK_HOLD:?}"/cmd.*
-	[ -e "$1" ] || [ -h "$1" ] || return 1
+	set -- "${BENCH_LOCK_HOLD:?}"/cmd.[0-9]* "${BENCH_LOCK_HOLD:?}"/cmd.tmp.*
+	_cg_n=
+	for _cg_f in "$@"; do
+		if [ -e "$_cg_f" ] || [ -h "$_cg_f" ]; then
+			_cg_n=1
+			break
+		fi
+	done
+	[ -n "$_cg_n" ] || return 1
 	if bench_lock_untold_live cmd; then return 0; fi
 	for _cg_f in "$@"; do
 		if [ -d "$_cg_f" ] && [ ! -h "$_cg_f" ]; then continue; fi
@@ -1315,8 +1363,12 @@ bench_lock_command() {
 		_lc_t=$(mktemp "${BENCH_LOCK_HOLD:?}/cmd.tmp.XXXXXX" 2> /dev/null) || _lc_t=
 	fi
 	if [ -z "$_lc_t" ] || ! printf 'pid=%s\nstart=-\nwritten=%s\ntoken=%s\ngroup=%s\n' "$$" "$(bench_lock_now)" "$BENCH_LOCK_TOKEN" "$$" > "$_lc_t" 2> /dev/null ||
-		! mv -f "$_lc_t" "${BENCH_LOCK_HOLD:?}/cmd.$$" 2> /dev/null; then
-		if [ -n "$_lc_t" ]; then rm -f "$_lc_t"; fi
+		! mv -f "$_lc_t" "${BENCH_LOCK_HOLD:?}/cmd.$$" 2> /dev/null ||
+		[ ! -f "${BENCH_LOCK_HOLD:?}/cmd.$$" ] || [ -h "${BENCH_LOCK_HOLD:?}/cmd.$$" ]; then
+		# (the last test: a directory planted under the record's name takes
+		# the renamed file inside it, and no record is in place; review
+		# round 2, security N3)
+		if [ -n "$_lc_t" ]; then rm -f "$_lc_t" "${BENCH_LOCK_HOLD:?}/cmd.$$/${_lc_t##*/}" 2> /dev/null || :; fi
 		bench_die 70 "cannot record the command's process group in the lock state: the command is not started"
 	fi
 	# Only the hold that has <state>/lock starts its command (review round
@@ -1893,14 +1945,21 @@ EOR
 		if [ -z "$_ls_u" ]; then
 			set -- "$_ls_d"/untold.*
 			if [ ! -e "$1" ] && [ ! -h "$1" ]; then
-				# (a cmd.* entry that is a directory is never removed: shown)
+				# (an entry that bench_lock_cmd_gone never removes, a
+				# directory or another name, keeps the directory shown)
 				_ls_k=
-				for _ls_x in "$_ls_d"/cmd.*; do
-					if [ -h "$_ls_x" ] || [ -f "$_ls_x" ]; then
-						_ls_k=${_ls_k:-1}
-					elif [ -e "$_ls_x" ]; then
-						_ls_k=0
-					fi
+				for _ls_x in "$_ls_d"/*; do
+					case ${_ls_x##*/} in
+					cmd.[0-9]* | cmd.tmp.*)
+						if [ -h "$_ls_x" ] || [ -f "$_ls_x" ]; then
+							_ls_k=${_ls_k:-1}
+						elif [ -e "$_ls_x" ]; then
+							_ls_k=0
+						fi
+						;;
+					'*') ;;
+					*) _ls_k=0 ;;
+					esac
 				done
 				[ "$_ls_k" != 1 ] || continue
 			fi
