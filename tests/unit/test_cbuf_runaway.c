@@ -24,6 +24,8 @@
 #include <unistd.h>
 
 #include "test.h"
+#include "stub_client.h"
+#include "../../src/client/header/client.h"
 
 extern sizebuf_t cmd_text;             /* src/common/cmdparser.c */
 extern int cmd_wait;                   /* src/common/cmdparser.c */
@@ -240,6 +242,7 @@ rw_frame(void)
 		cmd_wait = Sys_Milliseconds() - 17;
 	}
 
+	Cbuf_NewFrame();
 	Cbuf_Execute();
 }
 
@@ -585,6 +588,160 @@ RW_CHILD(runaway_count_is_of_one_frame)
 	}
 
 	T_EQ_INT(rw_said(STOPPED), 0);
+}
+
+/* One message of the server that the client is connected to: n times the text,
+   which is stuffed, and the connect message, which runs the buffer. */
+static void
+rw_message(const char *text, int n)
+{
+	static byte buf[MAX_MSGLEN];
+	int i;
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+
+	for (i = 0; i < n; i++)
+	{
+		MSG_WriteByte(&net_message, svc_stufftext);
+		MSG_WriteString(&net_message, text);
+		MSG_WriteByte(&net_message, svc_serverdata);
+		MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+		MSG_WriteLong(&net_message, 1);
+		MSG_WriteByte(&net_message, 0);
+		MSG_WriteString(&net_message, "");
+		MSG_WriteShort(&net_message, 0);
+		MSG_WriteString(&net_message, "l");
+	}
+
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+	T_EQ_INT(cmd_text.cursize, 0);
+}
+
+/* A server can have the buffer run more than once in a frame. What it starts
+   there is counted together, and so is its time; what the engine does between
+   two runs is not the server's. The player's text has a count in each run. */
+RW_CHILD(runaway_of_a_server_is_counted_over_a_frame)
+{
+	char text[256] = "";
+	int server, i;
+
+	rw_setup(1 << 30);
+	stub_client_connect();
+	rw_run("alias t t_round\nalias t_a0 \"t_round;t_a0\"\nalias t_sl \"t_round;t_slow 3000;t_sl\"\n", true);
+
+	/* 40 loops in one message */
+	rw_forget();
+	Cbuf_NewFrame();
+	rw_message("t_a0\n", 40);
+	T_EQ_INT(rounds, STARTS);
+	T_EQ_INT(rw_said(STOPPED), 1);
+	T_EQ_INT(rw_said("a server's"), 1);
+
+	/* the next frame has a new count */
+	rw_forget();
+	rw_run("t_a0\n", true);
+	T_EQ_INT(rounds, STARTS);
+	rw_next_command_runs();
+
+	/* and slow ones, with new time in the next frame */
+	for (i = 0; i < 2; i++)
+	{
+		rw_forget();
+		Cbuf_NewFrame();
+		rw_message("t_sl\n", 40);
+		T_CHECK(rounds > TIMED && rounds <= SLOW_ROUNDS + 1);
+		T_EQ_INT(rw_said(STOPPED), 1);
+	}
+
+	/* the work of a server that has no loop is not cut, however long it takes
+	   (15 texts and 100 seconds) */
+	rw_forget();
+	Cbuf_NewFrame();
+	rw_message("t\nt\nt_slow 20000\nt\n", 5);
+	T_EQ_INT(rounds, 15);
+	T_EQ_INT(rw_said(STOPPED), 0);
+
+	/* 16 texts, a minute between two runs, and one more; then six seconds in
+	   each of two runs are too many */
+	for (i = 0; i < TIMED; i++)
+	{
+		Q_strlcat(text, "t\n", sizeof(text));
+	}
+
+	rw_forget();
+	rw_run(text, true);
+	cbuf_test_usec += 60000000;
+	Cbuf_AddServerText("t\nt_slow 6000\n");
+	Cbuf_Execute();
+	T_EQ_INT(rounds, TIMED + 1);
+	Cbuf_AddServerText("t\nt_slow 6000\nt\n");
+	Cbuf_Execute();
+	T_EQ_INT(rounds, TIMED + 2);
+	T_EQ_INT(rw_said(STOPPED), 1);
+
+	/* 2100 texts in each of two runs */
+	for (server = 0; server < 2; server++)
+	{
+		rw_run("alias t t_round\n", server);
+		rw_forget();
+		Cbuf_NewFrame();
+
+		for (i = 0; i < 2 * 2100; i++)
+		{
+			rw_add("t\n", server);
+
+			if (i % 2100 == 2099)
+			{
+				Cbuf_Execute();
+			}
+		}
+
+		T_EQ_INT(rounds, server ? STARTS : 2 * 2100);
+		T_EQ_INT(rw_said(STOPPED), server);
+	}
+}
+
+/* 3000 texts of a server's in each of three frames of the main loop, which the
+   client and the dedicated server share. The engine starts anew for that. */
+static void
+T_Begin_f(void)
+{
+	const cbufline_t line = Cbuf_BeginKey(); /* as a message brings it, in no line */
+	int i;
+
+	Cbuf_AddServerText("alias t t_round\n");
+
+	for (i = 1; i <= 3 * 3000; i++)
+	{
+		Cbuf_AddServerText((i % 3000) ? "t\n" : "t\nwait\n");
+	}
+
+	Cbuf_AddServerText("t_end\n");
+	Cbuf_EndKey(line);
+}
+
+static void
+T_End_f(void)
+{
+	T_EQ_INT(rounds, 3 * 3000);
+	exit(0);
+}
+
+static void
+rw_main_loop_child(void *unused)
+{
+	static char *argv[] = {"yq2test", "+t_begin"};
+
+	rw_setup(1 << 30);
+	Cmd_AddCommand("t_begin", T_Begin_f);
+	Cmd_AddCommand("t_end", T_End_f);
+	Qcommon_Init(2, argv);
+}
+
+TEST(runaway_count_of_a_server_is_new_in_each_frame)
+{
+	rw_child(rw_main_loop_child, NULL, "the main loop");
 }
 
 /* ------------------------------------------------------------------ */
@@ -1314,6 +1471,28 @@ RW_CHILD(runaway_count_after_an_error)
 	rw_forget();
 	rw_next_command_runs();
 	rw_games_child((void *)&n);
+}
+
+/* A line that ends every line that runs, as Com_Error does, and comes back:
+   the count of the calls does not go below zero, and the next runs have
+   their bound. */
+RW_CHILD(runaway_count_after_a_reset)
+{
+	int i;
+
+	rw_setup(STARTS + 1);
+	Cmd_AddCommand("t_reset", Cbuf_ResetSource);
+	rw_run("alias t_a0 \"t_round;t_a0\"\n", false);
+
+	for (i = 0; i < 2; i++)
+	{
+		rw_run("t_reset\n", false);
+		rw_forget();
+		rw_run("t_a0\n", false);
+		T_EQ_INT(rounds, STARTS);
+		T_EQ_INT(rw_said(STOPPED), 1);
+		rw_next_command_runs();
+	}
 }
 
 /* ------------------------------------------------------------------ */

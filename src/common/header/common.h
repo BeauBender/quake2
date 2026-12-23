@@ -423,7 +423,8 @@ qboolean Cbuf_MayChangeGame(const char *dir);
 
 /* False, with a line, if the line that runs does not change the game */
 /* directory: text has started too much other text in this run of the */
-/* buffer (FIX507). True outside of the buffer's lines. */
+/* buffer, a server's in this frame (FIX507). True outside of the */
+/* buffer's lines. */
 
 qboolean Cbuf_ConfigBegins(void);
 void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
@@ -521,6 +522,11 @@ void Cbuf_Execute(void);
 /* so for too long (FIX507). */
 /* Normally called once per frame, but may be explicitly invoked. */
 /* Do not call inside a command function! */
+
+void Cbuf_NewFrame(void);
+
+/* A frame begins: what a server's text may start in it is counted anew */
+/* (FIX507). The buffer can run more than once in a frame. */
 
 void Cbuf_CopyToDefer(void);
 void Cbuf_InsertFromDefer(void);

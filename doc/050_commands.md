@@ -81,7 +81,8 @@ further back (`say $mode hello`).
   64 KiB. That is at most 4096 aliases, 1024 files or 15 changes of the
   directory in one frame, and fewer with long files, since each file that runs
   counts too. A directory that waits for the next level, because a game runs,
-  counts by its config files alone. The time is limited as well: behind the
+  counts by its config files alone. Where the game runs your commands twice in
+  a frame, each time counts by itself. The time is limited as well: behind the
   first 16 aliases, files and changes of a frame, others are started for ten
   seconds only, so that a loop with a slow command (`snd_restart`) ends too. At
   either limit the console says `Stopped at "<command>": too much

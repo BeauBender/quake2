@@ -909,6 +909,7 @@ main(int argc, char **argv)
 		t_current_failures = 0;
 		t_console_rearm();
 		t_console_reset();
+		Cbuf_NewFrame(); /* no test pays for a server's text of another one */
 
 		/* As SV_Init sets it up: a test may have left its own, smaller
 		   buffer there, too small for what SV_Shutdown sends (FIX447). */

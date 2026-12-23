@@ -183,7 +183,10 @@ static int cmd_line_depth;
  * game directory counts as CBUF_START_GAME: it reads a lot, and the config
  * files run in a call of their own, on the stack. A server's counts as
  * CBUF_START_SERVERGAME. What a server wrote or made run has a count of its
- * own, so a server cannot use up the player's.
+ * own, for all runs of a frame (Cbuf_NewFrame), so a server cannot use up the
+ * player's. The files of a directory whose name waited for a level count as the
+ * player's alone, whoever starts the level: a line of the player's, or of the
+ * game that runs here.
  *
  * That is a bound of text. A loop behind a slow command would take minutes to
  * reach it, so there is one of time too: when a count has CBUF_START_TIMED
@@ -203,9 +206,10 @@ static int cmd_line_depth;
    last one waits for the one before it */
 #define CBUF_MAX_NESTED 32
 
-static int cbuf_started[2]; /* the player's and a server's bytes in this run */
+static int cbuf_started[2]; /* the player's bytes in this run, a server's in this frame */
 static int cbuf_texts[2];   /* their texts, up to CBUF_START_TIMED */
 static long long cbuf_timed[2]; /* when the last of those was started */
+static long long cbuf_ended; /* when the last run ended */
 static int cbuf_nested;     /* how many Cbuf_Execute calls are running */
 
 #ifdef YQ2_UNIT_TESTS
@@ -294,16 +298,22 @@ Cbuf_RunEnds(void)
 	return cbuf_started[0] > CBUF_START_LIMIT;
 }
 
+static long long
+Cbuf_Clock(void)
+{
+#ifdef YQ2_UNIT_TESTS
+	return Sys_Microseconds() + cbuf_test_usec;
+#else
+	return Sys_Microseconds();
+#endif
+}
+
 /* Whether a count has started text for too long. A clock that goes back
    only gives it more time: the bound of text holds without one. */
 static qboolean
 Cbuf_TooSlow(qboolean server)
 {
-	long long now = Sys_Microseconds();
-
-#ifdef YQ2_UNIT_TESTS
-	now += cbuf_test_usec;
-#endif
+	const long long now = Cbuf_Clock();
 
 	if (cbuf_texts[server] < CBUF_START_TIMED)
 	{
@@ -325,7 +335,7 @@ Cbuf_TooSlow(qboolean server)
  * run ends. What waited before it stays and runs in the next frame, with a
  * new count.
  * A server's: only a server's text is dropped, and nothing of a server's is
- * started for the rest of the run, which goes on. The player's config files
+ * started for the rest of the frame. The run goes on: the player's config files
  * that a server had run again are not dropped, and they cannot begin the
  * same again in the next frame.
  */
@@ -378,12 +388,28 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
  * before the change, so the directory that is in force stays. Its config files
  * have run up to the line that names dir: what still waits of them is dropped
  * with the player's other text.
+ *
+ * A server cannot have the player's files run again and again until the
+ * player's count is used up: for what the server's count took here, the
+ * player's gets four times as much back, a whole limit for each change. The
+ * server's takes no more than its limit, so that is four limits at most, and
+ * nothing where nothing was counted.
  */
 qboolean
 Cbuf_MayChangeGame(const char *dir)
 {
-	return Cbuf_MayStart("game", dir, (Cbuf_LineOwner() >= CBUF_GAME) ?
-			CBUF_START_SERVERGAME : CBUF_START_GAME);
+	const int before = cbuf_started[1];
+
+	if (!Cbuf_MayStart("game", dir, (Cbuf_LineOwner() >= CBUF_GAME) ?
+			CBUF_START_SERVERGAME : CBUF_START_GAME))
+	{
+		return false;
+	}
+
+	cbuf_started[0] -= (cbuf_started[1] - before) *
+		(CBUF_START_LIMIT / CBUF_START_SERVERGAME);
+
+	return true;
 }
 
 /* The mark of the text that is queued now */
@@ -608,14 +634,6 @@ Cbuf_ConfigBegins(void)
 {
 	cbuf_dir_held = Cbuf_LineOwner() != CBUF_PLAYER ||
 		Cvar_ServerWrote("game");
-
-	/* a server cannot have the player's files run again and again until the
-	   player's count is used up: each time brings a whole one along, and a
-	   server has room for four at most (FIX507) */
-	if (Cbuf_LineOwner() >= CBUF_GAME)
-	{
-		cbuf_started[0] -= CBUF_START_LIMIT;
-	}
 
 	return cbuf_dir_held;
 }
@@ -891,6 +909,18 @@ Cbuf_ExecuteText(int exec_when, char *text)
 	}
 }
 
+/*
+ * A frame begins (Qcommon_Mainloop). A server's text has one count and one
+ * time for all runs of the buffer in it: the server's connect message begins
+ * one too, and a server can send many of them (FIX507).
+ */
+void
+Cbuf_NewFrame(void)
+{
+	cbuf_started[1] = 0;
+	cbuf_texts[1] = 0;
+}
+
 void
 Cbuf_Execute(void)
 {
@@ -919,8 +949,14 @@ Cbuf_Execute(void)
 	if (!cbuf_nested)
 	{
 		/* a new run: what waits was started by none of its lines */
-		cbuf_started[0] = cbuf_started[1] = 0;
-		cbuf_texts[0] = cbuf_texts[1] = 0;
+		cbuf_started[0] = 0;
+		cbuf_texts[0] = 0;
+
+		/* the time since the last run is not that of a server's text */
+		if (cbuf_texts[1])
+		{
+			cbuf_timed[1] += Cbuf_Clock() - cbuf_ended;
+		}
 
 		for (i = 0; i < cmd_text.cursize; i++)
 		{
@@ -1035,7 +1071,16 @@ Cbuf_Execute(void)
 		}
 	}
 
-	cbuf_nested--;
+	/* a line can have reset the source, and come back (Cbuf_ResetSource) */
+	if (cbuf_nested > 0)
+	{
+		cbuf_nested--;
+	}
+
+	if (cbuf_texts[1])
+	{
+		cbuf_ended = Cbuf_Clock();
+	}
 }
 
 /*
