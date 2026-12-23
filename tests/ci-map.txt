@@ -66,9 +66,9 @@
 #  4. Nightly, and a main push that runs the suite, only: those mutants
 #     when no "mutants" glob matched.
 #  5. Everything, mutants included: a change to scripts/lib/supervise*,
-#     scripts/bench/core/lock.sh or scripts/gate-checks.sh ("full"), as to
-#     the selector, its lists (but for added lines, above) and .github/, and
-#     on any doubt.
+#     scripts/lib/gate-env.sh, scripts/bench/core/lock.sh or
+#     scripts/gate-checks.sh ("full"), as to the selector, its lists (but
+#     for added lines, above) and .github/, and on any doubt.
 # Accepted risk: a guard that rotted with no edit to a file its mutants read
 # is caught by the next complete nightly run, normally within about a day,
 # not before the merge.
@@ -97,6 +97,7 @@ all scripts/bench/*
 all scripts/test.sh
 # rubric item 5: where the record's real catches came from
 full scripts/gate-checks.sh
+full scripts/lib/gate-env.sh
 full scripts/lib/supervise*
 full scripts/bench/core/lock.sh
 

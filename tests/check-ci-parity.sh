@@ -110,6 +110,11 @@
 #     another command, a helper that prints through another helper, and a
 #     guard that names a variable CI never sets.
 #
+# (d) FIX442: scripts/test.sh and scripts/ci-checks.sh hand their checks only
+#     the variables of scripts/lib/gate-env.sh. Both run here, under sh and
+#     dash, on a stub scheduler that prints its environment (cleared below);
+#     its status and the caller's arguments must survive the second run.
+#
 # Then a self-test on scratch copies of those files (never the real tree):
 # the copy passes, a guarded skip and a single-line allow-list entry pass,
 # and each mutant is refused (see the list below).
@@ -919,7 +924,7 @@ parity() {
 		_pf=1
 	fi
 	# scripts/ci-checks.sh reads the names read here
-	if ! _cl=$(sh "$_r/scripts/ci-checks.sh" --list 2>&1); then
+	if ! _cl=$(env -i PATH="$PATH" sh "$_r/scripts/ci-checks.sh" --list 2>&1); then
 		printf '%s\n' "$_cl" | sed "s|^|$me: scripts/ci-checks.sh --list: |"
 		_pf=1
 	elif [ "$_cl" != "$(list_names "$_ci" ci)" ]; then
@@ -971,8 +976,91 @@ parity() {
 	return $_pf
 }
 
+# cleared <test.sh> <ci-checks.sh> <gate-env.sh>: runs both scripts in a scratch
+# tree and prints each variable that reached the scheduler and should not have,
+# or the other way round. Among the exported: a value whose second line looks
+# like an assignment, a name that is readonly in bash or no name at all to
+# unset, a function of bash, and allexport
+cleared() {
+	_ct=$tmp/clear _ck=$3
+	rm -rf "${_ct:?}"
+	mkdir -p "$_ct/scripts/lib" "$_ct/tests" "$_ct/bin" "$_ct/sh" "$_ct/dash" "$_ct/other/scripts"
+	cp "$1" "$_ct/scripts/test.sh" && cp "$2" "$_ct/scripts/ci-checks.sh" && cp "$3" "$_ct/scripts/lib/gate-env.sh" || echo "no copy of $*"
+	: > "$_ct/Makefile"
+	echo 0 > "$_ct/rc" # the status of the stub scheduler
+	echo check-a.sh > "$_ct/tests/ci-checks.txt"
+	echo '#!/bin/sh' | tee "$_ct/tests/check-a.sh" > "$_ct/bin/make"
+	printf '%s\n' '#!/bin/sh' "command awk 'BEGIN { for (n in ENVIRON) print \"<\" n \"=\" ENVIRON[n] \">\" }'" 'exit "$(cat rc)"' > "$_ct/scripts/gate-checks.sh"
+	chmod +x "$_ct/tests/check-a.sh" "$_ct/bin/make" "$_ct/scripts/gate-checks.sh"
+	_co="QFOPEN_ROOT QFOPEN_BASELINE QFOPEN_NO_SELFTEST DOCNAMES_NOSELF ZZ_MADE_UP zz_lower GIT_DIR MAKEFLAGS CHECK_ZZ_MUTANTS UID zz-odd.name"
+	_ci="CHECK_ZZ_REQUIRE CHECK_JOBS GATE_JOBS PROC_BOUND REQUIRE_GUARDS_WALL RM_CHECK_VERBOSE CC BENCH_STATE GITHUB_SHA SSH_AUTH_SOCK GATE_ALL BENCH_LOCK_CPU BENCH_LOCK_TOKEN BENCH_LOCK_WAIT BENCH_STOP_GRACE GRANT_TOKEN"
+	# test.sh takes the first away itself, ci-checks.sh refuses a made-up second
+	for _cn in BENCH_LOCK_ENTRY CI_CHECKS_GROUP; do
+		(. "$_ck" && gate_env_keep "$_cn") || echo "gate-env.sh does not keep $_cn"
+	done
+	for _cs in test.sh ci-checks.sh; do
+		for _ch in sh dash; do
+			command -v "$_ch" > /dev/null || continue
+			ln -sf "$(command -v "$_ch")" "$_ct/$_ch/sh"
+			_cw="scripts/$_cs under $_ch"
+			set -- env -i HOME="$HOME" TMPDIR="$tmp" BENCH_LOCK=0 PATH="$_ct/$_ch:$_ct/bin:$PATH"
+			"$@" sh "$_ct/scripts/$_cs" > "$_ct/none" 2>&1 || echo "$_cw fails with nothing to leave out"
+			! grep "^$_cs: not handed" "$_ct/none" || echo "$_cw: that line, with nothing to leave out"
+			for _cn in $_co; do set -- "$@" "$_cn=zz-hook"; done
+			for _cn in $_ci; do set -- "$@" "$_cn=zz-kept"; done
+			"$@" SHELLOPTS=allexport 'BASH_FUNC_awk%%=() { echo PATH; }' "ZZ_LINES=a
+QFOPEN_ROOT=b
+PATH=c" "TERM=zz-kept
+ZZ_IN_TERM=d" sh "$_ct/scripts/$_cs" > "$_ct/out" 2>&1 || echo "$_cw fails: $(tail -n 1 "$_ct/out")"
+			for _cn in $_co SHELLOPTS BASH_FUNC_awk%% ZZ_LINES; do
+				! grep -q "^<$_cn=" "$_ct/out" || echo "$_cw hands the caller's $_cn to the checks"
+			done
+			for _cn in $_ci TERM; do
+				grep -q "^<$_cn=zz-kept" "$_ct/out" || echo "$_cw does not hand $_cn to the checks"
+			done
+			case "$(grep "^$_cs: not handed" "$_ct/out") " in
+				*zz-hook* | *zz-kept*) echo "$_cw prints a value" ;;
+				*" QFOPEN_ROOT "*) ;;
+				*) echo "$_cw does not say that it left QFOPEN_ROOT out" ;;
+			esac
+			echo 3 > "$_ct/rc"
+			_cr=0
+			"$@" sh "$_ct/scripts/$_cs" > "$_ct/out" 2>&1 || _cr=$?
+			[ "$_cr" = 3 ] || echo "$_cw gives status $_cr for a scheduler that ends with 3"
+			echo 0 > "$_ct/rc"
+			[ "$_cs" = test.sh ] || [ "$("$@" sh "$_ct/scripts/$_cs" --list 2> /dev/null)" = check-a.sh ] ||
+				echo "$_cw loses its argument --list"
+			(cd "$_ct" && "$@" CDPATH="$_ct/other" sh "scripts/$_cs") > "$_ct/out" 2>&1 || echo "$_cw follows the caller's CDPATH to another tree"
+			# a full disk (a file size limit stands in for it): bash cannot write
+			# its here-document, so nothing may run. dash has it in a pipe and
+			# cannot show that: there the names are cleared and the checks run
+			case $(trap '' XFSZ; ulimit -f 0; "$@" sh "$_ct/scripts/$_cs" 2>&1 && echo "status 0" || echo "status $?") in
+				*"<QFOPEN_ROOT="*) echo "$_cw hands the caller's QFOPEN_ROOT to the checks on a full disk" ;;
+				*"nothing ran"*"status 2" | *"<CC=zz-kept>"*"status 0") ;;
+				*) echo "$_cw neither stops with status 2 on a full disk nor runs the checks" ;;
+			esac
+		done
+		# the list empty, then gone: nothing runs; gone with the Makefile, a
+		# check's scratch copy of the script: it runs
+		for _cn in ': >' 'rm -f'; do
+			(cd "$_ct" && eval "$_cn scripts/lib/gate-env.sh")
+			! "$@" sh "$_ct/scripts/$_cs" > "$_ct/out" 2>&1 && grep -q "^[a-z.-]*: .*gate-env.sh is missing or empty" "$_ct/out" && ! grep -q '^<' "$_ct/out" ||
+				echo "scripts/$_cs runs with its keep list missing or empty ($_cn), or does not say so"
+		done
+		mv "$_ct/Makefile" "$_ct/m"
+		"$@" sh "$_ct/scripts/$_cs" 2>&1 | grep -q '^<ZZ_MADE_UP=' || echo "scripts/$_cs does not run in a check's scratch copy"
+		mv "$_ct/m" "$_ct/Makefile"
+		cp "$_ck" "$_ct/scripts/lib/gate-env.sh"
+	done
+}
+
 fail=0
 if ! parity .; then
+	fail=1
+fi
+_cl=$(cleared scripts/test.sh scripts/ci-checks.sh scripts/lib/gate-env.sh 2>&1)
+if [ -n "$_cl" ]; then
+	printf '%s\n' "$_cl" | sed "s|^|$me: |"
 	fail=1
 fi
 
@@ -1446,6 +1534,26 @@ if [ "$fail" = 0 ]; then
 	copy "$tmp/prepushallow"
 	grep -v '^check-pre-push-hook\.sh|' "$tmp/prepushallow/tests/ci-skip-allow.txt" > "$tmp/prepushallow/a" && mv "$tmp/prepushallow/a" "$tmp/prepushallow/tests/ci-skip-allow.txt"
 	refused prepushallow "tests/check-pre-push-hook.sh:" "keyed on the environment"
+
+	# (d): each script without the clearing, a list that keeps everything, one
+	# without a documented switch, and a second run that loses the scheduler's
+	# status or the arguments
+	# envmut <file> <sed script> <what cleared must say>
+	envmut() {
+		mutants=$((mutants + 1))
+		mkdir -p "$tmp/envmut" && cp scripts/test.sh scripts/ci-checks.sh scripts/lib/gate-env.sh "$tmp/envmut/"
+		sed "$2" "$tmp/envmut/$1" > "$tmp/envmut/x" && ! cmp -s "$tmp/envmut/x" "$tmp/envmut/$1" && mv "$tmp/envmut/x" "$tmp/envmut/$1" &&
+			cleared "$tmp/envmut/test.sh" "$tmp/envmut/ci-checks.sh" "$tmp/envmut/gate-env.sh" 2>&1 | grep -q "$3" ||
+			{ echo "$me: selftest: $1 with '$2' passed"; fail=1; }
+	}
+	envmut test.sh 's/gate_env_only test/: test/' "scripts/test.sh under sh hands the caller's DOCNAMES_NOSELF"
+	envmut ci-checks.sh 's/gate_env_only ci/: ci/' "scripts/ci-checks.sh under sh hands the caller's DOCNAMES_NOSELF"
+	envmut gate-env.sh 's/return 1 ;;/;;/' "hands the caller's ZZ_MADE_UP"
+	envmut gate-env.sh 's/^	CHECK_JOBS) /	ZZ) /' "does not hand CHECK_JOBS"
+	envmut gate-env.sh 's/ | GATE_ALL | / | /' "does not hand GATE_ALL"
+	envmut gate-env.sh 's/ | BENCH_LOCK_ENTRY | / | /' "does not keep BENCH_LOCK_ENTRY"
+	envmut gate-env.sh 's/exec env "$@"/env "$@" || :; exit 0/' "gives status 0 for a scheduler that ends with 3"
+	envmut gate-env.sh 's/\(_ge_s"\) "$@"/\1/' "loses its argument --list"
 fi
 
 if [ "$fail" != 0 ]; then
