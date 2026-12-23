@@ -18,7 +18,9 @@
 scripts/bench/adapters/null.sh|1|git ls-tree --name-only "$1"|names at the top, for *.make
 scripts/bench/adapters/quake2.sh|2|git archive ...|the tree of an engine build, whose Makefile reads no text; a message
 scripts/bench/adapters/quake2.sh|1|git ls-tree --name-only "$1"|names at the top, for *.make
+scripts/bench/core/lock.sh|1|for _lf_d in "${BENCH_LOCK_HELD:?}"/*|the state of the lock
 scripts/bench/core/lock.sh|1|for _ls_d in "${BENCH_LOCK_HELD:?}"/*|the state of the lock
+scripts/bench/core/lock.sh|1|for _lu_f in "${BENCH_LOCK_HOLD:?}/$_lu_x".[0-9]*|the state of the lock
 scripts/capacity-split.sh|1|docs|a label of the cards
 scripts/check-vendored.sh|2|find ...|third_party/
 scripts/ci-checks.sh|1|git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD|the names of the changed paths, for the selection of CI
@@ -112,3 +114,4 @@ tests/metalfx-report-helper.py|4|os.listdir(...|scratch
 tests/unit/main.c|1|opendir(path)|the suite's scratch directory
 tests/unit/test_md5import.c|1|opendir(dir)|the suite's scratch directory
 tests/unit/test_menu_slots.c|1|scandir(...|the suite's scratch directory
+scripts/bench/core/lock.sh|1|for _ls_x in "$_ls_d"/*|the state of the lock
