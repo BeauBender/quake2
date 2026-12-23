@@ -341,9 +341,21 @@ the same for *presentation*, item 15, or 16 on iOS.
     wait 120
     in_probe state
 
-Left as it was: "apply" with nothing changed still restarts the renderer on macOS; the preset table still counts
-`r_anisotropic` as a value that needs a restart, so a preset keeps its way of applying; "reset to default" only builds the
+Left as it was: "apply" with nothing changed still restarts the renderer on macOS; "reset to default" only builds the
 page again from the cvars, so it now drops no more than the renderer, mode, fullscreen and preset not yet applied.
+
+### With FIX444
+
+[FIX444](FIX444.md) made a preset ask for a restart only when one is needed. Both hold:
+
+- With a preset, "apply" asks for one when a value marked "restart" is not the one that runs, or the mode is not; a slider
+  that waits has its restart as "apply" closes the page (`LeavePage`), so `s_slider_waits` is gone.
+- The pages are built again after each change (`PagesRefresh`) with `VideoMenu_Init`, not `VID_MenuInit`: that one is the
+  renderer's start, and would clear the marks of the restart values it does not run. `make test TEST_ARGS=gfx_restart`
+  kills the other call.
+- An item writes at once, so moving one of a preset's own ends the preset before "apply" is chosen. `s_gfx_found` keeps the
+  one that was in force when the page was opened, and "apply" still makes the player's again what a server wrote over it
+  with the same number (`GfxReclaim`). Without it `gfx_apply_reclaims_a_respelled_value` is red.
 
 ## Slices still to come
 

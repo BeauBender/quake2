@@ -1504,6 +1504,8 @@ TEST(gfx_restart_for_a_value_the_renderer_does_not_run)
 		gs_set(server, "r_md5", "1");
 		M_Menu_Video_f();
 		gs_item("reset to default", true);   /* rebuilds the page: no start of the renderer */
+		Menu_SlideItem((gs_item("ui scale", false), gs_menu), 1);   /* so does an item that writes at once */
+		Menu_SlideItem((gs_item("ui scale", false), gs_menu), -1);
 		gs_apply(VIDGFX_QUALITY);
 		T_EQ_INT(gs_asks(), 1);
 		T_EQ_STR(gs_saved("r_md5"), "1");
