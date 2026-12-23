@@ -664,7 +664,7 @@ typedef struct cvar_servermark_s
 	                   when the cvar takes it (Cvar_GetLatchedVars) */
 	int owner;      /* which server's: a TEXT_* (FIX455) */
 	char *replaced; /* Cvar_ServerReplaced */
-	qboolean kept;  /* config.cfg has that one (Cvar_SetValueFrom) */
+	qboolean kept;  /* config.cfg has that one (Cvar_SetFrom) */
 } cvar_servermark_t;
 
 /*
@@ -971,7 +971,7 @@ Cvar_ServerReplaced(const char *var_name)
 }
 
 /* The player's value that config.cfg has while a server's is in force, or
-   NULL (Cvar_SetValueFrom). */
+   NULL (Cvar_SetFrom). */
 static const char *
 Cvar_KeptValue(const char *var_name)
 {
@@ -1416,34 +1416,40 @@ Cvar_SetBack(const char *var_name, const char *value, int whose)
 }
 
 /*
- * Cvar_SetValue for a number that the engine derives from the cvar from,
- * maybe frames after that one was written: it is whose from's value is,
- * whatever line runs (FIX482). A server's is for the session: its line did
- * not name this cvar, so the player's value stays in config.cfg. The
- * player's is theirs also where a server's gave the same number.
+ * Cvar_Set for a value that the engine derives from the cvar from, maybe
+ * frames after that one was written: it is whose from's value is, whatever
+ * line runs (FIX482). A server's is for the session: its line did not name
+ * this cvar, so the player's value stays in config.cfg. The player's is
+ * theirs also where a server's gave the same value.
  */
 void
-Cvar_SetValueFrom(const char *var_name, float value, const char *from)
+Cvar_SetFrom(const char *var_name, const char *value, const char *from)
 {
 	const int whose = Cvar_ServerWrote(from);
 	cvar_servermark_t **found;
-	char val[32];
-
-	Cvar_NumberText(val, sizeof(val), value);
 
 	if (whose == TEXT_PLAYER)
 	{
-		Cvar_PutBack(var_name, val, TEXT_PLAYER);
+		Cvar_PutBack(var_name, value, TEXT_PLAYER);
 		return;
 	}
 
-	Cvar_SetBack(var_name, val, whose);
+	Cvar_SetBack(var_name, value, whose);
 	found = Cvar_FindServerMark(var_name);
 
 	if (found)
 	{
 		(*found)->kept = true;
 	}
+}
+
+void
+Cvar_SetValueFrom(const char *var_name, float value, const char *from)
+{
+	char val[32];
+
+	Cvar_NumberText(val, sizeof(val), value);
+	Cvar_SetFrom(var_name, val, from);
 }
 
 /*

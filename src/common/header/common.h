@@ -685,9 +685,10 @@ void Cvar_SetBack(const char *var_name, const char *value, int whose);
 /* writes back: whose is what Cvar_ServerWrote said of it then, a TEXT_*, */
 /* and decides alone whose the value is */
 
+void Cvar_SetFrom(const char *var_name, const char *value, const char *from);
 void Cvar_SetValueFrom(const char *var_name, float value, const char *from);
 
-/* Cvar_SetValue for a number that the engine derives from the cvar from: */
+/* Cvar_Set and Cvar_SetValue for what the engine derives from the cvar from: */
 /* it is whose that one's value is, and where that is a server the player's */
 /* own stays in config.cfg (FIX482) */
 
@@ -787,7 +788,7 @@ void Cvar_WriteVariables(const char *path);
 
 /* appends lines containing "set variable value" for all variables */
 /* with the archive flag set to true, but not what a server wrote or gave */
-/* rise to (Cvar_SetValueFrom), and not the value Cvar_Borrow set. */
+/* rise to (Cvar_SetFrom), and not the value Cvar_Borrow set. */
 
 void Cvar_Init(void);
 
