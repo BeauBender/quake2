@@ -5165,7 +5165,8 @@ test_pad_and_the_alternate_set(void)
 /*
  * In a wait for a button on the page of the alternate ones a button is bound
  * as its alternate, once: also where the selector is held and Key_Event has
- * made it that one before. Each button of a controller, and each of the pad's.
+ * made it that one before. On the page of the first ones the selector counts
+ * for a controller alone. Each button of a controller, and each of the pad's.
  */
 static void
 test_wait_for_an_alternate_button(void)
@@ -5174,10 +5175,11 @@ test_wait_for_an_alternate_button(void)
 
 	OnGlass(&glasses[0]);
 
-	for (int n = 0; n < alternate * 2 * 2 * 2; n++)
+	for (int n = 0; n < alternate * 2 * 2 * 2 * 2; n++)
 	{
-		const int button = K_JOY_FIRST_BTN + n / 8, before = failed;
-		const qboolean by_touch = n & 1, selected = (n & 2) != 0, taken = (n & 4) != 0;
+		const int i = n / 16, button = K_JOY_FIRST_BTN + i, before = failed;
+		const qboolean by_touch = n & 1, selected = (n & 2) != 0, taken = (n & 4) != 0, first_page = (n & 8) != 0;
+		const qboolean second = !first_page || (selected && !by_touch);
 
 		Key_FreeBindings();
 		Key_MarkAllUp();
@@ -5189,7 +5191,7 @@ test_wait_for_an_alternate_button(void)
 			Key_SetBinding(button + alternate, "+attack");
 		}
 
-		OpenFor(M_Menu_ControllerAltButtons_f, 2);
+		OpenFor(first_page ? M_Menu_ControllerButtons_f : M_Menu_ControllerAltButtons_f, 2);
 		M_Keydown(K_ENTER);
 		CHECK(menukeyitem_bind);
 		command[0] = '\0';
@@ -5197,14 +5199,16 @@ test_wait_for_an_alternate_button(void)
 		joy_altselector_pressed = selected;
 		ButtonEvent(button, true);
 		CHECK(!no_name && !menukeyitem_bind);
-		CHECK(!strcmp(command, va("bind \"%s\" \"%s\"\n", gamepadbtns[n / 8 + alternate], controller_alt_bindnames[2][0])));
+		CHECK(!strcmp(command, va("bind \"%s\" \"%s\"\n", gamepadbtns[i + second * alternate],
+			(first_page ? controller_bindnames : controller_alt_bindnames)[2][0])));
 		ButtonEvent(button, false);
 		joy_altselector_pressed = false;
 
 		if (failed != before)
 		{
-			printf("  %s of %s, the alternate set %s, %s\n", gamepadbtns[n / 8], by_touch ? "the touch pad" : "a controller",
-				selected ? "selected" : "not selected", taken ? "both bound" : "none bound");
+			printf("  %s of %s, the alternate set %s, %s, on the %s page\n", gamepadbtns[i], by_touch ? "the touch pad" :
+				"a controller", selected ? "selected" : "not selected", taken ? "both bound" : "none bound",
+				first_page ? "first" : "second");
 		}
 	}
 
