@@ -99,11 +99,13 @@ root=${1:-.}
 #allow src/client/menu/qmenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/perfdisplay.h | the performance display's pure rule (TASK343), shared by the menu's item and perfdisplay_next
+#allow src/client/menu/videomenu.c | src/client/refresh/metal/common/rm_ab_value.h | the one parser of the A/B harness's spec, whose label the tuning page shows (FIX419)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_ab_value.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_ao_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_dn_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_fx_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_pres_table.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
+#allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_show_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
 #allow src/client/sound/ogg.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/sound/sdl.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/sound/sound.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share

@@ -24,6 +24,7 @@
 #include "../refresh/metal/common/rm_dn_reader.h"
 #include "../refresh/metal/common/rm_fx_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
+#include "../refresh/metal/common/rm_show_reader.h"
 
 #define ARRSIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
@@ -1241,7 +1242,8 @@ VidRules_ViewSwitch(int view)
 int
 VidRules_ShowRead(float v)
 {
-	return isfinite(v) && (v >= 1.0f);
+	/* the renderer's reader, one copy (common/rm_show_reader.h) */
+	return rm_show_read(v, 1);
 }
 
 /*
