@@ -12,7 +12,8 @@
 #       .claude/hooks/, .github/ or stuff/, except the files in not_searched.
 #       A fixed-string search, then a test of what stands before the name: it
 #       counts with no path before it, and behind "$var/", "${var}/", "$(cmd)/",
-#       "%s/", var + "/" or ":-", also with "./", "../", "//" or "x/../" between;
+#       "%s/", var + "/" or ":-", also with "./", "../", "//" or "x/../" between,
+#       and where the variable has the name of its first folder ("$docs/...");
 #       "docs/README.md" is no use of "README.md". A line that starts with "#",
 #       "//" or "/*", or with "*" in a .c, .h or .m file, is a comment and no
 #       use. An exemption names one file and one path;
@@ -39,9 +40,10 @@
 #       copies or lists a tree or reads a repository (grep -r, find, cp -R,
 #       tar, ls -R, a "for" or cat over "$x"/*, os.walk, opendir, git grep, git
 #       ls-files, git archive, git diff) with an operand that may hold a text:
-#       none, a variable alone, ".", "..", or a glob that a text or a folder of
-#       texts matches. One that starts with a plain name (src, "$root/scripts")
-#       is taken for a place with no text.
+#       none, a shell variable alone, ".", "..", or an unquoted glob that a text
+#       or a folder of texts matches. One that starts with a plain name (src,
+#       "$root/scripts") is taken for a place with no text, and so are a quoted
+#       glob and a variable of Python (the list below).
 # What this proves: no file that (b) searches names an allowed path in the
 # spellings (b) lists, no check outside whole_tree_reason runs a whole-tree git
 # grep or git ls-files, and each hit of (g) has been reviewed. These are the
@@ -61,6 +63,11 @@
 #     argument (Path(root).glob("**/*.m*"));
 #   - an operand that starts in a folder with no text and leaves it
 #     (src/../*, a link);
+#   - an operand that is taken for a plain name: a quoted glob (git grep foo --
+#     '*'), and a variable in a list of Python (["grep", "-rn", "foo", ROOT]);
+#   - tar with an option before its letters (tar -C "$x" -czf y.tgz .), and a
+#     command in a string of C, or in one of Python with more after it
+#     (check_output("git ls-files", shell=True));
 #   - a line that starts as a comment does (#, //, /*, in C also *) and is
 #     none;
 #   - a file outside the searched ones: src/, third_party/ but sdl3.make, and
@@ -209,7 +216,8 @@ def use(l, i):
         elif n not in ("", ".", ".."):
             names.append(n)
     if var:
-        return len(names) == 1 and (before == "$" or names == ["s"])
+        # no name at all: the first folder of the path is the variable ("$docs/README.md")
+        return before == "$" and len(names) < 2 or names == ["s"]
     return not names and (not run.startswith("/") or before in ("}", ")", "\"", "\x27"))
 paths = open(sys.argv[1]).read().split("\n")[:-1]
 tops = {p.partition("/")[0] + p.partition("/")[1] for p in paths}
@@ -361,6 +369,7 @@ plant check-up-bare.sh 'cat ../README.md' named
 plant check-up-down.sh 'cat "$root/tests/../README.md"' named
 plant check-slashes.sh 'cat "$root//docs/runbook/INDEX.md"' named docs/runbook/INDEX.md
 plant check-dot-in.sh 'cat "$root/./docs/README.md"' named docs/README.md
+plant check-own-name.sh 'cat "$docs/runbook/INDEX.md"' named docs/runbook/INDEX.md
 plant check-format.c 'snprintf(b, n, "%s/doc/085_unittests.md", root);' named doc/085_unittests.md
 plant check-other.sh 'cat "$root/tests/README.md" src/../tests/README.md' not
 plant check-up-docs.sh 'cat "$here/../docs/README.md"' not

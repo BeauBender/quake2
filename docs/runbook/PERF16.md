@@ -87,16 +87,18 @@ The `Makefile` and `src/` name such files in comments alone, but for one web add
 1. **By name.** `tests/check-allowed-drift.sh` searches every file under `tests/` and `scripts/` and the `Makefile` for
    the full name of each such path ([FIX377](FIX377.md)), and now the hooks, the workflows and the scripts of `.github/`
    and `stuff/` too. A name counts with no path before it, and behind `$var/`, `${var}/`, `$(cmd)/`, `%s/`, `var + "/"`
-   or `:-`, also with `./`, `../`, `//` or `x/../` in between. The default value (`${2:-doc/085_unittests.md}`) hid
+   or `:-`, also with `./`, `../`, `//` or `x/../` in between, and where the variable has the name of its first folder
+   (`$docs/runbook/INDEX.md`). The default value (`${2:-doc/085_unittests.md}`) hid
    `check-unittest-doc.sh` from it before.
 2. **By folder or command.** In the code files among those, but for the checks of the short check,
    `tests/text-readers.py` looks for the looser spellings that this repository uses: a folder of texts as a word of its
    own or after a `/` (`doc`, `"$here/../docs/runbook"`, `"$root"/docs`, `${X:-docs}`, `root + "/docs"`), a file of it
    that is not there, a glob that matches `x.md`, and a command that walks, copies or lists a tree or reads a repository
    (`grep -r`, `find`, `cp -R`, `tar`, `ls -R`, a `for` or `cat` over `"$x"/*`, `os.walk`, `opendir`, `git grep`,
-   `git ls-files`, `git archive`, `git diff`). The command counts when an operand may hold a text: none, a variable
-   alone, `.`, `..`, or a glob that a text or a folder of texts matches. One that starts with a plain name (`src`,
-   `"$root/scripts"`) is taken for a place with no text. Each present hit is a line of `tests/text-readers.txt`, with
+   `git ls-files`, `git archive`, `git diff`). The command counts when an operand may hold a text: none, a shell
+   variable alone, `.`, `..`, or an unquoted glob that a text or a folder of texts matches. One that starts with a plain
+   name (`src`, `"$root/scripts"`) is taken for a place with no text, and so are a quoted glob and a variable of Python
+   (the list below). Each present hit is a line of `tests/text-readers.txt`, with
    how often it is there and why it reads no text, so a new one turns the check red until somebody writes its line. The
    check also fails when one that it knows as a reader, itself among them, is missing from `scripts/text-select.sh`.
 3. **By what a run opens.** In a scratch clone the access time of every text was set back before each check
@@ -128,6 +130,10 @@ a reviewer must (its header has the same list):
   `git diff-tree`, `git rev-list`, a program of its own, a function that runs git (`git("ls-files")` in Python, `g grep`
   in the shell), and a call with a letter in its quoted argument (`Path(root).glob("**/*.m*")`);
 - an operand that starts in a folder with no text and leaves it (`src/../*`, a link);
+- an operand that is taken for a plain name: a quoted glob (`git grep foo -- '*'`), and a variable in a list of Python
+  (`["grep", "-rn", "foo", ROOT]`);
+- `tar` with an option before its letters (`tar -C "$x" -czf y.tgz .`), and a command in a string of C, or in one of
+  Python with more after it (`check_output("git ls-files", shell=True)`);
 - a line that starts as a comment does (`#`, `//`, `/*`, in C also `*`) and is none;
 - a file outside the searched ones: `src/`, `third_party/` but `sdl3.make`, and in the folders of hooks, workflows and
   `stuff/` each file that is no script, makefile or workflow;
@@ -163,7 +169,7 @@ the short pass is in `tests/check-text-only.sh`.
 `tests/check-allowed-drift.sh` has four new mutants (a reader that the short check does not run, the check itself
 missing there, a looser spelling that is not listed, one listed with a wrong count) and 66 scratch lines for the looser
 search: 51 that it must find, among them each spelling that the first review planted, and 15 that it must leave alone.
-18 more try the full names, among them behind `../`, `//` and `%s/`.
+19 more try the full names, among them behind `../`, `//` and `%s/`.
 
 ## A run
 
