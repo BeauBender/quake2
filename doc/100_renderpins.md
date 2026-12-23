@@ -855,7 +855,9 @@ something else. It also refuses a run while `MTL_DEBUG_LAYER` is set,
 while the screen is locked or while another `quake2` runs, and when
 `ioreg` or `pgrep` fails, so it cannot tell; it never stops a process it
 did not start. Each run starts without a saved `config.cfg`, plays with
-sound off, is sent TERM `seconds=` after launch and must show the case's
+sound off, is sent TERM `seconds=` after launch (a timedemo that has not
+ended by then, or that played fewer frames than the case's `frames=`, is
+refused, TASK354) and must show the case's
 renderer and, for a ray-traced or MetalFX case, the engine's own support
 line (for a temporal case, the temporal scaler's). Its log is judged as a
 pin's is: `scripts/pins.sh judge-log` refuses a run that says that an
@@ -871,7 +873,10 @@ stays bounded and its log kept). After the run the adapter reads what
 `gamepolicyd` logged between the launch and the exit and records
 `pre.game_mode=on`, `off` or `unknown` (no status line, or no readable log).
 It says the system had Game Mode on in that time, not that this process
-caused it. See `docs/runbook/TASK247.md`.
+caused it. See `docs/runbook/TASK247.md`. With `game_mode=1` beside
+`bundle=1`, a run whose `pre.game_mode` is not `on` is refused (TASK354):
+macOS gives Game Mode only to a game that is full screen and in front, so
+the run had the whole screen at some moment, though not surely all through it.
 
 Each run also records `pre.metallib_target`, the system version the
 renderer's shader library was compiled for, read from the library beside
@@ -910,7 +915,9 @@ ray-traced configurations and the Retro pass. A case asks for it with
 is in the case's hash); the renderer then prints each command buffer's
 GPU time, and a frame is the sum of those lines up to the one that ends
 `frame`, for the frames past `skip=` and before the timedemo line.
-`MTL_GPU_TIME` set by the caller is refused. The metric has a p95 beside
+`MTL_GPU_TIME` set by the caller is refused, and so is a case that sets it
+and whose metric is a frame rate, `fps` or `presented_rate`: under the aid
+every frame ends in a wait for the GPU (TASK354). The metric has a p95 beside
 the median and p90. A log with `rt shadows` lines also gives the same
 frames split in `gpu_frame_ms_lit` (frames the shadow pass ran on) and
 `gpu_frame_ms_unlit`, each with `_p90`, `_p95` and `_n` (TASK265,
@@ -922,8 +929,26 @@ GPU between frames, so these figures compare only inside one window.
 The cases run full screen (`fullscreen=1`, `vid_fullscreen 1`: an exclusive
 mode of 2560x1440 points, 5120x2880 pixels with `hidpi=1`); `fullscreen`,
 `drawable_w` and `drawable_h` are the window the engine made, read from its
-own `Setting mode` and `Drawable size` lines, and a run that asked for full
-screen and got a window fails.
+own `Setting mode` and `Drawable size` lines. A run that asked for full
+screen fails when the mode line does not say so, and when the drawable is
+smaller than the case's size: `ref_metal` prints the mode line before it
+asks for the window, and a fall back to a window of 640x480 prints no second
+one (TASK354). A window as large as the case's size passes both; only
+`game_mode=1` refuses that.
+
+The `preset-5k-*` cases (9, TASK354, `docs/runbook/TASK354.md`) time the
+graphics presets, and what each is compared with, at 5120x2880 with Game
+Mode on. One command runs them all and prints a table of the frame rates,
+the frames presented a second, the size drawn and the GPU's clock:
+
+```sh
+scripts/bench/presets.sh --take-screen HEAD              # every case
+scripts/bench/presets.sh --take-screen HEAD stock balanced
+```
+
+It takes the whole screen for about an hour, so it runs nothing without
+`--take-screen`; run it without arguments for its usage. A case that has a
+baseline at the commit is not run again.
 
 The ray-traced cases' 5120x2880 is a 2560x1440 window with
 `vid_highdpiaware 1`, as in TASK131. A case is one measurement, so each
