@@ -148,6 +148,8 @@ int rmb_rt_stage_set(rmb_rtstage_t *s, int render, int open, unsigned mask);
 void rmb_rt_stage_format(rmb_rtstage_t *s, int i, int k, MTLPixelFormat f);
 /* the trace takes the request: 1 when this view is asked of the render stage */
 int rmb_rt_stage_begin(rmb_rtstage_t *s);
+/* 1 when the lighting resolve can take the view's queries: it has the scene of frame fno (FIX379: and no forced refusal) */
+int rmb_rt_stage_scene(const rmb_rtstage_t *s, unsigned long fno);
 /*
  * The pass of pipeline i over out0 (and out1, or nil) on cmd, the scene of
  * frame fno bound at 2, 3, trans_at and trans_at + 1, the fragment stage's
