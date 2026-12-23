@@ -13,11 +13,13 @@
  * ships (TEST_GAME, from the Makefile), plays a coop game on a small map
  * and saves it. Each case changes one value of that save: `load` refuses it
  * with a line, the game ends in the console, and the whole save loads next
- * in the same process. Each load runs in a forked child. The last six
+ * in the same process. Each load runs in a forked child. The next six
  * tests are about values that are each in range and do not fit together,
  * out of a save, a map or a link that leads to nothing, about those of a
  * long game, which are as they were, about an error in the middle of a use
- * and about where the players of a coop game start (FIX472).
+ * and about where the players of a coop game start (FIX472). Behind them are
+ * those of FIX488: trains, beams and light ramps of a map that had no end or
+ * no range, a monster of a save without a function, and one without an enemy.
  *
  * =======================================================================
  */
@@ -1801,7 +1803,7 @@ t488_run(const char *name, const char *ents, void (*child)(void *), void *arg)
 }
 
 /* what a beam does to two that stand in one place */
-enum {T488_HEAL, T488_KILL, T488_NOTHING, T488_BFG};
+enum {T488_HEAL, T488_KILL, T488_KILL_ONE, T488_NOTHING, T488_BFG};
 
 static void
 t488_beam_child(void *arg)
@@ -1820,7 +1822,7 @@ t488_beam_child(void *arg)
 	for (i = 0; i < 2; i++)
 	{
 		who[i] = t472_named(i ? "two" : "one");
-		who[i]->flags |= (does == T488_BFG) ? FL_GODMODE : 0;
+		who[i]->flags |= (does == T488_BFG) ? FL_GODMODE : ((does == T488_KILL_ONE) && i) ? FL_IMMUNE_LASER : 0;
 		health[i] = who[i]->health;
 	}
 
@@ -1833,7 +1835,8 @@ t488_beam_child(void *arg)
 		cmd.buttons = BUTTON_ATTACK;
 	}
 
-	for (frame = 0; frame < 100; frame++)
+	/* the laser is on after a second, and kills in the frame it hits */
+	for (frame = 0; frame < (((does == T488_KILL) || (does == T488_KILL_ONE)) ? 15 : 100); frame++)
 	{
 		ge->ClientThink(player, &cmd);
 		ge->RunFrame();
@@ -1848,6 +1851,7 @@ t488_beam_child(void *arg)
 	{
 		T_CHECK((does != T488_HEAL) || (who[i]->health > health[i] + 50));
 		T_CHECK((does != T488_KILL) || (who[i]->health <= 0));
+		T_CHECK((does != T488_KILL_ONE) || ((who[i]->health <= 0) == !i));
 		T_CHECK((does != T488_BFG) || (who[i]->health == health[i]));
 	}
 
@@ -1870,11 +1874,12 @@ TEST(map_beams_through_two_in_one_place)
 		int does;
 	} maps[] = {
 		{"a laser that heals", T488_TWO("monster_soldier") T488_LASER("-1"), T488_HEAL},
-		{"a laser that heals three", T488_MONSTER("monster_boss2", "three") T488_TWO("monster_soldier")
-			T488_LASER("-1"), T488_HEAL},
+		{"a laser that heals three", T488_MONSTER("monster_soldier", "three") T488_TWO("monster_soldier")
+			T488_LASER("-1"), T488_NOTHING}, /* two of them go back and forth */
 		{"the least damage", T488_TWO("monster_soldier") T488_LASER("-2147483648"), T488_NOTHING},
 		{"the most damage", T488_TWO("monster_soldier") T488_LASER("2147483647"), T488_KILL},
 		{"a laser that kills, as it did", T488_TWO("monster_soldier") T488_LASER("1"), T488_KILL},
+		{"the same, beside one that no laser hurts", T488_TWO("monster_soldier") T488_LASER("1"), T488_KILL_ONE},
 		{"two that no laser hurts", T488_TWO("monster_boss2") T488_LASER("1"), T488_NOTHING},
 		{"the BFG and two that nothing hurts", T488_TWO("monster_infantry"), T488_BFG},
 	};
