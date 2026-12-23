@@ -80,8 +80,10 @@ hdr=src/client/menu/header/vidrules.h
 # not, else what went wrong.
 probe() {
 	rm -rf "${S:?}/build"
-	if [ -z "$obj" ] || ! mk "$1" "$obj" > "$T/compile.log" 2>&1; then
-		echo "vidrules.o did not compile: $(tail -3 "$T/compile.log" 2>/dev/null)"
+	if [ -z "$obj" ]; then
+		echo "make -n names no compile of vidrules.o: $(tail -3 "$T/obj.err")"
+	elif ! mk "$1" "$obj" > "$T/compile.log" 2>&1; then
+		echo "vidrules.o did not compile: $(tail -3 "$T/compile.log")"
 	elif mk "$1" -n "$obj" 2>&1 | grep -q 'vidrules\.c'; then
 		echo "vidrules.o is out of date as soon as it is compiled"
 	elif mk "$1" -n -W "$hdr" "$obj" 2>&1 | grep -q 'vidrules\.c'; then
@@ -92,7 +94,7 @@ probe() {
 }
 
 # the object's path, from its compile line (build/release, or build/debug)
-obj=$(mk Makefile -n -B client 2>/dev/null | grep -e ' -c ' |
+obj=$(mk Makefile -n -B client 2> "$T/obj.err" | grep -e ' -c ' |
 	sed -n 's/.* -o \([^ ]*menu\/vidrules\.o\).*/\1/p' | head -1)
 
 if ! grep -q 'header/vidrules\.h' src/client/menu/vidrules.c; then
