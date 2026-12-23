@@ -819,15 +819,41 @@ fresh() {
 # <test>_<part>, in a shell and an E (lock state, store, stubs) of its own,
 # so none has anything of another and each passes or fails alone. PART holds
 # the parts a mutant names ("t_<test>:<part>", or "...:<part>=<argument>"
-# where a part takes one): it runs the part with the assertion that catches
-# it, as the whole test runs it, and not the others (PERF8).
+# where a part takes one): the part with the assertion that catches it, run
+# as the whole test runs it (mutant_test; PERF8).
 PART=
 # no_proof <text>: a part that cannot be run at all fails the test, and
-# never counts as a mutant caught: a mutant's run ends as one that passed.
+# never counts as a mutant caught: a mutant's run ends as one that passed
+# (mutant_test).
 no_proof() {
 	echo "$me: $1"
 	[ -n "$MUTANT" ] || exit 1
+	: > "${tmp:?}/no-proof"
 	exit 0
+}
+# mutant_test <test>[:<part>]: the test of a mutant, false when it refuses
+# the mutant. The part goes first, alone; when it passes, the whole test runs,
+# so a mutant that another part refuses, as one that depends on the host's
+# speed may be, is refused as before.
+mutant_test() {
+	rm -f "${tmp:?}/no-proof" "${tmp:?}/part-passed"
+	cd "$REAL/../.." || return 1
+	case $1 in
+	*:*)
+		(PART=${1#*:} && "${1%%:*}") || return 1
+		[ ! -e "${tmp:?}/no-proof" ] || return 0
+		: > "${tmp:?}/part-passed"
+		;;
+	esac
+	"${1%%:*}"
+}
+# caught_by <test>[:<part>]: how the last mutant's line names it
+caught_by() {
+	if [ -e "${tmp:?}/part-passed" ]; then
+		echo "${1%%:*}, and not by its part ${1#*:}"
+	else
+		echo "$1"
+	fi
 }
 parts() {
 	_pt=$1
@@ -4999,7 +5025,7 @@ if [ -z "$WORKER" ]; then
 	exit 0
 fi
 # mutant <name> <file under scripts/bench> <old> <new> <test>[:<part>]
-# [<old2> <new2>]: the test, or that part of it (parts), must refuse it;
+# [<old2> <new2>]: the test must refuse it, that part of it first (parts);
 # <old> empty appends <new> as a line; <old2> <new2>, a second change in the
 # same file. A file under ../lib/ is changed in a copy of scripts/lib, which
 # the test then finds through BENCH_SV_LIB. mutant_next <next> <args...>
@@ -5046,16 +5072,13 @@ mutant_run() {
 		echo "$me: $_mwhy, so the mutant $1, which only $5 can catch, is made and not run"
 		return 0
 	fi
-	case $5 in *:*) PART=${5#*:} ;; esac
-	if (R=$_m BENCH_SV_LIB=$_ml MUTANT=1 && cd "$REAL/../.." && "${5%%:*}") > "${tmp:?}/mutant.$1.out" 2>&1; then
-		PART=
+	if (R=$_m BENCH_SV_LIB=$_ml MUTANT=1 && mutant_test "$5") > "${tmp:?}/mutant.$1.out" 2>&1; then
 		echo "$me: mutant $1 passed $5; the test does not catch it"
 		return 1
 	fi
-	PART=
 	rm -rf "${_m:?}" "${_m:?}.lib"
 	# what refused it: the first failure the test said, else its first line
-	echo "$me: mutant $1: caught by $5 ($({ grep "^$me: " "${tmp:?}/mutant.$1.out" || cat "${tmp:?}/mutant.$1.out"; } | sed -n "1s/^$me: //;1p"))"
+	echo "$me: mutant $1: caught by $(caught_by "$5") ($({ grep "^$me: " "${tmp:?}/mutant.$1.out" || cat "${tmp:?}/mutant.$1.out"; } | sed -n "1s/^$me: //;1p"))"
 }
 mfail=0
 # The mutants that end only at a wait's bound (20 to 40 s) first, for the
@@ -5092,18 +5115,15 @@ own_run() {
 		echo "$1" >> "${WDIR:?}/skipped"
 		return 0
 	fi
-	case $3 in *:*) PART=${3#*:} ;; esac
-	if (MUTANT=1 && "$2" && cd "$REAL/../.." && "${3%%:*}") > "${tmp:?}/mutant.$1.out" 2>&1; then
-		PART=
+	if (MUTANT=1 && "$2" && mutant_test "$3") > "${tmp:?}/mutant.$1.out" 2>&1; then
 		echo "$me: mutant $1 passed $3; the test does not catch it"
 		return 1
 	fi
-	PART=
 	if ! grep -F -- "$4" "${tmp:?}/mutant.$1.out" | grep -qF -- "${5:-$4}"; then
 		echo "$me: mutant $1 failed $3 for another reason: $(sed -n 1p "${tmp:?}/mutant.$1.out")"
 		return 1
 	fi
-	echo "$me: mutant $1: caught by $3 ($(grep -F -- "$4" "${tmp:?}/mutant.$1.out" | grep -F -- "${5:-$4}" | sed -n "1s/^$me: //p"))"
+	echo "$me: mutant $1: caught by $(caught_by "$3") ($(grep -F -- "$4" "${tmp:?}/mutant.$1.out" | grep -F -- "${5:-$4}" | sed -n "1s/^$me: //p"))"
 }
 end_dropped() { CASE_SIGS=; }
 end_no_kill() { CASE_SIGS=TERM; }
@@ -5318,7 +5338,7 @@ mutant written-local core/lock.sh "$(printf '\t\t')TZ=UTC0" "$(printf '\t\t'):" 
 mutant leading-zero-accepted core/common.sh "'' | *[!0-9]* | 0?*) return 1 ;;" "'' | *[!0-9]*) return 1 ;;" t_leading_zero || mfail=1
 # TASK166: the quiet evidence.
 mutant gate-no-hold core/snap.sh '[ $((_gt_now - _gt_since)) -lt "$_gt_hold" ] || break' 'break' t_gate:wait || mfail=1
-mutant gate-no-reading core/snap.sh "'BEGIN { exit !(g <= lg && c <= lc) }'" "'BEGIN { exit 0 }'" t_gate:wait || mfail=1
+mutant gate-no-reading core/snap.sh "'BEGIN { exit !(g <= lg && c <= lc) }'" "'BEGIN { exit 0 }'" t_gate:bound || mfail=1
 mutant foreign-gpu-ignored core/snap.sh "'BEGIN { exit !(g > l) }'" "'BEGIN { exit 1 }'" t_gate:foreign || mfail=1
 mutant put-not-quiet bench.sh 'if not_quiet "${BENCH_TMP:?}/new" new; then' 'if false; then' t_gate:bound || mfail=1
 # FIX301: every caller covered, a stranger's drift runs beside a timing hold

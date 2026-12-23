@@ -174,9 +174,19 @@ Seven long tests are now lists of parts (`parts`): `t_lock_bridge`, `t_lock_brid
 `t_lock_bridge_dead_records`, `t_sv_path`, `t_settle`, `t_gate` and `t_prewarm`. The whole test
 runs every part, in the order as before. Each part has a shell, a lock state, a store and stubs of
 its own, also in the whole test, so a part a mutant runs alone starts as it does when the real tree
-passes it. A mutant names its part (`t_gate:bound`; `t_lock_bridge_dead_records:kept=dup2` for one
-record), and the rule is the old one: it is refused when that test fails. A part, a record or a
-call that does not exist counts as a mutant that passed, which is red.
+passes it.
+
+A mutant names its part (`t_gate:bound`; `t_lock_bridge_dead_records:kept=dup2` for one record).
+That part runs first, alone. When it refuses the mutant, the test does. When it passes, the whole
+test runs (`mutant_test`), so the rule is the old one: a mutant is red when its whole test passes
+it. The line of a mutant whose part passed says so. A part, a record or a call that does not exist
+counts as a mutant that passed.
+
+The second step is there because a part can depend on the host's speed. `gate-no-reading` (the gate
+takes any reading for a quiet one) was first given the part `wait`, which counts the readings:
+fewer than five refuse it. In the second whole run the mutant took five in time and passed, and the
+check was red. The old test would have gone on to its part `bound`, where the mutant always stores
+a set that must be refused. It names that part now.
 
 Two things that were made once for each run are made once for each worker: the two older trees out
 of `git archive`, which the bridge's test only runs, and the four answers of the real tree in
@@ -215,13 +225,16 @@ a path that is longer now (`novalid`, `crc-no-range`), the shell's word for a TE
 The check used to print the first line of the test's output for a mutant; it prints the first
 failure now, since that line was sometimes the lock shell's.
 
-`gate-no-hold` is refused by the first or the second assertion of the same part, by whether a
-second ends between two readings; both were seen before this slice too.
+Two mutants of `t_gate` can be refused by another assertion than in that run: `gate-no-hold` by the
+first or the second of the part `wait`, by whether a second ends between two readings (both were
+seen before this slice too), and `gate-no-reading` by `bound`, as above.
 
-Faults planted in a copy: a case that fails, a worker that is killed, a part, a record and a call
-that do not exist, a pattern that no longer applies, a name used twice and a worker with another
-list. Each made the check red and was named. A TERM to the check's process group in the cases, as
-the gate sends it, ended the check with 143 in under 3 s, with no process and no directory left.
+Faults planted in a copy: a case that fails, a worker that is killed, a mutant that changes
+nothing, a part, a record and a call that do not exist, a pattern that no longer applies, a name
+used twice and a worker with another list. Each made the check red and was named. A mutant given a
+part that passes it was refused by the whole test. A TERM to the check's process group in the
+cases, as the gate sends it, ended the check with 143 in under 3 s, with no process and no
+directory left.
 
 ### Times
 
