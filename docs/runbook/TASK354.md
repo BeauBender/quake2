@@ -19,8 +19,10 @@ and the Mac quiet; this runbook gets their numbers then.
   item is greyed with its reason.
 - The menu (`src/client/menu/videomenu.c`): "graphics preset" is the first
   item of the video page, "preset actions..." the second. "apply" writes
-  the chosen preset last (`GfxApply`), so its row stands, and the page's
-  one `vid_restart` is queued for it only when a restart value changed.
+  the chosen preset last (`GfxApply`; until TASK368: now `GfxLeave`, as the
+  page is left, and not over an item moved after it), so its row stands,
+  and the page's one `vid_restart` is queued for it only when a restart
+  value changed.
   The player's own values go to `vid_preset_saved` once, before the first
   preset is written (`GfxSaveOnce`); a player who never moves the item
   gets no write. `M_Init` registers `vid_preset_saved` archived, so the
