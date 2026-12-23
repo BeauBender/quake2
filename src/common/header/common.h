@@ -382,6 +382,11 @@ void Cbuf_AddLine(const char *text);
 /* go into a full buffer. A caller that has a line in pieces uses this, */
 /* never one call for each piece. */
 
+void Cbuf_AddKeptText(const char *text);
+
+/* Cbuf_AddText for the engine's own commands behind a change that has */
+/* happened: no runaway text in the same run of the buffer takes them along. */
+
 void Cbuf_InsertText(char *text);
 
 /* when a command wants to issue other commands immediately, the text is */
@@ -414,6 +419,13 @@ void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
 
+qboolean Cbuf_MayChangeGame(const char *dir);
+
+/* False, with a line, if the line that runs does not change the game */
+/* directory: text has started too much other text in this run of the */
+/* buffer, a server's in this frame (FIX507). True outside of the */
+/* buffer's lines. */
+
 qboolean Cbuf_ConfigBegins(void);
 void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
 
@@ -440,7 +452,8 @@ enum
 	                 /* theirs that a server had run wrote it (FIX456) */
 	TEXT_SERVER = 4, /* a server's on another computer, or a demo's */
 	TEXT_BOTH = TEXT_LINE | TEXT_SERVER /* words of the two in one line, or */
-	                 /* the running game's in a value that was put back */
+	                 /* the running game's in a value that was put back, or */
+	                 /* a latched value that a savegame put back */
 };
 
 int Cbuf_ExecutingServerText(void);
@@ -502,9 +515,16 @@ qboolean Cbuf_AddLateCommands(void);
 void Cbuf_Execute(void);
 
 /* Pulls off \n terminated lines of text from the command buffer and sends */
-/* them through Cmd_ExecuteString.  Stops when the buffer is empty. */
+/* them through Cmd_ExecuteString.  Stops when the buffer is empty, at a */
+/* "wait", and when the player's text starts too much other text, or does */
+/* so for too long (FIX507). */
 /* Normally called once per frame, but may be explicitly invoked. */
 /* Do not call inside a command function! */
+
+void Cbuf_NewFrame(void);
+
+/* A frame begins: what a server's text may start in it is counted anew */
+/* (FIX507). The buffer can run more than once in a frame. */
 
 void Cbuf_CopyToDefer(void);
 void Cbuf_InsertFromDefer(void);

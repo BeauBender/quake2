@@ -1034,6 +1034,21 @@ TEST(menu_over_the_running_games_values)
 		}
 	}
 
+	/* a skin whose image has a name that a line takes apart, in the file's own spelling when the page is left: the
+	   game's still, and not another server's own words, which that server could have sent (FIX456) */
+	t_write_file("data/baseq2/players/male/a$b.pcx", "", 0);
+	t_write_file("data/baseq2/players/male/a$b_i.pcx", "", 0);
+	tm_reset("gl1", "0");
+	tm_loading = TEXT_PLAYER;
+	tm_game("skin", "male/A$B");
+	T_REQUIRE(tm_open(&tm_pages[4]));
+	tm_leave(&tm_pages[4], false);
+	remove(va("%s/data/baseq2/players/male/a$b.pcx", t_tmpdir()));
+	remove(va("%s/data/baseq2/players/male/a$b_i.pcx", t_tmpdir()));
+	T_EQ_STR(Cvar_VariableString("skin"), "male/a$b");
+	T_EQ_INT(Cvar_ServerWrote("skin"), TEXT_BOTH);
+	T_CHECK(tm_saved("skin", true) == NULL);
+
 	tm_teardown();
 }
 
@@ -1377,6 +1392,14 @@ TEST(menu_the_optimizers_target_keeps_its_owner)
 		T_EQ_STR(saved ? saved : "(no line)", rows[i].saved ? rows[i].saved : "(no line)");
 	}
 
+	/* the running game's comes back as words of both, not as another server's own (FIX456) */
+	tm_reset("metal", "0");
+	tm_game("optimize_target", "30");
+	T_REQUIRE(tm_open(p));
+	tm_line(false, "set optimize_target 45\n");
+	tm_leave(p, true);
+	T_EQ_STR(Cvar_VariableString("optimize_target"), "30");
+	T_EQ_INT(Cvar_ServerWrote("optimize_target"), TEXT_BOTH);
 	tm_teardown();
 }
 
