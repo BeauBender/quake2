@@ -242,7 +242,13 @@ all_gone(const struct proc *p, int n)
 		}
 		gettimeofday(&now, NULL);
 		left.tv_sec = end.tv_sec - now.tv_sec;
-		if (k == 0 || kq < 0 || left.tv_sec <= 0 || (kevent(kq, NULL, 0, &ev, 1, &left) < 0 && errno != EINTR))
+		left.tv_nsec = (end.tv_usec - now.tv_usec) * 1000L;
+		if (left.tv_nsec < 0)
+		{
+			left.tv_sec--;
+			left.tv_nsec += 1000000000L;
+		}
+		if (k == 0 || kq < 0 || left.tv_sec < 0 || (kevent(kq, NULL, 0, &ev, 1, &left) < 0 && errno != EINTR))
 		{
 			break;
 		}
@@ -365,9 +371,11 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 		/*
 		 * the caller gone before the supervisor starts: the shell exits at
 		 * once and is reaped, its subshell waits for a line on the clock
-		 * pipe (4), then execs the supervisor, re-parented (orphan)
+		 * pipe (4), then execs the supervisor, re-parented (orphan).
+		 * Nothing else tells the runner the subshell's pid, so the shell
+		 * says it
 		 */
-		script = "(read x <&4; exec \"$@\") & exit 0";
+		script = "(read x <&4; exec \"$@\") & echo \"orphan pid=$!\" >&3; exit 0";
 	}
 	else if (strcmp(form, "sandbox") == 0)
 	{
@@ -1556,10 +1564,12 @@ c_kill_member(struct run *r)
  * The same with the command itself, after a stop: the grant's status is the
  * command's own once it ends, by itself here. The member then outlives the
  * KILL of the group too: of the grant's next three looks the last comes
- * after that was found, and it is not said a second time.
+ * after that was found, and it is not said a second time. But with unread
+ * the process table cannot be read by then (the clock's U), which the first
+ * line, said before any look at the group, does not know: a second one does.
  */
 static int
-c_kill_leader(struct run *r)
+kill_leader(struct run *r, int unread)
 {
 	struct chan *l, *m;
 	const char *a;
@@ -1573,7 +1583,7 @@ c_kill_leader(struct run *r)
 	{
 		return fail(r, "ignore-term was not answered ok by the leader");
 	}
-	if (clock_bytes(r, "K"))
+	if (clock_bytes(r, unread ? "KU" : "K"))
 	{
 		return 1;
 	}
@@ -1601,13 +1611,38 @@ c_kill_leader(struct run *r)
 				return fail(r, "the units were freed while a member that outlived the KILL ran (events: %s)", r->log);
 			}
 		}
-		if ((a = strstr(r->log, "group-left")) == NULL || strstr(a + 1, "group-left") != NULL)
+		for (i = 0, a = r->log; (a = strstr(a, "group-left")) != NULL; a++)
 		{
-			return fail(r, "what outlived the KILL was said twice for one hold (events: %s)", r->log);
+			i++;
 		}
-		clock_bytes(r, "KAL");
+		if (i != 1 + unread)
+		{
+			return fail(r, "%s (events: %s)", unread ? "that the process table cannot be read was not said" :
+				"what outlived the KILL was said twice for one hold", r->log);
+		}
+		clock_bytes(r, unread ? "KUAL" : "KAL");
 	}
 	return left_ends(r, 7);
+}
+
+static int
+c_kill_leader(struct run *r)
+{
+	return kill_leader(r, 0);
+}
+
+static int
+c_leader_unread(struct run *r)
+{
+	if (kill_leader(r, 1))
+	{
+		return 1;
+	}
+	if (grant_dir != NULL && strstr(r->errtxt, " until a KILL of this grant (pid ") == NULL)
+	{
+		return fail(r, "no line says that only a KILL of the grant ends the hold: %s", r->errtxt);
+	}
+	return 0;
 }
 
 /*
@@ -2622,7 +2657,7 @@ no_run(struct run *r, const char *said)
 static int
 c_orphan(struct run *r)
 {
-	const char *args[] = { "exit", "0", NULL };
+	const char *args[] = { "exit", "0", NULL }, *a;
 	int st;
 
 	if (start(r, "orphan", NULL, NULL, args))
@@ -2633,6 +2668,11 @@ c_orphan(struct run *r)
 	{
 	}
 	r->shell = 0;
+	if ((a = ev_wait(r, "orphan")) == NULL)
+	{
+		return fail(r, "the shell did not say its subshell's pid");
+	}
+	note(r, (pid_t)atoi(a + strlen("orphan pid=")));
 	tick(r, '\n');
 	return no_run(r, ": the caller is gone already\n");
 }
@@ -2781,6 +2821,7 @@ static const struct
 	{ "eperm-member", c_eperm_member, 1, 1 },
 	{ "kill-member", c_kill_member, 1, 1 },
 	{ "kill-leader", c_kill_leader, 1, 1 },
+	{ "leader-unread", c_leader_unread, 1, 1 },
 	{ "fork-late", c_fork_late, 1, 1 },
 	{ "stopped-member", c_stopped_member, 1, 1 },
 	{ "unlisted", c_unlisted, 1, 1 },

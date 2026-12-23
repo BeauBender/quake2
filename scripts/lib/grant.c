@@ -132,7 +132,8 @@
  * cannot be read, nothing shows that the group is gone, so only that KILL
  * ends the hold, and the line says so and gives this program's pid. The
  * same line and event come for a cmd that outlives the KILL of its own
- * stop, below. They come once for a hold, for the first of the two.
+ * stop, below. They come once for a hold, for the first of the two, and
+ * once more when only the second finds that the table cannot be read.
  *
  * A grant ended by KILL frees its units at once (the kernel), and its
  * watcher KILLs cmd's group: a
@@ -891,20 +892,23 @@ over(int w, long long end)
 	return sg_now() >= end;
 }
 
-/* what outlived a KILL has been said for this hold */
+/* what outlived a KILL has been said for this hold: 1, and 2 once the line said that the process table cannot be read */
 static int g_said;
 
-/* the line and the event for what outlived a KILL (the units stay held), once for a hold: cmd's own KILL, or its group's */
+/*
+ * the line and the event for what outlived a KILL (the units stay held): cmd's own KILL, or its group's. Once for
+ * a hold, and once more for a table that cannot be read, since then only a KILL of this grant ends the hold
+ */
 static void
 survived(pid_t pgid, int left)
 {
 	char only_kill[128];
 
-	if (g_said)
+	if (g_said > sg_blind)
 	{
 		return;
 	}
-	g_said = 1;
+	g_said = 1 + sg_blind;
 	snprintf(only_kill, sizeof(only_kill), "it may still run, and the units stay held until a KILL of this grant (pid %d)", (int)getpid());
 	sg_survived(pgid, left, GRANT_GRACE_MS, sg_blind ? only_kill : "it may still run, so the units stay held until it is gone");
 }
@@ -1710,7 +1714,6 @@ main(int argc, char **argv)
 		sigaddset(&unblk, sg_forward[i]);
 	}
 	sigprocmask(SIG_UNBLOCK, &unblk, NULL);
-	deadline = sg_now() + wait_s * 1000;
 #ifdef SUPERVISE_TEST
 	if ((t = getenv("SUPERVISE_TEST_CLOCK_FD")) != NULL &&
 		((sg_clock = atoi(t)) < 3 || fcntl(sg_clock, F_SETFD, FD_CLOEXEC) != 0))
@@ -1718,6 +1721,7 @@ main(int argc, char **argv)
 		die(64, "SUPERVISE_TEST_CLOCK_FD is no open descriptor above 2");
 	}
 #endif
+	deadline = sg_now() + wait_s * 1000;
 
 	state_dir(!show);
 	if (show)

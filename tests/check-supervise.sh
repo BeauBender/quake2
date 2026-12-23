@@ -416,8 +416,9 @@ done
 # and the grant: a refused signal taken for the end of the group; a member
 # that outlived the KILL let go, not said, and not KILLed again; a command
 # that outlived it let go; a member that outlived the KILL after the command
-# did said again; a group whose listing has all ended taken as gone at once;
-# and a zombie taken to run, with which the grant never ends by itself
+# did said again, and not said when only then the process table cannot be
+# read; a group whose listing has all ended taken as gone at once; and a
+# zombie taken to run, with which the grant never ends by itself
 mutant g-eperm-gone grant.c eperm-member "a refused signal was taken for the end of the group: a member still ran" \
 	's/^	sg_stop(pgid, SIGTERM);$/	if (sg_send(-pgid, SIGTERM) != 0) return;/' -Wno-unused-function
 mutant g-left-freed grant.c kill-member "the units were freed while a process that outlived the KILL ran" \
@@ -427,7 +428,9 @@ mutant g-left-unsaid grant.c kill-member "what outlived the KILL was not said" \
 mutant g-one-kill grant.c kill-member "a member that outlived the KILL was not KILLed again" \
 	's/^		(void)sg_send(-pgid, SIGKILL);$/		(void)0;/'
 mutant g-said-twice grant.c kill-leader "what outlived the KILL was said twice for one hold" \
-	's/^	if (g_said)$/	if (0)/'
+	's/^	if (g_said > sg_blind)$/	if (0)/'
+mutant g-blind-unsaid grant.c leader-unread "that the process table cannot be read was not said" \
+	's/^	if (g_said > sg_blind)$/	if (g_said)/'
 mutant g-leader-freed grant.c kill-leader "the program ended beside what outlived the KILL" \
 	's/^		survived(pid, 1);$/		exit(0);/'
 mutant g-one-listing supervise_group.h fork-late "a process forked after the listing still ran" \
