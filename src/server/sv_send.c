@@ -516,7 +516,11 @@ SV_DemoCompleted(int how)
 		sv.demofile = 0;
 	}
 
-	SV_Nextserver();
+	/* a client's request in this frame has asked for its end already (FIX486) */
+	if (!sv.nextserver)
+	{
+		SV_Nextserver();
+	}
 }
 
 /*

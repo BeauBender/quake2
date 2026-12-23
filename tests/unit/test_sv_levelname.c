@@ -2642,6 +2642,9 @@ t486_give(void)
 	t486_line = NULL;
 }
 
+static const char *t486_asks; /* who has yet to ask for the end of a demo */
+static void t486_requests(void);
+
 /* One frame of the program, in which the player's line comes at that moment.
    If an error ends the frame first, the line comes in the next. */
 static void
@@ -2666,6 +2669,7 @@ t486_frame(t486_when_t when)
 			t486_give();
 		}
 
+		t486_requests(); /* the server's frame reads the clients first */
 		SV_Frame(100000);
 		/* the 3 s that a client waits before it asks again for a
 		   connection are over in every frame */
@@ -2992,10 +2996,12 @@ TEST(sv_final_message_leaves_the_one_under_read)
 }
 
 /*
- * The end of a cinematic, or of a picture, counts once (FIX486). In a game of
+ * The end of a cinematic, a picture or a demo counts once (FIX486). In a game of
  * several players each client may ask for it, and the count that the server
  * wants to see is one that a changed client can guess.
  */
+#define T486_DEMOFRAMES 5 /* of the server: the last one reads the end marker */
+
 static int t486_progress, t486_games;
 
 /* a new game has no progress, and its save holds what there is */
@@ -3061,6 +3067,83 @@ t486_saved(int line, const char *rel)
 	}
 }
 
+/* Those who ask at one stage, one behind the other, each with the count that
+   is right if the one before counted. */
+static void
+t486_ask_all(const char *who)
+{
+	int count;
+
+	for (count = svs.spawncount; *who; who++, count++)
+	{
+		t486_ask(*who - '0', count);
+	}
+}
+
+static void
+t486_requests(void)
+{
+	const char *who = t486_asks;
+
+	if (who)
+	{
+		t486_asks = NULL;
+		t486_ask_all(who);
+	}
+}
+
+/* A coop game with progress goes on to what "next" names. The players of
+   "asks" want the end of each cinematic and picture there before the buffer
+   runs, and that of a demo in its server's frame "at". */
+static void
+t486_stage(const char *next, const char *asks, int at)
+{
+	int i, demo = 0;
+
+	t486_games = 0;
+	SV_DemoEndReset();
+	t486_start("map t272ok");
+
+	for (i = 0; i < T486_FRAMES; i++)
+	{
+		t486_frame(T486_FIRST);
+	}
+
+	T_EQ_INT(svs.gamemode, GAMEMODE_COOP);
+	T_EQ_INT(svs.clients[0].state, cs_spawned);
+	T_EQ_INT(t486_games, 1);
+	t486_progress = 7;
+	Cbuf_AddText(va("%s\n", next));
+
+	for (i = 0; i < T486_FRAMES; i++)
+	{
+		t486_frame(T486_FIRST);
+
+		if ((Com_ServerState() == ss_cinematic) || (Com_ServerState() == ss_pic))
+		{
+			t486_ask_all(asks);
+		}
+		else if ((Com_ServerState() == ss_demo) && (demo++ == at))
+		{
+			t486_asks = asks;
+		}
+	}
+
+	/* only in the last frame was the demo's own end read, beside the request */
+	T_EQ_INT(SV_DemoEnd(), (at == T486_DEMOFRAMES - 1) ? DEMOEND_MARKER : DEMOEND_NONE);
+
+	if (strcmp(sv.name, "t486next") || (Com_ServerState() != ss_game) ||
+		(t486_games != 1) || (t486_progress != 7) ||
+		(svs.clients[0].state != cs_spawned) || (cl.servercount != svs.spawncount))
+	{
+		t_fail(__FILE__, __LINE__, "%s, asked by \"%s\", frame %d: level \"%s\", state %d, game %d, progress %d",
+			next, asks, at, sv.name, Com_ServerState(), t486_games, t486_progress);
+	}
+
+	t486_saved(__LINE__, "save/current/game.ssv");
+	t486_saved(__LINE__, "save/save0/game.ssv");
+}
+
 static void
 t486_once_child(void *arg)
 {
@@ -3070,9 +3153,9 @@ t486_once_child(void *arg)
 		"gamemap *t455c.pcx+t486next",
 		"gamemap *t455a.cin+*t455a.cin+t486next", /* two ends */
 	};
-	/* who asks at each of them, one behind the other, before the buffer runs */
+	/* who asks at each of them, one behind the other */
 	static const char *const asks[] = { "0", "1", "11", "111", "01", "10" };
-	int n, a, i, count;
+	int n, a, at;
 
 	/* the sockets of a game for several players: here only, any port */
 	Cvar_FullSet("ip", "127.0.0.1", CVAR_NOSET);
@@ -3084,51 +3167,17 @@ t486_once_child(void *arg)
 	t455_set_mode("coop");
 	Cvar_ForceSet("maxclients", "2");
 
-	for (n = 0; n < (int)(sizeof(next) / sizeof(next[0])); n++)
+	for (a = 0; a < (int)(sizeof(asks) / sizeof(asks[0])); a++)
 	{
-		for (a = 0; a < (int)(sizeof(asks) / sizeof(asks[0])); a++)
+		for (n = 0; n < (int)(sizeof(next) / sizeof(next[0])); n++)
 		{
-			t486_games = 0;
-			t486_start("map t272ok");
+			t486_stage(next[n], asks[a], 0);
+		}
 
-			for (i = 0; i < T486_FRAMES; i++)
-			{
-				t486_frame(T486_FIRST);
-			}
-
-			T_EQ_INT(svs.gamemode, GAMEMODE_COOP);
-			T_EQ_INT(svs.clients[0].state, cs_spawned);
-			T_EQ_INT(t486_games, 1);
-			t486_progress = 7;
-			Cbuf_AddText(va("%s\n", next[n]));
-
-			for (i = 0; i < T486_FRAMES; i++)
-			{
-				const char *who;
-
-				t486_frame(T486_FIRST);
-
-				if ((Com_ServerState() != ss_cinematic) && (Com_ServerState() != ss_pic))
-				{
-					continue;
-				}
-
-				for (who = asks[a], count = svs.spawncount; *who; who++, count++)
-				{
-					t486_ask(*who - '0', count);
-				}
-			}
-
-			if (strcmp(sv.name, "t486next") || (Com_ServerState() != ss_game) ||
-				(t486_games != 1) || (t486_progress != 7) ||
-				(svs.clients[0].state != cs_spawned) || (cl.servercount != svs.spawncount))
-			{
-				t_fail(__FILE__, __LINE__, "%s, asked by \"%s\": level \"%s\", state %d, game %d, progress %d",
-					next[n], asks[a], sv.name, Com_ServerState(), t486_games, t486_progress);
-			}
-
-			t486_saved(__LINE__, "save/current/game.ssv");
-			t486_saved(__LINE__, "save/save0/game.ssv");
+		/* a request in each frame of a demo, also in the one in which it ends */
+		for (at = 0; at < T486_DEMOFRAMES; at++)
+		{
+			t486_stage("gamemap t486a.dm2+t486next", asks[a], at);
 		}
 	}
 
