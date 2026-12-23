@@ -1358,6 +1358,24 @@ TEST(optimize_keep_and_save_over_a_servers_values)
 	Restore();
 }
 
+/* "keep" where a server has written the very number of the result already: the player chose it too (FIX443) */
+TEST(optimize_keep_of_a_servers_own_number)
+{
+	Fresh();
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	Cmd_ExecuteServerString("set r_rt_ao 0");
+	T_CHECK(!Saved("r_rt_ao"));
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+	T_CHECK(Saved("r_rt_ao"));
+
+	Cvar_Set("r_rt_ao", "1");
+	Restore();
+}
+
 /* TASK332 review: a value a preset may not hold is no change: before is the default there, as on B */
 TEST(optimize_rows_before_read_as_b_reads_them)
 {
