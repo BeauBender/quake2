@@ -28,6 +28,7 @@ viddef_t viddef;
 client_static_t cls;
 client_state_t cl;
 qboolean keydown[K_LAST];
+int key_repeats[K_LAST], anykeydown, abort_cinematic;
 int num_cl_weaponmodels;
 char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 qboolean japanese_confirm;
@@ -2446,7 +2447,7 @@ enum { SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN, SDL_GAMEPAD_BUTTON_LABEL_A, SDL_GAMEPAD
 	SDL_GAMEPAD_BUTTON_LABEL_Y, SDL_GAMEPAD_BUTTON_LABEL_CROSS, SDL_GAMEPAD_BUTTON_LABEL_CIRCLE,
 	SDL_GAMEPAD_BUTTON_LABEL_SQUARE, SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE, NLABELS };
 static int controller_label, *controller = &controller_label;
-static qboolean touch_in_use;
+qboolean touch_in_use;
 static cvar_t confirm = { .name = "joy_confirm", .string = "" }, *joy_confirm = &confirm;
 
 static int
@@ -3833,6 +3834,38 @@ SCR_UpdateScreen(void)
 	TouchSync();
 }
 
+/* cl_keyboard.c's Key_Event and Key_MarkAllUp (FIX513, check-video-menu.sh cuts them out), with what they ask of the
+   rest of that file: no button of a controller is in the two tables */
+qboolean joy_altselector_pressed;
+static qboolean consolekeys[K_LAST], menubound[K_LAST];
+static qboolean IsInConsole(void) { return cls.key_dest == key_console; }
+static void Key_Message(int key) { (void)key; effects++; }
+static void Key_Console(int key) { (void)key; effects++; }
+void Con_ToggleConsole_f(void) { effects++; }
+/* what a button's bindings ran, with the key that each names and not the time behind it */
+static char bound[256];
+
+void
+Cbuf_AddBindingLine(const char *text, int whose, const char *key)
+{
+	const size_t len = strlen(bound);
+
+	(void)whose;
+	(void)key;
+	snprintf(bound + len, sizeof(bound) - len, "%.*s;", (int)(strrchr(text, ' ') - text), text);
+}
+#include "menukey_event.inc"
+
+/* a press or a release of a button of the controller in use, which the touch pad may be, as IN_KeyEvent hands it on */
+static void
+ButtonEvent(int key, qboolean down)
+{
+	const cbufline_t line = Cbuf_BeginKey();
+
+	Key_Event(key, down, true);
+	Cbuf_EndKey(line);
+}
+
 /* a press of a button of the touch pad, as IN_Update has it */
 static void
 PadButton(int button)
@@ -3841,9 +3874,9 @@ PadButton(int button)
 	{
 		M_UnseenPress(K_JOY_FIRST_BTN + button);
 	}
-	else if (cls.key_dest == key_menu)
+	else
 	{
-		M_Keydown(K_JOY_FIRST_BTN + button);
+		ButtonEvent(K_JOY_FIRST_BTN + button, true);
 	}
 }
 
@@ -3873,6 +3906,10 @@ PadEvents(void)
 		if (pad_set.buttons & ~pad_told.buttons & (1u << b))
 		{
 			PadButton(b);
+		}
+		else if (pad_told.buttons & ~pad_set.buttons & (1u << b))
+		{
+			ButtonEvent(K_JOY_FIRST_BTN + b, false);
 		}
 	}
 
@@ -4920,6 +4957,181 @@ test_pad_does_what_it_is_named(void)
 	fake_named = false;
 }
 
+/*
+ * The same while the alternate set of a controller's buttons is selected
+ * (+joyaltselector), whatever is bound to a button there: in each menu that a
+ * command opens OK, Back and the d-pad do what Enter, Esc and the arrow keys
+ * do, and the d-pad a second time. A controller's button is that of the set.
+ */
+static void
+test_pad_and_the_alternate_set(void)
+{
+	static const struct { const char *name; int zone, button, key; } pad[] = {
+		{ "OK", TZM_OK, K_BTN_SOUTH, K_ENTER }, { "Back", TZM_BACK, K_BTN_EAST, K_ESCAPE },
+		{ "Up", TZM_UP, K_DPAD_UP, K_UPARROW }, { "Down", TZM_DOWN, K_DPAD_DOWN, K_DOWNARROW },
+		{ "Left", TZM_LEFT, K_DPAD_LEFT, K_LEFTARROW }, { "Right", TZM_RIGHT, K_DPAD_RIGHT, K_RIGHTARROW },
+	};
+	/* the button and its alternate; with the first bound alone the selector leaves it as it is */
+	static const char *const binds[][2] = { { NULL, "+attack" }, { "+moveup", "+attack" }, { NULL, NULL }, { "+moveup", NULL } };
+	const int alternate = K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN;
+	int menus = 0, presses = 0, acts = 0;
+
+	OnGlass(&glasses[0]);
+	fake_state = SAVE_GOOD;
+	fake_named = true;
+
+	for (int i = 0; i < ncommands; i++)
+	{
+		void (*const open)(void) = strcmp(commands[i].name, "menu_video") ? commands[i].open : OpenVideo;
+		menuframework_s *const m = OpenFor(open, -1);
+		const int cursor = !m ? -1 : (m == &s_keypreset_confirm_menu) ? 1 : m->cursor;
+
+		if (!m || menukeyitem_bind)
+		{
+			continue;
+		}
+
+		menus++;
+
+		for (int n = 0; n < (int)ARRLEN(pad) * (int)ARRLEN(binds) * 2; n++)
+		{
+			const int b = n % ARRLEN(pad), button = pad[b].button, before = failed;
+			const char *const *const bind = binds[n / ARRLEN(pad) % ARRLEN(binds)];
+			const qboolean controller_used = n >= (int)(ARRLEN(pad) * ARRLEN(binds));
+			const int key = !controller_used ? pad[b].key : (bind[1] || !bind[0]) ? button + alternate : button;
+			led_t as_opened, want, led;
+
+			Key_FreeBindings();
+			Confirm(0, !controller_used, 0);
+
+			for (int set = 0; set < 2; set++)
+			{
+				if (bind[set])
+				{
+					Key_SetBinding(button + set * alternate, bind[set]);
+				}
+			}
+
+			OpenFor(open, cursor);
+			as_opened = Led();
+
+			for (int press = 0; press < 1 + (b > 1); press++)
+			{
+				M_Keydown(key);
+				want = Led();
+				PadRests();
+			}
+
+			OpenFor(open, cursor);
+			joy_altselector_pressed = true;
+
+			for (int press = 0; press < 1 + (b > 1); press++)
+			{
+				if (controller_used)
+				{
+					ButtonEvent(button, true);
+					led = Led();
+					ButtonEvent(button, false);
+				}
+				else
+				{
+					FingerDownOnNow(2, pad[b].zone);
+					FrameAfter(0);
+					PadEvents();
+					led = Led();
+				}
+
+				PadRests();
+			}
+
+			CHECK(!memcmp(&led, &want, sizeof(led)));
+			CHECK(joy_altselector_pressed && !keydown[button] && !keydown[button + alternate]);
+			joy_altselector_pressed = false;
+			presses++;
+			acts += !controller_used && memcmp(&want, &as_opened, sizeof(want));
+
+			if (failed != before)
+			{
+				printf("  %s, %s%s, bound to \"%s\" and \"%s\"\n", commands[i].name, pad[b].name,
+					controller_used ? " of a controller" : "", bind[0] ? bind[0] : "", bind[1] ? bind[1] : "");
+			}
+		}
+	}
+
+	CHECK(menus == ncommands - 1);
+	printf("menukey_test: the alternate set selected, %d menus, %d presses, %d of the touch pad's do something\n", menus,
+		presses, acts);
+
+	/* in the game the set counts, and each press has its release, also with a menu in between: for "Duck", which is Back,
+	   and "Fire" */
+	for (int n = 0; n < 2 * 2 * 2; n++)
+	{
+		const int button = (n & 1) ? K_TRIG_RIGHT : K_BTN_EAST, second = button + alternate, before = failed;
+		const qboolean by_menu = (n & 2) != 0, late = n / 4;
+		const int key = late ? button : second;
+
+		M_ForceMenuOff();
+		Confirm(0, true, 0);
+		Key_FreeBindings();
+		Key_SetBinding(button, "+movedown");
+		Key_SetBinding(second, "+attack");
+		bound[0] = '\0';
+
+		/* pressed with the set selected, or before it is */
+		joy_altselector_pressed = !late;
+		ButtonEvent(button, true);
+		joy_altselector_pressed = true;
+
+		if (by_menu)
+		{
+			M_Menu_Main_f();
+		}
+
+		ButtonEvent(button, false);
+		CHECK(!strcmp(bound, va(late ? "+movedown %d;-movedown %d;" : "+attack %d;-attack %d;", key, key)));
+		CHECK(!keydown[button] && !keydown[second]);
+
+		/* the next press in a menu counts at once, and the one after it in the game */
+		if (!by_menu)
+		{
+			M_Menu_Main_f();
+		}
+
+		ButtonEvent(K_BTN_EAST, true);
+		CHECK(!M_GetActiveMenu() && cls.key_dest == key_game);
+		ButtonEvent(K_BTN_EAST, false);
+		bound[0] = '\0';
+		ButtonEvent(button, true);
+		ButtonEvent(button, false);
+		CHECK(!strcmp(bound, va("+attack %d;-attack %d;", second, second)) && joy_altselector_pressed);
+
+		if (failed != before)
+		{
+			printf("  \"%s\", %s the set, lifted in %s\n", (n & 1) ? "Fire" : "Duck", late ? "pressed before" : "pressed in",
+				by_menu ? "a menu" : "the game");
+		}
+	}
+
+	/* a controller's release goes by the selector alone, as before */
+	Confirm(0, false, 0);
+	joy_altselector_pressed = false;
+	bound[0] = '\0';
+	ButtonEvent(K_TRIG_RIGHT, true);
+	joy_altselector_pressed = true;
+	ButtonEvent(K_TRIG_RIGHT, false);
+	CHECK(!strcmp(bound, va("+movedown %d;-attack %d;", K_TRIG_RIGHT, K_TRIG_RIGHT_ALT)));
+
+	joy_altselector_pressed = false;
+	Key_MarkAllUp();
+	Key_FreeBindings();
+	M_ForceMenuOff();
+	Confirm(0, true, 0);
+	video_real = false;
+	num_video_set = 0;
+	fake_state = SAVE_EMPTY;
+	fake_named = false;
+}
+
 /* under the loading picture, or where each frame shows another look: the pad but for Back, and a tap on the current
    item, leave everything as it is */
 static void
@@ -5458,6 +5670,7 @@ test_taps(void)
 	test_pad_not_as_drawn();
 	test_tap_between_the_keys();
 	test_pad_does_what_it_is_named();
+	test_pad_and_the_alternate_set();
 	test_box_went_by_itself();
 	test_back_on_an_unshown_look();
 	test_loading_picture(0);

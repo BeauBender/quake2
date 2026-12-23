@@ -319,7 +319,7 @@ static cvar_t *in_touch_swap;
 static touch_t touch;
 static SDL_JoystickID touch_joy_id;	// the virtual joystick, 0 when not attached
 static SDL_Joystick *touch_joy;		// our handle on it, to set its axes and buttons
-static qboolean touch_in_use;		// it is the controller in use
+qboolean touch_in_use;			// it is the controller in use
 
 // What was last handed to the virtual joystick
 static int touch_sent_axes[TOUCH_NUM_AXES];

@@ -1275,7 +1275,10 @@ Key_Event(int key, qboolean down, qboolean special)
 	}
 
 	// evil hack for the joystick key altselector, which turns K_BTN_x into K_BTN_x_ALT
-	if(joy_altselector_pressed && key >= K_JOY_FIRST_BTN && key < K_JOY_FIRST_BTN_ALT)
+	// but not in a menu for the touch pad, whose buttons are drawn as what they do there, nor
+	// for the release of one of its that is down as K_BTN_x (FIX513)
+	if(joy_altselector_pressed && key >= K_JOY_FIRST_BTN && key < K_JOY_FIRST_BTN_ALT &&
+		!(touch_in_use && (down ? cls.key_dest == key_menu : keydown[key])))
 	{
 		// make sure key is not the altselector itself (which we won't turn into *_ALT)
 		if(keybindings[key] == NULL || strcmp(keybindings[key], "+joyaltselector") != 0)

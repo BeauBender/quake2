@@ -161,6 +161,11 @@ awk '/^IN_(MenuPointer|GamepadConfirm_Changed)\(/ { print type; on = 1 }
 awk '/^\t\t\tcase SDL_EVENT_QUIT :/ { on = 1; next }
 	on && /^\t\t}/ { exit }
 	on { print }' src/client/input/sdl3.c > "${tmp:?}/menukey_quit.inc"
+# FIX513: and what becomes of a button before a menu gets it, where the alternate set of a controller's buttons is selected
+awk '/^Key_(Event|MarkAllUp)\(/ { print type; on = 1 }
+	on { print }
+	/^}/ { on = 0 }
+	{ type = $0 }' src/client/cl_keyboard.c > "${tmp:?}/menukey_event.inc"
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
 	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&

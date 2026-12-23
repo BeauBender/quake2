@@ -262,6 +262,7 @@ gs_show(const char *text)
 menuframework_s *gs_active(void) { return stub_real_menus ? M_GetActiveMenu() : gs_menu; }
 void M_Keydown(int key) { }   /* cl_keyboard.c's above */
 qboolean joy_altselector_pressed;
+qboolean touch_in_use;
 gamepad_labels_t joy_current_lbls;
 void IN_GetClipboardText(char *out, size_t n) { out[0] = '\0'; }
 int IN_SetClipboardText(const char *s) { return 0; }
