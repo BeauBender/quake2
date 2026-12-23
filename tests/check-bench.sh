@@ -535,16 +535,21 @@ case_end() {
 	exit "$_ce"
 }
 
-# worker_shells, worker_listed: the pids of what the workers left: their own
-# shells and those of their cases (left_over finds them by the directory in
-# their arguments), and what is on their cleanup lists (WORKER_LISTS)
+# worker_lists: the cleanup lists of the workers that did not clean up.
+# worker_shells, worker_listed: the pids of what those left: their own shells
+# and those of their cases (left_over finds them by the directory in their
+# arguments), and what is on the lists
+worker_lists() {
+	for _wq in cases mutants probe; do
+		for _wp in "${tmp:?}/$_wq"/checkbench.*/pids; do [ ! -f "$_wp" ] || printf '%s\n' "$_wp"; done
+	done
+}
 worker_shells() {
 	left_over 0 || :
 	printf '%s\n' "$LEFT" | sed -n 's/^pid \([0-9]*\): .* --worker .*/\1/p'
 }
 worker_listed() {
-	for _wp in $WORKER_LISTS; do
-		[ -f "$_wp" ] || continue
+	worker_lists | while IFS= read -r _wp; do
 		sed 's/ .*//' "$_wp" | sort -u | while read -r _p; do
 			if listed_same "$_p" "$_wp"; then echo "$_p"; fi
 		done
@@ -555,8 +560,7 @@ worker_listed() {
 # ended here, then what the worker had listed: TERM, and KILL CASE_WAIT
 # seconds later, each named, and the check fails.
 workers_left() {
-	WORKER_LISTS=$(ls "${tmp:?}"/cases/checkbench.*/pids "${tmp:?}"/mutants/checkbench.*/pids "${tmp:?}"/probe/checkbench.*/pids 2> /dev/null) || :
-	[ -n "$WORKER_LISTS" ] || return 0
+	[ -n "$(worker_lists)" ] || return 0
 	_ok=
 	for _wk in worker_shells worker_listed; do
 		for _sg in TERM KILL; do
@@ -4986,7 +4990,7 @@ t_workers_left() {
 	[ ! -e "$W/probe/left-ended" ] || _wx=1
 	_p=$(cat "$W/probe/left")
 	record "$_p"
-	reap "$_p" 5 || :
+	ended 0 "$_p" || :
 	[ -z "$_wx" ] || bad "workers: a process that was left held up the check until its own end, by make's pipe of job slots"
 	[ ! -e "$W/probe/slots" ] || bad "workers: make has a pipe of job slots, which a process that is left can hold"
 	[ ! -e "$W/probe/fd4" ] || bad "workers: a worker got a descriptor from outside"
@@ -5008,7 +5012,7 @@ t_workers_killed() {
 	_wx=
 	for _pp in "$_p" "$_q"; do
 		if pid_running "$_pp"; then _wx="$_wx pid $_pp still ran;"; fi
-		reap "$_pp" 5 || :
+		ended 0 "$_pp" || :
 		grep -q "at its end: a worker did not clean up; TERM to what it left: pid .*$_pp " "${E:?}/end" || _wx="$_wx pid $_pp was not named;"
 	done
 	[ -z "$_wx" ] && [ "$_st" -eq 1 ] || bad "workers: what a killed worker left was not ended, named and a failure (status $_st):$_wx $(cat "${E:?}/end" 2> /dev/null)"
