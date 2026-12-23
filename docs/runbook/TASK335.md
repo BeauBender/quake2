@@ -485,6 +485,11 @@ take the picture away (slice E, "Found first").
   `Cvar_PutBack`), but not one that the player's line set since; `vid_preset_saved` is emptied again if this preset had
   filled it; the box names "graphics preset". With "apply" to another renderer Metal has not started with the preset yet,
   so it can still go back after a "no".
+- The window's close button and Cmd+Q reach the engine as `SDL_EVENT_QUIT` (`SDL_SendQuit`, called in
+  `third_party/SDL3/src/events/SDL_windowevents.c`:317 and `third_party/SDL3/src/video/cocoa/SDL_cocoaevents.m`:59),
+  which ended the game with the page still open and so lost a preset not written yet. `sdl3.c` now closes the menu
+  first, as `quit` does in a game (`CL_Disconnect`). Still lost, read and not run: a pick on the page when a key bound to `quit`
+  is pressed while no game runs (`CL_Disconnect` then returns at once), and when a signal ends the engine.
 - The choice waits over a restart that something else asked for, a server's `vid_restart` or Alt+Return, and so do the
   lists that wait for "apply": `VID_MenuTick` notes them in each frame, before `VID_CheckChanges`. `menu_video` while the
   page is open, on top or under another, builds it again with them.
@@ -497,7 +502,7 @@ take the picture away (slice E, "Found first").
 
 ### Tests
 
-`make test TEST_ARGS=gfxleave` (8 tests, `tests/unit/test_gfx_saved.c`), and the real pages in `test_video_left`,
+`make test TEST_ARGS=gfxleave` (10 tests, `tests/unit/test_gfx_saved.c`), and the real pages in `test_video_left`,
 `test_video_question` and `test_video_question_no_room` (`tests/menu/menukey_test.c`). Run one by one on slice E's code,
 five are red. `back_is_no_change`, `a_servers_line_applies_nothing` and `apply_asks_about_the_three_alone` pass there,
 since a preset left alone wrote nothing and "apply" already took it: they hold what must stay. Each fault was put in and
@@ -512,6 +517,7 @@ is caught:
 | `gfxleave_a_servers_line_applies_nothing` | written in a server's line, or later |
 | `gfxleave_a_choice_outlives_a_restart` | lost in a restart, or by `menu_video` from under a page |
 | `gfxleave_a_preset_that_fails_is_put_back_and_said` | nothing back; the server's value back as the player's; the player's own line undone; the server's line kept; the save left full, or emptied though an earlier preset had filled it; not after a "no"; still after a "yes"; the preset's page offers what is gone |
+| `gfxleave_the_window_closed_keeps_it` | the window's close button ends the game with the menu open (`sdl3.c`, read as text); nothing is saved without a frame after it |
 | `gfxleave_two_before_the_restart` | the first preset comes back, not what ran |
 | `gfxleave_apply_asks_about_the_three_alone` | "apply" forgets it; a "no", or a mode that fails, takes it along, also the old mode after a "no" (the Metal condition in `GfxRefused`) |
 | `vidapply_restart_keeps_the_choices_for_apply` | a renderer chosen and not applied is lost when the old one needs a second restart |

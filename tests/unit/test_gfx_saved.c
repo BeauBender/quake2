@@ -2795,6 +2795,28 @@ TEST(gfxleave_apply_asks_about_the_three_alone)
 	gs_custom_end();
 }
 
+/* The window's close button, as "quit" does, closes the menu before the engine ends and writes the configuration, with
+   no frame between: the preset is saved. sdl3.c is not linked here, so its order is read as text. */
+TEST(gfxleave_the_window_closed_keeps_it)
+{
+	const char *text = gs_file("src/client/input/sdl3.c"), *at, *off, *quit;
+
+	T_REQUIRE(text != NULL);
+	at = strstr(text, "case SDL_EVENT_QUIT :");
+	T_REQUIRE(at != NULL);
+	off = strstr(at, "\t\t\t\tM_ForceMenuOff();\n");
+	quit = strstr(at, "\t\t\t\tCom_Quit();\n");
+	T_CHECK(off && quit && off < quit && quit < strstr(at, "break;"));
+
+	gs_custom(2);
+	gs_choose(VIDGFX_QUALITY);
+	gs_force_off();
+	gs_in_force(VIDGFX_QUALITY);
+	T_EQ_STR(gs_screen(true), GS_OLD);
+	T_EQ_INT(gs_restarts, 0);
+	gs_custom_end();
+}
+
 /* cl_main.c is not linked here: each frame gives the question its time, and the configuration is written around it */
 TEST(try_the_client_runs_it)
 {
