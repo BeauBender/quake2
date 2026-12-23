@@ -613,6 +613,7 @@ end
 macs = jobs.select { |_, j| !map(j)["runs-on"].to_s.start_with?("ubuntu-") }.keys
 err(mac + ": a job runs on macOS with no if: held here: " + macs.join(", ")) unless macs.sort == %w[build_macos_aarch64 codeql invariants_macos invariants_macos_harness]
 err(mac + ": codeql: it runs on something else than the schedule") unless map(jobs["codeql"])["if"] == "github.event_name == \x27schedule\x27"
+err(mac + ": codeql: its runs-on: is not the runner of its matrix") unless map(jobs["codeql"])["runs-on"] == "${{ matrix.runner }}"
 err(mac + ": codeql: its runners are not ubuntu-latest and macos-latest") unless map(map(map(jobs["codeql"])["strategy"])["matrix"])["include"].to_a.map { |x| map(x)["runner"] } == %w[ubuntu-latest macos-latest]
 # the image of a macOS job of the suite, by the event (TASK356) and the
 # attempt, and its Xcode (PERF15)
@@ -2095,6 +2096,8 @@ jobmut build_macos_aarch64 "s/'macos-latest'/'macos-latest-xlarge'/"
 refused image-larger static "build_macos_aarch64: its runs-on: is not"
 jobmut codeql 's/runner: macos-latest/runner: macos-latest-xlarge/'
 refused image-codeql static "codeql: its runners are not"
+jobmut codeql 's/^    runs-on: .*/    runs-on: macos-latest-xlarge/'
+refused image-codeql-runs-on static "codeql: its runs-on: is not"
 jobmut invariants_macos "s/github.event_name != 'schedule' && //"
 refused image-nightly static "invariants_macos: its runs-on: is not"
 jobmut build_macos_aarch64 's/^    - name: Xcode$/    - run: make -j3\
