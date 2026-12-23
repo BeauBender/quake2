@@ -474,6 +474,11 @@ full_buffer_child(void *arg)
 	Cbuf_InsertText(text);
 	T_EQ_INT(cmd_text.cursize, cmd_text.maxsize);
 
+	/* one byte more is refused, and the buffer stays as it is (FIX486) */
+	Cbuf_InsertText("b");
+	T_EQ_INT(cmd_text.cursize, cmd_text.maxsize);
+	T_EQ_INT(cmd_text.data[0], 'a');
+
 	Cbuf_CopyToDefer();
 	T_EQ_INT(cmd_text.cursize, 0);
 	T_EQ_INT(defer_text_buf[cmd_text.maxsize - 1], 'a');

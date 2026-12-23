@@ -100,10 +100,12 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the `1`.
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
-  A name, skin, address or host name that a server wrote is not saved when
-  you edit it in its menu, until you set another value at the console. Nor is
-  a skin of a model whose directory name holds a space: it is used, but not
-  saved.
+  A name, address or host name that a server wrote is saved once you edit it
+  in its menu, unless the text would still do something in a line of commands:
+  a `$` or a `;` in it, or a command, an alias or a cvar as its first word.
+  Empty the field and type another text to keep such a one; the server's own
+  text typed again is not saved.
+  A skin of a model whose directory name holds a space is used, but not saved.
 
 * **paused**: Set to `1` to pause the game in a single-player game,
   `0` to resume.
@@ -733,7 +735,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   others in the next frames. "Not set": Performance leaves the denoiser
   as it is. Without ray tracing Balanced and Quality write
   `r_presentation 0`. The two values marked "until timed" are
-  placeholders until the presets are timed.
+  placeholders until the presets are timed. In the video menu a preset is
+  written as the page is left, or as a page is opened from it.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the

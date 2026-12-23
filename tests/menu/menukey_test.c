@@ -71,12 +71,12 @@ static qboolean cvar_server;
 static char written[1024];
 qboolean Cvar_ServerWrote(const char *n) { (void)n; return cvar_server; }
 void
-Cvar_SetBack(const char *n, const char *v, qboolean by_server)
+Cvar_SetBack(const char *n, const char *v, int whose)
 {
 	size_t len = strlen(written);
 
 	effects++;
-	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, by_server ? "server" : "player");
+	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, whose ? "server" : "player");
 }
 
 const char *
@@ -155,8 +155,9 @@ VideoSet(const char *n, const char *v)
 		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%s", v);
 	}
 }
+void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
-void Cvar_PutBack(const char *n, const char *v, qboolean servers) { (void)servers; VideoSet(n, v); }
+void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; VideoSet(n, v); }
 static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
@@ -3518,11 +3519,15 @@ test_text_written_back(void)
 		{ "a\xc3\xa9t", "grunt", "server" },
 	};
 
-	for (size_t i = 0; i < sizeof(skins) / sizeof(skins[0]); i++)
+	/* twice: over a skin of the player's, and one picked over a server's, which is the player's too (FIX443) */
+	for (size_t n = 0; n < 2 * sizeof(skins) / sizeof(skins[0]); n++)
 	{
-		cvar_server = false;
+		const size_t i = n / 2;
+
+		cvar_server = n % 2;
 		written[0] = '\0';
 		M_Menu_PlayerConfig_f();
+		s_player_skin_box.generic.touched = n % 2;
 		models[0] = (char *)skins[i].mdl;
 		imgs[0] = (char *)skins[i].img;
 		s_modelname.data = models;
@@ -3530,7 +3535,8 @@ test_text_written_back(void)
 		s_modelname.num = s_skinnames[0].num = 1;
 		M_ForceMenuOff();
 		s_modelname.num = s_skinnames[0].num = 0;
-		snprintf(want, sizeof(want), "name=text player\nskin=%s/%s %s\n", skins[i].mdl, skins[i].img, skins[i].who);
+		snprintf(want, sizeof(want), "name=text %s\nskin=%s/%s %s\n", (n % 2) ? "server" : "player", skins[i].mdl,
+			skins[i].img, skins[i].who);
 		CHECK(!strcmp(written, want));
 	}
 

@@ -1830,6 +1830,14 @@ FS_Dir_f(void)
 
 	wildcard = (Cmd_Argc() > 1) ? Cmd_Argv(1) : "*.*";
 
+	/* a server's line may give dir: like FS_FOpenFile it stays below
+	   the search paths, whoever asks (FIX456) */
+	if (FS_NameEscapes(wildcard))
+	{
+		Com_Printf("dir: refusing a name with a '..' component.\n");
+		return;
+	}
+
 	for (path = FS_NextPath(NULL); path; path = FS_NextPath(path))
 	{
 		strlist_t dirs;
