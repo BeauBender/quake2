@@ -9,15 +9,20 @@
 #     and untracked are a text-only change; everything else is none, for the
 #     reason it prints: a path of another kind (committed, not committed or
 #     untracked), a deletion, a rename, a link or an executable on any side, a
-#     conflict, an odd name, a "zzq", no path, a list with no NUL at its end, a
-#     base, a list or a git that fails.
+#     conflict, an odd name, a CLAUDE.md, AGENTS.md or dot-file at any depth, no
+#     path, a list with no NUL at its end, a base, a list or a git that fails.
 # (c) scripts/test.sh, with a stub scheduler and a stub make: a text-only
 #     change gives the scheduler exactly those checks and builds nothing; every
 #     check and both makes run with GATE_ALL=1, on a path of another kind, on
 #     no change, with a selector at the merge base that is missing, prints
 #     nothing or prints a stranger, and when the change edits the selector so
 #     that it says yes: the copy of the merge base decides. A red check is red.
-# (d) Mutants: each rule taken out is refused by the case named with it.
+#     A shell that ignores GLOBIGNORE (dash) runs them all. The record says
+#     "short", and check-identity-env.sh is told to leave out its run of
+#     check-pre-push-hook.sh by the short check alone, whatever the caller has.
+# (d) tests/check-identity-env.sh, with stubs of the checks it runs, leaves that
+#     run out only when told, and never when its cases were left to it.
+# (e) Mutants: each rule taken out is refused by the case named with it.
 #
 # Usage: tests/check-text-only.sh (from any directory; seconds)
 set -u
@@ -28,6 +33,7 @@ export LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 me=check-text-only
 S=$PWD/scripts/text-select.sh
 G=$PWD/scripts/test.sh
+I=$PWD/tests/check-identity-env.sh
 T=$(mktemp -d "${TMPDIR:-/tmp}/text-only.XXXXXX") || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 fails=0
@@ -79,9 +85,6 @@ change() {
 	exec-tree) chmod +x docs/runbook/A.md ;;
 	conflict) g checkout -q -b o; echo o > README.md; g commit -qam o; g checkout -q -; echo x > README.md; g commit -qam c; ! g merge -q o > /dev/null 2>&1 ;;
 	odd-name) echo x > 'docs/runbook/a b.md' ;;
-	zzq) echo "a ZzQname" >> README.md; g commit -qam c ;;
-	zzq-index) echo zzq > README.md; g add .; echo x > README.md ;;
-	zzq-tree) echo zzq > docs/runbook/C.md ;;
 	none | never | no-*) ;;
 	esac
 }
@@ -147,6 +150,12 @@ docs/runbook/a.MD
 Docs/runbook/a.md
 docs/a.md
 CLAUDE.md
+docs/runbook/CLAUDE.md
+docs/runbook/Claude.local.md
+docs/reviews/x/AGENTS.md
+docs/runbook/.claude/rules/r.md
+docs/runbook/.github/x.md
+docs/runbook/.x.md
 END
 n=0
 while IFS='|' read -r c why; do
@@ -175,9 +184,6 @@ link-tree|no plain file in the work tree
 exec-tree|no plain file in the work tree
 conflict|is unmerged
 odd-name|a character that no text's name has
-zzq|holds "zzq"
-zzq-index|holds "zzq"
-zzq-tree|holds "zzq"
 none|the change holds no path
 no-nul|not ended by a NUL
 no-base|the base cannot be read
@@ -192,12 +198,20 @@ END
 # check; whether the full gate leaves it out is for tests/check-ci-map.sh
 mkdir -p "${T:?}/make"
 printf '#!/bin/sh\necho make >> "$REC"\n' > "${T:?}/make/make"
-printf '#!/bin/sh\nshift 2\nfor t; do echo "${t#tests/}"; done >> "$REC"\nexit "${SCHED:-0}"\n' > "${T:?}/sched"
+cat > "${T:?}/sched" << 'END'
+#!/bin/sh
+shift 2
+for t; do echo "${t#tests/}"; done >> "$REC"
+echo "handed ${GATE_PRE_PUSH_IN_IDENTITY_ENV:--} pre-push ${CHECK_IDENTITY_ENV_PRE_PUSH:--} ${GATE_QUICK:+quick}" > "$REC.env"
+exit "${SCHED:-0}"
+END
+DASH=$(command -v dash)
 chmod +x "${T:?}/make/make" "${T:?}/sched"
 ALL="$(printf '%s\n' "$CHECKS" check-zz.sh | sort)"
 # gate_case <case> <short|full|red> [<test.sh>]
 gate_case() {
-	local d=$T/r st=0 got want text=$S
+	local d=$T/r st=0 got want text=$S sh=sh env='handed - pre-push 0 ' end=short
+	[ "$1" != dash ] || sh=$DASH
 	rm -rf "${d:?}" && cp -R "$B" "$d" && cd "$d" && mkdir scripts tests || { echo "$1: no repository"; return; }
 	case $1 in
 	stranger) printf 'echo check-none.sh\n' > "${T:?}/other"; text=$T/other ;;
@@ -207,6 +221,7 @@ gate_case() {
 		cp "${S%/*}/../tests/ci-map.txt" tests/ && cp "$text" scripts/text-select.sh || { echo "$1: no tree"; return; }
 	[ "$1" != missing ] || rm scripts/text-select.sh
 	for c in $ALL check-bench.sh; do : > "tests/$c"; done
+	chmod +x tests/check-identity-env.sh
 	echo 'echo "$2" > "$REC.outcome"' > scripts/gate-times.sh
 	g add . && g commit -q -m tree && g update-ref refs/remotes/origin/main HEAD && g checkout -q -b lane || { echo "$1: no lane"; return; }
 	case $1 in
@@ -217,16 +232,19 @@ gate_case() {
 	*) change text ;;
 	esac
 	rm -f "${T:?}/rec" "${T:?}/rec.outcome"
-	got=$(REC=$T/rec SCHED=$([ "$1" = red ] && echo 1) GATE_ALL=$([ "$1" = gate-all ] && echo 1) BENCH_LOCK=0 PATH="$T/make:$PATH" sh scripts/test.sh 2>&1) || st=$?
+	got=$(REC=$T/rec SCHED=$([ "$1" = red ] && echo 1) GATE_ALL=$([ "$1" = gate-all ] && echo 1) CHECK_IDENTITY_ENV_PRE_PUSH=0 \
+		BENCH_LOCK=0 PATH="$T/make:$PATH" "$sh" scripts/test.sh 2>&1) || st=$?
 	case $2 in
-	full) want="$ALL"$'\n'make$'\n'make ;;
+	full) want="$ALL"$'\n'make$'\n'make env='handed 1 pre-push - quick' end=pass ;;
+	red) want=$CHECKS end=fail ;;
 	*) want=$CHECKS ;;
 	esac
+	[ "$(cat "${T:?}/rec.env")" = "$env" ] || echo "$1: the scheduler got '$(cat "${T:?}/rec.env")', not '$env'"
 	[ "$2" = full ] || ! grep -q bench "${T:?}/rec" || echo "$1: ran check-bench.sh"
 	[ "$(grep -v bench "${T:?}/rec")" = "$want" ] || echo "$1: ran $(tr '\n' ' ' < "${T:?}/rec")"
-	[ "$(cat "${T:?}/rec.outcome")" = "$([ "$2" = red ] && echo fail || echo pass)" ] || echo "$1: the gate's record says $(cat "${T:?}/rec.outcome")"
+	[ "$(cat "${T:?}/rec.outcome")" = "$end" ] || echo "$1: the gate's record says $(cat "${T:?}/rec.outcome")"
 	case $2:$st:$got in
-	short:0:*"test.sh: the short check: "*"test.sh: the gate passed in "*" s: the short check of a change of text only"*) ;;
+	short:0:*"test.sh: the short check: "*"test.sh: the gate passed in "*" s: the short check of a change of text only"*"HDR GPU probe: not part of the short check"*) ;;
 	full:0:*"the short check"*) echo "$1: a full gate says that it is short" ;;
 	full:0:*"test.sh: the gate passed in "*) ;;
 	red:[1-9]*:*"the gate passed"*) echo "$1: a red gate says that it passed" ;;
@@ -235,6 +253,7 @@ gate_case() {
 	esac
 }
 while read -r c want; do
+	[ "$c$DASH" != dash ] || { echo "  --   test.sh dash: not run, no dash here"; continue; }
 	o=$(gate_case "$c" "$want")
 	if [ -z "$o" ]; then echo "  ok   test.sh $c: $want"; else bad "test.sh $o"; fi
 	n=$((n + 1))
@@ -249,13 +268,35 @@ own full
 missing full
 silent full
 stranger full
+dash full
 END
 
 # ---- (d) -------------------------------------------------------------------
-# mutant <sel|gate> <case> <want> <sed expression>
+H=$T/hook
+mkdir -p "$H/tests" && cd "$H" && printf '#!/bin/sh\nexit 0\n' > tests/check-no-local-identity.sh &&
+	printf '#!/bin/sh\necho ran >> "$REC"\n' > tests/check-pre-push-hook.sh && chmod +x tests/check-*.sh &&
+	g init -q --template= . && g config maintenance.auto false && g add . || bad "the scratch repository of (d)"
+# hook_case <"handed", "told", "neither" or both> <times the hook's check runs> [<check-identity-env.sh>]
+# (its other cases fail on the stub, so its status says nothing here)
+hook_case() {
+	cd "$H" && cp "${3:-$I}" tests/check-identity-env.sh && : > "${T:?}/rec" || { echo "$1: no scratch"; return; }
+	REC=$T/rec GATE_PRE_PUSH_IN_IDENTITY_ENV=$([[ $1 = *handed* ]] && echo 1) CHECK_IDENTITY_ENV_PRE_PUSH=$([[ $1 = *told* ]] && echo 0) \
+		sh tests/check-identity-env.sh > /dev/null 2>&1
+	[ "$(grep -c ran "${T:?}/rec")" = "$2" ] || echo "$1: check-pre-push-hook.sh ran $(grep -c ran "${T:?}/rec") times, not $2"
+}
+for c in 'told 0' 'told-and-handed 1' 'neither 1'; do
+	# shellcheck disable=SC2086 # a case and its number
+	o=$(hook_case $c)
+	if [ -z "$o" ]; then echo "  ok   check-identity-env.sh $c"; else bad "check-identity-env.sh $o"; fi
+	n=$((n + 1))
+done
+
+# ---- (e) -------------------------------------------------------------------
+# mutant <sel|gate|hook> <case> <want> <sed expression>
 mutant() {
 	local f=$S o
-	[ "$1" = sel ] || f=$G
+	[ "$1" != gate ] || f=$G
+	[ "$1" != hook ] || f=$I
 	sed "$4" "$f" > "${T:?}/mutant.sh"
 	n=$((n + 1))
 	if cmp -s "$f" "${T:?}/mutant.sh"; then bad "the mutant $4 changes nothing"; return; fi
@@ -279,9 +320,9 @@ if [ "$fails" -eq 0 ]; then
 	mutant sel conflict 'is unmerged' "s/full \"path \$n is unmerged\"/:/"
 	mutant sel link-tree 'no plain' 's/ && \[ ! -L "$p" \]//'
 	mutant sel exec-tree 'no plain' 's/ && \[ ! -x "$p" \]//'
-	mutant sel zzq-index 'holds' 's/^	git .* grep --cached.*/	st=1/'
-	mutant sel zzq-tree 'holds' 's/^	\[ "$st" -eq 1 \] && st=0.*//'
-	mutant sel zzq 'holds' 's/ -i -F zzq/ -F zzq/g'
+	mutant sel never - 's/ in \*\/\.\* | / in /'
+	mutant sel never - 's/\*\/\[Cc\][^ ]* | //'
+	mutant sel never - 's/ | \*\/\[Aa\][^ ]*) full/) full/'
 	mutant sel none 'no path' 's/^\[ "$n" -gt 0 \].*//'
 	mutant sel no-nul 'NUL' 's/^\[ -z "$p" \].*/n=1/'
 	mutant sel no-base 'the base' 's/ || full "the base cannot be read"//'
@@ -291,6 +332,16 @@ if [ "$fails" -eq 0 ]; then
 	mutant gate gate-all full 's/"${GATE_ALL:-}" = 1/"" = 1/'
 	mutant gate text short 's/^	exit 0$/	:/'
 	mutant gate text short 's/^	gate_passed=short$/	:/'
+	mutant gate text short 's/gate_record short/gate_record pass/'
+	mutant gate text short 's/^	\[ -n "$gate_hdr" \] || \[ -z "$gate_text" \].*//'
+	mutant gate text short 's/ CHECK_IDENTITY_ENV_PRE_PUSH=0$//'
+	mutant gate text short 's/^	GATE_PRE_PUSH_IN_IDENTITY_ENV= /	/'
+	mutant gate text short 's/|| GATE_QUICK= /|| : /'
+	mutant gate gate-all full 's/^unset CHECK_IDENTITY_ENV_PRE_PUSH$//'
+	[ -z "$DASH" ] || mutant gate dash full 's/^		gate_text=$/		:/'
+	mutant hook told-and-handed 1 's/ && \[ "${GATE_PRE_PUSH_IN_IDENTITY_ENV:-}" != 1 \]//'
+	mutant hook neither 1 's/^prepush=1$/prepush=0/'
+	mutant hook told 0 's/^	\[ "$prepush:$check" .*//'
 	mutant gate stranger full 's/! gate_text=$(gate_list "$gate_tmp\/text" "$gate_names")/! gate_text=$(cat "$gate_tmp\/text")/'
 fi
 

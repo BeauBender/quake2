@@ -1,0 +1,109 @@
+# What tests/text-readers.py finds outside the short check of a change of text
+# (scripts/text-select.sh) and is no read of a text, or one that no text can
+# turn red. tests/check-allowed-drift.sh, part (g), fails on a hit that is not
+# here and on a count that is not right, so each new one is a line of its own.
+#
+# <file>|<times>|<what>|<reason>. <what> is as the check prints it; one that
+# ends in "..." stands for every hit that starts so.
+.claude/hooks/checkout-current.sh|1|git ls-tree failed"|a message
+.claude/hooks/stop-invariants.sh|1|*.md|a trigger; tests/check-stop-invariants.sh runs the hook, in the short check
+.claude/hooks/stop-invariants.sh|2|doc...|the same trigger
+.githooks/pre-commit|2|doc...|a pattern over the names of the staged files
+.githooks/pre-commit|2|git diff --cached ...|the commit at hand, for the author; the checks run it on scratch repositories
+.githooks/pre-push|2|git cat-file ...|the objects of a push, for the author; the checks run it on scratch repositories
+.github/workflows/macos.yml|1|docs|the package of the test build
+.github/workflows/macos.yml|1|docs/090_filelists.md|the package of the test build: a name in it
+.github/workflows/macos.yml|1|tar czf quake2-macos.tar.gz -C release .|the build's own files
+scripts/bench/adapters/null.sh|1|git ls-tree --name-only "$1"|names at the top, for *.make
+scripts/bench/adapters/quake2.sh|2|git archive ...|the tree of an engine build, whose Makefile reads no text; a message
+scripts/bench/adapters/quake2.sh|1|git ls-tree --name-only "$1"|names at the top, for *.make
+scripts/bench/core/lock.sh|1|for _ls_d in "${BENCH_LOCK_HELD:?}"/*|the state of the lock
+scripts/capacity-split.sh|1|docs|a label of the cards
+scripts/check-vendored.sh|2|find ...|third_party/
+scripts/ci-checks.sh|1|git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD|the names of the changed paths, for the selection of CI
+scripts/ci-select.sh|2|git cat-file blob ...|tests/ci-map.txt and tests/ci-checks.txt
+scripts/dedupe-runbook-index.sh|2|docs/runbook|tests/check-runbook-dedupe.sh runs it, in the short check
+scripts/dedupe-runbook-index.sh|1|git cat-file blob "$sha:$index"|the same
+scripts/ios-device.sh|2|cp -R "$sroot/$app" "${d:?}/Quake2.app"|scratch
+scripts/ios-device.sh|1|cp -R stuff/ios/profile-app ...|a message
+scripts/ios-device.sh|1|find a destination ...|a message
+scripts/ios-sim.sh|1|cp -R "${a#IOS_BUNDLE_DATA=}/." "$r/Quake2.app/"|a stand-in of make, on the data of a self-test
+scripts/ios-sim.sh|1|find $1|a message
+scripts/ios-sim.sh|1|find . -type f|the documents folder of a simulator
+scripts/metalfx-report/mfx.py|4|os.listdir(...|stores of pins, and scripts/pins/scenarios
+scripts/pins-prune.sh|2|find -P ...|stores of pins
+scripts/pins-prune.sh|1|for card in "$rroot"/*|stores of pins
+scripts/pins.sh|1|cp -R "$t" "$PINS_EVIDENCE_DIR/"|a self-test's pins
+scripts/pins.sh|1|find .|a self-test's scratch directory
+scripts/pins.sh|1|for f in "$1"/* "$1"/.*|the stage folder of the evidence
+scripts/pins.sh|1|git grep head ls mkdir ps rm sleep tr wc"|a list of tools
+scripts/pins.sh|1|grep -qF "$tmp" "$o"/*|a self-test's output
+scripts/pins.sh|2|ls -dt "$s/$scenario/...|a store of pins
+scripts/pins/evidence.py|1|os.listdir(sfd)|the stage folder of the evidence
+scripts/pins/rtvar.py|1|copytree(os.path.join(ROOT, src)|scripts/ and other folders that the line before names
+scripts/pins/rtvar.py|1|doc|doc/040_cvarlist.md, no text of the short check
+scripts/pins/rtvar.py|8|os.listdir(...|a self-test's scratch, and stores of pins
+scripts/prune-branches.sh|1|git diff --raw --no-abbrev --no-renames "$base" "$1"|run by hand and by a workflow; its check has scratch repositories
+scripts/readers-of.sh|2|git diff --no-renames ...|a list for a person; its check has scratch repositories
+scripts/test.sh|3|git diff ...|the names of the changed paths, for the selection of the gate
+scripts/test.sh|1|git log --format= --name-only ...|the same
+scripts/test.sh|1|git ls-files -z --others ...|the same
+scripts/upscale-report/report.py|1|os.listdir(src)|a build's libraries
+scripts/upscale-report/report.py|1|os.walk(root)|a folder of screenshots
+stuff/fngen/fnproto.sh|1|grep -rhoP ...|src/game, by hand
+stuff/fngen/fntable.sh|1|grep -rhoP ...|src/game, by hand
+stuff/mmgen/mmproto.sh|1|grep -rzhoP ...|src/game, by hand
+stuff/mmgen/mmtable.sh|1|grep -rzhoP ...|src/game, by hand
+tests/check-bench-quake2.sh|6|cp -R ...|scripts/bench, and copies of it
+tests/check-bench-quake2.sh|2|find . -maxdepth 1 -type f|the names at the top before and after the check, against each other
+tests/check-bench.sh|4|cp -R ...|scripts/bench and scripts/lib
+tests/check-bench.sh|5|doc...|a scratch repository
+tests/check-bench.sh|3|ls "$BENCH_STORE"/*/...|a store of the self-test
+tests/check-bounded-run.sh|1|find exited ...|a message
+tests/check-card-acceptance.sh|7|doc...|a variable, issue texts and a mutant of a workflow
+tests/check-checkout-current.sh|1|find "${tmp:?}" -newer ...|scratch
+tests/check-checkout-current.sh|1|status ls-tree ...|a list of git's words
+tests/check-ci-map.sh|1|cp -R ...|a pattern that is searched for
+tests/check-ci-map.sh|8|doc...|paths given to the selector, and scratch repositories
+tests/check-ci-map.sh|9|git ...|mutants of the selection
+tests/check-cvar-docs.sh|2|cp -R "$fx" ...|a scratch repository
+tests/check-cvar-docs.sh|3|doc|a variable: doc/040_cvarlist.md and doc/050_commands.md, no text of the short check
+tests/check-cvar-docs.sh|1|g archive ...|src/ of the upstream commit
+tests/check-cvar-docs.sh|1|git -C "$fx" archive HEAD|a scratch repository
+tests/check-cvar-docs.sh|2|git archive of src...|messages
+tests/check-include-edges.sh|1|tar -cf - -T -|files of src/client
+tests/check-ios.sh|1|docs/decisions/0008|a message
+tests/check-macos-app.sh|1|docs/decisions/0008|a message
+tests/check-macos-app.sh|1|find -L "$1" -type f|the built app
+tests/check-memory-rules.sh|2|cp rule...|names of cases
+tests/check-memory-rules.sh|7|doc|a scratch file and a label: the rule in CLAUDE.md
+tests/check-memory-rules.sh|4|git ...|scratch repositories
+tests/check-menu-audit.sh|1|cp -RL "$dir" "${tmpd:?}/self"|src/client/menu
+tests/check-metal-struct-copies.sh|2|cp -R ...|src/client/refresh
+tests/check-metalfx-report.sh|3|cp -R ...|reports of the self-test
+tests/check-metalfx-report.sh|2|doc|mutants of a variable
+tests/check-pins-prune.sh|1|find "$R" "$V" ...|stores of the self-test
+tests/check-pins-prune.sh|3|git ...|a scratch repository, a mutant and a message
+tests/check-player-only-commands.sh|1|cat "${1:?}"/*|its scan of src/
+tests/check-pre-commit-hook.sh|3|doc/...|a scratch repository
+tests/check-pre-commit-hook.sh|2|git -C "$tmp/...|scratch repositories
+tests/check-pre-push-hook.sh|1|doc/x.md|a scratch repository
+tests/check-pre-push-hook.sh|2|w ls-tree ...|a scratch repository
+tests/check-readers-of.sh|5|docs/runbook...|a scratch repository
+tests/check-ref-metal.sh|5|cp -R "$rm_dir" ...|src/client/refresh/metal
+tests/check-ref-metal.sh|2|find "$d" -type ...|src/client/refresh/metal
+tests/check-ref-metal.sh|2|find failed ...|a message
+tests/check-ref-metal.sh|1|grep -rlF 'SDL_GetWindowSafeArea(' "$1"|src/, and scratch
+tests/check-ref-metal.sh|1|grep -rqw 'rm_rtt_wblur' "$rm_dir"|src/client/refresh/metal
+tests/check-ref-metal.sh|1|os.listdir(readers)|src/client/refresh/metal/common
+tests/check-ref-metal.sh|2|os.walk(top)|src/client/menu, and src/client/refresh/metal
+tests/check-require-guards.sh|1|for _e in "$root"/* "$root"/.[!.]*|links to the whole tree, for one other check in it: each is judged by its own lines
+tests/check-require-guards.sh|1|git archive "$real_git"|a stand-in of git that has no archive
+tests/check-static-modules.sh|1|docs/decisions/0008|a message
+tests/check-tvos.sh|1|docs/decisions/0008|a message
+tests/check-unit-sanitizers.sh|2|doc...|the folder of a scratch tree that gets doc/040_cvarlist.md
+tests/check-visionos.sh|1|docs/decisions/0008|a message
+tests/metalfx-report-helper.py|2|copytree(src, dst)|reports of the self-test
+tests/metalfx-report-helper.py|4|os.listdir(...|scratch
+tests/unit/main.c|1|opendir(path)|the suite's scratch directory
+tests/unit/test_md5import.c|1|opendir(dir)|the suite's scratch directory

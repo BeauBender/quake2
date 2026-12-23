@@ -730,7 +730,7 @@ c_rreader() {
 	{
 		for _rl in 2026-11-30T23:59:59Z:pass:9000 2026-12-01T00:00:00Z:pass:100 2026-12-01T01:00:00Z:pass:300 \
 			2026-12-02T01:00:00Z:pass:200 2026-12-02T02:00:00Z:fail:50 2026-12-02T03:00:00Z:fail:70 \
-			2026-12-03T03:00:00Z:signal:10; do
+			2026-12-03T03:00:00Z:signal:10 2026-12-03T04:00:00Z:short:3 2026-12-03T05:00:00Z:short:5; do
 			_rt=${_rl%%:[a-z]*}
 			_ro=${_rl#"$_rt":}
 			printf '{"v":1,"ts":"%s",%s%s","status":0,"wall_s":%s,"failed":[]}\n' "$_rt" "$_rp" "${_ro%:*}" "${_ro#*:}"
@@ -738,10 +738,11 @@ c_rreader() {
 		echo 'not a record'
 		printf '{"v":1,"ts":"2026-12-02T00:00:00Z",%sweird","status":0,"wall_s":5}\n' "$_rp"
 	} > "$d/r/.git/gate-times.jsonl"
-	_rw='gate-times: since 2026-12-01T00:00:00Z: 6 runs
+	_rw='gate-times: since 2026-12-01T00:00:00Z: 8 runs
 pass: 3 runs, median 200 s, max 300 s
 fail: 2 runs, median 60 s, max 70 s
 signal: 1 runs, median 10 s, max 10 s
+short: 2 runs, median 4 s, max 5 s
 gate-times: 2 lines skipped: they do not parse'
 	_rg=$(cd "$d/r" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh "${RECW:-$RECWRITER}" --since 2026-12-01 2>&1) ||
 		{ say "rreader: status $? on a good --since"; return 1; }

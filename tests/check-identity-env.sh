@@ -24,6 +24,12 @@
 # this host's login as its owner, so a host whose login is the owner handle
 # (the M6 host) is tested on every host. Nothing in the repository is written.
 #
+# CHECK_IDENTITY_ENV_PRE_PUSH=0 leaves out the run of check-pre-push-hook.sh,
+# which takes most of the time and reads no file of the documentation: the
+# short check of a change of text sets it (scripts/test.sh, PERF16). It is
+# ignored when that check left its cases to this one (GATE_PRE_PUSH_IN_IDENTITY_ENV,
+# below), so they run in every gate that has them.
+#
 # Usage: tests/check-identity-env.sh
 set -eu
 cd "$(dirname "$0")/.."
@@ -94,6 +100,8 @@ ${HOME:-}" awk '
 }
 
 fails=0
+prepush=1
+if [ "${CHECK_IDENTITY_ENV_PRE_PUSH:-}" = 0 ] && [ "${GATE_PRE_PUSH_IN_IDENTITY_ENV:-}" != 1 ]; then prepush=0; fi
 # The gate sets this for the checks it runs (scripts/test.sh, TASK305), and
 # check-pre-push-hook then leaves its cases to this check. Set it here too, so
 # the `env -u` below is what makes the inner run execute them: with that `-u`
@@ -102,6 +110,7 @@ fails=0
 GATE_PRE_PUSH_IN_IDENTITY_ENV=1
 export GATE_PRE_PUSH_IN_IDENTITY_ENV
 for check in tests/check-no-local-identity.sh tests/check-pre-push-hook.sh; do
+	[ "$prepush:$check" != 0:tests/check-pre-push-hook.sh ] || continue
 	rc=0
 	env -u GATE_PRE_PUSH_IN_IDENTITY_ENV GIT_INDEX_FILE="$tmp/index" GIT_DIR="$gitdir" GIT_WORK_TREE="$top" GIT_PREFIX=src/ \
 		GIT_CONFIG_GLOBAL="$tmp/hostile.gitconfig" GIT_CONFIG_SYSTEM="$tmp/hostile.gitconfig" \
@@ -274,4 +283,5 @@ esac
 
 [ "$fails" -eq 0 ] || exit 1
 _ok=1
+[ "$prepush" = 1 ] || echo "$me: tests/check-pre-push-hook.sh not run here: CHECK_IDENTITY_ENV_PRE_PUSH=0, no file of the change is one it reads"
 echo "$me: ok"

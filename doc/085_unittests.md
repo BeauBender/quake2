@@ -122,7 +122,8 @@ The fields, in this order:
 - `ts`: when the line was written, UTC, `YYYY-MM-DDTHH:MM:SSZ`.
 - `head`, `tree`: the commit and its tree that the gate ran on (`null`
   outside a commit). Uncommitted changes are not in them.
-- `outcome`: `pass`, `fail`, or `signal`. `signal` means that a signal
+- `outcome`: `pass`, `fail`, `signal`, or `short`, a pass of the short check
+  above (a red one is a `fail`). `signal` means that a signal
   ended the run: TERM, INT or HUP through the gate's stop path (while the
   checks run), one at a moment with no trap of its own (the selection, the
   makes), or one that killed the scheduler or a make.

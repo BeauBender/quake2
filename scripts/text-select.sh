@@ -15,9 +15,10 @@
 # Exit 0, and the names of the checks to run, one a line, only when every
 # changed path is a text: its name matches $globs, it is a plain file of mode
 # 100644 at <base> (or not there yet), in HEAD, in the index and in the work
-# tree, and it holds no "zzq". Exit 1, with one line on standard error that
-# says why, on everything else: a deletion, so a rename too, a link, an
-# executable, no path at all, a git that fails. The caller then runs all it has.
+# tree. Exit 1, with one line on standard error that says why, on everything
+# else: a deletion, so a rename too, a link, an executable, a file that steers
+# an agent or a tool (CLAUDE.md, AGENTS.md, a name that starts with a dot, at
+# any depth), no path at all, a git that fails. The caller then runs all it has.
 # A path is never printed: its name is the change's own.
 #
 # $globs is a list of what may count as a text. Each glob is one of
@@ -26,9 +27,9 @@
 # Makefile. A shell case pattern: "*" matches "/" too.
 # $checks is every check whose result a text can change: by what it holds, or
 # by its name and mode alone. tests/check-allowed-drift.sh fails on a reader
-# that is missing here. One is left out: tests/check-identity-env.sh (minutes)
-# scans all files as tests/check-no-local-identity.sh does, which is here, but
-# also for made-up names, and those all hold "zzq".
+# that is missing here. The caller sets CHECK_IDENTITY_ENV_PRE_PUSH=0 for
+# check-identity-env.sh, which then leaves out its run of
+# check-pre-push-hook.sh: minutes, and no text can change it.
 set -uf
 LC_ALL=C
 export LC_ALL
@@ -46,6 +47,7 @@ doc/[1-9]*.md'
 checks='check-allowed-drift.sh
 check-doc-links.sh
 check-doc-names.sh
+check-identity-env.sh
 check-license-entries.sh
 check-no-local-identity.sh
 check-no-tracked-memory.sh
@@ -86,6 +88,7 @@ while IFS= read -r -d '' p; do
 	n=$((n + 1))
 	case $p in *[!A-Za-z0-9._/-]*) full "path $n has a character that no text's name has" ;; esac
 	named "$p" || full "path $n is not in the list of texts"
+	case /$p in */.* | */[Cc][Ll][Aa][Uu][Dd][Ee].* | */[Aa][Gg][Ee][Nn][Tt][Ss].*) full "path $n steers an agent or a tool" ;; esac
 	old=$(git --literal-pathspecs ls-tree --full-tree "$base" -- "$p") &&
 		new=$(git --literal-pathspecs ls-tree --full-tree HEAD -- "$p") &&
 		idx=$(git --literal-pathspecs ls-files -s -- "$p") || full "git failed on path $n"
@@ -99,11 +102,6 @@ while IFS= read -r -d '' p; do
 		esac
 	done
 	[ -f "$p" ] && [ ! -L "$p" ] && [ ! -x "$p" ] || full "path $n is no plain file in the work tree"
-	# the index, as check-identity-env.sh reads it, and the work tree's file
-	st=0
-	git --literal-pathspecs grep --cached -a -q -i -F zzq -- "$p" 2> /dev/null || st=$?
-	[ "$st" -eq 1 ] && st=0 && { grep -a -q -i -F zzq "$p" 2> /dev/null || st=$?; }
-	[ "$st" -eq 1 ] || full "path $n holds \"zzq\", which check-identity-env.sh looks for, or cannot be read"
 	p=
 done < "$2"
 [ -z "$p" ] || full "the list of changed paths is not ended by a NUL"

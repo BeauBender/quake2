@@ -8,9 +8,10 @@
 #   (a) the list is read with /usr/bin/python3 -I;
 #   (b) a tracked file a glob matches must not be named by any tracked file
 #       under tests/ or scripts/ or by the Makefile (helpers that a check
-#       runs included), except the files in not_searched (a fixed-string
+#       runs included), nor by a hook, a workflow or a script of .githooks/,
+#       .claude/hooks/, .github/ or stuff/, except the files in not_searched (a fixed-string
 #       search, then a boundary test: a bare name, "./name" and "$var/name",
-#       "${var}/name" or "$(cmd)/name" count, "docs/README.md" is no use of
+#       "${var}/name", "$(cmd)/name" or var + "/name" count, "docs/README.md" is no use of
 #       "README.md"; a line that starts with "#", "//" or "/*", or with "*"
 #       in a .c, .h or .m file, is a comment and no use); an exemption names
 #       one file and one path;
@@ -28,18 +29,30 @@
 #       spelling named and "docs/README.md" not named as "README.md";
 #   (g) the short check of a change of text (PERF16, docs/runbook/PERF16.md):
 #       each check that (b) or (e) takes for a reader is one that
-#       scripts/text-select.sh names, and each looser spelling, in a file that
-#       is no such check, is listed in loose_reason: the folder ("doc",
-#       "docs/runbook"), a file of it that is not there, a glob ("*.md"), and a
-#       git command that writes out or lists a whole tree (git archive).
-# What this proves: no file under tests/ or scripts/, nor the Makefile, names
-# an allowed path in the spellings (b) lists, no check outside
-# whole_tree_reason runs a whole-tree git grep or git ls-files, and (g) has
-# each looser spelling reviewed. What it does not prove: a ".."
-# spelling, a case variant or a path built at run time is reviewed by hand, and
-# a C line that starts with "*" is taken for a comment. Part (e) also skips a line
+#       scripts/text-select.sh names, and in the files of (b) that are no such
+#       check each looser spelling is a line of tests/text-readers.txt, with
+#       its reason and how often it is there: a folder ("doc",
+#       "$top/docs/runbook", ${X:-docs}, root + "/docs"), a file of it that is
+#       not there, a glob that matches x.md, and a command that walks, copies or
+#       lists a tree or reads a repository (grep -r, find, cp -R, tar, ls -R, a
+#       "for" or cat over "$x"/*, os.walk, opendir, git grep, git ls-files, git
+#       archive, git diff), unless each operand names a place that has no text
+#       (src, "$root/scripts", *.c). tests/text-readers.py has the rules.
+# What this proves: no file that (b) searches names an allowed path in the
+# spellings (b) lists, no check outside whole_tree_reason runs a whole-tree git
+# grep or git ls-files, and (g) has each looser spelling reviewed. What it does
+# not see, and a reviewer must (the runbook of PERF16 has the same list):
+#   - a path put together at run time from words that are each no folder and no
+#     file of the documentation ("do" + "cs", a name read from a data file);
+#   - another case of a name (DOCS/), which a case-folding volume accepts;
+#   - a tool or a call that text-readers.py does not know (perl, a program of
+#     its own), and a command split over lines with no backslash;
+#   - a file outside the searched ones: src/, third_party/ but sdl3.make;
+#   - a wrong reason in a list, and a second meaning of a line that is listed
+#     (a function whose argument becomes the top directory).
+# A C line that starts with "*" is taken for a comment. Part (e) also skips a line
 # holding "echo", so a one-line "git ls-files | while read f; do echo ..." goes
-# unflagged, and it does not look at "find .", "grep -r ." or "git ls-tree -r".
+# unflagged there; (g) sees it.
 # The known readers of an allowed path's content are check-doc-links.sh (every
 # *.md), check-removed-deps.sh (the package-manager scan),
 # check-doc-names.sh (a glob read of docs/plans/*.md, plus docs/README.md and
@@ -51,7 +64,8 @@
 # leaves out.
 # ALLOWED_DRIFT_CONFIG names another config file (used by the mutants).
 #
-# Usage: tests/check-allowed-drift.sh (from any directory)
+# Usage: tests/check-allowed-drift.sh (from any directory; with --lists, for its
+# mutants, parts (a), (b), (c), (e) and (g) on this tree alone)
 
 SELF=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 # no inherited repository variable may point a git call elsewhere
@@ -82,8 +96,11 @@ exempt() { # path check
 	"tests/ci-map.txt README.md") return 0 ;;
 	# a README.md of another directory: third_party/SDL3, scripts/pins/scenarios
 	"scripts/check-vendored.sh README.md" | "scripts/pins.sh README.md") return 0 ;;
+	# copied into the package of the test build: only a missing file changes the result
+	".github/workflows/macos.yml README.md" | ".github/workflows/macos.yml doc/"[01]*.md) return 0 ;;
 	# the text of a mutant, or a path in a message or a docstring
 	"scripts/card-acceptance.sh docs/decisions/0015-acceptance-verdicts.md" | \
+		".github/scripts/macos-xcode.sh docs/runbook/PERF15.md" | \
 		"scripts/metalfx-report/mfx.py docs/plans/bench-harness.md" | \
 		"scripts/upscale-report/report.py docs/plans/high-resolution.md") return 0 ;;
 	"tests/check-image-decoder-selftest.sh docs/runbook/FIX201.md" | \
@@ -138,11 +155,14 @@ git ls-files > "${T:?}/tracked"
 # line by line, a comment line left out, and a hit counts when no path
 # character stands before it
 : > "${T:?}/matched"
+globs=()
+while IFS= read -r g; do globs+=("$g"); done < "${T:?}/globs"
 while IFS= read -r p; do
-	while IFS= read -r g; do
-		matches "$p" "$g" && { printf '%s\n' "$p" >> "${T:?}/matched"; break; }
-	done < "${T:?}/globs"
-done < "${T:?}/tracked"
+	for g in "${globs[@]}"; do
+		# shellcheck disable=SC2254 # (as matches does, with no call: a few thousand paths)
+		case $p in $g) printf '%s\n' "$p"; break ;; esac
+	done
+done < "${T:?}/tracked" >> "${T:?}/matched"
 # search PATHS CHECKS: "path<TAB>check" for each check that names a path. A hit
 # counts when nothing, "./", "$var/", "${var}/", "$(cmd)/" or, for
 # "${var:-path}", ":-" stands before it.
@@ -160,14 +180,15 @@ def use(l, i):
         return True
     if before == "$" and run.endswith("/") and "/" not in run[:-1]:
         return True
-    return before in ("}", ")") and run == "/"
+    return before in ("}", ")", "\"", "\x27") and run == "/"
 paths = open(sys.argv[1]).read().split("\n")[:-1]
+tops = {p.partition("/")[0] + p.partition("/")[1] for p in paths}
 for c in open(sys.argv[2]).read().split("\n")[:-1]:
     cf = c.endswith((".c", ".h", ".m"))
     lines = [l for l in open(c, errors="replace").read().split("\n")
              if not l.lstrip().startswith(("#", "//", "/*")) and not (cf and l.lstrip().startswith("*"))]
-    text = "\n".join(lines)
-    for p in paths:
+    text = "\n".join(l for l in lines if any(t in l for t in tops))
+    for p in paths if text else ():
         if p not in text:
             continue
         for l in lines:
@@ -188,12 +209,14 @@ not_searched() { # file
 	tests/check-allowed-drift.sh) echo "this check: its globs, mutants and scratch paths" ;;
 	scripts/text-select.sh) echo "its globs, which tests/check-text-only.sh holds to this list" ;;
 	tests/check-text-only.sh) echo "scratch repositories, and mutants of those globs" ;;
+	tests/text-readers.py) echo "the search of part (g) itself" ;;
 	scripts/pins/scenarios/README.md) echo "prose: a path it names is a link, which check-doc-links.sh reads" ;;
 	*) return 1 ;;
 	esac
 }
 git ls-files -- tests scripts > "${T:?}/files" || fail "cannot list tests/ and scripts/"
 echo Makefile >> "${T:?}/files"
+git ls-files -- .githooks .claude/hooks .github stuff third_party/sdl3.make | grep -E '(^|/)[^.]+$|\.(sh|py|yml|yaml|make|mk)$' >> "${T:?}/files"
 grep -q '^tests/check-' "${T:?}/files" || fail "the listing of tests/ and scripts/ is empty or names no tests/check- file"
 # searched_files <list>: the files of <list> that part (b) searches. A listed
 # file that is not in the work tree is left out: under the pre-commit hook of
@@ -247,47 +270,20 @@ while IFS= read -r c; do
 	whole_tree_reason "$c" > /dev/null || fail "$c runs git grep or git ls-files over the whole tree: review it against merge.allowedDrift, then list it in whole_tree_reason"
 done < "${T:?}/wide"
 
-# (g) the looser spellings, "file<TAB>word" for each
-loose() { # file of files
-	/usr/bin/python3 -I -c '
-import re, sys
-W = r"[A-Za-z0-9_./*?\[\]!-]"
-pat = re.compile(r"(?<![A-Za-z0-9_.$/{(-])((?:\./)?docs?(?:/" + W + r"*|(?=[\"\x27 )]|$))|" + W + r"*\*" + W + r"*\.md\b)"
-                 r"|\bgit(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+(archive|ls-tree|clone|worktree|checkout-index|read-tree)\b")
-known = set(open(sys.argv[2]).read().split("\n"))
-for f in open(sys.argv[1]).read().split("\n")[:-1]:
-    for l in open(f, errors="replace").read().split("\n"):
-        if l.lstrip().startswith(("#", "//", "/*")):
-            continue
-        for m in pat.finditer(l):
-            w = (m.group(1) or m.group(2)).rstrip(".)")
-            if w not in known:
-                print(f + "\t" + w)' "$1" "${T:?}/tracked"
-}
-loose_reason() { # file<TAB>word, the TAB as a blank
-	case "$1" in
-	"tests/check-ci-map.sh doc"* | "tests/check-pre-commit-hook.sh doc/"* | "tests/check-pre-push-hook.sh doc/x.md" | \
-		"tests/check-readers-of.sh docs/runbook/"* | "tests/check-pins-prune.sh clone" | "tests/check-pins-prune.sh worktree" | \
-		"tests/check-memory-rules.sh clone") echo "a scratch repository, or a path handed to a selector" ;;
-	"tests/check-memory-rules.sh doc" | "tests/check-metalfx-report.sh doc" | "tests/check-card-acceptance.sh doc"* | \
-		"scripts/metalfx-report/mfx.py doc" | "scripts/upscale-report/report.py doc" | \
-		"tests/unit/test_keypreset.c doc" | "tests/unit/test_padmap.c doc" | "scripts/capacity-split.sh docs") echo "a variable, a label or the text of a mutant" ;;
-	"tests/check-cvar-docs.sh doc" | "scripts/pins/rtvar.py doc") echo "doc/040_cvarlist.md and doc/050_commands.md, which are no text of the list" ;;
-	"tests/check-cvar-docs.sh archive" | "tests/check-require-guards.sh archive") echo "src/ alone, or a git that has no archive" ;;
-	"scripts/bench/adapters/quake2.sh archive" | "scripts/bench/adapters/quake2.sh ls-tree" | \
-		"scripts/bench/adapters/null.sh ls-tree") echo "the tree of an engine build, whose Makefile reads no text" ;;
-	"scripts/dedupe-runbook-index.sh docs/runbook") echo "read by tests/check-runbook-dedupe.sh, which runs in the short check" ;;
-	*) return 1 ;;
-	esac
+# (g) the looser spellings of the files that the short check does not run
+loose() { # file of files, list of accepted hits
+	/usr/bin/python3 -I tests/text-readers.py "${T:?}/tracked" "$1" "$2"
 }
 reads tests/check-doc-links.sh
+reads tests/check-allowed-drift.sh  # (the names of all files, against its lists)
+reads tests/check-identity-env.sh   # (runs check-no-local-identity.sh, with more names to look for)
 reads tests/check-stop-invariants.sh # (git archive HEAD, and its listed checks on that copy)
-grep -E '^Makefile$|\.(sh|py|c|m|h)$' "${T:?}/files" > "${T:?}/code"
+grep -E '(^|/)[^.]+$|\.(sh|py|c|m|h|yml|yaml|make|mk)$' "${T:?}/files" > "${T:?}/code"
 for c in $SHORT; do printf 'tests/%s\n' "$c"; done > "${T:?}/short"
 searched_files "${T:?}/code" | grep -vxFf "${T:?}/short" > "${T:?}/loose.in"
-loose "${T:?}/loose.in" | sort -u > "${T:?}/loose" || fail "the search for the looser spellings failed"
+loose "${T:?}/loose.in" "${ALLOWED_DRIFT_LOOSE:-tests/text-readers.txt}" > "${T:?}/loose" || fail "the search for the looser spellings failed"
 while IFS= read -r l; do
-	loose_reason "${l/$'\t'/ }" > /dev/null || fail "$l: does it read a text? Then scripts/text-select.sh names the check that does; else list it in loose_reason"
+	fail "$l: does it read a text? Then scripts/text-select.sh names the check that does; else tests/text-readers.txt has it, with the reason"
 done < "${T:?}/loose"
 
 # (c)
@@ -299,6 +295,9 @@ for p in CLAUDE.md LICENSE doc/040_cvarlist.md doc/050_commands.md docs/images/x
 		matches "$p" "$g" && fail "glob \"$g\" matches $p, which a check reads"
 	done < "${T:?}/globs"
 done
+
+# a mutant is refused by one of the parts above
+[ "${1:-}" != --lists ] || exit "$((fails > 0))"
 
 # the search itself, on scratch checks that name README.md in each spelling a
 # check uses for a path from the top of the repository, and one that names
@@ -345,21 +344,78 @@ wplant check-w-opt.sh 'git -C "$d" grep -n foo -- . > "$o"' flagged
 wplant check-w-spec.sh 'git grep -n foo -- src tests' not
 wplant check-w-msg.sh 'echo "git grep failed"' not
 
-# the looser spellings, on scratch checks
-lplant() { # line, expected word, or nothing
-	printf '%s\n' "$1" > "${T:?}/plant/check-l.sh"
-	printf '%s\n' "${T:?}/plant/check-l.sh" > "${T:?}/plant/list"
-	local got
-	got=$(loose "${T:?}/plant/list" | cut -f2)
-	[ "$got" = "$2" ] && echo "ok: the looser search gives '$2' for: $1" || fail "the looser search of '$1' gave '$got', expected '$2'"
-}
-lplant 'grep -rn foo docs' docs
-lplant 'cat "$top"/x docs/runbook/*.md' 'docs/runbook/*.md'
-lplant 'cat docs/runbook/' docs/runbook/
-lplant "git ls-files -- '*.md'" '*.md'
-lplant 'git -C "$d" archive HEAD' archive
-lplant 'cp docs/README.md x' ''
-lplant 'x=$docs' ''
+# the looser spellings, one scratch check each: a line a check could read a
+# text with is a hit, and one that reads another place is none
+mkdir "${T:?}/lp" && : > "${T:?}/lp/none" || fail "scratch checks"
+n=0
+while IFS= read -r l; do
+	n=$((n + 1))
+	printf '%s\n' "${l#? }" > "${T:?}/lp/$n.sh"
+	case $l in *'os.'* | *'open('* | *'["'*) mv "${T:?}/lp/$n.sh" "${T:?}/lp/$n.py"; f=$T/lp/$n.py ;; *) f=$T/lp/$n.sh ;; esac
+	printf '%s\n' "$f" >> "${T:?}/lp/list"
+	printf '%s|%s\n' "$f" "$l" >> "${T:?}/lp/lines"
+done << 'END'
++ grep -rn foo docs
++ grep -rn foo "$top/docs/runbook"
++ grep -rq foo "$root"/docs
++ for f in "$top"/docs/runbook/*; do grep -q foo "$f" || exit 1; done
++ cat "${top}/docs/plans"/a*
++ cat ${root}/doc/*
++ cat "$root/docs/runbook/$id.md"
++ cat "$(git rev-parse --show-toplevel)/docs/$n"
++ [ -s "${root}"/doc/"$(basename 010_index.md)" ]
++ (cd "$root/docs/decisions" && ls | grep -q 0016)
++ cd "$root/doc"
++ ls "${root:?}/docs"
++ find "$top/docs" -type f
++ D=${DOCS:-docs/runbook}
++ f=(docs/runbook/$x.md)
++ git ls-files -- '*.md'
++ for d in os.walk(root + "/docs"): pass
++ open(os.path.join(ROOT, "docs", "x"))
++ grep -rl foo .
++ grep -rl foo
++ grep -R foo "$here"
++ find . -type f | xargs cat
++ find . -type f \( -name '*.sh' -o -name 'R*' \)
++ (cd "$top" && find . ! -name '*.c' -exec cat {} +)
++ cp -R . "$d"
++ cp -a "$top/." "$d/"
++ tar -cf - . | tar -xf - -C "$d"
++ rsync -a "$top/" "$d"
++ ls -R "$top"
++ cat "$top"/*/*
++ for f in *; do cat "$f"; done
++ for f in os.listdir(root): pass
++ subprocess.run(["git", "ls-files"], cwd=root)
++ git ls-files -z | while IFS= read -r -d '' f; do echo "$f"; done
++ git -C "$d" archive HEAD
++ g ls-files | xargs cat
++ git grep -n foo
++ git diff "$base" HEAD
+- grep -rn foo src "$top/tests"
+- grep -n foo "$f"
+- find "$top/src" -type f
+- find . -name '*.metal' -type f
+- cp -R "$top/scripts" "$d/tree"
+- cp docs/README.md x
+- cat "$top"/src/*.c
+- for f in tests/check-*.sh; do sh "$f"; done
+- git -C "$d" diff --name-only -- src Makefile
+- x=$docs; y=${doc}
+- doc = open(p).read()
+- /* the docs say so */
+END
+# (check-doc-names.sh names docs/README.md in part (b), so that line is no hit here)
+loose "${T:?}/lp/list" "${T:?}/lp/none" > "${T:?}/lp/out" || fail "the looser search of the scratch checks failed"
+while IFS='|' read -r f l; do
+	case "$l:$(grep -cF "$f|" "${T:?}/lp/out")" in
+	"+ "*:[1-9]* | "- "*:0) ;;
+	*) fail "the looser search of '$l': $(grep -F "$f|" "${T:?}/lp/out" | cut -d'|' -f2-)" ;;
+	esac
+done < "${T:?}/lp/lines"
+echo "ok: the looser search of $n scratch lines"
+plant check-plus.py 'open(root + "/README.md")' named
 
 # (d) the matcher: the plugin's own, when its lib/doc-only.sh is installed
 # (found through CLAUDE_PLUGIN_ROOT only), else this check's copy above. It is
@@ -427,7 +483,7 @@ if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 			sed -e "$4" "$SELF" > "$run" && chmod +x "$run" || { fail "mutant $1: cannot copy the check"; return; }
 			cmp -s "$SELF" "$run" && { fail "mutant $1 changed nothing in the check"; return; }
 		fi
-		if ALLOWED_DRIFT_CONFIG="${T:?}/m.json" "$run" > /dev/null 2> "${T:?}/m.err"; then
+		if ALLOWED_DRIFT_CONFIG="${T:?}/m.json" "$run" --lists > /dev/null 2> "${T:?}/m.err"; then
 			fail "mutant $1 passed"
 		elif ! grep -qF -- "$2" "${T:?}/m.err"; then
 			fail "mutant $1 failed without \"$2\": $(head -1 "${T:?}/m.err")"
@@ -453,7 +509,14 @@ if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 	# (g), with a change of the list that says the same
 	mutant reader-not-short 'tests/check-doc-names.sh reads a text, and scripts/text-select.sh does not name it' \
 		's|"README.md", |"README.md",  |' "s/--checks | tr/--checks | grep -v doc-names | tr/"
-	mutant loose-unlisted 'does it read a text?' 's|"README.md", |"README.md",  |' 's|"tests/check-readers-of.sh docs/runbook/"|"none"|'
+	mutant drift-not-short 'tests/check-allowed-drift.sh reads a text, and scripts/text-select.sh does not name it' \
+		's|"README.md", |"README.md",  |' "s/--checks | tr/--checks | grep -v allowed-drift | tr/"
+	grep -v '^tests/check-readers-of.sh' tests/text-readers.txt > "${T:?}/unlisted"
+	mutant loose-unlisted 'tests/check-readers-of.sh|docs/runbook/: is not in the list' 's|"README.md", |"README.md",  |' \
+		"s#:-tests/text-readers.txt}#:-$T/unlisted}#"
+	sed 's/^\(tests.check-readers-of.sh\)|5|/\1|4|/' tests/text-readers.txt > "${T:?}/miscounted"
+	mutant loose-miscounted 'is there 5 times, the list says 4' 's|"README.md", |"README.md",  |' \
+		"s#:-tests/text-readers.txt}#:-$T/miscounted}#"
 	mutant docs-star 'matches docs/DEPENDENCIES.md' 's|"README.md", |"README.md", "docs/*", |'
 fi
 

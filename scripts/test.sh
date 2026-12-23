@@ -201,7 +201,7 @@ gate_t0=$(date +%s)
 # a write that fails never changes the status (|| :).
 gate_load0=$(sysctl -n vm.loadavg 2> /dev/null) || gate_load0=
 gate_ctimes=$(mktemp "${TMPDIR:-/tmp}/gate-times.XXXXXX" 2> /dev/null) || gate_ctimes=
-gate_sel= gate_step= gate_passed=
+gate_sel= gate_step= gate_passed= gate_text=
 # The HDR light's GPU probe (FIX438, tests/metal/rmb_light_probe.m) is the one
 # guard of what only the GPU shows, and tests/check-ref-metal.sh passes
 # without it on a host that cannot run it. So that check records in the
@@ -216,6 +216,7 @@ gate_need=
 gate_hdr_read() {
 	gate_hdr=
 	[ ! -f "${GATE_HDR_PROBE:-}" ] || IFS= read -r gate_hdr < "$GATE_HDR_PROBE" || :
+	[ -n "$gate_hdr" ] || [ -z "$gate_text" ] || gate_hdr="not part of the short check"
 	[ -n "$gate_hdr" ] || gate_hdr="skipped: tests/check-ref-metal.sh recorded nothing"
 }
 gate_say() {
@@ -234,7 +235,9 @@ gate_exit() {
 	trap '' PIPE # (a reader that is gone must not change the status: the print below)
 	gate_hdr_read
 	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2> /dev/null || :
-	if [ -n "$gate_passed" ]; then
+	if [ "$gate_passed" = short ]; then
+		gate_record short "$_gx" # (not pass: it would pull down the full gate's median)
+	elif [ -n "$gate_passed" ]; then
 		gate_record pass "$_gx"
 	elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then
 		gate_record signal ''
@@ -454,7 +457,6 @@ if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then
 		gate_mut=
 	fi
 fi
-gate_text=
 if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then
 	if ! git show "$gate_base:scripts/text-select.sh" > "$gate_tmp/text-select" 2> /dev/null ||
 		! bash "$gate_tmp/text-select" "$gate_base" "$gate_tmp/changed" > "$gate_tmp/text" 2> /dev/null ||
@@ -569,9 +571,17 @@ for gate_t in tests/check-*.sh; do
 		export GATE_PRE_PUSH_IN_IDENTITY_ENV
 	fi
 done
+# The short check has no check-pre-push-hook.sh: it reads no text, so nothing
+# is handed off, and check-identity-env leaves that run out too (minutes).
+unset CHECK_IDENTITY_ENV_PRE_PUSH
+if [ -n "$gate_text" ]; then
+	GATE_PRE_PUSH_IN_IDENTITY_ENV= CHECK_IDENTITY_ENV_PRE_PUSH=0
+	export CHECK_IDENTITY_ENV_PRE_PUSH
+fi
 # the quick stage (gate_quick above): the scheduler runs these first, and
 # none of the others when one fails
 GATE_QUICK=$gate_quick
+[ -z "$gate_text" ] || GATE_QUICK= # (one stage: its longest check starts first)
 export GATE_QUICK
 # the per-check seconds for the record (gate_record above)
 GATE_TIMES=$gate_ctimes
