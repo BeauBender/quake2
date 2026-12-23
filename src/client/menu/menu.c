@@ -92,6 +92,14 @@ static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or 
 
 static menupopup_s m_popup;
 
+/*
+ * A finger on its way to a message box that ends by its time lands on what
+ * lay behind it. No look counts as shown for this many ms after the first
+ * frame without the box (FIX505). A box that a press closed does not wait.
+ */
+#define BOX_WENT_MS 250
+static int m_boxwait;	/* cls.realtime at the end of that, 0 for none */
+
 menuframework_s *
 M_GetActiveMenu(void)
 {
@@ -189,8 +197,9 @@ M_ForceMenuOff(void)
 		}
 	}
 
-	/* one whose time is over too: the next menu does not wait for it (M_Draw) */
+	/* one whose time is over too, and the quarter of a second after it: the next menu waits for neither (M_Draw) */
 	Menu_ClosePopup(&m_popup);
+	m_boxwait = 0;
 
 	m_menudepth = 0;
 
@@ -8008,14 +8017,6 @@ static struct
 } m_shown;
 static unsigned m_looks;	/* M_PageNumber's answer */
 
-/*
- * A finger on its way to a message box that ends by its time lands on what
- * lay behind it. No look counts as shown for this many ms after the first
- * frame without the box (FIX505). A box that a press closed does not wait.
- */
-#define BOX_WENT_MS 250
-static int m_boxwait;	/* cls.realtime at the end of that, 0 for none */
-
 static qboolean
 M_IsShown(void)
 {
@@ -8198,7 +8199,8 @@ M_Tap(float x, float y)
  * that alone), the loading picture over it all (M_Covered). Until a frame has
  * shown the change each answer is a new one, so that no tap acts on what the
  * player has not seen, and no button of the touch pad either
- * (Touch_PressedOn). It only goes up, so no number comes back.
+ * (Touch_PressedOn), but for Back under the loading picture (M_UnseenPress).
+ * It only goes up, so no number comes back.
  */
 unsigned
 M_PageNumber(void)
@@ -8215,6 +8217,22 @@ void
 M_Covered(void)
 {
 	m_pagenumber++;
+}
+
+/*
+ * A press of a button of the touch pad that is none for the look of the menu
+ * now (Touch_PressedOn): it does nothing, but for Back while the loading
+ * picture stands, which may be two minutes. With touch alone Back is the way
+ * out of the menu there. It comes as Esc and not as the pad's button, which a
+ * wait for a key would bind: Esc selects nothing in any menu.
+ */
+void
+M_UnseenPress(int key)
+{
+	if (cls.disable_screen && Key_GetMenuKey(key) == K_ESCAPE)
+	{
+		M_Keydown(K_ESCAPE);
+	}
 }
 
 /*

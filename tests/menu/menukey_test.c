@@ -3448,11 +3448,22 @@ int cl_serverdata_count;
 static cvar_t developer_off = { .name = "developer", .string = "0" };
 cvar_t *developer = &developer_off;
 
-/* what cl_screen.c's draws, as far as a menu goes: nothing while the picture stands, and it alone over a cinematic */
+/* what cl_screen.c's draws, as far as a menu goes: nothing while the picture stands, which is 120 s at most, and it
+   alone over a cinematic */
 void
 SCR_UpdateScreen(void)
 {
-	if (!cls.disable_screen && scr_draw_loading != 2)
+	if (cls.disable_screen)
+	{
+		if (Sys_Milliseconds() - cls.disable_screen > 120000)
+		{
+			cls.disable_screen = 0;
+		}
+
+		return;
+	}
+
+	if (scr_draw_loading != 2)
 	{
 		M_Draw();
 	}
@@ -3462,7 +3473,11 @@ SCR_UpdateScreen(void)
 static void
 PadButton(int button)
 {
-	if (cls.key_dest == key_menu && Touch_PressedOn(&touch, button, M_PageNumber()))
+	if (cls.key_dest == key_menu && !Touch_PressedOn(&touch, button, M_PageNumber()))
+	{
+		M_UnseenPress(K_JOY_FIRST_BTN + button);
+	}
+	else if (cls.key_dest == key_menu)
 	{
 		M_Keydown(K_JOY_FIRST_BTN + button);
 	}
@@ -3691,8 +3706,10 @@ test_pad_before_the_question(void)
 	fake_state = SAVE_GOOD;
 	fake_named = true;
 
-	for (int late = 0; late < 2; late++)
+	for (int n = 0; n < 2 * 2; n++)
 	{
+		const qboolean late = n & 1;
+
 		M_Menu_LoadGame_f();
 		PadRests();
 		s_loadgame_menu.cursor = 4;
@@ -3714,10 +3731,10 @@ test_pad_before_the_question(void)
 		CHECK(!menukeyitem_delete && removed[0] && !command[0]);
 		M_ForceMenuOff();
 
-		/* each button of the pad would be bound */
+		/* each button of the pad would be bound: OK, and Back */
 		M_Menu_ControllerButtons_f();
 		PadRests();
-		FingerDownOnNow(2, TZM_BACK);
+		FingerDownOnNow(2, (n & 2) ? TZM_BACK : TZM_OK);
 
 		if (!late)
 		{
@@ -3726,10 +3743,11 @@ test_pad_before_the_question(void)
 
 		M_Keydown(K_ENTER);
 		CHECK(menukeyitem_bind);
+		command[0] = '\0';
 		PadEvents();
 		FrameAfter(16);
 		PadEvents();
-		CHECK(menukeyitem_bind && M_GetActiveMenu() == &s_controller_buttons_menu);
+		CHECK(menukeyitem_bind && !command[0] && M_GetActiveMenu() == &s_controller_buttons_menu);
 		M_Keydown(K_ESCAPE);
 		M_ForceMenuOff();
 
@@ -4069,6 +4087,23 @@ test_box_went_by_itself(void)
 		cls.realtime += 251;
 	}
 
+	/* a menu that closes ends the time as well: one that opens takes a finger after its first frame */
+	M_Menu_SaveGame_f();
+	PadRests();
+	CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+	FrameAfter(2001);
+	FrameAfter(16);
+	CHECK(m_boxwait);
+	M_ForceMenuOff();
+	M_Menu_Main_f();
+	FrameAfter(16);
+	ItemAt(&s_main, 4, &x, &y);
+	FingerDownNow(1, x, y);
+	FrameAfter(16);
+	CHECK(FingerUp(1) && M_GetActiveMenu() == &s_options_menu);
+	M_ForceMenuOff();
+	cls.realtime += 251;
+
 	fake_state = SAVE_EMPTY;
 
 	/* after 24.8 days the time is below 0: with no box there is still nothing to wait for */
@@ -4080,10 +4115,237 @@ test_box_went_by_itself(void)
 	cls.realtime = way_back;
 }
 
+/* a control pressed, and let go in the next turn; a server's "loading" comes in each turn, or in none of them */
+static void
+PressAndLift(int zone, qboolean loading)
+{
+	FingerDownOnNow(2, zone);
+	FrameAfter(16);
+
+	if (loading)
+	{
+		SCR_BeginLoadingPlaque();
+	}
+
+	Touch_Up(&touch, 2);
+	PadEvents();
+	FrameAfter(16);
+
+	if (loading)
+	{
+		SCR_BeginLoadingPlaque();
+	}
+
+	PadEvents();
+}
+
+/* the control whose key leaves a menu: with "joy_confirm 1" the pad's Back is Enter, and its OK is Esc */
+static int
+Leaves(void)
+{
+	return japanese_confirm ? TZM_OK : TZM_BACK;
+}
+
+/* under the loading picture: the pad but for that control, and a tap on the current item, leave everything as it is */
+static void
+NothingElseActs(qboolean loading)
+{
+	menuframework_s *const m = M_GetActiveMenu();
+	const int cursor = m->cursor, depth = m_menudepth, armed = menukeyitem_bind + 2 * menukeyitem_delete;
+	const int written_before = num_video_set;
+	const qboolean box = Menu_PopupActive(&m_popup);
+	float x = viddef.width / 2, y = viddef.height / 2;
+
+	effects = set_calls = 0;
+
+	for (int zone = TZM_UP; zone <= TZM_BACK; zone++)
+	{
+		if (zone != Leaves())
+		{
+			PressAndLift(zone, loading);
+		}
+	}
+
+	if (m->nitems)
+	{
+		ItemAt(m, cursor, &x, &y);
+	}
+
+	FingerDownNow(1, x, y);
+	CHECK(!FingerUp(1));
+	CHECK(cls.disable_screen && M_GetActiveMenu() == m && m->cursor == cursor && m_menudepth == depth);
+	CHECK(armed == menukeyitem_bind + 2 * menukeyitem_delete && box == Menu_PopupActive(&m_popup));
+	CHECK(!effects && num_video_set == written_before && !command[0] && !removed[0]);
+}
+
+static void
+OpenDeleteQuestion(void)
+{
+	M_Menu_LoadGame_f();
+	s_loadgame_menu.cursor = 4;
+	M_Keydown(K_DEL);
+	CHECK(menukeyitem_delete);
+}
+
+static void
+OpenBox(void)
+{
+	M_Menu_SaveGame_f();
+	s_savegame_menu.cursor = 1;
+	M_Keydown(K_ENTER);
+	CHECK(Menu_PopupActive(&m_popup));
+}
+
+static void
+OpenRunWarning(void)
+{
+	OpenVideoPage((const char *const[]){ "ray tracing...", "optimizer...", NULL });
+	M_GetActiveMenu()->cursor = ItemNamed("run");
+	M_Keydown(K_ENTER);
+	CHECK(Warned(M_GetActiveMenu()->cursor));
+}
+
+static void
+OpenFitWarning(void)
+{
+	OpenVideoPage((const char *const[]){ "preset actions...", NULL });
+	M_GetActiveMenu()->cursor = ItemNamed("fit to this Mac");
+	M_Keydown(K_ENTER);
+	CHECK(Warned(M_GetActiveMenu()->cursor));
+}
+
+/* a page whose binding waits for a key */
+static void
+Wait(void (*open)(void))
+{
+	open();
+	M_GetActiveMenu()->cursor = 2;
+	M_Keydown(K_ENTER);
+	CHECK(menukeyitem_bind);
+}
+
+static void WaitKeys(void) { Wait(M_Menu_Keys_f); }
+static void WaitMultiplayerKeys(void) { Wait(M_Menu_Multiplayer_Keys_f); }
+static void WaitButtons(void) { Wait(M_Menu_ControllerButtons_f); }
+static void WaitAltButtons(void) { Wait(M_Menu_ControllerAltButtons_f); }
+
+static void
+OpenUpscaleRun(void)
+{
+	OpenUpscaleProgress();
+	up_running = 1;
+}
+
+/*
+ * Security I1 of the review: the loading picture stands until the level is
+ * there, for two minutes, or for as long as a server says "loading", and Back
+ * is the only way out of a menu for a player with touch alone. What it does
+ * in each menu that a command opens, and in each state of one: it goes one
+ * step back, and selects nothing, binds nothing and deletes nothing.
+ */
+static void
+test_back_under_the_loading_picture(void)
+{
+	/* the states in which the first press ends something and the page stays, then those in which it leaves it */
+	static const struct { const char *name; void (*open)(void); qboolean stays; } states[] = {
+		{ "the delete question", OpenDeleteQuestion, true }, { "a message box", OpenBox, true },
+		{ "a wait for a key", WaitKeys, true }, { "a wait for a key, multiplayer", WaitMultiplayerKeys, true },
+		{ "a wait for a button", WaitButtons, true }, { "a wait for a second button", WaitAltButtons, true },
+		{ "textures being upscaled", OpenUpscaleRun, true },
+		{ "the warning of \"run\"", OpenRunWarning, false }, { "the warning of \"fit to this Mac\"", OpenFitWarning, false },
+	};
+	const int nstates = (int)ARRLEN(states);
+	int walked = 0;
+
+	OnGlass(&glasses[0]);
+	fake_state = SAVE_GOOD;
+	fake_named = true;
+
+	for (int n = 0; n < (nstates + ncommands) * 2 * 2; n++)
+	{
+		const int i = n / 4 - nstates, before = failed;
+		const qboolean loading = n & 1;
+		const char *const name = (i < 0) ? states[n / 4].name : commands[i].name;
+		menuframework_s *m;
+		qboolean stays;
+		int depth;
+
+		japanese_confirm = (n & 2) != 0;
+		cls.state = ca_active;
+		M_ForceMenuOff();
+		num_video_set = up_running = up_cancels = 0;
+		((i < 0) ? states[n / 4].open : commands[i].open)();
+		m = M_GetActiveMenu();
+		stays = (i < 0) ? states[n / 4].stays : menukeyitem_bind;
+
+		if (!m)
+		{
+			/* the video menu's command is a stub here, and "menu_ (video, question)" opens that page */
+			CHECK(!strcmp(name, "menu_video"));
+			continue;
+		}
+
+		PadRests();
+		command[0] = removed[0] = '\0';
+		SCR_BeginLoadingPlaque();
+		FrameAfter(16);
+
+		/* this one's box, "Searching for local servers", has an end */
+		if (!stays && Menu_PopupActive(&m_popup))
+		{
+			NothingElseActs(loading);
+			PressAndLift(Leaves(), loading);
+			CHECK(M_GetActiveMenu() == m && !Menu_PopupActive(&m_popup));
+		}
+
+		NothingElseActs(loading);
+		depth = m_menudepth;
+		PressAndLift(Leaves(), loading);
+		CHECK(m_menudepth == depth - !stays && !menukeyitem_bind && !menukeyitem_delete && !Menu_PopupActive(&m_popup));
+		CHECK(!stays || M_GetActiveMenu() == m);
+		CHECK(!command[0] && !removed[0] && !set_calls);
+		CHECK(up_cancels == (stays && m == &s_upscale_progress_menu) && !up_running);
+
+		/* and so on, out of every menu under it, to the game, where the console button is */
+		while (M_GetActiveMenu())
+		{
+			NothingElseActs(loading);
+			depth = m_menudepth;
+			PressAndLift(Leaves(), loading);
+			CHECK(m_menudepth == depth - 1);
+
+			if (m_menudepth >= depth)
+			{
+				break;
+			}
+		}
+
+		CHECK(cls.key_dest == key_game && cls.disable_screen && !command[0] && !removed[0]);
+		SCR_EndLoadingPlaque();
+		PadRests();
+		walked++;
+
+		if (failed != before)
+		{
+			printf("  Back under the loading picture, %s, joy_confirm %d%s\n", name, japanese_confirm,
+				loading ? ", \"loading\" in every turn" : "");
+		}
+	}
+
+	printf("menukey_test: Back under the loading picture, %d walks\n", walked);
+	M_ForceMenuOff();
+	japanese_confirm = false;
+	video_real = false;
+	num_video_set = 0;
+	cls.state = ca_uninitialized;
+	fake_state = SAVE_EMPTY;
+	fake_named = false;
+}
+
 /*
  * A server's "changing" with a menu open: the loading picture stands over
  * it, or, over a cinematic, in its place. A finger does nothing until a frame
- * has shown the menu again, and a key does what it did.
+ * has shown the menu again, but for Back, and a key does what it did.
  */
 static void
 test_loading_picture(int cinematic)
@@ -4195,6 +4457,73 @@ test_loading_picture(int cinematic)
 		PadRests();
 	}
 
+	/* Back leaves the menu, under one line "loading" and with one in every turn, at once and when that has lasted longer
+	   than one picture stands; also a press that began before the picture came. With "joy_confirm 1" OK does, not Back */
+	for (int n = 0; n < 2 * 2 * 2 * 2; n++)
+	{
+		const qboolean every = n & 1, held = (n & 2) != 0, later = (n & 4) != 0;
+		const int before = failed;
+
+		japanese_confirm = n / 8;
+		cl.cinematictime = cinematic;
+		M_Menu_Main_f();
+		M_Menu_SaveGame_f();
+		PadRests();
+		m->cursor = 6;
+		command[0] = removed[0] = '\0';
+
+		if (held)
+		{
+			FingerDownOnNow(2, Leaves());
+		}
+
+		SCR_BeginLoadingPlaque();
+		cl.cinematictime = 0;
+		FrameAfter(16);
+		PadEvents();
+
+		if (held)
+		{
+			PadRests();
+		}
+		else
+		{
+			/* 121 s: one line's picture has gone, and the menu is on the screen again */
+			for (int s = 0; s < (later ? 122 : 0); s++)
+			{
+				FrameAfter(1000);
+
+				if (every)
+				{
+					SCR_BeginLoadingPlaque();
+				}
+			}
+
+			CHECK((cls.disable_screen != 0) == (every || !later));
+
+			if (cls.disable_screen)
+			{
+				NothingElseActs(every);
+			}
+
+			PressAndLift(Leaves(), every);
+		}
+
+		CHECK(M_GetActiveMenu() == &s_main && !command[0]);
+		PressAndLift(Leaves(), every);
+		CHECK(!M_GetActiveMenu() && cls.key_dest == key_game && !command[0]);
+		SCR_EndLoadingPlaque();
+		M_ForceMenuOff();
+		PadRests();
+
+		if (failed != before)
+		{
+			printf("  Back under the loading picture%s, joy_confirm %d%s%s\n", held ? ", held before" : "", japanese_confirm,
+				every ? ", \"loading\" in every turn" : "", later ? ", after 121 s" : "");
+		}
+	}
+
+	japanese_confirm = false;
 	cls.state = ca_uninitialized;
 	cl.cinematictime = 0;
 	fake_state = SAVE_EMPTY;
@@ -4234,6 +4563,7 @@ test_taps(void)
 	test_pad_from_the_game();
 	test_tap_between_the_keys();
 	test_box_went_by_itself();
+	test_back_under_the_loading_picture();
 	test_loading_picture(0);
 	test_loading_picture(1);
 	test_video_left();
