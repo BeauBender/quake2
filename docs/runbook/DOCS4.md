@@ -1,8 +1,8 @@
 # A runbook records measurements and decisions (DOCS4)
 
 Words only (#1468). The rule is stated once, in
-[`docs/README.md`](../README.md#what-a-runbook-holds), which the
-`docs/runbook/` row of the repository map points to.
+[`README.md`](README.md#what-a-runbook-holds) of this directory, behind the rule
+that a card writes its results to its own file here.
 
 No check refuses a heading that recounts a review, and
 `tests/check-runbook-headings.sh` is unchanged. Runbooks already on main stay
@@ -21,9 +21,8 @@ with `## ` and `### ` lines outside fenced blocks, matched without case:
 | `## Review round N` or `### Review round N`, the narrowest tried with both levels | 76 | 54 |
 | `## Review round N` with nothing after it | 63 | 47 |
 
-A baseline was to be added only at about 60 lines or fewer, so every one of
-these is too long. The narrowest ones also let through `## Round 2` and
-`## Rework round 1`.
+A list of 63 to 211 old headings would have to be kept, and the narrowest
+pattern still misses `## Round 2` and `## Rework round 1`.
 
 The word match also takes headings that recount nothing, among them "The
 `config.cfg` round trip: only the player's bindings are written" (FIX156),

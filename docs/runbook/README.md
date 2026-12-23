@@ -19,6 +19,15 @@ and where they both add a line to `INDEX.md`, the merge is by union
 (`.gitattributes` marks it `merge=union`, and nothing else), keeping both
 lines, so it needs no hand resolution.
 
+## What a runbook holds
+
+A file under `docs/runbook/` records what was decided and why, what was
+measured and on which commit, the limits of the result, and what is left
+open. It does not record the history of its review: which review found what,
+rounds of rework, reworded sentences or who said what. That history is in the
+pull request and its commits. When a finding changes the result, correct the
+text so that it states the result as it now is, with the reason.
+
 The review stamp carries across a merge of the default branch for such a
 file because it compares a union-merged doc-only file as a multiset of
 lines. `INDEX.md` counts as doc-only: the repository's gate configuration
