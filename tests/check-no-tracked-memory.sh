@@ -41,7 +41,8 @@
 # mktemp -d, on throwaway repositories there. It shows the check fails, each
 # time with the message of the rule the case stands for, on
 # each spelling above, on a symlink and a submodule at .claude/memory, on
-# names that break each of the three rules on entries, on a
+# names that break each of the three rules on entries (in a repository with
+# core.quotePath off, as a person may have it), on a
 # nested clone staged with add -A, on either ignore rule missing, on negated or
 # narrower rules that leave memory files not ignored (.claude/memory/*.md,
 # .claude/memory/probe.md, .claude/memory/* with a negation after it), on
@@ -200,10 +201,19 @@ check()
 		return 1
 		;;
 	esac
-	if ! ignored "$1" -q .claude/settings.local.json; then
+	rc=0
+	ignored "$1" -q .claude/settings.local.json || rc=$?
+	case "$rc" in
+	0) ;;
+	1)
 		echo "$me: .claude/settings.local.json is not ignored by .gitignore, so git offers a person's own copy for a commit; add it to .gitignore" >&2
 		return 1
-	fi
+		;;
+	*)
+		echo "$me: git check-ignore failed; cannot tell whether .claude/settings.local.json is ignored" >&2
+		return 1
+		;;
+	esac
 	return 0
 }
 
@@ -375,6 +385,7 @@ selftest()
 	# The names (FIX495).
 	live=.claude/settings.json
 	mkrepo names
+	git -C "${tmp:?}/names" config core.quotePath false
 	for p in $live.md .claude/hooks/a.sh .claude/hooks/b.sh sub/$live 'a b/~$*[x]'; do
 		entry names 100644 "$p"
 	done
@@ -429,7 +440,7 @@ selftest()
 	shim check-ignore git ' check-ignore ' 128 'git check-ignore failed'
 	shim tr tr '' 1 'tr failed'
 	shim awk awk '' 2 'awk failed'
-	shim check-ignore-settings git ' -q -- .claude/settings.local.json ' 128 '.claude/settings.local.json is not ignored'
+	shim check-ignore-settings git ' -q -- .claude/settings.local.json ' 128 'git check-ignore failed; cannot tell whether .claude/settings.local.json'
 	shim grep-paths grep 'claude/memory' 2 'cannot scan the tracked paths'
 	shim grep-gitlinks grep '^160000' 2 'cannot scan the index entries'
 
