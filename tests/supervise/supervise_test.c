@@ -176,14 +176,18 @@ runs(const struct proc *p)
 	return st != 0 && st != SZOMB;
 }
 
-/* note: pid is a process of the case; one that has gone already needs no note */
+/*
+ * note: pid is a process of the case; one that has gone already needs no
+ * note. The parent that a fake names is launchd (1) when its program has
+ * gone, which is no process of the case.
+ */
 static void
 note(struct run *r, pid_t pid)
 {
 	struct proc p = { pid, { 0, 0 } };
 	int i;
 
-	if (r->npr >= MAXPR || look(pid, &p.start) == 0)
+	if (pid <= 1 || pid == getpid() || r->npr >= MAXPR || look(pid, &p.start) == 0)
 	{
 		return;
 	}
