@@ -2528,6 +2528,7 @@ f267_game_change(void *arg)
 	f267_requests();
 	(*(int *)arg & 1 ? Cmd_ExecuteServerString : Cmd_ExecuteString)(line);
 	T_EQ_STR(FS_Gamedir(), va("%s/data/f267mod", t_tmpdir()));
+	t_console_rearm();
 	t_console_reset();
 	f267_answer(way == 1 ? 50 : 100, "def");
 	said = strstr(t_console(), stopped);
