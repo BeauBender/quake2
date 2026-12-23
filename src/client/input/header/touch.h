@@ -165,12 +165,13 @@ void Touch_SetMode(touch_t *t, int menu);
 
 /*
  * A tap in the menu mode (TASK358): a finger that goes down on no control,
- * nor between the four keys of the pad (FIX505), never gets further than TOUCH_TAP_SLOP points from that place, and lifts,
- * however long that takes. Touch_Tapped is asked for the finger that lifts,
- * before Touch_Up, and gives the place where it went down, in points; for a
- * finger the system took away it is not asked. What lets every finger go
- * (above and below) leaves no tap, nor does a safe rectangle that changed
- * meanwhile, since the picture moved under the finger.
+ * nor between the four keys of the pad (FIX505), never gets further than
+ * TOUCH_TAP_SLOP points from that place, and lifts, however long that takes.
+ * Touch_Tapped is asked for the finger that lifts, before Touch_Up, and gives
+ * the place where it went down, in points; for a finger the system took away
+ * it is not asked. What lets every finger go (above and below) leaves no tap,
+ * nor does a safe rectangle that changed meanwhile, since the picture moved
+ * under the finger.
  */
 #define TOUCH_TAP_SLOP 10.0f
 int Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y);

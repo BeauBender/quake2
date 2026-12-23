@@ -6,8 +6,8 @@ A tap on an item is now a press at that place, the press a pinch already is on v
 
 ## The way of a tap
 
-1. `Touch_Down` (`src/client/input/touch.c`): in the menu mode a finger that lands on no control is kept as a
-   press, with the place where it went down.
+1. `Touch_Down` (`src/client/input/touch.c`): in the menu mode a finger that lands on no control, nor between the
+   four keys of the pad ([FIX505](FIX505.md)), is kept as a press, with the place where it went down.
 2. `Touch_Motion`: further than 10 points (`TOUCH_TAP_SLOP`) from that place it is a press no more, wherever it
    lifts. There is no time limit.
 3. `IN_TouchTapped` (`src/client/input/sdl3.c`), on `SDL_EVENT_FINGER_UP` only: brings the layout, the mode and the
@@ -31,11 +31,13 @@ the last motion's (`S/events/SDL_touch.c:457-459`). A touch that the system take
 | a menu opens over the game, or the last one closes | `Touch_SetMode` lets every finger go |
 | another menu, the next page of saved games, a warning, the delete question, a wait for a key, a message box that opens or ends, a server found, another `r_menuscale` | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
 | one of these has happened, and no frame has shown it yet | the same: each answer of `M_PageNumber` is a new one until `M_Draw` |
+| the loading picture stands over the menu, or did and no frame has shown the menu since | the same ([FIX505](FIX505.md)) |
 | the safe rectangle moves or changes its size | `Touch_SetLayout`: the picture moved under the finger |
 | the controls are hidden (a controller is connected) | `Touch_SetShown` lets every finger go |
 | the console or a chat message is up when it lifts | `IN_TouchTapped`: a menu only |
 
-A finger that was down before is not taken up again: it has to lift first.
+A finger that was down before is not taken up again: it has to lift first. The buttons of the touch pad have the same
+rule since [FIX505](FIX505.md): the press of a held one reaches the menu only on the page that it began on.
 
 **A warning, a question, a wait for a key.** In these places a select changes what the next select or key does, and
 no page opens. Each keeps that in a flag, and `M_SetArmed` (`menu.c`) alone changes such a flag, which counts as a new
@@ -65,7 +67,9 @@ as a new one.
 
 **A message box** ends by its time, with no key and no new page. On the save page the row behind it writes a saved
 game with no question, so a finger that went down on the box and lifted after it would have overwritten one.
-`M_PageNumber` looks at the count of the boxes opened and at whether one is up.
+`M_PageNumber` looks at the count of the boxes opened and at whether one is up. What lay behind a box that ended by its
+time counts as shown a quarter of a second later than its first frame ([FIX505](FIX505.md)), for a finger that was on its
+way to the box.
 
 **A server found** makes a row of the server list live that did nothing before, and joining one ends the game that
 runs. It counts only while that list is on top, and not under a box, where a tap closes the box whatever the row.
@@ -100,6 +104,7 @@ takes another number of lines, write settings, or a preset, only.
 | the saved game about to be deleted | yes; anywhere else is no |
 | a screen that waits for a key | the wait ends, nothing is bound |
 | the d-pad, OK, Back, the console button | what they did; never the item under them |
+| between the four keys of the d-pad | nothing ([FIX505](FIX505.md)) |
 
 **A wait for a key.** The tap is passed on as Esc, wherever it is. On the two controller pages and on the
 multiplayer keys page every button of the touch pad would itself be bound, OK and Back too, so with touch alone these
