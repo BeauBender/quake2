@@ -2,8 +2,9 @@
 # scripts/bench/presets.sh: times the graphics presets (TASK354) and prints one table.
 #
 # Usage: presets.sh --take-screen <commit> [<case>...]
-#   It takes the whole screen, for about an hour (all nine cases): the game starts and ends again
-#   and again, and nobody may use the keyboard or the mouse. --take-screen says that they know.
+#   It takes the whole screen, for about an hour (all nine cases, an estimate; 3.6 hours at most by
+#   the bounds of its runs, pre-warms and waits for a quiet Mac, after the build): the game starts and
+#   ends again and again, and nobody may use the keyboard or the mouse. --take-screen says that they know.
 #   <case> is the name of a scripts/bench/cases/preset-5k-<case>.case; with none, every one runs.
 #   BENCH_Q2_BASEDIR names the game data (docs/runbook/TASK354.md).
 #
@@ -52,8 +53,8 @@ row() {
 		{ v[$1] = v[$1] " " $2 }
 		END {
 			f = med("metric.fps")
-			printf "%-20s %-20s %8s %8s %8s %8s\n", c, substr(v["metric.fps"], 2), (f > 0 ? sprintf("%.2f", 1000 / f) : "-"),
-				med("metric.gpu_frame_ms"), med("metric.gpu_frame_ms_p95"), med("freq.gpu.mhz")
+			printf "%-20s %-20s %8s %11s %10s %8s\n", c, substr(v["metric.fps"], 2), (f > 0 ? sprintf("%.2f", 1000 / f) : "-"),
+				med("metric.presented_rate"), med("metric.drawable_w") "x" med("metric.drawable_h"), med("freq.gpu.mhz")
 		}' "${files[@]}"
 }
 
@@ -64,7 +65,7 @@ for c; do
 	bench baseline get "preset-5k-$c" "$commit" > /dev/null 2>&1 && continue
 	bench baseline put "preset-5k-$c" "$commit" || { st=$?; echo "presets: stopped at the case $c: bench.sh ended with status $st" >&2; break; }
 done
-# ms/frame and what follows are medians of the runs; gpu ms and p95 are of a frame's GPU time
-printf '%-20s %-20s %8s %8s %8s %8s\n' case 'fps of each run' ms/frame 'gpu ms' 'gpu p95' 'gpu MHz'
+# ms/frame and what follows are medians of the runs; presented/s leaves out the frames drawn with no drawable to show them
+printf '%-20s %-20s %8s %11s %10s %8s\n' case 'fps of each run' ms/frame presented/s drawn 'gpu MHz'
 for c in "${seen[@]}"; do row "$c"; done
 exit "$st"

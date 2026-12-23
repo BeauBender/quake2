@@ -119,7 +119,11 @@
 #                                renderer prints each command buffer's GPU
 #                                time), so it is in the case hash; the only
 #                                environment variable a case may set, and
-#                                one the caller may not set (preflight)
+#                                one the caller may not set (preflight).
+#                                Every frame then ends in a wait until the
+#                                GPU has finished it, so a case with
+#                                metric=fps or presented_rate is refused
+#                                (TASK354)
 #     scenario=<name>            the set lines of a pin scenario,
 #                                scripts/pins/scenarios/<name>.cfg of the
 #                                measured commit (part of the inputs id),
@@ -333,6 +337,13 @@ q2_check_settings() {
 		q2_say "frames= needs pace=timedemo: no other run prints the timedemo line"
 		_qs_bad=1
 	fi
+	_qs_m=$(bench_case_get metric)
+	case $(q2_word env.MTL_GPU_TIME).$_qs_m in
+	1.fps | 1.presented_rate)
+		q2_say "env.MTL_GPU_TIME=1 makes every frame wait until the GPU has finished it, so metric=$_qs_m would not be the rate of play: leave it out, or measure gpu_frame_ms"
+		_qs_bad=1
+		;;
+	esac
 	_qs_s=$(q2_word seconds)
 	if [ "$_qs_bad" -eq 0 ] && [ "$(bench_case_wall)" -lt $((_qs_s + 20)) ]; then
 		q2_say "the case's wall ($(bench_case_wall) s) leaves less than 20 s past seconds=$_qs_s for the engine to quit"
