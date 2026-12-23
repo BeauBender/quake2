@@ -382,6 +382,11 @@ void Cbuf_AddLine(const char *text);
 /* go into a full buffer. A caller that has a line in pieces uses this, */
 /* never one call for each piece. */
 
+void Cbuf_AddKeptText(const char *text);
+
+/* Cbuf_AddText for the engine's own commands behind a change that has */
+/* happened: no runaway text in the same run of the buffer takes them along. */
+
 void Cbuf_InsertText(char *text);
 
 /* when a command wants to issue other commands immediately, the text is */
@@ -413,6 +418,12 @@ void Cbuf_AddBindingLine(const char *text, int whose, const char *key);
 void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
+
+qboolean Cbuf_MayChangeGame(const char *dir);
+
+/* False, with a line, if the line that runs does not change the game */
+/* directory: text has started too much other text in this run of the */
+/* buffer (FIX507). True outside of the buffer's lines. */
 
 qboolean Cbuf_ConfigBegins(void);
 void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
@@ -502,7 +513,8 @@ qboolean Cbuf_AddLateCommands(void);
 void Cbuf_Execute(void);
 
 /* Pulls off \n terminated lines of text from the command buffer and sends */
-/* them through Cmd_ExecuteString.  Stops when the buffer is empty. */
+/* them through Cmd_ExecuteString.  Stops when the buffer is empty, at a */
+/* "wait", and when the player's text starts too much other text (FIX507). */
 /* Normally called once per frame, but may be explicitly invoked. */
 /* Do not call inside a command function! */
 

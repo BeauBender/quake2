@@ -522,37 +522,23 @@ TEST(cmd_alias)
 	/* Redefining replaces; aliases may call aliases. */
 	T_EQ_STR(run("alias t_greet echo again\nalias t_outer t_greet\nt_outer\n"), "again \n");
 
-	/* A self-recursive alias stops at ALIAS_LOOP_COUNT. */
-	run("alias t_loop t_loop\nt_loop\n");
-	T_CONSOLE_HAS("ALIAS_LOOP_COUNT");
+	/* A self-recursive alias is stopped (FIX507, test_cbuf_runaway.c),
+	   and 16 of them that end by themselves are not, as before. */
+	T_EQ_STR(run("alias t_loop t_loop\nt_loop\n"),
+		"Stopped at \"t_loop\": too much text started by other text in one frame. "
+		"What it queued is dropped. A loop needs a \"wait\".\n");
 
-	/* The exact limit. Cbuf_Execute resets alias_count; Cmd_ExecuteString
-	   refuses the expansion that makes ++alias_count reach
-	   ALIAS_LOOP_COUNT (16). So one Cbuf_Execute may expand 15 aliases
-	   and the 16th is refused. t_c1 .. t_c16 is a chain in which each
-	   alias runs the next and t_c16 echoes: starting at t_c2 takes 15
-	   expansions and reaches the echo, starting at t_c1 takes 16 and
-	   stops one short of it. */
 	{
 		char def[64];
 		int k;
 
 		for (k = 1; k <= 16; k++)
 		{
-			if (k < 16)
-			{
-				Com_sprintf(def, sizeof(def), "alias t_c%d t_c%d\n", k, k + 1);
-			}
-			else
-			{
-				Com_sprintf(def, sizeof(def), "alias t_c%d echo reached\n", k);
-			}
-
+			Com_sprintf(def, sizeof(def), (k < 16) ? "alias t_c%d t_c%d\n" : "alias t_c%d echo reached\n", k, k + 1);
 			run(def);
 		}
 
-		T_EQ_STR(run("t_c2\n"), "reached \n");
-		T_EQ_STR(run("t_c1\n"), "ALIAS_LOOP_COUNT\n");
+		T_EQ_STR(run("t_c1\n"), "reached \n");
 	}
 
 	/* vstr runs a cvar's value as a command. */

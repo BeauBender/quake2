@@ -1148,6 +1148,12 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 				Cvar_NoteWriter(var, was);
 				Z_Free(latched);
 			}
+			else if (!strcmp(var->name, "game") && cvar_writer == WRITER_LINE &&
+				!Cbuf_MayChangeGame(value))
+			{
+				/* config files that name each other's directory (FIX507) */
+				return var;
+			}
 			else
 			{
 				var->latched_string = NULL;

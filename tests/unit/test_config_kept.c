@@ -56,8 +56,8 @@ static char bad_path[MAX_OSPATH];
 static int bad_after;
 
 /* A change of the game directory looks for a hundred numbered paks in each
-   place. The test with a thousand changes has none, and says so. */
-static qboolean no_paks;
+   place. The tests with a thousand changes have none, and say so. */
+qboolean no_paks;
 
 #ifdef __APPLE__
 static int bad_left;
