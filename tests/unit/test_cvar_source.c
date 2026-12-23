@@ -200,6 +200,35 @@ TEST(cvar_set_by_player_takes_only_its_own_value)
 	cs_teardown();
 }
 
+static void
+T_CsByPlayer_f(void)
+{
+	Cvar_SetByPlayer("t_cs_menu", Cmd_Argv(1));
+}
+
+/* In a line the line's owner has the value: a server's stays the
+   server's, the same value and another. */
+TEST(cvar_set_by_player_in_a_line)
+{
+	cs_setup();
+
+	if (!Cmd_Exists("t_cs_by_player"))
+	{
+		Cmd_AddCommand("t_cs_by_player", T_CsByPlayer_f);
+	}
+
+	server_line("set t_cs_menu 1\n");
+	server_line("t_cs_by_player 1\n");
+	T_CHECK(Cvar_ServerWrote("t_cs_menu"));
+	server_line("t_cs_by_player 2\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_menu"), "2");
+	T_CHECK(Cvar_ServerWrote("t_cs_menu"));
+	player_line("t_cs_by_player 2\n");
+	T_CHECK(!Cvar_ServerWrote("t_cs_menu"));
+
+	cs_teardown();
+}
+
 /* The player writes the server's cvar again, with `set` or with the
    bare `name value` form: it is the player's. A server line that
    writes the value it already has leaves it the player's; one that

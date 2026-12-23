@@ -571,7 +571,7 @@ static unsigned s_gfx_own;	/* a bit for each row whose item the player moved sin
 static int GfxChosen(void);
 static void GfxForPage(void);
 static void GfxRule(void);
-static qboolean GfxLeave(void);
+static int GfxLeave(void);
 static qboolean GfxRefused(qboolean failed);
 static void PagesRefresh(void);
 
@@ -595,8 +595,8 @@ Was(const char *cvar)
 	return (was_t){ Cvar_VariableValue(cvar), Cvar_ServerWrote(cvar) };
 }
 
-/* A server's value is not put back over one that is the player's by now (a preset, a line of their own): it would be
-   saved as theirs (FIX158). */
+/* A server's value is not put back over one that is the player's by now ("restore my settings", a line of
+   their own): it would be saved as theirs (FIX158). */
 static qboolean
 PutBack(const char *cvar, was_t old)
 {
@@ -696,7 +696,8 @@ LeaveRestart(void)
 static void
 LeavePage(menuframework_s *page)
 {
-	qboolean restart = (page == &s_opengl_menu) && GfxLeave();
+	const int preset = (page == &s_opengl_menu) ? GfxLeave() : 0;
+	qboolean restart = preset > 1;
 
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
 	{
@@ -711,6 +712,7 @@ LeavePage(menuframework_s *page)
 	}
 	if (restart)
 	{
+		s_gfx_try.waits |= preset > 0;	/* a preset with no restart of its own goes back with the item that has one */
 		LeaveRestart();
 	}
 	if (page == &s_opengl_menu)
@@ -2718,10 +2720,11 @@ GfxWrite(int i, const char *v)
 	return !same && r->restart != 0;
 }
 
-/* the preset that the player moved the list to is written; true when it needs a restart, which the caller asks for. In a
-   server's line, which closed the page then, it is dropped: the line would choose the moment, and own the values. But
-   for one that ends the connection: Com_Error has reset the source by then, and the page is left as by any way out. */
-static qboolean
+/* the preset that the player moved the list to is written: 0 when none was, 2 when it needs a restart, which the caller
+   asks for, else 1. In a server's line, which closed the page then, it is dropped: the line would choose the moment, and
+   own the values. But for one that ends the connection with an error: Com_Error has reset the source by then, and the
+   page is left as by any way out. */
+static int
 GfxLeave(void)
 {
 	const int p = GfxChosen();
@@ -2730,12 +2733,12 @@ GfxLeave(void)
 
 	if (p < 0)
 	{
-		return false;
+		return 0;
 	}
 	s_gfx_list.curvalue = s_gfx_opened;	/* written or dropped, it waits no more */
 	if (Cbuf_ExecutingServerText())
 	{
-		return false;
+		return 0;
 	}
 	s_gfx_try.saved = GfxSaveOnce() || (!first && s_gfx_try.saved);
 	for (int i = 0; i < VidRules_GfxNum(); i++)
@@ -2764,7 +2767,7 @@ GfxLeave(void)
 		restart |= GfxWrite(i, v);
 	}
 	s_gfx_try.waits |= restart;
-	return restart;
+	return restart ? 2 : 1;
 }
 
 /* a page is opened from the video page: it builds on the preset, which is in force there */
@@ -2773,7 +2776,7 @@ GfxForPage(void)
 {
 	if (GfxChosen() >= 0)
 	{
-		if (GfxLeave())
+		if (GfxLeave() > 1)
 		{
 			LeaveRestart();
 		}

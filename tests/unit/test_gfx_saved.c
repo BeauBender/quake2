@@ -2576,8 +2576,8 @@ TEST(gfxleave_back_is_no_change)
 }
 
 /* a server's line that leaves the page, or that opens one from it, drops the choice: it writes nothing then, nor later;
-   but for one that ends the connection ("disconnect"), where Com_Error has made the source the player's again before the
-   menu is closed: the page is then left as by any way out */
+   but for one that ends the connection with an error ("disconnect"), where Com_Error has made the source the player's
+   again before the menu is closed: the page is then left as by any way out */
 TEST(gfxleave_a_servers_line_applies_nothing)
 {
 	static const char *const lines[] = { "t_gs_close\n", "t_gs_open\n", "t_gs_actions\n" };
@@ -2738,6 +2738,41 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.7");
 	T_EQ_STR(gs_saved("r_retexturing"), "0");
 	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+
+	/* a preset with no restart of its own goes back with the item that asked for one: here "aniso filtering" and
+	   "presentation", moved after it, have the values that would need one; the save that it filled is empty again */
+	gs_custom(0);
+	Cvar_Set("r_anisotropic", "2");
+	char row[512];
+
+	Q_strlcpy(row, gs_row(), sizeof(row));
+	Cvar_Set("r_anisotropic", "0");
+	gs_choose(VIDGFX_QUALITY);
+	gs_step("aniso filtering", 1);
+	gs_step("presentation", 1);
+	gs_fails = "metal";
+	gs_fails_with = "r_metalfx_scale";
+	gs_fails_at = 0.75;
+	gs_leave();
+	T_EQ_INT(gs_restarts, 2);
+	T_EQ_STR(vid_loaded_renderer, "metal");
+	T_EQ_STR(gs_row(), row);
+	T_CHECK(strstr(gs_said, "\ngraphics preset") && strstr(gs_said, "\npresentation"));
+
+	/* but one that a server's line dropped was not written: what an earlier preset wrote, and ran with, stays */
+	gs_custom(0);
+	gs_choose(VIDGFX_BALANCED);
+	gs_leave();
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	gs_step("brightness", 1);
+	gs_fails = "metal";
+	gs_fails_with = "vid_gamma";
+	gs_fails_at = Cvar_VariableValue("vid_gamma");
+	gs_line(true, "t_gs_close\n");
+	gs_frame();
+	T_CHECK(strstr(gs_said, "\nbrightness") && !strstr(gs_said, "graphics preset"));
+	gs_in_force(VIDGFX_BALANCED);
 
 	/* kept with a "yes" under another renderer: when that one does not start later, it is not the preset's doing */
 	gs_custom(0);
