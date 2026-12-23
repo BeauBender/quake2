@@ -110,8 +110,14 @@ run, not that of the head, and the tree of its first parent, the tip of the
 base. The earlier run's merge commit must have both. The first tree holds the
 workflow, the scripts and the checks, and the two trees together are all that
 the selection of the harness checks and of the mutants reads (`HEAD^1..HEAD`,
-`scripts/ci-checks.sh`), so an equal pair is the same suite. What the base was
-called when the earlier run started does not matter. A pull request can skip
+`scripts/ci-checks.sh`), so an equal pair is the same suite, but for the image.
+A job of an even attempt asks for `macos-15`
+([PERF15](../runbook/PERF15.md)), where `tests/check-upscale-vt.sh` leaves out
+its fake cases and their mutants and still ends ok, and the lookup accepts a run
+that passed so. A head that skipped the suite on such a run has no pass of those
+cases from it; what that asks of a change to their files is in
+[`.claude/rules/upscale-vt.md`](../../.claude/rules/upscale-vt.md). What the base
+was called when the earlier run started does not matter. A pull request can skip
 the suite while its own head has another tree than the merge commit, which is
 safe: the jobs would have tested the merge commit, and the lookup on `main`
 does not accept such a run, because it selects runs by the tree of their head.
@@ -232,7 +238,9 @@ success or not at all.
   nothing does.
 - Nobody can start CodeQL on the tip of `main` by hand; the next one is the
   nightly run. The whole suite can be started there: "Re-run all jobs" on the
-  push run.
+  push run. The first such re-run is attempt 2 and asks for `macos-15`, which
+  leaves out the fake cases of `tests/check-upscale-vt.sh`; a second one asks
+  for `macos-latest`.
 - A head whose tree already passed is not tested again. What only a second run
   would show, a failure from chance or from a new runner image or Xcode, waits
   for the nightly run. That head has no test build artifact; the run it names
