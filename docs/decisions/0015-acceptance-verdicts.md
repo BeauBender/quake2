@@ -25,6 +25,8 @@ every box unticked, so a ticked box said nothing either.
 2. The rule is checked by a script, not by a reviewer. Its criteria are the
    list items under an `## Acceptance` or `## Acceptance criteria` heading
    (levels 2 to 4); `scripts/card-acceptance.sh` states the grammar.
+   A body with task boxes outside fenced code and no such heading is refused
+   as well, so criteria under another heading cannot pass unread (FIX509).
 3. A card closed as completed with a criterion that has no verdict is
    reopened as `state:review`, with a comment naming the criteria, and the
    workflow run fails. This holds for every way a card closes: a merged pull
