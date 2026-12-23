@@ -11,6 +11,10 @@
 #     shared.c (what ref_metal takes from them unchanged) and the shim's
 #     mgl_raster.c behind tests/metal/rm_host_shim.c (its viewport); the
 #     model checks (N7) link files/models.c, the shared MD2 and SP2 loader.
+#     tests/metal/rm_lightload_test.c, a map's light data from the file to
+#     the light maps and the light under an entity (rm_model.c whole, with
+#     rm_light.c, rm_lightmap.c, rm_pure.c and the shared loaders, FIX473),
+#     is compiled and run the same way.
 #     tests/metal/rm_rt_test.c, the pure part of the ray tracing (rm_rt.c,
 #     RT1, TASK53), is compiled and run the same way, with rm_pure.c, and
 #     so is tests/metal/rm_md5_test.c, the MD5 models (rm_md5.c as it
@@ -444,6 +448,25 @@ else
 	case $host in *", 0 failed") ;; *) bad "tests/metal/rm_host_test.c printed no result line"; host="";; esac
 fi
 seg 1 "${host:-host test}"
+
+# a map's light data from the file to the light maps and the light under an entity (FIX473): rm_model.c whole,
+# with the sign comparison gl1's loader has too (Mod_LoadLeafs)
+lload=""
+# shellcheck disable=SC2086 # flags is a word list
+if ! cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_lightload_test" \
+	tests/metal/rm_lightload_test.c "$rm_dir/rm_light.c" "$rm_dir/rm_lightmap.c" "$rm_dir/rm_pure.c" \
+	"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/models.c \
+	src/client/refresh/files/pvs.c src/client/refresh/files/surf.c src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_lightload_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_lightload_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_lightload_test.c failed"
+else
+	lload=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_lightload_test: //')
+	case $lload in *", 0 failed") ;; *) bad "tests/metal/rm_lightload_test.c printed no result line"; lload="";; esac
+fi
+seg 1.5 "; light data ${lload:-host test}"
 
 # the pure part of the ray tracing (RT1, TASK53): rm_rt.c with rm_pure.c, whose entity matrix it reuses
 rt=""
