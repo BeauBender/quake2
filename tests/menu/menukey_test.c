@@ -197,7 +197,8 @@ qboolean Cbuf_ExecutingServerText(void) { return as_server; }
 /* cmdparser.c's, which tests/unit/test_menu_saved.c has: what the player does is in no line, and the line goes on after it */
 cbufline_t Cbuf_BeginKey(void) { const cbufline_t line = { as_server, 0 }; as_server = false; return line; }
 void Cbuf_EndKey(cbufline_t line) { as_server = line.source; }
-qboolean IN_InputOpen(void) { return true; }
+static qboolean input_closed;	/* a pin run, which drops every press */
+qboolean IN_InputOpen(void) { return !input_closed; }
 static long zone_bytes, zone_blocks;
 
 void *
@@ -3870,10 +3871,13 @@ Cbuf_AddBindingLine(const char *text, int whose, const char *key)
 static void
 ButtonEvent(int key, qboolean down)
 {
-	const cbufline_t line = Cbuf_BeginKey();
+	if (IN_InputOpen())
+	{
+		const cbufline_t line = Cbuf_BeginKey();
 
-	Key_Event(key, down, true);
-	Cbuf_EndKey(line);
+		Key_Event(key, down, true);
+		Cbuf_EndKey(line);
+	}
 }
 
 /* a press of a button of the touch pad, as IN_Update has it */
@@ -5395,6 +5399,13 @@ test_back_on_an_unshown_look(void)
 		NothingElseActs(loading);
 		depth = m_menudepth;
 		video_writes = num_video_set;
+
+		/* a pin run drops Back as it drops every press */
+		input_closed = true;
+		PressAndLift(TZM_BACK, loading);
+		input_closed = false;
+		CHECK(M_GetActiveMenu() == m && m_menudepth == depth && up_running == runs && !up_cancels);
+		CHECK((menukeyitem_bind || menukeyitem_delete || Menu_PopupActive(&m_popup)) == (stays && !runs));
 		PressAndLift(TZM_BACK, loading);
 		CHECK(m_menudepth == depth - !stays && !menukeyitem_bind && !menukeyitem_delete && !Menu_PopupActive(&m_popup));
 		CHECK(!stays || M_GetActiveMenu() == m);
