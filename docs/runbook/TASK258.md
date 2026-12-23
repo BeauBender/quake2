@@ -268,7 +268,9 @@ Nothing calls the grant yet. What changed in `scripts/lib/grant.c`:
   it as "cannot open the guard". So such an open is tried again, at most 100 times.
 - `--wait` takes 0 to 999999999; 0 is one try.
 - At start-up `SIGALRM` is unblocked and caught, and `SIGCHLD` is set to its default. An
-  inherited ignore on INT is kept, both in the grant and in the command.
+  inherited ignore on INT is kept, both in the grant and in the command (and, since
+  [FIX313](FIX313.md), on TERM, HUP and QUIT alike: cases `hup-kept`, `quit-kept` and
+  `term-ignored`).
 - The holder file holds the set, the grant's pid, the command's pid (0 until it is
   spawned), the time of the grant and the label. A ticket holds the set, the pid, the
   time it asked and the label. Labels are kept on one line, with control characters
@@ -308,9 +310,10 @@ The last four rows came from the slice 3a review panel. The rules they hold:
   or `..` (64). `O_NOFOLLOW` guards only the last component, so `<link>/.` reached the
   link's target while `<link>` was refused (70). Links in the components before the last
   are followed, as macOS's `/tmp` is one.
-- At start-up `SIGTERM`, `SIGHUP` and `SIGINT` (unless INT is inherited as ignored) are
-  unblocked beside `SIGALRM`, so an inherited mask cannot stop them being sent on to the
-  command.
+- At start-up `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` are unblocked beside
+  `SIGALRM`, whatever was inherited, so an inherited mask cannot stop them being sent on
+  to the command. One of them that was inherited as ignored gets no handler: the ignore
+  is kept (`scripts/lib/grant.c`, `signal_stop`).
 - A label shows the C0 and C1 controls as `?`: U+0080 to U+009F encoded as UTF-8 (one
   `?` each), and a byte 0x80 to 0x9f outside a valid UTF-8 sequence. Other valid UTF-8
   is kept.
@@ -400,7 +403,8 @@ Contract changes from the plan's list that this part makes:
 - `lock status`: `alive=` and a `holder=unwritten` line no longer reflect the records;
   a lock held by a dead holder's records alone is no longer shown as held.
 - A record left by a KILLed lock shell stays in `<state>/held/<token>/` with nobody to
-  read it; remove such a directory by hand once its command is gone.
+  read it; remove such a directory by hand once its command is gone. (Since
+  [FIX425](FIX425.md) the next lock shell reads it: "What a KILL does now", below.)
 - `lock run` now needs a usable `TMPDIR`: its supervisor's events file is made there
   (it was in the lock directory), so with no usable `TMPDIR` `lock run` exits 2
   ("cannot make a temporary file"), and a command that empties its `TMPDIR` can remove
@@ -649,9 +653,13 @@ a member. When a
 TERM to the lock shell's group has ended the watcher before, the lock shell lives on,
 finishes its stop of the command (KILL after the grace) and then releases (its lock.log
 row, the quiet marker, its records). Where no lock shell is left to release, the hold's
-records, if any, stay in `<state>/held/<token>/` with nobody waiting for them. `lock status` lists each such directory as
-`stale=<token> untold=<pids or none> rm -rf '<path>'` (case `t_lock_needs`, mutant
-`stale-unlisted`); remove it by hand once its commands are gone (`untold=none`).
+records stay in `<state>/held/<token>/`, and the lock shell of each later `lock run`
+waits, within its `BENCH_LOCK_WAIT`, while a group they name has a member. `lock status`
+lists such a directory as `stale=<token> untold=<pids or none> rm -rf '<path>'` (case
+`t_lock_needs`, mutant `stale-unlisted`). One that holds only the command's own record
+(`cmd.<pgid>`) is listed while that command runs; once it has ended the line is left
+out, and the next lock shell removes the record and the directory. One with an
+`untold.*` record stays: remove it by hand once its commands are gone (`untold=none`).
 
 Draining the old lock: the grant does not see a `<state>/lock` directory or a
 `<state>/queue` left by an older harness, nor the records an older harness wrote in

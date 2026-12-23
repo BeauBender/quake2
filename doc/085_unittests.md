@@ -402,7 +402,9 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   `BENCH_LOCK_WAIT` seconds (default 3600), then exits 75. Within the same
   bound it waits, saying which, while a process group still runs that an
   earlier hold recorded before its `lock run` or its lock shell was ended
-  by KILL (FIX425; `lock status` shows that hold as `stale=<token> ...`).
+  by KILL (FIX425; `lock status` shows that hold as `stale=<token> ...`,
+  and the `lock run` that waits as `lock=held`, with its command not
+  started).
   `lock status`
   shows each holder (its label, pid, needs and since) and each waiter in
   the order they are served. While the bridge to an older tree's mkdir
@@ -471,7 +473,8 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   the lock (the header of `scripts/lib/grant.c`);
   and, from the grant, 69 a nested call that needs more than its holder
   holds, 70 the grant's state cannot be used (or the lock state cannot take
-  the record of the command's process group: it is not started), 78 `BENCH_LOCK_CPU` differs
+  the record of the command's process group, or the hold lost `<state>/lock`
+  before its command started: it is not started), 78 `BENCH_LOCK_CPU` differs
   from the count the state records, 127 the grant refused to run a command
   whose process group it cannot watch (it says so; 127 is also a command
   that cannot be run).
