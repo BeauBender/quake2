@@ -1473,6 +1473,62 @@ RW_CHILD(runaway_count_after_an_error)
 	rw_games_child((void *)&n);
 }
 
+/* An error ends a run too: the time since an older run is not given to the
+   server's text in the teardown, which loads the player's files. The word in
+   them that the server has made an alias of is a cvar's name. The minute
+   between a run and an error that comes in none is not the server's. */
+static void
+rw_error_child(void *arg)
+{
+	const qboolean between = *(const int *)arg;
+	int i;
+
+	rw_setup(1 << 30);
+	stub_client_connect();
+	Cvar_Get("sensitivity", "3", 0);
+	Cmd_AddCommand("disconnect", CL_Disconnect_f);
+	rw_file("t_home/autoexec.cfg", "sensitivity 3\nt_mark 6\n");
+	rw_file("t_srv/autoexec.cfg", "t_mark 5\n");
+	rw_run("game t_home\n", false);
+	rw_run("alias t t_mark 7\nalias sensitivity \"t_round;t_slow 3000;sensitivity\"\ngame t_srv\n", true);
+	cbuf_test_usec += 3600000000LL;
+	rw_forget();
+	Cbuf_NewFrame();
+
+	for (i = 0; i < TIMED; i++)
+	{
+		Cbuf_AddServerText("t\n");
+	}
+
+	if (between)
+	{
+		Cbuf_Execute();
+		cbuf_test_usec += 60000000;
+		T_EXPECT_DROP(CL_Disconnect_f());
+	}
+	else
+	{
+		Cbuf_AddServerText("disconnect\n");
+		T_EXPECT_DROP(Cbuf_Execute());
+	}
+
+	t_console_rearm();
+	CL_Drop();
+	T_EQ_INT(marks[7], TIMED);
+	T_CHECK(rounds > 1 && rounds <= SLOW_ROUNDS + 1);
+	T_EQ_INT(marks[6], 1);
+}
+
+TEST(runaway_time_after_an_error)
+{
+	int between;
+
+	for (between = 0; between < 2; between++)
+	{
+		rw_child(rw_error_child, &between, between ? "between two runs" : "in a run");
+	}
+}
+
 /* A line that ends every line that runs, as Com_Error does, and comes back:
    the count of the calls does not go below zero, and the next runs have
    their bound. */

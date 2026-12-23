@@ -715,6 +715,12 @@ Cbuf_ForgetConfig(void)
 void
 Cbuf_ResetSource(void)
 {
+	/* the run ends here, too: its time is a server's up to now (FIX507) */
+	if (cbuf_nested && cbuf_texts[1])
+	{
+		cbuf_ended = Cbuf_Clock();
+	}
+
 	cbuf_source = CBUF_PLAYER;
 	cmd_line_depth = 0;
 	cbuf_nested = 0;
