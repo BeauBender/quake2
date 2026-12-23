@@ -612,6 +612,29 @@ t472_bits(float f)
 	return v;
 }
 
+/* The whole save in the slot t450bad, but the entity at `at` thinks with the
+   function of this name next. */
+static void
+t472_think(int at, const char *name)
+{
+	const int field = at + (int)sizeof(int) + (int)FOFS(think);
+	const int text = t450_text(at, FOFS(think));
+	const int whole = t450_int(field), rest = text + whole;
+	const int len = (int)strlen(name) + 1;
+	FILE *f;
+
+	T_REQUIRE(whole > 0);
+	T_REQUIRE(SV_CopySaveGame("t450ok", "t450bad"));
+	f = fopen(t450_path("t450bad", "t450.sav"), "wb");
+	T_REQUIRE(f != NULL);
+	memcpy(t450_buf + field, &len, sizeof(len));
+	T_CHECK(fwrite(t450_buf, text, 1, f) == 1);
+	T_CHECK(fwrite(name, len, 1, f) == 1);
+	T_CHECK(fwrite(t450_buf + rest, t450_size - rest, 1, f) == 1);
+	memcpy(t450_buf + field, &whole, sizeof(whole));
+	fclose(f);
+}
+
 /* Values of a save that are each in range. */
 TEST(savegame_values_that_do_not_fit)
 {
@@ -727,12 +750,21 @@ TEST(savegame_values_that_do_not_fit)
 	ENT("func_train", movetarget, t450_int(t472_name("last")), NULL);
 	ENT("func_train", movetarget, t450_int(t472_name("hold")), NULL);
 
-	/* what is on no team is its own master */
-	t450_save(T472_LONE);
+	/* what is on no team is its own master; and an item that was dropped
+	   less than a second before the save, which has an owner and the bit
+	   that a turret shoots at */
+	t450_save(T472_LONE
+		"{\n\"classname\" \"misc_insane\"\n\"origin\" \"-200 200 32\"\n\"spawnflags\" \"16\"\n"
+		"\"item\" \"item_silencer\"\n}\n"
+		"{\n\"classname\" \"target_explosion\"\n\"origin\" \"-200 200 40\"\n\"targetname\" \"k\"\n"
+		"\"dmg\" \"200\"\n}\n"
+		"{\n\"classname\" \"trigger_always\"\n\"target\" \"k\"\n\"delay\" \"2.6\"\n}\n");
 	t450_read("t450.sav");
 	ENT("turret_breach", teammaster, -1, NULL);
 	ENT("turret_base", teammaster, -1, NULL);
 	ENT("func_door_rotating", teammaster, -1, NULL);
+	t472_think(t450_class("item_silencer"), "turret_breach_finish_init");
+	t450_load("item_silencer's think", 0, NULL);
 #undef ENT
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
@@ -1005,6 +1037,24 @@ TEST(map_values_that_do_not_fit)
 	t472_run("two drivers on a team of their own, and the second one dies",
 		T472_GUN("t", "b") T472_SEAT("-200 -200 32", "c", "x")
 		T472_GUN("u", "c") T472_SEAT("-200 200 32", "b", "x"), NULL, t472_two_drivers_child);
+	/* what stood between a driver and its turret is gone before they are
+	   linked: the muzzle of a breach in front of them, or a part that a
+	   timer removes, in the first frame, or the driver is linked already */
+	t472_map("a driver whose team lost a muzzle",
+		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"x\"\n\"target\" \"n\"\n}\n"
+		T472_SEAT("-200 -200 32", "b", "t")
+		"{\n\"classname\" \"info_notnull\"\n\"targetname\" \"n\"\n\"team\" \"t\"\n}\n" T472_TURRET, NULL);
+	t472_map("a driver whose team lost a base",
+		"{\n\"classname\" \"func_timer\"\n\"spawnflags\" \"1\"\n\"pausetime\" \"-1\"\n\"wait\" \"0.1\"\n"
+		"\"killtarget\" \"k\"\n}\n" T472_SEAT("-200 -200 32", "b", "t")
+		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n\"team\" \"t\"\n\"targetname\" \"k\"\n}\n"
+		T472_TURRET, NULL);
+	t472_map("a breach that is its own muzzle",
+		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"t\"\n"
+		"\"targetname\" \"b\"\n\"target\" \"b\"\n}\n"
+		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n\"team\" \"t\"\n}\n" T472_DRIVER, NULL);
+	t472_map("a bomb without its ship", T472_FIRE("a", "1")
+		"{\n\"classname\" \"misc_viper_bomb\"\n\"origin\" \"-300 0 100\"\n\"targetname\" \"a\"\n}\n", NULL);
 	t472_map("a driver of itself",
 		"{\n\"classname\" \"turret_driver\"\n\"targetname\" \"b\"\n\"target\" \"b\"\n\"team\" \"x\"\n}\n",
 		"needs a turret_breach");
@@ -1596,11 +1646,49 @@ TEST(game_after_an_error_in_a_use)
 /* The way into the map of t472_coop, "" from the console. */
 static const char *t472_way = "";
 
+/* The player of t472_coop who joins when the others have played, or 0. */
+static int t494_late;
+
+static void
+t494_join(int player, char *starts, size_t size)
+{
+	char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
+	edict_t *ent = &ge->edicts[player];
+
+	T_CHECK(ge->ClientConnect(ent, userinfo));
+	ge->ClientBegin(ent);
+	Q_strlcat(starts, va("%s%.0f", *starts ? ", " : "", ent->s.origin[0]), size);
+}
+
+/* Those who have joined play ten frames. */
+static void
+t494_play(int players)
+{
+	usercmd_t cmd = {0};
+	int i;
+
+	cmd.msec = 100;
+
+	for (i = 0; i < 10 * players; i++)
+	{
+		edict_t *ent = &ge->edicts[1 + i % players];
+
+		if (ent->inuse)
+		{
+			ge->ClientThink(ent, &cmd);
+		}
+
+		if ((i % players) == 0)
+		{
+			ge->RunFrame();
+		}
+	}
+}
+
 static void
 t472_coop_child(void *arg)
 {
 	const int *players = arg;
-	usercmd_t cmd = {0};
 	char starts[64] = "";
 	int i;
 
@@ -1614,30 +1702,24 @@ t472_coop_child(void *arg)
 
 	for (i = 1; i <= *players; i++)
 	{
-		char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
-
-		T_CHECK(ge->ClientConnect(&ge->edicts[i], userinfo));
-		ge->ClientBegin(&ge->edicts[i]);
-		Q_strlcat(starts, va("%s%.0f", (i == 1) ? "" : ", ", ge->edicts[i].s.origin[0]), sizeof(starts));
-	}
-
-	printf("t472 starts %s.\n", starts);
-	cmd.msec = 100;
-
-	for (i = 0; i < 10 * *players; i++)
-	{
-		ge->ClientThink(&ge->edicts[1 + i % *players], &cmd);
-
-		if ((i % *players) == 0)
+		if (i != t494_late)
 		{
-			ge->RunFrame();
+			t494_join(i, starts, sizeof(starts));
 		}
 	}
 
+	if (t494_late)
+	{
+		t494_play(*players);
+		t494_join(t494_late, starts, sizeof(starts));
+	}
+
+	printf("t472 starts %s.\n", starts);
+	t494_play(*players);
 	printf("t450 end\n");
 }
 
-/* Where the players of a coop game start, by x. */
+/* Where the players of a coop game start, by x, in the order in which they join. */
 static void
 t472_coop(const char *name, int players, const char *ents, const char *want)
 {
@@ -1690,6 +1772,20 @@ TEST(game_coop_starts)
 	t472_coop("one of their own", 2, T494_NEAR, "0, 500");
 	t472_coop("one of their own", 3, T494_NEAR, "0, 500, 400");
 	t472_coop("one of their own", 4, T494_NEAR, "0, 500, 400, 300");
+
+	/* the names of some fit: those are given out first, and not again */
+	t472_coop("the first name fits", 4, T472_START("", "500") T472_START("a", "400")
+		T472_START("a", "300"), "0, 500, 400, 300");
+	t472_coop("the second name fits", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("a", "300"), "0, 400, 500, 300");
+	t472_coop("the third name fits", 4, T472_START("a", "500") T472_START("a", "400")
+		T472_START("", "300"), "0, 300, 500, 400");
+	t472_coop("two names fit", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("", "300"), "0, 400, 300, 500");
+	t494_late = 3;
+	t472_coop("the third player joins last", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("a", "300"), "0, 400, 300, 500");
+	t494_late = 0;
 
 	t472_way = "$b";
 	t472_coop("the names fit the way in", 4, T494_PLAYER_B T494_NEAR T472_START("b", "700")

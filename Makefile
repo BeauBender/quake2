@@ -2091,8 +2091,9 @@ override TESTDIR := $(BUILDDIR)/test
 TEST_COVFLAGS :=
 endif
 
-# YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir), which
-# no shipped binary holds, and the macOS client's data folder code.
+# YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir and
+# sys_test_binary_dir), which no shipped binary holds, and the macOS
+# client's data folder code.
 TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFLAGS)
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
@@ -2180,7 +2181,7 @@ $(TESTDIR)/%.o: %.c
 	fi
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) -c $(CFLAGS) $(TEST_CFLAGS) $(INCLUDE) -o $@ $<
-	$(if $(TEST_PRIVATE),${Q}$(TEST_LOCALIZE))
+	$(if $(TEST_PRIVATE),${Q}{ $(TEST_LOCALIZE); } || { rm -f $@ $@.local; false; })
 
 $(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS)) : tests/unit/test.h
 $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
@@ -2245,6 +2246,7 @@ $(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o
 # test_sw_draw.c and test_sw_model.c include parts over stubs of their own.
 # So the names it defines are its own: hidden, then made local ("ld -r" does
 # that to hidden names), and no other object can clash with one or take it.
+# GetRefAPI alone stays, since Q2_DLL_EXPORTED makes it visible.
 ifeq ($(YQ2_OSTYPE), Darwin)
 TEST_LOCALIZE = $(LD) -r -arch $(YQ2_ARCH) $@ -o $@.local && mv $@.local $@
 else

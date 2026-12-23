@@ -87,7 +87,7 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
 static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
-								   M_SetArmed and each server found */
+								   M_SetArmed, each server found and each new list to confirm */
 
 static menupopup_s m_popup;
 
@@ -3451,6 +3451,7 @@ KeyPresetApplyFunc(void *unused)
 	KeyPreset_FreePlan(&s_keypreset_shown);
 	s_keypreset_shown = fresh;
 	memset(&fresh, 0, sizeof(fresh));
+	m_pagenumber++;	/* a finger that was down before does not confirm the new list */
 	KeyPreset_Reset(KEYPRESET_SAY_NEW_LIST);
 }
 
@@ -8157,11 +8158,12 @@ M_Tap(float x, float y)
  * a finger went down (Touch_SetPage): a menu opened or closed, another page
  * of saved games, a warning, a question or a wait for a key begun or ended
  * (M_SetArmed), a message box opened or ended (by its time too, which
- * nothing else tells), a server found, another window or menu scale (the
- * frame after it places the menu again, Menu_FollowWindow), another safe
- * rectangle (a half turn may move that alone). Until a frame has shown the
- * change each answer is a new one, so that no tap acts on what the player
- * has not seen. It only goes up, so no number comes back.
+ * nothing else tells), a server found, another list of a key preset to
+ * confirm, another window or menu scale (the frame after it places the menu
+ * again, Menu_FollowWindow), another safe rectangle (a half turn may move
+ * that alone). Until a frame has shown the change each answer is a new one,
+ * so that no tap acts on what the player has not seen. It only goes up, so
+ * no number comes back.
  */
 unsigned
 M_PageNumber(void)
