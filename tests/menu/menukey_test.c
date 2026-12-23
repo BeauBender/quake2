@@ -19,6 +19,10 @@
 
 #define SCALE 2
 
+/* FIX505: the loading picture's start and end are cl_screen.c's own too, and these two are what they work with */
+extern int scr_draw_loading;
+void SCR_BeginLoadingPlaque(void);
+
 viddef_t viddef;
 client_static_t cls;
 client_state_t cl;
@@ -2106,11 +2110,14 @@ OnGlass(const glass_t *g)
 	viddef.height = (int)(GlassSafe().h * g->density);
 }
 
+static float touch_size = 1;	/* "touch size", in_touch_scale */
+static qboolean touch_swapped;	/* "left-handed", in_touch_swap */
+
 /* as IN_TouchSync */
 static void
 TouchSync(void)
 {
-	Touch_SetLayout(&touch, GlassSafe(), 1, 0);
+	Touch_SetLayout(&touch, GlassSafe(), touch_size, touch_swapped);
 	Touch_SetMode(&touch, cls.key_dest != key_game);
 	Touch_SetPage(&touch, M_PageNumber());
 }
@@ -2144,16 +2151,23 @@ FingerDown(int id, float x, float y)
 	FingerDownNow(id, x, y);
 }
 
-/* In the middle of a control, after such a frame too: before it nothing would be a tap, whatever is under the finger. */
+/* In the middle of a control, before the next frame. */
 static void
-FingerDownOn(int id, int zone)
+FingerDownOnNow(int id, int zone)
 {
 	touch_rect_t r;
 
-	M_Draw();
 	TouchSync();
 	r = touch.layout.zone[zone];
 	Touch_Down(&touch, id, r.x + r.w / 2, r.y + r.h / 2);
+}
+
+/* The same after such a frame too: before it nothing would be a tap, whatever is under the finger. */
+static void
+FingerDownOn(int id, int zone)
+{
+	M_Draw();
+	FingerDownOnNow(id, zone);
 }
 
 /* It lifts, as IN_TouchEvent hands it on; whether it was a tap. */
@@ -2175,6 +2189,16 @@ FingerUp(int id)
 	}
 
 	return tap;
+}
+
+/* FIX505: a box is gone by its time, and so is the quarter of a second after the first frame without it */
+static void
+BoxIsLongGone(void)
+{
+	cls.realtime += 2001;
+	M_Draw();
+	cls.realtime += 251;
+	CHECK(!Menu_PopupActive(&m_popup));
 }
 
 /* where item i is drawn: the middle of a picture, the last letter of a name, the first one of a value or a field */
@@ -2562,6 +2586,7 @@ test_tap_message_box(void)
 		FingerDown(1, x, y);
 		cls.realtime += 2001;
 		CHECK(!Menu_PopupActive(&m_popup) && !FingerUp(1) && !command[0] && M_GetActiveMenu() == m);
+		BoxIsLongGone();
 
 		/* by a key */
 		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
@@ -2579,7 +2604,7 @@ test_tap_message_box(void)
 		FingerDown(1, x, y);
 		Menu_StartPopup(&m_popup, "another", 2000);
 		CHECK(!FingerUp(1) && Menu_PopupActive(&m_popup));
-		cls.realtime += 2001;
+		BoxIsLongGone();
 
 		/* it opened and ended, and nobody asked for the page meanwhile */
 		FingerDown(1, x, y);
@@ -2619,7 +2644,8 @@ test_tap_server_found(void)
 	M_ForceMenuOff();
 
 	M_Menu_JoinServer_f();
-	cls.realtime += 2001;
+	M_Draw();
+	BoxIsLongGone();
 	FingerDown(1, x, y);
 	M_AddToServerList(adr, "a server");
 	CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == &s_joinserver_menu);
@@ -2632,7 +2658,7 @@ test_tap_server_found(void)
 	/* one found late, with another page on top: nothing changes there */
 	M_Menu_Main_f();
 	M_Menu_JoinServer_f();
-	cls.realtime += 2001;
+	BoxIsLongGone();
 	M_Keydown(K_ESCAPE);
 	CHECK(M_GetActiveMenu() == &s_main);
 	ItemAt(&s_main, 4, &x, &y);
@@ -2798,6 +2824,7 @@ test_tap_not_shown_yet(void)
 	FingerDownNow(1, x, y);
 	M_Draw();
 	CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == &s_savegame_menu);
+	BoxIsLongGone();
 	CHECK(TapItem(&s_savegame_menu, 6) && !strcmp(command, "save save5\n") && !M_GetActiveMenu());
 }
 
@@ -3410,6 +3437,740 @@ test_tap_new_list(int way)
 	Key_FreeBindings();
 }
 
+/* ---- FIX505: the touch pad's own presses, and what no finger can have meant ---- */
+
+/* the pad as IN_TouchSend set it at the end of the last turn of IN_Update, and as its events have told it so far */
+static struct { int axes[TOUCH_NUM_AXES]; uint32_t buttons; } pad_set, pad_told;
+
+int Sys_Milliseconds(void) { return cls.realtime; }
+int cl_serverdata_count;
+static cvar_t developer_off = { .name = "developer", .string = "0" };
+cvar_t *developer = &developer_off;
+
+/* what cl_screen.c's draws, as far as a menu goes: nothing while the picture stands, and it alone over a cinematic */
+void
+SCR_UpdateScreen(void)
+{
+	if (!cls.disable_screen && scr_draw_loading != 2)
+	{
+		M_Draw();
+	}
+}
+
+/* a button of a gamepad, as IN_Update has it: the touch pad's, or a real one's, which is never asked when it began */
+static void
+PadButton(int button, qboolean of_touch)
+{
+	if (of_touch && cls.key_dest == key_menu && !Touch_PressedOn(&touch, button, M_PageNumber()))
+	{
+		return;
+	}
+
+	if (cls.key_dest == key_menu)
+	{
+		M_Keydown(K_JOY_FIRST_BTN + button);
+	}
+}
+
+/* The pad's events in a turn of IN_Update, which come after those of the fingers (SDL_PumpEventsInternal): what the
+   last turn set. The left stick is the arrow keys in a menu. */
+static void
+PadEvents(void)
+{
+	static const int arrows[2][2] = { { K_LEFTARROW, K_RIGHTARROW }, { K_UPARROW, K_DOWNARROW } };
+
+	for (int a = 0; a < 2; a++)
+	{
+		/* as IN_Update: the touch pad has no stick in a menu */
+		const int value = (cls.key_dest == key_menu) ? 0 : pad_set.axes[a];
+
+		if (pad_set.axes[a] != pad_told.axes[a] && abs(value) > 16896 && cls.key_dest == key_menu)
+		{
+			M_Keydown(arrows[a][value > 0]);
+		}
+	}
+
+	for (int b = 0; b < TOUCH_NUM_BUTTONS; b++)
+	{
+		if (pad_set.buttons & ~pad_told.buttons & (1u << b))
+		{
+			PadButton(b, true);
+		}
+	}
+
+	pad_told = pad_set;
+}
+
+/* the end of a turn, the frame after it, and the time to the next turn */
+static void
+FrameAfter(int ms)
+{
+	Touch_Output(&touch, pad_set.axes, &pad_set.buttons);
+	SCR_UpdateScreen();
+	cls.realtime += ms;
+}
+
+/* every finger lifts, and the pad's releases are read */
+static void
+PadRests(void)
+{
+	for (int id = 1; id <= 7; id++)
+	{
+		Touch_Up(&touch, id);
+	}
+
+	FrameAfter(16);
+	PadEvents();
+	FrameAfter(16);
+}
+
+/* a press of OK and its lift, each in a turn of its own */
+static void
+TapOK(void)
+{
+	FingerDownOnNow(2, TZM_OK);
+	FrameAfter(16);
+	Touch_Up(&touch, 2);
+	PadEvents();
+	PadRests();
+}
+
+/* the turn that a finger lands on OK in, against the turn in which another one's tap changes the page */
+enum { OK_A_TURN_BEFORE, OK_JUST_BEFORE, OK_JUST_AFTER, NORDERS };
+
+/*
+ * Finger 1 taps x, y, and finger 2 lands on a control of the pad before a
+ * frame has shown what the tap leads to. The press reaches the menu in the
+ * turn of the tap, or in the next one, after that frame.
+ */
+static void
+TapWithControl(int order, int zone, float x, float y)
+{
+	FingerDownNow(1, x, y);
+
+	if (order == OK_A_TURN_BEFORE)
+	{
+		FingerDownOnNow(2, zone);
+		FrameAfter(16);
+	}
+	else if (order == OK_JUST_BEFORE)
+	{
+		FingerDownOnNow(2, zone);
+	}
+
+	CHECK(FingerUp(1));
+
+	if (order == OK_JUST_AFTER)
+	{
+		FingerDownOnNow(2, zone);
+	}
+
+	PadEvents();
+	FrameAfter(16);
+	PadEvents();
+	PadRests();
+}
+
+/* "save game" with the cursor of the save page left on a slot that has a saved game */
+static void
+test_pad_before_the_page(void)
+{
+	menuframework_s *const m = &s_savegame_menu;
+	float x, y;
+
+	for (int g = 0; g < NGLASSES; g++)
+	{
+		const int before = failed;
+
+		OnGlass(&glasses[g]);
+		fake_state = SAVE_GOOD;
+
+		for (int order = 0; order < NORDERS; order++)
+		{
+			for (int zone = TZM_UP; zone <= TZM_BACK; zone++)
+			{
+				M_Menu_Game_f();
+				PadRests();
+				ItemAt(&s_game_menu, ItemNamed("save game"), &x, &y);
+				m->cursor = 4;
+				command[0] = '\0';
+				TapWithControl(order, zone, x, y);
+				CHECK(M_GetActiveMenu() == m && m->cursor == 4 && !command[0]);
+
+				/* a press on the page as a frame has shown it is taken, in the next turn */
+				if (zone == TZM_OK)
+				{
+					TapOK();
+					CHECK(!strcmp(command, "save save3\n") && !M_GetActiveMenu());
+				}
+
+				M_ForceMenuOff();
+			}
+		}
+
+		/* a real controller's A, in the turn of the tap or in the one after it */
+		for (int late = 0; late < 2; late++)
+		{
+			M_Menu_Game_f();
+			PadRests();
+			m->cursor = 4;
+			command[0] = '\0';
+			CHECK(TapItem(&s_game_menu, ItemNamed("save game")));
+
+			if (late)
+			{
+				FrameAfter(16);
+			}
+
+			PadButton(TOUCH_BTN_SOUTH, false);
+			CHECK(!strcmp(command, "save save3\n") && !M_GetActiveMenu());
+			M_ForceMenuOff();
+		}
+
+		if (failed != before)
+		{
+			printf("on: %s\n", glass->name);
+		}
+	}
+
+	fake_state = SAVE_EMPTY;
+}
+
+/* the item that ends the game that runs: the tap arms it, and OK runs it once a frame has shown the warning */
+static void
+test_pad_before_the_warning(const char *const *way, const char *name, const char *runs)
+{
+	float x, y;
+
+	for (int g = 0; g < NGLASSES; g++)
+	{
+		const int before = failed;
+
+		OnGlass(&glasses[g]);
+
+		for (int order = 0; order < NORDERS; order++)
+		{
+			int item;
+
+			OpenVideoPage(way);
+			PadRests();
+			item = ItemNamed(name);
+			ItemAt(M_GetActiveMenu(), item, &x, &y);
+			TapWithControl(order, TZM_OK, x, y);
+			CHECK(Warned(item) && !command[0]);
+			TapOK();
+			CHECK(!strncmp(command, runs, strlen(runs)) && !M_GetActiveMenu());
+			M_ForceMenuOff();
+		}
+
+		/* a real controller's A needs no frame, as ever */
+		OpenVideoPage(way);
+		M_GetActiveMenu()->cursor = ItemNamed(name);
+		PadButton(TOUCH_BTN_SOUTH, false);
+		CHECK(!command[0]);
+		PadButton(TOUCH_BTN_SOUTH, false);
+		CHECK(!strncmp(command, runs, strlen(runs)) && !M_GetActiveMenu());
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("on: %s, \"%s\"\n", glass->name, name);
+		}
+	}
+
+	video_real = false;
+}
+
+/* the same for "are you sure you want to delete?", a wait for a key and a message box, begun by a key */
+static void
+test_pad_before_the_question(void)
+{
+	OnGlass(&glasses[0]);
+	fake_state = SAVE_GOOD;
+	fake_named = true;
+
+	for (int late = 0; late < 2; late++)
+	{
+		M_Menu_LoadGame_f();
+		PadRests();
+		s_loadgame_menu.cursor = 4;
+		removed[0] = command[0] = '\0';
+		FingerDownOnNow(2, TZM_OK);
+
+		if (!late)
+		{
+			FrameAfter(16);
+		}
+
+		M_Keydown(K_DEL);
+		PadEvents();
+		FrameAfter(16);
+		PadEvents();
+		CHECK(menukeyitem_delete && !removed[0] && !command[0]);
+		PadRests();
+		TapOK();
+		CHECK(!menukeyitem_delete && removed[0] && !command[0]);
+		M_ForceMenuOff();
+
+		/* each button of the pad would be bound */
+		M_Menu_ControllerButtons_f();
+		PadRests();
+		FingerDownOnNow(2, TZM_BACK);
+
+		if (!late)
+		{
+			FrameAfter(16);
+		}
+
+		M_Keydown(K_ENTER);
+		CHECK(menukeyitem_bind);
+		PadEvents();
+		FrameAfter(16);
+		PadEvents();
+		CHECK(menukeyitem_bind && M_GetActiveMenu() == &s_controller_buttons_menu);
+		M_Keydown(K_ESCAPE);
+		M_ForceMenuOff();
+
+		/* a box that opens under the finger stays */
+		M_Menu_SaveGame_f();
+		PadRests();
+		s_savegame_menu.cursor = 1;
+		FingerDownOnNow(2, TZM_OK);
+
+		if (!late)
+		{
+			FrameAfter(16);
+		}
+
+		M_Keydown(K_ENTER);
+		PadEvents();
+		FrameAfter(16);
+		PadEvents();
+		CHECK(Menu_PopupActive(&m_popup));
+		PadRests();
+		TapOK();
+		CHECK(!Menu_PopupActive(&m_popup) && !command[0] && M_GetActiveMenu() == &s_savegame_menu);
+		M_ForceMenuOff();
+	}
+
+	fake_state = SAVE_EMPTY;
+	fake_named = false;
+}
+
+/* a menu that opens over the game: what a finger pressed there does nothing in it */
+static void
+test_pad_from_the_game(void)
+{
+	static const int zones[] = { TZ_JUMP, TZ_CROUCH, TZ_USE, TZ_NEXTWEAP, TZ_PREVWEAP, TZ_HELP, TZ_INVEN, TZ_MOVE };
+
+	OnGlass(&glasses[0]);
+
+	for (int late = 0; late < 2; late++)
+	{
+		for (size_t z = 0; z < ARRLEN(zones); z++)
+		{
+			for (int side = 0; side < (zones[z] == TZ_MOVE ? 4 : 1); side++)
+			{
+				const touch_rect_t *r = &touch.layout.zone[zones[z]];
+
+				PadRests();
+				set_calls = 0;
+				speed = 3;
+				CHECK(cls.key_dest == key_game);
+				FingerDownOnNow(3, zones[z]);
+				Touch_Motion(&touch, 3, r->x + r->w / 2 + ((zones[z] == TZ_MOVE) ? (float[]){ -90, 90, 0, 0 }[side] : 0),
+					r->y + r->h / 2 + ((zones[z] == TZ_MOVE) ? (float[]){ 0, 0, -90, 90 }[side] : 0));
+
+				/* the menu opens after the turn has sent the press, or in the same turn as the finger came */
+				if (late)
+				{
+					M_Menu_Options_f();
+				}
+
+				s_options_menu.cursor = 4;	/* "mouse speed" */
+				FrameAfter(16);
+				CHECK(pad_set.buttons || abs(pad_set.axes[side / 2]) > 16896);
+
+				if (!late)
+				{
+					M_Menu_Options_f();
+					s_options_menu.cursor = 4;
+				}
+
+				PadEvents();
+				FrameAfter(16);
+				PadEvents();
+				CHECK(M_GetActiveMenu() == &s_options_menu && s_options_menu.cursor == 4 && !set_calls);
+				M_ForceMenuOff();
+			}
+		}
+	}
+
+	PadRests();
+}
+
+/* a page whose one item is as large as the screen, drawn once */
+static void
+WholeScreenItem(void)
+{
+	M_Menu_Main_f();
+	s_main.cursor = 3;
+	s_options.generic.x = s_options.generic.y = 0;
+	s_options.width = viddef.width;
+	s_options.height = viddef.height;
+	M_Draw();
+}
+
+/*
+ * The two bars of the pad, its keys and what is between them, at each "ui
+ * scale" and "touch size" that the two items offer: no item is selected
+ * there, whatever is drawn under it. Beside the bars one is.
+ */
+static void
+test_tap_between_the_keys(void)
+{
+	/* the smallest and the largest window of tests/unit/test_touch.c, each way round, besides those above */
+	static const glass_t ends[] = {
+		{ "iPhone SE (3rd generation), landscape", 667, 375, 2, 0, 0, 0, 0 },
+		{ "iPhone SE (3rd generation), portrait", 375, 667, 2, 0, 0, 0, 0 },
+		{ "iPad Pro 13-inch (M5), landscape", 1376, 1032, 2, 0, 0, 0, 20 },
+		{ "iPad Pro 13-inch, two thirds", 991, 1032, 2, 0, 0, 0, 20 }
+	};
+	int nscales = 0, nsizes, under = 0;
+	const menuslider_s *size = &s_joy_touch_scale_slider;
+	const char **names;
+
+	/* what the items offer; "custom" is shown and never chosen */
+	OnGlass(&glasses[0]);
+	video_real = true;
+	Video_Open();
+	names = ((const menulist_s *)M_GetActiveMenu()->items[ItemNamed("ui scale")])->itemnames;
+
+	for (; names[nscales] && strcmp(names[nscales], "custom"); nscales++)
+	{
+		CHECK(nscales ? atoi(names[nscales]) == nscales : !strcmp(names[0], "auto"));
+	}
+
+	M_ForceMenuOff();
+	video_real = false;
+	M_Menu_Joy_f();
+	nsizes = (int)lroundf((size->maxvalue - size->minvalue) / size->slidestep) + 1;
+	CHECK(nscales == 7 && nsizes == 16 && size->minvalue == TOUCH_SCALE_MIN && size->maxvalue == TOUCH_SCALE_MAX);
+	M_ForceMenuOff();
+
+	for (int n = 0; n < (NGLASSES + (int)ARRLEN(ends)) * nscales * nsizes * 2; n++)
+	{
+		const int g = n / (nscales * nsizes * 2), s = n / (nsizes * 2) % nscales, before = failed;
+		int taps = 0, beside = 0;
+		touch_rect_t u, d, l, r;
+
+		OnGlass((g < NGLASSES) ? &glasses[g] : &ends[g - NGLASSES]);
+		menuscale.value = s ? s : -1;
+		touch_swapped = n & 1;
+		touch_size = size->minvalue + (n / 2 % nsizes) * size->slidestep;
+
+		/* a real page: the save page, whose rows write */
+		M_Menu_SaveGame_f();
+		M_Draw();
+		TouchSync();
+		u = touch.layout.zone[TZM_UP];
+		d = touch.layout.zone[TZM_DOWN];
+		l = touch.layout.zone[touch_swapped ? TZM_RIGHT : TZM_LEFT];
+		r = touch.layout.zone[touch_swapped ? TZM_LEFT : TZM_RIGHT];
+		CHECK(l.x < u.x && u.x < r.x && u.y < l.y && l.y < d.y);
+		command[0] = '\0';
+		under += Menu_HitTest(&s_savegame_menu, (u.x + u.w / 2) * glass->density, (l.y + l.h / 2) * glass->density,
+			SCR_GetMenuScale()) >= 0;
+		Touch_Down(&touch, 1, u.x + u.w / 2, l.y + l.h / 2);
+		CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == &s_savegame_menu);
+		M_ForceMenuOff();
+
+		/* and one with an item under every place */
+		WholeScreenItem();
+		TouchSync();
+
+		for (int i = 0; i < 2 * 13 * 5; i++)
+		{
+			const float along = 0.002f + 0.996f * (i / 5 % 13) / 12.0f, across = 0.002f + 0.996f * (i % 5) / 4.0f;
+
+			if (i & 1)
+			{
+				Touch_Down(&touch, 1, l.x + (r.x + r.w - l.x) * along, l.y + l.h * across);
+			}
+			else
+			{
+				Touch_Down(&touch, 1, u.x + u.w * across, u.y + (d.y + d.h - u.y) * along);
+			}
+
+			taps += FingerUp(1);
+		}
+
+		CHECK(!taps && M_GetActiveMenu() == &s_main && s_main.cursor == 3);
+
+		/* the four corners between the bars' ends are no part of it */
+		for (int c = 0; c < 4; c++)
+		{
+			const touch_rect_t *const x = (c & 1) ? &r : &l, *const y = (c & 2) ? &d : &u;
+			const touch_rect_t *const b = &touch.layout.zone[TZM_BACK];
+			const float at_x = x->x + x->w / 2, at_y = y->y + y->h / 2;
+
+			M_ForceMenuOff();
+			WholeScreenItem();
+			TouchSync();
+			Touch_Down(&touch, 1, at_x, at_y);
+
+			/* on the narrowest windows the largest "Back" lies over one of them */
+			beside += FingerUp(1) || (c == (touch_swapped ? 2 : 3) && at_x >= b->x && at_x < b->x + b->w);
+		}
+
+		CHECK(beside == 4);
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("on: %s, ui scale %s, touch size %.1f%s\n", glass->name, names[s], touch_size,
+				touch_swapped ? ", left-handed" : "");
+		}
+	}
+
+	/* on some of these a row was there */
+	CHECK(under > 0);
+	menuscale.value = SCALE;
+	touch_size = 1;
+	touch_swapped = false;
+}
+
+/*
+ * A message box goes by its time, and a finger comes for it: for a quarter of
+ * a second after the first frame without it, it selects nothing of what lay
+ * behind, wherever it lands and whenever it lifts. A box closed by a press
+ * takes none of that time.
+ */
+static void
+test_box_went_by_itself(void)
+{
+	/* ms from the frame that shows it gone to the finger; ms by which that frame comes late */
+	static const int lands[] = { 1, 16, 100, 249, 250, 267, 300, 2000 }, late[] = { 1, 16, 700 };
+	menuframework_s *const m = &s_savegame_menu;
+	float x, y;
+
+	OnGlass(&glasses[0]);
+	fake_state = SAVE_GOOD;
+
+	for (int n = 0; n < (int)(ARRLEN(lands) * ARRLEN(late)) * 2 * 2; n++)
+	{
+		const qboolean by_pad = n & 1, held = (n & 2) != 0;
+		const int after = lands[n / 4 % ARRLEN(lands)], before = failed;
+		const qboolean waited = after > 250;
+		int gone;
+
+		cls.realtime += 251;	/* the last round's box */
+		M_Menu_SaveGame_f();
+		PadRests();
+		ItemAt(m, 6, &x, &y);
+		command[0] = '\0';
+		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+		FrameAfter(2000);
+		CHECK(Menu_PopupActive(&m_popup));
+		FrameAfter(late[n / 4 / ARRLEN(lands)]);
+		CHECK(!Menu_PopupActive(&m_popup));
+		m->cursor = 6;
+
+		/* frames of 16 ms from the first one without it, up to the finger */
+		for (gone = cls.realtime; cls.realtime + 16 <= gone + after;)
+		{
+			FrameAfter(16);
+		}
+
+		FrameAfter(gone + after - cls.realtime);
+		PadEvents();
+
+		if (by_pad)
+		{
+			FingerDownOnNow(1, TZM_OK);
+		}
+		else
+		{
+			FingerDownNow(1, x, y);
+		}
+
+		/* it lifts in the next turn, or after the time is over */
+		for (int f = 0; f < (held ? 40 : 1); f++)
+		{
+			FrameAfter(16);
+			PadEvents();
+		}
+
+		CHECK(FingerUp(1) == (waited && !by_pad));
+		CHECK(waited ? !strcmp(command, "save save5\n") : (!command[0] && M_GetActiveMenu() == m));
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("  a finger %d ms after a box went, %s%s\n", after, by_pad ? "on OK" : "on the row", held ? ", held" : "");
+		}
+	}
+
+	/* closed by a tap, by OK and by a key: the next press, one frame later, is the row's; so is a key at any time */
+	cls.realtime += 251;
+
+	for (int way = 0; way < 4; way++)
+	{
+		M_Menu_SaveGame_f();
+		PadRests();
+		command[0] = '\0';
+		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+		FrameAfter((way < 3) ? 16 : 2001);
+
+		if (way == 0)
+		{
+			CHECK(TapItem(m, 6));
+		}
+		else if (way == 1)
+		{
+			TapOK();
+		}
+		else if (way == 2)
+		{
+			M_Keydown(K_ENTER);
+		}
+
+		CHECK(!Menu_PopupActive(&m_popup) && !command[0] && M_GetActiveMenu() == m);
+		FrameAfter(16);
+
+		if (way < 3)
+		{
+			CHECK(TapItem(m, 6));
+		}
+		else
+		{
+			m->cursor = 6;
+			M_Keydown(K_ENTER);
+		}
+
+		CHECK(!strcmp(command, "save save5\n") && !M_GetActiveMenu());
+		M_ForceMenuOff();
+		cls.realtime += 251;
+	}
+
+	fake_state = SAVE_EMPTY;
+}
+
+/*
+ * A server's "changing" with a menu open: the loading picture stands over
+ * it, or, over a cinematic, in its place. A finger does nothing until a frame
+ * has shown the menu again, and a key does what it did.
+ */
+static void
+test_loading_picture(int cinematic)
+{
+	menuframework_s *const m = &s_savegame_menu;
+	float x, y;
+
+	OnGlass(&glasses[0]);
+	fake_state = SAVE_GOOD;
+	cls.state = ca_active;
+
+	for (int n = 0; n < 3 * 2 * 2; n++)
+	{
+		const int when = n % 3, before = failed;
+		const qboolean by_pad = n / 3 % 2, asked = n / 6;
+
+		cl.cinematictime = cinematic;
+		M_Menu_SaveGame_f();
+		PadRests();
+		ItemAt(m, 6, &x, &y);
+		m->cursor = 6;
+		command[0] = '\0';
+
+		for (int step = 0; step < 3; step++)
+		{
+			if (step == when)
+			{
+				if (by_pad)
+				{
+					FingerDownOnNow(1, TZM_OK);
+				}
+				else
+				{
+					FingerDownNow(1, x, y);
+				}
+			}
+
+			if (step == 0)
+			{
+				/* the picture comes in the turn of the finger, before a frame */
+				SCR_BeginLoadingPlaque();
+				CHECK(cls.disable_screen);
+				cl.cinematictime = 0;
+			}
+			else if (step == 1)
+			{
+				/* a finger during it, asked for the page or not */
+				FrameAfter(16);
+
+				if (asked)
+				{
+					FingerDownNow(3, x, y);
+					CHECK(!FingerUp(3) && !command[0] && M_GetActiveMenu() == m);
+				}
+
+				SCR_EndLoadingPlaque();
+				CHECK(!cls.disable_screen);
+			}
+
+			/* step 2: the picture is over, and no frame has shown the menu yet */
+		}
+
+		PadEvents();
+		FrameAfter(16);
+		PadEvents();
+		CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == m);
+
+		/* the menu is on the screen again */
+		PadRests();
+
+		if (by_pad)
+		{
+			TapOK();
+		}
+		else
+		{
+			CHECK(TapItem(m, 6));
+		}
+
+		CHECK(!strcmp(command, "save save5\n") && !M_GetActiveMenu());
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("  a finger %s the loading picture, %s%s\n", when == 0 ? "before" : when == 1 ? "during" : "just after",
+				by_pad ? "on OK" : "on the row", cinematic ? ", over a cinematic" : "");
+		}
+	}
+
+	/* a tap and OK while it stands, and Enter, which acts there as before */
+	M_Menu_SaveGame_f();
+	PadRests();
+	SCR_BeginLoadingPlaque();
+	FrameAfter(16);
+	command[0] = '\0';
+	m->cursor = 6;
+	FingerDownNow(1, x, y);
+	CHECK(!FingerUp(1));
+	FingerDownOnNow(2, TZM_OK);
+	FrameAfter(16);
+	PadEvents();
+	CHECK(!command[0] && M_GetActiveMenu() == m);
+	M_Keydown(K_ENTER);
+	CHECK(!strcmp(command, "save save5\n") && !M_GetActiveMenu());
+	SCR_EndLoadingPlaque();
+	PadRests();
+	cls.state = ca_uninitialized;
+	cl.cinematictime = 0;
+	fake_state = SAVE_EMPTY;
+}
+
 static void
 test_taps(void)
 {
@@ -3437,6 +4198,15 @@ test_taps(void)
 	test_tap_turned();
 	test_tap_scale_not_finite();
 	test_tap_two_fingers();
+	test_pad_before_the_page();
+	test_pad_before_the_warning((const char *const[]){ "ray tracing...", "optimizer...", NULL }, "run", "optimize run optimized\n");
+	test_pad_before_the_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
+	test_pad_before_the_question();
+	test_pad_from_the_game();
+	test_tap_between_the_keys();
+	test_box_went_by_itself();
+	test_loading_picture(0);
+	test_loading_picture(1);
 	test_video_left();
 	test_video_question();
 	test_video_question_no_room();

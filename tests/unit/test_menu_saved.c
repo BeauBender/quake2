@@ -32,6 +32,7 @@
 
 /* the stubs of the client that other tests count on keep these names */
 #define M_AddToServerList tm_AddToServerList
+#define M_Covered tm_Covered
 #define M_Draw tm_Draw
 #define M_Free tm_Free
 #define M_Init tm_Init

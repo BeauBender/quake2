@@ -87,7 +87,8 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
 static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
-								   M_SetArmed, each server found and each new list to confirm */
+								   M_SetArmed, each server found, each new list to confirm and each loading
+								   picture */
 
 static menupopup_s m_popup;
 
@@ -7497,15 +7498,10 @@ Walk_Key(int key)
 {
 	/* a popup (the server search's) ends with time, and no time passes
 	   inside the walk, which runs from the command line before the first
-	   frame, at the engine's first millisecond (cls.realtime 1). It is
-	   taken away as the time running out takes it away. Menu_ClosePopup
-	   cannot be used here: it sets the end to cls.realtime - 1, which is 0
-	   at that time, and an end of 0 means a popup without an end, so every
-	   key after it would only close it again (Default_MenuKey). A person
-	   never presses a key at cls.realtime 1: keys come in frames. */
+	   frame: every key would only close it (Default_MenuKey) */
 	if (Menu_PopupActive(&m_popup))
 	{
-		m_popup.string = NULL;
+		Menu_ClosePopup(&m_popup);
 	}
 
 	walk_presses++;
@@ -8014,6 +8010,14 @@ static struct
 } m_shown;
 static unsigned m_looks;	/* M_PageNumber's answer */
 
+/*
+ * A finger on its way to a message box that ends by its time lands on what
+ * lay behind it. That counts as shown only this many ms after the first
+ * frame without the box (FIX505). A box that a press closed does not wait.
+ */
+#define BOX_WENT_MS 250
+static int m_boxwait;	/* cls.realtime at the end of that, 0 for none */
+
 static qboolean
 M_IsShown(void)
 {
@@ -8029,6 +8033,7 @@ M_IsShown(void)
 void
 M_Draw(void)
 {
+	const qboolean went = m_shown.box && m_popup.string && !Menu_PopupActive(&m_popup);
 	menuframework_s *menu;
 	touch_rect_t safe;
 
@@ -8040,8 +8045,14 @@ M_Draw(void)
 	/* where this frame lies: the last finger may have come before a turn */
 	safe = IN_TouchSafe(true);
 
-	if (!M_IsShown())
+	if (went && !m_boxwait)
 	{
+		m_boxwait = cls.realtime + BOX_WENT_MS;
+	}
+
+	if (!M_IsShown() && (!went || cls.realtime > m_boxwait))
+	{
+		m_boxwait = 0;
 		m_shown.page = m_pagenumber;
 		m_shown.boxes = m_popup.opened;
 		m_shown.box = Menu_PopupActive(&m_popup);
@@ -8186,9 +8197,10 @@ M_Tap(float x, float y)
  * nothing else tells), a server found, another list of a key preset to
  * confirm, another window or menu scale (the frame after it places the menu
  * again, Menu_FollowWindow), another safe rectangle (a half turn may move
- * that alone). Until a frame has shown the change each answer is a new one,
- * so that no tap acts on what the player has not seen. It only goes up, so
- * no number comes back.
+ * that alone), the loading picture over it all (M_Covered). Until a frame has
+ * shown the change each answer is a new one, so that no tap acts on what the
+ * player has not seen, and no button of the touch pad either
+ * (Touch_PressedOn). It only goes up, so no number comes back.
  */
 unsigned
 M_PageNumber(void)
@@ -8199,6 +8211,12 @@ M_PageNumber(void)
 	}
 
 	return m_looks;
+}
+
+void
+M_Covered(void)
+{
+	m_pagenumber++;
 }
 
 /*

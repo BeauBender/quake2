@@ -3463,6 +3463,97 @@ TEST(touch_tap_is_none_on_a_control_nor_in_the_game)
 	}
 }
 
+/* a finger down and up at x, y in the menu mode: whether it was a tap */
+static int
+tap_at(float x, float y)
+{
+	Touch_Down(&T, TAP_ID, x, y);
+	return tap_lift(TAP_ID, x, y);
+}
+
+/* FIX505: the square between the four keys, and the gaps beside them, belong to the pad; the four corners do not */
+TEST(touch_tap_is_none_between_the_keys_of_the_pad)
+{
+	int n, c;
+
+	for (n = 0; n < (NFORMS + NPORTRAIT) * 16 * 2; n++)
+	{
+		const int swap = n & 1;
+		touch_rect_t u, d, l, r;
+
+		/* each "touch size" that the menu offers, 0.5 to 2 */
+		t_setup(f_safe(f_form(n / 32)), 0.5f + 0.1f * (float)(n / 2 % 16), swap);
+		Touch_SetMode(&T, 1);
+		Touch_SetPage(&T, 1);
+		u = T.layout.zone[TZM_UP];
+		d = T.layout.zone[TZM_DOWN];
+		l = T.layout.zone[swap ? TZM_RIGHT : TZM_LEFT];
+		r = T.layout.zone[swap ? TZM_LEFT : TZM_RIGHT];
+		T_CHECK(l.x + l.w < u.x && u.x + u.w < r.x && u.y + u.h < l.y && l.y + l.h < d.y);
+
+		/* the middle, and the gap to each key, half as wide as the finest point: each on its own axis */
+		T_EQ_INT(tap_at(u.x + u.w * 0.5f, l.y + l.h * 0.5f), 0);
+		T_EQ_INT(tap_at((l.x + l.w + u.x) * 0.5f, l.y + l.h * 0.1f), 0);
+		T_EQ_INT(tap_at((u.x + u.w + r.x) * 0.5f, l.y + l.h * 0.9f), 0);
+		T_EQ_INT(tap_at(u.x + u.w * 0.1f, (u.y + u.h + l.y) * 0.5f), 0);
+		T_EQ_INT(tap_at(u.x + u.w * 0.9f, (l.y + l.h + d.y) * 0.5f), 0);
+		T_CHECK(p_rests());
+
+		/* beside the pad: between two of its ends, where on the narrowest windows the largest "Back" is */
+		for (c = 0; c < 4; c++)
+		{
+			const float x = (c & 1) ? r.x + r.w * 0.5f : l.x + l.w * 0.5f;
+			const float y = (c & 2) ? d.y + d.h * 0.5f : u.y + u.h * 0.5f;
+			const touch_rect_t b = T.layout.zone[TZM_BACK];
+			const int back = x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+
+			T_EQ_INT(tap_at(x, y), !back);
+		}
+	}
+}
+
+/* FIX505: which page a button of the pad was pressed on, asked a turn later, when the finger may be gone */
+TEST(touch_a_button_is_of_the_page_its_finger_went_down_on)
+{
+	static const int of[] = { TOUCH_BTN_DPAD_UP, TOUCH_BTN_DPAD_DOWN, TOUCH_BTN_DPAD_LEFT, TOUCH_BTN_DPAD_RIGHT,
+		TOUCH_BTN_SOUTH, TOUCH_BTN_EAST };
+	int z;
+
+	t_setup(f_safe(f_form(1)), 1.0f, 0);
+	Touch_SetMode(&T, 1);
+	Touch_SetPage(&T, 7);
+
+	for (z = 0; z < 6; z++)
+	{
+		const touch_rect_t r = T.layout.zone[TZM_UP + z];
+		const float x = r.x + r.w * 0.5f, y = r.y + r.h * 0.5f;
+
+		Touch_SetPage(&T, 7);
+		T_CHECK(!Touch_PressedOn(&T, of[z], 7));
+		Touch_Down(&T, TAP_ID, x, y);
+		T_CHECK(Touch_PressedOn(&T, of[z], 7) && !Touch_PressedOn(&T, of[z], 8));
+
+		/* the page changes under it, and it is held: no press of the new one, before the lift nor after it */
+		Touch_SetPage(&T, 8);
+		T_CHECK(!Touch_PressedOn(&T, of[z], 8));
+
+		/* nor when a second finger lands on the key that is held, which presses nothing */
+		Touch_Down(&T, TAP_ID + 1, x, y);
+		T_CHECK(!Touch_PressedOn(&T, of[z], 8));
+		Touch_Up(&T, TAP_ID + 1);
+		Touch_Up(&T, TAP_ID);
+		T_CHECK(!Touch_PressedOn(&T, of[z], 8) && Touch_PressedOn(&T, of[z], 7));
+
+		/* pressed again it is */
+		Touch_Down(&T, TAP_ID, x, y);
+		Touch_Up(&T, TAP_ID);
+		T_CHECK(Touch_PressedOn(&T, of[z], 8));
+	}
+
+	/* no button of the pad */
+	T_CHECK(!Touch_PressedOn(&T, -1, 0) && !Touch_PressedOn(&T, TOUCH_NUM_BUTTONS, 0));
+}
+
 TEST(touch_tap_is_none_when_the_finger_was_let_go_meanwhile)
 {
 	const touch_rect_t safe = f_safe(&forms[1]), moved = { safe.x + 5, safe.y, safe.w - 5, safe.h };

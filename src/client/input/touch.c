@@ -293,6 +293,20 @@ Inside(touch_rect_t r, float x, float y)
 	return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
+/*
+ * The two bars of the menus' pad: its keys, and what lies between the four. A
+ * thumb there has missed a key and means no item under it (FIX505).
+ */
+static int
+InPad(const touch_rect_t *zone, float x, float y)
+{
+	const touch_rect_t l = zone[TZM_LEFT], r = zone[TZM_RIGHT], u = zone[TZM_UP], d = zone[TZM_DOWN];
+
+	/* the switch of the sides (Touch_MakeLayout) puts the right key at the left */
+	return Inside(Rect(fminf(l.x, r.x), l.y, fabsf(r.x - l.x) + l.w, l.h), x, y) ||
+		Inside(Rect(u.x, u.y, u.w, d.y + d.h - u.y), x, y);
+}
+
 /* No finger that is down can become a tap any more. */
 static void
 DropPresses(touch_t *t)
@@ -457,7 +471,7 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 
 	if (zone < 0)
 	{
-		if (t->menu && Usable(x, y))
+		if (t->menu && Usable(x, y) && !InPad(t->layout.zone, x, y))
 		{
 			AddPress(t, id, x, y);
 		}
@@ -494,6 +508,11 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 	f->zone = zone;
 	f->ox = f->x = x;
 	f->oy = f->y = y;
+
+	if (zone_button[zone] >= 0)
+	{
+		t->pressed_on[zone_button[zone]] = t->page;
+	}
 }
 
 void
@@ -694,6 +713,12 @@ Touch_SetPage(touch_t *t, unsigned page)
 		DropPresses(t);
 		t->page = page;
 	}
+}
+
+int
+Touch_PressedOn(const touch_t *t, int button, unsigned page)
+{
+	return button >= 0 && button < TOUCH_NUM_BUTTONS && t->pressed_on[button] == page;
 }
 
 int

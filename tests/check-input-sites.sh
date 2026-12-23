@@ -1,7 +1,7 @@
 #!/bin/sh
 # Invariant (TASK344): the call sites in src/client/input/sdl3.c that apply
 # the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376,
-# TASK335, FIX399, TASK358, FIX457 and FIX443 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
+# TASK335, FIX399, TASK358, FIX457, FIX443 and FIX505 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
 # are held here, as source rules over the real file, in the manner of
 # tests/check-keyboard-sites.sh (which holds cl_keyboard.c). Each rule reads
 # the comment-stripped, whitespace-collapsed body of the function that holds
@@ -73,7 +73,12 @@
 #     IN_WriteJoyPreset as the player's, and so no sign of joy_pitchspeed
 #     that a server wrote, which the item does not show; the player's own
 #     sign stays, and so does every owner and sign where IN_Update writes
-#     them after a line changed joy_sensitivity.
+#     them after a line changed joy_sensitivity;
+# 14. FIX505: IN_Update leaves a button press of the touch pad, by its joystick's
+#     id and of no other controller, in a menu alone, when Touch_PressedOn says
+#     that the finger went down on another page than M_PageNumber() gives now;
+#     the release goes on. An axis of the touch pad is at rest in a menu, for
+#     it has none there, and every other controller's is as it came.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -374,6 +379,17 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
+	# 14. FIX505: the touch pad's press is for what the menu showed when the finger went down
+	b=$(body "$f" IN_Update)
+	if ! has "$b" "if ?\( ?$id ?\. ?type ?== ?SDL_EVENT_GAMEPAD_BUTTON_DOWN ?&& ?$id ?\. ?gbutton ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?&& ?! ?Touch_PressedOn ?\( ?&touch ?, ?$id ?, ?M_PageNumber ?\( ?\) ?\) ?\) ?\{ ?break ?; ?\} ?IN_KeyEvent ?\("; then
+		echo "check-input-sites: IN_Update does not leave a press of the touch pad that began on another page of the menu, and that alone"
+		bad=1
+	fi
+	if ! has "$b" "const qboolean gone ?= ?$id ?\. ?gaxis ?\. ?which ?== ?touch_joy_id ?&& ?cls ?\. ?key_dest ?== ?key_menu ?; ?int axis_value ?= ?gone ?\? ?0 ?: ?$id ?\. ?gaxis ?\. ?value ?;"; then
+		echo "check-input-sites: IN_Update does not take an axis of the touch pad, and of it alone, as at rest in a menu"
+		bad=1
+	fi
+
 	return $bad
 }
 
@@ -474,6 +490,17 @@ mutant preset-sign-of-the-player '/^IN_WriteJoyPreset(/,/^}/s/ && Cvar_ServerWro
 mutant preset-no-sign '/^IN_WriteJoyPreset(/,/^}/s/Q_signf(joy_pitchspeed->value)/1.0f/'
 mutant preset-of-the-menu-plain '/^IN_ApplyJoyPreset(/,/^}/s/Cvar_SetValueByPlayer/Cvar_SetValue/'
 mutant preset-of-a-line-the-players '/^IN_Update(/,/^}/s/IN_WriteJoyPreset(Cvar_SetValue)/IN_WriteJoyPreset(Cvar_SetValueByPlayer)/'
+mutant pad-press-of-any-page '/^IN_Update(/,/^}/s/!Touch_PressedOn(&touch, btn, M_PageNumber())/0/'
+mutant pad-press-of-the-same-page '/^IN_Update(/,/^}/s/!Touch_PressedOn(/Touch_PressedOn(/'
+mutant pad-press-of-any-controller '/^IN_Update(/,/^}/s/event.gbutton.which == touch_joy_id &&$//'
+mutant pad-press-of-another-controller '/^IN_Update(/,/^}/s/event.gbutton.which == touch_joy_id/event.gbutton.which != touch_joy_id/'
+mutant pad-press-in-the-game '/^IN_Update(/,/^}/s/cls.key_dest == key_menu && !Touch_PressedOn/!Touch_PressedOn/'
+mutant pad-press-with-its-release '/^IN_Update(/,/^}/s/if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which/if (event.gbutton.which/'
+mutant pad-press-of-the-old-page '/^IN_Update(/,/^}/s/Touch_PressedOn(&touch, btn, M_PageNumber())/Touch_PressedOn(\&touch, btn, touch.page)/'
+mutant pad-press-goes-on '/^IN_Update(/,/^}/{/!Touch_PressedOn(/{n;n;s/break;/;/;};}'
+mutant pad-stick-in-a-menu '/^IN_Update(/,/^}/s/gone ? 0 : event.gaxis.value/event.gaxis.value/'
+mutant pad-stick-of-any-controller '/^IN_Update(/,/^}/s/event.gaxis.which == touch_joy_id && cls/cls/'
+mutant pad-stick-in-the-game '/^IN_Update(/,/^}/s/event.gaxis.which == touch_joy_id && cls.key_dest == key_menu/event.gaxis.which == touch_joy_id/'
 # the fallback before FIX399, whole, then each half of it alone
 safe_old='s/if (!rm_safe_window(win, &r))/if (!rm_safe_window(win, \&r) || r.w <= 0 || r.h <= 0)/;s/SDL_zero(r);/r.x = r.y = 0; r.w = *w; r.h = *h;/'
 mutant safe-rect-old-fallback "/^IN_TouchSync(/,/^}/{$safe_old;/safe = Touch_SafeRect(/d;}"
