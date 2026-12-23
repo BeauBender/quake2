@@ -2233,7 +2233,20 @@ TEST_GAME = $(BINDIR)/baseq2/game.$(if $(filter Darwin,$(YQ2_OSTYPE)),dylib,so)
 $(TESTDIR)/tests/unit/test_savegame.o: TEST_CFLAGS += -DTEST_GAME='"$(TEST_GAME)"'
 test: $(TEST_GAME)
 
-$(TEST_BIN) : $(TEST_OBJS)
+# A change of the link's flags or roots links the binary again, as a change of
+# an object does: the line is kept in a file that is written only when it
+# differs (FIX468). It is one word of the shell there, whatever quotes the
+# flags hold.
+TEST_LINK_LINE = $(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(LDLIBS)
+TEST_LINK_QUOTED = '$(subst ','\'',$(TEST_LINK_LINE))'
+TEST_LINK_STAMP = $(TESTDIR)/yq2test.link
+
+.PHONY : test_link_check
+$(TEST_LINK_STAMP): test_link_check
+	${Q}mkdir -p $(@D)
+	${Q}echo $(TEST_LINK_QUOTED) | cmp -s - $@ || echo $(TEST_LINK_QUOTED) > $@
+
+$(TEST_BIN) : $(TEST_OBJS) $(TEST_LINK_STAMP)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) -o $@

@@ -23,7 +23,7 @@
 #   fails unless it calls the ASan runtime (__asan_init) and the aborting
 #   UBSan handlers (__ubsan_handle_*_abort), so a Makefile that dropped
 #   either flag would be seen. On macOS it also fails unless the binary
-#   holds __asan_default_options and __ubsan_default_options (FIX358).
+#   exports __asan_default_options and __ubsan_default_options (FIX358).
 # - The runtime options are set here, not taken from the caller:
 #   halt_on_error=1 (stop at the first report) and abort_on_error=1 (end
 #   by SIGABRT, a non-zero status whatever exitcode is) for both,
@@ -143,10 +143,11 @@ fi
 # FIX358: on macOS both sanitizers' defaults (src/backends/unix/system.c) stay
 # in the binary. Only the runtime asks for them, by name, so a link with
 # -dead_strip drops them unless they are roots, and atos is started again.
+# The runtime finds exported names only: nm's "T", not the "t" of a hidden one.
 if [ "$(uname -s)" = Darwin ]; then
 	for s in __asan_default_options __ubsan_default_options; do
-		if ! grep -q " [Tt] _$s\$" "${tmp:?}/syms"; then
-			echo "check-unit-sanitizers: the test binary does not hold $s (FIX358)"
+		if ! grep -q " T _$s\$" "${tmp:?}/syms"; then
+			echo "check-unit-sanitizers: the test binary does not export $s (FIX358)"
 			exit 1
 		fi
 	done

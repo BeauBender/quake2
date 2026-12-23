@@ -2502,7 +2502,7 @@ is.
   unbind the controller buttons (`unbind` each, or delete their `bind`
   lines from `config.cfg`), set `joy_autobind 1` and connect the
   controller again. Or choose "presets & defaults" in the controls menu,
-  then "the controller's defaults". The iOS touch controls do not count as a
+  then "the controller's defaults", then "apply". The iOS touch controls do not count as a
   controller.
 
 * **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As

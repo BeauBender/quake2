@@ -650,7 +650,7 @@ supertankRocket(edict_t *self)
 	vec3_t vec;
 	int flash_number;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -724,7 +724,7 @@ supertank_attack(edict_t *self)
 	vec3_t vec;
 	float range;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
