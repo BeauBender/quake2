@@ -33,7 +33,8 @@
 #     actions/checkout step of the job has fetch-depth 0 (tests/check-cvar-
 #     docs.sh reads the upstream base commit and fails on a shallow clone)
 #     and persist-credentials false. Each of those jobs has the runs-on: line
-#     of tests/check-ci-map.sh (PERF15). CHECK_IOS_REQUIRE is 1 in the step's
+#     of tests/check-ci-map.sh (PERF15; TASK356: the first image at every
+#     attempt of the schedule). CHECK_IOS_REQUIRE is 1 in the step's
 #     env, or, when the step does not set it, in the job's. No ruby on PATH,
 #     a ruby that cannot load yaml, or a file it cannot parse is a failure,
 #     here and in CI alike.
@@ -826,8 +827,8 @@ end
 MIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 }}"
 HIF = "${{ !cancelled() && needs.same_tree.outputs.run != \x27false\x27 && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"
 # The image of a macOS job: macos-latest on an odd attempt, macos-15 on an
-# even one (PERF15)
-RUNS = "${{ (" + %w[2 4 6 8 0].map { |d| "endsWith(github.run_attempt, \x27" + d + "\x27)" }.join(" || ") + ") && \x27macos-15\x27 || \x27macos-latest\x27 }}"
+# even one (PERF15), but macos-latest at every attempt of the schedule (TASK356)
+RUNS = "${{ github.event_name != \x27schedule\x27 && (" + %w[2 4 6 8 0].map { |d| "endsWith(github.run_attempt, \x27" + d + "\x27)" }.join(" || ") + ") && \x27macos-15\x27 || \x27macos-latest\x27 }}"
 # The groups of the two-word lines "<group> <check>"; a harness line has three
 grp = File.readlines(ARGV[1]).map { |l| l.sub(/#.*/m, "").split }.select { |f| f.length == 2 && f[1].start_with?("check-") }.map(&:first).uniq.sort
 hits.length <= 2 && hits.each do |jn, job, st|
@@ -1157,6 +1158,10 @@ if [ "$fail" = 0 ]; then
 		sed "/^  $j:\$/,/^    steps:\$/s/'macos-15'/'macos-latest'/" "$wf" > "$tmp/image-$j/$wf"
 		refused "image-$j" "job $j: runs scripts/ci-checks.sh with a runs-on: that is not"
 	done
+	# TASK356: a nightly run that asks for the second image on an even attempt
+	copy "$tmp/image-nightly"
+	sed "/^  invariants_macos:\$/,/^    steps:\$/s/github.event_name != 'schedule' && //" "$wf" > "$tmp/image-nightly/$wf"
+	refused image-nightly "job invariants_macos: runs scripts/ci-checks.sh with a runs-on: that is not"
 
 	copy "$tmp/jobcoe"
 	after "$tmp/jobcoe/$wf" '  invariants_macos:' '    continue-on-error: true'
