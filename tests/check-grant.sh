@@ -1923,11 +1923,15 @@ part=helper
 	gr_path > "$tmp/gr.out" 2> "$tmp/gr.err" && fail "grant.sh took a tool cache that others may write"
 	chmod 700 "$tmp/cache"
 	grep -q '^grant: the tool cache is refused' "$tmp/gr.err" || fail "grant.sh refused the cache without saying why"
-	# the shared header is part of the source: another one, another binary; none, a refusal
-	mkdir "$tmp/other" && cp "$src" "${src%/*}/supervise_group.h" "$tmp/other/" && echo '/* another */' >> "$tmp/other/supervise_group.h" ||
+	# the shared header is part of the source: another one, another binary; a
+	# line moved from its start to the end of grant.c, another again; none, a refusal
+	mkdir "$tmp/other" && cp "$src" "$tmp/other/" &&
+		{ echo '/* another */' && cat "${src%/*}/supervise_group.h"; } > "$tmp/other/supervise_group.h" ||
 		fail "cannot copy the grant's source"
 	GR_SRC_DIR=$tmp/other
 	_o=$(gr_path) && [ "$_o" != "$_g" ] || fail "grant.sh built no new binary for a changed supervise_group.h"
+	cp "${src%/*}/supervise_group.h" "$tmp/other/" && echo '/* another */' >> "$tmp/other/${src##*/}" || fail "cannot copy the grant's source"
+	[ "$(gr_path)" != "$_o" ] || fail "grant.sh built no new binary for a line moved from supervise_group.h to grant.c"
 	rm -f "${tmp:?}/other/supervise_group.h"
 	gr_path > /dev/null 2>&1 && fail "grant.sh took a source with no supervise_group.h beside it"
 	:

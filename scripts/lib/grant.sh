@@ -12,10 +12,10 @@
 # the same way (sv_safe, sv_parents: owned by this user, not writable by
 # group or others, no ACL), the name keyed by the SHA-256 of the compiler's
 # version line, the flags and the source, grant.c and the header it includes,
-# supervise_group.h (grant-<key>), or by two cksum
-# CRCs with no shasum on PATH (grant-crc-<key>), and built into a temporary
-# name moved into place. Any failure prints no path, says why on standard
-# error (lines starting "grant: " or, for the cache's own setting,
+# supervise_group.h, a line that no C holds between them (grant-<key>), or by
+# two cksum CRCs with no shasum on PATH (grant-crc-<key>), and built into a
+# temporary name moved into place. Any failure prints no path, says why on
+# standard error (lines starting "grant: " or, for the cache's own setting,
 # "supervise: ") and returns 1.
 
 GR_SRC_DIR=$(cd "$(dirname "${BASH_SOURCE:-$0}")" 2> /dev/null && pwd -P) || GR_SRC_DIR=
@@ -43,7 +43,7 @@ gr_path() {
 	if command -v shasum > /dev/null 2>&1; then
 		_gr_key=$( {
 			printf '%s\n%s\n' "$_gr_cc" "$GR_CFLAGS"
-			cat "$_gr_src" "$_gr_inc"
+			cat "$_gr_src" && printf '\n== supervise_group.h\n' && cat "$_gr_inc"
 		} | shasum -a 256) || _gr_key=
 		_gr_key=${_gr_key%% *}
 		case $_gr_key in
@@ -56,11 +56,11 @@ gr_path() {
 	else
 		_gr_a=$( {
 			printf '%s\n%s\n' "$_gr_cc" "$GR_CFLAGS"
-			cat "$_gr_src" "$_gr_inc"
+			cat "$_gr_src" && printf '\n== supervise_group.h\n' && cat "$_gr_inc"
 		} | cksum) || _gr_a=
 		_gr_b=$( {
 			printf 'grant\n%s\n%s\n' "$_gr_cc" "$GR_CFLAGS"
-			cat "$_gr_src" "$_gr_inc"
+			cat "$_gr_src" && printf '\n== supervise_group.h\n' && cat "$_gr_inc"
 		} | cksum) || _gr_b=
 		_gr_a=${_gr_a%% *}
 		_gr_b=${_gr_b%% *}
