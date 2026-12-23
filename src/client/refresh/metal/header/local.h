@@ -351,6 +351,11 @@ float RM_Effect(const cvar_t *cv);
 int RM_FX_Denoiser(void);
 /* the presentation mode this device runs (RM_PRES_*, rm_rtgate.h), as RI_Init read it: the image uploads and the 3D view's size follow it (TASK185) */
 int RM_PresentationMode(void);
+/*
+ * FIX245: fx (r_metalfx) as the first world view of the map just loaded will read it, in v, and that view's
+ * rectangle, in out; 0 where the view cannot be told at the end of the registration. It leaves no state behind.
+ */
+int RM_PresFirstView(const cvar_t *fx, rm_viewport_t *out, float *v);
 const char *RM_EffectString(const cvar_t *cv);
 int RM_EffectOverlaid(const cvar_t *cv);
 
