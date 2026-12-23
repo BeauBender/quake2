@@ -75,8 +75,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   byte, or 64 or more characters is refused with a message and the old
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
   So is a change behind too many others in one frame (`alias` in
-  `doc/050_commands.md`; for a server's changes the message comes once in a
-  frame).
+  `doc/050_commands.md`; for changes by a server's text the message comes once
+  in a frame, and one too many by its connect message ends the connection).
   Latched, and advertised in the server info. When a connection ends, the
   client returns to the directory that you chose, whatever a server set. If a
   demo or a game still runs on your computer at that moment, the client returns

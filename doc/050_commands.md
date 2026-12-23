@@ -62,8 +62,9 @@ text names is sent to it.
   Without arguments, lists the aliases. <a id="started-text"></a>An alias may
   run itself again if it holds a `wait`: such a loop runs once a frame for as
   long as the game does, and while it runs nothing that you type and no key's
-  command has its turn, unless the loop changes the game directory. Without a
-  `wait` it would never end, so what the
+  command has its turn. That is so too when the loop changes the game directory:
+  only a loop that goes on in the config files of the directory it changes to
+  lets what you type run. Without a `wait` it would never end, so what the
   commands of one frame can start is limited, whether by an alias, `vstr`,
   `exec` or a change of the `game` directory: 1 MiB of text, where a short text
   counts as 256 bytes, a short file as 1 KiB and a change of the directory as
