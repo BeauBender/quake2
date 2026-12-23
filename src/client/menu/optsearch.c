@@ -871,8 +871,9 @@ Same(const optcand_t *a, const optcand_t *b)
 
 /*
  * FIX490: whether p's step from pos to position to draws the picture at pos: of rt one that turns off what is not drawn,
- * of denoise one with nothing to denoise. It takes no trial and no line. The steps of the others that meet by the
- * coupling are looked up (Measure), and the report says so.
+ * of denoise one with nothing to denoise. Going down and buying back pass over it with no trial and no line. The
+ * bisection may stop at one: like the steps of the others that meet by the coupling, it is looked up there (Measure), not
+ * timed, and the report says so.
  */
 static int
 Unseen(const optsearch_t *s, int p, const int pos[OPT_NPRI], int to)

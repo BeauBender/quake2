@@ -8,7 +8,8 @@
  * settings and measurements, for each presentation, with r_rt_denoiser 1
  * and 2, with r_rt_direct_models on and off, on maps with and without sky
  * and with an r_metalfx that the device may lack; and over every order of
- * the ranked settings (EveryRank):
+ * the ranked settings, with and without the probe's cost hints, which sort
+ * the steps of rt (EveryRank):
  *  - no two candidates of one search render the same;
  *  - every value a candidate sets is the value the renderer runs, and
  *    none is one that nothing reads there;
@@ -429,9 +430,10 @@ OneSearch(const optinput_t *in, int shape)
 	}
 }
 
-/* one search of the ranks that in has, with these settings */
+/* one search of the ranks that in has (and of its hints and hdr_why), with these settings; effects has a bit for each of
+   the player's four switches */
 static void
-Search(optinput_t *in, int presentation, float denoiser, float models, float effects, int sky, int modes, float metalfx,
+Search(optinput_t *in, int presentation, float denoiser, float models, int effects, int sky, int modes, float metalfx,
 	float scale, int shape)
 {
 	in->rt_available = 1;
@@ -439,8 +441,11 @@ Search(optinput_t *in, int presentation, float denoiser, float models, float eff
 	in->presentation = presentation;
 	in->player_metalfx = metalfx;
 	in->player_scale = scale;
-	in->player_rt[0] = in->player_rt[3] = effects;
-	in->player_rt[1] = (float)!sky;   /* the player's sun, where it is no effect */
+	effects |= sky ? 0 : 1 << (OPT_CV_SUN - OPT_CV_SHADOWS);   /* the player's sun, where it is no effect */
+	for (int i = 0; i < 4; i++)
+	{
+		in->player_rt[i] = (float)((effects >> i) & 1);
+	}
 	in->sun_sky = sky;
 	in->denoiser = denoiser;
 	in->direct_models = models;
@@ -449,15 +454,16 @@ Search(optinput_t *in, int presentation, float denoiser, float models, float eff
 	in->rounds = MAXTRIALS;
 	in->seconds = 3600.0f;
 
-	snprintf(where, sizeof(where), "presentation %d, denoiser %g, models %g, effects %g, sky %d, rank %d %d %d %d %d of %d, "
-		"modes %d, r_metalfx %g, scale %g, shape %d", presentation, (double)denoiser, (double)models, (double)effects, sky,
-		in->rank[0], in->rank[1], in->rank[2], in->rank[3], in->rank[4], in->nrank, in->metalfx_modes,
-		(double)in->player_metalfx, (double)in->player_scale, shape);
+	snprintf(where, sizeof(where), "presentation %d, denoiser %g, models %g, effects %d, sky %d, rank %d %d %d %d %d of %d, "
+		"modes %d, r_metalfx %g, scale %g, shape %d, hints %g %g %g %g", presentation, (double)denoiser, (double)models,
+		effects, sky, in->rank[0], in->rank[1], in->rank[2], in->rank[3], in->rank[4], in->nrank, in->metalfx_modes,
+		(double)in->player_metalfx, (double)in->player_scale, shape, (double)in->hint_ms[0], (double)in->hint_ms[1],
+		(double)in->hint_ms[2], (double)in->hint_ms[3]);
 	OneSearch(in, shape);
 }
 
 static void
-Grid(int presentation, float denoiser, float models, float effects)
+Grid(int presentation, float denoiser, float models, int effects)
 {
 	static const int scaler_ranks[16][3] = {
 		{ -1, -1, -1 }, { OPT_RESOLUTION, -1, -1 }, { OPT_UPSCALE, -1, -1 }, { OPT_DENOISE, -1, -1 },
@@ -479,6 +485,7 @@ Grid(int presentation, float denoiser, float models, float effects)
 		const int modes = 1 | ((k / 48 % 8) << 1);
 		const float metalfx = scalers[k / 384 % 4];
 		const int shape = k / 6144;
+		int sizes = 0;
 		optinput_t in;
 
 		/* r_metalfx 1 and 2 where the device lacks that scaler, which then runs as none, and where the player's counts:
@@ -490,6 +497,16 @@ Grid(int presentation, float denoiser, float models, float effects)
 		}
 		/* without the denoised scaler r_rt_denoiser 2 runs as 1, the other grid's: one such device is enough */
 		if (denoiser >= 2 && !(modes & 8) && modes != 7)
+		{
+			continue;
+		}
+		/* the same search twice: the player's scale is not read where resolution is ranked, so its four values go round with
+		   the four shapes there; nor are the player's effects where rt is ranked, nor r_rt_direct_models where it is not */
+		for (int i = 0; i < 3; i++)
+		{
+			sizes |= (sr[i] == OPT_RESOLUTION);
+		}
+		if ((sizes && (k / 1536 + k + k / 48) % 4 != shape) || (effects && rt != 2) || (!models && rt == 2))
 		{
 			continue;
 		}
@@ -515,7 +532,7 @@ Grid(int presentation, float denoiser, float models, float effects)
 		{
 			OneSearch(&in, shape);
 		}
-		if (ModeOf(&in) == RM_PRES_STOCK && presentation != OPT_PRES_STOCK && denoiser < 2)
+		if (ModeOf(&in) == RM_PRES_STOCK && presentation != OPT_PRES_STOCK && denoiser < 2 && models)
 		{
 			static optsearch_t s;
 			static optcand_t a[MAXTRIALS], b[MAXTRIALS];
@@ -530,11 +547,13 @@ Grid(int presentation, float denoiser, float models, float effects)
 }
 
 /* FIX490: the five settings that have steps, in every order and with any of them not ranked, on every device, under Stock
-   with each r_metalfx; the other settings go round with the order's number */
+   with each r_metalfx; the other settings go round with the order's number. Where hinted, each order that ranks rt also
+   with the probe's hints, which sort rt's switches: each effect once the dearest and once the cheapest */
 static void
-EveryRank(int presentation, int sky)
+EveryRank(int presentation, int sky, int hinted)
 {
 	static const float scales[] = { 0.0f, 0.5f, 1.5f };
+	static const char *const why = "this display reports no extended range";
 	int ranks = 0;
 
 	said = 0;
@@ -565,8 +584,23 @@ EveryRank(int presentation, int sky)
 		{
 			const int metalfx = (presentation == OPT_PRES_STOCK) ? k / 8 : (k / 8 * 2 + ranks) % 4;
 
-			Search(&in, presentation, (float)(1 + (k + ranks) % 2), 1, (float)(ranks / 2 % 2), sky, 1 | ((k % 8) << 1),
-				(float)metalfx, scales[ranks % 3], (ranks + k / 8) % 4);
+			/* no effect of the player's in every other pair of orders, else each set of the four switches in turn */
+			Search(&in, presentation, (float)(1 + (k + ranks) % 2), 1, (ranks / 2 % 2) ? 1 + (ranks + k / 8) % 15 : 0, sky,
+				1 | ((k % 8) << 1), (float)metalfx, scales[ranks % 3], (ranks + k / 8) % 4);
+		}
+		in.have_hints = 1;
+		in.hdr_why = why;
+		for (int k = 0; k < ((hinted && (seen & (1 << (OPT_RT + 1)))) ? 8 * 2 : 0); k++)
+		{
+			for (int i = 0; i < 4; i++)
+			{
+				/* the first four: k's effect the dearest; the others: the cheapest */
+				in.hint_ms[i] = (i == k % 4) ? ((k & 4) ? 0.5f : 9.0f) : (float)(1 + (i + ranks) % 4);
+			}
+			/* a device with every scaler and one of the others; the denoised one follows the effects */
+			Search(&in, presentation, (float)(1 + (k / 8 + ranks) % 2), 1, (ranks + k) % 16, sky,
+				(k < 8) ? 15 : 1 | (((ranks + k) % 7) << 1), (float)((ranks + k) % 4), scales[ranks % 3], (k + ranks / 4) % 4);
+			in.hdr_why = in.hdr_why ? NULL : why;
 		}
 		ranks++;
 	}
@@ -587,19 +621,20 @@ main(void)
 	if (TEST_LOOKS & (1 << OPT_PRES_STOCK))
 	{
 		/* the player's own effects on, and Ray traced with the models at gl1's light */
-		Grid(OPT_PRES_STOCK, 1, 1, 1);
-		Grid(OPT_PRES_STOCK, 2, 1, 1);
+		Grid(OPT_PRES_STOCK, 1, 1, 15);
+		Grid(OPT_PRES_STOCK, 2, 1, 15);
 		Grid(OPT_PRES_RTPRIMARY, 1, 0, 0);
 	}
 	for (int pres = OPT_PRES_STOCK; pres <= OPT_PRES_RTPRIMARY; pres++)
 	{
 		if (TEST_LOOKS & (1 << pres))
 		{
-			EveryRank(pres, 1);
+			/* the shipped table leaves rt's switches to the ladder under Stock alone, so no other look has an order */
+			EveryRank(pres, 1, pres == OPT_PRES_STOCK || TEST_LOOKS != 15);
 			if (pres == OPT_PRES_STOCK)
 			{
 				/* a map without sky, for the look that leaves the sun to rt's ladder; the player's sun is on there */
-				EveryRank(pres, 0);
+				EveryRank(pres, 0, 1);
 			}
 		}
 	}
