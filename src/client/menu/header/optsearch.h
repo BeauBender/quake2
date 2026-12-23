@@ -211,6 +211,9 @@ void Optimize_Init(void);
 void Optimize_Frame(void);
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
+/* CL_JobsEnd: quit, the game ends, so a run on puts back what it changed (timedemo, the B side) and says and saves
+   nothing; not quit, a vid_restart, which ends no run here (Optimize_Tick judges the renderer) */
+void Optimize_Shutdown(int quit);
 int Optimize_Running(void);
 /* TASK332: a run is on and the menu started it (Optimize_FromMenu): only its screen goes over the main menu */
 int Optimize_MenuRunning(void);
