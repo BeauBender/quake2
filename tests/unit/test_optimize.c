@@ -1415,13 +1415,17 @@ KeepBefore(void)
 	}
 }
 
+/* the look that the renderer draws in SearchedRun: whatever r_metalfx is, Retro (2) has no scaler and no smaller view,
+   and Ray traced (3) has its own scaler */
+static int searched_look;
+
 /*
  * A run in which no trial meets the target, as text: the B side of each play after the probe's, and the report. line,
- * when not NULL, is the player's, run while the probe plays. A trial of a smaller view has a scaler on the B side, or it
- * is drawn at full size.
+ * when not NULL, is the player's, one command or more, run while the probe plays (no va() text, which the run uses). A
+ * trial of a smaller view has a scaler on the B side, where the look leaves it that, or it is drawn at full size.
  */
 static void
-SearchedRun(const char *rank, char *line, char *log, size_t len)
+SearchedRun(const char *rank, const char *line, char *log, size_t len)
 {
 	size_t at = 0;
 	int guard = 0;
@@ -1435,7 +1439,9 @@ SearchedRun(const char *rank, char *line, char *log, size_t len)
 
 	if (line)
 	{
-		Cmd_ExecuteString(line);
+		Cbuf_AddPlayerText(line);
+		Cbuf_AddPlayerText("\n");
+		Cbuf_Execute();
 		KeepBefore();
 	}
 
@@ -1447,7 +1453,7 @@ SearchedRun(const char *rank, char *line, char *log, size_t len)
 		const char *scale = strstr(b, "r_metalfx_scale=");
 		const float v = scale ? (float)atof(strchr(scale, '=') + 1) : 0;
 
-		if (guard > 1 && strstr(rank, "resolution") && v < 1 && strstr(b, "r_metalfx=0;"))
+		if (guard > 1 && searched_look < 2 && strstr(rank, "resolution") && v < 1 && strstr(b, "r_metalfx=0;"))
 		{
 			t_fail(__FILE__, __LINE__, "rank %s: no scaler draws the smaller view of %s", rank, b);
 		}
@@ -1544,6 +1550,93 @@ TEST(optimize_searches_the_values_back_after_the_probe)
 				t_fail(__FILE__, __LINE__, "rank %s, %s: the run is not the one over the player's value:\n%s\nwant:\n%s",
 					searched_ranks[r], own, got, want);
 			}
+		}
+	}
+
+	SearchedReset();
+	Restore();
+}
+
+static void
+RendererRestart(void)
+{
+	Optimize_Shutdown(0);   /* CL_JobsEnd, right before the renderer starts again */
+}
+
+/*
+ * FIX510: the renderer takes r_presentation as it starts, so one that is written while the probe plays is not drawn, and
+ * the run is the one over the look before it. Where the renderer started again after that write, as it does after the
+ * player's config files, the run is the one over the new look, whatever is written later.
+ */
+TEST(optimize_searches_the_look_that_is_drawn)
+{
+	static char stock[32768], other[32768], got[32768];
+	char line[128];
+
+	Fresh();
+	Cvar_Get("r_presentation", "0", 0);
+	Cmd_AddCommand("t_opt_restart", RendererRestart);
+
+	for (int r = 0; r < (int)ARRLEN(searched_ranks); r++)
+	{
+		for (int look = 1; look < 4; look++)
+		{
+			SearchedReset();
+			Cvar_Set("r_presentation", "0");
+			SearchedRun(searched_ranks[r], NULL, stock, sizeof(stock));
+			snprintf(line, sizeof(line), "set r_presentation %d", look);
+			SearchedRun(searched_ranks[r], line, got, sizeof(got));
+			T_EQ_STR(got, stock);
+			searched_look = look;
+			Cvar_Set("r_presentation", va("%d", look));
+			SearchedRun(searched_ranks[r], NULL, other, sizeof(other));
+			Cvar_Set("r_presentation", "0");
+			snprintf(line, sizeof(line), "set r_presentation %d; t_opt_restart; set r_presentation 0", look);
+			SearchedRun(searched_ranks[r], line, got, sizeof(got));
+			T_EQ_STR(got, other);
+			searched_look = 0;
+		}
+	}
+
+	/* the last rank, all of them, under Ray traced is another run than under Stock */
+	T_CHECK(strcmp(stock, other) != 0);
+	Cmd_RemoveCommand("t_opt_restart");
+	Cvar_Set("r_presentation", "0");
+	SearchedReset();
+	Restore();
+}
+
+/*
+ * FIX510: the renderer writes what the device and the display can do into three cvars, and a demo's text can write over
+ * them with no frame after it that puts them back: the search keeps the answers that the run started with.
+ */
+TEST(optimize_searches_with_the_renderers_answers)
+{
+	static const struct
+	{
+		const char *cvar, *own, *text;
+	} answers[] = {
+		{ "r_rt_available", "1", "0" },
+		{ "r_metalfx_modes", "15", "1" },
+		{ "r_hdr_headroom", "2", "1" },
+	};
+	static char want[32768], got[32768];
+	char line[128];
+
+	Fresh();
+
+	for (int r = 0; r < (int)ARRLEN(searched_ranks); r++)
+	{
+		SearchedReset();
+		SearchedRun(searched_ranks[r], NULL, want, sizeof(want));
+
+		for (int i = 0; i < (int)ARRLEN(answers); i++)
+		{
+			snprintf(line, sizeof(line), "set %s %s", answers[i].cvar, answers[i].text);
+			SearchedRun(searched_ranks[r], line, got, sizeof(got));
+			T_EQ_STR(Cvar_VariableString(answers[i].cvar), answers[i].text);
+			T_EQ_STR(got, want);
+			Cvar_Set(answers[i].cvar, answers[i].own);
 		}
 	}
 
