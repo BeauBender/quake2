@@ -189,10 +189,8 @@ M_ForceMenuOff(void)
 		}
 	}
 
-	if (Menu_PopupActive(&m_popup))
-	{
-		Menu_ClosePopup(&m_popup);
-	}
+	/* one whose time is over too: the next menu does not wait for it (M_Draw) */
+	Menu_ClosePopup(&m_popup);
 
 	m_menudepth = 0;
 
@@ -8012,7 +8010,7 @@ static unsigned m_looks;	/* M_PageNumber's answer */
 
 /*
  * A finger on its way to a message box that ends by its time lands on what
- * lay behind it. That counts as shown only this many ms after the first
+ * lay behind it. No look counts as shown for this many ms after the first
  * frame without the box (FIX505). A box that a press closed does not wait.
  */
 #define BOX_WENT_MS 250
@@ -8050,7 +8048,7 @@ M_Draw(void)
 		m_boxwait = cls.realtime + BOX_WENT_MS;
 	}
 
-	if (!M_IsShown() && (!went || cls.realtime > m_boxwait))
+	if (!M_IsShown() && (!m_boxwait || cls.realtime - m_boxwait > 0))
 	{
 		m_boxwait = 0;
 		m_shown.page = m_pagenumber;

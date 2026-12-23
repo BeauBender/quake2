@@ -3491,7 +3491,7 @@ TEST(touch_tap_is_none_between_the_keys_of_the_pad)
 		r = T.layout.zone[swap ? TZM_LEFT : TZM_RIGHT];
 		T_CHECK(l.x + l.w < u.x && u.x + u.w < r.x && u.y + u.h < l.y && l.y + l.h < d.y);
 
-		/* the middle, and the gap to each key, half as wide as the finest point: each on its own axis */
+		/* the middle, and the gap to each of the four keys */
 		T_EQ_INT(tap_at(u.x + u.w * 0.5f, l.y + l.h * 0.5f), 0);
 		T_EQ_INT(tap_at((l.x + l.w + u.x) * 0.5f, l.y + l.h * 0.1f), 0);
 		T_EQ_INT(tap_at((u.x + u.w + r.x) * 0.5f, l.y + l.h * 0.9f), 0);
@@ -3550,8 +3550,11 @@ TEST(touch_a_button_is_of_the_page_its_finger_went_down_on)
 		T_CHECK(Touch_PressedOn(&T, of[z], 8));
 	}
 
-	/* no button of the pad */
-	T_CHECK(!Touch_PressedOn(&T, -1, 0) && !Touch_PressedOn(&T, TOUCH_NUM_BUTTONS, 0));
+	/* no button of the pad, whatever lies beside the array */
+	for (z = 0; z < 10; z++)
+	{
+		T_CHECK(!Touch_PressedOn(&T, -1, (unsigned)z) && !Touch_PressedOn(&T, TOUCH_NUM_BUTTONS, (unsigned)z));
+	}
 }
 
 TEST(touch_tap_is_none_when_the_finger_was_let_go_meanwhile)

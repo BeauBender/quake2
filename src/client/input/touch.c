@@ -294,17 +294,18 @@ Inside(touch_rect_t r, float x, float y)
 }
 
 /*
- * The two bars of the menus' pad: its keys, and what lies between the four. A
- * thumb there has missed a key and means no item under it (FIX505).
+ * What lies between the four keys of the menus' pad, on its two bars: from
+ * the first key of each to the last. A thumb there has missed a key, and
+ * means no item that is drawn under it (FIX505).
  */
 static int
-InPad(const touch_rect_t *zone, float x, float y)
+BetweenKeys(const touch_rect_t *zone, float x, float y)
 {
 	const touch_rect_t l = zone[TZM_LEFT], r = zone[TZM_RIGHT], u = zone[TZM_UP], d = zone[TZM_DOWN];
 
-	/* the switch of the sides (Touch_MakeLayout) puts the right key at the left */
-	return Inside(Rect(fminf(l.x, r.x), l.y, fabsf(r.x - l.x) + l.w, l.h), x, y) ||
-		Inside(Rect(u.x, u.y, u.w, d.y + d.h - u.y), x, y);
+	/* mirrored (Touch_MakeLayout, swap), the right key is the first one */
+	return Inside(Rect(fminf(l.x, r.x), l.y, fabsf(r.x - l.x), l.h), x, y) ||
+		Inside(Rect(u.x, u.y, u.w, d.y - u.y), x, y);
 }
 
 /* No finger that is down can become a tap any more. */
@@ -471,7 +472,7 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 
 	if (zone < 0)
 	{
-		if (t->menu && Usable(x, y) && !InPad(t->layout.zone, x, y))
+		if (t->menu && Usable(x, y) && !BetweenKeys(t->layout.zone, x, y))
 		{
 			AddPress(t, id, x, y);
 		}

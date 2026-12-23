@@ -9,6 +9,7 @@
  * Run by tests/check-video-menu.sh.
  */
 
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <strings.h>
@@ -3457,20 +3458,18 @@ SCR_UpdateScreen(void)
 	}
 }
 
-/* a button of a gamepad, as IN_Update has it: the touch pad's, or a real one's, which is never asked when it began */
+/* a press of a button of the touch pad, as IN_Update has it */
 static void
-PadButton(int button, qboolean of_touch)
+PadButton(int button)
 {
-	if (of_touch && cls.key_dest == key_menu && !Touch_PressedOn(&touch, button, M_PageNumber()))
-	{
-		return;
-	}
-
-	if (cls.key_dest == key_menu)
+	if (cls.key_dest == key_menu && Touch_PressedOn(&touch, button, M_PageNumber()))
 	{
 		M_Keydown(K_JOY_FIRST_BTN + button);
 	}
 }
+
+/* what no rule about a finger holds back, as the keys that a menu gets: Enter, a mouse's button, a real controller's A */
+static const int other_keys[] = { K_ENTER, K_MOUSE1, K_BTN_SOUTH };
 
 /* The pad's events in a turn of IN_Update, which come after those of the fingers (SDL_PumpEventsInternal): what the
    last turn set. The left stick is the arrow keys in a menu. */
@@ -3494,7 +3493,7 @@ PadEvents(void)
 	{
 		if (pad_set.buttons & ~pad_told.buttons & (1u << b))
 		{
-			PadButton(b, true);
+			PadButton(b);
 		}
 	}
 
@@ -3608,8 +3607,8 @@ test_pad_before_the_page(void)
 			}
 		}
 
-		/* a real controller's A, in the turn of the tap or in the one after it */
-		for (int late = 0; late < 2; late++)
+		/* Enter, a mouse or a real controller, in the turn of the tap or in the one after it */
+		for (int n = 0; n < 2 * (int)ARRLEN(other_keys); n++)
 		{
 			M_Menu_Game_f();
 			PadRests();
@@ -3617,12 +3616,12 @@ test_pad_before_the_page(void)
 			command[0] = '\0';
 			CHECK(TapItem(&s_game_menu, ItemNamed("save game")));
 
-			if (late)
+			if (n & 1)
 			{
 				FrameAfter(16);
 			}
 
-			PadButton(TOUCH_BTN_SOUTH, false);
+			M_Keydown(other_keys[n / 2]);
 			CHECK(!strcmp(command, "save save3\n") && !M_GetActiveMenu());
 			M_ForceMenuOff();
 		}
@@ -3663,14 +3662,17 @@ test_pad_before_the_warning(const char *const *way, const char *name, const char
 			M_ForceMenuOff();
 		}
 
-		/* a real controller's A needs no frame, as ever */
-		OpenVideoPage(way);
-		M_GetActiveMenu()->cursor = ItemNamed(name);
-		PadButton(TOUCH_BTN_SOUTH, false);
-		CHECK(!command[0]);
-		PadButton(TOUCH_BTN_SOUTH, false);
-		CHECK(!strncmp(command, runs, strlen(runs)) && !M_GetActiveMenu());
-		M_ForceMenuOff();
+		/* these need no frame, as ever */
+		for (size_t k = 0; k < ARRLEN(other_keys); k++)
+		{
+			OpenVideoPage(way);
+			M_GetActiveMenu()->cursor = ItemNamed(name);
+			M_Keydown(other_keys[k]);
+			CHECK(!command[0]);
+			M_Keydown(other_keys[k]);
+			CHECK(!strncmp(command, runs, strlen(runs)) && !M_GetActiveMenu());
+			M_ForceMenuOff();
+		}
 
 		if (failed != before)
 		{
@@ -3807,6 +3809,16 @@ test_pad_from_the_game(void)
 	}
 
 	PadRests();
+
+	/* a key in the turn that opens it selects */
+	for (size_t k = 0; k < ARRLEN(other_keys); k++)
+	{
+		M_Menu_Main_f();
+		s_main.cursor = 4;
+		M_Keydown(other_keys[k]);
+		CHECK(M_GetActiveMenu() == &s_options_menu);
+		M_ForceMenuOff();
+	}
 }
 
 /* a page whose one item is as large as the screen, drawn once */
@@ -3950,8 +3962,9 @@ static void
 test_box_went_by_itself(void)
 {
 	/* ms from the frame that shows it gone to the finger; ms by which that frame comes late */
-	static const int lands[] = { 1, 16, 100, 249, 250, 267, 300, 2000 }, late[] = { 1, 16, 700 };
+	static const int lands[] = { 1, 16, 100, 249, 250, 251, 300, 2000 }, late[] = { 1, 16, 700 };
 	menuframework_s *const m = &s_savegame_menu;
+	int way_back;
 	float x, y;
 
 	OnGlass(&glasses[0]);
@@ -3982,8 +3995,10 @@ test_box_went_by_itself(void)
 			FrameAfter(16);
 		}
 
+		/* and one more in the ms that it lands in */
 		FrameAfter(gone + after - cls.realtime);
 		PadEvents();
+		FrameAfter(0);
 
 		if (by_pad)
 		{
@@ -4011,10 +4026,11 @@ test_box_went_by_itself(void)
 		}
 	}
 
-	/* closed by a tap, by OK and by a key: the next press, one frame later, is the row's; so is a key at any time */
+	/* closed by a tap, by OK and by a key: the next press, one frame later, is the row's. After a box that went by its
+	   time a key's is, before any frame */
 	cls.realtime += 251;
 
-	for (int way = 0; way < 4; way++)
+	for (int way = 0; way < 3 + (int)ARRLEN(other_keys); way++)
 	{
 		M_Menu_SaveGame_f();
 		PadRests();
@@ -4036,16 +4052,16 @@ test_box_went_by_itself(void)
 		}
 
 		CHECK(!Menu_PopupActive(&m_popup) && !command[0] && M_GetActiveMenu() == m);
-		FrameAfter(16);
 
 		if (way < 3)
 		{
+			FrameAfter(16);
 			CHECK(TapItem(m, 6));
 		}
 		else
 		{
 			m->cursor = 6;
-			M_Keydown(K_ENTER);
+			M_Keydown(other_keys[way - 3]);
 		}
 
 		CHECK(!strcmp(command, "save save5\n") && !M_GetActiveMenu());
@@ -4054,6 +4070,14 @@ test_box_went_by_itself(void)
 	}
 
 	fake_state = SAVE_EMPTY;
+
+	/* after 24.8 days the time is below 0: with no box there is still nothing to wait for */
+	way_back = cls.realtime;
+	cls.realtime = INT_MIN + 1000;
+	M_Menu_Main_f();
+	CHECK(TapItem(&s_main, 4) && M_GetActiveMenu() == &s_options_menu);
+	M_ForceMenuOff();
+	cls.realtime = way_back;
 }
 
 /*
@@ -4149,23 +4173,28 @@ test_loading_picture(int cinematic)
 		}
 	}
 
-	/* a tap and OK while it stands, and Enter, which acts there as before */
-	M_Menu_SaveGame_f();
-	PadRests();
-	SCR_BeginLoadingPlaque();
-	FrameAfter(16);
-	command[0] = '\0';
-	m->cursor = 6;
-	FingerDownNow(1, x, y);
-	CHECK(!FingerUp(1));
-	FingerDownOnNow(2, TZM_OK);
-	FrameAfter(16);
-	PadEvents();
-	CHECK(!command[0] && M_GetActiveMenu() == m);
-	M_Keydown(K_ENTER);
-	CHECK(!strcmp(command, "save save5\n") && !M_GetActiveMenu());
-	SCR_EndLoadingPlaque();
-	PadRests();
+	/* a tap and OK while it stands, and a key, which acts there as before */
+	for (size_t k = 0; k < ARRLEN(other_keys); k++)
+	{
+		cl.cinematictime = cinematic;
+		M_Menu_SaveGame_f();
+		PadRests();
+		SCR_BeginLoadingPlaque();
+		FrameAfter(16);
+		command[0] = '\0';
+		m->cursor = 6;
+		FingerDownNow(1, x, y);
+		CHECK(!FingerUp(1));
+		FingerDownOnNow(2, TZM_OK);
+		FrameAfter(16);
+		PadEvents();
+		CHECK(!command[0] && M_GetActiveMenu() == m);
+		M_Keydown(other_keys[k]);
+		CHECK(!strcmp(command, "save save5\n") && !M_GetActiveMenu());
+		SCR_EndLoadingPlaque();
+		PadRests();
+	}
+
 	cls.state = ca_uninitialized;
 	cl.cinematictime = 0;
 	fake_state = SAVE_EMPTY;
