@@ -422,6 +422,13 @@ IN_X(void)\
 {\
 	Key_PadDefaultsWrite(NULL, 0, PADDEF_RESTORE, false);\
 }'
+# and from one that has the name of a listed caller, in another file
+tmutant sdl3-listed-caller client/input/sdl3.c 'Key_PadDefaultsWrite used in Key_PadDefaultsFirstStart' '$a\
+void\
+Key_PadDefaultsFirstStart(qboolean *done)\
+{\
+	Key_PadDefaultsWrite(NULL, 0, PADDEF_RESTORE, false);\
+}'
 # Key_SetBinding alone, in each layout a call can have
 tmutant sdl3-set-binding client/input/sdl3.c 'Key_SetBinding used in IN_X' '$a\
 void\
@@ -499,6 +506,11 @@ static void KB_X(void) { Key_SetBinding(0, ""); }'
 mkdir -p "${tmpd:?}/tree-empty/src"
 trefuse scan-empty "${tmpd:?}/tree-empty" 'no file under src names PadMap_Default, Key_SetBinding or Key_PadDefaultsWrite'
 trefuse scan-no-tree "${tmpd:?}/tree-none" 'src could not be searched (grep status 2)'
+# nor is a result file that cannot be opened
+rm -f "${tmpd:?}/tree.out"
+mkdir "${tmpd:?}/tree.out"
+trefuse scan-no-result . 'rule 8 could not open its list of files or its result'
+rmdir "${tmpd:?}/tree.out"
 # a listed function and the definition laid out another way still pass, and
 # a brace in a literal is no brace
 tcopy form-listed client/keybind.c '/^void$/{

@@ -288,7 +288,7 @@ mutfiles() {
 			# unknown-shape, not a file nobody checks; intmut wraps a mutant)
 			awk '
 				/^mutant / { print "scripts/gate-checks.sh"; next }
-				/^cmutant / { print "scripts/lib/supervise.c"; next }
+				/^cmutant / { print "scripts/lib/" $4; next }
 				/^wmut / { print "scripts/test.sh"; next }
 				/^smut / { print "tests/check-gate-parallel.sh"; next }
 				/^intmut mutant / { print "scripts/gate-checks.sh"; next }
@@ -472,7 +472,7 @@ fix316_static() {
 	for n in $MUT_CHECKS; do
 		[ -f "$r/tests/$n" ] || continue
 		x=$(grep -v '^[[:space:]]*#' "$r/tests/$n" | grep -E '(^|[[:space:]])cp ' |
-			grep -oE "lib/(supervise|grant|bounded|outpath)\.(sh|c|py)" | sort -u)
+			grep -oE "lib/(supervise|supervise_group|grant|bounded|outpath)\.(sh|c|h|py)" | sort -u)
 		if grep -v '^[[:space:]]*#' "$r/tests/$n" | grep -qE 'cp -R "\$(here|root)/scripts"'; then
 			x=$(cd "$r" && find scripts/lib -type f | sed 's|^scripts/||' | sort -u)
 		fi
@@ -978,7 +978,7 @@ mut_cases() {
 		expect "mut-fixed:$p" "" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	done
 	# rubric item 5: every harness check and every mutant
-	for p in scripts/gate-checks.sh scripts/lib/supervise.c scripts/lib/supervise.sh scripts/bench/core/lock.sh; do
+	for p in scripts/gate-checks.sh scripts/lib/supervise.c scripts/lib/supervise_group.h scripts/lib/supervise.sh scripts/bench/core/lock.sh; do
 		paths "$l" src/a.c "$p"
 		expect "full:$p" "$HALL" "$(sel "$s" "$m" harness "$l")" || cf=1
 		expect "full-mutants:$p" "" "$(sel "$s" "$m" mutants "$l")" || cf=1
@@ -1144,7 +1144,7 @@ repo() {
 	cp scripts/gate-checks.sh "$d/scripts/"
 	mkdir -p "$d/scripts/bench/core" "$d/scripts/lib"
 	cp scripts/bench/core/common.sh "$d/scripts/bench/core/"
-	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/scripts/lib/"
+	cp scripts/lib/supervise.sh scripts/lib/supervise.c scripts/lib/supervise_group.h "$d/scripts/lib/"
 	cp scripts/text-select.sh "$d/scripts/"
 	cp tests/ci-checks.txt tests/ci-local-only.txt "$MAP" "$d/tests/"
 	for n in $CI_NAMES; do

@@ -193,8 +193,9 @@ harness check-gate-parallel.sh scripts/test.sh
 harness check-gate-parallel.sh scripts/bench/*
 harness check-gate-parallel.sh tests/lib/*
 # its mutants change scripts/test.sh, scripts/gate-checks.sh,
-# scripts/lib/supervise.c (a "full" path) and this self-test's own lines
-# (TASK305), and the cases run them beside scripts/bench/core/common.sh,
+# scripts/lib/supervise.c and its header ("full" paths) and this
+# self-test's own lines (TASK305), and the cases run them beside
+# scripts/bench/core/common.sh,
 # scripts/lib/supervise.* (a "full" path) and tests/lib/proc.sh
 mutants check-gate-parallel.sh tests/check-gate-parallel.sh
 mutants check-gate-parallel.sh scripts/test.sh
@@ -338,14 +339,17 @@ fast check-evidence.sh
 fast check-full-suite.sh
 fast check-gate-quick.sh
 fast check-grant.sh
-# its 33 mutants change scripts/lib/grant.c (tests/check-ci-map.sh reads them
+# its mutants change scripts/lib/grant.c (tests/check-ci-map.sh reads them
 # from the check, FAST_MUTFILES); any other change runs the plain cases (15 s
 # against 94 s; FIX316). No mutant reads scripts/lib/grant.sh, which its
 # helper cases run on every change: that line is cost alone, kept so that a
 # change to how the grant is built runs the whole check. grant.* has no "full"
 # rule: the checks that copy and run the grant (check-bench, check-bench-entry,
 # check-bounded-run, check-metalfx-report) map it with their mutants, and
-# "full" would run every check
+# "full" would run every check. The header it includes, supervise_group.h, is
+# a "full" path (scripts/lib/supervise*), and check-supervise.sh, which runs
+# its cases of the group's stop against the grant too, runs on every change
+# with all its mutants (TASK372)
 mutants check-grant.sh tests/check-grant.sh
 mutants check-grant.sh scripts/lib/grant.c
 mutants check-grant.sh scripts/lib/grant.sh

@@ -321,10 +321,10 @@ INTDFL='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os
 # writes and deletes nothing in the caller's checkout
 mktree() { # <tree> <mfx.py>: the generator imports the Python bounded-run primitive (scripts/lib/bounded.py) of its
     # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator,
-    # and the process supervisor it runs commands under (supervise.sh and supervise.c, TASK225)
+    # and the process supervisor it runs commands under (supervise.sh, supervise.c and its header, TASK225)
     mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" || return 1
     cp "$(dirname "$2")/../lib/bounded.py" "$(dirname "$2")/../lib/outpath.py" "$(dirname "$2")/../lib/supervise.sh" \
-        "$(dirname "$2")/../lib/supervise.c" "$1/scripts/lib/" || return 1
+        "$(dirname "$2")/../lib/supervise.c" "$(dirname "$2")/../lib/supervise_group.h" "$1/scripts/lib/" || return 1
     cp "$SRC/options.tsv" "$1/scripts/metalfx-report/"; cp "$2" "$1/scripts/metalfx-report/mfx.py"
     cp -R "$root/scripts/pins/scenarios" "$1/scripts/pins/scenarios"; cp "$tmp/pins-stub" "$1/scripts/pins.sh"
 }
@@ -796,7 +796,7 @@ limit" "$out"
 
     # the host lock (a private BENCH_STATE, the bench harness copied into the tree): the generator takes it
     # once for its whole run, pins.sh passes straight through, and every way out leaves the lock free. The
-    # tree gets the process supervisor's library (scripts/lib/supervise.sh and supervise.c, and the grant.sh and grant.c of the lock since TASK258 slice 3b-2) beside the bench
+    # tree gets the process supervisor's library (scripts/lib/supervise.sh, supervise.c and its header, and the grant.sh and grant.c of the lock since TASK258 slice 3b-2) beside the bench
     # core, as the repository has it: since TASK221 slice 3 the lock runs its command under that supervisor,
     # and a core with no scripts/lib beside it refuses every lock run with 2
     if has lock; then
@@ -810,7 +810,7 @@ limit" "$out"
     fi
     if on e2e-lock; then
     lt="$w/lt"; mktree "$lt" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lt/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lt/scripts/bench"
-    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$root/scripts/lib/grant.sh" "$root/scripts/lib/grant.c" "$lt/scripts/lib/"
+    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$root/scripts/lib/supervise_group.h" "$root/scripts/lib/grant.sh" "$root/scripts/lib/grant.c" "$lt/scripts/lib/"
     fi
     # the ways out during record(), each of which ends the run under the lock, the grandchild included,
     # and leaves the lock free:
@@ -924,7 +924,7 @@ limit" "$out"
     # they see is metalfx-report)
     if on e2e-lock-wait e2e-lock-off; then
     lk="$w/lk"; mktree "$lk" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lk/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lk/scripts/bench"
-    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$root/scripts/lib/grant.sh" "$root/scripts/lib/grant.c" "$lk/scripts/lib/"
+    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$root/scripts/lib/supervise_group.h" "$root/scripts/lib/grant.sh" "$root/scripts/lib/grant.c" "$lk/scripts/lib/"
     python3 -I "$HELP" mutate "$d/mfx.py" "$lk/scripts/metalfx-report/mfx.py" 'env=env, timeout=900)' 'env=env, timeout=4)' > "$w/lk-mut.log" ||
         ko e2e-lock-wait "cannot shorten the record's limit: $(cat "$w/lk-mut.log")"
     st="$w/lk-state"; bsh="$lk/scripts/bench/bench.sh"

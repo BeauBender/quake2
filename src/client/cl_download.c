@@ -1008,6 +1008,11 @@ CL_Download_f(void)
 		return;
 	}
 
+	if (Cmd_SendRefused(Cmd_Argv(0)))
+	{
+		return;
+	}
+
 	Com_sprintf(filename, sizeof(filename), "%s", Cmd_Argv(1));
 
 	if (CL_DownloadFilter(filename))

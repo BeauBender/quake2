@@ -671,11 +671,11 @@ CL_InitLocal(void)
 	Cmd_AddCommand("connect", CL_Connect_f);
 	Cmd_AddCommand("reconnect", CL_Reconnect_f);
 
-	Cmd_AddCommand("rcon", CL_Rcon_f);
 	Cmd_AddCommand("packet", CL_Packet_f);
 
-	/* player-only: a server's or a demo's line is refused (FIX414) */
+	/* player-only: a server's or a demo's line is refused (FIX414, FIX454) */
 	Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("rcon", CL_Rcon_f, CL_RCON_SERVER_REFUSAL);
 
 	Cmd_AddCommand("precache", CL_Precache_f);
 
@@ -773,7 +773,10 @@ CL_WriteConfiguration(void)
 	fflush(f);
 	fclose(f);
 
+	/* a renderer, mode or fullscreen that the player has not said yes to is not saved: the one before it is */
+	VID_MenuHoldScreen(true);
 	Cvar_WriteVariables(path);
+	VID_MenuHoldScreen(false);
 	Qcommon_ConfigWritten();
 	return true;
 }
@@ -1097,6 +1100,8 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 		Cbuf_Execute();
 		CL_FixCvarCheats();
 		CL_JobsTick(false);
+		/* the time of the video menu's question, in every connection state too (TASK335) */
+		VID_MenuTick();
 
 		if (cls.state > ca_connecting)
 		{
