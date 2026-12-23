@@ -1467,6 +1467,9 @@ c_tostop_unrun() {
 }
 
 CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group watcher-drops watcher-missing watcher-readdir watcher-stopped start-stop start-end stop-stopped stop-again stop-ignored self-stop tostop-unrun"
+# and every case is in that list (TASK320)
+. "$root/tests/lib/cases.sh"
+cases_called "$root/tests/check-grant.sh" c_ "$(printf 'c_%s ' $CASES | tr - _)" || fail "a case is not in CASES"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
