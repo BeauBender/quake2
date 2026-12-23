@@ -1006,7 +1006,9 @@ int FS_LoadFile2(const char *path, void **buffer, int pad);
 int FS_LoadFile(const char *path, void **buffer);
 #define FS_FileExists(path) (FS_LoadFile2(path, NULL, 0) >= 0)
 qboolean FS_FileInGamedir(const char *file);
-qboolean FS_ServerFile(FILE *f, qboolean mark);
+/* whether a server sent the file: asks, says so from now on, or no longer */
+typedef enum { SENT_ASK, SENT_MARK, SENT_CLEAR } sentfile_t;
+qboolean FS_ServerFile(FILE *f, sentfile_t what);
 /* whether a server sent the file that FS_FOpenFile found last (FIX514) */
 extern qboolean file_from_server;
 qboolean FS_AddPAKFromGamedir(const char *pak);

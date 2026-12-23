@@ -741,14 +741,17 @@ FS_TrackNameValid(const char *track)
 
 /*
  * Whether a server sent what the open file holds, since the program started
- * (FIX514): exec runs its lines as a server's then. With mark it does so now.
+ * (FIX514): exec runs its lines as a server's then. SENT_MARK: it does so now.
  * What counts is the file, by what the system calls it (Sys_FileId), and no
  * name. One record for each such file is kept until the program ends. Where
  * the system does not say which file it is, none is marked, which is false,
  * and none is the player's once another one was.
+ * SENT_CLEAR is for a file that the engine has just written anew for the
+ * player: FAT32 gives it the number of a file that a server sent and that is
+ * gone. One that is still there has its number to itself, and stays marked.
  */
 qboolean
-FS_ServerFile(FILE *f, qboolean mark)
+FS_ServerFile(FILE *f, sentfile_t what)
 {
 	static struct serverfile_s
 	{
@@ -760,18 +763,23 @@ FS_ServerFile(FILE *f, qboolean mark)
 
 	if (!Sys_FileId(f, id))
 	{
-		return !mark && files;
+		return what == SENT_ASK && files;
 	}
 
 	for (file = files; file; file = file->next)
 	{
 		if (!memcmp(file->id, id, sizeof(id)))
 		{
+			if (what == SENT_CLEAR)
+			{
+				memset(file->id, 0, sizeof(file->id)); /* no file's */
+			}
+
 			return true;
 		}
 	}
 
-	if (mark)
+	if (what == SENT_MARK)
 	{
 		file = Z_Malloc(sizeof(*file));
 		memcpy(file->id, id, sizeof(id));
@@ -779,7 +787,7 @@ FS_ServerFile(FILE *f, qboolean mark)
 		files = file;
 	}
 
-	return mark;
+	return what == SENT_MARK;
 }
 
 /*
@@ -983,7 +991,7 @@ FS_FOpenFile(const char *rawname, fileHandle_t *f, qboolean gamedir_only)
 						__func__, handle->name, search->path);
 				}
 
-				file_from_server = FS_ServerFile(handle->file, false);
+				file_from_server = FS_ServerFile(handle->file, SENT_ASK);
 
 				return FS_FileLength(handle->file);
 			}

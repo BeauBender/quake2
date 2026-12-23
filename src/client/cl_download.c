@@ -776,8 +776,10 @@ CL_DownloadFilter(const char *filename)
 		".lib",
 		".so",
 		".a",
-		/* a script the engine runs as commands (exec, and at startup
-		   config.cfg and autoexec.cfg): a download is never run */
+		/* a script that the engine runs by itself (config.cfg and
+		   autoexec.cfg, at startup and when game changes), or that a
+		   server's exec may name. A text with another ending runs as
+		   the server's words, by the player's exec alone (FIX514) */
 		".cfg",
 		/* a container the filesystem mounts (fs_packtypes): its
 		   autoexec.cfg or config.cfg would be run as commands */
@@ -1143,7 +1145,7 @@ CL_ParseDownload(void)
 
 	/* Each part, so the half file too, and before it gets its own name (FIX514).
 	   Behind the flush: on exFAT and FAT all empty files have the same number. */
-	if (!FS_ServerFile(cls.download, true))
+	if (!FS_ServerFile(cls.download, SENT_MARK))
 	{
 		Com_Printf("Stopped downloading %s: the system does not tell its file from others.\n",
 				cls.downloadname);

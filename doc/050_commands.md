@@ -77,7 +77,9 @@ not held to this: a file or an alias of yours that its text names is sent to it.
   runs as that server's text, whoever gives the `exec`: what only you may give
   is refused in it, its settings and keys are not saved, and the console says
   `execing <file>, which a server sent: its lines count as a server's.` The
-  file counts and not its name: one of your own in its place is yours.
+  file counts and not its name: one of your own in its place is yours. A file
+  that an earlier start of the program got runs as yours too, since nothing in
+  it says who sent it.
   The command buffer holds 32 KiB. If the file and the commands
   that wait do not fit in it, none of the file runs and the console says
   `No room in the command buffer, not run: <file> (none of its settings

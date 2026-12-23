@@ -4158,6 +4158,7 @@ PO_CHILD(cmd_write_no_console_text_runs_as_the_players)
 /* ---- a file that a server sent, run by its name (FIX514) ---- */
 
 void CL_ParseDownload(void);
+qboolean cmds_CL_WriteConfiguration(void); /* cl_main.c, in stub_client_cmds.c */
 
 #define DL_NAME "t_sent/run.txt"
 
@@ -4238,6 +4239,7 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 {
 	static const struct { dpackheader_t header; dpackfile_t file; char text[5]; } pak = {
 		{ IDPAKHEADER, 12, 64 }, { DL_NAME, 76, 5 }, { 't', '_', 'p', 'o', '\n' } };
+	FILE *own;
 
 	sk_setup();
 	run_player("game t_dl\n");
@@ -4274,9 +4276,21 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 	T_CHECK(!dl_runs("t_sent/same.txt") && !Qcommon_ConfigMayBeWritten());
 	T_CHECK(dl_runs("config.cfg") && Qcommon_ConfigMayBeWritten());
 
+	/* FAT32 gives the number of a file that is gone to the next one: the config.cfg that
+	   the engine writes with it is the player's, and what was sent stays the server's */
+	own = fopen("config.cfg", "rb");
+	T_CHECK(own && FS_ServerFile(own, SENT_MARK) && !fclose(own));
+	stub_whole_client = 1; /* without the keys, which need Key_Init */
+	T_CHECK(cmds_CL_WriteConfiguration());
+	stub_whole_client = 0;
+	t_console_reset();
+	run_player("exec config.cfg\n");
+	T_CONSOLE_HAS("execing config.cfg.\n");
+	T_CHECK(!dl_runs("t_sent/same.txt"));
+
 	/* where the system does not say which file it is, none is the player's now, and
 	   none is left of a download */
-	T_CHECK(FS_ServerFile(fmemopen(NULL, 1, "w+"), false));
+	T_CHECK(FS_ServerFile(fmemopen(NULL, 1, "w+"), SENT_ASK));
 	run_player("download t_sent/none.txt\n");
 	dl_part(50, "t_po\n");
 	T_CHECK(!close(fileno(cls.download)));

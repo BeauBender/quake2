@@ -771,6 +771,10 @@ CL_WriteConfiguration(void)
 	Key_WriteBindings(f);
 
 	fflush(f);
+
+	/* The player's, whatever file had its number before. No download has this
+	   name, and what a server wrote is not saved in it (FIX514). */
+	FS_ServerFile(f, SENT_CLEAR);
 	fclose(f);
 
 	/* a renderer, mode or fullscreen that the player has not said yes to is not saved: the one before it is */
