@@ -118,14 +118,15 @@
 # comm, the probe's own reason lost, BENCH_GATE_POLL or BENCH_QUIET_TTL
 # unchecked, a gate nap not cut, the probe built after the gate, the
 # snapshot's reader not named, a stub reader not printed by drift; and
-# 26 to this test itself: its fixture gc.sh with its standard error left
+# 28 to this test itself: its fixture gc.sh with its standard error left
 # open, six to the clean-up of what a case leaves running (FIX354), a process
-# of another user that ended not told from one that runs (FIX492), and 18 to
+# of another user that ended not told from one that runs (FIX492), and 20 to
 # its runner (t_workers: a failed item, a name used twice, another list, a
 # worker that ended early or found a process left, a process that make would
-# wait for, what a killed worker left, a process that is not the check's
-# ended with it, a worker not waited for, a part that is not there or fails by
-# its status, a mutant judged by its part alone, an item not listed or taken).
+# wait for, what a killed worker left, not ended or no failure, a process that
+# is not the check's ended with it, a worker not waited for or cut off by a
+# second signal, a part that is not there or fails by its status, a mutant
+# judged by its part alone, an item not listed or taken).
 #
 # The cases, then the mutants, run in up to three workers, each this file
 # again with a scratch directory of its own, and a long test's mutant runs the
@@ -375,11 +376,19 @@ STOPPING=
 # for a worker that is the case or the mutant, for the check's main shell the
 # make of the whole phase. The gate signals the group, so each cleans up
 # first, and make ends when its workers have; a signal to the main shell
-# alone waits for the end of the phase.
+# alone waits for the end of the phase. make sends its workers a TERM too: a
+# second signal is ignored until the clean-up has a trap of its own, or it
+# would end the EXIT trap that has just begun.
 on_signal() {
-	trap 'stop_soon; STOPPED=129; exit 129' HUP
-	trap 'stop_soon; STOPPED=130; exit 130' INT
-	trap 'stop_soon; STOPPED=143; exit 143' TERM
+	trap 'end_by 129' HUP
+	trap 'end_by 130' INT
+	trap 'end_by 143' TERM
+}
+end_by() {
+	trap '' HUP INT TERM
+	stop_soon
+	STOPPED=$1
+	exit "$1"
 }
 STOPPED=
 # case_walk [<pid>]: sets CASE_LIVE to the words of the case's processes
@@ -1888,6 +1897,9 @@ t_lock_tostop() {
 # time stop_plant wrote down, before anything is said, so a mutant of the
 # clean-up leaves nothing either.
 t_lock_stop_end() {
+	# a signal ends the plant too, which a mutant of case_end leaves
+	trap 'while read -r _sp _si; do if pid_same "$_sp" "$_si"; then kill -s KILL "$_sp"; fi; done < "${tmp:?}/stop/plant"' EXIT
+	on_signal
 	_se=0
 	(STOP_PLANT=1 && t_lock_stop) > "${tmp:?}/stop-end.out" 2>&1 || _se=$?
 	_sr=
@@ -1911,6 +1923,7 @@ t_lock_stop_end() {
 # gone and the scratch directory too. What is left is ended here.
 t_stopped() {
 	fresh stopped
+	case_start # a signal to the real check ends what is started here
 	grandchild "${E:?}"
 	_sd=${E:?}/${tmp##*/}-sub
 	set -m
@@ -5058,7 +5071,8 @@ t_workers_killed() {
 	_by="$_by $BG"
 	_st=0
 	(
-		tmp=$W CASE_WAIT=5 END_LOOK=1 _ok=1
+		tmp=$W CASE_WAIT=5 _ok=1
+		left_none() { :; } # it finds the bystanders: only workers_left may fail this
 		trap cleanup EXIT
 		exit 0
 	) > "${E:?}/end" 2>&1 || _st=$?
@@ -5081,6 +5095,7 @@ t_workers_killed() {
 # TERM to the check's group, as the gate sends it, while a case holds a
 # command that ignores it: the check ends once its worker has cleaned up
 t_workers_term() {
+	case_start # a signal to the real check ends what is started here
 	W=$(mktemp -d "${E:?}/nest.XXXXXX")
 	set -m
 	(
@@ -5096,7 +5111,7 @@ t_workers_term() {
 	record "$_h"
 	_p= _pi= _wx=
 	wait_file 30 "$W/probe/deaf" && read -r _p _pi < "$W/probe/deaf" || _wx=" its case did not start;"
-	kill -s TERM -- "-$_h"
+	pid_running "$_h" && kill -s TERM -- "-$_h"
 	if ! wait_gone 10 "$_h"; then
 		_wx="$_wx it still ran after 10 s;"
 		kill -s KILL -- "-$_h"
@@ -5129,6 +5144,15 @@ t_workers_alone() {
 	_o=$(tmp=$W && caught_by w_two:good)
 	[ "$_o" = "w_two, and not by its part good" ] || bad "workers: the line of a mutant that its part passed says: $_o"
 	(tmp=$W MUTANT=1 PART= && mutant_test w_two:none) > "$W/out" 2>&1 || bad "workers: a part that does not exist counts as a mutant refused"
+	# make sends its child a TERM of its own, after the group's
+	_o=$(
+		trap 'kill -s TERM "$_s"; echo cleaned' EXIT
+		on_signal
+		_s=$(exec sh -c 'echo "$PPID"')
+		kill -s TERM "$_s"
+		:
+	) || :
+	[ "$_o" = cleaned ] || bad "workers: a second TERM cuts the clean-up off"
 	_o=$(tmp=$W/none WDIR=$W && item one w_ok && echo went on) || :
 	[ "$_o" = "$me: cannot put one on this worker's list" ] || bad "workers: an item that cannot be put on the list did not end the worker, which said: $_o"
 	_o=$(tmp=$W WDIR=$W/none && item two w_ok && echo went on) || :
@@ -5458,6 +5482,8 @@ own_mutant runner-pipe-kept pipe_kept t_workers:left 'pipe of job slots' || mfai
 own_mutant runner-jobs-counted jobs_counted t_workers:left 'pipe of job slots' || mfail=1
 own_mutant runner-fds-kept fds_kept t_workers:left 'a descriptor from outside' || mfail=1
 own_mutant runner-left-unended left_unended t_workers:killed 'what a killed worker left' || mfail=1
+self_mutant runner-left-unfailed workers_left '_ok=' ':' t_workers:killed 'named and a failure (status 0)' || mfail=1
+self_mutant runner-second-term end_by "trap '' HUP INT TERM" ':' t_workers:alone 'a second TERM cuts the clean-up off' || mfail=1
 self_mutant runner-no-exec workers '@exec sh' '@sh' t_workers:term 'did not wait for the clean-up of its worker' || mfail=1
 own_mutant runner-wide-match wide_match t_workers:killed "ended a process that is none of this check's" || mfail=1
 self_mutant runner-any-group left_over 'g[i] != group ||' '' t_workers:killed "ended a process that is none of this check's" || mfail=1
