@@ -1231,7 +1231,8 @@ bench_lock_untold_live() {
 # apart. It signals nothing. It removes what such a hold left of a command
 # that has ended, which nothing else would: the cmd.* records of a directory
 # once none of them is live, then the directory when nothing is left in it
-# (one that still holds an untold.* record stays for a person, as before).
+# (one that still holds an untold.* record, and one that never held a cmd.*
+# record, stay for a person, as before).
 bench_lock_left() {
 	BENCH_LOCK_LEFT=
 	for _lf_d in "${BENCH_LOCK_HELD:?}"/*; do
@@ -1248,8 +1249,11 @@ bench_lock_left() {
 				BENCH_LOCK_LEFT="${BENCH_LOCK_LEFT:+$BENCH_LOCK_LEFT }$_lf_i"
 			done
 		done
-		bench_lock_untold_live cmd || rm -f "${_lf_d:?}"/cmd.*
-		rmdir "${_lf_d:?}" 2> /dev/null || :
+		set -- "${_lf_d:?}"/cmd.*
+		if [ -e "$1" ] || [ -h "$1" ]; then
+			bench_lock_untold_live cmd || rm -f "${_lf_d:?}"/cmd.*
+			rmdir "${_lf_d:?}" 2> /dev/null || :
+		fi
 	done
 	BENCH_LOCK_HOLD=
 	[ -n "$BENCH_LOCK_LEFT" ]
@@ -1830,13 +1834,16 @@ EOR
 				case " $_ls_u " in *" $_ls_x "*) ;; *) _ls_u="${_ls_u:+$_ls_u }$_ls_x" ;; esac
 			done
 		fi
-		# A directory with no untold.* entry and no live record holds only
-		# what a KILLed hold left of a command that has ended: it asks
-		# nothing of a person, the next lock shell removes it
-		# (bench_lock_left), and it is not shown.
+		# A directory with a cmd.* entry, no untold.* entry and no live
+		# record holds only what a KILLed hold left of a command that has
+		# ended: it asks nothing of a person, the next lock shell removes
+		# it (bench_lock_left), and it is not shown.
 		if [ -z "$_ls_u" ]; then
 			set -- "$_ls_d"/untold.*
-			[ -e "$1" ] || [ -h "$1" ] || continue
+			if [ ! -e "$1" ] && [ ! -h "$1" ]; then
+				set -- "$_ls_d"/cmd.*
+				[ ! -e "$1" ] && [ ! -h "$1" ] || continue
+			fi
 		fi
 		_ls_u=$(printf '%s' "${_ls_u:-none}" | tr ' ' ,)
 		printf "stale=%s untold=%s rm -rf '%s'\n" "$_ls_y" "$_ls_u" "$(printf '%s' "$_ls_d" | sed "s/'/'\\\\''/g")"
