@@ -206,7 +206,10 @@ SV_GameMap_f(void)
 	if (map[0] == '*')
 	{
 		/* wipe all the *.sav files */
-		SV_WipeSavegame("current");
+		if (!SV_StartLeavesGame())
+		{
+			SV_WipeSavegame("current");
+		}
 	}
 	else
 	{
@@ -329,7 +332,12 @@ SV_Map_f(void)
 	}
 
 	sv.state = ss_dead; /* don't save current level when changing */
-	SV_WipeSavegame("current");
+
+	if (!SV_StartLeavesGame())
+	{
+		SV_WipeSavegame("current");
+	}
+
 	SV_GameMap_f();
 }
 

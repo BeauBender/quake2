@@ -33,6 +33,21 @@
 qboolean CM_ReadPortalState(FILE *f);
 
 /*
+ * True if the start of a game leaves the game directory in use: it ends the
+ * connection (SV_InitGame), and a server had named that one. The save/current
+ * there is the player's last game in it, and not the new one's (FIX482).
+ */
+qboolean
+SV_StartLeavesGame(void)
+{
+#ifndef DEDICATED_ONLY
+	return !svs.initialized && CL_DropChangesGame();
+#else
+	return false;
+#endif
+}
+
+/*
  * Delete save/<XXX>/
  */
 void
@@ -585,16 +600,13 @@ SV_Loadgame_f(void)
 		return;
 	}
 
-#ifndef DEDICATED_ONLY
-	/* the start of the game ends the connection (SV_InitGame), and with it
-	   goes the directory that the copy below would be made in */
-	if (!svs.initialized && CL_DropChangesGame())
+	/* the copy below would be made in the directory that goes */
+	if (SV_StartLeavesGame())
 	{
 		Com_Printf("Not loaded: this server plays in another game directory "
 				"than yours. Disconnect first.\n");
 		return;
 	}
-#endif
 
 	Com_Printf("Loading game...\n");
 

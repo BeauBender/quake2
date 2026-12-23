@@ -649,8 +649,21 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 
 	if ((sv.state == ss_dead) && !sv.loadgame)
 	{
+		char dir[MAX_OSPATH];
+
+		Q_strlcpy(dir, FS_Gamedir(), sizeof(dir));
 		Cvar_SavedDrop(); /* what waits is the old game's */
 		SV_InitGame(false); /* the game is just starting */
+
+		/* The start changed the directory: it ended the connection to a
+		   server that had named it, or took a `game` that waited. What
+		   is in save/current of this one is an older game's, and the new
+		   one would read its levels (FIX482). */
+		if (!attractloop && strcmp(dir, FS_Gamedir()))
+		{
+			FS_CreatePathTry(va("%s/save/current/", FS_Gamedir()));
+			SV_WipeSavegame("current");
+		}
 	}
 
 	/* if there is a + in the map, set nextserver to the remainder */

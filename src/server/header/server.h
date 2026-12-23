@@ -275,6 +275,7 @@ void SV_ShutdownGameProgs(void);
 void SV_InitEdict(edict_t *e);
 
 /* server side savegame stuff */
+qboolean SV_StartLeavesGame(void);
 void SV_WipeSavegame(char *savename);
 qboolean SV_CopySaveGame(char *src, char *dst);
 void SV_WriteLevelFile(void);
