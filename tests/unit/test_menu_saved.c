@@ -959,6 +959,16 @@ TEST(menu_text_over_a_servers)
 	}
 
 	tm_line(false, "unalias t_tm_alias\n");
+
+	/* words of the player's, out of a file that a server had run, stay theirs in a text that is a server's (FIX456) */
+	tm_reset("gl1", "0");
+	Cvar_SetBack("adr0", "rate 1", TEXT_LINE);
+	T_REQUIRE(tm_open(&tm_pages[6]));
+	M_GetActiveMenu()->cursor = 0;
+	tm_key('0');
+	tm_leave(&tm_pages[6], false);
+	T_EQ_STR(Cvar_VariableString("adr0"), "rate 10");
+	T_EQ_INT(Cvar_ServerWrote("adr0"), TEXT_LINE);
 	tm_teardown();
 }
 

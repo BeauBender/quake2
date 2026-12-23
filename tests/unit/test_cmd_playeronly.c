@@ -2636,6 +2636,12 @@ PO_CHILD(cmd_send_a_file_still_does_the_rest)
 	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 0);
 }
 
+static void
+T_SkConfig_f(void)
+{
+	Cbuf_AddConfigText("t_mine 1\nt_mine 2\n", false);
+}
+
 /* One line in the console for a file, whatever its length, and one more for
    the next; none for a line that would not go anyway. */
 PO_CHILD(cmd_send_refusal_once_per_file)
@@ -2656,6 +2662,10 @@ PO_CHILD(cmd_send_refusal_once_per_file)
 	T_CONSOLE_HAS("\"t_mine\" " SK_NOTICE);
 	run_server("exec t_po.cfg\n");
 	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 2);
+	/* and one for the config files that run again behind it */
+	Cmd_AddCommand("t_skconfig", T_SkConfig_f);
+	run_server("exec t_po.cfg\nt_skconfig\n");
+	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 4);
 	T_EQ_STR(sk_sent(), "");
 
 	cls.state = ca_disconnected;
