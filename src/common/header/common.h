@@ -652,7 +652,7 @@ const char *Cmd_WriteMode(const char *mode);
 void Cmd_WriteFailed(void);
 
 /* For a command that opens the file its argument names, by a server's text */
-/* too: the mode for Q_fopen, "w" or "wb" in mode, in which such a text */
+/* too: the mode for Q_fopen, "wb" in mode, in which such a text */
 /* replaces no file, and the line in the console for a failure (FIX500). */
 
 void Cmd_ForwardToServer(void);

@@ -5,8 +5,8 @@ original clients (Vanilla Quake II) commands are still in place.
 
 <a id="server-text"></a>**What a server may not run.** A server can send the
 client console commands, and a demo holds such text too. The client runs them,
-but for a few that only the player may give: [import_md5](#import_md5),
-[optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
+but for a few that only the player may give: [condump](#condump),
+[import_md5](#import_md5), [optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
 [upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures), the
 `save` of `rt_preset`, the `writeip` of `sv`, which replaces your `listip.cfg`,
 on iOS [ios_orientation](#ios_orientation) and, in a
@@ -222,19 +222,12 @@ before.
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
 
-* **condump <name>**: Writes the console's text to `<name>.txt` in the
+* **condump <name>**: Writes the console's text to `<name>.txt` in the <a id="condump"></a>
   write directory. The directories of the name are made, but a name that
   needs a directory that is not there yet and has a `.` in its name is
-  refused, and nothing is made. A file of that name is replaced when you give
-  the command: type it, or have it in a key, an alias or a file of yours, the
-  config files that run again after a server changed `game` included. <a id="no-replace"></a>
-  In a line of a server's or a demo's, in a line of yours with a `$` value that
-  a server wrote or a game module set (a number aside), or in a file, an alias or
-  a key of yours that a server's line ran or made, `condump`, `record` and
-  `serverrecord` replace no file that is there, a link included: the console says
-  so and names the cvar of such a value, and nothing is written. That holds too for the text that a game which runs in
-  this program sends you, and for an `rcon` command to it; on a dedicated server
-  `rcon` counts as its console. A name that is free works for all of them.
+  refused, and nothing is made. A file of that name is replaced. Only you may give
+  the command, since `exec` would run what a server had printed as your own words:
+  in the lines in which [record](#no-replace) replaces no file, it writes none.
 
 * **download <filename>**: Asks the server for a file, named from the game
   directory (`maps/q2dm1.bsp`). One file is downloaded at a time: while
@@ -431,8 +424,15 @@ before.
 
 * **record <name>**: Records the game being played to `demos/<name>.dm2`
   in the write directory. The directories of the name are made, with the
-  exception that `condump` has. Whether a demo of that name is replaced depends
-  on who gives the line, as for [condump](#no-replace).
+  exception that `condump` has. A demo of that name is replaced when you give
+  the command: type it, or have it in a key, an alias or a file of yours, the
+  config files that run again after a server changed `game` included. <a id="no-replace"></a>
+  A line that counts as a [server's](#server-text) or a demo's replaces no file
+  that is there, a link included: nothing is written, and the console says so and
+  names the cvar if a `$` value is why. What such a line runs or makes, a file,
+  an alias or a key of yours too, counts as one, and so does the text that a game
+  which runs in this program sends you, and an `rcon` command to it; on a dedicated
+  server `rcon` counts as its console. A name that is free works for all of them.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at
@@ -483,7 +483,7 @@ before.
   that merges demos. It works in a level, one at a time; `serverstop` ends it, and
   so does the end of the game. A name with a slash, a backslash or `..` is
   refused. Whether a demo of that name is replaced depends on who gives the line,
-  as for [condump](#no-replace).
+  as for [record](#no-replace).
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.
