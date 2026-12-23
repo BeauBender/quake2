@@ -23,6 +23,8 @@
 #     its pid is stored; a stopped command (a STOP to its group, and stty
 #     on a pty from script when there is one) ended by a TERM to the lock
 #     shell, with the lock freed (TASK221 slice 3: no longer told apart);
+#     a lock shell that writes to a terminal set to tostop starts its
+#     command (t_lock_tostop, FIX314);
 #     work a command leaves running on a normal exit stopped before the
 #     lock is free, with the same grace floor when it catches TERM; no line
 #     but the lock shell's own on its output (the lines found shown; the
@@ -1229,6 +1231,10 @@ t_lock_tokens() {
 	[ "$_st" -eq 0 ] && [ "$_out" = inner-ran ] || bad "re-entry: a nested call with the holder's token did not pass through (status $_st)"
 	[ "$(grep -c ' granted ' "${E:?}/state/lock.log")" -eq 1 ] && grep -q ' granted label=outer ' "${E:?}/state/lock.log" ||
 		bad "re-entry: the nested call took a hold of its own: $(tr '\n' '|' < "${E:?}/state/lock.log")"
+	# Its command has its caller's TTOU, not the lock shell's ignore (FIX314):
+	# the default, which the supervisor gives the outer command.
+	_out=$(env BENCH_LOCK_WAIT=0 sh "$R/bench.sh" lock run outer -- sh "$R/bench.sh" lock run inner -- perl -e 'print $SIG{TTOU} || "default"' 2>> "${E:?}/reenter.err") || _out="exit $?"
+	[ "$_out" = default ] || bad "re-entry: a nested call's command does not have TTOU at its caller's default: $_out"
 	# A nested call that needs more than its holder holds is refused at
 	# once (69), and runs nothing.
 	_st=0
@@ -1517,7 +1523,9 @@ t_lock_stop() {
 		{ pid_same "$_sl" "$_id" && kill -TERM "$_sl"; } || [ "$_how" != own ] || bad "stop: the stubborn command's lock shell is not running, or is not the process read (FIX171)"
 		decoy_end "$_how" "stop: the TERM to the stubborn command's lock shell"
 	done
-	# Ctrl-C at a terminal: INT to the lock shell's process group.
+	# Ctrl-C at a terminal: INT to the lock run's process group, which
+	# holds the grant (the lock run's pid) but not the lock shell, which
+	# runs in a group of its own (FIX314).
 	if [ -n "$INT_OK" ]; then
 		set -m
 		sh "$R/bench.sh" lock run cc -- sh "${E:?}/gc.sh" "${E:?}/gc.int" "${E:?}/log" int > "${E:?}/int.out" 2>&1 &
@@ -1529,9 +1537,10 @@ t_lock_stop() {
 		kill -s INT -- "-$_h"
 		_st=0
 		if ended 15 "$_h" "stop: the lock shell did not exit on INT to its group"; then collect "$_h" 2> /dev/null || _st=$?; fi
-		# the lock shell gets the group's INT and the grant's TERM (which it
-		# sends on for its own INT) at once, and exits by whichever trap runs
-		# first (TASK258 slice 3b-2)
+		# the group's INT reaches only the grant, which sends it on to the
+		# lock shell as TERM, so the lock shell exits 143 by its TERM trap
+		# (FIX314); the test still takes 130, as before the lock shell left the
+		# group (TASK258 slice 3b-2)
 		[ "$_st" -eq 130 ] || [ "$_st" -eq 143 ] || bad "stop: wanted exit 130 or 143 on INT, got $_st"
 		[ "$(B lock status)" = lock=free ] || bad "stop: INT did not release the lock"
 		outlived "$(cat "${E:?}/gc.int")" "stop: a grandchild of the command outlived the lock (INT)"
@@ -1658,6 +1667,41 @@ t_lock_stop() {
 	while [ "$(date +%s)" -le $((_tl + 3)) ]; do sleep 0.2; done
 	if grep -q 'late$' "${E:?}/log"; then bad "stop: something wrote after the lock was free: $(grep 'late$' "${E:?}/log" | tr '\n' ' ')"; fi
 	outlived "$(cat "${E:?}/gc.left" 2> /dev/null)" "stop: the work a command left running outlived the lock"
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_tostop (FIX314): at a terminal set to "stty tostop" (a pty from
+# script), where a write stops a process of a background group. The lock
+# shell is in one, and here it writes to the terminal before its command
+# starts: it reclaims <state>/lock from a dead older tree's holder, and says
+# so. The command must start all the same, and a TERM to the lock run must
+# end it and free the lock.
+t_lock_tostop() {
+	if ! script -q /dev/null true < /dev/null > /dev/null 2>&1; then
+		[ "${CHECK_BENCH_TTY_REQUIRE:-0}" != 1 ] || { bad "tostop: CHECK_BENCH_TTY_REQUIRE=1 and there is no working script(1) for the terminal test"; return 1; }
+		echo "$me: no working script(1) here, so the tostop test is skipped"
+		return 0
+	fi
+	fresh tostop
+	case_start
+	sh -c 'exit 0' &
+	_dp=$!
+	wait "$_dp" || :
+	mkdir -p "${E:?}/state/lock"
+	printf 'label=old\npid=%s\nchild=%s\nstart=2026-12-01T00:00:00Z\ntoken=t-1-2-3\n' "$_dp" "$_dp" > "${E:?}/state/lock/holder"
+	printf '%s\n' 'stty tostop < /dev/tty; st=0; sh "$1/bench.sh" lock run tostop -- sh -c "echo ran > \"\$0\"; exec tail -f /dev/null" "$2/ran" || st=$?; echo "$st" > "$2/st"' > "${E:?}/tostop.sh"
+	start env BENCH_STOP_GRACE=0 script -q /dev/null sh "${E:?}/tostop.sh" "$R" "${E:?}" < /dev/null > "${E:?}/tty.out" 2>&1
+	_h=$BG
+	wait_file 15 "${E:?}/ran" || bad "tostop: the lock run's command did not start at a terminal set to tostop: $(B lock status 2> /dev/null | tr '\n' '|')"
+	grep -q 'bench: reclaimed a stale lock' "${E:?}/tty.out" || bad "tostop: the lock shell did not say on the terminal that it reclaimed the older tree's lock: $(tr '\n' '|' < "${E:?}/tty.out")"
+	_tp=$(B lock status 2> /dev/null | sed -n 's/^lock=[a-z]* .* pid=\([0-9]*\) child=.*/\1/p') || _tp=
+	case $_tp in
+	'' | *[!0-9]*) bad "tostop: no lock run read at the terminal" ;;
+	*) kill -TERM "$_tp" ;;
+	esac
+	ended 15 "$_h" "tostop: the lock run held the lock after a TERM" || true
+	[ "$(cat "${E:?}/st" 2> /dev/null)" = 143 ] || bad "tostop: wanted 143 on TERM, got $(cat "${E:?}/st" 2> /dev/null)"
+	[ "$(B lock status)" = lock=free ] || bad "tostop: the lock was not free after the TERM"
 	[ "$fails" -eq 0 ]
 }
 
@@ -4564,7 +4608,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -4693,6 +4737,19 @@ mutant release-hold-kept core/lock.sh '		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/nu
 # own (a second granted row).
 mutant grant-token-kept core/lock.sh '		unset GRANT_TOKEN' '		:' t_lock_tokens || mfail=1
 mutant passthrough-as-hold core/lock.sh 'if [ -n "${BENCH_LOCK_TOKEN:-}" ] && [ "$GRANT_TOKEN" = "$BENCH_LOCK_TOKEN" ]; then' 'if false; then' t_lock_tokens || mfail=1
+# FIX314: the lock shell's ignore of TTOU kept by a pass-through's command,
+# and not made. t_lock_tostop skips where script(1) does not work, so there
+# its mutant is made, so a stale pattern still fails, and not run.
+mutant passthrough-ttou core/lock.sh '		trap - TTOU' '		:' t_lock_tokens || mfail=1
+if [ -n "$mskip" ] || script -q /dev/null true < /dev/null > /dev/null 2>&1; then
+	mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
+else
+	_ns=$nskip
+	mskip=1
+	mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
+	mskip= nskip=$_ns
+	echo "$me: no working script(1) here, so the mutant tostop-stops, which only t_lock_tostop can catch, is made and not run"
+fi
 # What lock run asks for: --quiet without timing, BENCH_LOCK_CPU not
 # passed (no 78 for another count), a word that is none of the five passed
 # on (the grant's 64, not 2).
