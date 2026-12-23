@@ -79,13 +79,14 @@ The `Makefile` names neither folder, and `src/` names them in comments alone.
    folder alone, a file of it that is not there, `*.md`, and `git archive`, `ls-tree`, `clone` and `worktree`. It also
    fails when a check it knows as a reader is missing from `scripts/text-select.sh`.
 3. **By what a run opens.** In a scratch clone the access time of every text was set back before each check
-   and read after it (`core.trustctime` off, so that git itself reopens nothing). 81 of the 95 checks ran so. Those that
+   and read after it (`core.trustctime` off, so that git itself reopens nothing). 82 of the 95 checks ran so. Those that
    opened a text were the six that the table above names as readers of a file and `check-removed-deps.sh`; the readers of
    the index and of a copy of `HEAD` open none, so for them the search above is the proof. This found
    `check-license-entries.sh`, whose read `check-allowed-drift.sh` had listed as the text of a mutant. Not traced, since
    they take minutes each: the six harness checks (`tests/ci-map.txt` says for each what it reads), `check-ci-map`,
-   `check-ci-parity`, `check-identity-env`, `check-ios`, `check-pins`, `check-ref-metal`, `check-scenario-parsers`, and
-   the new `check-text-only`. `check-bench-quake2` was cut off after 15 minutes.
+   `check-ci-parity`, `check-identity-env`, `check-ios`, `check-pins`, `check-scenario-parsers`, and
+   the new `check-text-only`. `check-bench-quake2` was cut off after 15 minutes, and
+   `check-ref-metal` ran without its mutants.
 
 `scripts/readers-of.sh` alone is not enough. It finds a file's name or its folder in a check's text, so it misses a
 reader of `*.md`, a reader of the index and a script that a check runs.
