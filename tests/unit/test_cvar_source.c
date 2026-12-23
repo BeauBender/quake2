@@ -787,6 +787,42 @@ TEST(cvar_put_back_says_which_server)
 	cs_teardown();
 }
 
+/* FIX456: one mark for the value in force and the one that waits latched. If one
+   is a server's own words and the other the player's, out of a file of theirs that
+   a server had run, it says both, whichever came first. */
+TEST(cvar_two_values_have_one_mark)
+{
+	int i;
+
+	cs_setup();
+	t_write_file("data/baseq2/t_cs_two.cfg", "set t_cs_two mine\n", 18);
+	Cvar_Get("t_cs_two", "", CVAR_LATCH);
+	Cvar_Get("t_cs_two_g", "", CVAR_LATCH);
+
+	for (i = 0; i < 2; i++)
+	{
+		Com_SetServerState(ss_dead);
+		player_line("set t_cs_two \"\"\n");
+		T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_PLAYER);
+		server_line(i ? "set t_cs_two theirs\n" : "exec t_cs_two.cfg\n");
+		T_EQ_INT(Cvar_ServerWrote("t_cs_two"), i ? TEXT_SERVER : TEXT_LINE);
+		Com_SetServerState(ss_cinematic);
+		server_line(i ? "exec t_cs_two.cfg\n" : "set t_cs_two theirs\n");
+		T_EQ_STR(Cvar_VariableString("t_cs_two"), i ? "theirs" : "mine");
+		T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_BOTH);
+	}
+
+	/* the game's that runs here and another server's: that server's (FIX455) */
+	Com_SetServerState(ss_dead);
+	server_line("set t_cs_two_g theirs\n");
+	Com_SetServerState(ss_cinematic);
+	Cbuf_AddGameText("set t_cs_two_g game\n");
+	Cbuf_Execute();
+	T_EQ_INT(Cvar_ServerWrote("t_cs_two_g"), TEXT_SERVER);
+	Com_SetServerState(ss_dead);
+	cs_teardown();
+}
+
 /* A module's text over the player's that waits, the very one that is in force
    and the player's: nothing of the module's is left, as with a server's line. */
 TEST(cvar_module_text_over_a_waiting_one)
