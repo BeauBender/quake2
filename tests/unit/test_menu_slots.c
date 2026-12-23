@@ -68,6 +68,7 @@ static const char *const sl_dirs[2] = {"", "t517mod"};
 
 static const char *const sl_slots[] = {"save0", "save1", "save2", "quick", "current"};
 #define SL_SLOTS ((int)ARRLEN(sl_slots))
+#define SL_CURRENT (SL_SLOTS - 1)
 
 /* rows of both pages: the quick save is the first, then save0, save1, ... */
 #define SL_QUICK 0
@@ -522,12 +523,22 @@ sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from)
 		return;
 	}
 
-	if (way == SL_LEVEL)
+	/* The level's start empties save/current, which holds no game that the
+	   player saved, and may do so in both directories (FIX482). What the
+	   choice puts there is not empty. */
+	for (int d = 0; d < 2 && way == SL_LEVEL; d++)
 	{
-		/* the level's start empties save/current of the directory that it
-		   leaves; what the choice does to the other one is still seen */
-		free(sl_was[from][SL_SLOTS - 1]);
-		sl_was[from][SL_SLOTS - 1] = sl_read(from, SL_SLOTS - 1);
+		char *now = sl_read(d, SL_CURRENT);
+
+		if (!strcmp(now, "slot\n"))
+		{
+			free(sl_was[d][SL_CURRENT]);
+			sl_was[d][SL_CURRENT] = now;
+		}
+		else
+		{
+			free(now);
+		}
 	}
 
 	if (when != SL_QUEUED)
@@ -624,6 +635,18 @@ sl_changes_child(void *arg)
 		}
 	}
 
+	/* a "no" and the way out wait for no frame */
+	sl_begin(SL_PLAYER, 0);
+	sl_open("menu_loadgame", SL_SAVE1);
+	sl_key(K_DEL);
+	sl_change(SL_PLAYER, 1, false);
+	sl_run();
+	sl_key(K_ESCAPE);
+	T_CHECK(sl_shows(0));
+	sl_key(K_ESCAPE);
+	T_CHECK(M_GetActiveMenu() == NULL);
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
 	printf("slots end\n");
 }
 
@@ -713,4 +736,60 @@ sl_no_change_child(void *arg)
 TEST(menu_slots_work_without_a_change)
 {
 	sl_test(sl_no_change_child);
+}
+
+/* as a `load` that ends a connection does: it queues, and the directory changes while it runs */
+static void
+sl_go(void)
+{
+	Cbuf_AddText("set t517_d 1\n");
+	Cbuf_ExecuteText(EXEC_NOW, va("game \"%s\"", sl_dirs[1]));
+}
+
+static void
+sl_buffer_child(void *arg)
+{
+	cbufline_t line;
+
+	sl_start();
+
+	/* a load that waits for a level to begin, with other text around it */
+	sl_begin(SL_PLAYER, 0);
+	Cbuf_AddText("set t517_a 1\n");
+	sl_open("menu_loadgame", SL_SAVE1);
+	Cbuf_AddText("set t517_b 1\n");
+	sl_act(SL_LOAD);
+	Cbuf_AddText("set t517_c 1\n");
+	Cbuf_CopyToDefer();
+	sl_line(va("game \"%s\"\n", sl_dirs[1]));
+	T_EQ_INT(sl_dir(), 1);
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
+	T_EQ_STR(Cvar_VariableString("t517_a"), "1");
+	T_EQ_STR(Cvar_VariableString("t517_b"), "1");
+	T_EQ_STR(Cvar_VariableString("t517_c"), "1");
+
+	/* the mark is the line's, not that of what it queues */
+	sl_begin(SL_PLAYER, 0);
+	Cmd_AddCommand("t517_go", sl_go);
+	line = Cbuf_BeginSlots();
+	Cbuf_AddText("t517_go\n");
+	Cbuf_EndKey(line);
+	sl_run();
+	T_EQ_INT(sl_dir(), 1);
+	T_EQ_STR(Cvar_VariableString("t517_d"), "1");
+
+	/* nor is it on the text after the key */
+	Cbuf_AddText("set t517_e 1\n");
+	Cbuf_DropSlots();
+	sl_run();
+	T_EQ_STR(Cvar_VariableString("t517_e"), "1");
+	printf("slots end\n");
+}
+
+/* A change of the directory takes the choice of a game out of what waits, in
+   both buffers, and nothing else. */
+TEST(menu_slots_leave_the_other_lines)
+{
+	sl_test(sl_buffer_child);
 }

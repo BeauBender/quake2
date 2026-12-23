@@ -2833,33 +2833,35 @@ test_tap_from_before(void)
 	FingerDown(1, x, y);
 	CHECK(FingerUp(1) && !menukeyitem_delete && removed[0]);
 
-	/* the game directory changes under the finger, or in front of it: no frame has shown the other saves (FIX517) */
-	for (int i = 0; i < 2; i++)
+	/* the game directory changes under a finger on an entry, or on the "yes", and a frame shows the other
+	   saves before it lifts, or none does: it was for neither of them (FIX517) */
+	for (int i = 0; i < 4; i++)
 	{
-		removed[0] = '\0';
+		removed[0] = command[0] = '\0';
 		s_loadgame_menu.cursor = 4;
-		M_Keydown(K_DEL);
-		M_Draw();
 
-		if (i)
+		if (i & 1)
 		{
-			gamedir = "another";
-			FingerDown(1, x, y);
+			M_Keydown(K_DEL);
+		}
+
+		FingerDown(1, x, y);
+		gamedir = "another";
+
+		if (i & 2)
+		{
 			M_Draw();
-			CHECK(!menukeyitem_delete && s_loadgame_menu.statusbar == m_loadsave_statusbar);
 			CHECK(!FingerUp(1));
 		}
 		else
 		{
-			FingerDown(1, x, y);
-			gamedir = "another";
 			FingerUp(1);
 			M_Draw();
 		}
 
-		CHECK(!menukeyitem_delete && !removed[0] && !command[0] && M_GetActiveMenu() == &s_loadgame_menu);
+		CHECK(!removed[0] && !command[0] && M_GetActiveMenu() == &s_loadgame_menu);
+		CHECK(!menukeyitem_delete && s_loadgame_menu.statusbar == m_loadsave_statusbar);
 		gamedir = "gd";
-		M_Draw();
 		M_Draw();
 	}
 
