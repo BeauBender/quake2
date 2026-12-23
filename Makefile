@@ -2089,8 +2089,9 @@ override TESTDIR := $(BUILDDIR)/test
 TEST_COVFLAGS :=
 endif
 
-# YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir), which
-# no shipped binary holds, and the macOS client's data folder code.
+# YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir and
+# sys_test_binary_dir), which no shipped binary holds, and the macOS
+# client's data folder code.
 TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFLAGS)
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
