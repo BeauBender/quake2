@@ -2916,6 +2916,9 @@ fi
 # command end: "command-ended" must come before the second's
 # "second-started", and the second exits 0. A second lock run that starts
 # its command first says so on the same FIFO, so both verdicts are lines.
+# Last, lock status: lock=free alone after grant (the second lock shell
+# removed the ended command's record and its directory), and after shell
+# also the stale= line of the untold record, with untold=none.
 sv_lockleft() {
 	_kd=$W/sv-ll-$2-$(basename "$1")
 	lk_why=
@@ -3027,9 +3030,17 @@ sv_lockleft() {
 		esac
 	done
 	if [ -n "$_k2" ] && [ -z "$_kz" ]; then lk_why=${lk_why:-"the second lock run did not end once the first command had ended"}; fi
+	# the second lock shell removed what the KILLed hold left of its command:
+	# after grant nothing is left to show; after shell the untold record
+	# stays for a person, with no command that may still run
 	if [ -z "$lk_why" ]; then
-		_kl=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1 | sed -n 1p)
-		[ "$_kl" = lock=free ] || lk_why="the lock was not free after the second lock run: $_kl"
+		_kl=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
+		case $2:$_kl in
+		grant:lock=free) ;;
+		shell:"lock=free
+stale="*" untold=none rm -rf '"*) ;;
+		*) lk_why="lock status after the second lock run: $(printf '%s' "$_kl" | tr '\n' '|')" ;;
+		esac
 	fi
 	# end of file: everything the case started has ended
 	if ! proc_eof; then

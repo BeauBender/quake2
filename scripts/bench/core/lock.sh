@@ -181,8 +181,10 @@
 # record; <state>/held is made by bench_lock_init, mode 0700. The hold's
 # own release and lock status read it, and the release removes it; the
 # directory of a hold that was ended by KILL stays, and each later lock
-# shell reads it before its command starts (bench_lock_left, FIX425) until
-# a person removes it (lock status's stale= line).
+# shell reads it before its command starts (bench_lock_left, FIX425). That
+# lock shell removes the cmd.* records of commands that have ended, and the
+# directory with them when it holds nothing else; one with an untold.*
+# record stays until a person removes it (lock status's stale= line).
 #
 # The command's own record (FIX425) is <state>/held/<token>/cmd.<pgid>,
 # with a group record's lines (below), written by the command's process
@@ -191,7 +193,9 @@
 # rules. The release removes it once its group is gone, as it is after the
 # supervisor's reap, and leaves it, with the directory, when it comes while
 # the group still has a member; lock
-# status shows it only for a stale directory, among its untold= ids. A tree
+# status shows it only for a stale directory, among its untold= ids, and
+# shows no line for a directory that holds nothing but the cmd.* records of
+# commands that have ended. A tree
 # from before FIX425 neither writes nor reads the name: its release and its
 # lock status read untold.* alone.
 #
@@ -1224,7 +1228,10 @@ bench_lock_untold_live() {
 # cannot be read counts by the id in its name while a group of that id has
 # one; a hand record, which names no group, and a directory that cannot be
 # listed do not count. BENCH_LOCK_LEFT is those groups' ids, one blank
-# apart. It only reads, and signals nothing.
+# apart. It signals nothing. It removes what such a hold left of a command
+# that has ended, which nothing else would: the cmd.* records of a directory
+# once none of them is live, then the directory when nothing is left in it
+# (one that still holds an untold.* record stays for a person, as before).
 bench_lock_left() {
 	BENCH_LOCK_LEFT=
 	for _lf_d in "${BENCH_LOCK_HELD:?}"/*; do
@@ -1241,6 +1248,8 @@ bench_lock_left() {
 				BENCH_LOCK_LEFT="${BENCH_LOCK_LEFT:+$BENCH_LOCK_LEFT }$_lf_i"
 			done
 		done
+		bench_lock_untold_live cmd || rm -f "${_lf_d:?}"/cmd.*
+		rmdir "${_lf_d:?}" 2> /dev/null || :
 	done
 	BENCH_LOCK_HOLD=
 	[ -n "$BENCH_LOCK_LEFT" ]
@@ -1732,7 +1741,10 @@ bench_lock_status_bridge() {
 # was KILLed, or one of an older harness), "stale=<token> untold=<the
 # recorded pids that may still run, or none> rm -rf '<path>'": nobody
 # waits for those records, so a person removes the directory once its
-# commands are gone. The grant's own status when --status fails.
+# commands are gone (the ids include the group of the hold's own command,
+# its cmd.<pgid> record, while it runs; a directory that holds only the
+# records of such commands that have ended is not shown, and the next lock
+# shell removes it, FIX425). The grant's own status when --status fails.
 # The bridge (FIX324): first, while <state>/lock holds an older tree's
 # holder that every lock run waits for (bench_lock_old_other), a line
 # "bridge=held label=<label> pid=<pid> child=<child> since=<start>
@@ -1817,6 +1829,14 @@ EOR
 			for _ls_x in $BENCH_LOCK_UNTOLD; do
 				case " $_ls_u " in *" $_ls_x "*) ;; *) _ls_u="${_ls_u:+$_ls_u }$_ls_x" ;; esac
 			done
+		fi
+		# A directory with no untold.* entry and no live record holds only
+		# what a KILLed hold left of a command that has ended: it asks
+		# nothing of a person, the next lock shell removes it
+		# (bench_lock_left), and it is not shown.
+		if [ -z "$_ls_u" ]; then
+			set -- "$_ls_d"/untold.*
+			[ -e "$1" ] || [ -h "$1" ] || continue
 		fi
 		_ls_u=$(printf '%s' "${_ls_u:-none}" | tr ' ' ,)
 		printf "stale=%s untold=%s rm -rf '%s'\n" "$_ls_y" "$_ls_u" "$(printf '%s' "$_ls_d" | sed "s/'/'\\\\''/g")"
