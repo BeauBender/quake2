@@ -3094,11 +3094,12 @@ TEST(cmd_exec_only_a_cfg_for_a_server)
 
 /*
  * FIX512: a line of the player's in which the value of a cvar that a server
- * wrote decides a command does not run, when anything else in it is somebody
- * else's: the server would choose what is done with those words, and learn them
- * now or with its next line. A line of alias or bind is such a line also where
- * the value decides a command of the text that they keep. The word t_mine is
- * the player's again, and so are
+ * wrote stands in the command (in front of the first word, in it or at its
+ * end) does not run, when anything else in it is somebody else's: the server
+ * would choose what is done with those words, and learn them now or with its
+ * next line. Nor does a line of alias or bind with such a value anywhere in it
+ * and anything of somebody else's behind the name; in quotes the text is kept
+ * (the rows of sf_runs). The word t_mine is the player's again, and so are
  * SF_WORD, of letters that the tokenizer takes for blanks, and SF_DIGITS, of the
  * game's font. Each row: the server's text, the player's, what the player uses
  * then (a line, or keys), what the server sends to read what it can, and what
@@ -3567,7 +3568,7 @@ TEST(cmd_send_after_an_error_in_a_line_with_a_servers_value)
  */
 #define SR_WORD "t_hush"
 #define SR_TELL "t_tell"
-#define SR_CASES 3000
+#define SR_CASES 4000
 
 /* how a line gives the cvar %s the value, a server's line; with a server's
    empty value behind it, a line of the player's makes it a value of both */
@@ -3813,7 +3814,9 @@ PO_CHILD(cmd_send_no_private_word_whatever_a_servers_values_are)
 			"set t_b1 0\n");
 		Q_strlcpy(server, "set t_got 0\nset t_e \"\"\nset t_s1 0\nset t_s2 0\nset " SR_WORD " " SR_TELL "\n",
 			sizeof(server));
-		Q_strlcat(server, va(sr_pick(sr_values, SR_VALUES_N), "t_s1"), sizeof(server));
+		/* one case in three has "alias" there: with a line of the value and one
+		   word behind it, that word would be the name of an alias */
+		Q_strlcat(server, va(sr_rnd(3) ? sr_pick(sr_values, SR_VALUES_N) : "set %s alias", "t_s1"), sizeof(server));
 		Q_strlcat(server, "\n", sizeof(server));
 		Q_strlcat(server, va(sr_pick(sr_values, SR_VALUES_N), "t_s2"), sizeof(server));
 		Q_strlcat(server, "\n", sizeof(server));
