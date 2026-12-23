@@ -1128,6 +1128,7 @@ void
 Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 	const csurface_t *surf /* unused */)
 {
+	unsigned was;
 	qboolean taken;
 
 	if (!ent || !other)
@@ -1227,11 +1228,11 @@ Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 
 	if (!(ent->spawnflags & ITEM_TARGETS_USED))
 	{
+		was = G_TimesFreed(ent);
 		G_UseTargets(ent, other);
 
-		/* Its targets can remove it, and in the first seconds
-		   of a level something else can be in its place. */
-		if (!ent->item)
+		/* its targets can remove it */
+		if (G_TimesFreed(ent) != was)
 		{
 			return;
 		}

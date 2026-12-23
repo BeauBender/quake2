@@ -285,6 +285,8 @@ SP_target_help(edict_t *ent)
 void
 use_target_secret(edict_t *ent, edict_t *other /* unused */, edict_t *activator /* acticator */)
 {
+	unsigned was;
+
 	if (!ent)
 	{
 		return;
@@ -294,8 +296,14 @@ use_target_secret(edict_t *ent, edict_t *other /* unused */, edict_t *activator 
 
 	level.found_secrets++;
 
+	was = G_TimesFreed(ent);
 	G_UseTargets(ent, activator);
-	G_FreeEdict(ent);
+
+	/* its targets can remove it */
+	if (G_TimesFreed(ent) == was)
+	{
+		G_FreeEdict(ent);
+	}
 }
 
 void
@@ -341,6 +349,8 @@ SP_target_secret(edict_t *ent)
 void
 use_target_goal(edict_t *ent, edict_t *other /* unused */, edict_t *activator /* unused */)
 {
+	unsigned was;
+
 	if (!ent)
 	{
 		return;
@@ -355,8 +365,14 @@ use_target_goal(edict_t *ent, edict_t *other /* unused */, edict_t *activator /*
 		gi.configstring(CS_CDTRACK, "0");
 	}
 
+	was = G_TimesFreed(ent);
 	G_UseTargets(ent, activator);
-	G_FreeEdict(ent);
+
+	/* its targets can remove it */
+	if (G_TimesFreed(ent) == was)
+	{
+		G_FreeEdict(ent);
+	}
 }
 
 void
@@ -398,6 +414,7 @@ SP_target_goal(edict_t *ent)
 void
 target_explosion_explode(edict_t *self)
 {
+	unsigned was;
 	float save;
 
 	if (!self)
@@ -410,15 +427,21 @@ target_explosion_explode(edict_t *self)
 	gi.WritePosition(self->s.origin);
 	gi.multicast(self->s.origin, MULTICAST_PHS);
 
+	was = G_TimesFreed(self);
 	T_RadiusDamage(self, self->activator, self->dmg, NULL,
 			self->dmg + 40, MOD_EXPLOSIVE);
+
+	/* the targets of what dies can remove it, and so can its own */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	save = self->delay;
 	self->delay = 0;
 	G_UseTargets(self, self->activator);
 
-	/* its targets can remove it */
-	if (self->inuse)
+	if (G_TimesFreed(self) == was)
 	{
 		self->delay = save;
 	}

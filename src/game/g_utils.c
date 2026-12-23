@@ -216,6 +216,7 @@ Think_Delay(edict_t *ent)
 static void
 FireTargets(edict_t *ent, edict_t *activator)
 {
+	const unsigned was = G_TimesFreed(ent);
 	edict_t *t;
 
 	/* check for a delay */
@@ -281,7 +282,7 @@ FireTargets(edict_t *ent, edict_t *activator)
 
 			G_FreeEdict(t);
 
-			if (!ent->inuse)
+			if (G_TimesFreed(ent) != was)
 			{
 				gi.dprintf("entity was removed while using killtargets\n");
 				return;
@@ -316,7 +317,7 @@ FireTargets(edict_t *ent, edict_t *activator)
 				}
 			}
 
-			if (!ent->inuse)
+			if (G_TimesFreed(ent) != was)
 			{
 				gi.dprintf("entity was removed while using targets\n");
 				return;

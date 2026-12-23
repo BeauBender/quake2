@@ -313,12 +313,16 @@ M_CatagorizePosition(edict_t *ent)
 void
 M_WorldEffects(edict_t *ent)
 {
+	unsigned was;
 	int dmg;
 
 	if (!ent)
 	{
 		return;
 	}
+
+	/* the targets of what dies can remove it */
+	was = G_TimesFreed(ent);
 
 	if (ent->health > 0)
 	{
@@ -342,6 +346,12 @@ M_WorldEffects(edict_t *ent)
 
 					T_Damage(ent, world, world, vec3_origin, ent->s.origin,
 							vec3_origin, dmg, 0, DAMAGE_NO_ARMOR, MOD_WATER);
+
+					if (G_TimesFreed(ent) != was)
+					{
+						return;
+					}
+
 					ent->pain_debounce_time = level.time + 1;
 				}
 			}
@@ -366,6 +376,12 @@ M_WorldEffects(edict_t *ent)
 
 					T_Damage(ent, world, world, vec3_origin, ent->s.origin,
 							vec3_origin, dmg, 0, DAMAGE_NO_ARMOR, MOD_WATER);
+
+					if (G_TimesFreed(ent) != was)
+					{
+						return;
+					}
+
 					ent->pain_debounce_time = level.time + 1;
 				}
 			}
@@ -391,6 +407,11 @@ M_WorldEffects(edict_t *ent)
 			ent->damage_debounce_time = level.time + 0.2;
 			T_Damage(ent, world, world, vec3_origin, ent->s.origin,
 					vec3_origin, 10 * ent->waterlevel, 0, 0, MOD_LAVA);
+
+			if (G_TimesFreed(ent) != was)
+			{
+				return;
+			}
 		}
 	}
 
@@ -401,6 +422,11 @@ M_WorldEffects(edict_t *ent)
 			ent->damage_debounce_time = level.time + 1;
 			T_Damage(ent, world, world, vec3_origin, ent->s.origin,
 					vec3_origin, 4 * ent->waterlevel, 0, 0, MOD_SLIME);
+
+			if (G_TimesFreed(ent) != was)
+			{
+				return;
+			}
 		}
 	}
 
@@ -637,7 +663,11 @@ monster_think(edict_t *self)
 
 	M_CatagorizePosition(self);
 	M_WorldEffects(self);
-	M_SetEffects(self);
+
+	if (G_TimesFreed(self) == was)
+	{
+		M_SetEffects(self);
+	}
 }
 
 /*

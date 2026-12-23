@@ -330,6 +330,7 @@ void
 trigger_key_use(edict_t *self, edict_t *other /* unused */,
 		edict_t *activator)
 {
+	unsigned was;
 	int index;
 
 	if (!self || !activator)
@@ -427,9 +428,14 @@ trigger_key_use(edict_t *self, edict_t *other /* unused */,
 		activator->client->pers.inventory[index]--;
 	}
 
+	was = G_TimesFreed(self);
 	G_UseTargets(self, activator);
 
-	self->use = NULL;
+	/* its targets can remove it */
+	if (G_TimesFreed(self) == was)
+	{
+		self->use = NULL;
+	}
 }
 
 void

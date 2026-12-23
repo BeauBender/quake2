@@ -512,6 +512,8 @@ SV_PushEntity(edict_t *ent, vec3_t push)
 	vec3_t start;
 	vec3_t end;
 	int mask;
+	unsigned hit;
+	const unsigned was = G_TimesFreed(ent);
 
 	VectorCopy(ent->s.origin, start);
 	VectorAdd(start, push, end);
@@ -561,11 +563,12 @@ retry:
 
 	if (trace.fraction != 1.0)
 	{
+		hit = G_TimesFreed(trace.ent);
 		SV_Impact(ent, &trace);
 
 		/* if the pushed entity went away
 		   and the pusher is still there */
-		if (!trace.ent->inuse && ent->inuse)
+		if ((G_TimesFreed(trace.ent) != hit) && (G_TimesFreed(ent) == was))
 		{
 			/* move the pusher back and try again */
 			VectorCopy(start, ent->s.origin);
@@ -574,7 +577,7 @@ retry:
 		}
 	}
 
-	if (ent->inuse)
+	if (G_TimesFreed(ent) == was)
 	{
 		G_TouchTriggers(ent);
 	}
@@ -937,16 +940,18 @@ SV_Physics_Toss(edict_t *ent)
 	qboolean wasinwater;
 	qboolean isinwater;
 	vec3_t old_origin;
+	unsigned was;
 
 	if (!ent)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(ent);
 	SV_RunThink(ent);
 
 	/* entities are very often freed during thinking */
-	if (!ent->inuse)
+	if (G_TimesFreed(ent) != was)
 	{
 		return;
 	}
@@ -996,7 +1001,7 @@ SV_Physics_Toss(edict_t *ent)
 	VectorScale(ent->velocity, FRAMETIME, move);
 	trace = SV_PushEntity(ent, move);
 
-	if (!ent->inuse)
+	if (G_TimesFreed(ent) != was)
 	{
 		return;
 	}

@@ -736,11 +736,14 @@ T_RadiusDamage(edict_t *inflictor, edict_t *attacker, float damage,
 	edict_t *ent = NULL;
 	vec3_t v;
 	vec3_t dir;
+	unsigned was;
 
 	if (!inflictor || !attacker)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(inflictor);
 
 	while ((ent = findradius(ent, inflictor->s.origin, radius)) != NULL)
 	{
@@ -772,6 +775,12 @@ T_RadiusDamage(edict_t *inflictor, edict_t *attacker, float damage,
 				T_Damage(ent, inflictor, attacker, dir, inflictor->s.origin,
 						vec3_origin, (int)points, (int)points, DAMAGE_RADIUS,
 						mod);
+
+				/* the targets of what dies can remove what blew up */
+				if (G_TimesFreed(inflictor) != was)
+				{
+					return;
+				}
 			}
 		}
 	}

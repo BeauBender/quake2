@@ -163,6 +163,9 @@ sd_run(void (*fn)(void *), void *arg, char *out, size_t n)
    size. It is open where the axis is positive and solid elsewhere.
    test_savegame.c builds its map here too. */
 int t272_build_map(byte *buf, const char *ents, int axis);
+extern int t272_contents;
+
+int t272_contents; /* what the open part is full of, water say */
 
 int
 t272_build_map(byte *buf, const char *ents, int axis)
@@ -171,7 +174,7 @@ t272_build_map(byte *buf, const char *ents, int axis)
 	dplane_t plane;
 	dnode_t node;
 	texinfo_t tex;
-	dleaf_t leafs[2];
+	dleaf_t leafs[3]; /* the last one for the engine, which wants an empty one */
 	unsigned short leafbrush = 0;
 	dmodel_t models[2];
 	dbrush_t brush;
@@ -199,6 +202,7 @@ t272_build_map(byte *buf, const char *ents, int axis)
 	leafs[0].cluster = -1;
 	leafs[0].numleafbrushes = 1;
 	leafs[1].cluster = 0;
+	leafs[1].contents = t272_contents;
 
 	for (i = 0; i < 2; i++)
 	{
@@ -224,7 +228,7 @@ t272_build_map(byte *buf, const char *ents, int axis)
 	LUMP(LUMP_PLANES, &plane, (int)sizeof(plane));
 	LUMP(LUMP_NODES, &node, (int)sizeof(node));
 	LUMP(LUMP_TEXINFO, &tex, (int)sizeof(tex));
-	LUMP(LUMP_LEAFS, leafs, (int)sizeof(leafs));
+	LUMP(LUMP_LEAFS, leafs, (int)sizeof(leafs[0]) * (t272_contents ? 3 : 2));
 	LUMP(LUMP_LEAFBRUSHES, &leafbrush, (int)sizeof(leafbrush));
 	LUMP(LUMP_MODELS, models, (int)sizeof(models));
 	LUMP(LUMP_BRUSHES, &brush, (int)sizeof(brush));

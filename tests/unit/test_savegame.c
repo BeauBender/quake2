@@ -44,6 +44,7 @@ qboolean SV_CopySaveGame(char *src, char *dst); /* sv_save.c */
 void SV_LinkEdict(edict_t *ent); /* sv_world.c */
 void SV_UnlinkEdict(edict_t *ent);
 int t272_build_map(byte *buf, const char *ents, int axis); /* test_sv_levelname.c */
+extern int t272_contents;
 void t272_client_buffer(void); /* the same */
 
 #define T450_RUNS 2 /* ss_game of server.h */
@@ -1158,7 +1159,7 @@ TEST(map_targets_that_remove_their_user)
 	t472_run("an item in whose place something comes", T472_ITEM("\"target\" \"r\"\n")
 		"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"r\"\n\"killtarget\" \"s\"\n\"target\" \"n\"\n}\n"
 		"{\n\"classname\" \"target_spawner\"\n\"targetname\" \"n\"\n\"target\" \"info_notnull\"\n}\n",
-		NULL, t472_gone_child);
+		cut, t472_gone_child);
 #undef T472_ITEM
 
 	/* what goes on with itself after the use */
@@ -2209,10 +2210,12 @@ t488_die(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, const
 
 	t488_remove(new, t488.next);
 
-	/* a new monster has all that the rest of a frame could change */
-	if (new->svflags & SVF_MONSTER)
+	/* what is new has all that the rest of a frame could change */
+	if (t488.next)
 	{
 		new->enemy = t488.player;
+		new->target = "late";
+		new->s.effects |= EF_COLOR_SHELL;
 		new->groundentity = ge->edicts;
 		new->monsterinfo.aiflags |= AI_HOLD_FRAME;
 		new->monsterinfo.search_time = 1;
@@ -2854,6 +2857,263 @@ t488_nest_child(void *arg)
 	}
 
 	printf("t450 end\n");
+}
+
+/* What goes on after a use or a hit that removes the one it is played for:
+   "s" goes, and the target "swap" or the death of "box" takes it away. */
+static void
+t488_use(edict_t *self, edict_t *other, edict_t *activator)
+{
+	t488_die(NULL, NULL, NULL, 0, NULL);
+}
+
+static void
+t488_use_late(edict_t *self, edict_t *other, edict_t *activator)
+{
+	t488.late++;
+}
+
+static void
+t488_touch_late(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
+{
+	t488.late += (other == t488.self);
+}
+
+static void
+t488_think_gone(edict_t *self)
+{
+	t488_die(NULL, NULL, NULL, 0, NULL);
+}
+
+static void
+t488_by_use(edict_t *self)
+{
+	self->use(self, t488.player, t488.player);
+}
+
+static void
+t488_by_late_use(edict_t *self)
+{
+	self->use(self, t488.player, t488.player);
+	self->think(self);
+}
+
+static void
+t488_by_touch(edict_t *self)
+{
+	self->touch(self, t488.player, NULL, NULL);
+}
+
+static void
+t488_by_block(edict_t *self)
+{
+	edict_t *door = t472_named("door");
+
+	self->die = t488_die;
+	door->blocked(door, self);
+}
+
+static void
+t488_by_think(edict_t *self)
+{
+	self->movetype = MOVETYPE_TOSS;
+	self->think = t488_think_gone;
+	self->nextthink = FRAMETIME;
+	ge->RunFrame();
+}
+
+/* It falls on the floor, and there is a trigger where the new one is. */
+static void
+t488_by_fall(edict_t *self)
+{
+	edict_t *box = t472_named("box");
+
+	SV_UnlinkEdict(box);
+	VectorCopy(t488_class("target_spawner")->s.origin, box->s.origin);
+	box->solid = SOLID_TRIGGER;
+	box->movetype = MOVETYPE_NONE;
+	box->think = NULL;
+	box->touch = t488_touch_late;
+	SV_LinkEdict(box);
+	self->movetype = MOVETYPE_TOSS;
+	self->groundentity = NULL;
+	self->think = NULL;
+	self->touch = t488_swap;
+	self->velocity[2] = -900;
+	ge->RunFrame();
+}
+
+/* One flies at the other. */
+static void
+t488_fly(edict_t *ent, edict_t *at)
+{
+	SV_UnlinkEdict(ent);
+	VectorCopy(at->s.origin, ent->s.origin);
+	ent->s.origin[0] -= 50;
+	ent->movetype = MOVETYPE_FLY;
+	ent->groundentity = NULL;
+	ent->clipmask = MASK_SHOT;
+	ent->think = at->think = NULL;
+	ent->touch = NULL;
+	ent->velocity[0] = 900;
+	SV_LinkEdict(ent);
+}
+
+/* It is in the way of something that flies. */
+static void
+t488_by_bump(edict_t *self)
+{
+	edict_t *box = t472_named("box");
+
+	t488_fly(box, self);
+	self->touch = t488_swap;
+	ge->RunFrame();
+	T_EQ_INT((int)(box->s.origin[0] + 350), 90); /* its whole way */
+}
+
+static void
+t488_touch_gone(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
+{
+	t488_free(self);
+}
+
+/* It flies at something, and both are gone. */
+static void
+t488_by_crash(edict_t *self)
+{
+	edict_t *box = t472_named("box");
+
+	t488_fly(self, box);
+	self->touch = t488_swap;
+	box->touch = t488_touch_gone;
+	ge->RunFrame();
+	T_CHECK(!box->inuse);
+}
+
+static void
+t488_by_hurt(edict_t *self)
+{
+	static mframe_t frame = {NULL, 0, NULL};
+	static mmove_t still = {0, 0, &frame, NULL};
+
+	self->monsterinfo.currentmove = &still;
+	self->air_finished = (t272_contents & (CONTENTS_LAVA | CONTENTS_SLIME)) ? 1e9f : -1;
+	self->damage_debounce_time = 0;
+	self->health = 1;
+	self->die = t488_die;
+	self->think(self);
+}
+
+typedef struct
+{
+	const char *name, *ents, *next; /* its own class, if that needs nothing of the map */
+	void (*play)(edict_t *self);
+	int contents;
+} t488_gone_t;
+
+static const char *t488_what;
+
+static void
+t488_gone_child(void *arg)
+{
+	const t488_gone_t *map = arg;
+	edict_t *self, *box, *near;
+	int i, health[2];
+
+	t450_start();
+	t488.player = &ge->edicts[1];
+	t488.self = self = t472_named("s");
+
+	for (i = 1; i < ge->num_edicts; i++)
+	{
+		ge->edicts[i].flags |= FL_GODMODE | FL_NOTARGET;
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		ge->RunFrame();
+	}
+
+	for (i = 1; i < ge->num_edicts; i++)
+	{
+		ge->edicts[i].flags &= ~FL_GODMODE;
+	}
+
+	for (i = 0; i < MAX_ITEMS; i++)
+	{
+		t488.player->client->pers.inventory[i] = 1;
+	}
+
+	t472_named("swap")->use = t488_use;
+	t472_named("late")->use = t488_use_late;
+	box = t472_named("box");
+	near = t472_named("near");
+	box->health = 1;
+	box->die = t488_die;
+	t488.was_self = *self;
+	t488.next = t488_what;
+	health[0] = near->health;
+	health[1] = t488.player->health;
+	map->play(self);
+	T_EQ_INT(t488.removed, 1);
+	t488_over(map->name, 0, 0, 0);
+	T_EQ_INT(near->health, health[0]);
+	T_CHECK(t488.player->health >= health[1]);
+	printf("t450 end\n");
+}
+
+TEST(game_what_goes_on_after_a_use_or_a_hit)
+{
+#define T488_TARGETS(class, more) T488_NAMED(class, "\"target\" \"swap\"\n" more)
+#define T488_BOX T488_NAMED("misc_explobox", "\"origin\" \"-300 -200 32\"\n")
+#define T488_DOOR(class) T488_BOX "{\n\"classname\" \"" class "\"\n\"targetname\" \"door\"\n\"model\" \"*1\"\n}\n"
+#define T488_SWIMS(class) T488_NAMED(class, "\"origin\" \"-300 -200 32\"\n")
+	static const t488_gone_t maps[] = {
+		{"a secret", T488_TARGETS("target_secret", ""), "target_secret", t488_by_use},
+		{"a goal", T488_TARGETS("target_goal", ""), "target_goal", t488_by_use},
+		{"an explosion", T488_TARGETS("target_explosion", "\"delay\" \"9\"\n"), "target_explosion", t488_by_late_use},
+		{"the blast of an explosion", T488_NAMED("target_explosion", "\"origin\" \"-300 200 60\"\n\"dmg\" \"100\"\n"),
+			"target_explosion", t488_by_use},
+		{"a lock", T488_TARGETS("trigger_key", "\"item\" \"key_blue_key\"\n"), "trigger_key", t488_by_use},
+		{"an item", T488_TARGETS("item_adrenaline", "\"origin\" \"-300 -200 32\"\n"), "item_adrenaline", t488_by_touch},
+		{"a killbox", T488_NAMED("func_killbox", "\"model\" \"*1\"\n\"origin\" \"-300 200 90\"\n"), "monster_soldier", t488_by_use},
+		{"in a door", T488_DOOR("func_door"), "misc_explobox", t488_by_block},
+		{"in a plat", T488_DOOR("func_plat"), "misc_explobox", t488_by_block},
+		{"in a train", T488_DOOR("func_train"), "misc_explobox", t488_by_block},
+		{"in a secret door", T488_DOOR("func_door_secret"), "misc_explobox", t488_by_block},
+		{"a thought in the air", T488_BOX, "misc_explobox", t488_by_think},
+		{"a fall", T488_BOX, "misc_explobox", t488_by_fall},
+		{"in the way", T488_BOX, "misc_explobox", t488_by_bump},
+		{"a crash", T488_BOX, "misc_explobox", t488_by_crash},
+		{"under water", T488_SWIMS("monster_soldier"), "monster_soldier", t488_by_hurt, CONTENTS_WATER},
+		{"a fish on land", T488_SWIMS("monster_flipper"), "monster_flipper", t488_by_hurt},
+		{"in lava", T488_SWIMS("monster_soldier"), "monster_soldier", t488_by_hurt, CONTENTS_LAVA},
+		{"in slime", T488_SWIMS("monster_soldier"), "monster_soldier", t488_by_hurt, CONTENTS_SLIME},
+	};
+	int i, k;
+
+	t450_module();
+
+	for (i = 0; i < (int)ARRLEN(maps); i++)
+	{
+		const char *const comes[] = {NULL, maps[i].next, "monster_berserk", "info_notnull"};
+
+		for (k = 0; k < (int)ARRLEN(comes); k++)
+		{
+			t272_contents = maps[i].contents;
+			t488_what = comes[k];
+			t488_run(maps[i].name, va("%s%s", maps[i].ents,
+				"{\n\"classname\" \"misc_explobox\"\n\"targetname\" \"box\"\n\"origin\" \"-300 200 32\"\n}\n"
+				"{\n\"classname\" \"monster_soldier\"\n\"targetname\" \"near\"\n\"origin\" \"300 -240 60\"\n}\n"
+				"{\n\"classname\" \"info_notnull\"\n\"targetname\" \"swap\"\n}\n"
+				"{\n\"classname\" \"info_notnull\"\n\"targetname\" \"late\"\n}\n"
+				"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"r\"\n}\n"
+				"{\n\"classname\" \"target_spawner\"\n\"origin\" \"300 -300 60\"\n}\n"), t488_gone_child, (void *)&maps[i]);
+		}
+	}
+
+	t272_contents = 0;
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
 TEST(game_monster_frame_in_the_frame_of_another)

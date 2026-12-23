@@ -583,12 +583,14 @@ plat_blocked(edict_t *self, edict_t *other)
 
 	if (!(other->svflags & SVF_MONSTER) && (!other->client))
 	{
+		const unsigned was = G_TimesFreed(other);
+
 		/* give it a chance to go away on its own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,
 				vec3_origin, 100000, 1, 0, MOD_CRUSH);
 
 		/* if it's still there, nuke it */
-		if (other->inuse)
+		if (G_TimesFreed(other) == was)
 		{
 			/* Hack for entity without its origin near the model */
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
@@ -1670,12 +1672,14 @@ door_blocked(edict_t *self, edict_t *other)
 
 	if (!(other->svflags & SVF_MONSTER) && (!other->client))
 	{
+		const unsigned was = G_TimesFreed(other);
+
 		/* give it a chance to go away on it's own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,
 				vec3_origin, 100000, 1, 0, MOD_CRUSH);
 
 		/* if it's still there, nuke it */
-		if (other->inuse)
+		if (G_TimesFreed(other) == was)
 		{
 			/* Hack for entitiy without their origin near the model */
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
@@ -2191,12 +2195,14 @@ train_blocked(edict_t *self, edict_t *other)
 
 	if (!(other->svflags & SVF_MONSTER) && (!other->client))
 	{
+		const unsigned was = G_TimesFreed(other);
+
 		/* give it a chance to go away on it's own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,
 				vec3_origin, 100000, 1, 0, MOD_CRUSH);
 
 		/* if it's still there, nuke it */
-		if (other->inuse)
+		if (G_TimesFreed(other) == was)
 		{
 			/* Hack for entity without an origin near the model */
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
@@ -2937,12 +2943,14 @@ door_secret_blocked(edict_t *self, edict_t *other)
 
 	if (!(other->svflags & SVF_MONSTER) && (!other->client))
 	{
+		const unsigned was = G_TimesFreed(other);
+
 		/* give it a chance to go away on it's own terms (like gibs) */
 		T_Damage(other, self, self, vec3_origin, other->s.origin,
 				vec3_origin, 100000, 1, 0, MOD_CRUSH);
 
 		/* if it's still there, nuke it */
-		if (other->inuse)
+		if (G_TimesFreed(other) == was)
 		{
 			/* Hack for entities without their origin near the model */
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
@@ -3075,12 +3083,21 @@ SP_func_door_secret(edict_t *ent)
 void
 use_killbox(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	KillBox(self);
+
+	/* the targets of what dies can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	/* Hack to make sure that really everything is killed */
 	self->count--;
