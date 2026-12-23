@@ -122,6 +122,8 @@ static void
 Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		int damage, vec3_t point)
 {
+	unsigned was;
+
 	if (!targ || !inflictor || !attacker)
 	{
 		return;
@@ -168,10 +170,11 @@ Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	if ((targ->svflags & SVF_MONSTER) && (targ->deadflag != DEAD_DEAD))
 	{
 		targ->touch = NULL;
+		was = G_TimesFreed(targ);
 		monster_death_use(targ);
 
 		/* the blast of its own deathtarget can take it away */
-		if (!targ->inuse)
+		if (G_TimesFreed(targ) != was)
 		{
 			return;
 		}
@@ -733,11 +736,14 @@ T_RadiusDamage(edict_t *inflictor, edict_t *attacker, float damage,
 	edict_t *ent = NULL;
 	vec3_t v;
 	vec3_t dir;
+	unsigned was;
 
 	if (!inflictor || !attacker)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(inflictor);
 
 	while ((ent = findradius(ent, inflictor->s.origin, radius)) != NULL)
 	{
@@ -769,6 +775,12 @@ T_RadiusDamage(edict_t *inflictor, edict_t *attacker, float damage,
 				T_Damage(ent, inflictor, attacker, dir, inflictor->s.origin,
 						vec3_origin, (int)points, (int)points, DAMAGE_RADIUS,
 						mod);
+
+				/* the targets of what dies can remove what blew up */
+				if (G_TimesFreed(inflictor) != was)
+				{
+					return;
+				}
 			}
 		}
 	}

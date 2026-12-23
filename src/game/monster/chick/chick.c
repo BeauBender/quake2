@@ -689,7 +689,7 @@ ChickSlash(edict_t *self)
 void
 ChickRocket(edict_t *self)
 {
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -805,7 +805,7 @@ chick_rerocket(edict_t *self)
 		return;
 	}
 
-	if (self->enemy->health > 0)
+	if (self->enemy && (self->enemy->health > 0))
 	{
 		if (ai_range(self, self->enemy) > RANGE_MELEE)
 		{
@@ -877,7 +877,7 @@ chick_reslash(edict_t *self)
 		return;
 	}
 
-	if (self->enemy->health > 0)
+	if (self->enemy && (self->enemy->health > 0))
 	{
 		if (ai_range(self, self->enemy) == RANGE_MELEE)
 		{

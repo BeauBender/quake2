@@ -73,7 +73,7 @@ floater_fire_blaster(edict_t *self)
 	vec3_t dir;
 	int effect;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -645,7 +645,7 @@ floater_zap(edict_t *self)
 	vec3_t dir;
 	vec3_t offset;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}

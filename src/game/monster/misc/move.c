@@ -317,8 +317,15 @@ SV_movestep(edict_t *ent, vec3_t move, qboolean relink)
 
 			if (relink)
 			{
+				const unsigned was = G_TimesFreed(ent);
+
 				gi.linkentity(ent);
 				G_TouchTriggers(ent);
+
+				if (G_TimesFreed(ent) != was)
+				{
+					return true;
+				}
 			}
 
 			ent->groundentity = NULL;
@@ -435,6 +442,7 @@ static qboolean
 SV_StepDirection(edict_t *ent, float yaw, float dist)
 {
 	vec3_t move, oldorigin;
+	unsigned was;
 	float delta;
 
 	if (!ent)
@@ -467,9 +475,11 @@ SV_StepDirection(edict_t *ent, float yaw, float dist)
 		return true;
 	}
 
+	/* what a trigger removed here tries no other way */
+	was = G_TimesFreed(ent);
 	gi.linkentity(ent);
 	G_TouchTriggers(ent);
-	return false;
+	return G_TimesFreed(ent) != was;
 }
 
 static void
@@ -660,10 +670,7 @@ M_MoveToGoal(edict_t *ent, float dist)
 	/* bump around... */
 	if (((randk() & 3) == 1) || !SV_StepDirection(ent, ent->ideal_yaw, dist))
 	{
-		if (ent->inuse)
-		{
-			SV_NewChaseDir(ent, goal, dist);
-		}
+		SV_NewChaseDir(ent, goal, dist);
 	}
 }
 

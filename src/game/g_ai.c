@@ -109,6 +109,7 @@ ai_move(edict_t *self, float dist)
 void
 ai_stand(edict_t *self, float dist)
 {
+	unsigned was;
 	vec3_t v;
 
 	if (!self)
@@ -118,10 +119,11 @@ ai_stand(edict_t *self, float dist)
 
 	if (dist)
 	{
+		was = G_TimesFreed(self);
 		M_walkmove(self, self->s.angles[YAW], dist);
 
 		/* a trigger can remove it */
-		if (!self->inuse)
+		if (G_TimesFreed(self) != was)
 		{
 			return;
 		}
@@ -185,12 +187,20 @@ ai_stand(edict_t *self, float dist)
 void
 ai_walk(edict_t *self, float dist)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	M_MoveToGoal(self, dist);
+
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	/* check for noticing a player */
 	if (FindTarget(self))
@@ -227,12 +237,12 @@ ai_charge(edict_t *self, float dist)
 		return;
 	}
 
-	if(self->enemy)
+	if (self->enemy)
 	{
 		VectorSubtract(self->enemy->s.origin, self->s.origin, v);
+		self->ideal_yaw = vectoyaw(v);
 	}
 
-	self->ideal_yaw = vectoyaw(v);
 	M_ChangeYaw(self);
 
 	if (dist)
@@ -1137,11 +1147,14 @@ ai_run(edict_t *self, float dist)
 	vec3_t v_forward, v_right;
 	float left, center, right;
 	vec3_t left_target, right_target;
+	unsigned was;
 
 	if (!self)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(self);
 
 	/* if we're going to a combat point, just proceed */
 	if (self->monsterinfo.aiflags & AI_COMBAT_POINT)
@@ -1173,7 +1186,7 @@ ai_run(edict_t *self, float dist)
 
 		M_MoveToGoal(self, dist);
 
-		if (!FindTarget(self))
+		if ((G_TimesFreed(self) != was) || !FindTarget(self))
 		{
 			return;
 		}
@@ -1194,7 +1207,7 @@ ai_run(edict_t *self, float dist)
 	{
 		M_MoveToGoal(self, dist);
 
-		if (!self->inuse)
+		if (G_TimesFreed(self) != was)
 		{
 			return;
 		}
@@ -1209,7 +1222,12 @@ ai_run(edict_t *self, float dist)
 		(level.time > (self->monsterinfo.search_time + 20)))
 	{
 		M_MoveToGoal(self, dist);
-		self->monsterinfo.search_time = 0;
+
+		if (G_TimesFreed(self) == was)
+		{
+			self->monsterinfo.search_time = 0;
+		}
+
 		return;
 	}
 
@@ -1349,5 +1367,8 @@ ai_run(edict_t *self, float dist)
 
 	G_FreeEdict(tempgoal);
 
-	self->goalentity = save;
+	if (G_TimesFreed(self) == was)
+	{
+		self->goalentity = save;
+	}
 }

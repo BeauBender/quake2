@@ -57,11 +57,14 @@
 # The push-time twin of this check is .githooks/pre-push; its self-test is
 # tests/check-pre-push-hook.sh.
 #
-# Usage: tests/check-no-local-identity.sh
+# Usage: tests/check-no-local-identity.sh [--no-selftest]
+# --no-selftest leaves out the self-test, never the scan: for the cases of
+# tests/check-identity-env.sh, which runs the check whole once before them.
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 me=check-no-local-identity
+case $#:${1:-} in 0: | 1:--no-selftest) ;; *) echo "$me: usage: tests/check-no-local-identity.sh [--no-selftest]"; exit 2 ;; esac
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/noident.XXXXXX")
 # A shell error must not exit 0 (bash 3.2 loses the status in an EXIT trap).
 trap 'rm -rf "$tmp"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
@@ -249,6 +252,7 @@ if [ -z "$user" ]; then
 fi
 
 # ---- Self-test: a synthetic identity in a throwaway repository. ----------
+if [ $# -eq 0 ]; then
 (
 	for _v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
 		unset "$_v"
@@ -512,6 +516,7 @@ nl.txt"
 	scan_repo "$r" "$syn" zzquser /home/zzqhome > "$tmp/out" 2> "$tmp/err" || _got=$?
 	[ "$_got" -eq 2 ] || { echo "$me: self-test 'git fails' wanted status 2, got $_got"; exit 1; }
 )
+fi
 
 # ---- The real check on this tree. -----------------------------------------
 home=${HOME:-}
