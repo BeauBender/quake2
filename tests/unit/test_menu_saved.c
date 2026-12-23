@@ -1714,3 +1714,136 @@ TEST(joy_page_leaves_the_players_sensitivity)
 
 	tj_teardown();
 }
+
+/*
+ * gender, which the engine derives from skin (CL_FixUpGender, the real one of cl_main.c) as it sends the player's
+ * settings, a frame after one of them changed (FIX482).
+ */
+void cmds_CL_FixUpGender(void);
+extern cvar_t *skin, *gender, *gender_auto;
+
+static void
+tg_update(void)
+{
+	/* CL_SendCmd */
+	if (userinfo_modified)
+	{
+		cmds_CL_FixUpGender();
+		userinfo_modified = false;
+	}
+}
+
+static void
+tg_saved(int line, const char *skins, const char *genders)
+{
+	const char *name = "skin", *want = skins;
+
+	tm_saved("", true);
+
+	for (int i = 0; i < 2; i++, name = "gender", want = genders)
+	{
+		const char *saved = tm_saved(name, false);
+
+		if (strcmp(saved ? saved : "(no line)", want ? want : "(no line)"))
+		{
+			t_fail(__FILE__, line, "config.cfg has %s \"%s\", want \"%s\"", name, saved ? saved : "(no line)",
+				want ? want : "(no line)");
+		}
+	}
+}
+
+/* the program has started with those in config.cfg, and the first frame is over */
+static void
+tg_start(const char *automatic, const char *skins, const char *genders)
+{
+	tm_line(false, va("set rate 8000\nset gender_auto x\nset gender_auto %s\nset skin x/x\nset skin %s\nset gender x\nset gender %s\n",
+		automatic, skins, genders));
+	tg_update();
+	gender->modified = false;
+	T_EQ_STR(gender->string, genders);
+}
+
+/* the gender of a server's skin is in force for the session, and config.cfg has the player's */
+TEST(gender_of_a_servers_skin_is_not_saved)
+{
+	static const struct { const char *automatic, *skin, *gender; } owns[] = {
+		{"1", "male/grunt", "male"}, {"1", "female/athena", "female"}, {"1", "male/grunt", "none"},
+		{"0", "male/grunt", "female"},
+	};
+	static const struct { const char *lines[2], *gender; } servers[] = {
+		{{"set skin female/venus\n"}, "female"},
+		{{"set skin cyborg/oni911\n"}, "male"},
+		{{"set skin tank/red\n"}, "none"},
+		{{"set skin crackhor/athena\n", "set skin cyborg/oni911\n"}, "male"},
+		{{"set skin tank/red\n", "set rate 7777\n"}, "none"},
+	};
+	cvar_t *const kept[] = {skin, gender, gender_auto};
+
+	tm_setup();
+	skin = Cvar_Get("skin", "male/grunt", CVAR_USERINFO | CVAR_ARCHIVE);
+	gender = Cvar_Get("gender", "male", CVAR_USERINFO | CVAR_ARCHIVE);
+	gender_auto = Cvar_Get("gender_auto", "1", CVAR_ARCHIVE);
+	skin->flags = gender->flags = CVAR_USERINFO | CVAR_ARCHIVE;
+	Cvar_Get("rate", "8000", CVAR_USERINFO)->flags |= CVAR_USERINFO;
+
+	for (size_t n = 0; n < ARRLEN(owns) * ARRLEN(servers) * 4; n++)
+	{
+		const char *own = owns[n / 4 / ARRLEN(servers)].gender, *skins = owns[n / 4 / ARRLEN(servers)].skin;
+		const char *const automatic = owns[n / 4 / ARRLEN(servers)].automatic;
+		const char *const *lines = servers[(n / 4) % ARRLEN(servers)].lines;
+
+		tg_start(automatic, skins, own);
+
+		for (int i = 0; i < 2 && lines[i]; i++)
+		{
+			/* another server's, or the running game's */
+			(n % 4 ? Cbuf_AddServerText : Cbuf_AddGameText)(lines[i]);
+			Cbuf_Execute();
+			tg_update();
+		}
+
+		T_EQ_STR(gender->string, automatic[0] == '1' ? servers[(n / 4) % ARRLEN(servers)].gender : own);
+		tg_saved(__LINE__, NULL, own);
+
+		if (n % 4 == 2)
+		{
+			/* the config files that run as the connection ends */
+			tm_line(false, va("set gender \"%s\"\nset skin \"%s\"\n", own, skins));
+			tg_update();
+			tg_saved(__LINE__, skins, gender->string);
+
+			/* a gender that no skin gives is there again, where the server's skin gave another */
+			if (strcmp(own, "none") || strcmp(servers[(n / 4) % ARRLEN(servers)].gender, "none"))
+			{
+				T_EQ_STR(gender->string, own);
+			}
+		}
+		else if (n % 4 == 3)
+		{
+			/* the player picks one: it sets the gender and saves it, also the one that is in force */
+			tm_line(false, "set skin female/jezebel\n");
+			tg_update();
+			tg_saved(__LINE__, "female/jezebel", automatic[0] == '1' ? "female" : own);
+			tm_line(false, "set skin male/viper\n");
+			tg_update();
+			tg_saved(__LINE__, "male/viper", automatic[0] == '1' ? "male" : own);
+		}
+	}
+
+	/* a server that names gender, or turns gender_auto on, gives the player no gender either */
+	tg_start("1", "male/grunt", "male");
+	tm_line(true, "set gender female\n");
+	tg_update();
+	T_EQ_STR(gender->string, "female");
+	tg_saved(__LINE__, "male/grunt", NULL);
+	tg_start("0", "male/grunt", "female");
+	tm_line(true, "set gender_auto 1\nset rate 7778\n");
+	tg_update();
+	T_EQ_STR(gender->string, "male");
+	tg_saved(__LINE__, "male/grunt", "female");
+
+	skin = kept[0];
+	gender = kept[1];
+	gender_auto = kept[2];
+	tm_teardown();
+}
