@@ -50,8 +50,9 @@ page, begun or ended:
 
 Without it a second finger that was down before "ENDS the game" was shown confirmed it, even from beside the item, as
 the longer name grew under it. `tests/check-menu-audit.sh` fails on such a flag that is changed another way; its
-header says what it cannot see. The quit question, the start of an upscale run and the optimizer's result are pages of
-their own, which count anyway.
+header says what it cannot see. The quit question and the start of an upscale run are pages of their own, and so is
+the optimizer's result after a run that ended with one; where the screen was open already and the run fails, its rows
+move with no new page, and only "back" is live.
 
 "fit to this Mac" now takes its warning back when another item becomes the current one, as "run" always did. A tap
 comes back to it from anywhere, and would have ended the game with no warning on the screen. Someone who leaves it and
@@ -70,6 +71,9 @@ game with no question, so a finger that went down on the box and lifted after it
 **A server found** makes a row of the server list live that did nothing before, and joining one ends the game that
 runs. It counts only while that list is on top, and not under a box, where a tap closes the box whatever the row.
 
+**A key preset's list** is replaced under "apply" when a key was bound since it was drawn
+([TASK337](TASK337.md), slice 3).
+
 **The menu scale**, which a server's line can change too, moves the rows under a finger.
 
 **A turn** moves them as well, in the frame after it ([FIX207](FIX207.md)). A finger that was down before loses its tap
@@ -78,11 +82,11 @@ be: `M_PageNumber` compares the window's size too, which the scale alone does no
 the safe rectangle, which a half turn can move alone (`test_tap_turned`, [FIX458](FIX458.md)).
 
 **Looked at and left**, since a press there loses nothing of the player's: a list shows one value and never opens, and
-no page with items scrolls; a field in edit keeps its text; the rows of the upscale pages that go live or grey open a
-page or fetch the model, and "cancel" turns into "back" when a run ends, and moves, alone on its page, when the text
-above it takes another number of lines; the video menu is built again after "reset" with the same rows, and the
-optimizer's rows that go live with a result, or move when its text takes another number of lines, write settings, or a
-preset, only.
+the one page with items that scrolls, a key preset's list, keeps "apply" for the whole list; a field in edit keeps its
+text; the rows of the upscale pages that go live or grey open a page or fetch the model, and "cancel" turns into "back"
+when a run ends, and moves, alone on its page, when the text above it takes another number of lines; the video menu is
+built again after "reset" with the same rows, and the optimizer's rows that go live with a result, or move when its text
+takes another number of lines, write settings, or a preset, only.
 
 ## What a tap does
 
@@ -139,7 +143,7 @@ neighbours do.
 - `tests/menu/menukey_test.c`, `test_tap_*`: the real `touch.c`, `menu.c` and `qmenu.c` from a finger's points to the
   item. The windows are an iPhone 17 and an iPad in landscape and in portrait with their insets, and one with four
   different insets. The test repeats the steps of `IN_TouchTapped`, since `sdl3.c` cannot be linked there.
-- `tests/check-input-sites.sh`, rule 9, holds those steps in `sdl3.c` by its text: 57 mutants refused, 16 of them new.
+- `tests/check-input-sites.sh`, rule 10, holds those steps in `sdl3.c` by its text: 63 mutants refused, 16 of them new.
 
 Two reviews found more, each shown red on the sources before its fix by `menukey_test`:
 

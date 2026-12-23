@@ -195,6 +195,9 @@ const char *OptSearch_Line(const optsearch_t *s, int i);
 /* a candidate as "name=value" changes from the first candidate, in buf */
 void OptSearch_Describe(const optsearch_t *s, const optcand_t *c, char *buf, size_t len);
 
+/* what a line with a server's bytes prints in place of any optimize command (FIX436; Cmd_AddPlayerCommand) */
+#define OPTIMIZE_SERVER_REFUSAL "optimize: refused from a server's or a demo's text\n"
+
 /*
  * optimize.c (TASK203): the optimize command and the optimize_* cvars.
  * Optimize_Frame is called for each timedemo frame (cl_view.c),
@@ -209,6 +212,9 @@ void Optimize_Init(void);
 void Optimize_Frame(void);
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
+/* CL_JobsEnd: quit, the game ends, so a run on puts back what it changed (timedemo, the B side) and says and saves
+   nothing; not quit, a vid_restart, which ends no run here (Optimize_Tick judges the renderer) */
+void Optimize_Shutdown(int quit);
 int Optimize_Running(void);
 /* TASK332: a run is on and the menu started it (Optimize_FromMenu): only its screen goes over the main menu */
 int Optimize_MenuRunning(void);

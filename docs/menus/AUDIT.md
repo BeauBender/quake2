@@ -2,7 +2,8 @@
 
 TASK335 (#1273), slice B. One row for each item that the menu code builds (`src/client/menu/menu.c` and
 `src/client/menu/videomenu.c`, with the tables of `src/client/menu/vidrules.c`), as the code stood at the head of
-slice A (79b89be6e); a slice that changes how an item applies updates its row (slice C: "touch controls").
+slice A (79b89be6e); a slice that changes how an item applies updates its row (slice C: "touch controls"; slice D: the video, renderer options and tuning pages;
+slice E: the question after "apply"; slice F: the graphics preset).
 `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
 item without a row or a row without an item; its header says what it can and cannot see.
 Slice B changed no menu behaviour: the "should" column is the card's goal, for the slices that follow.
@@ -19,10 +20,11 @@ The columns:
   change" means a `modified` flag or a callback picks it up at the next frame. "not traced": the reader was not
   found in this repository; nothing is guessed.
 - **applied today**: "at once" (the item writes the cvar or runs the command when it is changed or chosen);
-  "apply" (the video page's or the renderer options page's "apply" writes it, `ApplyChanges` in `videomenu.c`,
-  and starts `vid_restart` when the setting needs one); "apply (restart)" (the tuning page's item of that name);
-  "console message only" (the item writes the cvar at once, and the menu says "apply required" in its status
-  bar, while the change shows only after a restart); "read at start" (the engine reads it once, when the app
+  "on leaving the page (renderers)" (the item writes the cvar at once; the named renderers read it only as they
+  start, so the renderer restarts by itself, once, when the page is left; slice D; the graphics preset writes its cvars
+  only then, slice F); "apply" (the video page's
+  "apply" writes it, `ApplyChanges` in `videomenu.c`, and restarts the renderer; after another renderer, mode or
+  fullscreen it asks whether to keep it, and without a yes the old one is back; slice E); "read at start" (the engine reads it once, when the app
   starts; no item is left that way after slice C); "at the next map" (a server or game rule read when a map starts).
 - **should**: what the card asks for: "at once"; "restart by itself" (the renderer restarts on the choice or on
   leaving the page, keeps the game and returns to the page); "apply, old back unless confirmed" (a display mode
@@ -126,6 +128,7 @@ The columns:
 | Options | crosshair color | `s_options_menu/s_options_crosshair_color_box` | `crosshair_color_r`, `_g`, `_b` | `client/cl_screen.c:SCR_DrawCrosshair` (each frame) | at once | no change |
 | Options | customize gamepad | `s_options_menu/s_options_customize_joy_action` | opens Gamepad | - | at once | no change |
 | Options | customize controls | `s_options_menu/s_options_customize_options_action` | opens Customize controls | - | at once | no change |
+| Options | presets & defaults | `s_options_menu/s_options_presets_action` | opens Binding presets | - | at once | no change |
 | Options | reset defaults | `s_options_menu/s_options_defaults_action` | `exec default.cfg`, `exec yq2.cfg` | not traced (the exec of a file) | at once | no change |
 | Options | go to console | `s_options_menu/s_options_console_action` | opens the console | - | at once | no change |
 | Options | upscale textures | `s_options_menu/s_options_upscale_action` | opens Upscale textures | - | at once | no change |
@@ -178,55 +181,64 @@ The columns:
 | Upscale textures | VideoToolbox ML | `s_upscale_menu/s_upscale_vt_action` | opens the confirm page (VideoToolbox) | - | at once | no change |
 | Upscale confirm | start | `s_upscale_confirm_menu/s_upscale_start_action` | `upscale_textures <factor> <backend> [force]` | `CL_UpscaleTextures_f` (registered in `client/cl_main.c`) | at once | no change |
 | Upscale confirm | back | `s_upscale_confirm_menu/s_upscale_back_action` | - | - | at once | no change |
+| Binding presets | WASD with mouse look, classic Quake II, the controller's defaults | `s_keypresets_menu/s_keypresets_actions[i]` | opens the confirm page with the preset's plan (`KeyPreset_Plan`); writes nothing | - | at once | no change |
+| Binding presets | undo the last preset | `s_keypresets_menu/s_keypresets_undo_action` | `KeyPreset_Undo`: the bindings as before the apply | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Preset confirm | earlier | `s_keypreset_confirm_menu/s_keypreset_earlier_action` | - (scrolls the list) | - | not a setting | no change |
+| Preset confirm | later | `s_keypreset_confirm_menu/s_keypreset_later_action` | - (scrolls the list) | - | not a setting | no change |
+| Preset confirm | apply | `s_keypreset_confirm_menu/s_keypreset_apply_action` | `KeyPreset_Apply`: the listed bindings, after planning again | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Preset confirm | back | `s_keypreset_confirm_menu/s_keypreset_back_action` | - | - | at once | no change |
 | Upscale progress | cancel | `s_upscale_progress_menu/s_upscale_cancel_action` | `CL_UpscaleCancel_f` | `CL_UpscaleCancel_f` (client) | at once | no change |
 
 ## Video pages
 
-The video page and the renderer options page share one "apply" (`ApplyChanges`); it starts `vid_restart` only
-for the renderer, the mode, fullscreen, vertical sync, anisotropic filtering, multisampling and the presentation,
-and writes the others without one. Metal reads gl1's cvars by gl1's names (`CurrentRendererByCvar`).
+`VidRules_Applies` (`vidrules.c`) decides for each cvar and renderer whether a change applies at once, on leaving
+the page or on "apply"; the test `vidapply_the_documents_say_the_rule` compares the "applied today" cells with it.
+An "apply" with none of them changed restarts nothing, except for a preset whose restart values the renderer does not
+run, or one chosen after an `r_mode` typed in the console (FIX444). A preset written as the page is left restarts the
+renderer, too, only when it changes one of them, or when one was written since the renderer started. Metal reads gl1's cvars by gl1's names (`VidRules_Cvar`).
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
-| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first, once) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | apply (a `vid_restart` only when a restart value changed) | no change |
+| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first), also as a page is opened from Video | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | on leaving the page (Metal) | no change |
 | Video | preset actions... | `s_opengl_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
-| Video | renderer | `s_opengl_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | apply, old back unless confirmed |
-| Video | video mode | `s_opengl_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and gl1, gl3, soft's) on `vid_restart` | apply | apply, old back unless confirmed |
-| Video | brightness | `s_opengl_menu/s_brightness_slider` | `vid_gamma` | `client/refresh/gl1/gl1_main.c:RI_BeginFrame` and `client/refresh/metal/rm_main.c:RI_BeginFrame` (on `vid_restart`, through `R_InitImages`); gl3's `GL3_BeginFrame`, soft's `RE_BeginFrame` (on change) | console message only (gl1, Metal); at once (gl3, soft) | at once, or restart by itself |
+| Video | renderer | `s_opengl_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | no change |
+| Video | video mode | `s_opengl_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and gl1, gl3, soft's) on `vid_restart` | apply | no change |
+| Video | brightness | `s_opengl_menu/s_brightness_slider` | `vid_gamma` | `client/refresh/gl1/gl1_main.c:RI_BeginFrame` and `client/refresh/metal/rm_main.c:RI_BeginFrame` (on `vid_restart`, through `R_InitImages`); gl3's `GL3_BeginFrame`, soft's `RE_BeginFrame` (on change) | on leaving the page (gl1, Metal); at once (gl3, soft) | no change |
 | Video | field of view | `s_opengl_menu/s_fov_slider` | `fov` | `game/player/client.c:ClientUserinfoChanged` (userinfo, sent by `client/cl_input.c:CL_SendCmd`) | at once | no change |
-| Video | ui scale | `s_opengl_menu/s_uiscale_list` | `r_hudscale`, `r_consolescale`, `r_menuscale`, `crosshair_scale` | `client/cl_screen.c:SCR_GetHUDScale`, `SCR_GetConsoleScale`, `SCR_GetMenuScale` (each frame) | apply | at once |
-| Video | fullscreen | `s_opengl_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | apply, old back unless confirmed |
+| Video | ui scale | `s_opengl_menu/s_uiscale_list` | `r_hudscale`, `r_consolescale`, `r_menuscale`, `crosshair_scale` | `client/cl_screen.c:SCR_GetHUDScale`, `SCR_GetConsoleScale`, `SCR_GetMenuScale` (each frame) | at once | no change |
+| Video | fullscreen | `s_opengl_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | no change |
 | Video | display (iOS only, greyed) | `s_opengl_menu/s_display_list` | - (`vid_displayindex` on the desktop, not a menu item there) | `client/vid/glimp_sdl3.c:CreateSDLWindow` | not a setting (greyed: one screen) | no change |
-| Video | vertical sync | `s_opengl_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | apply (with a `vid_restart`) | at once |
-| Video | aniso filtering | `s_opengl_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | apply (with a `vid_restart`) | at once |
-| Video | multisampling | `s_opengl_menu/s_msaa_list` | `r_msaa_samples` | `client/vid/glimp_sdl3.c:GLimp_InitGraphics`; gl1's `R_SetMode`, gl3's `GL3_SetMode` (on `vid_restart`) | apply | restart by itself |
+| Video | vertical sync | `s_opengl_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | at once | no change |
+| Video | aniso filtering | `s_opengl_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | at once | no change |
+| Video | multisampling | `s_opengl_menu/s_msaa_list` | `r_msaa_samples` | `client/vid/glimp_sdl3.c:GLimp_InitGraphics`; gl1's `R_SetMode`, gl3's `GL3_SetMode` (on `vid_restart`; soft and Metal have none: greyed) | on leaving the page (gl1, gl3) | no change |
 | Video | texture filter | `s_opengl_menu/s_filter_list` | `gl_texturemode` (gl1, gl3, Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpanFiltered` (each frame) | at once | no change |
 | Video | renderer options... | `s_opengl_menu/s_ropts_action` | opens Renderer options | - | at once | no change |
 | Video | ray tracing... | `s_opengl_menu/s_rt_action` | opens Ray tracing | - | at once | no change |
-| Video | presentation | `s_opengl_menu/s_pres_list` | `r_presentation` | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | apply | restart by itself |
+| Video | presentation | `s_opengl_menu/s_pres_list` | `r_presentation` | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Video | performance display | `s_opengl_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | reset to default | `s_opengl_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
-| Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges`, then `vid_restart` when needed | `client/vid/vid.c:VID_Restart_f` | at once | apply only for a mode or a renderer |
+| Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
+| Video question | no, go back | `s_ask_menu/s_ask_no` | the `vid_renderer`, `r_mode` and `vid_fullscreen` that ran before, then a restart; closing the page or 15 s without an answer do the same | `client/vid/vid.c:VID_Restart_f` | at once | no change |
+| Video question | yes, keep it | `s_ask_menu/s_ask_yes` | - (what "apply" wrote stays, and is saved from now on) | - | at once | no change |
 | Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
 | Preset actions | fit to this Mac | `s_gfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
 | Preset actions | upscale textures... | `s_gfx_menu/s_gfx_upscale` | opens Upscale textures | - | at once | no change |
 | Preset actions | re-release pak0.pak | `s_gfx_menu/s_gfx_pak` | (the path for import) | - | at once | no change |
 | Preset actions | import MD5 models | `s_gfx_menu/s_gfx_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
-| Renderer options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (gl1, Metal), `gl3_intensity` (gl3) | `client/refresh/metal/rm_image.c:R_InitImages` and gl1's (on `vid_restart`); gl3's `GL3_BeginFrame` (on change) | at once, shows after a restart (gl1, Metal), and no message | restart by itself (gl1, Metal); at once (gl3) |
+| Renderer options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (gl1, Metal), `gl3_intensity` (gl3) | `client/refresh/metal/rm_image.c:R_InitImages` and gl1's (on `vid_restart`); gl3's `GL3_BeginFrame` (on change) | on leaving the page (gl1, Metal); at once (gl3) | no change |
 | Renderer options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (gl1, Metal), `gl3_overbrightbits` (gl3) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1's and gl3's too) | at once | no change |
-| Renderer options | min. light level | `s_ropts_menu/s_minlight_slider` | `gl1_minlight` (gl1, Metal) | `client/refresh/metal/rm_light.c:R_InitLight`, gl1's `R_InitImages` (on `vid_restart`) | console message only ("apply required") | restart by itself |
-| Renderer options | color light | `s_ropts_menu/s_colorlight_list` | `gl3_colorlight` (gl3 only) | `client/refresh/gl3/gl3_main.c:GL3_BeginFrame` (on change) | apply | at once |
-| Renderer options | MetalFX scaler | `s_ropts_menu/s_mfx_scaler_list` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | apply | at once |
-| Renderer options | MetalFX scale | `s_ropts_menu/s_mfx_scale_list` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | apply | at once |
-| Renderer options | frame generation | `s_ropts_menu/s_mfx_interp_list` | `r_metalfx_interp` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | apply | at once |
-| Renderer options | denoiser | `s_ropts_menu/s_denoiser_list` | `r_rt_denoiser` | `client/refresh/metal/rm_fxscene.c:RM_FX_Denoiser` (each frame) | apply | at once |
-| Renderer options | water reflections | `s_ropts_menu/s_rtw_hits_list` | `r_rt_water_hits` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | apply | at once |
-| Renderer options | AO trace size | `s_ropts_menu/s_ao_scale_list` | `r_rt_ao_scale` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | apply | at once |
-| Renderer options | AO rays | `s_ropts_menu/s_ao_rays_list` | `r_rt_ao_rays` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | apply | at once |
-| Renderer options | colour space | `s_ropts_menu/s_colorspace_list` | `metal_colorspace` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | apply | at once |
+| Renderer options | min. light level | `s_ropts_menu/s_minlight_slider` | `gl1_minlight` (gl1, Metal) | `client/refresh/metal/rm_light.c:R_InitLight`, gl1's `R_InitImages` (on `vid_restart`) | on leaving the page (gl1, Metal) | no change |
+| Renderer options | color light | `s_ropts_menu/s_colorlight_list` | `gl3_colorlight` (gl3 only) | `client/refresh/gl3/gl3_main.c:GL3_BeginFrame` (on change) | at once | no change |
+| Renderer options | MetalFX scaler | `s_ropts_menu/s_mfx_scaler_list` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
+| Renderer options | MetalFX scale | `s_ropts_menu/s_mfx_scale_list` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
+| Renderer options | frame generation | `s_ropts_menu/s_mfx_interp_list` | `r_metalfx_interp` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
+| Renderer options | denoiser | `s_ropts_menu/s_denoiser_list` | `r_rt_denoiser` | `client/refresh/metal/rm_fxscene.c:RM_FX_Denoiser` (each frame) | at once | no change |
+| Renderer options | water reflections | `s_ropts_menu/s_rtw_hits_list` | `r_rt_water_hits` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
+| Renderer options | AO trace size | `s_ropts_menu/s_ao_scale_list` | `r_rt_ao_scale` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
+| Renderer options | AO rays | `s_ropts_menu/s_ao_rays_list` | `r_rt_ao_rays` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
+| Renderer options | colour space | `s_ropts_menu/s_colorspace_list` | `metal_colorspace` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Renderer options | HDR | `s_ropts_menu/s_hdr_list` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 | Renderer options | HDR peak | `s_ropts_menu/s_hdr_peak_slider` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
-| Renderer options | apply | `s_ropts_menu/s_ropts_apply_action` | `ApplyChanges`, then `vid_restart` when needed | `client/vid/vid.c:VID_Restart_f` | at once | apply only for a mode or a renderer |
 
 ## Ray tracing, tuning and optimizer pages (Metal)
 
@@ -255,7 +267,7 @@ and writes the others without one. Metal reads gl1's cvars by gl1's names (`Curr
 | Tuning | flat light | `s_tune_menu/rt_tune:flat light` | `r_rt_flatlight` | `client/refresh/metal/rm_gbufscene.c:RM_GB_Begin` (each frame) | at once | no change |
 | Tuning | scaler | `s_tune_menu/rt_tune:scaler` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
 | Tuning | debug view | `s_tune_menu/rt_tune:debug view` | `r_rt_shadows_show` and the other `r_rt_*_show` | `client/refresh/metal/rm_rtshadowscene.c:RM_RTS_View` and the other effects' views (each frame) | at once | no change |
-| Tuning | presentation | `s_tune_menu/rt_tune:presentation` | `r_presentation` | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | apply (restart) | restart by itself |
+| Tuning | presentation | `s_tune_menu/rt_tune:presentation` | `r_presentation` | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Tuning | HDR | `s_tune_menu/rt_tune:HDR` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 | Tuning | HDR peak | `s_tune_menu/rt_tune:HDR peak` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 | Tuning | MetalFX scale | `s_tune_menu/rt_tune:MetalFX scale` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
@@ -265,7 +277,6 @@ and writes the others without one. Metal reads gl1's cvars by gl1's names (`Curr
 | Tuning | save preset | `s_tune_menu/s_tune_save` | `rt_preset save <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
 | Tuning | load preset | `s_tune_menu/s_tune_load` | `rt_preset load <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
 | Tuning | preset as B | `s_tune_menu/s_tune_asb` | `rt_preset ab <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
-| Tuning | apply (restart) | `s_tune_menu/s_tune_restart` | `vid_restart` | `client/vid/vid.c:VID_Restart_f` | at once (greyed unless the presentation changed) | goes: the presentation restarts by itself |
 | Optimizer | resolution | `s_opt_menu/opt_labels:resolution` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | ray tracing | `s_opt_menu/opt_labels:ray tracing` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | HDR | `s_opt_menu/opt_labels:HDR` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |

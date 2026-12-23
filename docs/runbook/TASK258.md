@@ -524,7 +524,11 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   `dead-records-oddname`, `dead-records-eperm-gone`, `dead-records-last-spawned`,
   `dead-records-reclaim-unnamed`, `dead-records-untold-dup`, `dead-records-nul`,
   `dead-records-reread`, `dead-records-untold-pidcount`, `dead-records-untold-group`,
-  `dead-records-unknown-line`, `dead-records-start-unknown`).
+  `dead-records-unknown-line`, `dead-records-start-unknown`). And [FIX493](FIX493.md)'s:
+  the case `t_lock_hold_ends` with its helpers `hold_ends`, `hold_mine`, `hold_where`,
+  `hold_look` and `old_hold`, and its mutants `hold-one-look` and `hold-same-text`. And
+  [FIX301](FIX301.md)'s mutant `bridge-any-token`, with the last part of `t_lock_tokens`
+  (the older tree's holder) that catches it.
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line
@@ -627,19 +631,22 @@ Contract changes, each to be said again in the pull request:
 - A KILL of the lock shell frees the grant at once (the supervisor sees its parent go
   and stops the group, which can overlap the next grant). A KILL of the lock run's pid
   (the grant) alone frees it at once too, while the lock shell runs its command on.
+  [FIX314](FIX314.md) changed both: see "What a KILL does now" below.
   Record 0016's quiet evidence covers both, as slice 3b-1 says.
 - The tokens are the grant's, 16 hex digits (they were `t-<pid>-<time>-<random>`).
 
 What a KILL does now. The grant holds the set by flocks of its own process and frees
 it when that process ends or when it has reaped the lock shell, whichever comes
 first; no supervisor and no record holds it. A KILL of the lock shell: the grant reaps
-it (137) and frees the set at once, while the supervisor, which sees its parent go,
-stops the command's group (TERM, the grace, KILL), so that stop can overlap the next
-grant. A KILL of the grant (the lock run's pid): the set is free at once, and the
-lock shell, which nothing signals, runs its command to its end and then releases (its
-lock.log row, the quiet marker, its records). Either way the hold's records, if any,
-stay in `<state>/held/<token>/` with nobody waiting for them: the token's grant is
-gone, so no release reads them. `lock status` lists each such directory as
+it (137) and, since [FIX314](FIX314.md), stops the lock shell's group before it frees the
+set, so the supervisor finishes its stop of the command's group (TERM, the grace, KILL)
+first and no next grant overlaps it. A KILL of the grant (the lock run's pid): the set is
+free at once. Since FIX314 the grant's watcher then KILLs the lock shell and its
+supervisor, nothing is released, and the command, in a group of its own, runs on. When a
+TERM to the lock shell's group has ended the watcher before, the lock shell lives on,
+finishes its stop of the command (KILL after the grace) and then releases (its lock.log
+row, the quiet marker, its records). Where no lock shell is left to release, the hold's
+records, if any, stay in `<state>/held/<token>/` with nobody waiting for them. `lock status` lists each such directory as
 `stale=<token> untold=<pids or none> rm -rf '<path>'` (case `t_lock_needs`, mutant
 `stale-unlisted`); remove it by hand once its commands are gone (`untold=none`).
 
@@ -664,7 +671,8 @@ Review round 2 (correctness I1 and I2, security I1, notes N1 and N3):
   asks the grant (`bench_lock_old_mine`, above), and the token stays the outer one
   all the way down. The lock shell's own check of the caller's older holder
   (`bench_lock_old_take`'s `BENCH_LOCK_OLDOWN` line) stays for a nested call whose
-  grant was KILLed while its lock shell runs on.
+  grant was KILLed, while `<state>/lock` still counts as held (the killed-grant row of
+  the call-site table).
 - One wait bound: the pre-wait's start is the "asked" time, and the grant and the
   watcher get `--wait` of what is left of `BENCH_LOCK_WAIT` (it was the whole wait
   again after the pre-wait). A pre-wait that did not wait leaves the whole wait, so a
@@ -738,6 +746,7 @@ Every place in `scripts/bench/` and in the scripts that call `bench.sh` that rea
 | Call site | Means | Decision |
 |---|---|---|
 | `bench_lock_covers` (`need_lock`'s probe) | the caller holds a lock that holds `<needs>` | the predicate; an older hold returns 0 without the grant, a grant hold asks the grant (changed, B1) |
+| `bench_lock_covers` in a command whose grant was killed (FIX301) | the command runs on with the token of a hold that is gone, and the hold's `h.<token>` file is left, unlocked, until a call that asks the grant for units removes it. What follows depends on one thing, whether `<state>/lock` still counts as held: whether the lock shell's pid, the grant's pid or the process group that the grant led answers `kill -0` (`bench_lock_old_live`). As a rule none does once the killed grant is reaped, since its watcher KILLs the lock shell and its supervisor too ([FIX314](FIX314.md)); [FIX301](FIX301.md) lists the traces, with the ones in which one does | dead holder: each probe returns 1; `need_lock`'s `lock run` takes a grant hold of its own and reclaims `<state>/lock`; nothing keeps an outsider out, who is granted at once beside the command: the overlap that record 0016 leaves to the quiet evidence. Still held: a probe returns 1 while the file is there and 0 after that, through the older arm; `need_lock`'s `lock run` passes straight through with the old token; an outsider waits for the directory, and is told that the holder is in an older tree's; with no older tree running, `<state>/bridge.log` gets `met an older tree's holder` lines |
 | `bench_lock_record`, its branch after `BENCH_LOCK_OWNED` | the caller holds a lock its records can keep | the predicate (changed, I1) |
 | `bench_lock_record`, `[ -n "${BENCH_LOCK_TOKEN:-}" ] \|\| return 0` | a token to resolve the state directory for | kept: no token, no lock, nothing to record |
 | `bench_lock_record`, `BENCH_LOCK_OWNED = 1` | this process is the lock shell | kept: its own hold, `BENCH_LOCK_MINE` |

@@ -307,7 +307,7 @@ TEST(rtpreset_scale_row)
 	T_EQ_STR(VidRules_TuneControl(last)->cvar, "r_metalfx_scale");
 	T_EQ_INT(VidRules_TuneItem(last, "metal", 0, 0).enabled, 1);
 	T_EQ_INT(VidRules_TuneItem(last, "soft", 1, 1).enabled, 0);
-	T_CHECK(VidRules_TuneOverridden(last, "metal", 2) && !VidRules_TuneOverridden(last, "metal", 0));
+	T_CHECK(VidRules_TuneOverridden(last, "metal", 0, 2) && !VidRules_TuneOverridden(last, "metal", 0, 0));
 	FreshTable(1);
 	Cvar_Get("r_rt_ab", "", 0);
 	Cvar_Set("r_metalfx_scale", "0.75");
@@ -371,6 +371,54 @@ TEST(rtpreset_publish_set_writes_no_tuning_cvar)
 		T_EQ_STR(Cvar_VariableString(VidRules_PresetCvar(i, NULL)), before[i]);
 	}
 	Restore();
+}
+
+/* FIX454: a value that a server wrote into a row's cvar is not on the B side, which is a cvar with no server's
+   mark: neither of a preset without a line for it nor of a published set. The row has its default there. So it is for
+   a value of the game that runs here (FIX455): add queues the text of one or the other. */
+static void
+BSideWithout(void (*add)(const char *text))
+{
+	static const char *const names[] = { "r_metalfx_scale" };
+	static const char *const vals[] = { "0.5" };
+	const char *spec;
+
+	FreshTable(1);
+	Cvar_Get("r_rt_ab", "", 0);
+	Cbuf_AddText("set r_rt_ao 1\nset r_rt_ao_range 512\n");
+	Cbuf_Execute();
+	add("set r_rt_ao_range 0.777\n");
+	Cbuf_Execute();
+	RTP_REQUIRE(Cvar_ServerWrote("r_rt_ao_range") && !Cvar_ServerWrote("r_rt_ao"));
+
+	T_EQ_INT(RTPreset_PublishSet("optimize", names, vals, 1), 1);
+	spec = Cvar_VariableString("r_rt_ab");
+	T_CHECK(strstr(spec, "r_rt_ao_range=128;") != NULL);
+	T_CHECK(strstr(spec, "0.777") == NULL);
+	T_CHECK(strstr(spec, "r_rt_ao=1;") != NULL);   /* the player's own is */
+	RTPreset_AB();
+
+	/* the save leaves the server's value out, so the preset has no line for the row */
+	T_EQ_INT(RTPreset_Save("srvrow"), 1);
+	T_EQ_INT(RTPreset_LoadAB("srvrow"), 1);
+	RTPreset_AB();
+	spec = Cvar_VariableString("r_rt_ab");
+	T_CHECK(strncmp(spec, "B: preset srvrow|", 17) == 0);
+	T_CHECK(strstr(spec, "r_rt_ao_range=128;") != NULL);
+	T_CHECK(strstr(spec, "0.777") == NULL);
+	T_CHECK(strstr(spec, "r_rt_ao=1;") != NULL);
+	RTPreset_AB();
+
+	/* the player's again, for the tests that follow */
+	Cbuf_AddText("set r_rt_ao_range 512\n");
+	Cbuf_Execute();
+	Restore();
+}
+
+TEST(rtpreset_b_side_holds_no_servers_value)
+{
+	BSideWithout(Cbuf_AddServerText);
+	BSideWithout(Cbuf_AddGameText);
 }
 
 /* TASK203: a given set saved as a preset, through rt_preset save's name check */

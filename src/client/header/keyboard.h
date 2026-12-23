@@ -298,7 +298,10 @@ void Key_PadAutoBindPending(qboolean pad, qboolean physical);
 /* keybind.c: who wrote each binding (FIX156) */
 qboolean Key_BindingIsServer(int keynum);
 void Key_ClearForPlayer(int keynum);
-/* the player's own binding of a key, what config.cfg saves, "" for none */
+/* the player's own binding of a key, what config.cfg saves, "" for none.
+   It is the live slot, valid until the key is bound again; copy it first:
+   Key_SetBinding frees the slot before it copies, so never pass this
+   result to it for the same key. */
 const char *Key_PlayerBinding(int keynum);
 /* one key's three slots, copied, so that they can be put back (TASK337);
    a NULL text is a key never bound. Starts zeroed. */
@@ -306,7 +309,7 @@ typedef struct
 {
 	char *inuse;	/* the binding in effect, keybindings[] */
 	char *player;	/* the player's own */
-	qboolean server;	/* a server wrote the one in effect */
+	int server;	/* whose the one in effect is, a TEXT_* */
 } keysaved_t;
 void Key_SaveBinding(int keynum, keysaved_t *saved);
 void Key_RestoreBinding(int keynum, const keysaved_t *saved);

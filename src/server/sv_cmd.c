@@ -779,6 +779,12 @@ SV_Gamemode_f(void)
 	}
 }
 
+/* what a server on another computer, or a demo, may not have the player's
+   program do: start a level, whose start and end write save/current and the
+   autosave, or load or save a game (FIX455) */
+#define SV_LOCAL_REFUSAL(NAME) \
+	NAME ": refused from the text of another server or of a demo\n"
+
 void
 SV_InitOperatorCommands(void)
 {
@@ -790,10 +796,10 @@ SV_InitOperatorCommands(void)
 	Cmd_AddCommand("serverinfo", SV_Serverinfo_f);
 	Cmd_AddCommand("dumpuser", SV_DumpUser_f);
 
-	Cmd_AddCommand("map", SV_Map_f);
+	Cmd_AddLocalCommand("map", SV_Map_f, SV_LOCAL_REFUSAL("map"));
 	Cmd_AddCommand("listmaps", SV_ListMaps_f);
-	Cmd_AddCommand("demomap", SV_DemoMap_f);
-	Cmd_AddCommand("gamemap", SV_GameMap_f);
+	Cmd_AddLocalCommand("demomap", SV_DemoMap_f, SV_LOCAL_REFUSAL("demomap"));
+	Cmd_AddLocalCommand("gamemap", SV_GameMap_f, SV_LOCAL_REFUSAL("gamemap"));
 	Cmd_AddCommand("setmaster", SV_SetMaster_f);
 
 	if (dedicated->value)
@@ -804,8 +810,8 @@ SV_InitOperatorCommands(void)
 	Cmd_AddCommand("serverrecord", SV_ServerRecord_f);
 	Cmd_AddCommand("serverstop", SV_ServerStop_f);
 
-	Cmd_AddCommand("save", SV_Savegame_f);
-	Cmd_AddCommand("load", SV_Loadgame_f);
+	Cmd_AddLocalCommand("save", SV_Savegame_f, SV_LOCAL_REFUSAL("save"));
+	Cmd_AddLocalCommand("load", SV_Loadgame_f, SV_LOCAL_REFUSAL("load"));
 
 	Cmd_AddCommand("killserver", SV_KillServer_f);
 

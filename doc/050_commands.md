@@ -3,6 +3,58 @@
 This list explains all commands added by Yamagi Quake II and inherited by Portmanbeau Quake II. All of the
 original clients (Vanilla Quake II) commands are still in place.
 
+<a id="server-text"></a>**What a server may not run.** A server can send the
+client console commands, and a demo holds such text too. The client runs them,
+but for a few that only the player may give: [import_md5](#import_md5),
+[optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
+[upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures), the
+`save` of `rt_preset`, on iOS [ios_orientation](#ios_orientation) and, in a
+test build, [in_probe](#in_probe). Five more end or replace a game or a
+savegame of yours: `demomap`, `gamemap`, `load`, `map` and `save`. Of these
+texts only that of the game you run in this program may give those, as a mod
+does for a level change, and so may an `rcon` command to it; the text of a
+server you joined and of a demo may not. Such text runs no file but one whose
+name ends in `.cfg`: `exec` refuses any other name from it, with one line in
+the console. Such a server changes the level and reconnects you with commands
+that it still may give (`changing`, `reconnect`, `precache`). None of these
+texts may set the cvars `gl3_libgl`, `logfile`,
+`log_stats`, `nextdemo`, `nextserver`, `rcon_address`, `rcon_password`,
+`s_sdldriver` and `vid_preset_saved`, or take the value of `rcon_password`: a
+line of a server's that would hold it is discarded. The refusal is one line in
+the console, and nothing changes. When a player-only command, or a line with
+the password, is refused because of a `$` value in the line, a second line
+names that cvar. An alias, a key or a cvar's value that a server wrote counts
+as that server's text when the player uses it, in a later game of their own
+too, the name of the game directory (`game`, `gamedir`) included, and so does
+a text that a mod writes into a cvar, as that of the game that runs here; the
+player's own console, keys, aliases, config files and menus are not refused in
+this way (`import_md5` and `upscale_textures` have further limits, given
+there). One exception. When a server changes the game directory, and when
+yours comes back after that, the config files run again: `rcon` and the value
+of `rcon_password` are refused in them then, no line of them is sent to a
+server (below), and the rest runs as yours.
+The list of these commands, and of those a server may run with what each of
+them does, is in
+`tests/baselines/player-only-commands.txt` in the source.
+
+**What a server does not get to read.** A line that the client does not know as
+a command, an alias or a cvar goes to the server, as the commands of a mod need.
+That holds for what you type, bind or write in a file or an alias of yours, and
+for what the server itself sends. But when the text of a server you joined, or
+of a demo, runs one of your files (`exec`), names an alias of yours, or runs a
+value that it did not write itself with `vstr`, and when a server is why your
+config files run again, no line of these is sent to a server: not an unknown
+command, not `cmd`, `say` or another command that only the server knows, and not
+`download` or `packet`. The rest of the file, the alias or the value runs as
+before. One line in the console names the first command that was not sent. An
+alias or a key that such a file makes does send what it holds when you use it,
+and so does what it names, a second alias or a file for one; and when you run
+the file yourself, with `exec`, all of it is sent. A server can still ask for the
+value of a setting with `$name` in a line of its own, but for `rcon_password`;
+mods do. `dir`, whoever gives it, lists nothing outside the search path: a name
+with a `..` between slashes is refused. The game that you host in this program is
+not held to this: a file or an alias of yours that its text names is sent to it.
+
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
   to bind several weapons on one key. The list is provided as a list of
@@ -15,14 +67,37 @@ original clients (Vanilla Quake II) commands are still in place.
   game's search path (see `path`), and its lines are executed one after
   the other, ahead of whatever is already waiting in the command buffer.
   Prints `execing <file>.`, or `couldn't exec <file>` when no file is
-  found. The command buffer holds 32 KiB. If the file and the commands
+  found. The text of a server you joined, or of a demo, may give only a name
+  that ends in `.cfg`, and so may a key, an alias or a `$` value that it
+  wrote: no console dump, log or download is run for it. A name that a file
+  of yours gives in its own words is not held to that.
+  The command buffer holds 32 KiB. If the file and the commands
   that wait do not fit in it, none of the file runs and the console says
   `No room in the command buffer, not run: <file> (none of its settings
   were loaded)`. Any other command, alias or chat message of yours that
-  does not fit is refused as a whole too, with a line that names it. Only
-  a game module that sends one command in several parts can lose a part.
+  does not fit is refused as a whole too, with a line that names it (a
+  key's binding by its key). Only a game module that sends one command in
+  several parts can lose a part.
+  When the game directory changes, its four config files (`default.cfg`,
+  `yq2.cfg`, `config.cfg`, `autoexec.cfg`) are asked for together or not at
+  all: without room for the four `exec` lines the console says `No room in the
+  command buffer, not run: the config files of <game directory>`, and the
+  settings in force stay. Each file can still be refused by itself: with a
+  `config.cfg` of 32760 bytes the settings of the two files before it are in
+  force, and the file is kept.
+  Your own `config.cfg` is kept when it was not loaded whole, for this or
+  any other reason, and when you put it there or change it while the game
+  runs: the game saves no settings in it and says once that the file
+  `holds settings that this session has not loaded`. Then
+  `exec config.cfg` puts the file's settings in force, and once all of its
+  lines have run the game saves again. To keep the session's settings
+  instead, move the file away. With two games running in the same
+  directory, the one that ends first saves, and the other one does not.
+  `exec` cannot load a file that is larger than the buffer or has a
+  zero byte in the middle, one that switches to another `game` itself,
+  or one beside a pak in the same directory that has a `config.cfg` too.
 
-* **in_probe <what> [args]**: Only in a test build (compiled with
+* **in_probe <what> [args]**: Only in a test build (compiled with <a id="in_probe"></a>
   `-DYQ2_INPUT_PROBE`, TASK23); a release has no such command. Drives
   input without hands, since a simulator cannot press a controller
   button: `pad` attaches an SDL virtual gamepad, which the engine finds
@@ -109,7 +184,7 @@ original clients (Vanilla Quake II) commands are still in place.
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.
 
-* **import_md5 <pak>**: Copies the MD5 models of your own copy of the
+* **import_md5 <pak>**: Copies the MD5 models of your own copy of the <a id="import_md5"></a>
   Quake II re-release into the write directory, for the Metal
   renderer's MD5 support. `pak` is the path to the re-release's
   `baseq2/pak0.pak` (quote it if it holds spaces). The pak is opened
@@ -140,7 +215,7 @@ original clients (Vanilla Quake II) commands are still in place.
   refused before the command reads it: it prints the refusal and copies
   nothing.
 
-* **ios_orientation <name>**: iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
+* **ios_orientation <name>**: <a id="ios_orientation"></a>iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
   scene for an interface orientation, the way turning the device does, so
   a test can change the window's size or insets with no hand on the
   device. `name` is `portrait`, `portraitupsidedown`, `landscapeleft`,
@@ -163,8 +238,15 @@ original clients (Vanilla Quake II) commands are still in place.
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory. A save whose `server.ssv` is damaged is refused and
-  the running game goes on. If another of its files is cut short, if
+  the write directory. It also sets the latched cvars that the savegame holds
+  (`skill`, for example), but not `game`: the save does not change the game directory. The file does not say who chose their values, so one
+  that the load changes counts as [a server's](#server-text) and is not saved to
+  `config.cfg`, until you set another value at the console. The name of a save that an earlier version made may
+  have other characters than `save` takes now; put one with a space in
+  quotes. A name with `..`, `/` or `\` is refused with `Bad savedir.` An
+  empty name (`""`) and `.` are the save that an earlier version wrote
+  straight into `save/`. A save whose `server.ssv` is damaged is refused and
+  the running game goes on. A cut exactly between two settings is not noticed. If another of its files is cut short, if
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
   missing, the game ends with a message in the console when that file is
@@ -198,8 +280,11 @@ original clients (Vanilla Quake II) commands are still in place.
   to set a "panic button". E.g. the following will select your best
   shotgun: `prefweap weapon_supershotgun weapon_shotgun`.
 
-* **rcon <command>**: Runs a command on a server: the one the client is
-  connected to, or without a connection the one `rcon_address` names.
+* **rcon <command>**: Runs a command on a server: the one the client is <a id="rcon"></a>
+  connected to, or without a connection the one `rcon_address` names. It
+  sends `rcon_password` there, unencrypted, so only the player may give it:
+  the text of a server or a demo [is refused](#server-text), and so is an
+  `rcon` in your config files while a server is why they run again.
   The server takes it when `rcon_password` is the same on both sides and
   not empty, and sends the output back, with the error's text if the
   command ends in an error; the server's console shows the error too.
@@ -207,11 +292,10 @@ original clients (Vanilla Quake II) commands are still in place.
   or the client program with `dedicated 1`) the command runs as if typed
   at its console. In a game that a player hosts from the client it counts
   as a server's text, whoever sent it, the host included. There `rcon`
-  cannot run `import_md5`, `setenv`, `upscale_textures`,
-  `upscale_cancel` or, in a test build, `in_probe script`, nor set
-  `gl3_libgl`, `logfile`, `log_stats`, `s_sdldriver`, `vid_preset_saved`,
-  `nextserver` or `nextdemo` (so of `map <a>+<b>` only the first level is
-  kept): the sender gets the refusal. Other cvars, bindings and aliases
+  runs and sets nothing of [what a server may not](#server-text) (so of
+  `map <a>+<b>` only the first level is kept, since `nextserver` is one of
+  them, and the host alone changes `rcon_password`): the sender gets the
+  refusal. Other cvars, bindings and aliases
   it sets hold for the session and are not saved in `config.cfg` (a
   savegame keeps the rules of its game, such as `skill`, whoever set
   them): a cvar it changed is left out until the host types another value
@@ -225,13 +309,13 @@ original clients (Vanilla Quake II) commands are still in place.
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is
   optional and, if given, must be `tga`.
 
-* **setenv <name> <value>**: Sets an environment variable of the client
+* **setenv <name> <value>**: Sets an environment variable of the client <a id="setenv"></a>
   process (`setenv <name>` prints it). The value stays for the life of the
   process, so what reads it later (the `MGL_*` variables of the Metal shim,
   say) sees it. It is refused from a server's or a demo's text: a server's
   line that names it prints the refusal and sets nothing.
 
-* **optimize run [name] | cancel | report | undo**: The settings
+* **optimize run [name] | cancel | report | undo**: The settings <a id="optimize"></a>
   optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
   plays the benchmark, `timedemo 1` on `optimize_demo`, which ends the
   current game: once untimed (the probe), once with the player's own
@@ -250,13 +334,18 @@ original clients (Vanilla Quake II) commands are still in place.
   each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
   the result is the player's own `rt_preset load <name>`, and
   `rt_preset load before-optimize` undoes that. `cancel`, or a play that
-  fails (the renderer changed or restarted, a disconnect before the
-  demo's end, a demo that ends with no frame drawn or is gone, `timedemo`
-  reset, the time cap), stops the run and puts back the B side and A/B
-  state from before it; after a trial, the report then ends with the best
-  result so far, its limit and what it gave up. `report` prints the last
-  report again, the player's settings' line first; `undo` puts back the B side and A/B state from before the
-  last run. Refused under another renderer, with a run on, for the name
+  fails (the renderer changed or restarted once the run has counted its
+  first frame, a disconnect before the demo's end, a demo that ends with no
+  frame drawn or is gone, `timedemo` reset by the engine, a server or the
+  demo's text, the time cap), stops the run and puts back the B side and
+  A/B state from before it; after a trial, the report then ends with the
+  best result so far, its limit and what it gave up. The run's `timedemo`
+  is never saved: `config.cfg` keeps the player's. A `timedemo` line that
+  the player types during a run does not stop it, `optimize cancel` does:
+  the value takes effect when the run ends, the console says so, and it is
+  saved only if the cvar is archived. `report` prints the last report
+  again, the player's settings' line first; `undo` puts back the B side and
+  A/B state from before the last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
   not a finite number. Run it with no local multiplayer
   game on: the cheat check resets `timedemo` while the old game's
@@ -265,6 +354,9 @@ original clients (Vanilla Quake II) commands are still in place.
   an error while the demo starts, fails the run the same way, with its
   own reason. A run started from the menu ends on its result screen
   (`030_configuration.md`); the console lines are the same either way.
+  A server's or a demo's line that names the command, the benchmark's own
+  demo included, is refused before the command reads it: it prints the
+  refusal and changes nothing.
 
 * **record <name>**: Records the game being played to `demos/<name>.dm2`
   in the write directory. The directories of the name are made, with the
@@ -285,11 +377,13 @@ original clients (Vanilla Quake II) commands are still in place.
   `r_hdr_peak` and `r_metalfx_scale`; a preset saved before
   `r_metalfx_scale` was held loads with its current value kept) under a
   comment with the engine version and the date; a setting the renderer
-  has not registered, or whose value holds a quote or one of `;`, `|`
-  and `=`, gets no line. Its first word: save writes the
-  current values, load sets them from the file (only those settings;
+  has not registered, or whose value a server wrote or holds a quote or one
+  of `;`, `|` and `=`, gets no line. Its first word: save writes the
+  current values ([not from a server's text](#server-text)), load sets them from the file (only those settings;
   any other line, and an empty value, is passed over) and prints each one it changed, ab
-  makes the preset the B side of `rt_ab` without writing any setting,
+  makes the preset the B side of `rt_ab` without writing any setting (one that
+  the preset has no line for keeps its current value there, or its default if a
+  server wrote it),
   and list names the presets. The name is refused when it is empty,
   longer than 32 characters, holds `..`, a slash or a backslash, starts
   with a dot, or holds a character other than a letter, a digit, `_` or
@@ -305,7 +399,11 @@ original clients (Vanilla Quake II) commands are still in place.
   change itself is made in a pull request.
 
 * **save <name>**: Saves the single-player game as `save/<name>` in the
-  write directory.
+  write directory. `<name>` is letters, digits, `_` and `-` only, at most 63
+  characters; any other name is refused with a line that says so. `current`
+  is the engine's own slot and is refused too, in upper or lower case. Like
+  `load`, `map`, `gamemap` and `demomap` it is refused in the text of
+  [another server or a demo](#server-text).
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.
@@ -314,7 +412,7 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **teleport <x y z>**: Teleports the player to the given coordinates.
 
-* **upscale_cancel**: Ends the `upscale_textures` run under way after
+* **upscale_cancel**: Ends the `upscale_textures` run under way after <a id="upscale_cancel"></a>
   the texture it is on. The files it finished stay, none is left half
   written, and the command without `force` goes on from there. After a
   run with `force`, the files it did not reach keep their earlier
@@ -322,7 +420,7 @@ original clients (Vanilla Quake II) commands are still in place.
   again. A server's or a demo's line that names it is refused before
   the command reads it: it prints the refusal and the run goes on.
 
-* **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG
+* **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG <a id="upscale_textures"></a>
   versions, twice or four times the size, of the world textures, the
   faces of the skies and the model and player skin images of the game
   data into the write directory, where `r_retexturing 1` loads them.
@@ -358,9 +456,10 @@ original clients (Vanilla Quake II) commands are still in place.
   (which is not tried again), each with a line that says
   why and how far it got. A second `upscale_textures` while one runs is
   refused. With `quit`, last, the engine quits when the run ends, or at
-  once when the command refuses to start one; so a second start with
-  `quit` while a run is under way ends that run as stopped by quit. A
-  line the command cannot read prints the usage line and does not quit.
+  once when the command refuses to start one, unless it refuses because
+  a run is under way: that run is not touched, and the engine quits at
+  its end only if the line that started it had `quit`. A line the command cannot
+  read prints the usage line and does not quit.
   A server's or a demo's line that names the command is refused before
   the command reads it: it prints the refusal, never quits, whatever its
   arguments, and does not change the menu's last result. See
@@ -372,15 +471,17 @@ original clients (Vanilla Quake II) commands are still in place.
   names, so a change to `vid_renderer` takes effect here; in a game, the
   map's models and images are then registered with it again. If that renderer cannot be
   loaded, the next one in the order `gl3`, `metal` (macOS only), `gl1`,
-  `soft` is tried and written to `vid_renderer`; when none loads, the
+  `soft` is tried and written to `vid_renderer`, and after `soft` the one
+  that ran before the command, once; when none loads, the
   game stops with "No usable renderer found!". Every cvar a renderer
   reads only at its start takes a change at this command, among them
   `vid_gamma` under the OpenGL 1.4 and Metal renderers and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
-  it. The Video menu's "apply" runs it when a changed setting needs it
-  (the renderer, the mode, fullscreen, vsync, anisotropic filtering,
-  MSAA or the presentation), and so does "apply (restart)" on the ray
-  tracing screen's "tuning..." page.
+  it. The Video menu restarts the renderer in the same way: at "apply"
+  (the renderer, the mode or fullscreen), again when they are not kept,
+  at "restore my settings" when it needs one, and by itself, once, when a page is left on which such a cvar was
+  changed, or when the video page is left, or a page is opened from it,
+  with a graphics preset chosen that needs it.
 
 * **viewpos**: Show player position.
 

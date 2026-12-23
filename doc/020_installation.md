@@ -249,8 +249,13 @@ Setting `joy_autobind 1` again does not by itself bring the defaults
 back: nothing is filled while any controller button holds a binding of
 the person's. To get them back, unbind the controller buttons, set
 `joy_autobind 1` and connect the controller again; the unbound buttons
-of the table get their commands. A "restore defaults" entry in the
-controls menu is planned (TASK337).
+of the table get their commands. Or choose "presets & defaults" in the
+controls menu, then "the controller's defaults": it lists every button it
+would change, and writes them when "apply" is chosen. A button that held
+`+joyaltselector` is replaced like any other, and the page says so when
+no other button would hold it: the alternate layer is out of reach until
+a button is bound to it again. The alternate layer's own bindings and the
+paddles are left as they are.
 
 | button (Xbox) | PlayStation | command | action |
 |---|---|---|---|
@@ -271,10 +276,11 @@ controls menu is planned (TASK337).
 | Share | Mic | `toggleconsole` | console |
 
 On iOS, tvOS and visionOS a fresh start binds the keys the touch
-controls press (A, B, X, Y, RT, LB, RB, View and Share) with the same
-commands. Those count as defaults, not as the person's, so the rest of
-the table is filled when a physical controller is first opened, as long
-as no controller button has been bound to something else by then.
+controls press (A, B, X, Y, RT, LB, View, d-pad left, right and up, and
+Share), and RB, with the same commands. Those count as defaults, not as
+the person's, so the rest of the table is filled when a physical
+controller is first opened, as long as no controller button has been
+bound to something else by then.
 
 The binding pages and the menus name the buttons as printed on the
 controller: an Xbox controller A, B, X, Y, LB, RT and so on, a
@@ -285,7 +291,11 @@ controls and a page shown with no controller keep the SDL names
 
 ## Keyboard
 
-The controls menu is to offer two keyboard presets (TASK337); this section
+The controls menu offers two keyboard presets under "presets & defaults"
+(TASK337). Choosing one shows every change first (the key, what it does
+now and what it will do); "apply" writes them and "back" writes nothing.
+"undo the last preset" on the page before puts the keys back, until the
+controls menu is left or the game directory changes. This section
 is their tables, which *src/client/input/keypreset.c* holds and
 *tests/unit/test_keypreset.c* checks row for row. A preset binds keys only
 and sets no cvar; the mouse turns the view by `freelook` and `sensitivity`
@@ -739,6 +749,12 @@ scripts/ios-device.sh deploy --renew-profile
   (`IOS_SIGN_IDENTITY`). macOS may ask for the login password before the key
   is used; after about 3 seconds of waiting the script says that a prompt may
   be on the screen.
+- **The app.** The script signs the app that its own build wrote. It takes
+  the path from the build's output, where `make` names the app (`===> APP`),
+  so it is the right one too when `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT`, in
+  the environment or in *config.mk*, moves the app out of
+  *build/ios-iphoneos/release/*. When the build names no app, the script ends
+  before it signs.
 - **The data.** Copied are *baseq2/\*.pak* (names in lower case) and the
   folders *players/*, *video/* and *music/*. A pak that the device has with
   the same size is left out. Your configuration and saved games on the
@@ -752,7 +768,10 @@ install` copies the data alone. An option goes before the environment, and
 the environment before *config.mk*; `--bundle-id`, `--team` and `--data` are
 the options of the three values above. The script does not print the values.
 `--app DIR` (`IOS_APP`) signs and installs an app that is built already, and
-leaves the build out.
+leaves the build out. With `--skip build` and no `--app` the script takes
+*build/ios-iphoneos/release/Quake2.app*, whatever `DEBUG`, `ASAN`, `UBSAN` and
+`IOS_ROOT` say, and so do `sign`, `install` and `launch`. When `make` put the
+app elsewhere, give that app's path with `--app`.
 
 The first time, the device refuses to start the app until you trust the
 developer: Settings > General > VPN & Device Management. With a free team the
@@ -820,13 +839,25 @@ With the touch controls on (the default on iOS) the game is played with
 the fingers. In the game the left half of the screen is the move stick
 and the right half the look stick, both floating: the stick is where the
 finger lands, and a ring is drawn there. The buttons are in the lower
-right corner (fire, jump, use item, crouch, next weapon) and at the top
-(menu, console). In a menu, the console or a chat message the screen
-shows a d-pad at the lower left and OK and Back at the lower right
-instead: they press the d-pad and the confirm and back buttons of the
-virtual gamepad, which the menus read as they read a controller. The
-console button is there too; it raises the on-screen keyboard, which is
-shown only while text is typed.
+right corner (fire, jump, use item, crouch, next weapon, previous weapon)
+and at the top (inventory, menu, console, help computer). A tap on
+inventory or help computer opens it and a second tap closes it; in a
+deathmatch the help computer's button shows the scores. While the
+inventory is open, the previous weapon and the next weapon button are
+labelled `^` and `v` and move the selection up and down, and use item uses
+the selected item; a weapon is chosen in the list too. In a menu, the
+console or a chat message the screen shows a d-pad at the lower left and
+OK and Back at the lower right instead: they press the d-pad and the
+confirm and back buttons of the virtual gamepad, which the menus read as
+they read a controller. The console button is there too; it raises the
+on-screen keyboard, which is shown only while text is typed.
+
+A start changes no binding of a *config.cfg* that exists. If it was written
+before a first start bound the d-pad's left and right, `^` and `v` print
+that `DP_LEFT` or `DP_RIGHT` is unbound. Bind them in the console with
+`bind DP_LEFT "invprev"` and `bind DP_RIGHT "invnext"`, or by touch: controls
+menu, "customize gamepad", "customize buttons", "prev item", OK, then the
+d-pad's left, and "next item", OK, then its right.
 
 A menu item can also be tapped. That opens it, moves a slider one step
 towards the finger, or puts a list on its next choice (after the last the
@@ -849,10 +880,10 @@ When the safe area (the part of the screen clear of the sensor housing, the
 rounded corners and the home indicator) is taller than it is wide, the
 controls have a layout of their own. The two sticks are side by side at the
 bottom, each half the width. Above them fire, jump and use item stand in a
-column at the right edge, and crouch and next weapon at the left edge, which
-leaves the middle third of the width free of them. Menu and console stay at
-the top, the d-pad, OK and Back at the bottom, and "left-handed" mirrors it
-all.
+column at the right edge, and crouch, next weapon and previous weapon at the
+left edge, which leaves the middle third of the width free of them.
+Inventory, menu, console and help computer stay at the top, the d-pad, OK
+and Back at the bottom, and "left-handed" mirrors it all.
 
 The controls are shown only while touch is the only input. While a hardware
 keyboard is connected they are not drawn in the game, the console or a chat

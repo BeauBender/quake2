@@ -25,6 +25,9 @@
 #    to /tmp when $TMPDIR is missing, and with no temporary directory at
 #    all (a mktemp that fails) runs no check, says so and blocks once;
 #    exits 0 on its own error (here a date command that prints nothing);
+#    refuses a listed check that uses more processor time than half a
+#    timeout, and passes one that only waits; refuses a hook that waits a
+#    whole timeout outside its loop (FIX481);
 #    and each signal to a pid read earlier (the process check-leave.sh
 #    leaves, the hook run in the background, the hanging check's group)
 #    goes only while it still has the start time read with it, at the
@@ -36,8 +39,8 @@
 #    listed checks put in and a new file under src/, does not exit 0
 #    silently, or takes more processor time (user and system, of the hook
 #    and every child it or its checks waited for) than half the timeout, or
-#    as much wall time as the whole timeout; or, with an undocumented cvar added under src/, does not block naming
-#    tests/check-cvar-docs.sh.
+#    as much wall time as the whole timeout; or, with an undocumented cvar
+#    added under src/, does not block naming tests/check-cvar-docs.sh.
 #
 # Processor time is what is held to half the timeout, so that a busy host
 # does not turn this red (FIX481). A process that nothing waited for is not

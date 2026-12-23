@@ -1008,6 +1008,11 @@ CL_Download_f(void)
 		return;
 	}
 
+	if (Cmd_SendRefused(Cmd_Argv(0)))
+	{
+		return;
+	}
+
 	Com_sprintf(filename, sizeof(filename), "%s", Cmd_Argv(1));
 
 	if (CL_DownloadFilter(filename))
@@ -1061,6 +1066,14 @@ CL_ParseDownload(void)
 	/* read the data */
 	size = MSG_ReadShort(&net_message);
 	percent = MSG_ReadByte(&net_message);
+
+	/* a header cut short reads as -1, and is no answer (FIX1) */
+	if (net_message.readcount > net_message.cursize)
+	{
+		Com_Error(ERR_DROP, "%s: truncated download header", __func__);
+		return;
+	}
+
 	CL_DownloadAnswered();
 
 	if (size == -1)

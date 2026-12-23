@@ -30,8 +30,10 @@
  *   ping          answers "alive"
  *   wait          reaps one child; answers "waited pid=C"
  *
- * INT, TERM and HUP each write "sig=NAME" on the channel ("sig=TERM
- * ignored" after ignore-term) and then end the process with that signal;
+ * INT, TERM, HUP and QUIT each write "sig=NAME" on the channel ("sig=TERM
+ * ignored" after ignore-term) and then end the process with that signal
+ * (QUIT with the status 131, since macOS writes a crash report for a
+ * process that a QUIT ends);
  * the handlers are set before the hello is sent, so a signal sent once the
  * hello is read is always reported. Built with -DFAKE_HOLD, each fake
  * holds just after its hello is answered until the runner writes to its
@@ -92,6 +94,11 @@ on_signal(int sig)
 	{
 		put("sig=HUP\n", 8);
 	}
+	else if (sig == SIGQUIT)
+	{
+		put("sig=QUIT\n", 9);
+		_exit(128 + SIGQUIT);
+	}
 	else
 	{
 		put("sig=TERM\n", 9);
@@ -108,7 +115,7 @@ dfl(int sig)
 	return sigaction(sig, NULL, &sa) == 0 && sa.sa_handler == SIG_DFL;
 }
 
-/* arm: the channel is fd, and INT, HUP and TERM are reported on it */
+/* arm: the channel is fd, and INT, HUP, TERM and QUIT are reported on it */
 static void
 arm(int fd)
 {
@@ -121,6 +128,7 @@ arm(int fd)
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
 	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGQUIT, &sa, NULL);
 }
 
 /*

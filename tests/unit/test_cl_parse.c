@@ -450,6 +450,7 @@ TEST(fs_gamedirvalid_table)
 	T_CHECK(!FS_GameDirValid(".."));
 	T_CHECK(!FS_GameDirValid("a/b"));
 	T_CHECK(!FS_GameDirValid("x\ny"));
+	T_CHECK(!FS_GameDirValid("$x")); /* has a meaning in a line of command text (FIX454) */
 
 	/* the MAX_QPATH cap: 63 bytes are accepted, 64 refused */
 	T_CHECK(FS_GameDirValid(

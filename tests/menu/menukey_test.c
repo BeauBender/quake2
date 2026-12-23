@@ -23,7 +23,6 @@ viddef_t viddef;
 client_static_t cls;
 client_state_t cl;
 qboolean keydown[K_LAST];
-char *keybindings[K_LAST];
 int num_cl_weaponmodels;
 char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 qboolean japanese_confirm;
@@ -60,6 +59,25 @@ static qboolean video_real;
 static cvar_t metal = { .name = "vid_renderer", .string = "metal" };
 cvar_t *vid_renderer = &metal, *vid_fullscreen = &cvar;
 char vid_loaded_renderer[32] = "metal";
+static struct { char name[32], value[32]; } video_set[16];	/* what its items wrote (TASK335) */
+static int num_video_set, restarts;
+void VID_Restart_f(void) { restarts++; }
+static qboolean box_drawn;	/* whether a message box is drawn */
+qboolean R_EndWorldRenderpass(void) { return box_drawn; }
+
+/* FIX454: what every other cvar holds and whose it is, and what a menu wrote back of them */
+static const char *cvar_text = "";
+static qboolean cvar_server;
+static char written[1024];
+qboolean Cvar_ServerWrote(const char *n) { (void)n; return cvar_server; }
+void
+Cvar_SetBack(const char *n, const char *v, int whose)
+{
+	size_t len = strlen(written);
+
+	effects++;
+	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, whose ? "server" : "player");
+}
 
 const char *
 Cvar_VariableString(const char *n)
@@ -68,6 +86,14 @@ Cvar_VariableString(const char *n)
 		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "optimize_target", "60" },
 		{ "optimize_rank", "rt resolution hdr upscale denoise presentation" }
 	};
+
+	for (int i = num_video_set - 1; video_real && i >= 0; i--)
+	{
+		if (!strcmp(n, video_set[i].name))
+		{
+			return video_set[i].value;
+		}
+	}
 
 	for (size_t i = 0; video_real && i < ARRLEN(set); i++)
 	{
@@ -87,7 +113,7 @@ Cvar_VariableString(const char *n)
 		}
 	}
 
-	return "";
+	return cvar_text;
 }
 
 /* no run is on and none has ended; B is no preset */
@@ -106,6 +132,7 @@ Cvar_VariableValue(const char *n)
 {
 	return !strcmp(n, "sensitivity") ? speed : (float)atof(Cvar_VariableString(n));
 }
+static void VideoSet(const char *n, const char *v);
 static int set_calls; /* how often a value was set, and the last one */
 static char set_name[64];
 static float set_value;
@@ -116,8 +143,21 @@ Cvar_SetValue(const char *n, float v)
 	set_calls++;
 	snprintf(set_name, sizeof(set_name), "%s", n);
 	set_value = v;
+	VideoSet(n, va("%g", v));
 	speed = !strcmp(n, "sensitivity") ? v : speed;
 }
+static void
+VideoSet(const char *n, const char *v)
+{
+	if (video_real && num_video_set < (int)ARRLEN(video_set))
+	{
+		snprintf(video_set[num_video_set].name, sizeof(video_set[0].name), "%s", n);
+		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%s", v);
+	}
+}
+void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
+void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
+void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; VideoSet(n, v); }
 static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
@@ -141,7 +181,32 @@ int FS_LoadFile(const char *n, void **b) { (void)n; *b = NULL; effects++; return
 strlist_t FS_ListFiles2(const char *n, unsigned m, unsigned c) { (void)n; (void)m; (void)c; effects++; return (strlist_t){0}; }
 void StrList_Init(strlist_t *l, int c) { (void)c; memset(l, 0, sizeof(*l)); }
 int Com_ServerState(void) { return 1; }
-const char *FS_Gamedir(void) { return "gd"; }
+static const char *gamedir = "gd";
+const char *FS_Gamedir(void) { return gamedir; }
+
+/* TASK337 slice 3: keybind.c and keypreset.c are the real ones; the zone is counted, the options page has its cvars */
+cvar_t *cl_run = &cvar, *crosshair = &cvar, *freelook = &cvar, *lookstrafe = &cvar, *m_pitch = &cvar;
+static qboolean as_server;
+qboolean Cbuf_ExecutingServerText(void) { return as_server; }
+static long zone_bytes, zone_blocks;
+
+void *
+Z_Malloc(size_t n)
+{
+	size_t *p = calloc(1, n + 2 * sizeof(size_t));
+
+	zone_bytes += (long)(p[0] = n);
+	zone_blocks++;
+	return p + 2;
+}
+
+void
+Z_Free(void *v)
+{
+	zone_bytes -= (long)((size_t *)v)[-2];
+	zone_blocks--;
+	free((size_t *)v - 2);
+}
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
 static qboolean fake_same; /* every name is the one looked for */
 int Q_stricmp(const char *a, const char *b) { return fake_same ? 0 : strcasecmp(a, b); }
@@ -175,11 +240,23 @@ va(const char *f, ...)
 char *
 Key_KeynumToString(int k)
 {
-	return (k == 'a') ? "SC_THOUSANDSSEPARATOR" : (k == 'b') ? "SC_DECIMALSEPARATOR" : (k == K_MOUSE1) ? "MOUSE1" : "key";
+	return (k == 'a') ? "SC_THOUSANDSSEPARATOR" : (k == 'b') ? "SC_DECIMALSEPARATOR" : (k == K_MOUSE1) ? "MOUSE1" :
+		(k == 'w') ? "w" : (k == K_UPARROW) ? "UPARROW" : "key";
 }
+const char *Key_KeynumToString_Joy(int k) { return (k == K_BTN_SOUTH) ? "A" : "pad"; }
 
 /* cmdparser.c's rule, which tests/unit/test_cmd_playeronly.c holds */
 size_t Cmd_NameSpan(const char *n) { return strcspn(n, ";\"\n"); }
+/* the engine's rule: a blank is a byte that is no more than one with a signed char */
+qboolean
+Cmd_NameIsWord(const char *n)
+{
+	while ((signed char)*n > ' ' && !strchr("$;\"", *n))
+	{
+		n++;
+	}
+	return !*n;
+}
 
 /* TASK332: the optimizer's run as optimize.c says, and its screen's openings */
 static int opt_running, opt_menu_running, optres_shown;
@@ -1101,6 +1178,23 @@ static void OpenUpscale(void) { UpscaleTexturesFunc(NULL); }
 static void OpenUpscaleConfirm(void) { OpenUpscale(); UpscaleRun(UPSCALE_SCALE2X); }
 static void OpenUpscaleProgress(void) { OpenUpscaleConfirm(); UpscaleStartFunc(NULL); }
 
+/* the presets of the controls menu, and the list of one (TASK337) */
+static void
+OpenKeyPresets(void)
+{
+	M_Menu_Options_f();
+	KeyPresetsFunc(NULL);
+}
+
+static void
+OpenKeyPresetConfirm(void)
+{
+	OpenKeyPresets();
+	KeyPresetChooseFunc(&s_keypresets_actions[0]);
+}
+
+static void OpenQuestion(void);
+
 /* a key binding that waits for its key, as Enter on a binding makes it */
 static void
 OpenKeysWaiting(void)
@@ -1137,6 +1231,9 @@ test_turn_with_a_menu_open(void)
 	Cmd_AddCommand("menu_ (upscale, confirm)", OpenUpscaleConfirm);
 	Cmd_AddCommand("menu_ (upscale, progress)", OpenUpscaleProgress);
 	Cmd_AddCommand("menu_ (keys, waiting for a key)", OpenKeysWaiting);
+	Cmd_AddCommand("menu_ (key presets)", OpenKeyPresets);
+	Cmd_AddCommand("menu_ (key presets, confirm)", OpenKeyPresetConfirm);
+	Cmd_AddCommand("menu_ (video, question)", OpenQuestion);
 
 	for (int i = 0; i < ncommands; i++)
 	{
@@ -1175,6 +1272,8 @@ test_turn_with_a_menu_open(void)
 	menuscale.value = SCALE;
 	cls.realtime = 5000;
 	menukeyitem_bind = false;
+	video_real = false;
+	num_video_set = 0;
 }
 
 /*
@@ -1193,8 +1292,12 @@ static const struct { const char *layout; void (*open)(void); const char *places
 		"1125,112: 0,0 144,22 0,36 0,46 0,56 144,78 0,92 0,102 0,112 144,134 0,148"},
 	{"Gyro_Layout", M_Menu_Gyro_f,
 		"1125,113: 0,0 0,10 0,20 0,40 0,50 0,70 0,80 0,100 176,120 176,130 0,145"},
+	{"KeyPresetConfirm_Layout", OpenKeyPresetConfirm,
+		"1125,326: 0,0 0,10 0,20 0,30"},
+	{"KeyPresets_Layout", OpenKeyPresets,
+		"1125,166: -312,0 -312,10 -312,20 -312,40"},
 	{"Options_Layout", M_Menu_Options_f,
-		"1125,133: 0,0 0,10 0,20 0,30 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,130 0,140 0,150 0,160 0,170"},
+		"1125,123: 0,0 0,10 0,20 0,30 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,130 0,140 0,150 0,160 0,170 0,180"},
 	{"LoadGame_Layout", M_Menu_LoadGame_f,
 		"765,133: 0,0 0,20 0,30 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,140 0,150"},
 	{"SaveGame_Layout", M_Menu_SaveGame_f,
@@ -1209,6 +1312,8 @@ static const struct { const char *layout; void (*open)(void); const char *places
 		"699,133: 0,0 0,18 0,36 0,54 0,72 0,90 0,108 0,126 0,144"},
 	{"PlayerConfig_Layout", M_Menu_PlayerConfig_f,
 		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
+	{"AskLayout", OpenQuestion,
+		"957,206: 0,0 0,10"},
 };
 
 /* after the test above, which has filled the lists that these menus read */
@@ -1249,6 +1354,8 @@ test_places_of_the_items(void)
 	}
 
 	CHECK(!strcmp(rows, " " LAYOUTS " "));
+	video_real = false;
+	num_video_set = 0;
 }
 
 /*
@@ -1390,6 +1497,542 @@ test_turn_with_the_pad_over_a_menu(void)
 	M_ForceMenuOff();
 	viddef = was;
 	menuscale.value = SCALE;
+}
+
+/* TASK337 slice 3: the presets pages, driven as a player drives them */
+/* a frame, which places the page again when the screen has turned */
+static const char *
+kp_draw(void)
+{
+	drawn[0] = '\0';
+	M_Draw();
+	return drawn;
+}
+
+/* Enter (or the controller's A, or a press at its place) on item i of the page on top */
+static void
+kp_choose(int i, int how)
+{
+	menuframework_s *m = M_GetActiveMenu();
+
+	kp_draw();	/* a frame: the items are greyed as the page stands */
+
+	if (how == 2)
+	{
+		Press(m, i);
+		M_PointerPos(false, 0, 0);
+		return;
+	}
+
+	m->cursor = i;
+	M_Keydown(how ? K_BTN_SOUTH : K_ENTER);
+}
+
+static int kp_how;	/* how kp_open presses its two items, as kp_choose takes it */
+
+/* the controls menu, its presets page, and a preset's confirm page */
+static void
+kp_open(int preset)
+{
+	int i;
+
+	M_ForceMenuOff();
+	M_Menu_Options_f();
+
+	for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+	{
+	}
+
+	kp_choose(i, kp_how);
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.nitems == 4);
+	kp_choose(preset, kp_how);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
+	/* the choice the page starts on is to go back */
+	CHECK(Menu_ItemAtCursor(&s_keypreset_confirm_menu) == &s_keypreset_back_action);
+}
+
+/* the bind lines config.cfg would get */
+static const char *
+kp_config(void)
+{
+	static char text[8192];
+	FILE *f = tmpfile();
+	size_t n;
+
+	Key_WriteBindingLines(f);
+	rewind(f);
+	n = fread(text, 1, sizeof(text) - 1, f);
+	text[n] = '\0';
+	fclose(f);
+	return text;
+}
+
+/* every letter of the page on top is on the screen, each item's status bar too */
+static int
+kp_on_screen(void)
+{
+	menuframework_s *m = M_GetActiveMenu();
+	int i, bad = 0;
+
+	for (m->cursor = 0; m->cursor < m->nitems; m->cursor++)
+	{
+		kp_draw();
+
+		for (i = 0; drawn[i]; i++)
+		{
+			bad += (drawn_x[i] < 0) || (drawn_x[i] + 8 * SCALE > viddef.width) ||
+				(drawn_y[i] < 0) || (drawn_y[i] + 8 * SCALE > viddef.height);
+		}
+	}
+
+	return !bad;
+}
+
+static void
+test_keypresets(void)
+{
+	const int height = viddef.height, width = viddef.width;
+	int n, seen, screens;
+
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	Key_SetBinding('p', "say hi");
+
+	/* "presets & defaults" and each preset open by Enter, by the controller's A and by a pointer press */
+	for (kp_how = 0; kp_how < 3; kp_how++)
+	{
+		for (n = 0; n < 3; n++)
+		{
+			kp_open(n);
+			CHECK(s_keypreset_shown.preset == n);
+		}
+	}
+
+	kp_how = 0;
+
+	/* 320 columns and 240 rows: the list of WASD's 19 changes scrolls, and none is left out */
+	viddef.width = 320 * SCALE;
+	viddef.height = 240 * SCALE;
+	kp_open(KEYPRESET_WASD);
+	n = s_keypreset_shown.num;
+	CHECK(n == 19 && strstr(kp_draw(), ": 19 changes,"));
+	CHECK(strstr(drawn, "w: now unbound, then +forward") && strstr(drawn, "changes 1 to "));
+	CHECK(s_keypreset_earlier_action.generic.flags & QMF_GRAYED);
+
+	for (seen = screens = 0; screens < 5; screens++)
+	{
+		const char *at = kp_draw();
+		const int top = s_keypreset_top;
+
+		CHECK(!strstr(drawn, " more"));
+
+		while ((at = strstr(at, ": now ")) != NULL)
+		{
+			seen++;
+			at++;
+		}
+
+		kp_choose(1, screens & 1);	/* "later", by Enter and by the controller */
+
+		if (s_keypreset_top == top)
+		{
+			break;
+		}
+	}
+
+	CHECK(seen == n && screens >= 1 && (s_keypreset_later_action.generic.flags & QMF_GRAYED));
+	CHECK(strstr(kp_draw(), "UPARROW: now +forward, then unbound") != NULL);
+	kp_choose(0, 2);	/* "earlier", by the pointer or a touch */
+	CHECK(s_keypreset_top == 0 && M_GetActiveMenu() == &s_keypreset_confirm_menu);
+
+	/* there, and on a portrait phone, the pages' letters stay on the screen */
+	CHECK(kp_on_screen());
+	viddef.height = 568 * SCALE;
+	kp_open(KEYPRESET_WASD);
+	CHECK(kp_on_screen());
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && kp_on_screen());
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &s_options_menu && strlen(s_options_presets_action.generic.name) <= 18);
+	viddef.height = height;
+	viddef.width = width;
+
+	/* going back wrote nothing and left nothing to undo: greyed, with the reason */
+	CHECK(!Key_PlayerBinding('w')[0] && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
+	kp_open(KEYPRESET_WASD);
+	kp_choose(3, 0);
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !Key_PlayerBinding('w')[0]);
+	kp_draw();
+	CHECK(s_keypresets_undo_action.generic.flags & QMF_GRAYED);
+	CHECK(!strcmp(s_keypresets_undo_action.generic.statusbar, "greyed: nothing to undo"));
+	kp_choose(3, 0);
+	CHECK(!Key_PlayerBinding('w')[0]);
+
+	/* apply writes the bindings and config.cfg's lines, and keeps what no table names */
+	kp_choose(KEYPRESET_WASD, 0);
+	kp_choose(2, 2);
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	CHECK(!strcmp(Key_PlayerBinding('w'), "+forward") && !Key_PlayerBinding(K_UPARROW)[0]);
+	CHECK(strstr(kp_config(), "bind w \"+forward\"\n") && !strstr(kp_config(), "bind UPARROW"));
+	CHECK(!strcmp(Key_PlayerBinding('p'), "say hi"));
+
+	/* the same preset again: nothing to change, said so, and nothing to confirm */
+	kp_choose(KEYPRESET_WASD, 0);
+	CHECK(strstr(kp_draw(), "no change to make") && (s_keypreset_apply_action.generic.flags & QMF_GRAYED));
+	kp_choose(2, 0);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
+	M_Keydown(K_ESCAPE);
+
+	/* undo puts the keys back, once */
+	kp_draw();
+	CHECK(!(s_keypresets_undo_action.generic.flags & QMF_GRAYED));
+	kp_choose(3, 1);
+	CHECK(!Key_PlayerBinding('w')[0] && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
+	CHECK(strstr(kp_config(), "bind UPARROW \"+forward\"\n") && !strstr(kp_config(), "bind w "));
+	CHECK(s_keypresets_undo_action.generic.flags & QMF_GRAYED);
+}
+
+/* the undo and the list are freed by each road out; the zone then holds the bindings alone */
+static void
+test_keypreset_leaving(int road)
+{
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	gamedir = "gd";
+	kp_open(KEYPRESET_CLASSIC);
+	kp_choose(2, 0);
+	CHECK(s_keypreset_undo.applied && zone_blocks > 0);
+	kp_choose(KEYPRESET_WASD, 0);	/* a list is open too */
+
+	if (road == 0)
+	{
+		M_Keydown(K_ESCAPE);
+		M_Keydown(K_ESCAPE);
+		CHECK(s_keypreset_undo.applied);	/* still in the controls menu */
+		M_Keydown(K_ESCAPE);	/* Escape, or "back", out of it */
+	}
+	else if (road == 1)
+	{
+		M_ForceMenuOff();	/* a map change, a disconnect */
+	}
+	else
+	{
+		M_Keydown(K_ESCAPE);
+		gamedir = "another";	/* the game directory changed: the menu stays, the undo goes */
+		kp_draw();
+		CHECK(s_keypresets_undo_action.generic.flags & QMF_GRAYED);
+		kp_choose(3, 0);
+	}
+
+	CHECK(!s_keypreset_undo.applied && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
+	M_ForceMenuOff();
+	gamedir = "gd";
+}
+
+/* a server's line binds a key */
+static void
+kp_server(int key, const char *text)
+{
+	as_server = true;
+	Key_SetBinding(key, text);
+	as_server = false;
+}
+
+/* 1 when the page on top says text, wherever its lines break (the wrap drops that space) */
+static int
+kp_says(const char *text)
+{
+	const char *at, *s, *t;
+
+	for (at = kp_draw(), t = text; *at && *t; at++)
+	{
+		for (s = at, t = text; *t && ((*s == *t) || (*t == ' ')); t++)
+		{
+			s += *s == *t;
+		}
+	}
+
+	return !*t;
+}
+
+/* 1 when the list, from each of its rows on, ends above the items */
+static int
+kp_above_items(void)
+{
+	int i, bad = 0;
+
+	for (s_keypreset_top = s_keypreset_shown.num - 1; s_keypreset_top >= 0; s_keypreset_top--)
+	{
+		kp_draw();	/* it places the items */
+		drawn[0] = '\0';
+		KeyPreset_Layout(s_keypreset_top, true);
+
+		for (i = 0; drawn[i]; i++)
+		{
+			bad += drawn_y[i] + 8 * SCALE > s_keypreset_confirm_menu.y * SCALE;
+		}
+	}
+
+	s_keypreset_top = 0;
+	return !bad;
+}
+
+/* the list is planned again at the confirmation; a server's key; the alternate layer's button */
+static void
+test_keypreset_outdated(void)
+{
+	Key_FreeBindings();
+	Key_SetBinding('w', "+forward");
+	Key_SetBinding(K_UPARROW, "+forward");
+	kp_open(KEYPRESET_WASD);
+	CHECK(strstr(kp_draw(), "UPARROW: now +forward, then unbound") && !strstr(drawn, "w: "));
+
+	/* a new game directory's config.cfg unbinds w: the clear would leave no key on +forward */
+	Key_SetBinding('w', "");
+	kp_choose(2, 0);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
+	CHECK(!Key_PlayerBinding('w')[0] && !s_keypreset_undo.applied);
+	CHECK(Menu_ItemAtCursor(&s_keypreset_confirm_menu) == &s_keypreset_back_action);
+	CHECK(strstr(kp_draw(), "this is the new list") && strstr(drawn, "w: now unbound, then +forward"));
+	kp_choose(2, 0);
+	CHECK(!strcmp(Key_PlayerBinding('w'), "+forward") && !Key_PlayerBinding(K_UPARROW)[0]);
+
+	/* a server bound w over the player's +forward: the change gives it back */
+	as_server = true;
+	Key_SetBinding('w', "say taken");
+	as_server = false;
+	kp_open(KEYPRESET_WASD);
+	CHECK(s_keypreset_shown.num == 1 && strstr(kp_draw(), "w: +forward, given back from the server"));
+	kp_choose(2, 0);
+	CHECK(!Key_BindingIsServer('w') && !strcmp(keybindings['w'], "+forward"));
+
+	/* the controller's defaults over the button that holds +joyaltselector say so */
+	kp_open(KEYPRESET_PAD);
+	CHECK(!strstr(kp_draw(), "+joyaltselector"));
+	Key_SetBinding(K_BTN_SOUTH, "+joyaltselector");
+	kp_open(KEYPRESET_PAD);
+	CHECK(strstr(kp_draw(), "this replaces the button that holds +joyaltselector") != NULL);
+	CHECK(strstr(drawn, "A: now +joyaltselector, then +moveup") != NULL);
+	/* an _ALT key is itself behind the selector; a paddle keeps it, unless a server holds the paddle */
+	Key_SetBinding(K_BTN_SOUTH_ALT, "+joyaltselector");
+	CHECK(kp_says("this replaces the button"));
+	Key_SetBinding(K_PADDLE_LEFT_1, "+joyaltselector");
+	CHECK(!kp_says("this replaces the button"));
+	kp_server(K_PADDLE_LEFT_1, "say taken");
+	CHECK(kp_says("this replaces the button"));
+	/* the only holder holds it by a server's binding, which the apply writes over */
+	Key_FreeBindings();
+	Key_SetBinding(K_BTN_SOUTH, "+attack");
+	kp_server(K_BTN_SOUTH, "+joyaltselector");
+	kp_open(KEYPRESET_PAD);
+	CHECK(kp_says("this replaces the button"));
+	/* the player's selector under a server's other binding: the apply replaces it too */
+	Key_FreeBindings();
+	Key_SetBinding(K_BTN_SOUTH, "+joyaltselector");
+	kp_server(K_BTN_SOUTH, "say taken");
+	kp_open(KEYPRESET_PAD);
+	CHECK(kp_says("this replaces the button"));
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
+/* a new list starts at its first row, however far the one before it was scrolled: the list planned at an
+   outdated apply, and the one chosen after "back" */
+static void
+test_keypreset_restart(void)
+{
+	const int height = viddef.height, width = viddef.width;
+	int apply, i, key;
+	const char *cmd;
+
+	viddef.width = 320 * SCALE;
+	viddef.height = 240 * SCALE;
+
+	for (apply = 0; apply < 2; apply++)
+	{
+		Key_FreeBindings();
+		Key_SetBinding(K_UPARROW, "+forward");
+		kp_open(KEYPRESET_WASD);
+		kp_choose(1, 0);
+		kp_choose(1, 0);
+		CHECK(s_keypreset_top != 0);
+
+		if (!apply)
+		{
+			kp_choose(3, 0);
+		}
+
+		for (i = 1; KeyPreset_Row(KEYPRESET_WASD, i, &key, &cmd); i++)
+		{
+			Key_SetBinding(key, cmd);
+		}
+
+		kp_choose(apply ? 2 : KEYPRESET_WASD, 0);
+		CHECK(kp_says("changes 1 to 2 of 2"));
+		CHECK(!apply || kp_says("this is the new list"));
+		M_ForceMenuOff();
+	}
+
+	Key_FreeBindings();
+	viddef.height = height;
+	viddef.width = width;
+}
+
+/* what the list says of a key a server holds, and what makes a list another one */
+static void
+test_keypreset_server(void)
+{
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	kp_server(K_UPARROW, "");
+	kp_server('a', "say taken");
+	Key_SetBinding('w', "say one");
+	kp_open(KEYPRESET_WASD);
+	CHECK(kp_says("UPARROW: now the server's (yours: +forward), then unbound"));
+	CHECK(kp_says("SC_THOUSANDSSEPARATOR: now the server's (yours: unbound), then +moveleft"));
+	CHECK(kp_says("w: now say one, then +forward"));
+
+	/* only the owner of w differs, then only the player's text: the new list shows it, nothing is written */
+	kp_server('w', "say taken");
+	kp_choose(2, 0);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && kp_says("this is the new list"));
+	CHECK(kp_says("w: now the server's (yours: say one), then +forward") && !kp_says("taken"));
+	Key_SetBinding('w', "say one");
+	kp_open(KEYPRESET_WASD);
+	Key_SetBinding('w', "say two");
+	kp_choose(2, 0);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && kp_says("w: now say two, then +forward"));
+
+	/* a second preset over a held undo frees the first */
+	kp_choose(2, 0);
+	kp_choose(KEYPRESET_CLASSIC, 0);
+	kp_choose(2, 0);
+	CHECK(s_keypreset_undo.applied && s_keypreset_undo.preset == KEYPRESET_CLASSIC);
+	M_ForceMenuOff();
+
+	/* only the key differs: of the two on +attack the server gives one back and takes the other */
+	kp_server(K_MOUSE1, "say taken");
+	kp_open(KEYPRESET_CLASSIC);
+	CHECK(s_keypreset_shown.num == 1 && kp_says(": 1 change, none made yet"));
+	kp_server(K_MOUSE1, "+attack");
+	kp_server(K_CTRL, "say taken");
+	kp_choose(2, 0);
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && Key_BindingIsServer(K_CTRL));
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
+}
+
+/* a long binding, in one word and in words that wrap to the most lines (8), under every line the page can have;
+   then the screen turned */
+static void
+test_keypreset_room(void)
+{
+	const int height = viddef.height, width = viddef.width;
+	char text[1024];
+	int i, n;
+
+	viddef.width = 320 * SCALE;
+	viddef.height = 240 * SCALE;
+
+	for (n = 0; n < 4; n++)
+	{
+		for (i = 0; i < ((n & 2) ? 1023 : 600); i++)
+		{
+			text[i] = ((n & 1) && ((i % 40 == 11) || (i % 40 == 39))) ? ' ' : 'o';
+		}
+
+		text[i] = '\0';
+		Key_FreeBindings();
+		Key_SetBinding(K_TAB, text);
+		kp_open(KEYPRESET_WASD);
+		CHECK(kp_says("ooo..., then inven") && kp_above_items());
+		Key_SetBinding(K_BTN_SOUTH, text);
+		Key_SetBinding(K_BTN_EAST, "+joyaltselector");
+		kp_open(KEYPRESET_PAD);
+		kp_server(K_BTN_SOUTH, "say taken");
+		kp_choose(2, 0);
+		CHECK(kp_says("this is the new list") && kp_says("this replaces the button"));
+		CHECK(kp_says("...), then +moveup") && kp_above_items());
+	}
+
+	viddef.height = 568 * SCALE;
+	kp_open(KEYPRESET_WASD);
+
+	for (n = 0; n < 3; n++)
+	{
+		CHECK(kp_on_screen() && kp_above_items());
+		viddef.width = (n & 1) ? 320 * SCALE : 693 * SCALE;
+		viddef.height = (n & 1) ? 568 * SCALE : 320 * SCALE;
+	}
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	viddef.height = height;
+	viddef.width = width;
+}
+
+/* Enter on item i of the page on top, handled while a server's line runs */
+static void
+kp_served(int i)
+{
+	((menuframework_s *)M_GetActiveMenu())->cursor = i;
+	as_server = true;
+	M_Keydown(K_ENTER);
+	as_server = false;
+}
+
+/* a press under server text changes nothing on these pages; the same press afterwards works */
+static void
+test_keypreset_server_text(void)
+{
+	const keychange_t *list;
+	size_t bytes;
+	int preset, num;
+
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	kp_open(KEYPRESET_CLASSIC);
+	kp_choose(2, 0);	/* an undo is held throughout */
+
+	for (preset = 0; preset < 3; preset++)
+	{
+		bytes = zone_bytes;
+		kp_served(preset);
+		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == preset);
+		CHECK(zone_bytes == bytes && !s_keypreset_shown.num && s_keypreset_undo.applied);
+		M_Keydown(K_ENTER);
+		CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && s_keypreset_shown.preset == preset);
+		M_Keydown(K_ESCAPE);
+	}
+
+	kp_choose(KEYPRESET_WASD, 0);
+	list = s_keypreset_shown.changes;
+	num = s_keypreset_shown.num;
+	kp_served(2);	/* "apply" */
+	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && s_keypreset_confirm_menu.cursor == 2);
+	CHECK(s_keypreset_shown.changes == list && s_keypreset_shown.num == num && !s_keypreset_note);
+	CHECK(kp_says("WASD with mouse look: ") && !kp_says("no change to make"));
+	CHECK(s_keypreset_undo.preset == KEYPRESET_CLASSIC && !Key_PlayerBinding('w')[0]);
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+
+	/* "undo", after a server's "game" line: nothing is drawn before the press */
+	gamedir = "another";
+	kp_served(3);
+	CHECK(s_keypreset_undo.applied && s_keypresets_menu.cursor == 3);
+	CHECK(!(s_keypresets_undo_action.generic.flags & QMF_GRAYED));
+	CHECK(!strcmp(Key_PlayerBinding('w'), "+forward"));
+	gamedir = "gd";
+	M_Keydown(K_ENTER);
+	CHECK(!s_keypreset_undo.applied && !Key_PlayerBinding('w')[0]);
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
 /* FIX435: a map's or a mod's name goes into a command as it is, or not at all: then the menu stays, with a popup */
@@ -2158,6 +2801,317 @@ test_tap_not_shown_yet(void)
 	CHECK(TapItem(&s_savegame_menu, 6) && !strcmp(command, "save save5\n") && !M_GetActiveMenu());
 }
 
+/*
+ * TASK335 slice D: every way out of a page runs its close hook, and only the
+ * way out of the page with the change restarts the renderer, once. The page
+ * is then the one the player went to.
+ */
+enum { BY_ESC, BY_PAD, BY_FORCE, BY_AGAIN, BY_MAIN, NWAYS };
+
+static void
+LeaveBy(int way)
+{
+	switch (way)
+	{
+		case BY_ESC: M_Keydown(K_ESCAPE); break;
+		case BY_PAD: M_Keydown(K_BTN_EAST); break;	/* and the "back" control of touch.c, TZM_BACK */
+		case BY_FORCE: M_ForceMenuOff(); break;	/* the console, a disconnect, "apply" */
+		case BY_AGAIN: Video_Open(); break;	/* a key bound to menu_video */
+		case BY_MAIN: M_Menu_Main_f(); break;	/* and to menu_main */
+	}
+}
+
+static void
+Slide(const char *name, int key)
+{
+	M_GetActiveMenu()->cursor = ItemNamed(name);
+	M_Keydown(key);
+}
+
+static void
+test_video_left(void)
+{
+	OnGlass(&glasses[0]);
+
+	for (int way = 0; way < NWAYS; way++)
+	{
+		const int before = failed;
+		const menuframework_s *video, *rt;
+
+		num_video_set = restarts = 0;
+		M_Menu_Main_f();
+		OpenVideoPage((const char *const[]){ NULL });
+		video = M_GetActiveMenu();
+		VID_MenuRestarted();
+		Slide("brightness", K_RIGHTARROW);
+		Slide("brightness", K_RIGHTARROW);
+		CHECK(num_video_set == 2 && restarts == 0 && M_GetActiveMenu() == video);
+
+		/* a page opened over it, and closed again: the video page is not left */
+		Slide("renderer options...", K_ENTER);
+		CHECK(M_GetActiveMenu() != video && restarts == 0);
+		M_Keydown(K_ESCAPE);
+		CHECK(M_GetActiveMenu() == video && restarts == 0);
+
+		LeaveBy(way);
+		CHECK(restarts == 1);
+		CHECK(M_GetActiveMenu() == ((way == BY_FORCE) ? NULL : &s_main));
+		VID_MenuRestarted();
+		M_ForceMenuOff();
+		CHECK(restarts == 1);
+
+		/* from a page over the video page's, which is where the player then is, or was */
+		num_video_set = restarts = 0;
+		M_Menu_Main_f();
+		OpenVideoPage((const char *const[]){ "ray tracing...", NULL });
+		Cvar_SetValue("r_presentation", 0);
+		VID_MenuRestarted();
+		rt = M_GetActiveMenu();
+		Slide("tuning...", K_ENTER);
+		Slide("presentation", K_RIGHTARROW);
+		CHECK(num_video_set == 2 && Cvar_VariableValue("r_presentation") == 1 && restarts == 0 && M_GetActiveMenu() != rt);
+		LeaveBy(way);
+		CHECK(restarts == 1);
+		CHECK(M_GetActiveMenu() == ((way == BY_FORCE) ? NULL : (way == BY_AGAIN) ? video : (way == BY_MAIN) ? &s_main : rt));
+		VID_MenuRestarted();
+		M_ForceMenuOff();
+		CHECK(restarts == 1);
+
+		/* TASK368: a preset, written as the page is left, or as a page is opened from it */
+		for (int page = 0; page < 2; page++)
+		{
+			num_video_set = restarts = 0;
+			M_Menu_Main_f();
+			OpenVideoPage((const char *const[]){ NULL });
+			VID_MenuRestarted();
+			Slide("graphics preset", K_LEFTARROW);
+			CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+			if (page)
+			{
+				Slide("preset actions...", K_ENTER);
+				CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+			}
+			LeaveBy(way);
+			CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+			VID_MenuRestarted();
+			M_ForceMenuOff();
+			CHECK(restarts == 1);
+		}
+
+		if (failed != before)
+		{
+			printf("on: way out %d\n", way);
+		}
+	}
+	video_real = false;
+	num_video_set = 0;
+}
+
+/* the question after "apply" with another mode than the one that ran, 6 */
+static void
+OpenQuestion(void)
+{
+	num_video_set = 0;
+	OpenVideoPage((const char *const[]){ NULL });
+	Cvar_SetByPlayer("r_mode", "6");
+	VID_MenuRestarted();
+	Video_Open();	/* closes it */
+	Video_Open();
+	Slide("video mode", K_RIGHTARROW);
+	Slide("apply", K_ENTER);
+	VID_MenuInit();
+	VID_MenuRestarted();
+	CHECK(ItemNamed("yes, keep it") == 1);
+}
+
+/*
+ * TASK335 slice E: the question after "apply", with the real pages: only its
+ * "yes" keeps the mode, by key, pad and finger, and every way out of it, the
+ * end of its time too, brings the old one back with one more restart.
+ */
+enum { ASK_YES_KEY = NWAYS, ASK_YES_PAD, ASK_YES_TAP, ASK_NO_KEY, ASK_NO_TAP, ASK_MISS, ASK_TIME, ASK_BOX, ASK_NWAYS };
+
+static void
+test_video_question(void)
+{
+	OnGlass(&glasses[0]);
+
+	for (int way = 0; way < ASK_NWAYS; way++)
+	{
+		const int before = failed;
+		const qboolean yes = (way == ASK_YES_KEY || way == ASK_YES_PAD || way == ASK_YES_TAP);
+		const menuframework_s *video, *ask;
+		float x, y, tried;
+
+		num_video_set = 0;
+		M_Menu_Main_f();
+		OpenVideoPage((const char *const[]){ NULL });
+		video = M_GetActiveMenu();
+		Cvar_SetByPlayer("r_mode", "6");
+		VID_MenuRestarted();
+		Video_Open();	/* closes it */
+		Video_Open();
+		restarts = 0;
+		if (way & 1)
+		{
+			Slide("graphics preset", K_LEFTARROW);
+		}
+		Slide("video mode", K_RIGHTARROW);
+		CHECK(Cvar_VariableValue("r_mode") == 6);
+		Slide("apply", K_ENTER);
+		tried = Cvar_VariableValue("r_mode");
+		CHECK(tried != 6 && restarts == 1 && M_GetActiveMenu() == video);
+		VID_MenuInit();
+		VID_MenuRestarted();
+		ask = M_GetActiveMenu();
+		CHECK(ask && ask != video && m_menudepth == 3);
+		VID_MenuTick();
+		drawn[0] = '\0';
+		box_drawn = true;
+		M_Draw();
+		box_drawn = false;
+		for (char *c = drawn; *c; c++)
+		{
+			*c &= 0x7f;	/* the box's letters are the other font's */
+		}
+		CHECK(strstr(drawn, "15 s") && strstr(drawn, "yes, keep it"));
+		CHECK((strstr(drawn, "The graphics preset stays.") != NULL) == (way & 1));
+		cls.realtime += 14999;
+		VID_MenuTick();
+		M_Draw();
+		CHECK(M_GetActiveMenu() == ask && restarts == 1);
+
+		switch (way)
+		{
+			case ASK_YES_KEY: M_Keydown(K_DOWNARROW); M_Keydown(K_ENTER); break;
+			case ASK_YES_PAD: M_Keydown(K_DPAD_DOWN); M_Keydown(K_BTN_SOUTH); break;
+			case ASK_YES_TAP: CHECK(TapItem(ask, ItemNamed("yes, keep it"))); break;
+			case ASK_NO_KEY: M_Keydown(K_ENTER); break;	/* where the cursor is */
+			case ASK_NO_TAP: CHECK(TapItem(ask, ItemNamed("no, go back"))); break;
+			case ASK_MISS:	/* beside the items: no answer */
+				ItemAt(ask, 0, &x, &y);
+				FingerDown(1, x, y - 60 * SCALE);
+				FingerUp(1);
+				CHECK(M_GetActiveMenu() == ask && restarts == 1);
+				M_Keydown(K_ESCAPE);
+				break;
+			case ASK_BOX:	/* a page and a message over it, as a line may open them, take none of the time */
+				M_Menu_Keys_f();
+				M_ShowMessage("a message");
+				/* fall through */
+			case ASK_TIME: cls.realtime++; VID_MenuTick(); break;
+			default: LeaveBy(way); break;
+		}
+		CHECK(Cvar_VariableValue("r_mode") == (yes ? tried : 6));
+		CHECK(restarts == (yes ? 1 : 2));
+		CHECK(M_GetActiveMenu() == ((way == BY_FORCE) ? NULL : (way == BY_MAIN) ? &s_main : video));
+		VID_MenuInit();
+		VID_MenuRestarted();
+		cls.realtime += 60000;
+		VID_MenuTick();
+		CHECK(M_GetActiveMenu() != ask && restarts == (yes ? 1 : 2));
+		M_ForceMenuOff();
+		CHECK(Cvar_VariableValue("r_mode") == (yes ? tried : 6));
+		CHECK(Cvar_VariableValue("r_md5") == !(way & 1));
+
+		if (failed != before)
+		{
+			printf("on: way out %d\n", way);
+		}
+	}
+	video_real = false;
+	num_video_set = 0;
+}
+
+/* seven pages open, so that the question is one too many: the old mode is back, a box says so, and the video page is on
+   top and takes keys */
+static void
+test_video_question_no_room(void)
+{
+	static menuframework_s others[MAX_MENU_DEPTH - 3];
+	const menuframework_s *video;
+
+	OnGlass(&glasses[0]);
+	num_video_set = 0;
+	M_Menu_Main_f();
+	for (size_t i = 0; i < ARRLEN(others); i++)
+	{
+		M_PushMenu(&others[i]);
+	}
+	OpenVideoPage((const char *const[]){ NULL });
+	video = M_GetActiveMenu();
+	CHECK(video && m_menudepth == MAX_MENU_DEPTH - 1);
+	Cvar_SetByPlayer("r_mode", "6");
+	VID_MenuRestarted();
+	Video_Open();	/* closes it */
+	Video_Open();
+	restarts = 0;
+	Slide("video mode", K_RIGHTARROW);
+	Slide("apply", K_ENTER);
+	CHECK(Cvar_VariableValue("r_mode") != 6 && restarts == 1);
+	VID_MenuInit();
+	VID_MenuRestarted();
+	CHECK(Cvar_VariableValue("r_mode") == 6 && restarts == 2);
+	CHECK(M_GetActiveMenu() == video && m_menudepth == MAX_MENU_DEPTH - 1);
+	CHECK(Menu_PopupActive(&m_popup) && strstr(m_popup.string, "Too many pages"));
+	VID_MenuInit();
+	VID_MenuRestarted();
+	CHECK(restarts == 2 && M_GetActiveMenu() == video);
+	M_Keydown(K_ENTER);
+	CHECK(!Menu_PopupActive(&m_popup));
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &others[ARRLEN(others) - 1] && restarts == 2);
+
+	/* nor for a page opened from it, which then takes no key: the preset is in force all the same, with one restart */
+	Video_Open();
+	VID_MenuRestarted();
+	restarts = 0;
+	Slide("graphics preset", K_LEFTARROW);
+	Slide("preset actions...", K_ENTER);
+	CHECK(m_menudepth == MAX_MENU_DEPTH && !M_GetActiveMenu());
+	CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+	VID_MenuRestarted();
+	M_ForceMenuOff();
+	CHECK(restarts == 1);
+	video_real = false;
+	num_video_set = 0;
+}
+
+/* the main menu under the video page: laid out for the scale of now, and it shows the message of a page that was left */
+static void
+test_main_menu_under_video(void)
+{
+	int x;
+
+	OnGlass(&glasses[0]);
+	M_Menu_Main_f();
+	x = s_game.generic.x;
+	menuscale.value = SCALE * 0.75f;
+	M_Draw();
+	CHECK(s_game.generic.x != x);
+	x = s_game.generic.x;
+	M_ForceMenuOff();
+	M_Menu_Main_f();
+	CHECK(s_game.generic.x == x);
+	menuscale.value = SCALE;
+
+	drawn[0] = '\0';
+	box_drawn = true;
+	M_ShowMessage("put back");
+	M_Draw();
+	box_drawn = false;
+	for (char *c = drawn; *c; c++)
+	{
+		*c &= 0x7f;	/* the box's letters are the other font's */
+	}
+	CHECK(strstr(drawn, "put back") != NULL);
+	cls.realtime += 60000;	/* until a key, however long the restart took */
+	CHECK(Menu_PopupActive(&m_popup));
+	M_Keydown(K_ESCAPE);
+	CHECK(!Menu_PopupActive(&m_popup) && M_GetActiveMenu() == &s_main);
+	M_ForceMenuOff();
+}
+
 /* another menu scale moves the rows under a finger, which then selects nothing */
 static void
 test_tap_scale_changed(void)
@@ -2413,6 +3367,49 @@ test_tap_two_fingers(void)
 	M_ForceMenuOff();
 }
 
+/* "apply" that finds the plan outdated shows another list in the same place: a second finger confirms it only once a
+   frame has shown it. It came down before the change (way 0; 1 with a frame between), or after it in the same long
+   frame (2). */
+static void
+test_tap_new_list(int way)
+{
+	menuframework_s *const m = &s_keypreset_confirm_menu;
+	float x, y;
+
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	Key_SetBinding('w', "+forward");
+	kp_open(KEYPRESET_WASD);
+	ItemAt(m, 2, &x, &y);
+	FingerDown(1, x, y);
+
+	if (way != 2)
+	{
+		FingerDown(2, x, y);
+	}
+
+	Key_SetBinding('w', "");
+	CHECK(FingerUp(1) && M_GetActiveMenu() == m && s_keypreset_note);
+
+	if (way == 1)
+	{
+		M_Draw();
+	}
+	else if (way == 2)
+	{
+		FingerDownNow(2, x, y);
+	}
+
+	CHECK(!FingerUp(2));
+	CHECK(M_GetActiveMenu() == m && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
+
+	/* shown, and tapped again: written */
+	FingerDown(1, x, y);
+	CHECK(FingerUp(1) && M_GetActiveMenu() != m && !*Key_PlayerBinding(K_UPARROW));
+	M_ForceMenuOff();
+	Key_FreeBindings();
+}
+
 static void
 test_taps(void)
 {
@@ -2440,6 +3437,16 @@ test_taps(void)
 	test_tap_turned();
 	test_tap_scale_not_finite();
 	test_tap_two_fingers();
+	test_video_left();
+	test_video_question();
+	test_video_question_no_room();
+	test_main_menu_under_video();
+
+	for (int way = 0; way < 3; way++)
+	{
+		test_tap_new_list(way);
+	}
+
 	viddef = was;
 
 	by_finger = true;
@@ -2447,6 +3454,94 @@ test_taps(void)
 	test_delete_question(&s_savegame_menu, M_Menu_SaveGame_f);
 	test_popup();
 	by_finger = false;
+}
+
+/* FIX454: a menu that writes a cvar's text back when it closes or starts says whose it was when the menu opened,
+   whatever has been written into the cvar since: the console can be over the menu, and a server's line can come */
+static void
+test_text_written_back(void)
+{
+	char map[] = "title\nbase1", model[] = "male", img[] = "grunt", want[64], *maps[] = { map };
+	char *models[] = { model }, *imgs[] = { img };
+
+	for (int server = 0; server < 2; server++)
+	{
+		const char *who = server ? "server" : "player";
+
+		cvar_text = "text";
+		cvar_server = server;
+		written[0] = '\0';
+		M_Menu_AddressBook_f();
+		cvar_server = !server;
+		M_ForceMenuOff();
+
+		for (int i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
+		{
+			snprintf(want, sizeof(want), "adr%d=text %s\n", i, who);
+			CHECK(strstr(written, want) != NULL);
+		}
+
+		cvar_server = server;
+		written[0] = '\0';
+		M_Menu_PlayerConfig_f();
+		cvar_server = !server;
+		s_modelname.data = models;
+		s_skinnames[0].data = imgs;
+		s_modelname.num = s_skinnames[0].num = 1;
+		M_ForceMenuOff();
+		s_modelname.num = s_skinnames[0].num = 0;
+		snprintf(want, sizeof(want), "name=text %s\nskin=male/grunt %s\n", who, who);
+		CHECK(!strcmp(written, want));
+
+		cvar_server = server;
+		written[0] = '\0';
+		maplist.data = maps;
+		maplist.num = 1;
+		s_startmap_list.curvalue = 0;	/* not where the taps of another test left it */
+		M_Menu_StartServer_f();
+		cvar_server = !server;
+		StartServerActionFunc(NULL);
+		maplist.num = 0;
+		snprintf(want, sizeof(want), "hostname=text %s\n", who);
+		CHECK(!strcmp(written, want));
+		M_ForceMenuOff();
+	}
+
+	/* the names of a model and a skin are those of files, which a server can send: a model whose name is no single
+	   word to a line, or a skin's image with a '$', a ';' or a line break in its name, is a server's: a ';' ends a
+	   line too. A blank in the image's name is not: the model's name and the '/' are before it, so it starts no
+	   command */
+	static const struct { char mdl[16], img[16]; const char *who; } skins[] = {
+		{ "male", "gr-unt_1", "player" }, { "male", "agent smith", "player" }, { "male", "a\xc3\xa9t", "player" },
+		{ "male", "$t", "server" }, { "male", "a$t", "server" }, { "male", "a;t", "server" },
+		{ "male", "a\nt", "server" }, { "male", "a\rt", "server" }, { "$t", "grunt", "server" },
+		{ "a$t", "grunt", "server" }, { "a t", "grunt", "server" }, { "a\tt", "grunt", "server" },
+		{ "a\xc3\xa9t", "grunt", "server" },
+	};
+
+	/* twice: over a skin of the player's, and one picked over a server's, which is the player's too (FIX443) */
+	for (size_t n = 0; n < 2 * sizeof(skins) / sizeof(skins[0]); n++)
+	{
+		const size_t i = n / 2;
+
+		cvar_server = n % 2;
+		written[0] = '\0';
+		M_Menu_PlayerConfig_f();
+		s_player_skin_box.generic.touched = n % 2;
+		models[0] = (char *)skins[i].mdl;
+		imgs[0] = (char *)skins[i].img;
+		s_modelname.data = models;
+		s_skinnames[0].data = imgs;
+		s_modelname.num = s_skinnames[0].num = 1;
+		M_ForceMenuOff();
+		s_modelname.num = s_skinnames[0].num = 0;
+		snprintf(want, sizeof(want), "name=text %s\nskin=%s/%s %s\n", (n % 2) ? "server" : "player", skins[i].mdl,
+			skins[i].img, skins[i].who);
+		CHECK(!strcmp(written, want));
+	}
+
+	cvar_text = "";
+	cvar_server = false;
 }
 
 int
@@ -2478,11 +3573,21 @@ main(void)
 	test_upscale_pages();
 	test_upscale_fetch_line();
 	test_init_keeps_preset_save();
+	test_keypresets();
+	test_keypreset_leaving(0);
+	test_keypreset_leaving(1);
+	test_keypreset_leaving(2);
+	test_keypreset_outdated();
+	test_keypreset_server();
+	test_keypreset_room();
+	test_keypreset_restart();
+	test_keypreset_server_text();
 	test_names_in_commands();
 	test_turn_with_a_menu_open();
 	test_places_of_the_items();
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
+	test_text_written_back();
 
 	for (int draw = 0; draw < 2; draw++)
 	{

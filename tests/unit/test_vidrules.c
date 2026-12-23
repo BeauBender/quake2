@@ -507,7 +507,7 @@ TEST(vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler)
 		/* the Metal renderer on a device with ray tracing (scaler is r_rt_available here) and the denoised scaler */
 		T_EQ_INT(on(VIDITEM_DENOISER, "metal", masks[m], 1), denoised);
 		T_EQ_STR(why(VIDITEM_DENOISER, "metal", masks[m], 1),
-				denoised ? "applies on apply" : "needs the MetalFX denoised scaler");
+				denoised ? "applies at once" : "needs the MetalFX denoised scaler");
 
 		/* without ray tracing the reason is the true one, whatever the scaler */
 		T_EQ_INT(on(VIDITEM_DENOISER, "metal", masks[m], 0), 0);
@@ -613,7 +613,8 @@ TEST(vidrules_renderer_specific_settings)
 	T_EQ_INT(on(VIDITEM_INTENSITY, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "soft", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_MSAA, "soft", 1, 0), 1);
+	T_EQ_INT(on(VIDITEM_MSAA, "soft", 1, 0), 0);
+	T_EQ_STR(why(VIDITEM_MSAA, "soft", 1, 0), "not used by this renderer");	/* it never reads r_msaa_samples (TASK335) */
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "mylib", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "mylib", 1, 0), 0);
@@ -805,7 +806,7 @@ TEST(vidrules_ao_items_follow_the_renderer_and_r_rt_ao)
 			T_EQ_INT(on(items[i], "metal", m, 0), 0);
 			T_EQ_STR(why(items[i], "metal", m, 0), "needs r_rt_ao 1");
 			T_EQ_INT(on(items[i], "metal", m, 1), 1);
-			T_EQ_STR(why(items[i], "metal", m, 1), "applies on apply");
+			T_EQ_STR(why(items[i], "metal", m, 1), "applies at once");
 		}
 	}
 
@@ -1167,18 +1168,22 @@ TEST(vidrules_rt_status_names_the_presentation)
 	/* TASK197: Retro says what it reads off, on any device, and only on Metal */
 	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 2), "Retro") != NULL);
 	T_CHECK(strstr(VidRules_RTStatus("gl1", 1, 2), "Retro") == NULL);
+	/* TASK241: the texts, made from the mode's table, are the ones that were written by hand; enh is still Enhanced's */
+	T_EQ_STR(VidRules_RTStatus("metal", 1, 2), "Retro reads the effects and the scaler as off");
+	T_EQ_STR(VidRules_RTStatus("metal", 1, 3), "Ray traced reads shadows, sun and AO as off, the water on");
+	T_EQ_STR(enh, "Enhanced overrides the switches; your own values shown");
 	T_CHECK(VidRules_RTOverridden(4, "metal", 0, 2) && !VidRules_RTOverridden(4, "metal", 1, 1));
 	T_CHECK(!VidRules_RTOverridden(5, "metal", 1, 2) && !VidRules_RTOverridden(0, "gl1", 1, 2));
 	T_CHECK(!VidRules_RTEffective(0, "metal", 1, 2, 1.0f) && VidRules_RTEffective(0, "metal", 1, 1, 0.0f));
 	T_REQUIRE(tune_row("r_metalfx") >= 0 && tune_row("r_rt_flatlight") >= 0 && tune_row("r_rt_temporal") >= 0);
 	/* every row fits the screen (vidrules.c also asserts it at compile time) */
 	T_CHECK(VidRules_TuneNum() <= VIDTUNE_MAX_ROWS);
-	T_CHECK(VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 2) &&
-		!VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 1));
-	T_CHECK(!VidRules_TuneOverridden(tune_row("r_rt_flatlight"), "metal", 2));   /* flat light stays the user's */
+	T_CHECK(VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 1, 2) &&
+		!VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 1, 1));
+	T_CHECK(!VidRules_TuneOverridden(tune_row("r_rt_flatlight"), "metal", 1, 2));   /* flat light stays the user's */
 	/* TASK59 slice 2b: Retro reads the effects the accumulation acts on off, so its row is the mode's */
-	T_CHECK(VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 2) &&
-		!VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 1));
+	T_CHECK(VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 1, 2) &&
+		!VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 1, 1));
 }
 
 /*
@@ -2076,22 +2081,85 @@ gfx_row(const char *cvar)
 	return -1;
 }
 
-/* each preset is exactly the card's table: every row it sets, the value, and the rows it leaves alone */
-TEST(vidrules_gfx_presets_are_the_table)
+/* a row of the presets' table in a document: "" for a cell that sets nothing */
+typedef struct
 {
-	static const struct { const char *cvar; int restart; const char *v[VIDGFX_COUNT]; } want[] = {
-		{ "r_presentation", 1, { "0", "3", "3" } },
-		{ "r_metalfx", 0, { "2", "2", "2" } },
-		{ "r_metalfx_scale", 0, { "0.5", "0.5", "0.75" } },
-		{ "r_rt_denoiser", 0, { NULL, "1", "1" } },
-		{ "r_anisotropic", 1, { "16", "16", "16" } },
-		{ "r_md5", 1, { "0", "1", "1" } },
-		{ "r_retexturing", 1, { "0", "1", "1" } },
-		{ "r_hdr", 0, { "0", "0", "0" } },
-	};
+	char cvar[32];
+	int restart;
+	char v[VIDGFX_COUNT][VIDGFX_VALUELEN];
+} gfx_docrow_t;
 
-	T_EQ_INT(VidRules_GfxNum(), (int)(sizeof(want) / sizeof(want[0])));
-	for (size_t k = 0; k < sizeof(want) / sizeof(want[0]); k++)
+#define GFX_DOCROWS 32
+
+/* the text between the first two backticks of the cell that starts at s, "" for none; the next cell, or NULL */
+static const char *
+gfx_doc_cell(const char *s, char *out, size_t len)
+{
+	const char *end = strchr(s, '|');
+	const char *a = strchr(s, '`');
+	const char *b = a ? strchr(a + 1, '`') : NULL;
+
+	out[0] = '\0';
+	if (end && b && b < end)
+	{
+		snprintf(out, len, "%.*s", (int)(b - a - 1), a + 1);
+	}
+	return end ? end + 1 : NULL;
+}
+
+/* the tables of the presets in the document at path, found by their heading row; the rows of the last one */
+static int
+gfx_doc_tables(const char *path, gfx_docrow_t *rows, int *n)
+{
+	char line[1024];
+	int tables = 0, in = 0;
+	FILE *f = fopen(path, "r");
+
+	T_CHECK(f != NULL);
+	while (f && fgets(line, sizeof(line), f))
+	{
+		const char *s = line + strspn(line, " ");
+
+		if (strstr(s, "| Performance | Balanced | Quality |"))
+		{
+			tables++;
+			in = 1;
+			*n = 0;
+		}
+		else if (*s != '|')
+		{
+			in = 0;
+		}
+		else if (in && !strstr(s, "| --- |") && *n < GFX_DOCROWS)
+		{
+			gfx_docrow_t *r = &rows[(*n)++];
+			const char *c = gfx_doc_cell(s + 1, r->cvar, sizeof(r->cvar));
+
+			r->restart = strstr(s, "` (restart) |") != NULL;
+			for (int p = 0; p < VIDGFX_COUNT; p++)
+			{
+				r->v[p][0] = '\0';
+				c = c ? gfx_doc_cell(c, r->v[p], sizeof(r->v[p])) : NULL;
+			}
+		}
+	}
+	if (f)
+	{
+		fclose(f);
+	}
+	return tables;
+}
+
+/* the document holds the presets' table, once, and it is the code's: every row, the restart mark, each value, and the
+   rows that a preset leaves alone */
+TEST(vidrules_gfx_presets_are_the_documented_table)
+{
+	static gfx_docrow_t want[GFX_DOCROWS];
+	int n = 0;
+
+	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", want, &n), 1);
+	T_EQ_INT(n, VidRules_GfxNum());
+	for (int k = 0; k < n; k++)
 	{
 		const int i = gfx_row(want[k].cvar);
 
@@ -2101,11 +2169,7 @@ TEST(vidrules_gfx_presets_are_the_table)
 		{
 			const char *v = VidRules_GfxValue(p, i, 1);
 
-			T_CHECK((v == NULL) == (want[k].v[p] == NULL));
-			if (v && want[k].v[p])
-			{
-				T_EQ_STR(v, want[k].v[p]);
-			}
+			T_EQ_STR(v ? v : "", want[k].v[p]);
 		}
 	}
 	T_CHECK(VidRules_GfxRow(-1) == NULL);
@@ -2133,7 +2197,7 @@ TEST(vidrules_gfx_no_ray_tracing_is_stock_with_the_reason)
 		if (p != VIDGFX_PERFORMANCE)
 		{
 			T_REQUIRE(r.text != NULL);
-			T_CHECK(strstr(r.text, "stock lighting") != NULL);
+			T_CHECK(strstr(r.text, "stock light") != NULL);
 			T_CHECK(strstr(r.text, "no ray tracing") != NULL);
 			T_CHECK(strstr(VidRules_GfxPreset(p, "metal", 1).text, "no ray tracing") == NULL);
 		}
