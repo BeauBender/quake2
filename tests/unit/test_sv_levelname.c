@@ -3052,7 +3052,7 @@ t482_start_child(void *arg)
 	t455_own(r->way, r->cmd);
 
 	/* the game came up in its directory, and its autosave is there */
-	T_CHECK(Com_ServerState() == (strstr(r->cmd, ".pcx") ? ss_pic : ss_game));
+	T_EQ_INT(Com_ServerState(), strstr(r->cmd, ".pcx") ? ss_pic : (strstr(r->cmd, ".cin") ? ss_cinematic : ss_game));
 	t479_in_use(__LINE__, runs);
 	T_EQ_INT(t272_reads, r->reads);
 
@@ -3094,6 +3094,10 @@ TEST(sv_a_new_game_finds_no_old_level)
 		{ "t482file", "t482theirs", NULL, "map t272ok", T455_LINE, 0, false },
 		/* its config files lead on to a third directory */
 		{ "t482goes", "t482theirs", NULL, "gamemap t272ok", T455_LINE, 0, false },
+		/* a film or a picture that is not there counts as a start: only the client reads its file */
+		{ "t482mine", "t482theirs", NULL, "map t482wrong.cin", T455_LINE, 0, false },
+		{ "t482mine", "t482theirs", NULL, "map t482wrong.pcx", T455_LINE, 0, false },
+		{ "t482mine", "t482theirs", NULL, "map t482x.cin+t482there", T455_LINE, 0, false },
 		/* a picture or a demo that loops is no game */
 		{ "t482mine", "t482theirs", NULL, "demomap t482.pcx", T455_LINE, 0, true },
 		/* the directory stays: as ever */
@@ -3106,6 +3110,7 @@ TEST(sv_a_new_game_finds_no_old_level)
 
 	t272_write_map("maps/t272ok.bsp");
 	t_write_file("data/t482goes/autoexec.cfg", "game t482third\n", 15);
+	t_write_file("data/baseq2/pics/t482.pcx", "", 0);
 
 	for (i = 0; i < ARRLEN(rows); i++)
 	{
@@ -3115,9 +3120,9 @@ TEST(sv_a_new_game_finds_no_old_level)
 }
 
 /*
- * A `map` or `gamemap` that starts no game changes no file, neither of the
- * directory in use nor of the one that the start brings: the level is looked
- * for in the first, and is not in the second (FIX482).
+ * A `map` or `gamemap` of a level or a demo that starts no game changes no
+ * file, neither of the directory in use nor of the one that the start brings:
+ * the level is looked for in the first, and is not in the second (FIX482).
  */
 typedef struct
 {
