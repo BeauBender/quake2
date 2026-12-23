@@ -6,7 +6,7 @@ Card: PERF8 (#1156). It asks for shards of `check-ci-map`, `check-bench` and
 ("Slice 3" below). The cases and the mutants
 are the same, but for what slices 2 and 3 add: one case and one mutant in `check-ci-map`, in
 `check-ref-metal` the self-check of `cco`, and in `check-bench` the tests of its new runner, one
-case and 18 mutants. The shards are not made, and the card stays open.
+case and 20 mutants. The shards are not made, and the card stays open.
 
 ## Why not shards first
 
@@ -242,6 +242,12 @@ review found it. Now:
   TERM to the group ended that shell and then make, and the check took its workers, which were
   still cleaning up, for killed ones: its KILL came before theirs, and a command that ignores TERM
   stayed. The second review found both.
+- make sends its workers a TERM of its own, after the group's. The second one could end a clean-up
+  that had just begun, so the handler ignores signals until the clean-up has a trap of its own.
+- `t_workers` and `t_stopped` start a check in a process group of its own, which a TERM to the real
+  check does not reach. While that check started, the TERM left it running for ever; both cases now
+  end what they started (`case_start`), and `t_lock_stop_end` ends its plant, which two mutants
+  leave. The third review found these.
 
 A process that a case leaves and nothing recorded is named and not ended, as before (FIX354). It is
 found by the scratch directory in its arguments, so one without it is still not seen, but it holds
@@ -251,16 +257,16 @@ The case `t_workers` gives the runner short lists: a case that fails, a name use
 with another list, a process that is left, a worker that is killed beside two bystanders, and a TERM
 to the group while a case holds a command that ignores it; and without a worker a part
 with no function, a part that fails by its status, a mutant that its part passes, and an item that
-cannot be listed or taken. Eighteen mutants of the file itself drop one rule each. The case took
-12 s and its mutants 56 s added up, spread over the workers (load 17).
+cannot be listed or taken. Twenty mutants of the file itself drop one rule each. The case took
+12 s and the first 18 of the mutants 56 s added up, spread over the workers (load 17).
 
 ### The same cases and mutants
 
 The names of the old run and of a whole run of the new check were compared: 55 cases and 127
 mutants in both. The 128th mutant, `edits-dropped`, which compares the list of the files, is in both
-too; the old check did not count it, and the ok line does now. `t_workers` and its 18 mutants came
-after that comparison: the check now has 56 cases and 146 mutants, and the last whole run names the
-same 128, each refused by the same test, and the 18. For each of the 127 the test
+too; the old check did not count it, and the ok line does now. `t_workers` and its 20 mutants came
+after that comparison: the check now has 56 cases and 148 mutants, and the last whole run names the
+same 128, each refused by the same test, and the 20. For each of the 127 the test
 that refuses it is the same. The first failure the test said, with pids, times, tokens and paths
 left out, is the same text for 122 of them. Four differ in what the message
 quotes: a path that is longer now (`novalid`, `crc-no-range`), the shell's word for a TERM
@@ -291,8 +297,10 @@ Signals to the check's process group, as the gate sends them, while two workers 
 that ignores TERM (a copy with those two cases, load 13 to 19): INT ended the check with 130 after
 3.6 s, twice; TERM with 143 after 3.7 s; TERM with one of the workers killed just before with 143
 after 5.8 to 6.6 s, three times. No process and no directory was left in any. The gate sends KILL
-after 10 s. A TERM to the check's main shell alone waits for the end of the phase, where it waited
-for the end of one case.
+after 10 s. A TERM at the start of the nested check of `t_workers` and of `t_stopped`, or 0.4 s
+later, and while the two mutants held their plant, ended the check with 143 after 2.2 to 5.2 s;
+8 s later nothing was left (11 runs). A TERM to the check's main shell alone waits for the end of
+the phase, where it waited for the end of one case.
 
 ### Times
 
@@ -305,7 +313,8 @@ and other work (load 9 to 18):
 | after | 444 s | 445 s |
 | after, half an hour later, no stamps | 375 s | 446 s |
 | with `t_workers` and its first 15 mutants, on a busier host | 668 s | 467 s |
-| the version that lands, 56 cases and 146 mutants (load 12 to 16) | 593 s | 468 s |
+| with 18 of its mutants (load 12 to 16) | 593 s | 468 s |
+| the version that lands, 56 cases and 148 mutants (load 8 to 13) | 416 s | 465 s |
 
 The 668 s are the host's load and not the new test. The version before it and that one, started
 together on the same host (load 28 to 35), took 1,216 s and 1,259 s of wall time and 453 s and 471 s
