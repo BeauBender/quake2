@@ -71,12 +71,29 @@ table. It needs:
 - a bare-metal Mac with ray tracing and MetalFX's temporal scaler, a display
   that can show 5120x2880, the screen unlocked, and nobody at the keyboard:
   it takes the whole screen for about an hour (an estimate: the run below
-  took 32 minutes with its ray-traced runs cut at 60 seconds);
+  took 32 minutes with its ray-traced runs cut at 60 seconds). By its bounds
+  it can take 3.6 hours after the build: for each case a pre-warm of 60 s and
+  three runs, each with a wait of at most 120 s for a quiet Mac and a wall of
+  100 s, or 640 s for a ray-traced case;
 - game data in one folder: the `pak` files, the textures that
   `upscale_textures` writes and the re-release's MD5 models. A Balanced or
   Quality case without the last two runs all the same, on the stock ones.
   Nothing refuses that, so look for "drawn from its MD5" in a run's log
   (`BENCH_Q2_LOGS` keeps the logs).
+
+The table has the rate of each run and, as medians of the three, the time of
+a frame, the frames presented a second (`metric.presented_rate`), the size
+drawn and the GPU's clock. It has no GPU times, since no run without
+`MTL_GPU_TIME` has them; the `rtcost-5k-*` cases (`doc/100_renderpins.md`)
+are the ones for those. The presented rate is counted from 0.1 s after the
+first frame (`metal_rate_start`): the stock look plays the whole demo in less
+than the default 1 s, so on 2026-12-23 it had no such rate.
+
+The cases set `metal_stats 1`, without which the renderer prints neither the
+presented rate nor the frames without a drawable. Any value but 0 also puts a
+MetalFX scaler's pass in a command buffer of its own and cuts the frame's in
+two around it (`rmb_fx_set_timing`, `rmb_frame_cut`): that adds no wait, but
+what it costs the cases with a scaler has not been measured.
 
 It is a script of its own, not a verb of `bench.sh`: what it adds is the
 screen it takes, for how long, which cases, and the columns of a game's
@@ -104,6 +121,15 @@ The rules are in the quake2 adapter, so they hold for every case:
   menu, when the connection drops. The adapter took it for the demo's. In a
   case without `frames=` the last two still pass.
 
+A case, not a run, is refused before the build when its `metric=` is a frame
+rate (`fps` or `presented_rate`) and it sets `env.MTL_GPU_TIME=1`. With that
+variable the renderer commits a frame's drawing apart from its copy to the
+drawable and then waits, at the end of every frame, until the GPU has
+finished it (`rmb_frame_end`, `rmb_encode.m`); without it up to three frames
+are in flight. Of the 39 cases that set it, the 30 `rtcost-5k-*` ones measure
+`gpu_frame_ms` and pass. The other nine were the preset cases, which no
+longer set it.
+
 The rule on the TERM reaches cases of other cards. The six `present-*-vsync1` cases
 gave the demo 6 seconds, and at 60 Hz it needs 11.5: their stored runs have
 269 to 369 of its 689 frames. They give it 22 seconds now, which is a new
@@ -111,13 +137,20 @@ case hash, so their stored baselines (60 frames a second, the display's
 rate) are measured again when next needed. In the stored timed runs of the
 other timedemo cases the demo ended. An engine from before FIX227 (2026-11-28) wrote
 its log in blocks, so its timedemo line can follow the TERM line though the
-demo had ended: a timedemo case refuses such a commit.
+demo had ended: a timedemo run of such a commit that the TERM ends is
+refused. One whose engine quits by itself, as in the preset cases, has no
+TERM line and is judged like any other.
 
 ## The figures of 2026-12-23
 
 One Apple M6, macOS 27.3.1, 5120x2880 full screen with Game Mode on, engine
 `1cbcc8f48`, `demo1.dm2` (688 frames), three runs of each case, every run
 quiet and without a thermal warning. The values are those of runs 1, 2 and 3.
+
+**The rates were taken with the measuring aid `MTL_GPU_TIME=1`**, under which
+every frame ends in a wait for the GPU (above). So they are lower than in
+play, most of all the fast ones, and compare only with each other. The cases
+no longer set it, so the next run gives the real rates.
 
 | Case | fps | Frames of the demo | GPU ms a frame, median | GPU ms, p95 | GPU MHz | CPU MHz (`pacc0`) |
 |---|---|---|---|---|---|---|
@@ -157,28 +190,42 @@ figures above are not its baselines.
 
 What they say, at 5120x2880 on this one M6:
 
-- **The temporal scaler costs more than it saves for the stock look.** The
-  stock look draws a frame in 1.3 ms at full size; the Performance preset,
-  which draws at half size and scales up, takes 8.6 ms, and 3.4 ms with the
-  spatial scaler. The GPU ran below its top clock in the stock cases
-  (1150 to 1303 MHz, of 1735), which can only make the stock look slower than
-  it could be. Compare the frame rates here, not the GPU times: a frame's GPU
-  time is the sum over its command buffers, and buffers that run at the same
-  time count twice, so in the spatial case it is longer (6.4 ms) than the
-  frame itself (3.4 ms). In Performance the frame is longer than its GPU time
-  (6.2 ms); these runs do not say what the rest is.
-- **Anisotropy 16 costs nothing that shows.** Without a scaler the runs with
-  and without it overlap. With the temporal scaler the median rate is 117
-  frames a second with it and 124 without, but its three runs spread over 9
-  frames a second, and the GPU times differ by 0.06 ms.
-- **The Ray traced look does not reach a playable rate at any of the scales**:
-  9 frames a second at half size, 6 at 0.67, 5 at 0.75 and 3 at full size.
-  The GPU ran at its top clock, and its time a frame is nearly the whole
-  frame, so the GPU is the limit.
+- **A scaler costs more than it saves for the stock look.** One pass of it
+  takes about 2.5 ms of GPU time: the median of the 33 timed passes in the
+  logs of a case's three runs (`scaler <n> ms`) is 2.65 ms in `performance`,
+  2.53 in `performance-a0` and, for the spatial scaler, 2.52 in
+  `performance-spatial`. The stock look draws a whole frame at full size in
+  1.3 ms of GPU time, so what half the size saves cannot pay for the pass.
+  The GPU ran at 1150 to 1303 MHz in the stock cases, below its top clock of
+  1735, so 1.3 ms is not the least that the stock look can take. The rates,
+  with the aid, were 780 frames a second without a scaler (`stock-a16`), 298
+  with the spatial one and 117 with the temporal one.
+- **A frame's GPU time is not its length.** It is the sum over the frame's
+  command buffers, and buffers that run at the same time count twice, so in
+  the spatial case it is longer (6.4 ms) than the frame itself (3.4 ms). In
+  Performance the frame is longer (8.6 ms) than its GPU time (6.2 ms). At
+  least part of the rest is the aid, under which the CPU's work on a frame
+  and the GPU's take turns; the runs do not show how large that part is.
+- **Not every frame of the stock look was shown.** 198 to 260 of the 705
+  frames of the `stock` runs, and 154 to 209 of those of `stock-a16`, found
+  no drawable (`metric.no_drawable`): they were drawn, they count in the
+  rate, and they were not shown. In the other cases it was 5 to 32.
+- **Anisotropy 16 costs nothing that shows.** With and without it the median
+  GPU times differ by 0.02 ms without a scaler and by 0.06 ms with the
+  temporal one. Without a scaler the rates overlap; with the temporal scaler
+  the median is 117 frames a second with it and 124 without, but its three
+  runs spread over 9 frames a second.
+- **The Ray traced look does not reach a playable rate at any of the
+  scales.** Over the part of the demo played, a frame takes 106 ms of GPU
+  time at half size, 161 at 0.67, 197 at 0.75 and 348 at full size. The GPU
+  ran at its top clock, and that time is nearly the whole frame (9.4, 5.9,
+  5.0 and 2.8 frames a second), so the GPU is the limit and the aid can have
+  taken little from these rates.
 
 So the card's table of settings is not confirmed for Balanced and Quality,
 and the scaler in Performance does the opposite of its purpose here. This
-change sets no new values. To measure for them, each as a case beside these:
+change sets no new values. Measure the nine cases again first, without the
+aid and to the end of the demo. Then, each as a case beside these:
 
 - the look's cost by effect: Ray traced with each effect off in turn, at one
   scale;
@@ -191,14 +238,22 @@ change sets no new values. To measure for them, each as a case beside these:
 
 `tests/check-bench-quake2.sh`: red first on the adapter as it was (a run
 without Game Mode, a timedemo line at the TERM and a fall back to a window
-were each accepted, and `game_mode` was an unknown setting), then green, with
-a mutant for each rule and for each property of `presets.sh`. The run files'
-listing is in `tests/check-bench.sh` (`t_store`).
+were each accepted, and `game_mode` was an unknown setting), then green. The
+rule on the aid was red first too: a frame rate with it was accepted, and
+then the nine preset cases were refused, and no other of the 71.
+
+There is a mutant for each rule on a run, for the rule on the aid, and for
+six properties of `presets.sh`: the word asked for, the names checked first,
+the end at a refused case, a baseline not measured again, the one hold and
+the medians. The refusals of `game_mode=1` without `bundle=1` and of `frames=`
+without a timedemo, and the script's exit status, have a test and no mutant.
+The two hours of its quiet marker and the commit held by its id have neither.
+The run files' listing is in `tests/check-bench.sh` (`t_store`).
 
 ## Open
 
-- The timing of Balanced and Quality over the whole demo, and values for the
-  presets that hold a playable rate.
+- The timing of all nine cases without the aid, Balanced and Quality over the
+  whole demo, and values for the presets that hold a playable rate.
 - The owner's look at a frame of each preset.
 - The video menu's presentation item still greys Ray traced "awaiting
   review"; a preset writes `r_presentation 3` regardless, as the card's

@@ -79,7 +79,7 @@
 #     of its own: refused without --take-screen and for a case that is not
 #     there, before anything runs; one hold of the lock; a case with a
 #     baseline left out; the first refused case ends it, named, with
-#     bench.sh's status; the table; a mutant for each;
+#     bench.sh's status; the table; a mutant for each but the status;
 #   - mutants: the preflight with its requires check dropped must fail the
 #     refusal test; adapter_build returning at once, the build cache's
 #     privacy check dropped and make run without the environment cleared

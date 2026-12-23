@@ -915,7 +915,9 @@ ray-traced configurations and the Retro pass. A case asks for it with
 is in the case's hash); the renderer then prints each command buffer's
 GPU time, and a frame is the sum of those lines up to the one that ends
 `frame`, for the frames past `skip=` and before the timedemo line.
-`MTL_GPU_TIME` set by the caller is refused. The metric has a p95 beside
+`MTL_GPU_TIME` set by the caller is refused, and so is a case that sets it
+and whose metric is a frame rate, `fps` or `presented_rate`: under the aid
+every frame ends in a wait for the GPU (TASK354). The metric has a p95 beside
 the median and p90. A log with `rt shadows` lines also gives the same
 frames split in `gpu_frame_ms_lit` (frames the shadow pass ran on) and
 `gpu_frame_ms_unlit`, each with `_p90`, `_p95` and `_n` (TASK265,
@@ -937,7 +939,7 @@ one (TASK354). A window as large as the case's size passes both; only
 The `preset-5k-*` cases (9, TASK354, `docs/runbook/TASK354.md`) time the
 graphics presets, and what each is compared with, at 5120x2880 with Game
 Mode on. One command runs them all and prints a table of the frame rates,
-the GPU times and the GPU's clock:
+the frames presented a second, the size drawn and the GPU's clock:
 
 ```sh
 scripts/bench/presets.sh --take-screen HEAD              # every case
