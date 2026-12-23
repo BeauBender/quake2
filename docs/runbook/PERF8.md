@@ -198,6 +198,9 @@ status 0, a name that is there twice, a worker that ended early and two workers 
 lists are each a failure. The output is printed in the order of the list. A named test
 (`tests/check-bench.sh t_gate`) runs in the check's own shell, as before.
 
+`tests/check-ci-parity.sh` takes a test of a variable in capitals before an `exit 0` for a skip, so
+`tests/ci-skip-allow.txt` has two entries for `WORKER`, which only the file sets.
+
 The two longest cases and the five mutants that end only at a wait's bound (25 to 50 s) come first
 in the lists, so that no worker is left alone with one.
 
