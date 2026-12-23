@@ -4942,6 +4942,171 @@ PO_CHILD(cmd_write_no_console_text_runs_as_the_players)
 	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
 }
 
+/* ---- a file that a server sent, run by its name (FIX514) ---- */
+
+void CL_ParseDownload(void);
+qboolean cmds_CL_WriteConfiguration(void); /* cl_main.c, in stub_client_cmds.c */
+
+#define DL_NAME "t_sent/run.txt"
+
+static void
+dl_part(int percent, const char *text)
+{
+	static byte buf[256];
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteShort(&net_message, (int)strlen(text));
+	MSG_WriteByte(&net_message, percent);
+	SZ_Write(&net_message, text, (int)strlen(text));
+	MSG_BeginReading(&net_message);
+	CL_ParseDownload();
+}
+
+/* whether the file runs as the player's; where it does not, the console says so */
+static qboolean
+dl_runs(const char *name)
+{
+	po_setup();
+	run_player(va("exec %s\n", name));
+	T_CONSOLE_HAS(va("execing %s", name));
+	T_EQ_INT(strstr(t_console(), PO_REFUSAL) != NULL, !po_runs);
+	T_EQ_INT(strstr(t_console(), ", which a server sent:") != NULL, !po_runs);
+	return po_runs > 0;
+}
+
+/* what the player does, and a line of theirs before it */
+static const char *const dl_ways[][2] = {
+	{ "exec " DL_NAME "\n", "" },
+	{ "p", "bind p \"exec " DL_NAME "\"\n" },
+	{ "t_dw\n", "alias t_dw \"exec " DL_NAME "\"\n" },
+	{ "exec autoexec.cfg\n", "" },
+	{ "", "" }, /* a server's "game" has their config files run again */
+};
+
+static void
+dl_way_child(void *arg)
+{
+	const int way = *(int *)arg;
+
+	sk_setup();
+	t_write_file("data/baseq2/t_own.cfg", "t_po\n", 5);
+	sc_config("exec " DL_NAME "\n");
+	run_player(va("download " DL_NAME "\n%s", dl_ways[way][1]));
+	dl_part(100, "t_po\nexec t_own.cfg\nalias t_dal t_po\nbind q t_po\nset t_dv t_po\n");
+	po_setup();
+	(way == 4 ? run_server : sk_player)(way == 4 ? "game t_mod\n" : dl_ways[way][0]);
+	sc_run_waiting();
+	T_CONSOLE_HAS("execing " DL_NAME ", which a server sent: its lines count as a server's.\n");
+	T_EQ_INT(sk_count(t_console(), PO_REFUSAL), 2);
+	T_EQ_INT(Cvar_ServerWrote("t_dv"), TEXT_SERVER);
+
+	/* what it left for later, and then the player's own line */
+	run_player("t_dal\nvstr t_dv\n");
+	po_press('q');
+	T_EQ_INT(sk_count(t_console(), PO_REFUSAL), 5);
+	T_EQ_INT(po_runs, 0);
+	run_player("t_po\n");
+	T_EQ_INT(po_runs, 1);
+	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+	remove(va("%s/data/baseq2/" DL_NAME, t_tmpdir()));
+}
+
+TEST(cmd_exec_of_a_download_runs_as_the_servers)
+{
+	int i;
+
+	for (i = 0; i < 5; i++)
+	{
+		po_child(dl_way_child, &i);
+	}
+}
+
+/* What a sent file starts is counted as a server's, whoever starts the file: an alias
+   of the player's that runs it again and again is stopped once, as a server's, in
+   the frame's count of text started by other text (FIX516). */
+PO_CHILD(cmd_exec_of_a_download_again_and_again_stops_as_the_servers)
+{
+	sk_setup();
+	run_player("download " DL_NAME "\n");
+	dl_part(100, "t_po\n");
+	po_setup();
+	run_player("alias t_dl \"exec " DL_NAME ";t_dl\"\nt_dl\n");
+	T_EQ_INT(sk_count(t_console(), "Stopped at \"exec " DL_NAME "\", a server's:"), 1);
+	T_EQ_INT(po_runs, 0);
+
+	/* the next frame, and the player's own line in it */
+	Cbuf_NewFrame();
+	run_player("t_po\n");
+	T_EQ_INT(po_runs, 1);
+	remove(va("%s/data/baseq2/" DL_NAME, t_tmpdir()));
+}
+
+/* It is the file that counts, not its name, and however it came. */
+PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
+{
+	static const struct { dpackheader_t header; dpackfile_t file; char text[5]; } pak = {
+		{ IDPAKHEADER, 12, 64 }, { DL_NAME, 76, 5 }, { 't', '_', 'p', 'o', '\n' } };
+	FILE *own;
+
+	sk_setup();
+	run_player("game t_dl\n");
+	T_CHECK(!chdir(FS_Gamedir()));
+
+	/* a half file of an earlier start is anyone's, until the rest comes */
+	t_write_file("data/t_dl/" DL_NAME ".tmp", "t_po\n", 5);
+	T_CHECK(dl_runs(DL_NAME ".tmp"));
+	CL_StartPrecache();
+	T_CHECK(!CL_CheckOrDownloadFile(DL_NAME));
+	dl_part(50, "t_po\n");
+	T_CHECK(!dl_runs(DL_NAME ".tmp"));
+	dl_part(100, "t_po\n");
+
+	/* the player's of that name: in baseq2, in a pak, and in its place */
+	t_write_file("data/baseq2/" DL_NAME, "t_po\n", 5);
+	T_CHECK(!dl_runs(DL_NAME));
+	run_player("game \"\"\n");
+	T_CHECK(dl_runs(DL_NAME));
+	t_write_file("data/t_dl/t_own.pak", &pak, 81);
+	run_player("game t_dl\n");
+	T_CHECK(!link(DL_NAME, "t_link") && !dl_runs("t_link") && dl_runs(DL_NAME));
+	remove("t_own.pak");
+	run_player("game \"\"\ngame t_dl\n");
+	t_write_file("data/t_dl/" DL_NAME, "t_po\n", 5); /* the same file, written anew */
+	T_CHECK(!dl_runs(DL_NAME));
+	t_write_file("data/t_dl/t_new", "t_po\n", 5);
+	T_CHECK(!rename("t_new", DL_NAME) && dl_runs(DL_NAME));
+
+	/* the text of config.cfg from a server loads no settings of the player's */
+	t_write_file("data/t_dl/config.cfg", "t_po", 4);
+	run_player("download t_sent/same.txt\n");
+	dl_part(100, "t_po");
+	T_CHECK(!dl_runs("t_sent/same.txt") && !Qcommon_ConfigMayBeWritten());
+	T_CHECK(dl_runs("config.cfg") && Qcommon_ConfigMayBeWritten());
+
+	/* FAT32 gives the number of a file that is gone to the next one: the config.cfg that
+	   the engine writes with it is the player's, and what was sent stays the server's */
+	own = fopen("config.cfg", "rb");
+	T_CHECK(own && FS_ServerFile(own, SENT_MARK) && !fclose(own));
+	stub_whole_client = 1; /* without the keys, which need Key_Init */
+	T_CHECK(cmds_CL_WriteConfiguration());
+	stub_whole_client = 0;
+	t_console_reset();
+	run_player("exec config.cfg\n");
+	T_CONSOLE_HAS("execing config.cfg.\n");
+	T_CHECK(!dl_runs("t_sent/same.txt"));
+
+	/* where the system does not say which file it is, none is the player's now, and
+	   none is left of a download */
+	T_CHECK(FS_ServerFile(fmemopen(NULL, 1, "w+"), SENT_ASK));
+	run_player("download t_sent/none.txt\n");
+	dl_part(50, "t_po\n");
+	T_CHECK(!close(fileno(cls.download)));
+	dl_part(100, "t_po\n");
+	T_CONSOLE_HAS("Stopped downloading t_sent/none.txt: the system does not tell its file from others.\n");
+	T_CHECK(!cls.download && access("t_sent/none.txt", F_OK) && access("t_sent/none.txt.tmp", F_OK));
+	remove(va("%s/data/baseq2/" DL_NAME, t_tmpdir()));
+}
+
 /* A refused recording leaves the one that runs alone; and a server that ends
    the player's does not get to write over it. */
 PO_CHILD(cmd_write_refused_recording_goes_on)

@@ -988,6 +988,26 @@ Sys_Rename(const char *from, const char *to)
 	return rename(from, to);
 }
 
+/*
+ * What the system calls an open file, by any of its names: no other file is
+ * called so while this one is there. False if the system does not say.
+ */
+qboolean
+Sys_FileId(FILE *f, unsigned long long id[2])
+{
+	struct stat st;
+
+	if (fstat(fileno(f), &st))
+	{
+		return false;
+	}
+
+	id[0] = st.st_dev;
+	id[1] = st.st_ino;
+
+	return true;
+}
+
 void
 Sys_RemoveDir(const char *path)
 {
