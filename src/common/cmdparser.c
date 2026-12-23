@@ -1388,15 +1388,11 @@ Cmd_ServerNamesInText(void)
 	size_t len;
 	int i;
 
-	if (!Cmd_KeepsText(Cmd_Argv(0), strlen(Cmd_Argv(0))))
-	{
-		return false;
-	}
-
 	for (i = 2; i < cmd_argc; i++)
 	{
 		s = cmd_argv[i];
 
+		/* also one at the end of the value, which cuts the player's text */
 		if ((cmd_argv_whose[i] & ARG_SERVERS) && strchr(s, ';'))
 		{
 			named = true;

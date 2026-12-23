@@ -3129,7 +3129,8 @@ static const struct
 	/* a name that is the server's in part, one that the server's value sends
 	   the client on to, one with no character in it, and one in quotes */
 	{ "set t_svar t\n", "se$t_svar t_got t_mine\n", "", SF_READ, SF_LINE },
-	{ "set t_svar \"$t_pset t_got\"\n", "set t_pset set\n$t_svar t_mine\n", "", SF_READ, SF_LINE },
+	{ "set t_svar \"$t_set_by_the_player t_got\"\n", "set t_set_by_the_player set\n$t_svar t_mine\n", "", SF_READ, SF_LINE },
+	{ "set t_svar say\n", "set t_own $t_svar\n$t_svar t_mine $t_own\n", "", "", SF_LINE },
 	{ "set t_svar \"\"\n", "$t_svar say t_mine\n", "", "", SF_LINE },
 	{ "set t_svar \" \"\n", "$t_svar say t_mine\n", "", "", SF_LINE },
 	{ "set t_svar \"set t_got\"\n", "$\"t_svar\"t_mine 1\n$t_svar \"t_mine\"\n", "", SF_READ, SF_LINE },
@@ -3151,6 +3152,7 @@ static const struct
 	{ "set t_svar \"set t_got\"\n", "bind p alias t_new $t_svar t_mine\n", "p", "t_new\n" SF_READ, SF_KEY },
 	{ "set t_svar \"set t_got\"\n", "alias t_own \"set t_new 1;BIND q\" $t_svar t_mine\nt_own\n", "q", SF_READ, SF_ALIAS },
 	{ "set t_svar \"1;set t_got\"\n", "alias t_own say $t_svar t_mine\n", "t_own\n", SF_READ, SF_ALIAS },
+	{ "set t_svar \"1;\"\n", "alias t_own echo $t_svar t_mine\n", "t_own\n", "", SF_ALIAS },
 	{ "set t_svar \"t_own set t_got\"\n", "alias $t_svar t_mine\n", "t_own\n", SF_READ, SF_ALIAS },
 	{ "set t_svar \" set t_got\"\n", "alias t_own$t_svar t_mine\n", "t_own\n", SF_READ, SF_ALIAS },
 	{ "set t_svar t\n", "alias t_own se$t_svar t_got t_mine\n", "t_own\n", SF_READ, SF_ALIAS },
@@ -3292,7 +3294,8 @@ static const struct
 	{ "", SK_SERVER, "$t_svar 1\nt_theirs $t_got\n", "", "\4t_theirs 1 " },
 	{ "set t_svar t_theirs\n", SK_SERVER, "alias t_sal $t_svar 1\nt_sal\n", "t_sal\n",
 		"\4t_theirs 1 \4t_theirs 1 " },
-	{ "", SK_PLAYER, "$t_gvar 1\nalias t_own $t_gvar 2\n", "t_own\n", "\4t_mine 1 \4t_mine 2 " },
+	{ "set t_svar 7\n", SK_PLAYER, "$t_gvar 1 $t_svar\nalias t_own $t_gvar 2 $t_svar\n", "t_own\n",
+		"\4t_mine 1 7 \4t_mine 2 7 " },
 };
 
 #define SF_RUNS_N ((int)(sizeof(sf_runs) / sizeof(sf_runs[0])))
