@@ -141,14 +141,16 @@ The fields, in this order:
   gave no answer to that question). Empty on a pass. On a signal, the checks
   that had failed before it, if any.
 - `selection`: the selection lines the gate printed (`every check runs:
-  ...`, `harness checks left out ...`, `mutants not run ...`), and last, on
+  ...`, `harness checks left out ...`, `mutants not run ...`, or `the short
+  check: ...` alone), and last, on
   every outcome, what became of `tests/metal/rmb_light_probe.m`: `test.sh:
   HDR GPU probe: ` and one of `ran: <n> checks, 0 failed`, `ran without its
   render stage: <n> checks, 0 failed`, `ran and failed (status <n>)`,
   `skipped: no Metal device with ray tracing`, `skipped: no
   ref_metal.metallib (<why>)`, `skipped: tests/metal/rmb_light_probe.m does
-  not compile` or `skipped: tests/check-ref-metal.sh recorded nothing`
-  (docs/runbook/FIX438.md says when). The gate prints that line at its end,
+  not compile`, `skipped: tests/check-ref-metal.sh recorded nothing` or, for
+  the short check, `not part of the short check`
+  (docs/runbook/FIX438.md says when the others). The gate prints that line at its end,
   too; the record holds it even when standard output is closed.
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
   them, or `null` when unset.

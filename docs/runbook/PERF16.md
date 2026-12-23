@@ -79,27 +79,31 @@ Files that look like texts and are none, because a test reads them:
 | `docs/DEPENDENCIES.md` | `check-vendored` (`scripts/check-vendored.sh`) |
 | `CLAUDE.md`, `LICENSE` | `check-memory-rules`, `check-license-entries` |
 
-The `Makefile` names neither folder, and `src/` names them in comments alone.
+The `Makefile` and `src/` name such files in comments alone, but for one web address that the client prints
+(`src/common/frame.c`).
 
-## How we know that no reader is missing
+## How we looked for the readers
 
 1. **By name.** `tests/check-allowed-drift.sh` searches every file under `tests/` and `scripts/` and the `Makefile` for
-   each such path ([FIX377](FIX377.md)), and now the hooks and workflows too: `.githooks/`, `.claude/hooks/`, `.github/`,
-   `stuff/` and `third_party/sdl3.make`. It also sees a default value (`${2:-doc/085_unittests.md}`), which hid
-   `check-unittest-doc.sh` from it, and `root + "/README.md"`.
-2. **By folder or command.** In those files, but for the checks of the short check, `tests/text-readers.py` finds each
-   looser spelling: a folder behind any prefix (`doc`, `"$top/docs/runbook"`, `"$root"/docs`, `$(cmd)/docs`,
-   `${X:-docs}`, `root + "/docs"`), a file of it that is not there, a glob that matches `x.md`, and a command that
-   walks, copies or lists a tree or reads a repository (`grep -r`, `find`, `cp -R`, `tar`, `ls -R`, a `for` or `cat`
-   over `"$x"/*`, `os.walk`, `opendir`, `git grep`, `git ls-files`, `git archive`, `git diff`), unless each operand
-   names a place that has no text. Each present hit is a line of `tests/text-readers.txt`, with how often it is there
-   and why it reads no text, so a new one turns the check red until somebody writes its line. The check also fails when
-   one that it knows as a reader, itself among them, is missing from `scripts/text-select.sh`.
+   the full name of each such path ([FIX377](FIX377.md)), and now the hooks, the workflows and the scripts of `.github/`
+   and `stuff/` too. A name counts with no path before it, and behind `$var/`, `${var}/`, `$(cmd)/`, `%s/`, `var + "/"`
+   or `:-`, also with `./`, `../`, `//` or `x/../` in between. The default value (`${2:-doc/085_unittests.md}`) hid
+   `check-unittest-doc.sh` from it before.
+2. **By folder or command.** In the code files among those, but for the checks of the short check,
+   `tests/text-readers.py` looks for the looser spellings that this repository uses: a folder of texts as a word of its
+   own or after a `/` (`doc`, `"$here/../docs/runbook"`, `"$root"/docs`, `${X:-docs}`, `root + "/docs"`), a file of it
+   that is not there, a glob that matches `x.md`, and a command that walks, copies or lists a tree or reads a repository
+   (`grep -r`, `find`, `cp -R`, `tar`, `ls -R`, a `for` or `cat` over `"$x"/*`, `os.walk`, `opendir`, `git grep`,
+   `git ls-files`, `git archive`, `git diff`). The command counts when an operand may hold a text: none, a variable
+   alone, `.`, `..`, or a glob that a text or a folder of texts matches. One that starts with a plain name (`src`,
+   `"$root/scripts"`) is taken for a place with no text. Each present hit is a line of `tests/text-readers.txt`, with
+   how often it is there and why it reads no text, so a new one turns the check red until somebody writes its line. The
+   check also fails when one that it knows as a reader, itself among them, is missing from `scripts/text-select.sh`.
 3. **By what a run opens.** In a scratch clone the access time of every text was set back before each check
    and read after it (`core.trustctime` off, so that git itself reopens nothing). 82 of the 95 checks ran so. Those that
    opened a text were `check-doc-links`, `check-doc-names`, `check-license-entries`, `check-removed-deps`,
    `check-runbook-headings`, `check-runbook-index` and `check-unittest-doc`, all in the short check; the readers of
-   the index and of a copy of `HEAD` open none, so for them the search above is the proof. This found
+   the index and of a copy of `HEAD` open none, so for them the search above is all there is. This found
    `check-license-entries.sh`, whose read `check-allowed-drift.sh` had listed as the text of a mutant. Not traced, since
    they take minutes each: the six harness checks (`tests/ci-map.txt` says for each what it reads), `check-ci-map`,
    `check-ci-parity`, `check-identity-env` (now in the short check), `check-ios`, `check-pins`,
@@ -111,18 +115,30 @@ The `Makefile` names neither folder, and `src/` names them in comments alone.
 `scripts/readers-of.sh` alone is not enough. It finds a file's name or its folder in a check's text, so it misses a
 reader of `*.md`, a reader of the index and a script that a check runs.
 
-What `tests/check-allowed-drift.sh` does not see, and a reviewer must (its header has the same list):
+These are the ordinary spellings, not all there are. What the search of `tests/check-allowed-drift.sh` does not see, and
+a reviewer must (its header has the same list):
 
-- a path put together at run time from words that are each no folder and no file of the documentation (`"do" + "cs"`, a
-  name read from a data file);
-- another case of a name (`DOCS/`), which a case-folding volume accepts;
-- a tool or a call that `text-readers.py` does not know (`perl`, a program of its own), and a command split over lines
+- a path put together at run time from words that are each no folder and no file of the documentation (`"do" + "cs"`),
+  or read from a data file;
+- a full name behind a prefix that is not in the list above (`"%@/README.md"`), and another case of a name (`DOCS/`),
+  which a case-folding volume accepts;
+- a command in a variable (`"$real_git" ls-files`), in a folder other than `/bin` and `/usr/bin`, or split over lines
   with no backslash;
-- a file outside the searched ones: `src/`, `third_party/` but `sdl3.make`;
-- a wrong reason in a list, and a second meaning of a line that is listed (a function whose argument becomes the top
-  directory).
+- a command or call that `tests/text-readers.py` does not know: `diff -r`, `wc`, `head` or `perl` with a glob or a tree,
+  `git diff-tree`, `git rev-list`, a program of its own, a function that runs git (`git("ls-files")` in Python, `g grep`
+  in the shell), and a call with a letter in its quoted argument (`Path(root).glob("**/*.m*")`);
+- an operand that starts in a folder with no text and leaves it (`src/../*`, a link);
+- a line that starts as a comment does (`#`, `//`, `/*`, in C also `*`) and is none;
+- a file outside the searched ones: `src/`, `third_party/` but `sdl3.make`, and in the folders of hooks, workflows and
+  `stuff/` each file that is no script, makefile or workflow;
+- a folder or a command in a data file under `tests/` or `scripts/` (`.case`, `.json`, `.txt` and the like): those are
+  searched for full names only;
+- a wrong reason in a list, a second meaning of a line that is listed (a function whose argument becomes the top
+  directory), and a new hit that takes the place of a listed one with the same words.
 
-The full gate of any other lane and the nightly run still run every check on every text.
+A reader that is missed so is found a day late. The nightly run runs every check that the short check leaves out on
+every text of `main`, and a text that turns one red shows there. Until the slice for CI lands, the jobs of the pull
+request run them too, all but the harness checks. Neither finds a reader that stays green.
 
 ## The tests
 
@@ -145,8 +161,9 @@ word because `tests/check-gate-quick.sh` has a mutant that drops `gate_passed=1`
 the short pass is in `tests/check-text-only.sh`.
 
 `tests/check-allowed-drift.sh` has four new mutants (a reader that the short check does not run, the check itself
-missing there, a looser spelling that is not listed, one listed with a wrong count) and 50 scratch lines for the looser
-search: 38 that it must find, among them each spelling that the first review planted, and 12 that it must leave alone.
+missing there, a looser spelling that is not listed, one listed with a wrong count) and 66 scratch lines for the looser
+search: 51 that it must find, among them each spelling that the first review planted, and 15 that it must leave alone.
+18 more try the full names, among them behind `../`, `//` and `%s/`.
 
 ## A run
 

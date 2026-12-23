@@ -1,9 +1,9 @@
 """Prints what in a file may read a text of the documentation without naming
-it: a folder (doc, docs/runbook, behind any prefix), a file of one that is not
-there, a glob that matches x.md, and a command that walks, copies or lists a
-tree or reads a repository, unless each of its operands is a place of its own.
-For part (g) of tests/check-allowed-drift.sh, whose header says what this does
-not see.
+it: a folder (doc, docs/runbook, a word of its own or after a "/"), a file of
+one that is not there, a glob that matches x.md, and a command known here that
+walks, copies or lists a tree or reads a repository, unless each operand starts
+with a plain name or a glob that no text matches. For part (g) of
+tests/check-allowed-drift.sh, whose header says what this does not see.
 
 Usage: python3 -I text-readers.py <list of tracked files> <list of files> <accepted>
 <accepted> is tests/text-readers.txt, whose header has its form. One line for

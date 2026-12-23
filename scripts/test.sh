@@ -336,7 +336,7 @@ gate_serial=""
 # unittest-doc 1, vendored, safe-names and compat-names under 1
 # (input-sites and unittest-doc: TASK344, run alone on an 8-core host at
 # load 5, where keyboard-sites took 2). On the M6 host,
-# wallclock-selftests 2 (FIX350). allowed-drift 13 (FIX377, measured 12 to 13 s). no-putenv 1.3 (FIX413). include-edges 12 (TASK343, measured 12 to 17 s). tests/check-gate-quick.sh holds the
+# wallclock-selftests 2 (FIX350). allowed-drift 48 to 64 at a load of 10 to 15 (PERF16; 29 s of processor time, where FIX377 had 13 s in all). no-putenv 1.3 (FIX413). include-edges 12 (TASK343, measured 12 to 17 s). tests/check-gate-quick.sh holds the
 # rules for this list.
 gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh check-wallclock-selftests.sh check-allowed-drift.sh check-no-putenv.sh check-include-edges.sh check-input-sites.sh check-unittest-doc.sh"
 gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate-parallel.sh check-ios.sh check-ci-map.sh check-identity-env.sh check-pins.sh check-ci-parity.sh check-image-decoder-selftest.sh"

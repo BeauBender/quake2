@@ -9,12 +9,13 @@
 #   (b) a tracked file a glob matches must not be named by any tracked file
 #       under tests/ or scripts/ or by the Makefile (helpers that a check
 #       runs included), nor by a hook, a workflow or a script of .githooks/,
-#       .claude/hooks/, .github/ or stuff/, except the files in not_searched (a fixed-string
-#       search, then a boundary test: a bare name, "./name" and "$var/name",
-#       "${var}/name", "$(cmd)/name" or var + "/name" count, "docs/README.md" is no use of
-#       "README.md"; a line that starts with "#", "//" or "/*", or with "*"
-#       in a .c, .h or .m file, is a comment and no use); an exemption names
-#       one file and one path;
+#       .claude/hooks/, .github/ or stuff/, except the files in not_searched.
+#       A fixed-string search, then a test of what stands before the name: it
+#       counts with no path before it, and behind "$var/", "${var}/", "$(cmd)/",
+#       "%s/", var + "/" or ":-", also with "./", "../", "//" or "x/../" between;
+#       "docs/README.md" is no use of "README.md". A line that starts with "#",
+#       "//" or "/*", or with "*" in a .c, .h or .m file, is a comment and no
+#       use. An exemption names one file and one path;
 #   (c) README.md is listed; CLAUDE.md, LICENSE, doc/040_cvarlist.md,
 #       doc/050_commands.md and a Markdown file under docs/images/ are not;
 #   (d) the guard's decision on a scratch repository, by the plugin's
@@ -29,30 +30,50 @@
 #       spelling named and "docs/README.md" not named as "README.md";
 #   (g) the short check of a change of text (PERF16, docs/runbook/PERF16.md):
 #       each check that (b) or (e) takes for a reader is one that
-#       scripts/text-select.sh names, and in the files of (b) that are no such
-#       check each looser spelling is a line of tests/text-readers.txt, with
-#       its reason and how often it is there: a folder ("doc",
-#       "$top/docs/runbook", ${X:-docs}, root + "/docs"), a file of it that is
-#       not there, a glob that matches x.md, and a command that walks, copies or
-#       lists a tree or reads a repository (grep -r, find, cp -R, tar, ls -R, a
-#       "for" or cat over "$x"/*, os.walk, opendir, git grep, git ls-files, git
-#       archive, git diff), unless each operand names a place that has no text
-#       (src, "$root/scripts", *.c). tests/text-readers.py has the rules.
+#       scripts/text-select.sh names. In the code files of (b) that are no such
+#       check, each looser spelling that tests/text-readers.py knows is a line
+#       of tests/text-readers.txt, with its reason and how often it is there:
+#       a folder of texts as a word of its own or after a "/" ("doc",
+#       "$here/../docs/runbook", ${X:-docs}, root + "/docs"), a file of it that
+#       is not there, a glob that matches x.md, and a command that walks,
+#       copies or lists a tree or reads a repository (grep -r, find, cp -R,
+#       tar, ls -R, a "for" or cat over "$x"/*, os.walk, opendir, git grep, git
+#       ls-files, git archive, git diff) with an operand that may hold a text:
+#       none, a variable alone, ".", "..", or a glob that a text or a folder of
+#       texts matches. One that starts with a plain name (src, "$root/scripts")
+#       is taken for a place with no text.
 # What this proves: no file that (b) searches names an allowed path in the
 # spellings (b) lists, no check outside whole_tree_reason runs a whole-tree git
-# grep or git ls-files, and (g) has each looser spelling reviewed. What it does
+# grep or git ls-files, and each hit of (g) has been reviewed. These are the
+# ordinary spellings of this repository, not all there are. What the search does
 # not see, and a reviewer must (the runbook of PERF16 has the same list):
-#   - a path put together at run time from words that are each no folder and no
-#     file of the documentation ("do" + "cs", a name read from a data file);
-#   - another case of a name (DOCS/), which a case-folding volume accepts;
-#   - a tool or a call that text-readers.py does not know (perl, a program of
-#     its own), and a command split over lines with no backslash;
-#   - a file outside the searched ones: src/, third_party/ but sdl3.make;
-#   - a wrong reason in a list, and a second meaning of a line that is listed
-#     (a function whose argument becomes the top directory).
-# A C line that starts with "*" is taken for a comment. Part (e) also skips a line
-# holding "echo", so a one-line "git ls-files | while read f; do echo ..." goes
-# unflagged there; (g) sees it.
+#   - a path put together at run time from words that are each no folder and
+#     no file of the documentation ("do" + "cs"), or read from a data file;
+#   - a full name behind a prefix that is not in the list above
+#     ("%@/README.md"), and another case of a name (DOCS/), which a
+#     case-folding volume accepts;
+#   - a command in a variable ("$real_git" ls-files), in a folder other than
+#     /bin and /usr/bin, or split over lines with no backslash;
+#   - a command or call that tests/text-readers.py does not know: diff -r,
+#     wc, head or perl with a glob or a tree, git diff-tree, git rev-list, a
+#     program of its own, a function that runs git (git("ls-files") in
+#     Python, g grep in the shell), and a call with a letter in its quoted
+#     argument (Path(root).glob("**/*.m*"));
+#   - an operand that starts in a folder with no text and leaves it
+#     (src/../*, a link);
+#   - a line that starts as a comment does (#, //, /*, in C also *) and is
+#     none;
+#   - a file outside the searched ones: src/, third_party/ but sdl3.make, and
+#     in the folders of hooks, workflows and stuff/ each file that is no
+#     script, makefile or workflow;
+#   - a folder or a command in a data file under tests/ or scripts/ (.case,
+#     .json, .txt and the like): those are searched for full names only;
+#   - a wrong reason in a list, a second meaning of a line that is listed (a
+#     function whose argument becomes the top directory), and a new hit that
+#     takes the place of a listed one with the same words.
+# A reader that is missed so is found by the nightly run, a day late. Part (e)
+# also skips a line holding "echo", so a one-line "git ls-files | while read f;
+# do echo ..." goes unflagged there; (g) sees it.
 # The known readers of an allowed path's content are check-doc-links.sh (every
 # *.md), check-removed-deps.sh (the package-manager scan),
 # check-doc-names.sh (a glob read of docs/plans/*.md, plus docs/README.md and
