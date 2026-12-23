@@ -56,6 +56,9 @@ qboolean joy_altselector_pressed;
 gamepad_labels_t joy_current_lbls;
 void M_Keydown(int key) { UNREACHED; }
 
+/* for test_cmd_playeronly.c */
+void kbd_Bind_f(void) { Key_Bind_f(); }
+
 #define MSG_FULL "No room in the command buffer, not run: "
 #define QUOTED "\"c; t_cl_po; d\""
 #define NEXT "t_cl \"n; t_cl_po; m\""
@@ -423,7 +426,7 @@ bind_child(void *arg)
 	Key_AddBindingText('h', keybindings['h']);
 	Cbuf_Execute();
 	T_EQ_STR(ran, "S[t_cl t_cl mine]");
-	T_CONSOLE_HAS("Not run: a value that counts as a server's names a command in the binding of h.\n");
+	T_CONSOLE_HAS("Not run: a value that counts as a server's decides what the binding of h runs.\n");
 
 	/* the player's own words over it */
 	Cbuf_AddText("bind h t_cl mine\n");

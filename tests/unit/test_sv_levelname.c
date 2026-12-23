@@ -2196,7 +2196,7 @@ t455_strictest_child(void *arg)
 	t455_sent("t455press\n");
 	t455_frame();
 	T_EQ_INT(t455_who, TEXT_LINE); /* not that server's own words (FIX456), nor a line that may start a level */
-	t455_player("bind x t455who $t455sn\n"); /* words of both */
+	t455_player("bind x t455who$t455sn\n"); /* words of both */
 	t455_sent("t455press\n");
 	t455_frame();
 	T_EQ_INT(t455_who, TEXT_BOTH);

@@ -85,12 +85,13 @@ reader src/client/menu/menu.c KeyPresetChooseFunc 1
 reader src/client/menu/menu.c KeyPresetUndoFunc 1
 reader src/client/keybind.c Key_PadDefaultsFill 1
 reader src/client/keybind.c Key_RestoreBinding 1
+reader src/client/keybind.c Key_SetBinding 1
 reader src/client/menu/videomenu.c GfxLeave 1
 reader src/common/cmdparser.c Cmd_ExecRefused 1
 reader src/common/cmdparser.c Cmd_Exec_f 1
 reader src/common/cmdparser.c Cmd_ExecuteLine 1
 reader src/common/cmdparser.c Cmd_SecretRefused 1
-# whose the text of an alias (Cmd_Alias_f) or a key (Key_SetBinding) is (FIX512)
+# asked by Cmd_Alias_f and Key_Bind_f, whose text runs later (FIX512)
 reader src/common/cmdparser.c Cmd_TextOwner 1
 reader src/common/cvar.c Cvar_Command 1
 reader src/common/cvar.c Cvar_RefusedFromServer 1
