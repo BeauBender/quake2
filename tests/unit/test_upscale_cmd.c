@@ -1268,7 +1268,7 @@ jobs_start(void)
 	log_stats = Cvar_Get("log_stats", "0", 0);
 	upc_two("upcjobs");
 	cls.state = ca_disconnected;
-	cls.disable_screen = true;
+	cls.disable_screen = Sys_Milliseconds();   /* since when: after two minutes the client would end it */
 	cl_entities = NULL;   /* the stub's table, which CL_Shutdown would free */
 	Q_strlcpy(vid_loaded_renderer, "metal", sizeof(vid_loaded_renderer));
 	Optimize_SetHooks(jobs_play, jobs_exists);
