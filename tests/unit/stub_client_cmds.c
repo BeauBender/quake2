@@ -9,7 +9,8 @@
  * =======================================================================
  *
  * condump and record as shipped (TASK301): cl_console.c and cl_main.c,
- * each included whole, for test_mkdir_nonfatal.c.
+ * each included whole, for test_mkdir_nonfatal.c, test_cl_screen.c and,
+ * with stub_client_local, test_cmd_playeronly.c.
  *
  * The other tests run against the stubs of what these two files define.
  * So that those tests keep them, the functions that stub_client_full.c

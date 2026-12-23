@@ -4,30 +4,29 @@ This list explains all commands added by Yamagi Quake II and inherited by Portma
 original clients (Vanilla Quake II) commands are still in place.
 
 <a id="server-text"></a>**What a server may not run.** A server can send the
-client console commands, and a demo holds such text too. The client runs
-them, but for a few that only the player may give: [import_md5](#import_md5),
+client console commands, and a demo holds such text too. The client runs them,
+but for a few that only the player may give: [import_md5](#import_md5),
 [optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
-[upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures), on iOS
-[ios_orientation](#ios_orientation) and, in a test build, the `script` of
-[in_probe](#in_probe). Nor may that
-text set the cvars `gl3_libgl`, `logfile`, `log_stats`, `nextdemo`,
-`nextserver`, `rcon_address`, `rcon_password`, `s_sdldriver` and
-`vid_preset_saved`, or take the value of `rcon_password`: a line of a
-server's that would hold it is discarded. The refusal is one line in the
-console, and nothing changes. When a player-only command, or a line with the
-password, is refused because of a `$` value in the line, a second line names
-that cvar. An alias, a key or a cvar's value that a server
-wrote counts as the server's text when the player uses it, the name of the game
-directory (`game`, `gamedir`) included; the
-player's own console, keys, aliases, config files and menus are not refused in
-this way (`import_md5` and `upscale_textures` have further limits, given there).
-Two exceptions. When a server changes the game directory, and when yours comes
-back after that, the config files run again: `rcon` and the value of
-`rcon_password` are refused in them then, and the rest runs as yours. And a key
-that the client reads while a server's or a demo's line still runs, as during
-the `precache` that loads a level's sounds, counts as that line's. It is
-refused, and works when it is pressed again. The list of these commands, and
-of those a server may run with what each of them does, is in
+[upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures), on
+iOS [ios_orientation](#ios_orientation) and, in a test build, the `script` of
+[in_probe](#in_probe). Nor may that text set the cvars `gl3_libgl`, `logfile`,
+`log_stats`, `nextdemo`, `nextserver`, `rcon_address`, `rcon_password`,
+`s_sdldriver` and `vid_preset_saved`, or take the value of `rcon_password`: a
+line of a server's that would hold it is discarded. The refusal is one line in
+the console, and nothing changes. When a player-only command, or a line with
+the password, is refused because of a `$` value in the line, a second line
+names that cvar. An alias, a key or a cvar's value that a server wrote counts
+as the server's text when the player uses it, the name of the game directory
+(`game`, `gamedir`) included, and so does a text that a mod writes into a
+cvar; the player's own console, keys, aliases, config files and menus are not
+refused in this way (`import_md5` and `upscale_textures` have further limits,
+given there). Two exceptions. When a server changes the game directory, and
+when yours comes back after that, the config files run again: `rcon` and the
+value of `rcon_password` are refused in them then, and the rest runs as yours.
+And a key that the client reads while a server's or a demo's line still runs,
+as during the `precache` that loads a level's sounds, counts as that line's.
+It is refused, and works when it is pressed again. The list of these commands,
+and of those a server may run with what each of them does, is in
 `tests/baselines/player-only-commands.txt` in the source.
 
 

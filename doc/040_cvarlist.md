@@ -101,7 +101,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
   A name, skin, address or host name that a server wrote is not saved when
-  you edit it in its menu, until you set another value at the console.
+  you edit it in its menu, until you set another value at the console. Nor is
+  a skin of a model whose directory name holds a space: it is used, but not
+  saved.
 
 * **paused**: Set to `1` to pause the game in a single-player game,
   `0` to resume.

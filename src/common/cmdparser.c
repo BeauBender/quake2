@@ -786,7 +786,7 @@ Cmd_NameServerValue(void)
 {
 	if (cmd_macro_server)
 	{
-		Com_Printf("The line counts as a server's: a server wrote the value of %s.\n",
+		Com_Printf("The line counts as a server's: the value of %s counts as one.\n",
 				cmd_macro_name);
 	}
 }

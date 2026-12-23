@@ -849,7 +849,7 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 
 /*
  * True if a server's line or message wrote the value var_name holds now,
- * and the player's text has not written it since. This is the one place
+ * and neither the player's text nor Cvar_SetByPlayer has written it since. This is the one place
  * that answers it, for $ and vstr too. gamedir is the engine's copy of
  * game (FS_BuildGameSpecificSearchPath) and goes with it (FIX454).
  */

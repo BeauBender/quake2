@@ -652,8 +652,9 @@ qboolean Cvar_IsSecret(const char *var_name);
 qboolean Cvar_ServerWrote(const char *var_name);
 
 /* true if a server's line or message wrote the value the cvar holds and */
-/* the player's text has not written it since (FIX158): vstr queues it */
-/* as server text, and a line that expands it with $ is the server's. */
+/* neither the player's text nor Cvar_SetByPlayer has written it since */
+/* (FIX158): vstr queues it as server text, and a line that expands it */
+/* with $ is the server's. */
 /* This is the one place that says so; gamedir goes with game (FIX454). */
 
 const char *Cvar_ServerReplaced(const char *var_name);

@@ -1336,18 +1336,18 @@ PO_CHILD(cmd_secret_refusal_names_the_cvar)
 	t_console_reset();
 	run_player("rcon $t_sv $t_sv2\n");
 	T_CONSOLE_HAS(CL_RCON_SERVER_REFUSAL);
-	T_CONSOLE_HAS("a server wrote the value of t_sv.\n");
+	T_CONSOLE_HAS("the value of t_sv counts as one.\n");
 	t_console_reset();
 	run_player("cmd $rcon_password $t_sv2\n");
 	T_CONSOLE_HAS("may not hold the player's password");
-	T_CONSOLE_HAS("a server wrote the value of t_sv2.\n");
+	T_CONSOLE_HAS("the value of t_sv2 counts as one.\n");
 	T_CHECK(!strstr(t_console(), "t_theirs"));
 	T_CHECK(!strstr(t_console(), PO_RCON));
 
 	/* a server's own line has no such cvar */
 	t_console_reset();
 	run_server("rcon t_a\ncmd $rcon_password\n");
-	T_CHECK(!strstr(t_console(), "a server wrote the value"));
+	T_CHECK(!strstr(t_console(), "The line counts as a server's"));
 }
 
 /* The name of the game directory is a server's when its message or its line
@@ -1388,7 +1388,7 @@ PO_CHILD(cmd_secret_game_directory_name)
 			sc_kept("", uses[i]);
 		}
 
-		T_CONSOLE_HAS("a server wrote the value of gamedir.\n");
+		T_CONSOLE_HAS("the value of gamedir counts as one.\n");
 
 		/* the player's own directory comes back with their next server */
 		cls.state = ca_connected;
