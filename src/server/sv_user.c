@@ -550,6 +550,7 @@ SV_ShowServerinfo_f(void)
 void
 SV_Nextserver(void)
 {
+	char line[MAX_STRING_CHARS + 2]; /* no cvar's value fills a line */
 	const char *v;
 
 	if ((sv.state == ss_game) ||
@@ -560,16 +561,14 @@ SV_Nextserver(void)
 	}
 
 	svs.spawncount++; /* make sure another doesn't sneak in */
+	sv.nextserver = true;
 	v = Cvar_VariableString("nextserver");
 
-	if (!v[0])
-	{
-		Cbuf_AddText("killserver\n");
-	}
-	else
-	{
-		Cbuf_AddLine(v);
-	}
+	/* in front of what still waits in the buffer: a level that the player
+	   starts there would come up first, and this would end it (FIX486). The
+	   line is one text, so that it goes in whole or not at all (FIX487). */
+	Com_sprintf(line, sizeof(line), "%s\n", v[0] ? v : "killserver");
+	Cbuf_InsertText(line);
 
 	Cvar_Set("nextserver", "");
 }
@@ -585,6 +584,13 @@ SV_Nextserver_f(void)
 	{
 		Com_DPrintf("Nextserver() from wrong level, from %s\n", sv_client->name);
 		return; /* leftover from last server */
+	}
+
+	/* a client can guess the next count: a second line would go in front of
+	   the first one and stop the server before the level starts (FIX486) */
+	if (sv.nextserver)
+	{
+		return;
 	}
 
 	Com_DPrintf("Nextserver() from %s\n", sv_client->name);

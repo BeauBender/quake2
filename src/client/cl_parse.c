@@ -1446,10 +1446,12 @@ CL_ParseServerMessage(void)
 {
 	/* whose text the message holds: the game's that runs here, or another
 	   server's. Asked once, since svc_serverdata can run a line of the
-	   player's that starts a game, and of the address too, since a client
-	   can be connected elsewhere while a game runs here (FIX455) */
-	const qboolean here = SV_RunsGame() &&
-		NET_IsLocalAddress(cls.netchan.remote_address);
+	   player's that starts a game (a demo's message is left then, FIX486),
+	   and of the address too, since a client can be connected elsewhere
+	   while a game runs here (FIX455) */
+	const qboolean local = NET_IsLocalAddress(cls.netchan.remote_address);
+	const qboolean here = SV_RunsGame() && local;
+	const qboolean demo = Com_ServerState() && !SV_RunsGame() && local;
 	const qboolean up = (cls.state >= ca_connected);
 	int cmd;
 	char *s;
@@ -1559,6 +1561,15 @@ CL_ParseServerMessage(void)
 
 			case svc_serverdata:
 				Cbuf_Execute();  /* make sure any stuffed commands are done */
+
+				/* a line in the buffer ended the demo, for a game here
+				   or for none: the rest of the demo's message would load
+				   its map over the level, and its text would outlive it
+				   (FIX486) */
+				if (demo && (SV_RunsGame() || !Com_ServerState()))
+				{
+					return;
+				}
 
 				if (!up || (cls.state >= ca_connected))
 				{

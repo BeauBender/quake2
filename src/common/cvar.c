@@ -215,6 +215,12 @@ Cvar_IsFloat(const char *s)
 	return true;
 }
 
+qboolean
+Cvar_Exists(const char *var_name)
+{
+	return Cvar_FindVar(Cvar_CheckReplacement(var_name, true)) != NULL;
+}
+
 float
 Cvar_VariableValue(const char *var_name)
 {
@@ -380,6 +386,9 @@ typedef enum
 
 static cvar_writer_t cvar_writer;
 
+/* whose a WRITER_SERVER's value is, a TEXT_* (Cvar_SetBack) */
+static int cvar_writer_owner;
+
 /* Whose the write is that comes now: WRITER_LINE is the engine's own,
    outside every line, which nobody's text has chosen. The module's is a
    server's (Cvar_WriterOwner says which). */
@@ -405,7 +414,7 @@ Cvar_WriterOwner(void)
 {
 	const int owner = Cbuf_ExecutingServerText();
 
-	return (cvar_writer == WRITER_SERVER) ? TEXT_SERVER :
+	return (cvar_writer == WRITER_SERVER) ? cvar_writer_owner :
 		(cvar_writer == WRITER_GAME) ? Q_max(owner, TEXT_GAME) : owner;
 }
 
@@ -434,7 +443,9 @@ Cvar_FreeSaved(cvar_saved_t **s)
 
 /* var is latched: it takes the value the savegame has for it, if any. The
    file does not say whose the value was, and it may have been a server's,
-   so one that changes the cvar counts as a server's (FIX454). */
+   so one that changes the cvar counts as a server's (FIX454). It may be the
+   player's words as well, which no server's line sends: words of both
+   (FIX456). */
 static void
 Cvar_SavedTake(cvar_t *var)
 {
@@ -448,6 +459,7 @@ Cvar_SavedTake(cvar_t *var)
 		const qboolean game = !strcmp(var->name, "game");
 
 		cvar_writer = WRITER_SERVER;
+		cvar_writer_owner = TEXT_BOTH;
 		Cvar_SetVar(var, game ? var->string : (*s)->value, true);
 		cvar_writer = WRITER_LINE; /* a refused write noted no writer */
 		Cvar_FreeSaved(s);
@@ -594,26 +606,32 @@ static const char *const cvar_playeronly[] = {
 	"rcon_address",       /* FIX454: where rcon sends it without a connection */
 };
 
-static qboolean
-Cvar_RefusedFromServer(const char *var_name)
+qboolean
+Cvar_IsPlayerOnly(const char *var_name)
 {
 	size_t i;
-
-	if (!Cbuf_ExecutingServerText())
-	{
-		return false;
-	}
 
 	for (i = 0; i < sizeof(cvar_playeronly) / sizeof(cvar_playeronly[0]); i++)
 	{
 		if (!strcmp(var_name, cvar_playeronly[i]))
 		{
-			Com_Printf("%s may not be set by the server.\n", var_name);
 			return true;
 		}
 	}
 
 	return false;
+}
+
+static qboolean
+Cvar_RefusedFromServer(const char *var_name)
+{
+	if (!Cbuf_ExecutingServerText() || !Cvar_IsPlayerOnly(var_name))
+	{
+		return false;
+	}
+
+	Com_Printf("%s may not be set by the server.\n", var_name);
+	return true;
 }
 
 /*
@@ -644,7 +662,7 @@ typedef struct cvar_servermark_s
 	char *name;
 	qboolean waits; /* the player's value waits latched: the mark goes
 	                   when the cvar takes it (Cvar_GetLatchedVars) */
-	int owner;      /* which server's: TEXT_GAME or TEXT_SERVER (FIX455) */
+	int owner;      /* which server's: a TEXT_* (FIX455) */
 	char *replaced; /* Cvar_ServerReplaced */
 } cvar_servermark_t;
 
@@ -660,6 +678,7 @@ typedef struct cvar_serverdefault_s
 	struct cvar_serverdefault_s *next;
 	char *name;
 	char *value; /* the value that created the cvar */
+	int owner;   /* whose line did, a TEXT_* (FIX456) */
 } cvar_serverdefault_t;
 
 static cvar_serverdefault_t *cvar_serverdefaults;
@@ -688,6 +707,28 @@ Cvar_FreeServerMark(cvar_servermark_t *m)
 	Z_Free(m->name);
 	Z_Free(m->replaced);
 	Z_Free(m);
+}
+
+/* The owner of a value that the engine writes back: that of the game that
+   runs here becomes a server's, which may do less (FIX455), but not one of
+   that server's own words, which it may have sent. The player's words in it
+   stay theirs (FIX456). */
+static int
+Cvar_KeptOwner(int owner)
+{
+	return (owner == TEXT_GAME) ? TEXT_BOTH : owner;
+}
+
+/* The owner of a mark that stands for two values, one of each: another
+   server's counts, and that the other holds the player's words or those of
+   the game that runs here (FIX456). */
+static int
+Cvar_OwnerOfTwo(int a, int b)
+{
+	const int owner = Q_max(a, b);
+
+	return ((owner & TEXT_SERVER) && a != b && Q_min(a, b) != TEXT_PLAYER) ?
+		TEXT_BOTH : owner;
 }
 
 /* the value is the player's from here on */
@@ -783,9 +824,9 @@ static void
 Cvar_NoteCreated(const cvar_t *var)
 {
 	cvar_serverdefault_t *d;
+	cvar_servermark_t **found = var ? Cvar_FindServerMark(var->name) : NULL;
 
-	if (!var || !Cvar_FindServerMark(var->name) ||
-			Cvar_FindServerDefault(var->name))
+	if (!found || Cvar_FindServerDefault(var->name))
 	{
 		return;
 	}
@@ -793,6 +834,7 @@ Cvar_NoteCreated(const cvar_t *var)
 	d = Z_Malloc(sizeof(*d));
 	d->name = CopyString(var->name);
 	d->value = CopyString(var->default_string);
+	d->owner = (*found)->owner;
 	d->next = cvar_serverdefaults;
 	cvar_serverdefaults = d;
 }
@@ -884,17 +926,20 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 		}
 
 		(*found)->owner = var->latched_string ?
-			Q_max((*found)->owner, owner) : owner;
+			Cvar_OwnerOfTwo((*found)->owner, owner) : owner;
 	}
 }
 
 /*
  * Not TEXT_PLAYER if a server's line or message wrote the value var_name
  * holds now, and neither the player's text nor Cvar_SetByPlayer has written
- * it since: TEXT_GAME for the game that runs here, else TEXT_SERVER
- * (FIX455). This is the one place that answers it, for $ and vstr too.
- * gamedir is the engine's copy of game (FS_BuildGameSpecificSearchPath)
- * and goes with it (FIX454).
+ * it since: TEXT_GAME for the game that runs here, TEXT_LINE for the
+ * player's words, out of a file that a server had run or a default that its
+ * line put back, TEXT_BOTH for words of the two (FIX456), else TEXT_SERVER
+ * (FIX455).
+ * This is the one place that answers it, for $ and vstr too. gamedir is the
+ * engine's copy of game (FS_BuildGameSpecificSearchPath) and goes with it
+ * (FIX454).
  */
 int
 Cvar_ServerWrote(const char *var_name)
@@ -1248,39 +1293,45 @@ Cvar_FullSet(const char *var_name, const char *value, int flags)
 	return var;
 }
 
+static void
+Cvar_NumberText(char *val, int size, float value)
+{
+	/* only a value that an int holds is cast: "nan" is not one */
+	if (value >= -2147483648.0f && value < 2147483648.0f && value == (int)value)
+	{
+		Com_sprintf(val, size, "%i", (int)value);
+	}
+	else
+	{
+		Com_sprintf(val, size, "%f", value);
+	}
+}
+
 void
 Cvar_SetValue(const char *var_name, float value)
 {
 	char val[32];
 
-	if (value == (int)value)
-	{
-		Com_sprintf(val, sizeof(val), "%i", (int)value);
-	}
-	else
-	{
-		Com_sprintf(val, sizeof(val), "%f", value);
-	}
-
+	Cvar_NumberText(val, sizeof(val), value);
 	Cvar_Set(var_name, val);
 }
 
 /*
- * A value the cvar had before, with the one who had written it, a server's
- * line (servers) or not. A server's counts as another server's, as with
- * Cvar_SetBack (FIX455). Unlike Cvar_Set also inside a line, whose source is
+ * A value the cvar had before, with the one who had written it: whose is what
+ * Cvar_ServerWrote said of it then. A server's counts as another server's, as
+ * with Cvar_SetBack (FIX455). Unlike Cvar_Set also inside a line, whose source is
  * not the writer (TASK335). A write that was refused, or that waits latched,
  * changes no owner. So it is not for a latched cvar: a server's value that has
  * to wait counts as the player's once the cvar takes it.
  */
 void
-Cvar_PutBack(const char *var_name, const char *value, qboolean servers)
+Cvar_PutBack(const char *var_name, const char *value, int whose)
 {
 	const cvar_t *var = Cvar_Set(var_name, value);
 
 	if (var && !strcmp(var->string, value))
 	{
-		Cvar_SetServerMark(var->name, servers ? TEXT_SERVER : TEXT_PLAYER, "");
+		Cvar_SetServerMark(var->name, Cvar_KeptOwner(whose), "");
 	}
 }
 
@@ -1290,7 +1341,11 @@ Cvar_PutBack(const char *var_name, const char *value, qboolean servers)
  * wrote the cvar (Cvar_NoteWriter), and config.cfg would not hold the
  * player's choice. Here the value becomes the player's, also when the
  * server had written the same one. The caller passes a value of its own
- * or the player's, never one a server may have written.
+ * or the player's, never a text a server may have written. A number that
+ * the player's key made out of a server's, a slider one step on, is the
+ * player's where the item shows it. What the item does not show of it, the
+ * speed behind "invert mouse" say, or what is no number, the caller takes
+ * from the default (FIX443).
  * So it does in a line of the player's, a key bound to menu_video say,
  * which leaves the page (TASK368). Inside a server's line it is only
  * Cvar_Set: no key was pressed, and the server owns what its line writes.
@@ -1306,8 +1361,17 @@ Cvar_SetByPlayer(const char *var_name, const char *value)
 	}
 	else
 	{
-		Cvar_PutBack(var_name, value, false);
+		Cvar_PutBack(var_name, value, TEXT_PLAYER);
 	}
+}
+
+void
+Cvar_SetValueByPlayer(const char *var_name, float value)
+{
+	char val[32];
+
+	Cvar_NumberText(val, sizeof(val), value);
+	Cvar_SetByPlayer(var_name, val);
 }
 
 /*
@@ -1319,31 +1383,24 @@ Cvar_SetByPlayer(const char *var_name, const char *value)
 void
 Cvar_SetByServer(const char *var_name, const char *value)
 {
-	cvar_writer = WRITER_SERVER;
-	Cvar_Set(var_name, value);
-	cvar_writer = WRITER_LINE; /* a refused write noted no writer */
+	Cvar_SetBack(var_name, value, TEXT_SERVER);
 }
 
 /*
  * Cvar_Set for a value that the engine read out of a cvar, kept, and now
- * writes back. by_server is what Cvar_ServerWrote said of the cvar when it
+ * writes back. whose is what Cvar_ServerWrote said of the cvar when it
  * was read, and alone says whose the value is now, whatever line runs and
  * whoever has written the cvar since (FIX454). As with a line, a write that
- * changes nothing changes no owner.
+ * changes nothing changes no owner. One that changes a value of the game that
+ * runs here makes it another server's, the owner that may do less (FIX455).
  */
 void
-Cvar_SetBack(const char *var_name, const char *value, qboolean by_server)
+Cvar_SetBack(const char *var_name, const char *value, int whose)
 {
-	if (by_server)
-	{
-		Cvar_SetByServer(var_name, value);
-	}
-	else
-	{
-		cvar_writer = WRITER_PLAYER;
-		Cvar_Set(var_name, value);
-		cvar_writer = WRITER_LINE; /* a refused write noted no writer */
-	}
+	cvar_writer = whose ? WRITER_SERVER : WRITER_PLAYER;
+	cvar_writer_owner = Cvar_KeptOwner(whose);
+	Cvar_Set(var_name, value);
+	cvar_writer = WRITER_LINE; /* a refused write noted no writer */
 }
 
 /*
@@ -1407,14 +1464,16 @@ Cvar_RestoreGame(void)
 	cvar_writer = WRITER_LINE;
 	game->flags |= archive;
 
-	/* a write that changed nothing noted no writer */
+	/* A write that changed nothing noted no writer. A line of the config files
+	   that ran within the write can have changed the name again: that one has
+	   the owner of the line (FIX456). */
 	mark = Cvar_FindServerMark("game");
 
 	if (mark && game->latched_string && strcmp(game->string, game->latched_string))
 	{
 		(*mark)->waits = true;
 	}
-	else
+	else if (!strcmp(game->string, Q_stricmp(userGivenGame, BASEDIRNAME) ? userGivenGame : ""))
 	{
 		Cvar_ClearServerMark("game");
 	}
@@ -1462,6 +1521,7 @@ Cvar_GetLatchedVars(void)
 qboolean
 Cvar_Command(void)
 {
+	const cvar_serverdefault_t *d;
 	cvar_t *v;
 
 	/* check variables */
@@ -1477,6 +1537,20 @@ Cvar_Command(void)
 	{
 		Com_Printf("\"%s\" is \"%s\"\n", v->name, v->string);
 		return true;
+	}
+
+	/* a line of the player's that a server made run does not become the
+	   value of a cvar that a server on another computer created, by a line
+	   with words of its own: it could read it with $. The line is an unknown
+	   command, as without that cvar. A cvar that a file of the player's
+	   created, or the game that runs here, is set, and one that the program
+	   has registered since with another default (FIX456). */
+	d = Cvar_FindServerDefault(v->name);
+
+	if (d && !strcmp(d->value, v->default_string) && (d->owner & TEXT_SERVER) &&
+		Cbuf_ExecutingLineForServer())
+	{
+		return false;
 	}
 
 	/* Another evil hack: The user has just changed 'game' trough
@@ -1815,27 +1889,44 @@ Cvar_ResetVar(cvar_t *var)
 {
 	const cvar_serverdefault_t *d;
 	const char *was = var->latched_string ? var->latched_string : var->string;
-	qboolean changed = strcmp(was, var->default_string) != 0;
+	const qboolean changed = strcmp(was, var->default_string) != 0;
+	const int before = Cvar_ServerWrote(var->name);
+	int owner;
 
 	Cvar_SetVar(var, var->default_string, false);
+	was = var->latched_string ? var->latched_string : var->string;
+
+	/* A reset that changed nothing changed no owner. */
+	if (!changed || strcmp(was, var->default_string))
+	{
+		return;
+	}
+
+	d = Cvar_FindServerDefault(var->name);
 
 	/* a default a server line created is the server's value: the
 	   reset leaves the cvar the server's (FIX168), and another server's
 	   also where the game that runs here resets it: the text is not its
-	   own (FIX455). A reset that changed nothing changed no owner. */
-	d = Cvar_FindServerDefault(var->name);
-
-	/* only while the default is still the one the server's line created:
-	   Cvar_Get replaces it when the engine registers the cvar later */
-	if (changed && d && !strcmp(d->value, var->default_string))
+	   own (FIX455). Only while the default is still the one the server's
+	   line created: Cvar_Get replaces it when the engine registers the
+	   cvar later */
+	if (d && !strcmp(d->value, var->default_string))
 	{
-		was = var->latched_string ? var->latched_string : var->string;
-
-		if (!strcmp(was, var->default_string))
-		{
-			Cvar_SetServerMark(var->name, TEXT_SERVER, "");
-		}
+		owner = Cvar_KeptOwner(d->owner);
 	}
+	/* any other is the player's or the program's: a server that puts it
+	   back wrote none of its words (FIX456) */
+	else if (Cvar_WriterOwner() == TEXT_SERVER)
+	{
+		owner = TEXT_LINE;
+	}
+	else
+	{
+		return;
+	}
+
+	Cvar_SetServerMark(var->name, var->latched_string ?
+			Cvar_OwnerOfTwo(before, owner) : owner, "");
 }
 
 static void

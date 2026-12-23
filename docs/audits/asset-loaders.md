@@ -192,7 +192,7 @@ area flood.
 | `CM_DecompressVis` | `row = (numclusters + 7) >> 3` | output length into `pvsrow`/`phsrow[MAX_MAP_LEAFS / 8]` | `numclusters` is at most 32768 (largest short + 1), so `row` is at most 4096 of 8192 | ok-by-construction |
 | `CMod_LoadEntityString` | lump length | `memcpy(map_entitystring, ..., numentitychars)` and the NUL after it | `l->filelen < 0`, `l->filelen >= sizeof(map_entitystring)` | ok |
 | `CMod_LoadEntityString` | `.ent` override length | `memcpy(map_entitystring, buffer, bufLen)` | `bufLen > 1 && bufLen < sizeof(map_entitystring) - 1` | ok |
-| `CMod_LoadEntityString` | map name | `strcmp(name + nameLen - 4, ".bsp")`, `memcpy(namewe, name, nameLen - 4)` | `nameLen > (MAX_QPATH - 1)` rejects long names; a name shorter than 4 would read before the string, but the server builds it as `maps/%s.bsp` | ok-by-construction |
+| `CMod_LoadEntityString` | map name | `strcmp(name + nameLen - 4, ".bsp")`, `memcpy(namewe, name, nameLen - 4)` | `nameLen > (MAX_QPATH - 1)` rejects long names; the server builds the name as `maps/%s.bsp`, but a client passes the server's text, and a name shorter than 4 was read from before the string; **fixed by FIX471** (`nameLen < 4` is asked first) | ok |
 | `CM_InitBoxHull` | `numleafs` | `box_leaf = &map_leafs[numleafs]` and three writes through it | the room check tested nodes, brushes, leafbrushes, brushsides and planes but not leafs | **defect D2, fixed in this branch** |
 | `CM_SetAreaPortalState` | `portalnum` (from the map's `func_areaportal` `style` key, see [entity strings](#entity-strings-and-map-fix-overrides)) | `portalopen[portalnum] = open` | was `if (portalnum > numareaportals)`: no lower bound; the upper test is off by one but stays inside the 1024-entry array because `numareaportals` is at most 256; now `(portalnum < 0) \|\| (portalnum >= numareaportals)` | **defect D3, negative side fixed in this branch, upper bound fixed by FIX23** |
 | `CM_ReadPortalState` | savegame bytes | `FS_Read(portalopen, sizeof(portalopen), f)` | fixed size | ok |
@@ -766,7 +766,7 @@ offset taken from the file, which is why the section is almost entirely `ok`.
 
 | Function | Field | Use | Check (quoted) or absence | Verdict |
 |---|---|---|---|---|
-| `CMod_LoadEntityString` | map `name` | `strcmp(name + nameLen - 4, ".bsp")`, `memcpy(namewe, name, nameLen - 4)` | `nameLen > (MAX_QPATH - 1)` rejects long names; a name shorter than 4 underflows `name + nameLen - 4`, but the server builds it as `maps/%s.bsp` (covered in the collision section) | ok-by-construction |
+| `CMod_LoadEntityString` | map `name` | `strcmp(name + nameLen - 4, ".bsp")`, `memcpy(namewe, name, nameLen - 4)` | `nameLen > (MAX_QPATH - 1)` rejects long names, and `nameLen < 4` short ones (**fixed by FIX471**, see the collision section) | ok |
 | `CMod_LoadEntityString` | `.ent` CRC | `snprintf(entname, sizeof(entname) - 1, "%s@%04x.ent", namewe, crc)` | `CRC_Block` over `l->filelen - 1`, `namewe` is `MAX_QPATH`, `entname` is 256; `snprintf` bounds the write | ok |
 | `CMod_LoadEntityString` | `.ent` file length | `memcpy(map_entitystring, buffer, bufLen)`, `map_entitystring[bufLen] = 0` | `bufLen > 1 && bufLen < sizeof(map_entitystring) - 1` | ok |
 | `CMod_LoadEntityString` | BSP entity lump length | `memcpy(map_entitystring, ..., numentitychars)` | `l->filelen < 0`, `l->filelen >= sizeof(map_entitystring)` (collision section) | ok |

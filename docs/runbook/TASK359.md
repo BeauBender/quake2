@@ -34,6 +34,10 @@ Points on an iPhone 17 at scale 1, not mirrored:
 | previous weapon | 721.8, 245.6, 44x44 | 0, 501.9, 44.2x44.2 |
 | next weapon, as before | 721.8, 291.8, 44x44 | 0, 548.3, 44.2x44.2 |
 
+The portrait column is for SDL's own safe area. The app also keeps clear of the rounded corners ([FIX421](FIX421.md))
+and has 18, 62, 366x778 there ([FIX207](FIX207.md)): the strip stays where it is, the previous weapon is at 18, 520.6
+and the next weapon at 18, 566.8, both 44x44.
+
 At `in_touch_scale` 0.5 the three are 22x22 points in landscape there, like every other button, and 44x44 in portrait;
 at 2 they are 88x88 in landscape, and in portrait the strip's are 80.4x80.4 and the previous weapon 88.4x88.4.
 

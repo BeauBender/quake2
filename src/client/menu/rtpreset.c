@@ -377,8 +377,12 @@ RTPreset_LoadSet(const char *name, const char *const *names, const char *const *
 		if (over[i] && strcmp(Cvar_VariableString(cv), over[i]))
 		{
 			Com_Printf("  %s: \"%s\" -> \"%s\"\n", cv, Cvar_VariableString(cv), over[i]);
-			Cvar_Set(cv, over[i]);
 			changed++;
+		}
+
+		if (over[i])
+		{
+			Cvar_SetByPlayer(cv, over[i]);   /* "keep": the player chose the result, also a server's number (FIX443) */
 		}
 	}
 

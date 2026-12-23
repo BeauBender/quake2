@@ -8,8 +8,9 @@
 #   function  starts exactly one column-0 "NAME(" line of the file; its body
 #             ends at the next column-0 "}"
 #   fix       named in every message
-#   guard     the one preprocessor conditional the body may hold, or "-"; not
-#             "#if 0", which a mutant adds
+#   guard     the preprocessor conditionals the body holds, all and in order,
+#             joined by ";" ("#else" is one of them), or "-"; never "#if 0",
+#             which a mutant adds
 #   text      code the body must hold, more than braces and without comments:
 #             the body's are taken out, so a "//" or a "/*" outside a string
 #             is refused. White space does not matter. The first " ... ", with
@@ -23,13 +24,14 @@
 # function is gone, or whose function is defined twice; a body without the
 # text (removed, commented out, its result ignored);
 # "if (0)" or "if (false)" anywhere in the body; and any "#if", "#ifdef",
-# "#ifndef", "#elif" or "#else" in the body other than the row's guard
-# ("#if 0" among them).
+# "#ifndef", "#elif" or "#else" in the body that is not the next one of the
+# row's guard ("#if 0" among them); a conditional of the guard that the body
+# no longer holds.
 # NOT caught: an early "return" or a "goto" before the site, a conditional
 # "return" inside the code "..." stands for, "if (1 == 2)",
 # "while (0)", a further "if (...)" written before the site, the site moved
-# under or away from the row's own guard where the text does not hold the
-# guard, an "#if 0" around the whole function, a macro that redefines a held
+# under or away from the row's own guard (or into another branch) where the
+# text does not hold the guard, an "#if 0" around the whole function, a macro that redefines a held
 # name, a second, unguarded copy of a guarded line elsewhere, an argument
 # changed before the site, a later statement that undoes the site or overwrites
 # its result, and a "//" comment line ending in a backslash just above the
@@ -53,6 +55,11 @@ src/client/sound/ogg.c@OGG_LoadAsWav@FIX105@-@if (!S_VorbisDecoded(info, read_fr
 src/client/cl_main.c@CL_Precache_f@FIX262@-@return; } CL_StartPrecache();
 src/client/refresh/metal/common/rm_safe_window.h@rm_safe_window@FIX421@#if defined(__APPLE__) && TARGET_OS_IOS@if (SDL_GetWindowSize(win, &w, &h) && rm_corner_insets(win, corner)) { rm_safe_area_corners(w, h, &safe, corner); r->x = safe.x; r->y = safe.y; r->w = safe.w; r->h = safe.h;
 src/client/menu/qmenu.c@Menu_DrawStatusBar@FIX421@#if !defined(__APPLE__) || !TARGET_OS_IOS@#if !defined(__APPLE__) || !TARGET_OS_IOS else { Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0); } #endif
+src/client/vid/vid.c@VID_LoadRenderer@FIX435@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@if (!VID_HasRenderer(vid_renderer->string)) { ... return false; } GetRefAPI = (GetRefAPI_t)Sys_LoadLibrary(reflib_path, "GetRefAPI", &reflib_handle);
+src/common/filesystem.c@FS_InitFilesystem@TASK361@#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY);#ifndef DEDICATED_ONLY@FS_BuildGenericSearchPath(); ... FS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);
+src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, STATIC_RENDERER_NAME, sizeof(vid_loaded_renderer));
+src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, vid_renderer->string, sizeof(vid_loaded_renderer));
+src/client/cl_console.c@Con_DrawConsole@FIX432@-@int keep43 = Con_BackKeep43(con_backaspect->value, VID_RunningRenderer()); Con_BackRect(viddef.width, viddef.height, lines, keep43,
 EOF
 
 # the analysis of one row: prints what is wrong and exits 1, or prints the
@@ -100,13 +107,13 @@ END {
 		if (index(src[i], head) == 1) { defs++; first = i }
 	if (defs == 0) die("the function is gone")
 	if (defs > 1) die("the function is defined " defs " times")
-	guard = squeeze(ENVIRON["GUARD"])
+	n = split(ENVIRON["GUARD"], guard, ";")
 	body = ""
 	for (i = first; i <= NR; i++) {
 		s = squeeze(src[i])
 		# "if" covers #ifdef and #ifndef too
-		if (s ~ /^#(if|elif|else)/ && s != guard)
-			die("a preprocessor conditional that is not the row's guard: " src[i])
+		if (s ~ /^#(if|elif|else)/ && s != squeeze(guard[++k]))
+			die("a preprocessor conditional that is not the next of the row's guard: " src[i])
 		start[i] = length(body) + 1; len[i] = length(s)
 		body = body s; last = i
 		if (src[i] ~ /^}/) break
@@ -128,6 +135,8 @@ END {
 			mark(p + length(a) + q - 1, length(b))
 		}
 		mark(p, length(a))
+		if (k < n && ENVIRON["GUARD"] != "-")
+			die("a preprocessor conditional of the row's guard is gone: " guard[k + 1])
 		out = ""
 		for (i = first; i <= last; i++) if (i in held) out = out " " i
 		print substr(out, 2)
@@ -183,7 +192,7 @@ edit() {
 	NR == a && mode == "if0" { print "\tif (0) {" }
 	NR == a && mode == "hashif0" { print "#if 0" }
 	NR == a && mode ~ /^#/ { print mode }
-	NR >= a && NR <= b && mode == "comment" { $0 = "//" $0 }
+	NR >= a && NR <= b && mode == "comment" && $0 !~ /^[ \t]*#/ { $0 = "//" $0 }
 	NR == a && mode == "ignored" { sub(/if *\(/, "(void)(") }
 	mode == "reflow" && index(held, " " NR " ") && $0 !~ /^[ \t]*#|["\047]|\/[\/*]|\*\// {
 		gsub(/ /, "  ")
@@ -301,6 +310,17 @@ CL_Other(void)\
 { if (cls.state) { return; } CL_StartPrecache();\
 }/;}'
 hand corners-if-false rm_safe_area_corners 's/^\([[:space:]]*\)rm_safe_area_corners(/\1if (false) rm_safe_area_corners(/' "the body holds if (false)"
+
+# the call that loads the renderer library moved in front of the refusal
+hand load-before-refusal VID_HasRenderer '/\/\/ Check if the renderer libs exists\./s/.*/	GetRefAPI = (GetRefAPI_t)Sys_LoadLibrary(reflib_path, "GetRefAPI", \&reflib_handle);/;/\/\/ Mkay, /{n;d;}'
+# a conditional of the row's guard, once more than the guard holds it
+hand guard-listed-twice VID_HasRenderer '/\/\/ Check if the renderer libs exists\./s/.*/#ifdef STATIC_MODULES/' "a preprocessor conditional"
+
+# the last conditional of the guard gone, the text still there
+hand guard-last-gone VID_HasRenderer '/STATIC_RENDERER_NAME, sizeof(vid_loaded_renderer));/{n;d;}' "a preprocessor conditional of the row's guard is gone"
+# the window asked before there is a search path to look in
+hand choose-before-search-path FS_ChooseGameData 's/^\tFS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);$//;s/^\tFS_BuildGenericSearchPath();$/\tFS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir); FS_BuildGenericSearchPath();/'
+hand console-result-ignored Con_BackKeep43 's/int keep43 = Con_BackKeep43(/int keep43 = 0; (void)Con_BackKeep43(/'
 
 # accepted PATTERN LINE: LINE put just above the site of the first row that
 # holds PATTERN is harmless

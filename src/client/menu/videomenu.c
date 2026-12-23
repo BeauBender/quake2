@@ -305,17 +305,17 @@ ApplyFilter(void* unused)
 		case ref_gl1:
 			if (s_filter_list.curvalue < gl_filter_list_len)
 			{
-				Cvar_Set("gl_texturemode", gl_filter_list[s_filter_list.curvalue]);
+				Cvar_SetByPlayer("gl_texturemode", gl_filter_list[s_filter_list.curvalue]);
 			}
 			break;
 		case ref_soft:
 			if (s_filter_list.curvalue == 0)
 			{
-				Cvar_Set("sw_texture_filtering", "0");
+				Cvar_SetByPlayer("sw_texture_filtering", "0");
 			}
 			else if (s_filter_list.curvalue == 1)
 			{
-				Cvar_Set("sw_texture_filtering", "1");
+				Cvar_SetByPlayer("sw_texture_filtering", "1");
 			}
 			break;
 		default:
@@ -510,7 +510,7 @@ SetScreenRule(menucommon_s *item, vidscr_t id, const char **names)
  * (VID_MenuRestarted, NowCheck). Only an item marks a value: one that the
  * console, a configuration file or a server set restarts nothing.
  */
-typedef struct { float value; qboolean servers; } was_t;	/* a cvar's value, and whether a server wrote it */
+typedef struct { float value; int servers; } was_t;	/* a cvar's value, and whose it is, a TEXT_* */
 typedef struct
 {
 	was_t opened;	/* as the player found it when the video page opened */
@@ -518,13 +518,15 @@ typedef struct
 	const menucommon_s *item;	/* the item the player changed it with; NULL: none, and nothing waits */
 	qboolean waits;	/* the restart that is asked for has it: */
 	float want;	/* the player's value */
+	qboolean took;	/* the value was a server's until an item wrote it, and no line of the player's has written it since: */
+	float set;	/* what the pages wrote last (VID_MenuTick) */
 } leave_t;
 
 static leave_t s_leave[VIDLEAVE_NUM];
 static char s_leave_renderer[32];	/* the renderer that the restart starts again; empty: "apply" chose one, or no restart */
 static qboolean s_leave_servers;	/* a server chose it */
 static qboolean s_video_open;	/* the video page is open, or under the page that is */
-static struct { const char *cvar, *label; float want; was_t old; } s_now;	/* a change for the renderer's next frame */
+static struct { const char *cvar, *label; float want; was_t old; qboolean took; } s_now;	/* a change for the renderer's next frame */
 static char s_said[384];	/* what was put back */
 static qboolean s_said_due;	/* and the player has not been told */
 
@@ -548,7 +550,7 @@ static int s_gfx_found;	/* the preset in force when the page was opened, or writ
  * (VID_MenuHoldScreen).
  */
 #define TRY_SECONDS 15
-typedef struct { char value[64]; qboolean servers; } screen_t;	/* one of the three, and whether a server wrote it */
+typedef struct { char value[64]; int servers; } screen_t;	/* one of the three, and whose it is, a TEXT_* */
 static screen_t s_ran[VIDSCREEN_NUM];	/* as the running renderer started with them */
 static struct
 {
@@ -605,16 +607,20 @@ Was(const char *cvar)
 	return (was_t){ Cvar_VariableValue(cvar), Cvar_ServerWrote(cvar) };
 }
 
-/* A server's value is not put back over one that is the player's by now ("restore my settings", a line of
-   their own): it would be saved as theirs (FIX158). */
+/* The value with its writer. A server's is not put back over one that is the player's by now ("restore my settings", a
+   line of their own), only over an item's that took the cvar from the server: took (FIX158, FIX443). */
 static qboolean
-PutBack(const char *cvar, was_t old)
+PutBack(const char *cvar, was_t old, qboolean took)
 {
-	if (old.servers && !Cvar_ServerWrote(cvar))
+	char text[64];
+
+	if (old.servers && !took && !Cvar_ServerWrote(cvar))
 	{
 		return false;
 	}
 	Cvar_SetValue(cvar, old.value);
+	Q_strlcpy(text, Cvar_VariableString(cvar), sizeof(text));
+	Cvar_PutBack(cvar, text, old.servers);	/* the same one: it changes the writer alone */
 	return true;
 }
 
@@ -632,9 +638,10 @@ LeaveRow(const char *cvar)
 	return NULL;
 }
 
-/* the player moved item, also when that wrote nothing: its value stands, over a preset picked before (GfxLeave) */
+/* the player moved item, also when that wrote nothing: its value stands, over a preset picked before (GfxLeave);
+   servers: the value before it was a server's */
 static void
-LeaveMark(const menucommon_s *item, const char *cvar)
+LeaveMark(const menucommon_s *item, const char *cvar, qboolean servers)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
@@ -645,7 +652,14 @@ LeaveMark(const menucommon_s *item, const char *cvar)
 		leave_t *l = LeaveRow(cvar);
 
 		/* set back to what it was, it is no change, and does not wait */
-		l->want = Cvar_VariableValue(cvar);
+		l->want = l->set = Cvar_VariableValue(cvar);
+		l->took |= servers;
+		/* the player chose the number that a server had written: it is theirs, there too */
+		if (!Cvar_ServerWrote(cvar))
+		{
+			l->opened.servers = Differs(l->want, l->opened.value) ? l->opened.servers : TEXT_PLAYER;
+			l->running.servers = Differs(l->want, l->running.value) ? l->running.servers : TEXT_PLAYER;
+		}
 		l->item = (Differs(l->want, l->opened.value) && Differs(l->want, l->running.value)) ? item : NULL;
 		l->waits = l->waits && l->item;
 	}
@@ -656,13 +670,15 @@ SliderChanged(void *self)
 {
 	const menuslider_s *s = (const menuslider_s *)self;
 
-	LeaveMark(&s->generic, s->cvar);
+	LeaveMark(&s->generic, s->cvar, s->by_server);
 }
 
-/* the player moved item: its cvar is written here, there and then */
+/* the player moved item: its cvar is written here, there and then, and is theirs, also over a server's value (FIX443) */
 static void
 ItemWrite(const menucommon_s *item, const char *cvar, float value)
 {
+	const qboolean servers = cvar && Cvar_ServerWrote(cvar);
+
 	if (!cvar)
 	{
 		return;
@@ -673,12 +689,13 @@ ItemWrite(const menucommon_s *item, const char *cvar, float value)
 		{
 			s_now.old = Was(cvar);
 		}
+		s_now.took |= servers;
 		s_now.cvar = cvar;
 		s_now.label = item->name;
 		s_now.want = value;
 	}
-	Cvar_SetValue(cvar, value);
-	LeaveMark(item, cvar);
+	Cvar_SetValueByPlayer(cvar, value);
+	LeaveMark(item, cvar, servers);
 }
 
 /* the one place of these pages that restarts the renderer; it starts at the next frame */
@@ -796,7 +813,7 @@ NowCheck(void)
 		return;
 	}
 	s_now.cvar = NULL;
-	if (cvar && Differs(Cvar_VariableValue(cvar), s_now.want) && PutBack(cvar, s_now.old))
+	if (cvar && Differs(Cvar_VariableValue(cvar), s_now.want) && PutBack(cvar, s_now.old, s_now.took))
 	{
 		Say("The renderer does not take this.", va("\n%s", s_now.label));
 		PagesRefresh();
@@ -1230,6 +1247,14 @@ VID_MenuTick(void)
 	{
 		s_kept = ChoicesKeep();
 	}
+	/* before the renderer sees what the pages wrote, another value is a line's */
+	for (int i = 0; i < VIDLEAVE_NUM; i++)
+	{
+		const char *cvar = VidRules_LeaveCvar(i);
+
+		s_leave[i].took = s_leave[i].took && !Differs(Cvar_VariableValue(cvar), s_leave[i].set);
+	}
+	s_now.took = s_now.cvar && s_now.took && !Differs(Cvar_VariableValue(s_now.cvar), s_now.want);
 	if (s_try.state != TRY_ASK)
 	{
 		return;
@@ -1287,7 +1312,7 @@ HdrChanged(void *unused)
 {
 	if (!(s_hdr_list.generic.flags & QMF_GRAYED))
 	{
-		Cvar_SetValue("r_hdr", (float)(s_hdr_list.curvalue == 1));
+		Cvar_SetValueByPlayer("r_hdr", (float)(s_hdr_list.curvalue == 1));
 	}
 	HdrMenu_Rules();
 }
@@ -1415,11 +1440,15 @@ static int s_tune_rows;
 static void
 TuneReadPair(const vidrt_control_t *c, float *a, float *b)
 {
-	if (sscanf(Cvar_VariableString(c->cvar), "%f %f", a, b) != 2 &&
-		sscanf(c->def, "%f %f", a, b) != 2)
-	{
-		*a = *b = 0.0f;
-	}
+	float def_a = 0.0f, def_b = 0.0f;
+	const qboolean pair = sscanf(Cvar_VariableString(c->cvar), "%f %f", a, b) == 2;
+
+	sscanf(c->def, "%f %f", &def_a, &def_b);
+
+	/* a half that Metal does not take (rm_rtsun_angles_in), or no number, is the default's, shown and written back
+	   with the other one (FIX443) */
+	*a = (pair && 0.0f <= *a && *a <= 90.0f) ? *a : def_a;
+	*b = (pair && 0.0f <= *b && *b < 360.0f) ? *b : def_b;
 }
 
 static int
@@ -1588,22 +1617,28 @@ TuneChanged(void *self)
 	{
 		/* a mode the GPU lacks is skipped, as on the renderer's page: the renderer would put back a lower
 		   one at the next frame, and a step up would never get past it (TASK175) */
-		l->curvalue = VidRules_ScalerStep(MetalModeMask(), VidRules_ScalerIndex(Cvar_VariableValue(c->cvar)),
-				l->curvalue);
+		const int was = VidRules_ScalerIndex(Cvar_VariableValue(c->cvar)), want = l->curvalue;
+
+		l->curvalue = VidRules_ScalerStep(MetalModeMask(), was, want);
+
+		if (l->curvalue == was && want != was)
+		{
+			return;   /* there is no other: a server's mode, maybe one the GPU lacks, stays the server's (FIX443) */
+		}
 	}
 	v = c->min + c->step * (float)l->curvalue;
 	if (c->part == 1 || c->part == 2)
 	{
 		TuneReadPair(c, &a, &b);
 		Com_sprintf(buf, sizeof(buf), "%g %g", (c->part == 1) ? v : a, (c->part == 2) ? v : b);
-		Cvar_Set(c->cvar, buf);
+		Cvar_SetByPlayer(c->cvar, buf);
 	}
 	else if (c->part == VIDTUNE_PART_DEBUG)
 	{
 		/* one view at a time */
 		for (int i = 1; i < VidRules_NumDebugViews(); i++)
 		{
-			Cvar_SetValue(VidRules_DebugView(i), (i == l->curvalue) ? 1.0f : 0.0f);
+			Cvar_SetValueByPlayer(VidRules_DebugView(i), (i == l->curvalue) ? 1.0f : 0.0f);
 		}
 		/* TASK190 slice 3: Ray traced's scaler row reads off while a view it draws is chosen, and shows it */
 		TuneMenu_Values();
@@ -1810,7 +1845,7 @@ OptWriteRank(const int rank[VIDOPT_NPRI], int n)
 			Q_strlcpy(text + strlen(text), " ", (int)sizeof(text) - (int)strlen(text));
 		}
 	}
-	Cvar_Set("optimize_rank", text);
+	Cvar_SetByPlayer("optimize_rank", text);
 }
 
 static void
@@ -1956,7 +1991,14 @@ OptRun(void *unused)
 		return;
 	}
 	M_SetArmed(&s_opt_armed, 0);
-	Cvar_Set("optimize_target", s_opt_target.buffer);
+	if (s_opt_target.generic.touched)
+	{
+		Cvar_SetByPlayer("optimize_target", s_opt_target.buffer);
+	}
+	else
+	{
+		Cvar_SetBack("optimize_target", s_opt_target.buffer, s_opt_target.by_server);
+	}
 	Com_sprintf(cmd, sizeof(cmd), "optimize run %s\n", s_opt_name.buffer);
 	Optimize_FromMenu();   /* its end opens the result screen (TASK332) */
 	Cbuf_AddText(cmd);
@@ -2254,6 +2296,7 @@ OptMenu_Init(void)
 
 	OptAddField(&s_opt_target, VidRules_OptimizeLabel(VIDOPT_TARGET), Cvar_VariableString("optimize_target"), 12,
 		(y += 20));
+	s_opt_target.by_server = Cvar_ServerWrote("optimize_target");
 	OptAddField(&s_opt_name, VidRules_OptimizeLabel(VIDOPT_NAME), "optimized", VIDPRESET_MAXNAME, (y += 10));
 	OptAddAction(&s_opt_run, s_opt_run_text, (y += 20), OptRun);
 	OptAddAction(&s_opt_cancel, VidRules_OptimizeLabel(VIDOPT_CANCEL), (y += 10), OptCancel);
@@ -2313,7 +2356,7 @@ RTSwitchChanged(void *self)
 
 	if (c)
 	{
-		Cvar_SetValue(c->cvar, (float)l->curvalue);
+		Cvar_SetValueByPlayer(c->cvar, (float)l->curvalue);
 	}
 
 	RTMenu_Rules();
@@ -2328,7 +2371,7 @@ RTChoiceChanged(void *self)
 	if (c)
 	{
 		/* the only choice row is r_rt_ao_scale: full, 1/2, 1/3 */
-		Cvar_SetValue(c->cvar, VidRules_AOScaleValue(l->curvalue));
+		Cvar_SetValueByPlayer(c->cvar, VidRules_AOScaleValue(l->curvalue));
 	}
 }
 
@@ -2378,7 +2421,7 @@ RTResetDefaults(void *unused)
 			continue;
 		}
 
-		Cvar_Set(c->cvar, c->def);
+		Cvar_SetByPlayer(c->cvar, c->def);
 	}
 
 	RTMenu_Values();
@@ -2522,8 +2565,8 @@ PresentationChanged(void *unused)
 	{
 		const int shown = s_pres_list.curvalue;
 
-		PutBack(cvar, LeaveRow(cvar)->opened);
-		LeaveMark(&s_pres_list.generic, cvar);
+		PutBack(cvar, LeaveRow(cvar)->opened, LeaveRow(cvar)->took);
+		LeaveMark(&s_pres_list.generic, cvar, false);
 		PagesRefresh();   /* a preset may be in force again */
 		s_pres_list.curvalue = shown;
 	}
@@ -2585,8 +2628,8 @@ PerfDisplayChanged(void *unused)
 	if (r.enabled)
 	{
 		PerfDisplay_Values(s_perf_list.curvalue, &showfps, &hud);
-		Cvar_SetValue("cl_showfps", showfps);
-		Cvar_SetValue("metal_hud", hud);
+		Cvar_SetValueByPlayer("cl_showfps", showfps);
+		Cvar_SetValueByPlayer("metal_hud", hud);
 	}
 }
 
@@ -2843,6 +2886,10 @@ GfxLeave(void)
 			s_now.cvar = NULL;	/* what is written over it is no refusal */
 		}
 		restart |= GfxWrite(i, v, false);
+		if (LeaveRow(cvar))
+		{
+			LeaveRow(cvar)->set = Cvar_VariableValue(cvar);	/* the pages', no line's */
+		}
 	}
 	s_gfx_try.waits |= restart;
 	return restart ? 2 : 1;
@@ -3471,7 +3518,7 @@ VideoMenu_Init(void)
 	s_fs_box.generic.x = 0;
 	s_fs_box.generic.y = (y += 10);
 	s_fs_box.itemnames = fullscreen_names;
-	s_fs_box.curvalue = (int)vid_fullscreen->value;
+	s_fs_box.curvalue = isfinite(vid_fullscreen->value) ? (int)vid_fullscreen->value : 0;
 
 	/* iOS has one screen: the display is shown greyed with its reason (the desktop menu has no such row, its display is a cvar) */
 	if (VID_PLATFORM == VIDPLAT_IOS)
@@ -3926,6 +3973,11 @@ VID_MenuRestarted(void)
 	}
 	if (s_try.state == TRY_START && TryRefused())
 	{
+		/* what this renderer put in the place of an item's value is no line's (VID_MenuTick) */
+		for (int i = 0; i < VIDLEAVE_NUM; i++)
+		{
+			s_leave[i].set = Cvar_VariableValue(VidRules_LeaveCvar(i));
+		}
 		return;
 	}
 	failed = s_leave_renderer[0] && strcmp(s_leave_renderer, s_built_renderer);
@@ -3940,7 +3992,7 @@ VID_MenuRestarted(void)
 		const char *cvar = VidRules_LeaveCvar(i);
 		const float now = Cvar_VariableValue(cvar);
 
-		if (l->waits && (failed || Differs(now, l->want)) && PutBack(cvar, l->running))
+		if (l->waits && (failed || Differs(now, l->want)) && PutBack(cvar, l->running, l->took))
 		{
 			Q_strlcat(labels, va("\n%s", l->item->name), sizeof(labels));
 			again |= failed || Differs(now, l->running.value);

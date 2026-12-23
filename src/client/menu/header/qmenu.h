@@ -101,6 +101,8 @@ typedef struct
 	void (*statusbarfunc)(void *self);
 	void (*ownerdraw)(void *self);
 	void (*cursordraw)(void *self);
+
+	qboolean touched; /* a key or a pointer moved the list, or a key edited the field, since the page was built (FIX443) */
 } menucommon_s;
 
 typedef struct
@@ -120,7 +122,7 @@ typedef struct
 	int length;
 	int visible_length;
 
-	qboolean by_server; /* whose the text was, for M_FieldToCvar (FIX454) */
+	int by_server; /* a TEXT_*: whose the text is, or a part of it, for M_FieldToCvar (FIX454, FIX443) */
 } menufield_s;
 
 typedef struct
@@ -133,6 +135,8 @@ typedef struct
 	float	slidestep;
 	char *	printformat;
 	qboolean	abs;
+
+	qboolean by_server; /* the value that the last step changed was a server's, for the page's callback (FIX443) */
 } menuslider_s;
 
 typedef struct

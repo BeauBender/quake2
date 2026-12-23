@@ -652,19 +652,23 @@ SV_FinalMessage(char *message, qboolean reconnect)
 {
 	int i;
 	client_t *cl;
+	sizebuf_t msg;
+	byte msg_buf[MAX_MSGLEN];
 
-	SZ_Clear(&net_message);
-	MSG_WriteByte(&net_message, svc_print);
-	MSG_WriteByte(&net_message, PRINT_HIGH);
-	MSG_WriteString(&net_message, message);
+	/* not net_message: the client here can still be reading from that,
+	   when a line that it runs in between ends the server (FIX486) */
+	SZ_Init(&msg, msg_buf, sizeof(msg_buf));
+	MSG_WriteByte(&msg, svc_print);
+	MSG_WriteByte(&msg, PRINT_HIGH);
+	MSG_WriteString(&msg, message);
 
 	if (reconnect)
 	{
-		MSG_WriteByte(&net_message, svc_reconnect);
+		MSG_WriteByte(&msg, svc_reconnect);
 	}
 	else
 	{
-		MSG_WriteByte(&net_message, svc_disconnect);
+		MSG_WriteByte(&msg, svc_disconnect);
 	}
 
 	/* stagger the packets to crutch operating system limited buffers */
@@ -681,8 +685,8 @@ SV_FinalMessage(char *message, qboolean reconnect)
 	{
 		if (cl->state >= cs_connected)
 		{
-			Netchan_Transmit(&cl->netchan, net_message.cursize,
-					net_message.data);
+			Netchan_Transmit(&cl->netchan, msg.cursize,
+					msg.data);
 		}
 	}
 
@@ -690,8 +694,8 @@ SV_FinalMessage(char *message, qboolean reconnect)
 	{
 		if (cl->state >= cs_connected)
 		{
-			Netchan_Transmit(&cl->netchan, net_message.cursize,
-					net_message.data);
+			Netchan_Transmit(&cl->netchan, msg.cursize,
+					msg.data);
 		}
 	}
 }
