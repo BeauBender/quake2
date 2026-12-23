@@ -2274,6 +2274,13 @@ endif
 $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += -fvisibility=hidden
 $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_PRIVATE = yes
 
+# test_soft_border.c (FIX515) includes that renderer too, with the client's
+# screen, console and view, which the other tests have as stubs
+$(TESTDIR)/tests/unit/test_soft_border.o : $(wildcard src/client/refresh/soft/*.c)
+$(TESTDIR)/tests/unit/test_soft_border.o : src/client/cl_console.c src/client/cl_screen.c src/client/cl_view.c
+$(TESTDIR)/tests/unit/test_soft_border.o : TEST_CFLAGS += $(SDLCFLAGS) -fvisibility=hidden
+$(TESTDIR)/tests/unit/test_soft_border.o : TEST_PRIVATE = yes
+
 # test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
 # that the engine has too are the engine's, not a second definition
 $(TESTDIR)/tests/unit/test_gamemap.o : src/game/g_main.c

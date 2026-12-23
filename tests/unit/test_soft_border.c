@@ -1,0 +1,329 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * The border around a small view (viewsize under 100) in the software
+ * renderer after the loading screen (FIX515). The screen code, the
+ * console and the view (cl_screen.c, cl_console.c, cl_view.c) and the
+ * renderer (src/client/refresh/soft) are included whole and draw into
+ * the renderer's own frame buffers: SCR_UpdateScreen, CL_PrepRefresh
+ * with the loading screen's frames, and RE_Init to RE_EndFrame.
+ *
+ * Stand-ins: the window and SDL's calls, the image files, and the 3D
+ * view, which is one fill. The menu and the status bar's pictures are
+ * the suite's empty stubs and no text is shown in the game's frames, so a
+ * pixel of the border that is not the tile's was left there by the
+ * loading screen. The status bar still marks where it is.
+ *
+ * Starting the renderer and the client is taken from the tests of
+ * FIX466 (test_soft_buffer.c), cut down to what this test needs. All
+ * names in this object are its own (TEST_PRIVATE in the Makefile).
+ *
+ * =======================================================================
+ */
+
+#include <SDL3/SDL.h>
+
+#include "test.h"
+
+/* the one name that stays visible, and test_soft_buffer.c has it too */
+#define GetRefAPI Border_GetRefAPI
+
+#include "../../src/client/refresh/soft/header/local.h"
+#include "../../src/client/refresh/soft/sw_main.c"
+#include "../../src/client/refresh/soft/sw_aclip.c"
+#include "../../src/client/refresh/soft/sw_alias.c"
+#include "../../src/client/refresh/soft/sw_bsp.c"
+#include "../../src/client/refresh/soft/sw_draw.c"
+#include "../../src/client/refresh/soft/sw_edge.c"
+#include "../../src/client/refresh/soft/sw_image.c"
+#include "../../src/client/refresh/soft/sw_light.c"
+#include "../../src/client/refresh/soft/sw_misc.c"
+#include "../../src/client/refresh/soft/sw_part.c"
+#include "../../src/client/refresh/soft/sw_poly.c"
+#include "../../src/client/refresh/soft/sw_polyset.c"
+#include "../../src/client/refresh/soft/sw_rast.c"
+#include "../../src/client/refresh/soft/sw_scan.c"
+#include "../../src/client/refresh/soft/sw_sprite.c"
+#include "../../src/client/refresh/soft/sw_surf.c"
+
+#include "../../src/client/cl_console.c"
+#include "../../src/client/cl_screen.c"
+#include "../../src/client/cl_view.c"
+#include "stub_client.h"
+
+/* src/client/refresh/files/common.c's */
+refdef_t r_newrefdef;
+viddef_t vid;
+
+/* ---- what the renderer calls ---- */
+
+#define WIDE_W 1720
+#define WIDE_H 720
+#define THING(type) ((type *)(void *)&sdl_thing)
+static int sdl_thing;
+static int win_w, win_h;                        /* the window */
+static Uint32 sdl_pixels[WIDE_W * WIDE_H];      /* what the texture is written through */
+
+bool SDL_LockTexture(SDL_Texture *t, const SDL_Rect *r, void **pixels, int *pitch)
+{ *pixels = sdl_pixels; *pitch = win_w * 4; return true; }
+void SDL_UnlockTexture(SDL_Texture *t) { }
+SDL_Texture *SDL_CreateTexture(SDL_Renderer *r, SDL_PixelFormat f, SDL_TextureAccess a, int w, int h) { return THING(SDL_Texture); }
+void SDL_DestroyTexture(SDL_Texture *t) { }
+SDL_Renderer *SDL_CreateRenderer(SDL_Window *w, const char *name) { return THING(SDL_Renderer); }
+void SDL_DestroyRenderer(SDL_Renderer *r) { }
+bool SDL_SetRenderVSync(SDL_Renderer *r, int vsync) { return true; }
+void *SDL_GetRenderMetalLayer(SDL_Renderer *r) { return NULL; }
+bool SDL_SetRenderDrawColor(SDL_Renderer *r, Uint8 red, Uint8 g, Uint8 b, Uint8 a) { return true; }
+bool SDL_RenderClear(SDL_Renderer *r) { return true; }
+bool SDL_RenderTexture(SDL_Renderer *r, SDL_Texture *t, const SDL_FRect *s, const SDL_FRect *d) { return true; }
+bool SDL_RenderPresent(SDL_Renderer *r) { return true; }
+bool SDL_GetCurrentRenderOutputSize(SDL_Renderer *r, int *w, int *h) { *w = win_w; *h = win_h; return true; }
+SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *w) { return 0; }
+bool SDL_SetWindowTitle(SDL_Window *w, const char *title) { return true; }
+const char *SDL_GetError(void) { return ""; }
+
+#define TILE 5                                  /* the border's colour */
+#define OTHER 9                                 /* the view's and the console's */
+static byte tile_pixels[64 * 64], other_pixels[128 * 128];
+static image_t tile = { .width = 64, .height = 64, .asset_width = 64, .asset_height = 64,
+	.mip_levels = 1, .pixels = { tile_pixels } };
+static image_t other = { .width = 128, .height = 128, .asset_width = 128, .asset_height = 128,
+	.mip_levels = 1, .pixels = { other_pixels } };
+
+struct image_s *
+R_FindPic(const char *name, findimage_t find)
+{
+	return strcmp(name, "backtile") ? &other : &tile;
+}
+
+struct image_s *R_LoadImage(const char *name, const char *namewe, const char *ext, imagetype_t type, qboolean retex, loadimage_t load) { return NULL; }
+int registration_sequence;
+void SmoothColorImage(unsigned *dst, size_t size, size_t rstep) { }
+qboolean ResizeSTB(const byte *in, int w, int h, byte *out, int ow, int oh) { return false; }
+void Mod_Init(void) { }
+void Mod_FreeAll(void) { }
+void Mod_Modellist_f(void) { }
+
+void
+GetPCXPalette(byte **map, unsigned *palette)
+{
+	*map = calloc(1, 64 * 256 + 256 * 256);
+	memset(palette, 0, 1024);
+}
+
+static int load_file(const char *name, void **buf) { *buf = calloc(1, 65536); return 65536; }
+static void free_file(void *buf) { free(buf); }
+static qboolean mode_info(int *w, int *h, int mode) { *w = win_w; *h = win_h; return true; }
+static void menu_init(void) { }
+
+static qboolean
+init_graphics(int fullscreen, int *w, int *h)
+{
+	viddef.width = *w;
+	viddef.height = *h;
+	return RE_InitContext(THING(SDL_Window));
+}
+
+/* ---- what the client calls, as vid.c hands it on ---- */
+
+static int untiled;     /* pixels of the border that are not the tile's, as the frame ends */
+static int tiled;       /* calls of the tile drawing */
+static int loading;     /* frames of the loading screen that went over all of the border */
+
+void
+R_EndFrame(void)
+{
+	int i;
+
+	for (untiled = i = 0; i < win_w * win_h; i++)
+	{
+		const int x = i % win_w - scr_vrect.x, y = i / win_w - scr_vrect.y;
+
+		untiled += (x < 0 || x >= scr_vrect.width || y < 0 || y >= scr_vrect.height) &&
+			vid_buffer[i] != TILE;
+	}
+
+	loading += !cl.refresh_prepped && untiled == win_w * win_h - scr_vrect.width * scr_vrect.height;
+	RE_EndFrame();
+}
+
+void
+Draw_TileClear(int x, int y, int w, int h, const char *name)
+{
+	tiled++;
+	RE_Draw_TileClear(x, y, w, h, name);
+}
+
+void R_BeginFrame(float s) { RE_BeginFrame(s); }
+void R_RenderFrame(refdef_t *fd) { RE_Draw_Fill(fd->x, fd->y, fd->width, fd->height, OTHER); }
+void Draw_Fill(int x, int y, int w, int h, int c) { RE_Draw_Fill(x, y, w, h, c); }
+void Draw_StretchPic(int x, int y, int w, int h, const char *n) { RE_Draw_StretchPic(x, y, w, h, n); }
+void Draw_CharScaled(int x, int y, int num, float scale) { RE_Draw_CharScaled(x, y, num, scale); }
+void R_BeginRegistration(const char *map) { }
+void R_EndRegistration(void) { }
+void CL_RegisterTEntModels(void) { }
+
+/* ---- the test ---- */
+
+/* VID_CheckChanges with vid_restart, the module linked in */
+static void
+restart_renderer(void)
+{
+	cl.refresh_prepped = false;
+	cl.cinematicpalette_active = false;
+	RE_Shutdown();
+	T_CHECK(RE_Init());
+}
+
+/* The renderer's part of CL_Frame, n times: a map that is not ready is
+   loaded, which draws the loading screen, and then the game is drawn.
+   Returns the frames of the game with a border pixel that is not the
+   tile's, and the calls of the tile drawing in them. */
+static int
+game_frames(int n, int *draws)
+{
+	int wrong = 0;
+
+	for (*draws = 0; n > 0; n--)
+	{
+		if (SCR_PrepRefreshDue())
+		{
+			loading = 0;
+			CL_PrepRefresh();
+			/* more than the three frames SCR_TileClear looks at */
+			T_CHECK(loading > 3);
+		}
+
+		tiled = 0;
+		SCR_UpdateScreen();
+		wrong += untiled != 0;
+		*draws += tiled;
+	}
+
+	return wrong;
+}
+
+/* every cvar this test depends on: earlier tests leave their values */
+static void
+set_cvars(void)
+{
+	static const char *const zero[] = { "r_mode", "vid_fullscreen", "sw_partialrefresh", "con_backaspect",
+		"crosshair", "netgraph", "timegraph", "debuggraph", "cl_stats", "log_stats" };
+	cvar_t *const stubs[] = { cl_paused, cl_showfps, cl_showspeed, cl_timedemo, gl1_stereo, cl_noskins, cl_vwep };
+	size_t i;
+
+	for (i = 0; i < ARRLEN(zero); i++)
+	{
+		Cvar_Get(zero[i], "0", 0);
+		Cvar_Set(zero[i], "0");
+	}
+
+	for (i = 0; i < ARRLEN(stubs); i++)
+	{
+		Cvar_Set(stubs[i]->name, "0");
+	}
+
+	Cvar_Set("r_vsync", "1");
+	Cvar_Set("r_consolescale", "-1");
+	Cvar_Set("r_menuscale", "-1");
+	log_stats = Cvar_Get("log_stats", "0", 0);
+}
+
+/* a game's status bar, the same one hidden, and a mod that has none */
+static const struct
+{
+	const char *hudscale, *layout;
+} huds[] = { { "-1", "yb -24 xv 0 hnum" }, { "0", "yb -24 xv 0 hnum" }, { "-1", "" } };
+
+typedef struct
+{
+	int w, h, viewsize;
+	int draws[3];   /* of the tile in one frame, with each of the huds */
+} small_view_t;
+
+static void
+loaded_view(void *arg)
+{
+	const small_view_t *v = arg;
+	int i, draws;
+
+	win_w = v->w;
+	win_h = v->h;
+	memset(tile_pixels, TILE, sizeof(tile_pixels));
+	memset(other_pixels, OTHER, sizeof(other_pixels));
+	stub_client_cvars();
+	memset(&cl, 0, sizeof(cl));
+	memset(&cls, 0, sizeof(cls));
+	Q_strlcpy(vid_loaded_renderer, "soft", sizeof(vid_loaded_renderer));
+	SCR_Init();
+	V_Init();
+	set_cvars();
+	Cvar_SetValue("viewsize", v->viewsize);
+
+	ri = (refimport_t){ .Cvar_Get = Cvar_Get, .Cvar_Set = Cvar_Set, .Cvar_SetValue = Cvar_SetValue,
+		.Cmd_AddCommand = Cmd_AddCommand, .Cmd_RemoveCommand = Cmd_RemoveCommand,
+		.FS_LoadFile = load_file, .FS_FreeFile = free_file, .Vid_MenuInit = menu_init,
+		.Vid_GetModeInfo = mode_info, .GLimp_InitGraphics = init_graphics };
+	T_CHECK(RE_Init());
+	Con_Init();
+	cls.state = ca_active;
+	cl.refdef.fov_x = 90;
+	Q_strlcpy(cl.configstrings[CS_MODELS + 1], "maps/test.bsp", sizeof(cl.configstrings[0]));
+
+	for (i = 0; i < 6 && !t_failures(); i++)
+	{
+		Cvar_Set("r_hudscale", huds[i / 2].hudscale);
+		Q_strlcpy(cl.configstrings[CS_STATUSBAR], huds[i / 2].layout, sizeof(cl.configstrings[0]));
+
+		if (i % 2 == 0)
+		{
+			restart_renderer();
+		}
+		else
+		{
+			/* another map in the same context, and the wait for it */
+			cl.refresh_prepped = false;
+			cls.state = ca_connected;
+			SCR_UpdateScreen();
+			SCR_UpdateScreen();
+			cls.state = ca_active;
+		}
+
+		/* the whole border in three frames, then what the status bar
+		   may have drawn over, as before FIX515 */
+		T_EQ_INT(game_frames(3, &draws), 0);
+		T_EQ_INT(draws, 3 * 4);
+		T_EQ_INT(game_frames(100, &draws), 0);
+		T_EQ_INT(draws, 100 * v->draws[i / 2]);
+
+		if (t_failures())
+		{
+			fprintf(stderr, "\n%dx%d, viewsize %d, status bar %d, %s: %d border pixels wrong in the last frame\n",
+				win_w, win_h, v->viewsize, i / 2, (i % 2) ? "another map" : "vid_restart", untiled);
+		}
+	}
+}
+
+TEST(soft_border_is_drawn_after_the_loading_screen)
+{
+	/* the smallest view, a usual one, and a border of a few pixels; the
+	   bar is wider than the smallest view of 640x480, so it takes two */
+	small_view_t views[] = {
+		{ 640, 480, 40, { 2, 1, 0 } }, { 640, 480, 90, { 1, 1, 0 } }, { 640, 480, 99, { 1, 1, 0 } },
+		{ WIDE_W, WIDE_H, 40, { 1, 1, 0 } }, { WIDE_W, WIDE_H, 90, { 1, 1, 0 } },
+		{ WIDE_W, WIDE_H, 99, { 1, 1, 0 } } };
+	char out[4096];
+	size_t i;
+
+	for (i = 0; i < ARRLEN(views); i++)
+	{
+		T_EQ_INT(t_expect_exit(loaded_view, &views[i], out, sizeof(out)), 0);
+	}
+}
