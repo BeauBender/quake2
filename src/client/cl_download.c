@@ -39,10 +39,15 @@ extern int precache_model_skin;
 
 extern byte *precache_model;
 
-/* Another quirk: Don't restart texture downloading from the beginning,
-   instead continue after the last requested texture. This is used to
-   skip over a texture missing on the server. */
-static qboolean dont_restart_texture_stage;
+/* The names this precache has asked for. Each is asked for once, whatever
+   ends its download. */
+typedef struct asked_s
+{
+	struct asked_s *next;
+	char name[];
+} asked_t;
+
+static asked_t *precache_asked;
 
 /* the length of precache_model */
 static int precache_model_len;
@@ -55,13 +60,20 @@ static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 #define ENV_CNT (CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT)
 #define TEXTURE_CNT (ENV_CNT + 13)
 
-/* A precache starts at the models, and no skip left by the map before
-   carries into its sky and texture stages, nor a model kept for its skins */
+/* A precache starts at the models, with nothing left of the one before: no
+   name it asked for, nor a model kept for its skins */
 void
 CL_StartPrecache(void)
 {
 	precache_check = CS_MODELS;
-	dont_restart_texture_stage = false;
+
+	while (precache_asked)
+	{
+		asked_t *next = precache_asked->next;
+
+		Z_Free(precache_asked);
+		precache_asked = next;
+	}
 
 	if (precache_model)
 	{
@@ -363,8 +375,9 @@ CL_RequestNextDownload(void)
 	}
 
 
-	/* precache phase completed */
-	if (!dont_restart_texture_stage)
+	/* precache phase completed; the last player slot ends at ENV_CNT, and
+	   the stages below go on where the last call left them */
+	if (precache_check <= ENV_CNT)
 	{
 		precache_check = ENV_CNT + 1;
 	}
@@ -437,9 +450,6 @@ CL_RequestNextDownload(void)
 
 		precache_check = TEXTURE_CNT + 999;
 	}
-
-	/* This map is done, start over for next map. */
-	dont_restart_texture_stage = false;
 
 	CL_RegisterSounds();
 	CL_PrepRefresh();
@@ -561,8 +571,8 @@ CL_DownloadFilter(const char *filename)
 		/* a container the filesystem mounts (fs_packtypes): its
 		   autoexec.cfg or config.cfg would be run as commands */
 		".pak",
-		/* the temp name of a download is the name without its
-		   extension plus ".tmp": no final name may collide with one */
+		/* the temp name of a download is its name plus ".tmp": no
+		   final name may collide with one */
 		".tmp",
 		NULL,
 	};
@@ -643,8 +653,40 @@ CL_DownloadFilter(const char *filename)
 }
 
 /*
- * Returns true if the file exists, otherwise it attempts
- * to start a download from the server.
+ * Takes the name as the one that is downloaded, with path the file it is
+ * written to: a temporary one, and only renamed to the real name when done,
+ * so if interrupted a runt file wont be left. It is the whole name plus
+ * ".tmp", so no two names share one. False, with a message, when that does
+ * not fit; the names in cls are then left as they were.
+ */
+static qboolean
+CL_SetDownloadName(const char *filename, char *path, int pathlen)
+{
+	char temp[MAX_OSPATH];
+
+	path[0] = '\0';
+	Q_strlcpy(temp, filename, sizeof(temp));
+
+	if (Q_strlcat(temp, ".tmp", sizeof(temp)) < sizeof(temp))
+	{
+		CL_DownloadFileName(path, pathlen, temp);
+	}
+
+	if (!path[0])
+	{
+		Com_Printf("Refusing to download a name that is too long: %s\n", filename);
+		return false;
+	}
+
+	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
+	Q_strlcpy(cls.downloadtempname, temp, sizeof(cls.downloadtempname));
+	return true;
+}
+
+/*
+ * Returns true if the file exists, or if this precache has asked
+ * for it before, otherwise it attempts to start a download from
+ * the server.
  */
 qboolean
 CL_CheckOrDownloadFile(const char *filename)
@@ -652,6 +694,7 @@ CL_CheckOrDownloadFile(const char *filename)
 	FILE *fp;
 	char name[MAX_OSPATH];
 	char *ptr;
+	asked_t *asked;
 
 	/* fix backslashes - this is mostly für UNIX comaptiblity */
 	while ((ptr = (char *)strchr(filename, '\\')))
@@ -664,25 +707,27 @@ CL_CheckOrDownloadFile(const char *filename)
 		return true;
 	}
 
-	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
+	for (asked = precache_asked; asked; asked = asked->next)
+	{
+		if (!strcmp(asked->name, filename))
+		{
+			return true;
+		}
+	}
 
-	/* download to a temp name, and only rename
-	   to the real name when done, so if interrupted
-	   a runt file wont be left */
-	COM_StripExtension(cls.downloadname, cls.downloadtempname);
-	Q_strlcat(cls.downloadtempname, ".tmp", sizeof(cls.downloadtempname));
+	if (!CL_SetDownloadName(filename, name, sizeof(name)))
+	{
+		return true;
+	}
+
+	asked = Z_Malloc(sizeof(*asked) + strlen(filename) + 1);
+	strcpy(asked->name, filename);
+	asked->next = precache_asked;
+	precache_asked = asked;
 
 	/* check to see if we already have a tmp for this
 	   file, if so, try to resume and open the file if
 	   not opened yet */
-	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
-
-	if (!name[0])
-	{
-		Com_Printf("Refusing to download a name that is too long: %s\n", filename);
-		return true;
-	}
-
 	fp = Q_fopen(name, "r+b");
 
 	if (fp)
@@ -734,23 +779,12 @@ CL_Download_f(void)
 		return;
 	}
 
-	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
-	Com_Printf("Downloading %s\n", cls.downloadname);
-
-	/* download to a temp name, and only rename
-	   to the real name when done, so if interrupted
-	   a runt file wont be left */
-	COM_StripExtension(cls.downloadname, cls.downloadtempname);
-	Q_strlcat(cls.downloadtempname, ".tmp", sizeof(cls.downloadtempname));
-
-	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
-
-	if (!name[0])
+	if (!CL_SetDownloadName(filename, name, sizeof(name)))
 	{
-		Com_Printf("Refusing to download a name that is too long: %s\n", filename);
 		return;
 	}
 
+	Com_Printf("Downloading %s\n", cls.downloadname);
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 	MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
 
@@ -765,7 +799,6 @@ CL_ParseDownload(void)
 {
 	char name[MAX_OSPATH];
 	int r, percent, size;
-	static qboolean second_try;
 
 	/* read the data */
 	size = MSG_ReadShort(&net_message);
@@ -783,17 +816,6 @@ CL_ParseDownload(void)
 			cls.download = NULL;
 		}
 
-		if (second_try)
-		{
-			precache_check++;
-			dont_restart_texture_stage = true;
-			second_try = false;
-		}
-		else
-		{
-			second_try = true;
-		}
-
 		CL_RequestNextDownload();
 		return;
 	}
@@ -807,8 +829,6 @@ CL_ParseDownload(void)
 		return;
 	}
 
-	second_try = false;
-
 	/* open the file if not opened yet */
 	if (!cls.download)
 	{
@@ -820,7 +840,7 @@ CL_ParseDownload(void)
 		/* a directory that cannot be made fails the download, as an
 		   open that cannot be done does; either leaves no directory
 		   made for it */
-		made = name[0] && FS_CreatePathTryKept(name, &there);
+		made = name[0] && FS_CreatePathTryNamed(name, &there);
 		cls.download = made ? Q_fopen(name, "wb") : NULL;
 
 		if (!cls.download)
@@ -840,15 +860,6 @@ CL_ParseDownload(void)
 			else
 			{
 				Com_Printf("Failed to open %s\n", cls.downloadtempname);
-			}
-
-			/* the sky and texture stages already went past this file:
-			   go on from there, or they would ask for it again; a
-			   download outside those stages leaves them alone */
-			if ((cls.state == ca_connected) && (precache_check > ENV_CNT) &&
-				(precache_check <= TEXTURE_CNT + 1))
-			{
-				dont_restart_texture_stage = true;
 			}
 
 			CL_RequestNextDownload();
@@ -884,7 +895,7 @@ CL_ParseDownload(void)
 		{
 			Com_Printf("failed to rename: name too long.\n");
 
-			/* the temp name may have fitted when the final one did not */
+			/* no temp file stays, whichever of the two did not fit */
 			if (oldn[0])
 			{
 				Sys_Remove(oldn);
@@ -917,6 +928,7 @@ CL_ParseDownload(void)
 			if (r)
 			{
 				Com_Printf("failed to rename.\n");
+				Sys_Remove(oldn);
 			}
 		}
 
