@@ -82,34 +82,7 @@ change() {
 	zzq) echo "a ZzQname" >> README.md; g commit -qam c ;;
 	zzq-index) echo zzq > README.md; g add .; echo x > README.md ;;
 	zzq-tree) echo zzq > docs/runbook/C.md ;;
-	none | no-*) ;;
-	never)
-		while IFS= read -r p; do mkdir -p "$(dirname "$p")"; echo x > "$p"; done <<-'END'
-		AGENTS.md
-		CHANGELOG
-		LICENSE
-		.claude/rules/savegame.md
-		.claude/memory/x.md
-		.github/pull_request_template.md
-		tests/ci-map.txt
-		tests/x.md
-		scripts/pins/scenarios/README.md
-		src/README.md
-		third_party/SDL3/README.md
-		doc/040_cvarlist.md
-		doc/050_commands.md
-		docs/DEPENDENCIES.md
-		docs/menus/AUDIT.md
-		docs/plans/metal-shim-design.md
-		docs/plans/Metal-shim-design.md
-		docs/images/a.png
-		docs/images/a.md
-		docs/runbook/a.sh
-		docs/runbook/a.MD
-		Docs/runbook/a.md
-		docs/a.md
-		END
-		;;
+	none | never | no-*) ;;
 	esac
 }
 # sel_case <case> <reason, or "text"> [<selector>]: prints what is wrong
@@ -126,11 +99,11 @@ sel_case() {
 	} > "$l"
 	case $1 in
 	never)
-		# each path alone
-		g ls-files -z --others | while IFS= read -r -d '' p; do
-			printf '%s\0' "$p" > "$l"
+		# each path alone, as a plain new file; the list comes on fd 3
+		while IFS= read -r p <&3; do
+			mkdir -p "$(dirname "$p")"; echo x > "$p"; printf '%s\0' "$p" > "$l"
 			bash "$s" base "$l" > /dev/null 2>&1 && echo "never: $p is taken for a text"
-		done
+		done 3< "${T:?}/never"
 		return
 		;;
 	no-nul) printf README.md > "$l" ;;
@@ -149,6 +122,32 @@ sel_case() {
 		[ "$st" -eq 1 ] && [ -z "$out" ] && grep -q -- "$2" "${T:?}/err" || echo "$1: want '$2', got status $st, '$out' $(cat "${T:?}/err")"
 	fi
 }
+cat > "${T:?}/never" << 'END'
+AGENTS.md
+CHANGELOG
+LICENSE
+.claude/rules/savegame.md
+.claude/memory/x.md
+.github/pull_request_template.md
+tests/ci-map.txt
+tests/x.md
+scripts/pins/scenarios/README.md
+src/README.md
+third_party/SDL3/README.md
+doc/040_cvarlist.md
+doc/050_commands.md
+docs/DEPENDENCIES.md
+docs/menus/AUDIT.md
+docs/plans/metal-shim-design.md
+docs/plans/Metal-shim-design.md
+docs/images/a.png
+docs/images/a.md
+docs/runbook/a.sh
+docs/runbook/a.MD
+Docs/runbook/a.md
+docs/a.md
+CLAUDE.md
+END
 n=0
 while IFS='|' read -r c why; do
 	o=$(sel_case "$c" "$why")
