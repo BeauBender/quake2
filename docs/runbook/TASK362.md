@@ -16,8 +16,7 @@ does not matter. The header says what else a row may hold, what the check
 refuses and what it does not catch. A new site is a new row at the end of the
 table; the mutants of a row are made from it.
 
-It reads source only: no compiler, no lock, under 10 s with its mutants on an
-8-core host. `scripts/test.sh` runs it with the other checks, and CI runs it
+It reads source only: no compiler, no lock, under 10 s with its mutants. `scripts/test.sh` runs it with the other checks, and CI runs it
 in the `fast` group. It is not in the quick stage of `scripts/test.sh`.
 
 ## Each line undone by hand

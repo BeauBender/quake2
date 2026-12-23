@@ -141,10 +141,10 @@ The fields, in this order:
   ended the run: TERM, INT or HUP through the gate's stop path (while the
   checks run), one at a moment with no trap of its own (the selection, the
   makes), or one that killed the scheduler or a make. A gate that ended
-  because it could not source one of its helpers is recorded so too, though
-  it exits 1.
+  because it could not source `scripts/lib/rt-device.sh` is recorded so too,
+  though it exits 1. One without `scripts/lib/gate-env.sh` writes no line.
 - `status`: the gate's exit status, or `null` when a signal with no trap of
-  its own, or a helper that could not be sourced, ended the run. bash 3.2 then hands the gate the status of the
+  its own, or a missing `rt-device.sh`, ended the run. bash 3.2 then hands the gate the status of the
   command before the signal, not the signal's, so the gate cannot know it.
 - `wall_s`: whole seconds from the gate's clock start (after the host lock
   is granted) to the line.

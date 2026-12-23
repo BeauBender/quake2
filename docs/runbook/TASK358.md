@@ -29,7 +29,7 @@ the last motion's (`S/events/SDL_touch.c:457-459`). A touch that the system take
 | what happens while it is down | how |
 |---|---|
 | a menu opens over the game, or the last one closes | `Touch_SetMode` lets every finger go |
-| another menu, the next page of saved games, a warning, the delete question, a wait for a key, a message box that opens or ends, a server found, another `r_menuscale` | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
+| another menu, the next page of saved games, a new list of a key preset, a warning, the delete question, a wait for a key, a message box that opens or ends, a server found, another `r_menuscale` | `Touch_SetPage` with `M_PageNumber`: the presses go, a held control stays held |
 | one of these has happened, and no frame has shown it yet | the same: each answer of `M_PageNumber` is a new one until `M_Draw` |
 | the safe rectangle moves or changes its size | `Touch_SetLayout`: the picture moved under the finger |
 | the controls are hidden (a controller is connected) | `Touch_SetShown` lets every finger go |
