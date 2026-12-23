@@ -2494,16 +2494,15 @@ TEST(download_wait_silent_typed)
 	f267_end();
 }
 
-/* Whether the game directory changes before the first part, which is the whole
-   file or half of it, between two, or after a half file was resumed: the
-   download ends, a half file of the same name in the other directory is not
-   taken for it, and the next one, which goes there, works (FIX514). */
+/* The game directory changes before the first part, which is the whole file or
+   half of it, between two, or after a half file was resumed: the download ends,
+   a half file of the same name in the other directory is not taken for it, and
+   the next one, which goes there, works (FIX514). */
 static void
 f267_game_change(void *arg)
 {
 	const int way = *(int *)arg / 2;
 	char line[] = "game f267mod";
-	static const char stopped[] = "Stopped downloading " F267_A ": the game directory changed.\n";
 	const char *said;
 
 	f267_start();
@@ -2531,7 +2530,7 @@ f267_game_change(void *arg)
 	t_console_rearm();
 	t_console_reset();
 	f267_answer(way == 1 ? 50 : 100, "def");
-	said = strstr(t_console(), stopped);
+	said = strstr(t_console(), "Stopped downloading " F267_A ": the game directory changed.\n");
 	T_CHECK(said && !strstr(said + 1, "Stopped") && !cls.download);
 	T_EQ_STR(f267_requests(), way == 3 ? "download " F267_B "|" : "");
 
@@ -2549,31 +2548,20 @@ f267_game_change(void *arg)
 	f263_clear(F267_NAMES "../f267mod/" F267_A "\n../f267mod/" F267_B "\n");
 }
 
-TEST(download_wait_game_change)
-{
-	char out[4096];
-	int i;
-
-	for (i = 0; i < 8; i++)
-	{
-		T_EQ_INT(t_expect_exit(f267_game_change, &i, out, sizeof(out)), 0);
-	}
-}
-
 /* Each ending that a precache asks for comes and is used (FIX514): it reads the
-   map for the textures and the model for its skin, and the others are found
-   where the loaders look. */
+   map for the texture and the model for the skin, and the others are found where
+   the loaders look. */
 static void
 f514_endings(void *unused)
 {
 	static const char *textures[] = {"f514/t"};
 	struct { dmdl_t header; char skin[MAX_SKINNAME]; } model = {
 		{IDALIASHEADER, ALIAS_VERSION}, "models/f514/skin.pcx"};
-	char name[MAX_OSPATH], seen[MAX_OSPATH] = "", *map;
+	char seen[MAX_OSPATH] = "", *map;
 	unsigned checksum;
 	t_text_t asked = {0};
-	void *got;
-	int n, len, maplen;
+	const char *name;
+	int maplen;
 
 	f263_connect("f514", textures, 1);
 	maplen = FS_LoadFile(cl.configstrings[CS_MODELS + 1], (void **)&map);
@@ -2589,40 +2577,37 @@ f514_endings(void *unused)
 	strcpy(cl.configstrings[CS_PLAYERSKINS], "n\\f514/k");
 	f263_precache();
 
-	for (n = 0; n < 40; n++)
+	while (!strncmp(name = f262_request(), "download ", 9) && asked.len < 4096)
 	{
-		const char *ext, *data = name;
+		const char *ext = strrchr(name += 9, '.');
+		const qboolean bsp = !strcmp(ext, ".bsp"), md2 = !strcmp(ext, ".md2");
+		const char *data = bsp ? map : md2 ? (char *)&model : name;
+		const int len = bsp ? maplen : md2 ? (int)sizeof(model) : (int)strlen(name);
+		void *got;
 
-		Q_strlcpy(name, f262_request(), sizeof(name));
-
-		if (strncmp(name, "download ", 9))
-		{
-			break;
-		}
-
-		memmove(name, name + 9, strlen(name + 9) + 1);
 		t_text_printf(&asked, "%s\n", name);
-		ext = strrchr(name, '.');
-		len = (int)strlen(name);
-
-		if (!strcmp(ext, ".bsp") || !strcmp(ext, ".md2"))
-		{
-			data = (ext[1] == 'b') ? map : (char *)&model;
-			len = (ext[1] == 'b') ? maplen : (int)sizeof(model);
-		}
-
+		Q_strlcat(seen, strstr(seen, ext) ? "" : ext, sizeof(seen));
 		f262_send(len, 100, data);
 		CL_ParseDownload();
 		T_REQUIRE(FS_LoadFile(name, &got) == len);
 		T_EQ_MEM(got, data, len);
-		FS_FreeFile(got);
-		Q_strlcat(seen, strstr(seen, ext) ? "" : ext, sizeof(seen));
 	}
 
 	T_CHECK(!strncmp(name, "begin ", 6));
 	T_EQ_STR(seen, ".bsp.md2.pcx.sp2.wav.tga.wal");
 	T_CHECK(strstr(asked.data, "models/f514/skin.pcx\n") && strstr(asked.data, "textures/f514/t.wal\n"));
 	f263_clear(asked.data);
+}
+
+TEST(download_wait_game_change)
+{
+	char out[4096];
+	int i;
+
+	for (i = 0; i < 8; i++)
+	{
+		T_EQ_INT(t_expect_exit(f267_game_change, &i, out, sizeof(out)), 0);
+	}
 }
 
 TEST(download_each_ending_is_used)

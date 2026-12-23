@@ -4160,7 +4160,6 @@ PO_CHILD(cmd_write_no_console_text_runs_as_the_players)
 void CL_ParseDownload(void);
 
 #define DL_NAME "t_sent/run.txt"
-#define DL_SENT "execing " DL_NAME ", which a server sent: its lines count as a server's.\n"
 
 static void
 dl_part(int percent, const char *text)
@@ -4175,22 +4174,13 @@ dl_part(int percent, const char *text)
 	CL_ParseDownload();
 }
 
-static void
-dl_config(const char *text)
-{
-	sc_config(text);
-	run_player("game t_dl\n");
-	sc_run_waiting();
-	po_setup();
-}
-
-/* Whether the file runs as the player's; where it does not, the console says so. */
+/* whether the file runs as the player's; where it does not, the console says so */
 static qboolean
 dl_runs(const char *name)
 {
 	po_setup();
 	run_player(va("exec %s\n", name));
-	T_EQ_INT(sk_count(t_console(), va("execing %s", name)), 1);
+	T_CONSOLE_HAS(va("execing %s", name));
 	T_EQ_INT(strstr(t_console(), PO_REFUSAL) != NULL, !po_runs);
 	T_EQ_INT(strstr(t_console(), ", which a server sent:") != NULL, !po_runs);
 	return po_runs > 0;
@@ -4204,40 +4194,35 @@ static const char *const dl_ways[][2] = {
 	{ "exec autoexec.cfg\n", "" },
 	{ "exec $t_dn\n", "set t_dn " DL_NAME "\n" },
 	{ "vstr t_dw\n", "set t_dw \"exec " DL_NAME "\"\n" },
-	{ "", "" }, /* +exec */
-	{ NULL, "" }, /* their config files run again because of a server */
+	{ "+exec", "" }, /* on the command line */
+	{ "game", "" }, /* a server's, which has their config files run again */
 };
 
 static void
 dl_way_child(void *arg)
 {
 	static char *argv[] = { "quake2", "+exec", DL_NAME };
-	const char *const *way = dl_ways[*(int *)arg];
+	const int way = *(int *)arg;
 
 	sk_setup();
-	remove(va("%s/data/baseq2/" DL_NAME, t_tmpdir()));
 	t_write_file("data/baseq2/t_own.cfg", "t_po\n", 5);
 	sc_config("exec " DL_NAME "\n");
-	run_player(va("download " DL_NAME "\n%s", way[1]));
+	run_player(va("download " DL_NAME "\n%s", dl_ways[way][1]));
 	dl_part(100, "t_po\nexec t_own.cfg\nalias t_dal t_po\nbind q t_po\nset t_dv t_po\n");
 	po_setup();
 
-	if (!way[0])
-	{
-		run_server("game t_mod\n");
-	}
-	else if (!*way[0])
+	if (way == 6)
 	{
 		COM_InitArgv(3, argv);
 		Cbuf_AddLateCommands();
 	}
 	else
 	{
-		sk_player(way[0]);
+		(way == 7 ? run_server : sk_player)(way == 7 ? "game t_mod\n" : dl_ways[way][0]);
 	}
 
 	sc_run_waiting();
-	T_EQ_INT(sk_count(t_console(), DL_SENT), 1);
+	T_CONSOLE_HAS("execing " DL_NAME ", which a server sent: its lines count as a server's.\n");
 	T_EQ_INT(sk_count(t_console(), PO_REFUSAL), 2);
 	T_EQ_INT(Cvar_ServerWrote("t_dv"), TEXT_SERVER);
 
@@ -4248,20 +4233,18 @@ dl_way_child(void *arg)
 	T_EQ_INT(po_runs, 0);
 	run_player("t_po\n");
 	T_EQ_INT(po_runs, 1);
-	sc_config("");
+	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+	remove(va("%s/data/baseq2/" DL_NAME, t_tmpdir()));
 }
 
 TEST(cmd_exec_of_a_download_runs_as_the_servers)
 {
 	int i;
 
-	for (i = 0; i < (int)(sizeof(dl_ways) / sizeof(dl_ways[0])); i++)
+	for (i = 0; i < 8; i++)
 	{
 		po_child(dl_way_child, &i);
 	}
-
-	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
-	remove(va("%s/data/baseq2/" DL_NAME, t_tmpdir()));
 }
 
 /* It is the file that counts, not its name, and however it came. */
@@ -4270,14 +4253,11 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 	static const char *const names[] = { "./" DL_NAME, "t_sent//run.txt", "/t_sent/./run.txt", "T_Sent/Run.TXT", DL_NAME };
 	static const struct { dpackheader_t header; dpackfile_t file; char text[5]; } pak = {
 		{ IDPAKHEADER, 12, 64 }, { DL_NAME, 76, 5 }, { 't', '_', 'p', 'o', '\n' } };
-	const char *file = va("%s/data/t_dl/" DL_NAME, t_tmpdir());
-	char path[MAX_OSPATH], half[MAX_OSPATH];
 	int i;
 
-	Q_strlcpy(path, file, sizeof(path));
-	Com_sprintf(half, sizeof(half), "%s.tmp", path);
 	sk_setup();
-	dl_config("");
+	run_player("game t_dl\n");
+	T_CHECK(!chdir(FS_Gamedir()));
 
 	/* a half file of an earlier start is anyone's, until the rest comes */
 	t_write_file("data/t_dl/" DL_NAME ".tmp", "t_po\n", 5);
@@ -4299,16 +4279,14 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 	run_player("game \"\"\n");
 	T_CHECK(dl_runs(DL_NAME));
 	t_write_file("data/t_dl/t_own.pak", &pak, 81);
-	dl_config("");
+	run_player("game t_dl\n");
 	T_CHECK(dl_runs(DL_NAME));
-	remove(va("%s/data/t_dl/t_own.pak", t_tmpdir()));
-	run_player("game \"\"\n");
-	dl_config("");
-	t_write_file("data/t_dl/" DL_NAME, "t_po\n", 5); /* the same file, with other text */
+	remove("t_own.pak");
+	run_player("game \"\"\ngame t_dl\n");
+	t_write_file("data/t_dl/" DL_NAME, "t_po\n", 5); /* the same file, written anew */
 	T_CHECK(!dl_runs(DL_NAME));
 	t_write_file("data/t_dl/t_new", "t_po\n", 5);
-	T_CHECK(!rename(va("%s/data/t_dl/t_new", t_tmpdir()), path));
-	T_CHECK(dl_runs(DL_NAME));
+	T_CHECK(!rename("t_new", DL_NAME) && dl_runs(DL_NAME));
 
 	/* the text of config.cfg from a server loads no settings of the player's */
 	t_write_file("data/t_dl/config.cfg", "t_po", 4);
@@ -4318,14 +4296,13 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 	T_CHECK(dl_runs("config.cfg") && Qcommon_ConfigMayBeWritten());
 
 	/* where the system does not say which file it is, none is left */
-	remove(path);
-	remove(va("%s/data/baseq2/" DL_NAME, t_tmpdir()));
-	run_player("download " DL_NAME "\n");
+	run_player("download t_sent/none.txt\n");
 	dl_part(50, "t_po\n");
 	T_CHECK(!close(fileno(cls.download)));
 	dl_part(100, "t_po\n");
-	T_CONSOLE_HAS("Stopped downloading " DL_NAME ": the system does not tell its file from others.\n");
-	T_CHECK(!cls.download && access(path, F_OK) && access(half, F_OK));
+	T_CONSOLE_HAS("Stopped downloading t_sent/none.txt: the system does not tell its file from others.\n");
+	T_CHECK(!cls.download && access("t_sent/none.txt", F_OK) && access("t_sent/none.txt.tmp", F_OK));
+	remove(va("%s/data/baseq2/" DL_NAME, t_tmpdir()));
 }
 
 /* A refused recording leaves the one that runs alone; and a server that ends

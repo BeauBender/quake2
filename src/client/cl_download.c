@@ -1141,10 +1141,11 @@ CL_ParseDownload(void)
 	}
 
 	fwrite(net_message.data + net_message.readcount, 1, size, cls.download);
-	fflush(cls.download); /* a file with nothing in it has no number on some volumes */
+	fflush(cls.download);
 	net_message.readcount += size;
 
-	/* before it has a name that the player may run (FIX514) */
+	/* Each part, so the half file too, and before it gets its own name (FIX514).
+	   Behind the flush: on exFAT and FAT all empty files have the same number. */
 	if (!FS_ServerFile(cls.download, true))
 	{
 		Com_Printf("Stopped downloading %s: the system does not tell its file from others.\n",
