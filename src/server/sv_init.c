@@ -243,7 +243,7 @@ SV_CheckForSavegame(qboolean isautosave)
  */
 static void
 SV_SpawnServer(char *server, char *spawnpoint, server_state_t serverstate,
-		qboolean attractloop, qboolean loadgame, qboolean isautosave)
+		qboolean attractloop, qboolean loadgame, qboolean isautosave, qboolean anew)
 {
 	int i;
 	unsigned checksum;
@@ -358,6 +358,21 @@ SV_SpawnServer(char *server, char *spawnpoint, server_state_t serverstate,
 
 	/* create a baseline for more efficient communications */
 	SV_CreateBaseline();
+
+	/* what an older game left in save/current goes only now: the level
+	   has loaded, in the directory that the game runs in. A start that
+	   failed before this has changed no file (FIX482). */
+	if (anew)
+	{
+		if (FS_CreatePathTry(va("%s/save/current/", FS_Gamedir())))
+		{
+			SV_WipeSavegame("current");
+		}
+		else
+		{
+			Com_Printf("Cannot make the save directory: nothing is saved.\n");
+		}
+	}
 
 	/* check for a savegame */
 	SV_CheckForSavegame(isautosave);
@@ -605,9 +620,12 @@ SV_LevelNameRefusal(const char *levelstring)
  * another level:
  *
  *  map tram.cin+jail_e3
+ *
+ * With anew the level finds nothing of an older one in save/current.
  */
-void
-SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave)
+static void
+SV_StartMap(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave,
+		qboolean anew)
 {
 	char level[MAX_QPATH];
 	char *ch;
@@ -657,19 +675,10 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 
 		/* The start changed the directory: it ended the connection to a
 		   server that had named it, or took a `game` that waited. What
-		   is in save/current of this one is an older game's, and the new
-		   one would read its levels (FIX482). */
+		   is in save/current of this one is an older game's (FIX482). */
 		if (!attractloop && strcmp(dir, FS_Gamedir()))
 		{
-			if (!FS_CreatePathTry(va("%s/save/current/", FS_Gamedir())))
-			{
-				/* the game has begun, and goes on */
-				Com_Printf("Cannot make the save directory: nothing is saved.\n");
-			}
-			else
-			{
-				SV_WipeSavegame("current");
-			}
+			anew = true;
 		}
 	}
 
@@ -725,7 +734,7 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 		SCR_BeginLoadingPlaque(); /* for local system */
 #endif
 		SV_BroadcastCommand("changing\n");
-		SV_SpawnServer(level, spawnpoint, ss_cinematic, attractloop, loadgame, isautosave);
+		SV_SpawnServer(level, spawnpoint, ss_cinematic, attractloop, loadgame, isautosave, anew);
 	}
 	else if (ext && !strcmp(ext, ".dm2"))
 	{
@@ -733,7 +742,7 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 		SCR_BeginLoadingPlaque(); /* for local system */
 #endif
 		SV_BroadcastCommand("changing\n");
-		SV_SpawnServer(level, spawnpoint, ss_demo, attractloop, loadgame, isautosave);
+		SV_SpawnServer(level, spawnpoint, ss_demo, attractloop, loadgame, isautosave, anew);
 	}
 	else if (ext && (!strcmp(ext, ".pcx") ||
 					!strcmp(ext, ".tga") ||
@@ -744,7 +753,7 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 		SCR_BeginLoadingPlaque(); /* for local system */
 #endif
 		SV_BroadcastCommand("changing\n");
-		SV_SpawnServer(level, spawnpoint, ss_pic, attractloop, loadgame, isautosave);
+		SV_SpawnServer(level, spawnpoint, ss_pic, attractloop, loadgame, isautosave, anew);
 	}
 	else
 	{
@@ -762,10 +771,23 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 			SV_SendPrepClientMessages();
 		}
 
-		SV_SpawnServer(level, spawnpoint, ss_game, attractloop, loadgame, isautosave);
+		SV_SpawnServer(level, spawnpoint, ss_game, attractloop, loadgame, isautosave, anew);
 		Cbuf_CopyToDefer();
 	}
 
 	SV_BroadcastCommand("reconnect\n");
+}
+
+void
+SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave)
+{
+	SV_StartMap(attractloop, levelstring, loadgame, isautosave, false);
+}
+
+/* for `map`, and for `gamemap *`, the start of a new unit */
+void
+SV_MapAnew(char *levelstring)
+{
+	SV_StartMap(false, levelstring, false, false, true);
 }
 

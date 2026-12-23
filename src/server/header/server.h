@@ -238,6 +238,7 @@ void Master_Packet(void);
 void SV_InitGame(qboolean oneclient);
 const char *SV_LevelNameRefusal(const char *levelstring);
 void SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave);
+void SV_MapAnew(char *levelstring);
 
 void SV_PrepWorldFrame(void);
 
@@ -275,7 +276,6 @@ void SV_ShutdownGameProgs(void);
 void SV_InitEdict(edict_t *e);
 
 /* server side savegame stuff */
-qboolean SV_StartLeavesGame(void);
 void SV_WipeSavegame(char *savename);
 qboolean SV_CopySaveGame(char *src, char *dst);
 void SV_WriteLevelFile(void);
