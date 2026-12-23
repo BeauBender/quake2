@@ -2483,6 +2483,11 @@ test_pinch_unshown(void)
 	Pinch(KEYPRESET_WASD);	/* no frame has shown the presets */
 	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
 	M_Draw();
+	SCR_BeginLoadingPlaque();	/* nor through the loading picture (FIX505) */
+	Pinch(KEYPRESET_WASD);
+	SCR_EndLoadingPlaque();
+	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	M_Draw();
 	Pinch(KEYPRESET_WASD);
 	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
 

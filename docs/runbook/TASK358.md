@@ -14,7 +14,7 @@ A tap on an item is now a press at that place, the press a pinch already is on v
    page up to date, asks `Touch_Tapped`, and turns the place into viddef pixels with `Touch_ToViddef`, the same
    conversion the controls are drawn with. So the item is the one drawn there, whatever the insets.
 4. `M_Tap` (`src/client/menu/menu.c`): `M_PointerKey` at that place. The place is an argument, not a state, so the
-   next click, gamepad A or Enter does what it did before.
+   next click, gamepad A or Enter does what it did before. It is the player's, whatever line runs ([FIX505](FIX505.md)).
 
 SDL gives a lifted finger the coordinates of its last motion (`S/events/SDL_touch.c`, the up branch of
 `SDL_SendTouch`), so the motion events alone tell the distance. The last stretch of a very fast flick is therefore
