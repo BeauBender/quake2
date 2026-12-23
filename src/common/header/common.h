@@ -541,7 +541,7 @@ void Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
 /* the player-only registry (TASK284): Cmd_AddPlayerCommand registers */
 /* a command that a line holding a server's bytes */
 /* (Cbuf_ExecutingServerText) may not run, Cmd_AddPlayerSubcommand */
-/* the same for one first argument of a command (compared exactly), */
+/* the same for one first argument of a command (in any letter case), */
 /* Cmd_AddLocalCommand the same but for the text of the game that this */
 /* program runs, which may run it (TEXT_GAME, FIX455). */
 /* Cmd_ExecuteString prints the refusal and does not run the command. */
@@ -617,6 +617,13 @@ qboolean Cmd_SendRefused(const char *what);
 /* true, with a line in the console, if the words of the line that runs may */
 /* not go into a message (Cbuf_ExecutingLineForServer, FIX456): a command */
 /* that sends them asks it first. what is the command that is not sent. */
+
+const char *Cmd_WriteMode(const char *mode);
+void Cmd_WriteFailed(void);
+
+/* For a command that opens the file its argument names, by a server's text */
+/* too: the mode for Q_fopen, "w" or "wb" in mode, in which such a text */
+/* replaces no file, and the line in the console for a failure (FIX500). */
 
 void Cmd_ForwardToServer(void);
 

@@ -17,7 +17,10 @@
  * =======================================================================
  */
 
+#include <errno.h>
 #include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "test.h"
 #include "stub_client.h"
@@ -164,11 +167,15 @@ TEST(cmd_playeronly_subcommand)
 	t_console_reset();
 	run_server("t_pos other\n");
 	run_server("t_pos\n");
-	run_server("t_pos DENY\n");   /* the argument is compared exactly */
-	T_EQ_INT(pos_runs, 3);
+	T_EQ_INT(pos_runs, 2);
 	T_CHECK(!strstr(t_console(), POS_REFUSAL));
 
-	run_player("t_pos deny\n");
+	/* the argument is matched without case, as the name is (FIX500) */
+	run_server("T_POS Deny\n");
+	T_EQ_INT(pos_runs, 2);
+	T_CONSOLE_HAS(POS_REFUSAL);
+
+	run_player("t_pos deny\nt_pos DENY\n");
 	T_EQ_INT(pos_runs, 4);
 }
 
@@ -181,6 +188,11 @@ TEST(cmd_playeronly_lookup)
 	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", "", TEXT_SERVER) == NULL);
 	T_CHECK(Cmd_PlayerOnlyRefusal("t_pos", NULL, TEXT_SERVER) == NULL);
 	T_CHECK(Cmd_PlayerOnlyRefusal("t_plain", NULL, TEXT_SERVER) == NULL);
+
+	/* an argument in another letter case is the same entry (FIX500) */
+	Cmd_AddPlayerSubcommand("t_pos", "DENY", "t_other\n");
+	Cmd_AddPlayerSubcommand("t_pos", "deny", POS_REFUSAL);
+	T_EQ_STR(Cmd_PlayerOnlyRefusal("t_pos", "deny", TEXT_SERVER), POS_REFUSAL);
 }
 
 /* removing a command removes its entries: a command added again under
@@ -249,8 +261,10 @@ TEST(cmd_playeronly_refused_add_still_marks)
    test_optimize.c runs the real optimize; so are rcon and its two cvars
    (FIX454), with the real rcon at the end here, and in_probe as a whole,
    rt_preset save and the local commands (FIX455), of which
-   test_sv_levelname.c runs the real ones */
+   test_sv_levelname.c runs the real ones; sv writeip (FIX500) is the real sv,
+   with no game */
 #define PO_LOCAL(NAME) NAME ": refused from the text of another server or of a demo\n"
+#define PO_WRITEIP "sv writeip: refused from a server's or a demo's text\n"
 
 static const struct
 {
@@ -263,6 +277,7 @@ static const struct
 	{ "command", "upscale_textures", NULL, "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
 	{ "command", "in_probe", NULL, "in_probe: a server may not make up input\n" },
 	{ "subcommand", "rt_preset", "save", RTPRESET_SERVER_REFUSAL },
+	{ "subcommand", "sv", "writeip", PO_WRITEIP },
 	{ "local", "demomap", NULL, PO_LOCAL("demomap") },
 	{ "local", "gamemap", NULL, PO_LOCAL("gamemap") },
 	{ "local", "load", NULL, PO_LOCAL("load") },
@@ -427,7 +442,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 			/* the command's other uses stay open to a server */
 			Com_sprintf(line, sizeof(line), "%s t_other\n", name);
 			run_server(line);
-			T_EQ_INT(stand_runs, 1);
+			T_CHECK(stand_runs == 1 || strstr(t_console(), "No game loaded."));
 		}
 		else if (!strcmp(kind, "local"))
 		{
@@ -3778,4 +3793,358 @@ TEST(cmd_text_with_a_player_only_name_is_not_plain)
 	T_CHECK(!Cmd_TextIsPlain(" T_POS_LOCAL"));
 	T_CHECK(Cmd_TextIsPlain("a t_pos_local"));
 	Cmd_RemoveCommand("t_pos_local");
+}
+
+/*
+ * FIX500: condump, record and serverrecord replace a file that is there for
+ * the player alone. In a line that holds a server's text the open itself
+ * refuses (O_EXCL), so a link and a name in another letter case count too.
+ * sv writeip replaces listip.cfg by the list in force, so it is the player's
+ * alone. The stock game's own handler runs: test_ipfilter.c has g_svcmds.c.
+ */
+extern game_import_t gi;
+extern cvar_t *filterban;
+void ServerCommand(void);
+qboolean SV_FilterPacket(char *from);
+
+#define WR_OLD "t_mine\n"
+#define WR_REFUSED "t_there is there already, and a server may not replace it"
+
+static const struct
+{
+	const char *line, *dir, *ext, *said;
+} wr_cmds[] = {
+	{ "condump t_there", "", ".txt", "Dumped console text to " },
+	{ "record t_there", "demos/", ".dm2", "recording to " },
+	{ "serverrecord t_there", "demos/", ".dm2", "recording to " },
+	{ "sv writeip", "", "", "Writing " },
+	/* the same words for the game, written in other ways */
+	{ "SV WRITEIP", "", "", "Writing " },
+	{ "sv  WriteIP\tx", "", "", "Writing " },
+	{ "sv \"writeip\"", "", "", "Writing " },
+	{ "sv $t_wi", "", "", "Writing " },
+	{ "sv write$t_ip x", "", "", "Writing " },
+	{ "$t_sv", "", "", "Writing " },
+};
+
+#define WR_CMDS_N ((int)(sizeof(wr_cmds) / sizeof(wr_cmds[0])))
+#define WR_LISTIP 3
+
+/* Whose the first text is: the player's, the config files' that a server has
+   run again (H), a server's, that of the game here, or rcon's to a game that
+   the client program (R) or a dedicated server (D) hosts, whose console is C. */
+static const struct
+{
+	qboolean replaces;
+	char whose;
+	const char *text;
+	const char *player;      /* what the player types or presses then */
+} wr_ways[] = {
+	{ true, 'P', "%s\n", "" },
+	{ true, 'P', "bind p \"%s\"\n", "p" },
+	{ true, 'P', "alias t_wr \"%s\"\n", "t_wr\n" },
+	{ true, 'P', "exec t_wr.cfg\n", "" },
+	{ true, 'H', "%s\nrcon t_a\n", "" },
+	{ true, 'D', "%s", "" },
+	{ true, 'C', "%s\n", "" },
+	{ false, 'S', "%s\n", "" },
+	{ false, 'S', "bind p \"%s\"\n", "p" },
+	{ false, 'S', "alias t_wr \"%s\"\n", "t_wr\n" },
+	{ false, 'S', "set t_wr \"%s\"\n", "$t_wr\n" },
+	{ false, 'S', "exec t_wr.cfg\n", "" },
+	{ false, 'S', "exec t_wrkey.cfg\n", "p" },
+	{ false, 'S', "t_wrmine\n", "" }, /* an alias of the player's */
+	{ false, 'G', "%s\n", "" },
+	{ false, 'R', "%s", "" },
+};
+
+#define WR_WAYS_N ((int)(sizeof(wr_ways) / sizeof(wr_ways[0])))
+#define WR_WAY_TYPED 0
+#define WR_WAY_SERVER 7
+
+/* what stands at the name: nothing, a file, one called T_There, a link to a file
+   and one to nothing, a directory */
+enum { WR_FREE, WR_FILE, WR_CASE, WR_LINK, WR_DANGLING, WR_DIR, WR_KINDS_N };
+
+/* the text of a file, or "(none)" */
+static const char *
+wr_read(const char *path)
+{
+	static char text[4096];
+	FILE *f = fopen(path, "rb");
+
+	Q_strlcpy(text, "(none)", sizeof(text));
+
+	if (f)
+	{
+		text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
+		fclose(f);
+	}
+
+	return text;
+}
+
+static void
+wr_cprintf(const edict_t *ent, int level, const char *fmt, ...)
+{
+	Com_Printf("%s", fmt);
+}
+
+/* a client in a level of the game that it hosts */
+static void
+wr_setup(void)
+{
+	static game_export_t game;
+
+	sk_setup();
+	stub_client_cmds();
+	cls.state = ca_active;
+	cl_numentities = 0;
+	sv.state = ss_game;
+	Con_Print("t_shown\n");
+
+	game.ServerCommand = ServerCommand;
+	ge = &game;
+	gi.cprintf = wr_cprintf;
+	gi.cvar = Cvar_Get;
+	gi.argc = Cmd_Argc;
+	gi.argv = Cmd_Argv;
+	filterban = Cvar_Get("filterban", "1", 0);
+	run_player("sv addip 10.0.0.1\nset t_wi writeip\nset t_ip ip\nset t_sv \"sv writeip\"\n");
+	T_CHECK(!chdir(va("%s/..", FS_Gamedir()))); /* where the handler's name starts */
+}
+
+/* arg: the way, the command and the kind */
+static void
+wr_child(void *arg)
+{
+	const int way = ((int *)arg)[0], cmd = ((int *)arg)[1], kind = ((int *)arg)[2];
+	const qboolean opens = kind != WR_DIR && (kind == WR_FREE || wr_ways[way].replaces);
+	const char *refused = (cmd < WR_LISTIP) ? WR_REFUSED : PO_WRITEIP;
+	const char *line = wr_cmds[cmd].line, *said, *got;
+	char dir[MAX_OSPATH], path[MAX_OSPATH], other[MAX_OSPATH], text[128];
+	static byte replybuf[MAX_MSGLEN];
+	sizebuf_t reply;
+	netadr_t from;
+	struct stat st;
+	FILE *f;
+
+	wr_setup();
+	snprintf(text, sizeof(text), "%s\n", line);
+	t_write_file("data/baseq2/t_wr.cfg", text, strlen(text));
+	snprintf(text, sizeof(text), "bind p \"%s\"\n", line);
+	t_write_file("data/baseq2/t_wrkey.cfg", text, strlen(text));
+	run_player(va("alias t_wrmine \"%s\"\n", line));
+
+	Q_strlcpy(dir, FS_Gamedir(), sizeof(dir));
+
+	if (wr_ways[way].whose == 'H')
+	{
+		strcpy(strrchr(dir, '/'), "/t_mod"); /* the directory that the server names */
+	}
+
+	snprintf(path, sizeof(path), "%s/%s%s%s", dir, wr_cmds[cmd].dir,
+		(cmd < WR_LISTIP) ? "t_there" : "listip.cfg", wr_cmds[cmd].ext);
+	snprintf(other, sizeof(other), "%s/%s%s%s", dir, wr_cmds[cmd].dir,
+		(kind == WR_CASE) ? "T_There" : "t_target", wr_cmds[cmd].ext);
+	remove(path);
+	remove(other);
+	FS_CreatePath(path);
+
+	if (kind == WR_FILE || kind == WR_CASE || kind == WR_LINK)
+	{
+		f = fopen((kind == WR_FILE) ? path : other, "w");
+		T_CHECK(f && fputs(WR_OLD, f) >= 0 && !fclose(f));
+	}
+
+	if (kind == WR_LINK || kind == WR_DANGLING)
+	{
+		T_CHECK(!symlink(strrchr(other, '/') + 1, path));
+	}
+	else if (kind == WR_DIR)
+	{
+		T_CHECK(!mkdir(path, 0755));
+	}
+
+	snprintf(text, sizeof(text), wr_ways[way].text, line);
+	errno = EEXIST; /* what an earlier call left there says nothing */
+
+	switch (wr_ways[way].whose)
+	{
+		case 'S':
+			run_server(text);
+			break;
+		case 'G':
+			Cbuf_AddGameText(text);
+			Cbuf_Execute();
+			break;
+		case 'H':
+			sc_run_configs(SC_GAME, text);
+			T_CONSOLE_HAS("Config files that run again because of a server");
+			break;
+		case 'D':
+		case 'R':
+			dedicated->value = (wr_ways[way].whose == 'D');
+			po_rcon(text);
+			break;
+		default:
+			dedicated->value = (wr_ways[way].whose == 'C');
+			run_player(text);
+			break;
+	}
+
+	sk_player(wr_ways[way].player);
+
+	/* what rcon runs prints to its sender */
+	SZ_Init(&reply, replybuf, sizeof(replybuf) - 1);
+	said = t_console();
+
+	if (strchr("DR", wr_ways[way].whose))
+	{
+		T_CHECK(NET_GetPacket(NS_CLIENT, &from, &reply));
+		said = (char *)replybuf + 4;
+	}
+
+	/* nothing is marked as recorded after a refusal */
+	T_EQ_INT(cls.demorecording, opens && cmd == 1);
+	T_EQ_INT(cls.demofile != NULL, opens && cmd == 1);
+	T_EQ_INT(svs.demofile != NULL, opens && cmd == 2);
+
+	if (sk_count(said, wr_cmds[cmd].said) != opens ||
+		sk_count(said, refused) != (!opens && kind != WR_DIR) ||
+		sk_count(said, "ERROR: couldn't open.") != (kind == WR_DIR))
+	{
+		t_fail(__FILE__, __LINE__, "way %d, \"%s\", kind %d: it says \"%s\"", way, line, kind, said);
+	}
+
+	run_player("stop\nserverstop\n");
+	got = wr_read(path);
+
+	/* replaced: nothing of the old text is left in front of the new */
+	if (opens ? (!strncmp(got, WR_OLD, strlen(WR_OLD)) || !got[0] || !strcmp(got, "(none)")) :
+		strcmp(got, (kind == WR_DANGLING) ? "(none)" : (kind == WR_DIR) ? "" : WR_OLD))
+	{
+		t_fail(__FILE__, __LINE__, "way %d, \"%s\", kind %d: the file holds \"%s\"", way, line, kind, got);
+	}
+
+	if (!opens && (kind == WR_LINK || kind == WR_DANGLING))
+	{
+		T_CHECK(!lstat(path, &st) && S_ISLNK(st.st_mode));
+		T_EQ_STR(wr_read(other), (kind == WR_LINK) ? WR_OLD : "(none)");
+	}
+
+	if (cmd >= WR_LISTIP)
+	{
+		/* the list itself stays open to them */
+		T_CHECK(!opens || !strcmp(got, "set filterban 1\nsv addip 10.0.0.1\n"));
+		run_server("sv removeip 10.0.0.1\n");
+		po_rcon("sv addip 10.0.0.2");
+		T_CHECK(!SV_FilterPacket("10.0.0.1") && SV_FilterPacket("10.0.0.2"));
+	}
+
+	remove(path);
+	remove(other);
+}
+
+/* the ways from first to last, each with the commands up to the given one */
+static void
+wr_run(int first, int last, int kind, int cmds)
+{
+	int arg[3] = { first, 0, kind };
+
+	for ( ; arg[0] <= last; arg[0]++)
+	{
+		for (arg[1] = 0; arg[1] < cmds; arg[1]++)
+		{
+			po_child(wr_child, arg);
+		}
+	}
+
+	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
+}
+
+TEST(cmd_write_replaces_a_file_only_for_the_player) { wr_run(0, WR_WAYS_N - 1, WR_FILE, WR_LISTIP + 1); }
+TEST(cmd_write_a_free_name_for_everyone) { wr_run(0, WR_WAYS_N - 1, WR_FREE, WR_LISTIP); }
+
+TEST(cmd_write_listip_however_it_is_written)
+{
+	wr_run(WR_WAY_TYPED, WR_WAY_TYPED, WR_FILE, WR_CMDS_N);
+	wr_run(WR_WAY_SERVER, WR_WAY_SERVER, WR_FILE, WR_CMDS_N);
+}
+
+TEST(cmd_write_links_and_letter_case)
+{
+	int kind = WR_CASE;
+	struct stat st;
+
+	t_write_file("data/T_Fold", "", 0);
+
+	if (stat(va("%s/data/t_fold", t_tmpdir()), &st))
+	{
+		printf("%s: letter case skipped, the volume tells T_There from t_there\n", __func__);
+		kind++;
+	}
+
+	remove(va("%s/data/T_Fold", t_tmpdir()));
+
+	for ( ; kind < WR_KINDS_N; kind++)
+	{
+		wr_run(WR_WAY_TYPED, WR_WAY_TYPED, kind, WR_LISTIP);
+		wr_run(WR_WAY_SERVER, WR_WAY_SERVER, kind, WR_LISTIP);
+	}
+}
+
+/* A line of the player's with a value that a server wrote: the console says why
+   it is refused, and what to type instead. A server's plain line has no value. */
+PO_CHILD(cmd_write_refusal_names_the_cvar)
+{
+	wr_setup();
+	t_write_file("data/baseq2/t_there.txt", WR_OLD, strlen(WR_OLD));
+	run_server("set t_wrn t_there\ncondump t_there\n");
+	T_CONSOLE_HAS(WR_REFUSED);
+	T_CHECK(!strstr(t_console(), "counts as"));
+
+	t_console_reset();
+	run_player("bind p \"condump $t_wrn\"\ncondump $t_wrn\n");
+	po_press('p');
+	T_EQ_INT(sk_count(t_console(), WR_REFUSED ". To replace it, type the command and the name yourself.\n"
+		"The line counts as a server's: the value of t_wrn counts as one.\n"), 2);
+	T_EQ_STR(wr_read(va("%s/t_there.txt", FS_Gamedir())), WR_OLD);
+	remove(va("%s/t_there.txt", FS_Gamedir()));
+}
+
+/* A refused recording leaves the one that runs alone; and a server that ends
+   the player's does not get to write over it. */
+PO_CHILD(cmd_write_refused_recording_goes_on)
+{
+	char first[MAX_OSPATH], second[MAX_OSPATH], kept[4096];
+	FILE *serverdemo, *demo;
+
+	wr_setup();
+	snprintf(first, sizeof(first), "%s/demos/t_first.dm2", FS_Gamedir());
+	snprintf(second, sizeof(second), "%s/demos/t_second.dm2", FS_Gamedir());
+	remove(first);
+	remove(second);
+	run_player("serverrecord t_first\n");
+	serverdemo = svs.demofile;
+	T_CHECK(serverdemo != NULL);
+	run_server("record t_first\n");
+	T_CONSOLE_HAS("t_first is there already");
+	T_CHECK(!cls.demorecording && svs.demofile == serverdemo);
+
+	run_player("record t_second\n");
+	demo = cls.demofile;
+	T_CHECK(demo != NULL);
+	run_server("record t_first\nserverrecord t_second\n");
+	T_EQ_INT(sk_count(t_console(), "Already recording."), 2);
+	T_CHECK(cls.demorecording && cls.demofile == demo && svs.demofile == serverdemo);
+
+	run_server("stop\nserverstop\n");
+	Q_strlcpy(kept, wr_read(second), sizeof(kept));
+	T_CHECK(strcmp(kept, "(none)"));
+	run_server("record t_second\nserverrecord t_second\n");
+	T_CHECK(!cls.demorecording && !cls.demofile && !svs.demofile);
+	T_EQ_STR(wr_read(second), kept);
+	remove(first);
+	remove(second);
 }

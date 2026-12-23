@@ -118,7 +118,6 @@ resetall
 say
 say_team
 serverinfo
-serverrecord
 serverstop
 set
 setmaster
