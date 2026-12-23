@@ -505,6 +505,21 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   from the count the state records, 127 the grant refused to run a command
   whose process group it cannot watch (it says so; 127 is also a command
   that cannot be run).
+- `lock status` prints lines of these kinds alone, in this order, each when
+  there is something to say (`t_lock_status_grammar` in
+  `tests/check-bench.sh` holds it to them):
+  1. `bridge=held ...`: an older tree's holder of `<state>/lock`;
+  2. `lock=held ...` or `lock=waiting ...` for each grant, or `lock=free`
+     when there is neither a grant nor an older tree's holder;
+  3. `waiter=<n> ...` for each waiter, in the order they are served;
+  4. `cpu=<count> held=<units>` while cpu units are held;
+  5. `stale=<token> ...` for each hold that ended without its release and
+     whose command may still run, or whose records a person has to remove;
+  6. `bridge-older=<UTC>`.
+
+  Right after a line of 1 or 2, `hand=<id> rm -f '<path>'` gives the removal
+  of each record that is kept until a person removes it, and after a line of
+  2 `unread=<id> ...` names each record that could not be read.
 - `host` prints the host token (`h-` and 12 hex digits) and the class
   line (CPU, GPU, OS version, physical or VM). Both come from system facts
   only and hold no host name, user name or home path, so they may be
