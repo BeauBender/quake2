@@ -304,9 +304,10 @@ and other work (load 9 to 18):
 | before | 1,840 s | 695 s |
 | after | 444 s | 445 s |
 | after, half an hour later, no stamps | 375 s | 446 s |
-| with `t_workers` and its mutants, on a busier host | 668 s | 467 s |
+| with `t_workers` and its first 15 mutants, on a busier host | 668 s | 467 s |
+| the version that lands, 56 cases and 146 mutants (load 12 to 16) | 593 s | 468 s |
 
-The last row is the host's load and not the new test. The version before it and that one, started
+The 668 s are the host's load and not the new test. The version before it and that one, started
 together on the same host (load 28 to 35), took 1,216 s and 1,259 s of wall time and 453 s and 471 s
 of processor time. The 182 items that both have took 3,475 s and 3,534 s added up; `t_workers` and
 its mutants add 100 s to that, a third of it in wall time.
