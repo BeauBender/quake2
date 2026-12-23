@@ -58,7 +58,9 @@
 #     RM_Effect, RM_PresBelow and RM_PresFirstView (rm_main.c) and of what
 #     they call, over the real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a
 #     recording back end, under every presentation and r_metalfx, with three
-#     mutants (a held scaler freed, the prediction skipped, a wrong size),
+#     mutants (a held scaler freed, the prediction skipped, a wrong size);
+#     and the sizes said for the video menu (TASK375, RM_FX_Begin's under
+#     R_ViewSize), with one,
 #     and three wiring pins, a mutant each (the registration's call, and the
 #     lines of RM_FX_Begin and RI_RenderFrame the test's first view models),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
@@ -5056,16 +5058,18 @@ seg 5.65 "; temporal through A/B ${rttab:-host test}, $rttab_mut mutants refused
 # rm_hdr_mode and rm_hdr_active (rm_pure.c), copied into its fxmap_body.c by rttab_fn, over the real rm_rtgate.c,
 # rm_rtfx.c (the host's stubs) and rm_metalfx.c and a recording back end. Mutants, each of which must build and
 # fail its own case: the early return for a held scaler dropped (test_held); the prediction's RM_PresBelow
-# skipped, and the predicted refdef at half the height (both in a row of test_first_view's table).
+# skipped, and the predicted refdef at half the height (both in a row of test_first_view's table). TASK375: with
+# them RM_FX_Begin and R_ViewSize (rm_main.c), the sizes said for the video menu; mutant: the size drawn is the one
+# shown (sized_view).
 fxmap_tree() { # <dir> <rm_fxscene.c> <rm_main.c>: fxmap_body.c in <dir> from rm_pure.c and the two files given
 	rm -rf "${1:?}"
 	mkdir -p "$1"
 	{
 		for fxmap_f in rm_hdr_mode rm_hdr_active rm_view_ext rm_view_rect; do rttab_fn "$rm_dir/rm_pure.c" "$fxmap_f"; done
-		for fxmap_f in RM_Effect RM_PresBelow RM_PresFirstView; do rttab_fn "$3" "$fxmap_f"; done
-		for fxmap_f in RM_FX_EffectOn RM_FX_Sizes RM_FX_MapLoaded; do rttab_fn "$2" "$fxmap_f"; done
+		for fxmap_f in RM_Effect RM_PresBelow RM_PresFirstView R_ViewSize; do rttab_fn "$3" "$fxmap_f"; done
+		for fxmap_f in RM_FX_EffectOn RM_FX_Sizes RM_FX_MapLoaded RM_FX_Begin; do rttab_fn "$2" "$fxmap_f"; done
 	} > "$1/fxmap_body.c"
-	[ "$(grep -c -E '^(rm_hdr_mode|rm_hdr_active|rm_view_ext|rm_view_rect|RM_Effect|RM_PresBelow|RM_PresFirstView|RM_FX_EffectOn|RM_FX_Sizes|RM_FX_MapLoaded)\(' "$1/fxmap_body.c")" = 10 ]
+	[ "$(grep -c -E '^(rm_hdr_mode|rm_hdr_active|rm_view_ext|rm_view_rect|RM_Effect|RM_PresBelow|RM_PresFirstView|R_ViewSize|RM_FX_EffectOn|RM_FX_Sizes|RM_FX_MapLoaded|RM_FX_Begin)\(' "$1/fxmap_body.c")" = 12 ]
 }
 fxmap_build() { # <dir>: 0 when the test builds over the dir's fxmap_body.c
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
@@ -5085,7 +5089,7 @@ else
 	fxmap=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_fxmap_test: //')
 	case $fxmap in *", 0 failed") ;; *) bad "tests/metal/rm_fxmap_test.c printed no result line"; fxmap="";; esac
 	if [ "$mskip" != 1 ]; then
-	for m in held nobelow halfsize; do
+	for m in held nobelow halfsize viewsize; do
 		cp "$rm_dir/rm_fxscene.c" "${tmp:?}/fxmap-scene.c"
 		cp "$rm_dir/rm_main.c" "${tmp:?}/fxmap-main.c"
 		case $m in
@@ -5095,6 +5099,8 @@ else
 				want=row ;;
 			halfsize) sed '/^RM_PresFirstView(/,/^}/s|^	fd.height = vid.height;$|	fd.height = vid.height / 2;|' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
 				want=row ;;
+			viewsize) sed '/^R_ViewSize(/,/^}/s/(int)in->w, (int)in->h/(int)out->w, (int)out->h/' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
+				want=sized_view ;;
 		esac
 		if cmp -s "$rm_dir/rm_fxscene.c" "${tmp:?}/fxmap-scene.c" && cmp -s "$rm_dir/rm_main.c" "${tmp:?}/fxmap-main.c"; then
 			bad "the map-load scaler mutant ($m) changed nothing"
@@ -5111,7 +5117,7 @@ else
 		fi
 	done
 	fi
-	[ "$mskip" = 1 ] || [ "$fxmap_mut" = 3 ] || bad "tests/metal/rm_fxmap_test.c refuses $fxmap_mut of its 3 mutants"
+	[ "$mskip" = 1 ] || [ "$fxmap_mut" = 4 ] || bad "tests/metal/rm_fxmap_test.c refuses $fxmap_mut of its 4 mutants"
 fi
 seg 5.66 "; map-load scaler ${fxmap:-host test}, $fxmap_mut mutants refused"
 

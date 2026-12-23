@@ -4229,6 +4229,8 @@ SizeFrame(void)
 	rm_fx_sizes(&out, (mode == RM_FX_OFF) ? 1.0f : rm_fx_scale(Cvar_VariableValue("r_metalfx_scale"),
 		rm_fx_default_rows(RMB_FAMILY_BIT(size_family)), viddef.height, RM_FX_RATIO_MAX), &size_now);
 	SetCv("metal_view_size", va("%dx%d %dx%d", size_now.iw, size_now.ih, size_now.ow, size_now.oh));
+	cl.refdef.width = viddef.width;	/* V_RenderView's */
+	cl.refdef.height = viddef.height;
 	return SizeLine();
 }
 
@@ -4254,7 +4256,7 @@ static void
 test_view_size_line(void)
 {
 	static const char *const masks[] = { "1", "3", "7", "15" }, *const scales[] = { "0", "0.25", "0.5", "0.75", "1" };
-	/* 640x480 and its smallest virtual size, the iPhone 17 and the iPad mini both ways (docs/runbook/FIX207.md), and
+	/* 640x480 and its smallest virtual size, the iPhone 17 and the iPad Pro 11-inch both ways (docs/runbook/FIX207.md), and
 	   the largest numbers, at r_menuscale auto and on the narrowest virtual screen, 320 */
 	static const screen_t windows[] = {
 		{ 640, 480, 1 }, { 640, 480, 2 }, { 1098, 2334, 1 }, { 1098, 2334, 1098 / 320.0f }, { 2250, 1146, 3 },
@@ -4262,6 +4264,10 @@ test_view_size_line(void)
 		{ 5120, 3840, 16 }, { 2880, 5120, 9 },
 	};
 	char was[64];
+
+	SetCv("r_presentation", "0");
+	cls.state = ca_active;
+	cl.refresh_prepped = true;
 
 	/* each scaler, on a GPU that has it and on those that run another one or none, at each kind of scale */
 	viddef.width = 2560;
@@ -4323,13 +4329,20 @@ test_view_size_line(void)
 	CHECK(!strcmp(SizeLine(), was), "\"%s\" before the restart, not \"%s\"", SizeLine(), was);
 	SetCv("r_presentation", "0");
 
-	/* no view in this frame, and a text that is no size */
-	SetCv("metal_view_size", "");
+	/* no view is drawn: not connected, a map that is still loading, a cinematic, which leaves no refdef; and no size */
+	cls.state = ca_disconnected;
 	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
+	cls.state = ca_active;
+	cl.refresh_prepped = false;
+	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
+	cl.refresh_prepped = true;
+	cl.refdef.width = 0;
+	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
+	cl.refdef.width = viddef.width;
 	SetCv("metal_view_size", "1280x720");
 	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
 
-	/* the other renderers enlarge nothing: the client's view, whatever ref_metal left there */
+	/* the other renderers enlarge nothing: the client's view (viewsize 90), whatever ref_metal left there */
 	SetCv("metal_view_size", "1280x720 2560x1440");
 	for (int r = 0; r < 3; r++)
 	{
@@ -4339,8 +4352,6 @@ test_view_size_line(void)
 		cl.refdef.width = 1152;
 		cl.refdef.height = 864;
 		CHECK(!strcmp(SizeLine(), "drawn and shown at 1152x864"), "%s: %s", names[r], SizeLine());
-		cl.refdef.width = cl.refdef.height = 0;
-		CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s: %s", names[r], SizeLine());
 	}
 
 	/* it fits: every letter in the window, as far from its left edge as from its right one, on a row of its own */
@@ -4377,7 +4388,7 @@ test_view_size_line(void)
 	viddef.width = 640;
 	viddef.height = 480;
 	test_scale = 1;
-	SetCv("metal_view_size", "");
+	cls.state = ca_uninitialized;
 }
 
 int

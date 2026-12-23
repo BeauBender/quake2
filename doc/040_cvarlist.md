@@ -1092,6 +1092,13 @@ Metal, for which it restarts when the page is left. A scaler mode that
 marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
 skips it too.
 
+Under the scale the page says the size the 3D view is drawn at and the size
+it is shown at, in pixels: "drawn at 1280x720, shown at 2560x1440", or
+"drawn and shown at 2560x1440" where nothing is enlarged, with the other
+renderers too. The sizes are those of the frame behind the menu, so a change
+of the scale or the scaler shows at once, and one that waits for a restart
+shows after it. Without a map there is no 3D view, and the line says so.
+
 * **r_hdr**: The Metal renderer's high dynamic range output. `0` (the
   default) draws as before, in 8 bits, byte for byte. `1` draws the
   frame into a 16-bit floating-point target and shows it on a layer in
@@ -1274,6 +1281,15 @@ skips it too.
   optimizer can try a size without writing it; a preset saved before it
   was held loads with the current value kept.
   In the menu it applies at once.
+
+* **metal_view_size**: Read only, set by the Metal renderer: the size the
+  last 3D view was drawn at and the size it was shown at, in pixels, as
+  `1280x720 2560x1440`. The second is the view's rectangle in the frame,
+  which `r_mode` and `viewsize` set; the two are the same where the view is
+  not enlarged, and with a scaler they are the input and the output of its
+  `metal_stats` line. The line of the video menu's renderer options is made
+  from it. A value written to it is replaced as the next view is drawn.
+  Empty before the first map; not saved. Not set under other renderers.
 
 * **r_presentation**: The Metal renderer's presentation, the look of the
   whole picture, as one number; the "presentation" item of the video menu
