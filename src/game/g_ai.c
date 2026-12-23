@@ -120,8 +120,8 @@ ai_stand(edict_t *self, float dist)
 	{
 		M_walkmove(self, self->s.angles[YAW], dist);
 
-		/* a trigger can remove it */
-		if (!self->inuse)
+		/* a trigger can remove it, and something else can be in its place */
+		if (!self->inuse || !self->monsterinfo.stand)
 		{
 			return;
 		}
@@ -522,8 +522,9 @@ FindTarget(edict_t *self)
 	qboolean heardit;
 	int r;
 
-	/* a trigger can kill and remove a monster in its own step */
-	if (!self || !self->inuse)
+	/* a trigger can kill and remove a monster in its own
+	   step, and something else can be in its place */
+	if (!self || !self->inuse || !self->monsterinfo.stand)
 	{
 		return false;
 	}

@@ -651,10 +651,18 @@ typedef struct use_s
 	const struct use_s *outer;
 } use_t;
 
+/* the last two that a beam went through */
+typedef struct
+{
+	const edict_t *hit[2];
+	int health, armor; /* of the last one, before it was hit */
+} beam_t;
+
 void G_ResetUses(void);
 qboolean G_OpenUse(use_t *use, const edict_t *ent);
 void G_CloseUse(const use_t *use);
 void G_UseTargets(edict_t *ent, edict_t *activator);
+qboolean G_BeamGoesOn(beam_t *beam, const edict_t *hit);
 qboolean G_BoundNumbers(float *v, int count, float max);
 qboolean G_BoundPosition(vec3_t pos);
 qboolean G_BoundAngles(float *angles, int count);

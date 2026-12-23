@@ -811,14 +811,13 @@ void
 target_laser_think(edict_t *self)
 {
 	edict_t *ignore;
-	const edict_t *unhurt[2] = {NULL, NULL};
+	beam_t beam = {0};
 	vec3_t start;
 	vec3_t end;
 	trace_t tr;
 	vec3_t point;
 	vec3_t last_movedir;
 	int count;
-	int health;
 
 	if (!self)
 	{
@@ -856,14 +855,10 @@ target_laser_think(edict_t *self)
 		tr = gi.trace(start, NULL, NULL, end, ignore,
 				CONTENTS_SOLID | CONTENTS_MONSTER | CONTENTS_DEADMONSTER);
 
-		/* two that overlap would send it back and forth
-		   without an end if it hurts neither of them */
-		if (!tr.ent || (tr.ent == unhurt[1]))
+		if (!tr.ent || !G_BeamGoesOn(&beam, tr.ent))
 		{
 			break;
 		}
-
-		health = tr.ent->health;
 
 		/* hurt it if we can */
 		if ((tr.ent->takedamage) && !(tr.ent->flags & FL_IMMUNE_LASER))
@@ -899,8 +894,6 @@ target_laser_think(edict_t *self)
 			break;
 		}
 
-		unhurt[1] = (tr.ent->health < health) ? NULL : unhurt[0];
-		unhurt[0] = (tr.ent->health < health) ? NULL : tr.ent;
 		ignore = tr.ent;
 		VectorCopy(tr.endpos, start);
 	}

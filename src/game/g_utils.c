@@ -403,6 +403,42 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 	G_CloseUse(&use);
 }
 
+static int
+BeamArmor(const edict_t *ent)
+{
+	const int index = ArmorIndex(ent);
+
+	return index ? ent->client->pers.inventory[index] : 0;
+}
+
+/*
+ * A beam goes on behind what it hits, and passes over only that.
+ * Two that overlap send it back and forth until one of them is
+ * dead: false if it comes back and has hurt neither, nor what
+ * armor they have. To be asked before the hit does its damage.
+ */
+qboolean
+G_BeamGoesOn(beam_t *beam, const edict_t *hit)
+{
+	const edict_t *last = beam->hit[0];
+
+	if (last && ((last->health < beam->health) || (BeamArmor(last) < beam->armor)))
+	{
+		beam->hit[0] = beam->hit[1] = NULL;
+	}
+
+	if (hit == beam->hit[1])
+	{
+		return false;
+	}
+
+	beam->hit[1] = beam->hit[0];
+	beam->hit[0] = hit;
+	beam->health = hit->health;
+	beam->armor = BeamArmor(hit);
+	return true;
+}
+
 /*
  * A savegame and a map can hold any float, and the physics
  * can make one that is no number. These keep a position and

@@ -880,6 +880,7 @@ fire_rail(edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick)
 	vec3_t end;
 	trace_t tr;
 	edict_t *ignore;
+	beam_t beam = {0};
 	int mask;
 	qboolean water;
 
@@ -917,6 +918,11 @@ fire_rail(edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick)
 
 			if ((tr.ent != self) && (tr.ent->takedamage))
 			{
+				if (!G_BeamGoesOn(&beam, tr.ent))
+				{
+					break;
+				}
+
 				T_Damage(tr.ent, self, self, aimdir, tr.endpos, tr.plane.normal,
 						damage, kick, 0, MOD_RAILGUN);
 			}
@@ -1091,13 +1097,12 @@ bfg_think(edict_t *self)
 {
 	edict_t *ent;
 	edict_t *ignore;
-	const edict_t *unhurt[2];
+	beam_t beam;
 	vec3_t point;
 	vec3_t dir;
 	vec3_t start;
 	vec3_t end;
 	int dmg;
-	int health;
 	trace_t tr;
 
 	if (!self)
@@ -1145,7 +1150,7 @@ bfg_think(edict_t *self)
 		VectorNormalize(dir);
 
 		ignore = self;
-		unhurt[0] = unhurt[1] = NULL;
+		memset(&beam, 0, sizeof(beam));
 		VectorCopy(self->s.origin, start);
 		VectorMA(start, 2048, dir, end);
 
@@ -1154,13 +1159,10 @@ bfg_think(edict_t *self)
 			tr = gi.trace(start, NULL, NULL, end, ignore,
 					CONTENTS_SOLID | CONTENTS_MONSTER | CONTENTS_DEADMONSTER);
 
-			/* as in target_laser_think */
-			if (!tr.ent || (tr.ent == unhurt[1]))
+			if (!tr.ent || !G_BeamGoesOn(&beam, tr.ent))
 			{
 				break;
 			}
-
-			health = tr.ent->health;
 
 			/* hurt it if we can */
 			if ((tr.ent->takedamage) && !(tr.ent->flags & FL_IMMUNE_LASER) &&
@@ -1183,8 +1185,6 @@ bfg_think(edict_t *self)
 				break;
 			}
 
-			unhurt[1] = (tr.ent->health < health) ? NULL : unhurt[0];
-			unhurt[0] = (tr.ent->health < health) ? NULL : tr.ent;
 			ignore = tr.ent;
 			VectorCopy(tr.endpos, start);
 		}

@@ -592,8 +592,9 @@ M_MoveFrame(edict_t *self)
 		}
 	}
 
-	/* a trigger can kill and remove a monster in its own step */
-	if (!self->inuse)
+	/* a trigger can kill and remove a monster in its own
+	   step, and something else can be in its place */
+	if (!self->inuse || !self->monsterinfo.currentmove)
 	{
 		return;
 	}
