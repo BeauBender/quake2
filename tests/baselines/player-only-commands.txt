@@ -28,7 +28,8 @@
 #                            say.
 # write <file> <function> <calls> <whose>
 #                            (FIX454) a function that writes a cvar <calls>
-#                            times with a value that is no constant, and whose
+#                            times with a value that is no constant (a number
+#                            by Cvar_SetValue is not counted), and whose
 #                            the value is afterwards. The writes of
 #                            src/common/cvar.c itself are in the table of
 #                            docs/runbook/FIX454.md.
