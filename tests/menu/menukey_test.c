@@ -3366,6 +3366,49 @@ test_tap_two_fingers(void)
 	M_ForceMenuOff();
 }
 
+/* "apply" that finds the plan outdated shows another list in the same place: a second finger confirms it only once a
+   frame has shown it. It came down before the change (way 0; 1 with a frame between), or after it in the same long
+   frame (2). */
+static void
+test_tap_new_list(int way)
+{
+	menuframework_s *const m = &s_keypreset_confirm_menu;
+	float x, y;
+
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	Key_SetBinding('w', "+forward");
+	kp_open(KEYPRESET_WASD);
+	ItemAt(m, 2, &x, &y);
+	FingerDown(1, x, y);
+
+	if (way != 2)
+	{
+		FingerDown(2, x, y);
+	}
+
+	Key_SetBinding('w', "");
+	CHECK(FingerUp(1) && M_GetActiveMenu() == m && s_keypreset_note);
+
+	if (way == 1)
+	{
+		M_Draw();
+	}
+	else if (way == 2)
+	{
+		FingerDownNow(2, x, y);
+	}
+
+	CHECK(!FingerUp(2));
+	CHECK(M_GetActiveMenu() == m && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
+
+	/* shown, and tapped again: written */
+	FingerDown(1, x, y);
+	CHECK(FingerUp(1) && M_GetActiveMenu() != m && !*Key_PlayerBinding(K_UPARROW));
+	M_ForceMenuOff();
+	Key_FreeBindings();
+}
+
 static void
 test_taps(void)
 {
@@ -3397,6 +3440,12 @@ test_taps(void)
 	test_video_question();
 	test_video_question_no_room();
 	test_main_menu_under_video();
+
+	for (int way = 0; way < 3; way++)
+	{
+		test_tap_new_list(way);
+	}
+
 	viddef = was;
 
 	by_finger = true;

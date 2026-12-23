@@ -89,6 +89,15 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * player's bytes, held or not, are kept. Cbuf_Execute ends a line where
  * the source changes, so every line has one source (FIX461).
  *
+ * CBUF_LOAD is added to CBUF_PLAYER or CBUF_HELD in the lines of a load of
+ * the player's config files (Cbuf_AddConfigText), and what they queue has it
+ * too. It says nothing of whose the text is: an exec in such a line asks
+ * whether a server is why the game directory is the one it reads from now
+ * (Cmd_Exec_f, FIX454).
+ * CBUF_GAME is above every mark of the player's text with it: the higher
+ * of two marks is the one that may do less, and a line of a load that is a
+ * server's, by a value, an alias or a key, has CBUF_LOAD no more (FIX455).
+ *
  * CBUF_CONFIG_END and CBUF_CONFIG_START are added to CBUF_PLAYER or
  * CBUF_HELD (FIX491). They say where in a load of the player's config.cfg
  * the byte stands, and nothing of whose it is: Cbuf_Execute takes them off
@@ -102,15 +111,23 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  */
 #define CBUF_PLAYER 0
 #define CBUF_HELD 1
-#define CBUF_GAME 2
-#define CBUF_SERVER 3
+#define CBUF_LOAD 2
+#define CBUF_GAME 4
+#define CBUF_SERVER 5
 #define CBUF_CONFIG_END 16
 #define CBUF_CONFIG_START 32
 #define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
 
+YQ2_STATIC_ASSERT((CBUF_HELD | CBUF_LOAD) < CBUF_GAME,
+		"a server's text is above every text of the player's");
+
 static byte cmd_text_src[sizeof(cmd_text_buf)];
 static byte defer_text_src[sizeof(defer_text_buf)];
 static byte cbuf_source = CBUF_PLAYER;
+
+/* Whether a server is why the game directory is the one that it is: the
+   last answer of Cbuf_ConfigBegins. */
+static qboolean cbuf_dir_held;
 
 /* How many Cmd_ExecuteString calls are running: a cvar write outside
    any of them is the engine's own, and keeps whose value it was
@@ -281,24 +298,40 @@ Cbuf_AddPlayerText(const char *text)
 }
 
 /*
+ * The game directory has changed, and a load of the player's config files
+ * begins (Qcommon_ExecConfigs). True if a server is why (FIX454): its message
+ * or line named the directory, or the player's own comes back after that
+ * (Cvar_RestoreGame). Asked before the text that waits runs, which can end
+ * the connection: no server names the directory then.
+ * The answer holds for the directory until the next load begins, so an older
+ * load that still waits goes by it as well (Cmd_Exec_f).
+ */
+qboolean
+Cbuf_ConfigBegins(void)
+{
+	cbuf_dir_held = (cbuf_source & ~CBUF_LOAD) != CBUF_PLAYER ||
+		Cvar_ServerWrote("game");
+
+	return cbuf_dir_held;
+}
+
+/*
  * Adds the exec of the player's config files at the end of the buffer
  * (Qcommon_ExecConfigs). It is the player's text, whichever line changed
  * the game directory (FIX156): the files are the player's, not the
  * server's bytes, so the binds in them stay the player's and config.cfg
  * saves them back unchanged. When a server is why they run, the text is
- * held (FIX454): a server's message or line named the directory, or the
- * player's own comes back after that (Cvar_RestoreGame).
+ * held (FIX454): held is what Cbuf_ConfigBegins said of this load.
  * start is for the lines of a load up to the exec of config.cfg, whenever
  * one of them runs (CBUF_CONFIG_START, FIX491).
  */
 void
-Cbuf_AddConfigText(const char *text, qboolean start)
+Cbuf_AddConfigText(const char *text, qboolean start, qboolean held)
 {
 	byte saved;
 
 	saved = cbuf_source;
-	cbuf_source = (saved != CBUF_PLAYER || Cvar_ServerWrote("game")) ?
-		CBUF_HELD : CBUF_PLAYER;
+	cbuf_source = CBUF_LOAD | (held ? CBUF_HELD : CBUF_PLAYER);
 
 	if (start)
 	{
@@ -799,6 +832,14 @@ Cmd_Exec_f(void)
 	   it sets are the server's, and are not saved. */
 	own = !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
 
+	/* A file that a load reads. The load can have waited since a time when
+	   the directory was another one: where a server is why it changed, the
+	   file is held, whatever the load was queued as (FIX454). */
+	if ((cbuf_source & CBUF_LOAD) && cbuf_dir_held)
+	{
+		cbuf_source |= CBUF_HELD; /* until this line ends */
+	}
+
 	if (!Cbuf_Insert(f))
 	{
 		Com_Printf(CBUF_NO_ROOM "%s (none of its settings were loaded)\n",
@@ -841,7 +882,7 @@ Cmd_SecretRefused(void)
 		return true;
 	}
 
-	if (cbuf_source == CBUF_HELD)
+	if (cbuf_source & CBUF_HELD)
 	{
 		Com_Printf("Config files that run again because of a server may not use the player's password, discarded.\n");
 		return true;

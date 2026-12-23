@@ -55,8 +55,8 @@ Fixed after the review, each with a failing test first:
   rows as B shows them (`RTPreset_LoadSet`), and OPEN takes the rows again, so the list compares with the
   settings as they are (`optimize_keep_after_review_leaves_a_later_change`; red: "got 0.9, want 0.5", and AO
   listed though it was off on both sides).
-- **The rows before** are read as `RTPreset_PublishSet` reads them (`RTPreset_ValueOk`): a value a preset may
-  not hold is the default, so the list cannot name a row keep would not change
+- **The rows before** are read as `RTPreset_PublishSet` reads them (`RTPreset_RowValue`, since
+  [FIX454](FIX454.md)): a value a preset may not hold, or that a server wrote, is the default, so the list cannot name a row keep would not change
   (`optimize_rows_before_read_as_b_reads_them`).
 - **A console run with the menu open at its end** lost its result on B: Esc had pushed the screen over the
   main menu during any run, and `M_ForceMenuOff` in `CL_Disconnect` ran its close hook. Only the menu's run

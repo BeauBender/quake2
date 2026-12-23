@@ -414,13 +414,16 @@ void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
 
-void Cbuf_AddConfigText(const char *text, qboolean start);
+qboolean Cbuf_ConfigBegins(void);
+void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
 
 /* The same for the exec of the player's own config files */
 /* (Qcommon_ExecConfigs). When they run because of a server, their lines */
-/* neither send rcon nor hold a secret's value (FIX454). start is for the */
-/* lines of a load up to the exec of config.cfg: when one runs, config.cfg */
-/* is not loaded any more (Qcommon_ConfigNotLoaded, FIX491). */
+/* neither send rcon nor hold a secret's value (FIX454): held is the answer */
+/* of Cbuf_ConfigBegins, asked once for each load, before the text that */
+/* waits runs. start is for the lines of a load up to the exec of */
+/* config.cfg: when one runs, config.cfg is not loaded any more */
+/* (Qcommon_ConfigNotLoaded, FIX491). */
 
 void Cbuf_SetCvarHeld(const char *var_name, const char *value);
 
