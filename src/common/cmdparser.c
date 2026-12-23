@@ -203,9 +203,10 @@ static int cmd_line_depth;
    last one waits for the one before it */
 #define CBUF_MAX_NESTED 32
 
-static int cbuf_started[2]; /* the player's and a server's bytes in this run */
+static int cbuf_started[2]; /* the player's bytes in this run, a server's in this frame */
 static int cbuf_texts[2];   /* their texts, up to CBUF_START_TIMED */
 static long long cbuf_timed[2]; /* when the last of those was started */
+static long long cbuf_ended; /* when the last run ended */
 static int cbuf_nested;     /* how many Cbuf_Execute calls are running */
 
 #ifdef YQ2_UNIT_TESTS
@@ -280,16 +281,22 @@ Cbuf_RunEnds(void)
 	return cbuf_started[0] > CBUF_START_LIMIT;
 }
 
+static long long
+Cbuf_Clock(void)
+{
+#ifdef YQ2_UNIT_TESTS
+	return Sys_Microseconds() + cbuf_test_usec;
+#else
+	return Sys_Microseconds();
+#endif
+}
+
 /* Whether a count has started text for too long. A clock that goes back
    only gives it more time: the bound of text holds without one. */
 static qboolean
 Cbuf_TooSlow(qboolean server)
 {
-	long long now = Sys_Microseconds();
-
-#ifdef YQ2_UNIT_TESTS
-	now += cbuf_test_usec;
-#endif
+	const long long now = Cbuf_Clock();
 
 	if (cbuf_texts[server] < CBUF_START_TIMED)
 	{
@@ -869,6 +876,18 @@ Cbuf_ExecuteText(int exec_when, char *text)
 	}
 }
 
+/*
+ * A frame begins (Qcommon_Mainloop). A server's text has one count and one
+ * time for all runs of the buffer in it: the server's connect message begins
+ * one too, and a server can send many of them (FIX507).
+ */
+void
+Cbuf_NewFrame(void)
+{
+	cbuf_started[1] = 0;
+	cbuf_texts[1] = 0;
+}
+
 void
 Cbuf_Execute(void)
 {
@@ -897,8 +916,14 @@ Cbuf_Execute(void)
 	if (!cbuf_nested)
 	{
 		/* a new run: what waits was started by none of its lines */
-		cbuf_started[0] = cbuf_started[1] = 0;
-		cbuf_texts[0] = cbuf_texts[1] = 0;
+		cbuf_started[0] = 0;
+		cbuf_texts[0] = 0;
+
+		/* the time since the last run is not that of a server's text */
+		if (cbuf_texts[1])
+		{
+			cbuf_timed[1] += Cbuf_Clock() - cbuf_ended;
+		}
 
 		for (i = 0; i < cmd_text.cursize; i++)
 		{
@@ -1017,6 +1042,11 @@ Cbuf_Execute(void)
 	if (cbuf_nested > 0)
 	{
 		cbuf_nested--;
+	}
+
+	if (cbuf_texts[1])
+	{
+		cbuf_ended = Cbuf_Clock();
 	}
 }
 

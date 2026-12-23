@@ -3712,6 +3712,7 @@ sw_child(void *arg)
 		for (j = sw_rand(3); j >= 0; j--)
 		{
 			cmd_wait = 0;
+			Cbuf_NewFrame();
 			Cbuf_Execute();
 		}
 

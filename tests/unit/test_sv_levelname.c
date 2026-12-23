@@ -4070,6 +4070,7 @@ t507_levels_child(void *arg)
 	/* a second for each start, and more of them than one frame has seconds */
 	for (i = 1; i <= 40 && YQ2_SETJMP(abortframe) == 0; i++)
 	{
+		Cbuf_NewFrame();
 		Cbuf_Execute();
 		T_EQ_INT(cmd_text.cursize, 0);
 		T_EQ_INT(t507_loads, i);

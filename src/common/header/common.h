@@ -520,6 +520,11 @@ void Cbuf_Execute(void);
 /* Normally called once per frame, but may be explicitly invoked. */
 /* Do not call inside a command function! */
 
+void Cbuf_NewFrame(void);
+
+/* A frame begins: what a server's text may start in it is counted anew */
+/* (FIX507). The buffer can run more than once in a frame. */
+
 void Cbuf_CopyToDefer(void);
 void Cbuf_InsertFromDefer(void);
 

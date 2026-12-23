@@ -262,6 +262,7 @@ ck_server_fills(const char *game, qboolean wait, int room)
 	static char text[40000];
 	int n;
 
+	Cbuf_NewFrame();
 	SZ_Clear(&cmd_text);
 	cmd_wait = 0;
 	memset(text, 'x', sizeof(text));
