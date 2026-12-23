@@ -39,6 +39,13 @@
  * as it was. With a scaler held nothing is asked for (FIX234). Mutants:
  * the early return for a held scaler dropped, the prediction's
  * RM_PresBelow skipped, the predicted refdef at half the height.
+ *
+ * And of the sizes that the renderer says for the video menu (TASK375),
+ * metal_view_size, from the real text of RM_FX_Begin and R_ViewSize
+ * (rm_main.c): for each scaler, set of scalers, r_metalfx_scale, largest
+ * ratio and screen they are those of the renderer's rules and of the scaler
+ * asked for, and the same size twice where none runs. Mutant: the size
+ * shown said as the size drawn.
  */
 
 #include <math.h>
@@ -110,17 +117,49 @@ static struct
 static int target_w, target_h;
 static int denoiser;    /* RM_FX_Denoiser: the denoiser that runs */
 static int held;        /* rmb_fx_held */
+static int refused;     /* rmb_fx_prepare makes no scaler */
+static float max_ratio;
 
 /* what the copied text asked the back end for */
 static int prepares, unreadies, prep_mode, prep_reset;
 static rm_fx_size_t prep_s;
 static float prep_jx, prep_jy;
 
+/* TASK375: what RM_FX_Begin and R_ViewSize read and write besides */
+typedef float vec3_t[3];
+#define VectorCopy(a, b) memcpy(b, a, sizeof(vec3_t))
+static cvar_t *metal_stats;
+static int fx_mode, fx_ran, fx_view;
+static unsigned fx_resets;
+static rm_fx_state_t fx_state;
+static rm_fx_size_t fx_size;
+static char size_text[64];
+static cvar_t view_size = { "metal_view_size", size_text, 0.0f };
+static cvar_t *metal_view_size = &view_size;
+static int size_writes;
+
+static cvar_t *
+set_cvar(const char *name, const char *value)
+{
+	CHECK(!strcmp(name, "metal_view_size"));
+	snprintf(size_text, sizeof(size_text), "%s", value);
+	size_writes++;
+	return &view_size;
+}
+
+static const struct
+{
+	cvar_t *(*Cvar_Set)(const char *name, const char *value);
+} ri = { set_cvar };
+
 float RM_Effect(const cvar_t *cv);
 int RM_PresentationMode(void);
 int RM_FX_Denoiser(void);
 int RM_PresFirstView(const cvar_t *fx, rm_viewport_t *out, float *v);
 void RM_FX_MapLoaded(void);
+int RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm_viewport_t *in, float *jitter);
+static int RM_FX_EffectOn(void);
+int rm_rtfx_active(void);
 int rm_rtfx_wanted(void);   /* rm_rtfx.c; its prototype needs local.h */
 
 int
@@ -152,7 +191,25 @@ float
 rmb_fx_max_ratio(int mode)
 {
 	(void)mode;
-	return RM_FX_RATIO_MAX;
+	return max_ratio;
+}
+
+/* r_metalfx's mode for the view, as the real one leaves it */
+static void
+RM_FX_Read(void)
+{
+	fx_mode = rm_fx_view_mode(RM_Effect(r_metalfx), fx_has, RM_FX_EffectOn());
+}
+
+static void
+RM_FX_Notes(void)
+{
+}
+
+void
+rmb_fx_set_timing(int on)
+{
+	(void)on;
 }
 
 /* as the back end: the scaler asked for is held from then on */
@@ -161,12 +218,15 @@ rmb_fx_prepare(int mode, const rm_fx_size_t *s, float jx, float jy, int reset)
 {
 	prepares++;
 	prep_mode = mode;
-	prep_s = *s;
 	prep_jx = jx;
 	prep_jy = jy;
 	prep_reset = reset;
-	held = 1;
-	return 1;
+	held = (mode != RM_FX_OFF) && !refused;
+	if (s)
+	{
+		prep_s = *s;
+	}
+	return held;
 }
 
 void
@@ -198,7 +258,8 @@ renderer_start(int pres)
 	fx_families = rm_pres_families = RMB_FAMILY_BIT(9);
 	rm_pres_temporal = 1;
 	rm_pres_below = 0;
-	held = 0;
+	held = refused = 0;
+	max_ratio = RM_FX_RATIO_MAX;
 	prepares = unreadies = 0;
 	prep_mode = prep_reset = -1;
 	memset(&prep_s, 0, sizeof(prep_s));
@@ -499,6 +560,118 @@ test_none(void)
 	CHECK(rm_pres_below == 0);
 }
 
+/*
+ * TASK375: a world view as RI_RenderFrame draws it, on the client's full
+ * screen: R_SetupGL's rectangle, the real RM_FX_Begin for a scaler's mode
+ * (RM_GB_Begin calls it, and keeps the rectangle where it says 0), then the
+ * real R_ViewSize. What that says is held to the renderer's own rules.
+ */
+static void
+sized_view(void)
+{
+	static const vec3_t org = { 0.0f, 0.0f, 0.0f };
+	rm_viewport_t out, in;
+	float jitter[2];
+	int rw, rh, run;
+	char want[64];
+	rm_fx_size_t s;
+	refdef_t fd;
+
+	memset(&fd, 0, sizeof(fd));
+	fd.width = vid.width;
+	fd.height = vid.height;
+	RM_PresBelow(&fd);
+	rm_view_rect(0, 0, fd.width, fd.height, vid.width, vid.height, &rm_place, 0, target_h, &out);
+	in = out;
+	prep_mode = -1;
+	RM_FX_Begin(&out, org, &rw, &rh, &in, jitter);
+	R_ViewSize(&in, &out);
+
+	run = refused ? RM_FX_OFF : rm_fx_run(fx_mode, rm_rtfx_active(), fx_has);
+	rm_fx_sizes(&out, (run == RM_FX_OFF) ? 1.0f : rm_fx_scale(fxscale.value, rm_fx_default_rows(fx_families), (int)out.h,
+		max_ratio), &s);
+	snprintf(want, sizeof(want), "%dx%d %dx%d", s.iw, s.ih, s.ow, s.oh);
+	CHECK(!strcmp(size_text, want));
+	CHECK((run == RM_FX_OFF) || ((prep_mode == run) && same_sizes(&prep_s, &s)));
+}
+
+/* a world view with r_metalfx v at scale, and the text it is to say */
+static void
+sized_as(float v, float scale, int w, int h, int family, const char *want)
+{
+	metalfx.value = v;
+	fxscale.value = scale;
+	vid.width = target_w = w;
+	vid.height = target_h = h;
+	fx_families = RMB_FAMILY_BIT(family);
+	snprintf(where, sizeof(where), "r_metalfx %g at %g, %dx%d: %s, not %s", v, scale, w, h, size_text, want);
+	sized_view();
+	CHECK(!strcmp(size_text, want));
+}
+
+static void
+test_view_size(void)
+{
+	static const int screens[][2] = { { 640, 480 }, { 1920, 1080 }, { 2250, 1146 }, { 5120, 2880 } };
+	static const float scales[] = { 0.0f, 0.25f, 0.4f, 0.75f, 1.0f, 2.0f };
+	int pres, fx, has, sc, scr, on, ratio, n;
+
+	for (pres = RM_PRES_STOCK; pres <= RM_PRES_RTPRIMARY; pres += RM_PRES_RTPRIMARY)
+	for (fx = RM_FX_OFF; fx <= RM_FX_DENOISED; fx++)
+	for (has = RM_FX_OFF; has <= RM_FX_DENOISED; has++)
+	for (sc = 0; sc < 6; sc++)
+	for (scr = 0; scr < 4; scr++)
+	for (on = 0; on < 2; on++)
+	for (ratio = 2; ratio <= 3; ratio++)
+	{
+		setup((float)fx);
+		renderer_start(pres);
+		fx_has = (2u << has) - 1;   /* each scaler up to has */
+		rm_pres_temporal = has >= RM_FX_TEMPORAL;
+		fx_families = rm_pres_families = RMB_FAMILY_BIT(on ? 9 : 7);
+		max_ratio = (float)ratio;
+		rm_rtfx_host_yes = on ? "water:wanted water:active" : "";
+		fxscale.value = scales[sc];
+		vid.width = target_w = screens[scr][0];
+		vid.height = target_h = screens[scr][1];
+		snprintf(where, sizeof(where), "pres %d r_metalfx %d has %u scale %g rows %d on %d ratio %d", pres, fx, fx_has,
+				scales[sc], vid.height, on, ratio);
+		sized_view();
+	}
+
+	/* the numbers themselves: none, each half, the families' defaults, a scale that the ratio limits */
+	setup(0.0f);
+	sized_as(0.0f, 0.5f, 2560, 1440, 9, "2560x1440 2560x1440");
+	sized_as(1.0f, 0.5f, 2560, 1440, 9, "1280x720 2560x1440");
+	sized_as(2.0f, 0.5f, 2560, 1440, 9, "1280x720 2560x1440");
+	sized_as(2.0f, 0.0f, 5120, 2880, 9, "1920x1080 5120x2880");
+	sized_as(2.0f, 0.0f, 2560, 1440, 7, "1280x720 2560x1440");
+	sized_as(2.0f, 0.1f, 5760, 3240, 9, "1920x1080 5760x3240");
+
+	/* an equal text is not written again; a value put there from outside is, with the next view */
+	n = size_writes;
+	sized_view();
+	CHECK(size_writes == n);
+	snprintf(size_text, sizeof(size_text), "1x1 1x1");
+	sized_view();
+	CHECK(size_writes == n + 1);
+
+	/* the scaler cannot be made: the view is drawn at full size */
+	refused = 1;
+	sized_as(2.0f, 0.5f, 2560, 1440, 9, "2560x1440 2560x1440");
+
+	/* the frame goes on past viddef on an iPhone (TASK352): the sizes are the view's, the insets in it */
+	refused = 0;
+	vid.width = 2250;
+	vid.height = 1146;
+	target_w = 2622;
+	target_h = 1206;
+	rm_place.left = rm_place.right = 186;
+	rm_place.bottom = 60;
+	sized_view();
+	CHECK(!strcmp(size_text, "1311x603 2622x1206"));
+}
+
 int
 main(void)
 {
@@ -506,6 +679,7 @@ main(void)
 	test_made();
 	test_held();
 	test_none();
+	test_view_size();
 	printf("rm_fxmap_test: %d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }
