@@ -444,3 +444,49 @@ TEST(rtpreset_save_set)
 	T_EQ_STR(Cvar_VariableString("r_rt_ao_range"), "256");
 	Restore();
 }
+
+/*
+ * FIX490: a result that the optimizer saved before it stopped naming what does not run: under Stock with every effect
+ * off, r_metalfx 3 and r_rt_gunshadow 0, on a map without sky r_rt_sun 1. It is read and applied value for value, on
+ * the B side too
+ */
+TEST(rtpreset_result_of_an_older_optimizer)
+{
+	static const char *const old[][2] = {
+		{ "r_rt_shadows", "0" }, { "r_rt_sun", "1" }, { "r_rt_ao", "0" }, { "r_rt_water", "0" }, { "r_rt_gunshadow", "0" },
+		{ "r_rt_ao_rays", "1" }, { "r_rt_ao_scale", "0.33" }, { "r_rt_water_hits", "0" }, { "r_hdr", "0" },
+		{ "r_metalfx", "3" }, { "r_metalfx_scale", "0.34" }
+	};
+	const int n = (int)(sizeof(old) / sizeof(old[0]));
+	char path[MAX_OSPATH], row[64];
+	FILE *f;
+
+	FreshTable(1);
+	Cvar_Get("r_rt_ab", "", 0);
+	Cvar_Set("r_rt_gunshadow", "1");
+	snprintf(path, sizeof(path), "%s/presets/rt-older.cfg", t_tmpdir());
+	FS_CreatePath(path);
+	f = fopen(path, "w");
+	RTP_REQUIRE(f != NULL);
+	fprintf(f, "// rt preset older: Yamagi Quake II, 2026-12-20 12:00\n");
+	for (int i = 0; i < n; i++)
+	{
+		fprintf(f, "set %s \"%s\"\n", old[i][0], old[i][1]);
+	}
+	fclose(f);
+
+	T_EQ_INT(RTPreset_LoadAB("older"), 1);
+	RTPreset_AB();
+	for (int i = 0; i < n; i++)
+	{
+		snprintf(row, sizeof(row), "%s=%s;", old[i][0], old[i][1]);
+		T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), row) != NULL);
+	}
+	RTPreset_AB();
+	T_EQ_INT(RTPreset_Load("older"), 1);
+	for (int i = 0; i < n; i++)
+	{
+		T_EQ_STR(Cvar_VariableString(old[i][0]), old[i][1]);
+	}
+	Restore();
+}

@@ -43,6 +43,12 @@ permissions: {}
 #                  that run; its own same_tree then finds the change that
 #                  nothing tested, and runs the suite.
 #   nightly        everything runs, and CodeQL, which runs at no other time.
+# A change of texts only (PERF16, docs/runbook/PERF16.md), when same_tree writes
+# text=true, takes one macOS job, on a pull request into main and on the push to
+# main: invariants_macos (fast) runs the checks that read a text. The legs fast2
+# and ios run nothing, on a Linux runner, and the build and the harness job are
+# skipped: each reports under the name that the ruleset requires. gated is
+# skipped, and with it full_suite_passed, since no suite ran.
 # tests/check-ci-map.sh holds the needs:, if: and runs-on: lines below.
 # The image (PERF15, docs/runbook/PERF15.md): on a push and on a pull request a
 # macOS job of the suite asks for macos-latest on an odd attempt of the run and
@@ -65,8 +71,9 @@ jobs:
     # every change since the last commit whose push run passed, each against
     # the commit before it; on a pull request, on the tree and the base of
     # the merge commit that this run would test, and then relies_on names
-    # the run. A failed or a missing answer runs the macOS jobs, and so does
-    # a re-run by hand of all jobs, which does not look.
+    # the run. It writes text=true for a change of texts only (PERF16). A
+    # failed or a missing answer runs the macOS jobs, and so does a re-run by
+    # hand of all jobs, which does not look.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest # builds nothing (record 0008)
     # at most 31 calls, each bounded by CI_SAME_TREE_TIMEOUT
@@ -80,6 +87,7 @@ jobs:
     outputs:
       run: ${{ steps.look.outputs.run }}
       relies_on: ${{ steps.look.outputs.relies_on }}
+      text: ${{ steps.look.outputs.text }}
     steps:
     - name: Check out repository code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,9 +114,9 @@ jobs:
     # passed the head, the wait is over, or anything is unclear. It decides
     # only when: the jobs that need it run whatever its result. A newer push
     # to the pull request cancels the wait with the rest of the run. Skipped
-    # with the suite when same_tree found an earlier run.
+    # with the suite when same_tree found an earlier run, or only texts.
     needs: [same_tree]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.same_tree.outputs.run != 'false' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.same_tree.outputs.run != 'false' && needs.same_tree.outputs.text != 'true' }}
     runs-on: ubuntu-latest # builds nothing (record 0008)
     # above GATE_WAIT_MINUTES, so that the script ends the wait, not GitHub
     timeout-minutes: 70
@@ -136,9 +144,11 @@ jobs:
       run: sh .github/scripts/wait-gated.sh
   build_macos_aarch64:
     # The quick verdict (about two minutes): on a pull request it does not
-    # wait for the merge gate, only for the lookup.
+    # wait for the merge gate, only for the lookup. No matrix: a skipped run
+    # must report under this name, which the ruleset requires (PERF16).
+    name: build_macos_aarch64 (macos)
     needs: same_tree
-    if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' }}
+    if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' && needs.same_tree.outputs.text != 'true' }}
     # the nightly run, and attempt 1, 3, 5 of any other: macos-latest;
     # attempt 2, 4, 6 of any other: macos-15 (PERF15)
     runs-on: ${{ github.event_name != 'schedule' && (endsWith(github.run_attempt, '2') || endsWith(github.run_attempt, '4') || endsWith(github.run_attempt, '6') || endsWith(github.run_attempt, '8') || endsWith(github.run_attempt, '0')) && 'macos-15' || 'macos-latest' }}
@@ -146,11 +156,6 @@ jobs:
       # actions/checkout reads the repository. upload-artifact uses the
       # runner's own artifact token, not this one.
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - env: macos
     steps:
     - name: Check out repository code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -168,7 +173,7 @@ jobs:
         tests/check-static-modules.sh --full
     - name: Unit tests
       run: |
-        # tests/unit against the q2ded objects; no SDL, no game data.
+        # tests/unit against the q2ded objects; no SDL library, no game data.
         make -j3 test
     - name: Coverage
       run: |
@@ -234,8 +239,9 @@ jobs:
     # and the selector.
     #
     # Skipped by same_tree (TASK355, TASK365), this matrix job reports once,
-    # as "invariants_macos", not under the names of its groups, and
-    # build_macos_aarch64 likewise.
+    # as "invariants_macos", not under the names of its groups. So it is not
+    # skipped for a change of texts only (PERF16): fast runs the checks that
+    # read one, and the other legs take a Linux runner and run nothing.
     needs: [same_tree, gated]
     if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' }}
     strategy:
@@ -244,7 +250,7 @@ jobs:
       fail-fast: false # a failing group stops no other
     # the nightly run, and attempt 1, 3, 5 of any other: macos-latest;
     # attempt 2, 4, 6 of any other: macos-15 (PERF15)
-    runs-on: ${{ github.event_name != 'schedule' && (endsWith(github.run_attempt, '2') || endsWith(github.run_attempt, '4') || endsWith(github.run_attempt, '6') || endsWith(github.run_attempt, '8') || endsWith(github.run_attempt, '0')) && 'macos-15' || 'macos-latest' }}
+    runs-on: ${{ needs.same_tree.outputs.text == 'true' && matrix.group != 'fast' && 'ubuntu-latest' || github.event_name != 'schedule' && (endsWith(github.run_attempt, '2') || endsWith(github.run_attempt, '4') || endsWith(github.run_attempt, '6') || endsWith(github.run_attempt, '8') || endsWith(github.run_attempt, '0')) && 'macos-15' || 'macos-latest' }}
     permissions:
       # actions/checkout reads the repository.
       contents: read
@@ -258,8 +264,10 @@ jobs:
         # The checks need no token after the checkout.
         persist-credentials: false
     - name: Xcode
+      if: runner.os == 'macOS'
       run: sh .github/scripts/macos-xcode.sh
     - name: Toolchain
+      if: runner.os == 'macOS'
       # The Xcode and SDK the checks run with: an older SDK builds the image
       # decoder without kCGImageSourceAllowableTypes (FIX138).
       run: |
@@ -289,6 +297,8 @@ jobs:
         CHECK_IMAGE_DECODER_REQUIRE: 1
         # The group of tests/ci-map.txt this job runs (TASK211).
         CI_CHECKS_GROUP: ${{ matrix.group }}
+        # true: a change of texts only (PERF16)
+        CI_CHECKS_TEXT: ${{ needs.same_tree.outputs.text }}
       run: |
         scripts/ci-checks.sh
   harness_select:
@@ -322,14 +332,15 @@ jobs:
     # value, so a skipped run reports under the same name. A job skipped by
     # its if: reports as skipped, which the required check accepts. It is
     # skipped only on a pull request whose selection chose no harness
-    # check, and with every macOS job when same_tree wrote run=false
-    # (TASK355, TASK365): the nightly run always runs it, and so does any
+    # check, with every macOS job when same_tree wrote run=false (TASK355,
+    # TASK365), and for a change of texts only, which no harness check reads
+    # (PERF16): the nightly run always runs it, and so does any
     # other pull request whose harness_select failed or wrote nothing.
     # tests/check-ci-map.sh and tests/check-ci-parity.sh hold this if: and
     # keep the steps those of invariants_macos.
     name: invariants_macos (harness)
     needs: [same_tree, gated, harness_select]
-    if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}
+    if: ${{ !cancelled() && needs.same_tree.outputs.run != 'false' && needs.same_tree.outputs.text != 'true' && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}
     # the nightly run, and attempt 1, 3, 5 of any other: macos-latest;
     # attempt 2, 4, 6 of any other: macos-15 (PERF15)
     runs-on: ${{ github.event_name != 'schedule' && (endsWith(github.run_attempt, '2') || endsWith(github.run_attempt, '4') || endsWith(github.run_attempt, '6') || endsWith(github.run_attempt, '8') || endsWith(github.run_attempt, '0')) && 'macos-15' || 'macos-latest' }}
@@ -346,8 +357,10 @@ jobs:
         # The checks need no token after the checkout.
         persist-credentials: false
     - name: Xcode
+      if: runner.os == 'macOS'
       run: sh .github/scripts/macos-xcode.sh
     - name: Toolchain
+      if: runner.os == 'macOS'
       # The Xcode and SDK the checks run with: an older SDK builds the image
       # decoder without kCGImageSourceAllowableTypes (FIX138).
       run: |
@@ -377,6 +390,8 @@ jobs:
         CHECK_IMAGE_DECODER_REQUIRE: 1
         # The group of tests/ci-map.txt this job runs (TASK211).
         CI_CHECKS_GROUP: harness
+        # true: a change of texts only (PERF16)
+        CI_CHECKS_TEXT: ${{ needs.same_tree.outputs.text }}
       run: |
         scripts/ci-checks.sh
   codeql:
@@ -439,6 +454,8 @@ jobs:
     #   to main runs the suite. Whether the change was tested against the
     #   commit it landed on is for ci-same-tree.sh to find;
     # - same_tree found the run that passed the suite on this tree and base.
+    # A change of texts only is in neither: gated is skipped, so head_tree is
+    # empty, and the build is skipped too (PERF16).
     # The step's name and its notice name the run that ran the suite, this
     # one or the earlier one; ci-same-tree.sh reads the name.
     needs: [same_tree, gated, harness_select, build_macos_aarch64, invariants_macos, invariants_macos_harness]
