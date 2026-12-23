@@ -875,9 +875,10 @@ T_CsSetBack_f(void)
 }
 
 /* FIX454: a savegame does not say whose a latched value was, and it may
-   have been a server's: one that a load changes counts as a server's, at
-   once or when the game registers the cvar, whether the player's line or
-   the menu loads. One that is what the cvar holds changes no owner. */
+   have been a server's: one that a load changes counts as a server's, and
+   as the player's words too (FIX456), at once or when the game registers the
+   cvar, whether the player's line or the menu loads. One that is what the
+   cvar holds changes no owner. */
 TEST(cvar_saved_value_counts_as_a_servers)
 {
 	char path[MAX_OSPATH];
@@ -900,7 +901,7 @@ TEST(cvar_saved_value_counts_as_a_servers)
 		Cvar_SavedAdd("t_cs_sv", "t_cs_probe");
 		i ? Cvar_SavedApply() : player_line("t_cs_apply\n");
 		T_EQ_STR(Cvar_VariableString("t_cs_sv"), "t_cs_probe");
-		T_CHECK(Cvar_ServerWrote("t_cs_sv"));
+		T_EQ_INT(Cvar_ServerWrote("t_cs_sv"), TEXT_BOTH);
 		probe_allowed = 0;
 		player_line("vstr t_cs_sv\n$t_cs_sv\n");
 		T_EQ_INT(probe_allowed, 0);

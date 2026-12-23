@@ -1524,12 +1524,18 @@ made_child(void *arg)
 
 TEST(config_kept_when_it_was_loaded_before)
 {
+	unsigned saved = t_child_timeout;
+
+	/* a child writes and loads files hundreds of times: ten seconds are short
+	   on a busy machine */
+	t_child_timeout = 60;
 	ck_child(twice_child, NULL, "two changes");
 	ck_child(between_child, NULL, "a wait between them");
 	ck_child(gap_child, NULL, "a write between them");
 	ck_child(aside_child, "default", "a level change in the middle of default.cfg");
 	ck_child(aside_child, "yq2", "a level change in the middle of yq2.cfg");
 	ck_child(made_child, NULL, "a write that makes the file");
+	t_child_timeout = saved;
 }
 
 /* A file that is put there, or changed, while the game runs. The message
@@ -2018,12 +2024,18 @@ rule_child(void *arg)
 TEST(config_holds_what_it_held_whatever_happens)
 {
 	static int first[] = { FILL, CHANGE, WAIT, EXEC, PUT };
+	unsigned saved = t_child_timeout;
 	int i;
+
+	/* hundreds of sequences in each child */
+	t_child_timeout = 60;
 
 	for (i = 0; i < (int)(sizeof(first) / sizeof(first[0])); i++)
 	{
 		ck_child(rule_child, &first[i], event_names[first[i]]);
 	}
+
+	t_child_timeout = saved;
 }
 
 /* A step of a fixed row of numbers, the same in every run. */

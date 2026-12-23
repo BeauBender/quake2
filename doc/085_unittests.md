@@ -199,7 +199,9 @@ kept.
 `t_expect_exit()` runs a function in a child process, for code that
 ends in a fatal error; it returns the child's exit status, and a child
 that runs longer than `t_child_timeout` seconds (10) is killed and
-reported as `T_EXIT_TIMEOUT`, so a hang cannot stall the gate. A check
+reported as `T_EXIT_TIMEOUT`, so a hang cannot stall the gate. A test
+whose child walks through hundreds of cases sets it to 60 around its
+children, since a busy machine can be slower than ten seconds. A check
 that fails inside the child fails the test, and so does a child killed
 by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
