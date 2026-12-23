@@ -31,10 +31,12 @@
 #include "src/client/menu/header/vidrules.h"
 #include "src/client/menu/header/optsearch.h"
 #include "src/client/refresh/metal/common/rm_fx_fallback.h"
+#include "src/client/refresh/metal/header/rm_metalfx.h"
 
 /* ---- stubs the two files link against ---- */
 
 client_static_t cls;
+client_state_t cl;
 viddef_t viddef;
 qboolean keydown[K_LAST];
 cvar_t *vid_fullscreen, *vid_renderer;
@@ -4183,6 +4185,201 @@ test_a_press_that_moves_nothing(void)
 		Str("r_anisotropic"), Str(VIDGFX_SAVED_CVAR));
 }
 
+/*
+ * TASK375: the line under the MetalFX scale. SizeFrame is one frame of
+ * ref_metal with the page over it: the view sized from the cvars as they are,
+ * by the renderer's own rules (rm_metalfx.c), and published as R_ViewSize does;
+ * tests/metal/rm_fxmap_test.c holds the renderer's side, with the real
+ * RM_FX_Begin and R_ViewSize.
+ */
+static rm_fx_size_t size_now;	/* the sizes of the last frame */
+static int size_family = 9;
+
+static const menucommon_s *
+SizeItem(void)
+{
+	for (int i = 0; i < sub_menu->nitems; i++)
+	{
+		const menucommon_s *c = sub_menu->items[i];
+
+		if (c->type == MTYPE_SEPARATOR)
+		{
+			CHECK(!strcmp(((const menucommon_s *)sub_menu->items[i - 1])->name, "MetalFX scale"), "it is not under the scale");
+			return c;
+		}
+	}
+	printf("FAIL: the renderer options page has no line with the view's size\n");
+	exit(1);
+}
+
+static const char *
+SizeLine(void)
+{
+	sub_menu->draw(sub_menu);
+	return SizeItem()->name;
+}
+
+static const char *
+SizeFrame(void)
+{
+	const unsigned has = (unsigned)Cvar_VariableValue("r_metalfx_modes");
+	const rm_viewport_t out = { .w = viddef.width, .h = viddef.height };
+	const int mode = rm_fx_run(rm_fx_view_mode(Cvar_VariableValue("r_metalfx"), has, 1), 1, has);
+
+	rm_fx_sizes(&out, (mode == RM_FX_OFF) ? 1.0f : rm_fx_scale(Cvar_VariableValue("r_metalfx_scale"),
+		rm_fx_default_rows(RMB_FAMILY_BIT(size_family)), viddef.height, RM_FX_RATIO_MAX), &size_now);
+	SetCv("metal_view_size", va("%dx%d %dx%d", size_now.iw, size_now.ih, size_now.ow, size_now.oh));
+	return SizeLine();
+}
+
+/* the frame's line says the sizes of its view */
+static void
+SizeCheck(const char *what)
+{
+	char want[64];
+	const char *line = SizeFrame();
+
+	if (size_now.iw == size_now.ow && size_now.ih == size_now.oh)
+	{
+		snprintf(want, sizeof(want), "drawn and shown at %dx%d", size_now.ow, size_now.oh);
+	}
+	else
+	{
+		snprintf(want, sizeof(want), "drawn at %dx%d, shown at %dx%d", size_now.iw, size_now.ih, size_now.ow, size_now.oh);
+	}
+	CHECK(!strcmp(line, want), "%s: \"%s\", not \"%s\"", what, line, want);
+}
+
+static void
+test_view_size_line(void)
+{
+	static const char *const masks[] = { "1", "3", "7", "15" }, *const scales[] = { "0", "0.25", "0.5", "0.75", "1" };
+	/* 640x480 and its smallest virtual size, the iPhone 17 and the iPad mini both ways (docs/runbook/FIX207.md), and
+	   the largest numbers, at r_menuscale auto and on the narrowest virtual screen, 320 */
+	static const screen_t windows[] = {
+		{ 640, 480, 1 }, { 640, 480, 2 }, { 1098, 2334, 1 }, { 1098, 2334, 1098 / 320.0f }, { 2250, 1146, 3 },
+		{ 1632, 2362, 2 }, { 1632, 2362, 1632 / 320.0f }, { 2384, 1630, 3 }, { 5120, 2880, 8 }, { 5120, 2880, 12 },
+		{ 5120, 3840, 16 }, { 2880, 5120, 9 },
+	};
+	char was[64];
+
+	/* each scaler, on a GPU that has it and on those that run another one or none, at each kind of scale */
+	viddef.width = 2560;
+	viddef.height = 1440;
+	for (int n = 0; n < (int)(ARRLEN(masks) * ARRLEN(scales) * 4 * 2); n++)
+	{
+		const char *mask = masks[n % 4], *scale = scales[(n / 4) % 5];
+		const int fx = (n / 20) % 4;
+		char what[96];
+
+		size_family = (n / 80) ? 7 : 9;
+		Reset();
+		SetCv("r_metalfx", va("%d", fx));
+		SetCv("r_metalfx_scale", scale);
+		Open("metal", mask);
+		snprintf(what, sizeof(what), "r_metalfx %d, scale %s, modes %s, family %d", fx, scale, mask, size_family);
+		SizeCheck(what);
+		CHECK((size_now.iw < size_now.ow) == (fx && strcmp(mask, "1") && strcmp(scale, "1")), "no smaller view");
+	}
+	size_family = 9;
+
+	/* at once with the scaler, the scale and a preset, which the page takes as it is opened */
+	Reset();
+	Open("metal", "15");
+	SizeCheck("no scaler");
+	CHECK(!strcmp(SizeLine(), "drawn and shown at 2560x1440"), "%s", SizeLine());
+	CHECK(Slide("MetalFX scaler", 1), "scaler Right");
+	SizeCheck("the scaler moved");
+	CHECK(!strcmp(SizeLine(), "drawn at 1280x720, shown at 2560x1440"), "%s", SizeLine());
+	CHECK(Slide("MetalFX scale", 1), "scale Right");
+	SizeCheck("the scale moved");
+	CHECK(size_now.iw > 1280 && size_now.iw < 2560, "%d", size_now.iw);
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		Reset();
+		Open("metal", "15");
+		menu = main_menu;
+		while (List("graphics preset")->curvalue != p && Slide("graphics preset", -1))
+		{
+		}
+		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "%s", Shown("graphics preset"));
+		Cursor("renderer options...");
+		Menu_SelectItem(menu);
+		SizeCheck(VidRules_GfxName(p));
+		CHECK(size_now.iw < size_now.ow, "preset %d draws at full size", p);
+	}
+
+	/* what waits for a restart or for "apply" changes no size before it: the line is the running renderer's */
+	Reset();
+	SetCv("r_metalfx", "2");
+	SetCv("r_presentation", "0");
+	SetCv("r_rt_available", "1");
+	Open("metal", "15");
+	snprintf(was, sizeof(was), "%s", SizeFrame());
+	CHECK(Slide("presentation", 1) && Cvar_VariableValue("r_presentation"), "the presentation does not move");
+#ifndef TEST_IOS
+	CHECK(PickRenderer("Software"), "no other renderer");
+#endif
+	CHECK(!strcmp(SizeLine(), was), "\"%s\" before the restart, not \"%s\"", SizeLine(), was);
+	SetCv("r_presentation", "0");
+
+	/* no view in this frame, and a text that is no size */
+	SetCv("metal_view_size", "");
+	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
+	SetCv("metal_view_size", "1280x720");
+	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
+
+	/* the other renderers enlarge nothing: the client's view, whatever ref_metal left there */
+	SetCv("metal_view_size", "1280x720 2560x1440");
+	for (int r = 0; r < 3; r++)
+	{
+		static const char *const names[] = { "gl1", "gl3", "soft" };
+
+		Open(names[r], "15");
+		cl.refdef.width = 1152;
+		cl.refdef.height = 864;
+		CHECK(!strcmp(SizeLine(), "drawn and shown at 1152x864"), "%s: %s", names[r], SizeLine());
+		cl.refdef.width = cl.refdef.height = 0;
+		CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s: %s", names[r], SizeLine());
+	}
+
+	/* it fits: every letter in the window, as far from its left edge as from its right one, on a row of its own */
+	for (int i = 0; i < (int)ARRLEN(windows); i++)
+	{
+		const float vh = windows[i].h / windows[i].scale;
+		const menucommon_s *c;
+		int left = windows[i].w, right = 0, n = 0;
+
+		TurnScreen(&windows[i]);
+		Reset();
+		SetCv("r_metalfx", "2");
+		SetCv("r_metalfx_scale", "0.99");	/* as many digits on the left */
+		Open("metal", "15");
+		SizeFrame();
+		CHECK(strlen(SizeLine()) >= 33, "%s", SizeLine());
+		c = SizeItem();
+		TurnFrame(sub_menu);
+		for (int k = 0; k < num_drawn; k++)
+		{
+			if (drawn[k].y == (int)((sub_menu->y + c->y) * test_scale))
+			{
+				left = (drawn[k].x < left) ? drawn[k].x : left;
+				right = (drawn[k].x + 8 * test_scale > right) ? drawn[k].x + 8 * test_scale : right;
+				n++;
+			}
+		}
+		printf("%dx%d scale %g: \"%s\" from %d to %d\n", windows[i].w, windows[i].h, test_scale, SizeLine(), left, right);
+		CHECK(n == (int)strlen(SizeLine()), "%d letters on its row", n);
+		CHECK(left >= 0 && right <= windows[i].w && abs(left - (windows[i].w - right)) <= 8 * test_scale,
+			"%dx%d scale %g: from %d to %d", windows[i].w, windows[i].h, test_scale, left, right);
+		CHECK(sub_menu->y + c->y >= vh / 2 - 110 + 32 && sub_menu->y + c->y + 10 <= vh - 8, "over the banner or the status line");
+	}
+	viddef.width = 640;
+	viddef.height = 480;
+	test_scale = 1;
+	SetCv("metal_view_size", "");
+}
+
 int
 main(void)
 {
@@ -4228,6 +4425,7 @@ main(void)
 	test_tuning_scaler_keys();
 	test_turn_with_a_screen_open();
 	test_a_press_that_moves_nothing();
+	test_view_size_line();
 
 	printf("videomenu_test: %d checks, %d failed\n", checks, failed);
 
