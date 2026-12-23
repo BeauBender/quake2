@@ -5,13 +5,13 @@
 #
 # Every file in .github/workflows/ whose name ends in .yml or .yaml (any
 # letter case, dot-files too) is parsed by ruby's yaml (Psych over
-# libyaml), so every spelling of a key and every kind of line break counts
-# as YAML reads it. The whole file is parsed as a stream
-# (YAML.parse_stream) and must hold exactly one document: an empty file
-# and a file with a second document are refused. That document is loaded
-# by YAML.safe_load, with no object classes and aliases allowed. The
-# parsed tree is walked, and in every mapping at any depth, with each key
-# below compared in any letter case (USES and Uses are uses too):
+# libyaml), so every spelling of a key counts as YAML reads it. The whole
+# file is parsed as a stream (YAML.parse_stream) and must hold exactly one
+# document: an empty file and a file with a second document are refused.
+# That document is loaded by YAML.safe_load, with no object classes and
+# aliases allowed. The parsed tree is walked, and in every mapping at any
+# depth, with each key below compared in any letter case (USES and Uses are
+# uses too):
 #   uses       is a string: <owner>/<repo>[/<path>]@<40 lowercase hex> (an
 #              action or a reusable workflow), docker://<image>, or
 #              ./<path>, a path from the repository root to a reusable
@@ -39,18 +39,33 @@
 # workflow or in a local action and in a parallel: group at any depth, that
 # is not one of SHELLS below, the shells in use today. Who needs another one
 # writes shell: on the step that needs it and adds that exact string to
-# SHELLS: a plain name (bash), never a command with {0}. Not held: any other
-# way to make a step do nothing (docs/runbook/FIX495.md).
+# SHELLS: a plain name (bash), never a command with {0}. A run: of such a step
+# is refused when every line is blank or a comment once YAML has read it
+# (FIX503): run: > can fold a comment and the command below it into one. Not
+# held: any other way to make a step do nothing (docs/runbook/FIX495.md and
+# FIX503.md).
+#
+# A file that ruby and GitHub could read differently is refused and read no
+# further (FIX503). One with any character but printable ASCII and line feeds is
+# refused before YAML sees it: ruby skips a byte order mark at the start of any
+# line, GitHub does not, and a # after it hides the rest of the line from ruby.
+# Refused too is one with a tag anywhere, with an anchor name defined twice, or
+# with a key that is an alias, a list, a mapping, << or twice in its mapping, by
+# its text or by the value YAML reads in it. yes: and on: are both true, ruby
+# keeps the last of them, and no rule here would see the other.
 #
 # The scan fails closed: no ruby on PATH, ruby's yaml that cannot be
-# loaded, a file that cannot be read or parsed (a syntax error, a tag
+# loaded, a file that cannot be read or parsed (a syntax error, a date, which
 # safe_load refuses), a missing directory, a directory with no workflow
 # file, a workflow name that is not a regular file, and any non-zero ruby
 # status are refusals, never a clean result. Nothing in the tree can turn
 # it off: it reads no configuration and honours no marker in the files it
 # checks, and RUBYOPT and RUBYLIB are cleared. A refusal prints the file,
-# the reference (printable ASCII, at most 200 characters) and a fixed
-# reason, and nothing else from the file.
+# the reference, key, tag or anchor (printable ASCII, at most 200 characters)
+# and a fixed reason, and nothing else from the file but the place of a step:
+# its job, cut the same way, and the step numbers, of a deep group the first and
+# the last. Of each file at most 50 refusals are printed, then the number left
+# out.
 #
 # The self-test runs first, every time, over fixture repositories it
 # writes into a mktemp -d directory: each case is one assertion with the
@@ -98,19 +113,26 @@ end
 REMOTE = %r{\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[^@]*)?@[0-9a-f]{40}\z}
 IMAGE = /@sha256:[0-9a-f]{64}\z/
 SHELLS = ["sh"]
+SCAN = Psych::ScalarScanner.new(Psych::ClassLoader.new)
 ROOT = File.realpath(ARGV.shift)
 Dir.chdir(ROOT)
-$bad = false
+MOST = 50
+$bad = Hash.new(0)
 $done = {}
+$vals = {}.compare_by_identity
 
 def show(v)
   return "(not a string)" unless v.is_a?(String)
-  v.scrub("?").gsub(/[^ -~]/, "?")[0, 200]
+  v[0, 200].scrub("?").gsub(/[^ -~]/, "?")
 end
 
-def refuse(file, v, why)
-  puts ME + ": " + show(file) + ": " + show(v) + ": " + why
-  $bad = true
+# refuse(file, v, why, at): at is the place of v, a list of its parts: the job
+# and the steps down to it. Of a deep one the middle is left out. Of each file
+# the first MOST are printed, and the last lines of the program count the rest.
+def refuse(file, v, why, at = [])
+  return if ($bad[file] += 1) > MOST
+  at = at[0, 4] + ["(#{at.length - 7} more) "] + at[-3..-1] if at.length > 11
+  puts ME + ": " + show(file) + ": " + at.join + show(v) + ": " + why
 end
 
 def pinned_image?(v)
@@ -154,9 +176,11 @@ end
 
 # vals(h, name): the values of the keys of the mapping h that are name in
 # any letter case; name is upper case. A key is compared by its Unicode
-# upper case, so USES, Uses and uses are one key.
+# upper case, so USES, Uses and uses are one key. The keys of a mapping are
+# read once, however many aliases share it.
 def vals(h, name)
-  h.select { |k, _| k.is_a?(String) && k.upcase == name }.values
+  $vals[h] ||= h.select { |k, _| k.is_a?(String) }.group_by { |k, _| k.upcase }
+  ($vals[h][name] || []).map(&:last)
 end
 
 def container(file, v)
@@ -192,35 +216,79 @@ def docker(file, runs)
   end
 end
 
-# each_step(steps, at): yields each step and its place, those of a parallel:
-# group in it too, at any depth.
-def each_step(steps, at, &blk)
+# each_step(steps, at, seen): yields each step and its place (see refuse),
+# those of a parallel: group in it too, at any depth. A list that aliases share
+# is read once, at the first place: seen holds the lists read.
+def each_step(steps, at, seen, &blk)
+  return if seen[steps]
+  seen[steps] = true
   steps.each_with_index do |s, i|
     next unless s.is_a?(Hash)
-    here = at + "step #{i + 1}: "
+    here = at + [(at.length > 1 ? "parallel " : "") + "step #{i + 1}: "]
     yield s, here
-    vals(s, "PARALLEL").grep(Array).each { |g| each_step(g, here + "parallel ", &blk) }
+    vals(s, "PARALLEL").grep(Array).each { |g| each_step(g, here, seen, &blk) }
   end
 end
 
-# shells(file, tree): no defaults: in the workflow or a job, and no shell: of
-# a step, of a job or of an action, that is not one of SHELLS.
-def shells(file, tree)
+# check_steps(file, tree): no defaults: in the workflow or a job, and in a
+# step, of a job or of an action, no shell: that is not one of SHELLS and no
+# run: with no command.
+def check_steps(file, tree)
   return unless tree.is_a?(Hash)
   owners = [["", tree]]
-  vals(tree, "JOBS").grep(Hash).each { |js| js.each { |n, j| owners << ["job #{n}: ", j] } }
+  vals(tree, "JOBS").grep(Hash).each { |js| js.each { |n, j| owners << ["job #{show(n.to_s)}: ", j] } }
   vals(tree, "RUNS").each { |r| owners << ["runs: ", r] }
+  # A text is one object however many aliases share it, and is read once.
+  empty = Hash.new { |h, v| h[v] = v.nil? || v.is_a?(String) && v.lines.all? { |l| l.match?(/\A\s*(#|\z)/) } }
+  empty.compare_by_identity
   owners.each do |at, o|
     next unless o.is_a?(Hash)
-    refuse(file, at + "defaults", "sets the shell of every run: step under it; not allowed") unless vals(o, "DEFAULTS").empty?
+    refuse(file, "defaults", "sets the shell of every run: step under it; not allowed", [at]) unless vals(o, "DEFAULTS").empty?
+    seen = {}.compare_by_identity
     vals(o, "STEPS").grep(Array).each do |steps|
-      each_step(steps, at) do |s, here|
+      each_step(steps, [at], seen) do |s, here|
         (vals(s, "SHELL") - SHELLS).each do |v|
-          refuse(file, here + "shell: " + show(v), "not one of the shells in use (" + SHELLS.join(", ") + ")")
+          refuse(file, v, "not one of the shells in use (" + SHELLS.join(", ") + ")", here + ["shell: "])
+        end
+        vals(s, "RUN").each do |v|
+          refuse(file, "run", "every line is blank or a comment, so the step runs nothing", here) if empty[v]
         end
       end
     end
   end
+end
+
+# syntax(file, stream): true when the file has no tag, no anchor name defined
+# twice, and no key that is an alias, a list, a mapping, << or there twice. A
+# key is compared by its text, as GitHub reads it, and by the value YAML gives
+# it: yes and on are both true. It reads the syntax tree: the data that ruby
+# makes of it has lost all of this.
+def syntax(file, stream)
+  ok = true
+  bad = lambda do |n, v, why|
+    refuse(file, v, why, ["line #{n.start_line + 1}: "])
+    ok = false
+  end
+  names = {}
+  stream.each do |n|
+    next if n.stream? || n.document? || n.alias?
+    bad[n, n.tag, "a tag, which not every reader of YAML obeys; not allowed"] if n.tag
+    bad[n, n.anchor, "an anchor name defined twice; not allowed"] if n.anchor && names[n.anchor]
+    names[n.anchor] = true
+    next unless n.mapping?
+    had = {}
+    n.children.each_slice(2) do |k, _|
+      next bad[k, nil, "a key that is an alias, a list or a mapping; not allowed"] unless k.scalar?
+      both = [k.value, k.quoted ? k.value : SCAN.tokenize(k.value)]
+      if k.value == "<<"
+        bad[k, k.value, "a merge key; not allowed, write its keys out"]
+      elsif both.any? { |v| had[v] }
+        bad[k, k.value, "the same key twice, as text or as YAML reads it; not allowed"]
+      end
+      both.each { |v| had[v] = true }
+    end
+  end
+  ok
 end
 
 def walk(file, node, seen, exempt)
@@ -247,12 +315,20 @@ def walk_file(file)
   return if $done[real]
   $done[real] = true
   src = File.read(file, encoding: "UTF-8")
+  plain = src.b[/\A[ -~\n]*/n]
+  if plain.length < src.bytesize
+    return refuse(file, "line #{plain.count("\n") + 1}", "a character that is neither printable ASCII nor a line feed; not allowed, write it as an escape in a quoted text")
+  end
   # The whole file is parsed as a stream, so a second document is read
   # too; the one document is then loaded by safe_load, which reads the
   # first.
-  if YAML.parse_stream(src).children.length != 1
+  stream = YAML.parse_stream(src)
+  if stream.children.length != 1
     return refuse(file, "(the file)", "does not hold exactly one YAML document")
   end
+  # With a bad key or a tag the data is not what the file says, and a list as a
+  # key can take ruby very long to load.
+  return unless syntax(file, stream)
   tree = YAML.safe_load(src, permitted_classes: [], aliases: true)
   # The runs of a Docker action: docker checks their images, so the walk
   # does not check them again.
@@ -264,14 +340,15 @@ def walk_file(file)
       exempt[runs] = true
     end
   end
-  shells(file, tree)
+  check_steps(file, tree)
   walk(file, tree, {}.compare_by_identity, exempt)
 rescue StandardError, SystemStackError => e
   refuse(file, "(the file)", "cannot be read or parsed (" + e.class.name + ")")
 end
 
 ARGV.each { |f| walk_file(f) }
-exit($bad ? 1 : 0)
+$bad.each { |f, n| puts ME + ": " + show(f) + ": refusals not printed: #{n - MOST}" if n > MOST }
+exit($bad.empty? ? 0 : 1)
 '
 
 # scan <root>: prints a line for each refusal in the workflow files under
@@ -368,13 +445,6 @@ selftest()
 			'  using: composite' '  steps:' "$3"
 	}
 
-	# Rewrites <file>'s line breaks as <break> (an awk string).
-	breaks()
-	{
-		awk -v b="$2" '{ printf "%s%s", $0, b }' "${tmp:?}/$1" > "${tmp:?}/$1.new"
-		mv "${tmp:?}/$1.new" "${tmp:?}/$1"
-	}
-
 	# expect <accept|refuse> <case> <repo>: one assertion.
 	expect()
 	{
@@ -439,7 +509,8 @@ selftest()
 	step usesmap '      - uses:' '          name: actions/checkout@v7'
 	expect refuse "uses: with a mapping as its value" usesmap
 
-	# Every spelling of the key that libyaml reads as uses.
+	# Every spelling of the key that libyaml reads as uses. A tagged key and an
+	# alias as a key are refused for that (kalias and ktag below).
 	step qkey "      - \"uses\": actions/checkout@v7"
 	expect refuse "- \"uses\": actions/checkout@v7 (a quoted key)" qkey
 	wf flowseq w.yml '  build:' '    runs-on: macos-latest' '    steps: [uses: actions/checkout@v7]'
@@ -448,33 +519,12 @@ selftest()
 	expect refuse "- ? uses / : actions/checkout@v7 (a complex key)" complex
 	step anchor '      - &k uses: actions/checkout@v7'
 	expect refuse "- &k uses: actions/checkout@v7 (an anchored key)" anchor
-	step strtag '      - !!str uses: actions/checkout@v7'
-	expect refuse "- !!str uses: actions/checkout@v7 (a tagged key)" strtag
-	step aliaskey "      - &k uses: actions/checkout@$sha" '      - *k : actions/checkout@v7'
-	expect refuse "- *k : actions/checkout@v7 (an alias key)" aliaskey
 	step flowcomplex '      - { ? uses : actions/checkout@v7 }'
 	expect refuse "- { ? uses : actions/checkout@v7 }" flowcomplex
 	step flow "      - { name: Check out repository code, uses: actions/checkout@$sha }"
 	expect accept "a pinned step in a flow mapping" flow
 	step flowbad '      - { name: Check out repository code, uses: actions/checkout@v7 }'
 	expect refuse "an unpinned step in a flow mapping" flowbad
-
-	# Line breaks: CRLF, CR alone and U+2028 are all line breaks to libyaml.
-	step crlf '    - name: Check out repository code' "$pinstep"
-	breaks crlf/.github/workflows/w.yml '\r\n'
-	expect accept "a pinned file with CRLF line ends" crlf
-	step cr '    - name: Check out repository code' "$pinstep"
-	breaks cr/.github/workflows/w.yml '\r'
-	expect accept "a pinned file with CR line ends" cr
-	step crbad '    - name: Check out repository code' '      uses: actions/checkout@v7'
-	breaks crbad/.github/workflows/w.yml '\r'
-	expect refuse "an unpinned file with CR line ends" crbad
-	step ls '    - name: Check out repository code' "$pinstep"
-	breaks ls/.github/workflows/w.yml '\342\200\250'
-	expect accept "a pinned file with U+2028 line ends" ls
-	step lsbad '    - name: Check out repository code' '      uses: actions/checkout@v7'
-	breaks lsbad/.github/workflows/w.yml '\342\200\250'
-	expect refuse "an unpinned file with U+2028 line ends" lsbad
 
 	# Images, in the forms of cppcheck.yml on main and of
 	# the container and services sections of the syntax reference.
@@ -510,7 +560,7 @@ selftest()
 	expect refuse "container: image: with no value" cnoimage
 	cjob cnokey '    container:' '      env:' '        NODE_ENV: development'
 	expect refuse "container: a mapping with no image key" cnokey
-	cjob cseq '    container: [debian:testing]'
+	cjob cseq '    container: [debian]'
 	expect refuse "container: a sequence" cseq
 	cjob cexpr '    container:' "      image: \${{vars.REGISTRY}}/debian@sha256:$dig"
 	expect refuse "container: image: \${{vars.REGISTRY}}/debian@sha256:<64 hex>" cexpr
@@ -627,6 +677,7 @@ selftest()
 		fi
 	}
 	wfy=.github/workflows/w.yml
+	job="$wfy: job build_macos_aarch64"
 	runit='    - run: scripts/ci-checks.sh'
 	nop='shell: "true {0}"'
 	all='sets the shell of every run: step under it; not allowed'
@@ -646,9 +697,10 @@ selftest()
 	says "\"Shell\": bash on a step" sbash "$wfy: job build_macos_aarch64: step 1: shell: bash: $other"
 	step snull "$runit" '      shell:'
 	says "shell: with no value" snull "$wfy: job build_macos_aarch64: step 1: shell: (not a string): $other"
-	wf salias w.yml '  a: &a' '    runs-on: macos-latest' '    steps: &s' "$pincomp" \
-		'  b:' '    <<: *a' '    steps:' '    - &r { run: x, shell: sh }' "    - { <<: *r, $nop }"
-	says "shell: on a step merged from an alias" salias "$wfy: job b: step 2: shell: true {0}: $other"
+	wf salias w.yml '  a:' '    runs-on: macos-latest' '    steps: &s' "$runit" "      $nop" \
+		'  b:' '    runs-on: macos-latest' '    steps: *s'
+	says "a list of steps that two jobs share, named for each" salias "$wfy: job a: step 1: shell: true {0}: $other
+$me: $wfy: job b: step 1: shell: true {0}: $other"
 	step sact '    - uses: ./.github/actions/x'
 	comp sact .github/actions/x/action.yml "    - { run: scripts/ci-checks.sh, $nop }"
 	says "shell: on a step of a local action" sact "./.github/actions/x/action.yml: runs: step 1: shell: true {0}: $other"
@@ -656,6 +708,154 @@ selftest()
 	says "shell: on a step of a parallel group" spar "$wfy: job build_macos_aarch64: step 1: parallel step 1: shell: true {0}: $other"
 	step snest "$pincomp" '    - parallel:' '      - run: x' '      - Parallel:' "        - { run: x, $nop }"
 	says "shell: on a step of a group in a group" snest "$wfy: job build_macos_aarch64: step 2: parallel step 2: parallel step 1: shell: true {0}: $other"
+
+	# Lists of steps that aliases share (FIX503). Each line is one visit: with
+	# two aliases a level, the paths to the one step are 1 + 2 + 4.
+	step spaths "    - parallel: &a [{ run: x, $nop }]" \
+		'    - parallel: &b [{ parallel: *a }, { parallel: *a }]' \
+		'    - parallel: [{ parallel: *b }, { parallel: *b }]'
+	says "a step on seven paths of aliases, read once" spaths "$job: step 1: parallel step 1: shell: true {0}: $other"
+	step stwin "    - parallel: [{ run: x, $nop }]" "    - parallel: [{ run: x, $nop }]"
+	says "two groups that say the same, neither skipped" stwin "$job: step 1: parallel step 1: shell: true {0}: $other
+$me: $job: step 2: parallel step 1: shell: true {0}: $other"
+	step sloop "    - parallel: &a [{ parallel: *a }, { run: x, $nop }]"
+	says "a group that holds itself" sloop "$job: step 1: parallel step 2: shell: true {0}: $other"
+
+	# A run: with no command (FIX503).
+	none='every line is blank or a comment, so the step runs nothing'
+	step rfold "$pincomp" '    - name: Unit tests' '      run: >' \
+		'        # tests/unit against the q2ded objects.' '        make -j3 test'
+	says "run: > that folds the command into the comment" rfold "$job: step 2: run: $none"
+	step rblank '    - "Run": "\n \t\n\t # make\n  "'
+	says "\"Run\": blank lines and an indented comment" rblank "$job: step 1: run: $none"
+	step rnull '    - run: # make'
+	says "run: with no value" rnull "$job: step 1: run: $none"
+	step ract '    - uses: ./.github/actions/x'
+	comp ract .github/actions/x/action.yml '    - run: "# make"'
+	says "a comment as the run: of a local action" ract "./.github/actions/x/action.yml: runs: step 1: run: $none"
+	step rpar "$pincomp" '    - parallel:' '      - run: x' '      - parallel:' '        - run: "# make"'
+	says "a comment as the run: of a group in a group" rpar "$job: step 2: parallel step 2: parallel step 1: run: $none"
+	# Of a deep place the middle is left out, never the step; a long name is cut.
+	_deep='{ run: x }, { run: "# make" }'
+	for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do _deep="{ parallel: [$_deep] }"; done
+	step rdeep "    - $_deep"
+	_p='parallel step 1: '
+	says "a comment as the run: of a step twelve groups deep" rdeep "$job: step 1: $_p$_p(7 more) $_p${_p}parallel step 2: run: $none"
+	_x=$(printf '%200s' '' | tr ' ' x)
+	wf rname w.yml "  $_x$_x:" '    steps:' '    - run: "# make"'
+	says "a job with a name of 400 characters" rname "$wfy: job $_x: step 1: run: $none"
+	# What aliases share is read once: a ruby that counts the calls on a text of
+	# more than 200 characters, for two jobs that share three steps.
+	mkdir -p "${tmp:?}/count"
+	printf '%s\n' 'n = Hash.new(0)' 'String.prepend(Module.new { %i[lines scrub upcase].each { |m|' \
+		'  define_method(m) { |*a| n[m] += 1 if size > 200; super(*a) } } })' \
+		'at_exit { puts "check-workflow-pins: " + n.sort.join(" ") }' > "${tmp:?}/count/c.rb"
+	printf '%s\n' '#!/bin/sh' "exec \"$(command -v ruby)\" -r \"$tmp/count/c.rb\" \"\$@\"" > "${tmp:?}/count/ruby"
+	chmod 755 "${tmp:?}/count/ruby"
+	wf rcount w.yml "  a: { steps: &s [&r { run: &t $_x$_x, y$_x: x }, *r, { run: *t, shell: $_x$_x }] }" '  b: { steps: *s }'
+	(PATH=$tmp/count:$PATH; says "a text and a key that aliases share, each read once" rcount "$wfy: job a: step 3: shell: $_x: $other
+$me: $wfy: job b: step 3: shell: $_x: $other
+$me: lines 1 upcase 2"; exit "$failed") || failed=1
+	# A comment before a command, run as the name of other things, and what a
+	# shell reads as nothing but the rule does not (docs/runbook/FIX503.md).
+	step rkeep '    - run: |' '        # A comment \' '' '        make' '    - run: >-' '        make' '        # test' \
+		"$pincomp" '      with:' '        run: "# x"' '      env: { run: }' \
+		'    - run: ":"' '    - run: true' '    - run: "\\\n# make"' '    - run: ": <<E\n# make\nE"'
+	expect accept "run: with a line that is no comment" rkeep
+
+	# The keys (FIX503).
+	twice='the same key twice, as text or as YAML reads it; not allowed'
+	merge='a merge key; not allowed, write its keys out'
+	plain='a key that is an alias, a list or a mapping; not allowed'
+	tagged='a tag, which not every reader of YAML obeys; not allowed'
+	step kstep "$runit" "      $nop" '      "shell": sh'
+	says "shell: twice on a step" kstep "$wfy: line 19: shell: $twice"
+	step kjob "$runit" '    steps:' "$pincomp"
+	says "steps: twice in a job" kjob "$wfy: line 18: steps: $twice"
+	step kfile "$runit" 'jobs: {}'
+	says "jobs: twice in a workflow" kfile "$wfy: line 18: jobs: $twice"
+	step kact '    - uses: ./.github/actions/x'
+	comp kact .github/actions/x/action.yml "    - { run: x, $nop, shell: sh }"
+	says "shell: twice on a step of a local action" kact "./.github/actions/x/action.yml: line 6: shell: $twice"
+	step kmerge "    - &r { run: x, $nop }" '    - { "<<": *r, shell: sh }' '    - { <<: *r, shell: sh }'
+	says "a merge key, quoted and plain" kmerge "$wfy: line 18: <<: $merge
+$me: $wfy: line 19: <<: $merge"
+	step kalias "    - { name: &k shell, $nop, *k : sh }"
+	says "an alias as a key" kalias "$wfy: line 17: (not a string): $plain"
+	step klist '    - { run: x, [shell]: sh }'
+	says "a list as a key" klist "$wfy: line 17: (not a string): $plain"
+	wf kvalue w.yml '  yes:' '    steps:' '    - uses: actions/checkout@v7' '  on:' '    steps:' "$runit"
+	says "jobs yes: and on:, both true for YAML" kvalue "$wfy: line 15: on: $twice"
+	step kvalues "$runit" '      env: { no: a, Off: a, ~: a, Null: a, ? : a, 8: a, 010: a, 0x8: a, "8": a, 1.0: a, 1.00: a }'
+	says "keys with one value, each in another spelling" kvalues "$wfy: line 18: Off: $twice
+$me: $wfy: line 18: Null: $twice
+$me: $wfy: line 18: : $twice
+$me: $wfy: line 18: 010: $twice
+$me: $wfy: line 18: 0x8: $twice
+$me: $wfy: line 18: 8: $twice
+$me: $wfy: line 18: 1.00: $twice"
+	step kquote "$runit" '"on": push'
+	says "on: and \"on\":, one text" kquote "$wfy: line 18: on: $twice"
+	step kcase "$runit" '      env: { Path: a, PATH: a, x: "<<", yes: a, "true": a, "": a, ~: a, 1: a, 1.0: a }' \
+		'    - { run: x, &k shell: sh }' '    - run: |' '        cat <<E' '        <<: x' '        E'
+	expect accept "keys that differ in letter case or in value, a key with an anchor, and << as text" kcase
+
+	step kboth '    - { run: x, shell: sh, Shell: bash }' '    - { run: x, Shell: bash, shell: sh }' \
+		'    - { run: x, Run: "# y" }' '    - { Run: "# y", run: x }' \
+		'    - { parallel: [{ run: x }], Parallel: [{ run: "# y" }] }' \
+		'    - { Parallel: [{ run: "# y" }], parallel: [{ run: x }] }' \
+		'  b: { steps: [{ run: x }], Steps: [{ run: "# y" }] }' '  c: { Steps: [{ run: "# y" }], steps: [{ run: x }] }'
+	says "keys that differ in letter case, the values of both read" kboth "$job: step 1: shell: bash: $other
+$me: $job: step 2: shell: bash: $other
+$me: $job: step 3: run: $none
+$me: $job: step 4: run: $none
+$me: $job: step 5: parallel step 1: run: $none
+$me: $job: step 6: parallel step 1: run: $none
+$me: $wfy: job b: step 1: run: $none
+$me: $wfy: job c: step 1: run: $none"
+
+	# No tag, and no anchor name defined twice (FIX503).
+	wf tlist w.yml '  a:' '    steps: !!omap' '    - name: x' '      uses: actions/checkout@v7' '      if: true'
+	says "steps: !!omap, which hides the uses: from ruby" tlist "$wfy: line 13: tag:yaml.org,2002:omap: $tagged"
+	step tmap '    - !ruby/object:Object { run: x }'
+	says "a tag on a mapping, refused before ruby loads it" tmap "$wfy: line 17: !ruby/object:Object: $tagged"
+	step tval '    - run: !!str make'
+	says "a tag on a value" tval "$wfy: line 17: tag:yaml.org,2002:str: $tagged"
+	step ktag "    - { run: x, $nop, !!binary c2hlbGw= : sh }"
+	says "a tag on a key: shell: in base64" ktag "$wfy: line 17: tag:yaml.org,2002:binary: $tagged"
+	step atwice '    - &r { run: x }' '    - *r' '    - *r' '    - &r { run: y }'
+	says "an anchor name defined twice" atwice "$wfy: line 20: r: an anchor name defined twice; not allowed"
+
+	# No character but printable ASCII and line feeds (FIX503): each of these in
+	# a comment, which goes on in a second one where the character ends the line.
+	odd='a character that is neither printable ASCII nor a line feed; not allowed, write it as an escape in a quoted text'
+	for _c in '\t' '\r' '\r\n' '\0177' '\0302\0205' '\0342\0200\0250' '\0377'; do
+		step char "$runit" "$(printf '    - run: x # a%b# b' "$_c")"
+		says "a comment with the character ${_c##*\\}" char "$wfy: line 18: $odd"
+	done
+	mkdir -p "${tmp:?}/bom/.github/workflows"
+	printf '\357\273\277on: push\n' > "${tmp:?}/bom/$wfy"
+	says "a byte order mark at the start of a file" bom "$wfy: line 1: $odd"
+	wf bomline w.yml '  a:' '    steps: [ { run: make, env: { A:' \
+		"$(printf '\357\273\277')#}, name: x }, { uses: actions/checkout@v7 }, { run: '# make', env: { B: c" '     } } ]'
+	says "a byte order mark at the start of a line, which hides two steps from ruby" bomline "$wfy: line 14: $odd"
+	step escape '    - { run: "make\t\r", name: "caf\u00E9 \x7F \N \L \uFEFF" }'
+	expect accept "such characters as escapes in a quoted text" escape
+
+	# Of each file at most 50 refusals are printed, and the number left out:
+	# v.yml has 50 and w.yml 60.
+	_s=$(printf '{ run: x, shell: bash }, %.0s' 1 2 3 4 5 6 7 8 9 10)
+	set -- "  a: { steps: &s [$_s] }" '  b: { steps: *s }' '  c: { steps: *s }' '  d: { steps: *s }' '  e: { steps: *s }'
+	wf bound v.yml "$@"
+	wf bound w.yml "$@" '  f: { steps: *s }'
+	expect refuse "more refusals than are printed" bound
+	_out=$( (scan "$tmp/bound") 2>&1 | sed 's/ job .*//' | sort | uniq -c | sed 's/^ *//') || :
+	if [ "$_out" != "50 $me: .github/workflows/v.yml:
+50 $me: $wfy:
+1 $me: $wfy: refusals not printed: 10" ]; then
+		echo "$me: selftest: 50 and 60 refusals in two files printed something else: $_out" >&2
+		failed=1
+	fi
 
 	# A file is one YAML document.
 	mkdir -p "${tmp:?}/multidoc/.github/workflows"
