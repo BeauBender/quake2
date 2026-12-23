@@ -3,8 +3,8 @@
 The one place in the Python under scripts/ that bounds a command. It runs the command under the
 process supervisor, scripts/lib/supervise.c (built on first use by supervise.sh beside this file,
 decision 0016): the supervisor starts it as the leader of a process group of its own, owns its reap,
-and on the deadline, a TERM, INT or HUP it is sent, or the exit of this process sends TERM and CONT to
-the group, KILL after the grace to what is left, and exits as timeout(1) does.
+and on the deadline, a TERM, INT, HUP or QUIT it is sent, or the exit of this process sends TERM (or
+that signal) and CONT to the group, KILL after the grace to what is left, and exits as timeout(1) does.
 tests/check-bounded-run.sh refuses a KILL and a subprocess call with a timeout= anywhere else in
 scripts/, and its disposition probe (pyprobe) runs this file. Standard library only; Python 3.9 (the
 macOS python3).
