@@ -78,8 +78,11 @@ BENCH_SELF=$BENCH_ROOT/bench.sh
 . "$BENCH_ROOT/core/snap.sh"
 . "$BENCH_ROOT/core/measure.sh"
 
+# bench_on_exit: a signal from here on is dropped, since a trap's exit would
+# end this shell with the release half done (FIX499).
 bench_on_exit() {
 	_oe_st=$?
+	trap '' INT TERM HUP
 	bench_lock_release
 	if [ -n "${BENCH_TMP:-}" ]; then rm -rf "${BENCH_TMP:?}"; fi
 	exit "$_oe_st"
