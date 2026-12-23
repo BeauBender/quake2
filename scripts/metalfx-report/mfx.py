@@ -391,7 +391,11 @@ def crop_png(img, x0, y0, ww, wh, scale):
 # ---------------------------------------------------------------- engine runs
 
 TIMEDEMO_RE = re.compile(r"(\d+) frames, ([0-9.]+) seconds: ([0-9.]+) fps")
-GPU_FRAME_RE = re.compile(r"ref_metal: gpu_ms ([0-9.]+) frame")
+GPU_MS_AWK = os.path.join(ROOT, "scripts", "lib", "gpu_ms.awk")
+GPU_FRAMES_AWK = """
+(ms = gpu_ms_frame($0)) >= 0 { printf "%.10g\\n", ms }
+END { if (gpu_ms_why() != "") { print gpu_ms_why() > "/dev/stderr"; exit 1 } }
+"""
 STATS_RE = re.compile(r"metal_stats: metalfx [a-z ]+: input (\d+)x(\d+), output (\d+)x(\d+) at [0-9,]+, reset [a-z ]+, scaler (?:([0-9.]+) ms|not timed)")
 LOAD_RE = re.compile(r"load averages?: *([0-9.]+)")
 VALIDATION_ON = "Metal API Validation Enabled"
@@ -401,6 +405,20 @@ def median(v):
     s = sorted(v)
     n = len(s)
     return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2.0
+
+
+def gpu_frames(log):
+    """The GPU time in ms of each frame of an engine log (doc/040_cvarlist.md, MTL_GPU_TIME), read by the
+    reader the bench adapter uses, scripts/lib/gpu_ms.awk (TASK267). A log with a gpu_ms line that it cannot
+    read is refused."""
+    with open(GPU_MS_AWK) as f:
+        prog = f.read() + GPU_FRAMES_AWK
+    with open(log, "rb") as f:
+        r = bounded.run(["awk", prog], timeout=60, stdin=f, capture_output=True, text=True, errors="replace",
+                        env=dict(os.environ, LC_ALL="C"))
+    if r.how != "exit" or r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "awk could not read %s (%s, status %s)" % (log, r.how, r.returncode))
+    return [float(x) for x in r.stdout.split()]
 
 
 class Ctx:
@@ -1264,7 +1282,7 @@ def _run(a, ctx, rdir, work, host, date, errors):
             for rnd in range(a.gpu_runs):
                 for oid, sets in opts:
                     _, text = timed_run(ctx, sc_sets, sets, os.path.join(work, "gpu.log"), True)
-                    fr = [float(x) for x in GPU_FRAME_RE.findall(text)]
+                    fr = gpu_frames(os.path.join(work, "gpu.log"))
                     if not fr:
                         raise RuntimeError("no GPU frame time lines for %s %s" % (sc, oid))
                     row[oid]["gpu"].append(median(fr))
