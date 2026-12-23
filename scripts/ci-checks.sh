@@ -51,11 +51,10 @@
 set -eu
 me=ci-checks
 
-# MAKEFLAGS=-i or -n from the environment would turn a failing or empty
-# build in a check into success; GATE_PRE_PUSH_IN_IDENTITY_ENV and
+# GATE_PRE_PUSH_IN_IDENTITY_ENV and
 # GATE_QUICK and GATE_TIMES are the local gate's own (scripts/test.sh), never a
 # CI run's (a nested run would take GATE_QUICK for its own quick stage, FIX304)
-unset MAKEFLAGS GNUMAKEFLAGS MFLAGS GATE_PRE_PUSH_IN_IDENTITY_ENV GATE_QUICK GATE_TIMES
+unset GATE_PRE_PUSH_IN_IDENTITY_ENV GATE_QUICK GATE_TIMES
 # only the selection below leaves a check's mutants out. The names come
 # from the shell's own set, no command found on PATH; a line that is not
 # one whole name of that shape is skipped. POSIX: dash refuses bash's
@@ -84,7 +83,19 @@ case ${1-} in
 esac
 cr=$(printf '\r')
 
-cd "$(dirname "$0")/.."
+CDPATH='' cd "$(dirname "$0")/.."
+
+# Only the variables of one keep list reach the checks (FIX442): not a check's
+# test hook, nor a MAKEFLAGS=-i or -n, which would turn a failing or empty
+# build into success. A tree with neither the list nor a Makefile is a check's
+# scratch copy of this script.
+if [ -s scripts/lib/gate-env.sh ]; then
+	. scripts/lib/gate-env.sh
+	gate_env_only ci-checks.sh "$@"
+elif [ -e scripts/lib/gate-env.sh ] || [ -e Makefile ]; then
+	echo "$me: scripts/lib/gate-env.sh is missing or empty, so a check could get any variable; nothing ran" >&2
+	exit 2
+fi
 
 set --
 while IFS= read -r line || [ -n "$line" ]; do
