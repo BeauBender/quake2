@@ -3067,8 +3067,8 @@ gs_game(const char *cvar, const char *value)
 	T_EQ_INT(Cvar_ServerWrote(cvar), TEXT_GAME);
 }
 
-/* a value of the running game's that the player's choice replaced, and that a "no" or a renderer that does not start
-   brings back: words of both, not another server's own, which that server could have sent (FIX456) */
+/* a value of the running game's that the player's choice, or the writing of config.cfg, put away, and that a "no" or a
+   renderer that does not take the choice, or does not start with it, brings back: words of both, not another server's own, which that server could have sent (FIX456) */
 TEST(gfxleave_the_running_games_value_comes_back_as_no_servers_own)
 {
 	gs_move(0);
@@ -3085,6 +3085,36 @@ TEST(gfxleave_the_running_games_value_comes_back_as_no_servers_own)
 	T_EQ_STR(gs_screen(false), "metal 8 0 ");
 	T_EQ_INT(Cvar_ServerWrote("r_mode"), TEXT_BOTH);
 	T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
+
+	/* the configuration written while the question for another renderer waits */
+	gs_move(0);
+	gs_game("r_mode", "8");
+	gs_restart();
+	gs_step("renderer", -1);
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_CHECK(gs_asks());
+	T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
+	T_EQ_STR(gs_screen(false), "soft 8 0 ");
+	T_EQ_INT(Cvar_ServerWrote("r_mode"), TEXT_BOTH);
+	gs_item(GS_NO, true);
+	gs_frame();
+
+	/* an item that the renderer does not take */
+	gs_open("gl1");
+	gs_leave();
+	gs_game("r_anisotropic", "4");
+	M_Menu_Video_f();
+	gs_item("aniso filtering", false);
+	T_CHECK(Menu_SlideItem(gs_menu, 1));
+	T_EQ_INT(Cvar_ServerWrote("r_anisotropic"), TEXT_PLAYER);
+	VID_MenuTick();
+	Cvar_Set("r_anisotropic", "2");
+	gs_menu->draw(gs_menu);
+	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+	T_EQ_INT(Cvar_ServerWrote("r_anisotropic"), TEXT_BOTH);
+	gs_set(false, "r_anisotropic", "0");
 
 	gs_custom(0);
 	gs_game("r_metalfx_scale", "0.3");
