@@ -6,12 +6,12 @@
 adapter=quake2
 description=TASK354: the Quality preset (Ray traced) at three quarters of the size
 targets=client game ref_metal macos-app
-settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 game_mode=1 hidpi=1 vsync=0 maxfps=999 pace=timedemo seconds=400 skip=60 env.MTL_GPU_TIME=1 cvar.metal_stats=1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=3 cvar.r_metalfx=2 cvar.r_metalfx_scale=0.75 cvar.r_rt_denoiser=1 cvar.r_anisotropic=16 cvar.r_retexturing=1 cvar.r_md5=1 cvar.r_hdr=0
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 game_mode=1 hidpi=1 vsync=0 maxfps=999 pace=timedemo seconds=600 skip=60 env.MTL_GPU_TIME=1 cvar.metal_stats=1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=3 cvar.r_metalfx=2 cvar.r_metalfx_scale=0.75 cvar.r_rt_denoiser=1 cvar.r_anisotropic=16 cvar.r_retexturing=1 cvar.r_md5=1 cvar.r_hdr=0
 requires=physical-gpu raytracing metalfx
 runs=3
 warmup=0
 prewarm=60
-wall=440
+wall=640
 metric=fps
 better=higher
 abs_tol=1
