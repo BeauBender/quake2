@@ -2,7 +2,8 @@
 # The floor check of scripts/coverage.sh, split out so tests/check-coverage-floor.sh
 # can run it on sample files. Usage: coverage-check.sh <floorfile> <tool> <report>
 # <report> is the report scripts/coverage.sh prints (the "by top-level
-# directory" rows end in "/**"; the last row is "TOTAL").
+# directory" rows end in "/**"; a row of each file with a floor of its own and
+# the "TOTAL" row follow them).
 # With --floor-only (usage: coverage-check.sh --floor-only <floorfile> <tool>)
 # only the floor file is validated and no report is read, so scripts/coverage.sh
 # can reject a malformed floor file before its full instrumented build.
@@ -59,7 +60,7 @@ awk -v tool="$tool" -v floorfile="$floorfile" '
 	}
 	NR == FNR {
 		if ($1 == tool) {
-			row[++n] = NF == 2 ? "TOTAL" : $2 "/**"
+			row[++n] = NF == 2 ? "TOTAL" : $2 ~ /\.c$/ ? $2 : $2 "/**"
 			floor[n] = $NF
 		}
 		next

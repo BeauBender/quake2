@@ -5,7 +5,7 @@
 # the measurement, on a floor line for a directory the run did not measure, on
 # a report row that is not as coverage.sh prints it and on a malformed floor
 # file; and scripts/coverage-floor holds the directories that read what a
-# server or a client sends.
+# server or a client sends, and cl_download.c and cl_parse.c themselves.
 #
 # The reports come out of coverage.sh's own report function, run on the small
 # summaries below, so a change of the format in one script fails here until
@@ -94,6 +94,8 @@ cases() {
 	{ sed -n '/^report() {$/,/^}$/p' "$dir/coverage.sh"; echo 'report "$1"'; } > "${T:?}/report.sh"
 	# src/common 508 of 1000 lines, src/server 200 of 400, total 708 of 1400
 	sample good 'src/common/a.c 600 300' 'src/common/shared/b.c 400 192' 'src/server/c.c 400 200'
+	# cl_parse.c 100 of 200 lines, in 1000 of 1900 of src/client
+	sample files 'src/client/cl_parse.c 200 100' 'src/client/cl_main.c 1700 800'
 	# 18.996% and 19.000%, both printed as 19.00%
 	sample under 'src/server/c.c 4243 3437'
 	sample exact 'src/server/c.c 4300 3483'
@@ -105,6 +107,10 @@ cases() {
 	run "directory at floor" 0 'coverage: ok*' llvm-cov good 'llvm-cov 50' 'llvm-cov src/server 50'
 	run "directory below floor" 1 '*src/common covers 508 of 1000 lines (50.80%), below its floor of 51%*' \
 		llvm-cov good 'llvm-cov 50' 'llvm-cov src/common 51'
+
+	run "file below floor" 1 '*src/client/cl_parse.c covers 100 of 200 lines (50.00%), below its floor of 51%*' \
+		llvm-cov files 'llvm-cov 52' 'llvm-cov src/client 52' 'llvm-cov src/client/cl_parse.c 51'
+	run "file at floor" 0 'coverage: ok*' llvm-cov files 'llvm-cov 52' 'llvm-cov src/client/cl_parse.c 50'
 
 	# The lines, not the printed percent
 	run "18.996% is below 19%" 1 '*src/server covers 806 of 4243 lines (19.00%), below its floor of 19%*' \
@@ -161,7 +167,7 @@ cases() {
 			check 0 '' --floor-only "$dir/coverage-floor" "$tl"
 		fi
 	done
-	for d in src/client src/common src/server; do
+	for d in src/client src/client/cl_download.c src/client/cl_parse.c src/common src/server; do
 		if wanted "a floor for $d"; then
 			grep -qE "^llvm-cov $d [0-9]+\$" "$dir/coverage-floor" || failed "no 'llvm-cov $d N' line in coverage-floor"
 		fi
@@ -202,6 +208,9 @@ mutant "old one-line file" coverage.sh 's/%8d %7\.2f%%\\n", tk/%8d 7 %7.2f%%\\n"
 mutant "old one-line file" coverage.sh 's/%7\.2f%%\\n", "TOTAL"/%7.1f%%\\n", "TOTAL"/'
 mutant "old one-line file" coverage.sh 's/printf .*"TOTAL", .*/printf "TOTAL %.2f%% of %d lines\\n", pct(all, allm), all/'
 mutant "the floor file is read before the build" coverage.sh '/--floor-only "/d'
+mutant "file at floor" coverage.sh '/own\[i\], ol\[i\]/d'
+mutant "file at floor" $c 's/$2 ~ [^ ]* ? $2 : $2/$2/'
+mutant "a floor for src/client/cl_parse.c" coverage-floor '/cl_parse\.c [0-9]/d'
 # The other conditions on a row
 mutant "a directory twice" $c 's/ || $1 in lines//'
 mutant "lines not a number" $c 's/ $2 !~ [^ ]* ||//'

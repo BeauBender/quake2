@@ -175,6 +175,9 @@ awk '
 		tl[t] += $2; tm[t] += $3
 		all += $2; allm += $3
 	}
+	# The parsers of what a server sends have a row, and a floor, of their
+	# own: src/client/** is too large to show that one lost its tests.
+	$1 ~ /^src\/client\/cl_(download|parse)\.c$/ { own[++o] = $1; ol[o] = $2; om[o] = $3 }
 	function pct(l, m) { return l ? 100 * (l - m) / l : 0 }
 	END {
 		printf "  %-28s %8s %8s %8s\n", "directory", "lines", "covered", "percent"
@@ -193,6 +196,8 @@ awk '
 				if (tk[j] < tk[i]) { s = tk[i]; tk[i] = tk[j]; tk[j] = s }
 		for (i = 0; i < n; i++)
 			printf "  %-28s %8d %8d %7.2f%%\n", tk[i] "/**", tl[tk[i]], tl[tk[i]] - tm[tk[i]], pct(tl[tk[i]], tm[tk[i]])
+		for (i = 1; i <= o; i++)
+			printf "  %-28s %8d %8d %7.2f%%\n", own[i], ol[i], ol[i] - om[i], pct(ol[i], om[i])
 		printf "  %-28s %8d %8d %7.2f%%\n", "TOTAL", all, all - allm, pct(all, allm)
 	}' "$1"
 }
