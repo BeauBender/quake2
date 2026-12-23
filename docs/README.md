@@ -50,6 +50,15 @@ ships with releases; `docs/` (this directory) is for working on the code.
   lint and runs its whole run block against a stub `gh`, offline
   ([FIX108](runbook/FIX108.md)).
 
+## What a runbook holds
+
+A file under `docs/runbook/` records what was decided and why, what was
+measured and on which commit, the limits of the result, and what is left
+open. It does not record the history of its review: which review found what,
+rounds of rework, reworded sentences or who said what. That history is in the
+pull request and its commits. When a finding changes the result, correct the
+text so that it states the result as it now is, with the reason.
+
 ## Source (`src/`)
 
 | Path | What it is |
@@ -70,7 +79,7 @@ ships with releases; `docs/` (this directory) is for working on the code.
 |---|---|
 | `doc/` | User documentation, numbered in reading order; cvars in `040_cvarlist.md`, commands in `050_commands.md` |
 | `docs/plans/` | Plan anchors for multi-card work; cards cite them. The presentation modes of `ref_metal` (stock, enhanced, retro, RT-primary): [`docs/plans/presentation-modes.md`](plans/presentation-modes.md). HDR output on EDR displays (`r_hdr`): [`docs/plans/hdr-output.md`](plans/hdr-output.md). The settings optimizer (`optimize`, the player's ranked priorities and target; decision 0014): [`docs/plans/settings-optimizer.md`](plans/settings-optimizer.md) |
-| `docs/runbook/` | What each card measured, one file per card (`<CARD>.md`). A card writes its results there and adds only its one line to [`docs/runbook/INDEX.md`](runbook/INDEX.md), which is merged by union; the shared runbook, `docs/plans/metal-port-harness.md`, keeps the method; see its [README](runbook/README.md) |
+| `docs/runbook/` | What each card measured, one file per card (`<CARD>.md`); [what goes in one](#what-a-runbook-holds). A card writes its results there and adds only its one line to [`docs/runbook/INDEX.md`](runbook/INDEX.md), which is merged by union; the shared runbook, `docs/plans/metal-port-harness.md`, keeps the method; see its [README](runbook/README.md) |
 | `docs/decisions/` | Decision records: what was decided, why, and what it costs. The owner-decision rule (a reversible call's stated default applies after 72 hours unless the owner objects, the weekly digest of gated cards): [record 0019](decisions/0019-owner-decision-sla.md) |
 | `docs/menus/` | The menu audit: [`docs/menus/AUDIT.md`](menus/AUDIT.md), each item of each menu page, its cvar, its reader and when it applies (TASK335), held to the menu code by `tests/check-menu-audit.sh` |
 | `docs/audits/` | Audit write-ups: the [small vendored files](audits/small-vendored.md), the [asset-loader malformed-input audit](audits/asset-loaders.md) the [network message parser audit](audits/network-parsers.md) and the [ray-traced effects' GPU time](audits/rt-performance.md) (a skeleton until the TASK243 window) |
