@@ -2219,6 +2219,7 @@ kp_under_controls(void)
 	int i, c, n, bad = 0;
 
 	kp_draw();
+	CHECK(strstr(drawn, "changes ") != NULL);	/* the list is there: an empty page has no letter anywhere */
 	n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
 	CHECK(n == 7);	/* a menu's: the d-pad, OK, Back and "Con" */
 
