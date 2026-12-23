@@ -1,0 +1,18 @@
+# TASK354 (#1423, docs/runbook/TASK354.md): the stock look, nothing on.
+# demo1.dm2 as fast as it goes (timedemo 1, display sync off), 2560x1440 full screen with vid_highdpiaware 1
+# (5120x2880 pixels), from the app bundle with Game Mode on. The engine quits when the demo ends (nextdemo quit);
+# seconds= is only the bound, and a run it cuts short is refused.
+adapter=quake2
+description=TASK354: the stock look, nothing on
+targets=client game ref_metal macos-app
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 game_mode=1 hidpi=1 vsync=0 maxfps=999 pace=timedemo seconds=60 skip=60 env.MTL_GPU_TIME=1 cvar.metal_stats=1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=0 cvar.r_metalfx=0 cvar.r_metalfx_scale=1 cvar.r_rt_denoiser=1 cvar.r_anisotropic=0 cvar.r_retexturing=0 cvar.r_md5=0 cvar.r_hdr=0
+requires=physical-gpu metalfx
+runs=3
+warmup=0
+prewarm=60
+wall=100
+metric=fps
+better=higher
+abs_tol=1
+rel_tol=0.05
+accept=0
