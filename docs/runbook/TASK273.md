@@ -225,9 +225,11 @@ change frames. So each one moves only with a pin run, under a card of its own.
   - every read, in the same forms, of a `cvar_t *` that the same file sets from `Cvar_Get("r_...")` or
     `Cvar_FindVar("r_...")`: `r_mode`, `r_hudscale`, `r_consolescale`, `r_menuscale`, `r_vsync`, `gl_anisotropic`
     and `gl_msaa_samples` in `videomenu.c`. A struct's member counts too (`s.cv->value`, `s->cv->value`), by the
-    member's name.
+    member's name;
+  - every call of `Opt_RowValue` (`optimize.c`, [FIX510](FIX510.md)), which takes a cvar's name and returns its value
+    (`VALUEOF` in `rs.py`).
 
-  The first two count a name `"r_..."` under that cvar, and any first argument that is not a literal as `(by-name)`.
+  The first two and the last count a name `"r_..."` under that cvar, and any first argument that is not a literal as `(by-name)`.
   These are the menu's table rows (`c->cvar`, `VidRules_RTControl(k)->cvar`, `VidRules_Cvar`'s), which a grep for
   `"r_` misses. A literal of another prefix is not counted.
 - **Reads that pass:** a read that is the whole argument of its own cvar's reader, defined in a
@@ -254,6 +256,8 @@ change frames. So each one moves only with a pin run, under a card of its own.
   `Cvar_FullSet` that also return one, and a read of those three calls' own result;
 - a pointer set in another file than the one that reads it (the names are kept per file), and an index other than 0;
 - the fields other than `value` and `string` (`latched_string`, `modified`);
+- a call with an `"r_..."` name of another function that takes the name and returns the value: only the ones in `VALUEOF`
+  are known;
 - a read behind a macro or a function pointer, or in a function outside `src/client/menu/`.
 
 ### Mutants
@@ -277,7 +281,7 @@ change frames. So each one moves only with a pin run, under a card of its own.
   menu-reader control otherfile: passes, 0 read through a reader
 ```
 
-Fourteen mutants are refused, each by its own line alone (its file and cvar), and two controls pass. Each adds a
+Each mutant is refused by its own line alone (its file and cvar), and two controls pass. Each adds a
 function that reads, except `stale`, and `dupkey` also lists its key twice:
 
 - `newcvar`: a new cvar read.
@@ -287,6 +291,7 @@ function that reads, except `stale`, and `dupkey` also lists its key twice:
 - `cached`: one more `r_vsync->value`. `deref`: `(*r_vsync).value`. `member`: `s.cv` set and `s.cv->value` read.
 - `byname`: a new by-name read.
 - `wrongreader`: `rm_fx_read(Cvar_VariableValue("r_rt_denoiser"))`, the reader of another cvar.
+- `valueof`: `Opt_RowValue("r_rt_temporal")`. `valueofname`: the same with a name that is not a literal (FIX510).
 - `stale`: a read removed, with its count left on the list (its `grep` target is on 1 line of `videomenu.c`).
 - `dupkey`: a new read of `r_rt_sunscale` with its line on `menu_exempt` twice (count 1 each), so only the repeated
   key refuses it.

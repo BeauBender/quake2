@@ -9,7 +9,8 @@ On a push and on a pull request an odd attempt of a run (1, 3, 5) asks for `maco
 `macos-15`. So the one automatic re-run of PERF9, and each re-run a person starts, asks the other image: a second pool
 of machines on every other attempt, not a free one ("What was measured"). The nightly run asks for `macos-latest` at
 every attempt ("The nightly run keeps one image"). The three jobs
-(`build_macos_aarch64`, the matrix `invariants_macos`, `invariants_macos_harness`) have the same `runs-on:` line:
+(`build_macos_aarch64`, the matrix `invariants_macos`, `invariants_macos_harness`) have the same `runs-on:` line, which
+in the matrix comes after one more choice, a Linux runner for two groups of a change of texts ([PERF16](PERF16.md)):
 
 - `runs-on:` may read the `github` context, and `github.run_attempt` is a string that "begins at 1 for the
   workflow run's first attempt, and increments with each re-run"

@@ -113,7 +113,8 @@ sd_path(char *out, size_t n, const char *rel)
 	snprintf(out, n, "%s/%s", FS_Gamedir(), rel);
 }
 
-/* called in a child too, so no T_REQUIRE */
+/* That file with this text. One that cannot be made fails the test, which
+   goes on. */
 static void
 sd_write(const char *rel, const char *text)
 {
@@ -172,6 +173,9 @@ sd_run(void (*fn)(void *), void *arg, char *out, size_t n)
    size. It is open where the axis is positive and solid elsewhere.
    test_savegame.c builds its map here too. */
 int t272_build_map(byte *buf, const char *ents, int axis);
+extern int t272_contents;
+
+int t272_contents; /* what the open part is full of, water say */
 
 int
 t272_build_map(byte *buf, const char *ents, int axis)
@@ -180,7 +184,7 @@ t272_build_map(byte *buf, const char *ents, int axis)
 	dplane_t plane;
 	dnode_t node;
 	texinfo_t tex;
-	dleaf_t leafs[2];
+	dleaf_t leafs[3]; /* the last one for the engine, which wants an empty one */
 	unsigned short leafbrush = 0;
 	dmodel_t models[2];
 	dbrush_t brush;
@@ -208,6 +212,7 @@ t272_build_map(byte *buf, const char *ents, int axis)
 	leafs[0].cluster = -1;
 	leafs[0].numleafbrushes = 1;
 	leafs[1].cluster = 0;
+	leafs[1].contents = t272_contents;
 
 	for (i = 0; i < 2; i++)
 	{
@@ -233,7 +238,7 @@ t272_build_map(byte *buf, const char *ents, int axis)
 	LUMP(LUMP_PLANES, &plane, (int)sizeof(plane));
 	LUMP(LUMP_NODES, &node, (int)sizeof(node));
 	LUMP(LUMP_TEXINFO, &tex, (int)sizeof(tex));
-	LUMP(LUMP_LEAFS, leafs, (int)sizeof(leafs));
+	LUMP(LUMP_LEAFS, leafs, (int)sizeof(leafs[0]) * (t272_contents ? 3 : 2));
 	LUMP(LUMP_LEAFBRUSHES, &leafbrush, (int)sizeof(leafbrush));
 	LUMP(LUMP_MODELS, models, (int)sizeof(models));
 	LUMP(LUMP_BRUSHES, &brush, (int)sizeof(brush));
@@ -3975,6 +3980,48 @@ TEST(sv_level_starts_that_change_the_directory_end)
 	said = strstr(out, "t507 loads ");
 	T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
 	T_CHECK(loads > 1 && loads < 40);
+}
+
+static void
+t507_shows_child(void *arg)
+{
+	t507_setup();
+	Cbuf_AddText(va("alias t507_l \"t507_load;%s;t507_l\"\nt507_l\n", (const char *)arg));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
+}
+
+/* An alias that starts a picture, a demo or a cinematic and names itself:
+   nothing waits for those, so it ends in the frame. */
+TEST(sv_level_starts_of_pictures_demos_and_cinematics_end)
+{
+	static const char *const starts[] = {
+		"map t507.pcx", "map t507.cin", "map t507.dm2", "demomap t507.dm2",
+		"demomap t507.cin", "gamemap t507.cin", "gamemap t507.dm2", "gamemap t507.pcx"
+	};
+	char out[1 << 16];
+	size_t i;
+
+	for (i = 0; i < ARRLEN(starts); i++)
+	{
+		const char *said;
+		int loads = 0;
+
+		t273_run(t507_shows_child, (void *)starts[i], out, sizeof(out));
+		T273_HAS("too much text started by other text in one frame");
+		T273_HAS(", typed 1\n");
+		said = strstr(out, "t507 loads ");
+		T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
+		T_CHECK(loads > 1 && loads < 40);
+	}
 }
 
 /* A command that queues an alias, as a game module's can */

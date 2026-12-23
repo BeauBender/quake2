@@ -3216,8 +3216,10 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # Cvar_VariableString, every Cvar_Get and Cvar_FindVar whose result's value or string is taken (->value,
 # (*...).value, [0].value), each of an "r_..." name or of a name that is not a literal (counted as "(by-name)": the
 # tables' rows), and the value or string, in the same forms, of a cvar_t * the same file sets from Cvar_Get or
-# Cvar_FindVar("r_..."), a struct's member too. A read that is the whole argument of its cvar's own reader of
-# common/rm_*_reader.h (rm_fx_read of r_metalfx, rm_dn_read of r_rt_denoiser) is the renderer's reader and passes;
+# Cvar_FindVar("r_..."), a struct's member too. A call of a function of VALUEOF, which takes a cvar's name and
+# returns its value (Opt_RowValue, FIX510), counts as a read of that cvar.
+# A read that is the whole argument of its cvar's own reader of common/rm_*_reader.h (rm_fx_read of r_metalfx,
+# rm_dn_read of r_rt_denoiser) is the renderer's reader and passes;
 # a rule over values in those headers (rm_fx_full, None in READERS) is no cvar's reader, so a read in it is counted.
 # Every other read is counted per cvar and file and must match menu_exempt's count, which gives its reason: a new
 # read is refused, and so is a count left above the reads. The runbook lists what it misses. Mutants, each refused
@@ -3225,7 +3227,8 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # (getval), the same of a name that is not a literal (getname), Cvar_FindVar(...)->value (findval),
 # (*Cvar_Get(...)).value (derefget), Cvar_Get(...)[0].value (indexget), a cached cvar_t's ->value (cached), its
 # (*p).value (deref), a member's ->value (member), a by-name read (byname), another cvar through rm_fx_read
-# (wrongreader), a cvar through a rule over values (rulereader), a read removed (stale), refused as a count left
+# (wrongreader), a cvar through a rule over values (rulereader), a read through a function of VALUEOF of a new cvar
+# (valueof) and of a name that is not a literal (valueofname), a read removed (stale), refused as a count left
 # above, and a cvar and file listed twice (dupkey).
 # Controls, which must pass: a read through rm_fx_read (reader), and another file's own variable of a cached name
 # (otherfile).
@@ -3562,6 +3565,8 @@ def dup(top, known_path, cap, stats):
 # no cvar, so a cvar read passed to it is counted as every other
 READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser', 'rm_ao_read': 'r_rt_ao',
 	'rm_fx_full': None, 'rm_rtdir_on': None, 'rm_rtm_wants': None, 'rm_rtm_gunshadow': None}
+# the functions of src/client/menu that take a cvar's name and return its value, called with an "r_..." name (FIX510)
+VALUEOF = ('Opt_RowValue',)
 # what makes a cvar_t * a read: ->value, or .value of the pointer dereferenced, (*p).value or p[0].value
 FIELD = re.compile(r'[\s)]*(?:\[\s*0\s*\][\s)]*)?(?:->|\.)\s*(?:value|string)\b')
 PAREN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[()]')
@@ -3615,6 +3620,9 @@ def menu(top, readers, exempt_path, stats):
 					continue
 				end = f.end()
 			add(m.group(2) or '(by-name)', p, t, m.start(), end)
+		# not at the start of a line: that is the function itself
+		for m in re.finditer(r'(?<!\n)\b(?:' + '|'.join(VALUEOF) + r')\s*\(\s*(?:"(r_[A-Za-z0-9_]*)"|[^")\s])', t):
+			add(m.group(1) or '(by-name)', p, t, m.start(), close(t, t.index('(', m.start())))
 		for name, cv in sorted(cached[p]):   # a member s.cv or s->cv too
 			for m in re.finditer(r'\b' + re.escape(name) + FIELD.pattern, t):
 				add(cv, p, t, m.start(), m.end())
@@ -3696,24 +3704,24 @@ dup_cap=40 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar
-(by-name) optimize.c 1 | FIX474: the player's four effect switches (OptSearch_CvarName), into VidRules_EffectsWanted
+(by-name) optimize.c 2 | FIX474: the player's four effect switches (OptSearch_CvarName through Opt_RowValue), into VidRules_EffectsWanted; FIX510: Opt_RowValue's own read, of a cvar that is no preset row, none today
 (by-name) qmenu.c 3 | the generic slider's value, any cvar a slider names (the menu framework; TASK175's press on a slider)
 (by-name) rtpreset.c 6 | the RT presets save, compare, show (RTPreset_RowValue) and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied
 (by-name) videomenu.c 40 | 14 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 13 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowCheck, PresentationRule, VID_MenuRestarted, ScreenNow, which has two, and FIX443's PutBack, its text again, VID_MenuTick, two, whether an item's value still stands, and VID_MenuRestarted once more, what the renderer wrote in its place), no rule applied; 12 are TASK354's graphics presets: 3 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSave saves, and GfxWrite's compare, into VidRules_Gfx* functions), 3 TASK368's and FIX443's, a row's string kept to be put back and compared with the one the preset wrote (GfxLeave and GfxRefused) and the value that GfxLeave wrote, noted for LeaveMark's row, no rule applied, 6 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: GfxSave's once-only test, FIX444's GfxReclaim, the restore item's rule, GfxRestore's copy, and TASK368's, kept by GfxLeave and put back by GfxRefused)
 r_anisotropic videomenu.c 2 | gl_anisotropic: the item's shown value; a gl renderer's cvar, no ref_metal reader
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
-r_hdr optimize.c 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
+r_hdr optimize.c 1 | through Opt_RowValue into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
 r_hdr videomenu.c 3 | the HDR item's shown value (== 1), VidRules_HdrInForce (tagged mirror of rm_hdr_mode) and VidRules_Hdr
 r_hdr_headroom optimize.c 1 | written by the renderer (rm_main.c), read back as the display's headroom for VidRules_Hdr
 r_hdr_headroom videomenu.c 1 | written by the renderer (rm_main.c), read back as the display's headroom (HdrHeadroom)
 r_hudscale videomenu.c 9 | the UI scale item's shown value, compared with the other scales; no renderer rule
 r_menuscale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
-r_metalfx optimize.c 1 | the settings optimizer's input, through OptSearch_PlayerScaler (optsearch.c), which returns rm_fx_read (FIX254)
+r_metalfx optimize.c 1 | the settings optimizer's input, through Opt_RowValue and OptSearch_PlayerScaler (optsearch.c), which returns rm_fx_read (FIX254)
 r_metalfx videomenu.c 1 | through VidRules_ScalerIndex, tagged mirror of rm_fx_mode_of, both returning rm_fx_read (FIX247)
 r_metalfx_interp videomenu.c 1 | the on/off item's shown value (!= 0)
 r_metalfx_modes optimize.c 1 | written by the renderer (rm_fxscene.c), read back as the device's scalers
 r_metalfx_modes videomenu.c 2 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
-r_metalfx_scale optimize.c 1 | the settings optimizer's raw input, the scale preset it starts from
+r_metalfx_scale optimize.c 1 | the settings optimizer's raw input through Opt_RowValue, the scale preset it starts from
 r_metalfx_scale videomenu.c 2 | VidRules_ScaleIndex (the menu's own presets, mirror_exempt) and MetalFXDecided (rm_pres_fx's copy, held by rm_pres_menu_test.c)
 r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rule
 r_msaa_samples videomenu.c 2 | gl_msaa_samples: the item's shown value; a gl renderer's cvar, no ref_metal reader
@@ -3909,7 +3917,7 @@ else
 	[ "$menu_grep" -eq "$menu_via0" ] || bad "the menu-reader check counts $menu_via0 reads through a reader but a grep of src/client/menu finds $menu_grep"
 	menu_stats="$1 menu files, $2 reads of an r_* cvar or of a name not a literal, $3 through a reader"
 	[ "$2" -ge 100 ] || bad "the menu-reader check found $2 raw reads, fewer than the 100 it should"
-	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader rulereader stale dupkey reader otherfile; do
+	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader rulereader valueof valueofname stale dupkey reader otherfile; do
 		rm -rf "${tmp:?}/menu"
 		cp -R src/client/menu "${tmp:?}/menu"
 		cp "${tmp:?}/menu-exempt" "${tmp:?}/menu-exempt-mut"
@@ -3940,6 +3948,9 @@ else
 			wrongreader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_rt_denoiser"));'; mm_one r_rt_denoiser ;;
 			# a rule over values (None in READERS) is no cvar's reader, not even of the one it is about (FIX474)
 			rulereader) mm_f=vidrules.c; mm_new 'return rm_fx_full(Cvar_VariableValue("r_metalfx_scale"));'; mm_one r_metalfx_scale ;;
+			# through the function that takes the name and returns the value (FIX510)
+			valueof) mm_f=optimize.c; mm_new 'return Opt_RowValue("r_rt_temporal");'; mm_one r_rt_temporal ;;
+			valueofname) mm_f=optimize.c; mm_new 'return Opt_RowValue(name);'; mm_more '(by-name)' 2 ;;
 			stale) grep -vF 'Cvar_VariableValue("r_metalfx_interp")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
 				mm_pat='menu: videomenu.c reads r_metalfx_interp 0 times, menu_exempt says 1: lower its count or strike it off' ;;
 			# a cvar and file listed twice (the count one read, as the lines say)
@@ -3981,7 +3992,7 @@ else
 		fi
 	done
 	rm -rf "${tmp:?}/menu"
-	[ "$menu_mut" -eq 15 ] || bad "the menu-reader check refused $menu_mut of its 15 mutants"
+	[ "$menu_mut" -eq 17 ] || bad "the menu-reader check refused $menu_mut of its 17 mutants"
 	[ "$menu_ctl" -eq 2 ] || bad "the menu-reader check passed $menu_ctl of its 2 controls"
 fi
 seg 10.29 "; ${menu_stats:-no menu-reader count}, all on menu_exempt's $menu_exempt_n lines, $menu_mut mutants refused, $menu_ctl controls passed"

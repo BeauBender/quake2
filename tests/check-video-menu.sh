@@ -20,13 +20,15 @@
 # landscape and in portrait with safe-area insets; no key bound, no place kept,
 # and nothing from a finger that was down before a frame had shown what it
 # would select, the warnings of videomenu.c's two items that end the game
-# among it; and the same for a button of the touch pad (FIX505), with no item
-# under the middle of the pad, behind a message box that has just ended by its
-# time, or under the loading picture, where Back alone goes on, and selects
-# nothing in any menu.
+# among it; and the same for a button of the touch pad (FIX505), also where the
+# pad is another one than the last frame drew, with no item under the middle of
+# the pad, behind a message box that has just ended by its time, or under the
+# loading picture, where Back alone goes on, and selects nothing in any menu.
+# And that visionOS's pinch, through sdl3.c's IN_MenuPointer, does nothing on a
+# page no frame has shown (FIX467).
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with
 # the Metal renderer's own presentation, scaler, denoiser and weapon's shadow
-# rules (FIX449, FIX474): no two candidates of a search render the same, and
+# rules (FIX449, FIX474, FIX490): no two candidates of a search render the same, and
 # what decides that is the renderer's table, whatever its rows are.
 #
 # Built with ASAN and UBSAN when the compiler has them. Each of the eight
@@ -146,8 +148,15 @@ layouts=$(sed -n 's/.*[.>]layout = \([A-Za-z_0-9]*\);.*/\1/p' src/client/menu/*.
 		/^}/ { on = 0 }
 		{ type = $0 }' src/client/cl_screen.c
 } > "${tmp:?}/menukey_scale.c"
+# FIX467: visionOS's way of a pinch into the menus, sdl3.c's IN_MenuPointer alone, with its platform guard taken for
+# true; the test includes it and stands in for what it asks of SDL
+awk '/^IN_MenuPointer\(/ { print type; on = 1 }
+	on { print }
+	/^}/ { on = 0 }
+	{ type = $0 }' src/client/input/sdl3.c |
+	sed 's/^#if .*TARGET_OS_VISION$/#if 1/' > "${tmp:?}/menukey_pointer.inc"
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
-if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
+if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
 	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&
 	$cc -w -fno-builtin -c -o "${tmp:?}/menukey_stubs.o" tests/menu/menukey_stubs.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DM_Menu_Video_f=Video_Open \

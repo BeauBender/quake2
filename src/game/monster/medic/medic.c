@@ -481,7 +481,7 @@ medic_fire_blaster(edict_t *self)
 	vec3_t dir;
 	int effect;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -819,8 +819,9 @@ medic_cable_attack(edict_t *self)
 	trace_t tr;
 	vec3_t dir, angles;
 	float distance;
+	unsigned was;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -870,6 +871,7 @@ medic_cable_attack(edict_t *self)
 	}
 	else if (self->s.frame == FRAME_attack50)
 	{
+		was = G_TimesFreed(self);
 		self->enemy->spawnflags = 0;
 		self->enemy->monsterinfo.aiflags = 0;
 		self->enemy->target = NULL;
@@ -884,6 +886,12 @@ medic_cable_attack(edict_t *self)
 		{
 			self->enemy->nextthink = level.time;
 			self->enemy->think(self->enemy);
+		}
+
+		/* a trigger at its first step can remove the medic */
+		if (G_TimesFreed(self) != was)
+		{
+			return;
 		}
 
 		self->enemy->monsterinfo.aiflags |= AI_RESURRECTING;
@@ -920,7 +928,7 @@ medic_cable_attack(edict_t *self)
 void
 medic_hook_retract(edict_t *self)
 {
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}

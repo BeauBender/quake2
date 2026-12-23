@@ -522,6 +522,11 @@ rw_wait_child(void *arg)
 
 	for (i = 0; i < (rw_changes_game(l) ? 40 : 200); i++)
 	{
+		if (i == 5)
+		{
+			Cbuf_AddLine("t_mark 2");
+		}
+
 		before = rounds;
 		rw_frame();
 		T_CHECK(rounds > before && rounds <= before + each);
@@ -529,6 +534,9 @@ rw_wait_child(void *arg)
 	}
 
 	T_EQ_INT(rw_said(STOPPED), 0);
+	/* What is typed meanwhile has no turn: the loop is in front of it in each
+	   frame. The config files of a directory are queued behind it. */
+	T_EQ_INT(marks[2], rw_changes_game(l));
 }
 
 TEST(runaway_with_a_wait_goes_on)
@@ -822,6 +830,60 @@ RW_CHILD(runaway_limit_of_bytes)
 	}
 }
 
+/* t_long, t_lins: queue themselves, 512 bytes long, at the end and in front */
+static void
+T_Long_f(void)
+{
+	T_Round_f();
+	Cbuf_AddText(TXT("t_long %504s\n", ""));
+}
+
+static void
+T_LongInsert_f(void)
+{
+	T_Round_f();
+	Cbuf_InsertText(TXT("t_lins %504s\n", ""));
+}
+
+/* The length counts of every text, not of a file's alone: of an alias, of a
+   value and of what a command queues (512 bytes each, 2048 of them). */
+RW_CHILD(runaway_limit_of_bytes_of_every_text)
+{
+	static const char *const calls[] = {"t_big\n", "vstr t_bigv\n"};
+	static const char *const own[] = {"t_long\n", "t_lins\n"};
+	int way, more, i;
+
+	rw_setup(1 << 30);
+	Cmd_AddCommand("t_long", T_Long_f);
+	Cmd_AddCommand("t_lins", T_LongInsert_f);
+	rw_run(TXT("alias t_big \"t_round %503s\"\nset t_bigv \"t_round %504s\"\n", "", ""), false);
+
+	for (way = 0; way < 2; way++)
+	{
+		for (more = 0; more < 2; more++)
+		{
+			rw_forget();
+
+			for (i = 0; i < 2048 + more; i++)
+			{
+				Cbuf_AddText(calls[way]);
+			}
+
+			rw_to_end(1);
+			T_EQ_INT(rounds, 2048);
+			T_EQ_INT(rw_said(STOPPED), more);
+		}
+	}
+
+	for (way = 0; way < 2; way++)
+	{
+		rw_forget();
+		rw_run(own[way], false);
+		T_EQ_INT(rounds, 2049);
+		T_EQ_INT(rw_said(STOPPED), 1);
+	}
+}
+
 /* The largest number of game directories that name the next one, one more,
    and what the deepest of them takes of the stack */
 static void
@@ -907,6 +969,20 @@ RW_CHILD(runaway_refused_directory_is_not_the_players)
 	T_CHECK(game->flags & CVAR_LATCH);
 }
 
+/* The player names the directory that a server has put in force: it is theirs
+   from then on, though nothing changes. */
+RW_CHILD(runaway_the_same_directory_is_the_players)
+{
+	rw_setup(100);
+	rw_run("game t_mine\n", false);
+	rw_run("game t_same\n", true);
+	T_EQ_STR(userGivenGame, "t_mine");
+	rw_run("game t_same\n", false);
+	T_EQ_STR(userGivenGame, "t_same");
+	rw_run("set game t_same a\n", false);
+	T_CHECK(Cvar_Get("game", "", 0)->flags & CVAR_ARCHIVE);
+}
+
 /* A cvar that waits for the next game, as the game directory does, reads no
    files when it changes: it does not count as a directory. */
 RW_CHILD(runaway_not_any_latched_cvar)
@@ -926,10 +1002,11 @@ RW_CHILD(runaway_not_any_latched_cvar)
 	T_EQ_INT(rw_said(STOPPED), 0);
 }
 
-/* Whatever the config files and a server do, half of the smallest stack that
-   the engine runs on (1 MB) holds it, with the sanitizers too: loops of the
-   player's files that a server starts as often as it may. The Cbuf_Execute
-   calls within one another are 32 at most, each no larger than the first. */
+/* Whatever the config files and a server do in one run, half of the smallest
+   stack that the engine runs on (1 MB) holds it, with the sanitizers too:
+   loops of the player's files that a server starts as often as it may. The
+   Cbuf_Execute calls within one another are 32 at most, each no larger than
+   the first. */
 RW_CHILD(runaway_takes_little_stack)
 {
 	loop_t l = {{GAME, GAME}, false, "", TEXT_SERVER};
@@ -953,6 +1030,7 @@ RW_CHILD(runaway_takes_little_stack)
 	rw_to_end(2);
 	T_CHECK(rounds > 32);
 	T_CHECK(stack_used < 32 * one);
+	T_CHECK(stack_used > 16 * one); /* and no far lower number of calls */
 	T_CHECK(stack_used < (512 << 10));
 	rw_next_command_runs();
 }
@@ -1235,6 +1313,18 @@ RW_CHILD(runaway_time_of_a_server_is_not_the_players)
 	T_EQ_INT(rw_said("a server's"), 0);
 }
 
+/* A server's value that the player's vstr runs counts as the server's text. */
+RW_CHILD(runaway_a_servers_value_by_vstr_is_the_servers)
+{
+	rw_setup(1 << 30);
+	rw_run("set t_theirv t_round\n", true);
+	rw_run("alias t_own \"vstr t_theirv;t_slow 3000;t_own\"\n", false);
+	rw_forget();
+	rw_run("t_own\n", false);
+	T_EQ_INT(rw_said(STOPPED), 2);
+	T_EQ_INT(rw_said("a server's"), 1);
+}
+
 /* ------------------------------------------------------------------ */
 
 /* The config files of a directory: a lot of aliases, and a mark at the end */
@@ -1471,6 +1561,62 @@ RW_CHILD(runaway_count_after_an_error)
 	rw_forget();
 	rw_next_command_runs();
 	rw_games_child((void *)&n);
+}
+
+/* An error ends a run too: the time since an older run is not given to the
+   server's text in the teardown, which loads the player's files. The word in
+   them that the server has made an alias of is a cvar's name. The minute
+   between a run and an error that comes in none is not the server's. */
+static void
+rw_error_child(void *arg)
+{
+	const qboolean between = *(const int *)arg;
+	int i;
+
+	rw_setup(1 << 30);
+	stub_client_connect();
+	Cvar_Get("sensitivity", "3", 0);
+	Cmd_AddCommand("disconnect", CL_Disconnect_f);
+	rw_file("t_rwhome/autoexec.cfg", "sensitivity 3\nt_mark 6\n");
+	rw_file("t_rwsrv/autoexec.cfg", "t_mark 5\n");
+	rw_run("game t_rwhome\n", false);
+	rw_run("alias t t_mark 7\nalias sensitivity \"t_round;t_slow 3000;sensitivity\"\ngame t_rwsrv\n", true);
+	cbuf_test_usec += 3600000000LL;
+	rw_forget();
+	Cbuf_NewFrame();
+
+	for (i = 0; i < TIMED; i++)
+	{
+		Cbuf_AddServerText("t\n");
+	}
+
+	if (between)
+	{
+		Cbuf_Execute();
+		cbuf_test_usec += 60000000;
+		T_EXPECT_DROP(CL_Disconnect_f());
+	}
+	else
+	{
+		Cbuf_AddServerText("disconnect\n");
+		T_EXPECT_DROP(Cbuf_Execute());
+	}
+
+	t_console_rearm();
+	CL_Drop();
+	T_EQ_INT(marks[7], TIMED);
+	T_CHECK(rounds > 1 && rounds <= SLOW_ROUNDS + 1);
+	T_EQ_INT(marks[6], 1);
+}
+
+TEST(runaway_time_after_an_error)
+{
+	int between;
+
+	for (between = 0; between < 2; between++)
+	{
+		rw_child(rw_error_child, &between, between ? "between two runs" : "in a run");
+	}
 }
 
 /* A line that ends every line that runs, as Com_Error does, and comes back:
