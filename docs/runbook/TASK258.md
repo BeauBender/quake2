@@ -514,7 +514,8 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   and `bridge-older=` lines of `lock status` (with their `alive=unknown
   holder=not-regular` form for a holder file that is not a regular file, and the
   `hand=<ids>` field with the `hand=<id> rm -f '<state>/lock/untold.<id>'` lines that
-  follow it), `bridge_pre`, `bridge_unfifo`, the cases `t_lock_bridge_status` and
+  follow it), `bridge_pre`, `bridge_unfifo` (once `t_lock_release_fifo`, which uses it
+  too, has another), the cases `t_lock_bridge_status` and
   `t_lock_bridge_log`, FIX324's fourteen mutants (the thirteen of round 1 and
   `bridge-holder-read-any`), and the entry `check-bench.sh|CHECK_BENCH_REQUIRE` of the
   unforced list in `tests/check-require-guards.sh` (the pre-3b-1 guard of
@@ -533,7 +534,7 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   `dead-records-unknown-line`, `dead-records-start-unknown`). And [FIX493](FIX493.md)'s:
   the case `t_lock_hold_ends` with its helpers `hold_ends`, `hold_mine`, `hold_where`,
   `hold_look` and `old_hold`, and its mutants `hold-one-look` and `hold-same-text`. And
-  [FIX301](FIX301.md)'s mutant `bridge-any-token`, with the last part of `t_lock_tokens`
+  [FIX301](FIX301.md)'s mutant `bridge-any-token`, with the last lines of `t_lock_tokens`
   (the older tree's holder) that catches it.
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
