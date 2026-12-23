@@ -18,8 +18,9 @@ edit does not rebuild the shaders, and the game draws with the old ones; `mtl_iq
 
 The dry runs (`make -n -B`) of twelve builds hold the same shader commands before and after, dependency flags and
 object paths aside, and the same link line: `ref_metal` as release, debug, `METAL_FAST_MATH=no` and
-`METAL_SHADERS=no`, the static client, the app, `all`, and `ios` for its four SDKs and without shaders. `rm_gbuf.air`
-is byte for byte the same with the new flags, for `macosx`, `iphonesimulator` and `iphoneos`.
+`METAL_SHADERS=no`, the static client, the app, `all`, and `ios` for its four SDKs and without shaders. The whole
+`ref_metal.metallib` for macOS, built from the tree before and after, is byte for byte the same. `rm_gbuf.air`
+is byte for byte the same with the new flags, for `iphonesimulator` and `iphoneos`.
 
 `ref_gl1.metallib` (`WITH_METAL_SHIM=yes`) still lists its two headers by hand; both are there.
 
