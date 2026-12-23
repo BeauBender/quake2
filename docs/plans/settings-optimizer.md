@@ -245,7 +245,13 @@ they may be stock, with nothing to give up; they stay as A, unchanged.
   is `r_rt_ao`, `r_rt_water`, `r_rt_sun`, `r_rt_shadows`, `r_rt_gunshadow`.
   That order is this plan's choice, not a measurement. The gun shadow
   goes last because it has no `r_rt_stats 2` line of its own, so no hint
-  can place it.
+  can place it. A step that turns off what is not drawn takes no round
+  (FIX490): the gun shadow's under Stock, where the last effect is off by
+  then and nothing is traced, and the sun's on a map with too little sky
+  (`r_rt_sun_sky` 0). No candidate sets what is not drawn or not read: the
+  player's value stays. So a candidate with `r_rt_ao` at `0` names neither
+  `r_rt_ao_rays` nor `r_rt_ao_scale`, and one with `r_rt_water` at `0`
+  does not name `r_rt_water_hits`.
 - **`hdr`**: `r_hdr` `1`, then `0`.
 - **`resolution`**: `r_metalfx_scale` `1`, `0.75`, `0.5`, `0.34`. The
   renderer keeps any value between the scaler's largest ratio and `1`
@@ -256,6 +262,9 @@ they may be stock, with nothing to give up; they stay as A, unchanged.
 - **`upscale`**: `r_metalfx` `2` (temporal), then `1` (spatial), each only
   where `r_metalfx_modes` has it.
 - **`denoise`**: `r_metalfx` `3`, then down to the `upscale` ladder's top.
+  With no ray-traced effect on there is nothing to denoise, and `3` runs as
+  that top: a candidate then names the scaler that runs, and `denoise` takes
+  no round (FIX490).
   `r_rt_denoiser` and `r_rt_temporal` join as on-then-off steps when they
   land.
 
@@ -275,7 +284,8 @@ one rule, a coupled move, and not a second ladder:
    or is not ranked and the player's own `r_metalfx_scale` is `1` or more
    (drawn at full size too). There it
    is the cheapest step, since a scaler at full size is all cost.
-3. If `upscale` is not ranked and the player's `r_metalfx` is `0`, the
+3. If `upscale` is not ranked and the player's `r_metalfx` is `0`, or a
+   scaler that the device lacks and that runs as none (FIX490), the
    `resolution` ladder is just `1`, and the report says that the view is
    drawn at full size because no scaler is chosen.
 4. `r_metalfx` is one cvar for both `upscale` and `denoise`. While `denoise`
@@ -298,7 +308,8 @@ upscaler, give up resolution". The coupling keeps both ranks and costs one
 `max`.
 
 How the search treats it. A candidate is identified by the cvar values it
-sets after the coupling, not by the ladder steps that produced it. So:
+sets after the coupling, each as the renderer runs it (`Runs` in
+`optsearch.c`, FIX490), not by the ladder steps that produced it. So:
 
 - The "already measured" lookup keys on the coupled values. A `resolution`
   step to `0.34` with `upscale` at its `0` step, and the same step with
@@ -341,7 +352,10 @@ the top, `r_rt_water_hits 0`, `r_rt_ao_rays 1`, `r_rt_ao_scale 0.5`,
 for the dearest passing position, when the cheapest is measured and passes,
 takes at most `ceil(log2(n + 1))` trials for `n` unmeasured positions: 4
 for `rt` (9 positions), 2 for `resolution` (3) and `upscale` (2), 1 for
-`hdr` and `denoise` (1 each).
+`hdr` and `denoise` (1 each). Since FIX490 `rt` takes at most 3: under Stock
+position 8 draws the picture of position 9 and is not timed, and under the
+other presentations the ladder is shorter. The worst case below is then 9
+rounds, with one left for buy-back.
 
 - Best case: the first candidate meets the target. 1 round.
 - Settling on the lowest priority: `denoise` meets it at once. 1 (first) +
@@ -373,7 +387,7 @@ measurements.
 | 3 | `upscale` to its cheapest; `resolution` is at `1`, so `0` is allowed | `r_metalfx 0` | 24.0 | miss, stays |
 | 4 | `hdr` to its cheapest | `r_hdr 0` | 22.0 | miss, stays |
 | 5 | `resolution` to its cheapest; `upscale` stands at `0`, so the coupling forces `1` | `r_metalfx_scale 0.34`, `r_metalfx 1` | 18.0 | miss, stays |
-| 6 | `rt` to its cheapest (position 9) | the five switches `0`, cost cvars at their cheapest | 12.0 | meets |
+| 6 | `rt` to its cheapest (position 9) | the four effects `0`; the cost cvars and `r_rt_gunshadow` are not set, since nothing is traced | 12.0 | meets |
 | 7 | bisect `rt`, position 4 | `r_rt_ao_scale 0.33` and the cheaper cost steps | 15.0 | meets |
 | 8 | bisect `rt`, position 2 | `r_rt_ao_rays 1` | 17.0 | miss |
 | 9 | bisect `rt`, position 3 | `r_rt_ao_scale 0.5` | 16.0 | meets |

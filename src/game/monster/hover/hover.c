@@ -528,7 +528,7 @@ hover_reattack(edict_t *self)
 		return;
 	}
 
-	if (self->enemy->health > 0)
+	if (self->enemy && (self->enemy->health > 0))
 	{
 		if (visible(self, self->enemy))
 		{
@@ -552,7 +552,7 @@ hover_fire_blaster(edict_t *self)
 	vec3_t dir;
 	int effect;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}

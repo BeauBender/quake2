@@ -68,7 +68,7 @@ Boss2Rocket(edict_t *self)
 	vec3_t dir;
 	vec3_t vec;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -114,7 +114,7 @@ boss2_firebullet_right(edict_t *self)
 	vec3_t forward, right, target;
 	vec3_t start;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -139,7 +139,7 @@ boss2_firebullet_left(edict_t *self)
 	vec3_t forward, right, target;
 	vec3_t start;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -162,13 +162,21 @@ boss2_firebullet_left(edict_t *self)
 void
 Boss2MachineGun(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	boss2_firebullet_left(self);
-	boss2_firebullet_right(self);
+
+	/* the targets of what dies can remove it */
+	if (G_TimesFreed(self) == was)
+	{
+		boss2_firebullet_right(self);
+	}
 }
 
 static mframe_t boss2_frames_stand[] = {
@@ -535,7 +543,7 @@ boss2_attack(edict_t *self)
 	vec3_t vec;
 	float range;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
@@ -677,7 +685,7 @@ Boss2_CheckAttack(edict_t *self)
 	int enemy_range;
 	float enemy_yaw;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return false;
 	}
