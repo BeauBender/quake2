@@ -535,7 +535,14 @@ SV_InitGame(qboolean oneclient)
 	svs.client_entities = Z_Malloc( sizeof(entity_state_t) * svs.num_client_entities);
 
 	/* init network stuff */
-	NET_Config(dedicated->value || (gamemode != GAMEMODE_SP));
+	if (dedicated->value || (gamemode != GAMEMODE_SP))
+	{
+		NET_Config(true);
+	}
+	else
+	{
+		SV_CloseSockets();
+	}
 
 	/* heartbeats will always be sent to the id master */
 	svs.last_heartbeat = -99999; /* send immediately */
