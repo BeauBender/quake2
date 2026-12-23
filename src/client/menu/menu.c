@@ -4798,6 +4798,7 @@ static savestate_t m_savestates[MAX_SAVESLOTS];
 
 static int m_loadsave_page;
 static char m_loadsave_statusbar[32];
+static char m_loadsave_dir[MAX_OSPATH];	/* FS_Gamedir() as the names were read */
 
 static menuframework_s s_loadgame_menu;
 static menuaction_s s_loadgame_actions[MAX_SAVESLOTS + 1]; // One for quick
@@ -4815,6 +4816,9 @@ static qboolean menukeyitem_delete = false;
  * above, this one builds itself again before it takes a key.
  */
 static const menuframework_s *m_loadsave_owner;
+
+static void LoadSave_MenuDraw(menuframework_s *m);
+static const char *LoadSave_MenuKey(menuframework_s *m, int key);
 
 /*
  * Forgets an open question, with its text: the answer is the next key of
@@ -4891,6 +4895,8 @@ Create_Savestrings(void)
 {
 	int i;
 	char tmp[SAVE_COMMENT_CHARS];
+
+	Q_strlcpy(m_loadsave_dir, FS_Gamedir(), sizeof(m_loadsave_dir));
 
 	// The quicksave slot...
 	m_quicksavestate = SV_SaveSlotState("quick", tmp);
@@ -5058,11 +5064,6 @@ LoadGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
 
-	if (m_loadsave_owner != &s_loadgame_menu)
-	{
-		LoadGame_MenuInit();
-	}
-
 	if (menukeyitem_delete)
 	{
 		if (ExecDeleteSaveFunc(m, menu_key))
@@ -5119,8 +5120,8 @@ M_Menu_LoadGame_f(void)
 	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	LoadGame_MenuInit();
-	s_loadgame_menu.draw = Default_MenuDraw;
-	s_loadgame_menu.key  = LoadGame_MenuKey;
+	s_loadgame_menu.draw = LoadSave_MenuDraw;
+	s_loadgame_menu.key  = LoadSave_MenuKey;
 	s_loadgame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_loadgame_menu);
@@ -5216,11 +5217,6 @@ SaveGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
 
-	if (m_loadsave_owner != &s_savegame_menu)
-	{
-		SaveGame_MenuInit();
-	}
-
 	if (Menu_PopupActive(&m_popup))
 	{
 		Menu_ClosePopup(&m_popup);
@@ -5277,6 +5273,73 @@ SaveGame_MenuKey(menuframework_s *m, int key)
 	return Default_MenuKey(m, key);
 }
 
+/*
+ * LOADGAME AND SAVEGAME MENU
+ *
+ * Both are drawn and get their keys here. The game directory can change with
+ * the menu open, by a server's text or message, a function key or a new
+ * level, and a slot holds another game then (FIX517). So a key does nothing
+ * to a game until a frame has shown those of the directory in use, and a
+ * line that it queues does not run in another one.
+ */
+
+static void
+LoadSave_MenuInit(const menuframework_s *m)
+{
+	if (m == &s_loadgame_menu)
+	{
+		LoadGame_MenuInit();
+	}
+	else
+	{
+		SaveGame_MenuInit();
+	}
+}
+
+static void
+LoadSave_MenuDraw(menuframework_s *m)
+{
+	if (strcmp(m_loadsave_dir, FS_Gamedir()))
+	{
+		LoadSave_DropQuestion(m);
+		LoadSave_MenuInit(m);
+		m_pagenumber++;
+	}
+
+	Default_MenuDraw(m);
+}
+
+static const char *
+LoadSave_MenuKey(menuframework_s *m, int key)
+{
+	const char *(*page)(menuframework_s *, int) =
+		(m == &s_loadgame_menu) ? LoadGame_MenuKey : SaveGame_MenuKey;
+	const char *sound;
+	cbufline_t line;
+
+	/* a "no" and the way out, which touch no game */
+	if (Key_GetMenuKey(key) == K_ESCAPE)
+	{
+		return page(m, key);
+	}
+
+	if (strcmp(m_loadsave_dir, FS_Gamedir()))
+	{
+		return NULL;
+	}
+
+	if (m_loadsave_owner != m)
+	{
+		LoadSave_MenuInit(m);
+	}
+
+	line = Cbuf_BeginSlots();
+	sound = page(m, key);
+	Cbuf_EndKey(line);
+
+	return sound;
+}
+
 static void
 M_Menu_SaveGame_f(void)
 {
@@ -5288,8 +5351,8 @@ M_Menu_SaveGame_f(void)
 	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	SaveGame_MenuInit();
-	s_savegame_menu.draw = Default_MenuDraw;
-	s_savegame_menu.key  = SaveGame_MenuKey;
+	s_savegame_menu.draw = LoadSave_MenuDraw;
+	s_savegame_menu.key  = LoadSave_MenuKey;
 	s_savegame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_savegame_menu);

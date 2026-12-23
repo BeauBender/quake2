@@ -2358,6 +2358,9 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		}
 	}
 
+	// a saved game that was chosen in the old gamedir is another one here
+	Cbuf_DropSlots();
+
 	// the gamedir has changed, so read in the corresponding configs
 	Qcommon_ExecConfigs(false);
 

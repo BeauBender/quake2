@@ -116,9 +116,14 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * not loaded any more: it is of a load that puts the defaults in force, or
  * of another file (Cbuf_ForgetConfig). No text can bring such a byte along.
  *
+ * CBUF_SLOT is added in the lines that a menu's page of saved games queues
+ * (Cbuf_BeginSlots, FIX517). Such a line names a slot of the game directory
+ * in use, whose games the page shows, and goes when the directory changes
+ * (Cbuf_DropSlots). What the line queues when it runs has none.
+ *
  * So a mark is one owner, CBUF_PLAYER to CBUF_BOTH, in the bits of
- * CBUF_OWNER, and the flags beside it, CBUF_MADE, CBUF_CONFIG_* and
- * CBUF_LOAD. The owner is a TEXT_* of common.h, but for CBUF_HELD. Whoever
+ * CBUF_OWNER, and the flags beside it, CBUF_MADE, CBUF_CONFIG_*, CBUF_LOAD
+ * and CBUF_SLOT. The owner is a TEXT_* of common.h, but for CBUF_HELD. Whoever
  * compares owners takes the flags off first (Cbuf_LineOwner): the higher of
  * two is the one that may do less. The table is in docs/runbook/FIX456.md.
  */
@@ -134,6 +139,7 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
 #define CBUF_CONFIG_START 32
 #define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
 #define CBUF_LOAD 64
+#define CBUF_SLOT 128
 
 YQ2_STATIC_ASSERT(CBUF_PLAYER < CBUF_HELD && CBUF_HELD < CBUF_GAME &&
 		CBUF_GAME < CBUF_LINE && CBUF_LINE < CBUF_SERVER,
@@ -142,7 +148,7 @@ YQ2_STATIC_ASSERT(CBUF_BOTH == (CBUF_LINE | CBUF_SERVER) &&
 		(CBUF_GAME | CBUF_LINE) == CBUF_LINE && !(CBUF_LINE & CBUF_SERVER),
 		"CBUF_LINE or CBUF_BOTH is added to an owner with |");
 YQ2_STATIC_ASSERT(CBUF_BOTH <= CBUF_OWNER &&
-		(CBUF_OWNER ^ CBUF_MADE ^ CBUF_CONFIG ^ CBUF_LOAD) == 127,
+		(CBUF_OWNER ^ CBUF_MADE ^ CBUF_CONFIG ^ CBUF_LOAD ^ CBUF_SLOT) == 255,
 		"an owner holds no flag, and no two flags share a bit");
 
 static byte cmd_text_src[sizeof(cmd_text_buf)];
@@ -474,6 +480,45 @@ Cbuf_DropServerText(void)
 	defer_text_buf[len] = 0;
 }
 
+/* the bytes of CBUF_SLOT become empty lines; true if there were some */
+static qboolean
+Cbuf_DropSlotsIn(byte *buf, byte *src, size_t len)
+{
+	qboolean found = false;
+	size_t i;
+
+	for (i = 0; i < len; i++)
+	{
+		if (src[i] & CBUF_SLOT)
+		{
+			buf[i] = '\n';
+			src[i] &= ~CBUF_SLOT;
+			found = true;
+		}
+	}
+
+	return found;
+}
+
+/*
+ * The game directory has changed (FS_BuildGameSpecificSearchPath): what
+ * waits to load or to save a game of the old one, by its slot, would do it
+ * to another game now (FIX517).
+ */
+void
+Cbuf_DropSlots(void)
+{
+	const qboolean waits = Cbuf_DropSlotsIn(cmd_text.data, cmd_text_src,
+			cmd_text.cursize);
+	const qboolean deferred = Cbuf_DropSlotsIn((byte *)defer_text_buf,
+			defer_text_src, strlen(defer_text_buf));
+
+	if (waits || deferred)
+	{
+		Com_Printf("The game directory has changed: no game loaded or saved from the menu.\n");
+	}
+}
+
 static void
 Cbuf_ForgetConfigIn(byte *src, size_t len)
 {
@@ -552,6 +597,20 @@ Cbuf_EndKey(cbufline_t line)
 {
 	cbuf_source = line.source;
 	cmd_line_depth = line.depth;
+}
+
+/*
+ * What is queued from here to Cbuf_EndKey names a saved game by its slot in
+ * the game directory in use, and does not run in another one (CBUF_SLOT).
+ */
+cbufline_t
+Cbuf_BeginSlots(void)
+{
+	const cbufline_t line = {cbuf_source, cmd_line_depth};
+
+	cbuf_source |= CBUF_SLOT;
+
+	return line;
 }
 
 /*
@@ -781,7 +840,7 @@ Cbuf_Execute(void)
 		   lines take the current source, which made the player's own
 		   config files the server's there. */
 		saved = cbuf_source;
-		cbuf_source = linesrc & ~CBUF_CONFIG;
+		cbuf_source = linesrc & ~(CBUF_CONFIG | CBUF_SLOT);
 		Cmd_ExecuteString(line);
 		cbuf_source = saved;
 

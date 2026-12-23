@@ -196,6 +196,8 @@ qboolean Cbuf_ExecutingServerText(void) { return as_server; }
 /* cmdparser.c's, which tests/unit/test_menu_saved.c has: what the player does is in no line, and the line goes on after it */
 cbufline_t Cbuf_BeginKey(void) { const cbufline_t line = { as_server, 0 }; as_server = false; return line; }
 void Cbuf_EndKey(cbufline_t line) { as_server = line.source; }
+/* what waits is tests/unit/test_menu_slots.c's (FIX517) */
+cbufline_t Cbuf_BeginSlots(void) { return (cbufline_t){ as_server, 0 }; }
 qboolean IN_InputOpen(void) { return true; }
 static long zone_bytes, zone_blocks;
 
@@ -2830,6 +2832,39 @@ test_tap_from_before(void)
 	/* and a tap on the entry after it is yes */
 	FingerDown(1, x, y);
 	CHECK(FingerUp(1) && !menukeyitem_delete && removed[0]);
+
+	/* the game directory changes under the finger, or in front of it: no frame has shown the other saves (FIX517) */
+	for (int i = 0; i < 2; i++)
+	{
+		removed[0] = '\0';
+		s_loadgame_menu.cursor = 4;
+		M_Keydown(K_DEL);
+		M_Draw();
+
+		if (i)
+		{
+			gamedir = "another";
+			FingerDown(1, x, y);
+			M_Draw();
+			CHECK(!menukeyitem_delete && s_loadgame_menu.statusbar == m_loadsave_statusbar);
+			CHECK(!FingerUp(1));
+		}
+		else
+		{
+			FingerDown(1, x, y);
+			gamedir = "another";
+			FingerUp(1);
+			M_Draw();
+		}
+
+		CHECK(!menukeyitem_delete && !removed[0] && !command[0] && M_GetActiveMenu() == &s_loadgame_menu);
+		gamedir = "gd";
+		M_Draw();
+		M_Draw();
+	}
+
+	CHECK(TapItem(&s_loadgame_menu, 6) && !strncmp(command, "load save", 9));
+	command[0] = '\0';
 	M_ForceMenuOff();
 	fake_state = SAVE_EMPTY;
 	fake_named = false;

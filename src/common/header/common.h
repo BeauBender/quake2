@@ -480,6 +480,15 @@ void Cbuf_EndKey(cbufline_t line);
 /* around what a key of the player's does (IN_KeyEvent): it is the */
 /* player's, and outside every line, also while a server's line runs. */
 
+cbufline_t Cbuf_BeginSlots(void);
+
+/* up to Cbuf_EndKey, around a key on a page of saved games: what it queues */
+/* does not run if the game directory changes before (Cbuf_DropSlots, FIX517). */
+
+void Cbuf_DropSlots(void);
+
+/* called when the game directory has changed. */
+
 qboolean Cmd_ExecutingLine(void);
 
 /* true while Cmd_ExecuteString runs a line; a cvar write outside */
