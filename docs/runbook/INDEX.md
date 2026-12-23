@@ -12,6 +12,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX66](../runbook/FIX66.md): CodeQL analysis skipped for documentation-only pull requests
 - [FIX68](../runbook/FIX68.md): The shim's presented rate at 5120x2880 with display sync off
 - [FIX69](../runbook/FIX69.md): presents drained at teardown, and the shim's present wait bounded
+- [FIX474](../runbook/FIX474.md): the settings optimizer asks the renderer's rules for the weapon's shadow under Ray traced, `r_rt_denoiser 2`, a device without the spatial scaler and an `r_metalfx_scale` above 1
 - [FIX77](../runbook/FIX77.md): the shim's present hold count per context, and teardown's waits under one deadline
 - [FIX81](../runbook/FIX81.md): a hidden model leaves no hole in the water reflection at the default setting
 - [FIX83](../runbook/FIX83.md): The bench lock's fork keeps bash's own setpgid message off the caller's standard error
@@ -23,6 +24,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK41](../runbook/TASK41.md): `gl1` references and the `soft` against `gl1` thresholds (card P3)
 - [TASK49](../runbook/TASK49.md): The `world` scenario against the software renderer
 - [TASK50](../runbook/TASK50.md): Sky, water and translucent surfaces against the software renderer
+- [FIX464](../runbook/FIX464.md): the Mac app's folder question says to choose a folder that holds only Quake II, and refuses one whose `pak0.pak` is no pack file
 - [TASK51](../runbook/TASK51.md): The `models` scenario against the software renderer
 - [TASK52](../runbook/TASK52.md): Particles against the software renderer
 - [TASK53](../runbook/TASK53.md): Acceleration structures in `ref_metal` (RT1)
@@ -108,6 +110,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX135](../runbook/FIX135.md): a refused model load leaves no named empty slot: the deferred-cleanup design, and `Hunk_Begin` recording its reservation so an unfinished hunk frees
 - [FIX119](../runbook/FIX119.md): one internal header for ref_metal's backend files, the missing-prototypes warning as an error and the hand-prototype check: the counts, the red line, the mutants and the unchanged frame pins and objects
 - [FIX116](../runbook/FIX116.md): the unit suite under ASan and UBSan in the gate and CI (`tests/check-unit-sanitizers.sh`): the options, the time and the PCX mutant
+- [FIX446](../runbook/FIX446.md): an error under `rcon` ends the redirect of the console's output: the console and the log get the error, the sender the output and the error, and what follows stays on the server; a line longer than the reply buffer goes in several replies, where it was written past the end; `q2ded` before and after
 - [FIX141](../runbook/FIX141.md): a fully transparent image compares alpha only in the decoder round trip, because macOS 26's ImageIO drops its colour; a mixed control keeps colour under alpha 0 pinned, and check-image-decoder returns to CI
 - [TASK179](../runbook/TASK179.md): one effect table for ref_metal's ray-traced effects: the walks that replaced the hand-written calls, the order and pipeline rule a host test drives, the gate's switches from the table, the call lint and its mutants, and the unchanged frame pins
 - [FIX154](../runbook/FIX154.md): `condump` and `record` refuse a file name with `..`, a leading `/` or `.`, `:` or a backslash, through one filesystem helper; the survey of the other write paths
@@ -254,6 +257,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX257](../runbook/FIX257.md): `FS_CreatePathChecked`, one directory maker that reports a failure instead of quitting, for `upscale_textures` and `import_md5`; the other callers of `FS_CreatePath` listed
 - [FIX261](../runbook/FIX261.md): reading the VideoToolbox model's status can make macOS fetch the model, so the gate's host test asks nothing on a VM (it skips the real scaling cases there) and asks on real hardware, where the status read can start the fetch; `UPSCALE_VT_REQUIRE=1` forces the real cases anywhere, a fake scaler (it keeps each session's size and lists 4x alone in one mode) runs every scaling case with mutants, a host where no session can start says so and passes, the log evidence, and the owner's question about the client's own status read
 - [FIX289](../runbook/FIX289.md): `tests/check-image-decoder.sh` prints one "leaks skipped" line and passes where leaks(1) cannot inspect a process (Developer Mode off, no unlocked session), and fails as before under `CHECK_IMAGE_DECODER_REQUIRE=1`; the self-test runs strict by default plus one skip case; the owner's option is `DevToolsSecurity -enable`
+- [FIX492](../runbook/FIX492.md): `t_lock_bridge_dead_records` of `tests/check-bench.sh` takes the process of root that has run longest and looks at it again after the lock run; one that ended meanwhile proves nothing and another is taken, three at most; the other cases read for the same fault
 - [FIX210](../runbook/FIX210.md): the touch overlay is drawn over its hit zones on a window with a safe-area inset (`Touch_ToViddef`, pure and unit-tested on four iPhone windows); the red and green test lines, and what was not run
 - [FIX208](../runbook/FIX208.md): the `demomap` after `+map` loading-plaque hang does not reproduce on macOS (ref_soft) or on the iOS simulator (static ref_metal)
 - [TASK258](../runbook/TASK258.md): declared resource needs on the heavy-job lock; slice 1, record 0017 (amends 0016): the resources, the declarations, the grant rules and the slices that build it on the native supervisor; slice 2, the grant primitive scripts/lib/grant.c and its self-test tests/check-grant.sh; slice 3a (#1083, merged), the grant hardened with `--status` and scripts/lib/grant.sh; slice 3b-1 (#1090, merged) and slice 3b-2 (#1113, merged)

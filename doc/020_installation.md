@@ -456,8 +456,8 @@ wrote there.
 
 Opened with a double click, the app needs no option: when it finds no game
 data it says so and offers to choose the folder that *baseq2/* is in. A
-folder without *baseq2/pak0.pak* is refused, and Quit or Cancel ends the
-app. The choice is saved in *datadir.path* in the home directory (one line,
+folder is refused when it has no *baseq2/pak0.pak*, or when that file is not
+a pack file, and Quit or Cancel ends the app. The choice is saved in *datadir.path* in the home directory (one line,
 the path; delete the file to forget it) and is used by every later start
 that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
 `-portable` or as a dedicated server. Nothing is written to the chosen
