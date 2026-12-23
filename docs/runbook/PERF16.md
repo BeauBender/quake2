@@ -80,13 +80,16 @@ The `Makefile` names neither folder, and `src/` names them in comments alone.
    fails when a check it knows as a reader is missing from `scripts/text-select.sh`.
 3. **By what a run opens.** In a scratch clone the access time of every text was set back before each check
    and read after it (`core.trustctime` off, so that git itself reopens nothing). 82 of the 95 checks ran so. Those that
-   opened a text were the six that the table above names as readers of a file and `check-removed-deps.sh`; the readers of
+   opened a text were `check-doc-links`, `check-doc-names`, `check-license-entries`, `check-removed-deps`,
+   `check-runbook-headings`, `check-runbook-index` and `check-unittest-doc`, all in the short check; the readers of
    the index and of a copy of `HEAD` open none, so for them the search above is the proof. This found
    `check-license-entries.sh`, whose read `check-allowed-drift.sh` had listed as the text of a mutant. Not traced, since
    they take minutes each: the six harness checks (`tests/ci-map.txt` says for each what it reads), `check-ci-map`,
    `check-ci-parity`, `check-identity-env`, `check-ios`, `check-pins`, `check-scenario-parsers`, and
    the new `check-text-only`. `check-bench-quake2` was cut off after 15 minutes, and
-   `check-ref-metal` ran without its mutants.
+   `check-ref-metal` ran without its mutants. Four ended red there, so what they do after the failure may be untraced:
+   `check-gate-quick`, `check-grant`, `check-pins-latch` and `check-unit-sanitizers`. The trace ran on the commit that this
+   change starts from.
 
 `scripts/readers-of.sh` alone is not enough. It finds a file's name or its folder in a check's text, so it misses a
 reader of `*.md`, a reader of the index and a script that a check runs.
@@ -96,7 +99,7 @@ with the wrong reason. The full gate of any other lane and the nightly run still
 
 ## The tests
 
-`tests/check-text-only.sh`, 67 cases and mutants, about 30 s on a busy host:
+`tests/check-text-only.sh`, 68 cases and mutants, about 30 s on a busy host:
 
 - 29 cases of the script, each a scratch repository. Two are a yes: texts edited and added, and texts staged, unstaged
   and untracked. The others are a no: another path (committed, uncommitted, untracked, set back by a later commit, moved
@@ -106,7 +109,11 @@ with the wrong reason. The full gate of any other lane and the nightly run still
 - 10 runs of `scripts/test.sh` with a stub scheduler and a stub `make`: short, red, `GATE_ALL=1`, another path, an
   untracked file, no change, a lane that edits the script so that it says yes, and a script at the merge base that is
   missing, silent or names a stranger.
-- 28 mutants, one or more for each rule, each refused by the case named with it.
+- 29 mutants, one or more for each rule, each refused by the case named with it.
+
+`scripts/test.sh` sets `gate_passed=short` where a full pass sets `gate_passed=1`. Any value means passed. It is another
+word because `tests/check-gate-quick.sh` has a mutant that drops `gate_passed=1` and must find it once; the mutant for
+the short pass is in `tests/check-text-only.sh`.
 
 `tests/check-allowed-drift.sh` has two new mutants (a reader that the short check does not run, a looser spelling
 that is not listed) and eight new scratch lines.

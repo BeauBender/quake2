@@ -207,6 +207,7 @@ gate_case() {
 		cp "${S%/*}/../tests/ci-map.txt" tests/ && cp "$text" scripts/text-select.sh || { echo "$1: no tree"; return; }
 	[ "$1" != missing ] || rm scripts/text-select.sh
 	for c in $ALL check-bench.sh; do : > "tests/$c"; done
+	echo 'echo "$2" > "$REC.outcome"' > scripts/gate-times.sh
 	g add . && g commit -q -m tree && g update-ref refs/remotes/origin/main HEAD && g checkout -q -b lane || { echo "$1: no lane"; return; }
 	case $1 in
 	no-change) ;;
@@ -215,7 +216,7 @@ gate_case() {
 	own) echo x >> src/a.c; printf 'printf "check-zz.sh\\n"\n' > scripts/text-select.sh; g commit -qam c ;;
 	*) change text ;;
 	esac
-	rm -f "${T:?}/rec"
+	rm -f "${T:?}/rec" "${T:?}/rec.outcome"
 	got=$(REC=$T/rec SCHED=$([ "$1" = red ] && echo 1) GATE_ALL=$([ "$1" = gate-all ] && echo 1) BENCH_LOCK=0 PATH="$T/make:$PATH" sh scripts/test.sh 2>&1) || st=$?
 	case $2 in
 	full) want="$ALL"$'\n'make$'\n'make ;;
@@ -223,6 +224,7 @@ gate_case() {
 	esac
 	[ "$2" = full ] || ! grep -q bench "${T:?}/rec" || echo "$1: ran check-bench.sh"
 	[ "$(grep -v bench "${T:?}/rec")" = "$want" ] || echo "$1: ran $(tr '\n' ' ' < "${T:?}/rec")"
+	[ "$(cat "${T:?}/rec.outcome")" = "$([ "$2" = red ] && echo fail || echo pass)" ] || echo "$1: the gate's record says $(cat "${T:?}/rec.outcome")"
 	case $2:$st:$got in
 	short:0:*"test.sh: the short check: "*"test.sh: the gate passed in "*" s: the short check of a change of text only"*) ;;
 	full:0:*"the short check"*) echo "$1: a full gate says that it is short" ;;
@@ -288,6 +290,7 @@ if [ "$fails" -eq 0 ]; then
 	mutant gate own full 's|git show "$gate_base:scripts/text-select.sh"|cat scripts/text-select.sh|'
 	mutant gate gate-all full 's/"${GATE_ALL:-}" = 1/"" = 1/'
 	mutant gate text short 's/^	exit 0$/	:/'
+	mutant gate text short 's/^	gate_passed=short$/	:/'
 	mutant gate stranger full 's/! gate_text=$(gate_list "$gate_tmp\/text" "$gate_names")/! gate_text=$(cat "$gate_tmp\/text")/'
 fi
 
