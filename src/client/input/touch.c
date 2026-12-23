@@ -87,20 +87,39 @@ Rect(float x, float y, float w, float h)
 /*
  * A button is at least this many points at the default size (Apple's
  * interface guidelines, 44 x 44): a short window, an iPhone SE's 375
- * points, would give 41. The scale applies on top of it.
+ * points, would give 41. In landscape the scale applies on top of it; in
+ * portrait it holds at every scale, as far as the width has the room.
  */
 #define TOUCH_MIN_TARGET 44.0f
+
+/*
+ * Whether the safe area is taller than it is wide; a square one is
+ * landscape, and so is the layout of a state that has none yet.
+ */
+static int
+IsPortrait(touch_rect_t safe)
+{
+	return safe.h > safe.w;
+}
 
 /*
  * The layout, for landscape: a strip at the top with the menu and the
  * console buttons; below it the move stick on the left half and the
  * look stick up to the buttons; two columns of buttons at the right
  * edge, the fire button at the bottom right.
+ *
+ * In portrait (TASK240): the same strip; the two sticks side by side at
+ * the bottom, each half the width, in the lower two fifths at most; on
+ * top of them a column of buttons at each edge, fire, jump and use at the
+ * right, crouch and next weapon at the left, the middle third of the
+ * width left free. A button is held to a width and to a height: two
+ * columns and the menu's pad fit side by side (4.1 buttons), and three
+ * rows (3.1 buttons) fit between the strip and the sticks.
  */
 void
 Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 {
-	float u, top, b, p, right, bottom, cx, floor_pt;
+	float u, top, b, p, right, bottom, cx, depth = 0.0f;
 	int i;
 
 	memset(l, 0, sizeof(*l));
@@ -112,39 +131,44 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 	}
 
 	u = safe.w < safe.h ? safe.w : safe.h;
-	/* the floor is for landscape; a portrait rectangle is laid out as it was (TASK240) */
-	floor_pt = safe.w >= safe.h ? TOUCH_MIN_TARGET : 0.0f;
-	top = floor_pt > 0.1f * u ? floor_pt : 0.1f * u;	/* the strip of the small buttons */
-	b = floor_pt > 0.11f * u ? floor_pt : 0.11f * u;	/* a button */
-	top *= scale;
-	b *= scale;
 
-	/*
-	 * The floor and the scale must leave the layout inside the rectangle:
-	 * the strip's two buttons span 2.5 top and are a quarter of the height
-	 * at most; below the strip the right column and the d-pad span 3.1 b
-	 * (2 p + b); and the look zone, 0.5 w - 2 p = 0.5 w - 2.1 b, stays a
-	 * button wide, so b is at most w / 6.2 (landscape only: portrait is
-	 * laid out as it was).
-	 */
-	if (top > 0.25f * safe.h)
+	if (IsPortrait(safe))
 	{
-		top = 0.25f * safe.h;
+		depth = fminf(0.4f * safe.h, 0.5f * safe.w);	/* the height of the sticks' zones */
+		top = fminf(fmaxf(TOUCH_MIN_TARGET, 0.1f * safe.w * scale), 0.2f * safe.w);
+		b = fminf(fmaxf(TOUCH_MIN_TARGET, 0.11f * safe.w * scale), safe.w / 4.5f);
+
+		/* the room with the strip at its largest, so a larger size is never a smaller button */
+		b = fminf(b, (safe.h - depth - 0.2f * safe.w) / 3.1f);
 	}
-
-	if (top > safe.w / 2.5f)
+	else
 	{
-		top = safe.w / 2.5f;
-	}
+		top = TOUCH_MIN_TARGET > 0.1f * u ? TOUCH_MIN_TARGET : 0.1f * u;	/* the strip of the small buttons */
+		b = TOUCH_MIN_TARGET > 0.11f * u ? TOUCH_MIN_TARGET : 0.11f * u;	/* a button */
+		top *= scale;
+		b *= scale;
 
-	if (b > (safe.h - top) / 3.1f)
-	{
-		b = (safe.h - top) / 3.1f;
-	}
+		/*
+		 * The floor and the scale must leave the layout inside the rectangle:
+		 * the strip's two buttons span 2.5 top and are a quarter of the height
+		 * at most, so of the width too; below the strip the right column and the d-pad span 3.1 b
+		 * (2 p + b); and the look zone, 0.5 w - 2 p = 0.5 w - 2.1 b, stays a
+		 * button wide, so b is at most w / 6.2.
+		 */
+		if (top > 0.25f * safe.h)
+		{
+			top = 0.25f * safe.h;
+		}
 
-	if (floor_pt > 0.0f && b > safe.w / 6.2f)
-	{
-		b = safe.w / 6.2f;
+		if (b > (safe.h - top) / 3.1f)
+		{
+			b = (safe.h - top) / 3.1f;
+		}
+
+		if (b > safe.w / 6.2f)
+		{
+			b = safe.w / 6.2f;
+		}
 	}
 
 	p = 1.05f * b;				/* the pitch of the grid */
@@ -154,23 +178,42 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 
 	l->radius = 0.18f * u * scale;
 
-	l->zone[TZ_MOVE] = Rect(safe.x, safe.y + top, safe.w * 0.5f, safe.h - top);
-	l->zone[TZ_LOOK] = Rect(cx, safe.y + top, safe.w * 0.5f - 2.0f * p, safe.h - top);
+	if (IsPortrait(safe))
+	{
+		const float y0 = bottom - depth - b;	/* row 0, on top of the sticks */
 
-	/* column 0 is the right-most, row 0 the bottom one */
-	l->zone[TZ_FIRE] = Rect(right - b, bottom - b, b, b);
-	l->zone[TZ_JUMP] = Rect(right - b, bottom - p - b, b, b);
-	l->zone[TZ_USE] = Rect(right - b, bottom - 2.0f * p - b, b, b);
-	l->zone[TZ_CROUCH] = Rect(right - p - b, bottom - b, b, b);
-	l->zone[TZ_NEXTWEAP] = Rect(right - p - b, bottom - p - b, b, b);
+		/* the ring fits its zone at every scale: 0.4 of the width is below half of it, and below depth */
+		l->radius = fminf(l->radius, 0.2f * safe.w);
+
+		l->zone[TZ_MOVE] = Rect(safe.x, bottom - depth, safe.w * 0.5f, depth);
+		l->zone[TZ_LOOK] = Rect(cx, bottom - depth, safe.w * 0.5f, depth);
+
+		l->zone[TZ_FIRE] = Rect(right - b, y0, b, b);
+		l->zone[TZ_JUMP] = Rect(right - b, y0 - p, b, b);
+		l->zone[TZ_USE] = Rect(right - b, y0 - 2.0f * p, b, b);
+		l->zone[TZ_CROUCH] = Rect(safe.x, y0, b, b);
+		l->zone[TZ_NEXTWEAP] = Rect(safe.x, y0 - p, b, b);
+	}
+	else
+	{
+		l->zone[TZ_MOVE] = Rect(safe.x, safe.y + top, safe.w * 0.5f, safe.h - top);
+		l->zone[TZ_LOOK] = Rect(cx, safe.y + top, safe.w * 0.5f - 2.0f * p, safe.h - top);
+
+		/* column 0 is the right-most, row 0 the bottom one */
+		l->zone[TZ_FIRE] = Rect(right - b, bottom - b, b, b);
+		l->zone[TZ_JUMP] = Rect(right - b, bottom - p - b, b, b);
+		l->zone[TZ_USE] = Rect(right - b, bottom - 2.0f * p - b, b, b);
+		l->zone[TZ_CROUCH] = Rect(right - p - b, bottom - b, b, b);
+		l->zone[TZ_NEXTWEAP] = Rect(right - p - b, bottom - p - b, b, b);
+	}
 
 	l->zone[TZ_MENU] = Rect(cx - top - 0.25f * top, safe.y, top, top);
 	l->zone[TZ_CONSOLE] = Rect(cx + 0.25f * top, safe.y, top, top);
 
 	/*
 	 * The menu mode: a d-pad in a cross at the bottom left, OK and Back
-	 * in the corner at the bottom right (where the game's buttons are),
-	 * the console button where it always is.
+	 * in the corner at the bottom right (where the game's buttons are in
+	 * landscape), the console button where it always is.
 	 */
 	l->zone[TZM_UP] = Rect(safe.x + p, bottom - 2.0f * p - b, b, b);
 	l->zone[TZM_DOWN] = Rect(safe.x + p, bottom - b, b, b);
@@ -202,16 +245,44 @@ Inside(touch_rect_t r, float x, float y)
 	return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
+/* No finger that is down can become a tap any more. */
+static void
+DropPresses(touch_t *t)
+{
+	memset(t->press, 0, sizeof(t->press));
+}
+
 void
 Touch_Reset(touch_t *t)
 {
 	memset(t->finger, 0, sizeof(t->finger));
+	DropPresses(t);
 }
 
 void
 Touch_SetLayout(touch_t *t, touch_rect_t safe, float scale, int swap)
 {
+	const touch_rect_t was = t->layout.safe;
+	const int portrait = IsPortrait(was);
+
 	Touch_MakeLayout(&t->layout, safe, scale, swap);
+
+	/*
+	 * The window turned: where a held finger went down means nothing in
+	 * the new layout, so it lets go and must lift. A change of the insets
+	 * within one orientation keeps it.
+	 */
+	if (portrait != IsPortrait(t->layout.safe))
+	{
+		Touch_Reset(t);
+	}
+
+	/* the picture lies in the safe rectangle: moved, it is not what the finger went down on */
+	if (was.x != t->layout.safe.x || was.y != t->layout.safe.y ||
+		was.w != t->layout.safe.w || was.h != t->layout.safe.h)
+	{
+		DropPresses(t);
+	}
 }
 
 static touch_finger_t *
@@ -230,14 +301,58 @@ Find(touch_t *t, uint64_t id)
 	return NULL;
 }
 
+/* The entry of a finger that may become a tap, -1 for none. */
+static int
+FindPress(const touch_t *t, uint64_t id)
+{
+	int i;
+
+	for (i = 0; i < TOUCH_MAX_FINGERS; i++)
+	{
+		if (t->press[i].active && t->press[i].id == id)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
 void
 Touch_Up(touch_t *t, uint64_t id)
 {
 	touch_finger_t *f = Find(t, id);
+	const int p = FindPress(t, id);
 
 	if (f)
 	{
 		memset(f, 0, sizeof(*f));
+	}
+
+	if (p >= 0)
+	{
+		memset(&t->press[p], 0, sizeof(t->press[p]));
+	}
+}
+
+/* A finger went down on no control of the menu mode. */
+static void
+AddPress(touch_t *t, uint64_t id, float x, float y)
+{
+	int i;
+
+	for (i = 0; i < TOUCH_MAX_FINGERS; i++)
+	{
+		touch_press_t *p = &t->press[i];
+
+		if (!p->active)
+		{
+			p->active = 1;
+			p->id = id;
+			p->x = x;
+			p->y = y;
+			return;
+		}
 	}
 }
 
@@ -258,7 +373,8 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 	/*
 	 * No check of the position here: Inside() is false for a NaN and for
 	 * an infinity (every comparison with a NaN is false, and an infinite x
-	 * is not below the zone's edge), so such a finger finds no zone.
+	 * is not below the zone's edge), so such a finger finds no zone. As a
+	 * tap (AddPress) it is checked.
 	 */
 	if (t->menu)
 	{
@@ -293,6 +409,11 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 
 	if (zone < 0)
 	{
+		if (t->menu && Usable(x, y))
+		{
+			AddPress(t, id, x, y);
+		}
+
 		return;
 	}
 
@@ -331,6 +452,20 @@ void
 Touch_Motion(touch_t *t, uint64_t id, float x, float y)
 {
 	touch_finger_t *f = Find(t, id);
+	const int p = FindPress(t, id);
+
+	if (p >= 0)
+	{
+		const float dx = x - t->press[p].x, dy = y - t->press[p].y;
+
+		/* too far, or no number: it is no tap, wherever it lifts */
+		if (!(dx * dx + dy * dy <= TOUCH_TAP_SLOP * TOUCH_TAP_SLOP))
+		{
+			t->press[p].active = 0;
+		}
+
+		return;
+	}
 
 	if (!f || !Usable(x, y))
 	{
@@ -472,6 +607,31 @@ Touch_SetOn(touch_t *t, int on)
 		Touch_Reset(t);
 		t->menus_only = menus_only;
 	}
+}
+
+void
+Touch_SetPage(touch_t *t, unsigned page)
+{
+	if (t->page != page)
+	{
+		DropPresses(t);
+		t->page = page;
+	}
+}
+
+int
+Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y)
+{
+	const int p = FindPress(t, id);
+
+	if (p < 0)
+	{
+		return 0;
+	}
+
+	*x = t->press[p].x;
+	*y = t->press[p].y;
+	return 1;
 }
 
 int
@@ -657,6 +817,22 @@ Touch_LabelScale(const char *label, float w_px, int max_scale)
 	}
 
 	return s;
+}
+
+touch_rect_t
+Touch_SafeRect(touch_rect_t safe, float density, int pw, int ph, int w, int h)
+{
+	if (safe.w > 0 && safe.h > 0)
+	{
+		return safe;
+	}
+
+	if (density > 0.0f && pw > 0 && ph > 0)
+	{
+		return Rect(0, 0, (float)pw / density, (float)ph / density);
+	}
+
+	return Rect(0, 0, (float)w, (float)h);
 }
 
 touch_rect_t

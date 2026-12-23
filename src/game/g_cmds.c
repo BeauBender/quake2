@@ -147,7 +147,8 @@ SelectPrevItem(const gclient_t *cl, int itflags)
 {
 	int i, si;
 
-	si = cl->pers.selected_item;
+	/* none is selected: from the end of the list */
+	si = (cl->pers.selected_item < 0) ? 0 : cl->pers.selected_item;
 
 	for (i = 1; i <= itemlist_len; i++)
 	{

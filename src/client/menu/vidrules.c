@@ -27,12 +27,6 @@
 
 #define ARRSIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
-const char *
-VidRules_Running(const char *loaded, const char *wanted)
-{
-	return loaded[0] ? loaded : wanted;
-}
-
 vidref_t
 VidRules_Renderer(const char *name)
 {
@@ -918,7 +912,7 @@ MetalFXDecidedAsked(const char *renderer, int available, float presentation, int
 			v = 0;
 			w = "off: the debug view is drawn unscaled";
 		}
-		else if (!(isfinite(scale) && (scale >= 1.0f)))
+		else if (!rm_fx_full(scale))
 		{
 			v = 2;
 			w = "set by the presentation: temporal";

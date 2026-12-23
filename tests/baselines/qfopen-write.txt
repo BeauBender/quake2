@@ -16,6 +16,7 @@ src/client/vid/vid.c	VID_WriteTGA	wb	engine-path
 src/common/clientserver.c	Com_VPrintf	a	fixed-name
 src/common/clientserver.c	Com_VPrintf	w	fixed-name
 src/common/cvar.c	Cvar_WriteVariables	a	engine-path
+src/common/filesystem.c	FS_WriteDataDir	wb	fixed-name
 src/common/frame.c	Qcommon_Frame	w	fixed-name
 src/common/shared/shared.c	Q_fopen	?	wrapper
 src/game/g_svcmds.c	SVCmd_WriteIP_f	wb	engine-path

@@ -11,15 +11,25 @@
 #                            provenance marks that refuse nothing. Any other
 #                            reader, or another call in one of these, fails:
 #                            a refusal belongs in the registry.
-# open <name> <reason>       (FIX414) a command whose handler writes the
-#                            environment or a file (the derivation is in the
-#                            header of the check) that a server's line may
-#                            still run, by design for now, with the reason.
-#                            A writer is player-only or listed here; a line
-#                            here for a command that is not a plain writer
-#                            fails. Making one of these player-only is a
-#                            card of its own: move its line to a command line.
+# open <name> <reason>       (FIX436) a command a server's line may run, by
+#                            decision, with what the handler does. It is not
+#                            an endorsement. The reason of a handler that the
+#                            check finds to write the environment or a file
+#                            starts with "writes" (FIX414). A card in brackets
+#                            at the end is an open one that is to end what the
+#                            command, alone or with another, can cost the
+#                            player: FIX454 (#1503) the rcon password, FIX455
+#                            (#1505) saves and presets, FIX456 (#1506) what the
+#                            console and the player's files say.
+#
+# Every command registered in src/ outside src/game has one command line or
+# one open line here. Making an open one player-only is a card of its own:
+# register it with Cmd_AddPlayerCommand (the renderers cannot call it, see
+# ref.h), make its line a command line, and name it at the top of
+# doc/050_commands.md.
 command import_md5
+command ios_orientation
+command optimize
 command setenv
 command upscale_cancel
 command upscale_textures
@@ -28,6 +38,9 @@ cvar nextdemo
 cvar nextserver
 cvar vid_preset_saved
 cvar s_sdldriver
+cvar gl3_libgl
+cvar logfile
+cvar log_stats
 reader src/client/cl_keyboard.c Key_PadAutoBind 1
 reader src/client/cl_keyboard.c Key_PadAutoBindPending 1
 reader src/client/cl_upscale_cmd.c CL_UpscaleTextures_f 1
@@ -42,12 +55,218 @@ reader src/common/cvar.c Cvar_NoteCreated 1
 reader src/common/cvar.c Cvar_NoteWriter 1
 reader src/common/cvar.c Cvar_RefusedFromServer 1
 
-# Open by design (FIX414): the writers the derivation finds today, none of
-# which this card changes. Each reason is what the handler does, not an
-# endorsement; a server may run them until a card says otherwise.
-open condump writes the console text to a name checked by FS_SafeRelativeName and FS_CreatePathTry (no ".." component), under the game directory
-open load copies a savegame already in the game directory into save/current, deleting the old save/current first, the player's own saves
-open record starts a demo under the game directory, the name checked by FS_CreatePathTry
-open rt_preset saves and loads the player's own RT preset files under the game directory
-open save writes the savegame slot to the game directory, the player's own save
-open serverrecord starts a server-side demo under the game directory, the name checked by FS_CreatePathTry
+# Files. A name with ".." is refused by each; a file or save of that name is
+# replaced.
+open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name [FIX456]
+open load writes save/current anew from a save of the player's, sets the latched cvars in it, such as skill, coop and maxclients, and starts it in place of the game and the connection, open to the network in coop and deathmatch (one client too) [FIX455]
+open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name
+open rt_preset writes (save) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab) [FIX455]
+open save writes a savegame of the game that runs here into save/current and the slot it names; refused when no game runs here [FIX455]
+open serverrecord writes a demo of the server that runs here, demos/<name>.dm2; the name may hold no slash
+
+# Files, by code in another file, which the check cannot follow.
+open download asks the server for one file, which is written below the game directory; CL_DownloadFilter checks the name, and CL_ParseDownload replaces no file that is there but the .tmp it writes first
+open screenshot writes a new numbered picture to scrnshot/, replacing none; in every renderer
+open serverstop ends the recording of serverrecord and closes its file
+open stop ends the recording of record: writes its end marker and closes the file
+open sv hands the line to the game module; the stock game's addip and removeip change its list of filtered addresses, and writeip writes listip.cfg
+
+# The connection and the game. A server can end its own connection in any case;
+# some of these go further: they start a level on the player's computer (open to
+# the network in coop and deathmatch), replace the autosave or end the program.
+# Ending a connection writes config.cfg, closes a recording and a download, stops
+# the music, and sets game back to the player's.
+open changing shows the loading plaque, stops the sounds and the music, and waits for the next level; does nothing while a file downloads on the way into a level
+open connect ends the game and the connection, and connects to the address it names
+open demomap ends the game and the connection, and plays the demo or cinematic, shows the picture or starts the level it names
+open disconnect ends the game and the connection
+open gamemap writes the level it leaves to save/current, or empties that for a new unit, and replaces the autosave, save0 (not on a dedicated server); ends a connection to another server, and starts the level, demo, cinematic or picture it names [FIX455]
+open killserver ends the game or demo of the server that runs here, with its connections and a recording of serverrecord
+open map writes a new save/current in place of the old, and the same over the autosave, save0 (a dedicated server only empties save/current); ends the game and a connection to another server, and starts the level, demo, cinematic or picture it names [FIX455]
+open precache loads the level the server named, or first asks the server for the files that are missing, which are written as those of download
+open quit ends the program, on a dedicated server too; the client writes config.cfg and the console history
+open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a file downloads on the way into a level
+
+# What is sent to a server.
+open cmd sends the rest of the line to the server the client is connected to
+open packet sends one datagram with the text to the address it names
+open pingservers asks the local network and the address book's servers for their info
+open rcon sends the line with rcon_password to the connected server, else to rcon_address [FIX454]
+open cycleweap has no handler: the line is sent to the server
+open drop has no handler: the line is sent to the server
+open give has no handler: the line is sent to the server
+open god has no handler: the line is sent to the server
+open info has no handler: the line is sent to the server
+open inven has no handler: the line is sent to the server
+open invdrop has no handler: the line is sent to the server
+open invnext has no handler: the line is sent to the server
+open invprev has no handler: the line is sent to the server
+open invuse has no handler: the line is sent to the server
+open kill has no handler: the line is sent to the server
+open listentities has no handler: the line is sent to the server
+open noclip has no handler: the line is sent to the server
+open notarget has no handler: the line is sent to the server
+open prog has no handler: the line is sent to the server
+open say_team has no handler: the line is sent to the server
+open spawnentity has no handler: the line is sent to the server
+open spawnonstart has no handler: the line is sent to the server
+open teleport has no handler: the line is sent to the server
+open use has no handler: the line is sent to the server
+open wave has no handler: the line is sent to the server
+open weapnext has no handler: the line is sent to the server
+open weapprev has no handler: the line is sent to the server
+open say has no handler in the client: the line is sent to the server; a dedicated server sends it to its players
+
+# The server that runs here.
+open dumpuser prints the userinfo of a player
+open gamemode prints or sets deathmatch, coop and singleplayer
+open heartbeat makes the next heartbeat to the master servers due now
+open kick drops a player from the server that runs here
+open listmaps prints the names of the maps
+open serverinfo prints the serverinfo cvars
+open setmaster sets the master servers of a dedicated server, sets public to 1, and pings them; refused elsewhere
+open status prints the level and the players
+
+# Command text and cvars. What a server's line queues or defines stays the
+# server's; a cvar with a cvar line above is refused. A line that names no
+# command, alias or cvar goes to the server the client is connected to. A
+# setting that a server's line changed is left out of config.cfg, so the
+# player's saved value is lost. Changing game while no game or demo runs here,
+# as set, toggle and reset can, writes config.cfg, makes the new game's
+# directory, runs its configs, and starts the renderer and the sound again.
+open alias defines an alias, in place of one of that name, or prints them all
+open cmdlist prints the names of the commands
+open cvarlist prints the cvars
+open dec lowers the number in a cvar
+open echo prints the rest of the line
+open exec queues the lines of a file of the search path; those that name no command, alias or cvar go to the server the client is connected to [FIX456]
+open inc raises the number in a cvar
+open reset sets a cvar to its default
+open resetall sets every cvar that can be set, but game, to its default
+open set sets a cvar, and its archive, userinfo or serverinfo flag
+open toggle sets a cvar to the other, or the next, of its values
+open vstr queues the value of a cvar
+open wait holds the rest of the command text back for a frame
+
+# Keys. config.cfg keeps the player's own bindings (FIX158).
+open bind binds a key, or prints its binding
+open bindlist prints the bindings
+open unbind clears the binding of a key, or gives the player's back in place of a server's
+open unbindall clears the binding of every key
+
+# Movement and view. A + name holds a button down and its - name lets it go.
+open +attack holds the attack button down
+open -attack lets the attack button go
+open +back holds the back button down
+open -back lets the back button go
+open +forward holds the forward button down
+open -forward lets the forward button go
+open +klook holds the klook button down
+open -klook lets the klook button go
+open +left holds the left button down
+open -left lets the left button go
+open +lookdown holds the lookdown button down
+open -lookdown lets the lookdown button go
+open +lookup holds the lookup button down
+open -lookup lets the lookup button go
+open +movedown holds the movedown button down
+open -movedown lets the movedown button go
+open +moveleft holds the moveleft button down
+open -moveleft lets the moveleft button go
+open +moveright holds the moveright button down
+open -moveright lets the moveright button go
+open +moveup holds the moveup button down
+open -moveup lets the moveup button go
+open +right holds the right button down
+open -right lets the right button go
+open +speed holds the speed button down
+open -speed lets the speed button go
+open +strafe holds the strafe button down
+open -strafe lets the strafe button go
+open +use holds the use button down
+open -use lets the use button go
+open +gyroaction turns gyro aiming on or off while held, as gyro_mode says
+open -gyroaction turns gyro aiming back, as gyro_mode says
+open +joyaltselector selects the controller's second set of buttons while held
+open -joyaltselector selects the controller's first set of buttons
+open +mlook turns mouse look on while held
+open -mlook turns mouse look off and centres the view
+open centerview centres the view, at once or over cl_centertime
+open force_centerview centres the view at once
+open impulse sets the impulse number of the next move
+
+# The console, the screen and the view.
+open clear empties the console's text, in memory
+open loading shows the loading plaque, which holds the screen until a level loads, the console opens or two minutes pass; stops the sounds and the music
+open messagemode opens the chat line
+open messagemode2 opens the chat line for the team
+open pause pauses the player's own game or lets it go on, with its music
+open perfdisplay_next sets cl_showfps and metal_hud to the next performance display
+open sizedown lowers viewsize
+open sizeup raises viewsize
+open sky draws the sky it names
+open timerefresh draws the view 128 times all around, or 128000 times with an argument, and prints the time; the game stands still meanwhile
+open togglechat opens or closes the console over the game; closing it lets the player's own paused game go on
+open toggleconsole opens or closes the console, which pauses the player's own game or lets it go on, with its music; closes the menu; ends a demo of the attract loop, or starts that loop when there is no connection
+open viewpos prints the position and angles of the view
+open gun_model draws another model as the weapon, to test it
+open gun_next draws the next frame of the weapon, to test it, and prints its number
+open gun_prev draws the frame of the weapon before, to test it, and prints its number
+open rt_ab flips the renderer between the player's settings and the B side, or makes the defaults the B side (stock); sets none of them
+open vid_restart starts the renderer again, the one vid_renderer names or else the next that loads, and ends the program if none does; ends an upscale_textures run and stops the sounds
+
+# Menus. Opening one chooses nothing in it; the player's input does. It pauses the
+# player's own game and its music. The command of the menu that is on top closes
+# it. Closing the address book or the player setup stores what its fields hold.
+open menu_addressbook opens the address book menu
+open menu_altbuttons opens the controller's second buttons menu
+open menu_buttons opens the controller buttons menu
+open menu_credits opens the credits menu
+open menu_dmoptions opens the deathmatch options menu
+open menu_downloadoptions opens the download options menu
+open menu_game opens the game menu
+open menu_gyro opens the gyro menu
+open menu_joinserver opens the join server menu, and asks for servers as pingservers does
+open menu_joy opens the controller menu
+open menu_keys opens the keys menu
+open menu_loadgame opens the load game menu
+open menu_main opens the main menu
+open menu_mods opens the mods menu
+open menu_multiplayer opens the multiplayer menu
+open menu_multiplayer_keys opens the multiplayer keys menu
+open menu_options opens the options menu
+open menu_playerconfig opens the player setup menu
+open menu_quit opens the quit menu
+open menu_savegame opens the save game menu
+open menu_startserver opens the start server menu
+open menu_sticks opens the controller sticks menu
+open menu_video opens the video menu
+
+# Sound.
+open ogg plays, stops, pauses or mutes the music, or prints what plays
+open play plays the sounds it names; a name with ".." or a leading slash is refused
+open snd_restart starts the sound system again
+open soundinfo prints the state of the sound system
+open soundlist prints the loaded sounds
+open stopsound stops every sound
+
+# Prints.
+open currentmap prints the file name of the level
+open dir prints the names of files, outside the search path too [FIX456]
+open gl_strings prints what the OpenGL driver says of itself
+open imagelist prints the loaded images; in every renderer
+open link keeps, replaces or drops a pair of names that only path prints; no file is looked up by it
+open metal_hdr_info prints the state of HDR output
+open metal_hdr_probe prints one pixel of a frame
+open modellist prints the loaded models; in every renderer
+open path prints the search path, the open files and the pairs of link
+open playermodels prints the player models and skins
+open r_listmodes prints the video modes
+open skins prints the players' skins and loads them again
+open userinfo prints the userinfo cvars
+open vid_listmodes prints the video modes
+open z_stats prints the memory in use
+
+# Only in a build with YQ2_INPUT_PROBE, for tests.
+open in_probe makes up input: a controller, keys, typed text and touches. It counts as the player's own, so it can do all that the player's hands can, player-only commands included; only its script is player-only
+open menu_probe prints the open menu, or walks through every menu with made-up keys and then ends the program
