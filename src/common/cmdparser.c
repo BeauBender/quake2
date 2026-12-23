@@ -862,7 +862,6 @@ Cbuf_Execute(void)
 	char line[1024];
 	int quotes;
 	byte saved, linesrc;
-	qboolean server;
 
 	if (cbuf_nested && (Cbuf_RunEnds() || cbuf_nested >= CBUF_MAX_NESTED))
 	{
@@ -979,23 +978,17 @@ Cbuf_Execute(void)
 		   config files the server's there. */
 		saved = cbuf_source;
 		cbuf_source = linesrc & ~(CBUF_CONFIG | CBUF_STARTED);
-		server = (Cbuf_LineOwner() >= CBUF_GAME);
 
 		/* the time that a server's line takes is none of the player's
-		   (FIX507): not for the player's files that it has run again,
-		   and not for what comes behind it */
-		if (server)
+		   (FIX507): not for what comes behind it, and not for the
+		   player's files that it has run again */
+		if (Cbuf_LineOwner() >= CBUF_GAME)
 		{
 			cbuf_texts[0] = 0;
 		}
 
 		Cmd_ExecuteString(line);
 		cbuf_source = saved;
-
-		if (server)
-		{
-			cbuf_texts[0] = 0;
-		}
 
 		if (cmd_wait > 0 || Cbuf_RunEnds())
 		{

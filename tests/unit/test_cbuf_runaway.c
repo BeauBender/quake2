@@ -1044,7 +1044,8 @@ RW_CHILD(runaway_time_of_a_server_is_not_the_players)
 	T_EQ_INT(rw_said(STOPPED), 1);
 	T_EQ_INT(rw_said("a server's"), 1);
 
-	/* nine seconds of the player's, of the files, and again of the player's */
+	/* nine seconds of the player's, again nine of what stands behind the
+	   server's line, which runs in front of the files, and nine of those */
 	rw_file("t_rwslow/autoexec.cfg", TXT("%st_slow 9000\nt\nt_mark 6\n", text));
 	rw_forget();
 	Cbuf_AddText(text);
@@ -1065,6 +1066,16 @@ RW_CHILD(runaway_time_of_a_server_is_not_the_players)
 	T_CHECK(rounds > TIMED && rounds <= SLOW_ROUNDS + 1);
 	T_EQ_INT(rw_said(STOPPED), 2);
 	T_EQ_INT(rw_said("a server's"), 1);
+
+	/* and so does one with a server's value in each round: no text of a
+	   server's is started there, and the line is the player's */
+	rw_run("set t_value \"echo t\"\n", true);
+	rw_run("alias t_own \"t_round;$t_value;t_slow 3000;t_own\"\n", false);
+	rw_forget();
+	rw_run("t_own\n", false);
+	T_CHECK(rounds > TIMED && rounds <= SLOW_ROUNDS + 1);
+	T_EQ_INT(rw_said(STOPPED), 1);
+	T_EQ_INT(rw_said("a server's"), 0);
 }
 
 /* ------------------------------------------------------------------ */
