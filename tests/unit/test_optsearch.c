@@ -725,6 +725,7 @@ TEST(optsearch_nothing_to_denoise)
 	optcand_t c[16];
 	const float miss[] = { 30.0f, 28.0f, 26.0f, 24.0f };
 	const float meet[] = { 30.0f, 28.0f, 12.0f, 13.0f, 14.0f };
+	const float met[] = { 30.0f, 12.0f, 12.0f, 12.0f };
 	int n;
 
 	/* rt, ranked below, turns the last effect off */
@@ -764,6 +765,10 @@ TEST(optsearch_nothing_to_denoise)
 	T_EQ_FLT(c[1].val[OPT_CV_SCALE], 0.34f);
 	T_EQ_FLT(c[1].val[OPT_CV_METALFX], 2.0f);
 	T_CHECK(Has(&s, "denoise: nothing to denoise, no ray-traced effect is on: r_metalfx 3 runs as 2"));
+	/* a result that meets the target does not say that rt, which is not ranked, turned an effect off */
+	Play(&s, &in, met, 4, c, 16);
+	T_CHECK(Has(&s, "result:"));
+	T_CHECK(!Has(&s, "as rt turned the last ray-traced effect off"));
 	in.rank[0] = OPT_DENOISE;
 	in.rank[1] = OPT_UPSCALE;
 	T_EQ_INT(Play(&s, &in, miss, 4, c, 16), 1);
@@ -797,7 +802,7 @@ TEST(optsearch_result_with_nothing_to_denoise)
 	T_CHECK(!Has(&s, "denoise gave up"));
 }
 
-/* FIX490: on a map without sky the sun draws nothing: no candidate sets it, and its step takes no round */
+/* FIX490: on a map with too little sky the sun draws nothing: no candidate sets it, and its step takes no round */
 TEST(optsearch_no_sun_on_a_map_without_sky)
 {
 	static optsearch_t s;
@@ -816,7 +821,7 @@ TEST(optsearch_no_sun_on_a_map_without_sky)
 	{
 		T_EQ_INT(c[i].set[OPT_CV_SUN], 0);
 	}
-	T_CHECK(Has(&s, "r_rt_sun: not tried: the demo's map has no sky"));
+	T_CHECK(Has(&s, "r_rt_sun: not tried: the demo's map has too little sky"));
 	T_CHECK(!Has(&s, "r_rt_sun 0"));
 
 	/* the presentation's sun is the presentation's */

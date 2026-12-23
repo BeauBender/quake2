@@ -19,7 +19,8 @@
  *    presentation or the denoiser decides the scaler, and the player's
  *    r_metalfx is left as it is; nor does one name a step that changed
  *    nothing in the result: the weapon's shadow or denoise with no effect
- *    on, or the sun on a map without sky;
+ *    on, or the sun on a map without sky; and one says that rt turned the
+ *    last effect off only where rt did;
  *  - "no scaler" is no step in a view that stays smaller, whether by the
  *    player's r_metalfx_scale or by the presentation's row: such a view
  *    would then be drawn at full size; and no smaller view is tried where
@@ -389,6 +390,7 @@ OneSearch(const optinput_t *in, int shape)
 	if (r)
 	{
 		optcand_t other = *r;
+		const int lit = Render(in, r).effect;   /* an effect is on in the result */
 		picture_t a, b;
 		int after = 0, decided;
 
@@ -410,8 +412,12 @@ OneSearch(const optinput_t *in, int shape)
 			CHECK(!after || !decided || !strstr(line, "r_metalfx "), "the presentation decides the scaler, and: %s", line);
 			/* the "limit" line names what the presentation decides, drawn or not */
 			CHECK(!after || !strncmp(line, "limit:", 6) || ((in->sun_sky || !strstr(line, "r_rt_sun ")) &&
-				(Render(in, r).effect || (!strstr(line, "r_rt_gunshadow ") && !strstr(line, "denoise gave up")))),
+				(lit || (!strstr(line, "r_rt_gunshadow ") && !strstr(line, "denoise gave up")))),
 				"the result changed nothing by it, and: %s", line);
+			if (after && strstr(line, "as rt turned the last"))
+			{
+				CHECK(rt && effect && !lit, "rt turned no effect off, and: %s", line);
+			}
 		}
 	}
 }
@@ -444,7 +450,7 @@ Search(optinput_t *in, int presentation, float denoiser, float models, float eff
 }
 
 static void
-Grid(int presentation, float denoiser, float models, float effects, int sky)
+Grid(int presentation, float denoiser, float models, float effects)
 {
 	static const int scaler_ranks[16][3] = {
 		{ -1, -1, -1 }, { OPT_RESOLUTION, -1, -1 }, { OPT_UPSCALE, -1, -1 }, { OPT_DENOISE, -1, -1 },
@@ -468,8 +474,10 @@ Grid(int presentation, float denoiser, float models, float effects, int sky)
 		const int shape = k / 6144;
 		optinput_t in;
 
-		/* r_metalfx 1 and 2 where the device lacks that scaler, which then runs as none */
-		if ((metalfx == 1 && (modes & 2)) || (metalfx == 2 && (modes & 6)))
+		/* r_metalfx 1 and 2 where the device lacks that scaler, which then runs as none, and where the player's counts:
+		   EveryRank has them under the other looks and beside the other settings too */
+		if ((metalfx == 1 && (modes & 2)) || (metalfx == 2 && (modes & 6)) ||
+			(metalfx && metalfx < 3 && (presentation > OPT_PRES_ENHANCED || denoiser >= 2 || effects)))
 		{
 			continue;
 		}
@@ -492,11 +500,11 @@ Grid(int presentation, float denoiser, float models, float effects, int sky)
 			in.rank[in.nrank++] = OPT_HDR;
 			in.rank[in.nrank++] = OPT_RT;
 		}
-		Search(&in, presentation, denoiser, models, effects, sky, modes, metalfx, scales[k / 1536 % 4], shape);
+		Search(&in, presentation, denoiser, models, effects, 1, modes, metalfx, scales[k / 1536 % 4], shape);
 
 		/* a device that traces no rays draws Stock (Retro excepted): the same candidates as under Stock */
 		in.rt_available = 0;
-		if (presentation == OPT_PRES_STOCK && denoiser < 2 && sky)
+		if (presentation == OPT_PRES_STOCK && denoiser < 2 && !effects && shape == 3)
 		{
 			OneSearch(&in, shape);
 		}
@@ -514,8 +522,8 @@ Grid(int presentation, float denoiser, float models, float effects, int sky)
 	}
 }
 
-/* FIX490: the five settings that have steps, in every order and with any of them not ranked, on every device; the other
-   settings go round with the order's number */
+/* FIX490: the five settings that have steps, in every order and with any of them not ranked, on every device, under Stock
+   with each r_metalfx; the other settings go round with the order's number */
 static void
 EveryRank(int presentation, int sky)
 {
@@ -546,10 +554,12 @@ EveryRank(int presentation, int sky)
 		{
 			continue;
 		}
-		for (int k = 0; k < 8 * 4; k++)
+		for (int k = 0; k < 8 * ((presentation == OPT_PRES_STOCK) ? 4 : 2); k++)
 		{
+			const int metalfx = (presentation == OPT_PRES_STOCK) ? k / 8 : (k / 8 * 2 + ranks) % 4;
+
 			Search(&in, presentation, (float)(1 + (k + ranks) % 2), 1, (float)(ranks / 2 % 2), sky, 1 | ((k % 8) << 1),
-				(float)(k / 8), scales[ranks % 3], (ranks + k / 8) % 4);
+				(float)metalfx, scales[ranks % 3], (ranks + k / 8) % 4);
 		}
 		ranks++;
 	}
@@ -563,19 +573,16 @@ main(void)
 	{
 		if (TEST_LOOKS & (1 << pres))
 		{
-			Grid(pres, 1, 1, 0, 1);
-			Grid(pres, 2, 1, 0, 1);
+			Grid(pres, 1, 1, 0);
+			Grid(pres, 2, 1, 0);
 		}
 	}
 	if (TEST_LOOKS & (1 << OPT_PRES_STOCK))
 	{
 		/* the player's own effects on, and Ray traced with the models at gl1's light */
-		Grid(OPT_PRES_STOCK, 1, 1, 1, 1);
-		Grid(OPT_PRES_STOCK, 2, 1, 1, 1);
-		Grid(OPT_PRES_RTPRIMARY, 1, 0, 0, 1);
-		/* a map without sky: rt's step of the sun, and the player's sun as the one effect that is asked for */
-		Grid(OPT_PRES_STOCK, 1, 1, 0, 0);
-		Grid(OPT_PRES_STOCK, 2, 1, 0, 0);
+		Grid(OPT_PRES_STOCK, 1, 1, 1);
+		Grid(OPT_PRES_STOCK, 2, 1, 1);
+		Grid(OPT_PRES_RTPRIMARY, 1, 0, 0);
 	}
 	for (int pres = OPT_PRES_STOCK; pres <= OPT_PRES_RTPRIMARY; pres++)
 	{
@@ -584,7 +591,8 @@ main(void)
 			EveryRank(pres, 1);
 			if (pres == OPT_PRES_STOCK)
 			{
-				EveryRank(pres, 0);   /* the look that leaves the sun to rt's ladder */
+				/* a map without sky, for the look that leaves the sun to rt's ladder; the player's sun is on there */
+				EveryRank(pres, 0);
 			}
 		}
 	}

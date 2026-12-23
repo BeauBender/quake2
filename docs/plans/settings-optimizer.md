@@ -247,8 +247,9 @@ they may be stock, with nothing to give up; they stay as A, unchanged.
   goes last because it has no `r_rt_stats 2` line of its own, so no hint
   can place it. A step that turns off what is not drawn takes no round
   (FIX490): the gun shadow's under Stock, where the last effect is off by
-  then and nothing is traced, and the sun's on a map without sky. No
-  candidate sets what is not drawn: the player's value stays.
+  then and nothing is traced, and the sun's on a map with too little sky
+  (`r_rt_sun_sky` 0). No candidate sets what is not drawn: the player's
+  value stays.
 - **`hdr`**: `r_hdr` `1`, then `0`.
 - **`resolution`**: `r_metalfx_scale` `1`, `0.75`, `0.5`, `0.34`. The
   renderer keeps any value between the scaler's largest ratio and `1`

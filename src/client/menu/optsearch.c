@@ -367,8 +367,8 @@ EffectOn(const optsearch_t *s, int at)
 /*
  * FIX490: what the renderer runs of cvar cv at v, effect being whether a ray-traced effect is on beside it; OPT_UNREAD
  * for nothing. It is the one answer to whether two candidates draw the same picture. The sun is no effect on a map
- * without sky (RM_RTSun_SkyOk), the weapon is in no scene while no effect traces one (RM_RT_Frame), and a scaler that
- * the device lacks, or the denoised one with no effect on, runs as the next below it (rm_fx_run).
+ * with too little sky (RM_RTSun_SkyOk), the weapon is in no scene while no effect traces one (RM_RT_Frame), and a
+ * scaler that the device lacks, or the denoised one with no effect on, runs as the next below it (rm_fx_run).
  */
 static float
 Runs(const optinput_t *in, int cv, float v, int effect)
@@ -1042,7 +1042,7 @@ Header(optsearch_t *s)
 	}
 	if (s->stepset[OPT_RT][OPT_CV_SUN] && !s->in.sun_sky)
 	{
-		Line(s, "r_rt_sun: not tried: the demo's map has no sky, so it draws no sun");
+		Line(s, "r_rt_sun: not tried: the demo's map has too little sky, so it draws no sun");
 	}
 	/* FIX474: r_metalfx counts only where rt has turned the last effect off */
 	if (s->nsteps[OPT_UPSCALE] && DenoiserDecides(s, 0))

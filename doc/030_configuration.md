@@ -85,8 +85,8 @@ device that has the denoised scaler, that scaler runs while a ray-traced
 effect is on, so denoising is not tried and AI upscaling only once the
 search has turned every effect off; the report then says "set by the
 denoiser". A setting that would draw nothing is not tried either, and your
-own value of it stays: the sun on a map without sky, and the gun shadow once
-the search has turned every ray-traced effect off.
+own value of it stays: the sun on a map with too little sky, and the gun
+shadow once the search has turned every ray-traced effect off.
 
 
 ### Graphics presets
