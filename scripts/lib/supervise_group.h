@@ -240,8 +240,8 @@ sg_note(char *desc, size_t size, size_t *used, const char *fmt, ...)
  *
  * *torn, when asked for, gets the members past the start of their exit that
  * are no zombies yet: they run no more of their program, but the kernel
- * still frees what they had. desc gets each member as last read: its pid and its p_stat, P_WEXIT and
- * p_flag, or "gone" or "unread".
+ * still frees what they had. desc gets each member as last read: its pid
+ * and its p_stat, P_WEXIT and p_flag, or "gone" or "unread".
  */
 static int
 sg_left(pid_t pgid, int *torn, char *desc, size_t size)

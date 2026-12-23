@@ -334,25 +334,20 @@ ev(const char *fmt, ...)
 	dprintf(g_events, "\n");
 }
 
-/*
- * say: one line on standard error once cmd was started. TTOU is ignored from
- * then on: a terminal set to tostop would else stop this program at its own
- * line, with the units held
- */
+/* say: one line on standard error, in one write */
 static void
 say(const char *fmt, ...)
 {
 	char line[512];
 	va_list ap;
 
-	signal(SIGTTOU, SIG_IGN);
 	va_start(ap, fmt);
 	if (vsnprintf(line, sizeof(line), fmt, ap) < 0)
 	{
 		line[0] = '\0';
 	}
 	va_end(ap);
-	fprintf(stderr, "grant: %s\n", line);
+	dprintf(STDERR_FILENO, "grant: %s\n", line);
 }
 
 static void

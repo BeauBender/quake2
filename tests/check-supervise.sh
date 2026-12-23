@@ -1,18 +1,23 @@
 #!/bin/bash
 # tests/check-supervise.sh -- the harness's native process supervisor
 # (TASK218): scripts/lib/supervise.c and its build helper
-# scripts/lib/supervise.sh. bash 3.2; needs cc and nothing else.
+# scripts/lib/supervise.sh; and the one rule for the stop of a command's
+# process group that it shares with the heavy-job lock's grant
+# (scripts/lib/grant.c): scripts/lib/supervise_group.h, TASK372. bash 3.2;
+# needs cc and nothing else.
 #
 # The parts, in order:
 #
 #   builds    supervise.c, its test build (-DSUPERVISE_TEST, the test clock),
-#             the test build with a watch table of 8 (-DSV_MAXPIDS=8), the
-#             two test programs and the held fake (-DFAKE_HOLD) build clean
-#             with -Wall -Wextra -Werror.
+#             the test build with a watch table of 8 (-DSV_MAXPIDS=8),
+#             grant.c, its test build, the two test programs and the held
+#             fake (-DFAKE_HOLD) build clean with -Wall -Wextra -Werror.
 #   helper    sv_path builds the binary on first use into the tool cache
 #             (SUPERVISE_CACHE here, a scratch directory), keyed by the
-#             source's hash; a second call builds nothing, and a source that
-#             does not build is a failure with no path printed.
+#             hash of the source and its header; a second call builds
+#             nothing, a changed header builds another binary, and a source
+#             that does not build, or has no header beside it, is a failure
+#             with no path printed.
 #   refusals  a parent of the cache writable by others (refused unless
 #             sticky), an allow ACL on the cache or the binary (refused),
 #             and a cache named through a symbolic link (the path printed
@@ -25,12 +30,18 @@
 #             case against the held fake (FIX225), which stops just after
 #             each hello until the runner writes to it again or closes it, so a
 #             signal sent in that window finds the fake as a loaded host
-#             could leave it: the hello must mean the fake is ready.
+#             could leave it: the hello must mean the fake is ready. Then
+#             the cases of the shared rule (INT, TERM, HUP and QUIT, a
+#             refused signal, a member and a command that outlive the KILL,
+#             a late fork) against the grant: its test build, with both
+#             fakes, and its release build, each grant with a state
+#             directory of its own.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
-#   mutants   seventeen one-line changes to a copy of supervise.c, each built
-#             as the test build (no-forget and no-relist with the table of
-#             8): each must fail its own case, for its own reason (the
-#             runner's FAIL line names both). Then one line of a copy of
+#   mutants   one-line changes to a copy of supervise.c, of grant.c or of
+#             the shared header, each built as the test build of the
+#             supervisor or of the grant (no-forget and no-relist with the
+#             table of 8): each must fail its own case, for its own reason
+#             (the runner's FAIL line names both). Then one line of a copy of
 #             fake.c moved, built as the held fake: late-arm, which sets
 #             the handlers after the hello, must fail int-ignored.
 #   shape     no case waits on time: the test programs and this file hold
@@ -47,7 +58,9 @@ start=$SECONDS
 root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
 . "$root/tests/lib/sanitize.sh"
-src=$root/scripts/lib/supervise.c
+lib=$root/scripts/lib
+src=$lib/supervise.c
+gsrc=$lib/grant.c
 helper=$root/scripts/lib/supervise.sh
 tdir=$root/tests/supervise
 
@@ -57,7 +70,7 @@ fail() {
 }
 
 command -v cc > /dev/null 2>&1 || fail "cc is not on PATH"
-for f in "$src" "$helper" "$tdir/supervise_test.c" "$tdir/fake.c"; do
+for f in "$src" "$gsrc" "$lib/supervise_group.h" "$helper" "$tdir/supervise_test.c" "$tdir/fake.c"; do
 	[ -f "$f" ] || fail "${f#"$root"/} is missing"
 done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-supervise.XXXXXX") || fail "cannot make a temporary directory"
@@ -74,6 +87,8 @@ SAN="-g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recov
 	cc -O2 $W -o "$tmp/supervise" "$src" &&
 		cc -O1 $W -DSUPERVISE_TEST -o "$tmp/supervise-test" "$src" &&
 		cc -O1 $W -DSUPERVISE_TEST -DSV_MAXPIDS=8 -o "$tmp/supervise-cap" "$src" &&
+		cc -O2 $W -o "$tmp/grant" "$gsrc" &&
+		cc -O1 $W -DSUPERVISE_TEST -o "$tmp/grant-test" "$gsrc" &&
 		cc -O1 $W -o "$tmp/fake" "$tdir/fake.c" &&
 		cc -O1 $W -DFAKE_HOLD -o "$tmp/fake-hold" "$tdir/fake.c" &&
 		cc -O1 $W -o "$tmp/runner" "$tdir/supervise_test.c"
@@ -146,9 +161,17 @@ echo "check-supervise: builds clean with $W"
 	) || exit 1
 	[ -z "$(ls "$tmp/cwd")" ] || { echo "a relative cache path made a directory" >&2; exit 1; }
 	SUPERVISE_CACHE=$tmp/cache
+	# another header beside the same source: another binary; and none: a failure
+	mkdir -p "$tmp/other" || exit 1
+	cp "$helper" "$src" "$lib/supervise_group.h" "$tmp/other/" && echo '/* another */' >> "$tmp/other/supervise_group.h" || exit 1
+	SV_SRC_DIR=$tmp/other
+	q=$(sv_path) || exit 1
+	[ "$q" != "$p" ] || { echo "a changed supervise_group.h built no new binary" >&2; exit 1; }
+	rm -f "${tmp:?}/other/supervise_group.h"
+	refused "a source with no supervise_group.h beside it" || exit 1
 	# a source that does not build: the helper's copy beside a broken one
 	mkdir -p "$tmp/broken" || exit 1
-	cp "$helper" "$tmp/broken/supervise.sh" || exit 1
+	cp "$helper" "$lib/supervise_group.h" "$tmp/broken/" || exit 1
 	printf 'this is not C\n' > "$tmp/broken/supervise.c" || exit 1
 	SUPERVISE_CACHE=$tmp/cache2
 	. "$tmp/broken/supervise.sh"
@@ -173,7 +196,7 @@ echo "check-supervise: the helper builds on first use, once, and fails closed"
 sv_refusals() (
 	# shellcheck source=../scripts/lib/supervise.sh
 	. "$1"
-	SV_SRC_DIR=$root/scripts/lib
+	SV_SRC_DIR=$lib
 	SUPERVISE_CACHE=$tmp/cache
 	export SUPERVISE_CACHE
 	bin=$(sv_path) || { echo "FAIL setup: no binary in the cache"; exit 1; }
@@ -250,11 +273,17 @@ done
 "$tmp/runner" --no-clock "$tmp/supervise" "$tmp/fake" /bin/bash || fail "a case failed against the release build"
 "$tmp/runner" "$tmp/supervise-cap" "$tmp/fake" /bin/bash || fail "a case failed against the build with a watch table of 8"
 "$tmp/runner" "$tmp/supervise-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the held fake"
+# the shared rule's cases against the grant
+mkdir "$tmp/g-test" "$tmp/g-hold" "$tmp/g-rel" "$tmp/g-san" "$tmp/g-mut" || fail "cannot make the grants' directories"
+"$tmp/runner" --grant "$rtmp/g-test" "$tmp/grant-test" "$tmp/fake" /bin/bash || fail "a case failed against the grant"
+"$tmp/runner" --grant "$rtmp/g-hold" "$tmp/grant-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the grant with the held fake"
+"$tmp/runner" --no-clock --grant "$rtmp/g-rel" "$tmp/grant" "$tmp/fake" /bin/bash || fail "a case failed against the grant's release build"
 
 # sanitizer
 # shellcheck disable=SC2086
 {
 	cc -O1 $W $SAN -DSUPERVISE_TEST -o "$tmp/supervise-san" "$src" &&
+		cc -O1 $W $SAN -DSUPERVISE_TEST -o "$tmp/grant-san" "$gsrc" &&
 		cc -O1 $W $SAN -o "$tmp/fake-san" "$tdir/fake.c" &&
 		cc -O1 $W $SAN -o "$tmp/runner-san" "$tdir/supervise_test.c"
 } > "$tmp/san.log" 2>&1 || {
@@ -264,82 +293,120 @@ done
 ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 	"$tmp/runner-san" "$tmp/supervise-san" "$tmp/fake-san" /bin/bash ||
 	fail "a case failed under -fsanitize=address,undefined"
+ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+	"$tmp/runner-san" --grant "$rtmp/g-san" "$tmp/grant-san" "$tmp/fake-san" /bin/bash ||
+	fail "a case of the grant failed under -fsanitize=address,undefined"
 echo "check-supervise: the cases pass under -fsanitize=address,undefined"
 
-# mutants: <name> <case> <reason> <sed expression> [cc flags]; each
-# expression must change exactly one line of the source
+# mutants: <name> <file> <case> <reason> <sed expression> [cc flags]; each
+# expression must change exactly one line of the file of scripts/lib. The
+# program is the grant for grant.c and for a name that starts with "g-", the
+# supervisor for the others. MB, when set, is the bound of a mutant whose
+# case never ends: the runner's own line then is its reason.
+MB=
 mutant() {
-	_mn=$1 _mc=$2 _mr=$3 _ms=$4 _mf=${5:-}
-	sed "$_ms" "$src" > "$tmp/m-$_mn.c" || fail "mutant $_mn: sed failed"
-	_md=$(diff "$src" "$tmp/m-$_mn.c" | grep -c '^>') || _md=0
-	[ "$_md" -eq 1 ] || fail "mutant $_mn changes $_md lines, not 1: its pattern no longer fits supervise.c"
+	_mn=$1 _mf=$2 _mc=$3 _mr=$4 _ms=$5 _mo=${6:-}
+	_md=$tmp/m-$_mn _mp=supervise _mw=" (/bin/bash)"
+	case $_mn in g-*) _mp=grant ;; esac
+	[ -z "$MB" ] || _mw=
+	mkdir "$_md" && cp "$src" "$gsrc" "$lib/supervise_group.h" "$_md/" && sed "$_ms" "$lib/$_mf" > "$_md/$_mf" ||
+		fail "mutant $_mn: cannot make its copy"
+	_mk=$(diff "$lib/$_mf" "$_md/$_mf" | grep -c '^>') || _mk=0
+	[ "$_mk" -eq 1 ] || fail "mutant $_mn changes $_mk lines, not 1: its pattern no longer fits $_mf"
 	# shellcheck disable=SC2086
-	cc -O1 $W -DSUPERVISE_TEST $_mf -o "$tmp/m-$_mn" "$tmp/m-$_mn.c" > "$tmp/m-$_mn.cc" 2>&1 ||
-		{ cat "$tmp/m-$_mn.cc" >&2; fail "mutant $_mn does not build"; }
+	cc -O1 $W -DSUPERVISE_TEST $_mo -o "$_md/bin" "$_md/$_mp.c" > "$_md/cc.log" 2>&1 ||
+		{ cat "$_md/cc.log" >&2; fail "mutant $_mn does not build"; }
+	set -- "$_md/bin" "$tmp/fake" /bin/bash "$_mc"
+	[ "$_mp" = supervise ] || set -- --grant "$rtmp/m-$_mn" "$@"
 	_mst=0
-	"$tmp/runner" "$tmp/m-$_mn" "$tmp/fake" /bin/bash "$_mc" > "$tmp/m-$_mn.out" 2>&1 || _mst=$?
-	[ "$_mst" -ne 0 ] || { cat "$tmp/m-$_mn.out" >&2; fail "mutant $_mn survived case $_mc"; }
-	grep -F "FAIL $_mc (/bin/bash): $_mr" "$tmp/m-$_mn.out" > /dev/null ||
-		{ cat "$tmp/m-$_mn.out" >&2; fail "mutant $_mn failed case $_mc, but not for its reason ($_mr)"; }
+	"$tmp/runner" ${MB:+--bound "$MB"} "$@" > "$_md/out" 2>&1 || _mst=$?
+	[ "$_mst" -ne 0 ] || { cat "$_md/out" >&2; fail "mutant $_mn survived case $_mc"; }
+	grep -F "FAIL $_mc$_mw: $_mr" "$_md/out" > /dev/null ||
+		{ cat "$_md/out" >&2; fail "mutant $_mn failed case $_mc, but not for its reason ($_mr)"; }
 	echo "check-supervise: mutant $_mn fails $_mc: $_mr"
 }
-mutant drop-kill term-ignored "a member that ignores TERM was alive after kill-sent" \
-	's/sv_group(SIGKILL, "kill-sent")/sv_group(0, "kill-sent")/'
-mutant reap-early leader-first "the leader was reaped while a member of its group was alive" \
+mutant drop-kill supervise.c term-ignored "a member that ignores TERM was alive after kill-sent" \
+	's/^		sg_group(sv_leader, SIGKILL);$/		(void)0;/'
+mutant reap-early supervise.c leader-first "the leader was reaped while a member of its group was alive" \
 	's/if (sv_exited && live == 0)$/if (sv_exited)/'
-mutant no-forward-term signal-term "TERM to the supervisor was not forwarded" \
-	's/^static const int sv_watch\[\] = { SIGINT, SIGTERM, SIGHUP };$/static const int sv_watch[] = { SIGINT, SIGHUP };/'
+mutant no-forward-term supervise_group.h signal-term "TERM to the supervisor was not forwarded" \
+	's/^static const int sg_forward\[\] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };$/static const int sg_forward[] = { SIGINT, SIGHUP, SIGQUIT };/'
+mutant no-forward-quit supervise_group.h signal-quit "QUIT to the supervisor was not forwarded" \
+	's/^static const int sg_forward\[\] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };$/static const int sg_forward[] = { SIGINT, SIGTERM, SIGHUP };/'
+mutant g-no-forward-quit supervise_group.h signal-quit "QUIT to the grant was not sent on" \
+	's/^static const int sg_forward\[\] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };$/static const int sg_forward[] = { SIGINT, SIGTERM, SIGHUP };/'
 # FIX240: the stop's TERM not sent to the group (a KILL in its place), so
 # the supervisor ends with its events all as they should be: the held case,
 # which reads them to their end first, refuses it by the leader's line. (A
 # supervisor that never ends, as no-forward-term, would hold it for ever.)
-mutant stop-kills signal-term-late "the leader said nothing (it exited), want sig=TERM" \
-	's/^	sv_group(sig, NULL);$/	sv_group(SIGKILL, NULL);/'
-mutant timeout-zero deadline "status 0, want 124" \
+mutant stop-kills supervise_group.h signal-term-late "the leader said nothing (it exited), want sig=TERM" \
+	's/^	sg_group(pgid, sig);$/	sg_group(pgid, SIGKILL);/' -Wno-unused-parameter
+mutant timeout-zero supervise.c deadline "status 0, want 124" \
 	's/^\([[:space:]]*\)return 124;$/\1return 0;/'
-mutant no-wnowait leader-first "no reaped line: the leader was reaped before its group was empty" \
+mutant no-wnowait supervise.c leader-first "no reaped line: the leader was reaped before its group was empty" \
 	's/WEXITED | WNOWAIT/WEXITED/'
 # No mutant removes the SIGCHLD reset: on macOS exec keeps an ignored
 # SIGCHLD ignored but clears its no-wait, so without the reset the leader
 # is still left to waitid, and the case chld-ignored passes either way.
-mutant no-forget cap "the last member's exit woke nothing" \
+mutant no-forget supervise.c cap "the last member's exit woke nothing" \
 	's/^	return sv_known\[k\] != sv_leader \&\& sv_gone\[k\]/	return 0 \&\& sv_gone[k]/' -DSV_MAXPIDS=8
-mutant no-relist untracked "group-empty came while the child of an unwatched member ran" \
+mutant no-relist supervise.c untracked "group-empty came while the child of an unwatched member ran" \
 	's/more |= j == nseen;/more |= 0;/' -DSV_MAXPIDS=8
 # TASK221 slice 3: the caller's exit not watched, and seen but not acted
 # on, each refused by its own line (review round 1, security N4); a caller
 # gone already (re-parented, ppid 1) watched as launchd and run again (the
 # round's "> 1"), and a caller gone between the read of its pid and the
 # watch run anyway (correctness N1)
-mutant no-parent-watch parent-gone "the caller's death was not seen" \
+mutant no-parent-watch supervise.c parent-gone "the caller's death was not seen" \
 	's/EV_SET(&ev, sv_parent, EVFILT_PROC, EV_ADD,/EV_SET(\&ev, sv_parent, EVFILT_PROC, EV_ADD | EV_DISABLE,/'
-mutant parent-no-stop parent-gone "the caller's death sent the group no TERM" \
+mutant parent-no-stop supervise.c parent-gone "the caller's death sent the group no TERM" \
 	's/^\(						\)sv_why = 128 + SIGTERM;$/\1;/'
-mutant orphan-runs orphan "a supervisor whose caller is gone ran its command" \
+mutant orphan-runs supervise.c orphan "a supervisor whose caller is gone ran its command" \
 	's/^	if (sv_parent <= 1)$/	if (sv_parent < 1)/'
-mutant parent-race-runs parent-race "a supervisor whose caller is gone ran its command" \
+mutant parent-race-runs supervise.c parent-race "a supervisor whose caller is gone ran its command" \
 	'/the caller %d is gone, or cannot be watched/{n;s/return 125;/;/;}'
 # TASK221 slice 3 round 7: a zombie taken to run, so the EPERM of a group
 # whose stop's TERM ended every member before its CONT is said (the CI
 # runner's t_lock_stop line)
-mutant zombie-runs term-race "the supervisor said something of a group whose members had all exited" \
+mutant zombie-runs supervise_group.h term-race "the supervisor said something of a group whose members had all exited" \
 	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 0;/' -Wno-unused-parameter
 # Round 8 (review round 7, I1): the other side, a refusal from a group
 # that still runs excused. eperm-live refuses both: every EPERM excused,
-# and sv_zombies taken as true at once. The first leaves sv_recheck
+# and the group taken as gone at once. The first leaves sg_recheck
 # uncalled, so it is built with -Wno-unused-function.
-mutant eperm-excused eperm-live "a refused signal to a group that runs was not said" \
-	's/if (e != EPERM || !sv_recheck(desc, sizeof(desc)))/if (e != EPERM)/' -Wno-unused-function
-mutant zombies-true eperm-live "a refused signal to a group that runs was not said" \
-	'/^sv_zombies(char \*desc, size_t size)$/,/^}$/s/^	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));$/	return 1;/'
+mutant eperm-excused supervise_group.h eperm-live "a refused signal to a group that runs was not said" \
+	's/^	if (e == EPERM \&\& sg_recheck(pgid, desc, sizeof(desc)))$/	if (e == EPERM)/' -Wno-unused-function
+mutant zombies-true supervise_group.h eperm-live "a refused signal to a group that runs was not said" \
+	's/^		if (sg_left(pgid, NULL, desc, size) == 0)$/		if (sg_left(pgid, NULL, desc, size) >= 0)/'
 # Round 10 (the CI runner's t_lock_stop again): every member taken as
 # exiting (P_WEXIT), which eperm-live refuses as it does the two above;
 # and the re-check's bound cut to its first read, which eperm-exiting
 # refuses: the member that exits in the hold is read too late.
-mutant wexit-live eperm-live "a refused signal to a group that runs was not said" \
+mutant wexit-live supervise_group.h eperm-live "a refused signal to a group that runs was not said" \
 	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 1;/' -Wno-unused-parameter
-mutant recheck-once eperm-exiting "a refused signal to a group whose members had exited within the bound was said" \
-	's/^	long long end = sv_now() + SV_RECHECK_MS;$/	long long end = sv_now();/'
+mutant recheck-once supervise_group.h eperm-exiting "a refused signal to a group whose members had exited within the bound was said" \
+	's/^	long long end = sg_now() + SG_RECHECK_MS;$/	long long end = sg_now();/'
+# TASK372, the grant: a refused signal taken for the end of the group; a
+# member that outlived the KILL let go, not said, and not KILLed again; a
+# command that outlived it let go; a group whose listing has all ended taken
+# as gone at once; and a zombie taken to run, with which the grant never
+# ends (so its case ends at the runner's bound)
+mutant g-eperm-gone grant.c eperm-member "a refused signal was taken for the end of the group: a member still ran" \
+	's/^	sg_stop(pgid, SIGTERM);$/	if (sg_send(-pgid, SIGTERM) != 0) return;/' -Wno-unused-function
+mutant g-left-freed grant.c kill-member "the units were freed while a process that outlived the KILL ran" \
+	's/^	} while (group_left(pgid, W_AFTER, GRANT_TICK_MS) > 0);$/	} while (0);/'
+mutant g-left-unsaid grant.c kill-member "what outlived the KILL was not said" \
+	's/^	survived(pgid, left);$/	return;/'
+mutant g-one-kill grant.c kill-member "a member that outlived the KILL was not KILLed again" \
+	's/^		(void)sg_send(-pgid, SIGKILL);$/		(void)0;/'
+mutant g-leader-freed grant.c kill-leader "what outlived the KILL was not said" \
+	's/^		survived(pid, 1);$/		exit(0);/'
+mutant g-one-listing supervise_group.h fork-late "a process forked after the listing still ran" \
+	's/^			more |= j == nended;$/			more |= 0;/'
+MB=2
+mutant g-zombie-holds supervise_group.h signal-term "not done within its bound" \
+	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 0;/' -Wno-unused-parameter
+MB=
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate
