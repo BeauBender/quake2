@@ -8,7 +8,8 @@ client console commands, and a demo holds such text too. The client runs them,
 but for a few that only the player may give: [import_md5](#import_md5),
 [optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
 [upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures), the
-`save` of `rt_preset`, on iOS [ios_orientation](#ios_orientation) and, in a
+`save` of `rt_preset`, the `writeip` of `sv`, which replaces your `listip.cfg`,
+on iOS [ios_orientation](#ios_orientation) and, in a
 test build, [in_probe](#in_probe). Five more end or replace a game or a
 savegame of yours: `demomap`, `gamemap`, `load`, `map` and `save`. Of these
 texts only that of the game you run in this program may give those, as a mod
@@ -224,7 +225,16 @@ before.
 * **condump <name>**: Writes the console's text to `<name>.txt` in the
   write directory. The directories of the name are made, but a name that
   needs a directory that is not there yet and has a `.` in its name is
-  refused, and nothing is made.
+  refused, and nothing is made. A file of that name is replaced when you give
+  the command: type it, or have it in a key, an alias or a file of yours, the
+  config files that run again after a server changed `game` included. <a id="no-replace"></a>
+  In a line of a server's or a demo's, in a line of yours with a `$` value that
+  a server wrote or a game module set (a number aside), or in a file, an alias or
+  a key of yours that a server's line ran or made, `condump`, `record` and
+  `serverrecord` replace no file that is there, a link included: the console says
+  so and names the cvar of such a value, and nothing is written. That holds too for the text that a game which runs in
+  this program sends you, and for an `rcon` command to it; on a dedicated server
+  `rcon` counts as its console. A name that is free works for all of them.
 
 * **download <filename>**: Asks the server for a file, named from the game
   directory (`maps/q2dm1.bsp`). One file is downloaded at a time: while
@@ -421,7 +431,8 @@ before.
 
 * **record <name>**: Records the game being played to `demos/<name>.dm2`
   in the write directory. The directories of the name are made, with the
-  exception that `condump` has.
+  exception that `condump` has. Whether a demo of that name is replaced depends
+  on who gives the line, as for [condump](#no-replace).
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at
@@ -465,6 +476,14 @@ before.
   is the engine's own slot and is refused too, in upper or lower case. Like
   `load`, `map`, `gamemap` and `demomap` it is refused in the text of
   [another server or a demo](#server-text).
+
+* **serverrecord <name>**: Records the game that runs in this program, or on
+  this dedicated server, to `demos/<name>.dm2` in the write directory: every
+  entity and every message, but not what belongs to one player alone, for a tool
+  that merges demos. It works in a level, one at a time; `serverstop` ends it, and
+  so does the end of the game. A name with a slash, a backslash or `..` is
+  refused. Whether a demo of that name is replaced depends on who gives the line,
+  as for [condump](#no-replace).
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.

@@ -27,6 +27,7 @@
  */
 
 #include <ctype.h>
+#include <errno.h>
 
 #include "header/common.h"
 
@@ -1483,6 +1484,41 @@ Cmd_SendRefused(const char *what)
 }
 
 /*
+ * The mode for the Q_fopen of condump, record and serverrecord: mode, "w" or
+ * "wb", which replaces a file that is there, and with an "x" behind it in a
+ * line that holds a server's text, which may not (FIX500). The open then makes
+ * the file or fails (C11 7.21.5.3, O_EXCL), so the volume says which names are
+ * the same, and a link counts as a file, also one to nothing. On Windows, no
+ * target (record 0008), Microsoft documents the "x" of _wfopen from Visual
+ * Studio 2015 on; the page for 2013 does not list it, so an older runtime may
+ * not know it. errno is for Cmd_WriteFailed: Q_fopen may fail and set none.
+ */
+const char *
+Cmd_WriteMode(const char *mode)
+{
+	errno = 0;
+	return Cbuf_ExecutingServerText() ? va("%sx", mode) : mode;
+}
+
+/*
+ * Says why that Q_fopen opened nothing. The command's argument is the name.
+ */
+void
+Cmd_WriteFailed(void)
+{
+	if (errno == EEXIST)
+	{
+		Com_Printf("%s: %s is there already, and a server may not replace it. To replace it, type the command and the name yourself.\n",
+				Cmd_Argv(0), Cmd_Argv(1));
+		Cmd_NameServerValue();
+	}
+	else
+	{
+		Com_Printf("ERROR: couldn't open.\n");
+	}
+}
+
+/*
  * Inserts the current value of a variable as command text
  *
  * A value a server line wrote is the server's (FIX158): it is queued
@@ -2005,7 +2041,7 @@ Cmd_AddPlayerOnly(const char *cmd_name, const char *arg1, qboolean local,
 	for (p = cmd_playeronly; p; p = p->next)
 	{
 		if (!Q_strcasecmp(p->name, cmd_name) &&
-			((!p->arg1 && !arg1) || (p->arg1 && arg1 && !strcmp(p->arg1, arg1))))
+			((!p->arg1 && !arg1) || (p->arg1 && arg1 && !Q_stricmp(p->arg1, arg1))))
 		{
 			Z_Free(p->refusal);
 			p->local = local;
@@ -2084,9 +2120,11 @@ Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
 }
 
 /*
- * The same for one first argument of cmd_name, compared exactly: the
- * command's other uses stay open to a server's line. The command itself
- * is registered with Cmd_AddCommand; removing it removes this.
+ * The same for one first argument of cmd_name: the command's other uses stay
+ * open to a server's line. The letter case of the argument does not count, by
+ * the function that the game compares the words of sv with (FIX500), so a
+ * handler that takes one spelling alone is refused in the others too. The
+ * command itself is registered with Cmd_AddCommand; removing it removes this.
  */
 void
 Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
@@ -2109,7 +2147,7 @@ Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1, int owner)
 			continue;
 		}
 
-		if (!p->arg1 || (arg1 && !strcmp(p->arg1, arg1)))
+		if (!p->arg1 || (arg1 && !Q_stricmp(p->arg1, arg1)))
 		{
 			return p->refusal;
 		}
