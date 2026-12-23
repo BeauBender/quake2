@@ -19,7 +19,8 @@
  * long game, which are as they were, about an error in the middle of a use
  * and about where the players of a coop game start (FIX472). Behind them are
  * those of FIX488: trains, beams and light ramps of a map that had no end or
- * no range, a monster of a save without a function, and one without an enemy.
+ * no range, a monster of a save without a function, one without an enemy, and
+ * saves of every monster in every state, none of which is refused.
  *
  * =======================================================================
  */
@@ -1816,7 +1817,7 @@ t488_beam_child(void *arg)
 	const t488_beam_t *map = arg;
 	edict_t *player, *who[2];
 	usercmd_t cmd = {0};
-	int i, frame, health[2], ammo;
+	int i, frame, health[2], ammo = 0;
 
 	Cvar_FullSet("cheats", "1", CVAR_SERVERINFO | CVAR_LATCH);
 	t450_start();
@@ -1849,8 +1850,6 @@ t488_beam_child(void *arg)
 		ge->ClientCommand(player);
 		cmd.buttons = BUTTON_ATTACK;
 	}
-
-	ammo = 0;
 
 	/* the laser is on after a second, and kills in the frame it hits */
 	for (frame = 0; frame < ((map->does == T488_KILL) || (map->does == T488_KILL_ONE) ? 15 : 100); frame++)
@@ -1895,6 +1894,8 @@ TEST(map_beams_through_two_in_one_place)
 		{"the BFG and two that nothing hurts", T488_TWO("monster_infantry"), T488_NOTHING, "BFG10K"},
 		{"a rail and two that nothing hurts", T488_TWO("monster_infantry"), T488_NOTHING, "Railgun"},
 		{"a rail and two bodies of the commander", T488_TWO("monster_commander_body"), T488_NOTHING, "Railgun"},
+		{"a rail and one of them alone, as it was", T488_MONSTER("monster_commander_body", "one")
+			T488_MONSTER("info_notnull", "two"), T488_NOTHING, "Railgun"},
 		{"a rail that kills, as it did", T488_TWO("monster_soldier"), T488_KILL, "Railgun"},
 	};
 	int i;
