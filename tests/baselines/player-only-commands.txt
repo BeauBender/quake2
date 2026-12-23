@@ -57,6 +57,7 @@ reader src/client/keybind.c Key_PadDefaultsFill 1
 reader src/client/keybind.c Key_RestoreBinding 1
 reader src/client/keybind.c Key_SetBinding 1
 reader src/common/cmdparser.c Cmd_Alias_f 1
+reader src/common/cmdparser.c Cmd_Exec_f 1
 reader src/common/cmdparser.c Cmd_ExecuteLine 1
 reader src/common/cvar.c Cvar_NoteCreated 1
 reader src/common/cvar.c Cvar_NoteWriter 1

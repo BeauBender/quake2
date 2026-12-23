@@ -13,7 +13,7 @@
  * ships (TEST_GAME, from the Makefile), plays a coop game on a small map
  * and saves it. Each case changes one value of that save: `load` refuses it
  * with a line, the game ends in the console, and the whole save loads next
- * in the same process. Each load runs in a forked child. The next six
+ * in the same process. Each load runs in a forked child. The next seven
  * tests are about values that are each in range and do not fit together,
  * out of a save, a map or a link that leads to nothing, about those of a
  * long game, which are as they were, about an error in the middle of a use
@@ -24,9 +24,13 @@
  * frame and has something new in its slot, and saves of every monster in every
  * state, none of which is refused.
  *
+ * And the names of a savegame (FIX1), in the same game: what `save` and `load`
+ * take.
+ *
  * =======================================================================
  */
 
+#include <ctype.h>
 #include <dlfcn.h>
 #include <limits.h>
 #include <math.h>
@@ -41,6 +45,7 @@
 
 extern game_export_t *ge; /* sv_game.c */
 qboolean SV_CopySaveGame(char *src, char *dst); /* sv_save.c */
+void SV_WipeSavegame(char *savename); /* the same */
 void SV_LinkEdict(edict_t *ent); /* sv_world.c */
 void SV_UnlinkEdict(edict_t *ent);
 int t272_build_map(byte *buf, const char *ents, int axis); /* test_sv_levelname.c */
@@ -86,7 +91,7 @@ static const field_t t450_fields[] = {
 static void
 t450_exec(const char *cmd)
 {
-	static char line[256];
+	static char line[512];
 
 	Q_strlcpy(line, cmd, sizeof(line));
 
@@ -620,6 +625,29 @@ t472_bits(float f)
 	return v;
 }
 
+/* The whole save in the slot t450bad, but the entity at `at` thinks with the
+   function of this name next. */
+static void
+t472_think(int at, const char *name)
+{
+	const int field = at + (int)sizeof(int) + (int)FOFS(think);
+	const int text = t450_text(at, FOFS(think));
+	const int whole = t450_int(field), rest = text + whole;
+	const int len = (int)strlen(name) + 1;
+	FILE *f;
+
+	T_REQUIRE(whole > 0);
+	T_REQUIRE(SV_CopySaveGame("t450ok", "t450bad"));
+	f = fopen(t450_path("t450bad", "t450.sav"), "wb");
+	T_REQUIRE(f != NULL);
+	memcpy(t450_buf + field, &len, sizeof(len));
+	T_CHECK(fwrite(t450_buf, text, 1, f) == 1);
+	T_CHECK(fwrite(name, len, 1, f) == 1);
+	T_CHECK(fwrite(t450_buf + rest, t450_size - rest, 1, f) == 1);
+	memcpy(t450_buf + field, &whole, sizeof(whole));
+	fclose(f);
+}
+
 /* Values of a save that are each in range. */
 TEST(savegame_values_that_do_not_fit)
 {
@@ -735,12 +763,21 @@ TEST(savegame_values_that_do_not_fit)
 	ENT("func_train", movetarget, t450_int(t472_name("last")), NULL);
 	ENT("func_train", movetarget, t450_int(t472_name("hold")), NULL);
 
-	/* what is on no team is its own master */
-	t450_save(T472_LONE);
+	/* what is on no team is its own master; and an item that was dropped
+	   less than a second before the save, which has an owner and the bit
+	   that a turret shoots at */
+	t450_save(T472_LONE
+		"{\n\"classname\" \"misc_insane\"\n\"origin\" \"-200 200 32\"\n\"spawnflags\" \"16\"\n"
+		"\"item\" \"item_silencer\"\n}\n"
+		"{\n\"classname\" \"target_explosion\"\n\"origin\" \"-200 200 40\"\n\"targetname\" \"k\"\n"
+		"\"dmg\" \"200\"\n}\n"
+		"{\n\"classname\" \"trigger_always\"\n\"target\" \"k\"\n\"delay\" \"2.6\"\n}\n");
 	t450_read("t450.sav");
 	ENT("turret_breach", teammaster, -1, NULL);
 	ENT("turret_base", teammaster, -1, NULL);
 	ENT("func_door_rotating", teammaster, -1, NULL);
+	t472_think(t450_class("item_silencer"), "turret_breach_finish_init");
+	t450_load("item_silencer's think", 0, NULL);
 #undef ENT
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
@@ -1013,6 +1050,24 @@ TEST(map_values_that_do_not_fit)
 	t472_run("two drivers on a team of their own, and the second one dies",
 		T472_GUN("t", "b") T472_SEAT("-200 -200 32", "c", "x")
 		T472_GUN("u", "c") T472_SEAT("-200 200 32", "b", "x"), NULL, t472_two_drivers_child);
+	/* what stood between a driver and its turret is gone before they are
+	   linked: the muzzle of a breach in front of them, or a part that a
+	   timer removes, in the first frame, or the driver is linked already */
+	t472_map("a driver whose team lost a muzzle",
+		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"x\"\n\"target\" \"n\"\n}\n"
+		T472_SEAT("-200 -200 32", "b", "t")
+		"{\n\"classname\" \"info_notnull\"\n\"targetname\" \"n\"\n\"team\" \"t\"\n}\n" T472_TURRET, NULL);
+	t472_map("a driver whose team lost a base",
+		"{\n\"classname\" \"func_timer\"\n\"spawnflags\" \"1\"\n\"pausetime\" \"-1\"\n\"wait\" \"0.1\"\n"
+		"\"killtarget\" \"k\"\n}\n" T472_SEAT("-200 -200 32", "b", "t")
+		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n\"team\" \"t\"\n\"targetname\" \"k\"\n}\n"
+		T472_TURRET, NULL);
+	t472_map("a breach that is its own muzzle",
+		"{\n\"classname\" \"turret_breach\"\n\"model\" \"*1\"\n\"team\" \"t\"\n"
+		"\"targetname\" \"b\"\n\"target\" \"b\"\n}\n"
+		"{\n\"classname\" \"turret_base\"\n\"model\" \"*1\"\n\"team\" \"t\"\n}\n" T472_DRIVER, NULL);
+	t472_map("a bomb without its ship", T472_FIRE("a", "1")
+		"{\n\"classname\" \"misc_viper_bomb\"\n\"origin\" \"-300 0 100\"\n\"targetname\" \"a\"\n}\n", NULL);
 	t472_map("a driver of itself",
 		"{\n\"classname\" \"turret_driver\"\n\"targetname\" \"b\"\n\"target\" \"b\"\n\"team\" \"x\"\n}\n",
 		"needs a turret_breach");
@@ -1690,11 +1745,49 @@ TEST(game_after_an_error_in_a_use)
 /* The way into the map of t472_coop, "" from the console. */
 static const char *t472_way = "";
 
+/* The player of t472_coop who joins when the others have played, or 0. */
+static int t494_late;
+
+static void
+t494_join(int player, char *starts, size_t size)
+{
+	char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
+	edict_t *ent = &ge->edicts[player];
+
+	T_CHECK(ge->ClientConnect(ent, userinfo));
+	ge->ClientBegin(ent);
+	Q_strlcat(starts, va("%s%.0f", *starts ? ", " : "", ent->s.origin[0]), size);
+}
+
+/* Those who have joined play ten frames. */
+static void
+t494_play(int players)
+{
+	usercmd_t cmd = {0};
+	int i;
+
+	cmd.msec = 100;
+
+	for (i = 0; i < 10 * players; i++)
+	{
+		edict_t *ent = &ge->edicts[1 + i % players];
+
+		if (ent->inuse)
+		{
+			ge->ClientThink(ent, &cmd);
+		}
+
+		if ((i % players) == 0)
+		{
+			ge->RunFrame();
+		}
+	}
+}
+
 static void
 t472_coop_child(void *arg)
 {
 	const int *players = arg;
-	usercmd_t cmd = {0};
 	char starts[64] = "";
 	int i;
 
@@ -1708,30 +1801,24 @@ t472_coop_child(void *arg)
 
 	for (i = 1; i <= *players; i++)
 	{
-		char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
-
-		T_CHECK(ge->ClientConnect(&ge->edicts[i], userinfo));
-		ge->ClientBegin(&ge->edicts[i]);
-		Q_strlcat(starts, va("%s%.0f", (i == 1) ? "" : ", ", ge->edicts[i].s.origin[0]), sizeof(starts));
-	}
-
-	printf("t472 starts %s.\n", starts);
-	cmd.msec = 100;
-
-	for (i = 0; i < 10 * *players; i++)
-	{
-		ge->ClientThink(&ge->edicts[1 + i % *players], &cmd);
-
-		if ((i % *players) == 0)
+		if (i != t494_late)
 		{
-			ge->RunFrame();
+			t494_join(i, starts, sizeof(starts));
 		}
 	}
 
+	if (t494_late)
+	{
+		t494_play(*players);
+		t494_join(t494_late, starts, sizeof(starts));
+	}
+
+	printf("t472 starts %s.\n", starts);
+	t494_play(*players);
 	printf("t450 end\n");
 }
 
-/* Where the players of a coop game start, by x. */
+/* Where the players of a coop game start, by x, in the order in which they join. */
 static void
 t472_coop(const char *name, int players, const char *ents, const char *want)
 {
@@ -1784,6 +1871,20 @@ TEST(game_coop_starts)
 	t472_coop("one of their own", 2, T494_NEAR, "0, 500");
 	t472_coop("one of their own", 3, T494_NEAR, "0, 500, 400");
 	t472_coop("one of their own", 4, T494_NEAR, "0, 500, 400, 300");
+
+	/* the names of some fit: those are given out first, and not again */
+	t472_coop("the first name fits", 4, T472_START("", "500") T472_START("a", "400")
+		T472_START("a", "300"), "0, 500, 400, 300");
+	t472_coop("the second name fits", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("a", "300"), "0, 400, 500, 300");
+	t472_coop("the third name fits", 4, T472_START("a", "500") T472_START("a", "400")
+		T472_START("", "300"), "0, 300, 500, 400");
+	t472_coop("two names fit", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("", "300"), "0, 400, 300, 500");
+	t494_late = 3;
+	t472_coop("the third player joins last", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("a", "300"), "0, 400, 300, 500");
+	t494_late = 0;
 
 	t472_way = "$b";
 	t472_coop("the names fit the way in", 4, T494_PLAYER_B T494_NEAR T472_START("b", "700")
@@ -3539,5 +3640,194 @@ TEST(map_speeds_of_belts_and_bolts)
 	}
 
 	t488_run("speeds", ents, t488_speed_child, NULL);
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* a name of n letters */
+static const char *
+t1_long(int n)
+{
+	static char name[256];
+
+	memset(name, 'a', n);
+	name[n] = '\0';
+	return name;
+}
+
+static int
+t1_count(const char *out, const char *what)
+{
+	int n;
+
+	for (n = 0; (out = strstr(out, what)) != NULL; n++)
+	{
+		out += strlen(what);
+	}
+
+	return n;
+}
+
+/* names a new save can have; the longest is below */
+static const char *const t1_new[] = {
+	"quick", "my-save_1", "save7", "-", "_", "current1",
+	"abcdefghijklmnopqrstuvwxyz0123456789",
+	"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+};
+
+/* the ones it cannot: save/ itself, others that are no slot, what follows
+   and what comes before the letters, the digits, '-' and '_' */
+static const char *const t1_bad[] = {
+	"", ".", "..", "../t1", "t1/b", "t1\\b", "t1..b", "t1 b", "t1.b", "\xc3\xa9",
+	"@", "[", "`", "{", "/", ":", ",", "^", "t1 ", " t1"
+};
+
+/* names an earlier version let `save` write */
+static const char *const t1_old[] = {
+	"before boss", "\xc3\xa9t\xc3\xa9 1", "t1.b", ".t1", " ", "100% *?[a]:'", "$t1;x"
+};
+
+static void
+t1_save(const char *name, qboolean taken)
+{
+	char path[MAX_OSPATH];
+
+	Q_strlcpy(path, t450_path(name, "server.ssv"), sizeof(path));
+	unlink(path);
+	t450_exec(va("save \"%s\"", name));
+
+	if ((access(path, F_OK) == 0) != taken)
+	{
+		t_fail(__FILE__, __LINE__, "save \"%s\": %s", name, taken ? "no save" : "written");
+	}
+}
+
+/* spelling i of T1_SPELLINGS: a letter is a capital where i has its bit */
+#define T1_SPELLINGS (1 << 7)
+
+static const char *
+t1_current(int i)
+{
+	static char name[] = "current";
+	int k;
+
+	for (k = 0; k < 7; k++)
+	{
+		name[k] = (i & (1 << k)) ? toupper(name[k]) : tolower(name[k]);
+	}
+
+	return name;
+}
+
+static void
+t1_save_child(void *arg)
+{
+	size_t i;
+
+	(void)arg;
+	t450_exec("load t450ok");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+
+	for (i = 0; i < ARRLEN(t1_new); i++)
+	{
+		t1_save(t1_new[i], true);
+	}
+
+	for (i = 0; i < ARRLEN(t1_bad); i++)
+	{
+		t1_save(t1_bad[i], false);
+	}
+
+	for (i = 0; i < T1_SPELLINGS; i++)
+	{
+		t1_save(t1_current(i), false);
+	}
+
+	t1_save(t1_long(MAX_QPATH - 1), true);
+	t1_save(t1_long(MAX_QPATH), false);
+	printf("t1 end\n");
+}
+
+/* `save` takes letters, digits, '_' and '-', and fewer than MAX_QPATH of
+   them. It refuses any other name before it writes anything, and `current` in
+   every spelling with a line of its own: where the volume ignores case, each
+   is the slot that the next level writes over. */
+TEST(savegame_new_name)
+{
+	static char out[65536];
+
+	t450_save("");
+	T_EQ_INT(t_expect_exit(t1_save_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t1 end") != NULL);
+	T_EQ_INT(t1_count(out, "Saving game..."), ARRLEN(t1_new) + 1);
+	T_EQ_INT(t1_count(out, "Done."), ARRLEN(t1_new) + 1);
+	T_EQ_INT(t1_count(out, "Not saved: a save's name has only letters, digits, "
+		"'_' and '-', at most 63.\n"), ARRLEN(t1_bad) + 1);
+	T_EQ_INT(t1_count(out, "Can't save to 'current'"), T1_SPELLINGS);
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+static void
+t1_load(const char *name)
+{
+	t450_exec("killserver");
+	T_EQ_INT(Com_ServerState(), 0);
+	t450_exec(va("load \"%s\"", name));
+
+	if (Com_ServerState() != T450_RUNS)
+	{
+		t_fail(__FILE__, __LINE__, "load \"%s\": no game", name);
+	}
+}
+
+/* an earlier version's `save`, whose last step was this copy, and a load */
+static void
+t1_old_save(const char *name)
+{
+	char slot[MAX_QPATH * 4];
+
+	Q_strlcpy(slot, name, sizeof(slot));
+	T_CHECK(SV_CopySaveGame("t450ok", slot));
+	t1_load(slot);
+}
+
+static void
+t1_load_child(void *arg)
+{
+	size_t i;
+
+	(void)arg;
+
+	/* one save in save/ itself, which has two names and is still there
+	   after it was loaded */
+	t1_old_save("");
+	t1_load(".");
+	t1_load("");
+	SV_WipeSavegame("");
+
+	for (i = 0; i < ARRLEN(t1_old); i++)
+	{
+		t1_old_save(t1_old[i]);
+	}
+
+	t1_old_save(t1_long(MAX_QPATH));
+	t1_old_save(t1_long(255));
+
+	if (Com_ServerState() == T450_RUNS)
+	{
+		t450_join();
+		t450_play();
+		printf("t1 end\n");
+	}
+}
+
+/* A save that an earlier version made loads, also under a name that a new
+   save cannot have. */
+TEST(savegame_old_name)
+{
+	static char out[65536];
+
+	t450_save("");
+	T_EQ_INT(t_expect_exit(t1_load_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t1 end") != NULL);
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }

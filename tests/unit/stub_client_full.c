@@ -229,8 +229,19 @@ void M_Menu_Main_f(void) { stub_keys.menus++; }
 void (*stub_clear_state)(void);
 void CL_ClearState(void) { if (stub_clear_state) stub_clear_state(); }
 void CL_Stop_f(void) { }
-void cmds_CL_WriteConfiguration(void);  /* the real one (stub_client_cmds.c) */
-void CL_WriteConfiguration(void) { if (stub_whole_client) { cmds_CL_WriteConfiguration(); } }
+qboolean cmds_CL_WriteConfiguration(void);  /* the real one (stub_client_cmds.c) */
+qboolean (*stub_write_configuration)(void);
+qboolean
+CL_WriteConfiguration(void)
+{
+	if (stub_write_configuration)
+	{
+		return stub_write_configuration();
+	}
+
+	return stub_whole_client ? cmds_CL_WriteConfiguration() : true;
+}
+
 void CL_WriteDemoMessage(void) { }
 void CL_ParseStatusMessage(void) { stub_not_reachable("CL_ParseStatusMessage"); }
 void CL_ParseInventory(void) { stub_not_reachable("CL_ParseInventory"); }

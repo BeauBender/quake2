@@ -163,6 +163,11 @@ TEST(gl3_model_forname_accepts_a_name_one_shorter_than_the_slot)
 	ri.FS_FreeFile = release;
 }
 
+TEST(gl3_model_loads_a_map_whose_lumps_start_anywhere)
+{
+	fb_placed_cases();
+}
+
 TEST(gl3_model_refuses_light_samples_outside_the_lump)
 {
 	fb_light_cases();

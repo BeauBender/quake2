@@ -171,8 +171,11 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
 - A binding of more than 120 letters ends in "..." in its row (`bind` takes up to 1023; before, the row lost its
   "then" part and ran over the items). At 320 by 240, under the three lines the page can have above the list, 120
   letters can still wrap to 8 lines where 7 fit, so the first row of a screenful is cut further until it fits.
-- The confirm page's items are placed from the bottom of the screen at every draw, not once when it opens: a phone
-  turned from 320 by 568 to 693 by 320 had all four below its edge.
+- The confirm page's items are placed from the bottom of the screen, and again when the window or the menu's scale
+  changes while it is open: a phone turned from 320 by 568 to 693 by 320 had all four below its edge. Both pages, and
+  the controls page, have a `layout` function for that ([FIX207](FIX207.md)).
+- A new list that "apply" shows counts as another page for a tap ([TASK358](TASK358.md)): a second finger, down before
+  the change or before a frame has shown it, writes nothing.
 
 Red: on the commit before the pages `tests/menu/menukey_test.c` does not build (`s_options_presets_action` is
 undeclared). Green: `tests/check-video-menu.sh`, `menukey_test: 275 checks, 0 failed`, with ASAN and UBSAN. The test
@@ -203,6 +206,9 @@ controller's A and by a pointer press, and the player's own `+joyaltselector` un
 still gives the selector line. With the player's binding left out of `KeyPreset_LosesAlt`, the last one fails
 (`417 checks, 1 failed`). Green: `menukey_test: 417 checks, 0 failed`.
 
+On the lanes that land before this one (the taps of TASK358, FIX207's walk) a review found that a second tap on "apply"
+wrote a list that no frame had shown. Red: `test_tap_new_list`, `menukey_test: 13519 checks, 6 failed`, 2 for each of its
+three orders. Green: 13519 checks, 0 failed.
+
 Not shown: no run on a device or in the engine (the pages were driven in the host test only, at 320 by 240, 320 by
-568, 693 by 320 and 640 by 360 units); the page of the three presets keeps its old middle when the screen is resized
-while it is open, as the other pages do.
+568, 693 by 320 and 640 by 360 units, and in the turns of FIX207's walk through every page).

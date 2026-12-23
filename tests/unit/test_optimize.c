@@ -1688,7 +1688,7 @@ TEST(optimize_run_with_a_demos_text)
 
 void CL_Disconnect(void);
 void CL_Drop(void);
-void CL_WriteConfiguration(void);
+qboolean CL_WriteConfiguration(void);
 
 /* how a run ends */
 enum { END_RESULT, END_CANCEL, END_RESET, END_ERROR, END_QUIT, END_NUM };

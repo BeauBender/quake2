@@ -192,7 +192,8 @@ Key_FreeSaved(keysaved_t *saved)
 }
 
 /* Queues text from key's binding as one line, as the server's if a server
-   wrote it; a key outside the tables has no binding and queues nothing. */
+   wrote it; a key outside the tables has no binding and queues nothing. In
+   a full buffer the console names the key, never the text. */
 void
 Key_AddBindingText(int key, const char *text)
 {
@@ -201,14 +202,7 @@ Key_AddBindingText(int key, const char *text)
 		return;
 	}
 
-	if (keybindserver[key])
-	{
-		Cbuf_AddServerLine(text);
-	}
-	else
-	{
-		Cbuf_AddLine(text);
-	}
+	Cbuf_AddBindingLine(text, keybindserver[key], Key_KeynumToString(key));
 }
 
 /* unbindall: every bound key gets the empty binding; from the player's

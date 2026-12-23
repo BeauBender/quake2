@@ -80,9 +80,19 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * "disconnect" cannot run while the client is disconnected. The
  * player's bytes are kept. Cbuf_Execute ends a line where the source
  * changes, so every line has one source (FIX461).
+ *
+ * The line end behind the player's config.cfg is CBUF_CONFIG_END
+ * (Cmd_Exec_f, FIX491). It is a line of its own for that reason, behind
+ * all that the file's last line puts in front of it, and when it is
+ * reached the file has been loaded. A line of CBUF_CONFIG_START is the
+ * player's, and when it runs the file is not loaded any more: it is of
+ * a load that puts the defaults in force, or of another file
+ * (Cbuf_ForgetConfig). No text can bring such a byte along.
  */
 #define CBUF_PLAYER 0
 #define CBUF_SERVER 1
+#define CBUF_CONFIG_END 2
+#define CBUF_CONFIG_START 3
 
 static byte cmd_text_src[sizeof(cmd_text_buf)];
 static byte defer_text_src[sizeof(defer_text_buf)];
@@ -130,6 +140,15 @@ Cbuf_Refuse(const char *text)
 }
 
 /*
+ * Whether len bytes can be added at the end of the buffer.
+ */
+qboolean
+Cbuf_Fits(size_t len)
+{
+	return cmd_text.cursize + len < cmd_text.maxsize;
+}
+
+/*
  * Adds command text at the end of the buffer, all of it or nothing. A
  * line that is made of several pieces goes through Cbuf_AddLine: added
  * one by one, some of them could fit and others not.
@@ -141,7 +160,7 @@ Cbuf_AddText(const char *text)
 
 	l = strlen(text);
 
-	if (cmd_text.cursize + l >= cmd_text.maxsize)
+	if (!Cbuf_Fits(l))
 	{
 		Cbuf_Refuse(text);
 		return;
@@ -158,7 +177,7 @@ Cbuf_AddText(const char *text)
 void
 Cbuf_AddLine(const char *text)
 {
-	if (cmd_text.cursize + strlen(text) + 1 >= cmd_text.maxsize)
+	if (!Cbuf_Fits(strlen(text) + 1))
 	{
 		Cbuf_Refuse(text);
 		return;
@@ -183,14 +202,29 @@ Cbuf_AddServerText(const char *text)
 	cbuf_source = saved;
 }
 
-/* Cbuf_AddLine for a server's text: a key that a server bound. */
+/*
+ * Cbuf_AddLine for the binding of key, the server's text if a server
+ * bound it. A refusal names the key and not the text, which can hold a
+ * password (FIX491).
+ */
 void
-Cbuf_AddServerLine(const char *text)
+Cbuf_AddBindingLine(const char *text, qboolean server, const char *key)
 {
 	byte saved;
 
+	if (!Cbuf_Fits(strlen(text) + 1))
+	{
+		Com_Printf(CBUF_NO_ROOM "the binding of %s\n", key);
+		return;
+	}
+
 	saved = cbuf_source;
-	cbuf_source = CBUF_SERVER;
+
+	if (server)
+	{
+		cbuf_source = CBUF_SERVER;
+	}
+
 	Cbuf_AddLine(text);
 	cbuf_source = saved;
 }
@@ -215,6 +249,21 @@ Cbuf_AddPlayerText(const char *text)
 	cbuf_source = saved;
 }
 
+/*
+ * The same for the lines of a load of the player's config files up to
+ * the exec of config.cfg, whenever one of them runs (FIX491).
+ */
+void
+Cbuf_AddConfigStart(const char *text)
+{
+	byte saved;
+
+	saved = cbuf_source;
+	cbuf_source = CBUF_CONFIG_START;
+	Cbuf_AddText(text);
+	cbuf_source = saved;
+}
+
 /* Removes the server's bytes from buf, keeping the order of the rest.
    Returns the new length. */
 static int
@@ -229,7 +278,7 @@ Cbuf_StripServer(byte *buf, byte *src, int len)
 		if (src[i] != CBUF_SERVER)
 		{
 			buf[kept] = buf[i];
-			src[kept] = CBUF_PLAYER;
+			src[kept] = src[i];
 			kept++;
 		}
 	}
@@ -260,6 +309,40 @@ Cbuf_DropServerText(void)
 	len = Cbuf_StripServer((byte *)defer_text_buf, defer_text_src,
 			strlen(defer_text_buf));
 	defer_text_buf[len] = 0;
+}
+
+static void
+Cbuf_ForgetConfigIn(byte *src, size_t len)
+{
+	size_t i;
+
+	while (len > 0 && src[len - 1] != CBUF_CONFIG_END &&
+		   src[len - 1] != CBUF_CONFIG_START)
+	{
+		len--;
+	}
+
+	for (i = 0; i < len; i++)
+	{
+		if (src[i] != CBUF_SERVER)
+		{
+			src[i] = CBUF_CONFIG_START;
+		}
+	}
+}
+
+/*
+ * The rest of a config.cfg that still waits is that of another file now:
+ * the game directory changes, or the file is asked for again. Its end
+ * says nothing, and a line of it that runs behind the end of the new one
+ * changes what that one has set. So does what waits in front of a load's
+ * exec lines: the rest of its default.cfg or yq2.cfg, behind a wait.
+ */
+void
+Cbuf_ForgetConfig(void)
+{
+	Cbuf_ForgetConfigIn(cmd_text_src, cmd_text.cursize);
+	Cbuf_ForgetConfigIn(defer_text_src, strlen(defer_text_buf));
 }
 
 /*
@@ -473,6 +556,16 @@ Cbuf_Execute(void)
 			memmove(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
 		}
 
+		if (linesrc == CBUF_CONFIG_END)
+		{
+			Qcommon_ConfigLoaded();
+		}
+		else if (linesrc == CBUF_CONFIG_START)
+		{
+			Qcommon_ConfigNotLoaded();
+			linesrc = CBUF_PLAYER;
+		}
+
 		/* execute the command line. Its source is its own bytes', and
 		   so is that of what it queues while it runs, in a
 		   Cbuf_Execute nested inside a server line too: the player's
@@ -611,6 +704,7 @@ Cmd_Exec_f(void)
 {
 	char *f;
 	int len;
+	qboolean own;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -631,10 +725,18 @@ Cmd_Exec_f(void)
 	f[len] = '\n'; // make sure last line has a newline
 	f[len+1] = '\0';
 
+	/* A server's exec loads nothing of the player's: the binds and cvars
+	   it sets are the server's, and are not saved. */
+	own = !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
+
 	if (!Cbuf_Insert(f))
 	{
 		Com_Printf(CBUF_NO_ROOM "%s (none of its settings were loaded)\n",
 				Cmd_Argv(1));
+	}
+	else if (own)
+	{
+		cmd_text_src[strlen(f) - 1] = CBUF_CONFIG_END;
 	}
 
 	FS_FreeFile(f);

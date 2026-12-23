@@ -38,8 +38,27 @@ of those a server may run with what each of them does, is in
   that wait do not fit in it, none of the file runs and the console says
   `No room in the command buffer, not run: <file> (none of its settings
   were loaded)`. Any other command, alias or chat message of yours that
-  does not fit is refused as a whole too, with a line that names it. Only
-  a game module that sends one command in several parts can lose a part.
+  does not fit is refused as a whole too, with a line that names it (a
+  key's binding by its key). Only a game module that sends one command in
+  several parts can lose a part.
+  When the game directory changes, its four config files (`default.cfg`,
+  `yq2.cfg`, `config.cfg`, `autoexec.cfg`) are asked for together or not at
+  all: without room for the four `exec` lines the console says `No room in the
+  command buffer, not run: the config files of <game directory>`, and the
+  settings in force stay. Each file can still be refused by itself: with a
+  `config.cfg` of 32760 bytes the settings of the two files before it are in
+  force, and the file is kept.
+  Your own `config.cfg` is kept when it was not loaded whole, for this or
+  any other reason, and when you put it there or change it while the game
+  runs: the game saves no settings in it and says once that the file
+  `holds settings that this session has not loaded`. Then
+  `exec config.cfg` puts the file's settings in force, and once all of its
+  lines have run the game saves again. To keep the session's settings
+  instead, move the file away. With two games running in the same
+  directory, the one that ends first saves, and the other one does not.
+  `exec` cannot load a file that is larger than the buffer or has a
+  zero byte in the middle, one that switches to another `game` itself,
+  or one beside a pak in the same directory that has a `config.cfg` too.
 
 * **in_probe <what> [args]**: Only in a test build (compiled with <a id="in_probe"></a>
   `-DYQ2_INPUT_PROBE`, TASK23); a release has no such command. Drives
@@ -182,7 +201,11 @@ of those a server may run with what each of them does, is in
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory. A save whose `server.ssv` is damaged is refused and
+  the write directory. The name of a save that an earlier version made may
+  have other characters than `save` takes now; put one with a space in
+  quotes. A name with `..`, `/` or `\` is refused with `Bad savedir.` An
+  empty name (`""`) and `.` are the save that an earlier version wrote
+  straight into `save/`. A save whose `server.ssv` is damaged is refused and
   the running game goes on. If another of its files is cut short, if
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
@@ -330,7 +353,9 @@ of those a server may run with what each of them does, is in
   change itself is made in a pull request.
 
 * **save <name>**: Saves the single-player game as `save/<name>` in the
-  write directory.
+  write directory. `<name>` is letters, digits, `_` and `-` only, at most 63
+  characters; any other name is refused with a line that says so. `current`
+  is the engine's own slot and is refused too, in upper or lower case.
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.

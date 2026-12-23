@@ -2613,7 +2613,15 @@ seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity m
 # changed copy of a header included first in one file (its guard keeps the tree's copy out of that file alone),
 # for a row added to RT-primary's table in the renderer's file, the same row in the menu's file, RM_PRES_RETRO
 # changed in the renderer's, VIDPRES_RETRO changed in the menu header the test reads; and the ray-tracing rule
-# of a mode dropped from the renderer's rm_pres_decide, then from the menu's PresInForce
+# of a mode dropped from the renderer's rm_pres_decide, then from the menu's PresInForce.
+# TASK241: the rules that grey the tuning rows, the scaler and the sliders, and the status text, read the table too.
+# Three tuning rows added to RT-primary's table (pptune) in the renderer's file alone (trow), then in the menu's alone
+# (mtrow), are refused. With those rows, and the sun and the scaler off under Enhanced (ppedit), in both files the test
+# must pass (follow): the menu follows the table with no change of its own. Over the same edited table the menu's rules
+# by hand, each of which passes with the tree's, are refused: a tuning rule that does not look for the row's own cvar
+# (mown), a scaler rule that does not look for its row (mscaler), Retro's and Ray traced's sliders (mslider) and
+# Enhanced's switches in the status text (mstatus) as they were before. With the tree's table: the tuning rule without
+# the effect's switch (meffect), without the accumulation's four (maccum), without the scale's scaler (mscale)
 ppbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$4" "$3" "$1/rm_rtgate.c" \
@@ -2621,7 +2629,10 @@ ppbuild() {
 }
 pp=""
 pp_mutants=0
+pp_follow=0
 pptab=$rm_dir/common/rm_pres_table.h
+pptune='s/{ "r_rt_direct", 1\.0f },/{ "r_rt_direct", 1.0f }, { "r_rt_flatlight", 0.5f }, { "r_rt_temporal", 0.5f }, { "r_metalfx_scale", 0.5f },/'
+ppedit='s/{ "r_rt_sun", 1\.0f },/{ "r_rt_sun", 0.0f }, { "r_metalfx", 0.0f },/'
 if ! ppbuild "$rm_dir" src/client/menu/vidrules.c tests/metal/rm_pres_parity_test.c "${tmp:?}/rm_pres_parity_test" \
 	> "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -2636,12 +2647,30 @@ fi
 if [ -n "$pp" ]; then
 	mkdir "${tmp:?}/ppm"
 	if [ "$mskip" != 1 ]; then
-	for ppm in rrow mrow renum menum rneed mneed; do
+	for ppm in rrow mrow renum menum rneed mneed trow mtrow follow mown mscaler meffect maccum mscale mslider mstatus; do
 		cp "$rm_dir/rm_rtgate.c" src/client/menu/vidrules.c tests/metal/rm_pres_parity_test.c "${tmp:?}/ppm/"
-		# hdr: the header whose changed copy (ppm/hdr.h) is included first in the file into; both empty for a source mutant
+		# hdr: the header whose changed copy (ppm/hdr.h) is included first in each file of into; both empty for a source
+		# mutant. rule: the change of a menu rule, which must change the file
 		hdr=""
 		into=""
+		rule=""
 		case $ppm in
+			follow | mown | mscaler | mslider | mstatus) hdr=$pptab
+				into="rm_rtgate.c vidrules.c"
+				sed "$pptune;$ppedit" "$hdr" > "${tmp:?}/ppm/hdr.h" ;;
+		esac
+		case $ppm in
+			trow | mtrow) hdr=$pptab
+				into=rm_rtgate.c
+				[ "$ppm" = mtrow ] && into=vidrules.c
+				sed "$pptune" "$hdr" > "${tmp:?}/ppm/hdr.h" ;;
+			mown) rule='s/if (PresRow(c->cvar, renderer, available, presentation, NULL))/if (0)/' ;;
+			mscaler) rule='s/else if (PresRow("r_metalfx", renderer, available, presentation, &row))/else if ((row = 0.0f, 0))/' ;;
+			mslider) rule='s/(c && PresReadsOff(c->effect, renderer, available, presentation))/(c \&\& (c->effect >= 0) \&\& !on \&\& (RTRetroInForce(renderer, presentation) || RTPrimaryInForce(renderer, available, presentation)))/' ;;
+			mstatus) rule='/^VidRules_RTStatus(/,/^}/s/if (v != 0.0f)/if ((v != 0.0f) || (pres == VIDPRES_ENHANCED))/' ;;
+			meffect) rule='s/^	return PresReadsOff(c->effect, renderer, available, presentation);/	return 0;/' ;;
+			maccum) rule='s/off = off && PresReadsOff(k, renderer, available, presentation);/off = 0;/' ;;
+			mscale) rule='s/return ScalerAlways(renderer, available, presentation) == 0;/return 0;/' ;;
 			rrow | mrow) hdr=$pptab
 				sed 's/{ "r_rt_direct", 1\.0f },/{ "r_rt_direct", 1.0f }, { "r_rt_gunshadow", 0.0f },/' "$hdr" > "${tmp:?}/ppm/hdr.h"
 				into=rm_rtgate.c
@@ -2657,10 +2686,14 @@ if [ -n "$pp" ]; then
 			mneed) sed 's/(available || !rm_pres_needs_rt(pres))/(available || ((void)pres, 1))/' src/client/menu/vidrules.c \
 				> "${tmp:?}/ppm/vidrules.c" ;;
 		esac
-		if [ -n "$into" ]; then
-			{ printf '#include "%s"\n' "${tmp:?}/ppm/hdr.h"; cat "${tmp:?}/ppm/$into"; } > "${tmp:?}/ppm/into.c"
-			mv "${tmp:?}/ppm/into.c" "${tmp:?}/ppm/$into"
+		if [ -n "$rule" ]; then
+			sed "$rule" src/client/menu/vidrules.c > "${tmp:?}/ppm/vidrules.c"
+			! cmp -s src/client/menu/vidrules.c "${tmp:?}/ppm/vidrules.c" || bad "the overlay-parity mutant ($ppm) changed no rule"
 		fi
+		for ppf in $into; do
+			{ printf '#include "%s"\n' "${tmp:?}/ppm/hdr.h"; cat "${tmp:?}/ppm/$ppf"; } > "${tmp:?}/ppm/into.c"
+			mv "${tmp:?}/ppm/into.c" "${tmp:?}/ppm/$ppf"
+		done
 		if [ -n "$hdr" ] && cmp -s "$hdr" "${tmp:?}/ppm/hdr.h"; then
 			bad "the overlay-parity mutant ($ppm) changed nothing"
 		elif [ -z "$hdr" ] && cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/ppm/rm_rtgate.c" &&
@@ -2670,6 +2703,13 @@ if [ -n "$pp" ]; then
 			> "${tmp:?}/ppm.out" 2>&1; then
 			cat "${tmp:?}/ppm.out"
 			bad "the overlay-parity mutant ($ppm) does not compile"
+		elif [ "$ppm" = follow ]; then
+			if "${tmp:?}/ppm/t" > "${tmp:?}/ppm.out" 2>&1; then
+				pp_follow=1
+			else
+				cat "${tmp:?}/ppm.out"
+				bad "the menu's rules do not follow a changed row of $pptab"
+			fi
 		elif "${tmp:?}/ppm/t" > "${tmp:?}/ppm.out" 2>&1; then
 			bad "tests/metal/rm_pres_parity_test.c passes the overlay-parity mutant ($ppm)"
 		else
@@ -2678,9 +2718,10 @@ if [ -n "$pp" ]; then
 		rm -f "${tmp:?}/ppm/hdr.h"
 	done
 	fi
-	[ "$mskip" = 1 ] || [ "$pp_mutants" = 6 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 6 mutants"
+	[ "$mskip" = 1 ] || [ "$pp_mutants" = 15 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 15 mutants"
+	[ "$mskip" = 1 ] || [ "$pp_follow" = 1 ] || bad "tests/metal/rm_pres_parity_test.c did not pass with an edited table in both files"
 fi
-seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused"
+seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused, $pp_follow edited table followed"
 
 # TASK260: the value readers the menu mirrors (vidrules.c) against the renderer's (rm_metalfx.c, rm_rtwater.c,
 # rm_rtao.c, rm_pure.c, rm_rt.c), one binary, a sweep that includes values that are not finite. rrpbuild
@@ -3656,7 +3697,7 @@ menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allo
 (by-name) optimize.c 2 | TASK332's result screen shows each preset cvar's string (VidRules_PresetCvar) as the player's side, no rule is applied; FIX474: the player's four effect switches (OptSearch_CvarName), into VidRules_EffectsWanted
 (by-name) qmenu.c 3 | the generic slider's value, any cvar a slider names (the menu framework; TASK175's press on a slider)
 (by-name) rtpreset.c 7 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied
-(by-name) videomenu.c 24 | 16 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 7 are TASK354's graphics presets: 4 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSaveOnce saves, and GfxWrite's compare, two reads, into VidRules_Gfx* functions), 3 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: GfxSaveOnce's once-only test, the restore item's rule and GfxRestore's copy)
+(by-name) videomenu.c 24 | 16 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 7 are TASK354's graphics presets: 3 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSave saves, and GfxWrite's compare, into VidRules_Gfx* functions), 4 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: GfxSave's once-only test, FIX444's GfxReclaim, the restore item's rule and GfxRestore's copy)
 r_anisotropic videomenu.c 4 | gl_anisotropic: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_hdr optimize.c 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
@@ -3672,7 +3713,7 @@ r_metalfx_modes optimize.c 1 | written by the renderer (rm_fxscene.c), read back
 r_metalfx_modes videomenu.c 2 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
 r_metalfx_scale optimize.c 1 | the settings optimizer's raw input, the scale preset it starts from
 r_metalfx_scale videomenu.c 3 | VidRules_ScaleIndex (the menu's own presets, mirror_exempt) and MetalFXDecided (rm_pres_fx's copy, held by rm_pres_menu_test.c)
-r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rule
+r_mode videomenu.c 5 | the mode item's shown value (GetModePos), 3 reads, and the mode the renderer started with, which "apply" compares (FIX444), 2; no renderer rule
 r_msaa_samples videomenu.c 4 | gl_msaa_samples: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
 r_presentation optimize.c 1 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25)
 r_presentation videomenu.c 13 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), and the tuning page's open value

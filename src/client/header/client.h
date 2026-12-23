@@ -320,7 +320,6 @@ typedef struct
 	char		downloadname[MAX_OSPATH];
 	int			downloadnumber;
 	dltype_t	downloadtype;
-	size_t		downloadposition;
 	int			downloadpercent;
 	qboolean	downloadout; /* a request was sent, and its answer has not come: an answer */
 							 /* carries no name, so no other request is sent (cl_download.c) */
