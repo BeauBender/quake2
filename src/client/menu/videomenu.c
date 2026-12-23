@@ -2719,7 +2719,8 @@ GfxWrite(int i, const char *v)
 }
 
 /* the preset that the player moved the list to is written; true when it needs a restart, which the caller asks for. In a
-   server's line, which closed the page then, it is dropped: the line would choose the moment, and own the values. */
+   server's line, which closed the page then, it is dropped: the line would choose the moment, and own the values. But
+   for one that ends the connection: Com_Error has reset the source by then, and the page is left as by any way out. */
 static qboolean
 GfxLeave(void)
 {

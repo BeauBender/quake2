@@ -381,6 +381,7 @@ static void GsApply_f(void) { gs_apply(VIDGFX_PERFORMANCE); }
 static void GsBind_f(void) { Key_SetBinding('g', "t_gs_apply"); }
 
 static void GsClose_f(void) { gs_force_off(); }
+static void GsDrop_f(void) { Cbuf_ResetSource(); gs_force_off(); }
 static void GsDraw_f(void) { gs_menu->draw(gs_menu); }
 static void GsActions_f(void) { gs_item("preset actions...", true); }
 
@@ -393,6 +394,7 @@ gs_commands(void)
 		Cmd_AddCommand("t_gs_apply", GsApply_f);
 		Cmd_AddCommand("t_gs_bind", GsBind_f);
 		Cmd_AddCommand("t_gs_close", GsClose_f);
+		Cmd_AddCommand("t_gs_drop", GsDrop_f);
 		Cmd_AddCommand("t_gs_draw", GsDraw_f);
 		Cmd_AddCommand("t_gs_actions", GsActions_f);
 	}
@@ -2533,7 +2535,9 @@ TEST(gfxleave_back_is_no_change)
 	gs_custom_end();
 }
 
-/* a server's line that leaves the page, or that opens one from it, drops the choice: it writes nothing then, nor later */
+/* a server's line that leaves the page, or that opens one from it, drops the choice: it writes nothing then, nor later;
+   but for one that ends the connection ("disconnect"), where Com_Error has made the source the player's again before the
+   menu is closed: the page is then left as by any way out */
 TEST(gfxleave_a_servers_line_applies_nothing)
 {
 	static const char *const lines[] = { "t_gs_close\n", "t_gs_open\n", "t_gs_actions\n" };
@@ -2555,6 +2559,21 @@ TEST(gfxleave_a_servers_line_applies_nothing)
 		T_EQ_STR(gs_row(), before);
 		T_EQ_INT(gs_restarts, 0);
 	}
+
+	/* t_gs_drop closes the menu in Com_Error's order, which is read as text: cl_network.c is not linked here */
+	const char *at = gs_file("src/common/clientserver.c");
+
+	T_REQUIRE(at != NULL);
+	at = strstr(at, "\nCom_Error(int code");
+	T_REQUIRE(at != NULL);
+	T_CHECK(strstr(at, "\tCbuf_ResetSource();") && strstr(at, "\tCbuf_ResetSource();") < strstr(at, "\tCL_Drop();"));
+	gs_custom(0);
+	gs_choose(VIDGFX_BALANCED);
+	gs_line(true, "t_gs_drop\n");
+	T_CHECK(gs_menu == NULL);
+	gs_frame();
+	T_EQ_INT(gs_restarts, 1);
+	gs_in_force(VIDGFX_BALANCED);
 	gs_custom_end();
 }
 

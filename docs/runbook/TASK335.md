@@ -495,7 +495,9 @@ take the picture away (slice E, "Found first").
   page is open, on top or under another, builds it again with them.
 - A page that a server's line closes, or opens from the video page, drops the choice: else the server would choose the
   moment, while the player steps through the presets. The cost is that a player whose server closes the menu picks again.
-  A connection that ends is no line (`svc_disconnect`, a lost one): the page is left as by any way out.
+  A connection that ends is not such a line, also when a server's `disconnect` ends it (`Com_Error` resets the source
+  first), nor is `svc_disconnect` or a lost one: the page is left as by any way out. So a server can still choose that
+  moment, by ending the game; what is written is the preset that the player's own list stands on.
 - `Cvar_SetByPlayer` gives the value to the player also in a line of the player's: a key bound to `menu_video` leaves the
   page inside one, and a value that a server had written, the same as the preset's, stayed the server's and unsaved. In a
   server's line it is `Cvar_Set`, as before ([FIX426](FIX426.md) has the reasons).
@@ -514,7 +516,7 @@ is caught:
 | `gfxleave_a_page_builds_on_it` | the page shows the old values; no restart; an item moved in the same frame, before the preset, counts as refused |
 | `gfxleave_an_item_moved_after_it_stands` | the preset over the item; the mark kept over a new pick, lost in a restart, not set for a presentation that does not apply, or gone as the item is moved back; the list still waits after the preset is written; an earlier preset's equal value goes back |
 | `gfxleave_back_is_no_change` | written though nothing changed |
-| `gfxleave_a_servers_line_applies_nothing` | written in a server's line, or later |
+| `gfxleave_a_servers_line_applies_nothing` | written in a server's line, or later; `Com_Error` closes the menu before it resets the source, so that the page is not left as by any way out |
 | `gfxleave_a_choice_outlives_a_restart` | lost in a restart, or by `menu_video` from under a page |
 | `gfxleave_a_preset_that_fails_is_put_back_and_said` | nothing back; the server's value back as the player's; the player's own line undone; the server's line kept; the save left full, or emptied though an earlier preset had filled it; not after a "no"; still after a "yes"; the preset's page offers what is gone |
 | `gfxleave_the_window_closed_keeps_it` | the window's close button ends the game with the menu open (`sdl3.c`, read as text); nothing is saved without a frame after it |
