@@ -913,7 +913,8 @@ TEST(datadir_server_cannot_reach_the_file)
 
 	T_EQ_INT(status, 0);
 	T_CHECK(strstr(out, "leaked") == NULL);
-	T_CHECK(strstr(out, "couldn't exec " DATADIR_FILE) != NULL);
+	/* exec refuses it by its name's ending (FIX456); dd_load shows that no name leads to the file */
+	T_CHECK(strstr(out, "exec: a server may only run a file whose name ends in .cfg.\n") != NULL);
 	T_CHECK(!FS_GameDirValid(DATADIR_FILE));
 	T_CHECK(!FS_GameDirValid("DataDir.Path"));
 	T_CHECK(FS_GameDirValid("datadir"));

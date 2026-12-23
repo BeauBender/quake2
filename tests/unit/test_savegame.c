@@ -579,6 +579,7 @@ t450_save(const char *more)
 TEST(savegame_changed_value_refused)
 {
 	const int lvl = sizeof(int), two = 2;
+	int door;
 	int first, second, last, item;
 
 	t450_save("");
@@ -637,6 +638,15 @@ TEST(savegame_changed_value_refused)
 	ENT("a ring", teamchain, t450_int(t450_with(FOFS(teamchain))), "teamchain");
 	ENT("a ring", chain, t450_int(t450_with(FOFS(chain))), "chain");
 #undef ENT
+
+	/* the second door leads to itself, so the first one's way does not come back to it */
+	for (door = t450_next(0); t450_int(door) !=
+			t450_int(t450_with(FOFS(teamchain)) + lvl + (int)FOFS(teamchain)); )
+	{
+		door = t450_next(door);
+	}
+
+	SAV("a ring behind the first", door + lvl + (int)FOFS(teamchain), t450_int(door), "has no end");
 
 	/* a map may have these */
 	SAV("mass", t450_class("func_explosive") + lvl + FOFS(mass), -100, NULL);
@@ -2024,6 +2034,8 @@ TEST(game_coop_starts)
 		T472_START("", "300"), "0, 300, 500, 400");
 	t472_coop("two names fit", 4, T472_START("a", "500") T472_START("", "400")
 		T472_START("", "300"), "0, 400, 300, 500");
+	t472_coop("a far name fits", 4, T472_START("", "700") T472_START("a", "500")
+		T472_START("a", "400"), "0, 700, 500, 400");
 	t494_late = 3;
 	t472_coop("the third player joins last", 4, T472_START("a", "500") T472_START("", "400")
 		T472_START("a", "300"), "0, 400, 300, 500");
@@ -2032,6 +2044,8 @@ TEST(game_coop_starts)
 	t472_way = "$b";
 	t472_coop("the names fit the way in", 4, T494_PLAYER_B T494_NEAR T472_START("b", "700")
 		T472_START("b", "200") T472_START("b", "-300"), "0, 700, 200, -300");
+	t472_coop("one name fits the way in", 4, T494_PLAYER_B T472_START("a", "500")
+		T472_START("b", "400") T472_START("a", "300"), "0, 400, 500, 300");
 	t472_coop("a way in that no start has", 2, T494_PLAYER_B T494_NEAR, "0, 500");
 	t472_coop("a way in that no start has", 3, T494_PLAYER_B T494_NEAR, "0, 500, 400");
 	t472_coop("a way in that no start has", 4, T494_PLAYER_B T494_NEAR, "0, 500, 400, 300");

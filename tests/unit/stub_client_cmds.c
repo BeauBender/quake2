@@ -9,7 +9,8 @@
  * =======================================================================
  *
  * condump and record as shipped (TASK301): cl_console.c and cl_main.c,
- * each included whole, for test_mkdir_nonfatal.c.
+ * each included whole, for test_mkdir_nonfatal.c, test_cl_screen.c and,
+ * with stub_client_local, test_cmd_playeronly.c.
  *
  * The other tests run against the stubs of what these two files define.
  * So that those tests keep them, the functions that stub_client_full.c
@@ -67,6 +68,22 @@ stub_client_setenv(void)
 	{
 		Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
 	}
+}
+
+static void
+Stub_SndRestart_f(void)
+{
+}
+
+/* The client's own cvars and commands, registered as CL_Init has it done
+   (FIX454): for a test in a child, the stubs' cvar pointers change. A new
+   game directory queues snd_restart, and the suite has no sound to restart. */
+void
+stub_client_local(void)
+{
+	CL_InitLocal();
+	Cmd_RemoveCommand("snd_restart");
+	Cmd_AddCommand("snd_restart", Stub_SndRestart_f);
 }
 
 /* The real precache command (FIX263); the test removes it again. */

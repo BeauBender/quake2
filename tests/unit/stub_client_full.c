@@ -203,6 +203,8 @@ Key_KeynumToString(int keynum)
 	return name;
 }
 
+void (*stub_key_does)(int key);
+
 void
 Key_Event(int key, qboolean down, qboolean special)
 {
@@ -214,6 +216,11 @@ Key_Event(int key, qboolean down, qboolean special)
 
 	(void)special;
 	stub_keys.n++;
+
+	if (down && stub_key_does)
+	{
+		stub_key_does(key);
+	}
 }
 
 void
@@ -221,6 +228,11 @@ Char_Event(int key)
 {
 	stub_keys.chars++;
 	stub_keys.last_char = key;
+
+	if (stub_key_does)
+	{
+		stub_key_does(key);
+	}
 }
 
 void M_Menu_Main_f(void) { stub_keys.menus++; }
@@ -249,7 +261,6 @@ void CL_DrawInventory(void) { }
 void In_FlushQueue(void) { }
 void IN_Update(void) { }
 int IN_TouchOverlay(touch_draw_t *list, int max, float *ppp) { return 0; }
-void M_ForceMenuOff(void) { }
 void M_Draw(void) { }
 int stub_upscale_page;
 qboolean M_UpscalePageShown(void) { return stub_upscale_page; }
