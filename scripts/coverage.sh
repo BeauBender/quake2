@@ -4,8 +4,9 @@
 #
 # Builds an instrumented copy of the test binary under build/coverage
 # (make COVERAGE=1), runs the suite, and prints line coverage per source
-# directory, per top-level directory and in total. Uses only what the
-# compiler's own toolchain ships, nothing is installed or downloaded:
+# directory, per top-level directory, for cl_download.c, cl_parse.c and
+# cl_tempentities.c, and in total. Uses only what the compiler's own
+# toolchain ships, nothing is installed or downloaded:
 #   clang on macOS:  -fprofile-instr-generate -fcoverage-mapping,
 #                    xcrun llvm-profdata, xcrun llvm-cov
 #   clang elsewhere: the same, llvm-profdata / llvm-cov from PATH
@@ -183,10 +184,10 @@ awk '
 		tl[t] += $2; tm[t] += $3
 		all += $2; allm += $3
 	}
-	# The two files that read most of what a server sends have a row, and a
-	# floor, of their own: the floor of src/client/** may lag by more than all
-	# the covered lines of one.
-	$1 ~ /^src\/client\/cl_(download|parse)\.c$/ { own[++o] = $1; ol[o] = $2; om[o] = $3 }
+	# The three files that read the downloads of a server, its messages and the
+	# temporary entities in them have a row, and a floor, of their own: the
+	# floor of src/client/** may lag by more than all the covered lines of one.
+	$1 ~ /^src\/client\/cl_(download|parse|tempentities)\.c$/ { own[++o] = $1; ol[o] = $2; om[o] = $3 }
 	function pct(l, m) { return l ? 100 * (l - m) / l : 0 }
 	END {
 		printf "  %-28s %8s %8s %8s\n", "directory", "lines", "covered", "percent"

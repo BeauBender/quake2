@@ -19,19 +19,22 @@
 #                          a line naming a directory the run did not
 #                          measure fails (typo guard).
 #   <tool> <file> N        the same for a source file that the report gives
-#                          a row of its own: cl_download.c and cl_parse.c,
-#                          which read most of what a server sends. The rest,
-#                          cl_tempentities.c for one, only src/client holds.
+#                          a row of its own: cl_download.c, cl_parse.c and
+#                          cl_tempentities.c, which read a server's downloads,
+#                          its messages and the temporary entities in them.
+#                          Any other file only its directory holds, and not
+#                          when its test is deleted with it.
 #
 # llvm-cov: measured on 2026-12-23 (FIX305) with Apple clang 21 on macOS
 # arm64: total 61.46% of 63428 lines, src/client 58.44% of 46406, src/common
 # 77.78% of 9902, src/server 71.06% of 4412 (fewer than ten lines above 71%,
-# so 70), cl_download.c 95.87% of 750 and cl_parse.c 57.92% of 1136. The
-# total is every .c file of src/ that the unit-test binary links: those three
-# directories, and 1408 lines of src/backends and 1300 of src/game, which
-# have no floor of their own. A file it does not link is not counted, and one
-# it links anew counts with all its lines, so the total can fall with no test
-# lost, and can rise when the test that includes a file is deleted.
+# so 70), cl_download.c 95.87% of 750, cl_parse.c 57.92% of 1136 and
+# cl_tempentities.c 46.53% of 1253. The total is every .c file of src/ that
+# the unit-test binary links: those three directories, and 1408 lines of
+# src/backends and 1300 of src/game, which have no floor of their own. A file
+# it does not link is not counted, and one it links anew counts with all its
+# lines, so the total can fall with no test lost, and can rise when the test
+# that includes a file is deleted.
 # gcov: NOT measured. TASK29 was written on a host without gcc, and the
 # Linux CI job was removed (record 0008), so this floor is now measured
 # only when scripts/coverage.sh is run by hand on a host with gcc. 25 is a
@@ -44,6 +47,7 @@ llvm-cov 61
 llvm-cov src/client 58
 llvm-cov src/client/cl_download.c 95
 llvm-cov src/client/cl_parse.c 57
+llvm-cov src/client/cl_tempentities.c 46
 llvm-cov src/common 77
 llvm-cov src/server 70
 gcov 25

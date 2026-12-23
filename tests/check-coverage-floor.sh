@@ -5,8 +5,9 @@
 # the measurement, on a floor line for a directory the run did not measure, on
 # a report row that is not as coverage.sh prints it and on a malformed floor
 # file; the floors it says to write pass, also when the next run differs by a
-# few lines; and scripts/coverage-floor holds the directories that read what a
-# server or a client sends, and cl_download.c and cl_parse.c themselves.
+# few lines; and scripts/coverage-floor holds src/client, src/common and
+# src/server, which parse what a server or a client sends, and cl_download.c,
+# cl_parse.c and cl_tempentities.c themselves.
 #
 # The reports come out of coverage.sh's own report function, run on the small
 # summaries below, so a change of the format in one script fails here until
@@ -169,8 +170,9 @@ cases() {
 	{ sed -n '/^report() {$/,/^}$/p' "$dir/coverage.sh"; echo 'report "$1"'; } > "${T:?}/report.sh"
 	# src/common 508 of 1000 lines, src/server 200 of 400, total 708 of 1400
 	sample good 'src/common/a.c 600 300' 'src/common/shared/b.c 400 192' 'src/server/c.c 400 200'
-	# cl_parse.c 110 of 200 lines, cl_download.c 90 of 100, src/client 1100 of 2000
-	sample files 'src/client/cl_parse.c 200 90' 'src/client/cl_download.c 100 10' 'src/client/cl_main.c 1700 800'
+	# cl_parse.c 110 of 200 lines, cl_download.c 90 of 100, cl_tempentities.c 80 of 200, src/client 1100 of 2000
+	sample files 'src/client/cl_parse.c 200 90' 'src/client/cl_download.c 100 10' \
+		'src/client/cl_tempentities.c 200 120' 'src/client/cl_main.c 1500 680'
 	# 18.996% and 19.000%, both printed as 19.00%, and 9 and 10 lines more
 	sample under 'src/server/c.c 4243 3437'
 	sample exact 'src/server/c.c 4300 3483'
@@ -189,7 +191,8 @@ cases() {
 	run "file below floor" 1 '*src/client/cl_parse.c covers 110 of 200 lines (55.00%), below its floor of 56%*' \
 		llvm-cov files 'llvm-cov 55' 'llvm-cov src/client 55' 'llvm-cov src/client/cl_parse.c 56'
 	run "files at floor" 0 'coverage: ok*' \
-		llvm-cov files 'llvm-cov 55' 'llvm-cov src/client/cl_download.c 90' 'llvm-cov src/client/cl_parse.c 55'
+		llvm-cov files 'llvm-cov 55' 'llvm-cov src/client/cl_download.c 90' 'llvm-cov src/client/cl_parse.c 55' \
+		'llvm-cov src/client/cl_tempentities.c 40'
 
 	# The lines, not the printed percent
 	run "18.996% is below 19%" 1 '*src/server covers 806 of 4243 lines (19.00%), below its floor of 19%*' \
@@ -266,7 +269,7 @@ cases() {
 			check 0 '' --floor-only "$dir/coverage-floor" "$tl"
 		fi
 	done
-	for d in src/client src/client/cl_download.c src/client/cl_parse.c src/common src/server; do
+	for d in src/client src/client/cl_download.c src/client/cl_parse.c src/client/cl_tempentities.c src/common src/server; do
 		if wanted "a floor for $d"; then
 			grep -qE "^llvm-cov $d [0-9]+\$" "$dir/coverage-floor" || failed "no 'llvm-cov $d N' line in coverage-floor"
 		fi
@@ -323,10 +326,12 @@ mutant "old one-line file" coverage.sh 's/%8d %7\.2f%%\\n", tk/%8d 7 %7.2f%%\\n"
 mutant "old one-line file" coverage.sh 's/%7\.2f%%\\n", "TOTAL"/%7.1f%%\\n", "TOTAL"/'
 mutant "old one-line file" coverage.sh 's/printf .*"TOTAL", .*/printf "TOTAL %.2f%% of %d lines\\n", pct(all, allm), all/'
 mutant "files at floor" coverage.sh '/own\[i\], ol\[i\]/d'
-mutant "files at floor" coverage.sh 's/cl_(download|parse)/cl_(parse)/'
+mutant "files at floor" coverage.sh 's/cl_(download|parse/cl_(parse/'
+mutant "files at floor" coverage.sh 's/|tempentities)/)/'
 mutant "files at floor" coverage.sh 's/ol\[i\] - om\[i\], pct(ol\[i\], om\[i\])/om[i], pct(ol[i], ol[i] - om[i])/'
 mutant "files at floor" $c 's/$2 ~ [^ ]* ? $2 : $2/$2/'
 mutant "a floor for src/client/cl_parse.c" coverage-floor '/cl_parse\.c [0-9]/d'
+mutant "a floor for src/client/cl_tempentities.c" coverage-floor '/cl_tempentities\.c [0-9]/d'
 # The other conditions on a row
 mutant "a directory twice" $c 's/ || $1 in lines//'
 mutant "lines not a number" $c 's/ $2 !~ [^ ]* ||//'
