@@ -4948,15 +4948,30 @@ test_pad_does_what_it_is_named(void)
 			K_JOY_FIRST_BTN : 0)))) != NULL : !led.command[0]);
 	}
 
-	/* and the line under the two pages of the buttons names them so */
-	for (int n = 0; n < (int)ARRLEN(settings) * 2; n++)
+	/* and the line under the two pages of the buttons names them so, also after a swap between the pad and a controller while
+	   the page is open; a wait for a button keeps its own */
+	for (int n = 0; n < (int)ARRLEN(settings) * 2 * 2 * 2; n++)
 	{
+		const int setting = settings[n / 8];
+		const qboolean swap = (n & 2) != 0, by_touch = (n & 4) != 0;
+		const qboolean swapped = !by_touch && (setting == 1 || setting < 0);
 		menuframework_s *m;
 
-		Confirm(settings[n / 2], true, SDL_GAMEPAD_BUTTON_LABEL_B);
-		m = OpenFor(waits[2 + n % 2], -1);
-		CHECK(m->statusbar && !strcmp(m->statusbar, va("%s assigns, %s clears, %s exits", Key_KeynumToString_Joy(K_BTN_SOUTH),
-			Key_KeynumToString_Joy(K_BTN_NORTH), Key_KeynumToString_Joy(K_BTN_EAST))));
+		Confirm(setting, swap ? !by_touch : by_touch, SDL_GAMEPAD_BUTTON_LABEL_B);
+		m = OpenFor(waits[2 + n % 2], 2);
+
+		if (swap)
+		{
+			Confirm(setting, by_touch, SDL_GAMEPAD_BUTTON_LABEL_B);
+			FrameAfter(16);
+		}
+
+		CHECK(m->statusbar && !strcmp(m->statusbar, va("%s assigns, %s clears, %s exits",
+			Key_KeynumToString_Joy(swapped ? K_BTN_EAST : K_BTN_SOUTH), Key_KeynumToString_Joy(K_BTN_NORTH),
+			Key_KeynumToString_Joy(swapped ? K_BTN_SOUTH : K_BTN_EAST))));
+		M_Keydown(K_ENTER);
+		FrameAfter(16);
+		CHECK(menukeyitem_bind && !strcmp(m->statusbar, "press a button for this action"));
 	}
 
 	M_ForceMenuOff();

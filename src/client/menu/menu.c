@@ -1376,6 +1376,19 @@ GamepadMenu_StatusPrompt(menuframework_s *m)
 	Menu_SetStatusBar(m, m_gamepadbind_statusbar);
 }
 
+/* the line is made again for each frame: the touch pad and a controller may
+   have changed places since the page was opened (FIX513) */
+static void
+GamepadMenu_Draw(menuframework_s *m)
+{
+	if (!menukeyitem_bind)
+	{
+		GamepadMenu_StatusPrompt(m);
+	}
+
+	Default_MenuDraw(m);
+}
+
 char *controller_bindnames[][2] =
 {
 	{"+attack", "attack"},
@@ -1533,7 +1546,7 @@ static void
 M_Menu_ControllerButtons_f(void)
 {
 	ControllerButtons_MenuInit();
-	s_controller_buttons_menu.draw = Default_MenuDraw;
+	s_controller_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_buttons_menu.key  = ControllerButtons_MenuKey;
 
 	M_PushMenu(&s_controller_buttons_menu);
@@ -1705,7 +1718,7 @@ static void
 M_Menu_ControllerAltButtons_f(void)
 {
 	ControllerAltButtons_MenuInit();
-	s_controller_alt_buttons_menu.draw = Default_MenuDraw;
+	s_controller_alt_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_alt_buttons_menu.key  = ControllerAltButtons_MenuKey;
 
 	M_PushMenu(&s_controller_alt_buttons_menu);
