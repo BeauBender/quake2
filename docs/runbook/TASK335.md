@@ -551,8 +551,8 @@ Known: after an item was moved over the preset, "fit to this Mac" asks for a pre
 item's value over a server's is in force and not saved, as whenever an item of the page is moved ([FIX426](FIX426.md)).
 On a device without the temporal scaler Metal turns `r_metalfx` 2 to 1 in its next frame, as it did after "apply":
 the item then reads Custom, and "fit to this Mac" is greyed with "choose a preset first" though one was chosen; nothing is
-put back for it. A preset that is shown as the page opens is not written again, so where a server wrote the same values
-they stay the server's (FIX426). A build with one renderer (iOS) ends when that does not start, as in slice D. With eight
+put back for it. A preset whose values are in force when the page opens or is built again is not written, so where a
+server wrote those values they stay the server's (FIX426). A build with one renderer (iOS) ends when that does not start, as in slice D. With eight
 pages open the last takes no key (older): a page opened from the video page can be that one, with the preset in force.
 
 ## Slices still to come
