@@ -1262,33 +1262,19 @@ SelectSpawnPoint(const edict_t *ent, vec3_t origin, vec3_t angles)
 
 		if (Q_stricmp(spot->classname, "info_player_start") == 0 && index != 0)
 		{
-			int counter = 0;
+			edict_t *coopspot = NULL;
 
-			while (counter < 3)
+			/* each player takes the next one */
+			while ((index > 0) &&
+				((coopspot = G_Find(coopspot, FOFS(classname), "info_player_coop")) != NULL))
 			{
-				edict_t *coopspot = NULL;
 				vec3_t d;
-
-				coopspot = G_Find(coopspot, FOFS(classname), "info_player_coop");
-
-				if (!coopspot)
-				{
-					break;
-				}
 
 				VectorSubtract(coopspot->s.origin, spot->s.origin, d);
 
-				if ((VectorLength(d) < 550))
+				if ((VectorLength(d) < 550) && (--index == 0))
 				{
-					if (index == counter)
-					{
-						spot = coopspot;
-						break;
-					}
-					else
-					{
-						counter++;
-					}
+					spot = coopspot;
 				}
 			}
 		}
@@ -1593,7 +1579,8 @@ PutClientInServer(edict_t *ent)
 	memset(client, 0, sizeof(*client));
 	client->pers = saved;
 
-	if (client->pers.health <= 0)
+	/* a savegame can have a living player without a weapon */
+	if ((client->pers.health <= 0) || !client->pers.weapon)
 	{
 		InitClientPersistant(client);
 	}
@@ -1631,9 +1618,9 @@ PutClientInServer(edict_t *ent)
 	/* clear playerstate values */
 	memset(&ent->client->ps, 0, sizeof(client->ps));
 
-	client->ps.pmove.origin[0] = spawn_origin[0] * 8;
-	client->ps.pmove.origin[1] = spawn_origin[1] * 8;
-	client->ps.pmove.origin[2] = spawn_origin[2] * 8;
+	client->ps.pmove.origin[0] = COORD2SHORT(spawn_origin[0]);
+	client->ps.pmove.origin[1] = COORD2SHORT(spawn_origin[1]);
+	client->ps.pmove.origin[2] = COORD2SHORT(spawn_origin[2]);
 
 	if (deathmatch->value && ((int)dmflags->value & DF_FIXED_FOV))
 	{
@@ -2171,7 +2158,7 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 
 		for (i = 0; i < 3; i++)
 		{
-			pm.s.origin[i] = ent->s.origin[i] * 8;
+			pm.s.origin[i] = COORD2SHORT(ent->s.origin[i]);
 			/* save to an int first, in case the short overflows
 			 * so we get defined behavior (at least with -fwrapv) */
 			int tmpVel = ent->velocity[i] * 8;

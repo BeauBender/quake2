@@ -536,8 +536,9 @@ RTAB_f(void)
 void
 RTPreset_Init(void)
 {
-	/* not archived: every start shows A */
+	/* never saved: every start shows A */
 	Cvar_Get("r_rt_ab", "", 0);
+	Cvar_Borrow("r_rt_ab", NULL);
 	Cvar_Set("r_rt_ab", "");
 	rtp_side = 0;
 	rtp_bname[0] = '\0';

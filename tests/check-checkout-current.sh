@@ -28,15 +28,15 @@
 # checkout: the hook holds no reset, rebase, checkout, switch, restore,
 # stash, clean or pull, and each merge holds --ff-only and
 # --no-overwrite-ignore in the command, not in a trailing comment;
-# .claude/settings.json registers the hook for the startup and resume
-# matchers with a timeout of at most 30 seconds, keeps the compact and
-# Stop hooks and the PostToolUse pin-store prune of TASK319
-# (pins-prune-after-merge.sh on Bash, timeout 120, tested by
-# tests/check-pins-prune.sh), and its allow and deny lists are exactly
-# the ones main had before the hook (this card adds no permission rule),
-# each read with jq too, as a JSON value equal to its pin; and python3
-# parses it as JSON with NaN, Infinity and -Infinity refused, as
-# ECMAScript's JSON.parse refuses them (FIX296). It never runs the hook on
+# the hooks and the allow and deny lists of .claude/settings.json are each,
+# read with jq, a JSON value equal to its pin (whoever edits the pin of the
+# hooks, tests/pins/settings-hooks.json, keeps this hook on the startup and
+# resume matchers with a timeout of 30 seconds); and python3 parses the file
+# as JSON with NaN, Infinity and -Infinity refused, as ECMAScript's
+# JSON.parse refuses them (FIX296), with no key given twice, and with no key
+# at the top level or in permissions outside known_keys, so none that
+# switches off the hooks or the permission rules (FIX394). check_settings
+# holds all of these, and runs on bad copies too. It never runs the hook on
 # this checkout, so it needs no network.
 #
 # Usage: tests/check-checkout-current.sh
@@ -53,7 +53,7 @@ trap 'exit 1' HUP INT TERM
 
 fail()
 {
-	echo "$me: $*" >&2
+	printf '%s\n' "$me: $*" >&2
 	exit 1
 }
 
@@ -98,7 +98,7 @@ selftest()
 	clone()
 	{
 		for c in "$@"; do
-			g clone -q --template= "${tmp:?}/origin.git" "${tmp:?}/$c"
+			g clone -q -c maintenance.auto=false --template= "${tmp:?}/origin.git" "${tmp:?}/$c"
 		done
 	}
 	# run <repo> [NAME=value...]: run the hook on <repo>; it must exit 0
@@ -129,8 +129,10 @@ selftest()
 	# origin: A (a.txt), M (adds .claude/memory/x.md), B (removes it, adds
 	# b.txt and newdir/c.txt).
 	g init -q --bare --template= "${tmp:?}/origin.git"
+	g -C "${tmp:?}/origin.git" config maintenance.auto false
 	g -C "${tmp:?}/origin.git" symbolic-ref HEAD refs/heads/main
 	g init -q --template= "${tmp:?}/seed"
+	g -C "${tmp:?}/seed" config maintenance.auto false
 	g -C "${tmp:?}/seed" symbolic-ref HEAD refs/heads/main
 	g -C "${tmp:?}/seed" remote add origin "${tmp:?}/origin.git"
 	put seed a.txt one
@@ -161,6 +163,7 @@ selftest()
 		fail "selftest: behind: the hook wrote outside the checkout"
 
 	g init -q --template= "${tmp:?}/decoy"
+	g -C "${tmp:?}/decoy" config maintenance.auto false
 	g -C "${tmp:?}/decoy" symbolic-ref HEAD refs/heads/main
 	put decoy a.txt decoy
 	d=$(rev decoy)
@@ -377,51 +380,19 @@ for flag in --ff-only --no-overwrite-ignore; do
 	[ "$rc" -eq 1 ] || fail "the hook runs a merge without $flag in the command, or grep failed"
 done
 
-# Every hook command in the settings, as "<event> <matcher> <script> <timeout>".
-hooks=$(awk '
-	/^[[:space:]]*"[A-Za-z]+": \[[[:space:]]*$/ {
-		k = $0; sub(/^[[:space:]]*"/, "", k); sub(/".*/, "", k)
-		if (k != "hooks" && k != "allow" && k != "deny") { ev = k; m = "-" }
-	}
-	/"matcher":/ { m = $0; sub(/.*"matcher":[[:space:]]*"/, "", m); sub(/".*/, "", m) }
-	/"command":/ {
-		c = $0; sub(/.*\.claude\/hooks\//, "", c); sub(/[^A-Za-z0-9._-].*/, "", c)
-		t = "-"
-		if (match($0, /"timeout":[[:space:]]*[0-9]+/)) { t = substr($0, RSTART, RLENGTH); sub(/.*[^0-9]/, "", t) }
-		print ev, m, c, t
-	}' "$settings")
-want=$(printf '%s\n' 'SessionStart compact session-context.sh -' \
-	'SessionStart startup checkout-current.sh 30' \
-	'SessionStart resume checkout-current.sh 30' \
-	'PostToolUse Bash pins-prune-after-merge.sh 120' \
-	'Stop - stop-invariants.sh 60')
-[ "$hooks" = "$want" ] || fail "the hooks in $settings are not the expected ones (checkout-current.sh for startup and resume, timeout 30; compact, PostToolUse and Stop unchanged); got: $hooks"
-
-# list <key>: the entries of the "<key>": [ ... ] array, one per line.
-list()
-{
-	awk -v key="\"$1\":" '
-		index($0, key) && /\[[[:space:]]*$/ { on = 1; next }
-		on && /^[[:space:]]*\]/ { exit }
-		on { sub(/^[[:space:]]+/, ""); sub(/,[[:space:]]*$/, ""); print }' "$settings"
-}
 # The allow list is pinned once, in tests/pins/settings-allow.txt (one rule per line); tests/check-memory-rules.sh
 # reads the same file. The memory-store rules in it are TASK127's; that check pins and justifies them.
+# The deny list is written only in tests/pins/settings-deny.txt. Each list is
+# read with jq, as Claude Code reads it, and compared, as a whole JSON value,
+# with its pin: an array of one-line strings equal to the pin's lines. The
+# hooks are written only in tests/pins/settings-hooks.json, as jq prints them.
 pin=tests/pins/settings-allow.txt
 [ -f "$pin" ] || fail "$pin is missing"
-want=$(sed 's/.*/"&"/' "$pin") || fail "cannot read $pin"
-[ "$(list allow)" = "$want" ] || fail "permissions.allow in $settings is not the expected list"
-# Claude Code and jq read a duplicate key as its last value, but list() above
-# takes the first. So each list is also read with jq and compared, as a whole
-# JSON value, with its pin (one rule per line): tests/pins/settings-deny.txt,
-# the only place the deny list is written, and the allow pin above. It must
-# be an array of one-line strings equal to the pin. A second "deny" or
-# "allow" key, which would empty or replace the list Claude Code applies,
-# fails it whatever its value (an empty array, one element with newlines in
-# it, an object of strings).
 command -v jq > /dev/null 2>&1 || fail "jq is needed to read $settings the way Claude Code does"
 deny_pin=tests/pins/settings-deny.txt
 [ -f "$deny_pin" ] || fail "$deny_pin is missing"
+hooks_pin=tests/pins/settings-hooks.json
+[ -f "$hooks_pin" ] || fail "$hooks_pin is missing"
 # pin_ok <file> <key> <pin>: status 0 when permissions.<key>, as jq decodes
 # it, is exactly the rules in <pin>.
 pin_ok()
@@ -430,38 +401,78 @@ pin_ok()
 		and all(type == "string" and (test("[\r\n]") | not))
 		and . == ($p | rtrimstr("\n") | split("\n"))' "$1" > /dev/null 2>&1
 }
-# jq_list <file> <key>: permissions.<key> as jq decodes it, in list() form.
+# jq_list <file> <key>: permissions.<key> as jq decodes it, one quoted rule
+# per line.
 jq_list()
 {
 	jq -r --arg k "$2" '.permissions[$k][] | "\"" + . + "\""' "$1"
 }
-# json_ok <file>: status 0 when python3 parses <file> as JSON, refusing the
-# bare constants NaN, Infinity and -Infinity, which its json module and jq
-# accept and ECMAScript's JSON.parse refuses.
+# The keys the settings may hold, at the top level (top.) and in permissions
+# (permissions.). Any other key is refused, so one that switches off what
+# this check pins ("disableAllHooks", or a "defaultMode" in permissions) is
+# too. Add a key here on purpose only, and one that can switch something off
+# only with a check of its value.
+known_keys='top.permissions top.hooks permissions.allow permissions.deny'
+# json_ok <file>: status 0 when python3 parses <file> as JSON, no object in
+# it gives a key twice (a parser keeps one of the two values, so the other
+# is hidden), the top level and permissions are objects, and their keys are
+# in known_keys; otherwise the reason is on standard error, for a parse error
+# with its line and column. It refuses the bare constants NaN, Infinity and
+# -Infinity, which python3's json module and jq accept and ECMAScript's
+# JSON.parse refuses.
 json_ok()
 {
 	python3 -I -c 'import json, sys
 def refuse(c):
 	raise ValueError("not JSON: " + c)
-with open(sys.argv[1], encoding="utf-8") as f:
-	json.load(f, parse_constant=refuse)' "$1" > /dev/null 2>&1
+def once(pairs):
+	d = {}
+	for k, v in pairs:
+		if k in d:
+			raise ValueError("the key %s is given twice" % json.dumps(k))
+		d[k] = v
+	return d
+try:
+	with open(sys.argv[1], encoding="utf-8") as f:
+		top = json.load(f, parse_constant=refuse, object_pairs_hook=once)
+except ValueError as e:
+	sys.exit(str(e))
+if not isinstance(top, dict) or not isinstance(top.get("permissions", {}), dict):
+	sys.exit("the top level, or permissions in it, is not an object")
+for name, keys in (("top", top), ("permissions", top.get("permissions", {}))):
+	for k in keys:
+		if name + "." + k not in sys.argv[2].split():
+			sys.exit("%s is not in known_keys, the pinned set in tests/check-checkout-current.sh" % json.dumps(name + "." + k))' "$1" "$known_keys"
 }
-pin_ok "$settings" deny "$deny_pin" || fail "permissions.deny as jq reads it in $settings is not an array equal to the list pinned in $deny_pin (a duplicate \"deny\" key?)"
-pin_ok "$settings" allow "$pin" || fail "permissions.allow as jq reads it in $settings is not an array equal to the list pinned in $pin (a duplicate \"allow\" key?)"
 command -v python3 > /dev/null 2>&1 || fail "python3 is needed to parse $settings strictly"
-json_ok "$settings" || fail "$settings is not valid JSON (a parse error, or a bare NaN, Infinity or -Infinity)"
+# check_settings <file>: every check of the settings file, on <file>. The
+# self-cases below run it on bad copies, one for each line of it.
+checked=
+check_settings()
+{
+	why=$(json_ok "$1" 2>&1) || fail "$1 is refused: $why"
+	jq -e --slurpfile p "$hooks_pin" '[.hooks] == $p' "$1" > /dev/null 2>&1 ||
+		fail "the hooks in $1 are not the value pinned in $hooks_pin; to change them on purpose, also run: jq .hooks $settings > $hooks_pin"
+	pin_ok "$1" deny "$deny_pin" || fail "permissions.deny in $1 is not an array equal to the list pinned in $deny_pin"
+	pin_ok "$1" allow "$pin" || fail "permissions.allow in $1 is not an array equal to the list pinned in $pin"
+	checked=$1
+}
+check_settings "$settings"
 
-# Self-cases on copies of $settings, each built at one anchor.
-# at_anchor <in> <line> <out>: <in> with <line> inserted before its one line
-# "  }," (the end of "permissions"), so a key on <line> comes after the real
-# one; jq must still read the copy. The anchor on no line or on more than
-# one fails, so a change of layout cannot make a case insert twice or not
-# at all.
+# Self-cases on bad copies, built by jq, or at one anchor where the case is a
+# spelling or a second key, which jq does not write.
+# at_anchor <in> <line> <out> [<anchor>]: <in> with <line> inserted before its
+# one line <anchor>, by default "  }," (the end of "permissions"; "}" is the
+# end of the file's object), so a key on <line> comes after the real one; jq
+# must still read the copy. The anchor on no line or on more than one fails,
+# so a change of layout cannot make a case insert twice or not at all.
 at_anchor()
 {
-	n=$(grep -c '^  },$' "$1") || n=0
-	[ "$n" -eq 1 ] || fail "selftest anchor not found: \"  },\" is on $n lines of $1, not one"
-	INS=$2 awk '$0 == "  }," { print ENVIRON["INS"] } { print }' "$1" > "$3" || fail "awk failed"
+	anchor=${4:-}
+	[ -n "$anchor" ] || anchor='  },'
+	n=$(grep -cxF -e "$anchor" "$1") || n=0
+	[ "$n" -eq 1 ] || fail "selftest anchor not found: \"$anchor\" is on $n lines of $1, not one"
+	INS=$2 ANCHOR=$anchor awk '$0 == ENVIRON["ANCHOR"] { print ENVIRON["INS"] } { print }' "$1" > "$3" || fail "awk failed"
 	jq -e . "$3" > /dev/null 2>&1 || fail "selftest: $3 is not valid JSON to jq"
 }
 printf '%s\n' '{' '  "a": {' '  },' '  "b": {' '  },' '  "c": 1' '}' > "${tmp:?}/two.json"
@@ -474,11 +485,17 @@ for f in two none; do
 	*) fail "selftest: $f.json: expected \"selftest anchor not found\", got: $out" ;;
 	esac
 done
+# differs <name>: <name>.json is not the live file as data (its spelling
+# aside); a case on a copy that is would test nothing.
+differs()
+{
+	! jq -es '.[0] == .[1]' "$settings" "${tmp:?}/$1.json" > /dev/null 2>&1 ||
+		fail "selftest: $1.json equals $settings as data, so its case is empty"
+}
 # A second key after the real one is refused, for each list: an empty
 # array; one element with newlines in it; an object of strings. The last
-# two decode, element by element and quoted as list() quotes them, to the
-# pinned rules' lines, so a check that compares text lines rather than JSON
-# values passes them.
+# two decode, element by element and quoted, to the pinned rules' lines, so a
+# check that compares text lines rather than JSON values passes them.
 for key in deny allow; do
 	[ "$key" = deny ] && p=$deny_pin || p=$pin
 	smug=$(awk 'BEGIN { printf "[\"" } NR > 1 { printf "\\\"\\n\\\"" } { printf "%s", $0 } END { printf "\"]" }' "$p") ||
@@ -497,13 +514,72 @@ for key in deny allow; do
 	jq -e --arg k "$key" '.permissions[$k] | type == "object"' "${tmp:?}/obj$key.json" > /dev/null ||
 		fail "selftest: obj$key.json is not an object $key"
 	for c in dup smug obj; do
+		differs "$c$key"
 		! pin_ok "${tmp:?}/$c$key.json" "$key" "$p" || fail "selftest: a duplicate $key key ($c) was accepted"
 	done
 done
-# A bare NaN, Infinity or -Infinity, which jq reads as a number and
-# ECMAScript's JSON.parse refuses, is refused.
+# refused <name> <words>: check_settings refuses <name>.json and says <words>,
+# so a line taken out of check_settings, or a copy refused for another
+# reason, fails here.
+refused()
+{
+	differs "$1"
+	out=$( (check_settings "${tmp:?}/$1.json") 2>&1) && fail "selftest: $1.json was accepted"
+	case $out in
+	*"$2"*) ;;
+	*) fail "selftest: $1.json: expected \"$2\", got: $out" ;;
+	esac
+}
+# added <name> <line> <words> [<anchor>]: refused, on a copy at_anchor builds.
+added()
+{
+	at_anchor "$settings" "$2" "${tmp:?}/$1.json" "${4:-}"
+	refused "$1" "$3"
+}
+# changed <name> <filter> <words>: refused, on a copy jq makes of $settings,
+# whatever rules and timeouts it holds.
+changed()
+{
+	jq "$2" "$settings" > "${tmp:?}/$1.json" || fail "selftest: jq failed on $1"
+	refused "$1" "$3"
+}
+# The live file as jq writes it passes, so each copy jq makes below is
+# refused for its change, not for its layout.
+jq . "$settings" > "${tmp:?}/live.json"
+( check_settings "${tmp:?}/live.json" )
+changed deny '.permissions.deny += ["x"]' "permissions.deny in"
+changed allow '.permissions.allow += ["x"]' "permissions.allow in"
+# The hooks: all of them under an unknown key; a new event, its hook of
+# another type; a hook less; a changed type; a changed timeout; and a hook
+# more, spelled with a blank before a colon, which jq does not write.
+changed wrap '.hooks |= {x: .}' "the hooks in"
+changed event '.hooks.x = [{hooks: [{type: "http", url: "x"}]}]' "the hooks in"
+changed gone 'del(first(.hooks[][].hooks[]))' "the hooks in"
+changed type 'first(.hooks[][].hooks[]).type += "x"' "the hooks in"
+changed timeout 'first(.hooks[][].hooks[] | select(.timeout)).timeout += 1' "the hooks in"
+jq 'first(.hooks[][].hooks) += [{selftest: 1}]' "$settings" > "${tmp:?}/more.json"
+at_anchor "${tmp:?}/more.json" '"type": "command", "command" : "x",' "${tmp:?}/blank.json" '            "selftest": 1'
+refused blank "the hooks in"
+# A top level or a permissions that is no object, and Python's own message
+# for a syntax error, with the line and the column.
+echo '[]' > "${tmp:?}/list.json"
+refused list "is refused: the top level, or permissions in it, is not an object"
+changed null '.permissions = null' "is refused: the top level, or permissions in it, is not an object"
+printf '{\nx\n' > "${tmp:?}/syntax.json"
+refused syntax "line 2 column 1 (char 2)"
+# A bare NaN, Infinity or -Infinity, which jq reads as a number.
 for v in NaN Infinity -Infinity; do
-	at_anchor "$settings" "    , \"x\": $v" "${tmp:?}/const.json"
-	! json_ok "${tmp:?}/const.json" || fail "selftest: a bare $v in a copy of $settings was accepted"
+	added const "    , \"x\": $v" "not JSON: $v"
 done
+# A key outside known_keys, in permissions and at the top level.
+changed bypass '.permissions.defaultMode = "bypassPermissions"' '"permissions.defaultMode" is not in known_keys'
+changed newperm '.permissions.x = 1' '"permissions.x" is not in known_keys'
+changed nohooks '.disableAllHooks = true' '"top.disableAllHooks" is not in known_keys'
+changed newtop '.x = 1' '"top.x" is not in known_keys'
+# A key given twice, whichever value a reader takes.
+refused dupallow 'the key "allow" is given twice'
+added dupmode '    , "defaultMode": "bypassPermissions", "defaultMode": "default"' 'the key "defaultMode" is given twice'
+added dupperm '  , "permissions": {"defaultMode": "bypassPermissions"}' 'the key "permissions" is given twice' '}'
+added duphooks '  , "hooks": {}' 'the key "hooks" is given twice' '}'
+[ "${checked:-}" = "$settings" ] || fail "check_settings did not run on $settings"
 echo "$me: ok"

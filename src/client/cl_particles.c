@@ -92,9 +92,9 @@ CL_ParticleEffect2(vec3_t org, vec3_t dir, int color, int count)
 	int i, j;
 	cparticle_t *p;
 	float d;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < count; i++)
 	{
@@ -133,9 +133,9 @@ CL_ParticleEffect3(vec3_t org, vec3_t dir, int color, int count)
 	int i, j;
 	cparticle_t *p;
 	float d;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < count; i++)
 	{
@@ -187,12 +187,14 @@ CL_AddParticles(void)
 
 		if (p->alphavel != INSTANT_PARTICLE)
 		{
-			time = (cl.time - p->time) * 0.001;
+			int age = CL_EffectAge(cl.time, p->time);
+
+			time = age * 0.001;
 			alpha = p->alpha + time * p->alphavel;
 
-			if (alpha <= 0)
+			if ((age < 0) || (alpha <= 0))
 			{
-				/* faded out */
+				/* faded out, or the time jumped back */
 				p->next = free_particles;
 				free_particles = p;
 				continue;
@@ -248,9 +250,9 @@ CL_GenericParticleEffect(vec3_t org, vec3_t dir, int color,
 	int i, j;
 	cparticle_t *p;
 	float d;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < count; i++)
 	{

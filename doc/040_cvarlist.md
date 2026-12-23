@@ -39,7 +39,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **datadir**: Directory from which the game data is loaded. Can be used
   in startup scripts, to test binaries, etc. If not set, the directory
-  containing the binaries is used.
+  containing the binaries is used. On a Mac a folder that was chosen
+  earlier in the app's window is used too, when no other place has the
+  game data (see the [Installation Guide](020_installation.md)).
 
 * **portable**: Makes Quake II portable, all runtime data like the the
   config, savegames and so on is stored next to the executable and not
@@ -92,7 +94,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **maxclients**: The number of player slots of the server. `1` (the
   default of the engine) is a single-player game. Latched, and advertised
-  in the server info.
+  in the server info. A game that starts uses a whole number: the fraction
+  is cut off, and a value below `2`, or one that is no number, becomes `8`
+  in a deathmatch and `4` in a coop game. A save that names one client keeps
+  the `1`.
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
   A name, skin, address or host name that a server wrote is not saved when
@@ -523,8 +528,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   crosshair. The value given is the scale factor, a factor of `1` means
   no scaling. Values greater `1` make the objects bigger, values lower 1
   smaller. The special value `-1` (default) sets the optimal scaling
-  factor for the current resolution. All cvars are set through the
-  scaling slider in the video menu.
+  factor for the current resolution. A value that is not a finite number
+  (`nan`, `inf`, `-inf`) counts as `1`. All four are set by "ui scale" in
+  the video menu.
+  In the menu it applies at once.
 
 * **crosshair_color_r** / **crosshair_color_g** / **crosshair_color_b**:
   Set the red, green and blue color components of the crosshair. Each
@@ -537,8 +544,11 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   pixels wide. Set *r_mode* to `-1` to use the custom resolution.
 
 * **iOS, iPadOS and the screen's own size**: On iPhone and iPad the
-  window is always the whole screen, in landscape (either way up), at
-  the screen's own pixels. The 3D view fills the screen: it goes on
+  window is always the whole screen, in portrait or in landscape (either
+  way up) as the device is held, at the screen's own pixels. An iPad held
+  upright but upside down is not followed. With iOS's portrait orientation
+  lock on, iOS keeps the app in portrait. The 3D view
+  fills the screen: it goes on
   under the rounded corners, the sensor housing and the home indicator.
   The HUD, the crosshair, the console, the menus and the touch controls
   lie inside the safe area, clear of them, and the part of the view in
@@ -558,7 +568,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   have no effect: the engine sets the first two itself when it starts
   the video, and the video menu shows the mode, fullscreen, display,
   vertical sync and renderer items greyed with their reasons. A change
-  of the safe area, as in a turn between the two landscape positions,
+  of the window's size or of the safe area, as in a turn of the device,
   is followed on the next frame, with no restart of the video.
 
 * **r_farsee**: Normally Quake II renders only up to 4096 units. If set
@@ -576,11 +586,14 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   Set to `1` for normal vsync and `2` for adaptive vsync. The Metal
   renderer turns the display sync of its layer on for any value but `0`
   and takes a change without `vid_restart`.
+  In the menu it applies at once.
 
 * **r_anisotropic**: Anisotropic filtering. Possible values are
   dependent on the GPU driver, most of them support `1`, `2`, `4`, `8`
   and `16`. Anisotropic filtering gives a huge improvement to texture
-  quality by a negligible performance impact.
+  quality by a negligible performance impact. Every renderer takes
+  a change without `vid_restart`.
+  In the menu it applies at once.
 
 * **r_msaa_samples**: Full scene anti aliasing samples. The number of
   samples depends on the GPU driver, most drivers support at least `2`,
@@ -588,6 +601,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   to the highest number of samples supported. Especially on OpenGL 3.2
   anti aliasing is expensive and can lead to a huge performance hit, so
   try setting it to a lower value if the framerate is too low.
+  Read as the renderer starts: after a change in the menu it restarts
+  by itself when the page is left. The software and the Metal renderer
+  do not use it.
 
 * **r_videos_unfiltered**: If set to `1`, don't use bilinear texture
   filtering on videos (defaults to `0`).
@@ -630,8 +646,15 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the window in realtime via shaders (on all platforms). The
   OpenGL 1.4 renderer requires a
   `vid_restart` since gamma values are precomputed at renderer start
-  only, and so does the Metal renderer. On MacOS the situation is similar; `vid_restart` is required.
-  This cvar is also set by the brightness slider in the video menu.
+  only, and so does the Metal renderer. The brightness slider in the
+  video menu sets it: with those two renderers the renderer restarts by
+  itself when the page is left, with the others it applies at once.
+
+* **r_mode**: The video mode, by its number in `r_listmodes`; `-1` is
+  `r_customwidth` x `r_customheight`, `-2` the size of the desktop. Read
+  as the renderer starts, so it needs a `vid_restart`.
+  In the video menu it waits for "apply", which then asks whether to keep
+  it: without a yes in 15 seconds the old one is back.
 
 * **vid_fullscreen**: Sets the fullscreen mode. When set to `0` (the
   default) the game runs in window mode. When set to `1` the games
@@ -646,6 +669,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   falls back to a window, because the requested `r_mode` is invalid
   or the fullscreen window could not be made, it is set to `0`, so
   the next start opens a window too.
+  In the video menu it waits for "apply", which then asks whether to keep
+  it: without a yes in 15 seconds the old one is back.
 
 * **vid_highdpiaware**: When set to `1` the client is high DPI aware
   and scales the window (and thus the requested resolution) by the
@@ -677,14 +702,19 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **vid_preset_saved**: The player's own values of the graphics
   presets' settings, kept by the video menu just before it first writes
-  a preset (TASK354), as `<cvar>=<value>` words. It exists from the
-  start of the client and is saved with the configuration; it is empty
-  (the default) when nothing is kept. A server's line may not set it (it
-  is player-only, as `nextserver` and `nextdemo` are), and a table value
-  a server wrote is left out of the save. Video options,
+  a preset, as its page is left (TASK354), as `<cvar>=<value>` words. It
+  exists from the start of the client and is saved with the configuration;
+  it is empty (the default) when nothing is kept. A server's line may not
+  set it (it is player-only, as `nextserver` and `nextdemo` are), and a
+  table value a server wrote is left out of the save. Video options,
   "preset actions...", "restore my settings" writes them back, reading
-  only the presets' cvars and only numbers, and empties it. The
-  presets, the first item of Video options (Metal renderer only), set:
+  only the presets' cvars and only numbers, and empties it. The first
+  word, `preset=<number>`, is the preset applied last (`0` Performance,
+  `1` Balanced, `2` Quality); it is there alone when a server had written
+  every setting. After a preset that the renderer does not start with it
+  is as it was before that one. The presets, the first item of Video
+  options (Metal renderer only, see
+  [Graphics presets](030_configuration.md#graphics-presets)), set:
 
   | | Performance | Balanced | Quality |
   | --- | --- | --- | --- |
@@ -692,14 +722,16 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   | `r_metalfx` | `2` (temporal) | `2` | `2` |
   | `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
   | `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
-  | `r_anisotropic` (restart) | `16` (until timed) | `16` | `16` |
+  | `r_anisotropic` | `16` (until timed) | `16` | `16` |
   | `r_md5` (restart) | `0` | `1` | `1` |
   | `r_retexturing` (restart) | `0` | `1` | `1` |
   | `r_hdr` | `0` | `0` | `0` |
 
-  "Not set": Performance leaves the denoiser as it is. Without ray
-  tracing Balanced and Quality write `r_presentation 0`. The two values
-  marked "until timed" are placeholders until the presets are timed.
+  "(restart)": the renderer takes the setting at a `vid_restart`, the
+  others in the next frames. "Not set": Performance leaves the denoiser
+  as it is. Without ray tracing Balanced and Quality write
+  `r_presentation 0`. The two values marked "until timed" are
+  placeholders until the presets are timed.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
@@ -707,7 +739,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   on macOS also `metal` for the native Metal renderer, when it is built
   (`make ref_metal`). When the selected renderer fails to load the next
   one is tried, in the order `gl3`, `gl1`, `soft`; on macOS `gl3`,
-  `metal`, `gl1`, `soft`. A configuration from upstream Yamagi Quake II
+  `metal`, `gl1`, `soft`; and after `soft` the one that ran before, if
+  one did, once. A configuration from upstream Yamagi Quake II
   may name `gl4` (OpenGL 4.6) or `vk` (Vulkan), which this fork does not
   build: no library is found and the order above is tried from `gl3`;
   the video menu shows a name it does not know as `[Custom]`. The library
@@ -716,6 +749,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   it. The iOS build has `metal` linked in, uses it whatever this cvar
   says and leaves the cvar as it is. The menu's renderer settings are
   those of the renderer that runs, not of the name in this cvar.
+  In the video menu it waits for "apply", which then asks whether to keep
+  it: without a yes in 15 seconds the old one is back.
 
 
 ## Graphics (GL renderers only)
@@ -753,11 +788,15 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **gl1_intensity**: Sets the color intensity. Must be a floating point
   value, at least `1.0` - default is `2.0`. Applied when textures are
   loaded, so it needs a `vid_restart` (the Metal renderer takes it too).
+  After a change in the menu the renderer restarts by itself
+  when the page is left.
 
 * **gl1_minlight**: Sets the minimum light level on screen. Increasing
   this illuminates darker scenes, at the expense of the atmosphere.
   Possible values go from `0` (default, show the full spectrum of light
   & dark) to `255` (equal to `r_fullbright 1`). Requires `vid_restart`.
+  After a change in the menu the renderer restarts by itself
+  when the page is left.
 
 * **gl1_multitexture**: Enables (`1`, default) the blending of color and
   light textures on a single drawing pass; disabling this (`0`) does one
@@ -769,6 +808,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   values are `0` (no overbright bits), `1` (more correct lighting for
   liquids), `2` (scale lighting by factor 2), and `4` (scale by factor
   4). Applied in realtime, does not need `vid_restart`.
+  In the menu it applies at once.
 
 * **gl1_particle_size**: The size of a particle point at a window
   height of 480; it is scaled with the height. Defaults to `40`. The
@@ -832,6 +872,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   value between 0.0 (completely dark) and 256.0 (very bright).  Good
   values are between `1.0` and `2.0`, default is `1.5`.  Applied in
   realtime via shader, so it does not need a `vid_restart`.
+  In the menu it applies at once.
 
 * **gl3_intensity_2D**: The same for 2D rendering (HUD, menu, console,
   videos)
@@ -847,6 +888,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   to OpenGL 1.4 `gl1_overbrightbits`, but allows any floating point
   number. Default is `1.3`. In the OpenGL 3.2 renderer, no lighting
   fixes for water are needed, so `1.0` has no special meaning.
+  In the menu it applies at once.
 
 * **gl3_particle_size**: The size of particles - Default is `40`.
 
@@ -860,6 +902,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **gl3_colorlight**: When set to `0`, the lights and lightmaps are
   colorless (greyscale-only), like in the original soft renderer.
   Default is `1`.
+  In the menu it applies at once.
 
 * **gl3_usefbo**: When set to `1` (the default), an OpenGL Framebuffer
   Object is used to implement a warping underwater-effect (like the
@@ -993,6 +1036,7 @@ has) is not drawn.
   layer's colour space comes into it and does not change. While `r_hdr 1`
   is in force, which sets the layer's colour space, the video menu's
   "colour space" item is greyed with "set by HDR".
+  In the menu it applies at once.
 
 * **metal_hud**: Apple's Metal performance HUD on the Metal renderer's
   layer (`CAMetalLayer.developerHUDProperties`). `1` shows it, `0` (the
@@ -1034,8 +1078,10 @@ generation and the denoiser), on the "renderer options..." page of the
 video menu, with the lighting items of each renderer. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
-The items write their cvars with `apply`, which restarts the renderer, and
-show what the renderer kept. A scaler mode that `r_metalfx_modes` lacks is
+The items write their cvars at once, and the renderer takes them at the next
+frame, but for "color intensity" and "min. light level" under OpenGL 1.4 and
+Metal, for which it restarts when the page is left. A scaler mode that
+`r_metalfx_modes` lacks is
 marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
 skips it too.
 
@@ -1191,6 +1237,7 @@ skips it too.
   while the view is scaled down, `0` on a GPU without the temporal scaler.
   Other renderers do not have it. Saved with the configuration; applies
   from the next frame.
+  In the menu it applies at once.
 
 * **r_metalfx_interp**: Frame generation with `MTLFXFrameInterpolator`,
   a development option. Frame generation is not built yet: on every GPU
@@ -1219,10 +1266,12 @@ skips it too.
   (`rt_preset`) and the A/B toggle (`rt_ab`) hold it, so the settings
   optimizer can try a size without writing it; a preset saved before it
   was held loads with the current value kept.
+  In the menu it applies at once.
 
 * **r_presentation**: The Metal renderer's presentation, the look of the
-  whole picture, as one number; the video menu's "presentation" item,
-  whose Apply runs a `vid_restart`. `0` (the default) is *Stock*: the
+  whole picture, as one number; the "presentation" item of the video menu
+  and of the Tuning screen, after which the renderer restarts by itself
+  when the page is left. `0` (the default) is *Stock*: the
   renderer as it is, each `r_rt_*` effect switch doing what it is set to.
   `1` is *Enhanced*: the stock lighting with the ray-traced effects on,
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` read as `1`
@@ -1399,6 +1448,7 @@ is.
   renderer runs it (the presentation's or the A/B harness's B side's
   value where one decides it, with that as the reason). Saved
   with the configuration; applies from the next frame.
+  In the menu it applies at once.
 
 * **r_rt_ao_scale**: The share of the 3D view's width and height that
   `r_rt_ao` traces its rays at: `1` traces every pixel, `0.5` (the
@@ -1416,6 +1466,7 @@ is.
   Saved with the configuration; applies from the next frame.
   Can be set from Video options > Ray tracing (TASK194), live. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
   `ref_metal: ray tracing: none on this device: the effect scales do nothing`.
+  In the menu it applies at once.
 
 * **r_rt_ao_seed**: A development setting of the Metal renderer's
   `r_rt_ao`: with `0` (the default) the rays' blue-noise pattern moves on
@@ -1498,6 +1549,7 @@ is.
   on, a `metal_stats: denoiser`
   line names the denoiser that ran, and at `2` the `metalfx` line names
   the `temporal denoised` scaler.
+  In the menu it applies at once.
 
 * **r_rt_direct**: The switch of the Metal renderer's direct light under
   the *Ray traced* presentation (`r_presentation 3`, TASK188), which reads
@@ -2301,6 +2353,7 @@ is.
   finite number as `0`. In the video menu's renderer options as "water
   reflections" (greyed while `r_rt_water` is off). Saved with the
   configuration; applies from the next frame.
+  In the menu it applies at once.
 
 * **r_rt_water_scale**: The share of the 3D view's width and height
   that `r_rt_water` traces its reflections at. `1` (the default) traces
@@ -2397,7 +2450,7 @@ is.
   run, `1` a timed play (a trial, or the play of the player's own
   settings after the probe), `2` the probe (the first, untimed play). The
   console cannot set it. The Metal renderer reads it and changes nothing
-  while it is `0`.
+  while it is `0`. Not saved.
 
 * **optimize_target**: The settings optimizer's target, a frame rate
   (`60`, the default) or a frame time with an `ms` suffix (`12ms`). A
@@ -2443,8 +2496,8 @@ is.
   is filled. To get the defaults back,
   unbind the controller buttons (`unbind` each, or delete their `bind`
   lines from `config.cfg`), set `joy_autobind 1` and connect the
-  controller again. A "restore defaults" entry in the controls menu is
-  planned (TASK337). The iOS touch controls do not count as a
+  controller again. Or choose "presets & defaults" in the controls menu,
+  then "the controller's defaults". The iOS touch controls do not count as a
   controller.
 
 * **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As
@@ -2597,12 +2650,26 @@ pressed only while touch is the only input, see `in_touch`.
 The layout is made inside the screen's safe area, clear of the rounded
 corners from iOS 26. The left half is the move stick and the right half
 the look stick, both floating: the origin is where the finger lands. In a
-landscape or square window buttons are in the lower right (fire, jump,
-use item, crouch, next weapon) and at the top (menu, console). In a window
-taller than it is wide the sticks are at the bottom, in the lower two
-fifths at most; on top of them fire, jump and use item are at the right
-edge and crouch and next weapon at the left; menu and console stay at the
-top.
+landscape or square safe area buttons are in the lower right (fire, jump,
+use item, crouch, next weapon, previous weapon) and at the top (inventory,
+menu, console, help computer). In a safe area taller than it is wide the
+sticks are at the bottom, in the lower two fifths at most; on top of them
+fire, jump and use item are at the right edge and crouch, next weapon and
+previous weapon at the left; the four others stay at the top.
+
+Each button but the menu button presses a key of the virtual gamepad and
+does what that key is bound to: inventory is `BTN_BACK`, help computer
+`DP_UP` and previous weapon `SHOULDR_LEFT`. With the default bindings a
+second tap on inventory or help computer closes it.
+
+While the inventory is open, the previous weapon and the next weapon
+button are labelled `^` and `v` and move the selection in its list up and
+down: they press `DP_LEFT` (`invprev`) and `DP_RIGHT` (`invnext`). Use item
+uses the selected item, and every other button and both sticks do what they
+always do. The labels change when the server's answer to the tap on
+inventory arrives; until then the two still change the weapon, as they say.
+A finger that is on one of the two at that moment has to lift before it
+presses again.
 
 The controls are drawn with outlines inside the safe area, nothing else
 is added to the frame: in the game a ring for each stick (where a finger
@@ -2618,8 +2685,9 @@ gamepad hides the controls (`in_touch`).
   configuration changes it. `0` lets go of every button and stick that is
   held, and leaves only what the menus need while touch is the only input:
   the menu button in the game, and the d-pad, OK, Back and the console
-  button in a menu, the console or a chat message, so that a person with no
-  keyboard or gamepad can turn the controls on again. While a scoreboard,
+  button in a menu, the console or a chat message, where a menu's items can
+  still be tapped, so that a person with no keyboard or gamepad can turn the
+  controls on again. While a scoreboard,
   the help computer or the inventory is up, the menu button's first press
   puts it away and counts as any key, which ends a deathmatch intermission
   after its five seconds; if it is still up, the next press opens the menu.
@@ -2638,27 +2706,40 @@ gamepad hides the controls (`in_touch`).
 
 * **in_touch_scale**: Size of the buttons and the stick radius, from
   `0.5` to `2`; a value outside is held to the range. Default `1`. The
-  "touch size" item of the controller page.
+  "touch size" item of the controller page. On a phone held upright the
+  buttons are never smaller than 44 points, so there only the stick radius
+  changes below about `0.9`, and only the buttons grow above about `1.1`.
 
 * **in_touch_swap**: `1` mirrors the layout, the move stick on the right
   and the buttons on the left. Default `0`. The "left-handed" item of
   the controller page.
 
-On iOS, a first start (no `config.cfg` yet) binds the gamepad keys that
-are not bound, once per start (a change of the game directory does not
-bind again): `TRIG_RIGHT` to `+attack`, `BTN_SOUTH` to `+moveup`,
-`BTN_EAST` to `+movedown`, `BTN_NORTH` to `weapnext`, `BTN_WEST` to
-`invuse`, `SHOULDR_LEFT` to `weapprev`, `SHOULDR_RIGHT` to `weapnext`,
-`BTN_BACK` to `inven` and `BTN_MISC1` (the console button) to
-`toggleconsole`. A binding that is already there is kept, and `START`
-is the menu key. Other platforms bind none of them. The on-screen
-keyboard of iOS shows only while the console, a chat message or a
-menu's text field takes text. It is plain text: no autocorrect, no
-prediction and no capital for the first letter. If the system hides it
-(the hide key of an iPad) while text is still wanted, it is shown again,
-a few times in a row at most, so a keyboard that cannot be shown (a
-hardware keyboard) is not asked for on every frame. If the system's
-text input cannot be set up as plain text, the keyboard stays off.
+On iOS, tvOS and visionOS, a first start (no `config.cfg` yet) binds the
+gamepad keys that are not bound, once per start (a change of the game
+directory does not bind again): `TRIG_RIGHT` to `+attack`, `BTN_SOUTH`
+to `+moveup`, `BTN_EAST` to `+movedown`, `BTN_NORTH` to `weapnext`,
+`BTN_WEST` to `invuse`, `SHOULDR_LEFT` to `weapprev`, `SHOULDR_RIGHT` to
+`weapnext`, `BTN_BACK` to `inven`, `DP_LEFT` to `invprev`, `DP_RIGHT` to
+`invnext`, `DP_UP` to `cmd help` and `BTN_MISC1` (the console button) to
+`toggleconsole`. A binding that is already there is kept, and `START` is
+the menu key. A `config.cfg` written before `DP_UP` was in this list
+leaves it unbound, unless the player or the first connected controller
+bound it, and the help computer's button then only prints that the key
+is unbound ("DP_UP (258) is unbound, hit F4 to set."): bind it with
+`bind DP_UP "cmd help"` in the console, or by touch on the controller
+page's "customize buttons" ("help computer", OK, then the d-pad's up).
+The same goes for `DP_LEFT` and `DP_RIGHT`, which move the selection in
+the open inventory, by touch and on a controller: bind them with `bind
+DP_LEFT "invprev"` and `bind DP_RIGHT "invnext"`, or on that page ("prev
+item", OK, the d-pad's left; "next item", OK, the d-pad's right). Other
+platforms bind none of them. The on-screen keyboard of iOS shows only
+while the console, a chat message or a menu's text field takes text. It
+is plain text: no autocorrect, no prediction and no capital for the
+first letter. If the system hides it (the hide key of an iPad) while
+text is still wanted, it is shown again, a few times in a row at most,
+so a keyboard that cannot be shown (a hardware keyboard) is not asked
+for on every frame. If the system's text input cannot be set up as plain
+text, the keyboard stays off.
 
 
 ## cvar operations

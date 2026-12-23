@@ -373,15 +373,28 @@ void Cbuf_Init(void);
 void Cbuf_AddText(const char *text);
 
 /* as new commands are generated from the console or keybindings, */
-/* the text is added to the end of the command buffer. */
+/* the text is added to the end of the command buffer. Text that does not */
+/* fit is refused as a whole, with a message. */
+
+void Cbuf_AddLine(const char *text);
+
+/* Cbuf_AddText for the text of one line and its line end: both or neither */
+/* go into a full buffer. A caller that has a line in pieces uses this, */
+/* never one call for each piece. */
 
 void Cbuf_InsertText(char *text);
 
 /* when a command wants to issue other commands immediately, the text is */
 /* inserted at the beginning of the buffer, before any remaining unexecuted */
-/* commands. */
+/* commands. If they do not all fit, the text is refused with a message and */
+/* the commands stay. */
+
+qboolean Cbuf_Fits(size_t len);
+
+/* whether that many bytes can be added at the end */
 
 void Cbuf_AddServerText(const char *text);
+void Cbuf_AddBindingLine(const char *text, qboolean server, const char *key);
 void Cbuf_DropServerText(void);
 
 /* svc_stufftext text from a server is added at the end like */
@@ -393,11 +406,13 @@ void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
 
-void Cbuf_AddConfigText(const char *text);
+void Cbuf_AddConfigText(const char *text, qboolean start);
 
 /* The same for the exec of the player's own config files */
 /* (Qcommon_ExecConfigs). When they run because of a server, their lines */
-/* neither send rcon nor hold a secret's value (FIX454). */
+/* neither send rcon nor hold a secret's value (FIX454). start is for the */
+/* lines of a load up to the exec of config.cfg: when one runs, config.cfg */
+/* is not loaded any more (Qcommon_ConfigNotLoaded, FIX491). */
 
 void Cbuf_SetCvarHeld(const char *var_name, const char *value);
 
@@ -406,13 +421,17 @@ void Cbuf_SetCvarHeld(const char *var_name, const char *value);
 
 qboolean Cbuf_ExecutingServerText(void);
 
-/* true while Cbuf_Execute runs a line that holds any of the server's */
-/* bytes: a command that refuses a server's use refuses it then. */
-/* A line's source is its own bytes', also in a Cbuf_Execute nested */
-/* inside a server line (FIX156). */
+/* true while Cbuf_Execute runs a line of the server's bytes: a command */
+/* that refuses a server's use refuses it then. No line holds bytes of */
+/* both (FIX461), and a line's source is its own bytes', also in a */
+/* Cbuf_Execute nested inside a server line (FIX156). */
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
+
+void Cbuf_ForgetConfig(void);
+
+/* what waits of a config.cfg is no longer that of the game directory */
 
 void Cbuf_ResetSource(void);
 
@@ -566,6 +585,9 @@ extern cvar_t *cvar_vars;
 
 cvar_t *Cvar_Get(const char *var_name, const char *value, int flags);
 
+/* the variable, NULL if there is none: registers nothing */
+cvar_t *Cvar_FindVar(const char *var_name);
+
 /* creates the variable if it doesn't exist, or returns the existing one */
 /* if it exists, the value will not be changed, but flags will be ORed in */
 /* that allows variables to be unarchived without needing bitflags */
@@ -610,6 +632,10 @@ void Cvar_RestoreGame(void);
 
 /* the game directory of the player again, when a connection ends */
 
+void Cvar_PutBack(const char *var_name, const char *value, qboolean servers);
+
+/* the value the cvar had before, and its writer: a server's line, or not */
+
 float Cvar_VariableValue(const char *var_name);
 
 /* returns 0 if not defined or non numeric */
@@ -629,6 +655,24 @@ qboolean Cvar_ServerWrote(const char *var_name);
 /* the player's text has not written it since (FIX158): vstr queues it */
 /* as server text, and a line that expands it with $ is the server's. */
 /* This is the one place that says so; gamedir goes with game (FIX454). */
+
+const char *Cvar_ServerReplaced(const char *var_name);
+
+/* the value such a server line replaced, the first of them; "" if none */
+/* is known (FIX444): a menu asks it whether the player had the number. */
+/* The string is valid until the next write of that cvar: a caller that */
+/* needs it longer copies it. */
+
+void Cvar_Borrow(const char *var_name, const char *value);
+void Cvar_GiveBack(const char *var_name);
+
+/* sets a registered cvar for the engine's use (FIX483). Until GiveBack, */
+/* the configuration has the value from before, and the player's text sets */
+/* that one; a server's text and the engine still set the cvar itself. */
+/* With a value, only for a plain cvar: not one that is CVAR_NOSET or */
+/* CVAR_LATCH, or that a server's line created. */
+/* A NULL value sets nothing and is for good: the cvar holds what the */
+/* engine reports, no setting, and is never saved. */
 
 char *Cvar_CompleteVariable(char *partial);
 
@@ -658,7 +702,8 @@ qboolean Cvar_Command(void);
 void Cvar_WriteVariables(const char *path);
 
 /* appends lines containing "set variable value" for all variables */
-/* with the archive flag set to true. */
+/* with the archive flag set to true, but not what a server wrote, and */
+/* not the value Cvar_Borrow set. */
 
 void Cvar_Init(void);
 
@@ -885,6 +930,30 @@ qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
 
+/* The game data folder a player chose on macOS (TASK361): the macOS client
+   and the unit tests only, see src/common/filesystem.c. */
+#define DATADIR_FILE "datadir.path"
+
+typedef enum
+{
+	DATADIR_CHOSEN,   /* the player chose a folder */
+	DATADIR_DECLINED, /* the player quit or cancelled */
+	DATADIR_FAILED    /* the window could not be shown */
+} dataDirAnswer_t;
+
+/* Asks the player for a folder. dir is set only for DATADIR_CHOSEN. */
+typedef dataDirAnswer_t (*fsAskDataDir_t)(const char *text, char *dir, size_t len);
+
+qboolean FS_ReadDataDir(char *dir, size_t len);
+qboolean FS_WriteDataDir(const char *dir);
+qboolean FS_FindGameData(void);
+dataDirAnswer_t FS_AskGameData(fsAskDataDir_t ask);
+void FS_ChooseGameData(qboolean (*opened)(void), fsAskDataDir_t ask);
+
+/* src/client/vid/vid.c, the macOS client only */
+qboolean VID_OpenedByFinder(void);
+dataDirAnswer_t VID_AskDataDir(const char *text, char *dir, size_t len);
+
 /* a null buffer will just return the file length without loading */
 /* a -1 length is not present */
 
@@ -894,6 +963,7 @@ void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
 qboolean FS_CreatePathTry(const char *path);
 qboolean FS_CreatePathTryKept(const char *path, size_t *there);
+qboolean FS_CreatePathTryNamed(const char *path, size_t *there);
 qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
 void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);
@@ -978,6 +1048,11 @@ extern int time_after_ref;
 
 void Qcommon_Init(int argc, char **argv);
 void Qcommon_ExecConfigs(qboolean addEarlyCmds);
+void Qcommon_ConfigNotLoaded(void);
+qboolean Qcommon_ConfigAsked(const char *text);
+void Qcommon_ConfigLoaded(void);
+void Qcommon_ConfigWritten(void);
+qboolean Qcommon_ConfigMayBeWritten(void);
 const char* Qcommon_GetInitialGame(void);
 void Qcommon_Shutdown(void);
 
@@ -999,6 +1074,20 @@ void SCR_BeginLoadingPlaque(void);
 void SV_Init(void);
 void SV_Shutdown(char *finalmsg, qboolean reconnect);
 void SV_Frame(int usec);
+
+/* What a savegame slot holds, for the load and save menus. A damaged
+   save is one that `load` refuses for its server.ssv. */
+typedef enum
+{
+	SAVE_EMPTY,
+	SAVE_DAMAGED,
+	SAVE_GOOD
+} savestate_t;
+
+/* the comment field of server.ssv: part of the savegame format */
+#define SAVE_COMMENT_CHARS 32
+
+savestate_t SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS]);
 
 /* How the last demo ended, for the pin harness: nothing has ended yet,
    it reached its end marker, or the file ended before the marker. */
@@ -1028,6 +1117,8 @@ extern qboolean sys_sandbox_home;
 /* Unix backend only, for tests/unit: forget the cached home directory.
    Built only into the unit-test objects. */
 void Sys_ForgetHomeDir(void);
+/* For tests/unit: what Sys_GetBinaryDir returns, when it is set. */
+extern const char *sys_test_binary_dir;
 #endif
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);

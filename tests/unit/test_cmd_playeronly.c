@@ -234,22 +234,24 @@ TEST(cmd_playeronly_refused_add_still_marks)
  * src/, is refused from server text with the line it printed before the
  * registry (docs/runbook/TASK284.md), and a sample of other commands
  * still runs from server text. import_md5 is the real command, as
- * CL_InitLocal registers it; upscale_textures and in_probe are stand-ins
- * registered with the same calls and lines as src/ (input/sdl3.c is not
- * in the suite; the real upscale_textures, from cl_upscale_cmd.c, is
+ * CL_InitLocal registers it; upscale_textures, ios_orientation and in_probe
+ * are stand-ins registered with the same calls and lines as src/
+ * (input/sdl3.c and vid/vid.c are not in the suite; the real upscale_textures, from cl_upscale_cmd.c, is
  * refused from a server's line in test_upscale_cmd.c).
  */
 
 /* the lines traced before the change, as the commands printed them;
    vid_preset_saved (TASK354), s_sdldriver (FIX408) and gl3_libgl, logfile
-   and log_stats (FIX435) are later and print the same cvar line; optimize
-   (FIX436) is later too, and test_optimize.c runs the real one; so are
-   rcon and its two cvars (FIX454), with the real rcon at the end here */
+   and log_stats (FIX435) are later and print the same cvar line;
+   ios_orientation (FIX207) and optimize (FIX436) are later too, and
+   test_optimize.c runs the real optimize; so are rcon and its two cvars
+   (FIX454), with the real rcon at the end here */
 static const struct
 {
 	const char *kind, *name, *arg1, *line;
 } po_before[] = {
 	{ "command", "import_md5", NULL, "import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
+	{ "command", "ios_orientation", NULL, "ios_orientation: refused from a server's or a demo's text\n" },
 	{ "command", "optimize", NULL, OPTIMIZE_SERVER_REFUSAL },
 	{ "command", "setenv", NULL, CL_SETENV_SERVER_REFUSAL },
 	{ "command", "upscale_textures", NULL, "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
@@ -316,6 +318,8 @@ TEST(cmd_playeronly_baseline_equals_before)
 
 	Cmd_AddPlayerCommand("upscale_textures", T_Stand_f, UPSCALE_SERVER_REFUSAL);
 	Cmd_AddPlayerCommand("rcon", T_Stand_f, CL_RCON_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("ios_orientation", T_Stand_f,
+		"ios_orientation: refused from a server's or a demo's text\n");
 
 	/* the real setenv, when test_cl_setenv.c ran first */
 	if (!Cmd_Exists("setenv"))
@@ -451,6 +455,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 
 	Cmd_RemoveCommand("upscale_textures");
 	Cmd_RemoveCommand("rcon");
+	Cmd_RemoveCommand("ios_orientation");
 	Cmd_RemoveCommand("setenv");
 	Cmd_RemoveCommand("in_probe");
 
@@ -530,7 +535,6 @@ static void
 po_press(int key)
 {
 	Key_AddBindingText(key, keybindings[key]);
-	Key_AddBindingText(key, "\n");
 	Cbuf_Execute();
 }
 

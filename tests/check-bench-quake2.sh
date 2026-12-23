@@ -15,6 +15,8 @@
 #     ray-traced or MetalFX case requires the capability, and a case that
 #     runs the temporal scaler is refused on a device with the spatial one
 #     only;
+#   - a key on the first line of a long text (FIX441): read with nothing on
+#     the standard error, also where a write to a left pipe is reported;
 #   - the settings refusals: an unknown word, a bad value, a word given
 #     twice, a missing required word, a cvar the adapter sets itself or one
 #     that picks a directory, a value with "..", a wall too short;
@@ -115,6 +117,8 @@ mkdir -p "${T:?}/bin" "${T:?}/data/baseq2"
 	printf 'if [ -n "${STUB_IOREG_FAIL:-}" ]; then echo "ioreg: cannot read the registry" >&2; exit 1; fi\n'
 	printf '[ -z "${STUB_IOREG_EMPTY:-}" ] || exit 0\n'
 	printf 'echo "+-o Root  <class IORegistryEntry>"\n'
+	# the real one goes on for 80 KB after its root node
+	printf 'awk '"'"'BEGIN { for (i = 0; i < 2000; i++) print "    \\"Filler\\" = 0123456789012345678901234567890123456789" }'"'"'\n'
 	printf 'if [ -n "${STUB_LOCKED:-}" ]; then echo "  \\"CGSSessionScreenIsLocked\\" = Yes"; fi\n'
 } > "${T:?}/bin/ioreg"
 {
@@ -201,6 +205,53 @@ mkcase() {
 		printf 'wall=%s\n' "${4:-40}"
 	} > "${T:?}/$1.case"
 }
+
+# ---- a key read from a long text (FIX441) ------------------------------------
+
+# kv_test <bench root>: bench_kv, q2_word and q2_quiet give their answers, a 0
+# and nothing on the standard error when the line they look for is the first of
+# a text longer than a pipe holds (64 KB). In both shells below a write to a pipe
+# whose reader has left fails and is reported, rather than ending the writer: one
+# ignores SIGPIPE, the other has an EXIT trap, as bench.sh has (bash 3.2 then
+# catches SIGPIPE itself).
+{
+	printf 'settings=pid=1st'
+	awk 'BEGIN { for (i = 0; i < 6000; i++) printf " fill=0123456789012345678901234567890123456789"; print " pid=2nd" }'
+} > "${T:?}/long.case"
+cat > "${T:?}/kv.body" << 'EOF'
+. "$1/core/common.sh"
+. "$1/core/case.sh"
+. "$1/adapters/quake2.sh"
+BENCH_CASE_FILE=$2
+t=$(bench_case_get settings | tr ' ' '\n')
+v=$(bench_kv "$t" pid) && echo "kv $v"
+v=$(bench_kv "$t" none) && echo "none $v"
+v=$(q2_word pid) && echo "word $v"
+v=$(q2_quiet) && echo "quiet" $v
+EOF
+printf '%s\n' 'kv 1st' 'none ' 'word 1st' 'quiet pre.screen=unlocked pre.engines=0' > "${T:?}/kv.want"
+kv_test() {
+	for _kt in "trap '' PIPE" 'trap : EXIT'; do
+		{ printf '%s\n' "$_kt"; cat "${T:?}/kv.body"; } > "${T:?}/kv.sh"
+		sh "${T:?}/kv.sh" "$1" "${T:?}/long.case" > "${T:?}/kv.out" 2> "${T:?}/kv.err" || { echo "$_kt: exited $?"; return 1; }
+		cmp -s "${T:?}/kv.want" "${T:?}/kv.out" || { echo "$_kt: wrong values: $(cat "${T:?}/kv.out")"; return 1; }
+		[ ! -s "${T:?}/kv.err" ] || { echo "$_kt: wrote on the standard error: $(cat "${T:?}/kv.err")"; return 1; }
+	done
+}
+kv_test "$REAL" > "${T:?}/kv.why" || bad "a key read from a long text: $(cat "${T:?}/kv.why")"
+# a mutant for each of the three: the awk leaves at the match again, and the match by a grep -q
+cp -R "$REAL" "${T:?}/kvm"
+for mu in 'core/common.sh@s/n = 1 }/exit }/' 'adapters/quake2.sh@s/n = 1 }/exit }/' \
+	'adapters/quake2.sh@s/^	case $1 in \*"$2"\*) return 0 ;; esac$/	printf "%s\\n" "$1" | grep -qF -e "$2" \&\& return 0/'; do
+	_mf=${mu%%@*}
+	sed "${mu#*@}" "$REAL/$_mf" > "${T:?}/kvm/$_mf"
+	if cmp -s "$REAL/$_mf" "${T:?}/kvm/$_mf"; then
+		bad "the long text mutant ($mu) did not apply"
+	elif kv_test "${T:?}/kvm" > "${T:?}/kv.why" || ! grep -q 'wrote on the standard error' "${T:?}/kv.why"; then
+		bad "the long text mutant ($mu) was not caught: $(cat "${T:?}/kv.why")"
+	fi
+	cp "$REAL/$_mf" "${T:?}/kvm/$_mf"
+done
 
 # ---- every quake2 case -----------------------------------------------------
 
@@ -1232,6 +1283,7 @@ mkdir -p "$G/scripts/pins/scenarios"
 printf 'all:\n' > "$G/Makefile"
 printf 'set cl_lights 1\n' > "$G/scripts/pins/scenarios/world.cfg"
 git -C "$G" init -q > /dev/null 2>&1
+git -C "$G" config maintenance.auto false
 git -C "$G" add Makefile scripts/pins/scenarios/world.cfg
 git -C "$G" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=bench -c user.email=bench@example.invalid \
 	commit -q -m scratch > /dev/null

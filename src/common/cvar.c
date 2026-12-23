@@ -166,7 +166,7 @@ Cvar_InfoValidate(const char *s)
 	return true;
 }
 
-static cvar_t *
+cvar_t *
 Cvar_FindVar(const char *var_name)
 {
 	cvar_t *var;
@@ -378,6 +378,19 @@ typedef enum
 } cvar_writer_t;
 
 static cvar_writer_t cvar_writer;
+
+/* Whose the write is that comes now: WRITER_LINE is the engine's own,
+   outside every line, which nobody's text has chosen. */
+static cvar_writer_t
+Cvar_Writer(void)
+{
+	if (cvar_writer != WRITER_LINE || !Cmd_ExecutingLine())
+	{
+		return cvar_writer;
+	}
+
+	return Cbuf_ExecutingServerText() ? WRITER_SERVER : WRITER_PLAYER;
+}
 
 static cvar_saved_t **
 Cvar_FindSaved(const char *var_name)
@@ -609,6 +622,7 @@ typedef struct cvar_servermark_s
 	char *name;
 	qboolean waits; /* the player's value waits latched: the mark goes
 	                   when the cvar takes it (Cvar_GetLatchedVars) */
+	char *replaced; /* Cvar_ServerReplaced */
 } cvar_servermark_t;
 
 /*
@@ -649,6 +663,7 @@ static void
 Cvar_FreeServerMark(cvar_servermark_t *m)
 {
 	Z_Free(m->name);
+	Z_Free(m->replaced);
 	Z_Free(m);
 }
 
@@ -668,14 +683,28 @@ Cvar_ClearServerMark(const char *var_name)
 }
 
 static void
-Cvar_AddServerMark(const char *var_name)
+Cvar_AddServerMark(const char *var_name, const char *replaced)
 {
 	cvar_servermark_t *m;
 
 	m = Z_Malloc(sizeof(*m));
 	m->name = CopyString(var_name);
+	m->replaced = CopyString(replaced);
 	m->next = cvar_servermarks;
 	cvar_servermarks = m;
+}
+
+static void
+Cvar_SetServerMark(const char *var_name, qboolean server, const char *replaced)
+{
+	if (!server)
+	{
+		Cvar_ClearServerMark(var_name);
+	}
+	else if (!Cvar_FindServerMark(var_name))
+	{
+		Cvar_AddServerMark(var_name, replaced);
+	}
 }
 
 static void
@@ -752,28 +781,40 @@ Cvar_NoteCreated(const cvar_t *var)
  *   was: no text chose the value, so nothing makes it the player's.
  *   Where the engine writes a value that it had from a server or from
  *   the player, it says so (cvar_writer), and that counts as a line's.
+ * replaced is the value the write takes the place of, "" for a cvar it
+ * created and NULL if it changed nothing. The first of a server's writes
+ * keeps it beside the mark (Cvar_ServerReplaced).
  */
 static void
-Cvar_NoteWriter(const cvar_t *var, qboolean changed)
+Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 {
-	cvar_writer_t writer = cvar_writer;
+	cvar_writer_t writer = Cvar_Writer();
 	cvar_servermark_t **found;
 
 	/* for this write alone, not for the lines of the config files that
 	   a new game directory runs */
 	cvar_writer = WRITER_LINE;
 
-	if (!var || !changed || (writer == WRITER_LINE && !Cmd_ExecutingLine()))
+	/* a write that leaves the value as it is changes no owner,
+	   whoever wrote it */
+	if (!var || !replaced)
 	{
 		return;
 	}
 
+	found = Cvar_FindServerMark(var->name);
+
 	if (writer == WRITER_LINE)
 	{
-		writer = Cbuf_ExecutingServerText() ? WRITER_SERVER : WRITER_PLAYER;
-	}
+		/* a menu's write, say, over the server's: the server's next
+		   line does not replace the value that is kept */
+		if (found)
+		{
+			(*found)->replaced[0] = '\0';
+		}
 
-	found = Cvar_FindServerMark(var->name);
+		return;
+	}
 
 	/* a server's write over the player's waiting value, of the very text
 	   that is in force and the player's: nothing of a server's is left */
@@ -794,13 +835,15 @@ Cvar_NoteWriter(const cvar_t *var, qboolean changed)
 
 		Cvar_ClearServerMark(var->name);
 	}
-	else if (found)
+	else if (!found)
 	{
-		(*found)->waits = false;
+		Cvar_AddServerMark(var->name, replaced);
 	}
-	else
+	else if ((*found)->waits)
 	{
-		Cvar_AddServerMark(var->name);
+		/* the player's value that waited is the one that is lost now */
+		(*found)->waits = false;
+		(*found)->replaced = Cvar_CopyString((*found)->replaced, replaced);
 	}
 }
 
@@ -816,6 +859,135 @@ Cvar_ServerWrote(const char *var_name)
 	var_name = Cvar_CheckReplacement(var_name, false);
 
 	return Cvar_FindServerMark(strcmp(var_name, "gamedir") ? var_name : "game") != NULL;
+}
+
+/*
+ * The value the player lost to the server while Cvar_ServerWrote is true:
+ * the one that the first server line since then replaced. "" if there is
+ * none: no server wrote the cvar, one created it, or the engine wrote it
+ * after the server. The string is valid until the next write of that cvar:
+ * a caller that needs it longer copies it.
+ */
+const char *
+Cvar_ServerReplaced(const char *var_name)
+{
+	cvar_servermark_t **found;
+
+	found = Cvar_FindServerMark(Cvar_CheckReplacement(var_name, false));
+
+	return found ? (*found)->replaced : "";
+}
+
+/*
+ * The cvars whose value is the engine's now, not the player's setting
+ * (FIX483), by name, as above. The player's value waits here with its
+ * owner, and Cvar_WriteVariables, the one place that saves a cvar, writes
+ * that one: whatever writes the file, and however the borrower ends.
+ */
+typedef struct cvar_borrowed_s
+{
+	struct cvar_borrowed_s *next;
+	char *name;
+	char *value;     /* NULL: borrowed for good, never saved */
+	qboolean server; /* a server line wrote the value */
+} cvar_borrowed_t;
+
+static cvar_borrowed_t *cvar_borrowed;
+
+static cvar_borrowed_t **
+Cvar_FindBorrowed(const char *var_name)
+{
+	cvar_borrowed_t **b;
+
+	for (b = &cvar_borrowed; *b && strcmp((*b)->name, var_name); b = &(*b)->next)
+	{
+	}
+
+	return b;
+}
+
+static void
+Cvar_FreeBorrowed(cvar_borrowed_t **b)
+{
+	cvar_borrowed_t *gone = *b;
+
+	*b = gone->next;
+	Z_Free(gone->name);
+	Z_Free(gone->value);
+	Z_Free(gone);
+}
+
+void
+Cvar_Borrow(const char *var_name, const char *value)
+{
+	cvar_t *var = Cvar_FindVar(var_name);
+	cvar_borrowed_t *b;
+
+	if (*Cvar_FindBorrowed(var_name) || (value && !var))
+	{
+		return;
+	}
+
+	b = Z_Malloc(sizeof(*b));
+	b->name = CopyString(var_name);
+
+	if (value)
+	{
+		b->value = CopyString(var->string);
+		b->server = Cvar_ServerWrote(var_name);
+		Cvar_SetVar(var, value, true);
+	}
+
+	b->next = cvar_borrowed;
+	cvar_borrowed = b;
+}
+
+void
+Cvar_GiveBack(const char *var_name)
+{
+	cvar_borrowed_t **b = Cvar_FindBorrowed(var_name);
+	char *value = *b ? (*b)->value : NULL;
+
+	if (value)
+	{
+		(*b)->value = NULL; /* so that Cvar_WaitsForGiveBack lets it through */
+		Cvar_ForceSet(var_name, value);
+		/* the value the server's replaced is not known any more */
+		Cvar_SetServerMark(var_name, false, NULL);
+		Cvar_SetServerMark(var_name, (*b)->server, "");
+		Z_Free(value);
+		Cvar_FreeBorrowed(b);
+	}
+}
+
+/*
+ * True if the player's text sets a borrowed cvar: the value waits for
+ * Cvar_GiveBack. The config.cfg that a change of game writes and runs is
+ * such text, and it must not take the value the borrower needs.
+ */
+static qboolean
+Cvar_WaitsForGiveBack(const cvar_t *var, const char *value)
+{
+	cvar_borrowed_t *b = *Cvar_FindBorrowed(var->name);
+
+	if (!b || !b->value || Cvar_Writer() != WRITER_PLAYER)
+	{
+		return false;
+	}
+
+	/* also when that value waits already: the line did not set the cvar */
+	if (strcmp(value, var->string))
+	{
+		Com_Printf("%s is in use and will be changed afterwards.\n", var->name);
+	}
+
+	if (strcmp(value, b->value))
+	{
+		b->value = Cvar_CopyString(b->value, value);
+		b->server = false;
+	}
+
+	return true;
 }
 
 /*
@@ -845,7 +1017,7 @@ Cvar_RefusedValue(const cvar_t *var, const char *value)
 static cvar_t *
 Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 {
-	if (Cvar_RefusedValue(var, value))
+	if (Cvar_RefusedValue(var, value) || Cvar_WaitsForGiveBack(var, value))
 	{
 		return var;
 	}
@@ -867,24 +1039,14 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 
 		if (var->flags & CVAR_LATCH)
 		{
-			if (var->latched_string)
-			{
-				if (strcmp(value, var->latched_string) == 0)
-				{
-					Cvar_NoteWriter(var, false);
-					return var;
-				}
+			/* the value that the write takes the place of */
+			char *latched = var->latched_string;
+			const char *was = latched ? latched : var->string;
 
-				Z_Free(var->latched_string);
-				var->latched_string = NULL;
-			}
-			else
+			if (strcmp(value, was) == 0)
 			{
-				if (strcmp(value, var->string) == 0)
-				{
-					Cvar_NoteWriter(var, false);
-					return var;
-				}
+				Cvar_NoteWriter(var, NULL);
+				return var;
 			}
 
 			/* the latched value is the one the cvar takes next: a
@@ -894,11 +1056,14 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 			{
 				Com_Printf("%s will be changed for next game.\n", var->name);
 				var->latched_string = CopyString(value);
-				Cvar_NoteWriter(var, true);
+				Cvar_NoteWriter(var, was);
+				Z_Free(latched);
 			}
 			else
 			{
-				Cvar_NoteWriter(var, true);
+				var->latched_string = NULL;
+				Cvar_NoteWriter(var, was);
+				Z_Free(latched);
 				var->string = Cvar_CopyString(var->string, value);
 				var->value = (float)strtod(var->string, (char **)NULL);
 
@@ -922,10 +1087,11 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 
 	if (!strcmp(value, var->string))
 	{
-		Cvar_NoteWriter(var, false);
+		Cvar_NoteWriter(var, NULL);
 		return var;
 	}
 
+	Cvar_NoteWriter(var, var->string);
 	var->modified = true;
 
 	if (var->flags & CVAR_USERINFO)
@@ -935,7 +1101,6 @@ Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
 
 	var->string = Cvar_CopyString(var->string, value);
 	var->value = strtod(var->string, (char **)NULL);
-	Cvar_NoteWriter(var, true);
 
 	return var;
 }
@@ -960,7 +1125,7 @@ Cvar_Set2(const char *var_name, const char *value, qboolean force)
 	}
 
 	var = Cvar_GetNew(var_name, value, 0);
-	Cvar_NoteWriter(var, true);
+	Cvar_NoteWriter(var, "");
 	Cvar_NoteCreated(var);
 
 	return var;
@@ -982,7 +1147,6 @@ cvar_t *
 Cvar_FullSet(const char *var_name, const char *value, int flags)
 {
 	cvar_t *var;
-	qboolean changed;
 
 	var_name = Cvar_CheckReplacement(var_name, true);
 	var = Cvar_FindVar(var_name);
@@ -1001,8 +1165,15 @@ Cvar_FullSet(const char *var_name, const char *value, int flags)
 	if (!var)
 	{
 		var = Cvar_GetNew(var_name, value, flags);
-		Cvar_NoteWriter(var, true);
+		Cvar_NoteWriter(var, "");
 		Cvar_NoteCreated(var);
+
+		return var;
+	}
+
+	if (Cvar_WaitsForGiveBack(var, value))
+	{
+		var->flags = flags;
 
 		return var;
 	}
@@ -1021,13 +1192,12 @@ Cvar_FullSet(const char *var_name, const char *value, int flags)
 		value = "";
 	}
 
-	changed = strcmp(var->string, value) != 0;
+	Cvar_NoteWriter(var, strcmp(var->string, value) ? var->string : NULL);
 
 	var->string = Cvar_CopyString(var->string, value);
 	var->value = (float)strtod(var->string, (char **)NULL);
 
 	var->flags = flags;
-	Cvar_NoteWriter(var, changed);
 
 	return var;
 }
@@ -1050,28 +1220,46 @@ Cvar_SetValue(const char *var_name, float value)
 }
 
 /*
+ * A value the cvar had before, with the one who had written it, a server's
+ * line (servers) or not: unlike Cvar_Set also inside a line, whose source is
+ * not the writer (TASK335). A write that was refused, or that waits latched,
+ * changes no owner.
+ */
+void
+Cvar_PutBack(const char *var_name, const char *value, qboolean servers)
+{
+	const cvar_t *var = Cvar_Set(var_name, value);
+
+	if (var && !strcmp(var->string, value))
+	{
+		Cvar_SetServerMark(var->name, servers, "");
+	}
+}
+
+/*
  * Cvar_Set for a value the player chose in a menu (FIX426). A key press
  * runs outside any line, where Cvar_Set keeps the mark of a server that
  * wrote the cvar (Cvar_NoteWriter), and config.cfg would not hold the
  * player's choice. Here the value becomes the player's, also when the
  * server had written the same one. The caller passes a value of its own
  * or the player's, never one a server may have written.
- * Inside a line it is only Cvar_Set: no key was pressed, and the line's
- * source, a server's say, owns what it writes. A write that was refused,
- * or that waits latched, leaves the old value in the cvar, and so its
- * mark too.
+ * So it does in a line of the player's, a key bound to menu_video say,
+ * which leaves the page (TASK368). Inside a server's line it is only
+ * Cvar_Set: no key was pressed, and the server owns what its line writes.
+ * A write that was refused, or that waits latched, leaves the old value in
+ * the cvar, and so its mark too.
  */
 void
 Cvar_SetByPlayer(const char *var_name, const char *value)
 {
-	const cvar_t *var = Cvar_Set(var_name, value);
-
-	if (!var || Cmd_ExecutingLine() || strcmp(var->string, value))
+	if (Cbuf_ExecutingServerText())
 	{
-		return;
+		Cvar_Set(var_name, value);
 	}
-
-	Cvar_ClearServerMark(var->name);
+	else
+	{
+		Cvar_PutBack(var_name, value, false);
+	}
 }
 
 /*
@@ -1396,10 +1584,13 @@ Cvar_WriteVariables(const char *path)
 	{
 		if (var->flags & CVAR_ARCHIVE)
 		{
+			const cvar_borrowed_t *b = *Cvar_FindBorrowed(var->name);
+			const char *value = b ? b->value : var->string;
+
 			/* A cvar a server wrote is not the player's setting: skip it
 			   silently, before the safety check, so a server-written
 			   value is never named by the line below. */
-			if (Cvar_ServerWrote(var->name)) continue;
+			if (!value || (b ? b->server : Cvar_ServerWrote(var->name))) continue;
 
 			/* The tokenizer has no escape and the name is written
 			   unquoted. A quote in the value would end it early, a
@@ -1407,14 +1598,14 @@ Cvar_WriteVariables(const char *path)
 			   space, a control or high byte, a '$' (macro expansion)
 			   or a "//" (comment) would change how the line parses at
 			   the next start. Refuse to write such a cvar. */
-			if (!Cvar_WriteSafe(var->name, var->string))
+			if (!Cvar_WriteSafe(var->name, value))
 			{
 				Com_Printf("Not saving cvar %s: its name or value cannot be written back.\n",
 						var->name);
 				continue;
 			}
 
-			fprintf(f, "set %s \"%s\"\n", var->name, var->string);
+			fprintf(f, "set %s \"%s\"\n", var->name, value);
 		}
 	}
 
@@ -1593,7 +1784,7 @@ Cvar_ResetVar(cvar_t *var)
 
 		if (!strcmp(was, var->default_string))
 		{
-			Cvar_AddServerMark(var->name);
+			Cvar_AddServerMark(var->name, "");
 		}
 	}
 }
@@ -1746,6 +1937,11 @@ Cvar_FreeList(void)
 	cvar_vars = NULL;
 	Cvar_FreeServerMarks();
 	Cvar_SavedDrop();
+
+	while (cvar_borrowed)
+	{
+		Cvar_FreeBorrowed(&cvar_borrowed);
+	}
 }
 
 void

@@ -76,13 +76,14 @@
 #     (FIX435): a server may write vid_renderer, and vid.c is not in the
 #     unit-test suite.
 #
-#  7. a function of src/client/menu/menu.c queues Cbuf_AddText(va()) with a
+#  7. a function of src/client/menu/menu.c queues Cbuf_AddText(va())
+#     or Cbuf_AddLine(va()) with a
 #     name (%s) in it that M_NameFitsCommand did not pass before, in the same
 #     function: a map or a mod whose name would be a second command (FIX435).
 #
 #  8. a function outside src/common/cvar.c writes a cvar (Cvar_Set, _ForceSet,
-#     _FullSet, _SetByPlayer, _SetByServer, _SetBack, _SetByGame,
-#     Cbuf_SetCvarHeld) with a value that is no literal, no choice of two and
+#     _FullSet, _SetByPlayer, _SetByServer, _SetBack, _SetByGame, _PutBack,
+#     _Borrow, Cbuf_SetCvarHeld) with a value that is no literal, no choice of two and
 #     no va() of one number, and no "write" line of the baseline says whose
 #     that value is, or the line counts fewer or more of them (FIX454). A value
 #     that a server wrote must not count as the player's after it. The value is
@@ -207,7 +208,7 @@ function openread(after, skip,    n, i, c, d, q, depth, fl, k) {
 # is the second argument of a cvar write a constant or one number
 function constant(after) {
 	sub(/^[^,]*,[ \t]*/, "", after)
-	return (after ~ /^("[^"]*"|va\("%[id]",[^"]*\)|[^,"]*[?] "[^"]*" : "[^"]*")[ \t]*[,)]/)
+	return (after ~ /^("[^"]*"|NULL|va\("%[id]",[^"]*\)|[^,"]*[?] "[^"]*" : "[^"]*")[ \t]*[,)]/)
 }
 function flush(    f, n, a, i, out) {
 	for (f in isdef) {
@@ -260,7 +261,7 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 				if (!readmode(after)) { wr[owner] = t }
 			} else if (t == "open" || t == "openat") {
 				if (!openread(after, (t == "open") ? 1 : 2)) { wr[owner] = t }
-			} else if (t ~ /^(Cvar_(Set|ForceSet|FullSet|SetByPlayer|SetByServer|SetBack|SetByGame)|Cbuf_SetCvarHeld)$/) {
+			} else if (t ~ /^(Cvar_(Set|ForceSet|FullSet|SetByPlayer|SetByServer|SetBack|SetByGame|PutBack|Borrow)|Cbuf_SetCvarHeld)$/) {
 				if (code !~ /^[ \t]/ || file == "src/common/cvar.c") { }
 				else if (after ~ /^[^,]*,[ \t]*$/) { split_write = owner }
 				else if (!constant(after)) { sets[owner]++ }
@@ -610,7 +611,7 @@ check() {
 		step == 3 && /^\t\}$/ { held = name }
 		{ step = 0 }
 		/^\tif \(!M_NameFitsCommand\(.*\)\)$/ { name = $0; gsub(/^.*Command\(|\)\)$/, "", name); step = 1 }
-		/Cbuf_AddText\(va\(.*%s/ && (held == "" || !index($0, held)) { print "  " $0; bad = 1 }
+		/Cbuf_Add(Text|Line)\(va\(.*%s/ && (held == "" || !index($0, held)) { print "  " $0; bad = 1 }
 		END { exit bad }' "$1/src/client/menu/menu.c"; then
 		echo "  menu.c puts a name into a command that M_NameFitsCommand did not pass"
 		rc=1
@@ -922,6 +923,8 @@ mutant second-write 'own line 2 times, and its write line counts 1: src/client/c
 { print } /^\t*Cvar_SetByServer\("game", str\);$/ { print "\tCvar_Set(\"t_a\", str);" }'
 mutant split-write 'no write line says whose the value is: src/client/cl_main.c T_Copy_f 1' src/client/cl_main.c '
 { print } END { print "static void\nT_Copy_f(void)\n{\n\tCvar_Set(\"t_a\",\n\t\tCvar_VariableString(\"t_b\"));\n}" }'
+mutant put-back-write 'no write line says whose the value is: src/client/cl_main.c T_Back_f 1' src/client/cl_main.c '
+{ print } END { print "static void\nT_Back_f(void)\n{\n\tCvar_PutBack(\"t_a\", t_old, false);\n}" }'
 mutant constant-write pass src/client/cl_main.c '
 { print } END { print "static void\nT_Set_f(void)\n{\n\tCvar_Set(\"t_a\", num ? \"1\" : \"0\");\n\tCvar_Set(\"t_a\",\n\t\tva(\"%d\", num));\n}" }'
 
