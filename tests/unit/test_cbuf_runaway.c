@@ -1577,10 +1577,10 @@ rw_error_child(void *arg)
 	stub_client_connect();
 	Cvar_Get("sensitivity", "3", 0);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);
-	rw_file("t_home/autoexec.cfg", "sensitivity 3\nt_mark 6\n");
-	rw_file("t_srv/autoexec.cfg", "t_mark 5\n");
-	rw_run("game t_home\n", false);
-	rw_run("alias t t_mark 7\nalias sensitivity \"t_round;t_slow 3000;sensitivity\"\ngame t_srv\n", true);
+	rw_file("t_rwhome/autoexec.cfg", "sensitivity 3\nt_mark 6\n");
+	rw_file("t_rwsrv/autoexec.cfg", "t_mark 5\n");
+	rw_run("game t_rwhome\n", false);
+	rw_run("alias t t_mark 7\nalias sensitivity \"t_round;t_slow 3000;sensitivity\"\ngame t_rwsrv\n", true);
 	cbuf_test_usec += 3600000000LL;
 	rw_forget();
 	Cbuf_NewFrame();
