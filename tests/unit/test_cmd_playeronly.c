@@ -3165,7 +3165,7 @@ static const struct
 	{ "set t_svar \" set t_got\"\n", "alias t_own$t_svar t_mine\n", "t_own\n", SF_READ, SF_ALIAS },
 	{ "set t_svar t\n", "alias t_own se$t_svar t_got t_mine\n", "t_own\n", SF_READ, SF_ALIAS },
 	{ "set t_svar \"\"\n", "alias t_own $t_svar say t_mine\n", "t_own\n", "", SF_ALIAS },
-	{ "set t_svar say\n", "alias t_own $t_svar \"" SF_WORD "\"\n", "t_own\n", "", SF_ALIAS },
+	{ "set t_svar say\n", "alias t_own $t_svar \"1 " SF_WORD " 2\"\n", "t_own\n", "", SF_ALIAS },
 	{ "set t_svar say\n", "alias t_own \"set t_new 1;" SF_WORD "\" $t_svar t_mine\n", "t_own\n", "", SF_ALIAS },
 	{ "set t_mine t_known\nset t_svar \"say $\"\n", "alias t_own $t_svar t_mine\n", "t_own\n", "", SF_ALIAS },
 	{ "set t_svar \"say $\"\n", "alias t_own $t_svar t_mine\n", "t_own\n", "", SF_ALIAS },
