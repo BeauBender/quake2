@@ -256,8 +256,8 @@ the software renderer's `src/client/refresh/soft/*.c` (its tables and its scaled
 character), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
 (`maxentities` and `maxclients`), and `tests/unit/test_snd_driver.c` the sound backend
 `src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls.
-`test_soft_buffer.c` and `test_snd_driver.c` read SDL's headers (on macOS the
-vendored ones); `test_game_alloc.c` does not. None of them links SDL. Such a test needs
+`test_soft_buffer.c`, `test_snd_driver.c` and `test_soft_border.c` read SDL's headers (on
+macOS the vendored ones); `test_game_alloc.c` does not. None of them links SDL. Such a test needs
 no stub for what it does not call: the linker drops unused functions from the test
 binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
 something that is kept uses it. A function that is only looked up by name at run

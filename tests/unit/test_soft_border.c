@@ -17,13 +17,15 @@
  *
  * Stand-ins: the window and SDL's calls, the image files, and the 3D
  * view, which is one fill. The menu and the status bar's pictures are
- * the suite's empty stubs and no text is shown in the game's frames, so a
- * pixel of the border that is not the tile's was left there by the
- * loading screen. The status bar still marks where it is.
+ * the suite's empty stubs and no text is shown in the game's frames but
+ * the console's, above the rows that are looked at, so a pixel of the
+ * border that is not the tile's was left there by the loading screen. The
+ * status bar still marks where it is.
  *
- * Starting the renderer and the client is taken from the tests of
- * FIX466 (test_soft_buffer.c), cut down to what this test needs. All
- * names in this object are its own (TEST_PRIVATE in the Makefile).
+ * Starting the renderer and the client is taken from the tests that
+ * FIX466 (#1519) adds to test_soft_buffer.c, cut down to what this test
+ * needs. All names in this object are its own (TEST_PRIVATE in the
+ * Makefile).
  *
  * =======================================================================
  */
@@ -159,9 +161,11 @@ static int loading;     /* frames of the loading screen that went over all of th
 void
 R_EndFrame(void)
 {
+	/* in the game with the console down, only the rows below it */
+	const int top = cl.refresh_prepped ? (int)(scr_con_current * viddef.height) : 0;
 	int i;
 
-	for (untiled = i = 0; i < win_w * win_h; i++)
+	for (untiled = 0, i = top * win_w; i < win_w * win_h; i++)
 	{
 		const int x = i % win_w - scr_vrect.x, y = i / win_w - scr_vrect.y;
 
@@ -255,16 +259,18 @@ set_cvars(void)
 	log_stats = Cvar_Get("log_stats", "0", 0);
 }
 
-/* a game's status bar, the same one hidden, and a mod that has none */
+/* a game's status bar, the same one hidden, a mod that has none, and that
+   mod with the console down */
 static const struct
 {
 	const char *hudscale, *layout;
-} huds[] = { { "-1", "yb -24 xv 0 hnum" }, { "0", "yb -24 xv 0 hnum" }, { "-1", "" } };
+	float console;
+} huds[] = { { "-1", "yb -24 xv 0 hnum", 0 }, { "0", "yb -24 xv 0 hnum", 0 }, { "-1", "", 0 }, { "-1", "", 0.5f } };
 
 typedef struct
 {
 	int w, h, viewsize;
-	int draws[3];   /* of the tile in one frame, with each of the huds */
+	int draws[4];   /* of the tile in one frame, with each of the huds */
 } small_view_t;
 
 static void
@@ -296,8 +302,10 @@ loaded_view(void *arg)
 	cl.refdef.fov_x = 90;
 	Q_strlcpy(cl.configstrings[CS_MODELS + 1], "maps/test.bsp", sizeof(cl.configstrings[0]));
 
-	for (i = 0; i < 6 && !t_failures(); i++)
+	for (i = 0; i < 8 && !t_failures(); i++)
 	{
+		scr_con_current = huds[i / 2].console;
+		cls.key_dest = scr_con_current ? key_console : key_game;
 		Cvar_Set("r_hudscale", huds[i / 2].hudscale);
 		Q_strlcpy(cl.configstrings[CS_STATUSBAR], huds[i / 2].layout, sizeof(cl.configstrings[0]));
 
@@ -315,10 +323,11 @@ loaded_view(void *arg)
 			cls.state = ca_active;
 		}
 
-		/* the whole border in three frames, then what the status bar
-		   may have drawn over, as before FIX515 */
+		/* the whole border in three frames (the console hides what is
+		   above the view), then what the status bar or the console may
+		   have drawn over, as before FIX515 */
 		T_EQ_INT(game_frames(3, &draws), 0);
-		T_EQ_INT(draws, 3 * 4);
+		T_EQ_INT(draws, 3 * (scr_con_current ? 3 : 4));
 		T_EQ_INT(game_frames(20, &draws), 0);
 		T_EQ_INT(draws, 20 * v->draws[i / 2]);
 
@@ -333,11 +342,12 @@ loaded_view(void *arg)
 TEST(soft_border_is_drawn_after_the_loading_screen)
 {
 	/* the smallest view, a usual one, and a border of a few pixels; the
-	   bar begins left of the smallest view, so it takes two calls */
+	   bar begins left of the smallest view, so it takes two calls, and so
+	   does the console, which is wider than any view */
 	small_view_t views[] = {
-		{ 640, 480, 40, { 2, 1, 0 } }, { 640, 480, 90, { 1, 1, 0 } }, { 640, 480, 99, { 1, 1, 0 } },
-		{ WIDE_W, WIDE_H, 40, { 2, 1, 0 } }, { WIDE_W, WIDE_H, 90, { 1, 1, 0 } },
-		{ WIDE_W, WIDE_H, 99, { 1, 1, 0 } } };
+		{ 640, 480, 40, { 2, 1, 0, 2 } }, { 640, 480, 90, { 1, 1, 0, 2 } }, { 640, 480, 99, { 1, 1, 0, 2 } },
+		{ WIDE_W, WIDE_H, 40, { 2, 1, 0, 2 } }, { WIDE_W, WIDE_H, 90, { 1, 1, 0, 2 } },
+		{ WIDE_W, WIDE_H, 99, { 1, 1, 0, 2 } } };
 	char out[4096];
 	size_t i;
 
