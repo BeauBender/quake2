@@ -1134,7 +1134,10 @@ Cmd_Exec_f(void)
 	}
 
 	cbuf_source = Cbuf_SourceWith(TEXT_PLAYER, false);
-	may = Cbuf_MayStart("exec", Cmd_Argv(1), Q_max(len, CBUF_START_FILE));
+	/* a larger file finds no room: it is refused below, and does not use up
+	   what the lines behind it may start */
+	may = Cbuf_MayStart("exec", Cmd_Argv(1),
+			Q_max(Q_min(len, cmd_text.maxsize), CBUF_START_FILE));
 
 	if (may)
 	{

@@ -30,6 +30,7 @@ extern int cmd_wait;                   /* src/common/cmdparser.c */
 extern qboolean no_paks;               /* test_config_kept.c */
 
 #define STOPPED "Stopped at \""
+#define NO_ROOM "No room in the command buffer, not run: "
 
 /* what one run of the buffer may start, and how deep (cmdparser.c) */
 #define STARTS 4096
@@ -763,6 +764,53 @@ RW_CHILD(runaway_not_a_long_config)
 	rw_run("exec t_deep0.cfg\nt_mark 1\n", false);
 	T_EQ_INT(rounds, 5000 - 9);
 	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(rw_said(STOPPED), 0);
+}
+
+/* A file that does not fit does not run, and that is all: what stands behind
+   it runs, however large the file is. */
+RW_CHILD(runaway_not_a_file_without_room)
+{
+	static const struct { int len, times; } files[] = {{1100000, 1}, {300000, 4}};
+	static char text[1100000 + 1];
+	int i, j;
+
+	rw_setup(1 << 30);
+	memset(text, 'x', sizeof(text) - 1);
+
+	for (i = 0; i < 2; i++)
+	{
+		text[files[i].len] = '\0';
+		rw_file("baseq2/t_huge.cfg", text);
+		rw_forget();
+		Cbuf_AddText("t_mark 1\n");
+
+		for (j = 0; j < files[i].times; j++)
+		{
+			Cbuf_AddText("exec t_huge.cfg\n");
+		}
+
+		Cbuf_AddText("t_mark 5\n");
+		rw_to_end(1);
+		T_EQ_INT(marks[1], 1);
+		T_EQ_INT(marks[5], 1);
+		T_EQ_INT(rw_said(NO_ROOM "t_huge.cfg"), files[i].times);
+		T_EQ_INT(rw_said(STOPPED), 0);
+		text[files[i].len] = 'x';
+	}
+
+	/* and in front of the player's settings */
+	text[sizeof(text) - 1] = '\0';
+	rw_file("baseq2/t_huge.cfg", text);
+	rw_file("t_rwbig/yq2.cfg", "exec t_huge.cfg\nt_mark 6\n");
+	rw_file("t_rwbig/config.cfg", "t_mark 1\n");
+	rw_file("t_rwbig/autoexec.cfg", "t_mark 5\n");
+	rw_forget();
+	rw_run("game t_rwbig\n", false);
+	T_EQ_INT(marks[6], 1);
+	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(marks[5], 1);
+	T_EQ_INT(rw_said(NO_ROOM "t_huge.cfg"), 1);
 	T_EQ_INT(rw_said(STOPPED), 0);
 }
 
