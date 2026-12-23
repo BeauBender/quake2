@@ -1483,6 +1483,7 @@ kp_open(int preset)
 	{
 	}
 
+	s_options_menu.cursor = 0;	/* another row: a press gets there by its place alone */
 	kp_choose(i, kp_how);
 	CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.nitems == 4);
 	kp_choose(preset, kp_how);
