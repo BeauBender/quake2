@@ -40,6 +40,10 @@ until someone with access to the alerts removes that.
 - A scheduled run makes no selection: `scripts/ci-checks.sh` runs every check and
   every mutant of its group. `tests/check-ci-map.sh` holds that, and the `if:` of
   each job, and is itself one of the checks of the run.
+- What a check leaves out because the runner is a virtual machine without ray
+  tracing, no attempt covers, and the job still passes: "Making a release" in
+  [the packaging guide](../../doc/070_packaging.md) names those parts and the
+  gate run that covers them.
 - `scripts/release-tag.sh` has the list of the jobs with the result of each. Eight
   must have passed: `build_macos_aarch64 (macos)`, `invariants_macos` for `fast`,
   `fast2`, `ios` and `harness`, `harness_select`, and `codeql` for `actions` and
