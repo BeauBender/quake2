@@ -189,7 +189,7 @@ void Touch_SetPage(touch_t *t, unsigned page);
  * a press reaches the menu a turn of IN_Update later than the finger does: it
  * is no answer to a page that came in between (FIX505). Where the answer is
  * no, M_UnseenPress lets Back through, but for one that would end a run of
- * the upscaler.
+ * the upscaler, unless the loading picture is over the menu.
  */
 int Touch_PressedOn(const touch_t *t, int button, unsigned page);
 

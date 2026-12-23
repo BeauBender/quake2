@@ -665,7 +665,7 @@ unsigned M_PageNumber (void);
 /* FIX505: the loading picture stands over the menu from now on, until the next M_Draw (SCR_BeginLoadingPlaque) */
 void M_Covered (void);
 /* and a press of the touch pad's button that Touch_PressedOn refused: Back goes back all the same, but for one that would
-   end a run of the upscaler (FIX513) */
+   end a run of the upscaler, unless the loading picture is over the menu (FIX513) */
 void M_UnseenPress (int key);
 qboolean M_TextFieldActive (void);
 void M_Draw (void);

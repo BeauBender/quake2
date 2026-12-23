@@ -8331,9 +8331,11 @@ M_Tap(float x, float y)
  * one, so that no tap acts on what the player has not seen, and no button of
  * the touch pad either (Touch_PressedOn), but for the Menu button
  * (IN_TouchMenuKey) and for Back (M_UnseenPress).
- * What is as the last frame showed it, with no page opened or left and no
- * flag changed since, has that frame's number, also when a size or a side was
- * something else in between; no other number comes twice.
+ * What is as the last frame showed it, with no page opened or left, no flag
+ * changed, no box opened and no loading picture since, has that frame's
+ * number, also when a size or a side was something else in between; no other
+ * number comes twice. Where a frame finds the games of another directory for a
+ * page of saved ones, the next frame is the one that counts (LoadSave_MenuDraw).
  */
 unsigned
 M_PageNumber(void)
