@@ -3123,7 +3123,7 @@ static const struct
 	{ "set t_svar say\n", "$t_svar t_mine\n", "", "", SF_LINE },
 	{ "set t_svar \"cmd t_theirs\"\n", "$t_svar t_mine\n", "", "", SF_LINE },
 	{ "set t_svar t_theirs\n", "$t_svar t_mine\n", "", "", SF_LINE },
-	{ "set t_svar t_theirs\n", "$t_svar // t_mine\n", "", "", SF_LINE },
+	{ "set t_svar \"t_theirs 1\"\n", "$t_svar // t_mine\n", "", "", SF_LINE },
 	{ "set t_svar \"packet localhost\"\n", "$t_svar t_mine\n", "", "", SF_LINE },
 	{ "set t_svar download\n", "$t_svar maps/t_mine.bsp\n", "", "", SF_LINE },
 	/* a name that is the server's in part, one that the server's value sends
@@ -3149,7 +3149,7 @@ static const struct
 	{ "set t_svar \"set t_got\"\n", "alias t_own $t_svar t_mine\n", "", "t_own\n" SF_READ, SF_ALIAS },
 	{ "set t_svar \"set t_got\"\n", "bind p $t_svar t_mine\n", "p", SF_READ, SF_KEY },
 	{ "set t_svar \"set t_got\"\n", "ALIAS t_own \"set t_new 1;\" $t_svar t_mine\n", "t_own\n", SF_READ, SF_ALIAS },
-	{ "set t_svar \"set t_got\"\n", "bind p alias t_new $t_svar t_mine\n", "p", "t_new\n" SF_READ, SF_KEY },
+	{ "set t_svar \"set t_got\"\n", "bind p ALIAS t_new $t_svar t_mine\n", "p", "t_new\n" SF_READ, SF_KEY },
 	{ "set t_svar \"set t_got\"\n", "alias t_own \"set t_new 1;BIND q\" $t_svar t_mine\nt_own\n", "q", SF_READ, SF_ALIAS },
 	{ "set t_svar \"1;set t_got\"\n", "alias t_own say $t_svar t_mine\n", "t_own\n", SF_READ, SF_ALIAS },
 	{ "set t_svar \"1;\"\n", "alias t_own echo $t_svar t_mine\n", "t_own\n", "", SF_ALIAS },
