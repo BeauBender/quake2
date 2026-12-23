@@ -3842,3 +3842,74 @@ TEST(sv_save_slot_state)
 	T_CHECK(strstr(t_console(), "damaged") == NULL);
 	T_EQ_STR(Cvar_Get("t434client", "1", CVAR_LATCH)->string, "1");
 }
+
+/*
+ * A game directory whose name waits for the next level (FIX507). The start of
+ * a level takes it (Cvar_GetLatchedVars), and the config files run within
+ * that. No line changes the directory there, so what counts is the text of
+ * the load alone, and the time: files that name each other's directory and
+ * start a level each end after seconds too.
+ */
+extern long long cbuf_test_usec; /* src/common/cmdparser.c */
+extern qboolean no_paks;         /* test_config_kept.c */
+
+static int t507_loads, t507_typed;
+
+static void
+T507_Load_f(void)
+{
+	cbuf_test_usec += 1000000;
+
+	if (++t507_loads > 100)
+	{
+		printf("not stopped after 100 loads\n");
+		fflush(stdout);
+		_exit(7);
+	}
+}
+
+static void
+T507_Typed_f(void)
+{
+	t507_typed++;
+}
+
+static void
+t507_child(void *unused)
+{
+	static const char files[] = "t507_load\nmap t507.pcx\nset game t507%c\nmap t507.pcx\n";
+	const char *text;
+
+	t273_server();
+	no_paks = true;
+	Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	Cmd_AddCommand("t507_load", T507_Load_f);
+	Cmd_AddCommand("t507_typed", T507_Typed_f);
+	text = va(files, 'b');
+	t_write_file("data/t507a/autoexec.cfg", text, strlen(text));
+	text = va(files, 'a');
+	t_write_file("data/t507b/autoexec.cfg", text, strlen(text));
+	Cbuf_AddText("map t507.pcx\nset game t507a\nmap t507.pcx\n");
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
+}
+
+TEST(sv_level_starts_that_change_the_directory_end)
+{
+	char out[1 << 16];
+	int loads = 0;
+
+	t273_run(t507_child, NULL, out, sizeof(out));
+	T273_HAS("too much text started by other text in one frame");
+	T273_HAS(", typed 1\n");
+	sscanf(strstr(out, "t507 loads "), "t507 loads %d", &loads);
+	T_CHECK(loads > 1 && loads < 40);
+}

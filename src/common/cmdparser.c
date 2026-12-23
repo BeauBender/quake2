@@ -303,8 +303,9 @@ Cbuf_TooSlow(qboolean server)
 /*
  * Whether the line that runs may start text of len bytes, which gets the
  * mark cbuf_source. Everything that lets text run text asks this, and it is
- * what ends a text that starts itself again (FIX507). With the first no the
- * console says which command it was, cmd and arg, never the text itself.
+ * what ends a text that starts itself again (FIX507): behind so many bytes,
+ * or behind so many seconds. With the first no the console says which command
+ * it was, cmd and arg, never the text itself.
  *
  * The player's text: what lines have queued in this run is dropped, and the
  * run ends. What waited before it stays and runs in the next frame, with a

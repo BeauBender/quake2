@@ -523,7 +523,7 @@ TEST(cmd_alias)
 	T_EQ_STR(run("alias t_greet echo again\nalias t_outer t_greet\nt_outer\n"), "again \n");
 
 	/* A self-recursive alias is stopped (FIX507, test_cbuf_runaway.c),
-	   and 16 of them that end by themselves are not, as before. */
+	   and 16 of them that end by themselves are not. */
 	T_EQ_STR(run("alias t_loop t_loop\nt_loop\n"),
 		"Stopped at \"t_loop\": too much text started by other text in one frame. "
 		"What it queued is dropped. A loop needs a \"wait\".\n");

@@ -40,9 +40,10 @@ software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `main()` is replaced by the
 test runner. The test objects also define `YQ2_UNIT_TESTS`, which builds
 the hooks only a test calls (`Sys_ForgetHomeDir`, which clears the cached
-home directory, and `sys_test_binary_dir`, with which the runner gives each
-run a binary directory of its own, `<scratch>/bin/`; no shipped binary holds
-them) and the macOS client's data folder code. Two runs may run at once and
+home directory, `sys_test_binary_dir`, with which the runner gives each
+run a binary directory of its own, `<scratch>/bin/`, and `cbuf_test_usec`,
+which a test adds to the clock of a loop of console text (FIX507), so that it
+does not wait; no shipped binary holds them) and the macOS client's data folder code. Two runs may run at once and
 another program may hold UDP port 27910, so a test writes nothing beside the
 real binary and does not depend on that port being free.
 `tests/unit/test_bspgraph.c` includes the renderers' shared
@@ -272,7 +273,8 @@ one file fail, and gives `CL_Disconnect` the real writer through
 `stub_write_configuration` (FIX491).
 `tests/unit/test_cbuf_runaway.c` runs text that starts itself again in a
 child with a time limit and a limit of rounds (FIX507): a new way for text to
-run text gets its row there. A test sets up
+run text gets its row there. A change of the game directory by a level start
+is in `tests/unit/test_sv_levelname.c`, which has a game that starts levels. A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1

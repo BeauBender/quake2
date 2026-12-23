@@ -514,7 +514,8 @@ void Cbuf_Execute(void);
 
 /* Pulls off \n terminated lines of text from the command buffer and sends */
 /* them through Cmd_ExecuteString.  Stops when the buffer is empty, at a */
-/* "wait", and when the player's text starts too much other text (FIX507). */
+/* "wait", and when the player's text starts too much other text, or does */
+/* so for too long (FIX507). */
 /* Normally called once per frame, but may be explicitly invoked. */
 /* Do not call inside a command function! */
 
