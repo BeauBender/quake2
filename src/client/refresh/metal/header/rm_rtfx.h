@@ -125,12 +125,15 @@ void rm_rtfx_view_end(void);
  * They take refdef_t and rm_view_t, so their prototypes need local.h.
  * FIX362: rm_rtfx_drawn, once the view is resolved, so after every pass of
  * an effect is encoded: each effect's _Drawn, which prints the line of the
- * stage its queries ran on (rm_rtg_stage_due).
+ * stage its queries ran on (rm_rtg_stage_due). FIX519: rm_rtfx_will, what
+ * rm_rtfx_active answers after _Frame traces fd with the frame's scene
+ * built, asked before any frame (each _Will is its _Frame's own test).
  */
 #ifdef RM_LOCAL_H
 void rm_rtfx_init(const rmb_caps_t *caps);
 void rm_rtfx_shutdown(void);
 int rm_rtfx_wanted(void);
+int rm_rtfx_will(const refdef_t *fd);
 void rm_rtfx_frame(const refdef_t *fd, int scene_ready);
 int rm_rtfx_active(void);
 int rm_rtfx_show_only(void);

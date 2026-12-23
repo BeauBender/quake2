@@ -18,27 +18,31 @@
  * =======================================================================
  *
  * The host test of the scaler made at the end of a map's registration
- * (FIX234, FIX245): RM_FX_MapLoaded (rm_fxscene.c). Neither rm_fxscene.c
- * nor rm_main.c builds for the host, so tests/check-ref-metal.sh copies
- * the real text of RM_FX_EffectOn, RM_FX_Sizes and RM_FX_MapLoaded
- * (rm_fxscene.c), of RM_Effect, RM_PresBelow and RM_PresFirstView
- * (rm_main.c) and of rm_view_ext, rm_view_rect, rm_hdr_mode and
+ * (FIX234, FIX245, FIX519): RM_FX_MapLoaded (rm_fxscene.c). Neither
+ * rm_fxscene.c nor rm_main.c builds for the host, so
+ * tests/check-ref-metal.sh copies the real text of RM_FX_EffectOn,
+ * RM_FX_Sizes and RM_FX_MapLoaded (rm_fxscene.c), of RM_Effect,
+ * RM_PresBelow and RM_PresFirstView (rm_main.c), of RM_RT_MapLoaded
+ * (rm_rtscene.c), of each effect's _Wanted and _Will with the rule they
+ * read (rm_rt*.c) and of rm_view_ext, rm_view_rect, rm_hdr_mode and
  * rm_hdr_active (rm_pure.c) into fxmap_body.c, which this file includes,
  * over the real presentation rows (rm_rtgate.c), effect table (rm_rtfx.c
- * with the recording stubs of rm_rtfx_host.h) and scaler rules
- * (rm_metalfx.c). The back end is recorded.
+ * with the recording stubs of rm_rtfx_host.h, which answer what the real
+ * _Wanted and _Will say) and scaler rules (rm_metalfx.c). The back end is
+ * recorded; it keeps a scaler of the mode and sizes asked for, and else
+ * frees it and makes one (rmb_fx_prepare).
  *
  * The first world view is modelled from the same text, as RM_FX_Begin
  * runs it: RM_PresBelow on the client's full-screen refdef, the mode of
  * RM_Effect(r_metalfx) (RM_FX_Read's fx_mode) run with whether an effect
- * is traced (rm_rtfx_active, which only the view knows), and RM_FX_Sizes
- * of R_SetupGL's rectangle. Over every presentation, r_metalfx value,
- * denoiser, screen and "below" state left from before: what the map load
- * made is what that view asks for, kind and sizes; where the view's kind
- * depends on what it traces, nothing is made; and the "below" state is
- * as it was. With a scaler held nothing is asked for (FIX234). Mutants:
- * the early return for a held scaler dropped, the prediction's
- * RM_PresBelow skipped, the predicted refdef at half the height.
+ * is traced, and RM_FX_Sizes of R_SetupGL's rectangle. Whether one is
+ * traced is this file's own table (traced), not the renderer's answer.
+ * Over every presentation, r_metalfx value, denoiser, set of effects,
+ * map (with and without sky, water and structures), screen and "below"
+ * state left from before: what the map load made is what that view asks
+ * for, kind and sizes, and the view makes nothing; and the "below" state
+ * is as it was. A held scaler of the view's kind is left alone (FIX234),
+ * one of another kind is replaced (FIX519). The check lists the mutants.
  */
 
 #include <math.h>
@@ -49,6 +53,8 @@
 #include "../../src/client/refresh/metal/header/rm_rtgate.h"
 #include "../../src/client/refresh/metal/header/rm_rtfx.h"
 #include "../../src/client/refresh/metal/header/rm_metalfx.h"
+#include "../../src/client/refresh/metal/common/rm_ao_reader.h"
+#include "../../src/client/refresh/metal/common/rm_gun_reader.h"
 
 /* the fields of cvar_t that the copied text reads */
 typedef struct
@@ -92,6 +98,37 @@ static rm_inset_t rm_place;
 
 extern const char *rm_rtfx_host_yes;   /* rm_rtfx_host.h: the effect entries that say yes */
 
+/* the effects' own (rm_rt*scene.c): the switches, the device, the passes that failed to open; the cvars their rules read */
+enum { SHADOWS = 1, AO = 2, SUN = 4, WATER = 8, DIRECT = 16, ALL = 31 };
+static cvar_t cv_shadows = { "r_rt_shadows", "", 0 }, cv_ao = { "r_rt_ao", "", 0 }, cv_sun = { "r_rt_sun", "", 0 },
+	cv_water = { "r_rt_water", "", 0 }, cv_direct = { "r_rt_direct", "", 0 }, cv_stats = { "r_rt_stats", "", 0 },
+	cv_bright = { "r_fullbright", "", 0 }, cv_dynamic = { "gl1_dynamic", "", 1 }, cv_blend = { "gl1_flashblend", "", 0 };
+static cvar_t *r_rt_shadows = &cv_shadows, *r_rt_ao = &cv_ao, *r_rt_sun = &cv_sun, *r_rt_water = &cv_water,
+	*r_rt_direct = &cv_direct, *r_rt_stats = &cv_stats, *r_fullbright = &cv_bright, *gl1_dynamic = &cv_dynamic,
+	*gl1_flashblend = &cv_blend;
+static const int rts_device = 1, ao_device = 1, sun_device = 1, rtw_device = 1, dir_device = 1, rt_device = 1;
+static int rts_refused, ao_refused, sun_refused, rtw_refused, dir_refused;
+
+/* the maps: enough sky, water, structures that can be built */
+typedef struct
+{
+	const char *name;
+	int sky, water, ok;
+} world_t;
+
+typedef struct
+{
+	const world_t *world;
+} model_t;
+
+static const world_t worlds[] = {
+	{ "sky+water", 1, 1, 1 }, { "no-sky", 0, 1, 1 }, { "no-water", 1, 0, 1 }, { "bare", 0, 0, 1 }, { "refused", 1, 1, 0 }
+};
+static model_t the_map;
+static const model_t *r_worldmodel = &the_map;
+static const world_t *rt_world;   /* rm_rtscene.c: the map the structures were built from */
+static int rt_map_ok;
+
 /* the fields of refdef_t (shared.h) that the copied text reads, and the flag of the menu's player model */
 typedef struct
 {
@@ -109,10 +146,11 @@ static struct
 
 static int target_w, target_h;
 static int denoiser;    /* RM_FX_Denoiser: the denoiser that runs */
-static int held;        /* rmb_fx_held */
+static int held;        /* rmb_fx_held: the mode of the scaler the back end holds */
+static rm_fx_size_t held_s;
 
-/* what the copied text asked the back end for */
-static int prepares, unreadies, prep_mode, prep_reset;
+/* what the copied text asked the back end for, and the scalers it made */
+static int prepares, unreadies, prep_mode, prep_reset, makes;
 static rm_fx_size_t prep_s;
 static float prep_jx, prep_jy;
 
@@ -121,7 +159,9 @@ int RM_PresentationMode(void);
 int RM_FX_Denoiser(void);
 int RM_PresFirstView(const cvar_t *fx, rm_viewport_t *out, float *v);
 void RM_FX_MapLoaded(void);
-int rm_rtfx_wanted(void);   /* rm_rtfx.c; its prototype needs local.h */
+int RM_RT_MapLoaded(void);
+int rm_rtfx_wanted(void);   /* rm_rtfx.c; their prototypes need local.h */
+int rm_rtfx_will(const refdef_t *fd);
 
 int
 RM_PresentationMode(void)
@@ -155,17 +195,26 @@ rmb_fx_max_ratio(int mode)
 	return RM_FX_RATIO_MAX;
 }
 
-/* as the back end: the scaler asked for is held from then on */
+static int
+same_sizes(const rm_fx_size_t *a, const rm_fx_size_t *b)
+{
+	return (a->iw == b->iw) && (a->ih == b->ih) && (a->ow == b->ow) && (a->oh == b->oh) && (a->ox == b->ox) &&
+		(a->oy == b->oy);
+}
+
+/* as the back end: one of this mode and sizes is kept, another is freed first */
 int
 rmb_fx_prepare(int mode, const rm_fx_size_t *s, float jx, float jy, int reset)
 {
+	makes += (mode != held) || !same_sizes(s, &held_s);
 	prepares++;
 	prep_mode = mode;
 	prep_s = *s;
 	prep_jx = jx;
 	prep_jy = jy;
 	prep_reset = reset;
-	held = 1;
+	held = mode;
+	held_s = *s;
 	return 1;
 }
 
@@ -179,6 +228,31 @@ int
 rmb_fx_held(void)
 {
 	return held;
+}
+
+static int
+RM_RT_Open(void)
+{
+	return 1;
+}
+
+static void
+RM_RT_BuildMap(void)
+{
+	rt_world = r_worldmodel->world;
+	rt_map_ok = rt_world->ok;
+}
+
+static int
+RM_RTSun_SkyOk(void)
+{
+	return r_worldmodel->world->sky;
+}
+
+static unsigned long
+rmb_rt_map_water(void)
+{
+	return (rt_map_ok && rt_world->water) ? 10 : 0;
 }
 
 #include "fxmap_body.c"
@@ -198,17 +272,61 @@ renderer_start(int pres)
 	fx_families = rm_pres_families = RMB_FAMILY_BIT(9);
 	rm_pres_temporal = 1;
 	rm_pres_below = 0;
-	held = 0;
-	prepares = unreadies = 0;
+	held = RM_FX_OFF;
+	memset(&held_s, 0, sizeof(held_s));
+	rt_world = NULL;
+	rt_map_ok = 0;
+	rts_refused = ao_refused = sun_refused = rtw_refused = dir_refused = 0;
+	prepares = unreadies = makes = 0;
 	prep_mode = prep_reset = -1;
 	memset(&prep_s, 0, sizeof(prep_s));
 	prep_jx = prep_jy = -1.0f;
+}
+
+static void
+effects(int set)
+{
+	cv_shadows.value = (set & SHADOWS) != 0;
+	cv_ao.value = (set & AO) != 0;
+	cv_sun.value = (set & SUN) != 0;
+	cv_water.value = (set & WATER) != 0;
+	cv_direct.value = (set & DIRECT) != 0;
+}
+
+/* what the effects' real _Wanted and _Will answer now, as the table's stubs then do */
+static void
+answers(void)
+{
+	static const refdef_t fd;
+	static char yes[256];
+
+	snprintf(yes, sizeof(yes), "%s%s%s%s%s%s%s%s%s%s", RM_RTS_Wanted() ? "shadows:wanted " : "",
+			RM_RTAO_Wanted() ? "ao:wanted " : "", RM_RTSun_Wanted() ? "sun:wanted " : "",
+			RM_RTW_Wanted() ? "water:wanted " : "", RM_RTDir_Wanted() ? "direct:wanted " : "",
+			RM_RTS_Will(&fd) ? "shadows:will " : "", RM_RTAO_Will(&fd) ? "ao:will " : "",
+			RM_RTSun_Will(&fd) ? "sun:will " : "", RM_RTW_Will(&fd) ? "water:will " : "",
+			RM_RTDir_Will(&fd) ? "direct:will" : "");
+	rm_rtfx_host_yes = yes;
+}
+
+/* the end of the map's registration (RI_EndRegistration): its structures, then the scaler */
+static void
+load(const world_t *w)
+{
+	the_map.world = w;
+	answers();
+	(void)RM_RT_MapLoaded();
+	answers();
+	RM_FX_MapLoaded();
 }
 
 /* a 5120x2880 screen and drawable, the stock presentation, r_metalfx v, no effect wanted, a frame drawn, nothing held */
 static void
 setup(float v)
 {
+	effects(0);
+	cv_bright.value = cv_blend.value = 0.0f;
+	cv_dynamic.value = 1.0f;
 	vid.width = target_w = 5120;
 	vid.height = target_h = 2880;
 	memset(&rm_place, 0, sizeof(rm_place));
@@ -223,7 +341,6 @@ setup(float v)
 	scr_viewsize_ref = &viewsize;
 	r_hdr = &hdr;
 	denoiser = RM_DN_BILATERAL;
-	rm_rtfx_host_yes = "";
 	where[0] = '\0';
 	renderer_start(RM_PRES_STOCK);
 }
@@ -264,65 +381,72 @@ first_view(int active, rm_fx_size_t *s)
 	return RM_FX_Sizes(&vp, mode, s) ? mode : RM_FX_OFF;
 }
 
+/* 1 when a view of the map traces an effect: by hand, from what each presentation runs and each effect needs */
 static int
-same_sizes(const rm_fx_size_t *a, const rm_fx_size_t *b)
+traced(int pres, int set, const world_t *w)
 {
-	return (a->iw == b->iw) && (a->ih == b->ih) && (a->ow == b->ow) && (a->oh == b->oh) && (a->ox == b->ox) &&
-		(a->oy == b->oy);
+	const int runs = (pres == RM_PRES_STOCK) ? (set & ~DIRECT) : (pres == RM_PRES_ENHANCED) ? (SHADOWS | AO | SUN | WATER) :
+		(pres == RM_PRES_RTPRIMARY) ? (DIRECT | WATER) : 0;
+
+	return w->ok && ((runs & (SHADOWS | AO | DIRECT)) || ((runs & SUN) && w->sky) || ((runs & WATER) && w->water));
 }
 
-/* one row: the map load, then the first view with and without an effect traced, against what the load made */
+/* one map: the load, then its first view, which traces an effect or none; the load made (at most) the view's scaler, the view none */
 static void
-row(int wanted)
+row(const world_t *w, int active)
 {
-	const int stale = rm_pres_below;
-	rm_fx_size_t s0, s1;
-	int m0, m1, certain;
+	const int stale = rm_pres_below, was = held, made = makes, asked = prepares;
+	rm_fx_size_t s;
+	int m;
 
-	RM_FX_MapLoaded();
+	load(w);
 	CHECK(rm_pres_below == stale);   /* no frame before the view reads a state the load left */
-	CHECK(prepares <= 1);
+	m = first_view(active, &s);
+	CHECK(prepares - asked == ((m != RM_FX_OFF) && (m != was)));   /* off, or one of its kind held: nothing asked for */
+	CHECK(makes - made == prepares - asked);
 
-	m0 = first_view(0, &s0);
-	m1 = wanted ? first_view(1, &s1) : m0;
-	certain = (m1 == m0);
-
-	if (!certain || (m0 == RM_FX_OFF))
+	if (m != RM_FX_OFF)
 	{
-		CHECK(prepares == 0);   /* nothing the view would free */
-		return;
-	}
+		const int before = makes;
 
-	CHECK(prepares == 1);
-	CHECK(prep_mode == m0);
-	CHECK(same_sizes(&prep_s, &s0));
-	CHECK(unreadies == 1);
+		CHECK(held == m);
+		CHECK(same_sizes(&held_s, &s));
+		CHECK(unreadies == prepares);
+		rmb_fx_prepare(m, &s, 0.0f, 0.0f, 1);
+		unreadies++;
+		CHECK(makes == before);   /* the view finds it made */
+	}
 }
 
-/* every presentation, r_metalfx, denoiser, effect wanted or not, screen above and at the default rows, either stale state */
+/*
+ * every presentation, r_metalfx, denoiser, set of effects (none, each alone, the two that need something of the map,
+ * all), map, screen above and at the default rows, either stale state
+ */
 static void
 test_first_view(void)
 {
-	static const int rows[][2] = { { 5120, 2880 }, { 1920, 1080 } };
-	int pres, fx, dn, wanted, scr, stale;
+	static const int rows[][2] = { { 5120, 2880 }, { 1920, 1080 } }, sets[] = { 0, SHADOWS, AO, SUN, WATER, DIRECT, SUN | WATER, ALL };
+	int pres, fx, dn, scr, stale;
+	size_t e, w;
 
 	for (pres = RM_PRES_STOCK; pres <= RM_PRES_RTPRIMARY; pres++)
 	for (fx = 0; fx <= 3; fx++)
 	for (dn = 0; dn < 2; dn++)
-	for (wanted = 0; wanted < 2; wanted++)
+	for (e = 0; e < sizeof(sets) / sizeof(sets[0]); e++)
+	for (w = 0; w < sizeof(worlds) / sizeof(worlds[0]); w++)
 	for (scr = 0; scr < 2; scr++)
 	for (stale = 0; stale < 2; stale++)
 	{
 		setup((float)fx);
 		renderer_start(pres);
 		denoiser = dn ? RM_DN_METALFX : RM_DN_BILATERAL;
-		rm_rtfx_host_yes = wanted ? "water:wanted" : "";
+		effects(sets[e]);
 		vid.width = target_w = rows[scr][0];
 		vid.height = target_h = rows[scr][1];
 		rm_pres_below = stale;
-		snprintf(where, sizeof(where), "pres %d r_metalfx %d denoiser %d wanted %d rows %d below %d",
-				pres, fx, dn, wanted, rows[scr][1], stale);
-		row(wanted);
+		snprintf(where, sizeof(where), "pres %d r_metalfx %d denoiser %d effects %d map %s rows %d below %d",
+				pres, fx, dn, sets[e], worlds[w].name, rows[scr][1], stale);
+		row(&worlds[w], traced(pres, sets[e], &worlds[w]));
 	}
 
 	/* the frame larger than viddef (iPhone: the view goes on into the insets, TASK352) */
@@ -334,8 +458,75 @@ test_first_view(void)
 	rm_place.right = 80;
 	rm_place.bottom = 90;
 	snprintf(where, sizeof(where), "insets");
-	row(0);
-	CHECK((prepares == 1) && (prep_s.ow == 5320) && (prep_s.oh == 2970));
+	row(&worlds[0], 1);
+	CHECK((held_s.ow == 5320) && (held_s.oh == 2970));
+}
+
+/* FIX519: a setting that stops an effect, and a pass that failed to open on an earlier map: the first view runs the temporal scaler */
+static void
+test_stopped(void)
+{
+	static const struct
+	{
+		const char *name;
+		int set;
+		float *v, to;
+		int *refused;
+	} c[] = {
+		{ "gl1_dynamic", SHADOWS, &cv_dynamic.value, 0.0f, NULL }, { "gl1_flashblend", SHADOWS, &cv_blend.value, 1.0f, NULL },
+		{ "r_fullbright shadows", SHADOWS, &cv_bright.value, 1.0f, NULL }, { "r_fullbright ao", AO, &cv_bright.value, 1.0f, NULL },
+		{ "r_fullbright sun", SUN, &cv_bright.value, 1.0f, NULL }, { "refused shadows", SHADOWS, NULL, 0, &rts_refused },
+		{ "refused ao", AO, NULL, 0, &ao_refused }, { "refused sun", SUN, NULL, 0, &sun_refused },
+		{ "refused water", WATER, NULL, 0, &rtw_refused }, { "refused direct", DIRECT, NULL, 0, &dir_refused }
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++)
+	{
+		setup(3.0f);
+		renderer_start((c[i].set == DIRECT) ? RM_PRES_RTPRIMARY : RM_PRES_STOCK);
+		denoiser = RM_DN_METALFX;
+		effects(c[i].set);
+		snprintf(where, sizeof(where), "%s", c[i].name);
+
+		if (c[i].v)
+		{
+			*c[i].v = c[i].to;
+		}
+		else
+		{
+			*c[i].refused = 1;
+		}
+
+		row(&worlds[(c[i].set == DIRECT) ? 2 : 0], 0);   /* RT-primary without water: the direct light alone */
+		CHECK(held == RM_FX_TEMPORAL);
+	}
+}
+
+/*
+ * FIX519: r_metalfx 3 with the water alone. A map of the same kind makes nothing at its load or in its view; one of the
+ * other kind makes its scaler at the load, in the place of the held one
+ */
+static void
+test_maps(void)
+{
+	static const struct
+	{
+		int map, makes;
+	} c[] = { { 0, 1 }, { 1, 0 }, { 0, 0 }, { 2, 1 }, { 3, 0 }, { 2, 0 }, { 1, 1 }, { 0, 0 } };
+	size_t i;
+
+	setup(3.0f);
+	effects(WATER);
+
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++)
+	{
+		const int made = makes;
+
+		snprintf(where, sizeof(where), "map change %d to %s", (int)i, worlds[c[i].map].name);
+		row(&worlds[c[i].map], worlds[c[i].map].water);
+		CHECK(makes - made == c[i].makes);
+	}
 }
 
 /* the sizes a full-screen world view at 5120x2880 asks for at r_metalfx_scale 0 on apple9: 1080 rows */
@@ -352,7 +543,7 @@ test_made(void)
 	float v;
 
 	setup(2.0f);
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 1);
 	CHECK(prep_mode == RM_FX_TEMPORAL);
 	CHECK(full_screen_sizes(&prep_s));
@@ -364,33 +555,35 @@ test_made(void)
 	/* r_metalfx_scale 0.5: the scale the view reads */
 	setup(2.0f);
 	fxscale.value = 0.5f;
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 1);
 	CHECK((prep_s.iw == 2560) && (prep_s.ih == 1440) && (prep_s.ow == 5120) && (prep_s.oh == 2880));
 
 	/* the spatial scaler */
 	setup(1.0f);
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 1);
 	CHECK(prep_mode == RM_FX_SPATIAL);
 	CHECK(full_screen_sizes(&prep_s));
 
-	/* r_metalfx 3 with no effect wanted: the temporal scaler; with one, the view's to make (denoised only if it traces) */
+	/* r_metalfx 3 with no effect wanted: the temporal scaler; FIX519: with one that the map gives, the denoised one */
 	setup(3.0f);
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 1);
 	CHECK(prep_mode == RM_FX_TEMPORAL);
 	setup(3.0f);
-	rm_rtfx_host_yes = "water:wanted";
-	RM_FX_MapLoaded();
-	CHECK(prepares == 0);
+	effects(WATER);
+	load(&worlds[0]);
+	CHECK(prepares == 1);
+	CHECK(prep_mode == RM_FX_DENOISED);
+	CHECK(full_screen_sizes(&prep_s));
 
 	/* FIX245: RT-primary's first map, r_metalfx 0, 1 and 2: its temporal scaler at the first view's sizes */
 	for (v = 0.0f; v <= 2.0f; v += 1.0f)
 	{
 		setup(v);
 		renderer_start(RM_PRES_RTPRIMARY);
-		RM_FX_MapLoaded();
+		load(&worlds[0]);
 		CHECK(prepares == 1);
 		CHECK(prep_mode == RM_FX_TEMPORAL);
 		CHECK(full_screen_sizes(&prep_s));
@@ -401,11 +594,11 @@ test_made(void)
 	setup(2.0f);
 	hdr.value = 1.0f;
 	rm_hdr_applied = 1;
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 1);
 }
 
-/* a scaler held from an earlier map: nothing asked for, whatever mode and size the next views run */
+/* a scaler held from an earlier map, of the kind the next view runs: nothing asked for, whatever its size */
 static void
 test_held(void)
 {
@@ -415,8 +608,9 @@ test_held(void)
 	for (v = 1.0f; v <= 3.0f; v += 1.0f)
 	{
 		setup(v);
-		held = 1;
-		RM_FX_MapLoaded();
+		effects(WATER);
+		held = (int)v;
+		load(&worlds[0]);
 		CHECK(prepares == 0);
 		CHECK(unreadies == 0);
 	}
@@ -428,14 +622,14 @@ test_held(void)
 
 		setup(2.0f);
 		renderer_start(pres);
-		RM_FX_MapLoaded();
+		load(&worlds[0]);
 		CHECK(prepares == 1);
 		first = prep_s;
 		rm_pres_below = 1;   /* the map's views ran */
-		RM_FX_MapLoaded();
+		load(&worlds[0]);
 		CHECK(prepares == 1);
 		renderer_start(pres);
-		RM_FX_MapLoaded();
+		load(&worlds[0]);
 		CHECK(prepares == 1);
 		CHECK(prep_mode == RM_FX_TEMPORAL);
 		CHECK(same_sizes(&prep_s, &first));
@@ -447,54 +641,54 @@ static void
 test_none(void)
 {
 	setup(0.0f);
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 0);
 
 	setup(2.0f);
 	rm_presentation = RM_PRES_RETRO;
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 0);
 	CHECK(unreadies == 0);
 
 	setup(2.0f);
 	target_w = target_h = 0;
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 0);
 	CHECK(unreadies == 0);
 
 	setup(2.0f);
 	r_metalfx = NULL;
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 0);
 	CHECK(unreadies == 0);
 
 	/* the device lacks every scaler: r_metalfx 2 runs as off, and RT-primary's row too */
 	setup(2.0f);
 	fx_has = RM_FX_HAS(RM_FX_OFF);
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 0);
 	setup(2.0f);
 	renderer_start(RM_PRES_RTPRIMARY);
 	fx_has = RM_FX_HAS(RM_FX_OFF);
 	rm_pres_temporal = 0;
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 0);
 
 	/* FIX245: viewsize below 100, the view's rectangle is the client's */
 	setup(2.0f);
 	viewsize.value = 90.0f;
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 0);
 	CHECK(unreadies == 0);
 
 	/* FIX245: the next frame switches the float16 path, on or off, and remakes a scaler of this frame's format */
 	setup(2.0f);
 	hdr.value = 1.0f;
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 0);
 	setup(2.0f);
 	rm_hdr_applied = 1;
-	RM_FX_MapLoaded();
+	load(&worlds[0]);
 	CHECK(prepares == 0);
 	CHECK(rm_pres_below == 0);
 }
@@ -502,7 +696,10 @@ test_none(void)
 int
 main(void)
 {
+	the_map.world = &worlds[0];
 	test_first_view();
+	test_stopped();
+	test_maps();
 	test_made();
 	test_held();
 	test_none();
