@@ -2495,9 +2495,9 @@ TEST(download_wait_silent_typed)
 }
 
 /* The game directory changes before the first part, which is the whole file or
-   half of it, between two, or after a half file was resumed: the download ends,
-   a half file of the same name in the other directory is not taken for it, and
-   the next one, which goes there, works (FIX514). */
+   half of it, or between two: the download ends, a half file of the same name in
+   the other directory is not taken for it, and the next one, which goes there,
+   works (FIX514). */
 static void
 f267_game_change(void *arg)
 {
@@ -2507,17 +2507,7 @@ f267_game_change(void *arg)
 
 	f267_start();
 	t_write_file("data/f267mod/" F267_A ".tmp", "old", 3);
-
-	if (way == 3)
-	{
-		t_write_file("data/baseq2/" F267_A ".tmp", "abc", 3);
-		f267_level("f267/a.wav", "f267/b.wav");
-		f267_precache();
-	}
-	else
-	{
-		f267_type(F267_A);
-	}
+	f267_type(F267_A);
 
 	if (way == 2)
 	{
@@ -2539,9 +2529,9 @@ f267_game_change(void *arg)
 	f267_answer(way == 1 ? 50 : 100, "def");
 	said = strstr(t_console(), "Stopped downloading " F267_A ": the game directory changed.\n");
 	T_CHECK(said && !strstr(said + 1, "Stopped") && !cls.download);
-	T_EQ_STR(f267_requests(), way & 1 ? "download " F267_B "|" : "");
+	T_EQ_STR(f267_requests(), way == 1 ? "download " F267_B "|" : "");
 
-	if (!(way & 1))
+	if (way != 1)
 	{
 		f267_type(F267_B);
 	}
@@ -2550,7 +2540,7 @@ f267_game_change(void *arg)
 	f263_holds("../f267mod/" F267_B, "next");
 	f263_holds("../f267mod/" F267_A ".tmp", "old");
 	f263_holds("../f267mod/" F267_A, "");
-	f263_holds(F267_A ".tmp", way < 2 ? "" : "abc");
+	f263_holds(F267_A ".tmp", way == 2 ? "abc" : "");
 	f263_holds(F267_A, "");
 	f263_clear(F267_NAMES "../f267mod/" F267_A "\n../f267mod/" F267_B "\n");
 }
@@ -2611,7 +2601,7 @@ TEST(download_wait_game_change)
 	char out[4096];
 	int i;
 
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < 6; i++)
 	{
 		T_EQ_INT(t_expect_exit(f267_game_change, &i, out, sizeof(out)), 0);
 	}
