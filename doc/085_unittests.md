@@ -351,9 +351,10 @@ scripts/coverage.sh
 builds an instrumented copy of the suite in an emptied `build/coverage`
 (so that every run starts from the same state), runs
 it and prints the percentage of source lines it executed, per
-directory, for three files and in total. It uses only the tools that come with the
-compiler: `llvm-cov` and `llvm-profdata` (through `xcrun` on macOS) for
-clang, `gcov` for gcc. It fails when one of them is missing.
+directory, for three files and in total. It uses only the tools that come
+with the compiler: `llvm-cov` and `llvm-profdata` (through `xcrun` on
+macOS) for clang, `gcov` for gcc. It fails when one of them is missing or
+fails.
 
 The total must not fall below the floor recorded in
 `scripts/coverage-floor`. A line `<tool> <directory> N` (for example
@@ -361,8 +362,9 @@ The total must not fall below the floor recorded in
 that name, and `src/client/cl_download.c`, `src/client/cl_parse.c` and
 `src/client/cl_tempentities.c`, which read a server's downloads, its
 messages and the temporary entities in them, have a row and a floor of
-their own. A row with no line is not checked, and a line naming a directory or
-file the run did not measure fails, so a typo cannot disable a floor.
+their own. A row with no line is not checked, and a line naming a
+directory or file the run did not measure fails, so a typo cannot disable
+a floor.
 
 The floors compare the covered lines, not the printed percent: 806 of
 4243 lines print as 19.00% and are below a floor of 19. The floor to
