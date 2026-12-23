@@ -3368,6 +3368,74 @@ TEST(cmd_send_behind_the_players_own_command)
 	}
 }
 
+/* An error in the middle of a line leaves nothing of it for the next one, which
+   may be of any kind: neither whose its bytes are, nor that something of the
+   player's stood in it, nor that a server's $ took a word. */
+static const char *const sf_errors[] = {
+	"$t_error\n",                            /* a server's from the first byte on */
+	"t_error 1 $t_svar t_mine\n",            /* the $ in the value takes t_mine */
+	"t_error 1 $\"t_none\"x $\"t_svar\"$t_flag\n" /* an empty value, and a word */
+};
+
+static const struct
+{
+	const char *next, *sent, *console;
+} sf_after[] = {
+	{ "t_mine 1 $t_one\n", "\4t_mine 1 t_theirs 1 ", NULL },
+	{ "$t_one\n", "\4t_theirs 1 ", NULL },
+	{ "alias t_own $t_one\nt_own\n", "\4t_theirs 1 ", NULL },
+	{ "alias t_own t_mine 1 $t_one\nt_own\n", "\4t_mine 1 t_theirs 1 ", NULL },
+	{ "t_mine 1\n", "\4t_mine 1 ", NULL },
+	{ "$t_one t_mine\n", "", "Not run: the value of t_one counts as a server's, and it decides the command of this line.\n" },
+	{ "alias t_own $t_one t_mine\nt_own\n", "", SF_ALIAS },
+};
+
+static void
+T_SfError_f(void)
+{
+	Com_Error(ERR_DROP, "t_error");
+}
+
+static void
+sf_error_child(void *arg)
+{
+	const int i = *(const int *)arg / 16, j = *(const int *)arg % 16;
+	const char *text, *line;
+
+	sf_setup();
+	Cmd_AddCommand("t_error", T_SfError_f);
+	run_server("set t_error t_error\nset t_svar \"7 $\"\nset t_none \"\"\nset t_flag \"\"\nset t_one \"t_theirs 1\"\n");
+	Cbuf_AddText(sf_errors[i]);
+	T_EXPECT_DROP(Cbuf_Execute());
+	t_console_rearm();
+	t_console_reset();
+	sk_sent();
+	run_player(sf_after[j].next);
+	text = sk_sent();
+	line = strstr(t_console(), "Not run");
+
+	if (strcmp(text, sf_after[j].sent) ||
+		(sf_after[j].console ? !strstr(t_console(), sf_after[j].console) : line != NULL))
+	{
+		t_fail(__FILE__, __LINE__, "after an error in \"%s\", \"%s\": sent \"%s\", want \"%s\", console \"%s\"",
+			sf_errors[i], sf_after[j].next, text, sf_after[j].sent, t_console());
+	}
+}
+
+TEST(cmd_send_after_an_error_in_a_line_with_a_servers_value)
+{
+	int i, j, way;
+
+	for (i = 0; i < (int)(sizeof(sf_errors) / sizeof(sf_errors[0])); i++)
+	{
+		for (j = 0; j < (int)(sizeof(sf_after) / sizeof(sf_after[0])); j++)
+		{
+			way = 16 * i + j;
+			po_child(sf_error_child, &way);
+		}
+	}
+}
+
 /* What the player types does not end a line that a server began: it is a line
    of its own, and sent as one (FIX461). */
 PO_CHILD(cmd_send_no_typed_words_behind_a_servers)
