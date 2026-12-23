@@ -244,7 +244,7 @@ t450_start(void)
    draws one random number more or less, or another compiler, plays another
    game as another seed does. So the floor leaves room on purpose, and a
    class that the search lost whole is seen by its own check. A red with a
-   number a little below T488_MOVES: read "Tests" in docs/runbook/FIX488.md
+   number a little below T488_MOVES: read "Tests" in the runbook of FIX488
    before the number is lowered. */
 #define T488_SEED 4
 #define T488_MOVES 270
