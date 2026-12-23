@@ -474,7 +474,7 @@ CL_FixUpGender(void)
 	{
 		/* a server's skin gives no gender of the player's, nor does a
 		   gender_auto that a server turned on (FIX482) */
-		const char *from = Cvar_ServerWrote("gender_auto") ? "gender_auto" : "skin";
+		const char *from = Cvar_StricterOf("gender_auto", "skin");
 
 		if (gender->modified)
 		{

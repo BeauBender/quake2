@@ -1456,7 +1456,23 @@ Cvar_SetFrom(const char *var_name, const char *value, const char *from)
 	if (found)
 	{
 		(*found)->kept = true;
+		/* also where the text stays as another owner's gave it */
+		(*found)->owner = Cvar_KeptOwner(whose);
 	}
+}
+
+/*
+ * Of two cvars that a value is derived from, the one to give Cvar_SetFrom:
+ * the one whose owner lets it do less in a line. That is the order of the
+ * numbers, but for the game that runs here, whose value Cvar_SetFrom makes one
+ * of both (Cvar_KeptOwner). Not Cvar_OwnerOfTwo, for a value that holds no
+ * words of either: the player's words and a server's are not two in it.
+ */
+const char *
+Cvar_StricterOf(const char *a, const char *b)
+{
+	return (Cvar_KeptOwner(Cvar_ServerWrote(a)) >
+			Cvar_KeptOwner(Cvar_ServerWrote(b))) ? a : b;
 }
 
 void

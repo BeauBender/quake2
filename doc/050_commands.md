@@ -60,9 +60,11 @@ text names is sent to it.
 A line of yours does not run where a server's value would choose what is done
 with something that is not the server's alone: the server could read it. A
 server's value is the value of a cvar that a server wrote, alone or together with
-words of yours (also a value of the running game's that was put back, and one
-that a loaded savegame changed); only a value that it wrote alone is the server's alone, and
-everything else in a line is somebody else's. Two kinds of line are not run. The
+words of yours (also a value of the running game's that was put back, one that a
+loaded savegame changed, and one that the engine derives from a value of a server's
+or of the running game's, as `gender` from `skin`); only a value that it wrote
+alone, or that follows from one, is the server's alone, and everything else in a
+line is somebody else's. Two kinds of line are not run. The
 first has a server's value in front of its first word, in it or at its end, also
 an empty one, and anything of somebody else's anywhere in the line: `$mode hello`
 and `say$mode hello`, where a server has set `mode`. The second is a line of
