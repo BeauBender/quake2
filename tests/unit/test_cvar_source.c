@@ -838,6 +838,30 @@ TEST(cvar_two_values_have_one_mark)
 	cs_teardown();
 }
 
+/* The owner after a reset, where a value of the player's or of the running
+   game's is the other one of two (FIX456). */
+TEST(cvar_reset_in_the_running_games_line)
+{
+	cs_setup();
+	Cvar_Get("t_cs_gdef", "0", 0);
+	Cbuf_AddGameText("set t_cs_gdef 1\nreset t_cs_gdef\n");
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t_cs_gdef"), "0");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_gdef"), TEXT_GAME);
+
+	/* a server's default waits over the player's own value: the server's */
+	Com_SetServerState(ss_dead);
+	server_line("set t_cs_sdef 0\n");
+	Cvar_Get("t_cs_sdef", "0", CVAR_LATCH);
+	player_line("set t_cs_sdef mine\n");
+	Com_SetServerState(ss_cinematic);
+	player_line("reset t_cs_sdef\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_sdef"), "mine");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_sdef"), TEXT_SERVER);
+	Com_SetServerState(ss_dead);
+	cs_teardown();
+}
+
 /* A module's text over the player's that waits, the very one that is in force
    and the player's: nothing of the module's is left, as with a server's line. */
 TEST(cvar_module_text_over_a_waiting_one)

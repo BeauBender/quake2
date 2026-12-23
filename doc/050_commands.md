@@ -49,12 +49,66 @@ command, not `cmd`, `say` or another command that only the server knows, and not
 before. One line in the console names the first command that was not sent. An
 alias or a key that such a file makes does send what it holds when you use it,
 and so does what it names, a second alias or a file for one; and when you run
-the file yourself, with `exec`, all of it is sent. A server can still ask for the
-value of a setting with `$name` in a line of its own, but for `rcon_password`;
-mods do. `dir`, whoever gives it, lists nothing outside the search path: a name
-with a `..` between slashes is refused. The game that you host in this program is
-not held to this: a file or an alias of yours that its text names is sent to it.
+the file yourself, with `exec`, all of it is sent. A value that a loaded savegame
+changed counts as a server's here, since the file does not say who wrote it. A
+server can still ask for the value of a setting with `$name` in a line of its own,
+but for `rcon_password`; mods do. `dir`, whoever gives it, lists nothing outside
+the search path: a name with a `..` between slashes is refused. The game that you
+host in this program is not held to this: a file or an alias of yours that its
+text names is sent to it.
 
+A line of yours does not run where a server's value would choose what is done
+with something that is not the server's alone: the server could read it. A
+server's value is the value of a cvar that a server wrote, alone or together with
+words of yours (also a value of the running game's that was put back, one that a
+loaded savegame changed, and one that the engine derives from a value of a server's
+or of the running game's, as `gender` from `skin`); only a value that it wrote
+alone, or that follows from one, is the server's alone, and everything else in a
+line is somebody else's. Two kinds of line are not run. The
+first has a server's value in front of its first word, in it or at its end, also
+an empty one, and anything of somebody else's anywhere in the line: `$mode hello`
+and `say$mode hello`, where a server has set `mode`. The second is a line of
+`alias` or `bind` with a server's value anywhere in it and anything of somebody
+else's behind the name: `alias hi say $mode hello`. A value that is not the
+server's alone counts anywhere in such a line, in the name too, and so does a
+name of your own with a server's value in front of it, in it or at its end,
+also an empty one (`alias $mode hi`). No alias or key is made, so a name that
+was no alias before goes to the server as an unknown command when you use it. The
+console says `Not run: the value of mode counts as a server's, and it stands in
+this line's command, or beside other words in a line of alias or bind.` For an
+alias or a key, put the text in quotes: `alias hi "say $mode hello"` and
+`bind k "say $mode hello"` keep the `$mode`, the value comes in when the text
+runs, and the command is your own `say`. Or make the value yours: give the cvar
+another value first and then the one you want, since writing the same value
+again leaves it the server's. `$mode` with nothing else in the line runs, as
+`vstr mode` does, and so does `alias hi $mode`, where the server wrote the value
+alone. A line other than `alias` or `bind` whose command is a word or a value
+of your own, with a server's value further back (`say $mode hello`), runs as
+before.
+
+* **alias <name> <commands>**: Makes a new command of others, separated by
+  `;`, which are put in quotes together: `alias zoomin "fov 40; sensitivity 1"`.
+  Without arguments, lists the aliases. <a id="started-text"></a>An alias may
+  run itself again if it holds a `wait`: such a loop runs once a frame for as
+  long as the game does, and while it runs nothing that you type and no key's
+  command has its turn. Without a `wait` it would never end, so what the
+  commands of one frame can start is limited, whether by an alias, `vstr`,
+  `exec` or a change of the `game` directory: 1 MiB of text, where a short text
+  counts as 256 bytes, a short file as 1 KiB and a change of the directory as
+  64 KiB. That is at most 4096 aliases, 1024 files or 15 changes of the
+  directory in one frame, and fewer with long files, since each file that runs
+  counts too. A directory that waits for the next level, because a game runs,
+  counts by its config files alone. Where the game runs your commands twice in
+  a frame, each time counts by itself. The time is limited as well: behind the
+  first 16 aliases, files and changes of a frame, others are started for ten
+  seconds only, so that a loop with a slow command (`snd_restart`) ends too. At
+  either limit the console says `Stopped at "<command>": too much
+  text started by other text in one frame.`, all that the commands of that
+  frame had queued is dropped, the rest of a config file too, and the game goes
+  on. What you type afterwards runs. What a server sends
+  or makes run is counted by itself, the change of the directory as 256 KiB,
+  and the line says `a server's`: then only its text is dropped, not that of
+  your config files.
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
   to bind several weapons on one key. The list is provided as a list of
@@ -74,7 +128,8 @@ not held to this: a file or an alias of yours that its text names is sent to it.
   The command buffer holds 32 KiB. If the file and the commands
   that wait do not fit in it, none of the file runs and the console says
   `No room in the command buffer, not run: <file> (none of its settings
-  were loaded)`. Any other command, alias or chat message of yours that
+  were loaded)`. A file may run other files, and those again others; how much
+  that can be in one frame says [alias](#started-text). Any other command, alias or chat message of yours that
   does not fit is refused as a whole too, with a line that names it (a
   key's binding by its key). Only a game module that sends one command in
   several parts can lose a part.
@@ -250,7 +305,10 @@ not held to this: a file or an alias of yours that its text names is sent to it.
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
   missing, the game ends with a message in the console when that file is
-  read: at the load, or on coming back to that level.
+  read: at the load, or on coming back to that level. While you are connected to
+  a server and the game directory in use is another than the one that comes back
+  when the connection ends, `load` is refused with `Not loaded: ...`; type
+  `disconnect` first.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
@@ -485,9 +543,11 @@ not held to this: a file or an alias of yours that its text names is sent to it.
 
 * **viewpos**: Show player position.
 
-* **vstr**: Inserts the current value of a variable as command text.
+* **vstr**: Inserts the current value of a variable as command text. How
+  much text can be started in one frame says [alias](#started-text).
 
 * **wait**: Stops the rest of the command buffer for about one frame
   (16 ms, whatever the frame rate), so the commands before it in a bind
   or an exec'd file run in one frame and the ones after it in the next.
-  Any argument is ignored.
+  Any argument is ignored. A command that starts itself again needs one
+  ([alias](#started-text)).

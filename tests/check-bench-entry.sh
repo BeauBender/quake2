@@ -643,9 +643,11 @@ EOF
 	# scheduler: the scheduler's parent, which GATE_PARENT must name (the
 	# scheduler ends every check at its first poll otherwise), is the run of
 	# test.sh under the lock, and that run's parent is the lock run's
-	# supervisor (TASK221 slice 3), on the lock shell's command.
+	# supervisor (TASK221 slice 3), on the lock shell's command, which it
+	# starts as "bench.sh lock command" (FIX425: that records the run's
+	# process group and then becomes the run).
 	grep -qx "sched-parent=sh ${T:?}/scripts/test.sh" "${LOG:?}" &&
-		grep -q '^sched-grandparent=[^ ]*/supervise-[^ ]* --grace [0-9]* --events 9 -- env ' "${LOG:?}" ||
+		grep -q '^sched-grandparent=[^ ]*/supervise-[^ ]* --grace [0-9]* --events 9 -- sh [^ ]*/scripts/bench/bench.sh lock command -- env ' "${LOG:?}" ||
 		bad "nested: the scheduler was not started by the run of test.sh under the lock; $(say)"
 	# Its one other child is the watcher of its lock shell: the leader of a
 	# process group of its own (no check's, not the scheduler's), and gone

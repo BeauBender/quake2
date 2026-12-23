@@ -139,6 +139,10 @@
 #                               supervisor's KILL ends the process before
 #                               the grant's KILL ends the supervisor, so a
 #                               second timing job finds the lock free
+#               stopped         a command that is stopped and then
+#                               continued keeps its cpu unit until it
+#                               ends, and the grant exits with the
+#                               command's own status (3)
 #               quit-group      a timing job in a process group of its
 #                               own, QUIT at its default (a terminal's
 #                               Ctrl-\ to the caller's group): its command

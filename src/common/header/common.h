@@ -382,6 +382,11 @@ void Cbuf_AddLine(const char *text);
 /* go into a full buffer. A caller that has a line in pieces uses this, */
 /* never one call for each piece. */
 
+void Cbuf_AddKeptText(const char *text);
+
+/* Cbuf_AddText for the engine's own commands behind a change that has */
+/* happened: no runaway text in the same run of the buffer takes them along. */
+
 void Cbuf_InsertText(char *text);
 
 /* when a command wants to issue other commands immediately, the text is */
@@ -414,6 +419,13 @@ void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
 
+qboolean Cbuf_MayChangeGame(const char *dir);
+
+/* False, with a line, if the line that runs does not change the game */
+/* directory: text has started too much other text in this run of the */
+/* buffer, a server's in this frame (FIX507). True outside of the */
+/* buffer's lines. */
+
 qboolean Cbuf_ConfigBegins(void);
 void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
 
@@ -440,7 +452,8 @@ enum
 	                 /* theirs that a server had run wrote it (FIX456) */
 	TEXT_SERVER = 4, /* a server's on another computer, or a demo's */
 	TEXT_BOTH = TEXT_LINE | TEXT_SERVER /* words of the two in one line, or */
-	                 /* the running game's in a value that was put back */
+	                 /* the running game's in a value that was put back, or */
+	                 /* a latched value that a savegame put back */
 };
 
 int Cbuf_ExecutingServerText(void);
@@ -480,6 +493,15 @@ void Cbuf_EndKey(cbufline_t line);
 /* around what a key of the player's does (IN_KeyEvent): it is the */
 /* player's, and outside every line, also while a server's line runs. */
 
+cbufline_t Cbuf_BeginSlots(void);
+
+/* up to Cbuf_EndKey, around a key on a page of saved games: what it queues */
+/* does not run if the game directory changes before (Cbuf_DropSlots, FIX517). */
+
+void Cbuf_DropSlots(void);
+
+/* called when the game directory has changed. */
+
 qboolean Cmd_ExecutingLine(void);
 
 /* true while Cmd_ExecuteString runs a line; a cvar write outside */
@@ -502,9 +524,16 @@ qboolean Cbuf_AddLateCommands(void);
 void Cbuf_Execute(void);
 
 /* Pulls off \n terminated lines of text from the command buffer and sends */
-/* them through Cmd_ExecuteString.  Stops when the buffer is empty. */
+/* them through Cmd_ExecuteString.  Stops when the buffer is empty, at a */
+/* "wait", and when the player's text starts too much other text, or does */
+/* so for too long (FIX507). */
 /* Normally called once per frame, but may be explicitly invoked. */
 /* Do not call inside a command function! */
+
+void Cbuf_NewFrame(void);
+
+/* A frame begins: what a server's text may start in it is counted anew */
+/* (FIX507). The buffer can run more than once in a frame. */
 
 void Cbuf_CopyToDefer(void);
 void Cbuf_InsertFromDefer(void);
@@ -685,6 +714,23 @@ void Cvar_SetBack(const char *var_name, const char *value, int whose);
 /* writes back: whose is what Cvar_ServerWrote said of it then, a TEXT_*, */
 /* and decides alone whose the value is */
 
+void Cvar_SetFrom(const char *var_name, const char *value, const char *from);
+void Cvar_SetValueFrom(const char *var_name, float value, const char *from);
+
+/* Cvar_Set and Cvar_SetValue for what the engine derives from the cvar from: */
+/* it is whose that one's value is, and where that is a server the player's */
+/* own stays in config.cfg (FIX482) */
+
+const char *Cvar_StricterOf(const char *a, const char *b);
+
+/* from, for a value that is derived from two cvars: the one whose owner may */
+/* do less */
+
+float Cvar_OwnNumber(const char *var_name);
+
+/* the player's own number, also while a server's is in force: the one that */
+/* config.cfg keeps, or else the default */
+
 cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
 
 /* Cvar_Set or Cvar_ForceSet for the game module: a text that is no */
@@ -775,8 +821,8 @@ qboolean Cvar_Command(void);
 void Cvar_WriteVariables(const char *path);
 
 /* appends lines containing "set variable value" for all variables */
-/* with the archive flag set to true, but not what a server wrote, and */
-/* not the value Cvar_Borrow set. */
+/* with the archive flag set to true, but not what a server wrote or gave */
+/* rise to (Cvar_SetFrom), and not the value Cvar_Borrow set. */
 
 void Cvar_Init(void);
 
@@ -1139,6 +1185,7 @@ void SCR_DebugGraph(float value, int color);
 
 void CL_Init(void);
 void CL_Drop(void);
+qboolean CL_DropChangesGame(void);
 void CL_Shutdown(void);
 void CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, qboolean renderframe);
 void Con_Print(char *text);

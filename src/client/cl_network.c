@@ -456,6 +456,21 @@ CL_Disconnect(void)
 	Cvar_RestoreGame();
 }
 
+/*
+ * True if the end of the connection would put another game directory in
+ * use than the one now (Cvar_RestoreGame): a server named this one. `load`
+ * asks, since it would read one half of a save before the end and the
+ * other after it (FIX482).
+ */
+qboolean
+CL_DropChangesGame(void)
+{
+	const char *own = Q_stricmp(userGivenGame, BASEDIRNAME) ? userGivenGame : "";
+
+	return (cls.state > ca_disconnected) &&
+		strcmp(Cvar_VariableString("game"), own);
+}
+
 void
 CL_Disconnect_f(void)
 {
