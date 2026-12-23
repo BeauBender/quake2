@@ -32,6 +32,12 @@
  * state. tests/metal/rm_safe_area_parity_test.c links both callers and holds
  * them to the same placement.
  *
+ * The overlay following it is right only over a picture ref_metal placed
+ * (TASK309, AR-12): the builds that reach Touch_ToViddef, iOS and visionOS,
+ * come from the Makefile's iOS block, which sets override STATIC_RENDERER :=
+ * metal. No build error checks it; tests/check-ios.sh expects ref_metal's
+ * object. With another renderer there, the rules may differ.
+ *
  * =======================================================================
  */
 

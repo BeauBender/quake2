@@ -58,6 +58,14 @@ FindIndex(const char *n)
 }
 
 cvar_t *
+Cvar_FindVar(const char *n)
+{
+	const int i = FindIndex(n);
+
+	return i < 0 ? NULL : &pool[i];
+}
+
+cvar_t *
 Cvar_Get(const char *n, const char *v, int f)
 {
 	int i = FindIndex(n);
@@ -156,6 +164,7 @@ Writes(const char *n)
 
 static char server_wrote[64];	/* TASK354: the cvar whose value a server's line wrote */
 qboolean Cvar_ServerWrote(const char *n) { return server_wrote[0] && !strcmp(n, server_wrote); }
+const char *Cvar_ServerReplaced(const char *n) { (void)n; return ""; }
 /* FIX426: the player's write takes the cvar back (tests/unit/test_gfx_saved.c has the real one) */
 void Cvar_SetByPlayer(const char *n, const char *v) { Cvar_Set(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
 static int restarts;	/* the restarts of the renderer asked for */
@@ -1865,7 +1874,16 @@ test_graphics_presets(void)
 		Apply();
 		CHECK(GfxHolds(p, 1), "preset %d is not its row after apply", p);
 		CHECK(restarts <= 1, "preset %d queued %d vid_restart", p, restarts);
-		CHECK(Writes(VIDGFX_SAVED_CVAR) == 1, "the player's values were written %d times", Writes(VIDGFX_SAVED_CVAR));
+		/* the save: the preset applied last, then the player's own values, those of before the first preset */
+		CHECK(atoi(Str(VIDGFX_SAVED_CVAR) + strlen("preset=")) == p, "the save names not preset %d: %s", p,
+			Str(VIDGFX_SAVED_CVAR));
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			char kept[VIDGFX_VALUELEN];
+
+			CHECK(VidRules_GfxSavedValue(Str(VIDGFX_SAVED_CVAR), i, kept, sizeof(kept)) && !strcmp(kept, player[i]),
+				"preset %d kept %s, not the player's %s", p, Str(VIDGFX_SAVED_CVAR), player[i]);
+		}
 		Open("metal", "15");
 		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d reads %s", p, Shown("graphics preset"));
 	}
@@ -1931,10 +1949,10 @@ test_graphics_presets(void)
 	}
 	SetCv("r_rt_available", "1");
 
-#ifdef TEST_IOS
-	/* 8: no screen item restarts on iOS, so the restart is the preset's own: only when a restart value changed */
+	/* 8: with a preset the page's other items ask for no restart they do not need (FIX444), so the restart is the
+	   preset's own: only when a restart value is not what the renderer, started by VID_MenuInit, runs */
 	GfxSet(VIDGFX_QUALITY, 1);
-	SetCv("r_metalfx_scale", "0.5");
+	VID_MenuInit();
 	Open("metal", "15");
 	GfxChoose(VIDGFX_BALANCED);
 	restarts = 0;
@@ -1946,8 +1964,10 @@ test_graphics_presets(void)
 	Apply();
 	CHECK(restarts == 1, "Balanced to Performance queued %d vid_restart", restarts);
 
-	/* FIX426: a restart value a server wrote, the preset's own: written, so it is the player's, and no restart for it */
+	/* FIX426: a restart value a server wrote, the preset's own: written, so it is the player's, and no restart for it,
+	   for the renderer started with it */
 	GfxSet(VIDGFX_QUALITY, 1);
+	VID_MenuInit();
 	SetCv("r_metalfx_scale", "0.5");
 	SetCv("r_md5", "1.0");
 	Open("metal", "15");
@@ -1957,7 +1977,6 @@ test_graphics_presets(void)
 	Apply();
 	CHECK(Writes("r_md5") == 1 && !server_wrote[0], "a server's r_md5 written %d times", Writes("r_md5"));
 	CHECK(restarts == 0, "the same r_md5 queued %d vid_restart", restarts);
-#endif
 
 	/* 9: fit to this Mac: greyed under Custom; with a preset in force the optimizer's run on the scale alone, told first */
 	SetCv("r_metalfx_scale", "0.66");
@@ -3581,6 +3600,170 @@ test_pointer_press(void)
 	test_scale = 1;
 }
 
+/*
+ * A turn of the device with one of these screens open (FIX207): placed and
+ * drawn as if opened at the new size, with the same item and values. M_Draw,
+ * which calls Menu_FollowWindow for the menu on top, is menu.c's
+ * (menukey_test.c); the screens are the ones OpenPage opens and two more.
+ */
+enum { TURN_PRESETS = NUM_PAGES, TURN_RESULT, NUM_TURN_PAGES };
+typedef struct { int w, h; float scale; } screen_t;
+typedef struct { menuframework_s m; menulist_s items[MAXMENUITEMS]; } turnkept_t;
+
+static menuframework_s *
+OpenTurnPage(int page)
+{
+	if (page < NUM_PAGES)
+	{
+		return OpenPage(page);
+	}
+	if (page == TURN_PRESETS)
+	{
+		OpenPage(PAGE_VIDEO);
+		menu = main_menu;
+		Cursor("preset actions...");
+		Menu_SelectItem(menu);
+		return (menu != main_menu) ? menu : NULL;
+	}
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	return menu;
+}
+
+/* one frame, as M_Draw and Default_MenuDraw make it */
+static int
+TurnFrame(menuframework_s *m)
+{
+	num_drawn = 0;
+	memset(drawn, 0, sizeof(drawn));
+	Menu_FollowWindow(m);
+	m->draw(m);
+	Menu_Draw(m);
+	CHECK(num_drawn > 0 && num_drawn <= MAXDRAWN, "%d letters", num_drawn);
+	return num_drawn;
+}
+
+/* all of the menu but its places */
+static void
+TurnKeep(turnkept_t *k, const menuframework_s *m)
+{
+	memset(k, 0, sizeof(*k));
+	memcpy(&k->m, m, sizeof(*m));
+	k->m.x = k->m.y = k->m.placed_width = k->m.placed_height = 0;
+	k->m.placed_scale = 0;
+	for (int i = 0; i < m->nitems; i++)
+	{
+		const menucommon_s *c = m->items[i];
+
+		memcpy(&k->items[i], c, (c->type == MTYPE_SPINCONTROL) ? sizeof(menulist_s) : sizeof(*c));
+		k->items[i].generic.x = k->items[i].generic.y = 0;
+	}
+}
+
+static void
+TurnScreen(const screen_t *s)
+{
+	viddef.width = s->w;
+	viddef.height = s->h;
+	test_scale = s->scale;
+}
+
+static int
+TurnWrites(void)
+{
+	int n = restarts;
+
+	for (int i = 0; i < npool; i++)
+	{
+		n += writes[i];
+	}
+	return n;
+}
+
+static void
+test_turn_with_a_screen_open(void)
+{
+	/* the drawables of docs/runbook/FIX207.md, a fold of the iPhone Duo, a desktop window, and the scale alone */
+	static const screen_t turns[][2] = {
+		{ { 1098, 2334, 1 }, { 2250, 1146, 3 } }, { { 1628, 2360, 2 }, { 2384, 1630, 3 } },
+		{ { 1632, 2362, 2 }, { 2384, 1630, 3 } }, { { 1137, 1923, 1 }, { 1728, 1242, 2 } },
+		{ { 1728, 1242, 2 }, { 2007, 2652, 3 } }, { { 1280, 720, 2 }, { 1001, 651, 1 } },
+		{ { 1280, 720, 2 }, { 1280, 720, 1.5f } },
+	};
+	const int nturns = 2 * sizeof(turns) / sizeof(turns[0]);
+	static __typeof__(drawn[0]) wanted[MAXDRAWN], before[MAXDRAWN];
+	static turnkept_t kept, after;
+	int walked = 0;
+
+	for (int page = 0; page < NUM_TURN_PAGES; page++)
+	{
+		for (int t = 0; t < nturns; t++)
+		{
+			const screen_t *from = &turns[t / 2][t & 1], *to = &turns[t / 2][!(t & 1)];
+			menuframework_s *m, *under;
+			int nwanted, nbefore, wrote;
+
+			TurnScreen(to);
+			m = OpenTurnPage(page);
+			CHECK(m, "page %d does not open", page);
+			if (!m)
+			{
+				return;
+			}
+			m->cursor = m->nitems - 1;
+			nwanted = TurnFrame(m);
+			memcpy(wanted, drawn, sizeof(drawn));
+			if (m->close)
+			{
+				m->close(m);
+			}
+
+			TurnScreen(from);
+			CHECK(OpenTurnPage(page) == m, "page %d is another menu", page);
+			m->cursor = m->nitems - 1;
+			nbefore = TurnFrame(m);
+			memcpy(before, drawn, sizeof(drawn));
+			TurnKeep(&kept, m);
+			wrote = TurnWrites();
+
+			TurnScreen(to);
+			CHECK(TurnFrame(m) == nwanted && !memcmp(wanted, drawn, sizeof(drawn)),
+				"page %d, %dx%d to %dx%d: not drawn as when opened there", page, from->w, from->h, to->w, to->h);
+			TurnKeep(&after, m);
+			CHECK(!memcmp(&kept, &after, sizeof(kept)), "page %d: the turn changed more than places", page);
+
+			TurnScreen(from);
+			CHECK(TurnFrame(m) == nbefore && !memcmp(before, drawn, sizeof(drawn)),
+				"page %d, back to %dx%d: not drawn as before", page, from->w, from->h);
+			CHECK(TurnWrites() == wrote, "page %d: the turn wrote a cvar or queued a restart", page);
+			if (m->close)
+			{
+				m->close(m);
+			}
+			walked++;
+
+			/* the renderer's page is built with the video menu and opened later: a turn between the two */
+			if (page == PAGE_RENDERER)
+			{
+				OpenPage(PAGE_VIDEO);
+				under = main_menu;
+				TurnScreen(to);
+				TurnFrame(under);
+				menu = under;
+				Cursor("renderer options...");
+				Menu_SelectItem(menu);
+				m->cursor = m->nitems - 1;
+				CHECK(menu == m && TurnFrame(m) == nwanted && !memcmp(wanted, drawn, sizeof(drawn)),
+					"%dx%d to %dx%d, then opened: not drawn as when built there", from->w, from->h, to->w, to->h);
+			}
+		}
+	}
+	printf("videomenu_test: %d screens, each through %d turns: %d walks\n", NUM_TURN_PAGES, nturns, walked);
+	viddef.width = 640;
+	viddef.height = 480;
+	test_scale = 1;
+}
+
 int
 main(void)
 {
@@ -3624,6 +3807,7 @@ main(void)
 	test_pointer_press();
 	test_pointer_cycles_every_spin_control();
 	test_tuning_scaler_keys();
+	test_turn_with_a_screen_open();
 
 	printf("videomenu_test: %d checks, %d failed\n", checks, failed);
 

@@ -1186,7 +1186,9 @@ typedef enum
  * ==========================================================
  */
 
-#define ANGLE2SHORT(x) ((int)((x) * 65536 / 360) & 65535)
+/* long long: what turns or falls for days is more than an int holds */
+#define ANGLE2SHORT(x) ((int)((long long)((x) * 65536 / 360) & 65535))
+#define COORD2SHORT(x) ((short)(long long)((x) * 8))
 #define SHORT2ANGLE(x) ((x) * (360.0 / 65536))
 
 /* config strings are a general means of communication from

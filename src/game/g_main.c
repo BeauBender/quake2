@@ -521,6 +521,15 @@ G_RunFrame(void)
 		G_RunEntity(ent);
 	}
 
+	/* the server reads where they are now */
+	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
+	{
+		if (ent->inuse)
+		{
+			G_BoundMotion(ent);
+		}
+	}
+
 	/* see if it is time to end a deathmatch */
 	CheckDMRules();
 

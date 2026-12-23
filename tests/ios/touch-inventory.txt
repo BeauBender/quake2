@@ -1,6 +1,7 @@
 // The inventory by touch in the iOS simulator: one run for TASK359 (#1470) and TASK364 (#1501). A script of the input
 // probe (in_probe script, doc/050_commands.md) for an iPhone 17 in landscape at in_touch_scale 1: its fingers are at the
-// centres of the zones that Touch_MakeLayout gives a window of 874x402 points with the safe area 62, 0, 750x382.
+// centres of the zones that Touch_MakeLayout gives a window of 874x402 points with the safe area 62, 0, 750x382. A new
+// simulator is held in portrait and the app opens in it (FIX207), so the script turns it to landscape first.
 //
 // How to run it, with a folder <data> whose baseq2/ holds the game's paks:
 //   mkdir -p <data>/baseq2/players
@@ -40,6 +41,8 @@
 //    |   have the first start's values, but steps 17 and 18 wrote three of them again: step 1 shows the first start's own
 //    |   (#1501 criterion 2, as far as a virtual pad goes)
 // The fingers and the pad are SDL's, made by the probe: no touch of UIKit's, no real controller, and no device.
+wait 120
+ios_orientation landscapeleft
 wait 120
 in_probe nokbd 1
 map base1

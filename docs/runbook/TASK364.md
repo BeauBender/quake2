@@ -142,7 +142,8 @@ boot on this host (TASK359).
 
 `tests/ios/touch-inventory.txt` is the probe's script for an iPhone 17 in landscape, for this card and for TASK359. Its
 first lines hold what each step must show and which criterion it answers. The places of its fingers are the centres of
-`Touch_MakeLayout`'s zones there, so a zone that moves needs new ones. On a Mac whose simulators boot, with a folder
+`Touch_MakeLayout`'s zones there, so a zone that moves needs new ones. A new simulator is held in portrait and the app
+opens in it ([FIX207](FIX207.md)), so the script asks for landscape first (`ios_orientation landscapeleft`). On a Mac whose simulators boot, with a folder
 `<data>` whose `baseq2/` holds the game's paks:
 
     mkdir -p <data>/baseq2/players

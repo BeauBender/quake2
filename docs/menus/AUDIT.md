@@ -125,6 +125,7 @@ The columns:
 | Options | crosshair color | `s_options_menu/s_options_crosshair_color_box` | `crosshair_color_r`, `_g`, `_b` | `client/cl_screen.c:SCR_DrawCrosshair` (each frame) | at once | no change |
 | Options | customize gamepad | `s_options_menu/s_options_customize_joy_action` | opens Gamepad | - | at once | no change |
 | Options | customize controls | `s_options_menu/s_options_customize_options_action` | opens Customize controls | - | at once | no change |
+| Options | presets & defaults | `s_options_menu/s_options_presets_action` | opens Binding presets | - | at once | no change |
 | Options | reset defaults | `s_options_menu/s_options_defaults_action` | `exec default.cfg`, `exec yq2.cfg` | not traced (the exec of a file) | at once | no change |
 | Options | go to console | `s_options_menu/s_options_console_action` | opens the console | - | at once | no change |
 | Options | upscale textures | `s_options_menu/s_options_upscale_action` | opens Upscale textures | - | at once | no change |
@@ -177,17 +178,24 @@ The columns:
 | Upscale textures | VideoToolbox ML | `s_upscale_menu/s_upscale_vt_action` | opens the confirm page (VideoToolbox) | - | at once | no change |
 | Upscale confirm | start | `s_upscale_confirm_menu/s_upscale_start_action` | `upscale_textures <factor> <backend> [force]` | `CL_UpscaleTextures_f` (registered in `client/cl_main.c`) | at once | no change |
 | Upscale confirm | back | `s_upscale_confirm_menu/s_upscale_back_action` | - | - | at once | no change |
+| Binding presets | WASD with mouse look, classic Quake II, the controller's defaults | `s_keypresets_menu/s_keypresets_actions[i]` | opens the confirm page with the preset's plan (`KeyPreset_Plan`); writes nothing | - | at once | no change |
+| Binding presets | undo the last preset | `s_keypresets_menu/s_keypresets_undo_action` | `KeyPreset_Undo`: the bindings as before the apply | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Preset confirm | earlier | `s_keypreset_confirm_menu/s_keypreset_earlier_action` | - (scrolls the list) | - | not a setting | no change |
+| Preset confirm | later | `s_keypreset_confirm_menu/s_keypreset_later_action` | - (scrolls the list) | - | not a setting | no change |
+| Preset confirm | apply | `s_keypreset_confirm_menu/s_keypreset_apply_action` | `KeyPreset_Apply`: the listed bindings, after planning again | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Preset confirm | back | `s_keypreset_confirm_menu/s_keypreset_back_action` | - | - | at once | no change |
 | Upscale progress | cancel | `s_upscale_progress_menu/s_upscale_cancel_action` | `CL_UpscaleCancel_f` | `CL_UpscaleCancel_f` (client) | at once | no change |
 
 ## Video pages
 
 `VidRules_Applies` (`vidrules.c`) decides for each cvar and renderer whether a change applies at once, on leaving
 the page or on "apply"; the test `vidapply_the_documents_say_the_rule` compares the "applied today" cells with it.
-Metal reads gl1's cvars by gl1's names (`VidRules_Cvar`).
+The video mode restarts the renderer at every "apply", changed or not, but with a graphics preset only when the
+renderer started with another one (FIX444). Metal reads gl1's cvars by gl1's names (`VidRules_Cvar`).
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
-| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first, once) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | apply (a `vid_restart` only when a restart value changed) | no change |
+| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | apply (a `vid_restart` only when the renderer does not run a restart value) | no change |
 | Video | preset actions... | `s_opengl_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
 | Video | renderer | `s_opengl_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | apply, old back unless confirmed |
 | Video | video mode | `s_opengl_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and gl1, gl3, soft's) on `vid_restart` | apply | apply, old back unless confirmed |

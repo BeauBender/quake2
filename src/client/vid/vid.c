@@ -37,7 +37,6 @@
 
 #include "../../client/header/client.h"
 #include "../../client/header/keyboard.h"
-#include "../../client/header/upscale.h"
 #include "header/refrecord.h"
 
 #if defined(TARGET_OS_OSX) && TARGET_OS_OSX
@@ -486,8 +485,9 @@ VID_RequestRestart(ref_restart_t rs)
  * iOS only (TASK172; not tvOS or visionOS, where the scene geometry API is unavailable): asks the window scene for an interface orientation,
  * the way a rotation of the device does, so a test can make the window
  * change size or insets with no hand on the device. The system grants only
- * orientations the app supports, so a server's stufftext of it can do no
- * more than a person turning the device.
+ * orientations the app supports. Portrait is one (FIX207), so a request can
+ * resize the window: registered player-only, a server's stufftext of it is
+ * refused.
  */
 static void
 VID_Orientation_f(void)
@@ -978,8 +978,8 @@ VID_CheckChanges(void)
 
 	if (rs == RESTART_FULL)
 	{
-		/* an upscale_textures run ends cleanly first (TASK331) */
-		CL_UpscaleShutdown(UPSCALE_END_VID_RESTART);
+		/* the client's jobs first: one may use the renderer's device */
+		CL_JobsEnd(CL_JOBS_VID_RESTART);
 
 		// Stop sound, because the clients blocks while
 		// we're reloading the renderer. The sound system
@@ -1193,7 +1193,8 @@ VID_Init(void)
 	Cmd_AddCommand("vid_listmodes", VID_ListModes_f);
 	Cmd_AddCommand("r_listmodes", VID_ListModes_f); // more consistent with r_mode
 #if defined(TARGET_OS_IOS) && TARGET_OS_IOS
-	Cmd_AddCommand("ios_orientation", VID_Orientation_f);
+	Cmd_AddPlayerCommand("ios_orientation", VID_Orientation_f,
+		"ios_orientation: refused from a server's or a demo's text\n");
 #endif
 
 	// Initializes the video backend. This is NOT the renderer

@@ -222,8 +222,7 @@ TEST(fs_read_handles)
 	T_EQ_STR(buf, "456789");
 	FS_FCloseFile(f);
 
-	/* gamedir_only: the pak lives in the mod's data dir, which is not
-	   fs_gamedir (the binary's directory, last in the raw path). */
+	/* gamedir_only looks into no pak, that of fs_gamedir neither. */
 	T_EQ_INT(FS_FOpenFile("data.bin", &f, true), -1);
 	T_EQ_INT(f, 0);
 

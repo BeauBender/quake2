@@ -270,10 +270,14 @@ int VidRules_RTOverridden(int i, const char *renderer, int available, float pres
  * (the four effects and the gun shadow) and r_metalfx as off, whatever
  * the device: RTOverridden is true for the switches, RTEffective gives 0,
  * RTRow greys the switches and their tuning rows "set by the presentation".
- * VidRules_TuneOverridden is the same for the tuning screen's rows: the
- * scaler and the rows of an effect (under modes 0 and 1: never).
+ * VidRules_TuneOverridden is the same for row i of the tuning screen:
+ * under Retro the scaler, its scale, the accumulation and the rows of an
+ * effect; under Ray traced the rows of the sun and of ambient occlusion;
+ * under modes 0 and 1 none. TASK241: RTRow and TuneOverridden name no
+ * mode's rows: a row is the mode's where its table has the row's cvar, or
+ * reads off what the row acts on.
  */
-int VidRules_TuneOverridden(int i, const char *renderer, float presentation);
+int VidRules_TuneOverridden(int i, const char *renderer, int available, float presentation);
 
 /* TASK197: whether Retro reads r_metalfx as 0, so the main menu's MetalFX scaler and scale items are greyed "set by the presentation" */
 int VidRules_MetalFXOverridden(const char *renderer, float presentation);
@@ -376,7 +380,9 @@ vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float prese
 /*
  * The ray-tracing screen's status bar under the presentation mode in use
  * (r_presentation): the screen shows the user's own values, and under a
- * mode that decides the switches it says the mode overrides them.
+ * mode that decides the switches it says the mode overrides them, or
+ * which it reads off and on, from the mode's table (TASK241). A mode's
+ * text stays as it is while another mode's is asked for.
  */
 const char *VidRules_RTStatus(const char *renderer, int available, float presentation);
 
@@ -689,8 +695,10 @@ int Optimize_Choose(int choice);
  * The graphics presets (TASK354): Performance, Balanced and Quality, the
  * first item of the video menu. One table in vidrules.c, a row per cvar
  * and a column per preset, is every value a preset sets; a NULL cell is a
- * cvar that preset leaves alone. restart is 1 for a cvar the renderer
- * reads only at vid_restart.
+ * cvar that preset leaves alone. restart is 1 for a cvar the Metal
+ * renderer, the only one with presets, takes whole only at vid_restart: it
+ * reads it as it starts, or as it loads each model or image. The table for
+ * players in doc/040_cvarlist.md marks the same ones.
  *
  * VidRules_GfxValue: the value preset p writes to row i on this device:
  * where it has no ray tracing (available 0, r_rt_available) the Ray
@@ -702,7 +710,8 @@ int Optimize_Choose(int choice);
  *
  * The player's own values, kept before a preset is first applied, are
  * one string (vid_preset_saved), "<cvar>=<value>" per row, space
- * separated. VidRules_GfxSaveText writes it; VidRules_GfxSavedValue reads
+ * separated, after "preset=<p>", the preset applied last (videomenu.c).
+ * VidRules_GfxSaveText writes the values; VidRules_GfxSavedValue reads
  * row i's value back, 0 when the text holds none for it or holds one that
  * is not a number (a server cannot set the cvar, but the read-back
  * takes numbers only, and only for the table's cvars, all the same).
