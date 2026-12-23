@@ -174,14 +174,14 @@ static cvar_t *joy_confirm;
 static cvar_t *joy_sensitivity;
 static cvar_t *joy_advanced;
 static cvar_t *joy_yawspeed;
-static cvar_t *joy_pitchspeed;
+cvar_t *joy_pitchspeed;
 static cvar_t *joy_extra_yawspeed;
 static cvar_t *joy_extra_pitchspeed;
 static cvar_t *joy_ramp_time;
 static cvar_t *joy_outer_threshold;
 static cvar_t *joy_forwardsensitivity;
 static cvar_t *joy_sidesensitivity;
-void IN_ApplyJoyPreset(void);
+static void IN_WriteJoyPreset(void (*set)(const char *var_name, float value));
 
 // Joystick's analog sticks configuration
 static sticklayout_t joy_active_layout;
@@ -301,6 +301,7 @@ SDL_COMPILE_TIME_ASSERT(touch_btn_west, TOUCH_BTN_WEST == SDL_GAMEPAD_BUTTON_WES
 SDL_COMPILE_TIME_ASSERT(touch_btn_north, TOUCH_BTN_NORTH == SDL_GAMEPAD_BUTTON_NORTH);
 SDL_COMPILE_TIME_ASSERT(touch_btn_back, TOUCH_BTN_BACK == SDL_GAMEPAD_BUTTON_BACK);
 SDL_COMPILE_TIME_ASSERT(touch_btn_start, TOUCH_BTN_START == SDL_GAMEPAD_BUTTON_START);
+SDL_COMPILE_TIME_ASSERT(touch_btn_left_shoulder, TOUCH_BTN_LEFT_SHOULDER == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
 SDL_COMPILE_TIME_ASSERT(touch_btn_misc1, TOUCH_BTN_MISC1 == SDL_GAMEPAD_BUTTON_MISC1);
 SDL_COMPILE_TIME_ASSERT(touch_btn_dpad_up, TOUCH_BTN_DPAD_UP == SDL_GAMEPAD_BUTTON_DPAD_UP);
 SDL_COMPILE_TIME_ASSERT(touch_btn_dpad_down, TOUCH_BTN_DPAD_DOWN == SDL_GAMEPAD_BUTTON_DPAD_DOWN);
@@ -902,7 +903,7 @@ qboolean IN_NumpadIsOn()
 /* ------------------------------------------------------------------ */
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
-void CL_WriteConfiguration(void);
+qboolean CL_WriteConfiguration(void);
 
 /*
  * iOS sends the app to the background without asking and may end the
@@ -938,8 +939,11 @@ IN_AppEventWatch(void *userdata, SDL_Event *event)
 			if (!written)
 			{
 				written = true;
-				CL_WriteConfiguration();
-				Com_Printf("App: the configuration is written.\n");
+
+				if (CL_WriteConfiguration())
+				{
+					Com_Printf("App: the configuration is written.\n");
+				}
 			}
 
 			break;
@@ -1051,39 +1055,41 @@ IN_TouchDetach(void)
 }
 
 /*
- * A finger event: down and motion are mapped into the window's safe
- * rectangle, in points. A finger that lifts or is cancelled is let go
- * whatever else is the case.
- */
-/*
- * The layout of the window now, from its safe area, and the mode: the
- * game, or a menu, the console or a message. False when the window
- * has no size. The size of the window in points is given back.
+ * The layout of the window now, from its safe area; the mode: the game, or
+ * a menu, the console or a message; the menu's page; and whether the
+ * inventory is open, as the server's last frame says. False when the
+ * window has no size. The size of the window in points is given back.
  */
 static qboolean
 IN_TouchSync(SDL_Window *win, int *w, int *h)
 {
 	SDL_Rect r;
 	touch_rect_t safe;
+	int pw = 0, ph = 0;
 
 	if (!win || !SDL_GetWindowSize(win, w, h) || *w <= 0 || *h <= 0)
 	{
 		return false;
 	}
 
-	if (!rm_safe_window(win, &r) || r.w <= 0 || r.h <= 0)
+	/* the vendored SDL fails only for a bad window or no video, and answers the
+	 * whole window when it has no safe rectangle (SDL_video.c:4364-4380), so
+	 * Touch_SafeRect's own fallback is a guard (FIX399) */
+	if (!rm_safe_window(win, &r))
 	{
-		r.x = r.y = 0;
-		r.w = *w;
-		r.h = *h;
+		SDL_zero(r);
 	}
 
 	safe.x = r.x;
 	safe.y = r.y;
 	safe.w = r.w;
 	safe.h = r.h;
+	SDL_GetWindowSizeInPixels(win, &pw, &ph);
+	safe = Touch_SafeRect(safe, SDL_GetWindowPixelDensity(win), pw, ph, *w, *h);
 	Touch_SetLayout(&touch, safe, in_touch_scale->value, in_touch_swap->value != 0);
 	Touch_SetMode(&touch, cls.key_dest != key_game);
+	Touch_SetPage(&touch, M_PageNumber());
+	Touch_SetInven(&touch, cl.frame.playerstate.stats[STAT_LAYOUTS] & 2);	/* the bit SCR_UpdateScreen draws it by */
 	return true;
 }
 
@@ -1125,6 +1131,45 @@ IN_TouchShown(void)
 	}
 }
 
+/*
+ * Whether the finger that lifts now tapped a menu (TASK358), and where, in
+ * viddef pixels, as the touch overlay is placed. The layout, the mode and
+ * the page are brought up to date first, so a finger that was down before
+ * a change of them tapped nothing. Nor did a Pencil: SDL makes a mouse
+ * button of its press as well, which a menu takes as Enter.
+ */
+static qboolean
+IN_TouchTapped(const SDL_TouchFingerEvent *f, touch_rect_t *at)
+{
+	SDL_Window *win = SDL_GetWindowFromID(f->windowID);
+	touch_rect_t pt = {0, 0, 1, 1};
+	int w, h, pw, ph;
+
+	if (!touch_joy || f->touchID == SDL_PEN_TOUCHID || !IN_InputOpen())
+	{
+		return false;
+	}
+
+	IN_TouchShown();
+
+	if (!IN_TouchSync(win, &w, &h) || !Touch_Tapped(&touch, f->fingerID, &pt.x, &pt.y) ||
+		cls.key_dest != key_menu || !SDL_GetWindowSizeInPixels(win, &pw, &ph))
+	{
+		return false;
+	}
+
+	*at = Touch_ToViddef(pt, touch.layout.safe, SDL_GetWindowPixelDensity(win), pw, ph,
+			viddef.width, viddef.height);
+	Com_DPrintf("Menu tap at %.0f %.0f of %dx%d (%.0f %.0f points).\n",
+			at->x, at->y, viddef.width, viddef.height, pt.x, pt.y);
+	return at->w > 0;
+}
+
+/*
+ * A finger event: down and motion are mapped into the window's safe
+ * rectangle, in points. A finger that lifts or is cancelled is let go
+ * whatever else is the case; one that lifts may have tapped a menu.
+ */
 static void
 IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 {
@@ -1132,7 +1177,16 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 
 	if (type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED)
 	{
+		touch_rect_t at;
+		const qboolean tapped = (type == SDL_EVENT_FINGER_UP) && IN_TouchTapped(f, &at);
+
 		Touch_Up(&touch, f->fingerID);
+
+		if (tapped)
+		{
+			M_Tap(at.x, at.y);
+		}
+
 		return;
 	}
 
@@ -1207,24 +1261,12 @@ IN_MenuPointer(const SDL_MouseButtonEvent *b)
 #endif
 }
 
-/*
- * What the overlay draws now (TASK151): the list, each rectangle already
- * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
- * with the safe rectangle's origin where ref_metal presents viddef), so
- * the pixels a point is are given back as 1. None unless the touch
- * controls are attached and shown (IN_TouchShown).
- */
-int
-IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
+/* the window the controls lie on: the one with the focus, else the first one */
+static SDL_Window *
+IN_TouchWindow(void)
 {
 	SDL_Window *win = SDL_GetKeyboardFocus();
-	int w, h, pw, ph, i, n, count = 0;
-	float density;
-
-	if (!touch_joy || !viddef.width)
-	{
-		return 0;
-	}
+	int count = 0;
 
 	if (!win)
 	{
@@ -1233,6 +1275,44 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 		win = (all && count > 0) ? all[0] : NULL;
 		SDL_free(all);
 	}
+
+	return win;
+}
+
+/* The safe rectangle of the layout, for the menu (input.h), whose M_PageNumber IN_TouchSync asks: not read again there. */
+touch_rect_t
+IN_TouchSafe(qboolean now)
+{
+	int w, h;
+
+	if (now && touch_joy)
+	{
+		IN_TouchSync(IN_TouchWindow(), &w, &h);
+	}
+
+	return touch.layout.safe;
+}
+
+/*
+ * What the overlay draws now (TASK151): the list, each rectangle already
+ * in viddef pixels, over the zone a finger hits (FIX210, FIX293: Touch_ToViddef,
+ * 1:1 on the safe rectangle's bottom-left corner, as ref_metal presents), so
+ * the pixels a point is are given back as 1. None unless the touch
+ * controls are attached and shown (IN_TouchShown).
+ */
+int
+IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
+{
+	SDL_Window *win;
+	int w, h, pw, ph, i, n;
+	float density;
+
+	if (!touch_joy || !viddef.width)
+	{
+		return 0;
+	}
+
+	win = IN_TouchWindow();
 
 	if (!IN_TouchSync(win, &w, &h) || !SDL_GetWindowSizeInPixels(win, &pw, &ph))
 	{
@@ -1832,6 +1912,8 @@ IN_Update(void)
 				break;
 
 			case SDL_EVENT_QUIT :
+				/* as "quit" does in a game: a page writes on closing what it still holds (TASK368) */
+				M_ForceMenuOff();
 				Com_Quit();
 				break;
 		}
@@ -1918,10 +2000,13 @@ IN_Update(void)
 						IN_GYRO_ResetSamples();
 						IN_GYRO_UpdateCalibration(
 							accel_cal + GYRO_DEFAULT_ACCEL, gyro_cal);
-						Cvar_SetValue("gyro_calibration_a", accel_cal);
-						Cvar_SetValue("gyro_calibration_x", gyro_cal[0]);
-						Cvar_SetValue("gyro_calibration_y", gyro_cal[1]);
-						Cvar_SetValue("gyro_calibration_z", gyro_cal[2]);
+						// the player asked for it, whatever line runs when it ends
+						const cbufline_t line = Cbuf_BeginKey();
+						Cvar_SetValueByPlayer("gyro_calibration_a", accel_cal);
+						Cvar_SetValueByPlayer("gyro_calibration_x", gyro_cal[0]);
+						Cvar_SetValueByPlayer("gyro_calibration_y", gyro_cal[1]);
+						Cvar_SetValueByPlayer("gyro_calibration_z", gyro_cal[2]);
+						Cbuf_EndKey(line);
 						Com_Printf("Calibration results:\n A=%f X=%f Y=%f Z=%f\n",
 							gyro_calibration_a->value, gyro_calibration_x->value,
 							gyro_calibration_y->value, gyro_calibration_z->value);
@@ -1938,7 +2023,8 @@ IN_Update(void)
 
 	if (joy_sensitivity->modified)
 	{
-		IN_ApplyJoyPreset();
+		/* a line wrote it, maybe a server's: each speed keeps its owner */
+		IN_WriteJoyPreset(Cvar_SetValue);
 	}
 	// Gamepad labels' type and "confirm & cancel style" change handling
 	if (joy_labels->modified)
@@ -3538,8 +3624,8 @@ static const joy_preset_t joy_presets[] = {
 	[8] = { 720.0f, 720.0f,   0.0f,   0.0f, 0.00f },
 };
 
-void
-IN_ApplyJoyPreset(void)
+static void
+IN_WriteJoyPreset(void (*set)(const char *var_name, float value))
 {
 	static const int final_preset = ARRLEN(joy_presets) - 1;
 	const int i = lroundf(Q_clamp(joy_sensitivity->value, 0, final_preset));
@@ -3547,12 +3633,18 @@ IN_ApplyJoyPreset(void)
 	joy_sensitivity->modified = false;
 	if (first_init) return;
 
-	Cvar_SetValue("joy_yawspeed", joy_presets[i].yawspeed);
-	Cvar_SetValue("joy_pitchspeed",
-				  joy_presets[i].pitchspeed * Q_signf(joy_pitchspeed->value));
-	Cvar_SetValue("joy_extra_yawspeed", joy_presets[i].extra_yawspeed);
-	Cvar_SetValue("joy_extra_pitchspeed", joy_presets[i].extra_pitchspeed);
-	Cvar_SetValue("joy_ramp_time", joy_presets[i].ramp_time);
+	set("joy_yawspeed", joy_presets[i].yawspeed);
+	set("joy_pitchspeed", joy_presets[i].pitchspeed * Q_signf(joy_pitchspeed->value));
+	set("joy_extra_yawspeed", joy_presets[i].extra_yawspeed);
+	set("joy_extra_pitchspeed", joy_presets[i].extra_pitchspeed);
+	set("joy_ramp_time", joy_presets[i].ramp_time);
+}
+
+/* the menu's item: the speeds are the player's, and saved, also over a server's (FIX443) */
+void
+IN_ApplyJoyPreset(void)
+{
+	IN_WriteJoyPreset(Cvar_SetValueByPlayer);
 }
 
 #define EQF(a, b) (fabsf((a) - (b)) < 1.0e-6f)

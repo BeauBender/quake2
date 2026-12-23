@@ -45,6 +45,10 @@ resolved as `gamepadbtns` resolves them, `Touch_WantBind` over `keybindings`, `K
 call it now makes, `Key_PadDefaultsWrite` over `PadMap_TouchKeys` with `PADDEF_FIRST_START`. The expected rows
 and every assertion are the same in both.
 
+2026-12-22 (TASK350): the body is now `Key_PadDefaultsFirstStart` (`keybind.c`), which every platform compiles,
+and the first-start tests call it. Only the platform's `#if`, the flag and the one call stay in
+`Key_DefaultPadBinds`.
+
 Green on the code before the change (commit c6bbfcff1, on top of origin/main ed67b4702):
 
 ```

@@ -222,8 +222,7 @@ TEST(fs_read_handles)
 	T_EQ_STR(buf, "456789");
 	FS_FCloseFile(f);
 
-	/* gamedir_only: the pak lives in the mod's data dir, which is not
-	   fs_gamedir (the binary's directory, last in the raw path). */
+	/* gamedir_only looks into no pak, that of fs_gamedir neither. */
 	T_EQ_INT(FS_FOpenFile("data.bin", &f, true), -1);
 	T_EQ_INT(f, 0);
 
@@ -1287,6 +1286,9 @@ TEST(fs_missing_data_message)
 		{ "pics/colormap.pcx", "c" },
 	};
 
+	/* The iOS text; the macOS one is in test_datadir.c. */
+	sys_sandbox_home = true;
+
 	/* Nothing in the directory, and no directory at all. */
 	snprintf(dir, sizeof(dir), "%s/msg_none", t_tmpdir());
 	t_write_file("msg_none/.keep", "", 0);
@@ -1332,6 +1334,8 @@ TEST(fs_missing_data_message)
 	snprintf(dir, sizeof(dir), "%s/msg_ok", t_tmpdir());
 	T_CHECK(!Sys_PakCaseMismatch(dir, wrong, sizeof(wrong)));
 	T_EQ_STR(wrong, "");
+
+	sys_sandbox_home = false;
 }
 
 /*

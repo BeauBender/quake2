@@ -160,7 +160,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 0.5;
 			dl->color[2] = 0;
-			dl->die = cl.time + 0.1;  /* long delay */
+			dl->die = cl.time;  /* long delay */
 			Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%db.wav",
 				(randk() % 5) + 1);
 			S_StartSound(NULL, i, CHAN_WEAPON, S_RegisterSound(
@@ -175,7 +175,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 0.1;  /* long delay */
+			dl->die = cl.time;  /* long delay */
 			Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%db.wav",
 				(randk() % 5) + 1);
 			S_StartSound(NULL, i, CHAN_WEAPON, S_RegisterSound(
@@ -226,7 +226,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 0;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 1;
+			dl->die = CL_TimeAdd(cl.time, 1);
 			S_StartSound(NULL, i, CHAN_WEAPON,
 				S_RegisterSound("weapons/grenlf1a.wav"), 1, ATTN_NORM, 0);
 			CL_LogoutEffect(pl->current.origin, weapon);
@@ -235,7 +235,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 0;
 			dl->color[2] = 0;
-			dl->die = cl.time + 1;
+			dl->die = CL_TimeAdd(cl.time, 1);
 			S_StartSound(NULL, i, CHAN_WEAPON,
 				S_RegisterSound("weapons/grenlf1a.wav"), 1, ATTN_NORM, 0);
 			CL_LogoutEffect(pl->current.origin, weapon);
@@ -244,7 +244,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 1.0;
+			dl->die = CL_TimeAdd(cl.time, 1);
 			S_StartSound(NULL, i, CHAN_WEAPON,
 				S_RegisterSound("weapons/grenlf1a.wav"), 1, ATTN_NORM, 0);
 			CL_LogoutEffect(pl->current.origin, weapon);
@@ -281,7 +281,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 		case MZ_BLASTER2:
 			dl->color[0] = 0;
@@ -302,25 +302,25 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 0;
 			dl->color[2] = 0;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 		case MZ_NUKE2:
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 		case MZ_NUKE4:
 			dl->color[0] = 0;
 			dl->color[1] = 0;
 			dl->color[2] = 1;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 		case MZ_NUKE8:
 			dl->color[0] = 0;
 			dl->color[1] = 1;
 			dl->color[2] = 1;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 	}
 }
@@ -784,7 +784,7 @@ CL_AddMuzzleFlash2(void)
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 200;
+			dl->die = CL_TimeAdd(cl.time, 200);
 			break;
 	}
 }
@@ -794,9 +794,9 @@ CL_TeleporterParticles(entity_state_t *ent)
 {
 	int i, j;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 8; i++)
 	{
@@ -835,9 +835,9 @@ CL_LogoutEffect(vec3_t org, int type)
 {
 	int i, j;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 500; i++)
 	{
@@ -890,9 +890,9 @@ CL_ItemRespawnParticles(vec3_t org)
 {
 	int i, j;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 64; i++)
 	{
@@ -930,9 +930,9 @@ CL_ExplosionParticles(vec3_t org)
 {
 	int i, j;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 256; i++)
 	{
@@ -968,9 +968,9 @@ CL_BigTeleportParticles(vec3_t org)
 {
 	int i;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 	float angle, dist;
 	static int colortable[4] = {2 * 8, 13 * 8, 21 * 8, 18 * 8};
 
@@ -1018,9 +1018,9 @@ CL_BlasterParticles(vec3_t org, vec3_t dir)
 	cparticle_t *p;
 	float d;
 	int count;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	count = 40;
 
@@ -1063,9 +1063,9 @@ CL_BlasterTrail(vec3_t start, vec3_t end)
 	int j;
 	cparticle_t *p;
 	int dec;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
@@ -1115,9 +1115,9 @@ CL_QuadTrail(vec3_t start, vec3_t end)
 	int j;
 	cparticle_t *p;
 	int dec;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
@@ -1167,9 +1167,9 @@ CL_FlagTrail(vec3_t start, vec3_t end, int color)
 	int j;
 	cparticle_t *p;
 	int dec;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
@@ -1221,9 +1221,9 @@ CL_DiminishingTrail(vec3_t start, vec3_t end, centity_t *old, int flags)
 	float dec;
 	float orgscale;
 	float velscale;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
@@ -1351,9 +1351,9 @@ CL_RocketTrail(vec3_t start, vec3_t end, centity_t *old)
 	int j;
 	cparticle_t *p;
 	int dec;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	/* smoke */
 	CL_DiminishingTrail(start, end, old, EF_ROCKET);
@@ -1416,9 +1416,9 @@ CL_RailTrail(vec3_t start, vec3_t end)
 	float d, c, s;
 	vec3_t dir;
 	byte clr = 0x74;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
@@ -1507,9 +1507,9 @@ CL_IonripperTrail(vec3_t start, vec3_t ent)
 	cparticle_t *p;
 	int dec;
 	int left = 0;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(ent, start, vec);
@@ -1571,9 +1571,9 @@ CL_BubbleTrail(vec3_t start, vec3_t end)
 	int i, j;
 	cparticle_t *p;
 	float dec;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
@@ -1623,9 +1623,9 @@ CL_FlyParticles(vec3_t origin, int count)
 	vec3_t forward;
 	float dist = 64;
 	float ltime;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	if (count > NUMVERTEXNORMALS)
 	{
@@ -1689,38 +1689,34 @@ CL_FlyEffect(centity_t *ent, vec3_t origin)
 {
 	int n;
 	int count;
-	int starttime;
+	int left;
 
-	if (ent->fly_stoptime < cl.time)
+	/* What is left of the minute the flies stay. More than a minute is
+	   not a time set here: the entity never had flies, or the server's
+	   time jumped. */
+	left = CL_TimeDiff(ent->fly_stoptime, cl.time);
+
+	if ((left < 0) || (left > 60000))
 	{
-		starttime = cl.time;
-		ent->fly_stoptime = cl.time + 60000;
-	}
-	else
-	{
-		starttime = ent->fly_stoptime - 60000;
+		ent->fly_stoptime = CL_TimeAdd(cl.time, 60000);
+		left = 60000;
 	}
 
-	n = cl.time - starttime;
+	n = 60000 - left;
 
 	if (n < 20000)
 	{
-		count = (int)n * 162 / 20000.0;
+		count = n * 162 / 20000.0;
+	}
+
+	else if (left < 20000)
+	{
+		count = left * 162 / 20000.0;
 	}
 
 	else
 	{
-		n = ent->fly_stoptime - cl.time;
-
-		if (n < 20000)
-		{
-			count = (int)n * 162 / 20000.0;
-		}
-
-		else
-		{
-			count = 162;
-		}
+		count = 162;
 	}
 
 	CL_FlyParticles(origin, count);
@@ -1737,9 +1733,9 @@ CL_BfgParticles(entity_t *ent)
 	float dist = 64;
 	vec3_t v;
 	float ltime;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	if (!avelocities[0][0])
 	{
@@ -1805,9 +1801,9 @@ CL_TrapParticles(entity_t *ent)
 	int j;
 	cparticle_t *p;
 	int dec;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	ent->origin[2] -= 14;
 	VectorCopy(ent->origin, start);
@@ -1910,9 +1906,9 @@ CL_BFGExplosionParticles(vec3_t org)
 {
 	int i, j;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 256; i++)
 	{
@@ -1950,9 +1946,9 @@ CL_TeleportParticles(vec3_t org)
 	cparticle_t *p;
 	float vel;
 	vec3_t dir;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = -16; i <= 16; i += 4)
 	{
@@ -2055,7 +2051,7 @@ CL_Flashlight(int ent, vec3_t pos)
 	VectorCopy(pos, dl->origin);
 	dl->radius = 400;
 	dl->minlight = 250;
-	dl->die = cl.time + 100;
+	dl->die = CL_TimeAdd(cl.time, 100);
 	dl->color[0] = 1;
 	dl->color[1] = 1;
 	dl->color[2] = 1;
@@ -2070,7 +2066,7 @@ CL_ColorFlash(vec3_t pos, int ent, float intensity, float r, float g, float b)
 	VectorCopy(pos, dl->origin);
 	dl->radius = intensity;
 	dl->minlight = 250;
-	dl->die = cl.time + 100;
+	dl->die = CL_TimeAdd(cl.time, 100);
 	dl->color[0] = r;
 	dl->color[1] = g;
 	dl->color[2] = b;
@@ -2110,7 +2106,7 @@ CL_DebugTrail(vec3_t start, vec3_t end)
 		p->next = active_particles;
 		active_particles = p;
 
-		p->time = (float)cl.time;
+		p->time = cl.time;
 		VectorClear(p->accel);
 		VectorClear(p->vel);
 		p->alpha = 1.0;
@@ -2127,7 +2123,8 @@ CL_SmokeTrail(vec3_t start, vec3_t end, int colorStart,
 {
 	vec3_t move;
 	vec3_t vec;
-	float len, time;
+	float len;
+	int time;
 	int j;
 	cparticle_t *p;
 
@@ -2137,7 +2134,7 @@ CL_SmokeTrail(vec3_t start, vec3_t end, int colorStart,
 
 	VectorScale(vec, spacing, vec);
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	while (len > 0)
 	{
@@ -2180,7 +2177,8 @@ CL_ForceWall(vec3_t start, vec3_t end, int color8)
 	int j;
 	cparticle_t *p;
 
-	float len, time;
+	float len;
+	int time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
@@ -2188,7 +2186,7 @@ CL_ForceWall(vec3_t start, vec3_t end, int color8)
 
 	VectorScale(vec, 4, vec);
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	while (len > 0)
 	{
@@ -2237,12 +2235,13 @@ CL_BubbleTrail2(vec3_t start, vec3_t end, int dist)
 {
 	vec3_t move;
 	vec3_t vec;
-	float len, time;
+	float len;
+	int time;
 	int i;
 	int j;
 	cparticle_t *p;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
@@ -2298,7 +2297,7 @@ CL_Heatbeam(vec3_t start, vec3_t forward)
 	float start_pt;
 	float rot;
 	float variance;
-	float time;
+	int time;
 	vec3_t end;
 
 	VectorMA(start, 4096, forward, end);
@@ -2313,7 +2312,7 @@ CL_Heatbeam(vec3_t start, vec3_t forward)
 	VectorMA(move, -0.5, right, move);
 	VectorMA(move, -0.5, up, move);
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	ltime = (float)cl.time / 1000.0f;
 	start_pt = (float)fmod(ltime * 96.0f, step);
@@ -2384,10 +2383,11 @@ CL_ParticleSteamEffect(vec3_t org, vec3_t dir, int color,
 {
 	int i, j;
 	cparticle_t *p;
-	float d, time;
+	float d;
+	int time;
 	vec3_t r, u;
 
-	time = (float)cl.time;
+	time = cl.time;
 	MakeNormalVectors(dir, r, u);
 
 	for (i = 0; i < count; i++)
@@ -2469,7 +2469,7 @@ CL_ParticleSteamEffect2(cl_sustain_t *self)
 		p->alphavel = -1.0 / (0.5 + frandk() * 0.3);
 	}
 
-	self->nextthink += self->thinkinterval;
+	self->nextthink = CL_TimeAdd(self->nextthink, self->thinkinterval);
 }
 
 void
@@ -2483,9 +2483,9 @@ CL_TrackerTrail(vec3_t start, vec3_t end, int particleColor)
 	cparticle_t *p;
 	int dec;
 	float dist;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
 	len = VectorNormalize(vec);
@@ -2538,9 +2538,9 @@ CL_Tracker_Shell(vec3_t origin)
 	vec3_t dir;
 	int i;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 300; i++)
 	{
@@ -2575,9 +2575,9 @@ CL_MonsterPlasma_Shell(vec3_t origin)
 	vec3_t dir;
 	int i;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 40; i++)
 	{
@@ -2614,10 +2614,10 @@ CL_Widowbeamout(cl_sustain_t *self)
 	cparticle_t *p;
 	static int colortable[4] = {2 * 8, 13 * 8, 21 * 8, 18 * 8};
 	float ratio;
-	float time;
+	int time;
 
-	ratio = 1.0f - (((float)self->endtime - (float)cl.time) / 2100.0f);
-	time = (float)cl.time;
+	ratio = 1.0f - (CL_TimeDiff(self->endtime, cl.time) / 2100.0f);
+	time = cl.time;
 
 	for (i = 0; i < 300; i++)
 	{
@@ -2654,10 +2654,10 @@ CL_Nukeblast(cl_sustain_t *self)
 	cparticle_t *p;
 	static int colortable[4] = {110, 112, 114, 116};
 	float ratio;
-	float time;
+	int time;
 
-	ratio = 1.0f - (((float)self->endtime - (float)cl.time) / 1000.0f);
-	time = (float)cl.time;
+	ratio = 1.0f - (CL_TimeDiff(self->endtime, cl.time) / 1000.0f);
+	time = cl.time;
 
 	for (i = 0; i < 700; i++)
 	{
@@ -2693,9 +2693,9 @@ CL_WidowSplash(vec3_t org)
 	int i;
 	cparticle_t *p;
 	vec3_t dir;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 256; i++)
 	{
@@ -2731,9 +2731,9 @@ CL_Tracker_Explode(vec3_t origin)
 	vec3_t dir, backdir;
 	int i;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 300; i++)
 	{
@@ -2773,9 +2773,9 @@ CL_TagTrail(vec3_t start, vec3_t end, int color)
 	int j;
 	cparticle_t *p;
 	int dec;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);
@@ -2822,9 +2822,9 @@ CL_ColorExplosionParticles(vec3_t org, int color, int run)
 	int i;
 	int j;
 	cparticle_t *p;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	for (i = 0; i < 128; i++)
 	{
@@ -2866,9 +2866,9 @@ CL_ParticleSmokeEffect(vec3_t org, vec3_t dir, int color,
 	cparticle_t *p;
 	float d;
 	vec3_t r, u;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	MakeNormalVectors(dir, r, u);
 
@@ -2915,9 +2915,9 @@ CL_BlasterParticles2(vec3_t org, vec3_t dir, unsigned int color)
 	cparticle_t *p;
 	float d;
 	int count;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	count = 40;
 
@@ -2963,9 +2963,9 @@ CL_BlasterTrail2(vec3_t start, vec3_t end)
 	int j;
 	cparticle_t *p;
 	int dec;
-	float time;
+	int time;
 
-	time = (float)cl.time;
+	time = cl.time;
 
 	VectorCopy(start, move);
 	VectorSubtract(end, start, vec);

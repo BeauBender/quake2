@@ -393,8 +393,9 @@ GLimp_ScreenEvent(void)
  * rotation of the device does: the same size change, safe-area change or
  * insets swap reaches GLimp_ScreenEvent. bits are GLIMP_ORIENT_* values
  * (GLimp_OrientationBits). The system answers only for orientations the
- * app supports (Info.plist, here the two landscapes), and says so in its
- * error otherwise; nothing here forces one.
+ * app supports (Info.plist and SDL's hint, CreateSDLWindow: portrait and
+ * the two landscapes), and says so in its error otherwise; nothing here
+ * forces one.
  */
 void
 GLimp_RequestOrientation(int bits)
@@ -560,8 +561,10 @@ CreateSDLWindow(SDL_WindowFlags flags, int fullscreen, int w, int h)
 	SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "1");
 
 #if defined(__APPLE__) && TARGET_OS_IOS
-	/* the screen is held in landscape, either way up, and the home indicator is dimmed so that a first swipe does not leave the game */
-	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+	/* the screen follows the device into portrait and landscape, either way up: SDL lets the window
+	 * turn only to what this hint names, or without it to the window's own aspect, whatever else
+	 * Info.plist lists (FIX207); the home indicator is dimmed so that a first swipe does not leave the game */
+	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait");
 	SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");
 #endif
 

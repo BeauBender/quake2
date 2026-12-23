@@ -235,20 +235,21 @@ TEST(cmd_playeronly_refused_add_still_marks)
  * registry (docs/runbook/TASK284.md), and a sample of other commands
  * still runs from server text. The local ones are refused in the text of a
  * server on another computer, and run in that of the game that runs here
- * (FIX455). import_md5 is the real command, as
- * CL_InitLocal registers it; upscale_textures and in_probe are stand-ins
- * registered with the same calls and lines as src/ (input/sdl3.c is not
+ * (FIX455). import_md5 is the real command, as CL_InitLocal registers it;
+ * upscale_textures, ios_orientation and in_probe are stand-ins registered
+ * with the same calls and lines as src/ (input/sdl3.c and vid/vid.c are not
  * in the suite; the real upscale_textures, from cl_upscale_cmd.c, is
  * refused from a server's line in test_upscale_cmd.c).
  */
 
 /* the lines traced before the change, as the commands printed them;
    vid_preset_saved (TASK354), s_sdldriver (FIX408) and gl3_libgl, logfile
-   and log_stats (FIX435) are later and print the same cvar line; optimize
-   (FIX436) is later too, and test_optimize.c runs the real one; so are
-   rcon and its two cvars (FIX454), with the real rcon at the end here, and
-   in_probe as a whole, rt_preset save and the local commands (FIX455), of
-   which test_sv_levelname.c runs the real ones */
+   and log_stats (FIX435) are later and print the same cvar line;
+   ios_orientation (FIX207) and optimize (FIX436) are later too, and
+   test_optimize.c runs the real optimize; so are rcon and its two cvars
+   (FIX454), with the real rcon at the end here, and in_probe as a whole,
+   rt_preset save and the local commands (FIX455), of which
+   test_sv_levelname.c runs the real ones */
 #define PO_LOCAL(NAME) NAME ": refused from the text of another server or of a demo\n"
 
 static const struct
@@ -256,6 +257,7 @@ static const struct
 	const char *kind, *name, *arg1, *line;
 } po_before[] = {
 	{ "command", "import_md5", NULL, "import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
+	{ "command", "ios_orientation", NULL, "ios_orientation: refused from a server's or a demo's text\n" },
 	{ "command", "optimize", NULL, OPTIMIZE_SERVER_REFUSAL },
 	{ "command", "setenv", NULL, CL_SETENV_SERVER_REFUSAL },
 	{ "command", "upscale_textures", NULL, "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
@@ -328,6 +330,8 @@ TEST(cmd_playeronly_baseline_equals_before)
 
 	Cmd_AddPlayerCommand("upscale_textures", T_Stand_f, UPSCALE_SERVER_REFUSAL);
 	Cmd_AddPlayerCommand("rcon", T_Stand_f, CL_RCON_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("ios_orientation", T_Stand_f,
+		"ios_orientation: refused from a server's or a demo's text\n");
 
 	/* the real setenv, when test_cl_setenv.c ran first */
 	if (!Cmd_Exists("setenv"))
@@ -476,6 +480,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 	Cmd_RemoveCommand("rt_preset");
 	Cmd_RemoveCommand("upscale_textures");
 	Cmd_RemoveCommand("rcon");
+	Cmd_RemoveCommand("ios_orientation");
 	Cmd_RemoveCommand("setenv");
 	Cmd_RemoveCommand("in_probe");
 
@@ -565,7 +570,6 @@ static void
 po_press(int key)
 {
 	Key_AddBindingText(key, keybindings[key]);
-	Key_AddBindingText(key, "\n");
 	Cbuf_Execute();
 }
 
@@ -1381,18 +1385,18 @@ PO_CHILD(cmd_secret_refusal_names_the_cvar)
 	t_console_reset();
 	run_player("rcon $t_sv $t_sv2\n");
 	T_CONSOLE_HAS(CL_RCON_SERVER_REFUSAL);
-	T_CONSOLE_HAS("a server wrote the value of t_sv.\n");
+	T_CONSOLE_HAS("the value of t_sv counts as one.\n");
 	t_console_reset();
 	run_player("cmd $rcon_password $t_sv2\n");
 	T_CONSOLE_HAS("may not hold the player's password");
-	T_CONSOLE_HAS("a server wrote the value of t_sv2.\n");
+	T_CONSOLE_HAS("the value of t_sv2 counts as one.\n");
 	T_CHECK(!strstr(t_console(), "t_theirs"));
 	T_CHECK(!strstr(t_console(), PO_RCON));
 
 	/* a server's own line has no such cvar */
 	t_console_reset();
 	run_server("rcon t_a\ncmd $rcon_password\n");
-	T_CHECK(!strstr(t_console(), "a server wrote the value"));
+	T_CHECK(!strstr(t_console(), "The line counts as a server's"));
 }
 
 /* The name of the game directory is a server's when its message or its line
@@ -1433,7 +1437,7 @@ PO_CHILD(cmd_secret_game_directory_name)
 			sc_kept("", uses[i]);
 		}
 
-		T_CONSOLE_HAS("a server wrote the value of gamedir.\n");
+		T_CONSOLE_HAS("the value of gamedir counts as one.\n");
 
 		/* the player's own directory comes back with their next server */
 		cls.state = ca_connected;
@@ -1894,6 +1898,50 @@ sc_config_ways(int from, int to)
 TEST(cmd_secret_config_files_because_of_a_server) { sc_config_ways(0, SC_WAYS_SERVER); }
 TEST(cmd_secret_config_files_because_of_the_player) { sc_config_ways(SC_WAYS_SERVER, SC_WAYS_N); }
 
+/* arg: one of the four files of a load (FIX491), whose rest waits */
+static void
+sc_waiting_child(void *arg)
+{
+	const char *text;
+
+	po_host(0);
+	Com_SetServerState(0);
+	run_player("set rcon_address localhost\n");
+	sc_sent(&text);
+	stand_runs = 0;
+	t_console_rearm();
+	run_server("game t_mod\n");
+	T_CONSOLE_HAS(va("execing %s.\n", (const char *)arg));
+	T_CHECK(cmd_text.cursize > 0);
+	T_CHECK(!strstr(t_console(), "Config files that run again"));
+
+	/* config.cfg is asked for again: what waits is another file's now, and
+	   still one that runs because of a server */
+	Cbuf_ForgetConfig();
+	sc_run_waiting();
+	sc_nothing("a server's game", arg);
+	T_CONSOLE_HAS("Config files that run again because of a server");
+}
+
+/* Each file of a load is held, whichever mark its lines have, and stays held
+   when its rest is given the mark of another file. */
+TEST(cmd_secret_config_files_stay_held)
+{
+	static const char *const files[] = {"default.cfg", "yq2.cfg", "config.cfg", "autoexec.cfg"};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(files) / sizeof(files[0])); i++)
+	{
+		const char *path = va("data/baseq2/%s", files[i]);
+		char full[MAX_OSPATH];
+
+		snprintf(full, sizeof(full), "%s/%s", t_tmpdir(), path);
+		t_write_file(path, "wait; rcon t_a\n", 15);
+		po_child(sc_waiting_child, (void *)files[i]);
+		remove(full);
+	}
+}
+
 /* The other lines of those files are the player's as before, whatever a
    server did: what they set is saved, what they define sends the player's
    rcon later, and a player-only command runs. */
@@ -2053,7 +2101,7 @@ TEST(cmd_secret_players_choice_over_a_level_change)
 static void
 T_ScBack_f(void)
 {
-	Cvar_SetBack("name", "typed", false);
+	Cvar_SetBack("name", "typed", TEXT_PLAYER);
 }
 
 /* A server's line that closes a menu does not make the player's text its
@@ -2541,14 +2589,15 @@ TEST(cmd_exec_only_a_cfg_for_a_server)
 	remove(va("%s/data/baseq2/autoexec.cfg", t_tmpdir()));
 }
 
-/* What the player types does not end a line that a server began. */
+/* What the player types does not end a line that a server began: it is a line
+   of its own, and sent as one (FIX461). */
 PO_CHILD(cmd_send_no_typed_words_behind_a_servers)
 {
 	sk_setup();
 	run_server("wait;t_theirs ");
 	run_player("t_mine\n");
 	sc_run_waiting();
-	T_CHECK(strstr(sk_sent(), "t_theirs t_mine") == NULL);
+	T_EQ_STR(sk_sent(), "\004t_theirs \004t_mine ");
 }
 
 /* A file that a server's line runs does the rest as before: what it sets, also
@@ -2614,4 +2663,33 @@ PO_CHILD(cmd_send_refusal_once_per_file)
 	run_server("exec t_def.cfg\nt_fal\n");
 	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 0);
 	T_CONSOLE_HAS("Unknown command \"t_mine\"\n");
+}
+
+/* a text that begins with a name only the player may use is not plain, also before anything has registered the name:
+   nextserver is a cvar from the first map on (FIX443) */
+TEST(cmd_text_with_a_player_only_name_is_not_plain)
+{
+	cvar_t *kept = cvar_vars;
+
+	cvar_vars = NULL;
+	T_CHECK(!Cvar_Exists("nextserver"));
+	T_CHECK(!Cmd_TextIsPlain("nextserver a"));
+	T_CHECK(!Cmd_TextIsPlain("nextdemo"));
+	T_CHECK(Cmd_TextIsPlain("a nextserver"));
+	cvar_vars = kept;
+
+	T_CHECK(Cmd_TextIsPlain("t_pos_later deny"));
+	Cmd_AddPlayerSubcommand("t_pos_later", "deny", "t_refused\n");
+	T_CHECK(!Cmd_TextIsPlain("t_pos_later deny"));
+	Cmd_AddCommand("t_pos_later", T_Stand_f);
+	Cmd_RemoveCommand("t_pos_later");
+	T_CHECK(Cmd_TextIsPlain("t_pos_later deny"));
+
+	/* nor is one with a command that the game here may use too (FIX455) */
+	T_CHECK(Cmd_TextIsPlain("t_pos_local 1"));
+	Cmd_AddLocalCommand("t_pos_local", T_Stand_f, "t_refused\n");
+	T_CHECK(!Cmd_TextIsPlain("t_pos_local 1"));
+	T_CHECK(!Cmd_TextIsPlain(" T_POS_LOCAL"));
+	T_CHECK(Cmd_TextIsPlain("a t_pos_local"));
+	Cmd_RemoveCommand("t_pos_local");
 }

@@ -55,10 +55,11 @@ const char *menu_move_sound = "misc/menu2.wav";
 const char *menu_out_sound = "misc/menu3.wav";
 
 // "Wrapper" for Q_clamp to evaluate parameters just once (TODO: delete?)
+// What is no number is the minimum: Q_clamp gives it back, and a slider would never leave it (FIX443)
 float
 ClampCvar(float min, float max, float value)
 {
-	return Q_clamp(value, min, max);
+	return (value != value) ? min : Q_clamp(value, min, max);
 }
 
 /*
@@ -256,8 +257,8 @@ Field_ResetCursor(menuframework_s *m)
 	}
 }
 
-qboolean
-Field_Key(menufield_s *f, int key)
+static qboolean
+Field_Edit(menufield_s *f, int key)
 {
 	char txt[256];
 
@@ -378,6 +379,28 @@ Field_Key(menufield_s *f, int key)
 	return true;
 }
 
+qboolean
+Field_Key(menufield_s *f, int key)
+{
+	char was[sizeof(f->buffer)];
+	qboolean used;
+
+	Q_strlcpy(was, f->buffer, sizeof(was));
+	used = Field_Edit(f, key);
+
+	if (strcmp(was, f->buffer))
+	{
+		f->generic.touched = true;
+
+		if (!*f->buffer)
+		{
+			f->by_server = TEXT_PLAYER; /* what comes next is typed */
+		}
+	}
+
+	return used;
+}
+
 void
 Menu_AddItem(menuframework_s *menu, void *item)
 {
@@ -385,6 +408,7 @@ Menu_AddItem(menuframework_s *menu, void *item)
 	{
 		menu->items[menu->nitems] = item;
 		((menucommon_s *)item)->parent = menu;
+		((menucommon_s *)item)->touched = false;
 		menu->nitems++;
 	}
 }
@@ -443,6 +467,14 @@ Menu_AdjustCursor(menuframework_s *m, int dir)
 	}
 }
 
+static void
+Menu_Placed(menuframework_s *menu)
+{
+	menu->placed_width = VID_WIDTH;
+	menu->placed_height = VID_HEIGHT;
+	menu->placed_scale = SCR_GetMenuScale();
+}
+
 void
 Menu_Center(menuframework_s *menu)
 {
@@ -453,6 +485,50 @@ Menu_Center(menuframework_s *menu)
 	height += 10;
 
 	menu->y = (VID_HEIGHT / scale - height) / 2;
+	Menu_Placed(menu);
+}
+
+/*
+ * Places the menu by its own layout function
+ */
+void
+Menu_Layout(menuframework_s *menu)
+{
+	menu->layout(menu);
+	Menu_Placed(menu);
+}
+
+/*
+ * Places the menu again if the window or the menu scale is not the one it
+ * was placed for (FIX207): a device turned or folded, a vid_restart at
+ * another size (no desktop window is resized by hand), r_menuscale set.
+ * Only places change, so what the player chose or typed stays.
+ */
+void
+Menu_FollowWindow(menuframework_s *menu)
+{
+	float part;
+	int rest;
+
+	if (!menu->placed_width || ((menu->placed_width == VID_WIDTH) &&
+		(menu->placed_height == VID_HEIGHT) &&
+		(menu->placed_scale == SCR_GetMenuScale())))
+	{
+		return;
+	}
+
+	if (menu->layout)
+	{
+		Menu_Layout(menu);
+		return;
+	}
+
+	/* x was a part of the width (0.30, 0.50 or 0.55: whole twentieths, which
+	   undoes the cut to a pixel), and for some a few pixels beside it */
+	part = roundf(20.0f * menu->x / menu->placed_width) / 20.0f;
+	rest = menu->x - (int)(menu->placed_width * part);
+	menu->x = (int)(VID_WIDTH * part) + rest;
+	Menu_Center(menu);
 }
 
 void
@@ -783,6 +859,7 @@ Menu_StartPopup(menupopup_s *pup, const char *string, int lifetime)
 {
 	pup->string = string;
 	pup->endtime = (lifetime <= 0) ? 0 : (cls.realtime + lifetime);
+	pup->opened++;
 }
 
 void *
@@ -914,7 +991,8 @@ Slider_DoSlide(menuslider_s *s, int dir)
 	if (s->abs && value < 0)	// absolute value treatment
 	{
 		value = -value;
-		sign = -1.0f;
+		// the slider shows no sign, so a server's goes; the page's "invert pitch" follows (FIX443)
+		sign = Cvar_ServerWrote(s->cvar) ? 1.0f : -1.0f;
 	}
 
 	dir = (dir <= 0) ? -1 : 1;
@@ -926,7 +1004,8 @@ Slider_DoSlide(menuslider_s *s, int dir)
 	}
 
 	value += dir * step;
-	Cvar_SetValue(s->cvar, ClampCvar(s->minvalue, s->maxvalue, value) * sign);
+	s->by_server = Cvar_ServerWrote(s->cvar) != TEXT_PLAYER;
+	Cvar_SetValueByPlayer(s->cvar, ClampCvar(s->minvalue, s->maxvalue, value) * sign);
 
 	if (s->generic.callback)
 	{
@@ -1044,6 +1123,8 @@ SpinControl_DoSlide(menulist_s *s, int dir)
 
 		s->curvalue += dir;
 	}
+
+	s->generic.touched = true;
 
 	if (s->generic.callback)
 	{
@@ -1275,6 +1356,7 @@ Menu_PointerSpin(menulist_s *l)
 		}
 
 		l->curvalue = next;
+		l->generic.touched = true;
 
 		if (l->generic.callback)
 		{
