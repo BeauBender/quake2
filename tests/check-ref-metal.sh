@@ -54,13 +54,14 @@
 #     tests/metal/rm_extents_test.c, the size of a face's light map
 #     (rm_model.c's Mod_CalcSurfaceExtents over files/surfbounds.h, FIX475),
 #     tests/metal/rm_fxmap_test.c, the scaler made at the end of a map's
-#     registration (FIX234, FIX245): the real text of RM_FX_MapLoaded, of
-#     RM_Effect, RM_PresBelow and RM_PresFirstView (rm_main.c) and of what
-#     they call, over the real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a
-#     recording back end, under every presentation and r_metalfx, with three
-#     mutants (a held scaler freed, the prediction skipped, a wrong size),
-#     and three wiring pins, a mutant each (the registration's call, and the
-#     lines of RM_FX_Begin and RI_RenderFrame the test's first view models),
+#     registration (FIX234, FIX245, FIX519): the real text of
+#     RM_FX_MapLoaded, of RM_Effect, RM_PresBelow and RM_PresFirstView
+#     (rm_main.c), of each effect's _Will and of what they call, over the
+#     real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a recording back end,
+#     under every presentation, r_metalfx, effect and kind of map, with
+#     fourteen mutants, and eleven wiring pins, a mutant each (the
+#     registration's call, the lines the test's first view models, and the
+#     back end's two that keep a scaler and free it),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
@@ -2037,9 +2038,9 @@ fi
 wire_n() { # <file> <line>: how many lines of file are line, leading whitespace dropped
 	sed -E 's/^[[:space:]]+//' "$1" | grep -cxF "$2"
 }
-wire_pair_n() { # <file> <function> <line> <next>: how many times line is followed by next in the function, "{" skipped
+wire_pair_n() { # <file> <function> <line> <next>: how many times line is followed by next in the function, "{" and blank lines skipped
 	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
-	awk -v a="$3" -v b="$4" '$0 == "{" { next } p && ($0 == b) { n++ } { p = ($0 == a) } END { print n + 0 }' "${tmp:?}/wire-fn"
+	awk -v a="$3" -v b="$4" '$0 == "{" || $0 == "" { next } p && ($0 == b) { n++ } { p = ($0 == a) } END { print n + 0 }' "${tmp:?}/wire-fn"
 }
 wire_body_n() { # <file> <function> <line>: 1 when the function's body is that line and no other (FIX362)
 	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
@@ -2083,7 +2084,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
 	rtsget aoget sunget watget rtsmask aomask sunmask watmask aojoinset ringopen ringhold \
-	md5drawn md5map fxmapload fxsizes fxbelow; do
+	md5drawn md5map fxmapload fxsizes fxbelow fxrts fxao fxsun fxwater fxdir fxscene fxkeep fxfree; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -2345,6 +2346,27 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 		fxbelow) w_f=rm_main.c; w_fn=RI_RenderFrame; w_line='RM_PresBelow(fd);'
 			w_next='RM_MD5_View(fd); /* before the scene and the raster ask what each entity is drawn from (TASK270) */'
 			w_from=$w_line; w_to='' ;;
+		# FIX519: each effect's frame traces by its _Will, which the load asks (fxrts, fxao, fxsun, fxwater, fxdir), over the
+		# scene that RM_RT_MapLoaded says stands (fxscene); the back end keeps a scaler of the mode, sizes and format
+		# asked for (fxkeep) and frees any other before it makes one (fxfree), so it never holds two
+		fxrts) w_f=rm_rtshadowscene.c; w_fn=RM_RTS_Frame; w_line='if (RM_RTS_Will(fd) && scene_ready)'
+			w_next='if (!rts_opened)'; w_from='RM_RTS_Will(fd)'; w_to='RM_RTS_Wanted()' ;;
+		fxao) w_f=rm_rtaoscene.c; w_fn=RM_RTAO_Frame; w_line='if (RM_RTAO_Will(fd) && scene_ready)'
+			w_next='if (!ao_opened)'; w_from='RM_RTAO_Will(fd)'; w_to='RM_RTAO_Wanted()' ;;
+		fxsun) w_f=rm_rtsunscene.c; w_fn=RM_RTSun_Frame; w_line='if (RM_RTSun_Will(fd) && scene_ready)'
+			w_next='if (!sun_opened)'; w_from='RM_RTSun_Will(fd)'; w_to='RM_RTSun_Wanted()' ;;
+		fxwater) w_f=rm_rtwaterscene.c; w_fn=RM_RTW_Frame; w_line='if (RM_RTW_Will(fd) && scene_ready)'
+			w_next='if (!rtw_opened)'; w_from='RM_RTW_Will(fd)'; w_to='RM_RTW_Wanted()' ;;
+		fxdir) w_f=rm_rtdirscene.c; w_fn=RM_RTDir_Frame; w_line='if (RM_RTDir_Will(fd) && scene_ready)'
+			w_next='if (!dir_opened && !dir_refused)'; w_from='RM_RTDir_Will(fd)'; w_to='RM_RTDir_Wanted()' ;;
+		fxscene) w_f=rm_rtscene.c; w_fn=RM_RT_Frame
+			w_line='if (!fd || (fd->rdflags & RDF_NOWORLDMODEL) || !RM_RT_MapLoaded())'; w_next='return;'
+			w_from=' || !RM_RT_MapLoaded()'; w_to='' ;;
+		fxkeep) w_f=rmb_metalfx.m
+			w_line='if ((mode != fx_mode) || !rm_fx_same_size(s, &fx_size) || (f != fx_fmt))'; w_to='if (1)' ;;
+		fxfree) w_f=rmb_metalfx.m; w_fn=rmb_fx_prepare
+			w_line='const int was_refused = rm_fx_refused(&fx_refusal, mode, s);'; w_next='rmb_fx_free();'
+			w_from=$w_line; w_to="$w_line if (was_refused)" ;;
 	esac
 	[ -n "$w_from" ] || w_from=$w_line
 	# a pin of a function has its mutant made in that function alone (FIX364)
@@ -2471,7 +2493,7 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 124 ] && [ "$wire_mut" -eq 124 ] || bad "the stage's wiring: $wire_pins of 124 lines pinned, $wire_mut of 124 mutants refused"
+[ "$wire_pins" -eq 132 ] && [ "$wire_mut" -eq 132 ] || bad "the stage's wiring: $wire_pins of 132 lines pinned, $wire_mut of 132 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
