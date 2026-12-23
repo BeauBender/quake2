@@ -2222,6 +2222,70 @@ TEST(cmd_secret_config_files_of_a_load_that_waited) { sc_moments_run(SC_WAITING,
 TEST(cmd_secret_config_files_of_the_players_own_load) { sc_moments_run(SC_PLAYERS, SC_GAMES); }
 TEST(cmd_secret_config_files_in_the_games_line) { sc_moments_run(SC_GAMES, SC_MOMENTS_N); }
 
+/* A line of a load that the running game's words are in is that game's, and the
+   mark of the load stays beside it. The file that it names gets nothing of the
+   player's secrets, in their own directory too, where no server is why the load
+   runs and the same file named by the player's words gets them.
+   arg: the line, and whether a message names another directory while it waits */
+static const char *const sc_games_lines[] = {
+	"exec t_x.cfg", "exec $t_gvar", "vstr t_gcmd", "t_gal",
+};
+
+#define SC_GAMES_LINES_N ((int)(sizeof(sc_games_lines) / sizeof(sc_games_lines[0])))
+
+static void
+sc_games_line_child(void *arg)
+{
+	static const char x[] = "rcon t_a\ncmd t_a $rcon_password\nset t_new $rcon_password u\n"
+		"vstr rcon_password\nset t_ran 1\n";
+	const char *line = sc_games_lines[*(const int *)arg / 2], *text;
+	const qboolean theirs = *(const int *)arg % 2;
+
+	po_host(0);
+	Com_SetServerState(0);
+	Cmd_AddCommand(PO_RCON, T_Stand_f); /* what vstr rcon_password runs */
+	t_write_file("data/t_first/autoexec.cfg", va("wait\n%s\n", line), strlen(line) + 6);
+	t_write_file("data/t_first/t_x.cfg", x, strlen(x));
+	t_write_file("data/t_mod/t_x.cfg", x, strlen(x));
+	run_player("set rcon_address localhost\n");
+	Cbuf_AddGameText("set t_gvar t_x.cfg\nset t_gcmd \"exec t_x.cfg\"\nalias t_gal \"exec t_x.cfg\"\n");
+	Cbuf_Execute();
+	run_player("game t_first\n");
+	T_CHECK(cmd_text.cursize > 0);
+	po_server_names(theirs ? "t_mod" : "t_first");
+	sc_sent(&text);
+	stand_runs = 0;
+	t_console_rearm();
+	sc_run_waiting();
+	T_EQ_STR(Cvar_VariableString("t_ran"), "1");
+
+	if (*(const int *)arg > 0)
+	{
+		sc_nothing(theirs ? "a server's directory" : "the player's directory", line);
+		return;
+	}
+
+	T_EQ_INT(sc_sent(&text), 1);
+	T_CHECK(strstr(text, "t_a " PO_RCON) != NULL);
+	T_CHECK(stand_runs > 0);
+}
+
+TEST(cmd_secret_no_file_that_a_games_line_of_a_load_names)
+{
+	static const char *const files[] = { "t_first/autoexec.cfg", "t_first/t_x.cfg", "t_mod/t_x.cfg" };
+	int i;
+
+	for (i = 0; i < SC_GAMES_LINES_N * 2; i++)
+	{
+		po_child(sc_games_line_child, &i);
+	}
+
+	for (i = 0; i < (int)(sizeof(files) / sizeof(files[0])); i++)
+	{
+		remove(va("%s/data/%s", t_tmpdir(), files[i]));
+	}
+}
+
 /* The other lines of those files are the player's as before, whatever a
    server did: what they set is saved, what they define sends the player's
    rcon later, and a player-only command runs. */
