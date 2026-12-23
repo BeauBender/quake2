@@ -75,7 +75,8 @@
 #     size=<w>x<h>               required; r_mode -1 and the custom size
 #     vsync=0|1                  required; r_vsync
 #     seconds=<n>                required; the engine gets TERM n seconds
-#                                after launch, and quits at its next frame
+#                                after launch, and quits at its next frame.
+#                                A timedemo it cuts short is refused
 #     fullscreen=0|1             vid_fullscreen (0)
 #     hidpi=0|1                  vid_highdpiaware (0)
 #     bundle=0|1                 run the engine from the macOS app bundle
@@ -93,10 +94,27 @@
 #                                unknown). The log is always the system's:
 #                                no variable replaces it
 #                                (q2_gamepolicyd_log)
+#     game_mode=0|1              1: a run whose pre.game_mode is not on is
+#                                refused (0); needs bundle=1. macOS gives a
+#                                game Game Mode only while it is full screen
+#                                and in front (docs/runbook/TASK247.md quotes
+#                                Apple), so it had the whole screen at some
+#                                moment of the run, though not surely all
+#                                through it. The engine's own lines do not
+#                                show that: they say what it asked for and
+#                                how much it drew. A pre-warm piece is not
+#                                held to it
 #     pace=timedemo|own          timedemo 1 or 0 (timedemo)
 #     maxfps=<n>                 vid_maxfps
 #     demo=<name>.dm2            what +demomap plays (demo1.dm2); one the game
 #                                data lacks comes from BENCH_Q2_DEMOS
+#     frames=<n>                 the demo's length: a run whose timedemo line
+#                                says fewer is refused, since the engine
+#                                prints that line too when it leaves the demo
+#                                early (Quit in the menu, a dropped
+#                                connection); needs pace=timedemo. More are
+#                                taken: engines differ by one. A pre-warm
+#                                piece is not asked
 #     env.MTL_GPU_TIME=1         the engine runs with MTL_GPU_TIME set (the
 #                                renderer prints each command buffer's GPU
 #                                time), so it is in the case hash; the only
@@ -173,12 +191,14 @@
 #                                lines and after_frame= frames (r_rt_stats 2)
 #   fullscreen, drawable_w, drawable_h
 #                                the window the engine made: vid_fullscreen
-#                                of its last "Setting mode" line (0 after a
-#                                fall back to a window) and its last
+#                                of its last "Setting mode" line (0 after the
+#                                renderer's own fall back to a window, still
+#                                1 after the client's) and its last
 #                                "Drawable size" line. A case with
-#                                fullscreen=1 whose engine did not make a
-#                                full screen window is refused (the run
-#                                fails), not measured in a window
+#                                fullscreen=1 whose mode line does not say 1,
+#                                or whose drawable is smaller than size=, is
+#                                refused (the run fails), not measured in a
+#                                window
 #   stage_shadows, stage_ao      1 when the last path line of the effect
 #                                says the render stage ("rt shadows: render
 #                                stage"), 0 for the compute dispatch; none
@@ -274,11 +294,12 @@ q2_check_settings() {
 		case $_qs_n in
 		renderer) case $_qs_v in metal | gl1-metal) ;; *) _qs_ok=0 ;; esac ;;
 		size) printf '%s\n' "$_qs_v" | grep -E -q '^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$' || _qs_ok=0 ;;
-		vsync | fullscreen | hidpi | bundle) case $_qs_v in 0 | 1) ;; *) _qs_ok=0 ;; esac ;;
+		vsync | fullscreen | hidpi | bundle | game_mode) case $_qs_v in 0 | 1) ;; *) _qs_ok=0 ;; esac ;;
 		pace) case $_qs_v in timedemo | own) ;; *) _qs_ok=0 ;; esac ;;
 		seconds) q2_uint_in "$_qs_v" 1 3600 || _qs_ok=0 ;;
 		maxfps) q2_uint_in "$_qs_v" 1 100000 || _qs_ok=0 ;;
 		env.MTL_GPU_TIME) [ "$_qs_v" = 1 ] || _qs_ok=0 ;;
+		frames) q2_uint_in "$_qs_v" 1 1000000 || _qs_ok=0 ;;
 		skip | after_frame) q2_uint_in "$_qs_v" 0 1000000 || _qs_ok=0 ;;
 		seed) printf '%s\n' "$_qs_v" | grep -E -q '^(0|[1-9][0-9]{0,8})$' || _qs_ok=0 ;;
 		demo) printf '%s\n' "$_qs_v" | grep -E -q '^[A-Za-z0-9_][A-Za-z0-9_.-]*\.dm2$' && q2_safe "$_qs_v" || _qs_ok=0 ;;
@@ -304,6 +325,14 @@ q2_check_settings() {
 			;;
 		esac
 	done
+	if [ "$(q2_word game_mode)" = 1 ] && [ "$(q2_word bundle)" != 1 ]; then
+		q2_say "game_mode=1 needs bundle=1: only a run of the app bundle records pre.game_mode"
+		_qs_bad=1
+	fi
+	if [ -n "$(q2_word frames)" ] && [ "$(q2_word pace)" = own ]; then
+		q2_say "frames= needs pace=timedemo: no other run prints the timedemo line"
+		_qs_bad=1
+	fi
 	_qs_s=$(q2_word seconds)
 	if [ "$_qs_bad" -eq 0 ] && [ "$(bench_case_wall)" -lt $((_qs_s + 20)) ]; then
 		q2_say "the case's wall ($(bench_case_wall) s) leaves less than 20 s past seconds=$_qs_s for the engine to quit"
@@ -821,7 +850,10 @@ q2_timing_refusals() {
 # reports each capability the case requires; says what is missing. A timed run
 # of a timedemo (pace is not own) must have printed the timedemo line before
 # the TERM: with none, the demo did not end in seconds=, and a frame time over
-# part of it is not the demo's (FIX248). A pre-warm piece is cut short by
+# part of it is not the demo's (FIX248). The engine prints the line at a TERM
+# too (CL_Disconnect), with the frames it got to, so one after the TERM is not
+# the demo's (TASK354), nor is one of fewer frames than the case's frames=,
+# from an engine that left the demo by itself. A pre-warm piece is cut short by
 # design, is not timed, and is not asked for the line. Nor is it judged
 # (q2_judge_log), since it can end before the frame that prints a line its
 # scenario names; the warm-up and the counted runs after it all are.
@@ -846,19 +878,45 @@ q2_check_log() {
 		q2_say "the engine crashed"
 		return 1
 	fi
+	_ql_td=
 	if [ "${2:-}" != prewarm ] && [ "$(q2_word pace)" != own ] &&
-		! grep -Eq '(^|[^0-9.])[0-9]+ frames, [0-9]+(\.[0-9]+)? seconds: [0-9]+(\.[0-9]+)? fps$' "$1"; then
-		q2_say "the timedemo did not end before the TERM (seconds=$(q2_word seconds)): the log has no timedemo line, so a frame time would be over part of the demo; raise seconds="
+		! _ql_td=$(awk '
+			/bench: quake2: TERM after / { exit } # past the TERM
+			match($0, /(^|[^0-9.])[0-9]+ frames, [0-9]+(\.[0-9]+)? seconds: [0-9]+(\.[0-9]+)? fps$/) {
+				s = substr($0, RSTART)
+				sub(/^[^0-9]/, "", s)
+				print s + 0
+				f = 1
+				exit
+			}
+			END { exit !f }' "$1"); then
+		q2_say "the timedemo did not end before the TERM (seconds=$(q2_word seconds)): the log has no timedemo line up to it, so a frame time would be over part of the demo; raise seconds="
+		return 1
+	fi
+	_ql_n=$(q2_word frames)
+	if [ -n "$_ql_td" ] && [ -n "$_ql_n" ] && [ "$_ql_td" -lt "$_ql_n" ]; then
+		q2_say "the timedemo ended after $_ql_td frames, and the case says that the demo has $_ql_n (frames=): the engine left it early, so a frame time would be over part of the demo"
 		return 1
 	fi
 	# the window the case asked for is the one the engine made: its last "Setting mode" line says
-	# vid_fullscreen (0 after a fall back to a window); a case that asks for full screen and finds
-	# none, or a 0, is refused rather than measured windowed
+	# vid_fullscreen (0 after the renderer's own fall back to a window); a case that asks for full
+	# screen and finds none, or a 0, is refused rather than measured windowed
 	_ql_fs=$(sed -n 's/.*Setting mode -\{0,1\}[0-9]*: [0-9]*x[0-9]* (vid_fullscreen \([0-9]*\)).*/\1/p' "$1" | sed -n '$p')
 	_ql_want=$(q2_word fullscreen)
 	if [ "${_ql_want:-0}" = 1 ] && [ "${_ql_fs:-0}" != 1 ]; then
 		q2_say "the case asks for full screen (vid_fullscreen 1) and the engine's window was not: its last mode line says vid_fullscreen ${_ql_fs:-nothing}"
 		return 1
+	fi
+	# ref_metal prints that line before it asks for the window, and GLimp_InitGraphics falls back to a window of
+	# 640x480 (r_mode 4) with no second one: the drawable the engine then has is smaller than the case's size
+	if [ "${_ql_want:-0}" = 1 ]; then
+		_ql_sz=$(q2_word size)
+		_ql_dr=$(sed -n 's/.*Drawable size: \([0-9][0-9]*x[0-9][0-9]*\)$/\1/p' "$1" | sed -n '$p')
+		_ql_dr=${_ql_dr:-0x0}
+		if [ "${_ql_dr%x*}" -lt "${_ql_sz%x*}" ] || [ "${_ql_dr#*x}" -lt "${_ql_sz#*x}" ]; then
+			q2_say "the case asks for full screen at $_ql_sz, and the engine drew $_ql_dr: it fell back to a window"
+			return 1
+		fi
 	fi
 	for _ql_q in $(bench_case_get requires); do
 		case $_ql_q in
@@ -1086,7 +1144,13 @@ q2_run() {
 		q2_say "the engine exited with status $_qr_st"
 		return 1
 	fi
-	q2_check_log "$_qr_log" "$_qr_kind" "$_qr_d"
+	q2_check_log "$_qr_log" "$_qr_kind" "$_qr_d" || return 1
+	if [ "$_qr_kind" = prewarm ] || [ "$(q2_word game_mode)" != 1 ]; then return 0; fi
+	_qr_gm=$(bench_file_kv "${BENCH_TMP:?}/pre" pre.game_mode)
+	[ "$_qr_gm" = on ] || {
+		q2_say "the case asks for Game Mode (game_mode=1) and the run had pre.game_mode=${_qr_gm:-none}, so it is refused: macOS gives Game Mode only to a game that is full screen and in front"
+		return 1
+	}
 }
 
 # adapter_prewarm <case> <build dir> <log> <seconds>: one piece of the
