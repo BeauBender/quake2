@@ -58,8 +58,11 @@ int CL_UpscaleVTFetchPercent(void) { return -1; }
 int CL_UpscaleVTFetchStart(int factor, char *reason, size_t size) { return 0; }
 upscale_vt_fetch_t CL_UpscaleVTFetchState(char *reason, size_t len) { return UPSCALE_VT_FETCH_IDLE; }
 void Draw_FadeScreen(void) { }
-void IN_ApplyJoyPreset(void) { }
-qboolean IN_MatchJoyPreset(void) { return true; }
+static qboolean tj_real;   /* the speeds of joy_sensitivity are sdl3.c's own, below */
+void tj_ApplyJoyPreset(void);
+qboolean tj_MatchJoyPreset(void);
+void IN_ApplyJoyPreset(void) { if (tj_real) { tj_ApplyJoyPreset(); } }
+qboolean IN_MatchJoyPreset(void) { return tj_real ? tj_MatchJoyPreset() : true; }
 qboolean IN_NumpadIsOn(void) { return false; }
 qboolean IsCalibrationZero(void) { return false; }
 void StartCalibration(void) { }
@@ -1364,4 +1367,350 @@ TEST(menu_reset_to_defaults_is_saved)
 
 	T_CHECK(changed > 5);
 	tm_teardown();
+}
+
+/*
+ * joy_sensitivity and the five speeds that sdl3.c derives from it (FIX482). Its code is cut out of the file, and so is
+ * the site in IN_Update, tj_update here.
+ */
+static cvar_t *joy_sensitivity, *joy_yawspeed, *joy_extra_yawspeed, *joy_extra_pitchspeed, *joy_ramp_time;
+static qboolean first_init;
+#define IN_ApplyJoyPreset tj_ApplyJoyPreset
+#define IN_MatchJoyPreset tj_MatchJoyPreset
+#include "joy_preset.inc"
+#undef IN_ApplyJoyPreset
+#undef IN_MatchJoyPreset
+
+static void
+tj_update(void)
+{
+#include "joy_update.inc"
+}
+
+#define TJ_SPEEDS 5
+
+/* the player's: joy_sensitivity, and the speeds in the order of joy_speeds */
+typedef struct { const char *number, *speeds[TJ_SPEEDS]; } tj_own_t;
+
+static const tj_own_t tj_owns[] = {
+	{"3", {"160", "120", "220", "0", "0.350000"}},
+	{"5", {"380", "-240", "0", "0", "0"}},
+	{"3", {"170", "-130", "221", "5", "0.2"}},   /* set one by one */
+	{"3", {"500", "500", "0", "0", "0"}},        /* those of 7 */
+};
+
+/* the program has started with those in config.cfg */
+static void
+tj_start(const tj_own_t *own)
+{
+	tm_line(false, va("set joy_sensitivity x\nset joy_sensitivity %s\n", own->number));
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		tm_line(false, va("set %s x\nset %s %s\n", joy_speeds[i], joy_speeds[i], own->speeds[i]));
+	}
+
+	joy_own_sensitivity = 0;
+	first_init = true;
+	tj_update();
+	first_init = false;
+}
+
+static void
+tj_setup(void)
+{
+	tm_setup();
+	tj_real = true;
+	joy_sensitivity = Cvar_Get("joy_sensitivity", "3", CVAR_ARCHIVE);
+	joy_yawspeed = Cvar_Get("joy_yawspeed", "160", CVAR_ARCHIVE);
+	joy_pitchspeed = Cvar_Get("joy_pitchspeed", "120", CVAR_ARCHIVE);
+	joy_extra_yawspeed = Cvar_Get("joy_extra_yawspeed", "220", CVAR_ARCHIVE);
+	joy_extra_pitchspeed = Cvar_Get("joy_extra_pitchspeed", "0", CVAR_ARCHIVE);
+	joy_ramp_time = Cvar_Get("joy_ramp_time", "0.35", CVAR_ARCHIVE);
+	tm_line(false, "set joy_advanced x\nset joy_advanced 1\n");
+	Cmd_AddCommand("t_tj_update", tj_update);
+	Cmd_AddCommand("t_tj_page", M_Menu_Joy_f);
+}
+
+static void
+tj_teardown(void)
+{
+	Cmd_RemoveCommand("t_tj_update");
+	Cmd_RemoveCommand("t_tj_page");
+	tj_real = false;
+	tm_teardown();
+}
+
+/* the speeds in force are those of preset, its pitch with that sign */
+static void
+tj_in_force(int line, int preset, float sign)
+{
+	const joy_preset_t *p = &joy_presets[preset];
+	const float want[] = {p->yawspeed, p->pitchspeed * sign, p->extra_yawspeed, p->extra_pitchspeed, p->ramp_time};
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		if (fabsf(Cvar_VariableValue(joy_speeds[i]) - want[i]) > 1e-5f)
+		{
+			t_fail(__FILE__, line, "%s is \"%s\", want %f", joy_speeds[i], Cvar_VariableString(joy_speeds[i]), want[i]);
+		}
+	}
+}
+
+/* config.cfg has the player's number, NULL for no line, and speeds, and so has the next start */
+static void
+tj_saved(int line, const char *number, const char *const *speeds)
+{
+	tj_own_t file = {"3"};   /* the default, where there is no line */
+	const char *saved = tm_saved("joy_sensitivity", true);
+	char value[TJ_SPEEDS][32];
+
+	if (strcmp(saved ? saved : "(no line)", number ? number : "(no line)"))
+	{
+		t_fail(__FILE__, line, "config.cfg has joy_sensitivity \"%s\", want \"%s\"", saved ? saved : "(no line)",
+			number ? number : "(no line)");
+	}
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		saved = tm_saved(joy_speeds[i], false);
+		Q_strlcpy(value[i], saved ? saved : "(no line)", sizeof(value[i]));
+		file.speeds[i] = value[i];
+
+		if (!saved || strcmp(saved, speeds[i]))
+		{
+			t_fail(__FILE__, line, "config.cfg has %s \"%s\", want \"%s\"", joy_speeds[i], value[i], speeds[i]);
+		}
+	}
+
+	tj_start(&file);
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		T_EQ_STR(Cvar_VariableString(joy_speeds[i]), speeds[i]);
+	}
+}
+
+/* the page's first item, "look sensitivity": the slider, or the list in its place that says "custom" */
+static const void *
+tj_first(void)
+{
+	return M_GetActiveMenu()->items[0];
+}
+
+/* the preset as config.cfg has it, its pitch with that sign */
+static const char *const *
+tj_texts(int preset, float sign)
+{
+	static char text[TJ_SPEEDS][32];
+	static const char *texts[TJ_SPEEDS];
+	const joy_preset_t *p = &joy_presets[preset];
+	const float v[] = {p->yawspeed, p->pitchspeed * sign, p->extra_yawspeed, p->extra_pitchspeed, p->ramp_time};
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		snprintf(text[i], sizeof(text[i]), (v[i] == (int)v[i]) ? "%.0f" : "%f", v[i] + 0.0f);
+		texts[i] = text[i];
+	}
+
+	return texts;
+}
+
+/* a server's number is in force for the session, and config.cfg has the player's speeds, also after it */
+TEST(joy_a_servers_sensitivity_is_not_saved)
+{
+	static const struct { const char *lines[3]; int preset; } servers[] = {
+		{{"set joy_sensitivity 7\n"}, 7},
+		{{"set joy_sensitivity 0\n", "set joy_sensitivity 4\n"}, 4},
+		{{"set joy_yawspeed 9\n", "set joy_sensitivity 6\n"}, 6},
+		{{"set joy_sensitivity 6\n", "set joy_yawspeed 9\n", "set joy_sensitivity 1\n"}, 1},
+		{{"set joy_sensitivity 6;t_tj_update\n"}, 6},
+	};
+
+	tj_setup();
+
+	for (size_t n = 0; n < ARRLEN(tj_owns) * ARRLEN(servers) * 3; n++)
+	{
+		const tj_own_t *own = &tj_owns[n / 3 / ARRLEN(servers)];
+		const char *const *lines = servers[(n / 3) % ARRLEN(servers)].lines;
+		const int preset = servers[(n / 3) % ARRLEN(servers)].preset;
+
+		tj_start(own);
+
+		for (int i = 0; i < 3 && lines[i]; i++)
+		{
+			/* another server's, or the running game's */
+			(n % 3 ? Cbuf_AddServerText : Cbuf_AddGameText)(lines[i]);
+			Cbuf_Execute();
+			tj_update();
+		}
+
+		tj_in_force(__LINE__, preset, Q_signf(atof(own->speeds[1])));
+
+		if (n % 3 == 2)
+		{
+			/* the connection ends, and the config files that run with it have the player's number */
+			tm_line(false, va("set joy_sensitivity %s\n", own->number));
+
+			for (int i = 0; i < TJ_SPEEDS; i++)
+			{
+				tm_line(false, va("set %s \"%s\"\n", joy_speeds[i], own->speeds[i]));
+			}
+
+			tj_update();
+			tj_saved(__LINE__, own->number, own->speeds);
+			continue;
+		}
+
+		/* its last line can set the number and end the connection, with no frame between */
+		if (n % 3)
+		{
+			tm_line(true, "set joy_sensitivity 8\n");
+		}
+
+		tj_saved(__LINE__, NULL, own->speeds);
+	}
+
+	tj_start(&tj_owns[2]);
+	tm_line(true, "set joy_sensitivity 7\n");
+	tm_line(false, "set joy_sensitivity 3\n");
+	tj_update();
+	tj_saved(__LINE__, "3", tj_owns[2].speeds);
+	tj_teardown();
+}
+
+/* the player's own number sets the five and saves them, over a server's too, and with the player's own sign */
+TEST(joy_the_players_sensitivity_is_saved)
+{
+	static const char *const before[] = {
+		NULL, "set joy_sensitivity 7\n", "set joy_sensitivity 8\n",
+		"set joy_pitchspeed 77\nset joy_yawspeed 9\n", "set joy_pitchspeed -77\n",
+	};
+
+	tj_setup();
+
+	for (size_t n = 0; n < ARRLEN(tj_owns) * ARRLEN(before) * 4; n++)
+	{
+		const tj_own_t *own = &tj_owns[n / 4 / ARRLEN(before)];
+		const char *line = before[(n / 4) % ARRLEN(before)];
+		const qboolean named = line && strstr(line, "pitch") != NULL;
+		/* the sign of a server's that named the speed goes, with the player's (FIX443) */
+		const float sign = named ? 1.0f : Q_signf(atof(own->speeds[1]));
+		int preset = 6;
+
+		tj_start(own);
+
+		if (line)
+		{
+			tm_line(true, line);
+			tj_update();
+		}
+
+		if (n % 4 < 2)
+		{
+			tm_line(false, "set joy_sensitivity 6\n");
+			/* a frame of the client's, and one inside a server's line, as during its precache */
+			(n % 4) ? tm_line(true, "t_tj_update\n") : tj_update();
+		}
+		else
+		{
+			/* one step of the item, which shows the number in force, or "custom" and the player's number */
+			int shown;
+
+			T_REQUIRE(tm_open(&tm_pages[1]) && tm_goto("look sensitivity"));
+			shown = (tj_first() == &s_joy_preset_slider);
+			preset = Cvar_VariableValue("joy_sensitivity") + (shown ? (n % 4 == 2 ? -1 : 1) : 0);
+			preset = Q_min(preset, 8);
+			tm_key((n % 4 == 2) ? K_LEFTARROW : K_RIGHTARROW);
+			tm_leave(&tm_pages[1], false);
+
+			if (line && strstr(line, " 8") && n % 4 == 3)
+			{
+				continue;   /* at its end: no step, and the server's stays */
+			}
+		}
+
+		tj_in_force(__LINE__, preset, sign);
+		tj_saved(__LINE__, va("%d", preset), tj_texts(preset, sign));
+	}
+
+	/* the player's own number again, with speeds of their own */
+	tj_start(&tj_owns[2]);
+	tm_line(true, "set joy_sensitivity 7\n");
+	tj_update();
+	tm_line(false, "set joy_sensitivity 3\n");
+	tj_update();
+	tj_saved(__LINE__, "3", tj_owns[2].speeds);
+	tj_teardown();
+}
+
+/* the page over a server's speeds says "custom", and writes nothing until a key does */
+TEST(joy_page_leaves_the_players_sensitivity)
+{
+	static const char p7[] = "set joy_yawspeed 500\nset joy_pitchspeed 500\nset joy_extra_yawspeed 0\n"
+		"set joy_extra_pitchspeed 0\nset joy_ramp_time 0\n";
+	const tm_page_t *p = &tm_pages[1];
+	const char *saved;
+
+	tj_setup();
+
+	for (int i = 0; i < 2; i++)
+	{
+		tj_start(&tj_owns[1]);
+		tm_line(true, p7);
+		i ? tm_line(true, "t_tj_page\n") : p->open();
+		T_REQUIRE(tm_goto("look sensitivity"));
+		T_CHECK(tj_first() == &s_joy_preset_box);
+		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), "5");
+		saved = tm_saved("joy_sensitivity", true);
+		T_EQ_STR(saved ? saved : "(no line)", "5");
+		tm_leave(p, false);
+		tj_update();
+		tj_in_force(__LINE__, 7, 1);
+
+		/* the player's own speeds give the number, as before, whoever opens the page */
+		tj_start(&tj_owns[3]);
+		i ? tm_line(true, "t_tj_page\n") : p->open();
+		T_CHECK(tj_first() == &s_joy_preset_slider);
+		tm_leave(p, false);
+		tj_saved(__LINE__, "7", tj_owns[3].speeds);
+	}
+
+	/* a server's number between two presets stays its own */
+	tj_start(&tj_owns[1]);
+	tm_line(true, "set joy_sensitivity 7.2\n");
+	tj_update();
+	p->open();
+	T_CHECK(tj_first() == &s_joy_preset_slider);
+	tm_leave(p, false);
+	tj_saved(__LINE__, NULL, tj_owns[1].speeds);
+
+	/* "custom" names no number: the player's own comes back, and not the server's */
+	tj_start(&tj_owns[1]);
+	tm_line(true, "set joy_sensitivity 7\n");
+	tj_update();
+	T_REQUIRE(tm_open(p) && tm_goto("yaw speed"));
+	tm_key(K_RIGHTARROW);
+	T_REQUIRE(tm_goto("look sensitivity"));
+	T_CHECK(tj_first() == &s_joy_preset_box);
+	tm_key(K_RIGHTARROW);
+	tm_leave(p, false);
+	tj_saved(__LINE__, "5", tj_owns[1].speeds);
+
+	/* what an item does not show of the pitch is the player's own: its sign, and its size */
+	for (int i = 0; i < 2; i++)
+	{
+		tj_start(&tj_owns[1]);
+		tm_line(true, "set joy_sensitivity 7\n");
+		tj_update();
+		T_REQUIRE(tm_open(p) && tm_goto(i ? "invert pitch" : "pitch speed"));
+		tm_key(K_LEFTARROW);
+		tm_leave(p, false);
+		saved = tm_saved("joy_pitchspeed", true);
+		T_EQ_STR(saved ? saved : "(no line)", i ? "240" : "-490");
+		saved = tm_saved("joy_yawspeed", false);
+		T_EQ_STR(saved ? saved : "(no line)", "380");
+	}
+
+	tj_teardown();
 }

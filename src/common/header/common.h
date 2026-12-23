@@ -685,6 +685,17 @@ void Cvar_SetBack(const char *var_name, const char *value, int whose);
 /* writes back: whose is what Cvar_ServerWrote said of it then, a TEXT_*, */
 /* and decides alone whose the value is */
 
+void Cvar_SetValueFrom(const char *var_name, float value, const char *from);
+
+/* Cvar_SetValue for a number that the engine derives from the cvar from: */
+/* it is whose that one's value is, and where that is a server the player's */
+/* own stays in config.cfg (FIX482) */
+
+float Cvar_OwnNumber(const char *var_name);
+
+/* the player's own number, also while a server's is in force: the one that */
+/* config.cfg keeps, or else the default */
+
 cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
 
 /* Cvar_Set or Cvar_ForceSet for the game module: a text that is no */
@@ -775,8 +786,8 @@ qboolean Cvar_Command(void);
 void Cvar_WriteVariables(const char *path);
 
 /* appends lines containing "set variable value" for all variables */
-/* with the archive flag set to true, but not what a server wrote, and */
-/* not the value Cvar_Borrow set. */
+/* with the archive flag set to true, but not what a server wrote or gave */
+/* rise to (Cvar_SetValueFrom), and not the value Cvar_Borrow set. */
 
 void Cvar_Init(void);
 

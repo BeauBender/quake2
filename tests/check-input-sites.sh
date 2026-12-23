@@ -69,11 +69,14 @@
 # 12. FIX457: IN_Update writes the four results of the gyro calibration with
 #     Cvar_SetValueByPlayer, between Cbuf_BeginKey() and Cbuf_EndKey(): the
 #     countdown may end while a server's line runs;
-# 13. FIX443: "look sensitivity" (IN_ApplyJoyPreset) writes the speeds of
-#     IN_WriteJoyPreset as the player's, and so no sign of joy_pitchspeed
-#     that a server wrote, which the item does not show; the player's own
-#     sign stays, and so does every owner and sign where IN_Update writes
-#     them after a line changed joy_sensitivity.
+# 13. FIX443, FIX482: IN_WriteJoyPreset gives each of the five speeds the
+#     owner of joy_sensitivity (Cvar_SetValueFrom), so a server's number
+#     leaves the player's speeds in config.cfg, and takes the sign of
+#     joy_pitchspeed from the player's own number, never from a server's,
+#     which "look sensitivity" does not show. That item (IN_ApplyJoyPreset)
+#     first makes joy_sensitivity the player's where it is a server's, and
+#     IN_Update hands a changed one to IN_JoySensitivityChanged, which
+#     applies a server's. What they do is held by the unit tests joy_*.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -167,7 +170,7 @@ has() {
 
 id='[A-Za-z_][A-Za-z0-9_]*'
 # the functions whose bodies the rules read (rule 0)
-held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync IN_TouchTapped IN_TouchSafe IN_WriteJoyPreset IN_ApplyJoyPreset'
+held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync IN_TouchTapped IN_TouchSafe IN_WriteJoyPreset IN_JoySensitivityChanged IN_ApplyJoyPreset'
 # the guard that compiles the iOS sites in: a different condition (#if 0,
 # #ifdef NEVER_DEFINED) compiles them out
 ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
@@ -363,14 +366,26 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
-	# 13. FIX443: the item keeps no sign of a server's
-	if ! has "$(body "$f" IN_WriteJoyPreset)" "[^A-Za-z0-9_]set ?\( ?\"joy_pitchspeed\" ?, ?joy_presets ?\[ ?$id ?\] ?\. ?pitchspeed ?\* ?\( ?\( ?set ?== ?Cvar_SetValueByPlayer ?&& ?Cvar_ServerWrote ?\( ?\"joy_pitchspeed\" ?\) ?\) ?\? ?1\.0f ?: ?Q_signf ?\( ?joy_pitchspeed ?-> ?value ?\) ?\) ?\) ?;"; then
-		echo "check-input-sites: IN_WriteJoyPreset does not drop a server's sign of joy_pitchspeed for the menu's item, and for it alone"
+	# 13. FIX443, FIX482: the speeds are whose joy_sensitivity is, with no sign of a server's
+	b=$(body "$f" IN_WriteJoyPreset)
+	if ! has "$b" "[^A-Za-z0-9_]sign ?= ?Q_signf ?\( ?Cvar_OwnNumber ?\( ?\"joy_pitchspeed\" ?\) ?\) ?;" ||
+		! has "$b" "\"joy_pitchspeed\" ?, ?joy_presets ?\[ ?$id ?\] ?\. ?pitchspeed ?\* ?sign ?,"; then
+		echo "check-input-sites: IN_WriteJoyPreset does not give joy_pitchspeed the sign of the player's own number"
 		bad=1
 	fi
-	if ! has "$(body "$f" IN_ApplyJoyPreset)" "IN_WriteJoyPreset ?\( ?Cvar_SetValueByPlayer ?\) ?;" ||
-		! has "$(body "$f" IN_Update)" "IN_WriteJoyPreset ?\( ?Cvar_SetValue ?\) ?;"; then
-		echo "check-input-sites: the speeds of \"look sensitivity\" are not the player's from the menu (IN_ApplyJoyPreset) and the engine's from IN_Update"
+	for speed in yawspeed pitchspeed extra_yawspeed extra_pitchspeed ramp_time; do
+		if ! has "$b" "[;}] ?Cvar_SetValueFrom ?\( ?\"joy_$speed\" ?, ?joy_presets ?\[ ?$id ?\] ?\. ?$speed( ?\* ?sign)? ?, ?\"joy_sensitivity\" ?\) ?;"; then
+			echo "check-input-sites: IN_WriteJoyPreset does not give joy_$speed the owner of joy_sensitivity"
+			bad=1
+		fi
+	done
+	if ! has "$(body "$f" IN_ApplyJoyPreset)" "\{ ?if ?\( ?Cvar_ServerWrote ?\( ?\"joy_sensitivity\" ?\) ?\) ?\{ ?Cvar_SetValueByPlayer ?\( ?\"joy_sensitivity\" ?, ?joy_own_sensitivity ?\) ?; ?\} ?IN_WriteJoyPreset ?\( ?\) ?;"; then
+		echo "check-input-sites: IN_ApplyJoyPreset does not make joy_sensitivity the player's before it applies it"
+		bad=1
+	fi
+	if ! has "$(body "$f" IN_Update)" "if ?\( ?joy_sensitivity ?-> ?modified ?\) ?\{ ?IN_JoySensitivityChanged ?\( ?\) ?; ?\}" ||
+		! has "$(body "$f" IN_JoySensitivityChanged)" "\{ ?if ?\( ?Cvar_ServerWrote ?\( ?\"joy_sensitivity\" ?\) ?\|\| ?joy_sensitivity ?-> ?value ?!= ?joy_own_sensitivity ?\) ?\{ ?IN_WriteJoyPreset ?\( ?\) ?; ?return ?; ?\}"; then
+		echo "check-input-sites: a changed joy_sensitivity is not applied (IN_Update, IN_JoySensitivityChanged)"
 		bad=1
 	fi
 
@@ -468,12 +483,16 @@ mutant stick-kept-wrong-axis '/^IN_TouchSend(/,/^}/s/axes\[TOUCH_AXIS_RIGHTY\], 
 mutant calibration-in-the-line '/^IN_Update(/,/^}/s/= Cbuf_BeginKey();/= {0};/'
 mutant calibration-line-lost '/^IN_Update(/,/^}/s/Cbuf_EndKey(line);/;/'
 mutant calibration-the-engines '/^IN_Update(/,/^}/s/Cvar_SetValueByPlayer("gyro_calibration_z"/Cvar_SetValue("gyro_calibration_z"/'
-mutant preset-sign-of-a-server '/^IN_WriteJoyPreset(/,/^}/s/((set == .*) ? 1.0f : \(Q_signf(joy_pitchspeed->value)\)));/\1);/'
-mutant preset-sign-for-every-writer '/^IN_WriteJoyPreset(/,/^}/s/set == Cvar_SetValueByPlayer && //'
-mutant preset-sign-of-the-player '/^IN_WriteJoyPreset(/,/^}/s/ && Cvar_ServerWrote("joy_pitchspeed")//'
-mutant preset-no-sign '/^IN_WriteJoyPreset(/,/^}/s/Q_signf(joy_pitchspeed->value)/1.0f/'
+mutant preset-sign-of-a-server '/^IN_WriteJoyPreset(/,/^}/s/Cvar_OwnNumber("joy_pitchspeed")/joy_pitchspeed->value/'
+mutant preset-no-sign '/^IN_WriteJoyPreset(/,/^}/s/pitchspeed \* sign,/pitchspeed,/'
+mutant preset-the-engines '/^IN_WriteJoyPreset(/,/^}/s/Cvar_SetValueFrom("joy_ramp_time", \(.*\), "joy_sensitivity")/Cvar_SetValue("joy_ramp_time", \1)/'
+mutant preset-the-players '/^IN_WriteJoyPreset(/,/^}/s/Cvar_SetValueFrom("joy_yawspeed", \(.*\), "joy_sensitivity")/Cvar_SetValueByPlayer("joy_yawspeed", \1)/'
+mutant preset-of-itself '/^IN_WriteJoyPreset(/,/^}/s/extra_pitchspeed, "joy_sensitivity"/extra_pitchspeed, "joy_extra_pitchspeed"/'
+mutant preset-speed-gone '/^IN_WriteJoyPreset(/,/^}/{/Cvar_SetValueFrom("joy_extra_yawspeed"/d;}'
 mutant preset-of-the-menu-plain '/^IN_ApplyJoyPreset(/,/^}/s/Cvar_SetValueByPlayer/Cvar_SetValue/'
-mutant preset-of-a-line-the-players '/^IN_Update(/,/^}/s/IN_WriteJoyPreset(Cvar_SetValue)/IN_WriteJoyPreset(Cvar_SetValueByPlayer)/'
+mutant preset-of-the-menu-a-servers '/^IN_ApplyJoyPreset(/,/^}/s/joy_own_sensitivity/joy_sensitivity->value/'
+mutant preset-not-applied '/^IN_Update(/,/^}/s/IN_JoySensitivityChanged();/joy_sensitivity->modified = false;/'
+mutant preset-of-a-server-not-applied '/^IN_JoySensitivityChanged(/,/^}/s/Cvar_ServerWrote("joy_sensitivity") || //'
 # the fallback before FIX399, whole, then each half of it alone
 safe_old='s/if (!rm_safe_window(win, &r))/if (!rm_safe_window(win, \&r) || r.w <= 0 || r.h <= 0)/;s/SDL_zero(r);/r.x = r.y = 0; r.w = *w; r.h = *h;/'
 mutant safe-rect-old-fallback "/^IN_TouchSync(/,/^}/{$safe_old;/safe = Touch_SafeRect(/d;}"

@@ -2250,13 +2250,14 @@ TouchSwapFunc(void *unused)
 
 /*
  * "invert mouse" and "invert pitch" are the sign of a speed. Its size stays the player's own; a server's, which the
- * item does not show and which may be 0 or no number, gives way to the default's (FIX443). A speed of the player's
- * that has no sign, 0 say, stays too, and the item says "no" again.
+ * item does not show and which may be 0 or no number, gives way to the default's (FIX443), or to the player's where
+ * config.cfg still has it (FIX482). A speed of the player's that has no sign, 0 say, stays too, and the item says "no"
+ * again.
  */
 static void
 InvertSpeed(menulist_s *l, const cvar_t *speed)
 {
-	const float v = fabsf(Cvar_ServerWrote(speed->name) ? (float)atof(speed->default_string) : speed->value);
+	const float v = fabsf(Cvar_OwnNumber(speed->name));
 
 	Cvar_SetValueByPlayer(speed->name, l->curvalue ? -v : v);
 	l->curvalue = (speed->value < 0);
