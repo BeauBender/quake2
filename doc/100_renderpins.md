@@ -856,7 +856,8 @@ while the screen is locked or while another `quake2` runs, and when
 `ioreg` or `pgrep` fails, so it cannot tell; it never stops a process it
 did not start. Each run starts without a saved `config.cfg`, plays with
 sound off, is sent TERM `seconds=` after launch (a timedemo that has not
-ended by then is refused, TASK354) and must show the case's
+ended by then, or that played fewer frames than the case's `frames=`, is
+refused, TASK354) and must show the case's
 renderer and, for a ray-traced or MetalFX case, the engine's own support
 line (for a temporal case, the temporal scaler's). Its log is judged as a
 pin's is: `scripts/pins.sh judge-log` refuses a run that says that an
@@ -874,8 +875,8 @@ stays bounded and its log kept). After the run the adapter reads what
 It says the system had Game Mode on in that time, not that this process
 caused it. See `docs/runbook/TASK247.md`. With `game_mode=1` beside
 `bundle=1`, a run whose `pre.game_mode` is not `on` is refused (TASK354):
-macOS gives Game Mode only to a game that is full screen and in front, so it
-is the stronger proof that the run had the whole screen.
+macOS gives Game Mode only to a game that is full screen and in front, so
+the run had the whole screen at some moment, though not surely all through it.
 
 Each run also records `pre.metallib_target`, the system version the
 renderer's shader library was compiled for, read from the library beside

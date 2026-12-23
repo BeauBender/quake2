@@ -13,7 +13,8 @@
 #
 # Exit status: 0 every case has its baseline; 2 a usage error, and nothing ran; else bench.sh's
 # for the case that ended the set: 3 a run was refused or failed, 1 a run was not quiet, 75 the
-# wait for the lock ran out.
+# wait for the lock ran out. An interrupt (Ctrl-C too) ends it with 143 and no table; the cases
+# finished before it keep their baselines.
 set -u
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd -P) && cd "$here/../.." || exit 2

@@ -2,11 +2,11 @@
 # preset, which has both.
 # demo1.dm2 as fast as it goes (timedemo 1, display sync off), 2560x1440 full screen with vid_highdpiaware 1
 # (5120x2880 pixels), from the app bundle with Game Mode on. The engine quits when the demo ends (nextdemo quit);
-# seconds= is only the bound, and a run it cuts short is refused.
+# seconds= is only the bound, and a run it cuts short is refused, as is one of fewer than the demo's 688 frames.
 adapter=quake2
 description=TASK354: the stock look with anisotropy 16 and no scaler: what the Performance preset is measured against
 targets=client game ref_metal macos-app
-settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 game_mode=1 hidpi=1 vsync=0 maxfps=999 pace=timedemo seconds=60 skip=60 env.MTL_GPU_TIME=1 cvar.metal_stats=1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=0 cvar.r_metalfx=0 cvar.r_metalfx_scale=1 cvar.r_rt_denoiser=1 cvar.r_anisotropic=16 cvar.r_retexturing=0 cvar.r_md5=0 cvar.r_hdr=0
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 game_mode=1 hidpi=1 vsync=0 maxfps=999 pace=timedemo frames=688 seconds=60 skip=60 env.MTL_GPU_TIME=1 cvar.metal_stats=1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=0 cvar.r_metalfx=0 cvar.r_metalfx_scale=1 cvar.r_rt_denoiser=1 cvar.r_anisotropic=16 cvar.r_retexturing=0 cvar.r_md5=0 cvar.r_hdr=0
 requires=physical-gpu metalfx
 runs=3
 warmup=0

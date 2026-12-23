@@ -90,20 +90,23 @@ The rules are in the quake2 adapter, so they hold for every case:
 
 - **Game Mode**, for a case with `game_mode=1` (the preset cases have it): a
   run whose `pre.game_mode` is not `on` is refused. On 2026-12-23 the engine's
-  own line said full screen while the game was in a window.
+  own line said full screen while the game was in a window. `on` says that
+  Game Mode was on at some moment of the run, not all through it.
 - **A drawable no smaller than the case's size**, for a case with
   `fullscreen=1`. `SetMode_impl` (`rm_main.c`) prints "Setting mode ...
   (vid_fullscreen 1)" before it asks for the window, and
   `GLimp_InitGraphics` (`glimp_sdl3.c`) falls back to a window of 640x480
   and returns success, with no second mode line.
-- **A demo that ended**: the timedemo line must come before the TERM.
-  `CL_Disconnect` (`cl_network.c`) prints the same line when a TERM ends the
-  engine in the middle of the demo, for the frames played so far, and the
-  adapter took it for the demo's.
+- **A demo that ended**: the timedemo line must come before the TERM, and for
+  a case with `frames=` (the preset cases have 688) it must not say fewer.
+  `CL_Disconnect` (`cl_network.c`) prints the same line whenever the engine
+  leaves the demo, for the frames played so far: at a TERM, at Quit in the
+  menu, when the connection drops. The adapter took it for the demo's. In a
+  case without `frames=` the last two still pass.
 
-The last rule reaches cases of other cards. The six `present-*-vsync1` cases
+The rule on the TERM reaches cases of other cards. The six `present-*-vsync1` cases
 gave the demo 6 seconds, and at 60 Hz it needs 11.5: their stored runs have
-250 to 369 of its 689 frames. They give it 22 seconds now, which is a new
+269 to 369 of its 689 frames. They give it 22 seconds now, which is a new
 case hash, so their stored baselines (60 frames a second, the display's
 rate) are measured again when next needed. In the stored timed runs of the
 other timedemo cases the demo ended. An engine from before FIX227 (2026-11-28) wrote

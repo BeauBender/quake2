@@ -1663,7 +1663,7 @@ done
 for mu in 's/\[ "\${2:-}" != prewarm \] \&\& \[ "\$(q2_word pace)" != own \] \&\&/false \&\&/@the timedemo refusal dropped' \
 	's/{ exit } # past the TERM/{ next }/@the TERM line passed over' \
 	's/\[ "\${_ql_dr%x\*}" -lt .*; then$/false; then/@the drawable size not compared' \
-	's/\[ "\${_ql_td:-0}" -lt "\$_ql_n" \]/false/@the frames of the demo not compared' \
+	's/\[ "\$_ql_td" -lt "\$_ql_n" \]/false/@the frames of the demo not compared' \
 	's/\[ -z "\$_qr_want" \] || \[ "\$_qr_h" != "\$_qr_want" \]/false/@the demo hash not compared'; do
 	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
 	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
