@@ -306,7 +306,7 @@ typedef struct
 {
 	char *inuse;	/* the binding in effect, keybindings[] */
 	char *player;	/* the player's own */
-	int server;	/* whose the one in effect is: TEXT_PLAYER, _GAME or _SERVER */
+	int server;	/* whose the one in effect is, a TEXT_* */
 } keysaved_t;
 void Key_SaveBinding(int keynum, keysaved_t *saved);
 void Key_RestoreBinding(int keynum, const keysaved_t *saved);

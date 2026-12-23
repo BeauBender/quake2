@@ -191,7 +191,8 @@ Key_FreeSaved(keysaved_t *saved)
 	saved->server = TEXT_PLAYER;
 }
 
-/* Queues text from key's binding, as the server's if a server wrote it;
+/* Queues text from key's binding, as the server's if a server wrote it, and
+   as the player's words in it if a file of theirs did (TEXT_LINE, FIX456);
    a key outside the tables has no binding and queues nothing. */
 void
 Key_AddBindingText(int key, const char *text)
@@ -201,18 +202,7 @@ Key_AddBindingText(int key, const char *text)
 		return;
 	}
 
-	if (keybindserver[key] == TEXT_GAME)
-	{
-		Cbuf_AddGameText(text);
-	}
-	else if (keybindserver[key])
-	{
-		Cbuf_AddServerText(text);
-	}
-	else
-	{
-		Cbuf_AddText(text);
-	}
+	Cbuf_AddTextOf(keybindserver[key], text);
 }
 
 /* unbindall: every bound key gets the empty binding; from the player's

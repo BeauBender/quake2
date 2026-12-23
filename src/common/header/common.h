@@ -394,6 +394,10 @@ void Cbuf_AddGameText(const char *text);
 /* The same for svc_stufftext text of the game that this program runs */
 /* (SV_RunsGame): a server's text, but TEXT_GAME (FIX455). */
 
+void Cbuf_AddTextOf(int whose, const char *text);
+
+/* The same for text whose owner was noted, a TEXT_* below: a key's. */
+
 void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
@@ -413,9 +417,12 @@ void Cbuf_SetCvarHeld(const char *var_name, const char *value);
 /* asked as a yes or no: is it a server's? */
 enum
 {
-	TEXT_PLAYER,
-	TEXT_GAME,   /* a server's: the game that this program runs */
-	TEXT_SERVER  /* a server's on another computer, or a demo's */
+	TEXT_PLAYER = 0,
+	TEXT_GAME = 2,   /* a server's: the game that this program runs */
+	TEXT_LINE = 3,   /* a server's, but the words are the player's: a file of */
+	                 /* theirs that a server had run wrote it (FIX456) */
+	TEXT_SERVER = 4, /* a server's on another computer, or a demo's */
+	TEXT_BOTH = TEXT_LINE | TEXT_SERVER /* words of the two in one line */
 };
 
 int Cbuf_ExecutingServerText(void);
@@ -431,7 +438,8 @@ int Cbuf_ExecutingServerText(void);
 qboolean Cbuf_ExecutingLineForServer(void);
 
 /* true while a line of the player's, out of a file, an alias, a cvar or */
-/* the console, runs because a server's text had it run (FIX456). */
+/* the console, runs because a server's text had it run (FIX456). It is not */
+/* when the player uses the alias or the key that such a line made. */
 
 void Cbuf_ResetSource(void);
 

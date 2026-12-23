@@ -1936,7 +1936,8 @@ TEST(sv_text_says_which_server_wrote_it)
 }
 
 /* What the game here wrote, the player's line: the game's. With anything of
-   another server's in it, before or behind, it is that server's. */
+   another server's in it, before or behind, it is that server's, with words of
+   the player's (TEXT_BOTH, FIX456). */
 static void
 t455_strictest_child(void *arg)
 {
@@ -1946,8 +1947,8 @@ t455_strictest_child(void *arg)
 		int who;
 	} rows[] = {
 		{ "t455who $t455gn\n", TEXT_GAME },
-		{ "t455who $t455gn $t455sn\n", TEXT_SERVER },
-		{ "t455who $t455sn $t455gn\n", TEXT_SERVER },
+		{ "t455who $t455gn $t455sn\n", TEXT_BOTH },
+		{ "t455who $t455sn $t455gn\n", TEXT_BOTH },
 	};
 	static const char *const used[] = { "t455ga\n", "vstr t455gv\n", "gamemap $t455gn\n" };
 	int i;

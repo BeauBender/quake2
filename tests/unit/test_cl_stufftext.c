@@ -312,7 +312,8 @@ TEST(cbuf_executing_server_text_only_inside_a_server_line)
 	T_EQ_INT(src_seen, 0);
 }
 
-/* A line with any server byte in it is the server's. */
+/* A line with any server byte in it is the server's, and here holds words of
+   the player's too (FIX456). */
 TEST(cbuf_executing_server_text_for_a_mixed_line)
 {
 	src_setup();
@@ -320,7 +321,7 @@ TEST(cbuf_executing_server_text_for_a_mixed_line)
 	Cbuf_AddText("rc\n");
 	Cbuf_Execute();
 	T_EQ_INT(src_runs, 1);
-	T_EQ_INT(src_seen, TEXT_SERVER);
+	T_EQ_INT(src_seen, TEXT_BOTH);
 	T_EQ_INT(Cbuf_ExecutingServerText(), 0);
 }
 

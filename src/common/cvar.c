@@ -615,7 +615,7 @@ typedef struct cvar_servermark_s
 	char *name;
 	qboolean waits; /* the player's value waits latched: the mark goes
 	                   when the cvar takes it (Cvar_GetLatchedVars) */
-	int owner;      /* which server's: TEXT_GAME or TEXT_SERVER (FIX455) */
+	int owner;      /* which server's: a TEXT_* (FIX455) */
 } cvar_servermark_t;
 
 /*
@@ -630,7 +630,7 @@ typedef struct cvar_serverdefault_s
 	struct cvar_serverdefault_s *next;
 	char *name;
 	char *value; /* the value that created the cvar */
-	qboolean sent; /* by a server's own line, not one of a file (FIX456) */
+	int owner;   /* whose line did, a TEXT_* (FIX456) */
 } cvar_serverdefault_t;
 
 static cvar_serverdefault_t *cvar_serverdefaults;
@@ -732,9 +732,9 @@ static void
 Cvar_NoteCreated(const cvar_t *var)
 {
 	cvar_serverdefault_t *d;
+	cvar_servermark_t **found = var ? Cvar_FindServerMark(var->name) : NULL;
 
-	if (!var || !Cvar_FindServerMark(var->name) ||
-			Cvar_FindServerDefault(var->name))
+	if (!found || Cvar_FindServerDefault(var->name))
 	{
 		return;
 	}
@@ -742,7 +742,7 @@ Cvar_NoteCreated(const cvar_t *var)
 	d = Z_Malloc(sizeof(*d));
 	d->name = CopyString(var->name);
 	d->value = CopyString(var->default_string);
-	d->sent = !Cbuf_ExecutingLineForServer();
+	d->owner = (*found)->owner;
 	d->next = cvar_serverdefaults;
 	cvar_serverdefaults = d;
 }
@@ -832,7 +832,8 @@ Cvar_NoteWriter(const cvar_t *var, qboolean changed)
 /*
  * Not TEXT_PLAYER if a server's line or message wrote the value var_name
  * holds now, and the player's text has not written it since: TEXT_GAME for
- * the game that runs here, else TEXT_SERVER (FIX455). This is the one place
+ * the game that runs here, TEXT_LINE for a file of the player's that a server
+ * had run (FIX456), else TEXT_SERVER (FIX455). This is the one place
  * that answers it, for $ and vstr too. gamedir is the engine's copy of
  * game (FS_BuildGameSpecificSearchPath) and goes with it (FIX454).
  */
@@ -1274,12 +1275,13 @@ Cvar_Command(void)
 	}
 
 	/* a line of the player's that a server made run does not become the
-	   value of a cvar that a server's line created: that server could read it
-	   with $. The line is an unknown command, as without that cvar
-	   (FIX456). */
+	   value of a cvar that a server on another computer created, by a line
+	   with words of its own: it could read it with $. The line is an unknown
+	   command, as without that cvar. A cvar that a file of the player's
+	   created, or the game that runs here, is set (FIX456). */
 	d = Cvar_FindServerDefault(v->name);
 
-	if (d && d->sent && Cbuf_ExecutingLineForServer())
+	if (d && (d->owner & TEXT_SERVER) && Cbuf_ExecutingLineForServer())
 	{
 		return false;
 	}
@@ -1635,7 +1637,8 @@ Cvar_ResetVar(cvar_t *var)
 
 		if (!strcmp(was, var->default_string))
 		{
-			Cvar_AddServerMark(var->name, TEXT_SERVER);
+			Cvar_AddServerMark(var->name,
+				(d->owner == TEXT_LINE) ? TEXT_LINE : TEXT_SERVER);
 		}
 	}
 }
