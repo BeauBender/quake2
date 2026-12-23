@@ -736,7 +736,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   as it is. Without ray tracing Balanced and Quality write
   `r_presentation 0`. The two values marked "until timed" are
   placeholders until the presets are timed. In the video menu a preset is
-  written as the page is left, or as a page is opened from it.
+  written as the page is left, as a page is opened from it, or by "apply"
+  with another renderer, video mode or fullscreen.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
