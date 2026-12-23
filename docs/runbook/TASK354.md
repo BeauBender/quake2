@@ -64,7 +64,7 @@ checks the banner and the screen's bottom on both builds.
 ## Open
 
 - The timing of the three presets and the owner's look at their frames.
-- The video menu's presentation item still greys Ray traced "awaiting
-  review"; a preset writes `r_presentation 3` regardless, as the card's
-  table asks (the owner accepted the Ray traced look on #540). Changing
-  that item is not this card's.
+
+Closed since: the presentation item offers Ray traced, and a preset asks
+that item's rule for its look ([TASK193](TASK193.md)); without the
+temporal scaler it writes the scaler the GPU runs ([FIX439](FIX439.md)).

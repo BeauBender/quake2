@@ -736,11 +736,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
   "(restart)": the renderer takes the setting at a `vid_restart`, the
   others in the next frames. "Not set": Performance leaves the denoiser
-  as it is. Without ray tracing Balanced and Quality write
-  `r_presentation 0`. The two values marked "until timed" are
-  placeholders until the presets are timed. In the video menu a preset is
-  written as the page is left, as a page is opened from it, or by "apply"
-  with another renderer, video mode or fullscreen.
+  as it is. Without ray tracing or the MetalFX temporal scaler Balanced
+  and Quality write `r_presentation 0`, and without that scaler every
+  preset writes the `r_metalfx` the GPU runs in its place (`1`, or `0`
+  for none). The two values marked "until timed" are placeholders until
+  the presets are timed. In the video menu a preset is written as the
+  page is left, as a page is opened from it, or by "apply" with another
+  renderer, video mode or fullscreen.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
@@ -1349,9 +1351,12 @@ skips it too.
   the default rows or fewer it says "temporal" while `r_metalfx` is
   yours; nor does it see `r_rt_direct_show`, which has no menu row.
   Models, the sky,
-  water, particles and the 2D layer stay stock. Retro and Ray traced are greyed in
-  the menu "awaiting review" until their look is accepted, and work from
-  the console; the values are never renumbered. Read at start-up and at
+  water, particles and the 2D layer stay stock. In the menu Retro is
+  greyed "awaiting review" until its look is accepted, Enhanced and Ray
+  traced are greyed "needs ray tracing" on a device without it, and Ray
+  traced "needs the MetalFX temporal scaler" on a GPU without that scaler
+  (`r_metalfx_modes`); the console sets each of them everywhere. The
+  values are never renumbered. Read at start-up and at
   `vid_restart`, which say which presentation runs in one line
   (`ref_metal: presentation: stock (r_presentation 0)`); a value the
   device cannot run, Enhanced or Ray traced without ray tracing or one
