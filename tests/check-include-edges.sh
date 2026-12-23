@@ -30,14 +30,14 @@
 #            and other core files are out of its reach, and a follow-up card
 #            covers them.
 #
-# It then runs eleven mutants in a scratch copy, each of which must be refused:
+# It then runs twelve mutants in a scratch copy, each of which must be refused:
 # a new include of menu/header/vidrules.h in cl_view.c (and one in
 # vid/vid.c), a new call of a menu-only M_* function in cl_view.c (also one
 # whose line starts with "*", one between two comments on a line, one after a comment-closing "*/" on a
 # "*" line, and one of a
 # function that only a .c file of the menu declares), and an
-# allowlist line with its reason removed; also a new unlisted edge and a stale
-# line. The number of mutants is printed. A control runs first: the unmutated copy
+# allowlist line with its reason removed; also a new unlisted edge and two stale
+# lines, one of which starts with a dash (FIX469). The number of mutants is printed. A control runs first: the unmutated copy
 # must pass with no output.
 #
 # Usage: tests/check-include-edges.sh [root]   (root: a tree holding src/client)
@@ -204,7 +204,7 @@ check() {
 	done
 	# no listed edge is stale
 	listed allow | awk -F'|' '{ print $1 "|" $2 }' | while IFS= read -r k; do
-		printf '%s\n' "$e" | grep -cxF "$k" > /dev/null || echo "the allowlist names an edge no file has: $k"
+		printf '%s\n' "$e" | grep -cxF -e "$k" > /dev/null || echo "the allowlist names an edge no file has: $k"
 	done
 	# the calls
 	for f in "$1"/src/client/cl_*.c; do
@@ -288,9 +288,12 @@ else
 	r=$(self="${tmp:?}/noreason.sh"; check "$root" 2> /dev/null || true)
 	if [ -z "$r" ]; then echo "check-include-edges: the check passes a line with no reason"; fail=1; else mutants=$((mutants + 1)); fi
 fi
-{ cat "$me"; echo '#allow src/client/cl_view.c | src/client/sound/header/sound.h | a line no file has'; } > "${tmp:?}/stale.sh"
-r=$(self="${tmp:?}/stale.sh"; check "$root" 2> /dev/null || true)
-if [ -z "$r" ]; then echo "check-include-edges: the check passes a stale line"; fail=1; else mutants=$((mutants + 1)); fi
+# (as an option of grep, -V prints its version and succeeds)
+for l in 'src/client/cl_view.c|src/client/sound/header/sound.h' '-V|x'; do
+	{ cat "$me"; echo "#allow $l|a line no file has"; } > "${tmp:?}/stale.sh"
+	r=$(self="${tmp:?}/stale.sh"; check "$root" 2> /dev/null || true)
+	if [ "$r" != "the allowlist names an edge no file has: $l" ]; then echo "check-include-edges: a stale line, $l, gives '$r'"; fail=1; else mutants=$((mutants + 1)); fi
+done
 
 # the vidrules rule alone: a line allows the edge, so only the rule can refuse it
 fresh; sed -i.bak '1i\
@@ -309,5 +312,5 @@ edges "${tmp:?}/m" | grep -qxF 'src/client/cl_view.c|src/client/sound/header/a b
 	echo "check-include-edges: an include with a space in its name is not seen whole"; fail=1; }
 
 [ "$fail" = 0 ] || exit 1
-[ "$mutants" = 11 ] || { echo "check-include-edges: $mutants of 11 mutants refused"; exit 1; }
-echo "check-include-edges: $mutants of 11 mutants refused"
+[ "$mutants" = 12 ] || { echo "check-include-edges: $mutants of 12 mutants refused"; exit 1; }
+echo "check-include-edges: $mutants of 12 mutants refused"

@@ -766,7 +766,10 @@ scripts/ios-device.sh deploy --renew-profile
 step out, and can be given together: `--skip build --skip sign --skip
 install` copies the data alone. An option goes before the environment, and
 the environment before *config.mk*; `--bundle-id`, `--team` and `--data` are
-the options of the three values above. The script does not print the values.
+the options of the three values above. The script does not print the values,
+and because a folder may be named after one, it prints only the name of an app
+outside *build/ios-iphoneos/release/* and *debug/*, and `<path>` for such a
+folder in the error lines of `make`.
 `--app DIR` (`IOS_APP`) signs and installs an app that is built already, and
 leaves the build out. With `--skip build` and no `--app` the script takes
 *build/ios-iphoneos/release/Quake2.app*, whatever `DEBUG`, `ASAN`, `UBSAN` and

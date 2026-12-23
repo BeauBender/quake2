@@ -140,9 +140,11 @@ The fields, in this order:
   above (a red one is a `fail`). `signal` means that a signal
   ended the run: TERM, INT or HUP through the gate's stop path (while the
   checks run), one at a moment with no trap of its own (the selection, the
-  makes), or one that killed the scheduler or a make.
+  makes), or one that killed the scheduler or a make. A gate that ended
+  because it could not source one of its helpers is recorded so too, though
+  it exits 1.
 - `status`: the gate's exit status, or `null` when a signal with no trap of
-  its own ended the run. bash 3.2 then hands the gate the status of the
+  its own, or a helper that could not be sourced, ended the run. bash 3.2 then hands the gate the status of the
   command before the signal, not the signal's, so the gate cannot know it.
 - `wall_s`: whole seconds from the gate's clock start (after the host lock
   is granted) to the line.
@@ -151,8 +153,9 @@ The fields, in this order:
   failed without naming a check, for example when it refused its
   arguments), `HDR GPU probe` (every check passed, but this Mac's GPU traces
   rays and the probe did not run whole: it did not run, or it ran without its
-  render stage on a GPU that has one) or `tests/metal/rt_device.m` (the GPU
-  gave no answer to that question). Empty on a pass. On a signal, the checks
+  render stage on a GPU that has one), `tests/metal/rt_device.m` (the GPU
+  gave no answer to that question) or `mktemp` (there was no directory for
+  the program that asks it). Empty on a pass. On a signal, the checks
   that had failed before it, if any.
 - `selection`: the selection lines the gate printed (`every check runs:
   ...`, `harness checks left out ...`, `mutants not run ...`, or `the short
