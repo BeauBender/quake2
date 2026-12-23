@@ -122,6 +122,10 @@
 # open, six to the clean-up of what a case leaves running (FIX354), and a
 # process of another user that ended not told from one that runs (FIX492).
 #
+# The cases, then the mutants, run in up to three workers, each this file
+# again with a scratch directory of its own, and a long test's mutant runs the
+# part of the test that refuses it (PERF8, docs/runbook/PERF8.md, "Slice 3").
+#
 # CHECK_BENCH_MUTANTS=0 (TASK257) runs every test and leaves out the
 # mutants' runs: each mutant is still made in its copy, and one that no
 # longer applies still fails. Unset, or any other value, every mutant runs.
@@ -4893,9 +4897,9 @@ items_end() {
 	cp "${tmp:?}/order" "${WDIR:?}/order.$$" || exit 1
 }
 # workers <phase>: runs the phase and prints each item's output in the order
-# of the list. The names of the items that failed, or that wrote no status,
-# are in FAILED; a worker that failed, or whose list is not the others', is
-# one too, so no item is left out unseen.
+# of the list. The names of the items that failed, that wrote no status or
+# that are twice in the list are in FAILED; a worker that failed, or whose
+# list is not the others', is one too, so no item is left out unseen.
 NWORK=$(getconf _NPROCESSORS_ONLN 2> /dev/null) || NWORK=
 case $NWORK in
 '' | *[!0-9]* | 1 | 2) NWORK=1 ;;
@@ -4912,7 +4916,7 @@ workers() {
 		_wn=$((_wn + 1))
 	done
 	printf '.PHONY: all%s\nall:%s\n%s:\n\t@sh "$$CB_SELF" --worker "$$CB_PHASE" "$$CB_DIR" < /dev/null\n' "$_wl" "$_wl" "$_wl" > "${WDIR:?}/workers.mk"
-	_ws=0
+	nitem=0 _ws=0
 	(
 		unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES
 		CB_SELF=tests/${0##*/} CB_PHASE=$1 CB_DIR=$WDIR TMPDIR=$WDIR
@@ -4923,8 +4927,11 @@ workers() {
 	for _wf in "${WDIR:?}"/order.*; do
 		[ -n "$_wo" ] && cmp -s "$_wo" "$_wf" || FAILED="$FAILED the-workers'-lists-differ"
 	done
+	# a name used twice would be run once
+	for _wd in $(sort "${_wo:-/dev/null}" | uniq -d); do FAILED="$FAILED $_wd(twice)"; done
 	[ "$(($(ls "${WDIR:?}" | grep -c '^order\.')))" -eq "$NWORK" ] || FAILED="$FAILED a-worker-ended-early"
 	while read -r _wi; do
+		nitem=$((nitem + 1))
 		cat "${WDIR:?}/$_wi/out" 2> /dev/null || :
 		[ "$(cat "${WDIR:?}/$_wi/status" 2> /dev/null)" = 0 ] || FAILED="$FAILED $_wi"
 	done < "${_wo:-/dev/null}"
@@ -4943,6 +4950,7 @@ mskip=
 if [ "${CHECK_BENCH_MUTANTS:-}" = 0 ]; then mskip=1; fi
 if [ -z "$WORKER" ]; then
 	workers cases
+	ncase=$nitem
 	if [ -n "$FAILED" ]; then
 		echo "$me: failed:$FAILED"
 		exit 1
@@ -4952,43 +4960,46 @@ if [ -z "$WORKER" ]; then
 		echo "$me: mutants failed:$FAILED"
 		exit 1
 	fi
-# --mutant-inputs names exactly the files the mutants edit. edits_listed
-# <list>: <list> is the set of files the mutants below recorded
-edits_listed() {
-	_me=$(sort -u "${WDIR:?}/edits" | tr '\n' ' ')
+	# --mutant-inputs names exactly the files the mutants edit. edits_listed
+	# <list>: <list> is the set of files the mutants below recorded
+	edits_listed() {
+		_me=$(sort -u "${WDIR:?}/edits" | tr '\n' ' ')
+		# shellcheck disable=SC2086 # a list of names
+		_md=$(printf '%s\n' $1 | sort -u | tr '\n' ' ')
+		[ "$_me" = "$_md" ] && return 0
+		echo "$me: MUTANT_EDITS (--mutant-inputs) is not the set of files the mutants edit: $_md, not $_me"
+		return 1
+	}
+	edits_listed "$MUTANT_EDITS" || exit 1
+	# the comparison itself (review round, I3): MUTANT_EDITS without core/freq.c,
+	# which the frequency mutants still edit, is refused. It runs with
+	# CHECK_BENCH_MUTANTS=0 too, since each mutant is still made and recorded
 	# shellcheck disable=SC2086 # a list of names
-	_md=$(printf '%s\n' $1 | sort -u | tr '\n' ' ')
-	[ "$_me" = "$_md" ] && return 0
-	echo "$me: MUTANT_EDITS (--mutant-inputs) is not the set of files the mutants edit: $_md, not $_me"
-	return 1
-}
-edits_listed "$MUTANT_EDITS" || exit 1
-# the comparison itself (review round, I3): MUTANT_EDITS without core/freq.c,
-# which the frequency mutants still edit, is refused. It runs with
-# CHECK_BENCH_MUTANTS=0 too, since each mutant is still made and recorded
-# shellcheck disable=SC2086 # a list of names
-if _o=$(edits_listed "$(printf '%s\n' $MUTANT_EDITS | grep -vx core/freq.c)"); then
-	echo "$me: mutant edits-dropped: MUTANT_EDITS without core/freq.c is accepted"
-	exit 1
-fi
-case $_o in
-*"is not the set of files the mutants edit"*) echo "$me: mutant edits-dropped: caught by the list's comparison (${_o#"$me: "})" ;;
-*)
-	echo "$me: mutant edits-dropped refused, but not by the list's comparison: $_o"
-	exit 1
-	;;
-esac
+	if _o=$(edits_listed "$(printf '%s\n' $MUTANT_EDITS | grep -vx core/freq.c)"); then
+		echo "$me: mutant edits-dropped: MUTANT_EDITS without core/freq.c is accepted"
+		exit 1
+	fi
+	case $_o in
+	*"is not the set of files the mutants edit"*) echo "$me: mutant edits-dropped: caught by the list's comparison (${_o#"$me: "})" ;;
+	*)
+		echo "$me: mutant edits-dropped refused, but not by the list's comparison: $_o"
+		exit 1
+		;;
+	esac
 
-_ok=1
-if [ -n "$mskip" ]; then
-	nskip=$(($(wc -l < "${WDIR:?}/skipped")))
-	echo "$me: ok (every test; $nskip mutants made and not run: CHECK_BENCH_MUTANTS=0, no file they edit changed)"
+	_ok=1
+	if [ -n "$mskip" ]; then
+		nskip=$(($(wc -l < "${WDIR:?}/skipped")))
+		echo "$me: ok (every test; $nskip mutants made and not run: CHECK_BENCH_MUTANTS=0, no file they edit changed)"
+		exit 0
+	fi
+	# counted from what each said, and the comparison of the edits
+	nref=$(($(grep -l "^$me: mutant .*: caught by " "${WDIR:?}"/*/out | wc -l) + 1))
+	echo "$me: ok ($ncase cases, $nref mutants refused)"
 	exit 0
 fi
-echo "$me: ok"
-	exit 0
-fi
-# mutant <name> <file under scripts/bench> <old> <new> <test> [<old2> <new2>];
+# mutant <name> <file under scripts/bench> <old> <new> <test>[:<part>]
+# [<old2> <new2>]: the test, or that part of it (parts), must refuse it;
 # <old> empty appends <new> as a line; <old2> <new2>, a second change in the
 # same file. A file under ../lib/ is changed in a copy of scripts/lib, which
 # the test then finds through BENCH_SV_LIB. mutant_next <next> <args...>
