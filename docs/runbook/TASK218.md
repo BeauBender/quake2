@@ -1,7 +1,8 @@
 # TASK218: one native process supervisor for the harness
 
 `scripts/lib/supervise.c` spawns a command into a process group of its own, owns its reap, bounds
-it with a kqueue deadline, stops the group with TERM, a grace and KILL, forwards INT, TERM and HUP,
+it with a kqueue deadline, stops the group with TERM, a grace and KILL, forwards INT, TERM and HUP
+(and QUIT since [TASK372](TASK372.md)),
 and writes an event stream. `scripts/lib/supervise.sh` builds it on first use. Nothing calls it yet:
 the callers move in their own cards.
 

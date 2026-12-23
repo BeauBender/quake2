@@ -262,6 +262,7 @@ void In_FlushQueue(void) { }
 void IN_Update(void) { }
 int IN_TouchOverlay(touch_draw_t *list, int max, float *ppp) { return 0; }
 void M_Draw(void) { }
+void M_Covered(void) { }
 int stub_upscale_page;
 qboolean M_UpscalePageShown(void) { return stub_upscale_page; }
 void Con_CheckResize(void) { }

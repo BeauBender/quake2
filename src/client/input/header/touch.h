@@ -125,6 +125,7 @@ typedef struct
 	touch_finger_t finger[TOUCH_MAX_FINGERS];
 	touch_press_t press[TOUCH_MAX_FINGERS];
 	unsigned page;	/* the page the presses are on (Touch_SetPage) */
+	unsigned pressed_on[TOUCH_NUM_BUTTONS];	/* the page each button was last pressed on (Touch_PressedOn) */
 	int menu;	/* the menu mode: a menu, the console or a message is up */
 	int hidden;	/* the controls are not shown (Touch_SetShown) */
 	int menus_only;	/* the controls are switched off (Touch_SetOn) */
@@ -164,12 +165,13 @@ void Touch_SetMode(touch_t *t, int menu);
 
 /*
  * A tap in the menu mode (TASK358): a finger that goes down on no control,
- * never gets further than TOUCH_TAP_SLOP points from that place, and lifts,
- * however long that takes. Touch_Tapped is asked for the finger that lifts,
- * before Touch_Up, and gives the place where it went down, in points; for a
- * finger the system took away it is not asked. What lets every finger go
- * (above and below) leaves no tap, nor does a safe rectangle that changed
- * meanwhile, since the picture moved under the finger.
+ * nor between the four keys of the pad (FIX505), never gets further than
+ * TOUCH_TAP_SLOP points from that place, and lifts, however long that takes.
+ * Touch_Tapped is asked for the finger that lifts, before Touch_Up, and gives
+ * the place where it went down, in points; for a finger the system took away
+ * it is not asked. What lets every finger go (above and below) leaves no tap,
+ * nor does a safe rectangle that changed meanwhile, since the picture moved
+ * under the finger.
  */
 #define TOUCH_TAP_SLOP 10.0f
 int Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y);
@@ -180,6 +182,14 @@ int Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y);
  * holds on to the controls that are pressed.
  */
 void Touch_SetPage(touch_t *t, unsigned page);
+
+/*
+ * Whether a button (TOUCH_BTN_*) was last pressed on this page. The event of
+ * a press reaches the menu a turn of IN_Update later than the finger does: it
+ * is no answer to a page that came in between (FIX505). Where the answer is
+ * no, M_UnseenPress lets Back through under the loading picture.
+ */
+int Touch_PressedOn(const touch_t *t, int button, unsigned page);
 
 /*
  * Whether the game has the inventory open (TASK364). While it has, the

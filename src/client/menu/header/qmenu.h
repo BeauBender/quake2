@@ -209,7 +209,8 @@ void Menu_DrawPopup(int x, int y, const menupopup_s *pup);
 void Menu_StartPopup(menupopup_s *pup, const char *string, int lifetime);
 
 #define Menu_PopupActive(pup) ((pup)->string && ((pup)->endtime <= 0 || (pup)->endtime >= cls.realtime))
-#define Menu_ClosePopup(pup) (pup)->endtime = cls.realtime - 1
+/* by a press; one that ends by its time keeps its text, which tells M_Draw the two apart (FIX505) */
+#define Menu_ClosePopup(pup) (pup)->string = NULL
 
 float ClampCvar(float min, float max, float value);
 

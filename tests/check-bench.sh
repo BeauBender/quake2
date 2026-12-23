@@ -172,8 +172,8 @@ if [ "${1:-}" = --mutant-inputs ]; then
 		# the grant's (core/lock.sh's bench_grant sources grant.sh). The files
 		# git tracks, so a stray .DS_Store or .orig is not one; find and ls
 		# only where git tracks none of them (a copy outside the repository)
-		git ls-files -- scripts/bench 'scripts/lib/supervise.*' 'scripts/lib/grant.*' 2> /dev/null | grep . ||
-			{ find scripts/bench -type f; ls scripts/lib/supervise.* scripts/lib/grant.*; }
+		git ls-files -- scripts/bench 'scripts/lib/supervise*' 'scripts/lib/grant.*' 2> /dev/null | grep . ||
+			{ find scripts/bench -type f; ls scripts/lib/supervise* scripts/lib/grant.*; }
 	} | sort -u
 	exit 0
 fi

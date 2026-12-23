@@ -2484,6 +2484,35 @@ TEST(sv_demo_message_keeps_its_owner_when_a_game_starts)
 	t273_run(t455_mid_demo_child, NULL, out, sizeof(out));
 }
 
+/* A demo plays here, and the client went back to a server on another computer.
+   The player's line starts a game while that server's message is read: the
+   message is not the demo's, so it is read on (FIX486). */
+static void
+t486_remote_child(void *arg)
+{
+	t455_start();
+	t455_state(T455_NONE);
+	Q_strlcpy(cls.servername, "192.0.2.1", sizeof(cls.servername));
+	t455_player("t455drop\ndemomap t455d.dm2\nreconnect\n");
+	T_EQ_INT(Com_ServerState(), ss_demo);
+	T_EQ_INT(cls.state, ca_connecting);
+	T_EQ_STR(cls.servername, "192.0.2.1");
+	cls.state = ca_connected;
+	Cbuf_AddText("map t272ok\n");
+	t455_message("", "", "t455who\n");
+	t455_plays(__LINE__, "t272ok");
+	T_EQ_INT(t455_who, TEXT_SERVER);
+	printf("t273 end\n");
+}
+
+TEST(sv_remote_message_is_read_on_when_a_demo_here_ends)
+{
+	char out[16384];
+
+	t272_write_map("maps/t272ok.bsp");
+	t273_run(t486_remote_child, NULL, out, sizeof(out));
+}
+
 /* The player leaves a demo for a level: the client, which reads what comes
    next as the text of a game that runs here, gets no more of the demo. */
 static void
@@ -3127,6 +3156,7 @@ TEST(sv_final_message_leaves_the_one_under_read)
  * wants to see is one that a changed client can guess.
  */
 #define T486_DEMOFRAMES 5 /* of the server: the last one reads the end marker */
+#define T486_DEMOOPENS 1  /* the frame that opens the file, behind the requests, and reads its first message */
 
 static int t486_progress, t486_games;
 
@@ -3153,8 +3183,9 @@ t486_write_game(const char *filename, qboolean autosave)
 	}
 }
 
-/* The request of client i, 0 for the host's own, as the server reads it. A
-   client that is not there yet comes for it, and leaves. */
+/* The request of client i, 0 for the host's own, as the server reads it: not
+   while a demo's file is open (SV_ReadPackets). A client that is not there yet
+   comes for it, and leaves. */
 static void
 t486_ask(int i, int count)
 {
@@ -3167,7 +3198,12 @@ t486_ask(int i, int count)
 	MSG_WriteString(&net_message, va("nextserver %i\n", count));
 	MSG_BeginReading(&net_message);
 	cl->state = cs_connected;
-	SV_ExecuteClientMessage(cl);
+
+	if (!(sv.demofile && (sv.state == ss_demo)))
+	{
+		SV_ExecuteClientMessage(cl);
+	}
+
 	cl->state = was;
 	SZ_Init(&net_message, net_message_buffer, MAX_MSGLEN);
 }
@@ -3220,9 +3256,10 @@ t486_requests(void)
 
 /* A coop game with progress goes on to what "next" names. The players of
    "asks" want the end of each cinematic and picture there before the buffer
-   runs, and that of a demo in its server's frame "at". */
+   runs, and that of a demo in its server's frame "at". "end" is how the
+   server saw a demo's file end. */
 static void
-t486_stage(const char *next, const char *asks, int at)
+t486_stage(const char *next, const char *asks, int at, int end)
 {
 	int i, demo = 0;
 
@@ -3255,8 +3292,7 @@ t486_stage(const char *next, const char *asks, int at)
 		}
 	}
 
-	/* only in the last frame was the demo's own end read, beside the request */
-	T_EQ_INT(SV_DemoEnd(), (at == T486_DEMOFRAMES - 1) ? DEMOEND_MARKER : DEMOEND_NONE);
+	T_EQ_INT(SV_DemoEnd(), end);
 
 	if (strcmp(sv.name, "t486next") || (Com_ServerState() != ss_game) ||
 		(t486_games != 1) || (t486_progress != 7) ||
@@ -3273,6 +3309,7 @@ t486_stage(const char *next, const char *asks, int at)
 static void
 t486_once_child(void *arg)
 {
+	const byte end[4] = { 255, 255, 255, 255 };
 	/* what the host's level goes on to */
 	static const char *const next[] = {
 		"gamemap *t455a.cin+t486next",
@@ -3288,6 +3325,7 @@ t486_once_child(void *arg)
 	Cvar_FullSet("port", "-1", CVAR_NOSET);
 
 	t486_setup();
+	t_write_file("data/baseq2/demos/t486end.dm2", end, sizeof(end));
 	ge->Init = t486_init;
 	ge->WriteGame = t486_write_game;
 	t455_set_mode("coop");
@@ -3297,13 +3335,21 @@ t486_once_child(void *arg)
 	{
 		for (n = 0; n < (int)(sizeof(next) / sizeof(next[0])); n++)
 		{
-			t486_stage(next[n], asks[a], 0);
+			t486_stage(next[n], asks[a], 0, DEMOEND_NONE);
 		}
 
-		/* a request in each frame of a demo, also in the one in which it ends */
+		/* a request in each frame of a demo: one that comes behind the opening of its file is not read, and the demo
+		   plays to its end */
 		for (at = 0; at < T486_DEMOFRAMES; at++)
 		{
-			t486_stage("gamemap t486a.dm2+t486next", asks[a], at);
+			t486_stage("gamemap t486a.dm2+t486next", asks[a], at, (at > T486_DEMOOPENS) ? DEMOEND_MARKER : DEMOEND_NONE);
+		}
+
+		/* and in both frames of one that holds its end marker alone: the frame that opens the file reads the request
+		   first, and then the end */
+		for (at = 0; at <= T486_DEMOOPENS; at++)
+		{
+			t486_stage("gamemap t486end.dm2+t486next", asks[a], at, (at == T486_DEMOOPENS) ? DEMOEND_MARKER : DEMOEND_NONE);
 		}
 	}
 

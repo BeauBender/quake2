@@ -76,11 +76,12 @@
 #     object-like macro that stands for a writer; and a handler that ends the
 #     game or changes a setting. Those are the reviewer's, with the list.
 #
-#  6. VID_HasRenderer (src/client/vid/vid.c), which VID_LoadRenderer asks
-#     before it opens a library, does not return false for a name that is
-#     not a single file name (FS_GameDirValid) before it builds the path
-#     (FIX435): a server may write vid_renderer, and vid.c is not in the
-#     unit-test suite.
+#  6. VID_HasRenderer (src/client/vid/vid.c) does not return false for a
+#     name that is not a single file name (FS_GameDirValid) before it builds
+#     the path (FIX435): a server may write vid_renderer, and vid.c is not in
+#     the unit-test suite. The rule reads that function alone; that
+#     VID_LoadRenderer asks it before it opens a library is the FIX435 row
+#     of tests/check-call-sites.sh.
 #
 #  7. a function of src/client/menu/menu.c queues Cbuf_AddText(va())
 #     or Cbuf_AddLine(va()) with a

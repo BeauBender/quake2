@@ -1740,6 +1740,15 @@ IN_Update(void)
 					break;
 				}
 
+				/* the touch pad's button is for what the menu showed when the finger went down (FIX505); under the
+				   loading picture Back leaves the menu all the same */
+				if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which == touch_joy_id &&
+					cls.key_dest == key_menu && !Touch_PressedOn(&touch, btn, M_PageNumber()))
+				{
+					M_UnseenPress(K_JOY_FIRST_BTN + btn);
+					break;
+				}
+
 				IN_KeyEvent( (btn == SDL_GAMEPAD_BUTTON_START)? K_ESCAPE : K_JOY_FIRST_BTN + btn,
 					(event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN), true );
 				break;
@@ -1747,7 +1756,9 @@ IN_Update(void)
 
 			case SDL_EVENT_GAMEPAD_AXIS_MOTION :  /* Handle Controller Motion */
 			{
-				int axis_value = event.gaxis.value;
+				/* the touch pad has no stick and no trigger in a menu: what still comes is the game's (FIX505) */
+				const qboolean gone = event.gaxis.which == touch_joy_id && cls.key_dest == key_menu;
+				int axis_value = gone ? 0 : event.gaxis.value;
 
 				switch (event.gaxis.axis)
 				{
