@@ -300,6 +300,13 @@ Cbuf_TooSlow(qboolean server)
 	return now - cbuf_timed[server] > CBUF_START_USEC;
 }
 
+/* Whether a line of the buffer runs: what no such line starts is not counted */
+static qboolean
+Cbuf_LineCounts(void)
+{
+	return cbuf_nested && cmd_line_depth;
+}
+
 /*
  * Whether the line that runs may start text of len bytes, which gets the
  * mark cbuf_source. Everything that lets text run text asks this, and it is
@@ -321,9 +328,9 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
 	const qboolean server = (Cbuf_LineOwner() >= CBUF_GAME);
 	int *started = &cbuf_started[server];
 
-	if (!cbuf_nested || !cmd_line_depth)
+	if (!Cbuf_LineCounts())
 	{
-		return true; /* no line of the buffer runs */
+		return true;
 	}
 
 	if (*started > CBUF_START_LIMIT)
@@ -364,12 +371,28 @@ Cbuf_MayStart(const char *cmd, const char *arg, size_t len)
  * before the change, so the directory that is in force stays. Its config files
  * have run up to the line that names dir: what still waits of them is dropped
  * with the player's other text.
+ *
+ * A server cannot have the player's files run again and again until the
+ * player's count is used up: with each change that a server's count took, the
+ * player's gets a whole limit more. So it gets no more than four, as many as
+ * fit into the server's.
  */
 qboolean
 Cbuf_MayChangeGame(const char *dir)
 {
-	return Cbuf_MayStart("game", dir, (Cbuf_LineOwner() >= CBUF_GAME) ?
-			CBUF_START_SERVERGAME : CBUF_START_GAME);
+	const qboolean server = (Cbuf_LineOwner() >= CBUF_GAME);
+
+	if (!Cbuf_MayStart("game", dir, server ? CBUF_START_SERVERGAME : CBUF_START_GAME))
+	{
+		return false;
+	}
+
+	if (server && Cbuf_LineCounts())
+	{
+		cbuf_started[0] -= CBUF_START_LIMIT;
+	}
+
+	return true;
 }
 
 /* The mark of the text that is queued now */
@@ -571,14 +594,6 @@ Cbuf_ConfigBegins(void)
 {
 	cbuf_dir_held = Cbuf_LineOwner() != CBUF_PLAYER ||
 		Cvar_ServerWrote("game");
-
-	/* a server cannot have the player's files run again and again until the
-	   player's count is used up: each time brings a whole one along, and a
-	   server has room for four at most (FIX507) */
-	if (Cbuf_LineOwner() >= CBUF_GAME)
-	{
-		cbuf_started[0] -= CBUF_START_LIMIT;
-	}
 
 	return cbuf_dir_held;
 }
