@@ -199,7 +199,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
-| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; `vid_preset_saved` first), also as a page is opened from Video | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | on leaving the page (Metal) | no change |
+| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the preset's row of `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354; the light and the scaler as this GPU runs them, FIX439; `vid_preset_saved` first), also as a page is opened from Video | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | on leaving the page (Metal) | no change |
 | Video | preset actions... | `s_opengl_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
 | Video | renderer | `s_opengl_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | no change |
 | Video | video mode | `s_opengl_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and gl1, gl3, soft's) on `vid_restart` | apply | no change |
@@ -214,7 +214,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Video | texture filter | `s_opengl_menu/s_filter_list` | `gl_texturemode` (gl1, gl3, Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpanFiltered` (each frame) | at once | no change |
 | Video | renderer options... | `s_opengl_menu/s_ropts_action` | opens Renderer options | - | at once | no change |
 | Video | ray tracing... | `s_opengl_menu/s_rt_action` | opens Ray tracing | - | at once | no change |
-| Video | presentation | `s_opengl_menu/s_pres_list` | `r_presentation` | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Video | presentation | `s_opengl_menu/s_pres_list` | `r_presentation`; a mode that does not apply is shown with its reason and not written | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Video | performance display | `s_opengl_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | reset to default | `s_opengl_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
 | Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
@@ -267,7 +267,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Tuning | flat light | `s_tune_menu/rt_tune:flat light` | `r_rt_flatlight` | `client/refresh/metal/rm_gbufscene.c:RM_GB_Begin` (each frame) | at once | no change |
 | Tuning | scaler | `s_tune_menu/rt_tune:scaler` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
 | Tuning | debug view | `s_tune_menu/rt_tune:debug view` | `r_rt_shadows_show` and the other `r_rt_*_show` | `client/refresh/metal/rm_rtshadowscene.c:RM_RTS_View` and the other effects' views (each frame) | at once | no change |
-| Tuning | presentation | `s_tune_menu/rt_tune:presentation` | `r_presentation` | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Tuning | presentation | `s_tune_menu/rt_tune:presentation` | `r_presentation`; a mode that does not apply is stepped over (TASK193) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Tuning | HDR | `s_tune_menu/rt_tune:HDR` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 | Tuning | HDR peak | `s_tune_menu/rt_tune:HDR peak` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 | Tuning | MetalFX scale | `s_tune_menu/rt_tune:MetalFX scale` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |

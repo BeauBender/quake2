@@ -34,6 +34,7 @@
 #include "header/rm_metalfx.h"
 #include "common/rm_dn_reader.h"
 #include "common/rm_fx_reader.h"
+#include "common/rm_fx_fallback.h"
 
 _Static_assert(RM_FX_READ_MAX == RM_FX_MAX, "the shared scaler reader clamps to RM_FX_MAX");
 
@@ -47,20 +48,8 @@ rm_fx_mode_of(float v)
 int
 rm_fx_supported(int m, unsigned has)
 {
-	if ((m < 0) || (m > RM_FX_MAX))
-	{
-		return RM_FX_OFF;
-	}
-
-	for (; m > RM_FX_OFF; m--)
-	{
-		if (has & RM_FX_HAS(m))
-		{
-			return m;
-		}
-	}
-
-	return RM_FX_OFF;
+	/* the one fallback, common/rm_fx_fallback.h, which the menu's presets and optimizer ask too */
+	return rm_fx_fallback(m, has);
 }
 
 int

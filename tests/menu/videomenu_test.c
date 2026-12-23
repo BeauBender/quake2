@@ -30,6 +30,7 @@
 #include "src/client/menu/header/qmenu.h"
 #include "src/client/menu/header/vidrules.h"
 #include "src/client/menu/header/optsearch.h"
+#include "src/client/refresh/metal/common/rm_fx_fallback.h"
 
 /* ---- stubs the two files link against ---- */
 
@@ -1724,7 +1725,7 @@ test_presentation_item(void)
 	menulist_s *l;
 	int before[4];
 
-	/* 1: Metal with ray tracing: Stock, Enhanced, and the later slices' modes with their reason */
+	/* 1: Metal with ray tracing and every scaler: all but Retro can be chosen */
 	SetCv("r_presentation", "0");
 	SetCv("r_rt_available", "1");
 	Open("metal", "7");
@@ -1734,7 +1735,7 @@ test_presentation_item(void)
 	CHECK(NumChoices(l) == 4, "presentation has %d choices", NumChoices(l));
 	CHECK(!strcmp(l->itemnames[0], "Stock") && !strcmp(l->itemnames[1], "Enhanced") &&
 		!strcmp(l->itemnames[2], "Retro (awaiting review)") &&
-		!strcmp(l->itemnames[3], "Ray traced (awaiting review)"), "presentation names %s, %s, %s, %s",
+		!strcmp(l->itemnames[3], "Ray traced"), "presentation names %s, %s, %s, %s",
 		l->itemnames[0], l->itemnames[1], l->itemnames[2], l->itemnames[3]);
 	CHECK(l->curvalue == 0, "presentation shows %d at r_presentation 0", l->curvalue);
 
@@ -1770,6 +1771,40 @@ test_presentation_item(void)
 	Apply();
 	CHECK(!strcmp(Str("r_presentation"), "0"), "Retro wrote r_presentation %s", Str("r_presentation"));
 
+	/* 4b: TASK193: Ray traced, applied: r_presentation 3, one restart, and no r_rt_* written */
+	restarts = 0;
+	Open("metal", "7");
+	menu = main_menu;
+	for (int i = 0; i < 3; i++)
+	{
+		Slide("presentation", 1);
+	}
+	Apply();
+	CHECK(restarts == 1 && !strcmp(Str("r_presentation"), "3"), "Apply to Ray traced: r_presentation %s, %d vid_restart",
+		Str("r_presentation"), restarts);
+	for (int i = 0; i < 4; i++)
+	{
+		CHECK(Writes(rt[i]) == before[i], "Ray traced wrote %s", rt[i]);
+	}
+
+	/* 4c: without the temporal scaler it carries its reason and is not written; a mask not published yet greys nothing */
+	SetCv("r_presentation", "0");
+	Open("metal", "3");
+	menu = main_menu;
+	l = List("presentation");
+	CHECK(!strcmp(l->itemnames[3], "Ray traced (needs the MetalFX temporal scaler)"), "Ray traced without the scaler is %s",
+		l->itemnames[3]);
+	for (int i = 0; i < 3; i++)
+	{
+		Slide("presentation", 1);
+	}
+	Apply();
+	CHECK(!strcmp(Str("r_presentation"), "0"), "Apply wrote r_presentation %s without the scaler", Str("r_presentation"));
+	Open("metal", "");
+	menu = main_menu;
+	CHECK(!strcmp(List("presentation")->itemnames[3], "Ray traced"), "Ray traced with no mask yet is %s",
+		List("presentation")->itemnames[3]);
+
 	/* 5: no ray tracing on the device: Enhanced carries its reason, and is not written */
 	SetCv("r_rt_available", "0");
 	Open("metal", "7");
@@ -1789,13 +1824,19 @@ test_presentation_item(void)
 	SetCv("r_rt_available", "1");
 }
 
+static int
+GfxMask(void)
+{
+	return VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes"));
+}
+
 /* TASK354: the cvars of the presets' table, set by the test, not written by the menu */
 static void
 GfxSet(int p, int avail)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(p, i, avail);
+		const char *v = VidRules_GfxValue(p, i, avail, GfxMask());
 
 		SetCv(VidRules_GfxRow(i)->cvar, v ? v : "0");
 	}
@@ -1807,7 +1848,7 @@ GfxHolds(int p, int avail)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(p, i, avail);
+		const char *v = VidRules_GfxValue(p, i, avail, GfxMask());
 
 		if (v && fabs(atof(Str(VidRules_GfxRow(i)->cvar)) - atof(v)) > 1e-4)
 		{
@@ -2038,6 +2079,35 @@ test_graphics_presets(void)
 	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
 	CHECK(!strcmp(Str("optimize_rank"), "resolution"), "fit ranks %s", Str("optimize_rank"));
 	res_from_menu = 0;   /* the optimizer's own test counts from none */
+
+	/* 9b: FIX439: on every GPU with an upscaler, with and without ray tracing: a preset applied, r_metalfx written back
+	   by the renderer's fallback, reads its name, names the scaler that runs, and "fit" can be used */
+	for (int n = 0; n < 32 * 2 * VIDGFX_COUNT; n++)
+	{
+		const int mask = n % 32, p = n / 64;
+		char modes[8], fx[8];
+
+		if (!(mask & VIDMFX_OFF) || !(mask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)))
+		{
+			continue;
+		}
+		snprintf(modes, sizeof(modes), "%d", mask);
+		SetCv("r_rt_available", (n / 32) % 2 ? "1" : "0");
+		SetCv("r_metalfx_scale", "0.66");
+		Open("metal", modes);
+		GfxChoose(p);
+		CHECK((mask & VIDMFX_TEMPORAL) || strstr(Item("graphics preset")->statusbar, "spatial"),
+			"preset %d on scalers %d says %s", p, mask, Item("graphics preset")->statusbar);
+		Apply();
+		snprintf(fx, sizeof(fx), "%d", rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), (unsigned)mask));
+		SetCv("r_metalfx", fx);
+		Open("metal", modes);
+		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d on scalers %d reads %s", p, mask,
+			Shown("graphics preset"));
+		page = GfxPage();
+		CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED), "fit greyed: preset %d on scalers %d", p, mask);
+	}
+	SetCv("r_rt_available", "1");
 
 	/* 10: Quality's offers: a press opens the upscale page (which alone fetches VideoToolbox's model); the import runs
 	   on a press with a path */
@@ -2603,6 +2673,18 @@ test_optimizer_screen(void)
 		Str("optimize_rank"));
 	CHECK(Writes("optimize_rank") == 0, "a greyed priority wrote optimize_rank");
 	SetCv("r_rt_available", "1");
+
+	/* TASK193: the presentation's row asks the presentation item's rule: live under Ray traced, greyed without the
+	   temporal scaler */
+	SetCv("r_presentation", "3");
+	om->draw(om);
+	CHECK(!(OptItem(om, "presentation")->flags & QMF_GRAYED), "the presentation's row greyed under Ray traced");
+	SetCv("r_metalfx_modes", "3");
+	om->draw(om);
+	CHECK((OptItem(om, "presentation")->flags & QMF_GRAYED) &&
+		!strcmp(OptItem(om, "presentation")->statusbar, "needs the MetalFX temporal scaler"), "the row without the scaler");
+	SetCv("r_metalfx_modes", "15");
+	SetCv("r_presentation", "0");
 	om->draw(om);
 
 	/* ranking: denoising up one place writes optimize_rank and only it */
@@ -3461,11 +3543,11 @@ test_pointer_cycles_every_spin_control(void)
 
 		for (int p = 0; p < VIDPRES_COUNT; p++)
 		{
-			mask |= (unsigned)(VidRules_PresentationMode(p, "metal", avail).enabled != 0) << p;
+			mask |= (unsigned)(VidRules_PresentationMode(p, "metal", avail, GfxMask()).enabled != 0) << p;
 		}
 
 		rt_menu = tm;
-		CHECK(mask == (avail ? 3 : 1), "the modes that apply: %x", mask);
+		CHECK(mask == (avail ? 0xb : 1), "the modes that apply: %x", mask);
 		CheckCycle("tuning presentation", tm, (menulist_s *)RTItem("presentation"), mask, TuneFrame);
 	}
 
@@ -4085,7 +4167,7 @@ test_a_press_that_moves_nothing(void)
 			greyed ? "it is live now" : "Enter was never pressed while it was live");
 	}
 	/* the smaller numbers of the two builds */
-	CHECK(nitems >= 39 && live >= 86 && compared >= 5907, "%d items, %d live, %d presses", nitems, live, compared);
+	CHECK(nitems >= 39 && live >= 86 && compared >= 5877, "%d items, %d live, %d presses", nitems, live, compared);
 	printf("videomenu_test: presses that move nothing: %d items, %d times live, %d presses\n", nitems, live, compared);
 
 	/* nor is one on the preset's list a newer choice than the item moved after it */
