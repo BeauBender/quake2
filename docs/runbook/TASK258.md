@@ -651,12 +651,13 @@ free at once. Since FIX314 the grant's watcher then KILLs the lock shell and its
 supervisor, nothing is released, and the command, in a group of its own, runs on; since
 [FIX425](FIX425.md) its group is on record from before its start, and the lock shell of
 the next `lock run` waits while that group, or any group in a KILLed hold's records, has
-a member. When a
+a member (the group that it was itself called from excepted). When a
 TERM to the lock shell's group has ended the watcher before, the lock shell lives on,
 finishes its stop of the command (KILL after the grace) and then releases (its lock.log
 row, the quiet marker, its records). Where no lock shell is left to release, the hold's
 records stay in `<state>/held/<token>/`, and the lock shell of each later `lock run`
-waits, within its `BENCH_LOCK_WAIT`, while a group they name has a member. `lock status`
+waits, within its `BENCH_LOCK_WAIT`, while a group they name has a member, the group
+that it was itself called from excepted. `lock status`
 lists such a directory as `stale=<token> untold=<pids or none> rm -rf '<path>'` (case
 `t_lock_needs`, mutant `stale-unlisted`). One that holds only the command's own record
 (`cmd.<pgid>`) is listed while that command runs; once it has ended the line is left

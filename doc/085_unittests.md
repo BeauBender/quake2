@@ -474,7 +474,8 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   (a TERM does nothing then): the grant KILLs the lock shell, which frees
   the lock (the header of `scripts/lib/grant.c`);
   and, from the grant, 69 a nested call that needs more than its holder
-  holds, 70 the grant's state cannot be used (or the lock state cannot take
+  holds, 70 the grant's state cannot be used (or `<state>/held` or the hold's
+  directory in it is a link, or the lock state cannot take
   the record of the command's process group, or the hold lost `<state>/lock`
   before its command started: it is not started), 78 `BENCH_LOCK_CPU` differs
   from the count the state records, 127 the grant refused to run a command

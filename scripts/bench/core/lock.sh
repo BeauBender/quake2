@@ -41,7 +41,8 @@
 # wait ran out, 125 when the supervisor could not empty its group, 127
 # when the command cannot be run, and the grant's own 69 (a nested call
 # that needs more than its holder holds, refused at once), 70 (the grant's
-# state cannot be used) and 78 (BENCH_LOCK_CPU differs from the count of
+# state cannot be used; the lock's own 70 for a <state>/held that is a
+# link, which lock status gets too) and 78 (BENCH_LOCK_CPU differs from the count of
 # the holds of cpu units running now, which lock status's cpu= line shows,
 # or of an older tree's call waiting for cpu units: run it again once they
 # end, or leave BENCH_LOCK_CPU unset), which pass through.
@@ -1365,7 +1366,10 @@ bench_lock_command() {
 	shift
 	bench_lock_init
 	_lc_t=
-	if bench_lock_hold "${BENCH_LOCK_TOKEN:-}" && { mkdir -m 700 "${BENCH_LOCK_HOLD:?}" 2> /dev/null || [ -d "${BENCH_LOCK_HOLD:?}" ]; }; then
+	# (never a records directory that is a link: bench_lock_left reads none,
+	# so a record behind one would be no record; review round 3, security N1)
+	if bench_lock_hold "${BENCH_LOCK_TOKEN:-}" && { mkdir -m 700 "${BENCH_LOCK_HOLD:?}" 2> /dev/null || [ -d "${BENCH_LOCK_HOLD:?}" ]; } &&
+		[ ! -h "${BENCH_LOCK_HOLD:?}" ]; then
 		_lc_t=$(mktemp "${BENCH_LOCK_HOLD:?}/cmd.tmp.XXXXXX" 2> /dev/null) || _lc_t=
 	fi
 	if [ -z "$_lc_t" ] || ! printf 'pid=%s\nstart=-\nwritten=%s\ntoken=%s\ngroup=%s\n' "$$" "$(bench_lock_now)" "$BENCH_LOCK_TOKEN" "$$" > "$_lc_t" 2> /dev/null ||
@@ -1735,7 +1739,8 @@ bench_lock_held() {
 	# left a dead holder in <state>/lock, which the take above has reclaimed,
 	# while its command, in a group of its own, may run on. Its records are
 	# still there, so this waits, within the same bound, while a group they
-	# name has a member (bench_lock_left); the EXIT trap frees <state>/lock
+	# name has a member, the group that this lock shell was itself called
+	# from excepted (bench_lock_left); the EXIT trap frees <state>/lock
 	# when it gives up.
 	_lh_until=$(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait))
 	if bench_lock_left; then
@@ -1851,7 +1856,8 @@ bench_lock_status_bridge() {
 # <state>/held whose token no live grant holds (a hold whose lock shell
 # was KILLed, or one of an older harness), "stale=<token> untold=<the
 # recorded pids that may still run, or none> rm -rf '<path>'": each lock
-# shell waits, before its command, while a group among them has a member
+# shell waits, before its command, while a group among them has a member,
+# the group that it was itself called from excepted
 # (bench_lock_left, FIX425; that lock shell shows as lock=held meanwhile,
 # with its command not started), and nothing removes an untold.* record,
 # so a person removes the directory once its

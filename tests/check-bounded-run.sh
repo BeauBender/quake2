@@ -3343,6 +3343,9 @@ fi
 #   recdir  a directory stands under the name of the record that lock
 #           command is about to write (made by the process that then becomes
 #           it): 70, the command not started, nothing left in that directory
+#   holdlink  the hold's own records directory is a link to a directory:
+#           lock command exits 70, the command not started, no record
+#           behind the link
 sv_leftown() {
 	_kd=$W/sv-lw-$2-$(basename "$1")
 	lk_why=
@@ -3399,9 +3402,20 @@ stale=aaaaaaaaaaaaaaaa untold=none rm -rf '"*) ;;
 		fi
 		rm -rf "${_kd:?}/state/lock"
 		;;
+	holdlink)
+		rmdir "$_kd/state/held/aaaaaaaaaaaaaaaa" && ln -s "$_kd/real/aaaaaaaaaaaaaaaa" "$_kd/state/held/aaaaaaaaaaaaaaaa" || { lk_why="cannot set up the case"; return 1; }
+		mkdir "$_kd/state/lock" && printf 'label=x\npid=1\nchild=1\nstart=x\ntoken=aaaaaaaaaaaaaaaa\n' > "$_kd/state/lock/holder"
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_TOKEN=aaaaaaaaaaaaaaaa sh "$1/scripts/bench/bench.sh" lock command -- sh -c 'echo started > "$0"' "$_kd/ran" < /dev/null > "$_kd/out" 2>&1 || _ks=$?
+		if [ "$_ks" -ne 70 ] || [ -e "$_kd/ran" ]; then
+			lk_why="lock command exited $_ks, not 70, with its records directory a link$([ ! -e "$_kd/ran" ] || echo ', and ran its command')"
+		elif [ -n "$(ls "$_kd/real/aaaaaaaaaaaaaaaa")" ]; then
+			lk_why="lock command left a file behind the link"
+		fi
+		rm -rf "${_kd:?}/state/lock"
+		;;
 	esac
 }
-for _lm in names link recdir; do
+for _lm in names link recdir holdlink; do
 	sv_leftown "$here" "$_lm"
 	if [ -n "$lk_why" ]; then
 		echo "$me: FAIL: lock left $_lm: $lk_why"
@@ -3411,9 +3425,23 @@ for _lm in names link recdir; do
 		names) echo "$me: ok   lock left names: only an ended command's record and its writer's temporary file are removed from a records directory" ;;
 		link) echo "$me: ok   lock left link: a records directory that is a link is refused (70), and nothing behind it is removed" ;;
 		recdir) echo "$me: ok   lock left recdir: lock command starts nothing when a directory stands in the place of its record (70)" ;;
+		holdlink) echo "$me: ok   lock left holdlink: lock command starts nothing when its hold's records directory is a link (70)" ;;
 		esac
 	fi
 done
+if sv_stage "$W/stage-hold-link" scripts/bench/core/lock.sh '		[ ! -h "${BENCH_LOCK_HOLD:?}" ]; then' '		:; then'; then
+	sv_leftown "$W/stage-hold-link" holdlink
+	case $lk_why in
+	'lock command exited 0, not 70, with its records directory a link, and ran its command') echo "$me: mutant hold-link: refused by lock left holdlink ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant hold-link passed the lock left holdlink case: ${lk_why:-held}"
+		fails="$fails hold-link"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant hold-link does not apply"
+	fails="$fails hold-link"
+fi
 if sv_stage "$W/stage-names-any" scripts/bench/core/lock.sh '	set -- "${BENCH_LOCK_HOLD:?}"/cmd.[0-9]* "${BENCH_LOCK_HOLD:?}"/cmd.tmp.*' '	set -- "${BENCH_LOCK_HOLD:?}"/cmd.*'; then
 	sv_leftown "$W/stage-names-any" names
 	case $lk_why in

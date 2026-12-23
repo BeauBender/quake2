@@ -146,7 +146,8 @@
  * that ignores TERM running with the units free. This program does not
  * close that; the lock does, for its own command (FIX425, #1443): its
  * process group is on record before it starts, and the next lock run waits
- * while that group has a member (scripts/bench/core/lock.sh). The watcher holds
+ * while that group has a member, unless it was itself called from that
+ * group (scripts/bench/core/lock.sh). The watcher holds
  * nothing else of the grant: it closes every descriptor it was forked
  * with (the units, the holder file, the events, stdio) but that read end
  * and the write end of a second pipe, go, then joins the group, then
