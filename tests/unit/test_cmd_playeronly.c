@@ -3126,11 +3126,13 @@ static const struct
 	{ "set t_svar \"t_theirs 1\"\n", "$t_svar // t_mine\n", "", "", SF_LINE },
 	{ "set t_svar \"packet localhost\"\n", "$t_svar t_mine\n", "", "", SF_LINE },
 	{ "set t_svar download\n", "$t_svar maps/t_mine.bsp\n", "", "", SF_LINE },
-	/* a name that is the server's in part, one that the server's value sends
-	   the client on to, one with no character in it, and one in quotes */
+	/* a name that is the server's in part, one that the server's value takes
+	   from a setting of the player's, the other way round, one with no character
+	   in it, and one in quotes */
 	{ "set t_svar t\n", "se$t_svar t_got t_mine\n", "", SF_READ, SF_LINE },
 	{ "set t_svar \"$t_set_by_the_player t_got\"\n", "set t_set_by_the_player set\n$t_svar t_mine\n", "", SF_READ, SF_LINE },
 	{ "set t_svar say\n", "set t_own $t_svar\n$t_svar t_mine $t_own\n", "", "", SF_LINE },
+	{ "set t_svar say\n", "set t_own \"$t_svar\"\n$t_own t_mine\n", "", "", SF_LINE },
 	{ "set t_svar \"\"\n", "$t_svar say t_mine\n", "", "", SF_LINE },
 	{ "set t_svar \" \"\n", "$t_svar say t_mine\n", "", "", SF_LINE },
 	{ "set t_svar \"set t_got\"\n", "$\"t_svar\"t_mine 1\n$t_svar \"t_mine\"\n", "", SF_READ, SF_LINE },
