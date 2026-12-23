@@ -1,10 +1,12 @@
 # PERF8: less work in the gate's long checks
 
 Card: PERF8 (#1156). It asks for shards of `check-ci-map`, `check-bench` and
-`check-ref-metal`. Two slices do less work instead: the first in `check-ci-map` and
-`check-ci-parity`, the second in `check-ref-metal` ("Slice 2" below). The cases and the mutants
-are the same, but for what slice 2 adds: one case and one mutant in `check-ci-map`, and in
-`check-ref-metal` the self-check of `cco`. The shards are not made, and the card stays open.
+`check-ref-metal`. Three slices do less work instead: the first in `check-ci-map` and
+`check-ci-parity`, the second in `check-ref-metal` ("Slice 2" below), the third in `check-bench`
+("Slice 3" below). The cases and the mutants
+are the same, but for what slices 2 and 3 add: one case and one mutant in `check-ci-map`, in
+`check-ref-metal` the self-check of `cco`, and in `check-bench` the tests of its new runner, one
+case and 20 mutants. The shards are not made, and the card stays open.
 
 ## Why not shards first
 
@@ -157,6 +159,202 @@ text checks (`awk`, `sed`, `grep`), which are as before.
 taken for a second group. The mutant `kind-as-written` compares the kind as it is written
 and is refused by that case.
 
+## Slice 3: `tests/check-bench.sh`
+
+### Where the time went
+
+A run with a time stamp at each case and mutant: the 55 cases took 490 s and 212 s of processor
+time, the 127 mutants 1,348 s and 482 s. So three quarters of the time were mutants, and nearly two
+thirds were waits. A mutant ran its whole test up to the assertion that refuses it: the last record
+of `t_lock_bridge_dead_records` came after all the others, nearly each a lock run that has to give
+up, and the last part of `t_lock_bridge` after eight others.
+
+### A mutant runs the part that refuses it
+
+Seven long tests are now lists of parts (`parts`): `t_lock_bridge`, `t_lock_bridge_log`,
+`t_lock_bridge_dead_records`, `t_sv_path`, `t_settle`, `t_gate` and `t_prewarm`. The whole test
+runs every part, in the order as before. Each part has a shell, a lock state, a store and stubs of
+its own, also in the whole test, so a part a mutant runs alone starts as it does when the real tree
+passes it.
+
+A mutant names its part (`t_gate:bound`; `t_lock_bridge_dead_records:kept=dup2` for one record).
+That part runs first, alone. When it refuses the mutant, the test does. When it passes, the whole
+test runs (`mutant_test`), so the rule is the old one: a mutant is red when its whole test passes
+it. The line of a mutant whose part passed says so. A part, a record or a call that does not exist
+counts as a mutant that passed. In the whole test a part with no function is a failure with its
+name, and so is a part that says nothing and ends with a status other than 0.
+
+The second step is there because a part can depend on the host's speed. `gate-no-reading` (the gate
+takes any reading for a quiet one) was first given the part `wait`, which counts the readings:
+fewer than five refuse it. In the second whole run the mutant took five in time and passed, and the
+check was red. The old test would have gone on to its part `bound`, where the mutant always stores
+a set that must be refused. It names that part now.
+
+Two things that were made once for each run are made once for each worker: the two older trees out
+of `git archive`, which the bridge's test only runs, and the four answers of the real tree in
+`store_setup` (the host's name, the two hashes of the inputs, the hash of the case).
+
+`wait_held` and `wait_line` counted 50 or 100 looks at `lock status`, a third of a second each,
+also when the lock run they wait for had ended. With its pid they look once more after its end and
+stop: that line cannot come any more. While it runs, the bound is the old one. No other wait
+changed.
+
+### Three workers
+
+The check runs its cases, then its mutants, in up to three workers: two on a host with 3 or 4 CPUs,
+one with fewer. A worker is the same file with `--worker`, so it has its own scratch directory
+(below the check's), cleanup list and throwaway repository. `make -k -j` starts them and waits for
+them, as in slice 2 and for the same point of record 0016. Each worker goes through the whole list
+and takes an item by making its directory; one that cannot list or take an item ends there. The
+check then goes through the list: an item with no status 0, a name that is there twice, a worker
+that ended early and a worker whose list is not the cases asked for (for the mutants, not the first
+worker's) are each a failure. The output of the items is printed in the order of the list, after
+the phase. A named test (`tests/check-bench.sh t_gate`) runs in the check's own shell, as before.
+
+`tests/check-ci-parity.sh` takes a test of a variable in capitals before an `exit 0` for a skip, so
+`tests/ci-skip-allow.txt` has two entries for `WORKER`, which only the file sets.
+
+The two longest cases and the five mutants that end only at a wait's bound (25 to 50 s) come first
+in the lists, so that no worker is left alone with one.
+
+### What a case or a worker leaves running
+
+The first version started make with the number of workers after `-j`. GNU make 3.81, the one macOS
+has, then makes a pipe of job slots, hands its write end to every process below it and, before it
+ends, reads that pipe until the last holder has closed it. So a process that a case left, or the
+lock run of a killed worker, held up the whole check, with no word, for as long as it lived. The
+review found it. Now:
+
+- make gets `-j` with no number. There is one target for each worker, and with no number make makes
+  no such pipe: 3.81 was tried, and in the source of 4.3 and 4.4.1 (`src/main.c`) `-j` alone is
+  `inf_jobs`, 0, and `jobserver_setup` is called only for `job_slots > 1`. Those two also keep the
+  pipe from a child that is no make itself (`jobserver_pre_child` in `src/posixos.c`).
+- make starts a worker with the descriptors 3 to 9 closed, so a process below it holds none that
+  comes from outside, whatever the make.
+- What a worker says itself, such as the pid of a process that its case left, goes straight to the
+  check's output, so it is there also when the run is cut off.
+- A worker that was killed made no clean-up. The check ends the shell of its case, which goes on
+  without it, and what is on the worker's cleanup list (TERM, then KILL), names each pid and fails.
+  It takes a process for such a shell only when it is in the check's process group and its command
+  line is the worker's from the first word to the directory. The words anywhere in the arguments,
+  as first written, also fitted the shell of someone who watched that worker by its command line.
+- make starts a worker with `exec`, so the worker is its own child. With a shell between the two, a
+  TERM to the group ended that shell and then make, and the check took its workers, which were
+  still cleaning up, for killed ones: its KILL came before theirs, and a command that ignores TERM
+  stayed. The second review found both.
+- make sends its workers a TERM of its own, after the group's. The second one could end a clean-up
+  that had just begun, so the handler ignores signals until the clean-up has a trap of its own.
+- `t_workers` and `t_stopped` start a check in a process group of its own, which a TERM to the real
+  check does not reach. While that check started, the TERM left it running for ever; both cases now
+  end what they started (`case_start`), and `t_lock_stop_end` ends its plant, which two mutants
+  leave. The third review found these.
+
+A process that a case leaves and nothing recorded is named and not ended, as before (FIX354). It is
+found by the scratch directory in its arguments, so one without it is still not seen, but it holds
+up nothing any more.
+
+The case `t_workers` gives the runner short lists: a case that fails, a name used twice, a worker
+with another list, a process that is left, a worker that is killed beside two bystanders, and a TERM
+to the group while a case holds a command that ignores it; and without a worker a part
+with no function, a part that fails by its status, a mutant that its part passes, and an item that
+cannot be listed or taken. Twenty mutants of the file itself drop one rule each. The case took
+12 s and the first 18 of the mutants 56 s added up, spread over the workers (load 17).
+
+### The same cases and mutants
+
+The slice was built, compared and reviewed on a base that had FIX492 and FIX301, and it lands ahead
+of both. On that base the names of the old run and of a whole run of the new check were compared: 55
+cases and 127 mutants in both. The 128th mutant, `edits-dropped`, which compares the list of the
+files, is in both too; the old check did not count it, and the ok line does now. `t_workers` and its
+20 mutants came after that comparison, which made 56 cases and 148 mutants.
+
+The version that lands has 55 cases and 145 mutants. It leaves out the case `t_drift_waits` and the
+mutants `bridge-any-token` and `covers-any-caller` of FIX301, and the mutant `other-not-asked` of
+FIX492 with its records `eperm0` to `eperm3`. The lanes behind it add theirs, in the shape of parts.
+Its whole run names the other 125 mutants, each refused by the same test, and the 20.
+
+For each of the 127 the test that refuses it is the same as before the slice. The first failure the test said, with pids, times, tokens and paths
+left out, is the same text for 122 of them. Four differ in what the message
+quotes: a path that is longer now (`novalid`, `crc-no-range`), the shell's word for a TERM
+(`settle-no-bound`), and which of two holds `lock status` lists first (`status-held-as-waiting`).
+The fifth is `gate-no-reading`, refused by its new part. The check used to print the first line of
+the test's output for a mutant; it prints the first failure now, since that line was sometimes the
+lock shell's.
+
+Two mutants of `t_gate` can be refused by another assertion than in that run: `gate-no-hold` by the
+first or the second of the part `wait`, by whether a second ends between two readings (both were
+seen before this slice too), and `gate-no-reading` by `bound`, as above.
+
+Faults planted in a copy, each red and named: a mutant that changes nothing, a record and a call
+that do not exist, and a pattern that no longer applies. The faults of the runner are in `t_workers`
+now. Two were also tried on the whole runner, before and after, in `t_case` with a process that ran
+for 150 s and more:
+
+| Planted | `-j` with a number | now |
+| --- | --- | --- |
+| a process that nothing recorded | no word for 183 s, until it ended | named by the worker; ended after 153 s, while it still ran |
+| the worker killed under its case | no word for 190 s, until the process ended | both pids ended and named, after 6 s |
+
+The 153 s are two looks for what is left, the worker's and the check's, of 30 s each in name: they
+count 300 looks, and a look takes longer on a busy host. The killed worker was tried again after the
+last change of the clean-up: 2 s.
+
+Signals to the check's process group, as the gate sends them, while two workers each held a command
+that ignores TERM (a copy with those two cases, load 13 to 19): INT ended the check with 130 after
+3.6 s, twice; TERM with 143 after 3.7 s; TERM with one of the workers killed just before with 143
+after 5.8 to 6.6 s, three times. No process and no directory was left in any. The gate sends KILL
+after 10 s. A TERM at the start of the nested check of `t_workers` and of `t_stopped`, or 0.4 s
+later, and while the two mutants held their plant, ended the check with 143 after 2.2 to 5.2 s;
+8 s later nothing was left (11 runs). A TERM to the check's main shell alone waits for the end of
+the phase, where it waited for the end of one case.
+
+### Times
+
+One run each, one after the other, both with the time stamps, on a host with 6 CPUs that ran a gate
+and other work (load 9 to 18):
+
+| Run | Wall | Processor time |
+| --- | --- | --- |
+| before | 1,840 s | 695 s |
+| after | 444 s | 445 s |
+| after, half an hour later, no stamps | 375 s | 446 s |
+| with `t_workers` and its first 15 mutants, on a busier host | 668 s | 467 s |
+| with 18 of its mutants (load 12 to 16) | 593 s | 468 s |
+| the version reviewed, with FIX492 and FIX301, 56 cases and 148 mutants (load 8 to 13) | 416 s | 465 s |
+| the version that lands (`b10df8701`), 55 cases and 145 mutants (load 8 to 11) | 398 s | 448 s |
+
+Every row but the last, and the table of the mutants below, are with the cases and mutants of FIX492
+and FIX301. The check as it was on the base that this version lands on was not timed.
+
+The 668 s are the host's load and not the new test. The version before it and that one, started
+together on the same host (load 28 to 35), took 1,216 s and 1,259 s of wall time and 453 s and 471 s
+of processor time. The 182 items that both have took 3,475 s and 3,534 s added up; `t_workers` and
+its mutants add 100 s to that, a third of it in wall time.
+
+Added up over the items of the first two runs, the cases took 507 s (490 s before) and the mutants 795 s (1,348 s). So of
+the 1,396 s saved, some 540 s are waits and work that are gone, and the rest is the three workers
+side by side. The check now keeps about one CPU busy, where it kept 0.4 of one busy.
+
+| Mutants | Wall before | Wall after | Processor before | Processor after |
+| --- | --- | --- | --- | --- |
+| the 16 of `t_lock_bridge_dead_records` | 262 s | 40 s | 104 s | 13 s |
+| the 13 of `t_lock_bridge` | 214 s | 64 s | 65 s | 13 s |
+| the 6 of `t_settle` | 146 s | 102 s | 60 s | 25 s |
+| `cpu-always-given` | 50 s | 3 s | 20 s | 2 s |
+| the 4 of `t_lock_bridge_log` | 48 s | 40 s | 5 s | 3 s |
+| the 6 of `t_gate` | 113 s | 86 s | 44 s | 25 s |
+| the 10 of `t_sv_path` | 31 s | 8 s | 18 s | 6 s |
+| `grant-dir-slash` | 20 s | 1 s | 8 s | under 1 s |
+| `status-waiting-as-held` | 26 s | 9 s | 11 s | 6 s |
+
+Processor time falls by a third, not by half. What holds it are the cases, 202 s for 212 s: they
+start `bench.sh` some hundreds of times, and one `baseline put` takes about 2 s of processor time
+(`t_store` alone 27 s). Fewer calls would be fewer cases. What holds the wall time are waits that
+must last: a mutant that takes a bound away is refused when the test's own bound of 20 to 40 s ends
+(`settle-no-bound`, `gate-no-bound`, `covers-no-old-hold`), and the test's bound is there for a
+loaded host, so it stays.
+
 ## Left
 
-- `check-bench`, and the card's target of 25 minutes for the gate.
+- The shards or a decision against them, and the card's target of 25 minutes for the gate, with
+  three gate records on a quiet host.
