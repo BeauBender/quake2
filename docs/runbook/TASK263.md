@@ -28,8 +28,8 @@ is byte for byte the same with the new flags, for `iphonesimulator` and `iphoneo
 
 - `tests/check-build-deps.sh` takes every `*_DEPS` variable from the Makefile, so a new one is held to its `-include`
   line. It also compiles `rm_gbuf.air` alone and wants an edit of `mtl_iq_math.h`, which no other shader includes, to
-  name it. Without a Metal compiler, as on CI's runner, it says that it skips this part; the compile flags are read
-  from the dry run there too.
+  name it. CI's runner has no Metal compiler: there a stand-in writes the `.air` and the `.d` file, which proves that
+  the Makefile includes them. That the compiler itself names the header is shown only on a host that has it.
 - `tests/check-doc-names.sh` wants a row for every workflow file in the table of [`docs/README.md`](../README.md).
 - `tests/check-unittest-doc.sh` (TASK344) already compares `TEST_OBJS` with `doc/085_unittests.md`, which `CLAUDE.md`
   points to.

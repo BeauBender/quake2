@@ -26,13 +26,15 @@
 # rm_gbuf.air, built alone, is probed like vidrules.o with mtl_iq_math.h, a
 # header no other .metal file includes. Its .d file must name no file outside
 # the tree: the compiler adds its own module map, in the toolchain's mount
-# point, and all shaders would be out of date once that path is gone. The two
-# need the Metal compiler; without one (CI's runner) they are skipped, and a
-# line says so.
+# point, and all shaders would be out of date once that path is gone. Without a
+# Metal compiler (CI's runner) a stand-in writes the object and the .d file, so
+# the Makefile's part is proven there too; that the compiler names the header
+# is not, and a line says so.
 #
 # Mutants, each a Makefile in the scratch tree: without its `override CFLAGS
 # += -MMD -MP` line, or without the shaders' -MMD, it must fail both the flag
 # check and the -W probe, so neither can pass without the flag doing the work;
+# without the shaders' .d files in REFMETAL_DEPS it must fail the -W probe;
 # without one of the -include lines (each in turn), or with the module map left
 # in the .d file, it must fail the rule for that.
 set -u
@@ -156,6 +158,21 @@ metal_missing() {
 		grep -F -e " -c $f " "$T/shaders.n" | grep -q -e ' -MMD -MP ' || printf '%s ' "$f"
 	done
 }
+# In $T/bin: an xcrun that writes an empty object and, where -MF asks for it,
+# the .d file that the Metal compiler writes for rm_gbuf.metal, cut short
+standin() {
+	mkdir "$T/bin" && cat > "$T/bin/xcrun" <<'END' && chmod +x "$T/bin/xcrun"
+#!/bin/sh
+o= d=
+while [ $# -gt 0 ]; do
+	case $1 in -o) o=$2 ;; -MF) d=$2 ;; esac
+	shift
+done
+[ -z "$o" ] || : > "$o"
+[ -z "$d" ] || printf '%s: \\\n  %s \\\n  %s\n' "$o" /mnt/module.modulemap \
+	src/client/refresh/metal/common/mtl_iq_math.h > "$d"
+END
+}
 # Whether the .d file of the object $1, just built, names files of the tree only
 inside() { [ -s "$S/$1.d" ] && ! grep -q '^[[:space:]]*/' "$S/$1.d"; }
 
@@ -176,33 +193,43 @@ if [ "$(uname -s)" = Darwin ]; then
 		ok "mutant: a Makefile without the shaders' -MMD fails the flag check"
 	fi
 	if ! xcrun -sdk macosx metal --version > /dev/null 2>&1; then
-		echo "skip touching mtl_iq_math.h, and its mutants: no Metal compiler (xcrun metal)"
+		echo "skip the Metal compiler's own .d file: no Metal compiler (xcrun metal), a stand-in writes it"
+		standin || bad "the stand-in for the Metal compiler was not written"
+		PATH=$T/bin:$PATH
+	fi
+	got=$(probe Makefile "$air" "$src" "$hdr")
+	case $got in
+	tracked) ok "touching mtl_iq_math.h names rm_gbuf.metal" ;;
+	untracked) bad "touching mtl_iq_math.h does not name rm_gbuf.metal" ;;
+	*) bad "$got" ;;
+	esac
+	if inside "$air"; then
+		ok "rm_gbuf.air depends on files of the tree only"
 	else
-		got=$(probe Makefile "$air" "$src" "$hdr")
-		case $got in
-		tracked) ok "touching mtl_iq_math.h names rm_gbuf.metal" ;;
-		untracked) bad "touching mtl_iq_math.h does not name rm_gbuf.metal" ;;
-		*) bad "$got" ;;
-		esac
-		if inside "$air"; then
-			ok "rm_gbuf.air depends on files of the tree only"
-		else
-			bad "rm_gbuf.air.d is missing or names a file outside the tree"
-		fi
-		got=$(probe Makefile.mut "$air" "$src" "$hdr")
-		if [ "$got" = untracked ]; then
-			ok "mutant: a Makefile without the shaders' -MMD fails the -W probe"
-		else
-			bad "mutant: the -W probe of a Makefile without the shaders' -MMD gave: $got"
-		fi
-		sed -e '/\.modulemap/d' Makefile > "$S/Makefile.mut"
-		rm -rf "${S:?}/build"
-		mk Makefile.mut "$air" > /dev/null 2>&1
-		if [ -s "$S/$air.d" ] && ! inside "$air"; then
-			ok "mutant: a module map left in the .d file is found"
-		else
-			bad "mutant: a module map left in the .d file passed"
-		fi
+		bad "rm_gbuf.air.d is missing or names a file outside the tree"
+	fi
+	got=$(probe Makefile.mut "$air" "$src" "$hdr")
+	if [ "$got" = untracked ]; then
+		ok "mutant: a Makefile without the shaders' -MMD fails the -W probe"
+	else
+		bad "mutant: the -W probe of a Makefile without the shaders' -MMD gave: $got"
+	fi
+	sed -e '/^REFMETAL_DEPS=/s/ \$(REFMETAL_AIRS:=\.d)//' Makefile > "$S/Makefile.mut"
+	got=$(probe Makefile.mut "$air" "$src" "$hdr")
+	if [ "$got" = untracked ]; then
+		ok "mutant: a Makefile that does not include the shaders' .d files fails the -W probe"
+	else
+		bad "mutant: the -W probe of a Makefile that does not include the shaders' .d files gave: $got"
+	fi
+	sed -e '/\.modulemap/d' Makefile > "$S/Makefile.mut"
+	rm -rf "${S:?}/build"
+	mk Makefile.mut "$air" > /dev/null 2>&1
+	if [ -s "$S/$air.d" ] && ! grep -q '\.modulemap' "$S/$air.d"; then
+		ok "the Metal compiler lists no module map, so there is none to take out"
+	elif [ -s "$S/$air.d" ] && ! inside "$air"; then
+		ok "mutant: a module map left in the .d file is found"
+	else
+		bad "mutant: a module map left in the .d file passed"
 	fi
 fi
 
