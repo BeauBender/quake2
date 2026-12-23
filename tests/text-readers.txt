@@ -111,3 +111,4 @@ tests/metalfx-report-helper.py|2|copytree(src, dst)|reports of the self-test
 tests/metalfx-report-helper.py|4|os.listdir(...|scratch
 tests/unit/main.c|1|opendir(path)|the suite's scratch directory
 tests/unit/test_md5import.c|1|opendir(dir)|the suite's scratch directory
+tests/unit/test_menu_slots.c|1|scandir(...|the suite's scratch directory
