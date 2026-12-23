@@ -460,3 +460,11 @@ TEST(cl_clock_pin_record_stall_keeps_trace_time)
 	T_EQ_INT(pin_record_time_after(105000), 4000);
 	T_EQ_INT(pin_record_time_after(450000), 4000);
 }
+
+/* V_AddLightStyle (cl_view.c): the last style of the table is taken, the
+   number one past it drops. */
+TEST(cl_lightstyle_one_past_table)
+{
+	V_AddLightStyle(MAX_LIGHTSTYLES - 1, 0, 0, 0);
+	T_EXPECT_DROP(V_AddLightStyle(MAX_LIGHTSTYLES, 0, 0, 0));
+}
