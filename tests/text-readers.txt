@@ -58,6 +58,8 @@ tests/check-bench-quake2.sh|6|cp -R ...|scripts/bench, and copies of it
 tests/check-bench-quake2.sh|2|find . -maxdepth 1 -type f|the names at the top before and after the check, against each other
 tests/check-bench.sh|4|cp -R ...|scripts/bench and scripts/lib
 tests/check-bench.sh|5|doc...|a scratch repository
+tests/check-bench.sh|1|git -C "$REAL/../.." archive "$1" scripts|scripts/ of an older commit
+tests/check-bench.sh|1|grep -l "^$me: mutant .*: caught by " "${WDIR:?}"/*/out|what the mutants of the self-test printed
 tests/check-bench.sh|3|ls "$BENCH_STORE"/*/...|a store of the self-test
 tests/check-bounded-run.sh|1|find exited ...|a message
 tests/check-card-acceptance.sh|7|doc...|a variable, issue texts and a mutant of a workflow
@@ -101,7 +103,7 @@ tests/check-require-guards.sh|1|for _e in "$root"/* "$root"/.[!.]*|links to the 
 tests/check-require-guards.sh|1|git archive "$real_git"|a stand-in of git that has no archive
 tests/check-static-modules.sh|1|docs/decisions/0008|a message
 tests/check-tvos.sh|1|docs/decisions/0008|a message
-tests/check-unit-sanitizers.sh|2|doc...|the folder of a scratch tree that gets doc/040_cvarlist.md
+tests/check-unit-sanitizers.sh|4|doc...|folders of a scratch tree that gets doc/040_cvarlist.md and docs/menus/AUDIT.md, no texts of the short check
 tests/check-visionos.sh|1|docs/decisions/0008|a message
 tests/metalfx-report-helper.py|2|copytree(src, dst)|reports of the self-test
 tests/metalfx-report-helper.py|4|os.listdir(...|scratch

@@ -72,10 +72,10 @@ Files that look like texts and are none, because a test reads them:
 
 | File | Read by |
 | --- | --- |
-| `doc/040_cvarlist.md` | the unit suite (`tests/unit/test_vidrules.c`), `check-cvar-docs`, `check-unit-sanitizers`, `check-rt-variations` (`scripts/pins/rtvar.py`), `check-require-guards` |
+| `doc/040_cvarlist.md` | the unit suite (`tests/unit/test_vidrules.c`, `tests/unit/test_gfx_saved.c`), `check-cvar-docs`, `check-unit-sanitizers`, `check-rt-variations` (`scripts/pins/rtvar.py`), `check-require-guards` |
 | `doc/050_commands.md` | `check-cvar-docs`, `check-require-guards` |
 | `docs/plans/metal-shim-design.md` | `check-metal-shim` (`tests/metal/shim-coverage.sh`), `check-require-guards` |
-| `docs/menus/AUDIT.md` | `check-menu-audit` |
+| `docs/menus/AUDIT.md` | the unit suite (`tests/unit/test_gfx_saved.c`, `tests/unit/test_menu_saved.c`), `check-menu-audit`, `check-unit-sanitizers` |
 | `docs/DEPENDENCIES.md` | `check-vendored` (`scripts/check-vendored.sh`) |
 | `CLAUDE.md`, `LICENSE` | `check-memory-rules`, `check-license-entries` |
 
