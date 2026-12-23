@@ -82,8 +82,9 @@ void stub_client_cvars(void);
    For a forked child: the suite's own commands stay as they are. */
 void stub_client_cmds(void);
 
-/* 1, in a forked child: CL_Frame and CL_Shutdown run (test_upscale_cmd.c), and
-   the stubs in stub_client_cmds.c that they call do nothing. */
+/* 1, in a forked child: CL_Frame and CL_Shutdown run (test_upscale_cmd.c), the
+   stubs in stub_client_cmds.c that they call do nothing, and CL_Disconnect and
+   a change of game write the real config.cfg (test_optimize.c). */
 extern int stub_whole_client;
 
 /* Adds the real setenv command if it is not there (stub_client_cmds.c). */

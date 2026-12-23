@@ -758,3 +758,16 @@ TEST(cvar_rv168_stale_server_default)
 	T_CHECK(file_has(path, "set t_cs30 \"E\""));
 	cs_teardown();
 }
+
+/* FIX483: a cvar that is borrowed already stays as it is, so the value
+   that waits is the player's and not the first borrower's. */
+TEST(cvar_borrow_twice_keeps_the_players_value)
+{
+	const cvar_t *v = Cvar_Get("t_cs40", "mine", 0);
+
+	Cvar_Borrow("t_cs40", "first");
+	Cvar_Borrow("t_cs40", "second");
+	T_EQ_STR(v->string, "first");
+	Cvar_GiveBack("t_cs40");
+	T_EQ_STR(v->string, "mine");
+}
