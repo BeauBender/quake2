@@ -491,8 +491,8 @@ take the picture away (slice E, "Found first").
 - The window's close button and Cmd+Q reach the engine as `SDL_EVENT_QUIT` (`SDL_SendQuit`, called in
   `third_party/SDL3/src/events/SDL_windowevents.c`:317 and `third_party/SDL3/src/video/cocoa/SDL_cocoaevents.m`:59),
   which ended the game with the page still open and so lost a preset not written yet. `sdl3.c` now closes the menu
-  first, as `quit` does in a game (`CL_Disconnect`). Still lost, read and not run: a pick on the page when a key bound to `quit`
-  is pressed while no game runs (`CL_Disconnect` then returns at once), and when a signal ends the engine.
+  first, as `quit` does in a game (`CL_Disconnect`). Still lost, read and not run: a pick on the page when a key bound to
+  `quit` is pressed while no game runs (`CL_Disconnect` then returns at once), and when a signal ends the engine.
 - The choice waits over a restart that something else asked for, a server's `vid_restart` or Alt+Return, and so do the
   lists that wait for "apply": `VID_MenuTick` notes them in each frame, before `VID_CheckChanges`. `menu_video` while the
   page is open, on top or under another, builds it again with them.
@@ -525,7 +525,7 @@ caught:
 | `gfxleave_a_servers_line_applies_nothing` | written in a server's line, or later; `Com_Error` closes the menu before it resets the source, so that the page is not left as by any way out |
 | `gfxleave_a_choice_outlives_a_restart` | lost in a restart, or by `menu_video` from under a page |
 | `gfxleave_a_preset_that_fails_is_put_back_and_said` | nothing back; the server's value back as the player's; the player's own line undone; the server's line kept; the save left full, or emptied though an earlier preset had filled it; not after a "no"; still after a "yes"; the preset's page offers what is gone |
-| `gfxleave_the_window_closed_keeps_it` | the window's close button ends the game with the menu open (`sdl3.c`, read as text); nothing is saved without a frame after it |
+| `gfxleave_the_window_closed_keeps_it` | the window's close button ends the game with the menu open (`sdl3.c`, read as text); the hook does not write it |
 | `gfxleave_two_before_the_restart` | the first preset comes back, not what ran |
 | `gfxleave_apply_asks_about_the_three_alone` | "apply" forgets it; a "no", or a mode that fails, takes it along, also the old mode after a "no" (the Metal condition in `GfxRefused`) |
 | `vidapply_restart_keeps_the_choices_for_apply` | a renderer chosen and not applied is lost when the old one needs a second restart |
@@ -566,8 +566,8 @@ item's value over a server's is in force and not saved, as whenever an item of t
 On a device without the temporal scaler Metal turns `r_metalfx` 2 to 1 in its next frame, as it did after "apply":
 the item then reads Custom, and "fit to this Mac" is greyed with "choose a preset first" though one was chosen; nothing is
 put back for it. A preset whose values are in force when the page opens or is built again is not written, so where a
-server wrote those values they stay the server's (FIX426). A build with one renderer (iOS) ends when that does not start, as in slice D. With eight
-pages open the last takes no key (older): a page opened from the video page can be that one, with the preset in force.
+server wrote those values they stay the server's (FIX426). A build with one renderer (iOS) ends when that does not
+start, as in slice D. With eight pages open the last takes no key (older): a page opened from the video page can be that one, with the preset in force.
 
 ## Slices still to come
 
