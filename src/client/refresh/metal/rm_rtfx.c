@@ -61,6 +61,7 @@ typedef struct
 	void (*init)(const rmb_caps_t *caps);
 	void (*shutdown)(void);
 	int (*wanted)(void);
+	int (*will)(const refdef_t *fd);   /* FIX519 */
 	void (*frame)(const refdef_t *fd, int scene_ready);
 	int (*active)(void);
 	int (*show_only)(void);
@@ -82,39 +83,39 @@ typedef struct
 static const rm_rtfx_t rm_rtfx[RM_RTFX_COUNT] = {
 	[RM_RTFX_SHADOWS] = {
 		"shadows", "r_rt_shadows",
-		FX(RM_RTS_Init), FX(RM_RTS_Shutdown), FX(RM_RTS_Wanted), FX(RM_RTS_Frame), FX(RM_RTS_Active),
-		FX(RM_RTS_ShowOnly), FX(RM_RTS_ShowAsked), FX(RM_RTS_View), FX(RM_RTS_Drawn),
+		FX(RM_RTS_Init), FX(RM_RTS_Shutdown), FX(RM_RTS_Wanted), FX(RM_RTS_Will), FX(RM_RTS_Frame),
+		FX(RM_RTS_Active), FX(RM_RTS_ShowOnly), FX(RM_RTS_ShowAsked), FX(RM_RTS_View), FX(RM_RTS_Drawn),
 		NULL, FX(rmb_rts_fx_trace), FX(rmb_rts_fx_resolve), NULL, NULL, NULL, NULL, NULL
 	},
 	[RM_RTFX_AO] = {
 		"ao", "r_rt_ao",
-		FX(RM_RTAO_Init), FX(RM_RTAO_Shutdown), FX(RM_RTAO_Wanted), FX(RM_RTAO_Frame), FX(RM_RTAO_Active),
-		FX(RM_RTAO_ShowOnly), FX(RM_RTAO_ShowAsked), FX(RM_RTAO_View), FX(RM_RTAO_Drawn),
+		FX(RM_RTAO_Init), FX(RM_RTAO_Shutdown), FX(RM_RTAO_Wanted), FX(RM_RTAO_Will), FX(RM_RTAO_Frame),
+		FX(RM_RTAO_Active), FX(RM_RTAO_ShowOnly), FX(RM_RTAO_ShowAsked), FX(RM_RTAO_View), FX(RM_RTAO_Drawn),
 		NULL, FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), FX(rmb_rtao_fx_show), NULL, NULL, NULL, NULL
 	},
 	[RM_RTFX_SUN] = {
 		"sun", "r_rt_sun",
-		FX(RM_RTSun_Init), FX(RM_RTSun_Shutdown), FX(RM_RTSun_Wanted), FX(RM_RTSun_Frame), FX(RM_RTSun_Active),
-		FX(RM_RTSun_ShowOnly), FX(RM_RTSun_ShowAsked), FX(RM_RTSun_View), FX(RM_RTSun_Drawn),
+		FX(RM_RTSun_Init), FX(RM_RTSun_Shutdown), FX(RM_RTSun_Wanted), FX(RM_RTSun_Will), FX(RM_RTSun_Frame),
+		FX(RM_RTSun_Active), FX(RM_RTSun_ShowOnly), FX(RM_RTSun_ShowAsked), FX(RM_RTSun_View), FX(RM_RTSun_Drawn),
 		NULL, FX(rmb_rtsun_fx_trace), NULL, FX(rmb_rtsun_fx_show), NULL, NULL, NULL, NULL
 	},
 	[RM_RTFX_WATER] = {
 		"water", "r_rt_water",
-		FX(RM_RTW_Init), FX(RM_RTW_Shutdown), FX(RM_RTW_Wanted), FX(RM_RTW_Frame), FX(RM_RTW_Active),
-		FX(RM_RTW_ShowOnly), FX(RM_RTW_ShowAsked), FX(RM_RTW_View), FX(RM_RTW_Drawn),
+		FX(RM_RTW_Init), FX(RM_RTW_Shutdown), FX(RM_RTW_Wanted), FX(RM_RTW_Will), FX(RM_RTW_Frame),
+		FX(RM_RTW_Active), FX(RM_RTW_ShowOnly), FX(RM_RTW_ShowAsked), FX(RM_RTW_View), FX(RM_RTW_Drawn),
 		FX(rmb_rtw_fx_mark), NULL, NULL, NULL, FX(rmb_rtw_fx_post), FX(rmb_rtw_fx_forward), FX(rmb_rtw_fx_bind),
 		FX(rmb_rtw_view_end)
 	},
 	[RM_RTFX_DIRECT] = {
 		"direct", "r_rt_direct",
-		FX(RM_RTDir_Init), FX(RM_RTDir_Shutdown), FX(RM_RTDir_Wanted), FX(RM_RTDir_Frame), FX(RM_RTDir_Active),
-		FX(RM_RTDir_ShowOnly), FX(RM_RTDir_ShowAsked), FX(RM_RTDir_View), NULL,
+		FX(RM_RTDir_Init), FX(RM_RTDir_Shutdown), FX(RM_RTDir_Wanted), FX(RM_RTDir_Will), FX(RM_RTDir_Frame),
+		FX(RM_RTDir_Active), FX(RM_RTDir_ShowOnly), FX(RM_RTDir_ShowAsked), FX(RM_RTDir_View), NULL,
 		NULL, FX(rmb_rtdir_fx_trace), NULL, FX(rmb_rtdir_fx_show), NULL, NULL, NULL, NULL
 	},
-	/* TASK191 slice 2: a term of the direct light, under its switch; its view is the direct light's */
+	/* TASK191 slice 2: a term of the direct light, under its switch; its view is the direct light's, and so is will */
 	[RM_RTFX_MODELS] = {
 		"models", "r_rt_direct",
-		FX(RM_RTModel_Init), FX(RM_RTModel_Shutdown), FX(RM_RTModel_Wanted), FX(RM_RTModel_Frame),
+		FX(RM_RTModel_Init), FX(RM_RTModel_Shutdown), FX(RM_RTModel_Wanted), NULL, FX(RM_RTModel_Frame),
 		FX(RM_RTModel_Active), FX(RM_RTModel_ShowOnly), FX(RM_RTModel_ShowAsked), FX(RM_RTModel_View), NULL,
 		NULL, FX(rmb_rtmodel_fx_trace), NULL, NULL, NULL, NULL, NULL, NULL
 	},
@@ -338,6 +339,22 @@ rm_rtfx_wanted(void)
 	for (k = 0; k < RM_RTFX_COUNT; k++)
 	{
 		if (ROW(k)->wanted && ROW(k)->wanted())
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+int
+rm_rtfx_will(const refdef_t *fd)
+{
+	int k;
+
+	for (k = 0; k < RM_RTFX_COUNT; k++)
+	{
+		if (ROW(k)->will && ROW(k)->will(fd))
 		{
 			return 1;
 		}

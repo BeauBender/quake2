@@ -70,6 +70,8 @@ rm_rtfx_host_call(const char *what)
 	RM_RTFX_HOST_STUB void rm_rtfx_host_##f(void) { rm_rtfx_host_call(what); }
 #define RM_RTFX_HOST_SAY(f, what) \
 	RM_RTFX_HOST_STUB int rm_rtfx_host_##f(void) { return rm_rtfx_host_call(what); }
+#define RM_RTFX_HOST_WILL(f, what) \
+	RM_RTFX_HOST_STUB int rm_rtfx_host_##f(const refdef_t *fd) { (void)fd; return rm_rtfx_host_call(what); }
 #define RM_RTFX_HOST_FRAME(f, what) \
 	RM_RTFX_HOST_STUB void rm_rtfx_host_##f(const refdef_t *fd, int scene_ready) \
 	{ (void)fd; (void)scene_ready; rm_rtfx_host_call(what); }
@@ -97,6 +99,13 @@ RM_RTFX_HOST_SCENE(RM_RTSun, "sun")
 RM_RTFX_HOST_SCENE(RM_RTW, "water")
 RM_RTFX_HOST_SCENE(RM_RTDir, "direct")
 RM_RTFX_HOST_SCENE(RM_RTModel, "models")
+
+/* FIX519: whether its frame would trace a view (the models' answer is the direct light's) */
+RM_RTFX_HOST_WILL(RM_RTS_Will, "shadows:will")
+RM_RTFX_HOST_WILL(RM_RTAO_Will, "ao:will")
+RM_RTFX_HOST_WILL(RM_RTSun_Will, "sun:will")
+RM_RTFX_HOST_WILL(RM_RTW_Will, "water:will")
+RM_RTFX_HOST_WILL(RM_RTDir_Will, "direct:will")
 
 /* FIX362: the line of the stage its queries ran on */
 RM_RTFX_HOST_VOID(RM_RTS_Drawn, "shadows:drawn")

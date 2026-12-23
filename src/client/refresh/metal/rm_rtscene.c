@@ -397,18 +397,20 @@ RM_RT_BuildMap(void)
 	}
 }
 
-void
+int
 RM_RT_MapLoaded(void)
 {
-	if (!RM_RT_Wanted() || !r_worldmodel || !r_worldmodel->world || (rt_world == r_worldmodel->world))
+	if (!RM_RT_Wanted() || !r_worldmodel || !r_worldmodel->world || !RM_RT_Open())
 	{
-		return;
+		return 0;
 	}
 
-	if (RM_RT_Open())
+	if (rt_world != r_worldmodel->world)
 	{
 		RM_RT_BuildMap();
 	}
+
+	return rt_map_ok;
 }
 
 /* the back end's id of an alias model's frames and triangles, made on the model's first visible frame; 0 when refused */
@@ -598,17 +600,7 @@ RM_RT_Frame(const refdef_t *fd)
 	}
 
 	/* a view without the world (the player setup menu's model) takes no ray tracing (design section 2) */
-	if (!fd || (fd->rdflags & RDF_NOWORLDMODEL) || !r_worldmodel || !r_worldmodel->world || !RM_RT_Open())
-	{
-		return;
-	}
-
-	if (rt_world != r_worldmodel->world)
-	{
-		RM_RT_BuildMap();
-	}
-
-	if (!rt_map_ok)
+	if (!fd || (fd->rdflags & RDF_NOWORLDMODEL) || !RM_RT_MapLoaded())
 	{
 		return;
 	}
