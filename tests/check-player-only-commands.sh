@@ -22,7 +22,8 @@
 #     of the baseline, or calls it more times than its line counts: a
 #     refusal written inline, outside the registry. The reader lines are
 #     the registry itself, the one refusal of a secret's value in a line
-#     (Cmd_SecretRefused, FIX454) and the provenance marks that refuse nothing
+#     (Cmd_SecretRefused, FIX454), the refusal of a file that does not end in
+#     .cfg (Cmd_ExecRefused, FIX456) and the provenance marks that refuse nothing
 #     (an alias, a bind, a cvar's value a server wrote). A function is named
 #     by the first name( on a line that starts at column 0, a definition
 #     on one line included, and ends at a } in column 0;

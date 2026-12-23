@@ -9,7 +9,9 @@
 #                            a function that calls Cbuf_ExecutingServerText()
 #                            <calls> times: the registry itself, the one
 #                            refusal of a secret's value in a line
-#                            (Cmd_SecretRefused, FIX454), and the
+#                            (Cmd_SecretRefused, FIX454), the refusal of a
+#                            file that does not end in .cfg (Cmd_ExecRefused,
+#                            FIX456), and the
 #                            provenance marks that refuse nothing (in
 #                            Cvar_Command, whether the game directory it
 #                            notes is the player's own; in Cvar_Set_f,
@@ -74,6 +76,7 @@ reader src/client/input/keypreset.c KeyPreset_Undo 1
 reader src/client/keybind.c Key_PadDefaultsFill 1
 reader src/client/keybind.c Key_SetBinding 1
 reader src/common/cmdparser.c Cmd_Alias_f 1
+reader src/common/cmdparser.c Cmd_ExecRefused 1
 reader src/common/cmdparser.c Cmd_ExecuteLine 1
 reader src/common/cmdparser.c Cmd_SecretRefused 1
 reader src/common/cvar.c Cvar_Command 1
@@ -114,7 +117,7 @@ write src/server/sv_init.c SV_SpawnServer 1 the name of the level, which holds n
 
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.
-open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName
+open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName; a server's own words cannot run that file (exec)
 open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName
 open rt_preset writes (save, which is the player's alone) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab)
 open serverrecord writes a demo of the server that runs here, demos/<name>.dm2; the name may hold no slash
@@ -141,7 +144,8 @@ open reconnect asks the server for the level anew over the same connection, as a
 
 # What is sent to a server. Not from a line of the player's that a server made
 # run, out of a file, an alias, a cvar or the console: cmd, download, packet and
-# the line that nobody knows ask Cmd_SendRefused first (FIX456).
+# the line that nobody knows ask Cmd_SendRefused first (FIX456). What the player
+# runs is sent, also the alias or the key that such a file made.
 open cmd sends the rest of the line to the server the client is connected to
 open packet sends one datagram with the text to the address it names
 open pingservers asks the local network and the address book's servers for their info
@@ -192,7 +196,7 @@ open cmdlist prints the names of the commands
 open cvarlist prints the cvars
 open dec lowers the number in a cvar
 open echo prints the rest of the line
-open exec queues the lines of a file of the search path; run by a server's line, none of them goes to a server (Cmd_SendRefused)
+open exec queues the lines of a file of the search path; a server's own words run only a name that ends in .cfg (Cmd_ExecRefused), and none of the file's lines goes to a server (Cmd_SendRefused)
 open inc raises the number in a cvar
 open reset sets a cvar to its default
 open resetall sets every cvar that can be set, but game, to its default

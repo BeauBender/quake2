@@ -191,9 +191,9 @@ Key_FreeSaved(keysaved_t *saved)
 	saved->server = TEXT_PLAYER;
 }
 
-/* Queues text from key's binding, as the server's if a server wrote it, and
-   as the player's words in it if a file of theirs did (TEXT_LINE, FIX456);
-   a key outside the tables has no binding and queues nothing. */
+/* Queues text from key's binding, as the text of whoever wrote it, a TEXT_*:
+   the server's if a server did, and with whose words it holds (FIX456); a
+   key outside the tables has no binding and queues nothing. */
 void
 Key_AddBindingText(int key, const char *text)
 {

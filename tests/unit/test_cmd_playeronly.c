@@ -2555,11 +2555,13 @@ PO_CHILD(cmd_send_no_typed_words_behind_a_servers)
    without "set", defines and binds. What waits of it goes with the connection.
    Without "set" it sets a cvar of its own making too, one that its alias made
    for the player, and one that a game made that ran here: only what a server on
-   another computer made is closed to it (Cvar_NoteCreated). */
+   another computer made is closed to it (Cvar_NoteCreated). What it defines is
+   still no line of the player's for a command that is theirs alone. */
 PO_CHILD(cmd_send_a_file_still_does_the_rest)
 {
 	static const char file[] = "set t_own 1\nt_own 2\nt_gown 2\nhostname t_host\nalias t_fal t_plain\n"
-		"alias t_make \"set t_lown 1\"\nbind q t_plain\nt_fal\nwait;set t_own 3\n";
+		"alias t_make \"set t_lown 1\"\nbind q t_plain\nt_fal\n"
+		"alias t_only t_po\nbind r t_po\nset t_line t_po\nwait;set t_own 3\n";
 
 	sk_setup();
 	t_write_file("data/baseq2/t_po.cfg", file, strlen(file));
@@ -2578,6 +2580,10 @@ PO_CHILD(cmd_send_a_file_still_does_the_rest)
 	run_player("t_make\n");
 	run_server("exec t_in.cfg\n");
 	T_EQ_STR(Cvar_VariableString("t_lown"), "2");
+	sk_player("t_only\nvstr t_line\n");
+	sk_player("r");
+	T_EQ_INT(po_runs, 0);
+	T_EQ_INT(sk_count(t_console(), PO_REFUSAL), 3);
 	T_EQ_INT(sk_count(t_console(), SK_NOTICE), 0);
 }
 

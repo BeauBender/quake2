@@ -523,7 +523,7 @@ void Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
 const char *Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1,
 		int owner);
 
-/* the refusal text if a line of owner's, TEXT_GAME or TEXT_SERVER, may not */
+/* the refusal text if a line of owner's, a TEXT_* of a server's, may not */
 /* run cmd_name with arg1 (arg1 may be NULL or empty), else NULL. */
 
 void Cmd_RemoveCommand(const char *cmd_name);

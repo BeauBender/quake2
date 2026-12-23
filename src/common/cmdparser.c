@@ -70,9 +70,8 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
 /*
  * Where each byte of cmd_text_buf and defer_text_buf came from (FIX113):
  * CBUF_SERVER for text a server sent with svc_stufftext, for text a
- * server line queues while it runs (an alias it expands, a file it
- * execs) and for the body of an alias a server line defined, whoever
- * runs it (FIX156), CBUF_PLAYER for everything else.
+ * server line queues while it runs and for the body of an alias a server
+ * line defined, whoever runs it (FIX156), CBUF_PLAYER for everything else.
  * CBUF_GAME is a server's text as well, for every place that asks
  * (Cbuf_ExecutingServerText), but of the game that this program runs: what
  * its module sends the client that plays here, and an rcon command in it
@@ -84,15 +83,16 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * player's text in every place that asks (FIX156), but for the player's
  * secrets, which Cmd_SecretRefused keeps out of it. What a held line
  * queues is held too. The highest number counts for a line of several.
- * The last three are server's text in every place that asks, and say whose
- * the words are (FIX456). CBUF_SERVER: a server's own. CBUF_LINE: the
- * player's, out of a file that a server had run: the alias or the key that
- * the file made, which the player now uses. CBUF_BOTH: of the two, as with a
- * server's value in a line of the player's.
- * CBUF_MADE is added to CBUF_LINE or CBUF_BOTH where the player does not run
- * the line: a server's line did, with exec, vstr or the name of an alias
- * (Cbuf_SourceWith). Its words do not go to a server, and no more do those of
- * a held line (Cmd_SendRefused).
+ * CBUF_LINE, CBUF_SERVER and CBUF_BOTH are all a server's text in every
+ * place that asks, and say whose the words are (FIX456). CBUF_SERVER: a
+ * server's own. CBUF_LINE: the player's, in an alias, a key or a value that a
+ * file of theirs made when a server had it run. CBUF_BOTH: of the two, as in
+ * a line of the player's with a server's value.
+ * CBUF_MADE is added to CBUF_LINE or CBUF_BOTH where a server's line made the
+ * line run, with exec, vstr or the name of an alias (Cbuf_SourceWith), and
+ * not the player, who types that name or presses the key. The words of such a
+ * line do not go to a server, and no more do those of a held line
+ * (Cmd_SendRefused).
  * Cbuf_DropServerText discards the server's bytes when the connection
  * they came from ends, so a command the server queued behind a
  * "disconnect" cannot run while the client is disconnected. The
@@ -1374,8 +1374,8 @@ Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
 	Cmd_AddPlayerOnly(cmd_name, arg1, false, refusal);
 }
 
-/* the refusal for cmd_name with arg1, NULL if a line of owner's, TEXT_GAME
-   or TEXT_SERVER, may run it */
+/* the refusal for cmd_name with arg1, NULL if a line of owner's, a TEXT_* of
+   a server's, may run it */
 const char *
 Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1, int owner)
 {

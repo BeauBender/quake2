@@ -12,7 +12,9 @@ the `save` of `rt_preset` and, in a test build, [in_probe](#in_probe). Five
 more end or replace a game or a savegame of yours: `demomap`, `gamemap`,
 `load`, `map` and `save`. Of these texts only that of the game you run in this
 program may give those, as a mod does for a level change, and so may an `rcon`
-command to it; the text of a server you joined and of a demo may not. Such a server
+command to it; the text of a server you joined and of a demo may not. Such text runs no file
+but one whose name ends in `.cfg`: `exec` refuses any other name from it, with
+one line in the console. Such a server
 changes the level and reconnects you with commands that it still may give
 (`changing`, `reconnect`, `precache`). Nor may that
 text set the cvars `gl3_libgl`, `logfile`, `log_stats`, `nextdemo`,
@@ -39,18 +41,20 @@ of those a server may run with what each of them does, is in
 **What a server does not get to read.** A line that the client does not know as
 a command, an alias or a cvar goes to the server, as the commands of a mod need.
 That holds for what you type, bind or write in a file or an alias of yours, and
-for what the server itself sends. But when a server's or a demo's text runs one
-of your files (`exec`), names an alias of yours, or runs a cvar's value with
-`vstr`, and when a server is why your config files run again, no line of these
-is sent to a server: not an unknown command, not `cmd`, `say` or another command
-that only the server knows, and not `download` or `packet`. The rest of the
-file, the alias or the value runs as before. One line in the console names the
-first command that was not sent. A key that such a file binds sends what it is
-bound to when you press it, but for an alias, a cvar or a file of yours that it
-names: run the file yourself, with `exec`, and those are sent too. A server can
-still ask for the value of a setting with `$name` in a line of its own, but for
+for what the server itself sends. But when the text of a server you joined, or
+of a demo, runs one of your files (`exec`), names an alias of yours, or runs a
+value that it did not write itself with `vstr`, and when a server is why your
+config files run again, no line of these is sent to a server: not an unknown
+command, not `cmd`, `say` or another command that only the server knows, and not
+`download` or `packet`. The rest of the file, the alias or the value runs as
+before. One line in the console names the first command that was not sent. An
+alias or a key that such a file makes does send what it holds when you use it,
+and so does what it names, a second alias or a file for one; and when you run
+the file yourself, with `exec`, all of it is sent. A server can still ask for the value of a setting with `$name` in a line of its own, but for
 `rcon_password`; mods do. `dir`, whoever gives it, lists nothing outside the
-search path: a name with a `..` between slashes is refused.
+search path: a name with a `..` between slashes is refused. The game that you
+host in this program is not held to this: a file or an alias of yours that its
+text names is sent to it.
 
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
@@ -64,7 +68,10 @@ search path: a name with a `..` between slashes is refused.
   game's search path (see `path`), and its lines are executed one after
   the other, ahead of whatever is already waiting in the command buffer.
   Prints `execing <file>.`, or `couldn't exec <file>` when no file is
-  found.
+  found. The text of a server you joined, or of a demo, may give only a name
+  that ends in `.cfg`, and so may a key, an alias or a `$` value that it
+  wrote: no console dump, log or download is run for it. A name that a file
+  of yours gives in its own words is not held to that.
 
 * **in_probe <what> [args]**: Only in a test build (compiled with <a id="in_probe"></a>
   `-DYQ2_INPUT_PROBE`, TASK23); a release has no such command. Drives
