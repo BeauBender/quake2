@@ -585,6 +585,17 @@ SV_Loadgame_f(void)
 		return;
 	}
 
+#ifndef DEDICATED_ONLY
+	/* the start of the game ends the connection (SV_InitGame), and with it
+	   goes the directory that the copy below would be made in */
+	if (!svs.initialized && CL_DropChangesGame())
+	{
+		Com_Printf("Not loaded: the game directory changes back when this "
+				"connection ends. Disconnect first.\n");
+		return;
+	}
+#endif
+
 	Com_Printf("Loading game...\n");
 
 	/* make sure the server.ssv file exists */

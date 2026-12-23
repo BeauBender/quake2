@@ -7,7 +7,7 @@
 //   mkdir -p <data>/baseq2/players
 //   cp tests/ios/touch-inventory.txt <data>/baseq2/players/
 //   CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE" scripts/ios-sim.sh run --out <dir> --data <data>
-//     --launch "+set vid_renderer metal +set logfile 2 +in_probe script players/touch-inventory.txt"
+//     --launch "+set in_initjoy 3 +set vid_renderer metal +set logfile 2 +in_probe script players/touch-inventory.txt"
 // It takes about two minutes after the build and the boot and must end with "run ok, 1 start(s)". <dir> then holds
 // pictures of the game: keep it out of the repository. To read it:
 //   grep -a -e '---- [0-9]' -e 'in_probe: key_dest' -e 'bound to' -e '^mine' -e joy_autobind <dir>/engine.1.log
@@ -372,7 +372,9 @@ echo ---- 20 a controller, with the values that the first start binds
 give Machinegun
 wait 150
 joy_autobind 0
+in_probe pads
 in_probe pad
+in_probe pads
 wait 400
 in_probe state
 in_probe button back 1

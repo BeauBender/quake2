@@ -703,6 +703,7 @@ SCR_BeginLoadingPlaque(void)
 	SCR_UpdateScreen();
 
 	scr_draw_loading = false;
+	M_Covered();
 
 	SCR_StopCinematic();
 	cls.disable_screen = Sys_Milliseconds();

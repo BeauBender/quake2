@@ -988,11 +988,11 @@ Slider_DoSlide(menuslider_s *s, int dir)
 
 	value = Cvar_VariableValue(s->cvar);
 
-	if (s->abs && value < 0)	// absolute value treatment
+	if (s->abs)	// absolute value treatment
 	{
-		value = -value;
-		// the slider shows no sign, so a server's goes; the page's "invert pitch" follows (FIX443)
-		sign = Cvar_ServerWrote(s->cvar) ? 1.0f : -1.0f;
+		value = fabsf(value);
+		// the slider shows no sign, so it is the player's own, and a server's goes; "invert pitch" follows (FIX443)
+		sign = Q_signf(Cvar_OwnNumber(s->cvar));
 	}
 
 	dir = (dir <= 0) ? -1 : 1;

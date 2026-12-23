@@ -2294,7 +2294,7 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 	// but Quake II doesn't have a better mechanism...
 	if ((dedicated != NULL) && (dedicated->value != 1))
 	{
-		Cbuf_AddText("vid_restart\nsnd_restart\n");
+		Cbuf_AddKeptText("vid_restart\nsnd_restart\n");
 	}
 
 	// The game was reset to baseq2. Nothing to do here.
@@ -2357,6 +2357,9 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 				fs_gamedir);
 		}
 	}
+
+	// a saved game that was chosen in the old gamedir is another one here
+	Cbuf_DropSlots();
 
 	// the gamedir has changed, so read in the corresponding configs
 	Qcommon_ExecConfigs(false);

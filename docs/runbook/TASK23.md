@@ -201,7 +201,9 @@ with `Menu_ClosePopup`, `(pup)->endtime = cls.realtime - 1` (`qmenu.h`), which i
 back were all swallowed on that screen, and the cursor stayed on its first item, the address book. A person never
 hits it, on tvOS or macOS: keys arrive in frames, and each frame sets `cls.realtime` to the milliseconds since the
 start (`CL_Frame`), far past 1, so a close leaves an end in the past. The walk now takes a popup away by clearing its
-text (`Walk_Key`), and prints the time it runs at; `menu.c` and `qmenu.c` are otherwise unchanged.
+text (`Walk_Key`), and prints the time it runs at; `menu.c` and `qmenu.c` are otherwise unchanged. Since
+[FIX505](FIX505.md) `Menu_ClosePopup` clears the text itself, and the walk uses it: the mutant with it below is none any
+more.
 
 The virtual gamepad was attached by the first line of the probe's script, which runs inside the engine's start,
 before any frame. `IN_Update` counts down the start's first 30 updates with `first_init` set (`sdl3.c`,

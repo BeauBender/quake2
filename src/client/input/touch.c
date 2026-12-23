@@ -293,6 +293,21 @@ Inside(touch_rect_t r, float x, float y)
 	return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
+/*
+ * What lies between the four keys of the menus' pad, on its two bars: from
+ * the first key of each to the last. A thumb there has missed a key, and
+ * means no item that is drawn under it (FIX505).
+ */
+static int
+BetweenKeys(const touch_rect_t *zone, float x, float y)
+{
+	const touch_rect_t l = zone[TZM_LEFT], r = zone[TZM_RIGHT], u = zone[TZM_UP], d = zone[TZM_DOWN];
+
+	/* mirrored (Touch_MakeLayout, swap), the right key is the first one */
+	return Inside(Rect(fminf(l.x, r.x), l.y, fabsf(r.x - l.x), l.h), x, y) ||
+		Inside(Rect(u.x, u.y, u.w, d.y - u.y), x, y);
+}
+
 /* No finger that is down can become a tap any more. */
 static void
 DropPresses(touch_t *t)
@@ -457,7 +472,7 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 
 	if (zone < 0)
 	{
-		if (t->menu && Usable(x, y))
+		if (t->menu && Usable(x, y) && !BetweenKeys(t->layout.zone, x, y))
 		{
 			AddPress(t, id, x, y);
 		}
@@ -494,6 +509,11 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 	f->zone = zone;
 	f->ox = f->x = x;
 	f->oy = f->y = y;
+
+	if (zone_button[zone] >= 0)
+	{
+		t->pressed_on[zone_button[zone]] = t->page;
+	}
 }
 
 void
@@ -694,6 +714,12 @@ Touch_SetPage(touch_t *t, unsigned page)
 		DropPresses(t);
 		t->page = page;
 	}
+}
+
+int
+Touch_PressedOn(const touch_t *t, int button, unsigned page)
+{
+	return button >= 0 && button < TOUCH_NUM_BUTTONS && t->pressed_on[button] == page;
 }
 
 int
