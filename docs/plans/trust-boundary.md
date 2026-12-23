@@ -161,7 +161,7 @@ behaviour fixed and gives every later card a place for its failing test.
   change raises with its tests and lowers only when it links a new file. CI
   runs both on macOS only. The floors are enforced by `scripts/coverage.sh`,
   not yet wired to the `gate.coverage` setting in `.claude/dev-loop.json`.
-  A follow-up card (TASK68, #142) does that.
+  The card for that (TASK68, #142) was closed as not planned.
 
 ## Dependency manifest and verification
 
