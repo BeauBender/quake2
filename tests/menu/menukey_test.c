@@ -193,6 +193,7 @@ const char *FS_Gamedir(void) { return gamedir; }
 cvar_t *cl_run = &cvar, *crosshair = &cvar, *freelook = &cvar, *lookstrafe = &cvar, *m_pitch = &cvar;
 static qboolean as_server;
 qboolean Cbuf_ExecutingServerText(void) { return as_server; }
+int Cmd_TextOwner(void) { return as_server; }
 static long zone_bytes, zone_blocks;
 
 void *
