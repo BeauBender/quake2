@@ -321,7 +321,7 @@ INTDFL='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os
 # writes and deletes nothing in the caller's checkout
 mktree() { # <tree> <mfx.py>: the generator imports the Python bounded-run primitive (scripts/lib/bounded.py) of its
     # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator,
-    # and the process supervisor it runs commands under (supervise.sh and supervise.c, TASK225)
+    # and the process supervisor it runs commands under (supervise.sh, supervise.c and its header, TASK225)
     mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" || return 1
     cp "$(dirname "$2")/../lib/bounded.py" "$(dirname "$2")/../lib/outpath.py" "$(dirname "$2")/../lib/supervise.sh" \
         "$(dirname "$2")/../lib/supervise.c" "$(dirname "$2")/../lib/supervise_group.h" "$1/scripts/lib/" || return 1
@@ -796,7 +796,7 @@ limit" "$out"
 
     # the host lock (a private BENCH_STATE, the bench harness copied into the tree): the generator takes it
     # once for its whole run, pins.sh passes straight through, and every way out leaves the lock free. The
-    # tree gets the process supervisor's library (scripts/lib/supervise.sh and supervise.c, and the grant.sh and grant.c of the lock since TASK258 slice 3b-2) beside the bench
+    # tree gets the process supervisor's library (scripts/lib/supervise.sh, supervise.c and its header, and the grant.sh and grant.c of the lock since TASK258 slice 3b-2) beside the bench
     # core, as the repository has it: since TASK221 slice 3 the lock runs its command under that supervisor,
     # and a core with no scripts/lib beside it refuses every lock run with 2
     if has lock; then

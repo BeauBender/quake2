@@ -8,7 +8,8 @@ had. Both now include `scripts/lib/supervise_group.h`, whose header comment stat
 
 - A QUIT ended the supervisor and left its command running: only INT, TERM and HUP were forwarded.
 - The grant took EPERM for "the group is gone". macOS answers `kill(-pgid)` with EPERM for a group of zombies, and
-  also for a group whose live members this user may not signal, so the units could be freed beside a live process.
+  also for one with a live member that this user may not signal (kill(2): "When signaling a process group, this error
+  is returned if any members of the group could not be signaled."), so the units could be freed beside a live process.
 - The grant freed its units after the KILL and 2 s, whatever was left of the group, and said nothing.
 
 ## Decisions
@@ -21,7 +22,7 @@ had. Both now include `scripts/lib/supervise_group.h`, whose header comment stat
   made; else it is listed again. In 200 of 200 tries a process whose `NOTE_EXIT` had been read was a zombie.
 - **A process being torn down** (`P_WEXIT`, no zombie yet) is waited for within the `--grace` and the wait after the
   KILL, since the kernel still frees what it had, and does not hold the units past them: no signal ends it. No case
-  forces that window. Without the wait 2 of 160 runs of the signal rows saw a member that still answered a signal
+  forces that window. Without the wait 2 of 80 runs of the signal rows saw a member that still answered a signal
   after `freed`; with it none of 480 did.
 - **A member that outlives the KILL** keeps the grant alive with its units held (record 0017, section 3, rule 4). The
   grant says so once, sends the KILL again every 200 ms, and ends with the command's own status once the group is
