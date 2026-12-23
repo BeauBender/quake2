@@ -188,7 +188,9 @@
 # with a group record's lines (below), written by the command's process
 # itself before it becomes the command (bench_lock_command), so no KILL
 # leaves a running command without one. It is live by a group record's
-# rules. The release waits for it like any record and removes it; lock
+# rules. The release removes it once its group is gone, as it is after the
+# supervisor's reap, and leaves it, with the directory, when it comes while
+# the group still has a member; lock
 # status shows it only for a stale directory, among its untold= ids. A tree
 # from before FIX425 neither writes nor reads the name: its release and its
 # lock status read untold.* alone.
@@ -407,15 +409,11 @@ bench_lock_release() {
 	trap '' INT TERM HUP
 	set +e
 	bench_lock_hold "${BENCH_LOCK_MINE:-}" || :
-	# The same for the hold's own command (its cmd.<pgid> record, FIX425): a
-	# release that comes while its group has a member (this shell ended by an
-	# error under a running command) waits for it, so the record is removed
-	# only once the group is gone.
-	if bench_lock_untold_live || bench_lock_untold_live cmd; then
+	if bench_lock_untold_live; then
 		_rl_n=
 		if [ -n "$BENCH_LOCK_HAND" ]; then _rl_n="; $(bench_lock_hand_note)"; fi
 		bench_note "keeping the lock while recorded pid $BENCH_LOCK_UNTOLD may run: a command under it that could not be stopped$_rl_n${BENCH_LOCK_UNREAD:+; the record of $BENCH_LOCK_UNREAD could not be read: lock status shows its removal once its group is gone}"
-		while bench_lock_untold_live || bench_lock_untold_live cmd; do bench_nap 1; done
+		while bench_lock_untold_live; do bench_nap 1; done
 		bench_note "the recorded commands have ended, or their pids are no longer theirs; freeing the lock"
 	fi
 	BENCH_LOCK_OWNED=
@@ -424,7 +422,14 @@ bench_lock_release() {
 	bench_quiet_release owned
 	# then this hold's records
 	if [ -n "$BENCH_LOCK_HOLD" ]; then
-		rm -f "${BENCH_LOCK_HOLD:?}"/untold.* "${BENCH_LOCK_HOLD:?}"/cmd.*
+		rm -f "${BENCH_LOCK_HOLD:?}"/untold.*
+		# The command's own record (FIX425) goes only once its group is gone,
+		# as it is when the supervisor has reaped it. A release that comes
+		# while the group has a member (this shell ended by an error under a
+		# running command) frees the lock as before and leaves the record,
+		# and so the directory: the next lock shell waits for that group
+		# (bench_lock_left).
+		bench_lock_untold_live cmd || rm -f "${BENCH_LOCK_HOLD:?}"/cmd.*
 		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/null || true
 	fi
 	bench_lock_old_free
@@ -1600,8 +1605,7 @@ bench_lock_held() {
 	_lh_wait=${BENCH_LOCK_WAIT:-3600}
 	bench_is_uint "$_lh_wait" || bench_die 2 "BENCH_LOCK_WAIT is whole seconds"
 	_lh_st=0
-	_lh_until=$(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait))
-	bench_lock_old_take "$_lh_until" || _lh_st=$?
+	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?
 	if [ "$_lh_st" -ne 0 ]; then
 		bench_note "the lock is still held by $(bench_lock_old_who) in $(bench_lock_old_where) after $_lh_wait s; giving up"
 		exit 75
@@ -1613,6 +1617,7 @@ bench_lock_held() {
 	# still there, so this waits, within the same bound, while a group they
 	# name has a member (bench_lock_left); the EXIT trap frees <state>/lock
 	# when it gives up.
+	_lh_until=$(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait))
 	if bench_lock_left; then
 		bench_note "waiting for the lock (needs $_lh_set) while process group $BENCH_LOCK_LEFT still runs, which an earlier hold recorded before it was ended by KILL (lock status shows its stale= line); at most $_lh_wait s"
 		while bench_lock_left; do

@@ -2152,7 +2152,7 @@ else
 	for _lm in \
 		'lock-freed-on-126|scripts/bench/core/common.sh|	*) _bu_k=group ;;|	*) return 0 ;;' \
 		'record-not-written|scripts/bench/core/lock.sh|mv -f "$_lk_t" "${BENCH_LOCK_HOLD:?}/untold.$1"|false' \
-		'release-no-wait|scripts/bench/core/lock.sh|while bench_lock_untold_live || bench_lock_untold_live cmd; do bench_nap 1; done|:'; do
+		'release-no-wait|scripts/bench/core/lock.sh|while bench_lock_untold_live; do bench_nap 1; done|:'; do
 		_lmn=${_lm%%|*} _lmr=${_lm#*|}
 		_lmf=${_lmr%%|*} _lmr=${_lmr#*|}
 		if sv_stage "$W/stage-$_lmn" "$_lmf" "${_lmr%%|*}" "${_lmr#*|}"; then
