@@ -157,6 +157,6 @@ attaches the probe's pad for step 20.
 
 It must end with "run ok, 1 start(s)"; `<dir>` then holds pictures of the game and stays out of the repository.
 
-It was run so on 2026-12-23 in an iPhone 17 simulator, iOS 27.3, at `a90ab4b09`: all 20 steps show what the table in
-the script says. Without `in_initjoy 3` the engine took the simulator's own pad, and step 20 alone failed: the inventory
-did not open.
+It was run on 2026-12-23 in an iPhone 17 simulator, iOS 27.3, at `a90ab4b09`, with this launch line; the two
+`in_probe pads` came into the script after it. All 20 steps show what the table in the script says. Without
+`in_initjoy 3` the engine took the simulator's own pad, and step 20 alone failed: the inventory did not open.

@@ -74,6 +74,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   name: a value with a path separator (`/` or `\`), `:`, `..`, `$`, a control
   byte, or 64 or more characters is refused with a message and the old
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
+  So is a change behind too many others in one frame (`alias` in
+  `doc/050_commands.md`).
   Latched, and advertised in the server info. When a connection ends, the
   client returns to the directory that you chose, whatever a server set. If a
   demo or a game still runs on your computer at that moment, the client returns

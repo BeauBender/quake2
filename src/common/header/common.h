@@ -423,7 +423,8 @@ qboolean Cbuf_MayChangeGame(const char *dir);
 
 /* False, with a line, if the line that runs does not change the game */
 /* directory: text has started too much other text in this run of the */
-/* buffer (FIX507). True outside of the buffer's lines. */
+/* buffer, a server's in this frame (FIX507). True outside of the */
+/* buffer's lines. */
 
 qboolean Cbuf_ConfigBegins(void);
 void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);

@@ -321,7 +321,7 @@ Cbuf_TooSlow(qboolean server)
  * run ends. What waited before it stays and runs in the next frame, with a
  * new count.
  * A server's: only a server's text is dropped, and nothing of a server's is
- * started for the rest of the run, which goes on. The player's config files
+ * started for the rest of the frame. The run goes on: the player's config files
  * that a server had run again are not dropped, and they cannot begin the
  * same again in the next frame.
  */

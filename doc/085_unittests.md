@@ -43,8 +43,10 @@ the hooks only a test calls (`Sys_ForgetHomeDir`, which clears the cached
 home directory, `sys_test_binary_dir`, with which the runner gives each
 run a binary directory of its own, `<scratch>/bin/`, and `cbuf_test_usec`,
 which a test adds to the clock of a loop of console text (FIX507), so that it
-does not wait; no shipped binary holds them) and the macOS client's data folder code. Two runs may run at once and
-another program may hold UDP port 27910, so a test writes nothing beside the
+does not wait; no shipped binary holds them) and the macOS client's data folder code.
+What a server's text may start is counted over a frame, and the runner begins one before
+each test (`Cbuf_NewFrame`); a test that plays many frames of a server calls it for each.
+Two runs may run at once and another program may hold UDP port 27910, so a test writes nothing beside the
 real binary and does not depend on that port being free.
 `tests/unit/test_bspgraph.c` includes the renderers' shared
 BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`
