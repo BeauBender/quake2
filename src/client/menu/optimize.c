@@ -95,6 +95,7 @@ static char opt_demo[OPT_MAXDEMO];
 static char opt_name[VIDPRESET_MAXNAME + 1];
 static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run published, "" until one has */
 static float opt_warmup;
+static float opt_headroom;       /* r_hdr_headroom as the run started, -1 for none */
 static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
 static int opt_nframes;
@@ -567,11 +568,44 @@ Optimize_Frame(void)
 	}
 }
 
+/* FIX510: the value of preset row cvar on the B side where a candidate does not set it (RTPreset_RowValue): the default
+   of one that a server wrote. The search counts on it, so on what a trial draws */
+static float
+Opt_RowValue(const char *cvar)
+{
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		if (!strcmp(VidRules_PresetCvar(i, NULL), cvar))
+		{
+			return (float)atof(RTPreset_RowValue(i));
+		}
+	}
+	return Cvar_VariableValue(cvar);   /* no row: the B side has the cvar itself */
+}
+
+/* the look that the trials are drawn with, and what it leaves of HDR: r_presentation as the renderer took it, which reads
+   it as it starts and not again */
+static void
+Opt_Look(void)
+{
+	vidrule_t hdr;
+
+	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
+	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, opt_headroom, (float)opt_in.presentation,
+		Opt_RowValue("r_hdr"));
+	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;
+}
+
 void
 Optimize_Shutdown(int quit)
 {
-	if (!quit || !Optimize_Running())
+	if (!Optimize_Running())
 	{
+		return;
+	}
+	if (!quit)
+	{
+		Opt_Look();   /* the renderer starts again with the settings as they are now (FIX510) */
 		return;
 	}
 	RTPreset_SetState(&opt_saved);
@@ -656,6 +690,21 @@ Opt_Measure(optmeasure_t *m)
 	return 1;
 }
 
+/* the settings that the search counts on, as the trials draw them: the ones that the renderer reads at each frame */
+static void
+Opt_Settings(void)
+{
+	opt_in.player_metalfx = OptSearch_PlayerScaler(Opt_RowValue("r_metalfx"));
+	opt_in.player_scale = Opt_RowValue("r_metalfx_scale");
+	for (int i = 0; i < 4; i++)
+	{
+		opt_in.player_rt[i] = Opt_RowValue(OptSearch_CvarName(OPT_CV_SHADOWS + i));
+	}
+	/* no preset rows: the renderer reads these two as they are, on the B side too */
+	opt_in.direct_models = Cvar_VariableValue("r_rt_direct_models");
+	opt_in.denoiser = Cvar_VariableValue("r_rt_denoiser");
+}
+
 void
 Optimize_DemoEnd(void)
 {
@@ -703,6 +752,9 @@ Optimize_DemoEnd(void)
 
 		opt_probe_frames = opt_nframes;
 		Opt_ReadHints();
+		/* the play ended the game: where a server had named its directory, the player's config files have run since,
+		   and the player's own values are back (FIX510) */
+		Opt_Settings();
 		/* the renderer's answer for the map it drew last, the demo's */
 		opt_in.sun_sky = !Cvar_VariableString("r_rt_sun_sky")[0] || (Cvar_VariableValue("r_rt_sun_sky") != 0);
 		opt_in.probe_seconds = (float)(t_end - opt_frames[0]) / 1000000.0f;
@@ -745,7 +797,6 @@ Opt_Inputs(void)
 	static char why[200];
 	char err[160];
 	const char *headroom = Cvar_VariableString("r_hdr_headroom");
-	vidrule_t hdr;
 
 	memset(&opt_in, 0, sizeof(opt_in));
 	if (!OptSearch_ParseRank(optimize_rank->string, opt_in.rank, &opt_in.nrank, err, sizeof(err)))
@@ -761,21 +812,14 @@ Opt_Inputs(void)
 	{
 		return "optimize_stat is mean or p50 to p99";
 	}
+	/* the renderer's own answers, for the device and the display. They are read here alone: a demo's text can leave
+	   another value there, with no frame after it that puts the answer back */
 	opt_in.rt_available = Cvar_VariableValue("r_rt_available") != 0;
 	opt_in.metalfx_modes = (int)Cvar_VariableValue("r_metalfx_modes");
-	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
-	opt_in.player_metalfx = OptSearch_PlayerScaler(Cvar_VariableValue("r_metalfx"));
-	opt_in.player_scale = Cvar_VariableValue("r_metalfx_scale");
-	for (int i = 0; i < 4; i++)
-	{
-		opt_in.player_rt[i] = Cvar_VariableValue(OptSearch_CvarName(OPT_CV_SHADOWS + i));
-	}
-	opt_in.direct_models = Cvar_VariableValue("r_rt_direct_models");
-	opt_in.denoiser = Cvar_VariableValue("r_rt_denoiser");
+	opt_headroom = headroom[0] ? (float)atof(headroom) : -1.0f;
+	Opt_Look();
+	Opt_Settings();
 	opt_in.sun_sky = 1;   /* the probe's map says (Optimize_DemoEnd) */
-	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, headroom[0] ? (float)atof(headroom) : -1.0f,
-		(float)opt_in.presentation, Cvar_VariableValue("r_hdr"));
-	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;
 	/* atof takes "nan" and "inf", which Q_clamp passes on */
 	if (!isfinite(optimize_rounds->value) || !isfinite(optimize_seconds->value) || !isfinite(optimize_warmup->value))
 	{
