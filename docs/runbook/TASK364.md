@@ -134,9 +134,9 @@ the game has Inv, Help and Prev is a `Menu tap at ...` line and changes nothing,
 buttons" page a tap on an item begins the wait for a key, and the d-pad's left then ends it and is bound; and after Back
 the list is still open and `^` and Use raise the Shotgun.
 
-The virtual controller is SDL's, attached by the probe. Not shown: a finger on a device or on the simulator, a real
-controller, tvOS and visionOS beyond the compile, and the Metal renderer's frames. No simulator finished its first
-boot on this host (TASK359).
+The virtual controller is SDL's, attached by the probe. Not shown: a finger on a device, one on the simulator's own
+screen, a real controller, and tvOS and visionOS beyond the compile. No simulator finished its first boot on this host
+(TASK359); the run in one on another computer is below.
 
 ## To run it on an iOS simulator
 
@@ -149,6 +149,14 @@ opens in it ([FIX207](FIX207.md)), so the script asks for landscape first (`ios_
     mkdir -p <data>/baseq2/players
     cp tests/ios/touch-inventory.txt <data>/baseq2/players/
     CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE" scripts/ios-sim.sh run --out <dir> --data <data> \
-      --launch "+set vid_renderer metal +set logfile 2 +in_probe script players/touch-inventory.txt"
+      --launch "+set in_initjoy 3 +set vid_renderer metal +set logfile 2 +in_probe script players/touch-inventory.txt"
+
+The simulator has a gamepad of its own and the engine opens the first one it finds; 3 is right as long as that pad and
+the touch controls are the two before the probe's. The script lists them with `in_probe pads`, before and after it
+attaches the probe's pad for step 20.
 
 It must end with "run ok, 1 start(s)"; `<dir>` then holds pictures of the game and stays out of the repository.
+
+It was run so on 2026-12-23 in an iPhone 17 simulator, iOS 27.3, at `a90ab4b09`: all 20 steps show what the table in
+the script says. Without `in_initjoy 3` the engine took the simulator's own pad, and step 20 alone failed: the inventory
+did not open.

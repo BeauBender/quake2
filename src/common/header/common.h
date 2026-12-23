@@ -451,7 +451,8 @@ enum
 	                 /* theirs that a server had run wrote it (FIX456) */
 	TEXT_SERVER = 4, /* a server's on another computer, or a demo's */
 	TEXT_BOTH = TEXT_LINE | TEXT_SERVER /* words of the two in one line, or */
-	                 /* the running game's in a value that was put back */
+	                 /* the running game's in a value that was put back, or */
+	                 /* a latched value that a savegame put back */
 };
 
 int Cbuf_ExecutingServerText(void);
