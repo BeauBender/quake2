@@ -216,14 +216,15 @@ in the lists, so that no worker is left alone with one.
 
 ### The same cases and mutants
 
-The names of the old run and of the new one were compared: 55 cases and 127 mutants in both, and
-the 128th, `edits-dropped`, which compares the list of the files. For each mutant the test that
-refuses it is the same, and so is the first failure the test said, with pids, times, tokens and
-paths left out: the same text for 123 of the 127. The other four differ in what the message quotes:
-a path that is longer now (`novalid`, `crc-no-range`), the shell's word for a TERM
+The names of the old run and of the last whole run of the new check were compared: 55 cases and 127
+mutants in both, and the 128th, `edits-dropped`, which compares the list of the files. For each
+mutant the test that refuses it is the same. The first failure the test said, with pids, times,
+tokens and paths left out, is the same text for 122 of the 127. Four differ in what the message
+quotes: a path that is longer now (`novalid`, `crc-no-range`), the shell's word for a TERM
 (`settle-no-bound`), and which of two holds `lock status` lists first (`status-held-as-waiting`).
-The check used to print the first line of the test's output for a mutant; it prints the first
-failure now, since that line was sometimes the lock shell's.
+The fifth is `gate-no-reading`, refused by its new part. The check used to print the first line of
+the test's output for a mutant; it prints the first failure now, since that line was sometimes the
+lock shell's.
 
 Two mutants of `t_gate` can be refused by another assertion than in that run: `gate-no-hold` by the
 first or the second of the part `wait`, by whether a second ends between two readings (both were
@@ -245,6 +246,7 @@ and other work (load 9 to 18):
 | --- | --- | --- |
 | before | 1,840 s | 695 s |
 | after | 444 s | 445 s |
+| after, the last version, half an hour later, no stamps | 375 s | 446 s |
 
 Added up over the items, the cases took 507 s (490 s before) and the mutants 795 s (1,348 s). So of
 the 1,396 s saved, some 540 s are waits and work that are gone, and the rest is the three workers
