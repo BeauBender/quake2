@@ -5049,23 +5049,29 @@ else
 	[ "$mskip" = 1 ] || [ "$rttab_mut" = 3 ] || bad "tests/metal/rm_rttab_test.c refuses $rttab_mut of its 3 mutants"
 fi
 seg 5.65 "; temporal through A/B ${rttab:-host test}, $rttab_mut mutants refused"
-# FIX234, FIX245: the scaler made at the end of a map's registration (RM_FX_MapLoaded, rm_fxscene.c): only when
-# the back end holds none, and then the one the map's first world view asks for, under every presentation.
-# tests/metal/rm_fxmap_test.c runs the real text of RM_FX_EffectOn, RM_FX_Sizes and RM_FX_MapLoaded
-# (rm_fxscene.c), RM_Effect, RM_PresBelow and RM_PresFirstView (rm_main.c) and rm_view_ext, rm_view_rect,
-# rm_hdr_mode and rm_hdr_active (rm_pure.c), copied into its fxmap_body.c by rttab_fn, over the real rm_rtgate.c,
-# rm_rtfx.c (the host's stubs) and rm_metalfx.c and a recording back end. Mutants, each of which must build and
-# fail its own case: the early return for a held scaler dropped (test_held); the prediction's RM_PresBelow
-# skipped, and the predicted refdef at half the height (both in a row of test_first_view's table).
-fxmap_tree() { # <dir> <rm_fxscene.c> <rm_main.c>: fxmap_body.c in <dir> from rm_pure.c and the two files given
+# FIX234, FIX245, FIX519: the scaler made at the end of a map's registration (RM_FX_MapLoaded, rm_fxscene.c): the one
+# the map's first world view asks for, under every presentation, with every effect, on a map with and without what an
+# effect needs, unless the back end holds one of that kind. tests/metal/rm_fxmap_test.c runs the real text of the
+# functions of fxmap_fns, copied into its fxmap_body.c by rttab_fn, over the real rm_rtgate.c, rm_rtfx.c (the host's
+# stubs) and rm_metalfx.c and a recording back end.
+fxmap_fns="rm_pure.c:rm_hdr_mode rm_pure.c:rm_hdr_active rm_pure.c:rm_view_ext rm_pure.c:rm_view_rect
+	rm_rt.c:rm_rt_wanted rm_rtshadow.c:rm_rts_on rm_rtao.c:rm_rtao_on rm_rtsun.c:rm_rtsun_on rm_rtsun.c:rm_rtsun_wanted
+	rm_rtwater.c:rm_rtw_on rm_main.c:RM_Effect rm_main.c:RM_PresBelow rm_main.c:RM_PresFirstView
+	rm_rtshadowscene.c:RM_RTS_Wanted rm_rtshadowscene.c:RM_RTS_Will rm_rtaoscene.c:RM_RTAO_Wanted
+	rm_rtaoscene.c:RM_RTAO_Will rm_rtsunscene.c:RM_RTSun_Wanted rm_rtsunscene.c:RM_RTSun_Will
+	rm_rtwaterscene.c:RM_RTW_Wanted rm_rtwaterscene.c:RM_RTW_Will rm_rtdirscene.c:RM_RTDir_Wanted
+	rm_rtdirscene.c:RM_RTDir_Will rm_rtscene.c:RM_RT_Wanted rm_rtscene.c:RM_RT_MapLoaded
+	rm_fxscene.c:RM_FX_EffectOn rm_fxscene.c:RM_FX_Sizes rm_fxscene.c:RM_FX_MapLoaded"
+fxmap_tree() { # <dir> [<file>]: fxmap_body.c in <dir> from the renderer's files, <file> in the place of the one of its name
 	rm -rf "${1:?}"
 	mkdir -p "$1"
-	{
-		for fxmap_f in rm_hdr_mode rm_hdr_active rm_view_ext rm_view_rect; do rttab_fn "$rm_dir/rm_pure.c" "$fxmap_f"; done
-		for fxmap_f in RM_Effect RM_PresBelow RM_PresFirstView; do rttab_fn "$3" "$fxmap_f"; done
-		for fxmap_f in RM_FX_EffectOn RM_FX_Sizes RM_FX_MapLoaded; do rttab_fn "$2" "$fxmap_f"; done
-	} > "$1/fxmap_body.c"
-	[ "$(grep -c -E '^(rm_hdr_mode|rm_hdr_active|rm_view_ext|rm_view_rect|RM_Effect|RM_PresBelow|RM_PresFirstView|RM_FX_EffectOn|RM_FX_Sizes|RM_FX_MapLoaded)\(' "$1/fxmap_body.c")" = 10 ]
+	for fxmap_f in $fxmap_fns; do
+		fxmap_src=$rm_dir/${fxmap_f%%:*}
+		[ "${2##*/}" != "${fxmap_f%%:*}" ] || fxmap_src=$2
+		rttab_fn "$fxmap_src" "${fxmap_f#*:}" > "$1/fn"
+		[ -s "$1/fn" ] || { echo "no ${fxmap_f#*:} in ${fxmap_f%%:*}"; return 1; }
+		cat "$1/fn" >> "$1/fxmap_body.c"
+	done
 }
 fxmap_build() { # <dir>: 0 when the test builds over the dir's fxmap_body.c
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
@@ -5076,42 +5082,57 @@ fxmap_run() { # <dir>: 0 when the test builds and passes
 	fxmap_build "$1" && UBSAN_OPTIONS=print_stacktrace=1 "$1/t" > "${tmp:?}/out" 2>&1
 }
 fxmap="" fxmap_mut=0
-if ! fxmap_tree "${tmp:?}/fxmap" "$rm_dir/rm_fxscene.c" "$rm_dir/rm_main.c"; then
-	bad "a function tests/metal/rm_fxmap_test.c runs was not found in rm_fxscene.c, rm_main.c or rm_pure.c"
+if ! fxmap_tree "${tmp:?}/fxmap"; then
+	bad "a function tests/metal/rm_fxmap_test.c runs was not found"
 elif ! fxmap_run "${tmp:?}/fxmap"; then
-	cat "${tmp:?}/cc.out" "${tmp:?}/out"
+	cat "${tmp:?}/cc.out"
+	head -n 40 "${tmp:?}/out"
+	tail -n 1 "${tmp:?}/out"
 	bad "tests/metal/rm_fxmap_test.c fails on the real files"
 else
 	fxmap=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_fxmap_test: //')
 	case $fxmap in *", 0 failed") ;; *) bad "tests/metal/rm_fxmap_test.c printed no result line"; fxmap="";; esac
 	if [ "$mskip" != 1 ]; then
-	for m in held nobelow halfsize; do
-		cp "$rm_dir/rm_fxscene.c" "${tmp:?}/fxmap-scene.c"
-		cp "$rm_dir/rm_main.c" "${tmp:?}/fxmap-main.c"
-		case $m in
-			held) sed '/^RM_FX_MapLoaded(/,/^}/s/if (rmb_fx_held())/if (0)/' "$rm_dir/rm_fxscene.c" > "${tmp:?}/fxmap-scene.c"
-				want=test_held ;;
-			nobelow) sed '/^RM_PresFirstView(/,/^}/s/^	RM_PresBelow(&fd);$//' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
-				want=row ;;
-			halfsize) sed '/^RM_PresFirstView(/,/^}/s|^	fd.height = vid.height;$|	fd.height = vid.height / 2;|' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
-				want=row ;;
-		esac
-		if cmp -s "$rm_dir/rm_fxscene.c" "${tmp:?}/fxmap-scene.c" && cmp -s "$rm_dir/rm_main.c" "${tmp:?}/fxmap-main.c"; then
+	mkdir -p "${tmp:?}/fxmaps"
+	# Mutants, a line each: name~file~function~from~to~what its FAIL line holds. FIX234's early return for a held scaler
+	# dropped; FIX245's prediction without RM_PresBelow, and at half the height; FIX519's: an effect wanted taken as
+	# traced, the map's structures not asked, a held scaler of any kind kept, and in each effect's _Will what the map or
+	# a cvar must give left out and a pass that failed to open taken to trace
+	while IFS='~' read -r m m_f m_fn m_from m_to want; do
+		if [ "$(fn_sub "$rm_dir/$m_f" "$m_fn" "$m_from" "$m_to" "${tmp:?}/fxmaps/$m_f")" != 1 ]; then
+			bad "the map-load scaler mutant ($m)'s target is not there once: $m_from"
+		elif cmp -s "$rm_dir/$m_f" "${tmp:?}/fxmaps/$m_f"; then
 			bad "the map-load scaler mutant ($m) changed nothing"
-		elif ! fxmap_tree "${tmp:?}/fxmapm" "${tmp:?}/fxmap-scene.c" "${tmp:?}/fxmap-main.c" || ! fxmap_build "${tmp:?}/fxmapm"; then
+		elif ! fxmap_tree "${tmp:?}/fxmapm" "${tmp:?}/fxmaps/$m_f" || ! fxmap_build "${tmp:?}/fxmapm"; then
 			cat "${tmp:?}/cc.out"
 			bad "the map-load scaler mutant ($m) does not build, so it tests nothing"
 		elif fxmap_run "${tmp:?}/fxmapm"; then
 			bad "tests/metal/rm_fxmap_test.c passes the map-load scaler mutant ($m)"
-		elif ! grep -q "^FAIL .* $want: " "${tmp:?}/out"; then
-			cat "${tmp:?}/out"
+		elif ! grep -q "^FAIL .*$want" "${tmp:?}/out"; then
+			head -n 40 "${tmp:?}/out"
 			bad "tests/metal/rm_fxmap_test.c refuses the map-load scaler mutant ($m), but not in $want"
 		else
 			fxmap_mut=$((fxmap_mut + 1))
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  map-load scaler mutant %s: %s\n' "$m" "$(grep -m1 "^FAIL .*$want" "${tmp:?}/out")"
 		fi
-	done
+	done <<-'EOM'
+		held~rm_fxscene.c~RM_FX_MapLoaded~(run == rmb_fx_held())~0~ test_held: prepares == 0
+		heldany~rm_fxscene.c~RM_FX_MapLoaded~(run == rmb_fx_held())~rmb_fx_held()~(map change 3 to no-water)
+		nobelow~rm_main.c~RM_PresFirstView~RM_PresBelow(&fd);~~ row: .*(pres 3
+		halfsize~rm_main.c~RM_PresFirstView~fd.height = vid.height;~fd.height = vid.height / 2;~ row: .*(pres
+		wanted~rm_fxscene.c~RM_FX_MapLoaded~RM_RT_MapLoaded() && rm_rtfx_will(&view)~rt~effects 8 map bare
+		scene~rm_fxscene.c~RM_FX_MapLoaded~RM_RT_MapLoaded() && ~~effects 1 map refused
+		dynamic~rm_rtshadowscene.c~RM_RTS_Will~gl1_dynamic->value~1~(gl1_dynamic)
+		aobright~rm_rtaoscene.c~RM_RTAO_Will~r_fullbright->value~0~(r_fullbright ao)
+		sky~rm_rtsunscene.c~RM_RTSun_Will~RM_RTSun_SkyOk()~1~effects 4 map no-sky
+		water~rm_rtwaterscene.c~RM_RTW_Will~rmb_rt_map_water()~1~effects 8 map no-water
+		norts~rm_rtshadowscene.c~RM_RTS_Will~ && !rts_refused~~(refused shadows)
+		noao~rm_rtaoscene.c~RM_RTAO_Will~ && !ao_refused~~(refused ao)
+		nosun~rm_rtsunscene.c~RM_RTSun_Will~ && !sun_refused~~(refused sun)
+		nowater~rm_rtwaterscene.c~RM_RTW_Will~ && !rtw_refused~~(refused water)
+	EOM
 	fi
-	[ "$mskip" = 1 ] || [ "$fxmap_mut" = 3 ] || bad "tests/metal/rm_fxmap_test.c refuses $fxmap_mut of its 3 mutants"
+	[ "$mskip" = 1 ] || [ "$fxmap_mut" = 14 ] || bad "tests/metal/rm_fxmap_test.c refuses $fxmap_mut of its 14 mutants"
 fi
 seg 5.66 "; map-load scaler ${fxmap:-host test}, $fxmap_mut mutants refused"
 
