@@ -281,7 +281,7 @@ it happens often.
 ### The tests
 
 - `tests/check-full-suite.sh`: 18 cases of a change of texts and 11 mutants of `ci-same-tree.sh`.
-- `tests/check-ci-map.sh`: the needs, conditions, runners, names and steps of the jobs, with 11 mutants; the choice of
+- `tests/check-ci-map.sh`: the needs, conditions, runners, names and steps of the jobs, with 15 mutants; the choice of
   `scripts/ci-checks.sh` under each shell of the two runners, with 3. `tests/check-ci-parity.sh` holds the same lines of
   the jobs that run checks.
 

@@ -640,7 +640,13 @@ XCODE = { "name" => "Xcode", "run" => "sh .github/scripts/macos-xcode.sh" }
 # the two steps that need Xcode are left out (PERF16)
 IDLE = RUNS.sub("${{ ", "${{ needs.same_tree.outputs.text == \x27true\x27 && matrix.group != \x27fast\x27 && \x27ubuntu-latest\x27 || ")
 ONMAC = "runner.os == \x27macOS\x27"
-err(mac + ": invariants_macos: not its steps Xcode and Toolchain alone have an if:, " + ONMAC) unless map(jobs["invariants_macos"])["steps"].to_a.map { |x| map(x)["if"] } == [nil, ONMAC, ONMAC, nil]
+# (the steps of the harness job are those of invariants_macos, above)
+{ "build_macos_aarch64" => {}, "codeql" => { "Build" => "matrix.build-mode == \x27manual\x27" },
+  "invariants_macos" => { "Xcode" => ONMAC, "Toolchain" => ONMAC } }.each do |n, want|
+  js = map(jobs[n])["steps"].to_a.map { |x| map(x) }
+  err(mac + ": " + n + ": its steps with an if: are not " + want.inspect) unless js.select { |x| x.key?("if") }.map { |x| [x["name"], x["if"]] } == want.to_a
+  err(mac + ": " + n + ": a step has a continue-on-error:") if js.any? { |x| x.key?("continue-on-error") }
+end
 (macs - %w[codeql]).each do |n|
   j = map(jobs[n])
   js = j["steps"].is_a?(Array) ? j["steps"] : []
@@ -2191,7 +2197,16 @@ jobmut invariants_macos 's/CI_CHECKS_TEXT: .*/CI_CHECKS_TEXT: true/'
 refused text-always static "CI_CHECKS_TEXT is not"
 jobmut invariants_macos '/^    - name: Toolchain$/,/^      run: /{ /^      if: /d
 	}'
-refused text-toolchain static "not its steps Xcode and Toolchain alone"
+refused text-toolchain static "invariants_macos: its steps with an if: are not"
+# a step of the build or of CodeQL that is left out, or fails unseen
+for j in 'build_macos_aarch64 Unit tests' 'codeql Perform CodeQL Analysis'; do
+	jobmut "${j%% *}" "s/^    - name: ${j#* }\$/&\\
+      if: false/"
+	refused "step-if:${j%% *}" static "${j%% *}: its steps with an if: are not"
+	jobmut "${j%% *}" "s/^    - name: ${j#* }\$/&\\
+      continue-on-error: true/"
+	refused "step-coe:${j%% *}" static "${j%% *}: a step has a continue-on-error:"
+done
 mut .github/scripts/macos-xcode.sh '	echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"' '	:'
 refused xcode-not-handed-on xcode "case xcode-named:"
 mut .github/scripts/macos-xcode.sh '	if [ ! -d "$XCODE/Contents/Developer" ]; then' '	if false; then'
