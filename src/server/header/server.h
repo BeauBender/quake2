@@ -247,6 +247,7 @@ typedef enum {RD_NONE, RD_CLIENT, RD_PACKET} redirect_t;
 extern char sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 
 void SV_FlushRedirect(int sv_redirected, char *outputbuf);
+void SV_CloseSockets(void);
 
 void SV_SendClientMessages(void);
 void SV_SendPrepClientMessages(void);
