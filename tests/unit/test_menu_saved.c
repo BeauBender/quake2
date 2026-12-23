@@ -1872,6 +1872,18 @@ tg_start(const char *automatic, const char *skins, const char *genders)
 	T_EQ_STR(gender->string, genders);
 }
 
+static int tg_ran;
+static void tg_Command_f(void) { tg_ran++; }
+
+/* the player's line whose command is the gender: how often it ran */
+static int
+tg_line(const char *line)
+{
+	tg_ran = 0;
+	tm_line(false, line);
+	return tg_ran;
+}
+
 /* the gender of a server's skin is in force for the session, and config.cfg has the player's */
 TEST(gender_of_a_servers_skin_is_not_saved)
 {
@@ -1894,14 +1906,19 @@ TEST(gender_of_a_servers_skin_is_not_saved)
 	gender_auto = Cvar_Get("gender_auto", "1", CVAR_ARCHIVE);
 	skin->flags = gender->flags = CVAR_USERINFO | CVAR_ARCHIVE;
 	Cvar_Get("rate", "8000", CVAR_USERINFO)->flags |= CVAR_USERINFO;
+	Cmd_AddCommand("male", tg_Command_f);
+	Cmd_AddCommand("female", tg_Command_f);
+	Cmd_AddCommand("none", tg_Command_f);
 
 	for (size_t n = 0; n < ARRLEN(owns) * ARRLEN(servers) * 4; n++)
 	{
 		const char *own = owns[n / 4 / ARRLEN(servers)].gender, *skins = owns[n / 4 / ARRLEN(servers)].skin;
 		const char *const automatic = owns[n / 4 / ARRLEN(servers)].automatic;
 		const char *const *lines = servers[(n / 4) % ARRLEN(servers)].lines;
+		qboolean changed = false;
 
 		tg_start(automatic, skins, own);
+		T_EQ_INT(tg_line("$gender my words\n"), 1);
 
 		for (int i = 0; i < 2 && lines[i]; i++)
 		{
@@ -1909,10 +1926,15 @@ TEST(gender_of_a_servers_skin_is_not_saved)
 			(n % 4 ? Cbuf_AddServerText : Cbuf_AddGameText)(lines[i]);
 			Cbuf_Execute();
 			tg_update();
+			changed |= (strcmp(gender->string, own) != 0);
 		}
 
 		T_EQ_STR(gender->string, automatic[0] == '1' ? servers[(n / 4) % ARRLEN(servers)].gender : own);
 		tg_saved(__LINE__, NULL, own);
+
+		/* one that follows from a server's skin decides no command over words of the player's (FIX512) */
+		T_EQ_INT(tg_line("$gender my words\n"), !changed);
+		T_EQ_INT(tg_line("$gender\n"), 1);
 
 		if (n % 4 == 2)
 		{
@@ -1951,6 +1973,9 @@ TEST(gender_of_a_servers_skin_is_not_saved)
 	T_EQ_STR(gender->string, "male");
 	tg_saved(__LINE__, "male/grunt", "female");
 
+	Cmd_RemoveCommand("male");
+	Cmd_RemoveCommand("female");
+	Cmd_RemoveCommand("none");
 	skin = kept[0];
 	gender = kept[1];
 	gender_auto = kept[2];

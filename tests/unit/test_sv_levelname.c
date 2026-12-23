@@ -3005,7 +3005,7 @@ t482_start_child(void *arg)
 {
 	const t482_start_t *r = arg;
 	const char *in_use = r->server ? r->server : r->own;
-	const char *runs = r->waits ? r->waits : r->own;
+	const char *runs = r->waits ? r->waits : (strcmp(r->own, "t482goes") ? r->own : "t482third");
 	char lib[sizeof(t273_lib)];
 	unsigned files;
 
@@ -3092,6 +3092,8 @@ TEST(sv_a_new_game_finds_no_old_level)
 		{ "t482new", "t482theirs", NULL, "map t272ok", T455_LINE, 0, false },
 		/* and there none can be saved: `save` is a file */
 		{ "t482file", "t482theirs", NULL, "map t272ok", T455_LINE, 0, false },
+		/* its config files lead on to a third directory */
+		{ "t482goes", "t482theirs", NULL, "gamemap t272ok", T455_LINE, 0, false },
 		/* a picture or a demo that loops is no game */
 		{ "t482mine", "t482theirs", NULL, "demomap t482.pcx", T455_LINE, 0, true },
 		/* the directory stays: as ever */
@@ -3103,6 +3105,7 @@ TEST(sv_a_new_game_finds_no_old_level)
 	size_t i;
 
 	t272_write_map("maps/t272ok.bsp");
+	t_write_file("data/t482goes/autoexec.cfg", "game t482third\n", 15);
 
 	for (i = 0; i < ARRLEN(rows); i++)
 	{
