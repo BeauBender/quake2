@@ -960,8 +960,9 @@ seconds between the gate's readings, 1, at least 0.01) and
 `BENCH_QUIET_TTL` (the seconds the quiet marker below lasts, 3600) are
 checked before the lock is taken. While it measures, `bench.sh` keeps a
 quiet marker beside its lock (`bench.sh lock run --quiet`), which the
-agent tooling reads to hold other sessions' work. The fields are listed
-in `docs/plans/bench-harness.md` ("Determinism").
+agent tooling reads to hold other sessions' work. A run inside another
+`lock run --quiet` leaves the marker of that one and does not renew it. The
+fields are listed in `docs/plans/bench-harness.md` ("Determinism").
 
 ## Other commands
 

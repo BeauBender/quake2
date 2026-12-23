@@ -2,7 +2,8 @@
 
 Reported by the owner: after "ML VideoToolbox" was chosen the game seemed to freeze, with no way out. It was
 not stuck: `upscale_textures` did all of its 2,432 files inside one frame, so nothing was drawn and no key was
-read until the last one was written. The card is done in three slices (#1269); this runbook has slices A, B and C.
+read until the last one was written. The card is done in three slices (#1269); this runbook has slices A, B and C,
+and the comparison of the files written before and after them on a Mac where `vt` runs (TASK346).
 
 ## Slice A: the run across frames
 
@@ -49,7 +50,8 @@ read until the last one was written. The card is done in three slices (#1269); t
   unchanged; new `upscale_cmd_progress_spans_frames`, `upscale_cmd_cancel_keeps_finished` (no second PNG, no
   `*.tmp`), `upscale_cmd_resume_after_cancel` ("1 written, 1 skipped"), `upscale_cmd_second_run_refused`,
   `upscale_cmd_gamedir_change_ends`, `upscale_cmd_shutdown_ends`; added by the rework `upscale_cmd_refused_quits`,
-  `upscale_cmd_refused_under_way_quits`, `upscale_cmd_usage_no_quit` and `upscale_cmd_cancel_force_text`.
+  `upscale_cmd_refused_under_way_goes_on` (TASK345; `..._quits` until then), `upscale_cmd_usage_no_quit` and
+  `upscale_cmd_cancel_force_text`.
 - `tests/unit/test_cl_upscale.c`: `upscale_parse_args_quit`.
 
 ## Proof
@@ -226,7 +228,8 @@ Run on macOS (a virtual machine), every `make` under `scripts/bench/bench.sh loc
   first card's figure to the byte) and `metalfx` `2432 written, 0 skipped, 2 refused, 0 failed, 163007343
   bytes, 2x with metalfx`, on both; the SHA-256 of every PNG, by name, is the same in both trees for
   both backends. `vt` was not run: this host is a virtual machine, where its session cannot start
-  (`kern.hv_vmm_present` 1), and its status read can make macOS fetch the model (FIX261).
+  (`kern.hv_vmm_present` 1), and its status read can make macOS fetch the model (FIX261). The last section
+  has a run on another Mac, `vt` included.
 
 ### Slice C review round 1
 
@@ -247,3 +250,26 @@ Run on macOS (a virtual machine), every `make` under `scripts/bench/bench.sh loc
   no line once the fetch is idle. Red: with the draw block removed from `Upscale_MenuDraw`,
   `menukey_test: 193 checks, 2 failed`; with the line drawn at `m->y + 40` (over the items) or on the
   status bar, `1 failed`.
+
+## The files before and after the three slices (TASK346)
+
+Measured on 2026-12-23 on one Mac (M6), not a virtual machine, with VideoToolbox's model present and the stock
+game data: `scripts/upscale-report.sh run --runs 1 --backends scale2x,metalfx,vt` at 7beaf922a (the commit before
+slice A) and at eb37582fe (slice C), once with `--factor 2` and once with `--factor 4`. Then the lists of the
+SHA-256 of every PNG were diffed.
+
+| Factor | Backend asked for   | Files before | Files after | Files that differ | Bytes, before and after |
+|--------|---------------------|-------------:|------------:|------------------:|------------------------:|
+| 2x     | scale2x             | 2432         | 2432        | 0                 | 50227150                |
+| 2x     | metalfx             | 2432         | 2432        | 0                 | 163007343               |
+| 2x     | vt (ran as scale2x) | 2432         | 2432        | 0                 | 50227150                |
+| 4x     | scale2x             | 2432         | 2432        | 0                 | 99604894                |
+| 4x     | metalfx             | 2432         | 2432        | 0                 | 547438118               |
+| 4x     | vt                  | 2432         | 2432        | 0                 | 516772162               |
+
+Each run refused 2 sources and failed on none.
+
+- At 2x the comparison says nothing about `vt`: it has no 2x, the log says "using scale2x", and its files are
+  scale2x's. At 4x the summary line says "4x with vt", and 2430 of its 2432 files differ from scale2x's.
+- Not shown: the model's download with its percentage, since this Mac had the model already, and a `vt` run
+  started, cancelled and resumed from the menu.

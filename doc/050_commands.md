@@ -414,9 +414,9 @@ before.
   best result so far, its limit and what it gave up. The run's `timedemo`
   is never saved: `config.cfg` keeps the player's. A `timedemo` line that
   the player types during a run does not stop it, `optimize cancel` does:
-  the value takes effect when the run ends, the console says so, and it is
-  saved only if the cvar is archived. `report` prints the last report
-  again, the player's settings' line first; `undo` puts back the B side and
+  the value takes effect when the run ends (the console says so when it is
+  not the run's own value, 1), and it is saved only if the cvar is archived.
+  `report` prints the last report again, the player's settings' line first; `undo` puts back the B side and
   A/B state from before the last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
   not a finite number. Run it with no local multiplayer
