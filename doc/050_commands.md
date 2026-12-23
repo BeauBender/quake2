@@ -251,8 +251,9 @@ not held to this: a file or an alias of yours that its text names is sent to it.
   out of its range or unknown to the game, or if a level's `.sv2` is
   missing, the game ends with a message in the console when that file is
   read: at the load, or on coming back to that level. While you are connected to
-  a server that plays in another game directory than yours, `load` is refused with
-  `Not loaded: ...`; type `disconnect` first.
+  a server and the game directory in use is another than the one that comes back
+  when the connection ends, `load` is refused with `Not loaded: ...`; type
+  `disconnect` first.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
