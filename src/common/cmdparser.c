@@ -234,6 +234,7 @@ static char cmd_macro_name[64];
 #define LINE_BEGINS 2  /* a server's value begins in front of the byte, an empty one too */
 
 static const char *cmd_line; /* the line, valid while its command runs */
+static size_t cmd_argv_end[2]; /* where its first two arguments end in it */
 static byte cmd_line_marks[MAX_STRING_CHARS];
 static qboolean cmd_line_other; /* a byte that is somebody else's left the line, or may have */
 static qboolean cmd_line_loose; /* a server's value is no plain argument of its own */
@@ -1789,6 +1790,12 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 		{
 			cmd_argv[cmd_argc] = Z_Malloc(strlen(com_token) + 1);
 			strcpy(cmd_argv[cmd_argc], com_token);
+
+			if (cmd_argc < 2)
+			{
+				cmd_argv_end[cmd_argc] = text - cmd_line;
+			}
+
 			cmd_argc++;
 		}
 	}
@@ -2425,62 +2432,54 @@ Cmd_KeepsText(const char *word, size_t len)
  * command gets holds something of somebody else's? The server would choose
  * what is done with it, and learn it.
  *
- * A value decides the command where it begins in front of the first word, in
- * it, or at its end, also an empty value. In a line of alias or bind, which
- * keep a text that runs later (Cmd_KeepsText), it decides as well: in front
- * of, in or at the name; the same for each command of the text, which stands
- * at its start, behind a ; and behind an alias or a bind in it with its name;
- * and wherever it is no plain argument of its own (cmd_line_loose), since
- * such a value changes how the text is cut when it runs. Words end at what the
- * tokenizer takes for a blank, at a ; and at a quote, but a value that follows
- * a quote without a blank still touches the word in front.
+ * A value decides the command of the line where it begins in front of the
+ * first word, in it or at its end, also an empty value. alias and bind keep the
+ * rest of their line, behind a name, as a text that runs later
+ * (Cmd_KeepsText). There a value decides as well: in front of the name, in it
+ * or at its end; the same for each command of the text, which stands at its
+ * start, behind a ; and behind an alias or a bind in it with its name; and
+ * wherever it is no plain argument of its own (cmd_line_loose), since such a
+ * value changes how the text is cut when it runs. The words of the text end
+ * where they will then: at what the tokenizer takes for a blank, at a ; and
+ * at a quote, which the kept text has no more.
  */
 static qboolean
 Cmd_ServerDecides(const char *line)
 {
 	enum { COMMAND, NAME, ARGUMENT } word = COMMAND;
-	qboolean decides = false, keeps = false, touches = false, open;
-	size_t i, start = 0, text = 0;
+	const qboolean keeps = Cmd_KeepsText(cmd_argv[0], strlen(cmd_argv[0]));
+	const size_t len = strlen(line);
+	const size_t text = !keeps ? 0 : (cmd_argc > 1) ? cmd_argv_end[1] : len;
+	qboolean decides = keeps && cmd_line_loose;
+	size_t i, start;
 
-	for (i = 0; ; i++)
+	for (i = 0; i <= (text ? text : cmd_argv_end[0]); i++)
+	{
+		decides |= (cmd_line_marks[i] & LINE_BEGINS) != 0;
+	}
+
+	for (i = start = text; keeps && i <= len; i++)
 	{
 		const char c = line[i];
 
-		open = (word != ARGUMENT);
-		decides |= (open || touches) && (cmd_line_marks[i] & LINE_BEGINS);
+		decides |= (word != ARGUMENT) && (cmd_line_marks[i] & LINE_BEGINS);
 
 		if (c > ' ' && c != ';' && c != '"')
 		{
 			continue;
 		}
 
-		if (i > start && word == COMMAND)
+		if (i > start && word != ARGUMENT)
 		{
-			word = Cmd_KeepsText(line + start, i - start) ? NAME : ARGUMENT;
-			keeps |= (word == NAME);
-		}
-		else if (i > start && word == NAME)
-		{
-			word = COMMAND;
-			text = text ? text : i;
-		}
-
-		touches = (c == '"') && (touches || open);
-
-		if (!c || (!keeps && word == ARGUMENT && !touches))
-		{
-			break;
+			word = (word == NAME) ? COMMAND :
+				Cmd_KeepsText(line + start, i - start) ? NAME : ARGUMENT;
 		}
 
 		word = (c == ';') ? COMMAND : word;
 		start = i + 1;
 	}
 
-	/* the text that is kept begins behind the name */
-	text = (keeps && !text) ? i : text;
-
-	return (decides || (keeps && cmd_line_loose)) &&
-		(cmd_line_other || Cmd_HoldsOther(line, text, strlen(line)));
+	return decides && (cmd_line_other || Cmd_HoldsOther(line, text, len));
 }
 
 /* ugly hack to suppress warnings from default.cfg in Key_Bind_f() */

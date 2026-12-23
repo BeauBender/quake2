@@ -3500,6 +3500,297 @@ TEST(cmd_send_after_an_error_in_a_line_with_a_servers_value)
 	}
 }
 
+/*
+ * FIX512, the rule and not its shapes: random lines of the player's, typed, in
+ * an alias, in a key and in an alias that an alias or a key makes, over cvars
+ * with a server's values (TEXT_SERVER) and values of both (TEXT_BOTH) of every
+ * special form. The word SR_WORD is private. It stands only
+ * - in a statement whose command a server's value decides: the value stands in
+ *   front of the first word, in it or at its end; or
+ * - behind the player's own echo.
+ * So it may reach nothing, whatever the values are: no message, no packet, not
+ * the userinfo, and no cvar, alias or key that the server named. One cvar of
+ * the player's holds it, t_b2, with the owner TEXT_BOTH, and is named in such
+ * statements alone. The test knows no more of the code than that.
+ *
+ * YQ2_FIX512_SEED and YQ2_FIX512_CASES give another seed and count. A failure
+ * prints the seed, the case, and the lines as they are typed, with \xNN for a
+ * byte that has no letter.
+ */
+#define SR_WORD "t_hush"
+#define SR_CASES 2500
+
+/* how a line gives the cvar %s the value, a server's line; with a server's
+   empty value behind it, a line of the player's makes it a value of both */
+static const char *const sr_values[] = {
+	"set %s \"\"", "set %s \" \"", "set %s \" say\"", "set %s \" 7\"", "set %s \"x \"",
+	"set %s \"$\"", "set %s \"say $\"", "set %s \"set t_got 1;$\"", "set %s \"cmd t_theirs $\"",
+	"%s 1\" \"", "set %s a\"b\"",
+	"set %s \";\"", "set %s \"1;\"", "set %s \"1;say\"", "set %s \"1;set t_got\"",
+	"set %s \"//\"", "set %s \"say //\"",
+	"set %s \"\xd0\xbf\"", "set %s \"say \xd0\xbf\"", "set %s \"\x01\"", "set %s \"say\x02\"", "set %s \"say\t\"",
+	"set %s \"set t_got\"", "set %s \"toggle t_got\"", "set %s t_got", "set %s say", "set %s \"cmd t_theirs\"",
+	"set %s \"alias t_sa\"", "set %s \"bind q\"", "set %s alias", "set %s t_a1", "set %s echo",
+	"set %s t", "set %s u", "set %s 7", "set %s \"hi there\"",
+	"set %s \"$t_s2 1\"", "set %s \"say $t_p1\"", "set %s \"packet localhost\"",
+};
+
+#define SR_VALUES_N ((int)(sizeof(sr_values) / sizeof(sr_values[0])))
+
+static unsigned sr_state;
+
+static unsigned
+sr_rnd(unsigned n)
+{
+	sr_state = sr_state * 1103515245u + 12345u;
+
+	return ((sr_state >> 16) & 0x7fff) % n;
+}
+
+static const char *
+sr_pick(const char *const *list, int n)
+{
+	return list[sr_rnd(n)];
+}
+
+#define SR_PICK(LIST) sr_pick(LIST, (int)(sizeof(LIST) / sizeof(LIST[0])))
+
+/* One argument behind a command. quotes: the text may hold one. */
+static void
+sr_argument(char *to, size_t size, qboolean private, qboolean quotes)
+{
+	static const char *const mine[] = { SR_WORD, SR_WORD " 1", SR_WORD "$t_s1", "$t_b2", "1 " SR_WORD,
+		"\"" SR_WORD " 1\"", SR_WORD "$\"t_s1\"", "$\"t_b2\"", "$\"t_s2\"" SR_WORD };
+	static const char *const open[] = { "pub", "1", "u", "$t_s1", "$t_s2", "$t_b1", "$t_p1", "$t_none", "$ pub",
+		"pub$t_s1", "pub$t_b1", "$t_s2 $t_s1",
+		"\"pub 1\"", "$\"t_s1\"", "$\"t_s2\"pub", "$\"t_s1\"$t_p1", "pub\"$t_s1\"", "$\"t_b1\"", "\"\"" };
+
+	Q_strlcat(to, sr_rnd(6) ? " " : (sr_rnd(2) ? "  " : " \t"), size);
+	Q_strlcat(to, private ? sr_pick(mine, quotes ? 9 : 5) : sr_pick(open, quotes ? 19 : 12), size);
+}
+
+/* One statement. A private one holds SR_WORD: behind echo, or behind a command
+   that a server's value decides. */
+static void
+sr_statement(char *to, size_t size, qboolean private, qboolean quotes)
+{
+	static const char *const decided[] = { "$t_s1", "$t_s2", "$t_b1", " $t_s1", "se$t_s1", "echo$t_s2", "say$t_b1",
+		"$t_s1 $t_s2", "pub$t_s2",
+		"$\"t_s1\"", "$\"t_s2\"pub", "ec$\"t_s1\"ho", "$\"t_b1\"", "\"se\"$t_s1", "$\"t_s1\"$t_p1" };
+	static const char *const echo[] = { "echo", "ECHO", " echo", "\"echo\"" };
+	static const char *const open[] = { "say", "say_team", "t_theirs", "set t_p1", "echo", "$t_s1", "$t_b1", "$t_p1",
+		"t_a2", "", "\"say\"", "$\"t_s2\"" };
+	const int kind = private ? (int)sr_rnd(2) : 2;
+	int i, n = sr_rnd(4);
+	const int at = sr_rnd(n + 1);
+
+	Q_strlcat(to, kind == 0 ? sr_pick(decided, quotes ? 15 : 9) :
+		kind == 1 ? sr_pick(echo, quotes ? 4 : 3) : sr_pick(open, quotes ? 12 : 10), size);
+
+	for (i = 0; i <= n; i++)
+	{
+		if (private || i < n)
+		{
+			sr_argument(to, size, private && (i == at || !sr_rnd(3)), quotes);
+		}
+	}
+}
+
+/* Statements with a ; between them, as they stand in quotes or in a typed
+   line (join is ";"), or as arguments of alias and bind with a ; in quotes
+   of its own */
+static void
+sr_statements(char *to, size_t size, qboolean quotes, qboolean typed)
+{
+	static const char *const joins[] = { " \";\" ", " \";\"", " \"pub;\" ", " \"1;\" " };
+	const int n = 1 + sr_rnd(3), private = sr_rnd(n);
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		if (i)
+		{
+			Q_strlcat(to, (typed || !quotes) ? ";" : SR_PICK(joins), size);
+		}
+
+		sr_statement(to, size, i == private || !sr_rnd(4), quotes);
+	}
+}
+
+/* The player's line of one case */
+static void
+sr_line(char *to, size_t size)
+{
+	static const char *const keep[] = { "alias t_a1 ", "bind p ", "alias t_a1 alias t_a2 ", "alias t_a1 bind p ",
+		"bind p alias t_a2 ", "ALIAS t_a1 ", "alias  t_a1  ", "alias t_a1 BIND p " };
+	const int shape = sr_rnd(8);
+
+	to[0] = '\0';
+
+	switch (shape)
+	{
+		case 0: /* typed */
+			sr_statements(to, size, true, true);
+			break;
+		case 1: /* kept in quotes: the values come in when it runs */
+		case 2:
+			Q_strlcat(to, SR_PICK(keep), size);
+			Q_strlcat(to, "\"", size);
+			sr_statements(to, size, false, false);
+			Q_strlcat(to, "\"", size);
+
+			if (shape == 2) /* and arguments behind the last statement */
+			{
+				sr_statement(to, size, false, true);
+			}
+
+			break;
+		default: /* kept as arguments: the values come in now */
+			Q_strlcat(to, SR_PICK(keep), size);
+			sr_statements(to, size, true, false);
+			break;
+	}
+
+	Q_strlcat(to, "\n", size);
+}
+
+/* the lines of a case, as they are typed */
+static const char *
+sr_typed(const char *text)
+{
+	static char out[8192];
+	size_t n = 0;
+
+	for ( ; *text && n < sizeof(out) - 8; text++)
+	{
+		if (*text == '\n')
+		{
+			n += sprintf(out + n, "\\n");
+		}
+		else if ((byte)*text < ' ' || (byte)*text >= 0x7f)
+		{
+			n += sprintf(out + n, "\\x%02x", (byte)*text);
+		}
+		else
+		{
+			out[n++] = *text;
+		}
+	}
+
+	out[n] = '\0';
+
+	return out;
+}
+
+/* Where the private word has got to, or NULL */
+static const char *
+sr_reached(const char *sent)
+{
+	const cvar_t *var;
+
+	if (strstr(sent, SR_WORD))
+	{
+		return va("sent \"%s\"", sr_typed(sent));
+	}
+
+	if (strstr(Cvar_Userinfo(), SR_WORD))
+	{
+		return va("the userinfo \"%s\"", sr_typed(Cvar_Userinfo()));
+	}
+
+	if (keybindings['q'] && strstr(keybindings['q'], SR_WORD))
+	{
+		return "the key q, which the server named";
+	}
+
+	for (var = cvar_vars; var; var = var->next)
+	{
+		if (strcmp(var->name, "t_b2") && (strstr(var->name, SR_WORD) || strstr(var->string, SR_WORD) ||
+			(var->latched_string && strstr(var->latched_string, SR_WORD))))
+		{
+			return va("the cvar %s", sr_typed(var->name));
+		}
+	}
+
+	return NULL;
+}
+
+PO_CHILD(cmd_send_no_private_word_whatever_a_servers_values_are)
+{
+	const char *seed = getenv("YQ2_FIX512_SEED"), *cases = getenv("YQ2_FIX512_CASES");
+	const unsigned first = seed ? (unsigned)strtoul(seed, NULL, 0) : 512;
+	const int n = cases ? atoi(cases) : SR_CASES;
+	char server[512], both[512], line[2048], sent[8192];
+	const char *where;
+	int i;
+
+	sk_setup();
+	run_server("set t_e \"\"\nset t_s1 0\nset t_s2 0\n");
+	run_player("set t_b1 0\n");
+
+	/* each value is what the test takes it for: a server's, and of both */
+	for (i = 0; i < SR_VALUES_N; i++)
+	{
+		run_server(va("%s\n", va(sr_values[i], "t_s1")));
+		run_player(va("%s $t_e\n", va(sr_values[i], "t_b1")));
+		T_EQ_INT(Cvar_ServerWrote("t_s1"), TEXT_SERVER);
+		T_EQ_INT(Cvar_ServerWrote("t_b1"), TEXT_BOTH);
+		T_EQ_STR(Cvar_VariableString("t_b1"), Cvar_VariableString("t_s1"));
+	}
+
+	sr_state = first;
+
+	for (i = 0; i < n; i++)
+	{
+		const unsigned state = sr_state;
+
+		Cbuf_NewFrame();
+		run_player("alias t_a1 \"\"\nalias t_a2 \"\"\nalias t_sa \"\"\nbind p \"\"\nbind q \"\"\nset t_p1 pub\n"
+			"set t_b1 0\n");
+		Q_strlcpy(server, "set t_got 0\nset t_e \"\"\nset t_s1 0\nset t_s2 0\n", sizeof(server));
+		Q_strlcat(server, va(sr_pick(sr_values, SR_VALUES_N), "t_s1"), sizeof(server));
+		Q_strlcat(server, "\n", sizeof(server));
+		Q_strlcat(server, va(sr_pick(sr_values, SR_VALUES_N), "t_s2"), sizeof(server));
+		Q_strlcat(server, "\n", sizeof(server));
+		Q_strlcpy(both, va(sr_pick(sr_values, SR_VALUES_N), "t_b1"), sizeof(both));
+		Q_strlcat(both, " $t_e\nset t_b2 " SR_WORD " $t_e\n", sizeof(both));
+		sr_line(line, sizeof(line));
+
+		run_server(server);
+		run_player(both);
+		sc_sent(&where);
+		run_player(line);
+
+		/* the player uses what they made, and the server reads what it can */
+		run_player("t_a1\n");
+		run_player("t_a2\n");
+		po_press('p');
+		run_player("t_a2\n");
+		po_press('q');
+		run_player("t_sa\n");
+		sc_run_waiting();
+		Q_strlcpy(sent, sk_sent(), sizeof(sent));
+		run_server("cmd t_theirs $t_got $t_s1 $t_s2\nvstr t_got\nt_got\nt_sa\n");
+		sc_run_waiting();
+		Q_strlcat(sent, sk_sent(), sizeof(sent));
+		where = sr_reached(sent);
+
+		if (where)
+		{
+			char typed[3][4096];
+
+			Q_strlcpy(typed[0], sr_typed(server), sizeof(typed[0]));
+			Q_strlcpy(typed[1], sr_typed(both), sizeof(typed[1]));
+			Q_strlcpy(typed[2], sr_typed(line), sizeof(typed[2]));
+			t_fail(__FILE__, __LINE__, "seed %u, case %d (alone: YQ2_FIX512_SEED=%u YQ2_FIX512_CASES=1): "
+				"the private word reached %s. The server's lines: %s The player's: %s%s "
+				"then t_a1, t_a2, the key p, t_a2, the key q, t_sa",
+				first, i, state, where, typed[0], typed[1], typed[2]);
+			break;
+		}
+	}
+}
+
 /* What the player types does not end a line that a server began: it is a line
    of its own, and sent as one (FIX461). */
 PO_CHILD(cmd_send_no_typed_words_behind_a_servers)
