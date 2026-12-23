@@ -3300,6 +3300,28 @@ KeyPreset_LosesAlt(const keyplan_t *p)
 	return loses;
 }
 
+/* The page's first row: under the touch controls' "Con" button, which is drawn
+   over the top of a menu, where the button is drawn; 16 where it is not */
+static int
+KeyPreset_TextTop(void)
+{
+	touch_draw_t list[TOUCH_MAX_DRAW];
+	const float scale = SCR_GetMenuScale();
+	float ppp = 1.0f;
+	const int n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
+	int i, y = 16;
+
+	for (i = 0; i < n; i++)
+	{
+		if (list[i].label && !strcmp(list[i].label, "Con"))
+		{
+			y = Q_max(y, (int)ceilf((list[i].r.y + list[i].r.h) * ppp / scale) + 2);
+		}
+	}
+
+	return y;
+}
+
 /* The page's text from change top on: the heading, then each change as the
    key, what it does now and what it will do, as many as have room above
    the items (one at least, its binding cut until it has). Of a key a server
@@ -3311,7 +3333,7 @@ KeyPreset_Layout(int top, qboolean draw)
 	const keyplan_t *p = &s_keypreset_shown;
 	const int bottom = s_keypreset_confirm_menu.y - 10;
 	char line[512];
-	int i, y = 16, range;
+	int i, y = KeyPreset_TextTop(), range;
 
 	Com_sprintf(line, sizeof(line), (p->num == 1) ? "%s: %d change, none made yet" :
 		p->num ? "%s: %d changes, none made yet" :
@@ -3587,6 +3609,7 @@ KeyPresetsFunc(void *unused)
 	s_keypresets_undo_action.generic.flags |= QMF_LEFT_JUSTIFY;
 	Menu_AddItem(&s_keypresets_menu, (void *)&s_keypresets_undo_action);
 	KeyPresets_Undoable();
+	s_keypresets_menu.cursor = 0;	/* not the row it was left on */
 	Menu_SetStatusBar(&s_keypresets_menu, NULL);
 	s_keypresets_menu.layout = KeyPresets_Layout;
 	Menu_Layout(&s_keypresets_menu);
@@ -8090,15 +8113,23 @@ M_Draw(void)
  * Set only where the platform gives a press a place to be taken at its word
  * (visionOS, IN_MenuPointer in sdl3.c); without it a button is Enter.
  */
-static qboolean m_pointer;
+static qboolean m_pointer, m_pointer_unseen;
 static float m_pointer_x, m_pointer_y;
 
 void
 M_PointerPos(qboolean known, float x, float y)
 {
 	m_pointer = known;
+	m_pointer_unseen = false;
 	m_pointer_x = x;
 	m_pointer_y = y;
+}
+
+/* the press just placed is on a page that no frame has shown: it does nothing */
+void
+M_PointerUnseen(void)
+{
+	m_pointer_unseen = true;
 }
 
 /* a press at x, y; key is what a screen that waits for a key gets */
@@ -8142,7 +8173,7 @@ M_Keydown(int key)
 
 		if (m_pointer && key >= K_MOUSE1 && key <= K_MOUSE5)
 		{
-			s = M_PointerKey(menu, key, m_pointer_x, m_pointer_y);
+			s = m_pointer_unseen ? NULL : M_PointerKey(menu, key, m_pointer_x, m_pointer_y);
 		}
 		else
 		{
