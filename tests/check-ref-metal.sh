@@ -5059,8 +5059,8 @@ seg 5.65 "; temporal through A/B ${rttab:-host test}, $rttab_mut mutants refused
 # rm_rtfx.c (the host's stubs) and rm_metalfx.c and a recording back end. Mutants, each of which must build and
 # fail its own case: the early return for a held scaler dropped (test_held); the prediction's RM_PresBelow
 # skipped, and the predicted refdef at half the height (both in a row of test_first_view's table). TASK375: with
-# them RM_FX_Begin and R_ViewSize (rm_main.c), the sizes said for the video menu; mutant: the size drawn is the one
-# shown (sized_view).
+# them RM_FX_Begin and R_ViewSize (rm_main.c), the sizes said for the video menu; mutant: the width drawn is the
+# one shown (sized_view).
 fxmap_tree() { # <dir> <rm_fxscene.c> <rm_main.c>: fxmap_body.c in <dir> from rm_pure.c and the two files given
 	rm -rf "${1:?}"
 	mkdir -p "$1"
@@ -5099,7 +5099,7 @@ else
 				want=row ;;
 			halfsize) sed '/^RM_PresFirstView(/,/^}/s|^	fd.height = vid.height;$|	fd.height = vid.height / 2;|' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
 				want=row ;;
-			viewsize) sed '/^R_ViewSize(/,/^}/s/(int)in->w, (int)in->h/(int)out->w, (int)out->h/' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
+			viewsize) sed '/^R_ViewSize(/,/^}/s/(int)in->w, /(int)out->w, /' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
 				want=sized_view ;;
 		esac
 		if cmp -s "$rm_dir/rm_fxscene.c" "${tmp:?}/fxmap-scene.c" && cmp -s "$rm_dir/rm_main.c" "${tmp:?}/fxmap-main.c"; then
