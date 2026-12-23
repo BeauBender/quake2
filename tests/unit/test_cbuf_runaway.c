@@ -1564,10 +1564,9 @@ RW_CHILD(runaway_count_after_an_error)
 	rw_games_child((void *)&n);
 }
 
-/* An error ends a run too: the time since an older run is not given to the
-   server's text in the teardown, which loads the player's files. The word in
-   them that the server has made an alias of is a cvar's name. The minute
-   between a run and an error that comes in none is not the server's. */
+/* An error ends a run too: the time since an older run is not given to a
+   server's text that runs as the connection ends. The minute between a run and
+   an error that comes in none is not the server's. */
 static void
 rw_error_child(void *arg)
 {
@@ -1576,12 +1575,12 @@ rw_error_child(void *arg)
 
 	rw_setup(1 << 30);
 	stub_client_connect();
-	Cvar_Get("sensitivity", "3", 0);
+	Cvar_Get("t_rwvar", "3", 0);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);
-	rw_file("t_rwhome/autoexec.cfg", "sensitivity 3\nt_mark 6\n");
+	rw_file("t_rwhome/autoexec.cfg", "t_rwvar 3\nt_mark 6\n");
 	rw_file("t_rwsrv/autoexec.cfg", "t_mark 5\n");
 	rw_run("game t_rwhome\n", false);
-	rw_run("alias t t_mark 7\nalias sensitivity \"t_round;t_slow 3000;sensitivity\"\ngame t_rwsrv\n", true);
+	rw_run("alias t t_mark 7\nalias t_rwvar \"t_round;t_slow 3000;t_rwvar\"\ngame t_rwsrv\n", true);
 	cbuf_test_usec += 3600000000LL;
 	rw_forget();
 	Cbuf_NewFrame();
@@ -2144,6 +2143,125 @@ RW_CHILD(server_has_long_config_files_loaded)
 		T_EQ_INT(marks[6], 1);
 		T_EQ_INT(rw_said(STOPPED), 0);
 	}
+}
+
+static void
+T_Latched_f(void)
+{
+	Cvar_GetLatchedVars();
+}
+
+/* Such files have a limit more, and not one for each line of the load. Files
+   whose directory waited for the next game have the player's alone, also when a
+   connection has ended in front of it. */
+RW_CHILD(server_has_too_long_config_files_loaded)
+{
+	static char text[2 * 16000 + 1];
+	int i;
+
+	rw_dirs_setup();
+	Cmd_AddCommand("t_latched", T_Latched_f);
+	rw_run("alias t t_round\n", false);
+
+	for (i = 0; i < 16000; i++)
+	{
+		strcpy(text + 2 * i, "t\n");
+	}
+
+	rw_file("a/autoexec.cfg", text);
+	Cbuf_AddServerText("game a\n");
+	rw_to_end(1);
+	T_CHECK(rounds >= STARTS && rounds <= 2 * STARTS);
+	T_EQ_INT(rw_said(STOPPED), 1);
+
+	rw_file("t_mine/autoexec.cfg", text);
+	Com_SetServerState(2); /* ss_game: any nonzero state latches */
+	CL_Disconnect();
+	Com_SetServerState(0);
+	T_EQ_STR(Cvar_VariableString("game"), "a");
+	rw_forget();
+	Cbuf_AddText("t_latched\n");
+	rw_to_end(1);
+	T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+	T_CHECK(rounds > STARTS / 2 && rounds < STARTS);
+	T_EQ_INT(rw_said(STOPPED), 1);
+}
+
+/* The player's text has started as much as it may, and no more, in front of a
+   server's change of the directory: the files run whole. */
+RW_CHILD(server_has_files_loaded_behind_the_players_last_text)
+{
+	int i;
+
+	rw_dirs_setup();
+	rw_run("alias t t_round\n", false);
+	rw_forget();
+
+	for (i = 0; i < STARTS; i++)
+	{
+		Cbuf_AddText("t\n");
+	}
+
+	Cbuf_AddServerText("game a\n");
+	rw_to_end(1);
+	T_EQ_INT(rounds, STARTS + 1);
+	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(rw_said(STOPPED), 0);
+}
+
+/* A loop of the player's in the files of two directories, in front of which a
+   server's alias names the other one: the load that waits is dropped with the
+   loop, as what else lines have queued, and does not begin it in each frame. */
+RW_CHILD(server_has_files_loaded_in_a_players_loop)
+{
+	rw_dirs_setup();
+	rw_run("alias t_loop t_loop\n", false);
+	rw_run("alias t_to_a \"game a\"\nalias t_to_b \"game b\"\n", true);
+	rw_file("a/autoexec.cfg", "t_round\nt_to_b\nt_loop\n");
+	rw_file("b/autoexec.cfg", "t_round\nt_to_a\nt_loop\n");
+	rw_forget();
+	Cbuf_AddServerText("game a\n");
+	rw_to_end(1);
+	T_EQ_INT(rounds, 1);
+	T_EQ_INT(rw_said(STOPPED), 1);
+	rw_next_command_runs();
+}
+
+/* t_queues: a command that queues a line; t_whose says whose that line is */
+static void
+T_Queues_f(void)
+{
+	Cbuf_AddText("wait\nt_whose\n");
+}
+
+static void
+T_Whose_f(void)
+{
+	T_Mark_f();
+	marks[3] += Cbuf_ExecutingLineForServer() && Cbuf_ExecutingServerText();
+}
+
+/* What a line of the player's files queues with a server's value in it is no
+   line of the load itself: it stays when another load comes, and it is still
+   one that a server made run, which is not sent to it. */
+RW_CHILD(server_names_a_directory_and_a_line_with_its_value_waits)
+{
+	rw_dirs_setup();
+	Cmd_AddCommand("t_queues", T_Queues_f);
+	Cmd_AddCommand("t_whose", T_Whose_f);
+	rw_run("set t_theirs x\n", true);
+	rw_file("a/autoexec.cfg", "t_queues $t_theirs\n");
+	rw_forget();
+	Cbuf_AddServerText("game a\n");
+	rw_frame();
+	rw_wait_lasts();
+	rw_begin_message();
+	rw_name("b");
+	rw_parse();
+	rw_to_end(1);
+	T_EQ_INT(marks[0], 1);
+	T_EQ_INT(marks[3], 1);
+	T_EQ_INT(marks[5], 1);
 }
 
 /* Only the load that waits is replaced by the next one: what the player typed

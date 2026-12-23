@@ -1107,9 +1107,9 @@ Cvar_RefusedValue(const cvar_t *var, const char *value)
 /*
  * False if the write was refused, with a line, but for a server's change of the
  * game directory behind the one line that a frame has for it (Cbuf_MayStart), or
- * by a message (Cvar_SetByServer). Then it has changed nothing
- * and run no line, and the caller changes nothing that goes with the value:
- * a flag (FIX103), the player's own game directory (FIX507).
+ * by a message, whose reader says it (Cvar_SetByServer). Then it has changed
+ * nothing and run no line, and the caller changes nothing that goes with the
+ * value: a flag (FIX103), the player's own game directory (FIX507).
  */
 static qboolean
 Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
@@ -1399,7 +1399,7 @@ Cvar_SetValueByPlayer(const char *var_name, float value)
  * writes it (FIX454): the game directory of its connect message. As with a
  * line, a write that changes nothing changes no owner. False if the server has
  * changed the directory too often in this frame (Cbuf_MayChangeGame, FIX516).
- * A value that no cvar of its kind takes is refused with a line, as ever.
+ * A name that no info string can hold is refused with a line, and true.
  */
 qboolean
 Cvar_SetByServer(const char *var_name, const char *value)
