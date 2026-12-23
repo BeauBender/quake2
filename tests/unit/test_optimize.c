@@ -1376,6 +1376,181 @@ TEST(optimize_keep_of_a_servers_own_number)
 	Restore();
 }
 
+/* FIX510: every row of the presets that the search reads as the player's (Opt_Settings), with a value that is not its
+   default, "0" for each */
+static const struct
+{
+	const char *cvar, *value;
+} searched[] = {
+	{ "r_metalfx", "2" },
+	{ "r_metalfx_scale", "1" },
+	{ "r_rt_shadows", "1" },
+	{ "r_rt_sun", "1" },
+	{ "r_rt_ao", "1" },
+	{ "r_rt_water", "1" },
+	{ "r_hdr", "1" },
+};
+
+static const char *const searched_ranks[] = {
+	"resolution", "upscale", "denoise", "hdr", "rt", "rt resolution hdr upscale denoise presentation"
+};
+
+/* those rows at their defaults, the player's, whoever wrote them last */
+static void
+SearchedReset(void)
+{
+	for (int i = 0; i < (int)ARRLEN(searched); i++)
+	{
+		Cvar_SetByPlayer(searched[i].cvar, "0");
+	}
+}
+
+/* what Frames holds the tuning cvars to: as they are now */
+static void
+KeepBefore(void)
+{
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		snprintf(before[i], sizeof(before[i]), "%s", Cvar_VariableString(VidRules_PresetCvar(i, NULL)));
+	}
+}
+
+/*
+ * A run in which no trial meets the target, as text: the B side of each play after the probe's, and the report. line,
+ * when not NULL, is the player's, run while the probe plays. A trial of a smaller view has a scaler on the B side, or it
+ * is drawn at full size.
+ */
+static void
+SearchedRun(const char *rank, char *line, char *log, size_t len)
+{
+	size_t at = 0;
+	int guard = 0;
+
+	KeepBefore();
+	fast_when = "no candidate is fast";
+	Cvar_Set("optimize_warmup", "0");
+	Cvar_Set("optimize_rank", rank);
+	Cmd_ExecuteString("optimize run");
+	T_EQ_STR(Cvar_VariableString("optimize_state"), "2");
+
+	if (line)
+	{
+		Cmd_ExecuteString(line);
+		KeepBefore();
+	}
+
+	Demo(20);   /* the probe */
+
+	while (Optimize_Running() && guard++ < 20 && at < len)
+	{
+		const char *b = Cvar_VariableString("r_rt_ab");
+		const char *scale = strstr(b, "r_metalfx_scale=");
+		const float v = scale ? (float)atof(strchr(scale, '=') + 1) : 0;
+
+		if (guard > 1 && strstr(rank, "resolution") && v < 1 && strstr(b, "r_metalfx=0;"))
+		{
+			t_fail(__FILE__, __LINE__, "rank %s: no scaler draws the smaller view of %s", rank, b);
+		}
+
+		at += (size_t)snprintf(log + at, len - at, "%s\n", b);
+		Demo(20);
+	}
+
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CHECK(guard > 1);   /* the player's settings and a trial at least */
+	t_console_reset();
+	Cmd_ExecuteString("optimize report");
+	at += (at < len) ? (size_t)snprintf(log + at, len - at, "%s", t_console()) : 0;
+	T_CHECK(at < len);
+	t_console_reset();
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+}
+
+/*
+ * FIX510: the search counts on what the B side draws. That side holds the default of a row that a server wrote, or whose
+ * value a preset may not hold (RTPreset_RowValue): the run over such a row is the run over its default, each play and
+ * each line of the report.
+ */
+TEST(optimize_searches_what_the_b_side_draws)
+{
+	static char want[32768], got[32768];
+
+	Fresh();
+
+	for (int r = 0; r < (int)ARRLEN(searched_ranks); r++)
+	{
+		SearchedReset();
+		SearchedRun(searched_ranks[r], NULL, want, sizeof(want));
+
+		for (int i = 0; i < 2 * (int)ARRLEN(searched); i++)
+		{
+			const char *cvar = searched[i / 2].cvar;
+			const char *value = searched[i / 2].value;
+
+			SearchedReset();
+
+			if (i & 1)
+			{
+				Cvar_SetByPlayer(cvar, va("%s;", value));
+			}
+			else
+			{
+				Cmd_ExecuteServerString(va("set %s %s", cvar, value));
+			}
+
+			OPT_REQUIRE(Cvar_VariableValue(cvar) == (float)atof(value));
+			SearchedRun(searched_ranks[r], NULL, got, sizeof(got));
+
+			if (strcmp(got, want))
+			{
+				t_fail(__FILE__, __LINE__, "rank %s, %s %s %s: the run is not the one over the default:\n%s\nwant:\n%s",
+					searched_ranks[r], cvar, value, (i & 1) ? "with a ';'" : "of a server's", got, want);
+			}
+		}
+	}
+
+	SearchedReset();
+	Restore();
+}
+
+/*
+ * FIX510: the game that the benchmark ends may have been the server's, and the player's config files, which run again
+ * then, put the player's own values back while the probe plays: the search takes these, as the trials do.
+ */
+TEST(optimize_searches_the_values_back_after_the_probe)
+{
+	static char want[32768], got[32768];
+
+	Fresh();
+
+	for (int r = 0; r < (int)ARRLEN(searched_ranks); r++)
+	{
+		for (int i = 0; i < (int)ARRLEN(searched); i++)
+		{
+			const char *line = va("set %s %s", searched[i].cvar, searched[i].value);
+			char own[64];
+
+			Q_strlcpy(own, line, sizeof(own));
+			SearchedReset();
+			Cmd_ExecuteString(own);
+			SearchedRun(searched_ranks[r], NULL, want, sizeof(want));
+			SearchedReset();
+			Cmd_ExecuteServerString(va("set %s 0.5", searched[i].cvar));
+			OPT_REQUIRE(Cvar_ServerWrote(searched[i].cvar));
+			SearchedRun(searched_ranks[r], own, got, sizeof(got));
+
+			if (strcmp(got, want))
+			{
+				t_fail(__FILE__, __LINE__, "rank %s, %s: the run is not the one over the player's value:\n%s\nwant:\n%s",
+					searched_ranks[r], own, got, want);
+			}
+		}
+	}
+
+	SearchedReset();
+	Restore();
+}
+
 /* TASK332 review: a value a preset may not hold is no change: before is the default there, as on B */
 TEST(optimize_rows_before_read_as_b_reads_them)
 {
