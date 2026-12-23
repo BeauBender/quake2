@@ -16,6 +16,11 @@
 # copies of the Makefile, and requires the check to refuse every copy; the
 # number of mutants and cases is printed.
 #
+# TASK320: the doc's list of the fields of the gate's record ("The gate's
+# record") is, in its order, the keys of a line that scripts/gate-times.sh
+# writes, here into a scratch repository. A writer that renames a key and a doc
+# without a bullet are refused.
+#
 # Usage: tests/check-unittest-doc.sh [Makefile doc]
 set -eu
 cd "$(dirname "$0")/.."
@@ -76,14 +81,41 @@ if [ "$count" -lt 1 ]; then
 	exit 1
 fi
 
+# keys WRITER OUT: the keys of the line that WRITER writes, one a line (the
+# line has no check and no failure, so no value looks like a key)
+keys() {
+	rm -rf "${tmpd:?}/repo"
+	mkdir "${tmpd:?}/repo"
+	cp "$1" "${tmpd:?}/repo/writer.sh"
+	(
+		# shellcheck disable=SC2046 # the names have no blank
+		unset $(git rev-parse --local-env-vars)
+		cd "${tmpd:?}/repo" && git init -q --template= && git config maintenance.auto false &&
+			sh writer.sh record pass 0 0 '{ 1.00 2.00 3.00 }' '' '' ''
+	)
+	grep -oE '"[a-z_0-9]+":' "${tmpd:?}/repo/.git/gate-times.jsonl" | tr -d '":' > "$2"
+}
+
+# fields DOC KEYS: the names that head the bullets of that list are KEYS
+fields() {
+	awk '/^The fields, in this order:$/ { on = 1; next }
+		on && /^[^- ]/ { exit }
+		on && /^- `/ { sub(/`:.*/, ""); gsub(/[-`,]/, " "); $1 = $1; print }' "$1" | tr ' ' '\n' > "${tmpd:?}/fields"
+	cmp -s "${tmpd:?}/fields" "$2" && return 0
+	echo "check-unittest-doc: $1 lists the fields of the gate's record as: $(tr '\n' ' ' < "${tmpd:?}/fields"); scripts/gate-times.sh writes: $(tr '\n' ' ' < "$2")"
+	return 1
+}
+
 fail=0
 check "$doc" "${tmpd:?}/linked" || fail=1
+keys scripts/gate-times.sh "${tmpd:?}/keys"
+fields "$doc" "${tmpd:?}/keys" || fail=1
 
-# refused DESC DOC NAMES: the check must refuse the pair
+# refused DESC DOC NAMES [RULE]: RULE, or check, must refuse the pair
 m=0
 refused() {
 	m=$((m + 1))
-	if check "$2" "$3" >/dev/null; then
+	if "${4:-check}" "$2" "$3" >/dev/null; then
 		echo "check-unittest-doc: $1 was NOT refused"
 		fail=1
 	fi
@@ -126,13 +158,21 @@ if [ -z "${1:-}" ]; then
 		fail=1
 	fi
 	refused "case TEST_OBJS += cl_unnamed.o" "$doc" "${tmpd:?}/mut.names"
+
+	# the gate's record: a key renamed in the writer, a bullet gone from the doc
+	sed 's/\\"wall_s\\"/\\"wall\\"/' scripts/gate-times.sh > "${tmpd:?}/writer.sh"
+	keys "${tmpd:?}/writer.sh" "${tmpd:?}/mut.keys"
+	grep -qx wall "${tmpd:?}/mut.keys" || { echo "check-unittest-doc: the mutant writer has no key wall"; fail=1; }
+	refused "a renamed key of the gate's record" "$doc" "${tmpd:?}/mut.keys" fields
+	sed '/^- `wall_s`:/d' "$doc" > "${tmpd:?}/mut.md"
+	refused "a doc without the bullet of wall_s" "${tmpd:?}/mut.md" "${tmpd:?}/keys" fields
 fi
 
 if [ "$fail" != 0 ]; then
 	exit 1
 fi
 if [ -z "${1:-}" ]; then
-	echo "check-unittest-doc: ok, $count files named, $m mutants and cases refused"
+	echo "check-unittest-doc: ok, $count files named, $(wc -l < "${tmpd:?}/keys" | tr -d ' ') fields of the gate's record, $m mutants and cases refused"
 else
 	echo "check-unittest-doc: ok, $count files named, rules only"
 fi

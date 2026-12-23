@@ -1589,6 +1589,9 @@ PROC_BOUND=10
 # lines, whatever the host's speed. PROC_HANG is then its bound: it only
 # reports a hang (proc_hung), and no verdict waits for it.
 PROC_HANG=300
+# every sv_ case below is called somewhere (TASK320)
+. "$here/tests/lib/cases.sh"
+cases_called "$here/tests/check-bounded-run.sh" sv_ || fails="$fails cases-called"
 # proc_hung: true when the last proc_await failed at its bound, not at end of file
 proc_hung() { [ "$(date +%s)" -ge "${_pa_end:-0}" ]; }
 # proc_launched: after proc_open, "exec 3> <fifo>" and a launch with

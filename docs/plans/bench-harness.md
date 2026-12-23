@@ -48,7 +48,7 @@ The lock is re-entrant: the lock shell exports `BENCH_LOCK_TOKEN` to its command
 
 `bench.sh lock run --quiet` also writes the quiet marker beside the lock while it holds it (TASK166, under "Determinism").
 
-`bench.sh lock status` prints `lock=free`, or `lock=held` with the holder's label, pids, liveness and start time (never a path); then one line per live waiter, in the order they get the lock: `waiter=<n> label=<label> pid=<pid> since=<UTC>`.
+`bench.sh lock status` prints `lock=free`, or `lock=held` with the holder's label, pids, liveness and start time (never a path); then one line per live waiter, in the order they get the lock: `waiter=<n> label=<label> pid=<pid> since=<UTC> needs=<a,b>`. The other kinds of line, and the order of all of them, are in [doc/085](../../doc/085_unittests.md).
 
 The measuring commands (`baseline put`, `drift`) take the lock by becoming a lock shell (`exec`) that runs the measurement under it, so a signal to them reaches the lock shell's trap with no extra process in between.
 
