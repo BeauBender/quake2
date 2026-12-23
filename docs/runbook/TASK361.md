@@ -125,11 +125,11 @@ names they can make:
 | `screenshot` | `<game directory>/scrnshot/q2_<number>.tga` |
 | `download` and the server's own downloads | `<game directory>/<path>`, through `CL_DownloadFilter` |
 | `game`, `disconnect`, `quit` | `<game directory>/config.cfg`; `quit` also `console_history.txt` in the home directory |
-| `set logfile`, `set log_stats` | `<game directory>/qconsole.log`; `stats.log` in the working directory |
 | `sv writeip` | `<game>/listip.cfg` in the working directory |
 
 `import_md5`, `upscale_textures`, `setenv` and `in_probe script` are refused
-from a server. None of the names is `datadir.path`, and the game directory is
+from a server, and since [FIX435](FIX435.md) `set logfile` and `set log_stats`
+are too. None of the names is `datadir.path`, and the game directory is
 a directory below the home directory. Two ways to the file were left, and
 were closed:
 

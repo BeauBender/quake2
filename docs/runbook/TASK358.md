@@ -186,7 +186,8 @@ for the simulator by that run.
 So nothing here has shown the event path of `sdl3.c` running: SDL's finger events, the window's real safe area, the
 on-screen keyboard over a text field. The app opens in portrait since [FIX207](FIX207.md); no tap was run there either.
 
-To do it, on an iPhone 17 and on an iPad Air 11-inch (M3), in landscape:
+To do it, on an iPhone 17 and on an iPad Air 11-inch (M3), in landscape (turn the device first: the app opens as it is
+held, and a new simulator is upright):
 
     CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE" IOS_SIM_TYPE="iPhone 17" IOS_SIM_RUN_SECONDS=900 \
       scripts/ios-sim.sh run --out DIR --data DATA \

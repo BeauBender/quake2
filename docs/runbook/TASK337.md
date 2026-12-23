@@ -165,9 +165,10 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
 - "undo" also brings back a binding a server had set on a key when the preset was applied: the server's text is in
   effect again, still marked as the server's, and `config.cfg` saves the player's own binding of that key, as before
   the apply.
-- A choice, "apply" and "undo" pressed while a server's line runs (`skins`, `precache` and a level load pump the
-  input) are ignored: the page, the list, its note, the cursor and the held undo stay, and the same press works later,
-  except an "undo" after that line changed the game directory: the next draw drops the undo.
+- A finger's tap on a choice, "apply" or "undo" while a server's line runs (`skins`, `precache` and a level load pump
+  the input) is ignored: the page, the list, its note and the held undo stay, and the same tap works later, except an
+  "undo" after that line changed the game directory: the next draw drops the undo. A key, a controller's button and
+  visionOS's pinch act at once: since FIX457 they are the player's whatever line runs ([FIX443](FIX443.md)).
 - A server that holds back a new directory's `config.cfg` with `wait` can make an undo outlive the change of
   directory: an "apply" in that window records the new directory with the old bindings. That is accepted, since the
   player must press both "apply" and "undo", and what comes back is what the keys held at the apply: the player's old
