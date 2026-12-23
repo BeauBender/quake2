@@ -367,6 +367,13 @@ gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate
 # plain cases alone. Every mutant runs whenever every check does (each reason
 # above), and when that selector fails or prints a name that is not a
 # check it was given, or one twice.
+#
+# A change of text only (PERF16, docs/runbook/PERF16.md) runs the short check:
+# the checks that read a text, and no build, unit test or other check. When
+# the checks were chosen with no doubt, scripts/text-select.sh, in its version
+# at the merge base, decides from the same changed paths and names those
+# checks. The gate is the full one, as above, when it says no, is not there or
+# fails, or prints no name, one that is not a check, or one twice.
 gate_why=
 gate_skip=
 gate_tmp=
@@ -447,12 +454,26 @@ if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then
 		gate_mut=
 	fi
 fi
+gate_text=
+if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then
+	if ! git show "$gate_base:scripts/text-select.sh" > "$gate_tmp/text-select" 2> /dev/null ||
+		! bash "$gate_tmp/text-select" "$gate_base" "$gate_tmp/changed" > "$gate_tmp/text" 2> /dev/null ||
+		! gate_text=$(gate_list "$gate_tmp/text" "$gate_names"); then
+		gate_text=
+	fi
+fi
 if [ -n "$gate_tmp" ]; then
 	rm -rf "$gate_tmp"
 fi
 if [ -z "$gate_why" ]; then
 	for gate_t in $gate_hall; do
 		case " $gate_hsel " in *" $gate_t "*) ;; *) gate_skip="$gate_skip${gate_skip:+ }$gate_t" ;; esac
+	done
+fi
+if [ -n "$gate_text" ]; then
+	gate_skip=
+	for gate_t in $gate_names; do
+		case " $gate_text " in *" $gate_t "*) ;; *) gate_skip="$gate_skip${gate_skip:+ }$gate_t" ;; esac
 	done
 fi
 if [ -n "$gate_skip" ]; then
@@ -469,6 +490,7 @@ if [ -n "$gate_skip" ]; then
 	if [ -n "$gate_why" ]; then
 		unset GLOBIGNORE
 		gate_skip=
+		gate_text=
 	fi
 fi
 # gate_serial and gate_first keep only the checks that run: the scheduler
@@ -495,6 +517,8 @@ if [ -z "$gate_why" ]; then
 fi
 if [ -n "$gate_why" ]; then
 	gate_say "test.sh: every check runs: $gate_why"
+elif [ -n "$gate_text" ]; then
+	gate_say "test.sh: the short check: every path changed since the merge base with origin/main is a text that no build, unit test or other check reads (scripts/text-select.sh; GATE_ALL=1 runs the full gate); only these run: $gate_text"
 elif [ -n "$gate_none" ] && [ -n "$gate_skip" ]; then
 	gate_say "test.sh: no harness check runs, as in CI: the selector chose none, since no path changed since the merge base with origin/main is one a harness check reads (tests/ci-map.txt; GATE_ALL=1 runs them); left out: $gate_skip"
 elif [ -n "$gate_skip" ]; then
@@ -580,6 +604,14 @@ gate_sched=$!
 set +m
 wait "$gate_sched"
 trap - HUP INT TERM
+
+# a change of text only: no other check, no build and no unit test reads it
+if [ -n "$gate_text" ]; then
+	gate_step=
+	echo "test.sh: the gate passed in $(($(date +%s) - gate_t0)) s: the short check of a change of text only"
+	gate_passed=1
+	exit 0
+fi
 
 gate_step="HDR GPU probe"
 gate_hdr_read
