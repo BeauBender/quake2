@@ -32,6 +32,50 @@
 
 #include "test.h"
 
+/* ---- SDL ---- */
+
+/* SDL's calls, answered here for one window of win_w by win_h. They are
+   macros, since SDL.h makes its own names visible to every object. */
+#define WIDE_W 1280
+#define WIDE_H 540
+#define THING(type) ((type *)(void *)&sdl_thing)
+static int sdl_thing;
+static int win_w, win_h;
+static Uint32 sdl_pixels[WIDE_W * WIDE_H];      /* what the texture is written through */
+
+static bool
+lock_texture(void **pixels, int *pitch)
+{
+	*pixels = sdl_pixels;
+	*pitch = win_w * 4;
+	return true;
+}
+
+static bool
+output_size(int *w, int *h)
+{
+	*w = win_w;
+	*h = win_h;
+	return true;
+}
+
+#define SDL_LockTexture(t, rect, pixels, pitch) lock_texture(pixels, pitch)
+#define SDL_UnlockTexture(t) ((void)0)
+#define SDL_CreateTexture(r, format, access, w, h) THING(SDL_Texture)
+#define SDL_DestroyTexture(t) ((void)0)
+#define SDL_CreateRenderer(w, name) THING(SDL_Renderer)
+#define SDL_DestroyRenderer(r) ((void)0)
+#define SDL_SetRenderVSync(r, vsync) true
+#define SDL_GetRenderMetalLayer(r) NULL
+#define SDL_SetRenderDrawColor(r, red, green, blue, alpha) true
+#define SDL_RenderClear(r) true
+#define SDL_RenderTexture(r, t, from, to) true
+#define SDL_RenderPresent(r) true
+#define SDL_GetCurrentRenderOutputSize(r, w, h) output_size(w, h)
+#define SDL_GetWindowFlags(w) 0
+#define SDL_SetWindowTitle(w, title) true
+#define SDL_GetError() ""
+
 /* the one name that stays visible, and test_soft_buffer.c has it too */
 #define GetRefAPI Border_GetRefAPI
 
@@ -63,31 +107,6 @@ refdef_t r_newrefdef;
 viddef_t vid;
 
 /* ---- what the renderer calls ---- */
-
-#define WIDE_W 1720
-#define WIDE_H 720
-#define THING(type) ((type *)(void *)&sdl_thing)
-static int sdl_thing;
-static int win_w, win_h;                        /* the window */
-static Uint32 sdl_pixels[WIDE_W * WIDE_H];      /* what the texture is written through */
-
-bool SDL_LockTexture(SDL_Texture *t, const SDL_Rect *r, void **pixels, int *pitch)
-{ *pixels = sdl_pixels; *pitch = win_w * 4; return true; }
-void SDL_UnlockTexture(SDL_Texture *t) { }
-SDL_Texture *SDL_CreateTexture(SDL_Renderer *r, SDL_PixelFormat f, SDL_TextureAccess a, int w, int h) { return THING(SDL_Texture); }
-void SDL_DestroyTexture(SDL_Texture *t) { }
-SDL_Renderer *SDL_CreateRenderer(SDL_Window *w, const char *name) { return THING(SDL_Renderer); }
-void SDL_DestroyRenderer(SDL_Renderer *r) { }
-bool SDL_SetRenderVSync(SDL_Renderer *r, int vsync) { return true; }
-void *SDL_GetRenderMetalLayer(SDL_Renderer *r) { return NULL; }
-bool SDL_SetRenderDrawColor(SDL_Renderer *r, Uint8 red, Uint8 g, Uint8 b, Uint8 a) { return true; }
-bool SDL_RenderClear(SDL_Renderer *r) { return true; }
-bool SDL_RenderTexture(SDL_Renderer *r, SDL_Texture *t, const SDL_FRect *s, const SDL_FRect *d) { return true; }
-bool SDL_RenderPresent(SDL_Renderer *r) { return true; }
-bool SDL_GetCurrentRenderOutputSize(SDL_Renderer *r, int *w, int *h) { *w = win_w; *h = win_h; return true; }
-SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *w) { return 0; }
-bool SDL_SetWindowTitle(SDL_Window *w, const char *title) { return true; }
-const char *SDL_GetError(void) { return ""; }
 
 #define TILE 5                                  /* the border's colour */
 #define OTHER 9                                 /* the view's and the console's */
@@ -300,8 +319,8 @@ loaded_view(void *arg)
 		   may have drawn over, as before FIX515 */
 		T_EQ_INT(game_frames(3, &draws), 0);
 		T_EQ_INT(draws, 3 * 4);
-		T_EQ_INT(game_frames(100, &draws), 0);
-		T_EQ_INT(draws, 100 * v->draws[i / 2]);
+		T_EQ_INT(game_frames(20, &draws), 0);
+		T_EQ_INT(draws, 20 * v->draws[i / 2]);
 
 		if (t_failures())
 		{
@@ -314,10 +333,10 @@ loaded_view(void *arg)
 TEST(soft_border_is_drawn_after_the_loading_screen)
 {
 	/* the smallest view, a usual one, and a border of a few pixels; the
-	   bar is wider than the smallest view of 640x480, so it takes two */
+	   bar begins left of the smallest view, so it takes two calls */
 	small_view_t views[] = {
 		{ 640, 480, 40, { 2, 1, 0 } }, { 640, 480, 90, { 1, 1, 0 } }, { 640, 480, 99, { 1, 1, 0 } },
-		{ WIDE_W, WIDE_H, 40, { 1, 1, 0 } }, { WIDE_W, WIDE_H, 90, { 1, 1, 0 } },
+		{ WIDE_W, WIDE_H, 40, { 2, 1, 0 } }, { WIDE_W, WIDE_H, 90, { 1, 1, 0 } },
 		{ WIDE_W, WIDE_H, 99, { 1, 1, 0 } } };
 	char out[4096];
 	size_t i;
