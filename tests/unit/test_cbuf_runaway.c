@@ -1316,6 +1316,28 @@ RW_CHILD(runaway_count_after_an_error)
 	rw_games_child((void *)&n);
 }
 
+/* A line that ends every line that runs, as Com_Error does, and comes back:
+   the count of the calls does not go below zero, and the next runs have
+   their bound. */
+RW_CHILD(runaway_count_after_a_reset)
+{
+	int i;
+
+	rw_setup(STARTS + 1);
+	Cmd_AddCommand("t_reset", Cbuf_ResetSource);
+	rw_run("alias t_a0 \"t_round;t_a0\"\n", false);
+
+	for (i = 0; i < 2; i++)
+	{
+		rw_run("t_reset\n", false);
+		rw_forget();
+		rw_run("t_a0\n", false);
+		T_EQ_INT(rounds, STARTS);
+		T_EQ_INT(rw_said(STOPPED), 1);
+		rw_next_command_runs();
+	}
+}
+
 /* ------------------------------------------------------------------ */
 
 #define WALKS 5 /* in one child */

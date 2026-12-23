@@ -1013,7 +1013,11 @@ Cbuf_Execute(void)
 		}
 	}
 
-	cbuf_nested--;
+	/* a line can have reset the source, and come back (Cbuf_ResetSource) */
+	if (cbuf_nested > 0)
+	{
+		cbuf_nested--;
+	}
 }
 
 /*
