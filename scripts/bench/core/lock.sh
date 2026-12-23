@@ -20,10 +20,13 @@
 #
 # lock run becomes (exec) the grant, so the lock run's pid is the grant's,
 # and the grant runs the internal command "bench.sh lock held" once the
-# set is granted: the lock shell. Before anything else it waits while a
-# process group that an earlier hold recorded still has a member (a hold
-# ended by KILL: Signals, below; FIX425), within what is left of the wait,
-# then 75. It writes a lock.log row (granted, with
+# set is granted: the lock shell. It first takes <state>/lock (the bridge,
+# below), and then, before its command, waits while a process group that an
+# earlier hold recorded still has a member (a hold ended by KILL: Signals,
+# below; FIX425), within what is left of the wait, then 75; the one such
+# group it does not wait for is the group it was itself called from (that
+# of an ancestor: the command of a KILLed hold that calls lock run). It
+# writes a lock.log row (granted, with
 # the label, the needs and the seconds waited), the quiet marker with
 # --quiet, and runs the command under the process supervisor, which starts
 # it as "bench.sh lock command": that records the command's process group
@@ -88,7 +91,10 @@
 # command, in a group of its own, runs on. A TERM to that group ends the
 # watcher first, whoever sent it, and a KILL of the grant after that does
 # not reach a member that ignores TERM (the header of grant.c).
-# No command of this tree starts beside one that such a KILL left running
+# No command of this tree starts beside one that such a KILL left running,
+# but one that it calls itself, by a lock run of its own or of a
+# descendant's (bench_lock_left: the group of an ancestor is not waited
+# for, as a nested call under a live hold passes through)
 # (FIX425, docs/runbook/FIX425.md): the command's group is on record from
 # before its start (cmd.<pgid>, below), a KILLed lock shell removes no
 # record, and the next lock shell waits while a recorded group of an

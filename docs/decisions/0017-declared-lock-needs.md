@@ -130,9 +130,10 @@ An entry point that runs several declared jobs in one hold (the gate,
    shows that exit, so there it is only the KILL, and the grant's line says
    so.
    *Amended 2026-12-23 (FIX425).* A granted `lock run` starts its command
-   only when no process group that an earlier hold recorded has a member:
-   the lock shell waits for such a group within `BENCH_LOCK_WAIT`, then
-   exits 75 ([the runbook](../runbook/FIX425.md)).
+   only when no process group that an earlier hold recorded has a member,
+   the group that it was itself called from (its own or an ancestor's)
+   excepted: the lock shell waits for any other such group within
+   `BENCH_LOCK_WAIT`, then exits 75 ([the runbook](../runbook/FIX425.md)).
 5. **Quiet.** A `timing` grant writes the quiet marker as `lock run
    --quiet` does, and the per-run `quiet=` flag and the refusal of a set
    that was not quiet stay as they are. The quiet check's thresholds are

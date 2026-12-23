@@ -404,7 +404,9 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   earlier hold recorded before its `lock run` or its lock shell was ended
   by KILL (FIX425; `lock status` shows that hold as `stale=<token> ...`,
   and the `lock run` that waits as `lock=held`, with its command not
-  started).
+  started). The one such group it does not wait for is the group it was
+  itself called from, its own or an ancestor's: the command of a hold that
+  was ended by KILL can still call `lock run`.
   `lock status`
   shows each holder (its label, pid, needs and since) and each waiter in
   the order they are served. While the bridge to an older tree's mkdir

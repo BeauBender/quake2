@@ -113,3 +113,4 @@ tests/metalfx-report-helper.py|2|copytree(src, dst)|reports of the self-test
 tests/metalfx-report-helper.py|4|os.listdir(...|scratch
 tests/unit/main.c|1|opendir(path)|the suite's scratch directory
 tests/unit/test_md5import.c|1|opendir(dir)|the suite's scratch directory
+scripts/bench/core/lock.sh|1|for _ls_x in "$_ls_d"/*|the state of the lock

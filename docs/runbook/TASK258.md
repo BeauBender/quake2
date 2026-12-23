@@ -507,7 +507,9 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   before 3b-2 (one that still defines `bench_lock_acquire`). The removal also takes
   FIX324's additions: `bench_lock_old_records`, `bench_lock_old_recs_live`,
   `bench_lock_old_where`, `bench_lock_old_met`, `bench_lock_status_bridge`,
-  `bench_lock_word`, `bench_lock_old_holder` (the one reader of the holder file),
+  `bench_lock_word`, `bench_lock_old_holder` (the one reader of the holder file; since
+  [FIX425](FIX425.md) `bench_lock_command` reads it too, before it starts a hold's
+  command, and that check needs its replacement first: FIX425, "What stays open"),
   `bench_lock_hand_rm` as the bridge line uses it, the `bridge=held`, `lock=waiting`
   and `bridge-older=` lines of `lock status` (with their `alive=unknown
   holder=not-regular` form for a holder file that is not a regular file, and the
