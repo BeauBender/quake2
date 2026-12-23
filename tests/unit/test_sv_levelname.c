@@ -3182,10 +3182,12 @@ t482_none_child(void *arg)
 	t455_own(r->way, r->cmd);
 	T_EQ_INT(Com_ServerState(), ss_dead);
 
-	for (i = 0; i < 2; i++)
+	/* the player's first: it ends a `game` that still waits */
+	for (i = 1; i >= 0; i--)
 	{
 		SV_Shutdown("", false);
 		t455_player(va("game \"%s\"\n", dirs[i]));
+		t479_in_use(__LINE__, dirs[i]);
 
 		if (t482_files() != files[i])
 		{

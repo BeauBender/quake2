@@ -1898,6 +1898,19 @@ TEST(gender_of_a_servers_skin_is_not_saved)
 		{{"set skin crackhor/athena\n", "set skin cyborg/oni911\n"}, "male"},
 		{{"set skin tank/red\n", "set rate 7777\n"}, "none"},
 	};
+	/* a server's lines, or with a - in front the running game's; the player has female/athena. What runs: "$gender my words",
+	   and "$gender" alone */
+	static const struct { const char *automatic, *lines[2], *gender; int words, alone; } both[] = {
+		{"1", {"set gender_auto 0; reset gender_auto\n", "set skin cyborg/oni911\n"}, "male", 0, 1},
+		{"0", {"set gender_auto 1\n", "reset skin\n"}, "male", 0, 1},
+		{"0", {"reset gender_auto\n", "reset skin\n"}, "male", 1, 1},
+		{"0", {"reset gender_auto\n", "-set skin tank/red\n"}, "none", 0, 0},
+		{"0", {"set gender_auto 1\n", "-set skin tank/red\n"}, "none", 0, 0},
+		{"0", {"-set gender_auto 1\n", "set skin tank/red\n"}, "none", 0, 0},
+		/* the text stays */
+		{"1", {"-set skin tank/red\n", "set skin tank/blue\n"}, "none", 0, 1},
+		{"1", {"set skin tank/red\n", "-set skin tank/blue\n"}, "none", 0, 0},
+	};
 	cvar_t *const kept[] = {skin, gender, gender_auto};
 
 	tm_setup();
@@ -1961,6 +1974,29 @@ TEST(gender_of_a_servers_skin_is_not_saved)
 			tg_update();
 			tg_saved(__LINE__, "male/viper", automatic[0] == '1' ? "male" : own);
 		}
+	}
+
+	/* gender follows from gender_auto too: the owner of the two that may do less decides what runs, and a gender whose
+	   text stays goes to the new one */
+	for (size_t n = 0; n < ARRLEN(both); n++)
+	{
+		tg_start(both[n].automatic, "female/athena", "female");
+
+		for (int i = 0; i < 2; i++)
+		{
+			(both[n].lines[i][0] == '-' ? Cbuf_AddGameText : Cbuf_AddServerText)(both[n].lines[i] + (both[n].lines[i][0] == '-'));
+			Cbuf_Execute();
+			tg_update();
+		}
+
+		if (strcmp(gender->string, both[n].gender) || tg_line("$gender my words\n") != both[n].words ||
+			tg_line("$gender\n") != both[n].alone || !tg_line("vstr gender\n"))
+		{
+			t_fail(__FILE__, __LINE__, "row %d, %.20s: gender_auto %d, skin %d, gender %s %d", (int)n + 1, both[n].lines[0],
+				Cvar_ServerWrote("gender_auto"), Cvar_ServerWrote("skin"), gender->string, Cvar_ServerWrote("gender"));
+		}
+
+		tg_saved(__LINE__, NULL, "female");
 	}
 
 	/* a server that names gender, or turns gender_auto on, gives the player no gender either */

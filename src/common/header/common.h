@@ -712,6 +712,11 @@ void Cvar_SetValueFrom(const char *var_name, float value, const char *from);
 /* it is whose that one's value is, and where that is a server the player's */
 /* own stays in config.cfg (FIX482) */
 
+const char *Cvar_StricterOf(const char *a, const char *b);
+
+/* from, for a value that is derived from two cvars: the one whose owner may */
+/* do less */
+
 float Cvar_OwnNumber(const char *var_name);
 
 /* the player's own number, also while a server's is in force: the one that */
