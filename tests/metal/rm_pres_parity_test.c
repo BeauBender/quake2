@@ -16,6 +16,14 @@
  * value is its RM_PRES_ value, and VIDPRES_COUNT is the number of modes the
  * renderer names. Off ref_metal the menu decides nothing.
  *
+ * TASK241: the same for the rules that grey the other rows. Every row of
+ * the tuning screen (VidRules_TuneOverridden) and of the ray-tracing
+ * screen, sliders included (VidRules_RTRow), is the presentation's where
+ * the renderer runs it so, and the status text (VidRules_RTStatus) names
+ * the switches and the scaler that the renderer reads off and on.
+ * tests/check-ref-metal.sh also builds the test with other rows in both
+ * files' table: the menu has to follow them with no rule of its own.
+ *
  * The test includes its headers as "header/..." found through -I, so the
  * check can build a scratch copy of it (the enum mutants).
  */
@@ -49,6 +57,101 @@ static int checks, failures;
 		} \
 	} while (0)
 
+/* TASK241: whether mode reads the switch cvar off, whatever the user's value */
+static int
+reads_off(int mode, const char *cvar)
+{
+	return rm_effect_overlaid(mode, "", cvar) && (rm_pres_value(mode, cvar, 1.0f) == 0.0f);
+}
+
+/*
+ * TASK241: whether mode's scaler (rm_pres_fx) is never the user's, on any GPU, with a view asked or not, at any size;
+ * with off, whether it is also always 0
+ */
+static int
+scaler_decided(int mode, int off)
+{
+	for (int k = 0; k < 8; k++)
+	{
+		const float v = rm_pres_fx(mode, 0.0f, k & 1, (k >> 1) & 1, k >> 2);
+
+		if ((off && (v != 0.0f)) || (rm_pres_fx(mode, 1.0f, k & 1, (k >> 1) & 1, k >> 2) != v))
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/*
+ * TASK241: whether nothing the user sets on row c counts under mode: the mode decides its cvar (the scaler's by
+ * rm_pres_fx), or reads off what the row acts on: its switch, the accumulation's four, the scale's scaler
+ */
+static int
+renderer_decides(int mode, const vidrt_control_t *c)
+{
+	int off = 1;
+
+	if (!strcmp(c->cvar, "r_metalfx"))
+	{
+		return scaler_decided(mode, 0);
+	}
+	if (rm_effect_overlaid(mode, "", c->cvar) || (!strcmp(c->cvar, "r_metalfx_scale") && scaler_decided(mode, 1)))
+	{
+		return 1;
+	}
+	if (c->effect == VIDTUNE_EFFECT_ACCUM)
+	{
+		for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+		{
+			off = off && reads_off(mode, VidRules_RTControl(k)->cvar);
+		}
+		return off;
+	}
+	return (c->effect >= 0) && reads_off(mode, VidRules_RTControl(c->effect)->cvar);
+}
+
+/*
+ * TASK241: the status text s, "<mode> reads <names> as off, <names> on", against what the renderer reads; "the
+ * effects" are all the switches
+ */
+static void
+check_status(int mode, const char *s)
+{
+	static const char *const names[] = { "shadows", "sun", "AO", "the water", "the gun shadow" };
+	const char *end = strstr(s, " as off");
+	const int fx = scaler_decided(mode, 1);
+	char off[256];
+	int noff = 0, non = 0;
+
+	snprintf(off, sizeof(off), "%.*s", end ? (int)(end - s) : 0, s);
+	for (int i = 0; i < VidRules_RTNum(); i++)
+	{
+		const char *cvar = VidRules_RTControl(i)->cvar;
+		const int ro = reads_off(mode, cvar), rn = rm_effect_overlaid(mode, "", cvar) && !ro;
+
+		if (i >= (int)(sizeof(names) / sizeof(names[0])))
+		{
+			CHECK(VidRules_RTControl(i)->effect >= 0, "the switch %s has no name here", cvar);
+			continue;
+		}
+		CHECK((strstr(off, names[i]) || strstr(off, "the effects")) == ro, "mode %d, %s: the renderer %s, the status says "
+			"\"%s\"", mode, cvar, ro ? "reads it off" : "does not read it off", s);
+		/* a mode that reads none off says that it overrides the switches, and names none */
+		CHECK(!end || ((strstr(end, names[i]) != NULL) == rn), "mode %d, %s: the renderer %s, the status says \"%s\"",
+			mode, cvar, rn ? "reads it on" : "does not read it on", s);
+		noff += ro;
+		non += rn;
+	}
+	CHECK((strstr(off, "the scaler") != NULL) == fx, "mode %d, the scaler: the renderer %s, the status says \"%s\"", mode,
+		fx ? "reads it off" : "does not read it off", s);
+	CHECK((end != NULL) == (noff || fx), "mode %d reads %d switches off, the status says \"%s\"", mode, noff, s);
+	CHECK((strstr(s, " overrides the switches") != NULL) == (non && !noff && !fx), "mode %d reads %d switches on and %d "
+		"off, the status says \"%s\"", mode, non, noff, s);
+	CHECK(!strncasecmp(s, rm_pres_name(mode), strlen(rm_pres_name(mode))) == (noff || non || fx), "mode %d (%s): the "
+		"status says \"%s\"", mode, rm_pres_name(mode), s);
+}
+
 int
 main(void)
 {
@@ -57,7 +160,7 @@ main(void)
 	const int paths[] = { RM_RTG_NONE, RM_RTG_COMPUTE, RM_RTG_RENDER };
 	const float users[] = { 0.0f, 1.0f, 0.5f, 2.0f, -1.0f, NAN, INFINITY, -INFINITY };
 	const char *const others[] = { "gl1", "gl3", "soft", "", NULL };
-	int decided = 0;
+	int decided = 0, rows = 0;
 
 	/* the enums: the same value for each mode, and as many modes */
 	CHECK(VIDPRES_STOCK == RM_PRES_STOCK, "VIDPRES_STOCK %d, RM_PRES_STOCK %d", VIDPRES_STOCK, RM_PRES_STOCK);
@@ -105,9 +208,43 @@ main(void)
 				}
 			}
 
+			/* TASK241: the tuning screen's rows, the ray-tracing screen's with its sliders, and the status text */
+			for (int i = 0; i < VidRules_TuneNum(); i++)
+			{
+				const vidrt_control_t *c = VidRules_TuneControl(i);
+				const int mt = VidRules_TuneOverridden(i, "metal", available, pres[p]);
+				const int rt = renderer_decides(mode, c);
+
+				CHECK(mt == rt, "r_presentation %g, path %d (mode %d), tuning row %s: the menu says %s, the renderer %s",
+					pres[p], paths[g], mode, c->cvar, mt ? "decided" : "the user's", rt ? "decided" : "the user's");
+				rows += rt;
+			}
+			for (int i = 0; i < VidRules_RTNum(); i++)
+			{
+				/* without ray tracing every row is greyed for that */
+				const int rr = available && renderer_decides(mode, VidRules_RTControl(i));
+
+				for (size_t u = 0; u < sizeof(users) / sizeof(users[0]); u++)
+				{
+					const vidrule_t row = VidRules_RTRow(i, "metal", available, pres[p], users[u]);
+
+					CHECK((!row.enabled && !strcmp(row.text, "set by the presentation")) == rr,
+						"r_presentation %g, path %d (mode %d), %s, its switch %g: the menu says %d \"%s\", the renderer %s",
+						pres[p], paths[g], mode, VidRules_RTControl(i)->cvar, users[u], row.enabled, row.text,
+						rr ? "decided" : "the user's");
+				}
+			}
+			check_status(mode, VidRules_RTStatus("metal", available, pres[p]));
+
 			/* off ref_metal no presentation runs: the menu decides nothing and shows the user's values */
 			for (size_t r = 0; r < sizeof(others) / sizeof(others[0]); r++)
 			{
+				check_status(RM_PRES_STOCK, VidRules_RTStatus(others[r], available, pres[p]));
+				for (int i = 0; i < VidRules_TuneNum(); i++)
+				{
+					CHECK(!VidRules_TuneOverridden(i, others[r], available, pres[p]), "renderer %s, r_presentation %g: %s "
+						"decided", others[r] ? others[r] : "(none)", pres[p], VidRules_TuneControl(i)->cvar);
+				}
 				for (int i = 0; i < VidRules_RTNum(); i++)
 				{
 					CHECK(!VidRules_RTOverridden(i, others[r], available, pres[p]) &&
@@ -122,6 +259,7 @@ main(void)
 
 	/* the walk reached a decided switch, so a check that compares nothing cannot pass */
 	CHECK(decided > 0, "no control is decided under any mode");
+	CHECK(rows > 0, "no tuning row is decided under any mode");
 
 	printf("rm_pres_parity_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

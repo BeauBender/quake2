@@ -3978,7 +3978,7 @@ TestReplayValidation(void)
 		CHECK(Pic2D(t, VAL_W - 16, VAL_H - 16, 2, &st), "pic %d: in the corner dropped", t);
 		CHECK(!Pic2D(t, VAL_W - 15, 0, 2, &st) && !Pic2D(t, 0, VAL_H - 15, 2, &st) &&
 				!Pic2D(t, VAL_W - 1, VAL_H - 1, 1, &st), "pic %d: past the side or the bottom forwarded", t);
-		/* the tinted path of ref_soft's Draw_PicScaledCol writes above its buffer for y < 0 */
+		/* refused by the replayer, which is stricter than ref_soft: its tinted path clips the top (FIX40) */
 		CHECK(!Pic2D(t, 0, -1, 1, &st) && !Pic2D(t, 0, -(VAL_H - 1), 1, &st), "pic %d: over the top forwarded", t);
 		CHECK(!Pic2D(t, -1, 0, 1, &st) && !Pic2D(t, VAL_W, 0, 1, &st), "pic %d: past the side forwarded", t);
 		CHECK(!Pic2D(t, 0, -VAL_H, 1, &st) && !Pic2D(t, 0, VAL_H, 1, &st), "pic %d: above or below forwarded", t);

@@ -22,6 +22,7 @@
 
 #include <errno.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -59,6 +60,7 @@ static const t_case_t *t_current;
 static int t_current_failures;
 static jmp_buf t_test_jmp;
 static jmp_buf t_runner_abortframe;
+static int t_stdout = -1; /* the real one, while t_mute has it */
 static int t_pins_written;
 
 /* Console capture: rd_buf is the engine's redirect buffer, flushed into cap. */
@@ -110,10 +112,43 @@ t_abort_test(void)
 	longjmp(t_test_jmp, 1);
 }
 
+/* An error ends the capture, so what the engine prints after it goes to
+   stdout: that of an expected error is not shown. */
+void
+t_mute(void)
+{
+	int null;
+
+	if (t_in_child || (t_stdout >= 0) || ((null = open("/dev/null", O_WRONLY)) < 0))
+	{
+		return;
+	}
+
+	fflush(stdout);
+	t_stdout = dup(STDOUT_FILENO);
+	dup2(null, STDOUT_FILENO);
+	close(null);
+}
+
 void
 t_rearm_abortframe(void)
 {
 	memcpy(abortframe, t_runner_abortframe, sizeof(jmp_buf));
+
+	if (t_stdout >= 0)
+	{
+		fflush(stdout);
+		dup2(t_stdout, STDOUT_FILENO);
+		close(t_stdout);
+		t_stdout = -1;
+	}
+
+	/* A child's console is its stdout, where the parent reads it. */
+	if (!t_in_child)
+	{
+		t_console(); /* keeps what the capture holds */
+		t_console_rearm();
+	}
 }
 
 /* ---- text buffers ---- */
@@ -678,6 +713,7 @@ t_engine_init(void)
 	/* A bad game directory on the command line, as `+set game ../x`:
 	   the engine must refuse it before the filesystem starts (FIX173). */
 	static char *argv[] = { "yq2test", "+set", "game", "../x" };
+	char link[MAX_OSPATH], home[MAX_OSPATH];
 
 	/* The order of Qcommon_Init. */
 	Z_Init();
@@ -699,27 +735,42 @@ t_engine_init(void)
 		Q_strlcpy(userGivenGame, gameCvar->string, sizeof(userGivenGame));
 	}
 
-	/* Search path: <tmp>/data/baseq2 and the binary's own directory
-	   (FS_BuildRawPath always adds it), never the user's home: the
-	   same switch as the -portable command line option. */
-	is_portable = true;
+	/* The binary's directory is <tmp>/bin/, so two runs of one build do
+	   not meet in it (FIX460). The empty file stands for the binary. */
+	static char bindir[MAX_OSPATH];
+
+	t_write_file("bin/yq2test", "", 0);
+	snprintf(bindir, sizeof(bindir), "%s/bin/", t_tmp);
+	sys_test_binary_dir = bindir;
+
+	/* Search path: <tmp>/data and the binary's directory
+	   (FS_BuildRawPath always adds it), never the user's home. <tmp>/data
+	   is the engine's home directory: HOME is <tmp> while the path is
+	   built, and ~/.yq2 there leads to data. So what the engine writes,
+	   in baseq2 and in a mod, lands in <tmp>/data. Then the
+	   tests get the user's HOME back, and an engine that takes itself for
+	   one started with -portable. */
 	t_write_file("data/baseq2/.keep", "", 0);
 	snprintf(datadir, sizeof(datadir), "%s/data", t_tmp);
-	FS_InitFilesystem();
+	snprintf(link, sizeof(link), "%s/.yq2", t_tmp);
+	Q_strlcpy(home, getenv("HOME") ? getenv("HOME") : "", sizeof(home));
 
-	/* The generic search path leaves fs_gamedir at the last raw path
-	   (the binary's directory); resetting to baseq2 points it at the
-	   first, <tmp>/data/baseq2, so that what the engine writes while
-	   baseq2 is the game lands in the scratch directory. Not everything
-	   stays there: FS_BuildRawPath always puts the binary's own
-	   directory on the search path, and the engine creates
-	   <bindir>/baseq2/scrnshot at start-up and, when a test switches to
-	   a mod, <bindir>/<mod>/scrnshot (fs_gamedir is <bindir>/<mod> while
-	   the mod is active). No source change can avoid that, so these
-	   empty directories are left under build/; the tests write no file
-	   while a mod is active. scripts/coverage.sh starts from an empty
-	   build/coverage so that they cannot make two runs differ. */
-	FS_BuildGameSpecificSearchPath("");
+	if (symlink("data", link) != 0 || setenv("HOME", t_tmp, 1) != 0)
+	{
+		perror("yq2test: the home directory");
+		exit(2);
+	}
+
+	FS_InitFilesystem();
+	unsetenv("HOME");
+
+	if (home[0])
+	{
+		setenv("HOME", home, 1);
+	}
+
+	Sys_ForgetHomeDir();
+	is_portable = true;
 
 	developer = Cvar_Get("developer", "0", 0);
 	dedicated = Cvar_Get("dedicated", "1", CVAR_NOSET);
@@ -865,6 +916,7 @@ main(int argc, char **argv)
 		if (YQ2_SETJMP(abortframe))
 		{
 			t_fail(t_current->file, 0, "unexpected Com_Error(ERR_DROP); console:\n%s", t_console());
+			t_rearm_abortframe();
 		}
 		else
 		{
@@ -881,6 +933,7 @@ main(int argc, char **argv)
 				   reset the source: the next test's lines are not
 				   the server's (FIX153). */
 				Cbuf_ResetSource();
+				t_rearm_abortframe();
 			}
 		}
 

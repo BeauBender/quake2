@@ -160,13 +160,11 @@ R_EmitSkyBox
 ================
 */
 static void
-R_EmitSkyBox(entity_t *currententity, const model_t *currentmodel, qboolean insubmodel)
+R_EmitSkyBox(entity_t *currententity, const model_t *currentmodel)
 {
 	int		i, j;
 	int		oldkey;
 
-	if (insubmodel)
-		return;	// submodels should never have skies
 	if (r_skyframe == r_framecount)
 		return;	// already set this frame
 
@@ -196,7 +194,7 @@ R_EmitSkyBox(entity_t *currententity, const model_t *currentmodel, qboolean insu
 	r_currentkey = 0x7ffffff0;
  	for (i=0 ; i<6 ; i++)
 	{
-		R_RenderFace(currententity, currentmodel, r_skyfaces + i, ALIAS_XY_CLIP_MASK, insubmodel);
+		R_RenderFace(currententity, currentmodel, r_skyfaces + i, ALIAS_XY_CLIP_MASK, false);
 	}
 	r_currentkey = oldkey;	// bsp sorting order
 }
@@ -517,6 +515,24 @@ R_EmitCachedEdge (medge_t *r_pedge)
 
 /*
 ================
+R_SurfaceFlags
+
+How D_DrawSurfaces draws a surface. A sky surface that gets here is one of
+an entity's model. It is drawn from its texture like a flowing one, so
+without light and not from the surface cache: OpenGL draws it like that too.
+================
+*/
+static int
+R_SurfaceFlags(const msurface_t *surf)
+{
+	if (surf->texinfo->flags & SURF_SKY)
+		return (surf->flags & ~SURF_DRAWSKY) | SURF_DRAWTURB;
+
+	return surf->flags;
+}
+
+/*
+================
 R_RenderFace
 ================
 */
@@ -535,19 +551,19 @@ R_RenderFace (entity_t *currententity, const model_t *currentmodel, msurface_t *
 	qboolean	makeleftedge, makerightedge;
 	qboolean	r_nearzionly;
 
+	// sky surfaces encountered in the world, translucent ones too,
+	// will cause the environment box surfaces to be emited
+	if ( (fa->texinfo->flags & SURF_SKY) && !insubmodel )
+	{
+		R_EmitSkyBox (currententity, currentmodel);
+		return;
+	}
+
 	// translucent surfaces are not drawn by the edge renderer
 	if (fa->texinfo->flags & (SURF_TRANS33|SURF_TRANS66))
 	{
 		fa->nextalphasurface = r_alpha_surfaces;
 		r_alpha_surfaces = fa;
-		return;
-	}
-
-	// sky surfaces encountered in the world will cause the
-	// environment box surfaces to be emited
-	if ( fa->texinfo->flags & SURF_SKY )
-	{
-		R_EmitSkyBox (currententity, currentmodel, insubmodel);
 		return;
 	}
 
@@ -718,7 +734,7 @@ R_RenderFace (entity_t *currententity, const model_t *currentmodel, msurface_t *
 
 	surface_p->msurf = fa;
 	surface_p->nearzi = r_nearzi;
-	surface_p->flags = fa->flags;
+	surface_p->flags = R_SurfaceFlags (fa);
 	surface_p->insubmodel = insubmodel;
 	surface_p->spanstate = 0;
 	surface_p->entity = currententity;
@@ -841,7 +857,7 @@ R_RenderBmodelFace(entity_t *currententity, bedge_t *pedges, msurface_t *psurf, 
 
 	surface_p->msurf = psurf;
 	surface_p->nearzi = r_nearzi;
-	surface_p->flags = psurf->flags;
+	surface_p->flags = R_SurfaceFlags (psurf);
 	surface_p->insubmodel = true;
 	surface_p->spanstate = 0;
 	surface_p->entity = currententity;
