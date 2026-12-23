@@ -455,6 +455,7 @@ lock)
 	case $_sub in
 	run) bench_lock_run "$@" ;;
 	held) bench_lock_held "$@" ;;
+	command) bench_lock_command "$@" ;;
 	status) [ "$#" -eq 0 ] || usage; bench_lock_status ;;
 	*) usage ;;
 	esac

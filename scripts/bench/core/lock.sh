@@ -378,11 +378,15 @@ bench_lock_release() {
 	trap '' INT TERM HUP
 	set +e
 	bench_lock_hold "${BENCH_LOCK_MINE:-}" || :
-	if bench_lock_untold_live; then
+	# The same for the hold's own command (its cmd.<pgid> record, FIX425): a
+	# release that comes while its group has a member (this shell ended by an
+	# error under a running command) waits for it, so the record is removed
+	# only once the group is gone.
+	if bench_lock_untold_live || bench_lock_untold_live cmd; then
 		_rl_n=
 		if [ -n "$BENCH_LOCK_HAND" ]; then _rl_n="; $(bench_lock_hand_note)"; fi
 		bench_note "keeping the lock while recorded pid $BENCH_LOCK_UNTOLD may run: a command under it that could not be stopped$_rl_n${BENCH_LOCK_UNREAD:+; the record of $BENCH_LOCK_UNREAD could not be read: lock status shows its removal once its group is gone}"
-		while bench_lock_untold_live; do bench_nap 1; done
+		while bench_lock_untold_live || bench_lock_untold_live cmd; do bench_nap 1; done
 		bench_note "the recorded commands have ended, or their pids are no longer theirs; freeing the lock"
 	fi
 	BENCH_LOCK_OWNED=
@@ -391,7 +395,7 @@ bench_lock_release() {
 	bench_quiet_release owned
 	# then this hold's records
 	if [ -n "$BENCH_LOCK_HOLD" ]; then
-		rm -f "${BENCH_LOCK_HOLD:?}"/untold.*
+		rm -f "${BENCH_LOCK_HOLD:?}"/untold.* "${BENCH_LOCK_HOLD:?}"/cmd.*
 		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/null || true
 	fi
 	bench_lock_old_free
@@ -1101,8 +1105,9 @@ $2="}
 	esac
 }
 
-# bench_lock_untold_live: a command recorded in the records directory
-# BENCH_LOCK_HOLD (bench_lock_record) may still run: a group record whose group still has
+# bench_lock_untold_live [cmd]: a command recorded in the records directory
+# BENCH_LOCK_HOLD (bench_lock_record; with "cmd", the hold's own command,
+# its cmd.<pgid> records, bench_lock_command, FIX425) may still run: a group record whose group still has
 # a member and no later group has its id, a hand record, or a record of an
 # older harness (neither group= nor hand=) whose pid answers kill -0. Sets
 # BENCH_LOCK_UNTOLD to those pids, one blank apart, and BENCH_LOCK_HAND to
@@ -1118,12 +1123,13 @@ bench_lock_untold_live() {
 	BENCH_LOCK_UNTOLD=
 	BENCH_LOCK_HAND=
 	BENCH_LOCK_UNREAD=
+	_lu_x=${1:-untold}
 	if [ -z "${BENCH_LOCK_HOLD:-}" ] || [ ! -d "${BENCH_LOCK_HOLD:?}" ]; then return 1; fi
-	_lu_l=$(ls "${BENCH_LOCK_HOLD:?}" 2> /dev/null) || _lu_l=untold.0
-	case $_lu_l in *untold.[0-9]*) ;; *) return 1 ;; esac
-	for _lu_f in "${BENCH_LOCK_HOLD:?}"/untold.[0-9]*; do
+	_lu_l=$(ls "${BENCH_LOCK_HOLD:?}" 2> /dev/null) || _lu_l=$_lu_x.0
+	case $_lu_l in *"$_lu_x".[0-9]*) ;; *) return 1 ;; esac
+	for _lu_f in "${BENCH_LOCK_HOLD:?}/$_lu_x".[0-9]*; do
 		case $_lu_f in
-		*'/untold.[0-9]*')
+		*'.[0-9]*')
 			BENCH_LOCK_UNTOLD=unlisted
 			break
 			;;
@@ -1136,7 +1142,7 @@ bench_lock_untold_live() {
 		# round 2, security N1)
 		case $_lu_p in
 		'' | 0* | 1 | *[!0-9]*)
-			_lu_p=${_lu_f##*/untold.}
+			_lu_p=${_lu_f##*/"$_lu_x".}
 			case $_lu_p in 0* | 1 | *[!0-9]*) continue ;; esac
 			BENCH_LOCK_UNTOLD="${BENCH_LOCK_UNTOLD:+$BENCH_LOCK_UNTOLD }$_lu_p"
 			BENCH_LOCK_UNREAD="${BENCH_LOCK_UNREAD:+$BENCH_LOCK_UNREAD }$_lu_p"
@@ -1167,6 +1173,72 @@ bench_lock_untold_live() {
 		BENCH_LOCK_UNTOLD="${BENCH_LOCK_UNTOLD:+$BENCH_LOCK_UNTOLD }$_lu_p"
 	done
 	[ -n "$BENCH_LOCK_UNTOLD" ]
+}
+
+# bench_lock_left (FIX425): a process group that an earlier hold recorded
+# still has a member: a hold whose lock shell was ended by KILL, alone or by
+# the watcher of a KILLed grant, so that nothing waited for its records. It
+# reads every records directory under <state>/held but this hold's own
+# (the lock shell calls it once it has <state>/lock, so no other hold runs a
+# command or waits in its release then; when the bridge leaves, a directory
+# whose token names a live grant hold must be left out here), the group and
+# pid records of bench_lock_record and the cmd.<pgid> records of
+# bench_lock_command alike, by bench_lock_untold_live's rules: a group whose
+# leader started after its record was written (another boot, or a number
+# used again) is no longer the recorded one. So that no record holds every
+# later lock run for ever, only a group with a member counts: a record that
+# cannot be read counts by the id in its name while a group of that id has
+# one; a hand record, which names no group, and a directory that cannot be
+# listed do not count. BENCH_LOCK_LEFT is those groups' ids, one blank
+# apart. It only reads, and signals nothing.
+bench_lock_left() {
+	BENCH_LOCK_LEFT=
+	for _lf_d in "${BENCH_LOCK_HELD:?}"/*; do
+		[ -d "$_lf_d" ] && [ ! -h "$_lf_d" ] || continue
+		_lf_k=${_lf_d##*/}
+		[ "$_lf_k" != "${BENCH_LOCK_MINE:-}" ] && bench_lock_hold "$_lf_k" || continue
+		for _lf_x in untold cmd; do
+			bench_lock_untold_live "$_lf_x" || continue
+			for _lf_i in $BENCH_LOCK_UNTOLD; do
+				case " $BENCH_LOCK_HAND " in *" $_lf_i "*) continue ;; esac
+				case $_lf_i in *[!0-9]*) continue ;; esac
+				case " $BENCH_LOCK_LEFT " in *" $_lf_i "*) continue ;; esac
+				kill -0 -- "-$_lf_i" 2> /dev/null || continue # bounded-run: allowed: the lock: a group that an earlier hold recorded still has a member; it signals none
+				BENCH_LOCK_LEFT="${BENCH_LOCK_LEFT:+$BENCH_LOCK_LEFT }$_lf_i"
+			done
+		done
+	done
+	BENCH_LOCK_HOLD=
+	[ -n "$BENCH_LOCK_LEFT" ]
+}
+
+# bench_lock_command -- <command...> (FIX425): the internal command "bench.sh
+# lock command", as which the lock shell's supervisor starts the hold's
+# command. This process leads the command's process group (the supervisor
+# makes it so), so its pid is the group's id: it writes the record
+# <state>/held/<token>/cmd.<pgid>, <token> the hold's BENCH_LOCK_TOKEN, with
+# a group record's lines (see the top), to a temporary file renamed into
+# place, and only then becomes the command (exec). The record is there
+# before the command can run, whatever is KILLed and when: a KILL of this
+# process before the rename leaves no command. With no record written it
+# exits 70 and starts nothing; a command that cannot be found exits 127.
+bench_lock_command() {
+	if [ "$#" -lt 2 ] || [ "$1" != -- ]; then
+		bench_die 2 "lock command is the lock shell's own command: use bench.sh lock run"
+	fi
+	shift
+	bench_lock_init
+	_lc_t=
+	if bench_lock_hold "${BENCH_LOCK_TOKEN:-}" && { mkdir -m 700 "${BENCH_LOCK_HOLD:?}" 2> /dev/null || [ -d "${BENCH_LOCK_HOLD:?}" ]; }; then
+		_lc_t=$(mktemp "${BENCH_LOCK_HOLD:?}/cmd.tmp.XXXXXX" 2> /dev/null) || _lc_t=
+	fi
+	if [ -z "$_lc_t" ] || ! printf 'pid=%s\nstart=-\nwritten=%s\ntoken=%s\ngroup=%s\n' "$$" "$(bench_lock_now)" "$BENCH_LOCK_TOKEN" "$$" > "$_lc_t" 2> /dev/null ||
+		! mv -f "$_lc_t" "${BENCH_LOCK_HOLD:?}/cmd.$$" 2> /dev/null; then
+		if [ -n "$_lc_t" ]; then rm -f "$_lc_t"; fi
+		bench_die 70 "cannot record the command's process group in the lock state: the command is not started"
+	fi
+	command -v -- "$1" > /dev/null 2>&1 || bench_die 127 "cannot run the command: no $1 that can be run"
+	exec "$@"
 }
 
 # bench_lock_grace: prints the seconds the lock gives the command's process
@@ -1499,10 +1571,28 @@ bench_lock_held() {
 	_lh_wait=${BENCH_LOCK_WAIT:-3600}
 	bench_is_uint "$_lh_wait" || bench_die 2 "BENCH_LOCK_WAIT is whole seconds"
 	_lh_st=0
-	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?
+	_lh_until=$(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait))
+	bench_lock_old_take "$_lh_until" || _lh_st=$?
 	if [ "$_lh_st" -ne 0 ]; then
 		bench_note "the lock is still held by $(bench_lock_old_who) in $(bench_lock_old_where) after $_lh_wait s; giving up"
 		exit 75
+	fi
+	# No command starts beside one that an earlier hold left running
+	# (FIX425): a hold whose lock shell was ended by KILL freed the grant and
+	# left a dead holder in <state>/lock, which the take above has reclaimed,
+	# while its command, in a group of its own, may run on. Its records are
+	# still there, so this waits, within the same bound, while a group they
+	# name has a member (bench_lock_left); the EXIT trap frees <state>/lock
+	# when it gives up.
+	if bench_lock_left; then
+		bench_note "waiting for the lock (needs $_lh_set) while process group $BENCH_LOCK_LEFT still runs, which an earlier hold recorded before it was ended by KILL (lock status shows its stale= line); at most $_lh_wait s"
+		while bench_lock_left; do
+			if [ "$(date +%s)" -ge "$_lh_until" ]; then
+				bench_note "process group $BENCH_LOCK_LEFT, which an earlier hold recorded, still runs after $_lh_wait s; giving up"
+				exit 75
+			fi
+			bench_nap 0.2
+		done
 	fi
 	BENCH_LOCK_T1=$(date +%s)
 	BENCH_LOCK_OWNED=1
@@ -1522,7 +1612,7 @@ bench_lock_held() {
 	if [ -t 0 ]; then _lh_in=/dev/null; fi
 	_lh_st=0
 	BENCH_BOUNDED_QUIT= BENCH_BOUNDED_UNTIL=
-	bench_bounded_run "" "$(bench_lock_grace)" "$_lh_in" - "$@" || _lh_st=$?
+	bench_bounded_run "" "$(bench_lock_grace)" "$_lh_in" - sh "$BENCH_SELF" lock command -- "$@" || _lh_st=$?
 	# before the EXIT trap, in which an exit (a signal's, a failed fork's)
 	# ends this shell with no release; the EXIT trap then finds it done, or
 	# does it again when it was cut short
@@ -1686,8 +1776,15 @@ EOR
 		# only a name bench_lock_hold takes (A-Z a-z 0-9 -), never printed
 		# raw otherwise: a name with a newline would forge a status line
 		bench_lock_hold "$_ls_y" || continue
-		_ls_u=none
-		if bench_lock_untold_live; then _ls_u=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,); fi
+		# with the hold's own command (its cmd.<pgid> record, FIX425), once
+		_ls_u=
+		if bench_lock_untold_live; then _ls_u=$BENCH_LOCK_UNTOLD; fi
+		if bench_lock_untold_live cmd; then
+			for _ls_x in $BENCH_LOCK_UNTOLD; do
+				case " $_ls_u " in *" $_ls_x "*) ;; *) _ls_u="${_ls_u:+$_ls_u }$_ls_x" ;; esac
+			done
+		fi
+		_ls_u=$(printf '%s' "${_ls_u:-none}" | tr ' ' ,)
 		printf "stale=%s untold=%s rm -rf '%s'\n" "$_ls_y" "$_ls_u" "$(printf '%s' "$_ls_d" | sed "s/'/'\\\\''/g")"
 	done
 	# The bridge's removal trigger (FIX324, record 0017): the last time a
