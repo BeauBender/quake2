@@ -50,11 +50,11 @@ command, not `cmd`, `say` or another command that only the server knows, and not
 before. One line in the console names the first command that was not sent. An
 alias or a key that such a file makes does send what it holds when you use it,
 and so does what it names, a second alias or a file for one; and when you run
-the file yourself, with `exec`, all of it is sent. A server can still ask for the value of a setting with `$name` in a line of its own, but for
-`rcon_password`; mods do. `dir`, whoever gives it, lists nothing outside the
-search path: a name with a `..` between slashes is refused. The game that you
-host in this program is not held to this: a file or an alias of yours that its
-text names is sent to it.
+the file yourself, with `exec`, all of it is sent. A server can still ask for the
+value of a setting with `$name` in a line of its own, but for `rcon_password`;
+mods do. `dir`, whoever gives it, lists nothing outside the search path: a name
+with a `..` between slashes is refused. The game that you host in this program is
+not held to this: a file or an alias of yours that its text names is sent to it.
 
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
