@@ -25,8 +25,10 @@
  * and rays lists) both read it here. Header-only: static inline code
  * compiled into each module on its own, so neither links a symbol of the
  * other and no module API changes. No Metal, no SDL, no engine state.
- * tests/metal/rm_rtgate_test.c holds rm_ab_value to this copy, and
- * tests/metal/rm_reader_parity_test.c the menu to the renderer.
+ * tests/metal/rm_rtgate_test.c holds rm_ab_value to this copy,
+ * tests/metal/rm_reader_parity_test.c the menu to the renderer, and
+ * tests/check-ref-metal.sh refuses the usual splits by hand under
+ * src/client/menu/ (FIX419; its segment 10.291 names them).
  *
  * =======================================================================
  */
@@ -40,6 +42,13 @@
 /* the longest B value a reader takes is RM_AB_MAXVALUE - 1 characters; a longer one leaves the user's value */
 #define RM_AB_MAXVALUE 64
 
+/* FIX419: the '|' that ends spec's label, before its pairs; NULL is A: no spec, an empty one or one without a '|' */
+static inline const char *
+rm_ab_bar(const char *spec)
+{
+	return spec ? strchr(spec, '|') : NULL;
+}
+
 /*
  * Copies the B value of the cvar name into out and returns 1 when spec is
  * a B side that holds it and the value fits in len (with its '\0'), else 0
@@ -49,7 +58,7 @@
 static inline int
 rm_ab_lookup(const char *spec, const char *name, char *out, size_t len)
 {
-	const char *p = spec ? strchr(spec, '|') : NULL;
+	const char *p = rm_ab_bar(spec);
 	const size_t nlen = name ? strlen(name) : 0;
 
 	if (!p || !nlen || !out || !len)
