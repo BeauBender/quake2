@@ -1686,21 +1686,25 @@ TEST(joy_page_leaves_the_players_sensitivity)
 	tj_saved(__LINE__, NULL, tj_owns[1].speeds);
 
 	/* the player's own speeds are back under a server's number: the slider shows theirs, and a step goes from there */
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < 8; i++)
 	{
-		tj_start(&tj_owns[1]);
-		tm_line(true, "set joy_sensitivity 7\n");
+		const tj_own_t *own = &tj_owns[(i & 4) ? 3 : 1];
+		const int preset = (i & 4) ? 7 : 5, now = preset + ((i & 2) ? 1 : 0);
+		const float sign = (i & 4) ? 1 : -1;
+
+		tj_start(own);
+		tm_line(true, "set joy_sensitivity 6\n");
 		tj_update();
 
 		for (int k = 0; k < TJ_SPEEDS; k++)
 		{
-			tm_line(false, va("set %s %s\n", joy_speeds[k], tj_owns[1].speeds[k]));
+			tm_line(false, va("set %s %s\n", joy_speeds[k], own->speeds[k]));
 		}
 
 		(i & 1) ? tm_line(true, "t_tj_page\n") : p->open();
 		T_REQUIRE(tm_goto("look sensitivity"));
 		T_CHECK(tj_first() == &s_joy_preset_slider);
-		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), "5");
+		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), va("%d", preset));
 
 		if (i & 2)
 		{
@@ -1709,8 +1713,8 @@ TEST(joy_page_leaves_the_players_sensitivity)
 
 		tm_leave(p, false);
 		tj_update();
-		tj_in_force(__LINE__, (i & 2) ? 6 : 5, -1);
-		tj_saved(__LINE__, (i & 2) ? "6" : "5", tj_texts((i & 2) ? 6 : 5, -1));
+		tj_in_force(__LINE__, now, sign);
+		tj_saved(__LINE__, va("%d", now), tj_texts(now, sign));
 	}
 
 	/* "custom" names no number: the player's own comes back, and not the server's */

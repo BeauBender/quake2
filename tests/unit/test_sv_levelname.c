@@ -3067,6 +3067,7 @@ TEST(sv_a_new_game_finds_no_old_level)
 		{ "t482mine", "t482theirs", NULL, "demomap t482.pcx", T455_LINE, 0, true },
 		/* the directory stays: as ever */
 		{ "t482mine", NULL, NULL, "map t272ok", T455_LINE, 0, false },
+		{ "t482mine", NULL, NULL, "gamemap *t272ok", T455_LINE, 0, false },
 		{ "t482mine", NULL, NULL, "gamemap t272ok", T455_LINE, 1, true },
 	};
 	char out[16384];
