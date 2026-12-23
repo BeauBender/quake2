@@ -612,12 +612,15 @@ Was(const char *cvar)
 static qboolean
 PutBack(const char *cvar, was_t old, qboolean took)
 {
+	char text[64];
+
 	if (old.servers && !took && !Cvar_ServerWrote(cvar))
 	{
 		return false;
 	}
 	Cvar_SetValue(cvar, old.value);
-	Cvar_PutBack(cvar, Cvar_VariableString(cvar), old.servers);	/* the same one: it changes the writer alone */
+	Q_strlcpy(text, Cvar_VariableString(cvar), sizeof(text));
+	Cvar_PutBack(cvar, text, old.servers);	/* the same one: it changes the writer alone */
 	return true;
 }
 
