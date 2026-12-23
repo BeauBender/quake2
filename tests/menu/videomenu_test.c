@@ -167,7 +167,9 @@ qboolean Cvar_ServerWrote(const char *n) { return server_wrote[0] && !strcmp(n, 
 const char *Cvar_ServerReplaced(const char *n) { (void)n; return ""; }
 /* FIX426: the player's write takes the cvar back (tests/unit/test_gfx_saved.c has the real one) */
 void Cvar_SetByPlayer(const char *n, const char *v) { Cvar_Set(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
-void Cvar_PutBack(const char *n, const char *v, qboolean servers) { (void)servers; Cvar_Set(n, v); }
+void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
+void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
+void Cvar_SetBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
 qboolean Cmd_ExecutingLine(void) { return false; }
 qboolean Cbuf_ExecutingServerText(void) { return false; }
 static int restarts;	/* the restarts of the renderer asked for */
@@ -463,6 +465,7 @@ Apply(void)
 static void
 EndTry(void)
 {
+	VID_MenuInit();
 	VID_MenuRestarted();
 	if (menu && menu != main_menu && menu != sub_menu && menu->close)
 	{
@@ -1885,7 +1888,8 @@ test_graphics_presets(void)
 	{
 		Open("metal", "15");
 		GfxChoose(p);
-		CHECK(Item("graphics preset")->statusbar != NULL, "preset %d has no status", p);
+		CHECK(Item("graphics preset")->statusbar && strstr(Item("graphics preset")->statusbar, "on leaving") &&
+			strlen(Item("graphics preset")->statusbar) <= 40, "preset %d says %s", p, Item("graphics preset")->statusbar);
 		restarts = 0;
 		Apply();
 		CHECK(GfxHolds(p, 1), "preset %d is not its row after apply", p);
@@ -1955,6 +1959,7 @@ test_graphics_presets(void)
 		CHECK(!Greyed("graphics preset"), "the preset greyed without ray tracing");
 		CHECK(Item("graphics preset")->statusbar && strstr(Item("graphics preset")->statusbar, "no ray tracing"),
 			"preset %d without ray tracing says %s", p, Item("graphics preset")->statusbar);
+		CHECK(strlen(Item("graphics preset")->statusbar) <= 40, "too long: %s", Item("graphics preset")->statusbar);
 		Apply();
 		CHECK(!strcmp(Str("r_presentation"), "0"), "preset %d without ray tracing wrote r_presentation %s", p,
 			Str("r_presentation"));

@@ -106,21 +106,37 @@
  * what cmd leaves running when it exits (a "sleep &", say) is still in
  * that group. Once cmd has exited,
  * however it ended (a stop included), the group is stopped before the
- * units are freed: TERM to the group, up to --grace S seconds (1 to
- * 999999999, default 2) for it to be gone, then KILL to the group and
- * up to GRANT_GRACE_MS again. A caller whose command runs a supervisor of
- * its own in the group gives a --grace longer than that supervisor's, so
- * the KILL does not end the supervisor before its own stop is done (the
- * lock passes its grace plus 5). After a stop the same --grace bounds cmd
- * itself (below, the stop of cmd). cmd is waited for without being reaped
- * (waitid, WNOWAIT) and reaped only after the stop, so while the group is
- * stopped its id is still held by cmd and cannot name another group. A
- * group that is gone already (ESRCH), or holds nothing this program may
- * signal (EPERM: cmd, not yet reaped, is all that is left), is stopped. A
- * group id of 0 or 1, or the grant's own group, is never signalled. A
- * process that leaves the group
- * (setsid, setpgid) is not followed. A grant ended by KILL frees its
- * units at once (the kernel), and its watcher KILLs cmd's group: a
+ * units are freed, by the rule that supervise_group.h beside this file
+ * keeps for this program and the supervisor (TASK372): TERM and CONT to the
+ * group, up to --grace S seconds (1 to 999999999, default 2) for it to be
+ * gone, then KILL to the group and up to GRANT_GRACE_MS again. A caller
+ * whose command runs a supervisor of its own in the group gives a --grace
+ * longer than that supervisor's, so the KILL does not end the supervisor
+ * before its own stop is done (the lock passes its grace plus 5). After a
+ * stop the same --grace bounds cmd itself (below, the stop of cmd). cmd is
+ * waited for without being reaped (waitid, WNOWAIT) and reaped only after
+ * the stop, so while the group is stopped its id is still held by cmd and
+ * cannot name another group. The group is gone when no member of it can
+ * still run, as the kernel's process table says; a refused signal (EPERM)
+ * is no proof of it, and a zombie that waits to be reaped (cmd, say) holds
+ * nothing. A group id of 0 or 1, or the grant's own group, is never
+ * signalled. A process that leaves the group (setsid, setpgid) is not
+ * followed.
+ *
+ * A member that outlives the KILL (record 0017, section 3, rule 4) keeps
+ * the units held: this program says so ("group-left", and a line on
+ * standard error with the group's id), sends the KILL again every
+ * GRANT_TICK_MS, and frees the units and ends once the group is gone,
+ * however long that takes. A stop sent to it meanwhile changes nothing; a
+ * KILL of it frees the units at once, as ever. Where the process table
+ * cannot be read, nothing shows that the group is gone, so only that KILL
+ * ends the hold, and the line says so and gives this program's pid. The
+ * same line and event come for a cmd that outlives the KILL of its own
+ * stop, below. They come once for a hold, for the first of the two, and
+ * once more when only the second finds that the table cannot be read.
+ *
+ * A grant ended by KILL frees its units at once (the kernel), and its
+ * watcher KILLs cmd's group: a
  * process the grant starts in that group, which holds the read end of a
  * pipe whose write end only the grant holds and KILLs the group, itself
  * with it, when it sees that end close (watch_group). A TERM to the group
@@ -158,7 +174,7 @@
  * the stop, whether it runs or is stopped again (a write to a terminal set
  * to tostop, in its handler), it is KILLed (137), and its group is stopped
  * as after any end. So a stop frees the units within twice the --grace
- * plus GRANT_GRACE_MS, unless cmd or a member cannot even be KILLed. With
+ * plus GRANT_GRACE_MS, unless cmd or a member outlives its KILL. With
  * --self-stop cmd is continued the same way but not KILLed for passing the
  * --grace: it bounds its own stop, and may hold the units on purpose (the
  * lock shell, while a command that it could not stop may still run,
@@ -191,7 +207,10 @@
  * with the rest. When cmd cannot be run, TTOU is ignored again there, so a
  * terminal set to tostop does not stop the child at its message.
  *
- * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
+ * Status: cmd's own (128+n when signal n ended it), also when a member of
+ * its group outlived the KILL: this program then ends only once that member
+ * is gone, so no status of it says "it may still run" (the supervisor's
+ * 126); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
  * the wait bound passed (for the units or for the guard); 78 when --cpu
  * names another count than the holds of cpu units running now, or than
@@ -211,8 +230,16 @@
  * Events, with --events FD, one line each: "waiting behind" or "waiting
  * busy" (the first decision that did not grant: an earlier waiter, or a
  * busy unit), "granted WORDS", "passthrough WORDS", "refused WORDS" (what
- * a nested call lacks), "timeout" and "freed". WORDS are in the order of
- * the table below.
+ * a nested call lacks), "timeout", "group-left count=K" (K processes
+ * outlived the KILL: the units stay held) and "freed". WORDS are in the
+ * order of the table below.
+ *
+ * The test build (-DSUPERVISE_TEST) reads the test clock from the
+ * descriptor SUPERVISE_TEST_CLOCK_FD when it is set: the byte G ends the
+ * --grace and A the wait after a KILL (one that comes before its wait is
+ * kept for it), which no time ends then; the others are the shared
+ * header's. tests/check-supervise.sh runs one table of cases against this
+ * program and the supervisor; the rest is in tests/check-grant.sh.
  */
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -223,6 +250,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -231,11 +259,21 @@
 #include <time.h>
 #include <unistd.h>
 
+static void ev(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#ifdef SUPERVISE_TEST
+static void clock_byte(char c);
+#endif
+#define SG_SAY say
+#define SG_EMIT ev
+#define SG_BYTE clock_byte
+#include "supervise_group.h"
+
 #define GRANT_TICK_MS 200
 #define GRANT_MAXCPU 16
 #define GRANT_MAXWAIT 999999999L
 #define GRANT_CREATE_TRIES 100
-/* the grace of each step of the group's stop, TERM then KILL, and its poll (FIX314) */
+/* the default --grace, the wait after a KILL, and the poll of both (FIX314) */
 #define GRANT_GRACE_MS 2000
 #define GRANT_MAXGRACE 999999999L
 #define GRANT_POLL_MS 20
@@ -298,6 +336,22 @@ ev(const char *fmt, ...)
 	vdprintf(g_events, fmt, ap);
 	va_end(ap);
 	dprintf(g_events, "\n");
+}
+
+/* say: one line on standard error, in one write */
+static void
+say(const char *fmt, ...)
+{
+	char line[512];
+	va_list ap;
+
+	va_start(ap, fmt);
+	if (vsnprintf(line, sizeof(line), fmt, ap) < 0)
+	{
+		line[0] = '\0';
+	}
+	va_end(ap);
+	dprintf(STDERR_FILENO, "grant: %s\n", line);
 }
 
 static void
@@ -760,15 +814,6 @@ wait_on(const char *blk)
 	tick(0);
 }
 
-static long long
-now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
 /*
  * sends CONT to each member of the group pgid that is stopped now, and to
  * no other: a command that a terminal stopped is stopped with its children
@@ -796,76 +841,177 @@ cont_stopped(pid_t pgid)
 	free(kp);
 }
 
+/* the two waits of a stop that end: the --grace, and the one after a KILL */
+enum { W_GRACE, W_AFTER };
+
+#ifdef SUPERVISE_TEST
+static int g_fired[2];
+
+/* clock_byte: one byte of the test clock */
+static void
+clock_byte(char c)
+{
+	if (!sg_byte(c) && (c == 'G' || c == 'A'))
+	{
+		g_fired[c == 'G' ? W_GRACE : W_AFTER]++;
+	}
+}
+
+/* clock_read: the bytes that are on the test clock now */
+static void
+clock_read(void)
+{
+	struct pollfd pf = { sg_clock, POLLIN, 0 };
+	char c;
+
+	while (sg_clock >= 0 && poll(&pf, 1, 0) == 1 && read(sg_clock, &c, 1) == 1)
+	{
+		clock_byte(c);
+	}
+}
+#else
+#define clock_read() ((void)0)
+#endif
+
+/* over: the wait w, which ends at end, is over; with the test clock, once its byte came */
+static int
+over(int w, long long end)
+{
+#ifdef SUPERVISE_TEST
+	if (sg_clock >= 0)
+	{
+		if (g_fired[w] == 0)
+		{
+			return 0;
+		}
+		g_fired[w]--;
+		return 1;
+	}
+#endif
+	(void)w;
+	return sg_now() >= end;
+}
+
+/* what outlived a KILL has been said for this hold: 1, and 2 once the line said that the process table cannot be read */
+static int g_said;
+
+/*
+ * the line and the event for what outlived a KILL (the units stay held): cmd's own KILL, or its group's. Once for
+ * a hold, and once more for a table that cannot be read, since then only a KILL of this grant ends the hold
+ */
+static void
+survived(pid_t pgid, int left)
+{
+	char only_kill[128];
+
+	if (g_said > sg_blind)
+	{
+		return;
+	}
+	g_said = 1 + sg_blind;
+	snprintf(only_kill, sizeof(only_kill), "it may still run, and the units stay held until a KILL of this grant (pid %d)", (int)getpid());
+	sg_survived(pgid, left, GRANT_GRACE_MS, sg_blind ? only_kill : "it may still run, so the units stay held until it is gone");
+}
+
 /*
  * One step of cmd's stop, once a stop was sent on to it (on_stop) and at
  * each tick until it has ended: what is stopped in its group is continued,
  * after the TERM as the supervisor does (a stopped process takes no TERM
  * until its CONT, and then takes the TERM first), again when it stopped
- * again; past the --grace cmd is KILLed, unless it bounds its own stop.
+ * again; past the --grace cmd is KILLed, unless it bounds its own stop, and
+ * said to be left when it outlives that by GRANT_GRACE_MS.
  * Never called from a handler, and only while cmd is not reaped.
  */
 static void
 stop_step(pid_t pid)
 {
-	static long long end;
+	static long long end, after;
+	static int killed;
 
+	clock_read();
 	if (end == 0)
 	{
-		end = now_ms() + g_grace_ms;
+		end = sg_now() + g_grace_ms;
 	}
-	if (now_ms() >= end && !g_self_stop)
+	if (!killed && !g_self_stop && over(W_GRACE, end))
 	{
-		kill(pid, SIGKILL);
+		killed = 1;
+		after = sg_now() + GRANT_GRACE_MS;
+	}
+	if (!killed)
+	{
+		cont_stopped(pid);
 		return;
 	}
-	cont_stopped(pid);
-}
-
-/*
- * waits up to ms for the group pgid to be gone (ESRCH), or to hold only
- * what cannot be signalled (EPERM: the unreaped cmd); 1 when it is
- */
-static int
-group_gone(pid_t pgid, long ms)
-{
-	struct timespec ts = { 0, GRANT_POLL_MS * 1000000L };
-	long long end = now_ms() + ms;
-
-	for (;;)
+	(void)sg_send(pid, SIGKILL);
+	if (!g_said && over(W_AFTER, after))
 	{
-		if (kill(-pgid, 0) != 0 && (errno == ESRCH || errno == EPERM))
-		{
-			return 1;
-		}
-		if (now_ms() >= end)
-		{
-			return 0;
-		}
-		nanosleep(&ts, NULL);
+		survived(pid, 1);
 	}
 }
 
+/* one poll of the group's stop */
+static void
+rest(void)
+{
+	struct timespec ts = { 0, GRANT_POLL_MS * 1000000L };
+
+	nanosleep(&ts, NULL);
+	clock_read();
+}
+
 /*
- * Stops cmd's process group, whose id is cmd's pid (FIX314): TERM, the
- * --grace, then KILL and GRANT_GRACE_MS. Never a group id of 0 or 1 (kill(-0) is this
- * program's own group, kill(-1) every process it may signal), nor this
- * program's own group. ESRCH, the group gone, is done.
+ * waits for the group to be gone, at most ms (the wait w), and for what is
+ * still being torn down of it; the members that may still run at the end
+ */
+static int
+group_left(pid_t pgid, int w, long ms)
+{
+	long long end = sg_now() + ms;
+	char desc[SG_DESC];
+	int left, torn = 0;
+
+	while (((left = sg_left(pgid, &torn, desc, sizeof(desc))) > 0 || torn > 0) && !over(w, end))
+	{
+		rest();
+	}
+	return left;
+}
+
+/*
+ * Stops cmd's process group, whose id is cmd's pid (FIX314), and returns
+ * only once it is gone (supervise_group.h says when that is): TERM and
+ * CONT, the --grace, then KILL and GRANT_GRACE_MS; then a member outlived
+ * the KILL, which is said, and the KILL is sent again at every tick, for a
+ * member that it missed (one forked as it was sent), until none is left.
+ * Never a group id of 0 or 1 (kill(-0) is this program's own group,
+ * kill(-1) every process it may signal), nor this program's own group.
  */
 static void
 stop_group(pid_t pgid)
 {
+	int left;
+
 	if (pgid <= 1 || pgid == getpgrp())
 	{
 		return;
 	}
-	if (kill(-pgid, SIGTERM) != 0 || group_gone(pgid, g_grace_ms))
+	clock_read();
+	sg_stop(pgid, SIGTERM);
+	if (group_left(pgid, W_GRACE, g_grace_ms) == 0)
 	{
 		return;
 	}
-	if (kill(-pgid, SIGKILL) == 0)
+	sg_group(pgid, SIGKILL);
+	if ((left = group_left(pgid, W_AFTER, GRANT_GRACE_MS)) == 0)
 	{
-		(void)group_gone(pgid, GRANT_GRACE_MS);
+		return;
 	}
+	survived(pgid, left);
+	do
+	{
+		(void)sg_send(-pgid, SIGKILL);
+	} while (group_left(pgid, W_AFTER, GRANT_TICK_MS) > 0);
 }
 
 /*
@@ -1021,7 +1167,7 @@ guard_lock(long long deadline, const char *ticket)
 		{
 			die(70, "cannot lock the guard");
 		}
-		if (deadline <= now_ms())
+		if (deadline <= sg_now())
 		{
 			timed_out(ticket);
 		}
@@ -1563,12 +1709,19 @@ main(int argc, char **argv)
 	signal_set(SIGALRM, on_tick);
 	sigemptyset(&unblk);
 	sigaddset(&unblk, SIGALRM);
-	sigaddset(&unblk, SIGTERM);
-	sigaddset(&unblk, SIGHUP);
-	sigaddset(&unblk, SIGINT);
-	sigaddset(&unblk, SIGQUIT);
+	for (i = 0; i < SG_NFORWARD; i++)
+	{
+		sigaddset(&unblk, sg_forward[i]);
+	}
 	sigprocmask(SIG_UNBLOCK, &unblk, NULL);
-	deadline = now_ms() + wait_s * 1000;
+#ifdef SUPERVISE_TEST
+	if ((t = getenv("SUPERVISE_TEST_CLOCK_FD")) != NULL &&
+		((sg_clock = atoi(t)) < 3 || fcntl(sg_clock, F_SETFD, FD_CLOEXEC) != 0))
+	{
+		die(64, "SUPERVISE_TEST_CLOCK_FD is no open descriptor above 2");
+	}
+#endif
+	deadline = sg_now() + wait_s * 1000;
 
 	state_dir(!show);
 	if (show)
@@ -1633,7 +1786,7 @@ main(int argc, char **argv)
 		{
 			break;
 		}
-		if (now_ms() >= deadline)
+		if (sg_now() >= deadline)
 		{
 			timed_out(p);
 		}
@@ -1672,10 +1825,10 @@ main(int argc, char **argv)
 	ev("granted %s", words(need, w, sizeof(w)));
 
 	setenv("GRANT_TOKEN", tok, 1);
-	signal_stop(SIGINT);
-	signal_stop(SIGTERM);
-	signal_stop(SIGHUP);
-	signal_stop(SIGQUIT);
+	for (k = 0; k < SG_NFORWARD; k++)
+	{
+		signal_stop(sg_forward[k]);
+	}
 	/*
 	 * cmd: every signal blocked from before the fork until its pid is
 	 * known here, so a stop that comes meanwhile is sent on to it, and in
@@ -1780,10 +1933,10 @@ main(int argc, char **argv)
 	{
 		/* the stops blocked from the reap to the clear, so none is sent to a freed pid */
 		sigemptyset(&stops);
-		sigaddset(&stops, SIGINT);
-		sigaddset(&stops, SIGTERM);
-		sigaddset(&stops, SIGHUP);
-		sigaddset(&stops, SIGQUIT);
+		for (k = 0; k < SG_NFORWARD; k++)
+		{
+			sigaddset(&stops, sg_forward[k]);
+		}
 		sigprocmask(SIG_BLOCK, &stops, &was);
 		while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
 		{

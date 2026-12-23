@@ -16,7 +16,9 @@ make test
 
 This builds `build/release/test/yq2test` (or `build/debug/test/` with
 `DEBUG=1`) and runs it. The test binary links the same objects as the
-dedicated server `q2ded`, built with the same flags, plus the client
+dedicated server `q2ded`, built with the same flags (but for `cmdparser.c`,
+which is built as for the client, without `DEDICATED_ONLY`, so that a line it
+does not know goes to the server, FIX456), plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`, `cl_prediction.c` (FIX232, tested in `tests/unit/test_cl_prediction.c`), `cl_input.c` (FIX236, tested in `tests/unit/test_cl_input.c`),
 `cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, its run across frames `cl_upscale_run.c` (TASK331, tested in `tests/unit/test_upscale_run.c`), the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the cinematic still's size checks `cl_cinsize.c` (tested in `tests/unit/test_cl_cinsize.c`, which also includes `cl_cin.c` whole for the frame a cinematic draws, FIX432), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
 code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`), the pointer's rules `input/pointer.c` (FIX374, tested in `tests/unit/test_hidpi.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), the effects `cl_effects.c`, `cl_lights.c`, `cl_particles.c` and `cl_tempentities.c` (FIX104, included whole in `tests/unit/test_cl_time.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
@@ -197,7 +199,9 @@ kept.
 `t_expect_exit()` runs a function in a child process, for code that
 ends in a fatal error; it returns the child's exit status, and a child
 that runs longer than `t_child_timeout` seconds (10) is killed and
-reported as `T_EXIT_TIMEOUT`, so a hang cannot stall the gate. A check
+reported as `T_EXIT_TIMEOUT`, so a hang cannot stall the gate. A test
+whose child walks through hundreds of cases sets it to 60 around its
+children, since a busy machine can be slower than ten seconds. A check
 that fails inside the child fails the test, and so does a child killed
 by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
@@ -218,7 +222,9 @@ no stub for what it does not call: the linker drops unused functions from the te
 binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
 something that is kept uses it. A function that is only looked up by name at run
 time (`dlsym`, a runtime's hook) is dropped too: add it to `TEST_ROOTS` in the
-`Makefile`, with a comment that says who asks for it.
+`Makefile`, with a comment that says who asks for it. When another test includes the
+same product file and the link then fails on names defined twice, `TEST_PRIVATE` in the
+`Makefile` makes the names of one test's object its own.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the
@@ -240,8 +246,12 @@ which a test calls first to give the cvars a value.
 `cl_main.c`, under other names for the functions that
 `stub_client_full.c` stubs, so the other tests still run against the
 stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
-commands and is called in a forked child, and `stub_clear_state` set to
-`stub_client_clear_state` makes `CL_ClearState` the real one. The file also stubs what the
+commands, `stub_client_local()` all that `CL_InitLocal` registers (FIX454)
+with an empty `snd_restart`, which a new game directory queues, and both are
+called in a forked child; `stub_clear_state` set to
+`stub_client_clear_state` makes `CL_ClearState` the real one. The suite starts
+as the engine starts without a mod: the runner builds no game directory
+(FIX454). The file also stubs what the
 two call that nothing else in the suite defines; such a stub fails the
 test that calls it, unless it set `stub_whole_client` to run the real
 `CL_Frame` and `CL_Shutdown`, as the `jobs_` tests of
@@ -284,6 +294,12 @@ compare that with `doc/040_cvarlist.md` and `docs/menus/AUDIT.md`, and
 its `try_*` tests hold the question after "apply". A restart runs the
 engine's own `VID_CheckChanges`, which the Makefile cuts out of `vid.c`,
 over a stand-in for the loading of a renderer.
+`tests/unit/test_menu_saved.c` includes the other menus, `menu.c`
+(FIX443), and stubs the few things it uses from the rest of the client.
+Its tests set `stub_real_menus`, so that the video menu of
+`tests/unit/test_gfx_saved.c` opens its pages in that file's stack too.
+It reads `docs/menus/AUDIT.md`, so a new menu item that writes a cvar
+needs its row there and a key of the test that reaches it.
 `tests/unit/test_vidrules.c` reads the table of the graphics presets in
 `doc/040_cvarlist.md` and compares it with the code's.
 
@@ -376,7 +392,15 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   the same way after 1 to 2 s. A group that could not be stopped is
   recorded in `<state>/held/<token>/`, and `lock run` keeps the lock
   until it is gone, or, when no group was named, until the record is
-  removed by hand with the `rm -f` line it prints. A `kill -9` of
+  removed by hand with the `rm -f` line it prints. A process of the lock
+  shell's own group (its helpers, not the command) that not even a KILL
+  ends keeps the lock too: `lock run` says so once (once more if only then
+  the process table cannot be read), naming the group, and
+  does not return, or act on a TERM, until that process is gone (what
+  `lock status` and `lock.log` show meanwhile:
+  [runbook](../docs/runbook/TASK372.md)). Where the process table cannot
+  be read, only a `kill -9` of `lock run` ends that,
+  and its line says so. A `kill -9` of
   `lock run` itself, or of its process group, frees the lock at once and
   ends the lock shell and its supervisor (the grant's watcher, which the
   lock shell waits for before it starts and which holds none of the

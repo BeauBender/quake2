@@ -490,6 +490,8 @@ int VidRules_HdrItem(const char *cvar);
    VIDITEM_COLORSPACE takes it as its scaler argument and is greyed "set by HDR" when it is */
 int VidRules_HdrInForce(float hdr, float presentation);
 
+/* what a line with a server's bytes prints in place of rt_preset save (FIX455; Cmd_AddPlayerSubcommand) */
+#define RTPRESET_SERVER_REFUSAL "rt_preset save: refused from a server's or a demo's text\n"
 void RTPreset_Init(void);
 int RTPreset_Save(const char *name);
 int RTPreset_Load(const char *name);
@@ -598,8 +600,9 @@ int RTPreset_PublishSet(const char *label, const char *const *names, const char 
 /* TASK332: rt_preset load of preset name, but only the given set's rows (the optimizer's keep: what B showed of
    them); the other rows stay as they are. 0, with a line, when the set is refused */
 int RTPreset_LoadSet(const char *name, const char *const *names, const char *const *vals, int n);
-/* a value a preset or the B side may hold (RTPreset_PublishSet reads any other as the row's default) */
-int RTPreset_ValueOk(const char *v);
+/* row i of the player's settings as the B side starts it: its value, or its default for one that is unset, that a
+   preset may not hold or that a server wrote (FIX454) */
+const char *RTPreset_RowValue(int i);
 int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);
 void RTPreset_GetState(rtpreset_state_t *st);
 void RTPreset_SetState(const rtpreset_state_t *st);
@@ -726,6 +729,7 @@ int Optimize_Choose(int choice);
 #define VIDGFX_COUNT 3          /* the presets; VIDGFX_CUSTOM is the menu's fourth entry */
 #define VIDGFX_SAVED_CVAR "vid_preset_saved"
 #define VIDGFX_VALUELEN 16
+#define VIDGFX_ROWS 8           /* the table's */
 
 typedef struct
 {

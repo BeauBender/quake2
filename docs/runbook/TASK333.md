@@ -33,6 +33,8 @@ it opened a controller, with the pure parts in `src/client/input/padmap.c`:
   outside server text, if a controller is still open (the physical test and the judge in `Key_PadDefaultsFill`
   are asked again then); with no controller open the pending fill is dropped, and the next open asks again.
   (`vid_restart` does not reopen input, so it is not such a path.)
+  2026-12-22 (FIX457): a key that the same `IN_Update` reads is the player's own, whatever line runs. Only the
+  fill, which no key starts, waits.
 - **The configs run first**: `Qcommon_ExecConfigs` (`exec default.cfg`, `config.cfg`, `autoexec.cfg`) runs
   before `CL_Init`, and so before the first `IN_Controller_Init`.
 

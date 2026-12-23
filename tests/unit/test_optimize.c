@@ -347,6 +347,7 @@ TEST(optimize_error_in_play_fails_at_next_tick)
 		Cmd_ExecuteString("optimize run");
 		T_REQUIRE(0);   /* Play jumps out */
 	}
+	Cbuf_ResetSource();   /* as Com_Error does: the line that ran is over, for the tests after this one too (FIX443) */
 	/* Com_Error's CL_Drop: a disconnect inside the unfinished play call, with no frame drawn */
 	Optimize_DemoEnd();
 	OPT_REQUIRE(Optimize_Running());
@@ -370,6 +371,7 @@ TEST(optimize_error_in_play_after_a_frame)
 		Cmd_ExecuteString("optimize run");
 		T_REQUIRE(0);   /* Play jumps out */
 	}
+	Cbuf_ResetSource();   /* as Com_Error does */
 	demo_end = DEMOEND_MARKER;   /* whatever the demo before it left */
 	Optimize_DemoEnd();
 	OPT_REQUIRE(Optimize_Running());
@@ -1257,6 +1259,123 @@ TEST(optimize_keep_after_review_leaves_a_later_change)
 	Restore();
 }
 
+/* true if the file that Cvar_WriteVariables writes has a line for cvar */
+static int
+Saved(const char *cvar)
+{
+	char path[512], line[256], want[64];
+	FILE *f;
+	int found = 0;
+
+	snprintf(path, sizeof(path), "%s/optsaved.cfg", t_tmpdir());
+	Cvar_WriteVariables(path);
+	f = fopen(path, "r");
+	snprintf(want, sizeof(want), "set %s \"", cvar);
+
+	while (f && fgets(line, sizeof(line), f))
+	{
+		found |= !strncmp(line, want, strlen(want));
+	}
+
+	if (f)
+	{
+		fclose(f);
+		remove(path);
+	}
+	return found;
+}
+
+static void
+LoadKept(void)
+{
+	T_EQ_INT(RTPreset_Load("keptfix443"), 1);
+}
+
+/*
+ * FIX443: "keep" is the player's choice. The rows it changes are saved, also over a server's value; a server's value
+ * in a row that the result leaves alone is not, there or through the preset that "save" makes of the result.
+ */
+TEST(optimize_keep_and_save_over_a_servers_values)
+{
+	const char *names[RTPRESET_MAXROWS], *vals[RTPRESET_MAXROWS];
+	rtpreset_state_t st;
+	int n = 0;
+
+	Fresh();
+	OPT_REQUIRE(!Turned("r_rt_temporal"));
+
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		if (!strcmp(VidRules_PresetCvar(i, NULL), "r_rt_temporal"))
+		{
+			snprintf(before[i], sizeof(before[i]), "0.777");
+		}
+	}
+
+	Cvar_Set("r_rt_ao", "0");
+	Cmd_ExecuteServerString("set r_rt_ao 1");
+	Cmd_ExecuteServerString("set r_rt_temporal 0.777");
+	OPT_REQUIRE(!Saved("r_rt_ao") && !Saved("r_rt_temporal"));
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN) || Optimize_Choose(OPTCHOICE_FLIP), 1);
+
+	/* as the page's "save result as preset" does */
+	RTPreset_GetState(&st);
+
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		names[n] = VidRules_PresetCvar(i, NULL);
+		T_CHECK(!strstr(st.bvals[i], "0.777"));
+		vals[n++] = st.bvals[i];
+	}
+
+	T_EQ_INT(RTPreset_SaveSet("keptfix443", names, vals, n), 1);
+
+	/* nothing kept yet: the server's values are the server's */
+	T_CHECK(!Saved("r_rt_ao") && !Saved("r_rt_temporal"));
+	Optimize_Choose(OPTCHOICE_BACK);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+	T_CHECK(Saved("r_rt_ao"));
+	T_EQ_STR(Cvar_VariableString("r_rt_temporal"), "0.777");
+	T_CHECK(!Saved("r_rt_temporal"));
+
+	/* the preset, loaded by the player: every value it writes is its own */
+	Cmd_AddCommand("t_opt_load", LoadKept);
+	Cmd_ExecuteString("t_opt_load");
+	Cmd_RemoveCommand("t_opt_load");
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+	T_CHECK(strcmp(Cvar_VariableString("r_rt_temporal"), "0.777") != 0);
+	T_CHECK(Saved("r_rt_temporal"));
+	{
+		char path[MAX_OSPATH];
+
+		snprintf(path, sizeof(path), "%s/presets/rt-keptfix443.cfg", t_tmpdir());
+		remove(path);
+	}
+	Restore();
+}
+
+/* "keep" where a server has written the very number of the result already: the player chose it too (FIX443) */
+TEST(optimize_keep_of_a_servers_own_number)
+{
+	Fresh();
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	Cmd_ExecuteServerString("set r_rt_ao 0");
+	T_CHECK(!Saved("r_rt_ao"));
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+	T_CHECK(Saved("r_rt_ao"));
+
+	Cvar_Set("r_rt_ao", "1");
+	Restore();
+}
+
 /* TASK332 review: a value a preset may not hold is no change: before is the default there, as on B */
 TEST(optimize_rows_before_read_as_b_reads_them)
 {
@@ -1705,6 +1824,56 @@ TEST(optimize_run_with_a_demos_text)
 	Restore();
 }
 
+/* the run puts timedemo back with its owner: a server's value stays the server's after the player's run, and the
+   player's own stays the player's, whether the run ends in the player's line, in none or in a server's, and also when a
+   server's line has written timedemo during the run (FIX454) */
+TEST(optimize_timedemo_put_back_keeps_its_owner)
+{
+	for (int way = 0; way < 12; way++)
+	{
+		const int server = way & 1, over = way & 2, end = way / 4;
+
+		Fresh();
+		Cmd_AddCommand("t_optend", Optimize_DemoEnd);
+		if (server)
+		{
+			Server("set timedemo \"a b\"\n");
+		}
+		else
+		{
+			Player("set timedemo \"a b\"\n");
+		}
+		Player("optimize run mine\n");
+		T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+		T_CHECK(!Cvar_ServerWrote("timedemo"));
+		if (over)
+		{
+			Server("set timedemo 5\n");
+		}
+		switch (end)
+		{
+			case 0:
+				Player("optimize cancel\n");
+				break;
+			case 1:
+				Optimize_DemoEnd();
+				break;
+			case 2:
+				Server("t_optend\n");
+				break;
+		}
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_STR(Cvar_VariableString("timedemo"), "a b");
+		if (Cvar_ServerWrote("timedemo") != (server ? TEXT_SERVER : TEXT_PLAYER))
+		{
+			t_fail(__FILE__, __LINE__, "way %d: timedemo is %s", way, server ? "the player's" : "a server's");
+		}
+		Cmd_RemoveCommand("t_optend");
+		Player("set timedemo 0\n");   /* the mark goes with the player's write */
+		Restore();
+	}
+}
+
 /* ---- config.cfg and a run (FIX483): forked children, on the real CL_Disconnect and CL_WriteConfiguration ---- */
 
 void CL_Disconnect(void);
@@ -1851,7 +2020,7 @@ CfgEndsChild(void *servers)
 		T_EQ_INT(strstr(cfg_ref, "timedemo") != NULL, !servers);
 		CfgRun(i % END_NUM);
 		T_EQ_STR(Cvar_VariableString("timedemo"), was);
-		T_EQ_INT(Cvar_ServerWrote("timedemo"), servers != NULL);
+		T_EQ_INT(Cvar_ServerWrote("timedemo"), servers ? TEXT_SERVER : TEXT_PLAYER);
 		Restore();
 	}
 	remove(va("%s/config.cfg", FS_Gamedir()));

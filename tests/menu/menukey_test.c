@@ -65,6 +65,20 @@ void VID_Restart_f(void) { restarts++; }
 static qboolean box_drawn;	/* whether a message box is drawn */
 qboolean R_EndWorldRenderpass(void) { return box_drawn; }
 
+/* FIX454: what every other cvar holds and whose it is, and what a menu wrote back of them */
+static const char *cvar_text = "";
+static qboolean cvar_server;
+static char written[1024];
+qboolean Cvar_ServerWrote(const char *n) { (void)n; return cvar_server; }
+void
+Cvar_SetBack(const char *n, const char *v, int whose)
+{
+	size_t len = strlen(written);
+
+	effects++;
+	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, whose ? "server" : "player");
+}
+
 const char *
 Cvar_VariableString(const char *n)
 {
@@ -99,7 +113,7 @@ Cvar_VariableString(const char *n)
 		}
 	}
 
-	return "";
+	return cvar_text;
 }
 
 /* no run is on and none has ended; B is no preset */
@@ -141,8 +155,9 @@ VideoSet(const char *n, const char *v)
 		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%s", v);
 	}
 }
+void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
-void Cvar_PutBack(const char *n, const char *v, qboolean servers) { (void)servers; VideoSet(n, v); }
+void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; VideoSet(n, v); }
 static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
@@ -232,6 +247,16 @@ const char *Key_KeynumToString_Joy(int k) { return (k == K_BTN_SOUTH) ? "A" : "p
 
 /* cmdparser.c's rule, which tests/unit/test_cmd_playeronly.c holds */
 size_t Cmd_NameSpan(const char *n) { return strcspn(n, ";\"\n"); }
+/* the engine's rule: a blank is a byte that is no more than one with a signed char */
+qboolean
+Cmd_NameIsWord(const char *n)
+{
+	while ((signed char)*n > ' ' && !strchr("$;\"", *n))
+	{
+		n++;
+	}
+	return !*n;
+}
 
 /* TASK332: the optimizer's run as optimize.c says, and its screen's openings */
 static int opt_running, opt_menu_running, optres_shown;
@@ -3127,6 +3152,27 @@ test_video_left(void)
 		M_ForceMenuOff();
 		CHECK(restarts == 1);
 
+		/* TASK368: a preset, written as the page is left, or as a page is opened from it */
+		for (int page = 0; page < 2; page++)
+		{
+			num_video_set = restarts = 0;
+			M_Menu_Main_f();
+			OpenVideoPage((const char *const[]){ NULL });
+			VID_MenuRestarted();
+			Slide("graphics preset", K_LEFTARROW);
+			CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+			if (page)
+			{
+				Slide("preset actions...", K_ENTER);
+				CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+			}
+			LeaveBy(way);
+			CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+			VID_MenuRestarted();
+			M_ForceMenuOff();
+			CHECK(restarts == 1);
+		}
+
 		if (failed != before)
 		{
 			printf("on: way out %d\n", way);
@@ -3181,6 +3227,10 @@ test_video_question(void)
 		Video_Open();	/* closes it */
 		Video_Open();
 		restarts = 0;
+		if (way & 1)
+		{
+			Slide("graphics preset", K_LEFTARROW);
+		}
 		Slide("video mode", K_RIGHTARROW);
 		CHECK(Cvar_VariableValue("r_mode") == 6);
 		Slide("apply", K_ENTER);
@@ -3200,6 +3250,7 @@ test_video_question(void)
 			*c &= 0x7f;	/* the box's letters are the other font's */
 		}
 		CHECK(strstr(drawn, "15 s") && strstr(drawn, "yes, keep it"));
+		CHECK((strstr(drawn, "The graphics preset stays.") != NULL) == (way & 1));
 		cls.realtime += 14999;
 		VID_MenuTick();
 		M_Draw();
@@ -3236,6 +3287,7 @@ test_video_question(void)
 		CHECK(M_GetActiveMenu() != ask && restarts == (yes ? 1 : 2));
 		M_ForceMenuOff();
 		CHECK(Cvar_VariableValue("r_mode") == (yes ? tried : 6));
+		CHECK(Cvar_VariableValue("r_md5") == !(way & 1));
 
 		if (failed != before)
 		{
@@ -3284,7 +3336,18 @@ test_video_question_no_room(void)
 	CHECK(!Menu_PopupActive(&m_popup));
 	M_Keydown(K_ESCAPE);
 	CHECK(M_GetActiveMenu() == &others[ARRLEN(others) - 1] && restarts == 2);
+
+	/* nor for a page opened from it, which then takes no key: the preset is in force all the same, with one restart */
+	Video_Open();
+	VID_MenuRestarted();
+	restarts = 0;
+	Slide("graphics preset", K_LEFTARROW);
+	Slide("preset actions...", K_ENTER);
+	CHECK(m_menudepth == MAX_MENU_DEPTH && !M_GetActiveMenu());
+	CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+	VID_MenuRestarted();
 	M_ForceMenuOff();
+	CHECK(restarts == 1);
 	video_real = false;
 	num_video_set = 0;
 }
@@ -3579,6 +3642,49 @@ test_tap_two_fingers(void)
 	M_ForceMenuOff();
 }
 
+/* "apply" that finds the plan outdated shows another list in the same place: a second finger confirms it only once a
+   frame has shown it. It came down before the change (way 0; 1 with a frame between), or after it in the same long
+   frame (2). */
+static void
+test_tap_new_list(int way)
+{
+	menuframework_s *const m = &s_keypreset_confirm_menu;
+	float x, y;
+
+	Key_FreeBindings();
+	Key_SetBinding(K_UPARROW, "+forward");
+	Key_SetBinding('w', "+forward");
+	kp_open(KEYPRESET_WASD);
+	ItemAt(m, 2, &x, &y);
+	FingerDown(1, x, y);
+
+	if (way != 2)
+	{
+		FingerDown(2, x, y);
+	}
+
+	Key_SetBinding('w', "");
+	CHECK(FingerUp(1) && M_GetActiveMenu() == m && s_keypreset_note);
+
+	if (way == 1)
+	{
+		M_Draw();
+	}
+	else if (way == 2)
+	{
+		FingerDownNow(2, x, y);
+	}
+
+	CHECK(!FingerUp(2));
+	CHECK(M_GetActiveMenu() == m && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
+
+	/* shown, and tapped again: written */
+	FingerDown(1, x, y);
+	CHECK(FingerUp(1) && M_GetActiveMenu() != m && !*Key_PlayerBinding(K_UPARROW));
+	M_ForceMenuOff();
+	Key_FreeBindings();
+}
+
 static void
 test_taps(void)
 {
@@ -3610,6 +3716,12 @@ test_taps(void)
 	test_video_question();
 	test_video_question_no_room();
 	test_main_menu_under_video();
+
+	for (int way = 0; way < 3; way++)
+	{
+		test_tap_new_list(way);
+	}
+
 	viddef = was;
 
 	by_finger = true;
@@ -3617,6 +3729,94 @@ test_taps(void)
 	test_delete_question(&s_savegame_menu, M_Menu_SaveGame_f);
 	test_popup();
 	by_finger = false;
+}
+
+/* FIX454: a menu that writes a cvar's text back when it closes or starts says whose it was when the menu opened,
+   whatever has been written into the cvar since: the console can be over the menu, and a server's line can come */
+static void
+test_text_written_back(void)
+{
+	char map[] = "title\nbase1", model[] = "male", img[] = "grunt", want[64], *maps[] = { map };
+	char *models[] = { model }, *imgs[] = { img };
+
+	for (int server = 0; server < 2; server++)
+	{
+		const char *who = server ? "server" : "player";
+
+		cvar_text = "text";
+		cvar_server = server;
+		written[0] = '\0';
+		M_Menu_AddressBook_f();
+		cvar_server = !server;
+		M_ForceMenuOff();
+
+		for (int i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
+		{
+			snprintf(want, sizeof(want), "adr%d=text %s\n", i, who);
+			CHECK(strstr(written, want) != NULL);
+		}
+
+		cvar_server = server;
+		written[0] = '\0';
+		M_Menu_PlayerConfig_f();
+		cvar_server = !server;
+		s_modelname.data = models;
+		s_skinnames[0].data = imgs;
+		s_modelname.num = s_skinnames[0].num = 1;
+		M_ForceMenuOff();
+		s_modelname.num = s_skinnames[0].num = 0;
+		snprintf(want, sizeof(want), "name=text %s\nskin=male/grunt %s\n", who, who);
+		CHECK(!strcmp(written, want));
+
+		cvar_server = server;
+		written[0] = '\0';
+		maplist.data = maps;
+		maplist.num = 1;
+		s_startmap_list.curvalue = 0;	/* not where the taps of another test left it */
+		M_Menu_StartServer_f();
+		cvar_server = !server;
+		StartServerActionFunc(NULL);
+		maplist.num = 0;
+		snprintf(want, sizeof(want), "hostname=text %s\n", who);
+		CHECK(!strcmp(written, want));
+		M_ForceMenuOff();
+	}
+
+	/* the names of a model and a skin are those of files, which a server can send: a model whose name is no single
+	   word to a line, or a skin's image with a '$', a ';' or a line break in its name, is a server's: a ';' ends a
+	   line too. A blank in the image's name is not: the model's name and the '/' are before it, so it starts no
+	   command */
+	static const struct { char mdl[16], img[16]; const char *who; } skins[] = {
+		{ "male", "gr-unt_1", "player" }, { "male", "agent smith", "player" }, { "male", "a\xc3\xa9t", "player" },
+		{ "male", "$t", "server" }, { "male", "a$t", "server" }, { "male", "a;t", "server" },
+		{ "male", "a\nt", "server" }, { "male", "a\rt", "server" }, { "$t", "grunt", "server" },
+		{ "a$t", "grunt", "server" }, { "a t", "grunt", "server" }, { "a\tt", "grunt", "server" },
+		{ "a\xc3\xa9t", "grunt", "server" },
+	};
+
+	/* twice: over a skin of the player's, and one picked over a server's, which is the player's too (FIX443) */
+	for (size_t n = 0; n < 2 * sizeof(skins) / sizeof(skins[0]); n++)
+	{
+		const size_t i = n / 2;
+
+		cvar_server = n % 2;
+		written[0] = '\0';
+		M_Menu_PlayerConfig_f();
+		s_player_skin_box.generic.touched = n % 2;
+		models[0] = (char *)skins[i].mdl;
+		imgs[0] = (char *)skins[i].img;
+		s_modelname.data = models;
+		s_skinnames[0].data = imgs;
+		s_modelname.num = s_skinnames[0].num = 1;
+		M_ForceMenuOff();
+		s_modelname.num = s_skinnames[0].num = 0;
+		snprintf(want, sizeof(want), "name=text %s\nskin=%s/%s %s\n", (n % 2) ? "server" : "player", skins[i].mdl,
+			skins[i].img, skins[i].who);
+		CHECK(!strcmp(written, want));
+	}
+
+	cvar_text = "";
+	cvar_server = false;
 }
 
 int
@@ -3665,6 +3865,7 @@ main(void)
 	test_places_of_the_items();
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
+	test_text_written_back();
 
 	for (int draw = 0; draw < 2; draw++)
 	{

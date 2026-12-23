@@ -71,10 +71,14 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **game**: The game (mod) directory to load, for example `rogue`. The
   empty string (the default) is `baseq2`. It must be a single directory
-  name: a value with a path separator (`/` or `\`), `:`, `..`, a control
+  name: a value with a path separator (`/` or `\`), `:`, `..`, `$`, a control
   byte, or 64 or more characters is refused with a message and the old
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
-  Latched, and advertised in the server info.
+  Latched, and advertised in the server info. When a connection ends, the
+  client returns to the directory that you chose, whatever a server set. If a
+  demo or a game still runs on your computer at that moment, the client returns
+  to it when the next one starts there. A server cannot make `game` a setting
+  that `config.cfg` keeps.
 
 * **logfile**: Writes the console output to `qconsole.log` in the game
   directory. `0` writes none, `1` (the default) buffers it, `2` writes
@@ -96,12 +100,32 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the `1`.
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
+  A name, address or host name that a server wrote is saved once you edit it
+  in its menu, unless the text would still do something in a line of commands:
+  a `$` or a `;` in it, or a command, an alias or a cvar as its first word.
+  Empty the field and type another text to keep such a one; the server's own
+  text typed again is not saved.
+  A skin of a model whose directory name holds a space is used, but not saved.
 
 * **paused**: Set to `1` to pause the game in a single-player game,
   `0` to resume.
 
 * **rate**: The network bandwidth in bytes per second that the client
   asks the server to use. Default `8000`. Archived and sent to servers.
+
+* **rcon_address**: The server that `rcon` talks to while the client is not
+  connected to one. A server cannot set it, nor can `rcon` in a game hosted
+  from the client.
+
+* **rcon_password**: The password that `rcon` sends, and the one that a
+  server started here asks for; empty, the default, refuses every `rcon`. A
+  server cannot set it, make it part of what the client tells servers, or
+  take its value into a line with `$` or `vstr`; nor can `rcon` in a game
+  hosted from the client. While your config files run again because a server
+  changed the game directory, they cannot take its value or send an `rcon`;
+  they can still set it. A copy that you make of it in another cvar has no
+  such guard. `password` is not such a secret: it is the password to join a
+  game, and the client sends it to every server it connects to.
 
 * **sensitivity**: The mouse sensitivity. Default `3`. Archived.
 
@@ -682,17 +706,18 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **vid_preset_saved**: The player's own values of the graphics
   presets' settings, kept by the video menu just before it first writes
-  a preset (TASK354), as `<cvar>=<value>` words. It exists from the
-  start of the client and is saved with the configuration; it is empty
-  (the default) when nothing is kept. A server's line may not set it (it
-  is player-only, as `nextserver` and `nextdemo` are), and a table value
-  a server wrote is left out of the save. Video options,
+  a preset, as its page is left (TASK354), as `<cvar>=<value>` words. It
+  exists from the start of the client and is saved with the configuration;
+  it is empty (the default) when nothing is kept. A server's line may not
+  set it (it is player-only, as `nextserver` and `nextdemo` are), and a
+  table value a server wrote is left out of the save. Video options,
   "preset actions...", "restore my settings" writes them back, reading
   only the presets' cvars and only numbers, and empties it. The first
   word, `preset=<number>`, is the preset applied last (`0` Performance,
   `1` Balanced, `2` Quality); it is there alone when a server had written
-  every setting. The presets, the first item of Video options (Metal
-  renderer only, see
+  every setting. After a preset that the renderer does not start with it
+  is as it was before that one. The presets, the first item of Video
+  options (Metal renderer only, see
   [Graphics presets](030_configuration.md#graphics-presets)), set:
 
   | | Performance | Balanced | Quality |
@@ -710,7 +735,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   others in the next frames. "Not set": Performance leaves the denoiser
   as it is. Without ray tracing Balanced and Quality write
   `r_presentation 0`. The two values marked "until timed" are
-  placeholders until the presets are timed.
+  placeholders until the presets are timed. In the video menu a preset is
+  written as the page is left, or as a page is opened from it.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
@@ -1471,7 +1497,8 @@ is.
   toggle, written by the `rt_ab` and `rt_preset ab` commands and not by
   hand: empty (the default, and at every start) for A, the player's own
   settings, else a label and the tuning settings of the B side (every
-  default, or a preset). The Metal renderer reads each tuning setting
+  default, or a preset; a setting that a server wrote has its default
+  there). The Metal renderer reads each tuning setting
   through it, so B shows without any of those settings being written,
   and prints a line each time it changes. Not saved with the
   configuration. Other renderers do not have it.

@@ -384,10 +384,7 @@ Opt_KeepRows(void)
 	opt_rows = 0;
 	for (int i = 0; i < VidRules_PresetNum() && i < RTPRESET_MAXROWS; i++)
 	{
-		const char *def;
-		const char *v = Cvar_VariableString(VidRules_PresetCvar(i, &def));
-
-		Q_strlcpy(opt_rowa[i], (v[0] && RTPreset_ValueOk(v)) ? v : def, sizeof(opt_rowa[i]));
+		Q_strlcpy(opt_rowa[i], RTPreset_RowValue(i), sizeof(opt_rowa[i]));
 		Q_strlcpy(opt_rowb[i], st.bvals[i], sizeof(opt_rowb[i]));
 		opt_rows++;
 	}

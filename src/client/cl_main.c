@@ -671,11 +671,11 @@ CL_InitLocal(void)
 	Cmd_AddCommand("connect", CL_Connect_f);
 	Cmd_AddCommand("reconnect", CL_Reconnect_f);
 
-	Cmd_AddCommand("rcon", CL_Rcon_f);
 	Cmd_AddCommand("packet", CL_Packet_f);
 
-	/* player-only: a server's or a demo's line is refused (FIX414) */
+	/* player-only: a server's or a demo's line is refused (FIX414, FIX454) */
 	Cmd_AddPlayerCommand("setenv", CL_Setenv_f, CL_SETENV_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("rcon", CL_Rcon_f, CL_RCON_SERVER_REFUSAL);
 
 	Cmd_AddCommand("precache", CL_Precache_f);
 

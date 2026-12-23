@@ -2091,8 +2091,9 @@ override TESTDIR := $(BUILDDIR)/test
 TEST_COVFLAGS :=
 endif
 
-# YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir), which
-# no shipped binary holds, and the macOS client's data folder code.
+# YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir and
+# sys_test_binary_dir), which no shipped binary holds, and the macOS
+# client's data folder code.
 TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFLAGS)
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
@@ -2180,7 +2181,7 @@ $(TESTDIR)/%.o: %.c
 	fi
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) -c $(CFLAGS) $(TEST_CFLAGS) $(INCLUDE) -o $@ $<
-	$(if $(TEST_PRIVATE),${Q}$(TEST_LOCALIZE))
+	$(if $(TEST_PRIVATE),${Q}{ $(TEST_LOCALIZE); } || { rm -f $@ $@.local; false; })
 
 $(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS)) : tests/unit/test.h
 $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
@@ -2200,6 +2201,8 @@ $(TESTDIR)/tests/unit/test_imgsize.o: src/client/refresh/files/pcx.c src/client/
 $(TESTDIR)/tests/unit/test_upscale_half.o: src/client/header/upscale_half.h
 $(TESTDIR)/tests/unit/test_rm_md5load.o: src/client/refresh/metal/rm_md5.c
 $(TESTDIR)/tests/unit/test_cl_cinsize.o: src/client/cl_cin.c
+$(TESTDIR)/tests/unit/test_gfx_saved.o: src/client/menu/qmenu.c src/client/menu/videomenu.c
+$(TESTDIR)/tests/unit/test_menu_saved.o: src/client/menu/menu.c
 
 # and test_cl_time.c these
 $(TESTDIR)/tests/unit/test_cl_time.o: src/client/cl_effects.c src/client/cl_lights.c src/client/cl_particles.c src/client/cl_tempentities.c
@@ -2208,6 +2211,10 @@ $(TESTDIR)/tests/unit/test_cl_time.o: src/client/cl_effects.c src/client/cl_ligh
 # define are the ones of the other stubs, not a second definition
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
+
+# The command processor is the client program's: a line that it does not know
+# goes to the server (Cmd_ForwardToServer), which q2ded has no part of (FIX456)
+$(TESTDIR)/src/common/cmdparser.o: TEST_CFLAGS += -UDEDICATED_ONLY
 
 # test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
 $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
@@ -2245,6 +2252,7 @@ $(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o
 # test_sw_draw.c and test_sw_model.c include parts over stubs of their own.
 # So the names it defines are its own: hidden, then made local ("ld -r" does
 # that to hidden names), and no other object can clash with one or take it.
+# GetRefAPI alone stays, since Q2_DLL_EXPORTED makes it visible.
 ifeq ($(YQ2_OSTYPE), Darwin)
 TEST_LOCALIZE = $(LD) -r -arch $(YQ2_ARCH) $@ -o $@.local && mv $@.local $@
 else

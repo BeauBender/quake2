@@ -447,7 +447,7 @@ mktree() {
 	# and its process supervisor and the lock's grant from lib/ beside it
 	# (TASK221, TASK258 slice 3b-2)
 	mkdir -p "${T:?}/scripts/lib"
-	cp "$REAL/lib/supervise.sh" "$REAL/lib/supervise.c" "$REAL/lib/grant.sh" "$REAL/lib/grant.c" "${T:?}/scripts/lib/"
+	cp "$REAL/lib/supervise.sh" "$REAL/lib/supervise.c" "$REAL/lib/supervise_group.h" "$REAL/lib/grant.sh" "$REAL/lib/grant.c" "${T:?}/scripts/lib/"
 	LOG=${T:?}/log
 	: > "$LOG"
 	export LOG

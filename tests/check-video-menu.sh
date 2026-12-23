@@ -25,7 +25,7 @@
 # page no frame has shown (FIX467).
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with
 # the Metal renderer's own presentation, scaler, denoiser and weapon's shadow
-# rules (FIX449, FIX474): no two candidates of a search render the same, and
+# rules (FIX449, FIX474, FIX490): no two candidates of a search render the same, and
 # what decides that is the renderer's table, whatever its rows are.
 #
 # Built with ASAN and UBSAN when the compiler has them. Each of the eight

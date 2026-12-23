@@ -394,7 +394,6 @@ qboolean Cbuf_Fits(size_t len);
 /* whether that many bytes can be added at the end */
 
 void Cbuf_AddServerText(const char *text);
-void Cbuf_AddBindingLine(const char *text, qboolean server, const char *key);
 void Cbuf_DropServerText(void);
 
 /* svc_stufftext text from a server is added at the end like */
@@ -402,25 +401,63 @@ void Cbuf_DropServerText(void);
 /* line queues while it runs. Cbuf_DropServerText discards all of it, */
 /* and keeps the player's, when the connection it came from ends. */
 
+void Cbuf_AddGameText(const char *text);
+
+/* The same for svc_stufftext text of the game that this program runs */
+/* (SV_RunsGame): a server's text, but TEXT_GAME (FIX455). */
+
+void Cbuf_AddBindingLine(const char *text, int whose, const char *key);
+
+/* the line of a key: whose says who bound it, a TEXT_* below */
+
 void Cbuf_AddPlayerText(const char *text);
 
-/* Cbuf_AddText, but marked as the player's even inside a server line: */
-/* the player's own config files the engine execs (Qcommon_ExecConfigs). */
+/* Cbuf_AddText, but marked as the player's even inside a server line. */
 
-qboolean Cbuf_ExecutingServerText(void);
+qboolean Cbuf_ConfigBegins(void);
+void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
 
-/* true while Cbuf_Execute runs a line of the server's bytes: a command */
-/* that refuses a server's use refuses it then. No line holds bytes of */
-/* both (FIX461), and a line's source is its own bytes', also in a */
-/* Cbuf_Execute nested inside a server line (FIX156). */
+/* The same for the exec of the player's own config files */
+/* (Qcommon_ExecConfigs). When they run because of a server, their lines */
+/* neither send rcon nor hold a secret's value (FIX454): held is the answer */
+/* of Cbuf_ConfigBegins, asked once for each load, before the text that */
+/* waits runs. start is for the lines of a load up to the exec of */
+/* config.cfg: when one runs, config.cfg is not loaded any more */
+/* (Qcommon_ConfigNotLoaded, FIX491). */
+
+void Cbuf_SetCvarHeld(const char *var_name, const char *value);
+
+/* Cvar_Set of a value of the player's because of a server: the config */
+/* files that it may run are held in the same way (Cvar_RestoreGame). */
+
+/* Whose a text is, or a value. The player's is 0, so that the answer can be */
+/* asked as a yes or no: is it a server's? */
+enum
+{
+	TEXT_PLAYER = 0,
+	TEXT_GAME = 2,   /* a server's: the game that this program runs */
+	TEXT_LINE = 3,   /* a server's, but the words are the player's: a file of */
+	                 /* theirs that a server had run wrote it (FIX456) */
+	TEXT_SERVER = 4, /* a server's on another computer, or a demo's */
+	TEXT_BOTH = TEXT_LINE | TEXT_SERVER /* words of the two in one line, or */
+	                 /* the running game's in a value that was put back */
+};
+
+int Cbuf_ExecutingServerText(void);
+
+/* not TEXT_PLAYER while Cbuf_Execute runs a line of a server's bytes: a */
+/* command that refuses a server's use refuses it then. No line holds */
+/* bytes of two sources (FIX461), and a line's source is its own bytes', */
+/* also in a Cbuf_Execute nested inside a server line (FIX156). */
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
 
-void Cbuf_AddConfigStart(const char *text);
+qboolean Cbuf_ExecutingLineForServer(void);
 
-/* Cbuf_AddPlayerText for the lines of a load up to the exec of config.cfg: */
-/* when one runs, config.cfg is not loaded any more (Qcommon_ConfigNotLoaded). */
+/* true while a line of the player's, out of a file, an alias, a cvar or */
+/* the console, runs because a server's text had it run (FIX456). It is not */
+/* when the player uses the alias or the key that such a line made. */
 
 void Cbuf_ForgetConfig(void);
 
@@ -430,6 +467,18 @@ void Cbuf_ResetSource(void);
 
 /* called by Com_Error before its teardown: the error ends the line, */
 /* and the next line is the player's unless it holds the server's bytes. */
+
+typedef struct
+{
+	byte source;
+	int depth;
+} cbufline_t;
+
+cbufline_t Cbuf_BeginKey(void);
+void Cbuf_EndKey(cbufline_t line);
+
+/* around what a key of the player's does (IN_KeyEvent): it is the */
+/* player's, and outside every line, also while a server's line runs. */
 
 qboolean Cmd_ExecutingLine(void);
 
@@ -486,11 +535,15 @@ void Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
 		const char *refusal);
 void Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
 		const char *refusal);
+void Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
+		const char *refusal);
 
 /* the player-only registry (TASK284): Cmd_AddPlayerCommand registers */
 /* a command that a line holding a server's bytes */
 /* (Cbuf_ExecutingServerText) may not run, Cmd_AddPlayerSubcommand */
-/* the same for one first argument of a command (compared exactly). */
+/* the same for one first argument of a command (compared exactly), */
+/* Cmd_AddLocalCommand the same but for the text of the game that this */
+/* program runs, which may run it (TEXT_GAME, FIX455). */
 /* Cmd_ExecuteString prints the refusal and does not run the command. */
 /* Every command that refuses server text is registered so; */
 /* tests/check-player-only-commands.sh holds the list. */
@@ -501,10 +554,11 @@ void Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
 /* registered through a wrapper macro is not seen, so the author of */
 /* such a handler makes the decision by hand. */
 
-const char *Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1);
+const char *Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1,
+		int owner);
 
-/* the refusal text if a server line may not run cmd_name with arg1 */
-/* (arg1 may be NULL or empty), else NULL. */
+/* the refusal text if a line of owner's, a TEXT_* of a server's, may not */
+/* run cmd_name with arg1 (arg1 may be NULL or empty), else NULL. */
 
 void Cmd_RemoveCommand(const char *cmd_name);
 
@@ -538,6 +592,15 @@ size_t Cmd_NameSpan(const char *name);
 /* command: all of it, or up to the first ';', quote or control character */
 /* (FIX435). */
 
+qboolean Cmd_TextIsPlain(const char *text);
+
+/* True for a text that does nothing as, or in, a line of commands: a */
+/* server's text that the player went on from is theirs then (FIX443). */
+
+qboolean Cmd_NameIsWord(const char *name);
+
+/* true if a line reads such a name as one word and expands nothing in it */
+
 void Cmd_ExecuteString(char *text);
 
 /* Parses a single line of text into arguments and tries to execute it */
@@ -548,6 +611,12 @@ void Cmd_ExecuteServerString(char *text);
 /* The same for a line that counts as a server's */
 /* (Cbuf_ExecutingServerText), and so does what it queues: an rcon */
 /* command in a game the client program hosts (FIX435). */
+
+qboolean Cmd_SendRefused(const char *what);
+
+/* true, with a line in the console, if the words of the line that runs may */
+/* not go into a message (Cbuf_ExecutingLineForServer, FIX456): a command */
+/* that sends them asks it first. what is the command that is not sent. */
 
 void Cmd_ForwardToServer(void);
 
@@ -600,7 +669,40 @@ void Cvar_SetByPlayer(const char *var_name, const char *value);
 /* Cvar_Set for a value the player chose in a menu: it is the player's */
 /* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
-void Cvar_PutBack(const char *var_name, const char *value, qboolean servers);
+void Cvar_SetValueByPlayer(const char *var_name, float value);
+
+/* the same for a number, written as Cvar_SetValue writes it (FIX443) */
+
+void Cvar_SetByServer(const char *var_name, const char *value);
+
+/* Cvar_Set for a value that a server's message gives, outside every */
+/* line, or for a server's value that the engine puts back: the value is */
+/* the server's (Cvar_ServerWrote, FIX454) */
+
+void Cvar_SetBack(const char *var_name, const char *value, int whose);
+
+/* Cvar_Set for a value that the engine read out of a cvar earlier and */
+/* writes back: whose is what Cvar_ServerWrote said of it then, a TEXT_*, */
+/* and decides alone whose the value is */
+
+cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
+
+/* Cvar_Set or Cvar_ForceSet for the game module: a text that is no */
+/* number counts as a server's, since it may come out of a level */
+
+void Cvar_RestoreGame(void);
+
+/* the game directory of the player again, when a connection ends */
+
+qboolean Cvar_Exists(const char *var_name);
+
+/* is there a cvar of that name, as a line would find it */
+
+qboolean Cvar_IsPlayerOnly(const char *var_name);
+
+/* one that no line of a server's may write, registered yet or not */
+
+void Cvar_PutBack(const char *var_name, const char *value, int whose);
 
 /* the value the cvar had before, and its writer: a server's line, or not */
 
@@ -612,11 +714,20 @@ const char *Cvar_VariableString(const char *var_name);
 
 /* returns an empty string if not defined */
 
-qboolean Cvar_ServerWrote(const char *var_name);
+qboolean Cvar_IsSecret(const char *var_name);
 
-/* true if a server line wrote the value the cvar holds and the */
-/* player's text has not written it since (FIX158): vstr queues it */
-/* as server text, and a line that expands it with $ is the server's. */
+/* true if the cvar holds a secret of the player's, whose value no line */
+/* of a server's takes (FIX454) */
+
+int Cvar_ServerWrote(const char *var_name);
+
+/* not TEXT_PLAYER if a server's line or message wrote the value the cvar */
+/* holds and neither the player's text nor Cvar_SetByPlayer has written it */
+/* since: whose it is, TEXT_GAME, TEXT_LINE, TEXT_SERVER or TEXT_BOTH */
+/* (FIX158, FIX455, FIX456). vstr */
+/* queues it as that server's text, and a line that expands it with $ is */
+/* that server's. */
+/* This is the one place that says so; gamedir goes with game (FIX454). */
 
 const char *Cvar_ServerReplaced(const char *var_name);
 
@@ -1035,6 +1146,7 @@ void SCR_BeginLoadingPlaque(void);
 
 void SV_Init(void);
 void SV_Shutdown(char *finalmsg, qboolean reconnect);
+qboolean SV_RunsGame(void);
 void SV_Frame(int usec);
 
 /* What a savegame slot holds, for the load and save menus. A damaged
