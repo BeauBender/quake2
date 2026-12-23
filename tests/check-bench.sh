@@ -167,6 +167,13 @@ if [ "${1:-}" = --mutant-inputs ]; then
 	} | sort -u
 	exit 0
 fi
+# --worker <phase> <directory>: one of the shells of workers below
+WORKER= WDIR=
+if [ "${1:-}" = --worker ]; then
+	[ "$#" -eq 3 ] || { echo "$me: --worker is this check's own, for a phase and a directory" >&2; exit 2; }
+	WORKER=$2 WDIR=$3
+	shift 3
+fi
 
 # The identity values, read before anything changes HOME.
 id_host=$(hostname -s 2> /dev/null || true)
@@ -190,6 +197,8 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR="${tmp
 # every bounded run here shares one tool cache of this check's own.
 BENCH_SV_LIB=$(pwd -P)/scripts/lib
 SUPERVISE_CACHE=${tmp:?}/svcache
+# the workers of one check build its supervisor and its grant once
+if [ -n "$WORKER" ]; then SUPERVISE_CACHE=${WDIR%/*}/svcache; fi
 export BENCH_SV_LIB SUPERVISE_CACHE
 
 # pid_running <pid>: 0 while <pid> runs; 1 when it has gone or is a zombie;
@@ -791,6 +800,25 @@ fresh() {
 	# ask for cpu exclude each other, as every lock run did before the
 	# grant (TASK258 slice 3b-2)
 	unset BENCH_LOCK_CPU BENCH_LOCK_TOKEN BENCH_NULL_VALUES BENCH_NULL_REFUSE BENCH_HASH BENCH_SESSION_ID CLAUDE_CODE_SESSION_ID BENCH_QUIET_TTL 2> /dev/null || true
+}
+# parts <test> <part>...: runs each part of <test>, the function
+# <test>_<part>, in a shell and an E (state and store) of its own, so none
+# has anything of another and each passes or fails alone. A mutant that
+# names a part ("<test>:<part>", in PART) runs that part alone: the one with
+# the assertion that catches it, on the same footing as in the whole test
+# (PERF8).
+PART=
+parts() {
+	_pt=$1
+	shift
+	for _pn in ${PART:-"$@"}; do
+		case " $* " in
+		*" $_pn "*) ;;
+		*) echo "$me: $_pt has no part $_pn"; exit 0 ;;
+		esac
+		(fails=0; fresh "$_pt-$_pn" && "${_pt}_$_pn"; [ "$fails" -eq 0 ]) || bad "$_pt: part $_pn failed"
+	done
+	[ "$fails" -eq 0 ]
 }
 # runfile <case name>: the one run file of the live set of <case name> in
 # the store (the first, when there are more).
@@ -2333,12 +2361,23 @@ t_lock_cpu_overlap() {
 # --status); once they are done, lock=free. The lock.log rows: one
 # "granted" (label, needs, seconds waited) and one "freed" (label, seconds
 # held) per hold, and no other row.
+# bridge_tree <commit> <dir>: the scripts/ of <commit> as <dir>, whole or
+# not at all. t_lock_bridge and its mutants only run these trees, so each is
+# extracted once for them all (PERF8).
+bridge_tree() {
+	rm -rf "${2:?}.new"
+	mkdir -p "${2:?}.new" || return 1
+	git -C "$REAL/../.." archive "$1" scripts > "${2:?}.tar" || return 1
+	tar -x -C "${2:?}.new" -f "${2:?}.tar" || return 1
+	[ -f "${2:?}.new/scripts/bench/bench.sh" ] && mv "${2:?}.new" "$2"
+}
 # bridge_old <dir>: extracts into <dir> the scripts of the last tree that
 # ran the mkdir lock: refs/remotes/origin/task258-lock3b1 when git has it,
 # else the parent of the newest commit that took bench_lock_acquire out of
 # scripts/bench/core/lock.sh (TASK258 slice 3b-2). False when git cannot
 # give it (a shallow clone).
 bridge_old() {
+	[ ! -f "${1:?}/scripts/bench/bench.sh" ] || return 0
 	_bo_g="git -C $REAL/../.."
 	_bo_r=
 	if $_bo_g rev-parse -q --verify 'refs/remotes/origin/task258-lock3b1^{commit}' > /dev/null 2>&1; then
@@ -2349,10 +2388,7 @@ bridge_old() {
 		$_bo_g show "$_bo_c^:scripts/bench/core/lock.sh" 2> /dev/null | grep -q '^bench_lock_acquire() {' || return 1
 		_bo_r=$_bo_c^
 	fi
-	mkdir -p "${1:?}" || return 1
-	$_bo_g archive "$_bo_r" scripts > "${1:?}.tar" || return 1
-	tar -x -C "${1:?}" -f "${1:?}.tar" || return 1
-	[ -f "${1:?}/scripts/bench/bench.sh" ]
+	bridge_tree "$_bo_r" "$1"
 }
 
 # bridge_pre <dir>: extracts into <dir> the scripts of the last tree before
@@ -2362,14 +2398,12 @@ bridge_old() {
 # its supervisor's events files there (bench_lock_group_live). False when
 # git cannot give it (FIX324).
 bridge_pre() {
+	[ ! -f "${1:?}/scripts/bench/bench.sh" ] || return 0
 	_bp_g="git -C $REAL/../.."
 	_bp_c=$($_bp_g log --reverse --format=%H -S'BENCH_LOCK_HELD=' -- scripts/bench/core/lock.sh 2> /dev/null | sed -n 1p) || _bp_c=
 	[ -n "$_bp_c" ] || return 1
 	$_bp_g show "$_bp_c^:scripts/bench/core/lock.sh" 2> /dev/null | grep -q '^bench_lock_group_live() {' || return 1
-	mkdir -p "${1:?}" || return 1
-	$_bp_g archive "$_bp_c^" scripts > "${1:?}.tar" || return 1
-	tar -x -C "${1:?}" -f "${1:?}.tar" || return 1
-	[ -f "${1:?}/scripts/bench/bench.sh" ]
+	bridge_tree "$_bp_c^" "$1"
 }
 
 # t_lock_bridge (TASK258 slice 3b-2 review, security I1): the older tree's
@@ -2421,14 +2455,23 @@ bridge_grant() {
 	bench_grant
 	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --cpu 1 --label gq -- sleep 60
 }
+# gone_pid: _dp, the pid of a process that has ended.
+gone_pid() {
+	sh -c 'exit 0' &
+	_dp=$!
+	wait "$_dp" || :
+}
 t_lock_bridge() {
 	fresh bridge
-	if ! bridge_old "${E:?}/old" 2> "${E:?}/err"; then
+	if ! bridge_old "${tmp:?}/bridge-old" 2> "${E:?}/err"; then
 		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "t_lock_bridge: CHECK_BENCH_REQUIRE=1 and git gives no tree with the mkdir lock: $(cat "${E:?}/err")"; return 1; }
 		echo "$me: git gives no tree with the mkdir lock here (a shallow clone?), so the bridge test is skipped"
 		return 0
 	fi
-	_o=${E:?}/old/scripts/bench/bench.sh
+	_o=${tmp:?}/bridge-old/scripts/bench/bench.sh
+	parts bridge hold nest drift record made dead deadmine bound pre
+}
+bridge_hold() {
 	# the older tree holds
 	start sh "$_o" lock run oldh -- sh -c 'echo $$ > "$1"; exec sleep 30' x "${E:?}/oldh.pid"
 	_h=$BG
@@ -2467,6 +2510,8 @@ t_lock_bridge() {
 	_st=0
 	env BENCH_LOCK_WAIT=5 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldafter -- touch "${E:?}/ran" > /dev/null 2>&1 || _st=$?
 	[ "$_st" -eq 0 ] && [ -e "${E:?}/ran" ] || bad "bridge: the older tree's lock run after this tree freed the lock did not run (status $_st)"
+}
+bridge_nest() {
 	# nested under the older tree's hold (review round 2): lvl.sh records
 	# BENCH_LOCK_TOKEN, then runs the next level under the next bench.sh
 	printf '%s\n' 'o=$1' 'shift' 'printf "%s\n" "${BENCH_LOCK_TOKEN:-none}" >> "$o"' '[ "$#" -gt 0 ] || exit 0' 'b=$1' 'shift' 'exec sh "$b" lock run lvl -- sh "$0" "$o" "$@"' > "${E:?}/lvl.sh"
@@ -2488,6 +2533,8 @@ t_lock_bridge() {
 		! grep -q 'granted label=lvl ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: old -> $_c: a call under the older tree's hold took a grant"
 	done
 	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the nests left <state>/lock"
+}
+bridge_drift() {
 	# review round 3, correctness B1: a drift of this tree under the older
 	# tree's hold passes need_lock (the older hold covers timing) and ends
 	# at once with the adapter's status, here 2 for an adapter that is not
@@ -2506,6 +2553,8 @@ t_lock_bridge() {
 	[ "$_st" -eq 2 ] && grep -q '^bench: no adapter nosuchadapter' "${E:?}/drift.out" ||
 		bad "bridge: a drift under the older tree's hold exited $_st, not 2 from the adapter: $(tr '\n' '|' < "${E:?}/drift.out" | cut -c1-600)"
 	! grep -q 'granted label=bench.x ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: a drift under the older tree's hold took a grant"
+}
+bridge_record() {
 	# review round 3, correctness I1: a record under old -> new goes to
 	# <state>/held/<the outer t- token>/untold.<id>, which the older lock
 	# shell's release waits on
@@ -2518,6 +2567,8 @@ t_lock_bridge() {
 	[ "$_st" -eq 0 ] && [ "$(cat "${E:?}/rec.res" 2> /dev/null)" = recorded ] ||
 		bad "bridge: a record under old -> new (status $_st) left no record under the outer token: $(cat "${E:?}/rec.res" 2> /dev/null) $(tr '\n' '|' < "${E:?}/rec.out" | cut -c1-600)"
 	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the record case left <state>/lock"
+}
+bridge_made() {
 	# review round 3, correctness I2: the lock shell's take dies 70 when
 	# it cannot write the holder file (mktemp fails here), and the
 	# directory it made goes with it
@@ -2532,11 +2583,11 @@ t_lock_bridge() {
 	) > "${E:?}/made.out" 2>&1 || _st=$?
 	[ "$_st" -eq 70 ] || bad "bridge: a take that cannot write its holder file exited $_st, not 70: $(tr '\n' '|' < "${E:?}/made.out")"
 	[ ! -e "${E:?}/state/lock" ] || bad "bridge: a take that died 70 left the <state>/lock it made: $(ls -a "${E:?}/state/lock" | tr '\n' ' ')"
+}
+bridge_dead() {
 	# a dead older holder: pid= and child= gone
 	mkdir -p "${E:?}/state/lock"
-	sh -c 'exit 0' &
-	_dp=$!
-	wait "$_dp" || :
+	gone_pid
 	printf 'label=deadold\npid=%s\nchild=%s\nstart=x\ntoken=t-1-2-3\n' "$_dp" "$_dp" > "${E:?}/state/lock/holder"
 	rm -f "${E:?}/ran"
 	start env BENCH_LOCK_WAIT=3 sh "$R/bench.sh" lock run reclaimer -- touch "${E:?}/ran" > "${E:?}/reclaim.out" 2>&1
@@ -2546,10 +2597,13 @@ t_lock_bridge() {
 	[ "$_st" -eq 0 ] && [ -e "${E:?}/ran" ] || bad "bridge: the lock run behind a dead older holder exited $_st, not 0 having run: $(tr '\n' '|' < "${E:?}/reclaim.out")"
 	grep -q 'reclaimed a stale lock: label=deadold ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: no reclaimed row in lock.log for the dead older holder"
 	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the dead older holder's <state>/lock is still there"
+}
+bridge_deadmine() {
 	# review round 3, security I1: the same with the caller's
 	# BENCH_LOCK_TOKEN the dead holder's token: liveness comes before the
 	# token, so it is reclaimed and a grant is taken, never passed through
 	mkdir -p "${E:?}/state/lock"
+	gone_pid
 	printf 'label=deadmine\npid=%s\nchild=%s\nstart=x\ntoken=t-1-2-3\n' "$_dp" "$_dp" > "${E:?}/state/lock/holder"
 	rm -f "${E:?}/dtok"
 	start env BENCH_LOCK_WAIT=3 BENCH_LOCK_TOKEN=t-1-2-3 sh "$R/bench.sh" lock run reclaimmine -- sh -c 'printf "%s\n" "$BENCH_LOCK_TOKEN" > "$1"' x "${E:?}/dtok" > "${E:?}/reclaim2.out" 2>&1
@@ -2560,6 +2614,8 @@ t_lock_bridge() {
 		bad "bridge: the lock run behind a dead older holder of its own token exited $_st and ran with token $(cat "${E:?}/dtok" 2> /dev/null), not 0 under a grant token: $(tr '\n' '|' < "${E:?}/reclaim2.out")"
 	grep -q 'reclaimed a stale lock: label=deadmine ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: no reclaimed row in lock.log for the dead older holder of the caller's token"
 	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the dead older holder of the caller's token left <state>/lock"
+}
+bridge_bound() {
 	# one bound: a grant of the test's own holds the set, the older tree
 	# holds for 3 s. The wait is timed from its own start, the row the
 	# lock run writes to <state>/bridge.log as it meets the older holder,
@@ -2603,6 +2659,9 @@ t_lock_bridge() {
 	finish bridge "$_h" 0
 	kill -TERM "$_g" 2> /dev/null || :
 	if ended 10 "$_g" "bridge: the test's own grant did not end"; then collect "$_g" || :; fi
+}
+bridge_pre() {
+	gone_pid
 	# FIX324: a tree older than 3b-1 (bridge_pre) keeps its records in
 	# <state>/lock and holds the lock while they live, its lock shell and
 	# supervisor gone or not. Under its hold, its own bench_lock_record
@@ -2621,12 +2680,12 @@ t_lock_bridge() {
 	# bridge-records-reclaimed (that and the reclaim's own records test
 	# dropped: the holder file is deleted) and bridge-rm-beside-live (the
 	# rm -rf shown beside this test's live recorded group).
-	if bridge_pre "${E:?}/pre" 2> "${E:?}/pre.err"; then
-		_p=${E:?}/pre/scripts/bench/bench.sh
+	if bridge_pre "${tmp:?}/bridge-pre" 2> "${E:?}/pre.err"; then
+		_p=${tmp:?}/bridge-pre/scripts/bench/bench.sh
 		_pg=$(own_pgid)
 		printf '%s\n' 'BENCH_ROOT=$1' '. "$1/core/common.sh"' '. "$1/core/lock.sh"' 'bench_lock_record "$2" group' 'echo $$ > "$3"' 'exec sleep 30' > "${E:?}/prerec.sh"
 		rm -f "${E:?}/preh.pid"
-		start sh "$_p" lock run preh -- sh "${E:?}/prerec.sh" "${E:?}/pre/scripts/bench" "$_pg" "${E:?}/preh.pid"
+		start sh "$_p" lock run preh -- sh "${E:?}/prerec.sh" "${tmp:?}/bridge-pre/scripts/bench" "$_pg" "${E:?}/preh.pid"
 		_h=$BG
 		wait_file 10 "${E:?}/preh.pid" || bad "bridge-pre: the older tree's lock run never ran its command"
 		[ -f "${E:?}/state/lock/untold.$_pg" ] || bad "bridge-pre: the older tree wrote no record untold.$_pg in <state>/lock: $(ls "${E:?}/state/lock" | tr '\n' ' ')"
@@ -2716,7 +2775,6 @@ t_lock_bridge() {
 		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "bridge-pre: CHECK_BENCH_REQUIRE=1 and git gives no tree older than 3b-1: $(cat "${E:?}/pre.err")"; return 1; }
 		echo "$me: git gives no tree older than 3b-1 here, so the bridge's pre-3b-1 case is skipped"
 	fi
-	[ "$fails" -eq 0 ]
 }
 
 # t_lock_bridge_zero (TASK258 slice 3b-2 review round 1, security I1): a
@@ -4715,26 +4773,143 @@ if [ "$#" -gt 0 ]; then
 	all=$*
 	only=1
 fi
-failed=
-for _t in $all; do
-	if ! (cd "$REAL/../.." && "$_t"); then
-		failed="$failed $_t"
-	fi
-done
-if [ -n "$failed" ]; then
-	echo "$me: failed:$failed"
-	exit 1
-fi
+run_case() {
+	(cd "$REAL/../.." && "$1")
+}
 if [ -n "$only" ]; then
+	failed=
+	for _t in $all; do
+		run_case "$_t" || failed="$failed $_t"
+	done
+	if [ -n "$failed" ]; then
+		echo "$me: failed:$failed"
+		exit 1
+	fi
 	_ok=1
 	echo "$me: ok ($all; no mutants)"
+	exit 0
+fi
+
+# ---- The whole check: its workers (PERF8). -----------------------------
+# Most of a case's time is a wait, so the check runs its cases, then its
+# mutants, in up to three workers: each is this file again (--worker), a
+# process with a scratch directory of its own (below the check's, so the
+# check's own cleanup covers it), its own cleanup list and its own throwaway
+# repository. make starts them and waits for them (docs/decisions/0016, point
+# 1). Each worker goes through the whole list of the phase and does the items
+# that it is the first to take (item).
+# item <name> <command...>: runs it when no other worker took <name>, with
+# its output and its status in $WDIR/<name>; its status is the command's.
+item() {
+	_iw=${WDIR:?}/$1
+	echo "$1" >> "${tmp:?}/order"
+	mkdir "${_iw:?}" 2> /dev/null || return 0
+	shift
+	_is=0
+	"$@" > "${_iw:?}/out" 2>&1 || _is=$?
+	echo "$_is" > "${_iw:?}/status"
+	return "$_is"
+}
+# items_end: this worker's list, for the check to compare
+items_end() {
+	cp "${tmp:?}/order" "${WDIR:?}/order.$$" || exit 1
+}
+# workers <phase>: runs the phase and prints each item's output in the order
+# of the list. The names of the items that failed, or that wrote no status,
+# are in FAILED; a worker that failed, or whose list is not the others', is
+# one too, so no item is left out unseen.
+NWORK=$(getconf _NPROCESSORS_ONLN 2> /dev/null) || NWORK=
+case $NWORK in
+'' | *[!0-9]* | 1 | 2) NWORK=1 ;;
+3 | 4) NWORK=2 ;;
+*) NWORK=3 ;;
+esac
+workers() {
+	WDIR=${tmp:?}/$1
+	mkdir "${WDIR:?}"
+	FAILED=
+	_wn=1 _wl=
+	while [ "$_wn" -le "$NWORK" ]; do
+		_wl="$_wl w$_wn"
+		_wn=$((_wn + 1))
+	done
+	printf '.PHONY: all%s\nall:%s\n%s:\n\t@sh "$$CB_SELF" --worker "$$CB_PHASE" "$$CB_DIR" < /dev/null\n' "$_wl" "$_wl" "$_wl" > "${WDIR:?}/workers.mk"
+	_ws=0
+	(
+		unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES
+		CB_SELF=tests/${0##*/} CB_PHASE=$1 CB_DIR=$WDIR TMPDIR=$WDIR
+		export CB_SELF CB_PHASE CB_DIR TMPDIR
+		exec make -k -j"$NWORK" -f "${WDIR:?}/workers.mk"
+	) > "${WDIR:?}/make.out" 2>&1 || _ws=$?
+	_wo=$(ls "${WDIR:?}"/order.* 2> /dev/null | sed -n 1p)
+	for _wf in "${WDIR:?}"/order.*; do
+		[ -n "$_wo" ] && cmp -s "$_wo" "$_wf" || FAILED="$FAILED the-workers'-lists-differ"
+	done
+	[ "$(($(ls "${WDIR:?}" | grep -c '^order\.')))" -eq "$NWORK" ] || FAILED="$FAILED a-worker-ended-early"
+	while read -r _wi; do
+		cat "${WDIR:?}/$_wi/out" 2> /dev/null || :
+		[ "$(cat "${WDIR:?}/$_wi/status" 2> /dev/null)" = 0 ] || FAILED="$FAILED $_wi"
+	done < "${_wo:-/dev/null}"
+	[ "$_ws" -eq 0 ] || [ -n "$FAILED" ] || FAILED=" the-workers'-make"
+	[ -z "$FAILED" ] || sed "s/^/$me: workers: /" "${WDIR:?}/make.out"
+}
+if [ "$WORKER" = cases ]; then
+	for _t in $all; do item "$_t" run_case "$_t" || :; done
+	items_end
+	_ok=1
 	exit 0
 fi
 
 # ---- Mutants: each must fail the test that targets it. -----------------
 mskip=
 if [ "${CHECK_BENCH_MUTANTS:-}" = 0 ]; then mskip=1; fi
-nskip=0
+if [ -z "$WORKER" ]; then
+	workers cases
+	if [ -n "$FAILED" ]; then
+		echo "$me: failed:$FAILED"
+		exit 1
+	fi
+	workers mutants
+	if [ -n "$FAILED" ]; then
+		echo "$me: mutants failed:$FAILED"
+		exit 1
+	fi
+# --mutant-inputs names exactly the files the mutants edit. edits_listed
+# <list>: <list> is the set of files the mutants below recorded
+edits_listed() {
+	_me=$(sort -u "${WDIR:?}/edits" | tr '\n' ' ')
+	# shellcheck disable=SC2086 # a list of names
+	_md=$(printf '%s\n' $1 | sort -u | tr '\n' ' ')
+	[ "$_me" = "$_md" ] && return 0
+	echo "$me: MUTANT_EDITS (--mutant-inputs) is not the set of files the mutants edit: $_md, not $_me"
+	return 1
+}
+edits_listed "$MUTANT_EDITS" || exit 1
+# the comparison itself (review round, I3): MUTANT_EDITS without core/freq.c,
+# which the frequency mutants still edit, is refused. It runs with
+# CHECK_BENCH_MUTANTS=0 too, since each mutant is still made and recorded
+# shellcheck disable=SC2086 # a list of names
+if _o=$(edits_listed "$(printf '%s\n' $MUTANT_EDITS | grep -vx core/freq.c)"); then
+	echo "$me: mutant edits-dropped: MUTANT_EDITS without core/freq.c is accepted"
+	exit 1
+fi
+case $_o in
+*"is not the set of files the mutants edit"*) echo "$me: mutant edits-dropped: caught by the list's comparison (${_o#"$me: "})" ;;
+*)
+	echo "$me: mutant edits-dropped refused, but not by the list's comparison: $_o"
+	exit 1
+	;;
+esac
+
+_ok=1
+if [ -n "$mskip" ]; then
+	nskip=$(($(wc -l < "${WDIR:?}/skipped")))
+	echo "$me: ok (every test; $nskip mutants made and not run: CHECK_BENCH_MUTANTS=0, no file they edit changed)"
+	exit 0
+fi
+echo "$me: ok"
+	exit 0
+fi
 # mutant <name> <file under scripts/bench> <old> <new> <test> [<old2> <new2>];
 # <old> empty appends <new> as a line; <old2> <new2>, a second change in the
 # same file. A file under ../lib/ is changed in a copy of scripts/lib, which
@@ -4746,11 +4921,15 @@ mutant_next() {
 	mutant "$@"
 }
 mutant() {
+	echo "$2" >> "${WDIR:?}/edits"
+	_mst=0
+	item "$1" mutant_run "$@" || _mst=1
+	_mx= _mwhy=
+	return "$_mst"
+}
+mutant_run() {
 	_mn=${_mx:-}
-	_mx=
 	_m=${tmp:?}/mutant.$1
-	echo "$2" >> "${tmp:?}/mutant-edits"
-	rm -rf "${_m:?}" "${_m:?}.lib"
 	cp -R "$REAL" "$_m"
 	_ml=$BENCH_SV_LIB
 	case $2 in
@@ -4771,34 +4950,48 @@ mutant() {
 	fi
 	# the mutants left out: made, and not run
 	if [ -n "$mskip" ]; then
-		nskip=$((nskip + 1))
+		echo "$1" >> "${WDIR:?}/skipped"
 		return 0
 	fi
-	if (R=$_m BENCH_SV_LIB=$_ml MUTANT=1 && cd "$REAL/../.." && "$5") > "${tmp:?}/mutant.$1.out" 2>&1; then
+	if [ -n "${_mwhy:-}" ]; then
+		echo "$me: $_mwhy, so the mutant $1, which only $5 can catch, is made and not run"
+		return 0
+	fi
+	case $5 in *:*) PART=${5#*:} ;; esac
+	if (R=$_m BENCH_SV_LIB=$_ml MUTANT=1 && cd "$REAL/../.." && "${5%%:*}") > "${tmp:?}/mutant.$1.out" 2>&1; then
+		PART=
 		echo "$me: mutant $1 passed $5; the test does not catch it"
 		return 1
 	fi
+	PART=
+	rm -rf "${_m:?}" "${_m:?}.lib"
 	echo "$me: mutant $1: caught by $5 ($(sed -n 1p "${tmp:?}/mutant.$1.out" | sed "s/^$me: //"))"
 }
 mfail=0
 # The test's own fixture (FIX83): gc.sh with its standard error left open
 # prints the job notice of a grandchild that TERM ends before it.
-if [ -n "$mskip" ]; then
-	nskip=$((nskip + 1))
-elif (GC_QUIET=: MUTANT=1 && cd "$REAL/../.." && t_lock_stop) > "${tmp:?}/mutant.gc-notice.out" 2>&1; then
-	echo "$me: mutant gc-notice passed t_lock_stop; the test does not catch it"
-	mfail=1
-else
-	echo "$me: mutant gc-notice: caught by t_lock_stop ($(grep -v "^$me:   " "${tmp:?}/mutant.gc-notice.out" | sed -n 1p | sed "s/^$me: //"))"
-fi
+gc_notice() {
+	if [ -n "$mskip" ]; then
+		echo gc-notice >> "${WDIR:?}/skipped"
+	elif (GC_QUIET=: MUTANT=1 && cd "$REAL/../.." && t_lock_stop) > "${tmp:?}/mutant.gc-notice.out" 2>&1; then
+		echo "$me: mutant gc-notice passed t_lock_stop; the test does not catch it"
+		return 1
+	else
+		echo "$me: mutant gc-notice: caught by t_lock_stop ($(grep -v "^$me:   " "${tmp:?}/mutant.gc-notice.out" | sed -n 1p | sed "s/^$me: //"))"
+	fi
+}
+item gc-notice gc_notice || mfail=1
 # FIX354: the clean-up of t_lock_stop, of this file too: dropped, without
 # its KILL, the scan for what is left seeing nothing, the long waits kept
 # after a signal, a signal on an older walk's word, and the scan not made.
 # own_mutant <name> <function that makes it> <test> <text of the failure>
 # [<text the same line holds too>]
 own_mutant() {
+	item "$1" own_run "$@"
+}
+own_run() {
 	if [ -n "$mskip" ]; then
-		nskip=$((nskip + 1))
+		echo "$1" >> "${WDIR:?}/skipped"
 		return 0
 	fi
 	if (MUTANT=1 && "$2" && cd "$REAL/../.." && "$3") > "${tmp:?}/mutant.$1.out" 2>&1; then
@@ -4848,15 +5041,8 @@ mutant passthrough-as-hold core/lock.sh 'if [ -n "${BENCH_LOCK_TOKEN:-}" ] && [ 
 # and not made. t_lock_tostop skips where script(1) does not work, so there
 # its mutant is made, so a stale pattern still fails, and not run.
 mutant passthrough-ttou core/lock.sh '		trap - TTOU' '		:' t_lock_tokens || mfail=1
-if [ -n "$mskip" ] || script -q /dev/null true < /dev/null > /dev/null 2>&1; then
-	mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
-else
-	_ns=$nskip
-	mskip=1
-	mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
-	mskip= nskip=$_ns
-	echo "$me: no working script(1) here, so the mutant tostop-stops, which only t_lock_tostop can catch, is made and not run"
-fi
+script -q /dev/null true < /dev/null > /dev/null 2>&1 || _mwhy='no working script(1) here'
+mutant tostop-stops core/lock.sh "	trap '' TTOU" '	:' t_lock_tostop || mfail=1
 # What lock run asks for: --quiet without timing, BENCH_LOCK_CPU not
 # passed (no 78 for another count), a word that is none of the five passed
 # on (the grant's 64, not 2).
@@ -4882,15 +5068,8 @@ mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, 
 # not the gate's, whose supervisor gives each check SIGINT at its default.
 # There the lock shell inherits the ignore, and the mutant is made, so a
 # stale pattern still fails, and not run (FIX393, docs/runbook/FIX393.md).
-if [ -n "$INT_OK" ] || [ -n "$mskip" ]; then
-	mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
-else
-	_ns=$nskip
-	mskip=1
-	mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
-	mskip= nskip=$_ns
-	echo "$me: SIGINT is ignored where this check runs, so the mutant int-trap-gone, which only the INT tests of t_lock_stop can catch, is made and not run"
-fi
+[ -n "$INT_OK" ] || _mwhy='SIGINT is ignored where this check runs'
+mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
 # The bridge's leading-zero guard (review round 1, security I1): an older
 # holder's child= of 00 or 01 taken for a process group, so it is live for
 # ever. It needs no older tree, so it runs everywhere.
@@ -4972,7 +5151,7 @@ mutant dead-records-start-unknown core/lock.sh 'n != "" && /^start=[A-Za-z0-9: ?
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere
 # the case skips, and they could not fail.
-if bridge_old "${tmp:?}/bridge-probe" 2> /dev/null; then
+if bridge_old "${tmp:?}/bridge-old" 2> /dev/null; then
 	mutant bridge-no-prewait core/lock.sh '	bench_lock_old_wait "$_ru_set" "$_ru_wait" "$_ru_t0"' '	:' t_lock_bridge || mfail=1
 	mutant bridge-no-holder core/lock.sh '	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?' '	: || _lh_st=$?' t_lock_bridge || mfail=1
 	# Review round 2: a call under the older tree's hold sent to the grant,
@@ -4991,17 +5170,17 @@ if bridge_old "${tmp:?}/bridge-probe" 2> /dev/null; then
 	# dead (the grant is asked, with no waiting line); and that with the
 	# reclaim's own records test dropped (its holder file is deleted). Run
 	# only where git gives that tree too.
-	if bridge_pre "${tmp:?}/bridge-pre-probe" 2> /dev/null; then
+	if bridge_pre "${tmp:?}/bridge-pre" 2> /dev/null; then
 		mutant bridge-records-ignored core/lock.sh '			bench_lock_old_kept || return 1' '			return 1' t_lock_bridge || mfail=1
 		mutant bridge-records-reclaimed core/lock.sh '			bench_lock_old_kept || return 1' '			return 1' t_lock_bridge '! bench_lock_old_live "$_or_h" && ! bench_lock_old_kept; then' '! bench_lock_old_live "$_or_h"; then' || mfail=1
 		# Review round 1 (security N1, correctness N2): the bridge=held
 		# line's rm -rf shown whatever runs, a live recorded group included.
 		mutant bridge-rm-beside-live core/lock.sh '		if [ "$_sb_a" = no ] && [ "$_sb_u" = none ]; then' '		if :; then' t_lock_bridge || mfail=1
 	else
-		echo "$me: git gives no tree older than 3b-1, so the mutants bridge-records-ignored, bridge-records-reclaimed and bridge-rm-beside-live are not run"
+		item no-pre-3b1-tree echo "$me: git gives no tree older than 3b-1, so the mutants bridge-records-ignored, bridge-records-reclaimed and bridge-rm-beside-live are not run"
 	fi
 else
-	echo "$me: git gives no tree with the mkdir lock, so the mutants bridge-no-prewait, bridge-no-holder, bridge-token-replaced, bridge-no-oldown, bridge-no-reclaim, covers-no-old-hold, record-no-old-hold, bridge-made-unmarked, bridge-token-before-live and bridge-wait-twice are not run"
+	item no-mkdir-tree echo "$me: git gives no tree with the mkdir lock, so the mutants bridge-no-prewait, bridge-no-holder, bridge-token-replaced, bridge-no-oldown, bridge-no-reclaim, covers-no-old-hold, record-no-old-hold, bridge-made-unmarked, bridge-token-before-live and bridge-wait-twice are not run"
 fi
 # The waiting-line watcher on kill -0 again, which a zombie grant
 # answers: a caller that reads to EOF before it reaps waits for ever.
@@ -5096,37 +5275,7 @@ mutant alwayscrc ../lib/supervise.sh 'if command -v shasum > /dev/null 2>&1; the
 mutant crc-no-range ../lib/supervise.sh '[ "${#1}" -le 10 ] && [ "$1" -le 4294967295 ]' '[ "${#1}" -le 10 ]' t_sv_path || mfail=1
 # Last: it writes into the throwaway repository's work tree.
 mutant store-in-repo core/store.sh 'bench_outside_repo "$BENCH_STORE_ROOT" "the store (BENCH_STORE)"' ':' t_store_guard || mfail=1
+items_end
 [ "$mfail" -eq 0 ] || exit 1
-# --mutant-inputs names exactly the files the mutants edit. edits_listed
-# <list>: <list> is the set of files the mutants above recorded
-edits_listed() {
-	_me=$(sort -u "${tmp:?}/mutant-edits" | tr '\n' ' ')
-	# shellcheck disable=SC2086 # a list of names
-	_md=$(printf '%s\n' $1 | sort -u | tr '\n' ' ')
-	[ "$_me" = "$_md" ] && return 0
-	echo "$me: MUTANT_EDITS (--mutant-inputs) is not the set of files the mutants edit: $_md, not $_me"
-	return 1
-}
-edits_listed "$MUTANT_EDITS" || exit 1
-# the comparison itself (review round, I3): MUTANT_EDITS without core/freq.c,
-# which the frequency mutants still edit, is refused. It runs with
-# CHECK_BENCH_MUTANTS=0 too, since each mutant is still made and recorded
-# shellcheck disable=SC2086 # a list of names
-if _o=$(edits_listed "$(printf '%s\n' $MUTANT_EDITS | grep -vx core/freq.c)"); then
-	echo "$me: mutant edits-dropped: MUTANT_EDITS without core/freq.c is accepted"
-	exit 1
-fi
-case $_o in
-*"is not the set of files the mutants edit"*) echo "$me: mutant edits-dropped: caught by the list's comparison (${_o#"$me: "})" ;;
-*)
-	echo "$me: mutant edits-dropped refused, but not by the list's comparison: $_o"
-	exit 1
-	;;
-esac
-
 _ok=1
-if [ -n "$mskip" ]; then
-	echo "$me: ok (every test; $nskip mutants made and not run: CHECK_BENCH_MUTANTS=0, no file they edit changed)"
-	exit 0
-fi
-echo "$me: ok"
+exit 0
