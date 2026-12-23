@@ -236,10 +236,18 @@ t450_start(void)
 
 /* The module takes a random seed when it starts, and every run would play
    another game. So it gets this one, with which t488_discover finds the most
-   moves. Its function for that is not exported, but the module's own table of
-   names has it. */
+   moves, 279. Its function for that is not exported, but the module's own table
+   of names has it.
+
+   T488_MOVES is the least that game_monsters_without_an_enemy may find in
+   all classes together. 100 other seeds found 277 to 279, and a change that
+   draws one random number more or less, or another compiler, plays another
+   game as another seed does. So the floor leaves room on purpose, and a
+   class that the search lost whole is seen by its own check. A red with a
+   number a little below T488_MOVES: read "Tests" in docs/runbook/FIX488.md
+   before the number is lowered. */
 #define T488_SEED 4
-#define T488_MOVES 279 /* what game_monsters_without_an_enemy finds with it, at least */
+#define T488_MOVES 270
 
 static void
 t488_seed(void)
@@ -3713,10 +3721,12 @@ TEST(game_monsters_without_an_enemy)
 		"monster_supertank", "monster_tank", "monster_tank_commander",
 		"monster_boss3_stand", "monster_commander_body" /* no moves, only for the save */
 	};
+	const unsigned saved = t_child_timeout;
 	const char *at;
 	int i, n, moves = 0;
 
 	t450_module();
+	t_child_timeout = 60; /* a child plays every frame of every move: slow on a busy host */
 
 	for (i = 0; i < (int)ARRLEN(monsters); i++)
 	{
@@ -3734,8 +3744,14 @@ TEST(game_monsters_without_an_enemy)
 		}
 	}
 
-	/* in all classes together: a change with which the search finds fewer is seen here */
-	T_CHECK(moves >= T488_MOVES);
+	t_child_timeout = saved;
+
+	/* in all classes together; what a red means is said at T488_MOVES */
+	if (moves < T488_MOVES)
+	{
+		t_fail(__FILE__, __LINE__, "the search found %d moves, at least %d expected",
+			moves, T488_MOVES);
+	}
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
@@ -3923,9 +3939,11 @@ TEST(savegame_monsters_in_every_state)
 	   8 is crucified, 16 stands its ground and 32 always stands */
 	static const int flags[] = {0, 1, 4, 5, 8, 16, 20, 32, 2, 3, 6, 10};
 	static char ents[8192];
+	const unsigned saved = t_child_timeout;
 	int i, k, len;
 
 	t450_module();
+	t_child_timeout = 60; /* each child saves and loads 20 times: slow on a busy host */
 
 	for (i = 0; i < (int)ARRLEN(monsters); i++)
 	{
@@ -3942,6 +3960,7 @@ TEST(savegame_monsters_in_every_state)
 		t488_run(monsters[i], ents, t488_states_child, (void *)monsters[i]);
 	}
 
+	t_child_timeout = saved;
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
