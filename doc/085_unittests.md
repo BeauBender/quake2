@@ -317,16 +317,28 @@ compiler: `llvm-cov` and `llvm-profdata` (through `xcrun` on macOS) for
 clang, `gcov` for gcc. It fails when one of them is missing.
 
 The total must not fall below the floor recorded in
-`scripts/coverage-floor`. When it rises by a whole percent the script
-prints the new value; raise the floor in the same change so that it only
-ever goes up.
-A line `<tool> <directory> N` (for example `llvm-cov src/common 61`) adds a
-floor for the top-level directory row of that name; a directory with no
-line is not checked, and a line naming a directory the run did not measure
-fails, so a typo cannot disable a floor. The script prints a RATCHET hint
-for a directory that has risen a whole percent above its floor. It
-validates the whole floor file, for both tools, before the instrumented
-build starts, so a malformed file fails at once.
+`scripts/coverage-floor`. A line `<tool> <directory> N` (for example
+`llvm-cov src/common 77`) adds a floor for the top-level directory row of
+that name, and `src/client/cl_download.c` and `src/client/cl_parse.c`,
+which read what a server sends, have a row and a floor of their own. A
+row with no line is not checked, and a line naming a directory or file
+the run did not measure fails, so a typo cannot disable a floor.
+
+The floors compare the covered lines, not the printed percent: 806 of
+4243 lines print as 19.00% and are below a floor of 19. When the
+measurement is one point or more above a floor, the script prints
+`RATCHET` and the line to write in `scripts/coverage-floor`. At two
+points or more it also fails: a change that adds that many tests raises
+the floor itself. To do so, replace each line that the output names and
+commit; the output holds the lines of every floor to raise, so one run is
+enough. Only the `gcov` floor, which nobody has measured yet, never fails
+for being too low.
+
+The script validates the whole floor file, for both tools, before the
+instrumented build starts, so a malformed file fails at once. A row of
+the report that does not have the shape the script prints fails too, with
+the row in the message (`tests/check-coverage-floor.sh` tests all of
+this without a build).
 
 ## Benchmarks and the host lock
 

@@ -71,7 +71,7 @@ awk -v tool="$tool" -v floorfile="$floorfile" '
 	# the covered ones, and the percent that these two give.
 	NF != 4 || $1 in lines || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ ||
 	$2 + 0 == 0 || $3 + 0 > $2 + 0 || $4 != sprintf("%.2f%%", 100 * $3 / $2) {
-		fail("malformed report row \047" $0 "\047 (want a new directory, its lines, the covered ones and their percent, as scripts/coverage.sh prints them)")
+		fail("malformed report row \047" $0 "\047 (want what scripts/coverage.sh prints: a name not seen before, its lines, the covered ones, their percent)")
 		exit
 	}
 	{ lines[$1] = $2; covered[$1] = $3; percent[$1] = $4 }
