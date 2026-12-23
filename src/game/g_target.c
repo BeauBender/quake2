@@ -657,13 +657,15 @@ use_target_spawner(edict_t *self, edict_t *other /* unused */, edict_t *activato
 	VectorCopy(self->s.angles, ent->s.angles);
 	ED_CallSpawn(ent);
 	gi.unlinkentity(ent);
-	KillBox(ent);
-	gi.linkentity(ent);
 
+	/* what dies next can remove either of them */
 	if (self->speed)
 	{
 		VectorCopy(self->movedir, ent->velocity);
 	}
+
+	KillBox(ent);
+	gi.linkentity(ent);
 }
 
 void
@@ -758,14 +760,22 @@ void
 trigger_crosslevel_trigger_use(edict_t *self, edict_t *other /* unused */,
 		edict_t *activator)
 {
+	unsigned was;
+
 	if (!self || !activator)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	game.serverflags |= self->spawnflags;
 	G_UseTargets (self, activator);
-	G_FreeEdict(self);
+
+	/* its targets can remove it */
+	if (G_TimesFreed(self) == was)
+	{
+		G_FreeEdict(self);
+	}
 }
 
 void

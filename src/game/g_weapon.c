@@ -77,7 +77,7 @@ fire_hit(edict_t *self, vec3_t aim, int damage, int kick)
 	vec3_t point;
 	float range;
 	vec3_t dir;
-	unsigned was;
+	unsigned was, was_hit;
 
 	if (!self)
 	{
@@ -146,11 +146,12 @@ fire_hit(edict_t *self, vec3_t aim, int damage, int kick)
 
 	/* do the damage */
 	was = G_TimesFreed(self);
+	was_hit = G_TimesFreed(tr.ent);
 	T_Damage(tr.ent, self, self, dir, point, vec3_origin, damage,
 			kick / 2, DAMAGE_NO_KNOCKBACK, MOD_HIT);
 
-	/* the targets of what dies can remove it */
-	if (G_TimesFreed(self) != was)
+	/* the targets of what dies can remove either of them */
+	if ((G_TimesFreed(self) != was) || (G_TimesFreed(tr.ent) != was_hit))
 	{
 		return false;
 	}

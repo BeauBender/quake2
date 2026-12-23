@@ -591,6 +591,7 @@ retry:
 typedef struct
 {
 	edict_t *ent;
+	unsigned was; /* its G_TimesFreed: the triggers can remove it */
 	vec3_t origin;
 	vec3_t angles;
 } pushed_t;
@@ -612,6 +613,7 @@ Pushed_Append(edict_t *e)
 	}
 
 	pushed_p->ent = e;
+	pushed_p->was = G_TimesFreed(e);
 	VectorCopy(e->s.origin, pushed_p->origin);
 	VectorCopy(e->s.angles, pushed_p->angles);
 
@@ -638,6 +640,11 @@ Pushed_Undo(void)
 	   twice, it goes back to the original position */
 	for (p = pushed_p - 1; p >= pushed; p--)
 	{
+		if (G_TimesFreed(p->ent) != p->was)
+		{
+			continue;
+		}
+
 		VectorCopy(p->origin, p->ent->s.origin);
 		VectorCopy(p->angles, p->ent->s.angles);
 
@@ -654,7 +661,10 @@ Pushed_TouchTriggers(void)
 
 	for (p = pushed_p - 1; p >= pushed; p--)
 	{
-		G_TouchTriggers(p->ent);
+		if (G_TimesFreed(p->ent) == p->was)
+		{
+			G_TouchTriggers(p->ent);
+		}
 	}
 }
 

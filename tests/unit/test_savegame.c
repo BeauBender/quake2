@@ -1255,12 +1255,58 @@ TEST(map_targets_that_remove_their_user)
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
-/* takes "s" away, and an info_notnull comes into its slot in the same use */
-#define T488_SWAP \
+/* takes "s" away, and something of this class comes into its slot in the same use */
+#define T488_SWAP(class) \
 	"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"r\"\n\"killtarget\" \"s\"\n\"target\" \"n\"\n}\n" \
-	"{\n\"classname\" \"target_spawner\"\n\"targetname\" \"n\"\n\"target\" \"info_notnull\"\n" \
+	"{\n\"classname\" \"target_spawner\"\n\"targetname\" \"n\"\n\"target\" \"" class "\"\n" \
 	"\"origin\" \"300 -300 60\"\n}\n"
 #define T488_NAMED(class, more) "{\n\"classname\" \"" class "\"\n\"targetname\" \"s\"\n" more "}\n"
+
+static const char *t488_what; /* the class of what comes */
+
+/* What comes into the slot of "s" goes on with its own work. A zero that is
+   written there does not show in an info_notnull, but here it does. */
+static void
+t488_slot_child(void *arg)
+{
+	edict_t *slot, *ent, *new = NULL;
+	int i, frame, at = 0, moves = 0;
+
+	t450_start();
+	ge->edicts[1].flags |= FL_GODMODE | FL_NOTARGET;
+	slot = t472_named("s"); /* or it went in its first frame */
+
+	for (frame = 0; frame < 40; frame++)
+	{
+		ge->RunFrame();
+
+		for (i = 3; !new && (i < ge->num_edicts); i++)
+		{
+			ent = &ge->edicts[i];
+
+			if (ent->inuse && !ent->targetname && (strcmp(ent->classname, t488_what) == 0) &&
+				(slot ? (ent == slot) : (ent->s.origin[0] == 300)))
+			{
+				new = ent;
+			}
+		}
+
+		if (new && (!new->inuse || (strcmp(new->classname, t488_what) != 0) || !new->think || (new->nextthink <= 0) ||
+			((new->svflags & SVF_MONSTER) && (!new->use || new->target || (new->health != new->max_health) ||
+			 (new->s.origin[0] != 300) || (new->s.origin[1] != -300)))))
+		{
+			t_fail(__FILE__, __LINE__, "%s: something is done with the %s after it", (const char *)arg, t488_what);
+			break;
+		}
+
+		moves += new && (new->s.frame != at);
+		at = new ? new->s.frame : 0;
+	}
+
+	T_CHECK(!t472_named("s"));
+	T_CHECK(!new || !(new->svflags & SVF_MONSTER) || (moves > 10));
+	printf("t488 %d came\nt450 end\n", new != NULL);
+}
 
 /* What goes on after a use asks whether it was removed, and not whether
    something is there (FIX488). */
@@ -1280,6 +1326,12 @@ TEST(map_something_new_in_the_slot_at_once)
 		{"a train", T472_TRAIN("\"targetname\" \"s\"\n\"spawnflags\" \"1\"\n")
 			T472_CORNER("v", "0 0 -500", "\"target\" \"u\"\n")
 			T472_CORNER("u", "0 0 -500", "\"target\" \"v\"\n\"pathtarget\" \"r\"\n")},
+		{"a train that stops one corner before", T472_TRAIN("\"targetname\" \"s\"\n\"spawnflags\" \"3\"\n")
+			T472_CORNER("v", "0 0 -500", "\"target\" \"w\"\n")
+			T472_CORNER("w", "0 0 -500", "\"target\" \"u\"\n\"wait\" \"-1\"\n")
+			T472_CORNER("u", "0 0 -500", "\"target\" \"v\"\n\"pathtarget\" \"r\"\n")},
+		{"a crosslevel trigger", T488_NAMED("target_crosslevel_trigger", "\"target\" \"r\"\n\"spawnflags\" \"1\"\n")
+			T472_FIRE("s", "1")},
 		{"a laser that kills", T488_NAMED("target_laser", "\"origin\" \"100 0 40\"\n\"spawnflags\" \"1\"\n"
 			"\"dmg\" \"999\"\n")
 			"{\n\"classname\" \"monster_soldier\"\n\"origin\" \"200 0 32\"\n\"deathtarget\" \"r\"\n}\n"},
@@ -1302,9 +1354,21 @@ TEST(map_something_new_in_the_slot_at_once)
 
 	for (i = 0; i < (int)ARRLEN(maps); i++)
 	{
-		t472_run(maps[i].name, va("%s%s", maps[i].ents, T488_SWAP), NULL, t472_gone_child);
+		t472_run(maps[i].name, va("%s%s", maps[i].ents, T488_SWAP("info_notnull")), NULL, t472_gone_child);
+		T_CHECK(t472_count("t488 1 came") == 1);
+		t488_what = "monster_soldier";
+		t472_run(maps[i].name, va("%s%s", maps[i].ents, T488_SWAP("monster_soldier")), NULL, t488_slot_child);
 		T_CHECK(t472_count("t488 1 came") == 1);
 	}
+
+	/* what comes for a door has a target, too, and its areaportal stays shut until
+	   the delay is over: there is none of this number, and to open it ends the level */
+	t488_what = "DelayedUse";
+	t472_run("a door", T488_NAMED("func_door", "\"model\" \"*1\"\n\"target\" \"r\"\n") T472_FIRE("s", "1")
+		"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"r\"\n\"killtarget\" \"s\"\n\"target\" \"d\"\n}\n"
+		"{\n\"classname\" \"trigger_relay\"\n\"targetname\" \"d\"\n\"target\" \"p\"\n\"delay\" \"900\"\n}\n"
+		"{\n\"classname\" \"func_areaportal\"\n\"targetname\" \"p\"\n\"style\" \"999\"\n}\n", NULL, t488_slot_child);
+	T_CHECK(t472_count("t488 1 came") == 1);
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
@@ -3067,19 +3131,26 @@ t488_by_think(edict_t *self)
 	ge->RunFrame();
 }
 
-/* It falls on the floor, and there is a trigger where the new one is. */
+/* A trigger. */
 static void
-t488_by_fall(edict_t *self)
+t488_trap(const vec3_t at, void (*touch)(edict_t *, edict_t *, const cplane_t *, const csurface_t *))
 {
 	edict_t *box = t472_named("box");
 
 	SV_UnlinkEdict(box);
-	VectorCopy(t488_class("target_spawner")->s.origin, box->s.origin);
+	VectorCopy(at, box->s.origin);
 	box->solid = SOLID_TRIGGER;
 	box->movetype = MOVETYPE_NONE;
 	box->think = NULL;
-	box->touch = t488_touch_late;
+	box->touch = touch;
 	SV_LinkEdict(box);
+}
+
+/* It falls on the floor, and there is a trigger where the new one is. */
+static void
+t488_by_fall(edict_t *self)
+{
+	t488_trap(t488_class("target_spawner")->s.origin, t488_touch_late);
 	self->movetype = MOVETYPE_TOSS;
 	self->groundentity = NULL;
 	self->think = NULL;
@@ -3149,14 +3220,101 @@ t488_by_hurt(edict_t *self)
 	self->think(self);
 }
 
+/* What a spawner brings has its speed. */
+static void
+t488_by_spawn(edict_t *self)
+{
+	edict_t *ent = ge->edicts;
+
+	t488_by_use(self);
+
+	while (!ent->inuse || (strcmp(ent->classname, "info_notnull") != 0) || (ent->s.origin[0] != -300))
+	{
+		ent++;
+		T_REQUIRE(ent < &ge->edicts[ge->num_edicts]);
+	}
+
+	T_EQ_INT((int)ent->velocity[0], 9);
+}
+
+/* It is the victim of a berserker. */
+static void
+t488_by_claw(edict_t *self)
+{
+	edict_t *claw = t472_named("door");
+	const mmove_t *move;
+	int i;
+
+	self->die = t488_die;
+	self->health = 1;
+	claw->enemy = self;
+	claw->monsterinfo.melee(claw);
+	move = claw->monsterinfo.currentmove;
+
+	for (i = 0; i <= move->lastframe - move->firstframe; i++)
+	{
+		if (move->frame[i].thinkfunc)
+		{
+			move->frame[i].thinkfunc(claw);
+		}
+	}
+}
+
+/* The first step of whom a medic wakes up. */
+static void
+t488_by_waking(edict_t *self)
+{
+	const mmove_t *move;
+
+	self->enemy = t472_named("door");
+	self->monsterinfo.aiflags |= AI_MEDIC;
+	self->monsterinfo.attack(self);
+	move = self->monsterinfo.currentmove;
+	t488_trap(self->enemy->s.origin, t488_swap);
+	self->s.frame = move->firstframe + 17;
+	move->frame[17].thinkfunc(self);
+	T_CHECK(!(t488.player->monsterinfo.aiflags & AI_RESURRECTING));
+}
+
+/* A door carries it into a trigger, and then the next door of the team is stopped. */
+static void
+t488_by_team(edict_t *self)
+{
+	edict_t *door = t472_named("door"), *next = t472_named("next"), *late = t472_named("late");
+
+	SV_UnlinkEdict(late);
+	VectorCopy(self->s.origin, late->s.origin);
+	VectorSet(late->maxs, 9, 9, 9);
+	late->solid = SOLID_TRIGGER;
+	late->touch = t488_swap;
+	SV_LinkEdict(late);
+	self->think = NULL;
+	self->groundentity = door;
+	self->groundentity_linkcount = door->linkcount;
+	door->teamchain = next;
+	door->velocity[2] = 80;
+	next->flags |= FL_TEAMSLAVE;
+	next->movetype = MOVETYPE_STOP;
+	next->velocity[2] = 80;
+	next->blocked = NULL;
+	ge->RunFrame();
+	T_CHECK(door->velocity[2] == 80);
+}
+
+/* The same, and nothing stops them; there is a trigger where the new one is. */
+static void
+t488_by_free_team(edict_t *self)
+{
+	t488_trap(t488_class("target_spawner")->s.origin, t488_touch_late);
+	t488_by_team(self);
+}
+
 typedef struct
 {
 	const char *name, *ents, *next; /* its own class, if that needs nothing of the map */
 	void (*play)(edict_t *self);
 	int contents;
 } t488_gone_t;
-
-static const char *t488_what;
 
 static void
 t488_gone_child(void *arg)
@@ -3252,6 +3410,19 @@ TEST(game_what_goes_on_after_a_use_or_a_hit)
 			"misc_viper_bomb", t488_by_bomb},
 		{"a clock", T488_NAMED("func_clock", "\"target\" \"late\"\n\"pathtarget\" \"swap\"\n"
 			"\"spawnflags\" \"1\"\n\"count\" \"9\"\n"), "monster_soldier", t488_by_clock},
+		{"a crosslevel trigger", T488_TARGETS("target_crosslevel_trigger", "\"spawnflags\" \"1\"\n"),
+			"target_crosslevel_trigger", t488_by_use},
+		{"a trigger that hurts", T488_BRUSH("trigger_hurt", "3\"\n\"dmg\" \"100"), "monster_soldier", t488_by_use},
+		{"a spawner", T488_NAMED("target_spawner", "\"target\" \"info_notnull\"\n\"speed\" \"9\"\n"
+			"\"origin\" \"-300 200 20\"\n"), "monster_soldier", t488_by_spawn},
+		{"a victim", T488_SWIMS("monster_soldier") "{\n\"classname\" \"monster_berserk\"\n\"targetname\" \"door\"\n"
+			"\"origin\" \"-300 -250 32\"\n}\n", "monster_soldier", t488_by_claw},
+		{"a medic", T488_SWIMS("monster_medic") "{\n\"classname\" \"monster_soldier\"\n\"targetname\" \"door\"\n"
+			"\"origin\" \"-300 -100 32\"\n}\n", "monster_medic", t488_by_waking},
+#define T488_TEAM T488_DOOR("func_door") "{\n\"classname\" \"func_door\"\n\"targetname\" \"next\"\n" \
+	"\"model\" \"*1\"\n\"origin\" \"-300 200 90\"\n}\n"
+		{"on a door of a team", T488_TEAM, "misc_explobox", t488_by_team},
+		{"on a door of a team that opens", T488_TEAM, "misc_explobox", t488_by_free_team},
 	};
 	int i, k;
 

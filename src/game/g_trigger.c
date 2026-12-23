@@ -703,6 +703,7 @@ hurt_use(edict_t *self, edict_t *other /* unused */,
 	{
 		int	i, num;
 		edict_t	*touch[MAX_EDICTS], *hurtme;
+		const unsigned was = G_TimesFreed(self);
 
 		self->solid = SOLID_TRIGGER;
 		num = gi.BoxEdicts (self->absmin, self->absmax,
@@ -714,6 +715,12 @@ hurt_use(edict_t *self, edict_t *other /* unused */,
 		{
 			hurtme = touch[i];
 			hurt_touch (self, hurtme, NULL, NULL);
+
+			/* the targets of what dies can remove it */
+			if (G_TimesFreed(self) != was)
+			{
+				return;
+			}
 		}
 	}
 	else

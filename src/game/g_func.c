@@ -1425,6 +1425,8 @@ door_go_down(edict_t *self)
 void
 door_go_up(edict_t *self, edict_t *activator)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
@@ -1469,8 +1471,14 @@ door_go_up(edict_t *self, edict_t *activator)
 		AngleMove_Calc(self, door_hit_top);
 	}
 
+	was = G_TimesFreed(self);
 	G_UseTargets(self, activator);
-	door_use_areaportals(self, true);
+
+	/* its targets can remove it */
+	if (G_TimesFreed(self) == was)
+	{
+		door_use_areaportals(self, true);
+	}
 }
 
 void
@@ -2231,19 +2239,22 @@ train_blocked(edict_t *self, edict_t *other)
 void
 train_wait(edict_t *self)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
+
 	if (self->target_ent && self->target_ent->pathtarget)
 	{
 		char *savetarget;
 		edict_t *ent;
-		unsigned was, ent_was;
+		unsigned ent_was;
 
 		ent = self->target_ent;
-		was = G_TimesFreed(self);
 		ent_was = G_TimesFreed(ent);
 		savetarget = ent->target;
 		ent->target = ent->pathtarget;
@@ -2272,6 +2283,13 @@ train_wait(edict_t *self)
 		else if (self->spawnflags & TRAIN_TOGGLE)
 		{
 			train_next(self);
+
+			/* it can be at the next corner already, with its targets */
+			if (G_TimesFreed(self) != was)
+			{
+				return;
+			}
+
 			self->spawnflags &= ~TRAIN_START_ON;
 			VectorClear(self->velocity);
 			self->nextthink = 0;
