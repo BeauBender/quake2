@@ -252,10 +252,10 @@ Cbuf_AddGameText(const char *text)
 
 /*
  * The CBUF_* of text that the running line names: a file, an alias, a key, a
- * cvar's value. owner is whose it is, a TEXT_*, and own says that it is a server's
- * own words. Where the player or the game here runs the line, the higher of
- * the two counts. Where a server made the line run, the text is a server's
- * own words, or it is marked CBUF_MADE (FIX456).
+ * cvar's value. owner is whose it is, a TEXT_*, and own says that it is a
+ * server's own words. Where the player or the game here runs the line, the
+ * higher of the two counts. Where a server made the line run, the text is a
+ * server's own words, or it is marked CBUF_MADE (FIX456).
  */
 static byte
 Cbuf_SourceWith(byte owner, qboolean own)
@@ -619,7 +619,6 @@ Cbuf_Execute(void)
 	char line[1024];
 	int quotes;
 	byte saved, linesrc;
-	qboolean mixed;
 
 	if(cmd_wait > 0)
 	{
