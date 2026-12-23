@@ -160,6 +160,7 @@ VideoSet(const char *n, const char *v)
 		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%s", v);
 	}
 }
+float Cvar_OwnNumber(const char *n) { return Cvar_VariableValue(n); }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
 void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; VideoSet(n, v); }

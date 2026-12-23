@@ -290,7 +290,10 @@ of your own, with a server's value further back (`say $mode hello`).
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
   missing, the game ends with a message in the console when that file is
-  read: at the load, or on coming back to that level.
+  read: at the load, or on coming back to that level. While you are connected to
+  a server and the game directory in use is another than the one that comes back
+  when the connection ends, `load` is refused with `Not loaded: ...`; type
+  `disconnect` first.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.

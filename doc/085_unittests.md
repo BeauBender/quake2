@@ -16,9 +16,10 @@ make test
 
 This builds `build/release/test/yq2test` (or `build/debug/test/` with
 `DEBUG=1`) and runs it. The test binary links the same objects as the
-dedicated server `q2ded`, built with the same flags (but for `cmdparser.c`,
-which is built as for the client, without `DEDICATED_ONLY`, so that a line it
-does not know goes to the server, FIX456), plus the client
+dedicated server `q2ded`, built with the same flags (but for `cmdparser.c` and
+`sv_save.c`, which are built as for the client, without `DEDICATED_ONLY`, so that
+a line it does not know goes to the server, FIX456, and `load` asks what the end
+of the connection changes, FIX482), plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`, `cl_prediction.c` (FIX232, tested in `tests/unit/test_cl_prediction.c`), `cl_input.c` (FIX236, tested in `tests/unit/test_cl_input.c`),
 `cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, its run across frames `cl_upscale_run.c` (TASK331, tested in `tests/unit/test_upscale_run.c`), the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the cinematic still's size checks `cl_cinsize.c` (tested in `tests/unit/test_cl_cinsize.c`, which also includes `cl_cin.c` whole for the frame a cinematic draws, FIX432), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
 code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`), the pointer's rules `input/pointer.c` (FIX374, tested in `tests/unit/test_hidpi.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), the effects `cl_effects.c`, `cl_lights.c`, `cl_particles.c` and `cl_tempentities.c` (FIX104, included whole in `tests/unit/test_cl_time.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
@@ -342,6 +343,8 @@ engine's own `VID_CheckChanges`, which the Makefile cuts out of `vid.c`,
 over a stand-in for the loading of a renderer.
 `tests/unit/test_menu_saved.c` includes the other menus, `menu.c`
 (FIX443), and stubs the few things it uses from the rest of the client.
+The Makefile cuts the speeds of `joy_sensitivity` out of `input/sdl3.c` for
+its `joy_*` tests (FIX482).
 Its tests set `stub_real_menus`, so that the video menu of
 `tests/unit/test_gfx_saved.c` opens its pages in that file's stack too.
 It reads `docs/menus/AUDIT.md`, so a new menu item that writes a cvar
