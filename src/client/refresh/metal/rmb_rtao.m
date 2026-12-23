@@ -775,7 +775,7 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 		}
 
 		/* TASK61 slice 2: no dispatch, the resolve makes the light; only with a scene, the one thing it could refuse (FIX364) */
-		if (asked && (view.div <= 1) && rmb_rt_scene_ok(fno))
+		if (asked && (view.div <= 1) && rmb_rt_stage_scene(&stage, fno))
 		{
 			rs_fno = fno;
 			rs_traced = 1;
