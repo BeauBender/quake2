@@ -161,6 +161,7 @@ VideoSet(const char *n, const char *v)
 		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%s", v);
 	}
 }
+float Cvar_OwnNumber(const char *n) { return Cvar_VariableValue(n); }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
 void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; VideoSet(n, v); }
@@ -197,6 +198,8 @@ qboolean Cbuf_ExecutingServerText(void) { return as_server; }
 /* cmdparser.c's, which tests/unit/test_menu_saved.c has: what the player does is in no line, and the line goes on after it */
 cbufline_t Cbuf_BeginKey(void) { const cbufline_t line = { as_server, 0 }; as_server = false; return line; }
 void Cbuf_EndKey(cbufline_t line) { as_server = line.source; }
+/* what waits is tests/unit/test_menu_slots.c's (FIX517) */
+cbufline_t Cbuf_BeginSlots(void) { return (cbufline_t){ as_server, 0 }; }
 static qboolean input_closed;	/* a pin run, which drops every press */
 qboolean IN_InputOpen(void) { return !input_closed; }
 static long zone_bytes, zone_blocks;
@@ -2868,6 +2871,41 @@ test_tap_from_before(void)
 	/* and a tap on the entry after it is yes */
 	FingerDown(1, x, y);
 	CHECK(FingerUp(1) && !menukeyitem_delete && removed[0]);
+
+	/* the game directory changes under a finger on an entry, or on the "yes", and a frame shows the other
+	   saves before it lifts, or none does: it was for neither of them (FIX517) */
+	for (int i = 0; i < 4; i++)
+	{
+		removed[0] = command[0] = '\0';
+		s_loadgame_menu.cursor = 4;
+
+		if (i & 1)
+		{
+			M_Keydown(K_DEL);
+		}
+
+		FingerDown(1, x, y);
+		gamedir = "another";
+
+		if (i & 2)
+		{
+			M_Draw();
+			CHECK(!FingerUp(1));
+		}
+		else
+		{
+			FingerUp(1);
+			M_Draw();
+		}
+
+		CHECK(!removed[0] && !command[0] && M_GetActiveMenu() == &s_loadgame_menu);
+		CHECK(!menukeyitem_delete && s_loadgame_menu.statusbar == m_loadsave_statusbar);
+		gamedir = "gd";
+		M_Draw();
+	}
+
+	CHECK(TapItem(&s_loadgame_menu, 6) && !strncmp(command, "load save", 9));
+	command[0] = '\0';
 	M_ForceMenuOff();
 	fake_state = SAVE_EMPTY;
 	fake_named = false;
@@ -5909,6 +5947,8 @@ main(void)
 	viddef.height = 360 * SCALE;
 	cls.realtime = 5000;
 
+	/* first, as in the client: the pages of saved games take keys in the game directory of M_Init (FIX517) */
+	test_init_keeps_preset_save();
 	test_place_or_enter();
 	test_optimizer_over_main();
 	test_binding();
@@ -5930,7 +5970,6 @@ main(void)
 	test_push_again();
 	test_upscale_pages();
 	test_upscale_fetch_line();
-	test_init_keeps_preset_save();
 	test_keypresets();
 	test_keypreset_leaving(0);
 	test_keypreset_leaving(1);

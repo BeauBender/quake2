@@ -57,6 +57,35 @@ the search path: a name with a `..` between slashes is refused. The game that yo
 host in this program is not held to this: a file or an alias of yours that its
 text names is sent to it.
 
+A line of yours does not run where a server's value would choose what is done
+with something that is not the server's alone: the server could read it. A
+server's value is the value of a cvar that a server wrote, alone or together with
+words of yours (also a value of the running game's that was put back, one that a
+loaded savegame changed, and one that the engine derives from a value of a server's
+or of the running game's, as `gender` from `skin`); only a value that it wrote
+alone, or that follows from one, is the server's alone, and everything else in a
+line is somebody else's. Two kinds of line are not run. The
+first has a server's value in front of its first word, in it or at its end, also
+an empty one, and anything of somebody else's anywhere in the line: `$mode hello`
+and `say$mode hello`, where a server has set `mode`. The second is a line of
+`alias` or `bind` with a server's value anywhere in it and anything of somebody
+else's behind the name: `alias hi say $mode hello`. A value that is not the
+server's alone counts anywhere in such a line, in the name too, and so does a
+name of your own with a server's value in front of it, in it or at its end,
+also an empty one (`alias $mode hi`). No alias or key is made, so a name that
+was no alias before goes to the server as an unknown command when you use it. The
+console says `Not run: the value of mode counts as a server's, and it stands in
+this line's command, or beside other words in a line of alias or bind.` For an
+alias or a key, put the text in quotes: `alias hi "say $mode hello"` and
+`bind k "say $mode hello"` keep the `$mode`, the value comes in when the text
+runs, and the command is your own `say`. Or make the value yours: give the cvar
+another value first and then the one you want, since writing the same value
+again leaves it the server's. `$mode` with nothing else in the line runs, as
+`vstr mode` does, and so does `alias hi $mode`, where the server wrote the value
+alone. A line other than `alias` or `bind` whose command is a word or a value
+of your own, with a server's value further back (`say $mode hello`), runs as
+before.
+
 * **alias <name> <commands>**: Makes a new command of others, separated by
   `;`, which are put in quotes together: `alias zoomin "fov 40; sensitivity 1"`.
   Without arguments, lists the aliases. <a id="started-text"></a>An alias may
@@ -276,7 +305,10 @@ text names is sent to it.
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
   missing, the game ends with a message in the console when that file is
-  read: at the load, or on coming back to that level.
+  read: at the load, or on coming back to that level. While you are connected to
+  a server and the game directory in use is another than the one that comes back
+  when the connection ends, `load` is refused with `Not loaded: ...`; type
+  `disconnect` first.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.

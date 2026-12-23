@@ -238,6 +238,7 @@ void Master_Packet(void);
 void SV_InitGame(qboolean oneclient);
 const char *SV_LevelNameRefusal(const char *levelstring);
 void SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave);
+void SV_MapAnew(char *levelstring);
 
 void SV_PrepWorldFrame(void);
 

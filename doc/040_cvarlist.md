@@ -2518,7 +2518,8 @@ is.
 
 * **joy_sensitivity**: Simple sensitivity adjustment for yaw and pitch.
   Changing this applies a preset that adjusts the advanced cvars listed
-  below. Default `3`.
+  below. When a server changes it, its preset is in force for the session,
+  and `config.cfg` keeps your own values of those cvars. Default `3`.
 
 * **joy_advanced**: Show or hide the following advanced sensitivity
   cvars in the menu:
