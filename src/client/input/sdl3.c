@@ -1935,10 +1935,16 @@ IN_Update(void)
 				break;
 
 			case SDL_EVENT_QUIT :
-				/* as "quit" does in a game: a page writes on closing what it still holds (TASK368) */
+			{
+				/* as "quit" does in a game: a page writes on closing what it still holds (TASK368), which is the
+				   player's, also where a server's line runs, whose "precache" reads the events too (FIX513) */
+				const cbufline_t line = Cbuf_BeginKey();
+
 				M_ForceMenuOff();
+				Cbuf_EndKey(line);
 				Com_Quit();
 				break;
+			}
 		}
 	}
 

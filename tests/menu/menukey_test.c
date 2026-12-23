@@ -5283,6 +5283,54 @@ test_touch_in_a_servers_line(void)
 	Key_FreeBindings();
 }
 
+/* what IN_Update does with a quit, cut out of sdl3.c by tests/check-video-menu.sh; the end of the engine is a count here */
+static int quits;
+
+static void
+QuitEvent(void)
+{
+#define Com_Quit() quits++
+	switch (0)
+	{
+		case 0:
+#include "menukey_quit.inc"
+	}
+#undef Com_Quit
+}
+
+/* FIX513: a quit, Cmd+Q say, is the player's as well where it is read in such a line: it writes the graphics preset that
+   the player had chosen, as each way out of the page does. A server's line that closes the page does not */
+static void
+test_quit_in_a_servers_line(void)
+{
+	for (int way = 0; way < 3; way++)
+	{
+		quits = num_video_set = restarts = 0;
+		OpenVideoPage((const char *const[]){ NULL });
+		VID_MenuRestarted();
+		Slide("graphics preset", K_LEFTARROW);
+		CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+		as_server = way > 0;
+
+		if (way < 2)
+		{
+			QuitEvent();
+		}
+		else
+		{
+			M_ForceMenuOff();
+		}
+
+		CHECK(quits == (way < 2) && as_server == (way > 0) && !M_GetActiveMenu());
+		CHECK(Cvar_VariableValue("r_md5") == (way == 2));
+		as_server = false;
+		VID_MenuRestarted();
+		video_real = false;
+	}
+
+	num_video_set = 0;
+}
+
 static void
 test_taps(void)
 {
@@ -5324,6 +5372,7 @@ test_taps(void)
 	test_loading_picture(0);
 	test_loading_picture(1);
 	test_touch_in_a_servers_line();
+	test_quit_in_a_servers_line();
 	test_video_left();
 	test_video_question();
 	test_video_question_no_room();

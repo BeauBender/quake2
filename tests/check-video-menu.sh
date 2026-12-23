@@ -156,6 +156,10 @@ awk '/^IN_(MenuPointer|GamepadConfirm_Changed)\(/ { print type; on = 1 }
 	/^}/ { on = 0 }
 	{ type = $0 }' src/client/input/sdl3.c |
 	sed 's/^#if .*TARGET_OS_VISION$/#if 1/' > "${tmp:?}/menukey_pointer.inc"
+# FIX513: and what IN_Update does with a quit, the last case of its events
+awk '/^\t\t\tcase SDL_EVENT_QUIT :/ { on = 1; next }
+	on && /^\t\t}/ { exit }
+	on { print }' src/client/input/sdl3.c > "${tmp:?}/menukey_quit.inc"
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
 	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&
