@@ -2885,6 +2885,14 @@ are not cvars. They belong to the Metal renderers.
   time in milliseconds, with ` frame` appended for the frame's last
   buffer; the frame's drawing is then committed on its own, so its time
   leaves out the wait for a drawable. A measuring aid. Read once.
+  A frame's GPU time is the sum of these lines up to and with the one
+  that ends in ` frame`; the benchmark and the MetalFX report both take
+  it so. The copy to the window is committed after that line, so its
+  time counts in the next frame's sum. The sum is not the time the GPU
+  was busy: buffers that ran at the same time count twice. In recorded
+  runs the sum over a timedemo was above its wall time by up to 11 % with
+  `r_vsync 0`, where the copy has a queue of its own, and by up to 0.6 %
+  with `r_vsync 1`.
 
 * **MTL_RETRO_TIME**: When set (to anything, even empty) before the
   native Metal renderer draws its first Retro frame (`r_presentation

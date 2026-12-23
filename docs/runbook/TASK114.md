@@ -42,7 +42,7 @@ ray-traced effects. For each option and scenario:
 
 - `timedemo` fps over N alternated runs, as a range (no validation layer, so the layer's cost
   is not in the number);
-- the GPU time of the frame (`MTL_GPU_TIME`'s `gpu_ms ... frame` lines) and of the scaler pass
+- the GPU time of the frame (the sum of its `gpu_ms` lines, `MTL_GPU_TIME` in `doc/040_cvarlist.md`) and of the scaler pass
   (`metal_stats`), as a range of per-run medians, and the internal and output size;
 - the quality against the same renderer at native size with `r_metalfx 0`, over the frames of
   one seeded record (`PINS_SEED`, `MTL_DEBUG_LAYER=1`, a scratch `PINS_STORE`): `framediff`'s
@@ -118,7 +118,7 @@ Some failures cost the whole scenario: every row of it, the native one and those
 failure of one option is enough. They are:
 
 - a timed run or a GPU run that does not execute its console script, prints no timedemo line or is stopped at `--timeout`;
-- a GPU run whose log holds no frame line (`ref_metal: gpu_ms ... frame`);
+- a GPU run whose log holds no frame line (`ref_metal: gpu_ms ... frame`), or a `gpu_ms` line that cannot be read;
 - a record that is itself stopped at 900 s. The engine may take 600 s of them, and an engine that is stopped at its 600 s is a
   failed record, which costs its option's row alone;
 - a record whose frames are not the native record's, by their numbers;
