@@ -844,7 +844,8 @@ r_rt_gunshadow|puts the weapon into the traced scene, whose own lines are in fal
 r_rt_shadows_show|read by the pass of r_rt_shadows alone
 r_rt_sun_show r_rt_sunfloor r_rt_sunscale|read by the pass of r_rt_sun alone
 r_rt_temporal_reference|read by the accumulation of r_rt_temporal alone
-r_rt_water_normal r_rt_water_reflect r_rt_water_show|read by the pass of r_rt_water alone'
+r_rt_water_normal r_rt_water_reflect r_rt_water_show|read by the pass of r_rt_water alone
+viewsize|the view rectangle, computed by the client; ref_metal reads it at a map load, where below 100 it leaves the scaler to the first view and logs nothing'
 # check_fallback_cvars <scenario dir>: each cvar that a scenario there sets and
 # the source of the renderers or of the client's video code names is in
 # fallback_lines or feature_lines, or else in no_fallback, and in one of the two
