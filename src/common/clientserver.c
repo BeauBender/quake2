@@ -78,9 +78,18 @@ Com_FlushRedirect(void)
 	*rd_buffer = 0;
 }
 
+/*
+ * A command can end the redirect of its own output (SV_CloseSockets), so
+ * there may be none.
+ */
 void
 Com_EndRedirect(void)
 {
+	if (!rd_target)
+	{
+		return;
+	}
+
 	Com_FlushRedirect();
 
 	rd_target = 0;
@@ -374,6 +383,14 @@ Com_Error(int code, const char *fmt, ...)
 void
 Com_Quit(void)
 {
+	/* the program ends before the command of an rcon does, so there is no
+	   reply: the console and the log get its text, as when quit is typed */
+	if (rd_target)
+	{
+		rd_target = 0;
+		Com_Printf("%s", rd_buffer);
+	}
+
 	Com_Printf("\n----------- shutting down ----------\n");
 	SV_Shutdown("Server quit\n", false);
 	Sys_Quit();
