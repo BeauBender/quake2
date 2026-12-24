@@ -17,8 +17,8 @@ maps/./one.txt    = one-from-pak0
 maps//one.txt     = one-from-pak0
 /maps/one.txt     = one-from-pak0
 t_base_only.txt   = base
-path 0: <tmp>/bin/t_pakmod
-path 1: <tmp>/bin/t_pakmod
-path 2: <tmp>/data/t_pakmod
-path 3: <tmp>/bin/baseq2
-path 4: <tmp>/data/baseq2
+path 0: <tmp>/data/t_pakmod
+path 1: <tmp>/data/t_pakmod
+path 2: <tmp>/bin/t_pakmod
+path 3: <tmp>/data/baseq2
+path 4: <tmp>/bin/baseq2

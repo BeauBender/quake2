@@ -291,6 +291,32 @@ there too, before it shows the alert and quits: *qconsole.log* and
 *scrnshot/* in *Documents/baseq2/*, and *console_history.txt* in
 *Documents/*. See [Installation](020_installation.md) for the game data.
 
+## When the game does not save your settings
+
+The game writes *config.cfg* only over a file whose settings it has loaded.
+When the file could not be loaded whole, or when you, an editor or a second
+running game changed it while the game ran, the console says that the file
+"holds settings that this session has not loaded". The file stays as it is,
+and what you change in that session is not saved. You then have two ways:
+
+* Type `exec config.cfg` in the console. The file's settings replace the
+  session's, and the game saves again.
+* Move the file away, or give it another name. The game then saves the
+  session's settings in a new *config.cfg*.
+
+See `exec` in the [list of commands](050_commands.md) for the files that
+cannot be loaded.
+
+## Saves that earlier versions made after a mod
+
+Once you had gone back from a mod to the base game, earlier versions wrote
+saves and screenshots to the *baseq2/* of the *-datadir* directory, or
+without that option to the one of the directory the game was started in. To
+see them again, move what is in its *save/* and *scrnshot/* to the same
+folders of the *baseq2/* that the game writes to
+(*~/.local/share/YamagiQ2/baseq2/* or *~/.yq2/baseq2/*, with *-portable* the
+one next to the binary), but not over a save of the same name.
+
 
 ## Retexturing Packs
 
