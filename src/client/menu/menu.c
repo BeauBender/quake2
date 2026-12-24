@@ -86,8 +86,9 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
-static qboolean m_unseen[MAX_MENU_DEPTH];	/* of each layer: a server's line brought it up, and no frame has shown
-											   it since (M_Keydown, FIX523) */
+static qboolean m_unseen[MAX_MENU_DEPTH];	/* of each layer: a server's line brought it up, and the player has not
+											   seen it since (M_Keydown, FIX523) */
+static int m_firstframe;	/* cls.realtime when a frame first showed the page on top, 0 for not yet */
 static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
 								   M_SetArmed, each server found, each new list to confirm and each loading
 								   picture */
@@ -95,12 +96,15 @@ static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or 
 static menupopup_s m_popup;
 
 /*
- * A finger on its way to a message box that ends by its time lands on what
- * lay behind it. No look counts as shown for this many ms after the first
- * frame without the box (FIX505). A box that a press closed does not wait.
+ * What comes up by itself has to be on the screen for this many ms before a
+ * press can be meant for it. A finger on its way to a message box that ends
+ * by its time lands on what lay behind it: no look counts as shown for as
+ * long after the first frame without the box (FIX505). A box that a press
+ * closed does not wait. A page that a server's line brought up takes no key
+ * for as long after its first frame (FIX523).
  */
-#define BOX_WENT_MS 250
-static int m_boxwait;	/* cls.realtime at the end of that, 0 for none */
+#define UNSEEN_MS 250
+static int m_boxwait;	/* cls.realtime at the end of that for a box, 0 for none */
 
 /* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
    menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
@@ -266,6 +270,7 @@ M_PopMenu(qboolean silent)
 	menuframework_s *menu;
 
 	m_pagenumber++;
+	m_firstframe = 0;
 
 	if (m_menudepth <= 0)
 	{
@@ -389,6 +394,7 @@ M_PushMenu(menuframework_s* menu)
 	}
 
 	m_unseen[m_menudepth] = M_InServersLine();
+	m_firstframe = 0;
 	m_layers[m_menudepth] = menu;
 	m_menudepth++;
 	m_pagenumber++;
@@ -8183,7 +8189,7 @@ M_Draw(void)
 
 	if (went && !m_boxwait)
 	{
-		m_boxwait = cls.realtime + BOX_WENT_MS;
+		m_boxwait = cls.realtime + UNSEEN_MS;
 	}
 
 	if (!M_IsShown() && (!m_boxwait || cls.realtime - m_boxwait > 0))
@@ -8220,7 +8226,16 @@ M_Draw(void)
 	if (menu && menu->draw)
 	{
 		Menu_FollowWindow(menu);
-		m_unseen[m_menudepth - 1] = false;
+
+		if (!m_firstframe)
+		{
+			m_firstframe = cls.realtime;
+		}
+		else if ((unsigned)cls.realtime - (unsigned)m_firstframe > UNSEEN_MS)
+		{
+			m_unseen[m_menudepth - 1] = false;	/* also if the clock was set back */
+		}
+
 		menu->draw(menu);
 	}
 
@@ -8287,10 +8302,21 @@ M_PointerKey(menuframework_s *menu, int key, float x, float y)
 }
 
 /*
+ * True where Esc is more than a step back: it ends a run of the upscaler. On
+ * a page that the player has not seen it waits then (M_Keydown, M_UnseenPress),
+ * but for one under the loading picture, which may stand for two minutes.
+ */
+static qboolean
+M_EscEndsRun(void)
+{
+	return !cls.disable_screen && M_UpscalePageShown() && CL_UpscaleRunning();
+}
+
+/*
  * Each key, button, typed letter and mouse press in a menu comes here, and a
  * finger's tap to M_Tap. A page that the player has not seen, because a
- * server's line brought it up, takes none of them but Esc before a frame has
- * shown it: they were meant for something else (FIX523).
+ * server's line brought it up, takes none of them but Esc before it has been
+ * on the screen for UNSEEN_MS: they were meant for something else (FIX523).
  */
 void
 M_Keydown(int key)
@@ -8301,7 +8327,7 @@ M_Keydown(int key)
 
 	if (menu && m_unseen[m_menudepth - 1])
 	{
-		if (Key_GetMenuKey(key) != K_ESCAPE)
+		if (Key_GetMenuKey(key) != K_ESCAPE || M_EscEndsRun())
 		{
 			return;
 		}
@@ -8384,6 +8410,7 @@ void
 M_Covered(void)
 {
 	m_pagenumber++;
+	m_firstframe = 0;
 }
 
 /*
@@ -8393,16 +8420,14 @@ M_Covered(void)
  * picture may stand for two minutes, and a menu may look different in every
  * frame (FIX513). It comes as Esc and not as the pad's button, which a wait
  * for a key would bind: Esc selects nothing in any menu. A run of the upscaler
- * it would end, which is more than a step back: it does that under the picture
- * alone. It does not go through IN_KeyEvent, where Esc does nothing under the
- * picture (Key_Event), so it asks and marks here what that does.
+ * it ends under the picture alone (M_EscEndsRun). It does not go through
+ * IN_KeyEvent, where Esc does nothing under the picture (Key_Event), so it
+ * asks and marks here what that does.
  */
 void
 M_UnseenPress(int key)
 {
-	const qboolean ends_run = M_UpscalePageShown() && CL_UpscaleRunning();
-
-	if (IN_InputOpen() && Key_GetMenuKey(key) == K_ESCAPE && (cls.disable_screen || !ends_run))
+	if (IN_InputOpen() && Key_GetMenuKey(key) == K_ESCAPE && !M_EscEndsRun())
 	{
 		const cbufline_t line = Cbuf_BeginKey();
 

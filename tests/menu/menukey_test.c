@@ -5518,6 +5518,120 @@ test_back_on_an_unshown_look(void)
 	fake_named = false;
 }
 
+/* a key or a button pressed and let go */
+static void
+PressKey(int key)
+{
+	ButtonEvent(key, true);
+	ButtonEvent(key, false);
+}
+
+/*
+ * What a server's line brings up takes no key before the player has seen it,
+ * and a frame under the loading picture shows them nothing (FIX523). Esc
+ * leaves such a page at once, but a run of the upscaler it ends only as Back
+ * on the touch pad does: on a page that they have seen, or under the picture.
+ */
+static void
+test_page_that_a_server_brings_up(void)
+{
+	static const struct { int key; qboolean picture; } ways[] = {
+		{K_ESCAPE, false}, {K_BTN_EAST, false}, {K_BTN_EAST, true}
+	};
+
+	Confirm(0, true, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
+	fake_state = SAVE_GOOD;
+	cls.state = ca_active;
+	cls.realtime = 5000;
+	M_ForceMenuOff();
+	command[0] = removed[0] = '\0';
+
+	/* "menu_loadgame; loading" */
+	as_server = true;
+	M_Menu_LoadGame_f();
+	SCR_BeginLoadingPlaque();
+	as_server = false;
+	CHECK(cls.disable_screen);
+
+	for (int frame = -1; frame < 3; frame++)
+	{
+		/* a minute under the picture, then the level is there */
+		cls.realtime += (frame < 0) ? 60000 : 16;
+
+		if (frame >= 0)
+		{
+			SCR_EndLoadingPlaque();
+			SCR_UpdateScreen();
+		}
+
+		PressKey(K_BACKSPACE);
+		PressKey(K_ENTER);
+		CHECK(!menukeyitem_delete && !removed[0] && !command[0] && M_GetActiveMenu() == &s_loadgame_menu);
+		menukeyitem_delete = false;
+	}
+
+	cls.realtime += 251;
+	SCR_UpdateScreen();
+	PressKey(K_BACKSPACE);
+	CHECK(menukeyitem_delete);
+	M_ForceMenuOff();
+
+	for (int i = 0; i < (int)ARRLEN(ways); i++)
+	{
+		const int key = ways[i].key;
+
+		/* no frame has shown the player's own page, and it takes Esc */
+		OpenUpscaleRun();
+		up_cancels = 0;
+		PressKey(key);
+		CHECK(up_cancels == 1 && !up_running && M_UpscalePageShown());
+
+		/* a server's line covers it and uncovers it */
+		up_running = 1;
+		up_cancels = 0;
+		as_server = true;
+		M_Menu_Main_f();
+		M_Menu_Main_f();
+		as_server = false;
+
+		for (int frame = 0; frame < 3; frame++)
+		{
+			CHECK(M_UpscalePageShown());
+			PressKey(key);
+			CHECK(!up_cancels && up_running && M_UpscalePageShown());
+			cls.realtime += 16;
+			SCR_UpdateScreen();
+		}
+
+		if (ways[i].picture)
+		{
+			SCR_BeginLoadingPlaque();
+		}
+		else
+		{
+			cls.realtime += 251;
+			SCR_UpdateScreen();
+		}
+
+		PressKey(key);
+		CHECK(up_cancels == 1 && !up_running && M_UpscalePageShown());
+		SCR_EndLoadingPlaque();
+
+		/* with no run it is a step back, which waits for nothing */
+		as_server = true;
+		M_Menu_Main_f();
+		M_Menu_Main_f();
+		as_server = false;
+		PressKey(key);
+		CHECK(!M_UpscalePageShown() && M_GetActiveMenu() == &s_upscale_menu && up_cancels == 1);
+		M_ForceMenuOff();
+	}
+
+	cls.state = ca_uninitialized;
+	fake_state = SAVE_EMPTY;
+	up_cancels = 0;
+}
+
 /*
  * A server's "changing" with a menu open: the loading picture stands over
  * it, or, over a cinematic, in its place. A finger does nothing until a frame
@@ -5833,6 +5947,7 @@ test_taps(void)
 	test_wait_for_an_alternate_button();
 	test_box_went_by_itself();
 	test_back_on_an_unshown_look();
+	test_page_that_a_server_brings_up();
 	test_loading_picture(0);
 	test_loading_picture(1);
 	test_touch_in_a_servers_line();

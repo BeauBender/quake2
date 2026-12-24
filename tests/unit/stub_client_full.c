@@ -235,7 +235,12 @@ Char_Event(int key)
 	}
 }
 
-void M_Menu_Main_f(void) { stub_keys.menus++; }
+void
+M_Menu_Main_f(void)
+{
+	stub_keys.menus++;
+	stub_keys.menu_whose = Cbuf_ExecutingServerText();
+}
 
 /* empty, but for a test that sets it to stub_client_clear_state */
 void (*stub_clear_state)(void);

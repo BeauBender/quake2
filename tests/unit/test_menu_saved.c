@@ -1783,7 +1783,9 @@ TEST(joy_page_leaves_the_players_sensitivity)
 		}
 
 		(i & 1) ? tm_line(true, "t_tj_page\n") : p->open();
-		M_Draw();	/* a page that a server's line opened takes no key before a frame (FIX523) */
+		M_Draw();	/* a page that a server's line opened takes no key before it was seen (FIX523) */
+		cls.realtime += 251;
+		M_Draw();
 		T_REQUIRE(tm_goto("look sensitivity"));
 		T_CHECK(tj_first() == &s_joy_preset_slider);
 		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), va("%d", preset));
