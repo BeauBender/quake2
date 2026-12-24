@@ -977,6 +977,7 @@ KILLed after the reap|KILL|spawned pid=4242 pgid=4242;exited status=0;group-empt
 ended by TERM before it blocks it|TERM||exit 143
 ended by TERM after the spawn|TERM|spawned pid=4242 pgid=4242|untold 4242
 TERMed, it stops the command|143|spawned pid=4242 pgid=4242;signal name=TERM;term-sent name=TERM;exited status=143;group-empty;reaped status=143|exit 143
+QUITed, it stops the command|131|spawned pid=4242 pgid=4242;signal name=QUIT;term-sent name=QUIT;exited status=131;group-empty;reaped status=131|exit 131
 TERMed, the command exits 0|143|spawned pid=4242 pgid=4242;signal name=TERM;term-sent name=TERM;exited status=0;group-empty;reaped status=0|exit 143
 no reap, status 0|0|spawned pid=4242 pgid=4242|untold 4242
 no reap, status 124|124|spawned pid=4242 pgid=4242|untold 4242
@@ -1186,7 +1187,7 @@ pymutant() {
 	rm -rf "$_pm_d"
 	mkdir -p "$_pm_d/scripts/lib" || { fails="$fails $1"; return; }
 	# the supervisor the wrapper runs its commands under, beside it as in a checkout (TASK225)
-	cp "$here/scripts/lib/bounded.py" "$here/scripts/lib/supervise.sh" "$here/scripts/lib/supervise.c" "$_pm_d/scripts/lib/" || { fails="$fails $1"; return; }
+	cp "$here/scripts/lib/bounded.py" "$here/scripts/lib/supervise.sh" "$here/scripts/lib/supervise.c" "$here/scripts/lib/supervise_group.h" "$_pm_d/scripts/lib/" || { fails="$fails $1"; return; }
 	# and its callers, for the case callers (FIX440)
 	mkdir -p "$_pm_d/scripts/metalfx-report" "$_pm_d/scripts/upscale-report" "$_pm_d/scripts/pins" &&
 		cp "$here/scripts/lib/outpath.py" "$_pm_d/scripts/lib/" &&
@@ -1312,7 +1313,7 @@ mutant device-poll-loop scripts/ios-device.sh 'polling loop' '	[ -n "${BENCH_BOU
 	while kill -0 "$BENCH_BOUNDED_PID" 2>/dev/null; do sleep 0.2; done'
 mutant device-own-watchdog scripts/ios-device.sh 'does not source' '. "$repo/scripts/bench/core/common.sh"' 'bench_bounded() { "$@" & p=$!; sleep "$1"; kill -TERM "$p"; sleep 5; kill -KILL "$p"; }'
 # a tree copy of the primitive that leaves its supervisor out (TASK221, gate round 1)
-mutant rtvar-no-supervisor scripts/pins/rtvar.py 'without its supervisor' '        for f in ("supervise.sh", "supervise.c"):
+mutant rtvar-no-supervisor scripts/pins/rtvar.py 'without its supervisor' '        for f in ("supervise.sh", "supervise.c", "supervise_group.h"):
             shutil.copy2(os.path.join(ROOT, "scripts", "lib", f), os.path.join(tree, "scripts", "lib"))
 ' ''
 mutant adapter-term-runner scripts/bench/adapters/quake2.sh 'sends a signal itself' '	bench_bounded "$(bench_case_wall)" "$_qr_bin" "$@" > "${_qr_log:?}" 2>&1 || _qr_st=$?' \
@@ -2617,7 +2618,7 @@ for _lrm in term int; do
 done
 # int's mutant (FIX329): the grant does not take the INT, which ends it and
 # leaves the command running; refused at the lock run's exit
-if sv_stage "$W/stage-grant-int-untaken" scripts/lib/grant.c '	signal_stop(SIGINT);' '	(void)0;'; then
+if sv_stage "$W/stage-grant-int-untaken" scripts/lib/grant.c '		signal_stop(sg_forward[k]);' '		if (sg_forward[k] != SIGINT) signal_stop(sg_forward[k]);'; then
 	sv_lockrun "$W/stage-grant-int-untaken" int
 	case $lr_why in
 	"the lock run exited 130 while the command's group"*) echo "$me: mutant grant-int-untaken: refused by lock run int ($lr_why)" ;;
