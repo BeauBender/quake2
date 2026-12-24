@@ -76,6 +76,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK147](../runbook/TASK147.md): the iOS display is the safe rectangle; the checks on a physical host
 - [TASK166](../runbook/TASK166.md): every bench run carries its quiet evidence, and the flag waits for the GPU reading after a run to settle
 - [FIX418](../runbook/FIX418.md): the controller default bindings are guarded across the whole tree: `check-keyboard-sites.sh` refuses `PadMap_Default`, `PadMap_DefaultFor`, `Key_SetBinding` and `Key_PadDefaultsWrite` outside their listed files and functions
+- [FIX419](../runbook/FIX419.md): the six `rm_*_show` readers and the menu's are one function (`common/rm_show_reader.h`), equal to the old ones for every float; one split of an `r_rt_ab` label (`rm_ab_bar`); `tests/check-ref-metal.sh` refuses two equal `rm_*_show` bodies in the renderer's directory and the usual splits by hand in the menu's, and holds the number of the menu's tagged and exempt copies (`mir_cap`)
 - [FIX420](../runbook/FIX420.md): `check-allowed-drift` fails on a listing that fails or is empty
 - [FIX106](../runbook/FIX106.md): the host lock serves waiters in arrival order
 - [TASK124](../runbook/TASK124.md): upscale_textures takes a backend: scale2x, or MetalFX's spatial scaler on macOS (decision 0012)
