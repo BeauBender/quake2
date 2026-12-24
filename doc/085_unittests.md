@@ -324,7 +324,8 @@ one file fail, and gives `CL_Disconnect` the real writer through
 child with a time limit and a limit of rounds (FIX507): a new way for text to
 run text gets its row there. It also has a server's messages that name a game
 directory (FIX516). A change of the game directory by a level start
-is in `tests/unit/test_sv_levelname.c`, which has a game that starts levels. A test sets up
+is in `tests/unit/test_sv_levelname.c`, which has a game that starts levels, and the
+autosave of the first level after it in `tests/unit/test_first_level.c` (FIX525). A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1
