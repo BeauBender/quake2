@@ -264,9 +264,11 @@ success or not at all.
   being released.
 - Nobody can start CodeQL on the tip of `main` by hand; the next one is the
   nightly run. The whole suite can be started there: "Re-run all jobs" on the
-  push run. The first such re-run is attempt 2 and asks for `macos-15`, which
-  leaves out the fake cases of `tests/check-upscale-vt.sh`; a second one asks
-  for `macos-latest`.
+  push run. An even attempt asks for `macos-15`, which leaves out the fake
+  cases of `tests/check-upscale-vt.sh`, and an odd one for `macos-latest`. So
+  the first re-run of a run that passed at once, attempt 2, leaves them out and
+  a second one has them; where `ci-capacity-rerun.yml` had made attempt 2
+  already, the first one by hand has them.
 - A head whose tree already passed is not tested again. What only a second run
   would show, a failure from chance or from a new runner image or Xcode, waits
   for the nightly run. That head has no test build artifact; the run it names
