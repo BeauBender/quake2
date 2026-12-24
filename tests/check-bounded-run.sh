@@ -205,7 +205,19 @@ MARKED_END
 MARKED=$(marked_list)
 
 W=
-cleanup() { if [ -n "$W" ]; then chmod -R u+rwx "$W" 2> /dev/null; rm -rf "$W"; fi; }
+# what an open sv_lockkill case owns (TASK371): its command's group until
+# "command-ended" is read, and its lock run (the wrapper while that has not
+# said the lock run's pid) until its exit line is read. All empty between
+# cases.
+_kg= _kr= _kx= _kp=
+lk_end() {
+	case $_kg in '' | *[!0-9]*) ;; *) kill -s KILL -- "-$_kg" 2> /dev/null ;; esac
+	if [ -z "$_kx" ]; then
+		case ${_kr:-$_kp} in '' | *[!0-9]*) ;; *) kill -s KILL "${_kr:-$_kp}" 2> /dev/null ;; esac
+	fi
+	_kg= _kr= _kp=
+}
+cleanup() { lk_end; if [ -n "$W" ]; then chmod -R u+rwx "$W" 2> /dev/null; rm -rf "$W"; fi; }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
@@ -2654,7 +2666,7 @@ done
 # sv126) and the group-unread mutant went with it. The command says its
 # pid (its group's id) on the FIFO and reads a second FIFO, so it runs
 # until the case writes there.
-# sv_lockkill <root> <mode> sets lk_why (empty: it held):
+# sv_lockkill <root> <mode> [wait] sets lk_why (empty: it held):
 #   sv     the real supervisor alone is KILLed (the
 #          command's parent), while the lock shell lives: its "spawned"
 #          with no "reaped" is its 126, so the lock shell records the
@@ -2662,6 +2674,15 @@ done
 #          group has a member, and exits 125 once it is empty. The lock
 #          shell runs under a sh that says its exit on the FIFO, which also
 #          takes the lock shell's output.
+#   held   as sv, but the lock run gets a BENCH_LOCK_TOKEN that names a
+#          holder file nobody holds, so it asks for the grant through its
+#          other call, the one for a caller with a token
+# Either way a TERM then goes to the lock run (the grant) while the lock
+# shell keeps the lock (TASK371): the grant must not KILL the lock shell
+# when its --grace (11 s here, BENCH_STOP_GRACE=1) has passed, so no exit
+# line comes within <wait> s (16; a mutant's run is given 60, which costs it
+# nothing, since it is refused at the KILL), and the two checks below hold
+# again.
 # It then wants, while the command runs: lock status alive=yes, and a
 # second lock run with BENCH_LOCK_WAIT=1 exiting 75. Once the command has
 # ended: a lock run takes the lock (exit 0), and the lock is free.
@@ -2669,19 +2690,26 @@ sv_lockkill() {
 	_kd=$W/sv-lk-$2-$(basename "$1")
 	lk_why=
 	rm -rf "${_kd:?}"
-	mkdir -p "${_kd:?}/tmp" "${_kd:?}/state" "${_kd:?}/cache" && chmod 700 "${_kd:?}/cache" && mkfifo "${_kd:?}/fifo" "${_kd:?}/hold" || return 1
+	mkdir -p "${_kd:?}/tmp" "${_kd:?}/state" "${_kd:?}/cache" && chmod 700 "${_kd:?}/cache" && mkfifo "${_kd:?}/fifo" "${_kd:?}/hold" || { lk_why="cannot set up the case"; return 1; }
+	_kt=
+	if [ "$2" = held ]; then
+		_kt=0123456789abcdef
+		mkdir -m 700 "$_kd/state/grant" && : > "$_kd/state/grant/h.$_kt" || { lk_why="cannot set up the case"; return 1; }
+	fi
 	_kb=$PROC_BOUND
 	PROC_BOUND=60
 	proc_open "$_kd/fifo"
 	_kc='echo "command pid=$$ ppid=$PPID" >> "$0"; read x < "$1"; echo command-ended >> "$0"'
-	env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_BOUNDED_TAP="$_kd/fifo" sh -c 'sh "$@"; echo "lock-shell-exit $?"' \
+	env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_BOUNDED_TAP="$_kd/fifo" BENCH_STOP_GRACE=1 BENCH_LOCK_TOKEN="$_kt" sh -c 'sh "$@" & echo "lock-run pid=$!"; wait "$!"; echo "lock-shell-exit $?"' \
 		sh "$1/scripts/bench/bench.sh" lock run lk -- sh -c "$_kc" "$_kd/fifo" "$_kd/hold" < /dev/null > "$_kd/fifo" 2>&1 &
 	_kp=$!
 	# the command's pid, and the line that names its group ("spawned" from
 	# the tap), in either order
-	_kg= _kn= _kq=
-	while { [ -z "$_kg" ] || [ -z "$_kn" ]; } && proc_await '*'; do
+	_kn= _kq=
+	while { [ -z "$_kg" ] || [ -z "$_kn" ] || [ -z "$_kr" ]; } && proc_await '*'; do
 		case $PROC_LINE in
+		'lock-run pid='*) _kr=${PROC_LINE#*pid=} ;;
+		'lock-shell-exit '*) _kx=1; break ;;
 		'command pid='*)
 			_kg=${PROC_LINE#command pid=}
 			_kq=${_kg##* ppid=}
@@ -2690,60 +2718,61 @@ sv_lockkill() {
 		'spawned '*) _kn=${PROC_LINE##*pgid=} ;;
 		esac
 	done
-	if [ -z "$_kg" ] || [ -z "$_kn" ]; then
+	if [ -z "$_kg" ] || [ -z "$_kn" ] || [ -z "$_kr" ]; then
 		lk_why="the command did not start (command pid [$_kg], group [$_kn])"
 	elif [ "$_kg" != "$_kn" ]; then
 		lk_why="the command $_kg does not lead the group $_kn"
 	fi
 	proc_alone
 	if [ -z "$lk_why" ]; then
-		if [ "$2" = sv ]; then
-			# the supervisor, the command's parent; the lock shell lives on
-			case $_kq in
-			'' | 0* | 1 | *[!0-9]*) lk_why="the command named no parent: [$_kq]" ;;
-			*) kill -s KILL "$_kq" 2> /dev/null ;;
+		# the supervisor, the command's parent; the lock shell lives on
+		case $_kq in
+		'' | 0* | 1 | *[!0-9]*) lk_why="the command named no parent: [$_kq]" ;;
+		*) kill -s KILL "$_kq" 2> /dev/null ;;
+		esac
+		_kz=
+		while [ -z "$lk_why" ] && proc_await '*'; do
+			case $PROC_LINE in
+			'bench: '*'it may still run')
+				_kz=1
+				break
+				;;
+			'lock-shell-exit '*)
+				_kx=1
+				lk_why="the lock shell exited ${PROC_LINE#lock-shell-exit } at its supervisor's KILL with no untold note, the command's group running"
+				;;
 			esac
-			_kz=
-			while [ -z "$lk_why" ] && proc_await '*'; do
-				case $PROC_LINE in
-				'bench: '*'it may still run')
-					_kz=1
-					break
-					;;
-				'lock-shell-exit '*)
-					lk_why="the lock shell exited ${PROC_LINE#lock-shell-exit } at its supervisor's KILL with no untold note, the command's group running"
-					;;
-				esac
-			done
-			[ -n "$lk_why" ] || [ -n "$_kz" ] || lk_why="no line from the lock shell within $PROC_BOUND s of its supervisor's KILL"
-		fi
+		done
+		[ -n "$lk_why" ] || [ -n "$_kz" ] || lk_why="no line from the lock shell within $PROC_BOUND s of its supervisor's KILL"
 		if [ -n "$lk_why" ]; then
 			:
 		elif ! kill -0 -- "-$_kg" 2> /dev/null; then
 			lk_why="the command's group $_kg did not outlive the KILL"
 		fi
 	fi
+	if [ -z "$lk_why" ]; then sv_lockheld "$1"; fi
 	if [ -z "$lk_why" ]; then
-		_kl=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
-		case $_kl in
-		lock=held*' alive=yes'*) ;;
-		*) lk_why="the lock was taken as gone while the command's group ran: $_kl" ;;
-		esac
-		# (lock status's child= is the lock shell since TASK258 slice 3b-2,
-		# no longer the supervisor this case KILLs)
-		_ks=0
-		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=1 sh "$1/scripts/bench/bench.sh" lock run --needs exclusive lk2 -- true > /dev/null 2>&1 || _ks=$?
-		[ "$_ks" -eq 75 ] || lk_why="${lk_why:+$lk_why; }a second lock run exited $_ks while the command ran, not 75"
+		kill -s TERM "$_kr" 2> /dev/null
+		PROC_BOUND=${3:-16}
+		[ -z "${LK_SAY:-}" ] || echo at-wait >&4
+		if proc_await 'lock-shell-exit *'; then
+			_kx=1
+			lk_why="a TERM to the lock run ended it (${PROC_LINE#lock-shell-exit }) while the command ran"
+		fi
+		PROC_BOUND=60
+		sv_lockheld "$1"
 	fi
 	# the command ends; the lock shell then frees the lock
 	exec 7<> "$_kd/hold"
 	echo go >&7
 	exec 7>&-
-	if [ -z "$lk_why" ] && ! proc_await command-ended; then lk_why="the command did not end"; fi
-	if [ -z "$lk_why" ] && [ "$2" = sv ]; then
+	if [ -z "$lk_why" ]; then
+		if proc_await command-ended; then _kg=; else lk_why="the command did not end"; fi
+	fi
+	if [ -z "$lk_why" ]; then
 		if ! proc_await 'lock-shell-exit *'; then
 			lk_why="the lock shell did not exit once the command's group was empty"
-		elif [ "$PROC_LINE" != 'lock-shell-exit 125' ]; then
+		elif _kx=1; [ "$PROC_LINE" != 'lock-shell-exit 125' ]; then
 			lk_why="the lock shell exited ${PROC_LINE#lock-shell-exit }, not 125, after its supervisor's KILL"
 		fi
 	fi
@@ -2754,12 +2783,30 @@ sv_lockkill() {
 		_kl=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
 		[ "$_kl" = lock=free ] || lk_why="${lk_why:+$lk_why; }the lock was not free after that run: $_kl"
 	fi
-	if ! proc_eof; then lk_why=${lk_why:-"something held the FIFO $PROC_BOUND s after the command ended"}; fi
-	kill -s KILL "$_kp" 2> /dev/null
-	case $_kg in '' | *[!0-9]*) ;; *) kill -s KILL -- "-$_kg" 2> /dev/null ;; esac
+	# end of file: everything the case started has ended, and nothing is left
+	# to signal
+	if ! proc_eof; then
+		lk_why=${lk_why:-"something held the FIFO $PROC_BOUND s after the command ended"}
+		lk_end
+	fi
 	wait "$_kp" 2> /dev/null
+	_kg= _kr= _kx= _kp=
 	proc_close
 	PROC_BOUND=$_kb
+}
+# sv_lockheld <root>: in sv_lockkill, while the command runs: the lock is
+# held, and a second exclusive call does not start
+sv_lockheld() {
+	_kl=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
+	case $_kl in
+	lock=held*' alive=yes'*) ;;
+	*) lk_why="${lk_why:+$lk_why; }the lock was taken as gone while the command's group ran: $_kl" ;;
+	esac
+	# (lock status's child= is the lock shell since TASK258 slice 3b-2,
+	# no longer the supervisor this case KILLs)
+	_ks=0
+	env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=1 sh "$1/scripts/bench/bench.sh" lock run --needs exclusive lk2 -- true > /dev/null 2>&1 || _ks=$?
+	[ "$_ks" -eq 75 ] || lk_why="${lk_why:+$lk_why; }a second lock run exited $_ks while the command ran, not 75"
 }
 sv_lockkill "$here" sv
 if [ -n "$lk_why" ]; then
@@ -2783,6 +2830,68 @@ if sv_stage "$W/stage-lost-unread" scripts/bench/core/common.sh '		_bb_w=126 _bb
 elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant lost-unread does not apply"
 	fails="$fails lost-unread"
+fi
+# the same through lock run's other call, and a mutant for each call that
+# drops --self-stop: the grant then KILLs the lock shell at its --grace
+sv_lockkill "$here" held
+if [ -n "$lk_why" ]; then
+	echo "$me: FAIL: lock kill held: $lk_why"
+	fails="$fails lock-kill-held"
+else
+	echo "$me: ok   lock kill held: the same for a lock run with a token nobody holds: a TERM leaves the lock held"
+fi
+# (fields apart by ^: the mode, and the text after --self-stop)
+for _km in 'sv^ --events 9' 'held^ -- sh'; do
+	_kmm=${_km%%^*} _kma=${_km#*^}
+	_kmt='	'
+	[ "$_kmm" = sv ] || _kmt='		'
+	_kmo="--self-stop \\
+	$_kmt--label \"\$_ru_label\"$_kma"
+	if sv_stage "$W/stage-self-stop-$_kmm" scripts/bench/core/lock.sh "$_kmo" "${_kmo#--self-stop }"; then
+		sv_lockkill "$W/stage-self-stop-$_kmm" "$_kmm" 60
+		case $lk_why in
+		'a TERM to the lock run ended it'*) echo "$me: mutant self-stop-$_kmm: refused by lock kill $_kmm ($lk_why)" ;;
+		*)
+			echo "$me: FAIL: mutant self-stop-$_kmm passed the lock kill $_kmm case: ${lk_why:-held}"
+			fails="$fails self-stop-$_kmm"
+			;;
+		esac
+	elif [ -z "$sv_skip" ]; then
+		echo "$me: FAIL: mutant self-stop-$_kmm does not apply"
+		fails="$fails self-stop-$_kmm"
+	fi
+done
+# A stop of the check during that wait leaves nothing of the case (TASK371).
+# The case runs in a subshell with the check's lk_end as its trap; fd 4, the
+# write end of a FIFO, goes to all it starts, so end of file says that all of
+# it has ended.
+mkfifo "$W/lk-stop" || exit 1
+_sb=$PROC_BOUND
+PROC_BOUND=60
+proc_open "$W/lk-stop"
+(
+	exec 4> "$W/lk-stop" 5>&- 6<&-
+	trap 'lk_end; exit 143' TERM
+	LK_SAY=1
+	sv_lockkill "$here" sv
+) > /dev/null 2>&1 &
+_sp=$!
+_sw=
+if ! proc_await at-wait; then
+	_sw="the case did not reach its wait"
+else
+	proc_alone
+	kill -s TERM "$_sp" 2> /dev/null
+	proc_eof || _sw="something of the case still ran $PROC_BOUND s after a TERM during its wait"
+fi
+wait "$_sp" 2> /dev/null
+proc_close
+PROC_BOUND=$_sb
+if [ -n "$_sw" ]; then
+	echo "$me: FAIL: lock kill stopped: $_sw"
+	fails="$fails lock-kill-stopped"
+else
+	echo "$me: ok   lock kill stopped: a TERM during the wait leaves nothing of the case running"
 fi
 # The release that keeps the lock for a recorded command ends only when a
 # read of the record says that the command is gone (FIX329,
