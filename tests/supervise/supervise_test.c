@@ -2803,31 +2803,37 @@ c_hello_unread(struct run *r)
 }
 
 /*
- * stop_leader: the runner stops the leader of a run started with opts, and
- * the probe comes once the supervisor has handled what the stop posted
- * (FIX239). The leader, or NULL.
+ * stop_now: the runner stops the leader, and the probe comes once the
+ * supervisor has handled what the stop posted (FIX239)
  */
-static struct chan *
-stop_leader(struct run *r, const char **opts)
+static int
+stop_now(struct run *r, struct chan *l)
 {
-	struct chan *l;
 	struct timeval t;
 	int i;
 
-	if (start(r, "exec", opts, NULL, NULL) || (l = leader(r)) == NULL)
-	{
-		return NULL;
-	}
 	kill(l->pid, SIGSTOP);
 	for (i = 0; i < 10000000 && look(l->pid, &t) != SSTOP; i++)
 	{
 	}
 	if (look(l->pid, &t) != SSTOP)
 	{
-		(void)fail(r, "the leader did not stop");
-		return NULL;
+		return fail(r, "the leader did not stop");
 	}
 	probe_or_end(r);
+	return 0;
+}
+
+/* stop_leader: a run started with opts, its leader stopped (stop_now). The leader, or NULL. */
+static struct chan *
+stop_leader(struct run *r, const char **opts)
+{
+	struct chan *l;
+
+	if (start(r, "exec", opts, NULL, NULL) || (l = leader(r)) == NULL || stop_now(r, l))
+	{
+		return NULL;
+	}
 	return l;
 }
 
@@ -2912,6 +2918,50 @@ c_stopped_continued(struct run *r)
 	return want_status(r, 5);
 }
 
+/*
+ * --stopped: the time begins anew at a later stop. A leader that was
+ * continued before the first time ended, and is stopped again after it, is
+ * left alone until the second time ends, and then said and ended.
+ */
+static int
+c_stopped_again(struct run *r)
+{
+	const char *opts[] = { "--stopped", "100", NULL };
+	struct chan *l = stop_leader(r, opts);
+	char want[64];
+
+	if (l == NULL)
+	{
+		return 1;
+	}
+	kill(l->pid, SIGCONT);
+	tick(r, 'Z');
+	probe_or_end(r);
+	if (stop_now(r, l))
+	{
+		return 1;
+	}
+	/* one batch more, as in c_stopped_end */
+	probe_or_end(r);
+	if (at(r, "stopped") >= 0 || at(r, "term-sent") >= 0)
+	{
+		return fail(r, "a leader that stopped again was ended before its --stopped time (events: %s)", r->log);
+	}
+	tick(r, 'Z');
+	probe_or_end(r);
+	snprintf(want, sizeof(want), "stopped pid=%d sig=%d", (int)l->pid, SIGSTOP);
+	if (at(r, want) < 0)
+	{
+		return fail(r, "a leader that stopped again after a CONT was not said: no \"%s\" (events: %s)", want, r->log);
+	}
+	if (ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no reaped event: %s", r->log);
+	}
+	finish(r);
+	return want_status(r, 128 + SIGTERM);
+}
+
 /* without --stopped a stopped leader is waited for: only the deadline ends it (124) */
 static int
 c_stopped_off(struct run *r)
@@ -2986,6 +3036,7 @@ static const struct
 	{ "hello-unread", c_hello_unread, 0, 0 },
 	{ "stopped-end", c_stopped_end, 1, 0 },
 	{ "stopped-continued", c_stopped_continued, 1, 0 },
+	{ "stopped-again", c_stopped_again, 1, 0 },
 	{ "stopped-off", c_stopped_off, 1, 0 },
 };
 
