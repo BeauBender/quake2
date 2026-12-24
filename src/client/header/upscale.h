@@ -582,7 +582,7 @@ void CL_UpscaleCancel_f(void);
 /* the running run's step; once a drawn frame */
 void CL_UpscaleTick(void);
 
-/* ends a running run with how (quit, vid_restart) */
+/* ends a running run with how (CL_JobsEnd: quit, vid_restart) */
 void CL_UpscaleShutdown(upscale_end_t how);
 
 /* the running run's progress lines (CL_UpscaleRunProgress): 0 when none */
