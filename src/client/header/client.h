@@ -71,6 +71,25 @@ CL_TimeBefore(int a, int b)
 	return CL_TimeDiff(a, b) < 0;
 }
 
+/*
+ * The age in ms of an effect, or -1 if it is over because the server's
+ * time jumped back to before it. The client time stays within 100 ms
+ * behind the server's, so an effect may start that much ahead of it: it
+ * is then at its first frame, at the age of 0.
+ */
+static inline int
+CL_EffectAge(int now, int start)
+{
+	int age = CL_TimeDiff(now, start);
+
+	if (age < 0)
+	{
+		return (age < -100) ? -1 : 0;
+	}
+
+	return age;
+}
+
 // Number of entries in server addressbook.
 #define NUM_ADDRESSBOOK_ENTRIES 9
 
@@ -452,7 +471,7 @@ typedef struct particle_s
 
 	struct particle_s	*next;
 
-	float		time;
+	int			time; /* client time it was made at */
 
 	vec3_t		org;
 	vec3_t		vel;

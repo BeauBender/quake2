@@ -9,7 +9,8 @@
  * =======================================================================
  *
  * The client's effects and sound past 2^31 ms of server time (FIX104,
- * FIX279). The four effect files are included whole, their functions
+ * FIX279), and its particles and explosions also after a jump back
+ * (FIX452). The four effect files are included whole, their functions
  * that the stubs also define under other names (as stub_client_cmds.c
  * does), so the code under test is the shipped one. CL_Frame comes from
  * stub_client_cmds.c, S_DriftBeginofs from sound.c.
@@ -64,8 +65,28 @@
 cvar_t *hand;
 vec3_t monster_flash_offset[] = {{0}};
 const int monster_flash_count = 1;
-void V_AddParticle(vec3_t org, unsigned int color, float alpha) { }
 void V_AddLightStyle(int style, float r, float g, float b) { }
+
+/* what V_AddParticle got since num_dots was cleared */
+typedef struct
+{
+	vec3_t org;
+	unsigned int color;
+	float alpha;
+} dot_t;
+
+static dot_t dots[MAX_PARTICLES];
+static int num_dots;
+
+void
+V_AddParticle(vec3_t org, unsigned int color, float alpha)
+{
+	T_REQUIRE(num_dots < MAX_PARTICLES);
+	VectorCopy(org, dots[num_dots].org);
+	dots[num_dots].color = color;
+	dots[num_dots].alpha = alpha;
+	num_dots++;
+}
 
 #define P31 2147483648LL
 #define P32 4294967296LL
@@ -133,9 +154,13 @@ send_pos(int type, int extra)
 
 	SZ_Init(&net_message, buf, sizeof(buf));
 
-	if (type == TE_WELDING_SPARKS)
+	if (type)
 	{
 		MSG_WriteByte(&net_message, type);
+	}
+
+	if (type == TE_WELDING_SPARKS)
+	{
 		MSG_WriteByte(&net_message, 1);
 	}
 	else if (extra)
@@ -552,6 +577,401 @@ TEST(cl_fxtime_clock_step)
 		CL_Frame(0, 0, 60000, false, false);
 		dedicated->value = was;
 		T_EQ_INT(cl.time, (int)(unsigned)(bases[i] + 60));
+	}
+}
+
+/* ---- particles and explosions across the wrap and a jump back (FIX452) ---- */
+
+/* Every function that makes particles, one call of each. The name of the
+   call, or NULL past the last. */
+static const char *
+emit(int n)
+{
+	vec3_t a = {10, 20, 30}, b = {90, -40, 60}, dir = {0, 0.6f, 0.8f};
+	entity_state_t state;
+	centity_t cent;
+	entity_t ent;
+	cl_sustain_t s;
+	int i = 0;
+
+	memset(&state, 0, sizeof(state));
+	memset(&cent, 0, sizeof(cent));
+	memset(&ent, 0, sizeof(ent));
+	memset(&s, 0, sizeof(s));
+	cent.trailcount = 1000;
+	s.count = 20;
+	s.magnitude = 40;
+	s.endtime = CL_TimeAdd(cl.time, 500);
+	VectorCopy(dir, s.dir);
+	cl.v_right[1] = -1;
+	cl.v_up[2] = 1;
+
+#define E(CALL) if (n == i++) { CALL; return #CALL; }
+	E(CL_ParticleEffect(a, dir, 0xe0, 40))
+	E(CL_ParticleEffect2(a, dir, 0xe0, 40))
+	E(CL_ParticleEffect3(a, dir, 0xe0, 40))
+	E(CL_GenericParticleEffect(a, dir, 0xe0, 40, 7, 7, 0.3f))
+	E(CL_TeleporterParticles(&state))
+	E(CL_LogoutEffect(a, MZ_LOGIN))
+	E(CL_ItemRespawnParticles(a))
+	E(CL_ExplosionParticles(a))
+	E(CL_BigTeleportParticles(a))
+	E(CL_BlasterParticles(a, dir))
+	E(CL_BlasterTrail(a, b))
+	E(CL_QuadTrail(a, b))
+	E(CL_FlagTrail(a, b, 242))
+	E(CL_DiminishingTrail(a, b, &cent, EF_GIB))
+	E(CL_DiminishingTrail(a, b, &cent, EF_GREENGIB))
+	E(CL_RocketTrail(a, b, &cent))
+	E(CL_RailTrail(a, b))
+	E(CL_IonripperTrail(a, b))
+	E(CL_BubbleTrail(a, b))
+	E(CL_FlyParticles(a, NUMVERTEXNORMALS))
+	E(CL_BfgParticles(&ent))
+	E(CL_TrapParticles(&ent))
+	E(CL_BFGExplosionParticles(a))
+	E(CL_TeleportParticles(a))
+	E(CL_DebugTrail(a, b))
+	E(CL_SmokeTrail(a, b, 4, 8, 4))
+	E(CL_ForceWall(a, b, 208))
+	E(CL_BubbleTrail2(a, b, 8))
+	E(CL_Heatbeam(a, dir))
+	E(CL_ParticleSteamEffect(a, dir, 0xe0, 20, 40))
+	E(CL_ParticleSteamEffect2(&s))
+	E(CL_TrackerTrail(a, b, 0))
+	E(CL_Tracker_Shell(a))
+	E(CL_MonsterPlasma_Shell(a))
+	E(CL_Widowbeamout(&s))
+	E(CL_Nukeblast(&s))
+	E(CL_WidowSplash(a))
+	E(CL_Tracker_Explode(a))
+	E(CL_TagTrail(a, b, 220))
+	E(CL_ColorExplosionParticles(a, 0xe0, 8))
+	E(CL_ParticleSmokeEffect(a, dir, 0xe0, 20, 40))
+	E(CL_BlasterParticles2(a, dir, 0xd0))
+	E(CL_BlasterTrail2(a, b))
+#undef E
+
+	return NULL;
+}
+
+/* the particles not yet over, as they were made and in the order they are
+   drawn, and the time in ms after which all of them have faded */
+static cparticle_t born[MAX_PARTICLES];
+static int num_born, born_life;
+
+/* Makes the n-th effect at time t, and keeps a copy of its particles. */
+static const char *
+emit_at(int n, long long t)
+{
+	const cparticle_t *p;
+	const char *name;
+
+	fresh(t);
+	name = emit(n);
+	num_born = born_life = 0;
+
+	for (p = active_particles; p; p = p->next)
+	{
+		int ms = (p->alphavel == INSTANT_PARTICLE) ? 1 :
+			(int)(p->alpha / -p->alphavel * 1000) + 2;
+
+		born[num_born++] = *p;
+		born_life = (ms > born_life) ? ms : born_life;
+	}
+
+	return name;
+}
+
+/* True if a frame at time t gives the renderer, to the bit, what the
+   particles give at the age of `age` ms by the expressions of the stock
+   client. One that is up to 100 ms in the future is at its first frame,
+   one further ahead is over. An instant one is drawn in one frame. */
+static qboolean
+dots_right(long long t, long long age)
+{
+	static dot_t want[MAX_PARTICLES];
+	float time = ((age < 0) ? 0 : age) * 0.001;
+	int i, k, n = 0, kept = 0;
+
+	for (i = 0; i < num_born; i++)
+	{
+		cparticle_t p = born[i];
+		qboolean instant = p.alphavel == INSTANT_PARTICLE;
+		float at = instant ? 0 : time;
+		float alpha = p.alpha + at * p.alphavel;
+
+		if (!instant && (age < -100 || alpha <= 0))
+		{
+			continue;
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			want[n].org[k] = p.org[k] + p.vel[k] * at + p.accel[k] * (at * at);
+		}
+
+		want[n].color = (int)p.color;
+		want[n++].alpha = (alpha > 1) ? 1 : alpha;
+
+		if (!instant)
+		{
+			born[kept++] = p;
+		}
+	}
+
+	num_born = kept;
+	set_time(t);
+	num_dots = 0;
+	fx_CL_AddParticles();
+	return num_dots == n && !memcmp(dots, want, n * sizeof(dots[0]));
+}
+
+/* All particles are back in the free list. */
+static qboolean
+all_free(void)
+{
+	const cparticle_t *p;
+	int n = 0;
+
+	for (p = free_particles; p; p = p->next)
+	{
+		n++;
+	}
+
+	return !active_particles && (n == MAX_PARTICLES);
+}
+
+/* From any start time each effect gives the renderer the same numbers
+   over its whole life, and its particles are freed at the end. The old
+   age was a float: below 2^24 ms it is the same to the bit. */
+TEST(cl_fxtime_particles)
+{
+	const char *name;
+	int i, n, d;
+
+	FOR_BASES(i)
+	{
+		int bad = 0;
+
+		for (n = 0; (name = emit_at(n, bases[i])) != NULL; n++)
+		{
+			int wrong = 0;
+
+			T_REQUIRE(num_born > 0);
+
+			for (d = 0; d <= born_life + 17; d += (d < 12) ? 1 : 17)
+			{
+				long long t = bases[i] + d;
+
+				wrong += !dots_right(t, d);
+
+				if (t < (1 << 24))
+				{
+					float start = (int)bases[i];
+
+					T_EQ_FLT((float)(((int)t - start) * 0.001), (float)(d * 0.001));
+				}
+			}
+
+			if ((wrong || !all_free()) && (bad++ == 0))
+			{
+				t_fail(__FILE__, __LINE__, "%s at %lld: %d frames wrong, %s", name,
+					bases[i], wrong, all_free() ? "all freed" : "particles left");
+			}
+		}
+
+		T_EQ_INT(bad, 0);
+	}
+}
+
+/* How far the time jumps back; 0 stands for a jump to the time 0. */
+static const long long jumps[] = {
+	1, 50, 99, 100, 101, 150, 1000, 3600000, P31 - 1, P31, P31 + 1, P32 - 60000, 0
+};
+
+#define NUM_JUMPS ((int)(sizeof(jumps) / sizeof(jumps[0])))
+
+/* The age, modulo 2^32, after a jump back from the time t. */
+static long long
+age_after(int jump, long long t, long long age)
+{
+	age -= jumps[jump] ? jumps[jump] : t;
+
+	while (age < -P31)
+	{
+		age += P32;
+	}
+
+	return age;
+}
+
+/* After a jump back a particle is drawn as at its new age, at its first
+   frame if it is up to 100 ms in the future, and it still fades. One
+   further ahead is gone in the next frame. */
+TEST(cl_fxtime_particles_jump)
+{
+	static const int at[] = {0, 40, 300};
+	const char *name;
+	int i, j, k, n, d;
+
+	/* a third of the start times, for the test's own time */
+	for (i = 0; i < NUM_BASES; i += 3)
+	{
+		for (j = 0; j < NUM_JUMPS * 3; j++)
+		{
+			int jump = j / 3;
+			long long t = bases[i] + at[j % 3];
+			long long age = age_after(jump, t, at[j % 3]);
+			long long to = jumps[jump] ? t - jumps[jump] : 0;
+			int bad = 0;
+
+			for (n = 0; (name = emit_at(n, bases[i])) != NULL; n++)
+			{
+				int wrong = 0;
+
+				/* with at 0 the jump comes before the first frame */
+				if (at[j % 3])
+				{
+					wrong += !dots_right(t, at[j % 3]);
+				}
+
+				for (k = 0, d = 0; k < 2 || num_born; k++, d += 50)
+				{
+					T_REQUIRE(d <= born_life + 150);
+					wrong += !dots_right(to + d, age + d);
+				}
+
+				if ((wrong || !all_free()) && (bad++ == 0))
+				{
+					t_fail(__FILE__, __LINE__, "%s at %lld + %d, back by %lld: %d frames wrong, %s",
+						name, bases[i], at[j % 3], t - to, wrong,
+						all_free() ? "all freed" : "particles left");
+				}
+			}
+		}
+	}
+}
+
+/* What a frame at time t shows of the explosions: their number, their
+   highest and lowest alpha, and the light of the last one. */
+typedef struct
+{
+	int n;
+	float max, min, light;
+} blast_t;
+
+static blast_t
+blast(long long t)
+{
+	blast_t b = {0, 0, 1000, 0};
+	int i;
+
+	b.n = drawn(CL_AddExplosions, t);
+	b.light = stub_calls.last_light;
+
+	for (i = 0; i < MAX_EXPLOSIONS; i++)
+	{
+		if (cl_explosions[i].type != ex_free)
+		{
+			b.max = (cl_explosions[i].ent.alpha > b.max) ? cl_explosions[i].ent.alpha : b.max;
+			b.min = (cl_explosions[i].ent.alpha < b.min) ? cl_explosions[i].ent.alpha : b.min;
+		}
+	}
+
+	return b;
+}
+
+/* After a jump back an explosion's alpha and light stay in the range of
+   normal play, where the time is never more than 100 ms behind the
+   server's, and it ends: in the next frame if it starts more than 100 ms
+   in the future, else at most 100 ms later than it lives. */
+TEST(cl_fxtime_explosions_jump)
+{
+	static const struct { int type, age; } fx[] = {
+		{TE_SHOTGUN, 100}, {TE_BLASTER, 100}, {TE_BLASTER2, 100}, {TE_FLECHETTE, 100},
+		{TE_GRENADE_EXPLOSION, 100}, {TE_ROCKET_EXPLOSION, 100}, {TE_BFG_EXPLOSION, 100},
+		{TE_WELDING_SPARKS, 0} /* its age when it is parsed */
+	};
+	static const int at[] = {-100, -99, 0, 50, 90, 250};
+	int i, j, k, n, d, bad;
+
+	FOR_BASES(i)
+	{
+		for (n = 0; n < 8; n++)
+		{
+			/* of normal play; a grenade's last two frames have an alpha of
+			   0 and less, and so has their light */
+			float max = 0, min = 1000, light = 0, dark = 0;
+			float most = 0; /* light after a jump */
+			int life = 0;
+
+			fresh(bases[i]);
+			send_pos(fx[n].type, 0);
+			fx_CL_ParseTEnt();
+
+			if (fx[n].type == TE_WELDING_SPARKS)
+			{
+				cl_explosions[0].light = 150; /* is random */
+			}
+
+			for (d = -100; d < 2000; d++)
+			{
+				blast_t b = blast(bases[i] + d);
+
+				if (b.n)
+				{
+					life = d + 1;
+					max = (b.max > max) ? b.max : max;
+					min = (b.min < min) ? b.min : min;
+					light = (b.light > light) ? b.light : light;
+					dark = (b.light < dark) ? b.light : dark;
+				}
+			}
+
+			bad = 0;
+			T_CHECK(max > 0 && max <= 1 && min > -0.1 && light <= 350 && dark > -30);
+			T_CHECK(life > 50 && life < 1900);
+
+			for (j = 0; j < NUM_JUMPS; j++)
+			{
+				for (k = 0; k < 6; k++)
+				{
+					long long t = bases[i] + at[k];
+					long long age = age_after(j, t, at[k] + fx[n].age);
+					long long to = jumps[j] ? t - jumps[j] : 0;
+					int wrong = 0;
+
+					fresh(bases[i]);
+					send_pos(fx[n].type, 0);
+					fx_CL_ParseTEnt();
+
+					if (fx[n].type == TE_WELDING_SPARKS)
+					{
+						cl_explosions[0].light = 150;
+					}
+
+					blast(t);
+
+					for (d = 0; d < 2100; d += 10)
+					{
+						blast_t b = blast(to + d);
+
+						wrong += b.n && (b.max > max || b.min < min || b.light > light || b.light < dark);
+						wrong += b.n && (age < -100 || age + d >= life + fx[n].age);
+						most = (b.light > most) ? b.light : most;
+					}
+
+					bad += wrong > 0;
+				}
+			}
+
+			if (bad)
+			{
+				t_fail(__FILE__, __LINE__, "type %d at %lld: %d of %d jumps wrong, light up to %g",
+					fx[n].type, bases[i], bad, NUM_JUMPS * 6, most);
+			}
+		}
 	}
 }
 

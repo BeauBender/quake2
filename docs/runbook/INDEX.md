@@ -59,6 +59,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK120](../runbook/TASK120.md): Bicubic lightmaps in `ref_metal`
 - [TASK121](../runbook/TASK121.md): the Metal layer's colour space, `metal_colorspace`, measured on a P3 display
 - [TASK122](../runbook/TASK122.md): Particle size cap relative to the resolution in `ref_metal`
+- [FIX452](../runbook/FIX452.md): particles and explosions past 2^31 ms and after the server's time jumps back: a particle's time is an `int`, the age of both is modulo 2^32, and an effect more than 100 ms in the future is over; 42 effect functions compared with the old code to the bit, red then green, the mutants, every float use of the time
 - [TASK131](../runbook/TASK131.md): The dynamic-light shadow pass finds each pixel's surface without an eye ray
 - [FIX441](../runbook/FIX441.md): a key read from a text prints no "Broken pipe": a shell with an EXIT trap catches SIGPIPE itself in bash 3.2, so the bench's readers read to the end; the probes, every early reader found, and the `jq` row of the dependency manifest
 - [TASK132](../runbook/TASK132.md): `soft`'s window captured opaque and not opaque
