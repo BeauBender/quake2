@@ -38,6 +38,7 @@
 void RM_RTAO_Init(const rmb_caps_t *caps);
 void RM_RTAO_Shutdown(void);
 int RM_RTAO_Wanted(void);
+int RM_RTAO_Will(const refdef_t *fd);   /* FIX519: Frame traces fd once its scene is built (Frame's own test) */
 void RM_RTAO_Frame(const refdef_t *fd, int scene_ready);
 int RM_RTAO_Active(void);
 int RM_RTAO_ShowOnly(void);

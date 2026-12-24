@@ -37,6 +37,7 @@
 void RM_RTSun_Init(const rmb_caps_t *caps);
 void RM_RTSun_Shutdown(void);
 int RM_RTSun_Wanted(void);
+int RM_RTSun_Will(const refdef_t *fd);   /* FIX519: Frame traces fd once its scene is built (Frame's own test) */
 int RM_RTSun_Waits(void);       /* FIX370: no map is loaded, and one with enough sky would make the sun Wanted */
 void RM_RTSun_Frame(const refdef_t *fd, int scene_ready);
 int RM_RTSun_Active(void);
