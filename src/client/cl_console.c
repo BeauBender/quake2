@@ -184,11 +184,11 @@ Con_Dump_f(void)
 		return;
 	}
 
-	f = Q_fopen(name, Cmd_WriteMode("w"));
+	f = Q_fopen(name, "w");
 
 	if (!f)
 	{
-		Cmd_WriteFailed();
+		Com_Printf("ERROR: couldn't open.\n");
 		return;
 	}
 
@@ -360,7 +360,8 @@ Con_Init(void)
 	Cmd_AddCommand("messagemode", Con_MessageMode_f);
 	Cmd_AddCommand("messagemode2", Con_MessageMode2_f);
 	Cmd_AddCommand("clear", Con_Clear_f);
-	Cmd_AddCommand("condump", Con_Dump_f);
+	Cmd_AddPlayerCommand("condump", Con_Dump_f,
+		"condump: refused from a server's or a demo's text. To write the file, type the command and the name yourself.\n");
 	con.initialized = true;
 }
 
