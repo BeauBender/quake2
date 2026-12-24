@@ -262,6 +262,7 @@ static const struct
 	char source;      /* whose text it is: 'P' or 'S' */
 	int time;         /* bytes that the time behind the line can take */
 	const char *said; /* what the message names in place of the text */
+	qboolean first;   /* it goes in front of what waits (FIX486) */
 } callers[] = {
 	{ "console", by_console, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
 	{ "console, slash", by_console, "/t_cl " QUOTED, "t_cl " QUOTED, 'P' },
@@ -275,7 +276,7 @@ static const struct
 	{ "button", by_key, "+t_cl", "+t_cl 103", 'P', 11, "the binding of g" },
 	{ "button released", by_key_release, "+t_cl", "-t_cl 103", 'P', 11, "the binding of g" },
 	{ "cmd packet", by_cmd_packet, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
-	{ "nextserver", by_nextserver, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
+	{ "nextserver", by_nextserver, "t_cl " QUOTED, "t_cl " QUOTED, 'P', 0, NULL, true },
 	{ "command line", by_command_line, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
 	{ "game", by_game, "t_cl " QUOTED, "t_cl " QUOTED, 'P' },
 };
@@ -319,7 +320,8 @@ callers_child(void *arg)
 				callers[c].name, room, t_console(), callers[c].said);
 		}
 
-		fits = (room > need) && (room > need + callers[c].time || !refusals);
+		/* only a text in front of the others can take the last byte */
+		fits = (room + callers[c].first > need) && (room > need + callers[c].time || !refusals);
 
 		ran[0] = '\0';
 		Cbuf_Execute();              /* up to the wait */
@@ -336,11 +338,23 @@ callers_child(void *arg)
 
 		ln_run();
 
-		Q_strlcpy(want, "S[t_cl first]S[t_cl last]", sizeof(want));
+		Com_sprintf(want, sizeof(want), "%c[%s]", callers[c].source, callers[c].line);
 
-		if (fits)
+		if (!fits)
 		{
-			Q_strlcat(want, va("%c[%s]", callers[c].source, callers[c].line), sizeof(want));
+			want[0] = '\0';
+		}
+
+		if (callers[c].first)
+		{
+			Q_strlcat(want, "S[t_cl first]S[t_cl last]", sizeof(want));
+		}
+		else
+		{
+			char line[sizeof(want)];
+
+			Q_strlcpy(line, want, sizeof(line));
+			Com_sprintf(want, sizeof(want), "S[t_cl first]S[t_cl last]%s", line);
 		}
 
 		Q_strlcat(want, va("%c[%s]", callers[c].source, NEXT), sizeof(want));

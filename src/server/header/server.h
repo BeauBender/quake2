@@ -90,6 +90,8 @@ typedef struct
 	/* demo server information */
 	fileHandle_t demofile;
 	qboolean timedemo; /* don't time sync */
+
+	qboolean nextserver;            /* its end was reached: SV_Nextserver has run */
 } server_t;
 
 typedef enum

@@ -49,6 +49,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK92](../runbook/TASK92.md): Particles, the parity sweep and frame time in `ref_metal` (N9)
 - [TASK93](../runbook/TASK93.md): `ref_metal` on the build host (N10)
 - [TASK97](../runbook/TASK97.md): Frame rates on a physical GPU
+- [FIX486](../runbook/FIX486.md): a level that the player starts comes up at any moment of a demo: its connect message, its frames and its end
 - [TASK98](../runbook/TASK98.md): Screenshot and capture readback on a physical GPU
 - [TASK108](../runbook/TASK108.md): Re-measurement
 - [TASK110](../runbook/TASK110.md): RT12, image quality of options A, E and the hybrids on ray-traced frames: the slice plan; slice 1, `scripts/pins/imgq.c` (PSNR, SSIM and stability per region mask) host-tested with 23 mutants; slice 2, `tests/refrecord/iqcases.c` (each case's frames from a trace, at 60 and 120 Hz) host-tested with 33 mutants; slice 4, the scores per option, case and region and the proposed floor, from one driver run with candidate C (`iq-c`) added
