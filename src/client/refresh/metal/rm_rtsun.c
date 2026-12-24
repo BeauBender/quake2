@@ -36,6 +36,7 @@
 #include "header/rm_rtsun.h"
 #include "header/rm_rtshadow.h"
 #include "header/rm_rt.h"
+#include "common/rm_show_reader.h"
 
 int
 rm_rtsun_on(float sun, int device_rt, float fullbright)
@@ -511,12 +512,7 @@ rm_rtsun_sky_color(const float (*means)[3], const int *have, float *out)
 int
 rm_rtsun_show(float v)
 {
-	if (!isfinite(v) || !(v > 0))
-	{
-		return 0;
-	}
-
-	return (v >= RM_RTSUN_SHOW_MAX) ? RM_RTSUN_SHOW_MAX : (int)v;
+	return rm_show_read(v, RM_RTSUN_SHOW_MAX);
 }
 
 int

@@ -243,7 +243,7 @@ SV_CheckForSavegame(qboolean isautosave)
  */
 static void
 SV_SpawnServer(char *server, char *spawnpoint, server_state_t serverstate,
-		qboolean attractloop, qboolean loadgame, qboolean isautosave)
+		qboolean attractloop, qboolean loadgame, qboolean isautosave, qboolean anew)
 {
 	int i;
 	unsigned checksum;
@@ -358,6 +358,27 @@ SV_SpawnServer(char *server, char *spawnpoint, server_state_t serverstate,
 
 	/* create a baseline for more efficient communications */
 	SV_CreateBaseline();
+
+	/* what an older game left in save/current goes only now: the level
+	   has loaded, in the directory that the game runs in. A start that
+	   failed before this has changed no file (FIX482). A demo that is
+	   not there would end it only as the client joins. */
+	if (anew)
+	{
+		if ((serverstate == ss_demo) && !FS_FileExists(va("demos/%s", sv.name)))
+		{
+			Com_Error(ERR_DROP, "Couldn't open demos/%s\n", sv.name);
+		}
+
+		if (FS_CreatePathTry(va("%s/save/current/", FS_Gamedir())))
+		{
+			SV_WipeSavegame("current");
+		}
+		else
+		{
+			Com_Printf("Cannot make the save directory: nothing is saved.\n");
+		}
+	}
 
 	/* check for a savegame */
 	SV_CheckForSavegame(isautosave);
@@ -514,7 +535,14 @@ SV_InitGame(qboolean oneclient)
 	svs.client_entities = Z_Malloc( sizeof(entity_state_t) * svs.num_client_entities);
 
 	/* init network stuff */
-	NET_Config(dedicated->value || (gamemode != GAMEMODE_SP));
+	if (dedicated->value || (gamemode != GAMEMODE_SP))
+	{
+		NET_Config(true);
+	}
+	else
+	{
+		SV_CloseSockets();
+	}
 
 	/* heartbeats will always be sent to the id master */
 	svs.last_heartbeat = -99999; /* send immediately */
@@ -605,9 +633,12 @@ SV_LevelNameRefusal(const char *levelstring)
  * another level:
  *
  *  map tram.cin+jail_e3
+ *
+ * With anew the level finds nothing of an older one in save/current.
  */
-void
-SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave)
+static void
+SV_StartMap(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave,
+		qboolean anew)
 {
 	char level[MAX_QPATH];
 	char *ch;
@@ -649,8 +680,19 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 
 	if ((sv.state == ss_dead) && !sv.loadgame)
 	{
+		char dir[MAX_OSPATH];
+
+		Q_strlcpy(dir, FS_Gamedir(), sizeof(dir));
 		Cvar_SavedDrop(); /* what waits is the old game's */
 		SV_InitGame(false); /* the game is just starting */
+
+		/* The start changed the directory: it ended the connection to a
+		   server that had named it, or took a `game` that waited. What
+		   is in save/current of this one is an older game's (FIX482). */
+		if (!attractloop && strcmp(dir, FS_Gamedir()))
+		{
+			anew = true;
+		}
 	}
 
 	/* if there is a + in the map, set nextserver to the remainder */
@@ -705,7 +747,7 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 		SCR_BeginLoadingPlaque(); /* for local system */
 #endif
 		SV_BroadcastCommand("changing\n");
-		SV_SpawnServer(level, spawnpoint, ss_cinematic, attractloop, loadgame, isautosave);
+		SV_SpawnServer(level, spawnpoint, ss_cinematic, attractloop, loadgame, isautosave, anew);
 	}
 	else if (ext && !strcmp(ext, ".dm2"))
 	{
@@ -713,7 +755,7 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 		SCR_BeginLoadingPlaque(); /* for local system */
 #endif
 		SV_BroadcastCommand("changing\n");
-		SV_SpawnServer(level, spawnpoint, ss_demo, attractloop, loadgame, isautosave);
+		SV_SpawnServer(level, spawnpoint, ss_demo, attractloop, loadgame, isautosave, anew);
 	}
 	else if (ext && (!strcmp(ext, ".pcx") ||
 					!strcmp(ext, ".tga") ||
@@ -724,7 +766,7 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 		SCR_BeginLoadingPlaque(); /* for local system */
 #endif
 		SV_BroadcastCommand("changing\n");
-		SV_SpawnServer(level, spawnpoint, ss_pic, attractloop, loadgame, isautosave);
+		SV_SpawnServer(level, spawnpoint, ss_pic, attractloop, loadgame, isautosave, anew);
 	}
 	else
 	{
@@ -742,10 +784,23 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 			SV_SendPrepClientMessages();
 		}
 
-		SV_SpawnServer(level, spawnpoint, ss_game, attractloop, loadgame, isautosave);
+		SV_SpawnServer(level, spawnpoint, ss_game, attractloop, loadgame, isautosave, anew);
 		Cbuf_CopyToDefer();
 	}
 
 	SV_BroadcastCommand("reconnect\n");
+}
+
+void
+SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave)
+{
+	SV_StartMap(attractloop, levelstring, loadgame, isautosave, false);
+}
+
+/* for `map`, and for `gamemap *`, the start of a new unit */
+void
+SV_MapAnew(char *levelstring)
+{
+	SV_StartMap(false, levelstring, false, false, true);
 }
 

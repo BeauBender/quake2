@@ -629,6 +629,22 @@ Sys_Rename(const char *from, const char *to)
 	return _wrename(wfrom, wto);
 }
 
+qboolean
+Sys_FileId(FILE *f, unsigned long long id[2])
+{
+	BY_HANDLE_FILE_INFORMATION info;
+
+	if (!GetFileInformationByHandle((HANDLE)_get_osfhandle(_fileno(f)), &info))
+	{
+		return false;
+	}
+
+	id[0] = info.dwVolumeSerialNumber;
+	id[1] = ((unsigned long long)info.nFileIndexHigh << 32) | info.nFileIndexLow;
+
+	return true;
+}
+
 void
 Sys_RemoveDir(const char *path)
 {

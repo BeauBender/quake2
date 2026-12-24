@@ -1,7 +1,7 @@
 #!/bin/sh
 # Invariant (TASK344): the call sites in src/client/input/sdl3.c that apply
 # the unit-tested rules of TASK330, TASK278, FIX374, TASK333, FIX376,
-# TASK335, FIX399, TASK358, FIX457, FIX443 and FIX505 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
+# TASK335, FIX399, TASK358, FIX457, FIX443, FIX505 and FIX513 stay in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
 # are held here, as source rules over the real file, in the manner of
 # tests/check-keyboard-sites.sh (which holds cl_keyboard.c). Each rule reads
 # the comment-stripped, whitespace-collapsed body of the function that holds
@@ -72,24 +72,36 @@
 # 12. FIX457: IN_Update writes the four results of the gyro calibration with
 #     Cvar_SetValueByPlayer, between Cbuf_BeginKey() and Cbuf_EndKey(): the
 #     countdown may end while a server's line runs;
-# 13. FIX443: "look sensitivity" (IN_ApplyJoyPreset) writes the speeds of
-#     IN_WriteJoyPreset as the player's, and so no sign of joy_pitchspeed
-#     that a server wrote, which the item does not show; the player's own
-#     sign stays, and so does every owner and sign where IN_Update writes
-#     them after a line changed joy_sensitivity;
+# 13. FIX443, FIX482: IN_WriteJoyPreset gives each of the five speeds the
+#     owner of joy_sensitivity (Cvar_SetValueFrom), so a server's number
+#     leaves the player's speeds in config.cfg, and takes the sign of
+#     joy_pitchspeed from the player's own number, never from a server's,
+#     which "look sensitivity" does not show. That item (IN_ApplyJoyPreset)
+#     first makes joy_sensitivity the player's where it is a server's, and
+#     IN_Update hands a changed one to IN_JoySensitivityChanged, which
+#     applies a server's. What they do is held by the unit tests joy_*;
 # 14. FIX505: IN_Update leaves a button press of the touch pad, by its joystick's
 #     id and of no other controller, in a menu alone, when Touch_PressedOn says
 #     that the finger went down on another page than M_PageNumber() gives now:
-#     M_UnseenPress gets its key, which lets Back through under the loading
-#     picture, and the press goes no further; the release goes on. It is asked
+#     M_UnseenPress gets its key, which lets Back through (FIX513), and the
+#     press goes no further; the release goes on. It is asked
 #     right after the Start button, for the button of the event (btn, by this
 #     name, for another number is a wrong button that compiles), and right
 #     before the one call that sends a button on. An axis of the touch pad is
 #     at rest in a menu, for it has none there, and every other controller's
 #     is as it came, read right before the triggers and never again but for
 #     the IMU's own event. A press or a key sent elsewhere in the file is not
-#     looked for, nor a macro over one of these names, nor a value kept from an
-#     earlier event.
+#     looked for, nor a macro over one of these names, nor the value of an axis
+#     read through another member of the event (event.jaxis.value), nor a value
+#     kept from an earlier event;
+# 15. FIX513: which of a controller's two buttons is Enter in a menu and which
+#     is Esc (japanese_confirm) is written by IN_GamepadConfirm_Changed alone,
+#     which asks first that the touch pad is not in use: its two are drawn as
+#     "OK" and "Back". IN_Controller_Init calls it once it has set touch_in_use,
+#     and opens one controller at a time, so that no other one's button comes
+#     while the touch pad is in use. What the two then do in the menus is held by
+#     tests/menu/menukey_test.c, which runs that function. A write through a
+#     pointer, or in another file, is not looked for.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -183,7 +195,7 @@ has() {
 
 id='[A-Za-z_][A-Za-z0-9_]*'
 # the functions whose bodies the rules read (rule 0)
-held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync IN_TouchTapped IN_TouchState IN_WriteJoyPreset IN_ApplyJoyPreset'
+held_fns='IN_TouchShown IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init IN_TouchSync IN_TouchTapped IN_TouchState IN_WriteJoyPreset IN_JoySensitivityChanged IN_ApplyJoyPreset IN_GamepadConfirm_Changed'
 # the guard that compiles the iOS sites in: a different condition (#if 0,
 # #ifdef NEVER_DEFINED) compiles them out
 ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
@@ -386,14 +398,26 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
-	# 13. FIX443: the item keeps no sign of a server's
-	if ! has "$(body "$f" IN_WriteJoyPreset)" "[^A-Za-z0-9_]set ?\( ?\"joy_pitchspeed\" ?, ?joy_presets ?\[ ?$id ?\] ?\. ?pitchspeed ?\* ?\( ?\( ?set ?== ?Cvar_SetValueByPlayer ?&& ?Cvar_ServerWrote ?\( ?\"joy_pitchspeed\" ?\) ?\) ?\? ?1\.0f ?: ?Q_signf ?\( ?joy_pitchspeed ?-> ?value ?\) ?\) ?\) ?;"; then
-		echo "check-input-sites: IN_WriteJoyPreset does not drop a server's sign of joy_pitchspeed for the menu's item, and for it alone"
+	# 13. FIX443, FIX482: the speeds are whose joy_sensitivity is, with no sign of a server's
+	b=$(body "$f" IN_WriteJoyPreset)
+	if ! has "$b" "[^A-Za-z0-9_]sign ?= ?Q_signf ?\( ?Cvar_OwnNumber ?\( ?\"joy_pitchspeed\" ?\) ?\) ?;" ||
+		! has "$b" "\"joy_pitchspeed\" ?, ?joy_presets ?\[ ?$id ?\] ?\. ?pitchspeed ?\* ?sign ?,"; then
+		echo "check-input-sites: IN_WriteJoyPreset does not give joy_pitchspeed the sign of the player's own number"
 		bad=1
 	fi
-	if ! has "$(body "$f" IN_ApplyJoyPreset)" "IN_WriteJoyPreset ?\( ?Cvar_SetValueByPlayer ?\) ?;" ||
-		! has "$(body "$f" IN_Update)" "IN_WriteJoyPreset ?\( ?Cvar_SetValue ?\) ?;"; then
-		echo "check-input-sites: the speeds of \"look sensitivity\" are not the player's from the menu (IN_ApplyJoyPreset) and the engine's from IN_Update"
+	for speed in yawspeed pitchspeed extra_yawspeed extra_pitchspeed ramp_time; do
+		if ! has "$b" "[;}] ?Cvar_SetValueFrom ?\( ?\"joy_$speed\" ?, ?joy_presets ?\[ ?$id ?\] ?\. ?$speed( ?\* ?sign)? ?, ?\"joy_sensitivity\" ?\) ?;"; then
+			echo "check-input-sites: IN_WriteJoyPreset does not give joy_$speed the owner of joy_sensitivity"
+			bad=1
+		fi
+	done
+	if ! has "$(body "$f" IN_ApplyJoyPreset)" "\{ ?if ?\( ?Cvar_ServerWrote ?\( ?\"joy_sensitivity\" ?\) ?\) ?\{ ?Cvar_SetValueByPlayer ?\( ?\"joy_sensitivity\" ?, ?joy_own_sensitivity ?\) ?; ?\} ?IN_WriteJoyPreset ?\( ?\) ?;"; then
+		echo "check-input-sites: IN_ApplyJoyPreset does not make joy_sensitivity the player's before it applies it"
+		bad=1
+	fi
+	if ! has "$(body "$f" IN_Update)" "if ?\( ?joy_sensitivity ?-> ?modified ?\) ?\{ ?IN_JoySensitivityChanged ?\( ?\) ?; ?\}" ||
+		! has "$(body "$f" IN_JoySensitivityChanged)" "\{ ?if ?\( ?Cvar_ServerWrote ?\( ?\"joy_sensitivity\" ?\) ?\|\| ?joy_sensitivity ?-> ?value ?!= ?joy_own_sensitivity ?\) ?\{ ?IN_WriteJoyPreset ?\( ?\) ?; ?return ?; ?\}"; then
+		echo "check-input-sites: a changed joy_sensitivity is not applied (IN_Update, IN_JoySensitivityChanged)"
 		bad=1
 	fi
 
@@ -410,6 +434,23 @@ check() { # file: prints a line per broken rule, returns 1 if any
 	n=$(printf '%s' "$b" | grep -oE "gaxis ?\. ?value" | grep -c .) || true
 	if [ "$n" != 2 ]; then
 		echo "check-input-sites: IN_Update reads the raw value of an axis $n times, not once for a controller and once for the IMU"
+		bad=1
+	fi
+
+	# 15. FIX513: the touch pad's "OK" and "Back" are that whatever joy_confirm says
+	b=$(body "$f" IN_GamepadConfirm_Changed)
+	n=$(flat "$f" | grep -oE "[^A-Za-z0-9_]japanese_confirm ?=[^=]" | grep -c .) || true
+	if [ "$n" != 3 ] || ! has "$b" "japanese_confirm ?= ?false ?; ?if ?\( ?! ?touch_in_use ?&& ?\(.*\) ?\) ?\{ ?japanese_confirm ?= ?true ?; ?\} ?\}"; then
+		echo "check-input-sites: IN_GamepadConfirm_Changed alone does not write japanese_confirm, or not for a controller alone, never for the touch pad"
+		bad=1
+	fi
+	if ! has "$(body "$f" IN_Controller_Init)" "touch_in_use ?= ?\( ?touch_joy_id ?&& ?joysticks ?\[ ?i ?\] ?== ?touch_joy_id ?\) ?;.*while ?\( ?i ?!= ?joy_num ?\) ?;.*[^A-Za-z0-9_]IN_GamepadConfirm_Changed ?\( ?\) ?;"; then
+		echo "check-input-sites: IN_Controller_Init does not call IN_GamepadConfirm_Changed once it has found the controller in use"
+		bad=1
+	fi
+	n=$(flat "$f" | grep -oE "SDL_OpenGamepad ?\(" | grep -c .) || true
+	if [ "$n" != 1 ] || ! has "$(body "$f" IN_Controller_Init)" "if ?\( ?is_controller ?&& ?! ?controller ?\) ?\{ ?controller ?= ?SDL_OpenGamepad ?\("; then
+		echo "check-input-sites: a second controller is opened beside the one in use"
 		bad=1
 	fi
 
@@ -511,12 +552,16 @@ mutant stick-kept-wrong-axis '/^IN_TouchSend(/,/^}/s/axes\[TOUCH_AXIS_RIGHTY\], 
 mutant calibration-in-the-line '/^IN_Update(/,/^}/s/= Cbuf_BeginKey();/= {0};/'
 mutant calibration-line-lost '/^IN_Update(/,/^}/s/Cbuf_EndKey(line);/;/'
 mutant calibration-the-engines '/^IN_Update(/,/^}/s/Cvar_SetValueByPlayer("gyro_calibration_z"/Cvar_SetValue("gyro_calibration_z"/'
-mutant preset-sign-of-a-server '/^IN_WriteJoyPreset(/,/^}/s/((set == .*) ? 1.0f : \(Q_signf(joy_pitchspeed->value)\)));/\1);/'
-mutant preset-sign-for-every-writer '/^IN_WriteJoyPreset(/,/^}/s/set == Cvar_SetValueByPlayer && //'
-mutant preset-sign-of-the-player '/^IN_WriteJoyPreset(/,/^}/s/ && Cvar_ServerWrote("joy_pitchspeed")//'
-mutant preset-no-sign '/^IN_WriteJoyPreset(/,/^}/s/Q_signf(joy_pitchspeed->value)/1.0f/'
+mutant preset-sign-of-a-server '/^IN_WriteJoyPreset(/,/^}/s/Cvar_OwnNumber("joy_pitchspeed")/joy_pitchspeed->value/'
+mutant preset-no-sign '/^IN_WriteJoyPreset(/,/^}/s/pitchspeed \* sign,/pitchspeed,/'
+mutant preset-the-engines '/^IN_WriteJoyPreset(/,/^}/s/Cvar_SetValueFrom("joy_ramp_time", \(.*\), "joy_sensitivity")/Cvar_SetValue("joy_ramp_time", \1)/'
+mutant preset-the-players '/^IN_WriteJoyPreset(/,/^}/s/Cvar_SetValueFrom("joy_yawspeed", \(.*\), "joy_sensitivity")/Cvar_SetValueByPlayer("joy_yawspeed", \1)/'
+mutant preset-of-itself '/^IN_WriteJoyPreset(/,/^}/s/extra_pitchspeed, "joy_sensitivity"/extra_pitchspeed, "joy_extra_pitchspeed"/'
+mutant preset-speed-gone '/^IN_WriteJoyPreset(/,/^}/{/Cvar_SetValueFrom("joy_extra_yawspeed"/d;}'
 mutant preset-of-the-menu-plain '/^IN_ApplyJoyPreset(/,/^}/s/Cvar_SetValueByPlayer/Cvar_SetValue/'
-mutant preset-of-a-line-the-players '/^IN_Update(/,/^}/s/IN_WriteJoyPreset(Cvar_SetValue)/IN_WriteJoyPreset(Cvar_SetValueByPlayer)/'
+mutant preset-of-the-menu-a-servers '/^IN_ApplyJoyPreset(/,/^}/s/joy_own_sensitivity/joy_sensitivity->value/'
+mutant preset-not-applied '/^IN_Update(/,/^}/s/IN_JoySensitivityChanged();/joy_sensitivity->modified = false;/'
+mutant preset-of-a-server-not-applied '/^IN_JoySensitivityChanged(/,/^}/s/Cvar_ServerWrote("joy_sensitivity") || //'
 mutant pad-press-of-any-page '/^IN_Update(/,/^}/s/!Touch_PressedOn(&touch, btn, M_PageNumber())/0/'
 mutant pad-press-of-the-same-page '/^IN_Update(/,/^}/s/!Touch_PressedOn(/Touch_PressedOn(/'
 mutant pad-press-of-any-controller '/^IN_Update(/,/^}/s/event.gbutton.which == touch_joy_id &&$//'
@@ -541,6 +586,17 @@ mutant pad-stick-read-late '/^IN_Update(/,/^}/s/^\t*\/\/ Virtual keys to navigat
 mutant pad-stick-read-raw '/^IN_Update(/,/^}/s/&left_stick\[0\], axis_value/\&left_stick[0], event.gaxis.value/'
 mutant pad-trigger-read-raw '/^IN_Update(/,/^}/s/&right_trigger, axis_value/\&right_trigger, event.gaxis.value/'
 mutant pad-stick-in-the-game '/^IN_Update(/,/^}/s/event.gaxis.which == touch_joy_id && cls.key_dest == key_menu/event.gaxis.which == touch_joy_id/'
+mutant confirm-of-the-touch-pad '/^IN_GamepadConfirm_Changed(/,/^}/s/!touch_in_use && //'
+mutant confirm-of-the-touch-pad-alone '/^IN_GamepadConfirm_Changed(/,/^}/s/!touch_in_use && /touch_in_use \&\& /'
+mutant confirm-of-the-touch-pad-by-one '/^IN_GamepadConfirm_Changed(/,/^}/s/!touch_in_use && ((/((!touch_in_use \&\& /'
+mutant confirm-written-again '/^IN_Update(/,/^}/s/^\t\tIN_GamepadConfirm_Changed();/&\
+\t\tjapanese_confirm = joy_confirm->value == 1;/'
+mutant confirm-not-by-the-controller '/^IN_Controller_Init(/,/^}/s/^\tIN_GamepadConfirm_Changed();$/\t;/'
+mutant confirm-before-the-controller '/^IN_Controller_Init(/,/^}/{s/^\tIN_GamepadConfirm_Changed();$/\t;/;s/^\ti = joy_num;$/&\
+\tIN_GamepadConfirm_Changed();/;}'
+mutant second-controller-opened '/^IN_Controller_Init(/,/^}/s/if (is_controller \&\& !controller)/if (is_controller)/'
+mutant second-controller-elsewhere '/^IN_Update(/,/^}/s/^\t\tIN_GamepadConfirm_Changed();/&\
+\t\tSDL_OpenGamepad(touch_joy_id);/'
 # the fallback before FIX399, whole, then each half of it alone
 safe_old='s/if (!rm_safe_window(win, &r))/if (!rm_safe_window(win, \&r) || r.w <= 0 || r.h <= 0)/;s/SDL_zero(r);/r.x = r.y = 0; r.w = *w; r.h = *h;/'
 mutant safe-rect-old-fallback "/^IN_TouchSync(/,/^}/{$safe_old;/safe = Touch_SafeRect(/d;}"

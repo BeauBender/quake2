@@ -53,6 +53,7 @@ reset_client(void)
 {
 	memset(&cls, 0, sizeof(cls));
 	SZ_Init(&cls.netchan.message, netbuf, sizeof(netbuf));
+	Q_strlcpy(cls.downloaddir, FS_Gamedir(), sizeof(cls.downloaddir));
 }
 
 /* a regular file at path, its parent directories made */
@@ -614,7 +615,8 @@ dot_clear(const char *rel)
 	}
 }
 
-/* Runs cmd from the console and as a server's text. It writes file (all
+/* Runs cmd from the console and, but for condump, which is the player's alone
+   (FIX511), as a server's text. It writes file (all
    names are below the write directory), in the directory refused, whose
    name has a '.'. While that is not there: a message that names it, and
    nothing is made, not even top, the first directory of the name. Once it
@@ -628,7 +630,7 @@ dot_case(const char *cmd, const char *top, const char *refused, const char *file
 
 	FS_BuildGameSpecificSearchPath(DOT_GAME);
 
-	for ( ; run.server < 2; run.server++)
+	for ( ; run.server < (strncmp(cmd, "condump", 7) ? 2 : 1); run.server++)
 	{
 		dot_clear(file);
 		status = t_expect_exit(dot_child, &run, out, sizeof(out));
@@ -651,7 +653,7 @@ dot_case(const char *cmd, const char *top, const char *refused, const char *file
 static void
 dot_plain(const char *cmd, const char *file)
 {
-	dot_run_t run = {cmd, 1};
+	dot_run_t run = {cmd, strncmp(cmd, "condump", 7) != 0};
 	char out[4096];
 	int status;
 

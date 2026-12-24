@@ -86,19 +86,46 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
+static qboolean m_unseen[MAX_MENU_DEPTH];	/* of each layer: a server's line brought it up, and the player has not
+											   seen it since (M_Keydown, FIX523) */
 static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
-								   M_SetArmed, each server found, each new list to confirm and each loading
-								   picture */
+								   M_SetArmed, each server found, each new list to confirm and each time the
+								   menu is taken from the screen (M_Covered) */
 
 static menupopup_s m_popup;
 
 /*
- * A finger on its way to a message box that ends by its time lands on what
- * lay behind it. No look counts as shown for this many ms after the first
- * frame without the box (FIX505). A box that a press closed does not wait.
+ * What comes up by itself has to be on the screen for this many ms before a
+ * press can be meant for it. A finger on its way to a message box that ends
+ * by its time lands on what lay behind it: no look counts as shown for as
+ * long after the first frame without the box (FIX505). A box that a press
+ * closed does not wait. A page that a server's line brought up takes no key
+ * for as long after its first frame (FIX523). M_Seen counts it.
  */
-#define BOX_WENT_MS 250
-static int m_boxwait;	/* cls.realtime at the end of that, 0 for none */
+#define UNSEEN_MS 250
+
+typedef struct
+{
+	int drawn;	/* cls.realtime in the turn whose frame drew it first, 0 for none */
+	int since;	/* and in the next turn, 0 for not yet */
+} menulook_t;
+
+static menulook_t m_pagelook;	/* the page on top */
+static menulook_t m_boxlook;	/* what a box left behind that ended by its time */
+
+/* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
+   menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
+   window's picture lies on the glass, and the keys of the touch pad, with whether they are drawn. */
+static struct
+{
+	unsigned look;	/* its number */
+	unsigned page, boxes;
+	qboolean box;
+	int width, height;
+	float scale;
+	touch_layout_t pad;
+	int pad_hidden;
+} m_shown;
 
 menuframework_s *
 M_GetActiveMenu(void)
@@ -197,9 +224,11 @@ M_ForceMenuOff(void)
 		}
 	}
 
-	/* one whose time is over too, and the quarter of a second after it: the next menu waits for neither (M_Draw) */
+	/* one whose time is over too, that the last frame showed it, and the quarter of a second after it: the next menu
+	   waits for none of them (M_Draw) */
 	Menu_ClosePopup(&m_popup);
-	m_boxwait = 0;
+	m_shown.box = false;
+	m_boxlook.drawn = 0;
 
 	m_menudepth = 0;
 
@@ -231,12 +260,24 @@ M_ShowMessage(const char *text)
 	Menu_StartPopup(&m_popup, text, 0);	/* until a key closes it */
 }
 
+/*
+ * True while a server's line runs, or one of the player's that a server had
+ * run: what it does to the menus is not the player's doing, whose keys are
+ * meant for what they saw before (m_unseen).
+ */
+static qboolean
+M_InServersLine(void)
+{
+	return Cbuf_ExecutingServerText() || Cbuf_ExecutingLineForServer();
+}
+
 static void
 M_PopMenu(qboolean silent)
 {
 	menuframework_s *menu;
 
 	m_pagenumber++;
+	m_pagelook.drawn = 0;
 
 	if (m_menudepth <= 0)
 	{
@@ -252,6 +293,11 @@ M_PopMenu(qboolean silent)
 	}
 
 	m_menudepth--;
+
+	if (m_menudepth && M_InServersLine())
+	{
+		m_unseen[m_menudepth - 1] = true;
+	}
 
 	if (silent)
 	{
@@ -354,6 +400,8 @@ M_PushMenu(menuframework_s* menu)
 		return;
 	}
 
+	m_unseen[m_menudepth] = M_InServersLine();
+	m_pagelook.drawn = 0;
 	m_layers[m_menudepth] = menu;
 	m_menudepth++;
 	m_pagenumber++;
@@ -1360,6 +1408,19 @@ GamepadMenu_StatusPrompt(menuframework_s *m)
 	Menu_SetStatusBar(m, m_gamepadbind_statusbar);
 }
 
+/* the line is made again for each frame: the touch pad and a controller may
+   have changed places since the page was opened (FIX513) */
+static void
+GamepadMenu_Draw(menuframework_s *m)
+{
+	if (!menukeyitem_bind)
+	{
+		GamepadMenu_StatusPrompt(m);
+	}
+
+	Default_MenuDraw(m);
+}
+
 char *controller_bindnames[][2] =
 {
 	{"+attack", "attack"},
@@ -1517,7 +1578,7 @@ static void
 M_Menu_ControllerButtons_f(void)
 {
 	ControllerButtons_MenuInit();
-	s_controller_buttons_menu.draw = Default_MenuDraw;
+	s_controller_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_buttons_menu.key  = ControllerButtons_MenuKey;
 
 	M_PushMenu(&s_controller_buttons_menu);
@@ -1654,7 +1715,13 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 		if (key >= K_JOY_FIRST_BTN && (keybindings[key] == NULL || strcmp(keybindings[key], "+joyaltselector") != 0))
 		{
 			char cmd[1024];
-			key = key + (K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN);   // change input to its ALT mode
+
+			// else Key_Event has done it. The modifier does not tell: also while it is held, a button
+			// that has a binding, and whose alternate has none, comes as itself
+			if (key < K_JOY_FIRST_BTN_ALT)
+			{
+				key = key + (K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN);   // change input to its ALT mode
+			}
 
 			Com_sprintf(cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n",
 					Key_KeynumToString(key), controller_alt_bindnames[item->generic.localdata[0]][0]);
@@ -1685,7 +1752,7 @@ static void
 M_Menu_ControllerAltButtons_f(void)
 {
 	ControllerAltButtons_MenuInit();
-	s_controller_alt_buttons_menu.draw = Default_MenuDraw;
+	s_controller_alt_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_alt_buttons_menu.key  = ControllerAltButtons_MenuKey;
 
 	M_PushMenu(&s_controller_alt_buttons_menu);
@@ -2258,13 +2325,14 @@ TouchSwapFunc(void *unused)
 
 /*
  * "invert mouse" and "invert pitch" are the sign of a speed. Its size stays the player's own; a server's, which the
- * item does not show and which may be 0 or no number, gives way to the default's (FIX443). A speed of the player's
- * that has no sign, 0 say, stays too, and the item says "no" again.
+ * item does not show and which may be 0 or no number, gives way to the default's (FIX443), or to the player's where
+ * config.cfg still has it (FIX482). A speed of the player's that has no sign, 0 say, stays too, and the item says "no"
+ * again.
  */
 static void
 InvertSpeed(menulist_s *l, const cvar_t *speed)
 {
-	const float v = fabsf(Cvar_ServerWrote(speed->name) ? (float)atof(speed->default_string) : speed->value);
+	const float v = fabsf(Cvar_OwnNumber(speed->name));
 
 	Cvar_SetValueByPlayer(speed->name, l->curvalue ? -v : v);
 	l->curvalue = (speed->value < 0);
@@ -4798,6 +4866,8 @@ static savestate_t m_savestates[MAX_SAVESLOTS];
 
 static int m_loadsave_page;
 static char m_loadsave_statusbar[32];
+static char m_loadsave_dir[MAX_OSPATH];	/* FS_Gamedir() as the names were read */
+static char m_loadsave_shown[MAX_OSPATH];	/* and as a frame last showed them; until one has, as the engine started */
 
 static menuframework_s s_loadgame_menu;
 static menuaction_s s_loadgame_actions[MAX_SAVESLOTS + 1]; // One for quick
@@ -4815,6 +4885,9 @@ static qboolean menukeyitem_delete = false;
  * above, this one builds itself again before it takes a key.
  */
 static const menuframework_s *m_loadsave_owner;
+
+static void LoadSave_MenuDraw(menuframework_s *m);
+static const char *LoadSave_MenuKey(menuframework_s *m, int key);
 
 /*
  * Forgets an open question, with its text: the answer is the next key of
@@ -4891,6 +4964,8 @@ Create_Savestrings(void)
 {
 	int i;
 	char tmp[SAVE_COMMENT_CHARS];
+
+	Q_strlcpy(m_loadsave_dir, FS_Gamedir(), sizeof(m_loadsave_dir));
 
 	// The quicksave slot...
 	m_quicksavestate = SV_SaveSlotState("quick", tmp);
@@ -5058,11 +5133,6 @@ LoadGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
 
-	if (m_loadsave_owner != &s_loadgame_menu)
-	{
-		LoadGame_MenuInit();
-	}
-
 	if (menukeyitem_delete)
 	{
 		if (ExecDeleteSaveFunc(m, menu_key))
@@ -5119,8 +5189,8 @@ M_Menu_LoadGame_f(void)
 	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	LoadGame_MenuInit();
-	s_loadgame_menu.draw = Default_MenuDraw;
-	s_loadgame_menu.key  = LoadGame_MenuKey;
+	s_loadgame_menu.draw = LoadSave_MenuDraw;
+	s_loadgame_menu.key  = LoadSave_MenuKey;
 	s_loadgame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_loadgame_menu);
@@ -5216,11 +5286,6 @@ SaveGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
 
-	if (m_loadsave_owner != &s_savegame_menu)
-	{
-		SaveGame_MenuInit();
-	}
-
 	if (Menu_PopupActive(&m_popup))
 	{
 		Menu_ClosePopup(&m_popup);
@@ -5277,6 +5342,76 @@ SaveGame_MenuKey(menuframework_s *m, int key)
 	return Default_MenuKey(m, key);
 }
 
+/*
+ * LOADGAME AND SAVEGAME MENU
+ *
+ * Both are drawn and get their keys here. The game directory can change with
+ * the menu open, by a server's text or message, a function key or a new
+ * level, and a slot holds another game then (FIX517). So a key acts only in
+ * the directory whose games a frame showed last, also if a server's text has
+ * opened the menu anew since, and a line that it queues does not run in
+ * another one.
+ */
+
+static void
+LoadSave_MenuInit(const menuframework_s *m)
+{
+	if (m == &s_loadgame_menu)
+	{
+		LoadGame_MenuInit();
+	}
+	else
+	{
+		SaveGame_MenuInit();
+	}
+}
+
+static void
+LoadSave_MenuDraw(menuframework_s *m)
+{
+	if (strcmp(m_loadsave_dir, FS_Gamedir()))
+	{
+		LoadSave_DropQuestion(m);
+		LoadSave_MenuInit(m);
+		m_pagenumber++;
+	}
+
+	Q_strlcpy(m_loadsave_shown, m_loadsave_dir, sizeof(m_loadsave_shown));
+	Default_MenuDraw(m);
+}
+
+static const char *
+LoadSave_MenuKey(menuframework_s *m, int key)
+{
+	const char *(*page)(menuframework_s *, int) =
+		(m == &s_loadgame_menu) ? LoadGame_MenuKey : SaveGame_MenuKey;
+	const char *sound;
+	cbufline_t line;
+
+	/* a "no" and the way out, which touch no game */
+	if (Key_GetMenuKey(key) == K_ESCAPE)
+	{
+		return page(m, key);
+	}
+
+	/* the names are of another one if the page opened there and this one came back */
+	if (strcmp(m_loadsave_shown, FS_Gamedir()) || strcmp(m_loadsave_dir, FS_Gamedir()))
+	{
+		return NULL;
+	}
+
+	if (m_loadsave_owner != m)
+	{
+		LoadSave_MenuInit(m);
+	}
+
+	line = Cbuf_BeginSlots();
+	sound = page(m, key);
+	Cbuf_EndKey(line);
+
+	return sound;
+}
+
 static void
 M_Menu_SaveGame_f(void)
 {
@@ -5288,8 +5423,8 @@ M_Menu_SaveGame_f(void)
 	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	SaveGame_MenuInit();
-	s_savegame_menu.draw = Default_MenuDraw;
-	s_savegame_menu.key  = SaveGame_MenuKey;
+	s_savegame_menu.draw = LoadSave_MenuDraw;
+	s_savegame_menu.key  = LoadSave_MenuKey;
 	s_savegame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_savegame_menu);
@@ -7999,6 +8134,9 @@ M_Init(void)
 	Cmd_AddCommand("menu_sticks", M_Menu_Stick_f);
 	Cmd_AddCommand("menu_quit", M_Menu_Quit_f);
 
+	/* a page of saved games takes a key before its first frame here (LoadSave_MenuKey) */
+	Q_strlcpy(m_loadsave_shown, FS_Gamedir(), sizeof(m_loadsave_shown));
+
 	/* initialize the server address book cvars (adr0, adr1, ...)
 	 * so the entries are not lost if you don't open the address book */
 	for (int index = 0; index < NUM_ADDRESSBOOK_ENTRIES; index++)
@@ -8027,19 +8165,6 @@ M_Init(void)
 	}
 }
 
-/* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
-   menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
-   window's picture lies on the glass, and the keys of the touch pad, with whether they are drawn. */
-static struct
-{
-	unsigned look;	/* its number */
-	unsigned page, boxes;
-	qboolean box;
-	int width, height;
-	float scale;
-	touch_layout_t pad;
-	int pad_hidden;
-} m_shown;
 static unsigned m_looks;	/* the last number given to a look (M_PageNumber) */
 
 static qboolean
@@ -8052,6 +8177,33 @@ M_IsShown(void)
 		m_shown.box == Menu_PopupActive(&m_popup) && m_shown.scale == SCR_GetMenuScale() &&
 		m_shown.width == viddef.width && m_shown.height == viddef.height &&
 		m_shown.pad_hidden == t->hidden && !memcmp(&m_shown.pad, &t->layout, sizeof(m_shown.pad));
+}
+
+/*
+ * Asked in each frame that draws it: true once it has been on the screen for
+ * UNSEEN_MS. That counts from the turn of the client after the one that drew
+ * it first: a line of a server's may hold that turn up, behind cls.realtime
+ * and before the frame (snd_restart). And it ends with a turn that began
+ * later than that, so a key pressed in one that was held up comes too early.
+ */
+static qboolean
+M_Seen(menulook_t *l)
+{
+	if (!l->drawn)
+	{
+		l->drawn = cls.realtime;
+		l->since = 0;
+	}
+	else if (!l->since)
+	{
+		l->since = (cls.realtime != l->drawn) ? cls.realtime : 0;
+	}
+	else
+	{
+		return (unsigned)cls.realtime - (unsigned)l->since > UNSEEN_MS;	/* also if the clock was set back */
+	}
+
+	return false;
 }
 
 void
@@ -8069,14 +8221,9 @@ M_Draw(void)
 	/* where this frame lies: the last finger may have come before a turn */
 	t = IN_TouchState(true);
 
-	if (went && !m_boxwait)
+	if (!M_IsShown() && ((!went && !m_boxlook.drawn) || M_Seen(&m_boxlook)))
 	{
-		m_boxwait = cls.realtime + BOX_WENT_MS;
-	}
-
-	if (!M_IsShown() && (!m_boxwait || cls.realtime - m_boxwait > 0))
-	{
-		m_boxwait = 0;
+		m_boxlook.drawn = 0;
 		m_shown.page = m_pagenumber;
 		m_shown.boxes = m_popup.opened;
 		m_shown.box = Menu_PopupActive(&m_popup);
@@ -8108,6 +8255,12 @@ M_Draw(void)
 	if (menu && menu->draw)
 	{
 		Menu_FollowWindow(menu);
+
+		if (M_Seen(&m_pagelook))
+		{
+			m_unseen[m_menudepth - 1] = false;
+		}
+
 		menu->draw(menu);
 	}
 
@@ -8173,12 +8326,39 @@ M_PointerKey(menuframework_s *menu, int key, float x, float y)
 	return Menu_PointerPress(menu, x, y);
 }
 
+/*
+ * True where Esc is more than a step back: it ends a run of the upscaler. On
+ * a page that the player has not seen it waits then (M_Keydown, M_UnseenPress),
+ * but for one under the loading picture, which may stand for two minutes.
+ */
+static qboolean
+M_EscEndsRun(void)
+{
+	return !cls.disable_screen && M_UpscalePageShown() && CL_UpscaleRunning();
+}
+
+/*
+ * Each key, button, typed letter and mouse press in a menu comes here, and a
+ * finger's tap to M_Tap. A page that the player has not seen, because a
+ * server's line brought it up, takes none of them but Esc before it has been
+ * on the screen for UNSEEN_MS: they were meant for something else (FIX523).
+ */
 void
 M_Keydown(int key)
 {
 	menuframework_s *menu;
 
 	menu = M_GetActiveMenu();
+
+	if (menu && m_unseen[m_menudepth - 1])
+	{
+		if (Key_GetMenuKey(key) != K_ESCAPE || M_EscEndsRun())
+		{
+			return;
+		}
+
+		key = K_ESCAPE;	/* and not a button, which a wait for a key would bind */
+	}
 
 	if (menu && menu->key)
 	{
@@ -8212,7 +8392,7 @@ M_Tap(float x, float y)
 {
 	menuframework_s *menu = M_GetActiveMenu();
 
-	if (cls.key_dest == key_menu && menu && menu->key)
+	if (cls.key_dest == key_menu && menu && menu->key && !m_unseen[m_menudepth - 1])
 	{
 		const cbufline_t line = Cbuf_BeginKey();
 		const char *s = M_PointerKey(menu, K_ESCAPE, x, y);
@@ -8235,12 +8415,15 @@ M_Tap(float x, float y)
  * confirm, another window or menu scale (the frame after it places the menu
  * again, Menu_FollowWindow), another safe rectangle (a half turn may move
  * that alone), another size or side of the touch pad, the loading picture over
- * it all (M_Covered). Until a frame has shown the change each answer is a new
- * one, so that no tap acts on what the player has not seen, and no button of
- * the touch pad either (Touch_PressedOn), but for the Menu button
- * (IN_TouchMenuKey) and for Back under the loading picture (M_UnseenPress).
- * What is as the last frame showed it has that frame's number, also when it
- * was something else in between; no other number comes twice.
+ * it all or a new start of the renderer (M_Covered). Until a frame has shown
+ * the change each answer is a new one, so that no tap acts on what the player
+ * has not seen, and no button of the touch pad either (Touch_PressedOn), but
+ * for the Menu button (IN_TouchMenuKey) and for Back (M_UnseenPress).
+ * What is as the last frame showed it, with no page opened or left, no flag
+ * changed, no box opened and no loading picture since, has that frame's
+ * number, also when a size or a side was something else in between; no other
+ * number comes twice. Where a frame finds the games of another directory for a
+ * page of saved ones, the next frame is the one that counts (LoadSave_MenuDraw).
  */
 unsigned
 M_PageNumber(void)
@@ -8248,25 +8431,31 @@ M_PageNumber(void)
 	return M_IsShown() ? m_shown.look : ++m_looks;
 }
 
+/* the picture of the menu is gone from the screen, or was never there: the loading picture is over it, the renderer
+   starts anew, "timerefresh" shows the world alone, or the app is in the background */
 void
 M_Covered(void)
 {
 	m_pagenumber++;
+	m_pagelook.drawn = 0;
+	m_boxlook.drawn = 0;
 }
 
 /*
  * A press of a button of the touch pad that is none for the look of the menu
- * now (Touch_PressedOn): it does nothing, but for Back while the loading
- * picture stands, which may be two minutes. With touch alone Back is the way
- * out of the menu there. It comes as Esc and not as the pad's button, which a
- * wait for a key would bind: Esc selects nothing in any menu. It does not go
- * through IN_KeyEvent, where Esc does nothing under the picture (Key_Event),
- * so it asks and marks here what that does.
+ * now (Touch_PressedOn): it does nothing, but for Back. With touch alone Back
+ * is the way out of the menu where no look counts as shown: the loading
+ * picture may stand for two minutes, and a menu may look different in every
+ * frame (FIX513). It comes as Esc and not as the pad's button, which a wait
+ * for a key would bind: Esc selects nothing in any menu. A run of the upscaler
+ * it ends under the picture alone (M_EscEndsRun). It does not go through
+ * IN_KeyEvent, where Esc does nothing under the picture (Key_Event), so it
+ * asks and marks here what that does.
  */
 void
 M_UnseenPress(int key)
 {
-	if (IN_InputOpen() && cls.disable_screen && Key_GetMenuKey(key) == K_ESCAPE)
+	if (IN_InputOpen() && Key_GetMenuKey(key) == K_ESCAPE && !M_EscEndsRun())
 	{
 		const cbufline_t line = Cbuf_BeginKey();
 

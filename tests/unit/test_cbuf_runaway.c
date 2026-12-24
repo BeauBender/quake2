@@ -563,6 +563,40 @@ TEST(runaway_with_a_wait_goes_on)
 	}
 }
 
+/* What the player types has no turn while an alias names itself behind a wait,
+   also where it changes the game directory: its next round goes in front. It
+   has one where the loop goes on in the config files of the directory. */
+RW_CHILD(runaway_with_a_wait_and_typed_text)
+{
+	static const char *const loops[] = {
+		"alias t_l \"t_round;game a;wait;game b;wait;t_l\"\nt_l\n",
+		"alias t_l \"t_round;game a;game b;wait;t_l\"\nt_l\n",
+		"alias t_l \"wait;t_round;game a;game b;t_l\"\nt_l\n",
+		"game a\n"
+	};
+	int i, frame;
+
+	for (i = 0; i < 4; i++)
+	{
+		rw_setup(1 << 30);
+		rw_file("a/autoexec.cfg", (i == 3) ? "t_round\nwait\ngame b\n" : "");
+		rw_file("b/autoexec.cfg", (i == 3) ? "t_round\nwait\ngame a\n" : "");
+		rw_run("game \"\"\n", false);
+		Cbuf_AddText(loops[i]);
+		Cbuf_AddText("t_mark 7\n");
+
+		for (frame = 0; frame < 50; frame++)
+		{
+			rw_frame();
+		}
+
+		T_EQ_INT(marks[7], i == 3);
+		T_CHECK(rounds >= 25); /* and the loop goes on */
+		T_CHECK(cmd_text.cursize > 0);
+		T_EQ_INT(rw_said(STOPPED), 0);
+	}
+}
+
 /* 3000 aliases in each frame, and a wait */
 RW_CHILD(runaway_count_is_of_one_frame)
 {
@@ -1028,7 +1062,7 @@ RW_CHILD(runaway_takes_little_stack)
 	}
 
 	rw_to_end(2);
-	T_CHECK(rounds > 32);
+	T_CHECK(rounds > 12); /* two changes of the directory in each */
 	T_CHECK(stack_used < 32 * one);
 	T_CHECK(stack_used > 16 * one); /* and no far lower number of calls */
 	T_CHECK(stack_used < (512 << 10));
@@ -1381,7 +1415,7 @@ RW_CHILD(runaway_count_of_a_server_is_not_the_players)
 	}
 
 	/* the directory changed as often as a server may, and more: the files
-	   of the one that is in force have run whole, the last of all */
+	   of the last one that was not refused have run whole, once (FIX516) */
 	for (over = 0; over < 40; over += 13)
 	{
 		rw_run("game t_rwtwo\n", false);
@@ -1393,9 +1427,10 @@ RW_CHILD(runaway_count_of_a_server_is_not_the_players)
 		}
 
 		rw_to_end(1);
-		T_EQ_INT(marks[1], SERVER_GAMES);
-		T_EQ_INT(marks[6], marks[1]);
-		T_EQ_INT(rounds, marks[1] * 3500);
+		T_EQ_STR(Cvar_VariableString("game"), "t_rwtwo");
+		T_EQ_INT(marks[1], 1);
+		T_EQ_INT(marks[6], 1);
+		T_EQ_INT(rounds, 3500);
 		T_EQ_INT(rw_said(STOPPED), over > 0);
 	}
 }
@@ -1563,10 +1598,9 @@ RW_CHILD(runaway_count_after_an_error)
 	rw_games_child((void *)&n);
 }
 
-/* An error ends a run too: the time since an older run is not given to the
-   server's text in the teardown, which loads the player's files. The word in
-   them that the server has made an alias of is a cvar's name. The minute
-   between a run and an error that comes in none is not the server's. */
+/* An error ends a run too: the time since an older run is not given to a
+   server's text that runs as the connection ends. The minute between a run and
+   an error that comes in none is not the server's. */
 static void
 rw_error_child(void *arg)
 {
@@ -1575,12 +1609,12 @@ rw_error_child(void *arg)
 
 	rw_setup(1 << 30);
 	stub_client_connect();
-	Cvar_Get("sensitivity", "3", 0);
+	Cvar_Get("t_rwvar", "3", 0);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);
-	rw_file("t_rwhome/autoexec.cfg", "sensitivity 3\nt_mark 6\n");
+	rw_file("t_rwhome/autoexec.cfg", "t_rwvar 3\nt_mark 6\n");
 	rw_file("t_rwsrv/autoexec.cfg", "t_mark 5\n");
 	rw_run("game t_rwhome\n", false);
-	rw_run("alias t t_mark 7\nalias sensitivity \"t_round;t_slow 3000;sensitivity\"\ngame t_rwsrv\n", true);
+	rw_run("alias t t_mark 7\nalias t_rwvar \"t_round;t_slow 3000;t_rwvar\"\ngame t_rwsrv\n", true);
 	cbuf_test_usec += 3600000000LL;
 	rw_forget();
 	Cbuf_NewFrame();
@@ -1639,6 +1673,976 @@ RW_CHILD(runaway_count_after_a_reset)
 		T_EQ_INT(rw_said(STOPPED), 1);
 		rw_next_command_runs();
 	}
+}
+
+/* ------------------------------------------------------------------ */
+
+/* A server's messages that name a game directory (FIX516). They take from the
+   count that its text has, and each of them loads the player's files. */
+
+#define TOO_OFTEN "Server changed the game directory too often in one frame, last to "
+
+/* Loads of the files of a directory: t_mark <n> in the autoexec.cfg */
+static void
+rw_dir(const char *dir, int mark)
+{
+	rw_file(TXT("%s/yq2.cfg", dir), ""); /* an older test's is gone */
+	rw_file(TXT("%s/config.cfg", dir), TXT("set t_from %s\n", dir));
+	rw_file(TXT("%s/autoexec.cfg", dir), TXT("t_round\nt_mark %d\n", mark));
+}
+
+static void
+rw_dirs_setup(void)
+{
+	rw_setup(1 << 30);
+	stub_client_connect();
+	Cvar_Get("t_from", "", 0);
+	rw_dir("a", 1);
+	rw_dir("b", 5);
+	rw_dir("t_mine", 6);
+	rw_run("game t_mine\n", false);
+	rw_forget();
+	Cbuf_NewFrame();
+}
+
+/* The player's own directory is in force, and its files have run once */
+static void
+rw_is_home(void)
+{
+	T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+	T_EQ_STR(Cvar_VariableString("t_from"), "t_mine");
+	T_EQ_INT(marks[6], 1);
+	T_CHECK(!Cvar_ServerWrote("game"));
+}
+
+static void
+rw_begin_message(void)
+{
+	static byte buf[MAX_MSGLEN];
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+}
+
+/* Adds a connect message that names dir, if there is room */
+static qboolean
+rw_name(const char *dir)
+{
+	if (net_message.cursize + 14 + (int)strlen(dir) > net_message.maxsize)
+	{
+		return false;
+	}
+
+	MSG_WriteByte(&net_message, svc_serverdata);
+	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+	MSG_WriteLong(&net_message, 1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteString(&net_message, dir);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteString(&net_message, "");
+	return true;
+}
+
+static void
+rw_parse(void)
+{
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+}
+
+/* The connection ends, as Com_Error ends it in the client */
+static void
+rw_parse_drops(const char *last)
+{
+	T_EXPECT_DROP(rw_parse());
+	T_EQ_INT(rw_said(TXT(TOO_OFTEN "%s\n", last)), 1);
+	T_EQ_INT(rw_said(STOPPED), 0);
+	t_console_rearm();
+	CL_Drop();
+	T_EQ_INT(cls.state, ca_disconnected);
+}
+
+/* The largest message there is, full of names that take turns */
+RW_CHILD(server_names_directories_in_a_full_message)
+{
+	int n = 0;
+
+	rw_dirs_setup();
+	rw_begin_message();
+
+	while (rw_name((n & 1) ? "b" : "a"))
+	{
+		n++;
+	}
+
+	T_EQ_INT(n, MAX_MSGLEN / 15);
+	T_CHECK(net_message.maxsize - net_message.cursize < 15);
+	rw_parse_drops("a");
+	T_EQ_INT(marks[1] + marks[5], SERVER_GAMES);
+	T_EQ_INT(rounds, SERVER_GAMES + 1);
+	rw_is_home();
+	rw_next_command_runs();
+}
+
+/* Up to the limit the last name is in force, with its files loaded once for
+   each; one more ends the connection. The next frame begins anew. */
+RW_CHILD(server_names_directories_up_to_the_limit)
+{
+	int n, i, frame;
+
+	for (n = 1; n <= SERVER_GAMES + 1; n++)
+	{
+		const char *last = (n & 1) ? "a" : "b";
+
+		rw_dirs_setup();
+		rw_begin_message();
+
+		for (i = 0; i < n; i++)
+		{
+			rw_name((i & 1) ? "b" : "a");
+		}
+
+		if (n > SERVER_GAMES)
+		{
+			rw_parse_drops(last);
+			T_EQ_INT(rounds, SERVER_GAMES + 1);
+			rw_is_home();
+			continue;
+		}
+
+		rw_parse();
+		T_EQ_STR(Cvar_VariableString("game"), last);
+		T_EQ_STR(Cvar_VariableString("t_from"), last);
+		T_EQ_STR(cl.gamedir, last);
+		T_EQ_INT(rounds, n);
+		T_EQ_INT(cls.state, ca_connected);
+		T_EQ_INT(rw_said(TOO_OFTEN) + rw_said(STOPPED), 0);
+	}
+
+	/* four in each of ten frames */
+	rw_dirs_setup();
+
+	for (frame = 1; frame <= 10; frame++)
+	{
+		Cbuf_NewFrame();
+		rw_begin_message();
+
+		for (i = 0; i < SERVER_GAMES; i++)
+		{
+			rw_name((i & 1) ? "b" : "a");
+		}
+
+		rw_parse();
+		T_EQ_INT(rounds, frame * SERVER_GAMES);
+	}
+
+	T_EQ_INT(rw_said(TOO_OFTEN) + rw_said(STOPPED), 0);
+}
+
+/* Messages and text have one count, in each order of the two; and so has the
+   other text that a server's text starts. */
+RW_CHILD(server_names_directories_by_message_and_by_text)
+{
+	int order, i;
+
+	for (order = 0; order < 1 << (SERVER_GAMES + 1); order++)
+	{
+		rw_dirs_setup();
+
+		for (i = 0; i < SERVER_GAMES + 1; i++)
+		{
+			const char *dir = (i & 1) ? "b" : "a";
+
+			if (!(order & (1 << i)))
+			{
+				Cbuf_AddServerText(TXT("game %s\n", dir));
+				Cbuf_Execute();
+				T_EQ_INT(rw_said(STOPPED "game a\", a server's"), i == SERVER_GAMES);
+				T_EQ_STR(Cvar_VariableString("game"), (i == SERVER_GAMES) ? "b" : dir);
+				continue;
+			}
+
+			rw_begin_message();
+			rw_name(dir);
+
+			if (i == SERVER_GAMES)
+			{
+				rw_parse_drops(dir);
+				rw_is_home();
+				continue;
+			}
+
+			rw_parse();
+			T_EQ_STR(Cvar_VariableString("game"), dir);
+		}
+
+		T_EQ_INT(marks[1] + marks[5], SERVER_GAMES);
+	}
+
+	/* one text of an alias, and there is room for one directory less */
+	rw_dirs_setup();
+	rw_run("alias t t_round\nt\n", true);
+	rw_begin_message();
+
+	for (i = 0; i < SERVER_GAMES; i++)
+	{
+		rw_name((i & 1) ? "b" : "a");
+	}
+
+	rw_parse_drops("b");
+	T_EQ_INT(marks[1] + marks[5], SERVER_GAMES - 1);
+}
+
+/* What changes nothing is not counted: the name that is in force, one that
+   waits because a demo or a game runs here, and one that is refused. */
+RW_CHILD(server_names_that_change_no_directory)
+{
+	static const char *const names[][2] = {{"a", "a"}, {"", "baseq2"}, {"x;y", "x\"y"}, {"a", "b"}};
+	int i, n;
+
+	for (i = 0; i < 4; i++)
+	{
+		rw_dirs_setup();
+		rw_begin_message();
+		Com_SetServerState((i == 3) ? 4 : 0); /* ss_demo */
+
+		if (i == 1)
+		{
+			rw_run("game \"\"\n", false);
+			Cbuf_NewFrame();
+		}
+
+		for (n = 0; rw_name(names[i][n & 1]); n++)
+		{
+		}
+
+		T_CHECK(n > 3 * SERVER_GAMES);
+		rw_parse();
+		T_EQ_INT(cls.state, ca_connected);
+		T_EQ_INT(rounds, i == 0);
+		T_EQ_INT(rw_said(TOO_OFTEN), 0);
+		T_EQ_STR(Cvar_VariableString("game"), (i == 0) ? "a" : (i == 1) ? "" : "t_mine");
+		T_EQ_INT(rw_said("invalid info cvar value"), (i == 2) ? n : 0);
+	}
+
+	Com_SetServerState(0);
+}
+
+/* All that a server and the player do on the way in and out, in one frame: a
+   server with a mod, a new level there, another server with another mod, the
+   way back. The settings are those of the directory each time. */
+RW_CHILD(server_names_a_directory_as_ever)
+{
+	static const char *const dirs[] = {"a", "a", "b", ""};
+	int i;
+
+	rw_dirs_setup();
+
+	for (i = 0; i < 4; i++)
+	{
+		if (i >= 2)
+		{
+			CL_Disconnect();
+			T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+			T_EQ_STR(Cvar_VariableString("t_from"), "t_mine");
+			cls.state = ca_connected;
+		}
+
+		rw_begin_message();
+		rw_name(dirs[i]);
+		rw_parse();
+		T_EQ_STR(Cvar_VariableString("game"), dirs[i][0] ? dirs[i] : "t_mine");
+		T_EQ_STR(Cvar_VariableString("t_from"), dirs[i][0] ? dirs[i] : "t_mine");
+	}
+
+	CL_Disconnect();
+	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(marks[5], 1);
+	T_EQ_INT(marks[6], 2);
+	T_EQ_STR(userGivenGame, "t_mine");
+	T_EQ_INT(rw_said(TOO_OFTEN) + rw_said(STOPPED), 0);
+}
+
+/* The player's settings behind the end: long files of theirs load whole, and
+   the config.cfg that the engine writes as the connection ends, and at home
+   later, hold what they held. */
+qboolean cmds_CL_WriteConfiguration(void); /* cl_main.c, in stub_client_cmds.c */
+
+RW_CHILD(server_names_directories_and_the_settings_stay)
+{
+	static const char *const dirs[] = {"a", "b", "t_mine"};
+	static char text[32000];
+	int i, j, len;
+
+	stub_whole_client = 1;
+	rw_dirs_setup();
+	rw_run("game \"\"\nalias t t_round\n", false);
+
+	for (i = 0; i < 3; i++)
+	{
+		for (j = 0, len = 0; j < 3500; j++)
+		{
+			len += snprintf(text + len, sizeof(text) - len, "t\n");
+		}
+
+		snprintf(text + len, sizeof(text) - len, "set t_from %s a\n", dirs[i]);
+		rw_file(TXT("%s/config.cfg", dirs[i]), text);
+	}
+
+	rw_run("game t_mine\n", false);
+	T_EQ_STR(Cvar_VariableString("t_from"), "t_mine");
+	rw_forget();
+	Cbuf_NewFrame();
+	rw_begin_message();
+
+	while (rw_name((net_message.cursize / 15 & 1) ? "b" : "a"))
+	{
+	}
+
+	rw_parse_drops("a");
+	rw_is_home();
+	T_EQ_INT(rounds, (SERVER_GAMES + 1) * 3501);
+	T_CHECK(cmds_CL_WriteConfiguration());
+	rw_run("game \"\"\n", false);
+	rounds = 0;
+
+	for (i = 0; i < 3; i++)
+	{
+		rw_run(TXT("set t_from none\ngame %s\n", dirs[i]), false);
+		T_EQ_STR(Cvar_VariableString("t_from"), dirs[i]);
+		/* the engine wrote the last one that was in force, and the player's */
+		T_EQ_INT(rounds, (i == 0) ? 3501 : 1);
+		rounds = 0;
+	}
+
+	T_EQ_INT(rw_said("holds settings that this session has not loaded"), 0);
+}
+
+/* 17 texts within six seconds: whole alone, and too many beside another one */
+static const char *
+rw_slow_text(int mark)
+{
+	char text[256] = "";
+	int i;
+
+	for (i = 0; i < TIMED; i++)
+	{
+		Q_strlcat(text, "t\n", sizeof(text));
+	}
+
+	return TXT("%st_slow 6000\nt\nt_mark %d\n", text, mark);
+}
+
+/* A wait that is not over while the message is read */
+static void
+rw_wait_lasts(void)
+{
+	T_CHECK(cmd_wait > 0);
+	cmd_wait = Sys_Milliseconds() + 60000;
+}
+
+static void
+rw_wait_begins(void)
+{
+	Cbuf_AddText("wait\n");
+	rw_frame();
+	rw_wait_lasts();
+}
+
+/* Config files of the player's that run whole when they are loaded alone do so
+   when a server has them loaded, slow ones too, and so does the player's text
+   beside them. */
+RW_CHILD(server_has_slow_config_files_loaded)
+{
+	int i, waits;
+
+	rw_dirs_setup();
+	rw_run("alias t t_round\n", false);
+	rw_file("a/autoexec.cfg", rw_slow_text(1));
+	rw_file("b/autoexec.cfg", rw_slow_text(5));
+	rw_file("t_mine/autoexec.cfg", rw_slow_text(6));
+
+	/* as many changes as a server's lines may make, and in as many frames:
+	   the files of the last directory are loaded once */
+	for (waits = 0; waits < 2; waits++)
+	{
+		rw_run("game t_mine\n", false);
+		rw_forget();
+
+		for (i = 0; i < SERVER_GAMES; i++)
+		{
+			Cbuf_AddServerText(TXT("game %s\n%s", (i & 1) ? "b" : "a", waits ? "wait\n" : ""));
+		}
+
+		rw_to_end(waits ? SERVER_GAMES + 1 : 1);
+		T_EQ_STR(Cvar_VariableString("t_from"), "b");
+		T_EQ_INT(marks[1], 0);
+		T_EQ_INT(marks[5], 1);
+		T_EQ_INT(rw_said(STOPPED), 0);
+	}
+
+	/* the player's text in front of the files, and behind them: they wait for
+	   the next frame there */
+	for (waits = 0; waits < 2; waits++)
+	{
+		rw_run("game t_mine\n", false);
+		rw_forget();
+		Cbuf_AddServerText("game a\n");
+
+		if (waits)
+		{
+			Cbuf_AddText("wait\n");
+			rw_frame();
+		}
+
+		Cbuf_AddText(rw_slow_text(7));
+		rw_to_end(1);
+		T_EQ_INT(marks[1], 1);
+		T_EQ_INT(marks[7], 1);
+		T_EQ_INT(rw_said(STOPPED), 0);
+	}
+
+	/* the same with a message, behind the rest of a file that waits */
+	rw_file("a/autoexec.cfg", TXT("wait\n%s", rw_slow_text(1)));
+	rw_run("game t_mine\n", false);
+	rw_forget();
+	Cbuf_AddServerText("game a\n");
+	rw_frame();
+	rw_wait_lasts();
+	rw_begin_message();
+	rw_name("b");
+	rw_parse();
+	T_EQ_INT(marks[1] + marks[5], 0);
+	rw_to_end(1);
+	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(marks[5], 1);
+	T_EQ_INT(rw_said(STOPPED), 0);
+
+	/* and as the connection ends */
+	rw_forget();
+	Cbuf_AddServerText("game a\n");
+	rw_frame();
+	rw_wait_lasts();
+	CL_Disconnect();
+	T_EQ_INT(marks[1] + marks[6], 0);
+	rw_to_end(1);
+	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(marks[6], 1);
+	T_EQ_INT(rw_said(STOPPED), 0);
+}
+
+/* A connection ends within a line, as in CL_Connect_f */
+static void
+T_Leave_f(void)
+{
+	cls.state = ca_connecting;
+	CL_Disconnect();
+}
+
+static void
+T_Latched_f(void)
+{
+	Cvar_GetLatchedVars();
+}
+
+/* t_state <n>: of the game that runs here; any but 0 has a directory wait */
+static void
+T_State_f(void)
+{
+	Com_SetServerState(strtol(Cmd_Argv(1), NULL, 10));
+}
+
+static const char *leave_steps[2 * (SERVER_GAMES + 2)];
+static int leave_step;
+
+/* Queues the next step: behind the files that are loaded now */
+static void
+T_Step_f(void)
+{
+	if (leave_step < (int)ARRLEN(leave_steps) && leave_steps[leave_step])
+	{
+		Cbuf_AddText(leave_steps[leave_step++]);
+	}
+}
+
+/* The way back to the player's directory has such a limit behind each change that
+   a server has in a frame, and behind one of a frame before: slow text of the
+   player's stands in front of each, in one run. One more counts as the player's
+   text, as a loop can go that way. */
+RW_CHILD(server_has_files_loaded_at_each_end_of_a_connection)
+{
+	const char *leave;
+	int ends, i;
+
+	for (ends = SERVER_GAMES + 1; ends <= SERVER_GAMES + 2; ends++)
+	{
+		rw_dirs_setup();
+		Cmd_AddCommand("t_leave", T_Leave_f);
+		Cmd_AddCommand("t_latched", T_Latched_f);
+		Cmd_AddCommand("t_state", T_State_f);
+		Cmd_AddCommand("t_step", T_Step_f);
+		rw_file("t_mine/autoexec.cfg", rw_slow_text(6));
+		rw_run("alias t t_round\n", false);
+		rw_run("set t_va a\nset t_vb b\ngame a\n", true);
+		leave = TXT("%st_leave\nt_step\n", rw_slow_text(7));
+
+		for (i = 0; i < SERVER_GAMES + 2; i++)
+		{
+			leave_steps[2 * i] = (i >= ends) ? NULL : leave;
+			leave_steps[2 * i + 1] = (i + 1 >= ends) ? NULL :
+				(i == SERVER_GAMES) ? "t_state 2\ngame $t_va\nt_state 0\nt_latched\nt_step\n" :
+				(i & 1) ? "game $t_va\nt_step\n" : "game $t_vb\nt_step\n";
+		}
+
+		rw_forget();
+		leave_step = 0;
+		Cbuf_AddText("t_step\n");
+		rw_to_end(1);
+		T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+		T_EQ_INT(marks[7], ends);
+		T_EQ_INT(marks[6], SERVER_GAMES + 1);
+		T_EQ_INT(rw_said(STOPPED), ends - (SERVER_GAMES + 1));
+	}
+}
+
+/* A load that waits since an older run is replaced by a newer one, and the
+   player's text behind that is stopped: the directory in force has its files
+   loaded all the same, as a load waited before this run began. */
+RW_CHILD(runaway_leaves_the_load_that_waited)
+{
+	static const struct
+	{
+		const char *yq2;   /* a/yq2.cfg. If it is empty, a message names a */
+		const char *typed; /* in the run before that */
+		int aliases;       /* so many texts in front of a "game b" behind it */
+		const char *game;  /* in force at the end, with its files loaded */
+	} rows[] = {
+		{ "wait\nt_loop\n", "game a\n", 0, "a" },
+		{ "wait\ngame b\nt_loop\n", "game a\n", 0, "b" },
+		{ "", "wait\ngame b\nt_loop\n", 0, "b" },
+		{ "", "wait\nt_leave\nt_loop\n", 0, "t_mine" },
+		/* two runs with a loop in each */
+		{ "", "wait\nt_loop\ngame b\nt_loop\n", 0, "b" },
+		/* the stop comes as the first and as the last line of the load is queued */
+		{ "wait\n", "game a\n", STARTS - STARTS / 16, "b" },
+		{ "wait\n", "game a\n", STARTS - STARTS / 16 - 1, "b" },
+	};
+	size_t r;
+	int i;
+
+	for (r = 0; r < ARRLEN(rows); r++)
+	{
+		const char *game = rows[r].game;
+
+		rw_dirs_setup();
+		Cmd_AddCommand("t_leave", T_Leave_f);
+		rw_file("a/yq2.cfg", rows[r].yq2);
+		rw_run("set t_from none\nalias t_loop t_loop\nalias t t_round\n", false);
+		rw_forget();
+		Cbuf_AddText(rows[r].typed);
+		rw_frame();
+		rw_wait_lasts();
+
+		if (!rows[r].yq2[0])
+		{
+			rw_begin_message();
+			rw_name("a");
+			rw_parse();
+		}
+
+		if (rows[r].aliases)
+		{
+			Cbuf_InsertText("game b\n");
+		}
+
+		for (i = 0; i < rows[r].aliases; i++)
+		{
+			Cbuf_InsertText("t\n");
+		}
+
+		T_EQ_STR(Cvar_VariableString("t_from"), "none");
+		rw_to_end(6);
+		T_CHECK(rw_said(STOPPED) == 1 + (r == 4));
+		T_EQ_STR(Cvar_VariableString("game"), game);
+		T_EQ_STR(Cvar_VariableString("t_from"), game);
+		T_EQ_INT(marks[1], !strcmp(game, "a"));
+		T_EQ_INT(marks[5], !strcmp(game, "b"));
+		T_EQ_INT(marks[6], !strcmp(game, "t_mine"));
+		rw_next_command_runs();
+	}
+}
+
+/* Files that name each other's directory, while such a load waits: what stays of
+   it is no more than what waited, so the loop is not there again in each frame. */
+RW_CHILD(runaway_does_not_begin_again_with_the_load_that_waited)
+{
+	static const char *const files[] = {"default.cfg", "yq2.cfg", "config.cfg", "autoexec.cfg"};
+	int which, i;
+
+	for (which = 1; which < 1 << ARRLEN(files); which++)
+	{
+		rw_dirs_setup();
+		rw_wait_begins();
+
+		for (i = 0; i < (int)ARRLEN(files); i++)
+		{
+			const qboolean names = (which & (1 << i)) != 0;
+
+			rw_file(TXT("a/%s", files[i]), names ? "t_round\ngame b\n" : "");
+			rw_file(TXT("b/%s", files[i]), names ? "t_round\ngame a\n" : "");
+		}
+
+		rw_begin_message();
+		rw_name("a");
+		rw_parse();
+		rounds = 0;
+		rw_to_end(ARRLEN(files) + 1);
+		T_CHECK(rounds > GAMES);
+		T_CHECK(rw_said(STOPPED) >= 1 && rw_said(STOPPED) <= (int)ARRLEN(files) + 1);
+		rw_file("a/default.cfg", "");
+		rw_file("b/default.cfg", "");
+		rw_next_command_runs();
+	}
+}
+
+/* The same for the count of texts: 3500 aliases of the player's wait, and 3500
+   are in the files that a message, a server's line and the end of the
+   connection have loaded. */
+RW_CHILD(server_has_long_config_files_loaded)
+{
+	static char text[2 * 3500 + 64];
+	int i, way;
+
+	rw_dirs_setup();
+	rw_run("alias t_mine t_round\nalias t t_round\n", false);
+	rw_player_files("a", 3500);
+	rw_player_files("t_mine", 3500);
+
+	for (i = 0; i < 3500; i++)
+	{
+		strcpy(text + 2 * i, "t\n");
+	}
+
+	strcat(text, "t_mark 5\n");
+
+	for (way = 0; way < 4; way++)
+	{
+		rw_run((way != 2) ? "game t_mine\n" : "game a\n", way == 2);
+		rw_forget();
+
+		if (way == 1)
+		{
+			Cbuf_AddServerText("game a\n");
+		}
+
+		Cbuf_AddText((way == 3) ? "wait\nt_drop\n" : "wait\n");
+		Cbuf_AddText(text);
+		rw_frame();
+		rw_wait_lasts();
+
+		if (way == 0 || way == 3)
+		{
+			rw_begin_message();
+			rw_name("a");
+			rw_parse();
+		}
+		else if (way == 2)
+		{
+			CL_Disconnect();
+		}
+
+		T_EQ_INT(rounds, 0);
+
+		if (way == 3)
+		{
+			T_EXPECT_DROP(rw_frame()); /* the load waits over an error, too */
+		}
+
+		rw_to_end(1);
+		T_EQ_STR(Cvar_VariableString("game"), (way != 2) ? "a" : "t_mine");
+		T_EQ_INT(rounds, 2 * 3500);
+		T_EQ_INT(marks[5], 1);
+		T_EQ_INT(marks[1], 1);
+		T_EQ_INT(marks[6], 1);
+		T_EQ_INT(rw_said(STOPPED), 0);
+	}
+}
+
+/* Such files have a limit more, and not one for each line of the load. Files
+   whose directory waited for the next game have the player's alone, also when a
+   connection has ended in front of it. */
+RW_CHILD(server_has_too_long_config_files_loaded)
+{
+	static char text[2 * 16000 + 1];
+	int i;
+
+	rw_dirs_setup();
+	Cmd_AddCommand("t_latched", T_Latched_f);
+	rw_run("alias t t_round\n", false);
+
+	for (i = 0; i < 16000; i++)
+	{
+		strcpy(text + 2 * i, "t\n");
+	}
+
+	rw_file("a/autoexec.cfg", text);
+	rw_file("t_mine/autoexec.cfg", text);
+
+	/* the player starts that game, or the one that runs here does */
+	for (i = 0; i < 2; i++)
+	{
+		cls.state = ca_connected;
+		rw_forget();
+		Cbuf_AddServerText("game a\n");
+		rw_to_end(1);
+		T_CHECK(rounds >= STARTS && rounds <= 2 * STARTS);
+		T_EQ_INT(rw_said(STOPPED), 1);
+
+		Com_SetServerState(2); /* ss_game: any nonzero state latches */
+		CL_Disconnect();
+		Com_SetServerState(0);
+		T_EQ_STR(Cvar_VariableString("game"), "a");
+		rw_forget();
+		(i ? Cbuf_AddGameText : Cbuf_AddText)("t_latched\n");
+		rw_to_end(1);
+		T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+		T_CHECK(rounds > STARTS / 2 && rounds < STARTS);
+		T_EQ_INT(rw_said(STOPPED), 1);
+	}
+}
+
+/* The player's text has started as much as it may, and no more, in front of a
+   server's change of the directory: the files run whole. */
+RW_CHILD(server_has_files_loaded_behind_the_players_last_text)
+{
+	int i;
+
+	rw_dirs_setup();
+	rw_run("alias t t_round\n", false);
+	rw_forget();
+
+	for (i = 0; i < STARTS; i++)
+	{
+		Cbuf_AddText("t\n");
+	}
+
+	Cbuf_AddServerText("game a\n");
+	rw_to_end(1);
+	T_EQ_INT(rounds, STARTS + 1);
+	T_EQ_INT(marks[1], 1);
+	T_EQ_INT(rw_said(STOPPED), 0);
+}
+
+/* A loop of the player's in the files of two directories, in front of which a
+   server's alias names the other one: the load that waits is dropped with the
+   loop, as what else lines have queued, and does not begin it in each frame. */
+RW_CHILD(server_has_files_loaded_in_a_players_loop)
+{
+	rw_dirs_setup();
+	rw_run("alias t_loop t_loop\n", false);
+	rw_run("alias t_to_a \"game a\"\nalias t_to_b \"game b\"\n", true);
+	rw_file("a/autoexec.cfg", "t_round\nt_to_b\nt_loop\n");
+	rw_file("b/autoexec.cfg", "t_round\nt_to_a\nt_loop\n");
+	rw_forget();
+	Cbuf_AddServerText("game a\n");
+	rw_to_end(1);
+	T_EQ_INT(rounds, 1);
+	T_EQ_INT(rw_said(STOPPED), 1);
+	rw_next_command_runs();
+}
+
+/* t_queues: a command that queues a line; t_whose says whose that line is */
+static void
+T_Queues_f(void)
+{
+	Cbuf_AddText("wait\nt_whose\n");
+}
+
+static void
+T_Whose_f(void)
+{
+	T_Mark_f();
+	marks[3] += Cbuf_ExecutingLineForServer() && Cbuf_ExecutingServerText();
+}
+
+/* What a line of the player's files queues with a server's value in it is no
+   line of the load itself: it stays when another load comes, and it is still
+   one that a server made run, which is not sent to it. */
+RW_CHILD(server_names_a_directory_and_a_line_with_its_value_waits)
+{
+	rw_dirs_setup();
+	Cmd_AddCommand("t_queues", T_Queues_f);
+	Cmd_AddCommand("t_whose", T_Whose_f);
+	rw_run("set t_theirs x\n", true);
+	rw_file("a/autoexec.cfg", "t_queues $t_theirs\n");
+	rw_forget();
+	Cbuf_AddServerText("game a\n");
+	rw_frame();
+	rw_wait_lasts();
+	rw_begin_message();
+	rw_name("b");
+	rw_parse();
+	rw_to_end(1);
+	T_EQ_INT(marks[0], 1);
+	T_EQ_INT(marks[3], 1);
+	T_EQ_INT(marks[5], 1);
+}
+
+/* Only the load that waits is replaced by the next one: what the player typed
+   and what a file still has to say behind a wait runs, each once. */
+RW_CHILD(server_names_a_directory_while_files_wait)
+{
+	rw_dirs_setup();
+	rw_file("a/yq2.cfg", "t_mark 2\nwait\nt_mark 3\n");
+	Cbuf_AddServerText("game a\n");
+	rw_frame();
+	Cbuf_AddText("t_mark 7\n");
+	rw_wait_lasts();
+	rw_begin_message();
+	rw_name("b");
+	rw_parse();
+	rw_to_end(1);
+	T_EQ_INT(marks[2], 1);
+	T_EQ_INT(marks[3], 1);
+	T_EQ_INT(marks[7], 1);
+	T_EQ_INT(marks[1], 0);
+	T_EQ_INT(marks[5], 1);
+	T_EQ_STR(Cvar_VariableString("t_from"), "b");
+}
+
+/* A saved game that is chosen on the menu's page while files wait (FIX517): the
+   key's line runs once in the directory that was in use then, also behind a
+   change that is refused and behind a stop, and not in another one. It is no
+   line of the load beside it, which another load replaces or a stop leaves. */
+static void
+rw_choose_slot(void)
+{
+	const cbufline_t key = Cbuf_BeginKey();
+	const cbufline_t slots = Cbuf_BeginSlots();
+
+	Cbuf_AddLine("t_mark 4");
+	Cbuf_EndKey(slots);
+	Cbuf_EndKey(key);
+}
+
+RW_CHILD(server_names_directories_and_a_saved_game_is_chosen)
+{
+	static const struct
+	{
+		const char *names[SERVER_GAMES + 1]; /* by messages in front of the key */
+		const char *line, *message; /* behind it, by a server's line or message */
+		qboolean loop;              /* and a loop of the player's */
+		const char *game;           /* in force at the end */
+		int runs;                   /* the key's line */
+	} rows[] = {
+		{{"a", "b", "a"}, "b", NULL, false, "b", 0},
+		{{"a", "b", "a", "b"}, "a", NULL, false, "b", 1},
+		{{"a", "b", "a", "b"}, NULL, "a", false, "t_mine", 0},
+		{{"a", "t_mine", "a", "t_mine"}, NULL, "a", false, "t_mine", 1},
+		{{"a"}, NULL, NULL, true, "a", 1},
+		{{"a"}, NULL, "b", true, "b", 0},
+	};
+	int r, i;
+
+	for (r = 0; r < (int)ARRLEN(rows); r++)
+	{
+		const int *loads = &marks[!strcmp(rows[r].game, "a") ? 1 :
+			!strcmp(rows[r].game, "b") ? 5 : 6];
+
+		rw_dirs_setup();
+		rw_run("alias t_loop t_loop\n", false);
+
+		if (rows[r].loop)
+		{
+			rw_wait_begins(); /* the load waits when the key comes */
+		}
+
+		rw_begin_message();
+
+		for (i = 0; rows[r].names[i]; i++)
+		{
+			rw_name(rows[r].names[i]);
+		}
+
+		rw_parse();
+
+		if (rows[r].line)
+		{
+			Cbuf_AddServerText(TXT("game %s\n", rows[r].line));
+		}
+
+		rw_choose_slot();
+		marks[1] = marks[5] = marks[6] = 0;
+
+		if (rows[r].message)
+		{
+			/* the message runs what waits first, if it may (CL_ParseServerMessage) */
+			cmd_wait = Sys_Milliseconds() + 60000;
+			rw_begin_message();
+			rw_name(rows[r].message);
+
+			if (rows[r].loop)
+			{
+				rw_parse();
+			}
+			else
+			{
+				rw_parse_drops(rows[r].message);
+			}
+		}
+
+		if (rows[r].loop)
+		{
+			Cbuf_InsertText("t_loop\n");
+			rw_frame();
+			T_EQ_INT(rw_said(STOPPED), 1);
+			T_EQ_INT(marks[4], 0);
+		}
+
+		cmd_wait = 0;
+		Cbuf_Execute(); /* in the same frame */
+		T_EQ_INT(cmd_text.cursize, 0);
+		T_EQ_STR(Cvar_VariableString("game"), rows[r].game);
+		T_EQ_INT(marks[4], rows[r].runs);
+		T_EQ_INT(rw_said("no game loaded or saved from the menu"), !rows[r].runs);
+		T_EQ_INT(*loads, (r == 1 || r == 3) ? 0 : 1);
+		T_EQ_INT(marks[1] + marks[5] + marks[6], *loads);
+		rw_next_command_runs();
+	}
+}
+
+/* The text of the game that runs here is a server's in this too: a slow line
+   of it takes none of the player's time, and its loop is dropped. */
+RW_CHILD(runaway_of_the_running_game_as_a_servers)
+{
+	int i;
+
+	rw_setup(1 << 30);
+	Cmd_AddCommand("u", T_U_f);
+	Cmd_AddCommand("v", T_V_f);
+	rw_run("alias t t_round\n", false);
+	rw_forget();
+
+	for (i = 0; i < TIMED; i++)
+	{
+		Cbuf_AddText("t\n");
+	}
+
+	Cbuf_AddGameText("t_slow 60000\n");
+	Cbuf_AddText("t\nt_mark 5\n");
+	rw_to_end(1);
+	T_EQ_INT(rounds, TIMED + 1);
+	T_EQ_INT(marks[5], 1);
+	T_EQ_INT(rw_said(STOPPED), 0);
+
+	Cbuf_AddGameText("alias t_g \"u;t_g;v\"\n");
+	rw_to_end(1);
+	rw_forget();
+	ran_u = ran_v = 0;
+	Cbuf_AddGameText("t_g\n");
+	rw_to_end(1);
+	T_EQ_INT(ran_u, STARTS);
+	T_EQ_INT(ran_v, 0);
+	T_EQ_INT(rw_said("a server's"), 1);
 }
 
 /* ------------------------------------------------------------------ */

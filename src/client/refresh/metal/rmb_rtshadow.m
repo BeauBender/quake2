@@ -732,7 +732,7 @@ rmb_rts_trace_rs_lo(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, id<MT
 static int
 rmb_rts_trace_rs(unsigned long fno, int slot, id<MTLTexture> surface)
 {
-	if (!rmb_rt_scene_ok(fno))
+	if (!rmb_rt_stage_scene(&stage, fno))
 	{
 		return 0;
 	}

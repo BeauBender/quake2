@@ -49,6 +49,7 @@
 
 #include "../header/client.h"
 #include "header/vidrules.h"
+#include "header/optimize.h"
 #include "header/optsearch.h"
 
 /* src/server/sv_init.c: what demomap calls */
@@ -986,15 +987,15 @@ Optimize_Init(void)
 {
 	static qboolean added;
 
-	optimize_rank = Cvar_Get("optimize_rank", "rt resolution hdr upscale denoise presentation", CVAR_ARCHIVE);
-	optimize_target = Cvar_Get("optimize_target", "60", CVAR_ARCHIVE);
+	optimize_rank = Cvar_Get("optimize_rank", OPTIMIZE_RANK_DEFAULT, OPTIMIZE_RANK_FLAGS);
+	optimize_target = Cvar_Get("optimize_target", OPTIMIZE_TARGET_DEFAULT, OPTIMIZE_TARGET_FLAGS);
 	optimize_stat = Cvar_Get("optimize_stat", "p95", CVAR_ARCHIVE);
 	optimize_rounds = Cvar_Get("optimize_rounds", "10", CVAR_ARCHIVE);
 	optimize_seconds = Cvar_Get("optimize_seconds", "300", CVAR_ARCHIVE);
 	optimize_warmup = Cvar_Get("optimize_warmup", "2", CVAR_ARCHIVE);
 	optimize_demo = Cvar_Get("optimize_demo", "demo1.dm2", CVAR_ARCHIVE);
 	/* the client's: the console may not set it */
-	Cvar_Get("optimize_state", "0", CVAR_NOSET);
+	Cvar_Get("optimize_state", OPTIMIZE_STATE_DEFAULT, OPTIMIZE_STATE_FLAGS);
 	Opt_SetState(OPT_STATE_NONE);
 	/* a run's reports, no settings: never saved, whoever archives one (FIX483) */
 	Cvar_Borrow("optimize_state", NULL);

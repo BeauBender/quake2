@@ -5,10 +5,11 @@ original clients (Vanilla Quake II) commands are still in place.
 
 <a id="server-text"></a>**What a server may not run.** A server can send the
 client console commands, and a demo holds such text too. The client runs them,
-but for a few that only the player may give: [import_md5](#import_md5),
-[optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
+but for a few that only the player may give: [condump](#condump),
+[import_md5](#import_md5), [optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
 [upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures), the
-`save` of `rt_preset`, on iOS [ios_orientation](#ios_orientation) and, in a
+`save` of `rt_preset`, the `writeip` of `sv`, which replaces your `listip.cfg`,
+on iOS [ios_orientation](#ios_orientation) and, in a
 test build, [in_probe](#in_probe). Five more end or replace a game or a
 savegame of yours: `demomap`, `gamemap`, `load`, `map` and `save`. Of these
 texts only that of the game you run in this program may give those, as a mod
@@ -25,7 +26,8 @@ the console, and nothing changes. When a player-only command, or a line with
 the password, is refused because of a `$` value in the line, a second line
 names that cvar. An alias, a key or a cvar's value that a server wrote counts
 as that server's text when the player uses it, in a later game of their own
-too, the name of the game directory (`game`, `gamedir`) included, and so does
+too, the name of the game directory (`game`, `gamedir`) included. So does a
+file that it sent, when you run it with [exec](#exec-sent), and
 a text that a mod writes into a cvar, as that of the game that runs here; the
 player's own console, keys, aliases, config files and menus are not refused in
 this way (`import_md5` and `upscale_textures` have further limits, given
@@ -57,12 +59,43 @@ the search path: a name with a `..` between slashes is refused. The game that yo
 host in this program is not held to this: a file or an alias of yours that its
 text names is sent to it.
 
+A line of yours does not run where a server's value would choose what is done
+with something that is not the server's alone: the server could read it. A
+server's value is the value of a cvar that a server wrote, alone or together with
+words of yours (also a value of the running game's that was put back, one that a
+loaded savegame changed, and one that the engine derives from a value of a server's
+or of the running game's, as `gender` from `skin`); only a value that it wrote
+alone, or that follows from one, is the server's alone, and everything else in a
+line is somebody else's. Two kinds of line are not run. The
+first has a server's value in front of its first word, in it or at its end, also
+an empty one, and anything of somebody else's anywhere in the line: `$mode hello`
+and `say$mode hello`, where a server has set `mode`. The second is a line of
+`alias` or `bind` with a server's value anywhere in it and anything of somebody
+else's behind the name: `alias hi say $mode hello`. A value that is not the
+server's alone counts anywhere in such a line, in the name too, and so does a
+name of your own with a server's value in front of it, in it or at its end,
+also an empty one (`alias $mode hi`). No alias or key is made, so a name that
+was no alias before goes to the server as an unknown command when you use it. The
+console says `Not run: the value of mode counts as a server's, and it stands in
+this line's command, or beside other words in a line of alias or bind.` For an
+alias or a key, put the text in quotes: `alias hi "say $mode hello"` and
+`bind k "say $mode hello"` keep the `$mode`, the value comes in when the text
+runs, and the command is your own `say`. Or make the value yours: give the cvar
+another value first and then the one you want, since writing the same value
+again leaves it the server's. `$mode` with nothing else in the line runs, as
+`vstr mode` does, and so does `alias hi $mode`, where the server wrote the value
+alone. A line other than `alias` or `bind` whose command is a word or a value
+of your own, with a server's value further back (`say $mode hello`), runs as
+before.
+
 * **alias <name> <commands>**: Makes a new command of others, separated by
   `;`, which are put in quotes together: `alias zoomin "fov 40; sensitivity 1"`.
   Without arguments, lists the aliases. <a id="started-text"></a>An alias may
   run itself again if it holds a `wait`: such a loop runs once a frame for as
   long as the game does, and while it runs nothing that you type and no key's
-  command has its turn. Without a `wait` it would never end, so what the
+  command has its turn. That is so too when the loop changes the game directory:
+  only a loop that goes on in the config files of the directory it changes to
+  lets what you type run. Without a `wait` it would never end, so what the
   commands of one frame can start is limited, whether by an alias, `vstr`,
   `exec` or a change of the `game` directory: 1 MiB of text, where a short text
   counts as 256 bytes, a short file as 1 KiB and a change of the directory as
@@ -76,10 +109,15 @@ text names is sent to it.
   either limit the console says `Stopped at "<command>": too much
   text started by other text in one frame.`, all that the commands of that
   frame had queued is dropped, the rest of a config file too, and the game goes
-  on. What you type afterwards runs. What a server sends
-  or makes run is counted by itself, the change of the directory as 256 KiB,
-  and the line says `a server's`: then only its text is dropped, not that of
-  your config files.
+  on. What you type afterwards runs. What a server, or the game that you host
+  in this program, sends or makes run is counted by itself, over the whole
+  frame, the change of the directory as 256 KiB, which is four changes at most,
+  and the line says `a server's`: then only its text is dropped, and with it the
+  rest of a file of yours that the server itself ran with `exec`, or that a line
+  of yours ran by a server's value (`exec $mode`). Your config files that run
+  again because the server changed the directory are kept. A connect message
+  that changes the directory uses up the same count, and one change more than is
+  left of it ends the connection, with a line that says so.
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
   to bind several weapons on one key. The list is provided as a list of
@@ -96,6 +134,13 @@ text names is sent to it.
   that ends in `.cfg`, and so may a key, an alias or a `$` value that it
   wrote: no console dump, log or download is run for it. A name that a file
   of yours gives in its own words is not held to that.
+  <a id="exec-sent"></a>A file that a server sent since the program started
+  runs as that server's text, whoever gives the `exec`: what only you may give
+  is refused in it, its settings and keys are not saved, and the console says
+  `execing <file>, which a server sent: its lines count as a server's.` The
+  file counts and not its name: one of your own in its place is yours. A file
+  that an earlier start of the program got runs as yours too, since nothing in
+  it says who sent it.
   The command buffer holds 32 KiB. If the file and the commands
   that wait do not fit in it, none of the file runs and the console says
   `No room in the command buffer, not run: <file> (none of its settings
@@ -189,17 +234,21 @@ text names is sent to it.
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
 
-* **condump <name>**: Writes the console's text to `<name>.txt` in the
+* **condump <name>**: Writes the console's text to `<name>.txt` in the <a id="condump"></a>
   write directory. The directories of the name are made, but a name that
   needs a directory that is not there yet and has a `.` in its name is
-  refused, and nothing is made.
+  refused, and nothing is made. A file of that name is replaced. Only you may give
+  the command, since `exec` would run what a server had printed as your own words:
+  in the lines in which [record](#no-replace) replaces no file, it writes none.
 
 * **download <filename>**: Asks the server for a file, named from the game
   directory (`maps/q2dm1.bsp`). One file is downloaded at a time: while
   another is under way the command is refused with a message, and works
   again when that one has ended. It is also refused while a new level is
   on its way from the server. When a new level comes, a download the
-  player started stops, and what came of it stays in `<filename>.tmp`.
+  player started stops, and what came of it stays in `<filename>.tmp`. So
+  does a download when the game directory changes under it, with a line in the
+  console: nothing of it is written into the new one.
   The same command asks for the file from its start again; a level that
   needs the file goes on from what is there. If the server never answers a
   request, the command stays refused until `reconnect`, or until the next
@@ -276,7 +325,10 @@ text names is sent to it.
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
   missing, the game ends with a message in the console when that file is
-  read: at the load, or on coming back to that level.
+  read: at the load, or on coming back to that level. While you are connected to
+  a server and the game directory in use is another than the one that comes back
+  when the connection ends, `load` is refused with `Not loaded: ...`; type
+  `disconnect` first.
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
@@ -368,9 +420,9 @@ text names is sent to it.
   best result so far, its limit and what it gave up. The run's `timedemo`
   is never saved: `config.cfg` keeps the player's. A `timedemo` line that
   the player types during a run does not stop it, `optimize cancel` does:
-  the value takes effect when the run ends, the console says so, and it is
-  saved only if the cvar is archived. `report` prints the last report
-  again, the player's settings' line first; `undo` puts back the B side and
+  the value takes effect when the run ends (the console says so when it is
+  not the run's own value, 1), and it is saved only if the cvar is archived.
+  `report` prints the last report again, the player's settings' line first; `undo` puts back the B side and
   A/B state from before the last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
   not a finite number. Run it with no local multiplayer
@@ -386,7 +438,15 @@ text names is sent to it.
 
 * **record <name>**: Records the game being played to `demos/<name>.dm2`
   in the write directory. The directories of the name are made, with the
-  exception that `condump` has.
+  exception that `condump` has. A demo of that name is replaced when you give
+  the command: type it, or have it in a key, an alias or a file of yours, the
+  config files that run again after a server changed `game` included. <a id="no-replace"></a>
+  A line that counts as a [server's](#server-text) or a demo's replaces no file
+  that is there, a link included: nothing is written, and the console says so and
+  names the cvar if a `$` value is why. What such a line runs or makes, a file,
+  an alias or a key of yours too, counts as one, and so does the text that a game
+  which runs in this program sends you, and an `rcon` command to it; on a dedicated
+  server `rcon` counts as its console. A name that is free works for all of them.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at
@@ -430,6 +490,14 @@ text names is sent to it.
   is the engine's own slot and is refused too, in upper or lower case. Like
   `load`, `map`, `gamemap` and `demomap` it is refused in the text of
   [another server or a demo](#server-text).
+
+* **serverrecord <name>**: Records the game that runs in this program, or on
+  this dedicated server, to `demos/<name>.dm2` in the write directory: every
+  entity and every message, but not what belongs to one player alone, for a tool
+  that merges demos. It works in a level, one at a time; `serverstop` ends it, and
+  so does the end of the game. A name with a slash, a backslash or `..` is
+  refused. Whether a demo of that name is replaced depends on who gives the line,
+  as for [record](#no-replace).
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.

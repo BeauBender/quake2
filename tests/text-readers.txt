@@ -18,7 +18,9 @@
 scripts/bench/adapters/null.sh|1|git ls-tree --name-only "$1"|names at the top, for *.make
 scripts/bench/adapters/quake2.sh|2|git archive ...|the tree of an engine build, whose Makefile reads no text; a message
 scripts/bench/adapters/quake2.sh|1|git ls-tree --name-only "$1"|names at the top, for *.make
+scripts/bench/core/lock.sh|1|for _lf_d in "${BENCH_LOCK_HELD:?}"/*|the state of the lock
 scripts/bench/core/lock.sh|1|for _ls_d in "${BENCH_LOCK_HELD:?}"/*|the state of the lock
+scripts/bench/core/lock.sh|1|for _lu_f in "${BENCH_LOCK_HOLD:?}/$_lu_x".[0-9]*|the state of the lock
 scripts/capacity-split.sh|1|docs|a label of the cards
 scripts/check-vendored.sh|2|find ...|third_party/
 scripts/ci-checks.sh|1|git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD|the names of the changed paths, for the selection of CI
@@ -26,6 +28,7 @@ scripts/ci-select.sh|2|git cat-file blob ...|tests/ci-map.txt and tests/ci-check
 scripts/dedupe-runbook-index.sh|2|docs/runbook|tests/check-runbook-dedupe.sh runs it, in the short check
 scripts/dedupe-runbook-index.sh|1|git cat-file blob "$sha:$index"|the same
 scripts/ios-device.sh|2|cp -R "$sroot/$app" "${d:?}/Quake2.app"|scratch
+scripts/ios-device.sh|1|cp -R ../person.app/. ...|a message
 scripts/ios-device.sh|1|cp -R stuff/ios/profile-app ...|a message
 scripts/ios-device.sh|1|find a destination ...|a message
 scripts/ios-sim.sh|1|cp -R "${a#IOS_BUNDLE_DATA=}/." "$r/Quake2.app/"|a stand-in of make, on the data of a self-test
@@ -55,7 +58,7 @@ stuff/fngen/fnproto.sh|1|grep -rhoP ...|src/game, by hand
 stuff/fngen/fntable.sh|1|grep -rhoP ...|src/game, by hand
 stuff/mmgen/mmproto.sh|1|grep -rzhoP ...|src/game, by hand
 stuff/mmgen/mmtable.sh|1|grep -rzhoP ...|src/game, by hand
-tests/check-bench-quake2.sh|6|cp -R ...|scripts/bench, and copies of it
+tests/check-bench-quake2.sh|9|cp -R ...|scripts/bench, scripts/lib and scripts/metalfx-report, and copies of them
 tests/check-bench-quake2.sh|2|find . -maxdepth 1 -type f|the names at the top before and after the check, against each other
 tests/check-bench.sh|4|cp -R ...|scripts/bench and scripts/lib
 tests/check-bench.sh|5|doc...|a scratch repository
@@ -94,13 +97,13 @@ tests/check-pre-commit-hook.sh|2|git -C "$tmp/...|scratch repositories
 tests/check-pre-push-hook.sh|1|doc/x.md|a scratch repository
 tests/check-pre-push-hook.sh|2|w ls-tree ...|a scratch repository
 tests/check-readers-of.sh|5|docs/runbook...|a scratch repository
-tests/check-ref-metal.sh|5|cp -R "$rm_dir" ...|src/client/refresh/metal
+tests/check-ref-metal.sh|6|cp -R "$rm_dir" ...|src/client/refresh/metal
 tests/check-ref-metal.sh|2|find "$d" -type ...|src/client/refresh/metal
 tests/check-ref-metal.sh|2|find failed ...|a message
 tests/check-ref-metal.sh|1|grep -rlF 'SDL_GetWindowSafeArea(' "$1"|src/, and scratch
 tests/check-ref-metal.sh|1|grep -rqw 'rm_rtt_wblur' "$rm_dir"|src/client/refresh/metal
 tests/check-ref-metal.sh|1|os.listdir(readers)|src/client/refresh/metal/common
-tests/check-ref-metal.sh|2|os.walk(top)|src/client/menu, and src/client/refresh/metal
+tests/check-ref-metal.sh|3|os.walk(top)|src/client/menu, and src/client/refresh/metal
 tests/check-require-guards.sh|1|for _e in "$root"/* "$root"/.[!.]*|links to the whole tree, for one other check in it: each is judged by its own lines
 tests/check-require-guards.sh|1|git archive "$real_git"|a stand-in of git that has no archive
 tests/check-static-modules.sh|1|docs/decisions/0008|a message
@@ -111,3 +114,5 @@ tests/metalfx-report-helper.py|2|copytree(src, dst)|reports of the self-test
 tests/metalfx-report-helper.py|4|os.listdir(...|scratch
 tests/unit/main.c|1|opendir(path)|the suite's scratch directory
 tests/unit/test_md5import.c|1|opendir(dir)|the suite's scratch directory
+scripts/bench/core/lock.sh|1|for _ls_x in "$_ls_d"/*|the state of the lock
+tests/unit/test_menu_slots.c|1|scandir(...|the suite's scratch directory

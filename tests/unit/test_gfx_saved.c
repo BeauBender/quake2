@@ -35,6 +35,7 @@
 #include "stub_client.h"
 #include "../../src/client/header/upscale.h"
 #include "../../src/client/menu/header/vidrules.h"
+#include "../../src/client/refresh/metal/common/rm_fx_fallback.h"
 #define Char_Event gs_Char_Event
 #define Key_Event gs_Key_Event
 #define Key_KeynumToString gs_Key_KeynumToString
@@ -262,6 +263,7 @@ gs_show(const char *text)
 menuframework_s *gs_active(void) { return stub_real_menus ? M_GetActiveMenu() : gs_menu; }
 void M_Keydown(int key) { }   /* cl_keyboard.c's above */
 qboolean joy_altselector_pressed;
+qboolean touch_in_use;
 gamepad_labels_t joy_current_lbls;
 void IN_GetClipboardText(char *out, size_t n) { out[0] = '\0'; }
 int IN_SetClipboardText(const char *s) { return 0; }
@@ -411,7 +413,7 @@ TEST(gfx_preset_over_a_server_value_is_saved)
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
 			const char *cv = VidRules_GfxRow(i)->cvar;
-			const char *want = VidRules_GfxValue(p, i, 1);
+			const char *want = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
 
 			gs_setup();
 			gs_set(true, cv, "7");
@@ -459,7 +461,18 @@ static void GsBind_f(void) { Key_SetBinding('g', "t_gs_apply"); }
 
 static void GsClose_f(void) { gs_force_off(); }
 static void GsDrop_f(void) { Cbuf_ResetSource(); gs_force_off(); }
-static void GsDraw_f(void) { gs_menu->draw(gs_menu); }
+/* as sdl3.c does with a quit */
+static void GsQuit_f(void) { const cbufline_t line = Cbuf_BeginKey(); gs_force_off(); Cbuf_EndKey(line); }
+static const char *gs_begins;	/* what the renderer puts in r_anisotropic as that frame begins */
+static void
+GsDraw_f(void)
+{
+	if (gs_begins)
+	{
+		Cvar_Set("r_anisotropic", gs_begins);
+	}
+	gs_menu->draw(gs_menu);
+}
 static void GsActions_f(void) { gs_item("preset actions...", true); }
 
 static void
@@ -472,6 +485,7 @@ gs_commands(void)
 		Cmd_AddCommand("t_gs_bind", GsBind_f);
 		Cmd_AddCommand("t_gs_close", GsClose_f);
 		Cmd_AddCommand("t_gs_drop", GsDrop_f);
+		Cmd_AddCommand("t_gs_quit", GsQuit_f);
 		Cmd_AddCommand("t_gs_draw", GsDraw_f);
 		Cmd_AddCommand("t_gs_actions", GsActions_f);
 	}
@@ -980,7 +994,7 @@ TEST(vidapply_apply_and_preset_restart_once)
 		gs_close(&s_opengl_menu);
 		gs_frame();
 		T_EQ_INT(gs_restarts, 1);
-		T_EQ_STR(Cvar_VariableString("r_md5"), VidRules_GfxValue(p, 5, 1));
+		T_EQ_STR(Cvar_VariableString("r_md5"), VidRules_GfxValue(p, 5, 1, VIDMFX_ALL));
 	}
 
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
@@ -1162,7 +1176,7 @@ TEST(vidapply_preset_shown_after_a_mode_that_does_not_apply)
 	gs_leave();
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1);
+		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1, VIDMFX_ALL);
 
 		Cvar_Get(VidRules_GfxRow(i)->cvar, "0", CVAR_ARCHIVE);
 		Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
@@ -1378,25 +1392,31 @@ gs_server_runs(const char *renderer, const char *cvar, const char *value)
 /* what a server wrote, put back over a value that is the player's, would be saved as theirs: it is not put back */
 TEST(vidapply_a_server_value_never_becomes_the_players)
 {
-	/* the item moved, then a preset with "apply", and another renderer starts */
-	gs_server_runs("metal", "r_presentation", "1");
-	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
-	gs_step("presentation", 1);
-	gs_step("presentation", 1);
-	gs_step("graphics preset", -1);
-	while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && gs_step("graphics preset", -1))
+	/* the item moved, to Ray traced or, without the temporal scaler, past two modes that do not apply, then a preset with
+	   "apply", and another renderer starts */
+	for (int all = 0; all < 2; all++)
 	{
+		gs_server_runs("metal", "r_presentation", "1");
+		Cvar_Set("r_metalfx_modes", all ? "15" : "3");
+		Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
+		gs_step("presentation", 1);
+		gs_step("presentation", 1);
+		T_EQ_STR(gs_saved("r_presentation"), all ? "3" : GS_UNSAVED);
+		gs_step("graphics preset", -1);
+		while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && gs_step("graphics preset", -1))
+		{
+		}
+		gs_item("apply", true);
+		gs_close(&s_opengl_menu);
+		T_EQ_STR(gs_saved("r_presentation"), "0");
+		gs_line(true, "set vid_renderer soft\n");
+		gs_frame();
+		T_EQ_STR(Cvar_VariableString("r_presentation"), "1");	/* the preset is put back too, and this is the server's again */
+		T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
+		gs_set(false, "r_presentation", "0");
+		gs_line(false, "set vid_renderer gl3\n");
+		Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	}
-	gs_item("apply", true);
-	gs_close(&s_opengl_menu);
-	T_EQ_STR(gs_saved("r_presentation"), "0");
-	gs_line(true, "set vid_renderer soft\n");
-	gs_frame();
-	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");	/* the preset is put back too, and this is the server's again */
-	T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
-	gs_set(false, "r_presentation", "0");
-	gs_line(false, "set vid_renderer gl3\n");
-	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 
 	/* the player's own line, a key's say, then the item */
 	gs_server_runs("metal", "vid_gamma", "3");
@@ -1420,21 +1440,31 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_line(false, "set vid_renderer gl3\n");
 	gs_set(false, "vid_gamma", "1");
 
-	/* a change at once */
-	gs_server_runs("gl1", "r_anisotropic", "4");
-	gs_item("aniso filtering", false);
-	T_CHECK(Menu_SlideItem(gs_menu, 1));
-	gs_line(false, "set r_anisotropic 2\n");
-	VID_MenuTick();	/* the lines of a frame run before the renderer draws it */
-	gs_menu->draw(gs_menu);
-	T_EQ_STR(gs_saved("r_anisotropic"), "2");
+	/* a change at once; a line with the server's own number is the player's too */
+	gs_commands();
+	for (int n = 2; n <= 4; n += 2)
+	{
+		gs_server_runs("gl1", "r_anisotropic", "4");
+		gs_item("aniso filtering", false);
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		gs_line(false, va("set r_anisotropic %d\n", n));
+		if (n == 2)
+		{
+			gs_line(false, "t_gs_draw\n");	/* a line that draws takes it for no refusal */
+		}
+		VID_MenuTick();	/* the lines of a frame run before the renderer draws it */
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(gs_saved("r_anisotropic"), va("%d", n));
+	}
 
 	/* a presentation that does not apply leaves the player's line alone */
 	gs_server_runs("metal", "r_presentation", "1");
+	Cvar_Set("r_metalfx_modes", "3");	/* no temporal scaler: Ray traced does not apply either */
 	gs_line(false, "set r_presentation 3\n");
 	gs_step("presentation", 1);	/* Retro, awaiting review */
 	T_EQ_STR(gs_saved("r_presentation"), "3");
 	gs_step("presentation", 1);	/* and the one after it */
+	T_EQ_STR(s_pres_list.generic.statusbar, "needs the MetalFX temporal scaler");
 	T_EQ_STR(gs_saved("r_presentation"), "3");
 	gs_set(false, "r_presentation", "0");
 
@@ -1604,7 +1634,7 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 			RTPreset_SetDir(t_tmpdir());
 			for (int i = 0; fit && i < VidRules_GfxNum(); i++)
 			{
-				const char *v = VidRules_GfxValue(VIDGFX_PERFORMANCE, i, 1);
+				const char *v = VidRules_GfxValue(VIDGFX_PERFORMANCE, i, 1, VIDMFX_ALL);
 
 				Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
 			}
@@ -2228,6 +2258,69 @@ TEST(try_the_players_own_line_stands)
 	gs_teardown();
 }
 
+/* FIX504: a server changes the game directory while the question waits, which writes config.cfg with the old three and
+   runs it as the player's text, and the restart that follows starts another renderer or gets no window: the old three
+   come back, and are what is saved all the time */
+TEST(try_the_game_directory_changes_while_it_asks)
+{
+	static const struct { const char *full, *item, *fails; int step; } cases[] = {
+		{ "1", "fullscreen", NULL, 1 }, { "2", "fullscreen", NULL, -1 }, { "1", "video mode", NULL, 1 },
+		{ "1", "renderer", NULL, -1 }, { "1", "renderer", "metal", -1 },
+	};
+
+	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
+	{
+		char old[32];
+
+		Q_strlcpy(old, va("metal 6 %s ", cases[c / 2].full), sizeof(old));
+		gs_full = cases[c / 2].full;
+		gs_move(0);
+		gs_full = "0";
+		gs_step(cases[c / 2].item, cases[c / 2].step);
+		gs_item("apply", true);
+		gs_frame();
+		gs_frame();
+		T_CHECK(gs_asks());
+		gs_write();
+		gs_line(false, gs_buf);
+		gs_fails = cases[c / 2].fails;
+		gs_fails_with = "vid_renderer";
+		gs_no_window = true;
+		VID_Restart_f();
+		gs_frame();
+		T_CHECK(gs_asks());
+		T_CHECK(strcmp(gs_screen(false), old));
+		T_EQ_STR(gs_screen(true), old);
+		gs_fails = NULL;
+		if (c & 1)
+		{
+			gs_item(GS_NO, true);
+		}
+		cls.realtime += 60000;
+		gs_frame();
+		T_EQ_STR(gs_screen(false), old);
+		T_EQ_STR(gs_screen(true), old);
+		T_EQ_STR(vid_loaded_renderer, "metal");
+	}
+
+	/* the mode that ran was a server's, and the player types it now: theirs, and saved */
+	gs_move(0);
+	gs_set(true, "r_mode", "8");
+	gs_restart();
+	M_Menu_Video_f();
+	M_Menu_Video_f();
+	gs_step("video mode", 1);
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_CHECK(gs_asks());
+	gs_line(false, "set r_mode 8\n");
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(true), "metal 8 0 ");
+	gs_teardown();
+}
+
 /* "apply" with nothing changed: no restart, no question, no value written, a server's stays the server's */
 TEST(try_apply_with_nothing_changed)
 {
@@ -2309,7 +2402,7 @@ TEST(try_leftovers_of_slice_d)
 	Cvar_Set("r_hdr_headroom", "4");
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1);
+		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1, VIDMFX_ALL);
 
 		Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
 	}
@@ -2323,15 +2416,78 @@ TEST(try_leftovers_of_slice_d)
 	gs_leave();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
 
+	/* FIX504: nor when the frame that the line draws is the one in which the renderer refuses it, which makes what it
+	   writes the player's, the server's old value too; nor where they typed another number before (took is over then,
+	   FIX443). And it is the server's again after a refusal in a server's line, or in the frame after any line. */
+	static const struct { const char *typed, *before, *inside, *after; qboolean server; } rows[] = {
+		{ NULL, "2", NULL, NULL, false }, { NULL, NULL, "4", NULL, false }, { "16", NULL, "4", NULL, false },
+		{ NULL, NULL, "4", NULL, true }, { NULL, NULL, "2", NULL, true },
+		{ NULL, NULL, NULL, "4", false }, { NULL, NULL, NULL, "2", false }, { NULL, NULL, NULL, "4", true },
+	};
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		gs_server_runs("gl1", "r_anisotropic", "4");
+		cls.key_dest = key_menu;
+		gs_said[0] = '\0';
+		gs_item("aniso filtering", false);
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		if (rows[i].typed)
+		{
+			gs_line(false, va("set r_anisotropic %s\n", rows[i].typed));
+			VID_MenuTick();
+		}
+		if (rows[i].before)
+		{
+			Cvar_Set("r_anisotropic", rows[i].before);	/* the renderer's frame */
+		}
+		gs_begins = rows[i].inside;
+		gs_line(rows[i].server, "t_gs_draw\n");
+		gs_begins = NULL;
+		/* until the page puts it back, the step, and what the renderer made of it in no line, is the player's (FIX443) */
+		T_EQ_STR(gs_saved("r_anisotropic"), rows[i].before ? "2" : rows[i].after ? "8" : GS_UNSAVED);
+		T_EQ_STR(gs_said, "");
+		if (!rows[i].before)
+		{
+			VID_MenuTick();	/* the lines of a frame run before the renderer draws it */
+		}
+		if (rows[i].after)
+		{
+			Cvar_Set("r_anisotropic", rows[i].after);
+		}
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+		T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+		T_EQ_STR(gs_said, "The renderer does not take this.\nThe old setting is back:\naniso filtering");
+		gs_set(false, "r_anisotropic", "0");
+	}
+
+	/* the item moved on and back in one frame: the server's number is the player's choice (FIX443), and no refusal */
 	gs_server_runs("gl1", "r_anisotropic", "4");
 	gs_item("aniso filtering", false);
-	T_CHECK(Menu_SlideItem(gs_menu, 1));
-	Cvar_Set("r_anisotropic", "2");	/* the renderer's frame */
+	T_CHECK(Menu_SlideItem(gs_menu, 1) && Menu_SlideItem(gs_menu, -1));
 	gs_line(false, "t_gs_draw\n");
-	gs_menu->draw(gs_menu);
-	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
-	T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+	T_EQ_STR(gs_saved("r_anisotropic"), "4");
 	gs_set(false, "r_anisotropic", "0");
+
+	/* an old value of the player's own stays theirs; what a server's line draws is theirs again with the next frame */
+	for (int server = 0; server < 2; server++)
+	{
+		gs_open("gl1");
+		gs_leave();
+		gs_set(false, "r_anisotropic", "4");
+		gs_restart();
+		M_Menu_Video_f();
+		gs_item("aniso filtering", false);
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		gs_begins = "4";
+		gs_line(server, "t_gs_draw\n");
+		gs_begins = NULL;
+		T_EQ_STR(gs_saved("r_anisotropic"), server ? GS_UNSAVED : "4");
+		VID_MenuTick();
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(gs_saved("r_anisotropic"), "4");
+		gs_set(false, "r_anisotropic", "0");
+	}
 	gs_teardown();
 }
 
@@ -2355,7 +2511,7 @@ gs_in_force(int p)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *cv = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(p, i, 1);
+		const char *cv = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
 
 		if (v)
 		{
@@ -2586,7 +2742,7 @@ gs_in_force_but(int p, const char *cvar, const char *value)
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
 		const char *cv = VidRules_GfxRow(i)->cvar;
-		const char *v = strcmp(cv, cvar) ? VidRules_GfxValue(p, i, 1) : value;
+		const char *v = strcmp(cv, cvar) ? VidRules_GfxValue(p, i, 1, VIDMFX_ALL) : value;
 
 		if (v)
 		{
@@ -2789,7 +2945,7 @@ TEST(gfxleave_back_is_no_change)
 			gs_custom(0);
 			for (int i = 0; p < VIDGFX_CUSTOM && i < VidRules_GfxNum(); i++)
 			{
-				const char *v = VidRules_GfxValue(p, i, 1);
+				const char *v = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
 
 				gs_line(true, va("set %s %s\n", VidRules_GfxRow(i)->cvar, v ? v : "0"));
 			}
@@ -3224,7 +3380,8 @@ TEST(gfxleave_apply_asks_about_the_three_alone)
 }
 
 /* The window's close button, as "quit" does, closes the menu before the engine ends and writes the configuration, with
-   no frame between: the preset is saved. sdl3.c is not linked here, so its order is read as text. */
+   no frame between: the preset is saved, also where the client reads the quit while a server's line runs (FIX513).
+   sdl3.c is not linked here, so its order is read as text, and tests/menu/menukey_test.c runs its lines. */
 TEST(gfxleave_the_window_closed_keeps_it)
 {
 	const char *text = gs_file("src/client/input/sdl3.c"), *at, *off, *quit;
@@ -3236,13 +3393,16 @@ TEST(gfxleave_the_window_closed_keeps_it)
 	quit = strstr(at, "\t\t\t\tCom_Quit();\n");
 	T_CHECK(off && quit && off < quit && quit < strstr(at, "break;"));
 
-	gs_custom(2);
-	gs_choose(VIDGFX_QUALITY);
-	gs_force_off();
-	gs_in_force(VIDGFX_QUALITY);
-	T_EQ_STR(gs_screen(true), GS_OLD);
-	T_EQ_INT(gs_restarts, 0);
-	gs_custom_end();
+	for (int server = 0; server < 2; server++)
+	{
+		gs_custom(2);
+		gs_choose(VIDGFX_QUALITY);
+		gs_line(server, "t_gs_quit\n");
+		gs_in_force(VIDGFX_QUALITY);
+		T_EQ_STR(gs_screen(true), GS_OLD);
+		T_EQ_INT(gs_restarts, 0);
+		gs_custom_end();
+	}
 }
 
 /* cl_main.c is not linked here: each frame gives the question its time, and the configuration is written around it */
@@ -3281,7 +3441,7 @@ gs_running(int p)
 	gs_setup();
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *want = VidRules_GfxValue(p, i, 1);
+		const char *want = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
 
 		gs_set(false, VidRules_GfxRow(i)->cvar, want ? want : "1");
 	}
@@ -3333,14 +3493,14 @@ TEST(gfx_restart_only_for_a_setting_metal_takes_at_one)
 				want |= !strcmp(cv, at_restart[k]);
 			}
 			/* two values that no preset has */
-			for (int k = 0; k < 2 && VidRules_GfxValue(p, i, 1); k++)
+			for (int k = 0; k < 2 && VidRules_GfxValue(p, i, 1, VIDMFX_ALL); k++)
 			{
 				gs_running(p);
 				gs_set(false, cv, k ? "0.7" : "5");
 				gs_start();
 				gs_apply(p);
 				T_EQ_INT(gs_wants(), want);
-				T_EQ_STR(Cvar_VariableString(cv), VidRules_GfxValue(p, i, 1));
+				T_EQ_STR(Cvar_VariableString(cv), VidRules_GfxValue(p, i, 1, VIDMFX_ALL));
 			}
 		}
 	}
@@ -3538,7 +3698,7 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 		gs_set(true, cv, respelled[k][1]);
 		T_EQ_STR(gs_saved(cv), GS_UNSAVED);
 		gs_apply(VIDGFX_CUSTOM);   /* the item still reads Balanced */
-		T_EQ_STR(gs_saved(cv), VidRules_GfxValue(VIDGFX_BALANCED, gs_row(cv), 1));
+		T_EQ_STR(gs_saved(cv), VidRules_GfxValue(VIDGFX_BALANCED, gs_row(cv), 1, VIDMFX_ALL));
 	}
 
 	/* in the visit that wrote the preset, for a page that was opened; and the one that ran before, when Metal did not
@@ -3583,7 +3743,7 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 static void
 gs_left(const char *cv, const char *own)
 {
-	const char *want = VidRules_GfxValue(VIDGFX_BALANCED, gs_row(cv), 1);
+	const char *want = VidRules_GfxValue(VIDGFX_BALANCED, gs_row(cv), 1, VIDMFX_ALL);
 
 	gs_setup();
 	gs_apply(VIDGFX_BALANCED);
@@ -3630,7 +3790,7 @@ TEST(gfx_apply_leaves_every_row_set_by_hand)
 	}
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		gs_set(true, VidRules_GfxRow(i)->cvar, VidRules_GfxValue(VIDGFX_BALANCED, i, 1));
+		gs_set(true, VidRules_GfxRow(i)->cvar, VidRules_GfxValue(VIDGFX_BALANCED, i, 1, VIDMFX_ALL));
 	}
 	gs_apply(VIDGFX_CUSTOM);
 	T_EQ_INT(s_gfx_opened, VIDGFX_BALANCED);
@@ -3690,12 +3850,12 @@ TEST(gfx_apply_reads_a_strict_preset_word)
 		{
 			gs_running(p);
 			Cvar_Set(VIDGFX_SAVED_CVAR, saves[k].save);
-			gs_line(true, va("set r_anisotropic %s.0\n", VidRules_GfxValue(p, gs_row("r_anisotropic"), 1)));
+			gs_line(true, va("set r_anisotropic %s.0\n", VidRules_GfxValue(p, gs_row("r_anisotropic"), 1, VIDMFX_ALL)));
 			T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
 			gs_apply(VIDGFX_CUSTOM);
 			T_EQ_INT(s_gfx_opened, p);
 			T_EQ_STR(gs_saved("r_anisotropic"),
-				(saves[k].names == p) ? VidRules_GfxValue(p, gs_row("r_anisotropic"), 1) : GS_UNSAVED);
+				(saves[k].names == p) ? VidRules_GfxValue(p, gs_row("r_anisotropic"), 1, VIDMFX_ALL) : GS_UNSAVED);
 		}
 	}
 	gs_teardown();
@@ -3717,7 +3877,7 @@ TEST(gfx_apply_takes_no_preset_a_server_wrote)
 			const char *cv = VidRules_GfxRow(i)->cvar;
 
 			gs_line(true, va("set %s 7\n", cv));
-			gs_set(true, cv, VidRules_GfxValue(VIDGFX_BALANCED, i, 1));
+			gs_set(true, cv, VidRules_GfxValue(VIDGFX_BALANCED, i, 1, VIDMFX_ALL));
 		}
 		Q_strlcpy(vid_loaded_renderer, (own == 2) ? "soft" : "metal", sizeof(vid_loaded_renderer));
 		gs_apply(VIDGFX_CUSTOM);
@@ -3829,4 +3989,175 @@ TEST(alt_return_over_a_server_value_is_saved)
 		T_EQ_INT(gs_wants(), 1);
 	}
 	gs_teardown();
+}
+
+/* TASK193: "Ray traced" and the presets on a GPU without the temporal scaler, in the menu as slices D to F left it */
+
+/* the presentation's list, on the video page or on the tuning page over it, stepped with the keys until it shows mode */
+static menulist_s *
+gs_presentation(qboolean tuning, int mode)
+{
+	menulist_s *l;
+
+	if (tuning && gs_menu == &s_opengl_menu)
+	{
+		gs_item("ray tracing...", true);
+		gs_item("tuning...", true);
+	}
+	l = (menulist_s *)gs_item("presentation", false);
+	for (int i = 0; i < VIDPRES_COUNT && l->curvalue != mode; i++)
+	{
+		gs_step("presentation", (l->curvalue < mode) ? 1 : -1);
+	}
+	T_EQ_STR(Cvar_VariableString("r_presentation"), va("%d", mode));
+	return l;
+}
+
+/* every page closed, and the frame after; then the video page again */
+static void
+gs_again(void)
+{
+	gs_force_off();
+	gs_frame();
+	M_Menu_Video_f();
+}
+
+/* written as the item moves, the line under it says when it shows, one restart as the page is left; back to what runs is
+   no change; and where the renderer does not start with it, the old one is back and the menu says so */
+TEST(vidapply_ray_traced_is_chosen_like_the_others)
+{
+	for (int tuning = 0; tuning < 2; tuning++)
+	{
+		gs_open("metal");
+		T_EQ_STR(gs_presentation(tuning, VIDPRES_RTPRIMARY)->generic.statusbar, "the renderer restarts when you leave");
+		T_EQ_STR(gs_saved("r_presentation"), "3");
+		T_EQ_INT(gs_restarts, 0);
+		gs_leave();
+		T_EQ_INT(gs_restarts, 1);
+		gs_again();
+		T_EQ_INT(gs_restarts, 1);
+		T_EQ_INT(s_pres_list.curvalue, VIDPRES_RTPRIMARY);
+		T_EQ_STR(s_pres_list.generic.statusbar, "traced light in place of the lightmap");
+		T_EQ_STR(gs_said, "");
+
+		/* turned back, and on again: it is what runs */
+		gs_presentation(tuning, VIDPRES_STOCK);
+		gs_presentation(tuning, VIDPRES_RTPRIMARY);
+		gs_again();
+		T_EQ_INT(gs_restarts, 1);
+
+		/* turned back, and left */
+		gs_presentation(tuning, VIDPRES_STOCK);
+		T_EQ_INT(gs_restarts, 1);
+		gs_again();
+		T_EQ_INT(gs_restarts, 2);
+		T_EQ_STR(gs_saved("r_presentation"), "0");
+
+		/* Metal does not start with it */
+		gs_presentation(tuning, VIDPRES_RTPRIMARY);
+		gs_fails = "metal";
+		gs_fails_with = "r_presentation";
+		gs_fails_at = VIDPRES_RTPRIMARY;
+		cls.key_dest = key_menu;
+		gs_again();
+		T_EQ_INT(gs_restarts, 4);
+		T_EQ_STR(vid_loaded_renderer, "metal");
+		T_EQ_STR(gs_saved("r_presentation"), "0");
+		T_EQ_INT(s_pres_list.curvalue, VIDPRES_STOCK);
+		T_EQ_STR(gs_said, "The renderer did not start with this.\nThe old setting is back:\npresentation");
+		cls.key_dest = key_game;
+	}
+	gs_teardown();
+}
+
+/* a server's line has written r_presentation: before the page opened, the same value or another, and while it is open */
+TEST(vidapply_ray_traced_over_a_servers_value)
+{
+	for (int tuning = 0; tuning < 2; tuning++)
+	{
+		/* the server's Ray traced is shown, and is not the player's until they choose it */
+		gs_server_runs("metal", "r_presentation", "3");
+		gs_restarts = 0;
+		T_EQ_INT(gs_presentation(tuning, VIDPRES_RTPRIMARY)->curvalue, VIDPRES_RTPRIMARY);
+		gs_again();
+		T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
+		gs_presentation(tuning, VIDPRES_ENHANCED);
+		gs_presentation(tuning, VIDPRES_RTPRIMARY);
+		gs_again();
+		T_EQ_STR(gs_saved("r_presentation"), "3");
+		T_EQ_INT(gs_restarts, 0);
+
+		/* over the server's Enhanced: the player's, or, when Metal does not start with it, the server's again */
+		for (int fail = 0; fail < 2; fail++)
+		{
+			gs_server_runs("metal", "r_presentation", "1");
+			gs_presentation(tuning, VIDPRES_RTPRIMARY);
+			T_EQ_STR(gs_saved("r_presentation"), "3");
+			gs_fails = fail ? "metal" : NULL;
+			gs_fails_with = "r_presentation";
+			gs_fails_at = VIDPRES_RTPRIMARY;
+			gs_restarts = 0;
+			gs_again();
+			T_EQ_INT(gs_restarts, 1 + fail);
+			T_EQ_STR(Cvar_VariableString("r_presentation"), fail ? "1" : "3");
+			T_EQ_STR(gs_saved("r_presentation"), fail ? GS_UNSAVED : "3");
+		}
+
+		/* a server's line after the choice: the number that the player chose stays theirs, what runs is the server's */
+		gs_open("metal");
+		gs_presentation(tuning, VIDPRES_RTPRIMARY);
+		gs_line(true, "set r_presentation 3\n");
+		T_EQ_STR(gs_saved("r_presentation"), "3");
+		gs_line(true, "set r_presentation 0\n");
+		gs_again();
+		T_EQ_INT(gs_restarts, 0);
+		T_EQ_INT(s_pres_list.curvalue, VIDPRES_STOCK);
+		T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
+	}
+	gs_teardown();
+}
+
+/* FIX439: each preset on a GPU with the spatial scaler alone and on one with none, left and opened again after the
+   renderer's fallback: it reads its name, the line under it fits, a server's spelling of it is the player's again with
+   "apply", the restart is only for what changes, and "fit to this Mac" is live where there is a size to time */
+TEST(gfxleave_a_preset_without_the_temporal_scaler)
+{
+	for (int n = 0; n < VIDGFX_COUNT * 4; n++)
+	{
+		const int p = n / 4, rt = n & 1, mask = (n & 2) ? VIDMFX_OFF : (VIDMFX_OFF | VIDMFX_SPATIAL);
+		const char *text;
+
+		gs_custom(0);
+		gs_leave();
+		Cvar_Set("r_rt_available", rt ? "1" : "0");
+		Cvar_Set("r_metalfx_modes", va("%d", mask));
+		gs_set(false, "r_md5", "1");	/* Balanced's and Quality's, as r_retexturing is */
+		gs_restart();
+		M_Menu_Video_f();
+		gs_restarts = 0;
+		gs_choose(p);
+		text = s_gfx_list.generic.statusbar;
+		T_CHECK(strstr(text, (n & 2) ? "no MetalFX; on leaving" : "spatial") != NULL);
+		T_CHECK(strlen(text) <= 40 && !strcmp(text + strlen(text) - strlen("; on leaving"), "; on leaving"));
+		gs_leave();
+		T_EQ_INT(gs_restarts, p == VIDGFX_PERFORMANCE);
+		T_EQ_STR(gs_saved("r_presentation"), "0");
+		T_EQ_STR(gs_saved("r_metalfx"), (n & 2) ? "0" : "1");
+		T_EQ_INT(rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), mask), (n & 2) ? 0 : 1);
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, p);
+		gs_set(true, "r_metalfx", (n & 2) ? "0.0" : "1.0");
+		gs_item("apply", true);
+		T_EQ_STR(gs_saved("r_metalfx"), (n & 2) ? "0" : "1");
+		M_Menu_Video_f();
+		gs_item("preset actions...", true);
+		if (n & 2)
+		{
+			T_EQ_STR(gs_item("fit to this Mac", false)->statusbar, "no MetalFX scaler on this device");
+		}
+		T_EQ_INT((gs_item("fit to this Mac", false)->flags & QMF_GRAYED) != 0, (n & 2) != 0);
+	}
+	Cvar_Set("r_rt_available", "1");
+	Cvar_Set("r_metalfx_modes", "15");
+	gs_custom_end();
 }

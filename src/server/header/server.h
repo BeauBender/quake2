@@ -238,6 +238,7 @@ void Master_Packet(void);
 void SV_InitGame(qboolean oneclient);
 const char *SV_LevelNameRefusal(const char *levelstring);
 void SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave);
+void SV_MapAnew(char *levelstring);
 
 void SV_PrepWorldFrame(void);
 
@@ -246,6 +247,7 @@ typedef enum {RD_NONE, RD_CLIENT, RD_PACKET} redirect_t;
 extern char sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 
 void SV_FlushRedirect(int sv_redirected, char *outputbuf);
+void SV_CloseSockets(void);
 
 void SV_SendClientMessages(void);
 void SV_SendPrepClientMessages(void);

@@ -171,9 +171,12 @@ SV_DemoMap_f(void)
  *
  * Clears the archived maps, plays the inter.cin cinematic, then
  * goes to map jail.bsp.
+ *
+ * With anew the directory is cleared without a '*' too. That is done once
+ * the next map has loaded.
  */
 static void
-SV_GameMap_f(void)
+SV_GameMap(qboolean anew)
 {
 	char *map, mapvalue[MAX_QPATH];
 	int i;
@@ -206,7 +209,7 @@ SV_GameMap_f(void)
 	if (map[0] == '*')
 	{
 		/* wipe all the *.sav files */
-		SV_WipeSavegame("current");
+		anew = true;
 	}
 	else
 	{
@@ -276,7 +279,14 @@ SV_GameMap_f(void)
 	}
 
 	/* start up the next map */
-	SV_Map(false, map, false, false);
+	if (anew)
+	{
+		SV_MapAnew(map);
+	}
+	else
+	{
+		SV_Map(false, map, false, false);
+	}
 
 	/* archive server state */
 	Q_strlcpy(svs.mapcmd, map, sizeof(svs.mapcmd));
@@ -287,6 +297,12 @@ SV_GameMap_f(void)
 		SV_WriteServerFile(true);
 		SV_CopySaveGame("current", "save0");
 	}
+}
+
+static void
+SV_GameMap_f(void)
+{
+	SV_GameMap(false);
 }
 
 /*
@@ -329,8 +345,7 @@ SV_Map_f(void)
 	}
 
 	sv.state = ss_dead; /* don't save current level when changing */
-	SV_WipeSavegame("current");
-	SV_GameMap_f();
+	SV_GameMap(true);
 }
 
 /*
@@ -599,21 +614,21 @@ SV_ServerRecord_f(void)
 	/* open the demo file */
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
-	Com_Printf("recording to %s.\n", name);
-
 	if (!FS_CreatePathTry(name))
 	{
 		Com_Printf("ERROR: couldn't make the directory.\n");
 		return;
 	}
 
-	svs.demofile = Q_fopen(name, "wb");
+	svs.demofile = Q_fopen(name, Cmd_WriteMode("wb"));
 
 	if (!svs.demofile)
 	{
-		Com_Printf("ERROR: couldn't open.\n");
+		Cmd_WriteFailed();
 		return;
 	}
+
+	Com_Printf("recording to %s.\n", name);
 
 	/* setup a buffer to catch all multicasts */
 	SZ_Init(&svs.demo_multicast, svs.demo_multicast_buf,
@@ -689,7 +704,7 @@ SV_KillServer_f(void)
 	}
 
 	SV_Shutdown("Server was killed.\n", false);
-	NET_Config(false);   /* close network sockets */
+	SV_CloseSockets();
 }
 
 /*
@@ -816,5 +831,9 @@ SV_InitOperatorCommands(void)
 	Cmd_AddCommand("killserver", SV_KillServer_f);
 
 	Cmd_AddCommand("sv", SV_ServerCommand_f);
+
+	/* the stock game replaces the player's listip.cfg with it (FIX500) */
+	Cmd_AddPlayerSubcommand("sv", "writeip",
+		"sv writeip: refused from a server's or a demo's text\n");
 }
 

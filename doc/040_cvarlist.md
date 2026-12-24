@@ -75,7 +75,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   byte, or 64 or more characters is refused with a message and the old
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
   So is a change behind too many others in one frame (`alias` in
-  `doc/050_commands.md`).
+  `doc/050_commands.md`; for changes by a server's text the message comes once
+  in a frame, and one too many by its connect message ends the connection).
   Latched, and advertised in the server info. When a connection ends, the
   client returns to the directory that you chose, whatever a server set. If a
   demo or a game still runs on your computer at that moment, the client returns
@@ -257,9 +258,12 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   reasons these cannot be overridden: '.dll', '.dylib', '.lib', '.so' and
   '.a' to prevent downloading of libraries which could be injected into
   the Portmanbeau Quake II process. A name ending in '.cfg' is refused too
-  (any case), so that a downloaded script is never run as commands by
-  `exec`, at the next start or on every `game` change as `config.cfg` or
-  `autoexec.cfg`. A name ending in '.pak' is refused as well: the
+  (any case), so that a downloaded script is never run as commands
+  at the next start or on every `game` change as `config.cfg` or
+  `autoexec.cfg`. A text with another ending is taken: if you run it with
+  [exec](050_commands.md#exec-sent), its lines count as the server's until the
+  program ends; a file that an earlier start got runs as yours. A name ending
+  in '.pak' is refused as well: the
   filesystem mounts such a container ahead of the loose files of its
   directory, so a `config.cfg` or `autoexec.cfg` inside it would be run
   the same way. A name with no '/' (a file at the top of a game
@@ -735,11 +739,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
   "(restart)": the renderer takes the setting at a `vid_restart`, the
   others in the next frames. "Not set": Performance leaves the denoiser
-  as it is. Without ray tracing Balanced and Quality write
-  `r_presentation 0`. The two values marked "until timed" are
-  placeholders until the presets are timed. In the video menu a preset is
-  written as the page is left, as a page is opened from it, or by "apply"
-  with another renderer, video mode or fullscreen.
+  as it is. Without ray tracing or the MetalFX temporal scaler Balanced
+  and Quality write `r_presentation 0`, and without that scaler every
+  preset writes the `r_metalfx` the GPU runs in its place (`1`, or `0`
+  for none). The two values marked "until timed" are placeholders until
+  the presets are timed. In the video menu a preset is written as the
+  page is left, as a page is opened from it, or by "apply" with another
+  renderer, video mode or fullscreen.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
@@ -1093,6 +1099,16 @@ Metal, for which it restarts when the page is left. A scaler mode that
 marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
 skips it too.
 
+Under the scale the page says the size the 3D view is drawn at and the size
+it is shown at, in pixels: "drawn at 1280x720, shown at 2560x1440", or
+"drawn and shown at 2560x1440" where nothing is enlarged, with the other
+renderers too. The sizes are those of the frame behind the menu, so a change
+of the scale or the scaler shows at once, and one that waits for a restart
+shows after it. Without a map there is no 3D view, and the line says so.
+With the debug cvar `r_norefresh 1` the line keeps the last view's size. On a
+Mac with an `r_mode` below the window's pixels the frame itself is enlarged
+again on its way to the screen, and the line does not say so.
+
 * **r_hdr**: The Metal renderer's high dynamic range output. `0` (the
   default) draws as before, in 8 bits, byte for byte. `1` draws the
   frame into a 16-bit floating-point target and shows it on a layer in
@@ -1276,6 +1292,17 @@ skips it too.
   was held loads with the current value kept.
   In the menu it applies at once.
 
+* **metal_view_size**: Read only, set by the Metal renderer: the size the
+  last 3D view was drawn at and the size it was shown at, in pixels, as
+  `1280x720 2560x1440`. The second is the view's rectangle in the frame,
+  which `r_mode` and `viewsize` set; the two are the same where the view is
+  not enlarged, and with a scaler they are the input and the output of its
+  `metal_stats` line. On a Mac with an `r_mode` below the window's pixels the
+  frame is enlarged again on its way to the screen, which is not in it. The
+  line of the video menu's renderer options is made from it. A value written
+  to it is replaced as the next view is drawn; `r_norefresh 1` draws none.
+  Empty before the first map; not saved. Not set under other renderers.
+
 * **r_presentation**: The Metal renderer's presentation, the look of the
   whole picture, as one number; the "presentation" item of the video menu
   and of the Tuning screen, after which the renderer restarts by itself
@@ -1348,9 +1375,12 @@ skips it too.
   the default rows or fewer it says "temporal" while `r_metalfx` is
   yours; nor does it see `r_rt_direct_show`, which has no menu row.
   Models, the sky,
-  water, particles and the 2D layer stay stock. Retro and Ray traced are greyed in
-  the menu "awaiting review" until their look is accepted, and work from
-  the console; the values are never renumbered. Read at start-up and at
+  water, particles and the 2D layer stay stock. In the menu Retro is
+  greyed "awaiting review" until its look is accepted, Enhanced and Ray
+  traced are greyed "needs ray tracing" on a device without it, and Ray
+  traced "needs the MetalFX temporal scaler" on a GPU without that scaler
+  (`r_metalfx_modes`); the console sets each of them everywhere. The
+  values are never renumbered. Read at start-up and at
   `vid_restart`, which say which presentation runs in one line
   (`ref_metal: presentation: stock (r_presentation 0)`); a value the
   device cannot run, Enhanced or Ray traced without ray tracing or one
@@ -2508,15 +2538,18 @@ is.
   then "the controller's defaults", then "apply". The iOS touch controls do not count as a
   controller.
 
-* **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As
-  with the previous one, `-1` autodetects.
+* **joy_confirm**: Style of a controller's *confirm* and *cancel* buttons
+  in menus. As with the previous one, `-1` autodetects. The touch controls
+  of an iPhone or iPad do not follow it: there the button named "OK"
+  confirms and the one named "Back" cancels.
   - `-1`: *Autodetect*, sets to `1` if Nintendo gamepad, `0` otherwise
   - `0`: *Standard style* - SOUTH to confirm, EAST to cancel
   - `1`: *Japanese style* - EAST to confirm, SOUTH to cancel
 
 * **joy_sensitivity**: Simple sensitivity adjustment for yaw and pitch.
   Changing this applies a preset that adjusts the advanced cvars listed
-  below. Default `3`.
+  below. When a server changes it, its preset is in force for the session,
+  and `config.cfg` keeps your own values of those cvars. Default `3`.
 
 * **joy_advanced**: Show or hide the following advanced sensitivity
   cvars in the menu:
@@ -2888,6 +2921,27 @@ are not cvars. They belong to the Metal renderers.
   time in milliseconds, with ` frame` appended for the frame's last
   buffer; the frame's drawing is then committed on its own, so its time
   leaves out the wait for a drawable. A measuring aid. Read once.
+  A frame's GPU time is the sum of these lines up to and with the one
+  that ends in ` frame`; the benchmark and the MetalFX report both take
+  it so. The copy to the window is committed after that line, so its
+  time counts in the next frame's sum. The sum is not the time the GPU
+  was busy: buffers that ran at the same time count twice. In recorded
+  runs the sum over a timedemo was above its wall time by up to 11 % with
+  `r_vsync 0`, where the copy has a queue of its own, and by up to 0.6 %
+  with `r_vsync 1`.
+
+* **MTL_RT_STAGE_FAIL**: Development (FIX379): makes the native Metal
+  renderer refuse the render-stage pass that `r_rt_stage 1` asks for,
+  once its encoder is made (in the lighting resolve, where the shadows and
+  the ambient occlusion have no pass of their own, when it is asked for),
+  so the compute pass draws in its place. It takes exactly `all` (the
+  four effects), `shadows`, `ao`, `sun` or `water`, with any blanks after
+  it (the console's `setenv` leaves one). Not set, or empty, it refuses
+  none; any other text refuses none too and is told once on standard
+  error. With `r_rt_stage 0` it refuses nothing. Read each time the
+  ray-tracing scene opens: when the first ray-traced effect goes on, and
+  again when one goes on after the last was turned off (`r_rt_stats`
+  alone keeps the scene open too).
 
 * **MTL_RETRO_TIME**: When set (to anything, even empty) before the
   native Metal renderer draws its first Retro frame (`r_presentation

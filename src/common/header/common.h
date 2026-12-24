@@ -419,15 +419,16 @@ void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
 
-qboolean Cbuf_MayChangeGame(const char *dir);
+qboolean Cbuf_MayChangeGame(const char *dir, qboolean message);
 
-/* False, with a line, if the line that runs does not change the game */
-/* directory: text has started too much other text in this run of the */
-/* buffer, a server's in this frame (FIX507). True outside of the */
-/* buffer's lines. */
+/* False if the line that runs does not change the game directory, with a */
+/* line the first time: text has started too much other text in this run of */
+/* the buffer, a server's in this frame (FIX507). True outside of the */
+/* buffer's lines. message: a server's message names it, which takes from the */
+/* same count of that server's, and a no has no line (FIX516). */
 
-qboolean Cbuf_ConfigBegins(void);
-void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
+int Cbuf_ConfigBegins(void);
+void Cbuf_AddConfigText(const char *start, const char *rest, int held);
 
 /* The same for the exec of the player's own config files */
 /* (Qcommon_ExecConfigs). When they run because of a server, their lines */
@@ -492,6 +493,15 @@ void Cbuf_EndKey(cbufline_t line);
 
 /* around what a key of the player's does (IN_KeyEvent): it is the */
 /* player's, and outside every line, also while a server's line runs. */
+
+cbufline_t Cbuf_BeginSlots(void);
+
+/* up to Cbuf_EndKey, around a key on a page of saved games: what it queues */
+/* does not run if the game directory changes before (Cbuf_DropSlots, FIX517). */
+
+void Cbuf_DropSlots(void);
+
+/* called when the game directory has changed. */
 
 qboolean Cmd_ExecutingLine(void);
 
@@ -561,7 +571,7 @@ void Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
 /* the player-only registry (TASK284): Cmd_AddPlayerCommand registers */
 /* a command that a line holding a server's bytes */
 /* (Cbuf_ExecutingServerText) may not run, Cmd_AddPlayerSubcommand */
-/* the same for one first argument of a command (compared exactly), */
+/* the same for one first argument of a command (in any letter case), */
 /* Cmd_AddLocalCommand the same but for the text of the game that this */
 /* program runs, which may run it (TEXT_GAME, FIX455). */
 /* Cmd_ExecuteString prints the refusal and does not run the command. */
@@ -638,6 +648,13 @@ qboolean Cmd_SendRefused(const char *what);
 /* not go into a message (Cbuf_ExecutingLineForServer, FIX456): a command */
 /* that sends them asks it first. what is the command that is not sent. */
 
+const char *Cmd_WriteMode(const char *mode);
+void Cmd_WriteFailed(void);
+
+/* For a command that opens the file its argument names, by a server's text */
+/* too: the mode for Q_fopen, "wb" in mode, in which such a text */
+/* replaces no file, and the line in the console for a failure (FIX500). */
+
 void Cmd_ForwardToServer(void);
 
 /* adds the current command line as a clc_stringcmd to the client message. */
@@ -693,17 +710,35 @@ void Cvar_SetValueByPlayer(const char *var_name, float value);
 
 /* the same for a number, written as Cvar_SetValue writes it (FIX443) */
 
-void Cvar_SetByServer(const char *var_name, const char *value);
+qboolean Cvar_SetByServer(const char *var_name, const char *value);
 
 /* Cvar_Set for a value that a server's message gives, outside every */
-/* line, or for a server's value that the engine puts back: the value is */
-/* the server's (Cvar_ServerWrote, FIX454) */
+/* line: the value is the server's (Cvar_ServerWrote, FIX454). False if the */
+/* server has changed the game directory too often in this frame, and does not */
+/* change it now (Cbuf_MayChangeGame, FIX516) */
 
 void Cvar_SetBack(const char *var_name, const char *value, int whose);
 
 /* Cvar_Set for a value that the engine read out of a cvar earlier and */
 /* writes back: whose is what Cvar_ServerWrote said of it then, a TEXT_*, */
 /* and decides alone whose the value is */
+
+void Cvar_SetFrom(const char *var_name, const char *value, const char *from);
+void Cvar_SetValueFrom(const char *var_name, float value, const char *from);
+
+/* Cvar_Set and Cvar_SetValue for what the engine derives from the cvar from: */
+/* it is whose that one's value is, and where that is a server the player's */
+/* own stays in config.cfg (FIX482) */
+
+const char *Cvar_StricterOf(const char *a, const char *b);
+
+/* from, for a value that is derived from two cvars: the one whose owner may */
+/* do less */
+
+float Cvar_OwnNumber(const char *var_name);
+
+/* the player's own number, also while a server's is in force: the one that */
+/* config.cfg keeps, or else the default */
 
 cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
 
@@ -795,8 +830,8 @@ qboolean Cvar_Command(void);
 void Cvar_WriteVariables(const char *path);
 
 /* appends lines containing "set variable value" for all variables */
-/* with the archive flag set to true, but not what a server wrote, and */
-/* not the value Cvar_Borrow set. */
+/* with the archive flag set to true, but not what a server wrote or gave */
+/* rise to (Cvar_SetFrom), and not the value Cvar_Borrow set. */
 
 void Cvar_Init(void);
 
@@ -1019,6 +1054,11 @@ int FS_LoadFile2(const char *path, void **buffer, int pad);
 int FS_LoadFile(const char *path, void **buffer);
 #define FS_FileExists(path) (FS_LoadFile2(path, NULL, 0) >= 0)
 qboolean FS_FileInGamedir(const char *file);
+/* whether a server sent the file: asks, says so from now on, or no longer */
+typedef enum { SENT_ASK, SENT_MARK, SENT_CLEAR } sentfile_t;
+qboolean FS_ServerFile(FILE *f, sentfile_t what);
+/* whether a server sent the file that FS_FOpenFile found last (FIX514) */
+extern qboolean file_from_server;
 qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
@@ -1159,6 +1199,7 @@ void SCR_DebugGraph(float value, int color);
 
 void CL_Init(void);
 void CL_Drop(void);
+qboolean CL_DropChangesGame(void);
 void CL_Shutdown(void);
 void CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, qboolean renderframe);
 void Con_Print(char *text);
@@ -1216,6 +1257,7 @@ extern const char *sys_test_binary_dir;
 #endif
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);
+qboolean Sys_FileId(FILE *f, unsigned long long id[2]);
 void Sys_RemoveDir(const char *path);
 long long Sys_Microseconds(void);
 void Sys_Nanosleep(int);

@@ -320,6 +320,7 @@ typedef struct
 	FILE		*download; /* file transfer from server */
 	char		downloadtempname[MAX_OSPATH];
 	char		downloadname[MAX_OSPATH];
+	char		downloaddir[MAX_OSPATH]; /* FS_Gamedir() when it was asked for */
 	int			downloadnumber;
 	dltype_t	downloadtype;
 	int			downloadpercent;
@@ -664,7 +665,8 @@ void M_Tap (float x, float y);
 unsigned M_PageNumber (void);
 /* FIX505: the loading picture stands over the menu from now on, until the next M_Draw (SCR_BeginLoadingPlaque) */
 void M_Covered (void);
-/* and a press of the touch pad's button that Touch_PressedOn refused: Back leaves the menu under that picture */
+/* and a press of the touch pad's button that Touch_PressedOn refused: Back goes back all the same, but for one that would
+   end a run of the upscaler, unless the loading picture is over the menu (FIX513) */
 void M_UnseenPress (int key);
 qboolean M_TextFieldActive (void);
 void M_Draw (void);

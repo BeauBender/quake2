@@ -10,34 +10,37 @@ Card: #897. Plan: [the bench harness plan](../plans/bench-harness.md).
 
 ## Context
 
-Every heavy job on the shared build host takes the same lock today:
+Every heavy job on the shared build host takes the same lock today
+(2026-12-06, before slice 3b-2, which removed `bench_lock_acquire`,
+`bench_lock_enqueue`, `bench_lock_head` and `bench_lock_mine`):
 
 - The lock is one directory, `<state>/lock`, made with `mkdir`; of two
-  callers exactly one makes it (`scripts/bench/core/lock.sh`, lines 3-4).
+  callers exactly one makes it (`bench_lock_acquire` in
+  `scripts/bench/core/lock.sh`).
 - Waiters queue in arrival order, and only the waiter at the head of the
-  queue tries the `mkdir` (lock.sh, lines 26-33). A waiter polls every
-  `BENCH_LOCK_POLL` seconds for at most `BENCH_LOCK_WAIT` (3600 by default),
-  then exits 75 (lock.sh, lines 21-24).
+  queue tries the `mkdir` (`bench_lock_enqueue`, `bench_lock_head`). A waiter
+  polls every `BENCH_LOCK_POLL` seconds for at most `BENCH_LOCK_WAIT` (3600 by default),
+  then exits 75 (`bench_lock_acquire`).
 - The gate, the pin harness and the coverage check each run as one hold of
-  `bench.sh lock run` (`scripts/test.sh`, lines 60 and 107;
-  `scripts/pins.sh`, line 3683; `scripts/coverage.sh`, line 58). A timing
+  `bench.sh lock run` (`lock_self` in `scripts/pins.sh`; `scripts/test.sh`
+  and `scripts/coverage.sh` start themselves again under it). A timing
   run takes the same lock as a quiet lock shell, `lock run --quiet`
-  (`scripts/bench/bench.sh`, line 128). The host's own `heavy.sh` wrapper
+  (`need_lock` in `scripts/bench/bench.sh`). The host's own `heavy.sh` wrapper
   is not in this tree; the card reports that it always runs
   `bench.sh lock run`.
 - The command runs under the native supervisor
-  (`scripts/lib/supervise.c`, through `bench_bounded_run`; lock.sh,
-  lines 69-71 and 857). The lock is freed by the `EXIT`, `INT`, `TERM` and
+  (`scripts/lib/supervise.c`, through `bench_bounded_run`, called by
+  `bench_lock_run`). The lock is freed by the `EXIT`, `INT`, `TERM` and
   `HUP` traps of `bench.sh`, and never before the supervisor's `reaped`
-  event (lock.sh, lines 94-104).
+  event (`bench_lock_release`).
 - A `--quiet` hold writes the quiet marker `<state>/quiet` once the lock is
-  held (lock.sh, lines 470-485 and 810-814). Each timing run records
+  held (`bench_quiet_mark`). Each timing run records
   `quiet=yes` or `quiet=no` from its own snapshots
-  (`scripts/bench/core/snap.sh`, lines 311-329), and `baseline put` and
+  (`bench_quiet_flag` in `scripts/bench/core/snap.sh`), and `baseline put` and
   `drift` refuse to store a set with a run that was not quiet
-  (bench.sh, lines 48, 131-146, 243-245 and 288).
+  (`not_quiet`, asked by `cmd_baseline_put` and `cmd_drift` in bench.sh).
 - A nested call passes straight through only when its `BENCH_LOCK_TOKEN`
-  equals the holder's token (lock.sh, lines 49-53).
+  equals the holder's token (`bench_lock_mine`).
 
 A 10-day reading of the host's logs (2026-11-19 to 11-29, in #897) found
 the lock busy 45 % of the time, queues up to 6 deep, a mean wait of about
@@ -54,10 +57,15 @@ more heavy jobs ran at once only 16 % of the time on a load of about 3 on
 | `timing` | 1, alone | a measurement. Exclusive of every other grant: it waits for running work to drain and blocks new grants while it waits and while it runs. Its hold writes the quiet marker, as `lock run --quiet` does today |
 | `display` | 1 | the screen: a window capture, a full-screen run, Game Mode, anything that must own the display |
 | `simulator` | 1 | one booted iOS or tvOS simulator lane |
-| `cpu` | N = 2 | a counting slot for builds, gates, pin replays and checks |
+| `cpu` | N = 1 | a counting slot for builds, gates, pin replays and checks |
 | `exclusive` | 1, alone | the host to itself, for a flaky-test investigation. It drains and blocks as `timing` does, but writes no quiet marker and makes no measurement |
 
-N is a setting with 2 as its default; changing it is not a new record.
+N is a setting, `BENCH_LOCK_CPU`, and its default is 1: `bench_lock_run`
+passes the grant `--cpu-default 1` when it is not set, so two `cpu` jobs run
+together only under `BENCH_LOCK_CPU=2` or more. Changing it is not a new
+record. *Amended 2026-12-23 (TASK320): this record said 2, which is what the
+grant itself takes when it is given no count (`scripts/lib/grant.c`), as in the
+cases of slice 2 below; `lock run` has asked for 1 since slice 3b-2.*
 `timing` and `exclusive` each conflict with every grant. `display` and
 `simulator` conflict only with a second grant of themselves (and with
 `timing` and `exclusive`). A job that needs both the screen and a build
@@ -70,17 +78,17 @@ orchestrator:
 
 - **A bench case**: resource words on its `requires=` line. Today that line
   holds capabilities, and the adapter's preflight refuses an unknown word
-  (`scripts/bench/adapters/quake2.sh`, lines 347-397; the key is listed in
-  `scripts/bench/core/case.sh`, lines 24 and 41). The declaring slice
-  splits the five resource words out before the preflight sees the line.
+  (`q2_check_requires` in `scripts/bench/adapters/quake2.sh`; the key is
+  listed in `BENCH_CASE_KEYS` in `scripts/bench/core/case.sh`). The
+  declaring slice splits the five resource words out before the preflight sees the line.
   A bench case always takes `timing`, declared or not.
 - **A pins scenario**: one field in the scenario file of
   `scripts/pins/scenarios/`, read and dropped by the harness before the
   engine runs the file (a scenario is otherwise only `set <cvar> <value>`
-  lines, `doc/100_renderpins.md`, lines 80-83). Its exact form is written
+  lines, "Scenarios" in `doc/100_renderpins.md`). Its exact form is written
   in `doc/100_renderpins.md` by that slice.
 - **A check**: a field on its line in `tests/ci-map.txt` (the grammar is in
-  that file's header, lines 5-23, and in `scripts/ci-select.sh`).
+  that file's header and in `scripts/ci-select.sh`).
 - **An ad hoc command**: a `--needs <words>` argument to the wrapper (and to
   `bench.sh lock run`).
 - **No declaration means `cpu`.**
@@ -108,8 +116,8 @@ An entry point that runs several declared jobs in one hold (the gate,
    pids or `ps`: the grant is tied to a kernel-held object (an advisory
    lock on an open descriptor) that the kernel drops with the process.
    A supervisor that cannot empty its group (its 126) keeps the grant while
-   the group has a member, as the lock keeps it today (lock.sh,
-   lines 121-125 and 810-813).
+   the group has a member, as the lock keeps it today (`bench_bounded_untold`
+   records it, and `bench_lock_release` waits).
    The grant (`scripts/lib/grant.c`) runs its job in a process group of
    its own and frees the grant only once that group is gone: when the job
    has exited, it sends TERM to the group, then KILL after a grace
@@ -129,12 +137,17 @@ An entry point that runs several declared jobs in one hold (the gate,
    of the grant. Where the process table cannot be read at all, nothing
    shows that exit, so there it is only the KILL, and the grant's line says
    so.
+   *Amended 2026-12-23 (FIX425).* A granted `lock run` starts its command
+   only when no process group that an earlier hold recorded has a member,
+   the group that it was itself called from (its own or an ancestor's)
+   excepted: the lock shell waits for any other such group within
+   `BENCH_LOCK_WAIT`, then exits 75 ([the runbook](../runbook/FIX425.md)).
 5. **Quiet.** A `timing` grant writes the quiet marker as `lock run
    --quiet` does, and the per-run `quiet=` flag and the refusal of a set
    that was not quiet stay as they are. The quiet check's thresholds are
    not changed.
 6. **Unchanged.** `BENCH_LOCK=0` and a GitHub Actions runner take no lock
-   (`scripts/test.sh`, lines 60-70 and 82), the wait bound and its exit 75
+   (`lock_off` in `scripts/test.sh`), the wait bound and its exit 75
    stay, and `bench.sh lock status` shows every grant with its label and
    its set.
 
@@ -239,9 +252,9 @@ record 0016's freeze (point 5) would refuse.
   tree older than 3b-1), gains no other feature, and the card that retires it
   is its removal, below.
 - **What it costs while it lasts.** Every grant waits for `<state>/lock`, so
-  two grants that point 3 would run together (two `cpu` units, `cpu` beside
-  `display`) still run one after the other. The concurrency this record is
-  for starts with the removal, and slice 6 measures after it, not before.
+  two grants that point 3 would run together (two `cpu` units under
+  `BENCH_LOCK_CPU=2`, `cpu` beside `display`) still run one after the other.
+  The concurrency this record is for starts with the removal, and slice 6 measures after it, not before.
 - **The trigger.** Each `lock run` or lock shell that meets an older tree's
   holder in `<state>/lock` (waits for it, or runs under it) appends one line,
   `<UTC> met an older tree's holder in <state>/lock`, to `<state>/bridge.log`

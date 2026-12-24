@@ -181,7 +181,7 @@ static cvar_t *joy_ramp_time;
 static cvar_t *joy_outer_threshold;
 static cvar_t *joy_forwardsensitivity;
 static cvar_t *joy_sidesensitivity;
-static void IN_WriteJoyPreset(void (*set)(const char *var_name, float value));
+static void IN_JoySensitivityChanged(void);
 
 // Joystick's analog sticks configuration
 static sticklayout_t joy_active_layout;
@@ -319,7 +319,7 @@ static cvar_t *in_touch_swap;
 static touch_t touch;
 static SDL_JoystickID touch_joy_id;	// the virtual joystick, 0 when not attached
 static SDL_Joystick *touch_joy;		// our handle on it, to set its axes and buttons
-static qboolean touch_in_use;		// it is the controller in use
+qboolean touch_in_use;			// it is the controller in use
 
 // What was last handed to the virtual joystick
 static int touch_sent_axes[TOUCH_NUM_AXES];
@@ -702,7 +702,10 @@ IN_GamepadLabels_Changed(void)
 
 /*
  * Sets which gamepad button works as "confirm", and which
- * works as "cancel", in menus.
+ * works as "cancel", in menus. The touch pad's are drawn as "OK" and
+ * "Back" (Touch_Drawables) and are that whatever joy_confirm says
+ * (FIX513): it is the one controller that is open while it is in use,
+ * so no other one's button comes then.
  */
 static void
 IN_GamepadConfirm_Changed(void)
@@ -711,9 +714,9 @@ IN_GamepadConfirm_Changed(void)
 	joy_confirm->modified = false;
 	japanese_confirm = false;
 
-	if ( (requested < 0 && controller &&
+	if ( !touch_in_use && ((requested < 0 && controller &&
 		SDL_GetGamepadButtonLabel(controller, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B)
-		|| requested == 1 )
+		|| requested == 1) )
 	{
 		japanese_confirm = true;
 	}
@@ -1749,8 +1752,9 @@ IN_Update(void)
 					break;
 				}
 
-				/* the touch pad's button is for what the menu showed when the finger went down (FIX505); under the
-				   loading picture Back leaves the menu all the same */
+				/* the touch pad's button is for what the menu showed when the finger went down (FIX505); Back goes back
+				   all the same, but for one that would end a run of the upscaler, unless the loading picture is over
+				   the menu (FIX513) */
 				if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.which == touch_joy_id &&
 					cls.key_dest == key_menu && !Touch_PressedOn(&touch, btn, M_PageNumber()))
 				{
@@ -1932,10 +1936,16 @@ IN_Update(void)
 				break;
 
 			case SDL_EVENT_QUIT :
-				/* as "quit" does in a game: a page writes on closing what it still holds (TASK368) */
+			{
+				/* as "quit" does in a game: a page writes on closing what it still holds (TASK368), which is the
+				   player's, also where a server's line runs, whose "precache" reads the events too (FIX513) */
+				const cbufline_t line = Cbuf_BeginKey();
+
 				M_ForceMenuOff();
+				Cbuf_EndKey(line);
 				Com_Quit();
 				break;
+			}
 		}
 	}
 
@@ -2043,8 +2053,7 @@ IN_Update(void)
 
 	if (joy_sensitivity->modified)
 	{
-		/* a line wrote it, maybe a server's: each speed keeps its owner */
-		IN_WriteJoyPreset(Cvar_SetValue);
+		IN_JoySensitivityChanged();
 	}
 	// Gamepad labels' type and "confirm & cancel style" change handling
 	if (joy_labels->modified)
@@ -3623,6 +3632,7 @@ next_joy:
 	IN_InitGyro();
 }
 
+/* The speeds of joy_sensitivity, down to IN_MatchJoyPreset: the unit tests build this part (joy_preset.inc, Makefile) */
 typedef struct
 {
 	float yawspeed;
@@ -3644,36 +3654,91 @@ static const joy_preset_t joy_presets[] = {
 	[8] = { 720.0f, 720.0f,   0.0f,   0.0f, 0.00f },
 };
 
+static const char *const joy_speeds[] = {
+	"joy_yawspeed", "joy_pitchspeed", "joy_extra_yawspeed", "joy_extra_pitchspeed", "joy_ramp_time"
+};
+
+/* the player's joy_sensitivity, also while a server's is in force */
+static float joy_own_sensitivity;
+
+/*
+ * The five are whose joy_sensitivity is: a server's are for the session, and config.cfg keeps the player's (FIX482).
+ */
 static void
-IN_WriteJoyPreset(void (*set)(const char *var_name, float value))
+IN_WriteJoyPreset(void)
 {
 	static const int final_preset = ARRLEN(joy_presets) - 1;
 	const int i = lroundf(Q_clamp(joy_sensitivity->value, 0, final_preset));
+	/* no preset has a sign: the player's own stays, and a server's goes, as with "pitch speed" (FIX443) */
+	const float sign = Q_signf(Cvar_OwnNumber("joy_pitchspeed"));
 
 	joy_sensitivity->modified = false;
+
+	if (!Cvar_ServerWrote("joy_sensitivity"))
+	{
+		joy_own_sensitivity = joy_sensitivity->value;
+	}
+
 	if (first_init) return;
 
-	set("joy_yawspeed", joy_presets[i].yawspeed);
-	/* the item shows no sign, so a server's goes, as with "pitch speed" (FIX443) */
-	set("joy_pitchspeed", joy_presets[i].pitchspeed *
-		((set == Cvar_SetValueByPlayer && Cvar_ServerWrote("joy_pitchspeed")) ? 1.0f : Q_signf(joy_pitchspeed->value)));
-	set("joy_extra_yawspeed", joy_presets[i].extra_yawspeed);
-	set("joy_extra_pitchspeed", joy_presets[i].extra_pitchspeed);
-	set("joy_ramp_time", joy_presets[i].ramp_time);
+	Cvar_SetValueFrom("joy_yawspeed", joy_presets[i].yawspeed, "joy_sensitivity");
+	Cvar_SetValueFrom("joy_pitchspeed", joy_presets[i].pitchspeed * sign, "joy_sensitivity");
+	Cvar_SetValueFrom("joy_extra_yawspeed", joy_presets[i].extra_yawspeed, "joy_sensitivity");
+	Cvar_SetValueFrom("joy_extra_pitchspeed", joy_presets[i].extra_pitchspeed, "joy_sensitivity");
+	Cvar_SetValueFrom("joy_ramp_time", joy_presets[i].ramp_time, "joy_sensitivity");
 }
 
-/* the menu's item: the speeds are the player's, and saved, also over a server's (FIX443) */
+/*
+ * A line changed joy_sensitivity. Where a server's went and the player's own number is back, typed or out of the
+ * config files that the end of a connection runs, the speeds are the ones that the player had with it, which they may
+ * have set one by one, and not the preset's.
+ */
+static void
+IN_JoySensitivityChanged(void)
+{
+	if (Cvar_ServerWrote("joy_sensitivity") || joy_sensitivity->value != joy_own_sensitivity)
+	{
+		IN_WriteJoyPreset();
+		return;
+	}
+
+	joy_sensitivity->modified = false;
+
+	for (int i = 0; i < ARRLEN(joy_speeds); i++)
+	{
+		if (Cvar_ServerReplaced(joy_speeds[i])[0])
+		{
+			Cvar_PutBack(joy_speeds[i], va("%s", Cvar_ServerReplaced(joy_speeds[i])), TEXT_PLAYER);
+		}
+	}
+}
+
+/*
+ * The menu's item: the speeds are the player's, and saved, also over a server's (FIX443). The slider has written
+ * joy_sensitivity. "custom", in its place, names no number, so a server's goes there too.
+ */
 void
 IN_ApplyJoyPreset(void)
 {
-	IN_WriteJoyPreset(Cvar_SetValueByPlayer);
+	if (Cvar_ServerWrote("joy_sensitivity"))
+	{
+		Cvar_SetValueByPlayer("joy_sensitivity", joy_own_sensitivity);
+	}
+
+	IN_WriteJoyPreset();
 }
 
+/*
+ * The preset that the five speeds match, for the menu's slider, which shows joy_sensitivity: a server's number too,
+ * while its preset is in force. The number follows the player's own speeds alone, and is the player's then: where a
+ * server named the speeds themselves the page shows "custom" (FIX482).
+ */
 #define EQF(a, b) (fabsf((a) - (b)) < 1.0e-6f)
 qboolean
 IN_MatchJoyPreset(void)
 {
 	static const int num_presets = ARRLEN(joy_presets);
+	const float number = joy_sensitivity->value;
 
 	for (int i = 0; i < num_presets; i++)
 	{
@@ -3683,8 +3748,22 @@ IN_MatchJoyPreset(void)
 			&& EQF(joy_presets[i].extra_pitchspeed, joy_extra_pitchspeed->value)
 			&& EQF(joy_presets[i].ramp_time, joy_ramp_time->value))
 		{
-			Cvar_SetValue("joy_sensitivity", i);
+			if (number == i || (Cvar_ServerWrote("joy_sensitivity") && lroundf(Q_clamp(number, 0, num_presets - 1)) == i))
+			{
+				return true;
+			}
+
+			for (int k = 0; k < ARRLEN(joy_speeds); k++)
+			{
+				if (Cvar_ServerWrote(joy_speeds[k]))
+				{
+					return false;
+				}
+			}
+
+			Cvar_PutBack("joy_sensitivity", va("%d", i), TEXT_PLAYER);
 			joy_sensitivity->modified = false;
+			joy_own_sensitivity = i;
 			return true;
 		}
 	}
