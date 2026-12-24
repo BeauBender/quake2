@@ -9,7 +9,7 @@
  * =======================================================================
  *
  * The software renderer's own functions over its own tables and frame
- * (FIX437, holding FIX62, FIX63 and FIX282). The files of src/client/refresh/soft
+ * (FIX437, holding FIX62, FIX63 and FIX282; FIX445). The files of src/client/refresh/soft
  * are included whole, so each test calls the function the game runs:
  *
  * - SWimp_CreateRender at 480x640 and 640x480, then the code that indexes
@@ -19,6 +19,8 @@
  *   table ends the test, with or without a sanitizer.
  * - SWimp_CreateRender a second time at the same size, then D_WarpScreen
  *   over the new tables.
+ * - R_InitGraphics, and again with the module's data kept, under a view
+ *   that stands still (FIX445), then RE_RenderFrame over the depth buffer.
  * - RE_Draw_CharScaled at the edges of a small frame, against a plain
  *   drawing without a clip, with guard rows before and after the frame.
  *
@@ -39,6 +41,7 @@
 /* the names other test files define too */
 #define ri soft_ri
 #define R_FindImage Soft_FindImage
+#define r_lerpmodels soft_lerpmodels
 
 #include "../../src/client/refresh/soft/header/local.h"
 
@@ -61,10 +64,14 @@ fence_malloc(size_t size)
 	return base + room - size;
 }
 
+/* nothing is given back: what is freed here may be fence_malloc's */
 #define malloc fence_malloc
+#define free(p) ((void)(p))
 #include "../../src/client/refresh/soft/sw_main.c"
 #undef malloc
+#undef free
 
+#include "../../src/client/refresh/soft/sw_aclip.c"
 #include "../../src/client/refresh/soft/sw_alias.c"
 #include "../../src/client/refresh/soft/sw_bsp.c"
 #include "../../src/client/refresh/soft/sw_draw.c"
@@ -72,10 +79,12 @@ fence_malloc(size_t size)
 #include "../../src/client/refresh/soft/sw_image.c"
 #include "../../src/client/refresh/soft/sw_light.c"
 #include "../../src/client/refresh/soft/sw_misc.c"
+#include "../../src/client/refresh/soft/sw_part.c"
 #include "../../src/client/refresh/soft/sw_poly.c"
 #include "../../src/client/refresh/soft/sw_polyset.c"
 #include "../../src/client/refresh/soft/sw_rast.c"
 #include "../../src/client/refresh/soft/sw_scan.c"
+#include "../../src/client/refresh/soft/sw_sprite.c"
 #include "../../src/client/refresh/soft/sw_surf.c"
 
 /* src/client/refresh/files/common.c's */
@@ -231,6 +240,77 @@ rebuilt_view(void *arg)
 	warped_picture(640, 480);
 	SWimp_CreateRender(640, 480);
 	warped_picture(640, 480);
+}
+
+/* ---- the depth buffer (FIX445) ---- */
+
+/* the world: one leaf with no face in it, so the background is all of it */
+static mleaf_t leaf;
+
+const byte *
+Mod_ClusterPVS(int cluster, const model_t *model)
+{
+	(void)cluster;
+	(void)model;
+	return NULL;
+}
+
+Uint64
+SDL_GetTicks(void)
+{
+	return 0;
+}
+
+/* The depth values of the view that nobody wrote since fence_malloc handed
+   the buffer out: a depth has 16 bits, so none is 0x7f7f7f7f. */
+static int
+unwritten(const refdef_t *fd)
+{
+	int u, v, n = 0;
+
+	for (v = fd->y; v < fd->y + fd->height; v++)
+	{
+		for (u = fd->x; u < fd->x + fd->width; u++)
+		{
+			n += d_pzbuffer[v * vid_buffer_width + u] == 0x7f7f7f7f;
+		}
+	}
+
+	return n;
+}
+
+/* A start of the renderer, two frames of a view that stands still, and the
+   same again, as a vid_restart does where the module stays loaded.
+   The view leaves a border on all sides (viewsize under 100), so no span
+   touches an edge of the buffer. */
+static void
+standing_view(void *arg)
+{
+	static cvar_t off, on = { .value = 1 }, level;  /* the frame writes r_lightlevel */
+	static model_t world = { .nodes = (mnode_t *)&leaf, .leafs = &leaf, .numleafs = 1 };
+	refdef_t view = { .x = 64, .y = 36, .width = 1152, .height = 648,
+		.fov_x = 90, .fov_y = 59, .vieworg = { 8, 8, 8 } };
+	int i;
+
+	(void)arg;
+	underwater_view(1280, 720);
+	sw_drawflat = sw_aliasstats = sw_custom_particles = &off;
+	r_drawentities = r_novis = r_lockpvs = &off;
+	r_drawworld = &on;
+	r_speeds = r_dspeeds = r_cull = &off;
+	r_lightlevel = &level;
+	r_worldmodel = &world;
+
+	for (i = 0; i < 2; i++)
+	{
+		R_InitGraphics(1280, 720);
+		SWimp_CreateRender(1280, 720);
+		RE_RenderFrame(&view);
+		T_EQ_INT(fastmoving, i == 0);
+		T_EQ_INT(unwritten(&view), 0);
+		RE_RenderFrame(&view);
+		T_EQ_INT(fastmoving, false);
+	}
 }
 
 TEST(soft_tables_hold_every_row_and_column)
@@ -412,4 +492,11 @@ TEST(soft_warp_tables_are_filled_after_a_rebuild)
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(rebuilt_view, NULL, out, sizeof(out)), 0);
+}
+
+TEST(soft_depth_is_written_after_a_rebuild)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(standing_view, NULL, out, sizeof(out)), 0);
 }
