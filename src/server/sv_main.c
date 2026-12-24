@@ -197,7 +197,9 @@ SV_ReadPackets(void)
 	client_t *cl;
 	int qport;
 
-	while (NET_GetPacket(NS_SERVER, &net_from, &net_message))
+	/* asked before each packet: the command of an rcon can end the server
+	   (FIX502) */
+	while (svs.initialized && NET_GetPacket(NS_SERVER, &net_from, &net_message))
 	{
 		/* check for connectionless packet (0xffffffff) first */
 		if (*(int *)net_message.data == -1)
@@ -408,6 +410,12 @@ SV_Frame(int usec)
 
 	/* get packets from clients */
 	SV_ReadPackets();
+
+	/* one of them ended the server: no clients, no level and no game */
+	if (!svs.initialized)
+	{
+		return;
+	}
 
 	/* send messages more often to new clients getting ready for spawning in
 	   speeds up the process of sending configstrings, entty deltas, etc.
