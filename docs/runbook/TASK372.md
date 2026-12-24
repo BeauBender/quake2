@@ -106,6 +106,11 @@ one on purpose, to show that it would be found.
 | `unlisted` | a group that cannot be listed is taken to run, and the line says that the process table cannot be read |
 | `unread` | so is a member that cannot be read |
 
+`stopped-member` stops the member only once every other process of the group has ended. In launchd's session (that of
+CI's runner) the exit of the grant's watcher, whose parent is launchd, orphans the group, and the kernel then sends a
+group with a stopped member HUP and CONT (XNU `fixjobc` and `orphanpg` in `bsd/kern/kern_proc.c`, called from
+`proc_exit` in `bsd/kern/kern_exit.c`, tag xnu-11417.101.15), which stood in for the CONT that `g-no-cont` drops.
+
 The rows against the programs as they were at 3629f62ec (the grant with the test clock added and nothing else):
 
     FAIL signal-quit (/bin/bash): QUIT to the supervisor was not forwarded (events: spawned pid=N pgid=N)

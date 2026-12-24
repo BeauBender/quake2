@@ -1646,10 +1646,41 @@ c_leader_unread(struct run *r)
 }
 
 /*
+ * alone: until every process of the group but pid has ended (is gone or a
+ * zombie), at most ALONE_LOOKS looks at the group; 0 when one still runs
+ * then. A listing that fails, or is empty, shows nothing.
+ */
+#define ALONE_LOOKS 200000
+static int
+alone(struct run *r, pid_t pid)
+{
+	pid_t g[64];
+	struct timeval t;
+	int i, j, k, n, st;
+
+	for (i = 0; i < ALONE_LOOKS; i++)
+	{
+		n = proc_listpgrppids(r->pgid, g, (int)sizeof(g));
+		for (j = k = 0; j < n; j++)
+		{
+			st = look(g[j], &t);
+			k += g[j] != pid && st != 0 && st != SZOMB;
+		}
+		if (n > 0 && k == 0)
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/*
  * TASK372: a member that stops between the stop's signal and its CONT (the
- * clock's S). The leader has gone before that: its exit, which orphans the
- * group, would continue a member that had stopped earlier (POSIX, _exit). At
- * the first look after the CONT (H) the member goes on.
+ * clock's S), once every other process of the group has ended: an exit that
+ * orphans the group makes the kernel continue a stopped member (POSIX, _exit)
+ * in place of the CONT. That is the leader's exit, or in launchd's session the
+ * grant's watcher's, whose parent is launchd. At the first look after the CONT
+ * (H) the member goes on.
  */
 static int
 c_stopped_member(struct run *r)
@@ -1670,6 +1701,10 @@ c_stopped_member(struct run *r)
 	if (expect_line(r, m, "sig=TERM ignored", "the member"))
 	{
 		return 1;
+	}
+	if (!alone(r, m->pid))
+	{
+		return fail(r, "another process of the group had not ended before the member was stopped");
 	}
 	kill(m->pid, SIGSTOP);
 	for (i = 0; i < 10000000 && look(m->pid, &t) != SSTOP; i++)
