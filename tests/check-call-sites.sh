@@ -71,6 +71,7 @@ src/client/cl_console.c@Con_DrawConsole@FIX432@-@int keep43 = Con_BackKeep43(con
 src/client/refresh/metal/rm_main.c@R_SetupGL@TASK375@-@&r_view.vp); ... &r_view.ext); r_view_out = r_view.vp;
 src/client/refresh/metal/rm_main.c@RI_RenderFrame@TASK375@-@RM_MD5_ViewEnd(); if (!(fd->rdflags & RDF_NOWORLDMODEL)) { R_ViewSize(&r_view.vp, &r_view_out); }
 src/client/vid/vid.c@VID_CheckChanges@FIX523@#ifdef STATIC_MODULES;#else;#ifdef __APPLE__;#ifdef STATIC_MODULES@cls.disable_screen = true; M_Covered(); while (!VID_LoadRenderer()) {
+src/client/vid/vid.c@VID_LoadRenderer@TASK193@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@ri.Cvar_Get = Cvar_Get; ri.Cvar_Set = Cvar_SetByRenderer;
 EOF
 
 # file@function@why it may show a picture with no menu in it

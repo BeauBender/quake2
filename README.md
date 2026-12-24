@@ -190,8 +190,7 @@ decision. None of this is described as working.
   app opens in portrait and follows a turn on the simulators ([#795](https://github.com/BeauBender/quake2/issues/795)), and
   the touch controls have a portrait layout ([#800](https://github.com/BeauBender/quake2/issues/800)); neither has been run
   on a device.
-* RT-primary: reviewing the final look ([#540](https://github.com/BeauBender/quake2/issues/540)); the Retro presentation:
-  reference frames ([#533](https://github.com/BeauBender/quake2/issues/533)).
+* The Retro presentation: reference frames ([#533](https://github.com/BeauBender/quake2/issues/533)).
 * The ray-tracing cost tables on the Mac ([#835](https://github.com/BeauBender/quake2/issues/835)), the denoiser's follow-ups
   ([#905](https://github.com/BeauBender/quake2/issues/905), [#914](https://github.com/BeauBender/quake2/issues/914)) and the settings optimizer's follow-up ([#1361](https://github.com/BeauBender/quake2/issues/1361)).
 * Render-stage ray queries on a GPU of Apple family 9 or later, as

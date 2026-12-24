@@ -75,6 +75,8 @@ cvar logfile
 cvar log_stats
 cvar rcon_password
 cvar rcon_address
+cvar r_metalfx_modes
+cvar r_rt_available
 reader src/client/cl_keyboard.c Key_PadAutoBind 1 defer a controller opened while server text runs gets its default mapping later
 reader src/client/cl_keyboard.c Key_PadAutoBindPending 1 defer the waiting default mapping goes on waiting while server text runs
 reader src/client/input/keypreset.c KeyPreset_Apply 1 refuse server text applies no key preset
