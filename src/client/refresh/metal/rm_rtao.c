@@ -34,6 +34,7 @@
 
 #include "header/rm_rtao.h"
 #include "common/rm_ao_reader.h"
+#include "common/rm_show_reader.h"
 #include "header/rm_rtshadow.h"
 
 int
@@ -125,12 +126,7 @@ rm_rtao_frame(float seed, unsigned long count)
 int
 rm_rtao_show(float v)
 {
-	if (!isfinite(v) || !(v > 0))
-	{
-		return 0;
-	}
-
-	return (v >= RM_RTAO_SHOW_MAX) ? RM_RTAO_SHOW_MAX : (int)v;
+	return rm_show_read(v, RM_RTAO_SHOW_MAX);
 }
 
 /*

@@ -34,6 +34,7 @@
 
 #include "header/rm_rtshadow.h"
 #include "header/rm_rt.h"
+#include "common/rm_show_reader.h"
 
 int
 rm_rts_on(float shadows, int device_rt, float fullbright, float dynamic, float flashblend)
@@ -622,12 +623,7 @@ rm_rts_plane(const float *normal, float dist, int back, float *out)
 int
 rm_rts_show(float v)
 {
-	if (!isfinite(v) || !(v > 0))
-	{
-		return 0;
-	}
-
-	return (v >= RM_RTS_SHOW_MAX) ? RM_RTS_SHOW_MAX : (int)v;
+	return rm_show_read(v, RM_RTS_SHOW_MAX);
 }
 
 int

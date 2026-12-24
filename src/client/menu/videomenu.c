@@ -36,6 +36,7 @@
 #include "../header/perfdisplay.h"
 #include "header/optimize.h"
 #include "header/optsearch.h"
+#include "../refresh/metal/common/rm_ab_value.h"
 
 extern void M_ForceMenuOff(void);
 extern const char *Default_MenuKey(menuframework_s *m, int key);
@@ -1533,9 +1534,9 @@ static const char *
 TuneSide(void)
 {
 	const char *spec = Cvar_VariableString("r_rt_ab");
-	const char *bar = strchr(spec, '|');
+	const char *bar = rm_ab_bar(spec);
 
-	if (!spec[0] || !bar)
+	if (!bar)
 	{
 		return "A: your settings";
 	}
