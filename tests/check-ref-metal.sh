@@ -3699,7 +3699,7 @@ menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allo
 (by-name) optimize.c 2 | TASK332's result screen shows each preset cvar's string (VidRules_PresetCvar) as the player's side, no rule is applied; FIX474: the player's four effect switches (OptSearch_CvarName), into VidRules_EffectsWanted
 (by-name) qmenu.c 3 | the generic slider's value, any cvar a slider names (the menu framework; TASK175's press on a slider)
 (by-name) rtpreset.c 7 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied
-(by-name) videomenu.c 29 | 14 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 7 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowCheck, PresentationRule and VID_MenuRestarted), no rule applied; 7 are TASK354's graphics presets: 3 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSave saves, and GfxWrite's compare, into VidRules_Gfx* functions), 4 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: GfxSave's once-only test, FIX444's GfxReclaim, the restore item's rule and GfxRestore's copy)
+(by-name) videomenu.c 31 | 14 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 9 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowCheck, PresentationRule, VID_MenuRestarted and ScreenNow, which has two), no rule applied; 7 are TASK354's graphics presets: 3 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSave saves, and GfxWrite's compare, into VidRules_Gfx* functions), 4 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: GfxSave's once-only test, FIX444's GfxReclaim, the restore item's rule and GfxRestore's copy)
 r_anisotropic videomenu.c 2 | gl_anisotropic: the item's shown value; a gl renderer's cvar, no ref_metal reader
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_hdr optimize.c 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
@@ -3715,7 +3715,7 @@ r_metalfx_modes optimize.c 1 | written by the renderer (rm_fxscene.c), read back
 r_metalfx_modes videomenu.c 2 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
 r_metalfx_scale optimize.c 1 | the settings optimizer's raw input, the scale preset it starts from
 r_metalfx_scale videomenu.c 2 | VidRules_ScaleIndex (the menu's own presets, mirror_exempt) and MetalFXDecided (rm_pres_fx's copy, held by rm_pres_menu_test.c)
-r_mode videomenu.c 5 | the mode item's shown value (GetModePos), 3 reads, and the mode the renderer started with, which "apply" compares (FIX444), 2; no renderer rule
+r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rule
 r_msaa_samples videomenu.c 2 | gl_msaa_samples: the item's shown value; a gl renderer's cvar, no ref_metal reader
 r_presentation optimize.c 1 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25)
 r_presentation videomenu.c 11 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), and VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270)
@@ -3928,14 +3928,14 @@ else
 			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 11 ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
-			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 29 ;;
+			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 31 ;;
 			findval) mm_new 'return atof(Cvar_FindVar("r_rt_sun")->string);'; mm_one r_rt_sun ;;
 			derefget) mm_new 'return (*Cvar_Get("r_rt_sun", "0", 0)).value;'; mm_one r_rt_sun ;;
 			indexget) mm_new 'return Cvar_Get("r_rt_sun", "0", 0)[0].value;'; mm_one r_rt_sun ;;
 			cached) mm_new 'return r_vsync->value;'; mm_more r_vsync 1 ;;
 			deref) mm_new 'return (*r_vsync).value;'; mm_more r_vsync 1 ;;
 			member) mm_new 's.cv = Cvar_Get("r_rt_sun", "0", 0); return s.cv->value;'; mm_one r_rt_sun ;;
-			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 29 ;;
+			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 31 ;;
 			# a reader is its own cvar's alone
 			wrongreader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_rt_denoiser"));'; mm_one r_rt_denoiser ;;
 			# a rule over values (None in READERS) is no cvar's reader, not even of the one it is about (FIX474)

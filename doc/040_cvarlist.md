@@ -633,7 +633,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **r_mode**: The video mode, by its number in `r_listmodes`; `-1` is
   `r_customwidth` x `r_customheight`, `-2` the size of the desktop. Read
   as the renderer starts, so it needs a `vid_restart`.
-  In the video menu it waits for "apply".
+  In the video menu it waits for "apply", which then asks whether to keep
+  it: without a yes in 15 seconds the old one is back.
 
 * **vid_fullscreen**: Sets the fullscreen mode. When set to `0` (the
   default) the game runs in window mode. When set to `1` the games
@@ -648,7 +649,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   falls back to a window, because the requested `r_mode` is invalid
   or the fullscreen window could not be made, it is set to `0`, so
   the next start opens a window too.
-  In the video menu it waits for "apply".
+  In the video menu it waits for "apply", which then asks whether to keep
+  it: without a yes in 15 seconds the old one is back.
 
 * **vid_highdpiaware**: When set to `1` the client is high DPI aware
   and scales the window (and thus the requested resolution) by the
@@ -716,7 +718,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   on macOS also `metal` for the native Metal renderer, when it is built
   (`make ref_metal`). When the selected renderer fails to load the next
   one is tried, in the order `gl3`, `gl1`, `soft`; on macOS `gl3`,
-  `metal`, `gl1`, `soft`. A configuration from upstream Yamagi Quake II
+  `metal`, `gl1`, `soft`; and after `soft` the one that ran before, if
+  one did, once. A configuration from upstream Yamagi Quake II
   may name `gl4` (OpenGL 4.6) or `vk` (Vulkan), which this fork does not
   build: no library is found and the order above is tried from `gl3`;
   the video menu shows a name it does not know as `[Custom]`. The library
@@ -725,7 +728,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   it. The iOS build has `metal` linked in, uses it whatever this cvar
   says and leaves the cvar as it is. The menu's renderer settings are
   those of the renderer that runs, not of the name in this cvar.
-  In the video menu it waits for "apply".
+  In the video menu it waits for "apply", which then asks whether to keep
+  it: without a yes in 15 seconds the old one is back.
 
 
 ## Graphics (GL renderers only)

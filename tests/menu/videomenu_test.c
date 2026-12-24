@@ -167,6 +167,9 @@ qboolean Cvar_ServerWrote(const char *n) { return server_wrote[0] && !strcmp(n, 
 const char *Cvar_ServerReplaced(const char *n) { (void)n; return ""; }
 /* FIX426: the player's write takes the cvar back (tests/unit/test_gfx_saved.c has the real one) */
 void Cvar_SetByPlayer(const char *n, const char *v) { Cvar_Set(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
+void Cvar_PutBack(const char *n, const char *v, qboolean servers) { (void)servers; Cvar_Set(n, v); }
+qboolean Cmd_ExecutingLine(void) { return false; }
+qboolean Cbuf_ExecutingServerText(void) { return false; }
 static int restarts;	/* the restarts of the renderer asked for */
 void VID_Restart_f(void) { restarts++; }
 void M_ShowMessage(const char *t) { (void)t; }
@@ -456,10 +459,23 @@ Apply(void)
 	Menu_SelectItem(menu);
 }
 
+/* what "apply" of the test before asked for is over: the renderer has started, and the question is answered with no */
+static void
+EndTry(void)
+{
+	VID_MenuRestarted();
+	if (menu && menu != main_menu && menu != sub_menu && menu->close)
+	{
+		menu->close(menu);
+	}
+	menu = main_menu = sub_menu = NULL;
+}
+
 /* Opens the menu with this renderer and Metal mode mask. */
 static void
 Open(const char *renderer, const char *modes)
 {
+	EndTry();
 	SetCv("vid_renderer", renderer);
 	SetCv("r_metalfx_modes", modes);
 	menu = main_menu = sub_menu = NULL;
@@ -516,6 +532,7 @@ PickRenderer(const char *want)
 static void
 Reset(void)
 {
+	EndTry();
 	SetCv("r_metalfx", "0");
 	SetCv("r_metalfx_scale", "0.5");
 	SetCv("r_metalfx_interp", "0");
@@ -1212,20 +1229,19 @@ test_screen_items(void)
 
 	Apply();
 
+	/* none was moved */
 	for (int i = 0; i < 4; i++)
 	{
-#ifdef TEST_IOS
-		CHECK(Writes(cvars[i]) == 0, "apply wrote %s on iOS", cvars[i]);
-#else
-		(void)cvars;
-#endif
+		CHECK(Writes(cvars[i]) == 0, "apply wrote %s", cvars[i]);
 	}
 
 #ifdef TEST_IOS
 	CHECK(!strcmp(Str("r_mode"), "3") && !strcmp(Str("vid_fullscreen"), "1"), "r_mode %s, vid_fullscreen %s",
 		Str("r_mode"), Str("vid_fullscreen"));
 #else
-	/* the desktop writes them, as before */
+	/* the desktop writes the one that was */
+	Slide("video mode", 1);
+	Apply();
 	CHECK(Writes("r_mode") > 0, "apply wrote no r_mode on the desktop");
 #endif
 }

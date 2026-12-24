@@ -203,15 +203,21 @@ VidRules_LeaveCvar(int i)
 	return (i >= 0 && i < VIDLEAVE_NUM) ? leave_rows[i].cvar : NULL;
 }
 
+/* what may leave no picture to go on with */
+const char *
+VidRules_ScreenCvar(int i)
+{
+	static const char *const screen[VIDSCREEN_NUM] = { "vid_renderer", "r_mode", "vid_fullscreen" };
+
+	return (i >= 0 && i < VIDSCREEN_NUM) ? screen[i] : NULL;
+}
+
 vidapply_t
 VidRules_Applies(const char *cvar, const char *renderer)
 {
-	/* what may leave no picture to go on with */
-	static const char *const screen[] = { "vid_renderer", "r_mode", "vid_fullscreen" };
-
-	for (int i = 0; cvar && i < (int)ARRSIZE(screen); i++)
+	for (int i = 0; cvar && i < VIDSCREEN_NUM; i++)
 	{
-		if (!strcmp(cvar, screen[i]))
+		if (!strcmp(cvar, VidRules_ScreenCvar(i)))
 		{
 			return VIDAPPLY_APPLY;
 		}

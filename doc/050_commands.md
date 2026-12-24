@@ -423,15 +423,16 @@ of those a server may run with what each of them does, is in
   names, so a change to `vid_renderer` takes effect here; in a game, the
   map's models and images are then registered with it again. If that renderer cannot be
   loaded, the next one in the order `gl3`, `metal` (macOS only), `gl1`,
-  `soft` is tried and written to `vid_renderer`; when none loads, the
+  `soft` is tried and written to `vid_renderer`, and after `soft` the one
+  that ran before the command, once; when none loads, the
   game stops with "No usable renderer found!". Every cvar a renderer
   reads only at its start takes a change at this command, among them
   `vid_gamma` under the OpenGL 1.4 and Metal renderers and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
   it. The Video menu restarts the renderer in the same way: at "apply"
   (the renderer, the mode, fullscreen or a graphics preset that needs
-  it), and by itself, once, when a page is left on which such a cvar was
-  changed.
+  it), again when the first three are not kept, and by itself, once, when a
+  page is left on which such a cvar was changed.
 
 * **viewpos**: Show player position.
 

@@ -600,6 +600,10 @@ void Cvar_SetByPlayer(const char *var_name, const char *value);
 /* Cvar_Set for a value the player chose in a menu: it is the player's */
 /* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
+void Cvar_PutBack(const char *var_name, const char *value, qboolean servers);
+
+/* the value the cvar had before, and its writer: a server's line, or not */
+
 float Cvar_VariableValue(const char *var_name);
 
 /* returns 0 if not defined or non numeric */

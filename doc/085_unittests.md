@@ -282,7 +282,10 @@ every run, in a scratch copy of the tree, through
 and `qmenu.c` (FIX426), and `cl_keyboard.c` for Alt + Return (FIX444),
 and stubs the few things they use from the rest of the client. Its
 `vidapply_*` tests hold how each video setting applies (TASK335) and
-compare that with `doc/040_cvarlist.md` and `docs/menus/AUDIT.md`.
+compare that with `doc/040_cvarlist.md` and `docs/menus/AUDIT.md`, and
+its `try_*` tests hold the question after "apply". A restart runs the
+engine's own `VID_CheckChanges`, which the Makefile cuts out of `vid.c`,
+over a stand-in for the loading of a renderer.
 `tests/unit/test_vidrules.c` reads the table of the graphics presets in
 `doc/040_cvarlist.md` and compares it with the code's.
 

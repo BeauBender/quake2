@@ -2210,6 +2210,13 @@ $(TESTDIR)/tests/unit/test_cl_time.o: src/client/cl_effects.c src/client/cl_ligh
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 
+# test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
+$(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
+$(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)
+$(TESTDIR)/vid_checkchanges.inc: src/client/vid/vid.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^VID_CheckChanges(void)/,/^}/p' $< > $@
+
 # test_cbuf_lines.c includes cl_keyboard.c whole; its variables are the
 # ones of the client stubs, as above
 $(TESTDIR)/tests/unit/test_cbuf_lines.o: src/client/cl_keyboard.c
