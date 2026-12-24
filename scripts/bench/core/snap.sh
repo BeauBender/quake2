@@ -32,6 +32,14 @@
 BENCH_FREQ_BIN=
 BENCH_FREQ_WHY=
 
+# bench_therm <thermal|performance> <what pmset -g therm printed>: that
+# warning level, "none", or nothing when the text does not say.
+bench_therm() {
+	printf '%s\n' "$2" | awk -v k="$1" '
+		tolower($0) ~ "no " k " warning level" && !n { print "none"; n = 1 }
+		tolower($0) ~ k " warning level" && !n { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.?$/) { sub(/\.$/, "", $i); print $i; n = 1; break } }'
+}
+
 # bench_snap_system <snap|gate> <out file>: the host's own readings.
 bench_snap_system() {
 	_sy_o=$2
@@ -92,9 +100,7 @@ bench_snap_system() {
 		printf 'swap.used=%s\n' "${_sy_v:-unknown}"
 		_sy_v=$(pmset -g therm 2> /dev/null) || _sy_v=
 		for _sy_k in thermal performance; do
-			_sy_w=$(printf '%s\n' "$_sy_v" | awk -v k="$_sy_k" '
-				tolower($0) ~ "no " k " warning level" && !n { print "none"; n = 1 }
-				tolower($0) ~ k " warning level" && !n { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.?$/) { sub(/\.$/, "", $i); print $i; n = 1; break } }')
+			_sy_w=$(bench_therm "$_sy_k" "$_sy_v")
 			[ "$_sy_k" = thermal ] || _sy_k=perf
 			printf '%s=%s\n' "$_sy_k" "${_sy_w:-unknown}"
 		done
