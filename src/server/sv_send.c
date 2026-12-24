@@ -516,7 +516,8 @@ SV_DemoCompleted(int how)
 		sv.demofile = 0;
 	}
 
-	/* a client's request in this frame has asked for its end already (FIX486) */
+	/* a client's request, in the message that opened the file or before it,
+	   has asked for its end already (FIX486) */
 	if (!sv.nextserver)
 	{
 		SV_Nextserver();

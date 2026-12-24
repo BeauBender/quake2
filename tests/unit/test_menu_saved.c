@@ -32,6 +32,7 @@
 
 /* the stubs of the client that other tests count on keep these names */
 #define M_AddToServerList tm_AddToServerList
+#define M_Covered tm_Covered
 #define M_Draw tm_Draw
 #define M_Free tm_Free
 #define M_Init tm_Init
@@ -1086,6 +1087,59 @@ TEST(menu_a_pointers_press_is_saved)
 	saved = tm_saved("skin", true);
 	T_EQ_STR(saved ? saved : "(no line)", "male/major");
 	tm_teardown();
+}
+
+/* whose line ran as the page closed, or as its item was selected; -1 for neither */
+static int tm_whose;
+static float tm_x, tm_y;
+static void tm_whose_line(void *unused) { tm_whose = Cbuf_ExecutingServerText(); }
+static void tm_whose_close(menuframework_s *m) { tm_whose_line(m); }
+static void tm_Back_f(void) { M_UnseenPress(K_BTN_EAST); tm_now = Cbuf_ExecutingServerText(); }
+static void tm_Tap_f(void) { M_Tap(tm_x, tm_y); tm_now = Cbuf_ExecutingServerText(); }
+
+/* FIX505: what the touch controls press past IN_KeyEvent is the player's too, whatever line runs, and the line goes on
+   as whose it was: Back under the loading picture, which a pin run drops, and a tap */
+TEST(menu_a_touch_in_a_servers_line_is_the_players)
+{
+	static menuframework_s page;
+	static menuaction_s item;
+
+	Cmd_AddCommand("t_tm_back", tm_Back_f);
+	Cmd_AddCommand("t_tm_tap", tm_Tap_f);
+	page.key = Default_MenuKey;
+	page.close = tm_whose_close;
+
+	for (int pins = 0; pins < 2; pins++)
+	{
+		M_ForceMenuOff();
+		M_PushMenu(&page);
+		cls.disable_screen = 1;
+		tm_whose = -1;
+		stub_pins_run = pins;
+		tm_line(true, "t_tm_back\n");
+		stub_pins_run = 0;
+		T_EQ_INT(tm_whose, pins ? -1 : TEXT_PLAYER);
+		T_EQ_INT(tm_now, TEXT_SERVER);
+	}
+
+	cls.disable_screen = 0;
+	M_ForceMenuOff();
+	item.generic.type = MTYPE_ACTION;
+	item.generic.flags = QMF_LEFT_JUSTIFY;
+	item.generic.name = "an item";
+	item.generic.callback = tm_whose_line;
+	Menu_AddItem(&page, &item);
+	M_PushMenu(&page);
+	tm_x = page.x + (LCOLUMN_OFFSET + 4) * SCR_GetMenuScale();
+	tm_y = (page.y + 4) * SCR_GetMenuScale();
+	tm_whose = -1;
+	tm_line(true, "t_tm_tap\n");
+	T_EQ_INT(tm_whose, TEXT_PLAYER);
+	T_EQ_INT(tm_now, TEXT_SERVER);
+
+	M_ForceMenuOff();
+	Cmd_RemoveCommand("t_tm_back");
+	Cmd_RemoveCommand("t_tm_tap");
 }
 
 /*
