@@ -8,12 +8,11 @@
  *
  * =======================================================================
  *
- * The bounds the software, gl1 and gl3 renderers apply to a face before
- * they use what the map says about it (FIX17, defects D10 and D12 of
+ * The bounds the renderers apply to a face before they use what the map
+ * says about it (FIX17, defects D10 and D12 of
  * docs/audits/asset-loaders.md): the edges of a warped face, its light
- * samples, and the sample a light point reads. ref_metal has code of its
- * own for each, in rm_warp.c and rm_pure.c (rm_lm_samples_ok,
- * rm_lp_coords).
+ * samples, and the sample a light point reads. All four use the last two
+ * (FIX477); for the edges ref_metal has a check of its own, in rm_warp.c.
  *
  * =======================================================================
  */

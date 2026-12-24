@@ -17,14 +17,12 @@ the code each renderer has for itself; what the card still leaves open is at the
 | D12 | gl1, gl3 and soft light point | `Mod_LightCoords` finds the sample, or that the point is not on the face, without an `int` overflow |
 
 - Every refusal is `Com_Error(ERR_DROP)`: the map is dropped and the program goes on.
-- The rules are in `src/client/refresh/files/surfbounds.h`, one copy for the three renderers. Each
+- The rules are in `src/client/refresh/files/surfbounds.h`, one copy for the renderers. Each
   `Mod_LoadBrushModel` keeps the lump's length in `lightlen` of its own `model_t`, which is internal to
   the renderer and not part of `ref.h`.
 - `ref_metal` has the D10 rule already: `RM_SubdivideSurface` (`rm_warp.c`) refuses fewer than 3 or more
   than `RM_WARP_MAX_VERTS` (60) edges before its copy, and its hunk size does not depend on the edge count.
-  For D12 its `Mod_LoadFaces` (`rm_model.c`) has `rm_lm_samples_ok`, which keeps the reads inside the
-  lump. Alone it refused maps that are valid, a map without a light pass and a small lit map with a large
-  sky face; since [FIX473](FIX473.md) (#1527) both load.
+  For D12 it uses the same rule and the same room behind the light data since [FIX477](FIX477.md).
 - `firstedge + numedges` against the surfedge lump (D11) is bounded for all four renderers by the shared
   `Mod_CheckFaceEdges` (`files/models.c`), which runs before any lump is read; its cases are in
   `tests/unit/test_bspgraph.c`.
@@ -113,7 +111,7 @@ it was the colour of the light point before it in gl1 and gl3, and an unset one 
 of 16 units, if that is 0 to `extents` on both axes. The coordinate comes from the map's numbers and `texturemins` is a
 short that may have wrapped, so in `int` the difference could wrap to a negative number, which passed the test and
 became an index far before the lump. `Mod_LightCoords` takes it in `long long`, and a coordinate that no `int` holds is on
-no face. The truncation is the one there was, and `rm_lp_coords` (`rm_pure.c`) is the same rule for `ref_metal`.
+no face. The truncation is the one there was. `ref_metal` uses it too since FIX477, for `rm_lp_coords`, the same rule.
 
 **What the compilers write**, from the public sources of `qbsp3` and `qrad3`, `q2tools-220` and
 `ericw-tools`:
@@ -365,5 +363,3 @@ On `509bde39`, the merge with the lane ahead (FIX40), which still had the first 
   `CalcSurfaceExtents` does not hold a sky face to 256 units, so a wider one seen from close by ends in
   `ERR_FATAL` ("bad cache width", `D_SCAlloc`). A sky face that is translucent too gets there from the world as well. A
   card of its own. By trace, not run.
-- **`ref_metal`**, a card of its own, #1532: it refuses the turned face too, for the same reason, and over a face without
-  samples its light point keeps the colour of the light point before it (`rm_light.c`), as gl1's and gl3's did.
