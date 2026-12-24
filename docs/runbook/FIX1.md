@@ -11,10 +11,10 @@ An `svc_download` has a header of 3 bytes, the size and the percentage. A
 message can end after 0, 1 or 2 of them. The trace on
 [FIX267](FIX267.md)'s head, for a precache with a file open:
 
-1. `CL_ParseServerMessage` (`src/client/cl_parse.c:1465`) looks for the end of
+1. `CL_ParseServerMessage` (`src/client/cl_parse.c`) looks for the end of
    the message before it reads the opcode, and calls `CL_ParseDownload`.
 2. `MSG_ReadShort` returns -1 past the end and moves `readcount` on by 2 all the
-   same (`src/common/movemsg.c:1027`); `MSG_ReadByte` does so by 1. So
+   same (`src/common/movemsg.c`); `MSG_ReadByte` does so by 1. So
    `readcount` is behind `cursize` in all three cases.
 3. `CL_DownloadAnswered` marked the request as answered and sent a held
    `configstrings`.
@@ -28,7 +28,7 @@ Now `CL_ParseDownload` looks at `readcount` right after it has read the header,
 **in front of `CL_DownloadAnswered`**, and ends in `Com_Error(ERR_DROP, ...)`. A
 message that is cut off is no answer: the request stays out, the file stays open
 and `precache_check` stays where it is until `CL_Drop` disconnects
-(`src/client/cl_network.c:160`). `CL_Disconnect` closes the file and keeps the
+(`src/client/cl_network.c`). `CL_Disconnect` closes the file and keeps the
 half, and the next connection starts with nothing out (`CL_DownloadConnected`).
 All that is the way of any other `ERR_DROP`.
 
@@ -52,7 +52,7 @@ There are two rules now, both in front of the first message:
 one is `No such savegame`.
 
 `save` refuses `current` before it looks at the rule, and now in every spelling
-(`Q_stricmp`, `src/server/sv_save.c:680`), with the line it had. The compare was
+(`Q_stricmp` in `SV_Savegame_f`), with the line it had. The compare was
 `strcmp`. Where the volume ignores case, `save Current` wrote `save/current`, had
 nothing left to copy ([FIX271](FIX271.md)) and said `Done.`; the next level or
 the next `load` wrote over it, and the player had no save.
@@ -61,24 +61,25 @@ the next `load` wrote over it, and the player had no save.
 
 | Who | Names | `save` | `load` |
 | --- | --- | --- | --- |
-| the load menu (`src/client/menu/menu.c:4433`, `:4437`) | `quick`, `save0` to `save55` (4 pages of 14) | | taken |
-| the save menu (`menu.c:4615`) | `save1` to `save55`; a pop-up answers for the other two | taken | |
-| what the menus show (`SV_SaveSlotState`, `menu.c:4359`, `:4385`) | the same | reads the slot, asks neither rule | |
-| quick save and quick load (`stuff/yq2.cfg:59`) | `quick` | taken | taken |
-| a level change (`SV_GameMap_f`, `src/server/sv_cmd.c:288`) | `current`, `save0` | `SV_CopySaveGame` itself, no rule asked | |
+| the load menu (`LoadGameCallback` in `src/client/menu/menu.c`) | `quick`, `save0` to `save55` (4 pages of 14) | | taken |
+| the save menu (`SaveGameCallback` there) | `save1` to `save55`; a pop-up answers for the other two | taken | |
+| what the menus show (`SV_SaveSlotState` from `Create_Savestrings` there) | the same | reads the slot, asks neither rule | |
+| quick save and quick load (`stuff/yq2.cfg`) | `quick` | taken | taken |
+| a level change (`SV_GameMap_f`, `src/server/sv_cmd.c`) | `current`, `save0` | `SV_CopySaveGame` itself, no rule asked | |
 | the autosave | it is the row above: `save0`; there is no slot `autosave` | | taken |
 | `current` | itself | refused in every spelling | taken; another spelling: see below |
 | the iOS client | no caller of its own: the menus and the bindings above | | |
-| the game module (`gi.AddCommandString`) | none in the stock game, which opens the load menu (`src/game/player/client.c:1419`) | | |
-| the console, a binding, an alias, a config | any; the typed console has ` ` to `~` only (`src/client/input/sdl3.c:1512`) | the new rule | the old names |
+| the game module (`gi.AddCommandString`) | none in the stock game, which opens the load menu (`respawn` in `src/game/player/client.c`) | | |
+| the console, a binding, an alias, a config | any; the typed console has ` ` to `~` only (`SDL_EVENT_TEXT_INPUT` in `IN_Update`, `src/client/input/sdl3.c`) | the new rule | the old names |
 | `+load` on the command line | any without a space, see below | the new rule | the old names |
-| the text of a server, or of a demo (`src/client/cl_parse.c:1539`) | any | the new rule, and only while this process runs the game (`sv_save.c:660`) | the old names |
+| the text of a server, or of a demo (`CL_ParseServerMessage`, `src/client/cl_parse.c`) | any | the new rule, and only while this process runs the game (`SV_Savegame_f`) | the old names |
 
-The last row is as the card says it: `src/server/sv_cmd.c:807` registered both
-with `Cmd_AddCommand`, and `tests/baselines/player-only-commands.txt` listed both
-as `open`. Since [FIX455](FIX455.md) both are `local`: only the text of the game
-that this process runs may give them. FIX461, on a later lane, changes where a line of the command buffer
-ends, not who may run these two.
+The last row is as the card says it: `SV_InitOperatorCommands`
+(`src/server/sv_cmd.c`) registered both with `Cmd_AddCommand`, and
+`tests/baselines/player-only-commands.txt` listed both as `open`. Since
+[FIX455](FIX455.md) both are `local`: only the text of the game that this
+process runs may give them. [FIX461](FIX461.md) changed where a line of the
+command buffer ends, not who may run these two.
 
 The buffers on the way: a token has 1023 bytes at most (`COM_Parse`), and each
 path in `sv_save.c` is built in `MAX_OSPATH`, 4096. A name of 255 bytes, the
@@ -92,7 +93,7 @@ None of this is new, and none of it is changed here:
   not ASCII** (`COM_Parse` reads a signed character): `save café` writes `caf`,
   and `load café` finds it.
 - **`+load "before boss"`** on the command line loses its quotes
-  (`Cbuf_AddLateCommands`, `src/common/cmdparser.c:501`) and gives the usage
+  (`Cbuf_AddLateCommands`, `src/common/cmdparser.c`) and gives the usage
   line. In the console it loads.
 
 ### `load ""` and `load .`
@@ -100,13 +101,13 @@ None of this is new, and none of it is changed here:
 What `save ""` or `save .` of an earlier version wrote is in `save/` itself, and
 both names load it. The trace, for a save there and for none:
 
-1. `SV_ReadServerFile` (`sv_save.c:591`) opens `save//server.ssv` or
+1. `SV_ReadServerFile` (`sv_save.c`) opens `save//server.ssv` or
    `save/./server.ssv`, which is `save/server.ssv`. If it is not there, the answer
    is `No such savegame`; if it is damaged, the load is refused. Both come before
    anything is copied or deleted, and a running game goes on.
-2. `SV_CopySaveGame(dir, "current")` (`:619`) asks `SV_SameSaveSlot` (`:170`):
+2. `SV_CopySaveGame(dir, "current")` asks `SV_SameSaveSlot`:
    `save/` and `save/current/` are two directories, so it goes on.
-3. `SV_WipeSavegame` (`:175`) is called for the destination alone. It deletes the
+3. `SV_WipeSavegame` is called for the destination alone. It deletes the
    savegame files in `save/current/`, as for any `load`, and none in `save/`.
 4. The files are copied from `save/` to `save/current/`. `CopyFile` opens what it
    copies for reading only, and nothing else in `save/` or its slots is opened.
@@ -121,17 +122,17 @@ times in a row.
 They lose nothing, so `load` still tells the two names apart by case. On a volume
 that ignores case:
 
-1. `SV_ReadServerFile` finds the slot's `server.ssv` (`sv_save.c:591`), as under the
+1. `SV_ReadServerFile` finds the slot's `server.ssv`, as under the
    name in small letters.
-2. `load Current` comes to `SV_CopySaveGame("Current", "current")` (`:619`). There
-   `SV_SameSaveSlot` finds one directory under both names and returns (`:170`)
-   **before** `SV_WipeSavegame` (`:175`). Nothing is deleted and nothing copied.
+2. `load Current` comes to `SV_CopySaveGame("Current", "current")`. There
+   `SV_SameSaveSlot` finds one directory under both names and returns
+   **before** `SV_WipeSavegame`. Nothing is deleted and nothing copied.
    `load Save0` copies from another directory, as `load save0` does.
-3. The compare at `:601` is `strcmp`, so `isautosave` is false. It has one reader,
-   `SV_CheckForSavegame` (`src/server/sv_init.c:222`): for an autosave of a level the
-   player comes back to, it runs the level for 10 seconds before they enter.
-   Under the other spelling the level starts as it was left, as in any other
-   save.
+3. `SV_Loadgame_f` compares the name with `save0` and `current` by `strcmp`, so
+   `isautosave` is false. It has one reader, `SV_CheckForSavegame`
+   (`src/server/sv_init.c`): for an autosave of a level the player comes back
+   to, it runs the level for 10 seconds before they enter. Under the other
+   spelling the level starts as it was left, as in any other save.
 
 Measured with the stock game, in a level entered a second time: after
 `load current`, `load Current`, `load save0` and `load Save0` each file of the
