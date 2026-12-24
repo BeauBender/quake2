@@ -14,6 +14,8 @@
  * test_menu_saved.c), opened by their commands and worked with keys; the
  * command buffer, `load`, `save`, `game` and the saved games on the disk are
  * the engine's own. Two directories hold other games under the same slots.
+ * FIX523: a page of the menu that a server's line brought up takes no key
+ * before it has been on the screen for a quarter of a second.
  *
  * Each test runs in a forked child, which keeps the server and the menu to
  * itself.
@@ -53,6 +55,12 @@ extern int cmd_wait;
 /* menu.c's, by the names that test_menu_saved.c gives them */
 void tm_Init(void);
 void tm_Draw(void);
+void tm_Covered(void);
+/* what all the pages of the menu need to open, and its end */
+void tm_setup(void);
+void tm_teardown(void);
+/* the page on top is on the screen for long enough (FIX523) */
+void tm_see(void);
 
 /* what a frame of the menu asks sdl3.c */
 const touch_t *
@@ -73,6 +81,9 @@ static const char *const sl_slots[] = {"save0", "save1", "save2", "quick", "curr
 /* rows of both pages: the quick save is the first, then save0, save1, ... */
 #define SL_QUICK 0
 #define SL_SAVE1 2
+
+/* the row of the game page that opens the page for loading; the next opens the other */
+#define SL_GAMEPAGE 5
 
 static char sl_root[MAX_OSPATH];
 static char *sl_was[2][SL_SLOTS];
@@ -332,6 +343,7 @@ static void
 sl_begin(sl_way_t way, int from)
 {
 	const qboolean server = way == SL_SERVER || way == SL_MESSAGE || way == SL_END;
+	const int now = cls.realtime;
 
 	M_ForceMenuOff();
 	Cbuf_InsertFromDefer();
@@ -340,6 +352,7 @@ sl_begin(sl_way_t way, int from)
 	sv.state = ss_dead;
 	Com_SetServerState(ss_dead);
 	stub_client_connect();
+	cls.realtime = now + 16;
 	cls.state = ca_disconnected;
 	sl_line(va("game \"%s\"\n", sl_dirs[server ? !from : from]));
 
@@ -541,16 +554,16 @@ sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from, 
 	}
 
 	/* The level's start empties save/current, which holds no game that the
-	   player saved, and may do so in both directories (FIX482). What the
-	   choice puts there is not empty. */
-	for (int d = 0; d < 2 && way == SL_LEVEL; d++)
+	   player saved, in the new directory and not in the other one (FIX482).
+	   What the choice puts there is not empty. */
+	if (way == SL_LEVEL)
 	{
-		char *now = sl_read(d, SL_CURRENT);
+		char *now = sl_read(to, SL_CURRENT);
 
 		if (!strcmp(now, "slot\n"))
 		{
-			free(sl_was[d][SL_CURRENT]);
-			sl_was[d][SL_CURRENT] = now;
+			free(sl_was[to][SL_CURRENT]);
+			sl_was[to][SL_CURRENT] = now;
 		}
 		else
 		{
@@ -599,6 +612,13 @@ sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from, 
 	}
 
 	T_EQ_INT(M_GetActiveMenu()->cursor, SL_SAVE1);
+
+	if (again && (way == SL_SERVER || way == SL_MESSAGE))
+	{
+		/* and a page that a server's line opened is on the screen for a while first (FIX523) */
+		tm_see();
+	}
+
 	sl_act(act);
 	sl_run();
 	sl_done(__LINE__, act, to, what);
@@ -615,6 +635,7 @@ sl_start(void)
 	snprintf(sl_root, sizeof(sl_root), "%s", FS_Gamedir());
 	*strrchr(sl_root, '/') = '\0';
 	sl_module();
+	cls.realtime = 100000;
 }
 
 static void
@@ -743,6 +764,25 @@ sl_no_change_child(void *arg)
 	sl_at_once(__LINE__, "menu_savegame", SL_DELETE, 0);
 	sl_at_once(__LINE__, "menu_savegame", SL_SAVE, 0);
 
+	/* also from the game page, and over a page that a server's line opened, which had them open too, all with no
+	   frame (FIX523) */
+	for (int save = 0; save < 2; save++)
+	{
+		const char *page = save ? "menu_savegame" : "menu_loadgame";
+
+		sl_begin(SL_LEVEL, 0);
+		Cbuf_AddServerText(va("%s\n%s\nmenu_main\n", page, page));
+		sl_run();
+		sl_at_once(__LINE__, page, SL_DELETE, 0);
+		sl_line("menu_game\n");
+		M_GetActiveMenu()->cursor = SL_GAMEPAGE + save;
+		sl_key(K_ENTER);
+		M_GetActiveMenu()->cursor = SL_SAVE1;
+		sl_act(save ? SL_SAVE : SL_LOAD);
+		sl_run();
+		sl_done(__LINE__, save ? SL_SAVE : SL_LOAD, 0, page);
+	}
+
 	for (int d = 0; d < 2; d++)
 	{
 		for (int save = 0; save < 2; save++)
@@ -805,6 +845,504 @@ sl_no_change_child(void *arg)
 TEST(menu_slots_work_without_a_change)
 {
 	sl_test(sl_no_change_child);
+}
+
+/* A server's text that brings a page of saved games up with no frame after it.
+   %1$s is the page's command, %2$s that of the other page. The player's line
+   comes first, and a frame shows what it opened. */
+static const struct { const char *name, *first, *text; int key; } sl_unseen[] = {
+	{"a server's line opens it", NULL, "%1$s\n", 0},
+	{"one opens it anew over a question", "%1$s\n", "%1$s\n%1$s\n", K_DEL},
+	{"one closes the page over it", "%1$s\n%2$s\n", "%2$s\n", 0},
+	{"one opens it under a page that a frame shows", NULL, "%1$s\nmenu_main\n", K_ESCAPE},
+};
+
+/* The looks at a page that are not enough for a key, one after the other, and what brings the next one. */
+static const char *const sl_looks[] = {"no frame", "one frame", "a frame after a turn that took a second",
+	"a frame 250 ms after that", "the loading picture", "the first frame after it", "the second one"};
+
+/* Goes on to the look i, true for one of those; then to the one that is enough. */
+static qboolean
+sl_look(int i)
+{
+	switch (i)
+	{
+		case 2:
+			cls.realtime += 1000;
+			break;
+		case 3:
+			cls.realtime += 250;
+			break;
+		case 4:
+			/* SCR_BeginLoadingPlaque's frame, and what it says behind it; the picture then stands for a while */
+			tm_Draw();
+			tm_Covered();
+			cls.realtime += 5000;
+			break;
+		case 6:
+			cls.realtime += 5000;
+			break;
+		case 7:
+			cls.realtime += 251;
+			break;
+	}
+
+	if (i && i != 4)
+	{
+		tm_Draw();
+	}
+
+	return i < (int)ARRLEN(sl_looks);
+}
+
+/* act deletes, saves or loads nothing on the page on top, and leaves it open, before the player has seen it */
+static qboolean
+sl_waits(int line, const char *what, sl_act_t act)
+{
+	const int cursor = M_GetActiveMenu()->cursor;
+	qboolean ok = true;
+
+	for (int i = 0; sl_look(i); i++)
+	{
+		if (!ok)
+		{
+			continue;
+		}
+
+		sl_act(act);
+		sl_run();
+		ok = !sl_changed(0)[0] && !sl_changed(1)[0] && M_GetActiveMenu() && M_GetActiveMenu()->cursor == cursor;
+
+		if (!ok)
+		{
+			t_fail(__FILE__, line, "%s: %s, and changed \"%s\" and \"%s\"%s", what, sl_looks[i],
+				sl_changed(0), sl_changed(1), M_GetActiveMenu() ? "" : ", the page is gone");
+		}
+	}
+
+	return ok;
+}
+
+static void
+sl_unseen_child(void *arg)
+{
+	static const char *const rows[] = {"quick ", "save0 ", "save1 ", "save2 "};
+
+	sl_start();
+
+	/* the first page of all opens in the mod, and a server brings the directory of the start back */
+	sl_begin(SL_SERVER, 1);
+	sl_line("menu_loadgame\n");
+	sl_change(SL_SERVER, 0, false);
+	sl_run();
+	T_EQ_INT(sl_dir(), 0);
+	M_GetActiveMenu()->cursor = SL_SAVE1;
+	sl_act(SL_DELETE);
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
+	tm_Draw();
+	sl_act(SL_DELETE);
+	sl_done(__LINE__, SL_DELETE, 0, "the first page, after a frame");
+
+	for (int i = 0; i < 4 * (int)ARRLEN(sl_unseen); i++)
+	{
+		const char *pages[] = {"menu_loadgame", "menu_savegame"}, *page = pages[i & 1], *other = pages[!(i & 1)];
+		const char *first = sl_unseen[i / 4].first, *text = sl_unseen[i / 4].text;
+		const int key = sl_unseen[i / 4].key;
+		const sl_act_t act = (i & 2) ? SL_DELETE : (i & 1) ? SL_SAVE : SL_LOAD;
+		char what[128];
+
+		/* the page for saving needs a game here; for the other the server is on another computer */
+		const qboolean here = (i & 1) || (first && strstr(first, "%2"));
+
+		snprintf(what, sizeof(what), "%s, %s, %s", page, sl_unseen[i / 4].name, sl_acts[act]);
+		sl_begin(here ? SL_LEVEL : SL_PLAYER, 0);
+		cls.state = here ? cls.state : ca_connected;
+
+		if (first)
+		{
+			sl_line(va(first, page, other));
+			tm_Draw();
+			M_GetActiveMenu()->cursor = SL_SAVE1;
+		}
+
+		if (key == K_DEL)
+		{
+			sl_key(K_DEL);
+		}
+
+		Cbuf_AddServerText(va(text, page, other));
+		sl_run();
+		T_REQUIRE(M_GetActiveMenu() != NULL);
+
+		if (key == K_ESCAPE)
+		{
+			/* however long the other page was there, this one was not */
+			tm_see();
+			sl_key(K_ESCAPE);
+		}
+
+		M_GetActiveMenu()->cursor = SL_SAVE1;
+
+		if (sl_waits(__LINE__, what, act))
+		{
+			T_CHECK(sl_shows(0));
+			sl_act(act);
+			sl_run();
+			sl_done(__LINE__, act, 0, what);
+		}
+	}
+
+	/* a config file of the player's that a server's change of the directory runs again */
+	sl_begin(SL_PLAYER, 1);
+	sl_open("menu_loadgame", SL_SAVE1);
+	sl_begin(SL_SERVER, 0);
+	t_write_file("data/t517mod/config.cfg", "menu_loadgame\n", 14);
+	sl_change(SL_SERVER, 1, false);
+	sl_run();
+	Sys_Remove(va("%s/config.cfg", FS_Gamedir()));
+	T_EQ_INT(sl_dir(), 1);
+	sl_waits(__LINE__, "a config file", SL_DELETE);
+
+	/* the directory changes there and back: with the page left open, or opened
+	   anew by the player, which waits for a frame, or by the server, which waits as above */
+	for (int i = 0; i < 2 * 3 * 2 * (int)ARRLEN(rows); i++)
+	{
+		const int d = i & 1, who = i / 2 % 3, save = i / 6 % 2, row = i / 12;
+		const char *page = save ? "menu_savegame" : "menu_loadgame";
+
+		sl_begin(save ? SL_LEVEL : SL_PLAYER, d);
+		sl_open(page, row);
+		cls.state = (save || who == 1) ? cls.state : ca_connected;
+
+		for (int back = 0; back < 2; back++)
+		{
+			sl_change(save ? SL_LEVEL : who == 1 ? SL_PLAYER : SL_SERVER, back ? d : !d, false);
+
+			if (who && !back)
+			{
+				(who == 1 ? Cbuf_AddText : Cbuf_AddServerText)(va("%s\n%s\n", page, page));
+			}
+
+			sl_run();
+			T_EQ_INT(sl_dir(), back ? d : !d);
+		}
+
+		if (save)
+		{
+			/* what the levels' starts did */
+			sl_note();
+		}
+
+		if (who == 1)
+		{
+			sl_act(SL_DELETE);
+			T_EQ_STR(sl_changed(d), "");
+			T_EQ_STR(sl_changed(!d), "");
+			tm_Draw();
+		}
+		else if (who && !sl_waits(__LINE__, va("%s, there and back to %d, row %d", page, d, row), SL_DELETE))
+		{
+			continue;
+		}
+
+		sl_act(SL_DELETE);
+		T_EQ_STR(sl_changed(d), (d || row < 3) ? rows[row] : "");
+		T_EQ_STR(sl_changed(!d), "");
+	}
+
+	printf("slots end\n");
+}
+
+/* A page of saved games that a server's line brought up, and one that opened
+   in another directory than the last frame showed, deletes, loads and saves
+   nothing before the player has seen it, and then it does (FIX523). */
+TEST(menu_slots_wait_until_they_are_seen)
+{
+	sl_test(sl_unseen_child);
+}
+
+/* what holds the client up in a turn, behind the server's text and before the frame */
+enum { SL_NOTHING, SL_SOUND, SL_RENDERER };
+
+/* The page for loading, opened by a server's line in turn 0, with Backspace
+   and Enter in each turn: how long a picture of it had been on the screen
+   when the turn before the one that deletes read the keys, for a key that
+   acts was pressed after that. The real time goes on in a turn, and
+   cls.realtime is what it was when the turn began (CL_Frame). With two eyes
+   a turn draws two frames (gl1_stereo). */
+static int
+sl_turns(int what, int held_turn, int ms, int eyes)
+{
+	int now = cls.realtime, shown = -1, before = 0;
+
+	sl_begin(SL_PLAYER, 0);
+	cls.state = ca_connected;
+
+	for (int turn = 0; turn < 100; turn++)
+	{
+		cls.realtime = now;
+
+		if (turn)
+		{
+			M_GetActiveMenu()->cursor = SL_SAVE1;
+			sl_key(K_BACKSPACE);
+			sl_key(K_ENTER);
+
+			if (sl_changed(0)[0])
+			{
+				return before - shown;
+			}
+		}
+		else
+		{
+			Cbuf_AddServerText("menu_loadgame\n");
+			sl_run();
+		}
+
+		before = now;
+
+		if (what && turn == held_turn)
+		{
+			now += ms;
+
+			if (what == SL_RENDERER)
+			{
+				tm_Covered();	/* VID_CheckChanges */
+				shown = -1;
+			}
+		}
+
+		for (int eye = 0; eye < eyes; eye++)
+		{
+			tm_Draw();
+		}
+
+		shown = (shown < 0) ? now : shown;
+		now += 16;
+	}
+
+	return -1;
+}
+
+static void
+sl_turns_child(void *arg)
+{
+	static const char *const names[] = {"nothing", "snd_restart", "vid_restart"};
+
+	sl_start();
+
+	for (int what = SL_NOTHING; what <= SL_RENDERER; what++)
+	{
+		for (int i = 0; i < 2 * 12; i++)
+		{
+			const int turn = i / 2, ms = sl_turns(what, turn, 1000, 1 + i % 2);
+
+			/* with nothing in the way it is not much longer; while the sound starts the page is on the screen */
+			if (ms <= 250 || (ms > 300 && (what != SL_SOUND || !turn)))
+			{
+				t_fail(__FILE__, __LINE__, "%s in turn %d: deleted by a key that may be from %d ms after the first picture",
+					names[what], turn, ms);
+			}
+		}
+	}
+
+	printf("slots end\n");
+}
+
+/* A server's text can hold the client up between the page and its first
+   frame, or between two frames: only the time counts in which the page was
+   on the screen (FIX523). */
+TEST(menu_slots_wait_is_time_on_the_screen)
+{
+	sl_test(sl_turns_child);
+}
+
+/* what a page gets, in place of its own function for keys */
+static int sl_spied, sl_spied_key;
+
+static const char *
+sl_spy(menuframework_s *m, int key)
+{
+	sl_spied++;
+	sl_spied_key = key;
+
+	return NULL;
+}
+
+static char sl_names[1 << 16];
+static void sl_flush(int target, char *text) { Q_strlcat(sl_names, text, sizeof(sl_names)); }
+
+static void
+sl_pages_child(void *arg)
+{
+	/* its command, the player's alias for that, and a cvar with it */
+	static const char *const ways[] = {"%s\n", "t523\n", "vstr t523v\n"};
+	static const int keys[] = {K_ENTER, K_MOUSE1, K_BTN_SOUTH, K_BACKSPACE, K_DOWNARROW, K_F13, 'y'};
+	char some[1024];
+	int pages = 0;
+
+	tm_setup();
+	sl_start();
+	sl_begin(SL_LEVEL, 0);
+
+	/* every command that opens a page, as the engine has them registered */
+	some[0] = '\0';
+	Com_BeginRedirect(1, some, sizeof(some), sl_flush);
+	Cmd_ExecuteString("cmdlist");
+	Com_EndRedirect();
+
+	for (char *name = strtok(sl_names, "\n"); name; name = strtok(NULL, "\n"))
+	{
+		if (strncmp(name, "menu_", 5))
+		{
+			continue;
+		}
+
+		pages++;
+
+		for (size_t way = 0; way < ARRLEN(ways); way++)
+		{
+			menuframework_s *m;
+
+			M_ForceMenuOff();
+			sl_line(va("alias t523 %s; set t523v %s\n", name, name));
+			Cbuf_AddServerText(va(ways[way], name));
+			sl_run();
+			m = M_GetActiveMenu();
+
+			if (!m)
+			{
+				t_fail(__FILE__, __LINE__, "%s opens no page here", name);
+				break;
+			}
+
+			m->key = sl_spy;
+			sl_spied = 0;
+
+			for (int look = 0; sl_look(look); look++)
+			{
+				for (size_t i = 0; i < ARRLEN(keys); i++)
+				{
+					sl_key(keys[i]);
+				}
+
+				if (sl_spied)
+				{
+					t_fail(__FILE__, __LINE__, "%s, %s: %d keys with %s", name, ways[way], sl_spied, sl_looks[look]);
+					sl_spied = 0;
+				}
+			}
+
+			sl_key(K_ENTER);
+			T_EQ_INT(sl_spied, 1);
+			T_EQ_INT(sl_spied_key, K_ENTER);
+		}
+
+		/* the way out, with the page's own function, needs no frame; the search for servers has a message box to
+		   close first */
+		M_ForceMenuOff();
+		Cbuf_AddServerText(va("%s\n", name));
+		sl_run();
+		T_CHECK(M_GetActiveMenu() != NULL);
+		sl_key(K_BTN_EAST);
+
+		if (!strcmp(name, "menu_joinserver"))
+		{
+			sl_key(K_BTN_EAST);
+		}
+
+		T_CHECK(M_GetActiveMenu() == NULL);
+	}
+
+	/* as many as M_Init registers, or more: with fewer the list is not read as a whole */
+	T_CHECK(pages >= 23);
+
+	/* the clock stands still, as in a server's line that draws frames, also in the next turn; then it goes on, goes
+	   past the end of an int, or is set back: the wait ends each time */
+	for (int i = 0; i < 3; i++)
+	{
+		M_ForceMenuOff();
+		cls.realtime = (i == 1) ? INT_MAX - 100 : 100000;
+		Cbuf_AddServerText("menu_main\n");
+		sl_run();
+		M_GetActiveMenu()->key = sl_spy;
+		sl_spied = 0;
+
+		for (int frame = 0; frame < 20; frame++)
+		{
+			cls.realtime += (frame == 10) ? 16 : 0;
+			tm_Draw();
+			sl_key(K_ENTER);
+		}
+
+		T_EQ_INT(sl_spied, 0);
+		cls.realtime = (i == 0) ? cls.realtime + 251 : (i == 1) ? INT_MIN + 200 : 1000;
+		tm_Draw();
+		sl_key(K_ENTER);
+		T_EQ_INT(sl_spied, 1);
+	}
+
+	cls.realtime = 100000;
+
+	/* a wait for a button, which a server's line covers and uncovers: the way out ends it, and is not bound */
+	M_ForceMenuOff();
+	sl_line("menu_buttons\n");
+	tm_Draw();
+	sl_key(K_ENTER);
+	Cbuf_AddServerText("menu_main\nmenu_main\n");
+	sl_run();
+	sl_key(K_BTN_EAST);
+	T_EQ_INT(cmd_text.cursize, 0);
+	T_CHECK(M_GetActiveMenu() != NULL);
+	sl_key(K_BTN_EAST);
+	T_CHECK(M_GetActiveMenu() == NULL);
+
+	/* a tap beside the question before a delete is a "no", but not to one that is not on the screen */
+	sl_open("menu_loadgame", SL_SAVE1);
+	sl_key(K_DEL);
+	Cbuf_AddServerText("menu_main\nmenu_main\n");
+	sl_run();
+
+	for (int look = 0; sl_look(look); look++)
+	{
+		M_Tap(-1, -1);
+		T_CHECK(!sl_shows(0));
+	}
+
+	M_Tap(-1, -1);
+	T_CHECK(sl_shows(0));
+
+	/* what one Enter costs on the game page: the connection, and the autosave for a new game's, which a
+	   client writes */
+	Cvar_ForceSet("dedicated", "0");
+	sl_begin(SL_PLAYER, 0);
+	cls.state = ca_connected;
+	sl_line("alias newgame map t517m\n");
+	Cbuf_AddServerText("menu_game\n");
+	sl_run();
+	M_GetActiveMenu()->cursor = 0;
+
+	if (sl_waits(__LINE__, "the game page", SL_LOAD))
+	{
+		T_EQ_INT(Com_ServerState(), 0);
+		T_EQ_INT(cls.state, ca_connected);
+		sl_key(K_ENTER);
+		sl_run();
+		T_EQ_STR(sl_changed(0), "save0 current ");
+		T_EQ_INT(Com_ServerState(), ss_game);
+	}
+
+	M_ForceMenuOff();
+	tm_teardown();
+	printf("slots end\n");
+}
+
+/* No page of the menu that a server's line brought up takes a key but Esc
+   before the player has seen it, and then it does (FIX523). */
+TEST(menu_pages_wait_until_they_are_seen)
+{
+	sl_test(sl_pages_child);
 }
 
 /* as a `load` that ends a connection does: it queues, and the directory changes while it runs */

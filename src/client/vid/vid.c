@@ -998,6 +998,7 @@ VID_CheckChanges(void)
 
 		// More or less blocks the client.
 		cls.disable_screen = true;
+		M_Covered();
 
 		// Mkay, let's try our luck.
 		while (!VID_LoadRenderer())

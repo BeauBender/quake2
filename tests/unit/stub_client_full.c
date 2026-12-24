@@ -235,7 +235,12 @@ Char_Event(int key)
 	}
 }
 
-void M_Menu_Main_f(void) { stub_keys.menus++; }
+void
+M_Menu_Main_f(void)
+{
+	stub_keys.menus++;
+	stub_keys.menu_whose = Cbuf_ExecutingServerText();
+}
 
 /* empty, but for a test that sets it to stub_client_clear_state */
 void (*stub_clear_state)(void);
@@ -262,7 +267,8 @@ void In_FlushQueue(void) { }
 void IN_Update(void) { }
 int IN_TouchOverlay(touch_draw_t *list, int max, float *ppp) { return 0; }
 void M_Draw(void) { }
-void M_Covered(void) { }
+int stub_covered;
+void M_Covered(void) { stub_covered++; }
 int stub_upscale_page;
 qboolean M_UpscalePageShown(void) { return stub_upscale_page; }
 void Con_CheckResize(void) { }
