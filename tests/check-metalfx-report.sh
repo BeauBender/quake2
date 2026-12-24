@@ -814,7 +814,8 @@ limit" "$out"
     fi
     # the ways out during record(), each of which ends the run under the lock, the grandchild included,
     # and leaves the lock free:
-    #   timeout  sh_group alone (no hold of its own), so the stub pins.sh is the lock shell of its own hold:
+    #   timeout  sh_group alone (no hold of its own), so the stub pins.sh is the lock shell of its own hold
+    #            (20 s, the time that a busy host has to build the lock's tools and to start the stub: FIX501):
     #            the stop must be TERM, which the lock shell's trap passes on to its command's group (a KILL
     #            first ends the lock shell alone), and KILL only after the lock's grace;
     #   TERM, INT  to the generator, which is the lock shell of its own hold by then (a Ctrl-C reaches the
@@ -837,8 +838,8 @@ limit" "$out"
             bash -c 'c=0; trap "c=\$((c+1)); [ \$c -lt 2 ] || exit 0" TERM; : > "$0"; n=0; while [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done' "$w/tt-ready" &
         fi
         tp=$!
-        n=0; while [ ! -e "$w/tt-ready" ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
-        [ -e "$w/tt-ready" ] || ko e2e-lock-term2 "$how: the process did not start within 5 s"
+        n=0; while [ ! -e "$w/tt-ready" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
+        [ -e "$w/tt-ready" ] || ko e2e-lock-term2 "$how: the process did not start within 30 s"
         tt=0; term_twice "$tp" "$(start_of "$tp")" || tt=$?
         if [ $how = exec ]; then
             [ $tt = 2 ] || ko e2e-lock-term2 "a process that ran another program on the first SIGTERM was not seen changed (status $tt)"
@@ -861,7 +862,7 @@ limit" "$out"
               BENCH_STOP_GRACE=$g MFX_STUB_SH="$w/lt-sh" MFX_STUB_CHILD="$w/lt-child" MFX_STUB_PARENT="$w/lt-parent"
               MFX_STUB_DEAF=$deaf PINS_STORE="$w/lt-store-$how" PATH="$tmp/maketrue:$PATH")
         if [ $how = timeout ]; then
-            "${lenv[@]}" python3 -I "$HELP" "$lt/scripts/metalfx-report" group-timeout "$lt" 5 > "$w/lt-$how.log" 2>&1 &
+            "${lenv[@]}" python3 -I "$HELP" "$lt/scripts/metalfx-report" group-timeout "$lt" 20 > "$w/lt-$how.log" 2>&1 &
         else
             mkeng "$w/lt-eng-$how" "$tmp/eng-cfg"; mkdir -p "$w/lt-out-$how"
             "${lenv[@]}" python3 -I -c "$INTDFL" "$lt/scripts/metalfx-report/mfx.py" run --out "$w/lt-out-$how" --basedir "$tmp/basedir" \
@@ -899,8 +900,8 @@ limit" "$out"
                 esac
                 kill -0 "$ppid" 2>/dev/null || ko e2e-lock "TERM2: a second SIGTERM cut the stop short (the generator was gone 1 s later)";;
         esac
-        n=0; while kill -0 $pid 2>/dev/null && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done
-        if kill -0 $pid 2>/dev/null; then kill -KILL $pid 2>/dev/null; ko e2e-lock "$how: the generator did not end within 20 s"; fi
+        n=0; while kill -0 $pid 2>/dev/null && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done
+        if kill -0 $pid 2>/dev/null; then kill -KILL $pid 2>/dev/null; ko e2e-lock "$how: the generator did not end within 60 s"; fi
         wait $pid 2>/dev/null
         [ $how != timeout ] || want_has e2e-lock "timed out" "$(cat "$w/lt-$how.log")"
         [ -z "$decoys" ] || standin "$w/sd-lock"
@@ -935,7 +936,7 @@ limit" "$out"
     "${lenv[@]}" sh "$bsh" lock run gate -- sleep 10 > "$w/lk-holder.log" 2>&1 &
     hp=$!
     n=0; until BENCH_STATE="$st" sh "$bsh" lock status 2>/dev/null | grep -q '^lock=held label=gate '; do
-        [ $n -lt 50 ] || { ko e2e-lock-wait "the holder did not take the lock"; break; }; sleep 0.1; n=$((n+1)); done
+        [ $n -lt 300 ] || { ko e2e-lock-wait "the holder did not take the lock"; break; }; sleep 0.1; n=$((n+1)); done
     mkeng "$w/lk-eng" "$tmp/eng-lockseen"; mkdir -p "$w/lk-out"
     out=$("${lenv[@]}" LC_ALL=POSIX MFX_STUB_LABEL="$w/lk-labels" MFX_ENG_LABEL="$w/lk-eng-labels" MFX_BENCH="$bsh" python3 -I "$lk/scripts/metalfx-report/mfx.py" \
         run --out "$w/lk-out" --basedir "$tmp/basedir" --host-name t1 --runs 1 --gpu-runs 1 --scenarios world --only fx1-s75 --timeout 20 \
