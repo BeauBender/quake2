@@ -398,6 +398,7 @@ scripts/bench/bench.sh host
 scripts/bench/bench.sh inputs --list HEAD null-sleep
 scripts/bench/bench.sh baseline put null-sleep HEAD
 scripts/bench/bench.sh baseline get null-sleep HEAD
+scripts/bench/bench.sh baseline runs null-sleep HEAD
 scripts/bench/bench.sh drift null-sleep HEAD
 scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
 ```
@@ -511,9 +512,10 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
 - `baseline put <case> <commit>` measures the case's runs through its
   adapter and stores them as one set, made live by a single rename, so a
   failed store leaves the old baseline as it was; `baseline get` prints
-  them. `drift` measures one run and checks it against the stored ones;
-  outside the tolerance it measures the baseline again, as the next set,
-  and keeps the old set beside it.
+  them, and `baseline runs` the paths of their run files. `drift` measures
+  one run and checks it against the stored ones; outside the tolerance it
+  measures the baseline again, as the next set, and keeps the old set
+  beside it.
   `compare` prints the median, p90, minimum and maximum of each side and,
   when the case states an acceptance, a `verdict=pass` or `verdict=fail`
   line (exit 1 on fail).
