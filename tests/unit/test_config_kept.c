@@ -1467,8 +1467,9 @@ between_child(void *arg)
 	}
 }
 
-/* And with room for all of them, but a write between the second yq2.cfg
-   and the second config.cfg: a frame ends there. */
+/* And with room for all of them, but a write between the yq2.cfg and the
+   config.cfg of a second load of that directory: a frame ends there. Two loads
+   that wait are one (FIX516), so the first one runs whole before. */
 static void
 gap_child(void *arg)
 {
@@ -1483,6 +1484,11 @@ gap_child(void *arg)
 	cmd_wait = 0;
 	Cbuf_Execute();
 	ck_write_holds(__LINE__, "behind the first yq2.cfg");
+	ck_run();
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	cmd_wait = Sys_Milliseconds() + 100000;
+	FS_BuildGameSpecificSearchPath("t_ck_b");
+	FS_BuildGameSpecificSearchPath("t_ck_a");
 	cmd_wait = 0;
 	Cbuf_Execute();
 	T_EQ_STR(Cvar_VariableString("t_ck"), "0");

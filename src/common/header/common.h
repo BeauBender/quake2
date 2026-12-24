@@ -419,15 +419,16 @@ void Cbuf_AddPlayerText(const char *text);
 
 /* Cbuf_AddText, but marked as the player's even inside a server line. */
 
-qboolean Cbuf_MayChangeGame(const char *dir);
+qboolean Cbuf_MayChangeGame(const char *dir, qboolean message);
 
-/* False, with a line, if the line that runs does not change the game */
-/* directory: text has started too much other text in this run of the */
-/* buffer, a server's in this frame (FIX507). True outside of the */
-/* buffer's lines. */
+/* False if the line that runs does not change the game directory, with a */
+/* line the first time: text has started too much other text in this run of */
+/* the buffer, a server's in this frame (FIX507). True outside of the */
+/* buffer's lines. message: a server's message names it, which takes from the */
+/* same count of that server's, and a no has no line (FIX516). */
 
-qboolean Cbuf_ConfigBegins(void);
-void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
+int Cbuf_ConfigBegins(void);
+void Cbuf_AddConfigText(const char *start, const char *rest, int held);
 
 /* The same for the exec of the player's own config files */
 /* (Qcommon_ExecConfigs). When they run because of a server, their lines */
@@ -702,11 +703,12 @@ void Cvar_SetValueByPlayer(const char *var_name, float value);
 
 /* the same for a number, written as Cvar_SetValue writes it (FIX443) */
 
-void Cvar_SetByServer(const char *var_name, const char *value);
+qboolean Cvar_SetByServer(const char *var_name, const char *value);
 
 /* Cvar_Set for a value that a server's message gives, outside every */
-/* line, or for a server's value that the engine puts back: the value is */
-/* the server's (Cvar_ServerWrote, FIX454) */
+/* line: the value is the server's (Cvar_ServerWrote, FIX454). False if the */
+/* server has changed the game directory too often in this frame, and does not */
+/* change it now (Cbuf_MayChangeGame, FIX516) */
 
 void Cvar_SetBack(const char *var_name, const char *value, int whose);
 
