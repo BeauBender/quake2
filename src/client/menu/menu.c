@@ -88,10 +88,9 @@ static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
 static qboolean m_unseen[MAX_MENU_DEPTH];	/* of each layer: a server's line brought it up, and the player has not
 											   seen it since (M_Keydown, FIX523) */
-static int m_firstframe;	/* cls.realtime when a frame first showed the page on top, 0 for not yet */
 static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
-								   M_SetArmed, each server found, each new list to confirm and each loading
-								   picture */
+								   M_SetArmed, each server found, each new list to confirm and each time the
+								   menu is taken from the screen (M_Covered) */
 
 static menupopup_s m_popup;
 
@@ -101,10 +100,18 @@ static menupopup_s m_popup;
  * by its time lands on what lay behind it: no look counts as shown for as
  * long after the first frame without the box (FIX505). A box that a press
  * closed does not wait. A page that a server's line brought up takes no key
- * for as long after its first frame (FIX523).
+ * for as long after its first frame (FIX523). M_Seen counts it.
  */
 #define UNSEEN_MS 250
-static int m_boxwait;	/* cls.realtime at the end of that for a box, 0 for none */
+
+typedef struct
+{
+	int drawn;	/* cls.realtime in the turn whose frame drew it first, 0 for none */
+	int since;	/* and in the next turn, 0 for not yet */
+} menulook_t;
+
+static menulook_t m_pagelook;	/* the page on top */
+static menulook_t m_boxlook;	/* what a box left behind that ended by its time */
 
 /* What the last frame showed of all that decides what a press means: the page, the message box, the window and the
    menu scale, by which the rows are placed, and the touch layer's layout: its safe rectangle, which is where the
@@ -221,7 +228,7 @@ M_ForceMenuOff(void)
 	   waits for none of them (M_Draw) */
 	Menu_ClosePopup(&m_popup);
 	m_shown.box = false;
-	m_boxwait = 0;
+	m_boxlook.drawn = 0;
 
 	m_menudepth = 0;
 
@@ -270,7 +277,7 @@ M_PopMenu(qboolean silent)
 	menuframework_s *menu;
 
 	m_pagenumber++;
-	m_firstframe = 0;
+	m_pagelook.drawn = 0;
 
 	if (m_menudepth <= 0)
 	{
@@ -394,7 +401,7 @@ M_PushMenu(menuframework_s* menu)
 	}
 
 	m_unseen[m_menudepth] = M_InServersLine();
-	m_firstframe = 0;
+	m_pagelook.drawn = 0;
 	m_layers[m_menudepth] = menu;
 	m_menudepth++;
 	m_pagenumber++;
@@ -8172,6 +8179,33 @@ M_IsShown(void)
 		m_shown.pad_hidden == t->hidden && !memcmp(&m_shown.pad, &t->layout, sizeof(m_shown.pad));
 }
 
+/*
+ * Asked in each frame that draws it: true once it has been on the screen for
+ * UNSEEN_MS. That counts from the turn of the client after the one that drew
+ * it first: a line of a server's may hold that turn up, behind cls.realtime
+ * and before the frame (snd_restart). And it ends with a turn that began
+ * later than that, so a key pressed in one that was held up comes too early.
+ */
+static qboolean
+M_Seen(menulook_t *l)
+{
+	if (!l->drawn)
+	{
+		l->drawn = cls.realtime;
+		l->since = 0;
+	}
+	else if (!l->since)
+	{
+		l->since = (cls.realtime != l->drawn) ? cls.realtime : 0;
+	}
+	else
+	{
+		return (unsigned)cls.realtime - (unsigned)l->since > UNSEEN_MS;	/* also if the clock was set back */
+	}
+
+	return false;
+}
+
 void
 M_Draw(void)
 {
@@ -8187,14 +8221,9 @@ M_Draw(void)
 	/* where this frame lies: the last finger may have come before a turn */
 	t = IN_TouchState(true);
 
-	if (went && !m_boxwait)
+	if (!M_IsShown() && ((!went && !m_boxlook.drawn) || M_Seen(&m_boxlook)))
 	{
-		m_boxwait = cls.realtime + UNSEEN_MS;
-	}
-
-	if (!M_IsShown() && (!m_boxwait || cls.realtime - m_boxwait > 0))
-	{
-		m_boxwait = 0;
+		m_boxlook.drawn = 0;
 		m_shown.page = m_pagenumber;
 		m_shown.boxes = m_popup.opened;
 		m_shown.box = Menu_PopupActive(&m_popup);
@@ -8227,13 +8256,9 @@ M_Draw(void)
 	{
 		Menu_FollowWindow(menu);
 
-		if (!m_firstframe)
+		if (M_Seen(&m_pagelook))
 		{
-			m_firstframe = cls.realtime;
-		}
-		else if ((unsigned)cls.realtime - (unsigned)m_firstframe > UNSEEN_MS)
-		{
-			m_unseen[m_menudepth - 1] = false;	/* also if the clock was set back */
+			m_unseen[m_menudepth - 1] = false;
 		}
 
 		menu->draw(menu);
@@ -8390,10 +8415,10 @@ M_Tap(float x, float y)
  * confirm, another window or menu scale (the frame after it places the menu
  * again, Menu_FollowWindow), another safe rectangle (a half turn may move
  * that alone), another size or side of the touch pad, the loading picture over
- * it all (M_Covered). Until a frame has shown the change each answer is a new
- * one, so that no tap acts on what the player has not seen, and no button of
- * the touch pad either (Touch_PressedOn), but for the Menu button
- * (IN_TouchMenuKey) and for Back (M_UnseenPress).
+ * it all or a new start of the renderer (M_Covered). Until a frame has shown
+ * the change each answer is a new one, so that no tap acts on what the player
+ * has not seen, and no button of the touch pad either (Touch_PressedOn), but
+ * for the Menu button (IN_TouchMenuKey) and for Back (M_UnseenPress).
  * What is as the last frame showed it, with no page opened or left, no flag
  * changed, no box opened and no loading picture since, has that frame's
  * number, also when a size or a side was something else in between; no other
@@ -8406,11 +8431,14 @@ M_PageNumber(void)
 	return M_IsShown() ? m_shown.look : ++m_looks;
 }
 
+/* the picture of the menu is gone from the screen, or was never there: the loading picture is over it, the renderer
+   starts anew, or the app is in the background */
 void
 M_Covered(void)
 {
 	m_pagenumber++;
-	m_firstframe = 0;
+	m_pagelook.drawn = 0;
+	m_boxlook.drawn = 0;
 }
 
 /*

@@ -59,6 +59,8 @@ void tm_Covered(void);
 /* what all the pages of the menu need to open, and its end */
 void tm_setup(void);
 void tm_teardown(void);
+/* the page on top is on the screen for long enough (FIX523) */
+void tm_see(void);
 
 /* what a frame of the menu asks sdl3.c */
 const touch_t *
@@ -614,8 +616,7 @@ sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from, 
 	if (again && (way == SL_SERVER || way == SL_MESSAGE))
 	{
 		/* and a page that a server's line opened is on the screen for a while first (FIX523) */
-		cls.realtime += 251;
-		tm_Draw();
+		tm_see();
 	}
 
 	sl_act(act);
@@ -857,8 +858,8 @@ static const struct { const char *name, *first, *text; int key; } sl_unseen[] = 
 };
 
 /* The looks at a page that are not enough for a key, one after the other, and what brings the next one. */
-static const char *const sl_looks[] = {"no frame", "one frame", "a frame 250 ms after it", "the loading picture",
-	"the first frame after that"};
+static const char *const sl_looks[] = {"no frame", "one frame", "a frame after a turn that took a second",
+	"a frame 250 ms after that", "the loading picture", "the first frame after it", "the second one"};
 
 /* Goes on to the look i, true for one of those; then to the one that is enough. */
 static qboolean
@@ -867,20 +868,26 @@ sl_look(int i)
 	switch (i)
 	{
 		case 2:
-			cls.realtime += 250;
+			cls.realtime += 1000;
 			break;
 		case 3:
+			cls.realtime += 250;
+			break;
+		case 4:
 			/* SCR_BeginLoadingPlaque's frame, and what it says behind it; the picture then stands for a while */
 			tm_Draw();
 			tm_Covered();
 			cls.realtime += 5000;
 			break;
-		case 5:
+		case 6:
+			cls.realtime += 5000;
+			break;
+		case 7:
 			cls.realtime += 251;
 			break;
 	}
 
-	if (i && i != 3)
+	if (i && i != 4)
 	{
 		tm_Draw();
 	}
@@ -971,9 +978,7 @@ sl_unseen_child(void *arg)
 		if (key == K_ESCAPE)
 		{
 			/* however long the other page was there, this one was not */
-			tm_Draw();
-			cls.realtime += 5000;
-			tm_Draw();
+			tm_see();
 			sl_key(K_ESCAPE);
 		}
 
@@ -1055,6 +1060,102 @@ sl_unseen_child(void *arg)
 TEST(menu_slots_wait_until_they_are_seen)
 {
 	sl_test(sl_unseen_child);
+}
+
+/* what holds the client up in a turn, behind the server's text and before the frame */
+enum { SL_NOTHING, SL_SOUND, SL_RENDERER };
+
+/* The page for loading, opened by a server's line in turn 0, with Backspace
+   and Enter in each turn: how long a picture of it had been on the screen
+   when the turn before the one that deletes read the keys, for a key that
+   acts was pressed after that. The real time goes on in a turn, and
+   cls.realtime is what it was when the turn began (CL_Frame). With two eyes
+   a turn draws two frames (gl1_stereo). */
+static int
+sl_turns(int what, int held_turn, int ms, int eyes)
+{
+	int now = cls.realtime, shown = -1, before = 0;
+
+	sl_begin(SL_PLAYER, 0);
+	cls.state = ca_connected;
+
+	for (int turn = 0; turn < 100; turn++)
+	{
+		cls.realtime = now;
+
+		if (turn)
+		{
+			M_GetActiveMenu()->cursor = SL_SAVE1;
+			sl_key(K_BACKSPACE);
+			sl_key(K_ENTER);
+
+			if (sl_changed(0)[0])
+			{
+				return before - shown;
+			}
+		}
+		else
+		{
+			Cbuf_AddServerText("menu_loadgame\n");
+			sl_run();
+		}
+
+		before = now;
+
+		if (what && turn == held_turn)
+		{
+			now += ms;
+
+			if (what == SL_RENDERER)
+			{
+				tm_Covered();	/* VID_CheckChanges */
+				shown = -1;
+			}
+		}
+
+		for (int eye = 0; eye < eyes; eye++)
+		{
+			tm_Draw();
+		}
+
+		shown = (shown < 0) ? now : shown;
+		now += 16;
+	}
+
+	return -1;
+}
+
+static void
+sl_turns_child(void *arg)
+{
+	static const char *const names[] = {"nothing", "snd_restart", "vid_restart"};
+
+	sl_start();
+
+	for (int what = SL_NOTHING; what <= SL_RENDERER; what++)
+	{
+		for (int i = 0; i < 2 * 12; i++)
+		{
+			const int turn = i / 2, ms = sl_turns(what, turn, 1000, 1 + i % 2);
+
+			/* with nothing in the way it is not much longer; while the sound starts the page is on the screen */
+			if (ms <= 250 || (ms > 300 && (what != SL_SOUND || !turn)))
+			{
+				t_fail(__FILE__, __LINE__, "%s in turn %d: deleted by a key that may be from %d ms after the first picture",
+					names[what], turn, ms);
+			}
+		}
+	}
+
+	printf("slots end\n");
+}
+
+/* A server's text can hold the client up between the page and its first
+   frame, or between two frames: only the time counts in which the page was
+   on the screen (FIX523). */
+TEST(menu_slots_wait_is_time_on_the_screen)
+{
+	sl_test(sl_turns_child);
 }
 
 /* what a page gets, in place of its own function for keys */
@@ -1157,8 +1258,8 @@ sl_pages_child(void *arg)
 	/* as many as M_Init registers, or more: with fewer the list is not read as a whole */
 	T_CHECK(pages >= 23);
 
-	/* the clock stands still, as in a server's line that draws frames, then goes on; it goes past the end of an
-	   int; and it is set back: the wait ends each time */
+	/* the clock stands still, as in a server's line that draws frames, also in the next turn; then it goes on, goes
+	   past the end of an int, or is set back: the wait ends each time */
 	for (int i = 0; i < 3; i++)
 	{
 		M_ForceMenuOff();
@@ -1168,8 +1269,9 @@ sl_pages_child(void *arg)
 		M_GetActiveMenu()->key = sl_spy;
 		sl_spied = 0;
 
-		for (int frame = 0; frame < 10; frame++)
+		for (int frame = 0; frame < 20; frame++)
 		{
+			cls.realtime += (frame == 10) ? 16 : 0;
 			tm_Draw();
 			sl_key(K_ENTER);
 		}

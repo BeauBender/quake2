@@ -597,6 +597,7 @@ tm_skins(qboolean there)
 /* also test_menu_slots.c's */
 void tm_setup(void);
 void tm_teardown(void);
+void tm_see(void);
 
 /* what the suite has in every cvar, and its pointers to four of them, come back after a test of this file */
 static cvar_t **const tm_pointers[] = {&cl_run, &crosshair, &vid_fullscreen, &vid_renderer};
@@ -665,6 +666,17 @@ tm_setup(void)
 
 	Cmd_AddCommand("t_tm_key", tm_KeyNow_f);
 	Cmd_AddCommand("t_tm_off", tm_Off_f);
+}
+
+/* the page on top is on the screen for long enough: a frame, the next turn of the client, and 250 ms from that */
+void
+tm_see(void)
+{
+	M_Draw();
+	cls.realtime += 16;
+	M_Draw();
+	cls.realtime += 251;
+	M_Draw();
 }
 
 void
@@ -1783,9 +1795,7 @@ TEST(joy_page_leaves_the_players_sensitivity)
 		}
 
 		(i & 1) ? tm_line(true, "t_tj_page\n") : p->open();
-		M_Draw();	/* a page that a server's line opened takes no key before it was seen (FIX523) */
-		cls.realtime += 251;
-		M_Draw();
+		tm_see();	/* a page that a server's line opened takes no key before it was seen (FIX523) */
 		T_REQUIRE(tm_goto("look sensitivity"));
 		T_CHECK(tj_first() == &s_joy_preset_slider);
 		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), va("%d", preset));

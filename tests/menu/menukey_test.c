@@ -2395,11 +2395,14 @@ FingerUp(int id)
 	return tap;
 }
 
-/* FIX505: a box is gone by its time, and so is the quarter of a second after the first frame without it */
+/* FIX505: a box is gone by its time, and so is the quarter of a second after the first frame without it, which counts
+   from the next turn (FIX523) */
 static void
 BoxIsLongGone(void)
 {
 	cls.realtime += 2001;
+	M_Draw();
+	cls.realtime += 16;
 	M_Draw();
 	cls.realtime += 251;
 	CHECK(!Menu_PopupActive(&m_popup));
@@ -4551,15 +4554,16 @@ test_tap_between_the_keys(void)
 
 /*
  * A message box goes by its time, and a finger comes for it: for a quarter of
- * a second after the first frame without it, it selects nothing of what lay
- * behind, wherever it lands and whenever it lifts. A box closed by a press
- * takes none of that time.
+ * a second from the turn after the first frame without it, it selects nothing
+ * of what lay behind, wherever it lands and whenever it lifts, also when the
+ * turn of that frame took a second (FIX523). A box closed by a press takes
+ * none of that time.
  */
 static void
 test_box_went_by_itself(void)
 {
 	/* ms from the frame that shows it gone to the finger; ms by which that frame comes late */
-	static const int lands[] = { 1, 16, 100, 249, 250, 251, 300, 2000 }, late[] = { 1, 16, 700 };
+	static const int lands[] = { 1, 16, 100, 250, 265, 266, 267, 300, 2000 }, late[] = { 1, 16, 700 };
 	menuframework_s *const m = &s_savegame_menu;
 	int way_back;
 	float x, y;
@@ -4567,11 +4571,11 @@ test_box_went_by_itself(void)
 	OnGlass(&glasses[0]);
 	fake_state = SAVE_GOOD;
 
-	for (int n = 0; n < (int)(ARRLEN(lands) * ARRLEN(late)) * 2 * 2; n++)
+	for (int n = 0; n < (int)(ARRLEN(lands) * ARRLEN(late)) * 2 * 2 * 2; n++)
 	{
-		const qboolean by_pad = n & 1, held = (n & 2) != 0;
+		const qboolean by_pad = n & 1, held = (n & 2) != 0, slow = n / 4 >= (int)(ARRLEN(lands) * ARRLEN(late));
 		const int after = lands[n / 4 % ARRLEN(lands)], before = failed;
-		const qboolean waited = after > 250;
+		const qboolean waited = after > 16 + 250;
 		int gone;
 
 		cls.realtime += 251;	/* the last round's box */
@@ -4582,12 +4586,22 @@ test_box_went_by_itself(void)
 		CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
 		FrameAfter(2000);
 		CHECK(Menu_PopupActive(&m_popup));
-		FrameAfter(late[n / 4 / ARRLEN(lands)]);
+		FrameAfter(late[n / 4 / ARRLEN(lands) % ARRLEN(late)]);
 		CHECK(!Menu_PopupActive(&m_popup));
 		m->cursor = 6;
 
-		/* frames of 16 ms from the first one without it, up to the finger */
-		for (gone = cls.realtime; cls.realtime + 16 <= gone + after;)
+		gone = cls.realtime;
+
+		if (slow)
+		{
+			/* the real time of the first frame without it, a second behind cls.realtime */
+			FrameAfter(1016);
+			gone = cls.realtime - 16;
+			cls.realtime -= (after < 16) ? 16 - after : 0;
+		}
+
+		/* frames of 16 ms from that one on, up to the finger */
+		while (cls.realtime + 16 <= gone + after)
 		{
 			FrameAfter(16);
 		}
@@ -4631,9 +4645,41 @@ test_box_went_by_itself(void)
 
 		if (failed != before)
 		{
-			printf("  a finger %d ms after a box went, %s%s\n", after, by_pad ? "on OK" : "on the row", held ? ", held" : "");
+			printf("  a finger %d ms after a box went, %s%s%s\n", after, by_pad ? "on OK" : "on the row", held ? ", held" : "",
+				slow ? ", a turn of a second" : "");
 		}
 	}
+
+	/* the renderer starts anew in that time: what lay behind the box was not on the screen meanwhile */
+	cls.realtime += 251;
+	M_Menu_SaveGame_f();
+	PadRests();
+	ItemAt(m, 6, &x, &y);
+	command[0] = '\0';
+	CHECK(TapItem(m, 1) && Menu_PopupActive(&m_popup));
+	FrameAfter(2001);
+
+	for (int frame = 0; frame < 10; frame++)
+	{
+		FrameAfter(16);
+	}
+
+	CHECK(m_popup.string && !Menu_PopupActive(&m_popup));
+	M_Covered();
+	cls.realtime += 1000;
+
+	for (int ms = 0; ms <= 16 + 250; ms += 16)
+	{
+		FrameAfter(0);
+		FingerDownNow(1, x, y);
+		CHECK(!FingerUp(1) && !command[0] && M_GetActiveMenu() == m);
+		cls.realtime += 16;
+	}
+
+	FrameAfter(0);
+	FingerDownNow(1, x, y);
+	CHECK(FingerUp(1) && !strcmp(command, "save save5\n") && !M_GetActiveMenu());
+	M_ForceMenuOff();
 
 	/* closed by a tap, by OK and by a key: the next press, one frame later, is the row's. After a box that went by its
 	   time a key's is, before any frame */

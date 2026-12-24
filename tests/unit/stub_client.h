@@ -59,6 +59,8 @@ typedef struct
 
 extern stub_keys_t stub_keys;
 
+extern int stub_covered;	/* M_Covered calls */
+
 /* What the two do with a key beside counting it, NULL for nothing. */
 extern void (*stub_key_does)(int key);
 

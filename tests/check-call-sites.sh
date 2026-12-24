@@ -60,6 +60,7 @@ src/common/filesystem.c@FS_InitFilesystem@TASK361@#if defined(FS_CHOSEN_DATADIR)
 src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, STATIC_RENDERER_NAME, sizeof(vid_loaded_renderer));
 src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, vid_renderer->string, sizeof(vid_loaded_renderer));
 src/client/cl_console.c@Con_DrawConsole@FIX432@-@int keep43 = Con_BackKeep43(con_backaspect->value, VID_RunningRenderer()); Con_BackRect(viddef.width, viddef.height, lines, keep43,
+src/client/vid/vid.c@VID_CheckChanges@FIX523@#ifdef STATIC_MODULES;#else;#ifdef __APPLE__;#ifdef STATIC_MODULES@cls.disable_screen = true; M_Covered(); while (!VID_LoadRenderer()) {
 EOF
 
 # the analysis of one row: prints what is wrong and exits 1, or prints the

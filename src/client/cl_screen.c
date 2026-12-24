@@ -1804,6 +1804,7 @@ void
 SCR_SetSuspended(qboolean suspended)
 {
 	scr_suspended = suspended ? true : false;
+	M_Covered();
 }
 
 qboolean
