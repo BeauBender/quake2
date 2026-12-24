@@ -3893,3 +3893,256 @@ TEST(sv_save_slot_state)
 	T_CHECK(strstr(t_console(), "damaged") == NULL);
 	T_EQ_STR(Cvar_Get("t434client", "1", CVAR_LATCH)->string, "1");
 }
+
+/*
+ * A game directory whose name waits for the next level (FIX507). The start of
+ * a level takes it (Cvar_GetLatchedVars), and the config files run within
+ * that. No line changes the directory there, so what counts is the text of
+ * the load alone, and the time: files that name each other's directory and
+ * start a level each end after seconds too.
+ */
+extern long long cbuf_test_usec; /* src/common/cmdparser.c */
+extern qboolean no_paks;         /* test_config_kept.c */
+
+static int t507_loads, t507_typed, t507_cap = 100;
+static qboolean t507_no_clock; /* it stands still, however busy the computer is */
+
+static void
+T507_Load_f(void)
+{
+	if (t507_no_clock)
+	{
+		cbuf_test_usec = -Sys_Microseconds();
+		t_console_reset(); /* hundreds of loads say a lot */
+	}
+	else
+	{
+		cbuf_test_usec += 1000000;
+	}
+
+	if (++t507_loads > t507_cap)
+	{
+		printf("not stopped after %d loads\n", t507_cap);
+		fflush(stdout);
+		_exit(7);
+	}
+}
+
+static void
+T507_Typed_f(void)
+{
+	t507_typed++;
+}
+
+static void
+t507_setup(void)
+{
+	t273_server();
+	no_paks = true;
+	Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	Cmd_AddCommand("t507_load", T507_Load_f);
+	Cmd_AddCommand("t507_typed", T507_Typed_f);
+}
+
+static void
+t507_child(void *unused)
+{
+	static const char files[] = "t507_load\nmap t507.pcx\nset game t507%c\nmap t507.pcx\n";
+	const char *text;
+
+	t507_setup();
+	text = va(files, 'b');
+	t_write_file("data/t507a/autoexec.cfg", text, strlen(text));
+	text = va(files, 'a');
+	t_write_file("data/t507b/autoexec.cfg", text, strlen(text));
+	Cbuf_AddText("map t507.pcx\nset game t507a\nmap t507.pcx\n");
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
+}
+
+TEST(sv_level_starts_that_change_the_directory_end)
+{
+	char out[1 << 16];
+	const char *said;
+	int loads = 0;
+
+	t273_run(t507_child, NULL, out, sizeof(out));
+	T273_HAS("too much text started by other text in one frame");
+	T273_HAS(", typed 1\n");
+	said = strstr(out, "t507 loads ");
+	T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
+	T_CHECK(loads > 1 && loads < 40);
+}
+
+static void
+t507_shows_child(void *arg)
+{
+	t507_setup();
+	Cbuf_AddText(va("alias t507_l \"t507_load;%s;t507_l\"\nt507_l\n", (const char *)arg));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_Execute();
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("t507 loads %d, typed %d\nt273 end\n", t507_loads, t507_typed);
+}
+
+/* An alias that starts a picture, a demo or a cinematic and names itself:
+   nothing waits for those, so it ends in the frame. */
+TEST(sv_level_starts_of_pictures_demos_and_cinematics_end)
+{
+	static const char *const starts[] = {
+		"map t507.pcx", "map t507.cin", "map t507.dm2", "demomap t507.dm2",
+		"demomap t507.cin", "gamemap t507.cin", "gamemap t507.dm2", "gamemap t507.pcx"
+	};
+	char out[1 << 16];
+	size_t i;
+
+	for (i = 0; i < ARRLEN(starts); i++)
+	{
+		const char *said;
+		int loads = 0;
+
+		t273_run(t507_shows_child, (void *)starts[i], out, sizeof(out));
+		T273_HAS("too much text started by other text in one frame");
+		T273_HAS(", typed 1\n");
+		said = strstr(out, "t507 loads ");
+		T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
+		T_CHECK(loads > 1 && loads < 40);
+	}
+}
+
+/* A command that queues an alias, as a game module's can */
+static void
+T507_Next_f(void)
+{
+	Cbuf_AddText("t507_w\n");
+}
+
+/* The game of t273_server, without its lines: this one starts often. */
+static void
+t507_init(void)
+{
+	Cvar_Get("skill", "1", CVAR_LATCH);
+}
+
+static void
+t507_spawn(const char *mapname, char *entities, const char *spawnpoint)
+{
+}
+
+static void
+t507_loop_child(void *unused)
+{
+	static const char load[] = "t507_load\n";
+
+	t507_setup();
+	ge->Init = t507_init;
+	ge->SpawnEntities = t507_spawn;
+	Cmd_AddCommand("t507_next", T507_Next_f);
+	t_console_rearm();
+	t507_no_clock = true;
+	t507_cap = 3000;
+	t_write_file("data/t507a/autoexec.cfg", load, strlen(load));
+	t_write_file("data/t507b/autoexec.cfg", load, strlen(load));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_AddText("map t507.pcx\n");
+		Cbuf_Execute();
+		Cbuf_AddGameText("alias t507_w \"map t507.pcx;set game t507b;map t507.pcx;"
+			"map t507.pcx;set game t507a;map t507.pcx;t507_next\"\nt507_w\n");
+		Cbuf_Execute();
+		printf("t507 waits %d\n", cmd_text.cursize);
+		Cbuf_AddText("t507_typed\n");
+		Cbuf_Execute();
+	}
+
+	t_rearm_abortframe();
+	printf("%s\nt507 loads %d, typed %d\nt273 end\n", t_console(), t507_loads, t507_typed);
+}
+
+/* The same loop in the text of the game that runs here, which may start a
+   level: the bound of text ends it, without any clock. */
+TEST(sv_level_starts_of_the_running_games_text_end)
+{
+	const unsigned saved = t_child_timeout;
+	char out[1 << 16];
+	const char *said;
+	int loads = 0;
+
+	t_child_timeout = 60;
+	t273_run(t507_loop_child, NULL, out, sizeof(out));
+	t_child_timeout = saved;
+	T273_HAS("Stopped at \"");
+	T273_HAS("too much text started by other text in one frame");
+	T273_HAS("t507 waits 0\n");
+	T273_HAS(", typed 1\n");
+	said = strstr(out, "t507 loads ");
+	T_CHECK(said && sscanf(said, "t507 loads %d", &loads) == 1);
+	T_CHECK(loads > 100 && loads < 1000);
+}
+
+static void
+t507_levels_child(void *arg)
+{
+	const qboolean game = *(const qboolean *)arg;
+	int i;
+
+	t507_setup();
+	Cbuf_AddText("alias t507_l \"t507_load;map t272ok;t507_l\"\n");
+	Cbuf_Execute();
+
+	if (game)
+	{
+		Cbuf_AddGameText("t507_l\n");
+	}
+	else
+	{
+		Cbuf_AddText("t507_l\n");
+	}
+
+	/* a second for each start, and more of them than one frame has seconds */
+	for (i = 1; i <= 40 && YQ2_SETJMP(abortframe) == 0; i++)
+	{
+		Cbuf_NewFrame();
+		Cbuf_Execute();
+		T_EQ_INT(cmd_text.cursize, 0);
+		T_EQ_INT(t507_loads, i);
+		T_EQ_INT(Com_ServerState(), ss_game);
+		Cbuf_InsertFromDefer(); /* the level runs: SV_Begin_f */
+	}
+
+	t_rearm_abortframe();
+	T_CHECK(cmd_text.cursize > 0);
+	printf("t507 levels %d\nt273 end\n", t507_loads);
+}
+
+/* A loop that starts a level (a .bsp) in each round gives up the frame: it
+   goes on, one round for each start. */
+TEST(sv_level_loop_goes_on)
+{
+	static char out[1 << 16];
+	qboolean game;
+
+	t272_write_map("maps/t272ok.bsp");
+
+	for (game = false; game <= true; game++)
+	{
+		t273_run(t507_levels_child, &game, out, sizeof(out));
+		T273_HAS("t507 levels 40\n");
+		T273_LACKS("too much text");
+	}
+}
