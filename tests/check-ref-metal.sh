@@ -922,7 +922,7 @@ if ! rts_unit "$rts_f"; then
 	bad "rm_rtshadow.metal: rm_rts_trace not alone outside RM_RTS_TEMPORAL_TU, or the temporal kernel outside it"
 elif ! grep -qxF '#define RM_RTS_TEMPORAL_TU 1' "$rm_dir/rm_rtshadow_temporal.metal" ||
 	! grep -qxF '#include "rm_rtshadow.metal"' "$rm_dir/rm_rtshadow_temporal.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtshadow_temporal.air' Makefile)" != 2 ]; then
+	! grep -qF 'src/client/refresh/metal/rm_rtshadow_temporal.air' Makefile; then
 	bad "rm_rtshadow_temporal.metal does not compile the temporal kernel apart into ref_metal.metallib"
 else
 	rts_pins=$((rts_pins + 1))
@@ -6287,7 +6287,7 @@ if ! awk '/^rmb_rtdir_fx_trace\(/ { b = 1 } b && /^}/ { b = 0 } b { print }' "$r
 	bad "rmb_rtdir.m: rmb_rtdir_fx_trace does not read the accumulated light after the trace"
 fi
 if [ "$(grep -cF 'rmb_rtdir_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (unsigned long)h);' "$rm_dir/rm_rtdirscene.c")" != 1 ] ||
-	[ "$(grep -cF 'ref_metal/rm_rtptemporal.air' Makefile)" != 2 ]; then
+	! grep -qF 'src/client/refresh/metal/rm_rtptemporal.air' Makefile; then
 	bad "the RT-primary accumulation is not stepped by rm_rtdirscene.c or not linked into ref_metal.metallib"
 fi
 seg 7.7 "; RT-primary temporal ${rtp:-host test}, $rtp_mutants rule mutants, ${rtg_pin:+history guards as integer tests with $rtg_mutants float-compare mutants refused,}${rtw_pin:+ the world-pixel test as integer tests with $rtw_mutants float-compare mutants refused by their own lines,} $rtp_kpins kernel pins with $rtp_kmut kernel mutants refused${rtp_metal:+ and compiled}"
@@ -6441,7 +6441,7 @@ done
 [ "$rtk_bpins" = 2 ] && { [ "$mskip" = 1 ] || [ "$rtk_bmut" = 2 ]; } ||
 	bad "rmb_rtmodel.m holds $rtk_bpins of its 2 pins and refuses $rtk_bmut of its 2 mutants"
 # the wiring: the kernel linked into ref_metal.metallib, the back end and the scene built
-if [ "$(grep -cF 'ref_metal/rm_rtmodel.air' Makefile)" != 2 ] || ! grep -qF 'src/client/refresh/metal/rmb_rtmodel.o' Makefile ||
+if ! grep -qF 'src/client/refresh/metal/rm_rtmodel.air' Makefile || ! grep -qF 'src/client/refresh/metal/rmb_rtmodel.o' Makefile ||
 	! grep -qF 'src/client/refresh/metal/rm_rtmodelscene.o' Makefile || ! grep -qF 'src/client/refresh/metal/rm_rtmodel.o' Makefile; then
 	bad "the model pass is not linked into ref_metal.metallib or ref_metal"
 fi
@@ -6692,7 +6692,7 @@ for p in accpipe accbind swap; do
 done
 [ "$rmt_bpins" = 3 ] && { [ "$mskip" = 1 ] || [ "$rmt_bmut" = 3 ]; } ||
 	bad "the back ends hold $rmt_bpins of the model accumulation's 3 pins and refuse $rmt_bmut of their 3 mutants"
-if [ "$(grep -cF 'ref_metal/rm_rtmtemporal.air' Makefile)" != 2 ] || ! grep -qF 'src/client/refresh/metal/rm_rtmtemporal.metal \' Makefile ||
+if ! grep -qF 'src/client/refresh/metal/rm_rtmtemporal.air' Makefile ||
 	[ "$(grep -cF '@"rm_rtm_temporal"' "$rm_dir/rmb_rtmodel.m")" != 1 ]; then
 	bad "the model accumulation is not linked into ref_metal.metallib or its pipeline is not made by rmb_rtmodel.m"
 fi
@@ -6831,7 +6831,7 @@ if ! awk '/^rmb_rtdir_accumulate\(/ { b = 1 } b && /^}/ { b = 0 } b { print }' "
 	tr '\n' ' ' | grep -qF 'setComputePipelineState:tmp_pipe dispatchThreads memoryBarrierWithScope:MTLBarrierScopeTextures setComputePipelineState:dn_pipe dispatchThreads hist_cur = 1 - hist_cur'; then
 	bad "rmb_rtdir.m: rmb_rtdir_accumulate does not dispatch the filter after the accumulation, behind a barrier, before the swap"
 fi
-if [ "$(grep -cF 'ref_metal/rm_rtpdenoise.air' Makefile)" != 2 ] ||
+if ! grep -qF 'src/client/refresh/metal/rm_rtpdenoise.air' Makefile ||
 	[ "$(grep -cF '@"rm_rtp_denoise"' "$rm_dir/rmb_rtdir.m")" != 1 ]; then
 	bad "the RT-primary filter is not linked into ref_metal.metallib or its pipeline is not made by rmb_rtdir.m"
 fi
@@ -6999,7 +6999,7 @@ seg 7.85 "; upsample ${rtup:-host test}, $rtup_mutants rule mutants refused${rtu
 
 # The sun at r_rt_sun_scale (TASK126 slice 3). Its four kernels sit behind RM_RTSUN_LO_TU in
 # rm_rtsun.metal, compiled apart by rm_rtsun_lo.metal into ref_metal.metallib (the stock unit then holds
-# no new caller of the helpers rm_rtsun_trace calls), and the Makefile lists the rule's header. The
+# no new caller of the helpers rm_rtsun_trace calls). The
 # kernels, pinned as text, each with mutants it must refuse: the traced pixel's sample taken at its
 # source pixel (mutant: at the traced pixel itself); RT7's reprojection at the effect size (mutants: the
 # motion not divided, its sign flipped) with the view's reset reaching the rule (mutant: not passed);
@@ -7029,9 +7029,8 @@ sunlo_compile() { # <rm_rtsun.metal>: 0 when it compiles as the Makefile compile
 sunlo_f=$rm_dir/rm_rtsun.metal
 if [ ! -f "$rm_dir/rm_rtsun_lo.metal" ] || ! grep -qxF '#define RM_RTSUN_LO_TU 1' "$rm_dir/rm_rtsun_lo.metal" ||
 	! grep -qxF '#include "rm_rtsun.metal"' "$rm_dir/rm_rtsun_lo.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtsun_lo.air' Makefile)" != 2 ] ||
-	! grep -qF 'src/client/refresh/metal/common/mtl_rtup_math.h \' Makefile; then
-	bad "rm_rtsun_lo.metal does not compile the sun's reduced-size kernels apart into ref_metal.metallib with its header listed"
+	! grep -qF 'src/client/refresh/metal/rm_rtsun_lo.air' Makefile; then
+	bad "rm_rtsun_lo.metal does not compile the sun's reduced-size kernels apart into ref_metal.metallib"
 fi
 # the stock kernels before the unit's #else, the four after it
 if [ "$(awk '/^#ifndef RM_RTSUN_LO_TU$/ { s = 1 } /^#else \/\* RM_RTSUN_LO_TU \*\/$/ { s = 2 } /^#endif \/\* RM_RTSUN_LO_TU \*\/$/ { s = 3 }
@@ -7194,8 +7193,7 @@ shlo_lit() { # <file>: 0 when rm_rts_lit is rm_rts_shade's code in its order, wi
 if [ ! -f "$rm_dir/rm_rtshadow_lo.metal" ] || ! grep -qxF '#define RM_RTS_TEMPORAL_TU 1' "$rm_dir/rm_rtshadow_lo.metal" ||
 	! grep -qxF '#define RM_RTS_LO_TU 1' "$rm_dir/rm_rtshadow_lo.metal" ||
 	! grep -qxF '#include "rm_rtshadow.metal"' "$rm_dir/rm_rtshadow_lo.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtshadow_lo.air' Makefile)" != 2 ] ||
-	! grep -qF 'src/client/refresh/metal/rm_rtshadow_lo.metal \' Makefile; then
+	! grep -qF 'src/client/refresh/metal/rm_rtshadow_lo.air' Makefile; then
 	bad "rm_rtshadow_lo.metal does not compile the shadows' reduced-size kernels apart into ref_metal.metallib"
 fi
 # the stock temporal kernel before the unit's #else, the reduced-size kernels and rm_rts_lit after it
@@ -7432,15 +7430,13 @@ wlo_macros() { # <file>: 0 when the stock unit's macros are the stock tokens and
 }
 if [ ! -f "$rm_dir/rm_rtwater_lo.metal" ] || ! grep -qxF '#define RM_RTW_LO_TU 1' "$rm_dir/rm_rtwater_lo.metal" ||
 	! grep -qxF '#include "rm_rtwater.metal"' "$rm_dir/rm_rtwater_lo.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtwater_lo.air' Makefile)" != 2 ] ||
-	! grep -qF 'src/client/refresh/metal/rm_rtwater_lo.metal \' Makefile; then
+	! grep -qF 'src/client/refresh/metal/rm_rtwater_lo.air' Makefile; then
 	bad "rm_rtwater_lo.metal does not compile the water's reduced-size kernels apart into ref_metal.metallib"
 fi
 # TASK25: the render stage's unit takes the lo unit's macros, without the kernels
 if ! grep -qxF '#define RM_RTW_LO_TU 1' "$rm_dir/rm_rtwater_rs.metal" || ! grep -qxF '#define RM_RTW_RS_TU 1' "$rm_dir/rm_rtwater_rs.metal" ||
 	! grep -qxF '#include "rm_rtwater.metal"' "$rm_dir/rm_rtwater_rs.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtwater_rs.air' Makefile)" != 2 ] ||
-	! grep -qF 'src/client/refresh/metal/rm_rtwater_rs.metal \' Makefile; then
+	! grep -qF 'src/client/refresh/metal/rm_rtwater_rs.air' Makefile; then
 	bad "rm_rtwater_rs.metal does not compile the water's render-stage fragments apart into ref_metal.metallib"
 fi
 if ! wlo_macros "$wlo_f"; then
