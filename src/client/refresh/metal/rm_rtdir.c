@@ -33,18 +33,6 @@
 #include "header/rm_rtshadow.h"
 
 int
-rm_rtdir_on(int pres, float direct, int device_rt, float fullbright)
-{
-	if ((pres != RM_PRES_RTPRIMARY) || !device_rt || !isfinite(direct) || (direct == 0))
-	{
-		return 0;
-	}
-
-	/* r_fullbright draws the world without its light: any value but 0, NaN among them, as rm_surf.c reads it */
-	return (fullbright != 0) ? 0 : 1;
-}
-
-int
 rm_rtdir_show(float v)
 {
 	if (!isfinite(v) || !(v > 0))

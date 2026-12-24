@@ -12,6 +12,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX66](../runbook/FIX66.md): CodeQL analysis skipped for documentation-only pull requests
 - [FIX68](../runbook/FIX68.md): The shim's presented rate at 5120x2880 with display sync off
 - [FIX69](../runbook/FIX69.md): presents drained at teardown, and the shim's present wait bounded
+- [FIX474](../runbook/FIX474.md): the settings optimizer asks the renderer's rules for the weapon's shadow under Ray traced, `r_rt_denoiser 2`, a device without the spatial scaler and an `r_metalfx_scale` above 1
 - [FIX77](../runbook/FIX77.md): the shim's present hold count per context, and teardown's waits under one deadline
 - [FIX81](../runbook/FIX81.md): a hidden model leaves no hole in the water reflection at the default setting
 - [FIX83](../runbook/FIX83.md): The bench lock's fork keeps bash's own setpgid message off the caller's standard error
@@ -23,6 +24,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK41](../runbook/TASK41.md): `gl1` references and the `soft` against `gl1` thresholds (card P3)
 - [TASK49](../runbook/TASK49.md): The `world` scenario against the software renderer
 - [TASK50](../runbook/TASK50.md): Sky, water and translucent surfaces against the software renderer
+- [FIX464](../runbook/FIX464.md): the Mac app's folder question says to choose a folder that holds only Quake II, and refuses one whose `pak0.pak` is no pack file
 - [TASK51](../runbook/TASK51.md): The `models` scenario against the software renderer
 - [TASK52](../runbook/TASK52.md): Particles against the software renderer
 - [TASK53](../runbook/TASK53.md): Acceleration structures in `ref_metal` (RT1)

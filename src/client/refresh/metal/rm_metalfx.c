@@ -171,7 +171,7 @@ rm_fx_scale(float v, int rows, int out_h, float ratio)
 	}
 
 	lo = 1.0f / ratio;
-	return (v < lo) ? lo : (v > 1.0f) ? 1.0f : v;
+	return (v < lo) ? lo : rm_fx_full(v) ? 1.0f : v;
 }
 
 /* a side of the input: the output's times scale, rounded up (within the slack), 1 to the output's */
