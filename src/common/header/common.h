@@ -705,6 +705,23 @@ void Cvar_SetBack(const char *var_name, const char *value, int whose);
 /* writes back: whose is what Cvar_ServerWrote said of it then, a TEXT_*, */
 /* and decides alone whose the value is */
 
+void Cvar_SetFrom(const char *var_name, const char *value, const char *from);
+void Cvar_SetValueFrom(const char *var_name, float value, const char *from);
+
+/* Cvar_Set and Cvar_SetValue for what the engine derives from the cvar from: */
+/* it is whose that one's value is, and where that is a server the player's */
+/* own stays in config.cfg (FIX482) */
+
+const char *Cvar_StricterOf(const char *a, const char *b);
+
+/* from, for a value that is derived from two cvars: the one whose owner may */
+/* do less */
+
+float Cvar_OwnNumber(const char *var_name);
+
+/* the player's own number, also while a server's is in force: the one that */
+/* config.cfg keeps, or else the default */
+
 cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
 
 /* Cvar_Set or Cvar_ForceSet for the game module: a text that is no */
@@ -795,8 +812,8 @@ qboolean Cvar_Command(void);
 void Cvar_WriteVariables(const char *path);
 
 /* appends lines containing "set variable value" for all variables */
-/* with the archive flag set to true, but not what a server wrote, and */
-/* not the value Cvar_Borrow set. */
+/* with the archive flag set to true, but not what a server wrote or gave */
+/* rise to (Cvar_SetFrom), and not the value Cvar_Borrow set. */
 
 void Cvar_Init(void);
 
@@ -1159,6 +1176,7 @@ void SCR_DebugGraph(float value, int color);
 
 void CL_Init(void);
 void CL_Drop(void);
+qboolean CL_DropChangesGame(void);
 void CL_Shutdown(void);
 void CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, qboolean renderframe);
 void Con_Print(char *text);

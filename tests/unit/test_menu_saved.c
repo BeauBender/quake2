@@ -59,8 +59,11 @@ int CL_UpscaleVTFetchPercent(void) { return -1; }
 int CL_UpscaleVTFetchStart(int factor, char *reason, size_t size) { return 0; }
 upscale_vt_fetch_t CL_UpscaleVTFetchState(char *reason, size_t len) { return UPSCALE_VT_FETCH_IDLE; }
 void Draw_FadeScreen(void) { }
-void IN_ApplyJoyPreset(void) { }
-qboolean IN_MatchJoyPreset(void) { return true; }
+static qboolean tj_real;   /* the speeds of joy_sensitivity are sdl3.c's own, below */
+void tj_ApplyJoyPreset(void);
+qboolean tj_MatchJoyPreset(void);
+void IN_ApplyJoyPreset(void) { if (tj_real) { tj_ApplyJoyPreset(); } }
+qboolean IN_MatchJoyPreset(void) { return tj_real ? tj_MatchJoyPreset() : true; }
 qboolean IN_NumpadIsOn(void) { return false; }
 qboolean IsCalibrationZero(void) { return false; }
 void StartCalibration(void) { }
@@ -1440,5 +1443,579 @@ TEST(menu_reset_to_defaults_is_saved)
 	}
 
 	T_CHECK(changed > 5);
+	tm_teardown();
+}
+
+/*
+ * joy_sensitivity and the five speeds that sdl3.c derives from it (FIX482). Its code is cut out of the file, and so is
+ * the site in IN_Update, tj_update here.
+ */
+static cvar_t *joy_sensitivity, *joy_yawspeed, *joy_extra_yawspeed, *joy_extra_pitchspeed, *joy_ramp_time;
+static qboolean first_init;
+#define IN_ApplyJoyPreset tj_ApplyJoyPreset
+#define IN_MatchJoyPreset tj_MatchJoyPreset
+#include "joy_preset.inc"
+#undef IN_ApplyJoyPreset
+#undef IN_MatchJoyPreset
+
+static void
+tj_update(void)
+{
+#include "joy_update.inc"
+}
+
+#define TJ_SPEEDS 5
+
+/* the player's: joy_sensitivity, and the speeds in the order of joy_speeds */
+typedef struct { const char *number, *speeds[TJ_SPEEDS]; } tj_own_t;
+
+static const tj_own_t tj_owns[] = {
+	{"3", {"160", "120", "220", "0", "0.350000"}},
+	{"5", {"380", "-240", "0", "0", "0"}},
+	{"3", {"170", "-130", "221", "5", "0.2"}},   /* set one by one */
+	{"3", {"500", "500", "0", "0", "0"}},        /* those of 7 */
+};
+
+/* the program has started with those in config.cfg */
+static void
+tj_start(const tj_own_t *own)
+{
+	tm_line(false, va("set joy_sensitivity x\nset joy_sensitivity %s\n", own->number));
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		tm_line(false, va("set %s x\nset %s %s\n", joy_speeds[i], joy_speeds[i], own->speeds[i]));
+	}
+
+	joy_own_sensitivity = 0;
+	first_init = true;
+	tj_update();
+	first_init = false;
+}
+
+static void
+tj_setup(void)
+{
+	tm_setup();
+	tj_real = true;
+	joy_sensitivity = Cvar_Get("joy_sensitivity", "3", CVAR_ARCHIVE);
+	joy_yawspeed = Cvar_Get("joy_yawspeed", "160", CVAR_ARCHIVE);
+	joy_pitchspeed = Cvar_Get("joy_pitchspeed", "120", CVAR_ARCHIVE);
+	joy_extra_yawspeed = Cvar_Get("joy_extra_yawspeed", "220", CVAR_ARCHIVE);
+	joy_extra_pitchspeed = Cvar_Get("joy_extra_pitchspeed", "0", CVAR_ARCHIVE);
+	joy_ramp_time = Cvar_Get("joy_ramp_time", "0.35", CVAR_ARCHIVE);
+	tm_line(false, "set joy_advanced x\nset joy_advanced 1\n");
+	Cmd_AddCommand("t_tj_update", tj_update);
+	Cmd_AddCommand("t_tj_page", M_Menu_Joy_f);
+}
+
+static void
+tj_teardown(void)
+{
+	Cmd_RemoveCommand("t_tj_update");
+	Cmd_RemoveCommand("t_tj_page");
+	tj_real = false;
+	tm_teardown();
+}
+
+/* the speeds in force are those of preset, its pitch with that sign */
+static void
+tj_in_force(int line, int preset, float sign)
+{
+	const joy_preset_t *p = &joy_presets[preset];
+	const float want[] = {p->yawspeed, p->pitchspeed * sign, p->extra_yawspeed, p->extra_pitchspeed, p->ramp_time};
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		if (fabsf(Cvar_VariableValue(joy_speeds[i]) - want[i]) > 1e-5f)
+		{
+			t_fail(__FILE__, line, "%s is \"%s\", want %f", joy_speeds[i], Cvar_VariableString(joy_speeds[i]), want[i]);
+		}
+	}
+}
+
+/* config.cfg has the player's number, NULL for no line, and speeds, and so has the next start */
+static void
+tj_saved(int line, const char *number, const char *const *speeds)
+{
+	tj_own_t file = {"3"};   /* the default, where there is no line */
+	const char *saved = tm_saved("joy_sensitivity", true);
+	char value[TJ_SPEEDS][32];
+
+	if (strcmp(saved ? saved : "(no line)", number ? number : "(no line)"))
+	{
+		t_fail(__FILE__, line, "config.cfg has joy_sensitivity \"%s\", want \"%s\"", saved ? saved : "(no line)",
+			number ? number : "(no line)");
+	}
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		saved = tm_saved(joy_speeds[i], false);
+		Q_strlcpy(value[i], saved ? saved : "(no line)", sizeof(value[i]));
+		file.speeds[i] = value[i];
+
+		if (!saved || strcmp(saved, speeds[i]))
+		{
+			t_fail(__FILE__, line, "config.cfg has %s \"%s\", want \"%s\"", joy_speeds[i], value[i], speeds[i]);
+		}
+	}
+
+	tj_start(&file);
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		T_EQ_STR(Cvar_VariableString(joy_speeds[i]), speeds[i]);
+	}
+}
+
+/* the page's first item, "look sensitivity": the slider, or the list in its place that says "custom" */
+static const void *
+tj_first(void)
+{
+	return M_GetActiveMenu()->items[0];
+}
+
+/* the preset as config.cfg has it, its pitch with that sign */
+static const char *const *
+tj_texts(int preset, float sign)
+{
+	static char text[TJ_SPEEDS][32];
+	static const char *texts[TJ_SPEEDS];
+	const joy_preset_t *p = &joy_presets[preset];
+	const float v[] = {p->yawspeed, p->pitchspeed * sign, p->extra_yawspeed, p->extra_pitchspeed, p->ramp_time};
+
+	for (int i = 0; i < TJ_SPEEDS; i++)
+	{
+		snprintf(text[i], sizeof(text[i]), (v[i] == (int)v[i]) ? "%.0f" : "%f", v[i] + 0.0f);
+		texts[i] = text[i];
+	}
+
+	return texts;
+}
+
+/* a server's number is in force for the session, and config.cfg has the player's speeds, also after it */
+TEST(joy_a_servers_sensitivity_is_not_saved)
+{
+	static const struct { const char *lines[3]; int preset; } servers[] = {
+		{{"set joy_sensitivity 7\n"}, 7},
+		{{"set joy_sensitivity 0\n", "set joy_sensitivity 4\n"}, 4},
+		{{"set joy_yawspeed 9\n", "set joy_sensitivity 6\n"}, 6},
+		{{"set joy_sensitivity 6\n", "set joy_yawspeed 9\n", "set joy_sensitivity 1\n"}, 1},
+		{{"set joy_sensitivity 6;t_tj_update\n"}, 6},
+	};
+
+	tj_setup();
+
+	for (size_t n = 0; n < ARRLEN(tj_owns) * ARRLEN(servers) * 3; n++)
+	{
+		const tj_own_t *own = &tj_owns[n / 3 / ARRLEN(servers)];
+		const char *const *lines = servers[(n / 3) % ARRLEN(servers)].lines;
+		const int preset = servers[(n / 3) % ARRLEN(servers)].preset;
+
+		tj_start(own);
+
+		for (int i = 0; i < 3 && lines[i]; i++)
+		{
+			/* another server's, or the running game's */
+			(n % 3 ? Cbuf_AddServerText : Cbuf_AddGameText)(lines[i]);
+			Cbuf_Execute();
+			tj_update();
+		}
+
+		tj_in_force(__LINE__, preset, Q_signf(atof(own->speeds[1])));
+
+		if (n % 3 == 2)
+		{
+			/* the connection ends, and the config files that run with it have the player's number */
+			tm_line(false, va("set joy_sensitivity %s\n", own->number));
+
+			for (int i = 0; i < TJ_SPEEDS; i++)
+			{
+				tm_line(false, va("set %s \"%s\"\n", joy_speeds[i], own->speeds[i]));
+			}
+
+			tj_update();
+			tj_saved(__LINE__, own->number, own->speeds);
+			continue;
+		}
+
+		/* its last line can set the number and end the connection, with no frame between */
+		if (n % 3)
+		{
+			tm_line(true, "set joy_sensitivity 8\n");
+		}
+
+		tj_saved(__LINE__, NULL, own->speeds);
+	}
+
+	tj_start(&tj_owns[2]);
+	tm_line(true, "set joy_sensitivity 7\n");
+	tm_line(false, "set joy_sensitivity 3\n");
+	tj_update();
+	tj_saved(__LINE__, "3", tj_owns[2].speeds);
+	tj_teardown();
+}
+
+/* the player's own number sets the five and saves them, over a server's too, and with the player's own sign */
+TEST(joy_the_players_sensitivity_is_saved)
+{
+	static const char *const before[] = {
+		NULL, "set joy_sensitivity 7\n", "set joy_sensitivity 8\n",
+		"set joy_pitchspeed 77\nset joy_yawspeed 9\n", "set joy_pitchspeed -77\n",
+	};
+
+	tj_setup();
+
+	for (size_t n = 0; n < ARRLEN(tj_owns) * ARRLEN(before) * 4; n++)
+	{
+		const tj_own_t *own = &tj_owns[n / 4 / ARRLEN(before)];
+		const char *line = before[(n / 4) % ARRLEN(before)];
+		const qboolean named = line && strstr(line, "pitch") != NULL;
+		/* the sign of a server's that named the speed goes, with the player's (FIX443) */
+		const float sign = named ? 1.0f : Q_signf(atof(own->speeds[1]));
+		int preset = 6;
+
+		tj_start(own);
+
+		if (line)
+		{
+			tm_line(true, line);
+			tj_update();
+		}
+
+		if (n % 4 < 2)
+		{
+			tm_line(false, "set joy_sensitivity 6\n");
+			/* a frame of the client's, and one inside a server's line, as during its precache */
+			(n % 4) ? tm_line(true, "t_tj_update\n") : tj_update();
+		}
+		else
+		{
+			/* one step of the item, which shows the number in force, or "custom" and the player's number */
+			int shown;
+
+			T_REQUIRE(tm_open(&tm_pages[1]) && tm_goto("look sensitivity"));
+			shown = (tj_first() == &s_joy_preset_slider);
+			preset = Cvar_VariableValue("joy_sensitivity") + (shown ? (n % 4 == 2 ? -1 : 1) : 0);
+			preset = Q_min(preset, 8);
+			tm_key((n % 4 == 2) ? K_LEFTARROW : K_RIGHTARROW);
+			tm_leave(&tm_pages[1], false);
+
+			if (line && strstr(line, " 8") && n % 4 == 3)
+			{
+				continue;   /* at its end: no step, and the server's stays */
+			}
+		}
+
+		tj_in_force(__LINE__, preset, sign);
+		tj_saved(__LINE__, va("%d", preset), tj_texts(preset, sign));
+	}
+
+	/* the player's own number again, with speeds of their own */
+	tj_start(&tj_owns[2]);
+	tm_line(true, "set joy_sensitivity 7\n");
+	tj_update();
+	tm_line(false, "set joy_sensitivity 3\n");
+	tj_update();
+	tj_saved(__LINE__, "3", tj_owns[2].speeds);
+	tj_teardown();
+}
+
+/* over speeds that a server named the page says "custom", over a server's number it shows that, and it writes nothing */
+TEST(joy_page_leaves_the_players_sensitivity)
+{
+	static const char p7[] = "set joy_yawspeed 500\nset joy_pitchspeed 500\nset joy_extra_yawspeed 0\n"
+		"set joy_extra_pitchspeed 0\nset joy_ramp_time 0\n";
+	const tm_page_t *p = &tm_pages[1];
+	const char *saved;
+
+	tj_setup();
+
+	for (int i = 0; i < 2; i++)
+	{
+		tj_start(&tj_owns[1]);
+		tm_line(true, p7);
+		i ? tm_line(true, "t_tj_page\n") : p->open();
+		T_REQUIRE(tm_goto("look sensitivity"));
+		T_CHECK(tj_first() == &s_joy_preset_box);
+		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), "5");
+		saved = tm_saved("joy_sensitivity", true);
+		T_EQ_STR(saved ? saved : "(no line)", "5");
+		tm_leave(p, false);
+		tj_update();
+		tj_in_force(__LINE__, 7, 1);
+
+		/* the player's own speeds give the number, as before, whoever opens the page */
+		tj_start(&tj_owns[3]);
+		i ? tm_line(true, "t_tj_page\n") : p->open();
+		T_CHECK(tj_first() == &s_joy_preset_slider);
+		tm_leave(p, false);
+		tj_saved(__LINE__, "7", tj_owns[3].speeds);
+	}
+
+	/* a server's number between two presets stays its own */
+	tj_start(&tj_owns[1]);
+	tm_line(true, "set joy_sensitivity 7.2\n");
+	tj_update();
+	p->open();
+	T_CHECK(tj_first() == &s_joy_preset_slider);
+	tm_leave(p, false);
+	tj_saved(__LINE__, NULL, tj_owns[1].speeds);
+
+	/* the player's own speeds are back under a server's number: the slider shows theirs, and a step goes from there */
+	for (int i = 0; i < 8; i++)
+	{
+		const tj_own_t *own = &tj_owns[(i & 4) ? 3 : 1];
+		const int preset = (i & 4) ? 7 : 5, now = preset + ((i & 2) ? 1 : 0);
+		const float sign = (i & 4) ? 1 : -1;
+
+		tj_start(own);
+		tm_line(true, "set joy_sensitivity 6\n");
+		tj_update();
+
+		for (int k = 0; k < TJ_SPEEDS; k++)
+		{
+			tm_line(false, va("set %s %s\n", joy_speeds[k], own->speeds[k]));
+		}
+
+		(i & 1) ? tm_line(true, "t_tj_page\n") : p->open();
+		T_REQUIRE(tm_goto("look sensitivity"));
+		T_CHECK(tj_first() == &s_joy_preset_slider);
+		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), va("%d", preset));
+
+		if (i & 2)
+		{
+			tm_key(K_RIGHTARROW);
+		}
+
+		tm_leave(p, false);
+		tj_update();
+		tj_in_force(__LINE__, now, sign);
+		tj_saved(__LINE__, va("%d", now), tj_texts(now, sign));
+	}
+
+	/* "custom" names no number: the player's own comes back, and not the server's */
+	tj_start(&tj_owns[1]);
+	tm_line(true, "set joy_sensitivity 7\n");
+	tj_update();
+	T_REQUIRE(tm_open(p) && tm_goto("yaw speed"));
+	tm_key(K_RIGHTARROW);
+	T_REQUIRE(tm_goto("look sensitivity"));
+	T_CHECK(tj_first() == &s_joy_preset_box);
+	tm_key(K_RIGHTARROW);
+	tm_leave(p, false);
+	tj_saved(__LINE__, "5", tj_owns[1].speeds);
+
+	/* what an item does not show of the pitch is the player's own: its sign, and its size */
+	for (int i = 0; i < 2; i++)
+	{
+		tj_start(&tj_owns[1]);
+		tm_line(true, "set joy_sensitivity 7\n");
+		tj_update();
+		T_REQUIRE(tm_open(p) && tm_goto(i ? "invert pitch" : "pitch speed"));
+		tm_key(K_LEFTARROW);
+		tm_leave(p, false);
+		saved = tm_saved("joy_pitchspeed", true);
+		T_EQ_STR(saved ? saved : "(no line)", i ? "240" : "-490");
+		saved = tm_saved("joy_yawspeed", false);
+		T_EQ_STR(saved ? saved : "(no line)", "380");
+	}
+
+	tj_teardown();
+}
+
+/*
+ * gender, which the engine derives from skin (CL_FixUpGender, the real one of cl_main.c) as it sends the player's
+ * settings, a frame after one of them changed (FIX482).
+ */
+void cmds_CL_FixUpGender(void);
+extern cvar_t *skin, *gender, *gender_auto;
+
+static void
+tg_update(void)
+{
+	/* CL_SendCmd */
+	if (userinfo_modified)
+	{
+		cmds_CL_FixUpGender();
+		userinfo_modified = false;
+	}
+}
+
+static void
+tg_saved(int line, const char *skins, const char *genders)
+{
+	const char *name = "skin", *want = skins;
+
+	tm_saved("", true);
+
+	for (int i = 0; i < 2; i++, name = "gender", want = genders)
+	{
+		const char *saved = tm_saved(name, false);
+
+		if (strcmp(saved ? saved : "(no line)", want ? want : "(no line)"))
+		{
+			t_fail(__FILE__, line, "config.cfg has %s \"%s\", want \"%s\"", name, saved ? saved : "(no line)",
+				want ? want : "(no line)");
+		}
+	}
+}
+
+/* the program has started with those in config.cfg, and the first frame is over */
+static void
+tg_start(const char *automatic, const char *skins, const char *genders)
+{
+	tm_line(false, va("set rate 8000\nset gender_auto x\nset gender_auto %s\nset skin x/x\nset skin %s\nset gender x\nset gender %s\n",
+		automatic, skins, genders));
+	tg_update();
+	gender->modified = false;
+	T_EQ_STR(gender->string, genders);
+}
+
+static int tg_ran;
+static void tg_Command_f(void) { tg_ran++; }
+
+/* the player's line whose command is the gender: how often it ran */
+static int
+tg_line(const char *line)
+{
+	tg_ran = 0;
+	tm_line(false, line);
+	return tg_ran;
+}
+
+/* the gender of a server's skin is in force for the session, and config.cfg has the player's */
+TEST(gender_of_a_servers_skin_is_not_saved)
+{
+	static const struct { const char *automatic, *skin, *gender; } owns[] = {
+		{"1", "male/grunt", "male"}, {"1", "female/athena", "female"}, {"1", "male/grunt", "none"},
+		{"0", "male/grunt", "female"},
+	};
+	static const struct { const char *lines[2], *gender; } servers[] = {
+		{{"set skin female/venus\n"}, "female"},
+		{{"set skin cyborg/oni911\n"}, "male"},
+		{{"set skin tank/red\n"}, "none"},
+		{{"set skin crackhor/athena\n", "set skin cyborg/oni911\n"}, "male"},
+		{{"set skin tank/red\n", "set rate 7777\n"}, "none"},
+	};
+	/* a server's lines, or with a - in front the running game's; the player has female/athena. What runs: "$gender my words",
+	   and "$gender" alone */
+	static const struct { const char *automatic, *lines[2], *gender; int words, alone; } both[] = {
+		{"1", {"set gender_auto 0; reset gender_auto\n", "set skin cyborg/oni911\n"}, "male", 0, 1},
+		{"0", {"set gender_auto 1\n", "reset skin\n"}, "male", 0, 1},
+		{"0", {"reset gender_auto\n", "reset skin\n"}, "male", 1, 1},
+		{"0", {"reset gender_auto\n", "-set skin tank/red\n"}, "none", 0, 0},
+		{"0", {"set gender_auto 1\n", "-set skin tank/red\n"}, "none", 0, 0},
+		{"0", {"-set gender_auto 1\n", "set skin tank/red\n"}, "none", 0, 0},
+		/* the text stays */
+		{"1", {"-set skin tank/red\n", "set skin tank/blue\n"}, "none", 0, 1},
+		{"1", {"set skin tank/red\n", "-set skin tank/blue\n"}, "none", 0, 0},
+	};
+	cvar_t *const kept[] = {skin, gender, gender_auto};
+
+	tm_setup();
+	skin = Cvar_Get("skin", "male/grunt", CVAR_USERINFO | CVAR_ARCHIVE);
+	gender = Cvar_Get("gender", "male", CVAR_USERINFO | CVAR_ARCHIVE);
+	gender_auto = Cvar_Get("gender_auto", "1", CVAR_ARCHIVE);
+	skin->flags = gender->flags = CVAR_USERINFO | CVAR_ARCHIVE;
+	Cvar_Get("rate", "8000", CVAR_USERINFO)->flags |= CVAR_USERINFO;
+	Cmd_AddCommand("male", tg_Command_f);
+	Cmd_AddCommand("female", tg_Command_f);
+	Cmd_AddCommand("none", tg_Command_f);
+
+	for (size_t n = 0; n < ARRLEN(owns) * ARRLEN(servers) * 4; n++)
+	{
+		const char *own = owns[n / 4 / ARRLEN(servers)].gender, *skins = owns[n / 4 / ARRLEN(servers)].skin;
+		const char *const automatic = owns[n / 4 / ARRLEN(servers)].automatic;
+		const char *const *lines = servers[(n / 4) % ARRLEN(servers)].lines;
+		qboolean changed = false;
+
+		tg_start(automatic, skins, own);
+		T_EQ_INT(tg_line("$gender my words\n"), 1);
+
+		for (int i = 0; i < 2 && lines[i]; i++)
+		{
+			/* another server's, or the running game's */
+			(n % 4 ? Cbuf_AddServerText : Cbuf_AddGameText)(lines[i]);
+			Cbuf_Execute();
+			tg_update();
+			changed |= (strcmp(gender->string, own) != 0);
+		}
+
+		T_EQ_STR(gender->string, automatic[0] == '1' ? servers[(n / 4) % ARRLEN(servers)].gender : own);
+		tg_saved(__LINE__, NULL, own);
+
+		/* one that follows from a server's skin decides no command over words of the player's, and one from the running
+		   game's, which counts as words of both, none at all (FIX512) */
+		T_EQ_INT(tg_line("$gender my words\n"), !changed);
+		T_EQ_INT(tg_line("$gender\n"), !changed || n % 4);
+		T_EQ_INT(tg_line("vstr gender\n"), 1);
+
+		if (n % 4 == 2)
+		{
+			/* the config files that run as the connection ends */
+			tm_line(false, va("set gender \"%s\"\nset skin \"%s\"\n", own, skins));
+			tg_update();
+			tg_saved(__LINE__, skins, gender->string);
+
+			/* a gender that no skin gives is there again, where the server's skin gave another */
+			if (strcmp(own, "none") || strcmp(servers[(n / 4) % ARRLEN(servers)].gender, "none"))
+			{
+				T_EQ_STR(gender->string, own);
+			}
+		}
+		else if (n % 4 == 3)
+		{
+			/* the player picks one: it sets the gender and saves it, also the one that is in force */
+			tm_line(false, "set skin female/jezebel\n");
+			tg_update();
+			tg_saved(__LINE__, "female/jezebel", automatic[0] == '1' ? "female" : own);
+			tm_line(false, "set skin male/viper\n");
+			tg_update();
+			tg_saved(__LINE__, "male/viper", automatic[0] == '1' ? "male" : own);
+		}
+	}
+
+	/* gender follows from gender_auto too: the owner of the two that may do less decides what runs, and a gender whose
+	   text stays goes to the new one */
+	for (size_t n = 0; n < ARRLEN(both); n++)
+	{
+		tg_start(both[n].automatic, "female/athena", "female");
+
+		for (int i = 0; i < 2; i++)
+		{
+			(both[n].lines[i][0] == '-' ? Cbuf_AddGameText : Cbuf_AddServerText)(both[n].lines[i] + (both[n].lines[i][0] == '-'));
+			Cbuf_Execute();
+			tg_update();
+		}
+
+		if (strcmp(gender->string, both[n].gender) || tg_line("$gender my words\n") != both[n].words ||
+			tg_line("$gender\n") != both[n].alone || !tg_line("vstr gender\n"))
+		{
+			t_fail(__FILE__, __LINE__, "row %d, %.20s: gender_auto %d, skin %d, gender %s %d", (int)n + 1, both[n].lines[0],
+				Cvar_ServerWrote("gender_auto"), Cvar_ServerWrote("skin"), gender->string, Cvar_ServerWrote("gender"));
+		}
+
+		tg_saved(__LINE__, NULL, "female");
+	}
+
+	/* a server that names gender, or turns gender_auto on, gives the player no gender either */
+	tg_start("1", "male/grunt", "male");
+	tm_line(true, "set gender female\n");
+	tg_update();
+	T_EQ_STR(gender->string, "female");
+	tg_saved(__LINE__, "male/grunt", NULL);
+	tg_start("0", "male/grunt", "female");
+	tm_line(true, "set gender_auto 1\nset rate 7778\n");
+	tg_update();
+	T_EQ_STR(gender->string, "male");
+	tg_saved(__LINE__, "male/grunt", "female");
+
+	Cmd_RemoveCommand("male");
+	Cmd_RemoveCommand("female");
+	Cmd_RemoveCommand("none");
+	skin = kept[0];
+	gender = kept[1];
+	gender_auto = kept[2];
 	tm_teardown();
 }

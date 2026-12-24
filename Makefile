@@ -2216,12 +2216,25 @@ $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 # goes to the server (Cmd_ForwardToServer), which q2ded has no part of (FIX456)
 $(TESTDIR)/src/common/cmdparser.o: TEST_CFLAGS += -UDEDICATED_ONLY
 
+# So is `load`, which asks what the end of the connection changes (FIX482)
+$(TESTDIR)/src/server/sv_save.o: TEST_CFLAGS += -UDEDICATED_ONLY
+
 # test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
 $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
 $(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)
 $(TESTDIR)/vid_checkchanges.inc: src/client/vid/vid.c
 	${Q}mkdir -p $(@D)
 	${Q}sed -n '/^VID_CheckChanges(void)/,/^}/p' $< > $@
+
+# and test_menu_saved.c the speeds of joy_sensitivity, out of sdl3.c: what sets them, and the site in IN_Update
+$(TESTDIR)/tests/unit/test_menu_saved.o: $(TESTDIR)/joy_preset.inc $(TESTDIR)/joy_update.inc
+$(TESTDIR)/tests/unit/test_menu_saved.o: TEST_CFLAGS += -I$(TESTDIR)
+$(TESTDIR)/joy_preset.inc: src/client/input/sdl3.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^.. The speeds of joy_sensitivity, down to/,/^#undef EQF/p' $< > $@
+$(TESTDIR)/joy_update.inc: src/client/input/sdl3.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^.if (joy_sensitivity->modified)/,/^.}/p' $< > $@
 
 # test_cbuf_lines.c includes cl_keyboard.c whole; its variables are the
 # ones of the client stubs, as above

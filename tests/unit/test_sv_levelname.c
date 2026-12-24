@@ -2572,11 +2572,12 @@ TEST(sv_level_after_a_demo_sends_no_more_of_it)
 /*
  * A savegame does not change the game directory (FIX479): a load reads the
  * files of the one in use, so the name in the save has nothing to add to it.
+ * Over one that a server named there is no load
+ * (sv_load_on_a_server_reads_one_directory).
  */
 typedef struct
 {
 	const char *own;     /* the player's game directory */
-	const char *server;  /* the one a server named, or NULL */
 	const char *waits;   /* one that waits for the next game, or NULL */
 	const char *saved;   /* the one in the save */
 } t479_row_t;
@@ -2607,14 +2608,7 @@ t479_child(void *arg)
 	t455_player(va("game \"%s\"\n", r->own));
 	Q_strlcpy(userGivenGame, r->own, sizeof(userGivenGame));
 
-	if (r->server)
-	{
-		stub_client_connect();
-		cls.netchan.remote_address.type = NA_IP;
-		Cvar_SetByServer("game", r->server);
-	}
-
-	t479_in_use(__LINE__, r->server ? r->server : r->own);
+	t479_in_use(__LINE__, r->own);
 	t273_write_ssv("t479", "t273b.pcx", fields, 4, 0);
 
 	if (r->waits)
@@ -2627,7 +2621,7 @@ t479_child(void *arg)
 	t272_exec("load t479");
 	T_EQ_INT(Com_ServerState(), ss_pic);
 	T_EQ_STR(Cvar_VariableString("skill"), "2");
-	t479_in_use(__LINE__, r->server ? r->server : r->own);
+	t479_in_use(__LINE__, r->own);
 
 	/* the player's own is in use when it all ends */
 	SV_Shutdown("", false);
@@ -2641,17 +2635,13 @@ t479_child(void *arg)
 TEST(sv_load_keeps_the_game_directory)
 {
 	static const t479_row_t rows[] = {
-		{ "t479own", NULL, NULL, "t479own" },
-		{ "", NULL, NULL, "" },
-		{ "t479own", NULL, NULL, "t479old" },
-		{ "t479own", NULL, NULL, "" },
-		{ "", NULL, NULL, "t479old" },
-		{ "t479own", NULL, "t479late", "t479own" },
-		{ "t479own", NULL, "t479late", "t479old" },
-		{ "t479own", "t479srv", NULL, "t479srv" },
-		{ "t479own", "t479srv", NULL, "t479own" },
-		{ "t479own", "t479srv", NULL, "t479old" },
-		{ "", "t479srv", NULL, "" },
+		{ "t479own", NULL, "t479own" },
+		{ "", NULL, "" },
+		{ "t479own", NULL, "t479old" },
+		{ "t479own", NULL, "" },
+		{ "", NULL, "t479old" },
+		{ "t479own", "t479late", "t479own" },
+		{ "t479own", "t479late", "t479old" },
 	};
 	char out[16384];
 	int i;
@@ -2659,6 +2649,595 @@ TEST(sv_load_keeps_the_game_directory)
 	for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
 	{
 		t273_run(t479_child, (void *)&rows[i], out, sizeof(out));
+	}
+}
+
+/*
+ * A load while the client is connected (FIX482). server.ssv and the copy in
+ * save/current come out of the directory in use. Then SV_InitGame ends the
+ * connection, which brings the player's own directory back, and game.ssv is
+ * read there.
+ */
+typedef struct
+{
+	const char *own;     /* the player's game directory, as they typed it */
+	const char *server;  /* the one a server named, or NULL */
+	const char *set;     /* one that the player's `set` put over it, or NULL */
+	t455_here_t here;    /* T455_GAME: what the client is connected to runs here */
+	qboolean apart;      /* no connection */
+	int way;
+	qboolean refused;
+} t482_row_t;
+
+static char t482_read[64];  /* the game.ssv that the module read */
+static qboolean t482_ran;   /* a game ran here before the load */
+
+static void
+t482_init(void)
+{
+	/* SV_InitGame's own call in the client program, and not in this one */
+	if (!t482_ran)
+	{
+		CL_Drop();
+	}
+
+	t273_init();
+}
+
+static void
+t482_text(const char *path, char *text, size_t n)
+{
+	FILE *f = fopen(path, "rb");
+
+	memset(text, 0, n);
+	T_CHECK(f != NULL);
+
+	if (f)
+	{
+		T_CHECK(fread(text, 1, n - 1, f) > 0);
+		fclose(f);
+	}
+}
+
+static void
+t482_read_game(const char *filename)
+{
+	t482_text(filename, t482_read, sizeof(t482_read));
+}
+
+/* save1 of the directory in use, whose two halves name it, and another game in save/current */
+static void
+t482_make_saves(void)
+{
+	const char *fields[2] = { "game", Cvar_VariableString("game") };
+	const char *dir = strrchr(FS_Gamedir(), '/') + 1;
+	char level[64];
+
+	snprintf(level, sizeof(level), "%s.pcx", dir);
+	t273_write_ssv("save1", level, fields, 2, 0);
+	sd_write("save/save1/game.ssv", dir);
+	sd_write("save/current/server.ssv", "current");
+	sd_write("save/current/game.ssv", "current");
+	sd_write("save/current/t482.sav", "current");
+}
+
+static void
+t482_kept(int line)
+{
+	static const char *const files[] = {
+		"save/current/server.ssv", "save/current/game.ssv", "save/current/t482.sav"
+	};
+	char path[MAX_OSPATH], text[64];
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		sd_path(path, sizeof(path), files[i]);
+		t482_text(path, text, sizeof(text));
+
+		if (strcmp(text, "current"))
+		{
+			t_fail(__FILE__, line, "%s of %s is not as it was", files[i], FS_Gamedir());
+		}
+	}
+}
+
+/* The game that came up is dir's save, the whole of it. */
+static void
+t482_loaded(int line, const char *dir)
+{
+	const char *want = dir[0] ? dir : BASEDIRNAME;
+
+	if (Com_ServerState() != ss_pic || strcmp(sv.name, va("%s.pcx", want)) || strcmp(t482_read, want))
+	{
+		t_fail(__FILE__, line, "state %d, server.ssv of \"%s\", game.ssv of \"%s\", want both of \"%s\"",
+			(int)Com_ServerState(), sv.name, t482_read, want);
+	}
+}
+
+static void
+t482_child(void *arg)
+{
+	const t482_row_t *r = arg;
+	const char *own = strcmp(r->own, BASEDIRNAME) ? r->own : "";
+	const char *in_use = r->server ? r->server : r->set ? r->set : own;
+	char lib[sizeof(t273_lib)];
+
+	t455_start();
+	Q_strlcpy(lib, t273_lib, sizeof(lib));
+	SV_Shutdown("", false);
+	Com_SetServerState(ss_dead);
+	t455_player(va("game \"%s\"\n", in_use));
+	t482_make_saves();
+	t455_player(va("game \"%s\"\n", r->own));
+	t482_make_saves();
+
+	if (r->set)
+	{
+		t455_player(va("set game \"%s\"\n", r->set));
+	}
+
+	t455_state(r->here);
+	Q_strlcpy(t273_lib, lib, sizeof(t273_lib)); /* in baseq2, whatever directory is in use */
+	t273_ge->Init = t482_init;
+	t273_ge->ReadGame = t482_read_game;
+
+	if (r->apart)
+	{
+		CL_Disconnect();
+		t455_player(va("set game \"%s\"\n", in_use));
+	}
+
+	if (r->server)
+	{
+		Cvar_SetByServer("game", r->server);
+	}
+
+	t479_in_use(__LINE__, in_use);
+	t482_ran = svs.initialized;
+	t455_own(r->way, "load save1");
+
+	if (!r->refused)
+	{
+		t482_loaded(__LINE__, in_use);
+		printf("t273 end\n");
+		return;
+	}
+
+	/* the connection, the directory and the files are as they were */
+	if (Com_ServerState() != ss_dead)
+	{
+		t482_loaded(__LINE__, in_use);
+	}
+
+	T_EQ_INT(Com_ServerState(), ss_dead);
+	T_CHECK(stub_client_connected());
+	t479_in_use(__LINE__, in_use);
+	t482_kept(__LINE__);
+	CL_Disconnect();
+	t455_frame();
+	t479_in_use(__LINE__, own);
+	t482_kept(__LINE__);
+
+	/* and now it is the player's own */
+	t455_own(r->way, "load save1");
+	t482_loaded(__LINE__, own);
+	t479_in_use(__LINE__, own);
+	printf("t273 end\n");
+}
+
+TEST(sv_load_on_a_server_reads_one_directory)
+{
+	static const t482_row_t rows[] = {
+		/* own, server, set, here, apart, way, refused */
+		{ "t482own", "t482srv", NULL, T455_NONE, false, T455_LINE, true },
+		{ "", "t482srv", NULL, T455_NONE, false, T455_MENU, true },
+		{ "t482own", "", NULL, T455_NONE, false, T455_KEY, true },
+		/* `set` does not make it the directory that comes back */
+		{ "t482own", NULL, "t482set", T455_NONE, false, T455_LINE, true },
+		/* the end of the connection changes nothing, or there is none, or the load ends none */
+		{ "t482own", NULL, NULL, T455_NONE, false, T455_LINE, false },
+		{ "", NULL, NULL, T455_NONE, false, T455_MENU, false },
+		{ BASEDIRNAME, NULL, NULL, T455_NONE, false, T455_LINE, false },
+		{ "t482own", NULL, "t482set", T455_NONE, true, T455_LINE, false },
+		{ "t482own", NULL, "t482set", T455_GAME, false, T455_MENU, false },
+	};
+	char out[16384];
+	int i;
+
+	for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
+	{
+		t273_run(t482_child, (void *)&rows[i], out, sizeof(out));
+
+		if ((strstr(out, "Not loaded: ") != NULL) != rows[i].refused)
+		{
+			t_fail(__FILE__, __LINE__, "row %d: %s", i, rows[i].refused ? "no refusal is said" : "a refusal");
+		}
+	}
+}
+
+/*
+ * A game that the player starts where that changes the game directory: the
+ * end of the connection to a server that had named it, or a `game` that waits
+ * for the next game. The new game writes and reads save/current of the
+ * directory it runs in, and finds nothing of an older game there (FIX482).
+ */
+typedef struct
+{
+	const char *own;
+	const char *server;  /* the one a server named, or NULL */
+	const char *waits;   /* the player's game runs, and this one waits, or NULL */
+	const char *cmd;
+	int way;
+	int reads;           /* old levels that the game reads */
+	qboolean kept;       /* the old game of the directory it runs in stays */
+} t482_start_t;
+
+static const char *const t482_old[] = {
+	"save/current/server.ssv", "save/current/game.ssv", "save/current/t272ok.sav", "save/current/t272ok.sv2",
+	"save/current/t482next.sav", "save/current/t482next.sv2"
+};
+
+/* its autosave, and a game that the player saved */
+static const char *const t482_slots[] = {
+	"save/save0/server.ssv", "save/save0/t272ok.sav", "save/save1/server.ssv", "save/save1/game.ssv"
+};
+
+/* a sum over the names and the bytes of every file of save/ in the directory in use */
+static unsigned
+t482_files(void)
+{
+	static const char *const slots[] = { "", "current", "save0", "save1" };
+	unsigned sum = 0;
+	size_t i;
+
+	for (i = 0; i < ARRLEN(slots); i++)
+	{
+		char path[MAX_OSPATH];
+		DIR *d = opendir(va("%s/save/%s", FS_Gamedir(), slots[i]));
+		struct dirent *e;
+
+		while (d && (e = readdir(d)) != NULL)
+		{
+			unsigned h = 2166136261u + (unsigned)i;
+			const char *c;
+			FILE *f;
+			int b;
+
+			if (e->d_name[0] == '.' || !strncmp(e->d_name, "save", 4) || !strcmp(e->d_name, "current"))
+			{
+				continue;
+			}
+
+			for (c = e->d_name; *c; c++)
+			{
+				h = (h ^ (byte)*c) * 16777619u;
+			}
+
+			snprintf(path, sizeof(path), "%s/save/%s/%s", FS_Gamedir(), slots[i], e->d_name);
+			f = fopen(path, "rb");
+			T_REQUIRE(f != NULL);
+
+			while ((b = fgetc(f)) != EOF)
+			{
+				h = (h ^ (unsigned)b) * 16777619u;
+			}
+
+			fclose(f);
+			sum += h;
+		}
+
+		if (d)
+		{
+			closedir(d);
+		}
+	}
+
+	return sum;
+}
+
+/* an old game in save/current, of two levels that the engine can read */
+static void
+t482_make_old(void)
+{
+	static const byte zero[sizeof(sv.configstrings) + MAX_MAP_AREAPORTALS * sizeof(qboolean)];
+	char path[MAX_OSPATH];
+	size_t i;
+
+	for (i = 0; i < ARRLEN(t482_old); i++)
+	{
+		sd_write(t482_old[i], "old");
+
+		if (strstr(t482_old[i], ".sv2"))
+		{
+			FILE *f;
+
+			sd_path(path, sizeof(path), t482_old[i]);
+			f = fopen(path, "wb");
+			T_REQUIRE(f != NULL);
+			T_CHECK(fwrite(zero, 1, sizeof(zero), f) == sizeof(zero));
+			fclose(f);
+		}
+	}
+
+	for (i = 0; i < ARRLEN(t482_slots); i++)
+	{
+		sd_write(t482_slots[i], "slot");
+	}
+}
+
+/* whether the files of the old game's levels are in slot of the directory */
+static void
+t482_old_levels(int line, const char *slot, qboolean there)
+{
+	size_t i;
+
+	for (i = 2; i < ARRLEN(t482_old); i++)
+	{
+		const char *rel = va("save/%s/%s", slot, strrchr(t482_old[i], '/') + 1);
+
+		if ((sd_kind(rel) == 'f') != there)
+		{
+			t_fail(__FILE__, line, "%s of %s is %s", rel, FS_Gamedir(), there ? "gone" : "there");
+		}
+	}
+}
+
+/* the game's own files are there, and of the old one's what r says */
+static void
+t482_new_game(const t482_start_t *r)
+{
+	t482_old_levels(__LINE__, "current", r->kept);
+
+	if (strncmp(r->cmd, "demomap", 7))
+	{
+		T_EQ_INT(sd_kind("save/current/server.ssv"), 'f');
+		T_EQ_INT(sd_kind("save/save0/server.ssv"), 'f');
+		T_EQ_INT(sd_kind("save/current/game.ssv") == 'f', r->kept);
+	}
+
+	if (!r->kept)
+	{
+		t482_old_levels(__LINE__, "save0", false);
+	}
+}
+
+static void
+t482_start_child(void *arg)
+{
+	const t482_start_t *r = arg;
+	const char *in_use = r->server ? r->server : r->own;
+	const char *runs = r->waits ? r->waits : (strcmp(r->own, "t482goes") ? r->own : "t482third");
+	char lib[sizeof(t273_lib)];
+	unsigned files;
+
+	t455_start();
+	Q_strlcpy(lib, t273_lib, sizeof(lib));
+	SV_Shutdown("", false);
+	Com_SetServerState(ss_dead);
+	t455_player(va("game \"%s\"\n", in_use));
+	t482_make_old();
+	files = t482_files();
+	t455_player(va("game \"%s\"\n", runs));
+
+	if (!strcmp(runs, "t482file"))
+	{
+		sd_write("save", "a file");
+	}
+	else if (strcmp(runs, "t482new"))
+	{
+		t482_make_old();
+	}
+
+	t455_player(va("game \"%s\"\n", r->own));
+	Q_strlcpy(userGivenGame, r->own, sizeof(userGivenGame));
+
+	t455_state(r->waits ? T455_GAME : T455_NONE);
+	Q_strlcpy(t273_lib, lib, sizeof(t273_lib));
+	t273_ge->Init = t482_init;
+	t273_ge->ReadLevel = t272_read_level;
+	t272_reads = 0;
+	Cvar_Set("sv_noreload", "0");
+
+	if (r->server)
+	{
+		Cvar_SetByServer("game", r->server);
+	}
+
+	if (r->waits)
+	{
+		t455_player(va("game \"%s\"\n", r->waits));
+	}
+
+	t479_in_use(__LINE__, in_use);
+	t482_ran = svs.initialized;
+	t455_own(r->way, r->cmd);
+
+	/* the game came up in its directory, and its autosave is there */
+	T_EQ_INT(Com_ServerState(), strstr(r->cmd, ".pcx") ? ss_pic : (strstr(r->cmd, ".cin") ? ss_cinematic : ss_game));
+	t479_in_use(__LINE__, runs);
+	T_EQ_INT(t272_reads, r->reads);
+
+	if (!strcmp(runs, "t482file"))
+	{
+		T_EQ_INT(sd_kind("save"), 'f');
+	}
+	else
+	{
+		t482_new_game(r);
+	}
+
+	if (r->server || r->waits)
+	{
+		/* the directory that was in use before is as it was */
+		SV_Shutdown("", false);
+		Com_SetServerState(ss_dead);
+		t455_player(va("game \"%s\"\n", in_use));
+		T_CHECK(t482_files() == files);
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_a_new_game_finds_no_old_level)
+{
+	static const t482_start_t rows[] = {
+		/* own, server, waits, cmd, way, reads, kept */
+		{ "t482mine", "t482theirs", NULL, "map t272ok", T455_LINE, 0, false },
+		{ "", "t482theirs", NULL, "map t272ok", T455_MENU, 0, false },
+		{ "t482mine", "", NULL, "map t272ok", T455_KEY, 0, false },
+		{ "t482mine", "t482theirs", NULL, "gamemap *t272ok", T455_LINE, 0, false },
+		{ "t482mine", "t482theirs", NULL, "gamemap t272ok", T455_LINE, 0, false },
+		{ "t482mine", "t482theirs", NULL, "map t482.pcx", T455_LINE, 0, false },
+		{ "t482mine", NULL, "t482late", "map t272ok", T455_LINE, 0, false },
+		/* no game was ever played in the player's own */
+		{ "t482new", "t482theirs", NULL, "map t272ok", T455_LINE, 0, false },
+		/* and there none can be saved: `save` is a file */
+		{ "t482file", "t482theirs", NULL, "map t272ok", T455_LINE, 0, false },
+		/* its config files lead on to a third directory */
+		{ "t482goes", "t482theirs", NULL, "gamemap t272ok", T455_LINE, 0, false },
+		/* a film or a picture that is not there counts as a start: only the client reads its file */
+		{ "t482mine", "t482theirs", NULL, "map t482wrong.cin", T455_LINE, 0, false },
+		{ "t482mine", "t482theirs", NULL, "map t482wrong.pcx", T455_LINE, 0, false },
+		{ "t482mine", "t482theirs", NULL, "map t482x.cin+t482there", T455_LINE, 0, false },
+		/* a picture or a demo that loops is no game */
+		{ "t482mine", "t482theirs", NULL, "demomap t482.pcx", T455_LINE, 0, true },
+		/* the directory stays: as ever */
+		{ "t482mine", NULL, NULL, "map t272ok", T455_LINE, 0, false },
+		{ "t482mine", NULL, NULL, "gamemap *t272ok", T455_LINE, 0, false },
+		{ "t482mine", NULL, NULL, "gamemap t272ok", T455_LINE, 1, true },
+	};
+	char out[16384];
+	size_t i;
+
+	t272_write_map("maps/t272ok.bsp");
+	t_write_file("data/t482goes/autoexec.cfg", "game t482third\n", 15);
+	t_write_file("data/baseq2/pics/t482.pcx", "", 0);
+
+	for (i = 0; i < ARRLEN(rows); i++)
+	{
+		t273_run(t482_start_child, (void *)&rows[i], out, sizeof(out));
+		T_CHECK((strstr(out, "Cannot make the save directory") != NULL) == !strcmp(rows[i].own, "t482file"));
+	}
+}
+
+/*
+ * A `map` or `gamemap` of a level or a demo that starts no game changes no
+ * file, neither of the directory in use nor of the one that the start brings:
+ * the level is looked for in the first, and is not in the second (FIX482).
+ */
+typedef struct
+{
+	const char *server;  /* the directory that a server named, or NULL */
+	const char *demo;    /* the one that the demo that plays named, which waits, or NULL */
+	const char *cmd;
+	int way;
+	const char *says;
+} t482_none_t;
+
+static void
+t482_spawn(const char *mapname, char *entities, const char *spawnpoint)
+{
+	if (!strcmp(mapname, "t482bad"))
+	{
+		Com_Error(ERR_DROP, "t482: no such entity");
+	}
+}
+
+static void
+t482_none_child(void *arg)
+{
+	static const char *const dirs[] = { "t482theirs", "t482mine" };
+	const t482_none_t *r = arg;
+	char lib[sizeof(t273_lib)];
+	unsigned files[2];
+	int i;
+
+	t455_start();
+	Q_strlcpy(lib, t273_lib, sizeof(lib));
+	SV_Shutdown("", false);
+	Com_SetServerState(ss_dead);
+
+	for (i = 0; i < 2; i++)
+	{
+		t455_player(va("game \"%s\"\n", dirs[i]));
+		t482_make_old();
+		files[i] = t482_files();
+	}
+
+	Q_strlcpy(userGivenGame, dirs[1], sizeof(userGivenGame));
+	t455_state(r->demo ? T455_DEMO : T455_NONE);
+	Q_strlcpy(t273_lib, lib, sizeof(t273_lib));
+	t273_ge->Init = t482_init;
+	t273_ge->SpawnEntities = t482_spawn;
+	Cvar_Set("sv_noreload", "0");
+
+	if (r->server || r->demo)
+	{
+		Cvar_SetByServer("game", r->server ? r->server : r->demo);
+	}
+
+	t479_in_use(__LINE__, r->server ? r->server : dirs[1]);
+	t482_ran = svs.initialized;
+	t455_own(r->way, r->cmd);
+	T_EQ_INT(Com_ServerState(), ss_dead);
+
+	/* the player's first: it ends a `game` that still waits */
+	for (i = 1; i >= 0; i--)
+	{
+		SV_Shutdown("", false);
+		t455_player(va("game \"%s\"\n", dirs[i]));
+		t479_in_use(__LINE__, dirs[i]);
+
+		if (t482_files() != files[i])
+		{
+			t_fail(__FILE__, __LINE__, "%s: the files of %s changed", r->cmd, dirs[i]);
+		}
+	}
+
+	printf("t273 end\n");
+}
+
+TEST(sv_a_map_that_starts_no_game_changes_no_file)
+{
+	static const char cant[] = "Couldn't load maps/";
+	static const t482_none_t rows[] = {
+		/* server, demo, cmd, way, says; t482there is in the server's directory alone, t482here in the player's */
+		{ "t482theirs", NULL, "map t482there", T455_LINE, cant },
+		{ "t482theirs", NULL, "map t482there", T455_KEY, cant },
+		{ "t482theirs", NULL, "gamemap t482there", T455_LINE, cant },
+		{ "t482theirs", NULL, "gamemap *t482there$x", T455_LINE, cant },
+		{ "t482theirs", NULL, "gamemap t482wrong", T455_LINE, cant },
+		{ "t482theirs", NULL, "map t482here", T455_LINE, "Can't find maps/" },
+		{ NULL, "t482theirs", "map t482here", T455_LINE, cant },
+		{ NULL, "t482theirs", "gamemap *t482wrong", T455_LINE, cant },
+		/* the game refuses the level, or the engine the name */
+		{ "t482theirs", NULL, "map t482bad", T455_LINE, "t482: no such entity" },
+		{ "t482theirs", NULL, "map ../t482.pcx", T455_LINE, "it has a .. component" },
+		{ "t482theirs", NULL, "map t482wrong.dm2", T455_LINE, "Couldn't open demos/" },
+		{ "t482theirs", NULL, "gamemap t482wrong.dm2", T455_LINE, "Couldn't open demos/" },
+		/* the directory stays */
+		{ NULL, NULL, "gamemap *t482wrong", T455_LINE, cant },
+		{ NULL, NULL, "gamemap t482wrong", T455_LINE, cant },
+		{ NULL, NULL, "map t482wrong.dm2", T455_LINE, "Couldn't open demos/" },
+	};
+	static byte map[4096];
+	const int len = t272_build_map(map, T272_ENTS, 0);
+	char out[16384];
+	size_t i;
+
+	t272_write_map("maps/t482bad.bsp");
+	t_write_file("data/t482theirs/maps/t482there.bsp", map, len);
+	t_write_file("data/t482mine/maps/t482here.bsp", map, len);
+
+	for (i = 0; i < ARRLEN(rows); i++)
+	{
+		t273_run(t482_none_child, (void *)&rows[i], out, sizeof(out));
+
+		if (!strstr(out, rows[i].says))
+		{
+			t_fail(__FILE__, __LINE__, "%s: no \"%s\"", rows[i].cmd, rows[i].says);
+		}
 	}
 }
 
@@ -4009,8 +4588,12 @@ TEST(sv_level_starts_of_pictures_demos_and_cinematics_end)
 		"map t507.pcx", "map t507.cin", "map t507.dm2", "demomap t507.dm2",
 		"demomap t507.cin", "gamemap t507.cin", "gamemap t507.dm2", "gamemap t507.pcx"
 	};
+	const byte end[4] = { 255, 255, 255, 255 };
 	char out[1 << 16];
 	size_t i;
+
+	/* one that is not there ends the `map` with an error (FIX482) */
+	t_write_file("data/baseq2/demos/t507.dm2", end, sizeof(end));
 
 	for (i = 0; i < ARRLEN(starts); i++)
 	{
