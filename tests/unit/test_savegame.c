@@ -13,15 +13,19 @@
  * ships (TEST_GAME, from the Makefile), plays a coop game on a small map
  * and saves it. Each case changes one value of that save: `load` refuses it
  * with a line, the game ends in the console, and the whole save loads next
- * in the same process. Each load runs in a forked child. The last six
+ * in the same process. Each load runs in a forked child. The next seven
  * tests are about values that are each in range and do not fit together,
  * out of a save, a map or a link that leads to nothing, about those of a
  * long game, which are as they were, about an error in the middle of a use
  * and about where the players of a coop game start (FIX472).
  *
+ * And the names of a savegame (FIX1), in the same game: what `save` and `load`
+ * take.
+ *
  * =======================================================================
  */
 
+#include <ctype.h>
 #include <dlfcn.h>
 #include <limits.h>
 #include <math.h>
@@ -35,6 +39,7 @@
 
 extern game_export_t *ge; /* sv_game.c */
 qboolean SV_CopySaveGame(char *src, char *dst); /* sv_save.c */
+void SV_WipeSavegame(char *savename); /* the same */
 void SV_LinkEdict(edict_t *ent); /* sv_world.c */
 void SV_UnlinkEdict(edict_t *ent);
 int t272_build_map(byte *buf, const char *ents, int axis); /* test_sv_levelname.c */
@@ -79,7 +84,7 @@ static const field_t t450_fields[] = {
 static void
 t450_exec(const char *cmd)
 {
-	static char line[256];
+	static char line[512];
 
 	Q_strlcpy(line, cmd, sizeof(line));
 
@@ -1790,5 +1795,194 @@ TEST(game_coop_starts)
 	t472_coop("a way in that no start has", 4, T494_PLAYER_B T494_NEAR, "0, 500, 400, 300");
 	t472_way = "";
 
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* a name of n letters */
+static const char *
+t1_long(int n)
+{
+	static char name[256];
+
+	memset(name, 'a', n);
+	name[n] = '\0';
+	return name;
+}
+
+static int
+t1_count(const char *out, const char *what)
+{
+	int n;
+
+	for (n = 0; (out = strstr(out, what)) != NULL; n++)
+	{
+		out += strlen(what);
+	}
+
+	return n;
+}
+
+/* names a new save can have; the longest is below */
+static const char *const t1_new[] = {
+	"quick", "my-save_1", "save7", "-", "_", "current1",
+	"abcdefghijklmnopqrstuvwxyz0123456789",
+	"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+};
+
+/* the ones it cannot: save/ itself, others that are no slot, what follows
+   and what comes before the letters, the digits, '-' and '_' */
+static const char *const t1_bad[] = {
+	"", ".", "..", "../t1", "t1/b", "t1\\b", "t1..b", "t1 b", "t1.b", "\xc3\xa9",
+	"@", "[", "`", "{", "/", ":", ",", "^", "t1 ", " t1"
+};
+
+/* names an earlier version let `save` write */
+static const char *const t1_old[] = {
+	"before boss", "\xc3\xa9t\xc3\xa9 1", "t1.b", ".t1", " ", "100% *?[a]:'", "$t1;x"
+};
+
+static void
+t1_save(const char *name, qboolean taken)
+{
+	char path[MAX_OSPATH];
+
+	Q_strlcpy(path, t450_path(name, "server.ssv"), sizeof(path));
+	unlink(path);
+	t450_exec(va("save \"%s\"", name));
+
+	if ((access(path, F_OK) == 0) != taken)
+	{
+		t_fail(__FILE__, __LINE__, "save \"%s\": %s", name, taken ? "no save" : "written");
+	}
+}
+
+/* spelling i of T1_SPELLINGS: a letter is a capital where i has its bit */
+#define T1_SPELLINGS (1 << 7)
+
+static const char *
+t1_current(int i)
+{
+	static char name[] = "current";
+	int k;
+
+	for (k = 0; k < 7; k++)
+	{
+		name[k] = (i & (1 << k)) ? toupper(name[k]) : tolower(name[k]);
+	}
+
+	return name;
+}
+
+static void
+t1_save_child(void *arg)
+{
+	size_t i;
+
+	(void)arg;
+	t450_exec("load t450ok");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+
+	for (i = 0; i < ARRLEN(t1_new); i++)
+	{
+		t1_save(t1_new[i], true);
+	}
+
+	for (i = 0; i < ARRLEN(t1_bad); i++)
+	{
+		t1_save(t1_bad[i], false);
+	}
+
+	for (i = 0; i < T1_SPELLINGS; i++)
+	{
+		t1_save(t1_current(i), false);
+	}
+
+	t1_save(t1_long(MAX_QPATH - 1), true);
+	t1_save(t1_long(MAX_QPATH), false);
+	printf("t1 end\n");
+}
+
+/* `save` takes letters, digits, '_' and '-', and fewer than MAX_QPATH of
+   them. It refuses any other name before it writes anything, and `current` in
+   every spelling with a line of its own: where the volume ignores case, each
+   is the slot that the next level writes over. */
+TEST(savegame_new_name)
+{
+	static char out[65536];
+
+	t450_save("");
+	T_EQ_INT(t_expect_exit(t1_save_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t1 end") != NULL);
+	T_EQ_INT(t1_count(out, "Saving game..."), ARRLEN(t1_new) + 1);
+	T_EQ_INT(t1_count(out, "Done."), ARRLEN(t1_new) + 1);
+	T_EQ_INT(t1_count(out, "Not saved: a save's name has only letters, digits, "
+		"'_' and '-', at most 63.\n"), ARRLEN(t1_bad) + 1);
+	T_EQ_INT(t1_count(out, "Can't save to 'current'"), T1_SPELLINGS);
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+static void
+t1_load(const char *name)
+{
+	t450_exec("killserver");
+	T_EQ_INT(Com_ServerState(), 0);
+	t450_exec(va("load \"%s\"", name));
+
+	if (Com_ServerState() != T450_RUNS)
+	{
+		t_fail(__FILE__, __LINE__, "load \"%s\": no game", name);
+	}
+}
+
+/* an earlier version's `save`, whose last step was this copy, and a load */
+static void
+t1_old_save(const char *name)
+{
+	char slot[MAX_QPATH * 4];
+
+	Q_strlcpy(slot, name, sizeof(slot));
+	T_CHECK(SV_CopySaveGame("t450ok", slot));
+	t1_load(slot);
+}
+
+static void
+t1_load_child(void *arg)
+{
+	size_t i;
+
+	(void)arg;
+
+	/* one save in save/ itself, which has two names and is still there
+	   after it was loaded */
+	t1_old_save("");
+	t1_load(".");
+	t1_load("");
+	SV_WipeSavegame("");
+
+	for (i = 0; i < ARRLEN(t1_old); i++)
+	{
+		t1_old_save(t1_old[i]);
+	}
+
+	t1_old_save(t1_long(MAX_QPATH));
+	t1_old_save(t1_long(255));
+
+	if (Com_ServerState() == T450_RUNS)
+	{
+		t450_join();
+		t450_play();
+		printf("t1 end\n");
+	}
+}
+
+/* A save that an earlier version made loads, also under a name that a new
+   save cannot have. */
+TEST(savegame_old_name)
+{
+	static char out[65536];
+
+	t450_save("");
+	T_EQ_INT(t_expect_exit(t1_load_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t1 end") != NULL);
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }

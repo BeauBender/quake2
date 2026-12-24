@@ -182,7 +182,11 @@ of those a server may run with what each of them does, is in
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory. A save whose `server.ssv` is damaged is refused and
+  the write directory. The name of a save that an earlier version made may
+  have other characters than `save` takes now; put one with a space in
+  quotes. A name with `..`, `/` or `\` is refused with `Bad savedir.` An
+  empty name (`""`) and `.` are the save that an earlier version wrote
+  straight into `save/`. A save whose `server.ssv` is damaged is refused and
   the running game goes on. If another of its files is cut short, if
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
@@ -330,7 +334,9 @@ of those a server may run with what each of them does, is in
   change itself is made in a pull request.
 
 * **save <name>**: Saves the single-player game as `save/<name>` in the
-  write directory.
+  write directory. `<name>` is letters, digits, `_` and `-` only, at most 63
+  characters; any other name is refused with a line that says so. `current`
+  is the engine's own slot and is refused too, in upper or lower case.
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.
