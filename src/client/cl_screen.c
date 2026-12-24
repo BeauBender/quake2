@@ -736,6 +736,7 @@ SCR_TimeRefresh_f(void)
 		return;
 	}
 
+	M_Covered();	/* these pictures have no menu */
 	start = Sys_Milliseconds();
 
 	if (Cmd_Argc() == 2)

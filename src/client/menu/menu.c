@@ -8432,7 +8432,7 @@ M_PageNumber(void)
 }
 
 /* the picture of the menu is gone from the screen, or was never there: the loading picture is over it, the renderer
-   starts anew, or the app is in the background */
+   starts anew, "timerefresh" shows the world alone, or the app is in the background */
 void
 M_Covered(void)
 {

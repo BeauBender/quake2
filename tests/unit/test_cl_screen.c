@@ -308,6 +308,21 @@ TEST(suspend_twice_draws_each_time)
 	T_CHECK(!SCR_IsSuspended());
 }
 
+/* "timerefresh", which a server may say, shows pictures without the menu: it says that (FIX523). */
+TEST(timerefresh_takes_the_menu_from_the_screen)
+{
+	for (int active = 0; active < 2; active++)
+	{
+		update_once();
+		cls.state = active ? ca_active : ca_connected;
+		stub_covered = 0;
+		memset(&stub_calls, 0, sizeof(stub_calls));
+		Cmd_ExecuteString("timerefresh");
+		T_EQ_INT(stub_calls.ends, active ? 128 : 0);
+		T_EQ_INT(stub_covered, active);
+	}
+}
+
 /* CL_Frame's renderer work: suspended asks for neither the video check nor the preparation. */
 TEST(suspend_skips_gpu_work)
 {

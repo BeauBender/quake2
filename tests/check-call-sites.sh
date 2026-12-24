@@ -37,9 +37,17 @@
 # its result, and a "//" comment line ending in a backslash just above the
 # site. A renamed local turns the check red; edit the row.
 #
+# And a rule that needs no row (FIX523): each function of the client that shows
+# a picture by itself, with R_EndFrame, draws the menu in it (M_Draw) or says
+# that the menu is gone from the screen (M_Covered), or a page of the menu
+# counts as seen meanwhile. The few that may do neither are listed below with
+# the reason, and one that shows no picture any more leaves the list. NOT
+# caught: which of its pictures has the menu, and a call through a macro or
+# through the renderer's own table (re.EndFrame).
+#
 # Usage: tests/check-call-sites.sh [root]
-#   With a root (a scratch copy of the tree) the rows are checked there and
-#   no mutant runs.
+#   With a root (a scratch copy of the tree) the rows and the rule are checked
+#   there and no mutant runs.
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C
@@ -63,10 +71,16 @@ src/client/cl_console.c@Con_DrawConsole@FIX432@-@int keep43 = Con_BackKeep43(con
 src/client/vid/vid.c@VID_CheckChanges@FIX523@#ifdef STATIC_MODULES;#else;#ifdef __APPLE__;#ifdef STATIC_MODULES@cls.disable_screen = true; M_Covered(); while (!VID_LoadRenderer()) {
 EOF
 
-# the analysis of one row: prints what is wrong and exits 1, or prints the
-# numbers of the source lines that hold the row's text
-cat > "${tmpd:?}/site.awk" <<'EOF'
-function squeeze(s) { gsub(/[ \t\r]/, "", s); return s }
+# file@function@why it may show a picture with no menu in it
+cat > "${tmpd:?}/shown" <<'EOF'
+src/client/menu/menu.c@CalibrateGyroFunc@one picture, its own message box, for a key of the player's on the page
+src/client/menu/menu.c@CalibrationFinishedCallback@one picture, its own message box, at the end of what that began
+src/client/menu/menu.c@SearchLocalGames@one picture, its own message box, before the page opens or for a key of the player's on it
+src/client/vid/vid.c@VID_ReplayCall@a recorded run of the pins, which reads no key
+EOF
+
+# a line of source without its comments; incom is true inside one
+cat > "${tmpd:?}/strip.awk" <<'EOF'
 function strip(line,    n, i, c, d, q, out) {
 	n = length(line); out = ""; i = 1
 	while (i <= n) {
@@ -89,6 +103,31 @@ function strip(line,    n, i, c, d, q, out) {
 	}
 	return out
 }
+EOF
+
+# prints file@function for each function that calls R_EndFrame and neither M_Draw nor M_Covered
+cat > "${tmpd:?}/shown.awk" <<'EOF'
+function done() {
+	if (shows && !says) print file "@" (name ? name : "(no function)")
+	shows = says = 0; name = ""
+}
+FNR == 1 { done(); incom = 0; file = FILENAME }
+{ line = strip($0) }
+match(line, /^[A-Za-z_][A-Za-z_0-9]*[ \t]*\(/) {
+	done()
+	name = substr(line, 1, RLENGTH); sub(/[ \t]*\($/, "", name)
+	line = substr(line, RLENGTH + 1)
+}
+line ~ /(^|[^A-Za-z_0-9])R_EndFrame[ \t]*\(/ { shows = 1 }
+line ~ /(^|[^A-Za-z_0-9])(M_Draw|M_Covered)[ \t]*\(/ { says = 1 }
+line ~ /^}/ { done() }
+END { done() }
+EOF
+
+# the analysis of one row: prints what is wrong and exits 1, or prints the
+# numbers of the source lines that hold the row's text
+cat > "${tmpd:?}/site.awk" <<'EOF'
+function squeeze(s) { gsub(/[ \t\r]/, "", s); return s }
 function die(msg) { print msg; exit 1 }
 # the line that holds position p of the flattened body
 function lineof(p,    i) {
@@ -159,7 +198,7 @@ row() {
 		echo "$me: $fix: $file: $func: the file is gone$hint"
 		return 1
 	fi
-	if ! lines=$(FUNC=$func GUARD=$guard TEXT=$text awk -f "${tmpd:?}/site.awk" "$1/$file"); then
+	if ! lines=$(FUNC=$func GUARD=$guard TEXT=$text awk -f "${tmpd:?}/strip.awk" -f "${tmpd:?}/site.awk" "$1/$file"); then
 		printf '%s\n' "$me: $fix: $file: $func: ${lines:-awk failed}$hint"
 		return 1
 	fi
@@ -177,7 +216,21 @@ rows() {
 	return "$bad"
 }
 
+# shown ROOT: the pictures without the menu under ROOT are those of the list
+shown() {
+	files=$(cd "$1" && find src/client -name refresh -prune -o -name '*.[cm]' -print)
+	[ -n "$files" ] || { echo "$me: FIX523: no source file under src/client"; return 1; }
+	# shellcheck disable=SC2086
+	(cd "$1" && awk -f "${tmpd:?}/strip.awk" -f "${tmpd:?}/shown.awk" $files) | sort -u > "${tmpd:?}/got"
+	cut -d@ -f1,2 "${tmpd:?}/shown" | sort > "${tmpd:?}/may"
+	comm -23 "${tmpd:?}/got" "${tmpd:?}/may" | sed "s/@/: /;s/^/$me: FIX523: /;s/\$/: shows a picture without the menu: draw it (M_Draw), or say that it is gone (M_Covered)/" > "${tmpd:?}/wrong"
+	comm -13 "${tmpd:?}/got" "${tmpd:?}/may" | sed "s/@/: /;s/^/$me: FIX523: /;s/\$/: is listed as one that shows a picture without the menu, and does not/" >> "${tmpd:?}/wrong"
+	cat "${tmpd:?}/wrong"
+	[ ! -s "${tmpd:?}/wrong" ]
+}
+
 rows "${tmpd:?}/table" "${1:-.}" || exit 1
+shown "${1:-.}" || exit 1
 if [ -n "${1:-}" ]; then
 	echo "$me: ok, rules only"
 	exit 0
@@ -363,6 +416,32 @@ unrowed empty-table "the table is empty" "$(rows /dev/null . && echo accepted)"
 for text in 'CL_StartPrecache(); // x();' 'CL_StartPrecache(); /* x */' ' ' '}' 'CL_PrepRefresh();...return;'; do
 	unrowed "text '$text'" "X: src/client/cl_main.c: CL_Precache_f: the body no longer holds" "$(echo "src/client/cl_main.c@CL_Precache_f@X@-@$text" | rows /dev/stdin . && echo accepted)"
 done
+
+# pictures NAME FILE SCRIPT REASON: the rule refuses the sed script's change of FILE
+pictures() {
+	rm -rf "${mut:?}"
+	mkdir -p "$mut/src/client/menu" "$mut/src/client/vid"
+	for file in src/client/cl_screen.c src/client/menu/menu.c src/client/vid/vid.c; do
+		cp "$file" "$mut/$file"
+	done
+	shown "$mut" || { echo "$me: the rule refused an unchanged copy"; fail=1; }
+	sed -e "$3" "$2" > "$mut/$2"
+	unrowed "$1" "FIX523: $2: $4" "$(shown "$mut" && echo accepted)"
+}
+screen=src/client/cl_screen.c
+alone=": shows a picture without the menu"
+pictures timerefresh-says-nothing "$screen" '/^SCR_TimeRefresh_f(/,/^}/s/M_Covered();//' "SCR_TimeRefresh_f$alone"
+pictures timerefresh-commented "$screen" '/^SCR_TimeRefresh_f(/,/^}/s/M_Covered();/\/* & *\//' "SCR_TimeRefresh_f$alone"
+pictures screen-without-menu "$screen" '/^SCR_UpdateScreen(/,/^}/s/M_Draw();//' "SCR_UpdateScreen$alone"
+pictures another-function "$screen" '$a\
+void\
+SCR_Other(void)\
+{\
+	R_EndFrame();\
+}' "SCR_Other$alone"
+pictures another-in-one-line "$screen" '$a\
+void SCR_Other(void) { R_EndFrame(); }' "(no function)$alone"
+pictures listed-for-nothing src/client/menu/menu.c '/^SearchLocalGames(/,/^}/s/R_EndFrame();//' "SearchLocalGames: is listed"
 
 [ "$fail" = 0 ] || exit 1
 echo "$me: ok, $(grep -c . "${tmpd:?}/table") rows, $m mutants refused"
