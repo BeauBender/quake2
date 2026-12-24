@@ -4161,3 +4161,66 @@ TEST(gfxleave_a_preset_without_the_temporal_scaler)
 	Cvar_Set("r_metalfx_modes", "15");
 	gs_custom_end();
 }
+
+/* the review of TASK193: a server's line about the GPU, a better or a worse one than runs here, while a choice waits on the
+   page: the preset and the presentation are saved as for the GPU that is there */
+TEST(gfxleave_a_server_does_not_say_what_the_gpu_has)
+{
+	static const struct { const char *cvar, *own, *text; qboolean traced; } rows[] = {
+		{ "r_metalfx_modes", "15", "1", true }, { "r_metalfx_modes", "3", "15", false },
+		{ "r_rt_available", "1", "0", true }, { "r_rt_available", "0", "1", false },
+	};
+
+	for (size_t n = 0; n < ARRLEN(rows) * 2; n++)
+	{
+		const char *cvar = rows[n / 2].cvar, *own = rows[n / 2].own;
+		const char *line = va("set %s %s\n", cvar, rows[n / 2].text);
+		char text[64];
+
+		Q_strlcpy(text, line, sizeof(text));
+		gs_custom(0);
+		gs_leave();
+		Cvar_Set("r_rt_available", "1");
+		Cvar_Set("r_metalfx_modes", "15");
+		Cvar_Set(cvar, own);
+		gs_set(false, "r_presentation", "0");
+		M_Menu_Video_f();
+		if (n & 1)
+		{
+			gs_line(true, text);
+			for (int step = 0; step < VIDPRES_COUNT; step++)
+			{
+				gs_step("presentation", 1);
+			}
+		}
+		else
+		{
+			gs_choose(VIDGFX_QUALITY);
+			gs_line(true, text);
+		}
+		gs_pop();
+		Cvar_Set(cvar, own);	/* the renderer draws */
+		gs_frame();
+		if (n & 1)
+		{
+			T_EQ_INT(!strcmp(gs_saved("r_presentation"), "3"), rows[n / 2].traced);
+			continue;
+		}
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *v = VidRules_GfxValue(VIDGFX_QUALITY, i, Cvar_VariableValue("r_rt_available") != 0, MetalModeMask());
+
+			if (v)
+			{
+				T_EQ_STR(gs_saved(VidRules_GfxRow(i)->cvar), v);
+			}
+		}
+		T_EQ_STR(gs_saved("r_presentation"), rows[n / 2].traced ? "3" : "0");
+		T_EQ_STR(gs_saved("r_metalfx"), !strcmp(own, "3") ? "1" : "2");
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+	}
+	Cvar_Set("r_rt_available", "1");
+	Cvar_Set("r_metalfx_modes", "15");
+	gs_custom_end();
+}

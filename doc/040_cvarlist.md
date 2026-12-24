@@ -1274,8 +1274,10 @@ again on its way to the screen, and the line does not say so.
   scaler and for the frame interpolator), as the sum of `1` (off, always
   there), `2` (`r_metalfx 1`), `4` (`r_metalfx 2`), `8` (`r_metalfx 3`)
   and `16` (the frame interpolator). The menu uses it to grey out what the
-  GPU lacks. A value written to it is put back. `1` where MetalFX is
-  missing; under other renderers it is not set.
+  GPU lacks, and to pick what a graphics preset sets. A value written to it
+  is put back, and a server's line may not write it (it is player-only, as
+  `nextserver` is). `1` where MetalFX is missing; under other renderers it
+  is not set.
 
 * **r_metalfx_scale**: The size the 3D view is drawn at with a scaler, as
   a fraction of the view's rectangle, width and height alike. `0` (the
@@ -1543,9 +1545,10 @@ is.
   item, with "ray tracing is not available on this device", where it is
   `0`. The renderer puts the value back every frame, so a value written
   to it lasts to the next frame only (it is not read only in the sense of
-  the cvar flag). Under other renderers nothing sets it: it keeps its
-  last value, and the menu ignores it because the renderer is checked
-  first. Not saved with the configuration.
+  the cvar flag); a server's line may not write it (it is player-only, as
+  `nextserver` is), since the graphics presets go by it too. Under other
+  renderers nothing sets it: it keeps its last value, and the menu ignores
+  it because the renderer is checked first. Not saved with the configuration.
 
 * **r_rt_denoiser**: The denoiser of the Metal renderer's ray-traced
   effects (TASK113), saved with the configuration, `1` by default. Read
