@@ -67,7 +67,7 @@
 # --rule FILE FUNCTION VALIDATOR prints a reason when a write site in
 # FUNCTION lacks the guard, nothing otherwise (check-safe-names.sh uses it).
 # QFOPEN_ROOT and QFOPEN_BASELINE point the check at a scratch copy; the
-# self-cases run the real check that way.
+# self-cases run the real check that way. A tree with no write site fails.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 cd "$here"
@@ -303,7 +303,8 @@ fi
 
 files=$(cd "$root" && find src -type f \( -name '*.c' -o -name '*.m' -o -name '*.h' \) | LC_ALL=C sort)
 # shellcheck disable=SC2086
-(cd "$root" && scan $files) > "${tmp:?}/sites.txt"
+(cd "$root" && scan $files) < /dev/null > "${tmp:?}/sites.txt"
+[ -s "${tmp:?}/sites.txt" ] || bad "no write site in $root/src, so nothing was checked"
 # the validator column of the baseline is checked below; the key is the first three
 awk -F '\t' '{ print $2 "\t" $3 "\t" $4 }' "${tmp:?}/sites.txt" | LC_ALL=C sort > "${tmp:?}/site-keys.txt"
 grep -v '^#' "$baseline" | grep -v '^[[:space:]]*$' > "${tmp:?}/base.txt" || true
@@ -519,7 +520,12 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 		seen == 1 && /^\t{$/ { print "#else\n\t{\n#endif"; seen = 2 }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
 	runcase "the guard's if line inside #if 0" "without FS_SafeRelativeName"
 
-	selfmsg=", 30 self-cases refused"
+	# a tree with no source file, and a baseline with no line
+	rm -rf "${scratch:?}/src"
+	: > "${scratch:?}/baseline.txt"
+	runcase "an empty tree" "no write site"
+
+	selfmsg=", 31 self-cases refused"
 else
 	selfmsg=""
 fi
