@@ -244,6 +244,13 @@ int Touch_LabelScale(const char *label, float w_px, int max_scale);
  * frame's top row as the renderer shows it. An empty rectangle when the
  * density or a size is not above 0, or the frame has no overlap with the
  * window.
+ *
+ * Precondition (TASK309, AR-12): this holds only where ref_metal placed the
+ * picture under the overlay. The callers are on iOS (the touch controls,
+ * Touch_Supported) and visionOS (the menu pointer), and the Makefile's iOS
+ * block, which makes both, sets override STATIC_RENDERER := metal. No build
+ * error checks it; tests/check-ios.sh expects ref_metal's object. A build of
+ * either with another renderer must place by its rule.
  */
 touch_rect_t Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh);
 
