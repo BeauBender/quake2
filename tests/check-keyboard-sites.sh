@@ -1,15 +1,17 @@
 #!/bin/sh
 # Invariant (FIX162): the call sites in src/client/cl_keyboard.c that FIX156
-# and the key-index fix made safe stay safe. The unit suite cannot link
-# cl_keyboard.c (it needs the input, menu and video layers), so the sites are
+# and the key-index fix made safe stay safe. The unit suite does not link
+# cl_keyboard.c (it needs the input, menu and video layers; only
+# tests/unit/test_cbuf_lines.c includes it), so the sites are
 # held here, as source rules over the real file. Each rule reads a
 # comment-stripped, whitespace-collapsed copy, so a reformat passes and a
 # revert fails:
 #
-#  1. no Cbuf_AddText( keybindings[ ... ) anywhere in the file, and Key_Event
-#     queues bound text only through Key_AddBindingText (the four calls the
-#     file has today are counted, four are required), with no
-#     Cbuf_AddText on kb, cmd or keybindings;
+#  1. no Cbuf_AddText( or Cbuf_AddLine( keybindings[ ... ) anywhere in the file, and Key_Event
+#     queues bound text only through Key_AddBindingText (the three calls the
+#     file has today are counted, three are required; each queues a whole
+#     line, FIX487), with no
+#     Cbuf_AddText or Cbuf_AddLine on kb, cmd or keybindings;
 #  2. Key_WriteBindings calls Key_WriteBindingLines(f) and writes no bind
 #     line itself (no keybindings, no "bind literal, no Key_KeynumToString);
 #  3. Key_Unbindall_f calls Key_UnbindAll();
@@ -249,8 +251,8 @@ check() { # file: prints a line per broken rule, returns 1 if any
 	bad=0
 	whole=$(flat "$f")
 
-	if printf '%s' "$whole" | grep -qE 'Cbuf_AddText ?\( ?keybindings ?\['; then
-		echo "check-keyboard-sites: $f queues keybindings[] with Cbuf_AddText"
+	if printf '%s' "$whole" | grep -qE 'Cbuf_Add(Text|Line) ?\( ?keybindings ?\['; then
+		echo "check-keyboard-sites: $f queues keybindings[] with Cbuf_AddText or Cbuf_AddLine"
 		bad=1
 	fi
 
@@ -260,8 +262,8 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	else
 		n=$(printf '%s' "$b" | grep -oE 'Key_AddBindingText ?\(' | wc -l | tr -d ' ')
-		if [ "$n" -lt 4 ]; then
-			echo "check-keyboard-sites: Key_Event has $n Key_AddBindingText calls, wants 4 or more"
+		if [ "$n" -lt 3 ]; then
+			echo "check-keyboard-sites: Key_Event has $n Key_AddBindingText calls, wants 3 or more"
 			bad=1
 		fi
 		k=$(printf '%s' "$b" | grep -oE 'Key_AddBindingText ?\( ?key ?,' | wc -l | tr -d ' ')
@@ -269,8 +271,8 @@ check() { # file: prints a line per broken rule, returns 1 if any
 			echo "check-keyboard-sites: a Key_AddBindingText call in Key_Event does not take key first ($k of $n do)"
 			bad=1
 		fi
-		if printf '%s' "$b" | grep -qE 'Cbuf_AddText ?\( ?(kb|cmd|keybindings)'; then
-			echo "check-keyboard-sites: Key_Event queues bound text with Cbuf_AddText"
+		if printf '%s' "$b" | grep -qE 'Cbuf_Add(Text|Line) ?\( ?(kb|cmd|keybindings)'; then
+			echo "check-keyboard-sites: Key_Event queues bound text with Cbuf_AddText or Cbuf_AddLine"
 			bad=1
 		fi
 	fi
@@ -438,8 +440,9 @@ if [ -z "${1:-}" ]; then
 mutant press-plain-cbuf 's/Key_AddBindingText(key, kb);/Cbuf_AddText(keybindings[key]);/'
 mutant press-button-cbuf '/"%s %i %i/{n;s/Key_AddBindingText(key, cmd);/Cbuf_AddText(cmd);/;}'
 mutant release-cbuf '/"-%s %i %i/{n;s/Key_AddBindingText(key, cmd);/Cbuf_AddText(cmd);/;}'
-mutant newline-cbuf 's/Key_AddBindingText(key, "\\n");/Cbuf_AddText("\\n");/'
 mutant stray-keybindings-cbuf 's/^Key_WriteBindings(FILE \*f)$/Key_WriteBindingsX(void) { Cbuf_AddText(keybindings[0]); }\nvoid\nKey_WriteBindings(FILE *f)/'
+mutant stray-keybindings-line 's/^Key_WriteBindings(FILE \*f)$/Key_WriteBindingsX(void) { Cbuf_AddLine(keybindings[0]); }\nvoid\nKey_WriteBindings(FILE *f)/'
+mutant press-line-too 's/Key_AddBindingText(key, kb);/Key_AddBindingText(key, kb); Cbuf_AddLine(kb);/'
 mutant writebindings-no-helper 's/Key_WriteBindingLines(f);/fprintf(f, "x\\n");/'
 mutant writebindings-inline 's/Key_WriteBindingLines(f);/fprintf(f, "bind %s %s\\n", Key_KeynumToString(0), keybindings[0]);/'
 mutant unbindall-no-helper 's/^\tKey_UnbindAll();/\t;/'
@@ -459,7 +462,6 @@ mutant bind-no-return "/^Key_Bind_f/,/^}/{/isn't a valid key/{n;s/return *;/;/;}
 mutant unbind-no-return "/^Key_Unbind_f/,/^}/{/isn't a valid key/{n;s/return *;/;/;};}"
 mutant press-key-zero 's/Key_AddBindingText(key, kb);/Key_AddBindingText(0, kb);/'
 mutant release-key-zero '/"-%s %i %i/{n;s/Key_AddBindingText(key, cmd);/Key_AddBindingText(0, cmd);/;}'
-mutant newline-key-zero 's/Key_AddBindingText(key, "\\n");/Key_AddBindingText(0, "\\n");/'
 mutant hidden-by-string-literal 's/Key_AddBindingText(key, kb);/Key_AddBindingText(key, kb); Cbuf_AddText("\/*"); Cbuf_AddText(kb); Cbuf_AddText("*\/");/'
 mutant hidden-by-char-literal "s/Key_AddBindingText(key, kb);/Key_AddBindingText(key, kb); if (key == '\"') {} Cbuf_AddText(\"\/*\"); Cbuf_AddText(kb); Cbuf_AddText(\"*\/\");/"
 mutant autobind-no-defer '/^Key_PadAutoBind(/,/^}/s/if (Cbuf_ExecutingServerText())/if (0)/'
