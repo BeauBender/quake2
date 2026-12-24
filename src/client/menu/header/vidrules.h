@@ -245,10 +245,14 @@ int VidRules_RTOverridden(int i, const char *renderer, int available, float pres
  * (the four effects and the gun shadow) and r_metalfx as off, whatever
  * the device: RTOverridden is true for the switches, RTEffective gives 0,
  * RTRow greys the switches and their tuning rows "set by the presentation".
- * VidRules_TuneOverridden is the same for the tuning screen's rows: the
- * scaler and the rows of an effect (under modes 0 and 1: never).
+ * VidRules_TuneOverridden is the same for row i of the tuning screen:
+ * under Retro the scaler, its scale, the accumulation and the rows of an
+ * effect; under Ray traced the rows of the sun and of ambient occlusion;
+ * under modes 0 and 1 none. TASK241: RTRow and TuneOverridden name no
+ * mode's rows: a row is the mode's where its table has the row's cvar, or
+ * reads off what the row acts on.
  */
-int VidRules_TuneOverridden(int i, const char *renderer, float presentation);
+int VidRules_TuneOverridden(int i, const char *renderer, int available, float presentation);
 
 /* TASK197: whether Retro reads r_metalfx as 0, so the main menu's MetalFX scaler and scale items are greyed "set by the presentation" */
 int VidRules_MetalFXOverridden(const char *renderer, float presentation);
@@ -351,7 +355,9 @@ vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float prese
 /*
  * The ray-tracing screen's status bar under the presentation mode in use
  * (r_presentation): the screen shows the user's own values, and under a
- * mode that decides the switches it says the mode overrides them.
+ * mode that decides the switches it says the mode overrides them, or
+ * which it reads off and on, from the mode's table (TASK241). A mode's
+ * text stays as it is while another mode's is asked for.
  */
 const char *VidRules_RTStatus(const char *renderer, int available, float presentation);
 

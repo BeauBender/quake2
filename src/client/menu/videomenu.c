@@ -1129,7 +1129,7 @@ TuneMenu_Rules(void)
 			}
 		}
 		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
-		rule = (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
+		rule = (VidRules_TuneOverridden(i, s_built_renderer, available, pres) || over) ?
 			(vidrule_t){ 0, "set by the presentation" } :
 			abwhy ? (vidrule_t){ 0, abwhy } : /* TASK266: the B side alone reads the effects off, as AO's lists say */
 			VidRules_TuneItem(i, s_built_renderer, available, on);
