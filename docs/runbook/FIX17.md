@@ -126,8 +126,9 @@ no face. The truncation is the one there was. `ref_metal` uses it too since FIX4
 - A face of a trigger's submodel is lit like any other; `ericw-tools` gives the `trigger` texture -1.
 - `qbsp3` cuts every face to 240 units but a sky face or a warped one. A sky face of 1024 by 1024 units
   with four styles asks for 50,700 bytes from offset 0, and a small map's lump is shorter.
-- If some other tool leaves a face that is not sky at offset 0 with four styles 0, its run is at most
-  3,468 bytes (256 by 256 units), so it fits in the lump of any map but a tiny one.
+- If some other tool leaves a face that is not sky at offset 0 with four styles 0, its run is
+  3,468 bytes for 256 by 256 units, 3,888 for the 272 by 272 that soft takes since [FIX480](FIX480.md), and up to 10,404 for the
+  867 samples a style that gl1 takes and 41,616 for the 3,468 of gl3. It still fits in the lump of any map but a tiny one.
 
 ## Test
 
@@ -295,7 +296,8 @@ Two programs outside the repository gave the renderers of `c4f121e4b` and these 
 
 ## Runs
 
-On `65496aa2`, the last commit of the slice that changes code; what follows it changes only `doc/` and `docs/`:
+On `65496aa2`, the last commit of the slice that changes a renderer; what follows it changes `doc/`, `docs/` and, so that it
+builds in a debug build, `tests/unit/test_gl1_model.c` (`ee7b30c4f`):
 
 - `make test`: 1091 tests, 0 failed.
 - `make client game ref_gl1 ref_gl3 ref_soft`: no warning in a renderer file.
@@ -362,7 +364,8 @@ On `509bde39`, the merge with the lane ahead (FIX40), which still had the first 
   the edges of a face into `bedges[1000]` without a count, so one of more than 1000 was written past it.
 - **The extents themselves**, closed by [FIX475](FIX475.md) (#1530) for maps lit as id's were: the renderers compute them as
   `qrad3` does, which is right for every lit face of the stock maps. For maps from `ericw-tools` and `q2tools-220`, which
-  round otherwise, a turned face can still get a wrong width or height, so its light is skewed: #1539.
+  round otherwise, a turned face can still get a wrong width or height, so its light is skewed. On real maps that is
+  one lit face in 4,900 (#1539, closed as not planned).
 - **A turned face of 240 units in soft**, closed by [FIX480](FIX480.md) (#1535): it can come out as more than 256, which
   `CalcSurfaceExtents` refused ("Bad surface extents"), as it did before the slice.
 - **A submodel's sky face in soft**, closed by [FIX480](FIX480.md): `R_RenderBmodelFace` drew it from the surface cache

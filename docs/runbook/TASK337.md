@@ -155,7 +155,7 @@ preset" (`KeyPresets*` and `KeyPreset*` in `src/client/menu/menu.c`). The item's
   if the new directory's `config.cfg` unbinds `w` in between, the second plan lists `w` and nothing is written.
 - No change to make: the page says so and "apply" is greyed with that reason.
 - The applied plan is the undo. `KeyPresets_Leave`, the close hook of the controls page, frees it and the list, so
-  Back, Escape and `M_ForceMenuOff` (a disconnect, or a game started from the menu) all drop it; `KeyPresets_Undoable` frees it when
+  Back, Escape and `M_ForceMenuOff` (the console key, a disconnect, a game started from the menu) all drop it; `KeyPresets_Undoable` frees it when
   `FS_Gamedir()` is no longer the directory of the apply. With none, "undo" is greyed with the reason, "nothing to
   undo".
 - So after the `game` cvar changed the directory there is no undo: the next draw of the presets page, or press of

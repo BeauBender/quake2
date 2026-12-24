@@ -258,6 +258,7 @@ change frames. So each one moves only with a pin run, under a card of its own.
 - the fields other than `value` and `string` (`latched_string`, `modified`);
 - a call with an `"r_..."` name of another function that takes the name and returns the value: only the ones in `VALUEOF`
   are known;
+- a preset row read by its index (`RTPreset_RowValue(3)`) in `optimize.c`;
 - a read behind a macro or a function pointer, or in a function outside `src/client/menu/`.
 
 ### Mutants
