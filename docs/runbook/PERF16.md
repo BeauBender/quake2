@@ -87,7 +87,7 @@ The `Makefile` and `src/` name such files in comments alone, but for one web add
    the full name of each such path ([FIX377](FIX377.md)), and now the hooks, the workflows and the scripts of `.github/`
    and `stuff/` too. A name counts with no path before it, and behind `$var/`, `${var}/`, `$(cmd)/`, `%s/`, `var + "/"`
    or `:-`, also with `./`, `../`, `//` or `x/../` in between, and where the variable has the name of its first folder
-   (`$docs/runbook/INDEX.md`). The default value (`${2:-doc/085_unittests.md}`) hid
+   (`$docs/runbook/INDEX.md`, not `${docs}/runbook/INDEX.md`). The default value (`${2:-doc/085_unittests.md}`) hid
    `check-unittest-doc.sh` from it before.
 2. **By folder or command.** In the code files among those, but for the checks of the short check,
    `tests/text-readers.py` looks for the looser spellings that this repository uses: a folder of texts as a word of its

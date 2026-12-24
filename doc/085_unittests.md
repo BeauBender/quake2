@@ -51,9 +51,10 @@ each test (`Cbuf_NewFrame`); a test that plays many frames of a server calls it 
 Two runs may run at once and another program may hold UDP port 27910, so a test writes nothing beside the
 real binary and does not depend on that port being free.
 `tests/unit/test_bspgraph.c` includes the renderers' shared
-BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`
-names that file as a prerequisite of the test object, since Darwin
-builds track no include dependencies. In the same way
+BSP loader `src/client/refresh/files/models.c` whole. Each compile writes
+down what it included (`-MMD -MP`), so a change of that file builds the
+test object again; the `Makefile` names it as a prerequisite too, from the
+time when macOS builds tracked no includes. In the same way
 `tests/unit/test_sw_draw.c` includes `src/client/refresh/soft/sw_draw.c`,
 and `test_sw_model.c`, `test_gl1_model.c` and `test_gl3_model.c` include
 the model loader of their renderer (`sw_model.c`, `gl1_model.c`,
@@ -253,7 +254,7 @@ fails: a `T_REQUIRE` or a `Com_Error(ERR_DROP)` that nothing in it catches
 never goes back into the runner (FIX468). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
-`tests/unit/test_savegame.c` (FIX450, FIX472, FIX488) loads the game module that ships, as the
+`tests/unit/test_savegame.c` (FIX1, FIX450, FIX472, FIX488) loads the game module that ships, as the
 engine does, so `make test` builds that first.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter; the `cmd_write_` tests of `tests/unit/test_cmd_playeronly.c` run its `ServerCommand` (FIX500).
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
@@ -383,7 +384,7 @@ fails.
 
 The total must not fall below the floor recorded in
 `scripts/coverage-floor`. A line `<tool> <directory> N` (for example
-`llvm-cov src/common 77`) adds a floor for the top-level directory row of
+`llvm-cov src/common 80`) adds a floor for the top-level directory row of
 that name, and `src/client/cl_download.c`, `src/client/cl_parse.c` and
 `src/client/cl_tempentities.c`, which read a server's downloads, its
 messages and the temporary entities in them, have a row and a floor of
