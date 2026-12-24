@@ -8,7 +8,9 @@
 #             to #N, dropped: with and without a reason, plain items,
 #             continuation lines, nested items, fenced code, other
 #             sections, heading variants, --- ends, CRLF, no section, and
-#             text holding shell syntax, which must never run;
+#             text holding shell syntax, which must never run; a body with
+#             a task box outside fenced code and no acceptance section is
+#             refused, also in the closed and pr modes (FIX509);
 #   title     the title mode: a card id (or a list of ids, an id and its
 #             slice, or any one word and a ":") with a stock phrase in any letter case, spacing or
 #             punctuation, with too little text, or with none is refused;
@@ -51,7 +53,8 @@
 #             neither true nor false. Every one exits non-zero with the
 #             line "card-acceptance: <call> failed" and makes no further gh
 #             call (FIX203);
-#   mutants   copies of the script with the reopen removed, the unticked
+#   mutants   copies of the script with each part of the no-section rule
+#             removed, the reopen removed, the unticked
 #             test removed, the dropped reason not required and the state
 #             check removed must each fail a case, and so must copies with
 #             the title rule or a part of it removed (FIX351), and one copy
@@ -98,6 +101,9 @@ bad()
 	fails=$((fails + 1))
 }
 
+# What the script prints for task boxes with no acceptance section (FIX509).
+nosec='no acceptance section: this card has task boxes; expected a heading "Acceptance" or "Acceptance criteria" (level 2 to 4)'
+
 # ── parse ───────────────────────────────────────────────────────────────
 # expect SCRIPT TAG RC WANT BODY: the check mode on BODY exits RC and prints
 # WANT (the line numbers of the criteria with no verdict, space-separated).
@@ -112,6 +118,16 @@ expect()
 		return 1
 	fi
 	return 0
+}
+# refused SCRIPT TAG BODY: the check mode on BODY exits 1 and prints $nosec only.
+refused()
+{
+	printf '%s\n' "$3" > "$tmp/body"
+	rc=0
+	sh "$1" check "$tmp/body" > "$tmp/out" 2>&1 || rc=$?
+	[ "$rc" = 1 ] && [ "$(cat "$tmp/out")" = "$nosec" ] && return 0
+	[ "$1" = "$script" ] && bad "parse: $2: exit $rc, $(tr '\n' '|' < "$tmp/out")"
+	return 1
 }
 parse_cases()
 {
@@ -175,11 +191,85 @@ parse_cases()
 ---
 - [ ] after the rule' || r=1
 	expect "$s" crlf 1 "3" "$(printf '## Acceptance criteria\r\n- [x] one\r\n- [ ] two\r')" || r=1
-	expect "$s" no-section 0 "" '# FIX — t
+	refused "$s" other-heading '# FIX — t
+## Outcome
+- [ ] open' || r=1
+	refused "$s" no-heading-ticked '- [x] met' || r=1
+	refused "$s" no-heading-star '* [X] met' || r=1
+	refused "$s" no-heading-plus-nested '- item
+    + [ ] open' || r=1
+	refused "$s" not-the-heading '# Acceptance
+## Acceptance tests
+##### Acceptance
+- [ ] open' || r=1
+	refused "$s" no-heading-crlf "$(printf '## Outcome\r\n- [ ]\r')" || r=1
+	refused "$s" after-a-fence '~~~
+code
+~~~
+- [ ] open' || r=1
+	refused "$s" heading-in-a-fence '```
+## Acceptance criteria
+```
+## Outcome
+- [ ] open' || r=1
+	refused "$s" after-one-line-code '```make game```
+## Outcome
+- [ ] open' || r=1
+	refused "$s" heading-in-a-long-fence '````md
+## Acceptance criteria
+- [x] example
+````
+## Outcome
+- [ ] open' || r=1
+	expect "$s" box-in-long-fence 0 "" '````md
+```
+- [ ] an example
+```
+````' || r=1
+	refused "$s" fence-opened-twice '```md
+```sh
+make
+```
+## Outcome
+- [ ] open' || r=1
+	refused "$s" fence-of-both-marks '```~~~
+make
+```
+## Outcome
+- [ ] open' || r=1
+	refused "$s" fence-closed-indented '- step
+  ```
+  make
+  ```
+- [ ] open' || r=1
+	expect "$s" fence-opened-twice-met 0 "" '## Tasks
+- [x] a
+```
+```sh
+make
+```
+## Acceptance criteria
+- [x] met' || r=1
+	expect "$s" one-line-code 0 "" '## Tasks
+- [x] a
+```make game```
+## Acceptance criteria
+- [x] met' || r=1
+	expect "$s" no-box 0 "" '# FIX — t
 ## Goal
-- [ ] not acceptance' || r=1
+- plain item, [ ] in its text
+- [x](a link)' || r=1
+	expect "$s" box-in-fence 0 "" '## Goal
+```
+- [ ] an example
+```
+  ~~~
+* [x] another
+  ~~~' || r=1
 	expect "$s" empty-section 0 "" '## Acceptance criteria
-Nothing to accept.' || r=1
+Nothing to accept.
+## Outcome
+- [ ] not acceptance' || r=1
 	expect "$s" star-plus 1 "4" '## Acceptance criteria
 * [x] star
 + [X] plus
@@ -404,6 +494,9 @@ serve 7 closed state:review "$open_body"
 serve 8 closed state:done "$done_body"
 echo 'HTTP 200 but not a boolean' > "$tmp/srv/8/has"
 serve 9 closed state:done,state:promoted "$open_body"
+serve 10 closed state:done '# FIX — t
+## Outcome
+- [ ] two'
 
 # run SCRIPT MODE ARGS...: run the script's mode against the stub; sets rc.
 run()
@@ -437,6 +530,14 @@ closed_cases()
 		if grep -q '`x`' "$tmp/srv/comment" 2>/dev/null; then
 			bad "closed: the comment keeps a backtick from the card"
 		fi
+	fi
+	run "$s" closed 10 completed
+	if [ "$rc" != 1 ] || ! logged '^issue reopen 10$' ||
+		! grep -Fxq "$nosec" "$tmp/srv/comment" 2>/dev/null ||
+		! grep -q '^Name the heading .*"## Acceptance criteria"' "$tmp/srv/comment" ||
+		grep -q 'tick its box' "$tmp/srv/comment"; then
+		[ "$s" = "$script" ] && bad "closed: no section: exit $rc, $(tr '\n' '|' < "$tmp/out")"
+		r=1
 	fi
 	for c in "2 completed" "1 not_planned" "1 duplicate" "3 completed" "4 completed" "5 completed" "6 completed"; do
 		# shellcheck disable=SC2086 # the words are the arguments
@@ -497,6 +598,7 @@ pr_cases()
 	prcase 1 55 '^#1: acceptance criteria with no verdict'
 	prcase 1 56 'cannot read the title of pull request 56'
 	prcase 1 57 'cannot read the title of pull request 57'
+	prcase 1 58 '^no acceptance section: .*"Acceptance criteria" (level 2 to 4)$'
 	return $r
 }
 # served PR TITLE BODY
@@ -512,6 +614,7 @@ served 55 'FIX1: swarm lane' 'Closes #1'
 served 56 x 'Closes #2'
 rm -f "$tmp/srv/56/title"
 served 57 '' 'Closes #2'
+served 58 'FIX1: the change, in words' 'Closes #10'
 pr_cases "$script" || true
 
 # ── failure matrix ──────────────────────────────────────────────────────
@@ -737,6 +840,17 @@ mutant()
 	fi
 }
 mutant no-reopen '/gh issue reopen/d' closed_cases
+mutant no-nosec 's/^		if (box \&\& !named) print nosec$//' parse_cases
+mutant nosec-despite-heading 's/if (box \&\& !named)/if (box)/' parse_cases
+mutant nosec-counts-fenced 's/^		if (code != "") {$/		if (0) {/;s/^			code = substr.*$/			code = ""/' parse_cases
+mutant nosec-one-line-code 's/```+\[^`\]\*\$|~~~/```|~~~/' parse_cases
+mutant nosec-long-fence 's/```+\[^`\]/```[^`]/' parse_cases
+mutant nosec-fence-run 's/code = substr(code, 1, RLENGTH)/code = substr(code, 1, 3)/' parse_cases
+mutant nosec-fence-mixed 's/match(code, \/^(`+|~+)\/)/match(code, \/^[`~]+\/)/' parse_cases
+mutant nosec-close-info 's/ code substr(code, 1, 1) "\*\[ \\t\]\*\$"/ code/' parse_cases
+mutant nosec-close-indented 's/if (line ~ ("^\[ \\t\]\*" code substr/if (line ~ ("^" code substr/' parse_cases
+mutant nosec-link 's/\[\[ xX\]\\\](\[ \\t\]|\$)\/) box/[[ xX]\\]\/) box/' parse_cases
+mutant nosec-comment 's/if grep -Fxq "$nosec"/if false \&\& grep -Fxq "$nosec"/' closed_cases
 mutant no-unticked 's/if (ticked) return 1/return 1/' parse_cases
 mutant no-dropped-reason 's|dropped:\[ \\t\]\*\[^ \\t\]|dropped:|' parse_cases
 mutant no-state-check 's/\[ "\$st" = closed \] ||/true ||/' closed_cases
