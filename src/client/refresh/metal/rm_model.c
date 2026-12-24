@@ -527,51 +527,14 @@ Mod_LoadSubmodels(model_t *loadmodel, byte *mod_base, lump_t *l)
 	}
 }
 
-/* from gl1_model.c: fills in s->texturemins[] and s->extents[] (the edges are checked) */
+/*
+ * fills in s->texturemins[] and s->extents[] with the range that gl1, gl3
+ * and soft use (Mod_TexRange; the edges are checked)
+ */
 static void
 Mod_CalcSurfaceExtents(model_t *loadmodel, msurface_t *s)
 {
-	float mins[2], maxs[2], val;
-	int i, j, e;
-	mvertex_t *v;
-	mtexinfo_t *tex;
-
-	mins[0] = mins[1] = 999999;
-	maxs[0] = maxs[1] = -99999;
-
-	tex = s->texinfo;
-
-	for (i = 0; i < s->numedges; i++)
-	{
-		e = loadmodel->surfedges[s->firstedge + i];
-
-		if (e >= 0)
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[e].v[0]];
-		}
-		else
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[-e].v[1]];
-		}
-
-		for (j = 0; j < 2; j++)
-		{
-			val = v->position[0] * tex->vecs[j][0] +
-				  v->position[1] * tex->vecs[j][1] +
-				  v->position[2] * tex->vecs[j][2] +
-				  tex->vecs[j][3];
-
-			if (val < mins[j])
-			{
-				mins[j] = val;
-			}
-
-			if (val > maxs[j])
-			{
-				maxs[j] = val;
-			}
-		}
-	}
+	int i;
 
 	/*
 	 * gl1 converts floor(mins / 16) and ceil(maxs / 16) to int and their
@@ -581,12 +544,17 @@ Mod_CalcSurfaceExtents(model_t *loadmodel, msurface_t *s)
 	 */
 	for (i = 0; i < 2; i++)
 	{
-		if (!rm_surface_extents(mins[i], maxs[i], &s->texturemins[i], &s->extents[i]))
+		float min, max;
+
+		Mod_TexRange(loadmodel->surfedges + s->firstedge, s->numedges, loadmodel->edges,
+				loadmodel->vertexes, s->texinfo->vecs[i], &min, &max);
+
+		if (!rm_surface_extents(min, max, &s->texturemins[i], &s->extents[i]))
 		{
-			if (!(tex->flags & SURF_WARP))
+			if (!(s->texinfo->flags & SURF_WARP))
 			{
 				RM_Refuse(loadmodel, "surface %d has texture coordinates %g to %g, outside the lightmap's range",
-						(int)(s - loadmodel->surfaces), mins[i], maxs[i]);
+						(int)(s - loadmodel->surfaces), min, max);
 			}
 
 			s->texturemins[i] = 0;

@@ -1710,7 +1710,7 @@ rm_polyblend(const float *blend, float sw_gamma, float polyblend, float *rgba)
 
 /* ---- the lightmaps (N5) --------------------------------------------------------- */
 
-/* from gl1_model.c, Mod_CalcSurfaceExtents, one axis, with the float checked before it becomes an int */
+/* Mod_SurfaceExtents (files/surfbounds.h) for one axis, with the float checked before it becomes an int */
 int
 rm_surface_extents(float mins, float maxs, short *texturemin, short *extent)
 {
