@@ -636,6 +636,9 @@ SCR_DrawConsole(void)
 		/* connected, but can't render */
 		Con_DrawConsole(0.5);
 		Draw_Fill(0, viddef.height / 2, viddef.width, viddef.height / 2, 0);
+
+		/* over the border too, so the game's first frames draw it again */
+		SCR_DirtyScreen();
 		return;
 	}
 
