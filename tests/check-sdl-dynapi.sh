@@ -47,13 +47,20 @@
 # change the build)
 # (macOS only: only there is SDL built from the vendored source with the
 # dynamic API on), builds a scratch dylib that exports SDL_DYNAPI_entry and
-# writes a marker file when SDL calls it, and runs the client with the
-# variable naming that dylib. The client runs in an empty scratch data
-# directory and quits: it initialises SDL, finds no renderer and no game, and
-# exits, so no game data is read or needed. It runs from a copy of the
-# binary in the scratch directory. The marker must not exist
-# afterwards, and the run must have reached the refresher initialisation, so
-# a client that exits before SDL starts cannot pass.
+# writes a marker file when SDL calls it, and runs the client twice with the
+# variable naming that dylib, with the offscreen video driver:
+#   none     the client as it is: the marker must not exist afterwards, and the
+#            run must have reached the refresher initialisation, which comes
+#            after SDL_Init, so a client that exits before SDL starts cannot
+#            pass.
+#   control  the same binary with an unsetenv that leaves this one variable
+#            alone (FIX417): the marker must exist. Without it the first run
+#            proves nothing: the dylib is broken, SDL has no dynamic API, or
+#            the client clears the variable in another way.
+# These two runs find no renderer (there is no ref_none and no ref_control)
+# and quit. No run needs game data: the data directory holds a colormap this
+# check makes and the marker libraries of the FIX406 runs. Every run uses a
+# copy of the binary in the scratch directory.
 #
 # Usage: tests/check-sdl-dynapi.sh
 set -eu
@@ -93,6 +100,20 @@ int SDL_DYNAPI_entry(unsigned version, void *table, unsigned size)
 }
 CEOF
 cc -dynamiclib -o "$tmp/dyn.dylib" "$tmp/dyn.c"
+# the control's unsetenv, which dyld puts in place of the C library's
+cat >"$tmp/keep.c" <<'CEOF'
+#include <stdlib.h>
+#include <string.h>
+static int keep(const char *name)
+{
+	return strcmp(name, "SDL3_DYNAMIC_API") ? unsetenv(name) : 0;
+}
+__attribute__((used, section("__DATA,__interpose"))) static const struct
+{
+	int (*put)(const char *), (*in_place_of)(const char *);
+} interpose = { keep, unsetenv };
+CEOF
+cc -dynamiclib -o "$tmp/keep.dylib" "$tmp/keep.c"
 # marker_lib FILE NAME: a library that, when it is loaded, makes the file NAME
 # in the directory LIB_MARKS names
 cat >"$tmp/lib.c" <<'CEOF'
@@ -157,7 +178,9 @@ done
 # bounded at 60 seconds.
 #
 # client NAME VARIABLE=VALUE...: runs it with vid_renderer NAME in $tmp/NAME,
-# where the log (run.log) and the marks of the marker libraries go
+# where the log (run.log) and the marks of the marker libraries go. DYNAPI_KEEP
+# names a library for dyld to insert; perl sets the DYLD_ variable, since macOS
+# takes it away from env and perl themselves.
 client()
 {
 	name=$1
@@ -169,7 +192,7 @@ client()
 	fi
 	(
 		cd "$tmp/data"
-		env LIB_MARKS="$tmp/$name" "$@" perl -e 'alarm 60; exec @ARGV' "$tmp/$name/quake2" -portable \
+		env LIB_MARKS="$tmp/$name" "$@" perl -e 'alarm 60; $ENV{DYLD_INSERT_LIBRARIES} = $ENV{DYNAPI_KEEP} if $ENV{DYNAPI_KEEP}; exec @ARGV' "$tmp/$name/quake2" -portable \
 			-datadir "$tmp/data" +set vid_renderer "$name" +quit \
 			</dev/null >"$tmp/$name/run.log" 2>&1
 	) || true
@@ -183,12 +206,19 @@ fail()
 	bad=1
 }
 
-client none DYNAPI_MARK="$tmp/marker" SDL3_DYNAMIC_API="$tmp/dyn.dylib"
+set -- SDL_VIDEO_DRIVER=offscreen SDL3_DYNAMIC_API="$tmp/dyn.dylib"
+client none "$@" DYNAPI_MARK="$tmp/marker"
+client control "$@" DYNAPI_MARK="$tmp/control.marker" DYNAPI_KEEP="$tmp/keep.dylib"
 if [ -e "$tmp/marker" ]; then
 	fail "SDL called SDL_DYNAPI_entry of the library SDL3_DYNAMIC_API named"
 elif ! grep -q 'refresher initialization' "$tmp/none/run.log"; then
 	tail -20 "$tmp/none/run.log"
 	fail "the client did not reach SDL initialisation"
+fi
+if [ ! -e "$tmp/control.marker" ]; then
+	# SDL's own words when it could not load the library, else the log's end
+	grep -A1 'SDL Dynamic API Failure' "$tmp/control/run.log" || tail -20 "$tmp/control/run.log"
+	fail "control run: SDL did not call the library SDL3_DYNAMIC_API named with the variable left set, so the first run proves nothing"
 fi
 
 set -- SDL_VIDEO_DRIVER=offscreen
