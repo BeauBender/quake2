@@ -2031,7 +2031,7 @@ endif
 # are linked against the stubs in tests/unit/stub_client.c
 # and stub_client_full.c, and three renderer objects, refresh/files/imgscale.c, refresh/files/surf.c
 # and soft/sw_view.c, which need only shared.c, and the MD5 parser refresh/files/md5.c, which
-# needs only the C library; none of those includes SDL. Two test files include
+# needs only the C library; none of those includes SDL. Three test files include
 # product files that do: the suite needs SDL's headers (vendored on macOS, from
 # the system elsewhere), no SDL library and no game data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
 # other value is ignored) rewrites the pins under tests/pins/unit/
@@ -2249,6 +2249,14 @@ TEST_LOCALIZE = objcopy --localize-hidden $@
 endif
 $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += -fvisibility=hidden
 $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_PRIVATE = yes
+
+# test_soft_border.c (FIX515) includes that renderer too, with the client's
+# screen, console and view. The suite links the screen itself and has stubs
+# for the other two, so the names here are this object's own
+$(TESTDIR)/tests/unit/test_soft_border.o : $(wildcard src/client/refresh/soft/*.c)
+$(TESTDIR)/tests/unit/test_soft_border.o : src/client/cl_console.c src/client/cl_screen.c src/client/cl_view.c
+$(TESTDIR)/tests/unit/test_soft_border.o : TEST_CFLAGS += $(SDLCFLAGS) -fvisibility=hidden
+$(TESTDIR)/tests/unit/test_soft_border.o : TEST_PRIVATE = yes
 
 # test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
 # that the engine has too are the engine's, not a second definition

@@ -263,8 +263,8 @@ buffer (the `soft_depth_` cases: which values a frame writes again), its
 scaled character and, under `cl_screen.c`, its frames after a start), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
 (`maxentities` and `maxclients`), and `tests/unit/test_snd_driver.c` the sound backend
 `src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls.
-`test_soft_buffer.c` and `test_snd_driver.c` read SDL's headers (on macOS the
-vendored ones); `test_game_alloc.c` does not. None of them links SDL. Such a test needs
+`test_soft_buffer.c`, `test_snd_driver.c` and `test_soft_border.c` read SDL's headers (on
+macOS the vendored ones); `test_game_alloc.c` does not. None of them links SDL. Such a test needs
 no stub for what it does not call: the linker drops unused functions from the test
 binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
 something that is kept uses it. In the same way, a name that two test files define is
@@ -275,6 +275,9 @@ flags or roots links the binary again (`yq2test.link` beside it holds the line).
 When another test includes the
 same product file and the link then fails on names defined twice, `TEST_PRIVATE` in the
 `Makefile` makes the names of one test's object its own.
+`tests/unit/test_soft_border.c` (FIX515) is one: it includes the software renderer and
+the real `cl_screen.c`, `cl_console.c` and `cl_view.c`, so the loading screen and the
+border around a small view are drawn into the renderer's own frame buffers.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the
