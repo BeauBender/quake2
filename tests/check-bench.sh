@@ -1950,7 +1950,7 @@ t_lock_release_signal() {
 			set -- case null-sleep
 			if [ "$_sc" = run ]; then
 				_w=7
-				set -- lock run --quiet rs -- sh -c 'cd "$1/held" && mkdir "$BENCH_LOCK_TOKEN" && printf "pid=999999\ngroup=999999\n" > "$BENCH_LOCK_TOKEN/untold.999999"; exit 7' x "${E:?}/state"
+				set -- lock run --quiet rs -- sh -c 'cd "$1/held" && mkdir -p "$BENCH_LOCK_TOKEN" && printf "pid=999999\ngroup=999999\n" > "$BENCH_LOCK_TOKEN/untold.999999"; exit 7' x "${E:?}/state"
 			fi
 			set -m
 			env PATH="${E:?}/bin:$PATH" TMPDIR="${E:?}/tmp" sh "$R/bench.sh" "$@" > "${E:?}/out" 2>&1 &

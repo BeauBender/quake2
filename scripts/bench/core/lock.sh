@@ -119,8 +119,8 @@
 # and the supervisor owns its reap. Its standard input is the caller's, or
 # /dev/null when that is a terminal. The group is in the background: a
 # command that uses the terminal (reads it, sets it with stty, or writes to
-# it under stty tostop) is stopped by it. A stopped command never holds the
-# lock without end (FIX239): the supervisor runs with --stopped
+# it under stty tostop) is stopped by it. A command whose own process is stopped
+# never holds the lock without end (FIX239): the supervisor runs with --stopped
 # BENCH_LOCK_STOPPED (2 s), so a command that a terminal or a stop signal
 # (STOP, TSTP, TTIN, TTOU) stopped, and that nobody continued within that
 # time, is said, its group stopped as on a signal (TERM and CONT, KILL
