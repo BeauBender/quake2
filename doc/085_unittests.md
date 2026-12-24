@@ -49,8 +49,9 @@ the model loader of their renderer (`sw_model.c`, `gl1_model.c`,
 `test_gl1_model.c` also includes `gl1_warp.c` and `test_gl3_model.c`
 `gl3_warp.c`, which cut a warped face while the map loads, and each of the
 three includes its renderer's `gl1_light.c`, `gl3_light.c` or `sw_light.c`
-for the light point. `test_sw_model.c` includes `sw_poly.c` too, and draws
-translucent faces into a small view. The last line says how many tests ran and how many failed; the
+for the light point. `test_sw_model.c` also includes what draws a face
+(`sw_poly.c`, `sw_surf.c`, `sw_bsp.c`, `sw_rast.c`, `sw_edge.c` and
+`sw_scan.c`), and draws faces into a small view. The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
 proved nothing never passes. `make clean` removes the build.

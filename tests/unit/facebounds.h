@@ -383,6 +383,40 @@ fb_size_cases(void)
 }
 
 /*
+ * A wall that the map tool cut to 240 by 64 units, turned by 35 degrees,
+ * with an edge that lies on a sample line in the tool and not quite in the
+ * renderer. Its light map is 18 by 6 samples, 272 by 80 units (FIX475,
+ * FIX480). Sample s, t of it has the grey fb_turned_wall_light: no two in
+ * a row or a column that are next to each other are alike.
+ */
+static inline int
+fb_turned_wall_light(int s, int t)
+{
+	return 8 * ((s * 5 + t * 7) % 20);
+}
+
+static inline void
+fb_build_turned_wall(void)
+{
+	static const float corners[4][3] = {{1096, -912, 0}, {1292.59644f, -774.341675f, 0},
+		{1255.88757f, -721.915955f, 0}, {1059.29114f, -859.57428f, 0}};
+	static const float vecs[2][4] = {{0.819152057f, 0.57357645f, 0, -374.688934f},
+		{-0.57357645f, 0.819152057f, 0, 1375.70642f}};
+	static const fb_kind_t one = {0, 4, 1, 0, 0};
+	byte *light;
+	int i;
+
+	fb_build(&one, 1, 3 * 18 * 6);
+	fb_shape(corners, vecs);
+	light = fb_map + ((const dheader_t *)fb_map)->lumps[LUMP_LIGHTING].fileofs;
+
+	for (i = 0; i < 3 * 18 * 6; i++)
+	{
+		light[i] = fb_turned_wall_light(i / 3 % 18, i / 3 / 18);
+	}
+}
+
+/*
  * A face with no range on an axis that a light map can have: NaN and
  * infinity, and a coordinate that is finite and beyond what the loader
  * computes with. No tool writes one, and a map from a server can hold
