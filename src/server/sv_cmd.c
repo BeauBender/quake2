@@ -704,7 +704,7 @@ SV_KillServer_f(void)
 	}
 
 	SV_Shutdown("Server was killed.\n", false);
-	NET_Config(false);   /* close network sockets */
+	SV_CloseSockets();
 }
 
 /*
