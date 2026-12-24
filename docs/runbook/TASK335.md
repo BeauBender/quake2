@@ -221,8 +221,8 @@ and `doc/040_cvarlist.md` say what it says, and a test compares them.
 | `gl1_intensity`, `gl1_minlight` | (OpenGL 3.2 has a cvar of its own, `gl3_intensity`) | OpenGL 1.4, Metal |
 | `r_presentation` | | Metal |
 
-"apply" is left for the renderer, the video mode, fullscreen and the preset. An item writes its cvar as it moves
-(`ItemWrite`, `SliderChanged`, `src/client/menu/videomenu.c`). `LeavePage`, the close hook of the video, renderer options
+"apply" is left for the renderer, the video mode, fullscreen and, until slice F, the preset. An item writes its cvar as
+it moves (`ItemWrite`, `SliderChanged`, `src/client/menu/videomenu.c`). `LeavePage`, the close hook of the video, renderer options
 and tuning pages, restarts the renderer once, only for a value the player changed with an item, and only if it is
 another one than the page opened with and than the renderer runs with. So a change made and undone, and a value from the
 console, a configuration file or a server, restart nothing (undone, an item loses its mark, `LeaveMark`). Metal
@@ -237,8 +237,9 @@ else, a server's line say, writes the cvar before the check. New for a player: 1
 and is now the old value, with the box. Not so yet: what "apply" wrote (slice E), where another renderer or the last mode
 is taken with a line in the console only; and a vertical sync that the driver refuses, which no renderer reports.
 
-An old value that a server wrote is not put back once the cvar is the player's again (a preset with "apply", a line of
+An old value that a server wrote is not put back once the cvar is the player's again ("restore my settings", a line of
 their own): it would be saved as theirs (`PutBack`; FIX158). The player's value then stays, and no box says anything of it.
+A preset that the renderer does not start with is put back, each value with its writer (slice F).
 
 The software renderer made its window again for `r_vsync`, and in fullscreen could leave the change out. It now calls
 `SDL_SetRenderVSync` ("Toggle VSync of the given renderer.", `third_party/SDL3/include/SDL3/SDL_render.h`:2762).
@@ -372,7 +373,7 @@ set since, and restarted the renderer also when nothing had changed.
   line's writer, so a value put back there would change hands.
 - None of the preset's rows (`VidRules_GfxRow`) is the renderer, the mode or fullscreen. The worst they do is a renderer
   that does not start with `r_presentation`, `r_md5` or the others, which slice D's way puts back. So the preset can
-  apply on leaving; that is a slice of its own (below), left out here for the size of this one.
+  apply on leaving (slice F).
 - On iOS the three items are greyed and `ApplyChanges` finds none moved: the question never comes up.
 
 ### What changed
@@ -396,7 +397,7 @@ set since, and restarted the renderer also when nothing had changed.
 - A renderer that does not start, a mode or fullscreen that it does not take: the old three are back, no question, and the
   box names the item, also a mode or fullscreen that ran before and that the player had not moved. With seven pages open
   the question has no room: the old three are back, a box says so, and the video page is on top again. A brightness that waits for the same restart is tried again with the old mode, not dropped.
-- The graphics preset still waits for "apply", which restarts once for it and the three; a "no" is for the three alone.
+- The one restart of "apply" is for the graphics preset too; a "no" is for the three alone.
 - Left from slice D's review: a value refused at once is put back in the next frame outside a line (`NowCheck`); the
   preset's name follows a change on the pages over the video page; a renderer that is another one after a restart is said
   in a box also when nothing could be put back.
@@ -422,7 +423,6 @@ mend; and the pages with the real `menu.c` in `test_video_question` and `test_vi
 | `try_a_server_does_not_answer` | a restart gives more time; the server's value stays; the writer is not put back, or is always the player |
 | `try_the_players_own_line_stands` | "apply" writes the page and not the change; the player's line is undone by a "no" |
 | `try_apply_with_nothing_changed` | the fullscreen window keeps the mode shown |
-| `try_a_preset_with_apply` | "apply" with a mode forgets the preset |
 | `try_leftovers_of_slice_d` | put back inside a line; the preset's old name after HDR; the other renderer not said |
 | `try_the_client_runs_it` | the frame does not run the time (`cl_main.c` is read as text) |
 | `test_video_question` | the cursor starts on "yes"; keys, pad, finger, the time under a page and a box over it |
@@ -476,8 +476,138 @@ start again after a "no" gives way to the next one, and a box says so.
   one that was in force when the page was opened, and "apply" still makes the player's again what a server wrote over it
   with the same number (`GfxReclaim`). Without it `gfx_apply_reclaims_a_respelled_value` is red.
 
+## Slice F (TASK368, #1563): the graphics preset applies as the page is left
+
+### What was wrong
+
+A player who picked a preset and left the page without "apply" had changed nothing, though no value of a preset can
+take the picture away (slice E, "Found first").
+
+### What changed
+
+- `GfxLeave` (`videomenu.c`) writes the preset that the list was moved to, and `LeavePage` asks for the one restart that
+  covers it and the page's other changes. It runs in the page's close hook, so by every way out.
+- The newer choice stands. "presentation" and "aniso filtering" are items of the page and in the preset's row: one that
+  the player moves after the preset keeps their value (`s_gfx_own`, marked in `LeaveMark`), also when it is moved back to
+  what it was, or to a presentation that does not apply, which leaves the one that the page opened with. The rest of
+  the row is written, and the list then reads Custom. Each move of the preset's list takes all the marks away, so a preset
+  picked after the item has the item's value too. A mark outlives a restart, as the choice does. When the renderer does
+  not start with the preset, the item's value stays, but for a presentation that waited for the same restart.
+- A page opened from the video page builds on the preset: "fit to this Mac" needs one in force, "restore my settings" a
+  save, "renderer options..." and "ray tracing..." show its values. So opening one writes it too, with its restart there
+  and then (`GfxForPage`). What the player changes on that page stands, and leaving both restarts nothing more for the
+  preset. So the preset's restart is over before "upscale textures..." can start a run, which a restart would end.
+  There is at most one restart each time that a page is opened from the video page or that one is left, and one more, to
+  go back, for a preset that the renderer does not start with. A visit in which another preset is picked between two
+  such moments has one for each.
+- "apply" writes the preset with the three and restarts once; the question is about the three, and says "The graphics
+  preset stays.".
+- Moved away and back, the list is where it opened, and nothing is written.
+- When another renderer runs after the restart, each cvar of the row goes back with its writer (`GfxRefused`,
+  `Cvar_PutBack`), but not one that the player's line set since; `vid_preset_saved` is again what it was before this
+  preset, unless "restore my settings" emptied it since; the box names "graphics preset". A preset with no restart of its own (Balanced to Quality is
+  `r_metalfx_scale` alone) goes back too when an item of the page asked for that restart (`LeavePage`). With "apply" to
+  another renderer Metal has not started with the preset yet, so it can still go back after a "no".
+- The window's close button and Cmd+Q reach the engine as `SDL_EVENT_QUIT` (`SDL_SendQuit`, called in
+  `third_party/SDL3/src/events/SDL_windowevents.c`:317 and `third_party/SDL3/src/video/cocoa/SDL_cocoaevents.m`:59),
+  which ended the game with the page still open and so lost a preset not written yet. `sdl3.c` now closes the menu
+  first, as `quit` does in a game (`CL_Disconnect`). Player setup and the address book save what was typed then too, as
+  with `quit`. Still lost, read and not run: a pick on the page when `quit`, from a key or after SIGINT or SIGTERM, comes
+  while no game or demo runs (`CL_Disconnect` then returns at once), when a crash or a fatal error ends the engine, and on
+  iOS when the app is ended in the background with the page open.
+- The choice waits over a restart that something else asked for, a server's `vid_restart` or Alt+Return, and so do the
+  lists that wait for "apply": `VID_MenuTick` notes them in each frame, before `VID_CheckChanges`. `menu_video` while the
+  page is open, on top or under another, builds it again with them.
+- A page that a server's line closes, or opens from the video page, drops the choice: else the server would choose the
+  moment, while the player steps through the presets. The cost is that a player whose server closes the menu picks again.
+  A connection that ends with an error is not such a line, also when a server's `disconnect` raises it (`Com_Error` resets
+  the source first), nor is `svc_disconnect` or a lost one: the page is left as by any way out. So a server can still
+  choose that moment, by ending the game; what is written is the preset that the player's own list stands on. A server's
+  `connect` or `quit`, or its `reconnect` while a map runs, closes the page inside its line and drops the choice; the
+  `reconnect` of a map change leaves the page open, and the choice waits (read, not run).
+- `Cvar_SetByPlayer` gives the value to the player also in a line of the player's: a key bound to `menu_video` leaves the
+  page inside one, and a value that a server had written, the same as the preset's, stayed the server's and unsaved. In a
+  server's line it is `Cvar_Set`, as before ([FIX426](FIX426.md) has the reasons).
+
+### Tests
+
+`make test TEST_ARGS=gfxleave` (11 tests, `tests/unit/test_gfx_saved.c`), and the real pages in `test_video_left`,
+`test_video_question` and `test_video_question_no_room` (`tests/menu/menukey_test.c`). Run one by one on slice E's code,
+five of the first eight are red. `back_is_no_change`, `a_servers_line_applies_nothing` and
+`apply_asks_about_the_three_alone` passed there, since a preset left alone wrote nothing and "apply" already took it: they
+hold what must stay. The review added three: `an_item_moved_after_it_stands` and `the_window_closed_keeps_it`, red on the
+code before their mends, and `one_restart_each_time`, which holds a count that was so. Each fault was put in and is
+caught:
+
+| test | the faults it catches |
+| --- | --- |
+| `gfxleave_in_force_by_every_way_out` | the hook does not write it; one of the three pages does not; no save; a server's equal value stays the server's in the player's line; the status bar does not say when |
+| `gfxleave_a_page_builds_on_it` | the page shows the old values; no restart; an item moved in the same frame, before the preset, counts as refused |
+| `gfxleave_an_item_moved_after_it_stands` | the preset over the item; the mark kept over a new pick, lost in a restart, not set for a presentation that does not apply, or gone as the item is moved back; the list still waits after the preset is written; an earlier preset's equal value goes back |
+| `gfxleave_one_restart_each_time` | a restart too many as a page over the video page is left; no second one to go back |
+| `gfxleave_back_is_no_change` | written though nothing changed |
+| `gfxleave_a_servers_line_applies_nothing` | written in a server's line, or later; `Com_Error` closes the menu before it resets the source, so that the page is not left as by any way out |
+| `gfxleave_a_choice_outlives_a_restart` | lost in a restart, or by `menu_video` from under a page |
+| `gfxleave_a_preset_that_fails_is_put_back_and_said` | nothing back; the server's value back as the player's; the player's own line undone; the server's line kept; the save left full, emptied though an earlier preset had filled it, or back though "restore my settings" emptied it; not after a "no"; still after a "yes"; the preset's page offers what is gone; one with no restart of its own stays when an item's restart fails; one that a server's line dropped counts as written |
+| `gfxleave_the_window_closed_keeps_it` | the window's close button ends the game with the menu open (`sdl3.c`, read as text); the hook does not write it |
+| `gfxleave_two_before_the_restart` | the first preset comes back, not what ran |
+| `gfxleave_apply_asks_about_the_three_alone` | "apply" forgets it; a "no", or a mode that fails, takes it along, also the old mode after a "no" (the Metal condition in `GfxRefused`) |
+| `vidapply_restart_keeps_the_choices_for_apply` | a renderer chosen and not applied is lost when the old one needs a second restart |
+
+`tests/check-ref-metal.sh` counts the menu's reads of renderer cvars. The four new ones, a row's string and the save's,
+each kept to be put back and compared with what is there, apply no rule of the renderer and are on its list with that
+reason (31 to 35).
+
+### Shown on macOS
+
+As slice D: a build with `-DYQ2_INPUT_PROBE`, a 640x480 window, `base1`, Metal, keys by `in_probe`, on a Mac without ray
+tracing and without the temporal scaler; restarts counted as "refresher initialization" lines. All of it was run again
+after the review's first mends, with the screen locked: the values and the cursor are from the console and `menu_probe`,
+the pages' look from `screenshot` frames. What is later has unit tests only: a preset with no restart of its own goes back
+with the item that asked for one, and the join with [FIX444](FIX444.md) (below). In these runs *aniso filtering* still
+counted as a value that needs a restart.
+
+- Three steps to Performance and one of brightness: no cvar of the preset written. Escape: one restart, all in force, the
+  game goes on.
+- Balanced, then "preset actions...": one restart with that page open; both pages left: none.
+- Two steps away and back, Escape: none.
+- Quality, `vid_restart`: not written, and still chosen; then mode 5 and "apply": one restart, the question with its
+  line on the preset; "no": mode 4 with one more, and Quality's values stay.
+- "restore my settings": the values from before the first preset, and the save is empty.
+- Metal's library moved away, Performance, Escape: Software ran, the values from before were back, the save was empty, and
+  the box named "graphics preset" when the page was opened next.
+- Performance, then `quit` with the page open: `config.cfg` has it.
+- Quality, then *aniso filtering* from off to 4x, Escape: one restart, `r_anisotropic` 4 and Quality's other values, and
+  the list reads Custom. Then Performance, Escape: `r_anisotropic` 16. Balanced, *aniso filtering* to 8x, a `vid_restart`,
+  Escape: `r_anisotropic` 8 and Balanced's other values, in `config.cfg` too.
+- Performance, then the window closed with the page open: `config.cfg` has it; with the old `sdl3.c` it did not. No hand
+  closed the window: a copy of the build pushed `SDL_EVENT_QUIT`, the event that the button and Cmd+Q end in.
+
+Not shown in the app, unit tests only: the Ray traced presentation (this Mac's Balanced is stock light), *presentation*
+moved after a preset, leaving by the menu key or the console, "renderer options..." or "ray tracing..." opened with a
+preset chosen, a preset over a server's values or closed by a server, a server that ends the connection with the page
+open, a controller (`menukey_test`), fullscreen, iOS.
+
+Known: after an item was moved over the preset, "fit to this Mac" asks for a preset first, since the row is none's. The
+item's value over a server's is in force and not saved, as whenever an item of the page is moved ([FIX426](FIX426.md)).
+On a device without the temporal scaler Metal turns `r_metalfx` 2 to 1 in its next frame, as it did after "apply":
+the item then reads Custom, and "fit to this Mac" is greyed with "choose a preset first" though one was chosen; nothing is
+put back for it. A preset whose values are in force when the page opens or is built again is not written, so where a
+server wrote those values they stay the server's (FIX426), but for those that "apply" takes back (FIX444). A build with one renderer (iOS) ends when that does not
+start, as in slice D. With eight pages open the last takes no key (older): a page opened from the video page can be that one, with the preset in force.
+
+### With FIX444
+
+- `GfxLeave` writes each row by FIX444's `GfxWrite`: a preset restarts the renderer only for a value marked "restart" that
+  it does not run, so *aniso filtering* and the MetalFX values alone restart nothing.
+- "apply" with a preset still restarts for an `r_mode` typed since the renderer started. Leaving the page does not.
+- `vid_preset_saved` names the preset, so it changes with each one, also where the player's own values stay as an earlier
+  preset kept them: the whole text is put back, not only emptied.
+- "apply" with no preset chosen takes back what a server wrote over the preset in force (`GfxReclaim`). That preset is also
+  one that was written in this visit, for a page that was opened; when the renderer did not start with it, it is the one
+  before (`s_gfx_found`). `gfx_apply_reclaims_a_respelled_value` is red without either.
+
 ## Slices still to come
 
-- The graphics preset applies as the page is left. It was built with slice E and taken out for its size.
 - `doc/040_cvarlist.md`: when a setting applies, for the settings of the other pages, and for field of view, texture
   filter, performance display and frame generation.

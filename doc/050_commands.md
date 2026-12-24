@@ -430,9 +430,10 @@ of those a server may run with what each of them does, is in
   `vid_gamma` under the OpenGL 1.4 and Metal renderers and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
   it. The Video menu restarts the renderer in the same way: at "apply"
-  (the renderer, the mode, fullscreen or a graphics preset that needs
-  it), again when the first three are not kept, and by itself, once, when a
-  page is left on which such a cvar was changed.
+  (the renderer, the mode or fullscreen), again when they are not kept,
+  and by itself, once, when a page is left on which such a cvar was
+  changed, or when the video page is left, or a page is opened from it,
+  with a graphics preset chosen that needs it.
 
 * **viewpos**: Show player position.
 

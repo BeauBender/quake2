@@ -56,12 +56,14 @@ reader src/client/menu/menu.c KeyPresetUndoFunc 1
 reader src/client/keybind.c Key_PadDefaultsFill 1
 reader src/client/keybind.c Key_RestoreBinding 1
 reader src/client/keybind.c Key_SetBinding 1
+reader src/client/menu/videomenu.c GfxLeave 1
 reader src/common/cmdparser.c Cmd_Alias_f 1
 reader src/common/cmdparser.c Cmd_Exec_f 1
 reader src/common/cmdparser.c Cmd_ExecuteLine 1
 reader src/common/cvar.c Cvar_NoteCreated 1
 reader src/common/cvar.c Cvar_NoteWriter 1
 reader src/common/cvar.c Cvar_RefusedFromServer 1
+reader src/common/cvar.c Cvar_SetByPlayer 1
 reader src/common/cvar.c Cvar_WaitsForGiveBack 1
 
 # Files. A name with ".." is refused by each; a file or save of that name is
@@ -227,6 +229,9 @@ open vid_restart starts the renderer again, the one vid_renderer names or else t
 # Menus. Opening one chooses nothing in it; the player's input does. It pauses the
 # player's own game and its music. The command of the menu that is on top closes
 # it. Closing the address book or the player setup stores what its fields hold.
+# A page that a server's line closes drops a graphics preset not written yet; a
+# disconnect ends the line first, so the preset the list stands on is written
+# (TASK368).
 open menu_addressbook opens the address book menu
 open menu_altbuttons opens the controller's second buttons menu
 open menu_buttons opens the controller buttons menu

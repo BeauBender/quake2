@@ -1912,6 +1912,8 @@ IN_Update(void)
 				break;
 
 			case SDL_EVENT_QUIT :
+				/* as "quit" does in a game: a page writes on closing what it still holds (TASK368) */
+				M_ForceMenuOff();
 				Com_Quit();
 				break;
 		}
