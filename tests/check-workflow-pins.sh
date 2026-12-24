@@ -33,6 +33,15 @@
 # is refused: a Dockerfile pulls images by more than its FROM lines, and
 # the scan does not read it. A wrong type or a missing value is refused.
 #
+# The shell of a run: step is held too (FIX495): with shell: "true {0}" a
+# step ends ok and runs nothing. A defaults: at the top of a workflow or in
+# a job is refused, whatever it holds, and so is a shell: of a step, in a
+# workflow or in a local action and in a parallel: group at any depth, that
+# is not one of SHELLS below, the shells in use today. Who needs another one
+# writes shell: on the step that needs it and adds that exact string to
+# SHELLS: a plain name (bash), never a command with {0}. Not held: any other
+# way to make a step do nothing (docs/runbook/FIX495.md).
+#
 # The scan fails closed: no ruby on PATH, ruby's yaml that cannot be
 # loaded, a file that cannot be read or parsed (a syntax error, a tag
 # safe_load refuses), a missing directory, a directory with no workflow
@@ -88,6 +97,7 @@ rescue LoadError
 end
 REMOTE = %r{\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[^@]*)?@[0-9a-f]{40}\z}
 IMAGE = /@sha256:[0-9a-f]{64}\z/
+SHELLS = ["sh"]
 ROOT = File.realpath(ARGV.shift)
 Dir.chdir(ROOT)
 $bad = false
@@ -182,6 +192,37 @@ def docker(file, runs)
   end
 end
 
+# each_step(steps, at): yields each step and its place, those of a parallel:
+# group in it too, at any depth.
+def each_step(steps, at, &blk)
+  steps.each_with_index do |s, i|
+    next unless s.is_a?(Hash)
+    here = at + "step #{i + 1}: "
+    yield s, here
+    vals(s, "PARALLEL").grep(Array).each { |g| each_step(g, here + "parallel ", &blk) }
+  end
+end
+
+# shells(file, tree): no defaults: in the workflow or a job, and no shell: of
+# a step, of a job or of an action, that is not one of SHELLS.
+def shells(file, tree)
+  return unless tree.is_a?(Hash)
+  owners = [["", tree]]
+  vals(tree, "JOBS").grep(Hash).each { |js| js.each { |n, j| owners << ["job #{n}: ", j] } }
+  vals(tree, "RUNS").each { |r| owners << ["runs: ", r] }
+  owners.each do |at, o|
+    next unless o.is_a?(Hash)
+    refuse(file, at + "defaults", "sets the shell of every run: step under it; not allowed") unless vals(o, "DEFAULTS").empty?
+    vals(o, "STEPS").grep(Array).each do |steps|
+      each_step(steps, at) do |s, here|
+        (vals(s, "SHELL") - SHELLS).each do |v|
+          refuse(file, here + "shell: " + show(v), "not one of the shells in use (" + SHELLS.join(", ") + ")")
+        end
+      end
+    end
+  end
+end
+
 def walk(file, node, seen, exempt)
   return unless node.is_a?(Hash) || node.is_a?(Array)
   return if seen[node]
@@ -223,6 +264,7 @@ def walk_file(file)
       exempt[runs] = true
     end
   end
+  shells(file, tree)
   walk(file, tree, {}.compare_by_identity, exempt)
 rescue StandardError, SystemStackError => e
   refuse(file, "(the file)", "cannot be read or parsed (" + e.class.name + ")")
@@ -573,6 +615,47 @@ selftest()
 	expect refuse "CONTAINER: debian:testing" kcontainer
 	cjob kservices '    Services:' '      redis: redis:7'
 	expect refuse "Services: redis: redis:7" kservices
+
+	# The shell of a run: step (FIX495). says <case> <repo> <line>: the scan
+	# prints that one line.
+	says()
+	{
+		_out=$( (scan "$tmp/$2") 2>&1) || :
+		if [ "$_out" != "$me: $3" ]; then
+			echo "$me: selftest: $1: not refused for its own reason, but: ${_out:-accepted}" >&2
+			failed=1
+		fi
+	}
+	wfy=.github/workflows/w.yml
+	runit='    - run: scripts/ci-checks.sh'
+	nop='shell: "true {0}"'
+	all='sets the shell of every run: step under it; not allowed'
+	other='not one of the shells in use (sh)'
+	step shsh "$runit" '      shell: sh' '      env:' '        SHELL: /bin/zsh' \
+		"$pincomp" '      with:' '        shell: zsh' '        defaults: none'
+	expect accept "shell: sh, and shell and defaults as names of other things" shsh
+	step dtop "$runit" 'defaults:' '  run:' "    $nop"
+	says "defaults: at the top of a workflow" dtop "$wfy: defaults: $all"
+	step djob "$runit" '    defaults:' '      run:' "        $nop"
+	says "defaults: in a job" djob "$wfy: job build_macos_aarch64: defaults: $all"
+	step dkey "$runit" '"DEFAULTS": { run: { shell: sh } }'
+	says "\"DEFAULTS\": in a flow mapping" dkey "$wfy: defaults: $all"
+	step snop "$pincomp" "$runit" "      $nop"
+	says "shell: on a step" snop "$wfy: job build_macos_aarch64: step 2: shell: true {0}: $other"
+	step sbash "$runit" '      "Shell": bash'
+	says "\"Shell\": bash on a step" sbash "$wfy: job build_macos_aarch64: step 1: shell: bash: $other"
+	step snull "$runit" '      shell:'
+	says "shell: with no value" snull "$wfy: job build_macos_aarch64: step 1: shell: (not a string): $other"
+	wf salias w.yml '  a: &a' '    runs-on: macos-latest' '    steps: &s' "$pincomp" \
+		'  b:' '    <<: *a' '    steps:' '    - &r { run: x, shell: sh }' "    - { <<: *r, $nop }"
+	says "shell: on a step merged from an alias" salias "$wfy: job b: step 2: shell: true {0}: $other"
+	step sact '    - uses: ./.github/actions/x'
+	comp sact .github/actions/x/action.yml "    - { run: scripts/ci-checks.sh, $nop }"
+	says "shell: on a step of a local action" sact "./.github/actions/x/action.yml: runs: step 1: shell: true {0}: $other"
+	step spar '    - parallel:' '      - run: scripts/ci-checks.sh' "        $nop"
+	says "shell: on a step of a parallel group" spar "$wfy: job build_macos_aarch64: step 1: parallel step 1: shell: true {0}: $other"
+	step snest "$pincomp" '    - parallel:' '      - run: x' '      - Parallel:' "        - { run: x, $nop }"
+	says "shell: on a step of a group in a group" snest "$wfy: job build_macos_aarch64: step 2: parallel step 2: parallel step 1: shell: true {0}: $other"
 
 	# A file is one YAML document.
 	mkdir -p "${tmp:?}/multidoc/.github/workflows"

@@ -290,7 +290,7 @@ whole_tree_reason() { # check
 	case "$1" in
 	tests/check-removed-deps.sh) reads "$1"; echo "Package-manager scan of every tracked text file, line by line" ;;
 	tests/check-no-local-identity.sh) reads "$1"; echo "scan of every blob for the host and account names, blob by blob" ;;
-	tests/check-no-tracked-memory.sh) reads "$1"; echo "index paths and modes only" ;;
+	tests/check-no-tracked-memory.sh) reads "$1"; echo "index paths and modes; two pages that differ only in letter case, one from main and one from the lane, are red only on main" ;;
 	tests/check-runbook-index.sh) reads "$1"; echo "file names only, for the union-merge attribute" ;;
 	tests/check-text-only.sh) echo "file names only, for a glob that matches none" ;;
 	tests/check-ci-map.sh | tests/check-pre-commit-hook.sh) echo "a scratch repository or the text of a mutant" ;;
