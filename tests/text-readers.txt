@@ -11,6 +11,7 @@
 .githooks/pre-commit|2|doc...|a pattern over the names of the staged files
 .githooks/pre-commit|2|git diff --cached ...|the commit at hand, for the author; the checks run it on scratch repositories
 .githooks/pre-push|2|git cat-file ...|the objects of a push, for the author; the checks run it on scratch repositories
+.github/scripts/ci-same-tree.sh|1|git diff --no-renames --no-relative --name-only -z HEAD^1 HEAD|the names of the changed paths, for scripts/text-select.sh
 .github/workflows/macos.yml|1|docs|the package of the test build
 .github/workflows/macos.yml|1|docs/090_filelists.md|the package of the test build: a name in it
 .github/workflows/macos.yml|1|tar czf quake2-macos.tar.gz -C release .|the build's own files
@@ -73,6 +74,7 @@ tests/check-cvar-docs.sh|3|doc|a variable: doc/040_cvarlist.md and doc/050_comma
 tests/check-cvar-docs.sh|1|g archive ...|src/ of the upstream commit
 tests/check-cvar-docs.sh|1|git -C "$fx" archive HEAD|a scratch repository
 tests/check-cvar-docs.sh|2|git archive of src...|messages
+tests/check-full-suite.sh|2|docs/analysis...|a scratch repository
 tests/check-include-edges.sh|1|tar -cf - -T -|files of src/client
 tests/check-ios.sh|1|docs/decisions/0008|a message
 tests/check-macos-app.sh|1|docs/decisions/0008|a message

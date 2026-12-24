@@ -28,7 +28,8 @@
 # runs every harness check and every mutant. A glob is a case pattern over
 # the whole path: "*" matches "/" too, and letter case is ignored. Every
 # check of tests/ci-checks.txt is in one group; a check no line names runs
-# in the fast job.
+# in the fast job. A change of texts only runs the checks that
+# scripts/text-select.sh names, in the fast job, and no other (PERF16).
 #
 # Added lines (PERF5, docs/runbook/PERF5.md): a change that only adds lines
 # to this map and to tests/ci-checks.txt selects what the map at its base
@@ -268,12 +269,14 @@ mutants check-ref-metal.sh third_party/sdl3.make
 mutants check-ref-metal.sh Makefile
 mutants check-ref-metal.sh scripts/rt/*
 # check-ci-map: its mutants edit the selector, scripts/ci-checks.sh and the
-# workflows (all fixed paths), the map (under tests/), scripts/test.sh, and run in
+# workflows (all fixed paths), the map (under tests/), scripts/test.sh, read
+# the list of scripts/text-select.sh (PERF16), and run in
 # trees that copy every tests/check-*.sh and the files the mutants of the
 # other checks change
 mutants check-ci-map.sh tests/check-ci-map.sh
 mutants check-ci-map.sh tests/*
 mutants check-ci-map.sh scripts/test.sh
+mutants check-ci-map.sh scripts/text-select.sh
 mutants check-ci-map.sh scripts/bench/core/common.sh
 # check-ios: its mutants are scratch objects, plists and make arguments, run
 # through the assertions of the check itself (refused, mk_refused): they read

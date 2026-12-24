@@ -119,7 +119,7 @@ exempt() { # path check
 	# a path handed to a selector, or a file of a scratch repository
 	"tests/check-ci-map.sh README.md" | "tests/check-ci-map.sh doc/020_installation.md" | \
 		"tests/check-ci-map.sh docs/runbook/INDEX.md") return 0 ;;
-	"tests/check-identity-env.sh README.md" | \
+	"tests/check-identity-env.sh README.md" | "tests/check-full-suite.sh README.md" | \
 		"tests/check-pre-push-hook.sh README.md" | "tests/check-runbook-dedupe.sh docs/runbook/README.md") return 0 ;;
 	"tests/ci-map.txt README.md") return 0 ;;
 	# a README.md of another directory: third_party/SDL3, scripts/pins/scenarios
