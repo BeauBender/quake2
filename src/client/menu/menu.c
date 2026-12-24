@@ -86,6 +86,8 @@ qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt t
 
 static menuframework_s *m_layers[MAX_MENU_DEPTH];
 static int m_menudepth;
+static qboolean m_unseen[MAX_MENU_DEPTH];	/* of each layer: a server's line brought it up, and no frame has shown
+											   it since (M_Keydown, FIX523) */
 static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
 								   M_SetArmed, each server found, each new list to confirm and each loading
 								   picture */
@@ -247,6 +249,17 @@ M_ShowMessage(const char *text)
 	Menu_StartPopup(&m_popup, text, 0);	/* until a key closes it */
 }
 
+/*
+ * True while a server's line runs, or one of the player's that a server had
+ * run: what it does to the menus is not the player's doing, whose keys are
+ * meant for what they saw before (m_unseen).
+ */
+static qboolean
+M_InServersLine(void)
+{
+	return Cbuf_ExecutingServerText() || Cbuf_ExecutingLineForServer();
+}
+
 static void
 M_PopMenu(qboolean silent)
 {
@@ -268,6 +281,11 @@ M_PopMenu(qboolean silent)
 	}
 
 	m_menudepth--;
+
+	if (m_menudepth && M_InServersLine())
+	{
+		m_unseen[m_menudepth - 1] = true;
+	}
 
 	if (silent)
 	{
@@ -370,6 +388,7 @@ M_PushMenu(menuframework_s* menu)
 		return;
 	}
 
+	m_unseen[m_menudepth] = M_InServersLine();
 	m_layers[m_menudepth] = menu;
 	m_menudepth++;
 	m_pagenumber++;
@@ -5362,7 +5381,8 @@ LoadSave_MenuKey(menuframework_s *m, int key)
 		return page(m, key);
 	}
 
-	if (strcmp(m_loadsave_shown, FS_Gamedir()))
+	/* the names are of another one if the page opened there and this one came back */
+	if (strcmp(m_loadsave_shown, FS_Gamedir()) || strcmp(m_loadsave_dir, FS_Gamedir()))
 	{
 		return NULL;
 	}
@@ -8200,6 +8220,7 @@ M_Draw(void)
 	if (menu && menu->draw)
 	{
 		Menu_FollowWindow(menu);
+		m_unseen[m_menudepth - 1] = false;
 		menu->draw(menu);
 	}
 
@@ -8265,12 +8286,28 @@ M_PointerKey(menuframework_s *menu, int key, float x, float y)
 	return Menu_PointerPress(menu, x, y);
 }
 
+/*
+ * Each key, button, typed letter and mouse press in a menu comes here, and a
+ * finger's tap to M_Tap. A page that the player has not seen, because a
+ * server's line brought it up, takes none of them but Esc before a frame has
+ * shown it: they were meant for something else (FIX523).
+ */
 void
 M_Keydown(int key)
 {
 	menuframework_s *menu;
 
 	menu = M_GetActiveMenu();
+
+	if (menu && m_unseen[m_menudepth - 1])
+	{
+		if (Key_GetMenuKey(key) != K_ESCAPE)
+		{
+			return;
+		}
+
+		key = K_ESCAPE;	/* and not a button, which a wait for a key would bind */
+	}
 
 	if (menu && menu->key)
 	{
@@ -8304,7 +8341,7 @@ M_Tap(float x, float y)
 {
 	menuframework_s *menu = M_GetActiveMenu();
 
-	if (cls.key_dest == key_menu && menu && menu->key)
+	if (cls.key_dest == key_menu && menu && menu->key && !m_unseen[m_menudepth - 1])
 	{
 		const cbufline_t line = Cbuf_BeginKey();
 		const char *s = M_PointerKey(menu, K_ESCAPE, x, y);

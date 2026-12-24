@@ -594,13 +594,17 @@ tm_skins(qboolean there)
 	}
 }
 
+/* also test_menu_slots.c's */
+void tm_setup(void);
+void tm_teardown(void);
+
 /* what the suite has in every cvar, and its pointers to four of them, come back after a test of this file */
 static cvar_t **const tm_pointers[] = {&cl_run, &crosshair, &vid_fullscreen, &vid_renderer};
 static cvar_t *tm_kept[ARRLEN(tm_pointers)];
 static struct { cvar_t *var; char *value; int flags; } tm_suite[2048];
 static int tm_nsuite;
 
-static void
+void
 tm_setup(void)
 {
 	static char map[] = "title\nbase1", *maps[] = {map, NULL};
@@ -663,7 +667,7 @@ tm_setup(void)
 	Cmd_AddCommand("t_tm_off", tm_Off_f);
 }
 
-static void
+void
 tm_teardown(void)
 {
 	maplist.data = NULL;
@@ -1779,6 +1783,7 @@ TEST(joy_page_leaves_the_players_sensitivity)
 		}
 
 		(i & 1) ? tm_line(true, "t_tj_page\n") : p->open();
+		M_Draw();	/* a page that a server's line opened takes no key before a frame (FIX523) */
 		T_REQUIRE(tm_goto("look sensitivity"));
 		T_CHECK(tj_first() == &s_joy_preset_slider);
 		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), va("%d", preset));
