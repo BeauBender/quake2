@@ -1035,6 +1035,8 @@ extern qboolean sys_sandbox_home;
 /* Unix backend only, for tests/unit: forget the cached home directory.
    Built only into the unit-test objects. */
 void Sys_ForgetHomeDir(void);
+/* For tests/unit: what Sys_GetBinaryDir returns, when it is set. */
+extern const char *sys_test_binary_dir;
 #endif
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);

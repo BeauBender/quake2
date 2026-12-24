@@ -152,8 +152,7 @@ CL_UpscaleVTEnd(void)
 #endif
 
 /* a game directory of this name, new, with the sources in baseq2. It is
-   set directly: the suite's own write directory is build/, which is in a
-   git work tree, and the command refuses those. upc_done sets it back. */
+   set directly, by its whole path; upc_done sets it back. */
 static void
 upc_game(const char *dir)
 {
