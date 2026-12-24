@@ -84,9 +84,9 @@ because of macOS 15 or its Xcode and still end ok, so a real defect can be red o
   The full gate that every merge needs, on a Mac with macOS 26 or later, always covers them, and a nightly run that
   passed does too, whichever attempt passed. **The rule: a pull request that changes a file listed in
   [`.claude/rules/upscale-vt.md`](../../.claude/rules/upscale-vt.md) needs a pass of
-  `invariants_macos (fast)` on an odd attempt.** After a pass on an even one, re-run that job alone. The job's label or
-  the `image:` line of its step `Xcode` shows on which image a pass ran, not the attempt number, because a re-run carries
-  passed jobs over with the new number.
+  `invariants_macos (fast)` on an odd attempt.** After a pass on an even one, re-run that job alone,
+  twice when the new attempt is even too. The job's label or the `image:` line of its step `Xcode` shows on which image
+  a pass ran, not the attempt number: a re-run carries passed jobs over with the new number and their old label.
 - **No Metal compiler:** three checks then leave a build out. The image has the compiler for Xcode 26.3:
   `fast` (run 51124942905, attempt 2) and `fast2` (run 51153277858) printed the texts of the last column. After a move to
   another Xcode, look for them in the log again:
@@ -141,24 +141,25 @@ no start had no machine and no step):
 | 51153277858 | `fast2` | 26.3 | 19:47:36 | 20:19:28 | 20:33:51 [passed](https://github.com/BeauBender/quake2/actions/runs/51153277858/job/157979138776) |
 | 51153277858 | `fast` | 26.3 | 19:47:36 | none | 20:28:01 cancelled |
 | 51156325746 | the script of the step `Xcode`, then `make -j3` | 16.4, then 26.3 | 20:02:06 | 20:22:16 | 20:23:00 [passed](https://github.com/BeauBender/quake2/actions/runs/51156325746/job/157989727903) |
-| 51153277858, attempt 2 | `fast` | 26.3 | 20:34:50 | none yet | waiting at 20:51 |
+| 51153277858, attempt 2 | `fast` | 26.3 | 20:34:50 | none | 21:04:23 cancelled |
+| 51153277858, attempt 3 | `fast` | 26.3 | 21:05:07 | none | 21:26:24 cancelled |
+| 51153277858, attempt 4 | `fast` | 26.3 | 21:26:53 | 21:33:21 | 21:57:26 [passed](https://github.com/BeauBender/quake2/actions/runs/51153277858/job/158051497698), all 76 checks |
 
-So `macos-15` was short of machines too: of the thirteen jobs above the last row, six got none. Five of the other
-seven got one in hours when the `fast2` of #1543 got none on `macos-latest`. These are too few jobs for a rate, and they
+So `macos-15` was short of machines too: of the sixteen jobs, eight got none. Five of the other
+eight got one in hours when the `fast2` of #1543 got none on `macos-latest`. These are too few jobs for a rate, and they
 do not show that one image is less busy than the other.
 
 ## What is open or not shown
 
-- **Open: `fast` has not passed on `macos-15` yet:** 75 of its 76 checks did, and the 76th, mended since, waits for a
-  machine in run 51153277858, attempt 2.
 - That a re-run finds a machine. Both images can be short at once, as they were on 2026-12-22, and an idle image today
   says nothing about tomorrow.
-- An even attempt of `macos.yml` itself: none has run with these lines. The probes were a workflow of their own. The
+- An even attempt of `macos.yml` itself, before this card landed: the probes were a workflow of their own. The
   last two commits, b48a92d39 and bcca58a51, had the final `macos-xcode.sh` and a `macos.yml` that differs from the
   one this card landed in the comment above `jobs:` alone; build, `harness` and `ios` passed on commits before the
   step existed. After the step itself only `make -j3` has run: the checks had `DEVELOPER_DIR` set for the whole run.
-  The packaging steps of the build job have not run on `macos-15`. The first attempt 2 shows the rest, in the lines of
-  its step `Xcode`.
+  On 2026-12-23 each job passed on `macos-15` in an even attempt of `macos.yml`: `harness` and `fast` (run 51213803115,
+  attempts 2 and 4), `ios` and `fast2` (51274019448, attempt 2), and the build with its packaging steps (51248753189,
+  attempt 2).
 
 ## Tests
 

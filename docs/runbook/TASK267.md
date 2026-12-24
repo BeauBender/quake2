@@ -33,7 +33,7 @@ the share of the run's total:
 | 640x360, stock | 2.7 | 0.101 | 0.097 | 7 % |
 | 640x360, ray traced, full size | 5.6 | 7.98 | 0.059 | 99 % |
 
-One `metal_stats 2` log (`rtcost-5k-a-all-default`, 689 frames), frame by frame: the sum is 4.13 to 10.9 ms
+One `metal_stats 2` log (`rtcost-5k-a-all-default`, 20261130T005242Z, run 1, the demo's 689 frames), frame by frame: the sum is 4.13 to 10.9 ms
 above the last line, median 8.31.
 
 ## The limit: buffers that overlap
@@ -51,7 +51,7 @@ A run is in the table only when its sum is above the longest wall time that the 
 more pre-warm run is above the printed one by less.
 
 - The three with display sync on are the stored baseline of one case, `rtcost-5k-den2-ao` (denoised ambient
-  occlusion with MetalFX at 5120x2880), so that baseline counts some GPU time twice.
+  occlusion with MetalFX at 5120x2880), so those runs count some GPU time twice.
 - The log does not say which buffers ran at the same time. With display sync off the copy has its own queue and
   nothing waits for it.
 - The excess is a lower bound. A sum below the wall time does not prove that no buffers overlapped.

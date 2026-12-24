@@ -255,7 +255,7 @@ FIX374 put `GLimp_GrabWanted`, `GLimp_PointerChanged`, `GLimp_LookMove` and `GLi
 
 ### The experiment
 
-At c1a37f32c, before any change: `scripts/bench/bench.sh lock run build -- make -j4 ref_soft`, then
+Before any change of this slice: `scripts/bench/bench.sh lock run build -- make -j4 ref_soft`, then
 `nm -m release/ref_soft.dylib` for the four names:
 
 ```
@@ -273,7 +273,8 @@ renderer, not a second interface.
 The four functions and their comments moved to `src/client/input/pointer.c`, byte for byte (a `diff` of the old
 tail of `glimp_hidpi.c` with the new file's). The client and the unit suite link it. No renderer does, and the
 iOS, tvOS, visionOS and static builds take the client's one list. The names are unchanged, and the declarations
-and `glimp_look_t` stay in `vid/header/vid.h`, which both callers already include through `header/client.h`. The one
+and `glimp_look_t` stay in `vid/header/vid.h`, which `sdl3.c` includes through `header/client.h` and `glimp_sdl3.c`
+through `header/ref.h`. `GLimp_RelativeMouseWanted` and `GLimp_RelativeMouseReport` stay in `glimp_hidpi.c`. The one
 new include edge is `input/pointer.c` to `header/client.h`, as in `ingate.c` and `padmap.c`. The tests stay in
 `tests/unit/test_hidpi.c`.
 
