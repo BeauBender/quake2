@@ -313,8 +313,7 @@ FindSpawnfield(const char *key)
    src/client/header/client.h, both SHRT_MAX, so the limit is
    SHRT_MAX + 1 edicts. Numbers above 1023 are sent and received (only
    the per-frame visible count is capped, in cl_parse.c). The game
-   cannot see server.h, hence the local constant. */
-#define GAME_MAX_ENTITIES (SHRT_MAX + 1)
+   cannot see server.h, hence GAME_MAX_ENTITIES in local.h. */
 
 static void
 InitAllocations(void)
@@ -1414,6 +1413,30 @@ CheckTeams(FILE *f)
 }
 
 /*
+ * The moves of a monster lead to each of these, and
+ * nobody asks there. It has all four since it was
+ * spawned; the driver of a turret has only a stand.
+ */
+static void
+CheckMonsters(FILE *f)
+{
+	const edict_t *ent;
+	int i;
+
+	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
+	{
+		const monsterinfo_t *info = &ent->monsterinfo;
+
+		if (((ent->think == monster_think) || info->walk || info->run || info->checkattack) &&
+			(!info->stand || !info->walk || !info->run || !info->checkattack))
+		{
+			fclose(f);
+			gi.error("Damaged savegame: the monster %d has no stand, walk, run or checkattack", i);
+		}
+	}
+}
+
+/*
  * Reads a level back into the memory.
  * SpawnEntities were already called
  * in the same way when the level was
@@ -1499,6 +1522,7 @@ ReadLevel(const char *filename)
 	}
 
 	CheckTeams(f);
+	CheckMonsters(f);
 
 	fclose(f);
 

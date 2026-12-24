@@ -320,7 +320,7 @@ gladiator_attack(edict_t *self)
 	float range;
 	vec3_t v;
 
-	if (!self)
+	if (!self || !self->enemy)
 	{
 		return;
 	}
