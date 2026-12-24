@@ -26,6 +26,11 @@
 #define gi alloc_gi
 #define game alloc_game
 #define maxclients alloc_maxclients
+#define InitGame alloc_InitGame
+#define ReadGame alloc_ReadGame
+#define WriteGame alloc_WriteGame
+#define ReadLevel alloc_ReadLevel
+#define WriteLevel alloc_WriteLevel
 
 #include "../../src/game/savegame/savegame.c"
 
