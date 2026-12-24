@@ -54,9 +54,12 @@ typedef struct
 	int chars;                /* Char_Event calls */
 	int last_char;            /* the last character */
 	int menus;                /* M_Menu_Main_f calls */
+	int menu_whose;           /* and whose line ran in the last one */
 } stub_keys_t;
 
 extern stub_keys_t stub_keys;
+
+extern int stub_covered;	/* M_Covered calls */
 
 /* What the two do with a key beside counting it, NULL for nothing. */
 extern void (*stub_key_does)(int key);
